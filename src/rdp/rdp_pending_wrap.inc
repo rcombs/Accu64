@@ -233,6 +233,7 @@ static void draw(uint32_t *out, unsigned x, unsigned y, unsigned width, unsigned
         [9] = blue ? 0x00ff00ff : 0x000000ff,
         [24] = (0x5000 - order * 0x100u) << 16,
     };
+
     memcpy(out, words, sizeof words);
 }
 
@@ -250,6 +251,7 @@ static void build(void)
              NEXT_X, NEXT_Y, NEXT_W, NEXT_H, true, i);
     }
     arena.lower[NEXT_WORDS - 2] = 0xe9000000;
+
     memcpy(arena.upper + OLD_WORDS, arena.lower, sizeof arena.lower);
     data_cache_hit_writeback(arena.upper, sizeof arena.upper);
     data_cache_hit_writeback(arena.lower, sizeof arena.lower);
@@ -283,6 +285,7 @@ static bool prime(void)
         0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, 0x00552078,
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
+
     volatile uint16_t *const c = UncachedAddr(arena.color);
     volatile uint16_t *const z = UncachedAddr(arena.depth);
     for (unsigned i = 0; i < GUARDS; ++i) {
@@ -338,6 +341,7 @@ static __attribute__((noinline)) void sample_before_offer(struct trial *r, uint3
         wait(epoch, deadline - 128);
     __asm__ volatile("" : : "r"(reg), "r"(value), "r"(deadline) : "memory");
     const uint32_t lower = TICKS_READ() - epoch;
+
     const uint32_t current = dp[CURRENT];
     const uint32_t status = dp[STATUS];
     const uint32_t start = dp[START];
@@ -347,6 +351,7 @@ static __attribute__((noinline)) void sample_before_offer(struct trial *r, uint3
     const uint32_t beam = vi[4];
     const uint32_t upper = TICKS_READ() - epoch;
     wait(epoch, deadline);
+
     const uint32_t offer_lower = TICKS_READ() - epoch;
     *reg = value;
     sync_bus();
@@ -382,6 +387,7 @@ static void install_observer(void)
     data_cache_hit_writeback_invalidate(code, RPW_CODE_BYTES);
     for (unsigned i = 0; i < RPW_CODE_BYTES / 4; ++i)
         words[i] = template[i];
+
     if (report.version == 5 && packet.layout.profile <= 2) {
         const unsigned toggle = ((uintptr_t)accu_rdp_pending_wrap_cadence_toggle -
                                  (uintptr_t)accu_rdp_pending_wrap_cadence) / sizeof(uint32_t);
@@ -410,6 +416,7 @@ static void surfaces(struct trial *r, unsigned marks)
             }
             r->color_errors += c[GUARDS + y * WIDTH + x] != expected;
         }
+
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned end = GUARDS + WIDTH * HEIGHT + i;
         r->guards += c[i] != GUARD || c[end] != GUARD || z[i] != GUARD || z[end] != GUARD;
@@ -436,6 +443,7 @@ static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witn
     r->next_end = r->next_start + NEXT_WORDS * 4;
     r->old_hash = hash(arena.upper, bytes / 4);
     r->next_hash = hash(linear ? arena.upper + OLD_WORDS : arena.lower, NEXT_WORDS);
+
     if (!prime())
         return;
     /* Matched producer visits yield and then finish. The CPU replays the
@@ -465,6 +473,7 @@ static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witn
     offer(r, epoch, W_NEXT_START, linear ? NULL : dp + START, linear ? 0 : r->next_start);
     sample_before_offer(r, epoch, POST_START, W_NEXT_END, dp + END, r->next_end);
     r->state[POST_END] = sample(epoch);
+
     if (word)
         word_before_thaw(word, epoch);
     sample_before_offer(r, epoch, CUT, W_THAW, dp + STATUS, held ? 4 : 0);
@@ -477,6 +486,7 @@ static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witn
         sync_bus();
         r->dp_ack = *mi;
     }
+
     if (witness)
         *witness = (struct poll_witness){first, work->max_lag, work->samples};
     unsigned marks = 0;
@@ -560,6 +570,7 @@ static bool valid_timing(const struct trial *r, const struct signed_window bands
     observed[EVENTS + 1] = difference(edge[IRQ], edge[FETCHED]);
     for (unsigned i = 0; i < EVENTS + 2; ++i) {
         const struct signed_window band = bands[i];
+
         if ((band.hi &&
              (!accu_timing_at_least(observed[i].hi, band.lo) || !accu_timing_at_most(observed[i].lo, band.hi))))
             return false;
@@ -596,6 +607,7 @@ static bool valid_trial(const struct trial *r, const struct poll_witness *witnes
     const uint32_t next_start = linear ? old_end : report.lower;
     const uint32_t next_end = next_start + report.next_bytes;
     const struct state *open = &r->state[OPEN];
+
     if (r->old_end != old_end || r->next_start != next_start || r->next_end != next_end ||
         witness->first != first || !witness->samples || witness->max_lag >= (layout ? RPW_LAYOUT_STEP : RPW_STEP) ||
         open->count.lo < first || open->count.lo - first > witness->max_lag ||
@@ -618,6 +630,7 @@ static bool valid_trial(const struct trial *r, const struct poll_witness *witnes
     static const uint32_t registers[WRITES] = {
         0xa4040010, 0xa410000c, 0xa4100000, 0xa4100004, 0xa4040010, 0xa4100000, 0xa4100004, 0xa410000c,
     };
+
     const uint32_t values[WRITES] = {
         SP_WSTATUS_CLEAR_HALT, held ? 8 : 0, report.old_start, old_end,
         SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE, linear ? 0 : next_start, next_end, held ? 4 : 0,
@@ -629,6 +642,7 @@ static bool valid_trial(const struct trial *r, const struct poll_witness *witnes
             w->count.hi < w->count.lo || w->count.hi > deadlines[i] + (layout && i == W_OLD_END ? 128 : 96))
             return false;
     }
+
     for (unsigned i = 0; i < EVENTS; ++i)
         if (!r->event[i].first.count.hi)
             return false;
@@ -674,6 +688,7 @@ static void prepare_layout_sample(void)
     data_cache_hit_writeback_invalidate(source, ACCU_pending_wrap_source_BYTES);
     data_cache_hit_writeback_invalidate(snapshot, ACCU_pending_wrap_snapshot_BYTES);
     volatile uint32_t *const uncached_source = UncachedAddr(source);
+
     volatile uint32_t *const uncached_snapshot = UncachedAddr(snapshot);
     for (unsigned i = 0; i < ACCU_pending_wrap_source_BYTES / 4; ++i)
         uncached_source[i] = i ? LAYOUT_GUARD : LAYOUT_TAG;
@@ -683,6 +698,7 @@ static void prepare_layout_sample(void)
     poll->snapshot = packet.layout.snapshot;
     poll->snapshot_mi = 0xffffffffu;
     poll->stack = 0;
+
     if (report.version == 5) {
         poll->samples = 0;
         poll->target_mi[0] = UINT32_MAX;
@@ -699,6 +715,7 @@ static void retain_cadence_sample(unsigned sequence)
     uint32_t *const snapshot = (void *)ACCU_SCRATCH(pending_wrap_snapshot);
     const volatile uint32_t *const source = UncachedAddr(ACCU_SCRATCH(pending_wrap_source));
     const volatile uint32_t *const observed = UncachedAddr(snapshot);
+
     data_cache_hit_writeback(snapshot, ACCU_pending_wrap_snapshot_BYTES);
     sync_bus();
     const unsigned first = (layout->profile - 1) & 1;
@@ -709,6 +726,7 @@ static void retain_cadence_sample(unsigned sequence)
         {poll->target_mi[0], poll->target_mi[1]}, {observed[0], observed[4]}, stores, poll->snapshot,
     };
     cadence_samples[sequence] = cadence;
+
     const struct cache_sample sample = {cadence.mi[last], cadence.value[last], poll->stack};
     layout->sample[sequence] = sample;
     bool good = stores && cadence.next_target == (layout->snapshot ^ (alternate && (stores & 1) ? RPW_TARGET_XOR : 0)) &&
@@ -719,6 +737,7 @@ static void retain_cadence_sample(unsigned sequence)
         good &= written ? cadence.mi[target] != UINT32_MAX && cadence.value[target] == (LAYOUT_TAG ^ cadence.mi[target]) :
                           cadence.mi[target] == UINT32_MAX && cadence.value[target] == LAYOUT_GUARD;
     }
+
     for (unsigned i = 0; i < ACCU_pending_wrap_source_BYTES / 4; ++i)
         good &= source[i] == (i ? LAYOUT_GUARD : LAYOUT_TAG);
     for (unsigned i = 0; i < ACCU_pending_wrap_snapshot_BYTES / 4; ++i)
@@ -736,6 +755,7 @@ static void retain_layout_sample(unsigned sequence)
     }
     struct cache_layout *const layout = &packet.layout;
     const struct poll_work *const poll = (void *)ACCU_SCRATCH(pending_wrap_poll);
+
     const uint32_t *const source = (void *)ACCU_SCRATCH(pending_wrap_source);
     uint32_t *const snapshot = (void *)ACCU_SCRATCH(pending_wrap_snapshot);
     data_cache_hit_writeback(snapshot, ACCU_pending_wrap_snapshot_BYTES);
@@ -745,6 +765,7 @@ static void retain_layout_sample(unsigned sequence)
     const unsigned word = (layout->snapshot - (uint32_t)snapshot) / 4;
     const struct cache_sample sample = {poll->snapshot_mi, uncached_snapshot[word], poll->stack};
     layout->sample[sequence] = sample;
+
     bool good = sample.snapshot == (LAYOUT_TAG ^ sample.mi) && sample.mi != 0xffffffffu &&
         sample.stack == layout->sample[0].stack && sample.stack >= 0x80000000u &&
         sample.stack < 0x80800000u && !(sample.stack & 7u);
@@ -757,6 +778,8 @@ static void retain_layout_sample(unsigned sequence)
 
 #include "rdp_pending_wrap_word.inc"
 
+/* Offer a new range around the cursor wrap. The early and late paths change which
+ * request is pending when the previous range reaches its end. */
 static void test(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -766,6 +789,7 @@ static void test(struct accu_result *result, bool late)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const uint32_t selection = accu_test_argument();
+
     const bool fixed = selection == RPW_FIXED_OBSERVER;
     const bool retention = !late && selection == ACCU_WRAP_WORD_RETENTION;
     const bool cadence = !late && selection && !retention && !fixed;
@@ -787,6 +811,7 @@ static void test(struct accu_result *result, bool late)
     report.next_bytes = NEXT_WORDS * 4;
     report.frame = bus(arena.color + GUARDS);
     report.depth = bus(arena.depth + GUARDS);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     uint32_t saved[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
@@ -808,6 +833,7 @@ static void test(struct accu_result *result, bool late)
                !report.entry_ai_len && !(report.entry_ai & 0x80000000u) &&
                !((report.entry_pi | report.entry_si) & 3);
     } while (!idle && TICKS_READ() - setup_start < TICKS_FROM_MS(5));
+
     if (layout)
         setup_layout();
     if (!idle) {
@@ -818,6 +844,7 @@ static void test(struct accu_result *result, bool late)
         dp[STATUS] = 0x15;
         *mi_mode = 0x800;
         build();
+
         if (retention && !prepare_word_scope())
             report.setup = 4;
         install_observer();
@@ -828,6 +855,7 @@ static void test(struct accu_result *result, bool late)
         run(work, DRAINED_WRAP, first_poll(late, DRAINED_WRAP, 0), NULL, NULL);
         if (layout)
             retain_layout_sample(0);
+
         if (!work->completed && !report.setup)
             report.setup = 3;
         retain_warmup(work);
@@ -850,6 +878,7 @@ static void test(struct accu_result *result, bool late)
         }
     }
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = saved[i];
@@ -859,6 +888,7 @@ static void test(struct accu_result *result, bool late)
           SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     *mi_mode = 0x800;
     sync_bus();
+
     if (report.setup == 1 || report.setup == 2)
         retain_warmup(NULL);
     report.ready = 1;
@@ -869,6 +899,7 @@ static void test(struct accu_result *result, bool late)
         return;
     }
     size_t bytes = layout ? sizeof packet : sizeof report;
+
     if (cadence) {
         /* The fixed trial is dead after retain_warmup / the numbered
          * copies. Reuse it as the contiguous USB extension only now. */
@@ -891,6 +922,7 @@ static void test(struct accu_result *result, bool late)
                         !valid_timing(r, layout ? (const struct signed_window[EVENTS + 2]){0} : reference[late][mode]);
             }
     }
+
     accu_exact_scored(result, (failed + (layout ? packet.layout.errors : 0)) | (timing_failed ? 0x80000000u : 0),
                       0x80000000u);
 }

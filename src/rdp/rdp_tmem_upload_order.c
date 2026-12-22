@@ -86,6 +86,8 @@ static bool measure_submission(struct observation *sample, bool timed)
     return done;
 }
 
+/* Verify the source patterns independently of the upload order. A changed source
+ * could otherwise look like a different upload winning the overlap. */
 static void inspect_sources(uint32_t *mismatches)
 {
     const volatile uint16_t *const seed = UncachedAddr(source[0]);
@@ -126,6 +128,7 @@ static unsigned probe(unsigned arm, struct probe *r)
     default:
         break;
     }
+
     if (arm != SENTINEL_ONLY) {
         if (!measure_submission(&r->upload, false))
             return BAD_PRIME;
@@ -148,6 +151,7 @@ static unsigned probe(unsigned arm, struct probe *r)
             r->guard_errors += actual != guard;
     }
     inspect_sources(r->source_after);
+
     for (unsigned i = 0; i < STAMP_COUNT; ++i)
         if (r->source_before[i] || r->source_after[i])
             return BAD_PIXELS;
@@ -183,6 +187,7 @@ static void test(struct accu_result *result)
     report.physical[0] = PhysicalAddr(source[0]);
     report.physical[1] = PhysicalAddr(source[1]);
     report.physical[2] = PhysicalAddr(sentinel);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (get_tv_type() != TV_NTSC || (*sp & 0xd) != 1 || (*mi & (MI_SP | MI_DP)) ||
         (dpc[STATUS] & 0x742) || (*pi & 3) || (*si & 3) || ai[1] || (ai[3] & 0x80000000u)) {
@@ -192,6 +197,7 @@ static void test(struct accu_result *result)
         vi[9] = 0;
         ai[2] = 0;
         dpc[STATUS] = 0x15;
+
         for (unsigned i = 0; i < PIXELS * PIXELS; ++i) {
             source[0][i] = before;
             source[1][i] = after;
@@ -208,6 +214,7 @@ static void test(struct accu_result *result)
         vi[9] = hstart;
         sync_bus();
     }
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

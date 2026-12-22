@@ -96,6 +96,7 @@ static void init_plane(const struct row *r, uint32_t address)
     }
     for (unsigned i = 0; i < PIXELS / 2; ++i)
         plane[8 + i] = value * 0x10001u;
+
     data_cache_hit_writeback_invalidate(plane, PIXELS * 2 + 64);
 }
 
@@ -113,6 +114,7 @@ static void generate(struct row *r)
             [8] = i ? 0x000000f0 : 0x00f00000, [9] = 0xff, [25] = 0x00010000,
             [40] = INITIAL_Z - i * STEP_Z,
         };
+
         memcpy(list + i * TRI_WORDS, tri, sizeof tri);
     }
     list[WORDS - 2] = 0xe9000000;
@@ -125,6 +127,8 @@ static void generate(struct row *r)
 static int32_t minimum(int32_t a, int32_t b) { return a < b ? a : b; }
 static int32_t maximum(int32_t a, int32_t b) { return a > b ? a : b; }
 
+/* Inspect interior and edge pixels separately. A change in span coverage can look
+ * like a depth failure if only the boundary is sampled. */
 static void inspect(struct row *r)
 {
     const struct geometry *const g = &r->geometry;
@@ -135,6 +139,7 @@ static void inspect(struct row *r)
     for (unsigned i = 0; i < 16; ++i)
         r->guards += c_guard[i] != GUARD || z_guard[i] != GUARD ||
             c[PIXELS + i] != GUARD || z[PIXELS + i] != GUARD;
+
     for (unsigned y = 0; y < LINES; ++y) {
         const unsigned j = y - Y;
         struct span *const s = j < ROWS ? &r->span[j] : NULL;
@@ -157,6 +162,7 @@ static void inspect(struct row *r)
             inner_left = (maximum(s->left, last_left) + 0xffff) >> 16;
             inner_right = minimum(s->right, last_right) >> 16;
         }
+
         for (unsigned x = 0; x < PITCH; ++x) {
             const unsigned i = y * PITCH + x;
             const bool painted = c[i] != BG;
@@ -182,6 +188,7 @@ static void inspect(struct row *r)
     }
     r->color_hash = hash(UncachedAddr(cached(COLOR)), PIXELS / 2);
     r->z_hash = hash(UncachedAddr(cached(ZBUF)), PIXELS / 2);
+
     if (r->guards || r->pixels != r->z_pixels || (!r->reject && !r->pixels) ||
             hash(UncachedAddr(cached(START)), WORDS) != r->command_hash)
         r->flags |= BAD_RENDER;
@@ -200,6 +207,7 @@ static void check_pairs(struct packet *p)
             if (s->offer_hi - s->edge_lo < hi)
                 hi = s->offer_hi - s->edge_lo;
         }
+
         if (lo > hi)
             p->flags |= BAD_PHASE;
     }
@@ -223,6 +231,7 @@ static void depth_interior(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &REPORT;
     *p = (struct packet){
@@ -233,6 +242,7 @@ static void depth_interior(struct accu_result *result)
         .pitch = PITCH, .x = X, .y = Y, .draws = DRAWS, .bytes = WORDS * 4,
         .mode_hi = MODE_HI, .mode_lo = MODE_LO, .phase = PRESS_BEAM, .age = PRESS_LAUNCH, .step = TP_STEP,
     };
+
     if (!quiet() || !setup_video()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -243,6 +253,7 @@ static void depth_interior(struct accu_result *result)
     accu_install_code(CODE, accu_depth_interior_image, TP_CODE_BYTES);
     for (unsigned i = 0; i < p->count; ++i) {
         const unsigned arm = i < PER_VISIT ? i : p->count - 1 - i;
+
         const struct profile *const a = &profiles[arm / OBSERVERS];
         struct row *const r = &p->rows[p->completed++];
         *r = (struct row){.visit = i / PER_VISIT, .profile = arm / OBSERVERS, .observer = arm % OBSERVERS,
@@ -252,6 +263,7 @@ static void depth_interior(struct accu_result *result)
         if (r->flags & (BAD_SETUP | BAD_DPC | BAD_PHASE))
             break;
     }
+
     if (!p->flags)
         check_pairs(p);
 done:

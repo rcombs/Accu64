@@ -141,6 +141,7 @@ static bool era_scan_capture(struct era_scan_packet *p, unsigned mode, unsigned 
     era_measure(&r->read, &p->context, &p->origin, !p->complete, target, dep, phase, order);
     r->closing = era_scan_beam_read();
     ++p->complete;
+
     if ((mode != ERA_VI_OFF && (era_scan_beam(r->opening.value) < p->gate ||
                                 era_scan_beam(r->closing.value) > p->last ||
                                 era_scan_beam(r->closing.value) < era_scan_beam(r->opening.value) ||
@@ -151,6 +152,8 @@ static bool era_scan_capture(struct era_scan_packet *p, unsigned mode, unsigned 
     return !(r->read.flags & (ERA_SCAN_BAD_BEAM | ERA_BAD_DEVICE | ERA_BAD_PHASE));
 }
 
+/* Compare the END write at the same scanout phase. Traffic from VI can shift the
+ * time at which RAM supplies the next commands. */
 static void era_scan_grade(struct accu_result *result, struct era_scan_packet *p)
 {
     struct era_row reference[PHASES];
@@ -160,6 +163,7 @@ static void era_scan_grade(struct accu_result *result, struct era_scan_packet *p
     for (unsigned i = 0; i < PHASES; ++i)
         reference[i] = p->rows[p->count - PHASES + i].read;
     p->end_anchor = era_reference(reference);
+
     if (p->anchor == 3 || p->anchor != p->end_anchor)
         p->flags |= ERA_BAD_ANCHOR;
     accu_exact(result, p->flags, 0);
@@ -184,6 +188,7 @@ static void era_scanout(struct accu_result *result, bool compact)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t cpu_status = C0_STATUS();
+
     C0_WRITE_STATUS(cpu_status & ~1u);
     const uint32_t start = TICKS_READ();
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_work), sizeof(struct era_sample));
@@ -201,6 +206,7 @@ static void era_scanout(struct accu_result *result, bool compact)
     p->gate = ERA_SCAN_LINE;
     p->last = compact ? ERA_SCAN_SHORT_LAST : ERA_SCAN_LAST;
     p->ri_before = *ri;
+
     if (!drp_idle() || !(p->ri_before & ERA_RI_ENABLE))
         goto bad_device;
     if (compact) {
@@ -221,6 +227,7 @@ static void era_scanout(struct accu_result *result, bool compact)
     vi[12] = 512;
     vi[13] = 1024;
     dma_barrier();
+
     if (!era_setup(&p->context, !compact) || !era_scan_state(&p->vi_state[0], ERA_VI_OFF, 0, compact))
         goto bad_device;
 
@@ -247,6 +254,7 @@ static void era_scanout(struct accu_result *result, bool compact)
             }
         }
     }
+
     if (!compact && !era_scan_state(&p->vi_state[orders * ERA_VI_MODES + 1], ERA_VI_OFF, p->complete, false))
         goto bad_device;
     for (unsigned phase = 0; phase < PHASES; ++phase)
@@ -268,6 +276,7 @@ finish:
     else
         accu_exact(result, p->flags, 0);
     p->elapsed = TICKS_READ() - start;
+
     C0_WRITE_STATUS(cpu_status);
     accu_probe_capture(compact ? ERA_SCAN_SHORT_ID : ERA_ID, p,
                        offsetof(struct era_scan_packet, rows) + p->complete * sizeof p->rows[0]);

@@ -66,6 +66,7 @@ static PREOFFER_CODE unsigned preoffer_grade(const struct latch_row *r)
         failure |= BAD_PAYLOAD;
     for (int i = 0; i < LATCH_MAX_BYTES / 4; ++i) {
         const uint32_t seed = offer && i < PREOFFER_BYTES / 4 ? THIRD_SEED_RAM : THIRD_SEED_LOCAL;
+
         if (r->third_words[i + 1] != tag(seed, i))
             failure |= BAD_PAYLOAD;
     }
@@ -76,6 +77,8 @@ static PREOFFER_CODE unsigned preoffer_grade(const struct latch_row *r)
     return failure;
 }
 
+/* The SP cursor before the next offer shows how far the current DMA progressed.
+ * Waiting until the queue drains would lose that position. */
 PREOFFER_CODE void accu_rdp_medium_preoffer(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -85,6 +88,7 @@ PREOFFER_CODE void accu_rdp_medium_preoffer(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const size_t bytes = sizeof report + PREOFFER_ROWS * sizeof(struct preoffer_row);
+
     memset(&report, 0, bytes);
     struct preoffer_row *const rows = (void *)report.row;
     report.magic = PREOFFER_MAGIC;
@@ -95,6 +99,7 @@ PREOFFER_CODE void accu_rdp_medium_preoffer(struct accu_result *result)
         report.flags = BAD_SETUP;
         goto done;
     }
+
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         for (unsigned i = 0; i < PREOFFER_PER_VISIT; ++i) {
             const unsigned cell = visit ? PREOFFER_PER_VISIT - i - 1 : i;
@@ -126,6 +131,7 @@ PREOFFER_CODE void accu_rdp_medium_preoffer(struct accu_result *result)
 done:
     if (report.complete != report.count)
         report.flags |= BAD_SETUP;
+
     data_cache_hit_writeback(&report, bytes);
     accu_probe_capture(MEDIUM_PREOFFER_ID, &report, bytes);
     accu_exact_scored(result, report.flags, BAD_APERTURE);

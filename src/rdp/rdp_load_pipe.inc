@@ -195,6 +195,7 @@ static bool prepare_quiet(void)
     vi[10] = 0x03ff0000;
     vi[0] = 0x13016;
     barrier();
+
     if (!wait_line(2) || !wait_line(0) || !wait_line(2) || !wait_line(0))
         return false;
     vi[0] = 0;
@@ -229,6 +230,7 @@ static bool submit_auxiliary(const uint32_t *words, unsigned count)
     barrier();
     dp[END] = end;
     barrier();
+
     const uint32_t begin = TICKS_READ();
     do {
         if (*mi & MI_DP)
@@ -275,6 +277,7 @@ static void build_list(struct trial *r)
                              0xfd100000, report.source, 0xf5100000, 7u << 24};
 #endif
     memset(commands, 0, sizeof commands);
+
     memcpy(commands, head, sizeof head);
     for (unsigned group = 0; group < GROUPS; ++group) {
         uint32_t *const block = commands + 2 * (HEAD + group * GROUP_QWORDS);
@@ -284,6 +287,7 @@ static void build_list(struct trial *r)
             block[3] = (7u << 24) | ((texels[r->profile] - 1) << 12) | dxt[r->profile];
             ++r->load_count;
         }
+
         if ((r->arm & PIPE_SYNC)
 #ifdef LOAD_PIPE_PAIR
             && group == 0
@@ -296,6 +300,7 @@ static void build_list(struct trial *r)
 #ifdef LOAD_PIPE_SIZE
     // The second data group always loads. Attest the actual command words.
     const unsigned block = 2 * (HEAD + GROUP_QWORDS);
+
     uint32_t *const geometry = report.geometry[r->profile];
     geometry[0] = commands[5];
     geometry[1] = commands[4];
@@ -318,6 +323,7 @@ static inline __attribute__((always_inline)) struct sample observe_window(uint32
     s.status = dp[STATUS];
     s.mi = *mi;
     s.tmem = dp[TMEM];
+
     if (!cursor_cut)
         s.tick.hi = TICKS_READ() - epoch;
     return s;
@@ -379,6 +385,7 @@ static inline __attribute__((always_inline)) bool paced(struct trial *r)
     dp[START] = report.base;
     barrier();
     const uint32_t epoch = TICKS_READ();
+
     for (unsigned i = 0; i < OFFERS - 1; ++i) {
         struct offer *const o = &r->offers[i];
         const uint32_t target = FIRST + i * STEP;
@@ -390,6 +397,7 @@ static inline __attribute__((always_inline)) bool paced(struct trial *r)
         o->before = before;
         o->write = write;
         o->end = end;
+
         if (write.hi > target + POLL)
             r->failed |= BAD_PACE;
         if (before.mi & MI_DP)
@@ -414,6 +422,7 @@ static inline __attribute__((always_inline)) bool paced(struct trial *r)
     r->sync_current.lo = r->raw_dp.lo = r->sync_offer.lo;
     for (uint32_t target = sync_target + POLL; target < LIMIT; target += POLL) {
         wait_until(epoch, target);
+
         const struct sample s = observe(epoch);
         record_edge(&r->sync_current, s.current == report.sync_end, s.tick);
         record_edge(&r->raw_dp, s.mi & MI_DP, s.tick);
@@ -442,6 +451,7 @@ static void verify_pixels(struct trial *r, unsigned cols)
         else
             r->bad_guards += pixel[i] != GUARD;
     }
+
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned offset = FRAME_WIDTH * (2 + i) + 4;
         r->pixels[2 * i] = pixel[offset];
@@ -459,6 +469,7 @@ static bool trial(struct trial *r)
     uint16_t *const source = source_page + PAGE / 2;
 #endif
     volatile uint16_t *const pixel = UncachedAddr(frame);
+
     for (unsigned i = 0; i < FRAME_WIDTH * FRAME_HEIGHT; ++i)
         pixel[i] = GUARD;
     for (unsigned i = 0; i < sizeof seed / sizeof *seed; ++i)
@@ -468,6 +479,7 @@ static bool trial(struct trial *r)
     for (unsigned i = 0; i < GUARD_WORDS; ++i)
         source[(int)i - GUARD_WORDS] = source[words + i] = GUARD;
     data_cache_hit_writeback(seed, sizeof seed);
+
     data_cache_hit_writeback(source - GUARD_WORDS, (words + 2 * GUARD_WORDS) * sizeof *source);
     barrier();
 
@@ -480,6 +492,7 @@ static bool trial(struct trial *r)
     volatile const uint16_t *const backing = UncachedAddr(source);
     for (unsigned i = 0; i < words; ++i)
         r->bad_source += backing[i] != tag(i);
+
     for (unsigned i = 0; i < GUARD_WORDS; ++i)
         r->bad_source += backing[(int)i - GUARD_WORDS] != GUARD || backing[words + i] != GUARD;
     if (r->bad_pixels || r->bad_guards || r->bad_source)
@@ -496,6 +509,7 @@ static void sweep(void)
     }
     memset(warm, 0, sizeof *warm);
     report.warmup = 1;
+
     for (unsigned p = 0; p < PASSES && !report.failed; ++p)
         for (unsigned slot = 0; slot < PROFILES * ARMS && !report.failed; ++slot) {
             const unsigned index = p & 1 ? PROFILES * ARMS - 1 - slot : slot;
@@ -530,6 +544,8 @@ static const struct signed_window latency[PROFILES][2] = {
 };
 #endif
 
+/* Check the offer times before comparing pipeline progress. An earlier END
+ * extension gives the engine extra time to consume the same commands. */
 static bool valid_schedule(const struct trial *r, unsigned final_target)
 {
     uint32_t previous = report.base;
@@ -540,6 +556,7 @@ static bool valid_schedule(const struct trial *r, unsigned final_target)
             o->write.lo < target || o->write.lo < o->before.tick.hi || o->write.hi < o->write.lo ||
             o->write.hi > target + POLL || (o->before.mi & MI_DP) || (o->before.status & 2))
             return false;
+
         if (i) {
             if (o->before.end != r->offers[i - 1].end || o->before.current < previous ||
                 o->before.current > o->before.end || (o->before.current & 7))
@@ -550,6 +567,7 @@ static bool valid_schedule(const struct trial *r, unsigned final_target)
     uint32_t prior_count = r->offers[OFFERS - 1].write.hi;
     for (unsigned i = 0; i < CUTS; ++i) {
         const struct sample *s = &r->cuts[i];
+
         const unsigned target = final_target + cut_offsets[i];
 #ifdef LOAD_PIPE_PAIR
         const unsigned latest = s->tick.lo;
@@ -564,6 +582,7 @@ static bool valid_schedule(const struct trial *r, unsigned final_target)
         previous = s->current;
         prior_count = s->tick.hi;
     }
+
     const struct sample *before = &r->before_sync, *done = &r->terminal;
     if (before->tick.lo < prior_count || r->data_current.lo < r->offers[OFFERS - 1].write.lo ||
         r->data_current.hi < r->data_current.lo || r->data_current.hi > before->tick.hi ||
@@ -575,6 +594,7 @@ static bool valid_schedule(const struct trial *r, unsigned final_target)
         return false;
 #ifdef LOAD_PIPE_PAIR
     const struct sample *pending = &r->last_data_pending, *fetched = &r->first_data_done;
+
     if (fetched->end != report.data_end || fetched->current != report.data_end ||
         (fetched->mi & MI_DP) || (fetched->status & 2) ||
         fetched->tick.hi != r->data_current.hi || fetched->tick.lo > fetched->tick.hi ||
@@ -607,6 +627,7 @@ static bool within_reference(unsigned profile, unsigned pipe)
 #endif
         const int32_t lo = ((int32_t)repeat->data_current.lo - (int32_t)b->write.hi) -
                            ((int32_t)single->data_current.hi - (int32_t)a->write.lo);
+
         const int32_t hi = ((int32_t)repeat->data_current.hi - (int32_t)b->write.lo) -
                            ((int32_t)single->data_current.lo - (int32_t)a->write.hi);
         struct signed_window reference = latency[profile][pipe];
@@ -644,6 +665,7 @@ static unsigned score(void)
 #endif
             }
         }
+
     if (!failed)
         for (unsigned profile = 0; profile < PROFILES; ++profile)
             for (unsigned pipe = 0; pipe < 2; ++pipe)
@@ -663,6 +685,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_ai_video(result))
         return;
     accu_probe_clear_buffers(auxiliary, SOURCE + sizeof source_page - AUXILIARY);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
 #ifdef LOAD_PIPE_STATUS
@@ -708,6 +731,7 @@ static void test(struct accu_result *result)
     } else {
         report.failed = BAD_SETUP;
     }
+
     if (*mi & MI_DP)
         ack_dp();
     vi[0] = 0;

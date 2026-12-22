@@ -77,6 +77,7 @@ static void generate(bool draw)
         memset(list + 40, 0, 40 * 4);
     list[80] = 0xe9000000;
     list[81] = 0;
+
     data_cache_hit_writeback(list, WORDS * 4);
 }
 
@@ -106,6 +107,7 @@ static void inspect_surface(struct row *r)
         if (c_guard[i] != GUARD || z_guard[i] != GUARD ||
                 c[PIXELS + i] != GUARD || z[PIXELS + i] != GUARD)
             r->guards |= 1;
+
     for (unsigned y = 0; y < HEIGHT; ++y)
         for (unsigned x = 0; x < WIDTH; ++x) {
             const uint16_t pixel = c[y * WIDTH + x], depth = z[y * WIDTH + x];
@@ -126,6 +128,7 @@ static void inspect_surface(struct row *r)
     r->z_hash = hz;
     r->final_predecessor = c[(PREDECESSOR - COLOR) / 2];
     r->final_successor = c[(SUCCESSOR - COLOR) / 2];
+
     if (r->guards || r->first_pixels != TRI_WIDTH * TRI_ROWS ||
             r->second_pixels != (r->draw ? TRI_WIDTH * TRI_ROWS : 0) ||
             r->final_predecessor == BG || (r->final_successor == BG) == r->draw)
@@ -151,6 +154,7 @@ static void capture(struct row *r, struct plan plan)
     generate(r->draw);
     r->command_hash = hash(uncached(START), WORDS);
     seed_cpu();
+
     const uint32_t port = mode == QDR_MARKER ? 0xa0000000 | plan.marker :
         mode == QDR_IRQ ? (uintptr_t)mi_interrupt : (uintptr_t)&dpc[DPC_CURRENT];
     LIVE = (struct clock){
@@ -164,6 +168,7 @@ static void capture(struct row *r, struct plan plan)
     ((void (*)(struct clock *, void *))CODE)(&LIVE, CODE);
     r->clock = LIVE;
     r->vi_after = vi[4];
+
     const bool drained = accu_rdp_wait_dp();
     r->final_start = dpc[DPC_START];
     r->final_end = dpc[DPC_END];
@@ -176,6 +181,7 @@ static void capture(struct row *r, struct plan plan)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (!drained || r->final_end != END || r->final_current != END ||
             r->final_status & IDLE_DPC || !(r->final_mi & MI_DP) || (r->ack & MI_DP))
         r->flags |= BAD_DP;
@@ -185,6 +191,7 @@ static void capture(struct row *r, struct plan plan)
         r->flags |= BAD_PHASE;
     for (unsigned i = 0; i < c->count; ++i) {
         const struct slot *const s = &c->slots[i];
+
         if (s->data != ((QDR_DATA + i) ^ 0xffffu) || s->lo - s->gate > 12 ||
                 s->hi - s->lo > 128 ||
                 s->tag_before != tag((r->refill ? ALIAS : TARGET) + i * 16) ||
@@ -226,6 +233,7 @@ static void make_plan(struct plan *p)
         for (unsigned age = TAP_FIRST; age <= TAP_LAST; age += TAP_STEP)
             for (unsigned refill = 0; refill < 2; ++refill)
                 p[n++] = (struct plan){age, QDR_QUIET, 1, draw, refill, 0};
+
         for (unsigned i = 0; i < AGES(train_ages); ++i)
             for (unsigned refill = 0; refill < 2; ++refill)
                 p[n++] = (struct plan){train_ages[i], QDR_IRQ, QDR_SLOTS, draw, refill, 0};
@@ -234,6 +242,8 @@ static void make_plan(struct plan *p)
     p[n++] = (struct plan){9728, QDR_MARKER, 0, 0, 0, SUCCESSOR};
 }
 
+/* Place the CPU refill relative to the queued draw. Its latency depends on which
+ * graphics work is still using memory when the miss issues. */
 static void score_timing(const struct packet *p)
 {
     for (unsigned i = 0; i < p->completed; ++i) {
@@ -244,6 +254,7 @@ static void score_timing(const struct packet *p)
             accu_timing_overlaps((int32_t)(lo - c->offer_hi),
                                  (int32_t)(c->first.hi - c->offer_lo), 80, 250);
         }
+
         if (c->mode == QDR_MARKER && r->draw && (c->port & 0x1fffffffu) == SUCCESSOR) {
             /* Each independent marker gives one side of the public transition. */
             if (c->first.value == BG)
@@ -263,6 +274,7 @@ static void queued_refill(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct plan plan[ARMS];
     struct packet *const p = &REPORT;
@@ -276,6 +288,7 @@ static void queued_refill(struct accu_result *result)
         .launch_line = QDR_LINE, .launch_age = QDR_END_AGE, .step = QDR_STEP, .stop_age = QDR_STOP_AGE,
         .poll_step = QDR_POLL_STEP,
     };
+
     if (p->bytes > ACCU_cache_pressure_code_BYTES || (*sp_status & 0xd) != 1 ||
             ai[1] || (ai[3] & 0xc0000000u) || ((*pi | *si) & 3) || !configure_video()) {
         p->flags = BAD_SETUP;
@@ -285,6 +298,7 @@ static void queued_refill(struct accu_result *result)
     for (unsigned i = 0; i < 32; ++i)
         texture[i] = 0xd687d687;
     data_cache_hit_writeback(texture, 128);
+
     const unsigned regs[] = {0, 1, 2, 6, 9, 10, 12, 13};
     for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
         p->vi[i] = vi[regs[i]];
@@ -294,6 +308,7 @@ static void queued_refill(struct accu_result *result)
         struct row *const r = &p->row[p->completed++];
         *r = (struct row){.visit = i / ARMS};
         capture(r, plan[i < ARMS ? i : 2 * ARMS - 1 - i]);
+
         if (!r->flags) {
             if ((color[r->draw] && color[r->draw] != r->color_hash) || (depth && depth != r->z_hash) ||
                     (command[r->draw] && command[r->draw] != r->command_hash))
@@ -303,6 +318,7 @@ static void queued_refill(struct accu_result *result)
             command[r->draw] = r->command_hash;
         }
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_DP | BAD_PHASE))
             break;
     }

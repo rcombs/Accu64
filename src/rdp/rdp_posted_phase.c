@@ -101,6 +101,7 @@ static void cleanup(void)
         inflight = false;
     }
     patch_seed(NO_WRITE);
+
     if (report.version == 4)
         patch_body(FULL_PREFIX);
     if (!saved_timer && (C0_CAUSE() & TIMER_IRQ))
@@ -143,6 +144,7 @@ static unsigned opening_phase(const struct sample *s)
     unsigned candidates = 7;
     for (unsigned i = 0; i < ANCHORS; ++i) {
         const struct anchor *const a = &s->anchors[i];
+
         const unsigned half = opening_half(a->early, a->open);
         const unsigned tail = a->next - a->close;
         if (half > 1 || tail > 1)
@@ -153,6 +155,7 @@ static unsigned opening_phase(const struct sample *s)
             if (span != 35 + ((phase + delta) % 3 != 0))
                 candidates &= ~(1u << phase);
     }
+
     if (!candidates || (candidates & (candidates - 1)))
         return UNKNOWN_PHASE;
     return (__builtin_ctz(candidates) + clocks(first->open, first_half, s->pre, s->pre_next - s->pre) +
@@ -194,6 +197,7 @@ static unsigned check_sample(struct row *r, unsigned shape)
                ((s->status | post_status) & DPC_BUSY)) {
         return BAD_DMA;
     }
+
     for (unsigned i = 0; i < ANCHORS; ++i)
         if (s->anchors[i].value != READ_WORD)
             return BAD_DATA;
@@ -253,6 +257,7 @@ static unsigned measure(struct row *r, struct sample *sample, unsigned shape)
     r->sample = *sample;
     r->offered = dpc_tuple();
     r->mi_before_fullsync = *mi_interrupt;
+
     if (r->active) {
         if (!wait_range(report.prefix))
             return BAD_DP;
@@ -263,6 +268,7 @@ static unsigned measure(struct row *r, struct sample *sample, unsigned shape)
         dpc[DPC_START] = report.prime_end - 8;
         dpc[DPC_END] = report.prime_end;
         dma_barrier();
+
         uint32_t now;
         do {
             now = TICKS_READ();
@@ -277,6 +283,7 @@ static unsigned measure(struct row *r, struct sample *sample, unsigned shape)
     *mi_mode = 0x800;
     dma_barrier();
     r->mi_ack = *mi_interrupt;
+
     if ((!r->active || (r->mi_dp & MI_DP)) && !(r->terminal.status & DPC_BUSY))
         inflight = false;
     const uint32_t end = report.prime_end;
@@ -341,6 +348,7 @@ static unsigned score_pairs(void)
     }
     for (unsigned i = 0; i < report.rows; ++i) {
         const struct row *const a = &report.rows_data[i];
+
         if (a->failed || a->seed != EARLY_WRITE)
             continue;
         for (unsigned j = 0; j < report.rows; ++j) {
@@ -365,6 +373,8 @@ static unsigned score_pairs(void)
                ? 0 : BAD_PAIR;
 }
 
+/* Check the sequence leading up to the measured store. Earlier posted writes can
+ * change how much work is still outstanding at the probe. */
 static unsigned prefix_shape(unsigned index)
 {
     const unsigned total = ARMS * PREFIX_SHAPES;
@@ -430,6 +440,7 @@ static void test(struct accu_result *result)
     report.seed_pc = (uintptr_t)accu_rdp_posted_phase_seed;
     report.open_pc = (uintptr_t)accu_rdp_posted_phase_open;
     list[LIST_BYTES / 4] = 0xe9000000;
+
     data_cache_hit_writeback(list, LIST_BYTES + 8);
     data_cache_hit_writeback_invalidate(CachedAddr(target - 1), 72);
     accu_overlap_ai_start(false);
@@ -462,6 +473,7 @@ static void test(struct accu_result *result)
 done:
     for (unsigned i = 0; i < LIST_BYTES / 4 + 2; ++i) {
         const uint32_t want = i == LIST_BYTES / 4 ? 0xe9000000 : 0;
+
         if (((volatile const uint32_t *)UncachedAddr(list))[i] != want)
             report.failed |= BAD_DATA;
     }

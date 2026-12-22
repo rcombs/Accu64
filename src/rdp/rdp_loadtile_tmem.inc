@@ -142,6 +142,7 @@ static void prepare_probe(struct trial *r, const struct control *config)
         0xe9000000, 0,
     };
     _Static_assert(sizeof commands == UPLOAD_WORDS * 4, "Probe END");
+
     memcpy(upload, commands, sizeof commands);
 
     volatile uint16_t *const f = UncachedAddr(marker_surface);
@@ -158,6 +159,7 @@ static void read_marker(struct trial *r)
             const bool painted = x >= 2 && x <= 5 && y >= 2 && y <= 5;
             r->marker_errors += f[GUARDS + y * STAMP_SIDE + x] != (painted ? marker_color : prefill);
         }
+
     for (unsigned i = 0; i < GUARDS; ++i) {
         r->marker_guards += f[i] != guard;
         r->marker_guards += f[GUARDS + STAMP_SIDE * STAMP_SIDE + i] != guard;
@@ -270,6 +272,7 @@ static bool submit(struct phase *p, const uint32_t *list, unsigned words)
             else
                 p->dp_lo = before;
         }
+
         if (p->fetch_hi && p->dp_hi)
             break;
     } while (TICKS_READ() - p->origin < WAIT_LIMIT);
@@ -321,12 +324,15 @@ static void read_pixels(struct trial *r)
         r->source_mismatches += s[i] != guard;
         r->source_mismatches += s[GUARDS + SOURCE_WORDS + i] != guard;
     }
+
     for (unsigned i = 0; i < SOURCE_WORDS; ++i)
         r->source_mismatches += s[GUARDS + i] != source_word(i);
     if (r->output_guards || r->source_mismatches)
         r->failure |= BAD_RDRAM;
 }
 
+/* Use the rendered pixels to read out what reached texture memory. Completing
+ * LoadTile alone does not prove the texels landed at the intended addresses. */
 static void score_pixels(void)
 {
     for (unsigned index = 0; index < report.completed; ++index) {
@@ -363,6 +369,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = VERSION;
@@ -384,6 +391,7 @@ static void test(struct accu_result *result)
     report.entry_ai = ai[3];
     report.entry_ai_len = ai[1];
     report.timeout = WAIT_LIMIT;
+
     if (report.tv != TV_NTSC || (report.entry_sp & 0xd) != 1 || (report.entry_dp & pending) ||
         (report.entry_mi & (mi_sp | mi_dp)) || (report.entry_pi & 3) || (report.entry_si & 3) ||
         report.entry_ai_len || (report.entry_ai & 0x80000000u)) {
@@ -438,6 +446,7 @@ static void test(struct accu_result *result)
         sync_bus();
         }
     score_pixels();
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

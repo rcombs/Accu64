@@ -65,6 +65,7 @@ static void stage(struct copy_run *r, unsigned arm)
     memset(accu_copy_marks, 0x18, sizeof accu_copy_marks);
     data_cache_hit_writeback_invalidate(accu_copy_color, sizeof accu_copy_color);
     data_cache_hit_writeback_invalidate(accu_copy_marks, sizeof accu_copy_marks);
+
     data_cache_hit_writeback(accu_copy_texture, sizeof accu_copy_texture);
     data_cache_hit_writeback(copy_depth, sizeof copy_depth);
 
@@ -91,6 +92,7 @@ static void stage(struct copy_run *r, unsigned arm)
     accu_copy_commands[COLOR_IMAGE + 1] = address(accu_copy_color);
     accu_copy_commands[DEPTH_IMAGE + 1] = address(copy_depth);
     accu_copy_commands[TEXTURE_IMAGE + 1] = address(accu_copy_texture);
+
     if (!rect)
         accu_copy_commands[MODES + 1] = 0x10; /* Depth compare. */
     if (arm == COPY_ONE_CYCLE)
@@ -131,9 +133,12 @@ static void stage(struct copy_run *r, unsigned arm)
     accu_copy_commands[words++] = 0xe9000000;
     accu_copy_commands[words++] = 0;
     r->end = r->start + words * 4;
+
     data_cache_hit_writeback(accu_copy_commands, words * 4);
 }
 
+/* A stalled triangle may have been fetched without completing. Record the state
+ * reached before recovery so cleanup cannot erase that distinction. */
 static bool run_arm(struct copy_run *r, unsigned arm)
 {
     stage(r, arm);
@@ -143,6 +148,7 @@ static bool run_arm(struct copy_run *r, unsigned arm)
     dpc[DPC_END] = r->pre_end;
     bool irq = accu_rdp_wait_dp();
     sample(&r->pre, started, arm);
+
     if (!irq || r->pre.current != r->pre_end || !markers(&r->pre) ||
         r->pre.post_marker != UNTOUCHED) {
         r->failed = 1;
@@ -161,6 +167,7 @@ static bool run_arm(struct copy_run *r, unsigned arm)
     started = TICKS_READ();
     dpc[DPC_START] = r->start;
     dpc[DPC_END] = r->end;
+
     const unsigned hold[] = {100, 1000};
     const unsigned samples = arm == COPY_COVERED ? 2 : 1;
     for (unsigned i = 0; i < samples; ++i) {
@@ -185,6 +192,7 @@ static bool run_arm(struct copy_run *r, unsigned arm)
         if (s->current != r->end || early->current != r->end ||
             s->status != STALLED_STATUS || early->status != STALLED_STATUS)
             r->failed |= 8;
+
         if (!markers(early) || early->post_marker != UNTOUCHED || s->post_marker != UNTOUCHED ||
             early->pixel == UNTOUCHED || s->pixel != early->pixel)
             r->failed |= 16;
@@ -208,6 +216,7 @@ void accu_rdp_copy_stall(struct accu_result *result)
             return;
         }
     }
+
     accu_exact(result, 0, 0);
 }
 
@@ -220,6 +229,7 @@ void accu_rdp_copy_emit(unsigned id, struct text_chunk *chunk,
     }
     for (unsigned arm = 0; arm < COPY_ARMS; ++arm) {
         const struct copy_run *r = &copy_runs[arm];
+
         if (!r->start)
             break;
         emit(chunk, "ACCU64/1 RDPCOPY %u %u %06x %06x %06x %02x %u %x\n",

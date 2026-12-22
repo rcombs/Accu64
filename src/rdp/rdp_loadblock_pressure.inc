@@ -264,6 +264,7 @@ static bool run_untimed(const uint32_t *words, unsigned count)
     dpc[DPC_START] = start;
     dpc[DPC_END] = start + count * 4;
     dma_barrier();
+
     const bool done = accu_rdp_wait_dp();
     *mi_mode = 0x800;
     dma_barrier();
@@ -296,6 +297,7 @@ static bool resident_witness(struct row *r)
     };
     if (!run_untimed(words, sizeof words / sizeof *words))
         return false;
+
     volatile const uint32_t *const color = ram(COLOR);
     volatile const uint32_t *const depth = ram(DEPTH);
     for (unsigned i = 0; i < 2; ++i) {
@@ -327,6 +329,7 @@ static void stage_list(struct row *r)
         0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner,
         0xef882c3f, 0x00552078, 0xef882c3f, 0x00552078,
     };
+
     for (unsigned i = 0; i < GROUPS; ++i)
         memcpy(COMMANDS + i * GROUP_WORDS, group, sizeof group);
     COMMANDS[LIST_WORDS - 2] = 0xe9000000;
@@ -384,6 +387,7 @@ static void cpu_links(unsigned mode, uint32_t words[2][4])
         words[i][2] = GUARD;
         words[i][3] = ~GUARD;
     }
+
     for (unsigned i = 0; i < count; ++i) {
         line[i] = slots >> i & 1;
         word[i] = used[line[i]]++;
@@ -404,6 +408,7 @@ static void seed_cpu(unsigned mode)
     }
     uint32_t words[2][4];
     cpu_links(mode, words);
+
     const unsigned bases[] = {CPU_A, CPU_ALIAS};
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned base = bases[i];
@@ -479,6 +484,7 @@ static void stage_sp(const struct row *r)
         imem[SCA_RSP_PC / 4 + i] = accu_lcp_rsp[i];
 #ifdef ACCU_LCP_CADENCE
     volatile uint32_t *slot = imem + RSP_PC(accu_lcp_rsp_first) / 4;
+
     for (unsigned i = 0; i < LCP_SP_COUNT; ++i, slot += LCP_SP_SLOT_BYTES / 4) {
         const bool read = active_slot(mode, i);
         slot[2] = read ? 0x40921000u : 0; /* MTC0 s2,RD_LEN. */
@@ -505,6 +511,7 @@ static void stage_sp(const struct row *r)
     dmem[SCA_RSP_WRITE_LOCAL / 4] = UPLOAD_WORD;
     dmem[SCA_RSP_WRITE_LOCAL / 4 + 1] = RESIDENT_WORD;
     dmem[SCA_RSP_READ_LOCAL / 4 - 1] = dmem[(SCA_RSP_READ_LOCAL + SCA_READ_BYTES) / 4] = GUARD;
+
     for (unsigned i = 0; i < SCA_READ_BYTES / 4; ++i)
         dmem[SCA_RSP_READ_LOCAL / 4 + i] = sp_word(0, i);
     fill_backing(SCA_DEST, LCP_SP_COUNT * SCA_DEST_STEP / 4, GUARD);
@@ -520,6 +527,7 @@ static void sp_data(struct row *r)
         reads += active_slot(r->dma, i);
         expected_sum += sp_word(reads ? reads - 1 : 0, 0);
     }
+
     const unsigned last = reads ? reads - 1 : 0;
     const bool read = reads != 0, write = false;
     const unsigned bytes = sp_read_bytes(r);
@@ -529,6 +537,7 @@ static void sp_data(struct row *r)
     const bool read = r->dma == SP_READ;
     const bool write = r->dma == SP_WRITE;
     const unsigned last = read ? LCP_SP_COUNT - 1 : 0;
+
     const unsigned bytes = SCA_READ_BYTES;
     uint32_t expected_sum = 0;
 #endif
@@ -544,6 +553,7 @@ static void sp_data(struct row *r)
         volatile const uint32_t *const dest = ram(SCA_DEST + i * SCA_DEST_STEP);
         r->sp_guards |= (dest[-1] ^ GUARD) | (dest[0] ^ (write ? UPLOAD_WORD : GUARD)) |
             (dest[1] ^ (write ? RESIDENT_WORD : GUARD));
+
         for (unsigned word = 2; word < SCA_DEST_STEP / 4; ++word)
             r->sp_guards |= dest[word] ^ GUARD;
     }
@@ -556,6 +566,7 @@ static void sp_data(struct row *r)
             (r->sp_mem != SCA_RSP_READ_LOCAL + bytes || r->sp_rd != 0xff8 ||
                  r->sp_dram != sp_source(r) + last * SCA_SOURCE_STEP + bytes))
         r->flags |= BAD_SP;
+
     if (write && (r->sp_mem != SCA_RSP_WRITE_LOCAL + SCA_SHORT_BYTES || r->sp_wr != 0xff8 ||
                   r->sp_dram != SCA_DEST + (LCP_SP_COUNT - 1) * SCA_DEST_STEP + SCA_SHORT_BYTES))
         r->flags |= BAD_SP;
@@ -664,6 +675,7 @@ static void capture(struct row *r, const struct packet *p)
     seed_link(r->clean ? CPU_ALIAS : CPU_HOT, CPU_A);
 #endif
     dma_barrier();
+
     if (!arm_commands(p)) {
         r->flags |= BAD_SETUP;
         return;
@@ -678,6 +690,7 @@ static void capture(struct row *r, const struct packet *p)
     r->ri_before = *ri;
     ((void (*)(struct clock *, const void *))(uintptr_t)CPU)(&LIVE, CPU);
     r->clock = LIVE;
+
     const struct clock *const c = &r->clock;
     if (!c->stage) {
         r->flags |= BAD_PHASE;
@@ -688,6 +701,7 @@ static void capture(struct row *r, const struct packet *p)
     r->close_dp = dpc[DPC_STATUS];
     r->close_sp = sp[4];
     r->drain_lo = TICKS_READ();
+
     if ((r->close_mi & (MI_SP | MI_DP)) != (MI_SP | MI_DP) ||
         (r->close_dp & IDLE_DPC) || (r->close_sp & 0xf) != 3) {
         while (TICKS_READ() - r->drain_lo < TICKS_FROM_MS(40)) {
@@ -723,6 +737,7 @@ static void capture(struct row *r, const struct packet *p)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if ((c->previous & 0x3fe) != LCP_LINE - 2 || (c->beam & 0x3fe) != LCP_LINE ||
         c->edge_hi - c->edge_lo > 96 || c->offer_lo - c->edge_hi < LCP_END_AGE ||
         c->offer_lo - c->edge_hi > LCP_END_AGE + 16 || c->release_lo - c->edge_hi < LCP_SP_AGE ||
@@ -734,6 +749,7 @@ static void capture(struct row *r, const struct packet *p)
         (r->dp_status & IDLE_DPC) || (r->raw_mi & (MI_SP | MI_DP)) != (MI_SP | MI_DP) ||
         (r->ack & (MI_SP | MI_DP)) || (r->observer == MID_TMEM && !c->first_hit.hi))
         r->flags |= BAD_DP;
+
     if (!cpu_data(r))
         r->flags |= BAD_CPU;
 #ifdef ACCU_LCP_SP_LENGTH
@@ -751,6 +767,7 @@ static void capture(struct row *r, const struct packet *p)
 #endif
     if (r->flags & (BAD_DP | BAD_SP))
         return;
+
     volatile const uint32_t *const src = ram(r->source);
     r->source_guard = (src[-1] ^ GUARD) | (src[r->bytes / 4] ^ GUARD);
     for (unsigned i = 0; i < r->bytes / 4; ++i)
@@ -816,6 +833,7 @@ static bool matched_phase(const struct packet *p)
             intersect(&end, c->offer_lo, c->offer_hi, c);
             intersect(&release, c->release_lo, c->release_hi, c);
         }
+
         if (end.lo > end.hi || release.lo > release.hi)
             return false;
     }
@@ -851,6 +869,7 @@ static unsigned compact_arm(unsigned index)
     const unsigned upload = COHORT / 2;
     if (index == COMPACT_ROWS - 2)
         return full_local;
+
     if (index == COMPACT_ROWS - 1)
         return upload;
     return index / SP_TREATMENTS * COHORT + upload + full_local + index % SP_TREATMENTS * OBSERVERS;
@@ -875,6 +894,7 @@ static void score(const struct packet *p, struct accu_result *result)
     const bool full = p->count != p->per_visit;
     for (unsigned visit = 0; visit < p->count / p->per_visit; ++visit) {
         int32_t ticks[LENGTHS][ACTIVE_CPU_MODES][2] = {0};
+
         for (unsigned i = 0; i < p->per_visit; ++i) {
             const struct row *const r = &p->rows[visit * p->per_visit + i];
             if (r->observer != QUIET)
@@ -890,6 +910,7 @@ static void score(const struct packet *p, struct accu_result *result)
                     break;
                 }
         }
+
         const unsigned count = full ? sizeof steps / sizeof *steps : 1;
         for (unsigned i = 0; i < count; ++i) {
             const int32_t (*before)[2] = ticks[steps[i].lower];
@@ -933,6 +954,7 @@ static void score(const struct packet *p, struct accu_result *result)
                     break;
                 }
         }
+
         int32_t upload_delta[PLACEMENTS];
         for (unsigned place = 0; place < PLACEMENTS; ++place) {
             const int32_t (*t)[SP_TREATMENTS][2] = ticks[place];
@@ -951,6 +973,7 @@ static void score(const struct packet *p, struct accu_result *result)
                 accu_timing_check(result, masked_loads, -64, -16);
             }
         }
+
         for (unsigned place = 1; place < PLACEMENTS; ++place)
             accu_timing_check(result, upload_delta[place] - upload_delta[0], -1450, -540);
     }
@@ -987,6 +1010,7 @@ static void score(const struct packet *p, struct accu_result *result)
             ticks[r->visit][r->dma][r->clean][r->upload] =
                 (r->tmem_after - r->tmem_before) & TMEM_MASK;
     }
+
     for (unsigned visit = 0; visit < 2; ++visit) {
         int32_t upload[SP_MODES][2];
         int32_t interaction[SP_MODES];
@@ -996,6 +1020,7 @@ static void score(const struct packet *p, struct accu_result *result)
                 accu_timing_check(result, arm[0], 0, 0);
                 upload[dma][clean] = arm[1] - arm[0];
             }
+
         accu_timing_check(result, upload[SP_LOCAL][0], 3300, 4200);
         const int32_t cpu = upload[SP_LOCAL][1] - upload[SP_LOCAL][0];
         for (unsigned dma = SP_READ; dma < SP_MODES; ++dma) {
@@ -1023,6 +1048,7 @@ static void score(const struct packet *p, struct accu_result *result)
             counts[r->visit][r->bytes == 2048][r->clean][r->dma][r->upload] =
                 (r->tmem_after - r->tmem_before) & TMEM_MASK;
     }
+
     for (unsigned visit = 0; visit < 2; ++visit)
         for (unsigned shape = 0; shape < 2; ++shape) {
             const int32_t *const control = counts[visit][shape][0][SP_LOCAL];
@@ -1039,6 +1065,9 @@ static void score(const struct packet *p, struct accu_result *result)
 }
 #endif
 
+/* The CPU and SP can compete with texture uploads for RAM. Keep the observations
+ * of the competing work with the load timing to distinguish contention from a
+ * missed overlap. */
 static void loadblock_pressure(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -1048,6 +1077,7 @@ static void loadblock_pressure(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
 #ifdef ACCU_LCP_PROGRESS
     const uint32_t begin = TICKS_READ();
@@ -1085,6 +1115,7 @@ static void loadblock_pressure(struct accu_result *result)
         p->flags = BAD_SETUP;
         goto done;
     }
+
     for (unsigned i = 0; i < SCAN_WORDS; ++i)
         SCAN[i] = 0x39cf39cf ^ ((i & 15) << 17);
     data_cache_hit_writeback(SCAN, SCAN_WORDS * 4);
@@ -1104,6 +1135,7 @@ static void loadblock_pressure(struct accu_result *result)
     for (unsigned i = 0; i < LCP_SP_COUNT; ++i) {
         const unsigned start = SCA_SOURCE + i * SCA_SOURCE_STEP;
         fill_backing(start, SCA_READ_BYTES / 4, 0);
+
         for (unsigned j = 0; j < SCA_READ_BYTES / 4; ++j)
             ram(start)[j] = sp_word(i, j);
     }
@@ -1113,6 +1145,7 @@ static void loadblock_pressure(struct accu_result *result)
         goto done;
     }
     const unsigned regs[] = {0, 1, 2, 6, 9, 10, 12, 13};
+
     for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
         p->vi[i] = vi[regs[i]];
     accu_install_code(CPU, accu_lcp_cpu, p->sampler_bytes);
@@ -1122,6 +1155,7 @@ static void loadblock_pressure(struct accu_result *result)
     for (unsigned i = 0; i < total; ++i) {
         const unsigned visit = i / per_visit, index = i % per_visit;
         struct row *const r = &p->rows[p->completed++];
+
         const unsigned arm = visit ? per_visit - 1 - index : index;
 #ifdef ACCU_LCP_PROGRESS
         *r = plan(visit, full ? arm : compact_arm(arm));
@@ -1151,6 +1185,7 @@ static void loadblock_pressure(struct accu_result *result)
             r->flags |= BAD_DATA;
 #endif
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_DP | BAD_SP) || !r->clock.stage)
             break;
     }
@@ -1167,6 +1202,7 @@ done:
     p->elapsed = TICKS_READ() - begin;
 #endif
     C0_WRITE_STATUS(status);
+
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
     if (!p->flags) {

@@ -141,6 +141,7 @@ static void prepare(void)
     data_cache_hit_writeback(commands, 32);
     memset(ram(LOW_ALIGNED - 2048), 0, LIST_BYTES + 2048);
     data_cache_hit_writeback_invalidate(ram(LOW_ALIGNED - 2048), LIST_BYTES + 2048);
+
     uint32_t *const color = ram(COLOR);
     for (unsigned i = 0; i < 16; ++i)
         color[i] = guard(i);
@@ -205,6 +206,7 @@ static uint32_t score_samples(const struct row *r)
     if (w->gate[1] < w->target || w->gate[1] >= w->end || (w->gate[1] & 7) ||
         !(w->gate[3] & DMA_BUSY) || (w->gate[3] & (7 | START_VALID | END_VALID)))
         flags |= BAD_GATE;
+
     if (w->freeze[1] - w->freeze[0] > 128 || w->freeze[3] - w->freeze[1] > 128 ||
         w->thaw[2] - w->thaw[0] > 128)
         flags |= BAD_APERTURE;
@@ -214,6 +216,7 @@ static uint32_t score_samples(const struct row *r)
         const uint32_t origin = i < FROZEN_READS ? w->freeze[3] : w->thaw[2];
         if (s[0] - origin - age[r->posted][i] > 96 || s[10] - s[0] > 192)
             flags |= BAD_APERTURE;
+
         const unsigned want = r->freeze && i < FROZEN_READS ? FREEZE : 0;
         if (s[start_slot(r->order)] != w->start || s[end_slot(r->order)] != w->end ||
             (s[3] & 7) != want || (s[9] & MI_DP) ||
@@ -223,6 +226,7 @@ static uint32_t score_samples(const struct row *r)
     }
     if (r->freeze) {
         const struct snapshot *const first = &w->sample[0];
+
         const struct snapshot *const held = &w->sample[FROZEN_READS - 1];
         const struct snapshot *const earlier = &w->sample[FROZEN_READS - 2];
         const unsigned held_bits = DMA_BUSY | COMMAND_BUSY;
@@ -239,6 +243,8 @@ static uint32_t score_samples(const struct row *r)
     return flags;
 }
 
+/* A register read can itself take time to return. Account for that delay when
+ * locating the effect of FREEZE on prefetch. */
 static void score_read_return(const struct row *r)
 {
     const uint32_t *const s = r->work.sample[0].slot;
@@ -258,6 +264,7 @@ static bool run(struct row *r, bool high)
         {0xa4100004u, 0xa4100008u, 0xa4100000u},
     };
     static const uint32_t nops[3];
+
     const uint32_t start = addr[high][r->place], end = start + LIST_BYTES;
     const uint32_t *const reads = ports[r->order];
     uint8_t *const code = ACCU_SCRATCH(refresh_field_code);
@@ -270,6 +277,7 @@ static bool run(struct row *r, bool high)
         return false;
     }
     accu_install_code(code, accu_external_freeze_sampler, FEP_CODE_BYTES);
+
     if (!r->posted)
         accu_install_code(code + FEP_PRE_WRITES, nops, 3 * 4);
     if (!r->freeze) {
@@ -281,6 +289,7 @@ static bool run(struct row *r, bool high)
                          .sink = 0xa0000000u | SINK, .posted = r->posted};
     r->before = tuple();
     int (*const sample)(struct work *) = (void *)code;
+
     const int error = sample(&LIVE);
     r->work = LIVE;
     const bool finished = drain(end);
@@ -291,6 +300,7 @@ static bool run(struct row *r, bool high)
     const volatile uint32_t *const backing = UncachedAddr(sink);
     for (unsigned i = 0; i < 16; ++i) {
         const bool written = r->posted && i <= 8 && !(i % 4);
+
         if (backing[i] != (written ? FEP_STORE_WORD : guard(i)))
             r->flags |= BAD_GUARD;
     }
@@ -309,6 +319,7 @@ static void restore(void)
     if ((status & DPC_BUSY) && !drain(dpc[DPC_END])) {
         dpc[DPC_STATUS] = 0x20;
         dma_barrier();
+
         const uint32_t start = TICKS_READ();
         while ((dpc[DPC_STATUS] & DPC_BUSY) && TICKS_READ() - start < FEP_GATE_TIMEOUT) {}
     }
@@ -325,6 +336,7 @@ static void test(struct accu_result *result)
         return;
     }
     const unsigned memory = get_memory_size();
+
     if (high && memory != 0x800000) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -346,6 +358,7 @@ static void test(struct accu_result *result)
     p->ram = memory;
     p->code = PhysicalAddr(ACCU_SCRATCH(refresh_field_code));
     p->live = PhysicalAddr(&LIVE);
+
     const bool parked = accu_probe_quiet_ntsc_video();
     p->entry = state();
     if (!parked || (p->entry.sp & 13) != 1 || p->entry.vi || p->entry.ai_len ||
@@ -355,6 +368,7 @@ static void test(struct accu_result *result)
     } else {
         prepare();
         const unsigned bytes = profile == PILOT ? GROUP : LIST_BYTES;
+
         if (high && (!pilot(&p->pilot[0], HIGH_ALIGNED, bytes) || !pilot(&p->pilot[1], HIGH_SEAM, bytes)))
             p->flags = BAD_PREFLIGHT;
         for (unsigned i = 0; i < expected && !(p->flags & BAD_PREFLIGHT); ++i) {
@@ -379,6 +393,7 @@ static void test(struct accu_result *result)
         }
     }
     p->exit = state();
+
     if (p->count != p->expected || p->entry.sp != p->exit.sp || p->exit.vi ||
         (!(p->exit.ri_refresh & RI_REFRESH_ENABLED)))
         p->flags |= BAD_SETUP;

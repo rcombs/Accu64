@@ -203,6 +203,7 @@ JOINT_CODE_ATTR static bool joint_stage(struct joint_trial *r, uint32_t source, 
     joint_sp[JOINT_SP_DRAM] = source + 0x200;
     joint_sp[JOINT_SP_RD] = 7;
     sync_bus();
+
     if (!joint_wait_sp())
         return false;
     joint_sp[JOINT_SP_MEM] = JOINT_LOCAL;
@@ -217,6 +218,7 @@ JOINT_CODE_ATTR static bool joint_stage(struct joint_trial *r, uint32_t source, 
         SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_SIG0 |
         SP_WSTATUS_CLEAR_SIG2 | SP_WSTATUS_CLEAR_SIG3;
     sync_bus();
+
     for (unsigned i = 0; i < 5; ++i)
         r->sp_pre[i] = joint_sp[i];
     return !(*mi & (MI_SP | MI_DP)) && (r->sp_pre[JOINT_SP_STATE] & 0xf) == SP_STATUS_HALTED;
@@ -235,6 +237,7 @@ JOINT_CODE_ATTR static bool joint_offer(uint32_t epoch, unsigned n, uint32_t due
     offer->accept.lo = offer->write.lo;
     do {
         const uint32_t lo = TICKS_READ();
+
         if (dp[END] == expected) {
             offer->accept.hi = TICKS_READ();
             offer->accepted_beam = vi[4];
@@ -256,6 +259,7 @@ JOINT_CODE_ATTR static bool joint_finish(struct joint_trial *r)
     r->current = dp[CURRENT];
     r->status = dp[STATUS];
     r->raw_mi = *mi;
+
     for (unsigned i = 0; i < 5; ++i)
         r->sp_post[i] = joint_sp[i];
     *sp_status_write = SP_WSTATUS_CLEAR_INTR;
@@ -279,6 +283,7 @@ JOINT_CODE_ATTR static void joint_witnesses(struct joint_trial *r, struct trial 
         cpu_sum += joint_cpu_word(i);
     if (r->sample.sum != cpu_sum)
         r->errors |= JOINT_BAD_CPU;
+
     if (active ? (r->sp_post[JOINT_SP_MEM] != JOINT_LOCAL + JOINT_DONOR_BYTES ||
                   r->sp_post[JOINT_SP_DRAM] != source + JOINT_DONOR_BYTES ||
                   r->sp_post[JOINT_SP_RD] != 0xff8) :
@@ -292,6 +297,7 @@ JOINT_CODE_ATTR static void joint_witnesses(struct joint_trial *r, struct trial 
     }
     r->payload_errors += joint_payload[-1] != GUARD || joint_payload[JOINT_DONOR_BYTES / 4] != GUARD;
     r->source_errors += donor[-1] != GUARD || donor[JOINT_DONOR_BYTES / 4] != GUARD;
+
     if (r->payload_errors || r->source_errors)
         r->errors |= JOINT_BAD_SP;
     scratch->failed = scratch->guard_errors = 0;
@@ -354,6 +360,7 @@ JOINT_CODE_ATTR static void joint_tail_install(unsigned prefix, unsigned observe
     if (!original) {
         const size_t warm = accu_rdp_joint_warm_end - accu_rdp_joint;
         const size_t cut = (accu_rdp_joint_tail - accu_rdp_joint) + 2 * prefix;
+
         const size_t stub = accu_rdp_joint_cut - accu_rdp_joint;
         const size_t load = accu_rdp_joint_cut_load - accu_rdp_joint;
         image[warm] = (image[warm] & 0xffff0000) | (words * sizeof *image);
@@ -385,6 +392,7 @@ static bool joint_tail_check(const struct joint_tail_row *row, uint32_t source, 
     if (tap->lo - r->sample.cpu_close > 32 || tap->hi - tap->lo > 512 ||
         (int32_t)(r->sample.window_close - tap->hi) < 0)
         return false;
+
     if (row->observer == TAIL_QUIET)
         return !tap->value;
     if (row->observer == TAIL_STATUS)
@@ -394,6 +402,7 @@ static bool joint_tail_check(const struct joint_tail_row *row, uint32_t source, 
         return true;
     if (tap->value & 7)
         return false;
+
     if (row->observer == TAIL_CURRENT)
         return tap->value >= r->sample.anchor.current && tap->value <= first_end;
     if (!(r->factors & JOINT_ACTIVE_SP))
@@ -410,6 +419,7 @@ JOINT_CODE_ATTR static void joint_publication_witness(struct joint_publication_r
     const uint32_t final = row->settled.value;
     const bool live = tail->trial.factors & JOINT_LIVE_DP;
     const uint32_t expected = guard ? clear : depth ? tail->trial.depths[0] : colors[0];
+
     bool valid = final == expected;
     if (guard || !live)
         valid &= tail->tap.value == clear;
@@ -420,10 +430,14 @@ JOINT_CODE_ATTR static void joint_publication_witness(struct joint_publication_r
         }
     }
     valid &= row->settled.hi - row->settled.lo <= 512;
+
     if (!valid)
         row->deferred.tail.trial.errors |= JOINT_BAD_PUBLICATION;
 }
 
+/* Launch the CPU demand and the SP register write in a prescribed order while DP
+ * works through the command list. The control substitutes a status write for the
+ * DMA request. */
 JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scratch, bool progress,
                                      struct joint_tail_row *tail, struct joint_read *held_end,
                                      struct joint_publication_row *publication)
@@ -445,6 +459,7 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
         r->errors |= BAD_PRIME | BAD_DEVICE;
         return false;
     }
+
     memset(&joint_live, 0, JOINT_TAIL_READ);
     if (tail)
         joint_live.tail = (struct joint_read){0};
@@ -455,6 +470,7 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
         .sp_data = active ? JOINT_DONOR_BYTES - 1 : 0,
         .order = r->order, .tap = progress ? progress_taps[tap] : joint_taps[r->observer],
     };
+
     if (!align_launch(scratch, JOINT_LINE)) {
         r->errors |= BAD_PRIME | BAD_DEVICE;
         return false;
@@ -464,22 +480,34 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
     r->beam = scratch->launch_line;
     dp[START] = report.base;
     sync_bus();
+
     if (!joint_offer(r->epoch, 0, FIRST, dp + END, ends[0], ends[0])) {
         r->errors |= BAD_RANGE;
         r->offer[0] = joint_live.offers[0];
         return false;
     }
 
+    /* The installed code owns the interval around the gate. It records the two
+     * issue times and the cursor so the checks below can verify the overlap
+     * actually occurred. */
     joint_live.sample.gate = r->epoch + JOINT_GATE_AGE;
     ((void (*)(struct joint_sample *, unsigned, uint32_t, struct joint_offer *))JOINT_CODE)(
         &joint_live.sample, r->factors & 1, first_end, &joint_live.offers[1]);
     const struct joint_sample *const s = &joint_live.sample;
     uint32_t errors = 0;
+
+    /* The live case needs a cursor inside the first range. The drained control
+     * needs CURRENT at END with the engine idle. Neither case should already have
+     * signalled completion. */
     if (!joint_live.offers[1].accept.hi || s->anchor.end != first_end || (s->anchor.mi & MI_DP) ||
         (s->anchor.status & FREEZE) ||
         (live ? (s->anchor.current < report.base || s->anchor.current >= first_end)
               : (s->anchor.current != first_end || (s->anchor.status & DPC_BUSY))))
         errors |= BAD_RANGE;
+
+    /* Check the order using the recorded times. For SP first, even the latest
+     * possible offer must precede the CPU opening. For CPU first, the earliest
+     * offer must follow the first CPU access. */
     if ((int32_t)(s->cpu_open - s->gate) < 0 || s->cpu_close - s->gate >= JOINT_WINDOW ||
         s->window_close - s->gate < JOINT_WINDOW || s->window_close - s->gate > JOINT_WINDOW + 128 ||
         !(r->order ? (int32_t)(s->sp_offer.lo - s->cpu_first) >= 0 :
@@ -499,6 +527,7 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
             held_end->hi - held_end->lo > 512)
             errors |= JOINT_BAD_DEFERRED;
     }
+
     const bool complete =
         joint_offer(r->epoch, 2, SECOND_BURST + delay_end,
                     sp_status_write, SP_WSTATUS_SET_SIG3, ends[2 * BURST_GROUPS]) &&
@@ -510,6 +539,7 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
             joint_live.offers[3].write.lo - r->epoch - YIELD_RESUME - delay_end > 128))
         errors |= JOINT_BAD_DEFERRED;
     r->sample = joint_live.sample;
+
     memcpy(r->offer, joint_live.offers, sizeof r->offer);
     if (tail) {
         tail->tap = joint_live.tail;
@@ -522,6 +552,7 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
         return false;
     }
     device_state(scratch->after);
+
     if (!quiet(scratch->after))
         r->errors |= BAD_DEVICE;
     joint_witnesses(r, scratch, source, tail ? 1 + tail->prefix : JOINT_LINES);
@@ -545,6 +576,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const bool progress = profile == ACCU_RDP_JOINT_SP_PROGRESS;
@@ -554,6 +586,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
     const size_t stride = publication ? sizeof(struct joint_publication_row) :
                           deferred ? sizeof(struct joint_deferred_row) :
                           prefix ? sizeof(struct joint_tail_row) : sizeof(struct joint_trial);
+
     const unsigned arms = publication ? JOINT_RASTER_ARMS : deferred ? JOINT_DEFERRED_ARMS :
                           prefix ? JOINT_TAIL_ARMS : progress ? JOINT_PROGRESS_ARMS : JOINT_ARMS;
     const unsigned trials = 2 * arms;
@@ -576,6 +609,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
     report.base = h->base;
     report.color = h->color;
     report.depth = h->depth;
+
     struct trial scratch = {0};
     const size_t code_bytes = (accu_rdp_joint_end - accu_rdp_joint) * sizeof(uint32_t);
     const size_t terminal_bytes = (accu_rdp_joint_terminal_end - accu_rdp_joint_terminal) * sizeof(uint32_t);
@@ -589,6 +623,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
     prepare();
     h->end = report.end;
     h->commands = report.checksum;
+
     for (unsigned i = 0; i < JOINT_LINES; ++i)
         for (unsigned j = 0; j < 4; ++j)
             joint_demand[4 * i + j] = joint_cpu_word(i);
@@ -598,6 +633,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
         source[-1] = GUARD;
         source[JOINT_DONOR_BYTES / 4] = GUARD;
         source[0x200 / 4] = source[0x204 / 4] = 0;
+
         for (unsigned i = 0; i < JOINT_DONOR_BYTES / 4; ++i)
             source[i] = joint_sp_word(i);
     }
@@ -609,6 +645,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
         h->h_start = vi[9];
         h->v_start = vi[10];
         h->vi_control = vi[0];
+
         for (unsigned i = 0; i < trials; ++i) {
             struct joint_trial *const r = (void *)(rows + i * stride);
             const struct joint_trial *const first = (const void *)rows;
@@ -674,6 +711,7 @@ JOINT_CODE_ATTR static void joint_arbitration(struct accu_result *result, unsign
     enable_interrupts();
 done:
     data_cache_hit_writeback(joint_packet, report_bytes);
+
     accu_probe_capture(ACCU_RDP_VI_PRE_YIELD, joint_packet, report_bytes);
     accu_exact(result, h->errors, 0);
 }

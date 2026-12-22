@@ -56,6 +56,7 @@ static void select_upload(unsigned arm)
         return;
     if (arm != IMAGE_ONLY)
         erase(7);
+
     if (arm != TILE_ONLY)
         erase(8);
     if (arm == SECOND_ONLY)
@@ -73,6 +74,7 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
             return BAD_PRIME;
         p->stage++;
     }
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         if (!copy_bank(bank, NULL, &p->seed_errors[bank], &p->seed_guards[bank]))
             return BAD_SERVICE;
@@ -85,6 +87,7 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
         return BAD_SERVICE;
     p->upload = (struct completion){upload.length, upload.flags, upload.fetched, upload.interrupt};
     p->stage++;
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         if (!copy_bank(bank, p->bank[bank], NULL, &p->output_guards[bank]))
             return BAD_SERVICE;
@@ -97,6 +100,8 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
     return check_banks(p, redirect, bank1_before, bank1_after) ? 0 : BAD_PIXELS;
 }
 
+/* The selected bank changes which texture data the draw consumes. Distinct source
+ * patterns make a redirect observable in the result. */
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -108,6 +113,7 @@ static void test(struct accu_result *result)
     memset(&report, 0, sizeof report);
     report.magic = SPLIT_MAGIC;
     report.version = 1;
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         report.physical[bank] = PhysicalAddr(source[bank]);
         report.physical[bank + 2] = PhysicalAddr(sentinel[bank]);
@@ -121,6 +127,7 @@ static void test(struct accu_result *result)
         vi[9] = 0;
         ai[2] = 0;
         dpc[STATUS] = 0x15;
+
         for (unsigned i = 0; i < TEXELS; ++i)
             for (unsigned bank = 0; bank < 2; ++bank) {
                 source[bank][i] = value(bank, i);
@@ -137,6 +144,7 @@ static void test(struct accu_result *result)
         vi[9] = hstart;
         sync_bus();
     }
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

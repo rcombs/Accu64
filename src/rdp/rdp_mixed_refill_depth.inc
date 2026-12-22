@@ -37,6 +37,8 @@ static MIX_DEPTH_CODE void mix_depth_trial(struct mix_depth_row *r)
     mix_trial_at(&r->work, r->placement ? MIX_COLOR_OTHER : PRESS_COLOR, r->z, false);
 }
 
+/* Depth reads and CPU refills both reach RAM. Change the placement of the depth
+ * surface to vary their address relationship without changing the draw. */
 static MIX_DEPTH_CODE void raster_mixed_refill_depth(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -90,6 +92,7 @@ static MIX_DEPTH_CODE void raster_mixed_refill_depth(struct accu_result *result)
 done:
     if (raster_hash(UncachedAddr(pressure_ram(PRESS_SCAN)), PRESS_PIXELS / 2) != header->scan_hash)
         header->errors |= BAD_RENDER;
+
     C0_WRITE_STATUS(status);
     accu_probe_capture(MIX_DEPTH_ID, p,
                       offsetof(struct mix_depth_packet, rows) + header->completed * sizeof(struct mix_depth_row));

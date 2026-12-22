@@ -55,6 +55,7 @@ RESUME_EDGE_CODE static bool resume_drain_edges(struct resume_run *r, struct yie
     ((void (*)(struct resume_edge_trace *, uint32_t, unsigned))ACCU_SCRATCH(resume_edges_code))
         (&resume_edge_work, deadline, row->phase);
     row->edge = resume_edge_work;
+
     const struct resume_edge_trace *const t = &row->edge;
     const struct resume_triplet *const pos = &t->positive;
     if (!(pos->mi & MI_DP))
@@ -112,6 +113,8 @@ RESUME_EDGE_CODE static bool resume_valid_triplet(const struct resume_triplet *t
            t->close - t->mi_close <= 128;
 }
 
+/* Opening the display changes the demand for memory. Locate the transition from
+ * observations on both sides of the resume point. */
 RESUME_EDGE_CODE static void score_resume_edges(struct resume_edge_row *row)
 {
     const struct resume_edge_trace *const t = &row->edge;
@@ -145,6 +148,7 @@ RESUME_EDGE_CODE static void visible_resume_edges(struct accu_result *result)
     report->work = (uintptr_t)&resume_edge_work;
     report->base = wrap_base;
     report->version = 1;
+
     const size_t bytes = (accu_rdp_resume_edges_end - accu_rdp_resume_edges) * sizeof(uint32_t);
     if (bytes > ACCU_resume_edges_code_BYTES) {
         report->failed = WRAP_SETUP;
@@ -166,6 +170,7 @@ RESUME_EDGE_CODE static void visible_resume_edges(struct accu_result *result)
                 break;
         }
     }
+
     data_cache_hit_writeback(report, sizeof *report);
     accu_probe_capture(RDP_VI_VISIBLE_RESUME, report, sizeof *report);
     accu_exact(result, report->failed, 0);

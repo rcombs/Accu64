@@ -96,6 +96,7 @@ static LB_HORIZONTAL_CODE bool horizontal_plane_matches(unsigned address, uint32
         changed |= plane[i] ^ (GUARD * 0x10001u);
         changed |= plane[GUARDS / 2 + WIDTH * HEIGHT / 2 + i] ^ (GUARD * 0x10001u);
     }
+
     const uint32_t expected = fill * 0x10001u;
     for (unsigned i = GUARDS / 2; i < (GUARDS + WIDTH * HEIGHT) / 2; i += 4) {
         changed |= plane[i] ^ expected;
@@ -148,6 +149,7 @@ static LB_HORIZONTAL_CODE void horizontal_trial(struct load_beam_row *row, unsig
     row->beam = load_horizontal_scratch.sample.beam;
     horizontal_check_sample(row, age, early);
     composition_finish_at(data, PhysicalAddr(SCAN), LB_WORDS, LB_HORIZONTAL_SETTLE);
+
     if (vi[2] != 320 || vi[12] != 512 || vi[13] != 1024)
         r->errors |= BAD_PHASE;
     if (!(r->errors & (BAD_DMA | BAD_IRQ | BAD_SETUP))) {
@@ -181,6 +183,7 @@ static LB_HORIZONTAL_CODE void horizontal_check_pairs(struct load_horizontal_pac
         const struct load_clock_row *const row = &p->runs[i].load;
         const struct footprint_result *const r = &row->sample.run;
         const struct load_clock_row *const control = &p->runs[r->arm * p->observers].load;
+
         if (r->command_hash != control->sample.run.command_hash || r->prefix_hash != first->prefix_hash ||
             r->color_hash != first->color_hash || r->depth_hash != first->depth_hash ||
             r->texture_hash != first->texture_hash || row->source_hash != control->source_hash)
@@ -219,6 +222,9 @@ static LB_HORIZONTAL_CODE struct count_window horizontal_difference(struct count
     return (struct count_window){a.lo - b.hi, a.hi - b.lo};
 }
 
+/* Check the endpoints of the horizontal sweep before interpreting the differences
+ * inside it. A shift of the entire sweep can otherwise resemble a change in
+ * upload cost. */
 static LB_HORIZONTAL_CODE void horizontal_grade_endpoints(const struct load_beam_row *closed,
                                                           const struct load_beam_row *open,
                                                           unsigned shape, unsigned observers)
@@ -234,6 +240,7 @@ static LB_HORIZONTAL_CODE void horizontal_grade_endpoints(const struct load_beam
         {{{840, 1180}, {840, 1175}}, {{930, 1375}, {935, 1270}}},
         {{{540, 895}, {455, 790}}, {{540, 990}, {550, 890}}},
     };
+
     for (unsigned observer = 1; observer < observers; ++observer) {
         const unsigned tap = observer - 1;
         for (unsigned visible = 0; visible < 2; ++visible) {
@@ -270,6 +277,7 @@ static LB_HORIZONTAL_CODE void horizontal_grade(const struct load_horizontal_pac
         {{1378, 1412}, {2, 40}},
         {{18, 66}, {-10, 44}},
     };
+
     const unsigned half = p->phases * p->shapes * 2 * p->observers;
     accu_timing_relative();
     for (unsigned v = 0; v < p->visits; ++v) {
@@ -297,6 +305,7 @@ static LB_HORIZONTAL_CODE void horizontal_grade(const struct load_horizontal_pac
                     long_excess[phase] = excess;
                 horizontal_grade_endpoints(closed, open, shape, p->observers);
             }
+
         if (p->phases == LB_HORIZONTAL_PHASES) {
             /* Check that the long upload's scanout excess falls from
                the interior phase to the late phase on each pass. */
@@ -315,6 +324,7 @@ static LB_HORIZONTAL_CODE void test(struct accu_result *result)
     }
     if (!accu_probe_claim_rdp_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool full = accu_test_argument() != 0;
     const unsigned phases = full ? LB_HORIZONTAL_PHASES : 1;
@@ -324,6 +334,7 @@ static LB_HORIZONTAL_CODE void test(struct accu_result *result)
     const unsigned half = phases * shapes * 2 * observers;
     const unsigned arms = 2 * half;
     const unsigned bytes = offsetof(struct load_horizontal_packet, runs) + visits * arms * sizeof(struct load_beam_row);
+
     struct load_horizontal_packet *const p = &load_horizontal_report;
     memset(p, 0, bytes);
     p->magic = LB_HORIZONTAL_MAGIC;
@@ -343,6 +354,7 @@ static LB_HORIZONTAL_CODE void test(struct accu_result *result)
     p->observers = observers;
     p->visits = visits;
     p->begin = begin;
+
     if (!full) {
         p->second_line = COMPACT_UPLOAD_LINE;
         p->second_early_line = COMPACT_UPLOAD_EARLY_LINE;
@@ -352,6 +364,7 @@ static LB_HORIZONTAL_CODE void test(struct accu_result *result)
     narrow_seed_scan(SCAN);
     data_cache_hit_writeback_invalidate(SCAN, SCAN_WORDS * 4);
     uint32_t *const primer_texture = (void *)(0x80000000u | FOOTPRINT_TEXELS);
+
     for (unsigned i = 4; i < LB_BEAM_TMEM_BYTES / 4; ++i)
         primer_texture[i] = (i + 1) * 0x13579bdfu;
     data_cache_hit_writeback(primer_texture + 4, LB_BEAM_TMEM_BYTES - 16);
@@ -393,6 +406,7 @@ static LB_HORIZONTAL_CODE void test(struct accu_result *result)
             if (r->errors & (BAD_SETUP | BAD_DMA | BAD_IRQ))
                 goto finished;
         }
+
     const volatile uint32_t *const texture = UncachedAddr(primer_texture);
     for (unsigned i = MTC_TEXTURE_BYTES / 4; i < LB_BEAM_TMEM_BYTES / 4; ++i)
         if (texture[i] != (i + 1) * 0x13579bdfu)
@@ -403,6 +417,7 @@ static LB_HORIZONTAL_CODE void test(struct accu_result *result)
     horizontal_check_pairs(p);
 finished:
     p->close = TICKS_READ();
+
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(LB_HORIZONTAL_ID, p, bytes);
     accu_exact(result, p->errors, 0);

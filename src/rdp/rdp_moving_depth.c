@@ -250,6 +250,11 @@ static void score_timing(const struct packet *p)
             const struct row *const a = irq_row(p, visit, pair->a);
             const struct row *const b = irq_row(p, visit, pair->b);
             assert(a && b);
+
+            /* Bound each interval from the offer to the transition. If the first
+             * poll already saw it, use the offer itself as the lower bound.
+             * Subtract opposite endpoints to get the full range of possible
+             * differences. */
             const struct pipe_sample *const x = &a->sample, *const y = &b->sample;
             const int32_t x_lo = (int32_t)((x->cuts[0].last.hi ? x->cuts[0].last.lo : x->offer_lo) - x->offer_hi);
             const int32_t x_hi = (int32_t)(x->cuts[0].first.hi - x->offer_lo);
@@ -268,6 +273,7 @@ static void moving_depth(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &REPORT;
     *p = (struct packet){
@@ -278,6 +284,7 @@ static void moving_depth(struct accu_result *result)
         .pitch = PITCH, .x = X, .y = Y, .draws = DRAWS, .bytes = WORDS * 4,
         .mode_hi = MODE_HI, .mode_lo = MODE_LO, .phase = PRESS_BEAM, .age = PRESS_LAUNCH, .step = TP_STEP,
     };
+
     if (!quiet() || !setup_video()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -288,6 +295,7 @@ static void moving_depth(struct accu_result *result)
     accu_install_code(CODE, accu_moving_depth_image, TP_CODE_BYTES);
     for (unsigned i = 0; i < VISITS * PER_VISIT; ++i) {
         const unsigned arm = i < PER_VISIT ? i : VISITS * PER_VISIT - 1 - i;
+
         const struct profile *const a = &profiles[arm / OBSERVERS];
         struct row *const r = &p->rows[p->completed++];
         *r = (struct row){
@@ -297,6 +305,7 @@ static void moving_depth(struct accu_result *result)
         };
         capture(r);
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_DPC | BAD_PHASE))
             break;
     }
@@ -306,6 +315,7 @@ done:
     C0_WRITE_STATUS(status);
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
+
     if (!p->flags) {
         accu_exact(result, p->completed, p->count);
         if (p->completed == p->count)

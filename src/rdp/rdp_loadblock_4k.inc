@@ -145,6 +145,7 @@ static unsigned timed_list(struct trial *r, bool load)
         0, 0, 0, 0, 0, 0, 0, 0,
         0xe9000000, 0,
     };
+
     unsigned n = sizeof head / 4;
     memcpy(commands, head, sizeof head);
     r->block_hi = load ? 0xf3000000 : 0;
@@ -155,6 +156,7 @@ static unsigned timed_list(struct trial *r, bool load)
         commands[n++] = r->block_hi;
         commands[n++] = r->block_lo;
     }
+
     memcpy(commands + n, tail, sizeof tail);
     return n + sizeof tail / 4;
 }
@@ -171,6 +173,7 @@ static unsigned copy_list(unsigned cols, unsigned rows)
         0xe4000000u | xy(4 + cols - 1, 2 + rows - 1), xy(4, 2), 0, 0x10000400,
         0xe9000000, 0,
     };
+
     memcpy(commands, words, sizeof words);
     return sizeof words / 4;
 }
@@ -223,6 +226,7 @@ static void observe_timed(struct phase *p, struct trial *r)
             else
                 p->event[RAW_DP].lo = s.irq.lo;
         }
+
         if (!p->event[ACCEPTED].hi) {
             if (!(s.status & 0x600) && s.end == p->end)
                 p->event[ACCEPTED].hi = s.acceptance.hi;
@@ -232,6 +236,7 @@ static void observe_timed(struct phase *p, struct trial *r)
         ++r->polls;
         if (now - target > r->max_late)
             r->max_late = now - target;
+
         if (cut < CUTS && slot == cut_slots[cut])
             r->cuts[cut++] = s;
         if (cut == CUTS && p->event[ACCEPTED].hi && p->event[FETCHED].hi && p->event[RAW_DP].hi)
@@ -249,6 +254,7 @@ static bool submit(struct phase *p, unsigned words)
     p->end = base + words * 4;
     dp[DPC_START] = base;
     sync_bus();
+
     for (unsigned i = 0; i < 4; ++i)
         p->before[i] = dp[DPC_CLOCK + i];
     p->origin = TICKS_READ();
@@ -268,6 +274,7 @@ static bool submit(struct phase *p, unsigned words)
         watch(&p->event[FETCHED], dp[DPC_CURRENT] == p->end, before, p->origin);
         before = TICKS_READ() - p->origin;
         watch(&p->event[ACCEPTED], !(dp[DPC_STATUS] & 0x600) && dp[DPC_END] == p->end, before, p->origin);
+
         if (p->event[ACCEPTED].hi && p->event[FETCHED].hi && p->event[RAW_DP].hi)
             break;
     } while (TICKS_READ() - p->origin < LIMIT);
@@ -298,6 +305,7 @@ static void prepare(uint16_t *src, unsigned words)
         seed[i] = tag(i, OLD);
     for (int i = -GUARD_WORDS; i < 0; ++i)
         src[i] = guard;
+
     for (unsigned i = 0; i < words; ++i)
         src[i] = tag(i, NEW);
     for (unsigned i = 0; i < GUARD_WORDS; ++i)
@@ -324,6 +332,7 @@ static void verify(struct trial *r, uint16_t *src, unsigned cols, unsigned rows,
         }
     }
     r->pixel_hash = hash;
+
     const unsigned sample_rows[] = {0, 1, rows / 2, rows - 1};
     for (unsigned i = 0; i < 4; ++i) {
         const unsigned start = (2 + sample_rows[i]) * width + 4;
@@ -336,10 +345,13 @@ static void verify(struct trial *r, uint16_t *src, unsigned cols, unsigned rows,
         r->bad_source += source[(int)i - GUARD_WORDS] != guard;
         r->bad_source += source[words + i] != guard;
     }
+
     if (r->bad_pixels || r->bad_guards || r->bad_source)
         r->failed |= BAD_DATA;
 }
 
+/* A 4 KiB upload occupies the full texture memory. Measure the load separately
+ * from the CPU preparation of the source. */
 static bool measure(struct trial *r, unsigned profile, unsigned placement, bool load)
 {
 #ifdef ACCU64_LOADBLOCK_SHORT
@@ -350,6 +362,7 @@ static bool measure(struct trial *r, unsigned profile, unsigned placement, bool 
     r->source = bus(src);
     r->bytes = lengths[profile];
     r->dxt = steps[profile];
+
     const unsigned cols = (2048 / r->dxt) * 4, rows = FULL / cols;
     prepare(src, r->bytes / 2);
 #ifdef ACCU64_LOADBLOCK_SHORT
@@ -359,6 +372,7 @@ static bool measure(struct trial *r, unsigned profile, unsigned placement, bool 
     if (!submit(&r->phase[LOAD], timed_list(r, load), r))
         goto timeout;
     ++r->stages;
+
     if (!submit(&r->phase[COPY], copy_list(cols, rows), NULL))
         goto timeout;
 #else
@@ -368,6 +382,7 @@ static bool measure(struct trial *r, unsigned profile, unsigned placement, bool 
     if (!submit(&r->phase[LOAD], timed_list(r, load)))
         goto timeout;
     ++r->stages;
+
     if (!submit(&r->phase[COPY], copy_list(cols, rows)))
         goto timeout;
 #endif
@@ -428,6 +443,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
@@ -465,6 +481,7 @@ static void test(struct accu_result *result)
         vi[9] = hstart;
         sync_bus();
         }
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

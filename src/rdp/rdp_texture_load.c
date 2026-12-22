@@ -119,6 +119,7 @@ static void submit(struct load_trial *r, uint32_t end)
     dma_barrier();
     r->h_video = vi[9];
     r->beam_start = vi[4];
+
     for (unsigned i = 0; i < COUNTERS; ++i)
         r->before[i] = dpc[4 + i];
     const uint32_t t = TICKS_READ();
@@ -137,6 +138,7 @@ static void submit(struct load_trial *r, uint32_t end)
     r->end_seen = dpc[DPC_END];
     r->current = dpc[DPC_CURRENT];
     r->status = dpc[DPC_STATUS];
+
     for (unsigned i = 0; i < COUNTERS; ++i)
         r->after[i] = dpc[4 + i];
     r->sp = *sp_status;
@@ -147,6 +149,7 @@ static void submit(struct load_trial *r, uint32_t end)
     if (r->valid != all || !(r->mi & MI_DP) || r->start != r->base ||
         r->end_seen != end || r->current != end || (r->status & DPC_BUSY) || (r->ack & MI_DP))
         r->failed |= COMPLETION;
+
     if ((r->sp & 0xf) != 1 || r->h_video)
         r->failed |= DEVICE_STATE;
 }
@@ -162,6 +165,7 @@ static bool load_trial(struct load_trial *r, unsigned bytes, unsigned repeat, un
         r->failed |= PRIME;
         return false;
     }
+
     if (changed)
         stage_source(true);
     for (unsigned i = 0; i < sizeof target / sizeof *target; ++i)
@@ -174,6 +178,7 @@ static bool load_trial(struct load_trial *r, unsigned bytes, unsigned repeat, un
     r->last = pixels[COPY_OFFSET + COPY_PIXELS - 1];
     r->left = pixels[COPY_OFFSET - 1];
     r->right = pixels[COPY_OFFSET + COPY_PIXELS];
+
     for (unsigned i = 0; i < sizeof target / sizeof *target; ++i) {
         const bool covered = copy && i >= COPY_OFFSET && i < COPY_OFFSET + COPY_PIXELS;
         if (pixels[i] != (covered ? texel(i - COPY_OFFSET, changed && op == LOAD_BLOCK) : GUARD))
@@ -206,6 +211,7 @@ void accu_rdp_texture_load(struct accu_result *result)
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+
     uint32_t h_video = vi[9];
     vi[9] = 0;
     dma_barrier();
@@ -222,6 +228,7 @@ void accu_rdp_texture_load(struct accu_result *result)
                         if (!complete)
                             goto out;
                     }
+
     for (unsigned n = 0; n < PUBLICATION; ++n) {
         struct load_trial *r = &texture_publication[n];
         bool complete = load_trial(r, sizes[0], 1, n ? LOAD_BLOCK : NOPS, true, true);
@@ -231,6 +238,7 @@ void accu_rdp_texture_load(struct accu_result *result)
     }
 out:
     const uint32_t cannot_drain = COMPLETION | PRIME;
+
     if (failed & (cannot_drain | cannot_drain << 8))
         dpc[DPC_STATUS] = 0x20;  /* Flush any incomplete test-owned range. */
     vi[9] = h_video;
@@ -310,6 +318,7 @@ void accu_rdp_texture_load_emit(unsigned id, struct text_chunk *chunk, rdp_text_
                     emit_delta(&texture_load_runs[pass][size][rep][1][op], &texture_load_runs[pass][size][rep][0][op],
                                pass, bytes, n, 1, op + 2, chunk, emit);
             }
+
     for (unsigned n = 0; n < PUBLICATION; ++n)
         emit_trial(&texture_publication[n], RDP_TEXTURE_LOAD_ID, PASSES, sizes[0], 1, 1, n ? LOAD_BLOCK : NOPS, chunk, emit);
 }
@@ -336,6 +345,7 @@ static uint32_t stage_dxt_list(unsigned bytes, unsigned repeat, unsigned dxt, bo
         0xfd100000 | (width - 1), bus(load_source()),
         0xf5100000, LOAD_TILE << 24,
     };
+
     const uint32_t tail[] = {
         0xe6000000, 0,                         /* LoadSync. */
         0xe7000000, 0,                         /* PipeSync. */
@@ -355,6 +365,7 @@ static uint32_t stage_dxt_list(unsigned bytes, unsigned repeat, unsigned dxt, bo
         commands[n++] = load ? 0xf3000000 : 0;
         commands[n++] = load ? (LOAD_TILE << 24) | ((bytes / 2 - 1) << 12) | dxt : 0;
     }
+
     memcpy(commands + n, tail, sizeof tail);
     n += sizeof tail / sizeof *tail;
     for (unsigned row = 0; row < 2; ++row) {
@@ -400,6 +411,7 @@ static bool dxt_trial(struct dxt_trial *r, unsigned bytes, unsigned repeat, unsi
     r->load.last = pixels[COPY_OFFSET + COPY_PIXELS - 1];
     r->load.left = pixels[COPY_OFFSET - 1];
     r->load.right = pixels[COPY_OFFSET + COPY_PIXELS];
+
     for (unsigned i = 0; i < sizeof target / sizeof *target; ++i) {
         unsigned tex_x = (i % FB_WIDTH) - COPY_X;
         unsigned tex_y = (i / FB_WIDTH) - (COPY_Y - 1);
@@ -409,6 +421,7 @@ static bool dxt_trial(struct dxt_trial *r, unsigned bytes, unsigned repeat, unsi
     }
     if (source[-1] != GUARD || source[TW] != GUARD)
         r->load.failed |= SOURCE;
+
     for (unsigned i = 0; i < TW; ++i)
         if (source[i] != texel(i, true))
             r->load.failed |= SOURCE;
@@ -427,6 +440,7 @@ static bool claim_dxt(struct accu_result *result, struct dxt_state *state)
         accu_skip(result, 4);
         return false;
     }
+
     if (!accu_rdp_claim(result))
         return false;
     __asm__ volatile("mfc0 %0,$12" : "=r"(state->sr));
@@ -456,6 +470,7 @@ __attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
     if (!claim_dxt(result, &state))
         return;
     uint32_t failed = 0;
+
     for (unsigned pass = 0; pass < PASSES; ++pass)
         for (unsigned mode = 0; mode < DXT_VALUES; ++mode)
             for (unsigned size = 0; size < SIZES; ++size)
@@ -473,6 +488,7 @@ __attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
                         }
 out:
     data_cache_hit_writeback(dxt_runs, PASSES * sizeof *dxt_runs);
+
     data_cache_hit_writeback(&dxt_runs, sizeof dxt_runs);
     release_dxt(&state, failed);
     if (failed) {
@@ -546,6 +562,8 @@ struct width_trace {
 };
 static struct width_trace *width_trace;
 
+/* Different texture loads can produce the same final colors. Check which commands
+ * were submitted independently of the readback. */
 static uint32_t command_signature(const struct load_trial *r)
 {
     unsigned words = (r->end - r->base) / sizeof *commands;
@@ -578,6 +596,7 @@ static bool readback_source(struct width_trial *r)
         (READ_X * 4 << 12) | (READ_Y * 4), 0, 0x10000400,
         0xe9000000, 0,
     };
+
     memcpy(commands, list, sizeof list);
     data_cache_hit_writeback(commands, sizeof list);
     struct load_trial readback = {0};
@@ -642,6 +661,7 @@ __attribute__((cold)) void accu_rdp_texture_width(struct accu_result *result)
     }
 out:
     data_cache_hit_writeback(width_trace->runs, sizeof width_trace->runs);
+
     data_cache_hit_writeback(&width_trace, sizeof width_trace);
     release_dxt(&state, failed);
     if (failed)
@@ -671,6 +691,7 @@ static void emit_width(struct text_chunk *chunk, rdp_text_line emit)
                  trial->list_hash, trial->pixels_hash, trial->bad_pixels, trial->bad_guards,
                  trial->readback_failed);
         }
+
         const struct load_trial *wide = &r[WIDTH_32].timed.load, *narrow = &r[WIDTH_1].timed.load;
         for (unsigned e = 0; e < EDGES; ++e) {
             if (!(wide->valid & narrow->valid & (1u << e)))

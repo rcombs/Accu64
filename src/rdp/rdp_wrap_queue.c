@@ -82,6 +82,7 @@ static bool signal_sp(struct queue_run *r, uint32_t start)
         if (TICKS_READ() - t >= TICKS_FROM_MS(5))
             return false;
     }
+
     for (unsigned i = 0; i < sizeof program / sizeof *program; ++i)
         sp_imem[QUEUE_SP_CODE / 4 + i] = program[i];
     *sp_pc = QUEUE_SP_CODE;
@@ -97,6 +98,7 @@ static bool signal_sp(struct queue_run *r, uint32_t start)
     *sp_status = 8;
     dma_barrier();
     sample(r, QUEUE_SP_ACK, start);
+
     const struct queue_edge *signal = &r->edge[QUEUE_SP], *ack = &r->edge[QUEUE_SP_ACK];
     return (signal->mi & (MI_DP | QUEUE_MI_SP)) == QUEUE_MI_SP &&
            (signal->sp & 0x4fu) == QUEUE_SP_COMPLETED &&
@@ -105,6 +107,8 @@ static bool signal_sp(struct queue_run *r, uint32_t start)
            !(ack->mi & (MI_DP | QUEUE_MI_SP));
 }
 
+/* After wrap, a low cursor can refer to the new range. Check which range owns
+ * CURRENT before interpreting the low address as progress. */
 static bool wrapped_owns_current(const struct queue_edge *edge)
 {
     return edge->current > 0 && edge->current < QUEUE_LOW_END;
@@ -136,6 +140,7 @@ static void trial(struct queue_run *r, unsigned arm)
     *mi_mode = 0x800;
     dma_barrier();
     sample(r, QUEUE_OLD_ACK, start);
+
     if (r->edge[QUEUE_OLD_ACK].mi & (MI_DP | QUEUE_MI_SP))
         r->failed |= 1;
     if (!signal_sp(r, start))
@@ -152,6 +157,7 @@ static void trial(struct queue_run *r, unsigned arm)
     dma_barrier();
     r->start_hi = TICKS_READ() - start;
     sample(r, QUEUE_START, start);
+
     if (both) {
         r->end_lo = TICKS_READ() - start;
         dpc[DPC_END] = QUEUE_HIGH_END;
@@ -161,6 +167,7 @@ static void trial(struct queue_run *r, unsigned arm)
     }
     const struct queue_edge *lo = &r->edge[QUEUE_LOW], *st = &r->edge[QUEUE_START], *en = &r->edge[QUEUE_END];
     const unsigned valid = START_VALID | END_VALID;
+
     if (!wrapped_owns_current(lo) || (lo->status & valid) || lo->end != QUEUE_LOW_END ||
         !wrapped_owns_current(st) || (st->status & valid) != START_VALID ||
         st->start != QUEUE_HIGH_START || st->end != QUEUE_LOW_END ||
@@ -189,6 +196,7 @@ static void trial(struct queue_run *r, unsigned arm)
     r->low_pixel = color[0];
     r->high_pixel = color[4];
     r->guard = color[2];
+
     if (!!r->irq_hi != full || (r->edge[QUEUE_DP_ACK].mi & (MI_DP | QUEUE_MI_SP)) ||
         (r->edge[QUEUE_TERMINAL].mi & (MI_DP | QUEUE_MI_SP)))
         r->failed |= 8;
@@ -234,6 +242,7 @@ void accu_rdp_wrap_queue(struct accu_result *result)
     prime[0] = 0xe9000000;
     prime[1] = 0;
     data_cache_hit_writeback(prime, sizeof prime);
+
     data_cache_hit_writeback_invalidate(pixels, sizeof pixels);
     uint32_t failed = 0;
     for (unsigned arm = 0; arm < QUEUE_ARMS; ++arm) {
@@ -243,6 +252,7 @@ void accu_rdp_wrap_queue(struct accu_result *result)
             break;
     }
     restored = accu_rdp_wrap_finish();
+
     accu_exact(result, failed | ((uint32_t)!restored << 24), 0);
 }
 
@@ -258,6 +268,7 @@ void accu_rdp_wrap_queue_emit(unsigned id, struct text_chunk *chunk,
         emit(chunk, "ACCU64/1 RDPQUEUE %u %u %02x %04x %08x %08x %08x %08x %08x %u %u %u %u %u %u %u\n",
              id, arm, r->failed, r->valid, r->opcode, r->low_pixel, r->high_pixel, r->guard, r->final_high,
              r->start_lo, r->start_hi, r->end_lo, r->end_hi, r->irq_lo, r->irq_hi, restored);
+
         for (unsigned i = 0; i < QUEUE_EDGES; ++i) {
             const struct queue_edge *e = &r->edge[i];
             if (r->valid & (1u << i))

@@ -214,6 +214,7 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned version)
     const unsigned width = successor ? (narrow ? 20 : 144) : (longer ? 14 : narrow ? 28 : 208);
     const unsigned height = successor ? 39 : (longer ? 104 : 52);
     const unsigned bottom = (y + height) * 4;
+
     for (unsigned i = 0; i < LOBE_GROUPS; ++i) {
         const uint32_t commands[] = {
             [0] = 0xe7000000,
@@ -223,6 +224,7 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned version)
             [11] = successor ? 0x00ff00ff : 0x000000ff,
             [26] = (0x5900 - i * 0x100) << 16,
         };
+
         memcpy(list + i * GROUP_WORDS, commands, sizeof commands);
     }
 }
@@ -236,6 +238,7 @@ static void lists(struct trial *r, bool draw)
         draw_lobe(arena.lower, true, report.version);
     }
     arena.lower[NEXT_WORDS - 2] = 0xe9000000;
+
     memcpy(arena.upper + OLD_WORDS, arena.lower, sizeof arena.lower);
     data_cache_hit_writeback(arena.upper, sizeof arena.upper);
     data_cache_hit_writeback(arena.lower, sizeof arena.lower);
@@ -263,6 +266,7 @@ static bool prime(uint32_t mode, volatile uint16_t *z)
         0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, mode,
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
+
     volatile uint16_t *const c = color_words();
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
@@ -275,6 +279,7 @@ static bool prime(uint32_t mode, volatile uint16_t *z)
     dp[START] = bus(arena.prime);
     dp[END] = end;
     fence();
+
     const uint32_t start = TICKS_READ();
     do {
         if (*mi & MI_DP) {
@@ -297,6 +302,7 @@ static void load_producer(struct trial *r, uint32_t successor)
     r->expected[1] = report.upper + report.old_bytes;
     r->expected[2] = successor + first;
     r->expected[3] = successor + report.next_bytes;
+
     for (unsigned i = 0; i < OFFER_COUNT; ++i)
         dmem[END_ADDRESSES / 4 + i] = r->expected[i];
     for (unsigned i = 0; i < OFFER_COUNT + 2; ++i)
@@ -339,6 +345,7 @@ __attribute__((noinline)) static bool observe_work(struct trial *r, uint32_t suc
     while (due < LIMIT) {
         delay(r->epoch, due);
         const struct state s = sample(r->epoch);
+
         for (unsigned i = 0; i < OFFER_COUNT; ++i)
             observed(&r->offer[i], s.end == r->expected[i], &previous, &s);
         observed(&r->event[BREAK_EDGE], (s.mi & MI_SP) && (s.sp & 3) == 3, &previous, &s);
@@ -349,6 +356,7 @@ __attribute__((noinline)) static bool observe_work(struct trial *r, uint32_t suc
         observed(&r->event[TERMINAL], s.end == end && s.current == end, &previous, &s);
         if (cut < CUTS && s.count.lo >= OFFERS_LIVE.cuts[cut])
             r->cuts[cut++] = s;
+
         if (cut == CUTS && r->event[BREAK_EDGE].first.count.hi && r->event[DP_EDGE].first.count.hi &&
                 s.current == end && s.end == end && !(s.status & (BUSY | FREEZE))) {
             r->settled = s;
@@ -374,6 +382,7 @@ static void surfaces(struct trial *r, const volatile uint16_t *z)
     r->background_z = z[GUARDS];
     r->color_hash = hash((const volatile uint32_t *)c, sizeof arena.color / 4);
     r->depth_hash = hash((const volatile uint32_t *)z, sizeof arena.depth / 4);
+
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         r->guards += (c[i] != GUARD) + (z[i] != GUARD) + (c[tail] != GUARD) + (z[tail] != GUARD);
@@ -410,6 +419,7 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     } else {
         video_ready = video(r, window);
     }
+
     if (!video_ready || !prime(mode, depth)) {
         r->errors |= BAD_SETUP;
         return;
@@ -428,6 +438,7 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     *sp = SP_WSTATUS_CLEAR_HALT;
     fence();
     r->release.hi = TICKS_READ() - r->epoch;
+
     if (!observe_work(r, successor)) {
         r->errors |= BAD_TIME | BAD_SETUP;
         return;
@@ -445,6 +456,7 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     *mi_mode = 0x800;
     fence();
     r->dp_ack = *mi;
+
     if ((r->sp_ack & (MI_SP | MI_DP)) != MI_DP || (r->dp_ack & (MI_SP | MI_DP)))
         r->errors |= BAD_ACK;
     surfaces(r, depth);
@@ -517,6 +529,7 @@ static bool valid_backlog(const struct trial *r)
         const struct state *s = &r->offer[i].first;
         pending |= (s->status & PENDING) == PENDING && s->current >= report.upper && s->current < old_end;
     }
+
     if (r->wrap && !pending)
         return false;
     for (unsigned i = 0; i < CUTS; ++i) {
@@ -540,6 +553,7 @@ static bool valid_timing(unsigned line, unsigned draw, unsigned wrap)
             return false;
         intervals(&pair[0], a);
         intervals(&pair[1], b);
+
         for (unsigned i = 0; i < METRICS; ++i) {
             if (((draw || i < PRODUCER_METRICS) && ((!a[i].lo && !a[i].hi) || (!b[i].lo && !b[i].hi))))
                 return false;
@@ -549,6 +563,7 @@ static bool valid_timing(unsigned line, unsigned draw, unsigned wrap)
         for (unsigned i = 0; i < CONSUMER_METRICS; ++i)
             contrast[i][v] = difference(b[PRODUCER_METRICS + i], a[PRODUCER_METRICS + i]);
     }
+
     for (unsigned i = 0; i < (draw ? METRICS : PRODUCER_METRICS); ++i)
         for (unsigned visible = 0; visible < BINARY; ++visible)
             if (!accu_score_all_overlaps(timed[visible][i], VISITS, absolute[line][draw][wrap][visible][i]))
@@ -581,6 +596,7 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
             }
         }
     }
+
     for (unsigned mode = 0; mode < SHADED_ARMS; ++mode) {
         for (unsigned i = 0; i < PRODUCER_METRICS; ++i)
             if (!accu_score_all_overlaps(arm[mode][i], VISITS, reference->producer[i]))
@@ -591,6 +607,7 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
     }
     for (unsigned i = 0; i < SHADED_CONSUMER; ++i) {
         struct signed_window effects[SHADED_EFFECTS][VISITS];
+
         const unsigned metric = consumer_metrics[i];
         for (unsigned v = 0; v < VISITS; ++v) {
             const struct signed_window off = arm[0][metric][v], read = arm[1][metric][v];
@@ -602,6 +619,7 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
             effects[3][v] = difference(both, read);
             effects[4][v] = (struct signed_window){read_on.lo - read_off.hi, read_on.hi - read_off.lo};
         }
+
         for (unsigned effect = 0; effect < SHADED_EFFECTS; ++effect)
             if (!accu_score_all_overlaps(effects[effect], VISITS, reference->effects[wrap][effect][i]))
                 return false;
@@ -609,6 +627,8 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
     return true;
 }
 
+/* The CPU only brackets the RSP offer. Compare the observed time ranges to see
+ * whether the same launch instant is possible in both cases. */
 static bool intersects(struct signed_window a, struct signed_window b)
 {
     return a.hi && b.hi && a.lo <= b.hi && b.lo <= a.hi;
@@ -654,6 +674,7 @@ static unsigned score(const struct trial *r, const struct trial *reference, bool
         r->settled.start != (r->wrap ? report.lower : report.upper) ||
         (r->settled.mi & (MI_SP | MI_DP)) != (MI_SP | MI_DP) || (r->settled.status & (BUSY | 3)))
         failed |= BAD_TIME | BAD_SETUP;
+
     for (unsigned i = 0; i < EVENTS; ++i)
         if (!r->event[i].first.count.hi)
             failed |= BAD_TIME | BAD_SETUP;
@@ -663,6 +684,7 @@ static unsigned score(const struct trial *r, const struct trial *reference, bool
         if (count.lo < checkpoints[i] || count.hi < count.lo || count.hi > checkpoints[i] + slack)
             failed |= BAD_TIME | BAD_SETUP;
     }
+
     if (report.version != 1) {
         static const struct { uint32_t upper, lower, color, depth; } expected[] = {
             {0xa088ab05, 0x89a7fd8d, 0x6a08d715, 0xf162b2b5},
@@ -697,6 +719,7 @@ static void test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     uint16_t *color = arena.color;
     uint16_t *depth = arena.depth;
+
     if (profile >= ACCU_RDP_OFFERS_LONG_COLOR && profile != ACCU_RDP_OFFERS_LONG_SCANOUT)
         color = accu_expansion_workspace(bus(arena.color) + SURFACE_OFFSET, sizeof arena.color);
     if ((profile >= ACCU_RDP_OFFERS_LONG_SPLIT && profile <= ACCU_RDP_OFFERS_LONG_SPLIT_NEAR) ||
@@ -706,6 +729,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     volatile uint16_t *const depth_words = UncachedAddr(depth);
@@ -725,6 +749,7 @@ static void test(struct accu_result *result)
     report.depth = bus(depth + GUARDS);
     report.scan = bus(arena.scan);
     report.text_words = producer_code_end - producer_code;
+
     uint32_t saved[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
@@ -741,6 +766,7 @@ static void test(struct accu_result *result)
         uint32_t *const scan = UncachedAddr(arena.scan);
         for (unsigned i = 0; i < sizeof arena.scan / sizeof arena.scan[0]; ++i)
             scan[i] = (i / (SCAN_WIDTH / 2) & 16) ? 0x6329294bu : 0x20d93defu;
+
         const uint32_t mode[VI_REGS] = {
             CONTROL, report.scan, SCAN_WIDTH, 1023, 0, 0x03e52239,
             525, 3093, 0x0c150c15, 0, 0x002501ff, 0x000e0204, 512, 1024,
@@ -750,6 +776,7 @@ static void test(struct accu_result *result)
             report.setup = BAD_BEAM;
             goto finish;
         }
+
         for (unsigned i = 0; i < VI_REGS; ++i)
             report.vi[i] = vi[i];
         for (unsigned visit = 0; visit < VISITS; ++visit) {
@@ -769,6 +796,7 @@ static void test(struct accu_result *result)
             }
         }
         devices(report.final);
+
         if (!quiet(report.final))
             report.setup = BAD_SETUP;
     }
@@ -779,6 +807,7 @@ finish:
         fence();
     }
     program_video(saved);
+
     unsigned failed = report.setup;
     if (!failed) {
         for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -791,6 +820,7 @@ finish:
                             failed |= score(&report.rows[visit][line][draw][wrap][visible],
                                             &report.rows[0][0][draw][0][0], window);
                         }
+
         if (!failed && profile == ACCU_RDP_OFFERS_LONG_SCANOUT) {
             for (unsigned line = 0; line < PHASES; ++line)
                 if (!valid_shaded_scanout(line))
@@ -809,6 +839,7 @@ finish:
         }
     }
     failed |= report.setup;
+
     if (report.version != 1)
         report.setup = failed;
     report.ready = 1;

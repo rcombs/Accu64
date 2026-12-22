@@ -55,6 +55,8 @@ static void observe(struct sync_trial *r, unsigned index)
     r->valid |= 1u << index;
 }
 
+/* Follow the tail past command fetch. Advancing CURRENT to END and raising the
+ * FullSync interrupt are separate milestones. */
 static void wait_tail(struct sync_trial *r, bool fullsync)
 {
     const uint32_t start = TICKS_READ();
@@ -77,6 +79,7 @@ static void wait_tail(struct sync_trial *r, bool fullsync)
     *mi_mode = CLEAR_DP;
     dma_barrier();
     observe(r, IRQ_ACK);
+
     if (r->sample[IRQ_ACK].mi & MI_DP)
         r->failed |= BAD_IRQ;
 }
@@ -120,6 +123,7 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
     dpc[DPC_END] = r->to;
     dma_barrier();
     r->release_hi = TICKS_READ() - r->epoch;
+
     if (arm != DIRECT) {
         if (!accu_rdp_wait_dp()) {
             observe(r, PRIOR);
@@ -129,6 +133,7 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
         dpc[DPC_STATUS] = SET_FREEZE;
         dma_barrier();
         observe(r, PRIOR);
+
         if (!(r->sample[PRIOR].mi & MI_DP))
             r->failed |= BAD_PRIOR;
         *mi_mode = CLEAR_DP;
@@ -138,6 +143,7 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
         while (TICKS_READ() - now < 256) {}
         observe(r, FROZEN);
         const struct sync_sample *s = &r->sample[FROZEN];
+
         if (!(s->status & FREEZE) || s->end != r->to || (s->mi & MI_DP))
             r->failed |= BAD_PRIOR;
         if (arm == EMPTY ? s->current != r->to :
@@ -167,6 +173,7 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
     }
     r->irq_lo = r->release_lo;
     wait_tail(r, arm != EMPTY);
+
     const struct sync_sample *last = &r->sample[SETTLED];
     if (arm == EMPTY) {
         if (last->current != r->to || (last->status & (DPC_BUSY | FREEZE)))
@@ -196,6 +203,7 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
         else if (pixel[word] != expected)
             r->failed |= BAD_PAINT;
     }
+
     if (!r->guards)
         r->failed |= BAD_PAINT;
 
@@ -211,6 +219,7 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
         r->failed |= BAD_RECOVERY;
     *mi_mode = CLEAR_DP;
     dma_barrier();
+
     if (*mi_interrupt & MI_DP)
         r->failed |= BAD_RECOVERY;
     return cleaned && !(dpc[DPC_STATUS] & DPC_BUSY);
@@ -228,6 +237,7 @@ __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
         deferred_thaw_scope(result, profile == RDP_DEFERRED_PIPE_SCOPE);
         return;
     }
+
     if (!accu_rdp_claim(result))
         return;
     if ((*sp_status & 0xf) != 1 || (*mi_interrupt & 1)) {
@@ -238,6 +248,7 @@ __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
     uint32_t failed = 0;
     for (unsigned i = 0; i < ARMS; ++i) {
         const unsigned arm = order[i];
+
         const bool complete = run_trial(&trials[arm], arm);
         failed |= trials[arm].failed << (arm * 8);
         if (!complete)
@@ -259,6 +270,7 @@ __attribute__((cold)) void accu_rdp_deferred_sync_emit(unsigned id, struct text_
         emit(chunk, "ACCU64/1 RDPDEFER %u %u %02x %06x %06x %06x %u %u %u %u %08x %08x %u\n",
              id, arm, r->failed, r->from, r->to, r->queued, r->release_lo, r->release_hi, r->irq_lo, r->irq_hi,
              r->first_pixel, r->last_pixel, r->guards);
+
         for (unsigned n = 0; n < SAMPLES; ++n) {
             if (!(r->valid & (1u << n)))
                 continue;

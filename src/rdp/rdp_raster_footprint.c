@@ -35,6 +35,7 @@ static FOOTPRINT_CODE void footprint_stage(struct footprint_result *r)
     }
     COMMANDS[r->groups * GROUP_WORDS] = 0xe9000000;
     COMMANDS[r->groups * GROUP_WORDS + 1] = 0;
+
     const unsigned words = r->groups * GROUP_WORDS + 2;
     data_cache_hit_writeback(COMMANDS, words * 4);
     r->sample.endpoints.start = PhysicalAddr(COMMANDS);
@@ -53,6 +54,7 @@ static FOOTPRINT_CODE void footprint_render(struct footprint_result *r)
     r->depth_pixel = z[middle];
     r->color_hash = hash((const volatile uint32_t *)c, SURFACE_BYTES / 4);
     r->depth_hash = hash((const volatile uint32_t *)z, SURFACE_BYTES / 4);
+
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         r->guards += c[i] != GUARD || c[tail] != GUARD || z[i] != GUARD || z[tail] != GUARD;
@@ -69,6 +71,7 @@ static FOOTPRINT_CODE void footprint_render(struct footprint_result *r)
                 z[offset] != r->depth_pixel)
                 ++r->guards;
         }
+
     const unsigned touched = r->clear == FAR_Z ? r->rows * r->width : 0;
     if (r->guards || r->color_touched != touched || r->depth_touched != touched)
         r->errors |= BAD_RENDER;
@@ -86,6 +89,7 @@ static FOOTPRINT_CODE void footprint_measure(struct footprint_result *r)
     footprint_live = r->sample;
     ((void (*)(struct footprint_sample *))(uintptr_t)RASTER_CODE)(&footprint_live);
     r->sample = footprint_live;
+
     struct raster_sample *const s = &r->sample.endpoints;
     if (s->cursor_hi && !s->cursor_lo)
         s->cursor_lo = s->offer_lo;
@@ -122,6 +126,7 @@ static FOOTPRINT_CODE void footprint_measure(struct footprint_result *r)
         r->errors |= BAD_PHASE;
     for (unsigned i = 0; i < 2; ++i) {
         const struct footprint_cut *const cut = &r->sample.cuts[i];
+
         const unsigned age = (i ? FOOTPRINT_CUT_2_POLL : FOOTPRINT_CUT_1_POLL) * RASTER_STEP;
         if (cut->lo - s->offer_hi < age || cut->lo - s->offer_hi >= age + 64 ||
             cut->hi - cut->lo >= RASTER_STEP || cut->mi_hi - cut->hi >= RASTER_STEP)
@@ -134,6 +139,7 @@ static FOOTPRINT_CODE void footprint_measure(struct footprint_result *r)
         r->final_start != s->start || r->final_end != s->end || r->final_current != s->end ||
         (r->status & DPC_IDLE_MASK) || !quiet())
         r->errors |= BAD_DMA;
+
     if (!s->irq_hi || !(s->mi & MI_DP) || r->mi_after_ack & MI_DP ||
         s->irq_hi - s->offer_hi >= FOOTPRINT_LIMIT)
         r->errors |= BAD_IRQ;
@@ -180,6 +186,8 @@ static FOOTPRINT_CODE bool footprint_slower(const struct footprint_result *slow,
            accu_timing_at_least(from_offer(s, s->irq_lo, s->irq_hi).lo - from_offer(f, f->irq_lo, f->irq_hi).hi, 1);
 }
 
+/* The addresses touched by rasterization can change while the pixel count stays
+ * fixed. Compare elapsed time across placements of the same footprint. */
 static FOOTPRINT_CODE void footprint_score_timing(void)
 {
     /* Each comparison fixes the other six axes and uses the measured launch
@@ -217,6 +225,7 @@ static FOOTPRINT_CODE void raster_footprint(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     memset(&footprint_report, 0, sizeof footprint_report);
     footprint_report.magic = FOOTPRINT_MAGIC;
     footprint_report.version = 1;
@@ -241,6 +250,7 @@ static FOOTPRINT_CODE void raster_footprint(struct accu_result *result)
     for (unsigned i = 0; i < SCAN_WORDS; ++i)
         scan[i] = (i / 160 & 16) ? 0x6329294bu : 0x20d93defu;
     accu_install_code(ACCU_SCRATCH(raster_footprint_code), accu_raster_footprint_poll, FOOTPRINT_CODE_BYTES);
+
     for (unsigned v = 0; v < VISITS; ++v)
         for (unsigned i = 0; i < FOOTPRINT_ARMS; ++i) {
             const unsigned a = v ? FOOTPRINT_ARMS - 1 - i : i;
@@ -263,6 +273,7 @@ static FOOTPRINT_CODE void raster_footprint(struct accu_result *result)
                 goto finished;
         }
     footprint_compare();
+
     if (!footprint_report.errors)
         footprint_score_timing();
 finished:

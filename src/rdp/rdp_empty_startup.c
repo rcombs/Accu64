@@ -149,6 +149,7 @@ static __attribute__((noipa)) void observe(struct trial *r, uint32_t base, uint3
             record(&r->offer, &s, no_offer, s.sampled.hi);
         else if (s.end_before != data || (stable && (s.status & PENDING)))
             no_offer = s.sampled.lo;
+
         if (s.current == data)
             record(&r->fetch, &s, no_fetch, s.fetch.hi);
         else
@@ -199,6 +200,7 @@ static bool run(struct trial *r)
     r->pre_status = dpc[DPC_STATUS];
     r->pre_sp = *sp_status;
     r->pre_mi = *mi_interrupt;
+
     if (r->pre_start != packet.old || r->pre_end != packet.old + 8 || r->pre_current != r->pre_end ||
         (r->pre_mi & MI_GRAPHICS) || (r->pre_status & DPC_BUSY) || (r->pre_sp & 0xf) != 1 || !align(r)) {
         r->failed |= SETUP;
@@ -212,6 +214,7 @@ static bool run(struct trial *r)
     r->release.hi = TICKS_READ();
     observe(r, packet.start, packet.data);
     r->beam_after = vi[4];
+
     if ((r->beam_before & 0x3fe) != PHASE || r->release.lo - r->beam.hi > r->age + 128)
         r->failed |= BEAM;
     if (!r->empty.state.sampled.hi || r->empty.state.start != packet.start || r->empty.state.current != packet.start || (r->empty.state.mi & MI_DP))
@@ -225,6 +228,7 @@ static bool run(struct trial *r)
     r->mem = sp[0];
     r->dram = sp[1];
     r->len = sp[2];
+
     const uint32_t halt = RSP_STARTUP_IMEM + (accu_rsp_empty_startup_end - accu_rsp_empty_startup_begin - 1) * 4;
     if (!r->sprq.state.sampled.hi || (r->final_sp & 0x4f) != 0x43 || r->final_pc != halt ||
         dpc[DPC_START] != packet.start || (dpc[DPC_STATUS] & PENDING) ||
@@ -256,6 +260,7 @@ static bool run(struct trial *r)
     *mi_mode = 0x800;
     dma_barrier();
     r->after_dp_ack = *mi_interrupt;
+
     if (!r->dp_irq.hi || (r->after_sp_ack & MI_GRAPHICS) || (r->after_dp_ack & MI_GRAPHICS) ||
         r->final_start != packet.start || r->final_end != packet.final || r->final_current != packet.final ||
         (r->final_status & DPC_BUSY)) {
@@ -304,6 +309,8 @@ static __attribute__((noipa)) void grade_launches(void)
     }
 }
 
+/* An empty range removes drawing work from startup. The observed delay still
+ * includes the path that hands the range to the graphics engine. */
 static void empty_startup(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -315,6 +322,7 @@ static void empty_startup(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(restore);
     inflight = false;
+
     memset(&packet, 0, sizeof packet);
     packet.magic = EMPTY_MAGIC;
     packet.stride = sizeof(struct trial);
@@ -324,6 +332,7 @@ static void empty_startup(struct accu_result *result)
     packet.final = packet.data + 8;
     packet.source = PhysicalAddr(area.source);
     packet.halfline = PHASE;
+
     volatile struct work *const ram = UncachedAddr(&area);
     for (unsigned i = 0; i < DMA_WORDS; ++i)
         ram->source[i] = word(i);
@@ -349,6 +358,7 @@ static void empty_startup(struct accu_result *result)
         }
     grade_launches();
     enable_interrupts();
+
     data_cache_hit_writeback(&packet, sizeof packet);
     accu_probe_capture(RDP_STARTUP_ID, &packet, sizeof packet);
     accu_exact_scored(result, packet.failed, EMPTY_TIME | OFFER_TIME);

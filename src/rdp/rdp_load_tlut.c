@@ -93,6 +93,7 @@ static unsigned list_tmem(bool seed)
         memcpy(work->commands, upload, sizeof upload);
         bytes = sizeof upload;
     }
+
     memcpy((char *)work->commands + bytes, readback, sizeof readback);
     for (unsigned i = 0; i < sizeof work->frame / sizeof work->frame[0]; ++i)
         work->frame[i] = PREFILL;
@@ -125,6 +126,7 @@ static void watch(struct tlut_run *r, uint32_t t, bool stalled)
             else
                 r->fetched_lo = before;
         }
+
         if (!r->dp_hi) {
             const uint32_t before = TICKS_READ() - t;
             if (*mi_interrupt & MI_DP)
@@ -134,6 +136,7 @@ static void watch(struct tlut_run *r, uint32_t t, bool stalled)
         }
         if (!r->sample[EARLY].hi && TICKS_READ() - t >= TICKS_FROM_MS(1))
             sample(&r->sample[EARLY], t);
+
         if (!stalled && r->dp_hi && r->fetched_hi && !(dpc[DPC_STATUS] & DPC_BUSY))
             break;
     } while (TICKS_READ() - t < deadline);
@@ -149,6 +152,7 @@ static void check_readback(struct tlut_run *r)
         r->mismatch += pixel != seed_texel(i);
         r->hash = (r->hash ^ pixel) * 16777619u;
     }
+
     for (unsigned i = 0; i < GUARD_TEXELS; ++i) {
         r->guards += frame[i] != PREFILL;
         r->guards += frame[GUARD_TEXELS + TEXELS + i] != PREFILL;
@@ -166,6 +170,7 @@ static bool submit(struct tlut_run *r, unsigned stage, bool reversed)
     r->base = bus(work->commands);
     r->end = r->base + bytes;
     r->before_mi = *mi_interrupt;
+
     if (r->before_mi & MI_DP) {
         r->failed = BAD_PRECONDITION;
         return false;
@@ -178,6 +183,7 @@ static bool submit(struct tlut_run *r, unsigned stage, bool reversed)
     watch(r, t, stalled);
     r->start_seen = dpc[DPC_START];
     r->end_seen = dpc[DPC_END];
+
     const struct tlut_sample *const settled = &r->sample[SETTLED];
     if (!r->fetched_hi || r->start_seen != r->base || r->end_seen != r->end ||
         settled->current != r->end)
@@ -188,6 +194,7 @@ static bool submit(struct tlut_run *r, unsigned stage, bool reversed)
         r->failed |= BAD_STATUS;
     if ((settled->sp & 15) != 1 || (settled->mi & 1))
         r->failed |= BAD_SP;
+
     if (stalled) {
         const struct tlut_sample *const early = &r->sample[EARLY];
         if (early->current != settled->current)
@@ -200,6 +207,7 @@ static bool submit(struct tlut_run *r, unsigned stage, bool reversed)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (r->ack & MI_DP)
         r->failed |= BAD_ACK;
     if (draws && r->dp_hi && settled->current == r->end)
@@ -207,6 +215,8 @@ static bool submit(struct tlut_run *r, unsigned stage, bool reversed)
     return !r->failed;
 }
 
+/* The tile coordinates determine which palette entries are requested. Compare the
+ * command stream and completion for forward and reversed bounds. */
 static void tlut_case(struct accu_result *result, bool reversed)
 {
     struct tlut_run *const row = runs[reversed];
@@ -217,6 +227,7 @@ static void tlut_case(struct accu_result *result, bool reversed)
     }
     if (!accu_rdp_claim(result))
         return;
+
     for (unsigned i = 0; i < TEXELS; ++i) {
         work->texels[i] = source_texel(i);
         work->seed[i] = seed_texel(i);
@@ -233,6 +244,7 @@ static void tlut_case(struct accu_result *result, bool reversed)
     uint32_t failed = 0;
     for (unsigned stage = 0; stage < STAGES; ++stage)
         failed |= row[stage].failed;
+
     volatile const uint16_t *const source = UncachedAddr(work->texels);
     for (unsigned i = 0; i < TEXELS; ++i)
         if (source[i] != source_texel(i))
@@ -263,6 +275,7 @@ void accu_rdp_tlut_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emi
         emit(chunk, "ACCU64/1 RDPCLUT %u %u %02x %06x %06x %06x %06x %02x %02x %u %u %u %u %u %u %08x\n",
              id, stage, r->failed, r->base, r->end, r->start_seen, r->end_seen, r->before_mi, r->ack,
              r->fetched_lo, r->fetched_hi, r->dp_lo, r->dp_hi, r->mismatch, r->guards, r->hash);
+
         for (unsigned phase = 0; phase < SAMPLES; ++phase) {
             const struct tlut_sample *const s = &r->sample[phase];
             if (!s->hi)

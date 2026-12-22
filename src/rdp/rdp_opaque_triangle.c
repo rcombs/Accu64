@@ -142,6 +142,7 @@ static bool draw_matches(struct opaque_trial *r, const struct opaque_layout *lay
     };
     static const uint32_t clear_footprint_depth[] = {0x05629dc5, 0x72449dc5};
     static const unsigned y[2] = {Y_A, Y_B};
+
     const unsigned geometry = r->rows == 16;
     const uint32_t *want = expected[geometry];
     const bool z_enabled = !(cleared & DEPTH_COMPARE_UPDATE);
@@ -152,6 +153,7 @@ static bool draw_matches(struct opaque_trial *r, const struct opaque_layout *lay
     const uint32_t footprint_depth = z_enabled ? want[3] : clear_footprint_depth[geometry];
     r->color = image_hash(layout->region[REGION_COLOR], 0, HEIGHT);
     r->depth = image_hash(layout->region[REGION_Z], 0, HEIGHT);
+
     bool same = r->color == color && r->depth == depth;
     for (unsigned i = 0; i < 2; ++i) {
         r->footprint_color[i] = image_hash(layout->region[REGION_COLOR], y[i], r->rows);
@@ -190,6 +192,7 @@ static bool trial(struct opaque_trial *r, const struct opaque_layout *layout,
     r->mi_before = *mi_interrupt;
     dpc[DPC_START] = base;
     dma_barrier();
+
     uint32_t current_lo = 0, current_hi = 0, dp_lo = 0, dp_hi = 0, cursor = 0, pending = 0;
     if (crossing) {
         struct cross_sample sample;
@@ -242,6 +245,7 @@ static bool trial(struct opaque_trial *r, const struct opaque_layout *layout,
     *mi_mode = CLEAR_DP;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (!current_hi || !dp_hi || !(pending & MI_DP) || ((r->mi_before | r->ack) & MI_DP) ||
         r->accepted != end || r->final_cursor != end || r->final_end != end ||
         (r->status & DPC_BUSY) || (r->sp & 0xf) != 1) {
@@ -291,6 +295,7 @@ static bool prepare_opaque(struct accu_result *result)
     if (!accu_rdp_claim(result))
         return false;
     accu_on_cleanup(restore_opaque);
+
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
@@ -321,6 +326,7 @@ __attribute__((cold)) void accu_rdp_opaque_triangle(struct accu_result *result)
                 r->failed |= BAD_IRQ_TIME;
         }
         failure |= r->failed << (arm & 2 ? 4 : 0);
+
         if (!complete)
             break;
     }
@@ -358,6 +364,7 @@ __attribute__((cold)) void accu_rdp_opaque_emit(unsigned id, struct text_chunk *
         emit_device_placements(chunk, emit);
     if (id != RDP_OPAQUE_TRIANGLE_ID || !opaque_trace)
         return;
+
     for (unsigned i = 0; i < TRIALS; ++i) {
         const struct opaque_trial *r = &opaque_trace[i];
         if (!r->rows)
@@ -367,6 +374,7 @@ __attribute__((cold)) void accu_rdp_opaque_emit(unsigned id, struct text_chunk *
     for (unsigned i = 0; i < TRIALS; i += 2) {
         const struct opaque_trial *group = &opaque_trace[i < 4 ? i : i + 1];
         const struct opaque_trial *alternate = &opaque_trace[i < 4 ? i + 1 : i];
+
         if (!group->current_at_end.hi || !alternate->current_at_end.hi ||
             !(group->mi & alternate->mi & MI_DP))
             continue;
@@ -407,6 +415,7 @@ static bool mode_trial(struct mode_trial *r, const struct opaque_layout *layout,
     r->guards[1] = *(volatile uint32_t *)UncachedAddr(layout->region[REGION_COLOR] + below);
     r->guards[2] = *(volatile uint32_t *)UncachedAddr(layout->region[REGION_Z] + above);
     r->guards[3] = *(volatile uint32_t *)UncachedAddr(layout->region[REGION_Z] + below);
+
     if (r->guards[0] != clear_color || r->guards[1] != clear_color ||
         r->guards[2] != clear_depth || r->guards[3] != clear_depth)
         r->draw.failed |= BAD_GUARDS;
@@ -467,6 +476,7 @@ __attribute__((cold)) void accu_rdp_opaque_mode(struct accu_result *result)
         if (!complete)
             break;
     }
+
     data_cache_hit_writeback(opaque_modes, MODE_TRIALS * sizeof *opaque_modes);
     data_cache_hit_writeback(&opaque_modes, sizeof opaque_modes);
     if (!failure)
@@ -582,6 +592,7 @@ static uint32_t placement_timing_failures(const struct placement_trial *placemen
          {-1800, -1000, -600, 125}, {-19100, -17000, -19100, -17000},
          {16000, 17800, 17100, 19000}},
     };
+
     uint32_t failed = 0;
     for (unsigned visit = 0; visit < 2; ++visit)
         for (unsigned h = 0; h < GEOMETRIES; ++h) {
@@ -617,6 +628,7 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
     if (crossing) {
         accu_probe_save_video();
         accu_on_cleanup(restore_boundary_opaque);
+
         if (!accu_probe_quiet_ntsc_video()) {
             accu_exact(result, BAD_COMPLETION, 0);
             return;
@@ -637,6 +649,7 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
         if (!complete)
             break;
     }
+
     data_cache_hit_writeback(placement_trace, PLACEMENT_TRIALS * sizeof *placement_trace);
     data_cache_hit_writeback(placement_traces, sizeof placement_traces);
     if (crossing)
@@ -690,6 +703,7 @@ static void emit_placements(unsigned id, struct text_chunk *chunk, rdp_text_line
             break;
         emit_placement_trial(id, i, r, chunk, emit);
     }
+
     for (unsigned visit = 0; visit < 2; ++visit)
         for (unsigned h = 0; h < GEOMETRIES; ++h)
             for (unsigned arm = 0; arm < PLACEMENTS; ++arm) {
@@ -731,6 +745,7 @@ __attribute__((cold)) void accu_rdp_opaque_device_placement(struct accu_result *
         struct placement_trial *r = &device_placement_trace[i];
         const bool complete = placement_trial(r, rows, moved, cleared, &lower);
         failure |= r->mode.draw.failed;
+
         if (!complete)
             break;
     }
@@ -750,6 +765,7 @@ static void emit_device_placements(struct text_chunk *chunk, rdp_text_line emit)
             break;
         emit_placement_trial(id, i, r, chunk, emit);
     }
+
     for (unsigned visit = 0; visit < MODE_VISITS; ++visit)
         for (unsigned base = 0; base < DEVICE_VISIT; base += DEVICE_PLACEMENTS) {
             const unsigned control = visit ? DEVICE_TRIALS - 1 - base : base;

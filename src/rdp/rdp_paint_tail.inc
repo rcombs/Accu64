@@ -135,6 +135,7 @@ static bool prime(void)
     sync_bus();
     dp[DPC_START] = bus(arena.prime);
     sync_bus();
+
     const uint32_t end = bus(arena.prime) + sizeof cmds;
     dp[DPC_END] = end;
     sync_bus();
@@ -154,6 +155,7 @@ static void opaque(uint32_t *out, unsigned x, unsigned y, unsigned width, unsign
         [25] = 0x40000000,
         [40] = 0x40000000,
     };
+
     memcpy(out, words, sizeof words);
 }
 
@@ -177,6 +179,7 @@ static void stage(struct trial *r, unsigned mode)
     r->next_start = mode == LIVE_END_ONLY ? r->old_end : report.low;
     r->next_end = r->next_start + NEXT_WORDS * 4;
     data_cache_hit_writeback(arena.upper, (OLD_WORDS + NEXT_WORDS) * 4);
+
     data_cache_hit_writeback(arena.lower, NEXT_WORDS * 4);
 
     for (unsigned i = 0; i < producer_end - producer; ++i)
@@ -259,6 +262,7 @@ static void verify_surface(struct trial *r)
             hash = (hash ^ color) * 16777619u;
         }
     r->color_hash = hash;
+
     volatile const uint16_t *const c = UncachedAddr(arena.color);
     volatile const uint16_t *const z = UncachedAddr(arena.depth);
     for (unsigned i = 0; i < 16; ++i) {
@@ -271,6 +275,8 @@ static void verify_surface(struct trial *r)
     r->final_pixels[3] = *pixel(4, 0);
 }
 
+/* A successor can become visible to the command processor before all pixels from
+ * the previous draw reach RAM. Follow both paths through the tail. */
 static bool observe_successor(struct trial *r, uint32_t epoch, unsigned mode)
 {
     uint32_t previous = r->release.lo;
@@ -280,6 +286,7 @@ static bool observe_successor(struct trial *r, uint32_t epoch, unsigned mode)
         const struct snapshot s = sample(epoch);
         if (!(s.sp & SP_STATUS_SIG0))
             last_no_offer = s.count.lo;
+
         if (s.sp & SP_STATUS_SIG1) {
             if (!r->offer.hi)
                 r->offer = (struct bracket){last_no_offer, s.count.hi};
@@ -292,6 +299,7 @@ static bool observe_successor(struct trial *r, uint32_t epoch, unsigned mode)
             s.dp.current <= r->next_end && !(s.dp.status & PENDING) &&
             s.dp.end == r->next_end)
             capture(&r->event[ADMISSION], &s, previous);
+
         if (s.next == BLUE)
             capture(&r->event[NEXT_PIXEL], &s, previous);
         if (s.mi & MI_DP)
@@ -306,6 +314,7 @@ static bool observe_successor(struct trial *r, uint32_t epoch, unsigned mode)
     } while (TICKS_READ() - epoch < LIMIT);
     if (!r->event[TERMINAL].seen.count.hi)
         r->failed |= NO_SUCCESSOR;
+
     if (!(*sp & SP_STATUS_BROKE))
         r->failed |= NO_SP;
     const struct snapshot last = sample(epoch);
@@ -322,6 +331,7 @@ static bool measure(struct trial *r, unsigned mode)
     stage(r, mode);
     dp[DPC_START] = report.high;
     sync_bus();
+
     const uint32_t epoch = TICKS_READ();
     dp[DPC_END] = r->old_end;
     sync_bus();
@@ -334,6 +344,7 @@ static bool measure(struct trial *r, unsigned mode)
     *sp = SP_WSTATUS_CLEAR_HALT;
     sync_bus();
     r->release.hi = TICKS_READ() - epoch;
+
     const bool complete = observe_successor(r, epoch, mode);
 
     if (*sp & SP_STATUS_HALTED) {
@@ -349,6 +360,7 @@ static bool measure(struct trial *r, unsigned mode)
     r->sp_ack = *mi;
     ack_dp();
     r->dp_ack = *mi;
+
     if (complete)
         verify_surface(r);
     return complete;
@@ -363,6 +375,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;

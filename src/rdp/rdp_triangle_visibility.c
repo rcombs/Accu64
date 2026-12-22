@@ -101,6 +101,7 @@ static bool prime(void)
         return false;
     inflight = false;
     ack_dp();
+
     if (dpc[DPC_CURRENT] != bus(SETUP + SETUP_BYTES) || (dpc[DPC_STATUS] & DPC_BUSY) ||
         (*mi_interrupt & MI_DP) || *pixel(OLD_X + 2, Y) != GREY ||
         *pixel(OLD_X + 2, Y + ROWS - 1) != GREY || *pixel(NEXT_X + 2, Y) != GREY)
@@ -134,6 +135,7 @@ static void build_stream(unsigned arm)
     if (arm & PIPE_SYNC)
         words[INITIAL_BYTES / 4 - 2] = 0xe7000000;
     words[FINAL_BYTES / 4 - 2] = 0xe9000000;
+
     data_cache_hit_writeback(words, FINAL_BYTES);
     _Static_assert((STREAM + LEADING_NOPS * 8) % 2048 == 0,
                    "Keep the first triangle at the RDRAM page boundary");
@@ -188,6 +190,7 @@ static void wait_dp(struct triangle_visibility_trial *r, uint32_t epoch)
         r->dp.lo = before;
     } while (TICKS_READ() - epoch < LIMIT);
     snapshot(&r->final, epoch);
+
     if (r->dp.hi)
         ack_dp();
     r->ack = *mi_interrupt;
@@ -211,6 +214,7 @@ static bool measure(struct triangle_visibility_trial *r)
     if (r->target < SUCCESSOR_AT)
         read_pixel(r, epoch, address);
     r->offered = offer(epoch, SUCCESSOR_AT, next);
+
     if (r->target >= SUCCESSOR_AT)
         read_pixel(r, epoch, address);
     wait_until(epoch, FULL_SYNC_AT - 256);
@@ -230,6 +234,7 @@ static bool measure(struct triangle_visibility_trial *r)
         r->before_sync.current != r->before_sync.end ||
         ((r->at_read.status | r->before_sync.status) & 7u))
         r->failed |= BAD_FETCH;
+
     if ((r->at_read.mi | r->before_sync.mi) & MI_DP)
         r->failed |= BAD_EARLY_IRQ;
 
@@ -249,6 +254,7 @@ static bool measure(struct triangle_visibility_trial *r)
         if (r->read.lo - r->initial.hi >= visible_min[r->lane] && r->color != OLD_COLOR)
             r->failed |= LATE_PUBLICATION;
     }
+
     if (!r->dp.hi || r->final.end != bus(STREAM + FINAL_BYTES) ||
         r->final.current != r->final.end || (r->final.status & DPC_BUSY) ||
         !(r->final.mi & MI_DP) || (r->ack & MI_DP)) {
@@ -260,6 +266,7 @@ static bool measure(struct triangle_visibility_trial *r)
     r->last = *pixel(OLD_X + 2, Y + ROWS - 1);
     r->successor = *pixel(NEXT_X + 2, Y);
     r->guard = *pixel(4, Y);
+
     const uint32_t expected = drawn ? OLD_COLOR : GREY;
     if (r->first != expected || r->last != expected ||
         r->successor != (drawn ? NEXT_COLOR : GREY) || r->guard != GUARD)
@@ -276,6 +283,7 @@ __attribute__((cold)) void accu_rdp_triangle_visibility(struct accu_result *resu
     }
     static __typeof__(*visibility_trials) layout[TRIALS] ACCU_TRACE_LAYOUT;
     visibility_trials = accu_trace_work(&layout, sizeof layout);
+
     if (!accu_rdp_claim(result))
         return;
     inflight = false;
@@ -317,6 +325,7 @@ __attribute__((cold)) void accu_rdp_triangle_visibility_emit(unsigned id, struct
         emit(chunk, "ACCU64/1 RDPVISTIME %u %u %u %u %u %u %u %u %u %u %u\n",
              i, r->initial.lo, r->initial.hi, r->offered.lo, r->offered.hi, r->read.lo, r->read.hi,
              r->full_sync.lo, r->full_sync.hi, r->dp.lo, r->dp.hi);
+
         const struct state *const states[] = {&r->at_read, &r->before_sync, &r->final};
         for (unsigned j = 0; j < sizeof states / sizeof *states; ++j) {
             const struct state *s = states[j];
@@ -366,6 +375,7 @@ static void build_split_stream(void)
         suffix[SPLIT_SUFFIX_BYTES / 4 - 1] = 0;
         data_cache_hit_writeback(suffix, SPLIT_SUFFIX_BYTES);
     }
+
     data_cache_hit_writeback(prefix, SPLIT_PREFIX_BYTES);
     uint32_t *const empty = command_words(SPLIT_EMPTY);
     empty[0] = 0xe9000000;
@@ -404,6 +414,8 @@ static struct bracket write_split(unsigned reg, uint32_t value, uint32_t epoch)
     return time;
 }
 
+/* The first range contains only part of the triangle. Wait for evidence of fetch
+ * separately from the terminal check after the second offer. */
 static void wait_split_fetch(struct bracket *b, uint32_t end, uint32_t epoch)
 {
     do {
@@ -429,6 +441,7 @@ static void wait_split_terminal(struct split_trial *r, uint32_t epoch)
             else
                 r->final_fetch.lo = before;
         }
+
         if (!r->raw_dp.hi) {
             const uint32_t before = TICKS_READ() - epoch;
             if (*mi_interrupt & MI_DP)
@@ -438,6 +451,7 @@ static void wait_split_terminal(struct split_trial *r, uint32_t epoch)
         }
     } while ((!r->raw_dp.hi || !r->final_fetch.hi) && TICKS_READ() - epoch < SPLIT_TIMEOUT);
     split_sample(r, SPLIT_IRQ, epoch);
+
     if (r->raw_dp.hi)
         ack_dp();
     split_sample(r, SPLIT_ACK, epoch);
@@ -466,6 +480,7 @@ static void check_split(struct split_trial *r)
             !(start->status & START_VALID) || (start->mi & MI_DP))
             r->failed |= SPLIT_LAUNCH_BAD;
     }
+
     if (!r->raw_dp.hi || !r->final_fetch.hi || !(irq->mi & MI_DP) || (ack->mi & MI_DP) ||
         irq->start != r->next_start || irq->end != r->final_end || irq->current != r->final_end ||
         ack->start != r->next_start || ack->end != r->final_end || ack->current != r->final_end ||
@@ -506,6 +521,7 @@ static bool measure_split(struct split_trial *r)
             wait_until(epoch, r->prefix_write.hi + SPLIT_EMPTY_WAIT);
         split_sample(r, SPLIT_DRAINED, epoch);
     }
+
     if (disjoint) {
         r->start_write = write_split(DPC_START, r->next_start, epoch);
         split_sample(r, SPLIT_START, epoch);
@@ -529,6 +545,7 @@ __attribute__((cold)) void accu_rdp_disjoint_triangle(struct accu_result *result
     }
     static __typeof__(*split_trials) layout[SPLIT_TRIALS] ACCU_TRACE_LAYOUT;
     split_trials = accu_trace_work(&layout, sizeof layout);
+
     if (!accu_rdp_claim(result))
         return;
     inflight = false;
@@ -550,6 +567,7 @@ __attribute__((cold)) void accu_rdp_disjoint_triangle(struct accu_result *result
         if (!complete)
             break;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -565,6 +583,7 @@ __attribute__((cold)) void accu_rdp_disjoint_triangle_emit(unsigned id, struct t
              i, r->prefix_write.lo, r->prefix_write.hi, r->prefix_fetch.lo, r->prefix_fetch.hi,
              r->start_write.lo, r->start_write.hi, r->end_write.lo, r->end_write.hi,
              r->final_fetch.lo, r->final_fetch.hi, r->raw_dp.lo, r->raw_dp.hi);
+
         for (unsigned step = 0; step < SPLIT_STATES; ++step) {
             if (!(r->valid & (1u << step)))
                 continue;

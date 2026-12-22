@@ -43,6 +43,7 @@ RUNNING_CODE static bool running_trial(struct short_row *row, unsigned pass, uns
     row->visit = pass;
     row->profile = profile;
     row->load = profile != 0;
+
     unsigned age = 0;
     if (key < count) {
         row->observer = SHORT_TAP_STATUS;
@@ -54,6 +55,7 @@ RUNNING_CODE static bool running_trial(struct short_row *row, unsigned pass, uns
             age = geometry->first + 2 * key;
     } else {
         const unsigned control = key - count;
+
         if (control < 4) {
             row->observer = control < 2 ? SHORT_TAP_CURRENT : SHORT_TAP_TMEM;
             age = control & 1 ? 197 : geometry->early_control;
@@ -65,6 +67,7 @@ RUNNING_CODE static bool running_trial(struct short_row *row, unsigned pass, uns
         .resume = (uintptr_t)ACCU_SCRATCH(rdp_short_tmem_code) +
                   (accu_rdp_short_tmem_clock - accu_rdp_short_tmem + 2) * sizeof(uint32_t),
     };
+
     if (!short_trial(row, (struct short_geometry){geometry->bytes, 0}, age ? age - RUNNING_LEAD : 0))
         return false;
 
@@ -88,6 +91,7 @@ RUNNING_CODE static bool running_trial(struct short_row *row, unsigned pass, uns
     if (row->observer == SHORT_TAP_CURRENT &&
         ((tap.value - short_packet.base > SHORT_BYTES) || (tap.value & 7)))
         row->flags |= BAD_DP;
+
     if (row->observer == SHORT_TAP_TMEM &&
         ((tap.value - row->before.tmem) & SHORT_MASK) > ((row->after.tmem - row->before.tmem) & SHORT_MASK))
         row->flags |= BAD_SHORT_COUNTER;
@@ -119,6 +123,7 @@ RUNNING_CODE static void running_score(unsigned first, unsigned count)
                 !(edge->after.value & RUNNING_CMD_BUSY))
                 command_released = true;
         }
+
         if (row->observer == SHORT_CURRENT || row->observer == SHORT_IRQ) {
             const int32_t lower = edge->before.hi ? edge->before.lo - row->plan.offer.hi : 0;
             const int32_t upper = edge->after.hi - row->plan.offer.lo;
@@ -135,6 +140,8 @@ RUNNING_CODE static void running_score(unsigned first, unsigned count)
         short_packet.flags |= BAD_SHORT_OWNER;
 }
 
+/* Inspect the texture load counter while work is still running. Its terminal
+ * value alone cannot locate the upload within the command sequence. */
 RUNNING_CODE static void running_tmem(struct accu_result *result)
 {
     accu_timing_relative();
@@ -145,6 +152,7 @@ RUNNING_CODE static void running_tmem(struct accu_result *result)
     if (!accu_probe_claim_rdp_ai_video(result))
         return;
     accu_probe_clear_buffers(auxiliary, SOURCE + sizeof source_page - AUXILIARY);
+
     const bool dense = accu_test_selected_argument == RUNNING_DENSE;
     const unsigned total = dense ? RUNNING_DENSE_ROWS : RUNNING_COMPACT_ROWS;
     const unsigned count = total / SHORT_VISITS;
@@ -169,6 +177,7 @@ RUNNING_CODE static void running_tmem(struct accu_result *result)
     short_packet.vi_control = vi[0];
     short_packet.h_start = vi[9];
     short_packet.v_start = vi[10];
+
     for (unsigned pass = 0; pass < SHORT_VISITS; ++pass) {
         running_phase(pass);
         for (unsigned i = 0; i < count; ++i) {
@@ -181,6 +190,7 @@ RUNNING_CODE static void running_tmem(struct accu_result *result)
             ++short_packet.complete;
         }
     }
+
     for (unsigned pass = 0; pass < SHORT_VISITS; ++pass)
         running_score(pass * count, count);
 done:

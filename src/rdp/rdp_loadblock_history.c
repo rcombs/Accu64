@@ -154,6 +154,7 @@ static bool submit(struct block_submission *r, unsigned bytes, bool wrapped, boo
     r->before_mi = *mi_interrupt;
     dpc[DPC_START] = r->start;
     dma_barrier();
+
     const uint32_t epoch = TICKS_READ(), timeout = TICKS_FROM_MS(stalling ? 80 : 10);
     dpc[DPC_END] = r->end;
     dma_barrier();
@@ -165,6 +166,7 @@ static bool submit(struct block_submission *r, unsigned bytes, bool wrapped, boo
             else
                 r->fetch_lo = before;
         }
+
         if (!r->dp_hi) {
             uint32_t before = TICKS_READ() - epoch;
             if (*mi_interrupt & MI_DP)
@@ -187,6 +189,7 @@ static bool submit(struct block_submission *r, unsigned bytes, bool wrapped, boo
     s->clock = dpc[4];
     s->tmem = dpc[7];
     s->count_hi = TICKS_READ() - epoch;
+
     if (!r->fetch_hi || s->start != r->start || s->end != r->end || s->current != r->end)
         r->failed |= BAD_FETCH;
     if ((r->before_mi & MI_DP) || ((s->mi & MI_DP) != 0) == stalling || (r->dp_hi != 0) == stalling)
@@ -198,6 +201,7 @@ static bool submit(struct block_submission *r, unsigned bytes, bool wrapped, boo
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (r->ack & MI_DP)
         r->failed |= BAD_ACK;
     return !r->failed;
@@ -216,6 +220,8 @@ static uint32_t run_arm(struct block_trace *r, const struct block_arm *arm)
     return r->failed = r->range.failed;
 }
 
+/* The same upload can start with different work already in the pipeline. The
+ * control paths change that history before the measured command. */
 static void block_case(struct accu_result *result, unsigned profile,
                        const struct block_arm *arms, unsigned count)
 {
@@ -227,6 +233,7 @@ static void block_case(struct accu_result *result, unsigned profile,
         accu_skip(result, 2);
         return;
     }
+
     const bool wrapped = profile == MAPPED;
     if (wrapped ? !accu_rdp_wrap_begin(result, LOW_BYTES) : !accu_rdp_claim(result))
         return;
@@ -236,6 +243,7 @@ static void block_case(struct accu_result *result, unsigned profile,
     uint32_t failed = 0;
     for (unsigned i = 0; i < count; ++i) {
         failed |= run_arm(&trace->arm[i], &arms[i]);
+
         if (failed)
             break;
     }
@@ -245,6 +253,7 @@ static void block_case(struct accu_result *result, unsigned profile,
             failed |= BAD_SOURCE;
     if (wrapped) {
         trace->restored = accu_rdp_wrap_finish();
+
         if (!trace->restored)
             failed |= BAD_RESTORE;
     }
@@ -304,6 +313,7 @@ void accu_rdp_loadblock_emit(unsigned id, struct text_chunk *chunk, rdp_text_lin
         return;
     const unsigned profile = width ? WIDTH_2049 + id - RDP_LOADBLOCK_SPAN_FIRST : id - RDP_LOADBLOCK_FIRST;
     const struct block_case *const c = &block_trace[profile];
+
     for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
         const struct block_trace *const r = &c->arm[arm];
         if (!r->source)

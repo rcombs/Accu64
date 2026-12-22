@@ -164,6 +164,7 @@ static inline __attribute__((always_inline)) bool prime_depth_rows(uint32_t dept
     command(&p, 0xf7000000, clear_color);
     command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((rows - 1) * 4), 0);
     command(&p, 0xe9000000, 0);
+
     data_cache_hit_writeback(base, (p - base) * sizeof *p);
 
     dpc[DPC_START] = bus(base);
@@ -223,6 +224,7 @@ static void build_group_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mo
     }
     command(&p, 0xe9000000, 0);
     ends[groups + 1] = bus(p);
+
     data_cache_hit_writeback(base, (p - base) * sizeof *p);
 
     _Static_assert((6 + GROUPS * (5 + GROUP_DRAWS * TRIANGLE_WORDS / 2)) * 8 <= TEXTURE - COMMANDS,
@@ -299,6 +301,7 @@ static void finish(struct trial *r, uint32_t start)
             else
                 r->fetched.lo = before;
         }
+
         if (!r->dp.hi) {
             const uint32_t before = TICKS_READ() - start;
             if (*mi_interrupt & MI_DP)
@@ -308,6 +311,7 @@ static void finish(struct trial *r, uint32_t start)
         }
     } while ((!r->fetched.hi || !r->dp.hi) && TICKS_READ() - start < END_LIMIT);
     r->terminal = observe(start);
+
     if (r->dp.hi) {
         *mi_mode = CLEAR_DP;
         dma_barrier();
@@ -332,6 +336,7 @@ static void check_surface_mode(struct trial *r, bool nops, bool update_z)
         const unsigned word = (rows[i] * WIDTH + X + 8) / 2;
         r->color[i] = color[word];
         r->depth[i] = depth[word];
+
         if (r->color[i] != (nops ? clear_color : paint[i]) ||
             (update_z ? (r->depth[i] & 0xfffcfffcu) != 0x10801080 : r->depth[i] != clear_depth))
             r->failed |= DRAW;
@@ -364,6 +369,7 @@ static bool measure(struct trial *r, unsigned arm, enum draw_mode mode)
     r->vi = vi[0];
     r->ai_len = ai[1];
     r->ai_status = ai[3];
+
     if ((r->sp & 0xfu) != 1 || (r->vi & 3u) || r->ai_len || (r->ai_status & 0x80000000u))
         r->failed |= SETUP;
 
@@ -379,6 +385,7 @@ static bool measure(struct trial *r, unsigned arm, enum draw_mode mode)
         o->end = arm == BULK ? r->end : ends[i];
         offer_end(o, start);
         r->count = i + 1;
+
         if (i && (o->write.lo < o->target || o->write.hi > o->target + 128))
             r->failed |= SCHEDULE;
         if (((o->before.status | o->after.status) & 2u) || (o->before.mi & MI_DP) ||
@@ -404,6 +411,7 @@ static bool measure(struct trial *r, unsigned arm, enum draw_mode mode)
     inflight = false;
     if (arm == PACED && mode == ORIGINAL) {
         const struct offer *last = &r->offers[OFFERS - 1];
+
         if (r->backlogged < 2 || last->before.current >= ends[OFFERS - 2] ||
             last->after.current >= ends[OFFERS - 2] || !(last->before.status & COMMAND_BUSY) ||
             (last->after.mi & MI_DP))
@@ -474,6 +482,7 @@ __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
             (r->color_hash != trials[0].color_hash || r->depth_hash != trials[0].depth_hash))
             r->failed |= DRAW;
         failed |= r->failed << (arm * 8);
+
         if (!complete)
             break;
     }
@@ -508,6 +517,7 @@ __attribute__((cold)) void accu_rdp_texture_use(struct accu_result *result)
             (r->color_hash != texture_trials[0].color_hash || r->depth_hash != texture_trials[0].depth_hash))
             r->failed |= DRAW;
         failed |= r->failed;
+
         if (!complete)
             break;
     }
@@ -540,6 +550,7 @@ static void check_first_surfaces(struct trial *r)
     r->depth_hash = surface_hash(depth);
     r->guard[0] = color[SURFACE_WORDS];
     r->guard[1] = depth[SURFACE_WORDS];
+
     if (r->color[0] != paint[0] || r->depth[0] != 0x1e801e80 ||
         r->color[1] != clear_color || r->depth[1] != clear_depth)
         r->failed |= DRAW;
@@ -650,6 +661,7 @@ static struct sample observe_first_end(uint32_t end, uint32_t start, uint32_t ta
     *write_ticks = (struct bracket){write - start, issued - start};
     s.ticks.lo -= start;
     s.ticks.hi -= start;
+
     if (s.current < prologue + 0x50 && first_extension_prefix(&s, prologue)) {
         next.ticks.lo -= start;
         next.ticks.hi -= start;
@@ -733,6 +745,7 @@ void offer_first_extension_cache(struct offer *o, struct sample *retry, uint32_t
     issued -= start;
     after.ticks.lo -= start;
     after.ticks.hi -= start;
+
     if (first_extension_prefix(&after, prologue)) {
         /* Watch through the prefix before publishing the offer to the trace. */
         struct sample next;
@@ -780,6 +793,7 @@ static bool measure_first(struct first_trial *t, bool freeze, unsigned cache_sco
     const uint32_t start = TICKS_READ();
     offer_end(&r->offers[0], start);
     struct offer *first = &r->offers[1];
+
     if (cache_scope)
         offer_first_extension_cache(first, &t->first_retry, start, r->from, ends[0],
                                     cache_scope == RDP_FIRST_EXTENSION_COLD_SCOPE);
@@ -806,6 +820,7 @@ static bool measure_first(struct first_trial *t, bool freeze, unsigned cache_sco
             (o->before.mi & MI_DP) || (i < 2 && (o->after.mi & MI_DP)))
             r->failed |= REGISTER_STATE;
     }
+
     if (r->offers[1].before.end != ends[0] || r->offers[1].before.current != ends[0] ||
         (t->hold.before.status & FREEZE) || !!(t->hold.after.status & FREEZE) != freeze ||
         !!(t->held.status & FREEZE) != freeze || (t->thaw.after.status & FREEZE) ||
@@ -880,6 +895,7 @@ __attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
             (r->color_hash != first_trials[0].stream.color_hash || r->depth_hash != first_trials[0].stream.depth_hash))
             r->failed |= DRAW;
         failed |= r->failed << (8 * freeze);
+
         if (!complete)
             break;
     }
@@ -902,6 +918,7 @@ __attribute__((cold)) static void emit_trial(unsigned id, unsigned i, const stru
     emit(chunk, "ACCU64/1 %sPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
          kind, i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
          r->guard[0], r->guard[1]);
+
     for (unsigned j = 0; j < r->count; ++j) {
         const struct offer *o = &r->offers[j];
         emit(chunk, "ACCU64/1 %sOFFER %u %u %u %06x %u %u\n",
@@ -923,6 +940,7 @@ __attribute__((cold)) static void emit_first(unsigned i, const struct first_tria
     const struct status_write *writes[] = {&t->hold, &t->thaw};
     for (unsigned j = 0; j < 2; ++j) {
         const struct status_write *w = writes[j];
+
         if (!w->ticks.hi)
             continue;
         const unsigned word = t->frozen ? (j ? CLEAR_FREEZE : SET_FREEZE) : 0;
@@ -932,6 +950,7 @@ __attribute__((cold)) static void emit_first(unsigned i, const struct first_tria
     }
     if (t->held.ticks.hi)
         emit_sample(chunk, emit, "RDPFIRST", i, 0, 5, &t->held);
+
     if (t->first_retry.ticks.hi)
         emit_sample(chunk, emit, "RDPFIRST", i, 1, 6, &t->first_retry);
 }
@@ -996,6 +1015,7 @@ static void build_blend_list(struct bulk_trial *r)
     command(&p, 0xe9000000, 0);
     r->from = bus(base);
     r->end = bus(p);
+
     data_cache_hit_writeback(base, (p - base) * sizeof *p);
     _Static_assert((BLEND_SETUP + 1) * 8 + BLEND_DRAWS * TRIANGLE_WORDS * 4 <= TEXTURE - COMMANDS,
                    "Keep the blended list outside the texture source");
@@ -1013,6 +1033,7 @@ static void poll_bulk(struct bulk_trial *r, uint32_t start, uint32_t target)
             else
                 r->fetched.lo = before;
         }
+
         if (!r->dp.hi) {
             const uint32_t before = TICKS_READ() - start;
             if (*mi_interrupt & MI_DP)
@@ -1074,6 +1095,7 @@ static void check_blend(struct bulk_trial *r)
             dp.lo = s->ticks.lo;
         }
     }
+
     const struct sample *const first = &r->fixed[BLEND_FIRST_STALL];
     const struct sample *const second = &r->fixed[BLEND_SECOND_STALL];
     if (r->arm == BLEND_PADDED_NOP) {
@@ -1085,6 +1107,7 @@ static void check_blend(struct bulk_trial *r)
             (first->status & busy) != busy || (second->status & busy) != busy || ((first->mi | second->mi) & MI_DP))
             r->failed |= FETCH_BACKLOG;
     }
+
     const struct bracket events[] = {fetched, dp};
     for (unsigned i = 0; i < sizeof events / sizeof *events; ++i) {
         const uint32_t lower = r->offered.hi + elapsed[r->arm][i][0];
@@ -1118,6 +1141,7 @@ static bool measure_bulk(struct bulk_trial *r)
     dpc[DPC_END] = r->end;
     dma_barrier();
     r->offered.hi = TICKS_READ() - start;
+
     for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
         poll_bulk(r, start, bulk_targets[i]);
         /* Publish each field directly to keep memcpy out of the sample gap. */
@@ -1130,6 +1154,7 @@ static bool measure_bulk(struct bulk_trial *r)
         dma_barrier();
     }
     r->ack = *mi_interrupt;
+
     if (!r->fetched.hi || !r->dp.hi || r->terminal.end != r->end || r->terminal.current != r->end ||
         (r->terminal.status & (DPC_BUSY | FREEZE)) || !(r->terminal.mi & MI_DP) || (r->ack & MI_DP)) {
         r->failed |= COMPLETION;
@@ -1152,6 +1177,7 @@ static void read_bulk_surfaces(struct bulk_trial *r, unsigned first, unsigned la
     r->depth_hash = surface_hash(depth);
     r->guard[0] = color[SURFACE_WORDS];
     r->guard[1] = depth[SURFACE_WORDS];
+
     if (r->guard[0] != guard || r->guard[1] != guard || color[0] != clear_color || depth[0] != initial_depth)
         r->failed |= GUARDS;
 }
@@ -1184,6 +1210,7 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
         blend_zero_width_scope(result);
         return;
     }
+
     if (!idle(result))
         return;
     static __typeof__(*blend_trials) layout[BLEND_TRIALS] ACCU_TRACE_LAYOUT;
@@ -1194,6 +1221,7 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
     for (unsigned i = 0; i < BLEND_TRIALS; ++i) {
         struct bulk_trial *const r = &blend_trials[blend_trial_count++];
         *r = (struct bulk_trial){.arm = i < BLEND_ARMS ? i : BLEND_TRIALS - 1 - i};
+
         const bool complete = measure_blend(r);
         failed |= r->failed << (r->arm * 8);
         if (!complete)
@@ -1211,6 +1239,7 @@ __attribute__((cold)) static void emit_bulk(unsigned id, const char *kind, unsig
          kind, i, r->offered.lo, r->offered.hi, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
     emit(chunk, "ACCU64/1 %sPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
          kind, i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1], r->guard[0], r->guard[1]);
+
     for (unsigned j = 0; j < BULK_SAMPLES; ++j)
         if (r->fixed[j].ticks.hi)
             emit_sample(chunk, emit, kind, i, j, 0, &r->fixed[j]);
@@ -1279,6 +1308,7 @@ static void build_opaque_list(struct bulk_trial *r)
     command(&p, 0xe9000000, 0);
     r->from = bus(base);
     r->end = bus(p);
+
     data_cache_hit_writeback(base, (p - base) * sizeof *p);
 }
 
@@ -1292,6 +1322,7 @@ static bool measure_opaque(struct bulk_trial *r)
         return false;
     }
     build_opaque_list(r);
+
     if (!measure_bulk(r))
         return false;
     read_bulk_surfaces(r, (Y_TOP * WIDTH + X + 8) / 2, (Y_BOTTOM * WIDTH + X + 8) / 2, initial_depth);
@@ -1340,6 +1371,7 @@ __attribute__((cold)) static uint32_t score_opaque_timing(void)
                                nops ? 3700 : passing ? 249000 : 139000))
             failed |= 1u << (21 + r->arm);
     }
+
     for (unsigned order = 0; order < 2; ++order) {
         const struct bulk_trial *const base = order ? &opaque_trials[OPAQUE_TRIALS - 1] : opaque_trials;
         const int step = order ? -1 : 1;
@@ -1385,6 +1417,7 @@ __attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
         if (!complete)
             break;
     }
+
     if (opaque_trial_count == OPAQUE_TRIALS && opaque_trials[OPAQUE_TRIALS - 1].dp.hi &&
         opaque_trials[OPAQUE_TRIALS - 1].fetched.hi)
         failed |= score_opaque_timing();
@@ -1412,6 +1445,7 @@ static void emit_opaque_opcode(struct text_chunk *chunk, rdp_text_line emit)
         const int step = pass ? -1 : 1;
         emit_opaque_delta(chunk, emit, pass, base + step * OPAQUE_PASS_0D, base + step * OPAQUE_PASS_0F);
         emit_opaque_delta(chunk, emit, pass, base + step * OPAQUE_REJECT_0D, base + step * OPAQUE_REJECT_0F);
+
         for (int mode = 0; mode < 3; ++mode)
             emit_opaque_delta(chunk, emit, pass, base + step * (OPAQUE_REJECT_0F + mode), base + step * mode);
     }
@@ -1503,6 +1537,7 @@ static bool measure_ip2(struct ip2_trial *r)
         b->arm = arm;
     } else {
         uint32_t *const base = area(COMMANDS);
+
         uint32_t *p = base;
         command(&p, 0xe9000000, 0);
         b->from = bus(base);
@@ -1542,6 +1577,7 @@ static bool measure_ip2(struct ip2_trial *r)
                 b->fetched.lo = before;
         }
         s = sample_ip2(start);
+
         if (masked && (s.cause & CP0_IP2))
             b->failed |= DP_IP2_MASK;
         if (!masked) {
@@ -1556,6 +1592,7 @@ static bool measure_ip2(struct ip2_trial *r)
         }
         b->dp.lo = s.ticks.lo;
     } while (s.ticks.hi < END_LIMIT);
+
     if (!b->dp.hi) {
         b->failed |= COMPLETION;
         b->terminal = observe(start);
@@ -1572,6 +1609,7 @@ static bool measure_ip2(struct ip2_trial *r)
         dma_barrier();
         r->unmask.hi = TICKS_READ() - start;
     }
+
     const uint32_t rise_deadline = (masked ? r->unmask.hi : b->dp.hi) + DP_IP2_OBSERVE;
     do {
         s = sample_ip2(start);
@@ -1581,6 +1619,7 @@ static bool measure_ip2(struct ip2_trial *r)
     if (!r->ip2.hi || !r->first_both.ticks.hi || !dp_brackets_cause(&s) || !(s.cause & CP0_IP2))
         b->failed |= DP_IP2_PUBLISH;
     r->mask_after = *dp_mi_mask;
+
     if (r->mask_after != MI_DP)
         b->failed |= DP_IP2_MASK;
     b->terminal = observe(start);
@@ -1604,6 +1643,7 @@ static bool measure_ip2(struct ip2_trial *r)
             else
                 r->raw_clear.lo = s.ticks.lo;
         }
+
         if (!r->ip2_clear.hi) {
             if (!(s.cause & CP0_IP2))
                 r->ip2_clear.hi = s.cause_ticks.hi;
@@ -1615,6 +1655,7 @@ static bool measure_ip2(struct ip2_trial *r)
     if (dp_seen(&s) || (s.cause & CP0_IP2) || !r->raw_clear.hi || !r->ip2_clear.hi)
         b->failed |= DP_IP2_ACK;
     inflight = (b->failed & COMPLETION) || dp_seen(&s);
+
     if (inflight)
         return false;
 
@@ -1634,6 +1675,7 @@ __attribute__((cold)) void accu_rdp_dp_ip2(struct accu_result *result)
     if (!prepare(result))
         return;
     accu_on_cleanup(restore_ip2);
+
     uint32_t failed = 0;
     for (unsigned i = 0; i < DP_IP2_TRIALS; ++i) {
         struct ip2_trial *const r = &ip2_trials[ip2_trial_count++];
@@ -1643,6 +1685,7 @@ __attribute__((cold)) void accu_rdp_dp_ip2(struct accu_result *result)
         failed |= r->rdp.failed;
         if (r->rdp.failed)
             failed |= 1u << (12 + r->rdp.arm);
+
         if (!complete)
             break;
     }
@@ -1670,6 +1713,7 @@ static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
              i, b->offered.lo, b->offered.hi, b->fetched.lo, b->fetched.hi, b->dp.lo, b->dp.hi,
              r->ip2.lo, r->ip2.hi, r->unmask.lo, r->unmask.hi, r->ack_write.lo, r->ack_write.hi,
              r->raw_clear.lo, r->raw_clear.hi, r->ip2_clear.lo, r->ip2_clear.hi);
+
         if (r->ip2.hi && b->dp.hi) {
             const struct bracket reference = b->arm & DP_IP2_MASKED ? r->unmask : b->dp;
             emit(chunk, "ACCU64/1 RDPIP2DELTA %u %ld %ld\n", i,
@@ -1710,6 +1754,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         emit_ring_restart(chunk, emit);
         return;
     }
+
     if (id == RSP_DMEM_READ_ID) {
         emit_dmem_read(chunk, emit);
         return;
@@ -1722,6 +1767,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         emit_short_dma(chunk, emit);
         return;
     }
+
     if (id == RDP_FETCH_DMA_ID || id == RDP_LATE_SP_ID) {
         emit_fetch_dma(id, chunk, emit);
         return;
@@ -1734,6 +1780,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         emit_short_sp(chunk, emit);
         return;
     }
+
     if (id == RDP_END_ISSUE_ID) {
         emit_end_issue(chunk, emit);
         return;
@@ -1746,6 +1793,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         emit_shade_carryover(chunk, emit);
         return;
     }
+
     if (id == RDP_DRAINED_FREEZE_ID) {
         emit_drained_freeze(chunk, emit);
         return;
@@ -1758,6 +1806,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         emit_dp_ip2(chunk, emit);
         return;
     }
+
     if (id == RDP_OPAQUE_OPCODE_ID) {
         emit_opaque_opcode(chunk, emit);
         return;
@@ -1767,6 +1816,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
             emit_bulk(id, "RDPBLEND", i, &blend_trials[i], chunk, emit);
         return;
     }
+
     if (id == RDP_FIRST_EXTENSION_ID) {
         for (unsigned i = 0; i < first_trial_count; ++i)
             emit_first(i, &first_trials[i], chunk, emit);
@@ -1776,6 +1826,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
     if (id != RDP_END_EXTENSIONS_ID && !textured)
         return;
     const char *kind = textured ? "RDPTEXUSE" : "RDPEXT";
+
     const struct trial *runs = textured ? texture_trials : trials;
     const unsigned count = textured ? texture_trial_count : trial_count;
     for (unsigned i = 0; i < count; ++i) {
@@ -1846,6 +1897,7 @@ __attribute__((cold)) static void finish_lookahead(struct lookahead_trial *r, ui
             const struct sample s = observe(start);
             note_acceptance(r, &s);
         }
+
         if (!r->fetched.hi) {
             const uint32_t lo = TICKS_READ() - start;
             const uint32_t current = dpc[DPC_CURRENT];
@@ -1856,6 +1908,7 @@ __attribute__((cold)) static void finish_lookahead(struct lookahead_trial *r, ui
             else
                 r->fetched.lo = lo;
         }
+
         if (!r->dp.hi) {
             const uint32_t lo = TICKS_READ() - start;
             if (*mi_interrupt & MI_DP)
@@ -1865,6 +1918,7 @@ __attribute__((cold)) static void finish_lookahead(struct lookahead_trial *r, ui
         }
     } while ((!r->accepted.hi || !r->fetched.hi || !r->dp.hi) && TICKS_READ() - start < END_LIMIT);
     r->terminal = observe(start);
+
     if (r->dp.hi) {
         *mi_mode = CLEAR_DP;
         dma_barrier();
@@ -1899,6 +1953,7 @@ static inline __attribute__((always_inline)) bool measure_lookahead(struct looka
             .end = r->bulk ? r->end : ends[i],
         };
         offer_end(&o, start);
+
         if (i && (o.write.lo < o.target || o.write.hi > o.target + 128))
             r->failed |= SCHEDULE;
         if ((o.before.status | o.after.status) & FREEZE || o.before.mi & MI_DP ||
@@ -1916,6 +1971,7 @@ static inline __attribute__((always_inline)) bool measure_lookahead(struct looka
         previous = o.end;
         note_payload(r, o.before.current, o.before.ticks);
         note_payload(r, o.after.current, o.after.ticks);
+
         if (i + 1 == count)
             r->final = o;
     }
@@ -1952,6 +2008,7 @@ __attribute__((cold)) void accu_rdp_nop_lookahead(struct accu_result *result)
     lookahead_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
+
     uint32_t failed = 0;
     uint32_t schedule[2] = {0};
     for (unsigned i = 0; i < LOOKAHEAD_TRIALS; ++i) {
@@ -1961,6 +2018,7 @@ __attribute__((cold)) void accu_rdp_nop_lookahead(struct accu_result *result)
         const bool complete = measure_lookahead(r);
         if (r->moved == 0 && i < LOOKAHEAD_ARMS)
             schedule[r->bulk] = r->schedule;
+
         if (r->schedule != schedule[r->bulk])
             r->failed |= SCHEDULE;
         failed |= r->failed;
@@ -1981,6 +2039,7 @@ __attribute__((cold)) static void emit_lookahead_delta(struct text_chunk *chunk,
     for (unsigned j = 0; j < sizeof r_events / sizeof *r_events; ++j) {
         const int32_t lo = (int32_t)(r_events[j].lo - r->final.write.hi) -
                            (int32_t)(b_events[j].hi - base->final.write.lo);
+
         const int32_t hi = (int32_t)(r_events[j].hi - r->final.write.lo) -
                            (int32_t)(b_events[j].lo - base->final.write.hi);
         emit(chunk, "ACCU64/1 RDPLOOKDELTA %u %s %+ld %+ld\n", i, names[j], lo, hi);
@@ -2002,6 +2061,7 @@ __attribute__((cold)) static void emit_lookahead(struct text_chunk *chunk, rdp_t
              r->guard[0], r->guard[1]);
         emit_sample(chunk, emit, "RDPLOOK", i, 0, 0, &r->final.before);
         emit_sample(chunk, emit, "RDPLOOK", i, 0, 1, &r->final.after);
+
         if (r->accepted.hi)
             emit_sample(chunk, emit, "RDPLOOK", i, 0, 2, &r->acceptance);
         if (r->terminal.ticks.hi)
@@ -2046,6 +2106,7 @@ __attribute__((cold)) static bool park_drained_vi(void)
     vi[6] = 0x20d;
     vi[7] = 0xc15;
     vi[8] = 0x0c150c15;
+
     const bool parked = accu_vi_start_scanout(0x13016, 0, 0x03ff0000);
     accu_vi_stop_scanout();
     for (unsigned i = 1; i < sizeof indexes / sizeof *indexes; ++i)
@@ -2075,6 +2136,7 @@ __attribute__((cold)) static bool wait_for_old_end(struct drained_trial *t, cons
             continue;
         }
         t->old_end = observe(start);
+
         if (t->old_end.end == end && t->old_end.current == end &&
             !(t->old_end.status & (START_VALID | END_VALID | DMA_BUSY | FREEZE)) &&
             !(t->old_end.mi & MI_DP)) {
@@ -2115,6 +2177,7 @@ __attribute__((cold)) static bool measure_drained_freeze(struct drained_trial *t
     offer_end(&r->offers[0], start);
     offer_end(&r->offers[1], start);
     r->count = 2;
+
     if (!wait_for_old_end(t, &r->offers[1], start)) {
         r->failed = OLD_END_MISSING;
         return false;
@@ -2189,6 +2252,7 @@ __attribute__((cold)) void accu_rdp_drained_freeze(struct accu_result *result)
         accu_exact(result, SETUP, 0);
         return;
     }
+
     uint32_t failed = 0;
     for (unsigned i = 0; i < DRAINED_TRIALS; ++i) {
         const bool settled = (i + i / 2) & 1;
@@ -2200,6 +2264,7 @@ __attribute__((cold)) void accu_rdp_drained_freeze(struct accu_result *result)
             (r.color_hash != drained_trials[0].stream.color_hash ||
              r.depth_hash != drained_trials[0].stream.depth_hash))
             r.failed |= DRAW;
+
         memcpy(&t->stream, &r, sizeof t->stream);
         failed |= r.failed << (settled ? 8 : 0);
         if (!complete)
@@ -2218,6 +2283,7 @@ __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *chunk, 
         emit(chunk, "ACCU64/1 RDPDRAINOLD %u %u %u\n", i, t->old_fetch.lo, t->old_fetch.hi);
         if (t->old_end.ticks.hi)
             emit_sample(chunk, emit, "RDPDRAIN", i, 1, 6, &t->old_end);
+
         if (t->successor_retry.hi)
             emit(chunk, "ACCU64/1 RDPDRAINRETRY %u %lu %lu %06lx\n",
                  i, t->successor_retry.lo, t->successor_retry.hi, t->retry_current);
@@ -2231,6 +2297,7 @@ __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *chunk, 
             emit_sample(chunk, emit, "RDPDRAIN", i, j, 3, &w->before);
             emit_sample(chunk, emit, "RDPDRAIN", i, j, 4, &w->after);
         }
+
         if (t->held.ticks.hi) {
             emit_sample(chunk, emit, "RDPDRAIN", i, 0, 5, &t->held);
             emit(chunk, "ACCU64/1 RDPDRAINDEPTH %u %u %u %08x %u %u %08x\n", i,
@@ -2292,6 +2359,7 @@ static bool seed_shade_memory(uint32_t seed, uint32_t *readback)
         [2] = 8 << 16, [4] = 8 << 16, [6] = 24 << 16,
         [8] = 0x000000df, [9] = 0x00000080,
     };
+
     memcpy(p, triangle, sizeof triangle);
     p += SHADE_WORDS;
     command(&p, 0xe9000000, 0);
@@ -2363,6 +2431,7 @@ __attribute__((cold)) static struct bracket shade_accept(const struct offer *o, 
     }
     do {
         const uint32_t lo = TICKS_READ() - start;
+
         if (dpc[DPC_END] == o->end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
             b.hi = TICKS_READ() - start;
             break;
@@ -2400,6 +2469,7 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide,
     r->color_hash = surface_hash(color);
     r->depth_hash = surface_hash(depth);
     const unsigned arm = r->arm;
+
     const uint32_t hash = wide ? wide_colors[arm].hash : narrow_colors[arm].hash;
     const uint32_t upper = wide ? wide_colors[arm].upper : narrow_colors[arm].upper;
     const uint32_t lower = wide ? wide_colors[arm].lower : narrow_colors[arm].lower;
@@ -2431,6 +2501,7 @@ __attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct br
     dpc[DPC_START] = r->from;
     dma_barrier();
     inflight = true;
+
     const uint32_t start = TICKS_READ();
     for (unsigned i = 0; i < SHADE_OFFERS; ++i) {
         struct offer *const o = &r->offers[i];
@@ -2442,6 +2513,7 @@ __attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct br
         if ((o->before.mi & MI_DP) || (i + 1 < SHADE_OFFERS && (o->after.mi & MI_DP)) ||
             (o->after.status & FREEZE) || o->after.end != o->end)
             r->failed |= REGISTER_STATE;
+
         if (i && o->before.current < r->offers[i - 1].end)
             ++r->backlogged;
     }
@@ -2463,6 +2535,7 @@ __attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct br
         {{9200, 10600}, {19500, 21800}},
         {{28000, 30600}, {50000, 52800}},
     };
+
     const bool wide = width == SHADE_WIDTH;
     const uint32_t (*window)[2] = wide ? wide_window[r->arm] : narrow_window[!!(r->arm & SHADE_READ)];
     const struct bracket write = r->offers[SHADE_OFFERS - 1].write;
@@ -2472,6 +2545,7 @@ __attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct br
              !accu_timing_at_most(edges[i].hi, write.lo + window[i][1])))
             r->failed |= wide || i ? SHADE_TIMING : SHADE_FETCH_TIMING;
     }
+
     if (!wide) {
         const struct offer *const second = &r->offers[1];
         const struct sample *const early = &second->after;
@@ -2492,6 +2566,7 @@ __attribute__((cold)) static void shade_blend_case(struct accu_result *result, s
     uint32_t failed = 0;
     for (unsigned i = 0; i < 2 * arms; ++i) {
         const unsigned arm = i < arms ? i : 2 * arms - 1 - i;
+
         struct shade_trial *const out = &trials[(*count)++];
         *out = (struct shade_trial){0};
         struct trial r = {.arm = arm};
@@ -2513,6 +2588,7 @@ __attribute__((cold)) static void shade_blend_case(struct accu_result *result, s
                 if (r.failed & checks[j])
                     failed |= 1u << (j * SHADE_NARROW_ARMS + arm);
         }
+
         if (!complete)
             break;
     }
@@ -2536,6 +2612,7 @@ __attribute__((cold)) static void shade_carryover(struct accu_result *result)
     for (unsigned i = 0; i < SHADE_CARRYOVER_TRIALS; ++i) {
         const unsigned arm = i < SHADE_SEED_COUNT ? i : SHADE_CARRYOVER_TRIALS - 1 - i;
         const struct shade_carryover_case *const seed = &shade_carryover_cases[arm];
+
         struct shade_trial *const out = &shade_carryover_trials[i].trial;
         struct trial r = {.arm = SHADE_FORCE};
         *out = (struct shade_trial){0};
@@ -2546,6 +2623,7 @@ __attribute__((cold)) static void shade_carryover(struct accu_result *result)
                                                     &shade_carryover_trials[i].readback);
         memcpy(&out->stream, &r, sizeof out->stream);
         failed |= !!(r.failed & ~(SHADE_TIMING | SHADE_FETCH_TIMING)) << i;
+
         if (!complete)
             break;
     }
@@ -2585,6 +2663,7 @@ __attribute__((cold)) static void emit_shade_blend(unsigned id, struct text_chun
     const unsigned arms = wide ? SHADE_ARMS : SHADE_NARROW_ARMS;
     for (unsigned i = 0; i < count; ++i) {
         const struct shade_trial *const t = &trials[i];
+
         struct trial r;
         memcpy(&r, &t->stream, sizeof t->stream);
         emit_trial(id, i, &r, kind, chunk, emit);
@@ -2598,6 +2677,7 @@ __attribute__((cold)) static void emit_shade_blend(unsigned id, struct text_chun
     static const unsigned contrasts[][2] = {
         {1, 0}, {3, 2}, {2, 0}, {3, 1}, {3, SHADE_EMPTY},
     };
+
     for (unsigned pass = 0; (pass + 1) * arms <= count; ++pass) {
         for (unsigned i = 0; i < (wide ? sizeof contrasts / sizeof *contrasts : SHADE_NARROW_ARMS); ++i) {
             const unsigned a = contrasts[i][0], b = contrasts[i][1];
@@ -2692,6 +2772,7 @@ __attribute__((noinline, used, aligned(32))) static void run_issue_schedule(void
     const uint32_t start = t->start;
     const bool bulk = arm == ISSUE_BULK || arm == ISSUE_SPARSE;
     const bool cached = arm == ISSUE_SHADOW || arm == ISSUE_PACED;
+
     uint32_t lookup_ticks = 0, issue_ticks = 0, late = 0, proof = 0, writes = 0;
     uint32_t target = ISSUE_FIRST_DUE, end = r->from + ISSUE_PROLOGUE;
     for (unsigned slot = 0; slot <= ISSUE_LAST;) {
@@ -2720,6 +2801,7 @@ __attribute__((noinline, used, aligned(32))) static void run_issue_schedule(void
             o->before = sample_dpc(start);
             note_issue_sample(r, &o->before);
         }
+
         if (slot)
             wait_issue_sample(t, start, due);
         else
@@ -2730,6 +2812,7 @@ __attribute__((noinline, used, aligned(32))) static void run_issue_schedule(void
             ++writes;
         }
         dma_barrier();
+
         const uint32_t after = TICKS_READ() - start;
         issue_ticks += after - before;
         if (after - due > late)
@@ -2795,6 +2878,7 @@ static void settle_issue(struct issue_trial *t)
             else
                 r->fetched.lo = before;
         }
+
         if (!r->dp.hi) {
             const uint32_t before = TICKS_READ() - t->start;
             if (*mi_interrupt & MI_DP)
@@ -2804,6 +2888,7 @@ static void settle_issue(struct issue_trial *t)
         }
     }
     r->terminal = observe(t->start);
+
     if (r->dp.hi) {
         *mi_mode = CLEAR_DP;
         dma_barrier();
@@ -2848,6 +2933,7 @@ static bool measure_end_issue(struct issue_trial *t, struct issue_entry *table)
     r->vi = vi[0];
     r->ai_len = ai[1];
     r->ai_status = ai[3];
+
     if (ends[0] - r->from != ISSUE_PROLOGUE || r->end - r->from != ISSUE_LIST_BYTES ||
         (r->sp & 0xfu) != 1 || (r->vi & 3u) || r->ai_len || (r->ai_status & 0x80000000u)) {
         r->failed = SETUP;
@@ -2858,6 +2944,7 @@ static bool measure_end_issue(struct issue_trial *t, struct issue_entry *table)
         const uint32_t end = i == ISSUE_LAST ? r->end : r->from + ISSUE_PROLOGUE + i * ISSUE_STRIDE;
         const uint32_t due = i ? ISSUE_FIRST_DUE + ISSUE_FIRST_GAP + (i - 1) * ISSUE_STEP : ISSUE_FIRST_DUE;
         table[i] = (struct issue_entry){due, end};
+
         const uint32_t token = table[i].target ^ table[i].end;
         full_proof += token;
         if (i <= 1 || i == ISSUE_LAST || i % 64 == 0)
@@ -2885,6 +2972,7 @@ static bool measure_end_issue(struct issue_trial *t, struct issue_entry *table)
     }
     inflight = false;
     check_surfaces(r, false);
+
     if (r->color_hash != 0x438d4965 || r->depth_hash != 0x16f0eec5)
         r->failed |= DRAW;
 
@@ -2920,6 +3008,7 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
         const bool complete = measure_end_issue(active, table);
         issue_trials[issue_count++] = *active;
         const struct trial *const r = &active->stream;
+
         if (r->failed & ~(ISSUE_FETCH_TIMING | ISSUE_DP_TIMING))
             failed |= 1u << arm;
         if (r->failed & ISSUE_FETCH_TIMING)
@@ -2929,6 +3018,7 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
         if (!complete)
             break;
     }
+
     accu_exact_scored(result, failed, ~((1u << ISSUE_ARMS) - 1));
 }
 
@@ -2944,6 +3034,7 @@ __attribute__((cold)) static void emit_end_issue(struct text_chunk *chunk, rdp_t
         {ISSUE_SHADOW, ISSUE_BULK}, {ISSUE_PACED, ISSUE_SHADOW},
         {ISSUE_SHADOW, ISSUE_REGISTER}, {ISSUE_SPARSE, ISSUE_BULK},
     };
+
     for (unsigned pass = 0; pass < issue_count / ISSUE_ARMS; ++pass) {
         for (unsigned i = 0; i < sizeof pairs / sizeof *pairs; ++i) {
             const unsigned a = pairs[i][0], b = pairs[i][1];
@@ -3024,6 +3115,7 @@ static bool short_sp_payload(const struct short_sp_run *run, bool writes)
         run->sp_dram != bus(area(SHORT_SP_OTHER)) + RSP_STARTUP_BYTES ||
         short_sp_dmem[RSP_STARTUP_DATA / 4 + SHORT_SP_WORDS] != guard || other[SHORT_SP_WORDS] != ~(guard ^ SHORT_SP_WORDS))
         return false;
+
     for (unsigned i = 0; i <= SHORT_SP_WORDS; ++i) {
         if (source[i] != (guard ^ i))
             return false;
@@ -3056,6 +3148,7 @@ static void offer_short_sp(struct short_sp_run *run, uint32_t start)
         const uint32_t lo = TICKS_READ() - start;
         dpc[DPC_END] = end;
         dma_barrier();
+
         const uint32_t hi = TICKS_READ() - start;
         run->writes[i] = (struct bracket){lo, hi};
         if (lo - due > SHORT_SP_JITTER)
@@ -3067,6 +3160,7 @@ static void offer_short_sp(struct short_sp_run *run, uint32_t start)
                 sample->after.current > end || (sample->after.mi & MI_DP && end != r->end))
                 r->failed |= REGISTER_STATE;
         }
+
         if (!i || i == SHORT_SP_OFFERS - 1)
             short_sp_sample(run, !!i);
     }
@@ -3081,6 +3175,7 @@ static bool measure_short_sp(struct short_sp_run *run, const struct short_sp_run
         r->failed = SETUP;
         return false;
     }
+
     uint32_t ends[OFFERS];
     build_group_list(ends, false, ORIGINAL, SHORT_SP_GROUPS, pair >= 2);
     r->from = bus(area(COMMANDS));
@@ -3095,6 +3190,7 @@ static bool measure_short_sp(struct short_sp_run *run, const struct short_sp_run
     dpc[DPC_START] = r->from;
     dma_barrier();
     inflight = true;
+
     const uint32_t start = TICKS_READ();
     *sp_status = active ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT;
     dma_barrier();
@@ -3115,6 +3211,7 @@ static bool measure_short_sp(struct short_sp_run *run, const struct short_sp_run
     run->sp_mi = *mi_interrupt;
     run->sp_mem = short_sp_regs[0];
     run->sp_dram = short_sp_regs[1];
+
     if (active) {
         for (unsigned i = 0; i < SHORT_SP_SAMPLES; ++i)
             if ((run->status[i] & 15u) != 1 || run->remaining[i] != SHORT_SP_ROUNDS || (run->sp_mi & SHORT_SP_INTERRUPT))
@@ -3125,6 +3222,7 @@ static bool measure_short_sp(struct short_sp_run *run, const struct short_sp_run
             r->failed |= SHORT_SP_PAYLOAD;
         *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
         dma_barrier();
+
         if (*mi_interrupt & SHORT_SP_INTERRUPT)
             r->failed |= SHORT_SP_PAYLOAD;
     }
@@ -3157,6 +3255,7 @@ __attribute__((cold)) static void short_sp_matched_end(struct accu_result *resul
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_short_sp);
+
     if (!accu_rsp_dma_work_prepare(accu_short_sp_begin, accu_short_sp_end - accu_short_sp_begin)) {
         accu_skip(result, 3);
         return;
@@ -3166,6 +3265,7 @@ __attribute__((cold)) static void short_sp_matched_end(struct accu_result *resul
         struct short_sp_run *const run = &short_sp_runs[short_sp_count++];
         *run = (struct short_sp_run){0};
         const bool complete = measure_short_sp(run, i % 2 ? run - 1 : NULL, i / 2);
+
         if (run->draw.failed)
             failure |= 1u << i;
         if (!complete)
@@ -3180,6 +3280,7 @@ __attribute__((cold)) static void short_sp_matched_end(struct accu_result *resul
             }
         }
     }
+
     accu_exact_scored(result, failure, ~((1u << SHORT_SP_TRIALS) - 1));
 }
 
@@ -3192,6 +3293,7 @@ __attribute__((cold)) static void emit_short_sp(struct text_chunk *chunk, rdp_te
         emit(chunk, "ACCU64/1 RDPSHORTSP %u %u %u %u %03x %03x %03x %03x %02x %04x %06x\n",
              i, run->remaining[0], run->remaining[1], run->remaining[2], run->status[0], run->status[1],
              run->status[2], run->sp_pc, run->sp_mi, run->sp_mem, run->sp_dram);
+
         for (unsigned j = 0; j < SHORT_SP_OFFERS && run->writes[j].hi; ++j)
             emit(chunk, "ACCU64/1 RDPSHORTWRITE %u %u %u %u %u %+d\n", i, j, run->target[j],
                  run->writes[j].lo, run->writes[j].hi, (int32_t)(run->writes[j].lo - run->target[j]));
@@ -3263,6 +3365,7 @@ static void sample_dma512_busy(struct dma512_run *run, uint32_t start)
         const uint32_t after = TICKS_READ() - start;
         if (busy && !run->busy.hi)
             run->busy = (struct bracket){last, after};
+
         if (!busy && run->busy.hi) {
             run->clear = (struct bracket){last, after};
             return;
@@ -3280,6 +3383,7 @@ static bool measure_dma512(struct dma512_run *r, unsigned arm)
     r->first = bus(area(first));
     r->second = bus(area(second));
     volatile uint32_t *const code = (void *)(0xa4001000 + RSP_STARTUP_IMEM);
+
     const unsigned first_op = accu_short_sp_first - accu_short_sp_begin;
     const unsigned second_op = accu_short_sp_second - accu_short_sp_begin;
     const unsigned data = RSP_STARTUP_DATA / 4, progress = RSP_STARTUP_SUM / 4;
@@ -3329,6 +3433,7 @@ static bool measure_dma512(struct dma512_run *r, unsigned arm)
         *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
         dma_barrier();
         r->ack = *mi_interrupt;
+
         if (pass)
             r->irq = event;
         if (!event.hi || !(r->pending & SHORT_SP_INTERRUPT) ||
@@ -3345,6 +3450,7 @@ static bool measure_dma512(struct dma512_run *r, unsigned arm)
     r->rd_len = short_sp_regs[2];
     r->wr_len = short_sp_regs[3];
     r->rounds = SHORT_SP_ROUNDS - short_sp_dmem[progress];
+
     if (r->rounds != SHORT_SP_ROUNDS || r->progress > SHORT_SP_ROUNDS ||
         (r->active_status & 3u) || r->pc != RSP_STARTUP_IMEM + 4 * (accu_short_sp_end - accu_short_sp_begin))
         r->failed |= DMA512_PROGRESS;
@@ -3355,6 +3461,7 @@ static bool measure_dma512(struct dma512_run *r, unsigned arm)
         short_sp_dmem[data + SHORT_SP_WORDS] != guard ||
         a[SHORT_SP_WORDS] != (guard ^ SHORT_SP_WORDS) || b[SHORT_SP_WORDS] != ~(guard ^ SHORT_SP_WORDS))
         r->failed |= DMA512_DATA;
+
     for (unsigned i = 0; i < SHORT_SP_WORDS; ++i) {
         const uint32_t expected = guard ^ i;
         const uint32_t last = write ? expected : ~expected;
@@ -3421,6 +3528,7 @@ __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *r
     trace->env[1] = vi[0];
     trace->env[2] = ai[1];
     trace->env[3] = ai[3];
+
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_dma512);
@@ -3452,6 +3560,7 @@ __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *r
     }
 done:
     accu_exact_scored(result, failed, ~((1u << DMA512_ARMS) - 1));
+
     if (result->kind == ACCU_EQUAL && get_tv_type() == TV_NTSC)
         score_dma512_pairs(trace);
 }
@@ -3465,6 +3574,7 @@ static void short_dma_512(struct accu_result *result)
         return;
     }
     collect_dma512(result);
+
     if (dma512_batch_enabled) {
         dma512_verdict = *result;
         dma512_timing = accu_timing_checkpoint();
@@ -3491,6 +3601,7 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
         }
         run(result);
     }
+
     uint32_t lower = UINT32_MAX, upper = 0;
     for (unsigned visit = 0; visit < dma512_report.count; ++visit) {
         const struct dma512_run *const r = &dma512_report.runs[visit][arm];
@@ -3500,6 +3611,7 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
         const uint32_t hi = r->irq.hi - r->release[1].lo;
         if (lo < lower)
             lower = lo;
+
         if (hi > upper)
             upper = hi;
     }
@@ -3608,6 +3720,7 @@ __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_t
              trace->env[0], trace->env[1], trace->env[2], trace->env[3]);
     for (unsigned v = 0; v < trace->count; ++v) {
         const struct dma512_run *const row = trace->runs[v];
+
         for (unsigned a = 0; a < DMA512_ARMS; ++a) {
             const struct dma512_run *const r = &row[a];
             if (!r->first)
@@ -3658,6 +3771,7 @@ static uint32_t build_restart_list(uint32_t *base, unsigned marker)
     command(&p, 0xff100000 | (WIDTH - 1), bus(area(COLOR)));
     command(&p, 0xf7000000, paint[marker]);
     command(&p, 0xf6000000 | ((x + 3) * 4 << 12) | ((y + 3) * 4), (x * 4 << 12) | (y * 4));
+
     if (!marker)
         for (unsigned n = 0; n < 32; ++n)
             command(&p, 0, 0);
@@ -3676,6 +3790,7 @@ static bool measure_restart(struct restart_pass *r, uint32_t *base, unsigned mar
     dma_barrier();
     r->start_latch = dpc[DPC_START];
     r->latch = observe(start);
+
     if (r->start_latch != r->from || r->latch.end != old_end ||
         r->latch.current != old_current || !(r->latch.status & START_VALID) || (r->latch.mi & MI_DP))
         r->failed |= RESTART_LATCH;
@@ -3690,6 +3805,7 @@ static bool measure_restart(struct restart_pass *r, uint32_t *base, unsigned mar
     r->dp = (struct bracket){sample->dp_lo, sample->dp_hi};
     r->settled = fetch_stamp_sample(&sample->terminal);
     r->ack = sample->ack;
+
     if (!r->fetched.hi || !r->dp.hi || r->settled.end != r->end || r->settled.current != r->end ||
         (r->settled.status & (DPC_BUSY | FREEZE)) || !(r->settled.mi & MI_DP) || (r->ack & MI_DP)) {
         r->failed |= RESTART_COMPLETE;
@@ -3699,6 +3815,7 @@ static bool measure_restart(struct restart_pass *r, uint32_t *base, unsigned mar
     volatile const uint32_t *const color = UncachedAddr(area(COLOR));
     for (unsigned i = 0; i < 2; ++i) {
         r->paint[i] = color[(RESTART_Y * WIDTH + RESTART_X + i * 16) / 2];
+
         if (r->paint[i] != (i <= marker ? paint[i] : clear_color))
             r->failed |= RESTART_DRAW;
     }
@@ -3718,6 +3835,7 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
     if (!prepare(result))
         return;
     accu_install_code(ACCU_SCRATCH(matched_fetch_offer_code), accu_rdp_ring_offer, sizeof accu_rdp_ring_offer);
+
     uint32_t failed = 0;
     for (unsigned i = 0; i < RESTART_ARMS * RESTART_VISITS; ++i) {
         struct restart_pass *const r = restart_runs[restart_count++];
@@ -3728,6 +3846,7 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
             failed |= 1u << i;
             break;
         }
+
         if (r[0].failed || r[1].failed)
             failed |= 1u << i;
         /* Compare the full signed bracket to the successor timing band.
@@ -3796,6 +3915,7 @@ static void stage_visibility512(volatile uint32_t *ram, volatile uint32_t *local
     }
     ram[-1] = short_sp_dmem[RSP_STARTUP_DATA / 4 - 1] = clear_color;
     ram[SHORT_SP_WORDS] = local[SHORT_SP_WORDS] = clear_depth;
+
     volatile uint32_t *const output = short_sp_dmem + RSP_VISIBILITY_OUTPUT / 4;
     for (unsigned i = 0; i < 5; ++i)
         output[i] = UINT32_MAX;
@@ -3813,6 +3933,7 @@ static bool measure_visibility512(struct visibility_run *r, unsigned arm, unsign
     volatile const uint32_t *const output = short_sp_dmem + RSP_VISIBILITY_OUTPUT / 4;
     r->source = bus(area(source));
     stage_visibility512(ram, local, r->source, arm, phase);
+
     if (dma512_ip2()) {
         r->failed |= VIS512_IRQ;
         return false;
@@ -3828,6 +3949,7 @@ static bool measure_visibility512(struct visibility_run *r, unsigned arm, unsign
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (!r->irq.hi || !(r->pending & SHORT_SP_INTERRUPT) || (r->ack & SHORT_SP_INTERRUPT) ||
         dma512_ip2() || (r->status & 0x4fu) != 0x43u || r->pc != RSP_STARTUP_IMEM + 4 * words) {
         r->failed |= VIS512_IRQ;
@@ -3838,6 +3960,7 @@ static bool measure_visibility512(struct visibility_run *r, unsigned arm, unsign
     r->waits = output[2];
     r->rsp_mem = output[3];
     r->rsp_dram = output[4];
+
     if (r->first_busy > 1 || r->second_busy > 1 ||
         (!arm && (r->first_busy || r->second_busy || r->waits)))
         r->failed |= VIS512_BUSY;
@@ -3856,6 +3979,7 @@ static bool measure_visibility512(struct visibility_run *r, unsigned arm, unsign
         r->hash[0] = (r->hash[0] ^ current_ram) * 16777619u;
         r->hash[1] = (r->hash[1] ^ current_local) * 16777619u;
     }
+
     if (ram[-1] != clear_color || short_sp_dmem[RSP_STARTUP_DATA / 4 - 1] != clear_color ||
         ram[SHORT_SP_WORDS] != clear_depth || local[SHORT_SP_WORDS] != clear_depth)
         r->failed |= VIS512_PAYLOAD;
@@ -3905,6 +4029,7 @@ __attribute__((cold)) static void dma_visibility512(struct accu_result *result)
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_short_sp);
+
     const unsigned words = accu_rsp_visibility_end - accu_rsp_visibility_begin;
     if (!accu_rsp_dma_work_prepare(accu_rsp_visibility_begin, words)) {
         accu_skip(result, 3);
@@ -3914,6 +4039,7 @@ __attribute__((cold)) static void dma_visibility512(struct accu_result *result)
     dma_barrier();
     memset(visibility_runs, 0, VIS512_VISITS * sizeof *visibility_runs);
     uint32_t failed = 0;
+
     for (unsigned visit = 0; visit < VIS512_VISITS; ++visit) {
         visibility_count = visit + 1;
         for (unsigned i = 0; i < VIS512_TRIALS; ++i) {
@@ -4102,6 +4228,7 @@ static bool short_row_payload(volatile const uint32_t *ram, unsigned arm, bool r
     for (unsigned i = 0; i < SHORT_SP_WORDS; ++i) {
         const uint32_t word = guard ^ (i * 0x10001);
         const bool transferred = running && i < row_bytes[arm] / 4;
+
         if (ram[i] != (transferred && arm >= ROW_WRITE_176 ? ~word : word) ||
             local[i] != (transferred && arm < ROW_WRITE_176 ? word : ~word))
             return false;
@@ -4118,6 +4245,7 @@ static bool measure_short_row(struct short_row_run *run, const struct short_row_
         r->failed |= SETUP;
         return false;
     }
+
     uint32_t ends[OFFERS];
     build_group_list(ends, false, ORIGINAL, SHORT_SP_GROUPS, reverse);
     r->from = bus(area(COMMANDS));
@@ -4140,6 +4268,7 @@ static bool measure_short_row(struct short_row_run *run, const struct short_row_
     dpc[DPC_START] = r->from;
     dma_barrier();
     inflight = true;
+
     const uint32_t start = TICKS_READ();
     run->beam[0] = vi[4];
     run->release.lo = TICKS_READ() - start;
@@ -4191,6 +4320,7 @@ static bool measure_short_row(struct short_row_run *run, const struct short_row_
                run->len[0] != 0xff8 || run->len[1] != 0xff8) {
         r->failed |= SHORT_SP_PAYLOAD;
     }
+
     if (complete) {
         check_surfaces(r, false);
         if (r->color_hash != 0x438d4965 || r->depth_hash != 0x16f0eec5)
@@ -4219,6 +4349,7 @@ static uint32_t score_short_row(const struct short_row_run pair[2], bool visible
         {{147000, 166000, 121000, 35000}, {157000, 177000, 128000, 37000}},
         {{228000, 245000, 189000, 49000}, {243000, 261000, 201000, 52000}},
     };
+
     const uint32_t a = pair[0].draw.offers[2].after.current;
     const uint32_t b = pair[1].draw.offers[2].after.current;
     const int32_t cursor = (int32_t)(a - b) - cursor_center[visible][arm];
@@ -4243,6 +4374,7 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
     row_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
+
     for (unsigned i = 0; i < 14; ++i)
         row_saved_vi[i] = vi[i];
     accu_on_cleanup(restore_short_rows);
@@ -4252,6 +4384,7 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
         accu_skip(result, 3);
         return;
     }
+
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
     uint32_t failure = 0;
@@ -4262,6 +4395,7 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
             failure |= 1u << i;
             break;
         }
+
         const unsigned arm = mode < 2 ? i % ROW_ARMS : ROW_ARMS - 1 - i % ROW_ARMS;
         struct short_row_run *const pair = row_runs[i];
         memset(pair, 0, sizeof *row_runs);
@@ -4313,6 +4447,7 @@ __attribute__((cold)) static void emit_short_rows(struct text_chunk *chunk, rdp_
                      index, k, target, r->writes[k].lo, r->writes[k].hi, (int32_t)(r->writes[k].lo - target));
             }
         }
+
         if (!pair[0].draw.dp.hi || !pair[1].draw.dp.hi)
             continue;
         emit(chunk, "ACCU64/1 RDPROWSCORE %u %x\n", i, pair[0].comparison);
@@ -4359,6 +4494,7 @@ static void stage_dmem_read(unsigned arm, volatile uint32_t *first, volatile uin
         first[i] = guard ^ (i * 0x10001u);
         local[i] = ~first[i];
     }
+
     for (unsigned i = 0; i < SHORT_SP_WORDS; ++i)
         second[i] = paint[1] ^ (i * 0x10001u);
     first[-1] = second[-1] = local[-1] = clear_color;
@@ -4381,6 +4517,7 @@ static bool check_dmem_read_payload(unsigned arm, volatile const uint32_t *first
         return false;
     for (unsigned i = 0; i < DMEM_READ_PRIMARY / 4; ++i) {
         const uint32_t initial = guard ^ (i * 0x10001u);
+
         uint32_t expected = arm ? initial : ~initial;
         if (i < SHORT_SP_WORDS) {
             const uint32_t successor = paint[1] ^ (i * 0x10001u);
@@ -4445,6 +4582,7 @@ static bool measure_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned ph
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (!r->irq.hi || !(r->raw & SHORT_SP_INTERRUPT) || (r->ack & SHORT_SP_INTERRUPT) || dma512_ip2() ||
         (r->status & 15u) != 3 || r->pc != RSP_STARTUP_IMEM + 4 * (accu_dmem_read_end - accu_dmem_read_begin)) {
         r->failed |= DMEM_READ_IRQ;
@@ -4462,6 +4600,7 @@ static bool measure_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned ph
             r->len[0] != 0xff8 || r->len[1] != 0xff8)
             r->failed |= DMEM_READ_DATA;
     }
+
     if (!check_dmem_read_payload(arm, first, second))
         r->failed |= DMEM_READ_DATA;
     return true;
@@ -4499,6 +4638,7 @@ __attribute__((cold, noipa)) static void dmem_read_during_dma(struct accu_result
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_short_sp);
+
     if (!accu_rsp_dma_work_prepare(accu_dmem_read_begin, accu_dmem_read_end - accu_dmem_read_begin)) {
         accu_skip(result, 3);
         return;
@@ -4511,6 +4651,7 @@ __attribute__((cold, noipa)) static void dmem_read_during_dma(struct accu_result
     accu_install_code(ACCU_SCRATCH(dmem_grant_code), accu_dmem_grant_sample, bytes);
     *(volatile uint32_t *)0xa430000c = 2;
     dma_barrier();
+
     memset(dmem_read_runs, 0, DMEM_READ_VISITS * sizeof *dmem_read_runs);
     uint32_t failure = 0;
     for (unsigned v = 0; v < DMEM_READ_VISITS; ++v) {
@@ -4685,6 +4826,7 @@ static void finish_fetch_dma(struct trial *r, uint32_t start, uint32_t end,
             else
                 fetched.lo = before;
         }
+
         if (!dp.hi) {
             const uint32_t before = TICKS_READ() - start;
             if (*mi_interrupt & MI_DP)
@@ -4696,6 +4838,7 @@ static void finish_fetch_dma(struct trial *r, uint32_t start, uint32_t end,
     r->fetched = fetched;
     r->dp = dp;
     r->terminal = observe(start);
+
     if (dp.hi) {
         *mi_mode = CLEAR_DP;
         dma_barrier();
@@ -4843,6 +4986,7 @@ static bool release_after_fetch(struct fetch_dma_run *run, struct late_sp_releas
         }
     }
     r->terminal = observe(start);
+
     if (r->dp.hi) {
         *mi_mode = CLEAR_DP;
         dma_barrier();
@@ -4891,6 +5035,7 @@ static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32
     else
         valid &= done->remaining == ROW_ROUNDS && (done->status & 15u) == 1 &&
                  !(run->raw_sp & SHORT_SP_INTERRUPT);
+
     if (!valid)
         run->stream.failed |= SHORT_SP_PAYLOAD;
     return (done->status & SHORT_SP_HALTED) == SP_STATUS_HALTED;
@@ -4907,6 +5052,7 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
         r->failed |= SETUP;
         return false;
     }
+
     const bool nops = arm / 2 == FETCH_NOP;
     const bool z_off = arm >= FETCH_Z_OFF_ACTIVE;
     const bool running = z_off ? arm == FETCH_Z_OFF_ACTIVE : !(arm & 1);
@@ -4920,6 +5066,7 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     r->from = bus(area(COMMANDS));
     r->end = ends[SHORT_SP_GROUPS + 1];
     run->command_hash = 2166136261u;
+
     for (const uint32_t *p = area(COMMANDS); bus(p) < r->end; ++p)
         run->command_hash = (run->command_hash ^ *p) * 16777619u;
     volatile uint32_t *const ram = UncachedAddr(area(RDP_MAPPED_SOURCE));
@@ -4938,6 +5085,7 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
         run->beam[0] = 0;
         inflight = true;
         start = launch(r->from, start_sp, run->beam, &run->release);
+
         if ((run->beam[0] & 0x3fe) != ROW_PHASE) {
             r->failed |= SETUP;
             return false;
@@ -4958,6 +5106,7 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
         run->release.hi = TICKS_READ() - start;
     }
     fetch_dma_offers(run, learned, ends, start, !late);
+
     bool released = running;
     if (late)
         released = release_after_fetch(run, late, start, running);
@@ -4969,6 +5118,7 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     if (!complete)
         r->failed |= COMPLETION;
     inflight = !complete;
+
     const bool halted = finish_fetch_dma_sp(run, ram, start, released, late != NULL);
     if ((run->beam[0] & 0x3feu) != ROW_PHASE || r->ai_len || (r->ai_status & 0x80000000u))
         r->failed |= SETUP;
@@ -4993,6 +5143,7 @@ static void retain_fetch_dma(struct accu_result *result)
         memcpy(fetch_runs[i], fetch_work + i * count, count * sizeof *fetch_work);
     if (recorded_fetch_mode != RDP_FETCH_DEFAULT) {
         memcpy(retirement_release, release_work, fetch_cohorts * sizeof *retirement_release);
+
         data_cache_hit_writeback(fetch_runs, fetch_cohorts * sizeof *fetch_runs);
         data_cache_hit_writeback(retirement_release, sizeof retirement_release);
         data_cache_hit_writeback(&fetch_runs, sizeof fetch_runs);
@@ -5009,6 +5160,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         return;
     static __typeof__(*fetch_runs) layout[FETCH_COHORTS] ACCU_TRACE_LAYOUT;
     fetch_runs = accu_trace_work(&layout, sizeof layout);
+
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     for (unsigned i = 0; i < 14; ++i)
@@ -5020,6 +5172,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         return;
     }
     accu_install_code(ACCU_SCRATCH(matched_fetch_code), accu_rdp_fetch_opening, sizeof accu_rdp_fetch_opening);
+
     if (mode == RDP_FETCH_DEFAULT) {
         accu_install_code(ACCU_SCRATCH(matched_fetch_release), accu_fetch_release, sizeof accu_fetch_release);
         accu_install_code(ACCU_SCRATCH(matched_fetch_offer_code), accu_rdp_fetch_offer, sizeof accu_rdp_fetch_offer);
@@ -5035,6 +5188,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
             failed |= SETUP;
             break;
         }
+
         struct fetch_dma_run *const runs = fetch_work + i * run_count;
         memset(runs, 0, run_count * sizeof *runs);
         ++fetch_cohorts;
@@ -5059,6 +5213,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
 done:
     if (!failed)
         failed = score_fetch_dma(mode);
+
     accu_exact_scored(result, failed,
                       FETCH_OPENING_SCORE | FETCH_CURSOR_SCORE | FETCH_CURRENT_SCORE | FETCH_DP_SCORE |
                           FETCH_TAIL_SCORE | FETCH_Z_SCORE);
@@ -5091,6 +5246,7 @@ static void emit_fetch_dma_run(unsigned id, unsigned index, const char *tag, con
     emit(chunk, "ACCU64/1 %sENV %u %06x %06x %08x %03x %03x %u %u %08x %03x %02x %02x %08x %08x\n", tag,
          index, r->source, r->origin, r->horizontal, r->beam[0], r->beam[1],
          r->release.lo, r->release.hi, r->command_hash, r->pc, r->raw_sp, r->ack_sp, r->len[0], r->len[1]);
+
     for (unsigned k = 0; k < FETCH_SP_SAMPLES; ++k) {
         const struct row_progress *const s = &r->sp[k];
         emit(chunk, "ACCU64/1 %sSP %u %u %u %u %u %03x %04x %06x %06x\n", tag,
@@ -5102,6 +5258,7 @@ static void emit_fetch_dma_run(unsigned id, unsigned index, const char *tag, con
              index, k, s->ticks.lo, r->opening_hi[k], s->ticks.hi,
              s->end, s->current, s->status, s->mi);
     }
+
     for (unsigned k = 0; k < r->stream.count; ++k)
         emit(chunk, "ACCU64/1 %sAP %u %u %u %u\n", tag,
              index, k, r->stream.offers[k].after.ticks.lo, r->cursor_hi[k]);
@@ -5117,6 +5274,7 @@ __attribute__((cold)) static void emit_fetch_dma(unsigned id, struct text_chunk 
     const unsigned run_count = fetch_run_count(mode);
     for (unsigned c = 0; c < fetch_cohorts; ++c) {
         const struct fetch_dma_run *const runs = fetch_runs[c];
+
         for (unsigned arm = 0; arm < run_count; ++arm) {
             const struct fetch_dma_run *const r = &runs[arm];
             if (!r->stream.from)
@@ -5200,6 +5358,7 @@ uint32_t score_fetch_pair(const struct fetch_dma_run *a, const struct fetch_dma_
         {{{205000, 235000}, {220000, 249000}, {12000, 18000}},
          {{425, 875}, {425, 850}, {-250, 250}}},
     };
+
     uint32_t failed = 0;
     for (unsigned i = 0; i < FETCH_OPENING_SAMPLES; ++i) {
         const int32_t gap = (int32_t)(a->opening[i].current - b->opening[i].current);
@@ -5212,6 +5371,7 @@ uint32_t score_fetch_pair(const struct fetch_dma_run *a, const struct fetch_dma_
         opaque_difference(fetch_dma_elapsed(x, x->dp), fetch_dma_elapsed(y, y->dp)),
         opaque_difference(fetch_dma_tail(x), fetch_dma_tail(y)),
     };
+
     for (unsigned i = 0; i < sizeof actual / sizeof *actual; ++i)
         if (opaque_outside(actual[i], timing[visible][arm][i].lo, timing[visible][arm][i].hi))
             failed |= FETCH_CURRENT_SCORE << i;
@@ -5228,6 +5388,7 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
     const unsigned run_count = fetch_run_count(mode);
     for (unsigned visit = 0; visit < FETCH_COHORTS; ++visit) {
         const bool visible = visit >= FETCH_VISITS;
+
         const struct fetch_dma_run *const runs = fetch_work + visit * run_count;
         const struct fetch_dma_run *const learned = &runs[FETCH_LEARNED];
         for (unsigned i = 0; i < run_count; ++i) {
@@ -5239,6 +5400,7 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
                 run->horizontal != (visible ? ROW_VISIBLE_H : 0) || run->stream.vi != ROW_VI_CONTROL)
                 failed |= FETCH_PAIR_STATE;
         }
+
         if (runs[0].command_hash != learned->command_hash ||
             runs[1].command_hash != learned->command_hash ||
             runs[2].command_hash != runs[3].command_hash ||
@@ -5260,6 +5422,7 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
                     failed |= FETCH_OPENING_SCORE;
             continue;
         }
+
         const struct opaque_interval draw_tail =
             opaque_difference(fetch_dma_tail(&runs[0].stream), fetch_dma_tail(&runs[1].stream));
         const struct opaque_interval nop_tail =
@@ -5269,6 +5432,7 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
         if (!draw_eligible)
             failed |= FETCH_LATE_RELEASE_SCORE;
         const int visible_min = mode == RDP_FETCH_LATE_SP_Z ? 13250 : 13750;
+
         if (opaque_outside(draw_tail, visible ? visible_min : 9250, visible ? 16000 : 10000) ||
             opaque_outside(nop_tail, -600, 600) || nop_tail.lo > 0 || nop_tail.hi < 0)
             failed |= FETCH_TAIL_SCORE;
@@ -5279,6 +5443,7 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
         if (active->command_hash != sham->command_hash ||
             active->command_hash == learned->command_hash || active->command_hash == runs[2].command_hash)
             failed |= FETCH_PAIR_STATE;
+
         bool cursors_match = true;
         for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
             const struct offer *const a = &runs[0].stream.offers[i], *const b = &runs[1].stream.offers[i];
@@ -5294,6 +5459,7 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
                 failed |= FETCH_Z_SCORE;
         }
     }
+
     if (mode == RDP_FETCH_LATE_SP_Z && !matched_z)
         failed |= FETCH_Z_SCORE;
     return failed;
@@ -5420,6 +5586,7 @@ static bool owner_wait_dp(struct owner_run *r, bool old, bool watch_fetch)
             return true;
         }
         edge->lo = s.count.lo;
+
         if (watch_fetch && s.current > r->next_start && s.current <= r->next_end) {
             if (!r->samples[OWNER_ADVANCE].count.hi)
                 r->samples[OWNER_ADVANCE] = s;
@@ -5444,6 +5611,7 @@ static void watch_owner_paint(struct owner_run *r, bool completed)
             r->failed |= OWNER_PAINT_FAIL;
             break;
         }
+
         if (completed || sample.state.count.hi - r->first_paint.state.count.lo >= OWNER_WATCH)
             break;
         sample = sample_owner_paint(r->epoch, marker);
@@ -5492,6 +5660,7 @@ static bool observe_owner(struct owner_run *r, bool completed)
         if (((r->offer_mi | offered->mi_before | offered->mi_after) & MI_DP) ||
             offered->current != r->next_start || (offered->status & OWNER_FLAGS) != 0x160)
             r->failed |= SUCCESSOR_STATE;
+
         if (!owner_wait_dp(r, true, true))
             return false;
         if (!r->samples[OWNER_END].count.hi)
@@ -5539,6 +5708,7 @@ static bool measure_terminal_owner(struct owner_run *r, bool completed, bool rev
     r->next_start = bus(area(OWNER_COMMANDS));
     r->next_end = r->next_start + 40;
     r->command_hash = 2166136261u;
+
     for (const uint32_t *p = area(COMMANDS); bus(p) < r->old_end; ++p)
         r->command_hash = (r->command_hash ^ *p) * 16777619u;
 
@@ -5553,6 +5723,7 @@ static bool measure_terminal_owner(struct owner_run *r, bool completed, bool rev
     inflight = true;
     r->epoch = TICKS_READ();
     r->beam = vi[4];
+
     if ((r->beam & 0x3feu) != ROW_PHASE)
         r->failed |= SETUP;
     for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
@@ -5562,6 +5733,7 @@ static bool measure_terminal_owner(struct owner_run *r, bool completed, bool rev
         };
         offer_end(&o, r->epoch);
         r->offers[i] = o.write;
+
         if (o.write.lo - o.target > FETCH_MATCH_SLACK)
             r->failed |= SCHEDULE;
         if (o.after.end != o.end || (o.after.status & FREEZE) ||
@@ -5582,6 +5754,7 @@ static bool measure_terminal_owner(struct owner_run *r, bool completed, bool rev
     r->marker_last = pixels[OWNER_WORDS - 1];
     r->guards[0] = pixels[-1];
     r->guards[1] = pixels[OWNER_WORDS];
+
     for (unsigned i = 0; i < OWNER_WORDS; ++i)
         r->marker_bad += pixels[i] != OWNER_PAINT;
     if (r->final_color != 0x438d4965 || r->final_depth != 0x16f0eec5 || r->marker_bad)
@@ -5613,6 +5786,7 @@ __attribute__((cold)) static void terminal_owner(struct accu_result *result)
             break;
         }
         ++owner_visits;
+
         for (unsigned pass = 0; pass < OWNER_ARMS; ++pass) {
             const unsigned arm = pass ^ reverse;
             struct owner_run *const r = &owner_runs[visit][arm];
@@ -5624,6 +5798,7 @@ __attribute__((cold)) static void terminal_owner(struct accu_result *result)
     }
 done:
     data_cache_hit_writeback(owner_runs, sizeof owner_runs);
+
     data_cache_hit_writeback(&owner_visits, sizeof owner_visits);
     accu_exact(result, failed, 0);
 }

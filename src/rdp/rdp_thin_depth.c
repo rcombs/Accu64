@@ -95,6 +95,7 @@ static void seed_plane(uint32_t address, uint32_t fill)
     }
     for (unsigned i = 0; i < PIXELS / 2; ++i)
         plane[8 + i] = fill;
+
     data_cache_hit_writeback_invalidate(plane, PIXELS * 2 + 64);
 }
 
@@ -115,6 +116,7 @@ static void write_taper(uint32_t *dst, const struct shape *g, unsigned draw, uns
         [8] = draw ? 0x000000f0 : 0x00f00000, [9] = 0xff, [25] = 0x00010000,
         [40] = INITIAL_Z - ordinal * STEP_Z,
     };
+
     memcpy(dst, tri, sizeof tri);
 }
 
@@ -130,6 +132,7 @@ static void generate(struct row *r)
     list[WORDS - 2] = 0xe9000000;
     list[WORDS - 1] = 0;
     r->command_hash = hash(list, WORDS);
+
     data_cache_hit_writeback(list, WORDS * 4);
     dma_barrier();
 }
@@ -143,6 +146,7 @@ static void inspect(struct row *r)
     for (unsigned i = 0; i < 16; ++i)
         r->guards += c_guard[i] != GUARD || z_guard[i] != GUARD ||
             c[PIXELS + i] != GUARD || z[PIXELS + i] != GUARD;
+
     unsigned which = 0;
     for (unsigned y = 0; y < LINES; ++y) {
         if (r->shapes > 1 && y >= r->shape[1].top)
@@ -162,6 +166,7 @@ static void inspect(struct row *r)
             inner_left = (swept_left + 0xffff) >> 16;
             inner_right = (swept_right < right ? swept_right : right) >> 16;
         }
+
         const unsigned final_z = DEPTH_FIRST - (g->count - 1) * 0x40;
         for (unsigned x = 0; x < PITCH; ++x) {
             const unsigned i = y * PITCH + x;
@@ -184,6 +189,7 @@ static void inspect(struct row *r)
             s->color_qwords |= 1u << word;
             s->depth_qwords |= 1u << word;
         }
+
         if (s && !r->reject && !s->color)
             r->flags |= BAD_RENDER;
     }
@@ -202,6 +208,8 @@ static const struct row *find_row(const struct packet *p, unsigned visit, unsign
     return &p->rows[visit ? VISITS * PER_VISIT - 1 - arm : arm];
 }
 
+/* Verify that the two surfaces agree before comparing costs. Even a one-pixel
+ * coverage difference changes the work on a thin row. */
 static bool same_surface(const struct row *a, const struct row *b)
 {
     return a->color_hash == b->color_hash && a->z_hash == b->z_hash &&
@@ -219,6 +227,7 @@ static void check_pairs(struct packet *p)
             if (s->offer_hi - s->edge_lo < hi)
                 hi = s->offer_hi - s->edge_lo;
         }
+
         if (lo > hi)
             p->flags |= BAD_PHASE;
     }
@@ -230,6 +239,7 @@ static void check_pairs(struct packet *p)
                 if (a->command_hash != b->command_hash || !same_surface(a, b))
                     p->flags |= BAD_PAIR;
             }
+
         if (a->command_hash != find_row(p, 0, profile ^ 1, 0)->command_hash)
             p->flags |= BAD_PAIR;
         if (a->order == INTERLEAVED && !same_surface(a, find_row(p, 0, profile - 2, 0)))
@@ -246,6 +256,7 @@ static void thin_depth(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &REPORT;
     *p = (struct packet){
@@ -256,6 +267,7 @@ static void thin_depth(struct accu_result *result)
         .pitch = PITCH, .x = X, .y = Y, .draws = DRAWS, .bytes = WORDS * 4,
         .mode_hi = MODE_HI, .mode_lo = MODE_LO, .phase = PRESS_BEAM, .age = PRESS_LAUNCH, .step = TP_STEP,
     };
+
     if (!quiet() || !setup_video()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -266,6 +278,7 @@ static void thin_depth(struct accu_result *result)
     accu_install_code(CODE, accu_thin_depth_image, TP_CODE_BYTES);
     for (unsigned i = 0; i < p->count; ++i) {
         const unsigned arm = i < PER_VISIT ? i : p->count - 1 - i;
+
         const struct profile *const a = &profiles[arm / OBSERVERS];
         struct row *const r = &p->rows[p->completed++];
         const bool mixed = a->order != SINGLE;
@@ -278,6 +291,7 @@ static void thin_depth(struct accu_result *result)
             r->shape[1] = shape_for(a, Y_SECOND, MAX_ROWS, DRAWS / 2);
         capture(r);
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_DPC | BAD_PHASE))
             break;
     }
@@ -287,6 +301,7 @@ done:
     C0_WRITE_STATUS(status);
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
+
     if (!p->flags)
         accu_exact(result, p->completed, p->count);
 }

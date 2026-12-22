@@ -134,6 +134,7 @@ static void inspect(struct row *r)
     for (unsigned i = 0; i < 8; ++i)
         valid &= color_base[i] == WORD(GUARD) && color[PIXELS / 2 + i] == WORD(GUARD) &&
                  depth_base[i] == WORD(GUARD) && depth[PIXELS / 2 + i] == WORD(GUARD);
+
     for (unsigned y = 0; y < HEIGHT; ++y)
         for (unsigned x = 0; x < WIDTH; x += 2) {
             const unsigned i = (y * WIDTH + x) / 2;
@@ -153,6 +154,7 @@ static void inspect(struct row *r)
     r->color_hash = hc;
     r->stable_hash = hs;
     r->depth_hash = hz;
+
     if (!valid || r->painted != widths[r->shape] * TRI_ROWS)
         r->flags |= BAD_SURFACE;
 }
@@ -175,6 +177,7 @@ static void capture(struct row *r)
         *word = WORD(REPLACE);
         dma_barrier();
     }
+
     if (!prime(BLEND)) {
         r->flags |= BAD_SETUP;
         return;
@@ -204,6 +207,7 @@ static void capture(struct row *r)
     r->prior = LIVE.prior;
     r->observed = LIVE.first;
     r->post_sync = LIVE.slots[0].gate;
+
     if (r->kind == STORE_READ)
         r->follow = (struct cut){LIVE.slots[1].gate, LIVE.slots[1].lo, LIVE.slots[1].hi};
     r->done = LIVE.done;
@@ -216,6 +220,7 @@ static void capture(struct row *r)
     r->pending = *mi_interrupt;
     r->pc_post = *sp_pc;
     r->sp_post = *sp_status;
+
     if (drained && !(r->status & IDLE_DPC))
         r->ri_post = *ri;
     *mi_mode = 0x800;
@@ -236,6 +241,7 @@ static void capture(struct row *r)
         (r->kind == IRQ && !(r->observed.value & MI_DP)) ||
         (r->kind == CURRENT && r->observed.value != END))
         r->flags |= BAD_WINDOW;
+
     if (!r->flags)
         inspect(r);
 }
@@ -258,6 +264,8 @@ static void make_plan(struct plan out[PER_VISIT])
     }
 }
 
+/* A destination read can precede the visible write to a span. Use the controls to
+ * distinguish the value already fetched by the RDP from a later change in memory. */
 static void controls(struct packet *p, unsigned visit)
 {
     struct row *const rows = &p->rows[visit * p->per_visit];
@@ -279,6 +287,7 @@ static void controls(struct packet *p, unsigned visit)
     }
     if (open_lo > open_hi)
         p->flags |= BAD_WINDOW;
+
     for (unsigned i = 0; i < p->per_visit; ++i) {
         struct row *const r = &rows[i];
         const struct row *const *c = base[r->shape][r->marker];
@@ -309,6 +318,7 @@ static void score(const struct packet *p, unsigned visit)
         const struct row *const r = &rows[i];
         if (r->kind == DRY || r->kind == READ)
             original[r->shape][r->marker] = r->value;
+
         if (r->kind == PRESEED)
             replaced[r->shape][r->marker] = r->value;
     }
@@ -358,6 +368,7 @@ static void fixture(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const bool full = accu_test_argument() == FULL;
+
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &PACKET;
@@ -369,6 +380,7 @@ static void fixture(struct accu_result *result)
         .store_pc = CODE_PC(accu_span_store), .live = (uintptr_t)&LIVE,
         .pitch = WIDTH, .height = TRI_ROWS, .x = MARK_X, .first_row = Y + FIRST_ROW, .width = {48, 96},
     };
+
     if (!quiet() || p->bytes > ACCU_cache_pressure_code_BYTES || !configure_video()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -378,6 +390,7 @@ static void fixture(struct accu_result *result)
         tex[i] = 0xd687d687;
     data_cache_hit_writeback(tex, 128);
     const unsigned regs[] = {0, 1, 2, 6, 9, 10, 12, 13};
+
     for (unsigned i = 0; i < LEN(regs); ++i)
         p->vi[i] = vi[regs[i]];
     accu_install_code(CODE, accu_span_code, p->bytes);
@@ -387,6 +400,7 @@ static void fixture(struct accu_result *result)
     const struct plan *const grid = full ? plan : compact;
     for (unsigned i = 0; i < p->count; ++i) {
         const struct plan *const a = &grid[i < p->per_visit ? i : p->count - 1 - i];
+
         struct row *const r = &p->rows[p->complete++];
         *r = (struct row){.visit = i / p->per_visit, .shape = a->shape, .marker = a->marker,
                           .kind = a->kind, .gate = a->age};
@@ -399,6 +413,7 @@ static void fixture(struct accu_result *result)
         controls(p, v);
 done:
     C0_WRITE_STATUS(status);
+
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         accu_exact(result, p->complete, p->count);

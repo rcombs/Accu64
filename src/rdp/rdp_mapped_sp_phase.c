@@ -215,6 +215,7 @@ static void events(struct trial *r, uint32_t launch, uint32_t prefix_end)
             order[j - 1] = swap;
         }
     }
+
     const struct event ordered[EVENTS] = {plan[order[0]], plan[order[1]], plan[order[2]]};
     struct sample observed[EVENTS + 1], selected[EVENTS];
     accu_mapped_sp_schedule(ordered, observed);
@@ -238,6 +239,7 @@ static bool finish_dp(struct trial *r, uint32_t end)
     r->dp.count.lo = r->append.count.lo;
     do {
         const struct sample mi = sample(mi_interrupt);
+
         if (mi.value & MI_DP) {
             r->dp.count.hi = mi.count.hi;
             r->dp.value = mi.value;
@@ -292,6 +294,7 @@ static inline __attribute__((always_inline)) unsigned check_payload(struct trial
     }
     r->guard_errors = (ram[-1] != BEFORE_GUARD) + (ram[WORDS] != AFTER_GUARD) +
                       (local_words[-1] != BEFORE_GUARD) + (local_words[WORDS] != AFTER_GUARD);
+
     if (r->source_errors || r->guard_errors)
         failed |= BAD_SOURCE;
     if (r->payload_errors)
@@ -313,6 +316,7 @@ static unsigned measure(struct trial *r, const struct report_header *p,
     dpc[DPC_START] = p->start;
     dma_barrier();
     inflight = true;
+
     if (!beam_edge(r))
         return BAD_BEAM;
     const uint32_t launch = r->edge.count.hi + LAUNCH;
@@ -331,6 +335,7 @@ static unsigned measure(struct trial *r, const struct report_header *p,
             (int32_t)(r->tap.count.lo - (launch + r->tap_phase)) < 0 ||
             r->append.count.lo - r->edge.count.lo >= 4096)
         failed |= BAD_CLOCK;
+
     if (r->current_before_append < p->start || r->current_before_append > p->prefix_end ||
             (r->current_before_append & 7))
         failed |= BAD_PREFIX;
@@ -342,6 +347,7 @@ static unsigned measure(struct trial *r, const struct report_header *p,
         if (r->tap.value != ~tag(index) && (r->mode == PARKED || r->tap.value != tag(index)))
             failed |= BAD_PAYLOAD;
     }
+
     if (r->observer == ROUNDS && r->tap.value > rounds)
         failed |= BAD_PAYLOAD;
     return failed | check_payload(r, commands, ram, r->mode != PARKED);
@@ -438,6 +444,7 @@ __attribute__((noinline)) static unsigned score_phase(const struct trial *group,
     const struct trial *const late_single = fetch_row(group, visit, SINGLE, 3, 2);
     const struct trial *const late_repeat = fetch_row(group, visit, REPEATED, 3, 2);
     const int32_t early = (int32_t)(early_single->tap.value - early_park->tap.value);
+
     const int32_t sustained = (int32_t)(late_repeat->tap.value - late_park->tap.value);
 
     /* Two cold pilots put the -96/+256 single-read pair at -160..-136
@@ -459,6 +466,7 @@ __attribute__((noinline)) static unsigned score_phase(const struct trial *group,
             live_cursor |= r->tap.value > p->source && r->tap.value < p->source + RDP_MAPPED_READ_BYTES;
         if (r->observer == LEN)
             live_length |= r->tap.value != r->sp_pre[2];
+
         if (r->observer == STATUS)
             live_busy |= (r->tap.value & SP_STATUS_DMA_BUSY) != 0;
     }
@@ -479,6 +487,7 @@ static unsigned score_repeated(const struct report *p)
     for (unsigned base = 0; base < p->header.rows; base += ARMS) {
         const struct trial *const group = &p->row[base];
         const unsigned visit = group->visit;
+
         const bool visible = group->horizontal != 0;
         const unsigned parked_index = INTERMEDIATE_FIRST + EARLY_INTERMEDIATE_ARMS;
         const struct trial *const parked = arm_at(group, visit, parked_index);
@@ -518,6 +527,7 @@ static inline __attribute__((always_inline)) void prepare_prefix(struct report_h
     volatile uint32_t *const commands = UncachedAddr(list), *const ram = UncachedAddr(source);
     commands[0] = 0xe7000000;
     commands[END_BYTES / 4] = 0xe9000000;
+
     for (unsigned i = 0; i < WORDS; ++i)
         ram[i] = tag(i);
     ram[-1] = BEFORE_GUARD;
@@ -552,6 +562,7 @@ __attribute__((noinline)) static void test(struct accu_result *result)
         return;
     accu_probe_save_video();
     accu_on_cleanup(restore);
+
     if (!accu_rsp_dma_work_prepare(accu_short_row_begin, accu_short_row_end - accu_short_row_begin)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -570,6 +581,7 @@ __attribute__((noinline)) static void test(struct accu_result *result)
     dpc[DPC_END] = final_end;
     dma_barrier();
     inflight = true;
+
     if (!accu_rdp_wait_dp()) {
         p->failed = BAD_DP;
         goto done;
@@ -691,6 +703,7 @@ PARCEL_CODE static void select_parcel_arm(struct parcel_trial *p, unsigned index
         r->tap_phase = register_cuts[index / 3];
         return;
     }
+
     const unsigned step = index % PARCEL_STRIDE;
     p->offset = (index / PARCEL_STRIDE + 1) * 128;
     if (p->offset > RDP_MAPPED_READ_BYTES)
@@ -761,6 +774,7 @@ PARCEL_CODE static void select_late_arm(struct parcel_trial *p, unsigned index)
         return;
     }
     index -= BEFORE_AFTER_ARMS;
+
     if (index < PARCELS * DENSE_STRIDE) {
         const unsigned step = index % DENSE_STRIDE;
         const unsigned tail = index / DENSE_STRIDE;
@@ -776,6 +790,7 @@ PARCEL_CODE static void select_late_arm(struct parcel_trial *p, unsigned index)
         return;
     }
     index -= PARCELS * DENSE_STRIDE;
+
     if (index < RETIREMENT_ARMS) {
         r->kind = index & 1 ? DRY_TAP : DRAIN_TAP;
         r->tap_phase = retirement_cuts[index / 2];
@@ -789,6 +804,7 @@ PARCEL_CODE static void select_late_arm(struct parcel_trial *p, unsigned index)
         return;
     }
     index -= CURSOR_ARMS;
+
     if (index < TAGGED_ARMS) {
         r->kind = index & 1 ? TAG_SHAM_STATUS : LATE_STATUS;
         r->tap_phase = tagged_status_cuts[index / 2];
@@ -811,6 +827,7 @@ PARCEL_CODE static bool stage_parcel(const struct parcel_trial *p)
     if (!original) {
         if (p->base.kind == NO_DMA)
             imem[offer] = 0;
+
         unsigned next = prefix;
         if (p->delay <= 12) {
             for (unsigned i = 0; i < p->delay; ++i)
@@ -846,6 +863,7 @@ PARCEL_CODE static bool stage_late_parcel(struct parcel_trial *p)
     r->sp_pre[3] = *sp_status;
     if (r->sp_pre[3] & PARCEL_SIGNALS)
         return false;
+
     if (r->kind == REGISTER_TAP)
         return stage_parcel(p);
 
@@ -877,6 +895,7 @@ PARCEL_CODE static bool stage_late_parcel(struct parcel_trial *p)
             imem[next++] = 0;
             padding -= 1 + 3 * rounds;
         }
+
         while (padding--)
             imem[next++] = 0;
 
@@ -912,6 +931,7 @@ PARCEL_CODE static void parcel_events(struct trial *r, uint32_t launch, uint32_t
         {launch, sp_status, SP_WSTATUS_CLEAR_HALT},
         {launch + MARKER_LIMIT, NULL, 0},
     };
+
     struct sample s[EVENTS + 1];
     accu_mapped_sp_marker(plan, s);
     r->first_end = s[0];
@@ -931,6 +951,7 @@ static unsigned late_status_errors(const struct trial *r)
         return BAD_SP_PHASE;
     if (r->tap_phase == 16 && (r->kind == REGISTER_TAP || r->kind == DRAIN_TAP))
         return state == SP_STATUS_DMA_BUSY ? 0 : BAD_SP_PHASE;
+
     if (r->tap_phase == 96)
         return state == SP_INTERRUPTED ? 0 : BAD_SP_PHASE;
     return 0;
@@ -947,6 +968,7 @@ PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct 
         return BAD_SETUP;
     p->mi_mask = *mi_mask;
     p->entry_cause = C0_CAUSE();
+
     if (p->mi_mask != MI_SP || (p->entry_cause & CAUSE_IP2))
         return BAD_SETUP;
     dpc[DPC_START] = config->start;
@@ -956,6 +978,7 @@ PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct 
         return BAD_BEAM;
     const uint32_t launch = r->edge.count.hi + LAUNCH;
     parcel_events(r, launch, config->prefix_end);
+
     while ((int32_t)(TICKS_READ() - (launch + FOLLOWUP)) < 0) {}
 
     unsigned failed = 0;
@@ -971,6 +994,7 @@ PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct 
             (late && memcmp(r->sp_pre, r->sp_terminal, 3 * sizeof(uint32_t))))
             failed |= BAD_SP;
     }
+
     if (late && r->kind != REGISTER_TAP && (r->sp_terminal[3] & PARCEL_SIGNALS) != PARCEL_SIGNALS)
         failed |= BAD_ISSUE;
     if (late && issue_marker(r->kind) && (r->sp_terminal[3] & SP_STATUS_INTERRUPT_ON_BREAK))
@@ -981,6 +1005,7 @@ PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct 
         p->result = dmem[RSP_VISIBILITY_OUTPUT / 4];
     if ((r->after_beam.value & 0x3feu) != HALF_LINE || vi[9] != r->horizontal)
         failed |= BAD_BEAM;
+
     if (r->release.count.lo - launch > 24 ||
         r->first_end.count.lo - (launch + PARCEL_PHASE) > 24 ||
         r->append.count.lo - r->edge.count.lo >= 4096)
@@ -1023,6 +1048,7 @@ PARCEL_CODE static unsigned score_parcels(const struct parcel_trial *group, unsi
         if (received(tails[i]) || !received(tails[i] + stride * (2 * (PARCEL_DELAYS - 1))))
             return BAD_PARCEL_ORDER;
     }
+
     for (int i = 1; i < PARCEL_DELAYS - 1; ++i) {
         const struct parcel_trial *first = tails[0] + stride * (2 * i);
         const struct parcel_trial *last = tails[PARCELS - 1] + stride * (2 * i);
@@ -1052,6 +1078,7 @@ PARCEL_CODE static unsigned score_late_parcels(const struct parcel_trial *group,
                 (int32_t)(after->tap.count.hi - after->release.count.lo))
             failed |= BAD_ISSUE;
     }
+
     for (unsigned tail = 0; tail < PARCELS; ++tail) {
         const unsigned base = BEFORE_AFTER_ARMS + tail * DENSE_STRIDE;
         if (received(late_arm(group, visit, base)) ||
@@ -1072,6 +1099,7 @@ PARCEL_CODE static void test_parcels(struct accu_result *result, bool late)
     accu_probe_save_video();
     parcel_saved_mask = *mi_mask | (late ? *sp_status & PARCEL_SIGNALS : 0);
     accu_on_cleanup(late ? restore_late_parcels : restore_parcels);
+
     const uint32_t saved_code[PROGRAM_WORDS] = {0};
     if (!accu_rsp_dma_work_prepare(saved_code, PROGRAM_WORDS)) {
         accu_exact(result, BAD_SETUP, 0);
@@ -1088,6 +1116,7 @@ PARCEL_CODE static void test_parcels(struct accu_result *result, bool late)
     config->version = late ? 2 : 1;
     const uint32_t *list, *source;
     prepare_prefix(config, &list, &source);
+
     volatile const uint32_t *const commands = UncachedAddr(list), *const ram = UncachedAddr(source);
     dpc[DPC_START] = config->prefix_end;
     dpc[DPC_END] = final_end;
@@ -1230,6 +1259,7 @@ RELEASE_CODE static unsigned measure_release(struct release_trial *row, const st
     r->sp_pre[3] = *sp_status;
     row->mi_mask = *mi_mask;
     row->entry_cause = C0_CAUSE();
+
     if (row->mi_mask != MI_SP || (row->entry_cause & CAUSE_IP2) ||
         (r->sp_pre[3] & (SP_LOW | RELEASE_SIGNALS | SP_STATUS_INTERRUPT_ON_BREAK)) != SP_STATUS_HALTED)
         return BAD_SETUP;
@@ -1245,6 +1275,7 @@ RELEASE_CODE static unsigned measure_release(struct release_trial *row, const st
     const uint32_t release_due = end_due - PARCEL_PHASE + row->phase / 2;
     work->plan = (struct release_plan){end_due, p->prefix_end, release_due, row->phase, busy};
     accu_mapped_release_schedule(&work->plan, &work->samples);
+
     const struct release_samples *const s = &work->samples;
     r->first_end = (struct sample){s->end, p->prefix_end};
     r->release = (struct sample){{s->open, s->close}, SP_WSTATUS_CLEAR_HALT};
@@ -1254,6 +1285,7 @@ RELEASE_CODE static unsigned measure_release(struct release_trial *row, const st
     r->tap = s->first;
     row->polls = s->polls;
     r->after_beam = s->beam;
+
     while ((int32_t)(TICKS_READ() - (launch + FOLLOWUP)) < 0) {}
 
     unsigned failed = 0;
@@ -1272,6 +1304,7 @@ RELEASE_CODE static unsigned measure_release(struct release_trial *row, const st
             r->sp_terminal[2] != 0xff8)
             failed |= BAD_SP;
     }
+
     if ((r->after_beam.value & 0x3feu) != HALF_LINE || vi[9] != r->horizontal)
         failed |= BAD_BEAM;
     const unsigned half = row->release_next - r->release.count.lo;
@@ -1283,6 +1316,7 @@ RELEASE_CODE static unsigned measure_release(struct release_trial *row, const st
         r->release.count.hi - r->release.count.lo > 64 ||
         r->tap.count.lo - r->release.count.lo > MARKER_LIMIT + 32 || !row->polls)
         failed |= BAD_CLOCK;
+
     const uint32_t mask = busy ? SP_STATUS_DMA_BUSY : CAUSE_IP2;
     if ((row->previous_poll.value & mask) || !!(r->tap.value & mask) != (!busy || dma))
         failed |= busy ? BAD_SP_PHASE : BAD_MARKER;
@@ -1305,6 +1339,7 @@ RELEASE_CODE static void test_release_phase(struct accu_result *result)
     accu_probe_save_video();
     parcel_saved_mask = *mi_mask | (*sp_status & RELEASE_SIGNALS);
     accu_on_cleanup(restore_release);
+
     if (!accu_rsp_dma_work_prepare(accu_mapped_release_rsp, accu_mapped_release_rsp_end - accu_mapped_release_rsp)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -1325,6 +1360,7 @@ RELEASE_CODE static void test_release_phase(struct accu_result *result)
     dpc[DPC_END] = final_end;
     dma_barrier();
     inflight = true;
+
     if (!accu_rdp_wait_dp()) {
         p->failed = BAD_DP;
         goto done;

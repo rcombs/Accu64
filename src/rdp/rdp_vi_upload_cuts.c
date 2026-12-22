@@ -7,6 +7,8 @@
 
 extern void accu_rdp_texture_rows(struct accu_result *result);
 
+/* The ordinary path selects upload observations in rdp_vi_fetch.inc through
+ * ACCU64_RDP_UPLOAD_CUTS. Scope 1 dispatches the separate texture row probe. */
 static void upload_profile(struct accu_result *result)
 {
     if (accu_test_argument() == ACCU_RDP_TEXTURE_ROW_SCOPE)

@@ -118,6 +118,7 @@ static unsigned drp_grade_row(struct drp_row *r)
         flags |= BAD_PHASE;
     const uint32_t bracket = s->offer[1] - s->offer[0];
     const uint32_t age = s->stamp[2] - s->offer[1];
+
     if (r->active) {
         if (bracket > 64 || age > 96)
             flags |= BAD_PHASE;
@@ -134,6 +135,7 @@ static unsigned drp_grade_row(struct drp_row *r)
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned reg = reads[r->pair][i];
         const uint32_t value = s->value[i];
+
         if (s->used[i] != value ||
             (reg == NO_READ && value != (i ? 0x5678u : 0x1234u)) ||
             (reg == READ_CLOCK && (value & 0xff000000u)) ||
@@ -171,6 +173,7 @@ static bool drp_trial(struct drp_row *r)
     r->after = dpc[DPC_STATUS];
     r->cursor = dpc[DPC_CURRENT];
     r->irq = *mi_interrupt;
+
     if (r->active)
         *mi_mode = 0x800;
     dma_barrier();
@@ -188,6 +191,8 @@ static unsigned drp_residue(const struct drp_row *r, uint32_t origin)
     return accu_count_phase_unwrap(r->phase, r->sample.stamp[2], origin) % 3;
 }
 
+/* Idle DP removes command processing from the measurement. Use the launch phase
+ * to compare the cost of the second register read after different first reads. */
 static unsigned drp_phase_anchor(const struct drp_row *rows, uint32_t origin)
 {
     /* The Count origin can move relative to the RCP clock. Find the
@@ -215,6 +220,7 @@ static void drp_score(struct accu_result *result, const struct drp_row *rows)
     const uint32_t origin = rows[0].sample.stamp[2];
     const unsigned anchor = drp_phase_anchor(rows, origin);
     bool spaced_status_nominal[3] = {false};
+
     bool dependent_clock_nominal = false;
     for (unsigned i = 0; i < ROWS; ++i) {
         const struct drp_row *const r = &rows[i];
@@ -227,6 +233,7 @@ static void drp_score(struct accu_result *result, const struct drp_row *rows)
             r->clocks == pair[DEPENDENT][residue])
             dependent_clock_nominal = true;
     }
+
     for (unsigned i = 0; i < ROWS; ++i) {
         const struct drp_row *const r = &rows[i];
         if (r->active)
@@ -271,6 +278,7 @@ static void dpc_idle_pairs(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
+
     if (!accu_probe_claim_rdp_video(result))
         return;
 
@@ -288,6 +296,7 @@ static void dpc_idle_pairs(struct accu_result *result)
     report.close = DRP_CODE + DRP_CLOSE;
     report.command = PhysicalAddr(ACCU_SCRATCH(dcr_commands));
     report.end = report.command + LIST_BYTES;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (!accu_probe_quiet_ntsc_video() || !drp_idle()) {
         report.flags = BAD_SETUP;
@@ -298,6 +307,7 @@ static void dpc_idle_pairs(struct accu_result *result)
     report.vi_v = vi[10];
     report.sp_before = *sp_status;
     report.ri_before = *ri;
+
     if (report.vi_control || report.vi_h || report.vi_v != 0x03ff0000u) {
         report.flags = BAD_SETUP;
         goto export;
@@ -336,6 +346,7 @@ static void dpc_idle_pairs(struct accu_result *result)
             report.flags |= BAD_VALUE;
     report.sp_after = *sp_status;
     report.ri_after = *ri;
+
     if (!drp_idle() || vi[0] || vi[9] || vi[10] != report.vi_v)
         report.flags |= BAD_FINISH;
 

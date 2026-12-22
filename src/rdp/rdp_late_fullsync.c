@@ -101,6 +101,7 @@ static bool prepare_quiet(void)
     ai[4] = 0x5f0;
     ai[2] = 1;
     const uint32_t epoch = TICKS_READ();
+
     while (ai[3] & 0xc0000000u)
         if (TICKS_READ() - epoch >= LIMIT) {
             ai[2] = 0;
@@ -118,6 +119,7 @@ static bool prepare_quiet(void)
     vi[10] = 0x03ff0000;
     vi[0] = 0x13016;
     sync_bus();
+
     if (!wait_line(2) || !wait_line(0) || !wait_line(2) || !wait_line(0))
         return false;
     vi[0] = 0;
@@ -199,6 +201,7 @@ static void build(struct trial *t)
         emit(&qword, 0xfd100000, report.texture);        // RGBA16, width one
         emit(&qword, 0xf5100000, 7u << 24);             // Load tile, TMEM base zero
     }
+
     for (unsigned n = 0; n < groups; ++n) {
         if (t->profile) {
             emit(&qword, 0xe7000000, 0);
@@ -209,6 +212,7 @@ static void build(struct trial *t)
         emit(&qword, 0xe7000000, 0);
         emit(&qword, 0xef300000, 0);
         emit(&qword, 0xf7000000, (uint32_t)color(n) << 16 | color(n));
+
         const unsigned y = 4 + n * 4;
         emit(&qword, 0xf6000000 | xy(71, y + 2), xy(8, y));
         for (unsigned pad = 0; pad < (t->profile ? 9u : 1u); ++pad)
@@ -237,6 +241,7 @@ static void verify_data(struct trial *t)
             const uint16_t expected = painted ? color(row / 4) : GUARD;
             t->pixel_errors += pixels[y * FRAME_W + x] != expected;
         }
+
     for (unsigned i = 0; i < TEXELS; ++i)
         t->source_errors += src[i] != texel(i);
 }
@@ -257,11 +262,14 @@ static bool measure(struct trial *t, uint32_t end, uint32_t *origin)
     t->first_terminal = live->first_terminal;
     t->first_dp = live->first_dp;
     t->settled = live->settled;
+
     if (t->offer.lo - LDP_REFRESH_AGE >= 32)
         t->failed |= BAD_SETUP;
     return true;
 }
 
+/* Offer FullSync separately from the preceding work. The interrupt can only
+ * report that work after the later command has entered the stream. */
 static bool run_trial(struct trial *t)
 {
     volatile uint16_t *const pixels = UncachedAddr(frame_pixels);
@@ -271,6 +279,7 @@ static bool run_trial(struct trial *t)
     sync_bus();
     dp[START] = report.primer;
     sync_bus();
+
     uint32_t origin = TICKS_READ();
     offer_end(origin, report.primer + 8);
     if (!wait_dp(origin, report.primer + 8, &t->prior)) {
@@ -295,6 +304,7 @@ static bool run_trial(struct trial *t)
         wait_until(origin, t->offer.hi + report.hold);
         t->settled = observe(origin);
     }
+
     if (t->tile == (t->irq.hi != 0))
         t->failed |= BAD_IRQ;
     if (!t->fetched.hi || t->settled.current != end || t->settled.end != end)
@@ -377,6 +387,7 @@ static void test(struct accu_result *result)
         return;
     accu_probe_clear_buffers(primer_list, 0x226800 + sizeof commands - 0x21f4c0);
     primer_list[0] = 0xe9000000;
+
     data_cache_hit_writeback(primer_list, sizeof primer_list);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
@@ -402,6 +413,7 @@ static void test(struct accu_result *result)
         sweep();
     } else
         report.failed = BAD_SETUP;
+
     if (*mi & MI_DP)
         ack_dp();
     vi[0] = 0;

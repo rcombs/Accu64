@@ -117,6 +117,7 @@ static bool prime(void)
     sync_bus();
     dpc[DPC_END] = PRIME_ADDR + 8;
     sync_bus();
+
     if (!accu_rdp_wait_dp() || !drain(PRIME_ADDR + 8))
         return false;
     *mi_mode = 0x800;
@@ -136,6 +137,7 @@ static void install(const struct route *r, size_t bytes)
         earlier[0] = *edit;
         *edit = 0;
     }
+
     if (r->spacing == AFTER_16 || r->spacing == AFTER_64) {
         earlier[0] = start[0];
         earlier[1] = start[1];
@@ -176,6 +178,7 @@ static unsigned check(struct row *r, const struct route *route)
         flags |= BAD_SETUP;
     if (!clocks(r, r->phase))
         flags |= BAD_CLOCK;
+
     const unsigned held_bits = (route->freeze ? FREEZE : 0) | (early ? COMMAND_BUSY : 0);
     if (w->early.current != (early ? RFC_WORD_PHYS : COMMAND_END) || w->held.current != COMMAND_END ||
             ((w->early.status ^ held_bits) & (DPC_BUSY | 7)) || ((w->held.status ^ held_bits) & (DPC_BUSY | 7)))
@@ -186,6 +189,7 @@ static unsigned check(struct row *r, const struct route *route)
     if (r->entry[0] != GUARD || r->entry[1] != route->initial || r->entry[2] || r->entry[3] != ~GUARD ||
             r->final[0] != GUARD || r->final[1] != route->edit || r->final[2] || r->final[3] != ~GUARD)
         flags |= BAD_SOURCE;
+
     const bool dp = !!(r->after.mi & MI_DP);
     if (dp != fullsync)
         flags |= BAD_SELECTION;
@@ -205,6 +209,7 @@ static void score(struct accu_result *result, const struct report *p)
             continue;
         const int lo = (int)(r->w.irq[0] - r->w.thaw[0]);
         const int hi = (int)(r->w.irq[2] - r->w.thaw[0]);
+
         const int expected = edit_first(route) ? 57 : 48;
         /* Compare the positive poll separately from command selection.
            The opening can be within one Count of the observed grid. */
@@ -261,6 +266,8 @@ static bool finish(struct row *r, uint32_t end)
     return drained;
 }
 
+/* Rewrite the first command while the engine is frozen. Which version takes
+ * effect reveals whether the original was already fetched before the rewrite. */
 static void visit(struct row *r, size_t bytes)
 {
     const struct route *const route = &routes[r->route];
@@ -273,6 +280,7 @@ static void visit(struct row *r, size_t bytes)
         r->flags = BAD_SETUP;
         return;
     }
+
     const bool drained = finish(r, COMMAND_END);
     r->flags = check(r, route) | (drained ? 0 : BAD_DRAIN);
 }
@@ -286,6 +294,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     accu_on_cleanup(restore);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     const bool full = accu_test_argument() != 0;
@@ -298,6 +307,7 @@ static void test(struct accu_result *result)
                          .edit_pc = RFC_CODE + 4 * (rfc_rewrite - rfc_cpu),
                          .freeze_pc = RFC_CODE + 4 * (rfc_freeze - rfc_cpu),
                          .current_pc = RFC_CODE + 4 * (rfc_current - rfc_cpu) + 4};
+
     if (!accu_probe_quiet_ntsc_video() || bytes > RFC_CODE_BYTES) {
         p->flags = BAD_SETUP;
         goto done;
@@ -307,6 +317,7 @@ static void test(struct accu_result *result)
     for (unsigned i = 0; i < per_pass * passes; ++i) {
         const unsigned pass = i / per_pass;
         const unsigned cell = pass ? p->expected - i - 1 : i;
+
         struct row *const r = &p->row[p->count++];
         *r = (struct row){.pass = pass, .phase = (cell / (2 * ROUTES)) * (full ? 1 : 3),
                           .bank = (cell & 1) ^ ((cell / 2) & 1), .route = (cell / 2) % ROUTES};
@@ -318,6 +329,7 @@ static void test(struct accu_result *result)
 done:
     if (p->count != p->expected)
         p->flags |= BAD_SETUP;
+
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         score(result, p);

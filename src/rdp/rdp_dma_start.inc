@@ -112,6 +112,7 @@ static bool wait_beam(unsigned line, uint32_t *lo, uint32_t *hi)
         const unsigned beam = vi[4] & 0x3fe;
         if (beam == line - 2)
             saw_previous = true;
+
         if (saw_previous && beam == line) {
             *lo = previous;
             *hi = TICKS_READ();
@@ -135,6 +136,7 @@ static void configure_vi(void)
     vi[4] = 0;
     vi[0] = mode[0];
     sync_bus();
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         report.vi[i] = vi[i];
 }
@@ -160,6 +162,7 @@ static void prepare(void)
     prior[10] = 0xe9000000;
     commands[0] = 0xe7000000;
     commands[144 / 4 - 2] = 0xe9000000;
+
     data_cache_hit_writeback(dmem_source, sizeof dmem_source);
     data_cache_hit_writeback(imem_source, sizeof imem_source);
     data_cache_hit_writeback(prior, sizeof prior);
@@ -177,6 +180,7 @@ static void stage(uint32_t length)
     dmem[INPUT_IMEM / 4] = bus(imem_source);
     dmem[INPUT_LEN / 4] = length - 1;
     dmem[INPUT_START / 4] = bus(commands);
+
     for (unsigned i = 0; i < 3; ++i)
         dmem[INPUT_ENDS / 4 + i] = bus(commands) + offsets[i];
     dmem[OUTPUT_MARK / 4] = 0;
@@ -235,6 +239,7 @@ static void dma_events(struct trial *r, const struct state *s, uint32_t previous
         record(r, event, s, previous);
     if (busy && cursor)
         record(r, event + 1, s, previous);
+
     if (s->sp_after & (signal << 1))
         record(r, event + 2, s, previous);
     if ((s->sp_after & (signal << 1)) && !(s->sp_after & SP_STATUS_DMA_BUSY) &&
@@ -252,6 +257,7 @@ static void milestones(struct trial *r, const struct state *s, uint32_t previous
     for (unsigned i = 0; i < 3; ++i) {
         if (s->end >= bus(commands) + offsets[i] && s->end <= bus(commands) + offsets[2])
             record(r, END8 + 2 * i, s, previous);
+
         if (s->current >= bus(commands) + offsets[i] && s->current <= bus(commands) + offsets[2])
             record(r, CURRENT8 + 2 * i, s, previous);
     }
@@ -282,6 +288,7 @@ static bool observe(struct trial *r, uint32_t origin, bool active)
             old_irq = used;
         }
         ++used;
+
         if (s->hi - r->release_lo >= EARLY_COUNT)
             break;
     } while (used < EARLY_SAMPLES);
@@ -299,6 +306,7 @@ static bool observe(struct trial *r, uint32_t origin, bool active)
     do {
         const struct state s = sample(origin);
         milestones(r, &s, previous);
+
         if (s.mi & mi_dp) {
             if (old_pending) {
                 record(r, OLD_DP, &s, previous);
@@ -344,6 +352,8 @@ static bool drain_prior(struct trial *r)
     return !(r->old_ack & mi_dp);
 }
 
+/* Check the relocated command data independently of the DP registers. A plausible
+ * final cursor cannot identify which bytes were consumed. */
 static void verify_data(struct trial *r)
 {
     r->mark = dmem[OUTPUT_MARK / 4];
@@ -353,6 +363,7 @@ static void verify_data(struct trial *r)
     r->bad_dmem += dmem[INPUT_START / 4] != bus(commands);
     for (unsigned i = 0; i < DMEM_BYTES / 4; ++i)
         r->bad_dmem += dmem[i] != dmem_source[i];
+
     for (unsigned i = 0; i < 32; ++i)
         r->bad_imem += imem[i] != bootstrap[i];
     for (unsigned i = 0; i < 1024 - 32; ++i)
@@ -387,6 +398,7 @@ static void measure(struct trial *r, unsigned mode)
         r->failed = BAD_OLD;
         return;
     }
+
     if (!wait_beam(ANCHOR, &lo, &hi)) {
         r->failed = BAD_BEAM;
         return;
@@ -397,6 +409,7 @@ static void measure(struct trial *r, unsigned mode)
         r->failed = BAD_OLD;
         return;
     }
+
     const struct state before = sample(origin);
     record(r, PRE, &before, r->anchor_lo);
     r->beam_before = vi[4];
@@ -437,6 +450,7 @@ static void measure(struct trial *r, unsigned mode)
 #ifdef RDP_START_NO_SUCCESSOR
         !r->event[IMEM_OFFER].s.hi || !r->event[IMEM_CLEAR].s.hi)
         r->failed |= BAD_EVENTS;
+
     if (r->event[NEW_START].s.hi || r->event[NEW_DP].s.hi ||
         last.start != bus(prior) || (last.mi & mi_dp))
         r->failed |= BAD_EVENTS;
@@ -471,6 +485,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
 #ifdef RDP_START_NO_SUCCESSOR
@@ -489,6 +504,7 @@ static void test(struct accu_result *result)
     report.entry_mi = *mi;
     report.entry_pi = *pi_status;
     report.entry_si = *si_status;
+
     if (report.tv != TV_NTSC || bootstrap_end - bootstrap != 32 ||
         producer_end - producer > IMEM_SHORT / 4 ||
         (report.entry_sp & 0xd) != 1 || (report.entry_dp & dp_busy) ||
@@ -498,6 +514,7 @@ static void test(struct accu_result *result)
     } else {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[VI_REGS];
+
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
         ai[2] = 1;
@@ -527,6 +544,7 @@ restore:
         sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
         *mi_mode = 0x800;
         vi[0] = 0;
+
         for (unsigned i = 1; i < VI_REGS; ++i)
             if (i != 4)
                 vi[i] = saved[i];
@@ -536,6 +554,7 @@ restore:
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact(result, report.failed, 0);

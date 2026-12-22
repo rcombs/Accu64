@@ -110,6 +110,7 @@ static bool video_setup(void)
     for (unsigned i = 1; i < sizeof setup / sizeof *setup; ++i)
         if (i != 4)
             vi[i] = setup[i];
+
     if (!accu_vi_start_scanout(setup[0], H_OPEN, V_WINDOW))
         return false;
     for (unsigned i = 0; i < sizeof setup / sizeof *setup; ++i)
@@ -127,6 +128,7 @@ static bool wait_refresh_group(void)
     uint32_t previous = *ri;
     do {
         const uint32_t word = *ri;
+
         if (!(word & RI_ENABLED))
             return false;
         if ((previous & RI_BANK) && !(word & RI_BANK)) {
@@ -163,6 +165,7 @@ static bool rephase_scanout(void)
     do {
         const uint32_t word = *ri;
         edge = TICKS_READ();
+
         if (!(word & RI_ENABLED))
             return false;
         if (!(previous & RI_BANK) && (word & RI_BANK))
@@ -172,6 +175,7 @@ static bool rephase_scanout(void)
             return false;
     } while (true);
     while (TICKS_READ() - edge < 512) {}
+
     const uint32_t enable = TICKS_READ();
     vi[0] = VI_CONTROL;
     fence();
@@ -187,6 +191,7 @@ static bool rephase_scanout(void)
             SET(CRP_RI_EDGE, close);
             return enable - edge < 544 && close - enable <= 128;
         }
+
         if (close - enable > 128)
             return false;
     } while (true);
@@ -215,6 +220,7 @@ static uint32_t install_list(bool wide)
         guarded[i] = COMMAND_GUARD;
         list[LIST_WORDS + i] = ~COMMAND_GUARD;
     }
+
     if (wide)
         for (unsigned i = 0; i < DRAWS; ++i)
             memcpy(list + i * DRAW_WORDS, triangle, sizeof triangle);
@@ -259,6 +265,7 @@ static void inspect_backing(struct row *r, uint32_t first, uint32_t last, bool p
         WORD(r, DF_LAST_D) != (uintptr_t)pressure_ram(last) ||
         WORD(r, DF_LAST_I) != (uintptr_t)pressure_ram(PRESS_CPU))
         r->flags |= BAD_DATA;
+
     const bool dirty = r->mode == DIRTY;
     if (paired && WORD(r, DF_BACKING_BEFORE) != (dirty ? SLOTS : PRESS_BACKING))
         r->flags |= BAD_DATA;
@@ -269,6 +276,7 @@ static void inspect_backing(struct row *r, uint32_t first, uint32_t last, bool p
             backing = SLOTS - 1;
         if (dirty && addresses[i] == last)
             backing = SLOTS - 2;
+
         const uint32_t stored = w[1];
         if (paired)
             WORD(r, PAIR_BACKING + 4 * i) = stored;
@@ -287,6 +295,7 @@ static void inspect_surfaces(struct row *r, bool full)
     if (hash_words(list, LIST_WORDS) != r->command_hash)
         r->flags |= BAD_DATA;
     uint32_t depth_touched = 0;
+
     if (full) {
         const volatile uint16_t *const color = UncachedAddr(pressure_ram(PRESS_COLOR - 32));
         const volatile uint16_t *const depth = UncachedAddr(pressure_ram(PRESS_DEPTH - 32));
@@ -304,6 +313,7 @@ static void inspect_surfaces(struct row *r, bool full)
         r->color_hash = pressure_sample_surface(PRESS_COLOR, BG, true, &r->colored, &r->guards);
         r->depth_hash = pressure_sample_surface(PRESS_DEPTH, FAR_Z, false, &depth_touched, &r->guards);
     }
+
     const unsigned expected = !r->shape ? 0 : full ? 96 * 224 : PRESS_SAMPLED_DRAW;
     if (r->guards || depth_touched || r->colored != expected)
         r->flags |= BAD_DATA;
@@ -358,6 +368,7 @@ static void observe(struct row *r, uint32_t mid_age)
     } else {
         irq_negative = s->mi_lo;
     }
+
     for (uint32_t age = mid_age + TAIL_STEP; age < PRESS_LIMIT && (!cur_hi || !irq_hi); age += TAIL_STEP) {
         while ((int32_t)(TICKS_READ() - (offer + age)) < 0)
             ;
@@ -367,6 +378,7 @@ static void observe(struct row *r, uint32_t mid_age)
         const uint32_t c = TICKS_READ();
         const uint32_t pending = *mi;
         const uint32_t d = TICKS_READ();
+
         if (!cur_hi) {
             if (current == end) {
                 cur_lo = a;
@@ -397,6 +409,7 @@ static void run_row(struct row *r, bool full, bool paired)
     r->command_hash = install_list(r->shape);
     for (unsigned i = 0; i < PLACES; ++i)
         pressure_seed_line(addresses[i]);
+
     const uint32_t first = addresses[placements[r->place][0]];
     const uint32_t last = r->mode == RESIDENT ? first : addresses[placements[r->place][1]];
     const uint32_t cadence = paired ? PAIR_CADENCE : CADENCE;
@@ -420,6 +433,7 @@ static void run_row(struct row *r, bool full, bool paired)
     SET(DF_STEP, cadence);
     SET(DF_DIRTY, r->mode == DIRTY);
     SET(DF_RESERVED, SLOTS);
+
     if (!paired && !rephase_scanout()) {
         r->flags = BAD_SETUP;
         return;
@@ -429,6 +443,7 @@ static void run_row(struct row *r, bool full, bool paired)
     fence();
     ((void (*)(uint32_t *))ACCU_SCRATCH(cache_pressure_code))(LIVE);
     memcpy(r->sample, LIVE, sizeof r->sample);
+
     const uint32_t offer = WORD(r, DF_OFFER + 4), lo = WORD(r, DF_OFFER);
     if (!offer || (WORD(r, DF_EDGE) & 0x3fe) != PRESS_BEAM - 2 ||
         (WORD(r, DF_EDGE + 4) & 0x3fe) != PRESS_BEAM ||
@@ -441,6 +456,7 @@ static void run_row(struct row *r, bool full, bool paired)
         (int32_t)(WORD(r, DF_LAST_OPEN) - WORD(r, DF_FIRST_GATE)) < (int32_t)((SLOTS - 1) * cadence) ||
         ((paired || r->mode == RESIDENT) && WORD(r, DF_GATE_MISSES)))
         r->flags |= BAD_WORK;
+
     if (!offer)
         return;
     observe(r, mid_age);
@@ -452,6 +468,7 @@ static void run_row(struct row *r, bool full, bool paired)
     *mi_mode = 0x800;
     fence();
     r->ack = *mi;
+
     const unsigned end = PRESS_COMMAND + 4 * LIST_WORDS;
     if (r->mid.current_lo - offer - mid_age >= 128 || r->mid.current_hi - r->mid.current_lo > 128 ||
         r->mid.mi_hi - r->mid.mi_lo > 128 || r->mid.current < PRESS_COMMAND ||
@@ -462,6 +479,7 @@ static void run_row(struct row *r, bool full, bool paired)
         !(r->ri_before & r->ri_after & RI_ENABLED) ||
         ((r->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_PHASE;
+
     if (!r->terminal.first_positive_hi || !r->irq.first_positive_hi ||
         r->settled[0] != PRESS_COMMAND || r->settled[1] != end || r->settled[2] != end ||
         (r->settled[3] & DPC_IDLE_MASK) || !(r->pending & MI_DP) || (r->ack & MI_DP) || !quiet()) {
@@ -509,6 +527,7 @@ static bool matched(const struct row *const *arms, unsigned count, bool wide)
         if (!common(&launch, (struct band){WORD(r, DF_OFFER) - edge_hi, WORD(r, DF_OFFER + 4) - edge_lo}) ||
             !common(&open, (struct band){first - edge_hi, first - edge_lo}))
             return false;
+
         if (wide && (!common(&midpoint, (struct band){r->mid.current_lo - WORD(r, DF_OFFER + 4),
                                                       r->mid.current_hi - WORD(r, DF_OFFER)}) ||
                      (r->mid.beam & 0x3fe) != (arms[0]->mid.beam & 0x3fe)))
@@ -517,6 +536,8 @@ static bool matched(const struct row *const *arms, unsigned count, bool wide)
     return true;
 }
 
+/* The competing CPU accesses must hit the intended rows. Verify the physical
+ * placement before attributing the slowdown to a row crossing. */
 static bool check_placement(const struct row *const arms[4], bool wide)
 {
     if (!matched(arms, 4, wide))
@@ -533,6 +554,7 @@ static bool check_placement(const struct row *const arms[4], bool wide)
     const struct band single_t = difference(age(arms[0], arms[0]->terminal), age(arms[1], arms[1]->terminal));
     const struct band crossed_t = difference(age(arms[2], arms[2]->terminal), age(arms[3], arms[3]->terminal));
     const struct band single_irq = difference(age(arms[0], arms[0]->irq), age(arms[1], arms[1]->irq));
+
     const struct band crossed_irq = difference(age(arms[2], arms[2]->irq), age(arms[3], arms[3]->irq));
     return overlaps(single_t, 7600, 12300) && overlaps(crossed_t, 4900, 8500) &&
            overlaps(single_irq, 7600, 12300) && overlaps(crossed_irq, 4900, 8500) &&
@@ -549,6 +571,7 @@ static void score(struct packet *p)
         refs[r->visit][r->shape][r->place][r->mode] = r;
         const uint32_t expected = PRESS_COMMAND + (r->shape ? 0x230 : LIST_WORDS * 4);
         const bool midpoint = r->mid.current == expected && !!(r->mid.mi & MI_DP) != r->shape;
+
         if (!midpoint || (r->shape &&
             (!overlaps(age(r, r->terminal), r->mode ? 592500 : 586000, r->mode ? 602500 : 591500) ||
              !overlaps(age(r, r->irq), r->mode ? 678500 : 671000, r->mode ? 688000 : 677500))))
@@ -589,6 +612,7 @@ static void score_pairs(struct packet *p)
             !overlaps(age(r, r->irq), absolute[1].lo, absolute[1].hi))
             p->flags |= BAD_TIMING;
     }
+
     const bool full = p->count == PAIR_ROWS;
     for (unsigned visit = 0; visit < (full ? VISITS : 1u); ++visit) {
         int32_t dirty_cpu_delta[PLACES];
@@ -646,6 +670,7 @@ static void run_fixture(struct accu_result *result, bool paired)
     }
     if (!accu_probe_claim_rdp_video(result))
         return;
+
     const unsigned per_visit = full ? (paired ? PLACES * PAIR_MODES : SHAPES * COHORT) : COMPACT;
     const unsigned visits = full ? VISITS : 1;
     const uint32_t *const image = paired ? accu_crossed_pair_image : accu_crossed_pressure_image;
@@ -661,6 +686,7 @@ static void run_fixture(struct accu_result *result, bool paired)
         .mid_age = paired ? PAIR_MID_AGE : MID_AGE, .bytes = LIST_WORDS * 4,
     };
     p->load = p->code + 4 * (store - image - 1);
+
     const uint32_t begin = TICKS_READ(), status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     if (!quiet() || !video_setup()) {
@@ -670,6 +696,7 @@ static void run_fixture(struct accu_result *result, bool paired)
     uint32_t *const tex = pressure_ram(PRESS_TEXTURE), *const scan = pressure_ram(PRESS_SCAN);
     for (unsigned i = 0; i < 16; ++i)
         tex[i] = 0xd687d687;
+
     for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
         scan[i] = 0x39cf39cf;
     data_cache_hit_writeback(tex, 64);
@@ -679,6 +706,7 @@ static void run_fixture(struct accu_result *result, bool paired)
     accu_install_code(pressure_ram(PRESS_CPU), accu_crossed_pressure_target, 32);
     map_banks();
     const struct row *witness[SHAPES] = {0};
+
     for (unsigned visit = 0; visit < visits; ++visit)
         for (unsigned j = 0; j < per_visit; ++j) {
             const unsigned i = !paired && !full ? compact_arms[j] : visit ? per_visit - j - 1 : j;
@@ -698,6 +726,7 @@ static void run_fixture(struct accu_result *result, bool paired)
             if (r->flags & (BAD_DP | BAD_SETUP))
                 goto done;
         }
+
     if (!p->flags && p->complete == p->count) {
         if (paired)
             score_pairs(p);
@@ -707,6 +736,7 @@ static void run_fixture(struct accu_result *result, bool paired)
 done:
     p->elapsed = TICKS_READ() - begin;
     C0_WRITE_STATUS(status);
+
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         accu_exact(result, p->complete, p->count);

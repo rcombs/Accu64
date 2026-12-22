@@ -94,6 +94,7 @@ static void read_finish(struct read_trial *r)
     fence();
     r->ack_mi = *mi;
     r->ack.hi = TICKS_READ();
+
     if ((r->sp & 0xf) != 1 || (r->dp_mi & MI_SP) || (r->ack_mi & MI_DP) ||
         (r->final_status & (BUSY | FREEZE | READ_PIPE_BUSY)) ||
         (r->draw && (!(r->dp_mi & MI_DP) || r->final_current != read_packet.end ||
@@ -127,6 +128,7 @@ static __attribute__((noipa)) void read_capture(struct read_trial *r)
     r->edge_line = fixture.new_line;
     r->scan = fixture.origin_before;
     r->h_start = fixture.h_start;
+
     while (TICKS_READ() - r->epoch < READ_SUBMIT) {}
     r->issue.lo = TICKS_READ();
     if (r->draw) {
@@ -154,6 +156,7 @@ static __attribute__((noipa)) void read_capture(struct read_trial *r)
     if (r->timed.value != (raw ^ 0x1357) || r->backing != READ_PATTERN || r->guard != GUARD ||
         r->color != (r->draw ? 0xb801 : BG) || r->depth != (r->draw ? 0x3800 : Z_CLEAR))
         r->errors |= READ_DATA;
+
     if (r->scan != report.scan || r->h_start != vi[9] || r->scan != vi[1] ||
         (r->sample_line[0] & 0x3fe) != LINE || (r->sample_line[1] & 0x3fe) != LINE ||
         r->timed.open - r->epoch < r->deadline || r->timed.open - r->epoch > r->deadline + 24 ||
@@ -171,6 +174,7 @@ static __attribute__((noipa)) void read_grade(void)
         const uint32_t dp_status = r->draw ? r->before.status & r->after.status :
                                            r->before.status | r->after.status;
         const bool painting = (dp_status & READ_PIPE_BUSY) != 0;
+
         if (((r->before.mi | r->after.mi) & MI_DP) || painting != (bool)r->draw)
             r->errors |= READ_STATE;
 
@@ -183,6 +187,8 @@ static __attribute__((noipa)) void read_grade(void)
     }
 }
 
+/* At the same deadline, substitute a halfword load or a word load for the sham
+ * operation. Both read the depth surface while the draw can still be active. */
 static void read_width(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000u) {
@@ -192,6 +198,7 @@ static void read_width(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     accu_probe_clear_buffers(&arena, sizeof arena);
+
     memset(&read_packet, 0, sizeof read_packet);
     read_packet.magic = WIDTH_MAGIC;
     read_packet.version = 1;
@@ -202,6 +209,7 @@ static void read_width(struct accu_result *result)
     read_packet.pattern = READ_PATTERN;
     read_packet.mode = READ_MODE;
     read_packet.gate_pc = (uintptr_t)accu_rdp_read_width_at;
+
     for (unsigned i = 0; i < READ_BODIES; ++i)
         read_packet.pc[i] = (uintptr_t)bodies[i];
     struct trial setup = {.arm = z_mode_arm(2)};
@@ -234,6 +242,7 @@ static void read_width(struct accu_result *result)
     }
     read_grade();
     enable_interrupts();
+
     data_cache_hit_writeback(&read_packet, sizeof read_packet);
     accu_probe_capture(PROBE_ID, &read_packet, sizeof read_packet);
     accu_exact_scored(result, read_packet.errors, READ_TIMING);

@@ -61,6 +61,7 @@ static void select_upload(unsigned arm)
         erase(7);
     if (target == 1)
         erase(8);
+
     if (target == 2)
         commands[17] = 6u << 24;  /* Unrelated preconfigured load tile. */
 }
@@ -74,6 +75,7 @@ static bool submit_append(struct trial *r, struct append_edge *edge, unsigned de
     sync_bus();
     dpc[START] = base;
     sync_bus();
+
     const uint32_t origin = TICKS_READ();
     edge->target = delay;
     edge->base = base;
@@ -117,6 +119,9 @@ static bool submit_append(struct trial *r, struct append_edge *edge, unsigned de
            !(r->flags & 0x742) && (*sp & 0xd) == 1;
 }
 
+/* Seed and read back both texture banks before the trial. Arm zero submits the
+ * whole list. The others pause between the prefix and suffix, then copy both
+ * banks out again to identify which upload took effect. */
 static unsigned run_probe(unsigned arm, struct split_probe *p)
 {
     struct trial upload = {0};
@@ -126,6 +131,7 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
             return BAD_PRIME;
         p->stage++;
     }
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         if (!copy_bank(bank, NULL, &p->seed_errors[bank], &p->seed_guards[bank]))
             return BAD_SERVICE;
@@ -137,6 +143,7 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
     const bool finished = arm
         ? submit_append(&upload, &p->edge, spacing[(arm - 1) / 3])
         : submit(&upload, false);
+
     if (!finished)
         return BAD_SERVICE;
     p->upload = (struct completion){upload.length, upload.flags, upload.fetched, upload.interrupt};
@@ -147,6 +154,7 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
         p->stage++;
     }
     inspect_sources(p->source_after);
+
     const bool redirect = !arm || (arm <= 6 && (arm - 1) % 3 == 0);
     return check_banks(p, redirect, 3, 0) ? 0 : BAD_PIXELS;
 }
@@ -162,6 +170,7 @@ static void test(struct accu_result *result)
     memset(&report, 0, sizeof report);
     report.magic = SPLIT_MAGIC;
     report.version = 2;
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         report.physical[bank] = PhysicalAddr(source[bank]);
         report.physical[bank + 2] = PhysicalAddr(sentinel[bank]);
@@ -175,6 +184,7 @@ static void test(struct accu_result *result)
         vi[9] = 0;
         ai[2] = 0;
         dpc[STATUS] = 0x15;
+
         for (unsigned i = 0; i < TEXELS; ++i)
             for (unsigned bank = 0; bank < 2; ++bank) {
                 source[bank][i] = value(bank, i);
@@ -191,6 +201,7 @@ static void test(struct accu_result *result)
         vi[9] = hstart;
         sync_bus();
     }
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

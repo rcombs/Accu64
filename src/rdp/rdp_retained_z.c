@@ -140,6 +140,7 @@ static void prepare_sources(void)
     }
     for (unsigned i = 0; i < TEX_WORDS * 2; ++i)
         texture[i] = texels[i / TEX_WORDS];
+
     data_cache_hit_writeback(texture - GUARDS, TEX_WORDS * 8 + GUARDS * 8);
     uint16_t *const scan = (void *)ram(SCAN);
     for (unsigned i = 0; i < SCAN_WIDTH * SCAN_HEIGHT; ++i)
@@ -170,6 +171,7 @@ static uint32_t prepare_list(const struct draw_pass *pass)
     command(&p, 0xef882c3f, 0x00552078);
     command(&p, 0xf5101000, 0x00080200);
     command(&p, 0xf2000000, (31 * 4 << 12) | 4);
+
     const struct footprint *const f = &pass->footprint;
     const uint32_t source = TEXTURE + pass->texture * TEX_WORDS * 4;
     for (unsigned i = 0; i < pass->draws; ++i) {
@@ -195,6 +197,7 @@ static uint32_t prepare_list(const struct draw_pass *pass)
         ram(LIST - GUARDS * 4)[i] = GUARD + i;
         p[i] = GUARD - i;
     }
+
     data_cache_hit_writeback(ram(LIST) - GUARDS, words * 4 + GUARDS * 8);
     return words;
 }
@@ -222,6 +225,7 @@ static bool prime(struct row *r, const struct draw_pass *pass)
     command(&p, 0xe6000000, 0);
     command(&p, 0xf3000000, (7u << 24) | (63u << 12) | 256);
     command(&p, 0xe9000000, 0);
+
     const unsigned words = p - ram(PRIME);
     r->prime_hash = hash(ram(PRIME), words);
     data_cache_hit_writeback(ram(PRIME), words * 4);
@@ -239,6 +243,7 @@ static bool prime(struct row *r, const struct draw_pass *pass)
     fence();
     dpc[DPC_END] = PRIME + words * 4;
     fence();
+
     const bool done = accu_rdp_wait_dp();
     *mi_mode = 0x800;
     fence();
@@ -307,6 +312,7 @@ static void verify_surface(struct row *r, unsigned words, const struct draw_pass
                 errors += !inside && (paint || depth);
             }
         }
+
     const uint32_t *const list = UncachedAddr(ram(LIST)), *const texture = UncachedAddr(ram(TEXTURE));
     const uint32_t *const list_guard = UncachedAddr(ram(LIST - GUARDS * 4));
     const uint32_t *const texture_guard = UncachedAddr(ram(TEXTURE - GUARDS * 4));
@@ -322,6 +328,7 @@ static void verify_surface(struct row *r, unsigned words, const struct draw_pass
     r->z_count = depth_words;
     r->color_hash = color_hash;
     r->z_hash = depth_hash;
+
     if (errors || r->guards || !painted || !depth_words ||
         r->anchor_color != texels[pass->texture] || r->anchor_z != compressed * 0x10001u)
         r->flags |= BAD_SURFACE;
@@ -350,6 +357,7 @@ static unsigned measure(struct row *r, const struct draw_pass *pass, unsigned co
     r->sample = live_sample;
     if (status == 1)
         return BAD_BEAM;
+
     if (status == 2) {
         r->pending = *mi_interrupt;
         r->status = dpc[DPC_STATUS];
@@ -359,6 +367,7 @@ static unsigned measure(struct row *r, const struct draw_pass *pass, unsigned co
         devices(&r->after);
         return BAD_DP;
     }
+
     const struct sample *const s = &r->sample;
     if (s->edge.hi - s->edge.lo > 128 || s->beam_before != RZA_BEAM)
         r->flags |= BAD_BEAM;
@@ -369,6 +378,7 @@ static unsigned measure(struct row *r, const struct draw_pass *pass, unsigned co
         (s->below.value & s->mask) == s->match || (s->positive.value & s->mask) != s->match ||
         !s->polls || s->positive.time.hi - (s->polls == 1 ? s->draw.lo : s->below.time.lo) > 128)
         r->flags |= BAD_OFFER;
+
     if (!accu_rdp_wait_dp())
         return r->flags | BAD_DP;
     r->pending = *mi_interrupt;
@@ -380,6 +390,7 @@ static unsigned measure(struct row *r, const struct draw_pass *pass, unsigned co
     fence();
     r->ack = *mi_interrupt;
     devices(&r->after);
+
     if (!quiet(&r->after) || (r->status & (DPC_BUSY | 3)) || !(r->pending & MI_DP) || (r->ack & MI_DP) ||
         r->final_start != s->start || r->final_end != s->draw_end || r->final_current != s->draw_end)
         r->flags |= BAD_DP;
@@ -474,6 +485,8 @@ static bool intersects(struct signed_window a, struct signed_window b)
     return a.lo <= b.hi && b.lo <= a.hi;
 }
 
+/* Compare the aligned and displaced depth accesses against their controls.
+ * Subtracting the control isolates the extra cost of retaining the depth data. */
 static bool score_delta(const struct row *a, const struct row *b, int32_t lo, int32_t hi)
 {
     const struct sample *const x = &a->sample, *const y = &b->sample;
@@ -522,6 +535,7 @@ static void run_scope(struct accu_result *result, unsigned id, uint32_t magic, u
     }
     if (!accu_probe_claim_rdp_ai_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct packet *const p = UncachedAddr(&report);
     const unsigned profile = accu_test_argument();
@@ -542,6 +556,7 @@ static void run_scope(struct accu_result *result, unsigned id, uint32_t magic, u
     p->split = SPLIT;
     prepare_sources();
     accu_install_code(ACCU_SCRATCH(texture_rows_code), accu_retained_z_sampler, RZA_CODE_BYTES);
+
     if (video_start())
         visit_scope(p);
     else
@@ -557,6 +572,7 @@ static void run_scope(struct accu_result *result, unsigned id, uint32_t magic, u
     if (p->vi_control != VI_MODE || p->vi_h || p->vi_v != VI_VERTICAL || p->vi_width != SCAN_WIDTH ||
         p->vi_x != 512 || p->vi_y != 1024 || p->vi_hsync != 3093 || p->count != p->expected)
         p->flags |= BAD_SETUP;
+
     accu_exact(result, p->flags, 0);
     if (!p->flags && grade && !grade(p)) {
         p->flags |= BAD_PHASE;

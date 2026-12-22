@@ -83,6 +83,8 @@ static FMS_CODE void fms_seed(uint32_t *remote)
     data_cache_hit_writeback_invalidate(remote - 1, sizeof timed_pixels + 8);
 }
 
+/* The scissor selects which pixels should receive the fill color. Check the
+ * untouched area as well to catch a fill extending past the clip edge. */
 static FMS_CODE void fms_colors(struct fms_row *r, uint32_t *remote, uint32_t list_hash)
 {
     const unsigned pitch = PACED_WIDTH / 2;
@@ -92,6 +94,7 @@ static FMS_CODE void fms_colors(struct fms_row *r, uint32_t *remote, uint32_t li
     volatile const uint32_t *const scanout = UncachedAddr(timed_scanout);
     volatile const uint32_t *const commands = UncachedAddr(timed_commands);
     uint32_t ha = 2166136261u, hb = ha;
+
     for (unsigned y = 0; y < PACED_HEIGHT; ++y) {
         const bool inset = y >= 8 && y < 232;
         const bool a = inset && (r->shape == FMS_FIRST || r->shape == FMS_TRAIN);
@@ -107,6 +110,7 @@ static FMS_CODE void fms_colors(struct fms_row *r, uint32_t *remote, uint32_t li
     }
     r->hashes[0] = ha;
     r->hashes[1] = hb;
+
     for (unsigned i = 0; i < sizeof fms_words / sizeof *fms_words; ++i) {
         r->io.colors[i] = first[fms_words[i]];
         r->distant_colors[i] = second[fms_words[i]];
@@ -116,6 +120,7 @@ static FMS_CODE void fms_colors(struct fms_row *r, uint32_t *remote, uint32_t li
     r->distant_guards[0] = second[-1];
     r->distant_guards[1] = second[surface_words];
     r->io.list_hash = fep_command_hash();
+
     if (r->bad_words || r->io.list_hash != list_hash || r->io.guards[1] != FMS_IMAGE ||
         r->io.guards[0] != FEP_GUARD || r->distant_guards[0] != FEP_GUARD || r->distant_guards[1] != FEP_GUARD)
         r->io.failed |= FEP_COLOR;
@@ -131,6 +136,7 @@ static FMS_CODE bool fms_observe(struct fms_row *r, const struct fms_report *rep
     const uint32_t list_hash = fms_commands(report, r);
     if (!fep_capture(&r->io, report->start, report->end, report->scanout, report->field.hi, false))
         return false;
+
     if (r->io.start != report->start || !(r->io.ri_before & r->io.ri_after & 0x20000))
         r->io.failed |= FEP_TERMINAL;
     fms_colors(r, remote, list_hash);
@@ -148,6 +154,7 @@ static FMS_CODE void fill_mode_scissor(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_rdp_claim(result))
         return;
     for (unsigned i = 0; i < 14; ++i)
@@ -174,6 +181,7 @@ static FMS_CODE void fill_mode_scissor(struct accu_result *result)
     report->end = report->start + sizeof timed_commands;
     report->write = report->code + 4 * (accu_fill_end_write - accu_fill_end_pacing);
     report->read = report->code + 4 * (accu_fill_end_read - accu_fill_end_pacing);
+
     const size_t image_bytes = 4 * (accu_fill_end_pacing_end - accu_fill_end_pacing);
     if (image_bytes > ACCU_fill_end_code_BYTES) {
         report->failed = FEP_SETUP;
@@ -186,6 +194,7 @@ static FMS_CODE void fill_mode_scissor(struct accu_result *result)
         if (i != 4)
             paced_vi[i] = fep_vi_mode[i];
     paced_vi[1] = report->scanout;
+
     if (!accu_vi_start_scanout(PACED_VI_CONTROL, 0, 0x03ff0000) || !fep_measure_field(&report->field)) {
         report->failed = FEP_SETUP;
         goto done;
@@ -225,6 +234,7 @@ static FMS_CODE void fill_mode_scissor(struct accu_result *result)
 done:
     if (report->complete != report->count)
         report->failed |= FEP_SETUP;
+
     const size_t bytes = offsetof(struct fms_report, rows) + report->complete * sizeof(struct fms_row);
     data_cache_hit_writeback(report, bytes);
     accu_probe_capture(RDP_VI_FIRST, report, bytes);

@@ -423,6 +423,7 @@ static bool drain_empty_ai(void)
     uint32_t idle = start;
     do {
         const uint32_t status = ai[AI_STATUS], len = ai[AI_LEN], now = TICKS_READ();
+
         if ((status & 0xc0000000u) || len)
             idle = now;
         else if (now - idle >= TICKS_FROM_MS(1)) {
@@ -460,6 +461,7 @@ static bool configure_video(void)
     if ((vi[0] & 3) && vi[9] && !wait_line(2))
         return false;
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -469,6 +471,7 @@ static bool configure_video(void)
         return false;
     vi[10] = VISIBLE_V;
     sync_bus();
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         report.vi[i] = vi[i];
     return true;
@@ -526,6 +529,7 @@ static void triangle(uint32_t **p, const struct footprint *f, unsigned index)
     const uint32_t z = (0x28000u - index * 0x600u) << 13;
 #endif
     const uint32_t words[TRI_WORDS] = RDP_RETAINED_TRIANGLE(f, bottom, z);
+
     memcpy(*p, words, sizeof words);
     *p += TRI_WORDS;
 }
@@ -579,6 +583,7 @@ static void prepare(void)
         command(&p, 0xf5100000, 7u << 24);
         command(&p, 0xe6000000, 0);
         command(&p, 0xf3000000, (7u << 24) | (63u << 12) | 256);
+
         for (unsigned i = 0; i < DRAWS; ++i)
             triangle(&p, &footprints[2 * bank + (i & 1)], g * DRAWS + i);
         ends[g + 1] = bus(p);
@@ -588,6 +593,7 @@ static void prepare(void)
     report.checksum = stream_hash(arena.list, p - arena.list);
     data_cache_hit_writeback(arena.list, (p - arena.list) * 4);
     data_cache_hit_writeback(arena.texture, sizeof arena.texture);
+
     data_cache_hit_writeback(arena.scan, sizeof arena.scan);
     sync_bus();
 }
@@ -637,6 +643,7 @@ DEPTH_SCOPE_CODE static void depth_select_textures(enum depth_treatment treatmen
             *edge = (*edge & ~DEPTH_RENDER_TILE_MASK) | tile;
         }
     }
+
     data_cache_hit_writeback(arena.list, report.end - report.base);
     sync_bus();
 }
@@ -654,6 +661,7 @@ DEPTH_SCOPE_CODE static void depth_prime_textures(uint32_t **p, bool both)
         command(p, DEPTH_LOAD, DEPTH_LOAD_ARGS);
         command(p, 0xe7000000, 0);
     }
+
     if (both) {
         command(p, 0xf5101000 | DEPTH_TMEM_SECOND, 0x01080200);
         command(p, 0xf2000000, 0x01000000 | (31 * 4 << 12) | 4);
@@ -710,6 +718,7 @@ static bool prime(uint32_t depth_clear)
         depth_prime_textures(&p, report.version == DEPTH_PRELOADED_VERSION);
 #endif
     command(&p, 0xe9000000, 0);
+
     data_cache_hit_writeback(arena.prime, (p - arena.prime) * 4);
 #if defined(ACCU64_RDP_UPLOAD_VISIBILITY) || defined(ACCU64_RDP_POST_SP_DEPTH)
     volatile uint32_t *const color = surface(report.color) - GUARD_COUNT;
@@ -727,6 +736,7 @@ static bool prime(uint32_t depth_clear)
     sync_bus();
     dp[END] = bus(p);
     sync_bus();
+
     const uint32_t started = TICKS_READ();
     do {
         if (*mi & MI_DP) {
@@ -756,6 +766,7 @@ static bool submit_prefix(unsigned draws)
     sync_bus();
     dp[END] = bus(end);
     sync_bus();
+
     const uint32_t start = TICKS_READ();
     do {
         if (*mi & MI_DP) {
@@ -861,6 +872,7 @@ static void sample_upload(struct trial *r, unsigned cut)
     mark->counter.lo = TICKS_READ() - r->epoch;
     mark->tmem_or_start = dp[r->observe_uploads ? TMEM : START];
     mark->counter.hi = TICKS_READ() - r->epoch;
+
     if (final)
         r->pre_final = mark->state;
 }
@@ -880,6 +892,7 @@ static void record_events(struct trial *r, const struct snapshot *s)
         else
             r->fetched.lo = s->count.lo;
     }
+
     if (!r->irq.hi) {
         if (s->mi & MI_DP)
             r->irq.hi = s->count.hi;
@@ -911,6 +924,7 @@ static void record_landmarks(struct trial *r, struct observer *o, struct cursor_
         struct landmark mark = {.below = o->previous, .first = read};
         mark.before = sample(r->epoch);
         mark.readout.lo = TICKS_READ() - r->epoch;
+
         if (r->readout == COLOR_DEPTH) {
             const volatile uint32_t *const color = UncachedAddr(arena.color);
             const volatile uint32_t *const depth = UncachedAddr(arena.depth);
@@ -974,6 +988,7 @@ static void complete_final(struct trial *r)
 #ifdef ACCU64_RDP_RETAINED
     if (r->readout == MI_AND_CURRENT && !r->first_terminal.count.hi)
         r->failed |= BAD_DP;
+
     if (!r->irq.hi || r->terminal.current != report.end ||
 #else
     if (!r->fetched.hi || !r->irq.hi || r->terminal.current != report.end ||
@@ -1051,6 +1066,7 @@ static bool observe_pre_yield(struct trial *r)
     *sp_status_write = run;
     sync_bus();
     r->first_release.hi = TICKS_READ() - epoch;
+
     if (!accepted_end(r, 0, ends[BURST_GROUPS], SECOND_BURST - 512))
         return false;
 
@@ -1072,6 +1088,7 @@ static bool observe_pre_yield(struct trial *r)
         const uint32_t raw = *mi;
         record_irq(&r->first_sp, raw, MI_SP, (struct bracket){before, TICKS_READ() - epoch});
     } while (!r->first_sp.hi && TICKS_READ() - epoch < YIELD_RESUME - 512);
+
     if (!r->first_sp.hi)
         return false;
     r->backlog[2] = read_backlog(epoch);
@@ -1081,6 +1098,7 @@ static bool observe_pre_yield(struct trial *r)
     sync_bus();
     r->yield_ack = *mi;
     const uint32_t resume_pc = (uintptr_t)pre_yield_resume - (uintptr_t)post_sp_rsp;
+
     if ((r->yield_status & 0x7cf) != 0x7c3 || r->yield_pc != resume_pc ||
         !(r->backlog[2].range.mi & MI_SP) || (r->yield_ack & (MI_SP | MI_DP)))
         return false;
@@ -1121,6 +1139,7 @@ static void observe_post_sp(struct trial *r)
     *sp_status_write = SP_WSTATUS_CLEAR_INTR;
     sync_bus();
     r->sp_ack = *mi;
+
     if (r->at_sp.current == report.end)
         r->fetched.hi = r->at_sp.count.hi;
     else
@@ -1142,6 +1161,7 @@ static void observe_post_sp(struct trial *r)
             else
                 r->fetched.lo = cursor.count.lo;
         }
+
         if (cut < CUTS && target == release + delays[cut]) {
             r->cuts[cut] = sample(epoch);
             ++cut;
@@ -1158,6 +1178,7 @@ static void observe_aa_cursor(struct trial *r, const struct cursor_read *cursor,
 {
     if (cursor->current == r->last_nonterminal.current)
         return;
+
     for (unsigned i = 0; i < AA_WINDOWS; ++i) {
         const uint32_t start = report.base + aa_offsets[i];
         if (cursor->current < start || cursor->current >= start + AA_WINDOW_BYTES || counts[i] == AA_SAMPLES)
@@ -1178,6 +1199,7 @@ static void observe_aa_cursor(struct trial *r, const struct cursor_read *cursor,
 static void after_final(struct trial *r)
 {
     const unsigned last_offer = FIRST + (OFFERS - 1) * STEP;
+
     const bool read_current = r->readout == MI_AND_CURRENT;
 #ifdef ACCU64_RDP_AA_CURSOR
     unsigned mark_counts[AA_WINDOWS] = {0};
@@ -1198,6 +1220,7 @@ static void after_final(struct trial *r)
         if (late > r->max_late)
             r->max_late = late;
         ++r->polls;
+
         if (raw & MI_DP) {
             r->irq.hi = after;
             r->raw_mi = raw;
@@ -1216,6 +1239,7 @@ static void after_final(struct trial *r)
             else
                 r->last_nonterminal = cursor;
         }
+
         if (r->irq.hi)
             break;
     }
@@ -1229,6 +1253,7 @@ static void after_final(struct trial *r)
 {
     const uint32_t target = FIRST + (OFFERS - 1) * STEP;
     r->fetched.lo = r->irq.lo = r->offers[OFFERS - 1].count.lo;
+
     for (unsigned i = 0; i < CUTS; ++i) {
         wait_until(r->epoch, target + delays[i]);
         r->cuts[i] = sample(r->epoch);
@@ -1275,6 +1300,7 @@ static void verify_frame(struct trial *r, uint32_t depth_clear
 #endif
 #else
     volatile const uint32_t *const c = UncachedAddr(arena.color);
+
     volatile const uint32_t *const z = UncachedAddr(arena.depth);
 #endif
     for (unsigned i = 0; i < sizeof footprints / sizeof *footprints; ++i) {
@@ -1290,6 +1316,7 @@ static void verify_frame(struct trial *r, uint32_t depth_clear
             initial_z = depth_mixed_near(depth_clear, i, 0) ? 0 : CLEAR_DEPTH;
 #endif
         const uint32_t expected = initial_z ? colors[i / 2] : CLEAR_COLOR;
+
         if (r->pixels[i] != expected || (initial_z ? r->depths[i] == initial_z : r->depths[i] != 0))
             r->failed |= BAD_SURFACE;
     }
@@ -1299,6 +1326,7 @@ static void verify_frame(struct trial *r, uint32_t depth_clear
     depth_clear = depth_scalar_seed(depth_clear);
 #endif
     r->guard_errors = c[GUARD_COUNT] != CLEAR_COLOR || z[GUARD_COUNT] != depth_clear;
+
     for (unsigned i = 0; i < GUARD_COUNT; ++i)
         r->guard_errors += c[i] != GUARD || z[i] != GUARD ||
                            c[i + GUARD_COUNT + FRAME_WORDS] != GUARD ||
@@ -1321,6 +1349,8 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
 #else
     const uint32_t control = CONTROL;
 #endif
+    /* Settle the visible or blank display before priming the draw. The two paths
+     * need the same initial graphics state with different scanout traffic. */
     if (!settle_video(r, visible)) {
         r->failed = BAD_BEAM;
         return false;
@@ -1346,6 +1376,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     r->control = vi[0];
     r->horizontal = vi[9];
     device_state(r->before);
+
     if (!quiet(r->before) || r->control != control || r->horizontal != (visible ? VISIBLE_H : 0)) {
         r->failed = BAD_DEVICE;
         return false;
@@ -1378,6 +1409,9 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     }
     r->vertical = vi[10];
 #endif
+    /* START selects the command list. The first END below makes its initial range
+     * available. Bracket the writes separately so the delay before offering work
+     * is accounted for. */
     r->start.lo = TICKS_READ() - r->epoch;
     dp[START] = report.base;
     sync_bus();
@@ -1394,6 +1428,9 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     r->offers[0].count.hi = TICKS_READ() - r->epoch;
     r->offers[0].end = ends[0];
 
+    /* Sample the DP cursor before releasing the RSP. Once the next range is
+     * offered, later progress can obscure whether the earlier commands had
+     * drained. */
     wait_until(r->epoch, SP_RELEASE - PRE_FINAL);
     r->pre_final = sample(r->epoch);
 #ifdef ACCU64_RDP_PRE_YIELD
@@ -1412,6 +1449,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     r->sp_release.hi = TICKS_READ() - r->epoch;
 #endif
     observe_post_sp(r);
+
     if (!r->final_sp.hi)
         return false;
     if (r->pre_final.end != ends[0] || r->pre_final.current != ends[0] ||
@@ -1450,6 +1488,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         sync_bus();
         o->count.hi = TICKS_READ() - r->epoch;
         o->end = ends[i];
+
         if (o->count.lo < target || o->count.hi > target + 192)
             r->failed |= BAD_SCHEDULE;
 #ifdef ACCU64_RDP_VISITS
@@ -1461,6 +1500,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     if (r->readout != SPARSE) {
         observe_final(r, &observer);
         complete_final(r);
+
         if (observer.next != LANDMARKS)
             r->failed |= BAD_RANGE;
     } else
@@ -1473,12 +1513,15 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
 #ifndef ACCU64_RDP_RETAINED
     for (unsigned i = 0; i < CUTS; ++i) {
         const struct snapshot *const s = &r->cuts[i];
+
         if (s->end != report.end || s->current < report.base || s->current > report.end ||
             (s->status & FREEZE) || (s->current & 7))
             r->failed |= BAD_RANGE;
     }
 #endif
 #ifdef ACCU64_RDP_UPLOAD_CUTS
+    /* Check the TMEM counter and the source image alongside the output frame. A
+     * timing difference is ambiguous if the upload or draw itself changed. */
     r->tmem_end = dp[TMEM];
     r->texture_hash = hash_words(UncachedAddr(arena.texture), sizeof arena.texture / sizeof(uint32_t));
 #endif
@@ -1489,6 +1532,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     device_state(r->after);
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
+
     if (!(r->failed & BAD_DP))
         verify_frame(r, depth_clear
 #ifdef ACCU64_RDP_POST_SP_DEPTH
@@ -1500,11 +1544,18 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
 
 #if (defined(ACCU64_RDP_RETAINED) && !defined(ACCU64_RDP_UPLOAD_CUTS)) || \
     (defined(ACCU64_RDP_POST_SP) && !defined(ACCU64_RDP_PRE_YIELD))
+
+/* Each event happened somewhere between its two polls. The shortest possible
+ * duration pairs a late start with an early finish. Reverse the endpoints for the
+ * longest duration. */
 static struct signed_window elapsed(struct bracket to, struct bracket from)
 {
     return (struct signed_window){(int32_t)(to.lo - from.hi), (int32_t)(to.hi - from.lo)};
 }
 
+/* Carry the uncertainty from both measurements through the subtraction.
+ * Subtracting corresponding endpoints could make a broad timing interval appear
+ * precise. */
 static struct signed_window contrast(struct signed_window a, struct signed_window b)
 {
     return (struct signed_window){a.lo - b.hi, a.hi - b.lo};
@@ -1560,6 +1611,7 @@ static bool matched_cursor(const struct trial *r, unsigned window, struct signed
         const struct aa_sample *const s = &r->aa_samples[window][i];
         if (s->first.current != cursor || s->confirm != cursor || ((s->mi_before | s->mi_after) & MI_DP))
             continue;
+
         const uint32_t lo = s->below.count.lo > end.lo ? s->below.count.lo : end.lo;
         if (!s->below.count.hi || s->first.count.hi < lo)
             return false;
@@ -1735,6 +1787,7 @@ DEPTH_SCOPE_CODE static void depth_verify_textures(struct trial *r, struct depth
     w->canonical_hash = 2166136261u;
     for (unsigned i = 0; i < words; ++i) {
         uint32_t word = list[i];
+
         if (i >= DEPTH_HEADER_WORDS && i < words - 2) {
             const unsigned group = (i - DEPTH_HEADER_WORDS) / DEPTH_GROUP_WORDS;
             const unsigned slot = (i - DEPTH_HEADER_WORDS) % DEPTH_GROUP_WORDS;
@@ -1757,6 +1810,7 @@ DEPTH_SCOPE_CODE static void depth_verify_textures(struct trial *r, struct depth
         }
         w->canonical_hash = (w->canonical_hash ^ word) * 16777619u;
     }
+
     const volatile uint32_t (*const texture)[TEX_WORDS] = UncachedAddr(arena.texture);
     for (unsigned bank = 0; bank < 2; ++bank)
         for (unsigned i = 0; i < TEX_WORDS; ++i)
@@ -1766,6 +1820,7 @@ DEPTH_SCOPE_CODE static void depth_verify_textures(struct trial *r, struct depth
     if (w->canonical_hash != 0x333ef487 || w->source_errors || w->loads != expected_loads ||
         w->tile1_draws != (treatment == DEPTH_PRELOAD_ALL ? GROUPS * DRAWS / 2 : 0))
         r->failed |= DEPTH_BAD_LIST;
+
     if (!depth_mixed_seed(r->depth_clear) &&
         (r->color_hash != (r->depth_clear ? 0x3f4095f7 : 0x3281ddc5) ||
          r->depth_hash != (r->depth_clear ? 0x96f24d65 : 0x38699dc5)))
@@ -1775,6 +1830,7 @@ DEPTH_SCOPE_CODE static void depth_verify_textures(struct trial *r, struct depth
         r->pre_final.count.hi > r->sp_release.lo || r->final_sp.hi < r->final_sp.lo)
         r->failed |= BAD_SCHEDULE;
     const struct snapshot *prior = &r->at_sp;
+
     for (unsigned i = 0; i < CUTS; ++i) {
         if (!depth_bracket(r->cuts[i].count, SP_RELEASE + delays[i], 384))
             r->failed |= BAD_SCHEDULE;
@@ -1803,6 +1859,7 @@ DEPTH_SCOPE_CODE static bool depth_measure_textures(struct trial *r, unsigned ph
             (int32_t)(counter->terminal.count.lo - r->epoch - r->terminal.count.hi) < 0))
             r->failed |= DEPTH_BAD_COUNTER_WINDOW;
     }
+
     if (done)
         depth_verify_textures(r, w, treatment);
     return done;
@@ -1830,6 +1887,7 @@ DEPTH_SCOPE_CODE static bool depth_match_phase(const struct trial arms[][MODES],
                     common[i].hi = end;
             }
         }
+
     for (unsigned i = 0; i < count; ++i)
         if (common[i].lo > common[i].hi)
             return false;
@@ -1879,6 +1937,7 @@ static void test(struct accu_result *result)
     }
 #ifdef ACCU64_RDP_POST_SP_DEPTH
     const unsigned profile = accu_test_argument();
+
     const bool placement_scope = profile == ACCU_RDP_DEPTH_PLACEMENT_SCOPE;
     const bool reciprocal = profile == ACCU_RDP_DEPTH_MIXED_RECIPROCAL_SCOPE;
     const bool mixed_scope = reciprocal || profile == ACCU_RDP_DEPTH_MIXED_SCOPE;
@@ -1893,6 +1952,7 @@ static void test(struct accu_result *result)
     size_t report_bytes = sizeof report;
 #ifdef ACCU64_RDP_POST_SP_DEPTH
     const bool history = profile == ACCU_RDP_DEPTH_HISTORY_SCOPE;
+
     if (history) {
         accu_probe_clear_buffers(ACCU_SCRATCH(depth_history_fill), ACCU_depth_history_fill_BYTES);
         report_bytes += sizeof history_report;
@@ -1902,6 +1962,7 @@ static void test(struct accu_result *result)
 #ifdef ACCU64_RDP_POST_SP_DEPTH
     const bool first_resident = profile == ACCU_RDP_DEPTH_FIRST_RESIDENT_SCOPE;
     const bool preload_scope = first_resident || profile == ACCU_RDP_DEPTH_PRELOAD_SCOPE;
+
     if (mixed_scope)
         depth_mixed_init(reciprocal);
     else if (placement_scope)
@@ -1919,6 +1980,7 @@ static void test(struct accu_result *result)
     report.magic = MAGIC;
 #ifdef ACCU64_RDP_VISITS
     report.version = 2;
+
     memcpy(report.offsets, offsets, sizeof offsets);
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
     report.version = history ? HISTORY_VERSION : reciprocal ? DEPTH_MIXED_RECIPROCAL_VERSION : mixed_scope ? DEPTH_MIXED_VERSION :
@@ -1982,6 +2044,7 @@ static void test(struct accu_result *result)
     } else {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved_vi[VI_REGS], state[DEVICE_WORDS];
+
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved_vi[i] = vi[i];
         if (!drain_empty_ai()) {
@@ -2158,6 +2221,7 @@ static void test(struct accu_result *result)
                 }
             }
         }
+
         if ((vi[0] & 3u) && vi[9])
             (void)wait_line(2);
         vi[0] = 0;
@@ -2174,6 +2238,7 @@ static void test(struct accu_result *result)
         depth_mixed_export(result);
         return;
     }
+
     if (placement_scope) {
         depth_placement_export(result);
         return;
@@ -2187,6 +2252,7 @@ static void test(struct accu_result *result)
 #ifdef ACCU64_RDP_POST_SP_DEPTH
     if (preload_scope)
         bytes += sizeof depth_textures;
+
     if (first_resident) {
         if (!report.failed)
             depth_first_contrasts();
@@ -2196,6 +2262,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, bytes);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     accu_probe_capture(PROBE_ID, &report, bytes);
     accu_exact_scored(result, report.failed,
                       BAD_CONTRAST

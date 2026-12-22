@@ -430,6 +430,7 @@ static bool video(unsigned h_start)
 {
     if (vi[9] == h_start)
         return true;
+
     if (!wait_line(522))
         return false;
     vi[9] = h_start;
@@ -448,6 +449,7 @@ static void select_surfaces(struct trial *r)
     if (publication_arm(r->arm)) {
         const unsigned mode = (r->arm - ORIGINAL_ARMS) % PUBLICATION_MODES;
         const struct surfaces_bank *color = mode & 1 ? &high_bank : &low_bank;
+
         const struct surfaces_bank *depth = mode & 2 ? &high_bank : &low_bank;
         r->color = bus(color->color + GUARDS);
         r->depth = bus(depth->depth + GUARDS);
@@ -500,6 +502,7 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
     const unsigned x = successor ? 64 : 16;
     const unsigned y = successor ? 71 : 9;
     const unsigned width = successor ? 144 : 208;
+
     const unsigned height = successor ? 39 : 52;
     const unsigned bottom = (y + height) * 4;
 #endif
@@ -509,6 +512,7 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
         const unsigned x = successor ? 64 : 16;
         const unsigned y = marker ? 111 : successor ? 71 : 9;
         const unsigned width = successor ? 144 : 160;
+
         const unsigned height = marker ? 13 : 32;
         const unsigned depth = 0x5900 - i * 0x40;
         const unsigned bottom = (y + height) * 4;
@@ -550,6 +554,7 @@ static void prepare_lists(unsigned arm)
     const unsigned first = 0;
 #else
     const unsigned groups = drain_arm(arm) ? DRAIN_GROUPS : GROUPS;
+
     unsigned first = 0;
     if (arm == NOP_AUDIO || arm == NOP_SHAM) {
         first = DRAIN_PREFIX;
@@ -569,6 +574,7 @@ static void prepare_lists(unsigned arm)
     data_cache_hit_writeback(LOWER, sizeof LOWER);
 #endif
     memcpy(UPPER + old_words(arm), LOWER, sizeof LOWER);
+
     data_cache_hit_writeback(UPPER, (old_words(arm) + TAIL_WORDS) * sizeof(*UPPER));
     fence();
 }
@@ -607,6 +613,7 @@ static bool prime(const struct trial *r)
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         c[i] = c[tail] = z[i] = z[tail] = GUARD;
     }
+
     memcpy(arena.prime, list, sizeof list);
     data_cache_hit_writeback(arena.prime, sizeof list);
     fence();
@@ -650,6 +657,7 @@ static void setup_producer(struct trial *r)
     dmem[POST_OFFER_ROUNDS / 4] = r->arm == SHORT_WRAP ? 1024 : 8192;
 #endif
     dmem[AUDIO_ROUNDS / 4] = drain_arm(r->arm) ? LONG_AUDIO : SHORT_AUDIO;
+
     for (unsigned i = 0; i < OFFERS; ++i) {
         dmem[END_ADDRESSES / 4 + i] = r->want[i];
         dmem[END_LOG / 4 + i] = 0;
@@ -678,6 +686,7 @@ static struct state sample(const struct trial *r)
     s.status = dp[STATUS];
     s.sp = *sp;
     s.beam = vi[4];
+
     const volatile uint16_t *const z = surface(r->depth);
     s.old_z = z[GUARDS + 22 * WIDTH + 40];
     for (unsigned i = 0; i < OFFERS; ++i)
@@ -737,6 +746,7 @@ static void acknowledge(struct trial *r, unsigned which, const struct state *bef
     }
 #endif
     irq->ack.lo = now(r);
+
     if (which == DP_EDGE)
         *mi_mode = 0x800;
     else
@@ -796,6 +806,8 @@ static void observe_depth(struct trial *r, const struct state *before, const str
 #ifdef ACCU64_EVENT_SCHEDULER
 #include "rdp_second_yield_events.inc"
 #else
+/* Keep the first handoff in the schedule. The amount of unfinished work it leaves
+ * determines the starting conditions for the second yield. */
 static bool schedule(struct trial *r)
 {
     const unsigned release = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
@@ -805,6 +817,7 @@ static bool schedule(struct trial *r)
     const unsigned *const deadlines = publication ? publish_due : drain_arm(r->arm) ? drain_due : due;
     unsigned window = RELEASE1;
     int running_audio = -1;
+
     struct state previous = sample(r);
     for (unsigned next = deadlines[RELEASE1]; next < LIMIT; next += STEP) {
         while (now(r) < next) {}
@@ -823,6 +836,7 @@ static bool schedule(struct trial *r)
                 running_audio = -1;
             }
         }
+
         if (pending & MI_DP && !r->irq[DP_EDGE].raw.hi)
             acknowledge(r, DP_EDGE, &previous, &s);
 
@@ -903,6 +917,7 @@ static void surfaces(struct trial *r)
     r->color_hash = hash((volatile uint32_t *)c, sizeof arena.color / 4);
     r->depth_hash = hash((volatile uint32_t *)z, sizeof arena.depth / 4);
     r->upper_hash = hash(UncachedAddr(UPPER), old_words(r->arm));
+
     const uint32_t *const lower = linear_arm(r->arm) ? UPPER + old_words(r->arm) : LOWER;
     r->lower_hash = hash(UncachedAddr(lower), TAIL_WORDS);
 #ifdef ACCU64_TERMINAL_PUBLICATION
@@ -932,6 +947,7 @@ static void prepare(void)
         scan[i] = (i / (SCAN_WIDTH / 2) & 16) ? 0x6329294bu : 0x20d93defu;
 #ifdef ACCU64_VI_ORIGIN
     volatile uint32_t *const reciprocal = UncachedAddr(reciprocal_scan);
+
     for (unsigned i = 0; i < sizeof reciprocal_scan / sizeof reciprocal_scan[0]; ++i)
         reciprocal[i] = scan[i];
 #endif
@@ -976,6 +992,7 @@ static void test(struct accu_result *result)
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     accu_probe_clear_buffers(&arena, sizeof arena);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = VERSION;
@@ -992,6 +1009,7 @@ static void test(struct accu_result *result)
     report.yield_pc[1] = (yield_second - producer) * 4;
     report.final_pc = (graphics_return - producer) * 4;
     report.audio_pc = (audio_return - producer) * 4;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (report.tv != TV_NTSC || get_memory_size() < 4 * 1024 * 1024 || !quiet())
         report.setup = BAD_SETUP;
@@ -1107,6 +1125,7 @@ static void test(struct accu_result *result)
 #ifdef ACCU64_VI_ORIGIN
     if (!report.setup) {
         const unsigned words = sizeof reciprocal_scan / sizeof reciprocal_scan[0];
+
         const uint32_t original = hash(UncachedAddr(arena.scan), words);
         if (original != hash(UncachedAddr(reciprocal_scan), words))
             report.setup = BAD_SETUP;
@@ -1128,6 +1147,7 @@ static void test(struct accu_result *result)
     report.ready = REPORT_READY | REPORT_ROM_SCORED;
 #endif
     data_cache_hit_writeback(&report, sizeof report);
+
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact_scored(result, report.setup, BAD_TIME);
 }

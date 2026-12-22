@@ -80,6 +80,7 @@ static bool drain_empty_ai(void)
     bool done = false;
     do {
         const uint32_t status = ai[AI_STATUS], length = ai[AI_LEN], now = TICKS_READ();
+
         if ((status & 0xc0000000u) || length)
             idle_since = now;
         else if (now - idle_since >= TICKS_FROM_MS(1)) {
@@ -135,6 +136,7 @@ static void rectangle(uint32_t **p, unsigned x, unsigned y, unsigned width, unsi
         [2] = x << 16, [4] = x << 16, [6] = (x + width) << 16,
         [8] = 0x000000df, [9] = 0x00000080,
     };
+
     memcpy(*p, words, sizeof words);
     *p += sizeof words / sizeof words[0];
 }
@@ -220,6 +222,7 @@ static void witnesses(struct trial *r, unsigned prefix, unsigned mode)
         r->predecessor[i] = source[predecessor_row + SEED_X + 4 + i];
         r->first[i] = output[(DRAW_Y - prefix) * WIDTH + DRAW_X + i];
     }
+
     if ((r->conditioner[0] & 0xfffe) == (CONDITION_FILL & 0xfffe) ||
         (r->predecessor[0] & 0xfffe) == (seed & 0xfffe))
         r->failed |= ERR_PREDECESSOR;
@@ -266,6 +269,7 @@ static void witnesses(struct trial *r, unsigned prefix, unsigned mode)
                 r->guard_errors += output[y * WIDTH + x] != old;
         }
     }
+
     const volatile uint16_t *const starts[] = {UncachedAddr(frame), UncachedAddr(scratch), UncachedAddr(anchor)};
     for (unsigned target = 0; target < sizeof starts / sizeof starts[0]; ++target)
         for (unsigned i = 0; i < GUARDS; ++i) {
@@ -285,6 +289,7 @@ static bool color_matches(const struct trial *r, unsigned mode)
         if ((r->first[i] & 0xfffe) != first || (r->conditioner[i] & 0xfffe) != 0x5414 ||
             (read && (r->predecessor[i] & 0xfffe) != first))
             return false;
+
     for (unsigned draw = 0; draw < 2; ++draw) {
         const bool change = r->first_change[draw] != UINT32_MAX;
         if (!r->rgb_hash[draw] || r->coverage_high_clear[draw] ||
@@ -298,6 +303,8 @@ static bool color_matches(const struct trial *r, unsigned mode)
     return true;
 }
 
+/* Locate where the red component changes rather than just counting matching
+ * colors. A shifted boundary can leave both endpoint colors correct. */
 static bool red_transition_observed(unsigned prefix, unsigned draw)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -321,6 +328,7 @@ static bool run_trial(struct trial *r, unsigned prefix, unsigned mode)
     r->mid_current = dp[CURRENT];
     r->mid_status = dp[STATUS];
     r->mid_mi = *mi;
+
     if (middle_irq)
         ack_dp();
     r->mid_ack = *mi;
@@ -336,6 +344,7 @@ static bool run_trial(struct trial *r, unsigned prefix, unsigned mode)
     if (r->final_mi & MI_DP)
         ack_dp();
     r->final_ack = *mi;
+
     if (!completed || r->final_current != r->end || (r->final_status & DPC_BUSY) ||
         !(r->final_mi & MI_DP) || (r->final_ack & MI_DP)) {
         r->failed |= ERR_FINAL;
@@ -354,6 +363,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     accu_probe_clear_buffers(frame, 0x23ee80 + sizeof commands - 0x22b500);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
@@ -366,6 +376,7 @@ static void test(struct accu_result *result)
     report.seed_band = SEED_BAND;
     report.frame_addr = PhysicalAddr(frame + GUARDS);
     report.other_modes = 0x00504588;
+
     memcpy(report.prefixes, prefix_rows, sizeof prefix_rows);
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -377,6 +388,7 @@ static void test(struct accu_result *result)
             const unsigned end = GUARDS + FRAME + i;
             frame[i] = scratch[i] = anchor[i] = frame[end] = scratch[end] = anchor[end] = GUARD;
         }
+
         data_cache_hit_writeback_invalidate(anchor, sizeof anchor);
         data_cache_hit_writeback_invalidate(frame, sizeof frame);
         data_cache_hit_writeback_invalidate(scratch, sizeof scratch);
@@ -394,6 +406,7 @@ static void test(struct accu_result *result)
                     report.failed |= r->failed;
                     report.completed += completed;
                 }
+
         if (!quiet())
             report.failed |= ERR_SETUP;
         vi[0] = saved_vi;
@@ -416,6 +429,7 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
     accu_probe_capture(ACCU_RDP_BLENDER_MAP, &report, sizeof report);
+
     accu_exact(result, report.failed, 0);
 }
 

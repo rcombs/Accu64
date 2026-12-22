@@ -74,6 +74,7 @@ static void sample(struct edge *s, uint32_t start)
     s->first = marker[0];
     s->last = marker[2];
     s->guard = visible[-1];
+
     for (unsigned y = 0; y < 2; ++y)
         for (unsigned x = 0; x < 4; ++x)
             s->row[y][x] = visible[y * ROW_WORDS + x];
@@ -93,6 +94,7 @@ static void stage(struct run *r, unsigned arm, unsigned line)
     const uint32_t slope = steep ? 4096u << 16 : 0;
     for (unsigned i = 0; i < sizeof frame / sizeof *frame; ++i)
         frame[i] = PREFILL;
+
     memset(depth, 0xff, sizeof depth);
     for (unsigned i = 0; i < sizeof texels / sizeof *texels; ++i)
         texels[i] = 0xa5294ab5u ^ (i * 0x100010u);
@@ -133,6 +135,7 @@ static void stage(struct run *r, unsigned arm, unsigned line)
         0xe9000000, 0,
     };
     _Static_assert(sizeof prefix + sizeof triangle + sizeof tail <= sizeof commands, "opcode 0D list capacity");
+
     memcpy(commands, prefix, sizeof prefix);
     memcpy((char *)commands + sizeof prefix, triangle, sizeof triangle);
     memcpy((char *)commands + sizeof prefix + sizeof triangle, tail, sizeof tail);
@@ -182,6 +185,7 @@ static uint32_t *stage_stw(struct run *r, struct latch_work *work, unsigned prof
         0xef000000 | (uint32_t)(point_sample >> 32), (uint32_t)point_sample,
         0xfc000000 | (uint32_t)(combine_texture >> 32), (uint32_t)combine_texture,
     };
+
     const uint32_t restore[] = {
         0xe7000000, 0, 0xff100000 | (WIDTH - 1), bus(color()),
         0xed000000, (28u << 12) | (HEIGHT * 4),
@@ -192,6 +196,7 @@ static uint32_t *stage_stw(struct run *r, struct latch_work *work, unsigned prof
     q += before_sync;
     memcpy(q, setup, sizeof setup);
     q += sizeof setup / 4;
+
     memcpy(q, draw, sizeof draw);
     q += sizeof draw / 4;
     memcpy(q, restore, sizeof restore);
@@ -233,6 +238,7 @@ static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
         list = stage_stw(r, work, profile);
         clear_history(work);
     }
+
     if (profile == LATCH_Z) {
         /* The Z block is present in 0D. Both depth comparison and
          * updates remain disabled throughout the triangle. */
@@ -246,6 +252,7 @@ static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
     dpc[DPC_END] = r->prefix_end;
     const bool irq = accu_rdp_wait_dp();
     sample(&r->sample[PREFIX], prime_start);
+
     const struct edge *pre = &r->sample[PREFIX];
     if (!irq || pre->current != r->prefix_end || pre->first != FIRST_MARK ||
         pre->last != PREFILL || !unchanged(pre->row[0]) || !unchanged(pre->row[1])) {
@@ -293,6 +300,7 @@ static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
                 break;
         } while (elapsed < TICKS_FROM_MS(wait_ms[i]));
         sample(&r->sample[EARLY + i], start);
+
         if (!stall)
             break;
     }
@@ -303,6 +311,7 @@ static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
         r->failed |= STATUS;
     if (stall ? r->dp_hi || ((early->mi | s->mi) & MI_DP) : !r->dp_hi || !(s->mi & MI_DP))
         r->failed |= INTERRUPT;
+
     const uint32_t mark = stall ? PREFILL : LAST_MARK;
     if (early->first != FIRST_MARK || s->first != FIRST_MARK || early->last != mark || s->last != mark)
         r->failed |= MARKERS;
@@ -322,6 +331,7 @@ static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
     }
     *mi_mode = 0x800;
     dma_barrier();
+
     const bool acknowledged = !(*mi_interrupt & MI_DP);
     if (!acknowledged)
         r->failed |= INTERRUPT;
@@ -371,6 +381,7 @@ static void copy_0d_case(struct accu_result *result, unsigned arm)
         run_arm(run, arm);
         failed = run->failed;
     }
+
     data_cache_hit_writeback(copy_0d_runs, sizeof copy_0d_runs);
     accu_exact(result, failed, 0);
 }
@@ -424,6 +435,7 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
         offset = sizeof upload;
     }
     memcpy((char *)commands + offset, copy, sizeof copy);
+
     data_cache_hit_writeback(commands, offset + sizeof copy);
     const uint32_t from = bus(commands), end = from + offset + sizeof copy;
     dpc[DPC_START] = from;
@@ -434,6 +446,7 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
     r->status = dpc[DPC_STATUS];
     r->mi = *mi_interrupt;
     r->attempted = 1;
+
     if (!complete || r->current != end || (r->status & DPC_BUSY))
         return TAG_SETUP;
 
@@ -456,6 +469,7 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
         source[i] = seed_texel(seed, i);
     for (unsigned i = TAG_PIXELS; i < count; ++i)
         source[i] = TMEM_READBACK_FILL;
+
     data_cache_hit_writeback_invalidate(source, count * sizeof *source);
 
     const uint32_t failed = read_tmem(r, dest, source, readback_rect);
@@ -497,6 +511,7 @@ static void capture_boot_tmem(struct accu_result *result)
     const size_t count = sizeof layout / sizeof *storage;
     for (unsigned i = 0; i < count; ++i)
         storage[i] = TMEM_READBACK_FILL;
+
     data_cache_hit_writeback_invalidate(storage, count * sizeof *storage);
 
     uint16_t *const dest = storage + TAG_GUARD;
@@ -511,6 +526,7 @@ static void capture_boot_tmem(struct accu_result *result)
         hash = (hash ^ (dest[i] >> 8)) * 16777619u;
         hash = (hash ^ (dest[i] & 0xff)) * 16777619u;
     }
+
     accu_observe(result, hash);
 }
 
@@ -536,6 +552,7 @@ static void copy_tmem_seed(struct accu_result *result, unsigned variant)
     memset(r, 0, sizeof *r);
     if (!accu_rdp_claim(result))
         return;
+
     uint32_t failed = seed_tmem(&r->readback, seed, true);
     if (!failed) {
         run_copy(&r->copy, STEEP, NULL, LATCH_LOAD_ONLY, NULL, line);
@@ -545,6 +562,7 @@ static void copy_tmem_seed(struct accu_result *result, unsigned variant)
             r->copy.failed |= FIRST_ROW;
         failed = r->copy.failed;
     }
+
     data_cache_hit_writeback(r, sizeof *r);
     accu_exact(result, failed, 0);
 }
@@ -562,6 +580,7 @@ static void latch_case(struct accu_result *result, unsigned profile)
     if (!accu_rdp_claim(result))
         return;
     struct latch_work *work = profile == LATCH_STW_A || profile == LATCH_STW_B ? latch_work_buffer : NULL;
+
     if (work)
         data_cache_hit_writeback_invalidate(work->target, sizeof work->target);
     uint32_t failed = seed_tmem(&r->seeded.readback, 0, profile != LATCH_LOAD_ONLY);
@@ -594,6 +613,7 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
         }
         return;
     }
+
     const bool line_holdout = id == RDP_TMEM_LINE_ID;
     const bool tagged = line_holdout || (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST);
     const bool latched = id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST;
@@ -603,6 +623,7 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
     const unsigned variant = line_holdout ? TAG_LINE_HOLDOUT : id == RDP_TMEM_TAG_LAST ? TAG_SEED_B : TAG_SEED_A;
     const struct seed_run *const seed = tagged ? &seed_runs[variant] : trial ? &trial->seeded : NULL;
     const struct tmem_readback *const readback = seed ? &seed->readback : NULL;
+
     if (readback && readback->attempted) {
         emit(chunk, "ACCU64/1 COPYTMEM %u %u %u %u %06x %03x %02x\n",
              id, variant == TAG_SEED_B, readback->mismatches, readback->guards,
@@ -615,6 +636,7 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
         const unsigned line = line_holdout ? COPY_HOLDOUT_LINE : COPY_RENDER_LINE;
         emit(chunk, "ACCU64/1 COPYLINE %u %u %08x\n", id, line, render_tile(line));
     }
+
     if (trial && readback->attempted) {
         const unsigned profile = id - RDP_COPY_LATCH_FIRST;
         emit(chunk, "ACCU64/1 COPYLATCH %u %u %u\n", id, profile, profile != LATCH_LOAD_ONLY);
@@ -627,6 +649,7 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
             }
         }
     }
+
     const unsigned first = seed ? STEEP : id == RDP_COPY_0D_FIRST ? EMPTY : (id - RDP_COPY_0D_FIRST) + WIDE;
     const unsigned last = id == RDP_COPY_0D_FIRST ? WIDE : first;
     for (unsigned arm = first; arm <= last; ++arm) {
@@ -636,6 +659,7 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
         emit(chunk, "ACCU64/1 COPY0D %u %u %x %06x %06x %06x %u %u %u %u\n",
              id, arm, r->failed, r->base, r->prefix_end, r->end,
              r->fetched_lo, r->fetched_hi, r->dp_lo, r->dp_hi);
+
         for (unsigned k = 0; k < EDGES; ++k) {
             const struct edge *e = &r->sample[k];
             if (!e->tick)
@@ -729,6 +753,7 @@ static bool queue_prime(struct frozen_run *r, bool stalled, uint32_t epoch)
     };
     memcpy(frozen_successor, next, sizeof next);
     data_cache_hit_writeback(frozen_primary, sizeof frozen_primary);
+
     data_cache_hit_writeback(frozen_successor, sizeof frozen_successor);
     r->base = bus(frozen_primary);
     r->end = r->base + sizeof frozen_primary;
@@ -774,6 +799,7 @@ static void queue_sp(struct frozen_run *r, uint32_t epoch)
     *sp_status = SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
     queue_sample(r, SP_ACK, epoch);
+
     const uint32_t normal = SP_STATUS_SIG2 | SP_STATUS_HALTED | SP_STATUS_BROKE | SP_STATUS_INTERRUPT_ON_BREAK;
     const struct queue_sample *signal = &r->edge[RAW_SP], *ack = &r->edge[SP_ACK];
     if ((signal->mi & MI_SP_DP) != QUEUE_MI_SP || (signal->sp & 0x3ff) != normal ||
@@ -800,6 +826,7 @@ static void queue_trial(struct frozen_run *r, unsigned arm)
     }
     queue_wait(HOLD_COUNT);
     queue_sample(r, ACTIVE, epoch);
+
     const struct queue_sample *active = &r->edge[ACTIVE];
     if (stalled)
         dpc[DPC_STATUS] = FREEZE_SET_CMD;
@@ -831,6 +858,7 @@ static void queue_trial(struct frozen_run *r, unsigned arm)
         queue_sp(r, epoch);
         queue_wait(HOLD_COUNT);
         queue_sample(r, HELD, epoch);
+
         if (!queue_held(r, &r->edge[SP_ACK], true) || !queue_held(r, &r->edge[HELD], true))
             r->failed |= BAD_HOLD;
     }
@@ -849,6 +877,7 @@ static void queue_trial(struct frozen_run *r, unsigned arm)
         r->irq_lo = before;
     } while (TICKS_READ() - release < limit);
     queue_sample(r, RELEASED, epoch);
+
     const struct queue_sample *final = &r->edge[RELEASED];
     if (stalled) {
         if (!queue_held(r, final, false) || r->irq_hi)
@@ -868,6 +897,8 @@ static void queue_trial(struct frozen_run *r, unsigned arm)
         r->failed |= BAD_RELEASE;
 }
 
+/* Freeze separates command fetching from subsequent execution. Inspect CURRENT
+ * while the queue is held to see how much of the offered range the DP accepted. */
 static void score_frozen_current(struct frozen_run *r, bool stalled)
 {
     const uint32_t current = r->base + (stalled ? STALLED_CURRENT : HEALTHY_CURRENT);
@@ -878,6 +909,7 @@ static void score_frozen_current(struct frozen_run *r, bool stalled)
         const struct queue_sample *s = &r->edge[i];
         if (s->current != current)
             r->failed |= BAD_CURRENT;
+
         if (s->before != before || s->after != PREFILL || s->next != PREFILL)
             r->failed |= BAD_FROZEN_MARK;
     }
@@ -894,6 +926,7 @@ void accu_rdp_frozen_queue(struct accu_result *result)
         accu_exact(result, BAD_SP, 0);
         return;
     }
+
     if (accu_frozen_queue_latches) {
         run_frozen_latches(result);
         return;
@@ -908,6 +941,7 @@ void accu_rdp_frozen_queue(struct accu_result *result)
     score_frozen_current(&frozen_runs[QUEUE_FROZEN], false);
     score_frozen_current(&frozen_runs[QUEUE_STALLED], true);
     uint32_t failed = 0;
+
     for (unsigned arm = 0; arm < QUEUE_ARMS; ++arm)
         failed |= frozen_runs[arm].failed << (arm * 8);
     data_cache_hit_writeback(frozen_runs, sizeof frozen_runs);
@@ -924,6 +958,7 @@ void accu_rdp_frozen_queue_emit(unsigned id, struct text_chunk *chunk, rdp_text_
             continue;
         emit(chunk, "ACCU64/1 RDPFREEZE %u %u %02x %06x %06x %06x %06x %u %u\n",
              id, arm, r->failed, r->base, r->end, r->next, r->next_end, r->irq_lo, r->irq_hi);
+
         for (unsigned i = 0; i < QUEUE_EDGES; ++i) {
             const struct queue_sample *s = &r->edge[i];
             if (!(r->valid & (1u << i)))

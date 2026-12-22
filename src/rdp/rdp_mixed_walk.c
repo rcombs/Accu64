@@ -154,6 +154,7 @@ static void generate(bool draw)
         [2] = right, [4] = DRAW_X << 16, [6] = right,
         [8] = 0x00f00000, [9] = 0x000000ff, [25] = 0x00010000, [40] = 0x59000000,
     };
+
     uint32_t *const commands = pressure_ram(PRESS_COMMAND);
     for (unsigned i = 0; i < DRAW_COUNT; ++i) {
         if (draw)
@@ -163,6 +164,7 @@ static void generate(bool draw)
     }
     commands[LIST_WORDS - 2] = 0xe9000000;
     commands[LIST_WORDS - 1] = 0;
+
     data_cache_hit_writeback(commands, LIST_WORDS * 4);
 }
 
@@ -208,6 +210,7 @@ static void seed_sp_rdram(void)
         for (unsigned i = 0; i < SCA_READ_BYTES / 4; ++i)
             src[i] = sp_input(group, i);
     }
+
     volatile uint32_t *const dest = ram(SCA_DEST);
     dest[-1] = dest[WRITES * SCA_DEST_STEP / 4] = SP_GUARD;
     for (unsigned i = 0; i < WRITES * SCA_DEST_STEP / 4; ++i)
@@ -256,6 +259,7 @@ static void check_sp(struct row *r, bool active, unsigned epoch, unsigned previo
     r->sp_wr = sp[3];
     r->sp_done = dmem[SCA_RSP_DONE / 4];
     r->sp_sum = dmem[SCA_RSP_SUM / 4];
+
     uint32_t sum = 0;
     for (unsigned i = 0; i < MW_GROUPS; ++i) {
         const volatile uint32_t *const src = ram(SCA_SOURCE + i * SCA_SOURCE_STEP);
@@ -266,6 +270,7 @@ static void check_sp(struct row *r, bool active, unsigned epoch, unsigned previo
     }
     for (unsigned j = 0; j < SCA_READ_BYTES / 4; ++j)
         errors += read[j] != (active ? sp_input(MW_GROUPS - 1, j) : (SP_LOCAL ^ j));
+
     for (unsigned j = 0; j < SCA_LONG_BYTES / 4; ++j)
         errors += write[j] != sp_output(epoch, j);
     const volatile uint32_t *const dest = ram(SCA_DEST);
@@ -283,6 +288,7 @@ static void check_sp(struct row *r, bool active, unsigned epoch, unsigned previo
                 errors += line[j] != (salt && j < words ? sp_output(salt, j) : SP_OLD);
         }
     }
+
     if (active) {
         errors += r->sp_pc != REPORT.sp_break + 4 || (r->sp_status & 0xf) != 3 ||
                   r->sp_done != DESCRIPTORS || r->sp_sum != sum ||
@@ -295,6 +301,7 @@ static void check_sp(struct row *r, bool active, unsigned epoch, unsigned previo
                   r->sp_rd != r->sp_base[2] || r->sp_wr != r->sp_base[3];
     }
     r->sp_errors = errors;
+
     if (errors)
         r->flags |= BAD_SP;
 }
@@ -324,6 +331,7 @@ static void check_cpu(struct row *r)
                   backing[j + 3] != PRESS_D_GUARD_1 || victims[j + 3] != PRESS_D_GUARD_1;
     }
     uint16_t lower = t->open;
+
     for (unsigned i = 0; i < MW_TRACE; ++i) {
         const unsigned shift = 16 * (MW_TRACE - 1 - i);
         const uint16_t issue = t->trace[0] >> shift, returned = t->trace[1] >> shift, successor = t->trace[2] >> shift;
@@ -354,6 +362,7 @@ static void check_surface(struct row *r, bool draw, bool compact)
             ch = (ch ^ color) * 16777619u;
             zh = (zh ^ depth) * 16777619u;
         }
+
     for (unsigned i = 0; i < 16; ++i)
         bad += c[i] != GUARD || z[i] != GUARD ||
                c[16 + PRESS_PIXELS + i] != GUARD || z[16 + PRESS_PIXELS + i] != GUARD;
@@ -396,6 +405,7 @@ static bool drain(struct row *r, bool already_done)
             while ((int32_t)(TICKS_READ() - gate) < 0) {}
         } while (TICKS_READ() - start < ENDPOINT_BUDGET);
     }
+
     while ((dp[DPC_STATUS] & DPC_IDLE_MASK) && TICKS_READ() - start < ENDPOINT_BUDGET) {}
     r->final_start = dp[DPC_START];
     r->final_end = dp[DPC_END];
@@ -448,6 +458,7 @@ static void check_window(struct row *r, bool drained, bool frozen, bool dma)
         first->current.lo - c->edge.hi - (MW_CPU_AGE - 256) >= 32 ||
         last->current.lo - c->close >= 64 || (r->ri_before & 0x20000) == 0)
         r->flags |= BAD_PHASE;
+
     if (first->start != PRESS_COMMAND || last->start != PRESS_COMMAND || first->end != END || last->end != END ||
         (first->mi | last->mi) & MI_DP || (first->current.value | last->current.value) & 7 ||
         first->current.value < PRESS_COMMAND || last->current.value < first->current.value ||
@@ -468,6 +479,7 @@ static void check_window(struct row *r, bool drained, bool frozen, bool dma)
             !(first->status & PIPE_BUSY) || !(last->status & PIPE_BUSY))
             r->flags |= BAD_DPC;
     }
+
     if (dma) {
         if ((first->sp | last->sp) & 1 || (first->mi | last->mi) & MI_SP ||
             first->dram == SCA_SOURCE || last->dram == first->dram)
@@ -516,6 +528,7 @@ static bool trial(struct row *r, unsigned epoch, unsigned previous, bool compact
     r->ri_before = *ri;
     ((void (*)(struct sample *))CODE)(&LIVE);
     r->sample = LIVE;
+
     if (frozen) {
         /* Observe payload after the quiet CPU interval and before thaw. */
         const unsigned pixel = DRAW_Y * PRESS_WIDTH + DRAW_X;
@@ -542,6 +555,7 @@ static bool trial(struct row *r, unsigned epoch, unsigned previous, bool compact
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
     fence();
     r->ack = *mi;
+
     if (r->ack & (MI_SP | MI_DP) || r->h_start != (r->visible ? H_OPEN : 0) || r->v_start != V_WINDOW)
         r->flags |= BAD_CONTROL;
     check_cpu(r);
@@ -558,6 +572,7 @@ static void prepare(void)
     for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
         scan[i] = 0x39cf39cf;
     data_cache_hit_writeback(texture, 64);
+
     data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
     REPORT.scan_hash = hash(scan, PRESS_PIXELS / 2);
     pressure_prepare_surfaces(PRESS_COLOR, DEPTH);
@@ -605,6 +620,7 @@ static bool phase_matched(const struct row *const *rows, unsigned count)
         const int32_t lo = s->open - s->edge.hi, hi = s->open - s->edge.lo;
         if (lo > earliest)
             earliest = lo;
+
         if (hi < latest)
             latest = hi;
     }
@@ -622,6 +638,8 @@ static void check_pair(struct accu_result *result, const struct row *after, cons
     accu_timing_check(result, duration(after) - duration(before), limit.lo, limit.hi);
 }
 
+/* Compare the CPU walk while the engine is held and while it drains. Group the
+ * same walk across cases to keep its own memory demands fixed. */
 static void grade_group(struct accu_result *result, const struct row *const arms[BACKGROUNDS],
                         bool mixed, bool visible, bool compact)
 {
@@ -639,6 +657,7 @@ static void grade_group(struct accu_result *result, const struct row *const arms
     for (unsigned i = 0; i < BACKGROUNDS; ++i) {
         if (!arms[i])
             continue;
+
         const struct range d = mixed ? mixed_duration[visible][i] : (struct range){921, 924};
         accu_timing_check(result, duration(arms[i]), d.lo, d.hi);
         if (!mixed) {
@@ -651,6 +670,7 @@ static void grade_group(struct accu_result *result, const struct row *const arms
         }
     }
     check_pair(result, arms[FROZEN], arms[DRAINED], mixed ? (struct range){-100, 100} : (struct range){-2, 2});
+
     if (compact && !mixed)
         return;
     const struct range *const limits = mixed_delta[visible];
@@ -662,6 +682,7 @@ static void grade_group(struct accu_result *result, const struct row *const arms
     } else {
         const int32_t interaction = duration(arms[JOINT]) - duration(arms[RASTER]) -
                                     duration(arms[SP_ONLY]) + duration(arms[DRAINED]);
+
         const struct range limit = mixed ? limits[2] : (struct range){-3, 3};
         accu_timing_check(result, interaction, limit.lo, limit.hi);
     }
@@ -680,6 +701,7 @@ static void score(struct accu_result *result)
         grade_group(result, resident, false, true, true);
         return;
     }
+
     for (unsigned v = 0; v < VISITS; ++v)
         for (unsigned b = 0; b < PER_VISIT; b += BACKGROUNDS) {
             const struct row *arms[BACKGROUNDS];
@@ -704,6 +726,7 @@ static void report(struct accu_result *result)
                 accu_exact(result, REPORT.flags, 0);
         }
     }
+
     accu_probe_capture(REPORT.version == 2 ? SHORT_ID : ID, &REPORT,
                        offsetof(struct packet, rows) + REPORT.completed * sizeof(struct row));
 }
@@ -717,6 +740,7 @@ static void run(struct accu_result *result, bool compact)
     const uint32_t saved_mask = *mi_mask;
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
+
     const uint32_t start = TICKS_READ();
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
@@ -755,6 +779,7 @@ static void run(struct accu_result *result, bool compact)
     REPORT.sp_break = SCA_RSP_PC + 4 * (accu_mw_rsp_break - accu_mw_rsp);
     REPORT.groups = MW_GROUPS;
     prepare();
+
     unsigned old_visible = VIDEO, previous_dma = 0;
     uint32_t witness[2][3] = {{0}};
     for (unsigned ordinal = 0; ordinal < REPORT.count; ++ordinal) {
@@ -776,6 +801,7 @@ static void run(struct accu_result *result, bool compact)
             r->visible = arm / (BACKGROUNDS * CPU_MODES * PHASES);
         }
         ++REPORT.completed;
+
         if (r->visible != old_visible && !video(r->visible)) {
             REPORT.flags |= BAD_SETUP;
             break;
@@ -795,6 +821,7 @@ static void run(struct accu_result *result, bool compact)
             }
         }
         REPORT.flags |= r->flags;
+
         if (!settled || (r->flags & BAD_SETUP))
             break;
     }

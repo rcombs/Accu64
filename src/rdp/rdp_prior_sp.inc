@@ -44,6 +44,7 @@ static void observe_prior_notices(struct prior_trial *t, uint32_t epoch, uint32_
             clear[i] = sample.lo;
             continue;
         }
+
         if (!e->edge.hi) {
             e->edge = (struct prior_span){clear[i], sample.hi};
             e->mi = mi;
@@ -54,6 +55,7 @@ static void observe_prior_notices(struct prior_trial *t, uint32_t epoch, uint32_
         if (!service || e->ack.hi)
             continue;
         e->ack.lo = TICKS_READ() - epoch;
+
         if (i == PRIOR_DP)
             ack_dp();
         else {
@@ -75,12 +77,15 @@ static bool wait_prior_notices(struct prior_trial *t, uint32_t epoch, uint32_t c
         const uint32_t mi = *mi_interrupt;
         read.hi = TICKS_READ() - epoch;
         observe_prior_notices(t, epoch, clear, read, mi, true);
+
         if (t->event[PRIOR_DP].ack.hi && (!launched || t->event[PRIOR_SP].ack.hi))
             return true;
     } while (TICKS_READ() - start < TICKS_FROM_MS(4));
     return false;
 }
 
+/* Record DP state when SP is released. A completion already pending at release
+ * belongs to prior work even if the CPU services it afterward. */
 static bool prior_release_trial(struct prior_trial *t, bool live, uint32_t terminal_pc)
 {
     const unsigned last = sizeof draw / sizeof *draw - 1;
@@ -118,6 +123,7 @@ static bool prior_release_trial(struct prior_trial *t, bool live, uint32_t termi
     t->release.hi = TICKS_READ() - epoch;
     t->after = sample_prior_state(epoch);
     observe_prior_notices(t, epoch, clear, t->after.ticks, t->after.mi, true);
+
     if (!wait_prior_notices(t, epoch, clear, true))
         goto timeout;
 
@@ -130,6 +136,7 @@ static bool prior_release_trial(struct prior_trial *t, bool live, uint32_t termi
     if (live ? (dp->edge.lo < t->release.hi || dp->edge.hi >= sp->edge.lo ||
                 dp->ack.hi >= sp->edge.lo) : (dp->ack.hi >= t->release.lo))
         t->failed |= PRIOR_ORDER;
+
     if ((dp->after_ack & MI_DP) || (sp->after_ack & MI_SP) || (*mi_interrupt & (MI_DP | MI_SP)))
         t->failed |= PRIOR_ACK;
     if (dp->current != t->end || (dp->dpc_status & DPC_BUSY) ||
@@ -141,6 +148,7 @@ static bool prior_release_trial(struct prior_trial *t, bool live, uint32_t termi
         sp->current != t->end || (sp->dpc_status & DPC_BUSY) || t->pc != terminal_pc)
         t->failed |= PRIOR_SP_STATE;
     t->paint = pixels[0];
+
     if (t->paint != FILL || pixels[last] != FILL || t->work != PRIOR_SP_ITERATIONS * 7)
         t->failed |= PRIOR_PAYLOAD;
     return true;
@@ -160,6 +168,7 @@ __attribute__((cold)) static void prior_release_case(struct accu_result *result)
         return;
     owned_dp = true;
     accu_on_cleanup(restore_overlap);
+
     if (!accu_overlap_sp_claim(result))
         return;
     owned_sp = true;
@@ -175,6 +184,7 @@ __attribute__((cold)) static void prior_release_case(struct accu_result *result)
     }
     configure_vi();
     prepare_fill_commands(commands);
+
     data_cache_hit_writeback_invalidate(draw, sizeof draw);
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
@@ -188,6 +198,7 @@ __attribute__((cold)) static void prior_release_case(struct accu_result *result)
         }
 done:
     data_cache_hit_writeback(prior_release_trace, OVERLAP_REPEATS * sizeof *prior_release_trace);
+
     data_cache_hit_writeback(&prior_release_trace, sizeof prior_release_trace);
     accu_exact(result, failed, 0);
 }

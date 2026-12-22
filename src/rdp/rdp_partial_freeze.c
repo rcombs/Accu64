@@ -63,6 +63,7 @@ static void prepare_lists(void)
         0x0d800040, 0x00400020, 16 << 16, 0, 8 << 16, 0, 16 << 16, 0,
         [28] = 0xe9000000,
     };
+
     const uint32_t successor[] = {
         0xe7000000, 0, 0xff100003, address(NEXT_PIXELS), 0xed000000, 0x010004,
         0xef300000, 0, 0xf7000000, BLUE, 0xf6004000, 0, 0xe9000000, 0,
@@ -109,6 +110,8 @@ static void ack_dp(void)
     dma_barrier();
 }
 
+/* The first offer ends inside a triangle. Establish that partial command before
+ * varying how the remaining words are supplied. */
 static bool prime(void)
 {
     dpc[DPC_STATUS] = 0x15; /* Clear XBUS, FREEZE and FLUSH. */
@@ -122,6 +125,7 @@ static bool prime(void)
     dpc[DPC_START] = address(SETUP);
     dma_barrier();
     dpc[DPC_END] = address(SETUP + 7 * 8);
+
     uint32_t lo = 0, hi = 0;
     if (!wait_dp(TICKS_READ(), &lo, &hi) || dpc[DPC_CURRENT] != address(SETUP + 7 * 8))
         return false;
@@ -138,6 +142,7 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
         return false;
     }
     snapshot(r, RSP_DONE, launch);
+
     if (r->sample[RSP_DONE].mi & MI_DP)
         ack_dp();
 
@@ -150,6 +155,7 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
     const uint32_t hold = TICKS_READ();
     while (TICKS_READ() - hold < HOLD_COUNT) {}
     snapshot(r, HELD, launch);
+
     if (r->sample[HELD].mi & MI_DP)
         ack_dp();
 
@@ -175,6 +181,7 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
         wait_dp(launch, &r->irq_lo[1], &r->irq_hi[1]);
     }
     snapshot(r, SECOND_IRQ, launch);
+
     if (r->sample[SECOND_IRQ].mi & MI_DP)
         ack_dp();
 
@@ -195,6 +202,7 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
             held->current != address(NEXT_END) ||
             (held->status & (FREEZE | START_VALID | END_VALID)) != FREEZE)
             r->failure |= BAD_FETCH;
+
         if (done->old != GREY || done->next != GREY || held->old != GREY || held->next != GREY)
             r->failure |= EARLY_DRAW;
         if ((done->mi | r->sample[NEXT_START].mi | r->sample[NEXT_OFFER].mi | held->mi) & MI_DP)
@@ -206,6 +214,7 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
             !(second_irq->mi & MI_DP))
             r->failure |= BAD_SECOND;
     }
+
     if (final->current != address(NEXT_END) || final->end != address(NEXT_END) ||
         (final->status & (DPC_BUSY | FREEZE)) || (final->mi & MI_DP) ||
         final->old != RED || final->next != BLUE || r->old_guard != GUARD || r->next_guard != GUARD)
@@ -253,6 +262,7 @@ __attribute__((cold)) void accu_rdp_partial_freeze_emit(unsigned id, struct text
         emit(chunk, "ACCU64/1 RDPPARTIAL %u %u %u %u %02x %06x %06x %06x %03x %u %u %u %u %08x %08x\n",
              id, i, delays[i / ARMS], i % ARMS, r->failure, address(TRIANGLE), r->rsp[0], r->rsp[1], r->rsp[2],
              r->irq_lo[0], r->irq_hi[0], r->irq_lo[1], r->irq_hi[1], r->old_guard, r->next_guard);
+
         for (unsigned n = 0; n < STAGES; ++n) {
             if (!(r->valid & (1u << n)))
                 continue;

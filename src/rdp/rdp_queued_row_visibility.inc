@@ -152,6 +152,7 @@ static void generate(bool sync)
     triangle(list + 42, SECOND_X, 0x000000f0);
     list[82] = 0xe9000000;
     list[83] = 0;
+
     data_cache_hit_writeback(list, WORDS * 4);
 }
 
@@ -166,6 +167,7 @@ static void inspect_surface(struct row *r)
         if (c_guard[i] != GUARD || z_guard[i] != GUARD ||
                 c[PIXELS + i] != GUARD || z[PIXELS + i] != GUARD)
             r->guards |= 1;
+
     for (unsigned y = 0; y < HEIGHT; ++y)
         for (unsigned x = 0; x < WIDTH; ++x) {
             const uint16_t pixel = c[y * WIDTH + x], depth = z[y * WIDTH + x];
@@ -184,6 +186,7 @@ static void inspect_surface(struct row *r)
         }
     r->color_hash = hc;
     r->depth_hash = hz;
+
     for (unsigned i = 0; i < MARKERS; ++i) {
         r->settled[i] = c[(markers[i] - COLOR) / 2];
         if (r->settled[i] == BG)
@@ -212,6 +215,7 @@ static void capture(struct row *r)
     }
     generate(r->sync);
     r->command_hash = hash(uncached(START), WORDS);
+
     const bool pixel = r->observer < MARKERS;
     const bool irq = r->observer == IRQ;
     LIVE = (struct clock){
@@ -226,6 +230,7 @@ static void capture(struct row *r)
     r->ri_before = *ri;
     dma_barrier();
     ((void (*)(struct clock *, void *))CODE)(&LIVE, CODE);
+
     const struct clock *const c = &LIVE;
     r->before_beam = c->prior_beam;
     r->beam = c->beam;
@@ -237,6 +242,7 @@ static void capture(struct row *r)
     r->first = c->first;
     r->done = c->done;
     r->vi_after = vi[4];
+
     const bool drained = accu_rdp_wait_dp();
     r->start = dpc[DPC_START];
     r->end = dpc[DPC_END];
@@ -250,6 +256,7 @@ static void capture(struct row *r)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (!drained || r->start != START || r->end != END || r->current != END ||
             (r->status & IDLE_DPC) || !(r->pending & MI_DP) || (r->ack & MI_DP))
         r->flags |= BAD_DP;
@@ -260,6 +267,7 @@ static void capture(struct row *r)
             r->sp_before != r->sp_after || r->pc_before != r->pc_after ||
             !(r->ri_before & r->ri_after & 0x20000))
         r->flags |= BAD_PHASE;
+
     if (r->flags)
         return;
     inspect_surface(r);
@@ -279,6 +287,8 @@ static void make_plan(struct plan *out)
                     *out++ = (struct plan){grids[obs].ages[i], mode, sync, obs};
 }
 
+/* A later observation gives the draw more time to reach the sampled row. Match
+ * the observation windows before comparing visible data. */
 static bool matched_openings(const struct packet *p)
 {
     for (unsigned visit = 0; visit < 2; ++visit) {
@@ -290,6 +300,7 @@ static bool matched_openings(const struct packet *p)
             if (r->offer_hi - r->edge_lo < hi)
                 hi = r->offer_hi - r->edge_lo;
         }
+
         if (lo > hi)
             return false;
     }
@@ -309,6 +320,7 @@ static void score(const struct packet *p)
         {17200, 19700}, {80, 240}, {18200, 19000},
 #endif
     };
+
     for (unsigned i = 0; i < p->completed; ++i) {
         const struct row *const r = &p->rows[i];
         const unsigned obs = r->observer;
@@ -337,6 +349,7 @@ static void queued_row_visibility(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct plan plan[PER_VISIT];
     make_plan(plan);
@@ -349,6 +362,7 @@ static void queued_row_visibility(struct accu_result *result)
         .pitch = WIDTH, .x_offset = SAMPLE_X, .top = Y, .width = TRI_WIDTH, .height = TRI_ROWS,
         .phase = QDR_LINE, .end_age = QDR_END_AGE, .stop_age = QDR_STOP_AGE, .poll_step = QDR_POLL_STEP,
     };
+
     memcpy(p->markers, markers, sizeof markers);
     if (!quiet() || p->bytes > ACCU_cache_pressure_code_BYTES || !configure_video()) {
         p->flags = BAD_SETUP;
@@ -358,6 +372,7 @@ static void queued_row_visibility(struct accu_result *result)
     for (unsigned i = 0; i < 32; ++i)
         tex[i] = 0xd687d687;
     data_cache_hit_writeback(tex, 128);
+
     const unsigned regs[] = {0, 1, 2, 6, 9, 10, 12, 13};
     for (unsigned i = 0; i < LEN(regs); ++i)
         p->vi[i] = vi[regs[i]];
@@ -369,6 +384,7 @@ static void queued_row_visibility(struct accu_result *result)
         *r = (struct row){.visit = i / PER_VISIT, .mode = a->mode, .sync = a->sync,
                           .observer = a->observer, .age = a->age};
         capture(r);
+
         if (!r->flags) {
             if ((color[r->mode] && color[r->mode] != r->color_hash) ||
                     (command[r->sync] && command[r->sync] != r->command_hash) ||
@@ -379,6 +395,7 @@ static void queued_row_visibility(struct accu_result *result)
             depth = r->depth_hash;
         }
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_DP | BAD_PHASE))
             break;
     }
@@ -388,6 +405,7 @@ done:
     C0_WRITE_STATUS(status);
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
+
     accu_exact(result, p->completed, p->count);
     if (!p->flags && p->completed == p->count)
         score(p);

@@ -136,6 +136,7 @@ static void build_marker(unsigned i, unsigned color, uint32_t address)
     emit(&p, 0xf7000000, color << 16 | color);
     emit(&p, 0xf6000000 | xy(12, 4), xy(8, 4));
     emit(&p, 0xe9000000, 0);
+
     data_cache_hit_writeback(marker_list[i], sizeof marker_list[i]);
 }
 
@@ -209,6 +210,7 @@ static void build_target(unsigned variant)
         emit(&p, 0xe9000000, 0);
     }
     report.last = PhysicalAddr(p);
+
     data_cache_hit_writeback(main_list, (size_t)(p - main_list) * sizeof *p);
 }
 
@@ -244,6 +246,7 @@ static void submit(struct stage *stage, uint32_t start, uint32_t end)
     dp[END] = end;
     fence();
     stage->offer.hi = TICKS_READ() - epoch;
+
     for (unsigned i = 0; i < SAMPLES; ++i) {
         wait_count(epoch, stage->offer.hi + checkpoints[i]);
         struct observation *const o = &stage->samples[i];
@@ -254,6 +257,7 @@ static void submit(struct stage *stage, uint32_t start, uint32_t end)
             else
                 stage->f_lo = o->dpc.time.lo;
         }
+
         if (!stage->dp_hi) {
             if (o->dpc.mi & FILL4_MI_DP)
                 stage->dp_hi = o->dpc.time.hi;
@@ -269,6 +273,7 @@ static void submit(struct stage *stage, uint32_t start, uint32_t end)
         o->first = prefix.first;
         o->last = prefix.last;
     }
+
     if (stage->dp_hi) {
         *fill4_mi_mode = 0x800;
         fence();
@@ -276,6 +281,8 @@ static void submit(struct stage *stage, uint32_t start, uint32_t end)
     stage->ack = *mi;
 }
 
+/* Establish the graphics state before offering the triangle. A long command can
+ * advance the fetch cursor without changing the image. */
 static bool prime(void)
 {
     const uint32_t start = PhysicalAddr(marker_list[0]);
@@ -305,6 +312,7 @@ static void run(void)
     report.next_end = report.next + sizeof marker_list[1];
     prepare(target_surface, WORDS, false);
     prepare(depth_surface, WORDS, false);
+
     for (unsigned i = 0; i < 2; ++i)
         prepare(scratch_marker[i], MARKER_WORDS, true);
     build_marker(0, PRIMER_COLOR, report.primer);
@@ -326,6 +334,7 @@ static void run(void)
     report.guards = guards(target_surface, WORDS) + guards(depth_surface, WORDS);
     for (unsigned i = 0; i < 2; ++i)
         report.guards += guards(scratch_marker[i], MARKER_WORDS);
+
     volatile const uint32_t *const p = UncachedAddr(target_surface + GUARD_WORDS);
     for (unsigned i = 0; i < PREFIX_WORDS; ++i)
         report.first_words[i] = p[i];
@@ -341,6 +350,7 @@ static void fill4_triangle(struct accu_result *result, unsigned variant)
     }
     if (!accu_rdp_claim(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
@@ -354,6 +364,7 @@ static void fill4_triangle(struct accu_result *result, unsigned variant)
     report.mode = 0x0f0a4000;
     run();
     report.ready = 1;
+
     accu_probe_capture(FILL4_TRIANGLE_FIRST + variant, &report, sizeof report);
 
     /* Terminal state and color witnesses from the cold standalone controls. */
@@ -371,6 +382,7 @@ static void fill4_triangle(struct accu_result *result, unsigned variant)
         {  320, 0x160, 0x760, false, { 0,  408935877u, UINT32_MAX, UINT32_MAX}},
         {16480, 0x080, 0x080, true,  {10, 3709812514u, 10, 19}},
     };
+
     const __typeof__(*expected) *const want = &expected[variant];
     const struct observation *const draw = &report.draw.samples[SAMPLES - 1];
     const struct observation *const next = &report.following.samples[SAMPLES - 1];
@@ -381,6 +393,7 @@ static void fill4_triangle(struct accu_result *result, unsigned variant)
         next->dpc.start != report.next || next->dpc.end != report.next_end ||
         next->dpc.current != next_cursor || next->dpc.status != want->next_status)
         failed |= 4;
+
     if ((report.draw.dp_hi != 0) != want->completes ||
         (report.following.dp_hi != 0) != want->completes ||
         (report.draw.ack | report.following.ack) & FILL4_MI_DP ||
@@ -390,6 +403,7 @@ static void fill4_triangle(struct accu_result *result, unsigned variant)
         memcmp(&report.after_successor, &want->color, sizeof want->color) ||
         report.depth_image.changed || report.marker_errors || report.guards)
         failed |= 16;
+
     accu_exact(result, failed, 0);
 }
 

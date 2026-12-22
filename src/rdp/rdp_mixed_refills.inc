@@ -86,6 +86,7 @@ static MIX_CODE void mix_check_cpu(struct mix_row *r)
             (tag->i_after & 0xffffffc0u) != ((i_post & 0xffffff00u) | 0x80) ||
             (tag->d_after & 0xffffffc0u) != ((d_post & 0xffffff00u) | 0xc0))
             r->errors |= FILL_BAD_TAG;
+
         const volatile uint32_t *const demand = UncachedAddr(pressure_ram(d + i * 16));
         const volatile uint32_t *const victim = UncachedAddr(pressure_ram(d + PRESS_D_ALIAS + i * 16));
         if (demand[0] != PRESS_DATA + i || demand[1] != PRESS_BACKING ||
@@ -122,6 +123,7 @@ static MIX_CODE void mix_check_window(struct mix_row *r)
                (before->status | after->status) & DPC_IDLE_MASK) {
         r->errors |= BAD_ACCEPTANCE;
     }
+
     if ((before->current | after->current) & 7 ||
         before->current_hi - before->current_lo >= 128 || after->current_hi - after->current_lo >= 128 ||
         before->mi_hi - before->mi_lo >= 128 || after->mi_hi - after->mi_lo >= 128)
@@ -152,6 +154,7 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
         r->errors |= BAD_SETUP;
         return;
     }
+
     struct pressure_row surface = {.shape = r->draw ? PRESS_WIDE : PRESS_NOP};
     pressure_list_depth(&surface, true);
     r->command_hash = surface.command_hash;
@@ -161,6 +164,7 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
         return;
     }
     const uint32_t i = (uintptr_t)pressure_ram(PRESS_CPU);
+
     const uint32_t d = i + PRESS_D_LINE;
     const bool i_miss = r->mode == MIX_I_ONLY || r->mode >= MIX_I_CLEAN;
     const bool d_miss = r->mode >= MIX_CLEAN_ONLY;
@@ -178,6 +182,7 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
     ((void (*)(struct mix_sample *))(uintptr_t)ACCU_SCRATCH(cache_pressure_code))(&mix_live);
     r->sample = mix_live;
     mix_check_window(r);
+
     if (r->draw && !mix_wait_dp())
         r->errors |= BAD_IRQ;
     r->final_count = TICKS_READ();
@@ -198,6 +203,7 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
     r->v_start = vi[10];
     r->x_scale = vi[12];
     r->y_scale = vi[13];
+
     if (r->dpc_start != PRESS_COMMAND || r->dpc_end != PRESS_COMMAND + r->bytes ||
         r->dpc_current != r->dpc_end || r->dpc_status & DPC_IDLE_MASK ||
         !!(r->pending & MI_DP) != r->draw || (r->pending | r->ack) & 1 || r->ack & MI_DP ||
@@ -218,6 +224,7 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
     r->pixels = surface.color_touched;
     r->depth_pixels = surface.depth_touched;
     r->guards = surface.guards;
+
     const unsigned pixels = r->draw ? (short_run ? PRESS_SAMPLED_DRAW : 96 * 224) : 0;
     if (r->guards || r->pixels != pixels || r->depth_pixels != (z ? pixels : 0))
         r->errors |= BAD_RENDER;
@@ -264,6 +271,7 @@ static inline __attribute__((always_inline)) bool mix_prepare(struct mix_header 
     for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
         scan[i] = 0x39cf39cf;
     data_cache_hit_writeback(tex, 64);
+
     data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
     fence();
     p->scan_hash = mix_scan_hash(compact);
@@ -277,6 +285,8 @@ static inline __attribute__((always_inline)) bool mix_prepare(struct mix_header 
 static const uint8_t mix_short_modes[] = {MIX_RESIDENT, MIX_I_DIRTY};
 enum { MIX_SHORT_MODES = sizeof mix_short_modes / sizeof *mix_short_modes };
 
+/* Mix the CPU misses into a running graphics workload. An isolated refill would
+ * omit contention with command and pixel traffic. */
 static MIX_CODE void mix_trial_short(struct mix_row *r)
 {
     /* All selected arms use the same settled scanout geometry. */
@@ -293,6 +303,7 @@ static MIX_CODE void mix_score_short(struct accu_result *result)
         const struct mix_sample *const s = &mix_report.rows[i].sample;
         if ((s->before.beam & 0x3fe) != beam)
             mix_report.header.errors |= BAD_PHASE;
+
         const int32_t end_lo = s->offer_lo - s->edge_hi, end_hi = s->offer_hi - s->edge_lo;
         const int32_t body_lo = s->open - s->edge_hi, body_hi = s->open - s->edge_lo;
         if (end_lo > offer_lo)
@@ -305,6 +316,7 @@ static MIX_CODE void mix_score_short(struct accu_result *result)
             open_hi = body_hi;
         interaction[i / MIX_SHORT_MODES] += (int32_t)(s->close - s->open) * signs[i % MIX_SHORT_MODES];
     }
+
     if (offer_lo > offer_hi || open_lo > open_hi)
         mix_report.header.errors |= BAD_PHASE;
     accu_exact(result, mix_report.header.errors, 0);
@@ -323,6 +335,7 @@ static MIX_CODE void raster_mixed_refills_run(struct accu_result *result, bool s
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
 
     struct mix_header *const p = &mix_report.header;
@@ -335,6 +348,7 @@ static MIX_CODE void raster_mixed_refills_run(struct accu_result *result, bool s
         p->version = 4;
         p->age = MIX_COMPACT_WORK_AGE;
     }
+
     if (!mix_prepare(p, short_run) || (short_run && !texture_scanout_config(PRESS_SCAN, H_OPEN))) {
         p->errors = BAD_SETUP;
         goto done;
@@ -374,6 +388,7 @@ static MIX_CODE void raster_mixed_refills_run(struct accu_result *result, bool s
 done:
     if (mix_scan_hash(short_run) != p->scan_hash)
         p->errors |= BAD_RENDER;
+
     C0_WRITE_STATUS(status);
     accu_exact(result, p->errors, 0);
     if (!p->errors) {

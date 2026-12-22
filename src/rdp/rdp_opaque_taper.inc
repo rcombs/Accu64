@@ -76,6 +76,7 @@ static bool ot_seed(unsigned depth)
         0xf7000000, BG * 0x10001u, rect, Y * 4,
         0xe9000000, 0,
     };
+
     memcpy(cached(PRIMER), prefix, sizeof prefix);
     data_cache_hit_writeback(cached(PRIMER), sizeof prefix);
     dma_barrier();
@@ -98,6 +99,7 @@ static void ot_generate(struct ot_row *r)
     } else {
         const struct profile p = {.width = 8, .walk = 1};
         const struct shape g = shape_for(&p, Y, r->height, r->draws);
+
         for (unsigned i = 0; i < r->draws; ++i)
             write_taper(list + i * TRI_WORDS, &g, i, i);
     }
@@ -131,6 +133,7 @@ static bool ot_outside_plane(uint32_t address, uint32_t clear)
     for (unsigned y = Y; y < Y + MAX_ROWS; ++y)
         if (!ot_clear_words(plane + (y * PITCH + OT_FILL_WIDTH) / 2, (PITCH - OT_FILL_WIDTH) / 2, clear))
             return false;
+
     const unsigned end = (Y + MAX_ROWS) * PITCH;
     return ot_clear_words(plane + end / 2, (PIXELS - end) / 2, clear);
 }
@@ -145,6 +148,7 @@ static void ot_inspect(struct ot_row *r)
         data_cache_hit_invalidate(cached(COLOR + offset), OT_FILL_WIDTH * 2);
         data_cache_hit_invalidate(cached(ZBUF + offset), OT_FILL_WIDTH * 2);
     }
+
     data_cache_hit_invalidate(cached(COLOR - 32), 32);
     data_cache_hit_invalidate(cached(ZBUF - 32), 32);
     data_cache_hit_invalidate(cached(COLOR + PIXELS * 2), 32);
@@ -156,6 +160,7 @@ static void ot_inspect(struct ot_row *r)
     for (unsigned j = 0; j < 16; ++j)
         r->guards += c_guard[j] != GUARD || z_guard[j] != GUARD ||
             c[PIXELS + j] != GUARD || z[PIXELS + j] != GUARD;
+
     for (unsigned j = 0; j < MAX_ROWS; ++j) {
         const unsigned y = Y + j, left = X + j;
         struct ot_span *const s = j < r->height ? &r->span[j] : NULL;
@@ -168,6 +173,7 @@ static void ot_inspect(struct ot_row *r)
             !ot_clear_words(color_row + limit / 2, (OT_FILL_WIDTH - limit) / 2, BG * 0x10001u) ||
             !ot_clear_words(depth_row + limit / 2, (OT_FILL_WIDTH - limit) / 2, clear))
             r->flags |= BAD_RENDER;
+
         if (s) {
             s->coverage = (1u << coverage[j]) - 1;
             s->passing = r->depth == OT_PASS ? s->coverage : r->depth == OT_MIXED ?
@@ -196,6 +202,7 @@ static void ot_inspect(struct ot_row *r)
             color_hash = (color_hash ^ color) * 16777619u;
             depth_hash = (depth_hash ^ depth) * 16777619u;
         }
+
         if (s && (s->color_words != s->pass_words || s->depth_words != s->pass_words))
             r->flags |= BAD_RENDER;
     }
@@ -225,6 +232,7 @@ static void ot_capture(struct ot_row *r)
     r->sp_before = *sp_status;
     ((void (*)(struct pipe_sample *))CODE)(&WORK);
     r->sample = WORK;
+
     const bool drained = accu_rdp_wait_dp();
     r->start = dpc[DPC_START];
     r->end = dpc[DPC_END];
@@ -237,6 +245,7 @@ static void ot_capture(struct ot_row *r)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (!drained || r->start != START || r->end != end || r->current != end ||
         (r->status & DPC_IDLE) || !(r->pending & MI_DP) || (r->ack & MI_DP) || !quiet())
         r->flags |= BAD_DPC;
@@ -247,6 +256,7 @@ static void ot_capture(struct ot_row *r)
             ((r->ri_before ^ r->ri_after) & ~0x10000u) ||
         r->sp_before != r->sp_after || !(r->ri_before & r->ri_after & 0x20000))
         r->flags |= BAD_PHASE;
+
     if (s->seen != s->targets || !s->polls || s->endpoint_end != end)
         r->flags |= BAD_DPC;
     for (unsigned i = 0; i < s->seen; ++i) {
@@ -257,6 +267,7 @@ static void ot_capture(struct ot_row *r)
             (!irq && (cut->first.value > end || (cut->first.value & 7))))
             r->flags |= BAD_DPC;
     }
+
     if (!(r->flags & BAD_DPC))
         ot_inspect(r);
 }
@@ -293,6 +304,8 @@ static struct ot_interval ot_difference(struct ot_interval a, struct ot_interval
     return (struct ot_interval){a.lo - b.hi, a.hi - b.lo};
 }
 
+/* A taper changes the span length from row to row. Compare rows individually so
+ * an error at a narrow end cannot be hidden by the wider rows. */
 static void ot_compare_rows(struct accu_result *result, struct ot_interval tall, struct ot_interval short_draw,
                             struct ot_interval nop)
 {
@@ -324,6 +337,7 @@ static void ot_score(struct accu_result *result, const struct ot_packet *p)
         accu_timing_check(result, ot_difference(ot_elapsed(&p->rows[OT_COMPACT_MIXED]), nop).lo, 1, TP_LIMIT);
         return;
     }
+
     for (unsigned visit = 0; visit < 2; ++visit)
         for (unsigned mode = 0; mode < OT_MODES; ++mode)
             for (unsigned obs = 0; obs < OBSERVERS; ++obs) {
@@ -356,6 +370,7 @@ static void opaque_taper(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     const uint32_t status = C0_STATUS(), start = TICKS_READ();
+
     C0_WRITE_STATUS(status & ~1u);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof OT_PACKET);
     struct ot_packet *const p = UncachedAddr(&OT_PACKET);
@@ -381,6 +396,7 @@ static void opaque_taper(struct accu_result *result)
     p->phase = PRESS_BEAM;
     p->age = PRESS_LAUNCH;
     p->step = TP_STEP;
+
     if (!quiet()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -397,6 +413,7 @@ static void opaque_taper(struct accu_result *result)
     for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
         p->vi[i] = vi[regs[i]];
     accu_install_code(CODE, accu_thin_depth_image, TP_CODE_BYTES);
+
     for (unsigned i = 0; i < count; ++i) {
         const unsigned visit = profile ? i / OT_PER_ORDER : 0;
         const unsigned key = visit ? count - 1 - i : i;
@@ -416,6 +433,7 @@ static void opaque_taper(struct accu_result *result)
         if (row.flags & (BAD_SETUP | BAD_DPC | BAD_PHASE))
             break;
     }
+
     if (!(p->flags & (BAD_SETUP | BAD_DPC | BAD_PHASE)) &&
         (!ot_outside_plane(COLOR, BG * 0x10001u) || !ot_outside_plane(ZBUF, FAR_Z * 0x10001u)))
         p->flags |= BAD_RENDER;
@@ -425,6 +443,7 @@ done:
     p->elapsed = TICKS_READ() - start;
     C0_WRITE_STATUS(status);
     accu_probe_capture(OT_ID, p, offsetof(struct ot_packet, rows) + p->completed * sizeof(struct ot_row));
+
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         ot_score(result, p);

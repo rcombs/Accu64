@@ -61,6 +61,8 @@ static void dro_scratch_read(uint32_t words[3])
         words[i] = (DRO_SCRATCH - 1)[i];
 }
 
+/* The CPU can continue after posting the command. The first ordered read exposes
+ * any remaining wait before its result can return. */
 static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end, bool drained, unsigned phase)
 {
     const struct row *const q = &r->trial;
@@ -70,6 +72,7 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     unsigned errors = 0;
     if (!quiet(&q->before) || !quiet(&q->after) || q->before.sp != q->after.sp)
         errors |= BAD_SETUP;
+
     if (!clocks(q, phase))
         errors |= BAD_CLOCK;
     if (route & DRO_RI) {
@@ -80,6 +83,7 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     }
     if (w->held.current != end || (w->held.status & 7) != (baseline ? 0 : FREEZE))
         errors |= BAD_SNAPSHOT;
+
     if (!drained || q->terminal[1] != end || (q->terminal[2] & (DPC_BUSY | 7)) ||
             q->terminal[3] != start || q->terminal[4] != end)
         errors |= BAD_DRAIN;
@@ -146,6 +150,7 @@ static void ordered_read_drain(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     accu_on_cleanup(restore);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     const bool full = accu_test_argument() != 0;
@@ -162,6 +167,7 @@ static void ordered_read_drain(struct accu_result *result)
         .edit_pc = RFC_CODE + 4 * (rfc_rewrite - rfc_cpu),
         .freeze_pc = RFC_CODE + 4 * (rfc_freeze - rfc_cpu),
         .read_pc = RFC_CODE + 4 * (rfc_current - rfc_cpu) + 4};
+
     if (!accu_probe_quiet_ntsc_video() || bytes > RFC_CODE_BYTES) {
         p->flags = BAD_SETUP;
         goto done;
@@ -171,6 +177,7 @@ static void ordered_read_drain(struct accu_result *result)
         const unsigned cell = pass ? p->expected - i - 1 : i;
         const unsigned arm = (cell / 2) % cases;
         const bool baseline = arm >= cases - DRO_DRY_ROUTES;
+
         const unsigned route = baseline ? DRO_BASELINE + arm % 2 : arm % DRO_TRAIN_ROUTES;
         struct dro_row *const r = &p->row[p->count++];
         *r = (struct dro_row){.gap = baseline ? 0 : gaps[arm / DRO_TRAIN_ROUTES], .trial = {
@@ -184,6 +191,7 @@ static void ordered_read_drain(struct accu_result *result)
 done:
     if (p->count != p->expected)
         p->flags |= BAD_SETUP;
+
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         dro_score(result, p);

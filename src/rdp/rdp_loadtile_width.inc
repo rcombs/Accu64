@@ -137,6 +137,7 @@ static void prepare(void)
         fill(8, 12, 119, 49);
     }
     report.burst_end = bus(commands + used);
+
     if (load_after)
         load_tile();
     set_fill(blue);
@@ -153,6 +154,7 @@ static void prepare(void)
         0xf6000000u | xy(37, 4), xy(32, 2),
         0xe9000000, 0,
     };
+
     memcpy(successor, next, sizeof next);
     report.next_end = bus(successor) + sizeof next;
 
@@ -202,6 +204,7 @@ static void observe(struct window *w, uint32_t lower, uint32_t end, uint32_t dur
             if (w->kept < HISTORY)
                 w->history[w->kept++] = s;
         }
+
         if (s.end == end)
             record(&w->event[ACCEPTED_END], &s, previous);
         if (lower <= s.current && s.current <= end) {
@@ -212,6 +215,7 @@ static void observe(struct window *w, uint32_t lower, uint32_t end, uint32_t dur
             if (s.current == end)
                 record(&w->event[TERMINAL], &s, previous);
         }
+
         if (s.mi & 0x20)
             record(&w->event[RAW_DP], &s, previous);
         w->last = s;
@@ -245,6 +249,7 @@ static void pixels(unsigned index)
     p->tail = image[3 * WIDTH / 2 + 9];
     p->successor = image[3 * WIDTH / 2 + 17];
     p->outside = image[WIDTH * HEIGHT / 2 - 1];
+
     for (unsigned i = 0; i < 16; ++i) {
         p->guards += f[i] != guard;
         p->guards += f[16 + WIDTH * HEIGHT / 2 + i] != guard;
@@ -270,6 +275,8 @@ static bool quiet_ai(void)
     return true;
 }
 
+/* Verify the evidence for the requested width. A clipped or truncated load would
+ * reduce the work as well as changing the texture contents. */
 static bool valid_width_witnesses(void)
 {
     const struct window *prefix = &report.window[BEGIN], *main = &report.window[MAIN];
@@ -279,6 +286,7 @@ static bool valid_width_witnesses(void)
         return false;
     for (unsigned i = MAIN; i < WINDOWS; ++i) {
         const struct window *w = &report.window[i];
+
         const uint32_t start = i == MAIN ? report.list : report.next;
         const uint32_t end = i == MAIN ? report.list_end : report.next_end;
         if (!w->event[ACCEPTED_END].sample.hi || !w->event[TERMINAL].sample.hi ||
@@ -300,6 +308,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
@@ -356,6 +365,7 @@ static void test(struct accu_result *result)
         vi[0] = old_vi_control;
         sync_bus();
     }
+
     if (!report.failed && !valid_width_witnesses())
         report.failed = 16;
     data_cache_hit_writeback(&report, sizeof report);

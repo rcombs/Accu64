@@ -119,6 +119,8 @@ static uint32_t hash_words(uint32_t hash, const uint32_t *image, unsigned words)
     return hash;
 }
 
+/* Preserve a compact record of the surfaces around each submission. The scissor
+ * can suppress writes even when the command processor consumes the entire list. */
 static struct image_hashes hash_images(void)
 {
     const uint32_t basis = 2166136261u;
@@ -128,6 +130,7 @@ static struct image_hashes hash_images(void)
         .successor = hash_words(basis, surface[SUCCESSOR] + SKIRT, BODY),
         .guards = basis,
     };
+
     for (unsigned i = 0; i < LISTS; ++i) {
         hashes.guards = hash_words(hashes.guards, surface[i], SKIRT);
         hashes.guards = hash_words(hashes.guards, surface[i] + SKIRT + BODY, SKIRT);
@@ -158,6 +161,7 @@ static void build(unsigned list, unsigned size, unsigned ylo, unsigned yhi,
         0xf6000000 | xy(4 * x1, 4 * y1), xy(4 * x0, 4 * y0),
         0xe9000000, 0,
     };
+
     memcpy(commands[list], words, sizeof words);
     data_cache_hit_writeback(commands[list], sizeof words);
 }
@@ -186,6 +190,7 @@ static void submit(unsigned list, bool hold)
     dp[END] = end;
     sync_bus();
     run->issue_hi = TICKS_READ() - epoch;
+
     struct observation s = sample(epoch);
     run->opening = s;
 
@@ -205,6 +210,7 @@ static void submit(unsigned list, bool hold)
                 run->irq_lo = s.lo;
             }
         }
+
         if ((!hold && run->irq_hi) || s.lo >= until)
             break;
         const uint32_t next = s.hi + POLL;
@@ -258,6 +264,7 @@ static void run(unsigned variant)
     submit(TARGET, true);
     report.color_changed = changed(TARGET, surface[TARGET]);
     report.depth_changed = changed(LISTS, depth_buffer);
+
     if (variant == RGBA16)
         report.target_color_errors = check_color(TARGET, TARGET_COLOR, 8, 27, 5, 8);
     report.after_hold = hash_images();
@@ -282,6 +289,7 @@ static void fill4_scissor(struct accu_result *result, unsigned variant)
     }
     if (!accu_rdp_claim(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
@@ -294,6 +302,7 @@ static void fill4_scissor(struct accu_result *result, unsigned variant)
     report.ai_status = ai[3];
     run(variant);
     report.ready = 1;
+
     accu_probe_capture(FILL4_SCISSOR_FIRST + variant, &report,
                        report.version == 2 ? sizeof report : offsetof(__typeof__(report), target_scissor));
 
@@ -308,6 +317,7 @@ static void fill4_scissor(struct accu_result *result, unsigned variant)
         (target->irq_hi != 0) != completes || (next->irq_hi != 0) != completes ||
         (completes && (target->first_irq.status != 0x80 || (target->ack | next->ack) & FILL4_MI_DP)))
         failed |= 4;
+
     if (report.color_changed != (variant == RGBA16 ? 40 : 0) || report.depth_changed ||
         report.target_color_errors || report.successor_color_errors || report.depth_guards)
         failed |= 8;
@@ -322,6 +332,7 @@ static void fill4_scissor(struct accu_result *result, unsigned variant)
          report.after_successor.successor != (completes ? 3297028090u : 3265361777u) ||
          report.after_successor.guards != report.after_hold.guards))
         failed |= 32;
+
     accu_exact(result, failed, 0);
 }
 

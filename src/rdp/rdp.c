@@ -388,6 +388,7 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
     *mi_mode = 0x800;
     dma_barrier();
     wrap_sample(r, WRAP_FIRST_ACK, start);
+
     if (!(r->edges[WRAP_FIRST].mi & MI_DP) ||
         (r->edges[WRAP_FIRST_ACK].mi & MI_DP))
         r->failed |= 1;
@@ -429,6 +430,7 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
         } else {
             clear = hi;
         }
+
         if (hi >= WRAP_HOLD && dpc[DPC_CURRENT] == WRAP_END)
             break;
     } while (hi < TICKS_FROM_MS(10));
@@ -438,6 +440,7 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
     if (terminal->current != WRAP_END || terminal->end != WRAP_END ||
         terminal->start != pending || !(terminal->status & START_VALID))
         r->failed |= 4;
+
     if (!!r->full_hi != fullsync || !!(terminal->mi & MI_DP) != fullsync)
         r->failed |= 8;
     if (r->pixel != r->expected || pixel[1] != r->expected || pixel[2] != 0x93a193a1)
@@ -448,6 +451,7 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
     *mi_mode = 0x800;
     dma_barrier();
     wrap_sample(r, WRAP_SECOND_ACK, start);
+
     if (r->edges[WRAP_SECOND_ACK].mi & (MI_DP | 1u))
         r->failed |= 64;
 
@@ -465,6 +469,8 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
     dma_barrier();
 }
 
+/* The command cursor can wrap while SP is still active. Finish the SP side
+ * independently before relying on the final memory image. */
 static bool finish_wrap_rsp(void)
 {
     /* A CPU HALT in the delay slot can keep the loop's redirect across
@@ -534,6 +540,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_frozen_queue_emit(id, chunk, emit);
         return;
     }
+
     for (unsigned arm = 0; arm < 2; ++arm) {
         const struct wrap_run *r = &wrap_runs[arm];
         if (!r->valid)
@@ -569,6 +576,7 @@ static void status_pair(struct accu_result *result, unsigned initial, unsigned c
     dma_barrier();
     uint32_t before = dpc[DPC_STATUS] & 7;
     uint32_t current = dpc[DPC_CURRENT];
+
     uint32_t sp_before = 0, sp_after = 0;
     if (rsp_writer) {
         if (!rsp_command(command, &sp_before, &sp_after)) {
@@ -582,6 +590,7 @@ static void status_pair(struct accu_result *result, unsigned initial, unsigned c
         dpc[DPC_STATUS] = command;
     }
     dma_barrier();
+
     uint32_t after = dpc[DPC_STATUS] & 7;
     uint32_t hold = TICKS_READ();
     while ((uint32_t)(TICKS_READ() - hold) < 128) {}
@@ -592,6 +601,7 @@ static void status_pair(struct accu_result *result, unsigned initial, unsigned c
         unsigned pair = (command >> (2 * bit)) & 3;
         if (pair == 1)
             expected &= ~(1u << bit);
+
         if (pair == 2)
             expected |= 1u << bit;
     }

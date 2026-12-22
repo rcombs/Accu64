@@ -148,6 +148,7 @@ static uint32_t build_list(void)
             *next++ = 0xe7000000;
             *next++ = 0;
         }
+
         memcpy(next, triangle, sizeof triangle);
         next += DRAW_WORDS;
     }
@@ -157,6 +158,7 @@ static uint32_t build_list(void)
         buffer[i] = COMMAND_GUARD;
         list[LIST_WORDS + i] = ~COMMAND_GUARD;
     }
+
     data_cache_hit_writeback(buffer, LIST_WORDS * 4 + 32);
     fence();
     return hash_words(list, LIST_WORDS);
@@ -174,6 +176,7 @@ static unsigned inspect_cache(const struct row *r)
         (t->pre_tags[0] & tag_mask) != (((i_last >> 4) & 0xffffff00) | 0x80) ||
         (t->post_tags[0] & tag_mask) != (((i_last >> 4) & 0xffffff00) | 0x80))
         errors |= BAD_TAG;
+
     for (unsigned line = 0; line < 3; ++line) {
         const uint32_t dtag = (((d_last + 16 * line) >> 4) & 0xffffff00) | 0xc0;
         if ((t->pre_tags[line + 1] & tag_mask) != dtag || (t->post_tags[line + 1] & tag_mask) != dtag)
@@ -201,6 +204,7 @@ static unsigned inspect_timing(const struct row *r, const struct packet *p)
         t->beam_hi - t->beam_lo > 128 || t->offer_lo - t->beam_hi - PRESS_LAUNCH >= 32 ||
         t->offer_hi - t->offer_lo > 128 || t->first_open - t->offer_hi - VP_FIRST_AGE >= 32)
         errors |= BAD_PHASE;
+
     if (t->completed != VP_GROUPS || t->data_errors || !t->first_close || !t->last_close ||
         t->last_close - t->first_open >= VP_TIMEOUT || t->late_groups > VP_GROUPS)
         errors |= BAD_WORK;
@@ -210,6 +214,7 @@ static unsigned inspect_timing(const struct row *r, const struct packet *p)
         errors |= BAD_IRQ;
     for (unsigned i = 0; i < VP_CUTS; ++i) {
         const struct stamp *const s = &t->cuts[i];
+
         const uint32_t age = !i ? VP_FIRST_AGE - VP_GROUP_PERIOD :
             i < VP_GROUPS / 64 ? VP_FIRST_AGE + i * 64 * VP_GROUP_PERIOD - VP_GROUP_PERIOD / 2 :
             VP_FIRST_AGE + VP_GROUPS * VP_GROUP_PERIOD + (i - VP_GROUPS / 64) * VP_ENDPOINT_STEP;
@@ -237,6 +242,7 @@ static void inspect_render(struct row *r)
             r->touched += changed;
             r->guards += changed != covered || depth[i] != FAR_Z;
         }
+
     const volatile uint32_t *const buffer = UncachedAddr(pressure_ram(PRESS_COMMAND - 16));
     for (unsigned i = 0; i < 4; ++i)
         r->guards += buffer[i] != COMMAND_GUARD || buffer[4 + LIST_WORDS + i] != ~COMMAND_GUARD;
@@ -257,6 +263,7 @@ static void inspect_render_short(struct row *r)
     const volatile uint32_t *const buffer = UncachedAddr(pressure_ram(PRESS_COMMAND - 16));
     for (unsigned i = 0; i < 4; ++i)
         r->guards += buffer[i] != COMMAND_GUARD || buffer[4 + LIST_WORDS + i] != ~COMMAND_GUARD;
+
     if (r->guards || r->touched != PRESS_SAMPLED_DRAW || r->pixel == BG ||
         hash_words(buffer + 4, LIST_WORDS) != r->command_hash)
         r->errors |= BAD_RENDER;
@@ -272,6 +279,7 @@ static void measure(struct row *r, const struct packet *p, bool short_run)
     const uintptr_t d0 = i0 + PRESS_D_LINE;
     const bool conflict = r->mode != RESIDENT;
     r->command_hash = build_list();
+
     for (unsigned i = 0; i < 3; ++i) {
         pressure_seed_line(PRESS_CPU + PRESS_D_LINE + 16 * i);
         pressure_seed_line(PRESS_CPU + PRESS_D_LINE + PRESS_D_ALIAS + 16 * i);
@@ -284,6 +292,7 @@ static void measure(struct row *r, const struct packet *p, bool short_run)
         .sink = (uintptr_t)ACCU_SCRATCH(cache_pressure_sink),
         .dirty = r->mode == MIXED_DIRTY ? UINT32_MAX : 0,
     };
+
     memset(ACCU_SCRATCH(cache_pressure_sink), 0, 16);
     fence();
     r->sp_before = *sp_status;
@@ -311,6 +320,7 @@ static void measure(struct row *r, const struct packet *p, bool short_run)
         r->errors |= BAD_IRQ;
     if (!(r->errors & BAD_WORK))
         r->errors |= inspect_cache(r);
+
     if (!(r->errors & BAD_IRQ)) {
         if (short_run)
             inspect_render_short(r);
@@ -326,6 +336,8 @@ static struct count_band difference(struct count_band a, struct count_band b)
     return (struct count_band){a.lo - b.hi, a.hi - b.lo};
 }
 
+/* Compare pressure on either side of the vertical display edge. The draw
+ * continues across the boundary while the traffic from scanout changes. */
 static PRESSURE_CODE void score_vertical(struct accu_result *result, struct packet *p)
 {
     static const int16_t late_minus_early[MODES][2] = {
@@ -335,6 +347,7 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
     for (unsigned v = 0; v < p->count / p->arms; ++v) {
         struct count_band irq[PHASES][MODES] = {0}, delta[MODES] = {0};
         int32_t launch_lo = INT32_MIN, launch_hi = INT32_MAX;
+
         for (unsigned i = 0; i < p->arms; ++i) {
             const unsigned j = v ? p->arms - 1 - i : i;
             struct row *const r = &p->rows[v * p->arms + j];
@@ -352,6 +365,7 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
                 t->mi_edge.last_clear - t->offer_hi, t->mi_edge.first_close - t->offer_lo,
             };
         }
+
         if (launch_lo > launch_hi)
             p->errors |= BAD_PHASE;
         if (p->errors) {
@@ -364,6 +378,7 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
             delta[m] = difference(irq[LATE][m], irq[EARLY][m]);
             (void)accu_timing_overlaps(delta[m].lo, delta[m].hi, late_minus_early[m][0], late_minus_early[m][1]);
         }
+
         const struct count_band dirty = difference(delta[MIXED_DIRTY], delta[RESIDENT]);
         (void)accu_timing_overlaps(dirty.lo, dirty.hi, -3350, -2030);
         if (!short_run) {
@@ -397,6 +412,7 @@ static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run
         .early = VP_EARLY_BEAM, .late = VP_LATE_BEAM, .v_end = VP_V_END,
         .fine_groups = VP_FINE_GROUPS, .fine_lead = VP_FINE_LEAD,
     };
+
     const unsigned code_bytes = 4 * (accu_vp_image_end - accu_vp_image);
     const uint32_t sr = C0_STATUS();
     C0_WRITE_STATUS(sr & ~1u);
@@ -407,6 +423,7 @@ static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run
     p->initial_ai_status = ai[3];
     p->initial_pi = *pi;
     p->initial_si = *si;
+
     if (code_bytes > VP_CODE_BYTES || !quiet()) {
         p->errors = BAD_SETUP;
         goto done;
@@ -416,6 +433,7 @@ static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run
         goto done;
     }
     uint32_t *const texture = pressure_ram(PRESS_TEXTURE), *const scan = pressure_ram(PRESS_SCAN);
+
     for (unsigned i = 0; i < 16; ++i)
         texture[i] = 0xd687d687;
     for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
@@ -425,6 +443,7 @@ static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_vp_image, code_bytes);
     accu_install_code(pressure_ram(PRESS_CPU), accu_vp_target, 32);
     accu_install_code(pressure_ram(PRESS_CPU + PRESS_I_ALIAS), accu_vp_target, 32);
+
     if (short_run)
         pressure_prepare_surfaces(PRESS_COLOR, PRESS_DEPTH);
     for (unsigned visit = 0; visit < p->count / p->arms && !(p->errors & (BAD_SETUP | BAD_IRQ)); ++visit) {
@@ -444,6 +463,7 @@ static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run
     }
 done:
     C0_WRITE_STATUS(sr);
+
     accu_exact(result, p->errors, 0);
     if (!p->errors) {
         accu_exact(result, p->completed, p->count);
@@ -456,6 +476,7 @@ done:
                 (int32_t)(t->mi_edge.first_close - t->last_close), 1, VP_TIMEOUT);
         }
     }
+
     accu_probe_capture(short_run ? SHORT_ID : TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
 }
 

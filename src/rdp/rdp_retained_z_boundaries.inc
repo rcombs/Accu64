@@ -32,6 +32,7 @@ static struct draw_pass rzb_pass(unsigned variant)
         pass.footprint.x = rzb_left[variant == RZB_PITCH ? 0 : 3];
         pass.pitch = WIDE_PITCH;
     }
+
     if (variant >= RZB_LENGTH) {
         static const uint8_t lengths[] = {1, 2, 16};
         pass.draws = lengths[(variant - RZB_LENGTH) % 3];
@@ -78,6 +79,8 @@ static void rzb_trials(struct packet *p)
    64-Count poll per CURRENT endpoint for the observed phase variability. */
 #include "rdp_retained_z_boundary_bands.inc"
 
+/* Keep a reference at the span boundary. Crossing it can change which depth
+ * values are available for reuse by the next span. */
 static int rzb_control(unsigned variant)
 {
     if (variant < RZB_EQUAL)
@@ -88,6 +91,7 @@ static int rzb_control(unsigned variant)
         return variant == RZB_EQUAL + 3 ? RZB_EQUAL : RZB_EQUAL + 3;
     if (variant < RZB_LENGTH)
         return RZB_EQUAL + (variant == RZB_PITCH + 1 ? 3 : 0);
+
     const unsigned step = (variant - RZB_LENGTH) % 3;
     if (step == 1)
         return variant - 1;
@@ -106,6 +110,7 @@ static bool rzb_score(const struct packet *p)
     bool matched = true;
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->row[i];
+
         const unsigned form = r->treatment, place = r->place, port = r->observer;
         const struct signed_window bounds = rzb_absolute[form][place][port];
         const struct signed_window observed = elapsed(&r->sample);
@@ -116,6 +121,7 @@ static bool rzb_score(const struct packet *p)
             const struct signed_window d = rzb_delta[form][place][port];
             matched &= prior && score_delta(prior, r, d.lo, d.hi);
         }
+
         if (p->profile == FULL && port == IRQ) {
             const struct row *const prior = cells[r->visit][form][place][FETCH];
             const struct signed_window fetch = rzb_absolute[form][place][FETCH];

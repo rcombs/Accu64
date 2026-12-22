@@ -140,6 +140,7 @@ static void seed_surface(void)
         guard[i] = GUARD ^ i;
         color[PIXELS + i] = GUARD - i;
     }
+
     data_cache_hit_writeback_invalidate(guard, PIXELS * 4 + 128);
 }
 
@@ -188,6 +189,7 @@ static void verify_surface(struct row *r)
             hash = (hash ^ value) * 16777619u;
             errors += value != (inside ? FG : BG);
         }
+
     for (unsigned i = 0; i < 16; ++i)
         errors += guard[i] != (GUARD ^ i) || color[PIXELS + i] != GUARD - i;
     if (errors)
@@ -206,6 +208,7 @@ static struct read wait_draw(void)
         last = TICKS_READ();
         r.value = *tail;
         r.hi = TICKS_READ();
+
         if (r.value == FG)
             break;
     } while (r.hi - start < EPS_WAIT_LIMIT);
@@ -223,6 +226,7 @@ static uint32_t check_aperture(const struct row *r)
         (stage == FETCH ? w->gate.value < OLD + FIRST_FETCH || w->gate.value >= OLD_END :
                          w->gate.value != w->old_end))
         flags |= BAD_GATE;
+
     if ((stage == PIPE && (!(saved_status & PIPE_BUSY) || (saved_status & DMA_BUSY))) ||
         (stage == IDLE && (saved_status & (DPC_BUSY | PIPE_BUSY))))
         flags |= BAD_GATE;
@@ -232,6 +236,7 @@ static uint32_t check_aperture(const struct row *r)
         flags |= BAD_APERTURE;
     const uint32_t value = w->tap.value;
     bool valid;
+
     switch (r->probe) {
     case CURSOR:
         valid = !(value & 7) && (value == w->next_start || value == w->next_end ||
@@ -245,6 +250,7 @@ static uint32_t check_aperture(const struct row *r)
         break;
     case STATUS:
         valid = !(value & 7);
+
         if (stage == FETCH && w->age <= EARLY_APERTURE)
             valid &= (value & (START_VALID | END_VALID)) == (START_VALID | END_VALID);
         if (stage != FETCH && !arm->bytes)
@@ -267,6 +273,8 @@ static uint32_t check_aperture(const struct row *r)
     return flags | (valid ? 0 : BAD_SAMPLE);
 }
 
+/* The successor contributes no commands of its own. Watch how offering it affects
+ * the cursor while the previous draw is still outstanding. */
 static void score_row(const struct row *r)
 {
     const struct work *const w = &r->work;
@@ -298,6 +306,7 @@ static bool run_trial(struct row *r, unsigned age)
     const uint32_t last = second ? second : next;
     const uint32_t old_end = OLD_END + (t->stage == IDLE ? 8 : 0);
     put(ram(LOWER), t->bytes ? 0 : 0xe9000000u, 0);
+
     data_cache_hit_writeback_invalidate(ram(LOWER), 16);
     const uint32_t expected_command = command_hash();
     seed_surface();
@@ -309,6 +318,7 @@ static bool run_trial(struct row *r, unsigned age)
         .gate_target = t->stage == FETCH ? OLD + FIRST_FETCH : old_end, .next_start = t->start,
         .next_end = next, .second_start = second, .probe = probes[r->probe], .age = age};
     int (*const run)(struct work *) = (void *)ACCU_SCRATCH(texture_rows_code);
+
     const int failed = run(&LIVE);
     r->work = LIVE;
     r->current = dpc[DPC_CURRENT];
@@ -350,6 +360,7 @@ static bool run_trial(struct row *r, unsigned age)
     r->raw_ack = *mi_interrupt;
     r->command_hash = command_hash();
     r->raw_after_ack = *mi_interrupt;
+
     if (!got_sync || !settled || !(r->raw_sync & MI_DP) || ((r->raw_ack | r->raw_after_ack) & MI_DP))
         r->flags |= BAD_IRQ;
     if (r->command_hash != expected_command)
@@ -378,6 +389,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result))
         return;
     accu_on_cleanup(restore);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool full = accu_test_argument() == FULL;
     struct packet *const p = UncachedAddr(&REPORT);
@@ -399,6 +411,7 @@ static void test(struct accu_result *result)
     p->color = COLOR;
     p->marker = MARKER;
     p->sp_before = *sp_status;
+
     const volatile uint32_t *const ai = (void *)0xa4500000u;
     if ((p->sp_before & 13) != 1 || ai[1] || (ai[3] & 0xc0000000u) || ((*pi | *si) & 3u) ||
         !accu_probe_quiet_ntsc_video()) {
@@ -429,6 +442,7 @@ static void test(struct accu_result *result)
     p->vi_h = vi[9];
     p->vi_v = vi[10];
     p->sp_after = *sp_status;
+
     if (p->vi_control & 3u || (p->sp_after & 13) != 1 || p->count != p->expected)
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);

@@ -91,6 +91,7 @@ static void rect_stage(struct rect_run *r, unsigned arm, unsigned x, unsigned pi
         0xe9000000, 0,
     };
     _Static_assert(sizeof commands <= RECT_FRESH_WORD * 4, "disjoint COPY32 lists");
+
     memcpy(accu_copy_commands, commands, sizeof commands);
     memcpy(accu_copy_commands + RECT_FRESH_WORD, fresh, sizeof fresh);
     data_cache_hit_writeback(accu_copy_commands, sizeof commands);
@@ -113,6 +114,7 @@ static bool rect_submit(struct rect_run *r, unsigned phase, uint32_t base, uint3
         rect_sample(&r->fresh_start, start);
     }
     dpc[DPC_END] = end;
+
     uint32_t last_clear = 0;
     for (;;) {
         uint32_t before = TICKS_READ() - start;
@@ -125,6 +127,7 @@ static bool rect_submit(struct rect_run *r, unsigned phase, uint32_t base, uint3
             break;
         last_clear = before;
     }
+
     struct rect_edge *e = &r->complete[phase];
     rect_sample(e, start);
     for (unsigned i = 0; i < 4; ++i)
@@ -149,6 +152,7 @@ static bool rect_measure(struct rect_run *r, unsigned pattern, unsigned x, unsig
         r->failed = 1;
         return false;
     }
+
     for (unsigned i = 0; i < RECT_SAMPLE; ++i)
         if (r->words[0][i] != RECT_PREFILL)
             r->failed |= 2;
@@ -162,6 +166,7 @@ static bool rect_measure(struct rect_run *r, unsigned pattern, unsigned x, unsig
             r->failed |= 4;
     if (!complete || (r->after_ack[1].status & DPC_BUSY))
         r->failed |= 8;
+
     if (r->markers[1][0] != RECT_PRIME || r->markers[1][1] != RECT_TAIL ||
         r->markers[1][2] != RECT_PREFILL || r->markers[1][3] != RECT_PREFILL)
         r->failed |= 16;
@@ -203,6 +208,7 @@ static void rect_run_case(struct accu_result *result, unsigned arm)
     rect_measure(r, arm, arm * 2, RECT_PIXELS, true);
     if (r->complete[1].tick && !rect_copy32_data(r->words[1], arm ? 0x3c : 0x03, arm != 0))
         r->failed |= 4;
+
     accu_exact(result, r->failed, 0);
 }
 
@@ -249,6 +255,7 @@ static bool rect_seed_tmem(void)
         0xf4000000, (7u << 24) | ((SEED_COLS - 1) * 4 << 12) | (SEED_ROWS - 1) * 4,
         0xe9000000, 0,
     };
+
     memcpy(accu_copy_commands, commands, sizeof commands);
     data_cache_hit_writeback(accu_copy_commands, sizeof commands);
     const uint32_t start = address(accu_copy_commands), end = start + sizeof commands;
@@ -283,6 +290,8 @@ static bool footprint_data(const struct footprint_trial *row, unsigned length_sl
     return true;
 }
 
+/* Check the exact set of pixels written by the copy. Changing the rectangle
+ * offset can move its ends across a transfer boundary. */
 static void rect_footprint(struct accu_result *result, bool rgba32)
 {
     struct footprint_report *const report = (void *)ACCU_SCRATCH(probe_packet);
@@ -294,6 +303,7 @@ static void rect_footprint(struct accu_result *result, bool rgba32)
     report->total = FOOTPRINT_TRIALS;
     report->format = rgba32 ? 32 : 16;
     report->width = RECT_WIDTH;
+
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -309,6 +319,7 @@ static void rect_footprint(struct accu_result *result, bool rgba32)
     report->pi = io_read(0x04600010);
     report->si = io_read(0x04800018);
     report->mi = *mi_interrupt;
+
     if (!quiet || (report->vi_control & 3) || report->vi_h_start ||
         (report->sp & 0xd) != 1 || (report->ai & 0xc0000000u) ||
         (report->pi & 3) || (report->si & 3) || (report->mi & MI_DP)) {
@@ -337,6 +348,7 @@ static void rect_footprint(struct accu_result *result, bool rgba32)
                 break;
         }
     }
+
     data_cache_hit_writeback(report, sizeof *report);
     accu_probe_capture(RDP_COPY_RECT_LAST, report, sizeof *report);
     accu_exact(result, report->flags, 0);
@@ -366,6 +378,7 @@ void accu_rdp_copy_rect_emit(unsigned id, struct text_chunk *chunk,
         return;
     emit(chunk, "ACCU64/1 COPYRECT %u %u %06x %06x %06x %06x %06x %06x %06x %02x\n",
          id, r->x, r->source, r->color, r->base, r->prime_end, r->end, r->fresh, r->fresh_end, r->failed);
+
     for (unsigned phase = 0; phase < RECT_PHASES; ++phase) {
         if (!r->complete[phase].tick)
             continue;
@@ -375,6 +388,7 @@ void accu_rdp_copy_rect_emit(unsigned id, struct text_chunk *chunk,
              e->status, e->mi, ack->tick, ack->status, ack->mi);
         emit(chunk, "ACCU64/1 COPYRECTMARK %u %u %08x %08x %08x %08x\n", id, phase,
              r->markers[phase][0], r->markers[phase][1], r->markers[phase][2], r->markers[phase][3]);
+
         for (unsigned i = 0; i < RECT_SAMPLE; i += 6)
             emit(chunk, "ACCU64/1 COPYRECTDATA %u %u %u %08x %08x %08x %08x %08x %08x\n",
                  id, phase, i, r->words[phase][i], r->words[phase][i+1], r->words[phase][i+2],

@@ -158,6 +158,7 @@ OWNER_END_CODE static bool end_offer_stage(struct end_run *r, unsigned stage, ui
     end_sample(r->epoch, &o->before);
     if (!final)
         end_irq_sample(&r->old_dp, &o->before, &r->old_state);
+
     if (o->before.current != predecessor || o->before.end != predecessor ||
         (!first && o->before.start != r->next_start) || (final && end_pending(&o->before)))
         r->failed |= REGISTER_STATE;
@@ -180,6 +181,7 @@ OWNER_END_CODE static bool end_offer_stage(struct end_run *r, unsigned stage, ui
             end_irq_sample(&r->new_dp, sample, &r->new_state);
         else
             end_irq_sample(&r->old_dp, sample, &r->old_state);
+
         if (!o->fetched.hi) {
             if (sample->current == o->target)
                 o->fetched.hi = sample->count.hi;
@@ -218,6 +220,7 @@ OWNER_END_CODE static bool end_observe(struct end_run *r)
                !end_offer_stage(r, END_PAYLOAD, END_PAYLOAD_BYTES, r->next_start + END_EXTEND_BYTES, false)) {
         return false;
     }
+
     if (!end_wait_old(r, true) || !end_ack(r, &r->old_ack, &r->after_old_ack))
         return false;
     if (r->after_old_ack.current != r->next_start + END_PAYLOAD_BYTES)
@@ -236,6 +239,8 @@ OWNER_END_CODE static bool end_observe(struct end_run *r)
            !(r->after_new_ack.status & (DPC_BUSY | FREEZE));
 }
 
+/* Inspect the output before inferring ownership from terminal register state. The
+ * draw leaves evidence of which command range executed. */
 OWNER_END_CODE static void end_read_pixels(struct end_run *r)
 {
     const volatile uint32_t *const marker = owner_marker();
@@ -248,6 +253,7 @@ OWNER_END_CODE static void end_read_pixels(struct end_run *r)
     r->marker[3] = marker[23];
     r->marker[4] = marker[24];
     r->marker[5] = marker[31];
+
     for (unsigned i = 0; i < END_MARKER_WORDS; ++i)
         r->bad_pixels += marker[i] != (i < 16 ? OWNER_PAINT : i < 24 ? END_PAINT_MIDDLE : END_PAINT_LAST);
     r->guards[0] = marker[-1];
@@ -259,6 +265,7 @@ OWNER_END_CODE static void end_read_pixels(struct end_run *r)
     if (r->guards[0] != OWNER_SENTINEL || r->guards[1] != OWNER_SENTINEL ||
         r->guards[2] != guard || r->guards[3] != guard)
         r->failed |= GUARDS;
+
     if (end_hash(UncachedAddr(area(END_COMMANDS)), END_SYNC_BYTES / 4) != r->next_commands ||
         end_hash(UncachedAddr(area(COMMANDS)), (r->old_end - r->old_start) / 4) != r->old_commands)
         r->failed |= GUARDS;
@@ -285,6 +292,7 @@ OWNER_END_CODE static bool end_trial(struct end_run *r, bool reverse, size_t cod
     r->vi_control = vi[0];
     r->horizontal = vi[9];
     r->vertical = vi[10];
+
     for (size_t i = 0; i < code_bytes; i += 32)
         __asm__ volatile("cache 0x14,0(%0)" :: "r"(end_report.sample_pc + i) : "memory");
     if (!short_row_wait_line(ROW_PHASE - 2) || !short_row_wait_line(ROW_PHASE)) {
@@ -296,6 +304,7 @@ OWNER_END_CODE static bool end_trial(struct end_run *r, bool reverse, size_t cod
     inflight = true;
     r->epoch = TICKS_READ();
     r->beam = vi[4];
+
     if ((r->beam & 0x3fe) != ROW_PHASE)
         r->failed |= SETUP;
     for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
@@ -305,6 +314,7 @@ OWNER_END_CODE static bool end_trial(struct end_run *r, bool reverse, size_t cod
         };
         offer_end(&o, r->epoch);
         r->old_offers[i] = o.write;
+
         if (o.write.lo - o.target > FETCH_MATCH_SLACK)
             r->failed |= SCHEDULE;
         if (o.after.end != o.end || (o.after.status & FREEZE) ||
@@ -318,6 +328,7 @@ OWNER_END_CODE static bool end_trial(struct end_run *r, bool reverse, size_t cod
     else
         inflight = false;
     end_read_pixels(r);
+
     if (r->old_color != 0x438d4965 || r->old_depth != 0x16f0eec5)
         r->failed |= DRAW;
     return complete;
@@ -337,6 +348,7 @@ OWNER_END_CODE static void terminal_owner_profile(struct accu_result *result)
         fifo_profile(result);
         return;
     }
+
     if (profile != ACCU_RDP_OWNER_END_SCOPE && profile != ACCU_RDP_OWNER_PAINT_SCOPE) {
         /* Keep the established cold runner as its own linked entry. */
         void (*legacy)(struct accu_result *) = terminal_owner;
@@ -359,6 +371,7 @@ OWNER_END_CODE static void terminal_owner_profile(struct accu_result *result)
     end_report.sample_pc = (uintptr_t)ACCU_SCRATCH(rdp_owner_end_code);
     end_report.write_pc = end_report.sample_pc + 4 * (accu_owner_end_write - accu_owner_end_sample);
     const size_t bytes = 4 * (accu_owner_end_program_end - accu_owner_end_sample);
+
     if (bytes > ACCU_rdp_owner_end_code_BYTES || !idle(result) || !prepare(result)) {
         end_report.flags = SETUP;
         goto export;
@@ -369,6 +382,7 @@ OWNER_END_CODE static void terminal_owner_profile(struct accu_result *result)
     accu_install_code(ACCU_SCRATCH(rdp_owner_end_code), accu_owner_end_sample, bytes);
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
+
     for (unsigned visit = 0; visit < FETCH_COHORTS; ++visit) {
         const bool visible = visit >= FETCH_VISITS, reverse = visit & 1;
         if (!reverse && !short_row_video(video.scanout, visible)) {
@@ -389,6 +403,7 @@ OWNER_END_CODE static void terminal_owner_profile(struct accu_result *result)
     }
 export:
     data_cache_hit_writeback(&end_report, sizeof end_report);
+
     accu_probe_capture(RDP_TERMINAL_OWNER_ID, &end_report, sizeof end_report);
     if (result->kind != ACCU_SKIPPED)
         accu_exact(result, end_report.flags, 0);

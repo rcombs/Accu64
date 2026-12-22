@@ -186,6 +186,8 @@ static unsigned validate_sample(const struct dcr_row *row)
     }
 }
 
+/* Reading CURRENT should observe progress without modifying the command data.
+ * Check the payload after the timed reads. */
 static bool payload_unchanged(bool dma)
 {
     const unsigned words = DCR_SP_BYTES / 4;
@@ -208,6 +210,7 @@ static unsigned measure(struct dcr_row *row)
     const bool rsp = key->group == RSP_SWEEP;
     const bool dma = active(key->state);
     const bool offer = mapped(key->state);
+
     uint32_t *const code = (uint32_t *)ACCU_SCRATCH(dcr_code);
     accu_install_code((void *)code, accu_dcr_cpu, 4 * (accu_dcr_cpu_end - accu_dcr_cpu));
     if (key->tap == DCR_DRY) {
@@ -223,6 +226,7 @@ static unsigned measure(struct dcr_row *row)
     typedef void (*runner)(const struct dcr_plan *, struct dcr_clock *, const void *);
     ((runner)(uintptr_t)code)(&work.plan, &work.clock, (const void *)code);
     row->clock = work.clock;
+
     const struct dcr_clock *const clk = &row->clock;
     unsigned flags = 0;
     if (clk->release_open - clk->release_early < 2 || clk->release_open - clk->release_early > 3 ||
@@ -263,6 +267,7 @@ static unsigned measure(struct dcr_row *row)
     dma_barrier();
     row->ack = *mi_interrupt;
     row->ri_after = reg(DCR_RI_REFRESH);
+
     if (row->ack & (MI_SP | MI_DP))
         flags |= BAD_ACK;
     return flags | validate_sample(row);
@@ -294,6 +299,7 @@ static void dpc_current_response(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const size_t bytes = sizeof report + ROWS * sizeof(struct dcr_row);
+
     memset(&report, 0, bytes);
     report.magic = DCR_MAGIC;
     report.version = 1;
@@ -306,6 +312,7 @@ static void dpc_current_response(struct accu_result *result)
     report.source = PhysicalAddr(ACCU_SCRATCH(dcr_source));
     report.command = PhysicalAddr(ACCU_SCRATCH(dcr_commands));
     report.end = report.command + ACCU_dcr_commands_BYTES;
+
     if (!accu_probe_quiet_ntsc_video()) {
         report.flags = BAD_SETUP;
         goto finish;
@@ -318,6 +325,7 @@ static void dpc_current_response(struct accu_result *result)
         report.flags = BAD_SETUP;
         goto finish;
     }
+
     volatile uint32_t *const commands = UncachedAddr(ACCU_SCRATCH(dcr_commands));
     volatile uint32_t *const source = UncachedAddr(ACCU_SCRATCH(dcr_source));
     for (unsigned i = 0; i < DCR_SP_BYTES / 4; ++i)
@@ -340,6 +348,7 @@ static void dpc_current_response(struct accu_result *result)
                 goto finish;
         }
     }
+
     for (unsigned i = 0; i <= DCR_SP_BYTES / 4; ++i)
         if (source[i] != (i == DCR_SP_BYTES / 4 ? GUARD : seed(i)))
             report.flags |= BAD_DATA;

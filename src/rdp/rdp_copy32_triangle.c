@@ -43,6 +43,7 @@ static void sample(struct copy32_sample *s, uint32_t epoch)
     s->mi = *mi_interrupt;
     s->first = marker[0];
     s->last = marker[2];
+
     for (unsigned y = 0; y < HEIGHT; ++y) {
         for (unsigned x = 0; x < WIDTH; ++x) {
             const uint32_t pixel = color[y * WIDTH + x];
@@ -55,6 +56,7 @@ static void sample(struct copy32_sample *s, uint32_t epoch)
             }
         }
     }
+
     for (unsigned i = 0; i < GUARD; ++i) {
         s->guards += color[(int)i - GUARD] != PREFILL;
         s->guards += color[WIDTH * HEIGHT + i] != PREFILL;
@@ -70,6 +72,7 @@ static void stage(struct copy32_run *r, unsigned arm)
     for (unsigned i = 0; i < sizeof texture / sizeof *texture; ++i)
         texture[i] = 0x79a3cd1fu ^ (i * 0x02000600u);
     data_cache_hit_writeback_invalidate(frame, sizeof frame);
+
     data_cache_hit_writeback_invalidate(marks, sizeof marks);
     data_cache_hit_writeback(texture, sizeof texture);
 
@@ -111,6 +114,7 @@ static void stage(struct copy32_run *r, unsigned arm)
            TAIL = DRAW + sizeof triangle, END = TAIL + sizeof tail };
     _Static_assert(END <= sizeof words, "COPY32 command capacity");
     char *bytes = (char *)words;
+
     memcpy(bytes, primer, sizeof primer);
     memcpy(bytes + LIST, setup, sizeof setup);
     memcpy(bytes + DRAW, triangle, sizeof triangle);
@@ -132,6 +136,7 @@ static bool run_arm(struct copy32_run *r, unsigned arm)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack_mi = *mi_interrupt;
+
     if (!primed || r->primer.current != r->list || r->primer.first != FIRST_MARK ||
         r->primer.last != PREFILL || (r->ack_mi & MI_DP)) {
         r->failed = BAD_PRIME;
@@ -174,6 +179,7 @@ static bool run_arm(struct copy32_run *r, unsigned arm)
             r->failed |= BAD_STATUS;
         if (!!r->dp_hi == stalls || !!(s->mi & MI_DP) == stalls)
             r->failed |= BAD_IRQ;
+
         if (s->first != FIRST_MARK || s->last != (stalls ? PREFILL : LAST_MARK))
             r->failed |= BAD_MARKER;
         const unsigned changed = s->changed[0] + s->changed[1];
@@ -187,6 +193,8 @@ static bool run_arm(struct copy32_run *r, unsigned arm)
     return r->dp_hi && r->sample[0].current == r->end && !(r->sample[0].status & DPC_BUSY);
 }
 
+/* A triangle with no coverage still has to be decoded. Compare it with a covered
+ * triangle to isolate what changes when the copy reaches pixels. */
 void accu_rdp_copy32_empty(struct accu_result *result)
 {
     memset(runs, 0, (EMPTY + 1) * sizeof *runs);
@@ -235,6 +243,7 @@ void accu_rdp_copy32_emit(unsigned id, struct text_chunk *chunk, rdp_text_line e
              id, arm, r->failed, r->base, r->list, r->end, r->scissor, r->mode, r->ack_mi,
              r->fetch_lo, r->fetch_hi, r->dp_lo, r->dp_hi);
         emit_sample(id, arm, 0, &r->primer, chunk, emit);
+
         for (unsigned i = 0; i < 2; ++i)
             emit_sample(id, arm, i + 1, &r->sample[i], chunk, emit);
     }
