@@ -14,11 +14,18 @@
 #define PDF_PRIME_POST  0xa03ba580
 #define PDF_STORED      0x78c26435
 #define PDF_DIRTY       0xbd35984a
+#define PDF_TURN_FAR    0x803bc800
+#define PDF_TURN_FAR_PRIME 0xa03bd900
+#define PDF_TURN_ROW_PRIME 0xa0222900
+#define PDF_TURN_WORD   0x17c99b25
 
 #define PDF_PAIR_MASK   3
 #define PDF_FINAL_COLD  4
 #define PDF_VICTIM_DIRTY 8
 #define PDF_VICTIM_CLEAN 16
+#define PDF_TURN_REMOTE 32
+#define PDF_TURN_VICTIM_ROW 64
+#define PDF_TURN_WRITE  128
 #define PDF_GAP_MAX     32
 
 #define PDF_ORIGIN       0

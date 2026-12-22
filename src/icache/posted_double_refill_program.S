@@ -9,8 +9,12 @@
     .balign 32
     .globl pdf_posted_pair, pdf_first
 
-    .macro pdf_tag kind, address, offset
+    .macro pdf_tag kind, address, offset, selected=0
+    .if \selected
+    move    $t9,$s6
+    .else
     li      $t9,\address
+    .endif
     cache   \kind,0($t9)
     nop
     nop
@@ -19,14 +23,14 @@
     sw      $t0,\offset($s0)
     .endm
 
-    .macro pdf_tags offset
+    .macro pdf_tags offset, turn=0
     pdf_tag 0x04, PDF_FIRST,    \offset
     pdf_tag 0x04, PDF_FIRST+32, \offset+4
-    pdf_tag 0x04, PDF_FINAL,    \offset+8
+    pdf_tag 0x04, PDF_FINAL,    \offset+8, \turn
     pdf_tag 0x05, PDF_DEMAND,   \offset+12
     .endm
 
-    .macro pdf_program name, spacing=0
+    .macro pdf_program name, spacing=0, turn=0
     .balign 32
     .globl \name\()_runner, \name\()_runner_end, \name\()_store_slots
     .globl \name\()_final, \name\()_destination_count, \name\()_open
@@ -38,6 +42,9 @@
     sd      $s3,24($sp)
     sd      $s4,32($sp)
     sd      $s5,40($sp)
+    .if \turn
+    sd      $s6,56($sp)
+    .endif
     mfc0    $t0,$28
     mfc0    $t1,$29
     sw      $t0,48($sp)
@@ -57,7 +64,7 @@
      nop
 
     li      $t9,PDF_DEMAND
-    .if \spacing
+    .if \spacing || \turn
     /* A load establishes a clean victim, a store makes it dirty
        (VR4300 UM §11.5.1). The row primers follow both preparations. */
     andi    $t0,$s1,PDF_VICTIM_CLEAN
@@ -72,7 +79,7 @@
     li      $t0,PDF_DIRTY
     b       3f
      sw     $t0,0($t9)
-    .if \spacing
+    .if \spacing || \turn
 .Lclean\@:
     li      $t9,PDF_VICTIM
     .endif
@@ -89,13 +96,24 @@
     bnez    $t0,5f
      nop
     cache   0x10,32($t9)
-5:  li      $t9,PDF_FINAL
+5:
+    .if \turn
+    li      $s6,PDF_FINAL
+    andi    $t0,$s1,PDF_TURN_REMOTE
+    beqz    $t0,.Lfinal\@
+     nop
+    li      $s6,PDF_TURN_FAR
+.Lfinal\@:
+    move    $t9,$s6
+    .else
+    li      $t9,PDF_FINAL
+    .endif
     cache   0x14,0($t9)
     andi    $t0,$s1,PDF_FINAL_COLD
     beqz    $t0,6f
      nop
     cache   0x10,0($t9)
-6:  pdf_tags PDF_PRE_TAGS
+6:  pdf_tags PDF_PRE_TAGS, \turn
 
     /* No refresh writes. The entire measured aperture must remain
        before the next BANK transition in the stopped 2047 geometry. */
@@ -106,12 +124,37 @@
      addu   $s2,$s2,$t7
     sw      $s2,PDF_GATE($s0)
     sync
+    .if \turn
+    li      $t9,PDF_PRIME_FIRST
+    lw      $k0,0($t9)
+    li      $t9,PDF_TURN_FAR_PRIME
+    lw      $k1,0($t9)
+    li      $t9,PDF_PRIME_FINAL
+    andi    $t0,$s1,PDF_TURN_VICTIM_ROW
+    beqz    $t0,.Lprime\@
+     nop
+    li      $t9,PDF_TURN_ROW_PRIME
+.Lprime\@:
+    /* Change only the last access in the victim region. None of
+       these uncached accesses targets the victim's payload. */
+    andi    $t0,$s1,PDF_TURN_WRITE
+    beqz    $t0,.Lread_prime\@
+     nop
+    li      $v0,PDF_TURN_WORD
+    b       .Lprime_done\@
+     sw     $v0,0($t9)
+.Lread_prime\@:
+    lw      $v0,0($t9)
+.Lprime_done\@:
+    sync
+    .else
     li      $t9,PDF_PRIME_POST
     lw      $k0,0($t9)
     li      $t9,PDF_PRIME_FIRST
     lw      $k1,0($t9)
     li      $t9,PDF_PRIME_FINAL
     lw      $v0,0($t9)
+    .endif
 
     li      $a1,PDF_SINK|0x20000000
     li      $t8,PDF_STORED
@@ -173,7 +216,7 @@
     lui     $t1,0xa470
     lw      $t0,16($t1)
     sw      $t0,PDF_RI_CLOSE($s0)
-    pdf_tags PDF_POST_TAGS
+    pdf_tags PDF_POST_TAGS, \turn
     li      $t9,PDF_DEMAND|0x20000000
     lw      $t0,0($t9)
     sw      $t0,PDF_BACKING($s0)
@@ -196,6 +239,9 @@
     ld      $s3,24($sp)
     ld      $s4,32($sp)
     ld      $s5,40($sp)
+    .if \turn
+    ld      $s6,56($sp)
+    .endif
     jr      $ra
      addiu  $sp,$sp,64
 
@@ -216,6 +262,7 @@
 
     pdf_program pdf
     pdf_program pdf_gap, PDF_GAP_MAX
+    pdf_program pdf_turn, 0, 1
 
 pdf_first:
     .org pdf_first+24

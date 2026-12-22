@@ -12,6 +12,7 @@ HEADER = Struct(">29I")
 ROW = Struct(">37I")
 GAP_PCS = Struct(">2I")
 GAP_ROW = Struct(">38I")
+TURN_PCS = Struct(">5I")
 PAIR = ("warm", "cold", "warm_follower")
 STATES = ("hit", "dirty", "clean")
 GAPS = (0, 4, 8, 12, 16, 24, 32)
@@ -28,15 +29,16 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, runner, slots, first, follower,
      destination, stamp, demand, victim, sink, prime_post, prime_first, prime_final, initial_ri,
      final_ri, control, hstart, vstart, hsync, vsync, leap, origin, ticks) = HEADER.unpack_from(raw)
-    if magic != 0x50444631 or version not in (1, 2, 3) or stride != (GAP_ROW if version == 3 else ROW).size:
+    if magic != 0x50444631 or version not in (1, 2, 3, 4) or stride != (GAP_ROW if version >= 3 else ROW).size:
         raise ValueError("Invalid PDF1 header")
     phases = range(6) if argument and version >= 2 else (0, 3)
-    leads = (384, 1024) if argument else (384,)
+    leads = (384, 1024) if argument not in (0, 7) else (384,)
     expected_legacy = 2 * len(leads) * len(phases) * 24 if argument in (0, 1, 2) else 0
     offset = HEADER.size
     pcs = dict(runner=runner, slots=slots, first=first, follower=follower, destination=destination, stamp=stamp)
     expected_gap = 0
-    if version == 3:
+    expected_turn = 0
+    if version >= 3:
         if len(raw) < offset + GAP_PCS.size:
             raise ValueError("Truncated PDF1 gap PCs")
         gap_open, gap_slots = GAP_PCS.unpack_from(raw, offset)
@@ -45,32 +47,50 @@ def decode(raw):
         offset += GAP_PCS.size
         if argument in (0, 3, 4):
             expected_gap = 2 * len(leads) * 6 * len(STATES) * (1 + 2 * len(GAPS))
-    if argument not in ((0, 1, 2, 3, 4) if version == 3 else (0, 1, 2)) or expected != expected_legacy + expected_gap:
+    if version == 4:
+        if len(raw) < offset + TURN_PCS.size:
+            raise ValueError("Truncated PDF1 turn PCs")
+        turn_open, turn_slots, far, far_prime, row_prime = TURN_PCS.unpack_from(raw, offset)
+        offset += TURN_PCS.size
+        pcs.update(turn_open=turn_open, turn_slots=turn_slots, turn_jump=turn_slots + 20,
+                   turn_far=far, turn_far_stamp=far + 4)
+        if argument in (0, 5, 6, 7):
+            expected_turn = 2 * len(leads) * len(phases) * 2 * 3 * 2 * len(STATES) * (2 if argument == 7 else 1)
+    if argument not in range(3 if version < 3 else 5 if version == 3 else 8) or expected != (
+        expected_legacy + expected_gap + expected_turn
+    ):
         raise ValueError("Invalid PDF1 selection")
     if count > expected or len(raw) != offset + count * stride:
         raise ValueError("Invalid PDF1 packet size")
     rows = []
     keys = set()
-    row_format = GAP_ROW if version == 3 else ROW
+    row_format = GAP_ROW if version >= 3 else ROW
     for index, words in enumerate(row_format.iter_unpack(raw[offset:])):
         (visit, lead, phase, pair, cold, state, posted, failed, cycles, ri_before, start,
          *fields) = words[:37]
-        sweep = index >= expected_legacy
-        gap = words[37] if version == 3 else 0
+        sweep = expected_legacy <= index < expected_legacy + expected_gap
+        turn = index >= expected_legacy + expected_gap
+        detail = words[37] if version >= 3 else 0
         if visit > 1 or lead not in leads:
             raise ValueError("Invalid PDF1 visit metadata")
         if sweep:
             if (phase >= 6 or pair != len(PAIR) or cold or state >= len(STATES) or posted > 2
-                    or gap not in GAPS or (not posted and gap)):
+                    or detail not in GAPS or (not posted and detail)):
                 raise ValueError("Invalid PDF1 gap arm")
             posts = posted
             kind = "hot_gap"
+        elif turn:
+            if (phase not in phases or pair != len(PAIR) + 1 or cold > 1 or state >= len(STATES)
+                    or posted or detail >= (12 if argument == 7 else 6)):
+                raise ValueError("Invalid PDF1 victim turn arm")
+            posts = 0
+            kind = "victim_turn"
         else:
-            if phase not in phases or pair >= len(PAIR) or max(cold, state, posted) > 1 or gap:
+            if phase not in phases or pair >= len(PAIR) or max(cold, state, posted) > 1 or detail:
                 raise ValueError("Invalid PDF1 original arm")
             posts = 2 * posted
             kind = PAIR[pair]
-        key = visit, lead, phase, pair, cold, state, posted, gap
+        key = visit, lead, phase, pair, cold, state, posted, detail
         if key in keys:
             raise ValueError("Duplicate PDF1 visit")
         keys.add(key)
@@ -91,8 +111,17 @@ def decode(raw):
                          ri=[ri_before, ri_close], tags=[pre, post], primes=primers,
                          marker=marker, backing=[old_demand, old_victim], done=done)
         if sweep:
-            last = gap_slots + 4 - 4 * gap
-            row.update(gap=gap, store_pcs=list(range(last - 4 * (posts - 1), last + 1, 4)) if posts else [])
+            last = gap_slots + 4 - 4 * detail
+            row.update(gap=detail, store_pcs=list(range(last - 4 * (posts - 1), last + 1, 4)) if posts else [])
+        if turn:
+            delayed, placement = divmod(detail, 6)
+            remote, prime = divmod(placement, 3)
+            alu = 6 * delayed
+            row.update(victim_prime=("victim_read", "other_read", "other_write")[prime],
+                       follower_alu=alu, follower_count_pc=follower + 4 * (1 + alu),
+                       victim_prime_addr=row_prime if prime == 0 else prime_final,
+                       final_region="separate" if remote else "victim",
+                       final_pc=far if remote else destination, far_prime_addr=far_prime)
         rows.append(row)
     return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count, expected=expected,
                 flags=flags, origin=origin, ticks=ticks, ri=[initial_ri, final_ri],
@@ -126,7 +155,7 @@ def compare(kind, stratum, rows):
 def contrasts(report):
     cohorts = {}
     for r in report["rows"]:
-        if r["flags"] or r["pair"] == "hot_gap":
+        if r["flags"] or r["pair"] not in PAIR:
             continue
         cohort = cohorts.setdefault((r["visit"], r["lead"], r["phase"]), {})
         cohort[r["pair"], r["final_cold"], r["dirty"], r["posted"]] = r
@@ -170,6 +199,25 @@ def gap_contrasts(report):
                     yield item
 
 
+def turn_contrasts(report):
+    cohorts = {}
+    for r in report["rows"]:
+        if not r["flags"] and r["pair"] == "victim_turn":
+            key = r["visit"], r["lead"], r["phase"], r["victim_prime"], r["final_region"], r["follower_alu"]
+            cohorts.setdefault(key, {})[r["cache_state"], r["final_cold"]] = r
+    for (visit, lead, phase, prime, region, alu), cohort in sorted(cohorts.items()):
+        for control, target in (("hit", "clean"), ("clean", "dirty")):
+            keys = [(control, False), (control, True), (target, False), (target, True)]
+            if all(k in cohort for k in keys):
+                rows = [cohort[k] for k in keys]
+                item = compare("victim_turn", dict(visit=visit, lead=lead, phase=phase, prime=prime,
+                                                   region=region, alu=alu, control=control, target=target), rows)
+                for field in ("cycles", "slot_count", "destination_after_slot"):
+                    a, b, c, d = item[field]["absolute"]
+                    item[field].update(hot_target_minus_control=c - a, cold_target_minus_control=d - b)
+                yield item
+
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -178,7 +226,7 @@ def main():
     args = parser.parse_args()
     try:
         report = decode(args.packet.read_bytes())
-        report["contrasts"] = list(contrasts(report)) + list(gap_contrasts(report))
+        report["contrasts"] = list(contrasts(report)) + list(gap_contrasts(report)) + list(turn_contrasts(report))
         if args.check:
             check(report)
     except (OSError, ValueError) as error:
