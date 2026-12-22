@@ -10,7 +10,7 @@ RDRAM, or the cartridge.
 
 | ID | Access | Check or observation |
 |---|---|---|
-| 1240 | Write `DPC_CLOCK` | After FullSync, each store uses a tag far from the live 24-bit count. The counter must advance at most as far as a much longer no-write control. |
+| 1240 | Write `DPC_CLOCK` | With the command cursor parked by the guarded FullSync, each store uses a tag far from the live 24-bit count. The counter must advance within the CPU Count bracket for that read/write/read sequence, rounded up to RCP cycles. |
 | 1241 | Write complementary words to `MI_VERSION`, `SP_DMA_FULL`, and `SP_DMA_BUSY` | The SP must be halted with DMA idle. Each readback and SP status must stay unchanged. |
 | 1242 | Read SI offset `0x08`, three write-only AI register addresses, and the first word past PIF RAM | Read each target immediately after loading each of two complementary words from installed RAM. Score zero for each target sample. Repeat with an installed-RAM control. |
 | 1243 | Write the unused RCP block at `0xA4900020` | Require a synchronized store to complete and leave the installed-RAM sentinel intact. |
