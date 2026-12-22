@@ -1,5 +1,5 @@
 import unittest
-from tools.generate_rdp_coordinates import coordinate,address,blend,texel,transforms,filters,render,OUTPUT
+from tools.generate_rdp_coordinates import coordinate,address,blend,texel,transforms,filters,filter_edges,render,OUTPUT
 
 
 class TextureCoordinateReference(unittest.TestCase):
@@ -30,8 +30,18 @@ class TextureCoordinateReference(unittest.TestCase):
     def test_workload_coverage_and_reproduction(self):
         self.assertEqual(len(transforms()),177)
         self.assertEqual(len(filters()),162)
+        self.assertEqual(len(filter_edges()),144)
         for pattern in (0,1):
             self.assertEqual(len({texel(x,y,pattern) for x in range(8) for y in range(8)}),64)
         for axis in ("s","t"):
             self.assertEqual({c[axis+"shift"] for c in transforms() if c["kind"]==3},set(range(16)))
+        for c in transforms()+filters()+filter_edges():
+            for x in range(8):
+                for y in range(2):
+                    for axis,step in (("s",x),("t",y)):
+                        value=c[axis]+((step*c["dsdx" if axis=="s" else "dtdy"])>>5)
+                        value=coordinate(value,c[axis+"l"],c[axis+"h"],c[axis+"shift"],
+                                         c[axis+"clamp"],c[axis+"mask"])>>5
+                        value=address(value,c[axis+"mask"],c[axis+"mirror"])
+                        self.assertTrue(0<=value<8,(c,axis,value))
         self.assertEqual(OUTPUT.read_text(),render())
