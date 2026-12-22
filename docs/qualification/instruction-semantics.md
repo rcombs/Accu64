@@ -116,3 +116,58 @@ and the pinned local research Mupen interpreter with paraLLEl RSP. DIV-zero,
 VMACF and exhaustive 16-bit VRCP pass; overflow frames, shared PTE-base writes,
 SHV routing and selector-3 bus behavior differ. These observations do not
 supply the ROM's expected results. The archive retains the emulator output.
+
+## Upper address bits in 32-bit privilege modes
+
+Implementation `c6c2e45e` on main `867d8af5` adds exact Default rows
+2244–2246. The qualified default build requires 4 MiB RAM and uses RDK
+`db6698d2dcf744353053bdfde152761b6e0e3275` and has SHA-256
+`8830e13fa5ae0bb81290d47c62a13be32e72700868c055f22d92a289ede26b89`.
+It was built before the implementation commit, so its displayed revision
+is the base. The retained source file and patch identify its exact inputs;
+the implementation commit contains the same code. Later documentation
+changes do not alter the tests.
+
+Each row passes its own independent cold scope on the original NTSC N64
+with Expansion Pak, direct SummerCart64 boot, four neutral responders,
+the standard 900-cycle identified-read receiver and an isolated 4 Kbit
+EEPROM seed. Each lease verifies the receiver and boot flags and ends
+with console power off and neutral-controller restoration.
+
+| ID | Retained arms | ROM comparisons | Cold result |
+| --- | ---: | ---: | --- |
+| 2244 | 56 | 649 | MATCH |
+| 2245 | 32 | 1,009 | MATCH |
+| 2246 | 8 | 8,369 | MATCH |
+
+All raw PVB1 packets are complete and have zero failed comparisons,
+including the shared CP0/TLB cleanup readbacks. The first row confirms
+canonical-low matching for user32 and reserved KSU=3, versus retained
+region and implemented VPN bits in kernel/supervisor32. The second
+distinguishes BadVAddr's retained upper bits from the canonical VPN
+fields. The third executes both noncanonical targets through cached and
+uncached mappings with KX clear and set and checks every code-page word.
+
+A fourth independent boot runs
+`2244, 2245, 2246, 2243, 1700, 2260, 2341, 2246, 2245, 2244`.
+Every selected row reports MATCH. The new rows again pass all comparisons
+on both visits, including after the existing privilege, TLB, reverse-endian
+and code-publication fixtures. Both visits retain complete raw captures.
+USB command-to-test-end times, including dispatch and overlay work, are:
+
+| ID | First visit | Reordered visit |
+| --- | ---: | ---: |
+| 2244 | 28.923 ms | 30.171 ms |
+| 2245 | 26.775 ms | 31.341 ms |
+| 2246 | 31.652 ms | 32.552 ms |
+
+Each independent case fits the 200 ms Default budget. These times establish
+eligibility; the rows score exact functional results, not timing bands.
+No statistical acceptance or retry-until-pass rule is used.
+
+The host suite passes 198 tests with ten optional skips. The implementation
+commit builds independently and the generated test index passes its check.
+Archive `cpu-privilege-bits-8830e13fa5ae` retains the ROM and ELF, selected
+scope ROMs, raw/mailbox packets, complete reports, firmware/setup receipts,
+source and commit bundle, and build/host logs. Full-suite qualification and
+merging are delegated to the shared merge queue.
