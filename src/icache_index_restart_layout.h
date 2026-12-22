@@ -5,6 +5,7 @@
 
 #define IRP_CODE           (IVP_CODE + 0x1000)
 #define IRP_CODE_BYTES     0x500
+#define IRP_PHASE_BYTES    0x600
 #define IRP_TARGET         IVP_TARGET
 #define IRP_DISJOINT       (IRP_TARGET + 64)
 #define IRP_BRIDGE_LINE    (IVP_OTHER_PRIME - 128)
@@ -32,6 +33,7 @@
 #define IRP_SAVED_TAG      120
 #define IRP_SAVED_EPC      128
 #define IRP_SAVED_REGS     136
-#define IRP_WORK_BYTES     200
+#define IRP_SAVED_RETURN   200
+#define IRP_WORK_BYTES     208
 
 #endif

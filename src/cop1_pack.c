@@ -1,4 +1,6 @@
 #include "cop1_pack.h"
+#include "count_phase.h"
+#include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
 
@@ -10,7 +12,7 @@ enum {
     WORDS_PER_ROW = COP1_WINDOW_LINE / sizeof(uint32_t),
     PACK_WORDS = PACK_ROWS * WORDS_PER_ROW,
     SWEEP_BYTES = COP1_WINDOW_LINES * COP1_WINDOW_LINE,
-    PACK_VISITS = 8,
+    PACK_VISITS = 8, PACK_PHASES = 6,
     PACK_STATES = 3,
     PACK_SCHEDULES = 2,
     PACK_ARMS = PACK_STATES * PACK_SCHEDULES,
@@ -19,7 +21,7 @@ enum {
 enum { PACK_TIGHT, PACK_SPACED };
 /* State numbers match accu_cop1_prepare_access. */
 enum { PACK_HOT = 1, PACK_CLEAN, PACK_DIRTY };
-enum { BAD_PACK = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_FCSR = 8, BAD_IDLE = 16 };
+enum { BAD_PACK = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_FCSR = 8, BAD_IDLE = 16, BAD_CLOCK = 32 };
 
 static const struct { float value; int32_t fixed; } operands[] = {
 #include "cop1_pack_operands.inc"
@@ -27,14 +29,24 @@ static const struct { float value; int32_t fixed; } operands[] = {
 
 struct pack_trial {
     uint32_t state, schedule, count, hash, fcsr, bad;
+    uint32_t phase, clocks, stamp[6];
 };
+struct pack_clock {
+    uint32_t fcsr, stamp[6], origin;
+};
+struct pack_packet {
+    uint32_t magic, version, origin, complete;
+    struct pack_trial trials[PACK_TRIALS];
+};
+_Static_assert(offsetof(struct pack_clock, stamp) == 4 && offsetof(struct pack_clock, origin) == 28,
+               "COP1 packing assembly witness");
 static struct pack_trial *pack_trace;
 static uint32_t pack_busy[2], pack_ai[2];
-static _Alignas(16) uint32_t pack_fcsr;
+static _Alignas(16) struct pack_clock pack_clock;
 
-typedef uint32_t (*pack_probe)(uintptr_t, unsigned, volatile uint32_t *);
-extern uint32_t accu_pack_tight(uintptr_t, unsigned, volatile uint32_t *);
-extern uint32_t accu_pack_spaced(uintptr_t, unsigned, volatile uint32_t *);
+typedef uint32_t (*pack_probe)(uintptr_t, unsigned, volatile struct pack_clock *, unsigned);
+extern uint32_t accu_pack_tight(uintptr_t, unsigned, volatile struct pack_clock *, unsigned);
+extern uint32_t accu_pack_spaced(uintptr_t, unsigned, volatile struct pack_clock *, unsigned);
 static const pack_probe probes[] = {accu_pack_tight, accu_pack_spaced};
 
 static unsigned operand_index(unsigned row, unsigned lane)
@@ -55,13 +67,14 @@ static uint32_t donor_word(unsigned i)
     return 0x81e3d624u ^ (i * 0x010203u);
 }
 
-static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned state)
+static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned state,
+                        unsigned phase, uint32_t origin)
 {
     uint32_t *const target = accu_cop1_cache_window + COP1_WINDOW_INDEX / sizeof(uint32_t);
     uint32_t *const alias = target + COP1_WINDOW_ALIAS / sizeof(uint32_t);
     volatile uint32_t *const ram = UncachedAddr(target);
     volatile uint32_t *const donor = UncachedAddr(alias);
-    volatile uint32_t *const fcsr = UncachedAddr(&pack_fcsr);
+    volatile struct pack_clock *const clock = UncachedAddr(&pack_clock);
     data_cache_hit_writeback_invalidate(target, SWEEP_BYTES);
     data_cache_hit_writeback_invalidate(alias, SWEEP_BYTES);
 
@@ -76,8 +89,16 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
 
     sample->state = state;
     sample->schedule = schedule;
-    sample->count = probes[schedule]((uintptr_t)target, state, fcsr);
-    sample->fcsr = *fcsr;
+    sample->phase = phase;
+    clock->origin = origin;
+    sample->count = probes[schedule]((uintptr_t)target, state, clock, phase);
+    sample->fcsr = clock->fcsr;
+    for (unsigned i = 0; i < 6; ++i)
+        sample->stamp[i] = clock->stamp[i];
+    const uint32_t half = sample->stamp[1] - sample->stamp[0] - 1;
+    if (!accu_count_phase_cycles(sample->stamp, &sample->clocks) ||
+        2 * ((sample->stamp[2] - origin) % 3) + half != phase)
+        sample->bad |= BAD_CLOCK;
     if (sample->fcsr & ~0x1004u) /* Only conversion inexact is permitted. */
         sample->bad |= BAD_FCSR;
 
@@ -136,7 +157,6 @@ static unsigned visit_arm(unsigned visit, unsigned i)
 struct pack_contrasts {
     int32_t tight_spaced[PACK_STATES];
     int32_t clean_hot[PACK_SCHEDULES], dirty_clean[PACK_SCHEDULES];
-    int32_t hot[PACK_SCHEDULES];
 };
 
 static struct pack_contrasts pack_contrasts(unsigned visit)
@@ -146,7 +166,6 @@ static struct pack_contrasts pack_contrasts(unsigned visit)
         const int32_t hot = (int32_t)pack_trace[visit_arm(visit, schedule)].count;
         const int32_t clean = (int32_t)pack_trace[visit_arm(visit, PACK_SCHEDULES + schedule)].count;
         const int32_t dirty = (int32_t)pack_trace[visit_arm(visit, 2 * PACK_SCHEDULES + schedule)].count;
-        d.hot[schedule] = hot;
         d.clean_hot[schedule] = clean - hot;
         d.dirty_clean[schedule] = dirty - clean;
     }
@@ -162,28 +181,37 @@ struct pack_range { int32_t lo, hi; };
 
 static void pack_score_timing(struct accu_result *result)
 {
-    /* Preserve the qualified bands; report the worst miss in Count units. */
-    static const struct pack_range schedule_bands[PACK_STATES] = {{348, 356}, {95, 420}, {90, 400}};
+    /* Score the resident loops in CPU clocks. Scale the cold Count
+       contrasts into the same units while preserving their grades. */
+    static const struct pack_range schedule_bands[PACK_STATES - 1] = {{95, 420}, {90, 400}};
     static const struct pack_range refill_bands[PACK_SCHEDULES] = {{2600, 2940}, {2700, 3050}};
     static const struct pack_range writeback_band = {240, 530};
-    static const struct pack_range hot_bands[PACK_SCHEDULES] = {{2175, 2182}, {1823, 1830}};
+    static const uint32_t hot_clocks[PACK_SCHEDULES] = {4357, 3653};
     for (unsigned visit = 0; visit < PACK_VISITS; ++visit) {
         const struct pack_contrasts d = pack_contrasts(visit);
-        for (unsigned state = 0; state < PACK_STATES; ++state)
-            accu_timing_check(result, d.tight_spaced[state], schedule_bands[state].lo, schedule_bands[state].hi);
         for (unsigned schedule = 0; schedule < PACK_SCHEDULES; ++schedule) {
-            accu_timing_check(result, d.clean_hot[schedule], refill_bands[schedule].lo, refill_bands[schedule].hi);
-            accu_timing_check(result, d.dirty_clean[schedule], writeback_band.lo, writeback_band.hi);
-            accu_timing_check(result, d.hot[schedule], hot_bands[schedule].lo, hot_bands[schedule].hi);
+            const uint32_t expected = hot_clocks[schedule];
+            accu_timing_check(result, pack_trace[visit_arm(visit, schedule)].clocks, expected, expected);
+            accu_timing_check(result, 2 * d.clean_hot[schedule], 2 * refill_bands[schedule].lo,
+                              2 * refill_bands[schedule].hi);
+            accu_timing_check(result, 2 * d.dirty_clean[schedule], 2 * writeback_band.lo, 2 * writeback_band.hi);
+        }
+        for (unsigned state = PACK_CLEAN; state <= PACK_DIRTY; ++state) {
+            const struct pack_range band = schedule_bands[state - PACK_CLEAN];
+            accu_timing_check(result, 2 * d.tight_spaced[state - PACK_HOT], 2 * band.lo, 2 * band.hi);
         }
     }
 }
 
 __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
 {
-    static __typeof__(*pack_trace) layout[PACK_TRIALS] ACCU_TRACE_LAYOUT;
-    pack_trace = accu_trace_work(&layout, sizeof layout);
-    memset(pack_trace, 0, PACK_TRIALS * sizeof *pack_trace);
+    static struct pack_packet layout ACCU_TRACE_LAYOUT;
+    struct pack_packet *const packet = accu_trace_work(&layout, sizeof layout);
+    memset(packet, 0, sizeof *packet);
+    packet->magic = 0x43504b31; /* CPK1 */
+    packet->version = 1;
+    packet->origin = TICKS_READ();
+    pack_trace = packet->trials;
     accu_cop1_begin_timing();
     if (!pack_idle(0)) {
         accu_skip(result, 1);
@@ -195,15 +223,18 @@ __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
         for (unsigned i = 0; i < PACK_ARMS; ++i) {
             const unsigned arm = (visit & 1) ? PACK_ARMS - 1 - i : i;
             struct pack_trial *sample = &pack_trace[visit * PACK_ARMS + i];
-            pack_sample(sample, arm % PACK_SCHEDULES, PACK_HOT + arm / PACK_SCHEDULES);
+            pack_sample(sample, arm % PACK_SCHEDULES, PACK_HOT + arm / PACK_SCHEDULES,
+                        visit % PACK_PHASES, packet->origin);
+            ++packet->complete;
             bad |= sample->bad;
         }
     if (!pack_idle(1))
         bad |= BAD_IDLE;
-    data_cache_hit_writeback(pack_trace, PACK_TRIALS * sizeof *pack_trace);
+    data_cache_hit_writeback(packet, sizeof *packet);
     data_cache_hit_writeback(&pack_trace, sizeof pack_trace);
     accu_exact(result, bad, 0);
     pack_score_timing(result);
+    accu_probe_capture(COP1_PACK_ID, packet, sizeof *packet);
 }
 
 __attribute__((cold)) void accu_cop1_pack_emit(unsigned id, struct text_chunk *chunk,

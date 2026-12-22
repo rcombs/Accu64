@@ -12,6 +12,7 @@ from check_icache_victim_prime import phase, relative, span
 
 HEADER = struct.Struct(">59I")
 ROW = struct.Struct(">32I")
+PHASE_ROW = struct.Struct(">33I")
 ENTRIES = (0, 24, 28)
 WINDOWS = ("empty", "passing")
 DEMANDS = ("hit", "invalid", "conflict")
@@ -25,8 +26,10 @@ def visit_order(full, version):
     cells = []
     for window, entry, prime in product(range(2), range(3), range(2)):
         phases = range(6) if full or (version >= 2 and window == prime == 0) else COMPACT_PHASES
-        cells.extend((window, entry, prime, phase, demand, follower)
-                     for phase, demand, follower in product(phases, range(3), range(2)))
+        for gap, opening, demand, follower in product(range(2 if version == 3 and full else 1),
+                                                       phases, range(3), range(2)):
+            cell = (window, entry, prime, opening, demand, follower)
+            cells.append((*cell, gap) if version == 3 else cell)
     for visit in range(2):
         yield from ((visit, *cell) for cell in (reversed(cells) if visit else cells))
 
@@ -37,35 +40,43 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     magic, version, stride, complete, flags, elapsed = h[:6]
     runner, offer, close, target, conflict, disjoint, *windows, full = h[6:15]
-    if (magic, stride) != (0x44534331, ROW.size) or version not in (1, 2) or full not in (0, 1):
+    layout = PHASE_ROW if version == 3 else ROW
+    header_size = HEADER.size + (4 if version >= 3 else 0)
+    if (magic, stride) != (0x44534331, layout.size) or version not in (1, 2, 3, 4) or full not in (0, 1):
         raise ValueError("Unknown DSC1 packet layout")
     expected = list(visit_order(full, version))
-    if complete > len(expected) or HEADER.size + ROW.size * complete != len(raw):
+    if complete > len(expected) or header_size + layout.size * complete != len(raw):
         raise ValueError("Invalid DSC1 packet length")
+    origin = struct.unpack_from(">I", raw, HEADER.size)[0] if header_size > HEADER.size else 0
     rows = []
-    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, words in enumerate(layout.iter_unpack(raw[header_size:])):
         visit, window, entry, prime, requested, demand, follower, cycles, row_flags = words[:9]
-        if (visit, window, entry, prime, requested, demand, follower) != expected[index]:
+        cell = (visit, window, entry, prime, requested, demand, follower)
+        gap = words[-1] if version == 3 else 0
+        if ((*cell, gap) if version == 3 else cell) != expected[index]:
             raise ValueError(f"Unexpected DSC1 visit at row {index}")
         s = words[9:]
         stamp, edge = s[6:12], s[14:16]
+        opening = phase(stamp)
+        if full and version >= 3 and opening is not None:
+            opening = 2 * (relative(stamp[2], origin) % 3) + opening % 2
         rows.append(dict(visit=visit, window=window, entry=ENTRIES[entry], prime=prime,
-                         phase=requested, demand=demand, follower=follower, cycles=cycles,
+                         phase=requested, demand=demand, follower=follower, cycles=cycles, gap=gap,
                          flags=row_flags, prime_addr=s[0], prime_stamp=s[1:4],
                          prime_return=s[4], prime_data=s[5], stamp=stamp, beam=s[12:14],
                          edge=edge, ri=s[16:18], tags=s[18:20], marker=s[20],
-                         follower_tags=s[21:23], demand_phase=phase(stamp),
+                         follower_tags=s[21:23], demand_phase=opening,
                          age=(relative(stamp[2], edge[1]), relative(stamp[2], edge[0])),
                          prime_count=relative(s[4], s[3])))
     return dict(complete=complete, expected=len(expected), flags=flags, elapsed_count=elapsed,
                 runner=runner, offer=offer, close=close, target=target, conflict=conflict,
-                disjoint=disjoint, windows=windows, full=full, version=version, rows=rows,
+                disjoint=disjoint, windows=windows, full=full, version=version, rows=rows, phase_origin=origin,
                 video=[dict(zip(VIDEO_NAMES, h[i:i+11])) for i in range(15, 59, 11)])
 
 
 def matched_quartets(rows):
     """Require a common actual phase and edge-relative opening on all four visits."""
-    keys = ("visit", "window", "entry", "prime", "demand_phase")
+    keys = ("visit", "window", "entry", "prime", "gap", "demand_phase")
     cohorts = defaultdict(lambda: defaultdict(list))
     for r in rows:
         if not r["flags"] and r["demand_phase"] is not None:

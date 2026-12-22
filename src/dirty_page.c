@@ -1,5 +1,6 @@
 #include "count_phase.h"
 #include "dirty_page_layout.h"
+#include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
@@ -12,9 +13,9 @@ enum { ID = 1580, MAGIC = 0x44504831, PHASES = 6, PASSES = 2, LINE = 16 };
 enum { BAD_SETUP = 1, BAD_TAG = 2, BAD_DATA = 4, BAD_CLOCK = 8, BAD_DEVICE = 16, BAD_EDGE = 32 };
 static const unsigned gaps[] = {0, 12, 24, 32, 36, 40, 48};
 enum {
-    PAGES = 2, TAPS = 2, FIRST_STATES = 2, DOUBLE_GAPS = 2,
+    PAGES = 2, TAPS = 2, FIRST_STATES = 2, DOUBLE_GAPS = 2, GAP_COUNT = sizeof gaps / sizeof *gaps,
     PHASE_CELLS = PAGES * TAPS * PHASES,
-    MAIN_CELLS = sizeof gaps / sizeof *gaps * FIRST_STATES * PHASE_CELLS,
+    MAIN_CELLS = GAP_COUNT * FIRST_STATES * PHASE_CELLS,
     CELLS = MAIN_CELLS + DOUBLE_GAPS * PHASE_CELLS,
     ROWS = PASSES * CELLS,
     FIRST_ADDRESS = DPH_FIRST, VICTIM_ADDRESS = DPH_VICTIM,
@@ -22,7 +23,7 @@ enum {
 
 struct live {
     uint32_t stamp[6], tail[2], ordered, ri[2], beam[2], edge[2], anchored, value[3], prime;
-    uint32_t d_pre[3], d_post[3], i_pre[DPH_I_LINES], i_post[DPH_I_LINES], victim_backing[2], dirty;
+    uint32_t d_pre[3], d_post[3], i_pre[DPH_I_LINES], i_post[DPH_I_LINES], victim_backing[2], dirty, origin;
     uint64_t saved_regs[4];
 };
 struct row {
@@ -33,7 +34,7 @@ struct row {
 struct packet {
     uint32_t magic, version, stride, expected, complete, flags, elapsed;
     uint32_t code, body, scratch, first, victim, next[2], second_victim, third, prime;
-    uint32_t vi_control, vi_h, vi_v, before, after, cells, reserved;
+    uint32_t vi_control, vi_h, vi_v, before, after, cells, origin;
     struct row rows[ROWS];
 };
 
@@ -63,6 +64,7 @@ _Static_assert(DPH_CODE == ACCU_SCRATCH_BASE + ACCU_dirty_page_code_OFFSET &&
 _Static_assert(DPH_BODY_OFF + 4 * (1 + DPH_MAX_GAP + DPH_TRACE_WORDS) <= DPH_SAVE_OFF &&
                offsetof(struct live, edge) == DPH_EDGE && offsetof(struct live, i_pre) == DPH_IPRE &&
                offsetof(struct live, victim_backing) == DPH_BACKING && offsetof(struct live, dirty) == DPH_DIRTY &&
+               offsetof(struct live, origin) == DPH_ORIGIN &&
                offsetof(struct live, saved_regs) == DPH_SAVED_REGS &&
                sizeof(struct live) == DPH_LIVE_BYTES && sizeof(struct row) == 296 &&
                offsetof(struct packet, rows) == 96 && sizeof PACKET <= ACCU_probe_packet_BYTES,
@@ -163,7 +165,7 @@ static unsigned inspect(struct row *r)
     const uint32_t tail_half = w->tail[1] - w->tail[0] - 1;
     r->tail_clocks = 2 * (w->tail[0] - w->stamp[5]) + tail_half - close_half - 2;
     if (!accu_count_phase_cycles(w->stamp, &r->pair_clocks) || tail_half > 1 ||
-        (2 * (w->stamp[2] % 3) + open_half) % 6 != r->phase ||
+        2 * ((w->stamp[2] - PACKET.origin) % 3) + open_half != r->phase ||
         w->ordered - w->tail[1] > 64)
         flags |= BAD_CLOCK;
     if (!(w->ri[0] & 0x20000u) || ((w->ri[0] ^ w->ri[1]) & ~0x10000u))
@@ -209,8 +211,26 @@ struct timing {
 };
 
 static struct timing score_access(struct accu_result *result, const struct row *pair,
-                                  const struct row *prefix)
+                                  const struct row *prefix, unsigned gap_index)
 {
+    /* The VR4300 separates refill from writeback (§4.9). These
+       console intervals are indexed by the DPC-relative opening. */
+    static const uint8_t second[2][GAP_COUNT][PAGES][3] = {
+        {{{37, 38, 37}, {45, 45, 45}}, {{34, 35, 34}, {42, 42, 42}},
+         {{34, 35, 34}, {42, 42, 42}}, {{34, 34, 34}, {41, 42, 41}},
+         {{34, 35, 34}, {42, 42, 42}}, {{35, 34, 35}, {42, 41, 42}},
+         {{34, 35, 34}, {42, 42, 42}}},
+        {{{70, 71, 70}, {60, 60, 60}}, {{58, 59, 58}, {48, 48, 48}},
+         {{46, 47, 46}, {36, 36, 36}}, {{44, 45, 44}, {34, 34, 34}},
+         {{45, 45, 45}, {34, 35, 34}}, {{45, 44, 45}, {35, 34, 35}},
+         {{45, 45, 45}, {34, 35, 34}}},
+    };
+    static const uint8_t other_tail[2][GAP_COUNT][3] = {
+        {{41, 42, 41}, {41, 42, 41}, {41, 42, 41}, {42, 41, 42},
+         {41, 42, 41}, {42, 42, 42}, {41, 42, 41}},
+        {{44, 45, 44}, {44, 45, 44}, {44, 45, 44}, {44, 45, 44},
+         {45, 44, 45}, {44, 44, 44}, {45, 44, 45}},
+    };
     const int32_t gap = pair->gap;
     const struct timing t = {
         (int32_t)prefix->pair_clocks - gap - 3,
@@ -220,32 +240,22 @@ static struct timing score_access(struct accu_result *result, const struct row *
     if (!matched_age(pair, prefix))
         accu_exact(result, BAD_EDGE, 0);
     accu_timing_check(result, prefix->tail_clocks, 1, 1);
-    accu_timing_check(result, t.first, 34, 35);
-
-    /* §4.9 predicts the separate return and writeback. The N64 bands
-       here measure that separation and the effect of changing pages. */
-    if (!pair->dirty) {
-        const int32_t min = pair->page ? (gap ? 41 : 45) : (gap ? 34 : 37);
-        const int32_t max = pair->page ? (gap ? 42 : 45) : (gap ? 35 : 38);
-        accu_timing_check(result, t.second, min, max);
-        accu_timing_check(result, t.tail, pair->page ? 41 : 34, pair->page ? 42 : 34);
-    } else {
-        const int32_t min = pair->page ? (gap <= 24 ? 60 - gap : 34) :
-                                        (gap <= 24 ? 70 - gap : 44);
-        const int32_t max = min + (!pair->page || gap >= 32);
-        accu_timing_check(result, t.second, min, max);
-        if (pair->dirty == 3)
-            accu_timing_check(result, t.tail, pair->page ? 65 : 62, pair->page ? 66 : 63);
-        else
-            accu_timing_check(result, t.tail, pair->page ? 44 : 34, pair->page ? 45 : 34);
-    }
+    const unsigned phase = pair->phase % 3;
+    const unsigned expected_first = 34 + (phase == 2);
+    const unsigned expected_second = second[!!pair->dirty][gap_index][pair->page][phase];
+    unsigned expected_tail = pair->page ? other_tail[!!pair->dirty][gap_index][phase] : 34;
+    if (pair->dirty == 3)
+        expected_tail = pair->page ? 65 + (phase == 1) : 62 + (phase != 1);
+    accu_timing_check(result, t.first, expected_first, expected_first);
+    accu_timing_check(result, t.second, expected_second, expected_second);
+    accu_timing_check(result, t.tail, expected_tail, expected_tail);
     return t;
 }
 
 static void score(struct accu_result *result)
 {
     for (unsigned pass = 0; pass < PASSES; ++pass) {
-        for (unsigned gap = 0; gap < sizeof gaps / sizeof *gaps; ++gap) {
+        for (unsigned gap = 0; gap < GAP_COUNT; ++gap) {
             for (unsigned phase = 0; phase < PHASES; ++phase) {
                 struct timing by_state[3][PAGES];
                 const unsigned states = gap < DOUBLE_GAPS ? 3 : 2;
@@ -257,8 +267,8 @@ static void score(struct accu_result *result)
                     const struct row *const bp = cell_at(pass, gap, phase, dirty, 1, true);
                     if (!matched_age(a, b) || !matched_age(ap, bp))
                         accu_exact(result, BAD_EDGE, 0);
-                    by_state[s][0] = score_access(result, a, ap);
-                    by_state[s][1] = score_access(result, b, bp);
+                    by_state[s][0] = score_access(result, a, ap, gap);
+                    by_state[s][1] = score_access(result, b, bp, gap);
                     const int32_t page = by_state[s][1].second - by_state[s][0].second;
                     accu_timing_check(result, page, dirty ? -11 : 7, dirty ? -10 : 8);
                 }
@@ -298,7 +308,7 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
-    PACKET.version = 1;
+    PACKET.version = 2;
     PACKET.stride = sizeof(struct row);
     PACKET.expected = ROWS;
     PACKET.elapsed = start;
@@ -313,10 +323,15 @@ static void test(struct accu_result *result)
     PACKET.third = DPH_FIRST + DPH_THIRD_STEP;
     PACKET.prime = DPH_FIRST + DPH_PRIME_STEP;
     PACKET.cells = CELLS;
+    accu_after_cleanup(capture);
+    if (!accu_guard_rcp_origin(&PACKET.origin)) {
+        PACKET.flags = BAD_CLOCK;
+        accu_exact(result, PACKET.flags, 0);
+        return;
+    }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
-    accu_after_cleanup(capture);
     const bool quiet = accu_probe_quiet_ntsc_video();
     PACKET.vi_control = vi[0];
     PACKET.vi_h = vi[9];
@@ -338,6 +353,7 @@ static void test(struct accu_result *result)
                 }
                 prepare_data();
                 LIVE.dirty = r->dirty;
+                LIVE.origin = PACKET.origin;
                 ((void (*)(const uint32_t *, struct live *, const uint32_t *, unsigned))DPH_CODE)
                     ((void *)DPH_FIRST, &LIVE, (void *)(uintptr_t)PACKET.next[r->page], r->phase);
                 r->live = LIVE;
@@ -355,6 +371,7 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_dirty_page_tests) = {
-    {ID, "cpu.dirty-demand-page-handoff (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ID, "cpu.dirty-demand-page-handoff (CPU clocks)", test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY},
     {0},
 };

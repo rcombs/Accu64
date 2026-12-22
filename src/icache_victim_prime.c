@@ -3,6 +3,7 @@
 #include "icache_victim_prime_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp_test.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"

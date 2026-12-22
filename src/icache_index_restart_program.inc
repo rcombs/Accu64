@@ -32,7 +32,8 @@
     mfc0    \last,$9
     .endm
 
-irp_image:
+    .macro irp_runner image,offer,close,phase=0,bytes=IRP_CODE_BYTES
+\image:
     /* Warm the full runner and all four observer indices before
        acquiring the RI edge. No stack, output or cached data loads
        lie between the final RDRAM prime and the return bracket. */
@@ -55,13 +56,18 @@ irp_image:
     lw      $s1,IRP_BRIDGE_ADDR($a2)
     lw      $a1,IRP_ORIGIN($a2)
     lw      $v1,IRP_OPERAND($a2)
+    .if \phase
+    move    $at,$a1
+    move    $t8,$a3
+    sw      $ra,IRP_SAVED_RETURN($a2)
+    .endif
     beqz    $s1,1f
      nop
     lui     $t3,(IRP_CODE >> 16)
-    ori     $t3,$t3,%lo(IRP_CODE+(.Lirp_redirected-irp_image))
+    ori     $t3,$t3,%lo(IRP_CODE+(.Lirp_redirected\@-\image))
     dmtc0   $t3,$14
 1:  li      $t3,IRP_CODE
-    addiu   $t4,$t3,IRP_CODE_BYTES
+    addiu   $t4,$t3,\bytes
 2:  cache   0x14,0($t3)
     addiu   $t3,$t3,32
     bne     $t3,$t4,2b
@@ -99,26 +105,30 @@ irp_image:
     lw      $s5,16($t3)
     addiu   $t3,$s4,IRP_EDGE_AGE
     lui     $t9,(IRP_CODE >> 16)
-    ori     $t9,$t9,%lo(IRP_CODE+(.Lirp_pad-irp_image)+20)
+    ori     $t9,$t9,%lo(IRP_CODE+(.Lirp_pad\@-\image)+20)
 6:  mfc0    $t6,$9
     subu    $t6,$t6,$t3
     bltz    $t6,6b
      nop
     accu_count_phase_jump $a1
 
-.Lirp_pad:
+.Lirp_pad\@:
     .rept 5
     nop
     .endr
-    b       .Lirp_prime
+    b       .Lirp_prime\@
      nop
-.Lirp_prime:
+.Lirp_prime\@:
     irp_open_triplet $t3,$t4,$t5
     lw      $s0,0($s0)
     or      $s0,$s0,$zero
     mfc0    $a1,$9
-    beqz    $s1,.Lirp_direct
+    beqz    $s1,.Lirp_direct\@
+    .if \phase
+     move   $s7,$zero
+    .else
      move   $a3,$zero
+    .endif
 
     /* VR4300 UM §16 ERET resumes at EPC without a delay slot.
        Both mirrors enter EXL with CPU interrupts already masked.
@@ -129,22 +139,61 @@ irp_image:
     nop
     nop
     nop
+    .if \phase
+    mfc0    $s7,$9
+    .else
     mfc0    $a3,$9
+    .endif
     jr      $s1
      nop
-.Lirp_redirected:
-    mfc0    $t9,$9
-    b       .Lirp_measure
+.Lirp_redirected\@:
+    .if \phase
+    mfc0    $s1,$9
+    b       .Lirp_second_gate\@
      nop
-.Lirp_direct:
+.Lirp_direct\@:
+    move    $s1,$zero
+.Lirp_second_gate\@:
+    /* Preserve the primer observations and redirect Count endpoints
+       across the gate after the last external request. */
+    move    $t0,$t3
+    move    $t1,$t4
+    move    $a3,$t8
+    lui     $t9,(IRP_CODE >> 16)
+    ori     $t9,$t9,%lo(IRP_CODE+(.Lirp_second_branch\@-\image))
+    accu_count_phase_jump $at
+    .balign 32
+    .rept 5
+    nop
+    .endr
+.Lirp_second_branch\@:
+    b       .Lirp_measure\@
+     move   $a3,$s7
+.Lirp_measure\@:
+    mfc0    $t6,$9
+    move    $t3,$t0
+    move    $t4,$t1
+    mfc0    $t7,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t8,$9
+    move    $t9,$s1
+    .else
+    mfc0    $t9,$9
+    b       .Lirp_measure\@
+     nop
+.Lirp_direct\@:
     move    $t9,$zero
-.Lirp_measure:
+.Lirp_measure\@:
     irp_open_triplet $t6,$t7,$t8
     nop
-irp_offer:
+    .endif
+\offer:
     jalr    $a0
      nop
-irp_return:
+\close:
     mfc0    $t0,$9
     nop
     nop
@@ -177,16 +226,20 @@ irp_return:
     sw      $t2,IRP_STAMP+20($a2)
     sw      $a3,IRP_REDIRECT($a2)
     sw      $t9,IRP_REDIRECT+4($a2)
-    b       .Lirp_done
+    b       .Lirp_done\@
      move   $v0,$zero
-.Lirp_done:
+.Lirp_done\@:
     ld      $t3,IRP_SAVED_EPC($a2)
     dmtc0   $t3,$14
     lw      $t3,IRP_SAVED_TAG($a2)
     lw      $t4,IRP_SAVED_TAG+4($a2)
     mtc0    $t3,$28
     mtc0    $t4,$29
+    .if \phase
+    lw      $ra,IRP_SAVED_RETURN($a2)
+    .else
     move    $ra,$s7
+    .endif
     ld      $s0,IRP_SAVED_REGS($a2)
     ld      $s1,IRP_SAVED_REGS+8($a2)
     ld      $s2,IRP_SAVED_REGS+16($a2)
@@ -197,7 +250,13 @@ irp_return:
     ld      $s7,IRP_SAVED_REGS+56($a2)
     jr      $ra
      nop
-    .org irp_image+IRP_CODE_BYTES
+    .org \image+\bytes
+    .endm
+
+    irp_runner irp_image,irp_offer,irp_return
+    .globl irp_phase_image, irp_phase_offer, irp_phase_return
+    irp_runner irp_phase_image,irp_phase_offer,irp_phase_return,1,IRP_PHASE_BYTES
+
 
     /* Word 0 starts the marker. Words 1–7 contribute one each,
        except the patched CACHE or ALU sham. The dirty index cannot

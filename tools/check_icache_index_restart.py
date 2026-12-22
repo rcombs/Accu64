@@ -15,6 +15,7 @@ except ImportError:
 
 HEADER = struct.Struct(">60I")
 ROW = struct.Struct(">37I")
+PHASE_ROW = struct.Struct(">38I")
 SHAPES = ((12, 0, 0), (20, 0, 0), (24, 0, 0), (28, 0, 0),
           (12, 1, 0), (12, 2, 0), (12, 0, 1), (28, 0, 1))
 OPERATIONS = ("sham", "disjoint", "self")
@@ -47,18 +48,21 @@ def decode(raw):
         raise ValueError("Truncated IRP1 header")
     h = HEADER.unpack_from(raw)
     magic, version, stride, expected, complete, flags, elapsed, phases = h[:8]
-    if (magic, version, stride) != (0x49525031, 1, ROW.size) or phases not in (2, 6):
+    layout = PHASE_ROW if version == 2 else ROW
+    if (magic, stride) != (0x49525031, layout.size) or version not in (1, 2, 3) or phases not in (2, 6):
         raise ValueError("Unknown IRP1 packet layout")
     if mailbox is not None and mailbox["parameter"] != (phases == 6):
         raise ValueError("IRP1 mailbox profile mismatch")
-    cells = [(shape, prime, phase, op) for shape, op, prime, phase in
-             product(range(len(SHAPES)), range(3), range(2), range(0, 6, 6 // phases))]
+    cells = [(shape, prime, phase, op, gap) for shape, op, prime, phase, gap in
+             product(range(len(SHAPES)), range(3), range(2), range(0, 6, 6 // phases),
+                     range(2 if version == 2 and phases == 6 else 1))]
     order = [(visit, *cell) for visit in range(2) for cell in (reversed(cells) if visit else cells)]
-    if expected != len(order) or complete > expected or len(raw) != HEADER.size + complete * ROW.size:
+    if expected != len(order) or complete > expected or len(raw) != HEADER.size + complete * layout.size:
         raise ValueError("Invalid IRP1 packet length")
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        if w[:5] != order[i]:
+    for i, w in enumerate(layout.iter_unpack(raw[HEADER.size:])):
+        gap = w[-1] if version == 2 else 0
+        if (*w[:5], gap) != order[i]:
             raise ValueError(f"Unexpected IRP1 visit at row {i}")
         position, route, stopped = SHAPES[w[1]]
         stamp, prime_stamp = w[22:28], w[17:20]
@@ -66,19 +70,20 @@ def decode(raw):
         if not (w[6] & ~BAD_TAG) and (cycles(stamp) != w[5] or launch_phase(prime_stamp, origin) != w[3]):
             raise ValueError(f"Incorrect IRP1 reconstruction at row {i}")
         rows.append(dict(zip(KEY, w[:5])) | dict(
+            gap=gap,
             position=position, route=route, stopped=bool(stopped), cycles=w[5], flags=w[6],
             prime_address=w[7], operand=w[8], bridge=w[9], origin=origin, edge=w[11:13],
             ri=w[13:15], beam=w[15:17], prime_stamp=prime_stamp, prime_return=w[20],
             prime_count=relative(w[20], prime_stamp[2]), prime_data=w[21], stamp=stamp,
             prime_age=(relative(prime_stamp[2], w[12]), relative(prime_stamp[2], w[11])),
             open_age=(relative(stamp[2], w[12]), relative(stamp[2], w[11])),
-            open_phase=(2 * (stamp[2] % 3) + relative(stamp[1], stamp[0]) - 1) % 6,
+            open_phase=launch_phase(stamp, origin if version >= 2 and phases == 6 else 0),
             redirect=w[28:30], redirect_count=relative(w[29], w[28]),
             before=w[30:33], after=w[33:36], marker=w[36],
         ))
     addresses = ("runner", "offer", "close", "helper", "disjoint", "bridge")
     return dict(zip(addresses, h[8:14])) | dict(
-        mailbox=mailbox, expected=expected, complete=complete, flags=flags, phases=phases,
+        mailbox=mailbox, expected=expected, complete=complete, flags=flags, phases=phases, version=version,
         elapsed_count=elapsed, prime=h[14:16], video=h[16:60], rows=rows,
     )
 

@@ -41,6 +41,7 @@
 #define DPH_SAVED_TAG     200
 #define DPH_BACKING       DPH_SAVED_TAG /* Reused after restoring TagLo and TagHi. */
 #define DPH_DIRTY         208
+#define DPH_ORIGIN        212
 #define DPH_SAVED_REGS    216
 #define DPH_LIVE_BYTES    248
 

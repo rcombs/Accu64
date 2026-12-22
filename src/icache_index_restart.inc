@@ -31,6 +31,7 @@ struct irp_live {
     struct irp_sample sample;
     uint32_t saved_tags[2];
     uint64_t saved_epc, saved_regs[8];
+    uint32_t saved_return;
 };
 struct irp_row {
     uint32_t visit, shape, prime, phase, op, cycles, flags;
@@ -46,16 +47,16 @@ struct irp_packet {
 #define IRP_PACKET (*(struct irp_packet *)ACCU_SCRATCH(probe_packet))
 
 enum {
-    ACCU_irp_code_OFFSET = IRP_CODE - ACCU_SCRATCH_BASE, ACCU_irp_code_BYTES = IRP_CODE_BYTES,
+    ACCU_irp_code_OFFSET = IRP_CODE - ACCU_SCRATCH_BASE, ACCU_irp_code_BYTES = IRP_PHASE_BYTES,
 };
-ACCU_SCRATCH_CHECK(irp_code, IRP_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(irp_code, IRP_PHASE_BYTES, 32);
 ACCU_SCRATCH_BEFORE(irp_code, ivp_live);
 _Static_assert(IRP_TARGET + IRP_BODY_BYTES <= IVP_PAGE_PRIME &&
                IVP_PAGE_PRIME + 16 <= IRP_BRIDGE_LINE &&
                IRP_BRIDGE_LINE + IRP_BRIDGE_BYTES <= IVP_OTHER_PRIME &&
                IRP_BRIDGE_LINE + IRP_BRIDGE_BYTES < IRP_CODE &&
                (IRP_BRIDGE_LINE & INDEX_MASK) + IRP_BRIDGE_BYTES <= (IRP_CODE & INDEX_MASK) &&
-               (IRP_CODE & INDEX_MASK) + IRP_CODE_BYTES <= INDEX_MASK + 1 &&
+               (IRP_CODE & INDEX_MASK) + IRP_PHASE_BYTES <= INDEX_MASK + 1 &&
                sizeof IRP_LIVE <= ACCU_cop1_zero_live_BYTES, "IRP1 disjoint I-cache indices and work area");
 _Static_assert(offsetof(struct irp_sample, stamp) == IRP_STAMP &&
                offsetof(struct irp_sample, before) == IRP_TAG_BEFORE &&
@@ -63,11 +64,13 @@ _Static_assert(offsetof(struct irp_sample, stamp) == IRP_STAMP &&
                sizeof(struct irp_sample) == IRP_SAMPLE_BYTES &&
                offsetof(struct irp_live, saved_epc) == IRP_SAVED_EPC &&
                offsetof(struct irp_live, saved_regs) == IRP_SAVED_REGS &&
+               offsetof(struct irp_live, saved_return) == IRP_SAVED_RETURN &&
                sizeof IRP_LIVE == IRP_WORK_BYTES && sizeof(struct irp_row) == 148 &&
                offsetof(struct irp_packet, rows) == 240 && sizeof IRP_PACKET <= ACCU_probe_packet_BYTES,
                "IRP1 assembly and packet layout");
 
 extern const uint32_t irp_image[], irp_offer[], irp_return[], irp_helper[], irp_bridge[];
+extern const uint32_t irp_phase_image[], irp_phase_offer[], irp_phase_return[];
 extern const uint32_t irp_cache[], irp_sham[];
 
 static bool irp_video_ok(const struct video *v, bool stopped, uint32_t origin)
@@ -95,7 +98,7 @@ static bool irp_restarts(unsigned shape, unsigned op)
     return op == IRP_SELF && irp_shapes[shape].position <= IRP_TWO_LEFT;
 }
 
-static unsigned irp_inspect(struct irp_row *r)
+static unsigned irp_inspect(struct irp_row *r, bool full)
 {
     const struct irp_sample *const s = &r->sample;
     const struct irp_shape shape = irp_shapes[r->shape];
@@ -114,11 +117,12 @@ static unsigned irp_inspect(struct irp_row *r)
     if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
         s->prime_stamp[1] - s->prime_stamp[0] - 1 > 1 || s->prime_stamp[2] - s->prime_stamp[0] != 4 ||
         irp_phase(s->prime_stamp, s->origin) != r->phase ||
+        (full && irp_phase(s->stamp, s->origin) != r->phase) ||
         s->prime_return - s->prime_stamp[2] > 128)
         flags |= BAD_PHASE;
     if (shape.route == IRP_DIRECT ? s->redirect[0] || s->redirect[1] :
         s->redirect[0] - s->prime_return > 32 || s->redirect[1] - s->redirect[0] > 128 ||
-        s->stamp[2] - s->redirect[1] > 32)
+        s->stamp[2] - s->redirect[1] > (full ? 64u : 32u))
         flags |= BAD_PHASE;
     if (shape.stopped ? s->beam[0] || s->beam[1] : s->beam[0] > 524 || s->beam[1] > 524)
         flags |= BAD_BEAM;
@@ -162,7 +166,13 @@ static void irp_score(struct accu_result *result, struct irp_packet *p)
         const bool local = !r->prime && shape.route != IRP_UNCACHED;
         unsigned lo = r->op == IRP_SHAM ? 15 : 20;
         unsigned hi = lo;
-        if (restart) {
+        if (restart && p->phases == PHASES) {
+            /* Relative to the opening, the early CACHE restart's
+               service phase advances with its position in the line. */
+            const unsigned request = irp_phase(s->stamp, s->origin) + 2 + (shape.position - IRP_EARLY) / 4;
+            lo += dsc_fill(request, !local);
+            hi = lo;
+        } else if (restart) {
             lo = local ? 63 : (shape.route == IRP_UNCACHED || shape.position != IRP_TWO_LEFT ? 71 : 70);
             hi = local ? (shape.position == IRP_TWO_LEFT ? 63 : 64) : 71;
         }
@@ -211,15 +221,18 @@ static void irp_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    const unsigned phases = accu_test_argument() == IRP_FULL ? PHASES : 2;
+    const bool full = accu_test_argument() == IRP_FULL;
+    const unsigned phases = full ? PHASES : 2;
+    const uint32_t *const worker = full ? irp_phase_image : irp_image;
+    const unsigned worker_bytes = full ? IRP_PHASE_BYTES : IRP_CODE_BYTES;
     struct irp_packet *const p = &IRP_PACKET;
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
     *p = (struct irp_packet){
-        .magic = IRP_MAGIC, .version = 1, .stride = sizeof p->rows[0], .elapsed = TICKS_READ(),
+        .magic = IRP_MAGIC, .version = 3, .stride = sizeof p->rows[0], .elapsed = TICKS_READ(),
         .expected = VISITS * (sizeof irp_shapes / sizeof *irp_shapes) * phases * PRIMES * IRP_OPS,
         .phases = phases, .runner = IRP_CODE, .helper = IRP_TARGET, .disjoint = IRP_DISJOINT, .bridge = IRP_BRIDGE,
-        .offer = IRP_CODE + ((uintptr_t)irp_offer - (uintptr_t)irp_image),
-        .close = IRP_CODE + ((uintptr_t)irp_return - (uintptr_t)irp_image),
+        .offer = IRP_CODE + (uintptr_t)(full ? irp_phase_offer : irp_offer) - (uintptr_t)worker,
+        .close = IRP_CODE + (uintptr_t)(full ? irp_phase_return : irp_return) - (uintptr_t)worker,
         .prime = {IVP_PAGE_PRIME, IVP_OTHER_PRIME},
     };
     if (C0_STATUS() & 6) {
@@ -230,15 +243,22 @@ static void irp_test(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(irp_capture);
-    accu_install_code((void *)IRP_CODE, irp_image, IRP_CODE_BYTES);
+    uint32_t phase_origin;
+    if (full && !accu_rdp_entry_phase(&phase_origin)) {
+        p->flags = BAD_PHASE;
+        goto finish;
+    }
+    accu_install_code((void *)IRP_CODE, worker, worker_bytes);
     accu_install_code((void *)IRP_BRIDGE_LINE, irp_bridge, IRP_BRIDGE_BYTES);
     for (unsigned i = 0; i < PRIMES; ++i)
         set_prime(prime_addresses[i]);
     __asm__ volatile("sync" ::: "memory");
+    if (!full)
+        phase_origin = C0_COUNT();
 
     const unsigned shapes = sizeof irp_shapes / sizeof *irp_shapes;
-    const unsigned cells = IRP_OPS * PRIMES * phases;
-    const uint32_t phase_origin = C0_COUNT();
+    const unsigned schedule = PRIMES * phases;
+    const unsigned cells = IRP_OPS * schedule;
     int stopped = -1;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < shapes; ++i) {
@@ -260,9 +280,9 @@ static void irp_test(struct accu_result *result)
             }
             for (unsigned j = 0; j < cells; ++j) {
                 const unsigned cell = visit ? cells - 1 - j : j;
-                const unsigned op = cell / (PRIMES * phases), prime = cell / phases % PRIMES;
+                const unsigned op = cell / schedule, prime = cell / phases % PRIMES;
                 const unsigned phase = (cell % phases) * (PHASES / phases);
-                if (j % (PRIMES * phases) == 0)
+                if (j % schedule == 0)
                     irp_install(form.position, op);
                 IRP_LIVE.sample = (struct irp_sample){
                     .prime_addr = (uintptr_t)UncachedAddr((void *)prime_addresses[prime]),
@@ -274,7 +294,7 @@ static void irp_test(struct accu_result *result)
                 *r = (struct irp_row){.visit = visit, .shape = shape, .prime = prime, .phase = phase, .op = op};
                 ((void (*)(uintptr_t, unsigned, struct irp_live *, unsigned))IRP_CODE)(IRP_TARGET, 0, &IRP_LIVE, phase);
                 r->sample = IRP_LIVE.sample;
-                r->flags = irp_inspect(r);
+                r->flags = irp_inspect(r, full);
                 p->flags |= r->flags;
             }
         }
@@ -283,7 +303,7 @@ static void irp_test(struct accu_result *result)
     snapshot(&after);
     if (!irp_video_ok(&after, stopped, origin))
         p->flags |= BAD_DEVICE;
-    if (!image_intact(IRP_CODE, irp_image, IRP_CODE_BYTES) ||
+    if (!image_intact(IRP_CODE, worker, worker_bytes) ||
         !image_intact(IRP_BRIDGE_LINE, irp_bridge, IRP_BRIDGE_BYTES))
         p->flags |= BAD_CODE;
     for (unsigned i = 0; i < PRIMES; ++i)

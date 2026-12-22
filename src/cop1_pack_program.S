@@ -2,7 +2,9 @@
  * of their sixteen COP1 instructions. Register assignments and the integer
  * packing/store tail are identical. Stack accesses stay outside the window. */
     .set noreorder
+    .set noat
 #include "cop1_pack_words.inc"
+#include "count_phase_gate.inc"
     .section .text.accu_cop1_pack,"ax",@progbits
 
     .macro convert offset, input, scaled, word
@@ -18,7 +20,8 @@
     .globl \name\()_body, \name\()_end
     .ent \name
 \name:
-    move      $t9,$ra
+    move      $v0,$ra
+    lw        $v1,28($a2)      /* Count origin, read before cache preparation. */
     la        $t0,.Lprepare\@
     la        $t1,.Lreturn\@
 1:  cache     0x14,0($t0)      /* Warm the I-cache before preparing D tags. */
@@ -30,16 +33,28 @@
 .Lprepare\@:
     jal       accu_cop1_prepare_access
      nop
-    addiu     $a3,$a0,1024
     lui       $t0,0x4780         /* 65536.0f */
     ctc1      $zero,$31
     mtc1      $t0,$f16
-    lui       $t7,0xffff
-    li        $t6,64
+    la        $t9,.Lphase_branch\@
+    accu_count_phase_jump $v1
+    .balign 32
+    .rept 5
+    nop
+    .endr
+.Lphase_branch\@:
     b         .Lstart\@
      nop
     .balign 32
 .Lstart\@:
+    mfc0      $at,$9
+    addiu     $a3,$a0,1024
+    li        $t6,64
+    mfc0      $a1,$9
+    lui       $t7,0xffff
+    nop
+    nop
+    nop
     mfc0      $t8,$9
     nop
     nop
@@ -79,11 +94,21 @@
     mfc0      $t4,$9
     nop
     nop
+    mfc0      $t0,$9
+    nop
+    nop
+    mfc0      $t1,$9
     cfc1      $v1,$31
     nop
     sw        $v1,0($a2)
+    sw        $at,4($a2)
+    sw        $a1,8($a2)
+    sw        $t8,12($a2)
+    sw        $t4,16($a2)
+    sw        $t0,20($a2)
+    sw        $t1,24($a2)
 .Lreturn\@:
-    jr        $t9
+    jr        $v0
      subu     $v0,$t4,$t8
     .end \name
     .endm

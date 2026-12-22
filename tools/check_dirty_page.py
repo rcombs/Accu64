@@ -35,7 +35,7 @@ def row_coordinates(ordinal):
 
 def decode(data):
     magic, version, stride, expected, complete, flags, duration, *setup = HEADER.unpack_from(data)
-    if (magic, version, stride, expected) != (0x44504831, 1, ROW.size, 2 * CELLS):
+    if (magic, stride, expected) != (0x44504831, ROW.size, 2 * CELLS) or version not in (1, 2):
         raise ValueError("unsupported DPH1 header")
     if complete > expected or len(data) != HEADER.size + complete * ROW.size:
         raise ValueError("invalid DPH1 packet size")
@@ -53,20 +53,23 @@ def decode(data):
         pair_count = elapsed(stamp[2], stamp[3])
         tail_count = elapsed(stamp[5], tail_stamp[0])
         age = (elapsed(w[26], stamp[2]), elapsed(w[25], stamp[2])) if w[27] else None
+        reference = setup[-1] if version == 2 else 0
+        opening = (2 * (elapsed(reference, stamp[2]) % 3) + opening_half) % 6
         rows.append(dict(
             visit=visit, gap=gap, phase=phase, dirty=dirty, page=page, prefix=bool(prefix), flags=errors,
             pair_clocks=pair, tail_clocks=tail, backing=w[9:11], second_pc=w[11],
             stamp=stamp, tail_stamp=tail_stamp, ordered=w[20], ri=w[21:23], beam=w[23:25],
             edge=w[25:27], edge_age=age, value=w[28:31], prime_value=w[31],
             d_pre=w[32:35], d_post=w[35:38], i_pre=w[38:50], i_post=w[50:62],
-            phase_ok=phase_ok, observed_phase=(2 * (stamp[2] % 3) + opening_half) % 6,
+            phase_ok=phase_ok, observed_phase=opening,
             pair_count=pair_count, tail_count=tail_count,
             computed_pair=(2 * pair_count + closing_half - opening_half) if phase_ok else None,
             computed_tail=(2 * tail_count + tail_half - closing_half - 2) if phase_ok else None,
             first_access_clocks=pair - gap - 3 if prefix else None,
         ))
     names = ("code", "body", "scratch", "first", "victim", "next_first_page", "next_victim_page",
-             "second_victim", "third", "prime", "vi_control", "vi_h", "vi_v", "before", "after", "cells", "reserved")
+             "second_victim", "third", "prime", "vi_control", "vi_h", "vi_v", "before", "after", "cells",
+             "phase_origin" if version == 2 else "reserved")
     return dict(magic="DPH1", expected=expected, complete=complete, flags=flags, elapsed=duration,
                 sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)))
 

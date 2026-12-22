@@ -41,6 +41,7 @@ dph_image:
     mfc0    $t9,$29
     sw      $t8,DPH_SAVED_TAG($a1)
     sw      $t9,DPH_SAVED_TAG+4($a1)
+    lw      $v1,DPH_ORIGIN($a1)
     li      $t3,DPH_CODE
     addiu   $t4,$t3,DPH_CODE_BYTES
 1:  cache   0x14,0($t3)
@@ -110,7 +111,7 @@ dph_image:
     move    $t1,$t0
     move    $t2,$t0
     li      $t9,DPH_CODE+DPH_PAD_OFF+20
-    accu_count_phase_jump
+    accu_count_phase_jump $v1
 
     .org dph_image + DPH_PAD_OFF
     .rept 5
