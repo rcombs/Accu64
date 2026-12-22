@@ -339,6 +339,23 @@ static void restore_pi_probe(void)
     restore_pi();
 }
 
+enum { PI_PROBE_SINK = 0x04000000u, PI_PROBE_TAG = 0xd268b517u };
+
+static bool claim_pi_probe(struct accu_result *r)
+{
+    volatile const uint32_t *sp_status = (void *)0xa4040010u;
+    if (!claim_pi(r))
+        return false;
+    if ((*sp_status & 0xdu) != 1) {
+        accu_skip(r, 1);
+        return false;
+    }
+    pi_probe_saved_dmem[0] = pi_probe_dmem[0];
+    pi_probe_saved_dmem[1] = pi_probe_dmem[1];
+    accu_on_cleanup(restore_pi_probe);
+    return true;
+}
+
 static bool pi_probe_transfer(uint32_t dram, uint32_t cart, bool to_cart)
 {
     __asm__ volatile("sync" ::: "memory");
@@ -352,24 +369,16 @@ static bool pi_probe_transfer(uint32_t dram, uint32_t cart, bool to_cart)
 static void pi_dma_mmio(struct accu_result *r, bool to_cart)
 {
     const unsigned id = to_cart ? MAP_PI_DMA_MMIO_WRITE : MAP_PI_DMA_MMIO_READ;
-    const uint32_t cart = 0x04000000u;
+    const uint32_t cart = PI_PROBE_SINK;
     const uint32_t dram = (uintptr_t)scratch & 0x007fffffu;
-    const uint32_t tag = 0xd268b517u;
+    const uint32_t tag = PI_PROBE_TAG;
     volatile uint32_t *ram = (void *)(uintptr_t)(0xa0000000u | dram);
     volatile const uint32_t *rom = (void *)(uintptr_t)(0xa0000000u | CART_ROM);
-    volatile const uint32_t *sp_status = (void *)0xa4040010u;
     /* USB uses the RDK PI DMA queue, which needs the PI interrupt
        unmasked even when it polls for completion. Log before claiming PI. */
     accu_memory_map_progress(id, 0xa0000000u | CART_ROM);
-    if (!claim_pi(r))
+    if (!claim_pi_probe(r))
         return;
-    if ((*sp_status & 0xdu) != 1) {
-        accu_skip(r, 1);
-        return;
-    }
-    pi_probe_saved_dmem[0] = pi_probe_dmem[0];
-    pi_probe_saved_dmem[1] = pi_probe_dmem[1];
-    accu_on_cleanup(restore_pi_probe);
 
     if (!pi_probe_transfer(dram, CART_ROM, false) || ram[0] != rom[0] || ram[1] != rom[1]) {
         accu_exact(r, 1, 0);
@@ -506,6 +515,8 @@ const struct accu_test_meta accu_meta_608 = {
     .detail = &detail_608
 };
 
+#include "pi_read_source.inc"
+
 ACCU_TEST_TABLE(accu_pi_tests) = {
     {600, "pi.dma.dram-addr-while-busy", dram_addr_while_busy},
     {ACCU_CART_TITLE_FIRST, "pi.rom-header." "title.0", cart_title_0, 1, .meta = &accu_meta_601},
@@ -518,5 +529,7 @@ ACCU_TEST_TABLE(accu_pi_tests) = {
     {ACCU_CART_REVISION_ID, "pi.rom-header." "revision", cart_revision, 1, .meta = &accu_meta_608},
     {ACCU_CART_CRC1_ID, "pi.rom-header." "crc1", cart_crc1, 1, },
     {ACCU_CART_CRC2_ID, "pi.rom-header." "crc2", cart_crc2, 1, },
+    {PRC_ID, "pi.ram-source-contention (CPU clocks)", prc_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2524},
     {0},
 };

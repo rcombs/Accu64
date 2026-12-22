@@ -1504,6 +1504,7 @@
     {"id": 2520, "name": "cpu.uncached-pair-cache-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2521, "name": "vi.sparse-admission-drain (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2522, "name": "vi.dirty-allocation-horizontal-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2523, "name": "si.write.source-read-window", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2523, "name": "si.write.source-read-window", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2524, "name": "pi.ram-source-contention (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
