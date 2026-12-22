@@ -232,6 +232,12 @@ masked, it disables watchpoints, clears HI/LO and LLAddr, sets FCSR to
 round-to-nearest with exceptions disabled, and clears the load-linked
 reservation through ERET in normal kernel mode. It writes back and
 invalidates D-cache and leaves only its warmed tail valid in I-cache.
+It clears CP0 TagLo after the final cache operation.
+
+The runner acknowledges a pending PI interrupt after a USB operation
+only when PI was idle and both PI and MI reported a clear interrupt
+before that operation. A fixture can still request the existing idle PI
+acknowledgment with `ACCU_TEST_CLEAR_PI`.
 
 When the bus is idle and refresh is enabled, the trampoline observes a
 rising RI BANK edge with a bounded read-only poll. It reads offset
@@ -257,6 +263,19 @@ busy master, or missed aperture fails the setup for an opted-in test.
 restores the programmed VI registers before the ordinary handoff. Both
 flags use the runner's Joybus drain. #2427 uses the fixed refresh group
 and #2482 uses the empty field. Both retain their internal phase gates.
+
+`ACCU_TEST_IDLE_AI_ENTRY` retires a stable, busy zero-length AI
+descriptor before the refresh-phase acquisition. An idle AI receives no
+configuration writes. The runner rejects nonzero remaining length, a
+second queued descriptor, or an unstable status sample. The drain
+checks a full millisecond of idle status and preserves a pending AI
+interrupt. #2438 and the PI delivery service train use this preparation
+with the runner's Joybus drain.
+
+The shared RSP claim starts a halted, DMA-idle RSP with its signal,
+single-step and interrupt-on-break bits clear. Cleanup restores the
+captured settings. The claim checks for a pending SP interrupt and
+requires the previous BREAK to have been cleared.
 
 Give timing-sensitive buffers fixed addresses in the scratch arena. Use
 [rdram_fixtures.h](../src/rdram_fixtures.h) for their views and check their
