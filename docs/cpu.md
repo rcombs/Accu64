@@ -721,7 +721,10 @@ and describes a full sequential refill before instruction restart.
 The number of already fetched successors at CACHE retirement is
 the measured behavior here. The ROM grades timing and the resulting
 tag state. Default runs both reciprocal visits at two prime phases.
-Parameter 1 visits all six phases. The decoder keeps signed timing
+Parameter 1 uses the idle DPC read as a phase reference. After the
+prime and any ERET, a resident Count gate places the helper opening
+at each of the six phases. The ROM scores the exact restart time
+at the observed phase. The decoder keeps signed timing
 differences at matching CPU opening phase and overlapping RI age.
 [VR4300 User's Manual §11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282) ·
 [CACHE](https://hack64.net/docs/VR43XX.pdf#page=404) ·
@@ -1685,8 +1688,9 @@ element before starting the next. The spaced schedule groups the
 four loads, four multiplies, four conversions and four moves.
 The instructions, register assignments, iteration count, integer
 packing and stores match. Both instruction paths are warmed before
-preparing the data cache. Count starts before the loop and stops
-after a SYNC for the stores.
+preparing the data cache. A resident Count gate sweeps all six
+opening phases. Count triplets before the loop and after the
+stores' SYNC resolve the half ticks.
 
 Each schedule sweeps 64 input lines and 64 separate output lines.
 The hot arm fills both sets before the sweep. The clean and dirty
@@ -1696,13 +1700,13 @@ The six arms run in forward and reverse order over eight visits.
 VI scanout is stopped, the other bus masters are idle and ordinary
 RDRAM refresh stays enabled.
 
-The test scores the two hot Count anchors, tight-minus-spaced in
-all three cache states, and clean-minus-hot and dirty-minus-clean
-for both schedules. Functional failures produce an exact mismatch;
-otherwise the timing row retains the Count sample furthest outside its
-qualified bounds, making the size and direction of a timing failure visible.
-USB retains all raw samples and signed
-per-visit contrasts, including their spread.
+The resident loops score 4,357 CPU clocks for the tight schedule
+and 3,653 for the spaced schedule. The cold arms keep the qualified
+tight-minus-spaced, clean-minus-hot and dirty-minus-clean Count
+contrasts. The timing row expresses those contrasts in CPU-clock
+units. The USB report retains the coarse Count observations, and
+`RAW 796` retains the six measured stamps and CPU-clock interval
+for every arm.
 [Console qualification](qualification/cpu.md#mixed-cop1-matrix-packing)
 
 ### Single-edge packing holdouts
@@ -3283,7 +3287,8 @@ The worker warms its instruction lines, validates the prepared
 tags, observes an RI refresh-bank edge, and primes physical
 `0x1bc240` through its uncached alias. VI crosses a field with
 an empty vertical window before being stopped. Three clock
-residues and both Count halves give six verified launch phases.
+residues relative to the guarded idle DPC read and both Count
+halves give six verified launch phases.
 Two reciprocal passes cover 0, 12, 24, 32, 36, 40 and 48 NOPs
 between the independent load slots. At each placement the
 first-demand-only visit substitutes NOPs for the second and
@@ -3299,8 +3304,8 @@ victim and the same demand PCs. The packet preserves the Count
 triplets, the trailing close and SYNC stamps, both RI edge
 bounds, beam snapshots, cache tags and backing canaries. The
 manual's write buffer can hold displaced data across the read
-response. The page-dependent access times and the drain knee
-are calibrated from the console. [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+response. The ROM scores each access at its exact qualified time
+for the opening phase, page and gap. [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
 [Original-console and emulator qualification](qualification/cpu.md#dph1-dirty-refill-return-and-page-handoff)
 
@@ -4201,8 +4206,11 @@ and a second line fill only on the late cold-follower paths.
 Default and `RUN 2452` use six prime phases for the target-page
 prime in the empty V window. Prime return timing there can differ
 between warm and conflicting follower preparation. The other cells
-use three phases. `RUN 2452 00000001` sweeps six programmed phases
-in every cell with the same worker.
+use three phases. `RUN 2452 00000001` also gates the actual demand
+opening after the uncached prime. This gives six verified fetch
+phases in every cell without changing cache state or issuing another
+memory request. The ROM scores the exact enclosing time, including
+the shift in the follower's phase after a first miss.
 Use `RAW 2452` or the cold mailbox:
 
 ```sh
