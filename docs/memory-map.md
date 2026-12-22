@@ -560,15 +560,17 @@ The operation order reverses on the second visit.
 The test inherits ordinary AUTO and writes no RI registers.
 It blanks scanout before staging either issuer. The shared SAM1
 rising RI BANK launcher uses a 381-Count lead for the isolated
-one-instruction gap and 384 Count for the zero- and four-instruction
-gaps. The 32-round groups with a one-instruction gap bracket
-nine BANK changes. They count skipped horizontal opportunities
-when projecting the brackets onto the launch opportunity.
-All six arms in each group use a 382-Count lead from the
+one-instruction gap and 384 Count for the other ordinary groups.
+The 32-round groups with a one-instruction gap and the 32-round
+DMEM peer group with a zero-instruction gap bracket nine BANK
+changes. They count skipped horizontal opportunities when
+projecting the brackets onto the launch opportunity. All six arms
+in each refined group use a 396-Count lead from the
 center of the intersected bracket. Each visit primes the copied
-launch path, which compensates for the final Count poll's
-CPU-clock lateness.
-The packet retains the observed BANK brackets and Count openings.
+launch path. The deadline poll and jump to the SP body fit in one
+instruction-cache line.
+The packet retains the observed BANK brackets, launch-gate releases
+and Count openings.
 The bounded fallback records a missing edge in models with a
 static bank bit.
 

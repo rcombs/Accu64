@@ -46,6 +46,7 @@ srt_body:
     sw      $t3,SRT_LAST($a0)
     sw      $v0,SRT_MISMATCH($a0)
     sw      $v1,SRT_MOVED($a0)
+    sw      $k0,SRT_GATE_OUT($a0)
     jr      $ra
      sw     $t9,SRT_DRAIN_WORD($a0)
     .org srt_body + SRT_CODE_BYTES
@@ -195,38 +196,18 @@ srt_phase_launch:
     srl     $t7,$t7,1
     addu    $t6,$v0,$t7
     addu    $t6,$t6,$t8
-    lui     $t5,%hi(SRT_PHASE_LAUNCH)
-    addiu   $t5,$t5,(SRT_PHASE_LAUNCH & 0xffff) + (.Lsrt_launch_sled - srt_phase_launch)
-    sync
+    /* Keep the deadline poll and branch to SP in one I-cache line.
+       The poll must execute this line before it can release the body. */
+    b       .Lsrt_launch_gate
+     sync
+    .balign 32
 .Lsrt_launch_gate:
-    mfc0    $t3,$9
-    nop
-    nop
-    mfc0    $t4,$9
-    subu    $t7,$t4,$t6
+    mfc0    $t7,$9
+    subu    $t7,$t7,$t6
     bltz    $t7,.Lsrt_launch_gate
      nop
-    /* Measure the Count half and subtract the late poll's elapsed CPU
-       clocks by skipping that many NOPs in the fixed dispatch. */
-    subu    $t4,$t4,$t3
-    ori     $t3,$zero,2
-    subu    $t4,$t3,$t4
-    sll     $t7,$t7,1
-    addu    $t7,$t7,$t4
-    sltiu   $t3,$t7,16
-    beqz    $t3,.Lsrt_missed_launch
-     sll    $t7,$t7,2
-    addu    $t5,$t5,$t7
-    jr      $t5
-     nop
-.Lsrt_launch_sled:
-    .rept 16
-    nop
-    .endr
     jr      $a2
-     or     $a1,$zero,$zero
-.Lsrt_missed_launch:
-    sw      $zero,SRT_EDGE_BANK($a3)
+     mfc0   $k0,$9
 .Lsrt_no_phase:
     jr      $ra
      nop

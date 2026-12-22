@@ -17,6 +17,7 @@ HEADER = struct.Struct(">4s7I")
 STATE = struct.Struct(">19I")
 ROW = struct.Struct(">19I")
 EDGE = struct.Struct(">3I")
+STAMP = struct.Struct(">I")
 STATE_FIELDS = ("vi_control", "vi_h", "vi_v", "sp_status", "sp_pc", "sp_full", "sp_busy",
                 "dp_status", "dp_current", "ai_status", "ai_len", "pi_status", "si_status",
                 "ri_mode", "ri_config", "ri_select", "ri_refresh", "mi_irq", "mi_mask")
@@ -53,11 +54,13 @@ def decode(raw):
     if len(raw) < rows_end:
         raise ValueError("invalid SRT1 packet size")
     magic, version, stride, completed, flags, data, dmem, imem = HEADER.unpack_from(raw)
-    if magic != b"SRT1" or version not in (1, 2, 3) or stride != ROW.size or completed > GROUPS * len(ARMS):
+    if magic != b"SRT1" or version not in (1, 2, 3, 4, 5) or stride != ROW.size or completed > GROUPS * len(ARMS):
         raise ValueError("invalid SRT1 header")
-    traced_groups = (0, 1, len(ISSUERS) * len(PEERS))[version - 1]
-    trailer = VISITS * traced_groups * len(ARMS) * TRACE_COUNT * EDGE.size
-    if len(raw) != rows_end + trailer:
+    traced_groups = (0, 1, len(ISSUERS) * len(PEERS), len(ISSUERS) * len(PEERS) * 2,
+                     len(ISSUERS) * len(PEERS) * 2)[version - 1]
+    trace_end = rows_end + VISITS * traced_groups * len(ARMS) * TRACE_COUNT * EDGE.size
+    release_bytes = VISITS * traced_groups * len(ARMS) * STAMP.size if version == 5 else 0
+    if len(raw) != trace_end + release_bytes:
         raise ValueError("invalid SRT1 packet size")
     records = ROW.iter_unpack(raw[start:rows_end])
     groups = []
@@ -86,15 +89,25 @@ def decode(raw):
     packet = dict(scope="SRT1", mailbox=mailbox, completed=completed, flags=flags, data=data,
                   code=[dmem, imem], before=before, after=after, groups=groups)
     if traced_groups:
-        witnesses = EDGE.iter_unpack(raw[rows_end:])
+        witnesses = EDGE.iter_unpack(raw[rows_end:trace_end])
         trace = [
             [{arm: [next(witnesses) for _ in range(TRACE_COUNT)] for arm in ARMS}
              for _ in range(traced_groups)]
             for _ in range(VISITS)
         ]
-        if version == 3:
+        if version >= 4:
+            packet["zero_gap_edge_trace"] = [visit[::2] for visit in trace]
+            trace = [visit[1::2] for visit in trace]
+        if version >= 3:
             packet["refined_edge_trace"] = trace
-        packet["peer_edge_trace"] = [visit[1 if version == 3 else 0] for visit in trace]
+        packet["peer_edge_trace"] = [visit[1 if version >= 3 else 0] for visit in trace]
+    if version == 5:
+        releases = STAMP.iter_unpack(raw[trace_end:])
+        lookup = {(g["visit"], g["issuer"], g["peer"], g["gap"]): g
+                  for g in groups if g["rounds"] == 32 and g["gap"] <= 1}
+        for key in product(range(VISITS), ISSUERS, PEERS, (0, 1)):
+            for entry in lookup[key]["arms"].values():
+                entry["gate_out"], = next(releases)
     return packet
 
 

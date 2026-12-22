@@ -12,7 +12,7 @@ enum {
     SRT_ID = 2503, MAGIC = 0x53525431, /* SRT1 */
     VISITS = 2, ISSUERS = 2, LENGTHS = 2, PEERS = 2, GAPS = 3, ARMS = 6, WORDS = 5,
     CODE_WORDS = SRT_CODE_BYTES / 4, LEAD = 384, ONE_GAP_LEAD = 381,
-    TRAIN_ONE_GAP_LEAD = 382,
+    REFINED_TRAIN_LEAD = 396,
     RI_ENABLE = 0x20000, RI_BANK = 0x10000,
     BAD_SETUP = 1, BAD_STATE = 2, BAD_CODE = 4, BAD_VALUE = 8, BAD_EDGE = 16, BAD_TIMING = 32,
 };
@@ -35,7 +35,7 @@ extern const uint32_t accu_sp_mix_gate_launch[];
 extern const uint32_t srt_phase_launch[];
 
 struct sample { uint32_t open, close, synced, drained, last, mismatch, moved, drain_word; };
-struct plan { uint32_t rounds, expected; struct sample sample; };
+struct plan { uint32_t rounds, expected; struct sample sample; uint32_t gate_out; };
 struct edge { uint32_t lead, lo, hi, bank; };
 struct edge_witness { uint32_t lo, hi, bank; };
 struct launch_state {
@@ -56,7 +56,8 @@ struct packet {
     uint32_t magic, version, stride, complete, flags, data, code[ISSUERS];
     struct state before, after;
     struct row rows[VISITS][ISSUERS][LENGTHS][PEERS][GAPS][ARMS];
-    struct edge_witness trace[VISITS][ISSUERS][PEERS][ARMS][SRT_TRACE_COUNT];
+    struct edge_witness trace[VISITS][ISSUERS][PEERS][2][ARMS][SRT_TRACE_COUNT];
+    uint32_t gate_out[VISITS][ISSUERS][PEERS][2][ARMS];
 };
 struct recovery {
     uint32_t code[ISSUERS][CODE_WORDS], plan[sizeof(struct plan) / 4],
@@ -73,6 +74,7 @@ ACCU_SCRATCH_BEFORE(srt_saved, srt_data);
 ACCU_SCRATCH_BEFORE(srt_data, probe_packet);
 _Static_assert(offsetof(struct plan, sample) == SRT_OPEN &&
                offsetof(struct plan, sample.drain_word) == SRT_DRAIN_WORD &&
+               offsetof(struct plan, gate_out) == SRT_GATE_OUT &&
                sizeof(struct plan) <= SRT_EDGE - SRT_PLAN && SRT_EDGE + sizeof(struct launch_state) <= SRT_DMEM &&
                offsetof(struct edge, lo) == MIX_GATE_EDGE_LO && offsetof(struct edge, hi) == MIX_GATE_EDGE_HI &&
                offsetof(struct edge, bank) == MIX_GATE_BANK &&
@@ -155,13 +157,12 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
     local->rounds = rounds;
     local->expected = expected;
     local->sample.moved = 0;
-    const bool use_refined_edge = rounds == 32 && gap == 1;
-    if (gap != 1)
-        launch_edge->lead = LEAD;
-    else if (use_refined_edge)
-        launch_edge->lead = TRAIN_ONE_GAP_LEAD;
+    const bool refine_zero = !issuer && rounds == 32 && peer && !gap;
+    const bool use_refined_edge = (rounds == 32 && gap == 1) || refine_zero;
+    if (use_refined_edge)
+        launch_edge->lead = REFINED_TRAIN_LEAD;
     else
-        launch_edge->lead = ONE_GAP_LEAD;
+        launch_edge->lead = gap == 1 ? ONE_GAP_LEAD : LEAD;
     launch_edge->bank = 0;
     launch_edge->lo = 0;
     launch_edge->hi = 0;
@@ -299,7 +300,7 @@ static void test(struct accu_result *result)
     volatile struct packet *const p = REPORT;
     memset((void *)p, 0, sizeof *p);
     p->magic = MAGIC;
-    p->version = 3;
+    p->version = 5;
     p->stride = sizeof(struct row);
     p->data = SRT_DATA;
     p->code[0] = SRT_DMEM;
@@ -341,7 +342,7 @@ static void test(struct accu_result *result)
                         for (unsigned i = 0; i < ARMS; ++i) {
                             const unsigned arm = visit ? ARMS - 1 - i : i;
                             volatile struct row *const r = &p->rows[visit][issuer][length][peer][gap][arm];
-                            const bool refined = length == 1 && gap == 1;
+                            const bool refined = length == 1 && (gap == 1 || (!gap && !issuer && peer));
                             if (refined && !i) {
                                 /* Exercise the complete copied dispatch before
                                    scoring its first opening. */
@@ -352,12 +353,14 @@ static void test(struct accu_result *result)
                                     p->flags |= BAD_EDGE;
                             }
                             run_row(r, issuer, lengths[length], peer, gaps[gap], arm);
-                            if (refined)
+                            if (refined) {
+                                p->gate_out[visit][issuer][peer][gap][arm] = local->gate_out;
                                 for (unsigned edge = 0; edge < SRT_TRACE_COUNT; ++edge)
-                                    p->trace[visit][issuer][peer][arm][edge] = (struct edge_witness){
+                                    p->trace[visit][issuer][peer][gap][arm][edge] = (struct edge_witness){
                                         launch_state->trace[edge].lo, launch_state->trace[edge].hi,
                                         launch_state->trace[edge].bank
                                     };
+                            }
                             p->flags |= r->flags;
                             ++p->complete;
                         }

@@ -33,5 +33,6 @@
 #define SRT_MISMATCH 28
 #define SRT_MOVED 32
 #define SRT_DRAIN_WORD 36
+#define SRT_GATE_OUT 40
 
 #endif
