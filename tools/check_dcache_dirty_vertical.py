@@ -38,22 +38,25 @@ def decode(data):
         profile=profile, elapsed=elapsed, vi=h[16:30], scan_hash=h[30], mailbox=info, rows=[])
     row_format = ROW if stride == ROW.size else SCOUT_ROW
     for sequence, a in enumerate(row_format.iter_unpack(data[HEADER.size:])):
-        row = dict(sequence=sequence, kind=a[0], arm=a[1], vertical=a[2],
-                   sink_before=a[3:7], sink_after=a[7:11])
-        row.update(zip(STORE + SAMPLE + TAIL, a[11:]))
-        start = row["open"]
-        half = (row["open1"] - row["open0"]) & MASK
-        row["actual_phase"] = (2 * (start % 3) + half - 1) % 6 if half in (1, 2) else None
-        row["aperture"] = [(start - row[k]) & MASK for k in ("edge_hi", "edge_lo")]
-        row["issue"] = (row["close"] - start) & MASK
-        row["posted"] = (row["post_close"] - row["close"]) & MASK
-        row["first"] = (row["first_close"] - row["post_close"]) & MASK
-        row["tail"] = (row["next_close"] - row["post_close"]) & MASK
-        row["drain"] = (row["sync"] - row["next_close"]) & MASK
-        if "last_close" in row:
-            row["last"] = (row["last_close"] - row["last_open"]) & MASK
-        packet["rows"].append(row)
+        packet["rows"].append(decode_row(sequence, a))
     return packet
+
+def decode_row(sequence, a):
+    row = dict(sequence=sequence, kind=a[0], arm=a[1], vertical=a[2],
+               sink_before=a[3:7], sink_after=a[7:11])
+    row.update(zip(STORE + SAMPLE + TAIL, a[11:]))
+    start = row["open"]
+    half = (row["open1"] - row["open0"]) & MASK
+    row["actual_phase"] = (2 * (start % 3) + half - 1) % 6 if half in (1, 2) else None
+    row["aperture"] = [(start - row[k]) & MASK for k in ("edge_hi", "edge_lo")]
+    row["issue"] = (row["close"] - start) & MASK
+    row["posted"] = (row["post_close"] - row["close"]) & MASK
+    row["first"] = (row["first_close"] - row["post_close"]) & MASK
+    row["tail"] = (row["next_close"] - row["post_close"]) & MASK
+    row["drain"] = (row["sync"] - row["next_close"]) & MASK
+    if "last_close" in row:
+        row["last"] = (row["last_close"] - row["last_open"]) & MASK
+    return row
 
 
 def intersection(rows):

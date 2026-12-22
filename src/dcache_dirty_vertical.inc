@@ -121,7 +121,7 @@ static DSV_CODE void dsv_check_sink(struct dsv_row *r, uint32_t *sink)
 }
 
 static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t scan,
-                                  unsigned prefix, unsigned age)
+                                  unsigned prefix, unsigned age, uint32_t vertical)
 {
     const bool merge = r->type >= DSV_MERGE_NEAR;
     const bool successor = r->type == DSV_EDGE || r->type == DSV_POST;
@@ -174,7 +174,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
         s->flags |= BAD_DEVICE;
     r->vertical = vi[10];
     if (s->h_start || vi[9] || vi[1] != scan || vi[2] != 320 || vi[0] != VI_CONTROL ||
-        r->vertical != (s->visible ? DSV_PASS : DSV_EMPTY))
+        r->vertical != vertical)
         s->flags |= BAD_VIDEO;
     const struct dws_sample *const c = &s->sample;
     const uint32_t *const pre = r->tail.pre_stamp;
@@ -252,7 +252,7 @@ static DSV_CODE void dsv_collect(struct dsv_report *p, uint32_t *code)
                     prefix = 64;
                     age = dws_ages[0];
                 }
-                dsv_measure(r, code, p->origin, prefix, age);
+                dsv_measure(r, code, p->origin, prefix, age, passing ? DSV_PASS : DSV_EMPTY);
                 p->flags |= r->store.flags;
                 if (r->store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
                     return;
@@ -490,9 +490,15 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
     accu_exact(result, p->flags, 0);
 }
 
+#include "dcache_dirty_vertical_transition.inc"
+
 static DSV_CODE void dsv_test(struct accu_result *result)
 {
-    dsv_run(result, accu_test_argument() == DSV_FULL);
+    const unsigned profile = accu_test_argument();
+    if (profile == DVT_FORWARD || profile == DVT_REVERSE)
+        dvt_run(result, profile);
+    else
+        dsv_run(result, profile == DSV_FULL);
 }
 
 static DSV_CODE void dsp_test(struct accu_result *result)
@@ -507,6 +513,8 @@ static DSV_CODE void dsm_test(struct accu_result *result)
 
 static const struct accu_parameter_range dsv_ranges[] = {
     {DSV_FULL, DSV_FULL, 1, "Reciprocal length, edge and posted-store sweep"},
+    {DVT_FORWARD, DVT_FORWARD, 1, "First passing vertical line and matched prefixes"},
+    {DVT_REVERSE, DVT_REVERSE, 1, "First passing vertical line, reverse first"},
 };
 static const struct accu_parameters dsv_parameters = {
     .ranges = dsv_ranges, .range_count = sizeof dsv_ranges / sizeof *dsv_ranges,
