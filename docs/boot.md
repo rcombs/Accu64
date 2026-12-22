@@ -318,8 +318,14 @@ produces a tag hit and a miss, respectively. The branch on
 Index.P skips TLBR on a miss. A copied worker at `0x801d0000`
 places the fall-through at `0x801d0040` and the common return at
 `0x801d0080`. Each line can start cold or resident. The entry,
-branch and second TLBR-path line remain resident. Count brackets
-precede the branch and follow arrival at the common return. The
+branch and second TLBR-path line remain resident. Count triplets
+recover the CPU half-ticks at the opening and common return.
+The three consecutive closing reads fit within the first half
+of the return line so they can resolve the phase on a cold return. A
+separate pair recovers the half-tick before the branch. The
+probe-to-branch stamp takes 13 CPU clocks. With the executed path
+resident, the complete interval takes 16 clocks on a miss and 30
+on a hit. Cold line fills retain the qualified service bands. The
 hit also has separate entry and jump cuts. A final indexed
 I-cache tag reports whether the fall-through line became resident.
 The measured instructions access no data memory. VI is stopped

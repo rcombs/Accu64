@@ -1710,9 +1710,12 @@ A fourth state for case 0 misses on the first input load of each
 row and keeps the output lines hot. Each of four visits contains
 the full matrix, with the order reversed on alternating visits.
 Refresh remains enabled while scanout and the other bus masters
-stay idle. The result scores the five hot dependency pairs and
-the two hot operand contrasts. USB retains signed gap, operand
-and cache contrasts for all states.
+stay idle. Count triplets recover the opening and closing half-ticks
+for the exact hot times. The one- and six-NOP controls take 5,125
+CPU clocks with the power-of-two multiplier, load edge or conversion
+treatments. Adjacent use adds 64 clocks, and the finite multiplier
+adds 192 clocks at each gap. USB retains signed Count contrasts for
+all cache states.
 [Console qualification](qualification/cpu.md#cop1-packing-single-edge-holdouts)
 
 ### Paired FR modes for COP1 packing
@@ -1734,6 +1737,7 @@ affected FPRs are saved in FR=1, restored on both exit paths,
 then read back for a bitwise comparison. FCSR is restored and
 checked independently.
 
+Each FR mode is scored against the same exact hot times as #797.
 USB gives absolute Count and signed FR=1 minus FR=0,
 adjacent minus one NOP and finite minus special-operand
 contrasts. [Console qualification](qualification/cpu.md#paired-fr-modes-for-cop1-packing)
@@ -3186,14 +3190,15 @@ crossing a field with the vertical window closed. The packet keeps
 the RI edge bounds, both Count halves, the original Count triplets
 and the post-SYNC stamp for every reciprocal visit. The decoder
 reports signed differences in CPU clocks and Count, along with the
-observed RI aperture for each comparison. The timing score uses exact
-warm windows and cold ranges calibrated on original hardware. For
-the signed cold score it matches Count half, the load's CPU-clock
-residue modulo three and intersecting RI edge ages. When MUL.S
-precedes LW, the four clocks measured by the warm control shift
-that load's residue. A later repeat can supply a missing phase
-control. A static bank bit still exports the raw intervals and
-raises a setup failure.
+observed RI aperture for each comparison. The warmed sampler
+deliberately visits all six CPU phases relative to its Count origin.
+In the cold independent LW controls, two of the three RCP-relative
+phases take 41 CPU clocks and one takes 42. Each visit must follow
+that phase law. The other cold paths use the same exact refill time
+and account for the one-clock immediate load-use interlock. MUL.S
+before LW adds four exposed clocks and shifts the load's phase
+accordingly. MUL.S after LW overlaps the refill. A static bank bit
+still exports the raw intervals and raises a setup failure.
 
 ```sh
 python3 -B tools/check_single_refill.py sru1.bin --check --rows
