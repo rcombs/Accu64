@@ -5120,3 +5120,51 @@ The scoped request SHA-256 is
 The ROMs, raw packets, decoder output and native build pins are
 retained under
 `Accu64Validation/runs/3aa85c927e0ea4c3b38d5142ca9c96902ce9cc994035bdf09f603e0dd882ea1d/`.
+
+## DVT1 first passing vertical line
+
+[DVT1](../memory.md#first-passing-vertical-line) shifts the natural
+start of a passing VI window through half-lines 196, 198 and 200
+during the same dense dirty stream. Separate original-console cold
+boots passed all 420 visits each for #2455 profiles 2 and 3. The visits
+cover both orderings and both launch ages. The original DSV1 #2455
+profile 1 passed all 140 visits. Compact Default #2527 passed in
+180.156 ms from USB dispatch to test end on the unselected ROM.
+
+The table gives transition-minus-empty issue time in CP0 Count.
+Both arms close on the indicated half-line. Each original-console
+range covers 24 matched cuts and each emulator range covers 12.
+
+| Engine | Programmed start line | Following line |
+| --- | ---: | ---: |
+| Original NTSC N64 | −6 to +7 | +19 to +33 |
+| Ares `f029fd5f` | +7 to +33 | +27 to +44 |
+| Mupen64Plus `05e3be66` | +16 to +29 | +32 to +42 |
+
+On original hardware the selected issue closes were 1,611–2,389
+Count after the surveyed start edge and 659–1,874 Count after the
+surveyed following edge. The full prefix sweep includes smaller
+differences near the start of the following line. The selected cuts
+show the first reproducible excess within that line, with a paired
+increase of 15–32 Count from the start-line cut. For those cuts the
+transition changes the final drain-to-SYNC interval by zero Count.
+At 1,024 allocations the transition still adds 165–241 Count across
+both ages and all three starts.
+
+Both emulators completed all visits and passed the phase and data
+guards. The exact ROM reported start-line overruns of +33 Count on
+Ares and +29 on Mupen64Plus against the upper bound of +12. Each
+runtime reproduced its archived DSV1 control packet byte for byte.
+That control had a slightly slower early passing 512→1,024 slope
+in both emulators, while the separate SM64 92 KiB clear was 120–123
+Count earlier. The first-line measurements apply to the DVT1 stream.
+
+The profile-2 ROM SHA-256 is
+`f723ec912ad338e12425c8f13cf36f3f80b6540f597ebdde936f9306c5fba8d1`.
+The profile-3 ROM SHA-256 is
+`6366fd0992db730a7639770610ddd36eaaed3914ce54a11ed45dcb787dee2a19`.
+The addressed request SHA-256 is
+`9e5011ae7e27b34ff8a70fafa4f99f82c09ebfed0ca63a7324e0b7af23f98e85`.
+The ROMs, raw packets, cut comparisons, legacy and compact receipts,
+and native source pins are retained under
+`Accu64Validation/runs/f723ec912ad338e12425c8f13cf36f3f80b6540f597ebdde936f9306c5fba8d1/`.
