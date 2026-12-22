@@ -87,6 +87,15 @@ enum { RSP_FC0_ID = 392, RSP_SCALAR_BRANCH_ID = 1025, RSP_DMA_PREFIX_ID = 1027, 
 enum { RSP_DMEM_GRANT_SCOPE = 1 };
 struct accu_result;
 
+struct accu_dmem_grant_tap {
+    struct { uint32_t lo, hi; } release;
+    struct { uint32_t open, value, close; } before, demand;
+    uint32_t cause;
+    struct { uint32_t open, value, close; } after;
+};
+typedef void accu_dmem_grant_sampler(uintptr_t, unsigned, struct accu_dmem_grant_tap *, void *);
+extern const uint32_t accu_dmem_grant_sample[], accu_dmem_grant_sample_end[];
+
 void accu_dmem_grant_sweep(struct accu_result *);
 enum { RSP_DMA_512_COUNT_FIRST = 1517, RSP_DMA_512_COUNT_ROWS = 7 };
 void accu_rsp_dma512_batch(bool enabled);

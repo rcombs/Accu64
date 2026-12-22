@@ -57,17 +57,10 @@ static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const ri = (void *)0xa4700000u;
 
 struct bracket { uint32_t lo, hi; };
-struct sample { uint32_t open, value, close; };
-struct tap {
-    struct bracket release;
-    struct sample before, demand;
-    uint32_t cause;
-    struct sample after;
-};
 struct trial {
     uint32_t visit, aperture, mode, observer, address, flags;
     uint32_t ri_before, ri_after;
-    struct tap tap;
+    struct accu_dmem_grant_tap tap;
     struct bracket irq;
     uint32_t raw, ack, status, pc, mem, dram, rd_len, wr_len, remaining;
 };
@@ -81,10 +74,10 @@ struct packet {
 #define REPORT (*(struct packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(offsetof(struct packet, rows) == 52 && sizeof REPORT <= ACCU_probe_packet_BYTES,
                "DLG1 mailbox layout");
-_Static_assert(sizeof(struct tap) == 48 && offsetof(struct tap, after) == 36,
+_Static_assert(sizeof(struct accu_dmem_grant_tap) == 48 && offsetof(struct accu_dmem_grant_tap, after) == 36,
                "DLG1 register sampler layout");
 ACCU_SCRATCH_CHECK(dmem_grant_code, 0x200, 32);
-ACCU_SCRATCH_CHECK(dmem_grant_live, sizeof(struct tap), 16);
+ACCU_SCRATCH_CHECK(dmem_grant_live, sizeof(struct accu_dmem_grant_tap), 16);
 ACCU_SCRATCH_CHECK(dmem_grant_primary, PRIMARY_BYTES + 8, 4);
 ACCU_SCRATCH_CHECK(dmem_grant_next, RSP_STARTUP_BYTES + 8, 4);
 ACCU_SCRATCH_CHECK(dmem_grant_alternate, RSP_STARTUP_BYTES + 8, 4);
@@ -99,7 +92,6 @@ _Static_assert(((ACCU_dmem_grant_next_OFFSET + 4) ^ 0x400) == ACCU_dmem_grant_al
 _Static_assert((ACCU_dmem_grant_code_OFFSET & 0x3fff) + ACCU_dmem_grant_code_BYTES <=
                (ACCU_dmem_grant_live_OFFSET & 0x3fff), "Separate sampler and result indices");
 
-extern const uint32_t accu_dmem_grant_sample[], accu_dmem_grant_sample_end[];
 extern const uint32_t accu_dmem_grant_release[], accu_dmem_grant_read[];
 extern const uint32_t accu_dmem_grant_tagged[], accu_dmem_grant_tagged_end[];
 
@@ -220,9 +212,8 @@ static DLG_CODE bool run_trial(struct trial *r, volatile uint32_t *const data[3]
     };
     r->address = addresses[r->observer];
     void *const code = ACCU_SCRATCH(dmem_grant_code);
-    struct tap *const live = (void *)ACCU_SCRATCH(dmem_grant_live);
-    typedef void (*sample_fn)(uintptr_t, unsigned, struct tap *, void *);
-    ((sample_fn)code)(r->address, a->target - EARLY_GATE, live, code);
+    struct accu_dmem_grant_tap *const live = (void *)ACCU_SCRATCH(dmem_grant_live);
+    ((accu_dmem_grant_sampler *)code)(r->address, a->target - EARLY_GATE, live, code);
 
     r->tap = *live;
     const uint32_t start = r->tap.release.lo;
