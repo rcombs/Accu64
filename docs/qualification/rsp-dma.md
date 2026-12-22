@@ -2,6 +2,43 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../rsp.md)
 
+## SAR1 active SP write address retention
+
+Two cold NTSC SummerCart64 boots passed all eight visits each, with
+opposite traversal orders. Both used four neutral controllers and
+the same EEPROM seed. The compact, spread, late-length and drained
+visits all copied the tagged 16-byte successor from DMEM `0f00` to
+RDRAM `1ea600` with the primary payload, the full RDRAM guard and
+all of DMEM intact. The existing #1425 drained reload and #1426
+queued rewrite holdouts passed all 32 and 16 arms respectively.
+
+Both public address registers advanced between each spread offer.
+SP_STATUS was `005` before the successor length store and `00d`
+after it. The public DRAM cursor after the offer was `1e9a80`
+and MEM_ADDR was `0a80` or `0b00`, within the primary transfer.
+When the two address writes happened during BUSY and the length store
+waited until idle, SP_STATUS and the public DRAM/MEM pair immediately
+before the length store were `001` and `1e9c00/0c00`. The same
+staged second pair still supplied the successor data.
+
+The spread length-store bracket was +268–269 Count on both boots.
+The late-length bracket ranged from +391 to +429 relative to the
+closing primary offer stamp. The ROM grades the sequence and each
+cursor's range independently. These Count brackets are diagnostic.
+
+On the same scoped ROM, Mupen 31418124 and 4214dcfd both copy the
+expected payload. The former publishes `1ea600/0f00` early in both
+late-length visits. The latter retains `1e9c00/0c00` through the
+pre-length sample and passes all eight visits. Ares f362b5e5 also
+copies the full payload but publishes MEM_ADDR `0f00` while FULL is
+still set and DRAM_ADDR is still in the primary range in both spread
+visits.
+
+The physical and native packets, decoder, and the original boot export
+comparison are in validation archive
+`2602ddb318976ed09b76ec98229b66bb3463e1230fceaae1d0b5cd0ac470f577`.
+[Fixture](../rsp.md#cpu-address-staging-during-an-active-sp-write)
+
 ## Cached halfword publication across a conflict
 
 Two direct SummerCart64 NTSC cold boots of
