@@ -95,7 +95,7 @@ _Alignas(16) volatile uint32_t accu_pi_irq_sample[4];
 extern void inthandler(void), accu_pi_irq_entry(void);
 
 /* Use the vector delay slot to sample Count. Preserve every application
- * register and pass through to libdragon for its usual ACK and callback. */
+ * register and pass through to RDK for its usual ACK and callback. */
 __asm__(
     ".pushsection .text.accu_pi_irq_entry,\"ax\",@progbits\n"
     ".set push\n"

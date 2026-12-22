@@ -1,4 +1,4 @@
-/* Accu64's ELF entry observer. libdragon's entry point still starts the C runtime. */
+/* Accu64's ELF entry observer. RDK's entry point still starts the C runtime. */
     .set noreorder
     .set noat
     .section .text.accu64_boot_entry,"ax",@progbits

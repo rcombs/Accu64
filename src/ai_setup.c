@@ -161,7 +161,7 @@ static uint32_t boot_sequence(struct boot_edge trace[BOOT_EDGES], unsigned arm)
     }
     while (TICKS_READ() - start < boot_delays[arm]) {}
     boot_edge(&trace[PRE_ACK], start);
-    ai_write[AI_STATUS] = 0; /* The later libdragon RCP-reset acknowledgement. */
+    ai_write[AI_STATUS] = 0; /* The later RDK RCP-reset acknowledgement. */
     __asm__ volatile("sync" ::: "memory");
     boot_edge(&trace[POST_ACK], start);
     uint32_t settled = TICKS_READ();

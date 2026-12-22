@@ -92,7 +92,7 @@ VI_SERVICE_CODE static void service_restore(void)
 
 VI_SERVICE_CODE static bool service_video_matches(const struct video *v, unsigned origin, unsigned h, unsigned x)
 {
-    return v->control == VI_CONTROL && v->origin == origin && v->width == VI_WIDTH && v->v_sync == 525 &&
+    return v->control == VI_CONTROL && v->origin == origin && v->width == FRAME_WIDTH && v->v_sync == 525 &&
            v->h_sync == 3093 && v->leap == 0x0c150c15 && v->h_start == h && v->v_start == V_PASS &&
            v->x_scale == x && v->y_scale == Y_SCALE && (v->refresh & REFRESH_ENABLED);
 }
@@ -345,7 +345,7 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
-    uint16_t *const far = accu_expansion_workspace(FAR_ORIGIN, VI_WIDTH * VI_HEIGHT * 2);
+    uint16_t *const far = accu_expansion_workspace(FAR_ORIGIN, FRAME_WIDTH * VI_HEIGHT * 2);
     if (!far) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -382,8 +382,8 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
     } else {
         accu_install_code(ACCU_SCRATCH(vi_service_code), accu_vi_service_code, code_bytes);
         volatile uint16_t *const near_pixels = UncachedAddr(framebuffer), *const far_pixels = UncachedAddr(far);
-        for (unsigned i = 0; i < VI_WIDTH * VI_HEIGHT; ++i)
-            near_pixels[i] = far_pixels[i] = i / VI_WIDTH & 16 ? 0x2151 : 0x39ad;
+        for (unsigned i = 0; i < FRAME_WIDTH * VI_HEIGHT; ++i)
+            near_pixels[i] = far_pixels[i] = i / FRAME_WIDTH & 16 ? 0x2151 : 0x39ad;
         fence();
         if (window)
             service_window_visits(p);

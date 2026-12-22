@@ -1,6 +1,6 @@
-"""Fill legacy CIC-6102 CRC1/CRC2 for Accu64's big-endian libdragon ROM.
+"""Fill legacy CIC-6102 CRC1/CRC2 for Accu64's big-endian RDK ROM.
 
-Libdragon IPL3 does not use these fields; older launchers still check them.
+RDK IPL3 does not use these fields; older launchers still check them.
 This implements the 6101/6102 algorithm only, not CIC autodetection or CRC32.
 Algorithm reference: https://github.com/rasky/chksum64
 """

@@ -11,7 +11,7 @@ enum {
     EDGE_MAGIC = 0x56485331, /* VHS1 */
     FIELDS_MAGIC = 0x56485332, /* VHS2 */
     CLEAR_MAGIC = 0x56485333, /* VHS3 */
-    VI_REGS = 14, VI_CONTROL = 0x13016, VI_WIDTH = 320, VI_HEIGHT = 240,
+    VI_REGS = 14, VI_CONTROL = 0x13016, FRAME_WIDTH = 320, VI_HEIGHT = 240,
     H_VISIBLE = 0x006c02ec, V_VISIBLE = 0x002501ff, X_ADVANCE = 0x1c0,
     REFRESH_ENABLED = 0x20000, REFRESH_BANK = 0x10000, EDGE_GUARDS = 4, WORDS = WINDOW_BYTES / 4,
     EDGE_VISITS = 2, EDGE_LINES = 2, EDGE_WRITES = 3, EDGE_TAPS = 14, EDGE_MODES = 4,
@@ -217,9 +217,9 @@ EDGE_CODE_ATTR static void seed(void)
         data[(int)i - EDGE_GUARDS] = 0x523d6ac0u + i;
         data[WORDS + i] = 0x4105f8b0u + i;
     }
-    for (unsigned i = 0; i < VI_WIDTH * VI_HEIGHT; ++i)
-        framebuffer[i] = (i / VI_WIDTH & 16) ? 0x5295 : 0x318d;
-    data_cache_hit_writeback(framebuffer, VI_WIDTH * VI_HEIGHT * sizeof *framebuffer);
+    for (unsigned i = 0; i < FRAME_WIDTH * VI_HEIGHT; ++i)
+        framebuffer[i] = (i / FRAME_WIDTH & 16) ? 0x5295 : 0x318d;
+    data_cache_hit_writeback(framebuffer, FRAME_WIDTH * VI_HEIGHT * sizeof *framebuffer);
     fence();
 }
 

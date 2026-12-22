@@ -260,7 +260,7 @@ static void invalidate_surface(uint32_t address, unsigned bytes)
 {
     const uint32_t lo = (address - GUARDS * 4) & ~15u;
     const uint32_t hi = (address + bytes + GUARDS * 4 + 15u) & ~15u;
-    /* libdragon's hit-invalidate requires whole D-cache lines. The
+    /* RDK's hit-invalidate requires whole D-cache lines. The
        RDP image is allowed to start at either half of a CPU cache line. */
     data_cache_hit_invalidate(ram(lo), hi - lo);
 }

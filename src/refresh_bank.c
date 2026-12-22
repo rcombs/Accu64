@@ -8,7 +8,7 @@
 
 enum {
     RI_REFRESH = 0xa4700010u, VI_CONTROL = 0xa4400000u,
-    VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
+    VI_H_TOTAL_ADDR = 0xa440001cu, VI_LEAP = 0xa4400020u,
     ENABLE = 1u << 17, BANK = 1u << 16,
     FAST_TOTAL = 1023, SLOW_TOTAL = 2047,
 };
@@ -49,7 +49,7 @@ static void restore_bank_witness(void)
         return;
     accu_refresh_bank_fault();
     bank_claimed = false;
-    refresh_write(VI_H_TOTAL, bank_saved_total);
+    refresh_write(VI_H_TOTAL_ADDR, bank_saved_total);
     refresh_write(VI_LEAP, bank_saved_leap);
 }
 
@@ -117,7 +117,7 @@ static void bank_witness(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
-    bank_saved_total = refresh_read(VI_H_TOTAL);
+    bank_saved_total = refresh_read(VI_H_TOTAL_ADDR);
     bank_saved_leap = refresh_read(VI_LEAP);
     bank_claimed = true;
     accu_on_cleanup(restore_bank_witness);
@@ -127,10 +127,10 @@ static void bank_witness(struct accu_result *r)
         struct bank_run *run = &bank_runs[i];
         run->total = totals[i];
         run->leap = (run->total << 16) | run->total;
-        refresh_write(VI_H_TOTAL, run->total);
+        refresh_write(VI_H_TOTAL_ADDR, run->total);
         refresh_write(VI_LEAP, run->leap);
         const uint32_t epoch = refresh_count();
-        if (refresh_read(VI_H_TOTAL) != run->total || refresh_read(VI_LEAP) != run->leap ||
+        if (refresh_read(VI_H_TOTAL_ADDR) != run->total || refresh_read(VI_LEAP) != run->leap ||
             refresh_read(VI_CONTROL))
             run->failed |= BAD_CLOCK;
         if (!collect_bank_edges(&run->phase[0], epoch, TICKS_FROM_US(700))) {
@@ -155,7 +155,7 @@ static void bank_witness(struct accu_result *r)
                 failures |= 1u << 16;
         }
     restore_bank_witness();
-    if (refresh_read(VI_H_TOTAL) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
+    if (refresh_read(VI_H_TOTAL_ADDR) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
         !(refresh_read(RI_REFRESH) & ENABLE))
         failures |= 1u << 17;
     data_cache_hit_writeback(bank_runs, sizeof bank_runs);
@@ -289,7 +289,7 @@ void accu_refresh_cadence_witness(void)
 {
     const unsigned total = accu_refresh_cadence_total;
     const uint32_t leap = (total << 16) | total;
-    cadence.total = refresh_read(VI_H_TOTAL);
+    cadence.total = refresh_read(VI_H_TOTAL_ADDR);
     cadence.leap = refresh_read(VI_LEAP);
     if ((refresh_read(VI_CONTROL) & 3u) || accu_refresh_devices_busy())
         return;
@@ -398,12 +398,12 @@ static void row_witness(struct accu_result *r)
     row_saved_h = refresh_read(ROW_H_VIDEO);
     row_saved_v = refresh_read(ROW_V_VIDEO);
     row_saved_v_sync = refresh_read(ROW_V_SYNC);
-    bank_saved_total = refresh_read(VI_H_TOTAL);
+    bank_saved_total = refresh_read(VI_H_TOTAL_ADDR);
     bank_saved_leap = refresh_read(VI_LEAP);
     bank_claimed = true;
     accu_on_cleanup(row_restore);
     refresh_write(ROW_V_SYNC, ROW_FIELD);
-    refresh_write(VI_H_TOTAL, FAST_TOTAL);
+    refresh_write(VI_H_TOTAL_ADDR, FAST_TOTAL);
     refresh_write(VI_LEAP, (FAST_TOTAL << 16) | FAST_TOTAL);
     /* Advance the beam with empty fetch windows, including after a cold
      * launch that left the vertical period at zero. */
@@ -464,7 +464,7 @@ static void row_witness(struct accu_result *r)
     }
     row_safe_edge();
     row_restore();
-    if (refresh_read(VI_H_TOTAL) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
+    if (refresh_read(VI_H_TOTAL_ADDR) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
         refresh_read(ROW_V_SYNC) != row_saved_v_sync ||
         refresh_read(VI_CONTROL) || refresh_read(ROW_H_VIDEO) != row_saved_h ||
         refresh_read(ROW_V_VIDEO) != row_saved_v ||

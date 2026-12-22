@@ -19,7 +19,7 @@ __attribute__((always_inline)) static inline struct device_state device_state(vo
 static const uint32_t pc_entries[] PC_DATA = {0x180, 0x760};
 static const uint8_t pc_break_cuts[] PC_DATA = {0, 4, 6, 8, 10, 12, 14, 16, 24, 32, SP_BREAK_MAX_SLIDE};
 static const uint8_t pc_loop_cuts[] PC_DATA = {0, 16, 48, SP_BREAK_MAX_SLIDE};
-enum { STATUS = 0, MI = 2, PC = 4, VI_WIDTH = 2, VI_BEAM = 4, VI_WORDS = 14 };
+enum { STATUS = 0, MI = 2, PC = 4, VI_WIDTH_INDEX = 2, VI_BEAM = 4, VI_WORDS = 14 };
 static const uint8_t pc_taps[] PC_DATA = {PC, STATUS, MI};
 static const uint32_t pc_addresses[] PC_DATA = {[STATUS] = 0xa4040010, [MI] = 0xa4300008, [PC] = 0xa4080000};
 extern void accu_sp_dma_break_width_dispatch(struct accu_result *result);
@@ -174,7 +174,7 @@ static PC_LATE(run) void sp_dma_pc(struct accu_result *result)
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     vi[0] = 0;
-    vi[VI_WIDTH] = 320;
+    vi[VI_WIDTH_INDEX] = 320;
     if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -194,7 +194,7 @@ static PC_LATE(run) void sp_dma_pc(struct accu_result *result)
     p->loop_break_offset = p->break_offset + 16;
     p->phases = SP_BREAK_PHASES;
     accu_sp_pc_snapshot(&p->before);
-    if (!pc_quiet(p->before.dev) || p->before.video[VI_WIDTH] != 320) {
+    if (!pc_quiet(p->before.dev) || p->before.video[VI_WIDTH_INDEX] != 320) {
         p->failed = BAD_SETUP;
         goto finished;
     }

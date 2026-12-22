@@ -1,3 +1,3 @@
-[submodule "libdragon"]
-	path = libdragon
-	url = https://github.com/DragonMinded/libdragon.git
+[submodule "rdk"]
+	path = rdk
+	url = https://github.com/n64brew/realitydevkit.git

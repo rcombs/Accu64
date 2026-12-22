@@ -265,7 +265,7 @@ BREAK_LATE(dispatch) void accu_sp_dma_break_dispatch(struct accu_result *result)
 enum {
     WIDTH_GROUPS = 4, WIDTH_CUTS = 23, WIDTH_POINTS = WIDTH_CUTS * 2 + 2,
     WIDTH_ROWS = 2 * PHASES * WIDTH_POINTS,
-    WIDTH_BEFORE = 0, WIDTH_AFTER = 1, VI_WIDTH = 2, VI_BEAM = 4, VI_WORDS = 14,
+    WIDTH_BEFORE = 0, WIDTH_AFTER = 1, VI_WIDTH_INDEX = 2, VI_BEAM = 4, VI_WORDS = 14,
 };
 struct width_group {
     uint32_t width, visit, completed, failed;
@@ -285,7 +285,7 @@ static WIDTH_LATE(group) void break_width_group(unsigned group)
     struct width_group *const state = &width_report.groups[group];
     state->visit = group / 2;
     state->width = group == 1 || group == 2 ? 320 : 0;
-    vi[VI_WIDTH] = state->width;
+    vi[VI_WIDTH_INDEX] = state->width;
     sync_bus();
     for (unsigned i = 0; i < VI_WORDS; ++i)
         state->vi[WIDTH_BEFORE][i] = vi[i];
@@ -320,10 +320,10 @@ static WIDTH_LATE(group) void break_width_group(unsigned group)
     for (unsigned i = 0; i < VI_WORDS; ++i) {
         state->vi[WIDTH_AFTER][i] = vi[i];
         if ((i != VI_BEAM && state->vi[WIDTH_AFTER][i] != state->vi[WIDTH_BEFORE][i]) ||
-            (i != VI_WIDTH && i != VI_BEAM && state->vi[WIDTH_BEFORE][i] != width_report.groups[0].vi[WIDTH_BEFORE][i]))
+            (i != VI_WIDTH_INDEX && i != VI_BEAM && state->vi[WIDTH_BEFORE][i] != width_report.groups[0].vi[WIDTH_BEFORE][i]))
             state->failed |= BAD_SETUP;
     }
-    if (state->vi[WIDTH_BEFORE][VI_WIDTH] != state->width || !break_quiet(device_state()))
+    if (state->vi[WIDTH_BEFORE][VI_WIDTH_INDEX] != state->width || !break_quiet(device_state()))
         state->failed |= BAD_SETUP;
     if (state->completed == WIDTH_ROWS && overlap != ((1u << DMA_BREAK) | (1u << DMA_STORE_BREAK)))
         state->failed |= BREAK_OVERLAP_MISSING;
@@ -341,7 +341,7 @@ static WIDTH_LATE(run) void sp_dma_break_width(struct accu_result *result)
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     vi[0] = 0;
-    vi[VI_WIDTH] = 320;
+    vi[VI_WIDTH_INDEX] = 320;
     if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, BAD_SETUP, 0);
         return;

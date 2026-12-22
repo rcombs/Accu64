@@ -173,7 +173,7 @@ static void test_runtime_stamp(struct accu_result *result)
 }
 
 #define RUNTIME_OBSERVATIONS(X)            \
-    /* Start of the main MMIO scan, after libdragon's constructors. */ \
+    /* Start of the main MMIO scan, after RDK's constructors. */ \
     X(151, count_begin) \
     /* Compare the entry Status with the SDK's startup CPU mode. */ \
     X(152, cp0_status) \
@@ -191,7 +191,7 @@ static void test_runtime_stamp(struct accu_result *result)
     X(158, vi_current) \
     /* End of the main register scan. Subtract count_begin modulo 2^32. */ \
     X(159, count_end) \
-    /* Memory size returned by libdragon from the loader's published flag. */ \
+    /* Memory size returned by RDK from the loader's published flag. */ \
     X(160, memsize) \
     /* SDK's imported TV flag, useful when matching regional timing modes. */ \
     X(161, tv_type) \

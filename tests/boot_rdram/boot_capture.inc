@@ -1,4 +1,4 @@
-/* Included by the staged libdragon Stage 1, before its first memory clear. */
+/* Included by the staged RDK Stage 1, before its first memory clear. */
 #include "boot_rdram_packet.h"
 #include "tlb_capture.inc"
 
