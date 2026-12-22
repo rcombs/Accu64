@@ -1,0 +1,24 @@
+#ifndef ACCU64_CACHE_OPERATION_COSTS_LAYOUT_H
+#define ACCU64_CACHE_OPERATION_COSTS_LAYOUT_H
+#include "rdram_fixtures.h"
+#define COT_CODE_OFFSET 0x6000
+#define COT_CODE_BYTES 0x800
+#define COT_TARGET_OFFSET 0x9040
+#define COT_TARGET_BYTES 64
+#define COT_WARM 0x80
+#define COT_PAD 0x480
+#define COT_OPEN 0x4a0
+#define COT_BODY (COT_OPEN + 36)
+#define COT_CLOSE (COT_BODY + 64 * 4)
+#define COT_SENTINEL 0x00ef0080
+#define COT_DONE 0x43544f4b
+#define COT_STAMP 0
+#define COT_PRE 24
+#define COT_POST 32
+#define COT_CONSUMED 40
+#define COT_FINAL_TAG 44
+#define COT_ORIGIN 48
+#define COT_BACKING 52
+#define COT_RETURNED 60
+#define COT_TRACE_BYTES 64
+#endif

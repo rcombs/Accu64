@@ -1281,6 +1281,8 @@ ID | Test | Run | Registration
 1665 | cache.create-dirty-exclusive.functional | [`create_dirty`](../src/dcache/cache_functional_ops.c#L287) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L298)
 1666 | cache.icache-hit-writeback.functional | [`instruction_writeback`](../src/dcache/cache_functional_ops.c#L288) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L299)
 1667 | cache.byte-offset-selection | [`byte_offsets`](../src/dcache/cache_functional_ops.c#L289) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L300)
+1668 | cache.operation-issue-cost (CPU clocks) | [`throughput`](../src/dcache/cache_operation_costs.c#L153) → [`test`](../src/dcache/cache_operation_costs.c#L102) | [`cache_operation_costs.c`](../src/dcache/cache_operation_costs.c#L156)
+1669 | cache.index-tag-use-cost (CPU clocks) | [`tag_consumer`](../src/dcache/cache_operation_costs.c#L154) → [`test`](../src/dcache/cache_operation_costs.c#L102) | [`cache_operation_costs.c`](../src/dcache/cache_operation_costs.c#L157)
 
 ## 1700–1799
 
