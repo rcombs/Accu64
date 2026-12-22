@@ -1362,6 +1362,8 @@
     {"id": 2287, "name": "cop1.corpus.mul-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2288, "name": "cop1.corpus.div-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2289, "name": "cop1.corpus.sqrt-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2290, "name": "cop1.corpus.cvt-s-w", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2291, "name": "cop1.corpus.cvt-w-s", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2300, "name": "cpu.decode.reserved-integer", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2301, "name": "cpu.decode.cop0-reserved-nops", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2302, "name": "cpu.decode.cop1-reserved-priority", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

@@ -1482,6 +1482,8 @@ ID | Test | Run | Registration
 2287 | cop1.corpus.mul-d | [`test7`](../src/cop1/cop1_corpus.c#L60) → [`test`](../src/cop1/cop1_corpus.c#L14) | [`cop1_corpus.c`](../src/cop1/cop1_corpus.c#L77)
 2288 | cop1.corpus.div-d | [`test8`](../src/cop1/cop1_corpus.c#L60) → [`test`](../src/cop1/cop1_corpus.c#L14) | [`cop1_corpus.c`](../src/cop1/cop1_corpus.c#L78)
 2289 | cop1.corpus.sqrt-d | [`test9`](../src/cop1/cop1_corpus.c#L61) → [`test`](../src/cop1/cop1_corpus.c#L14) | [`cop1_corpus.c`](../src/cop1/cop1_corpus.c#L79)
+2290 | cop1.corpus.cvt-s-w | [`single_from_word`](../src/cop1/cop1_conversion_corpus.c#L77) → [`test`](../src/cop1/cop1_conversion_corpus.c#L30) | [`cop1_conversion_corpus.c`](../src/cop1/cop1_conversion_corpus.c#L86)
+2291 | cop1.corpus.cvt-w-s | [`word_from_single`](../src/cop1/cop1_conversion_corpus.c#L78) → [`test`](../src/cop1/cop1_conversion_corpus.c#L30) | [`cop1_conversion_corpus.c`](../src/cop1/cop1_conversion_corpus.c#L87)
 
 ## 2300–2399
 
