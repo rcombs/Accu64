@@ -4311,3 +4311,50 @@ copied the expected payloads.
 
 Cold scope ROM SHA-256
 `a4934f931e4f6ac86a803d3e33a639ee3d8313bc6798b10834a1b981425d5ae3`.
+
+## LRP1 long SP read overlap
+
+Two ROM-direct NTSC SummerCart64 Expansion Pak boots passed all 96
+visits each in opposite starting orders. The separate compact raw
+profile passed 30 visits. The unselected Default ROM passed #2536 in
+115.460 ms from USB dispatch to test end. The retained #1108 row
+passed in 1,545.854 ms. The warm #2536, #1108, #2536 sequence also
+passed, with #2536 taking 115.784 and 112.614 ms. All signed
+comparisons had intersecting RI-relative offer apertures.
+
+| Paired BUSY-clear contrast | Count |
+| --- | ---: |
+| +8 minus +128, 8 rows of 2,048 or 4,096 bytes | +17…+111 |
+| +8 minus +128, 64 rows of 2,048 bytes | +463…+561 |
+| +8 minus +128, 64 rows of 4,096 bytes | +498…+591 |
+| Extra split cost from 8 to 64 rows, 2,048-byte width | +352…+544 |
+| Extra split cost from 8 to 64 rows, 4,096-byte width | +388…+574 |
+| 32 × 4,096 minus 64 × 2,048 at +8, equal bytes | −303…−208 |
+
+The equal-byte comparison at aligned and +128 sources overlaps zero.
+For each width and count, the +128-minus-aligned interval overlaps
+zero in every regular BUSY pair. All 64 sparse-minus-regular BUSY
+contrasts also overlap zero. The 1 MiB skip holdout brackets terminal
+cursor and regular BUSY clear at 122,657–122,705 Count from the CPU
+offer. Its last cursor before terminal is eight bytes short on both
+boots. The 96-Count BUSY observer gives 122,595–122,704 Count.
+
+The split penalty grows with logical row count at a fixed width.
+At equal bytes and +8 it shrinks with fewer logical rows, with both
+streams traversing the same source pages. The long holdout retires
+at least 1,659 Count before the published 124,364.5-Count serial
+estimate at this geometry. That budget requires revision. The
+measurements leave the individual command, memory, and return grants
+unresolved.
+
+Installed ares `ffa62d2b` and Mupen `2dee284a` complete all 96 visits
+with the expected payload and terminal state. Both miss LRP1 timing.
+For the 64-row 4,096-byte arm, all three source offsets give
+45,026–45,072 Count in ares and 32,738–32,785 in Mupen. Neither
+resolves the console's +8 contrast. The packet archive retains
+the separate opt-in #1108 context and the exact installed native lock.
+
+The two scored ROMs, raw packets, guest build, and signed comparisons
+are in `Accu64Validation/runs/d331b3695520d8ec01a51f67f8903bce00afaf2cd67d4172864511fb948e96fb/`.
+The addressed request SHA-256 is
+`4f2438f59bb029d7f0c967f329d9d62b7b002a732427209fc1008fec463cc3ce`.
