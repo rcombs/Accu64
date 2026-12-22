@@ -197,11 +197,21 @@ measurements.
 
 The ROM checks payload, neighboring guards, both final address
 registers, MI.PI assertion and clear, timing phase and the selected
-read and XOR witnesses. The timing score uses three of four reciprocal
-visits per phase and treatment. It checks absolute brackets, paired
-load-use and dwell effects, address-register equality, and the
-three-read interval against the sum of the corresponding single-read
-costs above the dry control. Every individual sample remains in the
+read and XOR witnesses. Every reciprocal visit must meet its exact
+phase-specific timing. The guarded DPC_STATUS phase anchor sets the
+origin for all six opening phases. The same PI and MI read-delay
+model used by PRP1 advances the expected phase after each load.
+Fresh and aged visits share the same expected times. The immediate-use
+arm adds one clock after the last read.
+
+| Body | Independent CPU clocks at guarded phases 0, 1, 2 |
+| --- | --- |
+| No read | 5, 5, 5 |
+| PI_DRAM_ADDR, PI_CART_ADDR or PI_STATUS | 26, 27, 26 |
+| MI_INTR | 16, 16, 15 |
+| Three consecutive PI reads | 70, 69, 69 |
+
+Phases 3–5 repeat phases 0–2. Every individual sample remains in the
 packet. The development pilot recorded one extra three-clock delay
 in a fresh dependent STATUS visit with an RI bank bit change across
 the outer observation window. This identifies the affected aperture
@@ -229,7 +239,7 @@ shift for all targets.
 | MI_INTR | 15–16 | 16–17 |
 | Three consecutive PI reads | 69–70 | 70–71 |
 
-The table gives the repeatable bands. Nine of 1,152 raw samples
+The table gives the bands from the pilot. Nine of 1,152 raw samples
 take three clocks more than their corresponding phase and treatment
 median. All nine have a changed RI bank bit across the outer
 observations. The signed archive retains those samples and their

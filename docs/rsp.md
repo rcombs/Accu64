@@ -704,18 +704,19 @@ The longer first row provides a stable early BUSY window.
 The successors use the same local starting address and a
 separately patterned RDRAM source.
 
-The CPU launches fresh for each read. It waits in cached code
-to the +128 or +2,048 Count target, takes a bracketed SP_STATUS
-sample, and brackets one uncached progress-word load with CP0
-Count. A dependent integer instruction consumes the loaded word
-inside that aperture. The two Count reads, load and dependent
+The CPU launches fresh for each read. The shared local-port grant
+sampler warms its fixed scratch image from inside the routine before
+releasing the RSP. It combines the launch, Count wait and register
+observations in that image. The early and late reads target the
++128 and +2,048 Count checkpoints with the sampler's measured
+opening offset. A dependent integer instruction consumes the load
+inside the aperture. The two Count reads, load and dependent
 instruction occupy the first half of a 32-byte instruction-cache
-line. A separate post-load SP_STATUS sample and Cause.IP2 witness
-show whether DMA and RSP work continue. The sampler holds both
-STATUS brackets and the load result in registers until all three
-reads finish. The guest counts successor offers still to be
-issued and polls Cause
-for a separate BREAK bracket before raw MI.SP acknowledgement.
+line. The sampler keeps both STATUS brackets and the load result in
+registers until all three reads finish. The post-load STATUS and
+Cause.IP2 show whether DMA and RSP work continue. The guest counts
+successor offers still to be issued and polls Cause for a separate
+BREAK bracket before raw MI.SP acknowledgement.
 
 The score separates the DMEM read duration, BUSY/FULL and
 return-before-BREAK behavior from final payload, address and

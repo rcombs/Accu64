@@ -857,20 +857,20 @@ python3 -B tools/check_icache_demand_repeat.py 1513.bin > decoded.json
 
 ## CP0 read-use timing
 
-The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. Each minimum or maximum is taken over 32 samples of the warmed body with CPU interrupts masked. The values are elapsed CP0 Count ticks between in-guest reads. [Timed assembly](../src/cpu_programs.S) · [Sampling wrapper](../src/cpu.c)
+The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. The test scores all 32 samples of the warmed body with CPU interrupts masked and reports the requested extreme. Count triplets resolve the half-tick at each end of the interval, using the same phase recovery as the [cache timing tests](timing-state.md#recovering-the-sub-count-phase). [Timed assembly](../src/cpu_programs.S) · [Sampling wrapper](../src/cpu.c)
 
-| Minimum and maximum IDs | Producer and use | Observed N64 range |
+| Minimum and maximum IDs | Producer and use | Expected CPU clocks |
 | --- | --- | --- |
-| 20–21 | Integer, adjacent | 97–98 Count |
-| 22–23 | Integer, spaced | 97–98 Count |
-| 24–25 | `MFC0 PRId`, adjacent | 129–130 Count |
-| 26–27 | `MFC0 PRId`, spaced | 97–98 Count |
-| 28–29 | `MFC0 Count`, adjacent | 129–130 Count |
-| 30–31 | `MFC0 Count`, spaced | 97–98 Count |
+| 20–21 | Integer, adjacent | 195 |
+| 22–23 | Integer, spaced | 195 |
+| 24–25 | `MFC0 PRId`, adjacent | 259 |
+| 26–27 | `MFC0 PRId`, spaced | 195 |
+| 28–29 | `MFC0 Count`, adjacent | 259 |
+| 30–31 | `MFC0 Count`, spaced | 195 |
 
 If an adjacent CP0 arm is fast while its spaced arm and the integer controls agree, trace readiness of the GPR destination at the dependent OR. If only one CP0 source differs, compare its read path with the other source. If the integer arms also move, compare Count cadence, instruction issue, and cache state before changing the CP0 timing model. An outlying maximum is a reason to inspect the run and its execution settings before changing a band. [Timed assembly](../src/cpu_programs.S)
 
-The bands come from 32 samples per arm of `count-read-cost-n64-01`. The endpoints of the adjacent CP0 bands are 32 Count above the matching spaced bands over 64 dependent uses. The fixture constrains these warm instruction sequences. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [Coverage and provenance](coverage.md)
+The control measures 192 instructions plus the two NOPs and closing Count read. Adjacent CP0 uses add 64 clocks, one per dependent use. The earlier `count-read-cost-n64-01` fixture measured these intervals as 97–98 and 129–130 Count ticks. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [VR4300 MFC0](https://hack64.net/docs/VR43XX.pdf#page=469) · [Coverage and provenance](coverage.md)
 
 ## VI register read timing
 

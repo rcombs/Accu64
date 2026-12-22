@@ -290,6 +290,8 @@ trampoline issues the test call at that residue on the even Count half.
 #2429 and #2482 request this phase and reacquire their references ahead
 of their own timed accesses. #2482 uses the sampler installed during
 entry and programs its stopped VI geometry after the guarded empty field.
+#2438 uses the guarded origin for the six opening phases of its warmed
+sampler and anchors again to RI before each PI transfer.
 
 The shared RSP claim starts a halted, DMA-idle RSP with its signal,
 single-step and interrupt-on-break bits clear. Cleanup restores the
