@@ -4134,6 +4134,42 @@ snapshots are taken outside the timed worker, without programming
 refresh. The short edge visits also stamp the last allocating SW
 in the two-line prefix and slide that window toward the next line.
 
+#### First passing vertical line
+
+#2455 profiles 2 and 3 collect DVT1. They program V_START before
+launch and let VI cross the programmed boundary during the
+uninterrupted DSV1 store loop. The start moves through half-lines
+196, 198 and 200, one scanline apart. The empty start is beyond the
+field, and the passing start is before the line-192 launch.
+All five windows share V_END 511, closed H_START, the same V_TOTAL,
+origin, pitch, dirty aliases and normal RI refresh.
+[N64 VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VI half-line count](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osViGetCurrentLine.html)
+
+The reciprocal matrix uses the DSV1 24- and 2,560-Count gates
+after the measured opening edge. Each arm independently runs the
+same warmed two-line, eight-store code through its selected prefix.
+The packet keeps the opening and closing Count stamps, sampled
+VI_CURRENT after SYNC, full tag and backing checks, and the
+interval to the ordered RDRAM witness. Separate VI reads survey
+edges 192 through 202 outside the timed runs. The decoder pairs
+overlapping openings, differences the prefix times against the
+empty window and retains the beam evidence for the changes between
+prefixes.
+
+#2527 is the compact case with the empty, passing and center
+transition windows. It uses 300 and 352 allocations at the early
+gate to close on the programmed start line and the following line.
+The ROM checks that the transition adds little issue time on the
+start line and adds a distinct cost by the selected close on the
+following line. The full profiles check both conditions at all
+three starts and both launch ages.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvt1.z64 2455 2
+python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
+```
+
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
 gate. Three NOPs, three uncached SW or three prewarmed cached SW
 occupy the same slots before the fixed branch and two further dirty
