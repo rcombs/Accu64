@@ -21,6 +21,15 @@ struct dsv_live {
     struct dws_sample sample;
     struct dsv_tail tail;
 };
+struct dsv_bank {
+    uint32_t edge[3], end[3];
+    uint32_t sync_open, terminal;
+    uint32_t next_beam[3];
+};
+struct dsv_prefix_live {
+    struct dsv_live stream;
+    struct dsv_bank bank;
+};
 struct dsv_row {
     uint32_t type, arm, vertical, sink_before[4], sink_after[4];
     struct dws_row store;
@@ -122,8 +131,19 @@ static DSV_CODE void dsv_check_sink(struct dsv_row *r, uint32_t *sink)
     }
 }
 
-static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t scan,
-                                  unsigned prefix, unsigned age, uint32_t vertical)
+extern const uint32_t dvp_image[], dvp_loop[];
+_Static_assert(offsetof(struct dsv_prefix_live, bank) == DVP_BANK_EDGE &&
+               offsetof(struct dsv_prefix_live, bank.end) == DVP_BANK_END &&
+               offsetof(struct dsv_prefix_live, bank.sync_open) == DVP_SYNC_OPEN &&
+               offsetof(struct dsv_prefix_live, bank.terminal) == DVP_TERMINAL &&
+               offsetof(struct dsv_prefix_live, bank.next_beam) == DVP_NEXT_BEAM &&
+               sizeof(struct dsv_bank) == DVP_BANK_BYTES &&
+               sizeof(struct dsv_prefix_live) <= ACCU_cache_triples_live_BYTES,
+               "Wide prefix BANK witnesses follow the shared DSV1 live record");
+
+static DSV_CODE void dsv_measure_window(struct dsv_row *r, uint32_t *code, uint32_t scan,
+                                        unsigned prefix, unsigned age, unsigned anchor, uint32_t vertical,
+                                        unsigned clock_phase, bool terminal, struct dsv_bank *bank)
 {
     const bool merge = r->type >= DSV_MERGE_NEAR;
     const bool successor = r->type == DSV_EDGE || r->type == DSV_POST;
@@ -135,20 +155,26 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
     uint32_t *const victim = &regions[r->type == DSV_MERGE_FAR ? 2 : 0].words[DWS_VICTIM_OFFSET / 4];
     uint32_t *const sink = (void *)(uintptr_t)(0x80000000u | DSV_SINK_PHYS);
     const uint32_t *const witness = words > original ? target + original - 4 : victim + original - 1;
-    volatile struct dsv_live *const live = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
+    volatile struct dsv_prefix_live *const state = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
+    volatile struct dsv_live *const live = &state->stream;
     struct dws_row *const s = &r->store;
-    dsv_install(code, r->type, r->arm, s->phase);
+    if (bank) {
+        state->bank.terminal = terminal;
+        accu_install_code(code, dvp_image, DWS_IMAGE_BYTES);
+    } else {
+        dsv_install(code, r->type, r->arm, s->phase);
+    }
     dws_seed(target, words, 0);
     dws_seed(victim, original, 1);
     if (has_sink)
         dsv_seed_sink(sink);
     live->sample.lines = words / 4;
     live->sample.age = age;
-    live->sample.anchor = DWS_ANCHOR_LINE;
+    live->sample.anchor = anchor;
     live->sample.witness = (uintptr_t)UncachedAddr(witness);
     live->tail.prefix = prefix;
     live->tail.sink = has_sink ? (uintptr_t)(!merge && r->arm == DSV_UNCACHED ? UncachedAddr(sink) : sink) : 0;
-    live->tail.phase = 0; /* Raw Count phase gate. The opening triplet retains the actual phase. */
+    live->tail.phase = clock_phase;
     live->tail.last_open = 0;
     live->tail.last_close = 0;
     for (unsigned i = 0; i < 4; ++i)
@@ -170,6 +196,8 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
     }
     s->sample = live->sample;
     r->tail = live->tail;
+    if (bank)
+        *bank = state->bank;
     sample_devices(&after);
     s->ri_after = *wvs_ri;
     s->mi_after = after.mi;
@@ -185,7 +213,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
     const uint32_t *const pre = r->tail.pre_stamp;
 
     const uint32_t half = pre[1] - pre[0];
-    if (c->beam != DWS_ANCHOR_LINE || c->previous + 2 != c->beam ||
+    if (c->beam != anchor || c->previous + 2 != c->beam ||
         c->edge_hi - c->edge_lo > 128 || c->open - c->edge_hi < c->age ||
         c->open - c->edge_hi > c->age + 128 || !dws_issue(s) || c->close - c->open > 100000 ||
         half < 1 || half > 2 || c->open - pre[0] != 4 || c->end_hi - c->end_lo > 128 ||
@@ -202,6 +230,12 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
     dws_check_payload(s, target, victim, words, original);
     if (has_sink)
         dsv_check_sink(r, sink);
+}
+
+static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t scan,
+                                 unsigned prefix, unsigned age, uint32_t vertical)
+{
+    dsv_measure_window(r, code, scan, prefix, age, DWS_ANCHOR_LINE, vertical, 0, false, NULL);
 }
 
 static DSV_CODE void dsv_collect(struct dsv_report *p, uint32_t *code)
@@ -516,7 +550,7 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
 static DSV_CODE void dsv_test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile >= DVT_FORWARD && profile <= DVT_ODD_REVERSE)
+    if (profile >= DVT_FORWARD)
         dvt_run(result, profile);
     else
         dsv_run(result, profile == DSV_FULL);
@@ -538,6 +572,7 @@ static const struct accu_parameter_range dsv_ranges[] = {
     {DVT_REVERSE, DVT_REVERSE, 1, "First passing vertical line, reverse first"},
     {DVT_ODD_FORWARD, DVT_ODD_FORWARD, 1, "Odd vertical start crossover and matched prefixes"},
     {DVT_ODD_REVERSE, DVT_ODD_REVERSE, 1, "Odd vertical start crossover, reverse first"},
+    {DVT_SUSTAINED_FORWARD, DVT_SUSTAINED_REVERSE, 1, "Guarded sustained windows and last allocation"},
 };
 static const struct accu_parameters dsv_parameters = {
     .ranges = dsv_ranges, .range_count = sizeof dsv_ranges / sizeof *dsv_ranges,

@@ -1,6 +1,7 @@
 enum {
     DVT_ID = 2527, DVT_MAGIC = 0x44565431, /* DVT1 */
     DVT_FORWARD = 2, DVT_REVERSE = 3, DVT_ODD_FORWARD = 4, DVT_ODD_REVERSE = 5,
+    DVT_SUSTAINED_FORWARD = 6, DVT_SUSTAINED_REVERSE = 7,
     DVT_PASSES = 2, DVT_MODES = 5, DVT_AGES = 2, DVT_EDGES = 6,
     DVT_PACKET_OFFSET = 0xa000,
 };
@@ -68,19 +69,18 @@ static inline struct dvt_edge dvt_read_beam(void)
     return sample;
 }
 
-static DSV_CODE bool dvt_survey(struct dvt_edge *edges)
+static DSV_CODE bool dvt_survey(struct dvt_edge *edges, unsigned line, unsigned count)
 {
     /* Separate scanline measurements let the captured closes be compared
        with the programmed start without an extra access in the train. */
     struct dvt_edge prior = dvt_read_beam(), next;
     const uint32_t start = prior.lo;
-    unsigned line = DWS_ANCHOR_LINE;
     do {
         next = dvt_read_beam();
         if (prior.line + 2 == line && next.line == line) {
             *edges++ = (struct dvt_edge){prior.lo, next.hi, line};
             line += 2;
-            if (line == DWS_ANCHOR_LINE + 2 * DVT_EDGES)
+            if (!--count)
                 return true;
         }
         prior = next;
@@ -220,7 +220,7 @@ static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
                 p->flags |= BAD_VIDEO;
                 return;
             }
-            if (full && !dvt_survey(p->survey[pass][mode])) {
+            if (full && !dvt_survey(p->survey[pass][mode], DWS_ANCHOR_LINE, DVT_EDGES)) {
                 p->flags |= BAD_EDGE;
                 return;
             }
@@ -250,8 +250,14 @@ static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
     }
 }
 
+#include "dcache_dirty_vertical_prefix.inc"
+
 static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
 {
+    if (profile >= DVT_SUSTAINED_FORWARD) {
+        dvt_run_sustained(result, profile);
+        return;
+    }
     if (get_tv_type() != TV_NTSC || get_memory_size() < 0x700000) {
         accu_skip(result, get_tv_type() != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_EXPANSION);
         return;

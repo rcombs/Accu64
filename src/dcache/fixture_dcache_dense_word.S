@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -94,7 +94,11 @@
     lw      $s3,DSV_PREFIX($s2)
     sll     $s3,$s3,4
     addu    $s3,$s0,$s3
+    .if \prefix
+    bal     .Lbank_history\@
+    .else
     bal     3f
+    .endif
      nop
 3:  addiu   $t9,$ra,.Lphasepad\@-3b+20
     .endif
@@ -241,6 +245,11 @@ dsm_second_slots:
     .endif
     .endif
     mfc0    $t1,$9
+    .if \prefix
+    bne     $a0,$a1,.Lterminal_pair\@
+     nop
+.Lprefix_tail\@:
+    .endif
     .if \sweep
     nop
     nop
@@ -255,7 +264,7 @@ dsm_second_slots:
        and uncached stores share the four-entry outgoing buffer.
        The Count close and first successor return isolate CPU issue
        from a cost carried to the next external request. */
-    .if !\merge && !\edge
+    .if !\merge && !\edge && !\prefix
     .globl dsv_post_slots, dsv_next_slots
 dsv_post_slots:
     .endif
@@ -269,7 +278,7 @@ dsv_post_slots:
     .if \edge
     .globl dse_next_slots
 dse_next_slots:
-    .elseif !\merge
+    .elseif !\merge && !\prefix
 dsv_next_slots:
     .endif
     nop                         /* First allocating SW on the successor. */
@@ -278,6 +287,9 @@ dsv_next_slots:
     nop
     .endr
     mfc0    $s0,$9
+    .if \prefix
+    mfc0    $ra,$9
+    .endif
     sync
     mfc0    $t2,$9
     move    $a2,$s1
@@ -293,12 +305,22 @@ dsv_next_slots:
     /* Publish only after the last timed Count and beam observation. */
     sw      $t6,DSV_PRE_STAMP($s2)
     sw      $t7,DSV_PRE_STAMP+4($s2)
+    .if \prefix
+    sw      $ra,DVP_SYNC_OPEN($s2)
+    addiu   $v1,$t4,2
+    bal     .Lnext_beam\@
+     move   $a0,$t3
+    .endif
     sw      $t9,DSV_POST_CLOSE($s2)
     sw      $s3,DSV_FIRST_CLOSE($s2)
     sw      $s0,DSV_NEXT_CLOSE($s2)
     .if \edge
     sw      $ra,DSV_LAST_OPEN($s2)
     sw      $s1,DSV_LAST_CLOSE($s2)
+    .endif
+    .if \prefix
+    sw      $k0,DSV_LAST_OPEN($s2)
+    sw      $k1,DSV_LAST_CLOSE($s2)
     .endif
     move    $t6,$a2
     move    $t7,$a3
@@ -486,6 +508,108 @@ dwt_pad_end:
 5:  jr      $ra
      move   $v0,$zero
     .endif
+    .if \prefix
+    /* The independent witness stops the unobserved body one pair early.
+       Its final pair brackets acceptance of the last allocating SW.
+       The ordinary arm issues the entire prefix in the unchanged body. */
+.Lterminal_pair\@:
+    sw      $a2,0($a0)
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    mfc0    $k0,$9
+    sw      $a2,16($a0)
+    mfc0    $k1,$9
+    sw      $a2,20($a0)
+    sw      $a2,24($a0)
+    addiu   $a0,$a0,32
+    b       1f
+     sw     $a2,-4($a0)
+1:  mfc0    $t1,$9
+    b       .Lprefix_tail\@
+     nop
+
+    /* The next CURRENT transition belongs to this same launch. The
+       independent line survey supplies the interval to earlier edges. */
+.Lnext_beam\@:
+    lui     $t6,1
+    addu    $t6,$t6,$a0
+1:  mfc0    $t7,$9
+    lw      $s1,16($s5)
+    andi    $s1,$s1,0x3fe
+    beq     $s1,$v1,2f
+     mfc0   $s1,$9
+    subu    $s1,$s1,$t6
+    bltz    $s1,1b
+     move   $a0,$t7
+    b       .Lfailure\@
+     nop
+2:  sw      $a0,DVP_NEXT_BEAM($s2)
+    sw      $s1,DVP_NEXT_BEAM+4($s2)
+    sw      $v1,DVP_NEXT_BEAM+8($s2)
+    jr      $ra
+     move   $v1,$zero
+
+    /* Observe BANK from seven to one scanlines before the opening. Retain
+       the last observed transition and closing read. The ordinary beam
+       gate follows, with no RI traffic during dirty allocation. */
+.Lbank_history\@:
+    lw      $t0,DVP_TERMINAL($s2)
+    sll     $t0,$t0,5
+    subu    $s3,$s3,$t0
+    mfc0    $t4,$9
+    lui     $t3,0x0010
+    addu    $t4,$t4,$t3
+    addiu   $t3,$s7,-14
+1:  lw      $t0,16($s5)
+    beq     $t0,$t3,2f
+     mfc0   $t1,$9
+    subu    $t1,$t1,$t4
+    bltz    $t1,1b
+     nop
+    b       .Lfailure\@
+     nop
+2:  lui     $t9,0xa470
+    move    $v0,$zero
+    move    $v1,$zero
+    move    $k0,$zero
+    mfc0    $t5,$9
+    lw      $t6,16($t9)
+    andi    $t0,$t6,0xffff
+    mfc0    $t7,$9
+    addiu   $t3,$s7,-2
+3:  mfc0    $t0,$9
+    lw      $t1,16($t9)
+    xor     $t2,$t6,$t1
+    mfc0    $t7,$9
+    srl     $t2,$t2,16
+    andi    $t2,$t2,1
+    beqz    $t2,5f
+     move   $t6,$t1
+    move    $v0,$t5
+    move    $v1,$t7
+    move    $k0,$t1
+5:  move    $t5,$t0
+    lw      $t2,16($s5)
+    beq     $t2,$t3,4f
+     mfc0   $t2,$9
+    subu    $t2,$t2,$t4
+    bltz    $t2,3b
+     nop
+    b       .Lfailure\@
+     nop
+4:  sw      $v0,DVP_BANK_EDGE($s2)
+    sw      $v1,DVP_BANK_EDGE+4($s2)
+    sw      $k0,DVP_BANK_EDGE+8($s2)
+    sw      $t5,DVP_BANK_END($s2)
+    sw      $t7,DVP_BANK_END+4($s2)
+    sw      $t6,DVP_BANK_END+8($s2)
+    sync
+    move    $k0,$zero
+    move    $k1,$zero
+    jr      $ra
+     move   $v1,$zero
+    .endif
     .org \image + DWS_IMAGE_BYTES
     .if \sweep
     /* Patch the next fixed slot into a Count close. Both short closes
@@ -520,6 +644,11 @@ dwt_close_two:
     .balign 32
     .globl dsv_image, dsv_loop
     DWS_PROGRAM dsv_image,dsv_loop,0,0,1
+    .pushsection .rodata.accu64.after_scopes.final.108.dirty_vertical_prefix,"a",@progbits
+    .balign 32
+    .globl dvp_image, dvp_loop
+    DWS_PROGRAM dvp_image,dvp_loop,0,0,1,0,0,0,1
+    .popsection
     .balign 32
     .globl dsm_image, dsm_loop
     DWS_PROGRAM dsm_image,dsm_loop,0,0,1,1

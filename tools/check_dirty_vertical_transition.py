@@ -13,6 +13,10 @@ from scope_mailbox import MAILBOX_MAGIC, decode as decode_mailbox
 
 HEADER = Struct(">208I")
 ROW = Struct(">65I")
+SUSTAINED_LAYOUTS = {
+    296: (Struct(">210I"), Struct(">74I"), 15),
+    308: (Struct(">222I"), Struct(">77I"), 16),
+}
 STARTS = (1023, 37, 196, 198, 200)
 ODD_STARTS = (1023, 37, 196, 197, 198)
 COMPACT_STARTS = (*STARTS, 197)
@@ -28,7 +32,7 @@ def signed(word):
 
 
 def survey(words):
-    edges = [words[i:i + 3] for i in range(0, 18, 3)]
+    edges = [words[i:i + 3] for i in range(0, len(words), 3)]
     if not any(words):
         return None
     lo, hi, _ = edges[0]
@@ -66,6 +70,8 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     (magic, version, stride, profile, complete, expected, flags, ticks,
      target, victim, origin, code, first_pc, scan_hash) = h[:14]
+    if version == 2:
+        return decode_sustained(raw)
     if (magic, version, stride) != (0x44565431, 1, ROW.size) or profile not in (0, 2, 3, 4, 5):
         raise ValueError("Invalid DVT1 header")
     if complete > expected or len(raw) != HEADER.size + complete * ROW.size:
@@ -105,7 +111,126 @@ def decode(raw):
                 first_pc=first_pc, scan_hash=scan_hash, vi=h[14:28], surveys=surveys, rows=rows)
 
 
+def classify(edges, stamp, anchor):
+    if not edges or stamp is None:
+        return None
+    before = anchor
+    overlaps = []
+    for line, edge in edges.items():
+        if stamp[0] > edge[1]:
+            before = line
+        elif stamp[1] >= edge[0]:
+            overlaps.append(line)
+    return dict(last_crossed=before, overlapping=overlaps)
+
+
+def decode_sustained(raw):
+    prefix = HEADER.unpack_from(raw)
+    layout = SUSTAINED_LAYOUTS.get(prefix[2])
+    if not layout or len(raw) < layout[0].size:
+        raise ValueError("Invalid sustained DVT1 header")
+    header, row_format, edge_count = layout
+    h = header.unpack_from(raw)
+    (magic, version, stride, profile, complete, expected, flags, ticks,
+     target, victim, origin, code, first_pc, scan_hash) = h[:14]
+    if ((magic, version, expected) != (0x44565431, 2, 160)
+            or profile not in (6, 7) or complete > expected
+            or len(raw) != header.size + complete * stride):
+        raise ValueError("Invalid sustained DVT1 header or length")
+    clock, clock_valid = h[28:30]
+    step = 3 * edge_count
+    surveys = [survey(h[i:i + step]) for i in range(30, len(h), step)]
+    rows = []
+    seen = set()
+    for sequence, values in enumerate(row_format.iter_unpack(raw[header.size:])):
+        mode, age, slot = values[:3]
+        row = decode_row(sequence, values[3:65])
+        bank_edge, bank_end = values[65:68], values[68:71]
+        sync_open, terminal = values[71:73]
+        next_beam, half = values[73:-1], values[-1]
+        visit = row["visit"]
+        if mode > 1 or age > 1 or slot >= 10 or visit > 1 or terminal > 1 or half > 1:
+            raise ValueError("Invalid sustained DVT1 arm")
+        key = visit, mode, slot, half, terminal
+        if key in seen:
+            raise ValueError("Duplicate sustained DVT1 arm")
+        seen.add(key)
+        cadence = surveys[2 * visit + mode]
+
+        def bracket(lo, hi):
+            return [elapsed(row["edge_hi"], lo), elapsed(row["edge_lo"], hi)]
+
+        phase = row["actual_phase"]
+        if phase is not None:
+            phase = (phase + 2 * (row["open"] < clock) - 2 * (clock % 3)) % 6
+        last = bracket(row["last_open"], row["last_close"]) if terminal else None
+        close = bracket(row["close"], row["close"])
+        drain = bracket(sync_open, row["sync"])
+        edges = cadence["ages"] if cadence else {}
+        if cadence and next_beam and next_beam[2]:
+            lo, hi = bracket(*next_beam[:2])
+            span_lo, span_hi = edges[cadence["edges"][-1][2]]
+            n = len(cadence["edges"]) - 1
+            edges = {}
+            for line in range(row["beam"] + 2, next_beam[2] + 1, 2):
+                steps = (next_beam[2] - line) // 2
+                edges[line] = [lo - (steps * span_hi + n - 1) // n, hi - steps * span_lo // n]
+        row.update(mode=mode, age_index=age, slot=slot, half=half, terminal=terminal,
+                   relative_phase=phase, bank_edge=bank_edge, bank_end=bank_end, sync_open=sync_open,
+                   bank_age=[elapsed(t, row["open"]) for t in (bank_edge[1], bank_edge[0])] if bank_edge[2] else None,
+                   last_alloc_age=last, close_age=close, sync_age=drain, next_beam=next_beam, visit_edges=edges,
+                   last_alloc_phase=classify(edges, last, row["beam"]), close_phase=classify(edges, close, row["beam"]),
+                   sync_phase=classify(edges, drain, row["beam"]),
+                   launch_end_scanlines=(row["end_beam"] - row["beam"]) // 2)
+        rows.append(row)
+    return dict(sha256=sha256(raw).hexdigest(), profile=profile, expected=expected, complete=complete,
+                flags=flags, ticks=ticks, target=target, victim=victim, origin=origin, code=code,
+                first_pc=first_pc, scan_hash=scan_hash, vi=h[14:28], surveys=surveys, rows=rows,
+                clock_origin=clock, clock_valid=clock_valid)
+
+
+def sustained_opening(rows):
+    lo = max(r["aperture"][0] for r in rows)
+    hi = min(r["aperture"][1] for r in rows)
+    phases = {r["relative_phase"] for r in rows}
+    return [lo, hi] if lo <= hi and len(phases) == 1 and None not in phases else None
+
+
+def sustained_comparisons(report):
+    groups = defaultdict(dict)
+    for row in report["rows"]:
+        groups[row["visit"], row["slot"], row["half"]][row["mode"], row["terminal"]] = row
+    matched = []
+    for (visit, slot, half), arms in sorted(groups.items()):
+        if len(arms) != 4:
+            continue
+        empty, empty_terminal, passing, passing_terminal = (arms[m, t] for m in range(2) for t in range(2))
+        matched.append(dict(visit=visit, slot=slot, half=half, lines=empty["prefix"], age=empty["age"],
+                            aperture=sustained_opening(arms.values()),
+                            absolute=[empty["issue"], passing["issue"]],
+                            issue_delta=passing["issue"] - empty["issue"],
+                            sync_delta=(elapsed(passing["close"], passing["sync"]) -
+                                        elapsed(empty["close"], empty["sync"])),
+                            terminal_offsets=[empty_terminal["issue"] - empty["issue"],
+                                              passing_terminal["issue"] - passing["issue"]],
+                            lines_crossed=[empty["launch_end_scanlines"], passing["launch_end_scanlines"]]))
+    increments = []
+    for (visit, slot, half), arms in sorted(groups.items()):
+        if slot not in (1, 2, 4, 5) or len(arms) != 4:
+            continue
+        prior = groups.get((visit, slot - 1, half), {})
+        if len(prior) != 4:
+            continue
+        empty, passing = (arms[mode, 0]["issue"] - prior[mode, 0]["issue"] for mode in range(2))
+        increments.append(dict(visit=visit, slot=slot, half=half,
+                               aperture=sustained_opening([*arms.values(), *prior.values()]),
+                               absolute=[empty, passing], issue_delta=passing - empty))
+    return matched, increments
+
+
 def comparisons(report):
+    if report["profile"] in (6, 7):
+        return sustained_comparisons(report)
     groups = defaultdict(dict)
     for row in report["rows"]:
         if not row["flags"]:
@@ -147,7 +272,11 @@ def check(report):
             or any(row["flags"] or row["actual_phase"] is None for row in report["rows"])
             or any(row["aperture"] is None for row in report["comparisons"])):
         raise ValueError("Incomplete or failing DVT1 sample")
-    if report["profile"] and any(not x or list(x["ages"]) != list(range(194, 204, 2))
+    if report["profile"] in (6, 7):
+        first, last = (192, 222) if report["rows"][0]["next_beam"] else (194, 222)
+    else:
+        first, last = 194, 204
+    if report["profile"] and any(not x or list(x["ages"]) != list(range(first, last, 2))
                                  for x in report["surveys"]):
         raise ValueError("Incomplete DVT1 line surveys")
     if "mailbox" in report:
