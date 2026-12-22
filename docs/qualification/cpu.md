@@ -5823,6 +5823,73 @@ The addressed request is
 The scoped ROMs, raw packets, decoder and native identities are in
 `Accu64Validation/runs/b5d45770aa988949f4460640b9dc4960c0e20bb3110d39010c8cd8e3e211ac65/`.
 
+## PDF1 victim row and final fetch
+
+The zero-post profiles keep the two cold I-cache lines and the original
+cached SW. The hot or cold final line shares the victim's 1 MiB region
+at `0x220800`, or uses the same I-cache index in the independently
+primed region at `0x3bc800`. The victim stays at `0x222980`. The
+three last accesses in that region are a read at `0x222900` and a
+read or write at `0x221900`. The dirty payload and outgoing write
+guards are independent.
+
+Two independent direct NTSC SummerCart64 cold boots pass 864
+visits each with all 288 signed comparisons matched. The realized
+opening brackets are +416…+453 and +1,056…+1,093 Count from the
+respective BANK edges. Every close is within +1,208 Count.
+Two further independent boots pass 864 visits each on the six-slot
+crossover. The 780-visit Default row passes in 172.209 ms from USB
+dispatch to test end. The original PDF1 full profile and the hot-gap
+holdout pass 576 and 1,080 visits. Host validation ran 198 tests
+with ten optional skips.
+
+| Last access in the victim region | Cold dirty minus clean, victim region | Cold dirty minus clean, separate region |
+| --- | ---: | ---: |
+| Read in victim page | +16…+17 | +13…+14 |
+| Read in other page | +24 | +21 |
+| Write in other page | +24 | +24 |
+
+The entries are signed CPU clocks. A hot final line has zero
+dirty-minus-clean cost in every arm. The cold-minus-hot increment
+on hits and clean replacements is 50–51 clocks, or 53–54 after
+the other-page write when the final target shares the victim
+region. The cold dirty path is three clocks slower in the
+victim region than in the separate region for every prior access.
+Priming the victim page instead of reading the other page cuts the
+cold dirty-minus-clean cost by 7–8 clocks in either region.
+
+Six follower ALU slots extend the hit, clean and hot-destination
+controls by exactly six clocks. They leave the dirty-and-cold
+whole-path and redirect-slot intervals unchanged, reducing the
+cold dirty-minus-clean contrast by six. The extra work overlaps
+the measured tail before the final fetch. The exact
+individual writeback and fetch grants are still unresolved.
+
+Pinned Ares `b470ab74` and Mupen64Plus `f7dacae6` finish all
+functional visits on both exact cartridges and fail the timing
+grade. The Ares cold dirty-minus-clean differences are 9–15
+clocks across the zero-slot matrix. Mupen tracks the hardware
+region and prime contrasts more closely and gives −1…+2 clocks
+for the effect of six slots on the dirty-and-cold elapsed time.
+Hardware gives zero.
+
+The addressed SHA-256 is
+`fb82d6b3d7a756d7466b71a3be3b90e647446fd20fbffb6db1230e4fa5fdaca8`.
+The scope ROM SHA-256 is
+`18860630b1a9798c12852b34a789e14e96e41b34928069336cc67e2fc5c35abb`.
+The reverse ROM is
+`4c030b595af4ec5db786424245aedbd778433638849334f9a7ae33625e56aaee`
+and the six-slot ROM is
+`f518ac9fe1e74a1dd2130ad816b36eacf48f9392f46441cce28debb2715d87d1`.
+The zero-slot cold packet hashes are
+`9aa4d4484f6758a1ae1ae3b6f5c851e18b862990c39f7ce00571fc0ad37e0dfc`
+and `c4d79eec0ad9bb4bb86494a405f3fc1f30de0c6ba20c2b41ab7d6b50b022363f`.
+The six-slot packet hashes are
+`482ef796eaa480fbc6ddb7a79ede84af39b0389d562c98a90f38b66a9ab3d6d2`
+and `a5e5787f4439016abe3723c230b7cabdfe0aaa0efc9f957b4984c8ced740e0a0`.
+The ROMs, paired and absolute captures, and component receipts are in
+`Accu64Validation/runs/18860630b1a9798c12852b34a789e14e96e41b34928069336cc67e2fc5c35abb/`.
+
 ## UCP1 two uncached setup reads
 
 [UCP1 (#2520)](../cpu.md#two-uncached-setup-reads-before-one-cached-load)
