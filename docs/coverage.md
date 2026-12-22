@@ -338,3 +338,9 @@ control flow plus reverse HI/LO hazards (2320–2325), self-modifying code
 function numbers use the existing 1900-based table. Fifteen optional stress
 rows (1970–1982 and 2148–2149) extend operand coverage without increasing
 the Default/ALL/FAST workload.
+
+## Numeric coverage and blender results
+
+[Default rows 2650–2673](rdp-alpha-coverage.md) cover subpixel sample masks,
+coverage storage and alpha admission, exact alpha comparisons and controlled
+one/two-cycle blender arithmetic. Every frame word is graded in the ROM.

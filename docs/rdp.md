@@ -11896,3 +11896,9 @@ controls within the same phase, BANK direction and visit order.
 python3 -B tools/scope_mailbox.py select accu64.z64 dro1.z64 2492 1
 python3 -B tools/check_rdp_ordered_read_drain.py raw.bin --json drain.json
 ```
+
+## Numeric coverage and blender results
+
+[Rows 2650–2673](rdp-alpha-coverage.md) check fractional sample masks, coverage
+write modes, alpha modulation and comparison, and one/two-cycle blender
+muxes and arithmetic against independent numeric references.
