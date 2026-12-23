@@ -4727,11 +4727,11 @@ in the same sample when the follower is displaced. The inert and
 active writes both add to the enclosing cold penalty in these slots.
 From +24 onward, visibility moves with the closing CPU bracket
 within one RSP sample. The +24 dependent arm also exercises a
-different visibility sample at one of the adjacent-page phases.
+different visibility sample at one of the three adjacent-page RCP phases.
 The ROM scores these effects against same-phase register-only shams
 and verifies that both posted commands have equal enclosing CPU
-cost. A visibility sample does not locate the instruction's issue
-clock or identify a physical latch.
+cost. The exact store issue clock and physical latch design remain
+unresolved because the sample observes posted delivery.
 [VR4300 User’s Manual §4.6.3](https://hack64.net/docs/VR43XX.pdf#page=108) ·
 [§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282)
 
@@ -4743,6 +4743,8 @@ python3 -B tools/check_icache_refill_signal.py isw1.bin --spacing-half-clocks 12
 
 `RUN 2687 00000001` runs the sweep and `RUN 2687 00000002` selects
 the observer calibration. `RAW 2687` retrieves the packet.
+
+[Original-console qualification](qualification/cpu.md#isw1-rsp-signal-visibility-at-the-i-cache-refill-boundary)
 
 #### Stopped-VI dirty store before the sequential follower
 

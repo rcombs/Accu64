@@ -6690,3 +6690,51 @@ The archive under that hash in `Accu64Validation/runs/` retains
 the matched console measurements, the pre-change DSC1 control,
 the sealed native replay, and the addressed request SHA-256
 `af78ef8a17d2165c4534067a6e852e9d4874baf9a7f3e9ca189c937ff86c3474`.
+
+## ISW1 RSP signal visibility at the I-cache refill boundary
+
+[ISW1](../cpu.md#rsp-signal-visibility-across-a-sequential-i-cache-refill)
+passed 1,728 visits on each of two independent direct NTSC
+SummerCart64 boots with an Expansion Pak. Each visit checked the
+intended I-cache tags, executed marker, RSP completion and complete
+SIG0 history. CPU intervals, opening phases and all SIG0 bitmaps
+were identical across the two cold boots. Register, inert and active visits shared the actual
+opening phase, 161 CPU clocks from the first release stamp to the
+last opening stamp, and
+overlapping RI-edge brackets. VI was stopped with the vertical
+window empty and refresh enabled.
+
+The no-store cold penalty was 43–44 CPU clocks after the target-page
+prime and 50–51 after the adjacent-page prime. At +20 first SIG0
+stayed in the same RSP sample in both cache states, while the cold
+CPU return moved 47–56 clocks later. The inert SP_STATUS write
+reproduced the active command's four- or five-clock addition to the
+no-store penalty at that PC. At +24 and +28 first visibility moved
+seven samples after the target-page prime and eight after the
+adjacent-page prime in the plain arms. The adjacent-page +24
+dependent arm moved nine samples in opening phases 0 and 3. Its
+independent and dependent hot arms took 16 and 17 CPU clocks.
+Follower +0 moved seven or nine samples by page. The visibility
+shift from +24 onward agreed with the closing CPU shift within one
+sample. Exact issue timing remains unresolved.
+
+In 216 calibration visits, adding 18 and 36 CPU clocks to the hot
+store runway moved the first-set sample by three and six. The guest
+scored the calibrated six-clock cadence and both fixed CPU delays.
+The compact 64-visit Default dispatch passed on a separate cold boot
+and in three warm runs taking 54.9–64.9 ms from USB dispatch to test
+end. The warm holdouts passed for #2452 parameter 4, #2487 and #2675.
+
+The sealed ares `22f93c391549` and Mupen core `bd458d28da30`
+published all 1,728 rows with zero exact guard flags and failed the
+timing row. Their plain +24 stores became visible in the same or an
+earlier sample after displacement. The late shift first appeared
+at follower +0 on that ares build and predecessor +28 on that Mupen
+build.
+
+The scoped ROM SHA-256 is
+`a375b74b22b871a8e9e5864cc5fd6b6df171cc917c436b342edaddb3f8996a95`.
+The archive under that hash in `Accu64Validation/runs/` retains
+the scored and scout packets, warm holdouts, ROMs, sealed emulator
+lock, and addressed request SHA-256
+`26c98e5a62a6c700c63d1060f3b4f9faf2c43f8f36036421fd947ec6c918d430`.
