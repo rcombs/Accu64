@@ -136,9 +136,10 @@ static void sweep_case(struct accu_result *result, unsigned arm)
 static void sweep_clean(struct accu_result *r) { sweep_case(r, 0); }
 static void sweep_16(struct accu_result *r)
 {
-    if (accu_test_argument() == IWP_SCOPE) {
+    const unsigned scope = accu_test_argument();
+    if (scope == IWP_SCOPE || scope == IWK_SCOPE) {
         index_ready[1] = false;
-        iwp_test(r);
+        iwp_test(r, scope == IWK_SCOPE);
     } else {
         sweep_case(r, 1);
     }

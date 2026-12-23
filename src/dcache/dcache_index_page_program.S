@@ -25,6 +25,7 @@ iwp_image:
     move    $s0,$a0
     lui     $s1,0x2000
     or      $s1,$s1,$s0
+.Ldirty_limit:
     move    $s2,$a2
     lw      $s3,IWP_READ($v0)
     lw      $s4,IWP_ORIGIN($v0)
@@ -38,7 +39,9 @@ iwp_image:
     addiu   $t1,$t1,-1
     bnez    $t1,1b
      addiu  $t0,$t0,16
+.Ldirty_address:
     move    $t0,$s0
+.Ldirty_index:
     move    $t1,$zero
     beqz    $s2,3f
      lui    $t6,0x9900
@@ -60,6 +63,7 @@ iwp_image:
     xor     $t4,$t4,$t3
     sltu    $t4,$zero,$t4
     addu    $t7,$t7,$t4
+.Lwas_dirty:
     sltu    $t4,$t2,$s2
     subu    $t4,$zero,$t4
     or      $t5,$t6,$t2
@@ -197,4 +201,17 @@ iwp_read:
      nop
     .balign 32
 iwp_end:
+
+    /* The trailing arm patches only the preparation and its witness.
+       The caller supplies the first dirty index minus one in a2. */
+    .globl iwp_tail_patch
+iwp_tail_patch:
+    .word   (.Ldirty_limit-iwp_image)/4
+    ori     $s2,$zero,IWP_LINES
+    .word   (.Ldirty_address-iwp_image)/4
+    addiu   $t0,$s0,0
+    .word   (.Ldirty_index-iwp_image)/4
+    ori     $t1,$zero,0
+    .word   (.Lwas_dirty-iwp_image)/4
+    sltu    $t4,$a2,$t2
     .set pop
