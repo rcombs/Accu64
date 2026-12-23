@@ -64,7 +64,7 @@ _Static_assert(VLC_CODE == ACCU_SCRATCH_BASE + ACCU_vlr_wait_OFFSET &&
 
 static void vlc_restore(void)
 {
-    restore_video(&VLC.owned, VLC.saved, VLC.restored, VLC.original, VLC.restored_line);
+    restore_video(&VLC.owned, VLC.saved, VLC.restored, VLC.original, VLC.restored_line, false);
 }
 
 static void vlc_capture(struct accu_result *r)

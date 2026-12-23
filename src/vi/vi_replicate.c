@@ -67,27 +67,33 @@ static void write_line(const uint32_t *src)
 enum { RELEASED, REGISTERS, BUFFER };
 
 static void restore_video(uint32_t *owned, const uint32_t *saved, uint32_t *restored,
-                          const uint32_t *original, uint32_t *restored_line)
+                          const uint32_t *original, uint32_t *restored_line, bool diagnostic_address)
 {
     if (!*owned) return;
     accu_vi_stop_scanout();
+    diagnostic_address &= *owned == BUFFER;
     if (*owned == BUFFER) {
         vi[CTRL] = DIAGNOSTIC;
         write_line(original);
         read_line(restored_line);
+        if (diagnostic_address) {
+            vi[TEST_ADDR] = saved[TEST_ADDR];
+            restored[TEST_ADDR] = vi[TEST_ADDR];
+        }
     }
     vi[CTRL] = 0;
     for (unsigned i = 1; i < DATA; ++i)
-        if (i != CURRENT) vi[i] = saved[i];
+        if (i != CURRENT && !(i == TEST_ADDR && diagnostic_address)) vi[i] = saved[i];
     vi[CURRENT] = 0;
     vi[CTRL] = saved[CTRL];
-    for (unsigned i = 0; i < DATA; ++i) restored[i] = vi[i];
+    for (unsigned i = 0; i < DATA; ++i)
+        if (i != TEST_ADDR || !diagnostic_address) restored[i] = vi[i];
     *owned = RELEASED;
 }
 
 static void restore(void)
 {
-    restore_video(&VLR->owned, VLR->saved, VLR->restored, VLR->original, VLR->restored_line);
+    restore_video(&VLR->owned, VLR->saved, VLR->restored, VLR->original, VLR->restored_line, false);
 }
 
 static uint32_t tag(unsigned i)
