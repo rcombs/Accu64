@@ -47,6 +47,7 @@ timing detail packets matched the corresponding USB reports.
 | Startup | [Boot, IPL3, and initial hardware state](qualification/boot.md) |
 | CPU | [Instructions, exceptions, and refill timing](qualification/cpu.md) |
 | Memory | [Access and cache timing](qualification/memory.md), [indexed writeback](qualification/cache-writeback.md), [address-space and register probes](qualification/memory-map.md) |
+| VI output | [Source charts](qualification/vi-output.md) and [replicate-mode line buffer](qualification/vi-replicate.md) |
 | Video and timing state | [VI scanout, refresh, and timing preparation](qualification/timing-state.md) |
 | RSP | [DMA](qualification/rsp-dma.md), [execution and interrupts](qualification/rsp-execution.md) |
 | RDP | [Command fetch and completion](qualification/rdp-commands.md), [raster and framebuffer](qualification/rdp-raster.md), [texture loads and TMEM](qualification/rdp-texture.md), [graphics scheduling](qualification/graphics-scheduling.md) |

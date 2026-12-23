@@ -1,0 +1,83 @@
+# VI line-buffer qualification
+
+[Prediction, register map and reproduction](../vi-replicate.md) ·
+[Earlier source and video checks](vi-output.md)
+
+The tested ROM has the test changes from `8afbae1c` on main
+`d9ff9a28`, RDK `db6698d2`, the default build configuration and
+an empty skip list. It was built before committing the changes.
+Subsequent builds change the displayed revision and documentation only.
+The tested SHA-256 is
+`a94fdb208fa6e20ccf173d12a45f6140622855c1141984cdd35c378b9c268682`.
+
+We used an original NTSC N64 with an Expansion Pak, direct SummerCart64
+boot, four neutral controllers and an isolated 4 Kbit EEPROM seed.
+These tests skip on non-NTSC systems.
+
+## Scored measurements
+
+The first probe collected the address map with tagged RAM. The final
+ROM checked every slot against fixed predictions in forward, reverse
+and mixed order, interleaved with 2702, 2703, 2707 and 2700. All 13
+generations passed. A separate host calculation verified all nine
+VLR1 packets. Times are descriptive only.
+
+| ID | Checks per run | Guest ms | USB RUN to test end ms, in order |
+|---|---:|---:|---|
+| 2708 | 559 | 74.220–74.222 | 99.821, 103.581, 121.169 |
+| 2709 | 559 | 74.221 | 98.137, 102.516, 110.036 |
+| 2710 | 703 | 111.087–111.088 | 136.820, 144.793, 142.618 |
+
+Each pass writes 5,120 words through the uncached alias of a reserved
+scratch range after invalidating the cached copy. The shared VI launcher
+crosses a field with empty windows. The CPU observes a wrap from line
+510 or later to below 16 with a 40 ms timeout, records the registers
+and stops scanout before reading the diagnostic port. No code, stack
+or sample access has to meet a cycle deadline between individual fetches.
+The verdict checks the resulting data, including the auxiliary bytes,
+independent of the initial contents and CPU timing. Launch or wrap
+failure ends the sequence and fails the row. Normal exit checks
+restoration of all 128 slots and the programmed VI registers. Emergency
+cleanup also restores the saved state. CURRENT is a live counter and
+writing it acknowledges the interrupt.
+
+## Visual controls and exclusions
+
+The earlier experimental builds used the 2700–2707 fixture from
+`b43f90ad`. All 15 RGBA16 port cases preserved the lower 64 slots.
+For the 13 palette cases, each of two native video snapshots per case
+matched all 64 predicted color symbols. The other two used arbitrary
+word values and were checked numerically at the port. These are
+observations on a single console. The ROM cannot grade analog levels
+or verify which pixels the output stage selected.
+
+A probe that wrote just the two packed words failed 64 comparisons.
+All 32 old words remained both immediately and after scanout. A matched
+probe that wrote complete groups passed. Two further probes reversed
+the order of the four partial-write controls across the band. In both,
+only the groups with a fourth-slot write changed. The final ROM uses
+complete writes and checks every seed before relying on it.
+
+Two exploratory sequences stopped on late screenshot requests. We
+excluded the unfinished cases and two more individual guard-study
+snapshots that missed the host deadline. Both shots for the patterned
+guard prediction, independent prime and direct-write verification
+completed within their holds. No guest verdict depends on capture timing.
+
+## Full-suite comparison
+
+Cold Default and same-boot warm ALL each returned 1,628 rows with
+259 expected skips, no unexpected skips and no failures. All 1,625
+inherited verdicts and skip reasons matched their corresponding
+generation on main. On cold boot, 2482 and 2486 selected 27 clocks
+from the observed STATUS phase where main selected 28. Each matched
+its exact prediction. Warm ALL had no inherited outcome differences.
+The reference ROM on `d9ff9a28` has SHA-256
+`ec7d303c37e14e2fbb0da1488be6be90b1e839dae03428ca4581f7d1a7a86a6a`.
+Both runs used the same boot mode, controller mask and EEPROM seed.
+
+The host suite ran 257 tests with 15 optional skips and no failures.
+All 18 VI tests passed with the optional image dependencies installed.
+The `vi-replicate-b43f90ad` validation archive contains the tested ROM,
+scope packets, full reports, comparison, experimental sources, original
+captures and negative controls.

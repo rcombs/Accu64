@@ -6,7 +6,11 @@ came from the results menu. The right half came from the guard words
 after the preceding test's image. The complete 2703 framebuffer, including
 its own guards, stayed the same when we changed the band.
 
-Coordinates below
+| 2702 with the original guards, then 2703 | 2702 with 16 changed guard words, then 2703 |
+|---|---|
+| ![Dark menu color and thin stripes in the center](screenshots/vi-replicate/original-guards.png) | ![Same menu color followed by a chosen sequence of colored stripes](screenshots/vi-replicate/changed-guards.png) |
+
+Both pictures show **2703** on an original NTSC console. Coordinates below
 are zero-based source pixels before horizontal magnification. The native
 video captures have non-square pixels.
 
@@ -58,6 +62,7 @@ Failure arms 0–2 identify a pass, 3 the seed, 4 restored registers,
 are test addresses, 0x100–0x102 cover launch, wrap and source mismatch
 count, 0x110 plus a register index is the VI readback, and 0x200 plus
 a word index identifies the first source mismatch.
+[Original-console qualification](qualification/vi-replicate.md)
 
 ## What was already known
 
@@ -112,7 +117,11 @@ With scanout stopped, the probes saved VI_TEST_ADDR, set VI_CTRL to
 `0x3880` (blank, TEST_MODE and KILL_WE set, pixel advance 3), selected
 each address with VI_TEST_ADDR at `0x04400038` and read VI_STAGED_DATA
 at `0x0440003c` twice. They restored the address and cleared the diagnostic
-control before restarting VI.
+control before restarting VI. The images below use the same 2703 chart.
+
+| Prime by scanning an earlier image | Write only the right half in color, the left in black |
+|---|---|
+| ![Eight colors in the retained band](screenshots/vi-replicate/primed.png) | ![Black and eight narrower bars written through VI test registers](screenshots/vi-replicate/direct.png) |
 
 For each group `g = 0..15`, concatenate the two 32-bit words at
 **test addresses** `4*g` and `4*g+1`, most significant byte first.
