@@ -1,4 +1,5 @@
 #include "dcache_index.h"
+#include "dcache_index_loop.inc"
 
     .set noreorder
     .section .text.accu_dcache_index,"ax",@progbits
@@ -125,10 +126,7 @@ measure_index:
     mfc0    $t2,$9
     nop
     nop
-6:  cache   0x01,0($t0)
-    addiu   $t1,$t1,-1
-    bnez    $t1,6b
-     addiu  $t0,$t0,16
+    dcache_index_loop $t0,$t1
     mfc0    $t3,$9
     nop
     nop

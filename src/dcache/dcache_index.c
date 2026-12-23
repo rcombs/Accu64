@@ -1,6 +1,7 @@
 #include <inttypes.h>
 #include "dcache_index.h"
 #include "refresh.h"
+#include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 
 #include <rdk.h>
@@ -19,7 +20,6 @@ static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS]
     __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_index_traces")));
 static bool index_ready[DCACHE_INDEX_ARMS];
 
-static volatile uint32_t *const sp_status = (void *)0xa4040010u;
 static volatile uint32_t *const dpc_status = (void *)0xa410000cu;
 static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const pi_status = (void *)0xa4600010u;
@@ -131,8 +131,18 @@ static void sweep_case(struct accu_result *result, unsigned arm)
                             upper > (uint32_t)hi ? (int32_t)upper : median2 / 2, lo, hi);
 }
 
+#include "dcache_index_page.inc"
+
 static void sweep_clean(struct accu_result *r) { sweep_case(r, 0); }
-static void sweep_16(struct accu_result *r) { sweep_case(r, 1); }
+static void sweep_16(struct accu_result *r)
+{
+    if (accu_test_argument() == IWP_SCOPE) {
+        index_ready[1] = false;
+        iwp_test(r);
+    } else {
+        sweep_case(r, 1);
+    }
+}
 static void sweep_128(struct accu_result *r) { sweep_case(r, 2); }
 static void sweep_512(struct accu_result *r) { sweep_case(r, 3); }
 
@@ -140,7 +150,7 @@ void accu_dcache_index_report(unsigned, const struct accu_result *, struct text_
 
 ACCU_TEST_TABLE(accu_dcache_index_tests) = {
     {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
-    {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
+    {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_33},
     {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
     {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
     {0},
