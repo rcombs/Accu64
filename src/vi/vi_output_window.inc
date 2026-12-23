@@ -25,9 +25,12 @@ static struct vo_window_case vo_geometry(unsigned arg)
         576,600,640,682,683,700,716,768,796,800,852,896,920,960,1000,1023
     };
     static const uint16_t offsets[] = {0,1,256,511,512,513,768,1023,1024,1536,2048,3072};
-    static const uint16_t left[] = {160,140,120,116,112,108,104,100,96,92,88,84,80,76,72,68,64,60,56,52,48};
+    /* Append single-dot steps near the observed cutoffs so the original
+     * sweep selectors keep their meanings. */
+    static const uint16_t left[] = {160,140,120,116,112,108,104,100,96,92,88,84,80,76,72,68,64,60,56,52,48,
+                                    107,106,105};
     static const uint16_t right[] = {670,700,720,732,740,744,748,752,756,760,764,768,772,
-                                     776,780,784,788,792,796,800,804,808,812,816,820};
+                                     776,780,784,788,792,796,800,804,808,812,816,820,757,758,759};
     struct vo_window_case w = {200,600,1024,0,(arg * 37 + 73) & 255,GRAY_CODE};
     if (arg < 0x300) {
         switch (arg) {
@@ -43,6 +46,8 @@ static struct vo_window_case vo_geometry(unsigned arg)
         case 0x20a: w.offset=512; break;
         /* Check both margins together after the single-edge sweeps. */
         case 0x20b: w.start=108; w.end=748; break;
+        case 0x20c: w.start=105; w.end=759; break;
+        case 0x20d: w.start=104; w.end=760; break;
         }
     } else if (arg < 0x400) {
         static const uint16_t starts[] = {320,321,448,449};

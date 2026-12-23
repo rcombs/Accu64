@@ -422,6 +422,7 @@ static const struct accu_parameter_range vo_sweep_ranges[]={
     {0x800,0x807,1,"Bank one line"},
     {0x808,0x80f,1,"Bank full height"},
     VO_OPTION(0x20b,"Window 108-748"),
+    VO_OPTION(0x20c,"Window 105-759"), VO_OPTION(0x20d,"Window 104-760"),
     {0x303,0x318,1,"Pulse S320 W3-24"}, {0x323,0x338,1,"Pulse S321 W3-24"},
     {0x343,0x358,1,"Pulse S448 W3-24"}, {0x363,0x378,1,"Pulse S449 W3-24"},
     {0x70d,0x711,1,"Pulse 511 W13-17"}, VO_HALF_PULSES, {0x74d,0x751,1,"Pulse 513 W13-17"},
@@ -429,7 +430,8 @@ static const struct accu_parameter_range vo_sweep_ranges[]={
     {0x440,0x44b,1,"Offset dx512"}, {0x450,0x45b,1,"Offset dx768"},
     {0x500,0x520,1,"Left 184-216"}, {0x540,0x560,1,"Right 584-616"},
     {0x580,0x5c0,1,"Pan -32 to +32"}, {0x600,0x614,1,"Outer left"},
-    {0x620,0x638,1,"Outer right"}
+    {0x615,0x617,1,"Left 107-105"}, {0x620,0x638,1,"Outer right"},
+    {0x639,0x63b,1,"Right 757-759"}
 };
 #define VO_PARAMS(name,options) \
     static const struct accu_parameters name##_parameters={.ranges=options,.range_count=sizeof(options)/sizeof(options[0])}; \
