@@ -10,7 +10,7 @@ except ImportError:
     np = Image = None
 
 if np is not None:
-    from tools.measure_vi_scanout import displacement, lags, marker, raster
+    from tools.measure_vi_scanout import block_paths, displacement, lags, marker, raster
 
 
 class ScanoutPackets(unittest.TestCase):
@@ -127,3 +127,24 @@ class ScanoutPackets(unittest.TestCase):
         self.assertNotIn("field", marker(line, p))
         regs[9] = 76 << 16
         self.assertEqual(marker(line, p)["marker"], "clipped")
+
+    @unittest.skipIf(np is None, "Requires NumPy and Pillow")
+    def test_stale_cell(self):
+        quiet = [0] * 4 + [40, 90, 140, 190]
+        # At cell 24 show cell 22. Resume with 24 at cell 25.
+        self.assertEqual(
+            block_paths(quiet, [40, 140], 2)["by_lag_blocks"],
+            {1: {"paths": 1, "possible_positions": [[24]]}},
+        )
+        self.assertEqual(
+            block_paths(quiet, [40, 140], 1), {"first_incompatible_cell": 24}
+        )
+
+    @unittest.skipIf(np is None, "Requires NumPy and Pillow")
+    def test_hidden_stalls(self):
+        paths = block_paths([55] * 9, [55] * 3, 2)["by_lag_blocks"]
+        self.assertEqual(paths[0]["paths"], 1)
+        self.assertEqual(paths[1], {"paths": 3, "possible_positions": [[24, 25, 26]]})
+        self.assertEqual(
+            paths[2], {"paths": 3, "possible_positions": [[24, 25], [25, 26]]}
+        )

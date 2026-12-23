@@ -136,6 +136,16 @@ def timings(packet):
                     "seed present" if extent is None else f"{extent[0]}..{extent[1]}"
                 ] += 1
         result["lag_ranges_bytes"] = dict(ranges)
+        # Do not hide other writes behind a uniform lag on the 48 data words.
+        result["changed_spare_slots"] = dict(
+            Counter(
+                i
+                for v in visits
+                if "line" in v
+                for i, word in enumerate(v["line"])
+                if i % 64 >= 48 and word != packet["banks"]["prepared"][i]
+            )
+        )
         result["phase"] = packet["phase"]
         result["port"] = packet["port"]
         if packet["port"] == 2:
@@ -236,6 +246,58 @@ def displacement(quiet, line, start, stop):
     }
 
 
+def block_paths(quiet, loaded, distance):
+    """Match interior eight-pixel cells without assuming the final stored lag.
+
+    Consume the next source cell, or show an older cell without advancing.
+    Equal intensities can hide a stall. Preserve each possible final lag
+    and the union of positions for each event at that lag.
+    """
+    states = {0: (1, [])}
+    # The quiet trace starts at cell 18, immediately after the marker.
+    # The loaded trace begins at 24 so both lookbacks have a reference.
+    for cell, sample in enumerate(loaded, 24):
+        following = {}
+        for lag, (count, positions) in states.items():
+            for stall in (0, 1):
+                source = cell - lag - distance * stall
+                # Cells 2..17 carry unrelated hold and field IDs.
+                if source < 18 or abs(quiet[source - 18] - sample) > 15:
+                    continue
+                new_lag = lag + stall
+                path = positions + ([{cell}] if stall else [])
+                if new_lag in following:
+                    n, others = following[new_lag]
+                    path = [a | b for a, b in zip(path, others)]
+                else:
+                    n = 0
+                following[new_lag] = (n + count, path)
+        if not following:
+            return {"first_incompatible_cell": cell}
+        states = following
+    return {
+        "by_lag_blocks": {
+            lag: {"paths": count, "possible_positions": [sorted(s) for s in positions]}
+            for lag, (count, positions) in states.items()
+        }
+    }
+
+
+def pressure_blocks(quiet, loaded, start):
+    """Compare the centers of complete dx=896 cells on this capture path."""
+    pitch = 8 * P * 1024 / 896
+    # Measured origin is half a cell after H start. Skip the clipped
+    # head and final partial cell. Reference indices below 18 are unused.
+    centers = np.rint(K + P * start + pitch * (np.arange(69) + 1)).astype(int)
+    taps = centers[18:, None] + np.arange(-2, 3)
+    q = quiet[taps].mean(axis=1)
+    y = loaded[taps[6:]].mean(axis=1)
+    return {
+        "repeat_previous": block_paths(q, y, 1),
+        "two_back": block_paths(q, y, 2),
+    }
+
+
 def picture(im, packet, quiet=None):
     if im.shape != (224, 693) or (quiet is not None and quiet.shape != im.shape):
         raise ValueError("Expected native 693x224 captures")
@@ -259,6 +321,8 @@ def picture(im, packet, quiet=None):
             left = round(K + P * (start + skip * 1024 / dx))
             right = min(690, round(K + P * (start + 640)) - 6)
             result["fit"] = displacement(quiet[55], im[55], left, right)
+            if dx == 896 and start in (76, 108):
+                result["blocks"] = pressure_blocks(quiet[55], im[55], start)
         return result
     rows = 224 if packet["height"] == 237 else 56
     result = {
