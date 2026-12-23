@@ -5219,3 +5219,62 @@ The addressed request SHA-256 is
 The ROMs, raw packets, cut comparisons and native source pins are
 retained under
 `Accu64Validation/runs/43f8c78ecf393481ea1b2dbbff450fa4915c10bf79e78528644c65ede412f4b0/`.
+
+### DVT1 terminal spacing at CURRENT 198
+
+Two reciprocal cold NTSC SummerCart64 boots passed all 136 visits
+each with [profiles `0a` and `0b`](../memory.md#register-only-spacing-before-the-last-allocation).
+The complete pairs retain the SW PC `0x801d029c` and the original
+dirty target and victim. Both Count halves passed the guarded DPC
+phase check. All 68 corresponding ordinary and stamped pairs per
+boot overlap in opening age across the two boots. In 20 of those
+cross-boot comparisons the observed prelaunch BANK words also match.
+
+The table shows the last SW bracket length in CP0 Count.
+
+| Allocations and programmed gap | Original N64 | ares `a93847b4` | Mupen `5c37f3e0` |
+| --- | ---: | ---: | ---: |
+| 248, 0 | 30–31 | 31–32 | 31 |
+| 248, 32 | 25 | 24–25 | 24 |
+| 249, 32 | 24–25 | 24–50 | 24–25 |
+| 250, 0 | 30–31 | 65–69 | 31 |
+| 250, 16 | 24–25 | 49–54 | 25–68 |
+| 250, 32 | 25–65 | 33–53 | 52–53 |
+| 251, 0 | 66–69 | 28–29 | 65–67 |
+| 251, 32 | 34–37 | 24–25 | 33–35 |
+
+At 248, +32 moves the ordinary close by +24…+29 Count and reduces
+the SW bracket by 5–6 Count, with both visits closing before
+CURRENT 198. At 251 it moves the SW opening by +29…+33 and
+reduces its width by 30–35 Count, while the ordinary close moves
+by −2…+6. The programmed delay fits inside the long hold at 251.
+
+At 250 and +32 Count, six stamped visits measure 64–65 Count
+while their ordinary counterparts close approximately 40 Count
+earlier. In the other two pairs the stamped read is 25 Count and
+the ordinary close is 43 Count later. The launch brackets overlap
+and the terminal bracket is from an independent visit. Those
+outcomes stay observational. The separately polled refresh BANK
+transition near 198 appears at +8901…+8965 Count relative to
+CURRENT 192. The adjacent-store timing and BANK brackets still
+leave the individual refresh and victim grants unresolved.
+
+Both exact Mupen ROMs pass. Ares fails the stable 251 zero-gap
+bracket on both orderings. Its first long bracket can move back
+to 249 at +32. This distinguishes the measured sensitivity to
+added spacing while leaving the effect of correcting ares's
+common prefix cost unresolved.
+
+Default #2455 passed at 186.105 ms from USB RUN to test end.
+The warm repeat and unmodified profiles 6, 8 and 9 passed.
+
+| Cold scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| `0a` | `4b9fa9e2b854b5ed287e1ffc634a8e593420227e2ae61c08ac8733156414cf86` | `896e42a50980db9359709c4434933e8077c556f470d04c0cdc1ea0ac9461204e` |
+| `0b` | `1ec7a6b36ec65d22dfeea90ba65410b849ae55590626897dc940d4a61ea3c9cb` | `118bffe6055bb978038c6dc1ac2df18bed94d3b139615cd8f6d8026956b8ad4f` |
+
+The addressed request SHA-256 is
+`1fce101f2553d35673a7343aed459cdd9a72df81099b0604799f478df103f65a`.
+The ROMs, packets, scoped and native receipts, and signed
+comparisons are archived under
+`Accu64Validation/runs/4b9fa9e2b854b5ed287e1ffc634a8e593420227e2ae61c08ac8733156414cf86/`.
