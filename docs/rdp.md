@@ -9677,6 +9677,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sra1.z64 1598 1
 python3 -B tools/check_rdp_span_read_ahead.py --check --rows cold-a/mailbox.bin cold-b/mailbox.bin
 ```
 
+#### SRA2 horizontal destination sweep
+
+Parameters 2 and 3 of #1598 hold the probe on row 32 and step through
+aligned RGBA16 pairs across the 96-pixel span. They include X=24, pairs
+on both sides of 8-, 16- and 32-byte boundaries, and a 48-pixel X=24
+control. Six wide positions repeat with the color base eight bytes
+higher, a legal Set Color Image alignment. The other geometry, the
+320-pixel pitch, the half-alpha no-Z blend, and the primer stay fixed.
+[Image alignment requirements](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro15/15-05.html)
+
+Each position has dry, preseed, and settled-store controls. The sweep
+uses independent uncached SW and LW visits at sparse cuts and adds
+finer cuts around transitions observed on the console. A separate
+visit repeats a selected SW with immediate readback. Each packet runs
+the schedule twice in reciprocal order. Parameter 3 starts in reverse
+order. The ROM checks both lanes, the separated early and late
+endpoints, image coverage, unprobed pixels, depth, the adjacent words,
+and Full Sync and ACK.
+
+The sampler retains a bracketed RI read between the beam edge and
+START, plus the post-settle RI value. It preserves separate CPU
+opening, return, and post-SYNC stamps. The decoder groups bounds
+by beam and refresh witnesses and preserves the result of each pixel
+lane. SW timing bounds describe the CPU operation. The independent LW
+cuts bound CPU-visible color publication. Neither reveals the internal
+sample time or the size of a span buffer.
+
+The raw packet includes three dry RGBA16 rectangles, one per image
+layout, in row-major order. The ROM verifies every unprobed color word
+against the corresponding dry reference. For a valid visit, replace
+the selected pair in that rectangle with the retained final word to
+reconstruct the color surface. Pixels outside the rectangle retain the
+background. The packet also retains adjacent words, guard witnesses,
+and full color and depth hashes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sra2.z64 1598 2
+python3 -B tools/check_rdp_span_read_ahead.py --check --rows raw.bin
+```
+
 ### FSL1 no-Z fixed span length
 
 Select **No-Z fixed span length** under #1510 or send
