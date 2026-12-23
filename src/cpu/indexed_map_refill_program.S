@@ -202,4 +202,26 @@ accu_imr_runner_end:
     body accu_imr_integer,0,0
     body accu_imr_cp0,1,0
     body accu_imr_tlbwi,1,1
+
+    /* Single writes and pairs replace selected NOPs in this copy.
+       The final write is at slot 18 or earlier. Keep an independent
+       slot before MFC0 Count and four before the TagLo read, following
+       the software spacing in the VR4300 UM ch. 19, Table 19-1. */
+    .balign 32
+    .globl accu_imr_issue
+accu_imr_issue:
+    mfc0    $v0,$9
+    mfc0    $v1,$9
+    mfc0    $t8,$9
+    ori     $t0,$zero,0x6000
+    xori    $t1,$a2,1
+    move    $t2,$a2
+    .rept   14
+    nop
+    .endr
+    mfc0    $a2,$9
+    mfc0    $t3,$9
+    jr      $t9
+     mfc0   $t4,$28
+    .org accu_imr_issue+IMR_BODY_BYTES
     .set pop

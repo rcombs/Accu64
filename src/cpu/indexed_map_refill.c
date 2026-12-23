@@ -161,7 +161,7 @@ static int32_t clocks(uint32_t start, unsigned start_half, uint32_t stop, unsign
     return 2 * (int32_t)(stop - start) + (int32_t)stop_half - (int32_t)start_half;
 }
 
-static unsigned grade(struct row *r)
+static unsigned grade(struct row *r, bool taglo_witness)
 {
     const struct work *s = &r->work;
     unsigned flags = 0;
@@ -186,7 +186,7 @@ static unsigned grade(struct row *r)
             s->entry[2] - s->entry[0] != 1 || s->close[2] - s->close[0] != 1 ||
             s->entry[0] - s->open[0] > 1024 || s->leave[0] - s->entry[0] > 1024 ||
             s->close[0] - s->leave[0] > 1024 || s->open[2] - s->open[0] > 1024 ||
-            s->leave[2] - s->leave[0] > 1024 ||
+            (!taglo_witness && s->leave[2] - s->leave[0] > 1024) ||
             2 * ((s->open[0] + 4 - s->origin) % 3) + opening - 1 != r->phase)
         return flags | BAD_STAMP;
 
@@ -198,7 +198,8 @@ static unsigned grade(struct row *r)
     r->in_body = clocks(s->entry[0], entry, s->leave[0], leave) + 3;
     r->to_close = clocks(s->leave[0], leave, s->close[0], closing) - 3;
     r->entry_slot = (int32_t)(s->open[2] - (s->open[0] + 4));
-    r->return_slot = (int32_t)(s->leave[2] - (s->leave[0] + (leave + 3) / 2));
+    if (!taglo_witness)
+        r->return_slot = (int32_t)(s->leave[2] - (s->leave[0] + (leave + 3) / 2));
     return flags;
 }
 
@@ -211,7 +212,7 @@ static void measure(struct row *r)
     WORK = (struct work){.origin = PACKET.origin, .hi = PACKET.hi, .restore_hi = caller.hi};
     ((void (*)(struct work *, uint32_t, uint32_t, uint32_t))IMR_RUNNER)(&WORK, address, warm[r->state], r->phase);
     r->work = WORK;
-    r->flags = grade(r);
+    r->flags = grade(r, false);
 
     const struct entry staged = read_regs();
     const struct entry mapped = read_tlb(IMR_SLOT);
@@ -270,10 +271,17 @@ static void score(struct accu_result *result, const struct row *r)
     accu_timing_check(result, 2 * r->return_slot, 2 * return_slot, 2 * return_slot);
 }
 
+#include "indexed_map_issue.inc"
+
 static void indexed_map_refill(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned parameter = accu_test_argument();
+    if (parameter == IMC_FORWARD || parameter == IMC_REVERSE) {
+        imc_test(result, parameter);
         return;
     }
     const uint32_t started = TICKS_READ();
@@ -281,7 +289,7 @@ static void indexed_map_refill(struct accu_result *result)
     memset(p, 0, sizeof *p);
     p->magic = MAGIC;
     p->version = 2;
-    p->parameter = accu_test_argument();
+    p->parameter = parameter;
     p->slot = IMR_SLOT;
     p->runner = IMR_RUNNER;
     p->same = IMR_SAME;
@@ -334,8 +342,11 @@ done:
             score(result, &p->row[i]);
 }
 
-static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Reverse the complete phase and residency matrix"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {1, 1, 1, "Reverse the complete phase and residency matrix"},
+    {IMC_FORWARD, IMC_REVERSE, 1, "Isolated and paired resident MTC0 issue in reciprocal orders"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2846 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_indexed_map_refill_tests) = {
