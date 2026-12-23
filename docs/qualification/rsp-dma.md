@@ -5055,6 +5055,52 @@ CPU-active ROM SHA-256 values are
 `1f20ef3cde174b6cb641636440fcf4e93bf2b0d5c09089b6fc3bfbb7343ca05e`
 and `7db1faf1ccf1eafabce6ce81693f5fcfe7790a222431f3ca683e07ff73684472`.
 
+## BBS1 fixed CPU-load prefixes
+
+Two independent NTSC direct SummerCart64 cold boots of
+`2fca9f00c06dde6bb4e0519f5a63db168ae49d52e3648bc67ebf11ce9990a6f7`
+and two warm runs passed all 1,296 visits each for #2840 parameter 4.
+The same warm session passed the base #2840 scope, its parameters 2
+and 3, and #2536 parameter 5. Each prefix sweep took about 21.8 s from
+USB dispatch through test end.
+
+The common load PC is `0x801ea27c` and the uncached ring starts at
+physical `0x626e40`. Both phases use the guarded DPC origin, the
+520→522 VI crossing, the SP offer bracket, and the verified Count
+triplet at the loop opening. Active CPU openings across the four
+prefix sweeps fall in the enclosing 367–401 Count VI-relative band.
+Both RI BANK endpoint states and raw pre/post SP cursor brackets
+are retained for every timing arm. The parked control takes 25 Count
+for its first load and 786–813 Count for 36, depending on spacing
+and phase.
+
+The table pools both phases and both traversal orders of the
+qualified cold and warm packets. These pairs have identical
+pre-loop cursor brackets, equal RI endpoints and overlapping
+VI-relative opening brackets.
+
+| Contrast | 18 loads | 36 loads |
+| --- | ---: | ---: |
+| Aligned minus +64 at one or two extra clocks | +7…+21 Count | +14…+36 Count |
+| Two minus one extra clock at +64 | −1…+2 Count | −2…+3 Count |
+
+At +64, the post-prefix cursor bracket straddles `0x650000` after
+two loads and is at or past it after three. With equal starting
+brackets the two-minus-one contrast stays within ±3 Count through
+those cuts. Adjacent prefix comparisons in the raw analysis require
+the same observed starting cursor. They record the actual timing
+of independent visits and retain the matching RI words.
+
+The initial scored ROM retained all guards and absolute timing
+checks. Its paired bounds rejected one cold run and two warm
+runs. The cold 36-load spacing miss paired distinct overlapping
+opening cursors. The cold 18-load alignment miss and warm
+36-load alignment miss had identical starting brackets and
+different ending progress. The final score allows the measured
+aligned-minus-+64 displacement spread, with an additional eight
+Count for distinct overlapping starting cursor brackets. Both
+starting cursor classes remain visible in the reported comparisons.
+
 
 ## SPD1 in-page SP visibility across refresh
 
