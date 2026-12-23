@@ -285,7 +285,7 @@ CPU/RCP cadence. They cannot identify absolute VI phase or refresh state.
 
 ### Reading the clock rows
 
-On NTSC, [#174, #19 and #3999](boot.md#boot-time-and-cpuvi-drift)
+On NTSC and PAL, [#174, #19 and #3999](boot.md#boot-time-and-cpuvi-drift)
 report how much the ratio of CPU clocks to video clocks differs from
 nominal. Positive means more CPU ticks per video clock. Either oscillator
 can contribute. The row detail shows signed ppm. The three `OBSERVED`
@@ -296,9 +296,16 @@ interval midpoint to nearest and the endpoints round outwards.
 For a bracket spanning `F` whole progressive fields, use
 
 ```text
-nominal_ticks = F × 263 × 3094 × 46875000 / 48681818
+nominal_ticks = F × 263 × 3094 × 46875000 / VI_Hz
 ppm = (elapsed_Count / nominal_ticks − 1) × 1000000
 ```
+
+Use the [RDK video clock](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/audio.c)
+for the console's TV type, **48,681,818 Hz on NTSC** or **49,656,530 Hz
+on PAL**. Both use 46,875,000 Hz for Count. The ROM programs the same
+263 lines of 3,094 video clocks on both systems. Using the usual PAL
+display field length here would give the wrong ratio. MPAL skips the
+three ratio rows.
 
 Each [live row](../src/vi/vi_clock_ratio.inc) sets the progressive
 [#1572 geometry](qualification/timing-state.md#vlp1-progressive-vi-field-and-leap-timing)
@@ -311,7 +318,6 @@ It makes no calls or stack accesses. The loop times out at 2²³ Count.
 The row checks the mode before and after, every line step including
 524 to 0, completion and restored VI registers. A broken capture reports
 a difference. The offset itself has no pass band, including at ±500 ppm.
-All three ratio rows skip outside NTSC.
 
 Pair the first 128 transitions with the final 128 at the same beam
 positions seven fields later. Use unsigned 32-bit elapsed Count for each
@@ -334,13 +340,18 @@ the readings do not resolve the direction of drift.** Shuffles and replays
 follow the requested order. Individual `RUN` commands retain other results,
 so a mixed transcript can contain endpoints from different runs.
 
-For an independent calculation, retrieve `RAW 1353` and `RAW 1354` from
-the same boot. For either live row, issue `RAW` immediately after its
-individual `RUN`. The VCR1 packet contains eight big-endian words
-(magic, version 1, ID, flags, completed count, fields, pairs, disjoint),
-two 14-word VI register snapshots, then four words per transition
-(Count before, Count after, old line, new line). The packet and the
-[decoder](../tools/check_vi_clock.py) use the same layout for both rows.
+To recompute #174 on either console, retrieve `RAW 1353` and `RAW 1354`
+from the same boot. The decoder checks the TV type, epoch and first
+wrap against both packets. For either live row, issue `RAW` immediately
+after its individual `RUN`.
+
+VCR1 starts with eight big-endian words (magic, version, ID, flags,
+completed count, fields, pairs, disjoint). Version 2 adds four words
+for TV type (0 PAL, 1 NTSC), nominal VI Hz, lines per field and clocks
+per line. Two 14-word VI register snapshots follow, then four words per
+transition (Count before, Count after, old line, new line). The
+[decoder](../tools/check_vi_clock.py) also accepts version 1 packets
+from the original NTSC live rows.
 
 For thermal comparisons, record the preceding power-off interval and
 ambient conditions alongside #175. A warm restart can begin at a

@@ -2465,6 +2465,14 @@ adjacent page with a dependent uncached read, and selects the same
 CPU/RCP opening phase. The scoring window allows 1/512 relative
 clock error, including period rounding, and the full BANK bracket.
 
+For #33–35 the [BANK poll](../src/refresh.c) preloads all six instruction
+cache lines before reading RI. It holds the timeout and timestamps in
+registers and leaves 32 CPU clocks between polls for RI service. Even
+when the first sample is high, the poll must see a low sample followed
+by a high one. The bracket starts before the last low read and ends
+after the first high read. A width above 128 Count ticks invalidates
+the projection. See the [hardware controls](qualification/cache-writeback.md#indexed-writeback-bank-poll).
+
 The guarded NTSC totals are 5,267 clocks in #33 and 6,499 in #34.
 In both rows, dirty iterations 1–4 take 14 clocks each, iteration 5
 takes 17, and the rest of the dirty prefix takes 21 per iteration.

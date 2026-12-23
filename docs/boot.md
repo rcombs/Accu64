@@ -189,12 +189,13 @@ Open the detail view for these observations, or run
 | 19 | Early CPU/VI offset, ppm | After the initial CPU and COP1 rows in ascending order |
 | 3999 | Late CPU/VI offset, ppm | Last in the current ascending catalog |
 
-**#174** uses the first and last field wraps already recorded by
+**#174** on NTSC and PAL uses the first and last field wraps already recorded by
 [#1353 and #1354](#cold-boot-phase-and-drift). Count the VI line-2
 interrupts acknowledged after the first wrap in the mailbox arm, then
 add eight SDK callbacks. Each marks a field closed by the next wrap.
-On the direct-boot console these brackets are nine fields apart.
-Taking the reading adds no boot-time polling, VI writes or wait. Its wider
+The original NTSC direct-boot capture spanned nine fields. The ROM counts
+the actual events on each boot. The calculation adds no polling, VI
+writes or wait beyond the startup probes themselves. Its wider
 brackets include the boot observer's other work. The saved reading survives
 `RUN 1360`, warm batches and individual reruns until reset.
 
@@ -217,14 +218,15 @@ and [original-console results](qualification/boot.md#cpuvi-offset-and-suite-star
 
 ## Cold boot phase and drift
 
-#1353 uses the first VI setup and Joybus reads shared with #1354. It records
-inherited VI registers at ELF entry and brackets VI enable, the first beam
-step, field wrap, and raw MI.VI assertion. It captures eight VI callbacks
+On NTSC and PAL, #1353 shares its first VI setup and Joybus reads with
+#1354. It records inherited VI registers at ELF entry and brackets VI
+enable, the first beam step, field wrap, and raw MI.VI assertion.
+It captures eight VI callbacks
 and six Joybus anchors. Each anchor records the SI writes, raw MI.SI, ACK,
 and the controller reply.
 
-`RUN 1360` repeats the VI setup and captures 4,352 callbacks and twelve
-Joybus anchors through field 4,336. The full packet supports cadence
+`RUN 1360` repeats this VI setup on either system and captures 4,352
+callbacks and twelve Joybus anchors through field 4,336. The full packet supports cadence
 measurements over 256-field spans. Decode either packet with
 `python3 tools/check_boot_phase.py report.bin --summary`.
 [Earlier phase measurements](qualification/boot.md#cold-boot-phase-and-drift)
@@ -240,10 +242,16 @@ header and applies to that launch setup.
 
 ## Cold VI mailbox and first Joybus reads
 
-#1354 uses the same startup snapshot and VI setup as #1353. It programs
-NTSC progressive RGBA16 at 320 pixels per line, with visible scanout and
-the interrupt compare at half-line 2. SP remains halted and graphics and
-audio stay idle. Registration and the first controller request start at
+#1354 uses the same startup snapshot and VI setup as #1353. Both regions
+use progressive RGBA16 at 320 pixels per line, with visible scanout and
+the interrupt compare at half-line 2. The fixture fixes V_SYNC at 525
+and H_SYNC and both LEAP halves at 3,093. The resulting 263-line field
+takes about 783,521 nominal Count ticks on NTSC and 768,141 on PAL.
+Use same-region references for timing comparisons. MPAL skips #1353,
+#1354 and #1360.
+
+SP remains halted and graphics and audio stay idle. Registration and
+the first controller request start at
 fixed Count offsets. Beam phase and IRQ arrival are observations.
 
 The guest leaves VI and SI unmasked at MI and masks CPU interrupt
