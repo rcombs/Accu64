@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode VI chart, retained-band and horizontal window packets; physical VI output needs analog capture."""
+"""Decode VI output packets. Observing physical VI output needs analog capture."""
 import argparse
 import json
 from pathlib import Path
@@ -27,9 +27,14 @@ def decode(data):
     if len(data)<64:raise ValueError('Truncated VI output header')
     h=struct.unpack_from('>16I',data)
     kind=bytes(data[:4])
-    if kind not in (b'VOS1',b'VRB1',b'VHW2') or h[1]!=1 or not 2700<=h[2]<=2707 or h[6] not in (16,32):
+    traces={b'VOB1':0,b'VOP1':18,b'VOC1':8,b'VOR1':0}
+    if kind not in (b'VOS1',b'VRB1',b'VHW2',*traces) or h[1]!=1 or not 2700<=h[2]<=2707 or h[6] not in (16,32):
         raise ValueError('Unsupported VI output packet')
-    if kind==b'VHW2':
+    if kind in traces:
+        if h[4] not in (160,320) or h[5] not in (1,63,237) or h[10] or h[12]!=5120 or h[13]!=300:
+            raise ValueError('Unsupported scanout layout')
+        banks_offset=376
+    elif kind==b'VHW2':
         if h[4:6]!=(736,240) or h[10] or h[12]!=736*248:
             raise ValueError('Unsupported window chart layout')
         banks_offset=376
@@ -40,6 +45,9 @@ def decode(data):
         banks_offset=lists_offset+64*556
     # VRB1 includes four trailing alignment bytes after the 513-word bank record.
     suffix={b'VOS1':0,b'VHW2':2052,b'VRB1':2056}
+    if kind in traces:
+        suffix[kind]=2052+(300*4*(128+traces[kind]) if traces[kind] else 0)
+    if kind==b'VOR1':suffix[kind]=2052+300*40*20
     if len(data)!=banks_offset+suffix[kind]:
         raise ValueError('Truncated or oversized VI output packet')
     log=struct.unpack_from('>4I2Q4IQ2I',data,64)
@@ -56,6 +64,36 @@ def decode(data):
         d['test_address']=struct.unpack_from('>I',data,banks_offset)[0]
         d['banks']={name:struct.unpack_from('>128I',data,banks_offset+4+512*i)
                     for i,name in enumerate(('original','prepared','stopped','restored'))}
+        if kind in traces:
+            if d['fields_seen']>300:raise ValueError('Too many scanout visits')
+            d.pop('profile')
+            if kind==b'VOB1':
+                d['hashes']=d['witness'][:2]
+                return d
+            if kind==b'VOR1':
+                d['operation'],d['rows']=d['witness'][:2]
+                if d['rows']!=40 or d['operation']>15:raise ValueError('Invalid raster schedule')
+                d['visits']=[list(struct.iter_unpack('>5I',data[i:i+800]))
+                             for i in range(2428,2428+800*d['fields_seen'],800)]
+                return d
+            if kind==b'VOP1':
+                names='delay count loaded lo158 hi158 lo hi open0 open1 open2 finish end beam reads bad ri_before ri_after control'
+                d['phase_origin'],d['phase'],d['port']=d['witness'][:3]
+                if d['port']>2:raise ValueError('Invalid pressure port mode')
+            else:
+                names='lo hi first last fence current stop control'
+                d['mask'],d['delay']=d['witness'][:2]
+            n=traces[kind]
+            d['visits']=[]
+            for i in range(d['fields_seen']):
+                offset=2428+i*4*(128+n)
+                visit=dict(zip(names.split(),struct.unpack_from(f'>{n}I',data,offset)))
+                if d.get('port') and i<299:
+                    if d['port']==2:visit['port_reads']=struct.unpack_from('>2I',data,offset+4*n)
+                else:
+                    visit['line']=struct.unpack_from('>128I',data,offset+4*n)
+                d['visits'].append(visit)
+            return d
         if kind==b'VHW2':
             regs=d['programmed']
             d['window']=dict(start=regs[9]>>16,end=regs[9]&1023,dx=regs[12]&4095,
@@ -80,7 +118,7 @@ def framebuffer_rgb(packet,phase=0):
     Both recorded checkpoints precede the destructive coverage witnesses.
     """
     if phase not in (0,1):raise ValueError('Unknown source checkpoint')
-    if 'source' not in packet:raise ValueError('VHW2 records chart hashes only')
+    if 'source' not in packet:raise ValueError('This packet has no framebuffer snapshots')
     words=packet['source'][phase];rgb=bytearray()
     for pixel in range(packet['width']*packet['height']):
         if packet['bpp']==32:
@@ -100,7 +138,7 @@ def main():
     p.add_argument('--source-phase',choices=('before','after'),default='before',help='Source checkpoint relative to VI scanout')
     a=p.parse_args();d=decode(a.capture.read_bytes())
     if a.source_image:
-        if "source" not in d:p.error("VHW2 records chart hashes only")
+        if "source" not in d:p.error("This packet has no framebuffer snapshots")
         try:from PIL import Image
         except ImportError:p.error('Pillow is required for source-image export')
         Image.frombytes('RGB',(d['width'],d['height']),framebuffer_rgb(d,int(a.source_phase=='after'))).save(a.source_image,format='PNG')

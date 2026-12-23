@@ -139,7 +139,7 @@ static void vo_window(unsigned arg)
         semantic_check(&VO->log,0x430,pass,bad,0);
         if (pass) break;
         struct vo_scan scan = {VO->control, PhysicalAddr(frame)+4*WIN_PITCH*(VO->bpp/8),
-                               WIN_PITCH, (w.start<<16)|w.end, (w.offset<<16)|w.dx, 1024};
+                               WIN_PITCH, (w.start<<16)|w.end, (w.offset<<16)|w.dx, 1024,0};
         if (!vo_video(scan)) return;
         accu_vi_stop_scanout();
         vo_line(banks->stopped,NULL);

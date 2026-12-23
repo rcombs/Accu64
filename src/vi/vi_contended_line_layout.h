@@ -24,4 +24,12 @@
 #define VLC_CONTROL 68
 #define VLC_WINDOW 10000
 
+#ifndef __ASSEMBLER__
+struct vlc_clock {
+    uint32_t onset, iterations, loaded;
+    uint32_t edge158[2], edge160[2], open[3], finish, end, beam_end;
+    uint32_t completed, bad_load, ri_before, ri_after, control;
+};
+#endif
+
 #endif

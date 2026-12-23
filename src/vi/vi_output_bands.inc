@@ -106,7 +106,7 @@ static bool vo_chart_prime(unsigned arg)
     for (unsigned i = 0; i < 16; i++) vo_frame()[tail+i] = vo_tail(arg,i);
     dma_barrier();
     struct vo_scan scan = {wide ? 0x3303 : 0x3202, PhysicalAddr(vo_frame()+VO_PREFIX),
-                           160, 0x006c02ec, 256, 256};
+                           160, 0x006c02ec, 256, 256,0};
     if (!vo_prime_scan(scan)) return false;
     for (unsigned i = 0; i < 16; i++)
         semantic_check(&VO->log, 0x421, i, vo_frame()[tail+i], vo_tail(arg,i));
@@ -119,7 +119,7 @@ static bool vo_line_prime(unsigned arg, bool menu)
     const bool large = arg == BAND_ROW29;
     struct vo_scan scan = {menu ? 0x3202 : 0x3302, PhysicalAddr(p),
         menu || large ? 320 : 160, menu ? 0x006c02ec : 0x008002e0,
-        menu || large ? 512 : 256, large ? 128 : arg == BAND_ROW59 ? 256 : 0};
+        menu || large ? 512 : 256, large ? 128 : arg == BAND_ROW59 ? 256 : 0,0};
     /* Provide the full height, pitch and padding even for a repeated line. */
     for (unsigned i = 0; i < VO_WORDS - VO_PREFIX; i++)
         p[i] = menu ? vo_menu_word(arg) : vo_prime_word(arg,i);

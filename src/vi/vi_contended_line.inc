@@ -32,12 +32,6 @@ static const struct vlc_case vlc_cases[] = {
 };
 enum { VLC_CASES = sizeof vlc_cases / sizeof *vlc_cases, VLC_VISITS = 4 * VLC_CASES };
 
-struct vlc_clock {
-    uint32_t onset, iterations, loaded;
-    uint32_t edge158[2], edge160[2], open[3], finish, end, beam_end;
-    uint32_t completed, bad_load, ri_before, ri_after, control;
-};
-
 struct vlc_row {
     uint32_t visit, scenario, loaded, phase, flags, differences, first_slot, actual, expected;
     uint32_t registers[TEST_ADDR];

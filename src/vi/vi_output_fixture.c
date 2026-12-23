@@ -58,11 +58,11 @@ static struct vo_banks *vo_banks(void)
 }
 
 /* VI_CTRL and VI_TEST_ADDR/VI_STAGED_DATA, N64brew VI rev 5791.
- * Enter only with scanout stopped. All four lanes are required to
+ * Used while stopped or in the explicit vertical-blank variants. All four lanes are required to
  * define a complete group, including the final commit write. */
-static void vo_line(uint32_t *readback,const uint32_t *write)
+static void vo_transfer(uint32_t *readback,const uint32_t *write,uint32_t ctrl)
 {
-    vo_vi[0]=0x3880;
+    vo_vi[0]=ctrl;
     dma_barrier();
     if (write) for (unsigned i=0;i<128;i++) {
         vo_vi[14]=i;
@@ -74,8 +74,20 @@ static void vo_line(uint32_t *readback,const uint32_t *write)
         if (write) semantic_check(&VO->log,0x410,i,readback[i],write[i]);
     }
     vo_vi[14]=vo_banks()->address;
+    dma_barrier();
+}
+
+static void vo_line(uint32_t *readback,const uint32_t *write)
+{
+    vo_transfer(readback,write,0x3880);
     vo_vi[0]=0;
     dma_barrier();
+}
+
+static void vo_blank_line(uint32_t *readback,const uint32_t *write)
+{
+    /* Preserve the pixel type and sync while borrowing the port in V blank. */
+    vo_transfer(readback,write,VO->control|0x880);
 }
 
 static inline volatile uint32_t *vo_frame(void)
@@ -246,7 +258,7 @@ static bool vo_field(void)
     return false;
 }
 struct vo_scan {
-    uint32_t ctrl, origin, pitch, horizontal, dx, dy;
+    uint32_t ctrl, origin, pitch, horizontal, dx, dy, vertical;
 };
 
 /* The shared launcher crosses an empty field before opening the
@@ -254,7 +266,7 @@ struct vo_scan {
 static bool vo_start(struct vo_scan scan)
 {
     const uint32_t values[]={scan.ctrl,scan.origin,scan.pitch,1023,0,
-        0x03e52239,525,3093,0x0c150c15,scan.horizontal,0x002501ff,0x000e0204,scan.dx,scan.dy};
+        0x03e52239,525,3093,0x0c150c15,scan.horizontal,scan.vertical ? scan.vertical : 0x002501ff,0x000e0204,scan.dx,scan.dy};
     for (unsigned i=1;i<14;++i)
         if (i!=4 && i!=9 && i!=10) vo_vi[i]=values[i];
     const bool started=accu_vi_start_scanout(values[0],values[9],values[10]);
@@ -268,6 +280,15 @@ static bool vo_start(struct vo_scan scan)
     return true;
 }
 
+static void vo_ready(void)
+{
+    if (usb_getcart()!=CART_NONE) {
+        char ready[96];int bytes=snprintf(ready,sizeof ready,"ACCU64/1 VOSREADY %u %08x %08x %u\n",
+            (unsigned)VO->id,(unsigned)VO->parameter,(unsigned)VO->control,(unsigned)VO->fields_requested);
+        if (bytes>0 && (size_t)bytes<sizeof ready) usb_write(DATATYPE_TEXT,ready,bytes);
+    }
+}
+
 static bool vo_video(struct vo_scan scan)
 {
     if (!vo_start(scan)) return false;
@@ -277,11 +298,7 @@ static bool vo_video(struct vo_scan scan)
         if (!crossed) return false;
     }
     if (VO->fields_requested) {
-        if (usb_getcart()!=CART_NONE) {
-            char ready[96];int bytes=snprintf(ready,sizeof ready,"ACCU64/1 VOSREADY %u %08x %08x %u\n",
-                (unsigned)VO->id,(unsigned)VO->parameter,(unsigned)VO->control,(unsigned)VO->fields_requested);
-            if (bytes>0 && (size_t)bytes<sizeof ready) usb_write(DATATYPE_TEXT,ready,bytes);
-        }
+        vo_ready();
         for (unsigned i=0;i<VO->fields_requested;++i) {
             const bool crossed=vo_field();semantic_check(&VO->log,0x302,i,crossed,1);
             if (!crossed) return false;
@@ -294,17 +311,26 @@ static bool vo_video(struct vo_scan scan)
 }
 #include "vi_output_bands.inc"
 #include "vi_output_window.inc"
+#include "vi_output_banks.inc"
+#include "vi_output_pressure.inc"
+#include "vi_output_commit.inc"
+#include "vi_output_raster.inc"
 
 static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
 {
     if (get_tv_type()!=TV_NTSC) { accu_skip(r,ACCU_SKIP_TV_REGION);return; }
     const unsigned arg=accu_test_argument();
     const bool window=arg>=VO_WINDOW, retained=arg>=VO_VISUAL && !window;
-    const size_t bytes=window ? offsetof(struct vo_packet,window)+sizeof(struct vo_banks) :
-                       retained ? sizeof(struct vo_retained) : sizeof *VO;
+    unsigned magic=0x564f5331;
+    size_t bytes=sizeof *VO;
+    if (arg>=0xb00) { magic=0x564f5231; bytes=VR_BYTES; }
+    else if (arg>=0xa00) { magic=0x564f4331; bytes=VC_BYTES; }
+    else if (arg>=0x900) { magic=0x564f5031; bytes=VP_BYTES; }
+    else if (window) { magic=arg>=0x800 ? 0x564f4231 : 0x56485732; bytes=VP_OFFSET; }
+    else if (retained) { magic=0x56524231; bytes=sizeof(struct vo_retained); }
     memset(VO,0,bytes);
     semantic_reset(&VO->log,id);
-    VO->magic=window ? 0x56485732 : retained ? 0x56524231 : 0x564f5331;
+    VO->magic=magic;
     VO->version=1;VO->id=id;VO->parameter=arg;
     VO->width=VO_WIDTH;VO->height=VO_HEIGHT;VO->bpp=bpp;VO->aa=aa;
     VO->profile=window ? 0 : retained ? vo_band_gamma(arg) : arg&15;
@@ -323,14 +349,18 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
         VO->video_owned=2;
     }
     if (window) {
-        vo_window(arg);
+        if (arg>=0xb00) vr_run(arg);
+        else if (arg>=0xa00) vc_run(arg);
+        else if (arg>=0x900) vp_run(arg);
+        else if (arg>=0x800) vb_run(arg);
+        else vo_window(arg);
         goto finish;
     }
     if (retained && !vo_prepare_band(arg)) goto finish;
     if (!vo_render()) goto finish;
     vo_source(0,false);
     struct vo_scan scan={VO->control,PhysicalAddr(vo_frame()+VO_PREFIX),VO_WIDTH,
-                         retained && bpp==32 ? 0x003f02bf : 0x006c02ec,256,256};
+                         retained && bpp==32 ? 0x003f02bf : 0x006c02ec,256,256,0};
     if (!vo_video(scan)) goto finish;
     accu_vi_stop_scanout();
     if (retained) vo_check_band(arg);
@@ -359,6 +389,14 @@ finish:
 #define VO_HALF_PULSES {0x72d,0x731,1,"Pulse 512 W13-17"}
 
 static const struct accu_parameter_range vo_ranges[]={VO_COMMON};
+static const struct accu_parameter_range vo_pressure_ranges[]={
+    VO_COMMON,
+    {0x900,0x903,1,"16 reads at 3720"}, {0x904,0x907,1,"16 reads at 3840"},
+    {0x908,0x90b,1,"16 reads at 3960"}, {0x90c,0x90f,1,"320 reads dx512"},
+    {0x910,0x913,1,"320 reads dx896"}, {0x914,0x917,1,"16 reads H76"},
+    {0x918,0x91b,1,"16 reads early"}, {0x91c,0x91f,1,"16 reads late"},
+    {0x928,0x929,1,"3960 no port"}, {0x948,0x949,1,"3960 port reads"},
+};
 static const struct accu_parameter_range vo_half_ranges[]={VO_COMMON,VO_HALF_PULSES};
 static const struct accu_parameter_range vo_band_ranges[]={
     VO_OPTION(BAND_ORIGINAL,"Original guards"), VO_OPTION(BAND_CHANGED,"Changed guards"),
@@ -367,10 +405,22 @@ static const struct accu_parameter_range vo_band_ranges[]={
     VO_OPTION(BAND_ROW59,"Prime row 59"), VO_OPTION(BAND_ROW29,"Prime row 29"),
     VO_OPTION(BAND_MENU_RED,"Red menu"), VO_OPTION(BAND_MENU_GREEN,"Green menu"),
     VO_OPTION(BAND_ZERO_PAD,"Gamma zero pad"), VO_OPTION(BAND_COLOR_PAD,"Gamma red-green"),
-    VO_OPTION(BAND_GAMMA,"Gamma primed bars"), VO_COMMON
+    VO_OPTION(BAND_GAMMA,"Gamma primed bars"), VO_COMMON,
+    {0x820,0x823,1,"Slot 24 dark"},
+    {0x824,0x827,1,"Slot 24 light"},
+    {0xa00,0xa03,1,"Offer 3302"}, {0xa04,0xa07,1,"Offer 3b02"},
+    {0xa08,0xa0b,1,"Offer 3382"}, {0xa0c,0xa0f,1,"Offer 3b82"},
+    {0xa10,0xa13,1,"Bright slot sham"},
+    {0xa20,0xa2f,1,"Offer sweep 3382"}, {0xa30,0xa3f,1,"Offer sweep 3302"},
+    {0xa40,0xa4f,1,"Offer sweep 3b82"},
+    {0xb00,0xb0f,1,"Raster 3302"}, {0xb10,0xb1f,1,"Raster 3b02"},
+    {0xb20,0xb2f,1,"Raster 3382"}, {0xb30,0xb3f,1,"Raster 3b82"},
+    VO_OPTION(0xb40,"CPU moving bar"), VO_OPTION(0xb41,"Bar + port reads")
 };
 static const struct accu_parameter_range vo_sweep_ranges[]={
     VO_OPTION(BAND_STRIPES32,"Direct stripes 32"), VO_COMMON,
+    {0x800,0x807,1,"Bank one line"},
+    {0x808,0x80f,1,"Bank full height"},
     {0x303,0x318,1,"Pulse S320 W3-24"}, {0x323,0x338,1,"Pulse S321 W3-24"},
     {0x343,0x358,1,"Pulse S448 W3-24"}, {0x363,0x378,1,"Pulse S449 W3-24"},
     {0x70d,0x711,1,"Pulse 511 W13-17"}, VO_HALF_PULSES, {0x74d,0x751,1,"Pulse 513 W13-17"},
@@ -384,6 +434,7 @@ static const struct accu_parameter_range vo_sweep_ranges[]={
     static const struct accu_parameters name##_parameters={.ranges=options,.range_count=sizeof(options)/sizeof(options[0])}; \
     const struct accu_test_meta name={.parameters=&name##_parameters}
 VO_PARAMS(accu_vi_output_meta,vo_ranges);
+VO_PARAMS(accu_vi_pressure_meta,vo_pressure_ranges);
 VO_PARAMS(accu_vi_half_meta,vo_half_ranges);
 VO_PARAMS(accu_vi_band_meta,vo_band_ranges);
 VO_PARAMS(accu_vi_sweep_meta,vo_sweep_ranges);
@@ -395,7 +446,7 @@ ROW(vo32aa0,2704,32,0) ROW(vo32aa1,2705,32,1) ROW(vo32aa2,2706,32,2) ROW(vo32aa3
 ACCU_TEST_TABLE(accu_vi_output_tests)={
     ENTRY(2700,"vi.output-source.rgba16-aa0",vo16aa0,accu_vi_output_meta),ENTRY(2701,"vi.output-source.rgba16-aa1",vo16aa1,accu_vi_half_meta),
     ENTRY(2702,"vi.output-source.rgba16-aa2",vo16aa2,accu_vi_half_meta),ENTRY(2703,"vi.output-source.rgba16-aa3",vo16aa3,accu_vi_band_meta),
-    ENTRY(2704,"vi.output-source.rgba32-aa0",vo32aa0,accu_vi_output_meta),ENTRY(2705,"vi.output-source.rgba32-aa1",vo32aa1,accu_vi_output_meta),
+    ENTRY(2704,"vi.output-source.rgba32-aa0",vo32aa0,accu_vi_pressure_meta),ENTRY(2705,"vi.output-source.rgba32-aa1",vo32aa1,accu_vi_output_meta),
     ENTRY(2706,"vi.output-source.rgba32-aa2",vo32aa2,accu_vi_output_meta),ENTRY(2707,"vi.output-source.rgba32-aa3",vo32aa3,accu_vi_sweep_meta),{0},
 };
 #undef ENTRY
