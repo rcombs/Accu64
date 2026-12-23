@@ -7,7 +7,7 @@
     .set noreorder
     .set noat
     .balign 32
-    .globl pdf_posted_pair, pdf_first
+    .globl pdf_posted_pair, pdf_first, pdf_distance_first
 
     .macro pdf_tag kind, address, offset, selected=0
     .if \selected
@@ -30,7 +30,7 @@
     pdf_tag 0x05, PDF_DEMAND,   \offset+12
     .endm
 
-    .macro pdf_program name, spacing=0, turn=0
+    .macro pdf_program name, spacing=0, turn=0, distance=0
     .balign 32
     .globl \name\()_runner, \name\()_runner_end, \name\()_store_slots
     .globl \name\()_final, \name\()_destination_count, \name\()_open
@@ -187,15 +187,20 @@
     nop
     nop
     mfc0    $t2,$9
+    .if \distance
+    or      $t9,$zero,$zero
+    .endif
     .if \spacing
-    .space 4*\spacing,0
+    .space 4*(\spacing),0
     .endif
 \name\()_store_slots:
     nop
     nop
+    .if !\distance
     or      $t9,$zero,$zero
     nop
     nop
+    .endif
     .word   0x08000000 | (((PDF_FIRST+24) >> 2) & 0x03ffffff)
      addiu  $t9,$t9,1
 
@@ -208,6 +213,9 @@
     sw      $t5,PDF_COUNTS+12($s0)
     sw      $t6,PDF_COUNTS+16($s0)
     sw      $t7,PDF_COUNTS+20($s0)
+    .if \distance
+    sw      $a0,PDF_ENTRY_COUNT($s0)
+    .endif
     sw      $t4,PDF_SLOT($s0)
     sw      $t9,PDF_MARKER($s0)
     sw      $k0,PDF_PRIMES($s0)
@@ -263,6 +271,7 @@
     pdf_program pdf
     pdf_program pdf_gap, PDF_GAP_MAX
     pdf_program pdf_turn, 0, 1
+    pdf_program pdf_distance, PDF_DISTANCE_MAX-2, 0, 1
 
 pdf_first:
     .org pdf_first+24
@@ -271,6 +280,16 @@ pdf_first:
     .word   0x08000000 | ((PDF_FINAL >> 2) & 0x03ffffff)
      mfc0   $t3,$9
     .org pdf_first+64
+
+pdf_distance_first:
+    .org pdf_distance_first+24
+    /* Sample the first instruction before the cached SW. The follower
+       and destination observe the same PCs and retain their Count taps. */
+    mfc0    $a0,$9
+    sw      $t8,0($sp)
+    .word   0x08000000 | ((PDF_FINAL >> 2) & 0x03ffffff)
+     mfc0   $t3,$9
+    .org pdf_distance_first+64
 
 pdf_posted_pair:
     sw      $t8,0($a1)

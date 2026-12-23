@@ -3,6 +3,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
+#include "rdp/rdp_test.h"
 #include "refresh.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -19,16 +20,24 @@ enum {
     TURN_PAIR = PAIRS + 1, TURN_PRIMES = 3, TURN_BANKS = 2, TURN_ARMS = 2 * STATES,
     TURN_PLANS = TURN_BANKS * TURN_PRIMES, TURN_CELLS = TURN_PLANS * TURN_ARMS,
     TURN_DELAY = 6,
+    DISTANCE = 8, DISTANCE_REVERSE = 9, DISTANCE_VERSION = 5,
+    DISTANCE_CELLS = 2 * PAIRS,
     EMPTY = 0x03ff0000, SHORT_H = 2047, ENABLE = 1u << 17, BANK = 1u << 16,
     TAGS = 4, BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16,
     BAD_COHORT = 32,
 };
 static const uint8_t gaps[] = {0, 4, 8, 12, 16, 24, 32};
+static const uint8_t distances[] = {2, 3, 5, 9, 13, 17, 21, 25, 33, PDF_DISTANCE_MAX};
+static const uint8_t dirty_distances[] = {2, 5, PDF_DISTANCE_MAX};
 enum {
     GAP_COUNT = sizeof gaps / sizeof *gaps,
     GAP_PLANS = 1 + 2 * GAP_COUNT,
     GAP_CELLS = STATES * GAP_PLANS,
-    MAX_ROWS = VISITS * LEADS * FULL_PHASES * GAP_CELLS,
+    DISTANCE_COUNT = sizeof distances / sizeof *distances,
+    DISTANCE_COHORT = FULL_PHASES * DISTANCE_CELLS,
+    DISTANCE_HIT_ROWS = LEADS * DISTANCE_COUNT * DISTANCE_COHORT,
+    DISTANCE_ROWS = DISTANCE_HIT_ROWS + (sizeof dirty_distances / sizeof *dirty_distances) * DISTANCE_COHORT,
+    MAX_ROWS = VISITS * DISTANCE_ROWS,
 };
 
 struct trace {
@@ -48,9 +57,11 @@ struct packet {
     uint32_t gap_open, gap_slots;
     uint32_t turn_open, turn_slots, turn_far, turn_far_prime, turn_row_prime;
     struct row rows[MAX_ROWS];
+    uint32_t entry_count[MAX_ROWS];
 };
 
 #define LIVE (*(struct trace *)(uintptr_t)PDF_LIVE)
+#define LIVE_ENTRY (*(uint32_t *)(uintptr_t)(PDF_LIVE + PDF_ENTRY_COUNT))
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 #define PHYS(address) ((address) & 0x1fffffffu)
 
@@ -58,7 +69,12 @@ _Static_assert(sizeof(struct trace) == PDF_LIVE_BYTES && offsetof(struct trace, 
                offsetof(struct trace, post) == PDF_POST_TAGS && offsetof(struct trace, done) == PDF_DONE &&
                sizeof(struct row) == 152 && offsetof(struct packet, rows) == 144 &&
                sizeof(struct packet) <= ACCU_probe_packet_BYTES, "PDF1 trace and packet ABI");
+_Static_assert(MAX_ROWS >= VISITS * LEADS * FULL_PHASES * GAP_CELLS &&
+               MAX_ROWS >= VISITS * LEADS * FULL_PHASES * TURN_CELLS &&
+               MAX_ROWS >= VISITS * FULL_PHASES * 2 * TURN_CELLS,
+               "PDF1 original profiles fit the packet");
 _Static_assert(PDF_CODE >= ACCU_SCRATCH_BASE && PDF_CODE + PDF_LIMIT <= PDF_LIVE &&
+               PDF_LIVE + PDF_ENTRY_COUNT + sizeof(uint32_t) <= ACCU_SCRATCH_BASE + ACCU_probe_packet_OFFSET &&
                PDF_FIRST >= ACCU_SCRATCH_BASE && PDF_FIRST + 64 <= PDF_DEMAND - 16 &&
                PDF_FINAL + 32 < ACCU_SCRATCH_BASE + ACCU_SCRATCH_BYTES &&
                PDF_VICTIM + 32 < ACCU_SCRATCH_BASE + ACCU_SCRATCH_BYTES &&
@@ -89,6 +105,8 @@ extern const uint32_t pdf_runner[], pdf_runner_end[], pdf_store_slots[], pdf_pos
 extern const uint32_t pdf_first[], pdf_final[], pdf_destination_count[];
 extern const uint32_t pdf_gap_runner[], pdf_gap_runner_end[], pdf_gap_open[], pdf_gap_store_slots[], pdf_gap_final[];
 extern const uint32_t pdf_turn_runner[], pdf_turn_runner_end[], pdf_turn_open[], pdf_turn_store_slots[], pdf_turn_final[];
+extern const uint32_t pdf_distance_runner[], pdf_distance_runner_end[], pdf_distance_open[];
+extern const uint32_t pdf_distance_store_slots[], pdf_distance_first[], pdf_distance_final[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const refresh = (void *)0xa4700010u;
 static const unsigned anchors[LEADS] = {384, 1024};
@@ -136,7 +154,8 @@ static bool slots_valid(const struct row *r)
 {
     const struct trace *s = &r->trace;
     const uint32_t victim = r->state == DIRTY ? PDF_DIRTY : seed(PDF_VICTIM);
-    bool valid = s->done == 1 && s->marker == 7 &&
+    const unsigned marker = PACKET.version == DISTANCE_VERSION ? 5 : 7;
+    bool valid = s->done == 1 && s->marker == marker &&
                  s->old[0] == seed(PDF_DEMAND) && s->old[1] == victim;
     const bool first_post = r->posted && (!gap_row(r) || r->posted == 2);
     if (r->pair == TURN_PAIR) {
@@ -223,7 +242,13 @@ static void capture(struct accu_result *result)
     (void)result;
     struct packet *const p = &PACKET;
     p->elapsed = TICKS_READ() - p->elapsed;
-    accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->count * sizeof p->rows[0]);
+    size_t size = offsetof(struct packet, rows) + p->count * sizeof p->rows[0];
+    if (p->version == DISTANCE_VERSION) {
+        const size_t stamps = p->count * sizeof p->entry_count[0];
+        memmove((uint8_t *)p + size, p->entry_count, stamps);
+        size += stamps;
+    }
+    accu_probe_capture(ID, p, size);
 }
 
 static void measure(struct row *r)
@@ -298,6 +323,93 @@ static void measure_gap(struct row *r, unsigned visit, unsigned lead, unsigned p
         window[first] = pdf_posted_pair[0];
     accu_install_code((void *)(uintptr_t)(PACKET.gap_slots - 4 * PDF_GAP_MAX), window, sizeof window);
     measure(r);
+}
+
+static void measure_distance(struct row *r, unsigned visit, unsigned cell)
+{
+    const bool dirty = cell >= DISTANCE_HIT_ROWS;
+    if (dirty)
+        cell -= DISTANCE_HIT_ROWS;
+    const unsigned index = cell / DISTANCE_COHORT;
+    const unsigned distance = dirty ? dirty_distances[index] : distances[index % DISTANCE_COUNT];
+    *r = (struct row){.visit = visit, .lead = anchors[dirty ? 0 : index / DISTANCE_COUNT],
+                      .phase = cell / DISTANCE_CELLS % FULL_PHASES, .pair = cell % PAIRS,
+                      .state = dirty ? DIRTY : HIT, .final_cold = dirty, .gap = distance,
+                      .posted = cell / PAIRS % 2};
+    uint32_t window[PDF_DISTANCE_MAX] = {0};
+    /* The original spacing has five hot instructions. At distance two,
+       only the redirect and its delay slot follow the second SW. The
+       fixed image executes identical slot PCs with or without stores. */
+    if (r->posted)
+        memcpy(window + PDF_DISTANCE_MAX - distance, pdf_posted_pair, sizeof nop_pair);
+    accu_install_code((void *)(uintptr_t)(PACKET.slots - 4 * (PDF_DISTANCE_MAX - 2)), window, sizeof window);
+    LIVE_ENTRY = 0;
+    measure(r);
+    const uint32_t entry = LIVE_ENTRY;
+    PACKET.entry_count[r - PACKET.rows] = entry;
+    if (!(r->flags & BAD_ANCHOR) &&
+        entry - r->trace.counts[2] >= r->trace.slot - r->trace.counts[2])
+        r->flags |= BAD_COUNT;
+}
+
+static unsigned distance_hit_cycles(const struct row *r)
+{
+    if (!r->pair)
+        return 75;
+
+    /* The cold-entry states differ by 43 clocks. The posted path falls
+       by one clock per added hot slot until it reaches the NOP floor.
+       The DPC origin identifies the phase of the three-clock variation. */
+    const unsigned residue = r->phase % 3;
+    unsigned cycles = 125 + (residue != 2);
+    if (r->posted) {
+        const unsigned posted = 153 - r->gap + (residue != (r->gap + 1) % 3);
+        if (cycles < posted)
+            cycles = posted;
+    }
+    return cycles + (r->pair == 1 ? 43 : 0);
+}
+
+static unsigned distance_dirty_cycles(const struct row *r)
+{
+    const unsigned residue = r->phase % 3;
+    const bool near_post = r->posted && r->gap != PDF_DISTANCE_MAX;
+    /* At the selected dirty spacings the first checkpoint uses the
+       hit case. The dirty allocation and final miss contribute here. */
+    if (!r->pair)
+        return 119 + (residue == 2) + (near_post ? 26 - r->gap : 0);
+    if (r->pair == 1)
+        return 119 + (residue != (near_post ? 1 : 0));
+    return 119;
+}
+
+static void score_distance(struct accu_result *result, struct packet *p)
+{
+    for (unsigned base = 0; base < p->count; base += DISTANCE_CELLS) {
+        uint32_t youngest = 0, oldest = UINT32_MAX;
+        for (unsigned i = 0; i < DISTANCE_CELLS; ++i) {
+            const struct row *const r = &p->rows[base + i];
+            const struct trace *const t = &r->trace;
+            const uint32_t lo = t->counts[2] - t->edge[1], hi = t->counts[2] - t->edge[0];
+            youngest = lo > youngest ? lo : youngest;
+            oldest = hi < oldest ? hi : oldest;
+
+            const unsigned hit = distance_hit_cycles(r);
+            const unsigned cycles = hit + (r->state == DIRTY ? distance_dirty_cycles(r) : 0);
+            /* Five CPU instructions separate the entry and destination
+               Count reads on the hit path. Project the entry onto the
+               observed Count half before scoring its lower endpoint. */
+            const unsigned entry = hit - 5;
+            const unsigned expected = entry - ((r->phase + entry) & 1);
+            const unsigned half = t->counts[1] - t->counts[0] - 1;
+            const unsigned measured = 2 * (p->entry_count[base + i] - t->counts[2]) - half;
+            accu_timing_check(result, measured, expected, expected);
+            accu_timing_check(result, r->cycles, cycles, cycles);
+            accu_timing_check(result, t->counts[3] - t->slot, 1, 1);
+        }
+        if (youngest > oldest)
+            p->flags |= BAD_COHORT;
+    }
 }
 
 /* Recover the same four cases from either issue order. Each BANK transition lies
@@ -487,7 +599,8 @@ static void test(struct accu_result *result)
 
     const unsigned argument = accu_test_argument();
     const bool compact = argument == 0;
-    const bool turn = argument >= 5;
+    const bool turn = argument >= 5 && argument <= 7;
+    const bool distance = argument >= DISTANCE;
     const bool delayed = argument == 7;
     const unsigned legacy_cells = argument >= 3 ? 0 :
                                   CELLS * (compact ? COMPACT_PHASES : LEADS * FULL_PHASES);
@@ -502,10 +615,10 @@ static void test(struct accu_result *result)
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
-    p->version = 4;
+    p->version = distance ? DISTANCE_VERSION : 4;
     p->argument = argument;
     p->stride = sizeof(struct row);
-    p->expected = gap_end + VISITS * turn_cells;
+    p->expected = distance ? MAX_ROWS : gap_end + VISITS * turn_cells;
     p->runner = PDF_CODE;
     p->slots = PDF_CODE + ((uintptr_t)pdf_store_slots - (uintptr_t)pdf_runner);
     p->first = PDF_FIRST + 24;
@@ -552,12 +665,20 @@ static void test(struct accu_result *result)
     const size_t bytes = (uintptr_t)pdf_runner_end - (uintptr_t)pdf_runner;
     const size_t gap_bytes = (uintptr_t)pdf_gap_runner_end - (uintptr_t)pdf_gap_runner;
     const size_t turn_bytes = (uintptr_t)pdf_turn_runner_end - (uintptr_t)pdf_turn_runner;
-    if (bytes > PDF_LIMIT || gap_bytes > PDF_LIMIT || turn_bytes > PDF_LIMIT || p->control ||
+    const size_t distance_bytes = (uintptr_t)pdf_distance_runner_end - (uintptr_t)pdf_distance_runner;
+    if (bytes > PDF_LIMIT || gap_bytes > PDF_LIMIT || turn_bytes > PDF_LIMIT || distance_bytes > PDF_LIMIT || p->control ||
         p->hstart || p->vstart != EMPTY || p->hsync != SHORT_H) {
         p->flags = BAD_SETUP;
         goto done;
     }
-    accu_install_code((void *)PDF_FIRST, pdf_first, 64);
+    /* Use the DPC response to select a CPU/RCP origin before the copied
+       image, stack line and primer rows are touched. The worker acquires
+       its own rising BANK bracket after warming and checking tags. */
+    if (distance && !accu_rdp_entry_phase(&p->origin)) {
+        p->flags = BAD_SETUP;
+        goto done;
+    }
+    accu_install_code((void *)PDF_FIRST, distance ? pdf_distance_first : pdf_first, 64);
     for (unsigned i = 0; i < 3; ++i) {
         data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)primes[i]), 4);
         *uncached_word(primes[i]) = seed(primes[i]);
@@ -612,16 +733,39 @@ static void test(struct accu_result *result)
             }
         }
     }
+    if (distance) {
+        accu_install_code((void *)PDF_CODE, pdf_distance_runner, distance_bytes);
+        accu_install_code((void *)PDF_FINAL, pdf_distance_final, 32);
+        p->slots = PDF_CODE + ((uintptr_t)pdf_distance_store_slots - (uintptr_t)pdf_distance_runner);
+        p->gap_open = PDF_CODE + ((uintptr_t)pdf_distance_open - (uintptr_t)pdf_distance_runner);
+        p->gap_slots = p->slots;
+        for (unsigned pass = 0; pass < VISITS; ++pass) {
+            const unsigned visit = pass ^ (argument == DISTANCE_REVERSE);
+            for (unsigned i = 0; i < DISTANCE_ROWS; ++i) {
+                const unsigned cell = visit ? DISTANCE_ROWS - 1 - i : i;
+                struct row *const r = &p->rows[p->count++];
+                measure_distance(r, visit, cell);
+                p->flags |= r->flags;
+                if (r->flags & BAD_ANCHOR)
+                    goto done;
+            }
+        }
+    }
 done:
     p->final_ri = *refresh;
 
     if (((p->initial_ri ^ p->final_ri) & ~BANK) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
+    if (distance && p->count != p->expected)
+        p->flags |= BAD_COUNT;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         score(result, p, legacy_count);
         score_gaps(result, p, legacy_count, gap_end);
-        score_turn(result, p, gap_end, turn_cohort);
+        if (turn_cells)
+            score_turn(result, p, gap_end, turn_cohort);
+        if (distance)
+            score_distance(result, p);
     }
     if (p->flags)
         accu_exact(result, p->flags, 0);
@@ -635,6 +779,8 @@ static const struct accu_parameter_range ranges[] = {
     {5, 5, 1, "Victim row prime and final fetch region"},
     {6, 6, 1, "Victim row prime and final fetch region, reverse first"},
     {7, 7, 1, "Victim row prime with zero or six follower ALU slots"},
+    {DISTANCE, DISTANCE, 1, "Posted pair to first fetch distance"},
+    {DISTANCE_REVERSE, DISTANCE_REVERSE, 1, "Posted pair to first fetch distance, reverse first"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2519 = {.parameters = &parameters};

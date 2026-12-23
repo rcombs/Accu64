@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode PDF1 and compare the posted/demand and dirty/redirect interactions."""
+"""Decode PDF1 and compare its posted-store and dirty-refill timing."""
 
 import argparse
 from hashlib import sha256
@@ -13,9 +13,12 @@ ROW = Struct(">37I")
 GAP_PCS = Struct(">2I")
 GAP_ROW = Struct(">38I")
 TURN_PCS = Struct(">5I")
+ENTRY = Struct(">I")
 PAIR = ("warm", "cold", "warm_follower")
 STATES = ("hit", "dirty", "clean")
 GAPS = (0, 4, 8, 12, 16, 24, 32)
+DISTANCES = (2, 3, 5, 9, 13, 17, 21, 25, 33, 66)
+DIRTY_DISTANCES = (2, 5, 66)
 U32 = 0xffffffff
 
 
@@ -29,8 +32,9 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, runner, slots, first, follower,
      destination, stamp, demand, victim, sink, prime_post, prime_first, prime_final, initial_ri,
      final_ri, control, hstart, vstart, hsync, vsync, leap, origin, ticks) = HEADER.unpack_from(raw)
-    if magic != 0x50444631 or version not in (1, 2, 3, 4) or stride != (GAP_ROW if version >= 3 else ROW).size:
+    if magic != 0x50444631 or version not in (1, 2, 3, 4, 5) or stride != (GAP_ROW if version >= 3 else ROW).size:
         raise ValueError("Invalid PDF1 header")
+    distance = version == 5
     phases = range(6) if argument and version >= 2 else (0, 3)
     leads = (384, 1024) if argument not in (0, 7) else (384,)
     expected_legacy = 2 * len(leads) * len(phases) * 24 if argument in (0, 1, 2) else 0
@@ -42,38 +46,58 @@ def decode(raw):
         if len(raw) < offset + GAP_PCS.size:
             raise ValueError("Truncated PDF1 gap PCs")
         gap_open, gap_slots = GAP_PCS.unpack_from(raw, offset)
-        pcs.update(gap_open=gap_open, gap_slots=gap_slots, gap_jump=gap_slots + 20,
-                   demand_sw=first + 4, redirect_count=follower + 4)
+        pcs.update(demand_sw=first + 4, redirect_count=follower + 4)
+        if distance:
+            pcs.update(distance_open=gap_open, distance_slots=gap_slots, distance_jump=slots + 8)
+        else:
+            pcs.update(gap_open=gap_open, gap_slots=gap_slots, gap_jump=gap_slots + 20)
         offset += GAP_PCS.size
         if argument in (0, 3, 4):
             expected_gap = 2 * len(leads) * 6 * len(STATES) * (1 + 2 * len(GAPS))
-    if version == 4:
+    if version >= 4:
         if len(raw) < offset + TURN_PCS.size:
             raise ValueError("Truncated PDF1 turn PCs")
         turn_open, turn_slots, far, far_prime, row_prime = TURN_PCS.unpack_from(raw, offset)
         offset += TURN_PCS.size
-        pcs.update(turn_open=turn_open, turn_slots=turn_slots, turn_jump=turn_slots + 20,
-                   turn_far=far, turn_far_stamp=far + 4)
+        if not distance:
+            pcs.update(turn_open=turn_open, turn_slots=turn_slots, turn_jump=turn_slots + 20,
+                       turn_far=far, turn_far_stamp=far + 4)
         if argument in (0, 5, 6, 7):
             expected_turn = 2 * len(leads) * len(phases) * 2 * 3 * 2 * len(STATES) * (2 if argument == 7 else 1)
-    if argument not in range(3 if version < 3 else 5 if version == 3 else 8) or expected != (
-        expected_legacy + expected_gap + expected_turn
-    ):
+    if distance:
+        plans = ([(lead, gap, 0) for lead in leads for gap in DISTANCES] +
+                 [(leads[0], gap, 1) for gap in DIRTY_DISTANCES])
+        forward = [(lead, phase, pair, dirty, dirty, posted, gap)
+                   for lead, gap, dirty in plans for phase in phases
+                   for posted in (0, 1) for pair in range(len(PAIR))]
+        order = (1, 0) if argument == 9 else (0, 1)
+        schedule = [(visit, *cell) for visit in order for cell in (forward[::-1] if visit else forward)]
+        valid = argument in (8, 9) and expected == len(schedule)
+    else:
+        valid = (argument in range(3 if version < 3 else 5 if version == 3 else 8)
+                 and expected == expected_legacy + expected_gap + expected_turn)
+    if not valid:
         raise ValueError("Invalid PDF1 selection")
-    if count > expected or len(raw) != offset + count * stride:
+    rows_end = offset + count * stride
+    if count > expected or len(raw) != rows_end + (count * ENTRY.size if distance else 0):
         raise ValueError("Invalid PDF1 packet size")
     rows = []
     keys = set()
     row_format = GAP_ROW if version >= 3 else ROW
-    for index, words in enumerate(row_format.iter_unpack(raw[offset:])):
+    for index, words in enumerate(row_format.iter_unpack(raw[offset:rows_end])):
         (visit, lead, phase, pair, cold, state, posted, failed, cycles, ri_before, start,
          *fields) = words[:37]
         sweep = expected_legacy <= index < expected_legacy + expected_gap
-        turn = index >= expected_legacy + expected_gap
+        turn = not distance and index >= expected_legacy + expected_gap
         detail = words[37] if version >= 3 else 0
         if visit > 1 or lead not in leads:
             raise ValueError("Invalid PDF1 visit metadata")
-        if sweep:
+        if distance:
+            if (visit, lead, phase, pair, cold, state, posted, detail) != schedule[index]:
+                raise ValueError("Invalid PDF1 first-fetch distance arm")
+            posts = 2 * posted
+            kind = PAIR[pair]
+        elif sweep:
             if (phase >= 6 or pair != len(PAIR) or cold or state >= len(STATES) or posted > 2
                     or detail not in GAPS or (not posted and detail)):
                 raise ValueError("Invalid PDF1 gap arm")
@@ -113,6 +137,13 @@ def decode(raw):
         if sweep:
             last = gap_slots + 4 - 4 * detail
             row.update(gap=detail, store_pcs=list(range(last - 4 * (posts - 1), last + 1, 4)) if posts else [])
+        if distance:
+            entry, = ENTRY.unpack_from(raw, rows_end + index * ENTRY.size)
+            entry_cpu = 2 * elapsed(counts[2], entry) - half if done else None
+            last = slots + 4 - 4 * (detail - 2)
+            row.update(distance=detail, entry_count=entry,
+                       entry_cpu=[entry_cpu, entry_cpu + 1] if done else None,
+                       store_pcs=[last - 4, last] if posts else [])
         if turn:
             delayed, placement = divmod(detail, 6)
             remote, prime = divmod(placement, 3)
@@ -153,6 +184,8 @@ def compare(kind, stratum, rows):
 
 
 def contrasts(report):
+    if report["version"] == 5:
+        return
     cohorts = {}
     for r in report["rows"]:
         if r["flags"] or r["pair"] not in PAIR:
@@ -219,6 +252,33 @@ def turn_contrasts(report):
 
 
 
+def distance_contrasts(report):
+    cohorts = {}
+    for row in report["rows"]:
+        if "distance" not in row or row["flags"]:
+            continue
+        key = row["visit"], row["lead"], row["phase"], row["distance"], row["dirty"]
+        cohorts.setdefault(key, {})[row["pair"], row["posted"]] = row
+    for (visit, lead, phase, distance, dirty), cohort in sorted(cohorts.items()):
+        for pair in ("cold", "warm_follower"):
+            keys = [("warm", 0), ("warm", 2), (pair, 0), (pair, 2)]
+            if any(key not in cohort for key in keys):
+                continue
+            arms = [cohort[key] for key in keys]
+            strata = dict(visit=visit, lead=lead, phase=phase, distance=distance, dirty=dirty, pair=pair)
+            item = compare("posted_fetch_distance", strata, arms)
+            checkpoints = [row["entry_cpu"] for row in arms]
+            if all(window is not None for window in checkpoints):
+                def difference(a, b):
+                    return [b[0] - a[1], b[1] - a[0]]
+
+                warm = difference(*checkpoints[:2])
+                cold = difference(*checkpoints[2:])
+                item["entry_cpu"] = dict(absolute=checkpoints, first=warm, second=cold,
+                                         interaction=difference(warm, cold))
+            yield item
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -226,7 +286,8 @@ def main():
     args = parser.parse_args()
     try:
         report = decode(args.packet.read_bytes())
-        report["contrasts"] = list(contrasts(report)) + list(gap_contrasts(report)) + list(turn_contrasts(report))
+        report["contrasts"] = (list(contrasts(report)) + list(gap_contrasts(report)) +
+                               list(turn_contrasts(report)) + list(distance_contrasts(report)))
         if args.check:
             check(report)
     except (OSError, ValueError) as error:

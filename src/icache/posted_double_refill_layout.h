@@ -27,6 +27,7 @@
 #define PDF_TURN_VICTIM_ROW 64
 #define PDF_TURN_WRITE  128
 #define PDF_GAP_MAX     32
+#define PDF_DISTANCE_MAX 66
 
 #define PDF_ORIGIN       0
 #define PDF_COUNTS       4
@@ -41,5 +42,6 @@
 #define PDF_BACKING      96
 #define PDF_DONE        104
 #define PDF_LIVE_BYTES  108
+#define PDF_ENTRY_COUNT PDF_LIVE_BYTES
 
 #endif
