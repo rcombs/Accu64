@@ -3857,6 +3857,58 @@ all 1,318 rows with zero changed outcomes, failures or unexpected
 skips. The original #1156 and #1157 timing verdicts passed both
 batches, including the independent #1157 raw timing decoder.
 
+## PPL1 paired color and depth publication
+
+Two independent direct NTSC SummerCart64 cold boots passed all 984
+visits each in reciprocal order. IPL3 listed devices 00, 02, 04 and 06.
+The #1683 scope ROM SHA-256 digests are
+`77080b1f38a4c0917041e80d5f89993f7d9630119838991a643472cab954aa5d`
+and `f903ece5035e9ab1cf771580493f228d528699eff03a645af63626f0c6a4df90`.
+All 984 reciprocal pairs shared parked VI, intersecting RI-to-END
+intervals and intersecting observation intervals. RI-to-END brackets
+spanned +98 to +134 CP0 Count. The command range was
+`0x270000–0x2700c0` and both planes used the halfword load at
+`0x801a60f4`.
+
+Dry reads saw color `2223` and stored Z `fffc`. Drained reads saw
+color `07c1` and stored Z `2000`. The Z-update-off control painted
+`07c1` and retained stored Z `fffc`. Every settled control took
+21 Count between its read timestamps at all watched addresses and
+placements. This bracket includes the fixed timestamp scaffold.
+Active reads can have different service latency while the RDP draws.
+
+Each crossing is bounded by the opening of the last old read and the
+closing of the first new read. The table subtracts the color interval
+from the Z interval and gives the envelope across both boots. A
+positive value means Z was visible later. Each result admits zero.
+
+| Image placement | (16,18) | (32,18) | (16,19) |
+| --- | ---: | ---: | ---: |
+| Original, same device | −23…+44 | −16…+45 | −19…+48 |
+| Color moved, split devices | −20…+37 | −20…+39 | −21…+40 |
+| Depth moved, split devices | −20…+37 | −20…+40 | −21…+41 |
+| Both moved, same device | −23…+44 | −17…+45 | −20…+48 |
+
+Each boot captured 16 matched new-color/old-Z pairs and zero
+old-color/new-Z pairs. For example, at (16,18) on the original
+placement the +576 programmed age captured new color at
++580…603 Count and old Z at +580…608 Count. The measurements are
+independent reads and their apertures overlap. They leave the
+publication order unresolved. The raw comparisons retain the last
+old and first new brackets for both planes at every point.
+
+CURRENT reached END by the first +64 programmed age in every
+placement. MI.DP was first sampled high at +2560 in the two
+split-device arms and +3328 in the two same-device arms. Those
+terminal samples are independent of the interior reads. The original
+placement differed in raw STATUS bit `0x08` at ages 2688 and 3200
+across the two boots. The settled surfaces, terminal checks and
+sampled pixel results agreed.
+
+The warm compact #1683 run passed 12 visits. The MCP1 #1156:09
+holdout passed 128 visits on the same ROM. The repaired OVL1 #1682
+compact and forward paths passed 14 and 951 visits, respectively.
+
 ## TPR1 fill primer after a tapered draw
 
 The [TPR1 scope](../rdp.md#tpr1-fill-primer-after-a-tapered-draw)
