@@ -5,7 +5,7 @@
     .set noat
     .section .rodata.hit_writeback_prior_page,"a",@progbits
     .balign 32
-    .globl hwp_image,hwp_end
+    .globl hwp_image,hwp_end,hwp_sync,hwp_gap,hwp_read,hwp_load
 
     .macro probe slot, base
     cache   0x19,\slot*HWP_STEP(\base)
@@ -112,15 +112,19 @@ hwp_image:
     .endr
 
     mfc0    $t7,$9
+hwp_sync:
     sync
     mfc0    $t8,$9
+hwp_gap:
     beqz    $s5,.Lread
      nop
     .rept HWP_GAP_SLOTS
     addu    $a0,$a0,$zero
     .endr
 .Lread:
+hwp_read:
     mfc0    $t9,$9
+hwp_load:
     lw      $v0,0($s6)
     or      $v0,$v0,$zero
     mfc0    $v1,$9

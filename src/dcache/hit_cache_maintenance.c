@@ -280,6 +280,7 @@ static void capture(struct accu_result *result)
 
 #include "hit_writeback_prior_page.inc"
 #include "hit_writeback_fetch.inc"
+#include "hit_writeback_mi.inc"
 
 static void run(struct accu_result *result)
 {
@@ -362,5 +363,7 @@ ACCU_TEST_TABLE(accu_hit_cache_maintenance_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_hcm_meta},
     {HWF_ID, "cpu.hit-writeback-sequential-refill (CPU clocks)", hwf_compact,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {MWB_ID, "cpu.mi-after-writeback (Count)", mwb_run,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_mwb_meta},
     {0},
 };
