@@ -377,6 +377,8 @@ static __attribute__((always_inline)) inline void run_range_impl(
         unsigned i = order ? order[position] : position;
         unsigned id = rows[i].test->id;
         const struct accu_test *test = rows[i].test;
+        /* Extend Count across batches longer than its 91.6 s wrap period. */
+        (void)get_ticks();
         accu_probe_begin();
         accu_trace_work_begin();
         if (test->meta && test->meta->begin) test->meta->begin(id);
@@ -1202,6 +1204,17 @@ static __attribute__((noinline)) void draw_numeric_field(surface_t *screen, cons
     draw_field(screen, style, y, label, text);
 }
 
+static void draw_milli_field(surface_t *screen, const struct screen_style *style,
+                             int y, const char *label, uint32_t word)
+{
+    const bool negative = (int32_t)word < 0;
+    const uint32_t magnitude = negative ? 0u - word : word;
+    char text[32];
+    snprintf(text, sizeof text, "%c%" PRIu32 ".%03" PRIu32,
+             negative ? '-' : '+', magnitude / 1000, magnitude % 1000);
+    draw_field(screen, style, y, label, text);
+}
+
 static uint32_t result_color(const struct screen_style *style, const struct accu_result *result)
 {
     bool differs = result->kind == ACCU_DIFFERENT || result->kind == ACCU_FAULT ||
@@ -1310,7 +1323,11 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
     if (r->kind == ACCU_OBSERVED && value_view) {
         if (value_view->format == ACCU_DETAIL_DECIMAL)
             draw_numeric_field(screen, style, 73, value_view->label, "%" PRId64, r->value);
-        else {
+        else if (value_view->format == ACCU_DETAIL_SIGNED_MILLI) {
+            draw_milli_field(screen, style, 73, value_view->label, r->value);
+            draw_milli_field(screen, style, 89, "Lower", r->lower);
+            draw_milli_field(screen, style, 105, "Upper", r->upper);
+        } else {
             const uint8_t bytes[] = {r->value >> 24, r->value >> 16, r->value >> 8, r->value};
             const bool character = value_view->format == ACCU_DETAIL_HEX_CHAR;
             char label[sizeof bytes + 1];
@@ -2378,6 +2395,7 @@ static bool startup_countdown(void)
     flush_text(&chunk);
 
     for (;;) {
+        (void)get_ticks(); /* The startup menu can stay open across Count wraps. */
         unsigned long header = usb_available ? poll_usb() : 0;
         if (header && !startup_progress_command(header))
             return false;
@@ -2737,7 +2755,7 @@ int main(void)
 
             }
         }
-        uint32_t now = TICKS_READ();
+        uint32_t now = (uint32_t)get_ticks();
         const uint32_t page_ticks = show_summary ? TICKS_FROM_MS(SUMMARY_MS) :
                                     results_view == EXPORT_HUE ? hue_page_ticks : TICKS_FROM_MS(PAGE_MS);
         /* Brief VI stops between trace tests can make video capture lose lock. */

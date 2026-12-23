@@ -33,7 +33,7 @@ struct accu_test_service {
     void (*after_usb_init)(void);
 };
 
-enum accu_detail_format { ACCU_DETAIL_DECIMAL, ACCU_DETAIL_HEX_TEXT, ACCU_DETAIL_HEX_CHAR };
+enum accu_detail_format { ACCU_DETAIL_DECIMAL, ACCU_DETAIL_HEX_TEXT, ACCU_DETAIL_HEX_CHAR, ACCU_DETAIL_SIGNED_MILLI };
 struct accu_detail { const char *label; enum accu_detail_format format; };
 
 /* Ordering overrides name an object and/or section prefix. A rule with
