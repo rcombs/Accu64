@@ -2,7 +2,7 @@ enum {
     MDS_MAGIC = 0x4d445331, /* MDS1 */
     MDS_MAX_GAP = 6, MDS_BLANK_PAIRS = MDS_MAX_GAP + 1, MDS_PAIRS = MDS_BLANK_PAIRS + 2,
     MDS_CELLS = MDS_PAIRS * 2, MDS_VISITS = MAX_REPEATS * MDS_CELLS,
-    MDS_CLOCK = 1 << 14,
+    MDS_CLOCK = 1 << 14, MDS_LOAD_CONTRAST = 1 << 15, MDS_CURSOR_CONTRAST = 1 << 16,
 };
 
 struct mds_row {
@@ -75,6 +75,33 @@ static bool mds_matched(const struct mds_row *a, const struct mds_row *b, unsign
            y->lo - b->trial.release_hi <= x->hi - a->trial.release_lo;
 }
 
+static unsigned mds_blank_contrast(const struct mds_row *reference, const struct mds_row *live)
+{
+    const unsigned point = MAX_CONTRAST_POINT;
+    if (!mds_matched(reference, live, point))
+        return MAX_PHASE_CONTRAST;
+
+    const struct max_edge *const base = &reference->trial.points[point], *const run = &live->trial.points[point];
+    const int loads = (int)run->loads - (int)base->loads;
+    /* For independent reads, the entire difference interval runs
+       from new-first minus old-last to new-last minus old-first. */
+    const int first = run->first - base->last, last = run->last - base->first;
+    const bool step = live->gap == 1;
+    unsigned flags = 0;
+    if (!accu_timing_in_range(loads, step ? -32 : -8, step ? -15 : 8))
+        flags |= MDS_LOAD_CONTRAST;
+    /* Subtract the first train, whose opening follows SP release.
+       The plateau measures service between the existing checkpoints. */
+    const int between = (int)run->loads - (int)live->trial.points[0].loads;
+    if (!accu_timing_in_range(between, 1138, 1158))
+        flags |= MDS_LOAD_CONTRAST;
+    const bool lower = accu_timing_at_least(first, step ? 768 : -1536);
+    const bool upper = accu_timing_at_most(last, step ? 3904 : 1536);
+    if (!lower || !upper)
+        flags |= MDS_CURSOR_CONTRAST;
+    return flags;
+}
+
 static unsigned mds_score(struct mds_packet *p)
 {
     /* Console envelopes at the two MDV1 checkpoints. Margin covers
@@ -109,7 +136,7 @@ static unsigned mds_score(struct mds_packet *p)
     const unsigned cuts[] = {0, MAX_CONTRAST_POINT};
     unsigned flags = 0;
     for (unsigned visit = 0; visit < MAX_REPEATS; ++visit) {
-        const struct mds_row *previous = NULL;
+        const struct mds_row *previous = NULL, *plateau = NULL;
         for (unsigned pair = 0; pair < MDS_PAIRS; ++pair) {
             const unsigned cell = pair * 2;
             const unsigned first = visit * MDS_CELLS + (visit ? MDS_CELLS - 2 - cell : cell);
@@ -131,13 +158,13 @@ static unsigned mds_score(struct mds_packet *p)
                 if (!lower || !upper)
                     live->trial.failed |= MAX_CURSOR_BAND;
             }
-            if (pair && pair < MDS_BLANK_PAIRS) {
-                const unsigned point = MAX_CONTRAST_POINT;
-                const int step = (int)live->trial.points[point].loads - (int)previous->trial.points[point].loads;
-                if (!mds_matched(previous, live, point))
+            if (pair == 1) {
+                live->trial.failed |= mds_blank_contrast(previous, live);
+                plateau = live;
+            } else if (pair > 1 && pair < MDS_BLANK_PAIRS) {
+                if (!mds_matched(previous, live, MAX_CONTRAST_POINT))
                     live->trial.failed |= MAX_PHASE_CONTRAST;
-                if (!accu_timing_in_range(step, -140, 140))
-                    live->trial.failed |= MAX_INTERACTION;
+                live->trial.failed |= mds_blank_contrast(plateau, live);
             }
             previous = live;
             flags |= dry->trial.failed | live->trial.failed;
@@ -226,5 +253,6 @@ static __attribute__((cold, noinline)) void max_spacing(struct accu_result *resu
 done:
     if (!p->flags && p->count == p->expected)
         p->flags |= mds_score(p);
-    accu_exact_scored(result, p->flags, MAX_CURSOR_BAND | MAX_LOAD_BAND | MAX_INTERACTION);
+    accu_exact_scored(result, p->flags, MAX_CURSOR_BAND | MAX_LOAD_BAND |
+                      MDS_LOAD_CONTRAST | MDS_CURSOR_CONTRAST);
 }

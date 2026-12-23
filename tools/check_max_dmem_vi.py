@@ -99,6 +99,13 @@ def decode_spacing(raw):
                 rows=visits)
 
 
+def spacing_opening(a, b):
+    opening = [max(a["age"][0], b["age"][0]), min(a["age"][1], b["age"][1])]
+    if opening[0] > opening[1] or (a["vi"] ^ b["vi"]) & 0x3fe:
+        return None
+    return opening
+
+
 def spacing_contrasts(rows):
     index = {(r["visit"], r["gap"], r["visible"], r["sp"]): r for r in rows}
     for (visit, gap, visible, sp), live in index.items():
@@ -109,9 +116,7 @@ def spacing_contrasts(rows):
             continue
         for point, _ in CHECKPOINTS:
             active, idle = (row["cuts"][point - 1] for row in (live, dry))
-            pair_phase = [max(active["age"][0], idle["age"][0]), min(active["age"][1], idle["age"][1])]
-            if pair_phase[0] > pair_phase[1] or (active["vi"] ^ idle["vi"]) & 0x3fe:
-                pair_phase = None
+            pair_phase = spacing_opening(active, idle)
             previous = index.get((visit, gap - 1, visible, 1))
             prior = previous["cuts"][point - 1] if previous is not None else None
             yield dict(visit=visit, gap=gap, visible=visible, point=point, opening=pair_phase,
@@ -119,6 +124,24 @@ def spacing_contrasts(rows):
                        active_minus_idle_loads=active["loads"] - idle["loads"],
                        previous_gap_loads=active["loads"] - prior["loads"] if prior else None,
                        previous_gap_cursor=subtract(active["cursor"], prior["cursor"]) if prior else None)
+
+
+def spacing_blank_late(rows):
+    first_point, _ = CHECKPOINTS[0]
+    point, _ = CHECKPOINTS[-1]
+    active = {(r["visit"], r["gap"]): r for r in rows if r["sp"] and not r["visible"]}
+    for (visit, gap), row in sorted(active.items()):
+        if not gap:
+            continue
+        reference_gap = 0 if gap == 1 else 1
+        reference = active.get((visit, reference_gap))
+        if reference is None:
+            continue
+        base, run = reference["cuts"][point - 1], row["cuts"][point - 1]
+        yield dict(visit=visit, gap=gap, reference_gap=reference_gap, point=point,
+                   opening=spacing_opening(base, run), loads=run["loads"] - base["loads"],
+                   cursor=subtract(run["cursor"], base["cursor"]),
+                   between_loads=run["loads"] - row["cuts"][first_point - 1]["loads"])
 
 
 def decode_text(text):
@@ -199,6 +222,7 @@ def main():
     if raw.startswith(b"MDS1"):
         report = decode_spacing(raw)
         report["contrasts"] = list(spacing_contrasts(report["rows"]))
+        report["blank_late"] = list(spacing_blank_late(report["rows"]))
         print(json.dumps(report, indent=2))
         if args.check and (report["flags"] or report["count"] != report["expected"] or
                            any(r["flags"] for r in report["rows"])):
