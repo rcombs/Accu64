@@ -1746,7 +1746,7 @@ ID | Test | Run | Registration
 2671 | rdp.blender.compare-two | [`compare_two`](../src/rdp/rdp_blender_precision.c#L11) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L22)
 2672 | rdp.blender.normalization | [`normalization`](../src/rdp/rdp_blender_precision.c#L12) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L23)
 2673 | rdp.blender.compare-one | [`compare_one`](../src/rdp/rdp_blender_precision.c#L13) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L24)
-2674 | rsp.store.waiting-packet-turn [Count] | [`sp_waiting_store_turn`](../src/contention/sp_waiting_store_turn.inc#L340) | [`sp_waiting_store_turn.inc`](../src/contention/sp_waiting_store_turn.inc#L430)
+2674 | rsp.store.waiting-packet-turn [Count] | [`sp_waiting_store_turn`](../src/contention/sp_waiting_store_turn.inc#L342) | [`sp_waiting_store_turn.inc`](../src/contention/sp_waiting_store_turn.inc#L432)
 2675 | cpu.icache-refill-execution-boundary (CPU clocks) | [`ibw_compact`](../src/icache/icache_refill_boundary.inc#L324) → [`ibw_run`](../src/icache/icache_refill_boundary.inc#L240) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L321)
 2676 | mi.mask-to-ip2-dma-phase (CPU clocks) | [`mid_test`](../src/contention/mi_mask_ip2.inc#L439) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L450)
 2677 | bus.mi-reciprocal (Count) | [`test`](../src/contention/mi_reciprocal.c#L518) | [`mi_reciprocal.c`](../src/contention/mi_reciprocal.c#L587)

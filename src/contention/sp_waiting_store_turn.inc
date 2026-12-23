@@ -17,6 +17,7 @@ enum {
     SWT_ROWS = 64, SWT_AGES = 9, SWT_FIRST_AGE = 4064, SWT_AGE_STEP = 8,
     SWT_REVERSE = 1, SWT_VISITS = 2, SWT_SECOND_BEAM = 320,
     SWT_SHORT_ISSUE = 4120, SWT_LONG_ISSUE = 4072, SWT_PAIR_CONTROL = 4080,
+    SWT_LATE_ISSUE_CURSOR = 0x84c0,
     SWT_PARKED = 0, SWT_RUNNING = 1, SWT_STATES = 2,
     SWT_CELLS = SWT_AGES * SWT_DEVICES * SWT_STATES * SWT_MODES,
     SWT_TRIALS = SWT_VISITS * SWT_CELLS,
@@ -298,12 +299,13 @@ static SWT_TEXT void swt_grade(struct accu_result *result, const struct swt_pack
             accu_timing_check(result, issue, 1, 1);
         else if (!t->running)
             accu_timing_check(result, issue, 22, 25);
-        /* 4120 and 4072 place the miss in different parts of the
-           packet turn. Nearby ages such as 4112 can reach either side
-           with the same cursor, so use the wider sweep band there. */
-        else if (evicts && t->age == SWT_SHORT_ISSUE)
-            accu_timing_check(result, issue, 27, 35);
-        else if (evicts && t->age == SWT_LONG_ISSUE)
+        /* At 4120 the opening witness can already be one SP packet
+           farther into the row. On the source device that cursor uses
+           the same long issue band as the dedicated 4072 control. */
+        else if (evicts && t->age == SWT_SHORT_ISSUE) {
+            const bool late = t->bank == SWT_SAME && t->before == SWT_LATE_ISSUE_CURSOR;
+            accu_timing_check(result, issue, late ? 34 : 27, late ? 45 : 35);
+        } else if (evicts && t->age == SWT_LONG_ISSUE)
             accu_timing_check(result, issue, 34, 45);
         else
             accu_timing_check(result, issue, 26, 47);

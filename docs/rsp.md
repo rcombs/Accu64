@@ -2360,9 +2360,12 @@ The VR4300 manual describes the cached-store refill and writeback
 sequence and the uncached store path in §§12.5.3–12.5.4.
 [VR4300 User’s Manual](https://hack64.net/docs/VR43XX.pdf#page=304)
 
-Default covers ten visits, including the shorter and longer
-dirty-issue windows at +4,120 and +4,072 Count. It uses halflines 192 and 320
-inside the same VI window. Parameter 1 visits all five store paths at
+Default covers ten visits, including dirty-issue windows at +4,120
+and +4,072 Count. At +4,120 on the SP source device, an opening cursor
+of `0x84c0` places the store in the longer issue window. That visit
+uses the same 34–45 Count bounds as the +4,072 control. The ordinary
++4,120 window retains its 27–35 Count bounds. Default uses halflines
+192 and 320 inside the same VI window. Parameter 1 visits all five store paths at
 both CPU placements, with SP running or parked, at nine ages from
 +4,064 to +4,128 Count. It traverses the matrix in both orders at
 halfline 192. The ROM scores each visit's issue and completion time,
