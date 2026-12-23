@@ -2677,6 +2677,43 @@ programmed refresh state and record bank parity.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rsp-dma.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
+#### CPU read spacing and SP restart
+
+`RUN 1035 00000002` selects MDS1, a reciprocal uncached CPU
+spacing sweep on the MDV1 placement. It holds the RSP read
+at 256 rows of 4,096 bytes from physical `0x400000`, the CPU
+ring at `0x295840`,
+the drained RDP list, refresh configuration, beam anchor and
+all four Count cut schedules. Each blank-VI spacing uses a live
+SP arm and a parked arm. The visible-VI control repeats both
+endpoints. The parked arm writes zero to SP_STATUS at the same
+launch PC and checks that the cursors and DMEM guards hold.
+
+At zero extra clocks the installed loop follows the #1035
+Default worker's hot instruction sequence. The load at
+`0x801a6058`, the independent increment and the dependent XOR
+in the back-branch delay slot stay fixed. The branch target
+selects 0–6 NOPs in the same warmed I-cache line before the
+next iteration. This changes the slots after the consumer
+without changing the steady instruction or address sequence
+elsewhere in the loop. The cached MDV1 and 72-NOP arms belong
+to parameter 1.
+[VR4300 User’s Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Count register §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The scope records Count before and after each CPU train, the
+cumulative loads and XOR, and the SP cursor brackets including
++4,096 and +49,152 Count. It retains the launch, DP, beam and
+RI witnesses and checks the final SP state and payload.
+Two CPU clocks correspond to one Count tick. The loop spans
+retain Count quantization and exclude the MMIO observations
+between trains.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mds1.z64 1035 2
+python3 -B tools/check_max_dmem_vi.py --check mds1.bin
+```
+
 ### SWS1 CPU word service at the first #1036 checkpoint
 
 Parameters 1 and 2 of #1036 run the same active wrapping read

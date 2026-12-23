@@ -2145,6 +2145,13 @@ VI. The raw arm codes in the decoder are 0, 1, 9, 4, 5 and 13 in that
 order. `python3 tools/check_max_dmem_vi.py RAW` reads either format and
 emits the matched cursor intervals, load counts and signed contrasts.
 
+Parameter 2 uses the `MDS1` binary packet. It retains the
+reciprocal 0–6-clock blank-VI reads and the visible endpoint visits,
+each paired with the SP parked. The decoder includes each train's
+Count interval, cumulative loads and checksum, both cursor reads,
+and the live-minus-parked load contrast at the two scored cuts.
+The first and fourth cuts target +4,096 and +49,152 Count.
+
 ID 1036 emits `MAXBANK` with decimal ID, both hexadecimal CPU
 source addresses and decimal trial count. `MAXBANKROW` gives
 decimal repeat and arm, hexadecimal SP source and failure
