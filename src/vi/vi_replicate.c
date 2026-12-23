@@ -1,5 +1,6 @@
 #include "cpu/semantic.h"
 #include "probe_capture.h"
+#include "rdp/rdp_test.h"
 #include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
@@ -373,10 +374,16 @@ static void y_carry(struct accu_result *r)
     run(r, 2716, plan, PASSES);
 }
 
+#include "vi_contended_line.inc"
+
 /* Always AA takes the center and both neighbors. The fourth run
  * changes only on fractional lines, surviving even a format change. */
 static void aa_rows(struct accu_result *r)
 {
+    if (accu_test_argument() == VLC_SCOPE) {
+        vlc_test(r);
+        return;
+    }
     static const struct scanout plan[] = {
         {0x3002, 160, 64, 256, 192, 0,
          {{0, 4, 8}, {4, 4, -120}, {8, 4, 136},
@@ -439,7 +446,7 @@ ACCU_TEST_TABLE(accu_vi_replicate_tests) = {
     {2714, "vi.fetch.x-alignment", x_alignment, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2715, "vi.fetch.y-fraction", y_fraction, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2716, "vi.fetch.y-carry", y_carry, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
-    {2717, "vi.fetch.aa-rows", aa_rows, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2717, "vi.fetch.aa-rows", aa_rows, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2717},
     {2718, "vi.fetch.halo16", halo16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2719, "vi.fetch.halo32", halo32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {VKW_ID, "vi.scanout.kill-write-enable", kill_write_enable,
