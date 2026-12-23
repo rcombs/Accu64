@@ -10,6 +10,12 @@ EDGE = struct.Struct(">15I2i2I")
 ROW = struct.Struct(">15I")
 GEOMETRY = struct.Struct(">12I")
 TRAILER = struct.Struct(">4I32I")
+SPACING_HEADER = struct.Struct(">4s17I")
+SPACING_PLAN = struct.Struct(">6I")
+SPACING_CLOCK = struct.Struct(">4I")
+SPACING_STRIDE = 984
+SPACING_CELLS = (tuple((gap, 0, sp) for gap in range(7) for sp in range(2)) +
+                 tuple((gap, 1, sp) for gap in (0, 6) for sp in range(2)))
 ARMS = (0, 1, 9, 4, 5, 13)
 CHECKPOINTS = ((1, 4096), (4, 49152))
 
@@ -48,6 +54,71 @@ def decode_rate(raw):
                     row["cuts"][point] = edge_record(edge, release)
             rows[repeat, arm] = row
     return dict(source=source, cpu=cpu, profile=profile, train=train, visits=visits), rows
+
+
+def decode_spacing(raw):
+    if len(raw) < SPACING_HEADER.size:
+        raise ValueError("short MDS1 header")
+    (magic, version, stride, count, expected, flags, elapsed, cpu, code, load, start, end,
+     source, span, width, row_stride, rows, pc) = SPACING_HEADER.unpack_from(raw)
+    if (magic, version, stride, expected) != (b"MDS1", 1, SPACING_STRIDE, len(SPACING_CELLS) * 2):
+        raise ValueError("unexpected MDS1 header")
+    if count > expected or len(raw) != SPACING_HEADER.size + count * stride:
+        raise ValueError("inconsistent MDS1 capture length")
+    visits = []
+    for i in range(count):
+        offset = SPACING_HEADER.size + i * stride
+        visit, gap, visible, sp, ri_before, ri_after = SPACING_PLAN.unpack_from(raw, offset)
+        order, slot = divmod(i, len(SPACING_CELLS))
+        planned = SPACING_CELLS[slot if not order else -1 - slot]
+        if visit != order or (gap, visible, sp) != planned:
+            raise ValueError(f"unexpected MDS1 visit {i}")
+        clock_offset = offset + SPACING_PLAN.size
+        trial_offset = clock_offset + 4 * SPACING_CLOCK.size
+        trial = ROW.unpack_from(raw, trial_offset + 11 * EDGE.size)
+        release = list(trial[4:6])
+        cuts = []
+        for point in range(1, 5):
+            edge = EDGE.unpack_from(raw, trial_offset + point * EDGE.size)
+            cpu_loads, checksum, opening, close = SPACING_CLOCK.unpack_from(
+                raw, clock_offset + (point - 1) * SPACING_CLOCK.size)
+            sample = edge_record(edge, release)
+            sample.update(clock_open=[opening - release[1], opening - release[0]],
+                          clock_close=[close - release[1], close - release[0]], loop_count=close - opening,
+                          loop_cpu_clocks=2 * (close - opening), clock_loads=cpu_loads,
+                          clock_checksum=checksum, raw=list(edge))
+            cuts.append(sample)
+        visits.append(dict(visit=visit, gap=gap, visible=visible, sp=sp, ri=[ri_before, ri_after],
+                           release=release, origin=trial[3], flags=trial[-1], cuts=cuts,
+                           before=list(EDGE.unpack_from(raw, trial_offset)),
+                           final=list(EDGE.unpack_from(raw, trial_offset + 10 * EDGE.size)),
+                           startup_and_terminal=list(trial)))
+    return dict(profile=2, flags=flags, elapsed_count=elapsed, count=count, expected=expected,
+                cpu=cpu, code=code, load=load, dp_start=start, dp_end=end, source=source,
+                span=span, width=width, row_stride=row_stride, dma_rows=rows, terminal_pc=pc,
+                rows=visits)
+
+
+def spacing_contrasts(rows):
+    index = {(r["visit"], r["gap"], r["visible"], r["sp"]): r for r in rows}
+    for (visit, gap, visible, sp), live in index.items():
+        if not sp:
+            continue
+        dry = index.get((visit, gap, visible, 0))
+        if dry is None:
+            continue
+        for point, _ in CHECKPOINTS:
+            active, idle = (row["cuts"][point - 1] for row in (live, dry))
+            pair_phase = [max(active["age"][0], idle["age"][0]), min(active["age"][1], idle["age"][1])]
+            if pair_phase[0] > pair_phase[1] or (active["vi"] ^ idle["vi"]) & 0x3fe:
+                pair_phase = None
+            previous = index.get((visit, gap - 1, visible, 1))
+            prior = previous["cuts"][point - 1] if previous is not None else None
+            yield dict(visit=visit, gap=gap, visible=visible, point=point, opening=pair_phase,
+                       same_initial_ri=live["ri"][0] == dry["ri"][0],
+                       active_minus_idle_loads=active["loads"] - idle["loads"],
+                       previous_gap_loads=active["loads"] - prior["loads"] if prior else None,
+                       previous_gap_cursor=subtract(active["cursor"], prior["cursor"]) if prior else None)
 
 
 def decode_text(text):
@@ -122,8 +193,17 @@ def interactions(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path)
+    parser.add_argument("--check", action="store_true", help="require a complete, passing MDS1 packet")
     args = parser.parse_args()
     raw = args.raw.read_bytes()
+    if raw.startswith(b"MDS1"):
+        report = decode_spacing(raw)
+        report["contrasts"] = list(spacing_contrasts(report["rows"]))
+        print(json.dumps(report, indent=2))
+        if args.check and (report["flags"] or report["count"] != report["expected"] or
+                           any(r["flags"] for r in report["rows"])):
+            raise SystemExit(1)
+        return
     meta, rows = decode_rate(raw) if raw.startswith(b"MDV1") else decode_text(raw.decode(errors="replace"))
     print(json.dumps({**meta, "rows": [dict(repeat=r, arm=a, **row) for (r, a), row in rows.items()],
                       "interaction": list(interactions(rows))}, indent=2))

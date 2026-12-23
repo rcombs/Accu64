@@ -206,4 +206,41 @@ accu_max_train:
      sw     $t4,72($a0)
     .org accu_max_train+0x180
 accu_max_train_end:
+
+    .balign 32
+    .globl accu_max_spacing, accu_max_spacing_end, accu_max_spacing_back, accu_max_spacing_load
+accu_max_spacing:
+    /* a0 is the clock record, a1 the uncached ring, a2 the relative
+       deadline and a3 its Count origin. At zero gap the hot sequence
+       follows max_cpu_until, including the dependent XOR in the
+       loop-back delay slot (VR4300 manual §§4.6.5 and 6.3.3). */
+    lw      $t3,0($a0)
+    lw      $t4,4($a0)
+    b       1f
+     mfc0   $t5,$9
+    .org accu_max_spacing+0x24
+    .rept 6
+    nop
+    .endr
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$a3
+    sltu    $t0,$t0,$a2
+    beqz    $t0,2f
+     andi   $t0,$t3,63
+    sll     $t0,$t0,2
+    addu    $t0,$t0,$a1
+accu_max_spacing_load:
+    lw      $t1,0($t0)
+    addiu   $t3,$t3,1
+accu_max_spacing_back:
+    b       1b
+     xor    $t4,$t4,$t1
+2:  mfc0    $t6,$9
+    sw      $t3,0($a0)
+    sw      $t4,4($a0)
+    sw      $t5,8($a0)
+    jr      $ra
+     sw     $t6,12($a0)
+    .org accu_max_spacing+0x80
+accu_max_spacing_end:
     .set pop

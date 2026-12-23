@@ -379,7 +379,7 @@ static void bw_rdp_original_cpu(struct accu_result *r) { bandwidth_case(r, RDP_O
  * traffic. DP is offered at the launch beam or run to completion earlier. */
 enum {
     MAX_CPU = 1, MAX_DP = 2, MAX_VI = 4, MAX_ARMS = 8, MAX_REPEATS = 2,
-    MAX_PACED = 8, MAX_RATE_PROFILE = 1, MAX_RATE_ARMS = 6,
+    MAX_PACED = 8, MAX_PARK_SP = 16, MAX_RATE_PROFILE = 1, MAX_RATE_ARMS = 6, MAX_SPACING_PROFILE = 2,
     MAX_PROGRESS_SAMPLES = 4, MAX_READ_WORDS = 64,
     MAX_CONTRAST_POINT = 3, MAX_CONTRAST_PHASE = 224,
     MAX_REFRESH_BANK = 0x10000, MAX_REFRESH_ENABLE = 0x20000,
@@ -430,6 +430,11 @@ ACCU_SCRATCH_CHECK(refresh_field_code, ACCU_refresh_field_code_BYTES, 32);
 ACCU_SCRATCH_BEFORE(refresh_field_code, paced_scanout);
 extern const uint32_t accu_max_train[], accu_max_train_end[];
 typedef void max_train(struct max_edge *, const uint32_t *, uint32_t, unsigned);
+struct mds_clock { uint32_t loads, checksum, open, close; };
+typedef void mds_train(struct mds_clock *, const uint32_t *, uint32_t, uint32_t);
+enum { MDS_IMAGE_BYTES = 0x80 };
+_Static_assert(sizeof(struct mds_clock) == 16 && offsetof(struct mds_clock, open) == 8 &&
+               offsetof(struct mds_clock, close) == 12, "Spacing sampler clock layout");
 _Static_assert((size_t)MAX_TRAIN_BYTES <= ACCU_refresh_field_code_BYTES &&
                offsetof(struct max_edge, loads) == 68 && offsetof(struct max_edge, checksum) == 72 &&
                sizeof(struct max_trial) == 896 && sizeof(struct max_trace) == 14528 &&
@@ -521,6 +526,14 @@ static void max_cpu_until(struct max_edge *e, uint32_t origin, uint32_t target,
     }
 }
 
+static inline bool max_parked(const struct max_edge *e, const struct max_edge *before)
+{
+    return (e->status & 0xfu) == SP_STATUS_HALTED && (e->status_after & 0xfu) == SP_STATUS_HALTED &&
+           !e->busy && !e->full && !(e->mi & 1u) && e->mem == before->mem &&
+           e->dram_before == before->dram_before && e->dram_after == before->dram_after &&
+           e->rd == before->rd && e->wr == before->wr;
+}
+
 static bool max_submit(struct max_trial *t, const struct dmem_bw_video *v, uint32_t origin,
                        bool live)
 {
@@ -549,20 +562,24 @@ static bool max_submit(struct max_trial *t, const struct dmem_bw_video *v, uint3
     return false;
 }
 
-/* Specialize the two CPU workers at compile time. A runtime branch in
+/* Specialize the CPU workers at compile time. A runtime branch in
    this body changes register allocation in the legacy deadline loop. */
 static inline __attribute__((always_inline)) bool max_trial_body(
     struct max_trial *t, const struct dmem_bw_video *v, const struct dmem_bw_geometry *g,
-    const uint32_t *words, unsigned arm, unsigned points, const uint32_t *expected, bool train)
+    const uint32_t *words, unsigned arm, unsigned points, const uint32_t *expected, bool train,
+    struct mds_clock *clocks)
 {
     const bool live = arm & MAX_DP;
+    const bool running = !clocks || !(arm & MAX_PARK_SP);
+    const unsigned code_size = clocks ? MDS_IMAGE_BYTES : MAX_TRAIN_BYTES;
     const uint32_t horizontal = arm & MAX_VI ? 0x006c02ec : 0;
     volatile const uint32_t *read = arm & MAX_CPU ? UncachedAddr(words) : words;
     accu_dmem_bw_reset();
     accu_dmem_bw_dp_reset();
+    const uint32_t parked_pc = clocks ? *(volatile uint32_t *)0xa4080000 : 0;
 
-    if (train) {
-        for (unsigned offset = 0; offset < MAX_TRAIN_BYTES; offset += 32) {
+    if (train || clocks) {
+        for (unsigned offset = 0; offset < code_size; offset += 32) {
             const void *line = (const char *)MAX_TRAIN_CODE + offset;
             asm volatile("cache 0x14,0(%0)" :: "r"(line) : "memory");
         }
@@ -588,7 +605,12 @@ static inline __attribute__((always_inline)) bool max_trial_body(
     t->origin = origin - epoch;
     max_edge(&t->before, origin);
     t->release_lo = TICKS_READ() - origin;
-    accu_dmem_bw_start();
+    if (clocks) {
+        bw_sp[4] = running; /* Clear HALT or issue a no-op store to the same register. */
+        dma_barrier();
+    } else {
+        accu_dmem_bw_start();
+    }
     t->release_hi = TICKS_READ() - origin;
 
     if (t->h_start != horizontal || (t->before.vi & 0x3feu) != PHASE ||
@@ -603,18 +625,32 @@ static inline __attribute__((always_inline)) bool max_trial_body(
         struct max_edge *e = &t->points[i];
         uint32_t loads = cpu.loads;
         const uint32_t target = ((const volatile uint32_t *)max_targets)[i];
-        if (train)
+        if (clocks) {
+            struct mds_clock *const c = &clocks[i];
+            c->loads = cpu.loads;
+            c->checksum = cpu.checksum;
+            ((mds_train *)MAX_TRAIN_CODE)(c, (const uint32_t *)read, t->release_lo + target, origin);
+            cpu.loads = c->loads;
+            cpu.checksum = c->checksum;
+        } else if (train)
             ((max_train *)MAX_TRAIN_CODE)(&cpu, (const uint32_t *)read, origin + t->release_lo + target,
                                          arm & MAX_PACED);
         else
             max_cpu_until(&cpu, origin, t->release_lo + target, read);
         max_edge(e, origin);
+        if (clocks) {
+            clocks[i].open -= origin;
+            clocks[i].close -= origin;
+        }
         e->loads = cpu.loads;
         e->checksum = cpu.checksum;
 
         if (e->loads == loads || e->checksum != (e->loads & 1 ? read_value : 0))
             t->failed |= MAX_CPU_DATA;
-        if (max_progress(e, g)) {
+        if (!running) {
+            if (!max_parked(e, &t->before))
+                t->failed |= MAX_ACTIVITY;
+        } else if (max_progress(e, g)) {
             if (e->first <= previous)
                 t->failed |= MAX_PROGRESS;
             previous = e->last;
@@ -629,20 +665,24 @@ static inline __attribute__((always_inline)) bool max_trial_body(
         t->failed |= MAX_ACTIVITY;
 
     const uint32_t wait = TICKS_READ();
-    while (((*sp_status & 0xfu) != 3u || (live && !(*mi_interrupt & MI_DP))) &&
+    while (((running && (*sp_status & 0xfu) != 3u) || (live && !(*mi_interrupt & MI_DP))) &&
            TICKS_READ() - wait < TICKS_FROM_MS(20)) {}
     max_edge(&t->final, origin);
     t->pc = *(volatile uint32_t *)0xa4080000;
-    if ((t->final.status & 0xfu) != 3u || t->final.busy || t->final.full || (t->final.mi & 1u)) {
+    if (!running) {
+        if (!max_parked(&t->final, &t->before) || t->pc != parked_pc)
+            t->failed |= MAX_TERMINAL;
+        t->wrong = !accu_dmem_bw_finish(g, false);
+    } else if ((t->final.status & 0xfu) != 3u || t->final.busy || t->final.full || (t->final.mi & 1u)) {
         t->failed |= MAX_TERMINAL;
         return false;
+    } else {
+        if (t->pc != g->terminal_pc || t->final.mem ||
+            t->final.dram_before != g->source + g->span || t->final.dram_after != t->final.dram_before ||
+            t->final.rd != 0xff800ff8u || t->final.wr != t->final.rd)
+            t->failed |= MAX_TERMINAL;
+        t->wrong = accu_dmem_bw_payload(g->rows, expected, &t->first, &t->last);
     }
-
-    if (t->pc != g->terminal_pc || t->final.mem ||
-        t->final.dram_before != g->source + g->span || t->final.dram_after != t->final.dram_before ||
-        t->final.rd != 0xff800ff8u || t->final.wr != t->final.rd)
-        t->failed |= MAX_TERMINAL;
-    t->wrong = accu_dmem_bw_payload(g->rows, expected, &t->first, &t->last);
     if (t->wrong)
         t->failed |= MAX_PAYLOAD;
     if ((t->final.dpc & DPC_BUSY) || !!(t->final.mi & MI_DP) != live ||
@@ -668,13 +708,13 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
                       const struct dmem_bw_geometry *g, const uint32_t *words, unsigned arm,
                       unsigned points, const uint32_t *expected)
 {
-    return max_trial_body(t, v, g, words, arm, points, expected, false);
+    return max_trial_body(t, v, g, words, arm, points, expected, false, NULL);
 }
 
 static bool max_rate_trial(struct max_trial *t, const struct dmem_bw_video *v,
                            const struct dmem_bw_geometry *g, unsigned arm)
 {
-    return max_trial_body(t, v, g, max_cpu_words, arm, MAX_PROGRESS_SAMPLES, NULL, true);
+    return max_trial_body(t, v, g, max_cpu_words, arm, MAX_PROGRESS_SAMPLES, NULL, true, NULL);
 }
 
 enum { PAIR_ACTIVE = 1, PAIR_PHASE = 2 };
@@ -857,6 +897,8 @@ static void max_capture(struct accu_result *result)
     accu_probe_capture(DMEM_BW_MAX_ID, packet, sizeof *max_trace + 8);
 }
 
+#include "max_cpu_spacing.inc"
+
 __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
@@ -864,6 +906,10 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
     accu_timing_relative();
     if (max_trace)
         max_trace->trials = 0;
+    if (profile == MAX_SPACING_PROFILE) {
+        max_spacing(result);
+        return;
+    }
     if (get_memory_size() < 8 * 1024 * 1024 || *bw_ai || (bw_ai[2] & 0x80000000u)) {
         accu_skip(result, 1);
         return;
@@ -1410,6 +1456,7 @@ void accu_wrapping_dma_bandwidth_report(unsigned, const struct accu_result *, st
 
 static const struct accu_parameter_range max_ranges[] = {
     {MAX_RATE_PROFILE, MAX_RATE_PROFILE, 1, "Drained DP and three CPU load rates"},
+    {MAX_SPACING_PROFILE, MAX_SPACING_PROFILE, 1, "CPU read spacing and SP restart"},
 };
 static const struct accu_parameters max_parameters = {
     .ranges = max_ranges, .range_count = sizeof max_ranges / sizeof *max_ranges,
