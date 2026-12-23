@@ -3070,3 +3070,57 @@ The archive under the SP hash in `Accu64Validation/runs/` retains
 both ROMs, the raw comparisons, the sealed reference lock and the
 addressed request SHA-256
 `649107a1afd13e5cd1cb9191bfebb5d742134a08b2cb052ab90a40e6f7c76900`.
+
+## MMD1 MODE and MASK ordering
+
+#2681 uses the MPT1 cached worker on NTSC TAS-Mini with an Expansion
+Pak and direct SummerCart64 boot. Both reciprocal six-phase scopes
+cover 2,928 visits. Each opening matched its read-only or Cause sham
+control at the same phase and overlapping RI age. Two orders retained
+the same CPU-clock intervals and IP2 samples. The compact profile
+checks 288 visits and took 95–107 ms on three warm USB dispatches.
+The cold scopes retained MODE length 127 and the warm scopes
+retained length 43. The original #1438 and #2468 parameters 0, 1
+and 2 passed in the same warm session.
+
+| Adjacent stores | Issue clocks | Through VERSION, MASK or MODE |
+| ---: | ---: | ---: |
+| 0 or 4 | 17 | 37–38 |
+| 5 | 18–19 | 39–40 |
+| 8 | 24–25 | 45–46 |
+| 16 | 40–41 | 61–62 |
+
+At the same opening, grouped and alternating orders give the same
+issue, readback and total intervals as the reciprocal order and
+homogeneous trains of equal length. The issue-only control gives
+the same issue interval. Seven idle slots between the groups leave
+a one-clock issue cost in phases 0 and 2 modulo three. Eight idle
+slots remove the issue cost in every measured phase. Reversing the
+transition across that sweep leaves both intervals unchanged.
+
+For a lone MASK write, IP2 is low at the original read slot and
+high by the +8 tap. At +4 it is high in classes 0 and 2 and low
+in class 1. After any of the eight-write prefixes, IP2 stays low
+at +9, is high only in class 1 at +10, and is high in all classes
+at +11. The preceding MODE and MASK order gives the same edge
+at the available resolution.
+
+The five-store knee and eight- and sixteen-store MASK excess agree
+with MPT1. The [archived SAM1 controls](../memory-map.md#absent-rdram-load-and-mode-timing-from-sp-dmem)
+measure separated MODE writes interleaved with DMEM stores. Their
+marginal cost concerns that loop. The present equal-composition
+controls show no resolved direction-dependent cost in the quiet
+window. A shared CPU-visible cadence fits the measurements, which
+leave MI's internal service and bus wiring unobserved.
+
+The pinned ares and Mupen runs retained all opening matches and the
+final interrupt and MODE state. Their inherited MODE length was
+zero, compared with 127 in the cold console captures. At phase 0
+their dry MODE reads took 23 and 13 CPU clocks respectively. The
+console took 15 clocks. Their idle VERSION and MASK reads both took 15 clocks at
+that phase. Both reported IP2 at the original read slot for the
+lone MASK write in class 1, where the console still read it low.
+
+The exact ROM, request `28137d55e493eebab31d9c8cbbb3c81d435a1d06415b12e305e01d674e897312`,
+original-console packets, warm holdouts and native replays are in
+`Accu64Validation/runs/f5038b85718098a548d1d4c5162fd499d803562681c7868936ec53c6968aea82/`.
