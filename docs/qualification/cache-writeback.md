@@ -896,3 +896,53 @@ and `841be3325951213d755e03e950b78c551b1f1f2ba83c439daf5ca52b30738f29`.
 The archive retains the warm holdouts, the ares raw packet and
 the addressed request SHA-256
 `8a2305f5533fab5e5351faea85f53d54e44b6f8f1c5dc42412a7691bd18d1ae4`.
+
+
+## IWL1 full indexed-writeback train
+
+Two independent direct NTSC SummerCart64 cold boots of
+`67391994725400b5e06d3d1d3fd4d21c8fd47e58b41f2ca01ac7cb43df8b4bb1`
+passed all 144 visits in each boot. Both reciprocal passes cover all
+six launch phases. The CACHE at `0x801a6230` and ordered load at
+`0x801a6260` are the IWK1 instructions. The train starts at physical
+`0x1ba000`, the first-page primer is at `0x1ba040`, and the ordered
+read is at `0x1bc040`. The last timed stamp was within 34,014 Count
+of the bracketed rising RI edge. Every visit resumed refresh within
+the existing pause budget. The scope took about 2.23 seconds in
+guest Count.
+
+The clean train issued in 5122 CPU clocks. Its ordered suffix
+took 50, 51 and 50 clocks in the three opening RCP phases.
+Both Count halves in each phase gave the same result. Each
+dirty-minus-clean comparison uses its matching phase and placement.
+
+| Dirty population | Added issue clocks | Added ordered suffix clocks |
+| --- | ---: | ---: |
+| 128 leading | 1368–1375 | 2–4 |
+| 256 leading | 2787–2795 | 2–3 |
+| 384 leading | 4205–4217 | 2–4 |
+| 508 leading | 5582–5592 | 2–3 |
+| 508 trailing | 5580–5591 | 36–37 |
+| 512 leading | 5624–5636 | 36–37 |
+
+Adding the second, third and fourth groups of 128 dirty lines
+added 1413–1427, 1410–1428 and 1413–1429 issue clocks,
+respectively. Moving the four clean indices to the front at a
+fixed 508 dirty lines changed issue by −9…+7 clocks and added
+exactly 34 suffix clocks in every matched phase. The phase-matched
+issue intervals of the long dirty trains continued to vary when
+the diagnostic build also fixed the primer's issue phase.
+That control preserved the 34-clock equal-population contrast.
+The ROM scores the clean path and that contrast and reports the
+long issue spans independently.
+
+The ordinary #35 cold Default prefix in the cited earlier ROM
+recorded 5382–5384 Count. The newer IWK1 warm holdout recorded
+5379–5383, including the cited ares value of 5379 on the console.
+The IWK1 landing receipt reports 5382 for both cold Default
+and warm ALL. The phase-controlled IWL1 fixture establishes a
+first-page prime and separates an ordered suffix. The ordinary
+#32–35 timing bands remain in force. All four passed in both warm
+visit orders. The ordinary #35 samples spanned 5380–5385 Count.
+The same warm session passed 144 IWP1 visits, 216 IWK1 visits
+and two runs of 144 IWL1 visits.
