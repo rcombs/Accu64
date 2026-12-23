@@ -362,3 +362,9 @@ for source/tile size mismatches, nonzero S, overflow and source base offsets.
 [Default rows 2810–2812](rdp-palette-reinterpretation.md) compare LoadBlock
 and LoadTLUT palettes with RGBA4/8/16/32 tile sizes, both lookup types,
 RGB/alpha output and fractional palette-lane/neighbor filtering.
+
+## Eight-bit COPY framebuffer
+
+[Default rows 2820–2823](rdp-ci8-copy.md) grade raw palette-byte packing,
+all byte alignments, partial COPY bursts and per-byte threshold admission
+into an 8-bit color-index framebuffer.

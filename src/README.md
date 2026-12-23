@@ -77,3 +77,6 @@ owns complete TMEM readback and numeric packing references.
 The [palette reinterpretation fixture](../docs/rdp-palette-reinterpretation.md)
 in `rdp/rdp_palette_reinterpretation.c` owns upload-layout and palette-lane
 filtering checks, with numeric inputs generated independently.
+
+The [CI8 COPY fixture](../docs/rdp-ci8-copy.md) in `rdp/rdp_ci8_copy.c`
+owns the eight-bit destination packing and alpha-mask footprints.

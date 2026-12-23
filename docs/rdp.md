@@ -11913,3 +11913,8 @@ palette loads, including untouched holes, bank splitting and address wrapping.
 [Rows 2810–2812](rdp-palette-reinterpretation.md) grade exact RGB and alpha
 for replicated and distinct-lane palettes, tile-size reinterpretation and
 filtered lookup behavior.
+
+## Eight-bit COPY framebuffer
+
+[Rows 2820–2823](rdp-ci8-copy.md) check exact destination bytes, neighbors
+and guards for TLUT-enabled CI8 COPY and per-byte alpha-threshold masks.
