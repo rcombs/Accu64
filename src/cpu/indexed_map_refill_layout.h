@@ -1,0 +1,35 @@
+#ifndef ACCU64_INDEXED_MAP_REFILL_LAYOUT_H
+#define ACCU64_INDEXED_MAP_REFILL_LAYOUT_H
+
+#define IMR_RUNNER 0x801d0000
+#define IMR_CLOSE_OFF 0x400
+#define IMR_RUNNER_BYTES 0x600
+#define IMR_SAME 0x801d0e80
+#define IMR_CROSS 0x801d0fe0
+#define IMR_LIVE 0x801d2100
+#define IMR_BODY_BYTES 96
+#define IMR_SLOT 31
+#define IMR_LO 0x1c
+#define IMR_AGE 512
+#define IMR_PRIME_OFFSET 64
+#define IMR_PRIME 0x494d5231
+
+#define IMR_ORIGIN 0
+#define IMR_HI 4
+#define IMR_RESTORE_HI 8
+#define IMR_EDGE_LO 12
+#define IMR_EDGE_HI 16
+#define IMR_RI 20
+#define IMR_PRIMED 24
+#define IMR_READY 28
+#define IMR_TAGLO 32
+#define IMR_TAGHI 36
+#define IMR_BEFORE 40
+#define IMR_AFTER 56
+#define IMR_OPEN 72
+#define IMR_ENTRY 84
+#define IMR_LEAVE 96
+#define IMR_CLOSE 108
+#define IMR_LIVE_BYTES 120
+
+#endif

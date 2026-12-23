@@ -1845,6 +1845,7 @@ ID | Test | Run | Registration
 2843 | cpu.dcache-dirty-page-posted-train (Count) | [`dpt_test`](../src/dcache/dcache_dirty_posted_train.inc#L275) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L33)
 2844 | rsp.dma-length-local-retirement | [`sp_word_relative_retirement`](../src/sp/sp_word_relative_retirement.inc#L209) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L387)
 2845 | vi.stopped-interrupt | [`vsi_test`](../src/vi/vi_stopped_interrupt.inc#L183) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L473)
+2846 | cpu.cp0.indexed-map-refill (CPU clocks) | [`indexed_map_refill`](../src/cpu/indexed_map_refill.c#L273) | [`indexed_map_refill.c`](../src/cpu/indexed_map_refill.c#L342)
 
 ## 3900–3999
 
