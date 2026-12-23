@@ -4074,9 +4074,11 @@ three primary openings and all six phases with the passing window.
 Its cases use matched half-lines spaced within a few fields.
 
 The ROM checks the exact resident span, the phase-matched no-crossing
-durations, and each signed wait separately. It requires a common
-line-relative opening in the four arms. Stable before-edge and
-crossing brackets have separate checks. The dirty-only clock
+durations, and each signed wait separately. The quiet controls
+share an opening relative to their preceding line. Each quiet arm
+also qualifies its own interval before the following edge. Crossing
+comparisons require a shared opening relative to the line being
+crossed. Stable before-edge and crossing brackets have separate checks. The dirty-only clock
 transitions at 2,700 and 2,712 remain observational because
 the short and long outcomes can share an opening bracket.
 The decoder reports the

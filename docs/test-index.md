@@ -1586,7 +1586,7 @@ ID | Test | Run | Registration
 2446 | cpu.first-dirty-pair-history (CPU clocks) | [`first_dirty_pair_history`](../src/dcache/first_dirty_pair_history.inc#L228) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L487)
 2447 | cpu.dirty-walk-recurrence (CPU clocks) | [`dirty_walk_recurrence`](../src/dcache/dirty_walk_recurrence.inc#L156) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L489)
 2448 | cpu.dcache-dense-word-origin (Count) | [`dwo_test`](../src/dcache/dcache_dense_word_origin.inc#L179) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L28)
-2449 | cpu.dirty-walk-line-crossing (CPU clocks) | [`dirty_walk_line`](../src/dcache/dirty_walk_line.inc#L343) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L491)
+2449 | cpu.dirty-walk-line-crossing (CPU clocks) | [`dirty_walk_line`](../src/dcache/dirty_walk_line.inc#L348) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L491)
 2450 | cpu.first-dirty-pair-vi-origin (CPU clocks) | [`first_dirty_pair_origin`](../src/dcache/first_dirty_pair_origin.inc#L281) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L493)
 2451 | pi.delivery-video-origin (Count) | [`pdv_run`](../src/pi/pi_delivery_origin.inc#L241) | [`pi_serial.c`](../src/pi/pi_serial.c#L692)
 2452 | cpu.icache-demand-sequential-crossing (CPU clocks) | [`dsc_test`](../src/icache/icache_sequential_crossing.inc#L335) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L313)

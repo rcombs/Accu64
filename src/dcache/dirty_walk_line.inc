@@ -292,11 +292,16 @@ static bool dlc_score_guarded(unsigned visits, unsigned windows, unsigned cells)
                 const struct dlc_row *control[IPD_MODES];
                 for (unsigned mode = 0; mode < IPD_MODES; ++mode)
                     control[mode] = dlc_at(pass, window, 0, phase, mode);
-                if (!dlc_shared_target(control, openings[0]))
+                /* The preceding edge times the no-crossing launch. A
+                   later line bracket only qualifies each quiet window. */
+                if (!dlc_open_together(pass, window, 0, phase))
                     return false;
                 const unsigned residue = phase % 3;
                 const unsigned base[] = {196, quiet_walk[residue], quiet_dirty[window][residue], quiet_combined[window][residue]};
                 for (unsigned mode = 0; mode < IPD_MODES; ++mode) {
+                    const struct band opening = dlc_at_target(control[mode], control[mode]->store.live.stamp[2]);
+                    if (opening.lo > openings[0].hi || opening.hi < openings[0].lo)
+                        return false;
                     const int normal_refresh = mode == IPD_BOTH ? 18 : mode == IPD_DIRTY ? 9 : 0;
                     accu_timing_in_range(control[mode]->store.clocks, base[mode], base[mode] + normal_refresh);
                     dlc_score_line(control[mode], false);
