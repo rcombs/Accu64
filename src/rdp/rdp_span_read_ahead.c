@@ -28,7 +28,7 @@ enum {
 #define CODE ACCU_SCRATCH(cache_pressure_code)
 #define LIVE (*(struct clock *)ACCU_SCRATCH(isolated_fill_live))
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
-#define CODE_PC(symbol) ((uintptr_t)CODE + 4 * ((symbol) - accu_span_code))
+#define CODE_PC(image, symbol) ((uintptr_t)CODE + 4 * ((symbol) - (image)))
 
 static const uint8_t widths[] = {48, 96};
 /* Programming Manual §12.2.3 and US6239810B1 (memory interface 512)
@@ -68,10 +68,18 @@ struct packet {
     uint32_t magic, version, count, complete, flags, stride, per_visit;
     uint32_t command, end, color, depth, texture, scan, code, bytes, offer_pc, store_pc, live;
     uint32_t pitch, height, x, first_row, vi[8], width[2];
-    struct row rows[ROWS];
+    struct row rows[];
+};
+
+struct surface {
+    uint32_t color, pixel;
+    uint32_t *reference;
+    uint32_t *witnesses;
+    bool save_reference;
 };
 
 extern const uint32_t accu_span_code[], accu_span_end[], accu_span_offer[], accu_span_store[];
+extern const uint32_t accu_horizontal_code[], accu_horizontal_end[], accu_horizontal_offer[], accu_horizontal_store[];
 ACCU_SCRATCH_CHECK(cache_pressure_code, PRESS_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(isolated_fill_live, IF_LIVE_BYTES, 16);
 ACCU_SCRATCH_BEFORE(cache_pressure_code, isolated_fill_live);
@@ -79,7 +87,7 @@ ACCU_SCRATCH_BEFORE(isolated_fill_live, probe_packet);
 _Static_assert(offsetof(struct clock, first) == QDR_FIRST && sizeof(struct clock) == QDR_CLOCK_BYTES &&
                sizeof LIVE <= ACCU_isolated_fill_live_BYTES &&
                sizeof(struct row) == 172 && offsetof(struct packet, rows) == 128 &&
-               sizeof PACKET + 64 <= ACCU_probe_packet_BYTES, "Span read-ahead packet layout");
+               sizeof PACKET + ROWS * sizeof(struct row) + 64 <= ACCU_probe_packet_BYTES, "Span read-ahead packet layout");
 _Static_assert(END + 32 < PRIMER && PRIMER + 112 < COLOR - 32 &&
                COLOR + PIXELS * 2 + 32 < TEXTURE && TEXTURE + 128 < SCAN &&
                SCAN + WIDTH * 480 < DEPTH - 32 && !(MARK_X & 1) &&
@@ -118,17 +126,23 @@ static uint32_t generate(unsigned width)
     return hash(uncached(START), WORDS);
 }
 
-static void inspect(struct row *r)
+static bool writing(unsigned kind)
+{
+    return kind == STORE || kind == LATE_STORE || kind == STORE_READ;
+}
+
+static void inspect(struct row *r, const struct surface *s)
 {
     const volatile uint32_t *const list = uncached(START);
-    uint32_t *const color_base = cached(COLOR - 32);
+    uint32_t *const color_base = cached(s->color - 32);
     uint32_t *const depth_base = cached(DEPTH - 32);
     /* Only settled visits reach this verifier. Read whole cache lines to
        finish before the next launch edge, after discarding any old tags. */
-    data_cache_hit_invalidate(color_base, PIXELS * 2 + 64);
+    const unsigned shift = s->color - COLOR;
+    data_cache_hit_invalidate(cached(COLOR - 32), PIXELS * 2 + 64 + (shift ? 16 : 0));
     data_cache_hit_invalidate(depth_base, PIXELS * 2 + 64);
     const volatile uint32_t *const color = color_base + 8, *const depth = depth_base + 8;
-    const unsigned marker = pixel_index(r->marker) / 2;
+    const unsigned marker = s->pixel / 2, width = widths[r->shape];
     uint32_t hc = 2166136261u, hz = hc, hs = hc;
     bool valid = list[-1] == WORD(GUARD) && list[WORDS] == WORD(GUARD) && hash(list, WORDS) == r->command_hash;
     for (unsigned i = 0; i < 8; ++i)
@@ -140,7 +154,7 @@ static void inspect(struct row *r)
             const unsigned i = (y * WIDTH + x) / 2;
             const uint32_t word = color[i];
             const uint32_t z = depth[i];
-            const bool covered = y >= Y && y < Y + TRI_ROWS && x >= X && x < X + widths[r->shape];
+            const bool covered = y >= Y && y < Y + TRI_ROWS && x >= X && x < X + width;
             const unsigned painted = ((word >> 16) != BG) + ((word & 0xffffu) != BG);
             r->painted += painted;
             valid &= painted == 2u * covered && z == WORD(Z);
@@ -148,37 +162,46 @@ static void inspect(struct row *r)
             if (i != marker)
                 hs = (hs ^ word) * 16777619u;
             hz = (hz ^ z) * 16777619u;
+            if (covered && s->reference) {
+                const unsigned j = ((y - Y) * width + (x - X)) / 2;
+                if (s->save_reference)
+                    s->reference[j] = word;
+                else if (i != marker || (!writing(r->kind) && r->kind != PRESEED))
+                    valid &= word == s->reference[j];
+            }
         }
     r->value = color[marker];
     r->neighbor = color[marker + 1];
     r->color_hash = hc;
     r->stable_hash = hs;
     r->depth_hash = hz;
+    if (s->witnesses) {
+        s->witnesses[0] = color[marker - 1];
+        s->witnesses[1] = color_base[0];
+        s->witnesses[2] = color[PIXELS / 2];
+        s->witnesses[3] = depth_base[0];
+        s->witnesses[4] = depth[PIXELS / 2];
+    }
 
     if (!valid || r->painted != widths[r->shape] * TRI_ROWS)
         r->flags |= BAD_SURFACE;
 }
 
-static bool writing(unsigned kind)
-{
-    return kind == STORE || kind == LATE_STORE || kind == STORE_READ;
-}
-
-static void capture(struct row *r)
+static void capture(struct row *r, const struct surface *s)
 {
     if (!quiet()) {
         r->flags |= BAD_SETUP;
         return;
     }
-    fill_surface(COLOR, BG);
+    fill_surface(s->color, BG);
     fill_surface(DEPTH, Z);
     if (r->kind == PRESEED) {
-        volatile uint32_t *const word = uncached(COLOR + 2 * pixel_index(r->marker));
+        volatile uint32_t *const word = uncached(s->color + 2 * s->pixel);
         *word = WORD(REPLACE);
         dma_barrier();
     }
 
-    if (!prime(BLEND)) {
+    if (!prime_color(BLEND, s->color)) {
         r->flags |= BAD_SETUP;
         return;
     }
@@ -187,7 +210,7 @@ static void capture(struct row *r)
     LIVE = (struct clock){
         .start = START, .end = END, .demand = WORD(REPLACE), .age = r->gate,
         .port = r->kind == CURRENT ? (uintptr_t)&dpc[DPC_CURRENT] :
-                r->kind == IRQ ? (uintptr_t)mi_interrupt : (uintptr_t)uncached(COLOR + 2 * pixel_index(r->marker)),
+                r->kind == IRQ ? (uintptr_t)mi_interrupt : (uintptr_t)uncached(s->color + 2 * s->pixel),
         .mode = r->kind == CURRENT ? QDR_TERMINAL : r->kind == IRQ ? QDR_IRQ :
                 r->kind == STORE_READ ? QDR_STORE_READ : writing(r->kind) ? QDR_STORE :
                 r->kind == READ ? QDR_FETCH : QDR_DRY,
@@ -205,6 +228,8 @@ static void capture(struct row *r)
     r->offer_lo = LIVE.offer_lo;
     r->offer_hi = LIVE.offer_hi;
     r->prior = LIVE.prior;
+    if (s->reference)
+        r->prior = (struct cut){LIVE.slots[2].gate, LIVE.slots[2].lo, LIVE.slots[2].hi};
     r->observed = LIVE.first;
     r->post_sync = LIVE.slots[0].gate;
 
@@ -243,7 +268,7 @@ static void capture(struct row *r)
         r->flags |= BAD_WINDOW;
 
     if (!r->flags)
-        inspect(r);
+        inspect(r, s);
 }
 
 static void make_plan(struct plan out[PER_VISIT])
@@ -359,6 +384,8 @@ static void score(const struct packet *p, unsigned visit)
     }
 }
 
+#include "rdp_span_horizontal.inc"
+
 static void fixture(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -367,17 +394,22 @@ static void fixture(struct accu_result *result)
     }
     if (!accu_probe_claim_rdp_video(result))
         return;
-    const bool full = accu_test_argument() == FULL;
+    const unsigned profile = accu_test_argument();
+    const bool full = profile == FULL, horizontal = profile >= H_FORWARD;
+    const uint32_t *const image = horizontal ? accu_horizontal_code : accu_span_code;
+    const uint32_t *const image_end = horizontal ? accu_horizontal_end : accu_span_end;
 
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 2, .count = full ? ROWS : LEN(compact), .stride = sizeof(struct row),
+        .magic = horizontal ? H_MAGIC : MAGIC, .version = 2,
+        .count = full ? ROWS : LEN(compact), .stride = horizontal ? sizeof(struct horizontal_row) : sizeof(struct row),
         .per_visit = full ? PER_VISIT : LEN(compact), .command = START, .end = END, .color = COLOR,
         .depth = DEPTH, .texture = TEXTURE, .scan = SCAN, .code = (uintptr_t)CODE,
-        .bytes = 4 * (accu_span_end - accu_span_code), .offer_pc = CODE_PC(accu_span_offer),
-        .store_pc = CODE_PC(accu_span_store), .live = (uintptr_t)&LIVE,
+        .bytes = 4 * (image_end - image),
+        .offer_pc = CODE_PC(image, horizontal ? accu_horizontal_offer : accu_span_offer),
+        .store_pc = CODE_PC(image, horizontal ? accu_horizontal_store : accu_span_store), .live = (uintptr_t)&LIVE,
         .pitch = WIDTH, .height = TRI_ROWS, .x = MARK_X, .first_row = Y + FIRST_ROW, .width = {48, 96},
     };
 
@@ -393,7 +425,11 @@ static void fixture(struct accu_result *result)
 
     for (unsigned i = 0; i < LEN(regs); ++i)
         p->vi[i] = vi[regs[i]];
-    accu_install_code(CODE, accu_span_code, p->bytes);
+    accu_install_code(CODE, image, p->bytes);
+    if (horizontal) {
+        capture_horizontal(p, profile);
+        goto done;
+    }
     struct plan plan[PER_VISIT];
     if (full)
         make_plan(plan);
@@ -404,7 +440,8 @@ static void fixture(struct accu_result *result)
         struct row *const r = &p->rows[p->complete++];
         *r = (struct row){.visit = i / p->per_visit, .shape = a->shape, .marker = a->marker,
                           .kind = a->kind, .gate = a->age};
-        capture(r);
+        const struct surface s = {.color = COLOR, .pixel = pixel_index(r->marker)};
+        capture(r, &s);
         p->flags |= r->flags;
         if (r->flags & (BAD_SETUP | BAD_DP | BAD_WINDOW))
             goto done;
@@ -417,13 +454,18 @@ done:
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         accu_exact(result, p->complete, p->count);
-        for (unsigned v = 0; v < (full ? 2u : 1u); ++v)
-            score(p, v);
+        if (!horizontal)
+            for (unsigned v = 0; v < (full ? 2u : 1u); ++v)
+                score(p, v);
     }
-    accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->complete * sizeof(struct row));
+    const size_t bytes = offsetof(struct packet, rows) + p->complete * p->stride;
+    accu_probe_capture(ID, p, horizontal ? finish_horizontal(p, bytes) : bytes);
 }
 
-static const struct accu_parameter_range ranges[] = {{FULL, FULL, 1, "Reciprocal two-width row sweep"}};
+static const struct accu_parameter_range ranges[] = {
+    {FULL, FULL, 1, "Reciprocal two-width row sweep"},
+    {H_FORWARD, H_REVERSE, 1, "Horizontal row-32 read-ahead sweep, forward or reverse first"},
+};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = LEN(ranges)};
 const struct accu_test_meta accu_meta_1598 = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_rdp_span_read_ahead_tests) = {

@@ -1243,7 +1243,7 @@ ID | Test | Run | Registration
 1595 | ri.bank-status-read-only | [`bank_status`](../src/rdram/ri_bank_status.c#L236) | [`ri_bank_status.c`](../src/rdram/ri_bank_status.c#L364)
 1596 | rsp.short-packet-cpu-crossover | [`run`](../src/sp/sp_short_packet.c#L481) | [`sp_short_packet.c`](../src/sp/sp_short_packet.c#L592)
 1597 | rdp.crossed-row-cpu-pressure | [`fixture`](../src/rdp/rdp_crossed_pressure.c#L746) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L664) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L759)
-1598 | rdp.span-destination-read-ahead (Count) | [`fixture`](../src/rdp/rdp_span_read_ahead.c#L362) | [`rdp_span_read_ahead.c`](../src/rdp/rdp_span_read_ahead.c#L430)
+1598 | rdp.span-destination-read-ahead (Count) | [`fixture`](../src/rdp/rdp_span_read_ahead.c#L389) | [`rdp_span_read_ahead.c`](../src/rdp/rdp_span_read_ahead.c#L472)
 1599 | pi.staging-boundary (Count) | [`fixture`](../src/pi/pi_staging.c#L473) | [`pi_staging.c`](../src/pi/pi_staging.c#L554)
 
 ## 1600–1699

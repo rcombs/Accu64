@@ -52,19 +52,12 @@ static void fill_surface(uint32_t address, unsigned value)
     data_cache_hit_writeback_invalidate(base, PIXELS * 2 + 64);
 }
 
-#ifdef QDR_VARIABLE_DRAW_MODE
-static bool prime(uint32_t draw_mode)
-#else
-static bool prime(void)
-#endif
+static bool prime_color(uint32_t draw_mode, uint32_t color)
 {
-#ifndef QDR_VARIABLE_DRAW_MODE
-    const uint32_t draw_mode = 0x005041c8;
-#endif
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
     const uint32_t list[] = {
         0xe7000000, 0, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4,
-        0xff100000 | (WIDTH - 1), COLOR, 0xfe000000, DEPTH, 0xef882c3f, draw_mode,
+        0xff100000 | (WIDTH - 1), color, 0xfe000000, DEPTH, 0xef882c3f, draw_mode,
         0xfd100007, TEXTURE, 0xf5100000, 0x07000000,
         0xe6000000, 0, 0xf3000000, 0x07007000, 0xe7000000, 0,
         0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
@@ -82,6 +75,18 @@ static bool prime(void)
     return done && dpc[DPC_CURRENT] == PRIMER + sizeof list &&
         !(dpc[DPC_STATUS] & IDLE_DPC) && !(*mi_interrupt & MI_DP);
 }
+
+#ifdef QDR_VARIABLE_DRAW_MODE
+static inline bool prime(uint32_t draw_mode)
+{
+    return prime_color(draw_mode, COLOR);
+}
+#else
+static inline bool prime(void)
+{
+    return prime_color(0x005041c8, COLOR);
+}
+#endif
 
 #ifdef QDR_CONTROLLED_GEOMETRY
 static void triangle(uint32_t *dest, unsigned left, unsigned width, unsigned shade, unsigned alpha)

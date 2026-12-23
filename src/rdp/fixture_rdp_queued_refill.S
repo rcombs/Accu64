@@ -90,6 +90,17 @@ accu_qdr_code:
     sw      $t0,QDR_EDGE+8($s0)
     sw      $t4,QDR_EDGE+12($s0)
     addiu   $s1,$t4,QDR_END_AGE
+#ifdef QDR_HORIZONTAL_SCOPE
+    /* One bracketed read in the beam-to-START interval with DP idle.
+       Never access RI between END and the end of a scored visit. */
+    lui     $t7,0xa470
+    mfc0    $t8,$9
+    lw      $t9,16($t7)
+    mfc0    $t6,$9
+    sw      $t8,QDR_SLOT+2*QDR_SLOT_BYTES($s0)
+    sw      $t9,QDR_SLOT+2*QDR_SLOT_BYTES+4($s0)
+    sw      $t6,QDR_SLOT+2*QDR_SLOT_BYTES+8($s0)
+#endif
     lw      $t0,QDR_START($s0)
     lw      $t1,QDR_END($s0)
     lui     $t7,0xa410
