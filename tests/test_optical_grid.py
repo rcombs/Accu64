@@ -103,7 +103,7 @@ class PackedGridTests(unittest.TestCase):
     def test_full_result_packets(self):
         rng = random.Random(64)
         packets = [packet(b"AC64", 10, page, 15, b"".join(
-            decode.RECORD.pack(i + 1, 4, rng.getrandbits(32), 0, 0)
+            decode.RECORD.pack(60000 + i, 4, rng.getrandbits(32), 0, 0)
             for i in range(page * 10, (page + 1) * 10))) for page in range(15)]
         for hue, expected in ((True, 14), (False, 7)):
             count, frame = self.draw(packets, hue)

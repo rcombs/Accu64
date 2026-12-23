@@ -18,6 +18,7 @@ else:
 
 TABLE_PREFIX = b".rodata.accu64.tests."
 ELF_SECTION = struct.Struct(">10I")
+ACCU_DETAIL_SIGNED_MILLI = 3  # enum accu_detail_format in src/test_policy.h
 
 
 def test_tables(path):
@@ -105,9 +106,13 @@ def main():
             args.manifest.write_text(json.dumps(metadata, indent=2) + "\n")
         if args.host_policy:
             policy = {"generated_from": "ACCU_TEST_TABLE descriptors; do not edit",
-                      "tests": [{key: row[key] for key in
-                                 ("id", "name", "flags", "on_demand", "expansion", "observation")}
-                                for row in metadata["tests"]]}
+                      "tests": []}
+            for row in metadata["tests"]:
+                host_row = {key: row[key] for key in
+                            ("id", "name", "flags", "on_demand", "expansion", "observation")}
+                if row.get("detail", {}).get("format") == ACCU_DETAIL_SIGNED_MILLI:
+                    host_row["signed_observation"] = True
+                policy["tests"].append(host_row)
             output = ('{\n  "generated_from": ' + json.dumps(policy["generated_from"]) + ',\n  "tests": [\n'
                       + ",\n".join("    " + json.dumps(row) for row in policy["tests"]) + "\n  ]\n}\n")
             args.host_policy.parent.mkdir(parents=True, exist_ok=True)

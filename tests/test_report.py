@@ -137,6 +137,12 @@ def summary_packet(*, version=1, total=45):
     return (header + struct.pack(">I", zlib.crc32(header))).ljust(200, b"\0")
 
 
+def observation_packet(test_id, value, lower, upper):
+    words = (word & 0xffffffff for word in (value, lower, upper))
+    payload = decode.HEADER.pack(b"AC64", 1, 1, 0, 1, 7) + decode.RECORD.pack(test_id, 4, *words)
+    return (payload + struct.pack(">I", zlib.crc32(payload))).ljust(decode.PAGE_BYTES, b"\0")
+
+
 class ReportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -194,6 +200,34 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(pages[1]["results"][0]["epc"], 0x80001000)
         self.assertEqual(pages[1]["results"][1], {"id": 1517, "kind": "observed", "value": 163058,
                                                  "observed_lower": 163020, "observed_upper": 163097})
+
+    def test_signed_observed_intervals(self):
+        for test_id in (19, 174, 3999):
+            for value, lower, upper in ((118, -2344, 2580), (-1158, -4897, 2580),
+                                        (-4960, -18787, -2000), (4960, 2000, 18787),
+                                        (0, 0, 0)):
+                with self.subTest(test_id=test_id, value=value, lower=lower, upper=upper):
+                    row, = decode.decode(observation_packet(test_id, value, lower, upper))["results"]
+                    self.assertEqual(row, {"id": test_id, "kind": "observed", "value": value,
+                                           "observed_lower": lower, "observed_upper": upper})
+
+    def test_observed_interval_validation(self):
+        for value, lower, upper in ((-10, -9, 1), (2, -9, 1), (-1, 1, -9), (1, 0, 0)):
+            with self.subTest(value=value, lower=lower, upper=upper):
+                with self.assertRaisesRegex(ValueError, "Invalid observed interval"):
+                    decode.decode(observation_packet(19, value, lower, upper))
+
+        # These words straddle the sign bit in a valid unsigned interval.
+        row, = decode.decode(observation_packet(1517, 0x80000000, 0x7fffffff, 0x80000001))["results"]
+        self.assertEqual(row, {"id": 1517, "kind": "observed", "value": 0x80000000,
+                               "observed_lower": 0x7fffffff, "observed_upper": 0x80000001})
+        with self.assertRaisesRegex(ValueError, "Invalid observed interval"):
+            decode.decode(observation_packet(1517, 118, -2344, 2580))
+
+        corrupted = bytearray(observation_packet(19, 118, -2344, 2580))
+        corrupted[decode.HEADER.size + 3] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            decode.decode(corrupted)
 
     def test_c_summary_round_trip(self):
         summary = decode.decode(self.encoded_summary)

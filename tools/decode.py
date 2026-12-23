@@ -42,6 +42,11 @@ RECORD = struct.Struct(">HBIII")
 KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match")
 SUMMARY_KINDS = ("match", "different", "timing_in", "timing_out", "observed", "skipped",
                  "expected_fault", "fault", "pending")
+TEST_POLICY_PATH = Path(__file__).resolve().parent / "data/test_policy.json"
+SIGNED_OBSERVATIONS = frozenset(
+    row["id"] for row in json.loads(TEST_POLICY_PATH.read_text())["tests"]
+    if row.get("signed_observation")
+)
 
 
 def signed(value):
@@ -221,10 +226,12 @@ def _decode_detail(packet):
             row.update(cause=value, epc=lower, bad_vaddr=upper)
         elif kind in (1, 2):
             row.update(expected=lower)
-        elif kind == 4 and (lower or upper):
+        elif kind == 4 and (lower or upper or test_id in SIGNED_OBSERVATIONS):
+            if test_id in SIGNED_OBSERVATIONS:
+                value, lower, upper = map(signed, (value, lower, upper))
             if not lower <= value <= upper:
                 raise ValueError("Invalid observed interval")
-            row.update(observed_lower=lower, observed_upper=upper)
+            row.update(value=value, observed_lower=lower, observed_upper=upper)
         results.append(row)
     return {"page": page, "pages": pages, "generation": generation, "results": results}
 
