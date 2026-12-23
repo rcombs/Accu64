@@ -598,6 +598,65 @@ The archive under release hash
 retains both scouts, the scored raw packets, the native capture
 manifests, and the independent holdouts.
 
+### SIR1 direct PIF read recovery edges
+
+[#559 parameters `20` and `24`](../si.md#direct-pif-read-recovery-edge-sweep)
+each pass all 384 visits on a direct NTSC SummerCart64 cold boot and
+again from the unselected ROM in a warm session. Two scout boots also
+completed both refresh controls. Each pass covers every Count phase in
+each 48-Count sweep. The warmed predecessor and target LWs run at
+`0x8020f078` and `0x8020f0c4`. The first predecessor's closing
+triplet supplies the phase for the run, and each pair checks its own
+relative gap and close. The PIF packet, SI state and RI mode checks pass.
+
+In the graded captures the final-to-final sweep returns at +1,488 Count
+for all eight visits with a 509-Count gap, and at +1,536 for all eight
+with a 510-Count gap. The settled sweep moves from the +9,216 edge to
+the +9,264 edge between gaps 8,237 and 8,238 Count. The earliest edge
+at the crossover agrees across all three address pairs. The results
+below count completed visits by how many whole periods elapsed after
+their earliest eligible return. These counts are diagnostic.
+
+| Capture | Earliest edge | One extra period | Two extra periods |
+| --- | ---: | ---: | ---: |
+| Cold, refresh paused | 354 | 29 | 1 |
+| Cold, refresh enabled | 353 | 31 | 0 |
+| Warm, refresh paused | 349 | 35 | 0 |
+| Warm, refresh enabled | 350 | 34 | 0 |
+
+At word 1 to first word and gap 520, the paused scout's two visits
+opened the predecessor 8,954 Count after the upper RI bracket and
+measured 2,013 CPU clocks through its close. The actual target gap
+matched. The target closed at +1,536 and +1,584 Count. The two-period
+case appears at gap 524 in the paused cold qualification. Its
+reciprocal visit has the same addresses and gap and measures one
+extra period. Later returns persist with either refresh mode and
+also occur after settling and on the repeated final word. The
+phase and address controls establish the earliest eligible edge.
+The cause of additional periods remains unresolved, and the
+ROM retains them as observations.
+
+Pinned Ares `38cdd9a` and Mupen64Plus `b53ea006` complete all
+384 visits on the same refresh-enabled ROM in both tested settings.
+Their default fixed delay gives 2,003 CPU clocks per bracket and
+fails the hardware phase grade. With `N64_TRIAL_SI_CLOCK=1`,
+both pass and return on the earliest edge at every gap.
+
+The warm #559 Default row passes before and after the scopes in
+62.031 and 47.490 ms from USB dispatch to test end. SIL1 selector
+`18` and SIC1 selector `1c` pass all 40 and 624 visits. Host checks
+run 337 tests with 29 optional skips.
+
+The paused scope ROM SHA-256 is
+`8bd3917272993e2e4f5d5f9c23b881fbd8217dfcca98e2a3d8a3b11c78241cda`.
+The enabled scope ROM SHA-256 is
+`2858e3f31b97999c553bcc1bc094f1c8fc19d84743d3483096e1ede5ed985af5`.
+The addressed request SHA-256 is
+`863e494a3b2a7af997e2ba296c91ef8ccd86b35668e9f57c1a2412f41b8cfddb`.
+The raw packets, exact ROMs, host and native measurements, and
+repeat instructions are in
+`Accu64Validation/runs/8bd3917272993e2e4f5d5f9c23b881fbd8217dfcca98e2a3d8a3b11c78241cda/`.
+
 ### SIC1 idle SI register and PIF return clocks
 
 Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each

@@ -1229,6 +1229,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pif-recovery.z64 559 20
 python3 -B tools/check_si_read_recovery.py --check mailbox.bin
 ```
 
+[Console qualification](qualification/si.md#sir1-direct-pif-read-recovery-edges)
+
 ### Idle SI register return in CPU clocks
 
 Compact #2529 compares KSEG1 reads of SI_STATUS, SI_DRAM_ADDR and
