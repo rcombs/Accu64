@@ -1385,12 +1385,23 @@ three registers leaves their internal bridge implementation open.
 [RCP MI register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 Default takes both CPU half-phases in both reciprocal orders.
-`RUN 2458 00000001` sweeps all six issue phases, and `RAW 2458`
-exports the corresponding MIM1 packet.
+`RUN 2458 00000001` sweeps all six issue phases in the boot Count
+basis. `RUN 2458 00000002` uses the guarded DPC STATUS reference also
+used by #2459. It takes the reference with scanout stopped and refresh
+enabled, then uses the same warm sampler and VI interrupt fixture.
+The sampler converts each target to the current Count basis before
+warming, accounts for Count wrap and checks the measured opening
+against the requested DPC-relative phase. This profile scores exact
+timing by phase for each single MASK slot and the adjacent pair.
+
+`RAW 2458` exports the corresponding MIM1 packet. Version 2 adds the
+raw reference Count after the captured rows. Each row keeps the raw
+timestamps alongside the requested phase. The decoder reports both
+the phase relative to the reference and the raw Count phase.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 mim1.z64 2458 1
-python3 -B tools/check_mi_mask_context.py --json mailbox.bin
+python3 -B tools/scope_mailbox.py select accu64.z64 mim1.z64 2458 2
+python3 -B tools/check_mi_mask_context.py --check --json mailbox.bin
 ```
 
 ## RI refresh BANK period with scanout off

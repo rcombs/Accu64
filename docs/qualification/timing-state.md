@@ -990,6 +990,38 @@ compact case takes 108.583 ms in the cold USB preflight and
 92.059 ms in the warm targeted run. The host suite ran 180
 checks with ten optional skips.
 
+### DPC-referenced MIM1
+
+The guarded scope ROM
+`d84bce955d2d63d804937e3c9e79577d0bb70fe95f1f1c4482819ff95a6c5456`
+passed all 384 visits on each of two independent NTSC SummerCart64
+ROM-direct boots. The raw MIM1 packets are
+`fa6c7a3893dcdbd139536fe3c72115737189abaed77071f2aa6f060c43f4b9ee`
+and
+`2df7ec8bcc9dc20877b5e5370dcfc8da55c548bcaa3409b8367dec145afa575c`.
+The reference Count values were `0x10e47d5d` and `0x10e4d775`.
+Each boot has 360 matched instruction contrasts and 192 matched
+pending-minus-clear contrasts. In both reciprocal orders and both
+VI states, each row had the following CPU-clock timings.
+
+| Warm body | DPC-relative phase 0 | 1 | 2 | 3 | 4 | 5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NOP | 6 | 6 | 6 | 6 | 6 | 6 |
+| MASK in first slot | 16 | 17 | 17 | 16 | 17 | 17 |
+| MASK in second slot | 17 | 17 | 16 | 17 | 17 | 16 |
+| Two adjacent MASK loads | 27 | 28 | 28 | 27 | 28 | 28 |
+
+The 128-visit original-console compact control passed with 28 clocks
+for the pair at both sampled raw phases, 2 and 5. The pinned ares
+`a93847b4` replay reproduced the guarded table. In the historical
+ares `5a8e4190` Default trace, the adjacent pair took 29 clocks at
+each of those compact phases in one VI-pending visit. The reciprocal
+pending visit at each phase took 28 clocks. Their matched single
+slots each took 17 clocks and NOP took 6. A fixed phase rotation
+preserves the 27–28-clock range. The extra clock is visible within
+the adjacent-pair window, whose two endpoint samples leave the
+internal source of the stall unresolved.
+
 ## VCP1 VI CONTROL and CURRENT return timing
 
 [Fixture and decoder](../cpu.md#vi-control-current-and-width-return-timing)
