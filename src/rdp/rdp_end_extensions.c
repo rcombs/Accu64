@@ -3318,6 +3318,13 @@ struct dma512_run {
     uint32_t first, second, progress, active_status, active_mem, active_dram;
     uint32_t status, pending, ack, pc, mem, dram, rd_len, wr_len, rounds, failed;
 };
+_Static_assert(offsetof(struct dma512_run, release) == 0 &&
+               offsetof(struct dma512_run, busy) == 16 &&
+               offsetof(struct dma512_run, clear) == 24,
+               "Serial DMA BUSY sampler trace layout");
+_Static_assert(RSP_DMA512_BUSY_IMAGE_BYTES <= ACCU_matched_fetch_code_BYTES,
+               "Serial DMA BUSY sampler fits the shared code slot");
+typedef uint32_t dma512_busy_fn(struct dma512_run *, const void *);
 struct dma512_trace {
     struct dma512_run runs[DMA512_VISITS][DMA512_ARMS];
     unsigned count;
@@ -3356,26 +3363,6 @@ static bool dma512_ip2(void)
     return cause & 0x400;
 }
 
-static void sample_dma512_busy(struct dma512_run *run, uint32_t start)
-{
-    uint32_t last = run->release[0].lo;
-    do {
-        const uint32_t before = TICKS_READ() - start;
-        const bool busy = short_sp_regs[6];
-        const uint32_t after = TICKS_READ() - start;
-        if (busy && !run->busy.hi)
-            run->busy = (struct bracket){last, after};
-
-        if (!busy && run->busy.hi) {
-            run->clear = (struct bracket){last, after};
-            return;
-        }
-        last = before;
-        /* BREAK can become pending after a BUSY read and before the
-           next poll. Keep sampling until we observe the clear edge. */
-    } while (last < 8192 && (run->busy.hi || !dma512_ip2()));
-}
-
 static bool measure_dma512(struct dma512_run *r, unsigned arm)
 {
     static const unsigned placements[] = {0x100, 0x400, 0x700};
@@ -3408,11 +3395,13 @@ static bool measure_dma512(struct dma512_run *r, unsigned arm)
             r->failed |= DMA512_IRQ;
             return false;
         }
-        const uint32_t start = TICKS_READ();
-        launch_dma512(&r->release[pass], start);
+        uint32_t start;
         if (!pass) {
-            sample_dma512_busy(r, start);
+            void *const observer = ACCU_SCRATCH(matched_fetch_code);
+            start = ((dma512_busy_fn *)observer)(r, observer);
         } else {
+            start = TICKS_READ();
+            launch_dma512(&r->release[pass], start);
             wait_until(start, DMA512_CHECKPOINT);
             r->checkpoint.lo = TICKS_READ() - start;
             r->progress = short_sp_dmem[progress];
@@ -3541,6 +3530,7 @@ __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *r
         accu_skip(result, 3);
         return;
     }
+    accu_install_code(ACCU_SCRATCH(matched_fetch_code), accu_dma512_busy_image, sizeof accu_dma512_busy_image);
     /* Leave the CPU's exception delivery masked. Publish SP in Cause.IP2. */
     *(volatile uint32_t *)0xa430000c = 2;
     dma_barrier();

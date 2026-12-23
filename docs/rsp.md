@@ -651,9 +651,10 @@ repeatable RDRAM refresh cadence, using 3155 for H_SYNC and both LEAP
 periods on PAL. It restores the incoming timing on exit.
 
 A separate single-descriptor launch provides CPU brackets for
-SP release, first BUSY and first clear. Once the CPU sees BUSY,
-it continues polling for clear even if BREAK has become pending.
-The long launch polls
+SP release, first BUSY and first clear. The CPU observer warms its fixed
+scratch image before release and holds the observations in registers
+through the poll. Once it sees BUSY, it continues polling for clear
+even if BREAK has become pending. The long launch polls
 cached CP0 Cause for IP2 after one joint SP progress and cursor
 snapshot at the +2,048 Count target. Raw MI.SP, HALT, BROKE, the
 terminal cursor and both LEN aliases are retained at completion

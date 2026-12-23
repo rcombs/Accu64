@@ -266,3 +266,69 @@ accu_si_sp_drain_slot:
     break   0
 accu_si_sp_drain_end:
     .set pop
+
+/* Single-descriptor CPU probe. a0 is the trace row and a1 the cached
+ * scratch entry. Warm the entire path before release. Hold the samples
+ * in registers until the aperture closes or the deadline expires. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 32
+    .globl accu_dma512_busy_image
+accu_dma512_busy_image:
+    addiu   $t0,$a1,.Ldma512_release-accu_dma512_busy_image
+    addiu   $t1,$a1,.Ldma512_finish-accu_dma512_busy_image
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    sltu    $t2,$t0,$t1
+    bne     $t2,$0,1b
+     nop
+    lui     $t0,0xa404
+    ori     $t1,$0,1
+    or      $t3,$0,$0                /* Previous poll opening. */
+    or      $t4,$0,$0                /* BUSY upper, zero until seen. */
+    or      $t5,$0,$0                /* BUSY lower. */
+    or      $t6,$0,$0                /* Clear lower. */
+    or      $t7,$0,$0                /* Clear upper. */
+    .balign 32
+.Ldma512_release:
+    mfc0    $v0,$9
+    sw      $t1,16($t0)
+    sync
+    mfc0    $a2,$9
+    nop
+    subu    $a2,$a2,$v0
+2:  mfc0    $t1,$9
+    lw      $t2,24($t0)
+    mfc0    $a3,$9
+    subu    $t1,$t1,$v0
+    beq     $t2,$0,3f
+     subu   $a3,$a3,$v0
+    bne     $t4,$0,5f
+     nop
+    or      $t4,$a3,$0
+    b       5f
+     or     $t5,$t3,$0
+3:  beq     $t4,$0,4f
+     nop
+    or      $t6,$t3,$0
+    b       6f
+     or     $t7,$a3,$0
+4:  mfc0    $t2,$13
+    nop
+    andi    $t2,$t2,0x400
+    bne     $t2,$0,6f              /* No DMA control can BREAK without BUSY. */
+     nop
+5:  sltiu   $t2,$t1,8192
+    bne     $t2,$0,2b
+     or     $t3,$t1,$0
+6:  sw      $0,0($a0)
+    sw      $a2,4($a0)
+    sw      $t5,16($a0)
+    sw      $t4,20($a0)
+    sw      $t6,24($a0)
+    jr      $ra
+     sw     $t7,28($a0)
+.Ldma512_finish:
+    .space RSP_DMA512_BUSY_IMAGE_BYTES - (. - accu_dma512_busy_image)
+    .set pop
