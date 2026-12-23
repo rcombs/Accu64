@@ -811,6 +811,98 @@ The validation archive under the tested candidate hash retains both
 transcripts, the ROMs, the per-ID comparison, and the build equivalence
 checks.
 
+### Count halves and starting-row controls
+
+A scout ran the ordinary 512-index loop on an NTSC N64 with an
+Expansion Pak and direct-boot SummerCart64. Scanout crossed an
+empty field before stopping. Refresh was paused after a rising RI
+bank edge. The fully cached launch path made a dependent KSEG1
+read of the chosen page and then used a register-only gate.
+Count triplets checked each of six CPU/RCP opening phases and
+resolved the exact duration. The first-page scout ran in both test
+orders on two independent boots. An adjacent-page control changed
+only the final read and its expected value.
+
+| ID | First writeback page, CPU clocks | Adjacent page, CPU clocks | Largest spread at one fixed phase, CPU clocks |
+| ---: | ---: | ---: | ---: |
+| 32 | 5,123 | — | 0 |
+| 33 | 5,259–5,266 | 5,266–5,273 | 6 |
+| 34 | 6,491–6,495 | 6,498–6,505 | 6 |
+| 35 | 10,749–10,759 | 10,756–10,765 | 9 |
+
+In #33, opening the adjacent page produced both 5,267 and 5,273
+clocks at phase 2. The enclosing DPC CLOCK snapshots advanced
+4,413 and 4,417 RCP clocks, respectively, consistent with the
+six-CPU-clock difference. Both visits had stationary DPC cursors.
+The earlier short-train scope sees the first sustained-service
+stall near the sixth dirty writeback. The whole-sweep bracket
+leaves the specific writeback behind the extra delay unresolved.
+The dirty grades retain the established preparation and Count
+limits because both page treatments still spread at a fixed phase.
+
+#### Locating the #33 spread
+
+The follow-up used the adjacent page and fixed the writeback opening
+at phase 2. It also gated and timed the read that opened that page.
+At read phase 0, a 47-clock read followed by a 69-clock gap produced
+5,267, 5,269, 5,270 and 5,272 clocks, three times each in the first
+12 repeats. All 60 visits for read phases 1–5 took 5,267 clocks.
+The full-sweep split also recurred at 5,267 and 5,273 with that same
+read and gap in the cutoff fixture.
+
+The timed cutoff through the 16th dirty index took 307 clocks on
+every visit. The fixture then finished the whole sweep and verified
+backing and invalidation independently. Nearby late cutoffs gave
+5,247 or 5,253 clocks at index count 510, exactly 5,257 at 511,
+5,267 or 5,273 at 512, and exactly 5,275 at 513. The variation
+appears near the closing bracket, thousands of clocks after the
+dirty prefix was issued.
+
+Extending the preload three I-cache lines beyond the closing
+bracket gave 5,267 clocks on all 72 full-sweep visits. A comparison
+with identical preload traffic and continuation tags invalidated
+in one arm gave 5,267 on all 288 visits across both arms. Rotating
+the read phases through all repeat positions also gave 5,267 on
+all 216 full sweeps. That ROM's sampler entry moved from
+`0x800887e0` to `0x80088840`.
+
+A matched ROM added 96 bytes of padding before the sampler and
+used the original repeat order. The sampler moved across the
+`0x80088800` page boundary. The original address again gave both
+5,267 and 5,273 clocks at the 512-index endpoint. At the moved
+address all 108 full sweeps, including 18 with read phase 0,
+took 5,267 clocks on two boots. The 513-index endpoint now gave
+5,281 clocks once among 108 visits, with 5,275 on the others.
+That iteration revisits the first, already invalidated index.
+The padding changes where the extra six clocks appear. The
+evidence points to a placement-sensitive interlock near the
+measurement endpoint, with the responsible transaction unresolved.
+[VR4300 instruction-fetch interlocks](https://hack64.net/docs/VR43XX.pdf#page=108)
+
+The extra preload with a free-running final read still left
+phase-matched spreads of 5, 6 and 11 clocks in #33, #34 and #35,
+respectively, across two boots. In the production #33 holdouts
+the eight recorded visits took 5,270 clocks with both Count
+halves represented.
+
+#### Exact clean grade
+
+For #32, adjacent reads use the original padding slots and recover
+both endpoint halves. The ROM checks every sweep against 5,123
+CPU clocks. The timing row uses CPU clocks and the legacy trace
+retains the raw Count readings.
+
+The production ROM passed all four clean dispatches on two
+independent boots, with both Count halves represented. The #33–35
+holdouts also passed. Cold Default and same-boot warm ALL each
+completed 1,656 rows with 259 expected skips and matched the
+archived `1e0730e9` main baseline by verdict and skip reason.
+The baseline rebuild reproduced the archived ROM byte for byte.
+The host suite ran 283 tests with 15 optional skips.
+
+The ROMs, source patches, transcripts and phase comparisons are in
+`Accu64Validation/runs/7abbb762f0c9bb29b39c1b3b6d1157fd06c0b60f402d2283bdbda8ca33534fec/`.
+
 ## IWP1 indexed writeback startup and row turn
 
 [The #33 parameter 1 scope](../cpu.md#indexed-writeback-startup-and-the-2-kib-row-turn)
