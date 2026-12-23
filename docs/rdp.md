@@ -9311,6 +9311,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 hrp1.z64 1510 0000003F
 python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
 ```
 
+### VFW1 VI final fetch width
+
+Select **VI final fetch width** under #1510 or send
+`RUN 1510 0000004E` followed by `RAW 1510`. VFW1 uses #1035's
+NTSC RGBA16 AA0 mode, 320-pixel stride, X/Y scale `0x200/0x400`
+and scanout plane at physical `0x1aed80`. The five visible
+windows start at 108 and end at 716, 744, 748, 752 or 780.
+The empty control keeps the same VI mode and sets H_START to zero.
+Each window settles before sampling.
+
+The HRE1 sampler primes `0x424800` through KSEG1 and invalidates
+the demand line. At each gate it brackets one dependent cached LW
+at `0x801ea164` targeting physical `0x422800`. Three series
+around the expected trailing bursts and a late flank cover
++2600 to +2920 Count relative to the programmed line-192 gate.
+The 672 visits retain actual CPU opening and return times against the
+line-192 and line-194 edge brackets. Two visits per gate and window
+retain both RI snapshots, and the sweep runs in reciprocal order.
+
+The ROM checks the sampled aperture, VI geometry, device idleness,
+cache tags, data and scanout plane guards. Timing contrasts are
+diagnostic. The decoder compares visits in the same traversal with
+equal RI snapshots and overlapping CPU opening brackets. CPU return
+timing reflects both contention and row history, so the address and
+count of VI requests remain unresolved. The sweep takes one line per
+field and runs on demand.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vfw1.z64 1510 0000004E
+python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
+```
+
 ### NCC1 no-Z color and command credit
 
 Select **No-Z color and command credit** under #1510, or send
