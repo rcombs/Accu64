@@ -74,6 +74,45 @@ count, 0x110 plus a register index is the VI readback, and 0x200 plus
 a word index identifies the first source mismatch.
 [Original-console qualification](qualification/vi-replicate.md)
 
+## Staged writes with VI stopped and running
+
+**2720** exercises the CPU path to VI_TEST_ADDR and VI_STAGED_DATA.
+Each arm seeds all 128 slots in blank diagnostic mode (`VI_CTRL = 0x3880`)
+and finishes a separate sacrificial group to give the staging latches
+the same starting history. The stopped controls check that writing lanes
+0 and 1, with or without lane 2, leaves the seed intact. A write to lane 3
+commits the two words and reads back zero even when the value written to
+lane 3 is nonzero. The 0, 1, 3 control records the auxiliary byte without
+scoring a specific latch value.
+
+The running controls use progressive NTSC, test mode clear, horizontal
+start 127, X increment 256, and zero X and Y offsets. They compare a sham,
+an address-only sequence, and the full transaction at CURRENT 162 on
+the last active line and at CURRENT 174 in vertical blank. Both address
+and store traffic occur in a single warmed assembly routine. It brackets
+the CURRENT edge and records Count before the sequence and last write,
+and after a VI_CTRL read that fences the CPU MMIO stream.
+CURRENT must still identify the expected line. The routine closes the
+control in blank at CURRENT 184–190, and the ROM checks that the stop
+fence is within 45,000 Count ticks of the anchor. The ROM then records
+its transition into diagnostic mode and reads both banks.
+
+The target is the lower-bank group beginning at test address 24. The
+normal fetch preserves that bank and overwrites the upper bank from the
+framebuffer. The overwrite control starts with the CPU payload in
+the target and changes H start to 128 before launch. This makes the
+framebuffer replace the CPU payload. The ROM checks both banks outside
+the observed live target, the source words, and restoration of both
+banks, VI_TEST_ADDR and programmed registers. The target's running data
+and auxiliary reads remain observations. A post-stop match to the CPU
+payload would establish retention through the stop and diagnostic
+transition. Active pixel output would require a separate observation.
+
+Run `RUN 2720` followed by `RAW 2720` to retain the VSW1 packet. The
+[fixture](../src/vi/vi_staged_write.c) defines the arm order and the
+[scratch routine](../src/vi/vi_staged_write_program.S) records the timing
+witnesses in 32-bit Count ticks. The ROM also runs this case in Default.
+
 ## What was already known
 
 * [N64brew's VI X scale errata](https://n64brew.dev/wiki/Video_Interface?oldid=5791#Errata)
