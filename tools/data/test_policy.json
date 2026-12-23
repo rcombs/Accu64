@@ -1242,6 +1242,7 @@
     {"id": 1821, "name": "cop1.nonfinite.double-unary-move", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1822, "name": "cop1.fcsr.single-history", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1823, "name": "cop1.fcsr.double-history", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1824, "name": "cop1.extrema.exact-product-cancellation", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1900, "name": "rsp.vector.vmulf", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1901, "name": "rsp.vector.vmulu", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1902, "name": "rsp.vector.vrndp", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

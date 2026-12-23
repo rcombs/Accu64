@@ -1342,6 +1342,7 @@ ID | Test | Run | Registration
 1821 | cop1.nonfinite.double-unary-move | [`unary_d`](../src/cop1/cop1_nonfinite_corners.c#L120) → [`unary`](../src/cop1/cop1_nonfinite_corners.c#L70) | [`cop1_nonfinite_corners.c`](../src/cop1/cop1_nonfinite_corners.c#L132)
 1822 | cop1.fcsr.single-history | [`single`](../src/cop1/cop1_fcsr_history.c#L88) → [`test`](../src/cop1/cop1_fcsr_history.c#L56) | [`cop1_fcsr_history.c`](../src/cop1/cop1_fcsr_history.c#L97)
 1823 | cop1.fcsr.double-history | [`dbl`](../src/cop1/cop1_fcsr_history.c#L89) → [`test`](../src/cop1/cop1_fcsr_history.c#L56) | [`cop1_fcsr_history.c`](../src/cop1/cop1_fcsr_history.c#L98)
+1824 | cop1.extrema.exact-product-cancellation | [`test`](../src/cop1/cop1_finite_extrema.c#L9) | [`cop1_finite_extrema.c`](../src/cop1/cop1_finite_extrema.c#L49)
 
 ## 1900–1999
 
