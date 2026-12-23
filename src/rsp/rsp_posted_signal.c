@@ -107,11 +107,11 @@ static void install(const struct route *route, size_t bytes)
     accu_install_code((void *)(uintptr_t)PSO_CODE, image, bytes);
 }
 
-static bool sample_clock_valid(const struct row *r)
+static bool sample_clock_valid(const struct clock *clock, unsigned phase)
 {
-    const uint32_t *const c = r->clock.stamp;
+    const uint32_t *const c = clock->stamp;
     const uint32_t half = c[1] - c[0] - 1;
-    return half < 2 && c[2] - c[0] == 4 && (2 * (c[2] % 3) + half) % PHASES == r->phase &&
+    return half < 2 && c[2] - c[0] == 4 && (2 * (c[2] % 3) + half) % PHASES == phase &&
            c[3] - c[2] <= 64 && c[5] - c[4] - 1 < 2 && c[6] - c[4] == 4 && c[8] - c[7] - 1 < 2 &&
            c[9] - c[7] == 4 && c[4] - c[3] < 128 && c[7] - c[6] < 128 &&
            c[10] - c[2] >= PSO_WAIT && c[10] - c[2] <= PSO_WAIT + 16;
@@ -181,7 +181,7 @@ static void record(struct row *r, const struct route *route, volatile const uint
     r->guard[1] = dmem[PSO_SAMPLES / 4 - 1];
     r->guard[2] = dmem[PSO_SAMPLES / 4 + SAMPLES];
 
-    if (!sample_clock_valid(r))
+    if (!sample_clock_valid(&r->clock, r->phase))
         r->flags |= BAD_CLOCK;
     const uint32_t other = r->before.sp & (SIGNAL_BITS & ~SP_STATUS_SIG0);
     const bool signaled = route->control != NO_SIGNAL;
@@ -319,7 +319,11 @@ static void test(struct accu_result *result)
     accu_probe_capture(ID, p, offsetof(struct report, row) + p->count * sizeof(struct row));
 }
 
+#include "rsp_mi_posted_store.inc"
+
 ACCU_TEST_TABLE(accu_rsp_posted_signal_tests) = {
     {ID, "rsp.cpu-posted-signal [ppm]", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {MIS_ID, "mi.read-across-sp-store [ppm]", mis_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_mis_meta},
     {0},
 };

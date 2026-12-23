@@ -1,0 +1,13 @@
+#ifndef ACCU64_RSP_MI_STORE_LAYOUT_H
+#define ACCU64_RSP_MI_STORE_LAYOUT_H
+
+#define MIS_OPEN 52
+#define MIS_ISSUE 56
+#define MIS_VALUE 60
+#define MIS_RI_EDGE 64
+#define MIS_CODE_BYTES 0x680
+#define MIS_ANCHOR_SETTLE 80
+#define MIS_CUT_MAX 60
+#define MIS_PROBE_WORDS (MIS_CUT_MAX + 4)
+
+#endif

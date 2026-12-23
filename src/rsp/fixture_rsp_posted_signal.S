@@ -1,4 +1,5 @@
 #include "rsp_posted_signal_layout.h"
+#include "rsp_mi_store_layout.h"
 #include "cpu/count_phase_gate.inc"
 
     .set push
@@ -7,6 +8,8 @@
     .section .rodata.rsp_posted_signal_images,"a",@progbits
     .balign 32
     .globl pso_cpu, pso_release, pso_prefix, pso_signal, pso_cpu_end
+    .globl pso_signal_value, pso_warm_end, pso_cpu_runway
+    .globl pso_hot_branch, pso_hot
 
     .macro triplet first,second,third
     mfc0    \first,$9
@@ -36,12 +39,14 @@ pso_cpu:
     lw      $s3,PSO_RAM($s0)
     li      $s4,PSO_WIDTH
     li      $s5,PSO_STORE_WORD
+pso_signal_value:
     ori     $s6,$zero,0x400
     ori     $s7,$zero,1
     lw      $a3,PSO_PHASE($s0)
     li      $t0,PSO_CODE
     addiu   $t0,$t0,.Lhot-pso_cpu
     li      $t1,PSO_CODE
+pso_warm_end:
     addiu   $t1,$t1,.Lhot_end-pso_cpu
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -49,10 +54,12 @@ pso_cpu:
      nop
     li      $t9,PSO_CODE
     addiu   $t9,$t9,.Lrunway-pso_cpu+20
+pso_hot_branch:
     b       .Lhot
      nop
     .balign 32
 .Lhot:
+pso_hot:
     accu_count_phase_jump
 .Lrunway:
     .space  20,0
@@ -65,6 +72,7 @@ pso_cpu:
 pso_release:
     sw      $s7,16($s1)
     mfc0    $t3,$9
+pso_cpu_runway:
     .space  144*4,0
     triplet $t4,$t5,$t6
 pso_prefix:
@@ -132,4 +140,81 @@ pso_rsp:
     break
      nop
 pso_rsp_end:
+
+    .globl mis_tail, mis_tail_end
+mis_tail:
+    /* The copied branch's delay slot holds the first return stamp.
+       Retain its Count half without adding any device accesses. */
+    nop
+    nop
+    mfc0    $t8,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t9,$9
+    addiu   $s7,$t2,PSO_WAIT
+1:  mfc0    $s4,$9
+    subu    $a3,$s4,$s7
+    bltz    $a3,1b
+     nop
+    sync
+    sw      $t0,PSO_STAMPS+0($s0)
+    sw      $t1,PSO_STAMPS+4($s0)
+    sw      $t2,PSO_STAMPS+8($s0)
+    sw      $t3,PSO_STAMPS+12($s0)
+    sw      $t4,PSO_STAMPS+16($s0)
+    sw      $t5,PSO_STAMPS+20($s0)
+    sw      $t6,PSO_STAMPS+24($s0)
+    sw      $t7,PSO_STAMPS+28($s0)
+    sw      $t8,PSO_STAMPS+32($s0)
+    sw      $t9,PSO_STAMPS+36($s0)
+    sw      $s4,PSO_STAMPS+40($s0)
+    sw      $a0,MIS_OPEN($s0)
+    sw      $a2,MIS_ISSUE($s0)
+    sw      $v0,MIS_VALUE($s0)
+    sw      $v1,MIS_RI_EDGE+0($s0)
+    sw      $s5,MIS_RI_EDGE+4($s0)
+    sw      $a1,MIS_RI_EDGE+8($s0)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+mis_tail_end:
+
+    .globl mis_anchor, mis_anchor_jump, mis_anchor_end
+mis_anchor:
+    /* The whole image is warm. Read RI only before releasing the RSP.
+       Preserve an enclosing BANK edge and settle before the Count gate. */
+    lui     $t0,0xa470
+    lui     $t5,0x0001
+    mfc0    $t2,$9
+    lw      $t1,16($t0)
+    addiu   $t3,$t2,10000
+1:  move    $v1,$t2
+    mfc0    $t2,$9
+    lw      $a1,16($t0)
+    xor     $t4,$t1,$a1
+    mfc0    $s5,$9
+    and     $t4,$t4,$t5
+    bnez    $t4,2f
+     subu   $t4,$s5,$t3
+    bltz    $t4,1b
+     nop
+    move    $a1,$zero
+2:  addiu   $t3,$s5,MIS_ANCHOR_SETTLE
+3:  mfc0    $t4,$9
+    subu    $t4,$t4,$t3
+    bltz    $t4,3b
+     nop
+mis_anchor_jump:
+    b       mis_anchor_jump
+     nop
+mis_anchor_end:
     .set pop
