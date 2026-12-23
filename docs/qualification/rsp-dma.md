@@ -2167,6 +2167,42 @@ The archive retains both native raw packets and the exact
 addressed request SHA-256
 `7367b112b659ec77757bd1daff22dc84fa1ab07742988a7f607f6867c57dbd4b`.
 
+#### Signed step and plateau
+
+The revised MDS1 verdict passed all 36 visits on each of two
+direct-SC64 NTSC Expansion Pak cold boots and both warm dispatches.
+The first warm dispatch followed Default #1035 and MDV1. The second
+followed #1036 and #1037. Both holdouts and the closing Default
+#1035 dispatch passed. MDS1 took 1,342 and 1,351 ms from USB RUN
+to the test-end marker.
+
+| Blank VI measurement | Observed across both visit orders |
+| --- | ---: |
+| Gap 1 minus gap 0 at +49,152 Count, CPU loads | −26 to −20 |
+| Gap 1 minus gap 0 at +49,152 Count, SP cursor bytes | +1,408 to +2,952 |
+| Gaps 1–6 between +4,096 and +49,152 Count, CPU loads | 1,148–1,152 |
+| Gaps 2–6 minus gap 1 at +49,152 Count, CPU loads | −2 to +2 |
+| Gaps 2–6 minus gap 1 at +49,152 Count, SP cursor bytes | −904 to +776 |
+
+An earlier candidate rejected gap 5 at 1,258 cumulative loads.
+The first train opened at +29…33 Count relative to release,
+compared with +195…221 in the closest archived visit. Five of the
+six extra loads were already present at +4,096 Count. Between
+the first and fourth cuts, those visits completed 1,151 and
+1,150 loads. The plateau verdict uses that interval and retains
+the original observation cadence.
+
+Offline rescoring of the pinned request packets found that the
+corrected ares and Mupen builds both miss the signed CPU step
+in each visit. Mupen also misses the between-cut plateau and its
+cursor brackets at gap 1 span zero.
+
+Scoped ROM SHA-256
+`d4fec959fc45550a912ad620c08232d08fdcc67c539a1562c0fa2c684f2c851d`.
+The archive preserves the rejected packet and the cold and warm
+receipts for request SHA-256
+`a5f25846c0d7012636f43288e1ccef577103a8c35eac3db7c29900302a95f9af`.
+
 ## Maximal DMEM DMA under concurrent CPU, DP and VI work
 
 ID 1035 passed two cold NTSC N64 boots and a targeted USB rerun
