@@ -1629,6 +1629,56 @@ The explicit profile retains both strata and reciprocal order.
 python3 -B tools/check_mmio_sp_train.py report.bin --check
 ```
 
+## Reciprocal MI reads during SP, PI and RDP work
+
+MRP1 (#2677) compares the CPU's fixed-PC `LW` train and the selected
+device's completion in the same visit. Each device visits a Cause-only
+sham, `MI_VERSION`, `MI_INTR`, `MI_INTR_MASK`, its own status port, and a
+different device's status port. Every arm also runs with the workload
+parked. The different-device port is `SP_STATUS` for PI and `PI_STATUS`
+for SP and RDP. [SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf) ·
+[Nintendo 64 Programming Manual, §27.1](https://ultra64.ca/files/documentation/online-manuals/man-v5-1/pro-man/pro27/27-01.htm)
+
+The three workloads are a 2 KiB RDRAM-to-DMEM DMA, a 512-byte cartridge
+DMA, and a mapped RDP list that fills a guarded 64×24 RGBA16 surface.
+The SP observer polls its local DMA-busy register and raises BREAK after
+the transfer. PI uses its DMA interrupt and RDP uses FullSync with the
+RSP parked. Only the selected MI source drives Cause.IP2. CPU service is
+disabled, VI is stopped after an empty field, and RI refresh stays
+enabled.
+
+Both launch ages are measured from a rising RI bank indication. The
+cached sampler then offers the workload, visits absolute 27-Count probe
+deadlines and seals the result using Count and Cause. SP uses 7 probes,
+PI uses 96, and RDP uses 32. Each train ends before its completion on
+the console, leaving a finer Cause-only tail. Each raw sample includes
+its actual opening, return and Cause bracket. In guests that slip a
+probe, the next deadline stays on the original schedule. Count advances
+every two CPU clocks. [VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks register data, payloads and guards, completion and
+acknowledgement, phase admission, probe cadence, and the individual MI
+and external read latency classes. It also checks the Cause-only
+completion bands and the signed changes versus Cause. On original
+hardware, both external status ports delayed the fill's FullSync by
+14–27 Count in the two launch phases with the short train. The scored
+RDP delay band is 10–40 Count, with a signed band of −16 through +16
+Count for the other completion comparisons. The decoder retains signed
+completion intervals relative to each phase's Cause arm and signed
+per-read delay relative to the same port's parked visit. An interval
+containing zero gives the resolution of that comparison. SP completion
+includes the RSP's local observation and BREAK publication, and the
+completion intervals describe the selected device and workload only.
+
+Default runs both phases in forward order. Explicit parameter `1`
+uses the same order, and `2` reverses phases and arms for the cold
+holdout. The raw packet is available in the trace viewer and over USB.
+
+```sh
+# RUN 2677 00000001 or RUN 2677 00000002, then RAW 2677
+python3 -B tools/decode_mi_reciprocal.py report.bin
+```
+
 #### Uncached CPU load placement during the same SP transfer
 
 `RUN 2433 00000009` selects MST2, a reciprocal placement sweep of
