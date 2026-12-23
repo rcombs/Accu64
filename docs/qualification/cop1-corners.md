@@ -62,6 +62,25 @@ set, even for a mathematically exact subnormal. FS clear, or enabling either
 UF or IX, instead requires Unimplemented Operation and no destination write.
 The exact normal controls must succeed with every setting.
 
+## Double-to-single range neighbors: 1816–1817
+
+1816 has 480 arms around the largest finite single, its overflow midpoint,
+the next power of two, the largest double and halfway significands near one.
+1817 has 576 arms around the smallest normal single and its halfway
+predecessor, plus very small normal doubles. Both signs and every rounding
+mode run with IX and the relevant OF/UF enable masked or enabled; the low
+row also crosses FS clear/set. Direct/delay execution and source aliases
+check precise trapping and source preservation.
+
+A double just above the largest finite single can produce that finite
+single with IX alone, or infinity with OF+IX under directed rounding. A
+value just below the minimum normal can round into the normal range;
+otherwise the underflow FS/enable rules apply. Exact single endpoints must
+remain exact. Fixtures come from integer/rational conversion arithmetic,
+with host checks pinning overflow ties, directed signs and rounding into
+the normal range. Reproduce with
+`python3 tools/generate_cop1_narrow_boundaries.py --check`.
+
 ## Original-console scope receipts
 
 ### Original-console scope: cop1-long-limits
@@ -100,4 +119,22 @@ isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
 Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
 the exact ROM and source provenance are retained under receipt
 `cop1-underflow-44276f368093`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.
+
+### Original-console scope: cop1-narrowing
+
+Unselected ROM SHA-256 `cbb58b719154ff3e1ac2bfadc7cd5d7095ff21050c53de0981624ba568f54d61`; implementation `9930f9f7b0a3a31d28cc49eefdda11be184e4bfe`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1816 | 7490 | 51.076 | 70.773–74.527 |
+| 1817 | 9306 | 61.990 | 84.230–88.033 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`cop1-narrowing-cbb58b719154`. These are scoped results; the merge queue performs the
 rebased full cold Default and same-boot warm ALL qualification.
