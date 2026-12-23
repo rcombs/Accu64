@@ -1,0 +1,25 @@
+#ifndef ACCU64_SI_READ_RECOVERY_LAYOUT_H
+#define ACCU64_SI_READ_RECOVERY_LAYOUT_H
+
+#include "si_idle_read_layout.h"
+
+#define SIR_CODE_BYTES 0x400
+#define SIR_LOOP_OVERHEAD 8
+#define SIR_QUIET_COUNT 8192
+
+#define SIR_PRE_STATUS 0
+#define SIR_PRE_MI 4
+#define SIR_POST_STATUS 8
+#define SIR_POST_MI 12
+#define SIR_RI_BEFORE 16
+#define SIR_RI_AFTER 20
+#define SIR_QUIET 24
+#define SIR_PRIOR_OPEN 28
+#define SIR_PRIOR_CLOSE 40
+#define SIR_TARGET_OPEN 52
+#define SIR_TARGET_CLOSE 64
+#define SIR_PRIOR_VALUE 76
+#define SIR_TARGET_VALUE 80
+#define SIR_TRACE_BYTES 84
+
+#endif

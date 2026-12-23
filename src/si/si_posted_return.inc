@@ -67,6 +67,8 @@ static void si_posted_scope_profiles(struct accu_result *result)
         si_idle_read_scope(result);
     else if (scope == SIC_SCOPE)
         sic_run(result, true);
+    else if (scope == SIR_PAUSED_SCOPE || scope == SIR_ENABLED_SCOPE)
+        si_read_recovery_scope(result, scope == SIR_ENABLED_SCOPE);
     else if (scope == ACCU_SI_POSTED_RETURN_SCOPE)
         si_posted_return(result);
     else
