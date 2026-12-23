@@ -101,7 +101,7 @@ static void psc_stage(const struct psc_row *row, uint32_t source)
     dma_barrier();
 }
 
-static unsigned psc_inspect(struct psc_row *row, uint32_t source)
+static unsigned psc_inspect_at_phase(struct psc_row *row, uint32_t source, unsigned phase)
 {
     const unsigned length = psc_lengths[row->shape];
     const bool outgoing = psc_outgoing(row);
@@ -125,7 +125,7 @@ static unsigned psc_inspect(struct psc_row *row, uint32_t source)
         flags |= PSC_BAD_CLOCK;
     else
         row->clocks = 2 * (row->cpu.access.hi - row->cpu.access.lo) + before + after - 3;
-    if (2 * (row->cpu.access.lo % 3) + 2 - before != 3 ||
+    if (2 * (row->cpu.access.lo % 3) + 2 - before != phase ||
         row->cpu.access.lo - row->cpu.release.lo != 116)
         flags |= PSC_BAD_MATCH;
     if (dry && (row->cpu.value || row->clocks != 4))
@@ -153,6 +153,11 @@ static unsigned psc_inspect(struct psc_row *row, uint32_t source)
             flags |= PSC_BAD_TAP;
     }
     return flags;
+}
+
+static unsigned psc_inspect(struct psc_row *row, uint32_t source)
+{
+    return psc_inspect_at_phase(row, source, 3);
 }
 
 static unsigned psc_trial(struct psc_row *row, uint32_t source)

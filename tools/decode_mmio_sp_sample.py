@@ -9,7 +9,8 @@ import struct
 
 
 HEADER = struct.Struct(">4s16I")
-ROWS = {1: struct.Struct(">43I"), 2: struct.Struct(">44I")}
+PHASE_REFERENCE = struct.Struct(">5I")
+ROWS = {1: struct.Struct(">43I"), 2: struct.Struct(">44I"), 3: struct.Struct(">44I")}
 MARKERS = ("none", "SIG0", "inert")
 TARGETS = ("local progress", "SP_STATUS", "MI_INTR", "DPC_CLOCK", "VI_CURRENT")
 SIG0 = 1 << 7
@@ -48,14 +49,19 @@ def decode(raw):
     (magic, version, stride, count, flags, profile, missing, elapsed, pc, entry, offer, source,
      marker_first, marker_last, vi_min, vi_max, vi_step) = HEADER.unpack_from(raw)
     layout = ROWS.get(version)
-    if magic != b"PSS1" or not layout or stride != layout.size or len(raw) != HEADER.size + count * stride:
+    header_size = HEADER.size + (PHASE_REFERENCE.size if version == 3 else 0)
+    if magic != b"PSS1" or not layout or stride != layout.size or len(raw) != header_size + count * stride:
         raise ValueError("invalid PSS1 framing")
+    phase_reference = None
+    if version == 3:
+        epoch, origin, *witnesses = PHASE_REFERENCE.unpack_from(raw, HEADER.size)
+        phase_reference = dict(epoch=epoch, origin=origin, pi_clocks=witnesses)
 
     rows = []
     marked = defaultdict(list)
     lines = defaultdict(list)
     pairs = defaultdict(dict)
-    for w in layout.iter_unpack(raw[HEADER.size:]):
+    for w in layout.iter_unpack(raw[header_size:]):
         active, port, tap, tap_slot, shift, clocks, errors = w[26:33]
         beam, marker, slot, start_status, after_beam = w[38:43]
         shift = shift if shift < 2**31 else shift - 2**32
@@ -70,7 +76,7 @@ def decode(raw):
                    open=[opened, oh], close=[closed, ch], clocks=clocks, value=w[10],
                    cause=w[11:13], irq=w[13:15], release=release, ri_edge=ri_edge,
                    ri=[w[4], w[5], w[33]], prime=w[21:24],
-                   status=[start_status, w[34]], mi=w[36], cursor=w[35], initial_cursor=w[43] if version == 2 else None,
+                   status=[start_status, w[34]], mi=w[36], cursor=w[35], initial_cursor=w[43] if version >= 2 else None,
                    release_to_open=age(opened, oh, release), release_to_close=age(closed, ch, release),
                    ri_to_release=[delta(ri_edge[1], release[0]), delta(ri_edge[0], release[1])],
                    prime_to_release=[delta(w[22], release[0]), delta(w[21], release[1])])
@@ -162,7 +168,8 @@ def decode(raw):
                                     if parked["closing"] and live["closing"] else None))
 
     return dict(version=version, profile=profile, flags=flags, count=count, missing=missing, elapsed_count=elapsed,
-                pc=pc, entry=entry, offer_slot=offer, source=source, marker_limits=[marker_first, marker_last],
+                pc=pc, entry=entry, offer_slot=offer, source=source, phase_reference=phase_reference,
+                marker_limits=[marker_first, marker_last],
                 vi_schedule=[vi_min, vi_max, vi_step], rows=rows, contrasts=contrasts, absent_markers=absent,
                 marker_apertures=marker_apertures, marker_interference=interference, vi_apertures=vi_apertures)
 

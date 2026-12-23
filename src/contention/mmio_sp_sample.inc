@@ -6,7 +6,7 @@ enum {
     PSM_FIRST_MARK = 136, PSM_LAST_MARK = 157, PSM_FIRST_SHIFT = -4, PSM_SHIFTS = 8,
     PSM_VI_MIN = 2760, PSM_VI_MAX = 2886, PSM_VI_STEP = 2,
     PSM_VI_CONTROL = 0x13016, PSM_VI_EMPTY = 0x03ff0000,
-    PSM_BAD_MARK = 128, PSM_BAD_VI = 256,
+    PSM_BAD_MARK = 128, PSM_BAD_VI = 256, PSM_BAD_PHASE = 512,
     PSM_INERT_SLOTS = 3, PSM_DRY_LAST_SET = 150,
 };
 static const uint8_t psm_taps[] = {16, 17, 18, 19, 22};
@@ -22,6 +22,7 @@ struct psm_row {
 struct psm_packet {
     uint32_t magic, version, stride, count, flags, profile, missing, elapsed;
     uint32_t pc, entry, offer_slot, source, marker_first, marker_last, vi_min, vi_max, vi_step;
+    uint32_t epoch, phase_origin, pi_clocks[3];
     struct psm_row rows[];
 };
 
@@ -35,13 +36,13 @@ enum {
     PSM_MAX_ROWS = 2 * (PSM_MARK_PAIRS + PSM_TAP_PAIRS + PSM_VI_PAIRS),
 };
 _Static_assert(offsetof(struct psm_row, beam_ref) == PSV_REF_LINE && sizeof(struct psm_row) == 176 &&
-               sizeof(struct psm_packet) == 68 &&
+               sizeof(struct psm_packet) == 88 &&
                sizeof(struct psm_packet) + PSM_MAX_ROWS * sizeof(struct psm_row) <= ACCU_probe_packet_BYTES,
                "PSS1 CPU sampler and diagnostic packet");
 
 extern const uint32_t accu_psr_preload[];
 extern const uint32_t accu_psv_image[], accu_psv_image_end[], accu_psv_access[];
-
+extern const uint32_t accu_psc_release_phase[], accu_psv_release_phase[];
 static void psm_stage(const struct psm_row *r, uint32_t source)
 {
     psc_stage(&r->psc, source);
@@ -61,35 +62,84 @@ static void psm_stage(const struct psm_row *r, uint32_t source)
     dma_barrier();
 }
 
-static bool psm_row(struct psm_packet *p, const struct psm_row *plan)
+static unsigned psm_measure(struct psm_row *r, const struct psm_packet *p,
+                            unsigned phase, uint32_t target)
 {
     typedef unsigned sampler(struct psm_row *, void *);
-    struct psm_row *const r = &p->rows[p->count++];
-    *r = *plan;
     struct psc_row *const q = &r->psc;
     uint32_t *const code = (void *)ACCU_SCRATCH(dcr_code);
-    q->cpu.target = q->probe == PSC_STATUS ? 0xa4040010u : q->probe == PSC_VI ? 0xa4400010u : 0;
+    const bool video = q->probe == PSC_VI;
+    q->cpu.target = target;
     q->cpu.si_target = (uintptr_t)(code + (accu_psc_pad_end - accu_psc_image - PSC_CPU_PAD));
     q->source_ptr = (uintptr_t)BUFFER;
     q->gate = PSR_GATE;
 
     psm_stage(r, p->source);
     r->start_status = sp[4];
-    /* A parked descriptor retains the previous published DMA cursor.
-       Capture actual readback before release, after programming the address. */
+    /* A parked descriptor retains the previous published DMA cursor. */
     r->start_cursor = sp[1];
-    if (((sampler *)code)(r, code)) {
-        q->flags = PSC_BAD_SETUP;
+
+    /* A Count lap adds two CPU clocks to the phase label. Leave room for
+       both bounded edge waits, followed by the sampler and its IRQ witness. */
+    uint32_t now;
+    do {
+        now = TICKS_READ();
+    } while (now >= UINT32_MAX - (PSP_EDGE_LIMIT + 200000u + PSP_DONE_AGE));
+    const bool lap = now < p->epoch;
+    const unsigned selected = (phase + 6u - 2u * lap) % 6u;
+    const uint32_t instruction = 0x34070000u | selected; /* ORI a3, zero, phase. */
+    const ptrdiff_t slot = video ? accu_psv_release_phase - accu_psv_image :
+                                  accu_psc_release_phase - accu_psc_image;
+    accu_install_code(code + slot, &instruction, sizeof instruction);
+    if (((sampler *)code)(r, code))
+        return PSC_BAD_SETUP;
+    if (video)
+        r->beam_after = vi[4];
+    unsigned flags = psc_inspect_at_phase(q, p->source, (3 + selected) % 6);
+    if ((q->cpu.access.lo < p->epoch) != lap)
+        flags |= PSC_BAD_MATCH;
+    if (!q->active && q->cursor != r->start_cursor)
+        flags |= PSC_BAD_PAYLOAD;
+    if ((q->cpu.cause_before | q->cpu.cause_after) & PSP_IP2)
+        flags |= PSC_BAD_REGISTER;
+    return flags;
+}
+
+static unsigned psm_phase_reference(struct psm_packet *p)
+{
+    /* At the fixed sampler PC, quiet PI_STATUS returns take 26, 27, 26
+       CPU clocks around the three even release phases. The long reply
+       uniquely labels the phase independently of the SP transfer. */
+    static const uint8_t pi_clocks[] = {26, 27, 26};
+    unsigned possible = 7;
+    for (unsigned i = 0; i < PSP_COUNT(pi_clocks); ++i) {
+        struct psm_row r = {.psc = {.probe = PSC_DPC, .cpu.phase = psp_phases[1]}};
+        const unsigned flags = psm_measure(&r, p, 2 * i, 0xa4600010u);
+        p->pi_clocks[i] = r.psc.clocks;
+        if (flags || (r.psc.cpu.value & 3u))
+            return 3;
+        unsigned supported = 0;
+        for (unsigned origin = 0; origin < PSP_COUNT(pi_clocks); ++origin)
+            supported |= (unsigned)(r.psc.clocks == pi_clocks[(i + origin) % 3]) << origin;
+        possible &= supported;
+    }
+    if (!possible || (possible & (possible - 1)))
+        return 3;
+    return __builtin_ctz(possible);
+}
+
+static bool psm_row(struct psm_packet *p, const struct psm_row *plan)
+{
+    struct psm_row *const r = &p->rows[p->count++];
+    *r = *plan;
+    struct psc_row *const q = &r->psc;
+    const uint32_t target = q->probe == PSC_STATUS ? 0xa4040010u : q->probe == PSC_VI ? 0xa4400010u : 0;
+    const unsigned phase = (6u - 2u * p->phase_origin) % 6u;
+    q->flags = psm_measure(r, p, phase, target);
+    if (q->flags & PSC_BAD_SETUP) {
         p->flags |= q->flags;
         return false;
     }
-    if (q->probe == PSC_VI)
-        r->beam_after = vi[4];
-    q->flags = psc_inspect(q, p->source);
-    if (!q->active && q->cursor != r->start_cursor)
-        q->flags |= PSC_BAD_PAYLOAD;
-    if ((q->cpu.cause_before | q->cpu.cause_after) & PSP_IP2)
-        q->flags |= PSC_BAD_REGISTER;
 
     const uint32_t stable = SP_STATUS_INTERRUPT_ON_BREAK | SP_STATUS_SSTEP | (0xfeu << 7);
     if ((r->start_status & SP_STATUS_SIG0) ||
@@ -270,22 +320,33 @@ static void psm_test(struct accu_result *result)
     }
 
     struct psm_packet *const p = &PSM_PACKET;
-    uint8_t *const code = ACCU_SCRATCH(dcr_code);
     *p = (struct psm_packet){
-        .magic = PSM_MAGIC, .version = 2, .stride = sizeof(struct psm_row), .profile = accu_test_argument(),
+        .magic = PSM_MAGIC, .version = 3, .stride = sizeof(struct psm_row), .profile = accu_test_argument(),
         .elapsed = TICKS_READ(), .entry = RSP_ENTRY, .source = PhysicalAddr(BUFFER),
-        .pc = (uintptr_t)code + 4 * (accu_psc_access - accu_psc_image),
+        .pc = (uintptr_t)ACCU_SCRATCH(dcr_code) + 4 * (accu_psc_access - accu_psc_image),
         .offer_slot = accu_psr_offer - accu_psr_worker, .marker_first = PSM_FIRST_MARK, .marker_last = PSM_LAST_MARK,
         .vi_min = PSM_VI_MIN, .vi_max = PSM_VI_MAX, .vi_step = PSM_VI_STEP,
     };
+    p->epoch = p->elapsed;
+    p->phase_origin = 3;
     accu_after_cleanup(psm_capture);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
     *(volatile uint32_t *)0xa430000cu = 0x556;
-    if (p->profile == 2 && !psm_vi_visits(p))
-        goto incomplete;
     if (!accu_probe_quiet_ntsc_video() || 4 * (accu_psc_image_end - accu_psc_image) > ACCU_dcr_code_BYTES)
         goto incomplete;
-    accu_install_code(code, accu_psc_image, 4 * (accu_psc_image_end - accu_psc_image));
+    uint32_t *const code = (void *)ACCU_SCRATCH(dcr_code);
+    const size_t bytes = 4 * (accu_psc_image_end - accu_psc_image);
+    accu_install_code(code, accu_psc_image, bytes);
+    p->phase_origin = psm_phase_reference(p);
+    if (p->phase_origin >= 3) {
+        p->flags |= PSM_BAD_PHASE;
+        goto incomplete;
+    }
+    if (p->profile == 2) {
+        if (!psm_vi_visits(p) || !accu_probe_quiet_ntsc_video())
+            goto incomplete;
+        accu_install_code(code, accu_psc_image, bytes);
+    }
     if (!psm_status_visits(p) || (p->profile != 2 && !psm_vi_visits(p)))
         goto incomplete;
 

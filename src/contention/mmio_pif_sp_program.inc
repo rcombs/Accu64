@@ -3,7 +3,7 @@
 
     .section .rodata.mmio_pif_sp_image,"a",@progbits
     .balign 32
-    .macro psp_cpu image,end,access,psr=0,psc=0,psv=0
+    .macro psp_cpu image,end,access,psr=0,psc=0,psv=0,phase=
     .globl \image,\end,\access
 \image:
     addiu   $sp,$sp,-64+16*(1-\psr)
@@ -86,6 +86,8 @@
     move    $t2,$ra
     move    $v1,$a3
     bal     .Lpsc_phase\@
+    .globl \phase
+\phase:
      move   $a3,$zero
 .Lpsc_phase\@:
     addiu   $t9,$ra,.Lpsc_release\@-.Lpsc_phase\@
@@ -273,8 +275,8 @@ accu_psr_pad_end:
 
     psp_cpu accu_psp_image,accu_psp_image_end,accu_psp_access
     psp_cpu accu_psr_image,accu_psr_image_end,accu_psr_access,1
-    psp_cpu accu_psc_image,accu_psc_image_end,accu_psc_access,1,1
-    psp_cpu accu_psv_image,accu_psv_image_end,accu_psv_access,1,1,1
+    psp_cpu accu_psc_image,accu_psc_image_end,accu_psc_access,1,1,0,accu_psc_release_phase
+    psp_cpu accu_psv_image,accu_psv_image_end,accu_psv_access,1,1,1,accu_psv_release_phase
 
     .section .rodata.mmio_pif_sp_worker,"a",@progbits
     .balign 8

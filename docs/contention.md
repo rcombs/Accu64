@@ -1594,7 +1594,12 @@ Across shifts −4 through +3, the live cutoff moves by 0, 1, 2, 3, 2,
 2, 2 and −1 RSP slots. The marker-free return extends by 0, 1, 3,
 4, 3, 3, 3 and 0 CPU clocks. The largest cutoff movement is
 compatible with pre-sample delay, with additional uncertainty from the
-marker command. The running-VI brackets leave the sampling and reply
+marker command. Three quiet PI_STATUS replies at fixed CPU openings identify
+the physical bus phase before the SP sweep. The copied sampler selects the
+calibrated phase for each visit, including after a Count wrap. A reciprocal
+phase control reproduced a five-clock return difference at shift −1 in the
+adjacent phase, with the same marker and local-progress checks.
+The running-VI brackets leave the sampling and reply
 components unresolved at CPU-clock resolution.
 
 The ROM checks the programmed status cutoff, marker-free reply delta,
