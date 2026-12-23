@@ -1,4 +1,5 @@
 #include "cached_ld_return_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .set push
     .set noreorder
@@ -186,4 +187,5 @@ accu_clr_restore:
 accu_clr_handler_end:
     .set pop
 
+#include "exception_return_store_program.inc"
 #include "dirty_ld_context_program.inc"

@@ -69,8 +69,8 @@ static void dlr_install(unsigned width, unsigned prefix)
     const unsigned op = width == DLR_LD ? 0x37 : 0x23;
     const unsigned slots = dlr_slots(prefix);
     for (unsigned i = 0; i < slots; ++i) {
-        body[2 * i] = load(op, 17, 2, 16 * i);
-        body[2 * i + 1] = load(op, 17, 3, 16 * i + 8);
+        body[2 * i] = memory_instruction(op, 17, 2, 16 * i);
+        body[2 * i + 1] = memory_instruction(op, 17, 3, 16 * i + 8);
     }
 
     if (!prefix)

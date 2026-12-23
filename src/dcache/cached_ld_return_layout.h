@@ -23,4 +23,9 @@
 #define CLR_RETURN_EPC  60
 #define CLR_LIVE_BYTES  64
 
+#define CRS_PRE_RETURN  64
+#define CRS_ORIGIN      68
+#define CRS_PHASE       72
+#define CRS_LIVE_BYTES  80
+
 #endif

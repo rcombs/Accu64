@@ -2,9 +2,11 @@
 #include "cached_ld_return_layout.h"
 #include "cpu/count_phase.h"
 #include "probe_capture.h"
+#include "probe_devices.h"
 #include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -124,9 +126,9 @@ static uint64_t value(unsigned i)
     return 0xcb648400006db700ull | ((uint64_t)i << 32) | i;
 }
 
-static uint32_t load(unsigned opcode, unsigned base, unsigned dest, unsigned offset)
+static uint32_t memory_instruction(unsigned opcode, unsigned base, unsigned reg, unsigned offset)
 {
-    return opcode << 26 | base << 21 | dest << 16 | offset;
+    return opcode << 26 | base << 21 | reg << 16 | offset;
 }
 
 static void install(const struct arm *arm)
@@ -141,18 +143,18 @@ static void install(const struct arm *arm)
         uint32_t *const train = image + (accu_clr_train - accu_clr_runner);
         for (unsigned i = 0; i < arm->slots; ++i)
             if (arm->kind != NOP_TRAIN)
-                train[i] = load(arm->kind == LW_TRAIN ? 0x23 : 0x37, 29, targets[i], 16 * i);
+                train[i] = memory_instruction(arm->kind == LW_TRAIN ? 0x23 : 0x37, 29, targets[i], 16 * i);
         switch (arm->kind) {
         case LD_ADDRESS:
-            train[1] = load(0x37, 2, 3, 0);
+            train[1] = memory_instruction(0x37, 2, 3, 0);
             break;
         case LD_SAME_DEST:
-            train[1] = load(0x37, 29, 2, 16);
+            train[1] = memory_instruction(0x37, 29, 2, 16);
             break;
         case LD_SPACED:
         case LD_ADDRESS_SPACED:
             train[1] = 0;
-            train[2] = arm->kind == LD_SPACED ? load(0x37, 29, 3, 16) : load(0x37, 2, 3, 0);
+            train[2] = arm->kind == LD_SPACED ? memory_instruction(0x37, 29, 3, 16) : memory_instruction(0x37, 2, 3, 0);
             break;
         default:
             break;
@@ -173,7 +175,7 @@ static void install(const struct arm *arm)
             image[accu_clr_status - accu_clr_handler] = 0x409a6000; /* mtc0 k0,Status */
         if (arm->restore)
             for (unsigned i = 0; i < CLR_REGS; ++i)
-                image[accu_clr_restore - accu_clr_handler + i] = load(0x37, 29, targets[i], 16 * i);
+                image[accu_clr_restore - accu_clr_handler + i] = memory_instruction(0x37, 29, targets[i], 16 * i);
         accu_install_code((void *)CLR_HANDLER, image, bytes);
     }
 }
@@ -193,6 +195,30 @@ static uint64_t expected(const struct arm *arm, unsigned i)
     return arm->kind == LW_TRAIN ? (uint64_t)(int64_t)(int32_t)(value(i) >> 32) : value(i);
 }
 
+static void prepare_frame(void)
+{
+    uint64_t *const frame = (void *)CLR_FRAME, *const witness = (void *)CLR_WITNESS;
+    for (unsigned i = 0; i < CLR_REGS; ++i) {
+        frame[2 * i] = value(i);
+        frame[2 * i + 1] = 0x57648ceae46d273bull ^ i;
+        witness[2 * i] = UINT64_MAX;
+    }
+}
+
+static bool frame_matches(const struct arm *arm, uint64_t data[CLR_REGS])
+{
+    const uint64_t *const frame = (void *)CLR_FRAME, *const witness = (void *)CLR_WITNESS;
+    bool match = true;
+    for (unsigned i = 0; i < CLR_REGS; ++i) {
+        data[i] = witness[2 * i];
+        if (data[i] != expected(arm, i) ||
+                frame[2 * i] != (arm->kind >= EPC_ONLY ? CLR_ORIGINAL + i : value(i)) ||
+                frame[2 * i + 1] != (0x57648ceae46d273bull ^ i))
+            match = false;
+    }
+    return match;
+}
+
 static void measure(struct packet *p, unsigned pass, const struct arm *arm)
 {
     const bool exception = arm->kind >= EPC_ONLY;
@@ -201,23 +227,13 @@ static void measure(struct packet *p, unsigned pass, const struct arm *arm)
 
     install(arm);
     struct observation *const live = (void *)CLR_LIVE;
-    uint64_t *const frame = (void *)CLR_FRAME, *const witness = (void *)CLR_WITNESS;
     memset(live, 0, sizeof *live);
-    for (unsigned i = 0; i < CLR_REGS; ++i) {
-        frame[2 * i] = value(i);
-        frame[2 * i + 1] = 0x57648ceae46d273bull ^ i;
-        witness[2 * i] = UINT64_MAX;
-    }
+    prepare_frame();
     /* No rewarm, staging or sample writes from C cross the measured body. */
     ((void (*)(unsigned))CLR_RUNNER)(exception);
     r->clocks = *live;
-    for (unsigned i = 0; i < CLR_REGS; ++i) {
-        r->data[i] = witness[2 * i];
-        if (r->data[i] != expected(arm, i) ||
-                frame[2 * i] != (exception ? CLR_ORIGINAL + i : value(i)) ||
-                frame[2 * i + 1] != (0x57648ceae46d273bull ^ i))
-            r->flags |= BAD_DATA;
-    }
+    if (!frame_matches(arm, r->data))
+        r->flags |= BAD_DATA;
 
     if (exception) {
         /* The handler stores the final opening stamp in the tail field. */
@@ -237,8 +253,15 @@ static void measure(struct packet *p, unsigned pass, const struct arm *arm)
     p->flags |= r->flags;
 }
 
+#include "exception_return_store.inc"
+
 static void cached_ld_return(struct accu_result *result)
 {
+    const unsigned parameter = accu_test_argument();
+    if (parameter == CRS_FORWARD || parameter == CRS_REVERSE) {
+        crs_test(result, parameter);
+        return;
+    }
     struct packet *const p = PACKET;
     *p = (struct packet){
         .magic = MAGIC, .version = 2, .stride = sizeof(struct row), .arms = ARMS, .passes = PASSES,
@@ -299,7 +322,8 @@ static void cached_ld_return(struct accu_result *result)
 #include "dirty_ld_context.inc"
 
 ACCU_TEST_TABLE(accu_cached_ld_return_tests) = {
-    {TEST_ID, "cpu.cached-ld-context-return (CPU clocks)", cached_ld_return, .flags = ACCU_TEST_QUIET},
+    {TEST_ID, "cpu.cached-ld-context-return (CPU clocks)", cached_ld_return,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2437},
     ACCU_EXPANSION_TEST(DLR_ID, "cpu.dirty-ld-context-train (Count)", dirty_ld_context,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2461),
     {0},
