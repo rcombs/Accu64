@@ -110,6 +110,7 @@ accu_pi_stage_end:
     .balign 32
     .globl pbd_runner, pbd_offer, pbd_poll, pbd_cause_tap, pbd_cursor_tap
     .globl pcs_warm_end, pcs_before_prime, pcs_anchor
+    .globl pbd_launch_phase
     .globl pbp_after_offer
     .globl pbd_save
 pbd_runner:
@@ -150,6 +151,7 @@ pcs_before_prime:
     lw      $s6,0($t1)
     xor     $s6,$s6,$zero
     mfc0    $s5,$9
+pbd_launch_phase:
     move    $a3,$zero
     accu_count_phase_jump
 .Lpbd_pad:

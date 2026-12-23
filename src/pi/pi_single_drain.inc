@@ -7,6 +7,7 @@ enum { PDS_DRY, PDS_STATUS, PDS_LAT, PDS_VI, PDS_MI, PDS_PORTS, PDS_RAM = PDS_PO
        PDS_ARMS = 2 * PDS_PORTS + 1 };
 static const uint16_t pds_anchors[] = {2144, 2224, 2272, 2288, 2448};
 static const uint16_t pds_compact[] = {2224, 2328, 2352, 2448};
+static const uint16_t pds_reference_pads[] = {2224, 2328, 2329};
 static const uint16_t pds_pub_pads[] = {2272, 2296, 2312, 2328};
 static const uint16_t pds_pub_ages[] = {1174, 1180, 1186, 1192, 1198};
 static const uint8_t pds_pub_ports[] = {PDS_DRY, PDS_STATUS, PDS_LAT, PDS_MI};
@@ -31,7 +32,7 @@ _Static_assert(sizeof(struct pds_row) == 192 && offsetof(struct pds_packet, rows
                sizeof PDS_PACKET <= ACCU_probe_packet_BYTES, "PDS1 packet and scratch layout");
 
 extern const uint32_t pds_dispatch[], pds_read[], pds_idle[], pds_cause[], pds_save_jump[], pds_done[], pds_end[];
-extern const uint32_t pds_publish_select[], pds_publish_age[];
+extern const uint32_t pds_publish_select[], pds_publish_age[], pbd_launch_phase[];
 #define PDS_OFFSET(symbol) (PCS_CODE_BYTES / 4 + ((symbol) - pds_dispatch))
 
 static uint32_t pds_branch(unsigned from, unsigned to)
@@ -39,7 +40,7 @@ static uint32_t pds_branch(unsigned from, unsigned to)
     return 0x10000000 | ((to - from - 1) & 0xffff);
 }
 
-static void pds_install(unsigned port, bool active, unsigned pub_age)
+static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned phase)
 {
     uint32_t image[PDS_CODE_LIMIT / 4];
     const size_t bytes = PCS_CODE_BYTES + 4 * (pds_end - pds_dispatch);
@@ -48,6 +49,7 @@ static void pds_install(unsigned port, bool active, unsigned pub_age)
     image[pcs_warm_end - pbd_runner] = (*pcs_warm_end & 0xffff0000) | bytes;
     image[pcs_before_prime - pbd_runner] = pds_branch(pcs_before_prime - pbd_runner, pcs_anchor - pbd_runner);
     image[pcs_before_prime - pbd_runner + 1] = 0;
+    image[pbd_launch_phase - pbd_runner] = 0x34070000u | phase; /* ORI a3, zero, phase. */
     image[pbp_after_offer - pbd_runner] = pds_branch(pbp_after_offer - pbd_runner, PDS_OFFSET(pds_dispatch));
     image[PDS_OFFSET(pds_save_jump)] = pds_branch(PDS_OFFSET(pds_save_jump), pbd_save - pbd_runner);
     if (port == PDS_DRY)
@@ -83,7 +85,7 @@ static bool pds_word(uint32_t value, uint32_t expected)
            ((value & 0xffff) == (expected & 0xffff) || (value & 0xffff) == SENTINEL);
 }
 
-static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row)
+static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned phase)
 {
     struct pbp_row *const r = &row->base;
     if (!pbp_prepare(r))
@@ -104,7 +106,7 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row)
     const struct pbd_clock *const c = &r->clock.base.base;
     const uint32_t before_half = c->tap_lo - r->clock.last_value;
     const uint32_t close_half = r->clock.cause_open - c->tap_hi;
-    if (!pbp_launch_valid(r) || before_half > 1 || close_half > 1 ||
+    if (!pbp_launch_valid_at_phase(r, phase) || before_half > 1 || close_half > 1 ||
         c->tap_lo - c->phase[2] < row->pad / 2 || c->tap_lo - c->phase[2] > row->pad / 2 + 48 ||
         c->tap_hi - c->tap_lo > 256 || c->tap_hi - c->tap_lo < 1)
         r->flags |= BAD_PHASE;
@@ -200,12 +202,37 @@ static unsigned pds_phase_reference(const struct pds_packet *p)
     return __builtin_ctz(candidates);
 }
 
+static unsigned pds_visit(struct pds_packet *p, struct pds_row *row, unsigned phase)
+{
+    /* Keep the bounded refresh wait and transfer on the same Count lap. */
+    uint32_t now = TICKS_READ();
+    while (now >= UINT32_MAX - 0x20000u)
+        now = TICKS_READ();
+    const unsigned raw_phase = (phase + 6 - 2 * (now < p->header.elapsed)) % 6;
+    pds_install(row->base.observer, row->active, row->pub_age, raw_phase);
+    return pds_transfer(p, row, raw_phase);
+}
+
+static unsigned pds_calibrate(struct pds_packet *p)
+{
+    for (unsigned i = 0; i < LEN(pds_reference_pads); ++i) {
+        struct pds_row *const row = &p->rows[p->header.complete++];
+        *row = (struct pds_row){.base = {.bytes = PDS_BYTES, .age = pbp_ages[0], .observer = PDS_STATUS},
+                                .pad = pds_reference_pads[i]};
+        row->base.flags = pds_visit(p, row, 0);
+        if (row->base.flags) {
+            p->header.flags |= row->base.flags;
+            return 3;
+        }
+    }
+    return pds_phase_reference(p);
+}
+
 /* Qualify the stable launch/read relationship and the short return
  * stretch around the first drain. RAM taps grade their words separately. */
-static void pds_grade(struct pds_packet *p)
+static void pds_grade(struct pds_packet *p, unsigned origin)
 {
-    const unsigned origin = pds_phase_reference(p);
-    if (origin == 3) {
+    if (pds_phase_reference(p) != origin) {
         p->header.flags |= BAD_PHASE;
         return;
     }
@@ -281,6 +308,14 @@ static void pds_test(struct accu_result *result)
         goto done;
     }
 
+    const unsigned origin = pds_calibrate(p);
+    if (origin == 3) {
+        p->header.flags |= BAD_PHASE;
+        goto done;
+    }
+    p->header.complete = 0;
+    /* Select the even Count phase that lands in bus phase zero. */
+    const unsigned launch_phase = 2 * origin;
     for (unsigned i = 0; i < expected; ++i) {
         const unsigned index = profile == PDS_REVERSE ? expected - 1 - i : i;
         struct pds_row *const row = &p->rows[p->header.complete++];
@@ -297,18 +332,17 @@ static void pds_test(struct accu_result *result)
             row->pad = pds_pub_pads[cell / (LEN(pds_pub_ports) * LEN(pds_pub_ages))];
             row->active = true;
         }
-        pds_install(row->base.observer, row->active, row->pub_age);
-        row->base.flags = pds_transfer(p, row);
+        row->base.flags = pds_visit(p, row, launch_phase);
         p->header.flags |= row->base.flags;
         if (row->base.flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
             break;
     }
     pbd_final_checks(&p->header);
+    if (!p->header.flags)
+        pds_grade(p, origin);
 done:
     if (p->header.complete != expected)
         p->header.flags |= BAD_SETUP;
-    if (!p->header.flags)
-        pds_grade(p);
     accu_exact(result, p->header.flags, 0);
 }
 

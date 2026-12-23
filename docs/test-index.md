@@ -1636,7 +1636,7 @@ ID | Test | Run | Registration
 2496 | rsp.dma-address-marker-cause (Count) | [`sp_address_marker_cause_phase`](../src/sp/sp_address_marker_cause_phase.inc#L109) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L382)
 2497 | ri.refresh-read-collision-service | [`ri_collision`](../src/rdram/ri_collision.c#L162) | [`ri_collision.c`](../src/rdram/ri_collision.c#L245)
 2498 | cpu.smc.posted-store-latch | [`code_store_latch`](../src/cpu/code_store_latch.c#L396) | [`code_store_latch.c`](../src/cpu/code_store_latch.c#L471)
-2499 | pi.bulk-status-poll (Count) | [`pbp_test`](../src/pi/pi_bulk_status_poll.inc#L230) | [`pi_staging.c`](../src/pi/pi_staging.c#L561)
+2499 | pi.bulk-status-poll (Count) | [`pbp_test`](../src/pi/pi_bulk_status_poll.inc#L235) | [`pi_staging.c`](../src/pi/pi_staging.c#L561)
 
 ## 2500–2599
 
@@ -1754,4 +1754,4 @@ ID | Test | Run | Registration
 2679 | sp.mi-mode-command-contention | [`mic_test`](../src/sp/sp_mi_command.c#L361) | [`sp_mi_command.c`](../src/sp/sp_mi_command.c#L444)
 2680 | cpu.mi-after-writeback (Count) | [`mwb_run`](../src/dcache/hit_writeback_mi.inc#L305) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L366)
 2681 | mi.mode-mask-internal-drain (CPU clocks) | [`run`](../src/contention/mi_mode_mask_drain.c#L438) | [`mi_mode_mask_drain.c`](../src/contention/mi_mode_mask_drain.c#L506)
-2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L246) | [`pi_staging.c`](../src/pi/pi_staging.c#L573)
+2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L273) | [`pi_staging.c`](../src/pi/pi_staging.c#L573)

@@ -3066,7 +3066,9 @@ visits use the same launch and read layout with WR_LEN suppressed.
 The programmed padding advances one CPU clock per dense step.
 Count pairs recover the actual opening and response duration.
 Parked PI_STATUS reads identify one bus phase origin relative to Count.
-The live reads and the other ports are scored against that origin.
+The launch gate uses that reference to select the same physical phase
+before each visit. The live reads and the other ports are scored against
+the reference, which the final parked reads independently confirm.
 A separate RAM visit substitutes one uncached destination-word
 read. Its bracket contributes to publication coverage and stays
 outside the register-latency comparisons. The dense profiles also

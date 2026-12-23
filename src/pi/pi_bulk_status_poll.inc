@@ -102,15 +102,20 @@ static bool pbp_prepare(struct pbp_row *r)
            pi[REG_DRAM] == PBP_DEST && pi[REG_CART] == PBP_SOURCE;
 }
 
-static bool pbp_launch_valid(const struct pbp_row *r)
+static bool pbp_launch_valid_at_phase(const struct pbp_row *r, unsigned phase)
 {
     const struct pbd_clock *const c = &r->clock.base.base;
     const uint32_t half = c->phase[1] - c->phase[0] - 1;
     const uint32_t *const edge = r->clock.base.edge;
     return half <= 1 && c->phase[2] - c->phase[0] == 4 &&
-           (2 * (c->phase[2] % 3) + half) % 6 == 0 && c->issue_hi - c->phase[2] <= 32 &&
+           (2 * (c->phase[2] % 3) + half) % 6 == phase && c->issue_hi - c->phase[2] <= 32 &&
            c->prime_data == SENTINEL_WORD && c->phase[2] - edge[1] - r->age <= 128 &&
            edge[1] - edge[0] <= 128 && (c->ri_before & 0x10000);
+}
+
+static bool pbp_launch_valid(const struct pbp_row *r)
+{
+    return pbp_launch_valid_at_phase(r, 0);
 }
 
 static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
