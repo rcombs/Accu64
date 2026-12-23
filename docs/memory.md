@@ -4609,6 +4609,41 @@ python3 -B tools/check_dcache_posted_admission.py --json dpa1.bin
 
 [Original-console qualification](qualification/memory.md#dpa1-posted-word-admission-after-a-dirty-victim)
 
+#### Three posted words with a hot gap
+
+**#2464 parameter 1 (DPG1)** reuses DPA1's dirty target pair at
+`0x4063f0` and `0x406400` and its separate KSEG1 sink at physical
+`0x601dc0`. A read opens the sink row after the rising RI BANK
+transition. Each visit either posts three adjacent words to that row
+or executes three NOPs. The predecessor, three post slots, and
+successor stay at fixed PCs across the sweep. An indirect jump into a
+warmed NOP suffix selects the gap. The 64-NOP cut provides a drained
+reference. A limited second set inserts 64 hot NOPs before the first
+post to give the predecessor time to settle.
+
+The worker records Count in registers from the predecessor opening
+through the post close, successor offer, and successor return. Adjacent
+Count reads recover the boundary halves. The gap labels count added
+NOPs. The stamp pair and redirect contribute another four CPU clocks
+from post close to successor offer, and the successor store follows
+the offer pair. The ROM checks the actual gap and scores post
+admission and successor latency separately. It compares each posted
+arm with the NOP arm from the same pass, phase and RI aperture.
+
+H_START is closed. VI crosses an empty field before the fixture stops
+scanout, and the beam readings must agree across the measurement.
+Refresh stays enabled. The fixture calibrates a DPC Count origin
+before preparing the cache lines, then checks all six opening phases
+relative to that origin. Each visit also checks the RI bracket, sink
+prime, cache tags, victim backing, store data and guards. The compact
+Default selection keeps the original DPA1 matrix.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpg1.z64 2464 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin dpg1.bin --rom dpg1.z64
+python3 -B tools/check_dcache_posted_admission.py dpg1.bin
+```
+
 ### Posted words and successor page placement
 
 **#2472 DPP1** crosses the successor and posted-store sink addresses at
