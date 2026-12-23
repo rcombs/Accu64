@@ -1149,6 +1149,68 @@ Supply two `--reference` packets to compare a new console matrix.
 [Console qualification](qualification/memory-map.md#mi-init_mode-command-readback)
 
 
+## MI repeat and RDRAM device selection
+
+#2678 is on demand. Use one direct-boot mailbox selection per high-address
+scope on an NTSC console with four identified 2 MiB RDRAM devices. The
+installed-map control uses physical `001B8900`. When the census verifies
+individual selection, a high scope moves the spare at 4 MiB to device
+ID `8*k` and uses physical
+`001B8900 + 00800000*k`, for `k=1..7`. The offset puts all possible
+installed-RAM truncation windows in owned scratch and leaves room on both
+sides of each transfer in one RDRAM row.
+
+| Parameter (hex) | Workload |
+|---|---|
+| `0` | Normal CPU access on the installed map |
+| `10` | Read-only census of the installed device registers and adjacent selectors |
+| `11–17` | Register-only move and restore, with no high data access |
+| `21–27` | Move, normal uncached reads and writes, restore and read at the original address |
+| `30–37` | Installed (`30`) or moved device, all 128 RepeatCount codes at all eight SB offsets plus SW and SD controls |
+| `40–47` | Installed PI and SP controls (`40`), or PI cart-ROM-to-RDRAM to the moved device |
+| `51–57` | SP DMEM-to-RDRAM to the moved device |
+
+Collect the read-only census and the register round trip before the
+corresponding CPU scope.
+Proceed to repeat or DMA only on a mapping with successful normal CPU
+access. Each high data scope independently checks the register round trip
+and then the mapped CPU access before launching its workload. The console
+sends an arm marker before probing the map. A stalled load requires a
+physical cold restart of the disposable scope.
+
+The fixture checks the individual register aperture and the chip geometry,
+ID and manufacturer. It keeps RI refresh enabled and uses the device's
+`RefRow` progress to admit the longer workloads. It parks VI, keeps the
+other clients idle, and writes only to reserved scratch. It verifies the
+transferred bytes after restoring the chip's original ID and compares the
+spare's full data-byte checksum after restoring the scratch contents.
+The register encoding and selector stride follow [the pinned IPL3
+implementation](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/rdram.c).
+See also the [NEC RDRAM specification, sections 4 and 5](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+and the [VR4300 store instructions](https://hack64.net/docs/VR43XX.pdf#page=486).
+
+Each repeat arm retains the full destination image, MI readback and Count
+bracket. Corresponding ordinary stores identify the byte lanes without
+repeat. The installed map scores the complete byte image. The raw code
+sets the last byte relative to the aligned doubleword, so a code below
+the starting lane writes nothing. An SB trigger repeats the low 32-bit
+store word after shifting it left into the addressed word lane. SW
+repeats the low word and SD the full doubleword.
+
+PI uses the built-in cartridge ROM payload at destination offsets
+0, 2, 4 and 6, with lengths 126, 128 and 130 bytes. SP uses a distinct
+aligned DMEM pattern and lengths 120, 128 and 136 bytes. DMA arms retain
+both cursors, completion, the destination bytes and the scratch alias
+windows. This distinguishes the destination near 49 MiB from the
+candidate 24-bit truncation near 1 MiB. The arm near 9 MiB remains near
+9 MiB under that truncation. #1249 and #1250 only exercise absent devices
+above 8 MiB, and #2001 supplies the installed PI footprint controls.
+
+Use `tools/check_mi_repeat_device.py report.bin` to group byte footprints
+and inspect alias, register and DMA evidence. Count brackets are diagnostic.
+They include the CPU's issue and observation work. The test places no
+bound on wire width, RDRAM bus cycles, or where the fill expands.
+
 ## Automatic RDRAM MODE readback
 
 Row #1357 uses the default ROM's instrumented RDK header to retain the final automatic MODE command for each mapped
