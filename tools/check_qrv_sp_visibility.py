@@ -161,18 +161,17 @@ def visibility_contrasts(visibility):
     for r in visibility:
         if r["halfword"] == 0 and r["visibility"] is not None and r["visibility"][0] <= r["visibility"][1]:
             groups[r["lane"], r["ri"], r["beam"]][r["client"]] = r
+    pairs = (("sham-cpu", "parked-cpu"), ("peer-cpu", "parked-cpu"),
+             ("sp-drain", "parked-cpu"), ("sp-drain", "sham-cpu"), ("sp-drain", "peer-cpu"))
     for (lane, ri, beam), group in groups.items():
-        if "sp-drain" not in group:
-            continue
-        sp = group["sp-drain"]
-        for name in ("parked-cpu", "sham-cpu", "peer-cpu"):
-            if name not in group:
+        for active, control in pairs:
+            if active not in group or control not in group:
                 continue
-            cpu = group[name]
-            aperture = shared(sp["end_aperture"], cpu["end_aperture"])
+            a, b = group[active], group[control]
+            aperture = shared(a["end_aperture"], b["end_aperture"])
             if aperture is not None:
-                yield dict(lane=lane, ri=ri, beam=beam, end_aperture=aperture, cpu=name,
-                           sp_minus_cpu=delta(sp["visibility"], cpu["visibility"]))
+                yield dict(lane=lane, ri=ri, beam=beam, end_aperture=aperture, active=active, control=control,
+                           visibility_delta=delta(a["visibility"], b["visibility"]))
 
 
 def main():
@@ -186,7 +185,7 @@ def main():
     p["visibility"] = list(scan(p))
     p["comparisons"] = list(compare(p))
     p["mixed"] = list(mixed(p))
-    p["sp_minus_cpu"] = list(visibility_contrasts(p["visibility"]))
+    p["visibility_contrasts"] = list(visibility_contrasts(p["visibility"]))
     p["partial_qwords"] = [r["index"] for r in p["rows"]
                            if r["arm"].startswith("sp-") and r.get("painted") in range(1, 15)]
     print(json.dumps(p, indent=2))

@@ -11699,6 +11699,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 qrv2.z64 1551
 python3 -B tools/check_queued_row_visibility.py cold-a/mailbox.bin --check --rows
 ```
 
+### QRV3 color visibility through an SP DMA read
+
+**#2838** reuses QRV2's generated 96×48 draws, NoOp slot, resident
+texture, memory placement and visible NTSC scanout. It samples row 24
+at x+4 and x+88 of the first draw. The SP reads one aligned eight-byte
+qword into guarded DMEM. Separate visits run a one-shot CPU LHU with
+SP parked, with the same running RSP and a NOP at its length-offer
+slot, and with an eight-byte SP read from a disjoint, untouched qword
+in the same RDRAM page. SP-only visits have no CPU framebuffer load
+before the draw completes.
+
+The CPU uses QRV2's fixed halfline-192 END gate and releases the resident
+RSP after it. A scalar loop sets the requested offset while keeping the
+length-write PC fixed. The RSP emits markers immediately before and
+after the length write and after its local BUSY wait. Each SP visit
+enables just one of these markers to assert MI.SP, which the CPU
+observes through Cause.IP2 with exception delivery masked. The CPU
+reads raw MI.DP at a separate later aperture in every visit. RI
+snapshots precede launch and follow drain.
+[RSP Programmer's Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The raw packet keeps the four destination halfwords, SP and DP guards,
+command and settled surface hashes, and last-negative and first-positive
+interrupt reads. The decoder matches fields, RI snapshots and overlapping
+END apertures. The post-offer marker bounds length issue from above.
+The post-drain marker supplies an upper bound on the RDRAM sample time.
+The lower bound uses the fastest possible execution of the resident
+loop from the release stamp. Intermediate grant, transfer and publication
+time remain unresolved. The decoder also retains per-halfword visibility
+and the raw MI.DP shifts relative to parked SP.
+
+Default runs the clear SP reference and the mixed row cut. Parameter 1
+sweeps the crossing region in both orders with clear and settled
+controls. The guest checks these reference states, the selected
+midpoint, timing brackets, payload guards and final rendering.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 qrv3.z64 2838 1
+python3 -B tools/check_qrv_sp_visibility.py cold-a/mailbox.bin --check
+```
+
 ### DSW3 varying thin depth rows
 
 Select **rdp.varying-thin-depth-rows** on demand or send `RUN 1548`
