@@ -1624,7 +1624,7 @@ ID | Test | Run | Registration
 2484 | rdp.split-plane-opaque-taper (Count) | [`opaque_taper`](../src/rdp/rdp_opaque_taper.inc#L364) | [`rdp_thin_depth.c`](../src/rdp/rdp_thin_depth.c#L314)
 2485 | rdp.freeze-command-prefetch (Count) | [`test`](../src/rdp/rdp_external_freeze.c#L330) | [`rdp_external_freeze.c`](../src/rdp/rdp_external_freeze.c#L416)
 2486 | rdp.end-ram-vi-compare (CPU clocks) | [`era_scan_default`](../src/rdp/rdp_end_ram_scanout.inc#L285) → [`era_scanout`](../src/rdp/rdp_end_ram_scanout.inc#L182) | [`rdp_idle_pairs.c`](../src/rdp/rdp_idle_pairs.c#L373)
-2487 | rsp.cpu-posted-signal [ppm] | [`test`](../src/rsp/rsp_posted_signal.c#L292) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L345)
+2487 | rsp.cpu-posted-signal [ppm] | [`test`](../src/rsp/rsp_posted_signal.c#L293) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L347)
 2488 | sp.read-versus-buffered-cpu-store (Count) | [`sp_late_offer`](../src/sp/sp_late_offer.c#L296) | [`sp_late_offer.c`](../src/sp/sp_late_offer.c#L382)
 2489 | rsp.dma-read-bank-eligibility | [`sp_bank_eligibility`](../src/sp/sp_bank_eligibility.c#L290) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L374)
 2490 | rsp.dma-read-cause-grid (Count) | [`sp_word_cause_grid`](../src/sp/sp_word_cause_grid.inc#L218) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L376)
@@ -1754,13 +1754,14 @@ ID | Test | Run | Registration
 2679 | sp.mi-mode-command-contention | [`mic_test`](../src/sp/sp_mi_command.c#L361) | [`sp_mi_command.c`](../src/sp/sp_mi_command.c#L444)
 2680 | cpu.mi-after-writeback (Count) | [`mwb_run`](../src/dcache/hit_writeback_mi.inc#L305) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L366)
 2681 | mi.mode-mask-internal-drain (CPU clocks) | [`run`](../src/contention/mi_mode_mask_drain.c#L438) | [`mi_mode_mask_drain.c`](../src/contention/mi_mode_mask_drain.c#L506)
-2682 | mi.read-across-sp-store [ppm] | [`mis_test`](../src/rsp/rsp_mi_posted_store.inc#L387) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L346)
+2682 | mi.read-across-sp-store [ppm] | [`mis_test`](../src/rsp/rsp_mi_posted_store.inc#L387) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L348)
 2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L296) | [`pi_staging.c`](../src/pi/pi_staging.c#L573)
 2684 | cpu.icache-branch-likely (CPU clocks) | [`bla_test`](../src/icache/icache_branch_annul.inc#L222) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L323)
 2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)
 2688 | bus.sp-register-sample (CPU clocks) | [`psm_test`](../src/contention/mmio_sp_sample.inc#L304) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L926)
 2689 | rcp.sp-dp-command-spacing (CPU clocks) | [`test`](../src/contention/rcp_command_spacing.c#L610) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L673)
+2690 | rsp.reciprocal-latches (CPU clocks) | [`rsl_test`](../src/rsp/rsp_reciprocal_latches.inc#L233) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L350)
 
 ## 2700–2799
 

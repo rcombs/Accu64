@@ -1,4 +1,5 @@
 #include "probe_capture.h"
+#include "fault.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"
 #include "rsp_mi_store_layout.h"
@@ -340,10 +341,13 @@ static void test(struct accu_result *result)
 }
 
 #include "rsp_mi_posted_store.inc"
+#include "rsp_reciprocal_latches.inc"
 
 ACCU_TEST_TABLE(accu_rsp_posted_signal_tests) = {
     {ID, "rsp.cpu-posted-signal [ppm]", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {MIS_ID, "mi.read-across-sp-store [ppm]", mis_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
      .meta = &accu_mis_meta},
+    {RSL_ID, "rsp.reciprocal-latches (CPU clocks)", rsl_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_rsl_meta},
     {0},
 };

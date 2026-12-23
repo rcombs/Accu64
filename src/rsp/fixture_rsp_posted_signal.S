@@ -10,6 +10,7 @@
     .globl pso_cpu, pso_release, pso_prefix, pso_signal, pso_cpu_end
     .globl pso_signal_value, pso_warm_end, pso_cpu_runway
     .globl pso_hot_branch, pso_hot
+    .globl pso_s2_setup, pso_gate_end
 
     .macro triplet first,second,third
     mfc0    \first,$9
@@ -35,6 +36,7 @@ pso_cpu:
     sd      $s7,56($sp)
     move    $s0,$a0
     lui     $s1,0xa404
+pso_s2_setup:
     lui     $s2,0xa440
     lw      $s3,PSO_RAM($s0)
     li      $s4,PSO_WIDTH
@@ -61,6 +63,7 @@ pso_hot_branch:
 .Lhot:
 pso_hot:
     accu_count_phase_jump
+pso_gate_end:
 .Lrunway:
     .space  20,0
     b       .Lrelease
@@ -233,4 +236,8 @@ pso_anchor:
     pso_refresh_anchor $v1,$v0,$a0,.Lpso_settle,pso_anchor_jump
     .balign 32
 pso_anchor_end:
+    .globl reciprocal_gate, reciprocal_gate_end
+reciprocal_gate:
+    accu_count_phase_jump $s2
+reciprocal_gate_end:
     .set pop
