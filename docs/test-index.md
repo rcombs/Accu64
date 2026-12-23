@@ -1841,6 +1841,7 @@ ID | Test | Run | Registration
 2839 | rdp.render-to-texture-feedback | [`feedback`](../src/rdp/rdp_texture_feedback.c#L453) | [`rdp_texture_feedback.c`](../src/rdp/rdp_texture_feedback.c#L513)
 2840 | rsp.cpu-overlap.vi-blank-bank-spacing | [`beam_bank_spacing`](../src/rsp/rsp_beam_bank.inc#L551) | [`rsp.c`](../src/rsp/rsp.c#L6126)
 2841 | vi.scanout.kill-write-enable | [`kill_write_enable`](../src/vi/vi_kill_we.inc#L173) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L452)
+2842 | cpu.cp0.move-same-destination | [`count_destination`](../src/cpu/count_destination.c#L87) | [`count_destination.c`](../src/cpu/count_destination.c#L136)
 
 ## 3900–3999
 
