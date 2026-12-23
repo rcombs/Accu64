@@ -17,7 +17,16 @@ BANK = 0x10000
 MODES = {0: "H closed", 1: "AA0", 2: "AA1", 4: "AA2", 5: "H closed", 6: "V empty"}
 CASE_MODES = (6, 5, 4)
 HORIZONTAL_MODES = (5, 1, 2, 4)
-HORIZONTAL_STEPS = {768: (-12, -6, -2, 2, 6, 12), 896: (-12, -6, -2, 0, 2, 6, 12)}
+HORIZONTAL_STEPS = {
+    768: (-12, -6, -2, 2, 6, 12),
+    896: (-12, -6, -2, 0, 2, 6, 12),
+    1024: (-12, -6, -2, -1, 0, 2, 6, 12),
+}
+HORIZONTAL_FAILURES = {
+    0x100: "missing active fetch window",
+    0x200: "unexpected stall in a quiet cut",
+    0x400: "bad plateau latency or release",
+}
 DEMAND_MODES = {0x30: (0, 1), 0x31: (5, 4)}
 DEMAND_PLACES = {0x680000: "same-bank", 0x780000: "other-bank", 0x480000: "other-device"}
 DEMAND_AGES = (384, 388, 392, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 406, 408, 410,
@@ -25,9 +34,10 @@ DEMAND_AGES = (384, 388, 392, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 
 DEMAND_COUNT = 16 * len(DEMAND_PLACES) * len(DEMAND_AGES)
 
 
-def bracket(stamps, edge):
+def bracket(stamps, edge, endpoint=2):
     half = delta(stamps[1], stamps[0]) - 1
-    return [2 * delta(stamps[2], edge[1]) + half - 1, 2 * delta(stamps[2], edge[0]) + half]
+    stamp = stamps[endpoint]
+    return [2 * delta(stamp, edge[1]) + half - 1, 2 * delta(stamp, edge[0]) + half]
 
 
 def phase(stamps, origin):
@@ -88,7 +98,7 @@ def decode(raw):
         if not flags and (observed != clocks or phase(stamps[:3], w[40]) != w[39]
                           or phase(prime_stamps, w[40]) != 0):
             raise ValueError(f"invalid VRD1 phase reconstruction at visit {i}")
-        close = bracket(stamps[3:], edge)
+        close = bracket(stamps[3:], edge, endpoint=0 if profile == 5 else 2)
         if demand_profile:
             # Unlike the opening triplet, the closing stamps are 3/3
             # clocks apart. Use the first closing stamp for the return.
@@ -196,6 +206,10 @@ def passed(packet):
             and valid_result)
 
 
+def horizontal_failures(packet):
+    return [label for flag, label in HORIZONTAL_FAILURES.items() if packet["flags"] & flag]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path)
@@ -222,6 +236,9 @@ def main():
                     if rows:
                         print(mode, place, "late" if late else "early", dict(Counter(r["clocks"] for r in rows)))
     else:
+        packet["horizontal_failures"] = horizontal_failures(packet)
+        for failure in packet["horizontal_failures"]:
+            print(f"  {failure}")
         print("   Age     H closed          AA0          AA1          AA2")
         for age in sorted({r["age"] for r in packet["rows"]}):
             spans = [sorted({r["clocks"] for r in packet["rows"] if r["age"] == age and r["mode"] == mode})

@@ -1,17 +1,18 @@
 #include "vi_aa_row_layout.h"
+#include "vi_aa_row_horizontal.inc"
 
 enum {
     VRD_PROFILE = 4, VRD_HORIZONTAL = 5, VRD_MAGIC = 0x56524431, /* VRD1 */
     VRD_DEMAND_AA0 = 0x30, VRD_DEMAND_AA2 = 0x31,
     VRD_EMPTY = CLOSED_AA2 + 1, VRD_V_EMPTY = 0x00250025,
     VRD_MODES = 3, VRD_PRIMES = 2, VRD_AGES = 2, VRD_H_MODES = 4, VRD_WINDOWS = 8,
-    VRD_H_AGES = 7, VRD_BANK_MASK = 0x10000u, VRD_MATCH = 64, VRD_TIMING = 128,
+    VRD_H_AGES = 8, VRD_BANK_MASK = 0x10000u, VRD_MATCH = 64, VRD_TIMING = 128,
     VRD_OTHER_BANK = 0x780000, VRD_OTHER_DEVICE = 0x480000,
 };
 static const uint8_t vrd_modes[VRD_MODES] = {VRD_EMPTY, CLOSED_AA2, AA2};
 static const uint8_t vrd_h_modes[VRD_H_MODES] = {CLOSED_AA2, AA0, AA1, AA2};
 static const uint16_t vrd_ages[VRD_AGES] = {368, 388};
-static const int8_t vrd_h_steps[VRD_H_AGES] = {-12, -6, -2, 0, 2, 6, 12};
+static const int8_t vrd_h_steps[VRD_H_AGES] = {VRD_H_LEFT, -6, -2, -1, 0, 2, 6, VRD_H_RIGHT};
 static const uint32_t vrd_demand_places[] = {NEAR, VRD_OTHER_BANK, VRD_OTHER_DEVICE};
 static const uint16_t vrd_demand_ages[] = {
     384, 388, 392, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404,
@@ -213,7 +214,7 @@ static void vrd_select(struct vrd_row *row, unsigned cell, unsigned profile)
     } else if (profile == VRD_HORIZONTAL) {
         const unsigned age = cell % (VRD_WINDOWS * VRD_H_AGES);
         row->mode = vrd_h_modes[cell / (VRD_WINDOWS * VRD_H_AGES)];
-        row->age = 402 + 123 * (int)(age / VRD_H_AGES) + vrd_h_steps[age % VRD_H_AGES];
+        row->age = VRD_H_CENTER + VRD_H_PERIOD * (int)(age / VRD_H_AGES) + vrd_h_steps[age % VRD_H_AGES];
     } else {
         row->place = cell % PLACES;
         cell /= PLACES;
@@ -298,10 +299,10 @@ static void vrd_score(struct accu_result *result, struct vrd_packet *packet)
     for (unsigned i = 0; i < packet->count; ++i) {
         const struct vrd_row *const row = &packet->rows[i];
         if (horizontal) {
-            /* The left flanks lie outside the fetch window for all
-               three modes. Retain the rest of each transition raw. */
-            if (row->mode == CLOSED_AA2 || (row->age - 390) % 123 == 0)
-                accu_timing_check(result, row->clocks, 44, 44);
+            const struct vaw_trace *const trace = &row->trace.base;
+            const int half = trace->stamp[1] - trace->stamp[0] - 1;
+            const int open_hi = 2 * (int)(trace->stamp[2] - trace->beam.edge_lo) + half;
+            packet->flags |= vrd_grade_cut(result, row->mode, row->age, trace->phase, open_hi, row->clocks);
         } else {
             /* The preceding prime of the near page is displaced by
                the V window before the first horizontal fetch. */
