@@ -11,6 +11,8 @@ predicts which groups that test's predecessors left behind. The
 slot in 432 held-out scanouts on one original NTSC console. There are
 also [settings that produced several answers](#where-the-model-breaks)
 with identical registers, RAM and initial line-buffer contents.
+The [timing experiments](vi-fetch-timing.md) separate skipped triggers
+from cases where the VI falls behind under memory contention.
 
 ## Try a field
 
@@ -68,7 +70,7 @@ pixels. These are center sizes. Neighbor reads may fill more of a bank.
 | 1 conditional AA | 32 | 16 | 8 |
 | 0 always AA | 32 | 16 | 8 |
 
-For each active scanline, determine the highest block index `K` as follows.
+For each active scanline, find the last candidate index `K` as follows.
 All divisions below round down.
 
 ```text
@@ -82,13 +84,24 @@ if H_START >= D and W + 2 >= D:
     K = 1 + ((W + 2 - D) * dx + phase) / (1024 * N)
 ```
 
-Apply blocks `k = 0..K` in order. Block `k` starts at `A + k*B`.
-Even blocks write the upper bank (groups 16–31), odd blocks the lower
-bank (groups 0–15). The first block always targets the upper bank in
-the measured range. **The second block has a fixed threshold.** Later
-blocks advance according to the X accumulator. The two-clock term
-describes the measured boundary. We have no direct timing observation
-of the underlying trigger.
+Candidate 0 always targets the upper bank (groups 16–31) in the
+measured range. **Candidate 1 has a fixed threshold.** It targets the
+lower bank (groups 0–15). For `k = 2..K`, check whether the accumulator
+actually visits the first eight-byte group at the crossing.
+
+```text
+target = (k - 1) * N * 1024 - phase
+t = (target + dx - 1) / dx
+skip if t * dx - target >= 8192 / b
+```
+
+At `dx=0` there are no such crossings. Only RGBA32 above `dx=2048`
+can skip a group this way. **Bank parity follows k even across a
+skip. The source advances only on a trigger.** Number the triggered
+blocks `i = 0, 1, ...` in order. Each starts at `A + i*B` and writes
+the upper bank for even k or the lower for odd k. See the
+[measured schedule](vi-fetch-timing.md#where-requests-disappear)
+for an example with two consecutive writes to the same bank.
 
 For example, for RGBA16 mode 3 at H start 128, `dx=256`, `u=0`,
 width 125 gives one block. The second appears at 126 and the third
@@ -99,7 +112,7 @@ when the display reads the bank that survived. At `dx=513`, D drops to 64.
 
 ## What each block writes
 
-Let `C = A + k*B` and number groups **within the chosen bank** from
+Let `C = A + i*B` and number groups **within the chosen bank** from
 0 to 15. The table gives the first group, length and first source
 address of each write. A fractional line means the ten-bit Y fraction
 is nonzero, even if it is only 1.
@@ -203,7 +216,10 @@ to group the observations below. They are empirical limits.
 | 1 | 640 | 320 |
 | 0 | 1024 | 512 |
 
-The limits are deliberately conservative. Some faster cases also matched.
+These limits describe the first sweep. **An empty warning list does
+not guarantee completion.** A [later single-line probe](vi-fetch-timing.md)
+found a stale quarter even inside these limits. Some much faster cases
+also matched.
 No claim is made about PAL, interlace, mid-line register changes,
 unmapped memory, simultaneous DMA or a field interrupted during active
 video. The model assumes ordinary timing for any omitted registers.
@@ -230,8 +246,11 @@ the model against the observations offline. The shipped ROM and its
 | Separate held-out cases, within limits | 432 | 0 |
 | Outside limits, including deliberate stress and repeated controls | 1,942 | 660 |
 
-The counts include repeated settings. The development data informed the
-equations and limits. The 432 held-out cases used 54 different settings
+The counts above are for the original model at `70dd5344`. Replaying
+the same data with the eight-byte trigger rule adds 11 exact images
+outside the limits (1,953 exact, 649 different). All in-range results
+are unchanged. The counts include repeated settings. The development
+data informed the equations and limits. The 432 held-out cases used 54 different settings
 per mode and format, including mixed coverage, arbitrary scale fractions,
 both vertical endpoint parities and rows that carry through several
 source lines. We saved the predictions before running those cases.

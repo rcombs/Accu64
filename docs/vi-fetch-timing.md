@@ -1,0 +1,295 @@
+# When VI line-buffer predictions fail
+
+The [overwrite model](vi-line-buffer.md) predicts what completes if
+every triggered fetch reaches its intended bank. Three effects matter
+near the limits.
+
+* The X scaler can skip an entire eight-byte group. That removes a
+  trigger even when there is time for a transfer.
+* The last block can straddle a bank change. One row can go to the
+  other bank while the center lands where expected.
+* A sequence of triggers can demand more memory service than is
+  available. Adding CPU reads moves the failure boundary.
+
+The first effect is in the [predictor](../tools/vi_line_buffer.py).
+The next two have measurable boundaries and counterexamples below.
+They remain observations. None of these experiments changes a ROM verdict.
+
+## Inspect one scanline
+
+```sh
+python3 tools/vi_line_buffer.py --ctrl 0x3303 --origin 0x100000 --width 320 \
+    --h-video 0x006c02ec --v-video 0x00a100a3 --x-scale 2064 --y-scale 0 \
+    --schedule-line 0 --count-per-line 2979.186 --ppm 200
+```
+
+The extra `schedule` array describes one zero-based active line.
+The ordinary `sources` and optional `slots` still describe the whole field.
+For each candidate `k` the tool reports the following quantities.
+
+| Field | Meaning |
+|---|---|
+| `dot`, `dots_to_end` | Nominal position from line start and distance to H end |
+| `bank`, `base` | Bank 0 (lower) or 1 (upper) and center byte address. Null base means the trigger was skipped |
+| `unique_bytes` | Union of source groups for this trigger, including AA extensions. A lower bound on payload for independent reads without reuse |
+| `count` | CP0 Count interval from the line anchor |
+| `gap_rcp` | RCP cycles since the preceding trigger, null for a skip or the first trigger |
+
+The intervals propagate just the supplied clock-rate uncertainty.
+The default rate is nominal NTSC with zero added uncertainty. Add the
+anchor uncertainty separately for absolute times. A gap between two
+triggers has no common anchor error. Neither interval includes arbitration.
+
+## Where requests disappear
+
+In the example above each block is 32 pixels. Candidate 0 is near
+line start. Candidate 1 is at H start. Later positions are
+`H_START + t` from the [horizontal equations](vi-line-buffer.md#horizontal-selection).
+The final allowed `t` is `span + 2 - D`. These are timing references for
+the requests. We cannot see the internal launch or grant cycle directly.
+
+Candidate 9 needs a visit to source pixels 256 or 257. At dot 127
+relative to H start the accumulator is at 255.984375 pixels. One step
+later it is at 258. **No lower-bank request occurs.** Candidates 8 and
+10 both target the upper bank, reading consecutive blocks 8 and 9.
+The next lower-bank read uses block 10. Here is the stopped result with
+only the X increment changed.
+
+| X increment | Last candidate | Skips | Lower source block | Upper source block |
+|---:|---:|---:|---:|---:|
+| 2048 | 39 | 0 | 39 | 38 |
+| 2049 | 39 | 0 | 39 | 38 |
+| 2064 | 39 | 1 | 38 | 37 |
+| 2128 | 40 | 0 | 39 | 40 |
+
+The original crossing count alone missed the reversal. We froze the
+trigger rule before collecting another 360 one-line images with different
+spans, X offsets and high increments. Exact matches include all 128 slots.
+
+| Mode | RGBA16, dx 3500–4095 | RGBA32, dx 2049–4095 |
+|---|---:|---:|
+| 3 replicate | 60/60 | 60/60 |
+| 2 integral Y | 60/60 | 56/60 |
+| 2 fractional Y | 60/60 | 5/60 |
+
+Each geometry was shared across the three rows. Mode 2 with a fractional
+Y needs a second row at every trigger. The [host regression](../tests/test_vi_line_buffer.py)
+reconstructs both replicate columns and checks their combined hardware digest.
+
+## Timing evidence independent of stopped bytes
+
+We used CPU reads as a probe of shared memory service. A warmed loop
+started just after observing VI_CURRENT 160, read one fixed uncached
+RDRAM word 320 times and stamped Count after each read. Code and cached
+sample storage were in separate reserved scratch ranges. The loop had
+no calls, stack accesses or extra register polling. It competes with
+the VI, so we also collected scanouts without it.
+
+With a single active line at V 161–163, the first long interval near the
+next line boundary was 77–81 Count in replicate mode versus 57–60 with
+an empty V window. Both have a delay there. We use the line boundary
+as the block 0 reference and exclude that interval from the following
+comparison.
+
+In a second sweep we translated a 560-dot window to H starts 96, 128
+and 160. We counted read intervals of at least 25 Count ending between
+3150 and 5900 Count after the stamp immediately before the first matching
+CURRENT read. Blank reads away from the line boundaries took 20 or 21.
+The model predicts the end of a slow interval near
+
+```text
+Count per line * (1 + 4 * dot / 3094) + observation delay
+```
+
+For RGBA32 replicate at dx 512, the first such endpoints were
+3372–3376, 3495–3497 and 3620–3624 Count. The expected shift per step
+is 123.25. Across 120 traces, **all 1,820 predicted post-head triggers
+had a corresponding slow interval**, in order, with no extras. This
+includes the suppressed RGBA16 replicate train at H start 96 and dx 512,
+its return at 513, and the missing triggers at RGBA32 dx 2064 and 2560.
+The endpoints trailed the formula with zero observation delay by about
+17–52 Count. All 120 stopped images matched too.
+
+This correspondence holds for the tested workloads in that sweep.
+When the memory system is busy, multiple transfers can overlap one
+read interval. Conditional AA can also cause two separated delays.
+Counting slow reads alone cannot recover an arbitrary DMA trace.
+
+## A late neighbor can change banks
+
+Use RGBA32 mode 0, pitch 320 pixels, H start 108, X increment 672,
+initial Y fraction 512, zero X offset and Y increment, and V 161–163.
+Vary only the span. At 640, candidate 53 first qualifies, at dot 742.
+Its center belongs in the lower bank. Inspect the four groups for
+the preceding source row in **each** bank. These are the first byte
+offsets relative to VI_ORIGIN. Each run is 32 bytes.
+
+| Span | Dots left after trigger | Groups 4–7 | Groups 20–23 |
+|---|---:|---:|---:|
+| 639 | Candidate 53 absent | 352 | 384 |
+| 640–642 | 6–8 | 352 | 416 |
+| 643–651 | 9–17 | 416 | 384 |
+
+For spans 640–642, the center and the other two rows were correct.
+The preceding row for block 53 starts at `53*32 - 1280 = 416`.
+It appeared in the **upper** bank while the lower bank retained block
+51. A simple cancellation would have left 384 in the upper bank.
+Both sweep directions gave the same mapping. At dx 544 we saw the same
+pattern with six and seven dots left, then normal placement with eight.
+At dx 768 the two directions sometimes disagreed. There is no single
+end margin that the observations establish as safe.
+
+There was also a miss **inside the original warning limits**. With
+V 37–39, dx 320 and span 640, groups 12–15 began at 3296 instead of
+3360, one same-bank update behind. The other 28 groups matched. Those
+settings leave 25 dots after the last trigger. The late bank change
+alone cannot explain all neighbor failures.
+
+## Estimating the bandwidth limit
+
+For regular crossings without skips, the mean spacing in RCP cycles is
+
+```text
+G = (N * 1024 / dx) * (4 * Count_per_line / 3094) * 4/3
+```
+
+The individual gaps use integer dots. For high X steps use the
+actual `gap_rcp` sequence, which accounts for skips. Payload divided
+by G gives the sustained bytes per RCP cycle that successful scanout
+would require. The number of source rows matters even for identical
+payloads. One contiguous 128-byte footprint and four 32-byte rows
+showed different costs.
+
+### A controlled change in memory traffic
+
+We paired the same one-line settings with and without 320 uncached
+CPU reads during scanout. Each pair was visited twice with reversed
+sweep order and interleaved clock measurements. These are RGBA32
+at pitch 320, H start 108, span 640, V 161–163, zero X offset and
+Y increment. Fractional Y means an initial fraction of 512.
+Each entry counts complete 128-slot matches.
+
+| Mode | Y | dx | Without added reads | With reads |
+|---|---|---:|---:|---:|
+| 3 | Integral | 2048 | 2/2 | 2/2 |
+| 2 | Integral | 2048 | 2/2 | 2/2 |
+| 2 | Fractional | 2048 | 2/2 | 0/2 |
+| 0 | Integral | 896 | 2/2 | 0/2 |
+| 0 | Fractional | 512 | 6/6 | 6/6 |
+| 0 | Fractional | 800 | 2/2 | 0/2 |
+| 0 | Fractional | 832 | 0/2 | 0/2 |
+| 1, full coverage | Integral | 1472 | 2/2 | 0/2 |
+| 1, partial coverage | Fractional | 512 | 7/8 | 0/8 |
+
+For the last row, one unloaded image already differed outside the
+center groups. At dx 2048, mode 2 has about 41.1 RCP cycles per trigger.
+Adding the second source row doubles demand from 64 to 128 bytes.
+Replicate needs 128 bytes about every 82.2 cycles. This explains why
+a pixel-rate cutoff alone does poorly.
+
+### Predicting a pressure boundary from sparse reads
+
+For this particular CPU loop, we tried a simple service estimate.
+The blanked loop spends about 27 RCP cycles per iteration. At dx 512
+subtract the blanked duration of the 319 inter-read intervals from the
+active duration, convert Count to RCP cycles, and divide by the number
+of triggered blocks including block 0. Call this extra time E. If each
+block has to share service with one CPU iteration, the approximate
+crossover occurs at `G = 27 + E`. This assumes serial costs and ignores
+overlap. We picked the next sweep around those estimates.
+
+| RGBA32 workload | E in RCP cycles | Estimated crossover dx | Separate loaded sweep |
+|---|---:|---:|---|
+| Mode 0, integral | 28 | 765 | All 60 post-head intervals at 768, 61 of 62 at 800 |
+| Mode 0, fractional | 37 | 657 | All 53 at 672, 53 of 54 at 688 |
+| Mode 2, fractional | 29 | 1502 | All 65 at 1696, 66 of 68 at 1760, both images exact |
+| Mode 3 | 19 | Above tested range | Exact throughout 1536–2560, including skips |
+
+The independent sweep repeated each point three times. These first
+shortfalls in the long-interval count repeated in each direction. The
+estimate works best for always-AA. In mode 2 the VI could make progress
+while the probe failed to resolve every event. Conversely, fractional
+mode 0 at dx 608 had all 48 intervals and still returned incorrect
+groups with only six dots left. A shortfall in the count and corruption
+of the final image are distinct observations.
+
+**The deficit can predict the actual bytes in part of the overload
+region.** For integral mode 0 at dx 800, 832 and 864, the traces fell
+short by 1, 5 and 8 intervals. Subtracting 32, 160 and 256 bytes
+respectively from each written group's predicted source, keeping the
+same banks and leaving retained groups alone, reconstructed all nine
+images. At 896 one trace was short by 12 and followed the same rule.
+The other two were short by 13 and had mixed rows that it missed.
+This is a trace-assisted reconstruction. Predicting those mixtures
+from the registers alone remains open.
+
+Two overloaded conditional-AA samples even violated the assumption
+that a group comes from one aligned eight-byte address. With partial
+coverage and integral Y, group 0 at dx 1024 held tagged words
+`40480000 40480300` (indices 0x2400 and 0x2403). Group 28 at dx 640
+held `00405200 00405200`, neither a source word nor its seed. Both
+auxiliary bytes were zero. All other groups in the 2,746 snapshots
+could be decoded as a complete tag pair with its auxiliary bits or
+the original seed. The probes cannot locate the stage at which those
+two groups changed.
+
+## Clock phase and drift
+
+The [nominal CPU and RCP rates](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/include/n64sys.h) give
+46.875 MHz for CP0 Count and 62.5 MHz for the RCP. The
+[NTSC video clock](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/audio.c) is nominally 48.681818 MHz.
+See also the [N64 refresh-rate reference](https://github.com/meauxdal/N64-Refresh-Rate-Reference)
+and the [measured progressive field timing](qualification/timing-state.md#vlp1-progressive-vi-field-and-leap-timing).
+Here both ordinary and LEAP lines have 3094 video clocks. One line
+is nominally 2979.16668 Count ticks and a horizontal dot is four
+video clocks, about 5.135 RCP cycles.
+
+Bracket a CURRENT transition by the Count before the last negative
+poll and the Count after the first positive poll. For two unwrapped
+brackets [a,b] and [c,d] separated by L lines, use
+
+```text
+(c - b - 1) / L <= Count_per_line <= (d - a + 1) / L
+```
+
+The extra tick allows for quantization. This bounds the observed
+poll transition subject to the read path and its synchronization delay.
+Seven times within the paired sweep we measured the same two transitions
+(CURRENT 16 and 500) 64 fields apart, using L = 64 × 263. Intersect
+the two intervals within each calibration. Relative to nominal, those
+seven intervals together spanned approximately **+5.87 to +7.15 ppm**
+over 27.56 seconds. The recorded power-off interval was 5.03 seconds
+and the host issued RUN about 2.35 seconds after power-on. We did not
+measure earlier thermal history or ambient temperature. Recalibrate over
+time and across boots. These values do not establish an oscillator limit.
+
+A fractional rate error of p ppm contributes at most
+`elapsed_lines * Count_per_line * p / 1,000,000` ticks of displacement
+if that bound holds throughout. For example, ±200 ppm gives ±144.2
+ticks across 242 lines but only ±1.19 across two. The CURRENT 160
+anchor brackets spanned 28–31 ticks in the paired sweep. Anchoring close
+to the active line matters more here than another digit in the ratio.
+An unknown starting phase remains even with a perfect rate measurement.
+
+We also stepped launch by zero through five CPU instructions. Two
+Count reads three instructions apart identify the half tick from their
+difference (one or two). Grouping by `2 * (first % 3) + difference - 1`
+labels the CPU launch modulo six cycles, up to a constant offset within
+this boot. All six labels occurred in each of twelve configurations.
+Across 30 loaded observations per setting, fractional mode 0 matched at
+dx 320 and 512, had correct centers with misplaced neighbors at 672,
+and had center errors at 736. The last setting produced three distinct
+images. These labels control for CPU launch alignment relative to the
+CPU/RCP cadence. They cannot identify absolute VI phase or refresh state.
+
+## Reproducing the observations
+
+The `vi-fetch-timing-70dd5344` validation archive holds the schedules,
+temporary [2708](../src/vi/vi_replicate.c) variants, ROMs, raw port
+reads, timestamp arrays, receipts and comparison scripts. Each scanout
+used tagged memory and a checked seed as in the
+[initial experiments](vi-line-buffer.md#original-console-evidence).
+The probes used one NTSC console with Expansion Pak and direct boot.
+Their guest checks cover register programming, memory, timing progress
+where instrumented, and restoration. The comparisons here are offline
+diagnostics. Passing the guest checks does not certify a timing model.
