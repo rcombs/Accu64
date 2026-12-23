@@ -52,9 +52,9 @@ def decode(raw):
      dram_pc, offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri,
      *video) = HEADER.unpack_from(raw)
     arms = 33 + len(SLOTS) * len(KINDS) if profile else 13
-    if ((magic, version) != (b"SWR1", 2) or profile > 2 or count > expected
+    if (magic != b"SWR1" or version not in (2, 3) or profile > 2 or count > expected
             or stride != STRIDE or expected != 4 * len(OFFSETS) * arms
-            or len(raw) != HEADER.size + count * stride
+            or len(raw) != HEADER.size + count * stride + (4 if version == 3 else 0)
             or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("invalid SWR1 header")
     if (period, source, destination, dram_pc, offer_pc, sample_pc, end_pc) != (
@@ -87,7 +87,9 @@ def decode(raw):
             for i, (slot, value) in enumerate(zip(slots, values))
         ]
         rows.append(row)
-    return dict(mailbox=mailbox, profile=profile, expected=expected, count=count, errors=errors,
+    idle_mi = int.from_bytes(raw[-4:], "big") if version == 3 else None
+    return dict(mailbox=mailbox, version=version, idle_mi=idle_mi,
+                profile=profile, expected=expected, count=count, errors=errors,
                 period=period, code=code, release_pc=release_pc, dram_pc=dram_pc, offer_pc=offer_pc,
                 initial_ri=initial_ri, final_ri=final_ri, vi_before=video[:14], vi_after=video[14:], rows=rows)
 
@@ -154,6 +156,8 @@ def main():
     packet = decode(args.raw.read_bytes())
     records = transitions(packet)
     print(f"{packet['count']}/{packet['expected']} visits, errors {packet['errors']:#x}")
+    if packet["idle_mi"] is not None:
+        print(f"Idle raw MI {packet['idle_mi']:#x}")
     for record in records:
         print(f"{record['offset']:+4d} {record['source']:#08x} BANK {record['bank']}: "
               f"isolated {record['isolated']}")

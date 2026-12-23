@@ -3,7 +3,8 @@ enum {
     SWR_SAMPLES = 4, SWR_STORE_BASE = 0x40, SWR_MARKER_SLOT = RESPONSE_MAX_GAP,
     SWR_UNTAPPED = 4, SWR_DRY, SWR_SLOT_24, SWR_PAIRED = SWR_SLOT_24 + SWB_OBSERVERS,
     SWR_COMPACT = SWR_PAIRED + 4, SWR_SINGLE = SWR_PAIRED + 6 * 4,
-    SWR_BAD_ORDER = 1 << 20, SWR_BAD_MARKER = 1 << 21,
+    SWR_BAD_ORDER = 1 << 20, SWR_BAD_MARKER = 1 << 21, SWR_BAD_MI = 1 << 22,
+    SWR_MI_SP = 1, SWR_MI_VI = 8,
 };
 
 static const int16_t swr_offsets[] = {FAR_BEFORE, AFTER_EDGE, 12};
@@ -20,7 +21,7 @@ struct swr_row {
 
 _Static_assert(sizeof(struct swr_row) == 272 &&
                sizeof(struct sbe_packet) + 4 * ARRAY_COUNT(swr_offsets) * SWR_FULL *
-                   sizeof(struct swr_row) <= ACCU_probe_packet_BYTES, "SWR1 fits capture arena");
+                   sizeof(struct swr_row) + sizeof(uint32_t) <= ACCU_probe_packet_BYTES, "SWR1 fits capture arena");
 _Static_assert(46 + 10 + 1 < SWR_MARKER_SLOT &&
                SWR_STORE_BASE + 4 * SWR_SAMPLES < RESPONSE_DESTINATION - 4,
                "All taps precede the marker and spills avoid the DMA payload");
@@ -122,7 +123,7 @@ static void swr_patch(struct swr_row *row)
     sync_bus();
 }
 
-static unsigned swr_observe(struct swr_row *row, const struct sbe_packet *packet)
+static unsigned swr_observe(struct swr_row *row, const struct sbe_packet *packet, uint32_t idle_mi)
 {
     if (!prepare(ADDRESS_LENGTH))
         return BAD_SETUP;
@@ -137,6 +138,8 @@ static unsigned swr_observe(struct swr_row *row, const struct sbe_packet *packet
 
     unsigned errors = terminal_common(tap, packet->end_pc, row->base.source, tap->arm == SWR_DRY, true) |
                       launch_checks(tap, packet->initial_ri);
+    if (tap->raw != (idle_mi | SWR_MI_SP) || tap->acked != idle_mi)
+        errors |= SWR_BAD_MI;
     const uint32_t result_word = swr_single(tap->arm) ? dmem[SWR_STORE_BASE / 4] : RESPONSE_SHAM_VALUE;
     if (tap->sample != result_word)
         errors |= BAD_SHAM;
@@ -228,7 +231,7 @@ static void sp_word_relative_retirement(struct accu_result *result)
     struct swr_row *const rows = (void *)packet->rows;
     memset(packet, 0, sizeof(*packet) + expected * sizeof(*rows));
     packet->magic = SWR_MAGIC;
-    packet->version = 2;
+    packet->version = 3;
     packet->profile = profile;
     packet->expected = expected;
     packet->stride = sizeof(*rows);
@@ -242,12 +245,23 @@ static void sp_word_relative_retirement(struct accu_result *result)
     packet->code = (uintptr_t)CODE;
     packet->release_pc = packet->code + (sbe_release_pc - sbe_cpu) * 4;
 
+    uint32_t idle_mi = 0;
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
         packet->errors |= BAD_VIDEO;
         goto finished;
     }
     for (unsigned i = 0; i < 14; ++i)
         packet->vi_before[i] = vi[i];
+    /* Own the stopped VI latch separately from the SP acknowledgment.
+       Other already pending MI sources belong to the caller. Compare
+       the full words against that baseline. */
+    vi[4] = 0;
+    sync_bus();
+    idle_mi = *mi;
+    if (idle_mi & (SWR_MI_SP | SWR_MI_VI)) {
+        packet->errors |= SWR_BAD_MI;
+        goto finished;
+    }
     packet->initial_ri = *ri;
     if (!(packet->initial_ri & REFRESH_ENABLE)) {
         packet->errors |= BAD_SETUP;
@@ -273,7 +287,7 @@ static void sp_word_relative_retirement(struct accu_result *result)
         row->base.tap.offset = swr_offsets[group];
         row->base.tap.bank = (cell ^ group ^ arm) & 1;
         row->base.tap.arm = arm;
-        row->base.tap.errors = swr_observe(row, packet);
+        row->base.tap.errors = swr_observe(row, packet, idle_mi);
         packet->errors |= row->base.tap.errors;
         if (row->base.tap.errors & (BAD_SETUP | BAD_STOP))
             break;
@@ -291,7 +305,9 @@ finished:
     if (!packet->errors)
         swr_score_marker(packet, rows, arms);
     accu_exact_scored(result, packet->errors, SWR_BAD_MARKER);
-    accu_probe_capture(SWR_ID, packet, sizeof(*packet) + packet->count * sizeof(*rows));
+    const size_t bytes = sizeof(*packet) + packet->count * sizeof(*rows);
+    memcpy((uint8_t *)packet + bytes, &idle_mi, sizeof idle_mi);
+    accu_probe_capture(SWR_ID, packet, bytes + sizeof idle_mi);
 }
 
 static const struct accu_parameter_range swr_ranges[] = {{1, 2, 1, "Full paired and isolated taps, forward or reverse"}};
