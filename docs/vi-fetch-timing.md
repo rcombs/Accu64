@@ -116,6 +116,50 @@ When the memory system is busy, multiple transfers can overlap one
 read interval. Conditional AA can also cause two separated delays.
 Counting slow reads alone cannot recover an arbitrary DMA trace.
 
+### Full fetch-train profile
+
+Arguments 3 and 4 of #2717 reproduce the translated train in
+the standard ROM. They run the same visits in opposite orders.
+Each geometry pairs V [161,163) with V [161,161), both with
+320 uncached loads and with register-only waiting. The pitch is
+320 pixels. H starts at 96, 128, or 160, with a fixed span of
+560 dots. X offset and Y increment are zero.
+
+The profiles include all nine archived geometries. RGBA32
+replicate uses X increments 512, 1024, 2064 and 2560. RGBA16
+replicate uses 512 and 513. Those six geometries use zero
+Y offset. Three RGBA32 controls use Y offset 512, with
+AA mode 2 at X increment 512 and modes 0 and 1 at X increment
+256.
+
+The copied worker warms its instruction and sample lines
+before observing the beam. The timing origin is the Count
+stamp immediately before the first matching VI_CURRENT 160
+read. The record retains the last miss, first match and stamp
+after the match, plus brackets at CURRENT 16, 84, 154, 344 and
+500. Their separation bounds Count ticks per line. The timed
+loop uses the original load, XOR, Count read and cached stamp
+store cadence. The registers and test address are restored
+along with both stopped banks. The raw packet carries the
+stopped map for every visit, including the register-only controls.
+
+The ROM counts intervals of at least 25 Count whose ending
+stamp lies strictly between +3150 and +5900 Count. Within
+that aperture the fitted line rate predicts a timestamp
+window for each selected crossing, in order. The score
+checks disjoint windows and exact event counts, including
+zero events in the empty controls and in the H=96 RGBA16
+replicate arm at X increment 512. The 32-dot translations
+also score the signed shift of the first RGBA32 replicate
+event at X increment 512 using the difference of the two
+event windows. Line-edge stalls remain in the raw traces
+outside that scored aperture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-train.z64 2717 3
+python3 -B tools/check_vi_fetch_train.py mailbox.bin --check --json vft.json
+```
+
 ### VI write-enable control
 
 #2841 crosses VI_CTRL bit 11 (`KILL_WE`) with one active RGBA32
