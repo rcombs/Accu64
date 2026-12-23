@@ -711,6 +711,27 @@ a NOP, giving a no-store baseline at the same entry, CACHE and
 return addresses. Each gap retains both aliases, the disjoint-index
 and no-CACHE controls, and the patch and sham stores.
 
+The fetch-pair sweep places CACHE at line offsets 8, 12, 16 and 20.
+It patches either of the two following words with zero or eight NOPs
+between SW and CACHE. Neighboring placements include the same patch
+PC with opposite CACHE parity. Both aliases, the disjoint index, the
+no-CACHE control, and the two SW destinations use the same opening
+and closing stamps. A second comparison at offsets 12 and 16 puts
+the same warm cached LW immediately before an OR. The OR either
+consumes the load result or reads zero, so the control holds the load
+and both instruction PCs fixed. The expected hot load-use stall is
+one CPU clock. [VR4300 User's Manual §§4.6.5 and 4.6.8](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+These visits use a rising RI BANK transition and a final uncached
+read from a fixed address on the instruction page before opening.
+The packet retains the actual edge bracket. Timing contrasts use
+the same recovered CPU phase and overlapping RI-age brackets.
+The manual describes the external block-read width and refill
+sequence. The executed word only resolves whether a buffered
+instruction survived invalidation, and cannot reveal a latch with
+no execution-visible effect.
+[VR4300 User's Manual §§11.3.3 and 12.2.1](https://hack64.net/docs/VR43XX.pdf#page=282)
+
 The JR group places the uncached store one instruction before
 JR, two instructions before JR with an intervening NOP, or in the
 delay slot. For each timing, JR lands directly on the changed word,
@@ -735,10 +756,12 @@ observations. See the [VR4300 write-buffer description](https://hack64.net/docs/
 and [Count](https://hack64.net/docs/VR43XX.pdf#page=164).
 
 `RUN 2498` uses two opening phases for the JR and original short
-indexed cases and the two endpoints of the store-gap sweep.
+indexed cases, the two endpoints of the store-gap sweep, and the
+eight-NOP fetch-pair patch witnesses.
 `RUN 2498 00000001` preserves the original six-phase matrix.
 `RUN 2498 00000002` runs all JR entries and all sweep gaps at
-all six phases. Use `RAW 2498` or a cold mailbox to retain
+all six phases. Parameters 3 and 4 run all six fetch-pair opening
+phases in reciprocal order. Use `RAW 2498` or a cold mailbox to retain
 instruction, backing, tag and phase observations.
 
 ```sh
