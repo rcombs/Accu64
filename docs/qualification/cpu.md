@@ -5939,6 +5939,73 @@ The original-console scoped packets are
 `b090c0a7ae09b68cb41d84a33fc1b60b484de3336e66f35a0742a2227423d446`
 and `3e03ba2faca1d69dd0533a6193ac3f8621a34a6c6749cfe5d6a35295928b4dd3`.
 
+### CSL1 instruction-pair parity and load-use history
+
+`RUN 2498 00000003` and `RUN 2498 00000004` passed 816 visits
+each on separate direct SummerCart64 cold boots. The orders are
+reciprocal. All 816 cross-boot pairs had overlapping rising RI
+edge-to-opening age brackets, the same selected CPU phase, and
+identical recovered CPU clocks and executed values. The uncached
+page prime was physical `0x1a01c0`, on the same 2 KiB page as CACHE
+at `0x801a0108`, `0x801a010c`, `0x801a0110` and `0x801a0114`.
+VI was stopped after a field with an empty vertical window.
+
+Both same-index aliases execute the old first successor and the
+new second successor at every placement, with either SW spacing.
+This includes the same patch word visited at opposite CACHE
+alignment. The tag, uncached instruction word, sham destination
+and return guard pass in every arm. Disjoint and no-CACHE visits
+keep executing the old instruction.
+
+| Fixture | Closing stamp after opening, CPU clocks |
+| --- | ---: |
+| Same index, eight slots after SW | 112–113 |
+| Same index, adjacent SW | 117–118 |
+| Disjoint index, either gap | 69 |
+| No CACHE, either gap | 64 |
+| Eight slots, hot LW and independent OR | 112–113 |
+| Eight slots, hot LW and dependent OR | 113–114 |
+
+In the phase-matched pairs the two aliases and the two store
+destinations have equal clocks. Adjacent SW adds 4 or 6 clocks
+relative to the eight-slot same-index visit and zero in the other
+two index modes. Moving CACHE at the same patch word gives −1 to
++1 clock for the same index. The load-use control adds 0, 1 or
+2 clocks to the total and leaves the executed word unchanged at
+both alignments. The observed cutoff is consistent with one
+architecturally visible sequential successor surviving invalidation.
+The elapsed counts include the refill and bus phase, so the
+load-use contrast is a closing-stamp measurement.
+
+The selected ares and Mupen64Plus builds match all execution and
+functional witnesses. Ares takes 123–124 clocks at the adjacent
+gap. Mupen64Plus takes 129–130 clocks for the adjacent patch and
+122–123 for its sham. Both report a zero load-use timing contrast
+at every matched phase. The archive pins the executables, ROM
+and raw packets independently.
+
+The existing parameter 2 holdout passed all 876 visits with its
+original bounds and functional witnesses. Its CPU-clock values
+match the archived capture with the archived phase labels one
+clock ahead of the current labels. At equal nominal labels the
+differences are −1 to +2 clocks. The 372-visit #2498 Default
+passed cold. Its 16 fetched-pair visits agree with the full scope
+on execution and overlap the RI brackets, with clocks within one.
+The warm #2498 Default dispatch passed in 123.722 ms over USB
+against the 200 ms budget.
+
+| Cold scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `6245c06144e90ced969674fb31e2521d377f236528533eeac2e3c21536d4661d` | `39f461262a0af7c0d9d2cb90df248d615785a9e9e58f1446de9f683b803064ce` |
+| Reverse | `5003ece753632b9d5a74e5343fc0debe92ce3cdf4c7139618f7a3d4ab091d512` | `86479eeb5ac255f6c2e2c134cd4db29de7f488ba125d259848f196638576dd54` |
+| Original parameter 2 | `b38b59f329674241e8e6a06f0d5f16bf57bf3b0d931e927484745202611097e4` | `ab9038ab41ffdcc71a8d217c6c2580aea67f30e2683e114eebb43221c82dee6a` |
+| Default | `7080df8f76caabc656888a0d540f5b180e68e2cb34d69af1ec71d693dd40bd44` | `a09aad4b69cccc3058c0f7d877a46e9cd859ee3c700a454595595124653bed50` |
+
+The addressed request SHA-256 is
+`50c8b070e6274e52330c8161e50830b1d51674c52252e3f9f4e2a9d3beffe1b6`.
+Evidence is indexed at
+`Accu64Validation/runs/a3998e639d09dad4a6ca7806bd9314284ac15bbab106695e71a91925dbea0b26/`.
+
 ## PPH1 precursor stores and posted refill
 
 [PPH1 (#2530)](../cpu.md#precursor-stores-before-a-posted-cold-refill)
