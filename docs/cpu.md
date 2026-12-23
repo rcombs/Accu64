@@ -884,6 +884,41 @@ If an adjacent CP0 arm is fast while its spaced arm and the integer controls agr
 
 The control measures 192 instructions plus the two NOPs and closing Count read. Adjacent CP0 uses add 64 clocks, one per dependent use. The earlier `count-read-cost-n64-01` fixture measured these intervals as 97–98 and 129–130 Count ticks. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [VR4300 MFC0](https://hack64.net/docs/VR43XX.pdf#page=469) · [Coverage and provenance](coverage.md)
 
+### CP0 reads to the same destination
+
+#2842 compares two MFC0 reads to the same or distinct nonzero GPRs.
+The second always writes `t3` at the same installed PC. The first
+writes `t3` or `t4` inline, in a never-taken BNE delay slot, or in
+an always-taken BEQ delay slot. Both branches target their own
+fallthrough so the same instruction addresses execute. Each arm
+has an adjacent and an independently marked one-instruction gap
+case. Both MFC0 instructions read Count or both read PRId.
+
+The sampler warms its instruction image before the window. There
+are no memory accesses or cache operations between the opening
+and closing Count triplets. The triplets use separate destinations
+from the measured pair. Their relative free-running Count phase and
+the opening and closing halves resolve whole CPU clocks. CDI1 retains
+all stamps, both result registers and the gap marker in both visit
+orders. The PRId witness comes from a read outside the measured
+window. [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[MFC0](https://hack64.net/docs/VR43XX.pdf#page=469)
+
+The nine-clock bracket includes the fixed instruction scaffold.
+Adjacent reads to the same destination take ten clocks, with
+either CP0 source and in all three branch contexts. The one-word
+gap brings both destination variants to nine clocks. The ROM
+scores each bracket and verifies the two available register
+values and the gap marker. For Count, it derives the first
+value from the opening half and the second from the closing
+half. When the first value was overwritten, the unused
+alternate register must still hold its sentinel.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cdi1.z64 2842
+python3 -B tools/check_count_destination.py mailbox.bin --check --json cdi1.json
+```
+
 ## VI register read timing
 
 The standalone register probe aligns and warms each timed body. Two
