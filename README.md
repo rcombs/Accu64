@@ -40,7 +40,7 @@ address-bus transaction.
 Captured from an original N64 over SummerCart64 USB and enlarged 2×
 with nearest-neighbor scaling.
 [Capture your own screenshots](docs/results.md#capture-the-framebuffer-over-usb) ·
-[Source and qualification](docs/qualification/rdp-palette-reinterpretation.md#rebased-full-suite-and-usb-screenshots)
+[Source and qualification](docs/qualification/rdp-ci8-copy.md#rebased-full-suite-and-usb-screenshots)
 
 A test with behavior and timing checks contributes to both Exact and Timing.
 Total counts each test once.

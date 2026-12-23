@@ -51,3 +51,18 @@ run full cold Default and same-boot warm ALL, and refresh normal USB README
 screenshots per runbook. Physical-output screenshots are optional, not gates.
 
 [Construction and references](../rdp-ci8-copy.md)
+
+## Rebased full suite and USB screenshots
+
+The integration ROM at `e182674c5d311fe12d840417b2cda7df0739b846` on
+`53f1045eed42a7d152c65786849d45afc635456a` had SHA-256
+`6c398245004c7151c1e1cc1608197078dfdd96c161dad4bd8ea31977351b7cd9`. Cold Default and same-boot warm ALL each
+completed 1,635 rows with 1,376 passes, 259 expected
+skips and zero failures. All four CI8 COPY tests and the repaired VPR1 #1575 passed. The comparison by test ID found no inherited regression.
+
+The original-console USB summary and pages 28–41
+of results matched warm generation 2. The #24 timing detail matched
+generation 3 from the same boot. The published 640×480 images preserve
+the decoded result packets with 2× nearest-neighbor scaling. Rebuilding
+the screenshot commit with the tested display revision reproduced
+the capture ROM byte for byte.
