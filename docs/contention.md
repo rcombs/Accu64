@@ -44,8 +44,40 @@ An explicit `RUN <id>` always measures a fresh cohort.
 The VI-plus-AI group prepares AI_DRAM_ADDR in both arms and runs
 from the fixed mixed-device sampler address. Each pair brackets the
 same programmed offer age after the rising refresh BANK edge.
+On NTSC with 8 MiB, #806–809 check both absolute arm ranges against
+1040–1170 CP0 Count. The extrema cover every admitted load train.
+#810–811 also check the signed treatment-minus-control extrema
+against −32…+96 Count.
 The eight-coordinate SI group (#866–871) uses that same launch anchor
 with the long CPU load train. Its paired timing bounds are unchanged.
+
+### VI and AI paired timing packet
+
+Use `RUN 810 1` and `RAW 810`, or select #810 parameter 1 with
+`tools/scope_mailbox.py`. The VAP1 packet records the 64 visits in
+execution order through the same 16-coordinate grid as Default.
+Each visit carries the requested line and delay, the bracketing Count
+stamps and the raw VI_CURRENT values, the RI BANK edge bracket, the
+launch gate stamp, the actual load opening and duration, and AI_STATUS
+before and after the loads. The packet remains available on a guest
+check failure. Count is half-rate and VI_CURRENT counts in half-lines.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164),
+[N64 VI current line reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osViGetCurrentLine.html),
+[N64 Programming Manual §8.8](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-08.html).
+
+```sh
+python3 tools/check_vi_ai_contention.py raw.bin --check --json
+```
+
+The decoder keeps the original reciprocal order and also lists the
+same-coordinate comparisons whose actual load openings have overlapping
+RI-relative and VI-relative brackets. The rising RI BANK gate can land
+one scanline later in one arm of an original pair. Comparing across
+orders can recover the common beam aperture. The phase-matched signed
+differences are diagnostic. The absolute score covers the whole grid,
+including the longer coordinate 11. See the
+[VAP1 qualification](qualification/contention.md#vi-and-ai-paired-load-timing)
+for the hardware and native comparisons.
 
 ## Pre-integration N64 observations
 
@@ -78,7 +110,8 @@ The original full and fast USB batches took about 42.6 and 25.5 seconds respecti
 before fast mode also omitted long-buffer audio observations (see [AI](ai.md)).
 Current builds select the shorter streaming cohorts in both batch modes.
 The paired delta extrema from Default cohorts are scored on NTSC with
-8 MiB. Full on-demand cohorts keep their original observation rows.
+8 MiB, along with the absolute VI-plus-AI extrema described above.
+The full PI, SI and refresh-anchored on-demand cohorts report observations.
 
 IDs 848–850 report the maximum edge-detection width, minimum starting-phase
 lower bound and maximum starting-phase upper bound for group 836. IDs
