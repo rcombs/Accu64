@@ -20,6 +20,7 @@ enum { QUIET, SP_DMA, DP_MAPPED, DP_XBUS, PI_DMA, SI_DMA, AI_DMA,
        PORT_ALU, PORT_LW, PORT_CPU_SW, PORT_RSP_SW, PORT_DMA_IN, PORT_DMA_OUT, PORT_END };
 enum { MATRIX = 1, ORDERED = 2, REQUESTERS = 3, SP_PORTS = 4, PIF_SP_SCOPE = 5, PIF_SP_RD64B = 6, SP_RETURN_SCOPE = 7, SP_TRAIN_SCOPE = 8 };
 enum { SP_TRAIN_PAGES = 9, SP_SINGLE_PAGES = 10, SP_FIRST_GRANT = 11 };
+enum { SP_COMMAND_PHASE = 12, SP_COMMAND_REVERSE = 13 };
 enum { DMA_BYTES = 512, COMMAND_BYTES = 896, XBUS_START = 0x400,
        RSP_ENTRY = 0x680, RSP_RESULT = 0x114, SP_DEST = 0x200,
        LIMIT = 131072, H_OPEN = 0x006c02ec, V_OPEN = 0x002501ff, LINE = 104 };
@@ -779,6 +780,7 @@ static bool mbc_quiet_sp(bool compact)
 #include "mmio_pif_sp.inc"
 #include "mmio_sp_return.inc"
 #include "mmio_sp_train.inc"
+#include "mmio_sp_command.inc"
 
 static void mmio_bus(struct accu_result *result)
 {
@@ -821,6 +823,10 @@ static void mmio_bus(struct accu_result *result)
     }
     if (mode == SP_RETURN_SCOPE) {
         sp_return(result, PhysicalAddr(BUFFER), false);
+        return;
+    }
+    if (mode == SP_COMMAND_PHASE || mode == SP_COMMAND_REVERSE) {
+        sp_command_phase(result, false, mode == SP_COMMAND_REVERSE);
         return;
     }
 
@@ -886,6 +892,8 @@ export:
                     if (result->kind != ACCU_DIFFERENT)
                         sp_train_pages(result, true, true);
                 }
+                if (result->kind != ACCU_DIFFERENT)
+                    sp_command_phase(result, true, false);
             } else
                 accu_exact(result, PSR_BAD_SETUP, 0);
         }
@@ -904,6 +912,7 @@ static const struct accu_parameter_range profiles[] = {
     {SP_TRAIN_PAGES, SP_TRAIN_PAGES, 1, "Paced uncached loads across SP DMA pages"},
     {SP_SINGLE_PAGES, SP_SINGLE_PAGES, 1, "Single uncached load across the SP DMA offer"},
     {SP_FIRST_GRANT, SP_FIRST_GRANT, 1, "Single uncached load across the first SP memory grants"},
+    {SP_COMMAND_PHASE, SP_COMMAND_REVERSE, 1, "Single CPU MMIO command across SP launch (reciprocal)"},
 };
 static const struct accu_parameters parameters = {
     .ranges = profiles, .range_count = sizeof profiles / sizeof *profiles,

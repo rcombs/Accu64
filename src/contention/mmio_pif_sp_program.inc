@@ -1,8 +1,9 @@
 #include "mmio_pif_sp_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .section .rodata.mmio_pif_sp_image,"a",@progbits
     .balign 32
-    .macro psp_cpu image,end,access,psr=0
+    .macro psp_cpu image,end,access,psr=0,psc=0
     .globl \image,\end,\access
 \image:
     addiu   $sp,$sp,-64+16*(1-\psr)
@@ -70,6 +71,29 @@
     subu    $t4,$s4,$t3
     bltz    $t4,4b
      nop
+    .if \psc
+    /* Enter the clear-HALT store at a fixed CPU half-phase. The edge
+       and prime brackets remain intact, and there are no RDRAM reads
+       between the prime and the timed sampler. */
+    move    $t2,$ra
+    move    $v1,$a3
+    bal     .Lpsc_phase\@
+     move   $a3,$zero
+.Lpsc_phase\@:
+    addiu   $t9,$ra,.Lpsc_release\@-.Lpsc_phase\@
+    accu_count_phase_jump
+    .rept 5
+    nop
+    .endr
+.Lpsc_release\@:
+    move    $ra,$t2
+    move    $a3,$v1
+    lui     $t7,0xa404
+    mfc0    $s4,$9
+    nop
+    nop
+    nop
+    .endif
     sw      $t1,16($t7)
     sync
     mfc0    $s5,$9
@@ -93,11 +117,22 @@
     .if \psr
     jr      $v0
      nop
+    .if \psc
+    /* The shorter runway buys the phase gate without moving the LW
+       or either Count triplet at the shared scratch destination. */
+    .if (accu_psr_pad_end-accu_psr_image)-(. - \image) < 4*PSC_CPU_PAD
+    .error "PSC phase gate does not fit before the fixed sampler"
+    .endif
+    .org \image+(accu_psr_pad_end-accu_psr_image)
+    .globl accu_psc_pad_end
+accu_psc_pad_end:
+    .else
     .globl accu_psr_pad_end
     .rept PSR_RUNWAY
     nop
     .endr
 accu_psr_pad_end:
+    .endif
     .endif
     move    $v1,$zero
     mfc0    $a1,$9
@@ -195,6 +230,7 @@ accu_psr_pad_end:
 
     psp_cpu accu_psp_image,accu_psp_image_end,accu_psp_access
     psp_cpu accu_psr_image,accu_psr_image_end,accu_psr_access,1
+    psp_cpu accu_psc_image,accu_psc_image_end,accu_psc_access,1,1
 
     .section .rodata.mmio_pif_sp_worker,"a",@progbits
     .balign 8
