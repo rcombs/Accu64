@@ -29,6 +29,7 @@ timing detail packets matched the corresponding USB reports.
 | Instruction and short DMA semantics | [CPU, cache/TLB, COP1, RSP and PI matrices](qualification/instruction-semantics.md) |
 | Extended CPU semantics | [Merge memory, Random/Wired, coprocessor usability, reverse endian and FP corpus](qualification/cpu-coverage-depth.md) |
 | Remaining nemu64 coverage | [Decoder, control flow, code publication, CP0, scalar RSP, COP1 modes and stress sweeps](qualification/nemu-completion.md) |
+| Expected-fault accounting | [Internally handled exceptions and normal controls](qualification/expected-fault-summary.md) |
 | Nested exceptions | [ERET delay slots and nested jump SYSCALL/BREAK frames](qualification/nested-exceptions.md) |
 | Functional CACHE operations | [CDE, I-cache writeback and byte alignment](qualification/cache-functional-ops.md) |
 | CACHE operation costs | [Serialized issue and separate TagLo-use measurements](qualification/cache-operation-costs.md) |
