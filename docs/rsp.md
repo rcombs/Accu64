@@ -2329,6 +2329,52 @@ guest measurements. The paired profiler receipt SHA-256 was
 
 
 
+### Waiting CPU stores during wide SP reads
+
+[#2674 SWT1](test-index.md) checks CPU store issue and ordered service
+while SP reads 64 incoming 4,096-byte rows starting at physical
+`0x3c0000` with a 4,088-byte skip. The RDP is idle and VI has a closed
+horizontal window and an active vertical window. The resident sampler
+aligns the SP release to the beam, observes the SP cursor before the
+CPU stores, and samples it again after both ordered reads.
+
+The first SW uses a resident cache line, allocates over a clean line,
+allocates over a dirty line, or posts a KSEG1 word. The second SW stays
+cached except in the paired arm, which allocates over a dirty line
+and posts a second word to KSEG1 in the same SP transfer. The victim
+and target map to the same D-cache index. The CPU lines are near
+`0x3b6840` on the SP source device at the measurement point or near
+`0x5b6840` on a separate device. Parked controls write SET_HALT at the
+same SP_STATUS access with no active SP transfer.
+
+The first Count bracket covers the SW and the following Count
+instruction. After the second SW, a 32-Count gap precedes SYNC and two
+uncached loads. Each load feeds a dependent instruction before its
+closing stamp. The first reads the backing word for the dirty victim
+or the posted store. The second reads the backing word for the
+second SW and exposes whether that SW was cached or posted. These
+observations distinguish a fast-issuing store from a fast ordered
+readback. The published SP cursors resolve progress in the surrounding
+interval. The capture leaves priority at individual ties unresolved.
+The VR4300 manual describes the cached-store refill and writeback
+sequence and the uncached store path in §§12.5.3–12.5.4.
+[VR4300 User’s Manual](https://hack64.net/docs/VR43XX.pdf#page=304)
+
+Default covers ten visits, including the shorter and longer
+dirty-issue windows at +4,120 and +4,072 Count. It uses halflines 192 and 320
+inside the same VI window. Parameter 1 visits all five store paths at
+both CPU placements, with SP running or parked, at nine ages from
++4,064 to +4,128 Count. It traverses the matrix in both orders at
+halfline 192. The ROM scores each visit's issue and completion time,
+selected ordered-read intervals and matched contrasts. It also
+checks SP activity and terminal state, the received row, both CPU
+writes and neighboring guards.
+
+Use `RUN 2674 00000001` for the sweep and `RAW 2674` for its
+SWT1 packet. The optical trace viewer exports the same capture.
+[Decoder](../tools/check_sp_waiting_store_turn.py)
+[Qualification](qualification/rsp-dma.md#swt1-waiting-cpu-stores-during-wide-sp-reads)
+
 ### Resident RSP deadlines under CPU foreground work
 
 ID 1516 runs a fixed RSP program from IMEM `0x520` with
