@@ -2620,6 +2620,25 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbs1-rows.z64 2840 00000002
 python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json rows.json
 ```
 
+#### CPU service around an SP half packet
+
+`RUN 2840 00000003` starts the same 64 packed 4 KiB SP rows
+at `0x64f038`, `0x64f040` or `0x64f048`, paired against `+64`.
+The seam and row-end fragments trade 72/56, 64/64 and 56/72
+bytes with the same payload, page count and nominal packet count.
+The version 4 capture uses the same ring at `0x626e40`, CPU load
+at `0x801ea27c`, guarded DPC origin, VI blank edge and 12,000-Count
+window as parameter 2. Both opening phases and both traversal
+orders run at each extra CPU spacing from zero to two clocks.
+
+The ROM applies the existing +64 absolute bands for CPU loads,
+both payload endpoints and bytes per load to each offset. At each
+spacing, equal RI endpoint words and overlapping VI-relative CPU
+openings identify pairs. Each neighbor stays within three loads
+and 1,024 payload bytes of +64, including cursor uncertainty. The
+one-clock step and the one-to-two-clock plateau are checked per
+offset. [Idle BUSY comparison](#idle-terminal-busy-around-a-half-packet)
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
@@ -3282,6 +3301,24 @@ stays diagnostic, including for skip 4,080.
 [RSP Programmer's Guide, pp. 83–85](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
 · [Skip sweep qualification](qualification/rsp-dma.md#lrp1-fixed-width-skip-matrix)
 · [Independent timing qualification](qualification/rsp-dma.md#lrp1-independent-cursor-and-busy-timing)
+
+#### Idle terminal BUSY around a half packet
+
+`RUN 2536 00000005` uses the [three packed source offsets](#cpu-service-around-an-sp-half-packet)
+with the CPU observer resident and the RSP halted. VI crosses an empty
+field and stops before the test window. The fixed code image issues
+SP_RD_LEN from the same PC after a bracketed rising RI BANK edge.
+All arms use 32-Count SP_STATUS polls. The reciprocal visit offsets
+the polling schedule by 24 Count. The guest retains the offer-to-clear
+duration envelope from the offer and the last BUSY and first clear
+reads, along with the final source, lengths, status and payload tags.
+
+The absolute BUSY interval must overlap 30,288–30,360 Count.
+The signed difference interval for each neighbor against +64 must
+overlap −12 to +12 Count under the matched RI-relative offer apertures.
+These checks test for a resolvable local extremum with the declared
+polling resolution. [RSP Programmer’s Guide, DMA Wait](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+· [VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 ### Queued wrapping IMEM DMA across HALT
 
