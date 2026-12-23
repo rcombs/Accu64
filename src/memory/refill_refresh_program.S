@@ -1,4 +1,5 @@
 #include "refill_refresh_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .set noreorder
     .section .rodata.refill_refresh_runner,"a",@progbits
@@ -26,6 +27,8 @@ accu_refill_refresh_runner:
     lw      $t9,RR_PLAN_ARMED($a0)
     lw      $t2,RR_PLAN_PRIME($a0)
     lw      $s2,RR_PLAN_BANK($a0)
+    lw      $v1,RR_PLAN_ORIGIN($a0)
+    lw      $v0,RR_PLAN_LOCK_PHASE($a0)
     cache   0x15,0($t4)
     cache   0x15,16($t4)
     cache   0x15,32($t4)
@@ -103,11 +106,37 @@ accu_refill_refresh_runner:
     sw      $t3,RR_PRE_HI($s8)
     sw      $t2,RR_PRE_WORD($s8)
     li      $t0,0x811c9dc5
+    beqz    $v0,6f
+     nop
+    addiu   $t7,$t7,-RR_PHASE_LEAD
 6:  mfc0    $t1,$9
     subu    $t2,$t1,$t7
     bltz    $t2,6b
      nop
 
+    /* Keep the RI, data and restoration registers live across the
+       register-only Count gate. Both arms use the scope's Count origin. */
+    beqz    $v0,.Lbody
+     nop
+    move    $s2,$t4
+    move    $s3,$t6
+    move    $s4,$t9
+    move    $s5,$a3
+    move    $a3,$zero
+    addiu   $t9,$a2,.Lphase_run - accu_refill_refresh_runner
+    accu_count_phase_jump $v1
+    .rept 5
+    nop
+    .endr
+.Lphase_run:
+    b       .Lrestore_live
+     nop
+.Lrestore_live:
+    move    $t4,$s2
+    move    $t6,$s3
+    move    $t9,$s4
+    move    $a3,$s5
+.Lbody:
     /* Keep all first-word stamps and the signature in registers. The
        opening stamp covers the adjacent load and its dependent use. */
     .macro update off
@@ -120,6 +149,9 @@ accu_refill_refresh_runner:
     .endm
     .macro line base,begin,end
     rotate
+    .if \base == 0
+    mfc0    $a0,$9
+    .endif
     mfc0    \begin,$9
     update  \base
     mfc0    \end,$9
@@ -169,6 +201,7 @@ accu_refill_refresh_runner:
     sw      $t2,RR_POST_WORD($s8)
     sw      $t4,RR_GATE_STOP($s8)
     sw      $t0,RR_HASH($s8)
+    sw      $a0,RR_OPEN_PRE($s8)
     li      $t0,1
     sw      $t0,RR_DONE($s8)
 .Lexit:

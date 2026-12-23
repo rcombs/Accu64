@@ -26,3 +26,10 @@ class RefillRefreshTest(unittest.TestCase):
         self.assertEqual(report["ri_before"], 0)
         self.assertEqual(report["arms"], [])
         self.assertIsNone(refresh.decode(raw + refresh.STATE.pack(0, 0, 0, 0))["empty_ai"])
+
+        header[1] = 4
+        rows = bytes(refresh.VISITS * refresh.CASES * refresh.PHASE_ROW.size)
+        raw = refresh.HEADER.pack(*header) + rows + state
+        with self.assertRaisesRegex(ValueError, "packet identity"):
+            refresh.decode(raw)
+        self.assertEqual(refresh.decode(raw + refresh.PHASE_ORIGIN.pack(123))["phase_origin"], 123)

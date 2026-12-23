@@ -2403,7 +2403,10 @@ change is bounded by the two RI reads. Bank parity alone does not
 count completed refresh transactions.
 
 The score checks data, warm hits, state and overlapping launch-age
-windows at each phase on all regions. The NTSC score also checks quiet
+windows at each phase on all regions. The quiet-age and resident arms
+share a CPU/RCP opening phase. The launcher uses a common Count origin,
+and RRF1 version 4 records the adjacent Count stamp that verifies the
+opening half. The NTSC score also checks quiet
 cold service and requires a matched late pair with extra aggregate and
 first-word Count at both later ages in each visit. PAL and MPAL retain
 the cold intervals for calibration. The raw record keeps each lane and

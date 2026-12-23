@@ -501,7 +501,7 @@ static const uint8_t rr_default_gaps[RR_PHASES] = {
 struct rr_bracket { uint32_t lo, hi; };
 struct rr_edge { struct rr_bracket count; uint32_t word; };
 struct rr_plan {
-    uint32_t data, work, pause, age, prime, armed, hot, bank;
+    uint32_t data, work, pause, age, prime, armed, hot, bank, origin, lock_phase;
 };
 struct rr_sample {
     struct rr_edge edge;
@@ -510,7 +510,7 @@ struct rr_sample {
     struct rr_bracket line[RR_LINES];
     uint32_t stop;
     struct rr_edge post;
-    uint32_t gate_stop, hash, prime, done;
+    uint32_t gate_stop, hash, prime, done, open_pre;
 };
 struct rr_row {
     uint32_t sequence, address, work, pause, age, hot, failed, ri_restored;
@@ -521,18 +521,23 @@ struct rr_packet {
     uint32_t magic, version, ready, completed, failure, tv, memory, code;
     struct devices before, after;
     struct rr_row rows[VISITS][RR_CASES];
-    uint32_t quiet_video, empty_ai, ri_before, ri_after;
+    uint32_t quiet_video, empty_ai, ri_before, ri_after, phase_origin;
 };
 
 extern const uint32_t accu_refill_refresh_runner[RR_CODE_BYTES / 4];
 typedef void rr_runner(const struct rr_plan *, volatile struct rr_sample *, const void *);
 
-_Static_assert(sizeof(struct rr_plan) == RR_PLAN_BANK + 4 && sizeof(struct rr_sample) == RR_SAMPLE_BYTES &&
+_Static_assert(sizeof(struct rr_plan) == RR_PLAN_LOCK_PHASE + 4 && sizeof(struct rr_sample) == RR_SAMPLE_BYTES &&
                offsetof(struct rr_sample, line) == RR_LINE_CLOCKS &&
-               offsetof(struct rr_sample, done) == RR_DONE, "Refresh aperture assembly layout");
-_Static_assert(sizeof(struct rr_row) == 136 && sizeof(struct rr_packet) == 23016 &&
+               offsetof(struct rr_sample, open_pre) == RR_OPEN_PRE, "Refresh aperture assembly layout");
+_Static_assert(sizeof(struct rr_row) == 140 && sizeof(struct rr_packet) == 23692 &&
                sizeof(struct rr_packet) <= ACCU_probe_packet_BYTES, "Refresh aperture packet");
-_Static_assert(RR_CODE_BYTES == STREAM_RUNNER_BYTES + STREAM_CODE_BYTES, "Refresh runner reuses both code slots");
+/* The refresh scope runs separately from the ordinary stream probes. */
+ACCU_SCRATCH_CHECK(refill_refresh_code, RR_CODE_BYTES, ICACHE_LINE_BYTES);
+ACCU_SCRATCH_BEFORE(refill_armed, refill_refresh_code);
+ACCU_SCRATCH_BEFORE(refill_refresh_code, copy_color);
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_refill_refresh_code_OFFSET) % ICACHE_BYTES + RR_CODE_BYTES <= ICACHE_BYTES,
+               "The refresh runner must remain within one instruction cache");
 
 #define RR_AFTER __attribute__((section(".text.accu64.after_timing.refill_refresh")))
 
@@ -563,7 +568,7 @@ static RR_AFTER bool rr_quiet(const volatile struct devices *d, uint32_t hsync)
 }
 
 static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *arena,
-                                    unsigned sequence, unsigned index, bool calibrated)
+                                    unsigned sequence, unsigned index, bool calibrated, uint32_t phase_origin)
 {
     const unsigned gap = index % (RR_COLD_GAPS + 1);
     index /= RR_COLD_GAPS + 1;
@@ -579,7 +584,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
     const struct rr_plan plan = {
         (uintptr_t)data, rr_work[gap], pause, rr_ages[phase],
         (uintptr_t)UncachedAddr(prime), (uintptr_t)UncachedAddr(&accu_refill_stream_armed), hot,
-        sequence > RR_CASES ? RI_BANK : 0,
+        sequence > RR_CASES ? RI_BANK : 0, phase_origin, !phase || hot,
     };
     r->sequence = sequence;
     r->address = PhysicalAddr(data);
@@ -588,7 +593,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
     r->age = plan.age;
     r->hot = hot;
 
-    void *const code = ACCU_SCRATCH(refill_code);
+    void *const code = ACCU_SCRATCH(refill_refresh_code);
     rr_runner *const measure = code;
     measure(&plan, &r->sample, code);
     const volatile uint32_t *const armed = UncachedAddr(&accu_refill_stream_armed);
@@ -614,7 +619,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
 
     if (s->done) {
         const uint32_t opened = s->line[0].lo - s->edge.count.hi;
-        if (opened < plan.age || opened > plan.age + 16 ||
+        if (opened < plan.age || opened > plan.age + 16 || s->line[0].lo - s->open_pre > 1 ||
             (int32_t)(s->line[0].lo - s->pre.count.hi) < 0 ||
             (int32_t)(s->post.count.lo - s->stop) < 0)
             failed |= RR_BAD_LAUNCH;
@@ -649,7 +654,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
 
 /* The stream issues successive refills. Keep the cost of entering the stream
  * distinct from the spacing sustained once requests are in flight. */
-static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calibrated)
+static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calibrated, uint32_t phase_origin)
 {
     enum { CASES_PER_MODE = RR_CASES / RR_REFRESH_MODES };
     unsigned overlap[RR_PHASES] = {0}, delayed[RR_PHASES] = {0};
@@ -671,6 +676,10 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
             continue;
 
         if (!phase || live->hot) {
+            const uint32_t a_phase = 2 * ((a->line[0].lo - phase_origin) % 3) + a->line[0].lo - a->open_pre;
+            const uint32_t b_phase = 2 * ((b->line[0].lo - phase_origin) % 3) + b->line[0].lo - b->open_pre;
+            if (a_phase != b_phase)
+                failed |= RR_BAD_LAUNCH;
             if (!accu_timing_in_range(delta, -2, 2))
                 failed |= RR_BAD_CONTRAST;
         } else if (((a->pre.word ^ a->post.word) & RI_BANK) && delta >= 8) {
@@ -696,7 +705,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
     data_cache_hit_writeback_invalidate(packet, sizeof *packet);
     volatile struct rr_packet *const p = UncachedAddr(packet);
     p->magic = RR_MAGIC;
-    p->version = 3;
+    p->version = 4;
     p->tv = get_tv_type();
 
     const bool calibrated = p->tv == TV_NTSC;
@@ -704,7 +713,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
      * horizontal and leap counters are terminal-counted. */
     const uint32_t hsync = p->tv == TV_PAL ? 2088 : p->tv == TV_MPAL ? 2045 : RR_H_SYNC;
     p->memory = get_memory_size();
-    void *const code = ACCU_SCRATCH(refill_code);
+    void *const code = ACCU_SCRATCH(refill_refresh_code);
     p->code = PhysicalAddr(code);
     data_cache_hit_writeback_invalidate(code, RR_CODE_BYTES);
     memcpy(UncachedAddr(code), accu_refill_refresh_runner, RR_CODE_BYTES);
@@ -736,6 +745,8 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
     p->empty_ai = p->quiet_video && accu_ai_finish_empty();
     p->before = snapshot();
     p->ri_before = *ri;
+    const uint32_t phase_origin = TICKS_READ();
+    p->phase_origin = phase_origin;
 
     if (!p->quiet_video || !p->empty_ai || !rr_quiet(&p->before, hsync) || !(p->ri_before & RR_ENABLE))
         p->failure |= RR_BAD_STATE;
@@ -748,11 +759,11 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
                 if (id == ACCU_REFILL_REFRESH && !(rr_default_gaps[phase] & (1u << gap)))
                     continue;
                 volatile struct rr_row *const r = &p->rows[visit][index];
-                r->failed = rr_measure(r, arena, visit * RR_CASES + step + 1, index, calibrated);
+                r->failed = rr_measure(r, arena, visit * RR_CASES + step + 1, index, calibrated, phase_origin);
                 ++p->completed;
                 p->failure |= r->failed;
             }
-            p->failure |= rr_score(p->rows[visit], calibrated);
+            p->failure |= rr_score(p->rows[visit], calibrated, phase_origin);
         }
     }
     p->after = snapshot();
