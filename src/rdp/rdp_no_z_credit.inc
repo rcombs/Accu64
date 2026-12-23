@@ -5,11 +5,10 @@
 
 enum {
     NCC_MAGIC = 0x4e434331, /* NCC1 */
-    NCC_LIST_BYTES = 8192, NCC_LIST_GUARD = 0xa03691e7, NCC_CURSOR = 0xa4100008u,
-    NCC_VISIBILITY = 2, NCC_PADDING = 2, NCC_LEADING = 7,
+    NCC_VISIBILITY = 2, NCC_PADDING = 2,
     NCC_DRAW_X = 16, NCC_DRAW_Y = 8, NCC_DRAW_ROWS = 80,
-    NCC_NEXT_X = 192, NCC_NEXT_ROWS = 40, NCC_SLOPE = 2,
-    NCC_CLEAR = BG * 0x10001u, NCC_SEED_AGE = 576, NCC_CREDIT_AGE = 768,
+    NCC_NEXT_X = 192, NCC_NEXT_ROWS = 40,
+    NCC_SEED_AGE = 576, NCC_CREDIT_AGE = 768,
 };
 enum {
     NCC_CURRENT, NCC_EARLY, NCC_MID_LEFT, NCC_MID_RIGHT, NCC_LATE, NCC_TAPS,
@@ -113,19 +112,7 @@ _Static_assert(offsetof(struct ncc_live, address) == NCC_ADDRESS &&
                COMMAND_OFFSET + NCC_LIST_BYTES + 4 <= ACCU_PROBE_PACKET_OFFSET,
                "NCC1 live inputs, packet and guarded command arena");
 
-static NCC_CODE void ncc_draw(uint32_t *out, unsigned x, unsigned y, unsigned rows, unsigned channel)
-{
-    const unsigned end = (y + rows) * 4, right = x + NCC_SLOPE * rows;
-    out[0] = 0x0e800000 | end;
-    out[1] = (end << 16) | (y * 4);
-    out[2] = x << 16;
-    out[4] = x << 16;
-    out[6] = right << 16;
-    out[7] = (uint32_t)(-NCC_SLOPE * 65536);
-    out[8] = channel == 0 ? 0x00ff0000u : channel == 1 ? 0x000000ffu : 0;
-    out[9] = channel == 2 ? 0x00ff00ffu : 0x000000ffu;
-    out[25] = 0x40000000;
-}
+#include "rdp_resident_no_z_triangle.inc"
 
 static NCC_CODE uint32_t ncc_stage(unsigned padding)
 {

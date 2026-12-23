@@ -1205,6 +1205,7 @@
     {"id": 1679, "name": "cpu.hardware.fixed-upper-corpus", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1680, "name": "cpu.hardware.merge-load-corpus", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1681, "name": "cpu.mult.seeded-full-width", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1682, "name": "rdp.overlap-dependencies", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 1700, "name": "tlb.register-write-masks", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1701, "name": "tlb.asid-global-page-matrix", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1702, "name": "tlb.valid-dirty-fault-priority", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

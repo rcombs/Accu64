@@ -3,12 +3,9 @@
 
 enum {
     SBC_MAGIC = 0x53424331, /* SBC1 */
-    SBC_MULTI = 0xef082c3f, SBC_COHERENT_BIT = 1 << 23, SBC_BLEND = 0x005045c8,
-    SBC_SHORT = 12, SBC_LONG = 48, SBC_COLUMNS = 12, SBC_ROWS = 12,
+    SBC_SHORT = 12, SBC_LONG = 48, SBC_COLUMNS = 12,
     SBC_X = 4, SBC_Y = 8, SBC_DX = 26, SBC_DY = 14,
-    SBC_PAIR_X = 28, SBC_PAIR_Y = 24,
-    SBC_WATCH_DRAW = 8, SBC_CROSS_DRAW = 8, SBC_MODE_SLOT = NCC_LEADING,
-    SBC_DRAW_OFFSET = (SBC_MODE_SLOT + 1) * 8,
+    SBC_WATCH_DRAW = 8, SBC_CROSS_DRAW = 8,
     SBC_CROSS_OFFSET = SBC_DRAW_OFFSET + SBC_CROSS_DRAW * PTP_TRIANGLE_WORDS * 4 + 8,
     SBC_VIDEO = 2, SBC_MODES = 2, SBC_TIMINGS = 5, SBC_BLEND_TIMINGS = 2,
     SBC_PER_MODE = 2 * SBC_TIMINGS + 2 * SBC_BLEND_TIMINGS,
@@ -44,7 +41,7 @@ _Static_assert(sizeof(struct sbc_row) == 172 && sizeof(struct sbc_header) == 208
                SBC_DRAW_OFFSET + SBC_LONG * PTP_TRIANGLE_WORDS * 4 + 8 <= NCC_LIST_BYTES &&
                SBC_X + (SBC_COLUMNS - 1) * SBC_DX + SBC_ROWS * NCC_SLOPE < PTP_PITCH &&
                SBC_Y + (SBC_LONG / SBC_COLUMNS - 1) * SBC_DY + SBC_ROWS < PTP_HEIGHT &&
-               SBC_DX > SBC_ROWS * NCC_SLOPE && SBC_DY > SBC_ROWS &&
+               SBC_DX > SBC_ROWS * NCC_SLOPE && SBC_DY > (unsigned)SBC_ROWS &&
                sizeof sbc_train / sizeof *sbc_train == SBC_TIMINGS &&
                sizeof sbc_blend / sizeof *sbc_blend == SBC_BLEND_TIMINGS,
                "SBC1 nonoverlapping tiles and fixed list and report");

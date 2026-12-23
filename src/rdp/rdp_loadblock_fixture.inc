@@ -1,6 +1,7 @@
 #include "rdp_raster_right_edge_layout.h"
+#include "rdp_resident_raster_layout.h"
 
-enum { RIGHT_OBSERVERS = 3, MTE_RENDER_MODE = 0x00552048, LOAD_INTAKE_LIVE_OFFSET = 0x3c000 };
+enum { RIGHT_OBSERVERS = 3, LOAD_INTAKE_LIVE_OFFSET = 0x3c000 };
 
 struct right_live {
     struct footprint_sample sample;
@@ -16,7 +17,7 @@ enum {
     MTC_DRAW_MODES = 3, MTC_ARMS = MTC_DRAW_MODES * 2 * RIGHT_OBSERVERS,
     MTC_GROUP_WORDS = 4 + MTC_TRIANGLES * 8,
     MTC_WORDS = MTC_GROUPS * MTC_GROUP_WORDS + 2,
-    MTC_TMEM_BUSY = 0x10, MTC_TMEM_COUNTER = 7, MTC_RED = 0xf801,
+    MTC_TMEM_COUNTER = 7, MTC_RED = 0xf801,
     MTC_BAD_TERMINAL_TIME = 0x1000, MTC_BAD_IRQ_TIME = 0x2000,
     MTC_WIDTH = 16, MTC_ROWS = 4, MTC_X_STRIDE = 32, MTC_Y_STRIDE = 8,
 };
@@ -73,10 +74,8 @@ static inline __attribute__((always_inline)) void composition_finish_at(struct c
 
 enum {
     LB_MAGIC = 0x4c424331, /* LBC1 */
-    LB_PAGE = 0x57d000, LB_SHIFT_1 = 0x1c0, LB_SHIFT_2 = 0x740,
-    LB_LONG_BYTES = 3200, LB_SHORT_BYTES = 2048,
-    LB_LONG_DXT = 103, LB_SHORT_DXT = 256, LB_WORDS = 128 * 2,
-    LB_SOURCE_GUARD = 0x74b61d93, LB_TMEM_MASK = 0xffffff,
+    LB_SHIFT_2 = 0x740, LB_SHORT_BYTES = 2048,
+    LB_SHORT_DXT = 256, LB_WORDS = 128 * 2, LB_TMEM_MASK = 0xffffff,
     LB_EARLY_CURRENT = RIGHT_OBSERVERS, LB_OBSERVERS = RIGHT_OBSERVERS + 1,
     LB_SHAPES = 3, LB_MODES = LB_SHAPES * 2 * LB_OBSERVERS, LB_ARMS = 2 * LB_MODES,
 };
