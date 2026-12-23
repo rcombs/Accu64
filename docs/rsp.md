@@ -4652,6 +4652,14 @@ release and RI brackets identify the opening within each cohort. Delay
 between SP observations is expressed in RSP instruction slots.
 [VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+The stopped fixture keeps V_SYNC at 525 and parks V_INTR at 1023.
+It acknowledges the VI latch before recording idle MI_INTR, which
+must have both SP and VI clear. Each visit checks that raw MI_INTR
+adds only SP at the marker and returns to the same idle word after
+the SP acknowledgement. Any other pending bits must stay as they
+were at entry. SWR1 version 3 appends the idle MI word after the
+last captured visit.
+
 Split visits sample RD_LEN twice near its transition, then sample BUSY
 or the first destination word twice around its own transition in the
 same transfer. Reciprocal visits move the taps to the other slot parity.

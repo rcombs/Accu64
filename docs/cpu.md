@@ -1695,6 +1695,35 @@ mode restoration. The Count brackets measure the polling schedule.
 [Raw result format](results.md#text)
 [Qualification](qualification/timing-state.md#vi-current-publication-holdout)
 
+## Stopped VI interrupt latch
+
+ID 2845 begins each arm with an empty NTSC field and brackets the
+transition of VI_CURRENT from 62 to 64. It parks V_INTR at 1023
+and compares CONTROL zero with V_SYNC zero, CONTROL zero with
+V_SYNC 525, and a running blank beam with V_SYNC 525.
+
+After an initial VI acknowledgement, the ROM samples raw MI_INTR,
+CP0 Cause, and VI_CURRENT, each group bracketed by Count. It repeats
+the sample after one and a third nominal fields and after three and
+a half fields, then acknowledges VI and samples again. VI is the
+only enabled MI source and CPU interrupt delivery is disabled. Each
+quiet sample requires VI and Cause.IP2 clear and all other raw MI
+bits unchanged from the first sample. RI refresh stays enabled
+throughout.
+
+The final arm programs comparator 192, brackets the beam's move
+from 192 to 194, and checks that MI.VI and Cause.IP2 remain asserted
+through a second observation and clear on acknowledgement. The ROM
+restores the saved VI programming and MI mask. Default and parameter
+1 run the same four arms with the three quiet arms in opposite orders.
+
+```sh
+# USB: RUN 2845, or RUN 2845 00000001 for reverse. Then send RAW 2845.
+python3 -B tools/check_vi_stopped_interrupt.py raw.bin --check
+```
+
+[Original-console qualification](qualification/timing-state.md#vsi1-stopped-vi-interrupt-latch)
+
 ## VI field and line IRQ cadence across Count rollover
 
 Select ID 1235 from the menu or send `RUN 1235`. It can wait up
