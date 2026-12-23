@@ -3371,7 +3371,9 @@ static void sample_dma512_busy(struct dma512_run *run, uint32_t start)
             return;
         }
         last = before;
-    } while (!dma512_ip2() && last < 8192);
+        /* BREAK can become pending after a BUSY read and before the
+           next poll. Keep sampling until we observe the clear edge. */
+    } while (last < 8192 && (run->busy.hi || !dma512_ip2()));
 }
 
 static bool measure_dma512(struct dma512_run *r, unsigned arm)
