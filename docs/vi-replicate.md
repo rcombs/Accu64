@@ -10,6 +10,21 @@ its own guards, stayed the same when we changed the band.
 |---|---|
 | ![Dark menu color and thin stripes in the center](screenshots/vi-replicate/original-guards.png) | ![Same menu color followed by a chosen sequence of colored stripes](screenshots/vi-replicate/changed-guards.png) |
 
+To reproduce these pictures in the ordinary NTSC Accu64 ROM, highlight
+**2703** in the results list, press **C-up** for Options and press **A**
+on **Original guards** (left) or **Changed guards** (right). Over USB
+use `RUN 2703 00000110` or `RUN 2703 00000111` respectively. Each run
+constructs the preceding chart and scans a line of menu background at
+the menu pitch before showing 2703. You need no particular test order.
+The ordinary `00000100` profile inherits whatever ran before it.
+
+Capture the video output during the five-second hold after
+`ACCU64/1 VOSREADY`. After the matching result, save `RAW 2703`.
+[Decode the packet](vi-output.md#reproducing-the-visual-experiments)
+and compare `retained_words` between runs. Only words 16…31 should
+change. Both complete final source snapshots should be identical
+between the two runs.
+
 Both pictures show **2703** on an original NTSC console. Coordinates below
 are zero-based source pixels before horizontal magnification. The native
 video captures have non-square pixels.
@@ -173,6 +188,31 @@ control before restarting VI. The images below use the same 2703 chart.
 |---|---|
 | ![Eight colors in the retained band](screenshots/vi-replicate/primed.png) | ![Black and eight narrower bars written through VI test registers](screenshots/vi-replicate/direct.png) |
 
+Choose **Primed bars** (`RUN 2703 00000112`) for the left image or
+**Direct bars** (`RUN 2703 00000113`) for the right. Expect eight
+eight-pixel bars starting at source X = 64 on the left. On the right,
+the first 32 pixels are black and the eight four-pixel bars begin at
+X = 96. The [pattern generator](../src/vi/vi_output_bands.inc) also
+provides these controls through the same menu or USB interface.
+
+| USB command | What to look for |
+|---|---|
+| `RUN 2703 00000114` / `00000115` | Two distinct 64-pixel sequences, one scanned and one written through the diagnostic port |
+| `RUN 2703 00000116` / `00000117` | Last fetches at row 59 column 64 and row 29 column 192 respectively |
+| `RUN 2703 00000118` / `00000119` | Red or green menu color on the left, blue primer on the right |
+| `RUN 2703 0000011a` / `0000011b` | Gamma chart after 2707 with zero or red/green padding |
+| `RUN 2703 0000011c` | Primed bars with gamma enabled |
+| `RUN 2707 0000011d` | RGBA32 magenta/cyan stripes at H start 63. Export with `RAW 2707` |
+
+For the [documented 693×224 path](vi-output-blanking.md#where-the-capture-clips),
+install NumPy and Pillow and run `python3 tools/measure_vi_band.py raw.bin still.png` on
+any of the four pictured cases. It samples three columns around each
+magnified pixel center over rows 25…164 and compares the resulting
+64 RGB threshold codes with the corresponding PNG here. An empty
+`changed_source_x` means the coarse colors agree. The codes cannot
+recover exact halfwords, particularly for the original guards with
+intermediate intensities. Use the diagnostic words for that comparison.
+
 For each group `g = 0..15`, concatenate the two 32-bit words at
 **test addresses** `4*g` and `4*g+1`, most significant byte first.
 That gives 16 groups of eight bytes. Each group supplies four RGBA16
@@ -252,7 +292,7 @@ replaced the black strip with red and green. Both visible framebuffers
 and their original guards were unchanged. Keep fetch padding inside
 owned memory when reproducing this experiment.
 
-We used one NTSC N64 with an Expansion Pak. The experiments
+We used one NTSC N64 with an Expansion Pak. The original captures
 used the fixture at `b43f90ad`, which landed on main as `8c52d81b`.
 The ROM checked the framebuffer and machine state. We compared diagnostic
 dumps and physical captures separately. This model does not establish

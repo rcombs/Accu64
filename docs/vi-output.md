@@ -73,11 +73,15 @@ named scratch and the owning overlay.
 | omitted | Short Default check, all four filter flags off |
 | `00000001`–`0000000f` | Short check with the indicated filter profile |
 | `00000100`–`0000010f` | Capture profile, READY then180 additional fields |
+| `00000110`–`0000011c` on 2703, `0000011d` on 2707 | Set up a known retained band and hold for 300 fields |
+| `00000200`–`0000020a` | Horizontal charts and controls, 300 fields |
+| Selected values from `00000303` through `00000751` | [Window sweeps](vi-output-blanking.md#reproduce-the-window-experiments), 300 fields |
 
 Profile bits are1 gamma,2 gamma dither,4 divot and8 dither filter. All16
 combinations are selectable for each row, including controls where a flag
-may have no visible effect. Capture parameters are explicitly selected;
-their roughly three-second hold does not run in Default or ALL.
+may have no visible effect. The low-nibble filter rule applies through `0000010f` only.
+All capture holds require explicit selection. Default and ALL run the
+short checks.
 
 For example, `RUN 2707 00000101` selects RGBA32/mode3 with gamma. Wait for
 `ACCU64/1 VOSREADY 2707 00000101 0000330b 180` before requesting an analog
@@ -88,7 +92,8 @@ late capture, absent frame or failed row invalidates the capture fixture.
 Use a stable capture-device lock before the first profile and retain both
 frames when taking a pair; never select only a favorable frame.
 
-The optional [capture checker](../tools/check_vi_capture.py) requires Pillow
+For ordinary coverage profiles with an unobscured ID strip, the
+optional [capture checker](../tools/check_vi_capture.py) requires Pillow
 and a chart bounding box established from a live control. For example,
 `python3 tools/check_vi_capture.py capture.png --id 2707 --profile 1 --chart-box LEFT TOP RIGHT BOTTOM`
 checks visible identity, the white band and a broad grayscale-span control.
@@ -96,7 +101,35 @@ It rejects placeholder images, wrong profiles and invalid framing. These
 optional checks establish capture identity; they do not score filter pixel
 accuracy or impose a capture requirement on the ROM tests.
 
-`RAW` exports VOS1 version1. The final113,016-byte packet includes the
+## Reproducing the visual experiments
+
+Use the normal Accu64 ROM on NTSC. In the results list highlight a row,
+press **C-up** for Options, select the named variant or hex value and
+press **A**. Left/right moves seven entries. USB accepts the same
+selection as `RUN` followed by a decimal ID and eight hexadecimal digits.
+Each run programs one hold. Wait for the chart to settle before recording
+the display. A controller-only run needs no USB connection.
+
+For example, send `RUN 2707 00000200` and wait for
+`ACCU64/1 VOSREADY 2707 00000200 00003303 300`. Record native video
+during the next 300 fields (about five seconds). Wait for the matching
+result and `END`, then save `RAW 2707` before running another variant.
+Use `python3 tools/check_vi_output.py raw.bin --check > raw.json`.
+The [window chart](vi-output-blanking.md#reproduce-the-window-experiments)
+measures edge positions. The [retained-band chart](vi-replicate.md)
+shows how retained data affects the active picture. Retained pixels can
+replace part of the visible identity strip. Use the selected pattern
+and its matching RAW packet to identify those holds.
+
+Both families save the incoming diagnostic address and 128 slots. Their
+packets expose `banks.original`, `prepared`, `stopped` and `restored`
+in diagnostic address order. The ROM checks restoration before resuming
+the previous display. A passing result establishes the programmed
+conditions and checked memory contents. Inspect light output separately.
+
+## Raw packets
+
+For ordinary coverage profiles through `0000010f`, `RAW` exports VOS1 version1. The final113,016-byte packet includes the
 semantic verdict, ownership state, saved/programmed/restored VI registers,
 field counters, eight coverage witnesses, two complete9,632-word source
 images, and space for64 complete command submissions. Each556-byte submission
@@ -106,12 +139,25 @@ earlier160×120 calibration layout. Capture profiles add180 field checks to
 the388 checks in the short row. Complete pixel comparisons are aggregated
 in those checks rather than counted once per source word.
 
-Physical captures include the console's DAC, analog converter and capture
-card. Compare geometry, visible identity and matched filter contrasts in
-that same setup; their RGB samples are not an exact digital VI oracle.
+VRB1 (115,072 bytes) retains the VOS1 chart and command lists for the final image and
+appends the diagnostic address and four snapshots, then four bytes of alignment padding. The ROM checks the
+prepared payload, retained lower bank and live data in the upper bank.
+The decoder unpacks the 32 retained words and supports `--source-image`.
+
+VHW2 (2,428 bytes) keeps the first 376 bytes of the header followed immediately by the
+diagnostic address and four snapshots. The ROM compares every chart and
+guard word before and after scanout. The packet records both hashes and
+the pattern number in the witness area, with the tag in the profile word.
+The decoder reports these and the window geometry under `window`.
+There is no source image in this packet. Narrow RGBA32 replicate cases
+also check the stopped banks as described in the window measurements.
+
+Physical captures include the [entire signal path](vi-output-blanking.md#where-the-capture-clips).
+Compare geometry, visible identity and matched filter contrasts in
+the same setup. RGB samples include each stage of the chain.
 Gamma dithering and analog noise can vary between fields. Preserve native
 captures and report those variations. PAL/MPAL, interlace, high resolution,
-scale sweeps and arbitrary analog-transfer tolerances are outside this fixture.
+arbitrary scale settings and analog-transfer tolerances are outside this fixture.
 
 This is an independent construction prompted by PeterLemon's
 [pinned CoverageTest](https://github.com/PeterLemon/N64/blob/7085543e4a19d8c539fc9e0a4d2869e788b4ed4b/RCP/VI/CoverageTest/CoverageTest.asm),

@@ -17,6 +17,50 @@ window. The measurements below rule out a constant 15-dot loss for this
 console and setup. The scale and phase dependence explains how a loss of
 15 can occur. The cited excerpt does not give the exact settings.
 
+## Reproduce the window experiments
+
+Use the ordinary NTSC Accu64 ROM. In the results list highlight **2707**,
+press **C-up** for Options, choose **Window 200-600** and press **A**.
+Equivalently, send `RUN 2707 00000200` over USB. The chart appears for
+about five seconds. Capture the final video output without cropping or
+resizing. The [capture instructions](vi-output.md#reproducing-the-visual-experiments)
+explain READY, the 300-field hold and how to save the matching `RAW 2707`
+packet. Use one run per setting. The long holds are opt-in.
+
+The [chart generator](../src/vi/vi_output_window.inc) uses S = 200,
+E = 600, dx = 1024 and offset zero unless overridden. To check the format and AA controls, change
+the row to 2700…2707 and use the same parameters. Use the selected ID
+for RAW as well.
+
+| Experiment | Parameter on 2707 | Settings in order |
+|---|---|---|
+| Wide controls | `00000205`, `00000206` | Black, then flat with an ID strip |
+| Scale and offset controls | `00000207`…`0000020a` | dx 512, dx 513, offset 2048, offset 512 |
+| X increment | `00000400`…`00000420` | 1024, 256, 300, 320, 341, 342, 384, 400, 448, 480, 500, 511, 512, 513, 514, 520, 540, 576, 600, 640, 682, 683, 700, 716, 768, 796, 800, 852, 896, 920, 960, 1000, 1023 |
+| Initial X offset | `00000430`…`0000043b`, `00000440`…`0000044b`, `00000450`…`0000045b` | At dx 1024, 512, 768 respectively, use offsets 0, 1, 256, 511, 512, 513, 768, 1023, 1024, 1536, 2048, 3072 |
+| Move S or E alone | `00000500`…`00000520`, `00000540`…`00000560` | S = 184…216, then E = 584…616 |
+| Translate | `00000580`…`000005c0` | S = 168…232, E = S + 400 |
+| Left aperture | `00000600`…`00000614` | S = 160, 140, then 120 down to 48 by 4 |
+| Right aperture | `00000620`…`00000638` | E = 670, 700, 720, 732, then 740 through 820 by 4 |
+
+Repeat the first setting after the increment and each offset sweep to
+check for drift. The narrow pulse selectors are [below](#reproduce-the-pulses).
+Parameters are hexadecimal, register values in the table are decimal.
+
+For the [documented 693×224 path](#where-the-capture-clips), install NumPy and Pillow, then run
+`python3 tools/measure_vi_window.py raw.bin still.png`. Inspect `lock`
+and the decoded tag before comparing `L`, `R`, `width`, `xFirst` and
+`xLast` with the table. A clipped edge has no crossing. A partial tag
+provides weaker identification. Other capture chains need their own
+pitch, origin, vertical alignment and pulse calibration.
+
+To regenerate all three plots from the [original observations](screenshots/vi/window-observations.csv),
+install NumPy, pandas and Matplotlib and run
+`python3 tools/plot_vi_window.py figures`. The CSV preserves one row per
+plotted capture, including the original acquisition group, file and
+generation. Tags identify images within a recording and can differ
+between the original batched experiments and these individual holds.
+
 ## Moving one edge at a time
 
 The pilot used RGBA32 replicate, X increment 1024, zero initial X offset
@@ -24,13 +68,16 @@ and integral Y. Positions are 50% luma crossings in the original capture,
 with column 0 at the center of the first sample. Widths use the scale
 measured from the chart. Each entry averages three stills for display.
 
-| S | E | Left column | Right column | Width in dots | First…last source X |
-|---:|---:|---:|---:|---:|---:|
-| 200 | 600 | 93.16 | 529.11 | 392.98 | 3…395 |
-| 201 | 600 | 94.27 | 529.12 | 391.98 | 3…394 |
-| 200 | 601 | 93.15 | 530.24 | 394.00 | 3…396 |
-| 232 | 632 | 128.58 | 564.55 | 392.99 | 3…395 |
-| 140 | 676 | 26.55 | 613.42 | 529.02 | 3…531 |
+| Parameter | S | E | Left column | Right column | Width in dots | First…last source X |
+|---|---:|---:|---:|---:|---:|---:|
+| `00000200` | 200 | 600 | 93.16 | 529.11 | 392.98 | 3…395 |
+| `00000202` | 201 | 600 | 94.27 | 529.12 | 391.98 | 3…394 |
+| `00000203` | 200 | 601 | 93.15 | 530.24 | 394.00 | 3…396 |
+| `00000204` | 232 | 632 | 128.58 | 564.55 | 392.99 | 3…395 |
+| `00000201` | 140 | 676 | 26.55 | 613.42 | 529.02 | 3…531 |
+
+Use `RUN 2707 00000200` for this image or `RUN 2707 00000207` to
+move just the visible left edge seven dots to the right at half scale.
 
 ![Native 400-dot window with ID, luma references, markers, complementary Gray-code bands, steps and fine stripes](screenshots/vi/window-400.png)
 
@@ -163,6 +210,23 @@ at width 9 gave 2.042…2.050. No light above that noise floor was
 detected below 8. One wide control lost its first still. Its two
 remaining stills both had the correct ID.
 
+### Reproduce the pulses
+
+Use `RUN 2707 00000308` for the one-dot image below. Compare with
+`RUN 2707 00000307` for a dark picture with the same initial fetch.
+Bracket each narrow hold with `RUN 2707 00000206` and confirm the flat
+chart and tag on both sides. Use `RUN 2707 00000205` to measure the
+black level. The narrow image cannot display its own ID. The measurement
+script reports `needs bracket` and the integrated `pulse` value.
+
+For widths 3…24, add the width to hexadecimal base `300`, `320`,
+`340` or `360` for S = 320, 321, 448 or 449 respectively. For widths
+13…17, use bases `700`, `720` or `740` for dx = 511, 512 or 513
+respectively. S is 321 at dx = 512 and 320 otherwise. The middle
+range `0000072d`…`00000731` is also available on 2701 (S = 320)
+and 2702 (S = 321) for the RGBA16 controls. For example, compare
+`RUN 2707 0000072e` with `RUN 2707 0000072f` at dx = 512.
+
 ![One-dot pulse in the native capture at S = 320 and W = 8. The gap near the top is the ID strip.](screenshots/vi/window-8.png)
 
 The ROM cleared and verified both banks before each narrow scanout.
@@ -185,6 +249,14 @@ crossed holds, so the pulse plot uses only the RGBA32 series.
 
 ## Where the capture clips
 
+We used the following capture chain with **line doubling disabled**
+on the RetroTINK-2X.
+
+**N64 S-Video output → analog D/A → RetroTINK-2X → Cam Link 4K**
+
+We measured only the final picture. No intermediate signal was captured.
+The columns below refer to the native 693×224 stills on this path.
+
 With E fixed at 600, S = 120 put the rising edge at column 4.41.
 At S = 116 it had left the frame. The chart kept moving by about 4.44
 samples per four-dot step down to S = 100. The falling edge remained
@@ -199,17 +271,20 @@ restored the chart after both sweeps.
 
 ![Edge positions, clipped boundaries and regions with unreliable captures](screenshots/vi/window-aperture.png)
 
-This separates window motion from a fixed aperture in the captured
-picture. It does not locate the aperture in the console, converter or
-capture device. A clipped crossing gives only a bound. The more extreme
-cases with lost contrast or unstable geometry give no reliable width.
+The moving chart distinguishes window motion from a fixed horizontal
+cutoff in the captured picture. We cannot assign any part of that cutoff
+to a particular stage of the chain. A clipped crossing gives only a bound.
+The more extreme cases with lost contrast or unstable geometry give no
+reliable width. Use an interior window such as `RUN 2707 00000200` to
+compare VI behavior across setups before exploring their outer limits.
 
 ## Measurement details
 
-This was a temporary extension of the [output fixture](vi-output.md)
-on an NTSC console with Expansion Pak and direct boot. The ordinary
-2700–2707 rows are unchanged. A USB screenshot of the framebuffer
-would bypass the effect, so the host measured physical video output.
+The original measurements used an experimental version of the
+[output fixture](vi-output.md) on an NTSC console with Expansion Pak and
+direct boot. The same charts now run as options of 2700–2707. A USB
+screenshot of the framebuffer would bypass the effect, so the host
+measured physical video output.
 
 * Fixed VI settings were H_SYNC 3093, LEAP `0x0c150c15`, V_SYNC 525,
   BURST `0x03e52239`, V_BURST `0x000e0204`, V_VIDEO `0x002501ff` and

@@ -14,8 +14,9 @@ integrity and machine behavior; screenshots show the downstream output.
 1. Run the normal ROM on an NTSC console or emulator. Select the test ID
    and eight-digit parameter from a table below, for example
    `RUN 2707 00000101` for RGBA32, AA mode3 and gamma enabled.
-   Controller-only emulator frontends can select the same ID/parameter
-   through the ROM's Run options and pause while the chart is visible.
+   With a controller, highlight the row in the results list, press
+   **C-up** for Options, select the parameter and press **A**. On an
+   emulator you can pause while the chart is visible.
 2. Wait for `ACCU64/1 VOSREADY` with that ID and parameter. The source has
    settled for two fields and remains displayed for180 further fields.
    Capture the actual video output during that hold. For these samples,
@@ -48,7 +49,8 @@ including unused storage and guards. One source preview therefore represents
 both checkpoints. The eight coverage witnesses also passed; RGBA16 hidden
 coverage is observed at those witness pixels, not read out for every pixel.
 
-The video captures arrived as693×224 images. Each entire capture was resized
+The [capture chain](vi-output-blanking.md#where-the-capture-clips)
+produced 693×224 stills. Each entire capture was resized
 to640×480 with nearest-neighbor sampling to restore4:3 display geometry.
 Nothing was cropped, sharpened, recolored or denoised. Source previews were
 resized from160×60 to640×480 with the same sampling. RGBA32 previews discard
@@ -57,6 +59,19 @@ eight bits by bit replication. Neither preview applies VI filters.
 Capture framing, analog transfer and temporal noise remain visible, so
 align the chart before making visual comparisons and avoid exact RGB diffs
 against the video captures.
+
+To make the same side-by-side previews from your native capture
+`video.png` and the exported `source.png`, run this with Pillow.
+Keep the full-resolution originals for measurements.
+
+```python
+from PIL import Image
+
+for name in ("video", "source"):
+    with Image.open(name + ".png") as picture:
+        preview = picture.convert("RGB").resize((640, 480), Image.Resampling.NEAREST)
+        preview.save(name + "-preview.png")
+```
 
 ## AA and resampling
 
@@ -91,6 +106,15 @@ the right half matches the first 16 guard words after the 2702 chart.
 The gamma example followed 2707, which left different data behind. See
 tests 2708–2710 for on-console checks of the retained bytes. Keep the
 2703 framebuffer expectations unchanged.
+
+To recreate the two photographed histories independently of test order,
+select **2703 → C-up Options → Original guards** (`RUN 2703 00000110`)
+for the unfiltered example or **Gamma zero pad** (`RUN 2703 0000011a`)
+for the gamma example below. Both use the same final source and profile
+as their respective table entries. These variants display for **300**
+fields after READY. Save `RAW 2703` and use the same source export command
+as above. The [retained-band controls](vi-replicate.md) let you change
+only the earlier image or write the band directly.
 
 ## Gamma and gamma dither
 
