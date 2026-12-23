@@ -1336,6 +1336,10 @@ ID | Test | Run | Registration
 1815 | cop1.underflow.double-rounding-enables | [`dbl`](../src/cop1/cop1_underflow_corners.c#L49) → [`test`](../src/cop1/cop1_underflow_corners.c#L11) | [`cop1_underflow_corners.c`](../src/cop1/cop1_underflow_corners.c#L58)
 1816 | cop1.boundary.double-to-single-high | [`high`](../src/cop1/cop1_narrow_boundaries.c#L41) → [`test`](../src/cop1/cop1_narrow_boundaries.c#L16) | [`cop1_narrow_boundaries.c`](../src/cop1/cop1_narrow_boundaries.c#L50)
 1817 | cop1.boundary.double-to-single-low | [`low`](../src/cop1/cop1_narrow_boundaries.c#L42) → [`test`](../src/cop1/cop1_narrow_boundaries.c#L16) | [`cop1_narrow_boundaries.c`](../src/cop1/cop1_narrow_boundaries.c#L51)
+1818 | cop1.nonfinite.single-binary-priority | [`binary_s`](../src/cop1/cop1_nonfinite_corners.c#L117) → [`binary`](../src/cop1/cop1_nonfinite_corners.c#L11) | [`cop1_nonfinite_corners.c`](../src/cop1/cop1_nonfinite_corners.c#L129)
+1819 | cop1.nonfinite.double-binary-priority | [`binary_d`](../src/cop1/cop1_nonfinite_corners.c#L118) → [`binary`](../src/cop1/cop1_nonfinite_corners.c#L11) | [`cop1_nonfinite_corners.c`](../src/cop1/cop1_nonfinite_corners.c#L130)
+1820 | cop1.nonfinite.single-unary-move | [`unary_s`](../src/cop1/cop1_nonfinite_corners.c#L119) → [`unary`](../src/cop1/cop1_nonfinite_corners.c#L70) | [`cop1_nonfinite_corners.c`](../src/cop1/cop1_nonfinite_corners.c#L131)
+1821 | cop1.nonfinite.double-unary-move | [`unary_d`](../src/cop1/cop1_nonfinite_corners.c#L120) → [`unary`](../src/cop1/cop1_nonfinite_corners.c#L70) | [`cop1_nonfinite_corners.c`](../src/cop1/cop1_nonfinite_corners.c#L132)
 
 ## 1900–1999
 
