@@ -260,7 +260,7 @@ VAW_CODE static void vaw_test(struct accu_result *result)
     data_cache_hit_writeback(frame, FRAME_WORDS * 4);
     p->frame_before = frame_hash(frame);
 
-    if (!video_start(CLOSED_AA2)) {
+    if (!video_start(CLOSED_AA2, FRAME)) {
         p->flags |= BAD_SETUP;
         goto finish;
     }

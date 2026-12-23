@@ -10,7 +10,30 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from check_vi_aa_row import bracket
+from check_vi_aa_row import bracket, order, tap_comparisons
+
+
+class TapOrigins(unittest.TestCase):
+    def test_fine_origin_sweep_covers_each_page_endpoint(self):
+        self.assertEqual(order(0x34, 0, 1024), (0, 0x480000, 0, 401, 0))
+        self.assertEqual(order(0x34, 511, 1024), (1, 0x480000, 2016, 408, 1))
+
+    def test_aperture_matching_prefers_ri_without_discarding_other_pairs(self):
+        def visit(index, mode, demand, prime):
+            return dict(index=index, visit=0, origin_offset=736, vi_origin=0x6402e0,
+                        mode=mode, place="other-device", address=0x480000, late=False,
+                        age=408, phase=0, opening=[811, 818], prime_open=[186, 193],
+                        close=[847, 854], clocks=36, flags=0,
+                        ri_before=[99, demand, 102], prime_ri=[1, prime, 3],
+                        bank=int(bool(demand & 0x10000)), prime_bank=int(bool(prime & 0x10000)))
+
+        rows = [visit(0, "H closed", 0x20000, 0x30000),
+                visit(1, "H closed", 0x30000, 0x20000),
+                visit(2, "AA0", 0x30000, 0x20000),
+                visit(3, "AA0", 0x30000, 0x30000)]
+        pairs = tap_comparisons({"rows": rows})
+        self.assertEqual([(p["row"], p["control"]) for p in pairs["horizontal"]], [(2, 1), (3, 0)])
+        self.assertEqual([(p["row"], p["control"]) for p in pairs["matched_ri"]], [(2, 1)])
 
 
 class HorizontalWindows(unittest.TestCase):

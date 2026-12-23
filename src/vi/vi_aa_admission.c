@@ -138,10 +138,10 @@ static uint32_t aa_horizontal(unsigned mode)
     return mode == CLOSED || mode == CLOSED_AA2 ? 0 : HB;
 }
 
-static bool video_start(unsigned mode)
+static bool video_start(unsigned mode, uint32_t origin)
 {
     const uint32_t values[] = {
-        0, FRAME, WIDTH, 1023, 0, 0x03e52239,
+        0, origin, WIDTH, 1023, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
     };
     accu_vi_stop_scanout();
@@ -445,7 +445,7 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
             r->age = r->work == BURST ? burst_ages[within - AGE_COUNT * 2] : ages[within % AGE_COUNT];
         r->coverage = group;
     }
-    if (*current != r->mode && !(*current == WINDOWS ? video_start(r->mode) : video_switch(r->mode))) {
+    if (*current != r->mode && !(*current == WINDOWS ? video_start(r->mode, FRAME) : video_switch(r->mode))) {
         r->errors = BAD_SETUP;
     } else {
         *current = r->mode;
@@ -600,7 +600,8 @@ static void test(struct accu_result *result)
         vaw_test(result);
         return;
     }
-    if (profile == VRD_PROFILE || profile == VRD_HORIZONTAL || vrd_demand_profile(profile)) {
+    if (profile == VRD_PROFILE || profile == VRD_HORIZONTAL || vrd_demand_profile(profile) ||
+            vrd_tap_profile(profile)) {
         vrd_test(result, profile);
         return;
     }
@@ -638,7 +639,7 @@ static void test(struct accu_result *result)
     backing[-1] = backing[FRAME_WORDS] = FRAME_GUARD;
     unsigned current = WINDOWS;
     if (profile != COVERAGE) {
-        if (video_start(CLOSED))
+        if (video_start(CLOSED, FRAME))
             current = CLOSED;
         else
             p->errors |= BAD_SETUP;
@@ -713,6 +714,9 @@ static const struct accu_parameter_range ranges[] = {
     {VRD_HORIZONTAL, VRD_HORIZONTAL, 1, "First eight AA word admission windows"},
     {VRD_DEMAND_AA0, VRD_DEMAND_AA0, 1, "AA0 VI window by CPU demand and placement"},
     {VRD_DEMAND_AA2, VRD_DEMAND_AA2, 1, "AA2 VI window by CPU demand and placement"},
+    {VRD_TAP_AA0, VRD_TAP_AA0, 1, "AA0 origin sweep at the first and seventh windows"},
+    {VRD_TAP_AA2, VRD_TAP_AA2, 1, "AA2 origin sweep at the first and seventh windows"},
+    {VRD_TAP_FINE, VRD_TAP_FINE, 1, "AA0 first-window origin sweep in 32-byte steps"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2475 = {.parameters = &parameters};

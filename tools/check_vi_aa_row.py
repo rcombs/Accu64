@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from itertools import permutations
 import json
 from pathlib import Path
 from struct import Struct
@@ -32,6 +33,9 @@ DEMAND_PLACES = {0x680000: "same-bank", 0x780000: "other-bank", 0x480000: "other
 DEMAND_AGES = (384, 388, 392, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 406, 408, 410,
                412, 415, 418, 422, 428, 438)
 DEMAND_COUNT = 16 * len(DEMAND_PLACES) * len(DEMAND_AGES)
+TAP_AGES = (388, 401, 404, 408, 412, 415, 1140, 1146)
+TAP_PROFILES = {0x32: ((0, 1), 128, TAP_AGES), 0x33: ((5, 4), 128, TAP_AGES),
+                0x34: ((0, 1), 32, (401, 408))}
 
 
 def bracket(stamps, edge, endpoint=2):
@@ -46,6 +50,11 @@ def phase(stamps, origin):
 
 def order(profile, cell, expected):
     cell, repeat = divmod(cell, 2)
+    if profile in TAP_PROFILES:
+        modes, step, ages = TAP_PROFILES[profile]
+        cell, age = divmod(cell, len(ages))
+        offset, mode = divmod(cell, 2)
+        return modes[mode], 0x480000, offset * step, ages[age], repeat
     if profile in DEMAND_MODES:
         cell, age = divmod(cell, len(DEMAND_AGES))
         cell, mode = divmod(cell, 2)
@@ -74,11 +83,14 @@ def decode(raw):
     packet = dict(zip(keys.split(), h))
     profile, expected = packet["profile"], packet["expected"]
     demand_profile = profile in DEMAND_MODES
-    if (packet["magic"], packet["version"], packet["stride"]) != (0x56524431, 2 if demand_profile else 1, ROW.size):
+    tap_profile = profile in TAP_PROFILES
+    version = 3 if tap_profile else 2 if demand_profile else 1
+    if (packet["magic"], packet["version"], packet["stride"]) != (0x56524431, version, ROW.size):
         raise ValueError("invalid VRD1 identity")
-    if (profile not in (4, 5, *DEMAND_MODES) or profile == 4 and expected != 96
+    if (profile not in (4, 5, *DEMAND_MODES, *TAP_PROFILES) or profile == 4 and expected != 96
             or profile == 5 and expected not in HORIZONTAL_STEPS
             or demand_profile and expected != DEMAND_COUNT
+            or tap_profile and expected != 8 * (2048 // TAP_PROFILES[profile][1]) * len(TAP_PROFILES[profile][2])
             or packet["count"] > expected or len(raw) != HEADER.size + ROW.size * packet["count"]):
         raise ValueError("invalid VRD1 visit count")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (ID, profile, 0):
@@ -99,13 +111,13 @@ def decode(raw):
                           or phase(prime_stamps, w[40]) != 0):
             raise ValueError(f"invalid VRD1 phase reconstruction at visit {i}")
         close = bracket(stamps[3:], edge, endpoint=0 if profile == 5 else 2)
-        if demand_profile:
+        if demand_profile or tap_profile:
             # Unlike the opening triplet, the closing stamps are 3/3
             # clocks apart. Use the first closing stamp for the return.
             close = [bound - 6 for bound in close]
         row = dict(index=i, visit=visit, mode=MODES[mode],
-                   place=DEMAND_PLACES[place] if demand_profile else ("near", "far")[place],
-                   late=bool(late) if not demand_profile else False,
+                   place=DEMAND_PLACES[place] if demand_profile or tap_profile else ("near", "far")[place],
+                   late=bool(late) if not demand_profile and not tap_profile else False,
                    age=age, repeat=repeat, control=control, h=h_start, v=v_start,
                    tags=[tag0, tag1], clocks=clocks, flags=flags, origin=w[40], phase=w[39],
                    beam=w[27:30], value=w[23], edge=edge, stamps=stamps, opening=opening,
@@ -115,6 +127,9 @@ def decode(raw):
                    prime_bank=int(bool(prime_ri[1] & BANK)))
         if demand_profile:
             row.update(address=place, demand_class="clean-miss" if late else "uncached")
+        if tap_profile:
+            row.update(address=place, origin_offset=late, vi_origin=packet["frame"] + late,
+                       demand_class="uncached")
         rows.append(row)
     return dict(packet, rows=rows, video=h[20:], mailbox=mailbox)
 
@@ -137,6 +152,8 @@ def contrast(row, control):
 
 
 def comparisons(packet):
+    if packet["version"] == 3:
+        return tap_comparisons(packet)
     if packet["version"] == 2:
         return demand_comparisons(packet)
     rows = defaultdict(list)
@@ -164,6 +181,32 @@ def comparisons(packet):
                     if pair:
                         records[name].append(pair)
     return dict(records)
+
+
+def tap_comparisons(packet):
+    groups = defaultdict(lambda: ([], []))
+    for row in packet["rows"]:
+        if not row["flags"]:
+            key = row["visit"], row["origin_offset"], row["age"]
+            groups[key][row["mode"] != "H closed"].append(row)
+    pairs = []
+    for closed, opened in groups.values():
+        choices = []
+        for order_by_ri in permutations(closed):
+            cohort = []
+            for row, base in zip(opened, order_by_ri):
+                pair = contrast(row, base)
+                if pair is not None:
+                    demand_match = row["ri_before"][1] == base["ri_before"][1]
+                    prime_match = row["prime_ri"][1] == base["prime_ri"][1]
+                    cohort.append(dict(pair, origin_offset=row["origin_offset"], vi_origin=row["vi_origin"],
+                                       address=row["address"], close=row["close"], control_close=base["close"],
+                                       same_demand_ri=demand_match, same_prime_ri=prime_match))
+            choices.append(cohort)
+        pairs.extend(max(choices, key=lambda group: (len(group), sum(
+            item["same_demand_ri"] and item["same_prime_ri"] for item in group))))
+    exact = [pair for pair in pairs if pair["same_demand_ri"] and pair["same_prime_ri"]]
+    return {"horizontal": pairs, "matched_ri": exact}
 
 
 def demand_comparisons(packet):
@@ -222,7 +265,13 @@ def main():
         parser.error(str(error))
     pairs = comparisons(packet)
     print(f"VRD1 parameter {packet['profile']} {packet['count']}/{packet['expected']} visits, flags {packet['flags']:#x}")
-    if packet["version"] == 2:
+    if packet["version"] == 3:
+        by_age = defaultdict(list)
+        for pair in pairs["horizontal"]:
+            by_age[pair["age"]].append(pair["excess"])
+        for age, clocks in sorted(by_age.items()):
+            print(f"+{age:4} Count, H-open excess {min(clocks):+d} to {max(clocks):+d} CPU clocks")
+    elif packet["version"] == 2:
         groups = defaultdict(Counter)
         for row in packet["rows"]:
             groups[row["place"], row["demand_class"], row["mode"]][row["clocks"]] += 1
