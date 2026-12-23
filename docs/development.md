@@ -291,6 +291,8 @@ The trampoline acquires refresh phase after the RDP preparation.
 RDP prelude and enabled refresh. Six warmed DPC_STATUS reads find the
 28-clock residue. After the cache sweep, row priming and RI gate, the
 trampoline issues the test call at that residue on the even Count half.
+The [phase reference guide](#select-a-physical-phase-reference) describes
+how to use the saved origin in a test's own gate.
 #2429 and #2482 request this phase and reacquire their references ahead
 of their own timed accesses. #2482 uses the sampler installed during
 entry and programs its stopped VI geometry after the guarded empty field.
@@ -737,6 +739,53 @@ actual offer or observation with enclosing timestamps. Use the realized
 interval to check that the visit falls within the qualified window. Equal
 programmed delays or equal low CP0 Count bits alone do not establish equal
 VI, refresh, or device phase.
+
+#### Select a physical phase reference
+
+The entry trampoline prepares a repeatable starting state. Ordinary
+entry selects a CPU Count half and attempts to align RI refresh. Opt-in
+RCP entry additionally measures a DPC response and aligns the test
+call to it. Use that origin at the fixture's actual timed opening.
+Setup and warming can consume cycles after the call. Refresh, VI and
+device progress still need their own anchors when they affect the verdict.
+
+- **CPU/RCP residue in quiet, settled fixtures.** When the entry
+  preparation fits the test, set `ACCU_TEST_RCP_PHASE_ENTRY` and retrieve
+  the calibrated Count origin with
+  [`accu_guard_rcp_origin`](../src/fault.h). Use it in the
+  [shared assembly gate](../src/cpu/count_phase_gate.inc) and retain it
+  with the checked opening stamps. The
+  [PI register return test](../src/pi/pi_address_return.c) uses the
+  guarded origin for CPU openings and a separate RI edge for PI offers.
+  This origin requires a free-running Count. Reacquire it after a Count
+  write before using it for a physical phase grade.
+- **A reference inside the fixture.** With compatible quiet video,
+  settled DPC, and enabled refresh, reuse
+  [`accu_rdp_entry_phase`](../src/rdp/rdp.c) before the tested traffic.
+  It uses the shared scratch sampler and performs MMIO and RDRAM
+  accesses. Schedule it before the final cache/row preparation if it
+  would disturb those conditions, and gate the later opening from its
+  saved origin. If the fixture needs its own bus reference, follow the
+  [parked PI_STATUS pattern](../src/contention/mmio_sp_sample.inc).
+  Take guarded quiet reads at known phases in the same fixed sampler.
+  Require exactly one origin to fit all reference reads. Use the
+  quiet observations to choose the gate or grade and keep the active
+  reads independent. Qualify the reference clocks for the actual
+  instruction path.
+- **A refresh, beam or device boundary.** Bracket the relevant RI BANK
+  or VI edge, or the device event itself, near the measured offer.
+  An SP DMA cursor or data witness can distinguish two parcel positions
+  admitted by the same CPU timing bracket. A CPU/RCP origin and a
+  device-relative anchor can be used together.
+
+In the first compact hardware capture, retain the reference, the chosen
+phase and the realized opening. Use the existing reciprocal or warm
+preflight to exercise a different relevant phase or predecessor state
+when the entry context can affect the verdict. Two cold boots can
+select the same phase. A small matched phase sweep can establish which
+openings the scorer must distinguish. For an exact phase-dependent
+verdict, treat an absent or ambiguous required reference as a setup
+failure.
 
 CP0 Count rolls over about every 92 seconds on the NTSC CPU. Unsigned
 subtraction measures elapsed Count across a rollover. Reducing a raw
