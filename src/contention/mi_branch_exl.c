@@ -10,6 +10,7 @@
 enum {
     MAGIC = 0x4d424531, VI_REGS = 14, TOTAL = TARGETS * SHIFTS + 2,
     BAD_REGION = 1, BAD_STATUS = 2, BAD_BEAM = 4, BAD_ARM = 8, BAD_RETURN = 16,
+    BAD_EXCEPTION = 32,
 };
 
 enum { CONTROL, ORIGIN, WIDTH, INTR, CURRENT };
@@ -178,6 +179,29 @@ static unsigned run_trials(volatile struct report *r, uint32_t masked_status)
     return 0;
 }
 
+/* Grade after every measured arm and restoration. Under EXL, the nested RI
+ * or BREAK must retain the outer EPC and BD (VR4300 UM 6.4.11). */
+static bool expected_frames(const volatile struct report *r)
+{
+    const uint32_t masked = r->status_before & ~0xff01u;
+    for (unsigned i = 0; i < TOTAL; ++i) {
+        const volatile struct arm *a = i < TOTAL - 2 ?
+            &r->irq[i / SHIFTS][i % SHIFTS] : &r->control[i - (TOTAL - 2)];
+        const unsigned control = i >= TOTAL - 2 ? i - (TOTAL - 2) + 1 : 0;
+        const uint32_t epc = control ? (control == 1 ? r->control_direct : r->control_delay) : r->branch;
+        const uint32_t status = masked | 2u | (control ? 0 : 0x8401u);
+        if (a->kind != control || a->returned != 1 || a->return_status != masked || (a->ack & 8) ||
+            a->outer.status != status || a->nested.status != status ||
+            (a->outer.cause & 0x7c) != (control ? 8u << 2 : 0) ||
+            (a->nested.cause & 0x7c) != (control ? 9u << 2 : 10u << 2) ||
+            a->outer.epc != epc || a->nested.epc != epc ||
+            ((a->outer.cause ^ a->nested.cause) & 0x80000000u) ||
+            (control && (a->outer.cause >> 31) != (control == 2)))
+            return false;
+    }
+    return true;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -242,6 +266,13 @@ static void test(struct accu_result *result)
     }
     r->ready = 1;
     sync_bus();
+
+    if (!r->failed && r->completed == TOTAL) {
+        if (expected_frames(r))
+            accu_record_handled_exception();
+        else
+            r->failed |= BAD_EXCEPTION;
+    }
 
     accu_probe_capture(ACCU_MI_BRANCH_EXL, &storage, sizeof storage);
     accu_exact(result, r->failed | (r->completed == TOTAL ? 0 : BAD_RETURN), 0);
