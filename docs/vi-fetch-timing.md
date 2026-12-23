@@ -271,6 +271,54 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vkw-rgba16-threshold.z64 284
 python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw-rgba16-threshold.json
 ```
 
+### Page timing after a single RGBA16 head
+
+The VPF1 scopes in #2841 combine the #1507 page-history probe with an
+isolated RGBA16 head. Use the NTSC Expansion Pak configuration.
+Two adjacent 2 KiB pages start at `0x1d0000` and `0x1d0800` in a
+four-page guarded allocation. The CPU primer reads offset `0x40`
+and the dependent CPU witness reads offset `0x280`. The aligned VI
+sources and both CPU targets have independent data tags.
+
+Profile `30` measures the two CPU page orders with an empty V, both
+with a late primer and with the earlier primer used throughout the
+VI experiment. The ordinary VI source is then placed wholly on
+each page with the CPU primer on the other page. One visit measures
+one CPU target. The reciprocal schedule gives both target orders.
+The warmed sampler brackets VI_CURRENT 158→160, takes an RI snapshot,
+then reads the primer and the witness at fixed beam-relative gates.
+Count triplets retain the witness's opening and closing halves.
+The timed path after the primer uses only registers until the
+witness returns. The packet retains both stopped banks and the
+original and restored diagnostic state.
+
+Profiles `31` and `32` include the calibration and move the origin
+from −144 to −112 bytes in eight-byte steps relative to `0x1d0800`.
+They keep H [127,735), pitch 160, X increment 256 and Y increment
+zero. They cross the ordinary, TEST_MODE, KILL_WE and combined
+control words, with V [161,163) for the head and [161,161) for the
+empty control. Profile `32` reverses the starting order.
+
+Profiles `33` and `34` try resample (H [127,175)) and conditional AA
+(H [127,151)). The shorter windows keep the horizontal trigger count
+to one. Each mode has an empty-V arm, a source wholly on each page,
+and five origins at eight-byte spacing around its modeled center
+size (64 and 32 bytes). Conditional AA uses integral Y and fully
+covered source tags. The stopped map includes the preceding eight-byte
+halo and the extra group after the center. A page transition in this
+mode can include those accesses.
+
+Compare signed right-minus-left durations at common beam apertures,
+keeping the raw CPU half and refresh snapshots visible. A distinguishable
+last page supports an address crossing only for the calibrated
+conditions. Earlier accesses, transaction count and physical burst length
+remain unresolved. Timing differences that overlap remain observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vpf1-calibration.z64 2841 30
+python3 -B tools/check_vi_page_footprint.py mailbox.bin --check --json vpf1.json
+```
+
 ### Contended stopped-line scope
 
 [Row 2704 captures the corresponding video](vi-output-banks.md#a-shift-partway-through-a-line)
