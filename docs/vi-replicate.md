@@ -121,7 +121,9 @@ the observed live target, the source words, and restoration of both
 banks, VI_TEST_ADDR and programmed registers. The target's running data
 and auxiliary reads remain observations. A post-stop match to the CPU
 payload would establish retention through the stop and diagnostic
-transition. Active pixel output would require a separate observation.
+transition. The [2703 live raster experiments](vi-output-banks.md#changing-the-last-active-line)
+show the corresponding analog output with TEST_MODE off and on. They
+also [isolate live reads from address writes](vi-output-banks.md#leaving-the-diagnostic-port-alone).
 
 Run `RUN 2720` followed by `RAW 2720` to retain the VSW1 packet. The
 [fixture](../src/vi/vi_staged_write.c) defines the arm order and the

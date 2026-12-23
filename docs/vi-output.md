@@ -12,6 +12,11 @@ The [horizontal window measurements](vi-output-blanking.md) use a
 separate chart to locate the first and last visible source pixels.
 They show how X scale and offset change the minimum visible width.
 
+The [bank and timing experiments](vi-output-banks.md) use additional
+on-demand parameters to compare actual scanout with stopped storage
+when writes are inhibited or memory is busy. Try the [CPU moving
+bar](vi-output-banks.md#try-the-moving-bar) with `RUN 2703 00000b40`.
+
 [Tests 2708–2710](vi-replicate.md) inspect the internal VI line buffer
 through its diagnostic port. They grade which words survive scanout,
 including the data behind the unexpected center band in 2703.
@@ -151,6 +156,25 @@ the pattern number in the witness area, with the tag in the profile word.
 The decoder reports these and the window geometry under `window`.
 There is no source image in this packet. Narrow RGBA32 replicate cases
 also check the stopped banks as described in the window measurements.
+
+The [scanout variants](vi-output-banks.md) use the same first 2,428
+bytes as the window layout, with variant-specific witnesses and no
+framebuffer export. Run `tools/check_vi_output.py` with Python to
+decode the fields. All sizes include the header and four bank maps.
+
+| Format | Bytes | Rows | Additional records |
+|---|---:|---|---|
+| VOB1 | 2,428 | 2707, 2703 | Source hashes in witnesses |
+| VOC1 | 165,628 | 2703 | 300 visits, each with eight Count and VI words followed by a 128-word map |
+| VOR1 | 242,428 | 2703 | 300 fields × 40 actions, each recording start and end Count, address, data and CURRENT |
+| VOP1 | 177,628 | 2704 | 300 visits, each with 18 timing and state words and room for a 128-word map |
+
+VOR1 records zero in place of an omitted read. Use the operation mask
+to distinguish an omitted read from a zero value. VOP1 uses witnesses
+0…2 for the phase origin, target phase and port mode. In uninterrupted
+modes 1 and 2 only visit 299 has a map. Mode 2 records a pair of live
+reads in the first two reserved words of each earlier visit. The decoder
+exposes these as `port_reads` and omits `line` on visits without maps.
 
 Physical captures include the [entire signal path](vi-output-blanking.md#where-the-capture-clips).
 Compare geometry, visible identity and matched filter contrasts in

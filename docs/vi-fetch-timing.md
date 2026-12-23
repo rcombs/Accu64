@@ -156,6 +156,10 @@ python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw1.json
 
 ### Contended stopped-line scope
 
+[Row 2704 captures the corresponding video](vi-output-banks.md#a-shift-partway-through-a-line)
+with a visible field number. It also compares the final maps with and
+without diagnostic accesses between fields.
+
 `RUN 2717 00000001` runs one-line, always-AA RGBA32 scanouts at
 pitch 320 and V 161–163. The same tagged source and independently
 seeded diagnostic banks are used in quiet and loaded visits, in
