@@ -3,6 +3,7 @@
     .balign 32
     .globl bft_image, bft_open, bft_close
     .globl bft_body, bft_target, bft_witness
+    .globl bft_before_ri, bft_after_ri, bft_launch, bft_spare
     .macro bft_tag offset,base,out
     cache   0x04,\offset(\base)
     nop
@@ -47,8 +48,10 @@ bft_image:
     sw      $t3,BFT_TAGS+4($a2)
     bft_tag 32,$a0,$t3
     sw      $t3,BFT_TAGS+8($a2)
+bft_before_ri:
     lui     $t3,0xa470
     lw      $t3,16($t3)
+bft_after_ri:
     sw      $t3,BFT_RI($a2)
     sync
 
@@ -106,6 +109,7 @@ bft_image:
 bft_open:
     mfc0    $t8,$9
     nop
+bft_launch:
     jr      $a0
      nop
 
@@ -174,6 +178,7 @@ bft_close:
     ld      $s7,BFT_SAVED_REGS+56($a2)
     jr      $ra
      nop
+bft_spare:
     .org bft_image+BFT_CODE_BYTES
 
     /* VR4300 User's Manual §4.2: the instruction after the branch
@@ -196,3 +201,19 @@ bft_witness:
     jr      $ra
      ori    $v1,$zero,BFT_ALIAS_MARK
     .org bft_witness+32
+
+    .globl bla_entry_hook, bla_entry_return, bla_entry_end, bla_launch, bla_inside
+bla_entry_hook:
+    /* Keep a0 at the predecessor for all indexed tag operations. Read
+       the actual entry before the VI gate, including direct follower +4. */
+    lw      $a1,BLA_ENTRY($a2)
+    lui     $t3,0xa470
+bla_entry_return:
+    b       bla_entry_return
+     lw     $t3,16($t3)
+bla_entry_end:
+bla_launch:
+    jr      $a1
+bla_inside:
+    /* Separate arm only. The caller already saves ra as the link witness. */
+    mfc0    $ra,$9

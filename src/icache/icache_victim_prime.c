@@ -304,6 +304,7 @@ finish:
 #include "icache_victim_phase.inc"
 #include "icache_sequential_crossing.inc"
 #include "icache_branch_fallthrough.inc"
+#include "icache_branch_annul.inc"
 #include "icache_index_restart.inc"
 
 
@@ -318,6 +319,8 @@ ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2473},
     {IBW_ID, "cpu.icache-refill-execution-boundary (CPU clocks)", ibw_compact,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {BLA_ID, "cpu.icache-branch-likely (CPU clocks)", bla_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_bla_meta},
 
     {0},
 };
