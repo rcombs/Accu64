@@ -6949,3 +6949,61 @@ checks Count readback against the independent stamps, PRId
 against the untimed read, the alternate GPR when unused, and the
 gap marker. These measurements isolate the same-destination
 effect from the cache sweep in the earlier ICW1 scope.
+
+## IMR1 indexed CP0 setup and instruction refills
+
+[IMR1 #2846](../cpu.md#indexed-tlb-setup-across-instruction-refills)
+uses an original NTSC N64, the Expansion Pak, SummerCart64 direct boot
+and the identified-read controller receiver. It scores CPU clocks by
+the measured Count phase relative to the guarded DPC origin. The
+unselected ROM uses the same 216-visit matrix as the selected scope.
+The packet keeps the opening age from the RI edge, the cache tags,
+both nominal and observed branch timestamps, and the TLB snapshots.
+
+The resident body takes 23 CPU clocks in the integer arm and 29 in
+both CP0 arms at every phase. The MTC0 sequence, including the final
+EntryHi write, adds six clocks with all three lines resident. Adding
+TLBWI in the matched slot leaves the timing equal to the MTC0 arm
+throughout the matrix.
+
+| Measured cost above its warm control | Within a row | First follower across the boundary |
+|---|---:|---:|
+| Cold first line, measured at entry | 43–44 clocks | 43–44 clocks |
+| First follower alone after a warm first line | 43–44 clocks | 50–51 clocks |
+| Last follower alone after a warm first line | 43–44 clocks | 50–51 clocks |
+| Second cold follower added to the first-follower-only arm | 43–44 clocks | 43–44 clocks |
+| Cold return target after the resident body | 50–51 clocks | 50–51 clocks |
+
+With the warm counterpart held fixed, a cold entry shifts the
+delay-slot read by 21–22 Count and a cold return target shifts its
+delay-slot read by 25–26 Count. The branch intervals use the earlier
+warm reads to include the respective fills. Some paired cold cases
+add five or seven body clocks between the integer and MTC0 sequences
+because the later refill opens at a different residue.
+
+The first calibration retained masked power-on VPN bits in the raw
+slot snapshot. After the indexed rewrite, the original PageMask,
+EntryLo words and effective VPN match and the masked VPN bits read
+zero. The second calibration verifies this canonical form and
+restores the full CP0 staging tuple exactly. Its timing for all 180
+shared visits matches the first capture.
+
+The scored forward and reverse profiles both pass all 216 visits
+on independent cold boots. On one USB boot of the unselected
+ROM, the two #2846 Default runs take 69.518 and 84.050 ms from
+dispatch through test end. The intervening reverse run takes
+73.845 ms. The #1710 indexed TLB probe and #2452 sequential
+refill Default controls both pass.
+
+The pinned ares and Mupen64Plus
+builds complete all 216 visits with the scored forward ROM and
+pass the setup, cache and restoration checks. Both measure 23
+clocks for each resident body and fail the guest timing verdict.
+The resident control isolates the six-clock shortfall from page
+placement and cold fetches.
+
+The scored ROMs, capture receipts, raw and decoded packets, and
+reference emulator identities are archived under
+`Accu64Validation/runs/cp0-indexed-map-refill-timing-750b2949/`.
+The addressed request SHA-256 is
+`f93598334d4e4440ff815f87f410592a454b9b135d74a5cdd930d8a1f5ca384a`.
