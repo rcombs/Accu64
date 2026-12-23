@@ -2245,6 +2245,14 @@ the first failing iteration, lower and upper allowed Count, actual
 Count, first witnessed iteration, opening phase, full CPU clocks,
 and the thirteen Count marks relative to the opening.
 
+Parameter 1 of #35 exports `ICW1` with the loop limit, terminal
+delay-slot and first closing PCs. Each reciprocal visit preserves
+the BANK bracket, DPC phase origin, opening Count, both closing
+Count values and the thirteen in-loop marks. The distinct-destination
+arm also saves the terminal delay-slot Count. The packet includes
+the ordinary device snapshots and four payload and invalidation
+checks for each visit.
+
 `DCIDX` and `DCIDXROW`
 retain Count units.
 

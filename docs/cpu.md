@@ -2556,6 +2556,34 @@ clock alignment, RI clock stopping and self-checked sub-Count timestamps.
 The subsequent [access-state controls](access-state.md) integrate checked refill
 timestamps and quieter VI/HSYNC preparation into the production calibration.
 
+#### Indexed writeback closing Count destinations
+
+`RUN 35 00000001` compares the closing sequence after 64 clean
+indices and after all 512 dirty indices. Each train runs both
+Count halves at the same guarded CPU/RCP phase in reciprocal
+order. Both destination arms use the same CACHE, branch and
+closing PCs. In the distinct-destination arm,
+the final branch-delay MFC0 writes `$t1` instead of `$t9`,
+and the sampler saves that stamp after the closing pair.
+All remaining indices in the short arm are swept and checked
+after the timed window.
+
+The quiet train takes 644 CPU clocks with the original
+destination and 643 with the distinct destination. The full
+dirty train uses the existing per-sweep HSYNC timing model with
+floors of 10,756 and 10,755 clocks, respectively. The test checks
+the intermediate Count marks and the retained terminal stamp's
+one-clock spacing from the first closing read. The quiet arm
+shows the one-clock difference with clean lines. The compact
+#35 score uses the original closing sequence.
+[VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 index-close.z64 35 1
+python3 -B tools/check_index_wave_close.py index-close.bin --check
+```
+
+
 #### Indexed writeback startup and the 2 KiB row turn
 
 `RUN 33 00000001` selects IWP1 and `RAW 33` retrieves its packet.
