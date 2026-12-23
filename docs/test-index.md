@@ -1837,7 +1837,7 @@ ID | Test | Run | Registration
 2835 | rdp.alpha-z.aa1-force0-memory | [`row5`](../src/rdp/rdp_alpha_depth.c#L183) → [`run`](../src/rdp/rdp_alpha_depth.c#L157) | [`rdp_alpha_depth.c`](../src/rdp/rdp_alpha_depth.c#L191)
 2836 | rdp.alpha-z.aa1-force1-inverse | [`row6`](../src/rdp/rdp_alpha_depth.c#L183) → [`run`](../src/rdp/rdp_alpha_depth.c#L157) | [`rdp_alpha_depth.c`](../src/rdp/rdp_alpha_depth.c#L192)
 2837 | rdp.alpha-z.aa1-force1-memory | [`row7`](../src/rdp/rdp_alpha_depth.c#L183) → [`run`](../src/rdp/rdp_alpha_depth.c#L157) | [`rdp_alpha_depth.c`](../src/rdp/rdp_alpha_depth.c#L193)
-2838 | rdp.color-row-sp-visibility | [`qsv_run`](../src/rdp/rdp_qrv_sp_visibility.inc#L261) | [`rdp_queued_row_visibility.inc`](../src/rdp/rdp_queued_row_visibility.inc#L419)
+2838 | rdp.color-row-sp-visibility | [`qsv_run`](../src/rdp/rdp_qrv_sp_visibility.inc#L265) | [`rdp_queued_row_visibility.inc`](../src/rdp/rdp_queued_row_visibility.inc#L419)
 2839 | rdp.render-to-texture-feedback | [`feedback`](../src/rdp/rdp_texture_feedback.c#L453) | [`rdp_texture_feedback.c`](../src/rdp/rdp_texture_feedback.c#L513)
 2840 | rsp.cpu-overlap.vi-blank-bank-spacing | [`beam_bank_spacing`](../src/rsp/rsp_beam_bank.inc#L551) | [`rsp.c`](../src/rsp/rsp.c#L6126)
 2841 | vi.scanout.kill-write-enable | [`kill_write_enable`](../src/vi/vi_kill_we.inc#L173) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L452)

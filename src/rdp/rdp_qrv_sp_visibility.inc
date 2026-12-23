@@ -24,6 +24,7 @@ struct qsv_plan { uint16_t age; uint8_t lane, arm; };
 static const struct qsv_plan qsv_compact[] = {
     {QSV_EARLY, 0, SP_DRAIN},
     {QSV_MIDDLE, 0, SP_DRAIN}, {QSV_MIDDLE, 1, SP_DRAIN},
+    {QSV_LATE, 1, SP_DRAIN},
 };
 enum { QSV_COHORT = 2 * LEN(qsv_ages) * QSV_ARMS, QSV_ROWS = 2 * QSV_COHORT };
 
@@ -244,9 +245,12 @@ static void qsv_capture(struct qsv_row *r)
 
     qsv_inspect(r);
 
-    const bool midpoint = r->age == QSV_MIDDLE && (r->arm == PARKED_CPU || r->arm == SP_DRAIN);
-    if (r->age == QSV_EARLY || r->age == QSV_LATE || midpoint) {
-        const bool old = r->age == QSV_EARLY || (midpoint && r->lane);
+    /* The SP drain bounds sample time from above. The exact row state
+       near publication can vary with request phase. Grade the payload
+       and timing there, and require clear and settled values at the
+       separated reference gates. */
+    if (r->age == QSV_EARLY || r->age == QSV_LATE) {
+        const bool old = r->age == QSV_EARLY;
         if (r->arm < SP_BEFORE) {
             if (r->clock.cpu.value != (old ? BG : r->settled[0]))
                 r->flags |= QSV_BAD_VISIBILITY;

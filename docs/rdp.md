@@ -11859,10 +11859,13 @@ loop from the release stamp. Intermediate grant, transfer and publication
 time remain unresolved. The decoder also retains per-halfword visibility
 and the raw MI.DP shifts relative to parked SP.
 
-Default runs the clear SP reference and the mixed row cut. Parameter 1
-sweeps the crossing region in both orders with clear and settled
-controls. The guest checks these reference states, the selected
-midpoint, timing brackets, payload guards and final rendering.
+Default runs the clear SP reference, both row cuts at the midpoint,
+and the settled SP reference. Parameter 1 sweeps the crossing region
+in both orders. The guest checks the clear and settled reference
+states, timing brackets, payload guards and final rendering. At the
+midpoint it validates each halfword against the clear and settled
+values. The observed mixture remains in the packet because the SP
+drain bracket can overlap publication.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 qrv3.z64 2838 1
