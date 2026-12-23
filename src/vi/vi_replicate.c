@@ -4,6 +4,7 @@
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "test_policy.h"
+#include "vi_kill_we_layout.h"
 
 #include <string.h>
 
@@ -64,22 +65,28 @@ static void write_line(const uint32_t *src)
 
 enum { RELEASED, REGISTERS, BUFFER };
 
-static void restore(void)
+static void restore_video(uint32_t *owned, const uint32_t *saved, uint32_t *restored,
+                          const uint32_t *original, uint32_t *restored_line)
 {
-    if (!VLR->owned) return;
+    if (!*owned) return;
     accu_vi_stop_scanout();
-    if (VLR->owned == BUFFER) {
+    if (*owned == BUFFER) {
         vi[CTRL] = DIAGNOSTIC;
-        write_line(VLR->original);
-        read_line(VLR->restored_line);
+        write_line(original);
+        read_line(restored_line);
     }
     vi[CTRL] = 0;
     for (unsigned i = 1; i < DATA; ++i)
-        if (i != CURRENT) vi[i] = VLR->saved[i];
+        if (i != CURRENT) vi[i] = saved[i];
     vi[CURRENT] = 0;
-    vi[CTRL] = VLR->saved[CTRL];
-    for (unsigned i = 0; i < DATA; ++i) VLR->restored[i] = vi[i];
-    VLR->owned = RELEASED;
+    vi[CTRL] = saved[CTRL];
+    for (unsigned i = 0; i < DATA; ++i) restored[i] = vi[i];
+    *owned = RELEASED;
+}
+
+static void restore(void)
+{
+    restore_video(&VLR->owned, VLR->saved, VLR->restored, VLR->original, VLR->restored_line);
 }
 
 static uint32_t tag(unsigned i)
@@ -420,6 +427,8 @@ static void halo32(struct accu_result *r)
     run(r, 2719, plan, PASSES);
 }
 
+#include "vi_kill_we.inc"
+
 ACCU_TEST_TABLE(accu_vi_replicate_tests) = {
     {2708, "vi.replicate.rgba16", replicate16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2709, "vi.replicate.rgba32", replicate32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -433,5 +442,7 @@ ACCU_TEST_TABLE(accu_vi_replicate_tests) = {
     {2717, "vi.fetch.aa-rows", aa_rows, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2718, "vi.fetch.halo16", halo16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2719, "vi.fetch.halo32", halo32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {VKW_ID, "vi.scanout.kill-write-enable", kill_write_enable,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_vkw_meta},
     {0},
 };
