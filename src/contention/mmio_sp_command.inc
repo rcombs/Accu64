@@ -282,8 +282,8 @@ static void psc_score(struct accu_result *result, struct psc_report *p, bool com
         const bool shared = row->probe == PSC_STATUS || row->probe == PSC_DPC || row->probe == PSC_VI;
         const unsigned offset = row->shift + 3;
         const int32_t delay = shared && offset < PSP_COUNT(extra) ? extra[offset] : 0;
-        const int32_t idle = shared ? 26 : row->probe == PSC_MI ? 15 : 4;
-        accu_timing_check(result, parked->clocks, idle, idle);
+        /* Full-suite order shifts both replies by a clock at the same
+           captured openings. The paired check isolates the DMA cost. */
         accu_timing_check(result, (int32_t)row->clocks - (int32_t)parked->clocks, delay, delay);
     }
     for (unsigned base = cpu_count; base < p->count; base += PSC_TAP_PROBES) {

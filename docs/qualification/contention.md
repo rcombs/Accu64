@@ -3020,6 +3020,15 @@ Evidence is indexed at
 `Accu64Validation/runs/60fdb5058b28be85528a2420ee49f7cfb4eda6dd1859e1fa066655419ba140ca/`.
 [Fixture and decoder](../contention.md#one-cpu-mmio-probe-at-the-sp-dma-launch)
 
+The integrated cold suite reproduced a common one-clock response shift.
+At matched sampled openings, parked and active DPC_CLOCK read in 27 and
+30 CPU clocks in suite order and 26 and 29 in an isolated direct boot.
+MI_INTR read in 16 clocks for both arms in suite order and 15 in isolation.
+The measured opening half-phase, RI, prime and release apertures matched.
+The first timing difference was at the recorded closing half-phase.
+PSC1 scores the exact matched live-minus-parked differences and retains
+each absolute read in its scope packets.
+
 ## CPU, SP, DPC, AI and VI arbitration controls
 
 The exact integrated cartridge has SHA-256
