@@ -344,6 +344,10 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
         {-7950, -6900}, {-10510, -9450}, {-10770, -9710},
     };
     const bool short_run = p->arms == SHORT_ARMS;
+    /* The beam gates do not align the two dirty launches to each other
+       in the refresh cycle. The compact bound covers their independent
+       early and late endpoints plus one poll for each arm. */
+    const int32_t compact_dirty_min = -12050;
     for (unsigned v = 0; v < p->count / p->arms; ++v) {
         struct count_band irq[PHASES][MODES] = {0}, delta[MODES] = {0};
         int32_t launch_lo = INT32_MIN, launch_hi = INT32_MAX;
@@ -376,7 +380,8 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
             if (short_run && m == MIXED_CLEAN)
                 continue;
             delta[m] = difference(irq[LATE][m], irq[EARLY][m]);
-            (void)accu_timing_overlaps(delta[m].lo, delta[m].hi, late_minus_early[m][0], late_minus_early[m][1]);
+            const int32_t min = short_run && m == MIXED_DIRTY ? compact_dirty_min : late_minus_early[m][0];
+            (void)accu_timing_overlaps(delta[m].lo, delta[m].hi, min, late_minus_early[m][1]);
         }
 
         const struct count_band dirty = difference(delta[MIXED_DIRTY], delta[RESIDENT]);
