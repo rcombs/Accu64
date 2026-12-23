@@ -2877,13 +2877,50 @@ grade includes the original phase and payload guards, live DMA cursor
 checks, and two full-train controls. The shift must advance the first
 sampled cursor by at least 128 bytes at the same halfline, and the
 resident loop must complete at least twice as many CPU loads as either
-uncached loop. Comparing separately launched prefixes also requires
+uncached loop. The nominal cold arm also grades the complete train
+at both sources and the VI, STATUS, first DRAM_ADDR and DPC_CURRENT
+returns at `24F0E8`. Comparing separately launched prefixes requires
 checking their opening apertures and cursor placement. The difference
 between two prefix widths includes variation between those launches.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 wrp1.z64 1037 1
 python3 -B tools/check_sp_wrapping_prefix.py --check --json mailbox.bin
+```
+
+#### Hot SP register cadence
+
+#1037 parameters 2 and 3 use the same 64-row RSP program, sources,
+closed horizontal window, and drained DP list. The fixed sampler
+warms its complete instruction image, brackets halfline 192 and
+writes either CLEAR_HALT or zero at the same SP_STATUS issue PC
+and at the same DPC-relative release phase. A Count gate opens
+the train 4,096 or 4,097 Count after the release stamp, covering
+both opening halves. Both parameters cover
+reciprocal orders, with parameter 3 starting in reverse.
+
+Separate visits read SP_DRAM_ADDR, SP_MEM_ADDR, SP_RD_LEN,
+SP_WR_LEN or MI_INTR twelve times. Only the base address changes.
+Each load has the same immediate register dependency. Count
+stamps close after loads 1, 4, 8 and 12. All returned words stay
+in CPU registers until the last stamp, after which the sampler
+reads the closing beam and exports the data. The parked arm also
+runs the complete DMA after measurement, so both arms check the
+terminal registers and last row. The RSP guide describes the
+address and length registers. The measured reply widths include
+the CPU's dependent use and external service.
+[RSP Programmer's Guide pp. 83–88](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+· [VR4300 User's Manual §§4.7.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=119)
+
+The ROM scores the parked prefix widths and the added cost of
+active DMA when the release-relative and beam-relative openings
+overlap. MI is its own same-schedule control. The decoder reports
+the SP-minus-MI change only for a common aperture covering all
+four arms.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrh1.z64 1037 2
+python3 -B tools/check_sp_register_cadence.py --check mailbox.bin
 ```
 
 ## Scalar ADDIU to branch issue timing
