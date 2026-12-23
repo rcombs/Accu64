@@ -135,6 +135,8 @@ static void run_conversions(struct accu_result *result, unsigned index)
         if (s->readback.source != c->input)
             s->failed |= BAD_SOURCE;
         failed |= s->failed << (4 * i);
+        if (c->traps && s->hits && !s->failed)
+            accu_record_handled_exception();
         ++test->completed;
     }
 
