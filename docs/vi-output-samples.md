@@ -35,6 +35,13 @@ integrity and machine behavior; screenshots show the downstream output.
    Inspect edges, gray ramps, coverage columns and fine stripes in the
    frontend's final VI output, with its unrelated display filters disabled.
 
+The [sample manifest](screenshots/vi/samples.json) lists IDs, parameters,
+VI controls, source hashes and actual coverage-witness readbacks. RGB
+hashes cover the unfiltered160×60 RGB bytes using the expansion below;
+word hashes cover all visible32-bit words, including guards, in big-endian
+order. They do not include RGBA16 hidden bits. These are reproducibility
+fingerprints for the source, not pixel tolerances for the video output.
+
 All14 sample runs passed568 ROM checks and completed180 held fields. Their
 complete9,632-word snapshots before and after scanout matched exactly,
 including unused storage and guards. One source preview therefore represents
@@ -58,10 +65,16 @@ divot and dither filter are off. Mode0 always fetches extra lines for AA;
 mode1 fetches them when needed; mode2 resamples without AA; mode3 replicates.
 Every linked source is the USB readback for that same cell.
 
-| Format | Mode0 | Mode1 | Mode2 | Mode3 |
-|---|---|---|---|---|
-| RGBA16 | ![2700 output](screenshots/vi/2700-00.png) [USB source](screenshots/vi/2700-00-source.png) | ![2701 output](screenshots/vi/2701-00.png) [USB source](screenshots/vi/2701-00-source.png) | ![2702 output](screenshots/vi/2702-00.png) [USB source](screenshots/vi/2702-00-source.png) | ![2703 output](screenshots/vi/2703-00.png) [USB source](screenshots/vi/2703-00-source.png) |
-| RGBA32 | ![2704 output](screenshots/vi/2704-00.png) [USB source](screenshots/vi/2704-00-source.png) | ![2705 output](screenshots/vi/2705-00.png) [USB source](screenshots/vi/2705-00-source.png) | ![2706 output](screenshots/vi/2706-00.png) [USB source](screenshots/vi/2706-00-source.png) | ![2707 output](screenshots/vi/2707-00.png) [USB source](screenshots/vi/2707-00-source.png) |
+| Test / format / mode | Captured output | USB source |
+|---|---|---|
+| 2700 / RGBA16 / mode0 | ![2700 output](screenshots/vi/2700-00.png) | ![2700 source](screenshots/vi/2700-00-source.png) |
+| 2701 / RGBA16 / mode1 | ![2701 output](screenshots/vi/2701-00.png) | ![2701 source](screenshots/vi/2701-00-source.png) |
+| 2702 / RGBA16 / mode2 | ![2702 output](screenshots/vi/2702-00.png) | ![2702 source](screenshots/vi/2702-00-source.png) |
+| 2703 / RGBA16 / mode3 | ![2703 output](screenshots/vi/2703-00.png) | ![2703 source](screenshots/vi/2703-00-source.png) |
+| 2704 / RGBA32 / mode0 | ![2704 output](screenshots/vi/2704-00.png) | ![2704 source](screenshots/vi/2704-00-source.png) |
+| 2705 / RGBA32 / mode1 | ![2705 output](screenshots/vi/2705-00.png) | ![2705 source](screenshots/vi/2705-00-source.png) |
+| 2706 / RGBA32 / mode2 | ![2706 output](screenshots/vi/2706-00.png) | ![2706 source](screenshots/vi/2706-00-source.png) |
+| 2707 / RGBA32 / mode3 | ![2707 output](screenshots/vi/2707-00.png) | ![2707 source](screenshots/vi/2707-00-source.png) |
 
 ### RGBA16 mode3 fetch behavior
 
@@ -85,9 +98,9 @@ the profile. The gray ramp and other source regions retain the same colors.
 
 | Test/parameter | Captured output | USB source |
 |---|---|---|
-| 2703 / `00000101`: RGBA16 gamma | ![RGBA16 mode3 gamma](screenshots/vi/2703-01.png) | [Unfiltered source](screenshots/vi/2703-01-source.png) |
-| 2707 / `00000101`: RGBA32 gamma | ![RGBA32 mode3 gamma](screenshots/vi/2707-01.png) | [Unfiltered source](screenshots/vi/2707-01-source.png) |
-| 2707 / `00000103`: RGBA32 gamma and gamma dither | ![RGBA32 mode3 gamma and dither](screenshots/vi/2707-03.png) | [Unfiltered source](screenshots/vi/2707-03-source.png) |
+| 2703 / `00000101`: RGBA16 gamma | ![RGBA16 mode3 gamma](screenshots/vi/2703-01.png) | ![Unfiltered source](screenshots/vi/2703-01-source.png) |
+| 2707 / `00000101`: RGBA32 gamma | ![RGBA32 mode3 gamma](screenshots/vi/2707-01.png) | ![Unfiltered source](screenshots/vi/2707-01-source.png) |
+| 2707 / `00000103`: RGBA32 gamma and gamma dither | ![RGBA32 mode3 gamma and dither](screenshots/vi/2707-03.png) | ![Unfiltered source](screenshots/vi/2707-03-source.png) |
 
 Compare against the no-flags images above. Gamma changes the displayed
 ramp while the USB source ramp stays unchanged. A still image cannot
@@ -103,9 +116,9 @@ reconstructing an RDP-dithered gradient.
 
 | Test/parameter | Captured output | USB source |
 |---|---|---|
-| 2700 / `00000104`: RGBA16 divot | ![RGBA16 divot](screenshots/vi/2700-04.png) | [Unfiltered source](screenshots/vi/2700-04-source.png) |
-| 2704 / `00000104`: RGBA32 divot | ![RGBA32 divot](screenshots/vi/2704-04.png) | [Unfiltered source](screenshots/vi/2704-04-source.png) |
-| 2700 / `00000108`: RGBA16 dither filter | ![RGBA16 dither filter](screenshots/vi/2700-08.png) | [Unfiltered source](screenshots/vi/2700-08-source.png) |
+| 2700 / `00000104`: RGBA16 divot | ![RGBA16 divot](screenshots/vi/2700-04.png) | ![Unfiltered source](screenshots/vi/2700-04-source.png) |
+| 2704 / `00000104`: RGBA32 divot | ![RGBA32 divot](screenshots/vi/2704-04.png) | ![Unfiltered source](screenshots/vi/2704-04-source.png) |
+| 2700 / `00000108`: RGBA16 dither filter | ![RGBA16 dither filter](screenshots/vi/2700-08.png) | ![Unfiltered source](screenshots/vi/2700-08-source.png) |
 
 ## Separating faults
 
