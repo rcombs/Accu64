@@ -1,8 +1,11 @@
+#include "cpu/count_phase.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "refresh_hw.h"
+#include "report.h"
 #include "ri_collision_layout.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -159,6 +162,8 @@ static void score_timing(struct accu_result *result, const volatile struct packe
     }
 }
 
+#include "ri_collision_demand.inc"
+
 static void ri_collision(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -169,12 +174,16 @@ static void ri_collision(struct accu_result *result)
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
+    const unsigned profile = accu_test_argument();
+    if (profile == RCD_SAME_PAGE || profile == RCD_OTHER_PAGE) {
+        ri_collision_demand(result, profile);
+        return;
+    }
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t start = TICKS_READ();
-    const unsigned profile = accu_test_argument();
     const bool dense = profile == 3;
     const int16_t *offsets = dense ? dense_shots : profile ? sweep_shots : compact_shots;
     const unsigned count = dense ? ARRAY_COUNT(dense_shots) :
@@ -237,6 +246,8 @@ done:
 static const struct accu_parameter_range ranges[] = {
     {1, 2, 1, "RI shot sweep with +8 or +16 Count refill"},
     {3, 3, 1, "Six CPU phases near the collision"},
+    {RCD_SAME_PAGE, RCD_SAME_PAGE, 1, "Cached and uncached BANK sweep with a same-page prime"},
+    {RCD_OTHER_PAGE, RCD_OTHER_PAGE, 1, "Cached and uncached BANK sweep with a displaced-page prime"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};

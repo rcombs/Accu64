@@ -19,6 +19,29 @@
     sw      $t2,\offset+8($s0)
     .endm
 
+    /* Retain the previous read opening and the changed read closing. */
+    .macro rcs_edge name,failure
+\name:
+    mfc0    $v1,$9
+    addiu   $v1,$v1,24000
+1:  mfc0    $t3,$9
+    lw      $t1,0($s1)
+    mfc0    $t2,$9
+    xor     $t7,$t1,$k1
+    sll     $t7,$t7,15
+    bltz    $t7,2f
+     move   $t0,$k0
+    move    $k0,$t3
+    subu    $t7,$t2,$v1
+    bltz    $t7,1b
+     move   $k1,$t1
+    b       \failure
+     nop
+2:  move    $k0,$t3
+    jr      $ra
+     move   $k1,$t1
+    .endm
+
 rcs_sampler:
     addiu   $sp,$sp,-96
     sd      $ra,0($sp)
@@ -198,28 +221,11 @@ rcs_refill:
     jr      $ra
      addiu  $sp,$sp,96
 
-.Ledge:
-    mfc0    $v1,$9
-    addiu   $v1,$v1,24000
-1:  mfc0    $t3,$9
-    lw      $t1,0($s1)
-    mfc0    $t2,$9
-    xor     $t7,$t1,$k1
-    sll     $t7,$t7,15
-    bltz    $t7,2f
-     move   $t0,$k0
-    move    $k0,$t3
-    subu    $t7,$t2,$v1
-    bltz    $t7,1b
-     move   $k1,$t1
-    b       .Lreturn
-     nop
-2:  move    $k0,$t3
-    jr      $ra
-     move   $k1,$t1
+    rcs_edge .Ledge,.Lreturn
     .org rcs_sampler+RCS_BYTES
 rcs_no_shot:
     move    $t2,$zero
 rcs_no_refill:
     move    $t6,$zero
+#include "ri_collision_demand_program.inc"
     .set pop

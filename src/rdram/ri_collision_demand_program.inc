@@ -1,0 +1,198 @@
+    .balign 32
+    .globl rcd_sampler, rcd_load
+rcd_sampler:
+    addiu   $sp,$sp,-96
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    sd      $s6,56($sp)
+    sd      $s7,64($sp)
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    sw      $t0,72($sp)
+    sw      $t1,76($sp)
+    move    $s0,$a0
+    li      $s1,0xa4700010
+    lw      $s2,RCD_PORT($s0)
+    lw      $s3,RCD_BANK($s0)
+    lw      $s4,RCD_OFFSET($s0)
+    lw      $s5,RCD_PRIME_PORT($s0)
+    lw      $a0,RCD_ORIGIN($s0)
+    lw      $a3,RCD_PHASE($s0)
+    lw      $t5,RCD_KIND($s0)
+    addiu   $t9,$a1,RCD_BYTES
+1:  cache   0x14,0($a1)
+    addiu   $a1,$a1,32
+    bne     $a1,$t9,1b
+     nop
+    li      $t7,RCS_DATA
+    lw      $t0,0($t7)
+    /* A clean KSEG0 refill allocates 16 bytes. The KSEG1 word
+       bypasses the D-cache (VR4300 UM §§5.4.3–4 and 11.3.2). */
+    xori    $t5,$t5,2
+    beqz    $t5,2f
+     nop
+    cache   0x11,0($t7)
+2:  cache   0x05,0($t7)
+    nop
+    nop
+    mfc0    $t0,$28
+    sw      $t0,RCD_TAG_BEFORE($s0)
+    sync
+    mfc0    $k0,$9
+    lw      $k1,0($s1)
+.Lrcd_align:
+    bal     .Lrcd_edge
+     nop
+    lui     $t7,1
+    and     $t7,$t1,$t7
+    bne     $t7,$s3,.Lrcd_align
+     nop
+    record  RCD_PRE
+    bal     .Lrcd_edge
+     nop
+    record  RCD_PRE+12
+    bal     .Lrcd_edge
+     nop
+    record  RCD_PRE+24
+    bal     .Lrcd_edge
+     nop
+    record  RCD_PRE+36
+
+    subu    $t2,$t2,$t0
+    srl     $t2,$t2,1
+    addu    $t2,$t2,$t0
+    addiu   $s6,$t2,RCS_PERIOD
+    addu    $s4,$s4,$s6
+    addiu   $t8,$s6,-RCD_PRIME_LEAD
+    sw      $s6,RCD_EDGE($s0)
+    addiu   $s6,$s6,RCS_CONFIRM_AGE
+    addiu   $s7,$s6,RCS_PERIOD
+    sync
+
+    /* Prime after the preceding BANK samples. From this read through
+       the timed demand and both RI confirmations, use registers only. */
+    gate    $t8,$t0
+    mfc0    $s3,$9
+    lw      $a1,0($s5)
+    or      $a1,$a1,$zero
+    mfc0    $s5,$9
+    bal     3f
+     nop
+3:  addiu   $t9,$ra,.Lrcd_pad-3b+20
+    accu_count_phase_jump $a0
+.Lrcd_pad:
+    .space 20,0
+    b       .Lrcd_aligned
+     nop
+.Lrcd_aligned:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+    addiu   $s4,$s4,-7
+    nop
+    nop
+.Lrcd_wait:
+    mfc0    $t8,$9
+    nop
+    nop
+    subu    $t8,$t8,$s4
+    bltz    $t8,.Lrcd_wait
+     nop
+
+    /* Same issue PC, dependency and timestamp schedule for all three
+       arms. Count advances at half the CPU clock (VR4300 UM §6.3.3). */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+rcd_load:
+    lw      $t3,0($s2)
+    bnez    $t3,.Lrcd_close
+     or     $t3,$t3,$zero
+.Lrcd_close:
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t5,$9
+    nop
+    nop
+    mfc0    $t6,$9
+
+    gate    $s6,$k0
+    mfc0    $v0,$9
+    lw      $v1,0($s1)
+    mfc0    $t8,$9
+    gate    $s7,$k0
+    mfc0    $a2,$9
+    lw      $a3,0($s1)
+    mfc0    $t9,$9
+
+    record  RCD_STAMP
+    sw      $t4,RCD_STAMP+12($s0)
+    sw      $t5,RCD_STAMP+16($s0)
+    sw      $t6,RCD_STAMP+20($s0)
+    sw      $t3,RCD_VALUE($s0)
+    sw      $s3,RCD_PRIME($s0)
+    sw      $a1,RCD_PRIME+4($s0)
+    sw      $s5,RCD_PRIME+8($s0)
+    sw      $v0,RCD_CONFIRM($s0)
+    sw      $v1,RCD_CONFIRM+4($s0)
+    sw      $t8,RCD_CONFIRM+8($s0)
+    sw      $a2,RCD_CONFIRM+12($s0)
+    sw      $a3,RCD_CONFIRM+16($s0)
+    sw      $t9,RCD_CONFIRM+20($s0)
+    li      $t7,RCS_DATA
+    cache   0x05,0($t7)
+    nop
+    nop
+    mfc0    $t0,$28
+    sw      $t0,RCD_TAG_AFTER($s0)
+
+    move    $k0,$a2
+    move    $k1,$a3
+    bal     .Lrcd_edge
+     nop
+    record  RCD_POST
+    bal     .Lrcd_edge
+     nop
+    record  RCD_POST+12
+    bal     .Lrcd_edge
+     nop
+    record  RCD_POST+24
+    li      $t0,1
+    sw      $t0,RCD_STAGE($s0)
+.Lrcd_return:
+    lw      $t0,72($sp)
+    lw      $t1,76($sp)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    ld      $s1,16($sp)
+    ld      $s2,24($sp)
+    ld      $s3,32($sp)
+    ld      $s4,40($sp)
+    ld      $s5,48($sp)
+    ld      $s6,56($sp)
+    ld      $s7,64($sp)
+    jr      $ra
+     addiu  $sp,$sp,96
+
+    rcs_edge .Lrcd_edge,.Lrcd_return
+    .org rcd_sampler+RCD_BYTES

@@ -29,4 +29,26 @@
 #define RCS_OFFSET 176
 #define RCS_DELAY 180
 
+#define RCD_BYTES 0x600
+#define RCD_SAME_PRIME 0xa01b2b00
+#define RCD_OTHER_PRIME 0xa01b3300
+#define RCD_PRIME_LEAD 300
+#define RCD_PRE 0
+#define RCD_POST 48
+#define RCD_CONFIRM 84
+#define RCD_STAMP 108
+#define RCD_PRIME 132
+#define RCD_VALUE 144
+#define RCD_TAG_BEFORE 148
+#define RCD_TAG_AFTER 152
+#define RCD_EDGE 156
+#define RCD_STAGE 160
+#define RCD_ORIGIN 164
+#define RCD_PHASE 168
+#define RCD_PORT 172
+#define RCD_BANK 176
+#define RCD_OFFSET 180
+#define RCD_KIND 184
+#define RCD_PRIME_PORT 188
+
 #endif
