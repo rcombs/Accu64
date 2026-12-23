@@ -13,6 +13,7 @@ from scope_mailbox import decode as decode_mailbox
 HEADER = struct.Struct(">43I")
 ROW = struct.Struct(">42I")
 SCOUT_ROW = struct.Struct(">41I")
+ORIGIN = struct.Struct(">I")
 CELLS = (
     "NOP", "VERSION", "INTR", "MASK", "NOP/use", "VERSION/use", "INTR/use", "MASK/use",
     "NOP/context", "MASK/independent SW", "MASK/context", "zero/NOP", "zero/MASK", "zero/MASK/use",
@@ -52,34 +53,44 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated MIM1 header")
     h = HEADER.unpack_from(raw)
-    magic, version, stride, complete, expected, flags, elapsed, full = h[:8]
-    if (magic, version) != (0x4d494d31, 1) or stride not in (ROW.size, SCOUT_ROW.size) or full not in (0, 1):
+    magic, version, stride, complete, expected, flags, elapsed, profile = h[:8]
+    legacy = version == 1 and stride in (ROW.size, SCOUT_ROW.size) and profile in (0, 1)
+    guarded = version == 2 and stride == ROW.size and profile == 2
+    if magic != 0x4d494d31 or not (legacy or guarded):
         raise ValueError("Invalid MIM1 layout")
-    schedule = list(ordered(full))
-    if expected != len(schedule) or complete > expected or len(raw) != HEADER.size + complete * stride:
+    schedule = list(ordered(profile))
+    end = HEADER.size + complete * stride
+    if expected != len(schedule) or complete > expected or len(raw) != end + (ORIGIN.size if guarded else 0):
         raise ValueError("Invalid MIM1 visit count")
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["raw_magic"]) != (2458, full, "MIM1"):
+    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["raw_magic"]) != (2458, profile, "MIM1"):
         raise ValueError("Invalid MIM1 mailbox selection")
+    origin = ORIGIN.unpack_from(raw, end)[0] if guarded else None
     keys = ("code", "open_pc", "load_pc", "branch_pc", "sink", "mi_version", "mask_saved", "mask_live",
             "mask_restored", "vi_control", "vi_width", "horizontal", "vertical", "status", "vi_compare")
     gate = [h[i:i + 5] for i in range(23, 43, 5)]
     rows = []
     row_format = ROW if stride == ROW.size else SCOUT_ROW
-    for index, w in enumerate(row_format.iter_unpack(raw[HEADER.size:])):
+    for index, w in enumerate(row_format.iter_unpack(raw[HEADER.size:end])):
         visit, mode, cell, requested, cycles, row_flags = w[:6]
         if (visit, mode, cell, requested) != schedule[index]:
             raise ValueError(f"Unexpected MIM1 visit at row {index}")
         s = w[17:]
         stamp, edge = s[5:11], s[13:15]
+        raw_phase = phase(stamp)
+        actual = raw_phase
+        if guarded and raw_phase is not None:
+            # A 32-bit Count wrap adds two CPU clocks modulo six.
+            actual = (raw_phase + 2 * (stamp[2] < origin) - 2 * (origin % 3)) % 6
         rows.append(dict(visit=visit, mode=mode, cell=cell, requested=requested, cycles=cycles, flags=row_flags,
                          before=w[6:10], after=w[10:14], backing=w[14:16], guards=w[16], close_pc=s[0],
                          prefix=s[4], stamp=stamp, values=s[11:13], edge=edge, beam=s[15:17], itags=s[17:19],
                          dtags=s[21:23], context=s[23], worker_backing=s[24] if len(s) > 24 else None,
-                         actual_phase=phase(stamp),
+                         actual_phase=actual, raw_phase=raw_phase, raw_request=s[3],
                          age=(relative(stamp[2], edge[1]), relative(stamp[2], edge[0])),
                          count=relative(stamp[3], stamp[2])))
     return dict(zip(keys, h[8:23])) | dict(rows=rows, complete=complete, expected=expected, flags=flags,
-                elapsed_count=elapsed, full=full, gate=gate, mailbox=mailbox)
+                elapsed_count=elapsed, full=int(bool(profile)), profile=profile, phase_origin=origin,
+                gate=gate, mailbox=mailbox)
 
 
 def opening(rows):
@@ -120,20 +131,38 @@ def pending_differences(rows):
     return signed
 
 
+def check(data, signed, differences):
+    phases = 6 if data["full"] else 2
+    if data["complete"] != data["expected"] or data["flags"] or data["mask_restored"] != data["mask_saved"]:
+        raise ValueError("MIM1 setup, visits or cleanup failed")
+    if any(r["flags"] or r["actual_phase"] is None for r in data["rows"]):
+        raise ValueError("MIM1 row acquisition failed")
+    if data["profile"] == 2 and any(r["actual_phase"] != r["requested"] for r in data["rows"]):
+        raise ValueError("MIM1 missed a DPC-referenced opening phase")
+    if len(signed) != 4 * phases * len(CONTRASTS) or len(differences) != 2 * phases * len(CELLS):
+        raise ValueError("MIM1 openings do not cover all matched apertures")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", nargs="+", type=Path)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--check", action="store_true", help="require complete visits and matching apertures")
     args = parser.parse_args()
     for path in args.packet:
         data = decode(path.read_bytes())
         signed = compare(data["rows"])
+        differences = pending_differences(data["rows"])
+        if args.check:
+            check(data, signed, differences)
         if args.json:
             print(json.dumps(dict(path=str(path), **data, signed=signed,
-                                  pending_minus_clear=pending_differences(data["rows"]))))
+                                  pending_minus_clear=differences)))
         else:
             print(f"{path}: {data['complete']}/{data['expected']} visits, flags {data['flags']:#x}, "
                   f"{data['elapsed_count'] / 46875:.3f} ms")
+            if data["phase_origin"] is not None:
+                print(f"  DPC Count origin {data['phase_origin']:#010x}")
             for mode, title in enumerate(("VI clear", "VI pending")):
                 print(f"  {title}")
                 for cell, name in enumerate(CELLS):

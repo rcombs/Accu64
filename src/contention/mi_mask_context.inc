@@ -1,8 +1,10 @@
 #include "mi_mask_context_layout.h"
+#include "rdp/rdp_test.h"
 
 enum {
     MIM_ID = 2458, MIM_MAGIC = 0x4d494d31, /* MIM1 */
-    MIM_FULL = 1, MIM_COMPARE = 8, MIM_MODES = 2,
+    MIM_FULL = 1, MIM_GUARDED = 2, MIM_COMPARE = 8, MIM_MODES = 2,
+    MIM_OPEN_BIAS = 2,
     MIM_GUARD = 0x749d6b3e, MIM_SET_VI = 0x80, MIM_CLEAR_VI = 0x40,
 };
 enum { MIM_NONE, MIM_VERSION, MIM_INTR, MIM_MASK };
@@ -61,7 +63,7 @@ struct mim_gate {
 };
 
 struct mim_header {
-    uint32_t magic, version, stride, complete, expected, flags, elapsed, full;
+    uint32_t magic, version, stride, complete, expected, flags, elapsed, profile;
     uint32_t code, open, load, branch, sink;
     uint32_t revision, mask_saved, mask_live, mask_restored;
     uint32_t control, width, horizontal, vertical, status, compare;
@@ -71,6 +73,7 @@ struct mim_header {
 struct mim_packet {
     struct mim_header head;
     struct mim_row rows[MIM_ROWS];
+    uint32_t phase_origin;
 };
 
 #define MIM_LIVE (*(struct mim_live *)ACCU_SCRATCH(cache_pressure_live))
@@ -183,14 +186,36 @@ static unsigned mim_inspect(struct mim_row *r, const struct mim_header *h)
     return flags;
 }
 
-static bool mim_visit(struct mim_row *r, const struct mim_header *h)
+static unsigned mim_open_phase(const struct mim_packet *p, const struct mim_row *r)
+{
+    const struct vcp_live *const s = &r->sample.clock;
+    const unsigned raw = vcp_open_phase(s);
+    if (p->head.profile != MIM_GUARDED)
+        return raw;
+    return accu_count_phase_relative(accu_count_phase_unwrap(raw, s->stamp[2], p->phase_origin),
+                                      p->phase_origin);
+}
+
+static bool mim_visit(struct mim_row *r, const struct mim_packet *p)
 {
     uint32_t *const sink = MIM_SINK;
     for (int i = -4; i < 8; ++i)
         sink[i] = MIM_GUARD;
     data_cache_hit_writeback_invalidate(sink - 4, 48);
+    unsigned requested = r->phase;
+    if (p->head.profile == MIM_GUARDED) {
+        /* The shared gate's Count calculation precedes MIM's warm body
+           by two clocks modulo six. Convert before the leaf warms its
+           resident state, with room for its bounded VI poll before wrap. */
+        uint32_t now;
+        do {
+            now = TICKS_READ();
+        } while (now > UINT32_MAX - 0x200000u);
+        requested = (requested + VCP_PHASES - MIM_OPEN_BIAS + 2 * (p->phase_origin % 3) +
+                     4 * (now < p->phase_origin)) % VCP_PHASES;
+    }
     MIM_LIVE = (struct mim_live){.clock = {
-        .close_address = MIM_ENTRY + VCP_BODY_OPEN + 24, .sink = (uintptr_t)sink, .phase = r->phase,
+        .close_address = MIM_ENTRY + VCP_BODY_OPEN + 24, .sink = (uintptr_t)sink, .phase = requested,
     }};
     r->before = mim_snapshot();
     typedef unsigned (*worker)(struct mim_live *, void *, uintptr_t);
@@ -208,7 +233,9 @@ static bool mim_visit(struct mim_row *r, const struct mim_header *h)
 
     for (int i = -4; i < 8; ++i)
         r->guards += i != 0 && backing[i] != MIM_GUARD;
-    r->flags = mim_inspect(r, h);
+    r->flags = mim_inspect(r, &p->head);
+    if (p->head.profile == MIM_GUARDED && mim_open_phase(p, r) != r->phase)
+        r->flags |= BAD_ANCHOR;
     return true;
 }
 
@@ -228,8 +255,8 @@ static bool mim_collect(struct mim_packet *p, unsigned phases)
                     const unsigned phase = visit ? phases - 1 - j : j;
                     struct mim_row *const r = &p->rows[p->head.complete++];
                     *r = (struct mim_row){.visit = visit, .mode = mode, .cell = cell,
-                        .phase = p->head.full ? phase : vcp_compact_phases[phase]};
-                    const bool ran = mim_visit(r, &p->head);
+                        .phase = p->head.profile ? phase : vcp_compact_phases[phase]};
+                    const bool ran = mim_visit(r, p);
                     p->head.flags |= r->flags;
                     if (!ran)
                         return false;
@@ -257,7 +284,14 @@ static void mim_export(struct accu_result *result)
         accu_exact(result, p->head.flags, 0);
     }
     p->head.elapsed = TICKS_READ() - p->head.elapsed;
-    accu_probe_capture(MIM_ID, p, offsetof(struct mim_packet, rows) + p->head.complete * sizeof(struct mim_row));
+    size_t bytes = offsetof(struct mim_packet, rows) + p->head.complete * sizeof(struct mim_row);
+    if (p->head.profile == MIM_GUARDED) {
+        /* The v2 origin follows the last captured row, including on failure. */
+        const uint32_t origin = p->phase_origin;
+        memcpy((uint8_t *)p + bytes, &origin, sizeof origin);
+        bytes += sizeof origin;
+    }
+    accu_probe_capture(MIM_ID, p, bytes);
 }
 
 struct mim_contrast {
@@ -273,6 +307,14 @@ static const uint8_t mim_bands[MIM_CELLS][2] = {
     {6, 6}, {17, 18}, {17, 18}, {17, 18},
     {5, 5}, {15, 16}, {15, 16}, {6, 6},
     {17, 18}, {18, 19}, {16, 17}, {27, 28},
+};
+
+/* The DPC reference resolves the three CPU clocks in two RCP clocks.
+   Both halves of the six-phase wheel have these calibrated timings. */
+static const uint8_t mim_guarded_cycles[MIM_CELLS][3] = {
+    [MIM_MASK_FREE] = {16, 17, 17},
+    [MIM_SECOND_MASK] = {17, 17, 16},
+    [MIM_PAIR_MASK] = {27, 28, 28},
 };
 
 static const struct mim_contrast mim_contrasts[] = {
@@ -342,11 +384,14 @@ static __attribute__((noinline)) void mim_score(struct accu_result *result, stru
         const struct mim_row *slots[MIM_MODES][VCP_PHASES][MIM_CELLS] = {0};
         for (unsigned i = 0; i < group; ++i) {
             const struct mim_row *const r = &p->rows[start + i];
-            const unsigned phase = vcp_open_phase(&r->sample.clock);
+            const unsigned phase = mim_open_phase(p, r);
             if (slots[r->mode][phase][r->cell])
                 p->head.flags |= BAD_FIT;
             slots[r->mode][phase][r->cell] = r;
-            accu_timing_check(result, r->cycles, mim_bands[r->cell][0], mim_bands[r->cell][1]);
+            const unsigned exact = p->head.profile == MIM_GUARDED ?
+                                   mim_guarded_cycles[r->cell][phase % 3] : 0;
+            accu_timing_check(result, r->cycles, exact ? exact : mim_bands[r->cell][0],
+                                                exact ? exact : mim_bands[r->cell][1]);
         }
 
         for (unsigned mode = 0; mode < MIM_MODES; ++mode)
@@ -378,12 +423,13 @@ static void mim_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    const bool full = accu_test_argument() == MIM_FULL;
-    const unsigned phases = full ? VCP_PHASES : sizeof vcp_compact_phases / sizeof *vcp_compact_phases;
+    const unsigned profile = accu_test_argument();
+    const bool guarded = profile == MIM_GUARDED;
+    const unsigned phases = profile ? VCP_PHASES : sizeof vcp_compact_phases / sizeof *vcp_compact_phases;
     struct mim_packet *p = &MIM_PACKET;
     p->head = (struct mim_header){
-        .magic = MIM_MAGIC, .version = 1, .stride = sizeof(struct mim_row),
-        .expected = PASSES * MIM_MODES * phases * MIM_CELLS, .elapsed = TICKS_READ(), .full = full,
+        .magic = MIM_MAGIC, .version = guarded ? 2 : 1, .stride = sizeof(struct mim_row),
+        .expected = PASSES * MIM_MODES * phases * MIM_CELLS, .elapsed = TICKS_READ(), .profile = profile,
         .code = (uintptr_t)VCP_CODE, .open = MIM_ENTRY + VCP_BODY_OPEN,
         .load = MIM_ENTRY + VCP_BODY_OPEN + 8, .branch = MIM_ENTRY + VCP_BODY_OPEN + 12,
         .sink = PhysicalAddr(MIM_SINK), .revision = *mim_version, .mask_saved = *mask, .compare = MIM_COMPARE,
@@ -398,6 +444,12 @@ static void mim_test(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(mim_cleanup);
     accu_after_cleanup(mim_export);
+    p->phase_origin = 0;
+    if (guarded && (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->phase_origin))) {
+        p->head.flags = BAD_ANCHOR;
+        accu_exact(result, p->head.flags, 0);
+        return;
+    }
     *mask = MIM_SET_VI;
     __asm__ volatile("sync" ::: "memory");
     p->head.mask_live = *mask;
@@ -422,6 +474,9 @@ static void mim_test(struct accu_result *result)
 
 static const struct accu_parameter_range mim_ranges[] = {
     {MIM_FULL, MIM_FULL, 1, "All six CPU issue phases"},
+    {MIM_GUARDED, MIM_GUARDED, 1, "All six DPC-referenced CPU issue phases"},
 };
-static const struct accu_parameters mim_parameters = {.ranges = mim_ranges, .range_count = 1};
+static const struct accu_parameters mim_parameters = {
+    .ranges = mim_ranges, .range_count = sizeof mim_ranges / sizeof *mim_ranges,
+};
 const struct accu_test_meta accu_meta_2458 = {.parameters = &mim_parameters};
