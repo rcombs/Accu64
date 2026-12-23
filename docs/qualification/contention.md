@@ -3427,3 +3427,62 @@ The archived scope ROMs and captured evidence are indexed by the
 unselected ROM SHA-256
 `df4b859dad4bc856e0e7f7238f160693bb6440d6d0ec618e0d0f10fbefc200cf`
 in `Accu64Validation/runs/`.
+
+### RGC1 reciprocal SP DMA and DPC END spacing
+
+[RGC1](../contention.md#reciprocal-sp-dma-and-dpc-end-spacing)
+passed both 1,998-visit core orders on independent original NTSC
+SummerCart64 boots with an Expansion Pak. Each geometry order
+passed 1,020 visits and each CPU SP_STATUS treatment order passed
+1,680. Every matched cell reproduced its local values, CPU access
+clocks, actual release phase and terminal BREAK bracket across
+the two cold orders. VI was stopped, refresh remained enabled
+and the CPU only read Cause during the quiet completion window.
+
+At a one-slot nominal separation, an SP-first visit moved the
+second DPC CURRENT bracket 10–12 slots later than its independent
+control. The reciprocal visit moved the incoming SP head and
+BUSY drain by the same amount. The first client's data bracket
+stayed in its solo window. The second client's displacement was
+8–10 slots at two and three slots of separation, 7–9 at four,
+and 3–5 at eight. At sixteen slots the solo and paired effect
+brackets overlapped. These are nominal RSP instruction slots,
+with the unobserved command sites omitted from the tap sweep.
+The first local BUSY and DPC_END publication brackets stayed
+the same at the short gaps. The brackets leave room for either
+zero or one additional slot in the apparent onset. The terminal
+BREAK brackets intersected for the tapped and untapped core
+visits. That comparison has a seven-Count aperture. Page and
+length change the observed data delay, and the local publication
+sampling leaves the command initiation interval unresolved.
+
+At two slots of separation, moving the DPC list to the
+Expansion Pak device preserved a later CURRENT bracket in the
+SP-first order. The two descriptor directions and lengths
+also changed the observed drain or CURRENT intervals. The CPU
+treatment 163 clocks after the release stamp took 32 clocks
+with both clients and 28 parked. At the 157-clock opening in
+the DPC-first order, the CPU read took 28 clocks in both cases,
+but adding it moved the local SP BUSY drain from (24,26] to
+(16,18] slots and DPC CURRENT from (14,16] to (28,30] slots.
+The CPU probe therefore gets its own treatment and the quiet
+scope supplies the two-command baseline.
+
+The 56-visit compact case passed on a separate cold boot and
+in three warm dispatches taking 50.3–63.1 ms from USB dispatch
+to test end. PSC1 #2433 parameters C and D and the original
+PSR1 parameter 7 passed in the same warm run.
+
+The sealed ares `22f93c391549` and Mupen core `bd458d28da30`
+published all 1,998 core visits and failed the local progress
+score. With SP first at a one-slot separation, their DPC CURRENT
+brackets were (22,23] and (21,22] slots, respectively. Their
+isolated brackets were both (22,23], while the original console
+moved from (15,16] to (26,27].
+
+The scoped ROM SHA-256 is
+`e713313a0eee9c9e4bbb2eab11e3440e9a34b48732f0856ea4f960af02bdb276`.
+The archive under that hash in `Accu64Validation/runs/` retains
+the ROMs, raw packets, reciprocal comparisons and addressed request
+SHA-256
+`7b1ce322733233d538fca5a59ef3793c949ed42d3ee37ecc84bc962b7b9a7910`.

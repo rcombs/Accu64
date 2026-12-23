@@ -1552,6 +1552,8 @@ python3 -B tools/scope_mailbox.py extract mailbox.bin rgc1.bin --rom rgc1.z64
 python3 -B tools/check_rcp_command_spacing.py rgc1.bin
 ```
 
+[Original-console qualification](qualification/contention.md#rgc1-reciprocal-sp-dma-and-dpc-end-spacing)
+
 [Console qualification](qualification/contention.md#psc1-single-cpu-mmio-probes-at-sp-launch)
 
 ## Arbitration history and sustained request controls
