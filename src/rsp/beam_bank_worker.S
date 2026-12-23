@@ -5,7 +5,7 @@
     .set noreorder
     .section .rodata.rsp_beam_bank,"a",@progbits
     .balign 32
-    .globl accu_bbs_worker, accu_bbs_len, accu_bbs_back, accu_bbs_loop, accu_bbs_end
+    .globl accu_bbs_worker, accu_bbs_len, accu_bbs_back, accu_bbs_loop, accu_bbs_load, accu_bbs_end
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -130,6 +130,7 @@ accu_bbs_loop:
     andi    $t0,$v0,1023
     sll     $t0,$t0,2
     addu    $t0,$a1,$t0
+accu_bbs_load:
     lw      $t1,0($t0)
     addiu   $v0,$v0,1
     xor     $t4,$t4,$t1

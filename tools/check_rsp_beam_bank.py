@@ -15,8 +15,10 @@ EDGE = "lo hi vi status mem dram_lo dram_hi ri".split()
 LIVE = "beam_lo beam_hi offer open0 open1 open2 elapsed loads checksum origin length release offer_hi".split()
 RESULT = "visit phase spacing arm flags final_status final_mem final_dram final_len bytes_lo bytes_hi".split()
 ARMS = ("dma-off", "halted-dmem", "halted-imem", "running-imem")
+PLACES = ("same bank", "other bank", "other device")
 FORWARD = [(phase, spacing, arm) for phase in (0, 3) for spacing in range(3) for arm in range(len(ARMS))]
-PLAN = FORWARD + FORWARD[::-1]
+PLACEMENT = [(phase, spacing, place * len(ARMS) + arm) for phase in (0, 3) for spacing in range(3)
+             for place in range(len(PLACES)) for arm in range(2)]
 
 
 def count_delta(later, earlier):
@@ -31,27 +33,43 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (ID, 0, 0):
+        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["parameter"] not in (0, 1):
             raise ValueError("expected the #2840 BBS1 mailbox")
     header_size = 4 * len(HEADER)
     stride = 4 * (2 * len(EDGE) + len(LIVE) + len(RESULT))
     if len(data) < header_size:
         raise ValueError("short BBS1 header")
     header = dict(zip(HEADER, struct.unpack_from(f">{len(HEADER)}I", data), strict=True))
-    if (header["magic"], header["version"], header["stride"], header["line"], header["budget"], header["skip"]) != (
-            0x42425331, 1, stride, 522, 12000, 4088):
+    if (header["magic"], header["stride"], header["line"], header["budget"], header["skip"]) != (
+            0x42425331, stride, 522, 12000, 4088) or header["version"] not in (1, 2):
         raise ValueError("unsupported BBS1 layout or DMA geometry")
-    if header["count"] > len(PLAN) or len(data) != header_size + header["count"] * stride:
+    if mailbox and mailbox["parameter"] != header["version"] - 1:
+        raise ValueError("BBS1 packet differs from the mailbox selection")
+    placement = header["version"] == 2
+    forward = PLACEMENT if placement else FORWARD
+    plan = forward + forward[::-1]
+    end = header_size + header["count"] * stride
+    if header["count"] > len(plan) or len(data) != end + (16 if placement else 0):
         raise ValueError("BBS1 size disagrees with the visit count")
+    if placement:
+        original, bank, device, load_pc = struct.unpack_from(">4I", data, end)
+        if (original, bank, device) != (header["load"], header["load"] + 0x100000, header["load"] - 0x200000):
+            raise ValueError("BBS1 CPU rings do not retain the requested offsets")
+        header["cpu_rings"] = dict(zip(PLACES, (original, bank, device), strict=True))
+        header["load_pc"] = load_pc
     rows = []
     for i in range(header["count"]):
         fields = struct.unpack_from(f">{stride // 4}I", data, header_size + i * stride)
         sample = dict(zip(LIVE + RESULT, fields[2 * len(EDGE):], strict=True))
         sample["before"] = dict(zip(EDGE, fields[:len(EDGE)], strict=True))
         sample["after"] = dict(zip(EDGE, fields[len(EDGE):2 * len(EDGE)], strict=True))
-        if (sample["phase"], sample["spacing"], sample["arm"]) != PLAN[i] or sample["visit"] != i // len(FORWARD):
+        if (sample["phase"], sample["spacing"], sample["arm"]) != plan[i] or sample["visit"] != i // len(forward):
             raise ValueError(f"unexpected BBS1 arm {i}")
-        sample["arm"] = ARMS[sample["arm"]]
+        place, arm = divmod(sample["arm"], len(ARMS))
+        if placement:
+            name = PLACES[place]
+            sample.update(placement=name, cpu=header["cpu_rings"][name])
+        sample["arm"] = ARMS[arm]
         sample["bytes_lo"] = signed(sample["bytes_lo"])
         sample["bytes_hi"] = signed(sample["bytes_hi"])
         if sample["loads"]:
@@ -61,7 +79,7 @@ def decode(data):
         if sample["loads"] and sample["bytes_lo"] >= 0:
             sample["bytes_per_load"] = [sample[key] / sample["loads"] for key in ("bytes_lo", "bytes_hi")]
         rows.append(sample)
-    return {"mailbox": mailbox, "header": header, "rows": rows}
+    return {"mailbox": mailbox, "header": header, "rows": rows, "expected": len(plan)}
 
 
 def main():
@@ -77,12 +95,15 @@ def main():
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
     header, rows = report["header"], report["rows"]
-    print(f"BBS1 {len(rows)}/{len(PLAN)} visits, guest guard flags 0x{header['flags']:x}")
-    print("visit phase extra clocks arm          loads       bytes       bytes/load  guards")
+    print(f"BBS1 {len(rows)}/{report['expected']} visits, guest guard flags 0x{header['flags']:x}")
+    if "cpu_rings" in header:
+        print(f"Load PC 0x{header['load_pc']:08x}")
+    print("visit phase extra clocks arm               CPU       loads       bytes       bytes/load  guards")
     for row in rows:
         ratio = row.get("bytes_per_load")
         bounds = f"{ratio[0]:.2f}–{ratio[1]:.2f}" if ratio else "—"
-        print(f"{row['visit']:>5} {row['phase']:>5} {row['spacing']:>12} {row['arm']:<12} {row['loads']:>5} "
+        print(f"{row['visit']:>5} {row['phase']:>5} {row['spacing']:>12} {row['arm']:<12} "
+              f"0x{row.get('cpu', header['load']):06x} {row['loads']:>5} "
               f"{row['bytes_lo']:>5}–{row['bytes_hi']:<5} {bounds:>15}  0x{row['flags']:x}")
     if args.check:
         mailbox = report["mailbox"]
@@ -90,7 +111,7 @@ def main():
         if mailbox is not None:
             kind, value, lower, upper = mailbox["result"]
             passed = kind == 1 or (kind == 8 and signed(lower) <= signed(value) <= signed(upper))
-        return int(len(rows) != len(PLAN) or header["flags"] != 0 or any(row["flags"] for row in rows) or
+        return int(len(rows) != report["expected"] or header["flags"] != 0 or any(row["flags"] for row in rows) or
                    not passed)
     return 0
 
