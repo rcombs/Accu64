@@ -4642,6 +4642,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swb1.z64 2494 1
 python3 -B tools/check_sp_word_bank_service.py raw.bin --json service.json
 ```
 
+## SWR1 length retirement before local SP DMA publication
+
+ID 2844 uses SWB1's drained primer, source addresses, DMEM destination,
+cached CPU release gate and adjacent IMEM writes at `0x448` and
+`0x44c`. It uses the separated, +8 and +12 Count settings with both
+RI_REFRESH.BANK polarities. VI is stopped after an empty field. The
+release and RI brackets identify the opening within each cohort. Delay
+between SP observations is expressed in RSP instruction slots.
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Split visits sample RD_LEN twice near its transition, then sample BUSY
+or the first destination word twice around its own transition in the
+same transfer. Reciprocal visits move the taps to the other slot parity.
+The adjacent-pair visits interleave one length read with one BUSY or
+destination read and exchange their order. Single-tap visits preserve
+SWB1's read encoding and slot numbering. Untapped and no-offer visits
+provide controls for the fixed slot-64 SP interrupt marker. The CPU
+uses Count and Cause to bracket that marker with interrupts masked.
+All taps stay in distinct RSP registers until after the marker.
+[RSP Programmer's Guide, table 4-1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The full profiles run the finer paired and single-read sweeps. Default
+keeps the split visits, representative adjacent pairs, both marker
+controls and the three independent slot-24 taps. The ROM requires each
+split visit to see RD_LEN retire while its peer still has the old value,
+then to see the peer change. It checks the stable slot-24 witnesses and
+allows one four-Count Cause poll step against the phase-matched untapped
+marker. Each visit retains its
+actual release, projected RI edge, sampled slot PCs, settled registers,
+payload, guards and ACK. The decoder reports a transition as
+`(last old, first new]`, with a clipped endpoint where a visitor only
+covers one side. The slot intervals identify readback order under each
+sampler. Marker shifts and disagreements at matching isolated slots
+show where observer load changes that aperture.
+
+```sh
+# USB: RUN 2844 00000001 (forward) or RUN 2844 00000002 (reverse), then RAW 2844.
+python3 -B tools/scope_mailbox.py select accu64.z64 swr1.z64 2844 1
+python3 -B tools/check_sp_word_relative_retirement.py raw.bin --json retirement.json
+```
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix

@@ -1652,14 +1652,14 @@ ID | Test | Run | Registration
 2486 | rdp.end-ram-vi-compare (CPU clocks) | [`era_scan_default`](../src/rdp/rdp_end_ram_scanout.inc#L285) → [`era_scanout`](../src/rdp/rdp_end_ram_scanout.inc#L182) | [`rdp_idle_pairs.c`](../src/rdp/rdp_idle_pairs.c#L373)
 2487 | rsp.cpu-posted-signal [ppm] | [`test`](../src/rsp/rsp_posted_signal.c#L293) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L347)
 2488 | sp.read-versus-buffered-cpu-store (Count) | [`sp_late_offer`](../src/sp/sp_late_offer.c#L296) | [`sp_late_offer.c`](../src/sp/sp_late_offer.c#L382)
-2489 | rsp.dma-read-bank-eligibility | [`sp_bank_eligibility`](../src/sp/sp_bank_eligibility.c#L290) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L374)
-2490 | rsp.dma-read-cause-grid (Count) | [`sp_word_cause_grid`](../src/sp/sp_word_cause_grid.inc#L218) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L376)
+2489 | rsp.dma-read-bank-eligibility | [`sp_bank_eligibility`](../src/sp/sp_bank_eligibility.c#L290) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L375)
+2490 | rsp.dma-read-cause-grid (Count) | [`sp_word_cause_grid`](../src/sp/sp_word_cause_grid.inc#L218) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L377)
 2491 | rdp.first-command-rewrite-freeze (Count) | [`test`](../src/rdp/rdp_first_command_rewrite.c#L288) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L345)
 2492 | rdp.posted-command-first-read (Count) | [`ordered_read_drain`](../src/rdp/rdp_ordered_read_drain.inc#L144) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L347)
 2493 | ri.bank-phase-through-vi-blank | [`ri_vi_blank`](../src/rdram/ri_vi_blank.c#L159) | [`ri_vi_blank.c`](../src/rdram/ri_vi_blank.c#L245)
-2494 | rsp.dma-read-bank-service (Count) | [`sp_word_bank_service`](../src/sp/sp_word_bank_service.inc#L164) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L378)
-2495 | rsp.dma-address-bank-publication | [`sp_address_bank_publication`](../src/sp/sp_1508_bank_publication.inc#L169) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L380)
-2496 | rsp.dma-address-marker-cause (Count) | [`sp_address_marker_cause_phase`](../src/sp/sp_address_marker_cause_phase.inc#L109) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L382)
+2494 | rsp.dma-read-bank-service (Count) | [`sp_word_bank_service`](../src/sp/sp_word_bank_service.inc#L164) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L379)
+2495 | rsp.dma-address-bank-publication | [`sp_address_bank_publication`](../src/sp/sp_1508_bank_publication.inc#L169) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L381)
+2496 | rsp.dma-address-marker-cause (Count) | [`sp_address_marker_cause_phase`](../src/sp/sp_address_marker_cause_phase.inc#L109) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L383)
 2497 | ri.refresh-read-collision-service | [`ri_collision`](../src/rdram/ri_collision.c#L162) | [`ri_collision.c`](../src/rdram/ri_collision.c#L245)
 2498 | cpu.smc.posted-store-latch | [`code_store_latch`](../src/cpu/code_store_latch.c#L396) | [`code_store_latch.c`](../src/cpu/code_store_latch.c#L471)
 2499 | pi.bulk-status-poll (Count) | [`pbp_test`](../src/pi/pi_bulk_status_poll.inc#L235) | [`pi_staging.c`](../src/pi/pi_staging.c#L561)
@@ -1709,7 +1709,7 @@ ID | Test | Run | Registration
 2538 | sp.dma-register-reply | [`run`](../src/sp/sp_register_reply.c#L403) | [`sp_register_reply.c`](../src/sp/sp_register_reply.c#L468)
 2539 | sp.imem-fetch-alignment (Count) | [`ifg_test`](../src/sp/sp_imem_fetch_alignment.inc#L316) | [`sp_imem_fetch_alignment.inc`](../src/sp/sp_imem_fetch_alignment.inc#L416)
 2540 | sp.fixed-work-register-turn (Count) | [`fwr_test`](../src/sp/sp_fixed_work_register.inc#L311) | [`sp_fixed_work_register.inc`](../src/sp/sp_fixed_work_register.inc#L411)
-2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L223) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L384)
+2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L223) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L385)
 2542 | rsp.imem-mixed-tail (Count) | [`accu_rsp_imem_mixed_timing`](../src/rsp/rsp_imem_mixed.c#L286) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2086)
 2543 | cpu.posted-before-cold-or-resident-successor (CPU clocks) | [`successor_test`](../src/icache/posted_refill_history.c#L753) → [`run`](../src/icache/posted_refill_history.c#L653) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L769)
 
@@ -1843,6 +1843,7 @@ ID | Test | Run | Registration
 2841 | vi.scanout.kill-write-enable | [`kill_write_enable`](../src/vi/vi_kill_we.inc#L173) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L452)
 2842 | cpu.cp0.move-same-destination | [`count_destination`](../src/cpu/count_destination.c#L87) | [`count_destination.c`](../src/cpu/count_destination.c#L136)
 2843 | cpu.dcache-dirty-page-posted-train (Count) | [`dpt_test`](../src/dcache/dcache_dirty_posted_train.inc#L219) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L33)
+2844 | rsp.dma-length-local-retirement | [`sp_word_relative_retirement`](../src/sp/sp_word_relative_retirement.inc#L206) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L387)
 
 ## 3900–3999
 

@@ -366,6 +366,7 @@ const struct accu_test_meta accu_meta_2489 = {.parameters = &parameters};
 
 #include "sp_word_cause_grid.inc"
 #include "sp_word_bank_service.inc"
+#include "sp_word_relative_retirement.inc"
 #include "sp_1508_bank_publication.inc"
 #include "sp_address_marker_cause_phase.inc"
 #include "sp_refresh_packet_drain.inc"
@@ -383,5 +384,7 @@ ACCU_TEST_TABLE(accu_sp_bank_eligibility_tests) = {
       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2496 },
     ACCU_EXPANSION_TEST(SPD_ID, "rsp.dma-refresh-packet-visibility", sp_refresh_packet_drain,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2541),
+    ACCU_EXPANSION_TEST(SWR_ID, "rsp.dma-length-local-retirement", sp_word_relative_retirement,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2844),
     {0},
 };
