@@ -281,3 +281,100 @@ the [64 threshold codes](../vi-replicate.md#reading-and-writing-the-retained-byt
 matched the published examples. Those examples use the middle still
 of each hold, generations 22…25 in `fine`. The direct-write case also
 matched in `controls`.
+
+## Live write deadlines and retained bands
+
+The [format comparison](../vi-output-banks.md#comparing-the-two-pixel-formats)
+and [replicate controls](../vi-replicate.md#rgba32-boundary-comparisons)
+used one original NTSC console with Expansion Pak, direct boot, neutral
+controllers and the standard 4 MiB ROM configuration. These were scoped
+USB runs of the menu options. Each boot passed 2700, then opened and
+closed the sequence with 2707 option `200`. All holds had a matching
+READY, generation, passing row and complete RAW packet for 300 fields.
+The final ROM is the build of `e2714e83` with the displayed revision
+`53cd343`. Rebuilding with that display string reproduced it byte for byte.
+
+| Run | Holds | ROM checks | In-hold stills | Late |
+|---|---:|---:|---:|---:|
+| original | 34 | 1,316,510 | 166 | 2 |
+| matched | 58 | 2,142,550 | 255 | 2 |
+| history | 76 | 2,320,928 | 442 | 2 |
+| replay | 38 | 840,106 | 248 | 6 |
+
+| Run | SHA-256 of ROM |
+|---|---|
+| original | `14aed270f32505c3a4ac20b55a361de405f3fa9785d0f476fea2f9f51ee64512` |
+| matched | `438723988a0bada5635ff022da46081811c223bb388af56b5f559521948eda2f` |
+| history and replay | `f7fbb8ebc943a3c62f1c1c30756359095bbbc161fa91c4b8de2d217f48de4a7b` |
+
+### Timing comparison
+
+* `original` ran both formats for every delay at H start 127. The
+  worker used the fixed lower address. `matched` added the bank
+  selector and dx 64, repeating the four late interior pairs with
+  the updated worker. `history` added dx 32 and the upper-bank dx 256
+  control, repeated selected pairs in reverse order and checked the
+  three-lane and full controls (`a0a`, `a0b`).
+* The [copied worker](../../src/vi/vi_output_write.S) warms its own
+  fixed image before polling. It uses the former delay-loop nop to
+  mask bit 6 from the argument once the poll timeout is dead. Both
+  banks execute the same four address and data stores. From the
+  CURRENT poll through the stop in blank the only data accesses are
+  VI registers. The stack and SDK state stay out of that interval.
+  The worker exports timestamps after the stop and returns for the
+  blank-time map, checks and reseed. Every full TEST_MODE offer
+  replaced exactly the two data slots. All other slots matched the
+  seed. The three-lane control retained the entire seed.
+* The [CSV](../screenshots/vi/commit-splits.csv) lists the 138 sweep
+  holds in those three runs. `arg` is hexadecimal. `lastMin…lastMax`
+  and `fenceMin…fenceMax` bracket the lane 3 timestamp and the CTRL
+  fence in Count relative to CURRENT 162 across all visits. The clock
+  estimates with endpoint uncertainty span +5.74…+6.26 ppm. `new` lists
+  half-open column intervals newly bright on row 63. A blank column
+  estimate means no measurable interior split or an excluded image.
+  The three timing picture pairs are generations 3–4, 21–22 and 41–42
+  in the respective runs.
+* Use the last native 720×240 request completed within five seconds
+  of READY. Exclude an image identical to a previous hold's frame,
+  a wrong bank pattern or a wrong payload color. Nine sweep holds
+  repeated an image from the immediately preceding hold. The other
+  129 gave 99 interior splits including 40 complete pairs. No RAW
+  verdict depends on the timing or optical classification.
+
+### Reproducing the retained bands
+
+All 16 options (`120…126` on 2707 and `130…138` on 2703) matched the
+programmed VI registers and both 9,632-word source snapshots of the
+corresponding experimental controls. The [line-buffer predictor](../vi-line-buffer.md)
+agreed with the stopped data for every group. For `136…138`, the
+reconstructed lower-bank seeds and the immediate and post-display
+maps matched all 64 lower slots at each stage, including the auxiliary
+bytes in partially written groups.
+
+The published boundary images use `matched` generations 3–6 for
+`120…123` and `history` generations 4–8, 10–11 and 13–14 for
+`131…135`, `137…138` and `125…126`. The last timely stills for `130`,
+`136` and `124` in `history` showed the preceding picture. A separate
+capture stopped on a render error during `124` before collecting the
+result. We excluded that interrupted run. The replay acquired each
+pattern twice, with the lane comparisons also in reverse order.
+Generations 4, 6 and 8 supply the three remaining images.
+
+Both guard cases and all three lane cases matched the 64 coarse colors
+from the stopped words using the centers and channel thresholds in
+[measure_vi_band.py](../../tools/measure_vi_band.py). In `130` all 64
+codes also matched using the nearest native sample to each predicted
+pixel center. In `132` that method missed 14 codes per copy. The two
+copies themselves matched closely. Over native rows 33…172, average
+RGB by column and compare columns [149,288) with the same interval
+shifted by 284. The Pearson correlation across RGB samples was 0.9999,
+falling below 0.80 one sample either side. These image measurements
+are descriptive. The ROM checks the full data words.
+
+The independent timing replay ran each setting twice in succession,
+using the second hold of each format. First changed columns in RGBA16
+and RGBA32 were 511 / 511 at `a7a`, 139 / 139 at `a91`, 422 / 423 at
+`a83` and 600 / 600 at `a8b`. These four pairs agree in estimated X.
+At `a82` we excluded generation 28 because its last frame was identical
+to a frame from the preceding hold. These replay measurements are
+separate from the 40 pairs in the table.

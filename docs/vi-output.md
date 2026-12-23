@@ -80,14 +80,21 @@ named scratch and the owning overlay.
 | `00000001`–`0000000f` | Short check with the indicated filter profile |
 | `00000100`–`0000010f` | Capture profile, READY then180 additional fields |
 | `00000110`–`0000011c` on 2703, `0000011d` on 2707 | Set up a known retained band and hold for 300 fields |
+| `00000120`–`00000123` on 2707 | [RGBA32 replicate boundaries](vi-replicate.md#rgba32-boundary-comparisons) after a magenta primer, 300 fields |
+| `00000124`–`00000126` on 2707 | [RGBA32 color primers](vi-replicate.md#choose-the-retained-rgba32-colors) at H start 56 |
+| `00000130`–`00000133` on 2703 | [RGBA16 replicate boundaries](vi-replicate.md#rgba16-boundary-comparisons) after a tagged primer |
+| `00000134`–`00000135` on 2703 | [Solid guard replacements](vi-replicate.md#solid-guard-replacements) following 2702 |
+| `00000136`–`00000138` on 2703 | [Complete and partial writes](vi-replicate.md#which-lanes-commit-the-group) to the stopped buffer |
 | `00000200`–`0000020a` | Horizontal charts and controls, 300 fields |
 | `0000020b`–`0000020d` on 2707 | Both [horizontal margins](vi-output-blanking.md#where-the-capture-clips) together, 300 fields |
 | Selected values from `00000303` through `00000751` | [Window sweeps](vi-output-blanking.md#reproduce-the-window-experiments), 300 fields |
+| `00000a20`–`00000a2f` and `00000a50`–`00000a9f` on 2703 and 2707 | [Live writes in both pixel formats](vi-output-banks.md#comparing-the-two-pixel-formats), 300 fields |
 
 Profile bits are1 gamma,2 gamma dither,4 divot and8 dither filter. All16
 combinations are selectable for each row, including controls where a flag
 may have no visible effect. The low-nibble filter rule applies through `0000010f` only.
-All capture holds require explicit selection. Default and ALL run the
+All capture holds require explicit selection. The listed
+options in `110…138` hold for 300 fields. Default and ALL run the
 short checks.
 
 For example, `RUN 2707 00000101` selects RGBA32/mode3 with gamma. Wait for
@@ -148,8 +155,11 @@ in those checks rather than counted once per source word.
 
 VRB1 (115,072 bytes) retains the VOS1 chart and command lists for the final image and
 appends the diagnostic address and four snapshots, then four bytes of alignment padding. The ROM checks the
-prepared payload, retained lower bank and live data in the upper bank.
-The decoder unpacks the 32 retained words and supports `--source-image`.
+prepared payload and the final data in both banks. The decoder's
+`retained_words` field lists the 32 stopped lower-bank words. On the
+replacement side of a boundary these come from the final scanout.
+`--source-image` exports the 160×60 chart even when VI reads it with
+pitch 320.
 
 VHW2 (2,428 bytes) keeps the first 376 bytes of the header followed immediately by the
 diagnostic address and four snapshots. The ROM compares every chart and
@@ -167,9 +177,13 @@ decode the fields. All sizes include the header and four bank maps.
 | Format | Bytes | Rows | Additional records |
 |---|---:|---|---|
 | VOB1 | 2,428 | 2707, 2703 | Source hashes in witnesses |
-| VOC1 | 165,628 | 2703 | 300 visits, each with eight Count and VI words followed by a 128-word map |
+| VOC1 | 165,628 | 2703, 2707 | 300 visits, each with eight Count and VI words followed by a 128-word map |
 | VOR1 | 242,428 | 2703 | 300 fields × 40 actions, each recording start and end Count, address, data and CURRENT |
 | VOP1 | 177,628 | 2704 | 300 visits, each with 18 timing and state words and room for a 128-word map |
+
+VOC1 witnesses 0…2 give the write mask, requested delay in Count ticks
+and bank offset (0 or 64). The decoder adds the offset to 24 to give
+`target_address`. Each map is taken in blank before reseeding.
 
 VOR1 records zero in place of an omitted read. Use the operation mask
 to distinguish an omitted read from a zero value. VOP1 uses witnesses

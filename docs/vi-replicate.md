@@ -217,12 +217,115 @@ pixel selection. For example, in the 160-pixel 2703 chart, x = 128..159
 shows the start of the row again. The barcode at the top makes the wrap
 visible. At H start 108 the same chart in RGBA32 is outside the trigger.
 
-We crossed H start 127/128 and 63/64 at X increment 256. We also crossed
-512/513 at H start 108 and 56 respectively, using a 320-pixel pitch.
-The band appeared on the lower side of each boundary and disappeared
-on the upper side. At very early H starts the analog picture also shifted
-and changed brightness. The repeated color groups remained identifiable.
-We checked these boundaries only.
+The next four pairs cross the [documented thresholds](#what-was-already-known).
+In each pair, the chart in RAM stays fixed and the retained band
+disappears at the higher setting. The early starts also affect
+brightness and horizontal alignment on the [capture path](vi-output-blanking.md#where-the-capture-clips).
+Use the diagnostic words to distinguish retention from those effects.
+
+## RGBA32 boundary comparisons
+
+On NTSC, highlight **2707**, press **C-up** for Options, choose a
+**Prime** entry below and press **A**. Alternatively send the USB
+command above each picture. Each case sets up its own history. Capture
+the [physical output](vi-output.md#reproducing-the-visual-experiments)
+during the 300 fields after READY. Save `RAW 2707` after the result.
+The PNGs show all 720×240 samples with non-square pixels.
+
+The [fixture](../src/vi/vi_output_bands.inc) first scans three fields
+of repeated `ff00ffe0` words as **RGBA16**, with H [128,736), pitch 160,
+dx 256 and dy 0. It verifies the words in both banks. It then replaces
+the source in RAM with the ordinary 2707 chart and scans it as **RGBA32**
+(`VI_CTRL = 0x3303`). Any surviving word now reads as magenta. Neither
+test mode nor write inhibition is enabled during display.
+
+### Move the window by one dot
+
+| Prime H63 dx256 | Prime H64 dx256 |
+|---|---|
+| `RUN 2707 00000120` | `RUN 2707 00000121` |
+| ![H start 63, two magenta bands](screenshots/vi-replicate/h63.png) | ![H start 64, chart across both bands](screenshots/vi-replicate/h64.png) |
+
+The windows are [63,703) and [64,704). Both use pitch 160 and
+dx = dy = 256. Look at source X = 32…63 and 96…127. At 63 the
+lower bank still holds the primer. At 64 the VI replaces it.
+
+### Increase the X increment by one
+
+| Prime H56 dx512 | Prime H56 dx513 |
+|---|---|
+| `RUN 2707 00000122` | `RUN 2707 00000123` |
+| ![X increment 512, repeated magenta](screenshots/vi-replicate/dx512.png) | ![X increment 513, magenta gone](screenshots/vi-replicate/dx513.png) |
+
+Both use H [56,680), pitch 320 and dy = 128. Each VI row now spans
+two consecutive rows of the same 160×60 chart. At dx = 512, each
+32-pixel magenta run starts at X = 32 modulo 64. At 513 the
+[minimum start for a second fetch](vi-line-buffer.md#horizontal-selection)
+drops from 64 to 32. H start 56 now qualifies.
+
+The ROM checks the **stopped** data below against the primer or RAM.
+Numbers give the first of 32 consecutive words relative to VI_ORIGIN.
+Word 9600 starts the padding after the chart. The last fetch can reach
+that padding even when no padding pixels appear on screen.
+
+| Parameter | Lower bank | Upper bank |
+|---|---:|---:|
+| `120` | Primer | 9440 |
+| `121` | 9600 | 9568 |
+| `122` | Primer | 9280 |
+| `123` | 9568 | 9600 |
+
+### Choose the retained RGBA32 colors
+
+Keep H [56,696), pitch 160 and both increments 256. Change only the
+earlier three-field scan. The menu entries **Magenta H56**, **Cyan
+H56** and **Red-green H56** supply words `ff00ffe0`, `00ffffe0` and
+alternating runs of four `ff0000e0` then four `00ff00e0` respectively.
+Each 32-word sequence appears twice, separated by the live chart.
+The lower bank keeps all 32 words. The upper bank starts at word 9440.
+
+| Magenta | Cyan | Red and green |
+|---|---|---|
+| `RUN 2707 00000124` | `RUN 2707 00000125` | `RUN 2707 00000126` |
+| ![Two magenta bands](screenshots/vi-replicate/magenta.png) | ![Two cyan bands](screenshots/vi-replicate/cyan.png) | ![Alternating red and green stripes in both bands](screenshots/vi-replicate/red-green.png) |
+
+## RGBA16 boundary comparisons
+
+Select **2703** the same way and save `RAW 2703`. These four options
+prime with the **Primed tags** color sequence from `00000114`.
+Both passes use RGBA16 replicate (`VI_CTRL = 0x3302`). When the lower
+bank survives, the 64 tagged halfwords appear at X = 64…127 and repeat
+every 128 pixels.
+
+| Tag H127 dx256 | Tag H128 dx256 |
+|---|---|
+| `RUN 2703 00000130` | `RUN 2703 00000131` |
+| ![Color tags at H start 127](screenshots/vi-replicate/h127.png) | ![Chart at H start 128](screenshots/vi-replicate/h128.png) |
+
+Keep the end at 748, pitch 160 and dx = dy = 256. Moving the start
+from 127 to 128 enables the second fetch. The chart replaces the tags.
+
+| Tag H108 dx512 | Tag H108 dx513 |
+|---|---|
+| `RUN 2703 00000132` | `RUN 2703 00000133` |
+| ![Repeated color tags at 512](screenshots/vi-replicate/rgba16-dx512.png) | ![Both runs gone at 513](screenshots/vi-replicate/rgba16-dx513.png) |
+
+Keep H [108,732), pitch 320 and dy = 128. Increasing dx from 512 to
+513 drops the minimum start from 128 to 64. Both copies of the band
+disappear. At 512 the two copies are 284 native samples apart, as
+expected for 128 source pixels at two dots each. They agree closely
+with each other, but two dots give little room to resolve each color.
+Use the diagnostic readback for exact tags.
+
+These stopped offsets count **32-bit words** from VI_ORIGIN, so the
+chart ends at word 4800 exclusive.
+
+| Parameter | Lower bank | Upper bank |
+|---|---:|---:|
+| `130` | Primer | 4720 |
+| `131` | 4752 | 4784 |
+| `132` | Primer | 4640 |
+| `133` | 4800 | 4768 |
 
 ## Reading and writing the retained bytes
 
@@ -252,7 +355,7 @@ provides these controls through the same menu or USB interface.
 | `RUN 2703 0000011c` | Primed bars with gamma enabled |
 | `RUN 2707 0000011d` | RGBA32 magenta/cyan stripes at H start 63. Export with `RAW 2707` |
 
-For the four pictured cases capture the 300-field hold at 720×240
+For parameters `110…113` and `134…138`, capture the 300-field hold at 720×240
 using limited-range Rec. 601. With NumPy and Pillow installed, run
 `python3 tools/measure_vi_band.py raw.bin still.png`. The script samples
 three columns around each magnified pixel center over rows 33…172 and
@@ -284,7 +387,43 @@ fields in all 15 RGBA16 diagnostic cases. The upper 64 contained the
 first 64 pixels of the last live row after 2703. Writing distinct colors
 into the two halves before launch showed which half survived. At H start
 63 in RGBA32, alternating groups of magenta and cyan in the lower half
-appeared twice, with a live region between them.
+appeared twice, with a live region between them. The
+[solid and striped primers](#choose-the-retained-rgba32-colors) give
+the same bank order without using the port to write the colors.
+
+### Which lanes commit the group?
+
+On **2703**, compare **All lanes**, **Lane masks 0-3** and **Lane
+masks 3-0**. Each option writes a known starting pattern with VI
+stopped, then offers distinct tags in increasing group order. After
+reading the result it starts the ordinary chart at H [108,748).
+Look at the four successive 16-pixel sections of the center band.
+
+| All lanes | Ascending masks | Descending masks |
+|---|---|---|
+| `RUN 2703 00000136` | `RUN 2703 00000137` | `RUN 2703 00000138` |
+| ![New tags across the band](screenshots/vi-replicate/lanes-full.png) | ![Dark left half and new right tags](screenshots/vi-replicate/lanes-ascending.png) | ![New left tags and retained right tags](screenshots/vi-replicate/lanes-descending.png) |
+
+All three write lanes 0 and 1. Mask bit 0 adds lane 2 (`0x50 + g`).
+Bit 1 adds lane 3 (zero). The full case uses mask 3 everywhere.
+The others use masks 0, 1, 2, 3 or 3, 2, 1, 0 in four-group runs.
+
+| Mask | Lanes written | Data words after the offer | Auxiliary byte |
+|---:|---|---|---|
+| 0 | 0, 1 | Old | Old |
+| 1 | 0, 1, 2 | Old | Old |
+| 2 | 0, 1, 3 | New | Last staged lane 2 |
+| 3 | 0, 1, 2, 3 | New | New |
+
+**The right half of the descending case still shows the ascending
+tags.** Each option reconstructs the menu color on the left.
+On the right it seeds red and green for the full case, the full case's
+tags for ascending, and the ascending result for descending. The ROM
+checks the seed, immediate readback and stopped result. Compare addresses
+32…63 of `banks.prepared` between the last two packets. Mask 2 commits
+`0x57` in groups 8…11 going up and `0x53` in groups 4…7 going down.
+In the first case the byte comes from group 7 even though that group's
+own data never committed. The pictures alone cannot show this.
 
 ### Choosing the band without diagnostic writes
 
@@ -306,6 +445,18 @@ window and a Y increment of 256, the retained run began at halfword
 9,504, or row 59 column 64. At X increment 512, pitch 320 and Y increment
 128 it began at 9,472, or row 29 column 192. A model that always copies
 columns 64..127 of the previous image will fail.
+
+## Solid guard replacements
+
+Choose **Green guards** or **Magenta guards** on **2703**. Only the
+first 16 words beyond the preceding 2702 chart change, to `07c107c1`
+or `f83ff83f`. The menu still replaces X = 64…95 with its background
+color. The solid strip at X = 96…127 follows the padding.
+
+| Green guards | Magenta guards |
+|---|---|
+| `RUN 2703 00000134` | `RUN 2703 00000135` |
+| ![Dark menu color then green](screenshots/vi-replicate/green-guards.png) | ![Dark menu color then magenta](screenshots/vi-replicate/magenta-guards.png) |
 
 ## How the preceding scanout changes the stripes
 

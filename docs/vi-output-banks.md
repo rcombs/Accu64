@@ -197,6 +197,133 @@ In the stopped maps, three ordinary controls (a34, a38, a3b) kept
 the dark seed. TEST_MODE with KILL_WE (a48, a4d) retained the new
 words, just as TEST_MODE alone did.
 
+### Comparing the two pixel formats
+
+**The live change tracks source pixels across formats.** At 1,984
+Count ticks the first new bright sample was column 488 in both
+pictures. Open them at native size and compare rows 62 and 63. The
+new portion on row 63 runs from 488 through 603. In RGBA32 it is pink
+because the same store now supplies two `f7bdf7bd` pixels.
+
+| RGBA16, four pixels per group | RGBA32, two pixels per group |
+|---|---|
+| `RUN 2703 00000a2b` | `RUN 2707 00000a2b` |
+| ![White suffix from column 488](screenshots/vi/commit-16-dx256.png) | ![Pink suffix from column 488](screenshots/vi/commit-32-dx256.png) |
+
+Select **2703** or **2707** and a parameter below. All six sweeps
+use TEST_MODE alone (`3382` or `3383`), the same [16 delays](#changing-the-last-active-line)
+and the same stores. For example the low digit `b` selects 1,984.
+Each window spans 608 dots, V is [37,163), dy and offsets are zero.
+Pitch is 160 except at dx 512 where it is 320.
+
+| Parameter | H start | dx | Dots per source pixel | Test address |
+|---|---:|---:|---:|---|
+| `a20…a2f` | 127 | 256 | 4 | 24, lower |
+| `a50…a5f` | 140 | 256 | 4 | 24, lower |
+| `a60…a6f` | 140 | 512 | 2 | 24, lower |
+| `a70…a7f` | 140 | 64 | 16 | 88, upper |
+| `a80…a8f` | 140 | 32 | 32 | 88, upper |
+| `a90…a9f` | 140 | 256 | 4 | 88, upper |
+
+**Compare where both formats show the target.** The lower bank
+covers X = 64…127 in RGBA16 and X = 32…63 and 96…127 in RGBA32
+at dx 256. If a write lands during the gap between the two RGBA32
+runs, the next run lights from the start. Its left edge then tells
+us only that the write was early enough. Likewise, a late write can
+leave the whole line unchanged. The ROM checks the committed group
+in all 300 per-field maps even when the screen shows no change.
+
+| Requested Count | First column, 16 / 32 | Estimated X, 16 / 32 |
+|---:|---:|---:|
+| 1920 | 466 / 470 | 97 / 98 |
+| 1984 | 488 / 488 | 102 / 102 |
+| 2048 | 506 / 506 | 106 / 106 |
+| 2176 | 546 / 546 | 115 / 115 |
+| 2304 | 581 / 581 | 123 / 123 |
+
+These are the interior pairs from the first `a20…a2f` pass. Repeating
+`a2d` gave 546 / 541. A single column is not a fixed deadline.
+At X = 115 the change falls **inside an eight-byte group in both
+formats**. A model that takes one immutable snapshot of the entire
+aligned group for display cannot explain that split.
+
+#### Where the delay occurs
+
+Widening the pixels magnifies any difference. At dx 64 a two-pixel
+difference would span 32 dots, about 35.5 native samples or 123 Count
+ticks. Changing to the upper group keeps both formats on the same
+bank for X = 3…31. With a delay of 1,984 the split moves to column
+529 (X = 24) in both pictures.
+
+| `RUN 2703 00000a7b` | `RUN 2707 00000a7b` |
+|---|---|
+| ![Upper bank changes at 529 in RGBA16](screenshots/vi/commit-16-dx64.png) | ![Upper bank changes at 529 in RGBA32](screenshots/vi/commit-32-dx64.png) |
+
+Now leave the bank, window and delay alone and double the pixel
+width again. Both transitions move 71 samples to the right, to column
+600 (X = 12). That is 64 dots of additional delay. The timestamp
+brackets before lane 3 overlap in all four holds (2,019…2,049 or
+2,019…2,051 Count after the line edge).
+
+| `RUN 2703 00000a8b` | `RUN 2707 00000a8b` |
+|---|---|
+| ![White suffix at 600](screenshots/vi/commit-16-dx32.png) | ![Pink suffix at 600](screenshots/vi/commit-32-dx32.png) |
+
+Use `python3 tools/measure_vi_scanout.py raw.bin still.png` after
+each hold. `newly_bright` gives half-open intervals that crossed
+luma 100 from row 62 to 63. `interior_splits` requires three newly
+bright samples and three preceding dark samples on both rows, away
+from the window opening. Check the bank pattern and the color before
+pairing frames. There is no per-field optical timestamp.
+
+For a first bright column `c`, convert the midpoint between samples to
+the [right-anchored dot coordinates](vi-output-blanking.md#a-model-for-the-visible-interval).
+The X estimate uses the four-pixel offset. The timing comparison
+below uses the column directly, so it is independent of that offset.
+
+```text
+s = 1024 / dx
+t = (c - 0.5 + 123.50) / 1.10935
+X ≈ round((t - H_start) / s - 4)
+B = t - requested_Count * 48681818 / (4 * 46875000)
+```
+
+The [paired sweep](screenshots/vi/commit-splits.csv) gives the following
+range of `B` in dots over the usable interior transitions. A pair counts
+only when both formats have an interior split in the same run at the
+same setting.
+
+| Dots per pixel | B (dots) | Splits | Pairs | Largest difference in X |
+|---:|---:|---:|---:|---:|
+| 2 | 27.39…30.09 | 5 | 1 | 1 |
+| 4 | 32.27…38.99 | 47 | 18 | 1 |
+| 16 | 68.32…80.40 | 27 | 12 | 0 |
+| 32 | 117.53…140.76 | 20 | 9 | 0 |
+
+In these three runs all 21 comparable pairs at the two wider scales
+agreed to the native sample. The [capture record](qualification/vi-output.md#live-write-deadlines-and-retained-bands)
+describes the exclusions and the independent replay.
+
+A compact fit is a fixed term of about 22 dots, then **three source
+pixel times plus up to one pixel of rounding**. Equivalently, advance
+the estimated write time (requested delay in dots plus 22) to the
+next source-pixel boundary on the grid starting at H,
+then add three pixel periods. Allow a few dots of uncertainty in the
+fixed term. It includes the worker, the CURRENT reference and the
+choice of horizontal origin. Even a 500 ppm clock error over 2,560
+Count changes the conversion by only 0.34 dot. The 32 Count spread
+of the store brackets alone spans about 8.3 dots.
+
+This puts the **last opportunity to change a pixel before most of
+the observed delay**. A decision at the very end of the four-pixel
+delay would leave only pixel rounding as scale changed. It cannot
+explain the 64-dot movement above. The two formats agree because the
+decision appears to happen per pixel. That agreement alone would
+not tell us which side of the read the delay is on. TEST_MODE could
+also forward a new write to a previously read group. These captures
+cannot distinguish that path from reading the selected group again,
+or establish ordinary framebuffer fetch timing.
+
 ## Reading frozen banks
 
 **Both banks can supply a repeating picture.** In RGBA32 replicate

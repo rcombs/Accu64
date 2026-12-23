@@ -9,6 +9,7 @@ except ImportError:
 
 if np is not None:
     from tools.measure_vi_band import REFERENCE, symbols
+    from tools.measure_vi_scanout import picture
     from tools.measure_vi_window import analyze, read
 
 SAMPLES = Path(__file__).resolve().parents[1] / "docs/screenshots/vi"
@@ -28,6 +29,30 @@ class ViWindowImages(unittest.TestCase):
         np.testing.assert_array_equal(symbols(SAMPLES / "2703-00.png"), original)
         np.testing.assert_array_equal(original[:32], changed[:32])
         self.assertEqual("".join(map(str, changed[32:])), "41270033665570701111222244447365")
+
+    def test_solid_guards_and_partial_writes(self):
+        for color, code in [("green", 2), ("magenta", 5)]:
+            actual = symbols(REFERENCE / (color + "-guards.png"))
+            self.assertEqual(actual.tolist(), [0] * 32 + [code] * 32)
+        up = symbols(REFERENCE / "lanes-ascending.png")
+        down = symbols(REFERENCE / "lanes-descending.png")
+        self.assertEqual(up[:32].tolist(), [0] * 32)
+        self.assertTrue(down[:32].any())
+        np.testing.assert_array_equal(up[32:], down[32:])
+        self.assertFalse(np.array_equal(up[32:], symbols(REFERENCE / "lanes-full.png")[32:]))
+
+    def test_live_commit_pair(self):
+        for arg, start, dx, column, x in [
+            (0xA2B, 127, 256, 488, 102),
+            (0xA7B, 140, 64, 529, 24),
+            (0xA8B, 140, 32, 600, 12),
+        ]:
+            packet = dict(format="VOC1", parameter=arg, height=63, delay=1984,
+                          programmed=[0] * 9 + [start << 16, 0, 0, dx])
+            for bpp in (16, 32):
+                frame = read(SAMPLES / f"commit-{bpp}-dx{dx}.png")
+                split, = picture(frame, packet)["interior_splits"]
+                self.assertEqual((split["column"], split["source_x"]), (column, x))
 
     def test_gray_endpoints_and_tag(self):
         window = {"start": 200, "end": 600, "dx": 1024, "offset": 0, "tag": 73, "pattern": 0}
