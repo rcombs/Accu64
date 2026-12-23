@@ -2513,6 +2513,35 @@ python3 -B tools/check_dcache_index_page.py iwp1.bin
 
 [Original-console qualification](qualification/cache-writeback.md#iwp1-indexed-writeback-startup-and-row-turn)
 
+#### Indexed writeback startup and saturation
+
+`RUN 33 00000002` selects IWK1. It keeps the IWP1 same-page
+placement at physical `0x1ba680`, the 16-iteration CACHE loop at
+`0x801a6230`, and the ordered load at `0x801a6260`. The dirty
+prefix covers 4, 5, 6, 7, 8, 12 or 16 lines. The five- and
+eight-line trailing controls move the cached stores to the final
+indices before the sampler warms and primes the same page.
+
+Every trial includes the original refresh and VI preparation,
+one of the six Count phases, and a separate issue and dependent-read
+measurement in CPU clocks. The decoder subtracts each matched clean
+train. It compares successive prefixes and makes a separate
+trailing-minus-leading comparison at five and eight lines. The
+ROM scores the absolute clean spans and both signed costs per
+calibrated phase. The ordered suffix includes the load and its
+Count scaffold. A change in the issue span measures a cost within
+the bracketed train, with the individual grant times still unresolved.
+[VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Index Writeback Invalidate](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 iwk1.z64 33 2
+python3 -B tools/scope_mailbox.py extract mailbox.bin iwk1.bin --rom iwk1.z64
+python3 -B tools/check_dcache_index_page.py --check iwk1.bin
+```
+
+[Original-console qualification](qualification/cache-writeback.md#iwk1-indexed-writeback-startup-and-saturation)
+
 #### Direct-boot refresh window and visible refill edge
 
 `RUN 1456` and the controller’s ordinary rerun retain the IRF1
