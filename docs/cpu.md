@@ -3771,6 +3771,51 @@ python3 -B tools/check_posted_double_refill.py victim-turn.bin --check
 
 [Original-console qualification](qualification/cpu.md#pdf1-victim-row-and-final-fetch)
 
+#### Posted-pair distance to the first fetch
+
+PDF1 arguments 8 and 9 move two adjacent uncached SWs earlier in a
+fixed, warmed instruction path. Each distance has an identical
+all-NOP control. The redirect and its delay slot are the two hot
+instructions at distance 2. Distance 5 reproduces the original
+spacing, and distance 66 supplies the long-spacing control.
+The entry remains at byte 24, the cached SW at byte 28, and the
+follower and final destination retain their original PCs and
+Count observations.
+
+The hit sweep uses distances 2, 3, 5, 9, 13, 17, 21, 25, 33 and
+66 with a warm destination. At distances 2, 5 and 66 the early
+BANK opening also uses the original dirty stack allocation and
+cold destination. Both sweeps cross the warm pair, cold entry
+with warm follower, and two cold lines. They visit all six
+CPU/RCP phases in forward and reverse order. Argument 9 starts
+with the reverse order.
+
+The shared DPC sampler acquires the phase origin before fixture
+setup. The worker brackets the rising RI BANK edge after cache
+warming and uses the existing row primers and BANK-relative gate.
+An MFC0 Count at the first instruction gives a two-value interval
+in CPU clocks relative to the opening triplet. The triplets give
+the exact whole-path CPU-clock span. The follower delay-slot stamp
+separately brackets the later part of the path. These observations
+locate timing at the CPU checkpoints. They leave internal write
+retirement and memory grant timing unresolved.
+
+The version 5 packet retains the 144-byte header and 152-byte
+rows, with distance in each row's final word. It appends one
+big-endian first-entry Count word per captured row in visit order.
+The full packet has 1,656 rows and is 258,480 bytes. Profiles 0–7
+keep their existing packet format.
+[VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.3, I-cache refill](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 distance.z64 2519 8
+python3 -B tools/check_posted_double_refill.py raw.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#pdf1-posted-pair-distance-to-the-first-fetch)
+
 ## COP1 signed-zero store use
 
 Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
