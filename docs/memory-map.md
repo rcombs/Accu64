@@ -754,6 +754,57 @@ python3 -B tools/check_sp_absent_mix.py capture.bin --check
 
 [Console and emulator qualification](qualification/memory-map.md#sp-local-store-and-load-order)
 
+### MI repeat commands and active memory transfers
+
+MIC1 (#2679) is the installed-map companion to SAM1 (#1494 parameter
+9). It uses the same direct-console packet workflow and a separate
+overlay. The compact Default case visits the register sham and repeat
+counts 15 and 127 with the SP dry and live. The ROM checks the terminal
+cursor and SP payload, the latch, the full guarded fill region, RI
+alignment, and IRQ delivery and acknowledgement. The signed timing
+comparisons are scope observations.
+
+| RUN parameter | Visit |
+| --- | --- |
+| `0` | Compact Default coverage |
+| `1` | One CPU command versus SP completion, with independent MI readback visits |
+| `2` | 128-byte PI DMA and mapped RDP NOP/FullSync controls |
+| `3` | Fixed consuming-store slot with earlier MODE writes, setup-only and ordinary stores, and independent tail-word reads |
+| `4` | MI latch calibration after the observation window |
+| `5` | Eight fixed command slots with the guarded sink after completion |
+| `80`–`85` | Corresponding cohorts in reciprocal order |
+
+The assembly runs at a fixed cached address in the probe scratch arena.
+It warms every line before matching an RI bank edge, takes no stack
+or data accesses within the primary aperture, and holds the raw Cause
+brackets in registers until the guarded sink. The RSP worker observes
+DMA_BUSY locally and marks completion with BREAK and raw SP IP2. VI
+scanout is stopped and the other MI inputs are masked. Separate visits
+bracket the dependent MI_MODE readback, which can itself change the
+measured window. The Count marks around the instruction delimit CPU
+issue. A positive latch read supplies a later observation of MI state.
+SP, PI, and DP completion have separate witnesses. See the VR4300
+manual on [store posting](https://hack64.net/docs/VR43XX.pdf#page=120)
+and [CP0 Count](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+The command controls use no write, a zero-action MI_MASK write, a
+same-count inert MI_MODE write, or an unchanged VI_WIDTH write. The
+repeat command supplies count fields 0, 7, 15, 63 and 127, starting
+from the same primed count. The fixture consumes any remaining repeat with an aligned RDRAM
+doubleword store to a guarded region after the endpoint. The consumer
+visits instead use a separate guarded doubleword at the selected
+Count gate. The packet keeps the actual changed bytes, the final
+latch and physical addresses. The separate consuming-read visits
+bracket a CPU read of the last affected word. These reads can contend
+with the requester, so their IRQ brackets remain separate from the
+register-only visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mic1.z64 2679 1
+python3 -B tools/check_sp_mi_command.py raw.bin --check
+python3 -B tools/check_sp_mi_command.py raw.bin --json
+```
+
 ### SP word returns at six cached-issuer phases
 
 Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
