@@ -5551,6 +5551,63 @@ to a compact dispatch already over 200 ms.
 The ROMs, raw packets, and reference captures are archived under
 `Accu64Validation/runs/a116a5a10ed9f0eb0abefc42a57a40c9dacfbfd2df2425fbdf27db3041190861/`.
 
+## IPR1 posted words before a row primer
+
+The #33 quiet profile `0x07` passed 1,080 visits on each of two
+independent NTSC N64 direct boots. The near-refresh profile `0x08`
+passed 216 visits on each of two more boots. Each scope ran at all
+six launch phases, with independent A and B witnesses and both
+visit orders. A warm session passed compact Default in 388.575 ms,
+all 1,296 IVW1 visits and both IPR1 profiles.
+[Fixture and decoder](../cpu.md#posted-words-before-a-row-primer)
+
+`accu_index_primer_test` acquires the shared DPC Count origin with
+scanout stopped. `ipr_image` observes a rising RI BANK bracket, opens
+the remote and local reset rows and then gates its opening triplet
+against that origin. The register-only lead sets the first store
+slot phase. `ipr_inspect` verifies the realized phase, BANK and Count
+brackets, reset words and final backing data. Compact #33 uses its
+ordinary prefix and refresh-window guard. The warm IVW1 holdout
+keeps its VI compare reference and exact indexed-writeback checks.
+
+These quiet observations are extra CPU clocks over the matched
+register-only primer control.
+
+| Store placement | One store at gap 0 / 16 / 256 | Four stores at gap 0 / 16 / 256 | A witness | B witness |
+| --- | --- | --- | ---: | ---: |
+| Same bank, different row | 54–55 / 43–44 / 43–44 | 101–102 / 85–86 / 43–44 | 43–44 | 35–36 |
+| Same row | 51–52 / 35–36 / 32–33 | 98–99 / 82–83 / 32–33 | 35–36 | 35–36 |
+| Other bank | 59–60 / 43–44 / 40–41 | 105–106 / 89–90 / 40–41 | 35–36 | 35–36 |
+
+The same-bank witness difference was exactly +8 CPU clocks at the
+common witness residue. A stayed fast in the matched register-only
+control. At zero gap the four-store read added 101–102 CPU clocks to
+the bracket and left B fast. At 16 slots its direct
+bracket was 88–89 clocks and at 256 slots it was 46–47. This covers
+both a read that still waits for prior traffic and the drained row
+turn.
+
+The near-refresh profile starts from the same rising BANK anchor and
+places a single store adjacent to the primer around the projected next
+opportunity. It includes zero-store controls. Both cold boots observed
+the following BANK polarity and the same settled A and B witness
+costs as in the quiet same-bank case.
+
+| Gate after first BANK bracket (Count) | Zero-store primer excess (CPU clocks) | One-store primer excess (CPU clocks) |
+| --- | ---: | ---: |
+| 2796 | 40–121 | 118–136 |
+| 2810 | 74–103 | 90–117 |
+| 2824 | 48–74 | 66–89 |
+
+The near-edge samples expose additional CPU wait and retain B as the
+fast row. The projected opportunity and the overlapping zero-store
+delays leave the individual store grant time unresolved. A compulsory
+ordering rule and transit timing remain possible explanations for the
+earlier IVW1 emulator trace.
+
+The scoped ROMs, raw packets and matched groups are archived at
+`Accu64Validation/runs/posted-words-before-row-primer-cceed137/`.
+
 ## UTP1 uncached read after a posted store train
 
 [UTP1 (#2512)](../cpu.md#uncached-read-after-a-posted-store-train) passed
