@@ -2528,6 +2528,39 @@ loads at 854 with valid beam and data witnesses. The NTSC lower endpoint
 includes that envelope with the existing four-load padding; the PAL bounds
 retain their separately measured reference.
 
+### Blank-beam DMA bank and CPU read spacing
+
+Run #2840 on an NTSC Expansion Pak console for the BBS1 scope. It
+uses #855's source, 64 incoming 4 KiB rows with a 4,088-byte skip,
+uncached CPU ring and 12,000-Count window. The four arms compare
+DMA off, halted DMEM, halted IMEM and running IMEM. Each arm uses
+zero, one and two extra independent clocks on the CPU loop's back
+edge. The cached load instruction and CPU data addresses stay fixed
+through the sweep, which runs in both traversal orders.
+
+The installed worker brackets the VI_CURRENT transition from 520 to
+522, timestamps the SP offer and records the actual CPU opening.
+The guarded DPC origin sets the reference for two opening residues
+three CPU clocks apart. A Count triplet checks each realized opening.
+Before and after the loop, two DRAM cursor reads bracket SP_MEM_ADDR
+and the packet retains both RI words. The guest checks the phase,
+window, checksum, cursor movement, drained descriptor and every local
+memory word in both banks. The ROM compares DMA bytes per completed CPU
+load using the outward-rounded cursor bounds. Within an opening phase,
+every DMA sample must pair with its control at equal RI endpoints and
+overlapping VI-relative opening brackets. One and two extra clocks
+must each add 64–192 bytes per load over zero extra clocks. The change
+from one to two extra clocks, the halted bank contrast and the running
+versus halted IMEM contrast must each stay within ±16 bytes per load.
+The timing verdict reports the largest miss independently of the guards.
+[VR4300 independent operations, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbs1.z64 2840
+python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json bbs1.json
+```
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
