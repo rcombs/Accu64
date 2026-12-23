@@ -293,6 +293,56 @@ V 37–39, dx 320 and span 640, groups 12–15 began at 3296 instead of
 settings leave 25 dots after the last trigger. The late bank change
 alone cannot explain all neighbor failures.
 
+### Stopped-map scope
+
+`RUN 2717 00000002` runs the 639, 640, 641, 642, 643, and 651
+spans at dx 672 in both directions. A separate empty-V arm uses
+the same 651-dot H window. Each visit seeds both banks in the
+stopped diagnostic port and verifies that seed before enabling
+scanout. The 4 KiB source offset gives the preceding row padding
+at the original aligned VI_ORIGIN. The source words are individually
+tagged, and each visit checks that the VI leaves them unchanged.
+
+The relocated sampler warms its instructions and its fixed sample
+lines before polling CURRENT. It bounds CURRENT edges from
+the last negative and first positive reads. The 160 bracket
+anchors a register-only wait of 10,000 Count ticks through
+the active line. No CPU load train or MMIO poll runs during
+that wait. The early and late edges bound the VI-to-CPU clock
+ratio within 500 ppm of nominal. The sampler stops the VI at
+CURRENT 500 in the same field, with refresh enabled at both
+endpoints. The scope verifies the programmed VI state and
+restores the inherited test address and both banks.
+[VR4300 User's Manual §6.3.3, Count](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+
+The ROM checks all 32 groups in each map, including both data words,
+their auxiliary bits, and the zero commit lane. The empty and
+comfortably timed arms have exact maps. The 639-dot arm grades
+the older lower-bank center as the witness that candidate 53
+never qualified. The 640–643 arms grade the last three lower
+center groups as the candidate 53 witness and score the other
+rows. The two preceding-row runs and the first lower center
+group retain each half's placement as an observation. The
+preceding-row halves must come from the seed, the previous fetch
+for their bank, or the candidate 53 preceding row. The first
+center group accepts its own data or a displaced beat from that
+last preceding row. This keeps a missing transfer, an upper-bank
+transfer, and a split transfer distinguishable.
+
+The initial short sweep captured a different 642-dot outcome
+from the historical cut. The lower preceding-row groups began
+at 416, 424, 440 and 376 in both orders. In the forward visit
+the two words at 440 and 444 also occupied lower center group 0.
+The remaining three lower center groups kept candidate 53.
+The adjacent 641 and 643 controls had overlapping VI edge
+brackets and the same refresh BANK in the forward pass.
+The endpoint samples leave the within-line refresh phase open.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-late-neighbor.z64 2717 2
+python3 -B tools/check_vi_late_neighbor.py --check mailbox.bin
+```
+
 ## Estimating the bandwidth limit
 
 For regular crossings without skips, the mean spacing in RCP cycles is
