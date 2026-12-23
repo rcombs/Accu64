@@ -104,6 +104,24 @@ masked Cause and sticky Flag, so overwriting the complete FCSR or leaving a
 stale Cause cannot pass. Encodings follow the VR4300 legacy NaN convention;
 host language NaN names and floating-point transformations are not used.
 
+## FCSR history: 1822–1823
+
+Each precision has 400 arms. Exact ADD, SQRT, ABS, NEG, MOV and word-to-float
+conversion run after each of the 32 masked Cause combinations, with
+independently seeded sticky Flags and complementary enables. Computation
+must clear the prior Cause and retain Flags; MOV must retain both. Rounding
+mode, condition, FS and unrelated enables must also survive.
+
+Sixteen additional sequences per precision execute masked divide-by-zero,
+MOV and exact ADD in one guest. CFC1 snapshots after each operation require
+DZ Cause/Flag after DIV, unchanged state after MOV, then cleared Cause with
+the same sticky Flags after ADD. No FCSR reset separates those observations.
+The shared integer/FPU pipeline synchronization follows UM §7.6.
+Direct/delay-slot MOV variants check the same result. Registers, intermediate
+FCSR snapshots, final payloads, normal completion and fixture restoration
+are scored in the ROM. See VR4300 UM §7.4 and chapter 8.
+
+
 ## Original-console scope receipts
 
 ### Original-console scope: cop1-long-limits
@@ -180,4 +198,22 @@ isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
 Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
 the exact ROM and source provenance are retained under receipt
 `cop1-nonfinite-a2c8e640f64a`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.
+
+### Original-console scope: cop1-fcsr-history
+
+Unselected ROM SHA-256 `85b94167d06c825f6e8d949cfe6b7775a271fbd2a6b955c4f30a54d78dfcaac7`; implementation `8770cd58bb5d2c96b95a3155fdd2803c561e3617`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1822 | 5402 | 37.218 | 57.496–63.216 |
+| 1823 | 5402 | 37.236 | 63.020–63.595 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`cop1-fcsr-history-85b94167d06c`. These are scoped results; the merge queue performs the
 rebased full cold Default and same-boot warm ALL qualification.

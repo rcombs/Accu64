@@ -364,6 +364,7 @@ ASID/PTE-base fields where the case specifies them.
 | 1816–1817 | Double-to-single high/low range neighbors, rounding-dependent overflow/underflow, exact endpoints and enabled IX/OF/UF traps. |
 | 1818–1819 | Nonfinite ADD/SUB/MUL/DIV results and NaN/subnormal exception priority in both operand orders, including signed infinity/zero controls. |
 | 1820–1821 | ABS/NEG/SQRT and S↔D conversions of signed zero, infinities, NaNs and subnormals versus MOV bit/FCSR preservation. |
+| 1822–1823 | All masked FCSR Cause combinations with sticky Flags and complementary enables; intermediate DIV→MOV→ADD state without resetting FCSR. |
 
 Exception arms verify the faulting instruction and preserved destination,
 in addition to the FCSR flags, causes and enables. NaN expectations use raw
