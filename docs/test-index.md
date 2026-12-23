@@ -1343,6 +1343,12 @@ ID | Test | Run | Registration
 1822 | cop1.fcsr.single-history | [`single`](../src/cop1/cop1_fcsr_history.c#L88) → [`test`](../src/cop1/cop1_fcsr_history.c#L56) | [`cop1_fcsr_history.c`](../src/cop1/cop1_fcsr_history.c#L97)
 1823 | cop1.fcsr.double-history | [`dbl`](../src/cop1/cop1_fcsr_history.c#L89) → [`test`](../src/cop1/cop1_fcsr_history.c#L56) | [`cop1_fcsr_history.c`](../src/cop1/cop1_fcsr_history.c#L98)
 1824 | cop1.extrema.exact-product-cancellation | [`test`](../src/cop1/cop1_finite_extrema.c#L9) | [`cop1_finite_extrema.c`](../src/cop1/cop1_finite_extrema.c#L49)
+1825 | cop1.traps.single-arithmetic-enables | [`single`](../src/cop1/cop1_arithmetic_traps.c#L64) → [`test`](../src/cop1/cop1_arithmetic_traps.c#L20) | [`cop1_arithmetic_traps.c`](../src/cop1/cop1_arithmetic_traps.c#L73)
+1826 | cop1.traps.double-arithmetic-enables | [`dbl`](../src/cop1/cop1_arithmetic_traps.c#L65) → [`test`](../src/cop1/cop1_arithmetic_traps.c#L20) | [`cop1_arithmetic_traps.c`](../src/cop1/cop1_arithmetic_traps.c#L75)
+1827 | cop1.traps.word-from-single | [`word_s`](../src/cop1/cop1_word_boundaries.c#L49) → [`test`](../src/cop1/cop1_word_boundaries.c#L18) | [`cop1_word_boundaries.c`](../src/cop1/cop1_word_boundaries.c#L100)
+1828 | cop1.traps.word-from-double | [`word_d`](../src/cop1/cop1_word_boundaries.c#L50) → [`test`](../src/cop1/cop1_word_boundaries.c#L18) | [`cop1_word_boundaries.c`](../src/cop1/cop1_word_boundaries.c#L101)
+1829 | cop1.traps.single-from-word | [`single_w`](../src/cop1/cop1_word_boundaries.c#L51) → [`test`](../src/cop1/cop1_word_boundaries.c#L18) | [`cop1_word_boundaries.c`](../src/cop1/cop1_word_boundaries.c#L102)
+1830 | cop1.traps.tiny-input-to-integer | [`tiny_integer`](../src/cop1/cop1_word_boundaries.c#L56) | [`cop1_word_boundaries.c`](../src/cop1/cop1_word_boundaries.c#L103)
 
 ## 1900–1999
 
