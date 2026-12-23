@@ -2,6 +2,58 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../boot.md)
 
+## CPU/VI offset and suite start
+
+[Reading the four rows](../boot.md#boot-time-and-cpuvi-drift) ·
+[Calculation and interval assumptions](../vi-fetch-timing.md#reading-the-clock-rows)
+
+We tested the changes in `b65ac272` on main `07b1c51f`, with RDK
+`db6698d2`, the default configuration and no batch exclusions. The
+original NTSC console had an Expansion Pak, direct SummerCart64 boot,
+four neutral controllers and an isolated 4 Kbit EEPROM seed. The tested
+ROM was built before committing the rows and displayed `b9c22f2`.
+Subsequent builds changed only documentation and the displayed revision.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Tested | `03fcf8981aa26fd5e28c6a3afd14048eadcadf2754bab9f83598b48a870dca4e` |
+| Main reference | `0ea781da960302d746e63fe36cd0d355f895ca39ff643470c02aa8af76f6991a` |
+
+The two batches ran on the same boot after 5.026 seconds without power.
+#175 is in milliseconds since IPL3 reset Count. The other columns show
+signed ppm with lower and upper endpoints.
+
+| Batch | #175 | #174 boot | #19 early | #3999 late | Late minus early |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold Default | 5,996 | +2.832 [−11.278, +16.943] | +7.411 [+3.673, +11.149] | +6.499 [+3.126, +9.873] | −0.912 [−8.023, +6.200] |
+| Warm ALL | 162,874 | +2.832 [−11.278, +16.943] | +6.773 [+3.308, +10.237] | +6.499 [+2.396, +10.602] | −0.274 [−7.841, +7.294] |
+
+The warm timestamp advanced by 156.878 seconds across a Count
+wrap. The boot reading stayed identical. Both drift intervals include zero.
+The intervals cannot resolve a thermal trend on this run. We did not
+measure board or room temperature.
+
+Both reports contained 1,685 results. All 1,681 inherited outcomes
+matched main by ID in both batches. The four added rows reported
+observations. The existing #1353–1355 boot checks and #1572
+progressive-field check passed.
+
+Two separate boots after about 5.03 seconds off exercised individual
+commands. One ran #175, #174, #19, #3999, #1353, #1354 and #174.
+The other ran #3999, #19, #174, #175, #1354 and #1353. On both,
+the host reproduced #174 from the two startup packets and both live
+rows from all 1,969 transitions in each VCR1 packet. The two #174
+results within the first boot were identical. The two live rows took
+143.609–154.222 ms each from issuing USB `RUN` through test completion,
+including dispatch, setup, measurement, restoration and grading.
+#174 and #175 took 18.407–23.147 ms each and needed no new boot wait.
+
+The offset measurements require NTSC. #175 is independent of VI mode.
+#174 reads saved state. Each live row limits
+acquisition to 46 ms and polling to 2²³ Count ticks, restores the saved
+VI configuration on exit and checks the register readback. CPU interrupt
+state is restored by the test guard.
+
 ## Short startup VI cadence and optional full trace
 
 With the final 910-row ROM, the default batch recorded eight VI callbacks
