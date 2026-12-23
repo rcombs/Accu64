@@ -1173,6 +1173,46 @@ python3 -B tools/check_rcp_mixed_posting.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#mpt1-mixed-rcp-register-posting)
 
+#### MI and VI posted writes in the same window
+
+Parameters 2 and 3 extend #2468 in reciprocal orders at all six
+CPU phases. They hold the MPT1 sampler, warm 16-slot window,
+right-aligned last SW, and ordered read PCs fixed. MI_INTR_MASK
+receives zero action bits and VI_WIDTH receives 320, its current
+value. The MI pending state and mask stay fixed through each
+ordered-read visit. H_START stays closed and the RI edge brackets
+qualify issue, read, and through-read comparisons.
+
+Each of the 4-, 5-, 8- and 16-store groups has homogeneous, blocked,
+and alternating schedules. For the 8- and 16-store mixed groups
+the two targets have equal counts. The 5-store permutations all
+use two VI and three MI stores. Both read destinations get their
+own read-only control. CPU admission stalls can move between the
+issue and readback brackets even when total time agrees.
+[VR4300 User’s Manual §§4.9 and 9.3](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+Independent Cause visits compare a zero-action final mask store
+with a real SP mask enable. The SP interrupt is already pending
+on both arms and CPU interrupts remain masked. The observer uses
+one CP0 Cause read without a preceding ordered MMIO read and
+samples the original read slot or a later fixed offset. The ROM
+verifies the final mask and IP2, restores the original SP pending
+bit and MI mask, and exports the sampled Cause separately from
+the ordered readback. Samples bracket CPU-visible delivery.
+[VR4300 User’s Manual §6.3.6](https://hack64.net/docs/VR43XX.pdf#page=171)
+
+Parameter 1 retains the original MPT1 matrix. Default adds the
+8-store crossover and a focused Cause control to the original
+two-phase checks. The decoder retains both read endpoints and
+directional contrasts.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 miv.z64 2468 2
+python3 -B tools/check_rcp_mixed_posting.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[MI/VI console qualification](qualification/timing-state.md#mi-and-vi-posted-writes)
+
 ### Posted VI words before a demand I-cache refill
 
 **#2469 VIF1** pairs a warm and cold fall-through at `0x801a62a0`
