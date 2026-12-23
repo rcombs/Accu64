@@ -4718,6 +4718,48 @@ python3 tools/scope_mailbox.py select accu64.z64 rlj1.z64 2444 0
 python3 tools/check_resident_lw_jump.py --check --rows cold-a/mailbox.bin
 ```
 
+### Resident loads before branches and register transfers
+
+RLT1 (#2848) reuses the RLJ1 scratch code and operand reservations.
+It moves the load between two slots before a fixed consumer at
+`0x801a6288`. A NOP fills the other slot. The no-load control keeps
+both slots and the same consumer. The copied worker fills its
+instruction lines and reads both operand lines before the shared
+Count gate. It verifies the cached tags for those lines. The
+entry guard supplies the DPC phase origin. The test stops VI
+after an empty field and keeps refresh enabled.
+
+The conditional arms use BEQZ and BNEZ, taken and untaken.
+The tested delay slot holds a NOP. Both paths reach the same
+closing Count triplet through a second branch, whose delay
+slot records the path marker. The loaded value and the comparison
+register are distinct in the independent arms. The dependent
+arms seed the load destination with the opposite condition so
+that using the stale value would take the wrong path.
+
+The straight-line controls compare LW to ADDU or MTC0 TagLo
+and LD to MTHI or MTLO, with matched independent and dependent
+sources. The independent cases also cover LW to MFHI, LD to LW,
+and LW to LD. The load pairs use separate warm addresses in
+the two operand lines. The ROM checks the full-width result,
+HI and LO, the TagLo readback and the branch or linear marker.
+The sampler restores HI, LO, TagLo, and TagHi and verifies their
+readback outside the interval. The measured TagLo write changes
+the staging register after cache preparation finishes.
+[VR4300 User's Manual, §§4.2–4.3, Chapter 16 and Table 19-1](https://hack64.net/docs/VR43XX.pdf#page=94)
+
+Default runs the complete matrix at all three CPU/RCP residues
+and both Count halves. Parameter 1 reverses the entire visit
+order. RLT1 retains six Count samples and the input, path
+and restoration witnesses per visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rlt1.z64 2848 1
+python3 -B tools/check_resident_load_transfer.py mailbox.bin --check --json rlt1.json
+```
+
+[Original-console qualification](qualification/cpu.md#rlt1-resident-loads-before-branches-and-transfers)
+
 ## Horizontal video state and return to a resident hit
 
 **#1593 RHT1** retains LRS1's lead and closing PCs at `0x801a6300`
