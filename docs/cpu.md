@@ -1404,6 +1404,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mim1.z64 2458 2
 python3 -B tools/check_mi_mask_context.py --check --json mailbox.bin
 ```
 
+### MI mask delivery to Cause.IP2 during DMA
+
+**#2676 MID1** holds a real raw VI interrupt with the horizontal
+window closed and the beam stopped. CPU Status masks interrupt
+service. The other five MI sources stay masked. One warm KSEG1
+SW either sets the VI mask or clears it with IP2 initially high.
+The no-action control writes zero to the same register. The ROM
+checks raw VI, the mask and CP0 Cause on each side of the fixture
+and restores the original mask and device settings.
+
+On each visit, one MFC0 Cause replaces a NOP at a programmed
+CPU-clock offset after the SW. Its value stays in a register
+through both closing Count stamps. Only NOPs separate the SW
+and that probe. A separate RDRAM load and dependent
+use at the SW site measures pressure in another visit. The
+measured bracket is bounded by the last CPU probe that saw the
+old level and the first that saw the new one. It includes the
+interrupt pin-to-Cause path and CP0 sampling behavior.
+[RCP MI mask register](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User’s Manual §§14.2 and 14.5.1](https://hack64.net/docs/VR43XX.pdf#page=356)
+
+Paired visits stage the same SP or PI DMA while the bus is idle.
+A rising RI BANK edge, a common RDRAM primer, and phase-gated
+launch and issue points define the opening. The parked control
+replaces the DMA offer with a no-action status write at the
+same PC. The snapshot records busy and cursor values outside
+the scored SW-to-Cause sequence. CPU checks verify the transfer
+payload and completion independently, including PI's masked
+completion interrupt. RI is read after the DMA has drained.
+
+The SP scope samples near +192 and +208 Count from the launch
+stamp. The PI scope samples near +1,170 and +1,190 Count around
+its first RDRAM burst with cartridge-header Domain 1 timings.
+Both scopes cover the six measured CPU phases, reciprocal set
+and clear, and both orders. Default exercises phases 0 and 1,
+one from each observed class, in both devices at their first selected openings.
+The ROM grades the observed phase-specific slots and signed
+contrasts, with separate checks for the pressure load and
+functional controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mid-sp.z64 2676 1
+python3 -B tools/scope_mailbox.py select accu64.z64 mid-pi.z64 2676 2
+python3 -B tools/scope_mailbox.py extract mailbox.bin mid.bin
+python3 -B tools/check_mi_mask_ip2.py mid.bin
+```
+
+USB `RAW 2676` and the optical trace viewer export the same packet.
+[Original-console qualification](qualification/timing-state.md#mid1-mi-mask-delivery-to-causeip2-during-dma)
+
 ## RI refresh BANK period with scanout off
 
 ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
