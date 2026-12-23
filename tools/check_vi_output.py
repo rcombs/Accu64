@@ -83,6 +83,9 @@ def decode(data):
             else:
                 names='lo hi first last fence current stop control'
                 d['mask'],d['delay']=d['witness'][:2]
+                bank=d['witness'][2]
+                if bank not in (0,64):raise ValueError('Invalid commit bank')
+                d['target_address']=24+bank
             n=traces[kind]
             d['visits']=[]
             for i in range(d['fields_seen']):

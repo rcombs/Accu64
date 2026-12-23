@@ -1793,14 +1793,14 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-2700 | vi.output-source.rgba16-aa0 | [`vo16aa0`](../src/vi/vi_output_fixture.c#L445) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L450)
-2701 | vi.output-source.rgba16-aa1 | [`vo16aa1`](../src/vi/vi_output_fixture.c#L445) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L450)
-2702 | vi.output-source.rgba16-aa2 | [`vo16aa2`](../src/vi/vi_output_fixture.c#L445) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L451)
-2703 | vi.output-source.rgba16-aa3 | [`vo16aa3`](../src/vi/vi_output_fixture.c#L445) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L451)
-2704 | vi.output-source.rgba32-aa0 | [`vo32aa0`](../src/vi/vi_output_fixture.c#L446) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L452)
-2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L446) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L452)
-2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L446) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L453)
-2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L446) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L453)
+2700 | vi.output-source.rgba16-aa0 | [`vo16aa0`](../src/vi/vi_output_fixture.c#L458) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L463)
+2701 | vi.output-source.rgba16-aa1 | [`vo16aa1`](../src/vi/vi_output_fixture.c#L458) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L463)
+2702 | vi.output-source.rgba16-aa2 | [`vo16aa2`](../src/vi/vi_output_fixture.c#L458) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L464)
+2703 | vi.output-source.rgba16-aa3 | [`vo16aa3`](../src/vi/vi_output_fixture.c#L458) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L464)
+2704 | vi.output-source.rgba32-aa0 | [`vo32aa0`](../src/vi/vi_output_fixture.c#L459) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L465)
+2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L459) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L465)
+2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L459) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L466)
+2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L459) → [`vo_run`](../src/vi/vi_output_fixture.c#L319) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L466)
 2708 | vi.replicate.rgba16 | [`replicate16`](../src/vi/vi_replicate.c#L272) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L468)
 2709 | vi.replicate.rgba32 | [`replicate32`](../src/vi/vi_replicate.c#L285) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L470)
 2710 | vi.replicate.history | [`history`](../src/vi/vi_replicate.c#L297) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L471)

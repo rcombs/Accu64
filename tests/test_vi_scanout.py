@@ -61,6 +61,53 @@ class ScanoutPackets(unittest.TestCase):
         struct.pack_into(">I", raw, 2424, 312)
         self.assertEqual(decode(raw)["banks"]["restored"][-1], 312)
 
+    def test_commit_address(self):
+        raw = self.packet(b"VOC1", 544)
+        self.assertEqual(decode(raw)["target_address"], 24)
+        struct.pack_into(">I", raw, 352, 64)
+        self.assertEqual(decode(raw)["target_address"], 88)
+        struct.pack_into(">I", raw, 352, 63)
+        with self.assertRaises(ValueError):
+            decode(raw)
+
+    @unittest.skipIf(np is None, "Requires Pillow and NumPy")
+    def test_interior_split(self):
+        from tools.measure_vi_scanout import picture
+
+        packet = dict(format="VOC1", parameter=0xA2B, height=63, delay=1984,
+                      programmed=[0] * 9 + [127 << 16, 0, 0, 256])
+        im = np.zeros((240, 720))
+        im[62:64, 49:177] = im[62:64, 320:461] = im[62:64, 604:692] = 200
+        im[63, 488:604] = 200
+        result = picture(im, packet)
+        self.assertEqual(result["newly_bright"], [[488, 604]])
+        self.assertEqual(result["interior_splits"], [
+            {"column": 488, "source_x": 102, "dots_after_requested_delay": 35.65}
+        ])
+        im[63, 49:692] = 200
+        result = picture(im, packet)
+        self.assertEqual(result["newly_bright"], [[177, 320], [461, 604]])
+        self.assertEqual(result["interior_splits"], [])
+        # First upper-bank pixel visible at dx=64. No interior split.
+        im.fill(0)
+        im[63, 156:707] = 200
+        packet.update(parameter=0xA70, programmed=[0] * 9 + [140 << 16, 0, 0, 64])
+        self.assertEqual(picture(im, packet)["interior_splits"], [])
+
+    @unittest.skipIf(np is None, "Requires Pillow and NumPy")
+    def test_upper_bank_offer(self):
+        from tools.measure_vi_scanout import timings
+
+        raw = self.packet(b"VOC1", 544)
+        struct.pack_into(">I", raw, 336, 2)
+        struct.pack_into(">I", raw, 352, 64)
+        for i in range(2):
+            struct.pack_into(">4I", raw, 2428 + i * 544 + 32 + 4 * 88, 1, 2, 255, 0)
+        self.assertEqual(
+            timings(decode(raw))["target"],
+            {"00000001 00000002 000000ff 00000000": 2},
+        )
+
     def test_uninterrupted_trace(self):
         raw = self.packet(b"VOP1", 584)
         for port in (1, 2):

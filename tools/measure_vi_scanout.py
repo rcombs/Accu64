@@ -161,8 +161,12 @@ def timings(packet):
                 )
             )
     else:
+        address = packet["target_address"]
         result["target"] = dict(
-            Counter(" ".join(f"{x:08x}" for x in v["line"][24:28]) for v in visits)
+            Counter(
+                " ".join(f"{x:08x}" for x in v["line"][address : address + 4])
+                for v in visits
+            )
         )
     return result
 
@@ -183,6 +187,29 @@ def raster(packet):
 def intervals(mask, start=0):
     edges = np.flatnonzero(np.diff(np.r_[False, mask, False])) + start
     return edges.reshape((-1, 2)).tolist()
+
+
+def commit_edges(before, after, changed, packet):
+    """Estimate interior splits only. A whole bright bank gives no deadline."""
+    start = packet["programmed"][9] >> 16
+    step = 1024 / packet["programmed"][12]
+    left = K + P * (start + 7 * step)
+    elapsed = packet["delay"] * 48681818 / (4 * 46875000)
+    edges = []
+    for c, end in changed:
+        # Require dark samples on both lines before the new edge. Exclude
+        # the window opening and small threshold fringes at bank boundaries.
+        if end - c < 3 or c < left + 3 or c < 3:
+            continue
+        if max(before[c - 3 : c].max(), after[c - 3 : c].max()) > 100:
+            continue
+        dot = (c - 0.5 - K) / P
+        edges.append({
+            "column": c,
+            "source_x": round((dot - start) / step - 4),
+            "dots_after_requested_delay": round(dot - elapsed, 2),
+        })
+    return edges
 
 
 def marker(line, packet):
@@ -333,6 +360,16 @@ def picture(im, packet, quiet=None):
         "bright_center_rows": intervals(im[:rows, 408:458].mean(axis=1) > 100),
         "bright_last_line": intervals(im[rows - 1] > 100),
     }
+    if kind == "VOC1":
+        # The same port selection can be visible several times per line.
+        # Keep every interval, including the ones bright before the offer.
+        before, after = im[rows - 2 : rows]
+        result["bright_previous_line"] = intervals(before > 100)
+        result["newly_bright"] = intervals((before <= 100) & (after > 100))
+        if 0xA20 <= arg < 0xA30 or arg >= 0xA50:
+            result["interior_splits"] = commit_edges(
+                before, after, result["newly_bright"], packet
+            )
     if quiet is not None:
         diff = np.abs(im[1:rows] - quiet[1:rows])
         result.update(

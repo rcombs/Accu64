@@ -359,9 +359,7 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
     if (retained && !vo_prepare_band(arg)) goto finish;
     if (!vo_render()) goto finish;
     vo_source(0,false);
-    struct vo_scan scan={VO->control,PhysicalAddr(vo_frame()+VO_PREFIX),VO_WIDTH,
-                         retained && bpp==32 ? 0x003f02bf : 0x006c02ec,256,256,0};
-    if (!vo_video(scan)) goto finish;
+    if (!vo_video(vo_band_scan(arg))) goto finish;
     accu_vi_stop_scanout();
     if (retained) vo_check_band(arg);
     vo_source(1,false);
@@ -387,6 +385,10 @@ finish:
     VO_OPTION(0x208,"X increment 513"), VO_OPTION(0x209,"Offset 2 pixels"), \
     VO_OPTION(0x20a,"Offset half pixel")
 #define VO_HALF_PULSES {0x72d,0x731,1,"Pulse 512 W13-17"}
+#define VO_COMMIT_CONTROLS \
+    {0xa50,0xa5f,1,"Offer H140 dx256"}, {0xa60,0xa6f,1,"Offer H140 dx512"}, \
+    {0xa70,0xa7f,1,"Upper H140 dx64"}, {0xa80,0xa8f,1,"Upper H140 dx32"}, \
+    {0xa90,0xa9f,1,"Upper H140 dx256"}
 
 static const struct accu_parameter_range vo_ranges[]={VO_COMMON};
 static const struct accu_parameter_range vo_pressure_ranges[]={
@@ -405,7 +407,12 @@ static const struct accu_parameter_range vo_band_ranges[]={
     VO_OPTION(BAND_ROW59,"Prime row 59"), VO_OPTION(BAND_ROW29,"Prime row 29"),
     VO_OPTION(BAND_MENU_RED,"Red menu"), VO_OPTION(BAND_MENU_GREEN,"Green menu"),
     VO_OPTION(BAND_ZERO_PAD,"Gamma zero pad"), VO_OPTION(BAND_COLOR_PAD,"Gamma red-green"),
-    VO_OPTION(BAND_GAMMA,"Gamma primed bars"), VO_COMMON,
+    VO_OPTION(BAND_GAMMA,"Gamma primed bars"),
+    VO_OPTION(BAND_H127,"Tag H127 dx256"), VO_OPTION(BAND_H128,"Tag H128 dx256"),
+    VO_OPTION(BAND_16_DX512,"Tag H108 dx512"), VO_OPTION(BAND_16_DX513,"Tag H108 dx513"),
+    VO_OPTION(BAND_GUARD_GREEN,"Green guards"), VO_OPTION(BAND_GUARD_MAGENTA,"Magenta guards"),
+    VO_OPTION(BAND_FULL,"All lanes"), VO_OPTION(BAND_ASCENDING,"Lane masks 0-3"),
+    VO_OPTION(BAND_DESCENDING,"Lane masks 3-0"), VO_COMMON,
     {0x820,0x823,1,"Slot 24 dark"},
     {0x824,0x827,1,"Slot 24 light"},
     {0xa00,0xa03,1,"Offer 3302"}, {0xa04,0xa07,1,"Offer 3b02"},
@@ -413,14 +420,20 @@ static const struct accu_parameter_range vo_band_ranges[]={
     {0xa10,0xa13,1,"Bright slot sham"},
     {0xa20,0xa2f,1,"Offer sweep 3382"}, {0xa30,0xa3f,1,"Offer sweep 3302"},
     {0xa40,0xa4f,1,"Offer sweep 3b82"},
+    VO_COMMIT_CONTROLS,
     {0xb00,0xb0f,1,"Raster 3302"}, {0xb10,0xb1f,1,"Raster 3b02"},
     {0xb20,0xb2f,1,"Raster 3382"}, {0xb30,0xb3f,1,"Raster 3b82"},
     VO_OPTION(0xb40,"CPU moving bar"), VO_OPTION(0xb41,"Bar + port reads")
 };
 static const struct accu_parameter_range vo_sweep_ranges[]={
-    VO_OPTION(BAND_STRIPES32,"Direct stripes 32"), VO_COMMON,
+    VO_OPTION(BAND_STRIPES32,"Direct stripes 32"),
+    VO_OPTION(BAND_H63,"Prime H63 dx256"), VO_OPTION(BAND_H64,"Prime H64 dx256"),
+    VO_OPTION(BAND_DX512,"Prime H56 dx512"), VO_OPTION(BAND_DX513,"Prime H56 dx513"),
+    VO_OPTION(BAND_MAGENTA,"Magenta H56"), VO_OPTION(BAND_CYAN,"Cyan H56"),
+    VO_OPTION(BAND_RED_GREEN,"Red-green H56"), VO_COMMON,
     {0x800,0x807,1,"Bank one line"},
     {0x808,0x80f,1,"Bank full height"},
+    {0xa20,0xa2f,1,"Offer sweep 3383"}, VO_COMMIT_CONTROLS,
     VO_OPTION(0x20b,"Window 108-748"),
     VO_OPTION(0x20c,"Window 105-759"), VO_OPTION(0x20d,"Window 104-760"),
     {0x303,0x318,1,"Pulse S320 W3-24"}, {0x323,0x338,1,"Pulse S321 W3-24"},

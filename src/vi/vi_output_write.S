@@ -9,7 +9,7 @@
     .balign 32
     .globl vo_write_image
 vo_write_image:
-    /* a0 = output, a1 = Count delay, a2 = mask, a3 = CURRENT target */
+    /* a0 = output, a1 = Count delay, a2 = mask | bank, a3 = CURRENT target */
     li      $t0,VLC_CODE
     addiu   $t1,$t0,.Lend-vo_write_image
 1:  cache   0x14,0($t0)
@@ -18,7 +18,7 @@ vo_write_image:
      nop
     sync
     lui     $t0,0xa440
-    li      $t9,0xf7bdf7bd       /* Four light RGBA16 pixels */
+    li      $t9,0xf7bdf7bd       /* Four light RGBA16 or two pink RGBA32 pixels */
     mfc0    $t5,$9
     move    $t1,$t5
     lui     $v1,16
@@ -40,7 +40,7 @@ vo_write_image:
     subu    $t3,$t3,$t2
     sltu    $t3,$t3,$a1
     bnez    $t3,4b
-     nop
+     andi   $v1,$a2,64          /* Poll timeout is dead. Same schedule for both banks. */
     lw      $t4,16($t0)
     andi    $t4,$t4,1022
     bne     $t4,$a3,.Ltimeout
@@ -49,7 +49,7 @@ vo_write_image:
     beqz    $a2,.Lfence
      move   $t7,$t6
     .macro issue lane,word
-    addiu   $t3,$zero,VSW_SLOT+\lane
+    addiu   $t3,$v1,VSW_SLOT+\lane
     sw      $t3,56($t0)
     andi    $t3,$a2,(1 << \lane)
     beqz    $t3,8f
