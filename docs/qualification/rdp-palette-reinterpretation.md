@@ -43,3 +43,18 @@ run full cold Default and same-boot warm ALL, and refresh normal USB README
 screenshots per runbook. Physical-output screenshots are optional, not gates.
 
 [Construction and references](../rdp-palette-reinterpretation.md)
+
+## Rebased full suite and USB screenshots
+
+The integration ROM at `3566a9742b5aa8eb0dc62c35213c934fbeea9ca2` on
+`ebc55694bc4e24d67ad8415a67073fbeb41316bf` had SHA-256
+`f89f2b7b284deb65ec52aa05c841492515e3c94c0b077f200f28123412cb8599`. Cold Default and same-boot warm ALL each
+completed 1,631 rows with 1,372 passes, 259 expected
+skips and zero failures. All three palette tests passed in both generations. The comparison by test ID found no inherited regression.
+
+The original-console USB summary and pages 28–41
+of results matched warm generation 2. The #24 timing detail matched
+generation 3 from the same boot. The published 640×480 images preserve
+the decoded result packets with 2× nearest-neighbor scaling. Rebuilding
+the screenshot commit with the tested display revision reproduced
+the capture ROM byte for byte.
