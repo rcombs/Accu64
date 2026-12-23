@@ -968,6 +968,43 @@ python3 -B tools/check_indexed_map_refill.py mailbox.bin --check --json imr1.jso
 
 [Original-console qualification](qualification/cpu.md#imr1-indexed-cp0-setup-and-instruction-refills)
 
+### Individual MTC0 issue costs
+
+#2846 parameters `2` and `3` use the same IMR1 runner and a
+resident, 24-instruction KSEG0 body. The NOP control and each
+MTC0 recipe share the PCs, register setup, Count samples and return.
+Single writes to Index, PageMask, EntryHi and both EntryLo registers
+run on either side of the first I-cache line boundary. The matrix
+also includes unchanged Status, TagLo, zero-source writes, repeated
+and distinct adjacent/spaced pairs, and a six-write sequence with
+the original IMR1 register order. The EntryHi controls include an
+unchanged ASID and a pair that changes the ASID and then restores it.
+
+The guarded DPC origin selects all three CPU/RCP residues with both
+Count halves. An RI BANK bracket and the same-row uncached prime
+precede the Count gate. The ROM verifies the resident I-cache tags
+before and after each visit. The timed worker keeps its sample data
+in registers. Its return delay slot reads TagLo after the closing
+body samples, with enough separation from the last write to verify
+the scratch register. The other CP0 values are read back after the
+warm return.
+
+Only the staged registers and scratch tag are changed. All accesses
+use KSEG0 or KSEG1, and the worker leaves the installed TLB, Count
+and Compare alone. Status writes reproduce the live value. The
+fixture restores and checks the caller staging registers, Status
+and both cache tag registers. Table 19-1 supplies the spacing for
+CP0 readback. The measured quantity is the added cost of the write
+sequence over the identical NOP body. The original-console score
+requires a 23-clock resident baseline plus one CPU clock for
+each MTC0, including adjacent repetitions and mixed sequences.
+[VR4300 User's Manual, §§5.4.1–5.4.4, 5.4.8, 6.3.3 and Table 19-1](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 imc1.z64 2846 2
+python3 -B tools/check_indexed_mtc0_issue.py mailbox.bin --check --json imc1.json
+```
+
 ### First consumer after a CP0 read
 
 #2847 uses MFC0 to read Status, PRId, Cause or Count, then issues a
