@@ -1,6 +1,6 @@
 # Timing windows that combine distinct hardware states
 
-This audit describes the checks at `41c19cad`. The
+The original audit describes the checks at `41c19cad`. The
 source links below open the current implementations. See the
 [follow-up qualification](qualification/timing-windows.md) for
 the ROM changes, controls and results.
@@ -11,10 +11,45 @@ opening separates every short result from every long result in three
 original-console packets. **#858** is the simplest scoring change.
 It already exercises four distinct conditions but grades all four alike.
 
-This is a source and archived-packet audit. All numbers below are CP0
-Count ticks. The observed extremes are evidence for experiments, not
-replacement limits. The [calibration procedure](development.md#calibrate-a-new-timing-check)
+This is a source and archived-packet audit. The historical tables use
+CP0 Count ticks. Observed extremes guide the next experiments. The
+[calibration procedure](development.md#calibrate-a-new-timing-check)
 applies before changing any ROM verdict.
+
+## System-clock timing follow-up
+
+The pass against `8f0a4489` reviewed CPU, cache, quiet RDRAM and SP
+graders for wide scores and long endpoint-only measurements. A raw
+Count band one tick wide spans two CPU clocks. A visible VI setting or
+an RI edge used as a launch reference can coexist with exact scoring
+when the scored interval avoids the next service boundary.
+
+| Check | Finding | Control or next measurement |
+| --- | --- | --- |
+| [#2459 and #2684](cpu.md#i-cache-tag-after-a-branch-or-jump) | The separate alias call allowed two adjacent Count values. #2684 also allowed a two-clock span for the refill cost at the successor stamp. | Score the Count readings predicted by the branch-close phase and the alias refill phase. Score the #2684 successor and close separately. |
+| [#769–772](cpu.md#cop1-single-precision-issue-timing) | Exact totals of 59,788 or 61,708 CPU clocks covered 2,048 register-only operations each. | Use the existing loop-count input for exact 2-, 32-, 64- and 96-iteration prefix visits, including the same result drain. |
+| [#1513](qualification/memory-map.md#i-cache-collision-at-a-helper-return) | The relocated and rewarm controls score 148 Count. The collision grade allows 320–326 Count, and two conditioned hardware captures each report 324. | Sweep CPU/RCP phase with a fixed final RDRAM primer. Check whether the extra I-cache fills occur at the same offsets and carry the expected phase costs. |
+| [#2452](../src/icache/icache_sequential_crossing.inc) | The compact two-fill absolute score can span 102–104 CPU clocks. The full profile already has an exact request-phase model. | Apply the full profile's demand gate to a compact set and qualify the two fills and their interaction in the empty-window and closed-horizontal-window controls. |
+| [#2473](../src/icache/icache_index_restart.inc) | Full-profile restart timing is exact, but the other-page primer still accepts 17–22 Count and several redirect brackets span two CPU clocks. | Resolve the primer and redirect endpoints separately. Use their actual issue phases to distinguish observation rounding from a RAM row or path difference. |
+| [#2466](cpu.md#posted-words-before-a-demand-i-cache-refill) | The dirty cold-refill contrast admits 50–52 CPU clocks. | Keep the posted-data state and actual offer phase fixed while bracketing the first observed successor. Test whether a posted write changes the fill or the work before it. |
+
+In the two [#2466 cold captures](qualification/cpu.md#pwi1-posted-words-before-a-demand-i-cache-refill),
+all 22 clean- or dirty-allocation pairs with the same opening Count half
+and modulo-three residue measured a 51-clock cold-successor cost. The
+five allocation pairs that measured 52 had different opening residues.
+This comparison matches openings within each boot. A physical CPU/RCP
+reference and a controlled sweep are needed to predict each arm's cost.
+
+The [reuse rows #1010–1017](../src/cpu/vr4300_reuse_program.S) primarily
+score signed differences between 4,096 turns around a four-link ring.
+[#1018](memory.md#cpu-parser-and-weighted-pointer-traversal) verifies the
+endpoint and checksum of a 4,096-link traversal and scores paired spans
+that cross many horizontal edges. Both need intermediate checks. Place witnesses
+around the first conflict, steady-state recurrence and group transition.
+Check short quiet-line prefixes separately from the full walk's
+edge-dependent timing. RSP #392 likewise scores a single release-to-IRQ
+bracket around an 8,192-iteration loop. A local-loop prefix would separate
+its issue cadence from the initial RDRAM DMA and the CPU/MI interrupt observer.
 
 ## Reproduce both outcomes in #2433
 

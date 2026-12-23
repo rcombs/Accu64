@@ -6501,6 +6501,89 @@ Integrated cold Default and same-boot warm ALL each completed
 1,504 rows with 258 expected skips. All verdicts and skip reasons
 match the passing `8750418b` baseline.
 
+### Initial branch successor and alias timing checkpoints
+
+The later alias call in #2459 and #2684 opens 16 Count after the
+branch-close stamp on both Count halves. Its five-clock warm duration
+accounts for the earlier 2–3 Count spread. With the alias displaced,
+closing phase 1 modulo three gives a 55-clock call and the other
+phases give 56. The 55-clock case gives 27 Count on the even half
+and 28 on the odd half. The 56-clock case always gives 28 Count.
+The fixed schedule places the alias request 35 clocks after the
+close, consistent with the 50/51-clock cold follower phase model.
+
+In #2684 the successor MFC0 precedes the closing MFC0 by three
+instructions on the warmed return path. Projecting the predicted
+CPU-clock stamp onto the opening Count half explains every raw split.
+The ROM can therefore score the successor independently of the total
+and require the entire fill cost by that point.
+
+The revised checks fit 7,536 archived original-console rows. New
+independent cold boots passed all 1,728 #2459 visits and all 1,176
+#2684 forward visits, including 396 successor checks. Both full
+profiles covered all six CPU/RCP openings. No instruction in either
+timed sampler changed.
+
+The combined warm ROM passed Default and the full profile for #2459,
+Default and the reverse full profile for #2684, and the #1710 holdout.
+The two Default invocations took 111.987 and 97.650 ms from USB
+dispatch to test end, respectively. The new captures contain 6,636
+branch and alias rows, including 894 #2684 successor checks.
+
+### Initial DIV.S and SQRT.S issue prefixes
+
+Separate cold NTSC boots passed #769 and #772. The combined warm
+ROM passed all four absolute rows and a reordered replay of #772
+and #769. Each of eight guest invocations retained four exact
+samples at all five lengths. DIV.S and SQRT.S had identical timings
+for the same dependency schedule.
+
+| Loop iterations | Chain CPU clocks | Independent CPU clocks |
+| ---: | ---: | ---: |
+| 2 | 976 | 946 |
+| 32 | 15,436 | 14,956 |
+| 64 | 30,860 | 29,900 |
+| 96 | 46,284 | 44,844 |
+| 128 | 61,708 | 59,788 |
+
+The checkpoints confirm the 12-clock opening and result-read scaffold
+and the 482- or 467-clock iteration cadence. The existing timed
+assembly loop and drain are identical for every length. The warm
+dispatch-to-test-end times for the four rows ranged from 19.301 to
+52.999 ms, including functional checks and all prefix visits.
+
+The combined ROM SHA-256 is
+`8436ac94e53ab3db3577590588dc427b9e0aee7c210d1d65d93a378485fceeb6`.
+The original-console ROMs, raw packets, receipts and offline checks
+are in `Accu64Validation/runs/system-clock-audit-8436ac94e53a`.
+
+### Single-CPU-clock successor, alias and COP1 prefix witnesses
+
+The follow-up recovered both Count halves of the alias interval on
+each visit. The first witness occupies the slot after Index Load Tag
+readback. The other follows the alias closing stamp. Across the new
+cold and warm #2459 and #2684 captures, the setup remained exactly 32
+CPU clocks in all 6,636 visits. The alias calls measured 5 clocks when
+resident and 55 or 56 when cold, as predicted by the request phase.
+
+The second BLA1 successor read adds one clock after the first read.
+Compared with the earlier captures, the enclosing span increases by
+one only for the Count arm. The 894 successor checks all resolved
+exactly four CPU clocks from the first successor read to the branch
+close. The ROM now scores the arrival at that read in CPU clocks.
+
+The COP1 worker adds checked triplets outside the original loop and
+result drain. On a cold #770 boot and the warm #770 and #772 runs,
+the independent 31- and 95-iteration visits took 14,489 and 44,377
+CPU clocks. The same lengths took 14,954 and 45,802 for the chains.
+All seven lengths passed for each absolute DIV.S and SQRT.S row.
+The warm run also passed every issue timing row #764–780 and #1710.
+
+The scoped runs used candidate ROM SHA-256
+`cacea9cd922b7519a64909e3cf99a9da6e485bc35f9f229519036ad47365e2a1`.
+ROMs, original-console receipts and decoded timing checks are in
+`Accu64Validation/runs/cycle-level-checkpoints-cacea9cd922b7`.
+
 ## Packing, dirty refill and instruction fetch phases
 
 Two independent direct NTSC SummerCart64 Expansion Pak boots per

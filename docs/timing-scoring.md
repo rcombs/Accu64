@@ -23,6 +23,12 @@ produce different costs, select each sample's expected value from its
 phase or state witness before comparing the elapsed time. Keep the raw
 phase and timestamps so a miss can be traced to the relevant condition.
 
+For CPU timing, score the [resolved cycle interval](development.md#resolve-individual-cpu-cycles)
+when the fixture can recover it. A doubled Count delta still has two-cycle
+quantization. If the fixture can record only Count, keep the timestamp
+uncertainty in the grade and identify the measurement as Count in the
+report.
+
 Submit each qualified operation, segment, or checkpoint as its own timing
 comparison alongside the total. This lets an early interval and a late
 interval each fail even if their errors cancel in the total. Collect only

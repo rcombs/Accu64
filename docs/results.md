@@ -3026,6 +3026,27 @@ instruction. The last word is the separate post-offer
 continuation marker. `IMEMMIRRORSENT` records the eight
 prelaunch DMEM sentinel words.
 
+### COP1 issue prefixes
+
+`RAW` after #769–772 exports ISP2 as big-endian 32-bit words. The first
+two words hold magic `0x49535032` and the number of completed rows.
+Seven rows follow for 2, 31, 32, 64, 95, 96 and 128 iterations. Each
+holds the iteration count and four visits in execution order. Each visit
+contains elapsed CPU clocks followed by the three opening and three
+closing CP0 Count stamps. On a functional failure, the completed-row
+count excludes an interrupted row.
+
+### Branch successor and alias timing
+
+`RAW 2459` exports version 3 of BFT1 with 140-byte rows. `RAW 2684`
+exports version 2 of BLA1 with 136-byte rows. Each row appends three
+32-bit Count readings to the previous layout. The first two were taken
+one clock before the alias opening and one clock after the alias close.
+The third is the Count reading one clock after the BLA1 successor stamp
+and is used only in the BLA1 Count arm. The decoders still read the
+earlier layouts and report exact CPU clocks when the new witnesses are
+available.
+
 ### ERET return targets
 
 IDs 36–38 return a zero bitmap on a match. Bits 0–8 mark

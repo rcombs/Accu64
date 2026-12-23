@@ -746,6 +746,23 @@ the narrower behavior the observation supports. When the measurement or
 explanation cannot yet support a deterministic timing verdict, retain the
 timing as an observation and score the qualified behavior independently.
 
+#### Resolve individual CPU cycles
+
+Measure, score, and report individual CPU cycles whenever the sampler
+can resolve them without changing the workload. CP0 Count advances once
+per two CPU cycles. Doubling a Count difference changes its units and
+leaves its quantization intact. A one-cycle error can produce the same
+Count difference even when the expected duration is even.
+
+Recover the Count half at both endpoints with warmed, checked timestamp
+instructions at known odd spacings. Reuse existing slots where possible,
+verify the spacing, and retain the raw stamps. The [COP1 issue prefixes](qualification/cpu.md#single-cpu-clock-successor-alias-and-cop1-prefix-witnesses)
+use triplets outside the register-only train and resolve odd durations
+such as 14,489 CPU cycles. If a checkpoint can hold only a single Count
+read, compare its prediction separately on both opening halves at the
+same relative issue phase. Document the uncertainty of each sample and
+keep true Count-only intervals labeled in Count.
+
 ### Calibrate a new timing check
 
 Treat the first bounds as predictions to check on original hardware.
@@ -756,13 +773,10 @@ next run to test whether it accounts for the variance. Revise provisional
 bounds as the evidence warrants and verify the resulting check on
 independent original-console runs.
 
-1. Resolve the clock before interpreting the spread. CP0 Count advances
-   once per two CPU cycles. Use warmed, checked timestamp sequences to
-   [recover both endpoint halves](timing-state.md#recovering-the-sub-count-phase).
-   For individual Count witnesses inside a continuous interval, predict
-   the reading for each opening half and test both halves at the same
-   relative issue phase. Retain the raw stamps and check the observer's
-   cost with a control that uses the same sampling path.
+1. [Resolve individual CPU cycles](#resolve-individual-cpu-cycles) before
+   interpreting the spread. Use the [checked endpoint sequences](timing-state.md#recovering-the-sub-count-phase)
+   and measure the observer's cost with a control that uses the same
+   sampling path.
 2. Control the starting state at the actual opening. Use the
    [guarded entry](#choose-test-entry-flags) and finish preparation with
    deliberate cache residency, access history and open DRAM rows. Settle

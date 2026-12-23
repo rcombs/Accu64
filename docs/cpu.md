@@ -1874,24 +1874,24 @@ next instance of the same opcode. The guest reloads its inputs and sets
 round-to-nearest before each sample. It checks all eight destinations
 and permits only the FCSR inexact flag and cause. Rows 764–772 report the
 absolute NOP, chain and independent costs. Each of four visits must
-meet the exact cost in half-Count units. Rows 773–780 check each paired
+meet the exact cost in CPU clocks. Rows 773–780 check each paired
 difference separately, reversing measurement order on alternate visits.
 
 The assembly probe executes two warmup iterations through the loop and
 readback, then reloads the operands and FCSR without returning to C.
-The timed path uses only registers. The NOP control takes 4 opening
+The timed path uses only registers. Checked Count triplets at both
+ends recover each sample's opening and closing half. The NOP control takes 4 opening
 clocks, 128 × 19 loop clocks and 8 result transfers, or 2,444 CPU clocks
-(1,222 Count). Each additional cost below also spans an even number of
-CPU clocks, so the initial Count half cannot change the measured duration.
+(1,222 Count). The 128-iteration contrasts below are in CPU clocks.
 
-| Opcode | Independent-NOP ID | Count above NOP | Chain-independent ID | Additional Count |
+| Opcode | Independent-NOP ID | CPU clocks above NOP | Chain-independent ID | Additional CPU clocks |
 | --- | --- | ---: | --- | ---: |
-| ADD.S | 773 | 2,048 | 774 | 960 |
-| MUL.S | 775 | 4,096 | 776 | 960 |
-| DIV.S | 777 | 28,672 | 778 | 960 |
-| SQRT.S | 779 | 28,672 | 780 | 960 |
+| ADD.S | 773 | 4,096 | 774 | 1,920 |
+| MUL.S | 775 | 8,192 | 776 | 1,920 |
+| DIV.S | 777 | 57,344 | 778 | 1,920 |
+| SQRT.S | 779 | 57,344 | 780 | 1,920 |
 
-The 960 Count difference is one CPU cycle per adjacent dependent pair
+The 1,920-clock difference is one CPU cycle per adjacent dependent pair
 within the unrolled body. The inputs stay finite and normal. ADD.S uses
 exact binary fractions and MUL.S and DIV.S alternate 1.03125 with its
 rounded reciprocal. The dependent SQRT.S arm starts at 2.25 and converges
@@ -1899,6 +1899,17 @@ to 1.0. The independent arm repeatedly takes the square root of 2.25.
 The bounds apply to these operands and the tested same-opcode schedule.
 On the standalone guest, selected Mupen v21 reports zero for all eight
 contrasts and selected ares v14 misses the additional chain cost.
+
+The four absolute DIV.S and SQRT.S rows (#769–772) also score separate
+2-, 31-, 32-, 64-, 95- and 96-iteration visits. Every visit enters the same warmed
+loop at the same instruction and consumes all eight results at the end.
+The prefixes change only the loop counter and add no observations inside
+the train. Their spans include the same 12 opening and readback clocks,
+467 clocks per independent iteration, and 15 more clocks per chained
+iteration. The independent 31- and 95-iteration visits have odd CPU-clock
+totals. The shorter checks can catch an emulator error that cancels before
+the 128-iteration close. `RAW` after any of these four IDs retains all seven lengths as an ISP2
+packet. [Packet format](results.md#cop1-issue-prefixes)
 
 Both `reference-fpu-issue-n64-01/02` captures produced identical packets.
 The standalone ROM SHA-256 was
@@ -5177,7 +5188,12 @@ slots and six phases at every offset. Both profiles reverse the visit
 order in their second pass. A cold follower adds 50 CPU clocks at
 request residue zero relative to the slow idle DPC read and 51 at the
 other residues. The compact profile covers a 50-clock and a 51-clock
-opening for every branch that can reach the cold follower. VI uses a fixed 320-wide NTSC setup with
+opening for every branch that can reach the cold follower. The later
+alias call opens 32 CPU clocks after the branch close. Its warm path
+takes five clocks. A displaced alias uses the same 50/51-clock fill
+rule with the request three clocks after that call's opening. An adjacent
+Count read on either side of the call resolves both endpoint halves. The
+ROM scores the setup and call in CPU clocks. VI uses a fixed 320-wide NTSC setup with
 H_START closed. The packet retains both Count triples, the later call
 bracket, beam edge timestamps, RI snapshots and raw tags. The decoder
 compares signed times using intersecting edge-relative openings at the
@@ -5217,10 +5233,11 @@ produce neither effect unresolved.
 [§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282)
 
 A separate visit replaces the NOP at the first common successor with
-one `MFC0 Count`. The warm visit accounts for actual path length. The
-probe brackets when the refill cost becomes visible, with one CPU
-clock of uncertainty on the cold-minus-hot split. The decoder also
-compares the complete intervals with the uninstrumented NOP arms.
+two adjacent `MFC0 Count` reads. The second read resolves the first
+read's Count half. It adds one clock after the checkpoint, with both
+reads and the return in the same cache line. The first successor stamp
+is four clocks before the closing stamp and must reflect the full refill
+cost. The decoder also compares both arms' enclosing intervals.
 On NTSC hardware, a taken branch before +28 preserves the alias and
 adds zero clocks with the follower cold. A branch needing the follower
 adds 50 clocks at request residue zero and 51 at the other two residues.
@@ -5228,8 +5245,8 @@ Untaken likely branches at +24 share the ordinary branch's refill
 residue. At +28, an untaken likely branch moves the 50-clock case from
 launch residue 1 to residue 0. Direct follower +4 entry places the
 50-clock case at launch residue 2. The warm branch total is unchanged
-by annulment, and the successor probe accounts for the whole refill
-within its Count resolution.
+by annulment. The successor CPU-clock check and the full-interval check
+are independent grades. The later alias call uses BFT1's phase rule.
 
 Default covers each RCP residue, uses NOP across all offsets, and adds
 the increment and Count visits at +24 and +28. Both direct +4 controls
