@@ -1295,7 +1295,8 @@ ID | Test | Run | Registration
 1679 | cpu.hardware.fixed-upper-corpus | [`test4`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L154)
 1680 | cpu.hardware.merge-load-corpus | [`test5`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L154)
 1681 | cpu.mult.seeded-full-width | [`test`](../src/cpu/mult_stress.c#L77) | [`mult_stress.c`](../src/cpu/mult_stress.c#L118)
-1682 | rdp.overlap-dependencies | [`raster_overlap_dependencies`](../src/rdp/rdp_overlap_dependencies.c#L362) | [`rdp_overlap_dependencies.c`](../src/rdp/rdp_overlap_dependencies.c#L467)
+1682 | rdp.overlap-dependencies | [`raster_overlap_dependencies`](../src/rdp/rdp_overlap_dependencies.c#L362) | [`rdp_overlap_dependencies.c`](../src/rdp/rdp_overlap_dependencies.c#L468)
+1683 | rdp.paired-color-depth-publication | [`paired_planes`](../src/rdp/rdp_paired_planes.c#L337) | [`rdp_paired_planes.c`](../src/rdp/rdp_paired_planes.c#L431)
 
 ## 1700–1799
 

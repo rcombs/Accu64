@@ -180,3 +180,4 @@ rdp_ci8_copy accu_rdp_ci8_copy_tests
 rdp_alpha_depth accu_rdp_alpha_depth_tests
 vi_replicate accu_vi_replicate_tests
 rdp_overlap_dependencies accu_rdp_overlap_dependencies_tests
+rdp_paired_planes accu_rdp_paired_plane_tests
