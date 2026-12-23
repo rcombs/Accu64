@@ -171,6 +171,116 @@ provisional translated-map mismatch, before the per-geometry
 source offsets were calibrated and the KILL_WE retention grade
 was enabled.
 
+## VKW1 TEST_MODE and CPU service
+
+[VKW1 (#2841) arguments 2–6](../vi-fetch-timing.md#test_mode-and-rdram-service)
+use the existing fixed scratch worker. Its VI_CURRENT 158→160
+bracket provides the physical phase reference at the timed
+opening. The worker times the same uncached load at each gate
+with the sampling code and record warm. Active and empty
+controls have overlapping first-read opening brackets. The
+recorded RI endpoints verify enabled refresh and matching
+configuration within each visit. BANK state can vary across visits.
+
+The RGBA32 no-probe visits reproduce the exact ordinary active
+maps in the two geometries. TEST_MODE and KILL_WE each retain
+both seeded banks, including with both bits set. In the RGBA16
+geometry the ordinary active visit replaces the upper bank
+with source words 0–31 relative to the VI origin. TEST_MODE
+retains both banks. The graded maps agree with and without the
+CPU loads. The original register values, parked diagnostic
+address and both line-buffer banks restore exactly.
+
+The first scored RGBA32 head run encountered a 60-Count active
+read against a 48-Count empty read with both bits set at H start
+108. That was below the provisional 62-Count floor. The matching
+reverse arm admitted nearly the same opening and returned 69
+Count. Moving the train start from +2890 to +2780 shifted the
+head-read opening from roughly +2977 to +2980 Count. At the
+shifted placement the dedicated H=108 sweep gave 66 Count for
+that arm in both orders, while the reciprocal matrix again gave
+60 Count against a matched 45-Count empty read. The first
+divergence was the head read's completion, even when the
+opening brackets and sampled RI BANK state matched.
+
+The qualified grade uses the common RGBA32 head-read opening
+and requires the active head peak to exceed its own empty
+peak by at least 10 Count. The empty peak must be 34–56 Count
+and the active peak must be at most 78 Count.
+
+In RGBA16, the +2850 train encountered a 57-Count empty read
+one slot earlier than a matched 39-Count observation. The
+active read took 68 Count in both captures. The staggered
++2957 train placed the openings shortly before the head and
+gave 71–75 Count in active visits and 41–42 in empty controls.
+The grade uses this placement and compares the peaks in the
+same beam aperture, allowing the active and empty peaks to
+occur at different load indices. It requires at least 10 Count
+of added cost, an empty peak of 34–56 Count, and an active
+peak of at most 84 Count.
+
+The H=140 post-head grade keeps the 26–45 Count band and
+requires at least 5 Count of active-only cost. Default and
+profile 1 keep their original timing bounds.
+
+Both independent direct NTSC Expansion Pak cold boots passed
+all 144 visits and 800,083 checks. Each had 52 timing pairs
+and 20 no-probe pairs. The beam brackets
+were 29–31 Count wide.
+
+| Geometry and aperture | CTRL | Active peak (Count) | Empty peak (Count) | Matched increase (Count) |
+| --- | --- | ---: | ---: | ---: |
+| RGBA32 H=140, post-head | `3303` | 37–40 | 18 | 19–22 |
+| RGBA32 H=140, post-head | `3383` | 37–39 | 18 | 19–21 |
+| RGBA32 H=140, post-head | `3b03` | 34–40 | 18 | 16–22 |
+| RGBA32 H=140, post-head | `3b83` | 37–39 | 18 | 19–21 |
+| RGBA16 H=127, head | `3302` | 68–72 | 42–55 | 16–30 |
+| RGBA16 H=127, head | `3382` | 68–71 | 41–42 | 26–29 |
+
+The RGBA32 head also showed a positive active-minus-empty
+contrast for every mode at both H placements. At H=108 the
+small translated shoulder ranged from zero to five Count
+above its matched empty read. Staggered openings recovered a
+larger active-only delay for all four modes at that placement.
+Both formats therefore show CPU-visible contention with
+TEST_MODE set even though their stopped banks retain the seed.
+
+The cold H=108 staggered profile also passed all 144 visits.
+Outside the line-edge apertures, 13, 14, 12, and 11 of 196
+active reads reached 25 Count for `3303`, `3383`, `3b03`,
+and `3b83` respectively. Their empty controls stayed within
+17–22 Count. The slow-read brackets extended from about +3376
+to +5656 Count, with a gap between successive sampled
+apertures. These counts describe CPU-read sensitivity to
+the delay. The sampled opening can move after a stall.
+
+All three staggered profiles passed in the warm session.
+Across the two RGBA32 sweeps, active windows produced later
+reads as long as 40 Count with either diagnostic bit set.
+The corresponding empty reads away from the line edges
+stayed within 17–22 Count. Every mode had later readings at
+the expected recurring burst positions. The number of slow
+samples varied with opening placement and order.
+
+The RGBA16 sweep sampled 385 active and 381 empty reads per
+mode after the head and outside the line-edge apertures.
+Those reads took 17–22 Count for both control words. The
+full staggered aperture extents reached +2783…+5842 Count
+in RGBA32 and +2783…+6164 in RGBA16. Transfer sizes and the
+traffic between sampled reads remain unresolved.
+
+The same warm session passed all 12 commands, including
+#2841 Default in 134.925 ms from USB dispatch through test
+end, #2841 profile 1, both #2717 modes and the #2708, #2709,
+#2711, #2719 and #2720 holdouts. Final host validation ran
+344 tests with 32 optional skips.
+
+The addressed request SHA-256 is
+`1fa4aba83422d661e158a54529eccf21d710ff68728e4e457ca7f703575be237`.
+The frozen ROM, scope selectors, raw packets, aperture
+analysis, calibration attempts and exact receipts are in
+`Accu64Validation/runs/vkw1-test-mode-7b212765/`.
+
 ## Staged VI writes
 
 [Test 2720](../vi-replicate.md#staged-writes-with-vi-stopped-and-running)
