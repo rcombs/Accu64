@@ -1589,7 +1589,7 @@ ID | Test | Run | Registration
 2449 | cpu.dirty-walk-line-crossing (CPU clocks) | [`dirty_walk_line`](../src/dcache/dirty_walk_line.inc#L343) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L491)
 2450 | cpu.first-dirty-pair-vi-origin (CPU clocks) | [`first_dirty_pair_origin`](../src/dcache/first_dirty_pair_origin.inc#L281) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L493)
 2451 | pi.delivery-video-origin (Count) | [`pdv_run`](../src/pi/pi_delivery_origin.inc#L241) | [`pi_serial.c`](../src/pi/pi_serial.c#L692)
-2452 | cpu.icache-demand-sequential-crossing (CPU clocks) | [`dsc_test`](../src/icache/icache_sequential_crossing.inc#L308) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L313)
+2452 | cpu.icache-demand-sequential-crossing (CPU clocks) | [`dsc_test`](../src/icache/icache_sequential_crossing.inc#L335) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L313)
 2453 | pi.buffer-drain-slopes (Count) | [`pbd_test`](../src/pi/pi_buffer_drain.inc#L316) | [`pi_staging.c`](../src/pi/pi_staging.c#L553)
 2454 | vi.control-pair-return (CPU clocks) | [`vcp_test`](../src/vi/vi_control_pair.inc#L296) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L445)
 2455 | cpu.dcache-dirty-vertical-stream (Count) | [`dsv_test`](../src/dcache/dcache_dirty_vertical.inc#L565) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L30)
@@ -1747,3 +1747,4 @@ ID | Test | Run | Registration
 2672 | rdp.blender.normalization | [`normalization`](../src/rdp/rdp_blender_precision.c#L12) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L23)
 2673 | rdp.blender.compare-one | [`compare_one`](../src/rdp/rdp_blender_precision.c#L13) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L24)
 2674 | rsp.store.waiting-packet-turn [Count] | [`sp_waiting_store_turn`](../src/contention/sp_waiting_store_turn.inc#L340) | [`sp_waiting_store_turn.inc`](../src/contention/sp_waiting_store_turn.inc#L430)
+2675 | cpu.icache-refill-execution-boundary (CPU clocks) | [`ibw_compact`](../src/icache/icache_refill_boundary.inc#L324) → [`ibw_run`](../src/icache/icache_refill_boundary.inc#L240) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L319)

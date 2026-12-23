@@ -45,4 +45,7 @@
 #define DSC_PHASE_EXTRA   0xc0
 #define DSC_PHASE_BYTES   (IVP_CODE_BYTES + DSC_PHASE_EXTRA)
 
+#define IBW_WARM_WORD     176
+#define IBW_COUNT_SAMPLE  180
+
 #endif

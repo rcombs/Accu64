@@ -70,6 +70,27 @@ static void dsc_capture(struct accu_result *result)
                        offsetof(struct dsc_packet, rows) + DSC_PACKET.complete * sizeof(struct dsc_row));
 }
 
+static unsigned dsc_sample_flags(const struct sample *s, uint32_t origin, unsigned phase,
+                                 unsigned max_gap, uint32_t *cycles)
+{
+    unsigned flags = 0;
+    const uint32_t half = s->prime_stamp[1] - s->prime_stamp[0] - 1;
+    if (!accu_count_phase_cycles(s->stamp, cycles) || half > 1 ||
+        s->prime_stamp[2] - s->prime_stamp[0] != 4 ||
+        2 * ((s->prime_stamp[2] - origin) % 3) + half != phase ||
+        s->prime_return - s->prime_stamp[2] > 128 ||
+        s->stamp[2] - s->prime_return > max_gap)
+        flags |= BAD_PHASE;
+
+    if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
+        s->edge[1] - s->edge[0] > 128 ||
+        s->prime_stamp[2] - s->edge[1] < IVP_AGE || s->prime_stamp[2] - s->edge[0] > IVP_AGE + 192)
+        flags |= BAD_BEAM;
+    if (!(s->ri[0] & RI_ENABLE) || ((s->ri[0] ^ s->ri[1]) & ~RI_BANK))
+        flags |= BAD_DEVICE;
+    return flags;
+}
+
 static unsigned dsc_inspect(struct dsc_row *r)
 {
     const struct sample *s = &r->sample;
@@ -86,21 +107,8 @@ static unsigned dsc_inspect(struct dsc_row *r)
 
     if (s->marker != 0x2d03u + dsc_offsets[r->entry] || s->prime_data != SEED)
         flags |= BAD_RESULT;
-    const uint32_t half = s->prime_stamp[1] - s->prime_stamp[0] - 1;
-    if (!accu_count_phase_cycles(s->stamp, &r->cycles) || half > 1 ||
-        s->prime_stamp[2] - s->prime_stamp[0] != 4 ||
-        2 * ((s->prime_stamp[2] - DSC_PACKET.phase_origin) % 3) + half != r->phase ||
-        s->prime_return - s->prime_stamp[2] > 128 ||
-        s->stamp[2] - s->prime_return > (DSC_PACKET.full ? 64u : 16u))
-        flags |= BAD_PHASE;
-
-    if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
-        s->edge[1] - s->edge[0] > 128 ||
-        s->prime_stamp[2] - s->edge[1] < IVP_AGE || s->prime_stamp[2] - s->edge[0] > IVP_AGE + 192)
-        flags |= BAD_BEAM;
-    if (!(s->ri[0] & RI_ENABLE) || ((s->ri[0] ^ s->ri[1]) & ~RI_BANK))
-        flags |= BAD_DEVICE;
-    return flags;
+    return flags | dsc_sample_flags(s, DSC_PACKET.phase_origin, r->phase,
+                                    DSC_PACKET.full ? 64 : 16, &r->cycles);
 }
 
 static bool dsc_video_ok(const struct video *v, unsigned window, uint32_t origin)
@@ -108,6 +116,18 @@ static bool dsc_video_ok(const struct video *v, unsigned window, uint32_t origin
     struct video common = *v;
     common.v_start = WINDOW_V;
     return v->v_start == dsc_windows[window] && video_ok(&common, origin);
+}
+
+static bool dsc_select_window(unsigned *active, unsigned window)
+{
+    /* The initial window and adjacent cohorts can share settled VI
+       state. Use the full empty-field transition for real changes. */
+    if (window == *active)
+        return true;
+    if (!accu_vi_start_scanout(VISIBLE, 0, dsc_windows[window]))
+        return false;
+    *active = window;
+    return true;
 }
 
 static unsigned dsc_phase_count(bool full, unsigned window, unsigned prime)
@@ -120,9 +140,14 @@ static unsigned dsc_phase_count(bool full, unsigned window, unsigned prime)
            sizeof dsc_compact_phases / sizeof *dsc_compact_phases;
 }
 
+static unsigned dsc_fetch_phase_at(const struct sample *s, uint32_t origin)
+{
+    return 2 * ((s->stamp[2] - origin) % 3) + s->stamp[1] - s->stamp[0] - 1;
+}
+
 static unsigned dsc_fetch_phase(const struct sample *s)
 {
-    return 2 * ((s->stamp[2] - DSC_PACKET.phase_origin) % 3) + s->stamp[1] - s->stamp[0] - 1;
+    return dsc_fetch_phase_at(s, DSC_PACKET.phase_origin);
 }
 
 static bool dsc_body(unsigned visit, unsigned window, unsigned entry, bool full)
@@ -305,6 +330,8 @@ static void dsc_score(struct accu_result *result, struct dsc_packet *p)
         accu_exact(result, p->flags, 0);
 }
 
+#include "icache_refill_boundary.inc"
+
 static void dsc_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -312,6 +339,10 @@ static void dsc_test(struct accu_result *result)
         return;
     }
     const uint32_t profile = accu_test_argument();
+    if (profile == IBW_SCOPE) {
+        ibw_run(result, true);
+        return;
+    }
     if (profile == SDO_SCOPE || profile == SDO_RELOCATED) {
         sdo_run(result, profile == SDO_RELOCATED);
         return;
@@ -361,10 +392,11 @@ static void dsc_test(struct accu_result *result)
     for (unsigned i = 0; i < PRIMES; ++i)
         set_prime(prime_addresses[i]);
 
+    unsigned active_window = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         for (unsigned w = 0; w < DSC_WINDOWS; ++w) {
             const unsigned window = visit ? DSC_WINDOWS - 1 - w : w;
-            if (!accu_vi_start_scanout(VISIBLE, 0, dsc_windows[window])) {
+            if (!dsc_select_window(&active_window, window)) {
                 p->flags |= BAD_DEVICE;
                 goto finish;
             }
@@ -403,6 +435,7 @@ static const struct accu_parameter_range dsc_ranges[] = {
     {DSC_FULL, DSC_FULL, 1, "Sweep all six issue phases"},
     {SDO_SCOPE, SDO_SCOPE, 1, "Stopped-VI dirty stores before a sequential refill"},
     {SDO_RELOCATED, SDO_RELOCATED, 1, "Stopped-VI dirty stores with results in another bank"},
+    {IBW_SCOPE, IBW_SCOPE, 1, "Count probes at the I-cache refill boundary"},
 };
 static const struct accu_parameters dsc_parameters = {
     .ranges = dsc_ranges, .range_count = sizeof dsc_ranges / sizeof *dsc_ranges,

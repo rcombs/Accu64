@@ -316,6 +316,8 @@ ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_2459},
     {IRP_ID, "cpu.icache-index-restart-page (CPU clocks)", irp_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2473},
+    {IBW_ID, "cpu.icache-refill-execution-boundary (CPU clocks)", ibw_compact,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
 
     {0},
 };

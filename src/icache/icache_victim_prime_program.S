@@ -7,7 +7,7 @@
     .section .rodata.icache_victim_prime_image,"a",@progbits
     .balign 32
     .globl ivp_image, ivp_offer, ivp_return, ivp_target, ivp_target_end
-    .macro ivp_runner image,offer,close,crossing=0,extra=0,guarded=0,base=IVP_CODE
+    .macro ivp_runner image,offer,close,crossing=0,extra=0,guarded=0,base=IVP_CODE,witness=0
 \image:
     /* a0 = target PC, a1 = line to make resident (zero for invalid),
        a2 = fixed live work area, a3 = requested prime issue phase. */
@@ -75,6 +75,11 @@
     lw      $s1,16($t4)
     sw      $t3,IVP_TAGS($a2)
     sync
+    .if \witness
+    /* Warm the only cached data line used by the target image after
+       the last setup store and before acquiring the beam edge. */
+    lw      $t3,IBW_WARM_WORD($a2)
+    .endif
 
     /* The counter stays enabled with H_START zero, as in ICL1.
        Use a fresh ordinary line inside the passing V window. */
@@ -113,6 +118,9 @@
     .endif
 
 .Lreport\@:
+    .if \witness
+    sw      $a3,IBW_COUNT_SAMPLE($a2)
+    .endif
     .if \guarded && \crossing
     move    $t3,$s0
     move    $t4,$v1
@@ -225,7 +233,11 @@ ivg_runway:
     nop
 \offer:
     jalr    $a0
+    .if \witness
+     move   $a3,$zero     /* NOP control leaves the interior stamp zero. */
+    .else
      nop
+    .endif
 \close:
     mfc0    $t0,$9
     nop
@@ -361,4 +373,21 @@ dsc_gate_image:
 #include "icache_branch_fallthrough_program.inc"
 #include "icache_index_restart_program.inc"
 
+    .section .rodata.accu64.after_scopes.final.163.icache_boundary,"a",@progbits
+    .balign 32
+    .globl ibw_image, ibw_offer, ibw_return
+    ivp_runner ibw_image,ibw_offer,ibw_return,1,DSC_PHASE_EXTRA,1,DSC_PHASE_CODE,1
+
+    .globl ibw_load, ibw_dep, ibw_seed, ibw_probe, ibw_jump
+ibw_load:
+    lw      $t1,IBW_WARM_WORD($a2)
+ibw_dep:
+    or      $v0,$t1,$zero
+ibw_seed:
+    or      $v0,$s6,$zero
+ibw_probe:
+    mfc0    $a3,$9
+ibw_jump:
+    jr      $ra
+     nop
     .set pop
