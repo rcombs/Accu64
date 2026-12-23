@@ -1,0 +1,132 @@
+from functools import lru_cache
+import hashlib
+import random
+import struct
+import unittest
+
+from tools.vi_line_buffer import cpu_group, fully_covered, predict
+
+
+def scan(mode=3, bpp=2, start=108, span=640, pitch=160, dx=256, dy=0,
+         x=0, y=0, v0=37, v1=511, **kwargs):
+    registers = dict(ctrl=0x3000 | mode << 8 | (2 if bpp == 2 else 3),
+                     origin=0x10000, width=pitch, h_video=start << 16 | (start + span),
+                     v_video=v0 << 16 | v1, x_scale=x << 16 | dx, y_scale=y << 16 | dy)
+    return predict(registers, **kwargs)
+
+
+def quarters(result):
+    # Same units as the 2708–2710 table in docs/vi-replicate.md.
+    return [None if a is None else (a - 0x10000) // 4 for a in result["sources"][::8]]
+
+
+class ViLineBuffer(unittest.TestCase):
+    def test_replicate_edges(self):
+        for bpp, edge, expected in ((2, 128, [32, 48, 64, 80]),
+                                    (4, 64, [160, 176, 128, 144])):
+            before = scan(bpp=bpp, start=edge-1, span=608)
+            self.assertEqual(quarters(before), [None, None, 0, 16])
+            self.assertEqual(quarters(scan(bpp=bpp, start=edge, span=608)), expected)
+        self.assertEqual(quarters(scan(dx=512)), [None, None, 0, 16])
+        self.assertEqual(quarters(scan(dx=513)), [160, 176, 128, 144])
+
+    def test_window_and_phase(self):
+        self.assertEqual(quarters(scan(start=128, span=125)), [None, None, 0, 16])
+        self.assertEqual(quarters(scan(start=128, span=126)), [32, 48, 0, 16])
+        self.assertEqual(quarters(scan(start=128, span=380)), [32, 48, 0, 16])
+        self.assertEqual(quarters(scan(start=128, span=380, x=512)), [32, 48, 64, 80])
+
+    def test_chart_menu_history(self):
+        def source(tag):
+            return lambda address: (tag, address, 255, 0)
+
+        chart = scan(2, dy=256, read=source(1))
+        self.assertEqual(quarters(chart), [4800, 4800, 4784, 4784])
+        menu = scan(2, pitch=320, dx=512, read=source(2), previous=chart["slots"])
+        self.assertEqual(quarters(menu), [144, None, 160, None])
+        band = scan(read=source(3), previous=menu["slots"])
+        self.assertEqual(band["slots"][::4], [2]*8 + [1]*8 + [3]*16)
+        self.assertEqual(band["slots"][32:64], chart["slots"][32:64])
+
+    def test_fraction_and_vertical_carry(self):
+        self.assertEqual(scan(v0=36, v1=45)["lines"], 4)
+        self.assertEqual(scan(v0=37, v1=46)["lines"], 5)
+        self.assertEqual(quarters(scan(2, dy=512, v1=43)), [160, 160, 144, 144])
+        self.assertEqual(quarters(scan(2, y=1024)), [80, None, 64, None])
+        self.assertEqual(quarters(scan(2, y=1)), [80, 160, 64, 144])
+        self.assertEqual(quarters(scan(dy=3584, v1=43)), [None, None, 240, 256])
+
+    def test_conditional_aa_halo(self):
+        # A partial word immediately before the upper bank's last block.
+        full = scan(1, span=128, v1=39, coverage=lambda a, b: True)
+        sparse = scan(1, span=128, v1=39, coverage=lambda a, b: a != 0x10000+56)
+        self.assertIsNone(full["sources"][16+5])
+        self.assertEqual(sparse["sources"][16+5], 0x10000+64-320+8)
+        self.assertEqual(full["sources"][31], 0x10000+56)
+        self.assertEqual(sparse["sources"][31], 0x10000+56)
+        self.assertEqual(sparse["sources"][16+8], 0x10000+64+320)
+        with self.assertRaises(ValueError):
+            scan(1)
+
+    def test_coverage_and_limits(self):
+        self.assertEqual(cpu_group(0x40000890, 0x40010892)[2], 0x0c)
+        self.assertFalse(fully_covered((0x10001, 0x10001, 0xfe, 0), 2))
+        self.assertTrue(fully_covered((0xe0, 0xfe, 0, 0), 4))
+        self.assertFalse(scan()["warnings"])
+        self.assertTrue(scan(pitch=159)["warnings"])
+        self.assertTrue(scan(0, 4, dx=1024)["warnings"])
+        self.assertEqual(scan(v1=37)["sources"], [None]*32)
+
+    def test_unaligned_estimate(self):
+        regs = dict(ctrl=0x3302, origin=0x10002, width=320, h_video=128 << 16 | 768,
+                    v_video=37 << 16 | 45, x_scale=256, y_scale=0)
+        result = predict(regs)
+        self.assertTrue(result["warnings"])
+        self.assertEqual(quarters(result), [64, 80, 96, 112])
+        regs["x_scale"] |= 3072 << 16
+        self.assertEqual(quarters(predict(regs)), [98, 114, 66, 82])
+
+    def test_original_console_holdout(self):
+        # SHA-256 of the actual 432 x 128 big-endian port reads from the
+        # separate NTSC holdout, in capture order. See docs/vi-line-buffer.md.
+        def word(i):
+            nibble = 15 if i & 64 else ((i >> 1) ^ (i >> 5)) & 15
+            pair = nibble if i & 1 else nibble >> 2
+            return (0x40000000 | ((i & 0x7f00) << 9) | ((i & 255) << 8) |
+                    ((pair & 2) << 15) | (224 if i & 64 else 0) | (pair & 1))
+
+        @lru_cache(None)
+        def read(address):
+            self.assertTrue(0 <= address < 131072 and address % 8 == 0)
+            i = address // 4
+            return cpu_group(word(i), word(i + 1))
+
+        seed = []
+        for i in range(0, 128, 4):
+            seed.extend((0xa5005a00 + i*65537, 0xa5005a00 + (i+1)*65537, 64 + i//4, 0))
+
+        rng = random.Random(0xabc37183)
+        digest = hashlib.sha256()
+        for j in range(432):
+            mode, bpp = j % 4, (2 if j % 8 < 4 else 4)
+            h = rng.randrange(48, 194)
+            span = rng.randrange(32, 769 - h)
+            limit = (2048, 1280, 4096, 4096)[mode] // bpp
+            dx = rng.choice([rng.randint(192, limit), rng.randint(192, limit), limit, 192, 256])
+            pitch = rng.randrange(4, 161) * 8 // bpp
+            dy = rng.randrange(4096)
+            max_lines = int(112000 / (pitch * bpp * max(1, dy / 1024))) - 8
+            lines = rng.randrange(1, 1 + min(219, max_lines))
+            x, y = rng.randrange(4096), rng.randrange(4096)
+            origin = 4096 + rng.randrange(0, 256, 8)
+            v = rng.randrange(32, 66)
+            flags = rng.choice([0, 8, 12, 16, 65536, 65564])
+            end = v + 2*lines + rng.randrange(-1, 2)
+            regs = dict(ctrl=0x3000 | mode << 8 | (2 if bpp == 2 else 3) | flags,
+                        origin=origin, width=pitch, h_video=h << 16 | (h + span),
+                        v_video=v << 16 | end, x_scale=x << 16 | dx, y_scale=y << 16 | dy)
+            result = predict(regs, read=read, previous=seed)
+            self.assertEqual(result["warnings"], [], j)
+            digest.update(struct.pack(">128I", *result["slots"]))
+        self.assertEqual(digest.hexdigest(),
+                         "f43bc8d7bbe4e9784f2462f6abdbf1734fe9bd79f570c79ab123620b7ffed760")
