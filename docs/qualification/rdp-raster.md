@@ -5003,6 +5003,64 @@ archive keeps those early cursor differences with the timing data.
 Cold Default and warm ALL each cover 1,318 rows with unchanged
 outcomes against the qualified main base.
 
+## OVL1 overlapping blend dependencies
+
+Two independent direct NTSC SummerCart64 boots passed 951 visits each
+in reciprocal order. The #1682 scope ROM SHA-256 digests are
+`b287b52cde164d11bb671da03382eb60681006ec8a3f172fe87e51428066cd4d`
+and `f0e190417f272047e1c63f153e70b348bb34d02d8fb3fd837146edcc8895a481`.
+The sampler disabled VI before the refresh gate and offered END
+within brackets spanning +98 to +133 Count from the rising RI BANK
+edge. Both boots recorded four distinct beam-to-END bands from
++14,988 to +23,965 Count, with VI parked for the offer. All 951
+reciprocal pairs share refresh-to-END and observation apertures.
+435 pairs also have intersecting beam-to-END brackets. The raw
+packets retain each band and observation independently.
+
+At X=30, Y=33, red alone yields `909590d7`, green alone yields
+`14951c97` in the two overlapping geometries, and the separately
+drained pair yields `4c4b4c4d`. Every no-store overlap ends at the
+drained word and reproduces the same crop in both boots. Every
+disjoint arm keeps `909590d7` at the watched word. Both boots
+observe the red word at the 704-Count programmed age in every arm.
+The first sampled chained word depends on geometry and command spacing.
+
+| Inter-draw slot and mode | Exact overlap | Partial overlap |
+|---|---:|---:|
+| NoOp, multiple primitive | 1408 | 896 |
+| NoOp, single primitive | 1408 | 944 |
+| PipeSync, multiple primitive | 1440 | 944 |
+| PipeSync, single primitive | 1472 | 944 |
+| NoOp plus four NOPs, multiple primitive | 1408 | 896 |
+| NoOp plus 24 NOPs, multiple primitive | 1440 | 944 |
+
+The table gives the first programmed Count at which the independent CPU
+read saw the chained word. Both orders reproduced each sampled pixel
+and DP interrupt outcome. The 384-Count cursor aperture yields START
++480 in every arm, past both draw commands at the tightest cut. This
+only establishes command intake. The first terminal CURRENT sample
+is at age 3456. Raw MI.DP is present by the age-3584 aperture in all
+arms and by age 3328 in four disjoint arms. Independent visits cannot
+resolve the order of the two terminal events inside a shared interval.
+
+For the tight partial overlap in multiple-primitive mode, a store
+bracket at +605…610 Count produces `440f4411`, the same word as the
+drained control tagged before red. The store at +820…825 Count
+produces `041f0421`, matching the drained control tagged between
+red and green. The +838…842 Count store leaves the untagged chained
+result even though a matching read at +852…871 still sees red.
+A store at +885…890 survives unchanged as `003f003f`. Separate
+register-only visits always settle to the chained word, and the
+archive retains the intervening ages where the marker was overwritten.
+This bounds when a CPU store can still change the successor's blend.
+The data leave open whether the successor ever sees a predecessor
+value before the CPU can see it. The ROM scores functional controls,
+settled color and guards, command integrity and the terminal interrupt.
+
+The warm compact #1682 run passed all 14 visits. The SBC1 #1510:2A
+scope passed 112 visits and the SRA1 #1598 compact timing row passed
+on the same ROM.
+
 ## FSL1 no-Z fixed span length
 
 Two independent 30-second-off NTSC Expansion Pak SummerCart64 direct
