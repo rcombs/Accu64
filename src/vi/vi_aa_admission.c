@@ -16,18 +16,18 @@ enum {
     ID = 2475, MAGIC = 0x56414131, /* VAA1 */
     FAR = 0x240000, NEAR = 0x680000, VICTIM = 0x2000, PRIME = VAA_PRIME_DISP,
     FRAME = 0x640000, WIDTH = 320, HEIGHT = 240, FRAME_WORDS = WIDTH * HEIGHT / 2,
-    VB = 0x002501ff, HB = 0x006c02ec, AA0_MODE = 0x13016, AA1_MODE = 0x13116,
+    VB = 0x002501ff, HB = 0x006c02ec, AA0_MODE = 0x13016, AA1_MODE = 0x13116, AA2_MODE = 0x13216,
     SOURCE = 0x486bac17, CLEAN_DATA = 0x6594ad23, MARK = 0x5a, FRAME_GUARD = 0x526e91c4,
     COMMANDS = 0x230000, TEXTURE = 0x233000, COVERAGE_COLOR = 0x0805,
     COVERAGE_BOTTOM = 96, COVERAGE_TOP = 72, WITNESS_X = 11, WITNESS_Y = 81,
     BAD_SETUP = 1, BAD_DEVICE = 2, BAD_BEAM = 4, BAD_DATA = 8, BAD_TAG = 16, BAD_FRAME = 32,
     CLEAR_MI_MASK = 0x555, SET_VI_MASK = 0x080,
 };
-enum { CLOSED, AA0, AA1, WINDOWS };
+enum { CLOSED, AA0, AA1, WINDOWS, AA2, CLOSED_AA2 };
 enum { BYTE, WORD, BURST, WORKLOADS };
-enum { COMPACT, SWEEP, COVERAGE };
+enum { COMPACT, SWEEP, COVERAGE, WORD_SWEEP };
 enum { VISITS = 2, PLACES = 2 };
-enum { COMPACT_AGE = 1200, SWEEP_NEAR_AGE = 1252, SWEEP_THIRD_AGE = 1340 };
+enum { COMPACT_AGE = 1200, SWEEP_NEAR_AGE = 1252, SWEEP_THIRD_AGE = 1340, COVERAGE_CLEAR_AGE = 1284 };
 static const uint16_t ages[] = {
     192, 384, 576, 768, 960, 1088, 1120, 1144, 1160, 1168, 1176, 1184,
     1192, 1200, 1208, 1216, 1224, 1232, 1240, 1248, 1256, 1264, 1272,
@@ -39,6 +39,7 @@ static const uint16_t sweep_ages[] = {SWEEP_NEAR_AGE, SWEEP_THIRD_AGE};
 enum {
     AGE_COUNT = sizeof ages / sizeof *ages, BURST_COUNT = sizeof burst_ages / sizeof *burst_ages,
     LAYOUT_ARMS = AGE_COUNT * 2 + BURST_COUNT, SWEEP_ARMS = LAYOUT_ARMS + sizeof sweep_ages / sizeof *sweep_ages,
+    COVERAGE_ARMS = LAYOUT_ARMS + 1,
     MAX_ROWS = VISITS * WINDOWS * PLACES * SWEEP_ARMS,
 };
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const dp = (void *)0xa4100000u;
@@ -125,6 +126,18 @@ static bool wait_line(uint32_t line)
     return false;
 }
 
+static uint32_t aa_control(unsigned mode)
+{
+    if (mode == AA2 || mode == CLOSED_AA2)
+        return AA2_MODE;
+    return mode == AA1 ? AA1_MODE : AA0_MODE;
+}
+
+static uint32_t aa_horizontal(unsigned mode)
+{
+    return mode == CLOSED || mode == CLOSED_AA2 ? 0 : HB;
+}
+
 static bool video_start(unsigned mode)
 {
     const uint32_t values[] = {
@@ -136,7 +149,7 @@ static bool video_start(unsigned mode)
         if (i != 4)
             vi[i] = values[i];
     fence();
-    return accu_vi_start_scanout(mode == AA1 ? AA1_MODE : AA0_MODE, mode == CLOSED ? 0 : HB, VB);
+    return accu_vi_start_scanout(aa_control(mode), aa_horizontal(mode), VB);
 }
 
 static bool video_switch(unsigned mode)
@@ -146,11 +159,11 @@ static bool video_switch(unsigned mode)
     if (!wait_line(0))
         return false;
     vi[0] = 0;
-    vi[9] = mode == CLOSED ? 0 : HB;
+    vi[9] = aa_horizontal(mode);
     fence();
     const uint32_t disabled = TICKS_READ();
     while (TICKS_READ() - disabled < 3200) {}
-    vi[0] = mode == AA1 ? AA1_MODE : AA0_MODE;
+    vi[0] = aa_control(mode);
     fence();
     return true;
 }
@@ -168,10 +181,10 @@ static bool quiet(const struct devices *d)
            !((d->pi_status | d->si_status) & 3) && !(d->mi & MI_DP);
 }
 
-static void install(unsigned work)
+extern const uint32_t vaa_warm_end[], vaa_end[], vaa_compare_poll[], vaa_precise_poll[], vaw_end[];
+
+static void patch_work(uint32_t *image, unsigned work)
 {
-    uint32_t image[VAA_CODE_BYTES / 4];
-    memcpy(image, accu_vi_aa_admission_image, sizeof image);
     for (unsigned i = 0; i < VAA_REQUESTS; ++i) {
         uint32_t *const instruction = &image[accu_vi_aa_admission_offsets[i] / 4];
         if (i && work != BURST)
@@ -179,7 +192,37 @@ static void install(unsigned work)
         else if (work == WORD)
             *instruction = (*instruction & 0x03ffffff) | 0x8c000000;
     }
-    accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
+}
+
+static size_t copy_precise(uint32_t *image, const uint32_t *poll)
+{
+    const uint32_t *const start = accu_vi_aa_admission_image;
+    const size_t bytes = 4 * (vaw_end - start);
+    if (bytes > PRESS_CODE_BYTES)
+        return 0;
+    memcpy(image, start, bytes);
+    image[vaa_warm_end - start] += 4 * (vaw_end - vaa_end);
+    image[vaa_compare_poll - start] = 0x10000000u | ((poll - vaa_compare_poll - 1) & 0xffffu);
+    image[vaa_compare_poll - start + 1] = 0;
+    return bytes;
+}
+
+static bool install(unsigned work, bool precise)
+{
+    if (precise) {
+        uint32_t image[PRESS_CODE_BYTES / 4];
+        const size_t bytes = copy_precise(image, vaa_precise_poll);
+        if (!bytes)
+            return false;
+        patch_work(image, work);
+        accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, bytes);
+    } else {
+        uint32_t image[VAA_CODE_BYTES / 4];
+        memcpy(image, accu_vi_aa_admission_image, sizeof image);
+        patch_work(image, work);
+        accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
+    }
+    return true;
 }
 
 static uint32_t cache_tag(const void *index)
@@ -194,7 +237,7 @@ static uint32_t expected_tag(uint32_t addr, unsigned state)
     return (addr >> 4 & 0xffffff00u) | state;
 }
 
-static unsigned trial(struct row *r, bool compare)
+static unsigned trial(struct row *r, bool compare, bool precise)
 {
     const uint32_t addr = r->place ? NEAR : FAR;
     uint32_t *const target = cached(addr), *const victim = cached(addr + VICTIM);
@@ -244,7 +287,8 @@ static unsigned trial(struct row *r, bool compare)
         (int32_t)(s->open[0] - s->edge_lo) <= (int32_t)r->age + 8 :
         edge_width <= 128 && age - r->age <= 20;
 
-    if (!edge_width || !opening_ok || (s->return_vi & 0x3ff) != VAA_BEAM ||
+    if (!edge_width || !opening_ok || (precise && (edge_width != 3 || s->open[0] - s->edge_hi != r->age + 2)) ||
+        (s->return_vi & 0x3ff) != VAA_BEAM ||
         s->return_hi - s->return_lo > 128 || s->prime_hi - s->prime_lo > 128 ||
         s->edge_lo - s->prime_hi > 3100 || s->edge_lo - s->prime_hi < 2700)
         errors |= BAD_BEAM;
@@ -389,14 +433,14 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
         r->place = 1;
         r->age = COMPACT_AGE;
     } else {
-        const unsigned per_place = p->profile == SWEEP ? SWEEP_ARMS : LAYOUT_ARMS;
+        const unsigned per_place = p->profile == SWEEP ? SWEEP_ARMS : COVERAGE_ARMS;
         r->mode = p->profile == SWEEP ? index / (PLACES * per_place) : AA1;
         r->place = index / per_place % PLACES;
 
         const unsigned within = index % per_place;
         r->work = within < AGE_COUNT * 2 ? within / AGE_COUNT : BURST;
         if (within >= LAYOUT_ARMS)
-            r->age = sweep_ages[within - LAYOUT_ARMS];
+            r->age = p->profile == SWEEP ? sweep_ages[within - LAYOUT_ARMS] : COVERAGE_CLEAR_AGE;
         else
             r->age = r->work == BURST ? burst_ages[within - AGE_COUNT * 2] : ages[within % AGE_COUNT];
         r->coverage = group;
@@ -405,8 +449,10 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
         r->errors = BAD_SETUP;
     } else {
         *current = r->mode;
-        install(r->work);
-        r->errors = trial(r, p->profile != COMPACT);
+        const bool precise = r->work == BURST &&
+                             ((p->profile == SWEEP && r->place && r->age == SWEEP_THIRD_AGE) ||
+                              (p->profile == COVERAGE && !r->place && r->age == COVERAGE_CLEAR_AGE));
+        r->errors = install(r->work, precise) ? trial(r, p->profile != COMPACT, precise) : BAD_SETUP;
     }
     p->errors |= r->errors;
 }
@@ -492,8 +538,8 @@ static void score(struct accu_result *result, struct packet *p)
              * coverage effect independently in each visit. */
             valid &= score_delta(result, full_near, partial_near, 1, INT32_MIN, 30);
             valid &= score_delta(result, full_far, partial_far, 1, INT32_MIN, 9);
-            valid &= score_delta(result, sample_at(p, v, AA1, 0, BURST, 1280, 0),
-                                 sample_at(p, v, AA1, 0, BURST, 1280, 1), 0, -2, 3);
+            valid &= score_delta(result, sample_at(p, v, AA1, 0, BURST, COVERAGE_CLEAR_AGE, 0),
+                                 sample_at(p, v, AA1, 0, BURST, COVERAGE_CLEAR_AGE, 1), 0, -2, 3);
             valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1160, 0),
                                  sample_at(p, v, AA1, 1, BURST, 1160, 1), 1, 3, 9);
             valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1280, 0),
@@ -536,6 +582,8 @@ static void score(struct accu_result *result, struct packet *p)
     }
 }
 
+#include "vi_aa_word.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -547,6 +595,10 @@ static void test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     const unsigned profile = accu_test_argument();
+    if (profile == WORD_SWEEP) {
+        vaw_test(result);
+        return;
+    }
     if (profile != COMPACT) {
         saved_mask = *mi_mask;
         accu_on_cleanup(restore_compare);
@@ -557,7 +609,7 @@ static void test(struct accu_result *result)
     const unsigned groups = profile == COVERAGE ? 2 : 1;
 
     const unsigned arms = profile == COMPACT ? WINDOWS :
-                          PLACES * (profile == SWEEP ? WINDOWS * SWEEP_ARMS : LAYOUT_ARMS);
+                          PLACES * (profile == SWEEP ? WINDOWS * SWEEP_ARMS : COVERAGE_ARMS);
     data_cache_hit_writeback_invalidate(&report, offsetof(struct packet, row) + VISITS * groups * arms * sizeof(struct row));
     struct packet *const p = UncachedAddr(&report);
     memset(p, 0, offsetof(struct packet, row));
@@ -651,6 +703,7 @@ static void test(struct accu_result *result)
 
 static const struct accu_parameter_range ranges[] = {
     {SWEEP, SWEEP, 1, "Horizontal sweep"}, {COVERAGE, COVERAGE, 1, "Matched coverage sweep"},
+    {WORD_SWEEP, WORD_SWEEP, 1, "AA0, AA1 and AA2 word admission"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2475 = {.parameters = &parameters};
