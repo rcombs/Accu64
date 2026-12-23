@@ -2947,6 +2947,79 @@ ALL rows, each with zero failures and 257 expected skips. Both verdict
 tables agree with the archived main by test ID. The host suite ran 178
 checks with nine optional skips.
 
+### PSC1 single CPU MMIO probes at SP launch
+
+The forward and reverse #2433 captures each execute 1,713
+visits on independent original NTSC SummerCart64 cold boots.
+The CPU opening stays at +116 Count from the pre-release stamp,
+with the high Count half. The post-SYNC release stamp narrows
+the release-to-opening Count interval to 113–116. Both measured RI
+strata, +160 and +800, use a rising BANK edge and an uncached
+prime at `0x1bb330`. The RSP enters at `0x680` and the CPU reads
+from the original PSR1 LW PC `0x801db284`.
+Each boot has 1,204 within-boot contrasts with overlapping
+apertures, including 40 and 45 with identical phase keys.
+All 1,713 reciprocal visits overlap the corresponding apertures
+and agree on recovered CPU clocks and the independent local samples.
+
+These are live-minus-parked CPU clocks for SP_STATUS, parked
+DPC_CLOCK, and stopped VI_CURRENT. All three match in every
+measured DMA geometry. Parked is 26 clocks for each endpoint.
+MI_INTR is 15 clocks with DMA live or parked. Dry is four clocks.
+
+| Shift from RSP slot 145 | −4 | −3 | −2 | −1 | 0 | +1 | +2 | +3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8-byte read | 0 | +1 | +3 | +4 | +3 | +3 | +3 | 0 |
+| 128-byte read and both write sizes | — | +1 | +3 | +4 | +3 | +3 | +3 | 0 |
+
+The −4 and +3 cuts bound the six positive sampled shifts.
+All farther 8-byte flanks are zero. The interval holds when
+transfer length and direction change, and extends to the DPC
+and VI register reads. This places part of the observed
+interaction on a path shared across devices. The sweep changes
+the programmed RSP issue time by one RCP clock at a time and
+retains the CPU release bracket. The CPU reply and local SP
+effects can also include a response or arbitration delay.
+The command acceptance edge and exact tie ordering remain
+unresolved.
+
+In separate local observer visits, at shift zero the three
+shared-endpoint reads see the old 8-byte head and tail at slot
+18 and a busy DMA where the dry controls see the new words
+and a clear flag. For the 128-byte read, the old head at 18
+and old tail at 32 are independently delayed. MI_INTR follows
+the dry witnesses.
+
+At shift +3, CPU-only observations are back at 26 clocks.
+The corresponding local observer visits take 27 clocks with
+those same three MMIO probes and retain the delayed incoming
+word observations. They also catch outgoing BUSY set at slot
+12 for 8 bytes and slot 26 for 128 bytes, where the dry and
+MI_INTR visits have cleared. Keep the single-tap data separate
+from the CPU-only return measurements.
+
+The existing PSR1 parameter 7 cold holdout passes 1,184
+visits at its original addresses. #2433 Default passes in
+the cold scope, the warm dispatch, and the `500 2433 501`
+reordered control. The initial twelve-visit Default dispatch
+passed the guest grade and took 202.156 ms over USB. The
+four-visit Default dispatch takes 190.789 ms against the
+200 ms preflight budget. Both longer scope packets retain all
+CPU and independent SP observer visits.
+
+| Cold scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| PSC1 forward | `96b19c9b3d163b6e64594013a1af805f841e499d6e3b43801aa041bbdecaa358` | `2000db717fe82275c9457a519ae347110b729b3c79537aa2f3cb430f5d5e1f6b` |
+| PSC1 reverse | `9934899831148db622bfa79d4cd5259676c1fe7bb8e69144e7c0769b2e8787c7` | `2d4e0c6d3a427319f9dae4985033775f59904db849fc166b88b94451295a7dc2` |
+| PSR1 holdout | `1e319a4236dbbdf8e47cc158ec2131e687e9bcc28f84de168452edecfb3bf38f` | `71ee762d6d03a04876ec880dafbc20a7ba8e84be701e794c3dbe4f391387932d` |
+| #2433 Default | `c8348311bf82fe3eac76652a4130d8bfc6592af5e9a9b6cd624e72c1115bae06` | `99a5de3a1c028d53d5205d870e6bfe4e7245fa8ca1857c9339a55715aed4a95e` |
+
+The intake request SHA-256 is
+`d001acfe3bc0a6aec7c22cb0d474d081917b2d275a1031abbb264c7dfee67265`.
+Evidence is indexed at
+`Accu64Validation/runs/60fdb5058b28be85528a2420ee49f7cfb4eda6dd1859e1fa066655419ba140ca/`.
+[Fixture and decoder](../contention.md#one-cpu-mmio-probe-at-the-sp-dma-launch)
+
 ## CPU, SP, DPC, AI and VI arbitration controls
 
 The exact integrated cartridge has SHA-256
