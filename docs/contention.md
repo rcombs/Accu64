@@ -1503,6 +1503,55 @@ and MI_INTR reads at the nominal 8-byte incoming launch.
 python3 -B tools/check_mmio_sp_command.py --check forward.bin reverse.bin --json psc1.json
 ```
 
+#### Reciprocal SP DMA and DPC END spacing
+
+**#2689** (RGC1) issues an SP DMA length write and a DPC_END
+write from resident RSP IMEM. The CPU establishes an empty DPC
+range. The RSP's END write extends it by one RDRAM NOOP word.
+The active and dry cases share the same command PCs, with NOPs
+at inactive sites. Gaps of one, two, three, four, eight and
+sixteen instruction slots run in both device orders. Both solo
+clients and the neither control are retained.
+[RSP Programmer’s Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The CPU clears the VI fetch window and stops VI. The cached
+worker brackets a rising RI bank edge, primes the SP page and
+gates clear-HALT, then keeps the quiet experiment in registers.
+A separate single-tap visit samples the incoming DMEM head,
+SP DMA_BUSY, DPC_CURRENT or DPC_END. Both command slots stay
+reserved in every mask, including the dry controls. The CPU
+brackets terminal BREAK through Cause for comparison with
+the untapped runs. It reads RI again after both devices settle.
+
+The geometry scopes move the DPC list to a conflicting 2 KiB
+page or the Expansion Pak device, and repeat short gaps with
+8-byte and 128-byte reads and writes. The CPU treatment scopes
+add one CPU SP_STATUS load while independently sampling the
+RSP-local BUSY and DPC_CURRENT witnesses. The CPU load's return
+bracket and its observed BUSY bit are recorded separately.
+
+The decoder matches each client's progress to its own isolated
+visit at the same nominal offer slot and opening phase. Local
+BUSY and END describe public state. The incoming DMEM word and
+DPC_CURRENT describe later movement of data. The nominal
+instruction slots leave uncertainty about actual eligibility
+and any stalls in the observer. The terminal BREAK bracket
+bounds changes to the RSP path at that bracket's resolution.
+The guest scores matched launch controls, payloads, qualified
+progress taps and CPU response timing. The compact case uses the
+two-slot gap and samples both clients during and after their
+separation in data movement.
+
+`RUN 2689 00000001` and `RUN 2689 00000002` select the core
+reciprocal orders. Parameters 3 and 4 select the geometry
+orders and 5 and 6 select the CPU treatment orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rgc1.z64 2689 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin rgc1.bin --rom rgc1.z64
+python3 -B tools/check_rcp_command_spacing.py rgc1.bin
+```
+
 [Console qualification](qualification/contention.md#psc1-single-cpu-mmio-probes-at-sp-launch)
 
 ## Arbitration history and sustained request controls
