@@ -16,9 +16,13 @@ OBSERVERS = ("busy", "cursor", "sparse")
 OFFSETS = (0, 8, 128)
 FRAGMENT_SKIPS = (0, 8, 128, 2048, 3968, 4080, 4088)
 FRAGMENT_FIRST = 16
+HALF_FIRST = FRAGMENT_FIRST + 2 * len(FRAGMENT_SKIPS)
+HALF_OFFSETS = (56, 64, 72)
 
 
 def profiles(argument):
+    if argument == 5:
+        return range(HALF_FIRST, HALF_FIRST + len(HALF_OFFSETS))
     if argument in (3, 4):
         return range(FRAGMENT_FIRST, FRAGMENT_FIRST + 2 * len(FRAGMENT_SKIPS))
     return range(16)
@@ -46,8 +50,9 @@ def decode(raw):
      source, local, issue, tap, ri, control, h_start, v_start, pc, _) = HEADER.unpack_from(raw)
     matrix = profiles(argument)
     layout = ROW_ABSOLUTE if version == 3 else ROW
-    if (magic != 0x4C525031 or version not in (1, 2, 3) or stride != layout.size or argument not in (0, 1, 2, 3, 4)
-            or expected != (len(matrix) * len(OBSERVERS) * 2 if argument else 30) or complete > expected
+    visits = len(HALF_OFFSETS) * 2 if argument == 5 else len(matrix) * len(OBSERVERS) * 2 if argument else 30
+    if (magic != 0x4C525031 or version not in (1, 2, 3) or stride != layout.size or argument not in (0, 1, 2, 3, 4, 5)
+            or expected != visits or complete > expected
             or len(raw) != HEADER.size + complete * stride
             or (mailbox and (mailbox["id"], mailbox["parameter"]) != (ID, argument))):
         raise ValueError("invalid LRP1 packet")
@@ -89,7 +94,9 @@ def check(packet):
     if packet["flags"] or packet["complete"] != packet["expected"]:
         raise ValueError(f"LRP1 flags {packet['flags']:#x}, "
                          f"{packet['complete']}/{packet['expected']} visits")
-    if packet["argument"]:
+    if packet["argument"] == 5:
+        arms = [(p, "busy") for p in profiles(5)]
+    elif packet["argument"]:
         arms = [(p, observer) for p in profiles(packet["argument"]) for observer in OBSERVERS]
     else:
         arms = [(p, "busy") for p in range(12)] + [(p, "cursor") for p in range(9, 12)]
@@ -110,6 +117,10 @@ def check(packet):
             skip = FRAGMENT_SKIPS[index % len(FRAGMENT_SKIPS)]
             if (row["source"], row["width"], row["rows"], row["skip"]) != (0x400000, 4096, count, skip):
                 raise ValueError(f"bad fragment geometry for {identity}")
+        if packet["argument"] == 5:
+            source = packet["source"] + HALF_OFFSETS[row["profile"] - HALF_FIRST]
+            if (row["source"], row["width"], row["rows"], row["skip"]) != (source, 4096, 64, 0):
+                raise ValueError(f"bad half-packet geometry for {identity}")
 
 
 def hypotheses(row):
@@ -155,6 +166,11 @@ def contrasts(packet):
                           opening_intersection=[lo, hi] if lo <= hi else None, signed_count=span))
 
     for visit in range(2):
+        if packet["argument"] == 5:
+            for neighbor in (0, 2):
+                compare(f"+{HALF_OFFSETS[neighbor]}-minus-+64", [((visit, HALF_FIRST + neighbor, "busy"), 1),
+                                                              ((visit, HALF_FIRST + 1, "busy"), -1)])
+            continue
         for profile in profiles(packet["argument"]):
             for observer in ("cursor", "sparse"):
                 compare(f"{observer}-minus-busy", [((visit, profile, observer), 1), ((visit, profile, "busy"), -1)])

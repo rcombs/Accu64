@@ -10,6 +10,7 @@
 #include "contention/device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "rsp_active_mem.h"
+#include "rsp_beam_bank.h"
 #include "rsp_cache.h"
 #include "rsp_irq.h"
 #include "rsp_prefix.h"
@@ -2570,7 +2571,7 @@ enum {
     BEAM_COMPACT_SPAN = (BEAM_COMPACT_ROWS - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH,
     BEAM_FULL_LOAD = ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_rsp_beam_load_OFFSET) + ACCU_EXPANSION_BASE,
     BEAM_FULL_SCANOUT = ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_beam_counter_scanout_OFFSET) + ACCU_EXPANSION_BASE,
-    BEAM_FULL_SOURCE = ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_beam_counter_source_OFFSET) + ACCU_EXPANSION_BASE,
+    BEAM_FULL_SOURCE = BBS_SOURCE,
 };
 #define beam_counter_source ACCU_SCRATCH_ARRAY(beam_counter_source, uint32_t)
 #define beam_counter_scanout ACCU_SCRATCH_ARRAY(beam_counter_scanout, uint16_t)

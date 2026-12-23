@@ -3,6 +3,7 @@
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
+#include "rsp/rsp_beam_bank.h"
 #include "scratch_code.h"
 #include "sp_long_read_layout.h"
 #include "test_policy.h"
@@ -15,7 +16,7 @@ enum {
     LRP_BANK_BYTES = 4096, LRP_SKIP = 4088, LRP_OLD_ROWS = 256,
     LRP_HOLDOUT = 15, LRP_PROFILES = 16, LRP_COMPACT = 15,
     LRP_MATRIX = 12, LRP_FIRST_WIDE_LONG = 9,
-    LRP_FRAGMENT = 3, LRP_FRAGMENT_REVERSE = 4,
+    LRP_FRAGMENT = 3, LRP_FRAGMENT_REVERSE = 4, LRP_HALF_PACKET = 5,
     LRP_VISITS = 2,
     LRP_AUTO_REFRESH = 1u << 17, LRP_REFRESH_BANK = 1u << 16,
     LRP_STATUS_BUSY = 1u << 2, LRP_STATUS_FULL = 1u << 3,
@@ -27,6 +28,8 @@ enum { MEM, DRAM, RD_LEN, WR_LEN, STATUS };
 enum { LRP_PACKED, LRP_SKIP_8, LRP_SKIP_128, LRP_SKIP_2048, LRP_SKIP_3968, LRP_SKIP_4080, LRP_SKIP_4088,
        LRP_FRAGMENT_SKIPS };
 static const unsigned lrp_fragment_skips[LRP_FRAGMENT_SKIPS] = {0, 8, 128, 2048, 3968, 4080, LRP_SKIP};
+enum { LRP_HALF_FIRST = LRP_PROFILES + 2 * LRP_FRAGMENT_SKIPS, LRP_HALF_ARMS = 3, LRP_HALF_ROWS = 64 };
+static const unsigned lrp_half_offsets[LRP_HALF_ARMS] = {BBS_HALF_FIRST, BBS_HALF_ANCHOR, BBS_HALF_LAST};
 #define LRP_MARKER 0x761bcc54u
 #define LRP_SPAN (LRP_OLD_ROWS * LRP_BANK_BYTES + (LRP_OLD_ROWS - 1) * LRP_SKIP)
 #define LRP_LIVE_STATE (*(struct lrp_work *)(uintptr_t)LRP_LIVE)
@@ -64,6 +67,8 @@ _Static_assert(LRP_CODE >= ACCU_SCRATCH_BASE && LRP_CODE + LRP_CODE_BYTES < LRP_
                LRP_LOCAL % 8 == 0 && LRP_SOURCE % 2048 == 0 &&
                LRP_SOURCE + LRP_SPAN + 8 < 0x800000, "LRP1 scratch and source placements");
 _Static_assert(2 * LRP_FRAGMENT_SKIPS <= LRP_PROFILES, "Fragment matrix fits the LRP1 packet");
+_Static_assert(BBS_SOURCE % 2048 == 0 && BBS_SOURCE + LRP_HALF_ROWS * LRP_BANK_BYTES + BBS_HALF_LAST + 8 <=
+               ACCU_EXPANSION_FIXTURE_END, "The half-packet arms retain the BBS1 source placement");
 
 extern const uint32_t accu_lrp_image[], accu_lrp_image_end[], accu_lrp_issue_pc[], accu_lrp_tap_pc[];
 static volatile uint32_t *const lrp_sp = (void *)0xa4040000u;
@@ -91,7 +96,11 @@ static void lrp_geometry(struct lrp_row *r, unsigned profile)
 {
     static const unsigned offsets[] = {0, 8, 128};
     static const unsigned counts[] = {8, 64, 8, 64, 32};
-    if (profile >= LRP_PROFILES) {
+    if (profile >= LRP_HALF_FIRST) {
+        r->source = BBS_SOURCE + lrp_half_offsets[profile - LRP_HALF_FIRST];
+        r->width = LRP_BANK_BYTES;
+        r->rows = LRP_HALF_ROWS;
+    } else if (profile >= LRP_PROFILES) {
         const unsigned index = profile - LRP_PROFILES;
         /* Equal bytes within each count. The skip walks the same source
            start through different page and 128-byte parcel alignments. */
@@ -159,12 +168,13 @@ static void lrp_measure(struct lrp_row *r, unsigned visit, unsigned profile, uns
        transfers, phase the second regular visit half a period later to
        give a different enclosure of the same register transition. The
        compact wide-row cursor and the short 4080 cursor also use both
-       cuts. Each visit keeps the 32-Count cadence and the same RI anchor. */
+       cuts. The half-packet reverse cut shifts by 24 Count to sample past
+       the ambiguous poll seen at +16. The period and RI anchor stay fixed. */
     const bool long_fragment = profile >= LRP_PROFILES && r->rows == LRP_OLD_ROWS;
     const bool compact_cursor = cursor && profile >= LRP_FIRST_WIDE_LONG && profile < LRP_MATRIX;
     const bool short_4080 = cursor && r->skip == 4080;
-    const unsigned offset = visit && observer != LRP_SPARSE &&
-                            (long_fragment || compact_cursor || short_4080) ? 16 : 0;
+    const unsigned offset = !visit ? 0 : profile >= LRP_HALF_FIRST ? 24 :
+        observer != LRP_SPARSE && (long_fragment || compact_cursor || short_4080) ? 16 : 0;
     LRP_LIVE_STATE = (struct lrp_work){
         .descriptor = (r->skip << 20) | ((r->rows - 1) << 12) | (r->width - 1),
         .reg = 0xa4040000u + 4 * (cursor ? DRAM : STATUS),
@@ -400,6 +410,25 @@ static void lrp_grade_fragments(struct lrp_packet *p)
         }
 }
 
+static void lrp_grade_half(struct lrp_packet *p)
+{
+    for (unsigned visit = 0; visit < LRP_VISITS; ++visit) {
+        struct lrp_row *const start = &p->rows[visit * LRP_HALF_ARMS];
+        const struct lrp_row *const arms[] = {&start[0], &start[1], &start[2]};
+        for (unsigned arm = 0; arm < LRP_HALF_ARMS; ++arm)
+            lrp_absolute(p, &start[arm], (struct lrp_band){30288, 30360});
+        if (!lrp_pair(p, arms, LRP_HALF_ARMS))
+            continue;
+
+        /* The middle slot is +64 in both traversal orders. A retirement
+           near a poll can change the first clear sample by a whole period.
+           Check for a difference resolved beyond the quiet reference. */
+        const struct lrp_band anchor = lrp_duration(arms[1]);
+        for (unsigned arm = 0; arm < LRP_HALF_ARMS; arm += 2)
+            lrp_grade_band(p, lrp_difference(lrp_duration(arms[arm]), anchor), -12, 12);
+    }
+}
+
 static void lrp_test(struct accu_result *r)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -407,10 +436,13 @@ static void lrp_test(struct accu_result *r)
         return;
     }
     const unsigned argument = accu_test_argument();
+    const bool half = argument == LRP_HALF_PACKET;
     const bool fragment = argument == LRP_FRAGMENT || argument == LRP_FRAGMENT_REVERSE;
     const bool reverse = argument == 2 || argument == LRP_FRAGMENT_REVERSE;
-    const unsigned bytes = (argument ? LRP_SPAN : 64 * 4096 + 128) + 8;
-    uint32_t *const source = accu_expansion_workspace(LRP_SOURCE, bytes);
+    const unsigned bytes = (half ? LRP_HALF_ROWS * LRP_BANK_BYTES + BBS_HALF_LAST :
+                            argument ? LRP_SPAN : 64 * 4096 + 128) + 8;
+    const unsigned physical = half ? BBS_SOURCE : LRP_SOURCE;
+    uint32_t *const source = accu_expansion_workspace(physical, bytes);
     if (!source) {
         accu_skip(r, ACCU_SKIP_RUNTIME_CONFIG);
         return;
@@ -427,8 +459,8 @@ static void lrp_test(struct accu_result *r)
     p->argument = argument;
     p->stride = sizeof(struct lrp_row);
     const unsigned profiles = fragment ? 2 * LRP_FRAGMENT_SKIPS : LRP_PROFILES;
-    p->expected = LRP_VISITS * (argument ? profiles * LRP_OBSERVERS : LRP_COMPACT);
-    p->source = LRP_SOURCE;
+    p->expected = LRP_VISITS * (half ? LRP_HALF_ARMS : argument ? profiles * LRP_OBSERVERS : LRP_COMPACT);
+    p->source = physical;
     p->local = LRP_LOCAL;
     p->issue = LRP_CODE + ((uintptr_t)accu_lrp_issue_pc - (uintptr_t)accu_lrp_image);
     p->tap = LRP_CODE + ((uintptr_t)accu_lrp_tap_pc - (uintptr_t)accu_lrp_image);
@@ -450,7 +482,7 @@ static void lrp_test(struct accu_result *r)
     }
     accu_install_code((void *)LRP_CODE, accu_lrp_image, image_bytes);
     for (unsigned i = 0; i < bytes / 4; ++i)
-        source[i] = lrp_seed(LRP_SOURCE + 4 * i);
+        source[i] = lrp_seed(physical + 4 * i);
     data_cache_hit_writeback_invalidate(source, bytes);
     lrp_imem[0] = LRP_MARKER;
     lrp_imem[1023] = ~LRP_MARKER;
@@ -459,9 +491,10 @@ static void lrp_test(struct accu_result *r)
         const unsigned arms = p->expected / LRP_VISITS;
         for (unsigned serial = 0; serial < arms; ++serial) {
             const unsigned arm = visit ? arms - 1 - serial : serial;
-            const unsigned profile = argument ? arm / LRP_OBSERVERS + (fragment ? LRP_PROFILES : 0) :
+            const unsigned profile = half ? LRP_HALF_FIRST + arm :
+                argument ? arm / LRP_OBSERVERS + (fragment ? LRP_PROFILES : 0) :
                 arm < LRP_MATRIX ? arm : LRP_FIRST_WIDE_LONG + arm - LRP_MATRIX;
-            const unsigned observer = argument ? arm % LRP_OBSERVERS :
+            const unsigned observer = half ? LRP_BUSY : argument ? arm % LRP_OBSERVERS :
                 arm < LRP_MATRIX ? LRP_BUSY : LRP_CURSOR;
             struct lrp_row *const row = &p->rows[p->count++];
             lrp_measure(row, visit, profile, observer);
@@ -473,6 +506,8 @@ static void lrp_test(struct accu_result *r)
 finished:
     if (p->count != p->expected)
         p->flags |= LRP_BAD_SETUP;
+    else if (half)
+        lrp_grade_half(p);
     else if (fragment)
         lrp_grade_fragments(p);
     else
@@ -485,6 +520,7 @@ static const struct accu_parameter_range lrp_ranges[] = {
     {2, 2, 1, "Long SP read matrix and 1 MiB holdout, reverse first"},
     {LRP_FRAGMENT, LRP_FRAGMENT, 1, "Long 64- and 256-row skip matrix"},
     {LRP_FRAGMENT_REVERSE, LRP_FRAGMENT_REVERSE, 1, "Long skip matrix, reverse first"},
+    {LRP_HALF_PACKET, LRP_HALF_PACKET, 1, "Packed SP read around a half packet"},
 };
 static const struct accu_parameters lrp_parameters = {
     .ranges = lrp_ranges, .range_count = sizeof lrp_ranges / sizeof *lrp_ranges,

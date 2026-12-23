@@ -17,5 +17,9 @@
 #define BBS_LIVE_BYTES 116
 #define BBS_LINE 522
 #define BBS_PRE_AGE 256
+#define BBS_SOURCE ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_beam_counter_source_OFFSET + ACCU_EXPANSION_BASE)
+#define BBS_HALF_FIRST 56
+#define BBS_HALF_ANCHOR 64
+#define BBS_HALF_LAST 72
 
 #endif
