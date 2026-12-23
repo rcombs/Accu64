@@ -138,3 +138,44 @@ The `vi-fetch-rows-d1433ead` validation archive includes the ROM,
 USB transcripts, raw packets, precomputed digest and comparison scripts.
 The host suite ran 294 tests with four optional optical skips when
 NumPy and Pillow were available. All 33 VI tests passed.
+
+## VKW1 write-enable and CPU service
+
+The [VKW1 fixture](../vi-fetch-timing.md#vi-write-enable-control)
+passed all 32 visits on each of two NTSC direct SummerCart64 cold
+boots and a reordered warm run. The scoped ROM SHA-256 is
+`081651b4e3ed72f9471b777853e23acd3f1f35e162caad0b4d1928c4f9f9b251`.
+The compact Default case passed in 132.747 ms from USB dispatch
+through test end, and in 129.709–133.074 ms in the warm sequence.
+The warm #2708, #2709, #2711 and #2719 controls passed.
+
+| Window and control | Lower bank | Upper bank |
+| --- | --- | --- |
+| Active H start 108, ordinary | Source words 288–319 | Source words 320–351 |
+| Active H start 140, ordinary | Source words 878–909 | Source words 846–877 |
+| Either empty window or KILL_WE set | All 16 seed groups | All 16 seed groups |
+
+These are measured word offsets from the programmed origin.
+The translated ordinary map uses words beyond the pitched row
+in the fixture's padded allocation. It matched with and without
+the CPU probe. All slots matched on both stopped reads. Every
+visit read back control `0x3303` or `0x3b03` as programmed,
+bracketed VI_CURRENT 158→160, and reached 164 after the aperture.
+The original registers, test address and both banks were restored.
+
+In the sampled H start 140 first-burst aperture, the longest read
+was 34–37 Count for both KILL_WE settings. The first long read's
+closing bracket lay within 3491–3525 Count after the VI edge.
+Empty-window reads took 17–22 Count across both horizontal
+positions. At H start 108 the fourth read took 21–22 Count in
+active visits and 17–18 Count in empty visits, with both bit
+settings. This smaller timing contrast remains observational.
+The H start 140 positive witness establishes memory contention
+during the sampled active interval with KILL_WE set.
+
+The distribution of individual memory requests and the relation
+between the later H start 140 map and the smaller H start 108
+timing change remain unresolved. The archived scout keeps the
+provisional translated-map mismatch, before the per-geometry
+source offsets were calibrated and the KILL_WE retention grade
+was enabled.
