@@ -25,6 +25,7 @@ static const struct {
     {249, 24, 1}, {250, 24, 1}, {251, 24, 1},
     {250, 24, 0}, /* Passing V control. */
 };
+static const uint8_t dvt_gaps[] DSV_DATA = {0, 4, 8, 16, DVP_GAP_MAX_COUNT};
 enum {
     DVT_SUSTAINED_CUTS = sizeof dvt_sustained_cuts / sizeof *dvt_sustained_cuts,
     DVT_SUSTAINED_CELLS = DVT_SUSTAINED_CUTS * DVT_HALVES * DVT_TERMINAL_ARMS,
@@ -34,6 +35,12 @@ enum {
     DVT_THIRD_ROWS = DVT_PASSES * DVT_HALVES * DVT_THIRD_CUTS,
     DVT_THIRD_248 = 0, DVT_THIRD_249 = 1, DVT_THIRD_250 = 2, DVT_THIRD_251 = 3,
     DVT_THIRD_249_STAMP = 8, DVT_THIRD_250_STAMP = 9, DVT_THIRD_251_STAMP = 10,
+    DVT_GAP_COUNT = sizeof dvt_gaps / sizeof *dvt_gaps,
+    DVT_GAP_CUTS = 2 + 3 * DVT_GAP_COUNT,
+    DVT_GAP_FAR = 0, DVT_GAP_FAR_LATE = 1,
+    DVT_GAP_250 = 2 + DVT_GAP_COUNT, DVT_GAP_251 = 2 + 2 * DVT_GAP_COUNT,
+    DVT_GAP_CELLS = DVT_GAP_CUTS * DVT_HALVES * DVT_TERMINAL_ARMS,
+    DVT_GAP_ROWS = DVT_PASSES * DVT_GAP_CELLS,
     DVT_RI_BANK = 0x10000,
     DVT_NTSC_LINE_COUNT = 2979,
 };
@@ -52,6 +59,7 @@ struct dvt_sustained_report {
 };
 _Static_assert(offsetof(struct dvt_sustained_report, row) == 888 &&
                sizeof(struct dvt_sustained_row) == 308 &&
+               (unsigned)DVT_GAP_ROWS <= DVT_SUSTAINED_ROWS &&
                DVT_PACKET_OFFSET + sizeof(struct dvt_sustained_report) <= ACCU_probe_packet_BYTES &&
                ACCU_cache_triples_live_OFFSET + sizeof(struct dsv_prefix_live) <=
                    ACCU_probe_packet_OFFSET + DVT_PACKET_OFFSET,
@@ -65,25 +73,56 @@ static unsigned dvt_sustained_phase(const struct dvt_sustained_report *p,
                                                               p->clock_origin), p->clock_origin);
 }
 
+static DSV_CODE void dvt_refresh_survey(struct dvt_edge *edges)
+{
+    /* Independently bracket BANK changes over the first four lines.
+       This visitor has no dirty train. Its results are phase evidence
+       for the controls, since these reads could shift competing traffic. */
+    if (!dvt_survey(edges, DWS_ANCHOR_LINE, 1))
+        return;
+    const uint32_t start = edges[0].hi;
+    uint32_t prior_lo = TICKS_READ(), prior = *wvs_ri;
+    for (unsigned i = 1; i < DVT_SUSTAINED_EDGES;) {
+        const uint32_t lo = TICKS_READ(), value = *wvs_ri, hi = TICKS_READ();
+        if ((prior ^ value) & DVT_RI_BANK)
+            edges[i++] = (struct dvt_edge){prior_lo, hi, value};
+        if (hi - start >= 4 * DVT_NTSC_LINE_COUNT)
+            break;
+        prior_lo = lo;
+        prior = value;
+    }
+}
+
 static DSV_CODE void dvt_collect_sustained(struct dvt_sustained_report *p, uint32_t *code)
 {
-    const bool third = p->profile >= DVT_THIRD_FORWARD;
+    const bool spacing = p->profile >= DVT_GAP_FORWARD;
+    const bool third = p->profile >= DVT_THIRD_FORWARD && !spacing;
     for (unsigned pass = 0; pass < DVT_PASSES; ++pass) {
         const unsigned reverse = pass ^ (p->profile & 1u);
-        for (unsigned mode = 0; mode < MODES; ++mode) {
-            const unsigned passing = mode ^ reverse;
+        for (unsigned mode = 0; mode < (spacing ? 1u : MODES); ++mode) {
+            const unsigned passing = spacing ? 0 : mode ^ reverse;
             const uint32_t vertical = ((uint32_t)dvt_starts[0][passing] << 16) | (DSV_PASS & 0x3ffu);
             if (!dsv_vertical_window(vertical) ||
                 !dvt_survey(p->survey[pass][passing], DVT_SUSTAINED_ANCHOR, DVT_SUSTAINED_EDGES)) {
                 p->flags |= BAD_VIDEO;
                 return;
             }
-            const unsigned cells = third ? (passing ? 1 : DVT_THIRD_PASSING) * DVT_HALVES : DVT_SUSTAINED_CELLS;
+            if (spacing)
+                dvt_refresh_survey(p->survey[pass][1]);
+            const unsigned cells = spacing ? DVT_GAP_CELLS
+                : third ? (passing ? 1 : DVT_THIRD_PASSING) * DVT_HALVES : DVT_SUSTAINED_CELLS;
             for (unsigned i = 0; i < cells; ++i) {
                 const unsigned cell = reverse ? cells - 1 - i : i;
                 unsigned terminal, half, cut, gate, lines;
-                unsigned age = 0, anchor = DWS_ANCHOR_LINE;
-                if (third) {
+                unsigned age = 0, anchor = DWS_ANCHOR_LINE, gap_arm = 0;
+                if (spacing) {
+                    terminal = cell % DVT_TERMINAL_ARMS;
+                    half = cell / DVT_TERMINAL_ARMS % DVT_HALVES;
+                    cut = cell / (DVT_TERMINAL_ARMS * DVT_HALVES);
+                    gate = 24;
+                    lines = cut < 2 ? 248 : 249 + (cut - 2) / DVT_GAP_COUNT;
+                    gap_arm = 1 + (cut < 2 ? cut * DVP_GAP_MAX_COUNT : dvt_gaps[(cut - 2) % DVT_GAP_COUNT]);
+                } else if (third) {
                     cut = passing ? DVT_THIRD_PASSING : cell / DVT_HALVES;
                     half = cell % DVT_HALVES;
                     terminal = dvt_third_cuts[cut].terminal;
@@ -101,7 +140,8 @@ static DSV_CODE void dvt_collect_sustained(struct dvt_sustained_report *p, uint3
                 struct dvt_sustained_row *const r = &p->row[p->complete++];
                 *r = (struct dvt_sustained_row){.half = half, .visit = {
                     .mode = passing, .age = age, .slot = cut, .run = {
-                        .type = DSV_LONG, .store = {.visible = passing, .visit = pass, .dense = 1, .phase = age},
+                        .type = DSV_LONG, .arm = gap_arm,
+                        .store = {.visible = passing, .visit = pass, .dense = 1, .phase = age},
                     },
                 }};
                 /* Select the Count half relative to the guarded DPC status
@@ -340,6 +380,51 @@ static DSV_CODE void dvt_score_third(struct dvt_sustained_report *p)
         }
 }
 
+static DSV_CODE void dvt_score_spacing(struct dvt_sustained_report *p)
+{
+    const struct dvt_sustained_row *pair[DVT_PASSES][DVT_GAP_CUTS][DVT_HALVES][DVT_TERMINAL_ARMS];
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct dvt_sustained_row *const r = &p->row[i];
+        pair[r->visit.run.store.visit][r->visit.slot][r->half][r->bank.terminal] = r;
+    }
+    for (unsigned pass = 0; pass < DVT_PASSES; ++pass)
+        for (unsigned cut = 0; cut < DVT_GAP_CUTS; ++cut)
+            for (unsigned half = 0; half < DVT_HALVES; ++half) {
+                const struct dvt_sustained_row *const *arms = pair[pass][cut][half];
+                if (!dvt_sustained_match(p, arms, DVT_TERMINAL_ARMS)) {
+                    p->flags |= DWS_PHASE_ERROR;
+                    return;
+                }
+                for (unsigned terminal = 0; terminal < DVT_TERMINAL_ARMS; ++terminal)
+                    accu_timing_in_range(arms[terminal]->visit.run.store.sample.sync - arms[terminal]->bank.sync_open,
+                                         0, 8);
+                const struct dsv_tail *const t = &arms[1]->visit.run.tail;
+                const int32_t last = t->last_close - t->last_open;
+                /* Retain the qualified zero-gap ordinal. At +32 Count
+                   the 250th SW can finish on either side of the hold. */
+                if (cut == DVT_GAP_FAR || cut == DVT_GAP_250)
+                    accu_timing_in_range(last, 25, 43);
+                else if (cut == DVT_GAP_FAR_LATE)
+                    accu_timing_in_range(last, 19, 34);
+                else if (cut == DVT_GAP_251)
+                    accu_timing_in_range(last, 58, 85);
+                else if (cut == DVT_GAP_251 + DVT_GAP_COUNT - 1) {
+                    const struct dvt_sustained_row *const *base = pair[pass][DVT_GAP_251][half];
+                    const struct dvt_sustained_row *const matched[] = {base[0], base[1], arms[0], arms[1]};
+                    if (!dvt_sustained_match(p, matched, 4)) {
+                        p->flags |= DWS_PHASE_ERROR;
+                        return;
+                    }
+                    /* The long hold absorbs the NOP delay. Compare the
+                       ordinary closes separately from the stamped SW. */
+                    const struct dsv_tail *const original = &base[1]->visit.run.tail;
+                    accu_timing_in_range(last - (int32_t)(original->last_close - original->last_open), -44, -21);
+                    accu_timing_in_range((int32_t)dws_issue(&arms[0]->visit.run.store) -
+                                         (int32_t)dws_issue(&base[0]->visit.run.store), -16, 16);
+                }
+            }
+}
+
 static DSV_CODE void dvt_run_sustained(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() < 0x700000) {
@@ -357,13 +442,15 @@ static DSV_CODE void dvt_run_sustained(struct accu_result *result, unsigned prof
     p->version = 2;
     p->stride = sizeof(struct dvt_sustained_row);
     p->profile = profile;
-    p->expected = profile >= DVT_THIRD_FORWARD ? DVT_THIRD_ROWS : DVT_SUSTAINED_ROWS;
+    const bool spacing = profile >= DVT_GAP_FORWARD;
+    p->expected = spacing ? DVT_GAP_ROWS
+        : profile >= DVT_THIRD_FORWARD ? DVT_THIRD_ROWS : DVT_SUSTAINED_ROWS;
     p->elapsed = TICKS_READ();
     p->target = LOW_REGION + DWS_TARGET_OFFSET;
     p->victim = LOW_REGION + DWS_VICTIM_OFFSET;
     p->origin = PhysicalAddr(screen);
     p->code = (uintptr_t)code;
-    p->first_pc = p->code + 4 * (dvp_loop - dvp_image);
+    p->first_pc = p->code + 4 * (spacing ? dvp_gap_loop - dvp_gap_image : dvp_loop - dvp_image);
     p->scan_hash = dws_fill_scanout(screen);
 
     uint32_t origin = 0, setup[VI_REGS];
@@ -388,7 +475,9 @@ static DSV_CODE void dvt_run_sustained(struct accu_result *result, unsigned prof
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
     if (!p->flags) {
-        if (profile >= DVT_THIRD_FORWARD)
+        if (spacing)
+            dvt_score_spacing(p);
+        else if (profile >= DVT_THIRD_FORWARD)
             dvt_score_third(p);
         else
             dvt_score_sustained(p);

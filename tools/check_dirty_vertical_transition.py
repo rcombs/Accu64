@@ -22,6 +22,11 @@ ODD_STARTS = (1023, 37, 196, 197, 198)
 COMPACT_STARTS = (*STARTS, 197)
 AGES = (24, 2560)
 THIRD_PROFILES = (8, 9)
+GAP_PROFILES = (10, 11)
+GAPS = (0, 4, 8, 16, 32)
+GAP_CUTS = ((248, 0), (248, 32)) + tuple(
+    (lines, gap) for lines in (249, 250, 251) for gap in GAPS
+)
 THIRD_CUTS = (
     (248, 24, 0, 0), (249, 24, 0, 0), (250, 24, 0, 0), (251, 24, 0, 0),
     (250, 12, 0, 0), (250, 18, 0, 0), (250, 30, 0, 0), (250, 36, 0, 0),
@@ -140,13 +145,25 @@ def decode_sustained(raw):
     (magic, version, stride, profile, complete, expected, flags, ticks,
      target, victim, origin, code, first_pc, scan_hash) = h[:14]
     third = profile in THIRD_PROFILES
-    if ((magic, version, expected) != (0x44565431, 2, 4 * len(THIRD_CUTS) if third else 160)
-            or profile not in (6, 7, *THIRD_PROFILES) or complete > expected
+    spacing = profile in GAP_PROFILES
+    visits = 8 * len(GAP_CUTS) if spacing else 4 * len(THIRD_CUTS) if third else 160
+    if ((magic, version, expected) != (0x44565431, 2, visits)
+            or profile not in (6, 7, *THIRD_PROFILES, *GAP_PROFILES) or complete > expected
             or len(raw) != header.size + complete * stride):
         raise ValueError("Invalid sustained DVT1 header or length")
     clock, clock_valid = h[28:30]
     step = 3 * edge_count
-    surveys = [survey(h[i:i + step]) for i in range(30, len(h), step)]
+    words = [h[i:i + step] for i in range(30, len(h), step)]
+    surveys = [survey(chunk) for i, chunk in enumerate(words) if not spacing or i % 2 == 0]
+    refresh = []
+    if spacing:
+        for chunk in words[1::2]:
+            anchor = chunk[:3]
+            refresh.append(dict(anchor=anchor, changes=[
+                dict(count=[lo, hi], value=value,
+                     aperture=[elapsed(anchor[1], lo), elapsed(anchor[0], hi)])
+                for lo, hi, value in zip(chunk[3::3], chunk[4::3], chunk[5::3], strict=True) if value
+            ]))
     rows = []
     seen = set()
     for sequence, values in enumerate(row_format.iter_unpack(raw[header.size:])):
@@ -156,16 +173,19 @@ def decode_sustained(raw):
         sync_open, terminal = values[71:73]
         next_beam, half = values[73:-1], values[-1]
         visit = row["visit"]
-        if (mode > 1 or age > 1 or slot >= (len(THIRD_CUTS) if third else 10)
+        cuts = len(GAP_CUTS) if spacing else len(THIRD_CUTS) if third else 10
+        if (mode > int(not spacing) or age > 1 or slot >= cuts
                 or visit > 1 or terminal > 1 or half > 1):
             raise ValueError("Invalid sustained DVT1 arm")
         if third and not row["flags"] and (row["prefix"], row["age"], mode, terminal) != THIRD_CUTS[slot]:
             raise ValueError("Mismatched DVT1 third-edge cut")
+        if spacing and not row["flags"] and (row["prefix"], row["arm"] - 1, row["age"]) != (*GAP_CUTS[slot], 24):
+            raise ValueError("Mismatched DVT1 terminal spacing")
         key = visit, mode, slot, half, terminal
         if key in seen:
             raise ValueError("Duplicate sustained DVT1 arm")
         seen.add(key)
-        cadence = surveys[2 * visit + mode]
+        cadence = surveys[visit if spacing else 2 * visit + mode]
 
         def bracket(lo, hi):
             return [elapsed(row["edge_hi"], lo), elapsed(row["edge_lo"], hi)]
@@ -192,11 +212,16 @@ def decode_sustained(raw):
                    last_alloc_phase=classify(edges, last, row["beam"]), close_phase=classify(edges, close, row["beam"]),
                    sync_phase=classify(edges, drain, row["beam"]),
                    launch_end_scanlines=(row["end_beam"] - row["beam"]) // 2)
+        if spacing:
+            row["gap"] = GAP_CUTS[slot][1]
         rows.append(row)
-    return dict(sha256=sha256(raw).hexdigest(), profile=profile, expected=expected, complete=complete,
+    report = dict(sha256=sha256(raw).hexdigest(), profile=profile, expected=expected, complete=complete,
                 flags=flags, ticks=ticks, target=target, victim=victim, origin=origin, code=code,
                 first_pc=first_pc, scan_hash=scan_hash, vi=h[14:28], surveys=surveys, rows=rows,
                 clock_origin=clock, clock_valid=clock_valid)
+    if spacing:
+        report["refresh_surveys"] = refresh
+    return report
 
 
 def sustained_opening(rows):
@@ -262,10 +287,45 @@ def third_edge_comparisons(report):
     return observations, increments, shifts
 
 
+def gap_comparisons(report):
+    groups = defaultdict(dict)
+    for row in report["rows"]:
+        groups[row["visit"], row["half"], row["prefix"], row["gap"]][row["terminal"]] = row
+
+    pairs, increments, shifts = [], [], []
+    for (visit, half, lines, gap), arms in sorted(groups.items()):
+        if set(arms) != {0, 1}:
+            continue
+        plain, witness = arms[0], arms[1]
+        label = dict(visit=visit, half=half, lines=lines, gap=gap)
+        pairs.append(label | dict(aperture=sustained_opening(arms.values()),
+                                  issue=[plain["issue"], witness["issue"]],
+                                  close=[plain["close_age"], witness["close_age"]],
+                                  last_sw=witness["last"], last_alloc=witness["last_alloc_age"],
+                                  phase=witness["relative_phase"]))
+        before = groups.get((visit, half, lines - 1, gap), {})
+        if 0 in before:
+            increments.append(label | dict(aperture=sustained_opening((before[0], plain)),
+                                           issue_delta=plain["issue"] - before[0]["issue"]))
+        base = groups.get((visit, half, lines, 0), {})
+        if gap and set(base) == {0, 1}:
+            shifts.append(label | dict(aperture=sustained_opening((*arms.values(), *base.values())),
+                                       issue_delta=plain["issue"] - base[0]["issue"],
+                                       issue_minus_gap=plain["issue"] - base[0]["issue"] - gap,
+                                       last_open_delta=(elapsed(witness["open"], witness["last_open"]) -
+                                                        elapsed(base[1]["open"], base[1]["last_open"])),
+                                       last_sw_delta=witness["last"] - base[1]["last"],
+                                       before_bank=[row["bank_edge"][2] for row in (*base.values(), *arms.values())]))
+    return pairs, increments, shifts
+
+
 def comparisons(report):
     if report["profile"] in THIRD_PROFILES:
         matched, increments, _ = third_edge_comparisons(report)
         return matched, increments
+    if report["profile"] in GAP_PROFILES:
+        pairs, increments, _ = gap_comparisons(report)
+        return pairs, increments
     if report["profile"] in (6, 7):
         return sustained_comparisons(report)
     groups = defaultdict(dict)
@@ -309,7 +369,7 @@ def check(report):
             or any(row["flags"] or row["actual_phase"] is None for row in report["rows"])
             or any(row["aperture"] is None for row in report["comparisons"])):
         raise ValueError("Incomplete or failing DVT1 sample")
-    if report["profile"] in (6, 7, *THIRD_PROFILES):
+    if report["profile"] in (6, 7, *THIRD_PROFILES, *GAP_PROFILES):
         first, last = (192, 222) if report["rows"][0]["next_beam"] else (194, 222)
     else:
         first, last = 194, 204
@@ -341,6 +401,8 @@ def main():
             report["mailbox"] = info
         if report["profile"] in THIRD_PROFILES:
             report["comparisons"], report["increments"], report["launch_shifts"] = third_edge_comparisons(report)
+        elif report["profile"] in GAP_PROFILES:
+            report["comparisons"], report["increments"], report["gap_shifts"] = gap_comparisons(report)
         else:
             report["comparisons"], report["increments"] = comparisons(report)
         if args.check:

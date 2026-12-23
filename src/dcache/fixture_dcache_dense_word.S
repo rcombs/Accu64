@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -42,7 +42,11 @@
     bal     1f
      nop
 1:  addiu   $t0,$ra,\image-1b
+    .if \gap
+    addiu   $t1,$t0,DVP_GAP_IMAGE_BYTES
+    .else
     addiu   $t1,$t0,DWS_IMAGE_BYTES
+    .endif
 .Lwarm\@:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -244,7 +248,10 @@ dsm_second_slots:
      nop
     .endif
     .endif
-    .if \odd
+    .if \gap
+    b       .Lspaced_tail\@
+     nop
+    .elseif \odd
     /* The final full pair falls through at the original branch and
        delay-slot PCs. Only the independent witness stamps the last fill. */
     .if \odd == 2
@@ -260,7 +267,7 @@ dsm_second_slots:
     .endif
     mfc0    $t1,$9
     .if \prefix
-    .if !\odd
+    .if !\odd && !\gap
     bne     $a0,$a1,.Lterminal_pair\@
      nop
     .endif
@@ -525,7 +532,7 @@ dwt_pad_end:
      move   $v0,$zero
     .endif
     .if \prefix
-    .if !\odd
+    .if !\odd && !\gap
     /* The independent witness stops the unobserved body one pair early.
        Its final pair brackets acceptance of the last allocating SW.
        The ordinary arm issues the entire prefix in the unchanged body. */
@@ -572,7 +579,12 @@ dwt_pad_end:
        the last observed transition and closing read. The ordinary beam
        gate follows, with no RI traffic during dirty allocation. */
 .Lbank_history\@:
-    .if \odd
+    .if \gap
+    /* Leave one line for odd visits and two lines for even visits. */
+    addiu   $s3,$s3,-16
+    andi    $t0,$s3,16
+    subu    $s3,$s3,$t0
+    .elseif \odd
     addiu   $s3,$s3,-16
     .else
     lw      $t0,DVP_TERMINAL($s2)
@@ -630,9 +642,54 @@ dwt_pad_end:
     move    $k0,$zero
     move    $k1,$zero
     jr      $ra
+    .if \gap
+     lw     $v1,DVP_GAP_ENTRY($s2)
+    .else
      move   $v1,$zero
     .endif
+    .endif
+    .if \gap
+    /* Every variant has a fixed final SW PC. The even cuts need one
+       more dirty line after the full pairs. Use the same branch and
+       NOP sled for every gap, including the zero-NOP control.
+       VR4300 UM §§4.9 and 11.3.2 describe the dirty buffer and refill. */
+.Lspaced_tail\@:
+    addiu   $t2,$a1,-16
+    beq     $a0,$t2,2f
+     nop
+    sw      $a2,0($a0)
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    addiu   $a0,$a0,16
+2:  jr      $v1
+     nop
+    .rept 2*DVP_GAP_MAX_COUNT
+    nop
+    .endr
+    .globl \image\()_gap_end
+\image\()_gap_end:
+    .if \gap == 2
+    mfc0    $k0,$9
+    .else
+    nop
+    .endif
+    sw      $a2,0($a0)
+    .if \gap == 2
+    mfc0    $k1,$9
+    .else
+    nop
+    .endif
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    mfc0    $t1,$9
+    b       .Lprefix_tail\@
+     move   $v1,$zero
+    .org \image + DVP_GAP_IMAGE_BYTES
+    .else
     .org \image + DWS_IMAGE_BYTES
+    .endif
     .if \sweep
     /* Patch the next fixed slot into a Count close. Both short closes
        take the same branch and delay slot to the remaining stamps. */
@@ -676,6 +733,12 @@ dwt_close_two:
     .balign 32
     .globl dvp_odd_stamp_image
     DWS_PROGRAM dvp_odd_stamp_image,.Ldvp_odd_stamp_loop,0,0,1,0,0,0,1,2
+    .balign 32
+    .globl dvp_gap_image, dvp_gap_loop
+    DWS_PROGRAM dvp_gap_image,dvp_gap_loop,0,0,1,0,0,0,1,0,1
+    .balign 32
+    .globl dvp_gap_stamp_image
+    DWS_PROGRAM dvp_gap_stamp_image,.Ldvp_gap_stamp_loop,0,0,1,0,0,0,1,0,2
     .popsection
     .balign 32
     .globl dsm_image, dsm_loop

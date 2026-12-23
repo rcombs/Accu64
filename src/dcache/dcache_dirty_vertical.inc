@@ -29,6 +29,7 @@ struct dsv_bank {
 struct dsv_prefix_live {
     struct dsv_live stream;
     struct dsv_bank bank;
+    uint32_t gap_entry;
 };
 struct dsv_row {
     uint32_t type, arm, vertical, sink_before[4], sink_after[4];
@@ -132,13 +133,17 @@ static DSV_CODE void dsv_check_sink(struct dsv_row *r, uint32_t *sink)
 }
 
 extern const uint32_t dvp_image[], dvp_loop[], dvp_odd_image[], dvp_odd_stamp_image[];
+extern const uint32_t dvp_gap_image[], dvp_gap_loop[], dvp_gap_stamp_image[];
+extern const uint32_t dvp_gap_image_gap_end[], dvp_gap_stamp_image_gap_end[];
 _Static_assert(offsetof(struct dsv_prefix_live, bank) == DVP_BANK_EDGE &&
                offsetof(struct dsv_prefix_live, bank.end) == DVP_BANK_END &&
                offsetof(struct dsv_prefix_live, bank.sync_open) == DVP_SYNC_OPEN &&
                offsetof(struct dsv_prefix_live, bank.terminal) == DVP_TERMINAL &&
                offsetof(struct dsv_prefix_live, bank.next_beam) == DVP_NEXT_BEAM &&
+               offsetof(struct dsv_prefix_live, gap_entry) == DVP_GAP_ENTRY &&
                sizeof(struct dsv_bank) == DVP_BANK_BYTES &&
-               sizeof(struct dsv_prefix_live) <= ACCU_cache_triples_live_BYTES,
+               sizeof(struct dsv_prefix_live) <= ACCU_cache_triples_live_BYTES &&
+               DVP_GAP_IMAGE_BYTES <= ACCU_cache_probe_arena_BYTES && !(DWS_TARGET_OFFSET & 31),
                "Wide prefix BANK witnesses follow the shared DSV1 live record");
 
 static DSV_CODE void dsv_measure_window(struct dsv_row *r, uint32_t *code, uint32_t scan,
@@ -160,8 +165,17 @@ static DSV_CODE void dsv_measure_window(struct dsv_row *r, uint32_t *code, uint3
     struct dws_row *const s = &r->store;
     if (bank) {
         state->bank.terminal = terminal;
-        const uint32_t *const image = prefix & 1 ? (terminal ? dvp_odd_stamp_image : dvp_odd_image) : dvp_image;
-        accu_install_code(code, image, DWS_IMAGE_BYTES);
+        if (r->arm) {
+            /* The spacing profiles store Count + 1 in the otherwise
+               unused long-arm selector, including the zero-NOP visit. */
+            const uint32_t *const image = terminal ? dvp_gap_stamp_image : dvp_gap_image;
+            const uint32_t *const end = terminal ? dvp_gap_stamp_image_gap_end : dvp_gap_image_gap_end;
+            state->gap_entry = (uintptr_t)(code + (end - image) - 2 * (r->arm - 1));
+            accu_install_code(code, image, DVP_GAP_IMAGE_BYTES);
+        } else {
+            const uint32_t *const image = prefix & 1 ? (terminal ? dvp_odd_stamp_image : dvp_odd_image) : dvp_image;
+            accu_install_code(code, image, DWS_IMAGE_BYTES);
+        }
     } else {
         dsv_install(code, r->type, r->arm, s->phase);
     }
@@ -575,6 +589,7 @@ static const struct accu_parameter_range dsv_ranges[] = {
     {DVT_ODD_REVERSE, DVT_ODD_REVERSE, 1, "Odd vertical start crossover, reverse first"},
     {DVT_SUSTAINED_FORWARD, DVT_SUSTAINED_REVERSE, 1, "Guarded sustained windows and last allocation"},
     {DVT_THIRD_FORWARD, DVT_THIRD_REVERSE, 1, "Guarded 248-251 allocations at the third VI edge"},
+    {DVT_GAP_FORWARD, DVT_GAP_REVERSE, 1, "Register-only gap before the last dirty allocation"},
 };
 static const struct accu_parameters dsv_parameters = {
     .ranges = dsv_ranges, .range_count = sizeof dsv_ranges / sizeof *dsv_ranges,
