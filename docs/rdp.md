@@ -9496,6 +9496,52 @@ python3 -B tools/check_rdp_loadblock_page_offsets.py --check 1510.bin > decoded.
 See [the two-boot qualification](qualification/rdp-raster.md#lts1-loadsync-service)
 for the physical and emulator contrasts.
 
+### RTF1 framebuffer-to-texture feedback
+
+**#2839** draws two shaded RGBA16 bands into a 320-pixel-stride
+framebuffer. The old surface has numbered texels at the two sampled
+strips. A separate texture supplies a third numbered pattern to
+TMEM. One aligned eight-by-two LoadTile replaces the middle two
+rows of the six-row TMEM pattern. The surrounding four TMEM rows
+remain tag witnesses. The upload uses the framebuffer stride and
+starts at the selected early or late strip.
+
+The main list keeps a fixed END and puts NoOp, PipeSync, LoadSync,
+or both into the same two command slots. It moves NoOps from after
+the upload to before it. The sweep records the number of NoOps and
+the resulting LoadTile address. A command count gives the padding
+in the list. Actual timing comes from the measured CPU windows.
+[RDP synchronization and texture loads](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro12/12-04.html)
+and [LoadTile stride and tile state](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro13/13-09.html).
+
+The upload ends with LoadSync, PipeSync and a FullSync. The CPU
+checks settled CURRENT, waits for the raw DP interrupt and
+acknowledges it before submitting a separate synchronized COPY
+to a disjoint surface. Controls also drain and acknowledge the
+producer before upload, preseed its final source in RDRAM, upload
+the old source, or preserve the TMEM tag by omitting the upload.
+The ROM checks final source pixels, COPY placement, guards, and
+each submitted list's interrupt and ACK. It scores the synchronized
+results and controls. The NoOp and single-Sync feedback arms retain
+their loaded texels as diagnostics.
+
+Parameters 1 and 2 run reciprocal sweeps starting in opposite
+orders. Separate visits sample source visibility with an uncached
+LW, snapshot CURRENT or the TMEM counter, or bracket raw MI.DP.
+The no-upload arm supplies matching counter and interrupt visits for
+the untextured producer alone. Refined CPU cuts bracket the late strip
+near the main list's interrupt.
+The raw packet retains the beam and refresh brackets, both COPY
+and producer/output texels, surface hashes and guards. Match
+observations by actual END opening and refresh state. The
+decoder classifies each uploaded texel as old, new, retained tag,
+or other. Default checks the compact synchronized controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rtf1.z64 2839 1
+python3 -B tools/check_rdp_texture_feedback.py --check raw.bin
+```
+
 ### NCT1 no-Z tall successor credit
 
 Select **No-Z tall successor credit** under #1510, or send
