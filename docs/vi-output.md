@@ -9,7 +9,8 @@ using captured video; it is not part of the graded verdict or a merge gate.
 USB framebuffer screenshots bypass these filters.
 
 The [horizontal window measurements](vi-output-blanking.md) use a
-separate chart to locate the first and last visible source pixels.
+[Gray-code chart](vi-output-blanking.md#reading-the-gray-code-chart)
+to locate the first and last visible source pixels.
 They show how X scale and offset change the minimum visible width.
 
 The [bank and timing experiments](vi-output-banks.md) use additional

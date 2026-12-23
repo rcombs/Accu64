@@ -8,6 +8,8 @@ stayed in the same place. The left edge moved seven dots to the right.
 Use zero-based coordinates and the half-open interval `[S, E)` from
 `VI_H_VIDEO` (also called `VI_H_START`). One dot is one horizontal
 output position. A source pixel can supply more than one dot.
+The [Gray-code chart](#reading-the-gray-code-chart) lets us read the
+source X at a given capture column directly from the picture.
 
 [GLideN64 issue 1981](https://github.com/gonetz/GLideN64/issues/1981)
 quotes angrylion's earlier report of a minimum width of 16.
@@ -64,6 +66,54 @@ USB generation, hexadecimal parameter and still. Check `lock` before
 using a measurement. The data include weak signals, tag mismatches
 and narrow pulses that require separate identification.
 
+## Reading the Gray-code chart
+
+A bright rectangle tells us how wide the picture is. If seven dots
+are missing, how many came off each end? The striped part of the
+chart labels every source column with its X coordinate. Read **down**
+one column of the capture to find which source pixel reached it.
+The separate strip at the top identifies the test setting.
+
+![Native 400-dot window with ID, luma references, markers, complementary Gray-code bands, steps and fine stripes](screenshots/vi/window-400.png)
+
+Use `RUN 2707 00000200` for this image. The [chart generator](../src/vi/vi_output_window.inc)
+encodes each X as a ten-bit Gray code, `G = X XOR (X >> 1)`.
+**Adjacent X values differ in just one Gray bit.** For example,
+going from 7 to 8 in ordinary binary changes all four low bits,
+`0111 → 1000`. If analog blur puts a sample between those columns,
+the four bands might change at slightly different positions and give
+a spurious X far from either one. In Gray code the same step is
+`0100 → 1100`. If only those two columns mix, just one bit is
+ambiguous and either reading gives a neighboring X.
+
+1. Start at source row 68 (row 69 in this PNG). Each bit occupies two
+   seven-row bands, starting with bit 0. The second band in each pair
+   is the inverse of the first.
+2. At the chosen capture column, average the middle three rows of each
+   band. A brighter upper band means 1, a brighter lower band means 0.
+   Comparing the pair cancels a common brightness offset. A small
+   difference means that bit is uncertain.
+3. Write the ten bits with the most significant bit first. To convert
+   Gray to binary, copy the first bit, then XOR each successive Gray
+   bit with the **previous binary bit**. For example, the low four
+   Gray bits `1100` at column 112 give `1`, then `1 XOR 1 = 0`, then
+   two more zeros. That gives binary `1000`, or X = 8.
+
+These are actual samples from the PNG above, counting columns from zero.
+
+| Capture column | Gray bits 9…0 | Binary X | Source X |
+|---:|---|---|---:|
+| 107 | `0000000010` | `0000000011` | 3 |
+| 108 | `0000000110` | `0000000100` | 4 |
+| 111 | `0000000100` | `0000000111` | 7 |
+| 112 | `0000001100` | `0000001000` | 8 |
+
+The [measurement script](../tools/measure_vi_window.py) reads all ten
+bits half a dot inside each measured edge. It finds X = 3 and 395,
+so the missing pixels are **0…2 on the left and 396…399 on the right**.
+This check needs no prediction of the first X. Even when the window
+extends past the capture, we can still [read the border samples](#where-the-capture-clips).
+
 ## Moving one edge at a time
 
 These charts use RGBA32 replicate, X increment 1024, zero initial X offset
@@ -79,10 +129,8 @@ samples per dot to get the width.
 | `00000204` | 232 | 632 | 141.58 | 577.55 | 393.00 | 3…395 |
 | `00000201` | 140 | 676 | 39.55 | 626.43 | 529.02 | 3…531 |
 
-Use `RUN 2707 00000200` for this image or `RUN 2707 00000207` to
+Compare `RUN 2707 00000200` with `RUN 2707 00000207` to
 move just the visible left edge seven dots to the right at half scale.
-
-![Native 400-dot window with ID, luma references, markers, complementary Gray-code bands, steps and fine stripes](screenshots/vi/window-400.png)
 
 Advancing S by one moved the left crossing about 1.12 samples and
 removed the last source pixel. Advancing E instead moved the right
@@ -276,8 +324,8 @@ With both edges set together, `RUN 2707 0000020c` (`[105,759)`)
 showed X = 3…649. Extending the window by one dot at each end with
 `RUN 2707 0000020d` (`[104,760)`) filled all 720 columns. Both
 crossings disappeared, but **all 649 predicted source pixels from
-X = 3 through 651 were present**. Decoding the ten Gray signs at
-each column gave 648 forward steps and 71 repeats, without a skip or
+X = 3 through 651 were present**. [Decoding the Gray code](#reading-the-gray-code-chart)
+at each column gave 648 forward steps and 71 repeats, without a skip or
 backward step, in each of three frames. Near a transition the weakest
 bit can be almost zero, so individual repeated positions can vary.
 
@@ -324,16 +372,16 @@ so the host measured physical video output.
   black and 104 reference bands. Fit the two half-height crossings on
   the mean of 12 bright lines. Compare each crossing
   across those lines to detect distortion.
-* Encode `X XOR (X >> 1)` from low to high bit, seven rows per bit and
-  seven for its inverse, starting at source row 68. Average the middle
-  three rows of each and subtract the inverse. Fit interior zero
-  crossings of bits 2…9 using the higher bits to identify each boundary.
-  Across 87 stable unit-scale
-  charts in the coarse sweep, the median pitch was 1.10935 samples per
-  dot. Fitting the visible crossings against S + 7 and E independently
+* The [Gray-code bands](#reading-the-gray-code-chart) also give the
+  horizontal scale. Where the brightness difference in a pair changes
+  sign, interpolate its zero crossing between capture samples. The bit
+  that changed and the higher bits identify the source boundary.
+  Fit capture column against source X using interior transitions of
+  bits 2…9. The slope gives samples per source pixel. Across 87 stable
+  unit-scale charts in the coarse sweep, the median pitch was 1.10935
+  samples per dot. Fitting the visible crossings against S + 7 and E independently
   of the interior codes gave a slope of 1.10932 and intercept −123.48.
-* Decode all ten signs half a dot inside each measured edge, independently
-  of the predicted X. The script also reports width losses at 25%, 50%
+* The script also reports width losses at 25%, 50%
   and 75% of the reference step. The adjusted values subtract the
   corresponding rise and fall shifts measured inside the chart at X = 64
   and 128. These estimates depend on the analog path and sampling phase.
