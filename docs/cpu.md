@@ -85,9 +85,12 @@ raw VI before both entries, ACK, and restoration of the
 general vector, MI mask and CPU Status. The Count witness is
 a vector-entry observation and includes the vector fetch.
 
-The standalone includes direct and delay-slot SYSCALL
+The row includes direct and delay-slot SYSCALL
 followed by nested BREAK as synchronous controls. The
-separate hardware `r8_nested_general_frames.py` controls
+ROM scores the expected exception codes, EPC and BD retention, EXL state,
+and return/ACK state after all measurements. A bad frame fails the row;
+passing synchronous catches contribute once to Expected in the summary.
+The separate hardware `r8_nested_general_frames.py` controls
 and the `r21-wrong-refill-chip-n64-01` outer TLBL followed
 by RI retain their original roles. The asynchronous sweep
 uses its own code, addresses and schedule.

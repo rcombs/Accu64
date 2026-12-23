@@ -156,7 +156,7 @@ header and records.
 | Remainder to byte 200 | Padding, outside the checksum |
 
 Each record contains the 16-bit test ID, one-byte kind, then three 32-bit
-words. For timing (kinds 3 and 8), interpret all three words as two's-complement signed
+words. For timing (kinds 3, 8 and 10), interpret all three words as two's-complement signed
 integers. The other kinds use unsigned words.
 Memory timing delta observations (the final two IDs in each six-row group
 900–971, 975–998 and 800–847) encode a signed two's-complement Count difference in their first
@@ -173,6 +173,17 @@ word. [Memory measurement units and groups](memory.md)
 | 6 Fault | CP0 Cause | EPC | BadVAddr |
 | 7 Expected fault | CP0 Cause | EPC | BadVAddr |
 | 8 Timing + exact match | Observed timing | Inclusive lower bound | Inclusive upper bound |
+| 9 Match + internally handled expected exception | Observed | Expected | Expected |
+| 10 Timing + match + internally handled expected exception | Observed timing | Inclusive lower bound | Inclusive upper bound |
+
+Kinds 9 and 10 retain the original exact or timing values and add Expected
+credit for a passing row that validates a synchronous exception internally.
+The text labels are `MATCH_EXPECTED` and `TIMING_MATCH_EXPECTED`. Python detail
+decoders expose the ordinary `match` or `timing` kind with
+`expected_exception: true`; a timing row also retains `exact: "match"`.
+Expected counts rows, including matrices with many trapping subcases, rather
+than individual exception events. Interrupts do not count. Failed rows retain
+their failure verdict and receive no additional Expected credit.
 
 A skipped row with reason `0x00010000` was excluded through the build-time
 batch configuration. Older ROMs also used that reason for runtime exclusions.
@@ -208,7 +219,7 @@ batch generation until an individual test or the full suite is rerun.
 BadVAddr has architectural meaning only for the relevant exception types.
 
 The summary uses the same optical grid and CRC. Its header contains ASCII
-`AS64`, one-byte version 3, a 32-bit generation, a 16-bit total, and nine
+`AS64`, one-byte version 7, a 32-bit generation, a 16-bit total, and nine
 16-bit counts. The order is exact matches, exact differences, timing in range,
 timing outside the range, observations, skips, expected faults, unexpected
 faults, and pending. A 14-byte ASCII build label follows, zero-padded on the
@@ -217,7 +228,12 @@ ROM header CRC1. A four-byte CRC-32 covers the preceding fields. Older
 version 1 summary packets omit the build label. Versions 1 and 2 have
 mutually exclusive counts whose sum equals the total. Version 3 allows
 Exact and Timing to overlap for kind 8; each such row adds one to exact
-matches and one to timing in/out, but counts once toward the total. The optical packet combines all skip categories in its
+matches and one to timing in/out, but counts once toward the total.
+Version 7 also permits Exact and Expected to overlap for kind 9, and Exact,
+Timing and Expected to overlap for kind 10. Each row still counts once
+toward total and passes. Versions 4–6 carry identity data with the older
+Exact/Timing overlap rules; version 8 has the version 6 identity layout and
+the new overlap rules. The optical packet combines all skip categories in its
 skip count. The individual result pages and RDRAM export retain the skip
 reason for each row.
 
@@ -626,10 +642,11 @@ immediately, including `RUN <id>` to begin with one test. The first run
 publishes generation 1. A `REPORT` requested before any test runs returns
 pending results at generation 0.
 
-Identified optical summaries use `AS64` version 6 and trace identity pages
+Identified optical summaries use `AS64` version 8 and trace identity pages
 use `AI64` version 3. Both store the big-endian 32-bit PRId and FCR0 words
 in that order before the packet CRC-32. `AS64` version 5 and `AI64` version 2
-carry PRId alone. Earlier identity versions omit both words.
+carry PRId alone. Earlier identity versions omit both words. Version 6 has
+the same identity fields as version 8, with the older summary count semantics.
 
 An `ACCU64/1 IDENT` record follows the suite's `BEGIN` and precedes USB
 trace, raw, and cold-scope exports. Its fields are generation, trace ID,

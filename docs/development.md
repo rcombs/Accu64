@@ -142,6 +142,19 @@ See [Behavior and timing scoring](timing-scoring.md) for nested graders,
 shared diagnostic flags, deterministic verdict requirements, units and the
 suite-wide conversion audit.
 
+Tests that catch synchronous exceptions internally must validate their delivery,
+exception frame and recovery, then call `accu_record_handled_exception()` outside
+the measurement path. The shared semantic CPU runner records synchronous catches
+for its owning row to validate. The guard also retains expected exceptions whose
+cleanup grades them into an exact result. Interrupt delivery does not count.
+After cleanup and timing grading, a passing exact result becomes
+`ACCU_MATCH_EXPECTED`, or `ACCU_TIMING_MATCH_EXPECTED` when timing also passes.
+These rows contribute once to Expected and Exact, and to Timing when present;
+they count once toward the total and passes. Repeated subcases do not inflate
+Expected. Failures, skips and observations receive no additional credit, and
+reporting state resets for each invocation. A top-level `ACCU_EXPECTED_FAULT`
+continues to carry Cause/EPC/BadVAddr and contributes once to Expected.
+
 Every test and diagnostic variant must be selectable through controller
 menus as well as USB. Every retained data export must be available over
 both USB and the optical trace viewer, with the same samples and precision.
