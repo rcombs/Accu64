@@ -24,5 +24,7 @@
 #define CTS_ANCHOR_VALID   112
 #define CTS_DONE           116
 #define CTS_TRACE_BYTES    120
+#define CTS_PHASE_ORIGIN   CTS_TRACE_BYTES
+#define CTS_PHASE_RUNNER_BYTES 0x580
 
 #endif

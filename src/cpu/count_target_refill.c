@@ -2,9 +2,11 @@
 #include "count_target_refill_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 
 #include <exception.h>
 #include <rdk.h>
@@ -396,7 +398,7 @@ ACCU_TEST_TABLE(accu_count_target_refill_tests) = {
     ACCU_ON_DEMAND(GUARD_ID, "cpu.count-delay-slot-target-refill-guarded", count_target_guarded,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {CTS_ID, "cpu.count-delay-slot-successor (Count)", count_target_successor,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_cts_meta},
     {PWI_ID, "cpu.posted-word-before-icache-refill (CPU clocks)", posted_irefill,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},

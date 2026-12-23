@@ -1,4 +1,5 @@
 #include "count_target_successor_layout.h"
+#include "count_phase_gate.inc"
 
     .set push
     .set noreorder
@@ -6,6 +7,7 @@
     .section .rodata,"a",@progbits
     .balign 32
     .globl accu_cts_runner, accu_cts_runner_end, accu_cts_body, accu_cts_copy, accu_cts_lw
+    .globl accu_cts_warm_limit, accu_cts_phase_setup, accu_cts_phase_gate, accu_cts_phase_end
 
     .macro cts_tags offset
     li      $t9,CTR_RUNNER+CTR_JUMP_PRE_OFF
@@ -26,6 +28,7 @@
 accu_cts_runner:
     /* a1 is the target PC, a2 selects the conflicting fills, a3 the half. */
     li      $t9,CTR_RUNNER
+accu_cts_warm_limit:
     addiu   $t1,$t9,accu_cts_runner_end-accu_cts_runner
 1:  cache   0x14,0($t9)
     addiu   $t9,$t9,32
@@ -66,6 +69,7 @@ accu_cts_runner:
      nop
 
 .Lcts_phase_setup:
+accu_cts_phase_setup:
     move    $a2,$sp
     move    $t9,$a1
     li      $t3,CTS_STACK
@@ -143,6 +147,22 @@ accu_cts_runner:
 
     .balign 32,0
 accu_cts_runner_end:
+
+/* CTS2 extends the warmed image and redirects only phase setup.
+   The Count gate completes at the original opening triplet and JR. */
+accu_cts_phase_gate:
+    move    $a2,$sp
+    lw      $t5,CTS_PHASE_ORIGIN($a0)
+    li      $sp,CTS_STACK
+    li      $t9,CTR_RUNNER
+    addiu   $t9,$t9,.Lcts_phase_nops_end-accu_cts_runner
+    accu_count_phase_jump $t5
+    .space  20,0
+.Lcts_phase_nops_end:
+    b       .Lcts_jump_pre
+     move   $t9,$a1
+    .balign 32,0
+accu_cts_phase_end:
 
 accu_cts_body:
     /* Select one immediate instruction at +16, +24 or +28. The successor
