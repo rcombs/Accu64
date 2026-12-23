@@ -13,10 +13,10 @@ INDEX = ("KSEG0", "KSEG1", "other-index", "no-CACHE")
 BRANCH = ("before-JR", "NOP-before-JR", "delay-slot")
 ENTRY = ("word", "word-minus-4", "word-minus-32", "trampoline", "same-line-word-minus-4",
          "word-minus-8", "word-minus-12")
-GROUP = {0: "JR", 1: "index", 4: "overlap"}
+GROUP = {0: "JR", 1: "index", 4: "overlap", 8: "pair"}
 STIMULUS = ("patch", "sham", "no-store")
 GAPS = (0, 1, 4, 8, 16, 32)
-MAX_VISITS = (356, 756, 876)
+MAX_VISITS = (372, 756, 876, 816, 816)
 MASK = 0xffffffff
 
 
@@ -37,6 +37,8 @@ def decode(raw):
         if (group not in GROUP or mode >= len(INDEX if group else BRANCH)
                 or (group == 0 and (cut >= len(ENTRY) or store))
                 or (group == 1 and (cut not in (1, 2, 3) or store > 1))
+                or (group == 8 and (cut not in (1, 2) or gap not in (0, 8)
+                                    or store > 1 or setup not in (2, 3, 4, 5)))
                 or (group == 4 and (cut not in (1, 2) or gap not in GAPS or store > 2 or (store == 2 and gap)))):
             raise ValueError("invalid CSL1 visit type")
         half = ((stamp[1] - stamp[0]) & MASK) - 1
@@ -50,25 +52,43 @@ def decode(raw):
             after=[after_target, after_entry, after_sentinel], stage=stage, issue=issue, operand=operand,
             patch=patch, entry=entry, metadata=metadata, origin=origin, goal=goal, phase=phase,
         ))
+        if group == 8:
+            cache_pc = patch - 4 * cut
+            visits[-1].update(
+                cache_pc=cache_pc, store_pc=cache_pc - 4 * (gap + 1),
+                history=("dependent" if metadata & 32 else "independent" if metadata & 16 else "nop"),
+                bank_rising=bool(bank_word & 0x10000),
+                open_age=[(stamp[0] - bank_hi) & MASK, (stamp[0] - bank_lo) & MASK],
+            )
     return dict(profile=profile, count=count, errors=errors, elapsed=elapsed, ri_before=ri_before,
                 ri_after=ri_after, code=code, wrapper=wrapper, h_sync=h_sync, leap=leap, visits=visits)
+
+
+def pair_openings_match(a, b):
+    return (a["phase"] is not None and a["phase"] == b["phase"]
+            and a["bank_rising"] and b["bank_rising"]
+            and max(a["open_age"][0], b["open_age"][0]) <= min(a["open_age"][1], b["open_age"][1]))
 
 
 def paired_cycles(visits):
     series = defaultdict(dict)
     for v in visits:
-        if v["group"] != "JR" and v["stage"] and v["phase"] is not None:
-            series[v["group"], v["mode"], v["cut"], v["setup"], v["phase"]][v["gap"], v["store"]] = v["clocks"]
+        if (v["group"] != "JR" and v["stage"] and v["phase"] is not None
+                and v.get("history", "nop") == "nop"):
+            series[v["group"], v["mode"], v["cut"], v["setup"], v["phase"]][v["gap"], v["store"]] = v
     result = []
     for (group, mode, cut, setup, phase), samples in series.items():
-        for (gap, store), patch in samples.items():
+        for (gap, store), active in samples.items():
             if store != "patch" or (gap, "sham") not in samples:
                 continue
-            sham = samples[gap, "sham"]
+            control = samples[gap, "sham"]
+            if group == "pair" and not pair_openings_match(active, control):
+                continue
+            patch, sham = active["clocks"], control["clocks"]
             pair = dict(group=group, mode=mode, cut=cut, gap=gap, setup=setup,
                         phase=phase, patch=patch, sham=sham, excess=patch - sham)
             if (0, "no-store") in samples:
-                baseline = samples[0, "no-store"]
+                baseline = samples[0, "no-store"]["clocks"]
                 pair.update(no_store=baseline, patch_minus_no_store=patch - baseline,
                             sham_minus_no_store=sham - baseline)
             result.append(pair)
@@ -87,15 +107,16 @@ def summarize(packet):
     for v in visits:
         if v["group"] != "JR":
             if not v["sham"]:
-                index[v["group"], v["setup"], v["gap"], v["cut"], v["mode"], v["store"]].append(v)
+                index[v["group"], v["setup"], v["gap"], v["cut"], v["mode"],
+                      v["store"], v.get("history", "")].append(v)
         else:
             branch[v["setup"], v["mode"], v["cut"]].append(v)
     for key, group in index.items():
-        fixture, layout, gap, cut, mode, store = key
+        fixture, layout, gap, cut, mode, store, history = key
         executed = tuple(sorted({v["executed"] for v in group}))
         elapsed = [v["clocks"] for v in group]
         print(f"{fixture:16} {layout:6} {gap:3} {cut:3} {mode:<12} {store:<8} "
-              f"{str(executed):<9} {min(elapsed)}…{max(elapsed)}")
+              f"{str(executed):<9} {min(elapsed)}…{max(elapsed)} {history}".rstrip())
     print("Indirect target warm mode                entry                   executed")
     for (warm, mode, entry), group in branch.items():
         print(f"{warm:20} {mode:<19} {entry:<24} {tuple(sorted({v['executed'] for v in group}))}")

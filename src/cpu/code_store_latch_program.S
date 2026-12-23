@@ -57,7 +57,7 @@ csl_runner:
     cache   0x14,32($s1)
     cache   0x14,CSL_SEQUENCE($s1)
     cache   0x14,CSL_SENTINEL($s1)
-    andi    $t0,$s4,CSL_OVERLAP_GROUP
+    andi    $t0,$s4,CSL_OVERLAP_GROUP | CSL_PAIR_GROUP
     bnez    $t0,.Loverlap
      nop
     andi    $t0,$s4,CSL_INDEX_GROUP
@@ -90,6 +90,13 @@ csl_runner:
     cache   0,0($s5)
     cache   0,0($s7)
 .Ltags:
+    andi    $t0,$s4,CSL_PAIR_HOT_LOAD
+    beqz    $t0,1f
+     nop
+    /* The matched hot LW visits use the cached entry address in a3.
+       This read runs before the refresh anchor and physical page prime. */
+    lw      $t0,CSL_SEQUENCE($s1)
+1:
     addiu   $t8,$s1,CSL_SENTINEL
     read_tag $s7,CSL_TAGS_BEFORE
     read_tag $s5,CSL_TAGS_BEFORE+4
@@ -117,11 +124,28 @@ csl_runner:
     b       .Lreturn
      nop
 .Ledge:
+    /* Pair visits use the same RI edge direction. An opposite edge
+       becomes the predecessor of the next poll. */
+    andi    $t7,$s4,CSL_PAIR_GROUP
+    beqz    $t7,.Lanchor
+     sll    $t8,$t4,15
+    bgez    $t8,.Lbank
+     move   $t2,$t4
+.Lanchor:
     sw      $t1,CSL_BANK_LO($s0)
     sw      $t5,CSL_BANK_HI($s0)
     sw      $t4,CSL_BANK_WORD($s0)
     addiu   $t1,$t5,CSL_BANK_LEAD
     sync
+    andi    $t7,$s4,CSL_PAIR_GROUP
+    beqz    $t7,1f
+     lui    $t8,0x2000
+    or      $t8,$t8,$s1
+    /* Give the instruction refill the same physical page predecessor.
+       Keep the prime before the phase gate and outside the timed body. */
+    lw      $t7,CSL_PAIR_PRIME($t8)
+    bnez    $t7,.Lreturn
+     nop
 1:  mfc0    $t0,$9
     subu    $t0,$t0,$t1
     bltz    $t0,1b
