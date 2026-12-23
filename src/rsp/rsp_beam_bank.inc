@@ -2,12 +2,15 @@
 #include "rsp_beam_bank.h"
 #include "test_policy.h"
 
-enum { BBS_ID = 2840, BBS_MAGIC = 0x42425331, BBS_HALF_VERSION = 4 }; /* BBS1 */
+enum { BBS_ID = 2840, BBS_MAGIC = 0x42425331, BBS_HALF_VERSION = 4, BBS_PREFIX_VERSION = 5 }; /* BBS1 */
 enum { BBS_IDLE, BBS_DMEM, BBS_IMEM, BBS_RUNNING, BBS_ARMS };
 enum { BBS_CLIPPED, BBS_PACKED, BBS_SPLIT, BBS_TRANSFERS };
+enum { BBS_PREFIX_IDLE, BBS_PREFIX_ALIGNED, BBS_PREFIX_SHIFTED };
 enum { BBS_SPACINGS = 3, BBS_PHASES = 2, BBS_VISITS = 2, BBS_PLACES = 3, BBS_PLACE_ARMS = 2,
        BBS_PLACE_COHORT = BBS_PHASES * BBS_SPACINGS * BBS_PLACES * BBS_PLACE_ARMS,
-       BBS_ROWS = BBS_VISITS * BBS_PLACE_COHORT };
+       BBS_ROWS = BBS_VISITS * BBS_PLACE_COHORT,
+       BBS_PREFIX_LOADS = 36, BBS_PREFIX_ROWS = BBS_VISITS * BBS_PHASES * BBS_SPACINGS *
+                                              BBS_TRANSFERS * BBS_PREFIX_LOADS };
 enum { BBS_BANK_BYTES = 0x100000, BBS_DEVICE_BYTES = 2 * BBS_BANK_BYTES,
        BBS_OTHER_BANK = BEAM_FULL_LOAD + BBS_BANK_BYTES, BBS_OTHER_DEVICE = BEAM_FULL_LOAD - BBS_DEVICE_BYTES };
 enum { BBS_SETUP = 1, BBS_PHASE = 2, BBS_CPU = 4, BBS_CURSOR = 8,
@@ -30,8 +33,7 @@ struct bbs_transfer { uint32_t source, skip; };
 struct bbs_geometry { struct bbs_transfer transfer[BBS_TRANSFERS]; uint32_t load_pc; };
 struct bbs_packet {
     uint32_t magic, version, stride, count, flags, source, load, scanout, origin, budget, line, rows, skip;
-    struct bbs_row row[BBS_ROWS];
-    union { struct bbs_placement placement; struct bbs_geometry geometry; } detail;
+    struct bbs_row row[];
 };
 
 #define BBS_LIVE (*(struct bbs_live *)ACCU_SCRATCH(cache_pressure_live))
@@ -46,8 +48,9 @@ _Static_assert(sizeof(struct bbs_edge) == BBS_POST && offsetof(struct bbs_edge, 
                offsetof(struct bbs_live, offer_hi) == BBS_OFFER_HI && sizeof(struct bbs_live) == BBS_LIVE_BYTES &&
                BBS_LIVE_BYTES <= ACCU_cache_pressure_live_BYTES &&
                ACCU_beam_counter_source_OFFSET + PROGRESS_WIDTH <= ACCU_probe_packet_OFFSET &&
-               offsetof(struct bbs_packet, detail) == offsetof(struct bbs_packet, row) + BBS_ROWS * sizeof(struct bbs_row) &&
-               sizeof(struct bbs_packet) <= ACCU_probe_packet_BYTES && BBS_LINE == BEAM_BLANK,
+               BBS_PREFIX_ROWS >= BBS_ROWS &&
+               offsetof(struct bbs_packet, row) + BBS_PREFIX_ROWS * sizeof(struct bbs_row) +
+               sizeof(struct bbs_geometry) <= ACCU_probe_packet_BYTES && BBS_LINE == BEAM_BLANK,
                "Beam bank sampler and capture layout");
 _Static_assert(BBS_OTHER_DEVICE >= ACCU_EXPANSION_BASE && BBS_OTHER_DEVICE + sizeof beam_load_words + 4 < BEAM_FULL_LOAD - 4 &&
                BEAM_FULL_LOAD + sizeof beam_load_words == BEAM_FULL_SCANOUT &&
@@ -59,6 +62,7 @@ _Static_assert(BBS_OTHER_DEVICE >= ACCU_EXPANSION_BASE && BBS_OTHER_DEVICE + siz
                "Placement rings and the fixed full SP source are disjoint");
 
 extern const uint32_t accu_bbs_worker[], accu_bbs_len[], accu_bbs_back[], accu_bbs_loop[], accu_bbs_load[], accu_bbs_end[];
+extern const uint32_t accu_bbs_limit[], accu_bbs_prefix_limit[];
 typedef unsigned bbs_sample_fn(struct bbs_live *, volatile const void *, void *, unsigned);
 
 static bool bbs_dmem_saved;
@@ -75,6 +79,9 @@ static const struct bbs_transfer bbs_half_transfer[BBS_TRANSFERS] = {
     {BEAM_FULL_SOURCE + BBS_HALF_FIRST, 0},
     {BEAM_FULL_SOURCE + BBS_HALF_ANCHOR, 0},
     {BEAM_FULL_SOURCE + BBS_HALF_LAST, 0},
+};
+static const struct bbs_transfer bbs_prefix_transfer[BBS_TRANSFERS] = {
+    {BEAM_FULL_SOURCE, 0}, {BEAM_FULL_SOURCE, 0}, {BEAM_FULL_SOURCE + BBS_HALF_ANCHOR, 0},
 };
 
 static void bbs_restore(void)
@@ -156,7 +163,7 @@ static bool bbs_prepare(struct accu_result *result, uint8_t *full, uint32_t *con
     return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
 }
 
-static void bbs_install(uint32_t *image, size_t bytes, unsigned spacing, bool dma)
+static void bbs_install(uint32_t *image, size_t bytes, unsigned spacing, bool dma, unsigned prefix)
 {
     const unsigned branch = accu_bbs_back - accu_bbs_worker;
     const unsigned head = accu_bbs_loop - accu_bbs_worker;
@@ -164,6 +171,8 @@ static void bbs_install(uint32_t *image, size_t bytes, unsigned spacing, bool dm
     image[branch] = (image[branch] & 0xffff0000u) | ((head - spacing - branch - 1) & 0xffffu);
     if (!dma)
         image[accu_bbs_len - accu_bbs_worker] = 0;
+    if (prefix)
+        image[accu_bbs_limit - accu_bbs_worker] = *accu_bbs_prefix_limit | prefix;
     accu_install_code(bbs_worker, image, bytes);
 }
 
@@ -188,7 +197,8 @@ static bool bbs_edge_window(const struct bbs_edge *e, unsigned bank, const struc
     return *lo >= 0 && *hi >= *lo && (e->mem & 0x1007) == bank;
 }
 
-static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const struct bbs_transfer *transfer, bool geometry)
+static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const struct bbs_transfer *transfer,
+                      bool geometry, unsigned prefix)
 {
     const struct bbs_live *const s = &r->sample;
     const struct bbs_edge *const a = &s->before, *const b = &s->after;
@@ -198,17 +208,21 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
     const unsigned expected = (running ? 0 : SP_HALT) | (dma ? SP_STATUS_DMA_BUSY : 0);
     const uint32_t half = s->open[1] - s->open[0];
     const unsigned advance = ((b->vi & 0x3fe) + BEAM_VI_PERIOD - BEAM_BLANK) % BEAM_VI_PERIOD;
-    if ((a->vi & 0x3fe) != BEAM_BLANK || advance < 4 || advance > 12 ||
+    const uint32_t opening_age = s->open[2] - s->beam_hi;
+    if ((a->vi & 0x3fe) != BEAM_BLANK || (prefix ? advance > 2 : advance < 4 || advance > 12) ||
         s->beam_hi - s->beam_lo > 128 || s->offer - s->beam_hi > 64 || s->offer_hi - s->offer > 128 ||
         a->lo - s->beam_hi < BBS_PRE_AGE || a->lo - s->beam_hi > BBS_PRE_AGE + 8 ||
         a->hi - a->lo > 256 || b->hi - b->lo > 256 ||
         s->open[0] - a->hi > 128 || b->lo - (s->open[2] + s->elapsed) > 128 ||
+        (prefix && (opening_age < 363 || opening_age > 376)) ||
         half < 1 || half > 2 || s->open[2] - s->open[0] != 4 ||
         2 * ((s->open[2] - s->origin) % 3) + half - 1 != r->phase)
         r->flags |= BBS_PHASE;
     if (!(a->ri & b->ri & 0x20000) || (*mi_irq & 1u) || (dpc[DPC_STATUS] & DPC_BUSY))
         r->flags |= BBS_DEVICE;
-    if (s->elapsed < CPU_RSP_BEAM_BUDGET || s->elapsed >= CPU_RSP_BEAM_BUDGET + 300 ||
+    const bool valid_span = prefix ? s->loads == prefix && s->elapsed < CPU_RSP_BEAM_BUDGET
+                           : s->elapsed >= CPU_RSP_BEAM_BUDGET && s->elapsed < CPU_RSP_BEAM_BUDGET + 300;
+    if (!valid_span ||
         !s->loads || s->checksum != (s->loads & 1 ? beam_cpu_value : 0))
         r->flags |= BBS_CPU;
     if ((a->status & mask) != expected || (b->status & mask) != expected)
@@ -216,7 +230,7 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
     if (dma) {
         int32_t a_lo, a_hi, b_lo, b_hi;
         if (bbs_edge_window(a, bank, transfer, &a_lo, &a_hi) &&
-            bbs_edge_window(b, bank, transfer, &b_lo, &b_hi) && b_lo > a_hi) {
+            bbs_edge_window(b, bank, transfer, &b_lo, &b_hi) && (prefix ? b_lo >= a_hi : b_lo > a_hi)) {
             r->bytes_lo = b_lo - a_hi;
             r->bytes_hi = b_hi - a_lo;
         } else {
@@ -238,7 +252,7 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
             uint32_t imem = dma && bank && !i ? bbs_last_first : bbs_program[i & 1];
             uint32_t dmem = dma && !bank ? (i ? bbs_program[i & 1] : bbs_last_first) :
                             running && !i ? BEAM_RSP_VALUE : bbs_sentinel;
-            if (geometry)
+            if (geometry && dma)
                 dmem = stride_tag(last + i);
             if (sp_imem[i] != imem || sp_dmem[i] != dmem)
                 r->flags |= BBS_PAYLOAD;
@@ -247,7 +261,7 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
 }
 
 static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *load,
-                      const struct bbs_transfer *transfer, bool geometry)
+                      const struct bbs_transfer *transfer, bool geometry, unsigned prefix)
 {
     const unsigned arm = r->arm % BBS_ARMS;
     const bool running = arm == BBS_RUNNING;
@@ -275,7 +289,7 @@ static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *l
     r->final_dram = sp_registers[DRAM_ADDR];
     r->final_len = sp_registers[READ_LEN];
     if (captured)
-        bbs_check(r, bank, drained, transfer, geometry);
+        bbs_check(r, bank, drained, transfer, geometry, prefix);
     else
         r->flags |= BBS_SETUP;
     return captured && drained;
@@ -464,6 +478,76 @@ static void bbs_grade_geometry(struct bbs_packet *p, bool half)
     }
 }
 
+static const struct bbs_row *bbs_prefix_row(const struct bbs_packet *p, unsigned visit, unsigned phase,
+                                             unsigned gap, unsigned layout, unsigned loads)
+{
+    const unsigned slot = ((phase * BBS_SPACINGS + gap) * BBS_TRANSFERS + layout) * BBS_PREFIX_LOADS + loads - 1;
+    const unsigned cohort = BBS_PREFIX_ROWS / BBS_VISITS;
+    return &p->row[visit * cohort + (visit ? cohort - 1 - slot : slot)];
+}
+
+static bool bbs_prefix_pair(const struct bbs_row *base, const struct bbs_row *sample, int lo, int hi)
+{
+    const struct bbs_live *a = &base->sample, *b = &sample->sample;
+    /* Exact brackets qualify a tighter displacement. A distinct
+       overlapping bracket can straddle a different first parcel. */
+    if (!bbs_same_opening(a, b) || a->before.dram_lo > b->before.dram_hi || b->before.dram_lo > a->before.dram_hi)
+        return false;
+    const bool exact = a->before.dram_lo == b->before.dram_lo && a->before.dram_hi == b->before.dram_hi;
+    const int margin = exact ? 0 : 8;
+    accu_timing_in_range((int32_t)b->elapsed - (int32_t)a->elapsed, lo - margin, hi + margin);
+    return true;
+}
+
+static void bbs_grade_prefix(struct bbs_packet *p)
+{
+    /* Residual bounds around a reference slope in quarter-Count/load.
+       The measured VR4300 Count tap (§6.3.3) stays inside the loop.
+       The parked slope has exact phase-specific rounding. Live bands
+       allow the observed variation from SP and refresh service. */
+    static const struct { int slope, lo, hi; } live[][BBS_SPACINGS] = {
+        {{124, -12, 13}, {181, -28, 9}, {181, -28, 9}},
+        {{122, -10, 17}, {178, -22, 7}, {178, -22, 7}},
+    };
+    static const int parked_slope[] = {87, 90, 90};
+    static const int parked_bias[BBS_PHASES][BBS_SPACINGS] = {{100, 100, 102}, {102, 102, 104}};
+    accu_timing_relative();
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct bbs_row *r = &p->row[i];
+        const unsigned layout = r->arm / BBS_ARMS, gap = r->spacing, phase = r->phase / 3;
+        const int count = r->sample.elapsed, loads = r->sample.loads;
+        if (layout == BBS_PREFIX_IDLE) {
+            const int expected = loads == 1 ? 25 : (parked_slope[gap] * (loads - 1) + parked_bias[phase][gap]) / 4;
+            accu_timing_in_range(count, expected, expected);
+        } else {
+            const int nominal = live[layout - 1][gap].slope * loads / 4;
+            accu_timing_in_range(count, nominal + live[layout - 1][gap].lo, nominal + live[layout - 1][gap].hi);
+        }
+    }
+
+    /* At half and full length, the shifted geometry retains the
+       +1/+2 plateau. Aligned packets take longer at both spacings. */
+    for (unsigned phase = 0; phase < BBS_PHASES; ++phase)
+        for (unsigned n = BBS_PREFIX_LOADS / 2; n <= BBS_PREFIX_LOADS; n += BBS_PREFIX_LOADS / 2) {
+            bool spacing_match = false, aligned_match[BBS_SPACINGS] = {0};
+            const int lo = n == BBS_PREFIX_LOADS ? 8 : 3;
+            const int hi = n == BBS_PREFIX_LOADS ? 44 : 27;
+            for (unsigned v = 0; v < BBS_VISITS; ++v)
+                for (unsigned w = 0; w < BBS_VISITS; ++w) {
+                    const struct bbs_row *a = bbs_prefix_row(p, v, phase, 1, BBS_PREFIX_SHIFTED, n);
+                    const struct bbs_row *b = bbs_prefix_row(p, w, phase, 2, BBS_PREFIX_SHIFTED, n);
+                    spacing_match |= bbs_prefix_pair(a, b, -7, 7);
+                    for (unsigned gap = 1; gap < BBS_SPACINGS; ++gap) {
+                        a = bbs_prefix_row(p, v, phase, gap, BBS_PREFIX_SHIFTED, n);
+                        b = bbs_prefix_row(p, w, phase, gap, BBS_PREFIX_ALIGNED, n);
+                        aligned_match[gap] |= bbs_prefix_pair(a, b, lo, hi);
+                    }
+                }
+            if (!spacing_match || !aligned_match[1] || !aligned_match[2])
+                p->flags |= BBS_MATCH;
+        }
+}
+
 static void beam_bank_spacing(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -475,14 +559,17 @@ static void beam_bank_spacing(struct accu_result *result)
     const unsigned version = accu_test_argument() + 1;
     const bool placement = version == 2, geometry = version >= 3;
     const bool half = version == BBS_HALF_VERSION;
-    const struct bbs_transfer *const transfers = half ? bbs_half_transfer : bbs_transfer;
+    const bool prefix = version == BBS_PREFIX_VERSION;
+    const struct bbs_transfer *const transfers = prefix ? bbs_prefix_transfer : half ? bbs_half_transfer : bbs_transfer;
     const unsigned places = placement ? BBS_PLACES : 1;
     const unsigned arms = bbs_arms(version);
-    const unsigned cohort = BBS_PHASES * BBS_SPACINGS * arms;
+    const unsigned prefixes = prefix ? BBS_PREFIX_LOADS : 1;
+    const unsigned cohort = BBS_PHASES * BBS_SPACINGS * arms * prefixes;
     const size_t bytes = (accu_bbs_end - accu_bbs_worker) * sizeof(uint32_t);
     *p = (struct bbs_packet){
         .magic = BBS_MAGIC, .version = version, .stride = sizeof(struct bbs_row), .source = BEAM_FULL_SOURCE,
-        .load = BEAM_FULL_LOAD, .scanout = BEAM_FULL_SCANOUT, .budget = CPU_RSP_BEAM_BUDGET, .line = BEAM_BLANK,
+        .load = BEAM_FULL_LOAD, .scanout = BEAM_FULL_SCANOUT,
+        .budget = prefix ? BBS_PREFIX_LOADS : CPU_RSP_BEAM_BUDGET, .line = BEAM_BLANK,
         .rows = PROGRESS_ROWS, .skip = PROGRESS_SKIP,
     };
     const struct bbs_placement locations = {
@@ -511,10 +598,13 @@ static void beam_bank_spacing(struct accu_result *result)
     uint32_t image[ACCU_cache_pressure_code_BYTES / sizeof(uint32_t)];
     for (unsigned visit = 0; visit < BBS_VISITS; ++visit) {
         for (unsigned i = 0; i < cohort; ++i) {
-            const unsigned slot = visit ? cohort - i - 1 : i;
+            const unsigned index = visit ? cohort - i - 1 : i;
+            const unsigned limit = prefix ? index % prefixes + 1 : 0;
+            const unsigned slot = index / prefixes;
             const unsigned place = placement ? slot % arms / BBS_PLACE_ARMS : 0;
             const unsigned layout = geometry ? slot % arms : BBS_CLIPPED;
-            const unsigned arm = geometry ? BBS_DMEM : placement ? slot % BBS_PLACE_ARMS : slot % arms;
+            const unsigned arm = prefix && layout == BBS_PREFIX_IDLE ? BBS_IDLE :
+                                 geometry ? BBS_DMEM : placement ? slot % BBS_PLACE_ARMS : slot % arms;
             struct bbs_row *const r = &p->row[p->count++];
             *r = (struct bbs_row){
                 .visit = visit, .phase = 3 * (slot / (BBS_SPACINGS * arms)),
@@ -522,8 +612,8 @@ static void beam_bank_spacing(struct accu_result *result)
                 .bytes_lo = -1, .bytes_hi = -1,
             };
             volatile const uint32_t *const load = UncachedAddr(ring[place]);
-            bbs_install(image, bytes, r->spacing, arm != BBS_IDLE);
-            const bool complete = bbs_visit(r, p->origin, load, &transfers[layout], geometry);
+            bbs_install(image, bytes, r->spacing, arm != BBS_IDLE, limit);
+            const bool complete = bbs_visit(r, p->origin, load, &transfers[layout], geometry, limit);
             if (placement && (load[-1] != bbs_ring_guard || load[1024] != (place ? bbs_ring_guard : 0)))
                 r->flags |= BBS_RING;
             p->flags |= r->flags;
@@ -535,6 +625,8 @@ done:
     if (!p->flags && p->count == BBS_VISITS * cohort) {
         if (placement)
             bbs_grade_placement(p);
+        else if (prefix)
+            bbs_grade_prefix(p);
         else if (geometry)
             bbs_grade_geometry(p, half);
         else
@@ -557,6 +649,7 @@ done:
 static const struct accu_parameter_range bbs_ranges[] = {
     {1, 1, 1, "CPU ring placement"}, {2, 2, 1, "SP row spacing and split"},
     {3, 3, 1, "CPU spacing around an SP half packet"},
+    {4, 4, 1, "Fixed CPU-load prefixes during packed SP reads"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};

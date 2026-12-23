@@ -2,6 +2,8 @@
 """Decode the BBS1 beam bank and CPU load spacing capture from #2840."""
 
 import argparse
+from collections import defaultdict
+from itertools import product
 import json
 from pathlib import Path
 import struct
@@ -18,11 +20,15 @@ ARMS = ("dma-off", "halted-dmem", "halted-imem", "running-imem")
 PLACES = ("same bank", "other bank", "other device")
 TRANSFERS = ("skip 4088", "packed", "packed +64")
 HALF_OFFSETS = (56, 64, 72)
+PREFIX_LOADS = 36
+PREFIX_TRANSFERS = ("parked", "packed", "packed +64")
 FORWARD = [(phase, spacing, arm) for phase in (0, 3) for spacing in range(3) for arm in range(len(ARMS))]
 PLACEMENT = [(phase, spacing, place * len(ARMS) + arm) for phase in (0, 3) for spacing in range(3)
              for place in range(len(PLACES)) for arm in range(2)]
 GEOMETRY = [(phase, spacing, layout * len(ARMS) + 1) for phase in (0, 3) for spacing in range(3)
             for layout in range(len(TRANSFERS))]
+PREFIX = [(phase, spacing, arm, loads) for phase in (0, 3) for spacing in range(3)
+          for arm in (0, 5, 9) for loads in range(1, PREFIX_LOADS + 1)]
 
 
 def count_delta(later, earlier):
@@ -37,21 +43,23 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["parameter"] not in (0, 1, 2, 3):
+        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["parameter"] not in (0, 1, 2, 3, 4):
             raise ValueError("expected the #2840 BBS1 mailbox")
     header_size = 4 * len(HEADER)
     stride = 4 * (2 * len(EDGE) + len(LIVE) + len(RESULT))
     if len(data) < header_size:
         raise ValueError("short BBS1 header")
     header = dict(zip(HEADER, struct.unpack_from(f">{len(HEADER)}I", data), strict=True))
+    prefix = header["version"] == 5
+    budget = PREFIX_LOADS if prefix else 12000
     if (header["magic"], header["stride"], header["line"], header["budget"], header["skip"]) != (
-            0x42425331, stride, 522, 12000, 4088) or header["version"] not in (1, 2, 3, 4):
+            0x42425331, stride, 522, budget, 4088) or header["version"] not in (1, 2, 3, 4, 5):
         raise ValueError("unsupported BBS1 layout or DMA geometry")
     if mailbox and mailbox["parameter"] != header["version"] - 1:
         raise ValueError("BBS1 packet differs from the mailbox selection")
     placement = header["version"] == 2
     geometry = header["version"] >= 3
-    forward = GEOMETRY if geometry else PLACEMENT if placement else FORWARD
+    forward = PREFIX if prefix else GEOMETRY if geometry else PLACEMENT if placement else FORWARD
     plan = forward + forward[::-1]
     end = header_size + header["count"] * stride
     if header["count"] > len(plan) or len(data) != end + (28 if geometry else 16 if placement else 0):
@@ -65,7 +73,10 @@ def decode(data):
     if geometry:
         *transfer, load_pc = struct.unpack_from(">7I", data, end)
         source = header["source"]
-        if header["version"] == 4:
+        if prefix:
+            names = PREFIX_TRANSFERS
+            expected = [source, 0, source, 0, source + 64, 0]
+        elif header["version"] == 4:
             names = tuple(f"packed +{offset}" for offset in HALF_OFFSETS)
             expected = [value for offset in HALF_OFFSETS for value in (source + offset, 0)]
         else:
@@ -81,8 +92,10 @@ def decode(data):
         sample = dict(zip(LIVE + RESULT, fields[2 * len(EDGE):], strict=True))
         sample["before"] = dict(zip(EDGE, fields[:len(EDGE)], strict=True))
         sample["after"] = dict(zip(EDGE, fields[len(EDGE):2 * len(EDGE)], strict=True))
-        if (sample["phase"], sample["spacing"], sample["arm"]) != plan[i] or sample["visit"] != i // len(forward):
+        if (sample["phase"], sample["spacing"], sample["arm"]) != plan[i][:3] or sample["visit"] != i // len(forward):
             raise ValueError(f"unexpected BBS1 arm {i}")
+        if prefix:
+            sample["prefix"] = plan[i][3]
         place, arm = divmod(sample["arm"], len(ARMS))
         if placement:
             name = PLACES[place]
@@ -104,6 +117,35 @@ def decode(data):
     return {"mailbox": mailbox, "header": header, "rows": rows, "expected": len(plan)}
 
 
+def prefix_differences(rows):
+    """Pair short runs with matched phases and retain their cursor uncertainty."""
+    groups = defaultdict(list)
+    for row in rows:
+        if not row["flags"]:
+            groups[row["transfer"], row["phase"], row["spacing"], row["prefix"]].append(row)
+
+    for (transfer, phase, spacing, n), ends in groups.items():
+        controls = [("step", transfer, spacing, n - 1)]
+        if spacing == 2:
+            controls.append(("spacing", transfer, 1, n))
+        if transfer == "packed":
+            controls.append(("placement", "packed +64", spacing, n))
+        for label, prior_transfer, prior_spacing, prior_n in controls:
+            for a, b in product(groups.get((prior_transfer, phase, prior_spacing, prior_n), ()), ends):
+                lo = max(a["opening_age"][0], b["opening_age"][0])
+                hi = min(a["opening_age"][1], b["opening_age"][1])
+                cursors = [[r["before"]["dram_lo"], r["before"]["dram_hi"]] for r in (a, b)]
+                cursor_lo = max(c[0] for c in cursors)
+                cursor_hi = min(c[1] for c in cursors)
+                exact = cursors[0] == cursors[1]
+                if lo > hi or cursor_lo > cursor_hi or (label == "step" and not exact):
+                    continue
+                yield dict(kind=label, transfer=transfer, control=prior_transfer, phase=phase, spacing=[prior_spacing, spacing],
+                           prefix=[prior_n, n], visits=[a["visit"], b["visit"]], opening_age=[lo, hi],
+                           cursors=cursors, exact_cursor=exact, ri_before=[a["before"]["ri"], b["before"]["ri"]],
+                           ri_after=[a["after"]["ri"], b["after"]["ri"]], count=b["elapsed"] - a["elapsed"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
@@ -114,20 +156,24 @@ def main():
         report = decode(args.capture.read_bytes())
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    if args.json:
-        args.json.write_text(json.dumps(report, indent=2) + "\n")
     header, rows = report["header"], report["rows"]
+    if args.json:
+        if header["version"] == 5:
+            report["prefix_differences"] = list(prefix_differences(rows))
+        args.json.write_text(json.dumps(report, indent=2) + "\n")
     print(f"BBS1 {len(rows)}/{report['expected']} visits, guest guard flags 0x{header['flags']:x}")
     if "load_pc" in header:
         print(f"Load PC 0x{header['load_pc']:08x}")
-    print("visit phase extra clocks arm               CPU       loads       bytes       bytes/load  guards")
+    print("visit phase extra clocks arm               CPU       loads       bytes       bytes/load  guards" +
+          ("  prefix target  elapsed Count" if header["version"] == 5 else ""))
     for row in rows:
         ratio = row.get("bytes_per_load")
         bounds = f"{ratio[0]:.2f}–{ratio[1]:.2f}" if ratio else "—"
         name = row.get("transfer", row["arm"])
+        prefix = f"  {row['prefix']:>13}  {row['elapsed']:>13}" if "prefix" in row else ""
         print(f"{row['visit']:>5} {row['phase']:>5} {row['spacing']:>12} {name:<12} "
               f"0x{row.get('cpu', header['load']):06x} {row['loads']:>5} "
-              f"{row['bytes_lo']:>5}–{row['bytes_hi']:<5} {bounds:>15}  0x{row['flags']:x}")
+              f"{row['bytes_lo']:>5}–{row['bytes_hi']:<5} {bounds:>15}  0x{row['flags']:x}{prefix}")
     if args.check:
         mailbox = report["mailbox"]
         passed = True
@@ -135,6 +181,7 @@ def main():
             kind, value, lower, upper = mailbox["result"]
             passed = kind == 1 or (kind == 8 and signed(lower) <= signed(value) <= signed(upper))
         return int(len(rows) != report["expected"] or header["flags"] != 0 or any(row["flags"] for row in rows) or
+                   any(row.get("prefix", row["loads"]) != row["loads"] for row in rows) or
                    not passed)
     return 0
 

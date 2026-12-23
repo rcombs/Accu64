@@ -6,6 +6,7 @@
     .section .rodata.rsp_beam_bank,"a",@progbits
     .balign 32
     .globl accu_bbs_worker, accu_bbs_len, accu_bbs_back, accu_bbs_loop, accu_bbs_load, accu_bbs_end
+    .globl accu_bbs_limit, accu_bbs_prefix_limit
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -136,6 +137,7 @@ accu_bbs_load:
     xor     $t4,$t4,$t1
     mfc0    $t2,$9
     subu    $t2,$t2,$t5
+accu_bbs_limit:
     sltiu   $t3,$t2,CPU_RSP_BEAM_BUDGET
 accu_bbs_back:
     bnez    $t3,accu_bbs_loop
@@ -164,3 +166,7 @@ accu_bbs_back:
      addiu  $sp,$sp,64
     .balign 32
 accu_bbs_end:
+    /* Patch template. The instruction count and Count tap stay fixed
+       when the prefix visitor selects a load count instead of elapsed time. */
+accu_bbs_prefix_limit:
+    sltiu   $t3,$v0,0
