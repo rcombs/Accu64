@@ -1,0 +1,38 @@
+#ifndef ACCU64_RESIDENT_LOAD_TRANSFER_LAYOUT_H
+#define ACCU64_RESIDENT_LOAD_TRANSFER_LAYOUT_H
+
+#include "resident_lw_jump_layout.h"
+
+#define RLT_CODE RLJ_CODE
+#define RLT_FRAME RLJ_FRAME
+#define RLT_LIVE RLJ_LIVE
+#define RLT_CODE_MAX RLJ_CODE_MAX
+#define RLT_BODY 0x280
+#define RLT_CLOSE (RLT_BODY + 32)
+
+#define RLT_FIRST64 0
+#define RLT_FIRST32 8
+#define RLT_SECOND64 16
+#define RLT_SECOND32 24
+#define RLT_INDEPENDENT 32
+#define RLT_LOAD_SEED 40
+#define RLT_HI_SEED 48
+#define RLT_LO_SEED 56
+#define RLT_ADDEND 0x13d
+
+#define RLT_PATH 24
+#define RLT_TAGLO 28
+#define RLT_TAGS 32
+#define RLT_SAVED_TAGS 48
+#define RLT_RESTORED_TAGS 56
+#define RLT_LOADED 64
+#define RLT_VALUE 72
+#define RLT_HI 80
+#define RLT_LO 88
+#define RLT_SAVED_HI 96
+#define RLT_SAVED_LO 104
+#define RLT_RESTORED_HI 112
+#define RLT_RESTORED_LO 120
+#define RLT_TRACE_BYTES 128
+
+#endif
