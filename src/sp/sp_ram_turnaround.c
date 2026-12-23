@@ -352,9 +352,10 @@ static void test(struct accu_result *result)
                         for (unsigned i = 0; i < ARMS; ++i) {
                             const unsigned arm = visit ? ARMS - 1 - i : i;
                             volatile struct row *const r = &p->rows[visit][issuer][length][peer][gap][arm];
-                            /* DMEM peer trains at the two outer gaps need
-                               the refined opening for the quartet contrast. */
-                            const bool refined = length == 1 && (gap == 1 || (!issuer && peer));
+                            /* The narrow quartet bands need a common launch
+                               phase for the DMEM peer and zero-gap IMEM same-address trains. */
+                            const bool refined = length == 1 &&
+                                (gap == 1 || (!issuer && peer) || (issuer && !peer && !gap));
                             if (refined && !i) {
                                 /* Exercise the complete copied dispatch before
                                    scoring its first opening. */
