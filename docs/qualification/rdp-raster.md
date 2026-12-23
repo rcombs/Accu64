@@ -6195,6 +6195,49 @@ Cold Default and same-boot warm ALL each complete 1,318 rows
 with all verdicts matching main. Test #395 measures 123,648
 and 122,750 Count within its existing range.
 
+## VFW1 VI final fetch width
+
+[VFW1](../rdp.md#vfw1-vi-final-fetch-width) passed all 672
+guarded visits on each of two direct-SC64 NTSC Expansion Pak
+cold boots. It also passed on the pinned ares interpreter
+executable `d2caa02e195d9f90475da5e35b1c9318f58ba05f31ba864e0d6c384ee19bc50c`.
+All 252 gate and width contrasts have overlapping opening
+brackets and equal before/after RI words on both console boots.
+The closed load takes 22–23 Count throughout on both boots.
+
+| Programmed gate | H_END contrast | SC64 A | SC64 B | ares |
+| ---: | --- | ---: | ---: | ---: |
+| 2616 | 744 minus closed | +14…+15 | +14 | +5…+22 |
+| 2744 | 744 minus closed | −1…+1 | 0…+1 | +5…+16 |
+| 2744 | 748 minus 744 | +9…+11 | +7…+11 | −1…+1 |
+| 2744 | 752 minus 748 | −2…0 | −1…+2 | 0 |
+| 2864 | 748 minus 744 | −1…+1 | −1…+1 | +8…+9 |
+
+The 748-versus-744 effect at +2744 corresponds to shared
+console opening brackets within line +2733…2763 Count.
+The console contrast remains within ±1 Count at every sampled
+gate from +2840 through +2920. The late window in ares produces
+a positive contrast, including +8…+9 at +2864. H_END 780
+extends past the nominal horizontal period and changes the
+earlier window too. At +2616 it is within ±1 Count of closed
+on both boots, while 752 adds +12…+14. The CPU timing
+locates a width-dependent contention window. It leaves the
+number and addresses of individual fetches unresolved.
+
+The physical cold-scope capture stages took 19.92 and 19.94
+seconds including export. The sweep needs successive fields
+to retain the beam and RI observations. Its timing is
+diagnostic and the ROM checks the setup, aperture and data.
+
+Scoped ROM SHA-256
+`25f1294a9040edea4ba8c583a7d1beb1619d7c71dff3b2b4199737245cc2d0a0`.
+Cold raw packet SHA-256 values
+`38c633c5d2d9f73423091b327ff5d630e3c77e7a6f2795122a80106c485ace09`
+and `6ba1d0174572fa65fd584751c5afddfb8c15d64d9534956d49d9625eabe6054a`.
+The candidate's existing HRE1 parameter also passed all 400 visits
+on a separate direct-SC64 boot. Its raw packet SHA-256 is
+`90a7d47eab8578e950e07b0ecafc199f3fafb37cace12fbde073c1e42ebe969e`.
+
 ## LTE1 SP local read timing edges
 
 [LTE1](../rdp.md#lte1-local-read-timing-edges) passes 616 guarded
