@@ -1786,3 +1786,7 @@ ID | Test | Run | Registration
 2810 | rdp.palette.reinterpret-point | [`point`](../src/rdp/rdp_palette_reinterpretation.c#L166) → [`run`](../src/rdp/rdp_palette_reinterpretation.c#L137) | [`rdp_palette_reinterpretation.c`](../src/rdp/rdp_palette_reinterpretation.c#L170)
 2811 | rdp.palette.reinterpret-filter | [`filter`](../src/rdp/rdp_palette_reinterpretation.c#L167) → [`run`](../src/rdp/rdp_palette_reinterpretation.c#L137) | [`rdp_palette_reinterpretation.c`](../src/rdp/rdp_palette_reinterpretation.c#L171)
 2812 | rdp.palette.lane-filter | [`lanes`](../src/rdp/rdp_palette_reinterpretation.c#L168) → [`run`](../src/rdp/rdp_palette_reinterpretation.c#L137) | [`rdp_palette_reinterpretation.c`](../src/rdp/rdp_palette_reinterpretation.c#L172)
+2820 | rdp.ci8-copy.alignment | [`alignment`](../src/rdp/rdp_ci8_copy.c#L125) → [`run`](../src/rdp/rdp_ci8_copy.c#L99) | [`rdp_ci8_copy.c`](../src/rdp/rdp_ci8_copy.c#L130)
+2821 | rdp.ci8-copy.tails | [`tails`](../src/rdp/rdp_ci8_copy.c#L126) → [`run`](../src/rdp/rdp_ci8_copy.c#L99) | [`rdp_ci8_copy.c`](../src/rdp/rdp_ci8_copy.c#L131)
+2822 | rdp.ci8-copy.alpha-low | [`low`](../src/rdp/rdp_ci8_copy.c#L127) → [`run`](../src/rdp/rdp_ci8_copy.c#L99) | [`rdp_ci8_copy.c`](../src/rdp/rdp_ci8_copy.c#L132)
+2823 | rdp.ci8-copy.alpha-high | [`high`](../src/rdp/rdp_ci8_copy.c#L128) → [`run`](../src/rdp/rdp_ci8_copy.c#L99) | [`rdp_ci8_copy.c`](../src/rdp/rdp_ci8_copy.c#L133)

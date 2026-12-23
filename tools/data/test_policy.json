@@ -1635,6 +1635,10 @@
     {"id": 2802, "name": "rdp.tlut.boundaries", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2810, "name": "rdp.palette.reinterpret-point", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2811, "name": "rdp.palette.reinterpret-filter", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2812, "name": "rdp.palette.lane-filter", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2812, "name": "rdp.palette.lane-filter", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2820, "name": "rdp.ci8-copy.alignment", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2821, "name": "rdp.ci8-copy.tails", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2822, "name": "rdp.ci8-copy.alpha-low", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2823, "name": "rdp.ci8-copy.alpha-high", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
