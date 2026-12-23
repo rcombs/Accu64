@@ -81,3 +81,11 @@ All 18 VI tests passed with the optional image dependencies installed.
 The `vi-replicate-b43f90ad` validation archive contains the tested ROM,
 scope packets, full reports, comparison, experimental sources, original
 captures and negative controls.
+
+## Integrated landing
+
+Cold Default and same-boot warm `ALL` each completed 1,646 rows.
+All three VI replicate tests passed with 259 expected suite skips
+and zero inherited verdict changes. The retained raw VLR1 packets
+passed all 5,463 checks. The [landing record](rdp-alpha-depth.md)
+identifies the tested integration revision and USB screenshot evidence.

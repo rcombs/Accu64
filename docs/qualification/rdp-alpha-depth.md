@@ -48,3 +48,18 @@ run full cold Default and same-boot warm ALL, and refresh normal USB README
 screenshots per runbook. Physical-output screenshots are optional, not gates.
 
 [Construction and references](../rdp-alpha-depth.md)
+
+## Rebased full suite and USB screenshots
+
+The integration ROM at `d258db63ed5c52015d9f4b0ccf99206f453432db` on
+`579da3cabfa8b05f3ec5a0a0d502b5a1d6dd38da` had SHA-256
+`174c969b2d468d33e8e8dc44178bfd0937af70ea9f263d0cc20a893f2cc4a49b`. Cold Default and same-boot warm ALL each
+completed 1,646 rows with 1,387 passes, 259 expected
+skips and zero failures. All eight RGBA16 alpha/depth tests and all three VI replicate tests passed. The comparison by test ID found no inherited changes.
+
+The original-console USB summary and pages 28–41
+of results matched warm generation 2. The #24 timing detail matched
+generation 3 from the same boot. The published 640×480 images preserve
+the decoded result packets with 2× nearest-neighbor scaling. Rebuilding
+the screenshot commit with the tested display revision reproduced
+the capture ROM byte for byte.
