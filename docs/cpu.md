@@ -4278,6 +4278,38 @@ for the opening phase, page and gap. [VR4300 manual §4.9](https://hack64.net/do
 python3 -B tools/check_dirty_page.py dph1.bin --check --rows
 ```
 
+## Warm exception-return stores
+
+**#2437 (CRS1)** is the on-demand exception-return companion to LCR1.
+Use `RUN 2437 00000001` for forward order or `RUN 2437 00000002` for
+reverse order, followed by `RAW 2437`. Each order runs 372 visits on NTSC.
+
+The same warm vector, handler, resume PC and stack frame serve every arm.
+The first store precedes the timed EPC write slot. The second precedes the
+return instruction. Each store can be replaced with a NOP at its original
+PC. The one-slot gap controls use the same instruction count as their
+shams. Independent-source stores use the older opening Count value at the
+same store PCs. The main matrix crosses Status writes, warm register restores,
+and a pre-installed EPC that leaves the timed EPC slot empty. A redundant
+write to an already installed EPC is a separate control. Warm JR uses the
+same target and includes its architectural delay slot. The Status witness
+checks EXL before the JR cleanup. The EPC and Status paths leave the
+intervening instructions required by the manual.
+[VR4300 User's Manual Table 19-2](https://hack64.net/docs/VR43XX.pdf#page=625)
+
+The guarded DPC origin sets six physical opening phases after VI crosses an
+empty vertical window and stops. The first two opening Count reads and the
+resume triplet recover the whole CPU-clock interval. The last opening read
+keeps its raw value because a dependent store can see an earlier value.
+The ROM grades the phase-specific pre-return bracket from the existing
+Count read, including the value the dependent store consumed. The packet
+keeps the store, CP0, register and stack witnesses for each visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 crs1.z64 2437 1
+python3 -B tools/check_exception_return_store.py mailbox.bin --check --json crs1.json
+```
+
 ## Independent load trains across dirty replacements
 
 **#2461 (DLR1)** is the cold companion to the resident context-return test
