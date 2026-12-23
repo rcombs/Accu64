@@ -179,3 +179,43 @@ timing change remain unresolved. The archived scout keeps the
 provisional translated-map mismatch, before the per-geometry
 source offsets were calibrated and the KILL_WE retention grade
 was enabled.
+
+## Staged VI writes
+
+[Test 2720](../vi-replicate.md#staged-writes-with-vi-stopped-and-running)
+was qualified on an original NTSC N64 with Expansion Pak, direct
+SummerCart64 boot, four neutral controllers and an isolated 4 Kbit
+EEPROM seed. The ROM was built before committing the test as `8679338e`.
+Its SHA-256 is
+`c3e2d5602b392675e3444ebd57cb309c9a2eff2509c38de939f585c54a2ae919`.
+
+The cold-menu run and the same-boot run after 2708 each passed 16,869
+checks. The intervening 2708 run passed 559 checks. Both 2720 packets
+returned identical snapshots for every arm.
+
+| Condition | Target data words | Auxiliary byte |
+| --- | --- | --- |
+| Stopped sham, address only, lanes 0 and 1, or lanes 0–2 | `a5185a18 a5195a19` | `46` |
+| Stopped lanes 0, 1 and 3 | `f80107c1 003fffff` | `75` observed |
+| Stopped full write | `f80107c1 003fffff` | `96` |
+| Running sham, address only, or full write in vertical blank or on the last active line | `a5185a18 a5195a19` | `46` observed for full writes |
+| H-start 128 overwrite control | `60010259 6001025b` | `ff` |
+
+Lane 3 read zero in every arm. In the full running transactions, the
+stamp just before the last store was 382–383 Count ticks after the
+lower endpoint of the measured CURRENT edge bracket. The stamp after
+the ordered VI_CTRL read was at ticks 418–419. CURRENT still read 162
+for the active arm or 174 for the blank arm. The ROM stopped scanout at
+CURRENT 184. The target seed survived both full running transactions
+with TEST_MODE clear. The overwrite control replaced the CPU tags with
+framebuffer words.
+The snapshots describe storage after entering diagnostic mode.
+
+The initial trial had 32 reproducible mismatches in the overwrite
+control. At H start 128, the lower bank started at framebuffer word 32
+and the upper bank started at word 64, as in 2708. The initial test
+had applied the H-start 127 upper-bank prediction to both geometries.
+The corrected ROM scored the exact maps and checked that its blank
+stop completed in the same field. The `vi-live-staged-writes-c3e2d560`
+archive contains both ROMs, the failing and passing packets, and the
+matched holdout.

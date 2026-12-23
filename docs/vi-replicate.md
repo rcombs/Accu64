@@ -112,6 +112,7 @@ Run `RUN 2720` followed by `RAW 2720` to retain the VSW1 packet. The
 [fixture](../src/vi/vi_staged_write.c) defines the arm order and the
 [scratch routine](../src/vi/vi_staged_write_program.S) records the timing
 witnesses in 32-bit Count ticks. The ROM also runs this case in Default.
+[Original-console qualification for 2720](qualification/vi-replicate.md#staged-vi-writes)
 
 ## What was already known
 
