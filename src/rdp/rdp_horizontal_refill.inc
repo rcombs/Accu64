@@ -29,7 +29,8 @@ static const uint16_t hre_end_ages[] = {1200, 1208, 1216, 1248, 1256, 1264, 1272
 static const uint16_t hre_train_ages[] = {1184, 1208, 1248, 1256, 1264, 1272};
 static const uint16_t hrp_ages[] = {1176, 1184, 1192, 1200, 1208, 1232, 1248, 1256, 1264, 1272, 1280};
 static const uint16_t hrp_gap_ages[] = {1184, 1208, 1248, 1256, 1264, 1272};
-static const uint16_t vfw_ends[] = {0, 716, 744, 748, 752, 780};
+enum { VFW_END_744 = 2, VFW_END_748 };
+static const uint16_t vfw_ends[] = {0, 716, [VFW_END_744] = 744, [VFW_END_748] = 748, 752, 780};
 /* A 32-unit H_START increment is 128 VI clocks, or about 123 Count on
    NTSC. Sample three candidate trailing bursts and the late flank. */
 static const uint16_t vfw_ages[] = {
@@ -253,6 +254,81 @@ static HVR_CODE bool hvr_backing_ok(uint32_t addr)
            backing[2] == PRESS_D_GUARD_0 && backing[3] == PRESS_D_GUARD_1;
 }
 
+static struct count_window vfw_intersect(struct count_window a, struct count_window b)
+{
+    return (struct count_window){a.lo > b.lo ? a.lo : b.lo, a.hi < b.hi ? a.hi : b.hi};
+}
+
+static struct count_window vfw_opening(const struct hvr_sample *s, struct count_window line)
+{
+    const struct count_window previous = {
+        (int32_t)(s->open - s->before.first.hi), (int32_t)(s->open - s->before.last.lo),
+    };
+    if (line.lo > line.hi)
+        return previous;
+    const struct count_window following = {
+        (int32_t)(s->open - s->after.first.hi) + line.lo,
+        (int32_t)(s->open - s->after.last.lo) + line.hi,
+    };
+    return vfw_intersect(previous, following);
+}
+
+static const struct hvr_row *vfw_row(const struct hvr_packet *p, unsigned visit, unsigned mode,
+                                    unsigned cut, unsigned repeat)
+{
+    const unsigned arms = VFW_ROWS / PRESS_VISITS;
+    const unsigned arm = mode * VFW_WINDOW_ARMS + cut * VFW_REPEATS + repeat;
+    return &p->rows[visit * arms + (visit ? arms - 1 - arm : arm)];
+}
+
+static HVR_CODE void vfw_score(struct hvr_packet *p)
+{
+    /* Both NTSC cold controls put 748 minus 744 in these signed Count
+       bands. Compare the existing openings in each traversal. */
+    static const struct { unsigned age; int32_t lo, hi; } checks[] = {
+        {2744, 7, 11}, {2864, -1, 1},
+    };
+    struct count_window line = {INT32_MIN, INT32_MAX};
+    for (unsigned i = 0; i < p->completed; ++i) {
+        const struct hvr_sample *const s = &p->rows[i].sample;
+        line = vfw_intersect(line, (struct count_window){
+            (int32_t)(s->after.last.lo - s->before.first.hi),
+            (int32_t)(s->after.first.hi - s->before.last.lo),
+        });
+    }
+    for (unsigned c = 0; c < sizeof checks / sizeof *checks; ++c) {
+        unsigned cut = 0;
+        while (cut < sizeof vfw_ages / sizeof *vfw_ages && vfw_ages[cut] != checks[c].age)
+            ++cut;
+        if (cut == sizeof vfw_ages / sizeof *vfw_ages) {
+            p->errors |= BAD_PHASE;
+            return;
+        }
+        for (unsigned visit = 0; visit < PRESS_VISITS; ++visit) {
+            bool control_matched[VFW_REPEATS] = {0}, probe_matched[VFW_REPEATS] = {0};
+            for (unsigned i = 0; i < VFW_REPEATS; ++i) {
+                const struct hvr_row *const control = vfw_row(p, visit, VFW_END_744, cut, i);
+                for (unsigned j = 0; j < VFW_REPEATS; ++j) {
+                    const struct hvr_row *const probe = vfw_row(p, visit, VFW_END_748, cut, j);
+                    if (control->before.refresh != probe->before.refresh || control->after.refresh != probe->after.refresh)
+                        continue;
+                    const struct count_window opening = vfw_intersect(vfw_opening(&control->sample, line),
+                                                                       vfw_opening(&probe->sample, line));
+                    if (opening.lo > opening.hi)
+                        continue;
+                    control_matched[i] = probe_matched[j] = true;
+                    const int32_t a = control->sample.close - control->sample.open;
+                    const int32_t b = probe->sample.close - probe->sample.open;
+                    accu_timing_in_range(b - a, checks[c].lo, checks[c].hi);
+                }
+            }
+            for (unsigned i = 0; i < VFW_REPEATS; ++i)
+                if (!control_matched[i] || !probe_matched[i])
+                    p->errors |= BAD_PHASE;
+        }
+    }
+}
+
 static HVR_CODE void raster_horizontal_refill(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -391,6 +467,8 @@ done:
         !hvr_backing_ok(HVR_TARGET) || !hvr_backing_ok(HVR_PREDECESSOR) ||
         (row_and_end && !hvr_backing_ok(HRE_SAME_PREDECESSOR)))
         p->errors |= PRESS_BAD_BACKING;
+    if (final_fetch && !p->errors && p->completed == p->count)
+        vfw_score(p);
     C0_WRITE_STATUS(status);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
                        offsetof(struct hvr_packet, rows) + p->completed * sizeof(struct hvr_row));
