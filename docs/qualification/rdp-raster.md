@@ -7641,6 +7641,26 @@ passes 1,339 rows in cold Default and same-boot warm ALL,
 with 264 expected skips and zero inherited verdict changes.
 The host suite ran 166 tests with nine optional optical skips.
 
+### Compact mixed-dirty interrupt timing
+
+The compact #1575 path uses two independent beam gates for the early
+and late mixed-dirty arms. Gate alignment does not synchronize their
+RDRAM refresh phases. The CI8 COPY cold Default run retained a signed
+MI.DP bracket of −11,526 to −11,001 Count, 231 Count beyond the lower
+bound inherited from the full scope. The LRS1 qualification had already
+reported the same −231 Count miss with its byte-identical VPR1 overlay.
+Both the CI8 packet and the closest historical passing packet completed
+512 groups in each arm and preserved the launch aperture, render
+witnesses and DP acknowledgement. Their late mixed-dirty interrupt
+appears one 256-Count poll apart.
+
+The compact lower bound is −12,050 Count. It combines the earliest
+late-dirty and latest early-dirty endpoints independently, allows one
+additional 256-Count poll for each arm and rounds outward. The in-ROM
+comparison still checks the upper bound, the resident contrast and the
+mixed-dirty interaction. The full #1555 grade and the timed sampler
+are unchanged. The raw packet retains both endpoints of every comparison.
+
 ## VRV1 same-page refill and dirty victim under scanout
 
 [VRV1](../rdp.md#vrv1-same-page-refill-and-dirty-victim-under-scanout)

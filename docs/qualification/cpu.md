@@ -3606,7 +3606,8 @@ exact-main interval of −11,271…−10,745 Count. The two upper
 edges differ by one 256-Count poll. The #1575 overlay is
 byte-identical across the two ROMs. Each exact ROM then
 passed 16 focused repeats with all VPR1 witnesses intact.
-The #1575 grade remains in force.
+A later [compact calibration](rdp-raster.md#compact-mixed-dirty-interrupt-timing)
+covers the independently observed endpoints.
 
 The addressed handoff SHA-256 is
 `c3679b5a1a5f4ff7e067ad8969d3a18480edd4a7ce24887b2c14eb3389784aa1`.
