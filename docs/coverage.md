@@ -368,3 +368,10 @@ RGB/alpha output and fractional palette-lane/neighbor filtering.
 [Default rows 2820–2823](rdp-ci8-copy.md) grade raw palette-byte packing,
 all byte alignments, partial COPY bursts and per-byte threshold admission
 into an 8-bit color-index framebuffer.
+
+## RGBA16 alpha, coverage and depth
+
+[Default rows 2830–2837](rdp-alpha-depth.md) cross alpha modulation, coverage
+selection, color-on-coverage, AA and blender modes with active depth compare
+and update. The ROM scores two full color/depth checkpoints, hidden coverage
+and a farther-draw occlusion witness.

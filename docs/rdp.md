@@ -11918,3 +11918,9 @@ filtered lookup behavior.
 
 [Rows 2820–2823](rdp-ci8-copy.md) check exact destination bytes, neighbors
 and guards for TLUT-enabled CI8 COPY and per-byte alpha-threshold masks.
+
+## RGBA16 alpha, coverage and depth
+
+[Rows 2830–2837](rdp-alpha-depth.md) check fragment admission and storage
+with active depth compare/update, including unchanged-color depth writes,
+hidden coverage and later occlusion.

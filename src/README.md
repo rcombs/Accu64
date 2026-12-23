@@ -80,3 +80,7 @@ filtering checks, with numeric inputs generated independently.
 
 The [CI8 COPY fixture](../docs/rdp-ci8-copy.md) in `rdp/rdp_ci8_copy.c`
 owns the eight-bit destination packing and alpha-mask footprints.
+
+The [alpha/depth fixture](../docs/rdp-alpha-depth.md) in
+`rdp/rdp_alpha_depth.c` owns RGBA16 foreground admission, hidden-coverage
+readback and farther-draw occlusion checks.
