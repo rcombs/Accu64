@@ -3970,6 +3970,43 @@ The addressed handoff SHA-256 is
 The scope ROM, ELF, decoder and packets are indexed under
 `Accu64Validation/runs/ec31b58e736c37ea72c5093a5daced148d703482e1302771ca2cc945a0c30681/`.
 
+### Independent 1,024-line phase shifts
+
+Current-main scopes reproduced an increase with H closed and a decrease
+with visible scanout. At 1,024 lines each closed run crossed 12 scanlines
+early and 13 late. The visible runs crossed 14 at both openings. The new
+guest checks both store densities against +6…+38 Count in the closed
+window and −64…−8 Count in the visible window. The bands cover
+variation between the reciprocal visits and the compact path's moving
+early lines. The 1,024-line visible-minus-closed phase contrast is also
+scored with its existing bounds.
+
+| Scored ROM | Closed late minus early | Visible late minus early | Visible shift minus closed shift |
+| --- | ---: | ---: | ---: |
+| Full, two independent cold boots | +10…+27 | −40…−24 | −61…−37 |
+| Compact, two independent cold boots | +28…+33 | −43…−29 | −76…−57 |
+
+The full scope ROM `49de27e745b6020f146c83ac3f420adae7f7e40ad6ea5e03c1f26e56613f492c`
+passed all 80 visits on both cold boots. Its raw packet hashes are
+`4b2cc2f5137d4384579f871e5999f9d98c0bc4471deec78e7bae683ba73bbc69`
+and `4b479c208b2f9fde09b1bd8fee6afc047ca19a033146bb1d44cfdf1f5b268de8`.
+The compact scope ROM `219ea12512c2d770e3c4841b9c3006c06fdad6cc6df652223480946fd8617cc6`
+passed all 16 visits on both cold boots. Its raw packet hashes are
+`f12b1b8ac53e94e14bdd527884a697d590acede630d264fe7d4244110b9f6e38`
+and `0cc61e2db931913bc1e092ce9222826b47629e95ce0de450f78a0a62c057741e`.
+
+Pinned ares `a93847b4` passes the previous compact grade and fails the
+new one. Its eight 1,024-line issue spans and opening brackets agree
+across the two ROMs. For single stores, closed increases by 50 Count,
+visible increases by 25, and their difference is −25. For dense
+stores, the corresponding values are +33, +16 and −17. Both
+contrasts pass the earlier compact check. The original-console runs
+show the opposite sign in the visible window. The historical full
+packets show the same discrepancy at the fixed opening half-line, with
+overlapping apertures and matching visible line counts. The packet
+brackets the whole issue span and leaves the individual service events
+unresolved.
+
 ## OMS1 mixed record stores
 
 The [OMS1 record stream](../memory.md#mixed-store-allocations-on-a-short-record-stream)

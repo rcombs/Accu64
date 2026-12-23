@@ -4052,6 +4052,13 @@ Its phase check includes the uncertainty of both measured edge
 brackets and still requires the 1,024-line visible contrast to fall
 at the late gate.
 
+At 1,024 lines both profiles also check the late-minus-early issue
+span independently in each horizontal window, for each store density.
+The closed span must increase and the visible span must decrease.
+The original visible-minus-closed phase contrast remains a separate
+check. An excessive increase in both windows can make that contrast
+fall even when the visible span rises.
+
 The processor's store miss retrieves a line and merges the
 store word into it. The former dirty line has a separate
 writeback, and consecutive stores have a data-cache interlock.
