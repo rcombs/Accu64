@@ -1458,3 +1458,5 @@ void accu_wrapping_dma_bandwidth_report(unsigned id, const struct accu_result *r
         return;
     accu_dmem_bw_emit(id, chunk, line);
 }
+
+#include "sp_waiting_store_turn.inc"

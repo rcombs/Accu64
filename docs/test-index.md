@@ -1746,3 +1746,4 @@ ID | Test | Run | Registration
 2671 | rdp.blender.compare-two | [`compare_two`](../src/rdp/rdp_blender_precision.c#L11) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L22)
 2672 | rdp.blender.normalization | [`normalization`](../src/rdp/rdp_blender_precision.c#L12) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L23)
 2673 | rdp.blender.compare-one | [`compare_one`](../src/rdp/rdp_blender_precision.c#L13) → [`rda_run`](../src/rdp/rdp_alpha_fixture.h#L152) | [`rdp_blender_precision.c`](../src/rdp/rdp_blender_precision.c#L24)
+2674 | rsp.store.waiting-packet-turn [Count] | [`sp_waiting_store_turn`](../src/contention/sp_waiting_store_turn.inc#L340) | [`sp_waiting_store_turn.inc`](../src/contention/sp_waiting_store_turn.inc#L430)
