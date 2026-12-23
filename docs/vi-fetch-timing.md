@@ -467,6 +467,51 @@ could be decoded as a complete tag pair with its auxiliary bits or
 the original seed. The probes cannot locate the stage at which those
 two groups changed.
 
+### VBC1 paired bandwidth crossover
+
+Accu64 #2717 parameters 3 and 4 pair the stopped line-buffer map
+with a trace of the archived 320-read loop on the same line. Both
+arms run RGBA32 at pitch 320, H [108,748), V [161,163), with zero X
+offset and DY. A blank V control measures the same CPU loop without
+active scanout. The matrix crosses integral always-AA at DX
+768/800/832/864/896, fractional always-AA at 672/688, fractional
+resample at 1696/1760, replicate at 2048, and full/partial
+conditional-AA at 640. One additional partial case moves the
+opening gate six Count later.
+
+The warmed scratch worker uses the DPC Count origin, brackets
+CURRENT 158 and 160, and selects one of two CPU launch phases.
+The quiet and loaded visitors share the opening gate and a fixed
+deadline in blank. The loaded arm issues the archive's uncached LW,
+dependent XOR, Count stamp and cached stamp store cadence. The
+stamp range is warmed before the VI brackets, and the worker
+keeps each close stamp. The packet retains the first matching
+CURRENT read's opening, every stamp, refresh snapshots, and all 128
+stopped slots, including auxiliary bytes.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks overlapping opening brackets within each pair,
+beam drift, trace completion, memory and seed integrity, and device
+restoration. Stable map controls cover the blank arm, quiet integral
+AA at DX 768 and replicate at 2048. The host uses the original
+25-Count interval threshold and 3150–5900 Count post-head window.
+It reports the resolved intervals, model displacement, paired
+displacement and retained groups separately for each bank. The
+32-byte-per-interval reconstruction is evaluated only for integral
+always-AA. Raw words retain mixed or unrecognized tags, and the ROM
+leaves the active pressure-map displacement observational.
+
+Each profile visits both launch phases and both orders within a
+pair. Parameter 4 reverses parameter 3's complete visit order.
+Parameter 1 still selects the short-onset and long-loop comparison.
+Parameter zero runs the original quiet #2717 fixture.
+
+```sh
+# USB: RUN 2717 00000003 or RUN 2717 00000004, then RAW 2717.
+python3 -B tools/scope_mailbox.py select accu64.z64 vbc1.z64 2717 3
+python3 -B tools/check_vi_bandwidth.py raw.bin --check --json bandwidth.json
+```
+
 ## Clock phase and drift
 
 The [nominal CPU and RCP rates](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/include/n64sys.h) give

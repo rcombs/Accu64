@@ -1,5 +1,10 @@
 #include "vi_contended_line_layout.h"
 #include "cpu/count_phase_gate.inc"
+#ifdef VLC_TRACE
+#include "vi_bandwidth_layout.h"
+#undef VLC_CODE
+#define VLC_CODE VBC_CODE
+#endif
 
     .section .rodata.vlc_image,"a",@progbits
     .set push
@@ -23,6 +28,20 @@ vlc_image:
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
+
+#ifdef VLC_TRACE
+    /* Keep the archived per-read stores cache hits. The live metadata
+       and stamps occupy one contiguous D-cache range, including the
+       first match stamp written before the aperture. */
+    addiu   $t0,$s0,VBC_STAMPS
+    addiu   $t1,$s0,VBC_TRACE_BYTES
+1:  sw      $zero,0($t0)
+    addiu   $t0,$t0,16
+    bne     $t0,$t1,1b
+     nop
+    sync
+    move    $v1,$s0
+#endif
 
     lui     $t8,0xa440
     lui     $t0,0xa470
@@ -54,6 +73,9 @@ vlc_image:
     sw      $s6,VLC_EDGE158_LO($s0)
     sw      $s7,VLC_EDGE158_HI($s0)
     vlc_edge 160
+#ifdef VLC_TRACE
+    sw      $t0,VBC_MATCH160_OPEN($s0)
+#endif
 
     addu    $s3,$s3,$s7
 2:  mfc0    $t0,$9
@@ -80,6 +102,21 @@ vlc_image:
     mfc0    $a2,$9
     move    $t2,$zero
     move    $t3,$zero
+#ifdef VLC_TRACE
+    beqz    $s5,.Lvlc_after_load
+     nop
+    /* traceBudget cadence. VR4300 UM §6.3.3 defines Count; this stamp
+       closes the load plus its dependent XOR, followed by a cached store. */
+vlc_load_pc:
+    lw      $t0,0($s1)
+    xor     $t3,$t3,$t0
+    mfc0    $t1,$9
+    sw      $t1,VBC_STAMPS($v1)
+    addiu   $s4,$s4,-1
+    bnez    $s4,vlc_load_pc
+     addiu  $v1,$v1,4
+    ori     $t2,$zero,VBC_READS
+#else
     beqz    $s5,.Lvlc_after_load
      lui    $t4,0x4001
     ori     $t4,$t4,1
@@ -90,6 +127,8 @@ vlc_load_pc:
     addiu   $s4,$s4,-1
     bnez    $s4,vlc_load_pc
      addiu  $t2,$t2,1
+
+#endif
 
 .Lvlc_after_load:
     mfc0    $t4,$9

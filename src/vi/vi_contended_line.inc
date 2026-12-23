@@ -137,26 +137,28 @@ static void vlc_grade_line(const struct vlc_case *trial, struct vlc_row *row)
     }
 }
 
-static void vlc_grade_clock(const struct vlc_case *trial, struct vlc_row *row)
+static unsigned vlc_clock_flags(const struct vlc_case *trial, const struct vlc_clock *w,
+                                unsigned loaded, unsigned expected_phase, uint32_t origin)
 {
-    const struct vlc_clock *const w = &row->clock;
+    unsigned flags = 0;
     const uint32_t opening = w->open[0] - w->edge160[1];
     const uint32_t lo = w->edge160[0] - w->edge158[1], hi = w->edge160[1] - w->edge158[0];
-    const uint32_t phase = 2 * ((w->open[0] - VLC.origin) % 3) + (w->open[1] - w->open[0]);
+    const uint32_t phase = 2 * ((w->open[0] - origin) % 3) + (w->open[1] - w->open[0]);
     const uint32_t beam = w->beam_end & 0x3fe;
     if (w->edge158[1] - w->edge158[0] > 128 || w->edge160[1] - w->edge160[0] > 128 ||
         lo > 2986 || hi < 2972 || opening < trial->onset || opening > trial->onset + 96 ||
-        w->open[1] - w->open[0] > 1 || w->open[2] - w->open[0] != 1 || phase != row->phase ||
+        w->open[1] - w->open[0] > 1 || w->open[2] - w->open[0] != 1 || phase != expected_phase ||
         w->end - w->edge160[1] < VLC_WINDOW || w->end - w->edge160[1] > VLC_WINDOW + 32 ||
         beam != 166 || !(w->ri_before & w->ri_after & 0x20000u) ||
         ((w->ri_before ^ w->ri_after) & ~0x10000u))
-        row->flags |= VLC_PHASE;
+        flags |= VLC_PHASE;
     const uint32_t finish = w->finish - w->edge160[1];
-    if (w->bad_load || w->completed != (row->loaded ? trial->iterations : 0) ||
+    if (w->bad_load || w->completed != (loaded ? trial->iterations : 0) ||
         finish < opening || finish > VLC_WINDOW ||
-        (row->loaded && trial->kind == VLC_OUTSIDE &&
+        (loaded && trial->kind == VLC_OUTSIDE &&
          (trial->onset < 2972 ? finish >= lo : opening <= 2 * hi)))
-        row->flags |= VLC_CPU;
+        flags |= VLC_CPU;
+    return flags;
 }
 
 static bool vlc_visit(struct vlc_row *row, const struct vlc_case *trial, volatile uint32_t *frame)
@@ -205,7 +207,7 @@ static bool vlc_visit(struct vlc_row *row, const struct vlc_case *trial, volatil
     for (unsigned i = 0; i < FRAME_WORDS; ++i)
         if (frame[i] != source(&source_mode, 0, i))
             row->flags |= VLC_SOURCE;
-    vlc_grade_clock(trial, row);
+    row->flags |= vlc_clock_flags(trial, clock, row->loaded, row->phase, VLC.origin);
     vlc_grade_line(trial, row);
     return true;
 }
