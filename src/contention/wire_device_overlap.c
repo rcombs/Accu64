@@ -656,6 +656,10 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
     }
     accu_overlap_ai_start(true);
 
+    /* Keep the SDK console-type load outside the poll. Its cache line can
+     * alias the live SI issue flag and add RDRAM requests while DP is active. */
+    uint32_t timeout = TICKS_FROM_MS(20);
+    __asm__ volatile("" : "+r"(timeout));
     uint32_t start = TICKS_READ();
     if (outstanding)
         submit_dp();
@@ -701,7 +705,7 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
             dma_barrier();
             t->issue_hi = TICKS_READ() - start;
         }
-    } while ((uint32_t)(TICKS_READ() - start) < TICKS_FROM_MS(20));
+    } while ((uint32_t)(TICKS_READ() - start) < timeout);
 
     if ((t->beam & 0x3feu) != PHASE || !t->ai_len || (t->ai_status & AI_FIFO) != AI_FIFO ||
         !accu_overlap_ai_drain())
