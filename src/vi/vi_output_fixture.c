@@ -421,6 +421,7 @@ static const struct accu_parameter_range vo_sweep_ranges[]={
     VO_OPTION(BAND_STRIPES32,"Direct stripes 32"), VO_COMMON,
     {0x800,0x807,1,"Bank one line"},
     {0x808,0x80f,1,"Bank full height"},
+    VO_OPTION(0x20b,"Window 108-748"),
     {0x303,0x318,1,"Pulse S320 W3-24"}, {0x323,0x338,1,"Pulse S321 W3-24"},
     {0x343,0x358,1,"Pulse S448 W3-24"}, {0x363,0x378,1,"Pulse S449 W3-24"},
     {0x70d,0x711,1,"Pulse 511 W13-17"}, VO_HALF_PULSES, {0x74d,0x751,1,"Pulse 513 W13-17"},

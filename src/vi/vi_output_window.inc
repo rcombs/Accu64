@@ -41,6 +41,8 @@ static struct vo_window_case vo_geometry(unsigned arg)
         case 0x208: w.dx=513; break;
         case 0x209: w.offset=2048; break;
         case 0x20a: w.offset=512; break;
+        /* Check both margins together after the single-edge sweeps. */
+        case 0x20b: w.start=108; w.end=748; break;
         }
     } else if (arg < 0x400) {
         static const uint16_t starts[] = {320,321,448,449};
