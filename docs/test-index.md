@@ -1759,3 +1759,4 @@ ID | Test | Run | Registration
 2684 | cpu.icache-branch-likely (CPU clocks) | [`bla_test`](../src/icache/icache_branch_annul.inc#L222) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L323)
 2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)
+2689 | rcp.sp-dp-command-spacing (CPU clocks) | [`test`](../src/contention/rcp_command_spacing.c#L610) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L673)
