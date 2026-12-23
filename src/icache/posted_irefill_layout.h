@@ -12,6 +12,8 @@
 #define PWI_BODY_BYTES   96
 #define PWI_JAL_OFF      0x238
 #define PWI_ANCHOR_OFF   0x3e0
+#define PWI_RUNNER_BYTES 0x600
+#define PWI_DIRTY_FLAG   8
 #define PWI_TAGS          7
 #define PWI_STAMPS        0
 #define PWI_SLOT         24
@@ -27,6 +29,8 @@
 #define PWI_DONE        116
 #define PWI_OLD_DATA    120
 #define PWI_OLD_VICTIM  124
-#define PWI_TRACE_BYTES 128
+#define PWI_ORIGIN      128
+#define PWI_SLOT_NEXT   132
+#define PWI_TRACE_BYTES 136
 
 #endif

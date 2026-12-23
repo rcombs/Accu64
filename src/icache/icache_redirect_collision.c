@@ -1,4 +1,5 @@
 #include "fault.h"
+#include "cpu/count_phase.h"
 #include "icache_bank_gate.inc"
 #include "icache_demand_locality_layout.h"
 #include "probe_capture.h"
@@ -14,14 +15,19 @@ enum {
     ID = ACCU_ICACHE_REDIRECT_COLLISION, MAGIC = 0x49435231,
     COLLIDE = 0, REWARM, RELOCATE, MODES,
     VISITS = 8, ICACHE_BYTES = 0x4000,
-    BAD_DEVICE = 1, BAD_CODE = 2, BAD_EXECUTION = 4, BAD_TIMING = 8, BAD_REFRESH = 16,
+    BAD_DEVICE = 1, BAD_CODE = 2, BAD_EXECUTION = 4, BAD_TIMING = 8, BAD_REFRESH = 16, BAD_PHASE = 32,
 };
 
 #define ICACHE_INDEX(slot) ((ACCU_SCRATCH_BASE + ACCU_##slot##_OFFSET) % ICACHE_BYTES)
-_Static_assert(ICACHE_INDEX(redirect_runner) + ACCU_redirect_runner_BYTES <= ICACHE_INDEX(redirect_body),
+_Static_assert(ICACHE_INDEX(redirect_body) + ACCU_redirect_body_BYTES <= ICACHE_INDEX(redirect_runner) &&
+               ICACHE_INDEX(redirect_runner) + ACCU_redirect_runner_BYTES <= ICACHE_INDEX(redirect_relocated),
                "Runner and return path must stay outside the live target");
 _Static_assert(ACCU_SCRATCH_BASE + ACCU_redirect_runner_OFFSET == COLLISION_RUNNER,
                "Runner prefill address must match the installed image");
+_Static_assert(COLLISION_CHECKPOINT_WORD % 3 == 0 &&
+               COLLISION_CHECKPOINT_WORD / 8 == (COLLISION_CHECKPOINT_WORD + 3) / 8 &&
+               COLLISION_CHECKPOINT_WORD + 3 <= 3 * COLLISION_STEPS,
+               "Both checkpoint reads replace body NOPs in one cache line");
 _Static_assert(ICACHE_INDEX(redirect_helper) == ICACHE_INDEX(redirect_body) + 0x40 &&
                ICACHE_INDEX(redirect_helper) + ACCU_redirect_helper_BYTES <=
                    ICACHE_INDEX(redirect_body) + ACCU_redirect_body_BYTES &&
@@ -32,12 +38,15 @@ _Static_assert(ICACHE_INDEX(redirect_relocated) >= ICACHE_INDEX(redirect_body) +
                "Relocated helper and its sequential line use disjoint indices");
 
 extern const uint32_t icache_collision_body[], icache_collision_helper[], icache_collision_runner[];
+extern const uint32_t icache_collision_checkpoint[2];
 struct observation {
     uint32_t start, returned, synced, value, helper_lines;
     uint32_t edge_lo, edge_hi, ri;
+    uint32_t pre[2], post[2], checkpoint[2], origin, phase;
 };
 typedef void (*runner_fn)(uintptr_t, uintptr_t, unsigned, struct observation *);
-_Static_assert(sizeof(struct observation) == 32 && offsetof(struct observation, ri) == 28,
+_Static_assert(sizeof(struct observation) == 64 && offsetof(struct observation, phase) == COLLISION_PHASE &&
+               offsetof(struct observation, checkpoint) == COLLISION_CHECKPOINT,
                "Collision runner ABI");
 
 struct device_state {
@@ -52,7 +61,7 @@ struct collision_report {
     struct observation visits[VISITS][MODES];
 };
 #define report (*(struct collision_report *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof report == 928 && sizeof report <= ACCU_probe_packet_BYTES, "Collision packet layout");
+_Static_assert(sizeof report == 1696 && sizeof report <= ACCU_probe_packet_BYTES, "Collision packet layout");
 
 static struct device_state devices(void)
 {
@@ -101,16 +110,15 @@ static bool code_intact(const struct program *p)
     return true;
 }
 
-/* The helper displaces the return path only in COLLIDE. Rewarming the
- * target or moving the same helper should recover the 148-tick path.
- * Check the computed value and helper coverage before interpreting the
- * longer return as an instruction refill penalty. */
+/* The two controls take the same 296-clock resident path. The console
+ * phase sweep localizes the collision cost to the prefix that recovers
+ * the displaced body lines. The remaining resident tail takes 168 clocks. */
 static void score(void)
 {
+    static const unsigned collision_cost[] = {345, 344, 346};
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned mode = 0; mode < MODES; ++mode) {
             const struct observation *const row = &report.visits[visit][mode];
-            const uint32_t duration = row->returned - row->start;
             const uint32_t width = row->edge_hi - row->edge_lo;
             const uint32_t age = row->start - row->edge_hi;
             if (!(row->ri & ICACHE_BANK_ENABLED) || !width || width > 128 ||
@@ -118,10 +126,25 @@ static void score(void)
                 report.failed |= BAD_REFRESH;
                 continue;
             }
+            const uint32_t stamps[] = {row->pre[0], row->pre[1], row->start, row->returned, row->post[0], row->post[1]};
+            const uint32_t half = stamps[1] - stamps[0] - 1;
+            uint32_t cycles;
+            const uint32_t checkpoint_delta = row->checkpoint[1] - row->checkpoint[0];
+            if (!accu_count_phase_cycles(stamps, &cycles) ||
+                (2 * ((row->start - row->origin) % 3) + half) != row->phase ||
+                checkpoint_delta < 1 || checkpoint_delta > 2) {
+                report.failed |= BAD_PHASE;
+                continue;
+            }
             if (row->value != ((COLLISION_STEPS * 4) ^ 0x3c59) ||
                 row->helper_lines != 8 || row->synced - row->returned > 32)
                 report.failed |= BAD_EXECUTION;
-            if (!accu_timing_in_range(duration, mode == COLLIDE ? 320 : 148, mode == COLLIDE ? 326 : 148))
+            const unsigned extra = mode == COLLIDE ? collision_cost[row->phase % 3] : 0;
+            const int32_t prefix = 2 * (row->checkpoint[0] - row->start) + checkpoint_delta - 1 - half;
+            const bool whole_ok = accu_timing_in_range(cycles, 296 + extra, 296 + extra);
+            const bool prefix_ok = accu_timing_in_range(prefix, 128 + extra, 128 + extra);
+            const bool suffix_ok = accu_timing_in_range((int32_t)cycles - prefix, 168, 168);
+            if (!whole_ok || !prefix_ok || !suffix_ok)
                 report.failed |= BAD_TIMING;
         }
 }
@@ -136,14 +159,15 @@ static void __attribute__((noipa)) test(struct accu_result *result)
         return;
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 2;
+    report.version = 3;
     report.tv = get_tv_type();
     report.body = (uintptr_t)ACCU_SCRATCH(redirect_body);
     report.helper = (uintptr_t)ACCU_SCRATCH(redirect_helper);
     report.relocated = (uintptr_t)ACCU_SCRATCH(redirect_relocated);
     report.runner = (uintptr_t)ACCU_SCRATCH(redirect_runner);
 
-    if (!accu_probe_quiet_ntsc_video()) {
+    uint32_t origin;
+    if (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
         report.failed = BAD_DEVICE;
         goto finish;
     }
@@ -153,8 +177,12 @@ static void __attribute__((noipa)) test(struct accu_result *result)
         goto finish;
     }
 
+    uint32_t body[COLLISION_BODY_BYTES / sizeof(uint32_t)];
+    memcpy(body, icache_collision_body, sizeof body);
+    body[COLLISION_CHECKPOINT_WORD] = icache_collision_checkpoint[0];
+    body[COLLISION_CHECKPOINT_WORD + 3] = icache_collision_checkpoint[1];
     const struct program programs[] = {
-        {ACCU_SCRATCH(redirect_body), icache_collision_body, COLLISION_BODY_BYTES, ACCU_redirect_body_BYTES},
+        {ACCU_SCRATCH(redirect_body), body, COLLISION_BODY_BYTES, ACCU_redirect_body_BYTES},
         {ACCU_SCRATCH(redirect_helper), icache_collision_helper, COLLISION_HELPER_BYTES, ACCU_redirect_helper_BYTES},
         {ACCU_SCRATCH(redirect_relocated), icache_collision_helper, COLLISION_HELPER_BYTES, ACCU_redirect_relocated_BYTES},
         {ACCU_SCRATCH(redirect_runner), icache_collision_runner, COLLISION_RUNNER_BYTES, ACCU_redirect_runner_BYTES},
@@ -167,7 +195,7 @@ static void __attribute__((noipa)) test(struct accu_result *result)
     const runner_fn run = (runner_fn)(uintptr_t)report.runner;
     /* Exercise the return path and the colliding helper before the first
      * scored call. The runner reinstalls all target tags on every call. */
-    struct observation prepared = {0};
+    struct observation prepared = {.origin = origin};
     run(report.body, report.helper, true, &prepared);
     if (prepared.value != ((COLLISION_STEPS * 4) ^ 0x3c59) || prepared.helper_lines != 8)
         report.failed |= BAD_EXECUTION;
@@ -175,7 +203,10 @@ static void __attribute__((noipa)) test(struct accu_result *result)
         for (unsigned i = 0; i < MODES; ++i) {
             const unsigned mode = visit & 1 ? MODES - 1 - i : i;
             const uintptr_t helper = mode == RELOCATE ? report.relocated : report.helper;
-            run(report.body, helper, mode == REWARM, &report.visits[visit][mode]);
+            struct observation *const row = &report.visits[visit][mode];
+            row->origin = origin;
+            row->phase = visit % 6;
+            run(report.body, helper, mode == REWARM, row);
             ++report.completed;
         }
 

@@ -1,4 +1,5 @@
 #include "posted_irefill_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .set push
     .set noreorder
@@ -26,7 +27,12 @@
 
 accu_pwi_runner:
     /* a0 is the trace, a1 the seed line, a2 the conflicting or sham fill,
-       a3 the requested Count half and bit 1 selects a dirty victim. */
+       a3 the requested phase and bit 3 selects a dirty victim. */
+    addiu   $sp,$sp,-16
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    lw      $s0,PWI_ORIGIN($a0)
+    move    $s1,$sp
     li      $t9,CTR_RUNNER
     addiu   $t1,$t9,accu_pwi_runner_end-accu_pwi_runner
 1:  cache   0x14,0($t9)
@@ -42,9 +48,9 @@ accu_pwi_runner:
     cache   0x14,0($t9)
 
     lw      $t2,0($a1)
-    andi    $t0,$a3,2
+    andi    $t0,$a3,PWI_DIRTY_FLAG
     beqz    $t0,2f
-     andi   $a3,$a3,1
+     andi   $a3,$a3,7
     li      $t2,PWI_DIRTY_WORD
     sw      $t2,0($a1)
 2:  li      $t9,PWI_STACK
@@ -57,33 +63,6 @@ accu_pwi_runner:
     sync
     b       .Lpwi_anchor
      nop
-
-.Lpwi_phase_setup:
-    li      $a1,PWI_DATA
-    li      $a2,PWI_SINK
-    li      $t8,PWI_VALUE
-    li      $t3,PWI_STACK
-    li      $v0,CTR_RUNNER
-    addiu   $v0,$v0,.Lpwi_phase-accu_pwi_runner
-    mfc0    $t0,$9
-    nop
-    nop
-    mfc0    $t1,$9
-    nop
-    nop
-    subu    $t2,$t1,$t0
-    addiu   $t2,$t2,-1
-    andi    $t2,$t2,1
-    xor     $t2,$t2,$a3
-    sll     $t2,$t2,2
-    addu    $t2,$t2,$v0
-    move    $v1,$ra
-    jr      $t2
-     move   $a3,$sp
-.Lpwi_phase:
-    nop
-    b       .Lpwi_open
-     move   $sp,$t3
 
     .org accu_pwi_runner+CTR_JUMP_PRE_OFF-4
 .Lpwi_open:
@@ -99,7 +78,7 @@ accu_pwi_slots:
      mfc0   $t3,$9
 
     .org accu_pwi_runner+CTR_FINISH_OFF
-    move    $sp,$a3
+    move    $sp,$s1
     sw      $t0,PWI_STAMPS+0($a0)
     sw      $t1,PWI_STAMPS+4($a0)
     sw      $t2,PWI_STAMPS+8($a0)
@@ -107,6 +86,7 @@ accu_pwi_slots:
     sw      $t6,PWI_STAMPS+16($a0)
     sw      $t7,PWI_STAMPS+20($a0)
     sw      $t3,PWI_SLOT($a0)
+    sw      $v0,PWI_SLOT_NEXT($a0)
     sw      $t4,PWI_STACK_WORDS+0($a0)
     sw      $t9,PWI_STACK_WORDS+4($a0)
     sw      $ra,PWI_LINK($a0)
@@ -124,6 +104,9 @@ accu_pwi_slots:
     lw      $t1,PWI_TAGHI($a0)
     mtc0    $t0,$28
     mtc0    $t1,$29
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    addiu   $sp,$sp,16
     ori     $t0,$zero,1
     jr      $v1
      sw     $t0,PWI_DONE($a0)
@@ -144,11 +127,30 @@ accu_pwi_slots:
      nop
 
     .balign 32,0
+.Lpwi_phase_setup:
+    li      $a1,PWI_DATA
+    li      $a2,PWI_SINK
+    li      $t8,PWI_VALUE
+    li      $v0,PWI_STACK
+    li      $t9,CTR_RUNNER
+    addiu   $t9,$t9,.Lpwi_pad-accu_pwi_runner+20
+    move    $v1,$ra
+    accu_count_phase_jump $s0
+
+    .balign 32,0
+.Lpwi_pad:
+    .rept 5
+    nop
+    .endr
+    b       .Lpwi_open
+     move   $sp,$v0
+
+    .balign 32,0
 accu_pwi_runner_end:
 
 accu_pwi_body:
     .org accu_pwi_body+16
-    nop
+    mfc0    $v0,$9              /* The next clock resolves the JAL slot's Count half. */
     lw      $t9,4($sp)
     nop
     sw      $t8,0($a1)
