@@ -1237,7 +1237,7 @@ ACCU_TEST_TABLE(accu_dmem_bw_tests) = {
     ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_scope,
                         .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW,
                         .meta = &accu_meta_1036),
-    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source [ppm]", matched_bandwidth,
+    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source [ppm]", wrh_dispatch,
                         .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW,
                         .meta = &accu_meta_1037),
     {0},

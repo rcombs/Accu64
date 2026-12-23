@@ -821,7 +821,7 @@ ID | Test | Run | Registration
 1034 | SP CPU I/O full and decay | [`sp_io_full`](../src/sp/sp_io_full.c#L168) | [`sp_io_full.c`](../src/sp/sp_io_full.c#L229)
 1035 | rsp.dmem-bandwidth.max-contention [ppm] | [`max_bandwidth`](../src/contention/wrapping_dma_bandwidth.c#L717) | [`wrapping_dma_bandwidth.c`](../src/contention/wrapping_dma_bandwidth.c#L1235)
 1036 | rsp.dmem-bandwidth.rdram-placement | [`max_bank_scope`](../src/contention/sp_word_service.inc#L283) | [`wrapping_dma_bandwidth.c`](../src/contention/wrapping_dma_bandwidth.c#L1237)
-1037 | rsp.dmem-bandwidth.matched-rows-and-source [ppm] | [`matched_bandwidth`](../src/contention/wrapping_dma_bandwidth.c#L1032) | [`wrapping_dma_bandwidth.c`](../src/contention/wrapping_dma_bandwidth.c#L1240)
+1037 | rsp.dmem-bandwidth.matched-rows-and-source [ppm] | [`wrh_dispatch`](../src/contention/sp_register_cadence.inc#L273) | [`wrapping_dma_bandwidth.c`](../src/contention/wrapping_dma_bandwidth.c#L1240)
 1038 | rsp.dma.serial-512 | [`short_dma_512`](../src/rdp/rdp_end_extensions.c#L3569) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L5918)
 1039 | rsp.dma.rsp-busy-512 [ppm] | [`dma_visibility512`](../src/rdp/rdp_end_extensions.c#L4021) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L5920)
 1040 | rsp.dma.cpu-dmem-read-during-queue | [`dmem_read_dispatch`](../src/rdp/rdp_end_extensions.c#L5897) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L5925)
