@@ -729,6 +729,41 @@ python3 -B tools/check_ri_collision_demand.py mailbox.bin --json rcd1.json --che
 
 [Original-console qualification](qualification/timing-state.md#rcd1-cached-and-uncached-bank-admission)
 
+### Returning word, branch and delay slot
+
+Parameters `0x06` and `0x07` reuse the RCD1 quiet placements with
+same-page and displaced-page primes. The prime and complete `LW`
+bracket are before the projected BANK opportunity. The sampler
+checks the same uncached word, clean refill and resident hit at
+physical `0x1b2a00` with scanout stopped. It uses the shared DPC
+Count origin and visits each of the three CPU/RCP residues in both
+Count halves and both BANK directions. A second pass reverses the
+order.
+
+One fixed `LW` precedes a taken BNE or BEQ and its delay-slot OR.
+The branch comparison and the OR can independently use the loaded
+register or a preloaded register with the same nonzero word. Both
+branch opcodes have the same destination beyond the delay slot and
+one fall-through instruction. That instruction clears the slot
+witness if the branch falls through. The opening triplet clears the
+load destination before the `LW` to expose a stale read. Both the
+actual load result and the slot witness are retained.
+
+The VR4300 load interlock adds one clock for an immediate consumer.
+The ROM scores the entire bracket for each source combination at
+its realized phase. The independent branch measures the quiet
+return cost before the additional interlock. The slot sees the
+word with one instruction already between it and the `LW`.
+[VR4300 User's Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§4.6.5, load interlock](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rcd1-branch.z64 2497 6
+python3 -B tools/check_ri_collision_demand.py mailbox.bin --json branch.json --check
+```
+
+[Original-console qualification](qualification/timing-state.md#rcd1-quiet-load-return-and-branch-dependencies)
+
 ## BANK phase across the automatic refresh gate
 
 ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
