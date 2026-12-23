@@ -167,7 +167,7 @@ bool accu_refresh_quiet_begin(struct accu_result *r)
 }
 
 static bool open_window(struct accu_result *r, bool automatic,
-                        struct accu_refresh_edge *edge, bool quiet, bool rising)
+                        struct accu_refresh_edge *edge, bool quiet, bool rising, unsigned horizontal)
 {
     if (!active || window_open || quiet != quiet_mode)
         return reject(r, 0, 1);
@@ -176,6 +176,19 @@ static bool open_window(struct accu_result *r, bool automatic,
      * Sweep time is spent with automatic refresh enabled. */
     if ((uint32_t)(refresh_count() - epoch) > TICKS_FROM_MS(2) && !sweep())
         return report(r);
+
+    if (horizontal) {
+        quiet_clock = true;
+        refresh_write(VI_H_TOTAL_ADDR, horizontal);
+        refresh_write(VI_LEAP, horizontal << 16 | horizontal);
+        /* Let the new horizontal period settle while refresh is enabled.
+         * Two complete lines fit here through the 12-bit H_SYNC limit. */
+        const uint32_t changed = refresh_count();
+        while ((uint32_t)(refresh_count() - changed) < TICKS_FROM_US(180)) {}
+        if (refresh_read(VI_H_TOTAL_ADDR) != horizontal ||
+            refresh_read(VI_LEAP) != (horizontal << 16 | horizontal))
+            return reject(r, 0, 1);
+    }
 
     uint32_t start = refresh_count(), lower = start, upper;
     uint32_t bank = refresh_read(RI_REFRESH) & BANK;
@@ -189,7 +202,7 @@ static bool open_window(struct accu_result *r, bool automatic,
             break;
         bank = next;
         lower = before;
-        if ((uint32_t)(upper - start) > TICKS_FROM_US(200)) {
+        if ((uint32_t)(upper - start) > TICKS_FROM_US(horizontal ? 400 : 200)) {
             note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
             return reject(r, 0, 1);
         }
@@ -229,12 +242,17 @@ static bool open_window(struct accu_result *r, bool automatic,
 
 bool accu_refresh_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
 {
-    return open_window(r, automatic, edge, false, false);
+    return open_window(r, automatic, edge, false, false, 0);
 }
 
 bool accu_refresh_rising_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
 {
-    return open_window(r, automatic, edge, false, true);
+    return open_window(r, automatic, edge, false, true, 0);
+}
+
+bool accu_refresh_rising_window_horizontal(struct accu_result *r, struct accu_refresh_edge *edge, unsigned total)
+{
+    return open_window(r, false, edge, false, true, total);
 }
 
 bool accu_refresh_pause(struct accu_result *r)
@@ -244,7 +262,7 @@ bool accu_refresh_pause(struct accu_result *r)
 
 bool accu_refresh_quiet_pause(struct accu_result *r)
 {
-    return open_window(r, false, NULL, true, true);
+    return open_window(r, false, NULL, true, true, 0);
 }
 
 bool accu_refresh_resume(struct accu_result *r)

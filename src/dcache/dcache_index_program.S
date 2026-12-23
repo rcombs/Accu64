@@ -1,5 +1,6 @@
 #include "dcache_index.h"
 #include "dcache_index_loop.inc"
+#include "cpu/count_phase_gate.inc"
 
     .set noreorder
     .section .text.accu_dcache_index,"ax",@progbits
@@ -99,8 +100,14 @@ accu_index_sweep:
     addiu   $t0,$t0,%lo(measure_index)
     cache   0x14,0($t0)
     cache   0x14,32($t0)
+    move    $v0,$a3
+    lw      $v1,DCACHE_INDEX_PERIOD($a3)
+    lw      $t5,DCACHE_INDEX_PREFIX($a3)
     devices DCACHE_INDEX_BEFORE
     sync
+
+    bnez    $v1,.Lindex_guard_warm
+     nop
 
     /* Match the last RDRAM traffic in the 128-dirty-line arm. This
        uncached read sequence follows the snapshot stores and primes the
@@ -117,8 +124,114 @@ accu_index_sweep:
     sync
 .Lindex_launch:
     move    $t0,$a0
-    li      $t1,DCACHE_INDICES
+    move    $t1,$t5
     b       measure_index
+     nop
+
+.Lindex_guard_warm:
+    lw      $t7,DCACHE_INDEX_WAVE_FIRST($a3)
+    beqz    $t7,.Lindex_guard_load
+     nop
+    .irp reg,0,1,2,3,4,5,6,7
+    sd      $s\reg,DCACHE_INDEX_WAVE_SAVE+8*\reg($a3)
+    .endr
+    ori     $t5,$t7,DCACHE_INDEX_WAVE_BIT
+.Lindex_guard_load:
+    lw      $t2,DCACHE_INDEX_GUARD_HI($a3)
+    lw      $t8,DCACHE_INDEX_ORIGIN($a3)
+    lw      $a3,DCACHE_INDEX_PHASE_TARGET($a3)
+    la      $t0,.Lindex_guard
+    la      $t1,.Lindex_guard_end
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    b       .Lindex_guard
+     nop
+
+    .balign 32
+.Lindex_guard:
+    /* The nominal line period is a projection from the BANK bracket.
+       Launch well inside the line, leaving room for bracket and drift. */
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t2
+    divu    $zero,$t1,$v1
+    mfhi    $t4
+    subu    $t1,$t1,$t4
+    addu    $t2,$t2,$t1
+    addiu   $t2,$t2,256
+    sltiu   $t3,$t4,224
+    bnez    $t3,1f
+     nop
+    addu    $t2,$t2,$v1
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,1b
+     nop
+
+    /* The dependent KSEG1 primer is the final memory transfer. */
+    lw      $t7,DCACHE_INDEX_RDRAM_PAGE_BYTES($a1)
+    or      $t7,$t7,$zero
+    move    $t0,$a0
+    andi    $t1,$t5,1023
+    andi    $t7,$t5,DCACHE_INDEX_WAVE_BIT
+    la      $v1,measure_index
+    beqz    $t7,.Lindex_choose_phase
+     nop
+    la      $v1,measure_wave
+    sll     $t1,$t1,4
+    addu    $t1,$t1,$a0
+    addiu   $t5,$a0,8192
+.Lindex_choose_phase:
+    la      $t9,.Lindex_phase_branch
+    accu_count_phase_jump $t8
+    .rept 5
+    nop
+    .endr
+.Lindex_phase_branch:
+    jr      $v1
+     nop
+
+    /* Keep the calibrated cache/advance/branch cadence. The branch
+       delay slots take Count witnesses into separate registers. The
+       prefix and suffix still issue every CACHE in the same train. */
+    .balign 32
+measure_wave:
+    mfc0    $t2,$9
+    mfc0    $t4,$9
+    nop
+.Lwave_prefix:
+    cache   0x01,0($t0)
+    addiu   $t0,$t0,16
+    bne     $t0,$t1,.Lwave_prefix
+     mfc0   $t3,$9
+    .irp reg,s0,s1,s2,s3,s4,s5,s6,s7,t6,t7,t8,v1
+    cache   0x01,0($t0)
+    addiu   $t0,$t0,16
+    b       9f
+     mfc0   $\reg,$9
+    .balign 32
+9:
+    .endr
+.Lwave_suffix:
+    cache   0x01,0($t0)
+    addiu   $t0,$t0,16
+    bne     $t0,$t5,.Lwave_suffix
+     mfc0   $t9,$9
+    mfc0    $t9,$9
+    mfc0    $t5,$9
+    move    $a3,$v0
+    sw      $t3,DCACHE_INDEX_WAVE_STAMPS($a3)
+    .set .Lwave_slot,4
+    .irp reg,s0,s1,s2,s3,s4,s5,s6,s7,t6,t7,t8,v1
+    sw      $\reg,DCACHE_INDEX_WAVE_STAMPS+.Lwave_slot($a3)
+    .set .Lwave_slot,.Lwave_slot+4
+    .endr
+    .irp reg,0,1,2,3,4,5,6,7
+    ld      $s\reg,DCACHE_INDEX_WAVE_SAVE+8*\reg($a3)
+    .endr
+    move    $t3,$t9
+    b       .Lindex_guard_end
      nop
 
     .balign 32
@@ -131,7 +244,10 @@ measure_index:
     dcache_index_loop $t0,$t1
     mfc0    $t3,$9
     mfc0    $t5,$9
-    nop
+    move    $a3,$v0
+    .balign 32
+.Lindex_guard_end:
+    sw      $t2,DCACHE_INDEX_OPENING($a3)
     subu    $t4,$t4,$t2
     subu    $t5,$t5,$t3
     subu    $t3,$t3,$t2
@@ -147,9 +263,20 @@ measure_index:
     ori     $t4,$zero,4
 .Lindex_store_halves:
     sw      $t4,DCACHE_INDEX_HALVES($a3)
+
+    /* A prefix visit still exercises and verifies every index. */
+    addiu   $t1,$a0,8192
+    subu    $t1,$t1,$t0
+    srl     $t1,$t1,4
+    beqz    $t1,.Lindex_finish
+     nop
+    dcache_index_loop $t0,$t1
+.Lindex_finish:
     sync
     devices DCACHE_INDEX_AFTER
 
+    lui     $t6,0x1100
+    lui     $t9,0x9900
     move    $t0,$a1
     move    $t1,$zero
     move    $t7,$zero
