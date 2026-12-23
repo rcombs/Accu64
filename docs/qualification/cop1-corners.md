@@ -47,6 +47,23 @@ endpoint, signed float-to-long neighbors and negative tie/directed rounding.
 Run `python3 tools/generate_cop1_long_boundaries.py --check` to reproduce the
 numeric fixture; this checks data, not instruction shape.
 
+## Underflow rounding and enables: 1814–1815
+
+Each precision has 800 arms. Four normal-operand operations produce an exact
+subnormal result: minimum normal times one half, minimum normal divided by
+two, and ADD/SUB cancellation of adjacent minimum-normal values. An exact
+minimum-normal multiplication is the non-underflow control.
+
+Cross both signs, all four rounding modes, FS clear/set, disabled exceptions,
+UF alone, IX alone, UF+IX and unrelated Invalid enable. With FS set and UF/IX
+disabled, the result is signed zero except directed rounding away from zero,
+which yields the signed minimum normal. Both UF and IX Flags and Causes are
+set, even for a mathematically exact subnormal. FS clear, or enabling either
+UF or IX, instead requires Unimplemented Operation and no destination write.
+The exact normal controls must succeed with every setting.
+
+## Original-console scope receipts
+
 ### Original-console scope: cop1-long-limits
 
 Unselected ROM SHA-256 `8bb31d27e863413cabcf9e5d66d5cb91ac644d0e86037be83442b1672401170a`; implementation `ec4f7ff2a863990205790fc70eb04c11455c00c4`.
@@ -65,4 +82,22 @@ isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
 Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
 the exact ROM and source provenance are retained under receipt
 `cop1-long-limits-8bb31d27e863`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.
+
+### Original-console scope: cop1-underflow
+
+Unselected ROM SHA-256 `44276f368093ff3541beaec997f35d39885f4f7ada1b640548edbdeec16d006a`; implementation `f7290dcb3167560a5fcc34f308afea61b9fcae4b`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1814 | 13370 | 87.003 | 107.240–110.717 |
+| 1815 | 13370 | 87.066 | 110.297–111.909 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`cop1-underflow-44276f368093`. These are scoped results; the merge queue performs the
 rebased full cold Default and same-boot warm ALL qualification.
