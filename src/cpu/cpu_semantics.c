@@ -228,6 +228,8 @@ static void jump_links(struct accu_result *r)
     semantic_finish(r, l);
 }
 
+#include "cpu_trapping_boundaries.inc"
+
 static void overflow(struct accu_result *r)
 {
     struct semantic_log *l = &logs[10];
@@ -251,6 +253,7 @@ static void overflow(struct accu_result *r)
                 semantic_check(l, arm, 6, s.gpr[2], SEM_SENTINEL);
             }
 
+    overflow_boundary_arms(l);
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -284,6 +287,7 @@ static void traps(struct accu_result *r)
                     semantic_check(l, arm, 6, s.gpr[2], SEM_SENTINEL);
                 }
 
+    trap_boundary_arms(l);
     semantic_cpu_end();
     semantic_finish(r, l);
 }
