@@ -1615,6 +1615,7 @@
     {"id": 2680, "name": "cpu.mi-after-writeback (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2681, "name": "mi.mode-mask-internal-drain (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2682, "name": "mi.read-across-sp-store [ppm]", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2683, "name": "pi.first-drain-single-register (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2683, "name": "pi.first-drain-single-register (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2686, "name": "memory.rdram-selector-census", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

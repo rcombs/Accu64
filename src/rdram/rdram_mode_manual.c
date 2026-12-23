@@ -317,8 +317,9 @@ static void sweep(volatile struct manual_packet *p)
 
 static void test(struct accu_result *result)
 {
-    if (accu_test_argument() == ACCU_RDRAM_MODE_ROUTE) {
-        test_routing(result);
+    if (accu_test_argument() == ACCU_RDRAM_MODE_ROUTE ||
+        accu_test_argument() == ACCU_RDRAM_MODE_ROUTE_SHAM) {
+        test_routing(result, accu_test_argument() == ACCU_RDRAM_MODE_ROUTE_SHAM);
         return;
     }
     if (accu_test_argument() == ACCU_RDRAM_MODE_WIDTH) {
@@ -399,11 +400,12 @@ static void test(struct accu_result *result)
 
 static const struct accu_parameter_range ranges_1504[] = {
     {0x4, 0x6, 1, "RDRAM mode"},
+    {0x7, 0x7, 1, "Reciprocal routing, automatic-current sham"},
 };
 
 static const struct accu_parameters parameters_1504 = {
     .ranges = ranges_1504,
-    .range_count = 1
+    .range_count = sizeof ranges_1504 / sizeof *ranges_1504
 };
 
 const struct accu_test_meta accu_meta_1504 = {

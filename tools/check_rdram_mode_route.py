@@ -27,14 +27,14 @@ def mode(raw):
     return dict(raw=raw, reported_code=code(raw), bit_28=bool(raw & 0x10000000))
 
 
-def decode_route(w, key, restore, faults, legacy):
+def decode_route(w, key, restore, faults, verify, sham):
     visit, slot = key
     sequence = range(4) if visit == 0 else range(3, -1, -1)
     expected_addresses = [WINDOWS[i] | 0xa0000000 for i in sequence]
     selected = restore[0 if slot == BASE else 1]
     if tuple(w[:2]) != key or w[2]:
         faults.append(f"{key}: row identity or guest failure {w[2]:#x}")
-    if legacy and (w[3] != command(selected, 0) & 0x7fffffff
+    if verify and (w[3] != (selected if sham else command(selected, 0) & 0x7fffffff)
             or w[4] != selected or list(w[5:9]) != expected_addresses):
         faults.append(f"{key}: staged command or guest failure {w[2]:#x}")
     tagged, original, observed, restored = [
@@ -49,11 +49,11 @@ def decode_route(w, key, restore, faults, legacy):
         count = list(w[start:start + 2])
         raw = list(w[start + 2:start + 4])
         expected_tag = [(0x195dce32 ^ (8 * i + k) * 0x1721f6d5) & MASK for k in range(8)]
-        if legacy and (tagged[i] != expected_tag or observed[i] != tagged[i] or restored[i] != original[i]):
+        if verify and (tagged[i] != expected_tag or observed[i] != tagged[i] or restored[i] != original[i]):
             faults.append(f"{key}: scratch and surrounding guards at {WINDOWS[i]:06x}")
-        weak_chip = WINDOWS[i] >> 21 == slot
+        weak_chip = not sham and WINDOWS[i] >> 21 == slot
         expected = [0, 0] if weak_chip else expected_tag[2:4]
-        if legacy and raw != expected:
+        if verify and raw != expected:
             faults.append(f"{key}: routing at {WINDOWS[i]:06x}, got {raw}, expected {expected}")
         samples.append(dict(address=WINDOWS[i] + 8, weak_chip=weak_chip, raw=raw, expected=expected,
                             bracket=count, since_write=aperture(count, offer), tagged=tagged[i],
@@ -61,10 +61,10 @@ def decode_route(w, key, restore, faults, legacy):
         timeline.extend(count)
     timeline.extend(weak + recover + late)
     ticks = [distance(t, offer[0]) for t in timeline]
-    if legacy and (ticks != sorted(ticks) or ticks[-1] >= 25000 or samples[0]["since_write"][0] < 512
+    if verify and (ticks != sorted(ticks) or ticks[-1] >= 25000 or samples[0]["since_write"][0] < 512
             or aperture(late, recover)[0] < 4096 or distance(recover[1], offer[0]) >= 5000):
         faults.append(f"{key}: Count apertures")
-    if legacy and (not w[34] & 0x02000000 or not w[163] & 0x02000000):
+    if verify and (not w[34] & 0x02000000 or not w[163] & 0x02000000):
         faults.append(f"{key}: MODE restoration or peer output enable")
     return dict(visit=visit, selected_slot=slot, command=w[3], restore=w[4], offer=offer, samples=samples,
                 weak_mode=dict(bracket=weak, **mode(w[29])), restore_write=recover,
@@ -79,17 +79,23 @@ def decode(raw):
     _, version, ready, failed, complete, partial_complete, *fields = HEADER.unpack_from(raw)
     types, restore = fields[:2], fields[2:4]
     before, after = [dict(zip(FIELDS, fields[i:i + 16], strict=True)) for i in (4, 20)]
+    sham = version == 3
+    verify = version in (1, 3)
     faults = []
-    if version not in (1, 2) or (ready, failed, complete, partial_complete) != (1, 0, len(ROLES), len(PARTIAL)):
+    if version not in (1, 2, 3) or (ready, failed, complete, partial_complete) != (
+            1, 0, len(ROLES), 0 if sham else len(PARTIAL)):
         faults.append(f"Guest result {failed:#x}, {complete} routing and {partial_complete} partial complete")
-    if version == 1 and (any(t & ~0x01000000 != 0xb4190010 for t in types) or any(r & ~CURRENT != AUTO for r in restore)
+    if verify and (any(t & ~0x01000000 != 0xb4190010 for t in types) or any(r & ~CURRENT != AUTO for r in restore)
             or not quiet(before) or not quiet(after)
             or any(before[k] != after[k] for k in ("ri_mode", "ri_select", "mi_mode", "mi_intr"))
             or (before["refresh"] ^ after["refresh"]) & ~REFRESH_BANK):
         faults.append("Device selection or quiet-state restoration")
-    routing = [decode_route(w, key, restore, faults, version == 1)
+    routing = [decode_route(w, key, restore, faults, verify, sham)
                for key, w in zip(ROLES, ROUTING.iter_unpack(raw[HEADER.size:offset]), strict=True)]
     partial = {}
+    if sham:
+        return dict(sha256=sha256(raw).hexdigest(), types=types, restore=restore, before=before, after=after,
+                    faults=faults, routing=routing, partial=[], comparisons=[], sham=True)
     for i, (key, w) in enumerate(zip(PARTIAL, ROW.iter_unpack(raw[offset:]), strict=True)):
         visit, half, pattern, seed = key
         seq = i + 1 if visit == 0 else len(PARTIAL) * 3 // 2 - i

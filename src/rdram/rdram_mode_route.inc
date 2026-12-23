@@ -113,11 +113,15 @@ static bool valid_route_apertures(const volatile struct route_trace *t)
            t->restored.hi - start < MAX_WEAK_COUNT;
 }
 
-static unsigned route_measure(volatile struct route_row *r, unsigned visit, unsigned role, uint32_t automatic)
+static unsigned route_measure(volatile struct route_row *r, unsigned visit, unsigned role,
+                              uint32_t automatic, bool sham)
 {
     const unsigned selected = role ? PEER_SLOT : SLOT;
     const uint32_t mode = (role ? PEER_MODE_ADDR : MODE_ADDR);
-    struct route_trace plan = {.command = manual_command(automatic, 0), .restore = automatic};
+    /* The same slot, observer and restoration execute in the sham. The
+     * offered value is the calibrated automatic word used for recovery. */
+    struct route_trace plan = {.command = sham ? automatic : manual_command(automatic, 0),
+                               .restore = automatic};
     r->visit = visit;
     r->selected = selected;
     route_saved.mode = mode;
@@ -158,7 +162,7 @@ static unsigned route_measure(volatile struct route_row *r, unsigned visit, unsi
     for (unsigned i = 0; i < ROUTE_WINDOWS; ++i) {
         volatile const uint32_t *const cell = UncachedAddr(route_cell(i));
         const unsigned sample = visit ? ROUTE_WINDOWS - 1 - i : i;
-        const bool selected_window = route_addresses[i] >> 21 == selected;
+        const bool weak_window = !sham && route_addresses[i] >> 21 == selected;
         if (r->trace.address[sample] != plan.address[sample])
             errors |= BAD_PROGRAM;
         for (unsigned word = 0; word < WORDS; ++word) {
@@ -167,7 +171,7 @@ static unsigned route_measure(volatile struct route_row *r, unsigned visit, unsi
                 errors |= BAD_GUARD;
         }
         for (unsigned word = 0; word < 2; ++word)
-            if (r->trace.pairs[sample].words[word] != (selected_window ? 0 : r->tagged[i][word + 2]))
+            if (r->trace.pairs[sample].words[word] != (weak_window ? 0 : r->tagged[i][word + 2]))
                 errors |= BAD_CONTROL;
     }
     restore_route_words();
@@ -220,7 +224,7 @@ static bool copy_manual_program(const uint32_t *code, unsigned words, unsigned o
     return true;
 }
 
-static void test_routing(struct accu_result *result)
+static void test_routing(struct accu_result *result, bool sham)
 {
     const uint32_t automatic[] = {accu_boot_mode_restore(SLOT), accu_boot_mode_restore(PEER_SLOT)};
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000u || !automatic[0] || !automatic[1]) {
@@ -237,7 +241,7 @@ static void test_routing(struct accu_result *result)
     data_cache_hit_writeback_invalidate(&route_report, sizeof route_report);
     volatile struct route_packet *const p = UncachedAddr(&route_report);
     p->magic = ROUTE_MAGIC;
-    p->version = 2;
+    p->version = sham ? 3 : 2;
     const bool parked = accu_probe_quiet_ntsc_video();
     p->before = devices();
     if (!parked || !quiet(p->before)) {
@@ -272,11 +276,11 @@ static void test_routing(struct accu_result *result)
         for (unsigned step = 0; step < ROUTE_MODES && !(p->failed & ~BAD_CONTROL); ++step) {
             const unsigned role = visit ? ROUTE_MODES - step - 1 : step;
             volatile struct route_row *const r = &p->routing[visit][role];
-            r->failed = route_measure(r, visit, role, automatic[role]);
+            r->failed = route_measure(r, visit, role, automatic[role], sham);
             p->failed |= r->failed;
             ++p->completed;
         }
-    if (!(p->failed & ~BAD_CONTROL)) {
+    if (!sham && !(p->failed & ~BAD_CONTROL)) {
         data_cache_hit_writeback_invalidate(CachedAddr(anchor), 4);
         data_cache_hit_writeback_invalidate((void *)(0x80000000u | FAR), WORDS * 4);
         routing_partial(p);

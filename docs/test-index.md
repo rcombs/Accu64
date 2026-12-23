@@ -1162,7 +1162,7 @@ ID | Test | Run | Registration
 1501 | sp.dma-crossing | [`test`](../src/sp/sp_dma_sustained.inc#L340) | [`sp_dma_sustained_crossing.c`](../src/sp/sp_dma_sustained_crossing.c#L7)
 1502 | sp.dma-cache-refill | [`test`](../src/sp/sp_dma_sustained.inc#L340) | [`sp_dma_sustained_refill.c`](../src/sp/sp_dma_sustained_refill.c#L7)
 1503 | sp.dma-cache-victim | [`test`](../src/sp/sp_dma_sustained.inc#L340) | [`sp_dma_sustained_victim.c`](../src/sp/sp_dma_sustained_victim.c#L7)
-1504 | memory.rdram-mode-manual | [`test`](../src/rdram/rdram_mode_manual.c#L318) | [`rdram_mode_manual.c`](../src/rdram/rdram_mode_manual.c#L414)
+1504 | memory.rdram-mode-manual | [`test`](../src/rdram/rdram_mode_manual.c#L318) | [`rdram_mode_manual.c`](../src/rdram/rdram_mode_manual.c#L416)
 1505 | cpu.refill-stream | [`test`](../src/memory/refill_stream.c#L800) | [`refill_stream.c`](../src/memory/refill_stream.c#L880)
 1506 | cpu.dcache-strided-store | [`test`](../src/dcache/dcache_strided_store.c#L178) | [`dcache_strided_store.c`](../src/dcache/dcache_strided_store.c#L237)
 1507 | rdp.mapped-sp-phase | [`profile_with_rsp_cpu_yield`](../src/rdp/rdp_mapped_sp_phase.c#L1607) | [`rdp_mapped_sp_phase.c`](../src/rdp/rdp_mapped_sp_phase.c#L1664)
@@ -1756,3 +1756,4 @@ ID | Test | Run | Registration
 2681 | mi.mode-mask-internal-drain (CPU clocks) | [`run`](../src/contention/mi_mode_mask_drain.c#L438) | [`mi_mode_mask_drain.c`](../src/contention/mi_mode_mask_drain.c#L506)
 2682 | mi.read-across-sp-store [ppm] | [`mis_test`](../src/rsp/rsp_mi_posted_store.inc#L356) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L326)
 2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L273) | [`pi_staging.c`](../src/pi/pi_staging.c#L573)
+2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)

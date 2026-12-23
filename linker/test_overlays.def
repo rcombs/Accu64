@@ -171,3 +171,4 @@ rdp_alpha_coverage accu_rdp_alpha_tests
 rdp_blender_precision accu_rdp_blender_precision_tests
 sp_mi_command accu_sp_mi_command_tests
 mi_repeat_device accu_mi_repeat_device_tests
+rdram_selector_census accu_rdram_selector_census_tests
