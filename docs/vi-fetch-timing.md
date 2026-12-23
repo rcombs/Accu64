@@ -118,7 +118,7 @@ Counting slow reads alone cannot recover an arbitrary DMA trace.
 
 ### Full fetch-train profile
 
-Arguments 3 and 4 of #2717 reproduce the translated train in
+Arguments 5 and 6 of #2717 reproduce the translated train in
 the standard ROM. They run the same visits in opposite orders.
 Each geometry pairs V [161,163) with V [161,161), both with
 320 uncached loads and with register-only waiting. The pitch is
@@ -156,7 +156,7 @@ event windows. Line-edge stalls remain in the raw traces
 outside that scored aperture.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 vi-train.z64 2717 3
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-train.z64 2717 5
 python3 -B tools/check_vi_fetch_train.py mailbox.bin --check --json vft.json
 ```
 

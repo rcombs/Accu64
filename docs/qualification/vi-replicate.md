@@ -130,6 +130,94 @@ USB transcripts, raw packets, precomputed digest and comparison scripts.
 The host suite ran 294 tests with four optional optical skips when
 NumPy and Pillow were available. All 33 VI tests passed.
 
+## VFT1 ordered VI fetch train
+
+The [#2717 fetch-train profiles](../vi-fetch-timing.md#full-fetch-train-profile)
+measure the original NTSC Expansion Pak N64 with direct
+SummerCart64 boot. The fixed worker uses the Count stamp
+before the first matching VI_CURRENT 160 read as its origin
+and retains both sides of that match. Additional VI_CURRENT
+brackets bound Count ticks per line. Loaded and empty arms
+must admit a common opening relative to the beam. The raw
+packets also retain the RI refresh witnesses.
+
+The archived VFT1 captures used arguments 3 and 4. The combined ROM
+uses arguments 5 and 6 for VFT1 and assigns 3 and 4 to VBC1. The VFT1
+decoder accepts both pairs when reading archived and current packets.
+
+The detector measures intervals of at least 25 Count ending
+strictly within +3150…+5900 Count. For each candidate, the
+ROM uses the measured line-rate interval and its modeled dot
+position to set an ordered window for the ending stamp. It
+adds 10–49 Count of allowance, or 24–62 for always AA mode 0.
+The closest neighboring windows were separated by nine Count.
+Line-edge delays outside the aperture are available in the
+raw samples.
+
+| Pixel format and AA mode | X increment | H=96 | H=128 | H=160 |
+| --- | ---: | ---: | ---: | ---: |
+| RGBA32 replicate | 512 | 8 | 8 | 8 |
+| RGBA32 replicate | 1024 | 17 | 17 | 17 |
+| RGBA32 replicate | 2064 | 33 | 33 | 33 |
+| RGBA32 replicate | 2560 | 34 | 34 | 34 |
+| RGBA16 replicate | 512 | 0 | 4 | 4 |
+| RGBA16 replicate | 513 | 4 | 4 | 4 |
+| RGBA32 mode 2, Y offset 512 | 512 | 17 | 17 | 17 |
+| RGBA32 mode 0, Y offset 512 | 256 | 18 | 18 | 18 |
+| RGBA32 mode 1, Y offset 512 | 256 | 18 | 18 | 18 |
+
+The table counts post-head service interruptions in active
+windows. Every empty-window control had zero interruptions
+in the scored aperture. The RGBA32 dx-2064 case skipped the
+crossing at H start +128 dots. At dx 2560 the skipped
+crossings run from H start +52 through +500, every 64 dots.
+The measured positions establish agreement with the ordered
+trigger model in the sampled CPU read apertures. Memory
+grants between those apertures remain unresolved.
+
+The initial scout put the fractional Y offset in the Y
+increment field. Its first map failure showed a retained seed
+where the fractional source row was expected. The mailbox
+held the semantic summary because it displaced the VFT1
+packet at completion. The final ROM programs the offset
+field, restores the parked test address and both banks, and
+retains VFT1 after publishing the ROM verdict.
+
+Both independent direct-boot scopes passed all 108 visits
+and 48,606 checks, with 455 ordered timing matches per boot.
+The 54 loaded visits in each scope had 28–31 Count beam
+brackets and a line period between 2,979 and 2,979.375 Count
+after outward rounding. Quiet sample intervals in the
+scored aperture lasted 20–21 Count. The detected intervals
+lasted 30–56 Count. Register-only and loaded visits gave the
+same exact stopped maps in every geometry.
+
+| Run | First RGBA32 dx-512 endpoint at H=96 | At H=128 | At H=160 | Successive shifts (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| Cold, forward | 3368 | 3497 | 3620 | +129, +123 |
+| Cold, reverse | 3374 | 3497 | 3621 | +123, +124 |
+| Warm, forward | 3373 | 3498 | 3614 | +125, +116 |
+| Warm, reverse | 3375 | 3497 | 3609 | +122, +112 |
+
+A provisional warm scope measured a +110 Count step with
+both events still inside their individual windows. The
+final grade subtracts the interval endpoints to propagate
+the observed beam and service allowance into the signed
+shift. Exact placements within the accepted windows remain
+in the raw samples.
+
+Both warm scopes again matched 455 events across all 108
+visits. The seven-command warm session also passed #2717
+Default in 145.808 ms from USB dispatch through test end,
+#2717 profile 1, #2708, #2709, and #2841 Default. Final host
+validation ran 345 tests with 32 optional skips.
+
+The addressed request SHA-256 is
+`4a05216a8368a5064e942b0cb70af347f9d288edcdb40f0508666b0b60192b26`.
+The archive at `Accu64Validation/runs/vi-fetch-train-093d4cd2/`
+contains the frozen ROMs, packet and mailbox bytes, calibration
+captures, source bundle, and exact replay summaries.
+
 ## VKW1 write-enable and CPU service
 
 The [VKW1 fixture](../vi-fetch-timing.md#vi-write-enable-control)
