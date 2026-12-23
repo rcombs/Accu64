@@ -4357,6 +4357,34 @@ The shifted 250 openings changed the measured span by −11 to +4
 Count across the two cold schedules. The pinned ares build placed
 the long store bracket at 250, while Mupen64Plus placed it at 251.
 
+#### Register-only spacing before the last allocation
+
+#2455 parameters `0a` and `0b` use the same empty vertical window,
+closed H_START, dirty addresses and +24 Count launch as the third-edge
+scope. They run 249, 250 and 251 allocations with 0, 4, 8, 16 or
+32 Count of NOPs before the last allocating SW. The 248-allocation
+cut uses 0 and 32 Count and starts that last store earlier relative
+to the edge. The reciprocal visits cover both Count halves at the
+original guarded DPC relative phase.
+
+The complete pairs run at the original loop PCs. The final tail
+executes any remaining penultimate row and jumps into a warmed NOP
+sled that ends at the same final SW PC for every treatment. Independent
+terminal visits replace two fixed NOPs with Count reads. The ordinary
+close and the terminal SW bracket are compared separately. A third
+observer measures RI BANK changes from CURRENT 192 with no dirty
+stream. Its brackets are relative to its own field and provide a
+refresh phase reference for the timed visits. They do not identify an
+individual grant inside a store bracket. The VR4300 specifies that a
+dirty victim can occupy the write buffer while the refill proceeds.
+The time to obtain RDRAM service is empirical.
+[VR4300 User's Manual §4.9 and §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvt1-terminal-gap.z64 2455 0a
+python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
+```
+
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
 gate. Three NOPs, three uncached SW or three prewarmed cached SW
 occupy the same slots before the fixed branch and two further dirty
