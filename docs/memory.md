@@ -4629,9 +4629,10 @@ SW. The rest of the train continues to the terminal stamp.
 The slots and the branch into the window add a fixed amount of
 work relative to ordinary DPT1. Compare treatments at the same
 tap and realized phase. The CPU-side brackets date the prefix
-and following allocation. They do not resolve the refill and
-victim-write grants separately.
+and following allocation. A separate bus witness would be needed
+to assign the cost to an individual refill or victim-write grant.
 [VR4300 User’s Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+[Original-console qualification](qualification/memory.md#dpx1-allocating-store-crossing)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dpt-crossing.z64 2843 2

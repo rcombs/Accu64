@@ -3957,6 +3957,55 @@ The archive includes the two cold packets, the compact capture, decoder,
 exact native receipts and the addressed request SHA-256
 `be5a0bd10b4424b430e03e0e6b2d298323f029b86b95a4bef1ed1630541299ed`.
 
+### DPX1 allocating-store crossing
+
+[#2843 parameter 2](../memory.md#allocating-store-crossing) passed 496
+visits on two cold NTSC Expansion Pak direct-SummerCart64 boots
+and in one warm dispatch. Each run produced 576 comparisons with
+intersecting VI opening brackets and phase 4 relative to the
+calibrated DPC origin. Of those, 87, 80, and 73 also shared an
+intersecting RI BANK bracket, respectively. The warm scope
+took 8.41 seconds. #2843 Default passed before and after the warm
+sequence, and parameter 1, #2455, #2456, and #2527 passed.
+
+The two separated openings in the table move the long allocating
+SW one position earlier. Allocation numbers are one-based.
+Durations are CPU-visible Count from immediately before the SW
+through its following Count read.
+
+| Programmed age | V window | Long allocation | Return, Count |
+| ---: | --- | ---: | ---: |
+| 49 | Empty | 81 | 63 |
+| 49 | Passing | 80 | 85–90 |
+| 76 | Empty | 80 | 61 |
+| 76 | Passing | 79 | 82–92 |
+
+At age 49, the three RI- and VI-matched comparisons at prefix 79
+show +3 Count before the allocating SW and +53…+58 during its
+return. At prefix 80, the matched comparison shows +58 Count
+before the next SW and −31 on its return. That dates the large
+passing-V delay to allocation 80 and the empty-V delay to
+allocation 81. The move to allocation 79 in passing V overlaps
+the mixed 61 and 64 age cuts. The 392-visit scout had already
+accumulated the first delay at its earliest tap, so the final
+scope adds prefixes 78 and 79 at the same fixed observer PCs.
+
+At the later window with passing V, the posted-minus-sham
+difference has reached +29…+31 Count by prefix 163 at age 52
+and +29…+41 at age 76 in the RI- and VI-matched comparisons.
+The immediate allocation 164 return contributes 0…+1 at
+both ages. Empty V at age 52 shows a −40…+2 Count change at
+that return across VI-matched openings. The latter comparisons
+have distinct sampled RI BANK apertures. The captures locate
+where the CPU-visible delay lands, with the internal refill
+and writeback grants outside the measurement.
+
+The selected ROM SHA-256 is
+`c3bc392e517b4c4a00279b034c6bd58c59fd427b8e063e6c449e24fc6f2f12fd`.
+The ROMs, original packets, and signed comparisons are under
+that hash in `Accu64Validation/runs/`. The addressed handoff is
+`a53acb4e611a10e1b1d50af9cf97bf2eac4e8cc03b4e3013755f34255ad38626`.
+
 ## Sustained dense word stores under scanout
 
 The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
