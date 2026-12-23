@@ -175,6 +175,45 @@ alone. Finally mode 3 at H start 108 writes only groups 16–31. That
 leaves groups 0–7 from the menu and 8–15 from the chart's fetch padding.
 The chart, menu and replicate sources can all occupy the same RAM.
 
+## VUO1 origin alignment scope
+
+Accu64 #2708 parameters 1 and 2 run the RGBA16 replicate origin
+matrix. Each visit uses pitch 320, H start 128, DX 512, zero scale
+offsets and DY, and one line at V [37,39). The same padded physical
+frame supplies all visits. The register selects offsets +0, +2, +4,
++6 or +8 bytes from its aligned origin. The +8 control advances the
+start by one complete group. The ROM seeds both banks for every visit.
+[RCP Documentation rev. 6, Video Interface registers](https://shygoo.net/o64-backup/attachments/Reality%20Coprocessor.pdf#page=7)
+
+The H span is 252 or 320 dots. The longer window gives the third
+candidate time to complete and admits that candidate for the aligned
+origins. For these origins the ROM checks every slot, including the
+replacement of upper-bank block 0 by block 2 in the longer window.
+Unaligned visits grade the source, seed, beam and register integrity
+and retain the actual bank maps. A specific bank choice or mix of blocks
+is outside the unaligned verdict.
+
+The fixed scratch worker warms its I-cache after the shared empty-field
+launch. It brackets the CURRENT 30→32 and 48→50 edges with Count, with
+a register-only wait across the active line. The second edge and the
+quiet polling resumption bound drift and confirm scanout ended before
+diagnostic reads. Raw RI snapshots provide context for matching visits.
+The packet includes the 128 seed and final slots per visit and the
+restored banks and registers. Each tagged halfword decodes to its own
+physical source position. The decoder shows those positions alongside
+the programmed origin rounded down to an eight-byte boundary.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Both profiles visit the complete matrix four times with interleaved
+spans and reciprocal ordering. Parameter 2 reverses parameter 1's full
+order. Parameter zero runs the original #2708 replicate comparison.
+
+```sh
+# USB: RUN 2708 00000001 or RUN 2708 00000002, then RAW 2708.
+python3 -B tools/scope_mailbox.py select accu64.z64 vuo1.z64 2708 1
+python3 -B tools/check_vi_unaligned_origin.py raw.bin --json origins.json --check
+```
+
 ## Where the model breaks
 
 The equations describe a completed sequence of reads from stable RAM.

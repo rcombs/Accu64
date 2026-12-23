@@ -263,11 +263,17 @@ static void run(struct accu_result *r, unsigned id, const struct scanout *plan, 
     accu_probe_capture(id, VLR, sizeof *VLR);
 }
 
+#include "vi_unaligned_origin.inc"
+
 /* Cross the H start threshold by one clock. Affected mode refreshes
  * only the upper half from the first 128 bytes. At the boundary the
  * last fetches replace both halves, in a format-dependent order. */
 static void replicate16(struct accu_result *r)
 {
+    if (accu_test_argument()) {
+        vi_unaligned_origins(r);
+        return;
+    }
     static const struct scanout plan[] = {
         {0x3302, 127, 608, 160, 256, 0, {{16, 16, 0}}, 0, 0},
         {0x3302, 128, 608, 160, 256, 0, {{0, 16, 32}, {16, 16, 64}}, 0, 0},
@@ -443,7 +449,8 @@ static void halo32(struct accu_result *r)
 #include "vi_kill_we.inc"
 
 ACCU_TEST_TABLE(accu_vi_replicate_tests) = {
-    {2708, "vi.replicate.rgba16", replicate16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2708, "vi.replicate.rgba16", replicate16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_meta_2708},
     {2709, "vi.replicate.rgba32", replicate32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2710, "vi.replicate.history", history, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2711, "vi.fetch.scale-gate", scale_gate, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
