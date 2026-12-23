@@ -1846,6 +1846,7 @@ ID | Test | Run | Registration
 2844 | rsp.dma-length-local-retirement | [`sp_word_relative_retirement`](../src/sp/sp_word_relative_retirement.inc#L209) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L387)
 2845 | vi.stopped-interrupt | [`vsi_test`](../src/vi/vi_stopped_interrupt.inc#L183) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L473)
 2846 | cpu.cp0.indexed-map-refill (CPU clocks) | [`indexed_map_refill`](../src/cpu/indexed_map_refill.c#L273) | [`indexed_map_refill.c`](../src/cpu/indexed_map_refill.c#L342)
+2847 | cpu.cp0.move-first-consumer | [`cp0_read_consumer`](../src/cpu/cp0_read_consumer.c#L121) | [`cp0_read_consumer.c`](../src/cpu/cp0_read_consumer.c#L177)
 
 ## 3900–3999
 

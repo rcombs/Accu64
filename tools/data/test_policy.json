@@ -1696,6 +1696,7 @@
     {"id": 2844, "name": "rsp.dma-length-local-retirement", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2845, "name": "vi.stopped-interrupt", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2846, "name": "cpu.cp0.indexed-map-refill (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2847, "name": "cpu.cp0.move-first-consumer", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
