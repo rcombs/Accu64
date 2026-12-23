@@ -1,5 +1,7 @@
 #include "accu64.h"
 #include "count_phase.h"
+#include "rdram_fixtures.h"
+#include "scratch_code.h"
 
 #include <rdk.h>
 #include <string.h>
@@ -14,6 +16,8 @@ static uint32_t scratch_backup[2], saved_mem_addr, saved_dram_addr;
 static const unsigned scratch_offset = 0xFC0;
 static volatile uint32_t *const sp_dmem = (void *)0xA4000000;
 static volatile uint32_t *const sp = (void *)0xA4040000;
+extern const uint32_t accu_icache_dma_code[], accu_icache_dma_end[];
+ACCU_SCRATCH_CHECK(semantic_code, 0x400, 32);
 
 static void cpu_sync(void)
 {
@@ -55,7 +59,8 @@ static void restore_sp(void)
  * write DMA. Index Invalidate uses the line index irrespective of segment
  * and tag, while Hit Invalidate uses the cached target address.
  * Silicon control: physical pif-icache-chip-n64-01, four arms 42,42,43,43.
- * This uses a private executable line and allocates no fixed RAM address. */
+ * Only the private target line is fetched through I-cache during the
+ * measurement. The uncached worker keeps the line independent of ROM layout. */
 static void icache_case(struct accu_result *result, unsigned mode)
 {
     if (!(sp[4] & 1) || !await_sp_dma()) {
@@ -74,38 +79,35 @@ static void icache_case(struct accu_result *result, unsigned mode)
     cache_line[1] = 0x2402002A; /* addiu v0, zero, 42; return delay slot */
     data_cache_hit_writeback_invalidate(cache_line, sizeof cache_line);
     index_invalidate(target);
-    uint32_t (*volatile sample)(void) = (void *)target;
-    uint32_t before = sample();
-    if (before != 42) {
-        accu_exact(result, before, 42);
-        return;
-    }
     sp_dmem[scratch_offset / 4] = 0x03E00008;
     sp_dmem[scratch_offset / 4 + 1] = 0x2402002B;
-    sp[0] = scratch_offset;
-    sp[1] = target & 0x1FFFFFFF;
-    sp[3] = 7;
     cpu_sync();
 
-    if (!await_sp_dma()) {
+    void *const entry = ACCU_SCRATCH(semantic_code);
+    accu_install_code(entry, accu_icache_dma_code,
+                      (accu_icache_dma_end - accu_icache_dma_code) * sizeof(uint32_t));
+    bool (*const measure)(uintptr_t, unsigned, uint32_t *, unsigned) = UncachedAddr(entry);
+    uint32_t samples[2];
+    const uint32_t status = C0_STATUS();
+    C0_WRITE_STATUS(status & ~1u);
+    __asm__ volatile("nop; nop; nop" ::: "memory");
+    const bool ready = measure(target, mode, samples, scratch_offset);
+    C0_WRITE_STATUS(status);
+
+    if (samples[0] != 42) {
+        accu_exact(result, samples[0], 42);
+        return;
+    }
+    if (!ready) {
         accu_skip(result, SKIP_SP_DMA_TIMEOUT);
         return;
     }
-    if (backing[1] != 0x2402002B) {
-        accu_exact(result, backing[1], 0x2402002B);
+    const uint32_t published = backing[1];
+    if (published != 0x2402002B) {
+        accu_exact(result, published, 0x2402002B);
         return;
     }
-    /* A 256 KiB offset changes the physical tag while preserving index. */
-    uintptr_t alias = target ^ 0x40000;
-    if (mode == 0)
-        hit_invalidate(alias ^ 0x20);    /* Wrong index and tag */
-    else if (mode == 1)
-        hit_invalidate(alias);           /* Matching index, wrong tag */
-    else if (mode == 2)
-        index_invalidate(alias);         /* Matching index despite wrong tag */
-    else
-        hit_invalidate(target);          /* Matching cache tag and index */
-    accu_exact(result, sample(), mode < 2 ? 42 : 43);
+    accu_exact(result, samples[1], mode < 2 ? 42 : 43);
 }
 
 #define CACHE_CASE(name, mode) static void name(struct accu_result *r) { icache_case(r, mode); }
