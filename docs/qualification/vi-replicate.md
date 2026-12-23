@@ -89,3 +89,52 @@ All three VI replicate tests passed with 259 expected suite skips
 and zero inherited verdict changes. The retained raw VLR1 packets
 passed all 5,463 checks. The [landing record](rdp-alpha-depth.md)
 identifies the tested integration revision and USB screenshot evidence.
+
+## Short scanouts
+
+[Tests 2711–2719](../vi-fetch-timing.md#self-scoring-scanouts) use the
+same VLR1 format and NTSC qualification setup as the original controls.
+The tested ROM was built on `612bdd61` with the code subsequently
+committed as `d1433ead`, RDK `db6698d2` and an empty skip list. Its
+displayed revision was `b88ff45` and its SHA-256 was
+`eb4895281927089aa389b060db207ceb8b71dfd6cb018b11ff3bc6dad1893b5e`.
+The scoped runs used an original NTSC N64 with Expansion Pak, direct
+SummerCart64 boot, four neutral controllers and the same isolated
+4 Kbit EEPROM input as the reference suite.
+
+Two independent boots covered forward order, reverse order and a mixed
+sequence interleaved with 2703, 2702 and 2700. The three original
+2708–2710 controls passed on both boots. All 27 new row executions
+passed all 703 checks each. Each sequence of 3,456 stopped slots matched
+the prediction saved before the first run. The SHA-256 in ID, pass and
+port order (big-endian words) is
+`e7a893dc4915f3304ad8a5e0a28b9da3a2b9722a86cb088697947ab32368e0f4`.
+
+| ID | Guest ms | USB RUN to test end ms, forward / reverse / mixed |
+|---|---:|---|
+| 2711 | 114.218 | 158.154 / 139.097 / 138.744 |
+| 2712 | 114.230 | 138.272 / 139.016 / 139.609 |
+| 2713 | 114.230–114.231 | 132.670 / 139.269 / 144.392 |
+| 2714 | 114.231 | 152.800 / 139.100 / 139.614 |
+| 2715 | 114.206 | 168.519 / 139.277 / 139.594 |
+| 2716 | 114.231 | 147.943 / 139.947 / 139.175 |
+| 2717 | 114.218 | 136.239 / 138.847 / 146.651 |
+| 2718 | 116.810 | 142.634 / 141.930 / 147.146 |
+| 2719 | 116.838 | 142.293 / 152.653 / 141.275 |
+
+All nine rows run in Default. Timing is descriptive only. The
+[±500 ppm calculation](../vi-fetch-timing.md#allowance-for-clock-phase)
+covers both rate endpoints analytically. These boots did not force
+the oscillator to either endpoint. A missing quiet interval or field
+wrap fails the pass. Both normal and emergency cleanup stop VI and
+restore the incoming line buffer and programmed state.
+
+Cold Default and same-boot warm ALL each returned 1,656 rows with
+259 expected skips, zero failures and no unexpected skips. All 1,647
+inherited outcomes matched the corresponding generation of the
+`612bdd61` receipt. The reference ROM SHA-256 is
+`7153365522bee255803636235f07a5d52c5b75195478fcd0a9677a71c7a61228`.
+The `vi-fetch-rows-d1433ead` validation archive includes the ROM,
+USB transcripts, raw packets, precomputed digest and comparison scripts.
+The host suite ran 294 tests with four optional optical skips when
+NumPy and Pillow were available. All 33 VI tests passed.
