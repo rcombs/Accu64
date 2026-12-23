@@ -4604,6 +4604,40 @@ second-half contrasts, along with the absolute train timings.
 python3 tools/check_dirty_posted_train.py raw.bin --check --json
 ```
 
+#### Allocating-store crossing
+
+Select #2843 parameter 2 for the aligned train. The early window
+sweeps 13 launches spaced three Count apart around the first DPT1
+launch. It taps prefixes of 78–85 completed allocations. The later
+window taps prefixes of 163–167 at two launch ages, with sham and
+posted midpoint stores. Empty and passing V use both traversal
+orders, with H_START closed and normal refresh.
+
+The DPC sampler provides the CPU/RCP origin before final cache
+preparation. VI's CURRENT 192 interrupt compare supplies a
+six-CPU-clock bracket for the active launch. The aligned wait
+advances in whole CPU/RCP periods and grades the realized opening.
+The sampler retains the preceding RI BANK edge and the terminal
+and following CURRENT brackets without reading either device
+during the timed store train.
+
+The actor uses the original allocation/store loop, with one
+eight-allocation window at fixed PCs. Each allocating store in
+that window has two fixed slots. Only the selected slot pair
+reads Count, immediately before and after the next allocating
+SW. The rest of the train continues to the terminal stamp.
+The slots and the branch into the window add a fixed amount of
+work relative to ordinary DPT1. Compare treatments at the same
+tap and realized phase. The CPU-side brackets date the prefix
+and following allocation. They do not resolve the refill and
+victim-write grants separately.
+[VR4300 User’s Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpt-crossing.z64 2843 2
+python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
+```
+
 ### Short posted tail and hit spacing
 
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
