@@ -1610,6 +1610,7 @@
     {"id": 2675, "name": "cpu.icache-refill-execution-boundary (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2676, "name": "mi.mask-to-ip2-dma-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2677, "name": "bus.mi-reciprocal (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2678, "name": "mi.repeat-device-map", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 2679, "name": "sp.mi-mode-command-contention", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

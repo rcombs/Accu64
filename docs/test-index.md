@@ -1750,4 +1750,5 @@ ID | Test | Run | Registration
 2675 | cpu.icache-refill-execution-boundary (CPU clocks) | [`ibw_compact`](../src/icache/icache_refill_boundary.inc#L324) → [`ibw_run`](../src/icache/icache_refill_boundary.inc#L240) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L319)
 2676 | mi.mask-to-ip2-dma-phase (CPU clocks) | [`mid_test`](../src/contention/mi_mask_ip2.inc#L439) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L450)
 2677 | bus.mi-reciprocal (Count) | [`test`](../src/contention/mi_reciprocal.c#L518) | [`mi_reciprocal.c`](../src/contention/mi_reciprocal.c#L587)
+2678 | mi.repeat-device-map | [`run`](../src/contention/mi_repeat_device.c#L628) | [`mi_repeat_device.c`](../src/contention/mi_repeat_device.c#L774)
 2679 | sp.mi-mode-command-contention | [`mic_test`](../src/sp/sp_mi_command.c#L361) | [`sp_mi_command.c`](../src/sp/sp_mi_command.c#L444)
