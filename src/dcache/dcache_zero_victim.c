@@ -11,6 +11,7 @@
 #include "dcache_dense_word_origin.inc"
 #include "dcache_dirty_vertical.inc"
 #include "dcache_posted_admission.inc"
+#include "dcache_posted_gap.inc"
 #include "dcache_posted_page.inc"
 #include "dcache_posted_origin.inc"
 #include "dcache_paired_store.inc"
@@ -40,7 +41,7 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
     {ISP_ID, "cpu.dcache-primed-store (Count)", primed_store_default, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(DPA_ID, "cpu.posted-word-after-victim (CPU clocks)", dpa_test,
-                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2464),
     ACCU_EXPANSION_TEST(DPP_ID, "cpu.posted-word-successor-page (CPU clocks)", dpp_test,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_EXPANSION_TEST(DSO_ID, "cpu.posted-sixth-store-origin (CPU clocks)", dso_test,

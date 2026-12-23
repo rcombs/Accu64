@@ -15,12 +15,14 @@ struct dpa_live {
     struct dpa_work sample;
     uint32_t sink;
     uint32_t prime, prime_trace[3];
+    uint32_t post_entry, gap_entry, origin, offer[2];
 };
 enum { DPA_ALLOCATE, DPA_HIT, DPA_NO_PREDECESSOR };
 struct dpa_preparation {
     unsigned predecessor;
     bool turnover;
     uint32_t trace[3];
+    uint32_t post_entry, gap_entry, origin, offer[2];
 };
 struct dpa_row {
     uint32_t visit, words, lead, dirty, phase, flags, mi_before, mi_after;
@@ -39,6 +41,8 @@ struct dpa_packet {
 
 _Static_assert(offsetof(struct dpa_live, sink) == DPA_SINK_PTR && offsetof(struct dpa_work, stamp) == DPA_STAMP &&
                offsetof(struct dpa_live, prime) == DSO_PRIME_PTR && offsetof(struct dpa_live, prime_trace) == DSO_PRIME_TRACE &&
+               offsetof(struct dpa_live, post_entry) == DPG_POST_ENTRY && offsetof(struct dpa_live, gap_entry) == DPG_GAP_ENTRY &&
+               offsetof(struct dpa_live, origin) == DPG_ORIGIN && offsetof(struct dpa_live, offer) == DPG_OFFER &&
                offsetof(struct dpa_work, tags) == DPA_TAG && offsetof(struct dpa_work, ri) == DPA_RI &&
                offsetof(struct dpa_work, saved_tag) == DPA_SAVED_TAG && sizeof(struct dpa_row) == 192 &&
                offsetof(struct dpa_packet, rows) == 120 && sizeof DPA_PACKET <= ACCU_probe_packet_BYTES,
@@ -65,13 +69,13 @@ static bool dpa_valid_tag(uint32_t tag, uint32_t address)
     return (tag & 0x0fffffc0u) == (((address & 0x1ffff000u) >> 4) | 0xc0);
 }
 
-static bool dpa_cycles(struct dpa_row *r)
+static bool dpa_cycles(struct dpa_row *r, uint32_t origin)
 {
     const uint32_t *const c = r->work.stamp;
     const uint32_t entry_half = c[1] - c[0] - 1;
     const uint32_t admission_half = c[4] - c[3], close_half = c[6] - c[5], successor_half = c[8] - c[7];
     if (entry_half > 1 || c[2] - c[0] != 4 || admission_half > 1 ||
-        close_half > 1 || successor_half > 1 || (2 * (c[2] % 3) + entry_half) % 6 != r->phase ||
+        close_half > 1 || successor_half > 1 || 2 * ((c[2] - origin) % 3) + entry_half != r->phase ||
         c[9] - c[2] > 512)
         return false;
     r->cycles[DPA_PREDECESSOR] = 2 * (c[3] - c[2]) + admission_half - entry_half;
@@ -150,12 +154,17 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
     DPA_LIVE = (struct dpa_live){
         .sample = {.phase = r->phase, .dirty = r->dirty}, .sink = (uintptr_t)UncachedAddr(sink),
         .prime = preparation ? (uintptr_t)UncachedAddr(preparation->turnover ? away : sink) : 0,
+        .post_entry = preparation ? preparation->post_entry : 0,
+        .gap_entry = preparation ? preparation->gap_entry : 0,
+        .origin = preparation ? preparation->origin : 0,
     };
     ((void (*)(uint32_t *, uint32_t *, struct dpa_live *, uint32_t *))code)(target, victim, &DPA_LIVE, next);
     r->work = DPA_LIVE.sample;
 
-    if (preparation)
+    if (preparation) {
         memcpy(preparation->trace, DPA_LIVE.prime_trace, sizeof preparation->trace);
+        memcpy(preparation->offer, DPA_LIVE.offer, sizeof preparation->offer);
+    }
     sample_devices(&after);
     r->mi_after = after.mi;
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
@@ -170,7 +179,7 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
         (w->ri[2] & 0x30000) != 0x30000 || w->ri[2] != w->ri[5] ||
         age < DPA_AGE || age > DPA_AGE + 96)
         r->flags |= DPA_BAD_RI;
-    if (!dpa_cycles(r))
+    if (!dpa_cycles(r, preparation ? preparation->origin : 0))
         r->flags |= DPA_BAD_PHASE;
     const unsigned predecessor = preparation ? preparation->predecessor : DPA_ALLOCATE;
 
@@ -294,7 +303,7 @@ static void dpa_score(struct dpa_packet *p, struct accu_result *result)
         accu_exact(result, p->flags, 0);
 }
 
-static void dpa_test(struct accu_result *result)
+static void dpa_default(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() < 0x700000) {
         accu_skip(result, get_tv_type() != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_EXPANSION);
