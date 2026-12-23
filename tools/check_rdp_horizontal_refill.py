@@ -54,6 +54,16 @@ HRP_PLAN = tuple(
     for age in ages
     for repeat in range(HRP_REPEATS)
 )
+VFW_ENDS = (0, 716, 744, 748, 752, 780)
+VFW_AGES = (tuple(range(2600, 2665, 8)) + tuple(range(2720, 2785, 8)) +
+            tuple(range(2840, 2905, 8)) + (2920,))
+VFW_REPEATS = 2
+VFW_PLAN = tuple(
+    (mode, end, age, repeat)
+    for mode, end in enumerate(VFW_ENDS)
+    for age in VFW_AGES
+    for repeat in range(VFW_REPEATS)
+)
 
 
 def point_age(stamp, reading):
@@ -70,7 +80,9 @@ def decode(data):
     h = dict(zip(HEADER, words(data, 0, len(HEADER)), strict=True))
     row_and_end = h["magic"] == 0x48524531
     prefix = h["magic"] == 0x48525031
-    name, parameter = ("HRP1", 63) if prefix else ("HRE1", 61) if row_and_end else ("HVR1", 29)
+    final_fetch = h["magic"] == 0x56465731
+    name, parameter = (("VFW1", 78) if final_fetch else ("HRP1", 63) if prefix else
+                       ("HRE1", 61) if row_and_end else ("HVR1", 29))
     if mailbox is not None and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (
             1510, parameter, 0):
         raise ValueError(f"expected a #1510 {name} mailbox")
@@ -78,7 +90,9 @@ def decode(data):
         ROW + [f"{stage}_{key}" for stage in ("pre", "post") for key in DEVICE]
         + [f"{edge}_edge_{key}" for edge in EDGES for key in EDGE] + SAMPLE
     )
-    if prefix:
+    if final_fetch:
+        expected = (0x56465731, 108, VFW_REPEATS, len(VFW_AGES), len(VFW_PLAN) * 2)
+    elif prefix:
         expected = (0x48525031, 4, HRP_GAP_SLOTS, HRP_REPEATS, len(HRP_PLAN) * 2)
     elif row_and_end:
         expected = (0x48524531, h["target"] + 16, 5, 0, len(HRE_PLAN) * 2)
@@ -89,7 +103,10 @@ def decode(data):
         raise ValueError(f"unsupported {name} header")
     if h["completed"] > h["count"] or len(data) != offset + h["completed"] * h["stride"]:
         raise ValueError(f"{name} size disagrees with visit count")
-    if prefix:
+    if final_fetch:
+        h["lead"] = h.pop("first")
+        h["repeats"] = h.pop("step")
+    elif prefix:
         h["tail_loads"] = h.pop("first")
         h["gap_slots"] = h.pop("step")
         h["repeats"] = h.pop("cuts")
@@ -103,7 +120,14 @@ def decode(data):
     for i in range(h["completed"]):
         row = dict(zip(fields, words(data, offset + i * h["stride"], len(fields)), strict=True))
         arm = i if i < h["count"] // 2 else h["count"] - 1 - i
-        if prefix:
+        if final_fetch:
+            mode, end, age, repeat = VFW_PLAN[arm]
+            cold = 1
+            row.update(arm=arm, h_end=end, repeat=repeat)
+            if not row["errors"] and (row["vi_h"] != ((h["lead"] << 16 | end) if end else 0) or
+                                      row["vi_origin"] != h["scan"]):
+                raise ValueError(f"unexpected {name} VI geometry at arm {i}")
+        elif prefix:
             mode, geometry, gap, replacements, age, repeat = HRP_PLAN[arm]
             cold, workload = 1, "prefix"
             row.update(arm=arm, mode_name=MODES[geometry], geometry=geometry, gap_slots=gap,
@@ -161,6 +185,31 @@ def decode(data):
 
 
 PREFIX_METRICS = ("elapsed", "tail_count", "train_count")
+
+
+def compare_vfw(rows):
+    cohorts = {}
+    for row in rows:
+        if not row["errors"] and row.get("opening") is not None:
+            key = (row["visit"], row["age"], row["pre_refresh"], row["post_refresh"])
+            cohorts.setdefault(key, {}).setdefault(row["h_end"], []).append(row)
+
+    contrasts = []
+    edges = [(0, end) for end in VFW_ENDS[1:]]
+    edges.extend(zip(VFW_ENDS[1:], VFW_ENDS[2:]))
+    for (visit, age, before, after), group in sorted(cohorts.items()):
+        for control, variant in edges:
+            for base in group.get(control, ()):
+                for probe in group.get(variant, ()):
+                    phase = shared(base["opening"], probe["opening"])
+                    if phase is not None:
+                        contrasts.append(dict(
+                            visit=visit, age=age, control_end=control, variant_end=variant,
+                            ri=[before, after], repeats=[base["repeat"], probe["repeat"]],
+                            opening=phase, control_elapsed=base["elapsed"],
+                            variant_elapsed=probe["elapsed"], signed=probe["elapsed"] - base["elapsed"],
+                        ))
+    return dict(contrasts=contrasts)
 
 
 def compare_hrp(rows):
@@ -325,7 +374,12 @@ def main():
     parser.add_argument("--json", type=Path, help="also export all raw observations and signed pairs")
     args = parser.parse_args()
     h, rows = decode(args.packet.read_bytes())
-    if h["magic"] == 0x48525031:
+    if h["magic"] == 0x56465731:
+        pairs = compare_vfw(rows)
+        summary = dict(matched_contrasts=len(pairs["contrasts"]),
+                       matched_cuts=len({(r["age"], r["control_end"], r["variant_end"])
+                                         for r in pairs["contrasts"]}))
+    elif h["magic"] == 0x48525031:
         pairs = compare_hrp(rows)
         summary = dict(visible_pairs=len(pairs["visible_pairs"]), contrasts=len(pairs["contrasts"]),
                        matched_pairs=sum(bool(r["match"]) for r in pairs["visible_pairs"]),

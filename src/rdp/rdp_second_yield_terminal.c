@@ -89,6 +89,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP, ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP, 1, "SP outgoing BUSY by write length"},
     {ACCU_RDP_PUBLICATION_SP_WRITE_ISSUE_APERTURE, ACCU_RDP_PUBLICATION_SP_WRITE_ISSUE_APERTURE, 1, "SP outgoing address write aperture"},
     {ACCU_RDP_PUBLICATION_SP_WRITE_SUCCESSOR_LENGTH, ACCU_RDP_PUBLICATION_SP_WRITE_SUCCESSOR_LENGTH, 1, "SP outgoing successor length"},
+    {ACCU_RDP_PUBLICATION_VI_FINAL_FETCH, ACCU_RDP_PUBLICATION_VI_FINAL_FETCH, 1, "VI final fetch width"},
 };
 
 static const struct accu_parameters parameters_1510 = {

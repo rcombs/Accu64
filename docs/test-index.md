@@ -1168,7 +1168,7 @@ ID | Test | Run | Registration
 1507 | rdp.mapped-sp-phase | [`profile_with_rsp_cpu_yield`](../src/rdp/rdp_mapped_sp_phase.c#L1607) | [`rdp_mapped_sp_phase.c`](../src/rdp/rdp_mapped_sp_phase.c#L1664)
 1508 | rsp.sp-dma-response | [`sp_response_interlock_profile`](../src/sp/sp_dma_response.c#L254) | [`sp_dma_response.c`](../src/sp/sp_dma_response.c#L284)
 1509 | cpu.dcache-zero-vi-bank | [`bank_profile`](../src/dcache/dcache_zero_bank.c#L276) | [`dcache_zero_bank.c`](../src/dcache/dcache_zero_bank.c#L300)
-1510 | rdp.second-yield-publication | [`accu_rdp_publication_dispatch`](../src/rdp/rdp_raster_footprint.c#L336) | [`rdp_second_yield_terminal.c`](../src/rdp/rdp_second_yield_terminal.c#L104)
+1510 | rdp.second-yield-publication | [`accu_rdp_publication_dispatch`](../src/rdp/rdp_raster_footprint.c#L336) | [`rdp_second_yield_terminal.c`](../src/rdp/rdp_second_yield_terminal.c#L105)
 1511 | rdp.pending-wrap-late-poll | [`test_late`](../src/rdp/rdp_pending_wrap.c#L11) → [`test`](../src/rdp/rdp_pending_wrap.inc#L783) | [`rdp_pending_wrap.c`](../src/rdp/rdp_pending_wrap.c#L39)
 1512 | cpu.kseg1-read-count-write | [`test`](../src/cpu/count_write_read.c#L404) | [`count_write_read.c`](../src/cpu/count_write_read.c#L492)
 1513 | cpu.icache-redirect-collision | [`dispatch`](../src/icache/icache_redirect_collision.c#L205) | [`icache_redirect_collision.c`](../src/icache/icache_redirect_collision.c#L265)
