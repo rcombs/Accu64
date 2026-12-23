@@ -33,7 +33,9 @@ iwp_image:
 
     /* The caller has invalidated these indices before seeding RAM.
        Load both guards and the whole train, then dirty the prefix. */
+.Lfill_address:
     addiu   $t0,$s0,-16
+.Lfill_count:
     ori     $t1,$zero,IWP_LINES+2
 1:  lw      $t2,0($t0)
     addiu   $t1,$t1,-1
@@ -76,6 +78,7 @@ iwp_image:
     addu    $t7,$t7,$t4
     addiu   $t2,$t2,1
     addiu   $t1,$t1,16
+.Lcheck_count:
     sltiu   $t4,$t2,IWP_LINES
     bnez    $t4,4b
      addiu  $t0,$t0,16
@@ -94,6 +97,7 @@ iwp_image:
     lw      $s5,0($a1)
     or      $s5,$s5,$zero
     move    $t0,$s0
+.Lissue_count:
     ori     $t1,$zero,IWP_LINES
     li      $t9,IWP_CODE
     addiu   $t9,$t9,.Lphase_branch-iwp_image
@@ -153,6 +157,7 @@ iwp_read:
        accesses can alter these indices. The two bracketing indices
        must still hold the original clean guard lines. */
     move    $t0,$s0
+.Linvalid_count:
     ori     $t1,$zero,IWP_LINES
     move    $t7,$zero
 6:  cache   0x05,0($t0)
@@ -169,6 +174,7 @@ iwp_read:
      addiu  $t0,$t0,16
 
     /* t0 is the trailing guard and the leading guard is s0-16. */
+.Lcached_guards:
     li      $t6,0xffffffc0
     li      $t5,0x1ffff000
     .irp displacement,0,1
@@ -186,6 +192,7 @@ iwp_read:
     addu    $t7,$t7,$t2
     addiu   $t0,$s0,-16
     .endr
+.Lfinish:
     sw      $t7,IWP_POST($v0)
     lw      $t0,IWP_TAGS($v0)
     lw      $t1,IWP_TAGS+4($v0)
@@ -214,4 +221,23 @@ iwp_tail_patch:
     ori     $t1,$zero,0
     .word   (.Lwas_dirty-iwp_image)/4
     sltu    $t4,$a2,$t2
+    /* A full sweep occupies every index. Its bracketing words are
+       checked in RAM after the timed path, since caching either guard
+       would displace a line belonging to the train. The launch, phase
+       gate, CACHE loop, ordered read and Count stamps stay at their
+       existing addresses. */
+    .globl iwl_patch
+iwl_patch:
+    .word   (.Lfill_address-iwp_image)/4
+    move    $t0,$s0
+    .word   (.Lfill_count-iwp_image)/4
+    ori     $t1,$zero,IWL_LINES
+    .word   (.Lcheck_count-iwp_image)/4
+    sltiu   $t4,$t2,IWL_LINES
+    .word   (.Lissue_count-iwp_image)/4
+    ori     $t1,$zero,IWL_LINES
+    .word   (.Linvalid_count-iwp_image)/4
+    ori     $t1,$zero,IWL_LINES
+    .word   (.Lcached_guards-iwp_image)/4
+    .word   0x10000000 | ((.Lfinish-.Lcached_guards-4)/4)
     .set pop

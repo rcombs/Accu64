@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #33's indexed-writeback startup, row-turn and saturation scopes."""
+"""Decode #33's indexed-writeback startup, row-turn, saturation and long-train scopes."""
 
 import argparse
 from collections import defaultdict
@@ -11,6 +11,7 @@ HEADER = struct.Struct(">4s13I")
 ROW = struct.Struct(">27I")
 PREFIXES = (1, 2, 3, 4, 16, 16)
 KNEE_POPULATIONS = (4, 5, 6, 7, 8, 12, 16, 5, 8)
+LONG_POPULATIONS = (128, 256, 384, 508, 508, 512)
 
 
 def delta(first, last):
@@ -22,10 +23,10 @@ def decode(raw):
         raise ValueError("truncated IWP1 header")
     (magic, version, stride, count, expected, flags, elapsed, origin,
      reference, worker, issue, read, prime, ordered) = HEADER.unpack_from(raw)
-    if magic not in (b"IWP1", b"IWK1") or (version, stride) != (1, ROW.size):
+    if magic not in (b"IWP1", b"IWK1", b"IWL1") or (version, stride) != (1, ROW.size):
         raise ValueError("invalid indexed-writeback header")
-    knee = magic == b"IWK1"
-    populations = KNEE_POPULATIONS if knee else PREFIXES
+    knee, long_train = magic == b"IWK1", magic == b"IWL1"
+    populations = LONG_POPULATIONS if long_train else KNEE_POPULATIONS if knee else PREFIXES
     visits = 6 * len(populations) * 2
     if expected != visits * 2 or count > expected or len(raw) != HEADER.size + count * stride:
         raise ValueError("inconsistent indexed-writeback size")
@@ -40,10 +41,10 @@ def decode(raw):
         wanted_plan, dirty_leg = divmod(pair, 2)
         if (visit, phase, plan, dirty) != (order, wanted_phase, wanted_plan, populations[wanted_plan] * dirty_leg):
             raise ValueError("unexpected reciprocal indexed-writeback visit")
-        trailing = knee and plan >= 7
+        trailing = (knee and plan >= 7) or (long_train and plan == 4)
         rows.append(dict(
             visit=visit, phase=phase, plan=plan, dirty=dirty, population=populations[plan],
-            placement="turn" if not knee and plan == len(PREFIXES) - 1 else "within",
+            placement="four pages" if long_train else "turn" if not knee and plan == len(PREFIXES) - 1 else "within",
             order="trailing" if trailing else "leading", start=target,
             flags=bad, edge=[edge_lo, edge_hi], ri=[ri_before, ri_after], activity=busy,
             pre_errors=pre, invalidation_errors=post, backing_errors=backing,
@@ -76,7 +77,10 @@ def compare(rows):
         # The IWP1 row turn compares to the preceding same-page train.
         # The IWK1 tail instead compares to the equal leading population.
         prior_plan = plan - 1
-        if row["order"] == "trailing":
+        if row["placement"] == "four pages":
+            if row["order"] == "trailing" or row["population"] == 512:
+                prior_plan = LONG_POPULATIONS.index(508)
+        elif row["order"] == "trailing":
             prior_plan = KNEE_POPULATIONS.index(row["population"])
         peer, prior = costs.get((visit, phase, prior_plan), (None, (0, 0) if not plan else None))
         yield dict(visit=visit, phase=phase, population=row["population"], placement=row["placement"],

@@ -3,6 +3,8 @@
 
 #define IWP_CODE        0x801a6000
 #define IWP_LINES       16
+#define IWL_LINES      512
+#define IWL_PATCHES      6
 #define IWP_ORIGIN      0
 #define IWP_PHASE       4
 #define IWP_READ        8
