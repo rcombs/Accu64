@@ -6389,6 +6389,72 @@ and `a5e5787f4439016abe3723c230b7cabdfe0aaa0efc9f957b4984c8ced740e0a0`.
 The ROMs, paired and absolute captures, and component receipts are in
 `Accu64Validation/runs/18860630b1a9798c12852b34a789e14e96e41b34928069336cc67e2fc5c35abb/`.
 
+## PDF1 posted-pair distance to the first fetch
+
+[PDF1 (#2519) arguments 8 and 9](../cpu.md#posted-pair-distance-to-the-first-fetch)
+move the same two adjacent uncached stores before a fixed jump to
+`0x801a0418`. The warmed instruction window uses NOPs at the
+corresponding PCs in each control. The first Count read is at
+`0x801a0418`, the cached stack store is at `0x801a041c`, and the
+follower and closing Count observations retain their original PCs.
+The shared DPC sampler provides the six-phase origin. The copied
+worker independently brackets the rising RI BANK edge after
+warming, checks the phase at the timed opening, and captures the
+closing triplet and tags. Each six-arm group must have overlapping
+BANK-relative opening brackets.
+
+Two independent direct NTSC Expansion Pak cold boots passed all
+1,656 visits each, with reciprocal starting orders and identical
+phase-indexed entry and whole-path timing. Both cover realized
+opening brackets of +416…+453 and +1,056…+1,093 Count from the
+RI BANK edge. All 552 posted-versus-NOP comparisons per boot
+have matched openings. In a separate warm USB session the
+780-visit Default row passed in 169.078 ms from dispatch to test
+end. PDF1 profile 1 and holdouts PWI1 (#2466), DSC1 (#2452) and
+PPH1 (#2530) also passed.
+
+For a stack hit and warm destination, two posts add the same
+whole-path CPU-clock increment in both cold-entry cases at each
+matched phase. The fully warm pair remains at 75 clocks at every
+sampled spacing.
+
+| Hot instructions after the second SW | Added CPU clocks with a cold entry |
+| ---: | ---: |
+| 2 | 25–27 |
+| 3 | 24–26 |
+| 5 | 22–24 |
+| 9 | 18–20 |
+| 13 | 15 |
+| 17 | 10–12 |
+| 21 | 6–8 |
+| 25 | 3 |
+| 33 | 0 |
+| 66 | 0 |
+
+With a warm follower, the first Count stamp already shows the
+spacing effect within Count's two-clock resolution. A cold
+follower adds 43 clocks to the exact whole-path measurement.
+That extra delay is already visible at the first stamp, which
+can reflect follower activity. The observations measure elapsed
+CPU time and leave individual memory grants unresolved.
+
+With dirty stack allocation and a cold destination, the first
+stamp matches the corresponding stack-hit arm at spacings 2, 5
+and 66. For the warm entry and follower, posts add 24 and 21
+clocks later in the path at spacings 2 and 5. The added cost is
+zero at spacing 66. The ROM grades the first stamp with the
+phase-specific Count projection, the exact opening-to-destination
+span, and the delay-slot-to-destination Count difference.
+
+The addressed request SHA-256 is
+`e8e52bc20f81fdc5389bf368d2a6291812fee0115dff17bfccafc1aed6dca0f7`.
+The profile 8 and 9 ROMs use the same code with different
+mailbox selectors. Their SHA-256 hashes are
+`3d5e49c48650b907f644114970aef415e2415629c5ab25c1d635b88f173b0a3e`
+and `3ed02a3ff9901570f3b3a4ce7e235c7d26c39021f8ded4366eb360c84f71dbe1`.
+The boot receipts, ROMs and raw packets are in
+`Accu64Validation/runs/pdf1-first-fetch-distance-0b1d4731/`.
+
 ## UCP1 two uncached setup reads
 
 [UCP1 (#2520)](../cpu.md#two-uncached-setup-reads-before-one-cached-load)
