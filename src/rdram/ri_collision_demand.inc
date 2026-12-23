@@ -1,8 +1,12 @@
 /* The demand takes the place of the RCS1 shot. No RI or VI access sits
    between the late row prime and the dependent use of the demand word. */
-enum { RCD_SAME_PAGE = 4, RCD_OTHER_PAGE, RCD_MAGIC = 0x52434431 /* RCD1 */ };
+enum { RCD_SAME_PAGE = 4, RCD_OTHER_PAGE, RCD_BRANCH_SAME_PAGE, RCD_BRANCH_OTHER_PAGE,
+       RCD_MAGIC = 0x52434431 /* RCD1 */ };
 enum { RCD_WORD, RCD_LINE, RCD_HIT, RCD_KINDS };
 enum { RCD_BAD_TIMING = 32 };
+enum { RCD_BRANCH_LOAD = 1, RCD_SLOT_LOAD = 2, RCD_BEQ = 4, RCD_BRANCH_CASES = 8,
+       RCD_BRANCH_PHASES = 6, RCD_QUIET_OFFSET = -144, RCD_BRANCH_TEMPLATE_WORDS = 3,
+       RCD_BRANCH_VISITS = 2 * RCD_BRANCH_PHASES * 2 * RCD_KINDS * RCD_BRANCH_CASES };
 #define RCD_PRIME_WORD UINT32_C(0xeb130c6d)
 
 static const int16_t demand_offsets[] = {
@@ -28,14 +32,24 @@ struct demand_visit {
     uint32_t clocks, errors;
 };
 
+struct branch_visit {
+    struct demand_visit demand;
+    uint32_t slot_value, variant;
+};
+
 struct demand_packet {
     uint32_t magic, version, profile, expected, count, errors, duration, ri, ri_after, select;
     uint32_t code, load_pc, origin, control, h_start, v_start, h_sync, v_sync, leap;
-    struct demand_visit rows[RCD_VISITS];
+    union {
+        struct demand_visit rows[RCD_VISITS];
+        struct branch_visit branches[RCD_BRANCH_VISITS];
+    };
 };
 
 extern const uint32_t rcd_sampler[], rcd_load[];
+extern const uint32_t rdb_sampler[], rdb_load[], rdb_branch[], rdb_branches[], rdb_slots[];
 _Static_assert(sizeof(struct demand_trace) == 192 && sizeof(struct demand_visit) == 208 &&
+               sizeof(struct branch_visit) == 216 && offsetof(struct branch_visit, slot_value) == RCD_SLOT_VALUE &&
                offsetof(struct demand_trace, post) == RCD_POST &&
                offsetof(struct demand_trace, confirm) == RCD_CONFIRM &&
                offsetof(struct demand_trace, stamp) == RCD_STAMP &&
@@ -117,19 +131,24 @@ static unsigned grade_demand(volatile struct demand_visit *v, uint32_t ri)
     return errors;
 }
 
+static void prepare_demand(volatile struct demand_trace *s, uint32_t origin, unsigned kind,
+                           unsigned bank, int offset, unsigned phase, uint32_t prime)
+{
+    s->kind = kind;
+    s->port = kind == RCD_WORD ? RCS_DATA | 0x20000000 : RCS_DATA;
+    s->prime_port = prime;
+    s->origin = origin;
+    s->phase = phase;
+    s->bank = bank * BANK;
+    s->offset = offset;
+}
+
 static void run_demand(volatile struct demand_packet *p, unsigned kind, unsigned bank, int offset,
                        unsigned phase, uint32_t prime)
 {
     volatile struct demand_visit *const v = &p->rows[p->count++];
-    volatile struct demand_trace *const s = &v->trace;
-    s->kind = kind;
-    s->port = kind == RCD_WORD ? RCS_DATA | 0x20000000 : RCS_DATA;
-    s->prime_port = prime;
-    s->origin = p->origin;
-    s->phase = phase;
-    s->bank = bank * BANK;
-    s->offset = offset;
-    ((void (*)(volatile struct demand_trace *, void *))CODE)(s, CODE);
+    prepare_demand(&v->trace, p->origin, kind, bank, offset, phase, prime);
+    ((void (*)(volatile struct demand_trace *, void *))CODE)(&v->trace, CODE);
     v->errors = grade_demand(v, p->ri);
     p->errors |= v->errors;
 }
@@ -139,6 +158,8 @@ static int demand_issue(const volatile struct demand_trace *s)
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
     return 2 * (int32_t)(s->stamp[2] - s->edge) + (int)half + 1;
 }
+
+#include "ri_collision_branch.inc"
 
 static void score_demand_timing(struct accu_result *result, volatile struct demand_packet *p)
 {
@@ -188,17 +209,23 @@ static void ri_collision_demand(struct accu_result *result, unsigned profile)
     accu_on_cleanup(accu_probe_restore_video);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t start = TICKS_READ();
-    const uint32_t prime = profile == RCD_SAME_PAGE ? RCD_SAME_PRIME : RCD_OTHER_PRIME;
-    accu_probe_clear_buffers(PACKET, sizeof(struct demand_packet));
+    const bool branches = profile >= RCD_BRANCH_SAME_PAGE;
+    const uint32_t prime = profile == RCD_SAME_PAGE || profile == RCD_BRANCH_SAME_PAGE ?
+                           RCD_SAME_PRIME : RCD_OTHER_PRIME;
+    const size_t stride = branches ? sizeof(struct branch_visit) : sizeof(struct demand_visit);
+    const unsigned visits = branches ? RCD_BRANCH_VISITS : RCD_VISITS;
+    const uint32_t *const sampler = branches ? rdb_sampler : rcd_sampler;
+    const uint32_t *const load = branches ? rdb_load : rcd_load;
+    accu_probe_clear_buffers(PACKET, offsetof(struct demand_packet, rows) + visits * stride);
     volatile struct demand_packet *const p = UncachedAddr(PACKET);
     p->magic = RCD_MAGIC;
-    p->version = 1;
+    p->version = branches ? 2 : 1;
     p->profile = profile;
-    p->expected = RCD_VISITS;
+    p->expected = visits;
     p->ri = refresh_read(RI_REFRESH);
     p->select = refresh_read(RI_SELECT);
     p->code = (uintptr_t)CODE;
-    p->load_pc = p->code + 4 * (rcd_load - rcd_sampler);
+    p->load_pc = p->code + 4 * (load - sampler);
     uint32_t origin;
     if (!(p->ri & ENABLE) || !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
         p->errors |= BAD_SETUP;
@@ -222,16 +249,19 @@ static void ri_collision_demand(struct accu_result *result, unsigned profile)
     data_cache_hit_writeback_invalidate(CachedAddr((void *)prime), 16);
     refresh_write(RCS_DATA | 0x20000000, DATA_WORD);
     refresh_write(prime, RCD_PRIME_WORD);
-    accu_install_code(CODE, rcd_sampler, RCD_BYTES);
-    for (unsigned pass = 0; pass < 2; ++pass)
-        for (unsigned i = 0; i < ARRAY_COUNT(demand_offsets); ++i) {
-            const unsigned slot = pass ? ARRAY_COUNT(demand_offsets) - 1 - i : i;
-            for (unsigned polarity = 0; polarity < 2; ++polarity)
-                for (unsigned j = 0; j < RCD_KINDS; ++j) {
-                    const unsigned kind = pass ^ (slot & 1) ? RCD_KINDS - 1 - j : j;
-                    run_demand(p, kind, polarity ^ pass, demand_offsets[slot], 3 * pass, prime);
-                }
-        }
+    accu_install_code(CODE, sampler, RCD_BYTES);
+    if (branches)
+        run_branch_matrix(p, prime);
+    else
+        for (unsigned pass = 0; pass < 2; ++pass)
+            for (unsigned i = 0; i < ARRAY_COUNT(demand_offsets); ++i) {
+                const unsigned slot = pass ? ARRAY_COUNT(demand_offsets) - 1 - i : i;
+                for (unsigned polarity = 0; polarity < 2; ++polarity)
+                    for (unsigned j = 0; j < RCD_KINDS; ++j) {
+                        const unsigned kind = pass ^ (slot & 1) ? RCD_KINDS - 1 - j : j;
+                        run_demand(p, kind, polarity ^ pass, demand_offsets[slot], 3 * pass, prime);
+                    }
+            }
     if (refresh_read(RCS_DATA | 0x20000000) != DATA_WORD || refresh_read(prime) != RCD_PRIME_WORD)
         p->errors |= BAD_VALUE;
 
@@ -242,7 +272,11 @@ done:
             p->select != refresh_read(RI_SELECT) || accu_refresh_devices_busy())
         p->errors |= BAD_SETUP;
     accu_exact(result, p->errors, 0);
-    if (!p->errors)
-        score_demand_timing(result, p);
-    accu_probe_capture(ID, (const void *)p, offsetof(struct demand_packet, rows) + p->count * sizeof(struct demand_visit));
+    if (!p->errors) {
+        if (branches)
+            score_branch_matrix(result, p);
+        else
+            score_demand_timing(result, p);
+    }
+    accu_probe_capture(ID, (const void *)p, offsetof(struct demand_packet, rows) + p->count * stride);
 }

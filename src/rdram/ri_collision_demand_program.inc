@@ -1,6 +1,7 @@
+    .macro rcd_body sampler,load,with_slots
     .balign 32
-    .globl rcd_sampler, rcd_load
-rcd_sampler:
+    .globl \sampler, \load
+\sampler:
     addiu   $sp,$sp,-96
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -45,21 +46,21 @@ rcd_sampler:
     sync
     mfc0    $k0,$9
     lw      $k1,0($s1)
-.Lrcd_align:
-    bal     .Lrcd_edge
+.Lrcd_align\@:
+    bal     .Lrcd_edge\@
      nop
     lui     $t7,1
     and     $t7,$t1,$t7
-    bne     $t7,$s3,.Lrcd_align
+    bne     $t7,$s3,.Lrcd_align\@
      nop
     record  RCD_PRE
-    bal     .Lrcd_edge
+    bal     .Lrcd_edge\@
      nop
     record  RCD_PRE+12
-    bal     .Lrcd_edge
+    bal     .Lrcd_edge\@
      nop
     record  RCD_PRE+24
-    bal     .Lrcd_edge
+    bal     .Lrcd_edge\@
      nop
     record  RCD_PRE+36
 
@@ -83,13 +84,13 @@ rcd_sampler:
     mfc0    $s5,$9
     bal     3f
      nop
-3:  addiu   $t9,$ra,.Lrcd_pad-3b+20
+3:  addiu   $t9,$ra,.Lrcd_pad\@-3b+20
     accu_count_phase_jump $a0
-.Lrcd_pad:
+.Lrcd_pad\@:
     .space 20,0
-    b       .Lrcd_aligned
+    b       .Lrcd_aligned\@
      nop
-.Lrcd_aligned:
+.Lrcd_aligned\@:
     mfc0    $t0,$9
     nop
     nop
@@ -102,12 +103,12 @@ rcd_sampler:
     addiu   $s4,$s4,-7
     nop
     nop
-.Lrcd_wait:
+.Lrcd_wait\@:
     mfc0    $t8,$9
     nop
     nop
     subu    $t8,$t8,$s4
-    bltz    $t8,.Lrcd_wait
+    bltz    $t8,.Lrcd_wait\@
      nop
 
     /* Same issue PC, dependency and timestamp schedule for all three
@@ -119,13 +120,28 @@ rcd_sampler:
     nop
     nop
     nop
+    .if \with_slots
+    /* Give an early consumer a distinct stale value. The independent
+       source is the third argument, kept in $a2 through the window. */
+    move    $t3,$zero
+    .else
     nop
+    .endif
     mfc0    $t2,$9
-rcd_load:
+\load:
     lw      $t3,0($s2)
-    bnez    $t3,.Lrcd_close
+    .if \with_slots
+    .globl rdb_branch
+rdb_branch:
+    bne     $t3,$zero,.Lrcd_close\@
+     or     $a0,$t3,$zero
+    /* A surprisingly untaken branch invalidates the slot witness. */
+    move    $a0,$zero
+    .else
+    bnez    $t3,.Lrcd_close\@
      or     $t3,$t3,$zero
-.Lrcd_close:
+    .endif
+.Lrcd_close\@:
     mfc0    $t4,$9
     nop
     nop
@@ -148,6 +164,9 @@ rcd_load:
     sw      $t5,RCD_STAMP+16($s0)
     sw      $t6,RCD_STAMP+20($s0)
     sw      $t3,RCD_VALUE($s0)
+    .if \with_slots
+    sw      $a0,RCD_SLOT_VALUE($s0)
+    .endif
     sw      $s3,RCD_PRIME($s0)
     sw      $a1,RCD_PRIME+4($s0)
     sw      $s5,RCD_PRIME+8($s0)
@@ -166,18 +185,18 @@ rcd_load:
 
     move    $k0,$a2
     move    $k1,$a3
-    bal     .Lrcd_edge
+    bal     .Lrcd_edge\@
      nop
     record  RCD_POST
-    bal     .Lrcd_edge
+    bal     .Lrcd_edge\@
      nop
     record  RCD_POST+12
-    bal     .Lrcd_edge
+    bal     .Lrcd_edge\@
      nop
     record  RCD_POST+24
     li      $t0,1
     sw      $t0,RCD_STAGE($s0)
-.Lrcd_return:
+.Lrcd_return\@:
     lw      $t0,72($sp)
     lw      $t1,76($sp)
     mtc0    $t0,$28
@@ -194,5 +213,28 @@ rcd_load:
     jr      $ra
      addiu  $sp,$sp,96
 
-    rcs_edge .Lrcd_edge,.Lrcd_return
-    .org rcd_sampler+RCD_BYTES
+    rcs_edge .Lrcd_edge\@,.Lrcd_return\@
+    .org \sampler+RCD_BYTES
+    .endm
+
+    rcd_body rcd_sampler,rcd_load,0
+    rcd_body rdb_sampler,rdb_load,1
+
+    .macro rdb_branch_word op,left,right
+    \op    \left,\right,1f
+     nop
+    nop
+1:
+    .endm
+
+    .globl rdb_branches, rdb_slots
+rdb_branches:
+    /* The branch skips its delay slot and one fall-through instruction
+       to the closing triplet. Install only the first instruction. */
+    rdb_branch_word bne,$a2,$zero
+    rdb_branch_word bne,$t3,$zero
+    rdb_branch_word beq,$a2,$a2
+    rdb_branch_word beq,$t3,$a2
+rdb_slots:
+    or      $a0,$a2,$zero
+    or      $a0,$t3,$zero

@@ -50,5 +50,6 @@
 #define RCD_OFFSET 180
 #define RCD_KIND 184
 #define RCD_PRIME_PORT 188
+#define RCD_SLOT_VALUE 208
 
 #endif

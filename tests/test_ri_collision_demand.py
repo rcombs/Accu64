@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from check_ri_collision_demand import contrasts
+from check_ri_collision_demand import branch_contrasts, contrasts
 
 
 def sample(index, kind, offset, opening, clocks, confirmations=(True, True)):
@@ -35,3 +35,18 @@ class BankAdmissionContrasts(unittest.TestCase):
                 sample(3, "uncached-word", 144, [260, 300], 37),
                 sample(4, "clean-refill", 144, [260, 300], 39)]
         self.assertEqual([(p["word"], p["refill"]) for p in contrasts(rows)], [(3, 4)])
+
+    def test_branch_quartets_keep_opcodes_and_reciprocal_visits_separate(self):
+        rows = []
+        for visit, opcode in ((0, "BNE"), (1, "BNE"), (0, "BEQ")):
+            for variant in (3, 2, 1, 0):
+                if opcode == "BEQ" and variant == 2:
+                    continue
+                row = sample(len(rows), "clean-refill", -144, [-320, -250], 38 + (variant & 1))
+                rows.append(dict(row, visit=visit, branch=opcode, variant=variant))
+        matched = branch_contrasts(rows)
+        self.assertEqual([(group["visit"], group["branch"]) for group in matched], [(0, "BNE"), (1, "BNE")])
+        for group in matched:
+            self.assertEqual(group["clocks"], [38, 39, 38, 39])
+            self.assertEqual((group["branch_alone"], group["branch_with_slot"]), (1, 1))
+            self.assertEqual((group["slot_alone"], group["slot_with_branch"]), (0, 0))

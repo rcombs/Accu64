@@ -175,7 +175,7 @@ static void ri_collision(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
-    if (profile == RCD_SAME_PAGE || profile == RCD_OTHER_PAGE) {
+    if (profile >= RCD_SAME_PAGE && profile <= RCD_BRANCH_OTHER_PAGE) {
         ri_collision_demand(result, profile);
         return;
     }
@@ -248,6 +248,8 @@ static const struct accu_parameter_range ranges[] = {
     {3, 3, 1, "Six CPU phases near the collision"},
     {RCD_SAME_PAGE, RCD_SAME_PAGE, 1, "Cached and uncached BANK sweep with a same-page prime"},
     {RCD_OTHER_PAGE, RCD_OTHER_PAGE, 1, "Cached and uncached BANK sweep with a displaced-page prime"},
+    {RCD_BRANCH_SAME_PAGE, RCD_BRANCH_SAME_PAGE, 1, "Quiet branch and delay-slot dependencies with a same-page prime"},
+    {RCD_BRANCH_OTHER_PAGE, RCD_BRANCH_OTHER_PAGE, 1, "Quiet branch and delay-slot dependencies with a displaced-page prime"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};
