@@ -240,6 +240,22 @@ reservation through ERET in normal kernel mode. It writes back and
 invalidates D-cache and leaves only its warmed tail valid in I-cache.
 It clears CP0 TagLo after the final cache operation.
 
+### Choose test-entry flags
+
+Use the ordinary guarded entry when the fixture can establish its own
+starting state from the runner baseline. Set a descriptor flag for
+each additional entry condition the fixture needs.
+
+| Fixture needs | Flag | Runner behavior |
+| --- | --- | --- |
+| SDK Joybus drained even when selected individually | `ACCU_TEST_QUIET` | Drains the queue before the test. The four preparation flags below also request that drain. |
+| A specific refresh row group as well as a BANK edge | `ACCU_TEST_REFRESH_GROUP_ENTRY` | Acquires REF_ROW group 4 before priming the baseline rows. |
+| An empty VI field to clear inherited scanout activity | `ACCU_TEST_QUIET_FIELD_ENTRY` | Crosses an empty field, stops scanout, then restores the programmed VI registers before calling the test. |
+| Idle AI when the prior path may leave a busy zero-length descriptor | `ACCU_TEST_IDLE_AI_ENTRY` | Retires that descriptor and verifies idle status while preserving a pending AI interrupt. |
+| A physical CPU/RCP phase reference | `ACCU_TEST_RCP_PHASE_ENTRY` | Aligns the call to the DPC reference and makes the origin available to the [fixture's own gate](#select-a-physical-phase-reference). |
+| Inherited RDP state, such as boot TMEM | `ACCU_TEST_PRESERVE_RDP_ENTRY` | Bypasses the runner's FullSync preparation. Choose this for observations that require the inherited state. RCP phase entry expects the settled RDP prelude. |
+| A clear PI interrupt latch before the fixture starts its own work | `ACCU_TEST_CLEAR_PI` | Acknowledges the idle PI interrupt. |
+
 The runner acknowledges a pending PI interrupt after a USB operation
 only when PI was idle and both PI and MI reported a clear interrupt
 before that operation. A fixture can still request the existing idle PI
