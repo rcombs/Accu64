@@ -390,11 +390,14 @@ static void y_carry(struct accu_result *r)
 #include "vi_contended_line.inc"
 #include "vi_late_neighbor.inc"
 #include "vi_bandwidth.inc"
+#include "vi_fetch_train.inc"
 
 static const struct accu_parameter_range aa_rows_ranges[] = {
     {VLC_SCOPE, VLC_SCOPE, 1, "Observe VI line buffers under matched CPU pressure"},
     {VLN_SCOPE, VLN_SCOPE, 1, "Sweep the final AA neighbor across the horizontal end"},
     {VBC_SCOPE, VBC_REVERSE, 1, "Trace the VI bandwidth crossover, forward or reverse"},
+    {VFT_FORWARD, VFT_FORWARD, 1, "VI fetch train across a translated scanline"},
+    {VFT_REVERSE, VFT_REVERSE, 1, "VI fetch train across a translated scanline, reverse order"},
 };
 static const struct accu_parameters aa_rows_parameters = {
     .ranges = aa_rows_ranges, .range_count = sizeof aa_rows_ranges / sizeof *aa_rows_ranges,
@@ -416,6 +419,10 @@ static void aa_rows(struct accu_result *r)
     }
     if (profile == VBC_SCOPE || profile == VBC_REVERSE) {
         vbc_test(r, profile);
+        return;
+    }
+    if (profile == VFT_FORWARD || profile == VFT_REVERSE) {
+        vft_test(r, profile);
         return;
     }
     static const struct scanout plan[] = {

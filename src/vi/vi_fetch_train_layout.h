@@ -1,0 +1,13 @@
+#ifndef ACCU_VI_FETCH_TRAIN_LAYOUT_H
+#define ACCU_VI_FETCH_TRAIN_LAYOUT_H
+
+#define VFT_CODE_BYTES 0x400
+#define VFT_CLOCK_BYTES 0x800
+#define VFT_SAMPLES 320
+#define VFT_OPEN 72
+#define VFT_FOLD 80
+#define VFT_BEAM 84
+#define VFT_LAST_VALUE 88
+#define VFT_STAMPS 96
+
+#endif
