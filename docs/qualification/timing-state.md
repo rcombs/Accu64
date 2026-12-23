@@ -1157,6 +1157,46 @@ Its installed CTR1 worker matches the exact-main ROM byte for byte.
 The addressed handoff SHA-256 is
 `68cac53d3307528796694b3f268ae9c04b092c92b36a8bce144ef523dc060114`.
 
+## VSI1 stopped VI interrupt latch
+
+[VSI1](../cpu.md#stopped-vi-interrupt-latch) and
+[SWR1](../rsp.md#swr1-length-retirement-before-local-sp-dma-publication)
+were scoped on an original NTSC N64 with Expansion Pak, SummerCart64
+direct boot, and the identified-read controller receiver. The ROMs,
+raw packets, USB receipts and native replay identities are retained
+under `Accu64Validation/runs/stopped-vi-no-phantom-interrupt-12502d1f/`.
+
+Both VSI1 cold orders complete all four visits. The quiet arms leave
+raw MI at zero and Cause.IP2 clear at the opening, middle, end and
+post-ACK observations. The quiet holds last 2,742,348–2,742,371
+Count. The live arm observes MI `[0, 8, 8, 0]` with the same
+asserted and cleared states on Cause.IP2. Each packet retains the
+62-to-64 opening beam bracket and the live arm's 192-to-194 bracket.
+Refresh remains enabled with the same programmed settings.
+
+Both SWR1 cold orders complete all 936 visits with idle raw MI zero
+and raw MI/ACK `(1, 0)` in every visit. The archived version-2 cold
+profiles and cold Default likewise use CONTROL zero, V_SYNC 525 and
+V_INTR 1023 and return `(1, 0)` in every visit.
+
+On the unselected ROM, targeted USB Default #2845 and parameter 1
+pass in 304.144 and 282.588 ms from dispatch to the test-end marker.
+Both #2844 Default runs in that boot give timing matches across all
+156 visits. The SWB1 #2494 parameter-1 and VCS1 #1585 Default
+controls also give timing matches.
+
+The archived Mupen64Plus `mmix` build on the new forward VSI1 ROM
+raises MI.VI and Cause.IP2 during the V_SYNC-zero hold. Both stay
+asserted through the end of the hold and clear after acknowledgement.
+The V_SYNC-525 quiet arms and the live comparator control pass.
+On the new forward SWR1 ROM, this build returns `(1, 0)` in all
+936 visits and fails four split observations with `SWR_BAD_ORDER`.
+The older `mmix-RF` capture from the handoff returned `(9, 8)`
+in all 936 visits while the version-2 ROM passed.
+
+The addressed handoff SHA-256 is
+`854d6faf96910a94f65f585c589f022bdf7fe606b51ce91e6176b0cdf529af29`.
+
 ## RRE1 RI read service and BANK edge cadence
 
 [RRE1](../cpu.md#ri-register-read-cost-versus-bank-edge-intervals) passes
