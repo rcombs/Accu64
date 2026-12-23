@@ -2980,6 +2980,46 @@ python3 -B tools/scope_mailbox.py extract mailbox.bin iwr1.bin --rom iwr1.z64
 python3 -B tools/check_dcache_index_page.py --check iwr1.bin
 ```
 
+#### Interrupted indexed writeback bursts
+
+Select **Interrupted indexed writeback bursts** under #33 or run
+`RUN 33 00000005` followed by `RAW 33`. IWB1 walks 20 indices at a
+16-byte stride with IWP1's four-instruction CACHE loop and dependent
+ordered load. The whole-clean, whole-invalid and continuous dirty
+controls share the exact issue and ordered-read PCs. The split trains
+use 2+2, 4+4 or 8+8 dirty lines with gaps of 1, 2 or 4 indices. Only
+the gap changes between a clean and invalid pair. Idle visits use the
+same invalid indices without dirty lines, so the direct invalid-index
+cost can be subtracted from the observed mixed contrast.
+
+The first dirty group is always at physical base `0x1ba680`. The
+second group uses the corresponding index at `0x1ba680`, `0x1be680` or
+`0x23a680`. This changes the physical tag, preserving the cache index
+and offset within the 2 KiB page. The first two addresses share a
+1 MiB region. The third is in a separate region. The scope records
+these placements without inferring a controller bank map. A KSEG1 read
+at `0x1ba040` primes the same page immediately before the phase gate.
+The ordered suffix reads `0x1bb040`.
+
+VI stops after a field with an empty vertical window. A guarded DPC
+reference sets six Count openings. At each visit RI refresh is paused
+using the existing rising-edge window. Three Count triplets recover
+the issue and ordered-suffix clocks independently. The packet retains
+all 816 visits in reciprocal order, including the watched tags, backing
+hashes, programmed and realized opening phase, and the RI edge bracket.
+The exact guards verify the dirty words and all untouched words at all
+three aliases. The ROM scores both clocks for the continuous controls and
+clean gaps, plus the issue contrasts for idle invalid gaps and 2+2 dirty
+bursts with invalid gaps. Ordered reads after invalid gaps and issue after
+larger invalid-gap bursts remain observations at these opening phases.
+[VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Index Writeback Invalidate](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 iwb1.z64 33 5
+python3 -B tools/check_dcache_index_burst.py mailbox.bin --check --json iwb1.json
+```
+
 #### Direct-boot refresh window and visible refill edge
 
 `RUN 1456` and the controller’s ordinary rerun retain the IRF1
