@@ -3003,7 +3003,10 @@ The ordered suffix reads `0x1bb040`.
 
 VI stops after a field with an empty vertical window. A guarded DPC
 reference sets six Count openings. At each visit RI refresh is paused
-using the existing rising-edge window. Three Count triplets recover
+using the existing rising-edge window. After warming, the sampler waits
+until 5,120 Count after the upper edge bracket before issuing the fixed
+primer and running the CPU/RCP phase gate. The recorded opening checks
+that preparation completed in the gated window. Three Count triplets recover
 the issue and ordered-suffix clocks independently. The packet retains
 all 816 visits in reciprocal order, including the watched tags, backing
 hashes, programmed and realized opening phase, and the RI edge bracket.
@@ -3018,6 +3021,45 @@ larger invalid-gap bursts remain observations at these opening phases.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 iwb1.z64 33 5
 python3 -B tools/check_dcache_index_burst.py mailbox.bin --check --json iwb1.json
+```
+
+#### Indexed writeback at a closed-H video line
+
+Select **Indexed writeback at a closed-H video line** under #33 or use
+`RUN 33 00000006` and `RAW 33`. IVW1 runs ten 16-byte indices at IWP1's
+fixed CACHE PC. Ten dirty lines, four dirty lines followed by six clean
+lines, and an all-clean train share the issue loop and dependent ordered
+read. All use the same physical page and uncached primer. The ROM checks
+the settled backing words, the invalidated train, and both cached guards.
+[VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Index Writeback Invalidate](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+Progressive NTSC 320-wide RGBA16 runs with H_START closed and automatic
+RI refresh enabled. The passing and empty V windows place the target
+well away from a vertical boundary. Each visit uses the same target
+line in a new field. With CPU interrupts masked, VI compare latches at
+CURRENT 190 and 194 bracket CURRENT 192. A register-only Cause poll
+timestamps each compare. The worker reads VI_CURRENT to verify the
+line and records bracketing RI_REFRESH reads outside the timed spans.
+The launch bracket interpolates the two neighboring compares and
+includes Count rounding. It is separate from the retained post-body
+VI_CURRENT and sampled BANK polarities.
+
+The quiet DPC reference selects six physical CPU/RCP opening phases.
+The reciprocal sweep includes starts before the edge, starts crossing
+the first dirty grants, and settled starts after the edge. Count triplets
+retain CPU clocks for issue and the ordered suffix separately. The ROM
+scores their quiet baselines, the combined edge curves, and the signed
+ten-line vertical contrasts at overlapping openings and equal leading
+BANK polarity. At the rising blank-window clean cut, the ordered read
+can precede the line edge. Its checked bracket selects which outcomes
+are admissible there. The decoder also pairs the reciprocal orders for the
+four-line comparisons. It retains the intersection of the four opening
+brackets and the two sampled BANK polarities from each observation.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ivw1.z64 33 6
+python3 -B tools/check_dcache_index_vertical.py mailbox.bin --check --json ivw1.json
 ```
 
 #### Direct-boot refresh window and visible refill edge
