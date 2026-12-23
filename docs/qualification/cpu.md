@@ -7007,3 +7007,62 @@ reference emulator identities are archived under
 `Accu64Validation/runs/cp0-indexed-map-refill-timing-750b2949/`.
 The addressed request SHA-256 is
 `f93598334d4e4440ff815f87f410592a454b9b135d74a5cdd930d8a1f5ca384a`.
+
+## RLT1 resident loads before branches and transfers
+
+[RLT1 #2848](../cpu.md#resident-loads-before-branches-and-register-transfers)
+uses the original NTSC N64 with Expansion Pak, SummerCart64 direct
+boot and the identified-read controller receiver. Its fixed consumer
+is at `0x801a6288` and the common closing triplet starts at
+`0x801a62a0`. The shared Count gate uses the guarded DPC origin.
+The opening triplet checks the actual phase, and the opening and
+closing triplets resolve whole CPU clocks. Each arm runs at the
+three CPU/RCP residues with both Count halves.
+
+| Consumer | No load | Independent load, either gap | Dependent load, adjacent | Dependent load, one intervening NOP |
+|---|---:|---:|---:|---:|
+| BEQZ and BNEZ, each outcome | 7 | 7 | 8 | 7 |
+| ADDU | 7 | 7 | 8 | 7 |
+| MTHI or MTLO | 7 | 7 | 8 | 7 |
+| MTC0 TagLo | 8 | 8 | 9 | 8 |
+| MFHI, LD after LW, or LW after LD | 7 | 7 | — | — |
+
+All values are CPU clocks across the full bracket. The branch
+opcode and outcome leave the adjacent interlock at one clock.
+The independent branch and transfer can occupy the load delay
+slot at the no-load rate, including the independent second
+load at another warm address. The TagLo write has one extra
+clock in its no-load control, and an adjacent dependency adds
+one further clock. The packet verifies the path markers, the
+64-bit readbacks, the warm instruction and data tags, and
+restoration of HI, LO and both tag staging registers.
+
+Both scored cold orders pass all 294 visits on independent
+boots. The revised fixture seeds the load destination with a
+distinct value for independent branches and retains the same
+clock results as the calibration. On the unselected ROM,
+the warm Default, reverse and Default repeat pass all visits in
+52.107, 99.389 and 49.543 ms from USB dispatch through test end.
+The #2444 RLJ1 and #2437 LCR1 controls pass, including the
+expected-exception timing result for LCR1.
+
+The pinned ares and Mupen64Plus builds each complete 294
+visits on the exact forward ROM, pass all fixture witnesses, and
+disagree with 78 timing rows. For BEQZ, BNEZ, MTHI and MTLO,
+ares adds a clock in the adjacent independent arms and Mupen64Plus
+omits the adjacent dependent clock. These differences hold at
+all six phases and for both conditional outcomes. Both engines
+match the dependent ADDU control.
+
+Ares also adds one clock in the adjacent LW-to-MFHI arm. Both
+engines add one clock in the adjacent independent load pairs.
+The no-load MTC0 TagLo case takes seven clocks in both engines
+against eight on hardware. With an adjacent dependent load it
+takes eight in ares and seven in Mupen64Plus against nine on
+hardware.
+
+The scored ROMs, original packets and reference emulator receipts
+are retained under
+`Accu64Validation/runs/warm-load-branch-transfer-7feea205/`.
+The addressed request SHA-256 is
+`00cef9e03e641f02db280ead64ae7d0fe3f8f9d851782ded96c4becac441b63d`.
