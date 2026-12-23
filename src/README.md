@@ -70,3 +70,6 @@ fixture comments and index regeneration.
 
 The [VI output fixture](../docs/vi-output.md) owns its source-chart, coverage
 witness, filter-profile and capture-window behavior in `vi/vi_output_fixture.c`.
+
+The [LoadTLUT fixture](../docs/rdp-tlut-load.md) in `rdp/rdp_tlut_load.c`
+owns complete TMEM readback and numeric packing references.

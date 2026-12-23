@@ -351,3 +351,8 @@ one/two-cycle blender arithmetic. Every frame word is graded in the ROM.
 charts, hidden-coverage witnesses and VI state/restoration. Explicit capture
 profiles provide settled analog output with visible identity codes for host
 filter comparisons. USB framebuffer screenshots do not pass through the VI.
+
+## LoadTLUT packing and boundaries
+
+[Default rows 2800–2802](rdp-tlut-load.md) check the complete TMEM footprint
+for source/tile size mismatches, nonzero S, overflow and source base offsets.

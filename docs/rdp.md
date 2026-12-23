@@ -11902,3 +11902,8 @@ python3 -B tools/check_rdp_ordered_read_drain.py raw.bin --json drain.json
 [Rows 2650–2673](rdp-alpha-coverage.md) check fractional sample masks, coverage
 write modes, alpha modulation and comparison, and one/two-cycle blender
 muxes and arithmetic against independent numeric references.
+
+## LoadTLUT packing and boundaries
+
+[Rows 2800–2802](rdp-tlut-load.md) score all 4 KiB of TMEM after one-row
+palette loads, including untouched holes, bank splitting and address wrapping.
