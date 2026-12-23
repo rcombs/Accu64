@@ -2224,6 +2224,12 @@ twice-median deviation from the reference midpoint. `DCIDXROW` adds
 the decimal repeat index, elapsed Count, and mismatch counts for
 cached before, backing before, backing after, and refill after.
 
+`DCIDXPH` gives decimal ID, repeat index, Count half bits, and elapsed CPU
+clocks. Bit zero gives the opening half and bit one gives the closing half.
+A value of 4 marks an invalid phase observation and carries a zero clock
+span. The main result for #32 is in CPU clocks. `DCIDX` and `DCIDXROW`
+retain Count units.
+
 Each `DCIDXDEV` gives decimal ID, repetition, and phase (0 before
 and 1 after), then hexadecimal SP_STATUS, DPC_STATUS, DPC_START,
 DPC_END, DPC_CURRENT, DPC_CLOCK, DPC_BUFBUSY, DPC_PIPEBUSY, AI_STATUS,

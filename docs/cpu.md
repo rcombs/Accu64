@@ -2455,11 +2455,17 @@ held DPC_STATUS at `0xa8` with stationary addresses while both
 CLOCK and PIPEBUSY advanced.
 [Standalone holdout timings](qualification/cache-writeback.md#standalone-activity-holdout)
 
-Each row checks four elapsed samples against its refresh-free reference. USB
-retains all four counts, data mismatch totals, both peripheral
-snapshots, and a signed twice-median offset so half ticks survive.
-The failure word uses bits 0–3 for the four data checks, bit 4 for
-peripheral state and bit 5 for DPC cursor movement.
+Each row checks four elapsed samples against its refresh-free reference.
+Adjacent Count reads in the existing padding slots resolve both endpoint
+halves. The clean loop in #32 takes exactly 5,123 CPU clocks. Dirty
+sweeps retain their calibrated Count bounds because their RDRAM
+writeback time can vary at the same launch phase.
+
+USB retains all four counts and resolved clock spans, the data mismatch
+totals, both peripheral snapshots, and a signed twice-median offset in
+Count. The failure word uses bits 0–3 for the four data checks, bit 4 for
+peripheral state, bit 5 for DPC cursor movement and bit 6 for an invalid
+Count phase witness on the clean sweep.
 [Raw report format](results.md#text)
 [Snapshot placement qualification](qualification/cache-writeback.md#fixed-snapshot-placement-landing)
 
