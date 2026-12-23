@@ -21,7 +21,13 @@ REFERENCE = Path(__file__).resolve().parents[1] / "docs/screenshots/vi-replicate
 PATTERNS = ("original-guards", "changed-guards", "primed", "direct")
 
 
-def symbols(path):
+def ycbcr(kr, kb):
+    """RGB to Y', Cb and Cr, omitting common offsets and range scaling."""
+    y = np.array([kr, 1 - kr - kb, kb])
+    return np.array([y, ([0, 0, 1] - y) / (2 - 2 * kb), ([1, 0, 0] - y) / (2 - 2 * kr)])
+
+
+def symbols(path, *, rec601=False):
     with Image.open(path) as im:
         rgb = np.asarray(im.convert("RGB"))
         if im.size == (720, 240):
@@ -30,12 +36,18 @@ def symbols(path):
         elif im.size != (693, 224):
             raise ValueError("Expected an unscaled 720x240 or 693x224 still")
     centers = np.floor(285.2 + (np.arange(64) + 0.5) * 4.435).astype(int)
-    samples = np.array([rgb[25:165, x - 1 : x + 2].mean(axis=(0, 1)) for x in centers])
-    return (samples > [111, 93, 110]) @ [4, 2, 1]
+    samples = np.array([rgb[25:165, x - 1 : x + 2] for x in centers])
+    if rec601:
+        # Estimate how the original 709 decoder would have displayed the
+        # same Y'CbCr. Clipping in the saved RGB image is irreversible.
+        transform = np.linalg.solve(ycbcr(0.2126, 0.0722), ycbcr(0.299, 0.114))
+        samples = np.clip(samples @ transform.T, 0, 255)
+    return (samples.mean(axis=(1, 2)) > [111, 93, 110]) @ [4, 2, 1]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rec601", action="store_true", help="Also compare a 601 input in the old 709 matrix")
     parser.add_argument("packet", type=Path, help="RAW 2703 packet from the same hold")
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
@@ -54,16 +66,16 @@ def main():
     for path in args.images:
         actual = symbols(path)
         changed = np.flatnonzero(reference != actual) + 64
-        print(
-            json.dumps(
-                {
-                    "image": str(path),
-                    "reference": name,
-                    "symbols": "".join(map(str, actual)),
-                    "changed_source_x": changed.tolist(),
-                }
-            )
-        )
+        result = {
+            "image": str(path),
+            "reference": name,
+            "symbols": "".join(map(str, actual)),
+            "changed_source_x": changed.tolist(),
+        }
+        if args.rec601:
+            estimate = symbols(path, rec601=True)
+            result["estimated_709_changed_source_x"] = (np.flatnonzero(reference != estimate) + 64).tolist()
+        print(json.dumps(result))
 
 
 if __name__ == "__main__":
