@@ -177,4 +177,33 @@ accu_sws_more:
     jr      $ra
      addiu  $sp,$sp,80
     .org accu_sws_image+SWS_IMAGE_BYTES
+
+    .balign 32
+    .globl accu_max_train, accu_max_train_end
+accu_max_train:
+    /* a0 state, a1 cached or uncached alias, a2 absolute Count
+       deadline, a3 nonzero for the paced uncached train. Count
+       advances every two CPU clocks (VR4300 manual §6.3.3). */
+    lw      $t3,68($a0)
+    lw      $t4,72($a0)
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$a2
+    bgez    $t0,2f
+     andi   $t0,$t3,63
+    sll     $t0,$t0,2
+    addu    $t0,$t0,$a1
+    lw      $t1,0($t0)
+    xor     $t4,$t4,$t1
+    beqz    $a3,1b
+     addiu  $t3,$t3,1
+    .rept 72
+    nop
+    .endr
+    b       1b
+     nop
+2:  sw      $t3,68($a0)
+    jr      $ra
+     sw     $t4,72($a0)
+    .org accu_max_train+0x180
+accu_max_train_end:
     .set pop
