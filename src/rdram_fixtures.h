@@ -429,6 +429,7 @@ enum {
     ACCU_matched_fetch_offer_code_BYTES = ACCU_MATCHED_FETCH_OFFER_CODE_BYTES,
     ACCU_paced_pixels_OFFSET = 0x34580, ACCU_paced_pixels_BYTES = 0x25800,
     ACCU_paced_commands_OFFSET = 0x59d80, ACCU_paced_commands_BYTES = 0xe8,
+    ACCU_wrapping_prefix_packet_OFFSET = 0x5c000, ACCU_wrapping_prefix_packet_BYTES = 0x1e000,
     ACCU_paced_yield_work_OFFSET = 0x5b290, ACCU_paced_yield_work_BYTES = 0xcf0,
     ACCU_paced_wrap_code_OFFSET = 0x8000, ACCU_paced_wrap_code_BYTES = 0x1000,
     ACCU_paced_wrap_plan_OFFSET = 0x5c680, ACCU_paced_wrap_plan_BYTES = 0x90,

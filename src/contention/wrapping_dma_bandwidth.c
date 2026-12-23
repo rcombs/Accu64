@@ -1,8 +1,10 @@
 #include "cpu/cpu_rsp_timing.h"
 #include "device_overlap.h"
+#include "probe_capture.h"
 #include "rsp/dmem_bandwidth.h"
 #include "rdp/rdp_test.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 #include <stddef.h>
 #include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
@@ -382,8 +384,9 @@ enum {
 };
 #define max_cpu_words ACCU_SCRATCH_ARRAY(max_cpu_words, uint32_t)
 ACCU_SCRATCH_CHECK(max_cpu_words, MAX_READ_WORDS * sizeof(uint32_t), 64);
+enum { MAX_FIRST_TARGET = 4096 };
 static const uint32_t max_targets[] = {
-    4096, 12288, 24576, 49152, 81920, 110592, 139264, 196608, 270336,
+    MAX_FIRST_TARGET, 12288, 24576, 49152, 81920, 110592, 139264, 196608, 270336,
 };
 enum { MAX_POINTS = sizeof max_targets / sizeof *max_targets };
 enum {
@@ -419,27 +422,53 @@ static void max_restore(void)
     restore();
 }
 
-static void max_edge(struct max_edge *e, uint32_t origin)
+static __attribute__((noinline, noclone)) void max_edge(struct max_edge *e, uint32_t origin)
 {
-    e->lo = TICKS_READ() - origin;
-    e->vi = bw_vi[4];
-    e->status = bw_sp[4];
-    e->dram_before = bw_sp[1];
-    e->mem = bw_sp[0];
-    e->rd = bw_sp[2];
-    e->wr = bw_sp[3];
-    e->full = bw_sp[5];
-    e->busy = bw_sp[6];
-    e->dram_after = bw_sp[1];
-    e->status_after = bw_sp[4];
-    e->dpc = dpc[DPC_STATUS];
-    e->current = dpc[DPC_CURRENT];
-    e->mi = *mi_interrupt;
-    e->hi = TICKS_READ() - origin;
+    /* Preserve the original load/store sequence and register allocation.
+       An on-demand cut replaces only instructions at or after its label. */
+    register struct max_edge *row asm("$4") = e;
+    register uint32_t start asm("$5") = origin;
+    asm volatile(
+        ".set push\n.set noreorder\n"
+        ".macro wrp_read name, reg, port, field\n"
+        ".globl wrp_\\name\\()_issue, wrp_\\name\\()_return\n"
+        "wrp_\\name\\()_issue:\n"
+        "lw \\reg,\\port($2)\n"
+        "wrp_\\name\\()_return:\n"
+        "sw \\reg,\\field(%0)\n"
+        ".endm\n"
+        "mfc0 $2,$9\n"
+        "subu $2,$2,%1\n"
+        "sw $2,0(%0)\n"
+        "lui $2,0xa440\n"
+        "wrp_read vi,$2,16,44\n"
+        "lui $2,0xa404\n"
+        "wrp_read status,$3,16,8\n"
+        "wrp_read dram_before,$3,4,28\n"
+        "wrp_read mem,$3,0,24\n"
+        "wrp_read rd,$3,8,36\n"
+        "wrp_read wr,$3,12,40\n"
+        "wrp_read full,$3,20,20\n"
+        "wrp_read busy,$3,24,16\n"
+        "wrp_read dram_after,$3,4,32\n"
+        "wrp_read status_after,$2,16,12\n"
+        "lui $2,0xa410\n"
+        "wrp_read dpc,$3,12,48\n"
+        "wrp_read current,$2,8,52\n"
+        "lui $2,0xa430\n"
+        "wrp_read mi,$2,8,56\n"
+        ".globl wrp_unmodified_return\n"
+        "wrp_unmodified_return:\n"
+        "mfc0 $2,$9\n"
+        "subu $2,$2,%1\n"
+        "sw $2,4(%0)\n"
+        ".purgem wrp_read\n"
+        ".set pop\n" : : "r"(row), "r"(start) : "$2", "$3", "memory");
     e->first = e->last = -1;
 }
 
-static bool max_progress(struct max_edge *e, const struct dmem_bw_geometry *g)
+static inline __attribute__((always_inline)) bool max_progress(struct max_edge *e,
+                                                               const struct dmem_bw_geometry *g)
 {
     if ((e->status & MAX_DMA_FLAGS) != SP_STATUS_DMA_BUSY ||
         (e->status_after & MAX_DMA_FLAGS) != SP_STATUS_DMA_BUSY || e->full || e->busy != 1)
@@ -538,7 +567,8 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
     for (unsigned i = 0; i < points; ++i) {
         struct max_edge *e = &t->points[i];
         uint32_t loads = cpu.loads;
-        max_cpu_until(&cpu, origin, t->release_lo + max_targets[i], read);
+        const uint32_t target = ((const volatile uint32_t *)max_targets)[i];
+        max_cpu_until(&cpu, origin, t->release_lo + target, read);
         max_edge(e, origin);
         e->loads = cpu.loads;
         e->checksum = cpu.checksum;
@@ -940,10 +970,10 @@ enum {
     MATCH_POINTS = 2, MATCH_SOURCES = 2, MATCH_LENGTHS = 2,
     MATCH_CPU_BANK = 1, MATCH_ROW_COUNT = 2, MATCH_SP_SOURCE = 4,
     MATCH_ARMS = MATCH_SOURCES * MATCH_LENGTHS * BANK_CPUS,
-    MATCH_ROW_BYTES = 4096, MATCH_WINDOW = 1 << 10, MATCH_CPU_TIMING = 1 << 11,
+    MATCH_ROW_BYTES = 4096, MATCH_LOW_SOURCE = 0x24f0e8, MATCH_WINDOW = 1 << 10, MATCH_CPU_TIMING = 1 << 11,
     MATCH_SP_TIMING = 1 << 12, MATCH_SOURCE_DATA = 1 << 13,
 };
-static const uint32_t match_sources[] = {0x24f0e8, BANK_LOW_SP};
+static const uint32_t match_sources[] = {MATCH_LOW_SOURCE, BANK_LOW_SP};
 static const unsigned match_rows[] = {64, 256};
 
 struct match_trace {
@@ -952,6 +982,8 @@ struct match_trace {
     struct max_trial trial[MAX_REPEATS][MATCH_ARMS];
 };
 static struct match_trace *match_trace;
+
+#include "wrapping_dma_prefix.inc"
 
 static uint32_t match_contrasts(const struct match_trace *trace)
 {
@@ -1000,8 +1032,13 @@ static uint32_t match_contrasts(const struct match_trace *trace)
 __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
 {
     accu_timing_relative();
+    const bool prefix = accu_test_argument() == WRP_PROFILE;
     if (match_trace)
         match_trace->trials = 0;
+    if (prefix && get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
     if (get_memory_size() < 8 * 1024 * 1024 || *bw_ai || (bw_ai[2] & 0x80000000u)) {
         accu_skip(result, 1);
         return;
@@ -1033,6 +1070,10 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
     accu_dmem_bw_video(&v, true, true);
     if (!setup_vi(&v, false, false) || !wait_line(2) || !wait_line(0)) {
         accu_exact(result, MAX_SETUP, 0);
+        return;
+    }
+    if (prefix) {
+        wrp_scope(result, &v, cpu[0]);
         return;
     }
 
@@ -1197,7 +1238,8 @@ ACCU_TEST_TABLE(accu_dmem_bw_tests) = {
                         .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW,
                         .meta = &accu_meta_1036),
     ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source [ppm]", matched_bandwidth,
-                        .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
+                        .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW,
+                        .meta = &accu_meta_1037),
     {0},
 };
 
