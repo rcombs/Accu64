@@ -283,6 +283,7 @@ static void cached_ld_return(struct accu_result *result)
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *r = &p->rows[i];
         if (r->kind >= EPC_ONLY) {
+            accu_record_handled_exception();
             const unsigned clocks = 28 + (r->kind == EPC_AND_STATUS);
             accu_timing_check(result, r->cycles, clocks, clocks);
         } else {
