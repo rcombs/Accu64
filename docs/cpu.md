@@ -4348,6 +4348,44 @@ recurrence effect come from the console measurements.
 python3 -B tools/check_load_store_spacing.py lrs1.bin --check --rows
 ```
 
+## Cached store in a branch delay slot
+
+**#2849 SSI1** compares a warm SW or SD with a dry NOP at the same
+instruction address. The preceding word is a NOP, an untaken BNE,
+a taken BEQ to its natural fallthrough, or a taken BEQ to a
+different warmed I-cache line. The BNE names that same redirect
+target, so an unexpected redirect changes the path marker. The
+branch and its slot end the source line. The follower blocks start at the same offset
+within their respective lines and have identical schedules.
+
+The independent follower is NOP, LW, SW, ORI, MFC0 PRId, JR, LD or SD.
+The two cached operand lines have distinct D-cache indices and are
+reset at the same addresses before each one-shot visit. A gap marker
+can move the follower one instruction later. JR has a harmless
+marked delay slot and skips padding. Branch markers, tag snapshots,
+read results and both cached doublewords verify each visit, including
+the adjacent word preserved by SW. Index Load Tag supplies residency
+evidence. The data witnesses distinguish the store and dry cases.
+[VR4300 TagLo, §5.4.8](https://hack64.net/docs/VR43XX.pdf#page=155) ·
+[BEQ, ch. 16](https://hack64.net/docs/VR43XX.pdf#page=385) ·
+[JR, ch. 16](https://hack64.net/docs/VR43XX.pdf#page=438)
+
+Both Count triplets and the guarded DPC Count origin are retained.
+The opening gate controls all six CPU/RCP residues and the ROM
+verifies the realized residue on every visit. The dry bracket is
+13 CPU clocks, or 11 and 12 for JR with zero and one gap. In all
+four branch routes, an adjacent LW, SW, LD or SD after SW or SD
+adds exactly one clock. A one-instruction gap removes the cost.
+The register-only followers retain their dry timings. The ROM
+scores the absolute clocks and each signed store-minus-dry contrast
+at the same gap and phase. Default and the cold scope use the same
+1,152-visit matrix. [VR4300 Data Cache Busy interlock, §4.6.7](https://hack64.net/docs/VR43XX.pdf#page=111)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ssi1.z64 2849
+python3 -B tools/decode_store_slot_issue.py mailbox.bin > ssi1.json
+```
+
 ## Resident load/store address overlap
 
 **#1592 RWO1** uses the LRS1 scratch placement and Count triplets for a
