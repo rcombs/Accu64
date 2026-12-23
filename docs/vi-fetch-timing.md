@@ -283,6 +283,69 @@ and had center errors at 736. The last setting produced three distinct
 images. These labels control for CPU launch alignment relative to the
 CPU/RCP cadence. They cannot identify absolute VI phase or refresh state.
 
+### Reading the clock rows
+
+On NTSC, [#174, #19 and #3999](boot.md#boot-time-and-cpuvi-drift)
+report how much the ratio of CPU clocks to video clocks differs from
+nominal. Positive means more CPU ticks per video clock. Either oscillator
+can contribute. The row detail shows signed ppm. The three `OBSERVED`
+words are the estimate, lower and upper endpoints in signed two's-complement
+**parts per billion**. Divide each by 1000 for ppm. The estimate rounds the
+interval midpoint to nearest and the endpoints round outwards.
+
+For a bracket spanning `F` whole progressive fields, use
+
+```text
+nominal_ticks = F × 263 × 3094 × 46875000 / 48681818
+ppm = (elapsed_Count / nominal_ticks − 1) × 1000000
+```
+
+Each [live row](../src/vi/vi_clock_ratio.inc) sets the progressive
+[#1572 geometry](qualification/timing-state.md#vlp1-progressive-vi-field-and-leap-timing)
+with horizontal output blanked. After acquiring CURRENT 16, the
+[fixed polling loop](../src/vi/vi_clock_poll.S) captures 1,969 consecutive
+line transitions. Its code runs from scratch, holds both polls and the
+timeout in registers, and writes one 16-byte record after closing each
+bracket. The following read starts a new bracket before the next edge.
+It makes no calls or stack accesses. The loop times out at 2²³ Count.
+The row checks the mode before and after, every line step including
+524 to 0, completion and restored VI registers. A broken capture reports
+a difference. The offset itself has no pass band, including at ±500 ppm.
+All three ratio rows skip outside NTSC.
+
+Pair the first 128 transitions with the final 128 at the same beam
+positions seven fields later. Use unsigned 32-bit elapsed Count for each
+endpoint and the one-tick allowance above. Intersect the 128 intervals
+assuming a common rate during this short capture. If the intersection is
+empty, report the full envelope and set the disjoint flag. The bounds
+cover polling and quantization under that model. They cannot isolate
+synchronizer latency or bound drift between measurements.
+
+```sh
+python3 tools/check_vi_clock.py --suite console.txt
+python3 tools/check_vi_clock.py --boot raw-1353.bin raw-1354.bin
+python3 tools/check_vi_clock.py --live raw-19.bin
+```
+
+Use complete ascending batches for `--suite`. The decoder subtracts
+#19 from #3999 within each report, taking the late lower bound minus
+the early upper bound and vice versa. **If zero lies inside this interval,
+the readings do not resolve the direction of drift.** Shuffles and replays
+follow the requested order. Individual `RUN` commands retain other results,
+so a mixed transcript can contain endpoints from different runs.
+
+For an independent calculation, retrieve `RAW 1353` and `RAW 1354` from
+the same boot. For either live row, issue `RAW` immediately after its
+individual `RUN`. The VCR1 packet contains eight big-endian words
+(magic, version 1, ID, flags, completed count, fields, pairs, disjoint),
+two 14-word VI register snapshots, then four words per transition
+(Count before, Count after, old line, new line). The packet and the
+[decoder](../tools/check_vi_clock.py) use the same layout for both rows.
+
+For thermal comparisons, record the preceding power-off interval and
+ambient conditions alongside #175. A warm restart can begin at a
+different temperature even at the same elapsed time.
+
 ## Self-scoring scanouts
 
 Tests **2711–2719** run in Default on NTSC. Select a row from the

@@ -176,6 +176,45 @@ Retrieve the packets with `RAW 1350`, `RAW 1351`, or `RAW 1352` and pass the
 files to `python3 tools/check_dpc_start_entry.py report.bin --check`.
 [Earlier isolated cold measurements](qualification/boot.md#cold-dpc-start-without-end)
 
+## Boot time and CPU/VI drift
+
+Open the detail view for these observations, or run
+`python3 tools/check_vi_clock.py --suite console.txt` on a Default or
+`ALL` transcript. In measurement order, the four rows are
+
+| ID | Quantity | When sampled |
+| ---: | --- | --- |
+| 174 | Boot CPU/VI offset, ppm | First progressive VI run, before USB and the splash screen |
+| 175 | Milliseconds from IPL3 Count reset | At batch dispatch, before parking VI and running any test |
+| 19 | Early CPU/VI offset, ppm | After the initial CPU and COP1 rows in ascending order |
+| 3999 | Late CPU/VI offset, ppm | Last in the current ascending catalog |
+
+**#174** uses the first and last field wraps already recorded by
+[#1353 and #1354](#cold-boot-phase-and-drift). Count the VI line-2
+interrupts acknowledged after the first wrap in the mailbox arm, then
+add eight SDK callbacks. Each marks a field closed by the next wrap.
+On the direct-boot console these brackets are nine fields apart.
+Taking the reading adds no boot-time polling, VI writes or wait. Its wider
+brackets include the boot observer's other work. The saved reading survives
+`RUN 1360`, warm batches and individual reruns until reset.
+
+**#175** includes memory setup, loading, boot probes, the splash countdown
+and time spent in the menu. The origin is the instrumented IPL3 write of
+zero to CP0 Count, before RDRAM setup. Earlier power-on and flashcart
+delays are outside the measurement. Each batch, including a replay, takes
+a fresh timestamp. An individual `RUN 175` returns the latest batch start,
+or the time of that request if no batch has run.
+
+The ROM converts nominal CPU Count ticks to whole milliseconds.
+[RDK's extended counter](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/n64sys.c)
+tracks wraps as Accu64 samples it in the menus and between tests. An
+uninterrupted operation longer than 91.6 seconds between samples can
+lose a wrap. Intervals when a test borrows and restores Count depend on
+its accounting. The 32-bit millisecond result wraps after about 49.7 days.
+
+See [clock units, uncertainty and drift](vi-fetch-timing.md#reading-the-clock-rows)
+and [original-console results](qualification/boot.md#cpuvi-offset-and-suite-start).
+
 ## Cold boot phase and drift
 
 #1353 uses the first VI setup and Joybus reads shared with #1354. It records

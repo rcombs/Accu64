@@ -11,6 +11,10 @@ results. In the text list, **B** pauses or restarts the multicolor pass.
 **D-left/D-right** steps through the current view manually and pauses the
 auto-pager. Startup observations retain the original boot snapshot on reruns.
 
+For [CPU/VI clock drift](vi-fetch-timing.md#reading-the-clock-rows), open
+#174 (boot), #19 (early) and #3999 (late) for signed ppm and bounds.
+#175 gives the time from the loader's Count reset to suite start in ms.
+
 The summary and the first packed results screen include a capture
 identity. Per-test and cold-scope optical traces start with a capture
 identity page before the data. Record from that page through the end
