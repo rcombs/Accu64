@@ -7066,3 +7066,51 @@ are retained under
 `Accu64Validation/runs/warm-load-branch-transfer-7feea205/`.
 The addressed request SHA-256 is
 `00cef9e03e641f02db280ead64ae7d0fe3f8f9d851782ded96c4becac441b63d`.
+
+## SIS1 sequential refill across a register-only stall
+
+[SIS1 #2850](../cpu.md#sequential-refill-across-a-register-only-stall)
+uses the original NTSC N64 with Expansion Pak, SummerCart64 direct
+boot and the identified-read controller receiver. The shared gate
+uses the guarded DPC origin and checks the final opening Count
+stamp. The RI BANK bracket and uncached predecessor-row prime
+control memory state. Both Count halves run at each of the three
+CPU/RCP residues. The ROM verifies the instruction tags, PageMask,
+the multiply result, FCSR and restored registers.
+
+| Operation on the warm line | Word indices | Warm duration | Within-row refill increment | Cross-row refill increment |
+|---|---:|---:|---|---|
+| NOP | Control | 33 | 44, 43, 43 | 51, 50, 51 |
+| MTC0 PageMask | 0–5 | 34 | 43, 43, 44 | 50, 51, 51 |
+| MTC0 PageMask | 6–7 | 34 | 44, 43, 43 | 51, 50, 51 |
+| MUL.S | 0–6 | 37 | 43, 43, 44 | 50, 51, 51 |
+| MUL.S | 7 | 37 | 40, 39, 39 | 47, 46, 47 |
+
+Values are CPU clocks. Each three-entry sequence gives cold minus
+matched warm at opening residues 0, 1 and 2. MTC0 rotates the
+refill response phase through word 5. At words 6–7 the response
+phase matches NOP while the one-clock cost remains visible.
+MUL.S rotates the response phase through word 6. At word 7,
+its cold duration matches the cold NOP in both address layouts
+and all six phase visits. The four-clock resident multiply cost
+overlaps the refill in that placement.
+
+Both scored cold profiles pass all 408 visits on independent
+boots. The warm Default, reverse and Default repeat complete in
+109.120, 106.800 and 113.501 ms from USB dispatch through test
+end. The #2846 IMR1 and #1579 SRU1 Default holdouts pass.
+
+The pinned ares and Mupen64Plus builds each complete the scored
+forward matrix with all fixture witnesses and differ from hardware
+in 181 and 252 timing rows, respectively. Ares matches the NOP
+refill phases. Mupen64Plus rotates that sequence one residue
+forward in both layouts. Both engines measure 33 resident clocks
+for MTC0 PageMask. For word-7 MUL.S both report cold durations
+three to five clocks above hardware. Ares retains the rotated
+response through word 7, while Mupen64Plus returns to its own
+NOP response at words 6–7 with the four extra clocks still exposed.
+
+The scoped ROMs and raw packets are retained under
+`Accu64Validation/runs/sequential-refill-issue-stall-position-f873a86b/`.
+The addressed request SHA-256 is
+`452ed49e3d2b7e39c66621a484752f5f5f8bf571cf9930b20f108d3ab604a9ce`.
