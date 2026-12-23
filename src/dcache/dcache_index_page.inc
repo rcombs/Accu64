@@ -477,6 +477,9 @@ static void iwp_test(struct accu_result *result, unsigned scope)
 #include "dcache_index_burst.inc"
 #include "dcache_index_vertical.inc"
 
+enum { IPR_SCOPE = 7, IPR_REFRESH_SCOPE = 8 };
+void accu_index_primer_test(struct accu_result *, unsigned id, bool near_refresh);
+
 static const struct accu_parameter_range iwp_ranges[] = {
     {INDEX_PREFIX_BASE + 1, INDEX_PREFIX_BASE + DCACHE_INDICES, 1, "Clock an indexed writeback prefix"},
     {IWP_SCOPE, IWP_SCOPE, 1, "Matched 16-index prefixes and a halfway row turn"},
@@ -485,6 +488,8 @@ static const struct accu_parameter_range iwp_ranges[] = {
     {IWR_SCOPE, IWR_SCOPE, 1, "Full indexed writeback equal-population page turn"},
     {IWB_SCOPE, IWB_SCOPE, 1, "Interrupted indexed writeback bursts"},
     {IVW_SCOPE, IVW_SCOPE, 1, "Indexed writeback at a closed-H video line"},
+    {IPR_SCOPE, IPR_SCOPE, 1, "Uncached posted writes before a row primer"},
+    {IPR_REFRESH_SCOPE, IPR_REFRESH_SCOPE, 1, "Single posted word and row primer near refresh"},
 };
 static const struct accu_parameters iwp_parameters = {
     .ranges = iwp_ranges, .range_count = sizeof iwp_ranges / sizeof *iwp_ranges,

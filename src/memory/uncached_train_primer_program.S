@@ -143,3 +143,5 @@ utp_stores:
     sw      $s3,\i($s1)
     .endr
     .set pop
+
+#include "uncached_train_primer_ivw_program.inc"

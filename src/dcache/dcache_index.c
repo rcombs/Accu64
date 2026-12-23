@@ -531,6 +531,9 @@ static void sweep_16(struct accu_result *r)
     if (scope == IVW_SCOPE) {
         index_ready[1] = false;
         ivw_test(r);
+    } else if (scope == IPR_SCOPE || scope == IPR_REFRESH_SCOPE) {
+        index_ready[1] = false;
+        accu_index_primer_test(r, IWP_ID, scope == IPR_REFRESH_SCOPE);
     } else if (scope == IWB_SCOPE) {
         index_ready[1] = false;
         iwb_test(r);

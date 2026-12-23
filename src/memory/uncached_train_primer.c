@@ -314,3 +314,5 @@ ACCU_TEST_TABLE(accu_uncached_train_primer_tests) = {
     {ID, "memory.uncached-primer-after-posted-train (Count)", run, .flags = ACCU_TEST_QUIET, .meta = &accu_utp_meta},
     {0},
 };
+
+#include "uncached_train_primer_ivw.inc"
