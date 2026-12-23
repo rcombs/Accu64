@@ -53,7 +53,7 @@ with the long CPU load train. Its paired timing bounds are unchanged.
 
 ### VI and AI paired timing packet
 
-Use `RUN 810 1` and `RAW 810`, or select #810 parameter 1 with
+Use `RUN 810 00000001` and `RAW 810`, or select #810 parameter 1 with
 `tools/scope_mailbox.py`. The VAP1 packet records the 64 visits in
 execution order through the same 16-coordinate grid as Default.
 Each visit carries the requested line and delay, the bracketing Count

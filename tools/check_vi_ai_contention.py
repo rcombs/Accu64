@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the VAP1 packet from Accu64 RUN 810 1."""
+"""Decode the VAP1 packet from Accu64 RUN 810 00000001."""
 
 import argparse
 import json

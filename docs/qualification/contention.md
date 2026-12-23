@@ -25,6 +25,61 @@ The integrated [DWO1 release](cpu.md#dwo1-dense-word-stores-and-vi-origin)
 gives −11 Count in both full-suite batches and passes all other
 Default rows.
 
+## VI and AI paired load timing
+
+VAP1 (#810 parameter 1) uses the same fixed sampler, pointer ring,
+silent AI buffer and 16-coordinate forward/reverse grid as Default.
+Both scored captures used direct SummerCart64 NTSC boots with an
+Expansion Pak and the neutral four-port fixture, seeded with the
+same 4 Kbit EEPROM as the earlier landing. Each passed all 64 visits.
+
+| Capture | Control Count | Treatment Count | Original paired delta | Joint RI/VI comparisons | Joint delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold A | 1074–1120 | 1074–1133 | −11…+19 | 31 | −8…+23 |
+| Cold B | 1074–1124 | 1074–1122 | −13…+16 | 31 | −7…+14 |
+| Reference ares | 1189–1246 | 1185–1262 | −22…+46 | 32 | −35…+42 |
+| Reference Mupen64Plus | 1067–1124 | 1067–1121 | −7…+10 | 32 | −3…+9 |
+
+Each cold boot has 32 overlapping RI-relative offer gates. In the
+original visit order, the load opening of the two arms lies on
+different scanlines. Pairing across reciprocal orders recovers
+31 overlaps of both the actual RI-relative opening and the
+VI-relative opening on each boot. The first control visit takes the
+additional scanline on both cold boots and has no joint pair. On
+hardware coordinate 11 has spans of 1115–1133 Count across both arms,
+while coordinates 0–10 and 12–15 have spans of 1074–1099. That longer
+coordinate occurs in both arms when the load train extends across a
+scanline edge. The joint comparisons still span both signs after
+aligning within the measured opening brackets.
+
+#806–809 score the conservative absolute 1040–1170 Count interval.
+It covers the earlier landing, both phase-bearing scout captures
+and the scored captures, including coordinate 11. The signed limits
+of #810 and #811 remain −32…+96 Count. VAP1 checks the absolute extrema
+in the scoped ROM as well. On the exact scoped ROM, ares passes the
+original delta window and misses the absolute ceiling by up to
+92 Count. Mupen64Plus passes both. Fine coordinate differences remain
+diagnostic because the joint brackets still admit CPU/VI phase
+variation.
+
+At the same coordinate, order and arm, 53 and 54 ares observations
+overlap both physical opening brackets on the two boots. Their signed
+native-minus-console differences are +53…+185 and +64…+179 Count.
+Mupen64Plus overlaps 63 on each boot and differs by −25…+4 and
+−26…+5 Count.
+
+The six warm Default dispatches each passed and took 845–858 ms
+from USB dispatch to the test end marker. Three warm VAP1 captures
+each passed 64 visits and yielded all 32 joint comparisons.
+Warm #804, #816 and #870 passed their existing timing bounds.
+
+The archive keyed by selected ROM SHA-256
+`0fcecb352c72ce7819a3a461acfbc5ae64c6d0dbfcff26e6c5a5e5f6473a9030`
+contains the raw and decoded phase packets, seed, prior landing
+comparison, ROMs, and exact component and build receipts. The addressed
+request SHA-256 is
+`48617824262bd462710491825f875d041b3166b6ef943a5a17fbce9ec606478e`.
+
 ## MBC1 non-RDRAM bus and SP-local timing
 
 Source `0920f90f` on main `c232d3df` used pinned libdragon
