@@ -2561,6 +2561,33 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbs1.z64 2840
 python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json bbs1.json
 ```
 
+#### CPU read placement
+
+`RUN 2840 00000001` uses the BBS1 loop and the same SP source at
+physical `0x64f000`. It crosses zero, one and two extra CPU clocks
+with three CPU ring addresses. `0x626e40` is the original bank,
+`0x726e40` is the other bank on the same 2 MiB device, and `0x426e40`
+is the same device-relative offset on another device. The 4 KiB ring
+keeps its page and cache offsets in all three placements. This profile
+uses halted DMEM and DMA-off control arms in both traversal orders,
+with the same two guarded DPC phases and VI-relative opening brackets.
+
+The version 2 BBS1 packet retains the CPU ring addresses and the
+shared load PC. It reports both SP cursor brackets and the CPU load
+counts, including the DMA-off samples. The ring guards include the
+zero first word of the adjacent framebuffer at the original address.
+The ROM grades absolute loads and bracketed SP bytes per 12,000 Count,
+including the load count of each DMA-off sample. The phase- and
+RI-matched ratio checks score the large step at the original ring and
+the smaller spacing contrasts at both alternate rings. They also score
+the placement effect at each spacing. The timing row uses relative
+deviation because the absolute and paired checks use different units.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbs1-placement.z64 2840 00000001
+python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json placement.json
+```
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
