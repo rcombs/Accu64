@@ -6017,7 +6017,7 @@ STRIDE_CASES(DECLARE_STRIDE)
 #include "rsp_dma_seam.inc"
 #include "rsp_release_phase.inc"
 #include "rsp_release_length.inc"
-
+#include "rsp_beam_bank.inc"
 void accu_rsp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_rsp_tests) = {
@@ -6122,6 +6122,8 @@ ACCU_TEST_TABLE(accu_rsp_tests) = {
     {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma, .emit = accu_rsp_report, .flags = ACCU_TEST_QUIET},
     {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma, .emit = accu_rsp_report, .flags = ACCU_TEST_QUIET},
     {RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, .emit = accu_rsp_report},
+    ACCU_ON_DEMAND(BBS_ID, "rsp.cpu-overlap.vi-blank-bank-spacing", beam_bank_spacing, .expansion = true,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY),
     {0},
 };
 
