@@ -1775,3 +1775,11 @@ ID | Test | Run | Registration
 2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L274)
 2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
 2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
+
+## 2800–2899
+
+ID | Test | Run | Registration
+---:|---|---|---
+2800 | rdp.tlut.packing-0 | [`matrix0`](../src/rdp/rdp_tlut_load.c#L156) → [`rtl_run`](../src/rdp/rdp_tlut_load.c#L128) | [`rdp_tlut_load.c`](../src/rdp/rdp_tlut_load.c#L160)
+2801 | rdp.tlut.packing-1 | [`matrix1`](../src/rdp/rdp_tlut_load.c#L157) → [`rtl_run`](../src/rdp/rdp_tlut_load.c#L128) | [`rdp_tlut_load.c`](../src/rdp/rdp_tlut_load.c#L161)
+2802 | rdp.tlut.boundaries | [`boundaries`](../src/rdp/rdp_tlut_load.c#L158) → [`rtl_run`](../src/rdp/rdp_tlut_load.c#L128) | [`rdp_tlut_load.c`](../src/rdp/rdp_tlut_load.c#L162)
