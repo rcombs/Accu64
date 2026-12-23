@@ -6629,3 +6629,64 @@ six failures and the same first LLAddr observation, zero against
 `0x1a601`. The exact ROMs, raw packets, decoded counts, native lock
 and request revision are in
 `Accu64Validation/runs/1ec0cb1a350d1033cec677db2269c7e61f5de4dd2bb03f9c09f7184b602a4a1c/`.
+
+## IBW1 Count at the I-cache refill boundary
+
+[IBW1](../cpu.md#count-at-the-i-cache-refill-execution-boundary)
+passed 2,208 visits on each of two independent ROM-direct NTSC
+SummerCart64 boots with an Expansion Pak. The cold mailbox and
+warm reordered runs each supplied 1,104 phase-matched pairs with
+intersecting VI openings and a physical DPC phase reference.
+The warm run also passed IVP1 #2420 and the original #2452
+Default and six-phase scopes.
+
+| Count probe | Delay visible before the sample | Remaining delay after the sample |
+| --- | --- | --- |
+| Predecessor +16 or +20 | 0 CPU clocks | Full refill |
+| Predecessor +24 or +28 | Full refill ±1 CPU clock | −1…+1 CPU clocks |
+| Follower +0 or +4 | Full refill ±1 CPU clock | −1…+1 CPU clocks |
+| Direct entry at +0/+4, +8/+12 or +16/+20 | Full refill ±1 CPU clock | −1…+1 CPU clocks |
+
+The enclosing interval agreed with the corresponding NOP control.
+The sequential path took 16 resident clocks. Direct entries took
+seven resident clocks and added the same fill at each matched
+phase, 43–44 clocks after the target-page prime and 50–51 after
+the adjacent-page prime. At predecessor +24, the first delayed
+Count probe, the entire cold-minus-hot interval was already visible
+within the probe's resolution. The one-clock alternation in the
+split follows the half-rate Count quantization. The data leave
+instruction progress during the refill unresolved between the
+early and late probes.
+
+The paired warm load at predecessor +24 and its consumer at +28
+took 16 clocks in the independent arm and 17 in the dependent arm
+with a resident follower. With the follower cold, the dependent
+arm kept its one-clock interlock and shifted the request phase
+by that clock. After accounting for the shifted phase, both
+forms paid the full refill with and without the internal probe.
+
+The #2675 Default case passed all 92 visits in 72.379 ms from
+USB dispatch to test end. Its two reordered runs passed in
+73.387 and 74.786 ms. The original DSC1 compact scope initially
+took 229.384 ms in the instrumented build and 194.316 ms on the
+exact main ROM. Both passed all 540 visits. Matching the raw
+edge records located the difference at two additional VI fields
+between cohorts. The repaired dispatcher reuses a settled window
+for consecutive cohorts with the same settings. Actual changes
+still cross an empty field. The final DSC1 Default preflight
+passed in 181.254 ms. Its 176.691 ms reordered run took
+152.675 ms inside the guest and kept the existing bounds.
+
+The sealed ares build named in the DSC1 reference lock passed
+all exact IBW1 guards using its free-running CPU phase reference
+and failed timing. It charged 43 clocks to the sequential refill
+after either prime and to direct entry +0. It charged 48 clocks
+to direct entry +4, +8, +12, +16 and +20 with either prime.
+The archived Mupen stack stopped before publishing a packet.
+
+The scoped ROM SHA-256 is
+`97ea5524a7c9ac7650cb714cef2b19d4d710b51e8ac351bb7ef1023559dce898`.
+The archive under that hash in `Accu64Validation/runs/` retains
+the matched console measurements, the pre-change DSC1 control,
+the sealed native replay, and the addressed request SHA-256
+`af78ef8a17d2165c4534067a6e852e9d4874baf9a7f3e9ca189c937ff86c3474`.
