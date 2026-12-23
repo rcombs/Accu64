@@ -1,0 +1,68 @@
+# COP1 semantic boundaries
+
+These compact Default tests isolate numeric and exception-state boundaries.
+They use exact bit patterns and the shared, untimed copied semantic guest;
+instruction timing is not part of their verdict. Every mismatch is scored
+in the ROM. `RAW id` returns the existing SEM1 first-failure record, whose
+arm identifies the source loop and whose field identifies the failed check.
+
+All probes check full FCSR, the destination and source registers, neighboring
+registers, HI/LO, and whether the successor executed. Trapping probes also
+check the general exception vector, exception code, EPC, EXL and BD. Direct
+and delay-slot paths and aliased destinations occur throughout the matrix.
+The fixture restores the original exception vectors and control state.
+
+The reference is the [VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf),
+§7.4, chapter 8, chapter 17 and Appendix D, together with directed cases from
+[nemu64-test at 4e5d72c](https://github.com/thelemmy/nemu64-test/blob/4e5d72c7503639f60bd2d6268d6b09d7ee2f045b/src/tests/cop1/mod.rs).
+The inputs are selected semantic neighbors rather than imported execution
+streams. No host floating-point result or emulator supplies an expectation.
+
+## Long conversion limits: 1810–1813
+
+1810 and 1811 convert signed long integers to single and double. The
+supported input range is `[-2^55, 2^55)`, even though floating-point formats
+can represent much larger integers. In particular, `-2^55` succeeds and
+`+2^55` takes Unimplemented Operation. An allowed input just below the
+positive boundary can round to `2^55` and succeed with Inexact.
+
+1812 and 1813 convert single and double to long with CVT and explicit
+ROUND/TRUNC/CEIL/FLOOR. They exercise the neighbors of both `±2^53`
+boundaries, fractional ties, signed zero, largest finite values, infinities,
+both NaN encodings and subnormal inputs. The fixed-rounding instructions
+run with an opposing FCSR rounding mode. Integer conversion of nonfinite
+or subnormal inputs takes Unimplemented Operation, as do inputs at or
+beyond the tested `±2^53` boundaries.
+
+Each long-to-float row has 272 arms; each float-to-long row has 704. Every
+input crosses disabled/enabled Inexact and direct/delay execution; source
+aliases are distributed across the inputs and rounding modes. Inexact
+enabled must produce a precise FPE, preserve the old destination, and leave
+sticky Flags unchanged. Unsupported conversions must report Unimplemented
+rather than an ordinary Invalid or Inexact exception.
+
+The generator uses integer/rational arithmetic. Its host tests independently
+pin the asymmetric input range, an in-range value rounding to the rejected
+endpoint, signed float-to-long neighbors and negative tie/directed rounding.
+Run `python3 tools/generate_cop1_long_boundaries.py --check` to reproduce the
+numeric fixture; this checks data, not instruction shape.
+
+### Original-console scope: cop1-long-limits
+
+Unselected ROM SHA-256 `8bb31d27e863413cabcf9e5d66d5cb91ac644d0e86037be83442b1672401170a`; implementation `ec4f7ff2a863990205790fc70eb04c11455c00c4`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1810 | 4362 | 29.632 | 50.660–56.358 |
+| 1811 | 4242 | 29.348 | 54.117–54.908 |
+| 1812 | 12074 | 77.986 | 102.659–103.713 |
+| 1813 | 12074 | 78.022 | 104.731–118.811 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`cop1-long-limits-8bb31d27e863`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.

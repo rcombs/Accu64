@@ -35,6 +35,7 @@ timing detail packets matched the corresponding USB reports.
 | Hardware integer references | [Thar0 numeric corpus with full-width results](qualification/hardware-integer-corpus.md) |
 | Full-width MULT | [Distributed Default windows and complete seeded sweep](qualification/mult-stress.md) |
 | COP1 conversions | [Seeded integer/single corpus with exact oracle](qualification/cop1-conversion-corpus.md) |
+| COP1 semantic boundaries | [Conversion limits, exception state and numeric extrema](qualification/cop1-corners.md) |
 | Integer operand matrices | [Immediate ALU and every fixed shift amount](qualification/integer-operand-matrices.md) |
 | RDP texture formats | [Native formats, palettes, alpha and YUV references](qualification/rdp-texture-formats.md) |
 | RDP coordinates and filtering | [Shifts, clamp/mask/mirror, three-point and midpoint sampling](qualification/rdp-texture-coordinates.md) |

@@ -358,6 +358,8 @@ ASID/PTE-base fields where the case specifies them.
 | 1807 | Odd source and destination indices for double arithmetic in FR=0, inspected after returning to FR=1. |
 | 1808 | FCSR writes, masked causes and exceptions raised by CTC1 itself. |
 | 1809 | Back-to-back multiplies after a single- or double-precision producer. Test consecutive instructions, a taken branch's delay-slot/target pair, and a NOP-separated control. |
+| 1810–1811 | Long-to-single/double limits around the asymmetric `±2^55` boundary, all rounding modes and enabled Inexact traps. |
+| 1812–1813 | Single/double-to-long `±2^53` neighbors, ties, nonfinite/subnormal inputs, explicit rounding instructions and precise traps. |
 
 Exception arms verify the faulting instruction and preserved destination,
 in addition to the FCSR flags, causes and enables. NaN expectations use raw
