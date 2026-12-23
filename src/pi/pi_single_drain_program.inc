@@ -30,7 +30,7 @@
 
     .balign 32
     .globl pds_dispatch,pds_read,pds_idle,pds_cause,pds_save_jump,pds_end
-    .globl pds_publish_select,pds_publish_age,pds_done
+    .globl pds_publish_select,pds_publish_age,pds_done,pds_completion_age
 pds_dispatch:
     srl     $t0,$s1,1
     andi    $t1,$s1,1
@@ -74,6 +74,7 @@ pds_publish_age:
     or      $s2,$s2,$zero
     mfc0    $t9,$9
 pds_completion_wait:
+pds_completion_age:
     addiu   $s1,$s3,2048
     pds_wait
     addiu   $a2,$s3,8192

@@ -3,15 +3,18 @@ enum {
     PDS_BYTES = 256, PDS_FORWARD = 1, PDS_REVERSE = 2, PDS_SCOUT = 3, PDS_CODE_LIMIT = 0x600,
     PDS_FIRST = 2304, PDS_DENSE = 96, PDS_SCOUT_COUNT = 35,
 };
-enum { PDS_DRY, PDS_STATUS, PDS_LAT, PDS_VI, PDS_MI, PDS_PORTS, PDS_RAM = PDS_PORTS,
+enum { PDS_DRY, PDS_STATUS, PDS_LAT, PDS_VI, PDS_MI, PDS_PORTS, PDS_RAM = PDS_PORTS, PDS_CAUSE,
        PDS_ARMS = 2 * PDS_PORTS + 1 };
+enum { PDS2_FORWARD = 4, PDS2_REVERSE, PDS2_SURVEY, PDS2_MAGIC = 0x50445332,
+       PDS2_QUIET_PAD = 96, PDS_IRQ_AGE = 2048 };
 static const uint16_t pds_anchors[] = {2144, 2224, 2272, 2288, 2448};
 static const uint16_t pds_compact[] = {2224, 2328, 2352, 2448};
 static const uint16_t pds_reference_pads[] = {2224, 2328, 2329};
 static const uint16_t pds_pub_pads[] = {2272, 2296, 2312, 2328};
 static const uint16_t pds_pub_ages[] = {1174, 1180, 1186, 1192, 1198};
 static const uint8_t pds_pub_ports[] = {PDS_DRY, PDS_STATUS, PDS_LAT, PDS_MI};
-static const uint32_t pds_ports[] = {0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004, PBP_DEST | 0xa0000000};
+static const uint32_t pds_ports[] = {0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004,
+                                    PBP_DEST | 0xa0000000, 0};
 enum {
     PDS_PUBLICATION_ROWS = LEN(pds_pub_pads) * LEN(pds_pub_ages) * LEN(pds_pub_ports),
     PDS_ROWS = (PDS_DENSE + LEN(pds_anchors)) * PDS_ARMS + PDS_PUBLICATION_ROWS,
@@ -19,7 +22,11 @@ enum {
 
 struct pds_row {
     struct pbp_row base;
-    uint32_t pad, active, beam_before, beam_after, pub_age, pub_word;
+    uint32_t pad, active, beam_before, beam_after;
+    union {
+        struct { uint32_t pub_age, pub_word; };
+        struct { uint32_t pulse_width, completion_gate; };
+    };
 };
 struct pds_packet {
     struct pbd_header header;
@@ -33,6 +40,7 @@ _Static_assert(sizeof(struct pds_row) == 192 && offsetof(struct pds_packet, rows
 
 extern const uint32_t pds_dispatch[], pds_read[], pds_idle[], pds_cause[], pds_save_jump[], pds_done[], pds_end[];
 extern const uint32_t pds_publish_select[], pds_publish_age[], pbd_launch_phase[];
+extern const uint32_t pds_completion_age[];
 #define PDS_OFFSET(symbol) (PCS_CODE_BYTES / 4 + ((symbol) - pds_dispatch))
 
 static uint32_t pds_branch(unsigned from, unsigned to)
@@ -40,7 +48,7 @@ static uint32_t pds_branch(unsigned from, unsigned to)
     return 0x10000000 | ((to - from - 1) & 0xffff);
 }
 
-static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned phase)
+static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned phase, unsigned irq_age)
 {
     uint32_t image[PDS_CODE_LIMIT / 4];
     const size_t bytes = PCS_CODE_BYTES + 4 * (pds_end - pds_dispatch);
@@ -52,8 +60,11 @@ static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned p
     image[pbd_launch_phase - pbd_runner] = 0x34070000u | phase; /* ORI a3, zero, phase. */
     image[pbp_after_offer - pbd_runner] = pds_branch(pbp_after_offer - pbd_runner, PDS_OFFSET(pds_dispatch));
     image[PDS_OFFSET(pds_save_jump)] = pds_branch(PDS_OFFSET(pds_save_jump), pbd_save - pbd_runner);
+    image[PDS_OFFSET(pds_completion_age)] = (*pds_completion_age & 0xffff0000) | irq_age;
     if (port == PDS_DRY)
         image[PDS_OFFSET(pds_read)] = 0;
+    if (port == PDS_CAUSE)
+        image[PDS_OFFSET(pds_read)] = 0x400e6800u; /* MFC0 t6, Cause. */
     if (!active) {
         image[pbd_offer - pbd_runner] = 0;
         image[PDS_OFFSET(pds_idle)] = pds_branch(PDS_OFFSET(pds_idle), PDS_OFFSET(pds_done));
@@ -85,7 +96,7 @@ static bool pds_word(uint32_t value, uint32_t expected)
            ((value & 0xffff) == (expected & 0xffff) || (value & 0xffff) == SENTINEL);
 }
 
-static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned phase)
+static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned phase, uint32_t hash)
 {
     struct pbp_row *const r = &row->base;
     if (!pbp_prepare(r))
@@ -96,7 +107,7 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
        but carry their own observer tag and never enter the register pairs. */
     row->beam_before = vi[4];
     PBR_LIVE = (struct pbr_live){.base.base = {
-        .base = {.length = PDS_BYTES - 1, .prime = PBP_PRIME | 0xa0000000,
+        .base = {.length = r->bytes - 1, .prime = PBP_PRIME | 0xa0000000,
                  .tap_age = row->pad, .tap_address = pds_ports[r->observer]}, .age = r->age}};
     ((void (*)(struct pbr_live *, void *))CODE)(&PBR_LIVE, CODE);
     r->clock = PBR_LIVE.base;
@@ -114,20 +125,28 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
     if (r->observer == PDS_RAM) {
         if (!pds_word(c->tapped, p->ref_first))
             r->flags |= BAD_DATA;
+    } else if (r->observer == PDS_CAUSE) {
+        if (!row->active && (c->tapped & IP2))
+            r->flags |= BAD_DATA;
+    } else if (r->observer == PDS_STATUS && row->active && r->bytes < PDS_BYTES) {
+        if (c->tapped & ~(DMA_BUSY | PI_IRQ))
+            r->flags |= BAD_DATA;
     } else if (c->tapped != values[r->observer] || (r->observer == PDS_VI && c->tapped > 0x3ff)) {
         r->flags |= BAD_DATA;
     }
 
-    if (row->pub_age &&
+    if (p->header.magic == PDS_MAGIC && row->pub_age &&
         (!pds_word(row->pub_word, p->ref_first) ||
          r->clock.cause_close - c->phase[2] < row->pub_age ||
          r->clock.end_cause - r->clock.cause_close > 256))
         r->flags |= BAD_DATA;
 
     if (row->active) {
-        if (!(c->cause & IP2) || c->raw.hi - c->issue_hi > 8192 || c->raw.hi - c->raw.lo > 24)
+        const bool bracket = p->header.magic == PDS_MAGIC || row->pad == PDS2_QUIET_PAD || c->raw.lo;
+        if (!(c->cause & IP2) || c->raw.hi - c->issue_hi > 8192 ||
+            (bracket && (!c->raw.lo || c->raw.hi - c->raw.lo > 24)))
             r->flags |= BAD_IRQ;
-        return pbp_finish(r, p->ref_hash);
+        return pbp_finish(r, hash);
     }
 
     r->end_pi = pi[REG_STATUS];
@@ -139,8 +158,8 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
         r->end_dram != PBP_DEST || r->end_cart != PBP_SOURCE ||
         ((c->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_IRQ;
-    data_cache_hit_invalidate(pbp_buffer, PDS_BYTES + 2 * PBD_GUARD);
-    for (unsigned i = 0; i < (PDS_BYTES + 2 * PBD_GUARD) / 4; ++i)
+    data_cache_hit_invalidate(pbp_buffer, r->bytes + 2 * PBD_GUARD);
+    for (unsigned i = 0; i < (r->bytes + 2 * PBD_GUARD) / 4; ++i)
         r->guards += pbp_buffer[i] != SENTINEL_WORD;
     if (r->guards)
         r->flags |= BAD_DATA;
@@ -202,15 +221,17 @@ static unsigned pds_phase_reference(const struct pds_packet *p)
     return __builtin_ctz(candidates);
 }
 
-static unsigned pds_visit(struct pds_packet *p, struct pds_row *row, unsigned phase)
+static unsigned pds_visit(struct pds_packet *p, struct pds_row *row, unsigned phase,
+                          unsigned irq_age, uint32_t hash)
 {
     /* Keep the bounded refresh wait and transfer on the same Count lap. */
     uint32_t now = TICKS_READ();
     while (now >= UINT32_MAX - 0x20000u)
         now = TICKS_READ();
     const unsigned raw_phase = (phase + 6 - 2 * (now < p->header.elapsed)) % 6;
-    pds_install(row->base.observer, row->active, row->pub_age, raw_phase);
-    return pds_transfer(p, row, raw_phase);
+    const unsigned pub_age = p->header.magic == PDS_MAGIC ? row->pub_age : 0;
+    pds_install(row->base.observer, row->active, pub_age, raw_phase, irq_age);
+    return pds_transfer(p, row, raw_phase, hash);
 }
 
 static unsigned pds_calibrate(struct pds_packet *p)
@@ -219,7 +240,7 @@ static unsigned pds_calibrate(struct pds_packet *p)
         struct pds_row *const row = &p->rows[p->header.complete++];
         *row = (struct pds_row){.base = {.bytes = PDS_BYTES, .age = pbp_ages[0], .observer = PDS_STATUS},
                                 .pad = pds_reference_pads[i]};
-        row->base.flags = pds_visit(p, row, 0);
+        row->base.flags = pds_visit(p, row, 0, PDS_IRQ_AGE, p->ref_hash);
         if (row->base.flags) {
             p->header.flags |= row->base.flags;
             return 3;
@@ -270,6 +291,8 @@ static void pds_capture(struct accu_result *result)
     accu_probe_capture(PDS_ID, p, offsetof(struct pds_packet, rows) + p->header.complete * sizeof(struct pds_row));
 }
 
+#include "pi_drain_reply_length.inc"
+
 static void pds_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -278,6 +301,10 @@ static void pds_test(struct accu_result *result)
     }
     struct pds_packet *const p = &PDS_PACKET;
     const unsigned profile = accu_test_argument();
+    if (profile >= PDS2_FORWARD) {
+        pds2_test(result, p, profile);
+        return;
+    }
     const unsigned ages = !profile ? LEN(pds_compact) :
         profile == PDS_SCOUT ? PDS_SCOUT_COUNT : PDS_DENSE + LEN(pds_anchors);
     const unsigned single = ages * PDS_ARMS;
@@ -332,7 +359,7 @@ static void pds_test(struct accu_result *result)
             row->pad = pds_pub_pads[cell / (LEN(pds_pub_ports) * LEN(pds_pub_ages))];
             row->active = true;
         }
-        row->base.flags = pds_visit(p, row, launch_phase);
+        row->base.flags = pds_visit(p, row, launch_phase, PDS_IRQ_AGE, p->ref_hash);
         p->header.flags |= row->base.flags;
         if (row->base.flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
             break;
@@ -349,6 +376,8 @@ done:
 static const struct accu_parameter_range pds_ranges[] = {
     {PDS_FORWARD, PDS_REVERSE, 1, "Single read, forward or reciprocal phase sweep"},
     {PDS_SCOUT, PDS_SCOUT, 1, "Wide first-buffer aperture survey"},
+    {PDS2_FORWARD, PDS2_REVERSE, 1, "Drain length and pulse width, forward or reciprocal"},
+    {PDS2_SURVEY, PDS2_SURVEY, 1, "Wide drain length and pulse aperture survey"},
 };
 static const struct accu_parameters pds_parameters = {.ranges = pds_ranges, .range_count = LEN(pds_ranges)};
 const struct accu_test_meta accu_meta_2683 = {.parameters = &pds_parameters};

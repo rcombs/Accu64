@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Decode PDS1 single reads and preserve separate PI publication and IRQ brackets."""
+"""Decode PDS1 and PDS2 PI replies, publication and independent IRQ observations."""
 
 from argparse import ArgumentParser
 from collections import defaultdict
 import json
 from pathlib import Path
-from struct import Struct
+from struct import Struct, iter_unpack
 
 try:
     from .check_pi_bulk_status_poll import check_source
@@ -15,9 +15,11 @@ except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">35I")
-ROWS = {1: Struct(">46I"), 2: Struct(">48I")}
-PORTS = ("dry", "PI_STATUS", "PI_DOM1_LAT", "VI_CURRENT", "MI_VERSION", "first RAM word")
-ADDRESSES = (0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004, 0xa0480000)
+ROWS = {1: Struct(">46I"), 2: Struct(">48I"), 3: Struct(">48I")}
+PORTS = ("dry", "PI_STATUS", "PI_DOM1_LAT", "VI_CURRENT", "MI_VERSION", "first RAM word", "Cause")
+ADDRESSES = (0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004, 0xa0480000, 0)
+GEOMETRIES = ((256, 0x12), (256, 0x13), (128, 0x12), (64, 0x12), (32, 0x12))
+IRQ_ONLY_PAD = 96
 SENTINEL = 0x2d7e2d7e
 
 
@@ -25,9 +27,11 @@ def delta(end, start):
     return (end - start + 0x80000000) % 0x100000000 - 0x80000000
 
 
-def decode_row(w):
-    _, count, age, port, flags = w[:5]
-    if count != 256 or port >= len(PORTS) or w[43] not in (0, 1):
+def decode_row(w, pds2=False):
+    case, count, age, port, flags = w[:5]
+    if (port >= len(PORTS) or w[43] not in (0, 1) or
+            (pds2 and (case >= len(GEOMETRIES) or (count, w[46]) != GEOMETRIES[case])) or
+            (not pds2 and (count != 256 or port == 6))):
         raise ValueError("Unexpected PDS1 observer")
     if not flags and w[8] != ADDRESSES[port]:
         raise ValueError("PDS1 observer address differs from the specified port")
@@ -36,7 +40,7 @@ def decode_row(w):
     opening_half = 1 - delta(opening, before)
     close_half = delta(after, returned)
     launch_half = delta(w[14], w[13]) - 1
-    return dict(port=PORTS[port], active=bool(w[43]), pad=w[42], flags=flags, prime_addr=w[6],
+    fields = dict(port=PORTS[port], active=bool(w[43]), pad=w[42], flags=flags, prime_addr=w[6],
                 launch=(launch_open, launch_close), launch_phase=(2 * (launch_open % 3) + launch_half) % 6,
                 launch_stamps=w[13:17], age=age, ri=(w[9], w[38]), edge=w[24:26],
                 launch_age=(delta(launch_open, w[25]), delta(launch_close, w[24])),
@@ -46,36 +50,45 @@ def decode_row(w):
                 read_cycles=2 * delta(returned, opening) + close_half - opening_half,
                 read_bracket=(delta(opening, launch_close), delta(returned, launch_open)),
                 value=w[18], status=w[30:38], cause=w[22], irq=w[20:22],
-                completion=(delta(w[20], launch_close), delta(w[21], launch_open)) if w[43] else None,
-                mismatches=w[39], guards=w[40], hash=w[41],
-                pub_age=w[46] if len(w) > 46 else 0, pub_word=w[47] if len(w) > 46 else 0,
-                pub_open_count=delta(w[28], launch_open) if len(w) > 46 and w[46] else None,
-                pub_bracket=(delta(w[28], launch_close), delta(w[29], launch_open))
-                if len(w) > 46 and w[46] else None)
+                completion=(delta(w[20], launch_close), delta(w[21], launch_open)) if w[43] and w[20] else None,
+                mismatches=w[39], guards=w[40], hash=w[41])
+    if pds2:
+        drain_bytes = min(count, 128)
+        fields.update(case=case, bytes=count, drain_bytes=drain_bytes, terminal=drain_bytes == count,
+                      pulse_width=w[46], completion_gate=w[47], irq_only=w[42] == IRQ_ONLY_PAD,
+                      irq_positive_close=delta(w[21], launch_open) if w[43] else None)
+    else:
+        fields.update(pub_age=w[46] if len(w) > 46 else 0, pub_word=w[47] if len(w) > 46 else 0,
+                      pub_open_count=delta(w[28], launch_open) if len(w) > 46 and w[46] else None,
+                      pub_bracket=(delta(w[28], launch_close), delta(w[29], launch_open))
+                      if len(w) > 46 and w[46] else None)
+    return fields
 
 
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["raw_magic"]) != (2683, "PDS1"):
-            raise ValueError("Expected the #2683 PDS1 mailbox")
+        if mailbox["id"] != 2683 or mailbox["raw_magic"] not in ("PDS1", "PDS2"):
+            raise ValueError("Expected the #2683 PI drain mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated PDS1 packet")
     h = HEADER.unpack_from(raw)
     magic, version, stride, complete, expected, flags, elapsed, profile = h[:8]
     layout = ROWS.get(version)
-    if magic != 0x50445331 or layout is None or stride != layout.size or profile not in (0, 1, 2, 3):
-        raise ValueError("Unsupported PDS1 layout")
+    pds2 = magic == 0x50445332
+    if ((magic, version) not in ((0x50445331, 1), (0x50445331, 2), (0x50445332, 3)) or
+            stride != layout.size or profile not in (range(4, 7) if pds2 else range(4))):
+        raise ValueError("Unsupported PI drain layout")
     if complete > expected or len(raw) != HEADER.size + complete * layout.size:
         raise ValueError("Invalid PDS1 payload length")
     if mailbox and mailbox["parameter"] != profile:
         raise ValueError("PDS1 mailbox profile mismatch")
-    return dict(mailbox=mailbox, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
+    return dict(mailbox=mailbox, version=version, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
                 profile=profile, source=h[9], dest=h[10], prime=h[11], code=h[13], offer_pc=h[14],
                 cause_pc=h[15], domain=h[18:22], video=h[27:30], read_pc=h[31],
                 reference={256: h[32]}, expected_first_word=h[33], mi_version=h[34],
-                rows=[decode_row(w) for w in layout.iter_unpack(raw[HEADER.size:])])
+                rows=[decode_row(w, pds2) for w in layout.iter_unpack(raw[HEADER.size:])])
 
 
 def launch_matches(a, b):
@@ -89,7 +102,7 @@ def pairs(packet):
         if not r["flags"] and not r["pub_age"] and r["port"] != "first RAM word":
             by_slot[r["pad"]][r["active"], r["port"]] = r
     for pad, rows in sorted(by_slot.items()):
-        for port in PORTS[1:-1]:
+        for port in PORTS[1:5]:
             active, idle, dry = rows.get((True, port)), rows.get((False, port)), rows.get((True, "dry"))
             if not active or not idle or not dry:
                 continue
@@ -129,6 +142,47 @@ def publication_pairs(packet):
                        same_open_count=r["pub_open_count"] == dry["pub_open_count"])
 
 
+def length_pairs(packet):
+    groups = defaultdict(dict)
+    for row in packet["rows"]:
+        if not row["flags"] and not row["irq_only"]:
+            groups[row["case"], row["pad"]][row["active"], row["port"]] = row
+    for (case, pad), rows in sorted(groups.items()):
+        cause = rows.get((True, "Cause"))
+        for port in ("PI_STATUS", "VI_CURRENT", "MI_VERSION"):
+            active, idle = rows.get((True, port)), rows.get((False, port))
+            if not active or not idle:
+                continue
+            same_open = (active["read_open_cycles"] == idle["read_open_cycles"] and
+                         active["read_phase"] == idle["read_phase"])
+            p = dict(case=case, bytes=active["bytes"], drain_bytes=active["drain_bytes"],
+                     terminal=active["terminal"], pulse_width=active["pulse_width"],
+                     port=port, pad=pad, opening=active["read_open_cycles"],
+                     active_reply=active["read_cycles"], idle_reply=idle["read_cycles"],
+                     active_value=active["value"], idle_value=idle["value"])
+            if same_open and launch_matches(active, idle):
+                p["signed_reply"] = active["read_cycles"] - idle["read_cycles"]
+            if cause and active["read_open_cycles"] == cause["read_open_cycles"] and launch_matches(active, cause):
+                p["independent_cause"] = cause["value"]
+            yield p
+
+
+def check_payload_lengths(packet, rom):
+    source = packet["source"] - 0x10000000
+    lengths = sorted({length for length, _ in GEOMETRIES})
+    hashes = {}
+    expected = 2166136261
+    prior = 0
+    for length in lengths:
+        for word, in iter_unpack(">I", rom[source + prior:source + length]):
+            expected = ((expected ^ word) * 16777619) & 0xffffffff
+        hashes[length] = expected
+        prior = length
+    for row in packet["rows"]:
+        if row["active"] and not row["flags"] and row["hash"] != hashes[row["bytes"]]:
+            raise ValueError(f"PI drain payload hash differs from the {row['bytes']}-byte ROM slice")
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("packets", type=Path, nargs="+")
@@ -145,15 +199,23 @@ def main():
             i = p["source"] - 0x10000000
             if int.from_bytes(rom[i:i + 4], "big") != p["expected_first_word"]:
                 raise ValueError("Cartridge first word differs from the captured reference")
+            if p["version"] == 3:
+                check_payload_lengths(p, rom)
         clean &= p["complete"] == p["expected"] and not p["flags"] and bool(p["complete"])
         if p["mailbox"]:
             kind, value, lower, upper = p["mailbox"]["result"]
             clean &= kind in (1, 8) and lower <= value <= upper
         if args.json:
-            print(json.dumps(dict(path=str(path), **p, contrasts=list(pairs(p)), publication=publication(p), publication_pairs=list(publication_pairs(p)))))
+            if p["version"] == 3:
+                print(json.dumps(dict(path=str(path), **p, contrasts=list(length_pairs(p)),
+                                      quiet_irq=[r for r in p["rows"] if r["irq_only"]])))
+            else:
+                print(json.dumps(dict(path=str(path), **p, contrasts=list(pairs(p)),
+                                      publication=publication(p), publication_pairs=list(publication_pairs(p)))))
         else:
+            ram = f", RAM {publication(p)}" if p["version"] != 3 else ""
             print(f"{path}: {p['complete']}/{p['expected']} flags={p['flags']:#x} "
-                  f"{p['elapsed'] / 46875:.3f} ms, RAM {publication(p)}")
+                  f"{p['elapsed'] / 46875:.3f} ms{ram}")
             for row in p["rows"]:
                 if row["flags"]:
                     print(f"  pad={row['pad']} {row['port']} active={row['active']} "
