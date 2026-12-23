@@ -968,6 +968,53 @@ python3 -B tools/check_indexed_map_refill.py mailbox.bin --check --json imr1.jso
 
 [Original-console qualification](qualification/cpu.md#imr1-indexed-cp0-setup-and-instruction-refills)
 
+### First consumer after a CP0 read
+
+#2847 uses MFC0 to read Status, PRId, Cause or Count, then issues a
+consumer at a fixed cached PC. It compares independent OR, OR with the
+new GPR as either input, in-place OR, a write to the same GPR using only
+independent inputs, and independent and dependent ADDIU. BEQ and BNE
+provide matched untaken and taken controls. They compare against a
+synthetic 64-bit value that no sign-extended MFC0 can produce. The
+initial GPR holds that value so a stale operand would reverse the
+branch decision. The delay slot sets a marker, and the taken path
+skips the next marker assignment.
+
+The sampler selects all six opening phases relative to the guarded
+DPC Count origin and verifies the realized phase in every arm. A
+marked gap moves MFC0 one word earlier while the consumer stays in
+place. Separate Count triplets resolve both timestamp halves. All
+instructions from warming through the last stamp live in one fixed
+scratch image. The measured path uses registers only. The test
+masks interrupt entry during the sweep and restores Status after it.
+The fixed-source witnesses ignore Cause.IP, which may change even
+with interrupts masked. The Count witness comes from the opening
+stamp, its half and the MFC0 position.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[MFC0, ch. 16](https://hack64.net/docs/VR43XX.pdf#page=469)
+
+CRU1 retains the two timestamp triplets, requested phase, case
+identifiers, gap and branch markers, and register witnesses for all
+528 samples. Default and an explicitly selected scope run the same
+matrix. The ROM checks each sample and scores the exact elapsed clocks.
+All four sources add one CPU clock for an adjacent true dependency,
+including the branch. With a gap, every form matches its independent
+control at eight clocks, or seven on the taken branch that skips a word.
+The destination-only overwrite also takes eight clocks with either gap.
+
+An adjacent Count consumer can use the earlier Count sample while
+the destination GPR retains the sample one CPU clock later. With the
+opening in the first Count half and no gap, that additional clock
+crosses a Count tick. OR and ADDIU consume the earlier sample while a
+later store of the unchanged MFC0 destination sees the incremented
+value. The ROM checks these witnesses separately. In the other opening
+half, both samples belong to the same Count tick.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cru1.z64 2847
+python3 -B tools/decode_cp0_read_consumer.py mailbox.bin > cru1.json
+```
+
 ## VI register read timing
 
 The standalone register probe aligns and warms each timed body. Two
