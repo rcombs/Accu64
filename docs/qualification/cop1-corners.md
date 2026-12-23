@@ -81,6 +81,29 @@ with host checks pinning overflow ties, directed signs and rounding into
 the normal range. Reproduce with
 `python3 tools/generate_cop1_narrow_boundaries.py --check`.
 
+## Nonfinite operations and operand priority: 1818–1821
+
+1818 and 1819 each have 960 binary arms. ADD/SUB of opposing/same infinities,
+infinity times zero and infinity divided by infinity must raise Invalid and
+return the canonical VR4300 NaN when masked. NaN-class mixtures and
+NaN/subnormal mixtures require Unimplemented in either operand order. The
+infinity, signed-zero and finite controls check operations that must succeed,
+including infinity divided by zero with Divide-by-Zero enabled.
+
+1820 and 1821 each have 720 unary arms for ABS, MOV, NEG, SQRT and conversion
+to the opposite floating precision. Inputs include both signs of zero, one,
+infinity, both NaN classes and smallest/largest subnormals. NaN payloads
+include the canonical result of Invalid itself. ABS/NEG/SQRT/conversions
+classify the source; MOV copies its raw bits, including the upper half of a
+single-format source, and preserves prior Cause as well as sticky Flags.
+Negative SQRT inputs distinguish Invalid from subnormal/NaN Unimplemented.
+
+All rows cross FS, masked/enabled Invalid and direct/delay execution, with
+source aliases distributed across arms. Unary probes start with a different
+masked Cause and sticky Flag, so overwriting the complete FCSR or leaving a
+stale Cause cannot pass. Encodings follow the VR4300 legacy NaN convention;
+host language NaN names and floating-point transformations are not used.
+
 ## Original-console scope receipts
 
 ### Original-console scope: cop1-long-limits
@@ -137,4 +160,24 @@ isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
 Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
 the exact ROM and source provenance are retained under receipt
 `cop1-narrowing-cbb58b719154`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.
+
+### Original-console scope: cop1-nonfinite
+
+Unselected ROM SHA-256 `a2c8e640f64a3dfc63d005d74b63eb34969ffaf47fdd1a5052d6699cc5781ecc`; implementation `dc2010da080d74d90b2e67a153d5dc6e0d9c176e`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1818 | 15850 | 109.138 | 129.514–131.131 |
+| 1819 | 15850 | 109.158 | 132.355–132.911 |
+| 1820 | 11366 | 80.437 | 102.935–105.127 |
+| 1821 | 11366 | 80.444 | 104.722–109.660 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`cop1-nonfinite-a2c8e640f64a`. These are scoped results; the merge queue performs the
 rebased full cold Default and same-boot warm ALL qualification.

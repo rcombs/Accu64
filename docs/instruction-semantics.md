@@ -362,6 +362,8 @@ ASID/PTE-base fields where the case specifies them.
 | 1812–1813 | Single/double-to-long `±2^53` neighbors, ties, nonfinite/subnormal inputs, explicit rounding instructions and precise traps. |
 | 1814–1815 | Signed tiny ADD/SUB/MUL/DIV results under every rounding mode, FS setting and UF/IX enable combination, plus exact minimum-normal controls. |
 | 1816–1817 | Double-to-single high/low range neighbors, rounding-dependent overflow/underflow, exact endpoints and enabled IX/OF/UF traps. |
+| 1818–1819 | Nonfinite ADD/SUB/MUL/DIV results and NaN/subnormal exception priority in both operand orders, including signed infinity/zero controls. |
+| 1820–1821 | ABS/NEG/SQRT and S↔D conversions of signed zero, infinities, NaNs and subnormals versus MOV bit/FCSR preservation. |
 
 Exception arms verify the faulting instruction and preserved destination,
 in addition to the FCSR flags, causes and enables. NaN expectations use raw
