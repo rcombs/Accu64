@@ -30,6 +30,28 @@ class ViOutputPacket(unittest.TestCase):
         struct.pack_into('>I',p,40,1);struct.pack_into('>I',p,77432+40,129)
         with self.assertRaises(ValueError):decode(p)
 
+    def test_retained_packet_interleaves_data_and_auxiliary(self):
+        p=self.packet()+bytearray(2056)
+        p[:4]=b'VRB1'
+        struct.pack_into('>128I',p,SIZE+4+2*512,*range(128))
+        d=decode(p)
+        self.assertEqual(d['retained_words'],[i for i in range(64) if i%4<2])
+        self.assertEqual(d['banks']['stopped'][-1],127)
+        self.assertEqual(len(d['source'][0]),WORDS)
+        with self.assertRaises(ValueError):decode(p[:SIZE])
+
+    def test_window_packet_has_no_rdp_command_lists_or_pixels(self):
+        p=bytearray(2428)
+        struct.pack_into('>16I',p,0,0x56485732,1,2707,0x200,736,240,32,3,73,0x3303,0,1,736*248,300,0,0)
+        struct.pack_into('>4I',p,216+36,200<<16|600,0,0,512<<16|1024)
+        d=decode(p)
+        self.assertEqual(d['window'],dict(start=200,end=600,dx=1024,offset=512,tag=73,pattern=0,hashes=(0,0)))
+        self.assertEqual(len(d['banks']['restored']),128)
+        with self.assertRaises(ValueError):framebuffer_rgb(d)
+        with self.assertRaises(ValueError):decode(p[:-1])
+        struct.pack_into('>I',p,40,1)
+        with self.assertRaises(ValueError):decode(p)
+
     def test_visible_coverage_and_destructive_hidden_bit_witness(self):
         self.assertEqual([source_pixel(20*c+10,6,32)&255 for c in range(8)],[c*32 for c in range(8)])
         self.assertEqual([source_pixel(20*c+10,6,16)&1 for c in range(8)],[0]*4+[1]*4)

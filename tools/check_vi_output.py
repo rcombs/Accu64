@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the VOS1 source/state verdict; physical VI output needs analog capture."""
+"""Decode VI chart, retained-band and horizontal window packets; physical VI output needs analog capture."""
 import argparse
 import json
 from pathlib import Path
@@ -24,12 +24,24 @@ def source_pixel(x,y,bpp,witness=False,test_id=2700,profile=0):
 
 
 def decode(data):
-    if len(data)<64:raise ValueError('Truncated VOS1 header')
+    if len(data)<64:raise ValueError('Truncated VI output header')
     h=struct.unpack_from('>16I',data)
-    if h[:2]!=(0x564f5331,1) or not 2700<=h[2]<=2707 or h[4]!=160 or h[5] not in (60,120) or h[6] not in (16,32) or h[10]>64 or h[12]!=160*h[5]+32:
-        raise ValueError('Unsupported VOS1 layout')
-    lists_offset=376+2*h[12]*4
-    if len(data)!=lists_offset+64*556:raise ValueError('Truncated or oversized VOS1 packet')
+    kind=bytes(data[:4])
+    if kind not in (b'VOS1',b'VRB1',b'VHW2') or h[1]!=1 or not 2700<=h[2]<=2707 or h[6] not in (16,32):
+        raise ValueError('Unsupported VI output packet')
+    if kind==b'VHW2':
+        if h[4:6]!=(736,240) or h[10] or h[12]!=736*248:
+            raise ValueError('Unsupported window chart layout')
+        banks_offset=376
+    else:
+        if h[4]!=160 or h[5] not in (60,120) or h[10]>64 or h[12]!=160*h[5]+32:
+            raise ValueError('Unsupported coverage chart layout')
+        lists_offset=376+2*h[12]*4
+        banks_offset=lists_offset+64*556
+    # VRB1 includes four trailing alignment bytes after the 513-word bank record.
+    suffix={b'VOS1':0,b'VHW2':2052,b'VRB1':2056}
+    if len(data)!=banks_offset+suffix[kind]:
+        raise ValueError('Truncated or oversized VI output packet')
     log=struct.unpack_from('>4I2Q4IQ2I',data,64)
     fields=('magic','version','id','parameter','width','height','bpp','aa','profile','control','lists','complete','words','fields_requested','started','ended')
     d=dict(zip(fields,h));d.pop('magic')
@@ -39,6 +51,18 @@ def decode(data):
     for name,offset in [('saved',160),('programmed',216),('restored',272)]:d[name]=struct.unpack_from('>14I',data,offset)
     d.update(zip(('first_field','last_field','fields_seen','video_owned'),struct.unpack_from('>4I',data,328)))
     d['witness']=struct.unpack_from('>8I',data,344)
+    d['format']=kind.decode()
+    if kind!=b'VOS1':
+        d['test_address']=struct.unpack_from('>I',data,banks_offset)[0]
+        d['banks']={name:struct.unpack_from('>128I',data,banks_offset+4+512*i)
+                    for i,name in enumerate(('original','prepared','stopped','restored'))}
+        if kind==b'VHW2':
+            regs=d['programmed']
+            d['window']=dict(start=regs[9]>>16,end=regs[9]&1023,dx=regs[12]&4095,
+                             offset=regs[12]>>16,tag=d.pop('profile'),pattern=d['witness'][2],
+                             hashes=d['witness'][:2])
+            return d
+        d['retained_words']=[d['banks']['stopped'][4*(i//2)+i%2] for i in range(32)]
     d['source']=[struct.unpack_from(f'>{h[12]}I',data,376+which*h[12]*4) for which in (0,1)]
     d['submissions']=[]
     for i in range(h[10]):
@@ -56,6 +80,7 @@ def framebuffer_rgb(packet,phase=0):
     Both recorded checkpoints precede the destructive coverage witnesses.
     """
     if phase not in (0,1):raise ValueError('Unknown source checkpoint')
+    if 'source' not in packet:raise ValueError('VHW2 records chart hashes only')
     words=packet['source'][phase];rgb=bytearray()
     for pixel in range(packet['width']*packet['height']):
         if packet['bpp']==32:
@@ -75,6 +100,7 @@ def main():
     p.add_argument('--source-phase',choices=('before','after'),default='before',help='Source checkpoint relative to VI scanout')
     a=p.parse_args();d=decode(a.capture.read_bytes())
     if a.source_image:
+        if "source" not in d:p.error("VHW2 records chart hashes only")
         try:from PIL import Image
         except ImportError:p.error('Pillow is required for source-image export')
         Image.frombytes('RGB',(d['width'],d['height']),framebuffer_rgb(d,int(a.source_phase=='after'))).save(a.source_image,format='PNG')

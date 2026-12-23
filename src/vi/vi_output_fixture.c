@@ -14,26 +14,69 @@
  * All state, command lists, complete before/after sources and verdicts live
  * in named scratch. Small untimed emitters belong to this owning overlay. */
 enum { VO_WIDTH=160, VO_HEIGHT=60, VO_PREFIX=16, VO_WORDS=VO_WIDTH*VO_HEIGHT+32,
-       VO_LISTS=64, VO_CAPTURE=0x100, VO_HOLD=180,
-       ACCU_vi_output_frame_OFFSET=0x10000, ACCU_vi_output_frame_BYTES=VO_WORDS*4 };
-ACCU_SCRATCH_CHECK(vi_output_frame,VO_WORDS*4,64);
+       VO_LISTS=64, VO_CAPTURE=0x100, VO_HOLD=180, VO_VISUAL=0x110, VO_WINDOW=0x200, VO_LONG_HOLD=300,
+       ACCU_vi_output_frame_OFFSET=0x10000, ACCU_vi_output_frame_BYTES=VO_WORDS*4+64 };
+ACCU_SCRATCH_CHECK(vi_output_frame,VO_WORDS*4+64,64);
 ACCU_SCRATCH_BEFORE(rdpf_live,vi_output_frame);
 ACCU_SCRATCH_BEFORE(vi_output_frame,probe_packet);
 struct vo_list { struct rdpf_io io; uint32_t words,commands[RDPF_COMMAND_WORDS]; };
+/* Stopped samples in VI_TEST_ADDR order. Only explicit captures use
+ * the diagnostic port. Ordinary VOS1 packets keep their original ABI. */
+struct vo_banks {
+    uint32_t address, original[128], prepared[128], stopped[128], restored[128];
+};
 struct vo_packet {
     uint32_t magic,version,id,parameter,width,height,bpp,aa,profile,control,lists,complete,words,fields_requested,started,ended;
     struct semantic_log log;
     struct rdpf_state rdp;
     uint32_t saved[14],programmed[14],restored[14];
     uint32_t first_field,last_field,fields_seen,video_owned,witness[8];
-    uint32_t source[2][VO_WORDS];
-    struct vo_list list[VO_LISTS];
+    union {
+        struct {
+            uint32_t source[2][VO_WORDS];
+            struct vo_list list[VO_LISTS];
+        };
+        struct vo_banks window;
+    };
+};
+struct vo_retained {
+    struct vo_packet chart;
+    struct vo_banks banks;
 };
 #define VO ((struct vo_packet *)ACCU_SCRATCH(probe_packet))
 static volatile uint32_t *const vo_vi=(void *)0xa4400000;
 _Static_assert(sizeof(struct vo_list)==556 && offsetof(struct vo_packet,source)==376 &&
                sizeof(struct vo_packet)==113016 && sizeof(struct vo_packet)<=ACCU_probe_packet_BYTES,
                "VOS1 packet ABI and capacity");
+
+_Static_assert(sizeof(struct vo_retained)<=ACCU_probe_packet_BYTES,"retained chart packet");
+
+static struct vo_banks *vo_banks(void)
+{
+    if (VO->parameter>=VO_WINDOW) return &VO->window;
+    return &((struct vo_retained *)VO)->banks;
+}
+
+/* VI_CTRL and VI_TEST_ADDR/VI_STAGED_DATA, N64brew VI rev 5791.
+ * Enter only with scanout stopped. All four lanes are required to
+ * define a complete group, including the final commit write. */
+static void vo_line(uint32_t *readback,const uint32_t *write)
+{
+    vo_vi[0]=0x3880;
+    dma_barrier();
+    if (write) for (unsigned i=0;i<128;i++) {
+        vo_vi[14]=i;
+        vo_vi[15]=write[i];
+    }
+    for (unsigned i=0;i<128;i++) {
+        vo_vi[14]=i;
+        readback[i]=vo_vi[15];
+        if (write) semantic_check(&VO->log,0x410,i,readback[i],write[i]);
+    }
+    vo_vi[14]=vo_banks()->address;
+    vo_vi[0]=0;
+    dma_barrier();
+}
 
 static inline volatile uint32_t *vo_frame(void)
 {
@@ -88,6 +131,11 @@ static void vo_cleanup(void)
 {
     if (VO->video_owned) {
         accu_vi_stop_scanout();
+        if (VO->video_owned==2) {
+            struct vo_banks *banks=vo_banks();
+            vo_line(banks->restored,banks->original);
+            semantic_check(&VO->log,0x411,14,vo_vi[14],banks->address);
+        }
         for (unsigned i=1;i<14;++i) if (i!=4) vo_vi[i]=VO->saved[i];
         vo_vi[4]=0;vo_vi[0]=VO->saved[0];
         __asm__ volatile("sync" ::: "memory");
@@ -197,32 +245,44 @@ static bool vo_field(void)
     } while (TICKS_READ()-start<2000000);
     return false;
 }
-static bool vo_video(void)
+struct vo_scan {
+    uint32_t ctrl, origin, pitch, horizontal, dx, dy;
+};
+
+/* The shared launcher crosses an empty field before opening the
+ * programmed windows. No live writes or timed CPU work during capture. */
+static bool vo_start(struct vo_scan scan)
 {
-    const uint32_t values[]={0,PhysicalAddr(ACCU_SCRATCH(vi_output_frame)+VO_PREFIX*4),VO_WIDTH,1023,0,
-        0x03e52239,525,3093,0x0c150c15,0,0x03ff0000,0x000e0204,256,256};
-    for (unsigned i=1;i<14;++i) if (i!=4) vo_vi[i]=values[i];
-    const bool started=accu_vi_start_scanout(VO->control,0x006c02ec,0x002501ff);
+    const uint32_t values[]={scan.ctrl,scan.origin,scan.pitch,1023,0,
+        0x03e52239,525,3093,0x0c150c15,scan.horizontal,0x002501ff,0x000e0204,scan.dx,scan.dy};
+    for (unsigned i=1;i<14;++i)
+        if (i!=4 && i!=9 && i!=10) vo_vi[i]=values[i];
+    const bool started=accu_vi_start_scanout(values[0],values[9],values[10]);
     semantic_check(&VO->log,0x300,0,started,1);
     if (!started) return false;
     VO->first_field=vo_vi[4];
     for (unsigned i=0;i<14;++i) {
         VO->programmed[i]=vo_vi[i];
-        const uint32_t expected=i==0 ? VO->control : i==9 ? 0x006c02ec : i==10 ? 0x002501ff : values[i];
-        if (i!=4) semantic_check(&VO->log,0x300,1+i,VO->programmed[i],expected);
+        if (i!=4) semantic_check(&VO->log,0x300,1+i,VO->programmed[i],values[i]);
     }
+    return true;
+}
+
+static bool vo_video(struct vo_scan scan)
+{
+    if (!vo_start(scan)) return false;
     /* Settle two complete fields before allowing an analog snapshot. */
     for (unsigned i=0;i<2;++i) {
         const bool crossed=vo_field();semantic_check(&VO->log,0x301,i,crossed,1);
         if (!crossed) return false;
     }
-    if (VO->parameter&VO_CAPTURE) {
+    if (VO->fields_requested) {
         if (usb_getcart()!=CART_NONE) {
             char ready[96];int bytes=snprintf(ready,sizeof ready,"ACCU64/1 VOSREADY %u %08x %08x %u\n",
-                (unsigned)VO->id,(unsigned)VO->parameter,(unsigned)VO->control,VO_HOLD);
+                (unsigned)VO->id,(unsigned)VO->parameter,(unsigned)VO->control,(unsigned)VO->fields_requested);
             if (bytes>0 && (size_t)bytes<sizeof ready) usb_write(DATATYPE_TEXT,ready,bytes);
         }
-        for (unsigned i=0;i<VO_HOLD;++i) {
+        for (unsigned i=0;i<VO->fields_requested;++i) {
             const bool crossed=vo_field();semantic_check(&VO->log,0x302,i,crossed,1);
             if (!crossed) return false;
             ++VO->fields_seen;
@@ -232,46 +292,110 @@ static bool vo_video(void)
         semantic_check(&VO->log,0x303,i,vo_vi[i],VO->programmed[i]);
     return true;
 }
+#include "vi_output_bands.inc"
+#include "vi_output_window.inc"
+
 static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
 {
     if (get_tv_type()!=TV_NTSC) { accu_skip(r,ACCU_SKIP_TV_REGION);return; }
-    memset(VO,0,sizeof *VO);semantic_reset(&VO->log,id);
-    VO->magic=0x564f5331;VO->version=1;VO->id=id;VO->parameter=accu_test_argument();
-    VO->width=VO_WIDTH;VO->height=VO_HEIGHT;VO->bpp=bpp;VO->aa=aa;VO->profile=VO->parameter&15;
+    const unsigned arg=accu_test_argument();
+    const bool window=arg>=VO_WINDOW, retained=arg>=VO_VISUAL && !window;
+    const size_t bytes=window ? offsetof(struct vo_packet,window)+sizeof(struct vo_banks) :
+                       retained ? sizeof(struct vo_retained) : sizeof *VO;
+    memset(VO,0,bytes);
+    semantic_reset(&VO->log,id);
+    VO->magic=window ? 0x56485732 : retained ? 0x56524231 : 0x564f5331;
+    VO->version=1;VO->id=id;VO->parameter=arg;
+    VO->width=VO_WIDTH;VO->height=VO_HEIGHT;VO->bpp=bpp;VO->aa=aa;
+    VO->profile=window ? 0 : retained ? vo_band_gamma(arg) : arg&15;
     VO->control=0x3000|(bpp==32 ? 3 : 2)|(aa<<8)|((VO->profile&1) ? 8 : 0)|
         ((VO->profile&2) ? 4 : 0)|((VO->profile&4) ? 16 : 0)|((VO->profile&8) ? 0x10000 : 0);
-    VO->words=VO_WORDS;VO->fields_requested=VO->parameter&VO_CAPTURE ? VO_HOLD : 0;
+    VO->words=VO_WORDS;
+    VO->fields_requested=arg>=VO_VISUAL ? VO_LONG_HOLD : arg&VO_CAPTURE ? VO_HOLD : 0;
     for (unsigned i=0;i<14;++i) VO->saved[i]=vo_vi[i];
-    accu_probe_capture(id,VO,sizeof *VO);VO->started=TICKS_READ();
+    accu_probe_capture(id,VO,bytes);VO->started=TICKS_READ();
     if (!rdpf_begin(r,&VO->log)) goto finish;
     accu_on_cleanup(vo_cleanup);VO->video_owned=1;accu_vi_stop_scanout();
+    if (arg>=VO_VISUAL) {
+        struct vo_banks *banks=vo_banks();
+        banks->address=vo_vi[14];
+        vo_line(banks->original,NULL);
+        VO->video_owned=2;
+    }
+    if (window) {
+        vo_window(arg);
+        goto finish;
+    }
+    if (retained && !vo_prepare_band(arg)) goto finish;
     if (!vo_render()) goto finish;
     vo_source(0,false);
-    if (!vo_video()) goto finish;
-    accu_vi_stop_scanout();vo_source(1,false);
+    struct vo_scan scan={VO->control,PhysicalAddr(vo_frame()+VO_PREFIX),VO_WIDTH,
+                         retained && bpp==32 ? 0x003f02bf : 0x006c02ec,256,256};
+    if (!vo_video(scan)) goto finish;
+    accu_vi_stop_scanout();
+    if (retained) vo_check_band(arg);
+    vo_source(1,false);
     if (!vo_witness()) goto finish;
     vo_source(2,true);
 finish:
     vo_cleanup();VO->rdp=*RDPF_STATE;VO->ended=TICKS_READ();
     semantic_check(&VO->log,0xffff,0,VO->fields_seen,VO->fields_requested);
     semantic_finish(r,&VO->log);VO->complete=1;
-    accu_probe_capture(id,VO,sizeof *VO);
+    accu_probe_capture(id,VO,bytes);
 }
-static const struct accu_parameter_range vo_ranges[]={
-    {1,15,1,"Filter flags: gamma1, gamma-dither2, divot4, dedither8"},
-    {0x100,0x10f,1,"Analog capture: READY then 180 fields; low nibble selects filters"},
+
+/* Controller labels are limited to 19 characters. Expose the same
+ * numbered options to USB and the menu, scoped to the applicable row. */
+#define VO_OPTION(arg,label) {arg,arg,1,label}
+#define VO_COMMON \
+    {1,15,1,"Filter flags: gamma1, gamma-dither2, divot4, dedither8"}, \
+    {0x100,0x10f,1,"Analog capture: READY then 180 fields; low nibble selects filters"}, \
+    VO_OPTION(0x200,"Window 200-600"), VO_OPTION(0x201,"Wide 140-676"), \
+    VO_OPTION(0x202,"Window 201-600"), VO_OPTION(0x203,"Window 200-601"), \
+    VO_OPTION(0x204,"Window 232-632"), VO_OPTION(0x205,"Black control"), \
+    VO_OPTION(0x206,"Flat control"), VO_OPTION(0x207,"Half scale 512"), \
+    VO_OPTION(0x208,"X increment 513"), VO_OPTION(0x209,"Offset 2 pixels"), \
+    VO_OPTION(0x20a,"Offset half pixel")
+#define VO_HALF_PULSES {0x72d,0x731,1,"Pulse 512 W13-17"}
+
+static const struct accu_parameter_range vo_ranges[]={VO_COMMON};
+static const struct accu_parameter_range vo_half_ranges[]={VO_COMMON,VO_HALF_PULSES};
+static const struct accu_parameter_range vo_band_ranges[]={
+    VO_OPTION(BAND_ORIGINAL,"Original guards"), VO_OPTION(BAND_CHANGED,"Changed guards"),
+    VO_OPTION(BAND_PRIMED,"Primed bars"), VO_OPTION(BAND_DIRECT,"Direct bars"),
+    VO_OPTION(BAND_TAG,"Primed tags"), VO_OPTION(BAND_DIRECT_TAG,"Direct tags"),
+    VO_OPTION(BAND_ROW59,"Prime row 59"), VO_OPTION(BAND_ROW29,"Prime row 29"),
+    VO_OPTION(BAND_MENU_RED,"Red menu"), VO_OPTION(BAND_MENU_GREEN,"Green menu"),
+    VO_OPTION(BAND_ZERO_PAD,"Gamma zero pad"), VO_OPTION(BAND_COLOR_PAD,"Gamma red-green"),
+    VO_OPTION(BAND_GAMMA,"Gamma primed bars"), VO_COMMON
 };
-static const struct accu_parameters vo_parameters={.ranges=vo_ranges,.range_count=2};
-const struct accu_test_meta accu_vi_output_meta={.parameters=&vo_parameters};
+static const struct accu_parameter_range vo_sweep_ranges[]={
+    VO_OPTION(BAND_STRIPES32,"Direct stripes 32"), VO_COMMON,
+    {0x303,0x318,1,"Pulse S320 W3-24"}, {0x323,0x338,1,"Pulse S321 W3-24"},
+    {0x343,0x358,1,"Pulse S448 W3-24"}, {0x363,0x378,1,"Pulse S449 W3-24"},
+    {0x70d,0x711,1,"Pulse 511 W13-17"}, VO_HALF_PULSES, {0x74d,0x751,1,"Pulse 513 W13-17"},
+    {0x400,0x420,1,"X step sweep"}, {0x430,0x43b,1,"Offset dx1024"},
+    {0x440,0x44b,1,"Offset dx512"}, {0x450,0x45b,1,"Offset dx768"},
+    {0x500,0x520,1,"Left 184-216"}, {0x540,0x560,1,"Right 584-616"},
+    {0x580,0x5c0,1,"Pan -32 to +32"}, {0x600,0x614,1,"Outer left"},
+    {0x620,0x638,1,"Outer right"}
+};
+#define VO_PARAMS(name,options) \
+    static const struct accu_parameters name##_parameters={.ranges=options,.range_count=sizeof(options)/sizeof(options[0])}; \
+    const struct accu_test_meta name={.parameters=&name##_parameters}
+VO_PARAMS(accu_vi_output_meta,vo_ranges);
+VO_PARAMS(accu_vi_half_meta,vo_half_ranges);
+VO_PARAMS(accu_vi_band_meta,vo_band_ranges);
+VO_PARAMS(accu_vi_sweep_meta,vo_sweep_ranges);
 #define ROW(fn,id,bits,aa) static void fn(struct accu_result *r) { vo_run(r,id,bits,aa); }
 ROW(vo16aa0,2700,16,0) ROW(vo16aa1,2701,16,1) ROW(vo16aa2,2702,16,2) ROW(vo16aa3,2703,16,3)
 ROW(vo32aa0,2704,32,0) ROW(vo32aa1,2705,32,1) ROW(vo32aa2,2706,32,2) ROW(vo32aa3,2707,32,3)
 #undef ROW
-#define ENTRY(id,label,fn) {id,label,fn,.flags=ACCU_TEST_QUIET|ACCU_TEST_CLEAR_PI,.meta=&accu_vi_output_meta}
+#define ENTRY(id,label,fn,options) {id,label,fn,.flags=ACCU_TEST_QUIET|ACCU_TEST_CLEAR_PI,.meta=&options}
 ACCU_TEST_TABLE(accu_vi_output_tests)={
-    ENTRY(2700,"vi.output-source.rgba16-aa0",vo16aa0),ENTRY(2701,"vi.output-source.rgba16-aa1",vo16aa1),
-    ENTRY(2702,"vi.output-source.rgba16-aa2",vo16aa2),ENTRY(2703,"vi.output-source.rgba16-aa3",vo16aa3),
-    ENTRY(2704,"vi.output-source.rgba32-aa0",vo32aa0),ENTRY(2705,"vi.output-source.rgba32-aa1",vo32aa1),
-    ENTRY(2706,"vi.output-source.rgba32-aa2",vo32aa2),ENTRY(2707,"vi.output-source.rgba32-aa3",vo32aa3),{0},
+    ENTRY(2700,"vi.output-source.rgba16-aa0",vo16aa0,accu_vi_output_meta),ENTRY(2701,"vi.output-source.rgba16-aa1",vo16aa1,accu_vi_half_meta),
+    ENTRY(2702,"vi.output-source.rgba16-aa2",vo16aa2,accu_vi_half_meta),ENTRY(2703,"vi.output-source.rgba16-aa3",vo16aa3,accu_vi_band_meta),
+    ENTRY(2704,"vi.output-source.rgba32-aa0",vo32aa0,accu_vi_output_meta),ENTRY(2705,"vi.output-source.rgba32-aa1",vo32aa1,accu_vi_output_meta),
+    ENTRY(2706,"vi.output-source.rgba32-aa2",vo32aa2,accu_vi_output_meta),ENTRY(2707,"vi.output-source.rgba32-aa3",vo32aa3,accu_vi_sweep_meta),{0},
 };
 #undef ENTRY
