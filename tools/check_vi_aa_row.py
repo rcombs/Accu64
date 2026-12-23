@@ -14,10 +14,15 @@ ID = 2475
 HEADER = Struct(">24I")
 ROW = Struct(">56I")
 BANK = 0x10000
-MODES = {1: "AA0", 2: "AA1", 4: "AA2", 5: "H closed", 6: "V empty"}
+MODES = {0: "H closed", 1: "AA0", 2: "AA1", 4: "AA2", 5: "H closed", 6: "V empty"}
 CASE_MODES = (6, 5, 4)
 HORIZONTAL_MODES = (5, 1, 2, 4)
 HORIZONTAL_STEPS = {768: (-12, -6, -2, 2, 6, 12), 896: (-12, -6, -2, 0, 2, 6, 12)}
+DEMAND_MODES = {0x30: (0, 1), 0x31: (5, 4)}
+DEMAND_PLACES = {0x680000: "same-bank", 0x780000: "other-bank", 0x480000: "other-device"}
+DEMAND_AGES = (384, 388, 392, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 406, 408, 410,
+               412, 415, 418, 422, 428, 438)
+DEMAND_COUNT = 16 * len(DEMAND_PLACES) * len(DEMAND_AGES)
 
 
 def bracket(stamps, edge):
@@ -31,6 +36,11 @@ def phase(stamps, origin):
 
 def order(profile, cell, expected):
     cell, repeat = divmod(cell, 2)
+    if profile in DEMAND_MODES:
+        cell, age = divmod(cell, len(DEMAND_AGES))
+        cell, mode = divmod(cell, 2)
+        cached, place = divmod(cell, len(DEMAND_PLACES))
+        return DEMAND_MODES[profile][mode], tuple(DEMAND_PLACES)[place], cached, DEMAND_AGES[age], repeat
     if profile == 4:
         cell, place = divmod(cell, 2)
         cell, late = divmod(cell, 2)
@@ -53,10 +63,12 @@ def decode(raw):
             "victim prime frame origin frame_expected frame_before frame_after")
     packet = dict(zip(keys.split(), h))
     profile, expected = packet["profile"], packet["expected"]
-    if (packet["magic"], packet["version"], packet["stride"]) != (0x56524431, 1, ROW.size):
+    demand_profile = profile in DEMAND_MODES
+    if (packet["magic"], packet["version"], packet["stride"]) != (0x56524431, 2 if demand_profile else 1, ROW.size):
         raise ValueError("invalid VRD1 identity")
-    if (profile != 4 and profile != 5 or profile == 4 and expected != 96
+    if (profile not in (4, 5, *DEMAND_MODES) or profile == 4 and expected != 96
             or profile == 5 and expected not in HORIZONTAL_STEPS
+            or demand_profile and expected != DEMAND_COUNT
             or packet["count"] > expected or len(raw) != HEADER.size + ROW.size * packet["count"]):
         raise ValueError("invalid VRD1 visit count")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (ID, profile, 0):
@@ -71,19 +83,29 @@ def decode(raw):
             raise ValueError(f"unexpected VRD1 visit {i}")
         edge, stamps, prime_edge, prime_stamps = w[13:15], w[33:39], w[48:50], w[50:53]
         ri_before, ri_after, prime_ri = w[41:44], w[44:47], w[53:56]
-        demand, prime = bracket(stamps[:3], edge), bracket(prime_stamps, prime_edge)
+        opening, prime = bracket(stamps[:3], edge), bracket(prime_stamps, prime_edge)
         observed = 2 * delta(stamps[3], stamps[2]) + delta(stamps[4], stamps[3]) - delta(stamps[1], stamps[0])
         if not flags and (observed != clocks or phase(stamps[:3], w[40]) != w[39]
                           or phase(prime_stamps, w[40]) != 0):
             raise ValueError(f"invalid VRD1 phase reconstruction at visit {i}")
-        rows.append(dict(index=i, visit=visit, mode=MODES[mode], place=("near", "far")[place], late=bool(late),
-                         age=age, repeat=repeat, control=control, h=h_start, v=v_start,
-                         tags=[tag0, tag1], clocks=clocks, flags=flags, origin=w[40], phase=w[39],
-                         beam=w[27:30], value=w[23], edge=edge, stamps=stamps, opening=demand,
-                         close=bracket(stamps[3:], edge), prime=w[30:33], prime_edge=prime_edge,
-                         prime_open=prime, prime_stamps=prime_stamps, prime_ri=prime_ri,
-                         ri_before=ri_before, ri_after=ri_after, bank=int(bool(ri_before[1] & BANK)),
-                         prime_bank=int(bool(prime_ri[1] & BANK))))
+        close = bracket(stamps[3:], edge)
+        if demand_profile:
+            # Unlike the opening triplet, the closing stamps are 3/3
+            # clocks apart. Use the first closing stamp for the return.
+            close = [bound - 6 for bound in close]
+        row = dict(index=i, visit=visit, mode=MODES[mode],
+                   place=DEMAND_PLACES[place] if demand_profile else ("near", "far")[place],
+                   late=bool(late) if not demand_profile else False,
+                   age=age, repeat=repeat, control=control, h=h_start, v=v_start,
+                   tags=[tag0, tag1], clocks=clocks, flags=flags, origin=w[40], phase=w[39],
+                   beam=w[27:30], value=w[23], edge=edge, stamps=stamps, opening=opening,
+                   close=close, prime=w[30:33], prime_edge=prime_edge,
+                   prime_open=prime, prime_stamps=prime_stamps, prime_ri=prime_ri,
+                   ri_before=ri_before, ri_after=ri_after, bank=int(bool(ri_before[1] & BANK)),
+                   prime_bank=int(bool(prime_ri[1] & BANK)))
+        if demand_profile:
+            row.update(address=place, demand_class="clean-miss" if late else "uncached")
+        rows.append(row)
     return dict(packet, rows=rows, video=h[20:], mailbox=mailbox)
 
 
@@ -105,6 +127,8 @@ def contrast(row, control):
 
 
 def comparisons(packet):
+    if packet["version"] == 2:
+        return demand_comparisons(packet)
     rows = defaultdict(list)
     for row in packet["rows"]:
         if not row["flags"]:
@@ -132,6 +156,35 @@ def comparisons(packet):
     return dict(records)
 
 
+def demand_comparisons(packet):
+    rows = defaultdict(list)
+    for row in packet["rows"]:
+        if not row["flags"]:
+            key = tuple(row[field] for field in ("visit", "age", "bank", "place", "demand_class", "mode"))
+            rows[key].append(row)
+    records = defaultdict(list)
+    for (visit, age, bank, place, access, mode), candidates in rows.items():
+        common = (visit, age, bank)
+        references = {}
+        if mode != "H closed":
+            references["horizontal"] = (*common, place, access, "H closed")
+        if access == "clean-miss":
+            references["demand_class"] = (*common, place, "uncached", mode)
+        if place != "same-bank":
+            references["placement"] = (*common, "same-bank", access, mode)
+        for name, key in references.items():
+            for row in candidates:
+                for control in rows.get(key, []):
+                    pair = contrast(row, control)
+                    if pair:
+                        pair.update(demand_class=access, address=row["address"],
+                                    control_address=control["address"], control_class=control["demand_class"],
+                                    close=row["close"], control_close=control["close"],
+                                    same_demand_ri=row["ri_before"][1] == control["ri_before"][1])
+                        records[name].append(pair)
+    return dict(records)
+
+
 def passed(packet):
     mailbox = packet["mailbox"]
     valid_result = True
@@ -155,8 +208,14 @@ def main():
         parser.error(str(error))
     pairs = comparisons(packet)
     print(f"VRD1 parameter {packet['profile']} {packet['count']}/{packet['expected']} visits, flags {packet['flags']:#x}")
-    if packet["profile"] == 4:
-        for mode in MODES.values():
+    if packet["version"] == 2:
+        groups = defaultdict(Counter)
+        for row in packet["rows"]:
+            groups[row["place"], row["demand_class"], row["mode"]][row["clocks"]] += 1
+        for (place, access, mode), hist in groups.items():
+            print(place, access, mode, dict(sorted(hist.items())))
+    elif packet["profile"] == 4:
+        for mode in dict.fromkeys(MODES.values()):
             for place in ("near", "far"):
                 for late in (False, True):
                     rows = [r for r in packet["rows"] if (r["mode"], r["place"], r["late"]) == (mode, place, late)]

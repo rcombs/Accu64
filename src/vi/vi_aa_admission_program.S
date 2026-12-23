@@ -180,7 +180,7 @@ accu_vi_aa_admission_offsets:
     .word .Lrequest2-accu_vi_aa_admission_image
     .word .Lrequest3-accu_vi_aa_admission_image
     .balign 32
-    .globl vaa_warm_end, vaa_end, vaa_compare_poll, vaa_precise_poll, vaw_poll, vaw_load, vaw_end
+    .globl vaa_warm_end, vaa_end, vaa_compare_poll, vaa_precise_poll, vaw_poll, vaw_alias, vaw_load, vaw_end
     .set vaa_end,.Lend
 
 vaw_gate:
@@ -206,6 +206,7 @@ vaw_gate:
     sw      $t0,VAW_RI_BEFORE($a0)
     sw      $t1,VAW_RI_BEFORE+4($a0)
     sw      $t3,VAW_RI_BEFORE+8($a0)
+vaw_alias:
     lui     $t0,0x2000
     or      $a1,$a1,$t0
     move    $v0,$a3

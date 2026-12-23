@@ -600,7 +600,7 @@ static void test(struct accu_result *result)
         vaw_test(result);
         return;
     }
-    if (profile == VRD_PROFILE || profile == VRD_HORIZONTAL) {
+    if (profile == VRD_PROFILE || profile == VRD_HORIZONTAL || vrd_demand_profile(profile)) {
         vrd_test(result, profile);
         return;
     }
@@ -711,6 +711,8 @@ static const struct accu_parameter_range ranges[] = {
     {WORD_SWEEP, WORD_SWEEP, 1, "AA0, AA1 and AA2 word admission"},
     {VRD_PROFILE, VRD_PROFILE, 1, "VI row displacement and bank crossover"},
     {VRD_HORIZONTAL, VRD_HORIZONTAL, 1, "First eight AA word admission windows"},
+    {VRD_DEMAND_AA0, VRD_DEMAND_AA0, 1, "AA0 VI window by CPU demand and placement"},
+    {VRD_DEMAND_AA2, VRD_DEMAND_AA2, 1, "AA2 VI window by CPU demand and placement"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2475 = {.parameters = &parameters};
