@@ -1345,10 +1345,12 @@ give the expected row count, captured row count and profile.
 Default declares 216 rows and profile 0, for a complete payload of
 30,564 bytes. Profile 1 declares the same row count. The decoder also
 accepts archived Default packets with 72 expected rows and phases
-0 and 3. Within the forward visit the rows are ordered by store plan,
-phase, then warm or cold successor. The reverse visit reverses this
-entire order. Absolute windows and matched NOP comparisons retain
-their per-phase measurements.
+0 and 3. The first six words of a row are visit, plan, store count,
+gap, cold-successor flag and guard flags. Word 10, counted from zero,
+holds the phase. Each six-phase visit has 108 rows ordered by store
+plan, phase, then warm or cold successor. Visit 0 follows this order
+and visit 1 reverses it. Absolute windows and matched NOP comparisons
+retain their per-phase measurements.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vif1.z64 2469 1

@@ -1824,6 +1824,46 @@ The ROMs, ELF, raw timings, decoder and request revision
 are in
 `Accu64Validation/runs/0d195d815a940197ef805efde3329b22d58f489b6249d9a6dce5914b9a1bcf3d/`.
 
+### Six-phase Default
+
+The expanded Default schedule at `f585b076` passed on an original
+NTSC N64 with Expansion Pak, direct SummerCart64 boot, four neutral
+controllers and the landing EEPROM seed. The tested ROM displays
+the base revision `8f0a4489` and has SHA-256
+`6e18e22fee1e4d9fdc9cc43ab2cbfd30a11545dbbf7fc65c5face7e9eda02f5c`.
+
+The two cold-menu Default captures had intersecting RI opening
+brackets on all 216 corresponding rows and identical values for all
+936 scored checks. In the completed sequence, explicit profile 1 and
+warm Default again returned the same 936 values. Each capture retained
+96 nontrivial same-phase quartets with overlapping refresh-age brackets.
+The existing VWT1, PWI1 and mixed-register holdouts (#2462, #2466 and
+#2468) passed.
+
+| Profile | Rows | Scored checks | USB RUN to test end (ms) |
+| --- | ---: | ---: | ---: |
+| Cold-menu Default | 216 | 936 | 104.463 |
+| Explicit profile 1 | 216 | 936 | 83.408 |
+| Warm-menu Default after the holdouts | 216 | 936 | 84.849 |
+
+Each row brackets the RI BANK transition before the 512-Count wait
+and the copied worker's opening triplet at `0x801a6240`. The ROM
+checks the realized residue from the opening Count and its half,
+checks the cache tags and refresh guards, and grades the successor,
+ordered read and total spans and their matched interactions at the
+existing limits. The six-phase schedule covers all three residues
+and both Count halves.
+
+On sealed Mupen64Plus, the unselected ROM emitted a generation 1
+profile 0 IS-Viewer failure with all 216 rows and CRC-32 `e5475b80`.
+The 30,564-byte payload decodes into 672 in-band checks out of 936.
+The worst excess is +2 CPU clocks, matching the ROM result page.
+All 936 values match the archived six-phase Mupen run at relative
+phase offset 1 modulo 3. That offset describes the recorded phase
+labels across boots. The IS-Viewer retained flag is 0, as in the legacy
+Default captures. The `vif-default-phase-coverage-6e18e22f` archive
+holds the complete failure stream, captures and decoder output.
+
 ### VIF1 last-store spacing, parameter 2
 
 Two direct NTSC SummerCart64 cold boots passed all 504 visits each.
