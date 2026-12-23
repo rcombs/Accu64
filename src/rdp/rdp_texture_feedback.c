@@ -26,11 +26,15 @@ enum {
 enum { NO_SYNC, PIPE, LOAD, BOTH, DRAINED, PRESEEDED, RETAINED_TAG, OLD_SOURCE };
 enum { QUIET, SOURCE_LW, CURRENT_LW, TMEM_LW, IRQ };
 static const uint8_t gaps[] = {0, 1, 2, 4, 8, 16, 32, MAX_GAP};
-static const uint16_t source_ages[][6] = {{96, 192, 384, 768, 1536, 3072},
-                                          {1536, 3072, 4608, 6144, 8192, 12288}};
-static const uint16_t device_ages[] = {128, 1024, 8192};
+/* The first console sweep found stable new texels throughout the gap
+   matrix. Refine the independent CPU windows near source publication
+   and the trailing interrupt instead of adding duplicate gap cuts. */
+static const uint16_t source_ages[][8] = {{96, 192, 224, 256, 288, 320, 352, 384},
+                                         {8192, 8704, 8960, 9152, 9344, 9472, 9600, 9728}};
+static const uint16_t device_ages[] = {128, 1024, 8192, 8960, 9216, 9344, 9408, 9472, 9536, 9600};
 #define LEN(a) (sizeof(a) / sizeof(*(a)))
-enum { PER_STRIP = 4 * LEN(gaps) + 4 + 2 * (LEN(source_ages[0]) + 2 * LEN(device_ages) + 1),
+enum { IRQ_AGE = 8704, PER_DEVICE = 2 * LEN(device_ages) + 1,
+       PER_STRIP = 4 * LEN(gaps) + 4 + 2 * LEN(source_ages[0]) + 3 * PER_DEVICE,
        PER_VISIT = 2 * PER_STRIP, ROWS = 2 * PER_VISIT };
 struct plan { uint16_t age; uint8_t arm, strip, gap, observer; };
 struct dp_record { uint32_t lo, hi, start, end, current, status, mi, ack, tmem; };
@@ -404,6 +408,16 @@ static const struct plan compact[] = {
     {0, BOTH, 1, 0, QUIET}, {0, DRAINED, 1, 0, QUIET}, {0, RETAINED_TAG, 1, 0, QUIET},
 };
 
+static struct plan *plan_device_observers(struct plan *out, unsigned arm, unsigned strip)
+{
+    for (unsigned i = 0; i < LEN(device_ages); ++i) {
+        *out++ = (struct plan){device_ages[i], arm, strip, 0, CURRENT_LW};
+        *out++ = (struct plan){device_ages[i], arm, strip, 0, TMEM_LW};
+    }
+    *out++ = (struct plan){IRQ_AGE, arm, strip, 0, IRQ};
+    return out;
+}
+
 static void make_plan(struct plan out[PER_VISIT])
 {
     for (unsigned strip = 0; strip < 2; ++strip) {
@@ -415,12 +429,9 @@ static void make_plan(struct plan out[PER_VISIT])
         for (unsigned arm = NO_SYNC; arm <= BOTH; arm += BOTH) {
             for (unsigned i = 0; i < LEN(source_ages[0]); ++i)
                 *out++ = (struct plan){source_ages[strip][i], arm, strip, 0, SOURCE_LW};
-            for (unsigned i = 0; i < LEN(device_ages); ++i) {
-                *out++ = (struct plan){device_ages[i], arm, strip, 0, CURRENT_LW};
-                *out++ = (struct plan){device_ages[i], arm, strip, 0, TMEM_LW};
-            }
-            *out++ = (struct plan){32, arm, strip, 0, IRQ};
+            out = plan_device_observers(out, arm, strip);
         }
+        out = plan_device_observers(out, RETAINED_TAG, strip);
     }
 }
 
