@@ -1037,6 +1037,43 @@ The localization ROM and traces are in
 packet receipts, row-turn traces, and verification scripts are in
 `Accu64Validation/runs/index-hsync-score-ca3e54d93046`.
 
+## Indexed writeback closing Count destinations
+
+[ICW1 #35/1](../cpu.md#indexed-writeback-closing-count-destinations)
+passed all 16 visits on each of two direct-SC64 cold boots and two
+warm dispatches on the original NTSC Expansion Pak console. The
+warm control passed #32 at 5,123 CPU clocks, #33 at 5,267, #34 at
+6,499 and the #35 263-iteration prefix at 5,515. Both warm #35
+Default dispatches passed their 86-sweep score with the original
+closing sequence.
+
+| Timed train | Original destination | Distinct destination |
+| --- | ---: | ---: |
+| 64 clean indices | 644 CPU clocks | 643 CPU clocks |
+| 512 dirty indices, nominal floor | 10,756 CPU clocks | 10,755 CPU clocks |
+
+Both quiet timings reproduced in every reciprocal phase and order.
+The original full control also measured 10,757, 10,760 and 10,762
+clocks with projected HSYNC delay. The distinct arm measured 10,755
+on the scored cold and warm runs. A distinct-destination scout
+captured 10,756 clocks with the one-clock HSYNC carry. Its final
+in-loop stamps and retained terminal-to-close interval fit the same
+phase-conditioned model.
+
+The final branch-delay MFC0 shares `$t9` with the first closing
+read in the original arm. Writing that delay-slot result to `$t1`
+instead accounts for the one-clock difference in the quiet train
+and the full-wave floor. In this arm the terminal read is one CPU
+clock before the first closing read. The reciprocal Count halves
+resolve it as zero Count for an odd closing half and one Count for
+an even closing half. The data locate the cost at the closing
+sequence under the same cache and launch conditions.
+
+The scoped ROM SHA-256 is
+`ff24003b98be6f99a78d9da97066f64e938d92de3dd2dacd8fb1186a3aab64e1`.
+The archive retains the pre-score scout, reciprocal raw packets,
+warm holdout traces, and exact request revision.
+
 ## IWP1 indexed writeback startup and row turn
 
 [The #33 parameter 1 scope](../cpu.md#indexed-writeback-startup-and-the-2-kib-row-turn)
