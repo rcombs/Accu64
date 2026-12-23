@@ -365,6 +365,7 @@ ASID/PTE-base fields where the case specifies them.
 | 1818–1819 | Nonfinite ADD/SUB/MUL/DIV results and NaN/subnormal exception priority in both operand orders, including signed infinity/zero controls. |
 | 1820–1821 | ABS/NEG/SQRT and S↔D conversions of signed zero, infinities, NaNs and subnormals versus MOV bit/FCSR preservation. |
 | 1822–1823 | All masked FCSR Cause combinations with sticky Flags and complementary enables; intermediate DIV→MOV→ADD state without resetting FCSR. |
+| 1824 | Exact largest-finite × smallest-normal products with every sign/order/RM/FS/enable combination, plus largest-finite cancellation and signed zero. |
 
 Exception arms verify the faulting instruction and preserved destination,
 in addition to the FCSR flags, causes and enables. NaN expectations use raw

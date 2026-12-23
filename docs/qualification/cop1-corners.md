@@ -122,6 +122,23 @@ FCSR snapshots, final payloads, normal completion and fixture restoration
 are scored in the ROM. See VR4300 UM §7.4 and chapter 8.
 
 
+## Exact finite extrema: 1824
+
+This 576-arm row covers both precisions. Multiplying the largest finite
+value by the smallest normal is exact: `4 - 2^(2-p)`, with `p=24` for
+single and `p=53` for double. The expected raw results are `0x407fffff`
+and `0x400fffffffffffff` before applying the product sign. Neither Overflow,
+Underflow nor Inexact may be raised despite the extreme source exponents.
+
+Cross both operand orders, all four sign combinations, every rounding mode,
+FS clear/set, all exception enables disabled/set and direct/delay execution.
+Source aliases are distributed throughout the product arms. Additional
+largest-finite cancellation controls exercise all four destination/delay
+shapes and require negative zero only with round-toward-negative-infinity.
+All results, full FCSR, preservation and normal completion are console-scored.
+References: VR4300 UM §7.5 and chapter 17 MUL/ADD, and nemu64-test MulS/MulD.
+
+
 ## Original-console scope receipts
 
 ### Original-console scope: cop1-long-limits
@@ -216,4 +233,21 @@ isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
 Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
 the exact ROM and source provenance are retained under receipt
 `cop1-fcsr-history-85b94167d06c`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.
+
+### Original-console scope: cop1-finite-extrema
+
+Unselected ROM SHA-256 `1094c77ab925bb2046374080a4cb007f0f2533fbbbebb6d2e1deda653388c76b`; implementation `a74481f8eb01f8d046b53742182978906693ad09`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1824 | 7786 | 56.492 | 76.447–81.378 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`cop1-finite-extrema-1094c77ab925`. These are scoped results; the merge queue performs the
 rebased full cold Default and same-boot warm ALL qualification.
