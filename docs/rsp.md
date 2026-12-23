@@ -4098,6 +4098,72 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pso1.z64 2487 0
 python3 -B tools/check_rsp_posted_signal.py cold-a/raw.bin cold-b/raw.bin
 ```
 
+## MI reads across a posted SP_STATUS write
+
+MIS1 (#2682) reuses PSO1's resident RSP observer and the same CPU
+scratch PCs for `CLEAR_HALT`, the eight-slot prefix, and `SET_SIG0`.
+The prefix is either empty or ends with two same-value `VI_WIDTH`
+writes. A single CPU `LW` follows the signal at one scheduled cut.
+Its matched sham keeps the posted write and annuls the load. Other
+controls read with the signal store removed, write zero to
+`SP_STATUS`, or place the read after a long opening delay. The RSP
+samples its own STATUS and SIG0 stays independent of MI.SP.
+[RSP Programmer's Guide, Tables 4-1 through 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The CPU keeps timestamps in registers through the load and uses a
+dependent instruction before closing the bracket. At the adjacent
+cut the open stamp comes from the matching sham. At subsequent cuts
+the sampler stamps before the load. The raw packet retains the
+SIG0 bit from every RSP sample, the first invalid STATUS value if
+present, and the last-clear and first-set sample indices. VI is
+stopped after an empty field and DMA is idle during the visits. After
+warming the CPU image, the worker brackets an RI BANK edge and settles
+into the ensuing refresh gap before reaching the Count gate. The packet
+retains the edge brackets and the ROM verifies that every visit stays
+inside the gap. A separate crossing sweep found that refresh can extend
+both isolated and posted-write `VI_WIDTH` reads at the same opening
+age without changing the RSP signal sample.
+[VR4300 User's Manual, §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+Both clocks use the CPU Count stamp immediately before `CLEAR_HALT`
+as their launch reference. Separate calibration visits leave the RSP
+observer in place and read one of its DMEM sample words at a known
+CPU age. They retain the last empty and earliest populated read
+brackets. A DMEM observation includes the RSP's local store and CPU
+read service. This leaves an aperture between the STATUS sample and
+the CPU witness. When at least two anchors admit a common six-clock
+sample cadence, the decoder estimates the signal bracket using
+that mapping and a 12-CPU-clock allowance before DMEM publication.
+The CPU-to-RSP clock ratio is 3:2.
+[RSP Programmer's Guide, clock relationship](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26)
+
+The full scope crosses all six launch phases with the `MI_VERSION`
+sweep and selected `MI_INTR` and `VI_WIDTH` cuts. Parameters `1` and
+`2` select opposite traversal orders. Default runs a representative
+selection with the same physical controls.
+
+On original hardware the adjacent `MI_VERSION` read closed 8–9 CPU
+clocks later than its isolated control, or 27–29 clocks later with
+the two VI writes. The closing penalty tapered with the opening cut.
+At a 30-clock cut it had disappeared in both histories. The inert
+SP_STATUS write gave the same CPU timing and left SIG0 clear. Adding
+the read did not change the matched first-signal sample. The early
+return stamps overlap the calibrated signal brackets. A read waiting
+for the earlier command to complete is consistent with those
+intervals.
+
+The ROM grades the isolated read and post-store timing, the decay of
+the read's closing penalty, and both the prefix and read contrasts in
+the RSP observation. Its result uses normalized ppm to retain CPU
+clocks and RSP sample indices as separate measurements. The decoder
+also preserves the raw DMEM calibration bins and compares the CPU
+close against the common-launch estimate.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mis1.z64 2682 2
+# Retrieve RAW 2682 after the scoped run.
+python3 -B tools/decode_mi_across_sp_store.py capture.bin
+```
 
 ## SBE1 SP DMA across an RI BANK edge
 
