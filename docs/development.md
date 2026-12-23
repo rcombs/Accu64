@@ -165,6 +165,21 @@ verify that it detected that input before scoring the behavior under test.
 See the [in-ROM validation audit](validation-audit.md) for existing gaps
 and compact cases to qualify.
 
+### Keep console captures reproducible
+
+For every checked-in image captured from a console, the code that produces
+the pictured output must remain reachable in a **standard Accu64 build**.
+This includes physical video captures and exported framebuffers. A separate
+ROM, a local patch or a special build flag alone is insufficient. Use an
+on-demand variant or a boot menu entry for displays that would slow down
+the automatic suite.
+
+Document how to reproduce the image alongside it. Give the menu selection
+and any applicable test ID, parameter, prior display state and capture
+timing. Identify whether to capture the video output or export the
+framebuffer. See the [retained-band examples](vi-replicate.md) and
+[paired video and framebuffer samples](vi-output-samples.md).
+
 ## Build locally
 
 Builds require Python 3.11 or later, GNU Make 4.3 or later, Git, curl, and a
