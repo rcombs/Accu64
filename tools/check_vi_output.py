@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Decode the VOS1 source/state verdict; physical VI output needs analog capture."""
+import argparse
+import json
+from pathlib import Path
+import struct
+
+WORDS=9632
+SIZE=113016
+
+
+def source_pixel(x,y,bpp,witness=False,test_id=2700,profile=0):
+    c=x//20
+    if witness and y==6 and x%20==10:
+        g=((248 if bpp==16 else 255)*(c+1))//8
+        return (g//8)*0x0842|1 if bpp==16 else g*0x01010100|0xe0
+    if y<4:rgb=0xffffff if ((test_id-2700)|(profile<<3)|128)>>(x//20)&1 else 0
+    elif y<8:rgb=0xffffff
+    elif y<40:rgb=((y-8)//2)*17*0x010101
+    elif y<48:rgb=(0xff0000,0x00ff00,0x0000ff,0x808080)[(y-40)//2]
+    else:rgb=(224 if (y if y<56 else x)&1 else 32)*0x010101
+    if bpp==32:return rgb<<8|c<<5
+    return ((rgb>>19)&31)<<11|((rgb>>11)&31)<<6|((rgb>>3)&31)<<1|c>>2
+
+
+def decode(data):
+    if len(data)<64:raise ValueError('Truncated VOS1 header')
+    h=struct.unpack_from('>16I',data)
+    if h[:2]!=(0x564f5331,1) or not 2700<=h[2]<=2707 or h[4]!=160 or h[5] not in (60,120) or h[6] not in (16,32) or h[10]>64 or h[12]!=160*h[5]+32:
+        raise ValueError('Unsupported VOS1 layout')
+    lists_offset=376+2*h[12]*4
+    if len(data)!=lists_offset+64*556:raise ValueError('Truncated or oversized VOS1 packet')
+    log=struct.unpack_from('>4I2Q4IQ2I',data,64)
+    fields=('magic','version','id','parameter','width','height','bpp','aa','profile','control','lists','complete','words','fields_requested','started','ended')
+    d=dict(zip(fields,h));d.pop('magic')
+    d.update(checks=log[0],failures=log[1],elapsed_count=log[-1],
+             first_failure=dict(zip(('arm','field','actual','expected'),log[2:6])))
+    d['rdp']=dict(zip(('claimed','log','status','mask','dp','restored_status','restored_mask','restored_dp'),struct.unpack_from('>8I',data,128)))
+    for name,offset in [('saved',160),('programmed',216),('restored',272)]:d[name]=struct.unpack_from('>14I',data,offset)
+    d.update(zip(('first_field','last_field','fields_seen','video_owned'),struct.unpack_from('>4I',data,328)))
+    d['witness']=struct.unpack_from('>8I',data,344)
+    d['source']=[struct.unpack_from(f'>{h[12]}I',data,376+which*h[12]*4) for which in (0,1)]
+    d['submissions']=[]
+    for i in range(h[10]):
+        words=struct.unpack_from('>139I',data,lists_offset+i*556)
+        if words[10]>128:raise ValueError('VOS1 command count exceeds capacity')
+        d['submissions'].append({'io':dict(zip(('begin','end','start_seen','end_seen','current','status','mi','ack','elapsed','complete'),words[:10])),
+                                 'words':words[10],'commands':words[11:]})
+    return d
+
+
+def framebuffer_rgb(packet,phase=0):
+    """Return source RGB bytes, without VI filters or stored coverage bits.
+
+    RGBA16 five-bit components are expanded by bit replication for viewing.
+    Both recorded checkpoints precede the destructive coverage witnesses.
+    """
+    if phase not in (0,1):raise ValueError('Unknown source checkpoint')
+    words=packet['source'][phase];rgb=bytearray()
+    for pixel in range(packet['width']*packet['height']):
+        if packet['bpp']==32:
+            value=words[16+pixel]
+            rgb.extend((value>>shift)&255 for shift in (24,16,8))
+        else:
+            value=(words[16+pixel//2]>>(16 if pixel%2==0 else 0))&65535
+            for shift in (11,6,1):
+                component=(value>>shift)&31
+                rgb.append((component<<3)|(component>>2))
+    return bytes(rgb)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path);p.add_argument('--check',action='store_true')
+    p.add_argument('--source-image',type=Path,help='Export the unfiltered source framebuffer as PNG (requires Pillow)')
+    p.add_argument('--source-phase',choices=('before','after'),default='before',help='Source checkpoint relative to VI scanout')
+    a=p.parse_args();d=decode(a.capture.read_bytes())
+    if a.source_image:
+        try:from PIL import Image
+        except ImportError:p.error('Pillow is required for source-image export')
+        Image.frombytes('RGB',(d['width'],d['height']),framebuffer_rgb(d,int(a.source_phase=='after'))).save(a.source_image,format='PNG')
+    print(json.dumps(d,indent=2))
+    if a.check and (not d['complete'] or not d['checks'] or d['failures'] or d['video_owned'] or d['rdp']['claimed']):raise SystemExit(1)
+
+
+if __name__=='__main__':main()

@@ -1620,6 +1620,14 @@
     {"id": 2686, "name": "memory.rdram-selector-census", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2687, "name": "cpu.icache-refill-sp-signal (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2688, "name": "bus.sp-register-sample (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2689, "name": "rcp.sp-dp-command-spacing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2689, "name": "rcp.sp-dp-command-spacing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2700, "name": "vi.output-source.rgba16-aa0", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2701, "name": "vi.output-source.rgba16-aa1", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2702, "name": "vi.output-source.rgba16-aa2", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2703, "name": "vi.output-source.rgba16-aa3", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2704, "name": "vi.output-source.rgba32-aa0", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2705, "name": "vi.output-source.rgba32-aa1", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2706, "name": "vi.output-source.rgba32-aa2", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2707, "name": "vi.output-source.rgba32-aa3", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

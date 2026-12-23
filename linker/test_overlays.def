@@ -173,3 +173,4 @@ sp_mi_command accu_sp_mi_command_tests
 mi_repeat_device accu_mi_repeat_device_tests
 rdram_selector_census accu_rdram_selector_census_tests
 rcp_command_spacing accu_rcp_command_spacing_tests
+vi_output_fixture accu_vi_output_tests

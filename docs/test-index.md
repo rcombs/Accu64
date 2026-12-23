@@ -1761,3 +1761,16 @@ ID | Test | Run | Registration
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)
 2688 | bus.sp-register-sample (CPU clocks) | [`psm_test`](../src/contention/mmio_sp_sample.inc#L304) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L926)
 2689 | rcp.sp-dp-command-spacing (CPU clocks) | [`test`](../src/contention/rcp_command_spacing.c#L610) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L673)
+
+## 2700–2799
+
+ID | Test | Run | Registration
+---:|---|---|---
+2700 | vi.output-source.rgba16-aa0 | [`vo16aa0`](../src/vi/vi_output_fixture.c#L267) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L272)
+2701 | vi.output-source.rgba16-aa1 | [`vo16aa1`](../src/vi/vi_output_fixture.c#L267) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L272)
+2702 | vi.output-source.rgba16-aa2 | [`vo16aa2`](../src/vi/vi_output_fixture.c#L267) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L273)
+2703 | vi.output-source.rgba16-aa3 | [`vo16aa3`](../src/vi/vi_output_fixture.c#L267) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L273)
+2704 | vi.output-source.rgba32-aa0 | [`vo32aa0`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L274)
+2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L274)
+2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
+2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
