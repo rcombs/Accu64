@@ -129,6 +129,51 @@ Run `RUN 2720` followed by `RAW 2720` to retain the VSW1 packet. The
 witnesses in 32-bit Count ticks. The ROM also runs this case in Default.
 [Original-console qualification for 2720](qualification/vi-replicate.md#staged-vi-writes)
 
+### Running with TEST_MODE and KILL_WE
+
+`RUN 2720 00000001` repeats the Default controls and expands the
+RGBA16 contrast to four VI_CTRL settings. Each runs with H
+[127, 735), a pitch of 160, X increment 256 and zero offsets and Y
+increment. The ordinary H-start 128 control still uses the separate
+prepainted overwrite geometry.
+
+| VI_CTRL | TEST_MODE | KILL_WE |
+| --- | --- | --- |
+| `0x3302` | Clear | Clear |
+| `0x3382` | Set | Clear |
+| `0x3b02` | Clear | Set |
+| `0x3b82` | Set | Set |
+
+Each mode compares a sham, address-only traffic, lanes 0–2 and
+lanes 0–3 in separate visits on CURRENT 162 and 174. Each visit
+starts from the same seeded banks, sacrificial latch reset and
+tagged source. Compare each write arm with the sham under the
+same control word and line. The upper bank shows which source
+words fetched into the observed storage. If a sham replaces the
+target, use the blank visit to distinguish retention from later fetching.
+Test 2841 measures [memory service under KILL_WE](vi-fetch-timing.md#vi-write-enable-control).
+
+The sampler brackets the preceding and target CURRENT reads in
+Count, waits 320 Count ticks from the upper edge stamp and checks
+CURRENT again before offering stores. It brackets the lane 3 offer
+and closes the transaction on an ordered VI_CTRL read. It stops in
+blank at CURRENT 184–190 with a 45,000 Count deadline referenced to
+the lower edge stamp. The recording separates launch control,
+beam progression, ordered store completion, the stop fence and the
+subsequent diagnostic transition. The guest scores the established
+controls, source, restoration and available ordering witnesses. The
+additional mode results and unavailable windows are diagnostics.
+Post-stop CPU tags show retention through the diagnostic transition.
+
+Default retains the 8,880-byte VSW1 version 1 export. The explicit
+profile has 39 visits in a 24,944-byte VSW1 version 2 packet.
+The 588-byte rows start at byte 1,232 and retain the Default layout.
+The 20-byte per-visit extension starts at byte 24,164. Its five
+big-endian words are programmed VI_CTRL, launch VI_CTRL readback,
+launch CURRENT, launch Count, and window status. Status values 0–4
+indicate a measured window, unavailable launch, unavailable edge,
+missing blank stop, and a mismatched offer or control witness.
+
 ## What was already known
 
 * [N64brew's VI X scale errata](https://n64brew.dev/wiki/Video_Interface?oldid=5791#Errata)

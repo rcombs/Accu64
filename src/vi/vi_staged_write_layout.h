@@ -8,5 +8,9 @@
 #define VSW_BLANK_BEAM 174
 #define VSW_STOP_BEAM 184
 #define VSW_DELAY 320
+#define VSW_STOP_LIMIT 45000
+#define VSW_STOPPED 1
+#define VSW_MISSED_STOP 2
+#define VSW_MISSED_OFFER 3
 
 #endif

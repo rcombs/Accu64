@@ -1813,7 +1813,7 @@ ID | Test | Run | Registration
 2717 | vi.fetch.aa-rows | [`aa_rows`](../src/vi/vi_replicate.c#L381) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L449)
 2718 | vi.fetch.halo16 | [`halo16`](../src/vi/vi_replicate.c#L404) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L450)
 2719 | vi.fetch.halo32 | [`halo32`](../src/vi/vi_replicate.c#L421) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L451)
-2720 | vi.staged-write.commit | [`staged_writes`](../src/vi/vi_staged_write.c#L230) | [`vi_staged_write.c`](../src/vi/vi_staged_write.c#L267)
+2720 | vi.staged-write.commit | [`staged_writes`](../src/vi/vi_staged_write.c#L308) | [`vi_staged_write.c`](../src/vi/vi_staged_write.c#L356)
 
 ## 2800–2899
 

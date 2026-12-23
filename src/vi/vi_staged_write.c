@@ -3,6 +3,7 @@
 #include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 #include "vi_staged_write_layout.h"
 
 #include <string.h>
@@ -12,13 +13,12 @@
  * ordinary RGBA16 replicate program is running. The lane and address
  * map is from N64brew Video Interface rev 5791 and #2708. */
 enum {
-    TEST_ID = 2720,
+    TEST_ID = 2720, MODE_PROFILE = 1,
     REG_CTRL = 0, REG_ORIGIN, REG_WIDTH, REG_INTR, REG_CURRENT, REG_BURST,
     REG_VSYNC, REG_HSYNC, REG_LEAP, REG_H_VIDEO, REG_V_VIDEO, REG_V_BURST,
     REG_X_SCALE, REG_Y_SCALE, REG_TEST_ADDR, REG_STAGED_DATA,
-    DIAGNOSTIC = 0x3880, REPLICATE = 0x3302,
+    DIAGNOSTIC = 0x3880, REPLICATE = 0x3302, TEST_MODE = 0x80, KILL_WE = 0x800,
     V_WINDOW = 0x002500a3,       /* Last active progressive line is CURRENT 162. */
-    STOP_LIMIT = 45000,          /* Over 15 NTSC lines, safely below a field. */
     SLOTS = 128, SACRIFICE = 120, SOURCE_WORDS = 1024, SOURCE_PAD = 256,
     ACCU_vsw_frame_OFFSET = 0x10000, ACCU_vsw_frame_BYTES = SOURCE_WORDS * 4,
     ACCU_vsw_code_OFFSET = 0x11000, ACCU_vsw_code_BYTES = VSW_IMAGE_BYTES,
@@ -40,6 +40,16 @@ static const struct arm arms[] = {
     {VSW_ACTIVE_BEAM, SHAM}, {VSW_ACTIVE_BEAM, VSW_ADDRESS_ONLY}, {VSW_ACTIVE_BEAM, FULL},
     {VSW_ACTIVE_BEAM, SHAM, true},
 };
+static const unsigned controls[] = {
+    REPLICATE | TEST_MODE, REPLICATE | KILL_WE, REPLICATE | TEST_MODE | KILL_WE,
+};
+static const unsigned beams[] = {VSW_BLANK_BEAM, VSW_ACTIVE_BEAM};
+static const unsigned masks[] = {SHAM, VSW_ADDRESS_ONLY, DATA012, FULL};
+enum {
+    DEFAULT_VISITS = sizeof arms / sizeof *arms,
+    BEAMS = sizeof beams / sizeof *beams, MASKS = sizeof masks / sizeof *masks,
+    MODE_VISITS = DEFAULT_VISITS + BEAMS + (sizeof controls / sizeof *controls) * BEAMS * MASKS,
+};
 
 struct beam_witness {
     uint32_t edge_lo, edge_hi, before_beam, offer, commit, fence, after_beam, live_ctrl;
@@ -51,15 +61,26 @@ struct arm_capture {
     struct beam_witness witness;
     uint32_t slots[SLOTS];
 };
+enum { WINDOW_OK, NO_LAUNCH, NO_ANCHOR, NO_BLANK_STOP, WRONG_WINDOW };
+struct mode_capture {
+    uint32_t programmed, launch_ctrl, launch_beam, launch_count, window_status;
+};
 struct staged_capture {
     uint32_t magic, version, id, visits;
     struct semantic_log log;
     uint32_t owned, complete;
     uint32_t saved[REG_STAGED_DATA], restored[REG_STAGED_DATA];
     uint32_t original[SLOTS], restored_slots[SLOTS];
-    struct arm_capture arm[sizeof arms / sizeof *arms];
+    struct arm_capture arm[MODE_VISITS];
+    struct mode_capture mode[MODE_VISITS];
 };
-_Static_assert(sizeof(struct staged_capture) <= ACCU_probe_packet_BYTES, "VSW1 packet");
+enum {
+    /* Retain the version 1 Default prefix including its tail padding. */
+    DEFAULT_BYTES = (offsetof(struct staged_capture, arm) + DEFAULT_VISITS * sizeof(struct arm_capture) + 7) & ~7u,
+};
+_Static_assert(DEFAULT_BYTES == 8880 && sizeof(struct arm_capture) == 588 &&
+               offsetof(struct staged_capture, mode) == 24164 && sizeof(struct mode_capture) == 20 &&
+               sizeof(struct staged_capture) <= ACCU_probe_packet_BYTES, "VSW1 packet");
 #define CAPTURE ((struct staged_capture *)ACCU_SCRATCH(probe_packet))
 
 enum { RELEASED, REGISTERS, BUFFER };
@@ -128,9 +149,8 @@ static void check(unsigned arm, unsigned field, uint32_t actual, uint32_t expect
     semantic_check(&CAPTURE->log, arm, field, actual, expected);
 }
 
-static void grade_slots(unsigned visit)
+static void grade_slots(unsigned visit, const struct arm *arm)
 {
-    const struct arm *arm = &arms[visit];
     for (unsigned slot = 0; slot < SLOTS; ++slot) {
         const unsigned lane = slot % 4;
         uint32_t expected = start_slot(arm, slot);
@@ -154,9 +174,30 @@ static void grade_slots(unsigned visit)
     }
 }
 
-static void run_arm(unsigned visit)
+static bool offer_inside_line(const struct beam_witness *w)
 {
-    const struct arm *arm = &arms[visit];
+    /* At the supported clock ratio the active H window spans
+     * approximately 122..708 Count ticks from the line edge.
+     * Use both ends of the measured edge bracket for admission. */
+    return w->offer - w->edge_hi >= VSW_DELAY && w->fence - w->edge_lo < 680;
+}
+
+static unsigned window_status(const struct arm_capture *out, unsigned state, const struct mode_capture *mode)
+{
+    if (!out->started) return NO_LAUNCH;
+    if (!state) return NO_ANCHOR;
+    if (state == VSW_MISSED_STOP) return NO_BLANK_STOP;
+    const struct beam_witness *w = &out->witness;
+    if (state == VSW_MISSED_OFFER || mode->launch_ctrl != mode->programmed ||
+        w->live_ctrl != mode->programmed ||
+        (out->beam && ((w->before_beam & 1022) != out->beam || (w->after_beam & 1022) != out->beam ||
+         !offer_inside_line(w) || w->stop_beam - VSW_STOP_BEAM >= 8 || w->stopped - w->edge_lo >= VSW_STOP_LIMIT)))
+        return WRONG_WINDOW;
+    return WINDOW_OK;
+}
+
+static void run_arm(unsigned visit, const struct arm *arm, unsigned control, struct mode_capture *mode)
+{
     struct arm_capture *out = &CAPTURE->arm[visit];
     out->beam = arm->beam;
     out->mask = arm->mask;
@@ -186,14 +227,22 @@ static void run_arm(unsigned visit)
         for (unsigned i = 1; i < REG_TEST_ADDR; ++i)
             if (i != REG_CURRENT && i != REG_H_VIDEO && i != REG_V_VIDEO) vi[i] = program[i];
         const unsigned horizontal = (out->h_start << 16) | (out->h_start + 608);
-        out->started = accu_vi_start_scanout(REPLICATE, horizontal, V_WINDOW);
+        out->started = accu_vi_start_scanout(control, horizontal, V_WINDOW);
     } else {
         out->started = 1;
     }
+    if (mode) {
+        mode->programmed = control;
+        mode->launch_ctrl = vi[REG_CTRL];
+        mode->launch_beam = vi[REG_CURRENT];
+        mode->launch_count = TICKS_READ();
+    }
 
     typedef unsigned (*transaction)(struct beam_witness *, unsigned, unsigned, const uint32_t *);
+    unsigned state = 0;
     if (out->started)
-        out->finished = ((transaction)ACCU_SCRATCH(vsw_code))(&out->witness, arm->beam, arm->mask, payload);
+        state = ((transaction)ACCU_SCRATCH(vsw_code))(&out->witness, arm->beam, arm->mask, payload);
+    out->finished = state == VSW_STOPPED;
     if (!out->finished)
         accu_vi_stop_scanout();
 
@@ -204,27 +253,56 @@ static void run_arm(unsigned visit)
     out->diagnostic_count = TICKS_READ();
     read_slots(out->slots);
 
-    check(visit, 0x200, out->started, 1);
-    check(visit, 0x201, out->finished, 1);
+    if (mode)
+        mode->window_status = window_status(out, state, mode);
+
+    const bool established = visit < DEFAULT_VISITS;
+    if (established) {
+        check(visit, 0x200, out->started, 1);
+        check(visit, 0x201, out->finished, 1);
+    }
     check(visit, 0x202, out->diagnostic_ctrl, DIAGNOSTIC);
-    check(visit, 0x203, out->witness.live_ctrl, arm->beam ? REPLICATE : DIAGNOSTIC);
-    if (arm->beam) {
+    if (established)
+        check(visit, 0x203, out->witness.live_ctrl, control);
+    if (arm->beam && established) {
         const struct beam_witness *w = &out->witness;
         check(visit, 0x204, w->before_beam & 1022, arm->beam);
         check(visit, 0x205, w->after_beam & 1022, arm->beam);
         check(visit, 0x206, w->stop_ctrl, 0);
         check(visit, 0x207, w->stop_beam - VSW_STOP_BEAM < 8, 1);
-        /* At the supported clock ratio the active H window spans
-         * approximately 122..708 Count ticks from the line edge.
-         * Use both ends of the measured edge bracket for admission. */
-        check(visit, 0x208, w->offer - w->edge_hi >= VSW_DELAY && w->fence - w->edge_lo < 680, 1);
-        check(visit, 0x209, w->stopped - w->edge_lo < STOP_LIMIT, 1);
+        check(visit, 0x208, offer_inside_line(w), 1);
+        check(visit, 0x209, w->stopped - w->edge_lo < VSW_STOP_LIMIT, 1);
+    } else if (!established && (out->finished || state == VSW_MISSED_STOP)) {
+        const struct beam_witness *w = &out->witness;
+        const uint32_t issue_to_fence = w->fence - w->offer;
+        check(visit, 0x20a, issue_to_fence > 0 && w->commit - w->offer <= issue_to_fence, 1);
+        if (out->finished)
+            check(visit, 0x206, w->stop_ctrl, 0);
     }
     for (unsigned i = 0; i < SOURCE_WORDS; ++i)
         check(visit, 0x400 + i, frame[i], source(i));
-    if (out->started && out->finished)
-        grade_slots(visit);
+    if (established && out->started && out->finished)
+        grade_slots(visit, arm);
     ++CAPTURE->visits;
+}
+
+static void run_modes(void)
+{
+    /* Default supplies the ordinary sham, address-only and full visits.
+     * Add its lane-3 omission, then the same four masks for each other
+     * control word and beam position. Each visit starts from a fresh seed. */
+    for (unsigned b = 0; b < BEAMS; ++b) {
+        const unsigned visit = CAPTURE->visits;
+        const struct arm arm = {beams[b], DATA012};
+        run_arm(visit, &arm, REPLICATE, &CAPTURE->mode[visit]);
+    }
+    for (unsigned c = 0; c < sizeof controls / sizeof *controls; ++c)
+        for (unsigned b = 0; b < BEAMS; ++b)
+            for (unsigned m = 0; m < MASKS; ++m) {
+                const unsigned visit = CAPTURE->visits;
+                const struct arm arm = {beams[b], masks[m]};
+                run_arm(visit, &arm, controls[c], &CAPTURE->mode[visit]);
+            }
 }
 
 static void staged_writes(struct accu_result *result)
@@ -233,12 +311,14 @@ static void staged_writes(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    memset(CAPTURE, 0, sizeof *CAPTURE);
+    const bool modes = accu_test_argument() == MODE_PROFILE;
+    const size_t bytes = modes ? sizeof *CAPTURE : DEFAULT_BYTES;
+    memset(CAPTURE, 0, bytes);
     CAPTURE->magic = 0x56535731; /* VSW1 */
-    CAPTURE->version = 1;
+    CAPTURE->version = modes ? 2 : 1;
     CAPTURE->id = TEST_ID;
     semantic_reset(&CAPTURE->log, TEST_ID);
-    accu_probe_capture(TEST_ID, CAPTURE, sizeof *CAPTURE);
+    accu_probe_capture(TEST_ID, CAPTURE, bytes);
 
     for (unsigned i = 0; i < REG_STAGED_DATA; ++i)
         CAPTURE->saved[i] = vi[i];
@@ -250,8 +330,11 @@ static void staged_writes(struct accu_result *result)
     CAPTURE->owned = BUFFER;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(vsw_frame), ACCU_vsw_frame_BYTES);
     accu_install_code(ACCU_SCRATCH(vsw_code), vi_staged_write_image, VSW_IMAGE_BYTES);
-    for (unsigned visit = 0; visit < sizeof arms / sizeof *arms; ++visit)
-        run_arm(visit);
+    for (unsigned visit = 0; visit < DEFAULT_VISITS; ++visit)
+        run_arm(visit, &arms[visit], arms[visit].beam ? REPLICATE : DIAGNOSTIC,
+                modes ? &CAPTURE->mode[visit] : NULL);
+    if (modes)
+        run_modes();
 
     restore();
     for (unsigned i = 0; i < REG_STAGED_DATA; ++i)
@@ -260,10 +343,17 @@ static void staged_writes(struct accu_result *result)
         check(CAPTURE->visits, 0x100 + i, CAPTURE->restored_slots[i], CAPTURE->original[i]);
     semantic_finish(result, &CAPTURE->log);
     CAPTURE->complete = 1;
-    accu_probe_capture(TEST_ID, CAPTURE, sizeof *CAPTURE);
+    accu_probe_capture(TEST_ID, CAPTURE, bytes);
 }
 
+static const struct accu_parameter_range mode_range[] = {
+    {MODE_PROFILE, MODE_PROFILE, 1, "Live TEST_MODE and KILL_WE"},
+};
+static const struct accu_parameters mode_parameters = {.ranges = mode_range, .range_count = 1};
+const struct accu_test_meta accu_meta_2720 = {.parameters = &mode_parameters};
+
 ACCU_TEST_TABLE(accu_vi_staged_write_tests) = {
-    {TEST_ID, "vi.staged-write.commit", staged_writes, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {TEST_ID, "vi.staged-write.commit", staged_writes, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_meta_2720},
     {0},
 };

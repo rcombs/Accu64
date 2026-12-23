@@ -90,6 +90,13 @@ vi_staged_write_image:
      nop
 .Loffer:
     lw      $s2, 16($t4)
+    beqz    $a1, .Lissue
+     andi   $v0, $s2, 1022
+    beq     $v0, $a1, .Lissue
+     nop
+    b       .Lsave
+     addiu  $v0, $0, VSW_MISSED_OFFER
+.Lissue:
     mfc0    $s3, $9
     beqz    $a2, .Lfence
      move   $s4, $s3
@@ -122,20 +129,19 @@ vi_staged_write_image:
      move   $s7, $0
 
     /* Close the run in vertical blank before the next active line.
-     * Keep control at the launch setting until this stop. */
+     * The Count deadline excludes a later field. */
+    ori     $a3, $0, VSW_STOP_LIMIT
 .Lblank:
     lw      $t6, 16($t4)
     mfc0    $v1, $9
-    andi    $t6, $t6, 1022
+    subu    $v0, $v1, $s0
+    sltu    $v0, $v0, $a3
+    beqz    $v0, .Lmissed_stop
+     andi   $t6, $t6, 1022
     addiu   $v0, $t6, -VSW_STOP_BEAM
     sltiu   $v0, $v0, 8
-    bnez    $v0, .Lstop
-     subu   $v0, $v1, $t5
-    sltu    $v0, $v0, $a3
-    bnez    $v0, .Lblank
+    beqz    $v0, .Lblank
      nop
-    b       .Lsave
-     move   $v0, $0
 .Lstop:
     mfc0    $s7, $9
     sw      $0, 0($t4)
@@ -143,11 +149,14 @@ vi_staged_write_image:
     lw      $t7, 0($t4)
     mfc0    $v1, $9
     b       .Lsave
-     addiu  $v0, $0, 1
+     addiu  $v0, $0, VSW_STOPPED
+.Lmissed_stop:
+    b       .Lsave
+     addiu  $v0, $0, VSW_MISSED_STOP
 .Lstopped:
     move    $t6, $0
     move    $v1, $0
-    addiu   $v0, $0, 1
+    addiu   $v0, $0, VSW_STOPPED
 .Lsave:
     /* Samples, stack, and caller code can touch memory only after
      * the fenced stop or bounded exit. */
