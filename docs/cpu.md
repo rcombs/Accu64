@@ -2511,6 +2511,8 @@ python3 -B tools/scope_mailbox.py extract mailbox.bin iwp1.bin --rom iwp1.z64
 python3 -B tools/check_dcache_index_page.py iwp1.bin
 ```
 
+[Original-console qualification](qualification/cache-writeback.md#iwp1-indexed-writeback-startup-and-row-turn)
+
 #### Direct-boot refresh window and visible refill edge
 
 `RUN 1456` and the controller’s ordinary rerun retain the IRF1

@@ -810,3 +810,37 @@ capture helper timed out before producing a screenshot.
 The validation archive under the tested candidate hash retains both
 transcripts, the ROMs, the per-ID comparison, and the build equivalence
 checks.
+
+## IWP1 indexed writeback startup and row turn
+
+[The #33 parameter 1 scope](../cpu.md#indexed-writeback-startup-and-the-2-kib-row-turn)
+passed 144 visits on each of two independent direct NTSC SummerCart64
+boots with an Expansion Pak, and twice in the warm holdout boot.
+All phases and reciprocal visits reproduced both measured CPU spans.
+The original #32–35 Default rows passed in between the two warm
+scope visits. Their scoring bands are unchanged.
+
+Each clean train took 162 CPU clocks to issue. Its separately
+measured ordered-read suffix took 50–51 CPU clocks. Within one
+2 KiB page, the first four dirty prefixes added exactly four
+issue clocks per line. The 16-line same-page train added 136–137.
+With eight dirty lines on each side of the physical page boundary
+it added 146–147. Subtracting the same-phase clean controls leaves
+a 10-clock row turn in opening phases 0, 1, 3 and 4, and an 11-clock
+turn in phases 2 and 5. The ordered suffix took the same time for
+the two saturated geometries in every matched phase.
+
+The requested ares `aecb046aeae4` executable completed 144
+visits with all exact guards passing and failed the guest timing
+score. Its first three dirty prefixes matched the console's issue
+increments. Its fourth added 11 issue clocks to the three-line arm.
+Its 16-line same-page and split trains added 155 and 158 CPU clocks
+to issue, giving three for the row turn. This identifies distinct
+startup and later-row discrepancies in the named emulator build.
+
+The exact scoped ROM SHA-256 is
+`aa8ef7bb7b8cc213d26938fcda11f0658b9361d2606d6e652226f8a80b7212b7`.
+The archive under that hash in `Accu64Validation/runs/` retains
+the original-console and ares packets, normal #32–35 holdouts,
+reference build lock, and addressed request SHA-256
+`6e5e3756a4ba9b9f4afff4d34ce31e1209586981bdb2960ded2494877589c2c9`.
