@@ -190,7 +190,8 @@ This record covers the optional probes only.
 | Live commits and first pressure pairs | `ec56c6c98d613321f044016f4b63d04009376bbc780ae43cf7535ed820bed7d5` | 28 |
 | Uninterrupted raster | `c59ed84f992697b9036c6be6733e0edc44e94d744a12171b702e31b43301809b` | 25 |
 | Moving bar and repeated raster controls | `dc1b64dc1a98b18c6e1138b3b180868df806e32d8012911e8458bfb59a56f57b` | 8 |
-| Pressure and commit sweeps, same final ROM | `dc1b64dc1a98b18c6e1138b3b180868df806e32d8012911e8458bfb59a56f57b` | 62 |
+| Pressure and commit sweeps, USB only | `dc1b64dc1a98b18c6e1138b3b180868df806e32d8012911e8458bfb59a56f57b` | 62 |
+| Analog timing replay | `dc1b64dc1a98b18c6e1138b3b180868df806e32d8012911e8458bfb59a56f57b` | 62 |
 
 The initial bank work was based on `69e6f012`. The later experiments
 used `da1d9f3d` with the new options under development. The final
@@ -226,8 +227,8 @@ where video was available.
 * **Pressure.** All three pictures of each of 900, 901, 908 and 909
   carried decodable field numbers. The loaded 909 pictures correspond
   to fields 106, 148 and 185. The 300 maps per hold establish the
-  storage comparison. Only these four pressure holds have analog
-  evidence here. The one-line picture cannot test recovery on a
+  storage comparison. These were the four initial analog holds. See
+  the [replay](#analog-timing-replay) for the complete sweep. The one-line picture cannot test recovery on a
   later active line.
 
 The capture application stopped responding at the start of a20 after
@@ -240,8 +241,44 @@ The latest lane 3 timestamp was bracketed at 2,595…2,627 Count and the
 fence at 2,631…2,663. The three ordinary controls kept their dark seed.
 Across the recorded live-commit and pressure holds the apparent
 CPU/VI offsets, including endpoint brackets, lay between +5.79 and
-+6.43 ppm. The visible transition during the delay sweep and the
-analog effects of the additional pressure settings remain unmeasured.
++6.43 ppm in this first series.
+
+### Analog timing replay
+
+The same ROM and 62 settings in the same order produced 186 in-hold
+693×224 stills after capture recovered. Every USB row passed, including
+all 300 visits in each hold. All 12 framing pictures showed X = 3…395
+and all three direct controls matched the expected bars. The remaining
+171 stills cover 36 pressure settings and 21 live commit settings.
+Endpoint clock brackets for the replay spanned +5.74 to +6.20 ppm.
+
+* All 96 pressure stills at H start 108 had readable field codes.
+  H start 76 clipped the prefixes in the other 12. Their interior
+  traces and hold-level USB records are available, without a unique
+  field association. An uninterrupted hold only provides a map for
+  field 299 even if an earlier field number is readable.
+* Across the 90 loaded/wait picture pairs at settings with zero
+  map lag, fitted displacement was zero and the largest RMS error
+  was below 1. For 909, 90b, 929 and 949, every setting showed both
+  starts at 323 and 333. The same two starts moved to 288 and 298
+  in 915 and 917. The [two-block comparison](../vi-output-banks.md#what-replaces-a-missing-block)
+  also covers all 18 loaded/wait pairings at 911 and 913. The native
+  examples shown there are 912 field 109 and 913 field 108.
+* Final stopped maps matched the USB-only series for every parameter.
+  In the 300 per-field maps of 911 and 913 all 48 regular data words
+  lagged by 256 bytes. Diagnostic slots 48 and 49 changed from their
+  seed on 24 and 18 visits respectively in the USB-only series, and
+  on 0 and 24 visits in the replay. These two slots account for all
+  map differences between corresponding fields of the two series.
+  On every affected visit, the pair was `1c191ced 1c191cef` when
+  field bit 6 was clear or `e4e1e4ed e4e1e4ef` when set. This is
+  the marker for X = 70 and 71. The ROM checks source validity under
+  active pressure and makes no assertion about the frequency of writes.
+* All 63 commit stills showed the active region at the expected height.
+  The [split positions](../vi-output-banks.md#where-the-live-commit-takes-effect)
+  are observations on row 55 across three stills per setting. The
+  2,560 Count case retained the light CPU tag on all visits even
+  though the three pictures showed a dark center.
 
 ### Measurement path and calibration
 

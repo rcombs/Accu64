@@ -57,3 +57,26 @@ class LivePhotos(unittest.TestCase):
         self.assertEqual(fit["split"], 323)
         self.assertEqual(fit["shift_samples"], 10.2)
         self.assertLess(fit["rms_fit"], 2)
+
+    def test_long_pressure_sequence(self):
+        from tools.measure_vi_scanout import pressure_blocks
+
+        quiet = self.photo("pressure-long-quiet")[55]
+        loaded = self.photo("pressure-long-loaded")[55]
+        result = pressure_blocks(quiet, loaded, 108)
+        self.assertEqual(result["repeat_previous"]["first_incompatible_cell"], 34)
+        paths = result["two_back"]["by_lag_blocks"]
+        self.assertEqual(set(paths), {7, 8})
+        self.assertEqual(paths[8]["paths"], 6)
+        self.assertEqual(
+            paths[8]["possible_positions"],
+            [[34], [42, 43, 44], [47], [52], [56], [59, 60], [64], [68]],
+        )
+
+    def test_live_split(self):
+        from tools.measure_vi_scanout import intervals
+
+        for delay, threshold in ((1536, 342), (1984, 475)):
+            im = self.photo(f"port-split-{delay}")
+            self.assertFalse((im[:55, 310:588] > 100).any())
+            self.assertEqual(intervals(im[55, 310:588] > 100, 310), [[threshold, 588]])
