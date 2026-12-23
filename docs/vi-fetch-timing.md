@@ -13,7 +13,8 @@ near the limits.
 
 The first effect is in the [predictor](../tools/vi_line_buffer.py).
 The next two have measurable boundaries and counterexamples below.
-They remain observations. None of these experiments changes a ROM verdict.
+They remain observations. [Tests 2711–2719](#self-scoring-scanouts)
+score the predicted stopped state with ample time between requests.
 
 ## Inspect one scanline
 
@@ -281,6 +282,81 @@ dx 320 and 512, had correct centers with misplaced neighbors at 672,
 and had center errors at 736. The last setting produced three distinct
 images. These labels control for CPU launch alignment relative to the
 CPU/RCP cadence. They cannot identify absolute VI phase or refresh state.
+
+## Self-scoring scanouts
+
+Tests **2711–2719** run in Default on NTSC. Select a row from the
+menu or try `RUN 2713` over USB. Each [ROM row](../src/vi/vi_replicate.c)
+checks three entire stopped images against fixed maps, including
+every retained word, hidden byte and zero slot. The fixture seeds the
+buffer once per row and changes the source tags **on every pass**.
+A retained group must match the seed or the previous checked image.
+It also checks the launch, the quiet interval and field wrap, the
+programmed registers, source integrity and restoration. A single miss
+fails the row. The [VLR1 packet](vi-replicate.md#run-the-regression-tests)
+is available after each row for diagnosis.
+
+| ID | What distinguishes the three passes |
+|---|---|
+| 2711 | Replicate 16-bit at H start 96. X step 512 suppresses the second bank, 513 admits it. Start 128 also admits it at 512 |
+| 2712 | Span 380 misses a crossing. An initial half pixel or two more output dots admit it |
+| 2713 | Replicate 32-bit. Skip a whole group, then reach the next crossing with one more dot |
+| 2714 | A two-pixel X offset moves the aligned source by eight bytes. The third pixel changes the final crossing |
+| 2715 | Resample with Y offsets 0, 1 and 1024. Only the fractional offset replaces the second row |
+| 2716 | A 3.5-row Y step alternates advances of three and zero. After 3, 5 and 7 lines the centers are on rows 3, 6 and 9 |
+| 2717 | Always AA fetches three or four runs. Switching to RGBA32 preserves the extra RGBA16 run |
+| 2718 | Conditional AA, integral RGBA16. Full coverage, a partial right halo in the lower bank, then a partial upper center |
+| 2719 | Conditional AA, fractional RGBA32. The partial halo is on the second center row. Expansion replaces the entire affected bank |
+
+For 2713 each source block holds 128 bytes. At step 1024 and span 64,
+blocks 1 and 2 finish in the lower and upper banks respectively. At
+step 2176 the scaler jumps from 31.875 to 34 pixels. Candidate 2 is
+absent. At span 60 the lower and upper banks hold blocks 1 and 0.
+At span **61** candidate 3 puts block **2** in the **lower** bank and
+the upper bank still holds 0. A model that counts every crossing,
+advances the source on a skip or alternates banks only on successful
+reads gives a different answer.
+
+### Allowance for clock phase
+
+The supported fixture is standard progressive NTSC with normal RI
+refresh, aligned resident RDRAM, quiet bus masters and a Count/VI
+ratio within ±500 ppm of nominal. We score functional state. No
+particular clock phase, latency or measured drift is required.
+
+* The [launcher](../src/vi/vi_paced_rdp.c) crosses a field with empty
+  windows. The short windows use V_START 161 and last one to
+  seven lines. They are fixed well before active video. Every source
+  has 512 words of leading padding and all reads stay within the
+  5,120 initialized words. The source stays fixed throughout scanout.
+* The [scratch routine](../src/vi/vi_replicate_wait.S) first polls
+  CURRENT 64 with a bounded wait. Starting around line 32 it spins for
+  262,144 CP0 Count ticks. At either rate endpoint this is about 88 lines.
+  Even allowing a whole line at each end, lines 80–86 are inside the
+  spin. Its instruction lines warm before the active window. The loop
+  uses only registers, with no stack, loads, stores, calls or VI polls.
+  It checks that CURRENT is between 200 and 299 on exit. The ordinary wrap
+  wait follows. See VR4300 User's Manual §6.3.3 for Count and
+  [Programming Manual ch. 8](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102)
+  for VI DMA.
+* The X and Y decisions use VI dots and lines. No cross-clock timestamp
+  chooses a bank or a source address. To bound the time for service,
+  take the **floor** of the shortest gap in RCP cycles at the low end
+  of the clock ratio. This allows arbitrary alignment to a cycle edge.
+  Use `floor(dots * 4 * 62500000 / 48681818 * 0.9995)`. In every pass
+  with a second trigger it is at least 492 cycles from the line head.
+  Even in 2713 the subsequent gap is at least 159 cycles and the last
+  trigger is at least 153 cycles before H end. The AA rows have at least
+  246 cycles at the end and only two triggers per line.
+
+The spacing calculation bounds available time. The latency of an
+arbitrary RDRAM request remains unknown. The tests rely on ordinary
+uncontended VI service and avoid the [late neighbor](#a-late-neighbor-can-change-banks)
+and [sustained contention](#estimating-the-bandwidth-limit) regimes.
+The clock bound alone would not make those cases deterministic. The
+[host regression](../tests/test_vi_line_buffer.py) checks the spacing
+and reconstructs the captured slot digest independently of the ROM
+maps. See the [hardware results](qualification/vi-replicate.md#short-scanouts).
 
 ## Reproducing the observations
 

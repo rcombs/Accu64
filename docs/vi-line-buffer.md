@@ -13,6 +13,8 @@ also [settings that produced several answers](#where-the-model-breaks)
 with identical registers, RAM and initial line-buffer contents.
 The [timing experiments](vi-fetch-timing.md) separate skipped triggers
 from cases where the VI falls behind under memory contention.
+[Tests 2711–2719](vi-fetch-timing.md#self-scoring-scanouts) now check
+27 predicted scanouts in the ROM.
 
 ## Try a field
 
@@ -237,8 +239,8 @@ groups. It crossed an empty field, enabled the programmed windows,
 waited for wrap, stopped VI and saved all 128 slots. Each trial checked
 register programming and all RAM words. Each batch checked restoration.
 The exploratory guest verdict covers fixture integrity. We compared
-the model against the observations offline. The shipped ROM and its
-[existing scored checks](qualification/vi-replicate.md) are unchanged.
+the model against the observations offline. That study used the original
+[2708–2710 controls](qualification/vi-replicate.md).
 
 | Sample | Exact 128-slot images | Different |
 |---|---:|---:|
@@ -246,7 +248,7 @@ the model against the observations offline. The shipped ROM and its
 | Separate held-out cases, within limits | 432 | 0 |
 | Outside limits, including deliberate stress and repeated controls | 1,942 | 660 |
 
-The counts above are for the original model at `70dd5344`. Replaying
+The counts above are for the model before trigger skips. Replaying
 the same data with the eight-byte trigger rule adds 11 exact images
 outside the limits (1,953 exact, 649 different). All in-range results
 are unchanged. The counts include repeated settings. The development

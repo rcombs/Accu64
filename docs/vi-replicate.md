@@ -21,6 +21,11 @@ produced several different outcomes.
 
 ## Run the regression tests
 
+For a wider range of scanouts, [2711–2719](vi-fetch-timing.md#self-scoring-scanouts)
+check scale, bank selection, skipped groups and AA neighbors using the
+same diagnostic port and packet format. The table below describes the
+three original controls.
+
 On an NTSC console or emulator, select **2708**, **2709** or **2710**
 from the menu, or send `RUN 2708`, `RUN 2709` or `RUN 2710` over USB.
 All three run in Default. The [ROM](../src/vi/vi_replicate.c) checks
