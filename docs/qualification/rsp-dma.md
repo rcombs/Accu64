@@ -2077,6 +2077,50 @@ and `5cbb805591a3309217cef2f632c7eac2a84c7fd1db3046b2ccdea695de6cd5fa`.
 The ROMs, input snapshots, raw USB and replay scripts are archived
 under the long-window ROM hash.
 
+### Fixed-placement CPU rate and VI interaction
+
+The strengthened #1035 row passed on an NTSC Expansion Pak console
+in 629.6 ms after cold direct SummerCart64 boot and 612.0 ms after
+the #1036 and #1037 holdouts. Both holdouts passed. Each Default
+dispatch retained its 16 visits. Parameter 1 passed all 12 visits
+on each of two additional cold boots, including every payload,
+completion and acknowledgement guard.
+
+Parameter 1 used the original SP source `0x400000` and CPU words
+`0x295840`. The CPU ran all three treatments through the same
+`0x801a6000` train image, with 72 additional NOPs per paced
+uncached load. DP had drained before SP release. The captures
+matched launch halfline 192 and checkpoint halflines 194 and 224.
+The RI snapshots retain enabled refresh and bank parity.
+
+At +49,152 Count, each interval below subtracts matched cursor brackets
+within a reciprocal traversal. The table gives the outer limits over
+the retained traversals without mixing their inputs.
+
+| Contrast, bytes | Two console boots | Supplied ares build |
+| --- | ---: | ---: |
+| Visible CPU penalty minus blank CPU penalty, uncached minus cached | +1,920 to +8,640 | −8,248 to −264 |
+| Paced minus uncached, blank | +42,776 to +45,272 | +50,784 to +52,648 |
+| Paced minus uncached, visible | +38,856 to +41,864 | +45,784 to +48,480 |
+
+At that checkpoint the visible console cursor brackets are
+352,384–354,480 bytes cached and 261,240–262,528 bytes uncached.
+Ares gives 361,920–368,200 and 251,240–252,136 bytes respectively.
+The corresponding console load counts are 7,841–7,922 cached and
+1,178–1,198 uncached. The paced visible train completes 676–680
+loads. The early signed interaction varies across traversals.
+The ROM scores the early absolute cursor intervals and load
+counts separately. These witnesses resolve the late interaction
+and leave grant ownership open.
+
+The scored diagnostic ROM SHA-256 is
+`bb73f6338e8bbb2d44b228fd1a7b9366c354e5107033cdf563156ff1daea1d04`.
+Its archive retains both raw packets, the unselected ROM,
+the legacy text captures and the native replay with the exact ares
+executable `d2caa02e195d9f90475da5e35b1c9318f58ba05f31ba864e0d6c384ee19bc50c`.
+Addressed request SHA-256
+`e81c35a60ac861e4e43dc9f37e0b84628e74597612173ed0dd4493e48d867c2a`.
+
 ## Maximal DMEM DMA under concurrent CPU, DP and VI work
 
 ID 1035 passed two cold NTSC N64 boots and a targeted USB rerun
