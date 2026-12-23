@@ -3901,6 +3901,62 @@ is 203.727 ms, including dispatch. Independent progress markers put
 the guarded test at 164.886…186.740 ms, including
 overlay loading and test cleanup.
 
+## DPT1 posted words inside the dirty train
+
+[#2843 DPT1](../memory.md#posted-stores-inside-a-dirty-replacement-train)
+passed 64 visits on each of two independent direct SummerCart64 NTSC boots
+with an Expansion Pak, four neutral ports and the retained DSV1 EEPROM seed.
+Each visit checks all 256 original victim tags and dirty words, the replacement
+tags and payload, and the sink and its guards.
+
+The physical opening reference is the VI_CURRENT 190→192 bracket. The
+register-only gate uses programmed ages 24 and 2560 Count and verifies
+Count phase 4 relative to the free-running origin saved for the cohort.
+Each visit retains RI BANK before launch, the terminal VI_CURRENT bracket
+and the following VI transition. The independent VI survey establishes
+the line period. The terminal witness advances by three or four lines.
+Across reciprocal orders, both opening brackets overlap in 28 comparisons
+on the first boot and 26 on the second. The decoder retains those
+comparisons separately from the original pair order.
+
+Immediate treatment-minus-sham measurements, in CP0 Count:
+
+| V window | Split placement | Entire train | First allocation | Second half |
+| --- | --- | ---: | ---: | ---: |
+| Empty | 2 KiB boundary | +14…+18 | +24…+25 | +16…+17 |
+| Empty | 512 bytes into the page | +15…+20 | +24…+25 | +16…+18 |
+| Passing | 2 KiB boundary | +29…+37 | +24…+26 | +32…+35 |
+| Passing | 512 bytes into the page | +27…+39 | +24…+26 | +32…+34 |
+
+Posted issue differs by −1…+1 Count. After the 384-Count dwell, the
+first-allocation difference is zero in every pair and the second-half
+difference is −1…+3 Count. In the immediate case, the measured tail
+after the first allocation contributes −8…−7 Count in the empty
+window and +7…+10 with V passing. The small page-placement contrasts
+remain diagnostic.
+
+On the exact scored ROM, the handoff's pinned Mupen64Plus stack passes
+all timing and payload checks. It measures +16…+21 Count for the
+immediate second half with V empty and +35…+37 with V passing. The
+pinned ares stack passes every payload and phase guard and measures
++15…+16 Count in both vertical modes, below the 23 Count passing-V
+floor. Both stacks reproduce the near-zero dwell contrast.
+
+The compact Default path uses the blank field already crossed by video
+setup. Its eight visits retain both vertical modes, page placements and
+immediate treatment/control pairs. The first compact run on the cold
+overlay takes 194.080 ms between guarded progress markers, including
+overlay load and cleanup. Two warm replays take 164.839 and 164.844 ms.
+#2455, #2456 and #2527 pass their existing checks in the reordered run.
+The original compact implementation took 214.012 ms in the first
+guarded dispatch. Its packet and runtime receipt are archived.
+
+The final selected ROM SHA-256 is
+`899edada4238083ec746fddc11440a8e35a72c6a5d86d8558347a9a526bf3bfc`.
+The archive includes the two cold packets, the compact capture, decoder,
+exact native receipts and the addressed request SHA-256
+`be5a0bd10b4424b430e03e0e6b2d298323f029b86b95a4bef1ed1630541299ed`.
+
 ## Sustained dense word stores under scanout
 
 The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
