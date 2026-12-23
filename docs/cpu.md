@@ -4821,3 +4821,55 @@ python3 -B tools/check_icache_branch_fallthrough.py bft1.bin
 ```
 
 [Original-console qualification](qualification/cpu.md#bft1-branch-fallthrough-tag)
+
+#### Annulled branch-likely delay slots
+
+**#2684 (BLA1)** compares BEQL and BNEL with BEQ and BNE at offsets
+16, 20, 24 and 28 in the BFT1 predecessor. Each branch has a taken
+visit to the warm redirect and an untaken visit into the follower.
+The delay slot is either NOP or an increment whose result identifies
+whether the slot executed. The branch-likely forms annul the slot on
+the untaken path. An untaken likely branch at +28 resumes at follower
++4, which still needs that line. A taken branch at +28 executes the
+follower +0 slot and continues at the separate warm redirect.
+[VR4300 User's Manual, BEQL](https://hack64.net/docs/VR43XX.pdf#page=386) ·
+[BNEL](https://hack64.net/docs/VR43XX.pdf#page=400)
+
+The caller warms the same two resident lines, prepares either the
+follower or its alias at the contested index and launches from the
+same Count gate. Direct +4 entry also measures a cold or hot follower
+through that caller. The CPU records the whole interval, the branch
+destination marker and the delay-slot marker. It samples TagLo before
+and after the branch, then times a separate alias call and records its
+tag and marker. These observations identify replacement and pipeline
+stalling visible to this fixture. They leave canceled requests that
+produce neither effect unresolved.
+[VR4300 User's Manual §4.6.3](https://hack64.net/docs/VR43XX.pdf#page=108) ·
+[§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+A separate visit replaces the NOP at the first common successor with
+one `MFC0 Count`. The warm visit accounts for actual path length. The
+probe brackets when the refill cost becomes visible, with one CPU
+clock of uncertainty on the cold-minus-hot split. The decoder also
+compares the complete intervals with the uninstrumented NOP arms.
+On NTSC hardware, a taken branch before +28 preserves the alias and
+adds zero clocks with the follower cold. A branch needing the follower
+adds 50 clocks at request residue zero and 51 at the other two residues.
+Untaken likely branches at +24 share the ordinary branch's refill
+residue. At +28, an untaken likely branch moves the 50-clock case from
+launch residue 1 to residue 0. Direct follower +4 entry places the
+50-clock case at launch residue 2. The warm branch total is unchanged
+by annulment, and the successor probe accounts for the whole refill
+within its Count resolution.
+
+Default covers each RCP residue, uses NOP across all offsets, and adds
+the increment and Count visits at +24 and +28. Both direct +4 controls
+run in Default.
+The full profiles cross all six CPU/RCP phases with both prepared
+cache states and traverse the same matrix in opposite orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bla1.z64 2684 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin bla1.bin --rom bla1.z64
+python3 -B tools/decode_icache_branch_annul.py bla1.bin
+```
