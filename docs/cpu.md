@@ -2542,6 +2542,47 @@ python3 -B tools/check_dcache_index_page.py --check iwk1.bin
 
 [Original-console qualification](qualification/cache-writeback.md#iwk1-indexed-writeback-startup-and-saturation)
 
+#### Full indexed writeback train
+
+Select **Full indexed writeback train** under #33 or use
+`RUN 33 00000003` and `RAW 33`. IWL1 runs all 512 indices with
+a 16-byte step over four consecutive 2 KiB pages. It compares
+128, 256, 384, 508 and 512 leading dirty lines and a separate
+508-line trailing population. Each has a clean visit at the
+same addresses in the same opening phase. The 128-line steps
+add one dirty page at a time. Moving four clean lines from the
+end to the beginning keeps the 508-line population fixed while
+making the last CACHE operation dirty.
+
+The sampler uses IWK1's CACHE and ordered-read instruction
+addresses. VI stops after crossing an empty field and each
+visit pauses refresh through the existing rising-edge window.
+A KSEG1 read opens the first writeback page, then the cached
+sampler selects one of the six CPU/Count opening phases. The
+ordered KSEG1 suffix reads from the page after the train and
+has its own Count bracket. The entire visit, including
+preparation and tag checks, uses the bounded refresh pause.
+
+All 512 indices are occupied, so caching either adjacent
+guard would displace part of the train. The worker checks the
+512 invalid tags before returning to C, and C checks the two
+physical guards and every payload word after refresh resumes.
+The issue and ordered suffix are measured in CPU clocks
+using IWK1's Count triplets. The ordered suffix includes its
+read and the fixed Count scaffold. The ROM scores the clean
+loop and the 34-clock ordered-suffix contrast between the two
+508-line populations. Dirty issue and individual page increments
+remain observations.
+[VR4300 User's Manual §4.9](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 iwl1.z64 33 3
+python3 -B tools/scope_mailbox.py extract mailbox.bin iwl1.bin --rom iwl1.z64
+python3 -B tools/check_dcache_index_page.py --check iwl1.bin
+```
+
+[Original-console qualification](qualification/cache-writeback.md#iwl1-full-indexed-writeback-train)
+
 #### Direct-boot refresh window and visible refill edge
 
 `RUN 1456` and the controller’s ordinary rerun retain the IRF1
