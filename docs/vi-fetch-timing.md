@@ -236,6 +236,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vkw-test-mode.z64 2841 2
 python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw-test-mode.json
 ```
 
+#### RGBA16 replicate threshold
+
+#2841 parameter 7 crosses H [127,735) and [128,736) at the
+same 608-dot span and pitch 160. It uses RGBA16 replicate
+with X increment 256 and zero Y increment and offsets.
+Both ordinary `0x3302` and TEST_MODE `0x3382` have paired
+V [37,163) and V [37,37) visits in reciprocal order.
+
+The same source placement and warmed 12-read worker bracket
+CURRENT 158→160. The head and two later windows have
+staggered openings, with the later windows centered on the
+hypothesized H-start and H-start-plus-256-dot triggers.
+Read openings are matched against the empty window for
+the same H start and control word. The packet retains each
+read's opening bracket, closing stamp, and payload, along
+with RI refresh endpoints and beam progress. Diagnostic
+address 24 is selected before scanout and checked when it
+stops. The worker leaves both CTRL and the port untouched
+during the probe.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks both banks against the #2708 ordinary maps
+and the empty and TEST_MODE seed controls. The ordinary
+H=127 lower bank survives. At H=128 the lower bank starts
+at source word 32 and the upper at word 64. Independent
+unprobed visits check the same maps. The sampled delays
+remain observations. A latency measurement gives a CPU
+service interval within its beam aperture. Identifying
+transfer size requires a separate witness.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vkw-rgba16-threshold.z64 2841 7
+python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw-rgba16-threshold.json
+```
+
 ### Contended stopped-line scope
 
 [Row 2704 captures the corresponding video](vi-output-banks.md#a-shift-partway-through-a-line)
