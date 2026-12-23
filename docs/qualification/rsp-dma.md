@@ -2121,6 +2121,52 @@ executable `d2caa02e195d9f90475da5e35b1c9318f58ba05f31ba864e0d6c384ee19bc50c`.
 Addressed request SHA-256
 `e81c35a60ac861e4e43dc9f37e0b84628e74597612173ed0dd4493e48d867c2a`.
 
+### CPU read spacing and SP restart
+
+[MDS1](../rsp.md#cpu-read-spacing-and-sp-restart) passed all 36
+scored visits on each of two independent direct-SC64 NTSC
+Expansion Pak cold boots and in a separate warm session.
+Both Default #1035 dispatches, MDV1, #1036 and #1037 passed
+in that session. MDS1 took 1,340 ms from the warm USB RUN
+command to test end and remains on demand. Every live/parked
+pair shared a release-relative Count bracket and the same
+VI halfline at both scored cuts. RI refresh was enabled.
+
+| Extra CPU clocks | SC64 parked SP | SC64 live SP | Ares 34d22b29 live SP | Predecessor live SP |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 2163–2181 | 1271–1276 | 1894–1897 | 1253–1259 |
+| 1 | 2108 | 1250–1252 | 1261 | 1260 |
+| 2 | 2107–2108 | 1247–1248 | 1256 | 1841–1843 |
+| 3 | 2042 | 1250–1252 | 1259 | 1235–1236 |
+| 4 | 1976–1977 | 1249 | 1257 | 1234–1235 |
+| 5 | 1976–1977 | 1250–1252 | 1259 | 1235 |
+| 6 | 1915 | 1248–1252 | 1256–1259 | 1233–1236 |
+
+The table gives completed loads at +49,152 Count under
+blank VI. In matched console traversals, the zero-to-one
+step removes 19–24 loads and adds 1,152–2,968 SP bytes.
+The one-to-two and two-to-three steps each stay within
+five loads on hardware. Ares 34d22b29 removes 633–636 loads
+and adds 50,016–51,440 SP bytes at the zero-to-one step.
+The predecessor instead gains 581–583 loads and loses
+49,248–50,528 SP bytes at the one-to-two step. Both pinned
+builds pass the functional guards and fail the timing score.
+
+With visible VI and live SP, the console has 1,188–1,202
+loads at zero and 1,157–1,161 at six clocks. Ares 34d22b29
+has 1,709–1,710 and 1,172–1,175. The data locate the
+emulator throughput discontinuity in the spacing sweep.
+Individual request and grant times remain unresolved.
+
+Scoped ROM SHA-256
+`9284a1600bc4cdf6f737a3caec52a5431212840e57982b3691261d414a19bbd0`.
+Cold raw packet SHA-256 values
+`84ba30571e36b8378d5b52a6956f1ccb36cbb1281adaeaa89d844dd0a1898d04`
+and `a48e0455b87ea23795be7bb354a6b69655df84135c08a8d5ad2e1914d2be1030`.
+The archive retains both native raw packets and the exact
+addressed request SHA-256
+`7367b112b659ec77757bd1daff22dc84fa1ab07742988a7f607f6867c57dbd4b`.
+
 ## Maximal DMEM DMA under concurrent CPU, DP and VI work
 
 ID 1035 passed two cold NTSC N64 boots and a targeted USB rerun
