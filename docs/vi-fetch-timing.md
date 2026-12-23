@@ -154,6 +154,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vkw1.z64 2841 1
 python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw1.json
 ```
 
+### TEST_MODE and RDRAM service
+
+#2841 arguments 2 and 3 compare ordinary, TEST_MODE, KILL_WE and
+both bits set at each RGBA32 horizontal position. Each mode has
+its own empty vertical window, and each geometry has an independent
+no-probe visit. Argument 3 starts with the reverse order. The
+worker keeps the existing VI_CURRENT 158→160 bracket and
+12-load cadence. It samples the same padded, tagged source
+allocation in every arm. The code and sample lines are warm
+before the beam observation. Between loads, the worker touches
+only Count and its warmed sample lines.
+
+The RGBA16 arms use the [#2703 raster geometry](vi-output-banks.md#leaving-the-diagnostic-port-alone)
+with control `0x3302` or `0x3382`, H [127,735), V [37,163),
+pitch 160, and X increment 256. Each is paired with V [37,37).
+Both formats select diagnostic address 24 while parked and hold
+the control word throughout the measurement. Bank preparation
+takes place while parked. After the beam passes the window,
+the fixture checks the programmed registers, reads both banks
+twice and verifies that the source stayed intact. It restores
+the parked diagnostic address with the original stopped bank
+contents and VI registers.
+
+Profiles 4 and 5 stagger the RGBA32 openings at H start 140 and
+108 respectively. Each uses nine trains of 12 reads, with first
+gates from +2780 through +5471 Count relative to the closing
+stamp of the beam bracket. Profile 6 uses 18 trains at H start
+127, from +2780 through +5789 Count in steps of 177. Active and
+empty visits use the same gates in each mode. The raw packet
+retains actual opening and closing intervals, RI refresh
+endpoints, and both stopped maps. These scans sample discrete
+CPU read apertures, with gaps between reads and some trains.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vkw-test-mode.z64 2841 2
+python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw-test-mode.json
+```
+
 ### Contended stopped-line scope
 
 [Row 2704 captures the corresponding video](vi-output-banks.md#a-shift-partway-through-a-line)
