@@ -9375,12 +9375,19 @@ line-192 and line-194 edge brackets. Two visits per gate and window
 retain both RI snapshots, and the sweep runs in reciprocal order.
 
 The ROM checks the sampled aperture, VI geometry, device idleness,
-cache tags, data and scanout plane guards. Timing contrasts are
-diagnostic. The decoder compares visits in the same traversal with
-equal RI snapshots and overlapping CPU opening brackets. CPU return
-timing reflects both contention and row history, so the address and
-count of VI requests remain unresolved. The sweep takes one line per
-field and runs on demand.
+cache tags, data and scanout plane guards. It also scores the signed
+load-time difference between H_END 748 and 744. The expected difference
+is +7 through +11 Count at gate +2744 and −1 through +1 Count at gate
++2864. Within each traversal, each repeat at these gates must have a
+partner with equal before and after RI words and intersecting CPU
+opening brackets. The ROM grades every eligible pair and reports
+out-of-range differences separately from guard failures.
+
+The closed window and H_END 752 remain controls in the captured matrix.
+The decoder reports their timing contrasts alongside the other windows.
+CPU return timing reflects both contention and row history, so the
+address and count of VI requests remain unresolved. The sweep takes one
+line per field and runs on demand.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vfw1.z64 1510 0000004E

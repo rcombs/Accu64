@@ -6278,8 +6278,9 @@ number and addresses of individual fetches unresolved.
 
 The physical cold-scope capture stages took 19.92 and 19.94
 seconds including export. The sweep needs successive fields
-to retain the beam and RI observations. Its timing is
-diagnostic and the ROM checks the setup, aperture and data.
+to retain the beam and RI observations. This capture used the
+original scope, which checked setup, aperture and data in the
+ROM and reported timing in the host decoder.
 
 Scoped ROM SHA-256
 `25f1294a9040edea4ba8c583a7d1beb1619d7c71dff3b2b4199737245cc2d0a0`.
