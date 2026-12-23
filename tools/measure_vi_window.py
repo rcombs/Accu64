@@ -1,4 +1,4 @@
-"""Measure the native 693x224 VI window captures in docs/vi-output-blanking.md.
+"""Measure the full and cropped VI window captures in docs/vi-output-blanking.md.
 
 The aperture, vertical origin, pulse gain and sample pitch are specific
 to the documented path. A result describes a still, never a ROM verdict.
@@ -17,7 +17,7 @@ if __package__:
 else:
     from check_vi_output import decode
 
-# Pilot calibration in native samples. The top seven chart lines are outside the capture.
+# Original pilot calibration in samples of the cropped picture.
 P = 1.1093523254539734
 K = -136.50
 
@@ -105,12 +105,18 @@ def measure(img, y=-7, scale=False):
 
 def analyze(path, window):
     im = read(path)
-    if im.shape != (224, 693):
-        raise ValueError("Expected an unscaled 693x224 still")
+    # OBS removed 13 left, 14 right and 8 above and below in the original
+    # study. Keep the same source rows for all measurements in both views.
+    if im.shape == (240, 720):
+        intercept, y = K + 13, 1
+    elif im.shape == (224, 693):
+        intercept, y = K, -7
+    else:
+        raise ValueError("Expected an unscaled 720x240 or 693x224 still")
     s, e, dx, phase = (window[k] for k in ("start", "end", "dx", "offset"))
     w = e - s
     d = ceil((7168 - phase % 1024) / dx)
-    origin = K + P * s
+    origin = intercept + P * s
     state = {
         "s": s,
         "e": e,
@@ -119,7 +125,7 @@ def analyze(path, window):
         "u": phase,
         "expected": window["tag"],
         "predL": origin + P * d,
-        "predR": K + P * e,
+        "predR": intercept + P * e,
         "predWidth": max(w - d, 0),
     }
     pattern = window["pattern"]
@@ -128,8 +134,8 @@ def analyze(path, window):
             locs = [320, 321, 448, 449] if pattern == 3 else [s]
             vals = []
             for start in locs:
-                c = round(K + P * (start + d))
-                luma = im[32:210].mean(axis=0)
+                c = round(intercept + P * (start + d))
+                luma = im[y + 39 : y + 217].mean(axis=0)
                 bg = np.mean(np.r_[luma[c - 35 : c - 9], luma[c + 28 : c + 54]])
                 a = luma[c - 6 : c + 26] - bg
                 vals.append((sum(a) / (P * 161), max(a), bg))
@@ -141,14 +147,16 @@ def analyze(path, window):
                 floor=max(abs(z[0]) for z in vals),
             )
             if pattern == 2:
-                state.update(L=cross(luma - bg - 80.5, c, 1), R=cross(luma - bg - 80.5, K + P * e, -1))
+                state.update(
+                    L=cross(luma - bg - 80.5, c, 1), R=cross(luma - bg - 80.5, intercept + P * e, -1)
+                )
                 if np.isfinite(state["L"] + state["R"]):
                     state["width"] = (state["R"] - state["L"]) / P
             return state
-        f = im[50:200].mean(axis=0)
+        f = im[y + 57 : y + 207].mean(axis=0)
         L = cross(f - 81, origin + P * d, 1)
-        R = cross(f - 81, K + P * e, -1)
-        tagbits = im[8:16].mean(axis=0)[
+        R = cross(f - 81, intercept + P * e, -1)
+        tagbits = im[y + 15 : y + 23].mean(axis=0)[
             np.rint(origin + P * (np.arange(29, 144, 10) + 4) * 1024 / dx).astype(int)
         ]
         tag = sum(1 << k for k, v in enumerate(tagbits) if v > 81) - 2560
@@ -162,7 +170,7 @@ def analyze(path, window):
         )
         return state
     try:
-        z = measure(im, scale=pattern == 1)
+        z = measure(im, y=y, scale=pattern == 1)
         L, R = z["L"], z["R"]
         lo, hi = z["lo"], z["hi"]
         amp = hi - lo
@@ -172,34 +180,39 @@ def analyze(path, window):
             width=(R - L) / P,
             deficit=w - (R - L) / P,
             cutL=(L - origin) / P,
-            cutR=e - (R - K) / P,
+            cutR=e - (R - intercept) / P,
         )
         if amp < 90:
             state["lock"] = "low"
             return state
 
         def band(start, n):
-            return im[start - 7 : start - 7 + n].mean(axis=0)
+            return im[y + start : y + start + n].mean(axis=0)
 
         flat = band(29, 12)
         norm = band(210, 6)
         inv = band(220, 6)
-        state.update(tagBits=12, clipped="left" if np.isnan(L) else "right" if np.isnan(R) else "none")
+        if np.isnan(L):
+            clipped = "both" if np.isnan(R) else "left"
+        else:
+            clipped = "right" if np.isnan(R) else "none"
+        state.update(tagBits=12, clipped=clipped)
         if np.isnan(L):
             loc = np.rint(z["a"] + z["b"] * np.arange(29, 144, 10)).astype(int)
             mask = sum(1 << k for k, v in enumerate(loc) if 3 <= v < len(flat) - 3)
-            state["tagBits"] = bin(mask).count("1")
+            state["tagBits"] = mask.bit_count()
             state["lock"] = (
                 ("ok" if mask == 4095 else "partial")
                 if (z["tag"] + 2560) & mask == (window["tag"] + 2560) & mask and state["tagBits"] >= 5
                 else "id"
             )
+        limit = min(len(flat) - 2, R if np.isfinite(R) else np.inf)
         for t in [25, 50, 75]:
             v = lo + amp * t / 100
             l = cross(flat - v, L, 1)
             rr = cross(flat - v, R, -1)
             state["raw" + str(t)] = w - (rr - l) / P
-            if z["a"] + 128 * z["b"] < min(691, R if np.isfinite(R) else 691) - 4:
+            if z["a"] + 128 * z["b"] < limit - 4:
                 a = z["a"] + 64 * z["b"]
                 b = z["a"] + 128 * z["b"]
                 rise = (cross(norm - v, a, 1) - a + cross(inv - v, b, 1) - b) / 2
@@ -210,7 +223,7 @@ def analyze(path, window):
         for sign, k, pos in [(1, "L", L), (-1, "R", R)]:
             if not np.isfinite(pos):
                 continue
-            values = np.array([cross(line - lo - amp * 0.5, pos, sign) for line in im[22:34]])
+            values = np.array([cross(line - lo - amp * 0.5, pos, sign) for line in im[y + 29 : y + 41]])
             state[k + "lineRange"] = np.ptp(values)
         if (
             (s < 168 or e > 660)
@@ -219,10 +232,13 @@ def analyze(path, window):
         ):
             state["lock"] = "distorted"
         data = np.array([band(70 + 14 * k, 3) - band(77 + 14 * k, 3) for k in range(10)])
-        # Estimate source at actual dot centers, not an extrapolated continuous edge.
-        for key, coord in [("xFirst", L + P / 2), ("xLast", R - P / 2)]:
-            if not np.isfinite(coord):
-                continue
+        # Sample half a dot inside each crossing. When the crossing is
+        # missing, identify only the sample at the picture boundary.
+        samples = [
+            ("xFirst", L + P / 2) if np.isfinite(L) else ("xLeftBorder", 0),
+            ("xLast", R - P / 2) if np.isfinite(R) else ("xRightBorder", len(flat) - 1),
+        ]
+        for key, coord in samples:
             vals = np.array([np.interp(coord, np.arange(len(flat)), bit) for bit in data])
             g = sum(int(v > 0) << i for i, v in enumerate(vals))
             for sh in (1, 2, 4, 8):
