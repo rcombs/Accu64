@@ -58,3 +58,18 @@ Default and same-boot warm ALL, and refresh normal USB README screenshots
 per the landing runbook. Optional physical output captures are not gates.
 
 [Construction and references](../rdp-tlut-load.md)
+
+## Rebased full suite and USB screenshots
+
+The integration ROM at `162d58ed12528c99a323ae46a65050a1b25f7f23` on
+`d9ff9a286861589bb46560dbcbc2f53d6f834aab` had SHA-256
+`2ab0089cd235d45d501af24bee219e1575e50d15ffec891430b6e9a8a4ae8546`. Cold Default and same-boot warm ALL each
+completed 1,628 rows with 1,369 passes, 259 expected
+skips and zero failures. All three LoadTLUT rows and the extended RGC1 row passed. The comparison by test ID found no inherited regression.
+
+The original-console USB summary and pages 28–41
+of results matched warm generation 2. The #24 timing detail matched
+generation 3 from the same boot. The published 640×480 images preserve
+the decoded result packets with 2× nearest-neighbor scaling. Rebuilding
+the screenshot commit with the tested display revision reproduced
+the capture ROM byte for byte.
