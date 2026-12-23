@@ -167,6 +167,10 @@
     sw $t0,MIX_FINAL($a0)
     .if !\matched
       sw $t6,MIX_START($a0)
+    .else
+      /* Keep the gate and the actual load opening separate. The extra
+       * store follows the final stamp and all device witnesses. */
+      sw $t6,MIX_LOAD_OPEN($a0)
     .endif
     jr $ra
      nop

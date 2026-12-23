@@ -395,7 +395,7 @@ enum {
     ACCU_contention_sp_OFFSET = 0x3bd00, ACCU_contention_sp_BYTES = 0x20000,
     ACCU_contention_pi_OFFSET = 0x5bd00, ACCU_contention_pi_BYTES = 0x8000,
     ACCU_contention_matched_code_OFFSET = 0x63f00, ACCU_contention_matched_code_BYTES = 0x400,
-    ACCU_contention_matched_live_OFFSET = 0x64300, ACCU_contention_matched_live_BYTES = 0x70,
+    ACCU_contention_matched_live_OFFSET = 0x64300, ACCU_contention_matched_live_BYTES = 0x74,
     ACCU_contention_audio_OFFSET = 0x66000, ACCU_contention_audio_BYTES = 0x400,
     ACCU_contention_commands_OFFSET = 0x66400, ACCU_contention_commands_BYTES = 0x48,
     ACCU_contention_ring_OFFSET = 0x67fe0, ACCU_contention_ring_BYTES = 0x400,

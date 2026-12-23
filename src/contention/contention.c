@@ -2,6 +2,7 @@
 #include "accu64.h"
 #include "contention.h"
 #include "device_overlap.h"
+#include "probe_capture.h"
 #include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
@@ -26,7 +27,28 @@ static const struct profile profiles[] = {
     {DP, DP | AI, 32, true, false},
     {DP | AI, DP | AI | SP, 32, true, false},
 };
-enum { PROFILE_COUNT = sizeof profiles / sizeof *profiles, SHORT_PHASES = 8 };
+enum { PROFILE_COUNT = sizeof profiles / sizeof *profiles, SHORT_PHASES = 8,
+       VI_AI_PROFILE = 1, VI_AI_SCOPE_ID = 810, VI_AI_VISITS = 16 * 2 * 2,
+       VI_AI_SPAN_MIN = 1040, VI_AI_SPAN_MAX = 1170 };
+
+struct contention_phase {
+    uint32_t beam_lo, beam_hi, beam_before, beam_after;
+};
+
+struct vi_ai_visit {
+    uint32_t coordinate, order, arm, line, delay, failed;
+    struct contention_phase phase;
+    uint32_t refresh_lo, refresh_hi, gate, open, elapsed, ai_pre, ai_post;
+};
+
+struct vi_ai_packet {
+    uint32_t magic, version, visits, failure, refresh, ring_address, audio_address, scanout_address;
+    struct vi_ai_visit visit[VI_AI_VISITS];
+};
+
+_Static_assert(sizeof(struct vi_ai_visit) == 17 * sizeof(uint32_t), "VAP1 visit layout");
+_Static_assert(offsetof(struct vi_ai_packet, visit) == 8 * sizeof(uint32_t), "VAP1 header layout");
+static struct vi_ai_packet *vi_ai_trace;
 /* Sample the original coordinate grids at spread-out beam positions and
  * delays. In the SI grid these indices cover all eight fine delays. */
 static const uint8_t short_phases[][SHORT_PHASES] = {
@@ -294,11 +316,38 @@ static bool wait_line(unsigned line)
     return false;
 }
 
+/* Bracket the VI_CURRENT transition before the sampler warms and acquires
+ * its independent RI BANK edge. Count runs at half CPU rate (VR4300
+ * User's Manual §6.3.3). Poll both lines in the same loop so even a
+ * late first observation of the preceding line brackets the edge. */
+static bool wait_beam(unsigned line, struct contention_phase *phase)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = start;
+    bool armed = false;
+    for (unsigned i = 0; i < 1048576; ++i) {
+        const uint32_t before = TICKS_READ();
+        const uint32_t current = vi[4];
+        const uint32_t after = TICKS_READ();
+        if (armed && (current & 0x3fe) == line) {
+            phase->beam_lo = previous;
+            phase->beam_hi = after;
+            phase->beam_before = current;
+            return true;
+        }
+        if ((current & 0x3fe) == line - 2) armed = true;
+        previous = before;
+        if (after - start >= TICKS_FROM_MS(40)) break;
+    }
+    return false;
+}
+
 /* The profile specifies which devices to start together. Keep the overlap
  * witnesses with the elapsed load time. An apparently fast CPU run can simply
  * mean that a competing transfer ended too early. */
 static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
-                       unsigned line, bool matched_offers, struct contention_sample *s)
+                       unsigned line, bool matched_offers, struct contention_sample *s,
+                       struct contention_phase *phase)
 {
     *s = (struct contention_sample){.data = (uintptr_t)uncached(ring), .delay = delay,
         .lock = p->anchored || matched_offers, .slot = {{0, 0, 0xa410000c, 0x160},
@@ -331,8 +380,9 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
         if (active & SI) { s->slot[2].trigger = 0xa4800004; s->slot[2].value = 0x1fc007c0; }
     }
     sync_cpu();
-    if (!wait_line(line - 2) || !wait_line(line)) return 1;
-    unsigned before_line = vi[4] & 0x3fe;
+    if (!(phase ? wait_beam(line, phase) : (wait_line(line - 2) && wait_line(line))))
+        return 1;
+    const unsigned before_line = phase ? phase->beam_before & 0x3fe : vi[4] & 0x3fe;
     slot_extra = extra;
     mix_launched = 0;
     in_kernel = true;
@@ -345,7 +395,9 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
         accu_contention_load(s);
     inflight = launched_units();
     in_kernel = false;
-    unsigned after_line = vi[4] & 0x3fe;
+    const unsigned beam_after = vi[4];
+    const unsigned after_line = beam_after & 0x3fe;
+    if (phase) phase->beam_after = beam_after;
 
     if (s->edge_fail) return 1u << 6;
     unsigned failed = 0, units[3] = {DP, AI, extra};
@@ -387,6 +439,27 @@ static void remember(unsigned index, const struct accu_result *r)
     cohorts[index].valid = true;
 }
 
+static void vi_ai_capture(struct accu_result *r)
+{
+    (void)r;
+    const size_t bytes = offsetof(struct vi_ai_packet, visit) +
+                         vi_ai_trace->visits * sizeof vi_ai_trace->visit[0];
+    accu_probe_capture(VI_AI_SCOPE_ID, vi_ai_trace, bytes);
+}
+
+static void vi_ai_begin(void)
+{
+    static struct vi_ai_packet layout ACCU_TRACE_LAYOUT;
+    vi_ai_trace = accu_trace_work(&layout, sizeof layout);
+    vi_ai_trace->magic = 0x56415031; /* VAP1 */
+    vi_ai_trace->version = 1;
+    vi_ai_trace->refresh = *(volatile const uint32_t *)0xa4700010;
+    vi_ai_trace->ring_address = phys(ring);
+    vi_ai_trace->audio_address = phys(audio);
+    vi_ai_trace->scanout_address = phys(scanout);
+    accu_after_cleanup(vi_ai_capture);
+}
+
 /* Keep the full diagnostic schedules observable. Their coordinate grids
  * and phase populations differ from the calibrated Default cohorts. */
 static void report_metric(struct accu_result *r, unsigned index, unsigned metric, uint32_t value)
@@ -396,8 +469,15 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
         [PROFILE_COUNT] = {-120, 110}, [PROFILE_COUNT + 1] = {-280, 380},
         [PROFILE_COUNT + 2] = {-55, 55}, [PROFILE_COUNT + 3] = {-260, -70},
     };
-    if ((metric == 4 || metric == 5) && (index < 4 || index >= PROFILE_COUNT) &&
-        get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
+    const bool calibrated = get_tv_type() == TV_NTSC && get_memory_size() == 0x800000;
+    if (calibrated && index == VI_AI_PROFILE && metric < 4) {
+        /* Both absolute arms include the longer line-crossing coordinate.
+         * Grade their extrema so every retained load train is bounded,
+         * without using the observed beam phase as a sharp classifier. */
+        accu_exact(r, 0, 0);
+        accu_timing_check(r, (int32_t)value, VI_AI_SPAN_MIN, VI_AI_SPAN_MAX);
+    } else if (calibrated && (metric == 4 || metric == 5) &&
+               (index < 4 || index >= PROFILE_COUNT)) {
         /* The unanchored short SI grid reached -303 Count on the
          * console before grading and -300 with the -280 floor. */
         const int lower = index == PROFILE_COUNT + 1 && metric == 4 ? -310 : bounds[index][0];
@@ -411,8 +491,8 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
 /* A profile selects which devices compete with the CPU load train in
  * each arm. Run both arm orders at each launch coordinate. The six main
  * rows report the shortest and longest control, treatment and paired
- * difference in Count ticks. Only the qualified differences are scored
- * for timing. A failed device check invalidates the shared batch results. */
+ * difference in Count ticks. The VI/AI profile also grades its absolute
+ * ranges. A failed device check invalidates the shared batch results. */
 static void contention_case(struct accu_result *r, unsigned index, unsigned metric)
 {
     const bool short_run = index >= PROFILE_COUNT;
@@ -421,7 +501,10 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     /* Keep the long CPU load train for SI and match the refresh-relative
      * offers in its short schedule as in the shorter load profiles. */
     const bool matched_offers = p->matched_offers || (short_run && (p->treatment & SI));
+    const bool vi_ai = profile == VI_AI_PROFILE;
+    const bool capture = vi_ai && metric == 4 && accu_test_argument() == 1;
     if (batch && cohorts[index].valid) { *r = cohorts[index].metrics[metric]; return; }
+    if (capture) vi_ai_begin();
     if (!claim(r, p)) { remember(index, r); return; }
     if (matched_offers) {
         const uint32_t *image = p->long_window ? accu_contention_load_matched_long : accu_contention_load_matched;
@@ -447,11 +530,22 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
                 unsigned arm = a ^ order;
                 struct contention_sample *const live = matched_offers
                     ? (struct contention_sample *)ACCU_SCRATCH(contention_matched_live) : &s[arm];
-                unsigned failed = sample(p, arm ? p->treatment : p->background, delay, line, matched_offers, live);
+                struct contention_phase phase = {0};
+                unsigned failed = sample(p, arm ? p->treatment : p->background, delay, line,
+                                         matched_offers, live, vi_ai ? &phase : NULL);
                 if (matched_offers)
                     s[arm] = *live;
+                if (capture) {
+                    vi_ai_trace->visit[vi_ai_trace->visits++] = (struct vi_ai_visit){
+                        n, order, arm, line, delay, failed, phase,
+                        live->edge_lo, live->edge_hi, live->start, live->load_open, live->elapsed,
+                        live->pre[1], live->post[1],
+                    };
+                }
                 if (failed) {
-                    accu_exact(r, failed | arm << 12 | n << 16 | order << 24, 0);
+                    const uint32_t failure = failed | arm << 12 | n << 16 | order << 24;
+                    if (capture) vi_ai_trace->failure = failure;
+                    accu_exact(r, failure, 0);
                     remember(index, r); return;
                 }
                 if (p->anchored) {
@@ -467,7 +561,9 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
                  s[1].start - s[1].edge_hi > s[0].start - s[0].edge_lo ||
                  s[0].start - s[0].edge_hi - MIX_OFFER_AGE >= 16 ||
                  s[1].start - s[1].edge_hi - MIX_OFFER_AGE >= 16)) {
-                accu_exact(r, 1u << 6 | n << 16 | order << 24, 0);
+                const uint32_t failure = 1u << 6 | n << 16 | order << 24;
+                if (capture) vi_ai_trace->failure = failure;
+                accu_exact(r, failure, 0);
                 remember(index, r);
                 return;
             }
@@ -482,6 +578,10 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
         cohorts[index].valid = true;
     }
     report_metric(r, index, metric, values[metric]);
+    if (capture && accu_has_timing(r)) {
+        for (unsigned i = 0; i < 4; ++i)
+            accu_timing_check(r, (int32_t)values[i], VI_AI_SPAN_MIN, VI_AI_SPAN_MAX);
+    }
 }
 
 #define CORE_PROFILES(X) \
@@ -539,6 +639,12 @@ const struct accu_test_meta accu_meta_800 = {
     .service = &service_800
 };
 
+static const struct accu_parameter_range vi_ai_ranges[] = {{1, 1, 1, "Paired VI and AI timing packet"}};
+static const struct accu_parameters vi_ai_parameters = {
+    .ranges = vi_ai_ranges, .range_count = 1,
+};
+const struct accu_test_meta accu_meta_810 = {.parameters = &vi_ai_parameters};
+
 ACCU_TEST_TABLE(accu_contention_tests) = {
     {800, "mix." "vi-rdp" ".control.min", mix_800_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_800},
     {800 +1, "mix." "vi-rdp" ".control.max", mix_800_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
@@ -546,11 +652,11 @@ ACCU_TEST_TABLE(accu_contention_tests) = {
     {800 +3, "mix." "vi-rdp" ".test.max", mix_800_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {800 +4, "mix." "vi-rdp" ".delta.min", mix_800_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {800 +5, "mix." "vi-rdp" ".delta.max", mix_800_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806, "mix." "vi-ai" ".control.min", mix_806_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806 +1, "mix." "vi-ai" ".control.max", mix_806_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806 +2, "mix." "vi-ai" ".test.min", mix_806_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806 +3, "mix." "vi-ai" ".test.max", mix_806_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806 +4, "mix." "vi-ai" ".delta.min", mix_806_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {806, "mix." "vi-ai" ".control.min", mix_806_0, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {806 +1, "mix." "vi-ai" ".control.max", mix_806_1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {806 +2, "mix." "vi-ai" ".test.min", mix_806_2, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {806 +3, "mix." "vi-ai" ".test.max", mix_806_3, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {VI_AI_SCOPE_ID, "mix." "vi-ai" ".delta.min", mix_806_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_810},
     {806 +5, "mix." "vi-ai" ".delta.max", mix_806_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {812, "mix." "vi-rdp-ai" ".control.min", mix_812_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {812 +1, "mix." "vi-rdp-ai" ".control.max", mix_812_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},

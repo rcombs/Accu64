@@ -16,7 +16,8 @@
 #define MIX_EDGE_FAIL 100
 #define MIX_START 104
 #define MIX_DP_BASE 108
-#define MIX_SIZE 112
+#define MIX_LOAD_OPEN 112
+#define MIX_SIZE 116
 #define MIX_MATCHED_CODE 0x80203f00
 #define MIX_MATCHED_BYTES 0x400
 #define MIX_OFFER_AGE 128
@@ -33,11 +34,12 @@ struct contention_sample {
     struct contention_slot slot[3];
     uint32_t pre[3], post[3], elapsed, final;
     uint32_t edge_lo, edge_hi, edge_fail, start;
-    uint32_t dp_base;
+    uint32_t dp_base, load_open;
 };
 _Static_assert(sizeof(struct contention_sample) == MIX_SIZE, "contention assembly size");
 _Static_assert(offsetof(struct contention_sample, pre) == MIX_PRE, "contention witness offset");
 _Static_assert(offsetof(struct contention_sample, start) == MIX_START, "contention phase offset");
+_Static_assert(offsetof(struct contention_sample, load_open) == MIX_LOAD_OPEN, "load Count offset");
 void accu_contention_load(struct contention_sample *);
 void accu_contention_load_long(struct contention_sample *);
 struct accu_result;
