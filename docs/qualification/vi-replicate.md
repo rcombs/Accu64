@@ -41,15 +41,12 @@ restoration of all 128 slots and the programmed VI registers. Emergency
 cleanup also restores the saved state. CURRENT is a live counter and
 writing it acknowledges the interrupt.
 
-## Visual controls and exclusions
+## Diagnostic port controls
 
-The earlier experimental builds used the 2700–2707 fixture from
-`b43f90ad`. All 15 RGBA16 port cases preserved the lower 64 slots.
-For the 13 palette cases, each of two native video snapshots per case
-matched all 64 predicted color symbols. The other two used arbitrary
-word values and were checked numerically at the port. These are
-observations on a single console. The ROM cannot grade analog levels
-or verify which pixels the output stage selected.
+All 15 RGBA16 port cases preserved the lower 64 slots. The
+[retained-band captures](vi-output.md#ntsc-horizontal-windows)
+show how to compare the visible result with those words. The ROM
+cannot grade analog levels or verify which pixels reached the screen.
 
 A probe that wrote just the two packed words failed 64 comparisons.
 All 32 old words remained both immediately and after scanout. A matched
@@ -57,12 +54,6 @@ probe that wrote complete groups passed. Two further probes reversed
 the order of the four partial-write controls across the band. In both,
 only the groups with a fourth-slot write changed. The final ROM uses
 complete writes and checks every seed before relying on it.
-
-Two exploratory sequences stopped on late screenshot requests. We
-excluded the unfinished cases and two more individual guard-study
-snapshots that missed the host deadline. Both shots for the patterned
-guard prediction, independent prime and direct-write verification
-completed within their holds. No guest verdict depends on capture timing.
 
 ## Full-suite comparison
 
@@ -79,8 +70,8 @@ Both runs used the same boot mode, controller mask and EEPROM seed.
 The host suite ran 257 tests with 15 optional skips and no failures.
 All 18 VI tests passed with the optional image dependencies installed.
 The `vi-replicate-b43f90ad` validation archive contains the tested ROM,
-scope packets, full reports, comparison, experimental sources, original
-captures and negative controls.
+scope packets, full reports, comparison, experimental sources and
+negative controls.
 
 ## Integrated landing
 

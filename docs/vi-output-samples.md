@@ -18,12 +18,10 @@ integrity and machine behavior; screenshots show the downstream output.
    **C-up** for Options, select the parameter and press **A**. On an
    emulator you can pause while the chart is visible.
 2. Wait for `ACCU64/1 VOSREADY` with that ID and parameter. The source has
-   settled for two fields and remains displayed for180 further fields.
-   Capture the actual video output during that hold. For these samples,
-   two requests began approximately1.7 and2.2seconds after READY; earlier
-   requests could catch the preceding menu or a video-lock transition.
-   Confirm the chart and visible profile code instead of assuming a fixed
-   delay works for every capture path.
+   settled for two fields and remains displayed for 180 further fields.
+   Capture the physical video output during that hold. Check the chart
+   and visible profile code. On 2703 the retained band obscures some
+   ID bits, so also check the USB markers and scanout order below.
 3. After the run completes, require the matching USB generation and inspect
    the result. Use `RAW 2707` to export the packet for this example.
 4. Export the source image with
@@ -38,44 +36,25 @@ integrity and machine behavior; screenshots show the downstream output.
 
 The [sample manifest](screenshots/vi/samples.json) lists IDs, parameters,
 VI controls, source hashes and actual coverage-witness readbacks. RGB
-hashes cover the unfiltered160×60 RGB bytes using the expansion below;
-word hashes cover all visible32-bit words, including guards, in big-endian
+hashes cover the unfiltered 160×60 RGB bytes using the expansion below;
+word hashes cover all visible 32-bit words, including guards, in big-endian
 order. They do not include RGBA16 hidden bits. These are reproducibility
 fingerprints for the source, not pixel tolerances for the video output.
 
-All14 sample runs passed568 ROM checks and completed180 held fields. Their
-complete9,632-word snapshots before and after scanout matched exactly,
-including unused storage and guards. One source preview therefore represents
-both checkpoints. The eight coverage witnesses also passed; RGBA16 hidden
-coverage is observed at those witness pixels, not read out for every pixel.
+Each of the 14 sample runs passed 568 ROM checks and completed 180
+held fields. The 9,632 words captured before and after scanout matched
+exactly, including unused storage and guards. One source preview therefore
+represents both checkpoints. The eight coverage witnesses also passed.
+They sample RGBA16 hidden coverage at those pixels only.
 
-An [OBS source filter](vi-output-blanking.md#where-the-capture-clips)
-cropped the 720×240 input to 693×224 before these screenshots. Each
-entire saved frame was resized to 640×480 with nearest-neighbor sampling
-for 4:3 display. There was no further cropping, sharpening, color correction
-or denoising. Source previews were
-resized from160×60 to640×480 with the same sampling. RGBA32 previews discard
-the coverage byte; RGBA16 previews expand each five-bit RGB component to
-eight bits by bit replication. Neither preview applies VI filters.
-Capture framing, analog transfer and temporal noise remain visible, so
-align the chart before making visual comparisons and avoid exact RGB diffs
-against the video captures.
-
-To make the same side-by-side previews from your native capture
-`video.png` and the exported `source.png`, run this with Pillow.
-Keep the full-resolution originals for measurements. To match the framing
-here, use columns 13…705 and rows 8…231 of a matching 720×240 capture
-before resizing the video preview. The new color conversion can also
-change RGB values.
-
-```python
-from PIL import Image
-
-for name in ("video", "source"):
-    with Image.open(name + ".png") as picture:
-        preview = picture.convert("RGB").resize((640, 480), Image.Resampling.NEAREST)
-        preview.save(name + "-preview.png")
-```
+The [video path](vi-output-blanking.md#where-the-capture-clips) supplies
+720×240 samples with non-square pixels, decoded as limited-range Rec. 601.
+Open a video image to inspect the native samples. The source previews
+use nearest-neighbor scaling from 160×60 to 640×480 for 4:3 display.
+RGBA32 previews discard the coverage byte. RGBA16 previews expand each
+five-bit component to eight bits by bit replication. Neither applies VI
+filters. Align the chart before comparing edges. Analog transfer and
+temporal noise limit the usefulness of exact RGB differences.
 
 ## AA and resampling
 
@@ -107,18 +86,18 @@ The RGBA32 threshold is 64. At 108 the RGBA32 mode 3 image is clean.
 The [line-buffer experiment](vi-replicate.md) traced this band to two
 earlier scanouts. The left half matches the results menu background and
 the right half matches the first 16 guard words after the 2702 chart.
-The gamma example followed 2707, which left different data behind. See
-tests 2708–2710 for on-console checks of the retained bytes. Keep the
-2703 framebuffer expectations unchanged.
+Both RGBA16 mode 3 examples use the same guard pattern. Gamma brightens the
+retained colors along with the rest of the image. Tests 2708–2710 check
+the retained bytes on the console.
 
-To recreate the two photographed histories independently of test order,
-select **2703 → C-up Options → Original guards** (`RUN 2703 00000110`)
-for the unfiltered example or **Gamma zero pad** (`RUN 2703 0000011a`)
-for the gamma example below. Both use the same final source and profile
-as their respective table entries. These variants display for **300**
-fields after READY. Save `RAW 2703` and use the same source export command
-as above. The [retained-band controls](vi-replicate.md) let you change
-only the earlier image or write the band directly.
+To reproduce the sequence, run `RUN 2702 00000100`, then
+`RUN 2703 00000100`, then `RUN 2703 00000101` on the same boot.
+Let the results screen appear between holds. Keep other tests out of
+the sequence. To set up the unfiltered example directly, choose
+**2703 → C-up Options → Original guards** (`RUN 2703 00000110`).
+The [retained-band controls](vi-replicate.md) let you change the
+earlier image or write the band directly. For example, **Gamma zero
+pad** (`RUN 2703 0000011a`) replaces the stripes with black.
 
 ## Gamma and gamma dither
 

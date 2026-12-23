@@ -27,7 +27,7 @@ between the two runs.
 
 Both pictures show **2703** on an original NTSC console. Coordinates below
 are zero-based source pixels before horizontal magnification. The video
-captures have non-square pixels and include the [original OBS crop](vi-output-blanking.md#where-the-capture-clips).
+captures show the [native 720×240 signal with non-square pixels](vi-output-blanking.md#where-the-capture-clips).
 
 For other geometries, see the [VI line-buffer model](vi-line-buffer.md).
 It predicts the last source of each eight-byte group from the registers,
@@ -252,26 +252,14 @@ provides these controls through the same menu or USB interface.
 | `RUN 2703 0000011c` | Primed bars with gamma enabled |
 | `RUN 2707 0000011d` | RGBA32 magenta/cyan stripes at H start 63. Export with `RAW 2707` |
 
-For the [720×240 input or its earlier 693×224 crop](vi-output-blanking.md#where-the-capture-clips),
-install NumPy and Pillow and run `python3 tools/measure_vi_band.py raw.bin still.png` on
-any of the four pictured cases. It samples three columns around each
-magnified pixel center over rows 25…164 of the crop (33…172 in the full
-picture, with columns shifted right by 13) and compares the resulting
-64 RGB threshold codes with the corresponding PNG here. An empty
-`changed_source_x` means the coarse colors agree. The codes cannot
-recover exact halfwords, particularly for the original guards with
-intermediate intensities. Use the diagnostic words for that comparison.
-
-For a [full-frame Rec. 601 capture of Original guards](screenshots/vi-replicate/original-guards-601.png),
-run `RUN 2703 00000110` and capture the 300-field hold with limited-range
-Rec. 601 decoding. The earlier references used automatic color conversion.
-On this chart that choice alone can move a color across a threshold.
-The new capture differs at X = 101, 103, 119 and 121. Pass `--rec601`
-to report the original comparison alongside an estimate of how the same
-samples would read with the older Rec. 709 matrix. This recovered the
-published codes in all four cases here. Clipped RGB values cannot be
-recovered exactly. Select the option by color conversion, regardless of
-whether the picture is cropped.
+For the four pictured cases capture the 300-field hold at 720×240
+using limited-range Rec. 601. With NumPy and Pillow installed, run
+`python3 tools/measure_vi_band.py raw.bin still.png`. The script samples
+three columns around each magnified pixel center over rows 33…172 and
+compares 64 RGB threshold codes with the corresponding PNG here.
+An empty `changed_source_x` means the coarse colors agree. Color
+conversion can move intermediate intensities across a threshold.
+Use the diagnostic words to compare exact halfwords.
 
 For each group `g = 0..15`, concatenate the two 32-bit words at
 **test addresses** `4*g` and `4*g+1`, most significant byte first.
@@ -319,10 +307,12 @@ window and a Y increment of 256, the retained run began at halfword
 128 it began at 9,472, or row 29 column 192. A model that always copies
 columns 64..127 of the previous image will fail.
 
-## Reconstructing the branch captures
+## How the preceding scanout changes the stripes
 
-The following transitions were read back on a replay of the original
-sequence. Each column describes 64 bytes of the retained payload.
+Run [the two 2703 profiles](vi-output-samples.md#rgba16-mode3-fetch-behavior)
+after 2702. The menu and 2703 leave the guard stripes in the right
+half. The alternative primer in `0000011a` uses 2707. Each column
+below describes 64 bytes read back through the diagnostic port.
 
 | After | Addresses 0..31 | Addresses 32..63 |
 |---|---|---|
@@ -330,31 +320,25 @@ sequence. Each column describes 64 bytes of the retained payload.
 | Menu, 320×240 resample | 32 copies of RGBA16 `0x0889` | Guards preserved |
 | 2703, RGBA16 replicate | Menu background | Guards preserved |
 | 2707, RGBA32 replicate at H start 108 | First 16 RGBA32 guard words | Zeros |
-| Menu, then 2703 with gamma | Menu background | Zeros |
+| Menu, then 2703 with gamma after 2707 | Menu background | Zeros |
 
-For the first 2703, take words **4816..4831** from either complete 2702
-VOS1 source snapshot. There are 16 prefix words and 4,800 visible words
-before them. Split each guard word into high then low halfwords.
+To predict the stripes, take words **4816..4831** from either complete
+2702 VOS1 source snapshot. There are 16 prefix words and 4,800 visible
+words before them. Split each guard word into high then low halfwords.
 The first two words, `0x0effa382` and `0x0ffea282`, give the first four
-stripe colors at x = 96..99. Replacing only these 16 words with a known
-pattern in 2702 gave the predicted 32 colors in both captures
-of the next 2703. All 9,632 source words of that 2703 still matched the
-original packet. A replay with a blue prime and a red or green resampled
-line at the menu's horizontal settings independently changed only the
-left half.
+stripe colors at X = 96..99. Replacing only these 16 words in 2702
+changed the corresponding 32 colors in 2703. All 9,632 source words of
+2703 stayed the same. A blue primer followed by a red or green line
+at the menu's horizontal settings changed only the left half.
 
-The second 2703 followed **2707** in the sample sequence. Its black
-right half was already zero before gamma processing. Gamma alone cannot
-explain the difference between the two captures. Extending the 2707
-allocation by 64 bytes immediately after its 16 guard words and writing
-eight copies of `0xf801f801` followed by eight of `0x07c107c1` there
-replaced the black strip with red and green. Both visible framebuffers
-and their original guards were unchanged. Keep fetch padding inside
-owned memory when reproducing this experiment.
+Compare `RUN 2703 0000011a` and `RUN 2703 0000011b` with gamma enabled.
+The zero-padded 2707 leaves the right half black. Putting eight copies
+of `0xf801f801` followed by eight of `0x07c107c1` immediately after
+its 16 guard words turns that strip red and green. Both visible
+framebuffers and their guards stay unchanged. Keep fetch padding
+inside owned memory when reproducing this experiment.
 
-We used one NTSC N64 with an Expansion Pak. The original captures
-used the fixture at `b43f90ad`, which landed on main as `8c52d81b`.
-The ROM checked the framebuffer and machine state. We compared diagnostic
-dumps and physical captures separately. This model does not establish
-the internal timing fault, power-on contents, or behavior at arbitrary
-scale, offset, interlace or region settings.
+The ROM checks framebuffer and machine state. The diagnostic dumps
+and physical captures on this NTSC N64 with Expansion Pak do not
+establish the internal timing fault, power-on contents or behavior
+at arbitrary scale, offset, interlace or region settings.

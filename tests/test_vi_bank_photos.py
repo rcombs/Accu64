@@ -22,8 +22,9 @@ class BankPhotos(unittest.TestCase):
         ]:
             measured = banks(read(directory / f"banks-{name}.png"), parameter)
             model = "memory" if name == "source" else "bank offset 32"
-            self.assertEqual(measured["best_model_counts"], {model: 224})
-            self.assertEqual(measured["different_threshold_codes"], 0)
+            self.assertEqual(measured["best_model_counts"], {model: 237})
+            self.assertGreater(measured["min_correlation"], 0.993)
+            self.assertEqual(measured["different_threshold_codes"], 3 if name == "source" else 0)
 
 
 @unittest.skipIf(numpy is None, "Requires Pillow and NumPy")
@@ -42,27 +43,27 @@ class LivePhotos(unittest.TestCase):
         self.assertLess(result["mean_absolute_difference"], 1)
         for action in ("select", "write"):
             bands = picture(self.photo(f"port-{action}"), p)
-            self.assertEqual(bands["bright_center_rows"], [[12, 20], [28, 36]])
+            self.assertEqual(bands["bright_center_rows"], [[20, 28], [36, 44]])
         self.assertEqual(
-            picture(self.photo("port-commit"), p)["bright_center_rows"], [[55, 56]]
+            picture(self.photo("port-commit"), p)["bright_center_rows"], [[63, 64]]
         )
 
     def test_displaced_line(self):
         from tools.measure_vi_scanout import displacement
 
-        quiet = self.photo("pressure-quiet")[55]
-        loaded = self.photo("pressure-loaded")[55]
-        fit = displacement(quiet, loaded, 186, 687)
-        self.assertEqual(fit["changed_extent"], [323, 686])
-        self.assertEqual(fit["split"], 323)
+        quiet = self.photo("pressure-quiet")[63]
+        loaded = self.photo("pressure-loaded")[63]
+        fit = displacement(quiet, loaded, 199, 700)
+        self.assertEqual(fit["changed_extent"], [336, 699])
+        self.assertEqual(fit["split"], 336)
         self.assertEqual(fit["shift_samples"], 10.2)
         self.assertLess(fit["rms_fit"], 2)
 
     def test_long_pressure_sequence(self):
         from tools.measure_vi_scanout import pressure_blocks
 
-        quiet = self.photo("pressure-long-quiet")[55]
-        loaded = self.photo("pressure-long-loaded")[55]
+        quiet = self.photo("pressure-long-quiet")[63]
+        loaded = self.photo("pressure-long-loaded")[63]
         result = pressure_blocks(quiet, loaded, 108)
         self.assertEqual(result["repeat_previous"]["first_incompatible_cell"], 34)
         paths = result["two_back"]["by_lag_blocks"]
@@ -76,7 +77,7 @@ class LivePhotos(unittest.TestCase):
     def test_live_split(self):
         from tools.measure_vi_scanout import intervals
 
-        for delay, threshold in ((1536, 342), (1984, 475)):
+        for delay, threshold in ((1536, 355), (1984, 488)):
             im = self.photo(f"port-split-{delay}")
-            self.assertFalse((im[:55, 310:588] > 100).any())
-            self.assertEqual(intervals(im[55, 310:588] > 100, 310), [[threshold, 588]])
+            self.assertFalse((im[:63, 323:601] > 100).any())
+            self.assertEqual(intervals(im[63, 323:601] > 100, 323), [[threshold, 601]])

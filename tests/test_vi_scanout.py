@@ -95,14 +95,14 @@ class ScanoutPackets(unittest.TestCase):
 
     @unittest.skipIf(np is None, "Requires Pillow and NumPy")
     def test_displacement(self):
-        trace = np.random.default_rng(4).random(693) * 200
+        trace = np.random.default_rng(4).random(720) * 200
         moved = trace.copy()
         moved[323:] = trace[313:-10]
-        result = displacement(trace, moved, 186, 690)
+        result = displacement(trace, moved, 199, 700)
         self.assertEqual(result["shift_samples"], 10)
         self.assertEqual(result["split"], 323)
         self.assertEqual(result["rms_fit"], 0)
-        self.assertIsNone(displacement(trace, trace, 186, 690)["split"])
+        self.assertIsNone(displacement(trace, trace, 199, 700)["split"])
 
     @unittest.skipIf(np is None, "Requires Pillow and NumPy")
     def test_marker(self):
@@ -114,9 +114,9 @@ class ScanoutPackets(unittest.TestCase):
             "parameter": 0x929,
             "visits": [{"hi": 4, "lo": 1, "open0": 9}] * 300,
         }
-        line = np.zeros(693)
+        line = np.zeros(720)
         for bit in range(16):
-            x = round(-136.5 + 1.1093523 * (108 + (24 + 8 * bit) * 1024 / 896))
+            x = round(-123.5 + 1.10935 * (108 + (24 + 8 * bit) * 1024 / 896))
             if (0x9200 | 42) >> bit & 1:
                 line[x - 2 : x + 3] = 180
         m = marker(line, p)

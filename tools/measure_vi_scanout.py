@@ -1,4 +1,4 @@
-"""Measure VI bank and CPU pressure experiments on the documented 693x224 path.
+"""Measure VI bank and CPU pressure experiments on the documented 720x240 path.
 
 The ROM verifies the fixture. These diagnostics describe images and stored
 words, without inferring a pixel verdict from a stopped map.
@@ -46,10 +46,13 @@ def banks(im, arg):
     # At dx=512, X=3 begins at S+14. Stay inside the captured aperture.
     x = np.arange(4, 313)
     columns = np.rint(K + P * (108 + 8 + 2 * x + 1)).astype(int)
-    if not arg & 8:
-        if np.max(np.delete(im, 55, axis=0)) > 60:
-            return {"lock": "unexpected picture outside row 55"}
-        im = im[55:56]
+    if arg & 8:
+        # [37,511) gives 237 active lines beginning at capture row 1.
+        im = im[1:238]
+    else:
+        if np.max(np.delete(im, 63, axis=0)) > 60:
+            return {"lock": "unexpected picture outside row 63"}
+        im = im[63:64]
     lines = im[:, columns]
     if lines.std(axis=1).min() < 20:
         return {"lock": "low contrast or missing lines"}
@@ -299,19 +302,19 @@ def pressure_blocks(quiet, loaded, start):
 
 
 def picture(im, packet, quiet=None):
-    if im.shape != (224, 693) or (quiet is not None and quiet.shape != im.shape):
-        raise ValueError("Expected native 693x224 captures")
+    if im.shape != (240, 720) or (quiet is not None and quiet.shape != im.shape):
+        raise ValueError("Expected native 720x240 captures")
     kind, arg = packet["format"], packet["parameter"]
     if kind == "VOB1" and arg < 0x820:
         return banks(im, arg)
     if kind == "VOP1":
         if any(
-            np.max(np.delete(photo, 55, axis=0)) > 60 or photo[55].std() < 20
+            np.max(np.delete(photo, 63, axis=0)) > 60 or photo[63].std() < 20
             for photo in (im, quiet)
             if photo is not None
         ):
             return {"lock": "missing or displaced single line"}
-        result = marker(im[55], packet)
+        result = marker(im[63], packet)
         if quiet is not None:
             start = packet["programmed"][9] >> 16
             dx = packet["programmed"][12]
@@ -319,18 +322,19 @@ def picture(im, packet, quiet=None):
             # the marker under long bursts. Leave at least 80 tail samples.
             skip = 224 if packet["visits"][0]["count"] == 320 and dx == 896 else 160
             left = round(K + P * (start + skip * 1024 / dx))
-            right = min(690, round(K + P * (start + 640)) - 6)
-            result["fit"] = displacement(quiet[55], im[55], left, right)
+            right = min(im.shape[1] - 3, round(K + P * (start + 640)) - 6)
+            result["fit"] = displacement(quiet[63], im[63], left, right)
             if dx == 896 and start in (76, 108):
-                result["blocks"] = pressure_blocks(quiet[55], im[55], start)
+                result["blocks"] = pressure_blocks(quiet[63], im[63], start)
         return result
-    rows = 224 if packet["height"] == 237 else 56
+    # Active rows start at row 1 for both the short and moving patterns.
+    rows = packet["height"] + 1
     result = {
-        "bright_center_rows": intervals(im[:rows, 395:445].mean(axis=1) > 100),
-        "bright_last_line": intervals(im[55] > 100),
+        "bright_center_rows": intervals(im[:rows, 408:458].mean(axis=1) > 100),
+        "bright_last_line": intervals(im[rows - 1] > 100),
     }
     if quiet is not None:
-        diff = np.abs(im[:rows] - quiet[:rows])
+        diff = np.abs(im[1:rows] - quiet[1:rows])
         result.update(
             mean_absolute_difference=float(diff.mean()),
             maximum_difference=float(diff.max()),

@@ -1,4 +1,4 @@
-"""Measure the full and cropped VI window captures in docs/vi-output-blanking.md.
+"""Measure the 720x240 VI window captures in docs/vi-output-blanking.md.
 
 The aperture, vertical origin, pulse gain and sample pitch are specific
 to the documented path. A result describes a still, never a ROM verdict.
@@ -17,9 +17,10 @@ if __package__:
 else:
     from check_vi_output import decode
 
-# Original pilot calibration in samples of the cropped picture.
-P = 1.1093523254539734
-K = -136.50
+# Measured 720x240 path, with chart row zero at capture row 1.
+P = 1.10935
+K = -123.50
+Y = 1
 
 
 def read(f):
@@ -64,9 +65,9 @@ def fit_gray(d, L, R, level):
     return a, b, len(x), good.sum(), np.std(res[good]), np.max(abs(res[good]))
 
 
-def measure(img, y=-7, scale=False):
+def measure(img, scale=False):
     def band(start, n):
-        return img[y + start : y + start + n].mean(axis=0)
+        return img[Y + start : Y + start + n].mean(axis=0)
 
     flat = band(29, 12)
     black = band(46, 4)
@@ -105,18 +106,12 @@ def measure(img, y=-7, scale=False):
 
 def analyze(path, window):
     im = read(path)
-    # OBS removed 13 left, 14 right and 8 above and below in the original
-    # study. Keep the same source rows for all measurements in both views.
-    if im.shape == (240, 720):
-        intercept, y = K + 13, 1
-    elif im.shape == (224, 693):
-        intercept, y = K, -7
-    else:
-        raise ValueError("Expected an unscaled 720x240 or 693x224 still")
+    if im.shape != (240, 720):
+        raise ValueError("Expected a native 720x240 still")
     s, e, dx, phase = (window[k] for k in ("start", "end", "dx", "offset"))
     w = e - s
     d = ceil((7168 - phase % 1024) / dx)
-    origin = intercept + P * s
+    origin = K + P * s
     state = {
         "s": s,
         "e": e,
@@ -125,7 +120,7 @@ def analyze(path, window):
         "u": phase,
         "expected": window["tag"],
         "predL": origin + P * d,
-        "predR": intercept + P * e,
+        "predR": K + P * e,
         "predWidth": max(w - d, 0),
     }
     pattern = window["pattern"]
@@ -134,8 +129,8 @@ def analyze(path, window):
             locs = [320, 321, 448, 449] if pattern == 3 else [s]
             vals = []
             for start in locs:
-                c = round(intercept + P * (start + d))
-                luma = im[y + 39 : y + 217].mean(axis=0)
+                c = round(K + P * (start + d))
+                luma = im[Y + 39 : Y + 217].mean(axis=0)
                 bg = np.mean(np.r_[luma[c - 35 : c - 9], luma[c + 28 : c + 54]])
                 a = luma[c - 6 : c + 26] - bg
                 vals.append((sum(a) / (P * 161), max(a), bg))
@@ -148,15 +143,15 @@ def analyze(path, window):
             )
             if pattern == 2:
                 state.update(
-                    L=cross(luma - bg - 80.5, c, 1), R=cross(luma - bg - 80.5, intercept + P * e, -1)
+                    L=cross(luma - bg - 80.5, c, 1), R=cross(luma - bg - 80.5, K + P * e, -1)
                 )
                 if np.isfinite(state["L"] + state["R"]):
                     state["width"] = (state["R"] - state["L"]) / P
             return state
-        f = im[y + 57 : y + 207].mean(axis=0)
+        f = im[Y + 57 : Y + 207].mean(axis=0)
         L = cross(f - 81, origin + P * d, 1)
-        R = cross(f - 81, intercept + P * e, -1)
-        tagbits = im[y + 15 : y + 23].mean(axis=0)[
+        R = cross(f - 81, K + P * e, -1)
+        tagbits = im[Y + 15 : Y + 23].mean(axis=0)[
             np.rint(origin + P * (np.arange(29, 144, 10) + 4) * 1024 / dx).astype(int)
         ]
         tag = sum(1 << k for k, v in enumerate(tagbits) if v > 81) - 2560
@@ -170,7 +165,7 @@ def analyze(path, window):
         )
         return state
     try:
-        z = measure(im, y=y, scale=pattern == 1)
+        z = measure(im, scale=pattern == 1)
         L, R = z["L"], z["R"]
         lo, hi = z["lo"], z["hi"]
         amp = hi - lo
@@ -180,14 +175,14 @@ def analyze(path, window):
             width=(R - L) / P,
             deficit=w - (R - L) / P,
             cutL=(L - origin) / P,
-            cutR=e - (R - intercept) / P,
+            cutR=e - (R - K) / P,
         )
         if amp < 90:
             state["lock"] = "low"
             return state
 
         def band(start, n):
-            return im[y + start : y + start + n].mean(axis=0)
+            return im[Y + start : Y + start + n].mean(axis=0)
 
         flat = band(29, 12)
         norm = band(210, 6)
@@ -223,7 +218,7 @@ def analyze(path, window):
         for sign, k, pos in [(1, "L", L), (-1, "R", R)]:
             if not np.isfinite(pos):
                 continue
-            values = np.array([cross(line - lo - amp * 0.5, pos, sign) for line in im[y + 29 : y + 41]])
+            values = np.array([cross(line - lo - amp * 0.5, pos, sign) for line in im[Y + 29 : Y + 41]])
             state[k + "lineRange"] = np.ptp(values)
         if (
             (s < 168 or e > 660)

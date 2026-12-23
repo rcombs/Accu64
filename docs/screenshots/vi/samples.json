@@ -1,15 +1,15 @@
 {
   "description": "Optional illustrative captures; no exact analog pixel oracle or screenshot merge gate. Source hashes exclude RGBA16 hidden bits.",
-  "rom_sha256": "9f1200a1635cc4f2e5075436475ee3737ce7702d716e678f75cdc7c0ff558d62",
+  "rom_sha256": "0ac15e663fafdca11e33b18812bd4d9888c8b6b5f1b9dbab7ccc007c3b3d9f79",
   "capture_size": [
-    693,
-    224
+    720,
+    240
   ],
-  "published_size": [
+  "source_preview_size": [
     640,
     480
   ],
-  "resampling": "nearest-neighbor",
+  "source_preview_resampling": "nearest-neighbor",
   "samples": [
     {
       "id": 2700,
