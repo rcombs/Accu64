@@ -1356,6 +1356,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swz1.z64 1156 0000000A
 python3 -B tools/report_sparse_writer.py swz1.raw --check --json swz1.json
 ```
 
+### PPL1 paired color and depth publication
+
+#1683 uses the MCP1 image placements with one resident textured
+0F triangle. Color and Z start at `0x260000` and `0x280000`.
+Either plane can move by 2 MiB, preserving its low address bits.
+The primer clears RGBA16 to `2223` and stored Z to `fffc`, sets the
+image addresses, and loads a constant green texture into TMEM.
+Every measured placement offers the same mapped command bytes in
+one END write. SP is halted throughout. VI crosses an empty field
+and stops at the field boundary before the first visit.
+
+The sampler warms the complete Count path and its fixed scratch
+record before finding a rising RI BANK edge. It stops reading RI
+before END. Each visit takes one uncached access at the selected
+age. Color and depth use the same `LHU` at `(16,18)`, `(32,18)` or
+`(16,19)`. CURRENT, STATUS and raw MI.DP use independent word-read
+visits. The packet keeps the raw word from each plane. Depth
+comparisons mask the bottom two visible bits to select the stored
+14-bit Z encoding. The CPU load cannot recover the hidden RDRAM bits.
+[N64 Programming Manual, Z buffer storage](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro15/15-05.html)
+
+The dry list replaces the triangle with NOPs, keeping the command
+addresses and FullSync. Dry and drained visits take settled reads at
+the same plane addresses to report CPU access latency independently of
+the draw. The Z-update-off control still compares depth and paints
+the color plane. The ROM checks the fully covered pixels, both outer
+guards, untouched pixels, retained commands and texture, terminal
+CURRENT, raw MI.DP, and acknowledgement. The in-flight visibility
+order stays observational. The packet retains an exact crop covering
+the painted area on both planes and the full-plane hashes for each
+visit.
+
+`RUN 1683` runs the compact controls. Parameters `00000001` and
+`00000002` sweep the same cases in reciprocal order. Use `RAW 1683`
+or a mailbox ROM to retrieve the raw packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ppl-forward.z64 1683 1
+python3 -B tools/scope_mailbox.py select accu64.z64 ppl-reverse.z64 1683 2
+```
+
+See [the original-console qualification](qualification/rdp-raster.md#ppl1-paired-color-and-depth-publication)
+for the signed visibility intervals and their limits.
+
 ### Mapped NOP fetch during a single SP read
 
 ID 1507 reuses the #1157 leading PipeSync, 192 NOP qwords, and
