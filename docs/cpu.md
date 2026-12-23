@@ -2476,6 +2476,41 @@ clock alignment, RI clock stopping and self-checked sub-Count timestamps.
 The subsequent [access-state controls](access-state.md) integrate checked refill
 timestamps and quieter VI/HSYNC preparation into the production calibration.
 
+#### Indexed writeback startup and the 2 KiB row turn
+
+`RUN 33 00000001` selects IWP1 and `RAW 33` retrieves its packet.
+Each visit runs the same 16 iterations of the #32–35 CACHE 0x01
+loop. Within a page, the dirty prefix has one, two, three, four
+or sixteen lines. A sixth train moves its first index to the last
+eight lines of that page, then continues for eight more in the
+next page of the same bank. Every dirty arm has a clean arm with
+the same addresses, loop and phase. These cases complement the
+short-gap #1361 sweep and the placement and ordering arms of #1468.
+[Short indexed writeback spacing](memory.md#short-indexed-writeback-admission-spacing)
+
+VI crosses an empty field before stopping. The refresh helper
+brackets a rising RI bank edge and pauses automatic refresh for
+the bounded visit. The setup snapshots and the saved registers share
+one fixed RDRAM page. Once the entire copied sampler is resident,
+a dependent KSEG1 load primes the same first page in every visit.
+The register-only phase gate covers all six opening phases in two
+reciprocal orders. The Count triplets resolve full CPU clocks.
+
+The first closing bracket ends the issue span. A dependent KSEG1
+read of a third page supplies a separate ordered suffix. Its span
+includes the read and the fixed Count scaffold. The guest verifies
+the read value, all train and guard words, the invalidated tags, and
+the resident guard tags. Its timing score subtracts each clean arm
+and compares the same-page and crossing trains at each phase.
+[VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Index Writeback Invalidate](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 iwp1.z64 33 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin iwp1.bin --rom iwp1.z64
+python3 -B tools/check_dcache_index_page.py iwp1.bin
+```
+
 #### Direct-boot refresh window and visible refill edge
 
 `RUN 1456` and the controller’s ordinary rerun retain the IRF1
