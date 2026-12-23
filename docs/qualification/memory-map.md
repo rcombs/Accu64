@@ -1816,3 +1816,47 @@ leave the individual uncached fetch times implicit.
 The archive is indexed by the forward-first ROM SHA-256. The
 addressed request SHA-256 is
 `25d787fc7510fce8055f180213331819c9d017708360aec3683c44a8552d18d2`.
+
+## MI repeat and RDRAM device selection
+
+#2678 passed the installed CPU scope and the two independently cold-booted
+repeat and DMA scopes on NTSC TAS-Mini with an Expansion Pak and direct
+SummerCart64 boot. Each repeat capture checked 1,024 SB trials, 11 ordinary
+store controls and eight aligned repeat SW/SD controls. Both captures
+returned the same byte images and MI readbacks. The 28 SB cases with a
+count below the starting byte lane left the window intact. The remaining
+cases wrote through that count endpoint with the repeating shifted
+32-bit store pattern.
+
+Each DMA capture checked 12 PI and three SP transfers. The PI cursor,
+payload and untouched gaps matched independently, including destination
+offsets 2, 4 and 6 across the 128-byte boundary. The SP destination bytes
+and final cursors matched for lengths 120, 128 and 136 bytes. Both scopes
+preserved the other scratch windows. [Scope setup](../memory-map.md#mi-repeat-and-rdram-device-selection)
+
+The selector census read device-ID words `0, 0, 0x10, 0x10` at nominal
+selectors 0, 2, 4 and 6 on independent direct boots. The adjacent odd
+selectors returned the same ID words. Preflights for physical `009B8900`
+and `031B8900` both returned the device-state skip before any ID or high
+data write. The register reads did not establish independent selection and
+restoration on this console. High CPU, repeat and DMA results remain
+unverified.
+
+The pinned ares replay matched both complete installed-map scopes. Pinned
+Mupen completed both, but its first repeat footprint disagreement was
+count 0 at lane 1. It wrote the SB byte at lane 1, where hardware left the
+seed intact. In the PI scope its first disagreement was the cart cursor
+for offset +2 and length 126. The destination bytes and DRAM cursor
+matched in that arm.
+
+The installed aligned SD controls agree with the shared count points in
+#2679's MI command-contention qualification. #2679 separately observed
+the live SP completion and the CPU tail read. #2678's Count stamps
+bracket CPU issue and drain with other clients quiet. They supply no
+additional contention or internal bus-timing verdict.
+
+The addressed request SHA-256 is
+`33522f6d3db9679e93a569d4b22b2abf855c6abf4511aaf8acb39d054e1dab11`.
+The raw packets, matching ROMs, earlier scouts and native replays are
+under
+`Accu64Validation/runs/600afaae6e0e242ea07d72d71e104fa5215e01e1d5a629ca7d1a3e1d7df2ca0b/`.
