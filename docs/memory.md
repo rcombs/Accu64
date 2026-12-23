@@ -1125,7 +1125,12 @@ where the issue apertures intersect. The opaque sweep checks both
 placements at +1252 and the near third-store stall at +1340.
 It retains the grant boundary observations at +1256 and +1344.
 The coverage sweep scores the signed treatment effect separately at
-+1160 and +1280 in each visit. At +1200 it checks the three leading
+the near +1160 and +1280 cuts and at the separate +1284 cut in
+each visit. The near +1340 and separate +1284 cuts use the tighter
+six-clock compare sampler and a fixed register-only wait. The
+opening stamp follows the first positive compare sample by the
+chosen age plus two Count. The separate +1280 cut remains available
+in the packet. At +1200 the scorer checks the three leading
 requests. The fourth-request contrast varies within overlapping compare
 brackets and remains observational. At +1728 each placement grades the
 first demand and its excess ceiling and records the interior and tail
@@ -1142,6 +1147,50 @@ python3 -B tools/check_vi_aa_admission.py cold-a.bin --reference cold-b.bin --js
 ```
 
 [Console qualification](qualification/memory.md#vaa1-horizontal-aa-admission)
+
+#### RGBA16 AA word admission
+
+**#2475 parameter `3` (VAW1)** uses the same 320-wide RGBA16
+plane and line-200 compare as VAA1. The active arms differ only
+in VI_CONTROL bits 9:8 for AA0, AA1, and AA2. An AA2 arm with
+H_START zero supplies the closed control. The frame stays at
+`0x640000`, and every LW reads the same KSEG1 word at physical
+`0x680000`. The preceding line primes its RDRAM page. The ROM
+checks that the uncached load preserves the cached victim tag,
+both memory lines and the scanout image.
+
+The copied worker brackets the VI compare with Cause reads
+spaced six CPU clocks apart. It opens the LW at the first
+eligible CPU phase at or beyond the requested age from the
+bracket's early side. The idle DPC sampler supplies the phase
+reference measured before enabling scanout. A dependent OR
+precedes the closing Count triplet. Both triplets recover the
+Count half to measure CPU clocks. RI stays enabled. Its samples
+straddle the load and the ROM checks their agreement. Each
+mode and age runs on consecutive fields to cover both BANK
+states. The reciprocal pass reverses the entire schedule and
+exercises the other Count half at the same CPU/RCP phase.
+
+The 896 visits sweep the first observed service window, two
+later windows and the gaps between bursts. Each four-way
+comparison requires a shared beam interval and the same BANK
+and CPU phase. The ROM grades the closed and inter-burst
+latency and selected blocked returns against their actual
+closing aperture. Selected transition cuts admit a quiet read
+or a delayed read whose close reaches the calibrated busy
+return window. The remaining boundary samples retain their
+measured durations for comparison. The second service window
+includes a scored cut where AA0 and AA1 delay the load and AA2
+matches the closed control.
+[VR4300 User's Manual §6.3.3, Count](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) ·
+[Nintendo VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-aa-word.z64 2475 3
+python3 -B tools/check_vi_aa_word.py --check mailbox.bin
+```
+
+[Console qualification](qualification/memory.md#vaw1-rgba16-aa-word-admission)
 
 ### Cached zero-fill within one VI line
 
