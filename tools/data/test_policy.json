@@ -1639,6 +1639,14 @@
     {"id": 2820, "name": "rdp.ci8-copy.alignment", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2821, "name": "rdp.ci8-copy.tails", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2822, "name": "rdp.ci8-copy.alpha-low", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2823, "name": "rdp.ci8-copy.alpha-high", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2823, "name": "rdp.ci8-copy.alpha-high", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2830, "name": "rdp.alpha-z.aa0-force0-inverse", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2831, "name": "rdp.alpha-z.aa0-force0-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2832, "name": "rdp.alpha-z.aa0-force1-inverse", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2833, "name": "rdp.alpha-z.aa0-force1-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2834, "name": "rdp.alpha-z.aa1-force0-inverse", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2835, "name": "rdp.alpha-z.aa1-force0-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2836, "name": "rdp.alpha-z.aa1-force1-inverse", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2837, "name": "rdp.alpha-z.aa1-force1-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
