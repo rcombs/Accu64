@@ -3192,6 +3192,40 @@ python3 -B tools/check_count_target_successor.py --json cts1.bin
 
 [Original-console qualification](qualification/cpu.md#cts1-delay-slot-count-and-the-successor-line)
 
+#### CTS2 phase-conditioned line returns
+
+Parameters 1 and 2 of **#2465** exercise the +28 register copy and
+the +24 control at all six CPU/Count/RCP phases. Both parameters
+visit warm, target-displaced, successor-displaced and both-displaced
+arms in reciprocal order. Parameter 2 starts in reverse order.
+They retain the original timed JR, its Count delay slot, and the
+target and successor instructions.
+
+The scope measures the controlled RCP origin with the idle DPC
+reference. Each visit warms its complete runner, prepares the
+cache tags, and waits for the rising RI bank edge. The warmed
+gate then selects zero to five extra CPU clocks ahead of the
+opening triplet. The ROM checks the realized phase and opening
+half, the tag witnesses, and a common refresh opening window
+for each group of four arms. It scores the joint enclosing
+CPU-clock count, immediate copy, delayed copy and crossing
+stamp for every visit. The raw packet retains the Count halves,
+RI brackets and JR issue-age bracket inputs. The parameter-zero
+profile continues to use the original CTS1 matrix.
+
+At +28, the warm target's immediate copy is +1 Count from open.
+With the target displaced it is +26 or +27 at the corresponding
+phase, independent of successor residence. With both lines
+displaced, phases 1, 2, 4 and 5 add 94 CPU clocks and phases 0
+and 3 add 93. All six show a −22 Count bypass. See
+[VR4300 Count](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+and the [I-cache miss interlock](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=108).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cts2.z64 2465 1
+python3 -B tools/check_count_target_successor.py --json raw.bin
+```
+
 ### Posted words before a demand I-cache refill
 
 **#2466 PWI1** runs 72 reciprocal visits on NTSC. Four fixed slots
