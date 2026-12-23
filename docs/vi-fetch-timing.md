@@ -343,6 +343,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vi-late-neighbor.z64 2717 2
 python3 -B tools/check_vi_late_neighbor.py --check mailbox.bin
 ```
 
+#### Late-neighbor qualification
+
+Two independent NTSC Expansion Pak direct-SummerCart64 boots
+and one warm dispatch each passed all 14 visits. The lower
+preceding-row starts below are byte offsets from VI_ORIGIN for
+groups 4–7. The upper starts describe groups 20–23. Both halves
+matched the archived map at every listed span except 642.
+
+| Span | Lower preceding row | Upper preceding row | Candidate 53 |
+| ---: | --- | --- | --- |
+| 639 | 352, 360, 368, 376 | 384, 392, 400, 408 | Absent |
+| 640–641 | 352, 360, 368, 376 | 416, 424, 432, 440 | Admitted, preceding row in upper bank |
+| 642 | 416, 424, 440, 376 | 384, 392, 400, 408 | Admitted, part of preceding row in lower bank |
+| 643 and 651 | 416, 424, 432, 440 | 384, 392, 400, 408 | Admitted, preceding row in lower bank |
+
+The 642-dot visits had three full candidate 53 preceding-row
+groups, including the group for 440 written into the slot
+ordinarily used by 432. In three of the four cold visits the
+two words at 440 and 444 also appeared in lower center group
+0. One of the two warm visits also had the displaced group.
+The 642-dot visits had the same sampled RI BANK with and
+without displacement. The 16-to-500 clock brackets were all
+contained in −40 to +65 ppm of nominal. The eight-dot aperture
+remains a transition alongside the six- and seven-dot upper-bank
+cases and the nine- and seventeen-dot lower-bank controls.
+
+The warm dispatch took about 525 ms from USB RUN to test end.
+#2717 Default passed before and after the warm sequence.
+#2717 parameter 1 and #2708 Default also passed.
+
+The scoped ROM SHA-256 is
+`126f289b706f0e0081c1adc1986d397b476db922945ad4333baf909f85bf59b5`.
+The ROMs, raw packets, and historical comparison are under
+that hash in `Accu64Validation/runs/`. The handoff SHA-256 is
+`88960e19675249b7d70f624736611ee4a0b2597087b589ec969f67e8a38cca39`.
+
 ## Estimating the bandwidth limit
 
 For regular crossings without skips, the mean spacing in RCP cycles is
