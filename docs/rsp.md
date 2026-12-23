@@ -4201,6 +4201,57 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mis2.z64 2682 3
 python3 -B tools/decode_rsp_signal_sample_phase.py --check mailbox.bin
 ```
 
+#### RSL1 reciprocal CPU and RSP latch timing
+
+**#2690** uses MIS2's fixed CPU release and access addresses and six-phase
+launch gate, anchored to the controlled RCP origin. Each RSP visit places
+one active instruction at slot 78 or 142, counting from the first IMEM
+instruction. A NOP runway spaces the sample from all other accesses and
+delays the DMEM export until the timed window has ended. VI is stopped
+and the interval is free of SP DMA and DPC traffic. RI is sampled outside
+the interval.
+
+The incoming pair moves a CPU `SET_SIG0` store or a posted store to
+independent DMEM in one-clock steps. The corresponding RSP slot is a
+scalar `MFC0 SP_STATUS` or `LW`. Quiet controls leave both latches in
+their old state, and separate visits preload the new value. The outgoing
+pair issues `SET_SIG0` or `SET_INTR` at the same RSP slot. Separate CPU
+visits read SP_STATUS or Cause.IP2 at the access address. Only SP is
+enabled in the MI mask. Quiet visits omit the command, and crossed visits
+issue the other command to check that the observation stays clear.
+
+The original-console boundaries below are CPU issue ages from
+`CLEAR_HALT`, in CPU clocks. Incoming ages bracket the last visible and
+first invisible store. Outgoing ages bracket the last old and first new
+CPU sample. Slot 142 adds 96 CPU clocks to every boundary.
+
+| Launch phase | CPU to STATUS | CPU to DMEM | RSP to STATUS | RSP to Cause |
+| --- | --- | --- | --- | --- |
+| 0 | 121–122 | 118–119 | 122–123 | 141–142 |
+| 1 | 122–123 | 119–120 | 122–123 | 142–143 |
+| 2 | 121–122 | 118–119 | 121–122 | 141–142 |
+| 3 | 121–122 | 118–119 | 122–123 | 141–142 |
+| 4 | 122–123 | 119–120 | 122–123 | 142–143 |
+| 5 | 121–122 | 118–119 | 121–122 | 141–142 |
+
+The incoming cutoff for DMEM is three CPU clocks earlier than for the
+signal. For the outgoing pair, SP_STATUS reaches its closing Count stamp
+25–26 clocks after CPU read issue, and Cause takes four clocks. Each path
+has its own propagation and CPU observation interval. The decoder reports
+the bounds for each path and retains the half-Count stamps from every
+visit. The RSP clock ratio and scalar instruction timing are described
+in the [RSP Programmer’s Guide, §2 and Tables 4-1 through 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82).
+
+Default scores both sides of each boundary and both controls at every
+phase and slot. Parameters 1 and 2 run the full sweep in opposite orders.
+The ROM scores the observed values, settled state, guards, launch and
+access placement, sample closure, and individual old/new verdicts.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rsl1.z64 2690 1
+python3 -B tools/decode_rsp_reciprocal_latches.py raw.bin
+```
+
 ## SBE1 SP DMA across an RI BANK edge
 
 ID 2489 uses the eight-byte worker from [#1508's address sweep](#incoming-sp-dma-response-without-cache-work)
