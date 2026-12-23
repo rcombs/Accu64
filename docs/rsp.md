@@ -2639,6 +2639,41 @@ and 1,024 payload bytes of +64, including cursor uncertainty. The
 one-clock step and the one-to-two-clock plateau are checked per
 offset. [Idle BUSY comparison](#idle-terminal-busy-around-a-half-packet)
 
+#### Fixed CPU-load prefixes during packed SP reads
+
+`RUN 2840 00000004` measures prefixes of 1–36 uncached ring loads with
+zero, one and two CPU spacing clocks. It crosses DMA off, the aligned
+packed descriptor at `0x64f000`, and the half-packet anchor at
+`0x64f040`. The DMA arms use halted DMEM and the same bank and
+`0x626e40` CPU ring as the long packed comparison. All three arms run in
+both guarded DPC phases and both traversal orders.
+
+The worker patches the terminating `SLTIU` to compare the completed-load
+counter with N. The Count tap, dependent XOR, branch and load at
+`0x801ea27c` stay in place. The phase gate follows the same blank-beam
+edge, SP offer and pre-loop snapshot. The Count triplet checks the
+realized opening. Elapsed Count measures through the Nth load's existing
+tap. RI and SP cursor registers are read outside the prefix. Draining the
+transfer preserves the complete DMEM payload and parked IMEM checks.
+[VR4300 load interlock, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The version 5 packet retains all 1,296 visits. In-ROM checks cover
+the fixed load count, DMA-off timing, live elapsed-time bands and
+the signed spacing and placement contrasts at 18 and 36 loads.
+Contrast pairs share a DPC phase, equal RI endpoints and overlapping
+opening and starting cursor brackets. The timing grade allows eight
+additional Count when the cursor brackets overlap but differ. The
+decoder also compares adjacent prefixes with identical recorded
+starting cursor brackets and retains both RI words with each
+difference. That stricter selection leaves gaps where the sampled
+cursor changes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 prefixes.z64 2840 4
+python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json prefixes.json
+```
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
