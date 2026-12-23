@@ -37,8 +37,10 @@ def decode(raw):
     if (p["completed"] > p["count"] or len(raw) != HEADER.size + p["completed"] * ROW.size
             or p["profile"] not in (0, 1) or p["count"] != (1 + p["profile"]) * p["per_visit"]):
         raise ValueError("invalid QRV3 size or count")
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2838, p["profile"], 0):
-        raise ValueError("unexpected QRV3 mailbox selection")
+    if mailbox:
+        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2838, p["profile"], 0):
+            raise ValueError("unexpected QRV3 mailbox selection")
+        p["guest_result"] = mailbox["result"]
     p["magic"] = "QRV3"
     rows = p["rows"] = []
     for index, fields in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
@@ -91,8 +93,8 @@ def scan(p):
         if r["flags"] or "aperture" not in r:
             continue
         if "sample" in r:
-            cohorts[r["arm"], r["lane"], r["ri_before"], r["beam"]].append(r)
-    for (arm, lane, ri, beam), rows in cohorts.items():
+            cohorts[r["visit"], r["arm"], r["lane"], r["ri_before"], r["beam"]].append(r)
+    for (visit, arm, lane, ri, beam), rows in cohorts.items():
         for halfword in range(4 if arm == "sp-drain" else 1):
             old = [r for r in rows if not r["painted"] & (1 << halfword)]
             new = [r for r in rows if r["painted"] & (1 << halfword)]
@@ -104,7 +106,7 @@ def scan(p):
                 a = max(old, key=lambda r: r["sample"][0], default=None)
                 b = min(new, key=lambda r: r["sample"][1], default=None)
                 bracket = None
-            yield dict(client=arm, lane=lane, halfword=halfword, ri=ri, beam=beam, visibility=bracket,
+            yield dict(visit=visit, client=arm, lane=lane, halfword=halfword, ri=ri, beam=beam, visibility=bracket,
                        last_old=a["index"] if a else None, first_new=b["index"] if b else None,
                        end_aperture=shared(a["aperture"], b["aperture"]) if bracket is not None else None)
 
@@ -160,17 +162,17 @@ def visibility_contrasts(visibility):
     groups = defaultdict(dict)
     for r in visibility:
         if r["halfword"] == 0 and r["visibility"] is not None and r["visibility"][0] <= r["visibility"][1]:
-            groups[r["lane"], r["ri"], r["beam"]][r["client"]] = r
+            groups[r["visit"], r["lane"], r["ri"], r["beam"]][r["client"]] = r
     pairs = (("sham-cpu", "parked-cpu"), ("peer-cpu", "parked-cpu"),
              ("sp-drain", "parked-cpu"), ("sp-drain", "sham-cpu"), ("sp-drain", "peer-cpu"))
-    for (lane, ri, beam), group in groups.items():
+    for (visit, lane, ri, beam), group in groups.items():
         for active, control in pairs:
             if active not in group or control not in group:
                 continue
             a, b = group[active], group[control]
             aperture = shared(a["end_aperture"], b["end_aperture"])
             if aperture is not None:
-                yield dict(lane=lane, ri=ri, beam=beam, end_aperture=aperture, active=active, control=control,
+                yield dict(visit=visit, lane=lane, ri=ri, beam=beam, end_aperture=aperture, active=active, control=control,
                            visibility_delta=delta(a["visibility"], b["visibility"]))
 
 
@@ -182,6 +184,10 @@ def main():
     p = decode(args.raw.read_bytes())
     if args.check and (p["flags"] or p["completed"] != p["count"]):
         raise SystemExit(f"QRV3 incomplete or failed, {p['completed']}/{p['count']}, flags {p['flags']:#x}")
+    if args.check and "guest_result" in p:
+        kind, value, low, high = p["guest_result"]
+        if kind not in (1, 8) or not low <= value <= high:
+            raise SystemExit(f"QRV3 guest verdict failed: {p['guest_result']}")
     p["visibility"] = list(scan(p))
     p["comparisons"] = list(compare(p))
     p["mixed"] = list(mixed(p))
