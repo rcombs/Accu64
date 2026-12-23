@@ -38,6 +38,8 @@ evidence for each bound and any conditions still needed to grade a finding.
 Exploratory measurements may remain observations where the evidence cannot
 yet support a repeatable verdict. Score the checks that are already qualified
 in the same workload or in a compact companion case.
+Use the [timing precision standard](#set-the-timing-contract) when designing
+the fixture and explaining its results.
 
 Apply the same qualification standard to every scored case, including cases
 selected outside Default. Default eligibility governs when a case runs
@@ -703,16 +705,46 @@ verdict varies, check the starting state and timing phase. Follow the
 and established bounds. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
-For every timing test, control the hardware and software state at the
-start of the measurement as fully as possible. Account for timing phase
-and the state of other components that can affect the result, such as VI
-scanout and RDRAM refresh. Aim for the narrowest timing range that
-repeated measurements on original hardware support for the behavior
-under test.
-
 Bound polling loops and put timed instruction sequences in assembly.
 Include a control when ordinary CPU phase, a stale latch, or a competing
 bus master could explain the result.
+
+### Set the timing contract
+
+Define the opening and closing events and the clock domain. For work timed
+in CPU clocks, aim to require an exact cycle count for each controlled or
+observed hardware state. Start with that expectation for CPU work, cache
+fills and quiet RDRAM access. A one-clock spread still warrants a phase
+check. In [#1710 TPC1](qualification/boot.md#tpc1-exact-opening-phases),
+the cold fill takes 44 clocks at one request phase modulo three and 43
+at the others. Each visit must match its phase's exact prediction. On
+the path with two cold fills, the first fill advances the request phase
+of the second, so use the phase at the actual request for each cost.
+
+Score timing at the finest granularity that preserves the workload's
+behavior. Check individual operations or meaningful intermediate events as
+well as the total whenever they are observable. An emulator can run one
+stage two cycles late and another two cycles early and still match the
+total. Independent checkpoint or interval checks catch those compensating
+errors and identify where the timing first diverges.
+
+For work within the system clock domains, a band wider than one CPU clock
+requires a specific, demonstrated hardware behavior or unavoidable
+observation limit. First look for a missing control or separate hardware
+states that can be scored individually. Work that crosses an independent
+clock boundary, such as VI timing or a Joybus peripheral's reply, can still
+have an exact score when the relevant phase is controlled or observed.
+Derive any remaining allowance from the event model and quantified
+uncertainty. A minimum and maximum seen on the console describe the
+capture. The score needs a reason to admit each value.
+
+Keep separate the runtime of the work, the precision with which the
+observer can date an event, and functional requirements such as a device
+finishing before a deadline. A hardware event can have an exact predicted
+time even when a poll only brackets it. Preserve the bracket and define
+the narrower behavior the observation supports. When the measurement or
+explanation cannot yet support a deterministic timing verdict, retain the
+timing as an observation and score the qualified behavior independently.
 
 ### Calibrate a new timing check
 
@@ -724,24 +756,58 @@ next run to test whether it accounts for the variance. Revise provisional
 bounds as the evidence warrants and verify the resulting check on
 independent original-console runs.
 
-When valid visits cluster around substantially different timings, try
-to make each outcome occur on demand. For example, sweep the offer
-across the suspected service boundary, hold the other controls fixed,
-and record the actual offer and completion brackets. If the sweep
-identifies distinct regimes, select a repeatable opening for each and
-score them in separate arms.
+1. Resolve the clock before interpreting the spread. CP0 Count advances
+   once per two CPU cycles. Use warmed, checked timestamp sequences to
+   [recover both endpoint halves](timing-state.md#recovering-the-sub-count-phase).
+   For individual Count witnesses inside a continuous interval, predict
+   the reading for each opening half and test both halves at the same
+   relative issue phase. Retain the raw stamps and check the observer's
+   cost with a control that uses the same sampling path.
+2. Control the starting state at the actual opening. Use the
+   [guarded entry](#choose-test-entry-flags) and finish preparation with
+   deliberate cache residency, access history and open DRAM rows. Settle
+   other bus masters and interrupt state. Where the workload permits, park
+   scanout after an empty field and use a [bounded refresh pause](cpu.md#refresh-free-memory-baselines)
+   or a quiet aperture between refresh opportunities. Acquire the phase
+   reference after the work that could invalidate it, and account for the
+   final warming, priming and launch instructions.
+3. Make each outcome occur on demand when possible. Hold the workload,
+   layout and observation path fixed, then sweep the suspected phase or
+   state across the earliest divergence. For a CPU/RCP phase effect,
+   exercise all six opening residues when the fixture admits them. For a
+   device boundary, step the actual offer across it in single-cycle steps
+   where the fixture permits. Use real launch and completion brackets and
+   repeat matched controls in reciprocal order and on independent boots.
+4. Choose checkpoints that preserve the measured path. A matched prefix
+   ladder measures progressively longer prefixes on separate visits. Use
+   it when each cut preserves the full workload's execution up to that
+   checkpoint. Match starting state, opening phase, and instruction
+   placement. Grade each cumulative prefix, and use differences between
+   matched adjacent prefixes to identify the cost of individual operations.
+   The rest of the workload can run after the closing stamp to check the
+   final state.
 
-Expect setup and phase controls to account for most timing variance.
-Judge the remaining spread against the resolution of the measurement
-and the smallest difference the check needs to distinguish. VI and AI
-derive their timing from a crystal separate from the main system clock.
-Their exact relative alignment and jitter are physically nondeterministic,
-even with matched software state and a measured starting phase.
-Account for that uncertainty in long intervals and measurements that
-depend on alignment at clock-cycle precision. Use phase witnesses
-where practical to bound the alignment that actually occurred.
-Retain unresolved timing as an observation and score the independently
-qualified checks.
+   If choosing the cut changes the execution being measured, keep the
+   workload continuous. Use existing observation slots, retain timestamps
+   in registers, and defer stores and grading. Move the witness window
+   across matched visits if all timestamps cannot fit at once.
+
+   Compare the instrumented path with a matched control to qualify its
+   issue cadence, cache state and bus traffic. The
+   [measurement path review](#review-the-measurement-path) covers effects
+   such as a spill or an extra poll changing the schedule. Select
+   phase-dependent predictions from independent phase or state evidence.
+   Where practical, verify that offsetting timing errors fail the
+   checkpoint checks even when the full span is correct.
+
+Document the timing in a form another developer can reproduce. Give the
+exact cost or envelope for each phase or condition, the intervention that
+moves or removes the cost, and the first observed divergence. Include
+representative passing and failing evidence, the console configuration,
+and links to raw receipts. State which facts the controls establish,
+which mechanism they suggest, and what they leave unresolved. An
+unidentified internal circuit can still support an exact behavioral
+check when the applicable timing model is independently qualified.
 
 See the [timing window audit](timing-window-audit.md) for examples of
 separating distinct openings and fixture states in existing checks.
@@ -843,6 +909,33 @@ check if the required visits cannot be collected. Preserve and score a valid
 out-of-range sample even if a later visit passes. If the anchor itself is
 under test, check it separately so a missing hardware event can be
 distinguished from a late sampler.
+
+#### Bound an independent clock's phase
+
+Bracket a nearby physical edge and carry the full bracket to the measured
+interval. Budget the period error and relative drift accumulated over the
+time since the anchor, along with timestamp rounding and any demonstrated
+offset between the sampled signal and the event being scored. State the
+clock and hardware configurations the budget covers, including variation
+across consoles, boots and temperature where applicable. Exercise both ends
+of the budget by shifting the phase or biasing the projection. Record
+whether the experiment changed the physical clock or only its estimate.
+
+For a quiet-memory test, check the horizontal timing even with scanout
+parked and automatic refresh paused. The [cache and refill controls](access-state.md#what-affected-the-measurements)
+found H_SYNC-dependent spread with automatic refresh disabled. When possible,
+fit the measurement between edges and score it exactly. For a workload that
+must cross an edge, grade each operation against the applicable timeline.
+Permit the extra local cost only for operations whose service interval can
+overlap the projected edge window, and check the expected carry or recovery
+at subsequent checkpoints. Include observer and service latency in the
+projection where supported by the controls.
+
+For an external device, condition on the verified device and activity, and
+bracket its actual offer or reply when a witness is available. Keep the
+external response allowance local to the portion of the timing it affects.
+Score the system-clock portions and relative ordering independently when
+the fixture can observe them.
 
 See [exception recovery](recovery.md) for the runner's cleanup and fault
 handling, [research coverage](coverage.md) for existing tests and separate

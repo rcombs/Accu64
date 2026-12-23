@@ -16,6 +16,19 @@ largest absolute distance outside the inclusive reference bounds, keeping
 the first evaluated measurement on ties. All measurements accumulated in
 one result must use the same unit.
 
+Use the [timing contract](development.md#set-the-timing-contract) to choose
+the expected value for each retained sample. For an exact CPU-cycle cost,
+pass that value as both bounds. If several opening phases or device states
+produce different costs, select each sample's expected value from its
+phase or state witness before comparing the elapsed time. Keep the raw
+phase and timestamps so a miss can be traced to the relevant condition.
+
+Submit each qualified operation, segment, or checkpoint as its own timing
+comparison alongside the total. This lets an early interval and a late
+interval each fail even if their errors cancel in the total. Collect only
+witnesses whose placement preserves the workload's timing, then run the
+comparisons after measurement.
+
 Nested graders can use `accu_timing_in_range`, `accu_timing_at_least`,
 `accu_timing_at_most`, and `accu_timing_overlaps`. They return the original
 Boolean decision while collecting its numeric measurement. The guarded
