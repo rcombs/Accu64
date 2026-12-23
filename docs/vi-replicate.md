@@ -173,6 +173,7 @@ big-endian words are programmed VI_CTRL, launch VI_CTRL readback,
 launch CURRENT, launch Count, and window status. Status values 0–4
 indicate a measured window, unavailable launch, unavailable edge,
 missing blank stop, and a mismatched offer or control witness.
+[Original-console qualification for the mode matrix](qualification/vi-replicate.md#running-write-mode-matrix)
 
 ## What was already known
 

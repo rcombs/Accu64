@@ -219,3 +219,50 @@ The corrected ROM scored the exact maps and checked that its blank
 stop completed in the same field. The `vi-live-staged-writes-c3e2d560`
 archive contains both ROMs, the failing and passing packets, and the
 matched holdout.
+
+### Running write-mode matrix
+
+The #2720 profile 1 matrix at `07e11b94` completed 39 visits and
+passed 46,899 checks in each of two menu runs and an independent cold
+boot. The Default case passed 16,869 checks on cold menu entry and
+again after the matrix. Holdouts #2708 and #2841 passed 559 and
+22,377 checks respectively. The unselected tested ROM has SHA-256
+`f1090c17a4ded79ebe496cd7b434b205e0d50002df2f9b18ab0f3ac493c825b0`.
+The cold scope, selected from that ROM, has SHA-256
+`4ae0b7acdbf5123d19031cdd05c3e164246e27e97b1788e79b3acf38a8b54535`.
+Both use direct NTSC SummerCart64 boot with Expansion Pak, four
+neutral controllers and the same isolated EEPROM seed as the earlier
+qualification.
+
+All 39 slot maps agreed across the three matrix runs. All four
+VI_CTRL values read back at launch and at the ordered store fence.
+The observed CURRENT advance reached both specified lines for
+every mode. Full transactions on CURRENT 162 and 174 each finished
+on their selected line. Their lane 3 offer stamps were 385–387 Count
+ticks after the lower edge witness and the ordered fence stamps were
+at ticks 420–422. The sampler stopped scanout at CURRENT 184 and
+recorded diagnostic entry separately.
+
+| VI_CTRL | Target after full write at either line | Upper-bank data versus sham |
+| --- | --- | --- |
+| `0x3302` | Seed | Both have all 32 words from the tagged source |
+| `0x3382` | CPU payload | Both retain all 32 seed words |
+| `0x3b02` | Seed | Both retain all 32 seed words |
+| `0x3b82` | CPU payload | Both retain all 32 seed words |
+
+The CPU payload is `f80107c1 003fffff 96 00`. The retained seed
+is `a5185a18 a5195a19 46 00`. Sham, address-only and lane-3
+omission visits retained the seed at the target in every mode.
+Outside that group each write arm matched its mode and line's sham.
+The prepainted H-start 128 control replaced the CPU tag with
+framebuffer words as before. Both banks, the selected test address
+and the programmed registers were restored.
+
+With RGBA16 programmed and VI_CURRENT advancing through the sampled
+lines, TEST_MODE was sufficient to retain the CPU payload through the
+stop and diagnostic transition. KILL_WE alone left the seed intact.
+These are post-stop storage observations. The time of an internal
+commit and active pixel output remain unresolved. The new
+mode-dependent buffer maps remain observational in the ROM. The
+`vi-live-write-modes-f1090c17` archive holds the raw packets, full
+maps and timestamp comparisons.
