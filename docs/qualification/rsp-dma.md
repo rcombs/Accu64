@@ -5018,3 +5018,61 @@ list. The first hash identifies the archive in
 `Accu64Validation/runs/`. It retains the raw captures, original
 engine identities and the request at SHA-256
 `23d2216decd3fd1199ba4f549576bd5567a25fef1e22df6319527da2e33df576`.
+
+## SWT1 waiting CPU stores during wide SP reads
+
+[#2674](../rsp.md#waiting-cpu-stores-during-wide-sp-reads) passed the
+360-visit sweep on a ROM-direct NTSC SummerCart64 console with an
+Expansion Pak. A separate boot passed the same sweep after compact
+SWT1 and #1037, then passed compact SWT1 again. The cold-menu and
+warm compact visits took 142.344 and 144.518 ms from USB dispatch to
+the test-end marker. The compact path uses two beam anchors per field
+and checks each phase and store path separately.
+
+The physical first SW bracket was one Count for the resident and
+posted arms. Parked cached allocations took 23–24 Count. With SP
+running, +4,120 produced a 32-Count dirty allocation in both full
+sweeps, while +4,072 produced 36–38 Count. The tested bounds are
+27–35 and 34–45 Count for those two cases. A scout at +4,080 hit both
+30 and 35 Count even with the same opening cursor. Its SP observer
+bracket was four Count shorter in the slower case and its store
+offer was one Count later. At +4,112, separate-device paired
+allocations reached 32 and 40–41 Count with the same sampled cursor.
+The directed issue checks use the offsets with better separation.
+
+| Running store path | Same-device ordered return | Separate-device ordered return | Same-device complete interval | Separate-device complete interval |
+| --- | ---: | ---: | ---: | ---: |
+| Resident sham | 27–45 | 29–44 | 95–112 | 93–109 |
+| Clean allocation | 33–40 | 30–36 | 134–149 | 128–141 |
+| Dirty allocation | 32–38 | 23–40 | 131–143 | 122–146 |
+| Posted SW | 28–42 | 23–40 | 97–110 | 83–102 |
+| Dirty allocation and posted SW | 45–47 | 37–54 | 143–156 | 134–159 |
+
+All intervals are in Count. Ordered return is measured from the
+stamp after SYNC to the first dependent-use stamp. Complete interval
+starts before the first SW and ends after the second dependent use.
+The signed paired check starts at the fence, after allocation, and
+uses +4,072 and +4,080. At +4,120, a separate-device dirty-only
+ordered read could take 23 or 37 Count with unchanged issue timing.
+The longer read coincided with an additional 128 bytes between the
+opening and closing SP cursor samples. The relative timing there
+remains observational. Every visit still checks absolute timing,
+the CPU backing words and guards, and the SP cursor and payload.
+
+On the same scoped ROM, both the retained ares `2b599791` build
+and a rebuild of the handoff's `af921bfe` retry-switch source
+passed the exact checks and failed timing. The legacy switch
+reproduced the `2b599791` SWT1 packet byte for byte. With the
+correction enabled, an active posted SW still issued in one Count,
+but the ordered return took 193–276 Count and the complete interval
+took 262–335. A paired store reached 251 Count for ordered return,
+versus 54 on the console. This comparison exposes delayed service
+after the posted SW. The public cursor cannot identify which
+individual SP grant delayed the CPU word.
+
+The qualified scope SHA-256 is
+`7cc7366b41188c3673d5520203978d16344b5d618be76639e2404745269efa7f`.
+The archive under that hash in `Accu64Validation/runs/` contains
+the ROMs, TAS-Mini captures and timing scouts, the ares build
+identities, and the addressed request at
+`5096a9cc33a95d60456a1dcb793074631b27106725d6d4ccfbe28027e440b64f`.
