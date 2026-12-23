@@ -319,6 +319,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vpf1-calibration.z64 2841 30
 python3 -B tools/check_vi_page_footprint.py mailbox.bin --check --json vpf1.json
 ```
 
+### VI origin and AA tap pages
+
+VRD1 #2475 parameters `0x32` and `0x33` sweep VI_ORIGIN in
+128-byte steps across 2 KiB, for AA0 and AA2 respectively.
+Both profiles sample the first and seventh horizontal contention
+windows. The AA0 `0x34` profile samples the first window at +401
+and +408 Count in 32-byte origin steps.
+
+The same RGBA16 plane is written at each aligned origin with two
+rows of valid tap margin on either side. The VI uses the same
+320-pixel pitch, scales, vertical window and VI_CURRENT 200.
+The processor reads one uncached word at physical `0x480000`
+on the separate RDRAM device. The DPC Count origin and
+prime and demand Cause-compare brackets keep the request in the
+qualified phase and aperture. The fixture verifies the framebuffer,
+clean-victim tag, word and prime contents and normal RI configuration.
+
+The packet keeps both RI endpoints for every visit. Both H-closed
+repeats provide the 36-clock idle reference independently. The
+decoder first matches beam and phase and prefers the same RI
+state for the prime and demand. It retains the exact RI matches
+alongside all the aperture matches. The ROM also scores the
+signed origin steps at qualified cuts. The +401 Count fine cut
+and the +2016-byte return boundary remain observations because
+admission or release can fall inside a valid opening aperture.
+Default retains its compact horizontal-admission workload.
+The origin scopes need many fields with separate open, closed
+and reciprocal visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vrd1-taps.z64 2475 0x34
+python3 -B tools/check_vi_aa_row.py mailbox.bin --json taps.json --check
+```
+
+[Original-console qualification](qualification/timing-state.md#vrd1-aa-tap-page-crossings)
+
 ### Contended stopped-line scope
 
 [Row 2704 captures the corresponding video](vi-output-banks.md#a-shift-partway-through-a-line)
