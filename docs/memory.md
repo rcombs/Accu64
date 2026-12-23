@@ -3097,6 +3097,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pds1.z64 2683 1
 python3 -B tools/check_pi_single_drain.py --rom pds1.z64 --check mailbox.bin
 ```
 
+#### PDS2 PI drain length and pulse width
+
+**#2683 parameters 4 and 5** reuse the PDS1 launch, priming read,
+register tap and dependent-use instruction addresses. The 256-byte
+control crosses a 128-byte continuing drain at Domain 1 PWD `0x12`.
+The paired 256-byte arm changes PWD to `0x13`, one extra PI clock
+per halfword. The 128-, 64- and 32-byte arms drain their terminal
+buffers at the original setting. The decoder identifies the total
+transfer length, first drain length and actual pulse register
+separately.
+
+Each dense opening uses independent active and idle reads of
+PI_STATUS, VI_CURRENT and MI_VERSION, one active NOP visit and one
+active CP0 Cause visit. A fixed late poll retains IRQ visibility
+after each single tap. A separate dry visit opens the Cause loop
+earlier and brackets completion with a clear and a pending sample.
+All active visits check data, surrounding guards, terminal cursors
+and acknowledgement. The PI mask admits only PI and CPU interrupt
+delivery is held during the timed window.
+
+The game-visible reply check compares the live-minus-idle extension
+at each opening. The terminal profiles and original-speed quiet
+control score completion timing. The slower 256-byte profile retains
+its full-transfer IRQ bracket as an observation because both early
+and late apertures occurred with matching launch and RI controls.
+
+Parameters 4 and 5 run opposite visit orders. Parameter 6 surveys
+a wider aperture with the PI_STATUS pair and independent Cause tap.
+The Default row and parameters 1–3 retain the PDS1 workload.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pds2.z64 2683 4
+python3 -B tools/check_pi_single_drain.py --rom pds2.z64 --check --json mailbox.bin
+```
+
 #### PRW1 idle cartridge ROM data loads
 
 **#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
