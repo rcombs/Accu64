@@ -6,6 +6,7 @@
 #define DCACHE_INDEX_RDRAM_PAGE_BYTES 0x800
 #define DCACHE_INDEX_BEFORE 20
 #define DCACHE_INDEX_AFTER 76
+#define DCACHE_INDEX_HALVES 132
 
 #ifndef __ASSEMBLER__
 #include "accu64.h"
@@ -21,6 +22,7 @@ struct dcache_index_devices {
 struct dcache_index_sample {
     uint32_t count, cached_before, backing_before, backing_after, stale_after;
     struct dcache_index_devices before, after;
+    uint32_t halves;
 };
 
 struct dcache_index_trace {

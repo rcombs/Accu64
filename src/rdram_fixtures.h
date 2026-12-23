@@ -661,7 +661,7 @@ enum {
     ACCU_refresh_cadence_text_OFFSET = 0xf0000, ACCU_refresh_cadence_text_BYTES = 0x10000,
     ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
     ACCU_index_spacing_runner_OFFSET = ACCU_INDEX_SPACING_RUNNER_OFFSET, ACCU_index_spacing_runner_BYTES = 0x400,
-    ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x84,
+    ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x88,
 };
 ACCU_SCRATCH_BEFORE(integer_backedge_code, cop1_cache_window);
 

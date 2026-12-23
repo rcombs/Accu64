@@ -9,6 +9,7 @@
 enum {
     LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES,
     DPC_ACTIVE = 0x740,
+    INDEX_CLEAN_CLOCKS = 5123,
 };
 ACCU_SCRATCH_CHECK(dcache_scratch, (CACHE_BYTES / 4) * sizeof(uint32_t), CACHE_BYTES);
 ACCU_SCRATCH_CHECK(dcache_index_sample, sizeof(struct dcache_index_sample), 4);
@@ -31,7 +32,8 @@ static uint32_t saved_vi, saved_ai;
 extern void accu_index_sweep(const uint32_t *cached, volatile uint32_t *backing, unsigned dirty,
                              volatile struct dcache_index_sample *sample);
 _Static_assert(offsetof(struct dcache_index_sample, before) == DCACHE_INDEX_BEFORE &&
-               offsetof(struct dcache_index_sample, after) == DCACHE_INDEX_AFTER,
+               offsetof(struct dcache_index_sample, after) == DCACHE_INDEX_AFTER &&
+               offsetof(struct dcache_index_sample, halves) == DCACHE_INDEX_HALVES,
                "Sweep readback layout");
 
 volatile const struct dcache_index_trace *accu_dcache_index_trace(unsigned id)
@@ -52,16 +54,22 @@ static bool quiet(volatile const struct dcache_index_devices *a)
            !a->ai_length && !(a->ai & AI_ENABLED) && !(a->pi & 3u) && !(a->si & 3u) && !a->vi;
 }
 
+static uint32_t sweep_clocks(uint32_t count, uint32_t halves)
+{
+    return 2 * count + (halves >> 1) - (halves & 1);
+}
+
 /* Keep the index sweep fixed while changing how many lines need writeback.
  * Check the cached and backing patterns before the sweep, then publication
- * and stale data afterwards. Both Count extrema must fit the row limits.
- * The median only supplies a display value once the whole range fits. */
+ * and stale data afterwards. Check every clean sweep in CPU clocks.
+ * Both dirty Count extrema must fit the row limits. */
 static void sweep_case(struct accu_result *result, unsigned arm)
 {
     /* Refresh-free bands include the observed Count and CPU/RCP phases. */
     static const struct { unsigned dirty, lower, upper; } cases[] = {
         {0, 2561, 2562}, {16, 2633, 2639}, {DCACHE_INDEX_PRIMED_DIRTY, 3249, 3255}, {512, 5378, 5389},
     };
+    const bool clean = cases[arm].dirty == 0;
     index_ready[arm] = false;
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
@@ -115,6 +123,13 @@ static void sweep_case(struct accu_result *result, unsigned arm)
         failed |= (uint32_t)(s->before.start != s->after.start ||
                              s->before.end != s->after.end ||
                              s->before.current != s->after.current) << 5;
+        if (clean) {
+            const uint32_t halves = s->halves;
+            if (halves > 3)
+                failed |= 1u << 6;
+            else
+                accu_timing_check(result, sweep_clocks(counts[i], halves), INDEX_CLEAN_CLOCKS, INDEX_CLEAN_CLOCKS);
+        }
     }
     trace->minimum = lower;
     trace->maximum = upper;
@@ -126,7 +141,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     index_ready[arm] = true;
     if (failed)
         accu_exact(result, failed, 0);
-    else
+    else if (!clean)
         accu_timing(result, lower < (uint32_t)lo ? (int32_t)lower :
                             upper > (uint32_t)hi ? (int32_t)upper : median2 / 2, lo, hi);
 }
@@ -150,7 +165,7 @@ static void sweep_512(struct accu_result *r) { sweep_case(r, 3); }
 void accu_dcache_index_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_dcache_index_tests) = {
-    {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
+    {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean (CPU clocks)", sweep_clean, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
     {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_33},
     {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
     {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
@@ -172,6 +187,9 @@ void accu_dcache_index_report(unsigned id, const struct accu_result *r, struct t
             line(chunk, "ACCU64/1 DCIDXROW %u %u %" PRIu32 " %" PRIu32 " %" PRIu32
                       " %" PRIu32 " %" PRIu32 "\n", id, j, row->count, row->cached_before,
                       row->backing_before, row->backing_after, row->stale_after);
+            const uint32_t halves = row->halves;
+            line(chunk, "ACCU64/1 DCIDXPH %u %u %" PRIu32 " %" PRIu32 "\n",
+                      id, j, halves, halves <= 3 ? sweep_clocks(row->count, halves) : 0);
             for (unsigned phase = 0; phase < 2; ++phase) {
                 volatile const struct dcache_index_devices *d = phase ? &row->after : &row->before;
                 line(chunk, "ACCU64/1 DCIDXDEV %u %u %u %08" PRIx32 " %08" PRIx32

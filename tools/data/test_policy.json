@@ -30,7 +30,7 @@
     {"id": 29, "name": "Count adjacent maximum", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 30, "name": "Count spaced minimum", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 31, "name": "Count spaced maximum", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 32, "name": "cpu.dcache.index-wbinv-clean", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 32, "name": "cpu.dcache.index-wbinv-clean (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 33, "name": "cpu.dcache.index-wbinv-dirty-16", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 34, "name": "cpu.dcache.index-wbinv-dirty-128", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 35, "name": "cpu.dcache.index-wbinv-dirty-512", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

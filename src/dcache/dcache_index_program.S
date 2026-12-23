@@ -123,15 +123,30 @@ accu_index_sweep:
 
     .balign 32
 measure_index:
+    /* Adjacent reads use the original NOP slots. The first read at
+       each endpoint still brackets the same CACHE loop. */
     mfc0    $t2,$9
-    nop
+    mfc0    $t4,$9
     nop
     dcache_index_loop $t0,$t1
     mfc0    $t3,$9
+    mfc0    $t5,$9
     nop
-    nop
+    subu    $t4,$t4,$t2
+    subu    $t5,$t5,$t3
     subu    $t3,$t3,$t2
     sw      $t3,0($a3)
+    /* Store the opening half in bit zero and the closing half in
+       bit one. A difference greater than one Count invalidates them. */
+    or      $t2,$t4,$t5
+    sltiu   $t2,$t2,2
+    sll     $t5,$t5,1
+    or      $t4,$t4,$t5
+    bnez    $t2,.Lindex_store_halves
+     nop
+    ori     $t4,$zero,4
+.Lindex_store_halves:
+    sw      $t4,DCACHE_INDEX_HALVES($a3)
     sync
     devices DCACHE_INDEX_AFTER
 
