@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 import struct
 
+from check_icache_branch_fallthrough import alias_timing
+
 
 HEADER = struct.Struct(">4s37I")
-ROW = struct.Struct(">31I")
+ROWS = {1: struct.Struct(">31I"), 2: struct.Struct(">34I")}
 PATHS = ("BEQ taken", "BEQ untaken", "BNE taken", "BNE untaken",
          "BEQL taken", "BEQL untaken", "BNEL taken", "BNEL untaken", "direct +4")
 MODES = ("NOP", "increment", "Count")
@@ -20,11 +22,14 @@ def delta(then, now):
     return (now - then) & 0xffffffff
 
 
-def split_cycles(stamps, inside):
-    # Recover the launch half from the three-clock gap. The isolated MFC0
-    # supplies only Count, so retain both possible halves at the successor.
+def split_cycles(stamps, inside, inside_next=None):
     beginning = 2 * delta(stamps[2], inside) - (delta(stamps[0], stamps[1]) - 1)
-    return [beginning, beginning + 1]
+    if inside_next is None:
+        return [beginning, beginning + 1]
+    half = delta(inside, inside_next)
+    if half > 1:
+        return None
+    return [beginning + half, beginning + half]
 
 
 def opening_overlap(*rows):
@@ -37,19 +42,21 @@ def decode(raw):
         raise ValueError("incomplete BLA1 header")
     (magic, version, stride, count, expected, flags, ticks, profile, runner,
      opening, closing, predecessor, follower, target, alias, origin, *video) = HEADER.unpack_from(raw)
-    if ((magic, version, stride) != (b"BLA1", 1, ROW.size) or
+    layout = ROWS.get(version)
+    if (magic != b"BLA1" or layout is None or stride != layout.size or
             len(raw) != HEADER.size + count * stride or count > expected):
         raise ValueError("invalid BLA1 format or length")
 
     rows = []
     indexed = {}
-    for words in ROW.iter_unpack(raw[HEADER.size:]):
+    for words in layout.iter_unpack(raw[HEADER.size:]):
         offset, path, mode, prime, phase, cycles, errors, *sample = words
         if path >= len(PATHS) or mode >= len(MODES) or prime > 1 or phase > 5:
             raise ValueError("invalid BLA1 row")
         stamps = sample[:6]
         marker, slot, link, alias_open, alias_close, alias_marker = sample[12:18]
-        inside = split_cycles(stamps, link) if mode == 2 and not errors else None
+        inside_next = sample[26] if version >= 2 and mode == 2 else None
+        inside = split_cycles(stamps, link, inside_next) if mode == 2 and not errors else None
         edge = sample[20:22]
         row = dict(offset=offset, path=PATHS[path], mode=MODES[mode], phase=phase, follower_hot=bool(prime),
                    cycles=cycles, flags=errors, stamps=stamps, tags=sample[6:12], successor=marker,
@@ -59,6 +66,9 @@ def decode(raw):
                    opening_age_count=[delta(edge[1], stamps[2]), delta(edge[0], stamps[2])],
                    clocks_to_successor=inside,
                    clocks_after_successor=[cycles - inside[1], cycles - inside[0]] if inside else None)
+        row.update(alias_timing(sample))
+        if inside_next is not None:
+            row["successor_next_stamp"] = inside_next
         key = offset, path, mode, phase, prime
         if key in indexed:
             raise ValueError("duplicate BLA1 visit")
@@ -81,6 +91,8 @@ def decode(raw):
                        cold=cold["cycles"], hot=hot["cycles"], refill=refill,
                        cold_alias_count=cold["alias_count"], hot_alias_count=hot["alias_count"],
                        openings_overlap=opening_overlap(cold, hot))
+        if "alias_cycles" in cold and "alias_cycles" in hot:
+            matched.update(cold_alias_cycles=cold["alias_cycles"], hot_alias_cycles=hot["alias_cycles"])
         if cold["clocks_to_successor"] and hot["clocks_to_successor"]:
             low = cold["clocks_to_successor"][0] - hot["clocks_to_successor"][1]
             high = cold["clocks_to_successor"][1] - hot["clocks_to_successor"][0]

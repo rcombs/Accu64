@@ -24,10 +24,13 @@
 #define BFT_BEAM        72
 #define BFT_EDGE        80
 #define BFT_RI          88
-#define BFT_INPUT       96
-#define BFT_SAVED_TAG  100
-#define BFT_ORIGIN     108
-#define BFT_SAVED_REGS 112
-#define BLA_ENTRY      176
+#define BFT_ALIAS_BEFORE  96
+#define BFT_ALIAS_NEXT   100
+#define BLA_SUCCESSOR_NEXT 104
+#define BFT_INPUT       108
+#define BFT_SAVED_TAG   112
+#define BFT_ORIGIN      120
+#define BFT_SAVED_REGS  128
+#define BLA_ENTRY       192
 
 #endif

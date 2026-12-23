@@ -3,6 +3,7 @@
 #include "refresh.h"
 #include "cpu/count_phase.h"
 #include "cop1_pack.h"
+#include "probe_capture.h"
 #include "rdram_fixtures.h"
 
 #include <rdk.h>
@@ -215,9 +216,17 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
     }
 }
 
-typedef uint32_t (*issue_probe)(const uint32_t *, uint32_t *, unsigned);
+struct issue_readback {
+    uint32_t fcsr, value[8], stamps[6];
+};
+struct issue_sample {
+    uint32_t cycles, stamps[6];
+};
+_Static_assert(offsetof(struct issue_readback, stamps) == 36, "COP1 issue readback layout");
+
+typedef void (*issue_probe)(const uint32_t *, struct issue_readback *, unsigned);
 #define ISSUE_PROBE(op) \
-    extern uint32_t accu_cop1_##op(const uint32_t *, uint32_t *, unsigned)
+    extern void accu_cop1_##op(const uint32_t *, struct issue_readback *, unsigned)
 ISSUE_PROBE(nop);
 ISSUE_PROBE(add_chain);
 ISSUE_PROBE(add_rotate);
@@ -233,6 +242,7 @@ enum issue_arm {
     NOP, ADD_CHAIN, ADD_ROTATE, MUL_CHAIN, MUL_ROTATE,
     DIV_CHAIN, DIV_ROTATE, SQRT_CHAIN, SQRT_ROTATE,
 };
+enum { ISSUE_ITERATIONS = 128, ISSUE_PREFIX_MAGIC = 0x49535032 }; /* ISP2 */
 
 struct issue_case {
     issue_probe measure;
@@ -259,42 +269,88 @@ static const struct issue_case issue_cases[] = {
 
 /* Check the result left by the instruction train as well as its duration. A
  * missing operation can otherwise look like better throughput. */
-static bool sample_issue(struct accu_result *r, enum issue_arm arm, uint32_t *count)
+static bool sample_issue(struct accu_result *r, enum issue_arm arm, unsigned iterations,
+                         struct issue_sample *sample)
 {
     const struct issue_case *test = &issue_cases[arm];
-    uint32_t readback[9];
-    *count = test->measure(test->operands, readback, 128);
-    if (!check_word(r, readback[0] & ~0x1004u, 0) || /* Allow inexact flag and cause. */
-        !check_word(r, readback[1], test->first))
+    struct issue_readback readback;
+    test->measure(test->operands, &readback, iterations);
+    memcpy(sample->stamps, readback.stamps, sizeof sample->stamps);
+    if (!accu_count_phase_cycles(sample->stamps, &sample->cycles)) {
+        accu_exact(r, 0x50484153, 0); /* PHAS: invalid timestamp spacing. */
+        return false;
+    }
+    if (!check_word(r, readback.fcsr & ~0x1004u, 0) || /* Allow inexact flag and cause. */
+        !check_word(r, readback.value[0], test->first))
         return false;
     for (unsigned i = 1; i < 8; ++i) {
-        if (!check_word(r, readback[i + 1], (i & 1) ? test->odd : test->even))
+        if (!check_word(r, readback.value[i], (i & 1) ? test->odd : test->even))
             return false;
     }
     return true;
 }
 
-static void issue_timing(struct accu_result *r, enum issue_arm test,
+static void issue_prefix_timing(struct accu_result *r, unsigned id, enum issue_arm arm,
+                                const struct issue_sample full[REPEATS])
+{
+    /* Each visit uses the same warmed loop and result drain. The odd
+       cuts also exercise half-Count totals in the independent trains. */
+    static const unsigned lengths[] = {2, 31, 32, 64, 95, 96, ISSUE_ITERATIONS};
+    struct prefix_row { uint32_t iterations; struct issue_sample visits[REPEATS]; };
+    struct prefix_report {
+        uint32_t magic, count;
+        struct prefix_row rows[sizeof lengths / sizeof *lengths];
+    };
+    _Static_assert(sizeof(struct prefix_report) <= ACCU_probe_packet_BYTES, "ISP1 packet fits scratch");
+    struct prefix_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    *report = (struct prefix_report){.magic = ISSUE_PREFIX_MAGIC};
+    accu_probe_capture(id, report, sizeof *report);
+    for (unsigned i = 0; i < sizeof lengths / sizeof *lengths; ++i) {
+        struct prefix_row *const row = &report->rows[i];
+        row->iterations = lengths[i];
+        for (unsigned visit = 0; visit < REPEATS; ++visit) {
+            if (row->iterations == ISSUE_ITERATIONS)
+                row->visits[visit] = full[visit];
+            else if (!sample_issue(r, arm, row->iterations, &row->visits[visit]))
+                return;
+        }
+        ++report->count;
+    }
+
+    /* The MFC0 opening and eight result reads cost 12 clocks. Each
+       iteration takes 19 base clocks and 16 x 28 divide/sqrt clocks.
+       The chain adds one more clock at each of the 15 adjacent uses. */
+    const unsigned per_iteration = 19 + 16 * 28 + (arm == DIV_CHAIN || arm == SQRT_CHAIN ? 15 : 0);
+    for (unsigned i = 0; i < report->count; ++i) {
+        const struct prefix_row *const row = &report->rows[i];
+        const unsigned expected = 12 + row->iterations * per_iteration;
+        for (unsigned visit = 0; visit < REPEATS; ++visit)
+            accu_timing_check(r, row->visits[visit].cycles, expected, expected);
+    }
+}
+
+static void issue_timing(struct accu_result *r, unsigned id, enum issue_arm test,
                          int control, int32_t lo, int32_t hi)
 {
-    uint32_t measured[REPEATS], baseline[REPEATS];
+    struct issue_sample measured[REPEATS], baseline[REPEATS];
     accu_cop1_begin_timing();
     for (unsigned i = 0; i < REPEATS; ++i) {
-        if (control >= 0 && (i & 1) && !sample_issue(r, control, &baseline[i]))
+        if (control >= 0 && (i & 1) && !sample_issue(r, control, ISSUE_ITERATIONS, &baseline[i]))
             return;
-        if (!sample_issue(r, test, &measured[i]))
+        if (!sample_issue(r, test, ISSUE_ITERATIONS, &measured[i]))
             return;
 
-        if (control >= 0 && !(i & 1) && !sample_issue(r, control, &baseline[i]))
+        if (control >= 0 && !(i & 1) && !sample_issue(r, control, ISSUE_ITERATIONS, &baseline[i]))
             return;
     }
-    /* The warmed register-only loop takes an even number of CPU clocks.
-     * Either Count half gives the same duration. Keep each reciprocal
-     * pair together so opposite misses cannot cancel across visits. */
+    /* Keep each reciprocal pair together so opposite misses cannot
+     * cancel across visits. Both endpoints resolve the actual Count half. */
     for (unsigned i = 0; i < REPEATS; ++i) {
-        const uint32_t reference = control >= 0 ? baseline[i] : 0;
-        accu_timing_check(r, (int32_t)(2u * (measured[i] - reference)), lo, hi);
+        const int32_t reference = control >= 0 ? baseline[i].cycles : 0;
+        accu_timing_check(r, (int32_t)measured[i].cycles - reference, lo, hi);
     }
+    if (control < 0 && test >= DIV_CHAIN)
+        issue_prefix_timing(r, id, test, measured);
 }
 
 #define CACHE_ABS(id, name, op, state, lo, hi) \
@@ -310,7 +366,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 #define ISSUE(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
     { \
-        issue_timing(r, arm, control, lo, hi); \
+        issue_timing(r, id, arm, control, lo, hi); \
         if ((id) == COP1_CROSS_BANK_ID && get_tv_type() == TV_NTSC && accu_has_timing(r)) { \
             accu_cop1_restore_timing(); \
             accu_cop1_cross_bank(r); \
@@ -320,7 +376,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 #define ISSUE_WITH_MULT_DIV(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
     { \
-        issue_timing(r, arm, control, lo, hi); \
+        issue_timing(r, id, arm, control, lo, hi); \
         if (get_tv_type() == TV_NTSC && accu_has_timing(r)) { \
             accu_cop1_restore_timing(); \
             accu_vr4300_mult_div(r); \
@@ -330,7 +386,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 #define ISSUE_WITH_ZERO_STORE(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
     { \
-        issue_timing(r, arm, control, lo, hi); \
+        issue_timing(r, id, arm, control, lo, hi); \
         if (get_tv_type() == TV_NTSC && accu_has_timing(r)) { \
             accu_cop1_restore_timing(); \
             accu_cop1_zero_store(r); \

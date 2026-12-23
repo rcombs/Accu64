@@ -4,12 +4,16 @@
     .globl bft_image, bft_open, bft_close
     .globl bft_body, bft_target, bft_witness
     .globl bft_before_ri, bft_after_ri, bft_launch, bft_spare
-    .macro bft_tag offset,base,out
+    .macro bft_tag offset,base,out,stamp=
     cache   0x04,\offset(\base)
     nop
     nop
     mfc0    \out,$28
+    .ifnb \stamp
+    mfc0    \stamp,$9
+    .else
     nop
+    .endif
     .endm
 
 bft_image:
@@ -128,11 +132,12 @@ bft_close:
     bft_tag 32,$a0,$t4
     move    $a1,$ra
     li      $s2,BFT_WITNESS
-    bft_tag 32,$a0,$t5
+    bft_tag 32,$a0,$t5,$a3
     mfc0    $t3,$9
     jalr    $s2
      nop
     mfc0    $t9,$9
+    mfc0    $s0,$9
     sw      $t6,BFT_STAMPS($a2)
     sw      $t7,BFT_STAMPS+4($a2)
     sw      $t8,BFT_STAMPS+8($a2)
@@ -149,6 +154,9 @@ bft_close:
     sw      $t3,BFT_LATER($a2)
     sw      $t9,BFT_LATER+4($a2)
     sw      $v1,BFT_LATER+8($a2)
+    sw      $a3,BFT_ALIAS_BEFORE($a2)
+    sw      $s0,BFT_ALIAS_NEXT($a2)
+    sw      $s1,BLA_SUCCESSOR_NEXT($a2)
     lui     $t4,0xa440
     lw      $t4,16($t4)
     sw      $s4,BFT_BEAM($a2)
@@ -215,5 +223,6 @@ bla_entry_end:
 bla_launch:
     jr      $a1
 bla_inside:
-    /* Separate arm only. The caller already saves ra as the link witness. */
+    /* Separate arm only. Both witnesses stay in the successor cache line. */
     mfc0    $ra,$9
+    mfc0    $s1,$9

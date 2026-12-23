@@ -10,7 +10,7 @@ from check_icache_victim_prime import phase, relative, span
 
 
 HEADER = struct.Struct(">36I")
-ROW = struct.Struct(">32I")
+ROWS = {1: struct.Struct(">32I"), 2: struct.Struct(">32I"), 3: struct.Struct(">35I")}
 PATHS = ("beq-taken", "beq-untaken", "bne-taken", "bne-untaken",
          "j", "jal", "jr", "beq-same-line", "beq-next-line")
 SLOTS = ("nop", "addiu")
@@ -47,21 +47,37 @@ def schedule(full, version=1):
         yield from ((visit, *cell) for cell in (reversed(cells) if visit else cells))
 
 
+def alias_timing(sample):
+    if len(sample) < 27:
+        return {}
+    before, after = sample[24:26]
+    opening, closing = sample[15:17]
+    branch_half = relative(sample[4], sample[3]) - 1
+    open_half = 1 - relative(opening, before)
+    close_half = relative(after, closing)
+    record = dict(alias_phase_stamps=[before, after])
+    if all(half in (0, 1) for half in (branch_half, open_half, close_half)):
+        record.update(alias_setup_cycles=2 * relative(opening, sample[3]) + open_half - branch_half,
+                      alias_cycles=2 * relative(closing, opening) + close_half - open_half)
+    return record
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated BFT1 header")
     h = HEADER.unpack_from(raw)
     magic, version, stride, complete, flags, elapsed, full = h[:7]
-    if (magic, stride) != (0x42465431, ROW.size) or version not in (1, 2) or full not in (0, 1):
+    layout = ROWS.get(version)
+    if magic != 0x42465431 or layout is None or stride != layout.size or full not in (0, 1):
         raise ValueError("Unknown BFT1 packet layout")
     expected = list(schedule(full, version))
-    header_bytes = HEADER.size + (4 if version == 2 else 0)
-    if complete > len(expected) or len(raw) != header_bytes + ROW.size * complete:
+    header_bytes = HEADER.size + (4 if version >= 2 else 0)
+    if complete > len(expected) or len(raw) != header_bytes + layout.size * complete:
         raise ValueError("Invalid BFT1 packet length")
-    origin = struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None
+    origin = struct.unpack_from(">I", raw, HEADER.size)[0] if version >= 2 else None
     runner, opening, close, source, follower, target, witness = h[7:14]
     rows = []
-    for index, row in enumerate(ROW.iter_unpack(raw[header_bytes:])):
+    for index, row in enumerate(layout.iter_unpack(raw[header_bytes:])):
         visit, offset, path, slot, prime, requested, cycles, row_flags = row[:8]
         if not (path < len(PATHS) and slot < len(SLOTS) and prime < len(PRIMES)):
             raise ValueError(f"Unknown BFT1 arm at record {index}")
@@ -79,7 +95,7 @@ def decode(raw):
             tags=s[6:12], marker=s[12], slot_value=s[13], link=s[14], witness_stamps=s[15:17],
             witness_count=relative(s[16], s[15]), witness_marker=s[17], beam=s[18:20],
             edge=edge, ri=s[22:24], displaced=(s[8] & ~63) != (s[9] & ~63),
-        ))
+        ) | alias_timing(s))
     return dict(complete=complete, expected=len(expected), flags=flags, elapsed_count=elapsed,
                 full=full, version=version, phase_origin=origin,
                 runner=runner, open=opening, close=close, source=source,
@@ -100,7 +116,7 @@ def compare(a, b, placement_pair=False):
         opening = max(lo["age"][0], hi["age"][0]), min(lo["age"][1], hi["age"][1])
         if opening[0] > opening[1]:
             continue
-        yield dict(zip(keys, tag)) | dict(
+        comparison = dict(zip(keys, tag)) | dict(
             opening=opening, cycles=hi["cycles"] - lo["cycles"],
             witness_count=hi["witness_count"] - lo["witness_count"],
             tags=(lo["tags"][3:5], hi["tags"][3:5]),
@@ -108,6 +124,9 @@ def compare(a, b, placement_pair=False):
             lines=(lo["beam"][0], hi["beam"][0]),
             ri_bank_match=(lo["ri"][0] & 0x10000) == (hi["ri"][0] & 0x10000),
         )
+        if "alias_cycles" in hi and "alias_cycles" in lo:
+            comparison["alias_cycles"] = hi["alias_cycles"] - lo["alias_cycles"]
+        yield comparison
 
 
 def paired(data):
@@ -119,23 +138,30 @@ def paired(data):
 def summary(data, pairs):
     print(f"{data['complete']}/{data['expected']} visits, flags {data['flags']:#x}, "
           f"{data['elapsed_count']} Count")
-    print("offset path             slot      alias branch / witness   follower branch / witness   alias displaced")
+    witness = "alias_cycles" if data["version"] >= 3 else "witness_count"
+    unit = "CPU cycles" if data["version"] >= 3 else "Count"
+    print(f"offset path             slot      alias branch / witness   follower branch / witness   alias displaced ({unit})")
     for offset, path, slot in product(OFFSETS, PATHS, SLOTS):
         arms = [[r for r in data["rows"] if (r["offset"], r["path"], r["slot"], r["prime"])
                  == (offset, path, slot, prime)] for prime in PRIMES]
         if not all(arms):
             continue
-        ranges = [" / ".join(span([r[k] for r in arm]) for k in ("cycles", "witness_count"))
-                  for arm in arms]
+        ranges = []
+        for arm in arms:
+            branch_range = span([row["cycles"] for row in arm])
+            witness_values = [row[witness] for row in arm if witness in row]
+            witness_range = span(witness_values) if witness_values else "?"
+            ranges.append(f"{branch_range} / {witness_range}")
         print(f"{offset:>6} {path:16} {slot:6} {ranges[0]:>21} {ranges[1]:>27}"
               f"   {sum(r['displaced'] for r in arms[0])}/{len(arms[0])}")
     if pairs:
         print(f"{len(pairs)} intersecting same-phase pairs, alias-prepared minus follower-prepared")
         for offset in OFFSETS:
             group = [p for p in pairs if p["offset"] == offset]
-            if group:
+            values = [p[witness] for p in group if witness in p]
+            if values:
                 print(f"  +{offset}: {span([p['cycles'] for p in group])} CPU cycles, "
-                      f"{span([p['witness_count'] for p in group])} witness Count")
+                      f"{span(values)} witness {unit}")
 
 
 def main():

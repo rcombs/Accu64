@@ -185,6 +185,10 @@ accu_cop1_prepare_access:
 \name:
     /* Warm the timed path before returning to any C code that could map
      * to the same I-cache indices. Reload the original operands on both passes. */
+    addiu   $sp,$sp,-32
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
     move    $a3,$a2
     li      $t8,1
     li      $a2,2
@@ -206,7 +210,15 @@ accu_cop1_prepare_access:
     b       1f
      nop
     .balign 32
-1:  mfc0    $v1,$9
+1:  mfc0    $s0,$9
+    nop
+    nop
+    mfc0    $s1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $v1,$9
     nop
     nop
     nop
@@ -235,14 +247,16 @@ accu_cop1_prepare_access:
     mfc0    $v0,$9
     nop
     nop
+    mfc0    $s2,$9
     nop
-    subu    $v0,$v0,$v1
+    nop
+    mfc0    $a2,$9
     beqz    $t8,3f
      move   $t8,$zero
     b       0b
      move   $a2,$a3
 3:
-    cfc1    $v1,$31
+    cfc1    $t8,$31
     sw      $t0,4($a1)
     sw      $t1,8($a1)
     sw      $t2,12($a1)
@@ -251,8 +265,18 @@ accu_cop1_prepare_access:
     sw      $t5,24($a1)
     sw      $t6,28($a1)
     sw      $t7,32($a1)
+    sw      $s0,36($a1)
+    sw      $s1,40($a1)
+    sw      $v1,44($a1)
+    sw      $v0,48($a1)
+    sw      $s2,52($a1)
+    sw      $a2,56($a1)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    addiu   $sp,$sp,32
     jr      $ra
-     sw     $v1,0($a1)
+     sw     $t8,0($a1)
     .end \name
     .endm
 

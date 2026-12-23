@@ -31,7 +31,7 @@ struct bla_packet {
 
 _Static_assert(offsetof(struct bla_live, entry) == BLA_ENTRY &&
                sizeof BLA_LIVE <= ACCU_cop1_zero_live_BYTES &&
-               sizeof(struct bla_row) == 124 && offsetof(struct bla_packet, rows) == 152 &&
+               sizeof(struct bla_row) == 136 && offsetof(struct bla_packet, rows) == 152 &&
                sizeof BLA_PACKET <= ACCU_probe_packet_BYTES, "BLA1 live and packet layout");
 
 extern const uint32_t bft_before_ri[], bft_after_ri[], bft_launch[], bft_spare[];
@@ -77,18 +77,18 @@ static void bla_body(uint32_t *source, uint32_t *target, unsigned path, unsigned
 {
     memset(source, 0, ACCU_bft_source_BYTES);
     memset(target, 0, ACCU_bft_target_BYTES);
-    /* The same NOP/MFC0 slot precedes the return on both paths. Follower
-       +4 is common to ordinary fallthrough, annulment at +28 and direct
-       entry. The warm target uses the same return sequence. */
-    source[BLA_NEXT_OFFSET / 4 + 1] = bft_body[BFT_NEXT_OFFSET / 4];
-    source[BLA_NEXT_OFFSET / 4 + 2] = bft_body[BFT_NEXT_OFFSET / 4 + 1];
-    target[1] = bft_target[0];
-    target[2] = bft_target[1];
+    /* Follower +4 is common to ordinary fallthrough, annulment at +28
+       and direct entry. The Count arm adds one slot after reaching the
+       successor, keeping both samples and the return in that cache line. */
+    const unsigned tail = mode == BLA_COUNT ? 2 : 1;
+    source[BLA_NEXT_OFFSET / 4 + tail] = bft_body[BFT_NEXT_OFFSET / 4];
+    source[BLA_NEXT_OFFSET / 4 + tail + 1] = bft_body[BFT_NEXT_OFFSET / 4 + 1];
+    target[tail] = bft_target[0];
+    target[tail + 1] = bft_target[1];
     if (mode == BLA_COUNT) {
-        if (bla_taken(path))
-            target[0] = *bla_inside;
-        else
-            source[BLA_NEXT_OFFSET / 4] = *bla_inside;
+        uint32_t *successor = bla_taken(path) ? target : source + BLA_NEXT_OFFSET / 4;
+        successor[0] = bla_inside[0];
+        successor[1] = bla_inside[1];
     }
     if (path == BLA_DIRECT)
         return;
@@ -120,7 +120,9 @@ static unsigned bla_inspect(struct bla_row *r, uint32_t origin)
         flags |= BAD_RESULT;
 
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
-    if (!accu_count_phase_cycles(s->stamp, &r->cycles) || 2 * ((s->stamp[2] - origin) % 3) + half != r->phase)
+    if (!accu_count_phase_cycles(s->stamp, &r->cycles) || !bft_alias_stamps_valid(s) ||
+        (r->mode == BLA_COUNT && s->successor_next - s->link > 1) ||
+        2 * ((s->stamp[2] - origin) % 3) + half != r->phase)
         flags |= BAD_PHASE;
     if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
         s->edge[1] - s->edge[0] > 128 ||
@@ -181,33 +183,27 @@ static bool bla_case(struct bla_packet *p, unsigned path, unsigned offset, unsig
     return true;
 }
 
-static void bla_score(const struct bla_packet *p)
+static void bla_score(struct accu_result *result, const struct bla_packet *p)
 {
-    for (unsigned i = 0; i < p->count; i += BFT_PRIMES) {
-        const struct bla_row *const cold = &p->rows[i + (p->profile == 2)];
-        const struct bla_row *const hot = &p->rows[i + (p->profile != 2)];
-        const bool follower = bla_follower(hot->path, hot->offset);
-        const int warm = hot->path == BLA_DIRECT ? 7 :
-                         9 + (!bla_taken(hot->path) ? (28 - hot->offset) / 4 : 0);
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct bla_row *const r = &p->rows[i];
+        const bool follower = bla_follower(r->path, r->offset);
+        const unsigned warm = r->path == BLA_DIRECT ? 7 :
+                              9 + (!bla_taken(r->path) ? (28 - r->offset) / 4 : 0);
         /* VR4300 UM §11.3.3 gives the refill sequence. BFT1 measures
            the phase-dependent cost, relative to the matched warm arm. */
-        const unsigned request_phase = (cold->phase + bla_follower_clock(cold->path, cold->offset)) % 3;
-        const int refill = follower ? 50 + (request_phase != 0) : 0;
-        accu_timing_in_range(hot->cycles, warm, warm);
-        accu_timing_in_range((int)cold->cycles - (int)hot->cycles, refill, refill);
-        for (unsigned j = 0; j < BFT_PRIMES; ++j) {
-            const struct bla_row *const r = &p->rows[i + j];
-            const bool displaced = follower || r->prime == BFT_FOLLOWER_HOT;
-            const uint32_t later = r->sample.later[1] - r->sample.later[0];
-            accu_timing_in_range(2 * later, displaced ? 54 : 4, displaced ? 56 : 6);
+        const unsigned request_phase = (r->phase + bla_follower_clock(r->path, r->offset)) % 3;
+        const unsigned expected = warm + (r->mode == BLA_COUNT) +
+                                  (follower && r->prime == BFT_ALIAS_HOT ? 50 + (request_phase != 0) : 0);
+        accu_timing_check(result, r->cycles, expected, expected);
+        if (r->mode == BLA_COUNT) {
+            /* The second successor witness resolves the first half.
+               All of the refill cost must be visible before this pair. */
+            const unsigned successor_half = r->sample.successor_next - r->sample.link;
+            const unsigned elapsed = 2 * (r->sample.link - r->sample.stamp[2]) + successor_half - (r->phase & 1);
+            accu_timing_check(result, elapsed, expected - 4, expected - 4);
         }
-        if (hot->mode == BLA_COUNT) {
-            const int cold_split = 2 * (int)(cold->sample.link - cold->sample.stamp[2]);
-            const int hot_split = 2 * (int)(hot->sample.link - hot->sample.stamp[2]);
-            const int hot_half = (int)(hot->sample.stamp[1] - hot->sample.stamp[0]) - 1;
-            accu_timing_in_range((int)hot->cycles - hot_split + hot_half, 3, 4);
-            accu_timing_in_range(cold_split - hot_split, refill - 1, refill + 1);
-        }
+        bft_score_alias(result, &r->sample, r->phase + r->cycles, follower || r->prime == BFT_FOLLOWER_HOT);
     }
 }
 
@@ -228,7 +224,7 @@ static void bla_test(struct accu_result *result)
     struct bla_packet *const p = &BLA_PACKET;
     memset(p, 0, offsetof(struct bla_packet, rows));
     p->magic = BLA_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof(struct bla_row);
     p->elapsed = TICKS_READ();
     p->profile = accu_test_argument();
@@ -284,7 +280,7 @@ finish:
         p->flags |= BAD_PHASE;
     accu_exact(result, p->flags, 0);
     if (!p->flags)
-        bla_score(p);
+        bla_score(result, p);
 }
 
 static const struct accu_parameter_range bla_ranges[] = {{1, 2, 1, "Six phases, forward or reverse"}};

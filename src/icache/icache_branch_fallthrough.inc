@@ -17,6 +17,7 @@ enum { BFT_BAD_FOLLOWER = 64 };
 
 struct bft_sample {
     uint32_t stamp[6], tags[6], marker, slot, link, later[3], beam[2], edge[2], ri[2];
+    uint32_t alias_before, alias_next, successor_next;
 };
 
 struct bft_live {
@@ -61,8 +62,11 @@ _Static_assert(offsetof(struct bft_live, input) == BFT_INPUT &&
                offsetof(struct bft_sample, tags) == BFT_TAGS &&
                offsetof(struct bft_sample, later) == BFT_LATER &&
                offsetof(struct bft_sample, ri) == BFT_RI &&
+               offsetof(struct bft_sample, alias_before) == BFT_ALIAS_BEFORE &&
+               offsetof(struct bft_sample, alias_next) == BFT_ALIAS_NEXT &&
+               offsetof(struct bft_sample, successor_next) == BLA_SUCCESSOR_NEXT &&
                sizeof(struct bft_live) <= ACCU_cop1_zero_live_BYTES &&
-               sizeof(struct bft_row) == 128 && offsetof(struct bft_packet, rows) == 148 &&
+               sizeof(struct bft_row) == 140 && offsetof(struct bft_packet, rows) == 148 &&
                sizeof(struct bft_packet) <= ACCU_probe_packet_BYTES,
                "BFT1 runner and packet layout");
 _Static_assert(BFT_FOLLOWER == BFT_SOURCE + 32 && BFT_WITNESS == BFT_FOLLOWER + 0x4000 &&
@@ -75,6 +79,11 @@ extern const uint32_t bft_image[], bft_open[], bft_close[], bft_body[], bft_targ
 static bool bft_untaken(unsigned path)
 {
     return path == BFT_BEQ_UNTAKEN || path == BFT_BNE_UNTAKEN;
+}
+
+static bool bft_alias_stamps_valid(const struct bft_sample *s)
+{
+    return s->later[0] - s->alias_before <= 1 && s->alias_next - s->later[1] <= 1;
 }
 
 /* VR4300 UM §4.2 executes the delay slot. The first possible
@@ -130,7 +139,7 @@ static unsigned bft_inspect(struct bft_row *r, uint32_t origin)
         flags |= BAD_RESULT;
 
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
-    if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
+    if (!accu_count_phase_cycles(s->stamp, &r->cycles) || !bft_alias_stamps_valid(s) ||
         2 * ((s->stamp[2] - origin) % 3) + half != r->phase)
         flags |= BAD_PHASE;
     if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
@@ -181,6 +190,24 @@ static bool bft_run_body(struct bft_packet *p, unsigned visit, unsigned offset, 
     return true;
 }
 
+static void bft_score_alias(struct accu_result *result, const struct bft_sample *sample,
+                            unsigned closing_phase, bool cold)
+{
+    /* The warmed tag reads separate the branch close and alias opening
+       by 32 CPU clocks. The alias request is three clocks into the
+       five-clock resident call. The neighboring Count reads resolve
+       both halves without placing instructions in the call itself. */
+    enum { ALIAS_OPEN_CLOCKS = 32, ALIAS_REQUEST_CLOCK = 3, ALIAS_WARM_CLOCKS = 5 };
+    const unsigned alias_half = 1 - (sample->later[0] - sample->alias_before);
+    const unsigned end_half = sample->alias_next - sample->later[1];
+    const unsigned setup = 2 * (sample->later[0] - sample->stamp[3]) + alias_half - (closing_phase & 1);
+    const unsigned elapsed = 2 * (sample->later[1] - sample->later[0]) + end_half - alias_half;
+    const unsigned request_phase = (closing_phase + setup + ALIAS_REQUEST_CLOCK) % 3;
+    const unsigned expected = ALIAS_WARM_CLOCKS + (cold ? 50 + (request_phase != 0) : 0);
+    accu_timing_check(result, setup, ALIAS_OPEN_CLOCKS, ALIAS_OPEN_CLOCKS);
+    accu_timing_check(result, elapsed, expected, expected);
+}
+
 static void bft_score(struct accu_result *result, const struct bft_packet *p)
 {
     for (unsigned i = 0; i < p->complete; ++i) {
@@ -193,8 +220,7 @@ static void bft_score(struct accu_result *result, const struct bft_packet *p)
             expected += 50 + ((r->phase + follower_clock) % 3 != 0);
 
         accu_timing_check(result, r->cycles, expected, expected);
-        accu_timing_check(result, r->sample.later[1] - r->sample.later[0],
-                          cold_witness ? 27 : 2, cold_witness ? 28 : 3);
+        bft_score_alias(result, &r->sample, r->phase + r->cycles, cold_witness);
     }
 }
 
@@ -216,7 +242,7 @@ static void bft_test(struct accu_result *result)
     struct bft_packet *p = &BFT_PACKET;
     memset(p, 0, offsetof(struct bft_packet, rows));
     p->magic = BFT_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->stride = sizeof(struct bft_row);
     p->elapsed = start;
     p->full = accu_test_argument() == BFT_FULL;
