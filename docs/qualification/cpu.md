@@ -6739,3 +6739,34 @@ The archive under that hash in `Accu64Validation/runs/` retains
 the scored and scout packets, warm holdouts, ROMs, sealed emulator
 lock, and addressed request SHA-256
 `26c98e5a62a6c700c63d1060f3b4f9faf2c43f8f36036421fd947ec6c918d430`.
+
+## CDI1 MFC0 same-destination timing
+
+[CDI1 #2842](../cpu.md#cp0-reads-to-the-same-destination) passed all
+288 visits on each of two independent NTSC SummerCart64 cold boots
+and twice in a warm USB sequence. Its selected ROM SHA-256 is
+`40e40c08abb92c995c19ef5205d8e728a1b129442954a1c528970d5e11561535`.
+Default runs the full comparison and took 26.680 and 39.854 ms from
+warm USB dispatch through test end. The warm #20, #24, #26, #28, #30,
+#2364 and #35 controls passed.
+
+The fixed worker opens at `0x801a4144`, issues the second MFC0 at
+`0x801a415c` and closes at `0x801a4168`. Its timed path stays
+in the warmed instruction image and performs no memory accesses.
+The shared Count gate selects all six phases relative to the
+free-running Count origin. The opening triplet checks the realized
+phase, and both triplets recover CPU clocks and the Count halves.
+
+| Pair, across inline, not-taken and taken-to-fallthrough paths | Same GPR | Distinct GPRs |
+| --- | ---: | ---: |
+| Adjacent MFC0 Count | 10 clocks | 9 clocks |
+| Adjacent MFC0 PRId | 10 clocks | 9 clocks |
+| Either pair with one independent instruction between reads | 9 clocks | 9 clocks |
+
+The adjacent same-destination increment is exactly one CPU clock
+in every matched phase and visit order. The one-instruction gap
+removes it in all six branch/source combinations. The ROM also
+checks Count readback against the independent stamps, PRId
+against the untimed read, the alternate GPR when unused, and the
+gap marker. These measurements isolate the same-destination
+effect from the cache sweep in the earlier ICW1 scope.
