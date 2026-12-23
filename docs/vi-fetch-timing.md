@@ -190,6 +190,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vi-pressure.z64 2717 1
 python3 -B tools/check_vi_contended_line.py mailbox.bin --check
 ```
 
+#### Original-console qualification
+
+VLC1 passed all 44 visits on each of two direct-SC64 NTSC Expansion
+Pak cold boots and two warm dispatches. Both Default #2717 visits
+and quiet #2708, #2711, #2718 and #2719 also passed. The two warm
+VLC1 runs took about 1.19 seconds from USB RUN to test end.
+
+The 320-read arm at dx 512 reproduced the exact quiet image. At
+dx 896, each of the six four-group runs in the two banks was 256
+source bytes behind its quiet counterpart. The phase-matched
+16-read runs resolve where a smaller shift first persists in the
+stopped image among the selected onsets.
+
+| Short burst opening after CURRENT 160, Count | H [108,748) | H [76,716) |
+| ---: | --- | --- |
+| 3,749–3,782 | Exact image | Exact image |
+| 3,869–3,903 | Exact image | 32-byte source lag |
+| 3,989–4,023 | 32-byte source lag | 32-byte source lag |
+
+Each lag affected both words in all 24 written groups. The first
+sampled onset with a lag moved earlier with H by one selected
+step, close to the nominal 123-Count translation for 32 dots.
+All reciprocal visits agreed. The ROM grades tags and guards.
+The observed displacement describes these stopped images.
+
+The scoped ROM SHA-256 is
+`4617fa41c34c0fddaff74c4791f04351505b905274fea1db3d3a513515e486dc`.
+The archive retains the initial relocation fault and the later
+two-clock phase mismatch. The final sampler brackets the corrected
+physical opening at phases 2 and 5 in both traversal orders.
+
 ## A late neighbor can change banks
 
 Use RGBA32 mode 0, pitch 320 pixels, H start 108, X increment 672,
