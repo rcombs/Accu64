@@ -139,6 +139,69 @@ All results, full FCSR, preservation and normal completion are console-scored.
 References: VR4300 UM §7.5 and chapter 17 MUL/ADD, and nemu64-test MulS/MulD.
 
 
+## Trapping arithmetic and integer conversions: 1610–1611, 1825–1830
+
+The existing integer rows retain every original arm. 1610 now has 600 arms:
+the original positive overflows, negative ADD/ADDI/DADD/DADDI/SUB/DSUB
+overflow, adjacent valid results, cancellation, `-32768`/`32767` immediate limits,
+source aliases and zero destinations. Each new case runs directly, in a
+taken branch's delay slot and in an annulled branch-likely slot. A successor
+marker distinguishes precise recovery from unintended continued execution.
+
+1611 now has 528 arms. The original small predicates remain, supplemented
+by twelve full-width signed/unsigned boundary pairs and their sign-extended
+immediate forms. Every register/immediate trap predicate runs directly,
+in a delay slot and in an annulled slot, including nonzero register trap
+code fields. Fixed predicate masks are independent of CPU comparisons.
+Sources, destinations, HI/LO, FCSR, successor and precise frames are checked.
+References: VR4300 UM chapter 16 arithmetic/trap instructions and chapter 6.
+
+1825 and 1826 each have 768 COP1 arms. Finite inexact ADD/SUB/MUL/DIV/SQRT,
+negative SQRT, signed overflow and all four signed-zero division pairs cross
+every rounding mode with disabled, IX-only, OF-only, DZ-only, IV-only and
+all enables. Traps preserve the old destination and sticky Flags while
+publishing the complete Cause; OF raises IX too, even when a directed masked
+result is finite. Existing underflow rows cover its separate Unimplemented
+path. References: VR4300 UM §7.4 and chapter 8, especially §8.2.2–8.2.5.
+
+1827 and 1828 have 768 and 960 arms for single/double-to-word conversions.
+CVT and explicit ROUND/TRUNC/CEIL/FLOOR exercise signed word boundaries,
+fractional ties, zero, largest finite inputs, both NaN classes, infinity
+and subnormals. Rounding an input just outside the integer range back into
+range can succeed; rounding a value just inside out of range must take
+Unimplemented. Valid inexact conversions instead take enabled Inexact.
+FS settings are distributed across the word profiles; a subnormal source
+must still take Unimplemented with FS set. Fixed-rounding instructions use
+an opposing FCSR mode, and word results
+must be sign extended across the entire FPR.
+
+1829 adds 96 enabled/masked Inexact arms for CVT.S.W around the single
+integer-precision limit and signed-word extrema. CVT.D.W has no ordinary
+numeric exception for a valid word input because every word is exactly
+representable as double; existing routing/usability tests cover that form.
+The new numeric fixtures use exact integer/rational arithmetic and pinned
+host checks. Reproduce with `python3 tools/generate_cop1_trap_boundaries.py --check`
+and `python3 tools/generate_cop1_word_boundaries.py --check`.
+
+1830 adds 1,024 tiny-input-to-integer arms across both floating precisions,
+word/long targets, CVT and fixed-rounding instructions, FS and IX enables.
+A tiny normal source is not an FP underflow when converted to an integer:
+directed rounding away from zero gives `+1` or `-1`, other modes give zero,
+and all these results are Inexact. Enabling IX must take ordinary Inexact,
+including with FS set, rather than Unimplemented or Underflow.
+Smallest/largest subnormal sources are distributed across the conversion
+encodings. Each instead requires Unimplemented with either FS setting and
+either IX enable.
+
+
+The new arithmetic/word-conversion log arrays use 384 bytes of the existing
+retained trace-state area, before the fixed SP save area and raw archive.
+Putting them in resident BSS crossed a 4 KiB export-buffer alignment boundary
+and caused the existing boot-probe/guarded-stack overlap assertion to fail.
+The source-controlled trace placement fixes that without moving the stack,
+scratch, SP save area or archive boundaries. The pre-console link failure
+and corrected layout are retained with the scope receipt.
+
 ## Original-console scope receipts
 
 ### Original-console scope: cop1-long-limits
@@ -250,4 +313,28 @@ isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
 Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
 the exact ROM and source provenance are retained under receipt
 `cop1-finite-extrema-1094c77ab925`. These are scoped results; the merge queue performs the
+rebased full cold Default and same-boot warm ALL qualification.
+
+### Original-console scope: arithmetic-trap-boundaries
+
+Unselected ROM SHA-256 `484971b9eb882c68bb8e5c1d552c12eb20beb6d12975e4803a47c35ba67f451c`; implementation `b6b5d4f8768b00b6eb9dfd398db72531760d0d8d`.
+Each row passes its own independent cold scope and both normal-ROM visits
+in a reordered sequence. All interleaved holdouts pass. Standard original
+NTSC N64, Expansion Pak, direct boot, four neutral controllers and an
+isolated 4 Kbit EEPROM seed; no test parameters or special fixture settings.
+
+| ID | Checks per visit | Cold guest ms | Warm full dispatch ms |
+| --- | ---: | ---: | ---: |
+| 1610 | 6082 | 53.320 | 76.518–77.892 |
+| 1611 | 5098 | 46.616 | 70.308–72.295 |
+| 1825 | 11738 | 82.434 | 105.791–106.523 |
+| 1826 | 11738 | 82.496 | 105.322–106.039 |
+| 1827 | 12938 | 85.438 | 108.786–111.042 |
+| 1828 | 16190 | 106.849 | 129.617–129.967 |
+| 1829 | 1546 | 10.581 | 32.727–34.985 |
+| 1830 | 17674 | 123.557 | 141.978–148.181 |
+
+Raw SEM1 packets, authenticated boot/receiver receipts, complete USB logs,
+the exact ROM and source provenance are retained under receipt
+`arithmetic-trap-boundaries-484971b9eb88`. These are scoped results; the merge queue performs the
 rebased full cold Default and same-boot warm ALL qualification.

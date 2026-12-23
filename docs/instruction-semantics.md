@@ -31,8 +31,8 @@ distributed Default windows and complete million-pair profile in both KX modes.
 | 1607 | ALU results with separate registers, destinations aliasing either input, and writes to register zero. |
 | 1608 | Taken and untaken ordinary/likely branches, with independent delay-slot and fallthrough markers. |
 | 1609 | JALR link visibility in the delay slot, including a link register aliasing the jump source and register-zero links. |
-| 1610 | ADD, DADD, ADDI, DADDI, SUB and DSUB overflow, directly and in delay slots, including register-zero destinations. |
-| 1611 | All six register and six immediate trap predicates, with signed/unsigned and equality controls, directly and in delay slots. |
+| 1610 | ADD, DADD, ADDI, DADDI, SUB and DSUB overflow at both signed limits, valid neighbors, signed-immediate extrema, aliases and zero destinations; direct, delay and annulled likely slots. |
+| 1611 | All six register and six immediate trap predicates, full-width signed/unsigned/equality boundaries, sign-extended negative immediates and nonzero trap codes; direct, delay and annulled slots. |
 | 1612 | Misaligned integer and COP1 loads/stores. Check ExcCode, EPC, BD, BadVAddr, unchanged destination registers, backing data and adjacent guards. |
 | 1613 | Immediate HI/LO reads following multiply/divide operations. |
 | 1614 | `SRA` and `SRAV` shift from the full source and sign-extend the resulting low word, with kernel 64-bit addressing both enabled and disabled. |
@@ -366,6 +366,9 @@ ASID/PTE-base fields where the case specifies them.
 | 1820–1821 | ABS/NEG/SQRT and S↔D conversions of signed zero, infinities, NaNs and subnormals versus MOV bit/FCSR preservation. |
 | 1822–1823 | All masked FCSR Cause combinations with sticky Flags and complementary enables; intermediate DIV→MOV→ADD state without resetting FCSR. |
 | 1824 | Exact largest-finite × smallest-normal products with every sign/order/RM/FS/enable combination, plus largest-finite cancellation and signed zero. |
+| 1825–1826 | Enabled/masked IX, OF, DZ and IV for finite arithmetic, negative SQRT, signed overflow and all signed-zero divisor pairs; preserve destinations/Flags and publish complete Cause. |
+| 1827–1829 | Word conversion limits after rounding, explicit rounding instructions, enabled Inexact and Unimplemented, plus CVT.S.W precision boundaries. |
+| 1830 | Tiny normal S/D sources converted to W/L under all rounding/FS/IX settings versus smallest/largest subnormal sources: ordinary Inexact versus Unimplemented. |
 
 Exception arms verify the faulting instruction and preserved destination,
 in addition to the FCSR flags, causes and enables. NaN expectations use raw
