@@ -4686,6 +4686,64 @@ python3 -B tools/check_icache_refill_boundary.py ibw1.bin
 
 [Original-console qualification](qualification/cpu.md#ibw1-count-at-the-i-cache-refill-boundary)
 
+#### RSP signal visibility across a sequential I-cache refill
+
+**#2687** (ISW1) combines the hot IBW1 predecessor and its selectable
+follower with the PSO1 RSP status observer. The CPU always runs the
+same entry, fallthrough and return. One slot contains SET_SIG0, an
+inert SP_STATUS write, or a register-only instruction. A preset
+control starts with SIG0 set and issues the same SET_SIG0 command.
+I-cache tags verify the prepared predecessor and follower. A marker
+from the follower verifies the executed path.
+
+VI crosses a field with an empty vertical window before stopping.
+After warming the worker, its phase gate and the one cached load
+operand, the worker brackets a rising RI bank edge. It reads either
+the follower's 2 KiB RDRAM page or the adjacent page through KSEG1.
+The second phase gate precedes RSP release and a fixed resident
+runway. The observer samples SP_STATUS to DMEM every three RSP
+instructions. The CPU keeps the release and enclosing Count brackets
+in registers through the measurement. It waits for the observer on
+Count before reading the device or copying samples.
+
+The full sweep puts the command at predecessor +12, +16, +20, +24
+and +28, and follower +0. At +20 and +24, the dependency arms add
+the same warm LW in both visits and make only its consumer dependent.
+The store PC and instruction count stay fixed. The sweep runs all six
+phase classes in both orders. Default uses +20 and +24 and both Count
+halves. The calibration scope shifts the isolated hot store by 18
+and 36 CPU clocks with resident NOPs before the first CPU stamp.
+
+The raw packet retains the full 128-sample SIG0 bitmap, the opening
+and closing Count triplets, the release and RI edge brackets, and
+both tags. First visibility lies between the last clear and first
+set RSP samples. The two enclosing CPU measurements describe how
+much the complete path moved.
+
+The original console advances the observer by three and six samples
+for the two calibration delays, giving an effective six CPU clocks
+per sample. In the sweep, first visibility at +12 through +20 stays
+in the same sample when the follower is displaced. The inert and
+active writes both add to the enclosing cold penalty in these slots.
+From +24 onward, visibility moves with the closing CPU bracket
+within one RSP sample. The +24 dependent arm also exercises a
+different visibility sample at one of the adjacent-page phases.
+The ROM scores these effects against same-phase register-only shams
+and verifies that both posted commands have equal enclosing CPU
+cost. A visibility sample does not locate the instruction's issue
+clock or identify a physical latch.
+[VR4300 User’s Manual §4.6.3](https://hack64.net/docs/VR43XX.pdf#page=108) ·
+[§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 isw1.z64 2687 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin isw1.bin --rom isw1.z64
+python3 -B tools/check_icache_refill_signal.py isw1.bin --spacing-half-clocks 12
+```
+
+`RUN 2687 00000001` runs the sweep and `RUN 2687 00000002` selects
+the observer calibration. `RAW 2687` retrieves the packet.
+
 #### Stopped-VI dirty store before the sequential follower
 
 `RUN 2452 00000002` selects SDO1 on NTSC with an Expansion Pak.
