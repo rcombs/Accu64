@@ -451,7 +451,8 @@ export:
     const unsigned count = 3 * OVL_GEOMETRIES + 2 + OVL_GEOMETRIES * OVL_LEN(ovl_arms) *
                            (OVL_LEN(ovl_color_ages) + OVL_LEN(ovl_current_ages) + OVL_LEN(ovl_irq_ages)) +
                            2 * OVL_LEN(ovl_tag_ages);
-    accu_exact(result, p->complete, profile ? count : 4 * OVL_GEOMETRIES + 2);
+    if (!p->flags)
+        accu_exact(result, p->complete, profile ? count : 4 * OVL_GEOMETRIES + 2);
 }
 
 static const struct accu_parameter_range ovl_ranges[] = {
