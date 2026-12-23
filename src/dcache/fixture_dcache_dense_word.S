@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0, midpoint=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -98,13 +98,16 @@
     lw      $s3,DSV_PREFIX($s2)
     sll     $s3,$s3,4
     addu    $s3,$s0,$s3
-    .if \prefix
+    .if \prefix || \midpoint
     bal     .Lbank_history\@
     .else
     bal     3f
     .endif
      nop
 3:  addiu   $t9,$ra,.Lphasepad\@-3b+20
+    .if \midpoint
+    lw      $ra,DVP_SYNC_OPEN($s2)
+    .endif
     .endif
 
     .if \audio
@@ -189,7 +192,11 @@
      nop
     .endif
     .if \vertical
+    .if \midpoint
+    accu_count_phase_jump $ra
+    .else
     accu_count_phase_jump
+    .endif
 .Lphasepad\@:
     /* Close the opening triplet immediately before the first store.
        The 3/5 spacing resolves Count's two CPU half-phases. */
@@ -266,6 +273,52 @@ dsm_second_slots:
     sw      $a2,12($a0)
     .endif
     mfc0    $t1,$9
+    .if \midpoint
+    beq     $a0,$a1,.Lmidpoint_end\@
+     nop
+    move    $a3,$t1
+    /* The outgoing writes share the dirty-victim write buffer (VR4300
+       UM §§4.9 and 12.5.3–4). The long-distance arm waits in registers
+       here. SYNC executes as a NOP on VR4300 (UM p. 524). */
+    .globl dpt_post_slots,dpt_wait_slot,dpt_successor
+dpt_post_slots:
+    nop
+    nop
+    nop
+    mfc0    $t9,$9
+dpt_wait_slot:
+    nop
+    move    $s3,$a1
+.Ldpt_successor_open\@:
+    mfc0    $k0,$9
+dpt_successor:
+    sw      $a2,0($a0)
+    mfc0    $k1,$9
+    b       \loop+4
+     nop
+.Lmidpoint_end\@:
+    sync
+    mfc0    $t2,$9
+    mfc0    $t3,$9
+    lw      $t4,16($s5)
+    mfc0    $t5,$9
+    lw      $a2,0($s1)
+    /* Scratch telemetry follows both halves, the drain and CURRENT. */
+    sw      $a3,DSV_NEXT_CLOSE($s2)
+    sw      $t9,DSV_POST_CLOSE($s2)
+    sw      $k0,DSV_LAST_OPEN($s2)
+    sw      $k1,DSV_LAST_CLOSE($s2)
+    sw      $t6,DSV_PRE_STAMP($s2)
+    sw      $t7,DSV_PRE_STAMP+4($s2)
+    move    $s3,$v1
+    addiu   $v1,$t4,2
+    bal     .Lnext_beam\@
+     move   $a0,$t3
+    move    $v1,$s3
+    move    $t6,$a2
+    mfc0    $t7,$9
+    move    $t9,$v0
+    .endif
     .if \prefix
     .if !\odd && !\gap
     bne     $a0,$a1,.Lterminal_pair\@
@@ -282,7 +335,9 @@ dsm_second_slots:
     nop
     mfc0    $v1,$9
     .endif
-    .if \vertical
+    .if \midpoint
+    /* The split image has already collected the end witnesses. */
+    .elseif \vertical
     /* VR4300 UM §§4.9, 11.3.2 and 12.5.3–4. A dirty replacement
        and uncached stores share the four-entry outgoing buffer.
        The Count close and first successor return isolate CPU issue
@@ -531,8 +586,8 @@ dwt_pad_end:
 5:  jr      $ra
      move   $v0,$zero
     .endif
-    .if \prefix
-    .if !\odd && !\gap
+    .if \prefix || \midpoint
+    .if \prefix && !\odd && !\gap
     /* The independent witness stops the unobserved body one pair early.
        Its final pair brackets acceptance of the last allocating SW.
        The ordinary arm issues the entire prefix in the unchanged body. */
@@ -642,11 +697,23 @@ dwt_pad_end:
     move    $k0,$zero
     move    $k1,$zero
     jr      $ra
-    .if \gap
+    .if \midpoint
+     lw     $v1,DSV_SINK($s2)
+    .elseif \gap
      lw     $v1,DVP_GAP_ENTRY($s2)
     .else
      move   $v1,$zero
     .endif
+    .endif
+    .if \midpoint
+.Ldpt_wait\@:
+    addiu   $t4,$t9,DPT_DWELL_COUNT
+1:  mfc0    $t5,$9
+    subu    $t5,$t5,$t4
+    bltz    $t5,1b
+     nop
+    b       .Ldpt_successor_open\@
+     nop
     .endif
     .if \gap
     /* Every variant has a fixed final SW PC. The even cuts need one
@@ -702,6 +769,11 @@ dwt_close_two:
     mfc0    $t1,$9
     .word   0x10000000 | (((.Lwalk_close\@ - (\loop + 40)) / 4) & 0xffff)
     nop
+    .endif
+    .if \midpoint
+    .globl dpt_wait_branch
+dpt_wait_branch:
+    .word 0x10000000 | (((.Ldpt_wait\@ - (dpt_wait_slot + 4)) / 4) & 0xffff)
     .endif
     .endm
 
@@ -774,6 +846,11 @@ dsm_hit_words:
     sw      $a2,4($v1)
     sw      $a2,8($v1)
     sw      $a2,12($v1)
+    .pushsection .rodata.accu64.after_scopes.final.108.dirty_posted_train,"a",@progbits
+    .balign 32
+    .globl dpt_image,dpt_loop
+    DWS_PROGRAM dpt_image,dpt_loop,0,0,1,0,0,0,0,0,0,1
+    .popsection
     .set pop
 
 #include "dcache_posted_admission_program.inc"

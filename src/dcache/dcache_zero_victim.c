@@ -30,6 +30,8 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2448},
     {DSV_ID, "cpu.dcache-dirty-vertical-stream (Count)", dsv_test, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2455},
+    ACCU_EXPANSION_TEST(DPT_ID, "cpu.dcache-dirty-page-posted-train (Count)", dpt_test,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2843),
     {DVT_ID, "vi.dirty-stream-first-passing-line (Count)", dvt_default, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {DSP_ID, "cpu.dcache-dirty-posted-tail (Count)", dsp_test, .expansion = 1,

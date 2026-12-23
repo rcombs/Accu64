@@ -561,6 +561,7 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
 }
 
 #include "dcache_dirty_vertical_transition.inc"
+#include "dcache_dirty_posted_train.inc"
 
 static DSV_CODE void dsv_test(struct accu_result *result)
 {
