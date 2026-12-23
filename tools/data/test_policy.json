@@ -1653,6 +1653,7 @@
     {"id": 2835, "name": "rdp.alpha-z.aa1-force0-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2836, "name": "rdp.alpha-z.aa1-force1-inverse", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2837, "name": "rdp.alpha-z.aa1-force1-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2838, "name": "rdp.color-row-sp-visibility", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2838, "name": "rdp.color-row-sp-visibility", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2839, "name": "rdp.render-to-texture-feedback", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
