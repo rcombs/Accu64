@@ -3486,3 +3486,39 @@ The archive under that hash in `Accu64Validation/runs/` retains
 the ROMs, raw packets, reciprocal comparisons and addressed request
 SHA-256
 `7b1ce322733233d538fca5a59ef3793c949ed42d3ee37ecc84bc962b7b9a7910`.
+
+#### CPU SP_STATUS opening crossover
+
+Parameters 7 and 8 passed 2,128 visits each on separate direct
+SummerCart64 boots in reciprocal order. The release phase, RI
+snapshots, CPU openings and responses, and all local taps agreed
+by matched cell. The 1,680-visit parameters 5 and 6 passed their
+strengthened intermediate checks in a reordered warm run with
+PSC1 C/D and PSR1 7. The 104-visit compact row passed in 70.7 ms
+cold and 70.8–74.0 ms warm, measured from USB dispatch to test end.
+The full sweeps took 597–599 ms in the guest.
+
+The DPC-first, two-client visits give these brackets in nominal
+RSP slots from each sampled device's offer. Each register has its
+own visit. The BUSY drain uses a coarser terminal grid than the
+original CPU treatment.
+
+| CPU opening | Treatment | BUSY rise | BUSY drain | CURRENT advance | END publication |
+| --- | --- | --- | --- | --- | --- |
+| 157–163 | Quiet | (−1,1] | (24,28] | (14,16] | (−1,1] |
+| 157–158 | SP_STATUS | (−1,1] | (16,18] | (28,30] | (−1,1] |
+| 159–161, 163 | SP_STATUS | (−1,1] | (24,28] | (14,16] | (−1,1] |
+| 162 | SP_STATUS | (−1,1] | (24,28] | (16,18] | (−1,1] |
+
+At the 157–158 CPU-clock openings, MMIO minus quiet is bounded by
+−12 to −6 slots for BUSY drain and +12 to +16 for CURRENT. Local
+END and BUSY rise retain their original brackets. This places the
+resolved change after public acceptance and leaves the internal
+grant and CPU sample clocks unresolved. The stronger guest score
+checks the phase, public effects, and CPU return separately.
+
+The archive is indexed by the parameter 7 ROM SHA-256
+`32e24862388ecdf25bdf9bdfb1bd9122a06130c947973d00b8f207a1bf27299f`
+in `Accu64Validation/runs/`. It retains the two scored cold packets,
+calibration packets, and warm and compact receipts for request SHA-256
+`fcda037f3cf9a8a1bf223f84297558b9d08f00f6d2cdc8325af52024cf20a8b1`.
