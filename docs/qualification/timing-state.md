@@ -2935,3 +2935,59 @@ without a change to the bounds.
 The TAS-Mini archive indexed by the scoped ROM hash retains the ROMs,
 scouts, checked packets, native identities and source bundle.
 [Fixture and decoder](../refresh.md#bank-phase-across-the-automatic-refresh-gate)
+
+## MID1 MI mask delivery to Cause.IP2 during DMA
+
+[#2676 MID1](../cpu.md#mi-mask-delivery-to-causeip2-during-dma)
+passed two independent ROM-direct NTSC SummerCart64 cold scopes,
+one each for SP and PI, and both reciprocal-order scopes during
+a separate warm sequence. Each full scope retained 2,400 visits
+and 1,200 phase-matched parked/busy pairs. The warm sequence
+also passed #2458 Default and its guarded phase sweep. The MID1
+compact preflight passed in 160.744 ms, and warm compact runs
+took 160.995 and 139.506 ms.
+
+Both mask directions first reached the new IP2 level at CPU
+clock +12 in RCP phases 0, 2, 3 and 5, and at +13 in phases
+1 and 4. The immediately preceding probe still saw the old
+level in every group. Set and clear each gave a signed
+first-new shift of zero between parked and active transfers.
+The one-clock probe brackets give a shift interval of −1 to
++1 CPU clocks. The enclosing SW and zero-command runs each
+took 69 CPU clocks, including their resident sled. These
+observations measure visibility to Cause, which includes
+the propagation from MI through the CPU interrupt input.
+
+| Transfer | Nominal issue age in Count | Extra clocks for the matched RDRAM read |
+| --- | ---: | ---: |
+| SP | 192 | +21…+26 |
+| SP | 208 | +13…+19 |
+| PI | 1170 | +25…+30 |
+| PI | 1190 | +3 |
+
+A PI scout from +192 through +4,272 Count first found a
+pressured RDRAM read at the initial destination burst. The
+early busy visits showed an unchanged destination cursor
+and zero RDRAM delay. A six-phase sweep around the burst
+separated the longer contention window from the following
+row-reuse window. The final PI arms use those two observed
+conditions. Both verify the active PI cursor and final DMA
+data, with PI interrupts masked at MI.
+
+The handoff's archived ares build `e2a01e8b` passed the exact
+guards in both scopes. Its paired first-new shift reached
++39 CPU clocks during SP and +14 during PI. Archived Mupen
+`274ffb17` passed the SP exact guards and reached +24 clocks
+of shift. In the PI scope it retained the starting RDRAM
+cursor at the live checkpoint for 624 active visits, while
+the original console had advanced. The PI guest verdict
+reports that activity-witness difference. The polarity and
+terminal data remain available in the raw packet.
+
+The cold SP and PI scope SHA-256 hashes are
+`4f89002724838c76ecf1a6fe78d14f12e90d42b596dac3d2f17ef41a0e43565a`
+and `65a1ef235875fcbe98829fbd2ad6d4cb17b975faa2d2305e92726971683c264d`.
+The archive under the SP hash in `Accu64Validation/runs/` retains
+both ROMs, the raw comparisons, the sealed reference lock and the
+addressed request SHA-256
+`649107a1afd13e5cd1cb9191bfebb5d742134a08b2cb052ab90a40e6f7c76900`.
