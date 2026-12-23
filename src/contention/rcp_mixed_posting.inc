@@ -12,10 +12,6 @@ enum {
     MPT_CAUSE_SHAM = MPT_TARGETS, MPT_CAUSE_SET,
 };
 
-struct mpt_work {
-    uint32_t phase, address[3], value[2], ri[4], beam[2], stamp[10], readback, complete, tag[3];
-};
-
 struct mpt_state {
     uint32_t mi, mask, cause, sp, dp, start, end, current, ai_len, ai, pi, si;
 };

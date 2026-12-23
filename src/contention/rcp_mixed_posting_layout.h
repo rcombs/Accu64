@@ -17,4 +17,12 @@
 #define MPT_TAGS       96
 #define MPT_WORK_BYTES 108
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct mpt_work {
+    uint32_t phase, address[3], value[2], ri[4], beam[2], stamp[10], readback, complete, tag[3];
+};
+#endif
+
 #endif

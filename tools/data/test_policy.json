@@ -1612,6 +1612,7 @@
     {"id": 2677, "name": "bus.mi-reciprocal (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2678, "name": "mi.repeat-device-map", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 2679, "name": "sp.mi-mode-command-contention", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2680, "name": "cpu.mi-after-writeback (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2680, "name": "cpu.mi-after-writeback (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2681, "name": "mi.mode-mask-internal-drain (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
