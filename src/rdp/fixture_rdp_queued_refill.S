@@ -1,11 +1,17 @@
 #include "rdp_queued_refill_layout.h"
+#ifdef QDR_SP_SCOPE
+#include "rdp_qrv_sp_layout.h"
+#endif
 
     .set push
     .set noreorder
     .set noat
     .section .rodata,"a",@progbits
     .balign 32
-    .globl accu_qdr_code, accu_qdr_end, accu_qdr_offer, accu_qdr_lw
+    .globl accu_qdr_code, accu_qdr_end, accu_qdr_offer
+#ifndef QDR_SP_SCOPE
+    .globl accu_qdr_lw
+#endif
     .globl accu_qdr_marker
 accu_qdr_code:
     addiu   $sp,$sp,-64
@@ -122,6 +128,9 @@ accu_qdr_offer:
     lw      $s6,QDR_PORT($s0)
     lw      $s7,QDR_MODE($s0)
     addu    $s1,$s1,$s5
+#ifdef QDR_SP_SCOPE
+#include "rdp_qrv_sp_sampler.inc"
+#else
     beqz    $s4,.Lobserve
      nop
 
@@ -263,6 +272,7 @@ accu_span_store:
      nop
 .Ldone:
     sw      $t0,QDR_DONE($s0)
+#endif
 .Lreturn:
     ld      $s0,0($sp)
     ld      $s1,8($sp)

@@ -412,9 +412,12 @@ done:
 }
 
 #ifdef ACCU_QRV_HORIZONTAL
+#include "rdp_qrv_sp_visibility.inc"
 ACCU_TEST_TABLE(accu_rdp_color_row_granularity_tests) = {
     ACCU_ON_DEMAND(TEST_ID, "rdp.color-row-granularity", queued_row_visibility,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_EXPANSION_TEST(QSV_ID, "rdp.color-row-sp-visibility", qsv_run,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2838),
     {0},
 };
 #else
