@@ -424,6 +424,7 @@ done:
 #include "pi/cart_issuer_posting.inc"
 #include "pi/cart_fetch_turnaround.inc"
 #include "pi/cart_fetch_cursor.inc"
+#include "vi_stopped_interrupt.inc"
 
 static void run(struct accu_result *result)
 {
@@ -469,5 +470,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2515},
     {VIR_ID, "vi.posted-before-redirected-refill (CPU clocks)", vi_posted_redirect,
      .flags = ACCU_TEST_QUIET},
+    {VSI_ID, "vi.stopped-interrupt", vsi_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2845},
     {0},
 };
