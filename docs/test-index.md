@@ -1849,6 +1849,7 @@ ID | Test | Run | Registration
 2847 | cpu.cp0.move-first-consumer | [`cp0_read_consumer`](../src/cpu/cp0_read_consumer.c#L121) | [`cp0_read_consumer.c`](../src/cpu/cp0_read_consumer.c#L177)
 2848 | cpu.resident-load-transfer (CPU clocks) | [`resident_load_transfer`](../src/memory/resident_load_transfer.c#L203) | [`resident_load_transfer.c`](../src/memory/resident_load_transfer.c#L277)
 2849 | cpu.cache.store-delay-slot-follower | [`store_slot_issue`](../src/cpu/store_slot_issue.c#L150) | [`store_slot_issue.c`](../src/cpu/store_slot_issue.c#L203)
+2850 | cpu.icache-sequential-stall-position (CPU clocks) | [`sequential_issue_stall`](../src/icache/sequential_issue_stall.c#L158) | [`sequential_issue_stall.c`](../src/icache/sequential_issue_stall.c#L233)
 
 ## 3900–3999
 

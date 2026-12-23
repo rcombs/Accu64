@@ -1699,6 +1699,7 @@
     {"id": 2847, "name": "cpu.cp0.move-first-consumer", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2848, "name": "cpu.resident-load-transfer (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2849, "name": "cpu.cache.store-delay-slot-follower", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2850, "name": "cpu.icache-sequential-stall-position (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
