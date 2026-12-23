@@ -1,0 +1,119 @@
+# VI output samples for emulator developers
+
+These are illustrative original-console video captures, paired with the
+unfiltered framebuffers exported over USB by the same runs. Use them for
+manual rendering comparisons. They are not exact pixel goldens, automated
+verdicts, or required merge artifacts. Updating them is optional.
+
+[The fixture](vi-output.md) describes the source pattern, coverage values,
+filter flags, register setup and RAW packet. Its scored rows check source
+integrity and machine behavior; screenshots show the downstream output.
+
+## Reproduce a comparison
+
+1. Run the normal ROM on an NTSC console or emulator. Select the test ID
+   and eight-digit parameter from a table below, for example
+   `RUN 2707 00000101` for RGBA32, AA mode3 and gamma enabled.
+   Controller-only emulator frontends can select the same ID/parameter
+   through the ROM's Run options and pause while the chart is visible.
+2. Wait for `ACCU64/1 VOSREADY` with that ID and parameter. The source has
+   settled for two fields and remains displayed for180 further fields.
+   Capture the actual video output during that hold. For these samples,
+   two requests began approximately1.7 and2.2seconds after READY; earlier
+   requests could catch the preceding menu or a video-lock transition.
+   Confirm the chart and visible profile code instead of assuming a fixed
+   delay works for every capture path.
+3. After the run completes, require the matching USB generation and inspect
+   the result. Use `RAW 2707` to export the packet for this example.
+4. Export the source image with
+   `python3 tools/check_vi_output.py raw.bin --check --source-image source.png > raw.json`.
+   Use `--source-phase after` for the second checkpoint. Pillow is needed
+   only for PNG export. These are the actual chart buffers captured in the
+   packet; a results-menu screenshot is not a replacement for them.
+5. Compare source and output separately in the emulator. A screenshot of
+   an emulator's raw color buffer cannot establish its VI filter behavior.
+   Inspect edges, gray ramps, coverage columns and fine stripes in the
+   frontend's final VI output, with its unrelated display filters disabled.
+
+All14 sample runs passed568 ROM checks and completed180 held fields. Their
+complete9,632-word snapshots before and after scanout matched exactly,
+including unused storage and guards. One source preview therefore represents
+both checkpoints. The eight coverage witnesses also passed; RGBA16 hidden
+coverage is observed at those witness pixels, not read out for every pixel.
+
+The video captures arrived as693×224 images. Each entire capture was resized
+to640×480 with nearest-neighbor sampling to restore4:3 display geometry.
+Nothing was cropped, sharpened, recolored or denoised. Source previews were
+resized from160×60 to640×480 with the same sampling. RGBA32 previews discard
+the coverage byte; RGBA16 previews expand each five-bit RGB component to
+eight bits by bit replication. Neither preview applies VI filters.
+Capture framing, analog transfer and temporal noise remain visible, so
+align the chart before making visual comparisons and avoid exact RGB diffs
+against the video captures.
+
+## AA and resampling
+
+Use parameter `00000100` for every cell in this table: gamma, gamma dither,
+divot and dither filter are off. Mode0 always fetches extra lines for AA;
+mode1 fetches them when needed; mode2 resamples without AA; mode3 replicates.
+Every linked source is the USB readback for that same cell.
+
+| Format | Mode0 | Mode1 | Mode2 | Mode3 |
+|---|---|---|---|---|
+| RGBA16 | ![2700 output](screenshots/vi/2700-00.png) [USB source](screenshots/vi/2700-00-source.png) | ![2701 output](screenshots/vi/2701-00.png) [USB source](screenshots/vi/2701-00-source.png) | ![2702 output](screenshots/vi/2702-00.png) [USB source](screenshots/vi/2702-00-source.png) | ![2703 output](screenshots/vi/2703-00.png) [USB source](screenshots/vi/2703-00-source.png) |
+| RGBA32 | ![2704 output](screenshots/vi/2704-00.png) [USB source](screenshots/vi/2704-00-source.png) | ![2705 output](screenshots/vi/2705-00.png) [USB source](screenshots/vi/2705-00-source.png) | ![2706 output](screenshots/vi/2706-00.png) [USB source](screenshots/vi/2706-00-source.png) | ![2707 output](screenshots/vi/2707-00.png) [USB source](screenshots/vi/2707-00-source.png) |
+
+### RGBA16 mode3 fetch behavior
+
+The mode3 RGBA16 capture contains a corrupted center band while its exported
+source is intact. This setup uses horizontal start108 and X increment256.
+Those values meet the replicate-mode fetch-glitch condition modeled in the
+[pinned Angrylion VI implementation](https://github.com/ata4/angrylion-rdp-plus/blob/9c8b9ed3e7d7f00dff8bc872ccdd3fba1a3673fc/src/core/n64video/vi.c#L651):
+RGBA16, mode3, horizontal start below128 and X increment at most512.
+The corresponding32-bit threshold is different; this fixture's horizontal
+start does not meet it. The32-bit mode3 image is clean.
+
+Treat the unexpected band as a useful VI-fetch diagnostic. Its stale or
+garbage contents depend on history and are not a stable pixel reference.
+The source/state row can correctly pass while this downstream behavior is
+visible. Do not modify framebuffer expectations to reproduce those pixels.
+
+## Gamma and gamma dither
+
+These examples use mode3. The top identity code intentionally changes with
+the profile. The gray ramp and other source regions retain the same colors.
+
+| Test/parameter | Captured output | USB source |
+|---|---|---|
+| 2703 / `00000101`: RGBA16 gamma | ![RGBA16 mode3 gamma](screenshots/vi/2703-01.png) | [Unfiltered source](screenshots/vi/2703-01-source.png) |
+| 2707 / `00000101`: RGBA32 gamma | ![RGBA32 mode3 gamma](screenshots/vi/2707-01.png) | [Unfiltered source](screenshots/vi/2707-01-source.png) |
+| 2707 / `00000103`: RGBA32 gamma and gamma dither | ![RGBA32 mode3 gamma and dither](screenshots/vi/2707-03.png) | [Unfiltered source](screenshots/vi/2707-03-source.png) |
+
+Compare against the no-flags images above. Gamma changes the displayed
+ramp while the USB source ramp stays unchanged. A still image cannot
+characterize gamma dither's temporal behavior, and the RGBA16 mode3 fetch
+artifact remains separate from the gamma comparison.
+
+## Divot and dither filter
+
+These use AA mode0. Compare with the matching no-flags cell above; inspect
+fine edges and coverage columns as well as flat regions. The chart has no
+RDP RGB dithering, so the dither-filter image is not a complete test of
+reconstructing an RDP-dithered gradient.
+
+| Test/parameter | Captured output | USB source |
+|---|---|---|
+| 2700 / `00000104`: RGBA16 divot | ![RGBA16 divot](screenshots/vi/2700-04.png) | [Unfiltered source](screenshots/vi/2700-04-source.png) |
+| 2704 / `00000104`: RGBA32 divot | ![RGBA32 divot](screenshots/vi/2704-04.png) | [Unfiltered source](screenshots/vi/2704-04-source.png) |
+| 2700 / `00000108`: RGBA16 dither filter | ![RGBA16 dither filter](screenshots/vi/2700-08.png) | [Unfiltered source](screenshots/vi/2700-08-source.png) |
+
+## Separating faults
+
+If the before/after source words differ, investigate framebuffer writes or
+memory corruption first. If they match and the coverage witnesses pass,
+investigate VI fetch/filter behavior and the remaining video/capture path.
+That separation narrows the cause; it does not prove every hidden coverage
+bit or every stage of the output path is correct. Preserve the RAW packet,
+exact registers, ID/parameter, generation and both captures when reporting
+an emulator discrepancy. Automated source verdicts and manual output
+observations should remain distinct.

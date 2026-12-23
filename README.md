@@ -59,7 +59,8 @@ Total counts each test once.
   and [RDRAM access, expansion memory, and bus timing](docs/memory.md), with
   [MMIO, open-bus, and DMA address probes](docs/memory-map.md).
 - **Signal and graphics processors** cover [RSP execution, DMA, and interrupts](docs/rsp.md)
-  and [RDP command processing and FullSync](docs/rdp.md).
+  and [RDP command processing and FullSync](docs/rdp.md), with a
+  [checked source chart for physical VI filter comparisons](docs/vi-output.md).
 - **Audio, controllers, and concurrent I/O** cover [audio queues and interrupts](docs/ai.md),
   [controller communication and serial DMA](docs/si.md), and
   [peripheral contention during video scanout](docs/contention.md).

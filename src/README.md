@@ -67,3 +67,6 @@ diagnostics after the measurement.
 
 See [Add a test](../docs/development.md#add-a-test) for registration,
 fixture comments and index regeneration.
+
+The [VI output fixture](../docs/vi-output.md) owns its source-chart, coverage
+witness, filter-profile and capture-window behavior in `vi/vi_output_fixture.c`.

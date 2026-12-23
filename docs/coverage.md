@@ -344,3 +344,10 @@ the Default/ALL/FAST workload.
 [Default rows 2650–2673](rdp-alpha-coverage.md) cover subpixel sample masks,
 coverage storage and alpha admission, exact alpha comparisons and controlled
 one/two-cycle blender arithmetic. Every frame word is graded in the ROM.
+
+## VI source and physical filter output
+
+[Rows 2700–2707](vi-output.md) grade RDP-generated RGBA16/RGBA32 coverage
+charts, hidden-coverage witnesses and VI state/restoration. Explicit capture
+profiles provide settled analog output with visible identity codes for host
+filter comparisons. USB framebuffer screenshots do not pass through the VI.
