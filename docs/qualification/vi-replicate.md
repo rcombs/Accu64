@@ -369,6 +369,45 @@ The frozen ROM, scope selectors, raw packets, aperture
 analysis, calibration attempts and exact receipts are in
 `Accu64Validation/runs/vkw1-test-mode-7b212765/`.
 
+### RGBA16 H=127/128 crossover
+
+[#2841 parameter 7](../vi-fetch-timing.md#rgba16-replicate-threshold)
+passed 144 visits and 800,751 checks on each of two direct NTSC
+Expansion Pak cold boots and a warm dispatch. Both ordinary
+and TEST_MODE use the #2841 probe word at physical `0x1b0000`
+and the same scanout origin at `0x1b0800`. The warmed observer
+brackets CURRENT 158→160 within 29–31 Count. The warm crossover
+took 4.08 seconds. Default #2841 passed before and after it,
+and profiles 1 and 6 and #2708 Default passed.
+
+Both H starts showed active-only delay at the head. In the
+first later window at H=128, the slow reads opened within
++3443…+3475 Count of the beam edge. In the second they opened
+within +4430…+4469 Count. At H=127 all sampled reads in both
+windows took 17–18 Count in both control words. The quiet
+flanks sampled on either side took 17–22 Count.
+
+| H=128 control | Later window | Slow active reads, Count | Matched empty reads, Count | Added Count |
+| --- | --- | ---: | ---: | ---: |
+| Ordinary | First | 32–34 | 17–18 | 14–17 |
+| Ordinary | Second | 32 | 17–18 | 14–15 |
+| TEST_MODE | First | 32–34 | 17–18 | 14–17 |
+| TEST_MODE | Second | 25–34 | 17–18 | 7–17 |
+
+The H=128 ordinary maps agree with #2708 in both banks.
+TEST_MODE retains the complete seed at both H starts, including
+in the unprobed controls. The H=128 delay is present in both
+control words. The second TEST_MODE window includes a shorter
+sample on one cold boot. Its exact duration and the gaps
+between the discrete read apertures remain observational.
+
+The selected ROM SHA-256 is
+`a8efca0728da52dd0db32eefb2fb833309a3a5cf96632db6ac81e4c80cda50ef`.
+The ROMs, raw packets, and historical comparison are retained
+under that hash in `Accu64Validation/runs/`. The addressed
+handoff SHA-256 is
+`5e91d250bc1799dad4cb24e437b65bc1169796754662c6e83fb1b0c1989f4ef4`.
+
 ## Staged VI writes
 
 [Test 2720](../vi-replicate.md#staged-writes-with-vi-stopped-and-running)
