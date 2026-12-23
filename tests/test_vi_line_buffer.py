@@ -4,7 +4,7 @@ import random
 import struct
 import unittest
 
-from tools.vi_line_buffer import cpu_group, fully_covered, predict
+from tools.vi_line_buffer import clock_interval, cpu_group, fully_covered, predict
 
 
 def scan(mode=3, bpp=2, start=108, span=640, pitch=160, dx=256, dy=0,
@@ -35,6 +35,69 @@ class ViLineBuffer(unittest.TestCase):
         self.assertEqual(quarters(scan(start=128, span=126)), [32, 48, 0, 16])
         self.assertEqual(quarters(scan(start=128, span=380)), [32, 48, 0, 16])
         self.assertEqual(quarters(scan(start=128, span=380, x=512)), [32, 48, 64, 80])
+
+    def test_skipped_trigger(self):
+        for dx, expected in ((2048, (39, 38)), (2049, (39, 38)),
+                             (2064, (38, 37)), (2128, (39, 40))):
+            result = scan(bpp=4, dx=dx, v1=39)
+            self.assertEqual(tuple((a - 0x10000) // 128 for a in result["sources"][::16]),
+                             expected)
+        events = scan(bpp=4, dx=2064, v1=39, schedule_line=0)["schedule"]
+        self.assertEqual([e["k"] for e in events if e["base"] is None], [9])
+        self.assertEqual(events[9]["dot"], 108 + 128)
+        self.assertEqual(events[9]["unique_bytes"], 0)
+        self.assertEqual(events[8]["bank"], events[10]["bank"])
+        self.assertEqual(events[10]["base"], events[8]["base"] + 128)
+        self.assertAlmostEqual(events[10]["gap_rcp"][0], 31 * 4 * 62.5 / 48.681818)
+
+    def test_last_neighbor_window(self):
+        for span in range(640, 644):
+            events = scan(0, 4, span=span, pitch=320, dx=672, y=512, v0=161, v1=163,
+                          schedule_line=0)["schedule"]
+            last = events[-1]
+            self.assertEqual((last["k"], last["bank"], last["dot"]), (53, 0, 742))
+            self.assertEqual(last["dots_to_end"], span - 634)
+
+    def test_fetch_budget(self):
+        footprints = ((3, True, 128, 128), (2, True, 64, 128), (1, True, 48, 96),
+                      (1, False, 112, 160), (0, True, 96, 128))
+        for mode, full, integral, fractional in footprints:
+            for line, size in enumerate((integral, fractional)):
+                events = scan(mode, 4, v1=41, dy=512, dx=512, schedule_line=line,
+                              coverage=lambda a, b: full)["schedule"]
+                self.assertEqual({e["unique_bytes"] for e in events}, {size})
+        events = scan(bpp=4, v1=39, dx=0, schedule_line=0, count_per_line=3094,
+                      ppm=200)["schedule"]
+        self.assertEqual([e["dot"] for e in events], [0, 108])
+        self.assertEqual(events[1]["count"], clock_interval(1, 432, 200))
+        self.assertAlmostEqual(events[1]["gap_rcp"][0], 576 * 0.9998)
+        self.assertAlmostEqual(events[1]["gap_rcp"][1], 576 * 1.0002)
+        self.assertEqual(len(scan(start=127, schedule_line=0)["schedule"]), 1)
+        for options in (dict(schedule_line=-1), dict(schedule_line=1),
+                        dict(count_per_line=0), dict(ppm=-1), dict(ppm=float("nan"))):
+            with self.assertRaises(ValueError):
+                scan(v1=39, **options)
+
+    def test_fast_replicate_holdout(self):
+        # Mode 3 subset of the separate high-step sweep, in capture order.
+        def word(i):
+            return 0x400100ff | ((i & 0x7f00) << 9) | ((i & 255) << 8)
+
+        def read(address):
+            i = (address - 0x10000 + 4096) // 4
+            return cpu_group(word(i), word(i + 1))
+
+        rng = random.Random(426)
+        digest = hashlib.sha256()
+        for _ in range(60):
+            span, x = rng.randrange(60, 641), rng.randrange(4096)
+            for bpp in (4, 2):
+                dx = rng.randrange(2049 if bpp == 4 else 3500, 4096)
+                result = scan(bpp=bpp, span=span, x=x, dx=dx, pitch=512,
+                              v0=161, v1=163, read=read)
+                digest.update(struct.pack(">128I", *result["slots"]))
+        self.assertEqual(digest.hexdigest(),
+                         "c222ac2b5b8df7b536ce9bb0fa6592edc837a89ad3c4a53a7a3f2da6e046db1d")
 
     def test_chart_menu_history(self):
         def source(tag):
