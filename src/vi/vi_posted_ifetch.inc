@@ -227,9 +227,8 @@ static void vif_score(struct accu_result *result, struct vif_packet *p)
         }
     }
 
-    const unsigned step = p->full ? 1 : VIF_PHASES / VIF_COMPACT_PHASES;
     for (unsigned v = 0; v < PASSES; ++v)
-        for (unsigned phase = 0; phase < VIF_PHASES; phase += step)
+        for (unsigned phase = 0; phase < VIF_PHASES; ++phase)
             for (unsigned plan = 1; plan < VIF_PLANS; ++plan) {
                 const struct vif_row *const arms[] = {cells[v][phase][0][0], cells[v][phase][0][1],
                                                      cells[v][phase][plan][0], cells[v][phase][plan][1]};
@@ -362,7 +361,7 @@ static void vif_capture(struct accu_result *result)
     if (p->before.mi != p->after.mi || p->before.mask != p->after.mask || p->before.cause != p->after.cause)
         p->flags |= BAD_RESTORE;
     const bool redirect = p->full >= VIR_FULL;
-    if (redirect && p->complete != p->expected)
+    if (p->complete != p->expected)
         p->flags |= BAD_SAMPLE;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
@@ -391,7 +390,7 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
     struct vif_packet *const p = &VIF_REPORT;
     const bool redirect = parameter >= VIR_FULL;
 
-    const unsigned phases = (parameter && parameter != VIR_COMPACT) ? VIF_PHASES : VIF_COMPACT_PHASES;
+    const unsigned phases = parameter == VIR_COMPACT ? VIF_COMPACT_PHASES : VIF_PHASES;
     const unsigned plans = redirect ? VIR_PLANS : parameter == VIF_SPACING ? VIF_SPACING_PLANS : VIF_PLANS;
     *p = (struct vif_packet){
         .magic = VIF_MAGIC, .version = 1, .stride = sizeof(struct vif_row), .elapsed = TICKS_READ(),

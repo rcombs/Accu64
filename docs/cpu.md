@@ -1332,9 +1332,23 @@ These observations distinguish where latency appears on the CPU
 path. They leave the exact overlap between RDRAM transfer and VI
 write service unresolved.
 
-Default uses phases 0 and 3 across all arms. `RUN 2469 1` visits
-all six phases in both orders. Use `RAW 2469` or a cold mailbox to
-retrieve the packet.
+Default and `RUN 2469 00000001` both visit all six phases for every arm,
+first in forward order and then in reverse. The reference is the
+worker's three-read Count gate after the bracketed RI BANK transition.
+The opening stamp and Count half identify the realized phase, and
+each quartet requires intersecting refresh-age intervals.
+
+Use `RAW 2469`, a saved failure trace or a cold mailbox to retrieve
+the VIF1 packet. It retains version 1, a 324-byte big-endian header
+and 140 bytes per row. The header's words at offsets 12, 16 and 28
+give the expected row count, captured row count and profile.
+Default declares 216 rows and profile 0, for a complete payload of
+30,564 bytes. Profile 1 declares the same row count. The decoder also
+accepts archived Default packets with 72 expected rows and phases
+0 and 3. Within the forward visit the rows are ordered by store plan,
+phase, then warm or cold successor. The reverse visit reverses this
+entire order. Absolute windows and matched NOP comparisons retain
+their per-phase measurements.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vif1.z64 2469 1
@@ -1345,7 +1359,7 @@ python3 -B tools/check_vi_posted_ifetch.py cold-a/raw.bin cold-b/raw.bin
 
 ### VIF1 final store-to-boundary sweep
 
-`RUN 2469 2` moves a four-store train through every gap from zero
+`RUN 2469 00000002` moves a four-store train through every gap from zero
 to six instructions before the pre-boundary Count stamp. A second
 schedule pins the first three stores at `0x801a6274` through
 `0x801a627c` and moves the fourth through the same final store PCs.
@@ -1370,7 +1384,7 @@ python3 -B tools/check_vi_posted_ifetch.py --json mailbox.bin
 
 ### VIF1 taken branch to a demand refill
 
-`RUN 2469 3` compares sequential fetch and a taken non-linking branch
+`RUN 2469 00000003` compares sequential fetch and a taken non-linking branch
 to the same 32-byte line at `0x801a62a0`. Both paths have the same
 number of instruction slots between the opening triplet and the
 successor. The branch at `0x801a6498` skips a resident fallthrough

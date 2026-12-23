@@ -76,7 +76,9 @@ def decode(raw):
         if (mailbox["id"], mailbox["parameter"]) != expected:
             raise ValueError("Incorrect VIF1 selection")
         p["mailbox"] = mailbox
-    phases = (0, 3) if p["full"] in (0, 4) else range(6)
+    # Older #2469 Default packets declare 72 rows, even on an incomplete run.
+    legacy_default = p["full"] == 0 and p["expected"] == 72
+    phases = (0, 3) if legacy_default or p["full"] == 4 else range(6)
     schedules = plans(p)
     visits = len(schedules) * 2 * len(phases)
     redirect = p["full"] >= 3
