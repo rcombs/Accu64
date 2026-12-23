@@ -2029,6 +2029,85 @@ The addressed request
 ROMs, ELF, decoder, and raw comparisons are preserved in
 `Accu64Validation/runs/450ed5fb613a8f73d0ce09c373c22c5021a8226cdc499074d4228ac8d98433bb/`.
 
+### MI and VI posted writes
+
+The forward and reverse #2468 scopes completed 984 visits each
+on independent NTSC SummerCart64 boots. Each has 768 matched
+read-only or Cause controls and 192 equal-composition order
+contrasts. All 984 reciprocal visits have intersecting refresh-age
+brackets and agree on the issue and return clocks and sampled IP2.
+The warm store run begins at `0x801a6264`, with issue stamps at
+`0x801a62a4` and the ordered LW at `0x801a62c0`.
+
+The table reports MI-first minus VI-first in CPU clocks. Both
+alternating orders use the same counts at each length. A negative
+issue delta means MI-first reaches the issue stamps earlier.
+
+| Stores and order | Read target | Issue | Ordered read | Through read |
+| --- | --- | ---: | ---: | ---: |
+| 8, blocked | MASK | −23…−22 | +22…+23 | 0 |
+| 8, blocked | WIDTH | −23…−22 | +19…+20 | −3 |
+| 8, alternating | MASK | −8…−7 | +7…+8 | 0 |
+| 8, alternating | WIDTH | −8…−7 | +4…+5 | −3 |
+| 16, blocked | MASK | −38…−37 | +37…+38 | 0 |
+| 16, blocked | WIDTH | −38…−37 | +34…+35 | −3 |
+
+All four-store groups have zero issue excess, and all five-store
+groups add one or two clocks over a matched read-only control.
+The MASK endpoint preserves the total across the blocked and
+alternating permutations, while WIDTH returns three CPU clocks
+earlier for the 8- and 16-store permutations that end in VI.
+The fixed fifth-store knee and the shift between the two windows
+support shared admission with a target-sensitive ordered return.
+Neither interval measures the internal point at which a store
+leaves the queue.
+
+The independent Cause sample uses an already pending SP source.
+All shams leave IP2 clear. With a real final mask enable, the
+following observations are stable across the reciprocal visits.
+
+| Stores leading to the final MI mask enable | Original slot | +4 clocks | +10 clocks | +20 clocks |
+| --- | --- | --- | --- | --- |
+| Lone enable | Clear | Set at phases 0, 2, 3, 5 | Set | Set |
+| VVVVMMMM | Clear | Clear | Clear | Set |
+| MMMVVVVM | Clear | Clear | Clear | Clear |
+| VMVMVMVM | Clear | Clear | Clear | Clear |
+
+Each row uses one sampled Cause read. The mask and settled IP2
+guards pass, and the original pending state and mask are restored.
+The late difference is visible before any ordered MMIO read.
+The samples bracket delivery delay and leave the service order of
+individual preceding VI words unresolved.
+
+The original six-phase MPT1 holdout passes all 816 visits. Its
+issue and read clocks agree with the original archive on every
+corresponding row. The 352-visit Default passes cold, in the
+`2468 2462 2460 2458` reordered control, and in a warm USB
+dispatch measured at 142.646 ms. It includes the 8-store
+permutations and the independent lone and blocked Cause witnesses.
+
+The handoff-pinned ares and Mupen builds both complete 984 visits
+with intact per-visit state and guard checks. Both report eight
+earlier lone-enable IP2 samples across the original and +4 cuts
+and miss the guest result. At eight stores the block-order
+through-MASK intervals are 33–35 clocks above the NOP control
+across the ares orders and 33–36 across the Mupen orders. The
+console measures 37–39 in both orders. The native packets pin
+the executables independently of the physical scope.
+
+| Cold scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| MI/VI forward | `efce1479441d80f48987b20db1efdacaf43eb105aecacba09b32efb32b6c7013` | `d8acca32e728035c9728cb3e2adf2dc161e61a8b67783a91a44a1ed4723cbab2` |
+| MI/VI reverse | `6ef8b86df902e6c9ce11a1f844711c1b14ead6f8a70fe2347e35d4980ac1b6cd` | `c9aa78ddb542cfc023694e9a6dd9c1dc99e6a72a41a1765b7ec497edf8f97685` |
+| Original MPT1 | `335b0afb58cd9adf517306800c1cc0b64f3f55982793ebce7944235fc13a4250` | `459a895dede98c3ead8af26cee0ec2ede57dbe3216e3de38abbe11e5460acdcf` |
+| Default | `d7076eae3b69804dd95d732d34c9c14a1d1782b2d5bd5928da55f9d93b1122d8` | `4533b373e157bf072f3fddc81bf1e25baffab01b0a1108b5cebde34c106bbe7e` |
+
+The addressed request SHA-256 is
+`f4af674c9cb73f939087e95d242b12861c996c4acb0bb82efd9522b3cfec8d37`.
+Evidence is indexed at
+`Accu64Validation/runs/ceda0ee57d4a50ec5fd36417ee9ed54362297c42c06cbb190ef9959b812a6419/`.
+[Fixture and decoder](../cpu.md#mi-and-vi-posted-writes-in-the-same-window)
+
 ## VWT1 VI posted write train across one cached load
 
 [VWT1 (#2462)](../cpu.md#vi-posted-write-train-across-one-cached-load)
