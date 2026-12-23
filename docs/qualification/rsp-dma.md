@@ -1644,6 +1644,48 @@ and raw captures are archived under
 `Accu64Validation/runs/d9646a3299fd1c82b06914955d8dd22e365297d124e960724d3f0acca8400471/`
 and `Accu64Validation/runs/bb5c1727fb23295183a673faae458e0ec3fdd819e7d4710f32102c3822aed77a/`.
 
+### First-checkpoint wrapping register prefixes
+
+The [WRP1 scope](../rsp.md#first-checkpoint-register-prefixes)
+passed all 324 visits on each of two independent NTSC SummerCart64
+ROM-direct boots with an Expansion Pak. The selected ROM is
+`a249ec7584875f773a1d95715580f1cc426f2bc60c2eaa61f1596a7fdcfc8eab`.
+The raw packets are
+`be29d9dbb1ff29108e82f4da484c9787fd23af25552e408bf70788e321d44a90`
+and
+`d7e967acf9e92be897a8ddc233df5820d25920cacd32d1b5159ec019ad2a8284`.
+The ordinary #1037 matrix passed before and after a warm prefix
+sweep. That sweep also passed.
+
+The CPU word load is at `0x800900f0`, the checkpoint call at
+`0x80090110`, and the original register observer starts at
+`0x8008f41c` on both intake and qualification ROMs. A return cut
+stamps before the result store. The original full arm includes those
+stores. Clearing trace slots through the cached alias shortened the
+scout's full intervals. The qualified path clears through the uncached
+alias, and the full arm again includes the cost of allocating its
+result lines. The mode's separate shift and residency controls retain
+halfline 194 at the first checkpoint.
+
+| SP source | Initial CPU access | Full train, Count | CPU words at first checkpoint | Shift in first SP cursor |
+| --- | --- | ---: | ---: | ---: |
+| `24F0E8` | Uncached | 344–345 | 108 | |
+| `24F0E8` | Uncached, +96 Count | 334–335 | 111 | +640 bytes |
+| `24F0E8` | Resident | 350–401 | 662–664 | |
+| `3C0000` | Uncached | 452 | 129 | |
+| `3C0000` | Uncached, +96 Count | 452 | 132 | +384 bytes |
+| `3C0000` | Resident | 450–451 | 664 | |
+
+On the same prefix ROM, ares `2b599791` takes 1,656–2,114 Count to
+finish the register train from `3C0000`. In the unshifted uncached
+arm the first large matched prefix difference is at SP_STATUS,
+417–445 Count. The shifted and resident arms show their first
+large difference at VI_CURRENT, before the first SP register read.
+The resident VI prefix difference is 248–249 Count. Each return
+stamp precedes its result store. These paired measurements place
+some of the delay on a path shared with VI. The cause of the
+archived 1,773–1,814 Count `24F0E8` Default delay remains unresolved.
+
 ## Sustained wrapping DMEM DMA under CPU and VI load
 
 ROM `04eb4b5ad40e3db181d4ad75120286a98b5babba64365fe94247231c7d7596eb`

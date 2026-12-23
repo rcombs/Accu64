@@ -2852,6 +2852,40 @@ on Expansion Pak runs.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rsp-dma.md#matched-wrapping-dmem-rows-and-source)
 
+#### First-checkpoint register prefixes
+
+`RUN 1037 00000001` runs the NTSC 64-row fixture on both SP sources
+with the CPU words at `335840`. It uses the original +4,096 Count gate,
+the same uncached loop at +4,192 Count, and the resident loop at +4,096
+Count. H remains closed and the RDP list is drained before release at
+halfline 192. Each combination runs in reciprocal order.
+
+Separate visits stamp each register's issue and return cuts. The
+return cut stamps after the load and before the sampled word's store,
+so the store's cache miss cannot extend that bracket. A separate visit
+runs the complete original train. Each cut installs a jump at its
+named instruction boundary and stamps Count in the jump's delay slot.
+The preceding loads and stores keep their original PCs and spacing.
+The other checkpoints and the terminal read replay the displaced
+instructions and complete the train. The live trace is cleared through
+its uncached alias to preserve cold trace-slot state. The cut code is
+outside the RDP buffers and the capture is outside both SP source ranges.
+
+WRP1 retains the launch bracket, both early checkpoints, sampled
+register values, CPU load counts and terminal witnesses. Its guest
+grade includes the original phase and payload guards, live DMA cursor
+checks, and two full-train controls. The shift must advance the first
+sampled cursor by at least 128 bytes at the same halfline, and the
+resident loop must complete at least twice as many CPU loads as either
+uncached loop. Comparing separately launched prefixes also requires
+checking their opening apertures and cursor placement. The difference
+between two prefix widths includes variation between those launches.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrp1.z64 1037 1
+python3 -B tools/check_sp_wrapping_prefix.py --check --json mailbox.bin
+```
+
 ## Scalar ADDIU to branch issue timing
 
 Test 1025 times a fixed 2,048-iteration RSP body with BEQ and BNE,
