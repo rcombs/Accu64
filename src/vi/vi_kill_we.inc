@@ -9,6 +9,8 @@ enum {
     VKW_ARMS = 4, VKW_CLASSES = 4, VKW_VISITS = 2, VKW_LEGACY_ROWS = VKW_ARMS * VKW_CLASSES * VKW_VISITS,
     VKW_MODE_PROFILE = 2, VKW_MODE_REVERSE = 3,
     VKW_SWEEP_H140 = 4, VKW_SWEEP_H108 = 5, VKW_SWEEP_RGBA16 = 6, VKW_SWEEP_THRESHOLD = 7,
+    VKW_PAGE_CALIBRATION = 0x30, VKW_PAGE_BOUNDARY = 0x31, VKW_PAGE_REVERSE = 0x32,
+    VKW_PAGE_SHORT = 0x33, VKW_PAGE_SHORT_REVERSE = 0x34,
     VKW_FIRST_AGE = 3300, VKW_H_SHIFT = 32, VKW_AGE_SHIFT = 123,
     VKW_HEAD_32 = 2780, VKW_HEAD_16 = 2957,
     VKW_DIAGNOSTIC_ADDR = 24, VKW_BANK = 1 << 16, VKW_REFRESH = 1 << 17,
@@ -327,6 +329,8 @@ static void vkw_mode_arm(unsigned index, unsigned parameter, struct vkw_row *row
     }
 }
 
+#include "vi_page_footprint.inc"
+
 static void kill_write_enable(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
@@ -336,6 +340,10 @@ static void kill_write_enable(struct accu_result *result)
     }
     if (parameter == VKW_SWEEP_THRESHOLD && get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_RUNTIME_CONFIG);
+        return;
+    }
+    if (parameter >= VKW_PAGE_CALIBRATION && parameter <= VKW_PAGE_SHORT_REVERSE) {
+        vpf_run(result, parameter);
         return;
     }
     struct vkw_packet *const p = VKW;
@@ -410,6 +418,9 @@ static const struct accu_parameter_range vkw_ranges[] = {
     {VKW_SWEEP_H108, VKW_SWEEP_H108, 1, "RGBA32 TEST_MODE aperture sweep at H=108"},
     {VKW_SWEEP_RGBA16, VKW_SWEEP_RGBA16, 1, "RGBA16 TEST_MODE aperture sweep"},
     {VKW_SWEEP_THRESHOLD, VKW_SWEEP_THRESHOLD, 1, "RGBA16 TEST_MODE at H=127 and H=128"},
+    {VKW_PAGE_CALIBRATION, VKW_PAGE_CALIBRATION, 1, "RGBA16 page witness calibration"},
+    {VKW_PAGE_BOUNDARY, VKW_PAGE_REVERSE, 1, "RGBA16 page boundary witness and reverse order"},
+    {VKW_PAGE_SHORT, VKW_PAGE_SHORT_REVERSE, 1, "RGBA16 resample and AA page witnesses in reciprocal orders"},
 };
 static const struct accu_parameters vkw_parameters = {
     .ranges = vkw_ranges, .range_count = sizeof vkw_ranges / sizeof *vkw_ranges,

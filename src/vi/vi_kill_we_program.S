@@ -93,3 +93,125 @@ vkw_clock_image:
     jr      $ra
      move   $v0,$zero
     .space VKW_CODE_BYTES-(.-vkw_clock_image)
+
+/* Single primary read. Load the plan and warm the code before arming
+ * CURRENT. From the primer through the closing Count triplet, all
+ * clocks and values stay in registers. */
+.balign 32
+.globl vpf_clock_image
+vpf_clock_image:
+    addiu   $t0,$a0,VPF_CODE_BYTES
+1:
+    cache   0x14,0($a0)
+    addiu   $a0,$a0,32
+    bne     $a0,$t0,1b
+     nop
+    lw      $a2,0($a1)
+    lw      $a3,4($a1)
+    lw      $v1,8($a1)
+    lw      $a0,12($a1)
+    sync
+    lui     $t0,0xa440
+    lui     $t1,0x001c
+    mfc0    $t2,$9
+    ori     $t8,$zero,158
+2:
+    mfc0    $t3,$9
+    lw      $t4,16($t0)
+    subu    $t5,$t3,$t2
+    sltu    $t5,$t5,$t1
+    beqz    $t5,.Lvpf_failed
+     andi   $t4,$t4,0x3fe
+    bne     $t4,$t8,2b
+     nop
+3:
+    move    $t9,$t3
+    mfc0    $t3,$9
+    lw      $t4,16($t0)
+    mfc0    $t7,$9
+    subu    $t5,$t7,$t2
+    sltu    $t5,$t5,$t1
+    beqz    $t5,.Lvpf_failed
+     andi   $t4,$t4,0x3fe
+    beq     $t4,$t8,3b
+     nop
+    addiu   $t4,$t4,-160
+    bnez    $t4,.Lvpf_failed
+     move   $t8,$t7
+
+    /* Sample refresh state before the primer. The primary read cannot
+     * be displaced by RI MMIO or by publishing an earlier sample. */
+.Lvpf_ri:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t8
+    sltiu   $t1,$t1,2352
+    bnez    $t1,.Lvpf_ri
+     lui    $t2,0xa470
+    lw      $v0,16($t2)
+    mfc0    $t6,$9
+    sw      $t0,72($a1)
+    sw      $t6,76($a1)
+.Lvpf_prime:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t8
+    sltu    $t1,$t1,$v1
+    bnez    $t1,.Lvpf_prime
+     nop
+    mfc0    $v1,$9
+    lw      $a2,0($a2)
+    or      $a2,$a2,$zero
+    mfc0    $t7,$9
+.Lvpf_probe:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t8
+    sltu    $t1,$t1,$a0
+    bnez    $t1,.Lvpf_probe
+     nop
+
+    /* Match the 3/5 and 3/3 stamp spacings in count_phase.h. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+    lw      $a3,0($a3)
+    or      $a3,$a3,$zero
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t5,$9
+
+    sw      $t9,16($a1)
+    sw      $t8,20($a1)
+    sw      $v1,24($a1)
+    sw      $t7,28($a1)
+    sw      $a2,32($a1)
+    sw      $t0,36($a1)
+    sw      $t1,40($a1)
+    sw      $t2,44($a1)
+    sw      $t3,48($a1)
+    sw      $t4,52($a1)
+    sw      $t5,56($a1)
+    sw      $a3,60($a1)
+    sw      $v0,64($a1)
+.Lvpf_blank:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t8
+    sltiu   $t1,$t1,8192
+    bnez    $t1,.Lvpf_blank
+     lui    $t2,0xa440
+    lw      $t3,16($t2)
+    sw      $t3,68($a1)
+    jr      $ra
+     ori    $v0,$zero,1
+.Lvpf_failed:
+    jr      $ra
+     move   $v0,$zero
+    .space VPF_CODE_BYTES-(.-vpf_clock_image)
