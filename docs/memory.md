@@ -4517,6 +4517,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvt1-terminal-gap.z64 2455 0
 python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
 ```
 
+### Posted stores inside a dirty replacement train
+
+**#2843 DPT1** uses the DSV1 setup and the same eight cached stores per
+iteration. The first store to each 16-byte line replaces a dirty victim
+8192 bytes away. After 128 of 256 allocations, a fixed slot issues three
+uncached word stores to the primed sink at `0x601dc0`. The sham executes
+three NOPs at the same PCs. The full profile crosses both with a
+384-Count register-only dwell before the next allocation. This separates
+store issue from the first successor allocation and lets pending stores
+drain without any additional memory requests.
+[VR4300 User’s Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§§12.5.3–12.5.4](https://hack64.net/docs/VR43XX.pdf#page=304) ·
+[SYNC, p. 524](https://hack64.net/docs/VR43XX.pdf#page=524).
+
+With demand and victim at `0x406000` and `0x404000`, the split falls
+on their next 2 KiB address boundary. Moving both starts by 32 lines
+puts the split in the page interior and moves the boundaries to
+allocations 96 and 224, indexed from zero. H_START stays zero and normal
+RI refresh remains enabled. Both vertical modes use the same scanout
+origin. The test checks cache tags before and after the train and
+verifies victim writebacks, the flushed target, the sink and the
+surrounding guard words.
+
+Default crosses both placements with V passing and empty at the early
+gate. Select `RUN 2843 00000001` for both Count gates, both orders, and
+the dwell crossover. Export either profile with `RAW 2843`. Count
+stamps stay in registers until both halves are complete. The packet
+includes CURRENT brackets, RI bank observations before launch and the
+next CURRENT edge after the train. The independent full-profile VI
+survey supplies the period for projecting intervening scanline edges.
+The ROM scores each admitted pair's posted issue, first successor and
+second-half contrasts, along with the absolute train timings.
+[Original-console qualification](qualification/memory.md#dpt1-posted-words-inside-the-dirty-train).
+
+```sh
+python3 tools/check_dirty_posted_train.py raw.bin --check --json
+```
+
+### Short posted tail and hit spacing
+
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
 gate. Three NOPs, three uncached SW or three prewarmed cached SW
 occupy the same slots before the fixed branch and two further dirty
