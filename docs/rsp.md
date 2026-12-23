@@ -2709,6 +2709,17 @@ Two CPU clocks correspond to one Count tick. The loop spans
 retain Count quantization and exclude the MMIO observations
 between trains.
 
+At +49,152 Count in each reciprocal blank-VI visit, the ROM
+checks that adding the first extra clock costs the CPU 15–32
+loads and advances the SP cursor by 768–3,904 bytes. The
+cursor check uses the entire signed difference of the two
+read brackets. Gaps 1–6 each complete 1,138–1,158 loads
+between the first and fourth cuts, excluding the initial
+CPU train. At the fourth cut, each later gap stays within
+eight loads and 1,536 cursor bytes of gap 1. These contrasts
+require the same VI halfline and overlapping release-relative
+Count brackets.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 mds1.z64 1035 2
 python3 -B tools/check_max_dmem_vi.py --check mds1.bin

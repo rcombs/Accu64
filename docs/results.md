@@ -2151,6 +2151,13 @@ each paired with the SP parked. The decoder includes each train's
 Count interval, cumulative loads and checksum, both cursor reads,
 and the live-minus-parked load contrast at the two scored cuts.
 The first and fourth cuts target +4,096 and +49,152 Count.
+The decoder's `blank_late` entries compare gap 1 with gap 0 and
+gaps 2–6 with gap 1 in each visit. Each reports the load difference,
+the signed cursor difference bracket and the matching Count interval.
+`between_loads` gives the number of loads between the first and
+fourth cuts for the selected gap.
+Bits 15 and 16 flag the ROM's blank-VI load and cursor contrast
+failures, respectively.
 
 ID 1036 emits `MAXBANK` with decimal ID, both hexadecimal CPU
 source addresses and decimal trial count. `MAXBANKROW` gives
