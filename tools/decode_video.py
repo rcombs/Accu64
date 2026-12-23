@@ -75,6 +75,8 @@ def result_counts(rows):
     counts = dict.fromkeys(codec.SUMMARY_KINDS, 0)
     for row in rows:
         kind = row["kind"]
+        if row.get("expected_exception"):
+            counts["expected_fault"] += 1
         if row.get("exact") == "match":
             counts["match"] += 1
         if kind == "timing":

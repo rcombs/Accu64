@@ -37,6 +37,8 @@ def decode(data):
         raise ValueError("first failure has equal actual and expected values")
     if mailbox is not None:
         kind, value, lower, upper = mailbox["result"]
+        if kind == 9:  # Exact match with an internally handled synchronous exception.
+            kind = 1
         if (mailbox["id"], mailbox["parameter"], kind, value, lower, upper) != (
                 test_id, 0, 2 if log["failures"] else 1, log["failures"], 0, 0):
             raise ValueError("ROM result differs from semantic diagnostics")

@@ -36,10 +36,13 @@ SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BU
                  3: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
                  4: SUMMARY_HEADER.size + IDENTITY.size + 4,
                  5: SUMMARY_HEADER.size + IDENTITY.size + IDENTITY_WORD.size + 4,
-                 6: SUMMARY_HEADER.size + IDENTITY.size + 2 * IDENTITY_WORD.size + 4}
+                 6: SUMMARY_HEADER.size + IDENTITY.size + 2 * IDENTITY_WORD.size + 4,
+                 7: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
+                 8: SUMMARY_HEADER.size + IDENTITY.size + 2 * IDENTITY_WORD.size + 4}
 RAM_HEADER = struct.Struct(">4sIII")
 RECORD = struct.Struct(">HBIII")
-KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match")
+KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match",
+         "match_expected", "timing_match_expected")
 SUMMARY_KINDS = ("match", "different", "timing_in", "timing_out", "observed", "skipped",
                  "expected_fault", "fault", "pending")
 TEST_POLICY_PATH = Path(__file__).resolve().parent / "data/test_policy.json"
@@ -178,11 +181,13 @@ def _decode_summary(packet):
         raise ValueError("Accu64 summary checksum mismatch")
     overlap = sum(counts) - total
     max_overlap = min(counts[0], counts[2] + counts[3])
-    if (version < 3 and overlap != 0) or not 0 <= overlap <= max_overlap:
+    if version >= 7:
+        max_overlap += min(counts[0], counts[6])
+    if any(count > total for count in counts) or (version < 3 and overlap != 0) or not 0 <= overlap <= max_overlap:
         raise ValueError("Accu64 summary counts do not sum to total or valid mixed assessments")
     summary = {"type": "summary", "generation": generation, "total": total,
                "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
-    if version >= 4:
+    if version in (4, 5, 6, 8):
         summary["identity"] = _decode_identity(packet[SUMMARY_HEADER.size:end])
         summary["build"] = summary["identity"]["build"]
     elif version >= 2:
@@ -212,9 +217,13 @@ def _decode_detail(packet):
             raise ValueError("Invalid or duplicate test record")
         ids.add(test_id)
         row = {"id": test_id, "kind": KINDS[kind], "value": value}
-        if kind in (3, 8):
+        if kind in (9, 10):
+            row["expected_exception"] = True
+        if kind == 9:
+            row["kind"] = "match"
+        if kind in (3, 8, 10):
             row["kind"] = "timing"
-            if kind == 8:
+            if kind in (8, 10):
                 row["exact"] = "match"
             value, lower, upper = map(signed, (value, lower, upper))
             if lower > upper:
@@ -224,7 +233,7 @@ def _decode_detail(packet):
                        from_center=value - (lower + (upper - lower) // 2), outside=outside)
         elif kind in (6, 7):
             row.update(cause=value, epc=lower, bad_vaddr=upper)
-        elif kind in (1, 2):
+        elif kind in (1, 2, 9):
             row.update(expected=lower)
         elif kind == 4 and (lower or upper or test_id in SIGNED_OBSERVATIONS):
             if test_id in SIGNED_OBSERVATIONS:

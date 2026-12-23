@@ -127,7 +127,15 @@ class PackedGridTests(unittest.TestCase):
         header = data[:4] + b"\x02" + data[5:decode.SUMMARY_HEADER.size]
         payload = header + b"Git 1234567".ljust(decode.SUMMARY_BUILD_BYTES, b"\0")
         versioned = (payload + struct.pack(">I", zlib.crc32(payload))).ljust(decode.PAGE_BYTES, b"\0")
-        for packet_data in (data, versioned):
+        packets = [data, versioned]
+        for version in (7, 8):
+            payload = bytearray(data[:decode.SUMMARY_HEADER.size])
+            payload[4] = version
+            payload.extend(b"Git 1234567".ljust(decode.SUMMARY_BUILD_BYTES, b"\0"))
+            payload.extend(b"\0" * (decode.SUMMARY_SIZES[version] - 4 - len(payload)))
+            payload += struct.pack(">I", zlib.crc32(payload))
+            packets.append(payload.ljust(decode.PAGE_BYTES, b"\0"))
+        for packet_data in packets:
             for hue in (True, False):
                 _, frame = self.draw([packet_data], hue)
                 self.assertEqual(self.decode(frame), [decode.decode(packet_data)])

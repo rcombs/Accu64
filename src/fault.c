@@ -167,6 +167,10 @@ void accu_run_guarded(struct accu_row *row)
             accu_exact(active, ACCU_ENTRY_REFRESH_FAILURE | error, 0);
     }
     armed = false;
+    /* Cleanup may grade a caught exception into an exact result (for example,
+     * a watchpoint's EPC and access witnesses). Retain the observed event. */
+    if (active->kind == ACCU_EXPECTED_FAULT)
+        accu_record_handled_exception();
     entry_timing = 0;
     accu_services_cleanup(active);
     if (cleanup)
@@ -176,6 +180,7 @@ void accu_run_guarded(struct accu_row *row)
     if (after_cleanup)
         after_cleanup(active);
     accu_timing_finish(active);
+    accu_handled_exception_finish(active);
     if (active->kind == ACCU_PENDING)
         accu_skip(active, 0);
     active = NULL;

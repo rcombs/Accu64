@@ -1352,7 +1352,7 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_numeric_field(screen, style, 89, "Measured upper", "%" PRId64, r->upper);
     } else {
         draw_numeric_field(screen, style, 73, "Value", "%08" PRIx64, r->value);
-        if (r->kind == ACCU_EQUAL || r->kind == ACCU_DIFFERENT)
+        if (r->kind == ACCU_EQUAL || r->kind == ACCU_MATCH_EXPECTED || r->kind == ACCU_DIFFERENT)
             draw_numeric_field(screen, style, 89, "Expected", "%08" PRIx64, r->lower);
     }
 }
@@ -1600,7 +1600,8 @@ static void render(surface_t *screen)
             if (accu_has_timing(r))
                 snprintf(status, sizeof status, "%+" PRId64, accu_offset(r));
             else
-                snprintf(status, sizeof status, "%s", accu_kind_name(r->kind));
+                snprintf(status, sizeof status, "%s", r->kind == ACCU_MATCH_EXPECTED ?
+                         "MATCH+EXC" : accu_kind_name(r->kind));
             snprintf(text, sizeof text, "%10.10s", status);
             draw_text(screen, &style, 218, y, result_color(&style, r), text);
         }

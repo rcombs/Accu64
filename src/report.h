@@ -17,6 +17,7 @@
 #define ACCU_SUMMARY_V4_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_V1_BYTES)
 #define ACCU_SUMMARY_V5_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_V2_BYTES)
 #define ACCU_SUMMARY_V6_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_BYTES)
+#define ACCU_SUMMARY_V8_BYTES ACCU_SUMMARY_V6_BYTES
 #define ACCU_TRACE_CHUNK (ACCU_PACKET_MAX - 28)
 
 struct accu_row {
@@ -57,6 +58,7 @@ struct accu_summary {
 
 void accu_timing_reset(void);
 void accu_timing_finish(struct accu_result *);
+void accu_handled_exception_finish(struct accu_result *);
 
 struct accu_summary accu_summarize(const struct accu_row *rows, size_t count);
 size_t accu_summary_packet(uint8_t *out, const struct accu_summary *, uint32_t generation,

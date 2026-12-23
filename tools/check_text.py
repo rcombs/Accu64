@@ -10,7 +10,7 @@ import re
 
 BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
-ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING_MATCH|TIMING) (.+)")
+ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING_MATCH|TIMING|MATCH_EXPECTED|TIMING_MATCH_EXPECTED) (.+)")
 ON_DEMAND_IDS = frozenset({37, 38, 39, 233, 559, 1050, 1360, 1361, 1362}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 586)) | frozenset(range(1340, 1347))
 ON_DEMAND_IDS |= frozenset({417, 1524, 1528, 1530, 1531}) | frozenset(range(412, 416)) | frozenset(range(824, 854))
 ROM_PROBE_IDS = range(1400, 1517)
@@ -43,20 +43,20 @@ def batches(text):
             id, kind, body = int(hit[1]), hit[2], hit[3]
             if not 1 <= id <= 65535 or id in active[2]:
                 raise ValueError(f"Invalid or duplicate test ID {id}")
-            fields = body.split(None, 5 if kind in ("TIMING", "TIMING_MATCH") else 3)
-            if len(fields) != (6 if kind in ("TIMING", "TIMING_MATCH") else 4):
+            fields = body.split(None, 5 if kind in ("TIMING", "TIMING_MATCH", "TIMING_MATCH_EXPECTED") else 3)
+            if len(fields) != (6 if kind in ("TIMING", "TIMING_MATCH", "TIMING_MATCH_EXPECTED") else 4):
                 raise ValueError(f"Test {id} has no complete result")
             try:
-                values = tuple(int(x, 10 if kind in ("TIMING", "TIMING_MATCH") else 16) for x in fields[:-1])
+                values = tuple(int(x, 10 if kind in ("TIMING", "TIMING_MATCH", "TIMING_MATCH_EXPECTED") else 16) for x in fields[:-1])
             except ValueError as exc:
                 raise ValueError(f"Test {id} has invalid result words") from exc
-            if kind in ("TIMING", "TIMING_MATCH"):
+            if kind in ("TIMING", "TIMING_MATCH", "TIMING_MATCH_EXPECTED"):
                 value, lo, hi, offset, outside = values
                 bound = value - lo if value < lo else value - hi if value > hi else 0
                 if lo > hi or offset != value - (lo + (hi-lo)//2) or outside != bound:
                     raise ValueError(f"Test {id} has inconsistent timing")
             elif (any(value < 0 or value >= 1 << 32 for value in values)
-                  or kind == "MATCH" and values[0] != values[1]
+                  or kind in ("MATCH", "MATCH_EXPECTED") and values[0] != values[1]
                   or kind == "DIFFERENT" and values[0] == values[1]):
                 raise ValueError(f"Test {id} has inconsistent result words")
             active[2][id] = (kind, values, fields[-1])
@@ -103,7 +103,7 @@ def issues(rows, allowed_boot=(), allow_fast=False, require_reset_vi=False):
         if (allow_fast and (id in FAST_SKIP_IDS or id in HISTORICAL_FAST_SKIP_IDS)
                 and kind == "SKIPPED" and values == (0x20000, 0, 0)):
             continue
-        if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind in ("TIMING", "TIMING_MATCH") and values[-1]:
+        if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind in ("TIMING", "TIMING_MATCH", "TIMING_MATCH_EXPECTED") and values[-1]:
             bad.append((id, kind, values, name))
     # Archived ROMs reported the cleanup witness separately as ID 2.
     boot_probe = len(rows) == 1 and 1350 <= next(iter(rows)) <= 1359
@@ -120,7 +120,8 @@ def issues(rows, allowed_boot=(), allow_fast=False, require_reset_vi=False):
 
 def outcome(row):
     kind, values, name = row
-    if kind in ("TIMING", "TIMING_MATCH"):
+    kind = {"MATCH_EXPECTED": "MATCH", "TIMING_MATCH_EXPECTED": "TIMING_MATCH"}.get(kind, kind)
+    if kind in ("TIMING", "TIMING_MATCH", "TIMING_MATCH_EXPECTED"):
         values = (*values[1:3], values[-1] == 0)
     elif kind == "OBSERVED":
         values = ()
@@ -139,7 +140,7 @@ def changed_outcomes(reference, candidate):
 
 def timing_observations(rows):
     for test_id, (kind, values, name) in rows.items():
-        if kind not in ("OBSERVED", "TIMING_MATCH"):
+        if kind not in ("OBSERVED", "TIMING_MATCH", "TIMING_MATCH_EXPECTED"):
             continue
         if kind == "OBSERVED" and 412 <= test_id <= 416:
             yield test_id, None, values[0], name

@@ -33,11 +33,28 @@ void accu_timing_check(struct accu_result *out, int32_t observed, int32_t min, i
 /* Suite-owned reporting state, never read or written by a measurement loop. */
 static struct accu_result collected_timing;
 static bool relative_timing;
+static bool handled_exception;
 
 void accu_timing_reset(void)
 {
     collected_timing = (struct accu_result){0};
     relative_timing = false;
+    handled_exception = false;
+}
+
+void accu_record_handled_exception(void)
+{
+    handled_exception = true;
+}
+
+void accu_handled_exception_finish(struct accu_result *result)
+{
+    if (!handled_exception)
+        return;
+    if (result->kind == ACCU_EQUAL)
+        result->kind = ACCU_MATCH_EXPECTED;
+    else if (result->kind == ACCU_TIMING_MATCH && !accu_outside(result))
+        result->kind = ACCU_TIMING_MATCH_EXPECTED;
 }
 
 void accu_timing_relative(void)
@@ -198,7 +215,8 @@ int64_t accu_outside(const struct accu_result *result)
 const char *accu_kind_name(uint32_t kind)
 {
     static const char *const names[] = {
-        "PENDING", "MATCH", "DIFFERENT", "TIMING", "OBSERVED", "SKIPPED", "FAULT", "EXPECTED", "TIMING_MATCH"
+        "PENDING", "MATCH", "DIFFERENT", "TIMING", "OBSERVED", "SKIPPED", "FAULT", "EXPECTED", "TIMING_MATCH",
+        "MATCH_EXPECTED", "TIMING_MATCH_EXPECTED"
     };
     return kind < sizeof names / sizeof *names ? names[kind] : "INVALID";
 }
@@ -298,8 +316,14 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         bool failed_skip = false;
         enum accu_summary_kind kind;
         switch (r->kind) {
+        case ACCU_MATCH_EXPECTED:
+            ++summary.counts[SUMMARY_EXPECTED];
+            /* fall through */
         case ACCU_EQUAL: kind = SUMMARY_MATCH; break;
         case ACCU_DIFFERENT: kind = SUMMARY_DIFFERENT; break;
+        case ACCU_TIMING_MATCH_EXPECTED:
+            ++summary.counts[SUMMARY_EXPECTED];
+            /* fall through */
         case ACCU_TIMING_MATCH:
             ++summary.counts[SUMMARY_MATCH];
             /* One row contributes to both component counts. */
@@ -373,7 +397,7 @@ static uint8_t *summary_header(uint8_t *out, const struct accu_summary *summary,
 size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uint32_t generation,
                            const char *build_label)
 {
-    uint8_t *p = summary_header(out, summary, generation, 3);
+    uint8_t *p = summary_header(out, summary, generation, 7);
     put_build_label(&p, build_label);
     put_u32(&p, accu_report_crc32(out, p - out));
     return p - out;
@@ -382,7 +406,7 @@ size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uin
 size_t accu_summary_identified(uint8_t *out, const struct accu_summary *summary,
                               uint32_t generation, const struct accu_export_identity *identity)
 {
-    uint8_t *p = summary_header(out, summary, generation, 6);
+    uint8_t *p = summary_header(out, summary, generation, 8);
     put_identity(&p, identity);
     put_u32(&p, accu_report_crc32(out, p - out));
     return p - out;

@@ -18,6 +18,8 @@ unsigned accu_grid_packet_size(const uint8_t packet[ACCU_PACKET_MAX])
         return packet[4] == 2 ? ACCU_IDENT_V2_PACKET_BYTES : ACCU_IDENT_PACKET_BYTES;
     }
     if (packet[1] == 'S') {
+        if (packet[4] == 8)
+            return ACCU_SUMMARY_V8_BYTES;
         if (packet[4] == 6)
             return ACCU_SUMMARY_V6_BYTES;
         if (packet[4] == 5)

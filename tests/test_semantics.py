@@ -39,6 +39,12 @@ class SemanticPackets(unittest.TestCase):
         words = [b"ASMB", 1, 0, 1600, 0, len(raw), zlib.crc32(raw), MAGIC,
                  1, 0, 0, 0, 0x260000, 0, 0, 0]
         self.assertEqual(decode(MAILBOX.pack(*words) + raw)["id"], 1600)
+        words[8] = 9
+        self.assertEqual(decode(MAILBOX.pack(*words) + raw)["id"], 1600)
+        words[9] = 1
+        with self.assertRaisesRegex(ValueError, "ROM result differs"):
+            decode(MAILBOX.pack(*words) + raw)
+        words[9] = 0
         words[8] = 2
         with self.assertRaisesRegex(ValueError, "ROM result differs"):
             decode(MAILBOX.pack(*words) + raw)

@@ -9,6 +9,7 @@ enum accu_kind {
     ACCU_PENDING, ACCU_EQUAL, ACCU_DIFFERENT, ACCU_TIMING,
     ACCU_OBSERVED, ACCU_SKIPPED, ACCU_FAULT, ACCU_EXPECTED_FAULT,
     ACCU_TIMING_MATCH, /* An exact pass plus an independent timing assessment. */
+    ACCU_MATCH_EXPECTED, ACCU_TIMING_MATCH_EXPECTED,
 };
 
 struct accu_result {
@@ -97,8 +98,15 @@ enum {
 
 static inline bool accu_has_timing(const struct accu_result *result)
 {
-    return result->kind == ACCU_TIMING || result->kind == ACCU_TIMING_MATCH;
+    return result->kind == ACCU_TIMING || result->kind == ACCU_TIMING_MATCH ||
+           result->kind == ACCU_TIMING_MATCH_EXPECTED;
 }
+
+/* Report a synchronous exception caught inside a test, after leaving its
+ * measurement path. The row must validate the exception and recovery. Only a
+ * passing exact (possibly also timing) result receives Expected credit. Calls
+ * within one invocation count once; the guard resets this state per row. */
+void accu_record_handled_exception(void);
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
  * samples and inclusive reference endpoints are signed 32-bit values.
