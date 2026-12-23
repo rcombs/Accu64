@@ -4762,3 +4762,42 @@ python3 -B tools/check_pi_posted_store.py --rows pas1.bin
 ```
 
 [Original-console qualification](qualification/memory.md#pas1-pi-command-admission-after-a-posted-ram-store)
+
+#### Register reads after posted RDRAM stores
+
+MAR1 extends #2460 with a fixed cached LW after a no-store sham or
+one, four, or five consecutive uncached SW instructions. The store
+train uses consecutive words starting at the PAS1 physical address
+`0x6265c0`. Its 0-, 1-, 3-, and 12-slot settings count the NOPs between
+the train close stamp and the early-cut timestamp pair. The packet
+records the actual opening and return. The delayed observer makes
+a separate read roughly 128 Count after the origin, with only
+register work at the early cut.
+
+A dependent uncached primer reads `0x6266c0` in the store page,
+`0x626dc0` in a different 2 KiB page in the same 1 MiB region, or
+`0x5266c0` in another region at matching low address bits. These are
+physical placement controls. The packet records the primer result,
+its Count bracket and the refresh edge. VI is stopped after an empty
+field and the measured interval contains no PI command or fence.
+
+MI_VERSION is the primary response witness. Separate visits read
+MI_MASK, idle PI_STATUS, or MI_INTR while PI's pending bit is held
+stable. The register sham retains the same dependent instruction and
+timestamps. The ROM checks both RAM buffers, the stable MI value,
+PI status, the store-to-load opening and the response bracket.
+Isolated register service and the actual posted-load phase are
+available in the decoder.
+
+The compact Default path retains the existing PAS1 checks and adds
+two reciprocal MAR1 phases. Parameter 1 preserves full PAS1, parameter
+4 selects its original compact path, and parameters 2 and 3 run MAR1
+in opposite visit orders. The CPU model follows [the write-buffer
+description in VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120).
+The physical captures supply the measured response bands.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mar1.z64 2460 2
+python3 -B tools/check_pi_posted_read.py mailbox.bin --check
+python3 -B tools/check_pi_posted_read.py raw.bin --json
+```
