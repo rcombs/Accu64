@@ -903,6 +903,102 @@ The host suite ran 283 tests with 15 optional skips.
 The ROMs, source patches, transcripts and phase comparisons are in
 `Accu64Validation/runs/7abbb762f0c9bb29b39c1b3b6d1157fd06c0b60f402d2283bdbda8ca33534fec/`.
 
+## HSYNC-guarded indexed writeback prefixes
+
+Two independent original NTSC boots used the final ROM
+`bb9ed91dfab508d0e4a1e7ef3a750fad09d452b34ec04a9b18914ab248425c0c`.
+The #32 holdouts each measured 5123 CPU clocks. #33 measured
+5267 clocks and passed its 17 explicit prefix checks. #34 measured
+6499 clocks and passed the full 129-prefix score. The exact
+dirty-loop intervals on both rows are 14 clocks for iterations
+1–4, 17 for iteration 5, and 21 until the clean tail. The first
+clean iteration takes 10 clocks.
+
+The #35 exact profile clocks 5515 cycles through iteration 263.
+At the first two page boundaries, the fourth operation into the
+new row pays the extra cost. Iteration 132 takes 32 clocks, and
+iteration 260 takes 31. Their preceding and following iterations
+take 21. The longer guarded calibration found the horizontal
+edge interacting with operations around iterations 347–351.
+The 512-dirty span then ranged from 10755 to 10761 CPU clocks.
+The exact profile ends before that interaction. In this earlier
+qualification the ordinary full-sweep #35 row still used Count bounds.
+
+The horizontal guard budgets 1/512 relative clock error plus its
+full BANK bracket and uses a new witness each sweep. Two additional
+cold ROMs moved the assumed period by one Count tick at fast H_SYNC,
+three at native H_SYNC, and four at the longest H_SYNC, in both
+directions. These changes inject approximately ±1000 ppm into the
+projection while the original hardware's clocks and H_SYNC registers
+are held at the ordinary settings. Each ROM passed the exact #33,
+#34, and #35 prefix scores, including all 129 prefixes of #34.
+
+The measured USB command-to-test-end time was 376–387 ms for #33,
+241–247 ms for #34, and about 2.09 s for the full #34 profile.
+These durations include the independently prepared prefixes.
+The ROMs, raw traces, generated prefix tables, and source diffs
+are in `Accu64Validation/runs/index-hsync-bb9ed91dfab5`.
+
+## HSYNC-window scoring for the full indexed writeback sweep
+
+Two cold original NTSC boots passed 27 invocations of the full #35
+score with ROM `ca3e54d930460fe3750d99ded1db5313931cc70f3d6a88558c8aad610f311e7a`.
+The 2,322 continuous sweeps included 666 with delayed closes. The
+nominal projected windows covered iterations 335–355 across those
+sweeps. The full witness span measured 10756–10762 CPU clocks.
+The #32–34 and #35 263-iteration prefix holdouts also passed.
+The full score took about 1.43 seconds from USB command to test end.
+
+Two further cold boots each passed 17 invocations (1,462 sweeps)
+with the assumed line period shifted by eight Count ticks, in
+opposite directions, while hardware H_SYNC stayed fixed. That
+injects approximately ±2028 ppm of error into the projection. The
+short-period ROM covered iterations 334–355 and the long-period
+ROM covered 335–356. These are the unions of eligible iterations
+across each capture. Each sweep uses its own projected bracket.
+
+### Matched launch-phase and row-turn controls
+
+The localization ROM kept H_SYNC and both LEAP halves at 4095,
+parked scanout, and paused automatic refresh after the rising
+RI.BANK bracket and settle time. Changing the assumed period moved
+the CPU launch relative to the same running VI line clock. At the
+production gate offset of 256 Count, the clearly delayed iteration
+moved six positions in either direction around the nominal case.
+
+| Launch period estimate | Delayed iteration | Clear stalls in complete witness windows |
+| --- | ---: | ---: |
+| 3936 Count | 352 | 9 of 60 |
+| 3944 Count | 346 | 9 of 60 |
+| 3952 Count | 340 | 9 of 47 |
+
+Across 608 visits in the localization captures, 137 had an unambiguously
+long interval. Each of those visits had one such interval. All 137 were
+at the iteration nearest the projected edge's upper timestamp or its
+predecessor. Matching the coarse launch settings still admitted both
+quick and delayed visits. The BANK read bracket and relative clock phase
+leave enough uncertainty that the calibrated indices are examples for
+this console. The scorer projects an eligible window for each sweep.
+
+Once the interval lengthens, later witnesses carry a cumulative delay.
+In 108 matched sweeps bracketing the third row turn, the observed
+before-to-after delays in CPU clocks were 0→0 (70), 2→1 (10), 3→3 (8),
+5→4 (8), and 6→6 (12). Reciprocal Count-half measurements located the
+one-clock recovery at iteration 388. The two recovering delays are both
+two clocks late modulo three, consistent with a phase-dependent service
+cost at the row turn. These timings locate the CPU stall and its recovery.
+They leave the internal line-synchronous event and RCP scheduling
+mechanism unresolved. Related long-walk tests also saw horizontal-period
+dependence with automatic refresh disabled. [Access-time controls](../access-state.md#what-affected-the-measurements)
+
+A deliberate two-Count error in the iteration 100 witness tripped the
+ROM timing verdict even though the closing span remained in range.
+
+The localization ROM and traces are in
+`Accu64Validation/runs/index-hsync-wave-9d29afe704a1`. The scored ROMs,
+packet receipts, row-turn traces, and verification scripts are in
+`Accu64Validation/runs/index-hsync-score-ca3e54d93046`.
+
 ## IWP1 indexed writeback startup and row turn
 
 [The #33 parameter 1 scope](../cpu.md#indexed-writeback-startup-and-the-2-kib-row-turn)

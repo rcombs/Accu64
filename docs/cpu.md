@@ -2455,17 +2455,83 @@ held DPC_STATUS at `0xa8` with stationary addresses while both
 CLOCK and PIPEBUSY advanced.
 [Standalone holdout timings](qualification/cache-writeback.md#standalone-activity-holdout)
 
-Each row checks four elapsed samples against its refresh-free reference.
-Adjacent Count reads in the existing padding slots resolve both endpoint
-halves. The clean loop in #32 takes exactly 5,123 CPU clocks. Dirty
-sweeps retain their calibrated Count bounds because their RDRAM
-writeback time can vary at the same launch phase.
+Adjacent Count reads resolve both endpoint halves. The clean loop in
+#32 takes exactly 5,123 CPU clocks. On NTSC, #33 and #34 cross an empty
+VI field and park scanout. A rising RI.BANK bracket supplies the
+horizontal phase reference before refresh is paused. The warmed guard
+projects the next line with the fast period for #33 and the native
+period for #34. It waits to launch well inside the line, primes the
+adjacent page with a dependent uncached read, and selects the same
+CPU/RCP opening phase. The scoring window allows 1/512 relative
+clock error, including period rounding, and the full BANK bracket.
+
+The guarded NTSC totals are 5,267 clocks in #33 and 6,499 in #34.
+In both rows, dirty iterations 1–4 take 14 clocks each, iteration 5
+takes 17, and the rest of the dirty prefix takes 21 per iteration.
+Clean iterations take 10 clocks each. The measured prefix includes a
+fixed three-clock opening interval. The ROM measures prefixes in
+separate fully prepared sweeps and compares each prefix to its exact
+cumulative score. It completes the remaining CACHE operations and
+verifies backing data even in a prefix visit.
+
+#33 checks all 16 dirty iterations and the first clean iteration
+in its normal run. #34 checks the first six and the 128→129 boundary.
+`RUN 34 00000100` checks all dirty prefix positions and the first
+clean iteration. Both rows also score all four full sweeps. The
+profile values are individual CPU-clock checks; the raw Count report
+remains available for comparison with older captures.
+
+#35's 512 dirty operations outlast one line even at H_SYNC 4095.
+The NTSC full score retains thirteen consecutive Count witnesses per
+sweep in registers, with no stores between the first and last CACHE.
+Overlapping sweeps cover all 511 internal boundaries. Each window
+runs on complementary Count halves with the same relative RCP
+phase. Each sweep has its own rising BANK bracket and exact CPU
+clock span from the closing Count pair.
+
+The variable cost follows the VI horizontal edge through the writeback
+train. Scanout is parked and automatic RDRAM refresh has already settled
+and been disabled. RI.BANK supplies a phase reference taken while refresh
+is still enabled. On the NTSC console, moving the launch relative to that
+reference moved the delayed CACHE iteration with it, even at the same
+CPU/RCP opening phase. A line-synchronous interruption in memory
+service could briefly back up the saturated writeback train. The Count
+witnesses locate the delay in CPU progress. The responsible internal RCP
+event remains unidentified.
+[Matched launch-phase controls](qualification/cache-writeback.md#matched-launch-phase-and-row-turn-controls)
+
+The scorer projects the next horizontal edge using the full BANK
+bracket and a 1/512 clock-error budget. It allows one saturated
+writeback interval on either side for service latency. The exact
+nominal timeline applies before that window. After the window the
+timeline carries the HSYNC delay. At the third page turn, iteration 388,
+a carried delay of two or five clocks drops by exactly one clock. This is
+consistent with the delayed stream reaching a different phase of the
+memory service cadence at the row turn. The observed recovery is part of
+the exact timing model. Intermediate witnesses are compared to the raw
+Count values implied by those exact CPU-clock expectations on each half.
+Only witnesses in the window
+can differ from that timeline. The full sweep takes 10756–10762 CPU
+clocks, including the one-clock closing offset of the witness loop.
+RI and VI are sampled before the guarded interval, and the whole
+writeback train remains continuous through the window.
+
+`RUN 35 00000100` checks selected prefixes through the first two
+page turns within a quiet line. The extra 11 and 10 clocks are due
+at iterations 132 and 260 respectively. An explicit prefix parameter
+of 256 plus the requested iteration selects one prefix on #33–35.
+In #35 the full 512-index selection runs the same phase-aware score
+as Default. Intermediate #35 prefixes from 264 to 511 remain
+observations. The fallback outside NTSC retains the original
+full-sweep Count timing checks.
+[VR4300 write buffering and indexed CACHE](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=120)
 
 USB retains all four counts and resolved clock spans, the data mismatch
 totals, both peripheral snapshots, and a signed twice-median offset in
 Count. The failure word uses bits 0–3 for the four data checks, bit 4 for
 peripheral state, bit 5 for DPC cursor movement and bit 6 for an invalid
-Count phase witness on the clean sweep.
+Count half witness, bit 7 for a failed CPU/RCP phase, and bit 8 for
+an insufficient horizontal timing margin.
 [Raw report format](results.md#text)
 [Snapshot placement qualification](qualification/cache-writeback.md#fixed-snapshot-placement-landing)
 

@@ -2227,7 +2227,21 @@ cached before, backing before, backing after, and refill after.
 `DCIDXPH` gives decimal ID, repeat index, Count half bits, and elapsed CPU
 clocks. Bit zero gives the opening half and bit one gives the closing half.
 A value of 4 marks an invalid phase observation and carries a zero clock
-span. The main result for #32 is in CPU clocks. `DCIDX` and `DCIDXROW`
+span. The main result for #32 and the NTSC guarded #33–35 rows is
+in CPU clocks. `DCIDXSTEP` records the ID, prefix length, cumulative
+CPU clocks and the difference from the preceding prefix, using zero
+for an unmeasured predecessor. `DCIDXGATE` records the ID, repeat
+index, prefix length, projected line period, rising BANK lower and
+upper stamps, CPU/RCP phase origin, and actual opening Count.
+On the full NTSC #35 sweep, `DCIDXWINDOW` gives ID, number of
+completed witness sweeps, the enclosing projected CPU-clock edge
+window, first and last eligible iteration, number of delayed sweeps,
+and maximum full-sweep excess in CPU clocks. `DCIDXWAVEBAD` gives
+the first failing iteration, lower and upper allowed Count, actual
+Count, first witnessed iteration, opening phase, full CPU clocks,
+and the thirteen Count marks relative to the opening.
+
+`DCIDX` and `DCIDXROW`
 retain Count units.
 
 Each `DCIDXDEV` gives decimal ID, repetition, and phase (0 before
