@@ -14,6 +14,11 @@ Both pictures show **2703** on an original NTSC console. Coordinates below
 are zero-based source pixels before horizontal magnification. The native
 video captures have non-square pixels.
 
+For other geometries, see the [VI line-buffer model](vi-line-buffer.md).
+It predicts the last source of each eight-byte group from the registers,
+coverage and prior contents, and gives examples where the same inputs
+produced several different outcomes.
+
 ## Run the regression tests
 
 On an NTSC console or emulator, select **2708**, **2709** or **2710**
