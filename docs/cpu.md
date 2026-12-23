@@ -1213,6 +1213,50 @@ python3 -B tools/check_rcp_mixed_posting.py cold-a/raw.bin cold-b/raw.bin
 
 [MI/VI console qualification](qualification/timing-state.md#mi-and-vi-posted-writes)
 
+#### MODE and MASK writes within MI
+
+**#2681 MMD1** reuses the MPT1 warmed store window and phase gate.
+The CPU executes homogeneous, grouped and alternating writes to
+`MI_MODE` and `MI_INTR_MASK`. MODE writes carry the current seven-bit
+length with all action bits clear. MASK writes have zero action bits.
+The fixture crosses an empty VI field, stops VI fetch, keeps DMA idle
+and leaves RI refresh programmed as before. It checks that MODE,
+pending interrupts and the interrupt mask retain their expected values.
+[N64 RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Each 4-, 5-, 8- and 16-store schedule has its own phase-matched
+read-only controls. The 5-store mixed schedules use three MASK and
+two MODE writes. The 8- and 16-store schedules use equal counts.
+The gap sweep inserts one through eight idle slots between the two
+four-store groups while keeping the last store PC fixed.
+VERSION, MASK and MODE each get a separate dependent read.
+The issue-only arm replaces that read with register operations.
+The reported CPU-clock total includes the six fixed issue-to-read
+stamp clocks. Comparisons use the same read endpoint and intersecting
+refresh-opening brackets.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§9.3](https://hack64.net/docs/VR43XX.pdf#page=254)
+
+A separate pair holds the SP interrupt latch pending with CPU service
+disabled. The last store either enables its MI mask or has zero action
+bits. One Cause read samples IP2 at a fixed offset from the normal
+read slot before any ordered MMIO read. The test scores the phase-specific
+delivery edge and verifies the final mask, Cause and pending latch
+before returning the saved interrupt state.
+[VR4300 User's Manual §6.3.6](https://hack64.net/docs/VR43XX.pdf#page=171)
+
+Default uses the 8-store schedules and selected Cause taps in three
+phase classes. Parameters 1 and 2 sweep all six phases in reciprocal
+orders, including the gap sweep and finer Cause taps.
+Use `RAW 2681` for the current packet or select a cold mailbox scope.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mmd1.z64 2681 1
+python3 -B tools/check_mi_mode_mask_drain.py forward/raw.bin reverse/raw.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#mmd1-mode-and-mask-ordering)
+
 ### Posted VI words before a demand I-cache refill
 
 **#2469 VIF1** pairs a warm and cold fall-through at `0x801a62a0`
