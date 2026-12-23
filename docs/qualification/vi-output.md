@@ -87,6 +87,24 @@ Git revision, so the equivalent console evidence can be reused under the
 runbook. Native captures, USB packets and machine-specific setup notes remain
 outside the repository; portable rescaled examples are included.
 
+## Rebased full suite and USB screenshots
+
+The integration ROM at `afe4e4b1901b90da616f5f21bd60085cce4f8bc4` on
+`6d14d926545c5c8361389c454f28ae58a1ad6cf9` had SHA-256
+`d91641479df54a6bd796a04359eaa64ea554f82ad8706aac18101f99e93c30d0`.
+Cold Default and same-boot warm ALL each returned 1,624 rows
+with 1,365 passes, 259 expected skips and zero failures. All eight
+VI source and state tests passed. The comparison by test ID against
+current main found no inherited regression.
+
+The 320×240 framebuffer captures came from the same boot over
+SummerCart64 USB. The summary and results pages 84–97
+matched warm generation 2. The timing detail for #24 matched
+generation 3. The published 640×480 PNGs use 2× nearest-neighbor
+scaling and preserve the decoded result packets. Rebuilding the
+screenshot commit with the tested display revision reproduced the
+capture ROM byte for byte.
+
 ## Optional visual review
 
 Select a capture parameter, wait for its READY marker, take a screenshot
