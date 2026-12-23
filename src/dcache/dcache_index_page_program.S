@@ -85,6 +85,7 @@ iwp_image:
     sw      $t7,IWP_PRE($v0)
     sync
 
+.Lwarm:
     /* The full copied path is resident. The same uncached load opens
        the starting row after the setup stores, then only registers,
        Count and the indexed writebacks are used until the suffix LW. */
@@ -240,4 +241,81 @@ iwl_patch:
     ori     $t1,$zero,IWL_LINES
     .word   (.Lcached_guards-iwp_image)/4
     .word   0x10000000 | ((.Lfinish-.Lcached_guards-4)/4)
+
+    .globl iwb_patch, iwb_prepare, iwb_prepare_end
+iwb_patch:
+    .word   (.Lfill_address-iwp_image)/4
+    .word   0x10000000 | ((IWB_PREP_CODE-IWP_CODE-(.Lfill_address-iwp_image)-4)/4)
+    .word   (.Lfill_count-iwp_image)/4
+    nop
+    .word   (.Lissue_count-iwp_image)/4
+    ori     $t1,$zero,IWB_LINES
+    .word   (.Linvalid_count-iwp_image)/4
+    ori     $t1,$zero,IWB_LINES
+
+    .balign 32
+iwb_prepare:
+    /* A descriptor carries the selected physical tag, old and staged
+       first words, and space for the raw TagLo witness. Zero address
+       leaves the previously invalidated index empty. */
+    addiu   $t0,$s0,-16
+    ori     $t1,$zero,IWB_LINES+2
+    dcache_index_loop $t0,$t1
+    lw      $t0,-16($s0)
+    lw      $t0,IWB_LINES*16($s0)
+    move    $t0,$s0
+    ori     $t1,$zero,IWB_LINES
+    move    $t7,$zero
+    li      $a0,0x0fffffc0
+1:  lw      $t2,0($s2)
+    beqz    $t2,3f
+     move   $t8,$zero
+    lw      $t3,4($s2)
+    lw      $t4,8($s2)
+    lw      $t5,0($t2)
+    xor     $t5,$t5,$t3
+    sltu    $t5,$zero,$t5
+    addu    $t7,$t7,$t5
+    beq     $t3,$t4,2f
+     lui    $t9,0x2000
+    sw      $t4,0($t2)
+2:  lw      $t5,0($t2)
+    xor     $t5,$t5,$t4
+    sltu    $t5,$zero,$t5
+    addu    $t7,$t7,$t5
+    or      $t9,$t9,$t2
+    lw      $t5,0($t9)
+    xor     $t5,$t5,$t3
+    sltu    $t5,$zero,$t5
+    addu    $t7,$t7,$t5
+    sll     $t8,$t2,3
+    srl     $t8,$t8,15
+    sll     $t8,$t8,8
+    ori     $t8,$t8,0xc0
+    and     $t8,$t8,$a0
+3:  cache   0x05,0($t0)
+    nop
+    nop
+    nop
+    mfc0    $t5,$28
+    sw      $t5,12($s2)
+    move    $t6,$a0
+    bnez    $t2,4f
+     nop
+    ori     $t6,$zero,0xc0
+4:  and     $t5,$t5,$t6
+    xor     $t5,$t5,$t8
+    sltu    $t5,$zero,$t5
+    addu    $t7,$t7,$t5
+    addiu   $s2,$s2,16
+    addiu   $t1,$t1,-1
+    bnez    $t1,1b
+     addiu  $t0,$t0,16
+    sw      $t7,IWP_PRE($v0)
+    sync
+    li      $t9,IWP_CODE
+    addiu   $t9,$t9,.Lwarm-iwp_image
+    jr      $t9
+     nop
+iwb_prepare_end:
     .set pop

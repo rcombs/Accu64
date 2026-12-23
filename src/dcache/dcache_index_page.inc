@@ -472,12 +472,15 @@ static void iwp_test(struct accu_result *result, unsigned scope)
         iwp_score(result, p);
 }
 
+#include "dcache_index_burst.inc"
+
 static const struct accu_parameter_range iwp_ranges[] = {
     {INDEX_PREFIX_BASE + 1, INDEX_PREFIX_BASE + DCACHE_INDICES, 1, "Clock an indexed writeback prefix"},
     {IWP_SCOPE, IWP_SCOPE, 1, "Matched 16-index prefixes and a halfway row turn"},
     {IWK_SCOPE, IWK_SCOPE, 1, "Indexed writeback startup and saturation"},
     {IWL_SCOPE, IWL_SCOPE, 1, "Full indexed writeback train"},
     {IWR_SCOPE, IWR_SCOPE, 1, "Full indexed writeback equal-population page turn"},
+    {IWB_SCOPE, IWB_SCOPE, 1, "Interrupted indexed writeback bursts"},
 };
 static const struct accu_parameters iwp_parameters = {
     .ranges = iwp_ranges, .range_count = sizeof iwp_ranges / sizeof *iwp_ranges,

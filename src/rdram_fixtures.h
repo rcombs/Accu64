@@ -665,6 +665,7 @@ enum {
     ACCU_dcache_index_wave_OFFSET = 0x1c6e0, ACCU_dcache_index_wave_BYTES = 0x78,
     ACCU_dcache_index_guard_OFFSET = 0x1c758, ACCU_dcache_index_guard_BYTES = 0x20,
     ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x88,
+    ACCU_dcache_index_burst_plan_OFFSET = 0x1d000, ACCU_dcache_index_burst_plan_BYTES = 0x140,
 };
 ACCU_SCRATCH_BEFORE(integer_backedge_code, cop1_cache_window);
 
