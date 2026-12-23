@@ -1686,6 +1686,56 @@ stamp precedes its result store. These paired measurements place
 some of the delay on a path shared with VI. The cause of the
 archived 1,773–1,814 Count `24F0E8` Default delay remains unresolved.
 
+### Hot SP register cadence under wrapping DMA
+
+Two reciprocal direct SummerCart64 cold boots passed all 80 visits
+each for #1037 parameters 2 and 3 on an original NTSC console with
+the Expansion Pak. Both CPU opening halves were fixed to the same
+DPC-relative release phase. The actual openings were +4096 and
++4097 Count. All 40 active/parked pairs per boot had common release
+and beam apertures with their MI controls, and all 80 corresponding
+visits overlapped across boots.
+
+| Prefix, reads | SP parked | Added by active SP at `24F0E8` | Added by active SP at `3C0000` | MI parked | Added to MI |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12–13 | 0–2 | 0–2 | 7–8 | 0 |
+| 4 | 49–50 | 0–6 | 1–6 | 28–29 | 0 |
+| 8 | 98–99 | 4–12 | 5–14 | 56–57 | 0 |
+| 12 | 146–147 | 12–21 | 14–23 | 83–84 | 0 |
+
+The added cost is measured per matched active/parked pair, in
+CP0 Count. SP columns pool the four address and length registers.
+Ares `2b599791` and Mupen `5c37f3e0` both complete all functional
+visits on the same ROMs and add only 0–2 Count to the 12-read SP
+train. Their parked SP spans are 134 and 158 Count, respectively.
+Both fail the guest timing grade. The signed per-port results keep
+the idle reply cost and the cost of live DMA separate.
+
+WRP1's cold trace slots retain their independent checks. The
+upper-source short cuts stayed observational after their VI,
+STATUS, DRAM and DPC prefixes moved by 14–17 Count in development
+even with the original PCs and overlapping opening brackets.
+The complete `3C0000` train stayed within one Count. The nominal
+complete trains and the reproducible `24F0E8` return prefixes
+are checked separately from the hot-register scope.
+
+A separate cold parameter 1 boot completed 324 visits. The warm
+sequence passed parameter 1 and both hot profiles, with a passing
+#1037 Default row before and after the three profiles. The warm ROM
+was `8f685790993973ffcd80d0e04f2b7ed106e209c3ee82d29695d736502806b80f`.
+
+| Cold scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Parameter 1 | `ce01a52eb228e83869c03af219124a3d3f661a4d711441e281571bf248c6c7fe` | `d668236492435f60b8ed665ca884040a8a98806c3b19f3e7b04f76af6e406eea` |
+| Parameter 2 | `80d1a7fae6dd881520f1d7242a179ed86dc751bb376d2f7f33e9e682255587f9` | `27ba836bf55f4d29ee94a18cd7c8f4bef9fb64d34f5a71c6fd823f0e94db5ca9` |
+| Parameter 3 | `ebc57932c57fdbd19d74bd4ca3f28d1eee3b787e064fa30b85d23a02ebf22e4d` | `2faf7f8b1bc9b18aec675812ec2d512a5baae9879df790bc9d82cded4fbb7bef` |
+
+The addressed request SHA-256 is
+`d9b21e68e7da5dd5b6e2a4035d8debe6d645888f541a0971a4be4114c3d95d9f`.
+The scoped ROMs, raw captures, and phase-matched signed comparisons
+are under
+`Accu64Validation/runs/80d1a7fae6dd881520f1d7242a179ed86dc751bb376d2f7f33e9e682255587f9/`.
+
 ## Sustained wrapping DMEM DMA under CPU and VI load
 
 ROM `04eb4b5ad40e3db181d4ad75120286a98b5babba64365fe94247231c7d7596eb`
