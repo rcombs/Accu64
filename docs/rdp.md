@@ -11907,3 +11907,9 @@ muxes and arithmetic against independent numeric references.
 
 [Rows 2800–2802](rdp-tlut-load.md) score all 4 KiB of TMEM after one-row
 palette loads, including untouched holes, bank splitting and address wrapping.
+
+## Palette upload layout and reinterpretation
+
+[Rows 2810–2812](rdp-palette-reinterpretation.md) grade exact RGB and alpha
+for replicated and distinct-lane palettes, tile-size reinterpretation and
+filtered lookup behavior.

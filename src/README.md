@@ -73,3 +73,7 @@ witness, filter-profile and capture-window behavior in `vi/vi_output_fixture.c`.
 
 The [LoadTLUT fixture](../docs/rdp-tlut-load.md) in `rdp/rdp_tlut_load.c`
 owns complete TMEM readback and numeric packing references.
+
+The [palette reinterpretation fixture](../docs/rdp-palette-reinterpretation.md)
+in `rdp/rdp_palette_reinterpretation.c` owns upload-layout and palette-lane
+filtering checks, with numeric inputs generated independently.
