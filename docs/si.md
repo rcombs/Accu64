@@ -1190,6 +1190,45 @@ python3 -B tools/check_si_idle_read.py capture.bin --check
 
 [Console qualification](qualification/si.md#settled-direct-pif-word-latency)
 
+### Direct PIF read recovery edge sweep
+
+**#559 SIR1** uses a direct predecessor read to establish the PIF
+return phase for each pair. Select parameter `20` to pause refresh
+within each bounded visit and `24` to keep it enabled under the
+same rising RI BANK bracket. The fixture crosses an empty VI field
+and parks scanout. It waits 8,192 quiet Count after SI_STATUS,
+then issues a warmed direct PIF RAM LW followed by a dependent OR.
+The target uses the same load and dependent-use PCs as SIL1.
+The interval between reads contains only register operations and
+Count observations.
+
+The final-word to final-word pair sweeps gaps of 486–533 Count
+around the predicted recovery crossover near 509. A settled
+control covers gaps of 8,192–8,239 Count. Two further sweeps use
+word 1 as the predecessor and read the first or final PIF word.
+Both visits cover every phase in the 48-Count service period,
+and the second visit reverses the complete schedule. Count triplets
+retain the absolute stamps and recover the half Count at both ends.
+The ROM checks the realized gap from the predecessor close to
+the target's last opening stamp and scores the PIF return cadence
+in CPU clocks. It anchors the run to the first predecessor close
+and grades each target against its own predecessor. The earliest
+allowed target return is the first 48-Count edge at or beyond both
+1,488 Count after the predecessor close and 979 Count after the
+target's last opening stamp. Extra periods remain in the trace.
+
+Each pair checks SI_STATUS, raw MI.SI, the contents of both addressed
+words, and the refresh mode. The 16-word PIF packet must match its
+initial snapshot. The scope performs reads without sending a Joybus
+command. The tested setup uses four neutral controller ports.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4, uncached accesses](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-recovery.z64 559 20
+python3 -B tools/check_si_read_recovery.py --check mailbox.bin
+```
+
 ### Idle SI register return in CPU clocks
 
 Compact #2529 compares KSEG1 reads of SI_STATUS, SI_DRAM_ADDR and
