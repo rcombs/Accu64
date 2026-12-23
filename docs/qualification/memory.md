@@ -5090,6 +5090,80 @@ orders. The host suite runs 181 checks with ten optional skips.
 The addressed handoff SHA-256 is
 `8ebef1fc003967cce06053338219c809e87cd5ff7d1460b9ef55cddf2c30974d`.
 
+## VAW1 RGBA16 AA word admission
+
+[#2475 parameter 3](../memory.md#rgba16-aa-word-admission) measures
+one uncached LW on each VI line-200 visit. The fixed RGBA16 scanout
+plane is at physical `0x640000` and the CPU reads at `0x680000`.
+The 56 programmed Count cuts run through AA0, AA1, AA2, and AA2
+with H closed. Consecutive fields supply both refresh BANK
+values. The reciprocal order tests both Count halves. The
+six-CPU-clock Cause bracket and the pre-scanout DPC origin give
+an intersecting opening aperture for each four-way comparison.
+RI_REFRESH is enabled throughout, and each visit retains its
+endpoint readbacks and the unchanged victim tag.
+
+The phase maps contained both 44-clock and delayed results
+around the burst edges. At +400 Count an AA0 read returned in
+44 clocks after an opening bracket of 793–800 CPU clocks. Other
+visits with that same bracket took 74–75 clocks. At +408 AA2
+occasionally returned in 45 clocks before settling to 44.
+The second AA0 window also straddled the opening at +524.
+The test grades positive stalls inside the windows and checks
+the calibrated completion bracket for delayed samples on
+selected boundaries. Quiet controls are scored separately.
+
+Two independent cold boots and the warm run each pass 896 visits,
+with 224 four-way matches and 672 matched closed comparisons.
+The table gives the observed CPU-clock spans within those groups.
+
+| Programmed Count age | AA2 closed | AA0 | AA1 | AA2 |
+| ---: | ---: | ---: | ---: | ---: |
+| 388 | 44 | 44 | 44 | 44 |
+| 402 | 44 | 65–71 | 45–56 | 48–54 |
+| 408 | 44 | 53–59 | 44 | 44 |
+| 526 | 44 | 65–69 | 45–54 | 44 |
+| 532 | 44 | 53–60 | 44 | 44 |
+| 896 | 44 | 66–72 | 45–53 | 48–59 |
+| 948 | 44 | 44 | 44 | 44 |
+
+AA2 delays the fixed load inside the first and later windows.
+At +526 AA2 matches the closed control while both AA0 and AA1
+delay the load. At +532 the AA0 excess has fallen to 9–16 clocks.
+
+The legacy VAA1 profiles also exposed two boundary effects.
+The original near AA1 +1340 cut moved the delay from the third
+store to the fourth and gave a +3 Count total. The separate
+coverage +1280 cut gave +4 at the second-store boundary. In a
+controlled sweep the near +1336 cut reproduced the fourth-store
+case. The tuned +1340 cut uses the third-store window. The
+separate +1284 cut makes both coverage treatments quiet at the
+second store. The fixed wait keeps the [1342, 1345] and [1286, 1289]
+Count openings for both Count halves. The existing score bands
+are +7…+17 and −2…+3, respectively. The packet retains +1280
+at the separate placement for diagnosis.
+
+The warm run passes the two compact VAA1 controls, the legacy
+1,032-visit and 680-visit sweeps, and #810 parameter 1. The
+near opaque contrast is +9 and +11 Count, with the difference
+confined to the third store. The separate coverage contrast is
+0 and +1 Count. #960–963 return their expected observation rows,
+and #964–965 pass their timing checks.
+
+The pinned reference lock SHA-256 is
+`502fc9bbd73215bd076d290c8ebfc98d72d2aff5c03e1a1a3cc919456731c160`.
+Both pinned emulators complete all 896 visits on the scoped ROM
+and fail its timing checks. Mupen reports 36 CPU clocks in every
+mode, including the closed control. At +526 Ares gives AA2
+84–87 clocks with matching phase, BANK and opening apertures.
+Its closed control takes 44 clocks.
+
+The selected ROM SHA-256 is
+`70bbf20fbb9be90a4bc847e00b0226b70525b0d68d26e313badc7c42453e86b6`.
+The scoped ROMs, raw packets, controls and rebuild record are under
+that hash in `Accu64Validation/runs/`. The addressed handoff SHA-256 is
+`a8362d9e7843a5ff739670d1da7d85a2af53fe3d9ff6c9710b3dd66c428787fd`.
+
 ## PRW1 idle cartridge ROM data loads
 
 The two direct NTSC SummerCart64 Expansion Pak boots pass all 72
