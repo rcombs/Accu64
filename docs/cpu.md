@@ -922,6 +922,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cdi1.z64 2842
 python3 -B tools/check_count_destination.py mailbox.bin --check --json cdi1.json
 ```
 
+### Indexed TLB setup across instruction refills
+
+#2846 times three 24-instruction bodies copied to the same
+32-byte-aligned cached KSEG0 addresses. The integer control keeps
+the independent register setup and uses NOPs in the CP0 slots.
+The MTC0 body writes Index, PageMask, EntryHi, EntryLo0 and
+EntryLo1, then restores the low EntryHi word. The third body
+adds TLBWI at byte 24 of the second line. Three NOPs precede
+and follow it. The software hazard spacing follows the VR4300
+manual. The timed path and its return use direct-mapped addresses
+and never access the new TLB mapping.
+[VR4300 User's Manual, Chapter 19 and Table 19-1](https://hack64.net/docs/VR43XX.pdf#page=620)
+
+The first follower starts within the opening RDRAM row or at a
+4 KiB boundary that also crosses a 2 KiB RDRAM row. The cache
+controls cover all-resident execution, each cold follower by
+itself, both cold followers after a resident or cold first
+line, and a cold return target with the whole body resident.
+The scorer checks the instruction tags before and after each visit.
+The fixture stops VI after an empty field, keeps refresh enabled
+and opens after a bracketed RI BANK edge. Its last memory request
+before launch is an uncached prime to the first worker line's row.
+
+A guarded DPC origin identifies the three CPU/RCP residues. Each
+residue runs with both Count halves. Reads on the warm caller
+and just before the return branch establish nominal departure
+times. The first reads on both targets recover whole CPU clocks
+for entry, the body and return. Count in each jump delay slot
+separately records any deferral of that read when its target
+is cold.
+
+Outside the timed interval the ROM checks the staged CP0 values
+and reads the indexed slot. It restores and verifies the full
+caller staging registers and the original mapping. TLBWI
+canonicalizes VPN bits hidden by the saved PageMask. IMR1 retains
+the raw slot before and after restoration so that normalization
+can be inspected. Default runs the complete matrix. Parameter 1
+reverses the visit order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 imr1.z64 2846 1
+python3 -B tools/check_indexed_map_refill.py mailbox.bin --check --json imr1.json
+```
+
+[Original-console qualification](qualification/cpu.md#imr1-indexed-cp0-setup-and-instruction-refills)
+
 ## VI register read timing
 
 The standalone register probe aligns and warms each timed body. Two
