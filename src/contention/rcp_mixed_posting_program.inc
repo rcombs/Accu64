@@ -5,7 +5,8 @@
     .set noat
     .section .rodata,"a",@progbits
     .balign 32
-    .globl mpt_image, mpt_body, mpt_issue, mpt_read, mpt_end, mpt_stores
+    .globl mpt_image, mpt_body, mpt_issue, mpt_read, mpt_end, mpt_stores, mpt_cause_ops
+    .globl mpt_warm_limit, mpt_cause_sample, mpt_cause_end
 
     .macro mpt_stamp first,second,third
     mfc0    \first,$9
@@ -48,6 +49,7 @@ mpt_image:
     lw      $s4,MPT_VALUES+4($s0)
     lw      $a3,MPT_PHASE($s0)
     li      $t0,MPT_CODE
+mpt_warm_limit:
     addiu   $t1,$t0,mpt_end-mpt_image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -155,4 +157,15 @@ mpt_end:
 mpt_stores:
     sw      $s3,0($s1)
     sw      $s4,0($s2)
+mpt_cause_ops:
+    sw      $s5,0($s1)           /* Final real MI_INTR_MASK command. */
+    mfc0    $v0,$13              /* Observe IP2 without an ordered MMIO read. */
+    .balign 32,0
+    .space 18*4,0
+mpt_cause_sample:
+    mfc0    $v0,$13
+    b       mpt_read+8
+     or     $v0,$v0,$zero
+    .balign 32,0
+mpt_cause_end:
     .set pop

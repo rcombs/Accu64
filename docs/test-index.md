@@ -1605,7 +1605,7 @@ ID | Test | Run | Registration
 2465 | cpu.count-delay-slot-successor (Count) | [`count_target_successor`](../src/cpu/count_target_successor.inc#L148) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L398)
 2466 | cpu.posted-word-before-icache-refill (CPU clocks) | [`posted_irefill`](../src/icache/posted_irefill.inc#L188) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L400)
 2467 | ri.refresh-before-first-field (Count) | [`refresh_field_test`](../src/vi/vi_off_store_cadence.inc#L320) | [`ri_refresh_vertical.c`](../src/rdram/ri_refresh_vertical.c#L206)
-2468 | rcp.mixed-register-posting (CPU clocks) | [`mixed_posting`](../src/contention/rcp_mixed_posting.inc#L368) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L456)
+2468 | rcp.mixed-register-posting (CPU clocks) | [`mixed_posting`](../src/contention/rcp_mixed_posting.inc#L441) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L456)
 2469 | vi.posted-before-icache-refill (CPU clocks) | [`vi_posted_ifetch`](../src/vi/vi_posted_ifetch.inc#L458) → [`vif_run`](../src/vi/vi_posted_ifetch.inc#L384) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L458)
 2470 | cpu.posted-store-widths (CPU clocks) | [`posted_store_widths`](../src/icache/posted_store_widths.inc#L361) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L460)
 2471 | cpu.cart-issuer-posted-words (Count) | [`cart_issuer_posting`](../src/pi/cart_issuer_posting.inc#L297) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L462)
