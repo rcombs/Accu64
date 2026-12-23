@@ -152,6 +152,49 @@ into the next field. For a delay sweep use `a20…a2f` (3382), `a30…a3f`
 These pictures lack a field number. Compare each with the timing range
 of the hold.
 
+### Where the live commit takes effect
+
+The **same held word can produce a full, partial or absent bright
+stripe on the current line**. Open the native pictures and compare
+the bottom row of the short window (row 55). The start of the white
+line moves right as the CPU waits longer. The center of the last
+picture is still dark even though the buffer already contains the
+new words when inspected in blank.
+
+| 1,536 Count | 1,984 Count | 2,560 Count |
+|---|---|---|
+| `RUN 2703 00000a24` | `RUN 2703 00000a2b` | `RUN 2703 00000a2f` |
+| ![Starts at native column 342](screenshots/vi/port-split-1536.png) | ![Starts at native column 475](screenshots/vi/port-split-1984.png) | ![No visible change to center](screenshots/vi/port-split-2560.png) |
+
+The following are the first bright columns within the center, using
+luma above 100. Each entry includes all three stills. CTRL is 3382.
+“Full” means the bright portions joined across the entire center.
+
+| Delay | First bright | Delay | First bright |
+|---:|---|---:|---|
+| 320 | Full | 1792 | 417, 422 |
+| 768 | Full | 1856 | 435, 440 |
+| 1152 | Full | 1920 | 453, 457 |
+| 1408 | Full or 311 | 1984 | 475 |
+| 1536 | 342, 346 | 2048 | 493 |
+| 1600 | 364 | 2176 | 528, 533 |
+| 1664 | 382 | 2304 | 564, 568 |
+| 1728 | 400, 404 | 2560 | None |
+
+For this worker and aperture, estimate the column as
+`0.288 × requested Count − 97`, clipped to the center. The slope
+comes from 1.10935 samples per dot, four VI clocks per dot and the
+nominal VI/Count ratio. The intercept is fitted. It includes the CPU
+sequence before lane 3 and any delay to the sampled output. Each
+interior transition from a24 through a2e was within four native
+samples of this estimate. The four- or five-sample spacing between
+alternatives is close to one source pixel at dx 256. It does not
+identify the phase of an individual field.
+
+The three ordinary controls (a34, a38, a3b) left the target stripe
+dark. Adding KILL_WE to TEST_MODE at delays 1792 and 2176 (a48, a4d)
+gave the same sets of split positions as TEST_MODE alone.
+
 ## Reading frozen banks
 
 **Both banks can supply a repeating picture.** In RGBA32 replicate
@@ -205,8 +248,9 @@ a fetch was requested, whether it finished or where the data went.
 The [2717 contention experiment](vi-fetch-timing.md#contended-stopped-line-scope)
 found a 32-byte lag in the final contents of both banks. On the actual
 video output, **the beginning of the line stays in place and the tail
-shifts right by eight source pixels**. The first visible difference
-in the interior of the captured line is at native column 323.
+shifts right by eight source pixels**. The original pictures first differ
+at native column 323 in the interior. A [second split](#what-replaces-a-missing-block) appeared
+on replay.
 
 Use row **2704**, RGBA32 always AA (`3003`), H [108,748), V [161,163),
 pitch 320, dx 896, dy 0, zero offsets. Zoom into row 55 of the original
@@ -245,6 +289,76 @@ no visible recovery before the right edge of the fit. At the earlier
 `900` / `901` opening the traces coincided to within four luma units
 in the interior. The probes have only one active line per field.
 
+### What replaces a missing block?
+
+The first set of pictures hid another possibility. On the replay the
+short burst sometimes changed **cell 34 instead of cell 33**. Number
+eight-pixel cells from source X = 0. At H start 108 their first
+visible differences land at columns 333 and 323 respectively. In
+both cases the tail settles one cell behind and the final lag is 32
+bytes. This happens at both CPU/RCP phases. At H start 76 we saw the
+same two choices at columns 298 and 288, now at the 3840 opening.
+
+Consider this example for the later split. Numbers in the body are
+brightness codes from dark (0) to light (3).
+
+| Output cell | 31 | 32 | 33 | 34 | 35 | 36 | 37 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Quiet | 2 | 2 | 3 | 3 | 3 | 0 | 1 |
+| Repeat the preceding cell at 34 | 2 | 2 | 3 | 3 | 3 | 3 | 0 |
+| Observed at the later split | 2 | 2 | 3 | **2** | 3 | 3 | 0 |
+
+The 2 at cell 34 matches cell **32**, the previous use of that
+bank in an alternating reader. This suggests a simple rule. Keep a
+cursor on the next source block. Normally show it and advance. At a
+miss show the block two behind the cursor and leave the cursor in
+place. For a miss at cell 33 the two candidates, 31 and 32, have the
+same brightness. That explains why the original three fields also
+fit a simple shift. This is a model of the emitted brightness sequence.
+We cannot observe the internal read address directly.
+
+The long burst is a stronger test. Compare these native stills at row
+55, or pass a matched pair to the [analysis tool](#analyze-a-capture).
+
+| Phase 5 wait | 320 reads, phase 5 |
+|---|---|
+| `RUN 2704 00000912` | `RUN 2704 00000913` |
+| ![Uninterrupted source sequence](screenshots/vi/pressure-long-quiet.png) | ![Several stale blocks in the pressure trace](screenshots/vi/pressure-long-loaded.png) |
+
+With dx 896 the lag builds during the line. A single translated tail
+leaves an RMS error above 52 even at the best shift and split in the
+search. For each of six loaded stills (911 and 913), compare the mean
+of five native samples at each cell center, cells 24…68, against
+the corresponding quiet trace. Allow 15 luma units per cell. Keep
+every cursor position consistent with the observations, starting at 24.
+Repeating the preceding block cannot explain cell 34 or, if it gets
+that far, cell 52. The two-block rule fits all 45 cells in every
+pairing with all three quiet references per phase.
+
+The pictures alone allow seven or eight missed advances through cell
+68. If we place all eight implied by the final 256-byte lag inside
+this interval, the six compatible schedules per picture have these
+positions.
+
+| Miss | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Cell | 33 or 34 | 42…44 | 47 | 52 | 56 | 59 or 60 | 64 | 68 |
+
+The first position is determined per picture. The second and sixth
+are ambiguous because consecutive source codes coincide. The fitted
+positions describe these fields. They do not predict the next
+arbitration outcome from CPU load count alone. With dx 512 even
+the 320-read arm matched the quiet trace within one luma unit RMS.
+
+One other change appears in the long-burst maps. The 256-byte lag
+covers the 48 ordinary data slots. On some visits a further pair
+of words appeared at diagnostic addresses 48 and 49. Their tags
+identify source words 70 and 71 relative to VI_ORIGIN. They even
+carry the expected bit of the field number. The other visits kept
+the seed there. See the [counts and controls](qualification/vi-output.md#analog-timing-replay).
+This observation alone cannot tell us whether either extra word
+reached the display.
+
 ### Repeat the pressure controls
 
 Start with a base parameter below. Add 0 for a wait at phase 2, 1 for
@@ -271,7 +385,7 @@ Map lag describes the USB records. A picture is needed to locate a
 split. The H = 76 prefix is partially outside this capture aperture.
 A disturbed prefix also cannot establish field identity. See the
 [qualification record](qualification/vi-output.md#bank-and-timing-captures)
-for the subset with analog observations.
+for field identity and capture checks.
 
 ### Does inspection affect the map?
 
@@ -285,6 +399,12 @@ wait and odd parameters run the 16 loads.
 | 948 / 949 | Leave CTRL fixed, read address then data once in blank | Last only |
 
 All three final maps matched byte for byte within each workload.
+On analog replay each loaded arm produced **both** starts, cells
+33 and 34. Even the arm with no port activity showed the variation.
+All three wait arms preserved the quiet interior. The paired pictures
+therefore show no new class of artifact from the reads. Three stills
+per arm cannot establish how often each start occurs.
+
 The live reads are a poor substitute for those maps. With TEST_MODE
 clear, VI_TEST_ADDR read as zero in all 299 blanks per arm. VI_STAGED_DATA
 returned 16 distinct values in the wait arm and 14 under load.
@@ -310,6 +430,11 @@ aperture of this capture path. For frozen banks it compares the source
 and all 64 phases. For the short raster it reports light intervals
 and absolute paired differences. For pressure it reports Count
 brackets, lag ranges, recoverable field markers and the fitted split.
+At dx 896, `blocks` compares both lookback distances. For each
+possible final lag it gives the number of matching paths and the
+union of positions for each successive miss. `first_incompatible_cell`
+means no path remains at that point. `changed_spare_slots` counts writes
+outside the three tracked row lanes relative to the prepared seed.
 Clock estimates use the first and last edge brackets over 299 field
 intervals. Positive ppm means more Count ticks per VI field than
 nominal. This estimate separates rate drift from the CPU/RCP gate.
