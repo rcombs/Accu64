@@ -2740,6 +2740,48 @@ the displaced prime remain unresolved.
 The raw packets, scoped ROMs and signed comparisons are archived at
 `Accu64Validation/runs/cpu-word-line-same-refresh-admission-4855f70a/`.
 
+## RCD1 quiet load return and branch dependencies
+
+The #2497 `0x06` and `0x07` profiles each passed 576 visits on two
+independent original NTSC N64 cold boots with an Expansion Pak and
+SummerCart64 direct boot. Warm USB runs passed compact Default in
+70.024 ms and passed all four RCD1 profiles. Each branch visit uses
+the word at `0x1b2a00`, with
+a prime at `0x1b2b00` for `0x06` or `0x1b3300` for `0x07`. The prime,
+load and closing Count triplet are between the same two projected
+BANK opportunities. Scanout is stopped and refresh remains enabled.
+[Fixture and decoder](../refresh.md#returning-word-branch-and-delay-slot)
+
+`ri_collision_demand` acquires the DPC Count origin before preparing
+the operand. The copied `rdb_sampler` gates and verifies the final
+opening stamp at all six CPU clock positions. The `LW` issues one
+clock later. Each source combination runs in both BANK directions
+and both visit orders. The compact RCS1 holdout uses its Count
+residue gate and preceding BANK brackets.
+
+The table gives exact independent-branch times in CPU clocks.
+The paired `LW` phases share an RCP residue and differ in Count half.
+
+| Prime placement and load | LW phase 1 or 4 | LW phase 2 or 5 | LW phase 0 or 3 |
+| --- | ---: | ---: | ---: |
+| Same page, uncached word | 36 | 35 | 36 |
+| Same page, clean refill | 38 | 37 | 37 |
+| Displaced page, uncached word | 44 | 43 | 43 |
+| Displaced page, clean refill | 45 | 44 | 45 |
+| Either page, hot hit | 4 | 4 | 4 |
+
+Using the loaded register in the adjacent branch adds exactly one
+clock at every phase. Selecting the loaded register in the delay
+slot adds zero clocks with either branch source. Taken BNE and
+BEQ give the same results. The quiet response can vary by one clock
+with launch phase even when the branch and slot are independent.
+The ROM grades each phase and source combination exactly. The
+interval covers a quiet load return and its consumers. It leaves the
+internal admission offset during an RI collision unresolved.
+
+The scoped ROMs, raw packets and exact source comparisons are under
+`Accu64Validation/runs/returning-word-source-and-slot-8f5623f6/`.
+
 ## RCS1 RI collision and independent refill
 
 Two original NTSC direct cold boots passed the 384-visit
