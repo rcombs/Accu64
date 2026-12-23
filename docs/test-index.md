@@ -1775,6 +1775,9 @@ ID | Test | Run | Registration
 2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L274)
 2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
 2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
+2708 | vi.replicate.rgba16 | [`replicate16`](../src/vi/vi_replicate.c#L222) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L254)
+2709 | vi.replicate.rgba32 | [`replicate32`](../src/vi/vi_replicate.c#L231) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L255)
+2710 | vi.replicate.history | [`history`](../src/vi/vi_replicate.c#L243) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L256)
 
 ## 2800–2899
 
