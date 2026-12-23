@@ -1457,6 +1457,54 @@ The full reciprocal sweep runs on demand.
 python3 -B tools/check_mmio_sp_return.py --check --summary psr1.bin
 ```
 
+#### One CPU MMIO probe at the SP DMA launch
+
+PSC1 extends #2433 with a single CPU probe at the original PSR1
+LW PC, `0x801db284`. A register-only gate before clear-HALT pins
+the CPU half-phase. The sampler measures Count from the rising
+RI BANK transition, confirms the same-page prime at `0x1bb330`,
+and reads both opening and closing Count halves. VI crosses an
+empty vertical window before it stops. The original PSR1 sampler
+and its parameter 7 remain independent.
+
+The RSP runs at IMEM `0x680`. The descriptor length and offer move
+together around the nominal RSP slot 145, while the entry and BREAK
+stay fixed. The resident worker reads or writes 8 or 128 bytes
+between RDRAM `0x1bb330` and DMEM `0x200`. The 8-byte incoming
+case steps through −12 to +12 RSP instruction slots. The other three
+geometries retain the central consecutive slots and far controls.
+Each timed visit runs one SP_STATUS, MI_INTR, parked DPC_CLOCK,
+or stopped VI_CURRENT read. The dry controls annul the load at
+the same PC. Each register has a parked descriptor visit.
+[RSP Programmer’s Guide, chapter 2](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26) ·
+[VR4300 User’s Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=171)
+
+Separate visits use one RSP DMEM word read or one local BUSY
+read. The worker holds that result in a register until it passes
+the observation window. Incoming head and tail are independent
+visits. Outgoing visits sample BUSY. The CPU sampler uses Cause
+only after the load and checks the final payload, cursor, IRQ and
+guard after retirement.
+
+The scorer checks the measured CPU timing contrasts and the
+independent publication witnesses. The decoder retains every
+opening, including possible ties and unmatched visits. It reports
+CPU-clock contrasts only where CPU phase and the release, prime
+and RI-age apertures match. The computed RSP offer is relative to
+clear-HALT and the programmed instruction slot. The first RSP
+issue, actual command acceptance and memory grant remain unresolved
+within that construction.
+
+`RUN 2433 0000000C` and `RUN 2433 0000000D` select independent
+reciprocal orders. Default includes live and parked DPC_CLOCK
+and MI_INTR reads at the nominal 8-byte incoming launch.
+
+```sh
+python3 -B tools/check_mmio_sp_command.py --check forward.bin reverse.bin --json psc1.json
+```
+
+[Console qualification](qualification/contention.md#psc1-single-cpu-mmio-probes-at-sp-launch)
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
