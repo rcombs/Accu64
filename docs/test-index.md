@@ -1332,6 +1332,8 @@ ID | Test | Run | Registration
 1811 | cop1.boundary.cvt-d-l | [`d_from_l`](../src/cop1/cop1_long_boundaries.c#L44) → [`test`](../src/cop1/cop1_long_boundaries.c#L13) | [`cop1_long_boundaries.c`](../src/cop1/cop1_long_boundaries.c#L56)
 1812 | cop1.boundary.long-from-single | [`l_from_s`](../src/cop1/cop1_long_boundaries.c#L45) → [`test`](../src/cop1/cop1_long_boundaries.c#L13) | [`cop1_long_boundaries.c`](../src/cop1/cop1_long_boundaries.c#L57)
 1813 | cop1.boundary.long-from-double | [`l_from_d`](../src/cop1/cop1_long_boundaries.c#L46) → [`test`](../src/cop1/cop1_long_boundaries.c#L13) | [`cop1_long_boundaries.c`](../src/cop1/cop1_long_boundaries.c#L58)
+1814 | cop1.underflow.single-rounding-enables | [`single`](../src/cop1/cop1_underflow_corners.c#L48) → [`test`](../src/cop1/cop1_underflow_corners.c#L11) | [`cop1_underflow_corners.c`](../src/cop1/cop1_underflow_corners.c#L57)
+1815 | cop1.underflow.double-rounding-enables | [`dbl`](../src/cop1/cop1_underflow_corners.c#L49) → [`test`](../src/cop1/cop1_underflow_corners.c#L11) | [`cop1_underflow_corners.c`](../src/cop1/cop1_underflow_corners.c#L58)
 
 ## 1900–1999
 

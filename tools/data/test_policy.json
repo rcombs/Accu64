@@ -1232,6 +1232,8 @@
     {"id": 1811, "name": "cop1.boundary.cvt-d-l", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1812, "name": "cop1.boundary.long-from-single", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1813, "name": "cop1.boundary.long-from-double", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1814, "name": "cop1.underflow.single-rounding-enables", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1815, "name": "cop1.underflow.double-rounding-enables", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1900, "name": "rsp.vector.vmulf", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1901, "name": "rsp.vector.vmulu", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1902, "name": "rsp.vector.vrndp", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
