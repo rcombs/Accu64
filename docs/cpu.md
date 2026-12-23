@@ -4500,6 +4500,56 @@ python3 -B tools/check_icache_sequential_crossing.py --json dsc1.bin
 
 [Original-console qualification](qualification/cpu.md#dsc1-demand-and-sequential-i-cache-refill)
 
+#### Count at the I-cache refill execution boundary
+
+Parameter 4 of #2452 runs IBW1. A fixed, hot predecessor falls through
+to either a resident follower or one displaced at its I-cache index.
+Each visit places a single MFC0 Count at predecessor +16, +20, +24 or
++28, or follower +0 or +4. Each probe replaces one NOP. There is also
+an all-NOP control. The enclosing Count triplets use the same caller
+and return PCs as the phase-gated DSC1 path. The interior stamp stays
+in a register until after both triplets.
+
+The alternate path jumps directly to +0/+4, +8/+12 or +16/+20 of a
+resident or displaced line. Every entry uses the same number of
+instructions, including a first-instruction Count probe or NOP, and
+returns from inside the line. Its next line is resident. The load-use
+control warms a D-cache line before the beam edge, loads it at
+predecessor +24, and chooses an independent or dependent consumer at
++28. Both versions run with or without the follower +4 probe.
+
+VR4300 §§4.6.3 and 11.3.3 describe a miss detected in RF and a
+sequential refill from the first word, with the pipeline resuming
+after the line is filled. The Count sample shows when delay becomes
+visible to that instruction. Its half-rate resolution leaves one CPU
+clock of uncertainty in a cold-minus-hot split. Matching the
+all-NOP enclosing time controls for changes caused by instrumentation.
+[VR4300 User’s Manual](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+Warm and cold visits share the actual CPU phase and overlapping
+openings relative to their VI line edges. The fixture verifies both
+RI configurations and retains the BANK bits for diagnosis. The
+closed-H NTSC VI and the same-page and adjacent-page primes are
+shared with DSC1. A successful DPC reference gives the RCP phase
+label. When that reference is unavailable, a free-running Count
+origin still matches CPU phases within the run, and the grade uses
+the calibrated per-page fill bands across phases.
+
+The full scope covers all six phases, both vertical windows, and
+forward and reverse orders. The companion **#2675** runs all
+instruction variants and both primes at one phase in the active
+vertical window in Default. Both paths score the enclosing intervals
+and probe split in the ROM. The raw capture is available through USB
+and the optical trace viewer.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ibw1.z64 2452 4
+python3 -B tools/scope_mailbox.py extract mailbox.bin ibw1.bin --rom ibw1.z64
+python3 -B tools/check_icache_refill_boundary.py ibw1.bin
+```
+
+[Original-console qualification](qualification/cpu.md#ibw1-count-at-the-i-cache-refill-boundary)
+
 #### Stopped-VI dirty store before the sequential follower
 
 `RUN 2452 00000002` selects SDO1 on NTSC with an Expansion Pak.
