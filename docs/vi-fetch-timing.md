@@ -116,6 +116,44 @@ When the memory system is busy, multiple transfers can overlap one
 read interval. Conditional AA can also cause two separated delays.
 Counting slow reads alone cannot recover an arbitrary DMA trace.
 
+### VI write-enable control
+
+#2841 crosses VI_CTRL bit 11 (`KILL_WE`) with one active RGBA32
+replicate line and an empty vertical window. It uses pitch 320,
+X increment 512, integral Y, zero offsets and H [108,748). Each
+visit writes and verifies distinct contents in all 32 groups,
+then loads a separately tagged framebuffer. The sampled control
+word has TEST_MODE clear. Both 128-slot diagnostic reads take
+place after scanout stops, in the same blank diagnostic mode.
+The original registers, diagnostic address and both banks are
+restored.
+
+`RUN 2841 00000001` repeats the four cases with H [140,780)
+and in reverse order, with and without a CPU probe. The sampled
+worker brackets the VI_CURRENT 158→160 transition. On probe
+visits, it uses the closing stamp as the origin for 12 uncached
+word reads at 28-Count spacing around the first post-head burst.
+The second horizontal position moves the nominal opening by
+123 Count. Each read retains its own opening and closing stamp
+and the returned word. The fixed scratch worker warms the sample
+lines before observing the edge. It issues no VI or RI polls
+between the measured loads. The stopped maps remain available
+for every arm. [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Default uses the four H [140,780) visits with the CPU probe.
+The ROM scores each stopped group and both diagnostic passes,
+and checks quiet read apertures in the empty and active windows.
+At H start 140, an active-window read in the first burst
+aperture must take 26–45 Count with either KILL_WE setting.
+The H start 108 reads retain the smaller timing change as
+an observation. The probe measures CPU service through the
+sampled aperture. The map checks measure buffer replacement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vkw1.z64 2841 1
+python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw1.json
+```
+
 ## A late neighbor can change banks
 
 Use RGBA32 mode 0, pitch 320 pixels, H start 108, X increment 672,
