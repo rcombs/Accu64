@@ -37,7 +37,7 @@ static void advance(uint32_t ticks)
         }
         ri ^= BANK;
         last_edge = next;
-        next += total == 1023 ? 1000 : 3000;
+        next += total == 4095 ? 4000 : total == 1023 ? 1000 : 3000;
         ++edges;
     }
 }
@@ -100,6 +100,27 @@ void refresh_write(uintptr_t address, uint32_t value)
     case HSTART: hstart = value; break;
     case VSTART: vstart = value; break;
     default: assert(false);
+    }
+}
+
+bool rising_edge(struct accu_refresh_edge *edge, uint32_t limit)
+{
+    /* The host RI model advances time at register accesses. */
+    const uint32_t start = refresh_count();
+    uint32_t previous = BANK, lo = start;
+    for (;;) {
+        const uint32_t before = refresh_count();
+        const uint32_t next = refresh_read(RI) & BANK;
+        const uint32_t hi = refresh_count();
+        if (hi - start >= limit)
+            return false;
+        if (!previous && next) {
+            if (edge)
+                *edge = (struct accu_refresh_edge){lo, hi};
+            return true;
+        }
+        previous = next;
+        lo = before;
     }
 }
 
@@ -177,6 +198,35 @@ static void automatic_windows(void)
     restored();
 }
 
+static void horizontal_windows(void)
+{
+    const unsigned totals[] = {0, 3093, 4095};
+    for (unsigned i = 0; i < 3; ++i) {
+        reset(0);
+        struct accu_result r = {0};
+        assert(accu_refresh_begin(&r));
+        for (unsigned initial = 0; initial < 2; ++initial) {
+            if (!!(ri & BANK) != initial)
+                advance(next - now);
+            struct accu_refresh_edge edge;
+            assert(accu_refresh_rising_window_horizontal(&r, &edge, totals[i]));
+            assert(total == (totals[i] ? totals[i] : 1023));
+            assert(!(ri & EN) && (ri & BANK));
+            assert(last_edge - edge.lower <= edge.upper - edge.lower);
+            assert(edge.upper - edge.lower <= 128);
+            assert(accu_refresh_resume(&r));
+            assert(total == 1023 && (ri & EN));
+        }
+        stopped = true;
+        assert(!accu_refresh_rising_window_horizontal(&r, NULL, totals[i]));
+        assert(accu_refresh_timeout_reason() == ACCU_REFRESH_BANK_EDGE_TIMEOUT);
+        assert(ri & EN);
+        stopped = false;
+        accu_refresh_cleanup(&r);
+        restored();
+    }
+}
+
 static void quiet_windows(uint32_t start, bool exception)
 {
     reset(start);
@@ -228,6 +278,7 @@ int main(void)
     accu_refresh_cleanup(&quiet_result);
     restored();
     automatic_windows();
+    horizontal_windows();
     ordinary(0, false);
     ordinary(0, true);
     ordinary(UINT32_MAX - 100000, false); /* Count wrap in a recovery sweep. */

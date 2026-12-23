@@ -23,7 +23,8 @@ struct accu_refresh_edge { uint32_t lower, upper; };
  * use the same edge witness and settling delay; ending restores refresh. */
 bool accu_refresh_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
 bool accu_refresh_rising_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
-/* A bounded parked-VI window with a temporary horizontal period.
+/* Bracket a rising edge with a preloaded poll while VI is parked.
+ * A nonzero total selects a temporary period. Zero keeps the fast period.
  * Refresh recovery always reinstates the fast period. */
 bool accu_refresh_rising_window_horizontal(struct accu_result *, struct accu_refresh_edge *, unsigned total);
 bool accu_refresh_pause(struct accu_result *);

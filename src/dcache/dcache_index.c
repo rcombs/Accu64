@@ -309,8 +309,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
 
         struct accu_refresh_edge edge = {0};
         if (guarded) {
-            if (total ? !accu_refresh_rising_window_horizontal(result, &edge, total) :
-                        !accu_refresh_rising_window(result, false, &edge))
+            if (!accu_refresh_rising_window_horizontal(result, &edge, total))
                 return;
         } else if (!accu_refresh_pause(result)) {
             return;

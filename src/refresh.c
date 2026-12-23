@@ -165,9 +165,61 @@ bool accu_refresh_quiet_begin(struct accu_result *r)
     refresh_write(VI_CONTROL, 0);
     return true;
 }
+#ifdef __mips__
+/* The horizontal guard includes the time from just before the last
+ * BANK=0 read through just after the first BANK=1 read. Even the first
+ * pair must run without an instruction refill. Fill all six 32-byte lines
+ * before sampling and keep the timeout and both endpoints in registers.
+ * Start with previous=1 so a high initial sample cannot count as an edge.
+ * Leave 32 CPU clocks free of RI traffic between polls. Back-to-back
+ * reads can miss BANK changes at the longest horizontal period. */
+static bool rising_edge(struct accu_refresh_edge *edge, uint32_t limit)
+{
+    uint32_t start, previous, before, next, lo, hi, valid;
+    asm volatile(
+        ".set push\n\t.set noreorder\n\t"
+        "la %[valid],1f\n\t"
+        "cache 0x14,0(%[valid])\n\t"
+        "cache 0x14,32(%[valid])\n\t"
+        "cache 0x14,64(%[valid])\n\t"
+        "cache 0x14,96(%[valid])\n\t"
+        "cache 0x14,128(%[valid])\n\t"
+        "cache 0x14,160(%[valid])\n\t"
+        "b 1f\n\t"
+        " nop\n\t"
+        ".balign 32\n"
+        "1: mfc0 %[start],$9\n\t"
+        "li %[previous],1\n"
+        "2: mfc0 %[before],$9\n\t"
+        "lw %[next],0(%[ri])\n\t"
+        "mfc0 %[hi],$9\n\t"
+        "and %[next],%[next],%[bank]\n\t"
+        "subu %[valid],%[hi],%[start]\n\t"
+        "sltu %[valid],%[valid],%[limit]\n\t"
+        "beqz %[valid],3f\n\t"
+        " nop\n\t"
+        "bnez %[previous],4f\n\t"
+        " move %[previous],%[next]\n\t"
+        "bnez %[next],3f\n\t"
+        " nop\n"
+        "4: .rept 32\n\t nop\n\t .endr\n\t"
+        "b 2b\n\t"
+        " move %[lo],%[before]\n"
+        "3: .set pop"
+        : [start] "=&r"(start), [previous] "=&r"(previous), [before] "=&r"(before),
+          [next] "=&r"(next), [lo] "=&r"(lo), [hi] "=&r"(hi), [valid] "=&r"(valid)
+        : [ri] "r"(RI_REFRESH), [bank] "r"(BANK), [limit] "r"(limit)
+        : "memory");
+    if (valid && edge)
+        *edge = (struct accu_refresh_edge){lo, hi};
+    return valid;
+}
+#endif
+enum window_edge { EITHER_EDGE, RISING_EDGE, BRACKETED_RISING_EDGE };
 
 static bool open_window(struct accu_result *r, bool automatic,
-                        struct accu_refresh_edge *edge, bool quiet, bool rising, unsigned horizontal)
+                        struct accu_refresh_edge *edge, bool quiet, enum window_edge mode,
+                        unsigned horizontal)
 {
     if (!active || window_open || quiet != quiet_mode)
         return reject(r, 0, 1);
@@ -190,26 +242,32 @@ static bool open_window(struct accu_result *r, bool automatic,
             return reject(r, 0, 1);
     }
 
-    uint32_t start = refresh_count(), lower = start, upper;
-    uint32_t bank = refresh_read(RI_REFRESH) & BANK;
-    for (;;) {
-        uint32_t before = refresh_count();
-        uint32_t next = refresh_read(RI_REFRESH) & BANK;
-        upper = refresh_count();
-        /* The matched launch modes require a zero-to-one transition.
-         * The original contention window can use either direction. */
-        if (next != bank && (!(quiet || rising) || next))
-            break;
-        bank = next;
-        lower = before;
-        if ((uint32_t)(upper - start) > TICKS_FROM_US(horizontal ? 400 : 200)) {
+    if (mode == BRACKETED_RISING_EDGE) {
+        if (!rising_edge(edge, TICKS_FROM_US(horizontal ? 400 : 200))) {
             note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
             return reject(r, 0, 1);
         }
+    } else {
+        /* The ordinary contention window can use either direction. */
+        uint32_t start = refresh_count(), lower = start, upper;
+        uint32_t bank = refresh_read(RI_REFRESH) & BANK;
+        for (;;) {
+            uint32_t before = refresh_count();
+            uint32_t next = refresh_read(RI_REFRESH) & BANK;
+            upper = refresh_count();
+            if (next != bank && (mode == EITHER_EDGE || next))
+                break;
+            bank = next;
+            lower = before;
+            if ((uint32_t)(upper - start) > TICKS_FROM_US(200)) {
+                note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
+                return reject(r, 0, 1);
+            }
+        }
+        if (edge)
+            *edge = (struct accu_refresh_edge){lower, upper};
     }
-    if (edge)
-        *edge = (struct accu_refresh_edge){lower, upper};
-    start = refresh_count();
+    uint32_t start = refresh_count();
     while ((uint32_t)(refresh_count() - start) < TICKS_FROM_US(2)) {}
     uint32_t ri = refresh_read(RI_REFRESH);
     if (!(ri & ENABLE))
@@ -242,17 +300,17 @@ static bool open_window(struct accu_result *r, bool automatic,
 
 bool accu_refresh_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
 {
-    return open_window(r, automatic, edge, false, false, 0);
+    return open_window(r, automatic, edge, false, EITHER_EDGE, 0);
 }
 
 bool accu_refresh_rising_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
 {
-    return open_window(r, automatic, edge, false, true, 0);
+    return open_window(r, automatic, edge, false, RISING_EDGE, 0);
 }
 
 bool accu_refresh_rising_window_horizontal(struct accu_result *r, struct accu_refresh_edge *edge, unsigned total)
 {
-    return open_window(r, false, edge, false, true, total);
+    return open_window(r, false, edge, false, BRACKETED_RISING_EDGE, total);
 }
 
 bool accu_refresh_pause(struct accu_result *r)
@@ -262,7 +320,7 @@ bool accu_refresh_pause(struct accu_result *r)
 
 bool accu_refresh_quiet_pause(struct accu_result *r)
 {
-    return open_window(r, false, NULL, true, true, 0);
+    return open_window(r, false, NULL, true, RISING_EDGE, 0);
 }
 
 bool accu_refresh_resume(struct accu_result *r)
