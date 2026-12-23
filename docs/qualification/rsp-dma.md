@@ -5019,6 +5019,43 @@ The first hash identifies the scoped archive under
 `Accu64Validation/runs/`. The archived request SHA-256 is
 `b900e4951b0907e236a9fa04c6884cf9136cd8ce0b130dc03769ebee2b27dc6c`.
 
+## SP half-packet BUSY and CPU service
+
+[LRP1 #2536/5](../rsp.md#idle-terminal-busy-around-a-half-packet) and
+[BBS1 #2840/3](../rsp.md#cpu-service-around-an-sp-half-packet) passed
+on independent direct-SC64 NTSC Expansion Pak cold boots. Both scopes
+also passed twice on the same warm boot, before and after the #2536
+skip matrix and #2840 geometry holdouts. Both Default rows and both
+holdouts passed.
+
+The quiet BUSY intervals spanned 30,297–30,352 Count. Every signed
+neighbor interval contained zero, with endpoints from −47 to +49
+Count. The offer apertures overlapped after the same rising RI BANK
+edge, and all retained pre-launch and post-completion RI words were
+`0x007f3634`. These measurements did not resolve a BUSY minimum or
+maximum at +64.
+
+An earlier reverse visit at +16 Count put the +72 first clear poll
+one period later than +64. Its BUSY interval was 30,321–30,369 Count,
+overlapping the +64 interval of 30,291–30,338. Shifting the reverse
+poll aperture to +24 Count put all three arms' clear observations
+in the same sampling slot on the qualified cold and warm runs.
+The signed verdict uses interval overlap at both poll apertures.
+
+| Extra CPU clocks | CPU loads | SP payload bracket envelope | Matched neighbor-minus-anchor loads | Matched SP difference |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 391–392 | 49,024–49,664 B | −1 to +1 | −512 to +512 B |
+| 1 | 266–267 | 66,688–67,200 B | −1 to +1 | −512 to +512 B |
+| 2 | 266–267 | 66,688–67,200 B | −1 to +1 | −512 to +512 B |
+
+Both guarded DPC phases and RI BANK states were represented in BBS1.
+All neighbor comparisons had a +64 control with the same RI endpoint
+words and overlapping VI-relative opening intervals. The quiet and
+CPU-active ROM SHA-256 values are
+`1f20ef3cde174b6cb641636440fcf4e93bf2b0d5c09089b6fc3bfbb7343ca05e`
+and `7db1faf1ccf1eafabce6ce81693f5fcfe7790a222431f3ca683e07ff73684472`.
+
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
