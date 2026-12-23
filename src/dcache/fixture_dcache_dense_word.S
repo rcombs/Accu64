@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0, midpoint=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0, midpoint=0, crossing=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -42,7 +42,9 @@
     bal     1f
      nop
 1:  addiu   $t0,$ra,\image-1b
-    .if \gap
+    .if \crossing
+    addiu   $t1,$t0,DPX_IMAGE_BYTES
+    .elseif \gap
     addiu   $t1,$t0,DVP_GAP_IMAGE_BYTES
     .else
     addiu   $t1,$t0,DWS_IMAGE_BYTES
@@ -110,6 +112,32 @@
     .endif
     .endif
 
+    .if \crossing
+    /* BANK history ends at CURRENT 190. Arm the single enabled MI
+       interrupt and sample Cause at a six-CPU-clock cadence. */
+    move    $a0,$s0
+    lw      $s0,DPX_AFTER_POST($s2)
+    sw      $s7,12($s5)
+    sw      $zero,16($s5)
+    sync
+    ori     $t4,$zero,8192
+.Ldpx_cause\@:
+    mfc0    $t0,$13
+    andi    $t1,$t0,0x400
+    bnez    $t1,.Ldpx_edge\@
+     addiu  $t4,$t4,-1
+    bnez    $t4,.Ldpx_cause\@
+     nop
+    b       .Lfailure\@
+     nop
+.Ldpx_edge\@:
+    mfc0    $t2,$9
+    addiu   $t2,$t2,-2
+    addiu   $t5,$t2,-3
+    move    $t1,$s7
+    b       .Ledge\@
+     addiu  $t7,$s7,-2
+    .else
     .if \audio
     bal     .Laudiohistory\@
      nop
@@ -150,6 +178,7 @@
      move   $t7,$t1
     b       .Lbeam\@
      move   $t5,$t0
+    .endif
 .Ledge\@:
     addu    $t4,$t2,$s6
     move    $s6,$t5
@@ -158,7 +187,9 @@
     move    $t8,$t7
     .if \vertical
     move    $v0,$t1
+    .if !\crossing
     move    $a0,$s0
+    .endif
     .else
     move    $t9,$t1
     move    $a0,$s0
@@ -180,7 +211,10 @@
     mfc0    $v0,$9
     .endif
 .Lgate\@:
-    .if \sweep
+    .if \crossing
+    /* Align first, then wait in whole CPU/RCP periods. Moving the
+       deadline by three Count moves the opening by one period. */
+    .elseif \sweep
     b       .Lwalk_gate\@
      nop
     .org \image + DWT_OPEN_OFFSET
@@ -203,6 +237,14 @@
     .rept 5
     nop
     .endr
+    .if \crossing
+1:  mfc0    $t2,$9
+    nop
+    nop
+    subu    $t2,$t2,$t5
+    bltz    $t2,1b
+     nop
+    .endif
     mfc0    $t6,$9
     nop
     nop
@@ -274,24 +316,46 @@ dsm_second_slots:
     .endif
     mfc0    $t1,$9
     .if \midpoint
+    .if \crossing
+    /* At either observation window, the loop bound is inside a
+       page. The original midpoint and terminal bounds are aligned. */
+    andi    $t2,$a0,0x7ff
+    bnez    $t2,.Ldpx_window\@
+     nop
+    .endif
     beq     $a0,$a1,.Lmidpoint_end\@
      nop
     move    $a3,$t1
     /* The outgoing writes share the dirty-victim write buffer (VR4300
        UM §§4.9 and 12.5.3–4). The long-distance arm waits in registers
        here. SYNC executes as a NOP on VR4300 (UM p. 524). */
-    .globl dpt_post_slots,dpt_wait_slot,dpt_successor
+    .globl \image\()_post
+\image\()_post:
+    .if !\crossing
+    .globl dpt_post_slots
 dpt_post_slots:
+    .endif
     nop
     nop
     nop
     mfc0    $t9,$9
+    .if !\crossing
+    .globl dpt_wait_slot
 dpt_wait_slot:
+    .endif
+.Ldpt_wait_slot\@:
     nop
+    .if \crossing
+    move    $s3,$s0
+    .else
     move    $s3,$a1
+    .endif
 .Ldpt_successor_open\@:
     mfc0    $k0,$9
+    .if !\crossing
+    .globl dpt_successor
 dpt_successor:
+    .endif
     sw      $a2,0($a0)
     mfc0    $k1,$9
     b       \loop+4
@@ -310,6 +374,11 @@ dpt_successor:
     sw      $k1,DSV_LAST_CLOSE($s2)
     sw      $t6,DSV_PRE_STAMP($s2)
     sw      $t7,DSV_PRE_STAMP+4($s2)
+    .if \crossing
+    sw      $ra,DPX_TAP_OPEN($s2)
+    sw      $s4,DPX_TAP_CLOSE($s2)
+    addiu   $s4,$zero,16*DPX_LINES
+    .endif
     move    $s3,$v1
     addiu   $v1,$t4,2
     bal     .Lnext_beam\@
@@ -705,7 +774,43 @@ dwt_pad_end:
      move   $v1,$zero
     .endif
     .endif
-    .if \midpoint
+    .if \crossing
+.Ldpx_window\@:
+    /* Rejoin at the midpoint after the early window, or finish the
+       train after the later window. Each eight-line window uses the
+       same PCs, data stores and fixed two-slot Count apertures.
+       Only the selected allocation replaces its NOPs with taps. */
+    andi    $t2,$a0,0x800
+    beqz    $t2,1f
+     addiu  $s3,$a1,-2048
+    move    $s3,$a1
+1:
+    .globl dpx_taps
+dpx_taps:
+    .rept 4
+    nop
+    sw      $a2,0($a0)
+    nop
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    nop
+    sw      $a2,16($a0)
+    nop
+    sw      $a2,20($a0)
+    sw      $a2,24($a0)
+    addiu   $a0,$a0,32
+    b       2f
+     sw     $a2,-4($a0)
+2:
+    .endr
+    b       \loop
+     nop
+    .globl dpx_tap_words
+dpx_tap_words:
+    mfc0    $ra,$9
+    mfc0    $s4,$9
+    .elseif \midpoint
 .Ldpt_wait\@:
     addiu   $t4,$t9,DPT_DWELL_COUNT
 1:  mfc0    $t5,$9
@@ -754,6 +859,8 @@ dwt_pad_end:
     b       .Lprefix_tail\@
      move   $v1,$zero
     .org \image + DVP_GAP_IMAGE_BYTES
+    .elseif \crossing
+    .org \image + DPX_IMAGE_BYTES
     .else
     .org \image + DWS_IMAGE_BYTES
     .endif
@@ -770,7 +877,7 @@ dwt_close_two:
     .word   0x10000000 | (((.Lwalk_close\@ - (\loop + 40)) / 4) & 0xffff)
     nop
     .endif
-    .if \midpoint
+    .if \midpoint && !\crossing
     .globl dpt_wait_branch
 dpt_wait_branch:
     .word 0x10000000 | (((.Ldpt_wait\@ - (dpt_wait_slot + 4)) / 4) & 0xffff)
@@ -850,6 +957,11 @@ dsm_hit_words:
     .balign 32
     .globl dpt_image,dpt_loop
     DWS_PROGRAM dpt_image,dpt_loop,0,0,1,0,0,0,0,0,0,1
+    .popsection
+    .pushsection .rodata.accu64.after_scopes.final.108.dirty_train_crossing,"a",@progbits
+    .balign 32
+    .globl dpx_image,dpx_loop
+    DWS_PROGRAM dpx_image,dpx_loop,0,0,1,0,0,0,0,0,0,1,1
     .popsection
     .set pop
 

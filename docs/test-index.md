@@ -1842,7 +1842,7 @@ ID | Test | Run | Registration
 2840 | rsp.cpu-overlap.vi-blank-bank-spacing | [`beam_bank_spacing`](../src/rsp/rsp_beam_bank.inc#L551) | [`rsp.c`](../src/rsp/rsp.c#L6126)
 2841 | vi.scanout.kill-write-enable | [`kill_write_enable`](../src/vi/vi_kill_we.inc#L310) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L494)
 2842 | cpu.cp0.move-same-destination | [`count_destination`](../src/cpu/count_destination.c#L87) | [`count_destination.c`](../src/cpu/count_destination.c#L136)
-2843 | cpu.dcache-dirty-page-posted-train (Count) | [`dpt_test`](../src/dcache/dcache_dirty_posted_train.inc#L219) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L33)
+2843 | cpu.dcache-dirty-page-posted-train (Count) | [`dpt_test`](../src/dcache/dcache_dirty_posted_train.inc#L275) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L33)
 2844 | rsp.dma-length-local-retirement | [`sp_word_relative_retirement`](../src/sp/sp_word_relative_retirement.inc#L206) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L387)
 
 ## 3900–3999

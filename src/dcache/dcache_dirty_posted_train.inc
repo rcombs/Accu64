@@ -1,6 +1,6 @@
 enum {
     DPT_ID = 2843, DPT_MAGIC = 0x44505431, /* DPT1 */
-    DPT_LINES = 256, DPT_SPLIT = 128, DPT_SHIFT = 32,
+    DPT_LINES = DPX_LINES, DPT_SPLIT = 128, DPT_SHIFT = 32,
     DPT_TARGET = LOW_REGION + DWS_TARGET_OFFSET, DPT_VICTIM = DPT_TARGET - DWS_CACHE_BYTES,
     DPT_POST = 1, DPT_DWELL = 2, DPT_OPEN_PHASE = 4, DPT_ROWS = 2 * 2 * 2 * 2 * 4,
 };
@@ -10,6 +10,21 @@ struct dpt_row {
     struct dsv_row run;
     struct dsv_bank bank;
 };
+
+struct dpx_observation {
+    uint32_t prefix, age, open, close;
+};
+
+struct dpx_live {
+    struct dsv_prefix_live train;
+    uint32_t open, close;
+};
+_Static_assert(offsetof(struct dpx_live, train.gap_entry) == DPX_AFTER_POST &&
+               offsetof(struct dpx_live, open) == DPX_TAP_OPEN &&
+               offsetof(struct dpx_live, close) == DPX_TAP_CLOSE &&
+               sizeof(struct dpx_live) <= ACCU_cache_triples_live_BYTES &&
+               DPX_IMAGE_BYTES * 2 <= ACCU_cache_probe_arena_BYTES,
+               "The aligned crossing uses the DPT1 live slot and code arena");
 
 struct dpt_packet {
     uint32_t magic, version, stride, full, complete, expected, flags, elapsed;
@@ -28,40 +43,63 @@ _Static_assert(!(DPT_TARGET & 0x7ff) && !(DPT_VICTIM & 0x7ff) &&
                "Dirty train and sink use disjoint cache indices");
 
 extern const uint32_t dpt_image[], dpt_loop[], dpt_post_slots[], dpt_wait_slot[], dpt_successor[], dpt_wait_branch[];
+extern const uint32_t dpx_image[], dpx_loop[], dpx_image_post[], dpx_taps[], dpx_tap_words[];
 
-static DSV_CODE void dpt_install(uint32_t *code, unsigned arm)
+static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_observation *cut)
 {
-    uint32_t *const image = code + DWS_IMAGE_BYTES / sizeof *code;
-    memcpy(image, dpt_image, DWS_IMAGE_BYTES);
+    const unsigned size = cut ? DPX_IMAGE_BYTES : DWS_IMAGE_BYTES;
+    const uint32_t *const program = cut ? dpx_image : dpt_image;
+    const uint32_t *const post = cut ? dpx_image_post : dpt_post_slots;
+    uint32_t *const image = code + size / sizeof *code;
+    memcpy(image, program, size);
     if (arm & DPT_POST)
-        memcpy(image + (dpt_post_slots - dpt_image), dsv_burst_words, 3 * sizeof *code);
+        memcpy(image + (post - program), dsv_burst_words, 3 * sizeof *code);
     if (arm & DPT_DWELL)
         image[dpt_wait_slot - dpt_image] = dpt_wait_branch[0];
-    accu_install_code(code, image, DWS_IMAGE_BYTES);
+    if (cut) {
+        const unsigned first = cut->prefix >= DPT_SPLIT ? DPX_LATE_START : DPX_EARLY_START;
+        const unsigned slot = cut->prefix - first;
+        /* Each unrolled pair contains 14 instructions. The two
+           fixed placeholders around each allocating SW are slots
+           0 and 2, or 6 and 8. */
+        uint32_t *const aperture = image + (dpx_taps - program) +
+                                   DPX_PAIR_WORDS * (slot / 2) + DPX_SECOND_TAP * (slot % 2);
+        aperture[0] = dpx_tap_words[0];
+        aperture[2] = dpx_tap_words[1];
+    }
+    accu_install_code(code, image, size);
 }
 
 /* Use the DSV1 video and dirty-tag preparation, with the victim only
  * one D-cache alias away. Capture VI and RI before the measured train,
  * and publish its split and successor stamps after the terminal drain. */
 static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t scan,
-                                 uint32_t vertical, uint32_t clock_origin)
+                                 uint32_t vertical, uint32_t clock_origin, struct dpx_observation *cut)
 {
     const unsigned shift = r->placement ? DPT_SHIFT * 16 : 0;
     uint32_t *const target = (void *)(uintptr_t)(0x80000000u | (DPT_TARGET + shift));
     uint32_t *const victim = (void *)(uintptr_t)(0x80000000u | (DPT_VICTIM + shift));
     uint32_t *const sink = (void *)(uintptr_t)(0x80000000u | DSV_SINK_PHYS);
-    volatile struct dsv_prefix_live *const live = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
+    volatile struct dpx_live *const timed = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
+    volatile struct dsv_prefix_live *const live = &timed->train;
     struct dws_row *const s = &r->run.store;
     const unsigned words = DPT_LINES * 4;
-    dpt_install(code, r->arm);
+    dpt_install(code, r->arm, cut);
     dws_seed(target, words, 0);
     dws_seed(victim, words, 1);
     dsv_seed_sink(sink);
     live->stream.sample.lines = DPT_LINES;
-    live->stream.sample.age = dws_ages[s->phase];
+    live->stream.sample.age = cut ? cut->age : dws_ages[s->phase];
     live->stream.sample.anchor = DWS_ANCHOR_LINE;
     live->stream.sample.witness = (uintptr_t)UncachedAddr(victim + words - 1);
     live->stream.tail.prefix = DPT_SPLIT;
+    if (cut) {
+        const bool later = cut->prefix >= DPT_SPLIT;
+        live->stream.tail.prefix = later ? DPT_SPLIT : DPX_EARLY_START;
+        live->gap_entry = (uintptr_t)(target + 4 * (later ? DPX_LATE_START : DPT_LINES));
+        timed->open = 0;
+        timed->close = 0;
+    }
     live->stream.tail.sink = (uintptr_t)UncachedAddr(sink);
     live->stream.tail.phase = 0;
     live->stream.tail.first_close = 0;
@@ -86,6 +124,10 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     s->sample = live->stream.sample;
     r->run.tail = live->stream.tail;
     r->bank = live->bank;
+    if (cut) {
+        cut->open = timed->open;
+        cut->close = timed->close;
+    }
     sample_devices(&after);
     s->ri_after = *wvs_ri;
     s->mi_after = after.mi;
@@ -117,6 +159,18 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
         s->flags |= BAD_EDGE;
     if (phase != DPT_OPEN_PHASE)
         s->flags |= DWS_PHASE_ERROR;
+    if (cut) {
+        const uint32_t opening = c->open - c->edge_hi;
+        const uint32_t tapped = cut->open - c->open, returned = cut->close - c->open;
+        const uint32_t midpoint = t->next_close - c->open;
+        const uint32_t *const bank = r->bank.edge;
+        if (c->edge_hi - c->edge_lo != 3 || opening - c->age - 7 > 2 ||
+            !tapped || returned <= tapped || returned >= c->close - c->open ||
+            (cut->prefix < DPT_SPLIT ? returned >= midpoint : tapped <= midpoint) ||
+            ((bank[2] ^ s->ri_before) & ~0x10000u) ||
+            bank[1] - bank[0] > 128 || c->open - bank[1] > 24000)
+            s->flags |= BAD_EDGE;
+    }
     if (c->pre_errors || c->post_errors)
         s->flags |= DWS_TAG_ERROR;
     dws_check_payload(s, target, victim, words, words);
@@ -165,7 +219,7 @@ static DSV_CODE void dpt_collect(struct dpt_packet *p, uint32_t *code, uint32_t 
                     .order = order, .placement = cell / (ages * arms), .arm = cell % arms,
                     .run.store = {.visible = passing, .dense = 1, .phase = cell / arms % ages},
                 };
-                dpt_measure(r, code, p->origin, vertical, clock_origin);
+                dpt_measure(r, code, p->origin, vertical, clock_origin, NULL);
                 p->flags |= r->run.store.flags;
                 if (r->run.store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
                     return;
@@ -216,10 +270,16 @@ static DSV_CODE void dpt_score(struct dpt_packet *p)
     }
 }
 
+#include "dcache_dirty_train_crossing.inc"
+
 static DSV_CODE void dpt_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() < 0x700000) {
         accu_skip(result, get_tv_type() != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (accu_test_argument() == DPX_SCOPE) {
+        dpx_test(result);
         return;
     }
     const uint32_t start = TICKS_READ();
@@ -263,6 +323,11 @@ static DSV_CODE void dpt_test(struct accu_result *result)
     accu_exact(result, p->flags, 0);
 }
 
-static const struct accu_parameter_range dpt_ranges[] = {{1, 1, 1, "Reciprocal posted-train and dwell crossover"}};
-static const struct accu_parameters dpt_parameters = {.ranges = dpt_ranges, .range_count = 1};
+static const struct accu_parameter_range dpt_ranges[] = {
+    {1, 1, 1, "Reciprocal posted-train and dwell crossover"},
+    {DPX_SCOPE, DPX_SCOPE, 1, "Sweep the VI line crossing by allocating store"},
+};
+static const struct accu_parameters dpt_parameters = {
+    .ranges = dpt_ranges, .range_count = sizeof dpt_ranges / sizeof *dpt_ranges,
+};
 const struct accu_test_meta accu_meta_2843 = {.parameters = &dpt_parameters};
