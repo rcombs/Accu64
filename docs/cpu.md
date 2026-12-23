@@ -3062,6 +3062,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 ivw1.z64 33 6
 python3 -B tools/check_dcache_index_vertical.py mailbox.bin --check --json ivw1.json
 ```
 
+#### Posted words before a row primer
+
+Parameters 7 and 8 of #33 select IPR1, a quiet companion to IVW1.
+The primer uses IVW1's uncached word at physical `0x1ba040` (B).
+The train writes one or four words beginning at `0x1bd028` (A),
+another 2 KiB row of the same bank. Controls move only the stores,
+to `0x1ba428` in the primer's row or `0x222028` in another bank.
+The fixture primes the same local and remote rows before every
+visit. It stops scanout after an empty field and keeps RI refresh
+enabled.
+
+The shared DPC Count origin gates the copied sampler. The runway
+is hot and contains no stack accesses, MMIO or packet writes.
+The last store reaches the fixed `LW` with 0, 1, 2, 4, 8, 12,
+16 or 256 independent slots between them. The register-only control
+occupies the same slot as the `LW` and preserves the complete train.
+At short gaps subtracting its enclosing interval measures the extra
+CPU wait attributable to the read without adding instructions at
+the store/read boundary. The 12-, 16- and 256-slot gaps also keep a
+direct opening triplet within their existing slots. After the primer
+closes, the worker waits in registers for 96 Count before opening the
+separately timed witness. Separate visits read A or B first so a
+witness cannot change the row seen by its peer.
+
+The quiet sweep grades the exact register-control interval and the
+primer curves at each launch residue. It also checks the absolute
+witness clocks and the signed A-minus-B row contrast. Parameter 8
+moves a single store, or its zero-store control, across the next
+projected BANK opportunity. The first and final RI samples retain
+the observed bit change and the projected aperture. The ROM checks
+the settled witness and a service band that covers reads on either
+side of the transition. These probes measure CPU wait and surviving
+row state. The time and order of individual RAM grants remain
+unobserved.
+[VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§12.5.4, uncached loads and stores](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ipr1.z64 33 7
+python3 -B tools/check_index_posted_primer.py mailbox.bin --check --json ipr1.json
+```
+
+[Original-console qualification](qualification/cpu.md#ipr1-posted-words-before-a-row-primer)
+
 #### Direct-boot refresh window and visible refill edge
 
 `RUN 1456` and the controller’s ordinary rerun retain the IRF1
