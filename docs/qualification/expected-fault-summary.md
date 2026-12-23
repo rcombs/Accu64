@@ -34,3 +34,21 @@ and displayed-revision changes reuse those runs. The merge queue rebases
 onto current main and performs full cold Default and same-boot warm ALL
 qualification, including the USB README screenshots. These scoped results
 do not establish a full-suite landing result.
+
+## Rebased full suite and USB screenshots
+
+The integration ROM at `285e9fc` added #2844 alongside the exception
+summary changes. Its SHA-256 is
+`e180cbbdd0a91c2d2928612b1bd98eb10b5345d9e97816670cdf56c0962f2969`.
+An original NTSC N64 with Expansion Pak, direct SummerCart64 boot,
+four neutral controllers and the retained 4 Kbit EEPROM seed completed
+1,690 rows each in cold Default and same-boot warm ALL. Each run
+reported 1,430 passes including 254 observations, 76 Expected results
+and 260 expected skips. The per-ID comparison found no regressions.
+
+The [summary](../screenshots/console-summary.png) and
+[results pager](../screenshots/console-results.png) came from warm
+generation 2. The [timing detail](../screenshots/console-timing.png)
+shows test #24 after a separate command in the same boot. All three native
+framebuffer packets matched the USB reports. The published PNGs use 2×
+nearest-neighbor scaling.
