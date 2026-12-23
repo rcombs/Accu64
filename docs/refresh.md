@@ -684,6 +684,51 @@ python3 tools/check_ri_collision.py raw.bin --json collision.json
 
 [Original-console and emulator results](qualification/timing-state.md#rcs1-ri-collision-and-independent-refill)
 
+### Same-address CPU reads at a BANK opportunity
+
+Parameters `0x04` and `0x05` of #2497 run the RCD1 demand
+sweep with scanout stopped. Both issue one `LW` to physical word
+`0x1b2a00` at the same PC. The KSEG1 word bypasses the D-cache.
+The KSEG0 arms start with a clean invalid line or the same clean
+line already resident. The dependent branch and Count stamps use
+the same instruction slots in all three arms.
+
+The worker anchors to four preceding BANK brackets. It issues an
+uncached prime 300 Count before the projected edge and then
+uses register-only scheduling for the demand. Parameter `0x04`
+primes `0x1b2b00` within the target 2 KiB page. Parameter `0x05`
+primes the next page at `0x1b3300`. The sampler keeps the DPC Count
+origin from `accu_rdp_entry_phase` and gates reciprocal runs at
+opening-stamp phases 0 and 3. The `LW` issues one clock later,
+at phase 1 or 4. The sweep includes both BANK polarities and quiet
+demand cuts 144 Count before and after the target opportunity.
+
+The demand has paired Count stamps at issue and dependent return.
+Quiet RI confirmations and three subsequent BANK brackets follow
+the timed work. The decoder intersects the surrounding brackets
+after projecting them by the 2,979-Count cadence. It subtracts
+each arm's quiet latency at the same phase and BANK direction and
+pairs the excess at the same scheduled cut across overlapping
+opening brackets with the same confirmation outcome. The projected
+BANK aperture dates the visible bit, while admission to the
+underlying refresh remains an inference.
+[VR4300 User's Manual §§4.6.7, 5.4.3–4 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=112) ·
+[§11.3.2, data cache](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+The ROM checks every hot-hit cost and both quiet flanks. At the
+separated +20 through +28 Count cuts, it checks the projected
+release age and the signed difference between the two arms.
+Release age adds the measured issue age to the excess over quiet
+latency. The overlapping onset and the taper at the final blocked
+cut remain available as raw observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rcd1.z64 2497 4
+python3 -B tools/check_ri_collision_demand.py mailbox.bin --json rcd1.json --check
+```
+
+[Original-console qualification](qualification/timing-state.md#rcd1-cached-and-uncached-bank-admission)
+
 ## BANK phase across the automatic refresh gate
 
 ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
