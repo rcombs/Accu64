@@ -519,6 +519,50 @@ python3 -B tools/check_hit_writeback_prior_page.py capture.bin --check
 
 [Console qualification](qualification/cpu.md#hwp1-prior-page-writeback-and-ordered-read)
 
+### MI read after cache writeback
+
+**#2680 MWB1** uses the HWP1 cache train, scratch indices, seed words,
+and two refresh-relative launch ages. Slot 16 writes back a dirty line
+from the final line's 2 KiB page or its congruent peer page. The
+final-line-only control keeps slot 16 clean. Slot 24 then hits a clean
+or dirty line. The instruction sham replaces CACHE
+with NOP at the same PCs. Every case has forms with SYNC and with NOP
+at the SYNC PC. All accesses through the timed successor run in the
+warmed sampler. The original word, backing guards and cache tags are
+checked after the timing window. [VR4300 User's Manual, cache and write buffer](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=280)
+
+The fixed uncached `LW` reads `MI_VERSION` after 0, 1, 2, 4, 8, 16 or
+32 ALU slots. The immediate and 32-slot comparisons also sample
+`MI_INTR`, `VI_WIDTH`, both RAM pages, and a register-only successor
+at the load PC. The natural eviction control replaces the final hit
+with a congruent load miss that evicts a clean or dirty victim. Each
+active arm has its own sham adjusted to the observed read opening age.
+The packet retains launch, issue, SYNC, read opening and return stamps.
+The matched-age tolerance is four Count, and a missing refresh match
+fails the fixture checks. [VR4300 User's Manual, Count and CACHE](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Original hardware paid about 3 Count before an immediate load opened
+after the dirty hit. The `MI_VERSION` service interval then grew by
+2–4 Count for the same-page history and 8–9 Count for the displaced
+history compared with the clean hit. With only the final line dirty,
+the service interval grew by 6–8 Count. `MI_INTR` and `VI_WIDTH` also
+showed an immediate residual after the displaced history. The
+register-only successor bounded the stamping cost. The delayed MI
+reads converged within Count rounding. These observations describe
+the CPU-visible ordering and service intervals. The fixture leaves
+the internal arbitration point unresolved.
+
+Default samples early, intermediate and settled MI probes, both page
+histories, both SYNC choices, the other targets and the eviction
+controls. `RUN 2680 00000001` and `RUN 2680 00000002` select the full
+sweep in forward and reverse order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mwb1.z64 2680 2
+# Retrieve RAW 2680 after the scoped run.
+python3 -B tools/decode_mi_after_writeback.py capture.bin
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
