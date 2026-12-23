@@ -2570,9 +2570,11 @@ physical guards and every payload word after refresh resumes.
 The issue and ordered suffix are measured in CPU clocks
 using IWK1's Count triplets. The ordered suffix includes its
 read and the fixed Count scaffold. The ROM scores the clean
-loop and the 34-clock ordered-suffix contrast between the two
-508-line populations. Dirty issue and individual page increments
-remain observations.
+loop, dirty-minus-clean issue time at each population, the
+128→256 and 256→384 issue increments, and the 34-clock
+ordered-suffix contrast between the two 508-line populations.
+The issue bands combine the two Count halves within each RCP
+phase and allow variation in the sustained writeback train.
 [VR4300 User's Manual §4.9](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=120)
 
 ```sh
@@ -2582,6 +2584,29 @@ python3 -B tools/check_dcache_index_page.py --check iwl1.bin
 ```
 
 [Original-console qualification](qualification/cache-writeback.md#iwl1-full-indexed-writeback-train)
+
+#### Equal-population page turn
+
+Select **Full indexed writeback equal-population page turn** under #33
+or use `RUN 33 00000004` and `RAW 33`. IWR1 uses the same 512-index
+worker and Count stamps with leading populations of 96 and 128 dirty
+lines. Each population has an aligned train at physical `0x1ba000` and
+a train shifted by 1 KiB to `0x1ba400`. The shifted dirty prefix crosses
+the first 2 KiB boundary after 64 lines. Both placements retain the same
+number of clean tail operations and use the same physical primer
+(`0x1ba040`) and ordered suffix (`0x1bc440`). Shifting the train rotates
+the cache indices and changes the addresses written back. Subtract
+each placement's clean arm before comparing equal dirty populations.
+The raw packet retains all six opening phases in both visit orders,
+with independent issue and ordered-suffix intervals and the same
+backing, tag and refresh checks as IWL1. The ROM scores the clean
+loop and suffix and each signed page-turn issue contrast.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 iwr1.z64 33 4
+python3 -B tools/scope_mailbox.py extract mailbox.bin iwr1.bin --rom iwr1.z64
+python3 -B tools/check_dcache_index_page.py --check iwr1.bin
+```
 
 #### Direct-boot refresh window and visible refill edge
 
