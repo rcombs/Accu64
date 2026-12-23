@@ -8,7 +8,7 @@ enum {
     VKW_TEST_MODE = 1 << 7, VKW_TEST = 4, VKW_RGBA16 = 8,
     VKW_ARMS = 4, VKW_CLASSES = 4, VKW_VISITS = 2, VKW_LEGACY_ROWS = VKW_ARMS * VKW_CLASSES * VKW_VISITS,
     VKW_MODE_PROFILE = 2, VKW_MODE_REVERSE = 3,
-    VKW_SWEEP_H140 = 4, VKW_SWEEP_H108 = 5, VKW_SWEEP_RGBA16 = 6,
+    VKW_SWEEP_H140 = 4, VKW_SWEEP_H108 = 5, VKW_SWEEP_RGBA16 = 6, VKW_SWEEP_THRESHOLD = 7,
     VKW_FIRST_AGE = 3300, VKW_H_SHIFT = 32, VKW_AGE_SHIFT = 123,
     VKW_HEAD_32 = 2780, VKW_HEAD_16 = 2957,
     VKW_DIAGNOSTIC_ADDR = 24, VKW_BANK = 1 << 16, VKW_REFRESH = 1 << 17,
@@ -18,8 +18,13 @@ enum {
 static const uint16_t vkw_32_ages[] = {0, VKW_HEAD_32, VKW_FIRST_AGE};
 static const uint16_t vkw_16_ages[] = {0, 2850, VKW_HEAD_16, 3330, 3570, 3810};
 static const uint16_t vkw_32_sweep[] = {VKW_HEAD_32, 3121, 3446, 3776, 4115, 4454, 4793, 5132, 5471};
+/* Head, H start, and 256 dots farther into the same line. Stagger the
+ * two later trains in thirds of the original 28-Count cadence. */
+static const uint16_t vkw_threshold_ages[] = {
+    0, 2949, VKW_HEAD_16, 3366, 3375, 3384, 4352, 4361, 4370,
+};
 enum {
-    VKW_32_ARMS = 2 * VKW_ARMS,
+    VKW_32_ARMS = 2 * VKW_ARMS, VKW_THRESHOLD_ARMS = 2 * VKW_ARMS,
     VKW_32_ROWS = 2 * VKW_32_ARMS * (sizeof vkw_32_ages / sizeof *vkw_32_ages),
     VKW_16_ROWS = VKW_ARMS * (sizeof vkw_16_ages / sizeof *vkw_16_ages),
     VKW_MODE_ROWS = VKW_VISITS * (VKW_32_ROWS + VKW_16_ROWS),
@@ -58,6 +63,8 @@ _Static_assert(offsetof(struct vkw_clock, read) == VKW_READS && sizeof(struct vk
                "VKW1 wire and worker layout");
 _Static_assert(VKW_32_ARMS * (sizeof vkw_32_sweep / sizeof *vkw_32_sweep) == VKW_MODE_ROWS / VKW_VISITS,
                "VKW1 sweep and reciprocal profile share packet capacity");
+_Static_assert(VKW_THRESHOLD_ARMS * (sizeof vkw_threshold_ages / sizeof *vkw_threshold_ages) ==
+               VKW_MODE_ROWS / VKW_VISITS, "RGBA16 threshold profile fits the existing VKW1 packet");
 
 static void vkw_restore(void)
 {
@@ -84,15 +91,18 @@ static void vkw_grade_map(unsigned visit, const struct vkw_row *r)
 {
     const bool fetched = (r->arm & (VKW_ACTIVE | VKW_KILLED | VKW_TEST)) == VKW_ACTIVE;
     const bool rgba16 = r->arm & VKW_RGBA16;
+    const bool threshold = rgba16 && r->h == 128;
     for (unsigned i = 0; i < SLOTS; ++i) {
         /* The translated window advances the source and exchanges the
          * lower and upper runs in the captured original-console map. */
         const unsigned group = i / 4;
-        const unsigned word = PAD + (rgba16 ? (group % 16) * 2 :
+        const unsigned bank_start = threshold ? 32 + group / 16 * 32 : 0;
+        const unsigned word = PAD + (rgba16 ? bank_start + (group % 16) * 2 :
                                      r->h == 108 ? 288 + group * 2 : 846 + (group ^ 16) * 2);
         uint32_t expected = vkw_seed(visit, i);
-        /* The slow RGBA16 X increment leaves the lower bank seeded. */
-        if (fetched && (!rgba16 || group >= 16)) {
+        /* #2708 leaves the lower bank seeded at H=127 and puts word
+           32 in the lower bank and word 64 in the upper at H=128. */
+        if (fetched && (!rgba16 || threshold || group >= 16)) {
             if (i % 4 < 2)
                 expected = vkw_source(visit, word + i % 4);
             else
@@ -180,6 +190,8 @@ static void vkw_grade_modes(struct vkw_packet *p)
         if (!age || !active->completed || !empty->completed)
             continue;
         semantic_check(&p->log, i, 0x3a2, vkw_common_open(active, empty, 0), 1);
+        if (p->parameter == VKW_SWEEP_THRESHOLD)
+            continue;
         const bool rgba16 = active->arm & VKW_RGBA16;
         if (age == (rgba16 ? VKW_HEAD_16 : VKW_HEAD_32)) {
             /* The earlier RGBA32 train places the head read later,
@@ -254,6 +266,8 @@ static void vkw_scan(unsigned visit, struct vkw_row *p)
     p->ri_after = *ri;
     p->clock = *clock;
     vi[CTRL] = DIAGNOSTIC;
+    if (VKW->parameter == VKW_SWEEP_THRESHOLD)
+        semantic_check(&VKW->log, visit, 0x305, vi[TEST_ADDR], VKW_DIAGNOSTIC_ADDR);
     read_line(p->line);
     read_line(p->repeat);
 
@@ -279,6 +293,12 @@ static void vkw_mode_arm(unsigned index, unsigned parameter, struct vkw_row *row
     unsigned slot = index % cohort;
     if (reverse)
         slot = cohort - 1 - slot;
+    if (parameter == VKW_SWEEP_THRESHOLD) {
+        row->arm = VKW_RGBA16 | (slot & VKW_ACTIVE) | ((slot & 2) ? VKW_TEST : 0);
+        row->h = 127 + (slot / VKW_ARMS % 2);
+        row->age = vkw_threshold_ages[slot / VKW_THRESHOLD_ARMS];
+        return;
+    }
     if (parameter >= VKW_SWEEP_H140) {
         /* Stagger the first read while retaining the same hot loop, so
          * a short request between one train's reads can hit another. */
@@ -309,12 +329,16 @@ static void vkw_mode_arm(unsigned index, unsigned parameter, struct vkw_row *row
 
 static void kill_write_enable(struct accu_result *result)
 {
+    const unsigned parameter = accu_test_argument();
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    if (parameter == VKW_SWEEP_THRESHOLD && get_memory_size() != 0x800000) {
+        accu_skip(result, ACCU_SKIP_RUNTIME_CONFIG);
+        return;
+    }
     struct vkw_packet *const p = VKW;
-    const unsigned parameter = accu_test_argument();
     const bool test_mode = parameter >= VKW_MODE_PROFILE;
     const unsigned expected = test_mode ? VKW_MODE_ROWS : parameter ? VKW_LEGACY_ROWS : VKW_ARMS;
     const size_t bytes = offsetof(struct vkw_packet, row) + expected * sizeof(struct vkw_row);
@@ -385,6 +409,7 @@ static const struct accu_parameter_range vkw_ranges[] = {
     {VKW_SWEEP_H140, VKW_SWEEP_H140, 1, "RGBA32 TEST_MODE aperture sweep at H=140"},
     {VKW_SWEEP_H108, VKW_SWEEP_H108, 1, "RGBA32 TEST_MODE aperture sweep at H=108"},
     {VKW_SWEEP_RGBA16, VKW_SWEEP_RGBA16, 1, "RGBA16 TEST_MODE aperture sweep"},
+    {VKW_SWEEP_THRESHOLD, VKW_SWEEP_THRESHOLD, 1, "RGBA16 TEST_MODE at H=127 and H=128"},
 };
 static const struct accu_parameters vkw_parameters = {
     .ranges = vkw_ranges, .range_count = sizeof vkw_ranges / sizeof *vkw_ranges,

@@ -33,6 +33,10 @@ def schedule(parameter):
     elif parameter == 6:
         cells = [(8 | arm, 127, 2780 + aperture * 177)
                  for aperture in range(18) for arm in (0, 1, 4, 5)]
+    elif parameter == 7:
+        cells = [(8 | arm, h, age)
+                 for age in (0, 2949, 2957, 3366, 3375, 3384, 4352, 4361, 4370)
+                 for h in (127, 128) for arm in (0, 1, 4, 5)]
     else:
         h = 140 if parameter == 4 else 108
         cells = [(arm, h, age) for age in (2780, 3121, 3446, 3776, 4115, 4454, 4793, 5132, 5471)
@@ -65,7 +69,7 @@ def decode(raw):
     checks, failures, arm, field, actual, wanted = data[12:18]
     saved = data[25:]
     if (magic, test_id, data[23]) != (0x564b5731, ID, ID) or not (
-            version == 1 and parameter in (0, 1) or version == 2 and 2 <= parameter <= 6):
+            version == 1 and parameter in (0, 1) or version == 2 and 2 <= parameter <= 7):
         raise ValueError("unexpected VKW1 identity")
     cells = schedule(parameter)
     if expected != len(cells) or count > expected or len(raw) != HEADER.size + ROW.size * expected:
