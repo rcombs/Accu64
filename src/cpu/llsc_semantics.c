@@ -181,6 +181,8 @@ static void consecutive_arm(struct semantic_log *l, bool wide, unsigned offset, 
     if (trap) {
         semantic_check(l, arm, 5, s.lo & 0x8000007c, 9 << 2);
         semantic_check(l, arm, 6, (uint32_t)s.hi, break_pc);
+        if (!l->failures)
+            accu_record_handled_exception();
     }
 
     /* Check both destinations and all guards. A word store replaces

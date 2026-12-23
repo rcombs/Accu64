@@ -228,6 +228,8 @@ NBI_CODE static void publish(struct accu_result *result)
     const size_t bytes = offsetof(struct packet, rows) + report.complete * sizeof report.rows[0];
     data_cache_hit_writeback(&report, bytes);
     accu_probe_capture(ACCU_NESTED_IP2, &report, bytes);
+    if (!report.flags)
+        accu_record_handled_exception(); /* Verified AdEL primer and nested AdES. */
     if (result->kind != ACCU_FAULT)
         accu_exact(result, report.flags, 0);
 }

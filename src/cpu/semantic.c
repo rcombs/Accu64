@@ -125,6 +125,10 @@ static void run(struct semantic_cpu *s, const uint32_t *words, unsigned count, u
     t->kernel_status = (s->status | 0x20000000u) & ~0x1fu;
     s->normal = 0;
     semantic_cpu_enter(s, (void *)(uintptr_t)entry);
+    /* The owning row grades this frame and recovery before it can pass.
+     * Interrupt delivery (ExcCode zero) is not a synchronous fault. */
+    if (t->hits && (t->cause & 0x7c))
+        accu_record_handled_exception();
 }
 
 void semantic_cpu_run(struct semantic_cpu *s, const uint32_t *words, unsigned count)

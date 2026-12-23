@@ -446,6 +446,8 @@ JSI_CODE static void publish(struct accu_result *result)
     data_cache_hit_writeback(&report, bytes);
 
     accu_probe_capture(paired ? PAIRED_ID : ACCU_JR_SC_IP2, &report, bytes);
+    if (!report.flags)
+        accu_record_handled_exception(); /* Both variants verify the BREAK seed. */
     if (result->kind != ACCU_FAULT)
         accu_exact(result, report.flags, 0);
 }

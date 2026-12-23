@@ -181,6 +181,8 @@ JSI_CODE static void nll_publish(struct accu_result *result)
     const size_t bytes = offsetof(struct nll_packet, rows) + nll_report.complete * sizeof(struct nll_row);
     data_cache_hit_writeback(&nll_report, bytes);
     accu_probe_capture(NLL_ID, &nll_report, bytes);
+    if (!nll_report.flags)
+        accu_record_handled_exception(); /* Even non-faulting arms verify an AdEL primer. */
     if (result->kind != ACCU_FAULT)
         accu_exact(result, nll_report.flags, 0);
 }

@@ -147,6 +147,8 @@ static void badvaddr_retention(struct accu_result *result)
     data_cache_hit_writeback((void *)&badva_trace, sizeof badva_trace);
 
     accu_exact(result, bad, 0);
+    if (!bad)
+        accu_record_handled_exception();
 }
 
 void accu_badvaddr_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);

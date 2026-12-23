@@ -190,6 +190,8 @@ static void finish(struct accu_result *result)
 
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_KSU_LOAD, &report, sizeof report);
+    if (!report.flags)
+        accu_record_handled_exception();
     if (result->kind != ACCU_FAULT)
         accu_exact(result, report.flags, 0);
 }
