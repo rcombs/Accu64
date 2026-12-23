@@ -583,6 +583,7 @@ static void score(struct accu_result *result, struct packet *p)
 }
 
 #include "vi_aa_word.inc"
+#include "vi_aa_row.inc"
 
 static void test(struct accu_result *result)
 {
@@ -597,6 +598,10 @@ static void test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     if (profile == WORD_SWEEP) {
         vaw_test(result);
+        return;
+    }
+    if (profile == VRD_PROFILE || profile == VRD_HORIZONTAL) {
+        vrd_test(result, profile);
         return;
     }
     if (profile != COMPACT) {
@@ -704,6 +709,8 @@ static void test(struct accu_result *result)
 static const struct accu_parameter_range ranges[] = {
     {SWEEP, SWEEP, 1, "Horizontal sweep"}, {COVERAGE, COVERAGE, 1, "Matched coverage sweep"},
     {WORD_SWEEP, WORD_SWEEP, 1, "AA0, AA1 and AA2 word admission"},
+    {VRD_PROFILE, VRD_PROFILE, 1, "VI row displacement and bank crossover"},
+    {VRD_HORIZONTAL, VRD_HORIZONTAL, 1, "First eight AA word admission windows"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2475 = {.parameters = &parameters};

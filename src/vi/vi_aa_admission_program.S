@@ -1,4 +1,4 @@
-#include "vi_aa_word_layout.h"
+#include "vi_aa_row_layout.h"
 #include "cpu/count_phase_gate.inc"
 
     .set push
@@ -20,6 +20,8 @@ vaa_warm_end:
     bne     $t0,$t1,2b
      nop
     .balign 32
+    .globl vaa_warm_entry
+vaa_warm_entry:
 .Lwarm:
     lui     $v0,0xa440
     mfc0    $v1,$9
@@ -330,4 +332,141 @@ vaw_load:
      nop
     .balign 32
 vaw_end:
+
+    .globl vrd_start, vrd_prime_load, vrd_end
+vrd_start:
+    /* Only the row and expanded horizontal profiles enter here.
+       Bring the compare forward one line at a time, with the same
+       demand PC and interrupt polling grid as VAW1. */
+    lui     $v0,0xa440
+    mfc0    $v1,$9
+    li      $t8,2000000
+    addu    $v1,$v1,$t8
+    li      $t3,VAA_BEAM-6
+    bal     .Ledge_start
+     li     $t6,VAA_BEAM-4
+    bal     .Lvrd_compare
+     li     $t6,VAA_BEAM-2
+    lw      $t0,VRD_LATE($a0)
+    bnez    $t0,.Lvrd_demand_edge
+     nop
+    bal     .Lvrd_prime
+     nop
+.Lvrd_demand_edge:
+    lui     $v0,0xa440
+    bal     .Lvrd_compare
+     li     $t6,VAA_BEAM
+    lw      $t0,VRD_LATE($a0)
+    beqz    $t0,vaw_gate
+     nop
+    bal     .Lvrd_prime
+     nop
+    lw      $t4,VRD_PRIME_EDGE($a0)
+    lw      $t2,VRD_PRIME_EDGE+4($a0)
+    b       vaw_gate
+     nop
+
+.Lvrd_compare:
+    sw      $t6,12($v0)
+    sw      $zero,16($v0)
+    sync
+    ori     $t6,$zero,8192
+.Lvrd_clear:
+    mfc0    $t1,$13
+    andi    $t5,$t1,0x400
+    beqz    $t5,.Lvrd_edge
+     addiu  $t6,$t6,-1
+    bnez    $t6,.Lvrd_clear
+     nop
+    jr      $a3
+     li     $v0,1
+.Lvrd_edge:
+    /* After a clear sample, the Cause reads are six clocks apart.
+       The first Count on the taken path is four clocks later. */
+    mfc0    $t1,$13
+    andi    $t5,$t1,0x400
+    bnez    $t5,.Lvrd_edge_found
+     addiu  $t6,$t6,-1
+    bnez    $t6,.Lvrd_edge
+     nop
+    jr      $a3
+     li     $v0,1
+.Lvrd_edge_found:
+    mfc0    $t2,$9
+    addiu   $t2,$t2,-2
+    jr      $ra
+     addiu  $t4,$t2,-3
+
+.Lvrd_prime:
+    sw      $t4,VRD_PRIME_EDGE($a0)
+    sw      $t2,VRD_PRIME_EDGE+4($a0)
+    addiu   $t5,$t4,VRD_PRIME_AGE
+    lui     $t8,0xa470
+    mfc0    $t0,$9
+    lw      $t1,16($t8)
+    mfc0    $t3,$9
+    sw      $t0,VRD_PRIME_RI($a0)
+    sw      $t1,VRD_PRIME_RI+4($a0)
+    sw      $t3,VRD_PRIME_RI+8($a0)
+    lui     $t8,0x2000
+    or      $t8,$t8,$a1
+    move    $v0,$a3
+    move    $a3,$zero
+    lw      $v1,VAW_ORIGIN($a0)
+    mthi    $ra
+    bal     1f
+     nop
+1:  addiu   $t9,$ra,.Lvrd_pad-1b+20
+    accu_count_phase_jump $v1
+.Lvrd_pad:
+    .space 20,0
+    b       .Lvrd_aligned
+     nop
+.Lvrd_aligned:
+    /* Match the VAW1 gate's phase-to-open runway. The prime uses
+       phase zero for both physical placements and both RI banks. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t6,$9
+    addiu   $t5,$t5,-7
+    nop
+    nop
+.Lvrd_prime_wait:
+    mfc0    $t7,$9
+    nop
+    nop
+    subu    $t7,$t7,$t5
+    bltz    $t7,.Lvrd_prime_wait
+     nop
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t6,$9
+vrd_prime_load:
+    lw      $t3,VAA_PRIME_DISP($t8)
+    or      $t3,$t3,$zero
+    mfc0    $t7,$9
+    sw      $t0,VRD_PRIME_OPEN($a0)
+    sw      $t1,VRD_PRIME_OPEN+4($a0)
+    sw      $t6,VRD_PRIME_OPEN+8($a0)
+    sw      $t6,VAA_PRIME_LO($a0)
+    sw      $t3,VAA_PRIME_VALUE($a0)
+    sw      $t7,VAA_PRIME_HI($a0)
+    mfhi    $t8
+    jr      $t8
+     move   $a3,$v0
+
+    .balign 32
+vrd_end:
     .set pop

@@ -1192,6 +1192,45 @@ python3 -B tools/check_vi_aa_word.py --check mailbox.bin
 
 [Console qualification](qualification/memory.md#vaw1-rgba16-aa-word-admission)
 
+#### VI row displacement and early AA word windows
+
+**#2475 parameter 4 (VRD1)** uses the original VAW1 uncached LW
+and dependent return witness. The same-page prime, clean cached
+victim, and demand move together between the original placement at
+`0x680000` and the separate VAA1 placement at `0x240000`. The VI
+plane stays at `0x640000`. AA2 scans with V empty and H open,
+V passing and H closed, or both windows passing. A prime opens
+near +96 Count from the preceding or measured line's compare,
+well before the `+368` and `+388` Count demand cuts.
+
+The worker brackets each compare with Cause reads and resolves the
+prime's phase from three Count stamps at the actual load PC. It gates
+the prime at DPC-relative phase zero across placements and refresh
+BANK values. The demand retains the original reciprocal phase and
+Count-half witnesses. The packet includes the RI read before the
+prime and the RI reads straddling demand. The comparisons retain
+both BANK labels separately. Cache tags, backing values, the prime
+payload, scanout guards and beam remain checked in ROM. The ROM
+matches both placement openings in each demand BANK. For the two
+pre-horizontal demand ages, it grades 44 CPU clocks for the near
+preceding-line prime with V passing, and 36 for the other arms.
+[VR4300 User's Manual §§4.6.7, 6.3.3 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+**Parameter 5** keeps the preceding-line prime and the original
+placement. It sweeps neighboring ages across the first eight
+nominal AA service slots, with an H-closed peer at every age.
+The decoder retains individual idle and delayed returns, and
+pairs each read with the closed sample only where their measured
+opening brackets intersect. The ROM grades the H-closed controls
+and the quiet left cut of each slot. Transition cuts retain every
+observed return and its aperture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-row.z64 2475 4
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-word-windows.z64 2475 5
+python3 -B tools/check_vi_aa_row.py --check mailbox.bin --json rows.json
+```
+
 ### Cached zero-fill within one VI line
 
 ID 1470 keeps VI_ORIGIN, NTSC

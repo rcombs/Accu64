@@ -1638,7 +1638,7 @@ ID | Test | Run | Registration
 2472 | cpu.posted-word-successor-page (CPU clocks) | [`dpp_test`](../src/dcache/dcache_posted_page.inc#L154) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L47)
 2473 | cpu.icache-index-restart-page (CPU clocks) | [`irp_test`](../src/icache/icache_index_restart.inc#L223) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L319)
 2474 | sp.read-victims-refresh-phase (Count) | [`bvr_test`](../src/sp/sp_read_victims_refresh.inc#L403) | [`sp_cache_refill_victims.c`](../src/sp/sp_cache_refill_victims.c#L42)
-2475 | vi.aa-horizontal-admission (Count) | [`test`](../src/vi/vi_aa_admission.c#L587) | [`vi_aa_admission.c`](../src/vi/vi_aa_admission.c#L711)
+2475 | vi.aa-horizontal-admission (Count) | [`test`](../src/vi/vi_aa_admission.c#L588) | [`vi_aa_admission.c`](../src/vi/vi_aa_admission.c#L718)
 2476 | rdp.retained-z-alignment (Count) | [`test`](../src/rdp/rdp_retained_z.c#L585) → [`run_scope`](../src/rdp/rdp_retained_z.c#L529) | [`rdp_retained_z.c`](../src/rdp/rdp_retained_z.c#L596)
 2477 | rdp.loadblock-horizontal-phase [ppm] | [`test`](../src/rdp/rdp_loadblock_horizontal.c#L318) | [`rdp_loadblock_horizontal.c`](../src/rdp/rdp_loadblock_horizontal.c#L437)
 2478 | pi.buffer-video-phase (Count) | [`pbv_test`](../src/pi/pi_buffer_video.inc#L290) | [`pi_staging.c`](../src/pi/pi_staging.c#L559)
