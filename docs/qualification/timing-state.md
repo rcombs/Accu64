@@ -2700,6 +2700,46 @@ contains the exact ROMs and raw packets, including the calibration
 and pre-repair warm failure. The addressed handoff SHA-256 is
 `59b9cd13cedceebec82632351d48c4966e0e70f147d62150389646e0b43178c2`.
 
+## RCD1 cached and uncached BANK admission
+
+The two #2497 RCD1 profiles each passed 492 visits on two independent
+NTSC N64 cold boots with the Expansion Pak and SummerCart64 direct
+boot. A warm USB session passed the compact Default in 69.8 ms,
+the existing 384-visit RCS1 sweep and both 492-visit RCD1 profiles.
+[Fixture and decoder](../refresh.md#same-address-cpu-reads-at-a-bank-opportunity)
+
+All arms use the same `LW` at physical word `0x1b2a00` and the same
+dependent branch. `ri_collision_demand` acquires the DPC Count origin
+before preparing the RAM fixture. The installed `rcd_sampler` gates
+the final opening stamp at phases 0 and 3, with `LW` one cycle later.
+`grade_demand` checks the realized phase, BANK brackets, returned
+words and cache tags for each visit. Compact RCS1 retains its
+existing Count gate and four surrounding pre-edge BANK brackets.
+
+Cold measurements are in CPU clocks. The last column is the signed
+refill-minus-word release contrast at the separated +20 through
++28 Count cuts. It subtracts each arm's quiet cost and accounts for
+the differences in actual issue time within the projected aperture.
+
+| Prime placement | Quiet uncached word | Quiet clean refill | Hot hit | Adjusted release contrast |
+| --- | ---: | ---: | ---: | ---: |
+| Same page, `0x1b2b00` | 37 | 39 | 5 | −3 to +3 |
+| Displaced page, `0x1b3300` | 45 | 46 | 5 | −2 to +3 |
+
+Each profile contributes 40 matched cold pairs at those cuts. Both
+placements reached up to 84 extra clocks across their two demanding
+arms. All four cold sweeps returned to quiet cost by the +40 Count
+sample. The earliest blocked samples lie in the nominal −6 to 0 Count
+cuts across the two arms and prime placements. Those issue intervals
+overlap the projected edge, and the scouts and scored runs can show
+different arms blocked at the same programmed cut. The separated
+release data show similar delays after subtracting the activation
+cost. The relative admission order and a distinct onset shift from
+the displaced prime remain unresolved.
+
+The raw packets, scoped ROMs and signed comparisons are archived at
+`Accu64Validation/runs/cpu-word-line-same-refresh-admission-4855f70a/`.
+
 ## RCS1 RI collision and independent refill
 
 Two original NTSC direct cold boots passed the 384-visit
