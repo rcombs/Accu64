@@ -1556,6 +1556,58 @@ python3 -B tools/check_rcp_command_spacing.py rgc1.bin
 
 [Console qualification](qualification/contention.md#psc1-single-cpu-mmio-probes-at-sp-launch)
 
+#### SP_STATUS sampling versus the CPU reply
+
+PSS1 (#2688) uses the PSC1 incoming 8-byte transfer, original CPU
+load PC, uncached prime, and register-only release gate. It loads the
+DMA length and the signal word before the RSP runway. Each visit
+places one `SET_SIG0`, an inert SP_STATUS write, or a NOP in the
+runway. The DMA slot and marker slot can move independently. The
+paired parked visit annuls RD_LEN, and a marker that would occupy
+the same instruction slot is recorded as missing.
+[RSP Programmer’s Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+Readback of SIG0 brackets when the programmed marker became visible
+to the CPU load. The packet also retains the CPU Count opening and
+return with their half phases, the clear-HALT and RI BANK apertures,
+and raw register and payload guards. The decoder keeps CPU clocks
+and RSP slots distinct and converts a difference in programmed slots
+at three CPU clocks per two RSP clocks. The resulting aperture also
+includes delays on the marker path. Separate local-head visits annul
+the CPU load and check whether changing the marker affects visible
+DMA progress. The parked cursor check uses the published SP_DRAM_ADDR
+readback before release as its reference.
+[VR4300 User’s Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The independent VI_CURRENT cohort keeps the VI counter running with
+both fetch windows closed. Before priming, the warmed worker brackets
+an ordinary line transition using the VRC1 method. A later gate moves
+the RSP release and single CPU probe together across the next line.
+The packet retains both the earlier edge bracket and the realized
+opening and close. The decoder groups DMA-on and parked samples by
+their VI and RI relationship and keeps the old-to-new apertures.
+Crystal drift and the observed edge width limit the resolution.
+[VRC1 line-transition measurements](cpu.md#vi_current-and-mi_intr-read-cadence)
+
+At the fixed PSC1 opening, the last visible parked marker is slot 150.
+Across shifts −4 through +3, the live cutoff moves by 0, 1, 2, 3, 2,
+2, 2 and −1 RSP slots. The marker-free return extends by 0, 1, 3,
+4, 3, 3, 3 and 0 CPU clocks. The largest cutoff movement is
+compatible with pre-sample delay, with additional uncertainty from the
+marker command. The running-VI brackets leave the sampling and reply
+components unresolved at CPU-clock resolution.
+
+The ROM checks the programmed status cutoff, marker-free reply delta,
+local-head endpoints and the early and late VI line controls. Default
+uses the boundary markers at four launch shifts, separate local-head
+controls and the early and late running-VI visits at shift −1. Parameters
+1 and 2 run the full matrix in reciprocal orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pss1.z64 2688 1
+python3 -B tools/decode_mmio_sp_sample.py raw.bin
+```
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
