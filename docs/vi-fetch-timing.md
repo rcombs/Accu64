@@ -154,6 +154,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vkw1.z64 2841 1
 python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw1.json
 ```
 
+### Contended stopped-line scope
+
+`RUN 2717 00000001` runs one-line, always-AA RGBA32 scanouts at
+pitch 320 and V 161–163. The same tagged source and independently
+seeded diagnostic banks are used in quiet and loaded visits, in
+both visit orders. A fixed uncached, 32-bit CPU load runs 320
+times at the CURRENT 160 opening for X steps 512 and 896.
+Shorter 16-load bursts sweep across a post-head block with H
+starts 108 and 76 at the same width. Empty-V and early and late
+pressure controls keep the exact quiet-state verdict.
+
+The fixed worker brackets CURRENT 158 and 160 against Count.
+The shared DPC origin gates the actual opening on complementary
+CPU halves at the same RCP phase. Refresh stays enabled and its
+configuration is sampled outside the active window. Quiet visits
+wait in registers through the same deadline as the loaded arm.
+The worker stops the VI in blank before diagnostic reads, and
+the ROM verifies the restored buffer and programmed registers.
+[VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+· [Nintendo 64 Programming Manual, VI DMA](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-01.html)
+
+The ROM checks every quiet slot, CPU read completion and payload,
+and fixture integrity. Under active pressure each half of an
+eight-byte group may retain its seed or contain a correctly aligned
+word from the union of the scheduled source footprints. The raw
+address, auxiliary byte and zero slot distinguish a complete group
+from a partial update. The decoder reports source differences by
+bank, center and neighbor lane, with separate addresses for the
+two words. The resulting offsets and any other-bank source parity
+are observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-pressure.z64 2717 1
+python3 -B tools/check_vi_contended_line.py mailbox.bin --check
+```
+
 ## A late neighbor can change banks
 
 Use RGBA32 mode 0, pitch 320 pixels, H start 108, X increment 672,
