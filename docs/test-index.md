@@ -1671,7 +1671,7 @@ ID | Test | Run | Registration
 2500 | cpu.sp-issuer-annulled-slot (Count) | [`sal_test`](../src/sp/sp_issuer_annulled_slot.inc#L179) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L337)
 2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L184)
 2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L216) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L284)
-2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L300) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L391)
+2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L299) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L392)
 2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L274) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L361)
 2505 | pi.bulk-return-cadence (Count) | [`pbr_test`](../src/pi/pi_bulk_return_cadence.inc#L144) | [`pi_staging.c`](../src/pi/pi_staging.c#L563)
 2506 | pi.buffer-visible-prefix (Count) | [`pvp_test`](../src/pi/pi_buffer_visible_prefix.inc#L114) | [`pi_staging.c`](../src/pi/pi_staging.c#L565)

@@ -56,8 +56,8 @@ struct packet {
     uint32_t magic, version, stride, complete, flags, data, code[ISSUERS];
     struct state before, after;
     struct row rows[VISITS][ISSUERS][LENGTHS][PEERS][GAPS][ARMS];
-    struct edge_witness trace[VISITS][ISSUERS][PEERS][2][ARMS][SRT_TRACE_COUNT];
-    uint32_t gate_out[VISITS][ISSUERS][PEERS][2][ARMS];
+    struct edge_witness trace[VISITS][ISSUERS][PEERS][GAPS][ARMS][SRT_TRACE_COUNT];
+    uint32_t gate_out[VISITS][ISSUERS][PEERS][GAPS][ARMS];
 };
 struct recovery {
     uint32_t code[ISSUERS][CODE_WORDS], plan[sizeof(struct plan) / 4],
@@ -138,7 +138,8 @@ static bool first_store(unsigned arm) { return arm >= STORE; }
 static bool tail_stores(unsigned arm) { return arm >= STORES; }
 static bool group_load(unsigned arm) { return arm == LOAD || arm == PAIR || arm == QUARTET; }
 
-static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bool peer, unsigned gap, unsigned arm)
+static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bool peer, unsigned gap,
+                    unsigned arm, bool refined)
 {
     uint32_t image[CODE_WORDS];
     uint32_t *const slots = image + SRT_LOOP / 4;
@@ -158,9 +159,7 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
     local->rounds = rounds;
     local->expected = expected;
     local->sample.moved = 0;
-    const bool refine_zero = !issuer && rounds == 32 && peer && !gap;
-    const bool use_refined_edge = (rounds == 32 && gap == 1) || refine_zero;
-    if (use_refined_edge)
+    if (refined)
         launch_edge->lead = REFINED_TRAIN_LEAD;
     else
         launch_edge->lead = gap == 1 ? ONE_GAP_LEAD : LEAD;
@@ -174,7 +173,7 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
         r->flags |= BAD_VALUE;
 
     typedef void (*launcher)(volatile struct plan *, unsigned, uintptr_t, volatile struct edge *);
-    const uintptr_t launch = use_refined_edge ? SRT_PHASE_LAUNCH : MIX_GATE_LAUNCH;
+    const uintptr_t launch = refined ? SRT_PHASE_LAUNCH : MIX_GATE_LAUNCH;
     ((launcher)launch)(local, 0, entries[issuer], launch_edge);
     if (!(launch_edge->bank & RI_BANK)) {
         /* Static BANK models can still exercise the functional arms. */
@@ -309,7 +308,7 @@ static void test(struct accu_result *result)
 
     memset((void *)p, 0, sizeof *p);
     p->magic = MAGIC;
-    p->version = 5;
+    p->version = 6;
     p->stride = sizeof(struct row);
     p->data = SRT_DATA;
     p->code[0] = SRT_DMEM;
@@ -353,17 +352,19 @@ static void test(struct accu_result *result)
                         for (unsigned i = 0; i < ARMS; ++i) {
                             const unsigned arm = visit ? ARMS - 1 - i : i;
                             volatile struct row *const r = &p->rows[visit][issuer][length][peer][gap][arm];
-                            const bool refined = length == 1 && (gap == 1 || (!gap && !issuer && peer));
+                            /* DMEM peer trains at the two outer gaps need
+                               the refined opening for the quartet contrast. */
+                            const bool refined = length == 1 && (gap == 1 || (!issuer && peer));
                             if (refined && !i) {
                                 /* Exercise the complete copied dispatch before
                                    scoring its first opening. */
                                 struct row warm = {0};
-                                run_row(&warm, issuer, lengths[length], peer, gaps[gap], SHAM);
+                                run_row(&warm, issuer, lengths[length], peer, gaps[gap], SHAM, refined);
                                 p->flags |= warm.flags;
                                 if (warm.unmatched_edge)
                                     p->flags |= BAD_EDGE;
                             }
-                            run_row(r, issuer, lengths[length], peer, gaps[gap], arm);
+                            run_row(r, issuer, lengths[length], peer, gaps[gap], arm, refined);
                             if (refined) {
                                 p->gate_out[visit][issuer][peer][gap][arm] = local->gate_out;
                                 for (unsigned edge = 0; edge < SRT_TRACE_COUNT; ++edge)
