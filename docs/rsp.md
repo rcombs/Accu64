@@ -4071,10 +4071,13 @@ reads. The exact latch clock within that interval remains unresolved.
 VI crosses a field with an empty vertical window before stopping.
 The test keeps CPU interrupts masked, preserves the SP local banks
 and video state, and checks for quiescent DMA and unchanged interrupt
-state during sampling. RI and the other device registers are
-sampled outside the timed window. The fixed CPU image and RSP
-observer reside in their test overlay and run from known scratch
-addresses.
+state during sampling. After warming the image, the worker brackets
+an RI BANK edge and settles before the Count phase gate. The packet
+retains the edge bracket and checks that the observation completes
+inside that refresh interval. This controls the additional VI8
+return cost observed when the write train approaches the next edge.
+The fixed CPU image and RSP observer reside in their test overlay and
+run from known scratch addresses.
 
 RSP COP0 STATUS and the SIG0 write masks are defined in the RSP
 programming guide. The processor manual describes the CPU write buffer
@@ -4163,6 +4166,36 @@ close against the common-launch estimate.
 python3 -B tools/scope_mailbox.py select accu64.z64 mis1.z64 2682 2
 # Retrieve RAW 2682 after the scoped run.
 python3 -B tools/decode_mi_across_sp_store.py capture.bin
+```
+
+#### MIS2 absolute SIG0 and DMEM sample timing
+
+Parameters 3 and 4 of **#2682** run the same matrix in opposite
+orders. The cached CPU loop moves the signal slot in one-clock steps
+around the original release age at all six launch phases. Both the
+empty prefix and two same-value `VI_WIDTH` writes share the original
+release and signal PCs. A quiet visit for each prefix omits the signal
+store and checks that all 128 RSP samples stay clear.
+
+Signal visits retain the status train and the CPU envelope around the
+posted write. The first-set index comes directly from the resident
+`MFC0/NOP/SW` observer. Separate visits omit the signal store and make
+one CPU load of the DMEM word for sample 25 or 26. Two adjacent
+`MFC0 Count` stamps locate load issue to one CPU clock. A dependent
+instruction before the closing stamp records how long the CPU waited
+for that word. Each tap retains the actual word, the settled word and
+the common release and RI brackets. The time at which the CPU can
+use the word includes its own load service and bounds the local
+publication separately from the STATUS observation.
+
+Use the MIS1 profiles for the MI and VI read-after-write controls.
+The instructions and clock-rate relationships come from the
+[VR4300 User’s Manual, §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+and the [RSP Programmer’s Guide, §2 and Tables 4-1 through 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mis2.z64 2682 3
+python3 -B tools/decode_rsp_signal_sample_phase.py --check mailbox.bin
 ```
 
 ## SBE1 SP DMA across an RI BANK edge
