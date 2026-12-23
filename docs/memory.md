@@ -3051,6 +3051,48 @@ python3 -B tools/check_pi_mi_equal_period.py --rom pep1.z64 cold-a/mailbox.bin
 
 [Original-console qualification](qualification/memory.md#pep1-pi-and-mi-register-reads-at-a-matched-period).
 
+#### PDS1 single read at the first PI buffer drain
+
+**#2683** uses PBR1's Domain 1 timing, cartridge address
+`0x10100000`, and Expansion Pak destination
+`0x480000`. Its aligned 256-byte transfer leaves the
+first 128-byte buffer drain inside a continuing transfer. VI is
+stopped. A fixed same-page RDRAM read follows the rising RI BANK
+setup and precedes the Count phase gate.
+
+The hot worker uses one warmed CPU LW of PI_STATUS, PI_DOM1_LAT,
+VI_CURRENT, or MI_VERSION or executes a NOP in that slot. Idle
+visits use the same launch and read layout with WR_LEN suppressed.
+The programmed padding advances one CPU clock per dense step.
+Count pairs recover the actual opening and response duration.
+A separate RAM visit substitutes one uncached destination-word
+read. Its bracket contributes to publication coverage and stays
+outside the register-latency comparisons. The dense profiles also
+include paired visits with one RAM tap after the register response
+bracket. The decoder retains the actual RAM cut in each arm so a
+late return can be distinguished from a change at a common cut.
+
+The active visits poll Cause.IP2 at a later fixed Count gate with
+CPU interrupt delivery held. The packet keeps the last negative
+and first positive brackets, launch stamps, RI, raw device states,
+ACK, and the complete payload and guard checks. Only cached instructions and CP0 observations run between the
+single read and the completion bracket.
+The brackets locate CPU issue, CPU-visible return and the
+completion witness. The response includes any interconnect wait
+before the dependent use.
+
+Default samples early, middle and late phases. Parameters 1 and
+2 run the dense sweep in opposite visit orders. Parameter 3
+surveys a broader region in coarser steps.
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VR4300 User’s Manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pds1.z64 2683 1
+python3 -B tools/check_pi_single_drain.py --rom pds1.z64 --check mailbox.bin
+```
+
 #### PRW1 idle cartridge ROM data loads
 
 **#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
