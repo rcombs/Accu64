@@ -20,6 +20,7 @@ enum {
     DIAGNOSTIC = 0x3880, /* blank, TEST_MODE, KILL_WE, pixel advance 3 */
     PAD = 512, /* Words before the short scanouts for AA neighbors */
     SLOTS = 128, FRAME_WORDS = 5120, PASSES = 3,
+    AA_ROWS_ID = 2717,
     ACCU_vlr_frame_OFFSET = 0x10000, ACCU_vlr_frame_BYTES = FRAME_WORDS * 4,
     ACCU_vlr_wait_OFFSET = 0x15000, ACCU_vlr_wait_BYTES = 128,
 };
@@ -387,13 +388,28 @@ static void y_carry(struct accu_result *r)
 }
 
 #include "vi_contended_line.inc"
+#include "vi_late_neighbor.inc"
+
+static const struct accu_parameter_range aa_rows_ranges[] = {
+    {VLC_SCOPE, VLC_SCOPE, 1, "Observe VI line buffers under matched CPU pressure"},
+    {VLN_SCOPE, VLN_SCOPE, 1, "Sweep the final AA neighbor across the horizontal end"},
+};
+static const struct accu_parameters aa_rows_parameters = {
+    .ranges = aa_rows_ranges, .range_count = sizeof aa_rows_ranges / sizeof *aa_rows_ranges,
+};
+const struct accu_test_meta accu_meta_2717 = {.parameters = &aa_rows_parameters};
 
 /* Always AA takes the center and both neighbors. The fourth run
  * changes only on fractional lines, surviving even a format change. */
 static void aa_rows(struct accu_result *r)
 {
-    if (accu_test_argument() == VLC_SCOPE) {
+    const unsigned profile = accu_test_argument();
+    if (profile == VLC_SCOPE) {
         vlc_test(r);
+        return;
+    }
+    if (profile == VLN_SCOPE) {
+        vln_test(r);
         return;
     }
     static const struct scanout plan[] = {
@@ -407,7 +423,7 @@ static void aa_rows(struct accu_result *r)
          {{0, 4, 8}, {4, 4, -248}, {8, 4, 264},
           {16, 4, 0}, {20, 4, -256}, {24, 4, 256}}, 1, 0},
     };
-    run(r, 2717, plan, PASSES);
+    run(r, AA_ROWS_ID, plan, PASSES);
 }
 
 /* Conditional AA wraps the leading halo to group 15 of each bank.
@@ -459,7 +475,7 @@ ACCU_TEST_TABLE(accu_vi_replicate_tests) = {
     {2714, "vi.fetch.x-alignment", x_alignment, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2715, "vi.fetch.y-fraction", y_fraction, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2716, "vi.fetch.y-carry", y_carry, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
-    {2717, "vi.fetch.aa-rows", aa_rows, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2717},
+    {AA_ROWS_ID, "vi.fetch.aa-rows", aa_rows, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2717},
     {2718, "vi.fetch.halo16", halo16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2719, "vi.fetch.halo32", halo32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {VKW_ID, "vi.scanout.kill-write-enable", kill_write_enable,

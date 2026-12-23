@@ -2,7 +2,7 @@
 #include "refresh.h"
 
 enum {
-    VLC_SCOPE = 1, VLC_ID = 2717, VLC_PITCH = 320, VLC_H_WIDTH = 640,
+    VLC_SCOPE = 1, VLC_PITCH = 320, VLC_H_WIDTH = 640,
     VLC_CONTROL_WORD = 0x3003, VLC_ACTIVE_V = 0x00a100a3, VLC_EMPTY_V = 0x00a100a1,
     VLC_READS_LONG = 320, VLC_READS_SHORT = 16,
     VLC_ACTIVE = 0, VLC_OUTSIDE, VLC_EMPTY,
@@ -70,7 +70,7 @@ static void vlc_restore(void)
 static void vlc_capture(struct accu_result *r)
 {
     (void)r;
-    accu_probe_capture(VLC_ID, &VLC, offsetof(struct vlc_packet, rows) + VLC.count * sizeof VLC.rows[0]);
+    accu_probe_capture(AA_ROWS_ID, &VLC, offsetof(struct vlc_packet, rows) + VLC.count * sizeof VLC.rows[0]);
 }
 
 static uint32_t vlc_expected(const struct vlc_case *trial, unsigned slot)
@@ -267,11 +267,3 @@ static void vlc_test(struct accu_result *r)
         VLC.flags |= VLC_START;
     accu_exact(r, VLC.flags, 0);
 }
-
-static const struct accu_parameter_range vlc_ranges[] = {
-    {VLC_SCOPE, VLC_SCOPE, 1, "Observe VI line buffers under matched CPU pressure"},
-};
-static const struct accu_parameters vlc_parameters = {
-    .ranges = vlc_ranges, .range_count = sizeof vlc_ranges / sizeof *vlc_ranges,
-};
-const struct accu_test_meta accu_meta_2717 = {.parameters = &vlc_parameters};
