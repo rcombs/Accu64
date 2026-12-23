@@ -8,6 +8,10 @@ The N64 cannot read back the analog cable. Inspect filter appearance locally
 using captured video; it is not part of the graded verdict or a merge gate.
 USB framebuffer screenshots bypass these filters.
 
+[Tests 2708–2710](vi-replicate.md) inspect the internal VI line buffer
+through its diagnostic port. They grade which words survive scanout,
+including the data behind the unexpected center band in 2703.
+
 | IDs | Source | VI AA modes |
 |---|---|---|
 | 2700–2703 | RGBA16, including hidden coverage | 0,1,2,3 |

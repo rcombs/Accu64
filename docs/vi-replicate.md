@@ -1,0 +1,201 @@
+# Predicting the bad pixels in VI replicate mode
+
+The band in the RGBA16 capture of [test 2703](vi-output-samples.md#rgba16-mode3-fetch-behavior) contains
+**128 bytes left in the VI line buffer**. In this example the left half
+came from the results menu. The right half came from the guard words
+after the preceding test's image. The complete 2703 framebuffer, including
+its own guards, stayed the same when we changed the band.
+
+Coordinates below
+are zero-based source pixels before horizontal magnification. The native
+video captures have non-square pixels.
+
+## Run the regression tests
+
+On an NTSC console or emulator, select **2708**, **2709** or **2710**
+from the menu, or send `RUN 2708`, `RUN 2709` or `RUN 2710` over USB.
+All three run in Default. The [ROM](../src/vi/vi_replicate.c) checks
+the internal state directly. A capture device is optional. A renderer
+can still select or filter the wrong pixels despite a correct buffer.
+
+Each test saves the incoming VI registers and line buffer, seeds every
+group with distinct data and verifies the seed. Each pass replaces the
+whole source with words tagged by pass and offset. The ROM checks field
+progress, VI programming, all 5,120 source words, all 128 diagnostic
+slots after scanout and restoration of the saved state. It retains the
+first mismatch and counts every failed check.
+
+Each cell below gives the first 32-bit word of a contiguous 16-word run
+relative to that pass's VI origin. The columns cover consecutive quarters
+of the diagnostic address space. **Keep** requires equality to the same
+slots in the preceding checked snapshot, including the auxiliary byte.
+The first pass compares against the seed. For a new fetch the two other
+slots of each group must be `0xff` and zero with this CPU-written source.
+
+| Test and pass | 0–31 | 32–63 | 64–95 | 96–127 |
+|---|---:|---:|---:|---:|
+| 2708 RGBA16, H start 127 | Keep | Keep | 0 | 16 |
+| 2708 RGBA16, H start 128 | 32 | 48 | 64 | 80 |
+| 2709 RGBA32, H start 63 | Keep | Keep | 0 | 16 |
+| 2709 RGBA32, H start 64 | 160 | 176 | 128 | 144 |
+| 2710 RGBA16, resampled chart | 4800 | 4800 | 4784 | 4784 |
+| 2710 RGBA16, resampled menu geometry | 144 | Keep | 160 | Keep |
+| 2710 RGBA16, replicate | Keep | Keep | 0 | 16 |
+
+2708 and 2709 use a 608-clock window, pitch 160, X increment 256
+and Y increment zero. In 2710 the chart spans 160×60 pixels, so word
+4800 is the first word past its visible end. The second pass uses
+pitch 320 and X increment 512. The last two passes repeat a single
+source row to remove dependence on menu contents. All three passes
+start at 108 with a 640-clock window.
+
+After a single run, request `RAW` with the same ID. Decode the 3,472-byte
+VLR1 packet with `python3 tools/check_vi_replicate.py raw.bin --check`.
+It includes the full register and diagnostic snapshots, including
+`lower_hex` and `upper_hex` in pixel byte order in the decoded JSON.
+Failure arms 0–2 identify a pass, 3 the seed, 4 restored registers,
+5 restored line data and 6 the pass count. In each pass, fields 0–127
+are test addresses, 0x100–0x102 cover launch, wrap and source mismatch
+count, 0x110 plus a register index is the VI readback, and 0x200 plus
+a word index identifies the first source mismatch.
+
+## What was already known
+
+* [N64brew's VI X scale errata](https://n64brew.dev/wiki/Video_Interface?oldid=5791#Errata)
+  describe the RGBA16 trigger, the repeating 64 good and 64 bad pixels,
+  and the workarounds. [RDK's display code](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/display.c#L423-L432)
+  uses an X increment of 513 instead of 512 for the affected 320-pixel
+  configuration. The separate narrow-width resampling issue in
+  [libdragon #759](https://github.com/DragonMinded/libdragon/issues/759)
+  is outside this experiment.
+* [Angrylion r114](https://github.com/TASEmulators/angrylion-rdp/commit/7d3c139d0c297cd767585bd11fe85078e2959941)
+  already modeled the glitch in 2021. The
+  [format-specific trigger](https://github.com/ata4/angrylion-rdp-plus/blob/9c8b9ed3e7d7f00dff8bc872ccdd3fba1a3673fc/src/core/n64video/vi.c#L651-L655)
+  includes RGBA32. Its [pixel path](https://github.com/ata4/angrylion-rdp-plus/blob/9c8b9ed3e7d7f00dff8bc872ccdd3fba1a3673fc/src/core/n64video/vi.c#L273-L279)
+  wraps the live part of the row and substitutes black for the bad part.
+* N64brew also describes the [diagnostic control bits](https://n64brew.dev/wiki/Video_Interface?oldid=5791#0x0440_0000_-_VI_CTRL)
+  and [line-buffer read/write registers](https://n64brew.dev/wiki/Video_Interface?oldid=5791#0x0440_0038_-_VI_TEST_ADDR).
+
+The measurements here connect those registers to the bad pixels. We found
+no earlier account in the sources reviewed of the address mapping below,
+the two successive partial overwrites, or a recipe for choosing the
+displayed contents. Unpublished work or other implementations may have covered
+these details independently.
+
+## Pixel rule for the tested modes
+
+With mode 3, zero initial offsets and an X increment at most 512, the
+observed pattern agrees with the following model.
+
+| Format | Affected H start | Live pixels per period, N | Retained pixels | Period |
+|---|---:|---:|---:|---:|
+| RGBA16 | below 128 | 64 | 64 | 128 |
+| RGBA32 | below 64 | 32 | 32 | 64 |
+
+For source coordinate `x`, take `j = x % (2*N)`. If `j < N`, use pixel
+`j` of the current row. Otherwise use pixel `j-N` of the retained bytes
+in the **current** format. Apply output processing such as gamma after
+pixel selection. For example, in the 160-pixel 2703 chart, x = 128..159
+shows the start of the row again. The barcode at the top makes the wrap
+visible. At H start 108 the same chart in RGBA32 is outside the trigger.
+
+We crossed H start 127/128 and 63/64 at X increment 256. We also crossed
+512/513 at H start 108 and 56 respectively, using a 320-pixel pitch.
+The band appeared on the lower side of each boundary and disappeared
+on the upper side. At very early H starts the analog picture also shifted
+and changed brightness. The repeated color groups remained identifiable.
+We checked these boundaries only.
+
+## Reading and writing the retained bytes
+
+With scanout stopped, the probes saved VI_TEST_ADDR, set VI_CTRL to
+`0x3880` (blank, TEST_MODE and KILL_WE set, pixel advance 3), selected
+each address with VI_TEST_ADDR at `0x04400038` and read VI_STAGED_DATA
+at `0x0440003c` twice. They restored the address and cleared the diagnostic
+control before restarting VI.
+
+For each group `g = 0..15`, concatenate the two 32-bit words at
+**test addresses** `4*g` and `4*g+1`, most significant byte first.
+That gives 16 groups of eight bytes. Each group supplies four RGBA16
+pixels or two RGBA32 pixels. Skip `4*g+2` and `4*g+3`. When we wrote
+`0x42420000 | address` across the port, these two locations returned the
+low byte and zero respectively. The experiment does not assign a meaning
+to every bit of those locations.
+
+For a direct write, select each of the four addresses in turn and write
+VI_STAGED_DATA at each one. Supply the two packed words, the auxiliary
+byte, then zero. **The last write matters.** Writing only the two data
+words left all 32 old words in place. Adding only the auxiliary write
+also left the group unchanged. Including the fourth write committed
+the data, even in a probe that omitted the auxiliary write. Use all
+four to define the whole group. After that correction, an independently
+tagged sequence matched all 32 words both immediately and after scanout,
+and all 64 colors appeared in order in both physical captures.
+
+The lower 64 test addresses were identical before and after 300 held
+fields in all 15 RGBA16 diagnostic cases. The upper 64 contained the
+first 64 pixels of the last live row after 2703. Writing distinct colors
+into the two halves before launch showed which half survived. At H start
+63 in RGBA32, alternating groups of magenta and cyan in the lower half
+appeared twice, with a live region between them.
+
+### Choosing the band without diagnostic writes
+
+1. Set up RGBA16 mode 3 with pitch 160, H window [128,736), V window
+   [37,511), X increment 256, Y increment 0 and both offsets zero.
+   Set the desired colors at halfwords 64..127 relative to VI_ORIGIN.
+   Provide padding for fetches past the visible row.
+2. Display that line for three fields. Stop scanout and overwrite the
+   same memory with the 160×60 chart. Keep other displays off between
+   the two images.
+3. Start the chart in mode 3 with H window [108,748), V window [37,511)
+   and both increments 256. The earlier 64 colors fill x = 64..127
+   down the image. A new eight-color sequence predicted from those
+   halfwords matched all 64 positions in each of two captures.
+
+Both starts used a field with an empty vertical window before enabling
+the picture. The prime's last fetches matter. With the same horizontal
+window and a Y increment of 256, the retained run began at halfword
+9,504, or row 59 column 64. At X increment 512, pitch 320 and Y increment
+128 it began at 9,472, or row 29 column 192. A model that always copies
+columns 64..127 of the previous image will fail.
+
+## Reconstructing the branch captures
+
+The following transitions were read back on a replay of the original
+sequence. Each column describes 64 bytes of the retained payload.
+
+| After | Addresses 0..31 | Addresses 32..63 |
+|---|---|---|
+| 2702, RGBA16 resample | First 16 guard words | Same 16 words |
+| Menu, 320×240 resample | 32 copies of RGBA16 `0x0889` | Guards preserved |
+| 2703, RGBA16 replicate | Menu background | Guards preserved |
+| 2707, RGBA32 replicate at H start 108 | First 16 RGBA32 guard words | Zeros |
+| Menu, then 2703 with gamma | Menu background | Zeros |
+
+For the first 2703, take words **4816..4831** from either complete 2702
+VOS1 source snapshot. There are 16 prefix words and 4,800 visible words
+before them. Split each guard word into high then low halfwords.
+The first two words, `0x0effa382` and `0x0ffea282`, give the first four
+stripe colors at x = 96..99. Replacing only these 16 words with a known
+pattern in 2702 gave the predicted 32 colors in both captures
+of the next 2703. All 9,632 source words of that 2703 still matched the
+original packet. A replay with a blue prime and a red or green resampled
+line at the menu's horizontal settings independently changed only the
+left half.
+
+The second 2703 followed **2707** in the sample sequence. Its black
+right half was already zero before gamma processing. Gamma alone cannot
+explain the difference between the two captures. Extending the 2707
+allocation by 64 bytes immediately after its 16 guard words and writing
+eight copies of `0xf801f801` followed by eight of `0x07c107c1` there
+replaced the black strip with red and green. Both visible framebuffers
+and their original guards were unchanged. Keep fetch padding inside
+owned memory when reproducing this experiment.
+
+We used one NTSC N64 with an Expansion Pak. The experiments
+used the fixture at `b43f90ad`, which landed on main as `8c52d81b`.
+The ROM checked the framebuffer and machine state. We compared diagnostic
+dumps and physical captures separately. This model does not establish
+the internal timing fault, power-on contents, or behavior at arbitrary
+scale, offset, interlace or region settings.

@@ -79,17 +79,18 @@ Every linked source is the USB readback for that same cell.
 ### RGBA16 mode3 fetch behavior
 
 The mode3 RGBA16 capture contains a corrupted center band while its exported
-source is intact. This setup uses horizontal start108 and X increment256.
+source is intact. This setup uses horizontal start 108 and X increment 256.
 Those values meet the replicate-mode fetch-glitch condition modeled in the
 [pinned Angrylion VI implementation](https://github.com/ata4/angrylion-rdp-plus/blob/9c8b9ed3e7d7f00dff8bc872ccdd3fba1a3673fc/src/core/n64video/vi.c#L651):
-RGBA16, mode3, horizontal start below128 and X increment at most512.
-The corresponding32-bit threshold is different; this fixture's horizontal
-start does not meet it. The32-bit mode3 image is clean.
+RGBA16, mode3, horizontal start below 128 and X increment at most 512.
+The RGBA32 threshold is 64. At 108 the RGBA32 mode 3 image is clean.
 
-Treat the unexpected band as a useful VI-fetch diagnostic. Its stale or
-garbage contents depend on history and are not a stable pixel reference.
-The source/state row can correctly pass while this downstream behavior is
-visible. Do not modify framebuffer expectations to reproduce those pixels.
+The [line-buffer experiment](vi-replicate.md) traced this band to two
+earlier scanouts. The left half matches the results menu background and
+the right half matches the first 16 guard words after the 2702 chart.
+The gamma example followed 2707, which left different data behind. See
+tests 2708–2710 for on-console checks of the retained bytes. Keep the
+2703 framebuffer expectations unchanged.
 
 ## Gamma and gamma dither
 

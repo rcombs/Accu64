@@ -79,6 +79,10 @@ serviced while the menu and results screens are active, between test runs.
 If you cannot see the display, keep the debug console open during a run
 and wait for the `ACCU64/1 END` line before requesting a screenshot.
 
+Video output can contain pixels from an earlier scanout even when the
+framebuffer is intact. See [VI replicate mode and retained pixels](vi-replicate.md)
+for an original-console example and a way to predict those pixels.
+
 During automatic paging, send `SCREENSHOT` while the desired page is
 visible. Use the D-pad to stop paging and select a results page. To
 capture the detail screen for a specific test, send `SHOW <id>` followed
