@@ -4644,6 +4644,8 @@ python3 -B tools/scope_mailbox.py extract mailbox.bin dpg1.bin --rom dpg1.z64
 python3 -B tools/check_dcache_posted_admission.py dpg1.bin
 ```
 
+[Original-console qualification](qualification/memory.md#dpg1-successor-timing-after-three-posted-words)
+
 ### Posted words and successor page placement
 
 **#2472 DPP1** crosses the successor and posted-store sink addresses at

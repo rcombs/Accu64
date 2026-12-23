@@ -4647,6 +4647,68 @@ the console and native packets, exact build identities, and signed
 comparisons. The addressed request SHA-256 is
 `e3b84f00975ba385a759432bf4f47de9edc0966734104408ebd0bafea6251e84`.
 
+## DPG1 successor timing after three posted words
+
+[#2464 parameter 1](../memory.md#three-posted-words-with-a-hot-gap)
+passes all 288 visits on each of two direct NTSC SummerCart64 cold
+boots and a warm dispatch from the unselected ROM. Every capture
+contains 144 posted/NOP pairs with overlapping RI brackets. The
+predecessor opens 543–561 Count after the bracketed rising BANK edge
+with all six phases measured against the DPC Count origin. Both VI
+CURRENT samples read zero on every visit. The predecessor, first post,
+and successor PCs are `0x801d02bc`, `0x801d03d0`, and `0x801d04f4`.
+
+Three posts add zero CPU clocks by the post close in every pair.
+The table gives the excess at the successor over its matched NOP
+arm, in CPU clocks. The gap is the number of extra hot NOPs after
+the close. A settled predecessor has an additional 64 hot NOPs
+before the posts.
+
+| Predecessor | Extra NOPs | Console | Ares | Mupen64Plus |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate | 0 | 49–50 | 39–41 | 49–51 |
+| Immediate | 4 | 49–50 | 40–42 | 49–51 |
+| Immediate | 12 | 46–47 | 37–38 | 47–48 |
+| Immediate | 16 | 42 | 33–34 | 43–44 |
+| Immediate | 18 | 40–41 | 31–32 | 41–42 |
+| Immediate | 20 | 38–39 | 29–30 | 39–40 |
+| Immediate | 24 | 34–35 | 25–26 | 35–36 |
+| Immediate | 40 | 18 | 9–10 | 19–20 |
+| Immediate | 64 | 0 | 0 | 0 |
+| Settled | 0 | 36 | 35–36 | 46–47 |
+| Settled | 18 | 18 | 17–19 | 28–29 |
+| Settled | 64 | 0 | 0 | 0 |
+
+At gaps 0 and 4 the original console's NOP control still carries
+predecessor latency. At gaps 12 and later it stays within one clock
+of 50. With immediate posts the absolute successor latency drops by
+one clock for each added NOP through gap 40 and reaches the NOP
+baseline at 64. With the deliberately settled predecessor, the
+remaining excess at gap 18 is 22–23 clocks smaller than in the
+immediate arm at the same addresses and gap. These controls quantify
+the effect of elapsed time and predecessor history on the residual
+stall. The request grants within that stall remain unresolved.
+
+Both emulator builds complete all 288 visits on the same scoped ROM,
+match all opening brackets, and pass the data and setup guards. Their
+guest timing grades fail. Ares is at most 10 clocks early at the
+immediate successor. Mupen's settled posted arm is up to 10 clocks
+late at the successor. The pinned emulator identities and archived
+DSV1 replay are retained alongside the independent DPG1 measurements.
+
+The warm compact DPA1 preflight passes all 336 visits before and
+after the DPG1 dispatch, taking 158.056 and 140.229 ms from USB RUN to
+test end. The warm #2455 parameter 1, #2472 Default, and #2479 Default
+holdouts pass all 140, 576, and 192 visits respectively. Host checks
+run 316 tests with 15 optional skips.
+
+The scoped ROM SHA-256 is
+`9740f43901a871dc0be4d7e92bfd6eecd3f7a85b6bc2896ff058e93c46e9c6d5`.
+The addressed request SHA-256 is
+`3c10b71b9b48306af4a77141d6a017687f65fc208a993d8b95aa7565993e1671`.
+The ROMs, raw packets, native build identities, and scoped receipt are in
+`Accu64Validation/runs/9740f43901a871dc0be4d7e92bfd6eecd3f7a85b6bc2896ff058e93c46e9c6d5/`.
+
 ## DPA1 posted word admission after a dirty victim
 
 Two independent direct SummerCart64 boots of the NTSC Expansion
