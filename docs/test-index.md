@@ -28,6 +28,7 @@ ID | Test | Run | Registration
 16 | COP1 signed word conversion bounds | [`bounds_conversion`](../src/cop1/cop1_convert.c#L144) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L151)
 17 | COP1 NaN and infinity to word | [`nonfinite_conversion`](../src/cop1/cop1_convert.c#L145) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L152)
 18 | COP1 conversion inexact enable | [`inexact_conversion`](../src/cop1/cop1_convert.c#L146) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L153)
+19 | vi.cpu-vi-ratio.early (ppb) | [`clock_early`](../src/vi/vi_clock_ratio.inc#L104) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L63) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L247)
 20 | Integer adjacent minimum | [`cpu_or_adjacent_min`](../src/cpu/cpu.c#L166) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L210)
 21 | Integer adjacent maximum | [`cpu_or_adjacent_max`](../src/cpu/cpu.c#L166) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L212)
 22 | Integer spaced minimum | [`cpu_or_gap_min`](../src/cpu/cpu.c#L167) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L214)
@@ -141,6 +142,8 @@ ID | Test | Run | Registration
 171 | boot.cpu.prid | [`observe_prid`](../src/boot/boot.c#L282) | [`boot.c`](../src/boot/boot.c#L433)
 172 | boot.cpu.fcr0 | [`observe_fcr0`](../src/boot/boot.c#L287) | [`boot.c`](../src/boot/boot.c#L434)
 173 | boot.tlb.probe-zero | [`test_boot_tlb_zero`](../src/boot/boot.c#L308) | [`boot.c`](../src/boot/boot.c#L435)
+174 | boot.cpu-vi-ratio (ppb) | [`accu_boot_clock_ratio`](../src/boot/boot_retrace.c#L554) | [`boot_probe.c`](../src/boot/boot_probe.c#L171)
+175 | boot.to-suite-start (ms) | [`elapsed_since_boot`](../src/boot/boot_probe.c#L159) | [`boot_probe.c`](../src/boot/boot_probe.c#L172)
 182 | boot.flashcart | [`observe_boot_flashcart`](../src/boot/boot.c#L277) | [`boot.c`](../src/boot/boot.c#L442)
 183 | boot.entry.inherited-vi-v-sync | [`test_entry_vi_v_sync`](../src/boot/boot_fields.inc#L54) → [`observe_entry_register`](../src/boot/boot.c#L109) | [`boot.c`](../src/boot/boot.c#L406)
 184 | boot.entry.inherited-vi-h-sync | [`test_entry_vi_h_sync`](../src/boot/boot_fields.inc#L82) → [`observe_entry_register`](../src/boot/boot.c#L109) | [`boot.c`](../src/boot/boot.c#L407)
@@ -1035,17 +1038,17 @@ ID | Test | Run | Registration
 1344 | cpu.dcache-victim-admission | [`accu_cache_admission`](../tests/cache_victim_walk/admission.c#L259) | [`cache_victim.c`](../src/dcache/cache_victim.c#L117)
 1345 | cpu.dcache-victim-history | [`accu_cache_history`](../tests/cache_victim_walk/admission.c#L259) | [`cache_victim.c`](../src/dcache/cache_victim.c#L118)
 1346 | cpu.sp-completion-resume [ppm] | [`run`](../src/sp/sp_resume.c#L290) | [`sp_resume.c`](../src/sp/sp_resume.c#L385)
-1350 | boot.dpc-start | [`dpc_start`](../src/boot/boot_probe.c#L85) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L151)
-1351 | boot.dpc-start.alias | [`dpc_alias`](../src/boot/boot_probe.c#L86) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L152)
-1352 | boot.dpc-start.nop | [`dpc_nop`](../src/boot/boot_probe.c#L87) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L153)
-1353 | boot.phase-drift | [`phase`](../src/boot/boot_probe.c#L88) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L154)
-1354 | boot.first-retrace-si | [`retrace`](../src/boot/boot_probe.c#L89) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L155)
-1355 | cpu.count-write-and-deadline | [`accu_boot_count_test`](../src/boot/boot_count.c#L59) | [`boot_probe.c`](../src/boot/boot_probe.c#L156)
-1356 | boot.preclear-rdram | [`rdram`](../src/boot/boot_probe.c#L90) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L157)
-1357 | memory.rdram-mode-auto | [`mode_auto`](../src/boot/boot_probe.c#L91) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L158)
-1358 | memory.rdram-mode-settle | [`mode_settle`](../src/boot/boot_probe.c#L92) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L159)
-1359 | memory.rdram-mode-access | [`mode_access`](../src/boot/boot_probe.c#L93) → [`result`](../src/boot/boot_probe.c#L74) | [`boot_probe.c`](../src/boot/boot_probe.c#L160)
-1360 | vi.cadence-full | [`accu_vi_cadence_full`](../src/boot/boot_retrace.c#L484) | [`boot_probe.c`](../src/boot/boot_probe.c#L161)
+1350 | boot.dpc-start | [`dpc_start`](../src/boot/boot_probe.c#L86) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L173)
+1351 | boot.dpc-start.alias | [`dpc_alias`](../src/boot/boot_probe.c#L87) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L174)
+1352 | boot.dpc-start.nop | [`dpc_nop`](../src/boot/boot_probe.c#L88) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L175)
+1353 | boot.phase-drift | [`phase`](../src/boot/boot_probe.c#L89) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L176)
+1354 | boot.first-retrace-si | [`retrace`](../src/boot/boot_probe.c#L90) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L177)
+1355 | cpu.count-write-and-deadline | [`accu_boot_count_test`](../src/boot/boot_count.c#L59) | [`boot_probe.c`](../src/boot/boot_probe.c#L178)
+1356 | boot.preclear-rdram | [`rdram`](../src/boot/boot_probe.c#L91) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L179)
+1357 | memory.rdram-mode-auto | [`mode_auto`](../src/boot/boot_probe.c#L92) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L180)
+1358 | memory.rdram-mode-settle | [`mode_settle`](../src/boot/boot_probe.c#L93) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L181)
+1359 | memory.rdram-mode-access | [`mode_access`](../src/boot/boot_probe.c#L94) → [`result`](../src/boot/boot_probe.c#L75) | [`boot_probe.c`](../src/boot/boot_probe.c#L182)
+1360 | vi.cadence-full | [`accu_vi_cadence_full`](../src/boot/boot_retrace.c#L485) | [`boot_probe.c`](../src/boot/boot_probe.c#L183)
 1361 | cpu.dcache-index-writeback-spacing | [`accu_index_spacing_dispatch`](../src/dcache/dcache_index_spacing.c#L651) | [`dcache_index_spacing.c`](../src/dcache/dcache_index_spacing.c#L673)
 1362 | cpu.dcache-short-refill-history | [`cache_short_profile`](../src/dcache/cache_victim.c#L82) | [`cache_victim.c`](../src/dcache/cache_victim.c#L119)
 
@@ -1053,7 +1056,7 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-1400 | vi.mmio-read-clock | [`vi_read_clock_select`](../src/vi/vi_leap_period.inc#L248) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L248)
+1400 | vi.mmio-read-clock | [`vi_read_clock_select`](../src/vi/vi_leap_period.inc#L248) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L253)
 1401 | ai.mmio-read-clock | [`read_clock`](../src/ai/ai_read_clock.c#L263) | [`ai_read_clock.c`](../src/ai/ai_read_clock.c#L296)
 1402 | ai.fifo-retrace-phase | [`fifo_phase`](../src/ai/ai_fifo_phase.c#L471) | [`ai_fifo_phase.c`](../src/ai/ai_fifo_phase.c#L580)
 1403 | rdp.tmem-upload-order | [`test`](../src/rdp/rdp_tmem_upload_order.c#L176) | [`rdp_tmem_upload_order.c`](../src/rdp/rdp_tmem_upload_order.c#L226)
@@ -1217,7 +1220,7 @@ ID | Test | Run | Registration
 1557 | cpu.count-delay-slot-target-refill-guarded | [`count_target_guarded`](../src/cpu/count_target_refill.c#L388) → [`run`](../src/cpu/count_target_refill.c#L309) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L398)
 1570 | sp.two-load-publication [ppm] | [`two_load_prime_short`](../src/sp/sp_two_load_prime.c#L465) → [`two_load_prime_run`](../src/sp/sp_two_load_prime.c#L398) | [`sp_two_load_prime.c`](../src/sp/sp_two_load_prime.c#L470)
 1571 | sp.dirty-victim-write-continuation [ppm] | [`dirty_refill_short`](../src/sp/sp_dirty_refill.c#L498) → [`dirty_refill_run`](../src/sp/sp_dirty_refill.c#L420) | [`sp_dirty_refill.c`](../src/sp/sp_dirty_refill.c#L510)
-1572 | vi.progressive-field-leap (Count) | [`progressive_leap_short`](../src/vi/vi_leap_period.inc#L256) → [`progressive_leap_run`](../src/vi/vi_leap_period.inc#L207) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L246)
+1572 | vi.progressive-field-leap (Count) | [`progressive_leap_short`](../src/vi/vi_leap_period.inc#L256) → [`progressive_leap_run`](../src/vi/vi_leap_period.inc#L207) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L251)
 1573 | rdp.mixed-dirty-refill (Count) | [`raster_mixed_refills_short`](../src/rdp/rdp_mixed_refills.inc#L404) → [`raster_mixed_refills_run`](../src/rdp/rdp_mixed_refills.inc#L329) | [`rdp_mixed_refills.inc`](../src/rdp/rdp_mixed_refills.inc#L409)
 1574 | ai.dac.1520-period (Q16 Count/frame) | [`dac_absolute_short`](../src/ai/ai.c#L470) | [`ai.c`](../src/ai/ai.c#L936)
 1575 | rdp.cache-pressure-vertical-irq (Count) | [`rdp_pressure_vertical_short`](../src/rdp/rdp_pressure_vertical.c#L489) → [`rdp_pressure_vertical_run`](../src/rdp/rdp_pressure_vertical.c#L396) | [`rdp_pressure_vertical.c`](../src/rdp/rdp_pressure_vertical.c#L494)
@@ -1666,7 +1669,7 @@ ID | Test | Run | Registration
 ID | Test | Run | Registration
 ---:|---|---|---
 2500 | cpu.sp-issuer-annulled-slot (Count) | [`sal_test`](../src/sp/sp_issuer_annulled_slot.inc#L179) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L337)
-2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L162)
+2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L184)
 2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L216) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L284)
 2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L300) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L391)
 2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L274) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L361)
@@ -1836,3 +1839,9 @@ ID | Test | Run | Registration
 2838 | rdp.color-row-sp-visibility | [`qsv_run`](../src/rdp/rdp_qrv_sp_visibility.inc#L261) | [`rdp_queued_row_visibility.inc`](../src/rdp/rdp_queued_row_visibility.inc#L419)
 2839 | rdp.render-to-texture-feedback | [`feedback`](../src/rdp/rdp_texture_feedback.c#L453) | [`rdp_texture_feedback.c`](../src/rdp/rdp_texture_feedback.c#L513)
 2840 | rsp.cpu-overlap.vi-blank-bank-spacing | [`beam_bank_spacing`](../src/rsp/rsp_beam_bank.inc#L551) | [`rsp.c`](../src/rsp/rsp.c#L6126)
+
+## 3900–3999
+
+ID | Test | Run | Registration
+---:|---|---|---
+3999 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L105) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L63) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L249)

@@ -80,10 +80,10 @@ static LEAP_CODE void leap_vi_snapshot(uint32_t *dst)
         dst[i] = vi[i];
 }
 
-static LEAP_CODE bool leap_mode_echo(const uint32_t *regs, const struct leap_row *row)
+static LEAP_CODE bool leap_mode_echo(const uint32_t *regs, uint32_t h_sync, uint32_t leap)
 {
     return regs[0] == LEAP_CONTROL && regs[2] == 320 && regs[3] == 1023 && regs[6] == LEAP_V &&
-           regs[7] == row->h_sync && regs[8] == row->leap && regs[9] == 0 &&
+           regs[7] == h_sync && regs[8] == leap && regs[9] == 0 &&
            regs[10] == 0x002501ff && regs[12] == 512 && regs[13] == 1024;
 }
 
@@ -94,7 +94,7 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row, unsigned intervals)
     asm volatile("sync" ::: "memory");
     leap_vi_snapshot(row->vi_before);
     snapshot(row->before);
-    if (!leap_mode_echo(row->vi_before, row))
+    if (!leap_mode_echo(row->vi_before, row->h_sync, row->leap))
         return LEAP_BAD_ECHO;
 
     if (!idle(row->before))
@@ -123,7 +123,7 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row, unsigned intervals)
     leap_vi_snapshot(row->vi_after);
     snapshot(row->after);
 
-    if (!leap_mode_echo(row->vi_after, row))
+    if (!leap_mode_echo(row->vi_after, row->h_sync, row->leap))
         return LEAP_BAD_ECHO;
     if (!idle(row->after) || !stable(row->before, row->after))
         return LEAP_BAD_DEVICE;

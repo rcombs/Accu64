@@ -3,6 +3,7 @@
 #include "boot_ipl3.h"
 #include "boot_probe.h"
 #include "probe_capture.h"
+#include "vi/vi_clock_ratio.h"
 
 #include <n64sys.h>
 
@@ -147,7 +148,28 @@ const struct accu_test_meta accu_meta_2501 = {
     .capture = accu_boot_current_data
 };
 
+/* IPL3 writes Count zero before RDRAM setup. RDK extends that clock
+ * across wraps. Sample the dispatch boundary even for a reordered batch. */
+static uint64_t suite_start;
+static void mark_suite_start(void)
+{
+    suite_start = get_ticks();
+}
+
+static void elapsed_since_boot(struct accu_result *out)
+{
+    /* An individual RUN before the first suite measures its own start. */
+    accu_observe(out, TICKS_TO_MS(suite_start ? suite_start : get_ticks()));
+}
+
+static const struct accu_detail elapsed_detail = {"Boot to run ms", ACCU_DETAIL_DECIMAL};
+const struct accu_test_service service_175 = {.order = 5, .before_park = mark_suite_start};
+const struct accu_test_meta accu_meta_174 = {.detail = &clock_detail};
+const struct accu_test_meta accu_meta_175 = {.detail = &elapsed_detail, .service = &service_175};
+
 ACCU_TEST_TABLE(accu_boot_probe_tests) = {
+    ACCU_OBSERVATION(174, "boot.cpu-vi-ratio (ppb)", accu_boot_clock_ratio, .meta = &accu_meta_174),
+    ACCU_OBSERVATION(175, "boot.to-suite-start (ms)", elapsed_since_boot, .meta = &accu_meta_175),
     {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start, .meta = &accu_meta_1350},
     {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias, .meta = &accu_meta_1351},
     {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop, .meta = &accu_meta_1352},

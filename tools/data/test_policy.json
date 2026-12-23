@@ -18,6 +18,7 @@
     {"id": 16, "name": "COP1 signed word conversion bounds", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 17, "name": "COP1 NaN and infinity to word", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 18, "name": "COP1 conversion inexact enable", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 19, "name": "vi.cpu-vi-ratio.early (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true},
     {"id": 20, "name": "Integer adjacent minimum", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 21, "name": "Integer adjacent maximum", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 22, "name": "Integer spaced minimum", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
@@ -126,6 +127,8 @@
     {"id": 171, "name": "boot.cpu.prid", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 172, "name": "boot.cpu.fcr0", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 173, "name": "boot.tlb.probe-zero", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 174, "name": "boot.cpu-vi-ratio (ppb)", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
+    {"id": 175, "name": "boot.to-suite-start (ms)", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 182, "name": "boot.flashcart", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 183, "name": "boot.entry.inherited-vi-v-sync", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 184, "name": "boot.entry.inherited-vi-h-sync", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
@@ -1685,6 +1688,7 @@
     {"id": 2837, "name": "rdp.alpha-z.aa1-force1-memory", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2838, "name": "rdp.color-row-sp-visibility", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2839, "name": "rdp.render-to-texture-feedback", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2840, "name": "rsp.cpu-overlap.vi-blank-bank-spacing", "flags": 16401, "on_demand": true, "expansion": true, "observation": false}
+    {"id": 2840, "name": "rsp.cpu-overlap.vi-blank-bank-spacing", "flags": 16401, "on_demand": true, "expansion": true, "observation": false},
+    {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true}
   ]
 }

@@ -2,6 +2,7 @@
 #include "boot_probe.h"
 #include "probe_capture.h"
 #include "rdp/rdp_vi.h"
+#include "vi/vi_clock_ratio.h"
 
 #include <rdk.h>
 #include <stdint.h>
@@ -546,4 +547,35 @@ void accu_boot_retrace_capture(void)
     memcpy(short_phase, &phase, sizeof short_phase);
     data_cache_hit_writeback(short_phase, sizeof short_phase);
     accu_boot_probe_record(ACCU_BOOT_PHASE, phase.failed, short_phase, sizeof short_phase);
+}
+
+/* Reuse the cold arm. No extra polls, interrupts or VI configuration during
+ * boot. Later full cadence runs replace phase but never report or short_phase. */
+void accu_boot_clock_ratio(struct accu_result *out)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(out, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const struct trial *t = &report.trials[0];
+    uint32_t failed, fields_seen;
+    struct bracket tail;
+    memcpy(&failed, short_phase + offsetof(struct phase_report, failed), sizeof failed);
+    memcpy(&fields_seen, short_phase + offsetof(struct phase_report, fields), sizeof fields_seen);
+    memcpy(&tail, short_phase + offsetof(struct phase_report, tail_wrap), sizeof tail);
+    if (!report.ready || failed || fields_seen != PHASE_SHORT_FIELDS ||
+        t->failed || t->events < 2 || t->events > VI_EVENTS ||
+        !t->wrap_after.count.hi || tail.lo <= t->wrap_after.count.hi || tail.hi < tail.lo) {
+        accu_exact(out, 1, 0);
+        return;
+    }
+
+    /* VI_INTR=2 occurs once per field, just after wrap. Count only the
+     * mailbox events after the first wrap, then all eight SDK callbacks.
+     * The final wrap closes the field containing the last callback. */
+    unsigned fields = PHASE_SHORT_FIELDS;
+    for (unsigned i = 0; i < t->events; ++i)
+        fields += t->fields[i].ack.lo >= t->wrap_after.count.hi;
+    clock_ratio(out, fields, tail.lo - t->wrap_after.count.hi - 1,
+                tail.hi - t->wrap_before.count.lo + 1);
 }

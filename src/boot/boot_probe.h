@@ -25,6 +25,7 @@ void accu_boot_probe_unavailable(unsigned id);
 
 void accu_boot_dpc_capture(void);
 void accu_boot_retrace_capture(void);
+void accu_boot_clock_ratio(struct accu_result *out);
 void accu_vi_cadence_full(struct accu_result *result);
 void accu_boot_preclear_capture(void);
 void accu_boot_current_test(struct accu_result *result);
