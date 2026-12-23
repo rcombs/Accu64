@@ -1189,6 +1189,37 @@ implementation](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf7443530
 See also the [NEC RDRAM specification, sections 4 and 5](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
 and the [VR4300 store instructions](https://hack64.net/docs/VR43XX.pdf#page=486).
 
+### Read-only selector census
+
+#2686 compares three MI upper-select schedules from the same halted-SP
+IMEM image. It selects upper for odd word indices as IPL3 does, selects
+it separately for every word as #2678 does, and holds it across a group
+of five loads. The observer reads TYPE, DEVICE_ID, MODE, ADDRESS_SELECT
+and manufacturer at word offsets `0x00/04/0c/20/24` in each selector window.
+It captures the entire Count bracket and holds the data in registers
+until MI upper select is clear. RI configuration, refresh and MI mode
+are sampled outside the gated window.
+
+Default visits the first four selectors with two settled reads in each
+schedule and both visit orders. On an NTSC Expansion Pak, arguments 1
+and 2 each cover selectors 0–7 with `0x400`, `0x800` and `0x1000` spacings,
+reversing the initial order on the second cold boot. Distinguish the raw
+selector index from the programmed device ID. The ROM compares the
+stable registers over repeated reads and over the two upper schedules.
+It retains MODE as data because the reported current bits can differ.
+
+```sh
+# RUN 2686 00000001, then RAW 2686. Repeat on a cold boot with parameter 2.
+python3 -B tools/check_rdram_selector_census.py cold-a.bin --reference cold-b.bin
+```
+
+The census restricts peripheral writes to the MI gate. The reciprocal
+MODE write and automatic-current sham below identify the physical
+windows affected by each of the previously qualified MODE selectors.
+Relocation still requires DEVICE_ID write selection and an independent
+way to restore the original map. The #2678 preflight continues to gate
+high-address access.
+
 Each repeat arm retains the full destination image, MI readback and Count
 bracket. Corresponding ordinary stores identify the byte lanes without
 repeat. The installed map scores the complete byte image. The raw code
@@ -1371,6 +1402,13 @@ current.
 The same packet retains code 9 and 10 survival observations from the
 lower and upper halves of selector 2. Decode it with
 `python3 -B tools/check_rdram_mode_route.py report.bin`.
+
+Parameter `00000007` uses the same reciprocal observer, MODE addresses,
+tagged windows and restore sequence. It supplies each device's saved
+automatic-current word in the initial write slot and checks all four
+tagged windows for ordinary reads in every visit. Its `RMR1` packet
+retains the same guard data and omits the separate weak-current
+survival trials. Both profiles use the same decoder.
 
 ### Single-load widths under manual RDRAM current
 
