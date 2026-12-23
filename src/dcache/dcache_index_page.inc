@@ -46,6 +46,7 @@ static volatile const uint32_t *const iwp_ri = (void *)0xa4700010u;
 struct iwp_live {
     uint32_t origin, phase, ordered, ri, busy, pre, post, prime, value, stamp[9], tags[2];
     uint64_t save[6];
+    uint32_t burst_launch_floor;
 };
 
 struct iwp_trial {
@@ -76,6 +77,7 @@ _Static_assert(offsetof(struct iwp_live, ri) == IWP_RI && offsetof(struct iwp_li
                offsetof(struct iwp_live, prime) == IWP_PRIME_WORD && offsetof(struct iwp_live, value) == IWP_READ_WORD &&
                offsetof(struct iwp_live, stamp) == IWP_STAMP && offsetof(struct iwp_live, tags) == IWP_TAGS &&
                offsetof(struct iwp_live, save) == IWP_SAVE &&
+               offsetof(struct iwp_live, burst_launch_floor) == IWB_LAUNCH_FLOOR &&
                sizeof(struct iwp_live) <= ACCU_dcache_index_sample_BYTES &&
                sizeof(IWP_PACKET) <= ACCU_probe_packet_BYTES && sizeof(struct iwp_trial) == 108 &&
                offsetof(struct iwp_packet, rows) == 56, "IWP1 sampler and wire layout");
@@ -473,6 +475,7 @@ static void iwp_test(struct accu_result *result, unsigned scope)
 }
 
 #include "dcache_index_burst.inc"
+#include "dcache_index_vertical.inc"
 
 static const struct accu_parameter_range iwp_ranges[] = {
     {INDEX_PREFIX_BASE + 1, INDEX_PREFIX_BASE + DCACHE_INDICES, 1, "Clock an indexed writeback prefix"},
@@ -481,6 +484,7 @@ static const struct accu_parameter_range iwp_ranges[] = {
     {IWL_SCOPE, IWL_SCOPE, 1, "Full indexed writeback train"},
     {IWR_SCOPE, IWR_SCOPE, 1, "Full indexed writeback equal-population page turn"},
     {IWB_SCOPE, IWB_SCOPE, 1, "Interrupted indexed writeback bursts"},
+    {IVW_SCOPE, IVW_SCOPE, 1, "Indexed writeback at a closed-H video line"},
 };
 static const struct accu_parameters iwp_parameters = {
     .ranges = iwp_ranges, .range_count = sizeof iwp_ranges / sizeof *iwp_ranges,

@@ -90,13 +90,17 @@ iwp_image:
        the starting row after the setup stores, then only registers,
        Count and the indexed writebacks are used until the suffix LW. */
     li      $t0,IWP_CODE
+.Lwarm_limit:
     addiu   $t1,$t0,iwp_end-iwp_image
 5:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,5b
      nop
+.Lprime:
     lw      $s5,0($a1)
+.Lprime_use:
     or      $s5,$s5,$zero
+.Llaunch:
     move    $t0,$s0
 .Lissue_count:
     ori     $t1,$zero,IWP_LINES
@@ -152,11 +156,13 @@ iwp_read:
     sw      $v1,IWP_STAMP+32($v0)
     sw      $s5,IWP_PRIME_WORD($v0)
     sw      $s1,IWP_READ_WORD($v0)
+.Lpublish:
     sync
 
     /* Check invalidation before returning to C and before any cached
        accesses can alter these indices. The two bracketing indices
        must still hold the original clean guard lines. */
+.Lpost_index:
     move    $t0,$s0
 .Linvalid_count:
     ori     $t1,$zero,IWP_LINES
@@ -313,9 +319,146 @@ iwb_prepare:
      addiu  $t0,$t0,16
     sw      $t7,IWP_PRE($v0)
     sync
+    /* Refill the measured image before the absolute RI-relative gate.
+       Return to the original primer and phase gate with no intervening
+       external access. Earlier preparation can move without changing
+       the launch time or either measured PC. */
+    li      $t0,IWP_CODE
+    addiu   $t1,$t0,IWP_WARM_BYTES
+5:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,5b
+     nop
+    lw      $t8,IWB_LAUNCH_FLOOR($v0)
     li      $t9,IWP_CODE
-    addiu   $t9,$t9,.Lwarm-iwp_image
+    addiu   $t9,$t9,.Lprime-iwp_image
+6:  mfc0    $t7,$9
+    subu    $t7,$t7,$t8
+    bltz    $t7,6b
+     nop
     jr      $t9
      nop
 iwb_prepare_end:
+
+    .macro ivw_branch_at site,target
+    .word   (\site-iwp_image)/4
+    .word   0x10000000 | ((IVW_CODE-IWP_CODE+\target-ivw_gate-(\site-iwp_image)-4)/4)
+    .endm
+
+    .globl ivw_patch, ivw_gate, ivw_end
+ivw_patch:
+    .word   (.Lfill_count-iwp_image)/4
+    ori     $t1,$zero,IVW_LINES+2
+    .word   (.Lcheck_count-iwp_image)/4
+    sltiu   $t4,$t2,IVW_LINES
+    .word   (.Lissue_count-iwp_image)/4
+    ori     $t1,$zero,IVW_LINES
+    .word   (.Linvalid_count-iwp_image)/4
+    ori     $t1,$zero,IVW_LINES
+    .word   (.Lwarm_limit-iwp_image)/4
+    addiu   $t1,$t0,IWP_WARM_BYTES
+    ivw_branch_at .Lprime, ivw_gate
+    .word   (.Lprime_use-iwp_image)/4
+    nop
+    ivw_branch_at .Lpublish, .Livw_post
+    .word   (.Lpost_index-iwp_image)/4
+    sync
+
+    .macro ivw_ri offset
+    lui     $t4,0xa470
+    mfc0    $t5,$9
+    lw      $t6,16($t4)
+    mfc0    $t7,$9
+    sw      $t5,\offset($s2)
+    sw      $t6,\offset+4($s2)
+    sw      $t7,\offset+8($s2)
+    .endm
+
+    .balign 32
+ivw_gate:
+    li      $s2,IVW_WORK
+    move    $a2,$ra
+    bal     .Livw_poll
+     lui    $t0,0xa440
+    beqz    $t5,.Livw_no_first
+     move   $ra,$a2
+    addiu   $t3,$t2,-3
+    sw      $t3,IVW_EDGE($s2)
+    sw      $t2,IVW_EDGE+4($s2)
+    lw      $t3,16($t0)
+    sw      $t3,IVW_VI_FIRST($s2)
+    ori     $t3,$zero,IVW_FOLLOW
+    sw      $t3,12($t0)
+    sw      $zero,16($t0)
+    sync
+    lw      $t8,IVW_AGE($s2)
+    addu    $t8,$t8,$t2
+    addiu   $t8,$t8,-160
+1:  mfc0    $t7,$9
+    subu    $t7,$t7,$t8
+    bltz    $t7,1b
+     nop
+    ivw_ri IVW_RI_FIRST
+    lw      $s5,0($a1)
+    or      $s5,$s5,$zero
+    addiu   $t8,$t8,128
+2:  mfc0    $t7,$9
+    subu    $t7,$t7,$t8
+    bltz    $t7,2b
+     nop
+    b       .Livw_launch
+     nop
+.Livw_no_first:
+    ori     $t5,$zero,1
+    sw      $t5,IVW_FAULT($s2)
+.Livw_launch:
+    li      $t9,IWP_CODE
+    addiu   $t9,$t9,.Llaunch-iwp_image
+    jr      $t9
+     nop
+
+.Livw_post:
+    ivw_ri IVW_RI_AFTER
+    lui     $t0,0xa440
+    lw      $t3,16($t0)
+    sw      $t3,IVW_VI_AFTER($s2)
+    lw      $t3,IVW_FAULT($s2)
+    bnez    $t3,.Livw_return
+     move   $a2,$ra
+    bal     .Livw_poll
+     nop
+    move    $ra,$a2
+    bnez    $t5,3f
+     ori    $t3,$zero,2
+    b       .Livw_return
+     sw     $t3,IVW_FAULT($s2)
+3:  addiu   $t3,$t2,-3
+    sw      $t3,IVW_NEXT($s2)
+    sw      $t2,IVW_NEXT+4($s2)
+    lw      $t3,16($t0)
+    sw      $t3,IVW_VI_NEXT($s2)
+.Livw_return:
+    sw      $zero,16($t0)
+    li      $t9,IWP_CODE
+    addiu   $t9,$t9,.Linvalid_count-iwp_image
+    jr      $t9
+     move   $t0,$s0
+
+.Livw_poll:
+    /* Same six-clock Cause grid as VAA1. The Count read is four
+       clocks after the first positive IP2 observation. */
+    lui     $t6,4
+4:  mfc0    $t1,$13
+    andi    $t5,$t1,0x400
+    bnez    $t5,5f
+     addiu  $t6,$t6,-1
+    bnez    $t6,4b
+     nop
+    jr      $ra
+     move   $t2,$zero
+5:  mfc0    $t2,$9
+    jr      $ra
+     addiu  $t2,$t2,-2
+    .balign 32
+ivw_end:
     .set pop

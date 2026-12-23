@@ -8,6 +8,7 @@ enum {
     IWB_ARMS = IWB_CONTROLS + IWB_SHAPES * IWB_PLACES * IWB_GAPS,
     IWB_CELLS = IWP_PHASES * IWB_ARMS, IWB_ROWS = IWP_VISITS * IWB_CELLS,
     IWB_NEAR = 0x4000, IWB_FAR = 0x80000, IWB_DIRTY = 0x99000000,
+    IWB_LAUNCH_FLOOR_COUNT = 5120,
 };
 
 struct iwb_shape { uint8_t width, gap, invalid, place; bool gap_control; };
@@ -157,6 +158,7 @@ static bool iwb_visit(struct accu_result *result, struct iwb_packet *p, unsigned
     IWP_LIVE->ordered = 0xa0000000u | p->ordered;
     IWP_LIVE->ri = *iwp_ri;
     IWP_LIVE->busy = iwp_activity();
+    IWP_LIVE->burst_launch_floor = edge.upper + IWB_LAUNCH_FLOOR_COUNT;
     ((iwp_worker *)IWP_CODE)(iwb_target(0), (const volatile uint32_t *)(0xa0000000u | p->prime),
                              (uintptr_t)IWB_PLAN, IWP_LIVE);
     if (!accu_refresh_resume(result))
@@ -177,6 +179,10 @@ static bool iwb_visit(struct accu_result *result, struct iwb_packet *p, unsigned
         row->tags[i] = IWB_PLAN[i].tag;
     iwb_backing(row, s);
     r->flags = iwp_check(r, p->origin, false);
+    /* Match the bounded refresh pause after the layout-dependent
+       preparation. The primer and six-phase gate follow this target. */
+    if (r->stamp[2] - (edge.upper + IWB_LAUNCH_FLOOR_COUNT) > 80)
+        r->flags |= IWP_CLOCK;
     p->flags |= r->flags;
     ++p->count;
     return true;
