@@ -2577,15 +2577,47 @@ shared load PC. It reports both SP cursor brackets and the CPU load
 counts, including the DMA-off samples. The ring guards include the
 zero first word of the adjacent framebuffer at the original address.
 The ROM grades absolute loads and bracketed SP bytes per 12,000 Count,
-including the load count of each DMA-off sample. The phase- and
+including the load count of each DMA-off sample and the outward-rounded
+SP bytes per completed load of each DMA-active sample. The phase- and
 RI-matched ratio checks score the large step at the original ring and
 the smaller spacing contrasts at both alternate rings. They also score
-the placement effect at each spacing. The timing row uses relative
-deviation because the absolute and paired checks use different units.
+the placement effect at each spacing and require the one-to-two-clock
+plateau difference to stay within ±8 bytes per load. The timing row
+uses relative deviation because the absolute and paired checks use
+different units.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 bbs1-placement.z64 2840 00000001
 python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json placement.json
+```
+
+#### SP row spacing and fixed split
+
+`RUN 2840 00000002` keeps the CPU ring at `0x626e40`, the halted
+DMEM destination, the cached loop PC, and the 12,000-Count window.
+The original source at `0x64f000` uses either the 4,088-byte skip or
+packed 4 KiB rows with zero skip. A third arm starts the packed rows
+at `0x64f040`, keeping their 64-byte offset from a 128-byte boundary
+constant. All source bytes stay in the original device bank. The
+4,088-byte skip walks the row start backwards by eight bytes modulo
+128 and 2 KiB, while both packed arms preserve their alignment at
+each row switch. [RSP Programmer’s Guide, DMA length encoding](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+The three descriptors share one word-tagged source image and repeat
+at zero, one and two extra CPU clocks in both traversal orders.
+The version 3 packet retains the guarded DPC opening phases, actual
+VI and SP offer brackets, both RI snapshots, and both cursor brackets.
+The guest checks every final DMEM word against its physical source,
+preserves the parked IMEM payload, and exports completed CPU loads
+and DMA byte intervals separately. It scores the large one-clock step
+within each transfer and the payload differences between phase-matched
+transfers at each spacing. The packed aligned arm must transfer at least
+128 more bytes than skip 4,088 and at least as many as packed +64, using
+the conservative ends of the cursor brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbs1-rows.z64 2840 00000002
+python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json rows.json
 ```
 
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
