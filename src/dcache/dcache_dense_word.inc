@@ -5,17 +5,17 @@
 
 enum {
     DWS_MAGIC = 0x44575331, /* DWS1 */
-    DWS_FULL = 1, DWS_LENGTHS = 5, DWS_PHASES = 2, DWS_ANCHOR_LINE = 192,
+    DWS_FULL = 1, DWS_LENGTHS = 5, DWS_PHASES = 2, DWS_ANCHOR_LINE = 192, DWS_LONG_LINES = 1024,
     DWS_ROWS = 2 * 2 * DWS_PHASES * DWS_LENGTHS * 2,
     DWS_TARGET_OFFSET = TARGET_OFFSET, DWS_VICTIM_OFFSET = 0x2000,
     DWS_TARGET_VALUE = 0x13579bdf, DWS_VICTIM_VALUE = 0x6f51a2d3,
     DWS_TAG_ERROR = 32, DWS_EVICTION_ERROR = 64, DWS_PHASE_ERROR = 128,
 };
 
-static const unsigned dws_lengths[DWS_LENGTHS] DWS_DATA = {64, 128, 256, 512, 1024};
+static const unsigned dws_lengths[DWS_LENGTHS] DWS_DATA = {64, 128, 256, 512, DWS_LONG_LINES};
 static const unsigned dws_ages[DWS_PHASES] DWS_DATA = {24, 2560};
 static const struct { unsigned lines, phase; } dws_default_cells[] DWS_DATA = {
-    {64, 0}, {512, 0}, {1024, 0}, {1024, 1},
+    {64, 0}, {512, 0}, {DWS_LONG_LINES, 0}, {DWS_LONG_LINES, 1},
 };
 
 struct dws_sample {
@@ -207,7 +207,7 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
 {
     dws_install(code, r->dense);
     /* Match the compact late 1,024-line pair to the sparse control's half-line. */
-    const unsigned anchor = full ? DWS_ANCHOR_LINE : lines == 1024 && r->phase ? DWS_MIN_BEAM : 0;
+    const unsigned anchor = full ? DWS_ANCHOR_LINE : lines == DWS_LONG_LINES && r->phase ? DWS_MIN_BEAM : 0;
     dws_measure_at(r, code, scan, lines, anchor);
 }
 
@@ -305,10 +305,6 @@ static DWS_CODE void dws_score(struct accu_result *result, const struct dws_repo
             accu_timing_check(result, vd - vs, -band->dense_difference, band->dense_difference);
             if (anchor->phase && cell &&
                 dws_arm(p, cells, visit, cell - 1, 0, 0)->sample.lines == anchor->sample.lines) {
-                const int32_t early_single = dws_issue(dws_arm(p, cells, visit, cell - 1, 1, 0)) -
-                                             dws_issue(dws_arm(p, cells, visit, cell - 1, 0, 0));
-                const int32_t early_dense = dws_issue(dws_arm(p, cells, visit, cell - 1, 1, 1)) -
-                                            dws_issue(dws_arm(p, cells, visit, cell - 1, 0, 1));
                 const int16_t *const phase_band = dws_phase_bands[length];
                 int32_t min = phase_band[0], max = phase_band[1];
                 if (!p->full) {
@@ -321,8 +317,21 @@ static DWS_CODE void dws_score(struct accu_result *result, const struct dws_repo
                     if (max >= 0)
                         max = -1;
                 }
-                accu_timing_check(result, (vs - cs) - early_single, min, max);
-                accu_timing_check(result, (vd - cd) - early_dense, min, max);
+                const int32_t closed[] = {cs, cd}, visible[] = {vs, vd};
+                for (unsigned dense = 0; dense < 2; ++dense) {
+                    const int32_t closed_shift = closed[dense] -
+                        dws_issue(dws_arm(p, cells, visit, cell - 1, 0, dense));
+                    const int32_t visible_shift = visible[dense] -
+                        dws_issue(dws_arm(p, cells, visit, cell - 1, 1, dense));
+                    accu_timing_check(result, visible_shift - closed_shift, min, max);
+                    /* The 1,024-line stream evicts its first half. Check
+                       each window's phase shift before cancellation can
+                       hide an error in the visible-minus-closed shift. */
+                    if (anchor->sample.lines == DWS_LONG_LINES) {
+                        accu_timing_check(result, closed_shift, 6, 38);
+                        accu_timing_check(result, visible_shift, -64, -8);
+                    }
+                }
             }
         }
 }

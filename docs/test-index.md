@@ -1553,7 +1553,7 @@ ID | Test | Run | Registration
 2412 | sp.refill-opening-at-final-parcel | [`run`](../src/sp/sp_parcel_opening.c#L174) | [`sp_parcel_opening.c`](../src/sp/sp_parcel_opening.c#L249)
 2413 | cpu.dirty-return-to-resident-hit (CPU clocks) | [`dhr_test`](../src/dcache/dirty_return_to_hit.inc#L348) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L442)
 2414 | cpu.icache-refill-closed-line | [`icl_dispatch`](../src/icache/icache_redirect_collision.c#L232) | [`icache_redirect_collision.c`](../src/icache/icache_redirect_collision.c#L267)
-2415 | cpu.dcache-dense-word-sweep | [`dws_test`](../src/dcache/dcache_dense_word.inc#L333) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L22)
+2415 | cpu.dcache-dense-word-sweep | [`dws_test`](../src/dcache/dcache_dense_word.inc#L342) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L22)
 2417 | cpu.dcache-overlong-horizontal-end | [`test_overlong_default`](../src/dcache/dcache_zero_phase.inc#L1098) → [`test_mode`](../src/dcache/dcache_zero_phase.inc#L853) | [`dcache_zero_first_store.c`](../src/dcache/dcache_zero_first_store.c#L36)
 2418 | ri.refresh-with-zero-vertical-total (Count) | [`test`](../src/rdram/ri_refresh_vertical.c#L136) | [`ri_refresh_vertical.c`](../src/rdram/ri_refresh_vertical.c#L205)
 2419 | cpu.clean-sw-return-phase (CPU clocks) | [`test`](../src/dcache/clean_sw_return.c#L229) | [`clean_sw_return.c`](../src/dcache/clean_sw_return.c#L326)
