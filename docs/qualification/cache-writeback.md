@@ -844,3 +844,55 @@ The archive under that hash in `Accu64Validation/runs/` retains
 the original-console and ares packets, normal #32–35 holdouts,
 reference build lock, and addressed request SHA-256
 `6e5e3756a4ba9b9f4afff4d34ce31e1209586981bdb2960ded2494877589c2c9`.
+
+## IWK1 indexed writeback startup and saturation
+
+[The #33 parameter 2 scope](../cpu.md#indexed-writeback-startup-and-saturation)
+passed all 216 visits on two independent direct NTSC SummerCart64
+cold boots and twice on a separate warm boot. Every reciprocal
+order and phase reproduced the issue and ordered-read clocks.
+The existing IWP1 parameter and the ordinary #32–35 rows also
+passed in the warm session. The warm command-to-test-end times
+were 348 and 356 ms, including USB and dispatch.
+
+Each clean train took 162 CPU clocks to issue and 50–51 for
+the ordered suffix. Added clocks are relative to that train in
+the same phase and traversal.
+
+| Dirty lines | SC64 issue | SC64 suffix | Pinned ares issue | Pinned ares suffix |
+| --- | ---: | ---: | ---: | ---: |
+| 4 leading | 16 | 2–4 | 23 | −1…+1 |
+| 5 leading | 20 | 2–4 | 34 | −1…+1 |
+| 6 leading | 26–27 | 2–3 | 45 | 0 |
+| 7 leading | 37–38 | 2–4 | 56 | −1…+1 |
+| 8 leading | 48–49 | 3 | 67 | −1…+1 |
+| 12 leading | 92–93 | 2–3 | 111 | 0 |
+| 16 leading | 136–137 | 36–37 | 155 | 29–31 |
+| 5 trailing | 20 | 31–33 | 34 | 29–31 |
+| 8 trailing | 48–49 | 36–37 | 67 | 29–31 |
+
+On hardware the fifth writeback adds four issue clocks over
+the four-line train. The sixth adds six or seven. The seventh
+and eighth each add eleven, and both measured four-line steps
+from eight to sixteen add 44 clocks. Moving five dirty lines
+to the tail adds 28–30 suffix clocks with no issue change.
+Moving eight to the tail adds 33–34 suffix clocks with an
+issue change within ±1. The loop and suffix brackets locate
+the change in issue cost by population. They leave the precise
+cycle of the first external writeback stall unresolved.
+
+The requested ares interpreter `aecb046aeae4` completes all 216
+visits with the exact guards and fails the timing score. Its
+8→12 and 12→16 increments match hardware. By six dirty lines
+its issue cost is already 18–19 clocks above hardware. Its
+clean ordered suffix is 42–43 clocks, and its 16-line added
+suffix is 29–31 clocks against 36–37 on hardware.
+
+Scoped ROM SHA-256
+`75326a9dfd4d939032d4b046f9a5aa6fba909bbf838ef5e0035a294b9191c001`.
+Cold packet SHA-256 values
+`7c70a8f63583c9bdf43e6ef1afa2eca27226a2195e5f95e042e7cb8368cfe9df`
+and `841be3325951213d755e03e950b78c551b1f1f2ba83c439daf5ca52b30738f29`.
+The archive retains the warm holdouts, the ares raw packet and
+the addressed request SHA-256
+`8a2305f5533fab5e5351faea85f53d54e44b6f8f1c5dc42412a7691bd18d1ae4`.
