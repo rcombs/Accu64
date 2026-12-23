@@ -1221,9 +1221,24 @@ placement. It sweeps neighboring ages across the first eight
 nominal AA service slots, with an H-closed peer at every age.
 The decoder retains individual idle and delayed returns, and
 pairs each read with the closed sample only where their measured
-opening brackets intersect. The ROM grades the H-closed controls
-and the quiet left cut of each slot. Transition cuts retain every
-observed return and its aperture.
+opening brackets intersect. The ROM grades H-closed controls, all
+quiet left cuts, the right cut of each AA1 and AA2 slot, and every
+sample in the even-numbered AA2 slots at exactly 44 CPU clocks.
+Each AA0 and AA1 slot and every odd-numbered AA2 slot must show a
+stall at its interior cut in both passes and both repeats. This is
+the +6 Count cut from the nominal center in AA0. For the shorter
+AA1 and AA2 trains the interior uses the center or +2 Count,
+according to the slot and opening phase. The first AA1 slot opens
+one Count before center in phase 3 to stay away from the trailing
+transition. Each mode and the H-closed control retain that
+earlier cut in all eight slots.
+
+A transition cut can return at 44 clocks. Each delayed return
+must reach its calibrated beam-relative release aperture and stay
+within the mode's clock ceiling. The ROM retains separate flags
+for a missing active cut, a stall at a quiet cut and an invalid
+plateau. Individual cuts determine the verdict even when the
+highest observed latency varies between passes.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vi-row.z64 2475 4
