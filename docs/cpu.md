@@ -1005,6 +1005,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 imc1.z64 2846 2
 python3 -B tools/check_indexed_mtc0_issue.py mailbox.bin --check --json imc1.json
 ```
 
+### Sequential refill across a register-only stall
+
+SIS1 (#2850) executes a fixed prefix, a warm line with one
+selected instruction, its sequential successor and a warm
+suffix. It places the selected instruction at each of the
+eight word indices. The NOP control has the same executable
+path. The CP0 arm writes the current PageMask back to itself.
+The arithmetic arm multiplies 1.5 by 2.5 in single precision
+and checks the result after the closing Count triplet. The
+worker reserves a full successor and suffix before reading
+PageMask or the floating-point result, and the test restores
+the original CP0 and COP1 state.
+[VR4300 User's Manual, Table 19-1](https://hack64.net/docs/VR43XX.pdf#page=620) ·
+[§7.5.6](https://hack64.net/docs/VR43XX.pdf#page=233)
+
+The tested line starts at `0x801d0e80` for within-row
+visits and `0x801d0fe0` for a successor at the 4 KiB
+boundary. The selected successor is the only cold instruction
+line in the miss arm. The ROM checks the instruction tags at
+both ends. It stops VI after an empty field and aligns to a
+bracketed RI BANK edge with refresh enabled. The final memory
+access before the timing gate is an uncached prime in the
+tested line's RDRAM row.
+
+The opening samples check the phase relative to the guarded
+DPC origin. Both Count halves run for every CPU/RCP residue.
+The warm and cold visits at each position reveal the refill
+increment independently of the resident instruction cost.
+Default runs the full matrix. Parameter 1 reverses the order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sis1.z64 2850 1
+python3 -B tools/check_sequential_issue_stall.py mailbox.bin --check --json sis1.json
+```
+
+[Original-console qualification](qualification/cpu.md#sis1-sequential-refill-across-a-register-only-stall)
+
 ### First consumer after a CP0 read
 
 #2847 uses MFC0 to read Status, PRId, Cause or Count, then issues a
