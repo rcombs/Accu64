@@ -13,32 +13,47 @@ else:
     import check_boot_phase, check_boot_retrace_si, check_text
 
 
+NTSC_HZ = 48681818
+PAL_HZ = 49656530
+
+
 def signed(word):
     return word - (1 << 32) if word >= 1 << 31 else word
 
 
-def reading(fields, low, high):
+def reading(fields, low, high, vi_hz=NTSC_HZ):
     if not 0 < low <= high < 1 << 24:
         raise ValueError("Invalid elapsed Count bracket")
-    ticks = Fraction(46875000 * fields * 263 * 3094, 48681818)
+    ticks = Fraction(46875000 * fields * 263 * 3094, vi_hz)
     a, b = ((count / ticks - 1) * 10**9 for count in (low, high))
     return floor((a + b + 1) / 2), floor(a), ceil(b)
 
 
 def live_reading(raw):
-    header = struct.Struct(">8I14I14I")
-    if len(raw) < header.size:
+    if len(raw) < 32:
         raise ValueError("Missing VCR1 header")
-    magic, version, test, flags, count, fields, pairs, disjoint, *regs = header.unpack_from(raw)
-    if ((magic, version, flags, fields, pairs) != (0x56435231, 1, 0, 7, 128)
-            or test not in (19, 3999) or count != fields * 263 + pairs
-            or len(raw) != header.size + count * 16):
+    magic, version, test, flags, count, fields, pairs, disjoint = struct.unpack_from(">8I", raw)
+    if (magic, flags, fields, pairs, count) != (0x56435231, 0, 7, 128, 7 * 263 + 128):
         raise ValueError("Incomplete or unsupported VCR1 capture")
+    if version == 1:
+        offset, vi_hz = 32, NTSC_HZ
+    elif version == 2 and len(raw) >= 48:
+        offset = 48
+        tv, vi_hz, lines, clocks = struct.unpack_from(">4I", raw, 32)
+        if (tv, vi_hz) not in ((0, PAL_HZ), (1, NTSC_HZ)) or (lines, clocks) != (263, 3094):
+            raise ValueError("Unexpected VCR1 clock reference")
+    else:
+        raise ValueError("Unsupported VCR1 version")
+    if test not in (19, 3999):
+        raise ValueError("Unexpected VCR1 test")
+    if len(raw) != offset + 112 + count * 16:
+        raise ValueError("Wrong VCR1 packet length")
+    regs = struct.unpack_from(">28I", raw, offset)
     for bank in (regs[:14], regs[14:]):
         if (bank[0], bank[2], bank[3], *bank[6:11], *bank[12:]) != (
                 0x13016, 320, 1023, 525, 3093, 0x0c150c15, 0, 0x002501ff, 512, 1024):
             raise ValueError("Unexpected VI geometry")
-    edges = list(struct.iter_unpack(">4I", raw[header.size:]))
+    edges = list(struct.iter_unpack(">4I", raw[offset + 112:]))
     start = edges[0][0]
     last = 0
     for i, (lo, hi, before, after) in enumerate(edges):
@@ -53,21 +68,22 @@ def live_reading(raw):
     if disjoint != (max(lows) > min(highs)):
         raise ValueError("Inconsistent interval flag")
     lo, hi = (min(lows), max(highs)) if disjoint else (max(lows), min(highs))
-    return test, reading(fields, lo, hi)
+    return test, reading(fields, lo, hi, vi_hz)
 
 
 def boot_reading(phase_raw, retrace_raw):
     phase = check_boot_phase.decode_suite(phase_raw)
     retrace = check_boot_retrace_si.decode(retrace_raw)
     t = retrace["trials"]["cold"]
-    if (phase["version"] != 3 or check_boot_phase.check_suite(phase)
+    if (phase["version"] != 3 or phase["tv"] != retrace["tv"] or check_boot_phase.check_suite(phase)
             or check_boot_retrace_si.functional(retrace) or phase["epoch"] != t["epoch"]
             or any(phase["points"][key] != t[key] for key in ("wrap_before", "wrap_after"))):
         raise ValueError("Need matching valid cold #1353 and #1354 packets")
     start = t["wrap_before"]["count"][0], t["wrap_after"]["count"][1]
     end = phase["tail_wrap"]
     fields = phase["fields"] + sum(f["ack"][0] >= start[1] for f in t["fields"][:t["events"]])
-    return reading(fields, end[0] - start[1] - 1, end[1] - start[0] + 1)
+    vi_hz = PAL_HZ if phase["tv"] == 0 else NTSC_HZ
+    return reading(fields, end[0] - start[1] - 1, end[1] - start[0] + 1, vi_hz)
 
 
 def describe(words):

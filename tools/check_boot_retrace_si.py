@@ -117,12 +117,12 @@ def read_issues(rd):
 
 def functional(report):
     errors = []
-    if (report["failed"], report["tv"], report["complete"]) != (0, 1, len(SCHEDULES)):
+    if report["tv"] not in (0, 1) or report["failed"] or report["complete"] != len(SCHEDULES):
         errors.append(f"Guest flags {report['failed']:#x}, {report['complete']} completed arms")
     vi = report["vi"]
     if (vi["control"], vi["v_sync"], vi["h_sync"], vi["intr"], vi["h_start"]) != (
             0x13016, 525, 3093, 2, 0x006c02ec):
-        errors.append("NTSC geometry")
+        errors.append("progressive fixture geometry")
     for name, t in report["trials"].items():
         if t["failed"] or not 2 <= t["events"] <= len(t["fields"]):
             errors.append(f"{name}: guest flags {t['failed']:#x}, {t['events']} VI observations")

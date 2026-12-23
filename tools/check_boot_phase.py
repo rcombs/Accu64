@@ -73,8 +73,8 @@ def check_suite(data):
         from check_boot_retrace_si import ordered, read_issues
 
     samples, schedule = SUITE_TRACES[data["version"]]
-    if (data["failure"], data["tv"], data["fields"], data["anchors"], data["irq_line"]) != (
-            0, 1, samples, len(schedule), 2):
+    if (data["tv"] not in (0, 1) or (data["failure"], data["fields"], data["anchors"], data["irq_line"])
+            != (0, samples, len(schedule), 2)):
         return [f"Integrated VI capture incomplete, flags {data['failure']:#x}, "
                 f"{data['fields']} callbacks and {data['anchors']} controller reads"]
     issues = []

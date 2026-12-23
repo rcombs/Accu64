@@ -22,18 +22,18 @@ void accu_exact(struct accu_result *r, uint32_t value, uint32_t expected) {
 int main(void) {
     struct accu_result r;
 """
-        for fields in (7, 9, 10):
-            nominal = Fraction(46875000 * 263 * 3094 * fields, 48681818)
+        for hz, fields in ((48681818, 7), (48681818, 9), (48681818, 10), (49656530, 7), (49656530, 9), (49656530, 10)):
+            nominal = Fraction(46875000 * 263 * 3094 * fields, hz)
             for ppm in (-100000, -500, -7, 0, 6, 500, 100000):
                 ticks = round(nominal * (1000000 + ppm) / 1000000)
                 lo, hi = ticks - 15, ticks + 14
-                mid, lower, upper = reading(fields, lo, hi)
+                mid, lower, upper = reading(fields, lo, hi, hz)
                 program += f"""
-    clock_ratio(&r, {fields}, {lo}, {hi});
+    clock_ratio(&r, {hz}, {fields}, {lo}, {hi});
     assert(r.kind == ACCU_OBSERVED && (int32_t)r.value == {mid});
     assert((int32_t)r.lower == {lower} && (int32_t)r.upper == {upper});
 """
-        for args in ("0, 1, 2", "7, 2, 1", "7, 1, 1u << 24"):
+        for args in ("0, 7, 1, 2", "48681818, 0, 1, 2", "49656530, 7, 2, 1", "48681818, 7, 1, 1u << 24"):
             program += f"clock_ratio(&r, {args}); assert(r.kind == ACCU_DIFFERENT);\n"
         program += "return 0; }"
         root = Path(__file__).resolve().parents[1]
@@ -43,15 +43,34 @@ int main(void) {
                             "-x", "c", "-", "-o", str(exe)], input=program, text=True, check=True)
             subprocess.run([str(exe)], check=True)
 
-    def packet(self, shift=0):
+    def packet(self, shift=0, version=1, tv=1, test=19):
         mode = (0x13016, 0, 320, 1023, 0, 0, 525, 3093, 0x0c150c15, 0, 0x002501ff, 0, 512, 1024)
         count = 263 * 7 + 128
-        data = bytearray(struct.pack(">4s7I28I", b"VCR1", 1, 19, 0, count, 7, 128, bool(shift), *mode, *mode))
+        hz = 48681818 if tv else 49656530
+        data = bytearray(struct.pack(">4s7I", b"VCR1", version, test, 0, count, 7, 128, bool(shift)))
+        if version == 2:
+            data.extend(struct.pack(">4I", tv, hz, 263, 3094))
+        data.extend(struct.pack(">28I", *mode, *mode))
         for i in range(count):
-            tick = 0xfffffff0 + round(i * 46875000 * 3094 / 48681818) + (shift if i == count - 1 else 0)
+            tick = 0xfffffff0 + round(i * 46875000 * 3094 / hz) + (shift if i == count - 1 else 0)
             data.extend(struct.pack(">4I", (tick - 10) % 2**32, (tick + 10) % 2**32,
                                     2 * (i % 263), 2 * ((i + 1) % 263)))
         return data
+
+    def test_region_packets(self):
+        for tv, test in ((0, 19), (0, 3999), (1, 19), (1, 3999)):
+            decoded, (mid, lo, hi) = live_reading(self.packet(version=2, tv=tv, test=test))
+            self.assertEqual(decoded, test)
+            self.assertLess(abs(mid), 100)
+            self.assertLess(lo, 0)
+            self.assertGreater(hi, 0)
+        for offset, value in ((32, 1), (32, 2), (36, 48681818), (40, 313), (44, 3178)):
+            packet = self.packet(version=2, tv=0)
+            struct.pack_into(">I", packet, offset, value)
+            with self.assertRaises(ValueError):
+                live_reading(packet)
+        with self.assertRaises(ValueError):
+            live_reading(self.packet(version=2, tv=0, test=174))
 
     def test_wrap_and_variable_rate(self):
         test, (mid, lo, hi) = live_reading(self.packet())

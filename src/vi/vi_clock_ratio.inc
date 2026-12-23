@@ -14,11 +14,13 @@ ACCU_SCRATCH_BEFORE(clock_poll, probe_packet);
 struct clock_edge { uint32_t lo, hi, before, after; };
 struct clock_packet {
     uint32_t magic, version, id, flags, completed, fields, pairs, disjoint;
+    uint32_t tv, vi_hz, lines, line_clocks;
     uint32_t initial[VI_REGS], final[VI_REGS];
     struct clock_edge edges[CLOCK_EDGES];
 };
 #define CLOCK_PACKET ((struct clock_packet *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof(struct clock_edge) == 16 && sizeof(struct clock_packet) <= ACCU_probe_packet_BYTES,
+_Static_assert(sizeof(struct clock_edge) == 16 && offsetof(struct clock_packet, edges) == 160 &&
+               sizeof(struct clock_packet) + 64 <= ACCU_probe_packet_BYTES,
                "Clock edge storage");
 
 static void clock_finish(struct accu_result *out)
@@ -54,7 +56,8 @@ static void clock_finish(struct accu_result *out)
             if (high > outer_hi) outer_hi = high;
         }
         p->disjoint = lo > hi;
-        clock_ratio(out, CLOCK_FIELDS, p->disjoint ? outer_lo : lo, p->disjoint ? outer_hi : hi);
+        clock_ratio(out, p->vi_hz, CLOCK_FIELDS, p->disjoint ? outer_lo : lo,
+                    p->disjoint ? outer_hi : hi);
     }
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(p->id, p, sizeof *p);
@@ -62,17 +65,22 @@ static void clock_finish(struct accu_result *out)
 
 static void measure_clock(struct accu_result *out, unsigned id)
 {
-    if (get_tv_type() != TV_NTSC) {
+    const unsigned tv = get_tv_type();
+    if (tv != TV_NTSC && tv != TV_PAL) {
         accu_skip(out, ACCU_SKIP_TV_REGION);
         return;
     }
     struct clock_packet *p = CLOCK_PACKET;
     memset(p, 0, sizeof *p);
     p->magic = 0x56435231; /* VCR1 */
-    p->version = 1;
+    p->version = 2;
     p->id = id;
     p->fields = CLOCK_FIELDS;
     p->pairs = CLOCK_PAIRS;
+    p->tv = tv;
+    p->vi_hz = tv == TV_PAL ? CLOCK_PAL_HZ : CLOCK_NTSC_HZ;
+    p->lines = (LEAP_V + 1) / 2;
+    p->line_clocks = LEAP_H + 1;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     leap_vi_snapshot(saved);
     accu_on_cleanup(restore_video);

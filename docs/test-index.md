@@ -28,7 +28,7 @@ ID | Test | Run | Registration
 16 | COP1 signed word conversion bounds | [`bounds_conversion`](../src/cop1/cop1_convert.c#L144) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L151)
 17 | COP1 NaN and infinity to word | [`nonfinite_conversion`](../src/cop1/cop1_convert.c#L145) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L152)
 18 | COP1 conversion inexact enable | [`inexact_conversion`](../src/cop1/cop1_convert.c#L146) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L153)
-19 | vi.cpu-vi-ratio.early (ppb) | [`clock_early`](../src/vi/vi_clock_ratio.inc#L104) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L63) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L247)
+19 | vi.cpu-vi-ratio.early (ppb) | [`clock_early`](../src/vi/vi_clock_ratio.inc#L112) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L247)
 20 | Integer adjacent minimum | [`cpu_or_adjacent_min`](../src/cpu/cpu.c#L166) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L210)
 21 | Integer adjacent maximum | [`cpu_or_adjacent_max`](../src/cpu/cpu.c#L166) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L212)
 22 | Integer spaced minimum | [`cpu_or_gap_min`](../src/cpu/cpu.c#L167) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L214)
@@ -142,7 +142,7 @@ ID | Test | Run | Registration
 171 | boot.cpu.prid | [`observe_prid`](../src/boot/boot.c#L282) | [`boot.c`](../src/boot/boot.c#L433)
 172 | boot.cpu.fcr0 | [`observe_fcr0`](../src/boot/boot.c#L287) | [`boot.c`](../src/boot/boot.c#L434)
 173 | boot.tlb.probe-zero | [`test_boot_tlb_zero`](../src/boot/boot.c#L308) | [`boot.c`](../src/boot/boot.c#L435)
-174 | boot.cpu-vi-ratio (ppb) | [`accu_boot_clock_ratio`](../src/boot/boot_retrace.c#L554) | [`boot_probe.c`](../src/boot/boot_probe.c#L171)
+174 | boot.cpu-vi-ratio (ppb) | [`accu_boot_clock_ratio`](../src/boot/boot_retrace.c#L553) | [`boot_probe.c`](../src/boot/boot_probe.c#L171)
 175 | boot.to-suite-start (ms) | [`elapsed_since_boot`](../src/boot/boot_probe.c#L159) | [`boot_probe.c`](../src/boot/boot_probe.c#L172)
 182 | boot.flashcart | [`observe_boot_flashcart`](../src/boot/boot.c#L277) | [`boot.c`](../src/boot/boot.c#L442)
 183 | boot.entry.inherited-vi-v-sync | [`test_entry_vi_v_sync`](../src/boot/boot_fields.inc#L54) → [`observe_entry_register`](../src/boot/boot.c#L109) | [`boot.c`](../src/boot/boot.c#L406)
@@ -1844,4 +1844,4 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-3999 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L105) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L63) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L249)
+3999 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L113) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L249)

@@ -14,7 +14,7 @@ enum {
 };
 enum { CONTROL, ORIGIN, WIDTH, INTR, CURRENT, BURST, V_SYNC, H_SYNC,
        LEAP, H_START, V_START, V_BURST, X_SCALE, Y_SCALE };
-enum { BAD_IDLE = 1, BAD_PHASE = 2, BAD_SI = 4, BAD_RECEIVE = 8, BAD_REGION = 16 };
+enum { BAD_IDLE = 1, BAD_PHASE = 2, BAD_SI = 4, BAD_RECEIVE = 8 };
 
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi = (void *)0xa4300008u;
@@ -484,7 +484,7 @@ static void restore_full(void)
  * measurements. */
 void accu_vi_cadence_full(struct accu_result *result)
 {
-    if (get_tv_type() != TV_NTSC) {
+    if (report.tv != TV_NTSC && report.tv != TV_PAL) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
@@ -507,7 +507,8 @@ void accu_boot_retrace_capture(void)
     report.magic = MAGIC;
     report.version = 1;
     report.elf = capture_elf();
-    if (get_tv_type() != TV_NTSC) {
+    report.tv = get_tv_type();
+    if (report.tv != TV_NTSC && report.tv != TV_PAL) {
         accu_boot_probe_skip(ACCU_BOOT_RETRACE_SI);
         accu_boot_probe_skip(ACCU_BOOT_PHASE);
         return;
@@ -516,26 +517,24 @@ void accu_boot_retrace_capture(void)
 
     struct retrace_devices inherited;
     save_devices(&inherited);
-    report.tv = get_tv_type();
+    /* Both regions run this progressive fixture. Even on the faster PAL
+     * video clock a field lasts over 760000 Count ticks. The registration
+     * and first read offsets fit within one field on either console. */
     const uint32_t mode[FIELDS] = {
         VI_MODE, PhysicalAddr(framebuffer), 320, VI_LINE, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0x006c02ec, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
     memcpy(report.config, mode, sizeof mode);
-    if (report.tv == TV_NTSC) {
-        for (unsigned arm = 0; arm < TRIALS; ++arm) {
-            if (arm) {
-                vi[CONTROL] = 0;
-                sync_bus();
-                const uint32_t start = TICKS_READ();
-                while (TICKS_READ() - start < 94000) {}
-            }
-            run(&report.trials[arm], arm, arm ? 0 : PHASE_SHORT_FIELDS);
-            report.failed |= report.trials[arm].failed;
-            report.complete += !report.trials[arm].failed;
+    for (unsigned arm = 0; arm < TRIALS; ++arm) {
+        if (arm) {
+            vi[CONTROL] = 0;
+            sync_bus();
+            const uint32_t start = TICKS_READ();
+            while (TICKS_READ() - start < 94000) {}
         }
-    } else {
-        report.failed = BAD_REGION;
+        run(&report.trials[arm], arm, arm ? 0 : PHASE_SHORT_FIELDS);
+        report.failed |= report.trials[arm].failed;
+        report.complete += !report.trials[arm].failed;
     }
     restore_devices(&inherited);
     report.ready = 1;
@@ -553,7 +552,7 @@ void accu_boot_retrace_capture(void)
  * boot. Later full cadence runs replace phase but never report or short_phase. */
 void accu_boot_clock_ratio(struct accu_result *out)
 {
-    if (get_tv_type() != TV_NTSC) {
+    if (report.tv != TV_NTSC && report.tv != TV_PAL) {
         accu_skip(out, ACCU_SKIP_TV_REGION);
         return;
     }
@@ -576,6 +575,7 @@ void accu_boot_clock_ratio(struct accu_result *out)
     unsigned fields = PHASE_SHORT_FIELDS;
     for (unsigned i = 0; i < t->events; ++i)
         fields += t->fields[i].ack.lo >= t->wrap_after.count.hi;
-    clock_ratio(out, fields, tail.lo - t->wrap_after.count.hi - 1,
+    const uint32_t vi_hz = report.tv == TV_PAL ? CLOCK_PAL_HZ : CLOCK_NTSC_HZ;
+    clock_ratio(out, vi_hz, fields, tail.lo - t->wrap_after.count.hi - 1,
                 tail.hi - t->wrap_before.count.lo + 1);
 }
