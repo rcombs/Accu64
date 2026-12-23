@@ -1,9 +1,12 @@
 #include <inttypes.h>
 #include "dcache_index.h"
+#include "probe_capture.h"
 #include "probe_devices.h"
 #include "refresh.h"
 #include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
+#include "test_policy.h"
 
 #include <rdk.h>
 
@@ -23,6 +26,7 @@ enum {
     INDEX_WAVE_LAST = DCACHE_INDICES - DCACHE_INDEX_WAVE_COUNT,
     INDEX_WAVE_STRIDE = DCACHE_INDEX_WAVE_COUNT - 1,
     INDEX_WAVE_WINDOWS = (DCACHE_INDICES - 2 + INDEX_WAVE_STRIDE - 1) / INDEX_WAVE_STRIDE,
+    INDEX_CLOSE_SCOPE = 1, INDEX_CLOSE_COHORT = 8, INDEX_CLOSE_VISITS = 2 * INDEX_CLOSE_COHORT,
 };
 ACCU_SCRATCH_CHECK(dcache_scratch, (CACHE_BYTES / 4) * sizeof(uint32_t), CACHE_BYTES);
 /* One padding word separates the saved doublewords from the 13 marks. */
@@ -166,14 +170,14 @@ static int32_t index_wave_marker(unsigned iteration)
 
 static bool index_score_wave(struct accu_result *result, volatile struct dcache_index_wave_report *report,
                              const volatile struct dcache_index_guard *guard,
-                             const volatile uint32_t *stamps, unsigned half, int32_t clocks)
+                             const volatile uint32_t *stamps, unsigned half, int32_t clocks, int32_t baseline)
 {
     struct index_hsync_window window;
     if (!index_hsync_window(guard, &window))
         return false;
 
-    const int32_t excess = clocks - INDEX_WAVE_CLOCKS;
-    accu_timing_check(result, clocks, INDEX_WAVE_CLOCKS, INDEX_WAVE_CLOCKS + INDEX_HSYNC_MAX_EXTRA);
+    const int32_t excess = clocks - baseline;
+    accu_timing_check(result, clocks, baseline, baseline + INDEX_HSYNC_MAX_EXTRA);
     const int32_t tail = excess >= 0 && excess <= INDEX_HSYNC_MAX_EXTRA ? excess : 0;
 
     if (!report->sweeps || (unsigned)window.lower < report->edge_lo)
@@ -227,6 +231,73 @@ static bool index_score_wave(struct accu_result *result, volatile struct dcache_
     return true;
 }
 
+struct index_close_row {
+    struct dcache_index_guard guard;
+    struct dcache_index_sample sample;
+    uint32_t selected, distinct, terminal, closing[2], flags;
+    uint32_t stamps[DCACHE_INDEX_WAVE_COUNT];
+};
+
+struct index_close_packet {
+    uint32_t magic, version, stride, count, expected, limit_pc, terminal_pc, closing_pc;
+    struct index_close_row rows[INDEX_CLOSE_VISITS];
+};
+
+#define INDEX_CLOSE_PACKET (*(struct index_close_packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(struct index_close_row) == 244 && offsetof(struct index_close_packet, rows) == 32 &&
+               sizeof(INDEX_CLOSE_PACKET) <= ACCU_probe_packet_BYTES &&
+               DCACHE_INDEX_WAVE_TERMINAL + 4 == DCACHE_INDEX_WAVE_STAMPS,
+               "Indexed closing packet fits the export and wave scratch layouts");
+
+extern uint32_t accu_index_wave_limit[], accu_index_wave_last[], accu_index_wave_save_terminal[];
+extern const uint32_t accu_index_wave_close[], accu_index_close_instructions[];
+
+static void index_close_install(bool shortened, bool distinct)
+{
+    /* These words belong to the resident sweep. Both arms install the
+       same three slots before any cache-state or phase preparation. */
+    accu_install_code(accu_index_wave_limit, &accu_index_close_instructions[shortened], 4);
+    accu_install_code(accu_index_wave_last, &accu_index_close_instructions[2 + distinct], 4);
+    accu_install_code(accu_index_wave_save_terminal, &accu_index_close_instructions[4 + distinct], 4);
+}
+
+static void index_close_restore(void)
+{
+    index_close_install(false, false);
+    restore_devices();
+}
+
+static void index_close_capture(struct accu_result *result)
+{
+    (void)result;
+    const struct index_close_packet *const p = &INDEX_CLOSE_PACKET;
+    accu_probe_capture(DCACHE_INDEX_FIRST + 3, p, offsetof(struct index_close_packet, rows) + p->count * sizeof p->rows[0]);
+}
+
+static void index_close_score(struct accu_result *result, const struct index_close_row *row)
+{
+    const unsigned halves = row->sample.halves;
+    if (halves > 3)
+        return;
+    if (row->selected == DCACHE_INDEX_CLOSE_SHORT) {
+        const unsigned clocks = sweep_clocks(row->sample.count, halves);
+        const unsigned expected = index_prefix_clocks(row->selected, 0) + !row->distinct;
+        accu_timing_check(result, clocks, expected, expected);
+        for (unsigned i = 0; i < DCACHE_INDEX_WAVE_COUNT; ++i) {
+            const unsigned iteration = row->guard.wave_first + i;
+            const unsigned stamp = (index_prefix_clocks(iteration, 0) - 1 + (halves & 1)) / 2;
+            accu_timing_check(result, row->stamps[i] - row->guard.opening, stamp, stamp);
+        }
+    }
+    if (row->distinct) {
+        /* Adjacent reads one CPU clock apart cross a Count boundary if
+           the closing half is even. The retained delay-slot read is
+           the only observation at the terminal branch. VR4300 §6.3.3. */
+        const unsigned advance = 1 - (halves >> 1);
+        accu_timing_check(result, row->closing[0] - row->terminal, advance, advance);
+    }
+}
+
 /* Keep the index sweep fixed while changing how many lines need writeback.
  * Check the cached and backing patterns before the sweep, then publication
  * and stale data afterwards. Check every clean sweep in CPU clocks.
@@ -239,12 +310,17 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     };
     const bool clean = cases[arm].dirty == 0;
     const unsigned param = accu_test_argument();
+    const bool closing = arm == 3 && param == INDEX_CLOSE_SCOPE;
     const bool full_profile = param == INDEX_PREFIX_BASE;
     const bool single_prefix = param > INDEX_PREFIX_BASE && param <= INDEX_PREFIX_BASE + DCACHE_INDICES;
     const bool profile = full_profile || single_prefix;
     const unsigned prefix = single_prefix ? param - INDEX_PREFIX_BASE :
                             full_profile && arm == 3 ? INDEX_LONG_EXACT_PREFIX : DCACHE_INDICES;
     const bool guarded = !clean && get_tv_type() == TV_NTSC;
+    if (closing && !guarded) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
     const bool wave = guarded && arm == 3 && prefix == DCACHE_INDICES;
     const unsigned repeats = profile || wave ? 1 : DCACHE_INDEX_REPEATS;
     const unsigned total = arm == 2 ? INDEX_NATIVE_H_SYNC : arm == 3 ? INDEX_LONG_H_SYNC : 0;
@@ -267,7 +343,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     saved_geometry = guarded;
     if (guarded)
         accu_probe_save_video();
-    accu_on_cleanup(restore_devices);
+    accu_on_cleanup(closing ? index_close_restore : restore_devices);
     ai[2] = 0;
     uint32_t origin = 0;
     if (guarded) {
@@ -293,15 +369,34 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     trace->prefix = prefix;
     trace->step_count = step_count;
     trace->wave = (struct dcache_index_wave_report){0};
-    const unsigned visits = wave ? 2 * INDEX_WAVE_WINDOWS : step_count + repeats;
+    struct index_close_packet *const packet = &INDEX_CLOSE_PACKET;
+    if (closing) {
+        packet->magic = 0x49435731; /* ICW1 */
+        packet->version = 1;
+        packet->stride = sizeof packet->rows[0];
+        packet->count = 0;
+        packet->expected = INDEX_CLOSE_VISITS;
+        packet->limit_pc = (uintptr_t)accu_index_wave_limit;
+        packet->terminal_pc = (uintptr_t)accu_index_wave_last;
+        packet->closing_pc = (uintptr_t)accu_index_wave_close;
+        accu_after_cleanup(index_close_capture);
+    }
+    const unsigned visits = closing ? INDEX_CLOSE_VISITS : wave ? 2 * INDEX_WAVE_WINDOWS : step_count + repeats;
     uint32_t counts[DCACHE_INDEX_REPEATS];
     uint32_t lower = UINT32_MAX, upper = 0, failed = 0;
     for (unsigned visit = 0; visit < visits; ++visit) {
+        const unsigned slot = closing && visit >= INDEX_CLOSE_COHORT ? INDEX_CLOSE_VISITS - 1 - visit : visit;
+        const bool shortened = closing && !(slot & 4), distinct = closing && (slot & 1);
+        const bool odd = closing ? slot & 2 : visit & 1;
         const bool step = !wave && visit >= repeats;
         const unsigned position = step ? visit - repeats : 0;
-        const unsigned selected = step ? index_profile_prefix(trace->dirty, position, step_count) : prefix;
+        const unsigned selected = shortened ? DCACHE_INDEX_CLOSE_SHORT :
+                                  step ? index_profile_prefix(trace->dirty, position, step_count) : prefix;
+        const unsigned dirty = shortened ? 0 : trace->dirty;
         const unsigned wave_start = 1 + (visit / 2) * INDEX_WAVE_STRIDE;
-        const unsigned timed_dirty = selected < cases[arm].dirty ? selected : cases[arm].dirty;
+        const unsigned timed_dirty = selected < dirty ? selected : dirty;
+        if (closing)
+            index_close_install(shortened, distinct);
         data_cache_hit_writeback_invalidate(accu_dcache_scratch, sizeof accu_dcache_scratch);
         for (unsigned word = 0; word < CACHE_BYTES / 4; ++word)
             backing[word] = 0x11000000u | word;
@@ -319,10 +414,11 @@ static void sweep_case(struct accu_result *result, unsigned arm)
         guard->period = guarded ? period : 0;
         guard->origin = origin;
         guard->prefix = selected;
-        guard->wave_first = !wave ? 0 : wave_start > INDEX_WAVE_LAST ? INDEX_WAVE_LAST : wave_start;
+        guard->wave_first = closing ? selected - DCACHE_INDEX_WAVE_COUNT :
+                            !wave ? 0 : wave_start > INDEX_WAVE_LAST ? INDEX_WAVE_LAST : wave_start;
         /* The two Count halves use the same relative RCP issue phase. */
-        guard->phase_target = wave && (visit & 1) ? 1 : 4;
-        accu_index_sweep(accu_dcache_scratch, backing, trace->dirty, sample);
+        guard->phase_target = wave && odd ? 1 : 4;
+        accu_index_sweep(accu_dcache_scratch, backing, dirty, sample);
         if (!accu_refresh_resume(result))
             return;
         const volatile struct dcache_index_sample *s = sample;
@@ -336,44 +432,63 @@ static void sweep_case(struct accu_result *result, unsigned arm)
             if (s->count > upper)
                 upper = s->count;
         }
-        failed |= (uint32_t)!!s->cached_before;
-        failed |= (uint32_t)!!s->backing_before << 1;
-        failed |= (uint32_t)!!s->backing_after << 2;
-        failed |= (uint32_t)!!s->stale_after << 3;
-        failed |= (uint32_t)(!quiet(&s->before) || !quiet(&s->after)) << 4;
-        failed |= (uint32_t)(s->before.start != s->after.start ||
+        uint32_t row_failed = 0;
+        row_failed |= (uint32_t)!!s->cached_before;
+        row_failed |= (uint32_t)!!s->backing_before << 1;
+        row_failed |= (uint32_t)!!s->backing_after << 2;
+        row_failed |= (uint32_t)!!s->stale_after << 3;
+        row_failed |= (uint32_t)(!quiet(&s->before) || !quiet(&s->after)) << 4;
+        row_failed |= (uint32_t)(s->before.start != s->after.start ||
                              s->before.end != s->after.end ||
                              s->before.current != s->after.current) << 5;
         const bool exact = clean || (guarded && (arm < 3 || selected <= INDEX_LONG_EXACT_PREFIX));
         if (clean || guarded) {
             const uint32_t halves = s->halves;
             if (halves > 3) {
-                failed |= 1u << 6;
+                row_failed |= 1u << 6;
                 if (step)
                     trace->steps[position] = 0;
             } else {
                 const unsigned clocks = sweep_clocks(s->count, halves);
                 if (step)
                     trace->steps[position] = clocks;
-                if (exact) {
+                if (exact && !closing) {
                     const unsigned expected = clean ? INDEX_CLEAN_CLOCKS : index_prefix_clocks(selected, trace->dirty);
                     accu_timing_check(result, clocks, expected, expected);
                 }
-                const unsigned opening_phase = wave && (visit & 1) ? 5 : 2;
+                const unsigned opening_phase = wave && odd ? 5 : 2;
                 if (guarded && 2 * ((guard->opening - origin) % 3) + (halves & 1) != opening_phase)
-                    failed |= 1u << 7;
-                if (wave) {
+                    row_failed |= 1u << 7;
+                if (wave && !shortened) {
                     const volatile uint32_t *stamps =
                         (const volatile uint32_t *)((uintptr_t)s + DCACHE_INDEX_WAVE_STAMPS);
-                    if (!index_score_wave(result, &trace->wave, guard, stamps, halves & 1, clocks))
-                        failed |= 1u << 8;
+                    if (!index_score_wave(result, &trace->wave, guard, stamps, halves & 1, clocks,
+                                          INDEX_WAVE_CLOCKS - distinct))
+                        row_failed |= 1u << 8;
                 }
             }
-            if (guarded && exact &&
-                !index_clear_of_horizontal_edge(guard, timed_dirty * 12 + 20))
-                failed |= 1u << 8;
+            if (guarded && exact && !index_clear_of_horizontal_edge(guard,
+                    shortened ? 5 * selected + 8 : timed_dirty * 12 + 20))
+                row_failed |= 1u << 8;
         }
+        if (closing) {
+            struct index_close_row *const row = &packet->rows[packet->count++];
+            row->guard = *guard;
+            row->sample = *s;
+            row->selected = selected;
+            row->distinct = distinct;
+            row->terminal = distinct ? *(const volatile uint32_t *)((uintptr_t)s + DCACHE_INDEX_WAVE_TERMINAL) : 0;
+            row->closing[0] = guard->opening + s->count;
+            row->closing[1] = row->closing[0] + (s->halves >> 1);
+            row->flags = row_failed;
+            for (unsigned i = 0; i < DCACHE_INDEX_WAVE_COUNT; ++i)
+                row->stamps[i] = ((const volatile uint32_t *)((uintptr_t)s + DCACHE_INDEX_WAVE_STAMPS))[i];
+        }
+        failed |= row_failed;
     }
+    if (closing)
+        for (unsigned visit = 0; visit < packet->count; ++visit)
+            index_close_score(result, &packet->rows[visit]);
     trace->minimum = lower;
     trace->maximum = upper;
 
@@ -381,7 +496,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     int32_t lo = cases[arm].lower, hi = cases[arm].upper;
     trace->median2 = median2;
     trace->offset2 = median2 - lo - hi;
-    index_ready[arm] = true;
+    index_ready[arm] = !closing;
     if (failed)
         accu_exact(result, failed, 0);
     else if (profile && (!guarded || (arm == 3 && !wave && prefix > INDEX_LONG_EXACT_PREFIX)))
@@ -396,11 +511,16 @@ static void sweep_case(struct accu_result *result, unsigned arm)
 static const struct accu_parameter_range index_prefix_ranges[] = {
     {INDEX_PREFIX_BASE, INDEX_PREFIX_BASE, 1, "Clock the dirty prefix profile"},
     {INDEX_PREFIX_BASE + 1, INDEX_PREFIX_BASE + DCACHE_INDICES, 1, "Clock an indexed writeback prefix"},
+    {INDEX_CLOSE_SCOPE, INDEX_CLOSE_SCOPE, 1, "Compare indexed writeback closing Count destinations"},
 };
 static const struct accu_parameters index_prefix_parameters = {
+    .ranges = index_prefix_ranges, .range_count = 2,
+};
+static const struct accu_parameters index_close_parameters = {
     .ranges = index_prefix_ranges, .range_count = sizeof index_prefix_ranges / sizeof *index_prefix_ranges,
 };
 const struct accu_test_meta accu_meta_dcache_index_prefix = {.parameters = &index_prefix_parameters};
+const struct accu_test_meta accu_meta_35 = {.parameters = &index_close_parameters};
 
 
 
@@ -424,7 +544,7 @@ ACCU_TEST_TABLE(accu_dcache_index_tests) = {
     {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean (CPU clocks)", sweep_clean, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
     {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_33},
     {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_dcache_index_prefix},
-    {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_dcache_index_prefix},
+    {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_35},
     {0},
 };
 

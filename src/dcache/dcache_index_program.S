@@ -35,6 +35,7 @@
 
     .balign 32
     .globl accu_index_sweep
+    .globl accu_index_wave_limit, accu_index_wave_last, accu_index_wave_close, accu_index_wave_save_terminal
     .ent accu_index_sweep
 accu_index_sweep:
     /* a0 is a cache-sized aligned array, a1 its uncached alias, a2 the
@@ -181,6 +182,7 @@ accu_index_sweep:
     la      $v1,measure_wave
     sll     $t1,$t1,4
     addu    $t1,$t1,$a0
+accu_index_wave_limit:
     addiu   $t5,$a0,8192
 .Lindex_choose_phase:
     la      $t9,.Lindex_phase_branch
@@ -217,7 +219,9 @@ measure_wave:
     cache   0x01,0($t0)
     addiu   $t0,$t0,16
     bne     $t0,$t5,.Lwave_suffix
+accu_index_wave_last:
      mfc0   $t9,$9
+accu_index_wave_close:
     mfc0    $t9,$9
     mfc0    $t5,$9
     move    $a3,$v0
@@ -232,6 +236,7 @@ measure_wave:
     .endr
     move    $t3,$t9
     b       .Lindex_guard_end
+accu_index_wave_save_terminal:
      nop
 
     .balign 32
@@ -328,3 +333,14 @@ measure_index:
     jr      $ra
      sw     $t7,16($a3)
     .end accu_index_sweep
+
+    .section .rodata.index_close_instructions,"a",@progbits
+    .balign 4
+    .globl accu_index_close_instructions
+accu_index_close_instructions:
+    addiu   $t5,$a0,8192
+    addiu   $t5,$a0,16*DCACHE_INDEX_CLOSE_SHORT
+    mfc0    $t9,$9
+    mfc0    $t1,$9
+    nop
+    sw      $t1,DCACHE_INDEX_WAVE_TERMINAL($a3)
