@@ -545,6 +545,7 @@ done:
 #include "pi_bulk_status_poll.inc"
 #include "pi_bulk_return_cadence.inc"
 #include "pi_mi_equal_period.inc"
+#include "pi_single_drain.inc"
 #include "pi_rom_word.inc"
 #include "pi_refresh_drain.inc"
 
@@ -568,5 +569,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2509},
     {PRD_ID, "pi.refresh-edge-drain (Count)", prd_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2513},
+    ACCU_EXPANSION_TEST(PDS_ID, "pi.first-drain-single-register (CPU clocks)", pds_test,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2683),
     {0},
 };

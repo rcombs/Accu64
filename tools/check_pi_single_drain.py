@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Decode PDS1 single reads and preserve separate PI publication and IRQ brackets."""
+
+from argparse import ArgumentParser
+from collections import defaultdict
+import json
+from pathlib import Path
+from struct import Struct
+
+try:
+    from .check_pi_bulk_status_poll import check_source
+    from .scope_mailbox import decode as decode_mailbox
+except ImportError:
+    from check_pi_bulk_status_poll import check_source
+    from scope_mailbox import decode as decode_mailbox
+
+HEADER = Struct(">35I")
+ROWS = {1: Struct(">46I"), 2: Struct(">48I")}
+PORTS = ("dry", "PI_STATUS", "PI_DOM1_LAT", "VI_CURRENT", "MI_VERSION", "first RAM word")
+ADDRESSES = (0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004, 0xa0480000)
+SENTINEL = 0x2d7e2d7e
+
+
+def delta(end, start):
+    return (end - start + 0x80000000) % 0x100000000 - 0x80000000
+
+
+def decode_row(w):
+    _, count, age, port, flags = w[:5]
+    if count != 256 or port >= len(PORTS) or w[43] not in (0, 1):
+        raise ValueError("Unexpected PDS1 observer")
+    if not flags and w[8] != ADDRESSES[port]:
+        raise ValueError("PDS1 observer address differs from the specified port")
+    before, opening, returned, after = w[26], w[17], w[19], w[27]
+    launch_open, launch_close = w[15:17]
+    opening_half = 1 - delta(opening, before)
+    close_half = delta(after, returned)
+    launch_half = delta(w[14], w[13]) - 1
+    return dict(port=PORTS[port], active=bool(w[43]), pad=w[42], flags=flags, prime_addr=w[6],
+                launch=(launch_open, launch_close), launch_phase=(2 * (launch_open % 3) + launch_half) % 6,
+                launch_stamps=w[13:17], age=age, ri=(w[9], w[38]), edge=w[24:26],
+                launch_age=(delta(launch_open, w[25]), delta(launch_close, w[24])),
+                prime=w[10:13], beam=w[44:46], read_stamps=(before, opening, returned, after),
+                read_phase=(2 * (opening % 3) + opening_half + 1) % 6,
+                read_open_cycles=2 * delta(opening, launch_open) + opening_half - launch_half,
+                read_cycles=2 * delta(returned, opening) + close_half - opening_half,
+                read_bracket=(delta(opening, launch_close), delta(returned, launch_open)),
+                value=w[18], status=w[30:38], cause=w[22], irq=w[20:22],
+                completion=(delta(w[20], launch_close), delta(w[21], launch_open)) if w[43] else None,
+                mismatches=w[39], guards=w[40], hash=w[41],
+                pub_age=w[46] if len(w) > 46 else 0, pub_word=w[47] if len(w) > 46 else 0,
+                pub_open_count=delta(w[28], launch_open) if len(w) > 46 and w[46] else None,
+                pub_bracket=(delta(w[28], launch_close), delta(w[29], launch_open))
+                if len(w) > 46 and w[46] else None)
+
+
+def decode(raw):
+    mailbox = None
+    if raw.startswith(b"ASMB"):
+        mailbox, raw = decode_mailbox(raw)
+        if (mailbox["id"], mailbox["raw_magic"]) != (2683, "PDS1"):
+            raise ValueError("Expected the #2683 PDS1 mailbox")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated PDS1 packet")
+    h = HEADER.unpack_from(raw)
+    magic, version, stride, complete, expected, flags, elapsed, profile = h[:8]
+    layout = ROWS.get(version)
+    if magic != 0x50445331 or layout is None or stride != layout.size or profile not in (0, 1, 2, 3):
+        raise ValueError("Unsupported PDS1 layout")
+    if complete > expected or len(raw) != HEADER.size + complete * layout.size:
+        raise ValueError("Invalid PDS1 payload length")
+    if mailbox and mailbox["parameter"] != profile:
+        raise ValueError("PDS1 mailbox profile mismatch")
+    return dict(mailbox=mailbox, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
+                profile=profile, source=h[9], dest=h[10], prime=h[11], code=h[13], offer_pc=h[14],
+                cause_pc=h[15], domain=h[18:22], video=h[27:30], read_pc=h[31],
+                reference={256: h[32]}, expected_first_word=h[33], mi_version=h[34],
+                rows=[decode_row(w) for w in layout.iter_unpack(raw[HEADER.size:])])
+
+
+def launch_matches(a, b):
+    return (a["launch_phase"] == b["launch_phase"] and a["ri"][0] == b["ri"][0] and
+            max(a["launch_age"][0], b["launch_age"][0]) <= min(a["launch_age"][1], b["launch_age"][1]))
+
+
+def pairs(packet):
+    by_slot = defaultdict(dict)
+    for r in packet["rows"]:
+        if not r["flags"] and not r["pub_age"] and r["port"] != "first RAM word":
+            by_slot[r["pad"]][r["active"], r["port"]] = r
+    for pad, rows in sorted(by_slot.items()):
+        for port in PORTS[1:-1]:
+            active, idle, dry = rows.get((True, port)), rows.get((False, port)), rows.get((True, "dry"))
+            if not active or not idle or not dry:
+                continue
+            p = dict(pad=pad, port=port, open_cycles=active["read_open_cycles"],
+                     read_cycles=active["read_cycles"], active_phase=active["read_phase"],
+                     idle_phase=idle["read_phase"], active_minus_idle_open=active["read_open_cycles"] -
+                     idle["read_open_cycles"])
+            if active["read_phase"] == idle["read_phase"] and launch_matches(active, idle):
+                p["active_minus_idle_reply"] = active["read_cycles"] - idle["read_cycles"]
+            if launch_matches(active, dry) and active["read_open_cycles"] == dry["read_open_cycles"]:
+                alo, ahi = active["completion"]
+                dlo, dhi = dry["completion"]
+                p["active_minus_dry_irq"] = [alo - dhi, ahi - dlo]
+            yield p
+
+
+def publication(packet):
+    rows = [r for r in packet["rows"] if r["port"] == "first RAM word" and not r["flags"]]
+    old = [r for r in rows if r["value"] == SENTINEL]
+    changed = [r for r in rows if r["value"] != SENTINEL]
+    # A CPU tap establishes an old value by its opening and a visible
+    # value by its return. Keep split observations rather than tightening
+    # a hardware interval across different observer visits.
+    return dict(last_old=max((r["read_bracket"][0] for r in old), default=None),
+                first_changed=min((r["read_bracket"][1] for r in changed), default=None),
+                old_visits=len(old), changed_visits=len(changed))
+
+
+def publication_pairs(packet):
+    rows = {(r["pad"], r["pub_age"], r["port"]): r for r in packet["rows"] if r["pub_age"] and not r["flags"]}
+    for (pad, age, port), r in sorted(rows.items()):
+        dry = rows.get((pad, age, "dry"))
+        if port != "dry" and dry and launch_matches(r, dry):
+            yield dict(pad=pad, target=port, age=age, ram=r["pub_word"], dry_ram=dry["pub_word"],
+                       gate=r["pub_bracket"], dry_gate=dry["pub_bracket"],
+                       open_count=r["pub_open_count"], dry_open_count=dry["pub_open_count"],
+                       same_open_count=r["pub_open_count"] == dry["pub_open_count"])
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("packets", type=Path, nargs="+")
+    parser.add_argument("--rom", type=Path)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    clean = True
+    for path in args.packets:
+        p = decode(path.read_bytes())
+        if args.rom:
+            rom = args.rom.read_bytes()
+            check_source(p, rom, lengths=(256,))
+            i = p["source"] - 0x10000000
+            if int.from_bytes(rom[i:i + 4], "big") != p["expected_first_word"]:
+                raise ValueError("Cartridge first word differs from the captured reference")
+        clean &= p["complete"] == p["expected"] and not p["flags"] and bool(p["complete"])
+        if p["mailbox"]:
+            kind, value, lower, upper = p["mailbox"]["result"]
+            clean &= kind in (1, 8) and lower <= value <= upper
+        if args.json:
+            print(json.dumps(dict(path=str(path), **p, contrasts=list(pairs(p)), publication=publication(p), publication_pairs=list(publication_pairs(p)))))
+        else:
+            print(f"{path}: {p['complete']}/{p['expected']} flags={p['flags']:#x} "
+                  f"{p['elapsed'] / 46875:.3f} ms, RAM {publication(p)}")
+            for row in p["rows"]:
+                if row["flags"]:
+                    print(f"  pad={row['pad']} {row['port']} active={row['active']} "
+                          f"flags={row['flags']:#x} open/reply={row['read_open_cycles']}/{row['read_cycles']} "
+                          f"value={row['value']:#x} status={row['status']} irq={row['irq']}")
+    return int(args.check and not clean)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

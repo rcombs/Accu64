@@ -604,3 +604,5 @@ prw_read_status:
     lw      $v1,16($t2)
 
 #include "pi_refresh_drain_program.inc"
+
+#include "pi_single_drain_program.inc"
