@@ -2120,7 +2120,12 @@ release-relative timings. Bits 0–6 of the aggregate retain setup,
 activity, cursor progression, CPU data, DP output and ACK, SP
 terminal state, and DMEM payload. Bits 7–9 report the CPU cursor
 contrast, VI cursor contrast or a mismatched phase for a scored
-pair, respectively.
+pair, respectively. On fixed-placement NTSC rows, bits 10 and 11
+are the separate absolute cursor and CPU load-count checks, bit 12
+is the interaction check and bit 13 is the RI refresh check.
+`MAXDMEMCONFIG` gives the decimal parameter and hexadecimal CPU
+physical address and installed train PC. `MAXDMEMRI` gives the
+repeat and arm followed by both hexadecimal RI_REFRESH snapshots.
 
 `MAXDMEMDELTA` gives decimal repeat, checkpoint, changed arm bit
 (1 CPU, 2 DP, 4 VI), control arm and active arm. The hexadecimal
@@ -2130,6 +2135,15 @@ lower and upper payload bytes, completed CPU loads and both
 release-relative Count brackets (control then active). Two
 decimal VI_CURRENT reads follow in the same order. A byte bound
 of `-2147483648` indicates a missing active cursor.
+
+Parameter 1 uses the `MDV1` version-1 binary packet through RAW and the
+cold mailbox. It retains the first four checkpoints, the pre-release
+and terminal samples, release bracket, payload and ACK guards, and both
+RI snapshots. The packet has two traversal orders, each with cached,
+uncached and paced uncached arms under blank VI and then under visible
+VI. The raw arm codes in the decoder are 0, 1, 9, 4, 5 and 13 in that
+order. `python3 tools/check_max_dmem_vi.py RAW` reads either format and
+emits the matched cursor intervals, load counts and signed contrasts.
 
 ID 1036 emits `MAXBANK` with decimal ID, both hexadecimal CPU
 source addresses and decimal trial count. `MAXBANKROW` gives

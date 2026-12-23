@@ -2651,9 +2651,28 @@ brackets, requires matched launch and checkpoint VI phases and
 subtracts the cursor intervals as active minus control. The CPU
 and VI cursor intervals have independent score bits. The CPU
 bands distinguish the calibrated lower and upper source placements
-and allow the observed spread. Outstanding-minus-drained DP and
-the CPU load-count differences remain observations. The original
-trial bitmap still checks DP delivery, terminal state and payload.
+and allow the observed spread. The original trial bitmap still checks
+DP delivery, terminal state and payload.
+
+At the fixed `0x400000` NTSC placement, the existing drained-DP
+quartet also scores the two absolute cursor bounds and cumulative
+CPU load count separately at +4,096 and +49,152 Count. The launch
+halfline is 192, with checkpoint halflines 194 and 224. The later
+cut also scores the CPU contrast under visible VI minus the same
+contrast under blank VI. Each interval is calculated from the full
+cursor brackets in one reciprocal traversal. The early differences
+and outstanding-minus-drained DP remain available for analysis.
+
+`RUN 1035 00000001` keeps DP drained throughout and crosses blank
+and visible scanout with cached, uncached and paced uncached trains.
+All three use the same installed LW PC and physical `0x295840`
+CPU words. The paced arm adds 72 NOPs after each load. This places
+the spacing between accesses while the load, address rotation and XOR
+stay fixed. The loop retains load count and checksum in registers until
+each Count deadline. The original and new profiles record RI_REFRESH
+before launch setup and after SP drain. Those snapshots verify the
+programmed refresh state and record bank parity.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=171)
 
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rsp-dma.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
