@@ -1632,6 +1632,9 @@
     {"id": 2707, "name": "vi.output-source.rgba32-aa3", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2800, "name": "rdp.tlut.packing-0", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2801, "name": "rdp.tlut.packing-1", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2802, "name": "rdp.tlut.boundaries", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2802, "name": "rdp.tlut.boundaries", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2810, "name": "rdp.palette.reinterpret-point", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2811, "name": "rdp.palette.reinterpret-filter", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2812, "name": "rdp.palette.lane-filter", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

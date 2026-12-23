@@ -1783,3 +1783,6 @@ ID | Test | Run | Registration
 2800 | rdp.tlut.packing-0 | [`matrix0`](../src/rdp/rdp_tlut_load.c#L156) → [`rtl_run`](../src/rdp/rdp_tlut_load.c#L128) | [`rdp_tlut_load.c`](../src/rdp/rdp_tlut_load.c#L160)
 2801 | rdp.tlut.packing-1 | [`matrix1`](../src/rdp/rdp_tlut_load.c#L157) → [`rtl_run`](../src/rdp/rdp_tlut_load.c#L128) | [`rdp_tlut_load.c`](../src/rdp/rdp_tlut_load.c#L161)
 2802 | rdp.tlut.boundaries | [`boundaries`](../src/rdp/rdp_tlut_load.c#L158) → [`rtl_run`](../src/rdp/rdp_tlut_load.c#L128) | [`rdp_tlut_load.c`](../src/rdp/rdp_tlut_load.c#L162)
+2810 | rdp.palette.reinterpret-point | [`point`](../src/rdp/rdp_palette_reinterpretation.c#L166) → [`run`](../src/rdp/rdp_palette_reinterpretation.c#L137) | [`rdp_palette_reinterpretation.c`](../src/rdp/rdp_palette_reinterpretation.c#L170)
+2811 | rdp.palette.reinterpret-filter | [`filter`](../src/rdp/rdp_palette_reinterpretation.c#L167) → [`run`](../src/rdp/rdp_palette_reinterpretation.c#L137) | [`rdp_palette_reinterpretation.c`](../src/rdp/rdp_palette_reinterpretation.c#L171)
+2812 | rdp.palette.lane-filter | [`lanes`](../src/rdp/rdp_palette_reinterpretation.c#L168) → [`run`](../src/rdp/rdp_palette_reinterpretation.c#L137) | [`rdp_palette_reinterpretation.c`](../src/rdp/rdp_palette_reinterpretation.c#L172)
