@@ -2,6 +2,69 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../timing-state.md)
 
+## VRD1 AA tap page crossings
+
+The #2475 origin scopes use RGBA16, a 320-pixel pitch and an integral
+Y scale on an NTSC N64 with an Expansion Pak. All 6,144 visits passed
+across two independent cold boots for each of the three scopes. Each
+boot checks 1,024 visits in reciprocal order at DPC-relative CPU/RCP
+phases 0 and 3.
+`vrd_test` captures the DPC Count origin before framebuffer setup.
+The installed `vrd_start` sampler gates the preceding-line prime and
+the VI_CURRENT 200 demand against CP0 Cause transitions. `vrd_trial`
+checks the realized phases, prime and demand brackets, readbacks and
+tags. The compact VAA1 path uses reciprocal beam-relative runs with
+VI_CURRENT polling and retains each Count bracket in its own packet.
+[Fixture and decoder](../vi-fetch-timing.md#vi-origin-and-aa-tap-pages)
+
+The fine sweep resolves the onset of the longer first-window service
+between origins +704 and +736 bytes. The high regime persists through
++1984 bytes. At +2016 bytes the read generally falls earlier but can
+overlap the long regime at the earlier valid phase-3 opening. The
+ROM checks the drop at origin +0, after wrapping the page. The coarser
+seventh-window sweep places its rise between +512 and +640 bytes and
+its fall between +1792 and +1920 bytes.
+
+These are H-open excess CPU clocks over the 36-clock H-closed
+control, across two independent cold boots per scope.
+
+| Mode and cut | Origin pair in bytes | Excess at first origin | Excess at second origin |
+| --- | --- | ---: | ---: |
+| Fine AA0, +408 Count | +704 to +736 | 8–14 | 21–29 |
+| Fine AA0, +408 Count | +1344 to +1376 | 23–30 | 23–30 |
+| Fine AA0, +408 Count | +1984 to +2016 | 23–30 | 15–23 |
+| Fine AA0, +408 Count | +1984 to +0 | 23–30 | 8–14 |
+| Coarse AA0, +1146 Count | +512 to +640 | 12–21 | 26–36 |
+| Coarse AA0, +1146 Count | +1792 to +1920 | 27–36 | 15–21 |
+| Coarse AA2, +408 Count | +640 to +768 | 0 | 0 |
+
+Matching the prime and demand RI readings across origins gives a
+first-window rise of 10–20 clocks and a seventh-window fall of
+12–15 clocks. The seventh-window rise has overlapping opening apertures
+and a stable H-closed control, with differing realized RI readings
+at the adjacent offsets. The +401 fine cut can begin before VI
+admission and records an idle read at +704 among the timed visits.
+
+In the [line-buffer model](../vi-line-buffer.md#what-each-block-writes),
+the center `C` and the two outer taps are 640 bytes apart. The first
+rise fits `(C − VI_ORIGIN) mod 2048 = 0x2a0` at origin +0. For
+horizontal candidate 1 this gives source row 81 modulo 16, with row 81
+the nearby candidate for the sampled scanline. The corresponding
+physical center is `0x64caa0` for origin `0x640000`. At +736 bytes
+the `C + 640` tap reaches `0x64d000`. At +1376 bytes `C` reaches
+`0x64d000` and `C − 640` becomes the outlying tap. At +2016 bytes
+`C − 640` also reaches `0x64d000`. Candidate 7 moves the predicted
+rise and fall 192 bytes earlier, within both measured coarse brackets.
+
+The excess in both crossing regions is consistent with two extra
+five-RCP-clock page changes per compound service, which would cost
+15 CPU clocks. The CPU observer measures aggregate blocking time.
+Actual RDRAM command order, the cost of individual page changes and
+the absolute fetch address remain unresolved by this timing probe.
+
+The raw packets, match tables, scoped ROMs and source are archived at
+`Accu64Validation/runs/vi-coverage-tap-page-crossings-8003f91d/`.
+
 ## VI register read timing
 
 Two independent cold NTSC N64 boots used the same standalone ROM
