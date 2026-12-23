@@ -7635,6 +7635,42 @@ The host suite ran 166 tests with nine optional optical skips.
 The inherited QRV1 overlay has two pointer relocations outside
 its unchanged sampler.
 
+## QRV3 color visibility through SP DMA
+
+[QRV3](../rdp.md#qrv3-color-visibility-through-an-sp-dma-read)
+passed 528 visits on each of two independent direct SC64 cold boots,
+with both traversal orders in each boot. The three-visit #2838 Default
+row passed in 148.2 ms cold and 144.4 ms warm, measured from USB
+dispatch to test end. The intervening #1551 replay passed all 624
+visits and matched the command, color and depth hashes in both the
+original QRV2 and the QRV3 packets.
+
+At the +4,688 programmed gate, the eight matched SP observations
+capture the painted left and clear right qwords in separate visits.
+Their pre-offer marker arrivals span +4,651…4,659 Count from END,
+the post-offer markers +4,656…4,664, and the post-drain markers
++4,676…4,689. The parked CPU's separate LHU bracket is
++4,692…4,711. The completed DMA samples the same left/right states
+by an earlier upper bound at this gate. At the crossing, wider
+per-visit sample intervals leave the signed SP-versus-CPU
+publication difference unresolved.
+
+Over the full grids there are 33 mixed SP pairs with intersecting
+apertures, all left painted and right clear. Of the 528 target qwords
+retrieved across the SP marker visitors, 317 are entirely clear and
+211 entirely painted. Each halfword remains in the raw packet.
+The 174 matched peer-DMA and 174 target-DMA comparisons with parked
+SP all have raw MI.DP difference brackets that include zero.
+The sham gives one resolved early bracket of −216…−62 Count at the
+early reference, with the other 175 sham brackets overlapping zero.
+The decoder preserves the by-gate and reciprocal results.
+
+The scope ROM SHA-256 is
+`4821fc9b857f970625311f4f089e632e32ce23841043fc6c38c83a579f04a2cd`.
+The archive under that hash retains the raw packets, timing and surface
+guards, and addressed request SHA-256
+`a98d586b0ac38f5d413719e109de993d23e40e2d60a82a4627c400159a567c68`.
+
 ## VPR1 mixed cache pressure across vertical blank
 
 [VPR1](../rdp.md#vpr1-mixed-cache-pressure-across-vertical-blank)
