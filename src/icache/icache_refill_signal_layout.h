@@ -1,0 +1,13 @@
+#ifndef ACCU64_ICACHE_REFILL_SIGNAL_LAYOUT_H
+#define ACCU64_ICACHE_REFILL_SIGNAL_LAYOUT_H
+
+#include "icache_victim_prime_layout.h"
+
+#define ISW_EXTRA 0x140
+#define ISW_TAIL 0x340
+#define ISW_CODE_BYTES (IVP_CODE_BYTES + ISW_EXTRA + ISW_TAIL)
+#define ISW_RELEASE 180
+#define ISW_RUNWAY_NOPS 144
+#define ISW_CALIBRATION_NOPS 36
+
+#endif
