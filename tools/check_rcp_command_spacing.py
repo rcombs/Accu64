@@ -27,7 +27,7 @@ def decode(raw):
     (magic, version, stride, count, expected, flags, profile, runtime,
      origin, reference, release_pc, load_pc, source, *lists) = HEADER.unpack_from(raw)
     row = ROWS.get(version)
-    if magic not in (b"RGC1", b"RCS1") or row is None or stride != row.size or not 0 <= profile <= 6:
+    if magic not in (b"RGC1", b"RCS1") or row is None or stride != row.size or not 0 <= profile <= 8:
         raise ValueError("invalid RGC1 header")
     if count > expected or len(raw) != HEADER.size + count * stride:
         raise ValueError("inconsistent RGC1 packet size")
@@ -138,7 +138,7 @@ def cpu_treatments(rows):
         if quiet is None or loaded is None or parked is None:
             continue
         group = {}
-        for tap in ("busy", "current"):
+        for tap in ("busy", "current", "end"):
             plain = [r for r in visits[False] if r["tap"] == tap]
             active = [r for r in visits[True] if r["tap"] == tap]
             if plain and active:

@@ -16,11 +16,14 @@
  * Command eligibility and the later RDRAM grant can have different timing. */
 enum { ID = 2689, MAGIC = 0x52474331 };
 enum { NONE, SP, DP, BOTH, ARMS };
-enum { UNTOUCHED, HEAD, BUSY, CURRENT, END, TAPS };
+enum { UNTOUCHED, HEAD, BUSY, CURRENT, END };
 enum { IN8, IN128, OUT8, OUT128 };
 enum { SAME, CONFLICT, OTHER };
 enum { QUIET, STATUS };
-enum { CORE_FORWARD = 1, CORE_REVERSE, GEOMETRY_FORWARD, GEOMETRY_REVERSE, WITNESS_FORWARD, WITNESS_REVERSE };
+enum {
+    CORE_FORWARD = 1, CORE_REVERSE, GEOMETRY_FORWARD, GEOMETRY_REVERSE,
+    WITNESS_FORWARD, WITNESS_REVERSE, REVERSAL_FORWARD, REVERSAL_REVERSE,
+};
 enum {
     SETUP = 1, CLOCK = 2, RETIRE = 4, PAYLOAD = 8, TAP = 16, ANCHOR = 32, CODE = 64, PROGRESS = 128,
     RI_BANK = 1u << 16, RI_ENABLE = 1u << 17,
@@ -336,6 +339,54 @@ static void cohort(struct packet *p, struct patch *prior, struct route t, bool r
     }
 }
 
+static void reversal_schedule(struct packet *p, struct patch *prior, bool record)
+{
+    static const int8_t busy[] = {-1, 1, 3, 4, 6, 10, 14, 16, 18, 20, 22, 24, 26, 30, 44};
+    static const int8_t current[] = {4, 10, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 44};
+    static const int8_t end[] = {-1, 1, 3, 4, 5, 7, 22, 44};
+    static const int8_t anchors[] = {22, 24};
+    static const struct {
+        const int8_t *slots;
+        unsigned count;
+    } cuts[] = {
+        [BUSY] = {busy, sizeof busy}, [CURRENT] = {current, sizeof current},
+        [END] = {end, sizeof end},
+    };
+    const bool compact = p->profile == 0;
+    const bool reverse = p->profile == REVERSAL_REVERSE;
+    struct route t = {.gap = 2};
+    /* Each advance moves the same cached branch-likely load by one CPU
+       clock, measured with Count halves (VR4300 User's Manual §6.3.3).
+       Tap PCs are offsets from the first RSP MTC0. */
+    for (unsigned i = 0; i <= 6; i += compact ? 6 : 1) {
+        t.advance = 48 + (reverse ? 6 - i : i);
+        for (unsigned order = 0; order < (compact ? 1u : 2u); ++order) {
+            t.order = compact || (order ^ reverse);
+            for (unsigned probe = 0; probe < 2; ++probe) {
+                t.probe = probe ^ reverse;
+                for (unsigned arm = 0; arm < ARMS; ++arm) {
+                    t.clients = reverse ? ARMS - 1 - arm : arm;
+                    t.tap = t.slot = 0;
+                    take(p, prior, t, record);
+                    const unsigned last = compact ? CURRENT : END;
+                    for (unsigned k = BUSY; k <= last; ++k) {
+                        const unsigned tap = reverse ? BUSY + last - k : k;
+                        if (!(t.clients & (tap == BUSY ? SP : DP)))
+                            continue;
+                        t.tap = tap;
+                        const int8_t *slots = compact ? anchors : cuts[tap].slots;
+                        const unsigned count = compact ? sizeof anchors : cuts[tap].count;
+                        for (unsigned j = 0; j < count; ++j) {
+                            t.slot = slots[reverse ? count - 1 - j : j];
+                            take(p, prior, t, record);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void schedule(struct packet *p, struct patch *prior, bool record)
 {
     const unsigned profile = p->profile;
@@ -520,6 +571,12 @@ static bool witness_progress(const struct row *r)
 {
     const struct route *t = &r->route;
     if (t->tap) {
+        if (t->order && t->clients == BOTH && (t->slot == 22 || t->slot == 24) &&
+            (t->advance == 48 || t->advance == 54) && (t->tap == BUSY || t->tap == CURRENT)) {
+            const bool initial_order = !t->probe || t->advance == 48;
+            return r->observed == (t->tap == BUSY ? (unsigned)initial_order :
+                                   addresses[t->placement] + 8 * initial_order);
+        }
         const int slot = local_slot(t);
         if (slot >= 44)
             return r->observed == (t->tap == BUSY ? 0 : addresses[t->placement] + 8);
@@ -539,6 +596,58 @@ static bool witness_progress(const struct row *r)
     return true;
 }
 
+static bool reversal_progress(const struct row *r)
+{
+    const struct route *t = &r->route;
+    const int slot = local_slot(t);
+    const unsigned base = addresses[t->placement];
+    const bool pair = t->clients == BOTH;
+    const bool switched = pair && t->order && t->probe && t->advance >= 53;
+    switch (t->tap) {
+    case BUSY: {
+        if (slot <= 0)
+            return r->observed == 0;
+        /* Guard the common rise and drain cut even when an individual
+           boundary tap falls inside the aperture. */
+        const bool late_drain = pair && t->order && !switched;
+        const int last_busy = late_drain ? 24 : t->order ? 16 : 14;
+        const int first_idle = late_drain ? 28 : switched ? 18 : 20;
+        if (slot <= last_busy)
+            return r->observed == 1;
+        return slot < first_idle || r->observed == 0;
+    }
+    case CURRENT: {
+        int first_possible = 16, first_required = 20;
+        if (switched) {
+            first_possible = first_required = 30;
+        } else if (pair && t->order) {
+            first_required = 18;
+        } else if (pair) {
+            first_possible = 26;
+            first_required = 28;
+        }
+        if (slot < first_possible)
+            return r->observed == base;
+        return slot < first_required || r->observed == base + 8;
+    }
+    case END:
+        return r->observed == base + (slot > 0 ? 8 : 0);
+    default:
+        return !t->probe || !!(r->clock.value & SP_STATUS_DMA_BUSY) == (!!(t->clients & SP) && !switched);
+    }
+}
+
+static void reversal_response(struct accu_result *result, const struct route *t, uint32_t cycles)
+{
+    /* At 159–161 the earlier issuer can occupy the bus alone; by 162
+       either issuer suffices. The parked load and earlier openings
+       provide the independent short-return band. */
+    const unsigned first = t->order ? DP : SP;
+    const bool delayed = t->clients && (t->advance <= 49 ||
+                         (t->advance <= 52 && (t->clients & first)));
+    accu_timing_check(result, cycles, delayed ? 30 : 27, delayed ? 32 : 28);
+}
+
 static bool same_cohort(const struct route *a, const struct route *b)
 {
     return a->shape == b->shape && a->placement == b->placement && a->gap == b->gap &&
@@ -554,14 +663,14 @@ static bool matched(const struct row *a, const struct row *b)
         xage <= y->release[2] - y->edge[0] && yage <= x->release[2] - x->edge[0];
 }
 
-static void grade(struct accu_result *result, struct packet *p)
+static void grade(struct accu_result *result, struct packet *p, unsigned first, unsigned limit, bool reversal)
 {
     const bool geometry = p->profile == GEOMETRY_FORWARD || p->profile == GEOMETRY_REVERSE;
-    const bool witness = p->profile >= WITNESS_FORWARD;
-    for (unsigned first = 0; first < p->count;) {
+    const bool witness = p->profile >= WITNESS_FORWARD || reversal;
+    while (first < limit) {
         const struct row *control[ARMS] = {0};
         unsigned end = first;
-        while (end < p->count && same_cohort(&p->rows[first].route, &p->rows[end].route)) {
+        while (end < limit && same_cohort(&p->rows[first].route, &p->rows[end].route)) {
             const struct row *r = &p->rows[end++];
             if (!r->route.tap)
                 control[r->route.clients] = r;
@@ -574,23 +683,33 @@ static void grade(struct accu_result *result, struct packet *p)
             if (!control[t->clients] || !control[NONE] || !matched(r, control[t->clients]) ||
                 !matched(r, control[NONE]) || phase != t->phase)
                 p->flags |= r->flags |= ANCHOR;
-            const bool progress = witness ? witness_progress(r) : geometry ? geometry_progress(r) : core_progress(r);
+            bool progress;
+            if (reversal)
+                progress = reversal_progress(r);
+            else if (witness)
+                progress = witness_progress(r);
+            else
+                progress = geometry ? geometry_progress(r) : core_progress(r);
             if (!progress)
                 p->flags |= r->flags |= PROGRESS;
 
             uint32_t cycles = 0;
             accu_count_phase_cycles(s->access, &cycles);
+            if (witness) {
+                const int opening = 2 * (s->access[2] - s->release[2]) +
+                                    (int)(s->access[1] - s->access[0]) -
+                                    (int)(s->release[1] - s->release[0]);
+                accu_timing_check(result, opening, 211 - t->advance, 211 - t->advance);
+            }
             if (!t->probe)
                 accu_timing_check(result, cycles, 5, 5);
+            else if (reversal)
+                reversal_response(result, t, cycles);
             else if (!t->tap) {
                 const bool active = t->clients & SP;
                 const int lo = active && t->advance == 48 ? 31 : 28;
                 const int hi = active && t->advance == 48 ? 32 : t->clients == SP && t->advance == 42 ? 29 : 28;
                 accu_timing_check(result, cycles, lo, hi);
-                const int opening = 2 * (s->access[2] - s->release[2]) +
-                                    (int)(s->access[1] - s->access[0]) -
-                                    (int)(s->release[1] - s->release[0]);
-                accu_timing_check(result, opening, 211 - t->advance, 211 - t->advance);
             }
         }
         first = end;
@@ -635,7 +754,11 @@ static void test(struct accu_result *result)
     accu_after_cleanup(capture);
 
     struct patch prior = {0};
-    schedule(p, &prior, false);
+    if (profile < REVERSAL_FORWARD)
+        schedule(p, &prior, false);
+    const unsigned compact_core = profile == 0 ? p->expected : 0;
+    if (profile == 0 || profile >= REVERSAL_FORWARD)
+        reversal_schedule(p, &prior, false);
     const unsigned expected = p->expected;
     p->expected = 0;
     const size_t bytes = (rcs_cpu_end - rcs_cpu) * 4;
@@ -652,19 +775,26 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < (unsigned)(rcs_rsp_end - rcs_rsp); ++i)
             imem[i] = rcs_rsp[i];
         dma_barrier();
-        schedule(p, &prior, true);
+        if (profile < REVERSAL_FORWARD)
+            schedule(p, &prior, true);
+        if (profile == 0 || profile >= REVERSAL_FORWARD)
+            reversal_schedule(p, &prior, true);
     }
 
     p->expected = expected;
     accu_exact(result, p->count == expected ? p->flags : p->flags | SETUP, 0);
-    if (!p->flags && p->count == expected)
-        grade(result, p);
+    if (!p->flags && p->count == expected) {
+        if (compact_core)
+            grade(result, p, 0, compact_core, false);
+        grade(result, p, compact_core, p->count, compact_core || profile >= REVERSAL_FORWARD);
+    }
 }
 
 static const struct accu_parameter_range ranges[] = {
     {CORE_FORWARD, CORE_REVERSE, 1, "Command separation and separate local taps"},
     {GEOMETRY_FORWARD, GEOMETRY_REVERSE, 1, "Repeat near boundaries with other DMA geometries"},
     {WITNESS_FORWARD, WITNESS_REVERSE, 1, "Independent local taps with a CPU SP_STATUS probe"},
+    {REVERSAL_FORWARD, REVERSAL_REVERSE, 1, "Single-clock CPU SP_STATUS opening sweep"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2689 = {.parameters = &parameters};
