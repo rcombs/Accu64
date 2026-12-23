@@ -48,11 +48,61 @@ results within the first boot were identical. The two live rows took
 including dispatch, setup, measurement, restoration and grading.
 #174 and #175 took 18.407–23.147 ms each and needed no new boot wait.
 
-The offset measurements require NTSC. #175 is independent of VI mode.
+That build measured offsets only on NTSC. #175 is independent of VI mode.
 #174 reads saved state. Each live row limits
 acquisition to 46 ms and polling to 2²³ Count ticks, restores the saved
 VI configuration on exit and checks the register readback. CPU interrupt
 state is restored by the test guard.
+
+### PAL clock and retrace coverage
+
+The PAL extension in `864ac348` uses the same startup capture as NTSC.
+The following PAL results are from **emulation**. Original PAL console
+qualification remains open. We used the PAL PIF and CIC 7101 in the
+ares research frontend at `8549a4e7`, with a cold scope selection for
+each row. The frontend saved the two startup packets from the same boot
+as each reading. The ROM's video clock reference stayed at 49,656,530 Hz.
+Changing only the emulated video frequency gives a known CPU/VI offset
+of `(49656530 / video_Hz − 1) × 10⁶` ppm.
+
+| Emulated VI Hz | Expected ppm | #174 boot ppm | #19 early and #3999 late ppm |
+| ---: | ---: | ---: | ---: |
+| 49,681,371 | −500.006 | −504.882 [−521.373, −488.392] | −501.173 [−503.870, −498.476] |
+| 49,656,530 | 0 | −1.792 [−18.282, +14.699] | −1.265 [−3.962, +1.432] |
+| 49,631,714 | +500.003 | +509.399 [+492.908, +525.889] | +498.643 [+495.946, +501.340] |
+
+Each bracket contained the imposed ratio. The two live rows gave identical
+intervals in their separate cold runs. These comparisons check sign,
+scale and capture integrity. They do not measure thermal drift.
+
+The ROM and the [packet decoder](../../tools/check_vi_clock.py) agreed
+on all three signed words for every reading. The decoder rejected mixed
+TV types. #1353 and #1354 both returned a match. Their raw payloads
+agreed byte for byte with the saved startup captures from their respective
+boots. #175 read 5,971 ms versus 5,736 ms on `81ba81e8` with the same
+cold selection. This comparison includes the startup probes and the
+splash countdown. Computing #174 requires no separate VI run.
+
+The on-demand #1360 check ran on `864ac348` before the indexed writeback
+repair. Its 19,840-byte packet held all 4,352 callbacks and twelve Joybus
+anchors. The 256-field spans gave a median of 768,140.098 Count ticks
+per field. The original short capture remained readable.
+
+The combined ROM used `864ac348` and the [indexed writeback repair](cache-writeback.md#indexed-writeback-bank-poll)
+in `e163a654`, on main `81ba81e8` with RDK `db6698d2`. It displayed
+`c771a27` before the host model was added. Rebuilding with the host
+model at that displayed revision gave identical bytes. The tested
+ROM SHA-256 was
+`c8fbee5a37a41d755d19bf9ca8995d01e2a0632b7d34c4dcba7fbcdc37617471`.
+
+On the original NTSC console, cold Default after 5.030 seconds off
+and same-boot warm ALL each matched all 1,685 outcomes against the
+`81ba81e8` receipt, including 260 expected skips. Both used direct
+SummerCart64 boot, an Expansion Pak, four neutral controllers and
+the same isolated 4 Kbit EEPROM image. The boot estimate stayed at
++5.810 ppm [−8.300, +19.921]. #175 advanced from 5,996 to 165,059 ms.
+Boot and live packets were also checked in both orders on separate
+direct boots. All 314 host tests passed.
 
 ## Short startup VI cadence and optional full trace
 

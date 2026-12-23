@@ -939,6 +939,44 @@ These durations include the independently prepared prefixes.
 The ROMs, raw traces, generated prefix tables, and source diffs
 are in `Accu64Validation/runs/index-hsync-bb9ed91dfab5`.
 
+### Indexed writeback BANK poll
+
+A cold Default run on the original NTSC console with direct SummerCart64
+boot, Expansion Pak, four neutral controllers and isolated EEPROM exposed
+#34 mask `0x100` on the first PAL prototype (`2f12a0bf`, ROM SHA-256
+`b3285c91a42349f631f3ddbad17c52959d04ed678d172e33153a5af067e1937c`).
+The warm ALL run passed. Each full sweep took the required 6,499 CPU
+clocks and the prefix clocks matched. The first divergence in the trace
+was the very first RI.BANK bracket, 311,495,307–311,495,442 Count. Its
+135 ticks exceeded the limit of 128. The opening phase was 313 ticks
+after the projected horizontal edge. The other widths were 29, 29 and 28.
+Individual #34 runs before and after #33 on the same ROM and on main
+`81ba81e8` gave widths of 28–31 ticks.
+
+The original C loop could pay instruction fetch costs between the two
+reads. The [new poll](../../src/refresh.c) warms the aligned code before
+the first sample. A register-only prototype with closely spaced reads
+passed #34 but sometimes reached the 400 µs deadline in #35 at H_SYNC
+4095. A diagnostic build recorded 18,750–18,766 elapsed Count ticks at
+timeout, with BANK low and refresh still enabled. Leaving 32 CPU clocks
+free of RI accesses between polls restored rising-edge acquisition.
+The indexed rows use this poll at all three horizontal periods. The
+other refresh users retain their original acquisition loops.
+
+To isolate refills, a matched control replaced four padding instructions
+with address setup and invalidation of the first two poll lines before
+looping. Both versions had the same code size and layout. The forced
+refill reproduced mask `0x100` with bracket widths of 129, 135, 135
+and 132 ticks. The warmed control gave 46, 47, 45 and 46 ticks.
+Every sweep in both ROMs took 6,499 CPU clocks. This reproduces the
+failure mechanism. The original packet cannot identify individual misses.
+
+The [combined ROM](boot.md#pal-clock-and-retrace-coverage) passed
+#32–35, the 129-prefix #34 profile and three #35 parameter 256 runs.
+All recorded #33–35 brackets in that sequence were 45–46 Count ticks.
+The 128-tick limit, guard margins and CPU-clock expectations are
+unchanged. The same cold Default and warm ALL conditions passed.
+
 ## HSYNC-window scoring for the full indexed writeback sweep
 
 Two cold original NTSC boots passed 27 invocations of the full #35
