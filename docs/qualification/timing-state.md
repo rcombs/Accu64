@@ -3083,6 +3083,11 @@ The cold scopes retained MODE length 127 and the warm scopes
 retained length 43. The original #1438 and #2468 parameters 0, 1
 and 2 passed in the same warm session.
 
+During integration, cold Default shifted the CPU/RCP phase by one
+class relative to the Count labels. The no-store MI_VERSION rows
+identify a unique phase origin in each run. The scorer uses it for
+the exact issue, readback and Cause checks on the independent rows.
+
 | Adjacent stores | Issue clocks | Through VERSION, MASK or MODE |
 | ---: | ---: | ---: |
 | 0 or 4 | 17 | 37–38 |

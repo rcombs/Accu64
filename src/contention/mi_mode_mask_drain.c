@@ -294,9 +294,8 @@ static bool match(const struct row *a, const struct row *b)
 /* The original-console knee and the separated trains give exact results
  * in each CPU/RCP phase class. Keep the phase of the one-clock difference
  * instead of accepting either value in every visit. */
-static int expected_issue(const struct row *r)
+static int expected_issue(const struct row *r, unsigned phase)
 {
-    const unsigned phase = r->phase % 3;
     switch (r->words) {
     case 5: return 18 + (phase != 0);
     case 8: {
@@ -308,31 +307,54 @@ static int expected_issue(const struct row *r)
     }
 }
 
-static int expected_drain(const struct row *r, int issue)
+static int expected_drain(const struct row *r, unsigned phase, int issue)
 {
     if (r->close == ISSUE)
         return 3;
     if (r->close == CAUSE)
         return 4 + r->delay;
-    return 15 - ((r->phase + issue - 17) % 3 == 2);
+    return 15 - ((phase + issue - 17) % 3 == 2);
 }
 
-static bool expected_ip2(const struct row *r)
+static bool expected_ip2(const struct row *r, unsigned phase)
 {
-    const unsigned phase = r->phase % 3;
     if (r->words == 1)
         return r->delay >= 8 || (r->delay == 4 && phase != 1);
     return r->delay >= 11 || (r->delay == 10 && phase == 1);
 }
 
-static void contrast(struct accu_result *result, const struct row *r, const struct row *control)
+/* Earlier Count writes can rotate the bus phase relative to the opening
+ * label. Only the repeated, no-store MI_VERSION controls select the
+ * origin. The live timing and Cause rows independently test that origin. */
+static unsigned phase_reference(void)
+{
+    unsigned candidates = 7;
+    for (unsigned i = 0; i < REPORT.count; ++i) {
+        const struct row *const r = &REPORT.rows[i];
+        if (r->words || r->close != VERSION)
+            continue;
+        const int clocks = read_clocks(r);
+        unsigned supported = 0;
+        for (unsigned origin = 0; origin < 3; ++origin) {
+            const unsigned phase = (r->phase + origin) % 3;
+            supported |= (unsigned)(clocks == expected_drain(r, phase, 17)) << origin;
+        }
+        candidates &= supported;
+    }
+    if (!candidates || (candidates & (candidates - 1)))
+        return 3;
+    return __builtin_ctz(candidates);
+}
+
+static void contrast(struct accu_result *result, const struct row *r, const struct row *control,
+                     unsigned phase)
 {
     if (!match(r, control)) {
         REPORT.errors |= BAD_MATCH;
         return;
     }
-    const int i0 = expected_issue(r), i1 = expected_issue(control);
-    const int d0 = expected_drain(r, i0), d1 = expected_drain(control, i1);
+    const int i0 = expected_issue(r, phase), i1 = expected_issue(control, phase);
+    const int d0 = expected_drain(r, phase, i0), d1 = expected_drain(control, phase, i1);
     const int issue = issue_clocks(r) - issue_clocks(control);
     const int drain = read_clocks(r) - read_clocks(control);
     accu_timing_check(result, issue, i0 - i1, i0 - i1);
@@ -346,6 +368,13 @@ static void score(struct accu_result *result)
     if (REPORT.errors)
         return;
 
+    const unsigned origin = phase_reference();
+    if (origin == 3) {
+        REPORT.errors |= BAD_PHASE;
+        accu_exact(result, REPORT.errors, 0);
+        return;
+    }
+
     const struct row *cells[ORDERS][PHASES][CELLS] = {0};
     for (unsigned i = 0; i < REPORT.count; ++i) {
         const struct row *r = &REPORT.rows[i];
@@ -354,31 +383,32 @@ static void score(struct accu_result *result)
     for (unsigned i = 0; i < REPORT.count; ++i) {
         const struct row *r = &REPORT.rows[i];
         const struct row *const *const peers = cells[r->order][r->phase];
-        const int issue = expected_issue(r), drain = expected_drain(r, issue);
+        const unsigned phase = (r->phase + origin) % 3;
+        const int issue = expected_issue(r, phase), drain = expected_drain(r, phase, issue);
         accu_timing_check(result, issue_clocks(r), issue, issue);
         accu_timing_check(result, read_clocks(r), drain, drain);
         accu_timing_check(result, r->stamp[9] - r->stamp[8], 1, 1);
         if (r->close == CAUSE) {
             if (r->live) {
-                contrast(result, r, peers[r->cell & ~1u]);
-                if (!!(r->value & IP2) != expected_ip2(r))
+                contrast(result, r, peers[r->cell & ~1u], phase);
+                if (!!(r->value & IP2) != expected_ip2(r, phase))
                     REPORT.errors |= BAD_OBSERVATION;
             }
         } else if (r->words) {
-            contrast(result, r, peers[r->close]);
+            contrast(result, r, peers[r->close], phase);
             /* Compare identical compositions in opposite orders. For
              * a gapped group, also measure the effect of the NOP gap
              * against the adjacent group at the same read endpoint. */
             if (r->gap) {
                 const unsigned route = r->modes & 1 ? MODE_FIRST : MASK_FIRST;
                 const unsigned adjacent = TRAINS + (2 * ROUTES + route) * CLOSES + r->close;
-                contrast(result, r, peers[adjacent]);
+                contrast(result, r, peers[adjacent], phase);
                 if (route == MODE_FIRST)
-                    contrast(result, r, peers[r->cell + CLOSES]);
+                    contrast(result, r, peers[r->cell + CLOSES], phase);
             } else {
                 const unsigned route = ((r->cell - TRAINS) / CLOSES) % ROUTES;
                 if (route == MODE_FIRST || route == ALT_MODE)
-                    contrast(result, r, peers[r->cell + CLOSES]);
+                    contrast(result, r, peers[r->cell + CLOSES], phase);
             }
         }
     }

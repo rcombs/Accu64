@@ -158,27 +158,71 @@ static unsigned pds_age(unsigned profile, unsigned i)
     return pds_anchors[4];
 }
 
+static const uint8_t pds_pi_clocks[] = {25, 26, 25};
+static const uint8_t pds_mi_clocks[] = {15, 15, 14};
+
+static unsigned pds_read_phase(const struct pds_row *row, uint32_t started)
+{
+    const struct pbp_row *const base = &row->base;
+    const struct pbd_clock *const c = &base->clock.base.base;
+    const unsigned open_half = 1 - (c->tap_lo - base->clock.last_value);
+    return accu_count_phase_unwrap(2 * (c->tap_lo % 3) + open_half + 1, c->tap_lo, started);
+}
+
+static unsigned pds_read_response(const struct pds_row *row)
+{
+    const struct pbp_row *const base = &row->base;
+    const struct pbd_clock *const c = &base->clock.base.base;
+    const unsigned open_half = 1 - (c->tap_lo - base->clock.last_value);
+    const unsigned close_half = base->clock.cause_open - c->tap_hi;
+    return 2 * (c->tap_hi - c->tap_lo) + close_half - open_half;
+}
+
+/* As in the PI register-pair test, use only the isolated PI_STATUS
+ * replies to recover the bus phase relative to free-running Count.
+ * The active reads and the other ports test the selected origin. */
+static unsigned pds_phase_reference(const struct pds_packet *p)
+{
+    unsigned candidates = 7;
+    for (unsigned i = 0; i < p->header.complete; ++i) {
+        const struct pds_row *const row = &p->rows[i];
+        if (row->active || row->base.observer != PDS_STATUS)
+            continue;
+        const unsigned raw_phase = pds_read_phase(row, p->header.elapsed);
+        const unsigned response = pds_read_response(row);
+        unsigned supported = 0;
+        for (unsigned origin = 0; origin < 3; ++origin)
+            supported |= (unsigned)(response == pds_pi_clocks[(raw_phase + origin) % 3]) << origin;
+        candidates &= supported;
+    }
+    if (!candidates || (candidates & (candidates - 1)))
+        return 3;
+    return __builtin_ctz(candidates);
+}
+
 /* Qualify the stable launch/read relationship and the short return
  * stretch around the first drain. RAM taps grade their words separately. */
-static void pds_grade(const struct pds_packet *p)
+static void pds_grade(struct pds_packet *p)
 {
-    static const uint8_t pi_clocks[] = {25, 26, 25, 25, 26, 25};
-    static const uint8_t mi_clocks[] = {15, 15, 14, 15, 15, 14};
+    const unsigned origin = pds_phase_reference(p);
+    if (origin == 3) {
+        p->header.flags |= BAD_PHASE;
+        return;
+    }
     for (unsigned i = 0; i < p->header.complete; ++i) {
         const struct pds_row *const row = &p->rows[i];
         const struct pbp_row *const base = &row->base;
         const struct pbd_clock *const c = &base->clock.base.base;
         const unsigned launch_half = c->phase[1] - c->phase[0] - 1;
         const unsigned open_half = 1 - (c->tap_lo - base->clock.last_value);
-        const unsigned close_half = base->clock.cause_open - c->tap_hi;
         const unsigned opening = 2 * (c->tap_lo - c->phase[2]) + open_half - launch_half;
         accu_timing_in_range(opening, row->pad + 13, row->pad + 13);
 
         if (base->observer != PDS_RAM) {
-            const unsigned phase = (2 * (c->tap_lo % 3) + open_half + 1) % 6;
-            const unsigned response = 2 * (c->tap_hi - c->tap_lo) + close_half - open_half;
+            const unsigned phase = (pds_read_phase(row, p->header.elapsed) + origin) % 3;
+            const unsigned response = pds_read_response(row);
             const unsigned idle_response = base->observer == PDS_DRY ? 3 :
-                base->observer == PDS_MI ? mi_clocks[phase] : pi_clocks[phase];
+                base->observer == PDS_MI ? pds_mi_clocks[phase] : pds_pi_clocks[phase];
             const bool overlapping = row->active && base->observer != PDS_DRY && base->observer != PDS_MI &&
                                      row->pad >= 2321 && row->pad <= 2329;
             accu_timing_in_range(response, idle_response + (overlapping ? 2 : 0),

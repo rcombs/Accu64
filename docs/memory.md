@@ -3065,6 +3065,8 @@ VI_CURRENT, or MI_VERSION or executes a NOP in that slot. Idle
 visits use the same launch and read layout with WR_LEN suppressed.
 The programmed padding advances one CPU clock per dense step.
 Count pairs recover the actual opening and response duration.
+Parked PI_STATUS reads identify one bus phase origin relative to Count.
+The live reads and the other ports are scored against that origin.
 A separate RAM visit substitutes one uncached destination-word
 read. Its bracket contributes to publication coverage and stays
 outside the register-latency comparisons. The dense profiles also

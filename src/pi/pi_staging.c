@@ -1,3 +1,4 @@
+#include "cpu/count_phase.h"
 #include "fault.h"
 #include "pi_staging_layout.h"
 #include "probe_capture.h"
