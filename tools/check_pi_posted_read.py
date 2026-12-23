@@ -96,6 +96,28 @@ def compare(packet):
             yield paired
 
 
+def crossovers(packet):
+    rows = {(r["pass"], r["phase"], r["target"], r["page"], r["shape"]): metrics(r)
+            for r in packet["rows"] if not r["flags"]}
+    for (visit, phase, target, page, shape), sample in rows.items():
+        controls = (
+            ("same page", (visit, phase, target, 0, shape)) if page else None,
+            ("MI_VERSION", (visit, phase, 0, page, shape)) if target else None,
+        )
+        for control in controls:
+            if control is None:
+                continue
+            label, key = control
+            reference = rows.get(key)
+            if reference and shares_release(sample, reference):
+                yield dict(
+                    comparison=label, visit=visit, phase=phase, target=TARGETS[target], page=page,
+                    shape=shape, read_phase=sample["phase"], reference_read_phase=reference["phase"],
+                    **{k + "_delta": sample[k] - reference[k] for k in
+                       ("issue_span", "opening", "response", "total")},
+                )
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("packet", nargs="+", type=Path)
@@ -110,7 +132,7 @@ def main():
             clean &= kind in (1, 8) and lo <= value <= hi
         clean &= bool(p["complete"]) and p["complete"] == p["count"] and not p["flags"]
         if args.json:
-            print(json.dumps(dict(path=str(path), **p, contrasts=list(compare(p)))))
+            print(json.dumps(dict(path=str(path), **p, contrasts=list(compare(p)), crossovers=list(crossovers(p)))))
             continue
         print(f"{path}: {p['complete']}/{p['count']} flags={p['flags']:#x} {p['elapsed'] / 46875:.3f} ms")
         for i, row in enumerate(p["rows"]):
