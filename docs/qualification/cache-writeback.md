@@ -946,3 +946,52 @@ first-page prime and separates an ordered suffix. The ordinary
 visit orders. The ordinary #35 samples spanned 5380–5385 Count.
 The same warm session passed 144 IWP1 visits, 216 IWK1 visits
 and two runs of 144 IWL1 visits.
+
+### IWL1 issue scoring follow-up
+
+The issue scorer uses the two original cold packets, two warm
+packets and two retained pre-score cold packets. It subtracts
+the matched clean result for each visit and phase. Each RCP
+phase gets a population band with five CPU clocks of allowance
+at either edge. The 128→256 and 256→384 increments have separate
+bands with six clocks of allowance. These margins leave room for
+additional variation beyond the measured reciprocal pairs.
+The original 34-clock suffix verdict and clean checks still apply.
+
+Applying these hardware-derived bands to the archived IWL1
+packets in the `spacing23` handoff, stock ares passes 44 of 72
+population checks and the latency-only Mupen trial passes zero.
+The two staged trials pass all 72. All four pass the 24 marginal
+increment checks. These comparisons use raw packets from the
+older ROM with the same CACHE worker and Count apertures.
+
+On the scored ROM, all 144 IWL1 visits passed a direct cold boot
+and two warm runs. The last timed stamp was at most 34,251 Count
+after the lower rising RI bracket across these runs.
+
+### IWR1 equal-population page turn
+
+Two independent NTSC direct SummerCart64 boots of
+`6a1cb017c57c33a04294d682b5dc8b247a054c212ef56a74fc63e7c3b9c93a9f`
+passed all 96 visits each. Both warm reciprocal runs passed
+all 96 visits. The ordinary #32–35 rows and #33 parameters 1
+and 2 also passed in the warm session.
+
+The table gives the signed split-minus-within difference
+after subtracting each placement's phase-matched clean control.
+The same fixed 512-index loop, first-page primer, and ordered
+suffix are used at both placements.
+
+| Dirty lines | Cold A issue | Cold B issue | Ordered suffix, both boots |
+| --- | ---: | ---: | ---: |
+| 96 | +4…+16 clocks | +4…+16 clocks | −1…+1 clocks |
+| 128 | +10…+16 clocks | +4…+17 clocks | −1…+1 clocks |
+
+The clean loop stayed at 5122 CPU clocks. Its ordered
+suffix took 50, 51, and 50 clocks by RCP phase. The last
+timed stamp was within 30,287 Count of the lower RI edge
+bracket and the existing bounded refresh pause completed on
+every visit. The shifted placement writes a different address
+sequence and rotates the D-cache indices. The contrast measures
+the cost of that placement with an extra page turn. The remaining
+within-phase variation leaves the periodic-stall hypothesis open.
