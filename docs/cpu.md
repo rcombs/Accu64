@@ -3493,12 +3493,14 @@ python3 -B tools/check_count_target_successor.py --json raw.bin
 
 ### Posted words before a demand I-cache refill
 
-**#2466 PWI1** runs 72 reciprocal visits on NTSC. Four fixed slots
+**#2466 PWI1** runs 216 reciprocal visits across all six CPU/RCP opening
+phases on NTSC. Four fixed slots
 starting at `0x801a6220` issue zero, two or four uncached word stores
 to `0x001b3600`. The two-word arm keeps the first and last store PCs
 and fills the middle slots with NOPs. After a hot stack load, the
 warm `JAL` at `0x801a6238` stamps Count in its delay slot. Its target
 starts 16 bytes into a resident instruction line at `0x801a4400`.
+Its first instruction reads Count again to resolve the delay-slot half.
 The target executes a hot stack load at +20 and a cached `SW` at +28.
 The closing Count triplet starts at +4 within the successor line at
 `0x801a4420`.
@@ -3513,14 +3515,16 @@ backing values, posted words, and surrounding guards. The RI edge
 bracket is taken after cache setup with normal refresh enabled.
 VI stops after crossing a field with an empty vertical window.
 
-The pre-slot and slot-to-close Count intervals show where additional
-time enters. The surrounding triplets recover elapsed CPU clocks.
-The ROM scores the absolute spans and the extra cold-successor cost
-after subtracting the same burst with the successor warm. Subtracting
-the zero-store refill cost gives the interaction for each data-cache
-state. Comparisons require the same Count half and overlapping RI
-opening ages. These measurements bound CPU-visible delay. Individual
-buffer drain and RDRAM grant times remain unresolved.
+The ROM grades an exact eight CPU clocks before the delay-slot stamp.
+The absolute return grade depends on the realized launch residue and
+the data and instruction cache states. With a store hit and a resident
+successor, the path takes 14 clocks for every posted-store count. A data
+allocation or cold successor exposes 28, 29 or 29 clocks for two posted
+words and 61, 62 or 62 for four, by launch residue. After data allocation
+the cold successor adds exactly 51 clocks for every matched phase and
+both victim states. The decoded contrasts locate the posted cost on the
+first tested path that needs memory service. The individual buffer drain
+and bus grant times remain unresolved.
 [VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2–3, cache replacement](https://hack64.net/docs/VR43XX.pdf#page=281) ·
 [§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)

@@ -3526,6 +3526,21 @@ the first entry of each tag array. The decoder compares consecutive
 CACHE and NOP rows at the same Count phase and preserves the signed
 CPU-clock contrast. [CPU fixture and commands](cpu.md#d-cache-maintenance-timing)
 
+### Redirect collision and posted-word refill
+
+`RAW 1513` exports ICR1 version 3. Each 64-byte row appends the
+extra opening and closing Count reads, the checkpoint pair, and the
+physical phase origin and requested phase to the preceding layout.
+The decoder recovers CPU clocks to the checkpoint, to the return,
+and between those two observations.
+
+`RAW 2466` exports PWI1 version 3. Each 196-byte row contains the
+requested six-way opening phase, the six endpoint Count stamps and
+the delay-slot Count stamp. It appends the phase origin and the Count
+read immediately after the delay slot. The decoder reports the
+absolute CPU-clock intervals and the matched refill and posted-word
+contrasts. Both tools still read their earlier packet layouts.
+
 ### PPH1 posted redirect and precursor spacing
 
 #2530 emits a `PPH1` packet. Version 2 records the number of

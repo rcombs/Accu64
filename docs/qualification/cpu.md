@@ -3030,6 +3030,36 @@ the qualified `main` run. The cold replay of `2466 2465 2464 1556`
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+### Phase-conditioned PWI1 timing
+
+The six-opening scout measured 216 visits. The two Count halves and
+reciprocal orders agreed at each CPU/RCP residue. Hold the posted-store
+count fixed and compare warm and cold successors after the same data
+allocation. Every comparison adds 51 CPU clocks for either a clean or
+dirty victim, including the zero-store controls. Earlier comparisons
+between different opening residues could give 50 or 52 clocks.
+
+| Effect | Launch residue 0 | Launch residue 1 | Launch residue 2 |
+| --- | ---: | ---: | ---: |
+| First data allocation, zero posted words | 45 | 45 | 44 |
+| First cold instruction fill, zero posted words | 51 | 51 | 50 |
+| Extra cost of two posted words on the first cold path | 28 | 29 | 29 |
+| Extra cost of four posted words on the first cold path | 61 | 62 | 62 |
+| Cold instruction fill following data allocation | 51 | 51 | 51 |
+
+The hot-store, hot-successor control takes 14 clocks even with four
+posted writes. The guest now requires each absolute duration implied
+by the table and checks the eight-clock opening-to-delay-slot interval
+separately. The instruction after the warm landing resolves the
+delay-slot Count half at its original instruction address.
+
+A second cold boot passed all 216 visits with the exact score and
+adjacent landing witness. All measured durations matched the scout
+cell by cell. Two warm replays also passed, taking 78.055 and 79.633 ms
+from USB dispatch to test end. #2465 passed in the same warm session.
+The ROM and packets are in
+`Accu64Validation/runs/redirect-posted-phase-84a728425c60`.
+
 ## ZSU1 signed-zero COP1 and SWC1
 
 [ZSU1](../cpu.md#cop1-signed-zero-store-use) measures 64 iterations of

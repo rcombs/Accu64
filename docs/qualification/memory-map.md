@@ -451,6 +451,32 @@ DMEM sham.
 
 [Test and decoder](../memory-map.md#i-cache-collision-at-a-helper-return)
 
+## Phase-conditioned I-cache return collision
+
+The #1513 scout gated the original 96-step body at all six CPU/RCP
+openings after a fixed uncached read of the body page. A pair of
+Count reads replaced existing NOPs beyond the helper's overlapping
+indices. Both rewarm and relocated controls took 128 CPU clocks to
+that checkpoint and 296 total. The collision took 473, 472 or 474
+clocks to the checkpoint at opening residues 0, 1 and 2, respectively.
+The remaining 168 clocks agreed in every arm. This places the full
+344–346-clock collision cost before the checkpoint and accounts for
+the measured spread with the launch residue. The individual refill
+times inside that prefix remain unresolved.
+
+A separate control ROM changed only the last uncached read from
+`0xa01a0200` to `0xa01a0a00`. Each paired launch shared the same
+CPU/RCP phase and had intersecting RI age brackets. The collision
+then took 647, 649 or 648 clocks, an increase of 6, 9 or 6, entirely
+before the checkpoint. Both warm controls stayed at 296 clocks and
+the tail stayed at 168 in every arm. The unchanged target-row score
+rejected the alternate prime. This isolates recent RDRAM row state
+as a separate cause of the collision cost.
+
+The exact score passed a second cold boot and two warm invocations.
+The #1492 holdout passed between the warm runs. The scoped ROMs and
+packets are in `Accu64Validation/runs/redirect-posted-phase-84a728425c60`.
+
 ## Absent RDRAM loads from halted SP DMEM
 
 ROM `11401fd9176d4ed78e7502e2d4627ff255a0057fd6905b0a859813e1f050efbd`

@@ -515,9 +515,11 @@ python3 -B tools/check_cart_fetch_cursor.py --check --json mailbox.bin
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
 register-only steps as #1492. A scratch-resident wrapper explicitly
-warms it before every visit and brackets the call with CP0 Count.
+warms it before every visit and brackets the call with Count triplets.
 An initial rewarm visit exercises the helper and the wrapper’s
-return path before scoring. The wrapper measures the return and the following SYNC separately.
+return path before scoring. Two register-only Count reads replace NOPs
+at `0x801a03ec` and `0x801a03f8`, beyond the indices the helper can
+displace. The three-clock spacing resolves the checkpoint's Count half.
 
 The helper visits eight lines whose I-cache indices overlap the
 body. It returns from word six of its last 32-byte line, and the
@@ -528,16 +530,19 @@ rewarms after the colliding helper. A third runs identical helper
 bytes at disjoint indices. The wrapper and its return path use a
 separate group of indices. The ROM checks the helper path count,
 the body signature, installed instructions, quiet device state,
-and absolute elapsed Count in each arm.
+and elapsed CPU clocks at the checkpoint and at return in each arm.
 
 The wrapper waits past a bracketed RI BANK transition after running
-the helper so the displaced lines refill at a controlled refresh age.
-Use `RAW 1513` to save that bracket, the raw start, return and SYNC
-Count values, addresses, signatures and device state. Decode with
+the helper, primes the body page with one uncached read, and gates all
+six CPU/RCP opening phases. Rewarm and relocated both take 296 clocks.
+The collision takes 641, 640 or 642 by opening residue modulo three.
+All three arms take 168 clocks from the checkpoint to the timed return.
+Use `RAW 1513` to save the phase, RI bracket, raw Count witnesses,
+addresses, signatures and device state. Decode with
 `python3 tools/check_icache_redirect_collision.py packet.bin`.
 Supply `--reference` for each console packet to compare absolute
 durations and signed collision-minus-control intervals.
-[Console qualification](qualification/memory-map.md#i-cache-collision-at-a-helper-return)
+[Console qualification](qualification/memory-map.md#phase-conditioned-i-cache-return-collision)
 
 ## Installed RDRAM store-to-load turnaround
 
