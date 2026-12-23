@@ -1231,6 +1231,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vi-word-windows.z64 2475 5
 python3 -B tools/check_vi_aa_row.py --check mailbox.bin --json rows.json
 ```
 
+**Parameters `30` and `31`** compare a KSEG1 word and a clean
+D-cache miss at the same fixed LW and dependent OR. Both use the
+preceding-line prime and the original RGBA16 plane at `0x640000`,
+with width 320, X increment 512 and integral Y increment 1024.
+Parameter `30` selects AA0 and `31` selects AA2. Each uses the
+same VI_CONTROL word for its H-open and H-closed arms.
+
+| CPU demand and prime page | Placement relative to the VI plane |
+| --- | --- |
+| `0x680000` | Another 2 KiB page in the same 1 MiB bank interval |
+| `0x780000` | Other 1 MiB bank interval in the same 2 MiB device |
+| `0x480000` | Same offset in a separate 2 MiB device |
+
+These labels follow the 2 MiB device layout of the qualification
+console. The RI_REFRESH BANK bit is a timing witness. The physical
+target, victim and prime retain their cache index and page offsets.
+The worker changes only the alias selection before the phase gate.
+The ROM checks that KSEG1 preserves the clean victim and that the
+cached LW replaces it with the expected clean demand tag. Both arms
+verify the same backing words and framebuffer.
+
+The first-window sweep uses programmed ages +384 through +438 Count,
+including one-Count steps around admission. The idle DPC reference
+and six-clock VI Cause brackets identify the actual opening and
+return. Reciprocal visits exercise phases 0 and 3 and both refresh
+BANK values. The ROM requires intersecting H-open and H-closed
+apertures for the demand and its preceding prime in both BANK values.
+It grades exact closed and quiet-flank latency and a bounded AA0
+interior cut. The decoder retains the transition, placement and
+demand-class contrasts with their own raw clocks and brackets.
+[VR4300 User's Manual §§4.6.7, 6.3.3 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf) ·
+[N64 Programming Manual, RDRAM](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro04/04-03.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-aa0-demand.z64 2475 30
+python3 -B tools/check_vi_aa_row.py --check mailbox.bin --json rows.json
+```
+
 ### Cached zero-fill within one VI line
 
 ID 1470 keeps VI_ORIGIN, NTSC
