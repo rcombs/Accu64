@@ -781,6 +781,7 @@ static bool mbc_quiet_sp(bool compact)
 #include "mmio_sp_return.inc"
 #include "mmio_sp_train.inc"
 #include "mmio_sp_command.inc"
+#include "mmio_sp_sample.inc"
 
 static void mmio_bus(struct accu_result *result)
 {
@@ -922,5 +923,7 @@ const struct accu_test_meta accu_meta_2433 = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_mmio_bus_tests) = {
     {ID, "bus.non-rdram-pairs", mmio_bus, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_2433},
+    {PSM_ID, "bus.sp-register-sample (CPU clocks)", psm_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_psm_meta},
     {0},
 };

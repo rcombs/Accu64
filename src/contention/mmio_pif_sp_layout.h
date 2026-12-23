@@ -36,6 +36,7 @@
 #define PSR_RSP_RUNWAY    126
 #define PSR_MARKER_SLOT   19
 #define PSC_CPU_PAD       23
+#define PSV_REF_LINE      152
 
 #define PSP_DMA_BYTES     64
 #define PSP_LOCAL         0x200

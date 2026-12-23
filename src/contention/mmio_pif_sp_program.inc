@@ -3,7 +3,7 @@
 
     .section .rodata.mmio_pif_sp_image,"a",@progbits
     .balign 32
-    .macro psp_cpu image,end,access,psr=0,psc=0
+    .macro psp_cpu image,end,access,psr=0,psc=0,psv=0
     .globl \image,\end,\access
 \image:
     addiu   $sp,$sp,-64+16*(1-\psr)
@@ -58,9 +58,17 @@
      nop
     move    $s1,$t1
     move    $s3,$t2
+    .if \psv
+    b       .Lpsv_anchor\@
+     nop
+.Lpsv_prime\@:
+    .else
     addu    $t3,$t1,$a3
     .if \psr
     mfc0    $s6,$9
+    .endif
+    .endif
+    .if \psr
     lw      $a3,0($a1)
     xor     $a3,$a3,$zero
     mfc0    $s7,$9
@@ -124,8 +132,10 @@
     .error "PSC phase gate does not fit before the fixed sampler"
     .endif
     .org \image+(accu_psr_pad_end-accu_psr_image)
+    .if !\psv
     .globl accu_psc_pad_end
 accu_psc_pad_end:
+    .endif
     .else
     .globl accu_psr_pad_end
     .rept PSR_RUNWAY
@@ -224,6 +234,39 @@ accu_psr_pad_end:
     .endif
     jr      $ra
      addiu  $sp,$sp,64-16*(1-\psr)
+    .if \psv
+.Lpsv_anchor\@:
+    /* The RSP is still halted. Bracket one ordinary VI line edge,
+       then prime and start the original PSC sampler late in that line.
+       Record the realized previous edge before the measured window. */
+    lui     $t7,0xa440
+    mfc0    $t0,$9
+    lw      $t2,16($t7)
+    li      $t6,200000
+    addu    $t6,$t6,$t0
+11: mfc0    $t1,$9
+    lw      $t4,16($t7)
+    xor     $t9,$t4,$t2
+    mfc0    $s6,$9
+    beqz    $t9,13f
+     sltiu  $t9,$t4,32
+    bnez    $t9,13f
+     sltiu  $t9,$t4,488
+    bnez    $t9,14f
+     nop
+13: move    $t2,$t4
+    subu    $t9,$s6,$t6
+    bltz    $t9,11b
+     move   $t0,$t1
+    b       8b
+     nop
+14: sw      $t0,PSP_SI_LO($a0)
+    sw      $s6,PSP_SI_HI($a0)
+    sw      $t4,PSV_REF_LINE($a0)
+    addu    $t3,$s6,$a3
+    b       .Lpsv_prime\@
+     mfc0   $s6,$9
+    .endif
     .balign 32
 \end:
     .endm
@@ -231,6 +274,7 @@ accu_psr_pad_end:
     psp_cpu accu_psp_image,accu_psp_image_end,accu_psp_access
     psp_cpu accu_psr_image,accu_psr_image_end,accu_psr_access,1
     psp_cpu accu_psc_image,accu_psc_image_end,accu_psc_access,1,1
+    psp_cpu accu_psv_image,accu_psv_image_end,accu_psv_access,1,1,1
 
     .section .rodata.mmio_pif_sp_worker,"a",@progbits
     .balign 8
@@ -281,11 +325,12 @@ accu_psp_worker_end:
 
     .section .rodata.mmio_sp_return_worker,"a",@progbits
     .balign 8
-    .globl accu_psr_worker,accu_psr_descriptor,accu_psr_offer,accu_psr_worker_end
+    .globl accu_psr_worker,accu_psr_descriptor,accu_psr_offer,accu_psr_worker_end,accu_psr_preload
 accu_psr_worker:
     .irp r,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
     sw      $\r,PSP_REG_SAVE+4*(\r-8)($zero)
     .endr
+accu_psr_preload:
     .rept PSR_RSP_RUNWAY
     nop
     .endr

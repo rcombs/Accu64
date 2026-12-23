@@ -101,16 +101,10 @@ static void psc_stage(const struct psc_row *row, uint32_t source)
     dma_barrier();
 }
 
-static unsigned psc_trial(struct psc_row *row, uint32_t source)
+static unsigned psc_inspect(struct psc_row *row, uint32_t source)
 {
-    typedef unsigned (*sampler)(struct psc_row *, void *);
     const unsigned length = psc_lengths[row->shape];
     const bool outgoing = psc_outgoing(row);
-    void *const scratch = ACCU_SCRATCH(dcr_code);
-    psc_stage(row, source);
-    if (((sampler)scratch)(row, scratch))
-        return PSC_BAD_SETUP;
-
     row->status = sp[4];
     row->cursor = sp[1];
     row->mi = *mi_interrupt;
@@ -159,6 +153,14 @@ static unsigned psc_trial(struct psc_row *row, uint32_t source)
             flags |= PSC_BAD_TAP;
     }
     return flags;
+}
+
+static unsigned psc_trial(struct psc_row *row, uint32_t source)
+{
+    typedef unsigned (*sampler)(struct psc_row *, void *);
+    void *const scratch = ACCU_SCRATCH(dcr_code);
+    psc_stage(row, source);
+    return ((sampler)scratch)(row, scratch) ? PSC_BAD_SETUP : psc_inspect(row, source);
 }
 
 static void psc_run(struct psc_report *p, const struct psc_row *plan)
@@ -260,12 +262,18 @@ static bool psc_publication_matches(const struct psc_row *row)
     return row->observed == want;
 }
 
+static unsigned psc_reply_delay(int shift)
+{
+    static const uint8_t extra[] = {1, 3, 4, 3, 3, 3};
+    const unsigned offset = shift + 3;
+    return offset < PSP_COUNT(extra) ? extra[offset] : 0;
+}
+
 static void psc_score(struct accu_result *result, struct psc_report *p, bool compact, bool reverse)
 {
     /* Physical live-minus-parked contrasts, in CPU clocks, at the
        fixed opening. These bands describe the observed CPU reply.
        Command acceptance and the DMA grant are unobserved. */
-    static const uint8_t extra[] = {1, 3, 4, 3, 3, 3};
     const unsigned cpu_count = compact ? PSC_COMPACT_COUNT : PSC_CPU_COUNT;
     if (p->flags || p->count < cpu_count)
         return;
@@ -280,8 +288,7 @@ static void psc_score(struct accu_result *result, struct psc_report *p, bool com
             continue;
         }
         const bool shared = row->probe == PSC_STATUS || row->probe == PSC_DPC || row->probe == PSC_VI;
-        const unsigned offset = row->shift + 3;
-        const int32_t delay = shared && offset < PSP_COUNT(extra) ? extra[offset] : 0;
+        const int32_t delay = shared ? psc_reply_delay(row->shift) : 0;
         /* Full-suite order shifts both replies by a clock at the same
            captured openings. The paired check isolates the DMA cost. */
         accu_timing_check(result, (int32_t)row->clocks - (int32_t)parked->clocks, delay, delay);
