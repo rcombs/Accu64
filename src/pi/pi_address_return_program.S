@@ -186,4 +186,5 @@
     par_worker par_image,par_end,par_body,par_offer,par_ack
     par_worker prp_image,prp_end,prp_body,prp_offer,prp_ack,2
 #include "pi_posted_store_program.inc"
+#include "pi_posted_read_program.inc"
     .set pop

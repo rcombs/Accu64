@@ -331,6 +331,8 @@ static void pas_capture(struct accu_result *result)
     accu_probe_capture(PAS_ID, p, offsetof(struct pas_packet, rows) + p->done * sizeof(struct pas_row));
 }
 
+#include "pi_posted_read.inc"
+
 static void pi_posted_store(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -343,7 +345,9 @@ static void pi_posted_store(struct accu_result *result)
     p->magic = PAS_MAGIC;
     p->version = 1;
     p->stride = sizeof(struct pas_row);
-    p->full = accu_test_argument() == PAS_FULL;
+    const unsigned profile = accu_test_argument();
+    const bool read_scope = profile == MAR_FORWARD || profile == MAR_RECIPROCAL;
+    p->full = profile == PAS_FULL;
     p->expected = PAS_ROWS / (p->full ? 1 : PHASES / PAS_COMPACT_PHASES);
     p->elapsed = start;
     p->runner = PAR_CODE;
@@ -367,11 +371,18 @@ static void pi_posted_store(struct accu_result *result)
     p->video[3] = REPORT.width;
 
     memcpy(p->domain, REPORT.domain, sizeof p->domain);
-    pas_measure();
+    if (!read_scope)
+        pas_measure();
+    if ((profile == 0 && !p->flags) || read_scope) {
+        accu_after_cleanup(mar_capture);
+        mar_measure(profile, start);
+    }
 }
 
 static const struct accu_parameter_range pas_ranges[] = {
-    {PAS_FULL, PAS_FULL, 1, "All six command issue phases"},
+    {PAS_FULL, PAS_FULL, 1, "All six PAS1 command issue phases"},
+    {MAR_FORWARD, MAR_RECIPROCAL, 1, "Read after posted store, reciprocal order"},
+    {MAR_PAS_COMPACT, MAR_PAS_COMPACT, 1, "Compact legacy PAS1 command controls"},
 };
 static const struct accu_parameters pas_parameters = {
     .ranges = pas_ranges, .range_count = sizeof pas_ranges / sizeof *pas_ranges,
