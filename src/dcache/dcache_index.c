@@ -137,7 +137,7 @@ static void sweep_clean(struct accu_result *r) { sweep_case(r, 0); }
 static void sweep_16(struct accu_result *r)
 {
     const unsigned scope = accu_test_argument();
-    if (scope == IWP_SCOPE || scope == IWK_SCOPE || scope == IWL_SCOPE) {
+    if (scope == IWP_SCOPE || scope == IWK_SCOPE || scope == IWL_SCOPE || scope == IWR_SCOPE) {
         index_ready[1] = false;
         iwp_test(r, scope);
     } else {

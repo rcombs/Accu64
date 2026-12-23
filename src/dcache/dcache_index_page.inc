@@ -11,10 +11,13 @@ enum {
     IWP_ID = 33, IWP_SCOPE = 1, IWP_MAGIC = 0x49575031,
     IWK_SCOPE = 2, IWK_MAGIC = 0x49574b31, /* IWK1 */
     IWL_SCOPE = 3, IWL_MAGIC = 0x49574c31, /* IWL1 */
+    IWR_SCOPE = 4, IWR_MAGIC = 0x49575231, /* IWR1 */
     IWP_VISITS = 2, IWP_PHASES = 6, IWP_PLANS = 6, IWK_PLANS = 9, IWL_PLANS = 6,
+    IWR_PLANS = 4,
     IWP_ROWS = IWP_VISITS * IWP_PHASES * IWK_PLANS * 2,
     IWP_IN_PAGE = 0x680, IWP_SPLIT = 0x780, IWP_PRIME = 0x40, IWP_ORDERED = 0x1040,
     IWL_PRIME = 0x40, IWL_ORDERED = 0x2040, IWL_MAX_LEAD = 48000,
+    IWR_SPLIT = 0x400, IWR_ORDERED = 0x2440,
     IWP_ON = 1u << 17, IWP_BANK = 1u << 16, IWP_PRIME_VALUE = 0x6ae015cf, IWP_ORDERED_VALUE = 0x3cbd781a,
     IWP_DEVICE = 1, IWP_CLOCK = 2, IWP_PREPARE = 4, IWP_INVALID = 8, IWP_MEMORY = 16,
 };
@@ -34,6 +37,9 @@ static const struct iwp_plan iwl_plans[IWL_PLANS] = {
     {128, 0, 0}, {256, 0, 0}, {384, 0, 0},
     [IWL_508_LEADING] = {508, 0, 0}, [IWL_508_TRAILING] = {508, 4, 0},
     {512, 0, 0},
+};
+static const struct iwp_plan iwr_plans[IWR_PLANS] = {
+    {96, 0, 0}, {96, 0, IWR_SPLIT}, {128, 0, 0}, {128, 0, IWR_SPLIT},
 };
 static volatile const uint32_t *const iwp_ri = (void *)0xa4700010u;
 
@@ -87,6 +93,12 @@ _Static_assert(IWL_LINES == DCACHE_INDICES && IWL_PLANS <= IWK_PLANS &&
                (ACCU_SCRATCH_BASE + ACCU_dcache_scratch_OFFSET) / 0x100000 ==
                (ACCU_SCRATCH_BASE + ACCU_dcache_scratch_OFFSET + IWL_ORDERED) / 0x100000,
                "IWL1 uses the whole cache, uncached guards and a separate suffix page");
+_Static_assert(IWR_PLANS <= IWK_PLANS && IWR_SPLIT % LINE_BYTES == 0 &&
+               IWR_SPLIT + 64 * LINE_BYTES == DCACHE_INDEX_RDRAM_PAGE_BYTES &&
+               CACHE_BYTES + IWR_SPLIT + LINE_BYTES <= IWR_ORDERED &&
+               ACCU_dcache_scratch_OFFSET + IWR_ORDERED + sizeof(uint32_t) < ACCU_dcache_index_sample_OFFSET &&
+               IWR_ORDERED / DCACHE_INDEX_RDRAM_PAGE_BYTES == IWL_ORDERED / DCACHE_INDEX_RDRAM_PAGE_BYTES,
+               "IWR1 keeps the primer and suffix fixed across both placements");
 
 static void iwp_restore(void)
 {
@@ -178,7 +190,8 @@ static void iwp_install(size_t bytes, unsigned first, bool long_train)
 static bool iwp_visit(struct accu_result *result, struct iwp_packet *p, unsigned visit, unsigned phase,
                       unsigned plan, const struct iwp_plan *shape, bool dirty)
 {
-    const bool long_train = p->magic == IWL_MAGIC;
+    const bool row_turn = p->magic == IWR_MAGIC;
+    const bool long_train = row_turn || p->magic == IWL_MAGIC;
     const unsigned lines = long_train ? IWL_LINES : IWP_LINES;
     uint32_t *const target = (void *)(accu_scratch + ACCU_dcache_scratch_OFFSET + shape->offset);
     const unsigned first = dirty ? shape->first : 0;
@@ -187,6 +200,12 @@ static bool iwp_visit(struct accu_result *result, struct iwp_packet *p, unsigned
     *r = (struct iwp_trial){.visit = visit, .phase = phase, .plan = plan,
                            .dirty = dirty ? shape->dirty : 0, .target = PhysicalAddr(target)};
     iwp_seed(target, lines);
+    if (row_turn) {
+        /* The aligned dirty train writes back this word. The shifted
+           train leaves it outside its seeded range. Reset it in both. */
+        *(volatile uint32_t *)UncachedAddr(0x80000000u | p->prime) = iwp_word(IWL_PRIME / LINE_BYTES, 0);
+        __asm__ volatile("sync" ::: "memory");
+    }
     struct accu_refresh_edge edge;
     if (!accu_refresh_rising_window(result, false, &edge))
         return false;
@@ -295,22 +314,69 @@ static void iwk_score(struct accu_result *result, const struct iwp_packet *p)
     }
 }
 
+struct iwl_band { int low, high; };
+
+static void iwl_timing(struct accu_result *result, int clocks, const struct iwl_band bands[3],
+                       unsigned phase, bool reference, int margin)
+{
+    struct iwl_band band = bands[phase % 3];
+    if (!reference)
+        for (unsigned i = 0; i < 3; ++i) {
+            if (bands[i].low < band.low)
+                band.low = bands[i].low;
+            if (bands[i].high > band.high)
+                band.high = bands[i].high;
+        }
+    accu_timing_check(result, clocks, band.low - margin, band.high + margin);
+}
+
 static void iwl_score(struct accu_result *result, const struct iwp_packet *p)
 {
     /* Compared with 16 indices, 496 extra iterations add 4960 CPU
        clocks. This rotates the clean suffix by one RCP phase. */
     static const int clean_drain[] = {50, 51, 50};
-    const unsigned group = IWL_PLANS * 2;
+    /* VR4300 User's Manual §4.9 documents write buffering. Original-console
+       cold and warm captures establish the issue spans and increments here.
+       Each column combines the two CPU Count halves of one RCP phase. */
+    static const struct iwl_band issue_bands[IWL_PLANS][3] = {
+        {{1369, 1375}, {1368, 1374}, {1368, 1374}},
+        {{2787, 2796}, {2786, 2795}, {2787, 2796}},
+        {{4206, 4218}, {4205, 4217}, {4205, 4216}},
+        {{5583, 5592}, {5582, 5590}, {5583, 5592}},
+        {{5579, 5591}, {5581, 5592}, {5580, 5592}},
+        {{5626, 5636}, {5625, 5635}, {5624, 5636}},
+    };
+    static const struct iwl_band step_bands[][3] = {
+        {{1414, 1427}, {1412, 1427}, {1413, 1428}},
+        {{1416, 1431}, {1410, 1428}, {1411, 1429}},
+    };
+    const bool row_turn = p->magic == IWR_MAGIC;
+    const unsigned group = (row_turn ? IWR_PLANS : IWL_PLANS) * 2;
     for (unsigned start = 0; start < p->count; start += group) {
-        int suffix[IWL_PLANS];
+        const unsigned phase = p->rows[start].phase;
+        int issue[IWL_PLANS], suffix[IWL_PLANS];
         for (unsigned i = 0; i < group; i += 2) {
             const struct iwp_trial *const pair = &p->rows[start + i];
             const struct iwp_trial *const clean = &pair[!!pair[0].dirty];
             const struct iwp_trial *const dirty = &pair[!pair[0].dirty];
             accu_timing_check(result, clean->issue, 5122, 5122);
-            iwp_timing(result, clean->drain, clean_drain, clean->phase, p->reference);
-            suffix[clean->plan] = (int)dirty->drain - (int)clean->drain;
+            iwp_timing(result, clean->drain, clean_drain, phase, p->reference);
+            const unsigned plan = clean->plan;
+            issue[plan] = (int)dirty->issue - (int)clean->issue;
+            suffix[plan] = (int)dirty->drain - (int)clean->drain;
+            if (!row_turn)
+                iwl_timing(result, issue[plan], issue_bands[plan], phase, p->reference, 5);
         }
+        if (row_turn) {
+            /* The same dirty prefix adds a page turn at the shifted
+               placement. Allow for the observed issue phase variation. */
+            for (unsigned i = 0; i < IWR_PLANS; i += 2)
+                accu_timing_check(result, issue[i + 1] - issue[i], 1, 24);
+            continue;
+        }
+
+        for (unsigned i = 0; i < sizeof step_bands / sizeof *step_bands; ++i)
+            iwl_timing(result, issue[i + 1] - issue[i], step_bands[i], phase, p->reference, 6);
 
         /* Equal dirty populations isolate the state at the end of the
            loop. The two separately timed issue spans can vary even
@@ -328,8 +394,8 @@ static void iwp_capture(struct accu_result *result)
     accu_probe_capture(IWP_ID, p, offsetof(struct iwp_packet, rows) + p->count * sizeof(*p->rows));
 }
 
-/* The short scopes isolate startup, saturation and one row turn.
-   IWL1 uses their warmed loop and ordered read across the full cache. */
+/* IWL1 and IWR1 use the same warmed loop and ordered read as the short
+   scopes, across the full cache. */
 static void iwp_test(struct accu_result *result, unsigned scope)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -337,12 +403,13 @@ static void iwp_test(struct accu_result *result, unsigned scope)
         return;
     }
     struct iwp_packet *const p = &IWP_PACKET;
-    const bool long_train = scope == IWL_SCOPE, knee = scope == IWK_SCOPE;
-    const struct iwp_plan *const plans = long_train ? iwl_plans : knee ? iwk_plans : iwp_plans;
-    const unsigned plan_count = long_train ? IWL_PLANS : knee ? IWK_PLANS : IWP_PLANS;
+    const bool row_turn = scope == IWR_SCOPE, knee = scope == IWK_SCOPE;
+    const bool long_train = row_turn || scope == IWL_SCOPE;
+    const struct iwp_plan *const plans = row_turn ? iwr_plans : long_train ? iwl_plans : knee ? iwk_plans : iwp_plans;
+    const unsigned plan_count = row_turn ? IWR_PLANS : long_train ? IWL_PLANS : knee ? IWK_PLANS : IWP_PLANS;
     const unsigned cells = IWP_PHASES * plan_count * 2;
     memset(p, 0, offsetof(struct iwp_packet, rows));
-    p->magic = long_train ? IWL_MAGIC : knee ? IWK_MAGIC : IWP_MAGIC;
+    p->magic = row_turn ? IWR_MAGIC : long_train ? IWL_MAGIC : knee ? IWK_MAGIC : IWP_MAGIC;
     p->version = 1;
     p->stride = sizeof(*p->rows);
     p->expected = IWP_VISITS * cells;
@@ -351,7 +418,7 @@ static void iwp_test(struct accu_result *result, unsigned scope)
     p->issue = IWP_CODE + 4 * (iwp_issue - iwp_image);
     p->read = IWP_CODE + 4 * (iwp_read - iwp_image);
     p->prime = PhysicalAddr(accu_dcache_scratch) + (long_train ? IWL_PRIME : IWP_PRIME);
-    p->ordered = PhysicalAddr(accu_dcache_scratch) + (long_train ? IWL_ORDERED : IWP_ORDERED);
+    p->ordered = PhysicalAddr(accu_dcache_scratch) + (row_turn ? IWR_ORDERED : long_train ? IWL_ORDERED : IWP_ORDERED);
     accu_after_cleanup(iwp_capture);
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -409,6 +476,7 @@ static const struct accu_parameter_range iwp_ranges[] = {
     {IWP_SCOPE, IWP_SCOPE, 1, "Matched 16-index prefixes and a halfway row turn"},
     {IWK_SCOPE, IWK_SCOPE, 1, "Indexed writeback startup and saturation"},
     {IWL_SCOPE, IWL_SCOPE, 1, "Full indexed writeback train"},
+    {IWR_SCOPE, IWR_SCOPE, 1, "Full indexed writeback equal-population page turn"},
 };
 static const struct accu_parameters iwp_parameters = {
     .ranges = iwp_ranges, .range_count = sizeof iwp_ranges / sizeof *iwp_ranges,
