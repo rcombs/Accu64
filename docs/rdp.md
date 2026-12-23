@@ -9583,6 +9583,55 @@ python3 -B tools/check_rdp_span_buffer_coherency.py --check 1510.bin > decoded.j
 See [the two-boot qualification](qualification/rdp-raster.md#sbc1-span-buffer-coherency)
 for the measured mode contrasts and overlap words.
 
+### OVL1 overlapping blend dependencies
+
+#1682 uses the SBC1 no-Z half-alpha blend with a red predecessor and
+green successor. It compares identical coverage, a successor moved down
+eight rows into the predecessor's tail, and a disjoint successor moved
+another 28 pixels to the right. The aligned watched word stays at
+X=30, Y=33 in the same RGBA16 image. Each pair uses the same mapped
+8 KiB END offer. The closest pair has one intervening PipeSync or
+equal-sized NoOp in both pipeline modes. Broader gaps move four or
+24 NOPs from the tail to the space before the successor.
+
+The calibration draws red alone, green alone, and red followed by green
+after the CPU sees the first FullSync and clears MI.DP. The drained
+calibration extends the original END while keeping the RDP-written
+color and hidden coverage. Two other drained controls introduce a blue
+CPU tag before red or after red has drained. Their watched words
+distinguish early and inter-draw input. The tagged-store sweep and the
+register-only control use separate visits.
+
+For the timing sweep, VI crosses an empty vertical field. The copied
+sampler aligns to NTSC half-line 192 and then disables VI fetch, waits
+through a fixed beam-relative gate, and takes a rising RI BANK edge
+before END. The sampler either reads the watched word, CURRENT, or raw
+MI in one uncached operation, or runs the store or register-only
+control. It settles on Count alone before checking terminal CURRENT,
+raw MI.DP and its acknowledgement. The raw packet includes the beam,
+refresh, END and observation windows, the calibrated words, and exact
+settled crops with an index for each visit.
+
+The ROM checks the image outside overlap against the isolated colors
+and checks the synced and single-primitive overlap against the drained
+surface. It also checks command and texture integrity and the terminal
+interrupt. Unsynchronized multiple-primitive overlap and in-flight
+timing stay observational. A read that skips an intermediate color
+cannot identify whether the RDP forwarded data, briefly wrote it to
+RDRAM, or waited for publication.
+
+`RUN 1682` runs the compact controls and PipeSync cases.
+`RUN 1682 00000001` and `RUN 1682 00000002` sweep the same treatments
+in reciprocal order. Use `RAW 1682` or a mailbox ROM to save a packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ovl-forward.z64 1682 1
+python3 -B tools/scope_mailbox.py select accu64.z64 ovl-reverse.z64 1682 2
+```
+
+See [the two-boot qualification](qualification/rdp-raster.md#ovl1-overlapping-blend-dependencies)
+for the watched words and measured windows.
+
 ### SRA1 destination read-ahead in a blended span
 
 #1598 uses flat no-Z RGBA16 draws with the SBC1 half-alpha blend
