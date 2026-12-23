@@ -1542,9 +1542,31 @@ progress taps and CPU response timing. The compact case uses the
 two-slot gap and samples both clients during and after their
 separation in data movement.
 
+The single-clock crossover holds the two-slot RSP command gap
+and the cached CPU load PC fixed. It changes only the CPU runway
+length to place the access opening at each CPU clock from 157
+through 163 relative to the clear-HALT stamp. The CPU recovers
+the half-Count at each edge. The internal SP register sample
+remains unresolved. Each opening has a quiet branch-likely sham,
+separate parked and single-client visits, and one RSP tap per
+visit for BUSY, CURRENT or END. The packet measures tap PCs from
+the first offer PC. The decoder also reports offsets from the
+command PC for the tapped device.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=171)
+
+With DPC first, the CPU reads at 157 and 158 move BUSY drain
+earlier and CURRENT later. From 159 through 163 both return to
+their original sides of the slot-22 and slot-24 cuts. END is
+already visible one RSP slot after its nominal offer in both
+regimes. The ROM checks this crossover independently of the
+CPU load's timing. Default adds the 157- and 163-clock openings
+with quiet, parked and single-client controls to the existing
+two-slot cases.
+
 `RUN 2689 00000001` and `RUN 2689 00000002` select the core
 reciprocal orders. Parameters 3 and 4 select the geometry
-orders and 5 and 6 select the CPU treatment orders.
+orders, 5 and 6 select the CPU treatment orders, and 7 and 8
+select the single-clock CPU sweep in reciprocal visit orders.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rgc1.z64 2689 1
