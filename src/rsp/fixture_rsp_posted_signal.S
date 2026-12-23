@@ -100,6 +100,9 @@ pso_signal:
     sw      $t8,PSO_STAMPS+32($s0)
     sw      $t9,PSO_STAMPS+36($s0)
     sw      $a2,PSO_STAMPS+40($s0)
+    sw      $v1,PSO_RI_EDGE+0($s0)
+    sw      $v0,PSO_RI_EDGE+4($s0)
+    sw      $a0,PSO_RI_EDGE+8($s0)
     ld      $s0,0($sp)
     ld      $s1,8($sp)
     ld      $s2,16($sp)
@@ -188,33 +191,46 @@ mis_tail:
      addiu  $sp,$sp,64
 mis_tail_end:
 
-    .globl mis_anchor, mis_anchor_jump, mis_anchor_end
-mis_anchor:
     /* The whole image is warm. Read RI only before releasing the RSP.
        Preserve an enclosing BANK edge and settle before the Count gate. */
+    .macro pso_refresh_anchor low,high,word,settle,leave
     lui     $t0,0xa470
     lui     $t5,0x0001
     mfc0    $t2,$9
     lw      $t1,16($t0)
     addiu   $t3,$t2,10000
-1:  move    $v1,$t2
+1:  move    \low,$t2
     mfc0    $t2,$9
-    lw      $a1,16($t0)
-    xor     $t4,$t1,$a1
-    mfc0    $s5,$9
+    lw      \word,16($t0)
+    xor     $t4,$t1,\word
+    mfc0    \high,$9
     and     $t4,$t4,$t5
     bnez    $t4,2f
-     subu   $t4,$s5,$t3
+     subu   $t4,\high,$t3
     bltz    $t4,1b
      nop
-    move    $a1,$zero
-2:  addiu   $t3,$s5,MIS_ANCHOR_SETTLE
+    move    \word,$zero
+2:
+\settle:
+    addiu   $t3,\high,MIS_ANCHOR_SETTLE
 3:  mfc0    $t4,$9
     subu    $t4,$t4,$t3
     bltz    $t4,3b
      nop
-mis_anchor_jump:
-    b       mis_anchor_jump
+\leave:
+    b       \leave
      nop
+    .endm
+
+    .globl mis_anchor, mis_anchor_jump, mis_anchor_end
+mis_anchor:
+    pso_refresh_anchor $v1,$s5,$a1,.Lmis_settle,mis_anchor_jump
 mis_anchor_end:
+
+    .globl pso_anchor, pso_anchor_jump, pso_anchor_end
+    .balign 32
+pso_anchor:
+    pso_refresh_anchor $v1,$v0,$a0,.Lpso_settle,pso_anchor_jump
+    .balign 32
+pso_anchor_end:
     .set pop

@@ -12,6 +12,7 @@
 #define PSO_PHASE 0
 #define PSO_RAM 4
 #define PSO_STAMPS 8
+#define PSO_RI_EDGE 52
 
 #define PSO_IMEM 0x080
 #define PSO_SAVE 0x080

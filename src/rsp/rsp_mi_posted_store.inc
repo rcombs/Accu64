@@ -1,8 +1,15 @@
 #include "rsp_mi_store_layout.h"
 
 enum { MIS_ID = 2682, MIS_MAGIC = 0x4d495331 }; /* MIS1 */
+enum {
+    MIS2_MAGIC = 0x4d495332, MIS2_FORWARD = 3, MIS2_REVERSE = 4,
+    MIS2_SIGNAL_STEPS = 15, MIS2_SIGNAL_FIRST = -7,
+    MIS2_FIRST_SLOT = 25, MIS2_SLOTS = 2, MIS2_DMEM_STEPS = 25, MIS2_DMEM_CUT = 56,
+    MIS2_PER_PHASE = 2 * (MIS2_SIGNAL_STEPS + 1) + MIS2_SLOTS * MIS2_DMEM_STEPS,
+    MIS2_ROWS = PHASES * MIS2_PER_PHASE,
+};
 enum mis_target { MIS_VERSION, MIS_INTR, MIS_VI_WIDTH, MIS_SAMPLE };
-enum mis_arm { MIS_ISOLATED, MIS_SHAM, MIS_SIGNAL, MIS_INERT, MIS_CALIBRATE };
+enum mis_arm { MIS_ISOLATED, MIS_SHAM, MIS_SIGNAL, MIS_INERT, MIS_CALIBRATE, MIS_CLEAR };
 static const struct mis_case { uint8_t target, cut; } mis_cases[] = {
     {MIS_VERSION, 0}, {MIS_VERSION, 1}, {MIS_VERSION, 2}, {MIS_VERSION, 4}, {MIS_VERSION, 8},
     {MIS_VERSION, 12}, {MIS_VERSION, 18}, {MIS_VERSION, 24}, {MIS_VERSION, 30}, {MIS_VERSION, 36},
@@ -27,16 +34,21 @@ struct mis_row {
     uint32_t before_sp, after_sp, before_mi, after_mi, begin, end, guard[3], samples[MIS_BITS];
     struct mis_clock clock;
 };
+struct mis2_row { struct mis_row base; int32_t adjustment; uint32_t settled; };
 struct mis_report {
     uint32_t magic, version, stride, count, expected, flags, profile, elapsed;
     uint32_t code, release, prefix, signal, probe, imem, dmem, samples;
-    struct mis_row rows[MIS_ROWS];
+    union {
+        struct mis_row rows[MIS_ROWS];
+        struct mis2_row edge_rows[MIS2_ROWS];
+    };
 };
 #define MIS_REPORT (*(struct mis_report *)ACCU_SCRATCH(probe_packet))
 #define MIS_LIVE (*(struct mis_clock *)ACCU_SCRATCH(cop1_zero_live))
 _Static_assert(offsetof(struct mis_clock, opened) == MIS_OPEN && offsetof(struct mis_clock, issued) == MIS_ISSUE &&
                offsetof(struct mis_clock, value) == MIS_VALUE && offsetof(struct mis_clock, ri_edge) == MIS_RI_EDGE &&
                sizeof MIS_LIVE <= ACCU_cop1_zero_live_BYTES && sizeof(struct mis_row) == 168 &&
+               sizeof(struct mis2_row) == 176 && MIS2_DMEM_CUT > 2 && MIS2_DMEM_CUT <= MIS_CUT_MAX &&
                offsetof(struct mis_report, rows) == 64 && sizeof MIS_REPORT <= ACCU_probe_packet_BYTES &&
                ACCU_refresh_field_code_OFFSET + MIS_CODE_BYTES <= ACCU_mult_div_code_OFFSET,
                "MIS1 copied worker, live state and packet layout");
@@ -64,7 +76,7 @@ static uint32_t mis_jump(unsigned from, unsigned to)
     return 0x10000000u | ((to - from - 1) & 0xffffu);
 }
 
-static void mis_install(const struct mis_row *r, int runway_adjustment)
+static void mis_install(const struct mis_row *r, int runway_adjustment, bool fine)
 {
     /* Copy PSO1 through the original SET_SIG0 slot. Every matched arm
        keeps the release, prefix and signal PCs and the warm footprint. */
@@ -86,9 +98,19 @@ static void mis_install(const struct mis_row *r, int runway_adjustment)
     }
     if (r->arm == MIS_INERT)
         image[pso_signal_value - pso_cpu] &= 0xffff0000u; /* Inert SP_STATUS write. */
-    if (r->arm == MIS_ISOLATED || r->arm == MIS_CALIBRATE)
+    if (r->arm == MIS_ISOLATED || r->arm == MIS_CALIBRATE || r->arm == MIS_CLEAR)
         image[signal] = 0;
-    if (runway_adjustment <= -2) {
+    if (fine) {
+        /* Eight three-clock countdown trips plus the initializer and
+           taken branch/delay slot consume 27 clocks (VR4300 UM §4.9).
+           Vary the skipped NOPs to move release-to-probe by one clock
+           without moving either MMIO PC or the prewarmed code range. */
+        const unsigned runway = pso_cpu_runway - pso_cpu;
+        image[runway] = 0x24070008u;     /* ADDIU a3, zero, 8. */
+        image[runway + 1] = 0x24e7ffffu; /* ADDIU a3, a3, -1. */
+        image[runway + 2] = 0x14e0fffeu; /* BNE a3, zero, runway + 1. */
+        image[runway + 4] = mis_jump(runway + 4, runway + (unsigned)(27 - runway_adjustment));
+    } else if (runway_adjustment <= -2) {
         const unsigned runway = pso_cpu_runway - pso_cpu;
         image[runway] = mis_jump(runway, runway - runway_adjustment);
     } else if (runway_adjustment > 0) {
@@ -104,12 +126,19 @@ static void mis_install(const struct mis_row *r, int runway_adjustment)
     /* The adjacent LW uses the real next instruction slot. Its opening
        is witnessed in the matched sham, which stamps at that same PC.
        Later cuts have room for a Count stamp just before the read. */
-    if (r->cut >= 2)
+    const bool sham = r->arm == MIS_SHAM || r->arm == MIS_CLEAR;
+    if (fine && r->arm == MIS_CALIBRATE) {
+        /* Back-to-back Count reads identify the half at the single
+           following LW. Both stamps and the consumed word stay live. */
+        image[probe - 2] = 0x40044800u; /* MFC0 a0, Count. */
+        image[probe - 1] = 0x40064800u; /* MFC0 a2, Count. */
+    } else if (r->cut >= 2) {
         image[signal + 1] = 0x40064800u; /* MFC0 a2, Count after the store. */
-    if (r->cut)
-        image[probe - 1] = 0x40044800u;   /* MFC0 a0, Count before the read. */
-    image[probe] = r->arm == MIS_SHAM ? (r->cut ? 0 : 0x40044800u) : 0x8e620000u; /* LW v0, 0(s3). */
-    image[probe + 1] = r->arm == MIS_SHAM ? 0 : 0x00401025u; /* Wait for v0. */
+    }
+    if (r->cut && !(fine && r->arm == MIS_CALIBRATE))
+        image[probe - 1] = 0x40044800u; /* MFC0 a0, Count before the read. */
+    image[probe] = sham ? (r->cut ? 0 : 0x40044800u) : 0x8e620000u; /* LW v0, 0(s3). */
+    image[probe + 1] = sham ? 0 : 0x00401025u; /* Wait for v0. */
     image[probe + 2] = mis_jump(probe + 2, tail);
     image[probe + 3] = 0x400f4800u; /* MFC0 t7, Count before the closing triplet. */
     accu_install_code((void *)(uintptr_t)PSO_CODE, image, sizeof image);
@@ -165,7 +194,7 @@ static void mis_read_samples(struct mis_row *r, uint32_t other)
         r->flags |= BAD_SAMPLE;
 }
 
-static void mis_visit(struct mis_row *r, int runway_adjustment)
+static void mis_visit(struct mis_row *r, int runway_adjustment, bool fine)
 {
     *sp_status = STOP;
     *pc = PSO_IMEM;
@@ -174,7 +203,7 @@ static void mis_visit(struct mis_row *r, int runway_adjustment)
     dmem[PSO_SAMPLES / 4 + SAMPLES] = ~SENTINEL;
     for (unsigned i = 0; i < SAMPLES; ++i)
         dmem[PSO_SAMPLES / 4 + i] = SENTINEL;
-    mis_install(r, runway_adjustment);
+    mis_install(r, runway_adjustment, fine);
     MIS_LIVE = (struct mis_clock){.common = {.phase = r->phase, .ram = mis_target_address(r)}};
     sync_bus();
 
@@ -227,7 +256,7 @@ static void mis_visit(struct mis_row *r, int runway_adjustment)
     if (r->target == MIS_SAMPLE) {
         if (r->clock.value != SENTINEL && (r->clock.value & CHECK_BITS) != expected)
             r->flags |= BAD_DATA;
-    } else if (r->arm != MIS_SHAM && r->clock.value != expected) {
+    } else if (r->arm != MIS_SHAM && r->arm != MIS_CLEAR && r->clock.value != expected) {
         r->flags |= BAD_DATA;
     }
     if (!(after.sp & SP_STATUS_HALTED)) {
@@ -242,7 +271,7 @@ static const struct mis_row *mis_add(struct mis_report *p, unsigned phase, unsig
     struct mis_row *const r = &p->rows[p->count++];
     *r = (struct mis_row){.phase = phase, .target = target, .cut = cut, .prefix = prefix,
                          .arm = arm, .sample = sample};
-    mis_visit(r, runway_adjustment);
+    mis_visit(r, runway_adjustment, false);
     p->flags |= r->flags;
     return r;
 }
@@ -353,6 +382,8 @@ static void mis_score(const struct mis_report *p)
     }
 }
 
+#include "rsp_signal_sample_phase.inc"
+
 static void mis_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -364,19 +395,20 @@ static void mis_test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct mis_report *const p = &MIS_REPORT;
     const unsigned profile = accu_test_argument();
-    const bool full = profile != 0, reverse = profile == 2;
+    const bool fine = profile >= MIS2_FORWARD, full = profile != 0;
+    const bool reverse = profile == 2 || profile == MIS2_REVERSE;
     memset(p, 0, offsetof(struct mis_report, rows));
-    p->magic = MIS_MAGIC;
-    p->version = 2;
-    p->stride = sizeof(struct mis_row);
+    p->magic = fine ? MIS2_MAGIC : MIS_MAGIC;
+    p->version = fine ? 3 : 2;
+    p->stride = fine ? sizeof(struct mis2_row) : sizeof(struct mis_row);
     p->profile = profile;
-    p->expected = full ? MIS_ROWS : MIS_DEFAULT;
+    p->expected = fine ? MIS2_ROWS : full ? MIS_ROWS : MIS_DEFAULT;
     p->elapsed = TICKS_READ();
     p->code = PSO_CODE;
     p->release = PSO_CODE + 4 * (pso_release - pso_cpu);
     p->prefix = PSO_CODE + 4 * (pso_prefix - pso_cpu);
     p->signal = PSO_CODE + 4 * (pso_signal - pso_cpu);
-    p->probe = p->signal + 4;
+    p->probe = p->signal + 4 * (fine ? MIS2_DMEM_CUT + 1 : 1);
     p->imem = PSO_IMEM;
     p->dmem = PSO_SAMPLES;
     p->samples = SAMPLES;
@@ -390,20 +422,35 @@ static void mis_test(struct accu_result *result)
         for (unsigned i = 0; i < rsp_words; ++i)
             imem[PSO_IMEM / 4 + i] = pso_rsp[i];
         sync_bus();
-        for (unsigned i = 0; i < PHASES && !p->flags; ++i)
-            mis_phase(p, reverse ? PHASES - 1 - i : i, full, reverse);
+        if (fine)
+            mis2_sweep(p, reverse);
+        else
+            for (unsigned i = 0; i < PHASES && !p->flags; ++i)
+                mis_phase(p, reverse ? PHASES - 1 - i : i, full, reverse);
     }
     if (p->count != p->expected)
         p->flags |= BAD_SETUP;
     p->elapsed = TICKS_READ() - p->elapsed;
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
-        mis_score(p);
-    accu_probe_capture(MIS_ID, p, offsetof(struct mis_report, rows) + p->count * sizeof(struct mis_row));
+    if (!p->flags) {
+        if (fine) {
+            mis2_score(p);
+            if (p->flags)
+                accu_exact(result, p->flags, 0);
+        } else {
+            mis_score(p);
+        }
+    }
+    accu_probe_capture(MIS_ID, p, offsetof(struct mis_report, rows) + p->count * p->stride);
 }
 
-static const struct accu_parameter_range mis_ranges[] = {{1, 2, 1, "Full sweep, forward or reverse"}};
-static const struct accu_parameters mis_parameters = {.ranges = mis_ranges, .range_count = 1};
+static const struct accu_parameter_range mis_ranges[] = {
+    {1, 2, 1, "Full sweep, forward or reverse"},
+    {MIS2_FORWARD, MIS2_REVERSE, 1, "Single-clock signal and DMEM sweep, forward or reverse"},
+};
+static const struct accu_parameters mis_parameters = {
+    .ranges = mis_ranges, .range_count = sizeof mis_ranges / sizeof *mis_ranges,
+};
 const struct accu_test_meta accu_mis_meta = {.parameters = &mis_parameters};
 
 #undef MIS_REPORT

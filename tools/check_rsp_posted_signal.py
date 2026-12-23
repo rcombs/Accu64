@@ -20,7 +20,7 @@ ROUTES = ("nop", "no-signal", "already-set", "vi2", "vi4", "vi8",
           "ram2", "ram4", "ram8", "vi4-ram4", "ram4-vi4")
 STATE = ("ri", "beam", "mi", "sp", "ai_len", "ai", "dpc", "pi", "si", "width", "control", "hstart")
 HEADER = struct.Struct(">14I")
-ROW = struct.Struct(">195I")
+ROWS = {1: struct.Struct(">195I"), 2: struct.Struct(">198I")}
 
 
 def elapsed(end, start):
@@ -34,13 +34,14 @@ def decode(raw):
         if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (ID, 0, "PSO1"):
             raise ValueError("Expected a published PSO1 mailbox")
     magic, version, stride, count, expected, flags, *geometry = HEADER.unpack_from(raw)
-    if (magic, version, stride, geometry[-1]) != (0x50534f31, 1, ROW.size, SAMPLES):
+    layout = ROWS.get(version)
+    if magic != 0x50534f31 or layout is None or stride != layout.size or geometry[-1] != SAMPLES:
         raise ValueError("Invalid PSO1 layout")
     per_visit = PHASES * len(ROUTES)
     if expected != 2 * per_visit or count > expected or len(raw) != HEADER.size + count * stride:
         raise ValueError("Invalid PSO1 sample count")
     rows = []
-    for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, w in enumerate(layout.iter_unpack(raw[HEADER.size:])):
         visit, phase, route, bad, edge, begin, end, pc, first_bad, mask_or, mask_and = w[:11]
         cell = index if index < per_visit else expected - 1 - index
         if (visit, phase, route) != (index // per_visit, *divmod(cell, len(ROUTES))):
@@ -59,7 +60,12 @@ def decode(raw):
                          release_to_train=release_to_train, issue=issue,
                          release_to_close=release_to_train+issue,
                          before=dict(zip(STATE,w[24:36],strict=True)), after=dict(zip(STATE,w[36:48],strict=True)),
-                         samples=values, guards=w[48+SAMPLES:51+SAMPLES], sink=w[51+SAMPLES:]))
+                         samples=values, guards=w[48+SAMPLES:51+SAMPLES], sink=w[51+SAMPLES:195]))
+        if version == 2:
+            lo, hi, ri = w[195:198]
+            rows[-1]["refresh"] = dict(edge=(lo, hi), word=ri,
+                                       launch_age=(elapsed(c[2], hi), elapsed(c[3], lo)),
+                                       end_age=elapsed(c[10], hi))
     controls = {(r["visit"],r["phase"]):r for r in rows if r["route"] == "nop"}
     pairs = []
     for row in rows:
