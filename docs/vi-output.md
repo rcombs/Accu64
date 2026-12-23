@@ -80,6 +80,7 @@ named scratch and the owning overlay.
 | `00000100`–`0000010f` | Capture profile, READY then180 additional fields |
 | `00000110`–`0000011c` on 2703, `0000011d` on 2707 | Set up a known retained band and hold for 300 fields |
 | `00000200`–`0000020a` | Horizontal charts and controls, 300 fields |
+| `0000020b`–`0000020d` on 2707 | Both [horizontal margins](vi-output-blanking.md#where-the-capture-clips) together, 300 fields |
 | Selected values from `00000303` through `00000751` | [Window sweeps](vi-output-blanking.md#reproduce-the-window-experiments), 300 fields |
 
 Profile bits are1 gamma,2 gamma dither,4 divot and8 dither filter. All16

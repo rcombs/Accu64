@@ -49,10 +49,11 @@ including unused storage and guards. One source preview therefore represents
 both checkpoints. The eight coverage witnesses also passed; RGBA16 hidden
 coverage is observed at those witness pixels, not read out for every pixel.
 
-The [capture chain](vi-output-blanking.md#where-the-capture-clips)
-produced 693×224 stills. Each entire capture was resized
-to640×480 with nearest-neighbor sampling to restore4:3 display geometry.
-Nothing was cropped, sharpened, recolored or denoised. Source previews were
+An [OBS source filter](vi-output-blanking.md#where-the-capture-clips)
+cropped the 720×240 input to 693×224 before these screenshots. Each
+entire saved frame was resized to 640×480 with nearest-neighbor sampling
+for 4:3 display. There was no further cropping, sharpening, color correction
+or denoising. Source previews were
 resized from160×60 to640×480 with the same sampling. RGBA32 previews discard
 the coverage byte; RGBA16 previews expand each five-bit RGB component to
 eight bits by bit replication. Neither preview applies VI filters.
@@ -62,7 +63,10 @@ against the video captures.
 
 To make the same side-by-side previews from your native capture
 `video.png` and the exported `source.png`, run this with Pillow.
-Keep the full-resolution originals for measurements.
+Keep the full-resolution originals for measurements. To match the framing
+here, use columns 13…705 and rows 8…231 of a matching 720×240 capture
+before resizing the video preview. The new color conversion can also
+change RGB values.
 
 ```python
 from PIL import Image

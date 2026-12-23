@@ -1,4 +1,4 @@
-"""Reproduce the three figures in docs/vi-output-blanking.md."""
+"""Reproduce the figures in docs/vi-output-blanking.md."""
 
 import argparse
 from math import ceil
@@ -232,6 +232,64 @@ def limits(root, load):
     save(root, fig, "aperture")
 
 
+def margins(root, load):
+    old = load("limit")
+    full = pd.read_csv(DATA.with_name("window-full.csv"))
+    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.7), sharey=True)
+    fig.subplots_adjust(top=0.76, bottom=0.18, wspace=0.12)
+    fig.text(0.09, 0.93, "Where the OBS crop hid the edges", weight="bold", fontsize=17)
+    fig.text(
+        0.09,
+        0.845,
+        "Each point marks a 50% luma crossing. Shading shows the area removed by the original filter.",
+        fontsize=10,
+        color=muted,
+    )
+    for ax, side, x, y, offset, end, margin, start, stop in [
+        (axes[0], "left", "s", "L", 7, 0, 13, 120, 100),
+        (axes[1], "right", "e", "R", 0, 719, 14, 740, 764),
+    ]:
+        sign = 1 if side == "left" else -1
+
+        fixed = "e" if x == "s" else "s"
+        value = 600 if x == "s" else 200
+        original = old[(old.group == "outer-" + side) & (old[fixed] == value) & (old.lock == "ok")]
+        rerun = full[(full[fixed] == value) & (full.lock == "ok") & (full.dx == 1024)]
+        t = np.array([start, stop])
+        ax.axhspan(0, margin, color=teal, alpha=0.09)
+        ax.axhline(margin, color=teal, lw=1, ls=":")
+        ax.axhline(0, color=ink, lw=1)
+        ax.plot(t, sign * (-123.50 + P * (t + offset) - end), lw=1.2, c=muted, ls="--", label="Prediction")
+        ax.scatter(
+            original[x],
+            sign * (original[y] + 13 - end),
+            s=100,
+            facecolors="none",
+            edgecolors=blue,
+            linewidths=1.6,
+            label="Original crop",
+        )
+        ax.scatter(rerun[x], sign * (rerun[y] - end), s=21, color=teal, label="Full input", zorder=4)
+        ax.text(
+            0.045,
+            2.5,
+            f"{margin} restored columns",
+            transform=ax.get_yaxis_transform(),
+            color=teal,
+            fontsize=9,
+        )
+        ax.set(
+            title=side.title() + " edge",
+            xlabel="Programmed " + x.upper() + " (dots)",
+            xlim=(start + sign, stop - sign),
+            ylim=(-6, 25),
+        )
+        ax.xaxis.set_major_locator(MultipleLocator(4))
+    axes[0].set_ylabel("Distance inside full picture (samples)")
+    axes[0].legend(loc="upper right", fontsize=9)
+    save(root, fig, "margins")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Directory for the PNG figures")
@@ -242,7 +300,7 @@ def main():
         return data[data.series.isin(names.split())]
 
     args.output.mkdir(parents=True, exist_ok=True)
-    for plot in (ranges, evidence, limits):
+    for plot in (ranges, evidence, limits, margins):
         plot(args.output, load)
 
 

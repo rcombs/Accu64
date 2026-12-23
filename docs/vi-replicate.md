@@ -26,8 +26,8 @@ change. Both complete final source snapshots should be identical
 between the two runs.
 
 Both pictures show **2703** on an original NTSC console. Coordinates below
-are zero-based source pixels before horizontal magnification. The native
-video captures have non-square pixels.
+are zero-based source pixels before horizontal magnification. The video
+captures have non-square pixels and include the [original OBS crop](vi-output-blanking.md#where-the-capture-clips).
 
 For other geometries, see the [VI line-buffer model](vi-line-buffer.md).
 It predicts the last source of each eight-byte group from the registers,
@@ -252,14 +252,26 @@ provides these controls through the same menu or USB interface.
 | `RUN 2703 0000011c` | Primed bars with gamma enabled |
 | `RUN 2707 0000011d` | RGBA32 magenta/cyan stripes at H start 63. Export with `RAW 2707` |
 
-For the [documented 693×224 path](vi-output-blanking.md#where-the-capture-clips),
+For the [720×240 input or its earlier 693×224 crop](vi-output-blanking.md#where-the-capture-clips),
 install NumPy and Pillow and run `python3 tools/measure_vi_band.py raw.bin still.png` on
 any of the four pictured cases. It samples three columns around each
-magnified pixel center over rows 25…164 and compares the resulting
+magnified pixel center over rows 25…164 of the crop (33…172 in the full
+picture, with columns shifted right by 13) and compares the resulting
 64 RGB threshold codes with the corresponding PNG here. An empty
 `changed_source_x` means the coarse colors agree. The codes cannot
 recover exact halfwords, particularly for the original guards with
 intermediate intensities. Use the diagnostic words for that comparison.
+
+For a [full-frame Rec. 601 capture of Original guards](screenshots/vi-replicate/original-guards-601.png),
+run `RUN 2703 00000110` and capture the 300-field hold with limited-range
+Rec. 601 decoding. The earlier references used automatic color conversion.
+On this chart that choice alone can move a color across a threshold.
+The new capture differs at X = 101, 103, 119 and 121. Pass `--rec601`
+to report the original comparison alongside an estimate of how the same
+samples would read with the older Rec. 709 matrix. This recovered the
+published codes in all four cases here. Clipped RGB values cannot be
+recovered exactly. Select the option by color conversion, regardless of
+whether the picture is cropped.
 
 For each group `g = 0..15`, concatenate the two 32-bit words at
 **test addresses** `4*g` and `4*g+1`, most significant byte first.
