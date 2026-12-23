@@ -1785,9 +1785,18 @@ ID | Test | Run | Registration
 2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L274)
 2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
 2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L268) → [`vo_run`](../src/vi/vi_output_fixture.c#L235) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L275)
-2708 | vi.replicate.rgba16 | [`replicate16`](../src/vi/vi_replicate.c#L222) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L254)
-2709 | vi.replicate.rgba32 | [`replicate32`](../src/vi/vi_replicate.c#L231) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L255)
-2710 | vi.replicate.history | [`history`](../src/vi/vi_replicate.c#L243) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L256)
+2708 | vi.replicate.rgba16 | [`replicate16`](../src/vi/vi_replicate.c#L255) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L424)
+2709 | vi.replicate.rgba32 | [`replicate32`](../src/vi/vi_replicate.c#L264) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L425)
+2710 | vi.replicate.history | [`history`](../src/vi/vi_replicate.c#L276) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L426)
+2711 | vi.fetch.scale-gate | [`scale_gate`](../src/vi/vi_replicate.c#L294) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L427)
+2712 | vi.fetch.x-fraction | [`x_fraction`](../src/vi/vi_replicate.c#L306) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L428)
+2713 | vi.fetch.skip-group | [`skip_group`](../src/vi/vi_replicate.c#L319) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L429)
+2714 | vi.fetch.x-alignment | [`x_alignment`](../src/vi/vi_replicate.c#L331) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L430)
+2715 | vi.fetch.y-fraction | [`y_fraction`](../src/vi/vi_replicate.c#L343) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L431)
+2716 | vi.fetch.y-carry | [`y_carry`](../src/vi/vi_replicate.c#L356) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L432)
+2717 | vi.fetch.aa-rows | [`aa_rows`](../src/vi/vi_replicate.c#L371) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L433)
+2718 | vi.fetch.halo16 | [`halo16`](../src/vi/vi_replicate.c#L390) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L434)
+2719 | vi.fetch.halo32 | [`halo32`](../src/vi/vi_replicate.c#L407) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L435)
 
 ## 2800–2899
 

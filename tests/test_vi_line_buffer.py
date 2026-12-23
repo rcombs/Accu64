@@ -4,7 +4,7 @@ import random
 import struct
 import unittest
 
-from tools.vi_line_buffer import clock_interval, cpu_group, fully_covered, predict
+from tools.vi_line_buffer import NTSC_COUNT_PER_LINE, clock_interval, cpu_group, fully_covered, predict
 
 
 def scan(mode=3, bpp=2, start=108, span=640, pitch=160, dx=256, dy=0,
@@ -77,6 +77,61 @@ class ViLineBuffer(unittest.TestCase):
                         dict(count_per_line=0), dict(ppm=-1), dict(ppm=float("nan"))):
             with self.assertRaises(ValueError):
                 scan(v1=39, **options)
+
+    def test_quiet_wait(self):
+        # CURRENT 64 is line 32. Allow a full line of uncertainty at
+        # each end of the register-only interval, including poll delay.
+        lo, hi = clock_interval(1, NTSC_COUNT_PER_LINE, 500)
+        self.assertGreater(32 + (2**18 - 1) / hi, 100)
+        self.assertLess(34 + (2**18 + 1) / lo, 150)
+
+    def test_scored_scanouts(self):
+        # Independently rebuild the hardware stream for 2711–2719.
+        # Each row starts with a fresh seed, then carries all 128 slots.
+        def case(mode, bpp, span, dx, *, h=160, x=0, y=0, dy=0, lines=1, partial=None):
+            return dict(mode=mode, bpp=bpp, span=span, dx=dx, start=h, x=x, y=y, dy=dy,
+                        pitch=256 if mode < 2 else 160, v0=161, v1=161+2*lines), partial
+
+        rows = [
+            [case(3, 2, 512, dx, h=h) for h, dx in ((96, 512), (96, 513), (128, 512))],
+            [case(3, 2, span, 256, x=x) for span, x in ((380, 0), (380, 512), (382, 0))],
+            [case(3, 4, 64, 1024), case(3, 4, 60, 2176), case(3, 4, 61, 2176)],
+            [case(3, 4, 314, 256, x=x) for x in (0, 2048, 3072)],
+            [case(2, 2, 384, 256, y=y) for y in (0, 1, 1024)],
+            [case(2, 4, 320, 256, dy=3584, lines=n) for n in (3, 5, 7)],
+            [case(0, 2, 64, 192), case(0, 2, 64, 192, y=512), case(0, 4, 48, 192)],
+            [case(1, 2, 64, 192, partial=p) for p in (None, 16, 2)],
+            [case(1, 4, 48, 192, y=512, partial=p) for p in (None, 272, 2)],
+        ]
+        digest = hashlib.sha256()
+        for row in rows:
+            slots = []
+            for i in range(0, 128, 4):
+                slots.extend((0xa5005a00 + i*65537, 0xa5005a00 + (i+1)*65537, 64 + i//4, 0))
+            for arm, (settings, partial) in enumerate(row):
+                def word(i):
+                    self.assertIn(i, range(5120))
+                    if settings["mode"] != 1:
+                        return 0x40010001 | arm << 28 | i << 1
+                    value = 0x400100e1 | arm << 28 | (i & 255) << 8 | (i >> 8) << 17
+                    return value & ~0xe1 if i-512 == partial else value
+
+                def read(address):
+                    i = 512 + (address - 0x10000) // 4
+                    return cpu_group(word(i), word(i + 1))
+
+                for line in range((settings["v1"] - 161) // 2):
+                    result = scan(**settings, read=read, previous=slots, schedule_line=line, ppm=500)
+                    events = [e for e in result["schedule"] if e["base"] is not None]
+                    for event in events[1:]:
+                        self.assertGreaterEqual(event["gap_rcp"][0], 159)
+                    self.assertGreaterEqual(events[-1]["dots_to_end"], 30)
+                    if len(events) > 1:
+                        self.assertGreaterEqual(events[1]["gap_rcp"][0], 492)
+                slots = result["slots"]
+                digest.update(struct.pack(">128I", *slots))
+        self.assertEqual(digest.hexdigest(),
+                         "e7a893dc4915f3304ad8a5e0a28b9da3a2b9722a86cb088697947ab32368e0f4")
 
     def test_fast_replicate_holdout(self):
         # Mode 3 subset of the separate high-step sweep, in capture order.

@@ -2,6 +2,7 @@
 #include "probe_capture.h"
 #include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
 #include "test_policy.h"
 
 #include <string.h>
@@ -15,11 +16,16 @@ enum {
     CTRL, ORIGIN, WIDTH, INTR, CURRENT, BURST, VSYNC, HSYNC, LEAP,
     H_VIDEO, V_VIDEO, V_BURST, X_SCALE, Y_SCALE, TEST_ADDR, DATA,
     DIAGNOSTIC = 0x3880, /* blank, TEST_MODE, KILL_WE, pixel advance 3 */
+    PAD = 512, /* Words before the short scanouts for AA neighbors */
     SLOTS = 128, FRAME_WORDS = 5120, PASSES = 3,
     ACCU_vlr_frame_OFFSET = 0x10000, ACCU_vlr_frame_BYTES = FRAME_WORDS * 4,
+    ACCU_vlr_wait_OFFSET = 0x15000, ACCU_vlr_wait_BYTES = 128,
 };
+extern const uint32_t vlr_wait_image[];
+ACCU_SCRATCH_CHECK(vlr_wait, 128, 32);
 ACCU_SCRATCH_CHECK(vlr_frame, FRAME_WORDS * 4, 64);
-ACCU_SCRATCH_BEFORE(vlr_frame, probe_packet);
+ACCU_SCRATCH_BEFORE(vlr_frame, vlr_wait);
+ACCU_SCRATCH_BEFORE(vlr_wait, probe_packet);
 
 struct vlr_pass {
     uint32_t registers[TEST_ADDR], started, completed;
@@ -83,10 +89,31 @@ static uint32_t tag(unsigned i)
     return 0xa5005a00u | (i << 16) | i;
 }
 
-/* Distinct words throughout the visible line and the fetch padding.
- * Set both halfword low bits so CPU stores also define hidden bits. */
-static uint32_t source(unsigned pass, unsigned word)
+/* Each run replaces consecutive diagnostic groups with pairs of words
+ * relative to VI_ORIGIN. Omitted groups retain the previous checked pass.
+ * The expected maps below are fixed, independent of the host predictor. */
+struct group_run {
+    uint8_t first, count;
+    int16_t word;
+};
+
+struct scanout {
+    uint16_t control, start, span, pitch;
+    uint32_t dx, dy;
+    struct group_run writes[8];
+    uint16_t lines; /* zero selects the original full-height VLR1 fixture */
+    uint16_t partial; /* positive word offset of a single partial AA pixel */
+};
+
+static uint32_t source(const struct scanout *setup, unsigned pass, unsigned word)
 {
+    /* Carry the address above the coverage bits in conditional AA.
+     * Every halfword low bit is set except in the selected halo word. */
+    if ((setup->control & 0x300) == 0x100) {
+        uint32_t tag = 0x400100e1u | (pass << 28) | ((word & 255) << 8) | ((word >> 8) << 17);
+        if (setup->partial && word == PAD + setup->partial) tag &= ~0xe1u;
+        return tag;
+    }
     return 0x40010001u | (pass << 28) | (word << 1);
 }
 
@@ -102,43 +129,42 @@ static bool wait_field(void)
     return false;
 }
 
-/* Each quarter of the port holds 16 source words. KEEP compares
- * every slot with the preceding independently graded snapshot. */
-enum { KEEP = 0xffff };
-struct scanout {
-    uint16_t control, start, span, pitch, dx, dy;
-    uint16_t first_word[4];
-};
-
 static void grade_line(unsigned pass, const struct scanout *setup)
 {
     const uint32_t *previous = pass ? VLR->pass[pass - 1].line : VLR->seeded;
-    for (unsigned i = 0; i < SLOTS; ++i) {
-        const unsigned base = setup->first_word[i / 32];
-        uint32_t expected;
-        if (base == KEEP) {
-            expected = previous[i];
-        } else if (i % 4 < 2) {
-            const unsigned word = base + (i % 32) / 4 * 2 + i % 4;
-            expected = source(pass, word);
-        } else {
-            expected = i % 4 == 2 ? 0xff : 0;
+    uint32_t expected[SLOTS];
+    memcpy(expected, previous, sizeof expected);
+    for (unsigned n = 0; n < 8; ++n) {
+        const struct group_run *run = &setup->writes[n];
+        for (unsigned j = 0; j < run->count; ++j) {
+            const unsigned i = 4 * (run->first + j);
+            const unsigned word = (setup->lines ? PAD : 0) + run->word + 2 * j;
+            expected[i] = source(setup, pass, word);
+            expected[i + 1] = source(setup, pass, word + 1);
+            /* CPU stores duplicate each halfword's low bit into two
+             * hidden bits. The port packs the four pairs in address order. */
+            expected[i + 2] = 0xcc | ((expected[i] & 1) ? 0x30 : 0) |
+                              ((expected[i + 1] & 1) ? 3 : 0);
+            expected[i + 3] = 0;
         }
-        semantic_check(&VLR->log, pass, i, VLR->pass[pass].line[i], expected);
     }
+    for (unsigned i = 0; i < SLOTS; ++i)
+        semantic_check(&VLR->log, pass, i, VLR->pass[pass].line[i], expected[i]);
 }
 
 static bool scan(unsigned pass, const struct scanout *setup)
 {
     struct vlr_pass *p = &VLR->pass[pass];
     const uint32_t mode[] = {
-        setup->control, PhysicalAddr(ACCU_SCRATCH(vlr_frame)), setup->pitch, 1023, 0,
+        setup->control, PhysicalAddr(ACCU_SCRATCH(vlr_frame)) + (setup->lines ? 4 * PAD : 0),
+        setup->pitch, 1023, 0,
         0x03e52239, 525, 3093, 0x0c150c15,
         (setup->start << 16) | (setup->start + setup->span),
-        0x002501ff, 0x000e0204, setup->dx, setup->dy,
+        setup->lines ? 0x00a100a1 + 2 * setup->lines : 0x002501ff,
+        0x000e0204, setup->dx, setup->dy,
     };
     volatile uint32_t *frame = UncachedAddr(ACCU_SCRATCH(vlr_frame));
-    for (unsigned i = 0; i < FRAME_WORDS; ++i) frame[i] = source(pass, i);
+    for (unsigned i = 0; i < FRAME_WORDS; ++i) frame[i] = source(setup, pass, i);
 
     /* The shared launcher crosses a field with empty windows first.
      * Wait through the active interval and stop in vertical blank. */
@@ -146,7 +172,12 @@ static bool scan(unsigned pass, const struct scanout *setup)
     for (unsigned i = 1; i < TEST_ADDR; ++i)
         if (i != CURRENT && i != H_VIDEO && i != V_VIDEO) vi[i] = mode[i];
     p->started = accu_vi_start_scanout(mode[CTRL], mode[H_VIDEO], mode[V_VIDEO]);
-    if (p->started) p->completed = wait_field();
+    if (p->started) {
+        /* Short windows sit entirely inside a register-only wait. The
+         * full-height controls retain their original CURRENT poll. */
+        typedef int (*quiet_wait)(void);
+        p->completed = (!setup->lines || ((quiet_wait)ACCU_SCRATCH(vlr_wait))()) && wait_field();
+    }
     for (unsigned i = 0; i < TEST_ADDR; ++i) p->registers[i] = vi[i];
     accu_vi_stop_scanout();
     vi[CTRL] = DIAGNOSTIC;
@@ -158,7 +189,7 @@ static bool scan(unsigned pass, const struct scanout *setup)
         if (i != CURRENT) semantic_check(&VLR->log, pass, 0x110 + i, p->registers[i], mode[i]);
     unsigned bad = 0;
     for (unsigned i = 0; i < FRAME_WORDS; ++i) {
-        const uint32_t actual = frame[i], expected = source(pass, i);
+        const uint32_t actual = frame[i], expected = source(setup, pass, i);
         if (actual != expected) {
             if (!bad) semantic_check(&VLR->log, pass, 0x200 + i, actual, expected);
             ++bad;
@@ -200,6 +231,8 @@ static void run(struct accu_result *r, unsigned id, const struct scanout *plan, 
     for (unsigned i = 0; i < SLOTS; ++i)
         semantic_check(&VLR->log, 3, i, VLR->seeded[i], tag(i));
 
+    if (plan->lines)
+        accu_install_code(ACCU_SCRATCH(vlr_wait), vlr_wait_image, ACCU_vlr_wait_BYTES);
     for (unsigned pass = 0; pass < count; ++pass)
         if (!scan(pass, &plan[pass])) break;
 
@@ -222,8 +255,8 @@ static void run(struct accu_result *r, unsigned id, const struct scanout *plan, 
 static void replicate16(struct accu_result *r)
 {
     static const struct scanout plan[] = {
-        {0x3302, 127, 608, 160, 256, 0, {KEEP, KEEP, 0, 16}},
-        {0x3302, 128, 608, 160, 256, 0, {32, 48, 64, 80}},
+        {0x3302, 127, 608, 160, 256, 0, {{16, 16, 0}}, 0, 0},
+        {0x3302, 128, 608, 160, 256, 0, {{0, 16, 32}, {16, 16, 64}}, 0, 0},
     };
     run(r, 2708, plan, 2);
 }
@@ -231,8 +264,8 @@ static void replicate16(struct accu_result *r)
 static void replicate32(struct accu_result *r)
 {
     static const struct scanout plan[] = {
-        {0x3303, 63, 608, 160, 256, 0, {KEEP, KEEP, 0, 16}},
-        {0x3303, 64, 608, 160, 256, 0, {160, 176, 128, 144}},
+        {0x3303, 63, 608, 160, 256, 0, {{16, 16, 0}}, 0, 0},
+        {0x3303, 64, 608, 160, 256, 0, {{0, 16, 160}, {16, 16, 128}}, 0, 0},
     };
     run(r, 2709, plan, 2);
 }
@@ -243,16 +276,162 @@ static void replicate32(struct accu_result *r)
 static void history(struct accu_result *r)
 {
     static const struct scanout plan[] = {
-        {0x3202, 108, 640, 160, 256, 256, {4800, 4800, 4784, 4784}},
-        {0x3202, 108, 640, 320, 512,   0, {144, KEEP, 160, KEEP}},
-        {0x3302, 108, 640, 160, 256,   0, {KEEP, KEEP, 0, 16}},
+        {0x3202, 108, 640, 160, 256, 256, {{0, 8, 4800}, {8, 8, 4800}, {16, 8, 4784}, {24, 8, 4784}}, 0, 0},
+        {0x3202, 108, 640, 320, 512,   0, {{0, 8, 144}, {16, 8, 160}}, 0, 0},
+        {0x3302, 108, 640, 160, 256,   0, {{16, 16, 0}}, 0, 0},
     };
     run(r, 2710, plan, 3);
+}
+
+/* Each short pass has a fixed map of {first group, groups, first word}.
+ * See docs/vi-fetch-timing.md. The Programming Manual ch. 8 describes VI
+ * DMA. The trigger equations refine N64brew's VI scale errata. We leave
+ * at least 30 dots to H end and 31 between triggered blocks, even when
+ * crossing the skip threshold. Only the stopped data is scored. */
+
+/* D changes from 128 dots to 64 at dx=513. Moving H start to
+ * 128 instead admits the same four post-head blocks at dx=512. */
+static void scale_gate(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3302,  96, 512, 160, 512, 0, {{16, 16, 0}}, 1, 0},
+        {0x3302,  96, 512, 160, 513, 0, {{0, 16, 96}, {16, 16, 128}}, 1, 0},
+        {0x3302, 128, 512, 160, 512, 0, {{0, 16, 96}, {16, 16, 128}}, 1, 0},
+    };
+    run(r, 2711, plan, PASSES);
+}
+
+/* A half-pixel offset at a quarter-pixel step buys exactly two dots.
+ * Both that offset and a two-dot extension admit block 2. */
+static void x_fraction(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3302, 160, 380, 160, 256, 0, {{0, 16, 32}, {16, 16, 0}}, 1, 0},
+        {0x3302, 160, 380, 160, (512 << 16) | 256, 0, {{0, 16, 32}, {16, 16, 64}}, 1, 0},
+        {0x3302, 160, 382, 160, 256, 0, {{0, 16, 32}, {16, 16, 64}}, 1, 0},
+    };
+    run(r, 2712, plan, PASSES);
+}
+
+/* At 2176 the accumulator goes from 31.875 to 34, skipping [32,34).
+ * Candidate 2 vanishes. One more dot admits candidate 3, which puts
+ * source block 2 in the lower bank instead of the control's upper. */
+static void skip_group(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3303, 160, 64, 160, 1024, 0, {{0, 16, 32}, {16, 16, 64}}, 1, 0},
+        {0x3303, 160, 60, 160, 2176, 0, {{0, 16, 32}, {16, 16, 0}}, 1, 0},
+        {0x3303, 160, 61, 160, 2176, 0, {{0, 16, 64}, {16, 16, 0}}, 1, 0},
+    };
+    run(r, 2713, plan, PASSES);
+}
+
+/* Two RGBA32 pixels move the aligned base by one group. The third
+ * changes just the accumulator phase and advances the last crossing. */
+static void x_alignment(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3303, 160, 314, 160, 256, 0, {{0, 16, 32}, {16, 16, 64}}, 1, 0},
+        {0x3303, 160, 314, 160, (2048 << 16) | 256, 0, {{0, 16, 34}, {16, 16, 66}}, 1, 0},
+        {0x3303, 160, 314, 160, (3072 << 16) | 256, 0, {{0, 16, 98}, {16, 16, 66}}, 1, 0},
+    };
+    run(r, 2714, plan, PASSES);
+}
+
+/* Even the lowest Y fraction fetches row 1. An integer initial Y
+ * offset ignores that row and leaves its previous pass tags intact. */
+static void y_fraction(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3202, 160, 384, 160, 256, 0, {{0, 8, 48}, {16, 8, 32}}, 1, 0},
+        {0x3202, 160, 384, 160, 256, 1 << 16,
+         {{0, 8, 48}, {8, 8, 128}, {16, 8, 32}, {24, 8, 112}}, 1, 0},
+        {0x3202, 160, 384, 160, 256, 1024 << 16, {{0, 8, 48}, {16, 8, 32}}, 1, 0},
+    };
+    run(r, 2715, plan, PASSES);
+}
+
+/* The two-bit Y carry alternates between 3 and 0. The last integral
+ * line of each pass keeps the preceding fractional line's second row. */
+static void y_carry(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3203, 160, 320, 160, 256, 3584,
+         {{0, 8, 560}, {8, 8, 720}, {16, 8, 544}, {24, 8, 704}}, 3, 0},
+        {0x3203, 160, 320, 160, 256, 3584,
+         {{0, 8, 1040}, {8, 8, 1200}, {16, 8, 1024}, {24, 8, 1184}}, 5, 0},
+        {0x3203, 160, 320, 160, 256, 3584,
+         {{0, 8, 1520}, {8, 8, 1680}, {16, 8, 1504}, {24, 8, 1664}}, 7, 0},
+    };
+    run(r, 2716, plan, PASSES);
+}
+
+/* Always AA takes the center and both neighbors. The fourth run
+ * changes only on fractional lines, surviving even a format change. */
+static void aa_rows(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3002, 160, 64, 256, 192, 0,
+         {{0, 4, 8}, {4, 4, -120}, {8, 4, 136},
+          {16, 4, 0}, {20, 4, -128}, {24, 4, 128}}, 1, 0},
+        {0x3002, 160, 64, 256, 192, 512 << 16,
+         {{0, 4, 8}, {4, 4, -120}, {8, 4, 136}, {12, 4, 264},
+          {16, 4, 0}, {20, 4, -128}, {24, 4, 128}, {28, 4, 256}}, 1, 0},
+        {0x3003, 160, 48, 256, 192, 0,
+         {{0, 4, 8}, {4, 4, -248}, {8, 4, 264},
+          {16, 4, 0}, {20, 4, -256}, {24, 4, 256}}, 1, 0},
+    };
+    run(r, 2717, plan, PASSES);
+}
+
+/* Conditional AA wraps the leading halo to group 15 of each bank.
+ * Change just the last halo of the lower bank, then an upper center
+ * pixel. Only the bank with partial coverage expands its footprint. */
+static void halo16(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3102, 160, 64, 256, 192, 0,
+         {{0, 5, 8}, {15, 1, 6}, {16, 5, 0}, {31, 1, -2}}, 1, 0},
+        {0x3102, 160, 64, 256, 192, 0,
+         {{0, 4, 8}, {4, 4, -120}, {8, 4, 136}, {15, 1, 6},
+          {16, 5, 0}, {31, 1, -2}}, 1, 16},
+        {0x3102, 160, 64, 256, 192, 0,
+         {{0, 5, 8}, {15, 1, 6},
+          {16, 4, 0}, {20, 4, -128}, {24, 4, 128}, {31, 1, -2}}, 1, 2},
+    };
+    run(r, 2718, plan, PASSES);
+}
+
+/* Here the partial halo is on the second center row, 256 words
+ * later. Fractional AA replaces all sixteen groups in the affected bank. */
+static void halo32(struct accu_result *r)
+{
+    static const struct scanout plan[] = {
+        {0x3103, 160, 48, 256, 192, 512 << 16,
+         {{0, 5, 8}, {7, 6, 262}, {15, 1, 6},
+          {16, 5, 0}, {23, 6, 254}, {31, 1, -2}}, 1, 0},
+        {0x3103, 160, 48, 256, 192, 512 << 16,
+         {{0, 4, 8}, {4, 4, -248}, {8, 4, 264}, {12, 4, 520},
+          {16, 5, 0}, {23, 6, 254}, {31, 1, -2}}, 1, 272},
+        {0x3103, 160, 48, 256, 192, 512 << 16,
+         {{0, 5, 8}, {7, 6, 262}, {15, 1, 6},
+          {16, 4, 0}, {20, 4, -256}, {24, 4, 256}, {28, 4, 512}}, 1, 2},
+    };
+    run(r, 2719, plan, PASSES);
 }
 
 ACCU_TEST_TABLE(accu_vi_replicate_tests) = {
     {2708, "vi.replicate.rgba16", replicate16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2709, "vi.replicate.rgba32", replicate32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {2710, "vi.replicate.history", history, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2711, "vi.fetch.scale-gate", scale_gate, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2712, "vi.fetch.x-fraction", x_fraction, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2713, "vi.fetch.skip-group", skip_group, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2714, "vi.fetch.x-alignment", x_alignment, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2715, "vi.fetch.y-fraction", y_fraction, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2716, "vi.fetch.y-carry", y_carry, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2717, "vi.fetch.aa-rows", aa_rows, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2718, "vi.fetch.halo16", halo16, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {2719, "vi.fetch.halo32", halo32, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

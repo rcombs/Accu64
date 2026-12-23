@@ -6,7 +6,7 @@ from tools.check_vi_replicate import decode, passed
 
 class ViReplicatePacket(unittest.TestCase):
     def packet(self, test_id=2708):
-        count = 3 if test_id == 2710 else 2
+        count = 2 if test_id in (2708, 2709) else 3
         raw = bytearray(3472)
         struct.pack_into(">4s4I", raw, 0, b"VLR1", 1, test_id, count, 703 if count == 3 else 559)
         struct.pack_into(">I", raw, 72, test_id)
@@ -37,6 +37,15 @@ class ViReplicatePacket(unittest.TestCase):
             raw = self.packet()
             struct.pack_into(">I", raw, offset, value)
             self.assertFalse(passed(decode(raw)))
+
+    def test_fetch_packet_requires_all_three_passes(self):
+        for test_id in range(2711, 2720):
+            raw = self.packet(test_id)
+            self.assertTrue(passed(decode(raw)))
+            struct.pack_into(">II", raw, 12, 2, 559)
+            self.assertFalse(passed(decode(raw)))
+        with self.assertRaises(ValueError):
+            decode(self.packet(2720))
 
     def test_invalid_layout_and_identity(self):
         raw = self.packet()

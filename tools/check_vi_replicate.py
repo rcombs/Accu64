@@ -23,7 +23,7 @@ def decode(raw):
         raise ValueError("Expected a 3472-byte VLR1 packet")
     words = struct.unpack(">868I", raw)
     magic, version, test_id, count = words[:4]
-    if (magic, version) != (0x564C5231, 1) or test_id not in (2708, 2709, 2710):
+    if (magic, version) != (0x564C5231, 1) or not 2708 <= test_id <= 2719:
         raise ValueError("Unknown VI line-buffer packet")
     if count > 3 or words[18] != test_id:
         raise ValueError("Invalid VLR1 pass count or log identity")
@@ -46,7 +46,7 @@ def decode(raw):
 
 
 def passed(packet):
-    required = 3 if packet["id"] == 2710 else 2
+    required = 2 if packet["id"] in (2708, 2709) else 3
     return (packet["complete"] == 1 and not packet["owned"] and
             packet["checks"] == 271 + 144 * required and not packet["failures"] and
             len(packet["passes"]) == required and
