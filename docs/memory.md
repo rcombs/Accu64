@@ -2731,9 +2731,9 @@ share the halfline-208 gate. Subsequent offers keep separate Count
 and beam observations because the preceding handler changes their
 opening. The ROM checks publication or vector timing, context save,
 MI recognition and ACK, resumption, and restart against original
-console apertures. Cache tags, victim backing, terminal cursors,
-every transferred halfword and the buffer skirts provide separate
-guards.
+console apertures. The first-transfer score uses separate bands for the
+four handler treatments. Cache tags, victim backing, terminal cursors,
+every transferred halfword and the buffer skirts provide separate guards.
 
 The domain fields, interrupt handling and return sequence follow
 the [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
@@ -2745,6 +2745,33 @@ python3 -B tools/check_pi_delivery_train.py capture.bin --summary --check-timing
 ```
 
 [Console qualification](qualification/memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
+
+#### PI delivery across a refresh boundary
+
+Use `RUN 1443 delivery-refresh` (cold parameter `000000C5`) or
+`delivery-refresh-reverse` (`000000C6`) for PDR1. Each independently
+launched transfer starts from the PDT1 cartridge page phase, uses the same
+`40/12/07/03` domain and writes physical `0x1e8800`. H_START stays closed.
+Ordinary RI refresh stays enabled throughout the transfer.
+
+The copied cached sampler brackets an RI BANK rise before the offer and
+records the beam at that anchor. A Count triplet reconstructs the CPU half
+at the fixed WR_LEN PC. The coarse ages sample the refresh period. Fine
+visits step by one CPU clock and interleave full 4,096-byte and 3,968-byte
+offers. Both lengths use the same code and end at different 128-byte
+boundaries. Reciprocal visits run the matrix in opposite orders.
+
+CPU interrupts remain disabled. During the transfer the sampler reads
+only Count and Cause. The retained last clear and first pending stamps
+are separate from terminal PI addresses, raw MI and acknowledgement.
+The test checks elapsed timing, respects the observed RI aperture, and
+verifies the payload and both destination guards after the transfer.
+
+```sh
+python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
+```
+
+[Console qualification](qualification/memory.md#pdr1-pi-delivery-across-a-refresh-boundary)
 
 #### PI delivery across VI origin and vertical window
 
