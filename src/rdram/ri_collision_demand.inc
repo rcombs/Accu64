@@ -97,18 +97,19 @@ static bool demand_edge(volatile struct demand_visit *v, uint32_t ri)
     return lo <= hi;
 }
 
-static unsigned grade_demand(volatile struct demand_visit *v, uint32_t ri)
+static unsigned grade_demand(volatile struct demand_visit *v, uint32_t ri, uintptr_t data)
 {
     const volatile struct demand_trace *const s = &v->trace;
     if (!s->stage)
         return BAD_TRACE;
     unsigned errors = 0;
-    const uint32_t valid_tag = ((RCS_DATA & 0x1ffff000) >> 4) | 0xc0;
+    const uint32_t valid_tag = ((data & 0x1ffff000) >> 4) | 0xc0;
     const uint32_t tag_mask = 0x0fffffc0;
     if ((s->kind == RCD_HIT ? (s->tag_before & tag_mask) != valid_tag : (s->tag_before & 0xc0) != 0) ||
             (s->kind == RCD_WORD ? s->tag_after != s->tag_before : (s->tag_after & tag_mask) != valid_tag))
         errors |= BAD_TAG;
-    if (s->value != DATA_WORD || s->prime.value != RCD_PRIME_WORD)
+    if ((s->port == RI_REFRESH ? !ri_metadata(s->value, ri) : s->value != DATA_WORD) ||
+            s->prime.value != RCD_PRIME_WORD)
         errors |= BAD_VALUE;
 
     if ((s->pre[0].value & BANK) != s->bank || !demand_edge(v, ri) ||
@@ -149,7 +150,7 @@ static void run_demand(volatile struct demand_packet *p, unsigned kind, unsigned
     volatile struct demand_visit *const v = &p->rows[p->count++];
     prepare_demand(&v->trace, p->origin, kind, bank, offset, phase, prime);
     ((void (*)(volatile struct demand_trace *, void *))CODE)(&v->trace, CODE);
-    v->errors = grade_demand(v, p->ri);
+    v->errors = grade_demand(v, p->ri, RCS_DATA);
     p->errors |= v->errors;
 }
 

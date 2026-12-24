@@ -2,6 +2,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"
+#include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "refresh_hw.h"
@@ -163,6 +164,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
 }
 
 #include "ri_collision_demand.inc"
+#include "ri_bank_hold.inc"
 
 static void ri_collision(struct accu_result *result)
 {
@@ -175,6 +177,10 @@ static void ri_collision(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == RBH_FORWARD || profile == RBH_REVERSE) {
+        ri_bank_hold(result, profile);
+        return;
+    }
     if (profile >= RCD_SAME_PAGE && profile <= RCD_BRANCH_OTHER_PAGE) {
         ri_collision_demand(result, profile);
         return;
@@ -250,6 +256,8 @@ static const struct accu_parameter_range ranges[] = {
     {RCD_OTHER_PAGE, RCD_OTHER_PAGE, 1, "Cached and uncached BANK sweep with a displaced-page prime"},
     {RCD_BRANCH_SAME_PAGE, RCD_BRANCH_SAME_PAGE, 1, "Quiet branch and delay-slot dependencies with a same-page prime"},
     {RCD_BRANCH_OTHER_PAGE, RCD_BRANCH_OTHER_PAGE, 1, "Quiet branch and delay-slot dependencies with a displaced-page prime"},
+    {RBH_FORWARD, RBH_FORWARD, 1, "BANK cutoff and RAM hold with color off and empty V"},
+    {RBH_REVERSE, RBH_REVERSE, 1, "BANK cutoff and RAM hold in reciprocal order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};

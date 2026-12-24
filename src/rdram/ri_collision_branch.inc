@@ -19,7 +19,7 @@ static void run_branch(volatile struct demand_packet *p, unsigned kind, unsigned
     inst_cache_hit_invalidate((void *)(branch_pc & ~31u), 64);
     ((void (*)(volatile struct demand_trace *, void *, uint32_t))CODE)(&d->trace, CODE, DATA_WORD);
 
-    d->errors = grade_demand(d, p->ri);
+    d->errors = grade_demand(d, p->ri, RCS_DATA);
     if (v->slot_value != DATA_WORD)
         d->errors |= BAD_VALUE;
     if (!d->errors) {

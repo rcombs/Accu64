@@ -1660,7 +1660,7 @@ ID | Test | Run | Registration
 2494 | rsp.dma-read-bank-service (Count) | [`sp_word_bank_service`](../src/sp/sp_word_bank_service.inc#L164) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L380)
 2495 | rsp.dma-address-bank-publication | [`sp_address_bank_publication`](../src/sp/sp_1508_bank_publication.inc#L169) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L382)
 2496 | rsp.dma-address-marker-cause (Count) | [`sp_address_marker_cause_phase`](../src/sp/sp_address_marker_cause_phase.inc#L109) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L384)
-2497 | ri.refresh-read-collision-service | [`ri_collision`](../src/rdram/ri_collision.c#L167) | [`ri_collision.c`](../src/rdram/ri_collision.c#L258)
+2497 | ri.refresh-read-collision-service | [`ri_collision`](../src/rdram/ri_collision.c#L169) | [`ri_collision.c`](../src/rdram/ri_collision.c#L266)
 2498 | cpu.smc.posted-store-latch | [`code_store_latch`](../src/cpu/code_store_latch.c#L396) | [`code_store_latch.c`](../src/cpu/code_store_latch.c#L471)
 2499 | pi.bulk-status-poll (Count) | [`pbp_test`](../src/pi/pi_bulk_status_poll.inc#L240) | [`pi_staging.c`](../src/pi/pi_staging.c#L567)
 

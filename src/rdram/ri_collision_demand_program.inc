@@ -1,4 +1,4 @@
-    .macro rcd_body sampler,load,with_slots
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -30,7 +30,7 @@
     addiu   $a1,$a1,32
     bne     $a1,$t9,1b
      nop
-    li      $t7,RCS_DATA
+    li      $t7,\data
     lw      $t0,0($t7)
     /* A clean KSEG0 refill allocates 16 bytes. The KSEG1 word
        bypasses the D-cache (VR4300 UM §§5.4.3–4 and 11.3.2). */
@@ -176,7 +176,7 @@ rdb_branch:
     sw      $a2,RCD_CONFIRM+12($s0)
     sw      $a3,RCD_CONFIRM+16($s0)
     sw      $t9,RCD_CONFIRM+20($s0)
-    li      $t7,RCS_DATA
+    li      $t7,\data
     cache   0x05,0($t7)
     nop
     nop
@@ -238,3 +238,5 @@ rdb_branches:
 rdb_slots:
     or      $a0,$a2,$zero
     or      $a0,$t3,$zero
+
+    rcd_body rbh_sampler,rbh_load,0,RBH_DATA

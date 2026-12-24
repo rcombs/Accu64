@@ -32,6 +32,8 @@
 #define RCD_BYTES 0x600
 #define RCD_SAME_PRIME 0xa01b2b00
 #define RCD_OTHER_PRIME 0xa01b3300
+#define RBH_DATA 0x801a6308
+#define RBH_PRIME 0xa01a6200
 #define RCD_PRIME_LEAD 300
 #define RCD_PRE 0
 #define RCD_POST 48
