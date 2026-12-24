@@ -2952,6 +2952,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pdi1.z64 2451 3
 python3 -B tools/check_pi_initial_origin_edge.py --check mailbox.bin
 ```
 
+##### PDE1 early line-edge PI prefixes
+
+**#2451 parameter 4** keeps the PDI1 line-208 Cause reference, full
+VI setup, RI bank brackets, PI domain, physical addresses, and warmed
+first-offer and Cause PCs. The interrupt-only visits sweep 128, 256,
+and 384 bytes from +32 through +52 Count in steps of two. The 4,096-byte
+visits keep the +36 and +48 witnesses. Both framebuffer placements and
+both vertical windows run in reciprocal order with H_START zero.
+
+The guest scores the duration shift between the actual +36 and +48
+openings separately for all four lengths and each vertical window.
+The intermediate cuts retain raw WR_LEN and first held-Cause brackets
+for locating the transition. The decoder reports both VI-relative times
+and WR_LEN-to-Cause durations. It keeps comparisons with an overlapping
+RI-relative bracket distinct from VI-only matches.
+
+Separate near-origin visits use 384 bytes and take one uncached LW of
+the second buffer's last word at destination +252. Their +36 and +48
+launches use both vertical windows and five programmed observation ages.
+The guest checks old data at the earliest cut, new data at the latest,
+and the original terminal payload and guards. The intermediate word
+values are paired with their own CPU read brackets. A read that waits
+across the aperture supplies an observation interval for visibility.
+The interrupt-only visits retain the original poll stream.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pde1.z64 2451 4
+python3 -B tools/check_pi_initial_origin_edge.py --check mailbox.bin
+```
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
