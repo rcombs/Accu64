@@ -61,6 +61,51 @@ class ScanoutPackets(unittest.TestCase):
         struct.pack_into(">I", raw, 2424, 312)
         self.assertEqual(decode(raw)["banks"]["restored"][-1], 312)
 
+    def test_irq_packet(self):
+        raw = self.packet(b"VOI1", 832)
+        struct.pack_into(">4I", raw, 8, 2707, 0xAD5, 320, 99)
+        struct.pack_into(">2I", raw, 344, 2392, 24)
+        struct.pack_into(">26I", raw, 2428 + 832 + 208, *range(26))
+        struct.pack_into(">3I", raw, 2428 + 832 + 312, 256, 0x3383, 456)
+        struct.pack_into(">I", raw, -4, 78)
+        d = decode(raw)
+        v = d["visits"][1]
+        self.assertEqual(v["commit"]["offer"], 11)
+        self.assertEqual(v["commit"]["rise"], tuple(range(2, 10)))
+        self.assertEqual(v["commit"]["post"], tuple(range(13, 21)))
+        self.assertEqual(v["commit"]["gate"], 25)
+        self.assertEqual((v["stop"], v["control"], v["line"][0]), (256, 0x3383, 456))
+        self.assertEqual(d["visits"][-1]["line"][-1], 78)
+        with self.assertRaises(ValueError):
+            decode(raw[:-4])
+        struct.pack_into(">I", raw, 348, 88)
+        with self.assertRaises(ValueError):
+            decode(raw)
+
+    @unittest.skipIf(np is None, "Requires Pillow and NumPy")
+    def test_irq_bursts_and_counter_wrap(self):
+        from tools.measure_vi_scanout import irq_observations, irq_offer, irq_phases, irq_rise
+
+        ack = dict(open=0xFFFFFFFD, close=2, rise=[0, 0] + [1024] * 6,
+                   prior=91, offer=92, end=105, post=[1024] * 4 + [0] * 4)
+        race = dict(prior=17863, offer=17864, mi=8)
+        commit = dict(ack, close=1, rise=[1024] * 8, prior=92)
+        self.assertEqual(irq_rise(ack), (3, 4))
+        self.assertEqual(irq_rise(commit), (-7, 1))
+        self.assertEqual(irq_offer(commit, commit["open"]), 191)
+        visit = dict(ack=ack, race=race, commit=commit)
+        self.assertEqual(irq_phases(visit, ack["open"]), dict(ack=1, race=1, commit=2))
+        q = irq_observations(visit, 4641 / 35750)
+        self.assertEqual(q["ack_before_ip2"], [19, 20])
+        self.assertEqual(q["ack_to_fall"], [19, 20])
+        self.assertEqual(q["commit_after_ip2"], [190, 198])
+        self.assertTrue(q["retained"])
+        ack["post"] = [0] * 8
+        self.assertIsNone(irq_observations(visit, 4641 / 35750)["ack_to_fall"])
+        commit["rise"][2] = 0
+        with self.assertRaises(ValueError):
+            irq_rise(commit)
+
     def test_unit_scale_and_deadline_packets(self):
         raw = self.packet(b"VOC1", 544)
         struct.pack_into(">2I", raw, 16, 640, 63)
@@ -136,6 +181,34 @@ class ScanoutPackets(unittest.TestCase):
         packet["bpp"] = 32
         im[97] = 0
         self.assertEqual(picture(im, packet)["status"], "unidentified field")
+
+    @unittest.skipIf(np is None, "Requires Pillow and NumPy")
+    def test_irq_photo_does_not_accept_a_window_sweep(self):
+        from tools.measure_vi_scanout import picture
+        from tools.measure_vi_window import K, P
+
+        # The same setting digits occur in VOD1 ae1 and VOI1 ac1.
+        packet = dict(format="VOI1", parameter=0xAC1, bpp=16, delay=2392,
+                      programmed=[0] * 9 + [140 << 16 | 748, 0, 0, 1024])
+        ticks = round(299 * 263 * 3094 * 46875000 / 48681818)
+        visits = packet["visits"] = [{} for _ in range(300)]
+        edge = dict(open=0, close=4, rise=[0, 0] + [1024] * 6, prior=2400,
+                    offer=2400, end=2413, post=[1024] * 4 + [0] * 4)
+        visits[0] = dict(ack=edge, race=dict(prior=17865, offer=17866, mi=0), commit=edge)
+        visits[-1] = dict(commit=dict(open=ticks))
+        im = np.zeros((240, 720))
+        im[98:100, 40:707] = 50
+        im[99, 577:604] = 200
+        for i, digit in enumerate([0, 0, 1, 30]):
+            im[94 + i, 40:round(K + P * (430 + 8 * digit))] = 50
+        self.assertEqual(picture(im, packet)["status"], "unidentified field")
+        im[97, round(K + P * 438):] = 0
+        q = picture(im, packet)
+        self.assertEqual((q["status"], q["field"], q["column"]), ("ok", 0, 577))
+        self.assertEqual(q["commit_after_ip2"], [4798, 4799])
+        lo, hi = q["ip2_lead_dots"]
+        self.assertAlmostEqual(lo, q["dot"] - 4799 * 4641 / 35750, places=2)
+        self.assertAlmostEqual(hi - lo, 4641 / 35750, places=2)
 
     def test_commit_address(self):
         raw = self.packet(b"VOC1", 544)

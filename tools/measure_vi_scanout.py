@@ -106,7 +106,93 @@ def lag_range(visit, dx):
     return min(values), max(values)
 
 
+def irq_rise(event):
+    """Last low and first high IP2 sample in CPU clocks from open Count.
+
+    The nine slots ending at close determine the half tick of open.
+    At index zero the last low is slot 8 of the preceding 15-slot burst.
+    """
+    width = delta(event["close"], event["open"])
+    samples = [bool(word & 1024) for word in event["rise"]]
+    if width not in (4, 5) or not samples[-1] or samples != sorted(samples):
+        raise ValueError("Expected an ordered interrupt burst")
+    i = samples.index(True)
+    phase = width - 4
+    return (phase + (i if i else -7), phase + i + 1)
+
+
+def irq_offer(event, origin):
+    """CPU clock of the pre-SW stamp relative to a Count tick."""
+    prior = delta(event["offer"], event["prior"])
+    if prior > 1:
+        raise ValueError("Nonadjacent offer stamps")
+    return 2 * delta(event["offer"], origin) + 1 - prior
+
+
+def irq_rate(packet):
+    """Dots per CPU clock, measured between the two outer IRQ bursts."""
+    visits = packet["visits"]
+    first, last = (visits[i]["commit"]["open"] for i in (0, -1))
+    return (len(visits) - 1) * 263 * 3094 / (8 * delta(last, first))
+
+
+def irq_observations(visit, rate):
+    ack, race, commit = (visit[k] for k in ("ack", "race", "commit"))
+    # Extrapolate only six lines from the first observed rising edge.
+    # A surviving interrupt means the acknowledgement came too early.
+    shift = 4641 / rate - irq_offer(race, ack["open"])
+    before = [round(x + shift, 4) for x in irq_rise(ack)]
+    offer = irq_offer(commit, commit["open"])
+    age = [offer - x for x in reversed(irq_rise(commit))]
+    post = [bool(x & 1024) for x in ack["post"]]
+    fall = None
+    # Check the bracketing Count span before interpreting instruction
+    # positions as clocks. Report an unresolved transition explicitly.
+    if (delta(ack["end"], ack["offer"]) == 13 and post[0] and not post[-1]
+            and post == sorted(post, reverse=True)):
+        first = 16 + post.index(False)
+        fall = [first - 1, first]
+    return dict(ack_before_ip2=before, retained=bool(race["mi"] & 8),
+                ack_to_fall=fall, commit_after_ip2=age)
+
+
+def irq_phases(visit, origin):
+    """Modulo-three phase labels within one hold, including across Count wrap."""
+    return {k: irq_offer(visit[k], origin) % 3 for k in ("ack", "race", "commit")}
+
+
+def irq_timings(packet):
+    rate = irq_rate(packet)
+    rows = [irq_observations(v, rate) for v in packet["visits"]]
+    cleared = [v["ack_before_ip2"][0] for v in rows if not v["retained"]]
+    retained = [v["ack_before_ip2"][1] for v in rows if v["retained"]]
+    # One hold is shorter than a Count lap. The origin can rotate
+    # between holds. Keep the observed distribution at each phase.
+    origin = packet["visits"][0]["ack"]["open"]
+    phases = {i: Counter() for i in range(3)}
+    for visit, row in zip(packet["visits"], rows):
+        fall = row["ack_to_fall"]
+        phase = irq_phases(visit, origin)["ack"]
+        phases[phase]["unresolved" if fall is None else "%d..%d" % tuple(fall)] += 1
+    # An inverted pair contradicts a single constant cutoff. Do not
+    # sort it or average away the contradictory observations.
+    return {
+        "visits": len(rows),
+        "apparent_cpu_vi_ppm": (48681818 / (4 * 93750000 * rate) - 1) * 1e6,
+        "cleared": len(cleared),
+        "retained": len(retained),
+        "ack_cutoff_cpu_clocks": [max(cleared, default=None), min(retained, default=None)],
+        "ack_to_fall_cpu_clocks": dict(sum(phases.values(), Counter())),
+        "ack_to_fall_by_phase": {i: dict(c) for i, c in phases.items()},
+        "rise_width_cpu_clocks": dict(Counter(
+            v["commit_after_ip2"][1] - v["commit_after_ip2"][0] for v in rows
+        )),
+    }
+
+
 def timings(packet):
+    if packet["format"] == "VOI1":
+        return irq_timings(packet)
     visits = packet["visits"]
     first, last = visits[0], visits[-1]
     span = delta(last["hi"], first["hi"])
@@ -239,7 +325,7 @@ def deadline_tag(im, packet):
     a, b, setting, parity = digits
     field = a + 32 * (b & 15)
     if (
-        a ^ b ^ setting ^ parity != 31
+        a ^ b ^ setting ^ parity != (0 if packet["format"] == "VOI1" else 31)
         or setting != packet["parameter"] & 31
         or b >> 4 != (packet["bpp"] == 32)
         or field >= len(packet["visits"])
@@ -248,11 +334,12 @@ def deadline_tag(im, packet):
     return field
 
 
-def deadline(im, packet):
-    """Locate the H_VIDEO cutoff and pixel transition in the same field."""
-    field = deadline_tag(im, packet)
-    if field is None:
-        return {"status": "unidentified field"}
+def matches_end(line, end):
+    active = np.flatnonzero(line > 25)
+    return len(active) and abs(active[-1] + 0.5 - K - P * end) <= 2.5
+
+
+def deadline_reference(im, packet, result):
     h = packet["programmed"][9]
     ends = (h & 1023) + np.arange(16) * packet["end_step"]
     # A row before each offer shows the original end. Sample well
@@ -261,11 +348,7 @@ def deadline(im, packet):
     attempts = im[3:99:6]
     wide = packet["extended_window"] & 1023
     wins = attempts[:, 615:682].mean(axis=1) > 25
-    result = {"field": field, "extended_ends": ends[wins].tolist()}
-
-    def matches_end(line, end):
-        active = np.flatnonzero(line > 25)
-        return len(active) and abs(active[-1] + 0.5 - K - P * end) <= 2.5
+    result["extended_ends"] = ends[wins].tolist()
 
     # Check the actual edge on every row, including short lines. A
     # missing row must not be mistaken for a failed extension.
@@ -288,6 +371,24 @@ def deadline(im, packet):
     if missed >= won:
         return dict(result, status="nonmonotonic")
     result["end_bracket"] = [missed, won]
+    return {"ends": ends, "wins": wins}
+
+
+def deadline(im, packet):
+    """Locate the H_VIDEO cutoff and pixel transition in the same field."""
+    field = deadline_tag(im, packet)
+    if field is None:
+        return {"status": "unidentified field"}
+    result = {"field": field}
+    h = packet["programmed"][9]
+    if packet["format"] == "VOD1":
+        ref = deadline_reference(im, packet, result)
+        if "status" in ref:
+            return ref
+        ends, wins = ref["ends"], ref["wins"]
+        wide = packet["extended_window"] & 1023
+    else:
+        wide = h & 1023
     before, after = im[98:100]
     if not matches_end(before, wide) or not matches_end(after, wide):
         return dict(result, status="unexpected commit window")
@@ -300,6 +401,18 @@ def deadline(im, packet):
     dot = (cross(after - mid, c, 1) - K) / P
     if not np.isfinite(dot):
         return dict(result, status="no half-height crossing")
+
+    result.update(status="ok", column=c, source_x=edges[0]["source_x"], dot=round(dot, 3))
+    if packet["format"] == "VOI1":
+        rate = irq_rate(packet)
+        visit = packet["visits"][field]
+        obs = irq_observations(visit, rate)
+        result["phase"] = irq_phases(visit, packet["visits"][0]["ack"]["open"])
+        result.update(obs)
+        result["ip2_lead_dots"] = [
+            round(dot - age * rate, 3) for age in reversed(obs["commit_after_ip2"])
+        ]
+        return result
 
     # Translate each end to the phase of the commit using the actual
     # issue stamps. No time from the capture device enters this estimate.
@@ -326,8 +439,7 @@ def deadline(im, packet):
         for key in ("lo", "hi")
     ]
     return dict(
-        result, status="ok", column=c, source_x=edges[0]["source_x"],
-        dot=round(dot, 3), corrected_end=[round(lo, 3), round(hi, 3)],
+        result, corrected_end=[round(lo, 3), round(hi, 3)],
         lead_dots=[round(dot - hi, 3), round(dot - lo, 3)],
         offer_lead_dots=[round(v, 3) for v in offer_lead],
     )
@@ -453,7 +565,7 @@ def picture(im, packet, quiet=None):
     if im.shape != (240, 720) or (quiet is not None and quiet.shape != im.shape):
         raise ValueError("Expected native 720x240 captures")
     kind, arg = packet["format"], packet["parameter"]
-    if kind == "VOD1":
+    if kind in ("VOD1", "VOI1"):
         return deadline(im, packet)
     if kind == "VOB1" and arg < 0x820:
         return banks(im, arg)
@@ -513,7 +625,7 @@ def main():
     packet = decode(args.packet.read_bytes())
     kind = packet["format"]
     if (
-        kind not in ("VOB1", "VOP1", "VOC1", "VOD1", "VOR1")
+        kind not in ("VOB1", "VOP1", "VOC1", "VOD1", "VOI1", "VOR1")
         or not packet["complete"]
         or not packet["checks"]
         or packet["failures"]
@@ -523,7 +635,7 @@ def main():
     ):
         parser.error("Expected a completed, passing bank or timing packet")
     result = {"format": kind, "parameter": hex(packet["parameter"])}
-    if kind in ("VOP1", "VOC1", "VOD1"):
+    if kind in ("VOP1", "VOC1", "VOD1", "VOI1"):
         result.update(timings(packet))
     if kind == "VOR1":
         result.update(raster(packet))
@@ -532,7 +644,7 @@ def main():
     seen = {}
     for f in dict.fromkeys(args.photos):
         photo = picture(read(f), packet, quiet)
-        if kind == "VOD1" and photo["status"] == "ok":
+        if kind in ("VOD1", "VOI1") and photo["status"] == "ok":
             field = photo["field"]
             if field in seen:
                 photo = dict(status="duplicate field", field=field, first=seen[field])

@@ -141,6 +141,17 @@ static void vo_source(unsigned snapshot,bool witness)
 }
 static void vo_cleanup(void)
 {
+    if (VO->magic==0x564f4931 && VO->witness[3]) {
+        volatile uint32_t *mask=(void *)0xa430000c;
+        unsigned restore=0;
+        for (unsigned i=0;i<6;i++)
+            restore|=(VO->witness[2]&(1u<<i) ? 2u : 1u)<<(2*i);
+        vo_vi[4]=0;
+        *mask=restore;
+        dma_barrier();
+        semantic_check(&VO->log,0x802,2,*mask,VO->witness[2]);
+        VO->witness[3]=0;
+    }
     if (VO->video_owned) {
         accu_vi_stop_scanout();
         if (VO->video_owned==2) {
@@ -315,6 +326,7 @@ static bool vo_video(struct vo_scan scan)
 #include "vi_output_pressure.inc"
 #include "vi_output_commit.inc"
 #include "vi_output_deadline.inc"
+#include "vi_output_irq.inc"
 #include "vi_output_raster.inc"
 
 static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
@@ -326,6 +338,7 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
     size_t bytes=sizeof *VO;
     if (arg>=0xb00) { magic=0x564f5231; bytes=VR_BYTES; }
     else if (arg>=0xae0) { magic=0x564f4431; bytes=VD_BYTES; }
+    else if (arg>=0xac0) { magic=0x564f4931; bytes=VIQ_BYTES; }
     else if (arg>=0xa00) { magic=0x564f4331; bytes=VC_BYTES; }
     else if (arg>=0x900) { magic=0x564f5031; bytes=VP_BYTES; }
     else if (window) { magic=arg>=0x800 ? 0x564f4231 : 0x56485732; bytes=VP_OFFSET; }
@@ -353,6 +366,7 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
     if (window) {
         if (arg>=0xb00) vr_run(arg);
         else if (arg>=0xae0) vd_run(arg);
+        else if (arg>=0xac0) viq_run(arg);
         else if (arg>=0xa00) vc_run(arg);
         else if (arg>=0x900) vp_run(arg);
         else if (arg>=0x800) vb_run(arg);
@@ -393,7 +407,8 @@ finish:
     {0xa70,0xa7f,1,"Upper H140 dx64"}, {0xa80,0xa8f,1,"Upper H140 dx32"}, \
     {0xa90,0xa9f,1,"Upper H140 dx256"}, {0xaa0,0xaaf,1,"Upper H140 dx1024"}, \
     {0xab0,0xabf,1,"Lower H140 dx1024"}, {0xae0,0xaef,1,"End race up"}, \
-    {0xaf0,0xaff,1,"End race down"}
+    {0xaf0,0xaff,1,"End race down"}, {0xac0,0xacf,1,"IRQ deadline up"}, \
+    {0xad0,0xadf,1,"IRQ deadline down"}
 
 static const struct accu_parameter_range vo_ranges[]={VO_COMMON};
 static const struct accu_parameter_range vo_pressure_ranges[]={

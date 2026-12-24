@@ -27,12 +27,12 @@ def decode(data):
     if len(data)<64:raise ValueError('Truncated VI output header')
     h=struct.unpack_from('>16I',data)
     kind=bytes(data[:4])
-    traces={b'VOB1':0,b'VOP1':18,b'VOC1':8,b'VOD1':72,b'VOR1':0}
+    traces={b'VOB1':0,b'VOP1':18,b'VOC1':8,b'VOD1':72,b'VOI1':80,b'VOR1':0}
     if kind not in (b'VOS1',b'VRB1',b'VHW2',*traces) or h[1]!=1 or not 2700<=h[2]<=2707 or h[6] not in (16,32):
         raise ValueError('Unsupported VI output packet')
     if kind in traces:
-        widths=(160,320,640) if kind in (b'VOC1',b'VOD1') else (160,320)
-        heights=(99,) if kind==b'VOD1' else (1,63,237)
+        widths=(160,320,640) if kind in (b'VOC1',b'VOD1',b'VOI1') else (160,320)
+        heights=(99,) if kind in (b'VOD1',b'VOI1') else (1,63,237)
         if h[4] not in widths or h[5] not in heights or h[10] or h[12]!=5120 or h[13]!=300:
             raise ValueError('Unsupported scanout layout')
         banks_offset=376
@@ -77,6 +77,26 @@ def decode(data):
                 if d['rows']!=40 or d['operation']>15:raise ValueError('Invalid raster schedule')
                 d['visits']=[list(struct.iter_unpack('>5I',data[i:i+800]))
                              for i in range(2428,2428+800*d['fields_seen'],800)]
+                return d
+            if kind==b'VOI1':
+                gate,target=d['witness'][:2]
+                arg=d['parameter']
+                if (not 0xac0<=arg<=0xadf or target!=(88 if (arg&12)==12 else 24)
+                        or gate!=2384+8*(arg&3)):
+                    raise ValueError('Invalid interrupt schedule')
+                d.update(delay=gate,target_address=target,visits=[])
+                for i in range(d['fields_seen']):
+                    offset=2428+i*832
+                    events=[]
+                    for j in range(3):
+                        v=struct.unpack_from('>26I',data,offset+j*104)
+                        events.append(dict(open=v[0],close=v[1],rise=v[2:10],
+                                           prior=v[10],offer=v[11],end=v[12],post=v[13:21],
+                                           current=v[21],mi=v[22],cause=v[23],compare=v[24],gate=v[25]))
+                    stop,ctrl=struct.unpack_from('>2I',data,offset+312)
+                    line=struct.unpack_from('>128I',data,offset+320)
+                    d['visits'].append(dict(ack=events[0],race=events[1],commit=events[2],
+                                            stop=stop,control=ctrl,line=line))
                 return d
             if kind==b'VOD1':
                 gate,target,wide,step=d['witness'][:4]
