@@ -27,6 +27,7 @@ ACCU_SCRATCH_CHECK(overlap_admission_short, sizeof(struct dma_pair_admission_cap
 ACCU_SCRATCH_CHECK(overlap_admission, sizeof(struct dma_pair_admission_capture), 8);
 
 enum { PRESSURE_SP, PRESSURE_RESIDENT, PRESSURE_MI, PRESSURE_ARMS, PRESSURE_VISITS = 1 + 2 * PRESSURE_ARMS };
+enum { PRESSURE_FORWARD = 1, PRESSURE_REVERSE, PRESSURE_DEFAULT };
 enum {
     PRESSURE_ENABLE = 1u << 17, PRESSURE_BANK = 1u << 16, PRESSURE_EDGE_TIMEOUT = 9375,
     PRESSURE_DRAIN_APERTURE = 16,
@@ -426,7 +427,7 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
     vi[0] = 0;
     dma_barrier();
 
-    if (pressure_order) {
+    if (pressure_order && pressure_order != PRESSURE_DEFAULT) {
         dma_pair_pressure(result, capture, pressure_order);
         return;
     }
@@ -446,6 +447,11 @@ done:
     accu_exact(result, failed, 0);
     score_pair_admission(result, capture, repeats);
     *report = *capture;
+
+    /* Keep the legacy timing scores and trace before reusing the visit
+     * buffer for the reciprocal observer-pressure checks. */
+    if (pressure_order == PRESSURE_DEFAULT && result->kind == ACCU_EQUAL)
+        dma_pair_pressure(result, capture, PRESSURE_FORWARD);
 }
 
 static void dma_pair_admission_case(struct accu_result *result)
@@ -461,13 +467,14 @@ static void dma_pair_admission_short(struct accu_result *result)
         return;
     }
     /* Preserve the qualified D-cache indices while polling both DMA legs. */
+    const unsigned order = accu_test_argument();
     dma_pair_admission(result, &pair_admission_short,
                        (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS,
-                       accu_test_argument());
+                       order ? order : PRESSURE_DEFAULT);
 }
 
 static const struct accu_parameter_range ranges_1576[] = {
-    {1, 2, 1, "Autonomous poll pressure, reciprocal order"},
+    {PRESSURE_FORWARD, PRESSURE_REVERSE, 1, "Autonomous poll pressure, reciprocal order"},
 };
 static const struct accu_parameters parameters_1576 = {.ranges = ranges_1576, .range_count = 1};
 const struct accu_test_meta accu_meta_1576 = {.parameters = &parameters_1576};

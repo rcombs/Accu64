@@ -7256,7 +7256,9 @@ group. First admission, launch-to-drain, and admission-to-drain answer
 different questions. WPP1 scores the upper endpoint of the paired
 launch-to-drain contrast with a +16 Count aperture allowance. First
 admission and the second-leg duration stay observational. Parameter
-zero keeps the compact Default check.
+zero runs the existing compact check followed by the forward WPP1
+sequence under the same device claim. Its text report retains the
+legacy admission trace. The raw WPP1 packet exports the pressure visits.
 
 ```sh
 python3 -B tools/check_wrapping_poll_pressure.py cold-a/mailbox.bin
