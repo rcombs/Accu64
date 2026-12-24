@@ -3483,6 +3483,43 @@ unselected ROM SHA-256
 `df4b859dad4bc856e0e7f7238f160693bb6440d6d0ec618e0d0f10fbefc200cf`
 in `Accu64Validation/runs/`.
 
+### PTM1 isolated PI completion samples
+
+Two independent original NTSC Expansion Pak cold boots passed all
+1,428 visits each in #2513 parameters 7 and 8. Both measured launch
+residue 0 from a quiet DPC Count origin. The bracket from the
+pre-WR_LEN opening stamp to the post-SYNC stamp was one Count.
+Each actual opening was 0–4 Count after its programmed BANK lead
+from the closing RI anchor stamp. All three-port sets shared
+overlapping RI launch and refresh brackets.
+
+The entries below are CPU clocks from the WR_LEN opening stamp.
+They apply to both BANK polarities and all three tested leads
+for the 128-byte transfer. Every sample at 2,560 clocks in the
+136-byte holdout was clear and every sample at 2,896 was set.
+
+| Register | Last clear opening | Clear return | First set opening | Set return |
+| --- | ---: | ---: | ---: | ---: |
+| PI_STATUS | 2,491 | 2,516 | 2,492 | 2,517 |
+| MI_INTR | 2,498 | 2,513 | 2,499 | 2,514 |
+| CP0 Cause.IP2 | 2,510 | 2,514 | 2,511 | 2,515 |
+
+The first set PI_STATUS cut opens seven clocks before the MI_INTR
+cut and returns three clocks later. The calibrated limits apply
+to these specific instruction paths. The return brackets leave
+the device retirement and internal sampling instants unresolved.
+
+Default #2862 passed in 44.836 ms on its first menu dispatch and
+32.731 ms warm between the test markers. The compact packets retain
+the same DPC phase and matched RI brackets along with the three
+one-clock completion cuts. PRD1 Default and parameters 1, 5 and 6,
+PIB1 #1599, and PDC1 #2683 parameter 7 also passed.
+The TAS-Mini archive
+`Accu64Validation/runs/pi-raw-mi-terminal-sample-6d94a9993d4b`
+retains the exact ROMs, raw packets, qualification and rebuild records.
+
+[Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
+
 ### RGC1 reciprocal SP DMA and DPC END spacing
 
 [RGC1](../contention.md#reciprocal-sp-dma-and-dpc-end-spacing)

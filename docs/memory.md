@@ -3111,6 +3111,45 @@ python3 tools/check_pi_refresh_drain.py --check raw.bin
 python3 tools/scope_mailbox.py select accu64.z64 prd1-paired.z64 2513 5
 ```
 
+##### PTM1 isolated PI completion samples
+
+**#2513 parameters 7 and 8** use the PRD1 page-crossing 128-byte
+transfer, at BANK leads of 1,616, 1,640 and 1,664 Count with both BANK
+polarities. They traverse the same schedule in opposite orders.
+The 136-byte holdout at lead 1,616 uses separate clear and set taps.
+The original PRD1 no-load and RDRAM tap profiles remain available.
+
+The copied sampler uses the quiet DPC Count origin to fix the WR_LEN
+opening residue and retains the RI edges that bracket the launch and
+following refresh. After WR_LEN, a coarse Count wait leads into a
+straight-line NOP runway. The runway selects the exact CPU-clock
+opening for one MI_INTR, PI_STATUS or Cause read at the same
+instruction address. The CPU keeps exception delivery disabled
+with MI.PI unmasked and retains the opening and return in registers.
+Terminal status, the cursors, payload, guard, and ACK are checked
+after the isolated read. Every three-port comparison requires a
+common RI-relative launch and refresh window.
+
+The ROM grades the clear or set result for each tap at its measured
+opening. At the fixed launch residue, the first set cuts for 128 bytes
+are 2,492 CPU clocks for PI_STATUS, 2,499 for MI_INTR and 2,511 for
+Cause.IP2. These offsets run from the pre-WR_LEN opening stamp to the
+stamp immediately before the read. Each port's return stamp has its
+own aperture. The offsets order CPU-visible observations of the three
+registers at this launch phase. PI retirement and the internal
+sampling point remain separate questions. See the VR4300 manual
+[Count and Cause registers](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+Default **#2862** samples the same three edges and their clear and set
+controls at lead 1,664 on both BANK polarities.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 ptm1.z64 2513 7
+python3 tools/check_pi_terminal_sample.py --check mailbox.bin
+```
+
+[Console qualification](qualification/contention.md#ptm1-isolated-pi-completion-samples)
+
 #### PBD1 PI setup, full-buffer service and final drain
 
 **#2453** starts every isolated transfer at the same 512-byte-aligned
