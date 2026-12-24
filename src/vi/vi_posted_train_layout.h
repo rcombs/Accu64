@@ -26,4 +26,9 @@
 #define VWT_SAVED_TAG  92
 #define VWT_WORK_BYTES 100
 
+#define VSD_PHASE_ORIGIN 100
+#define VSD_VI_TAIL      104
+#define VSD_READ_EARLY   108
+#define VSD_ORDERED      112
+
 #endif

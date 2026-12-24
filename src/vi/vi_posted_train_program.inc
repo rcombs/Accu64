@@ -35,6 +35,7 @@
     .endm
 
     .globl vwt_image, vwt_body, vwt_feed, vwt_end, vwt_warm_limit, vwt_read_open
+    .globl vwt_tag_wait, vwt_phase_gate, vwt_phase_gate_end
 vwt_image:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
@@ -75,6 +76,7 @@ vwt_warm_limit:
      nop
 3:  lw      $t2,0($t1)
 4:  cache   0x05,0($s1)
+vwt_tag_wait:
     nop
     nop
     mfc0    $t0,$28
@@ -122,7 +124,9 @@ vwt_warm_limit:
 
     li      $t9,VWT_CODE
     addiu   $t9,$t9,.Lvwt_runway-vwt_image+20
+vwt_phase_gate:
     accu_count_phase_jump
+vwt_phase_gate_end:
 .Lvwt_runway:
     .rept 5
     nop
@@ -254,4 +258,61 @@ vsd_read:
     or      $t1,$t1,$zero
     vsd_close 1
 vsd_read_end:
+
+    .globl vsd_release_prepare, vsd_release_gate, vsd_release_gate_end
+vsd_release_prepare:
+    lw      $k0,VSD_PHASE_ORIGIN($s0)
+    lui     $k1,0xa430          /* MI_VERSION observer base */
+vsd_release_gate:
+    accu_count_phase_jump $k0
+vsd_release_gate_end:
+
+    .globl vsd_release_tail, vsd_release_branch, vsd_release_read
+    .globl vsd_release_echo, vsd_release_end, vsd_release_mi
+vsd_release_tail:              /* First slot after the second cached store. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t4,$9
+vsd_release_branch:
+    b       .Lvsd_release_pre
+     nop
+    .space  (61 - 6) * 4       /* Landing PC selects the delay through NOPs. */
+.Lvsd_release_pre:
+    mfc0    $v0,$9
+    nop
+    nop
+vsd_release_read:              /* Same stamp/LW PCs as the VSD1 64-clock arm. */
+    mfc0    $a3,$9
+vsd_release_echo:
+    lw      $t1,0($s3)
+    or      $t1,$t1,$zero
+    mfc0    $t2,$9
+    nop
+    nop
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $a0,$9
+    sync
+    mfc0    $a1,$9
+
+    sw      $t5,VWT_STAMP($s0)
+    sw      $t6,VWT_STAMP+4($s0)
+    sw      $t7,VWT_STAMP+8($s0)
+    sw      $t2,VWT_STAMP+12($s0)
+    sw      $t3,VWT_STAMP+16($s0)
+    sw      $a0,VWT_STAMP+20($s0)
+    sw      $t0,VWT_STAMP+24($s0)
+    sw      $t4,VWT_STAMP+28($s0)
+    sw      $a3,VWT_STAMP+32($s0)
+    sw      $s6,VWT_LOADED($s0)
+    sw      $t1,VWT_ECHO($s0)
+    sw      $t9,VSD_VI_TAIL($s0)
+    sw      $v0,VSD_READ_EARLY($s0)
+    sw      $a1,VSD_ORDERED($s0)
+    vwt_restore
+vsd_release_end:
+vsd_release_mi:
+    lw      $t1,4($k1)
     .set pop

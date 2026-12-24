@@ -1,6 +1,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_vi.h"
+#include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -418,6 +419,7 @@ done:
 #include "contention/mi_mask_ip2.inc"
 #include "vi_posted_train.inc"
 #include "vi_sparse_drain.inc"
+#include "vi_drain_release.inc"
 #include "contention/rcp_mixed_posting.inc"
 #include "vi_posted_ifetch.inc"
 #include "icache/posted_store_widths.inc"
@@ -452,8 +454,8 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2676},
     {VWT_ID, "vi.posted-write-train (Count)", vwt_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2462},
-    {VSD_ID, "vi.sparse-admission-drain (CPU clocks)", vsd_default,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {VSD_ID, "vi.sparse-admission-drain (CPU clocks)", vsd_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2521},
     {MPT_ID, "rcp.mixed-register-posting (CPU clocks)", mixed_posting,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2468},
     {VIF_ID, "vi.posted-before-icache-refill (CPU clocks)", vi_posted_ifetch,

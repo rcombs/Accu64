@@ -72,17 +72,12 @@ static int32_t vsd_clocks(const struct vsd_row *row)
     return (int32_t)(2 * (c[3] - c[2]) + vsd_half(c + 3) - vsd_half(c));
 }
 
-static unsigned vsd_inspect(const struct vsd_row *r)
+static unsigned vsd_inspect_state(const struct vsd_row *r, bool full, uint32_t echo)
 {
     const struct vwt_work *const w = &r->work;
     const uint32_t *const c = w->stamp;
     const uint32_t age = c[2] - w->ri[1];
-    const bool full = r->variant >= VSD_CUTS;
     unsigned flags = 0;
-    if (vsd_half(c) > 1 || vsd_half(c + 3) > 1 || c[2] - c[0] != 4 || c[5] - c[3] != 3 ||
-        (2 * (c[2] % 3) + vsd_half(c)) % 6 != r->phase || c[3] - c[2] > 1024)
-        flags |= BAD_SAMPLE;
-
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < VWT_AGE || age > VWT_AGE + 96 || w->ri[2] != w->ri[5])
         flags |= VWT_BAD_RI;
@@ -91,7 +86,7 @@ static unsigned vsd_inspect(const struct vsd_row *r)
         flags |= VWT_BAD_TAG;
     if (((r->before | r->after) & MI_VI) || r->before != r->after)
         flags |= BAD_IRQ;
-    if (w->loaded != VWT_VERTICAL || w->echo != r->control)
+    if (w->loaded != VWT_VERTICAL || w->echo != echo)
         flags |= BAD_SAMPLE;
 
     for (unsigned i = 0; i < sizeof vwt_video / sizeof *vwt_video; ++i) {
@@ -106,11 +101,8 @@ static unsigned vsd_inspect(const struct vsd_row *r)
     return flags;
 }
 
-static void vsd_visit(struct vsd_row *r)
+static void vsd_prepare(struct vsd_row *r)
 {
-    static const uint32_t target[] = {VWT_VERTICAL, VWT_GUARD ^ 1, VWT_GUARD ^ 2, VWT_GUARD ^ 3};
-    static const uint32_t guards[] = {VWT_GUARD, VWT_GUARD ^ 1, VWT_GUARD ^ 2, VWT_GUARD ^ 3};
-    static const uint32_t marked[] = {VWT_MARK0, VWT_MARK1, VWT_GUARD ^ 2, VWT_GUARD ^ 3};
     vi[0] = VWT_PREPARED;
     vi[1] = 0;
     ack_vi();
@@ -119,19 +111,41 @@ static void vsd_visit(struct vsd_row *r)
     vwt_seed(VWT_VICTIM, VWT_GUARD);
     vwt_seed(VWT_SINK, VWT_GUARD);
     VWT_LIVE = (struct vwt_work){.phase = r->phase, .state = r->state};
-    ((void (*)(struct vwt_work *))VWT_CODE)(&VWT_LIVE);
+}
+
+static void vsd_readback(struct vsd_row *r)
+{
     r->work = VWT_LIVE;
     r->after = *pending;
     r->control = vi[0];
     r->origin = vi[1];
-    r->flags = vsd_inspect(r);
+}
+
+static unsigned vsd_guard_lines(struct vsd_row *r, bool cached)
+{
+    static const uint32_t target[] = {VWT_VERTICAL, VWT_GUARD ^ 1, VWT_GUARD ^ 2, VWT_GUARD ^ 3};
+    static const uint32_t guards[] = {VWT_GUARD, VWT_GUARD ^ 1, VWT_GUARD ^ 2, VWT_GUARD ^ 3};
+    static const uint32_t marked[] = {VWT_MARK0, VWT_MARK1, VWT_GUARD ^ 2, VWT_GUARD ^ 3};
 
     data_cache_hit_writeback_invalidate((void *)VWT_SINK, 16);
     const volatile uint32_t *const sink = UncachedAddr((void *)VWT_SINK);
     r->sink[0] = sink[0];
     r->sink[1] = sink[1];
-    if (!vwt_check_line(VWT_TARGET, target) || !vwt_check_line(VWT_VICTIM, guards) ||
-        !vwt_check_line(VWT_SINK, r->variant < VSD_CUTS ? guards : marked))
+    return !vwt_check_line(VWT_TARGET, target) || !vwt_check_line(VWT_VICTIM, guards) ||
+           !vwt_check_line(VWT_SINK, cached ? marked : guards) ? BAD_SAMPLE : 0;
+}
+
+static void vsd_visit(struct vsd_row *r)
+{
+    const bool full = r->variant >= VSD_CUTS;
+    vsd_prepare(r);
+    ((void (*)(struct vwt_work *))VWT_CODE)(&VWT_LIVE);
+    vsd_readback(r);
+    r->flags = vsd_inspect_state(r, full, r->control);
+    r->flags |= vsd_guard_lines(r, full);
+    const uint32_t *const c = r->work.stamp;
+    if (vsd_half(c) > 1 || vsd_half(c + 3) > 1 || c[2] - c[0] != 4 || c[5] - c[3] != 3 ||
+        (2 * (c[2] % 3) + vsd_half(c)) % 6 != r->phase || c[3] - c[2] > 1024)
         r->flags |= BAD_SAMPLE;
 }
 
@@ -333,9 +347,4 @@ static void vsd_run(struct accu_result *result, unsigned id)
 
     if (!quiet())
         p->flags |= BAD_SETUP;
-}
-
-static void vsd_default(struct accu_result *result)
-{
-    vsd_run(result, VSD_ID);
 }
