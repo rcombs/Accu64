@@ -3258,6 +3258,46 @@ python3 -B tools/check_pi_first_admission.py --check mailbox.bin
 
 [Console qualification](qualification/memory.md#pfa1-first-pi-admission-around-buffer-23)
 
+##### PFL1 late first-offer prefixes
+
+**#2451 parameters 9 and 10** run the late PFA1 opening in forward and
+reverse order for prefixes of 1, 2, 3, 9, 10, 11, and 21 complete
+128-byte buffers. Each visit ends after the first transfer. It uses
+the same line-208 VI compare, RI BANK reference, working PCs, cart
+source, destination, and Domain 1 settings as PFA1. The guest retains
+the actual offer and completion brackets for held Cause and warm vector
+observations. Payload, the untouched destination, and both framebuffer
+regions are checked.
+
+The coarse sweep includes +36, +48 and +60 Count in both vertical
+treatments. The near origin at `0x1a0000` and the disjoint origin at
+`0x4a0000` retain the same offset in their respective 1 MiB regions.
+Video uses 320-wide RGBA16 with H_START closed. Fine cuts insert one CPU
+clock at a time through the warmed PFA1 sled. The SI, SP, DP and AI
+guards stay in force. RI reads are outside the measurement loop.
+
+The decoder compares the excess over the same prefix at +36. For
+neighboring prefixes it subtracts the shorter prefix's excess from the
+longer prefix's excess, carrying the uncertainty from all four
+observations. Both VI-relative offer and RI-relative offer overlaps are
+reported. These comparisons locate the first affected prefix and later
+increases in the duration to Cause or the vector.
+
+The guest scores the clear endpoints, the appearance of the delay
+at buffer 2 on both origins, and its decay at the later gates.
+The +48 and +60 contrasts check the increments at buffers 3, 10 and
+11. The two observation cuts are graded independently and the interior
+fine steps retain their raw brackets.
+[VR4300 Count and Cause](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pfl1.z64 2451 00000009
+python3 -B tools/check_pi_first_late_prefix.py --check mailbox.bin
+```
+
+[Console qualification](qualification/memory.md#pfl1-late-first-offer-prefixes)
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
