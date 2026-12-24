@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fit the ICL1 single-refill openings to independent VI Cause.IP2 reads."""
+"""Fit I-cache and data demand openings to independent VI Cause.IP2 reads."""
 
 import argparse
 from collections import defaultdict
@@ -12,12 +12,14 @@ from scope_mailbox import MAILBOX_MAGIC, decode as decode_mailbox
 
 
 MAGIC = 0x49564331
+DVC_MAGIC = 0x44564331
 FORWARD_PARAMETERS = (7, 15)
 REVERSE_PARAMETERS = (8, 16)
 PARAMETERS = FORWARD_PARAMETERS + REVERSE_PARAMETERS
-HOT, REFILL, CAUSE, CURRENT = range(4)
-ARMS = ("hot", "refill", "cause", "current")
+DATA_PARAMETERS = (17, 18)
+HOT, REFILL, CAUSE, CURRENT, WORD = range(5)
 FIRST, LAST, FLANK = -96, 160, 256
+REPRIMED_FLANK = 768
 OBSERVER_HALF = 36
 OFFSETS = (-FLANK, *range(FIRST, LAST + 1), FLANK)
 MARGIN = 2  # CPU clocks at each field-fit or cutoff endpoint, as in BSC1.
@@ -32,43 +34,63 @@ ROW_FIELDS = """visit window field arm offset flags mi_before cause_before mi_af
 
 
 def schedule(parameter):
-    arms = range(len(ARMS))
-    for visit in ((0, 1) if parameter in FORWARD_PARAMETERS else (1, 0)):
+    data = parameter in DATA_PARAMETERS
+    arms = range(5 if data else 4)
+    offsets = (*OFFSETS, REPRIMED_FLANK) if data else OFFSETS
+    for visit in ((0, 1) if parameter in (*FORWARD_PARAMETERS, 17) else (1, 0)):
         order = (1, 0) if visit else (0, 1)
         for window in order:
             field = 0
-            for offset in reversed(OFFSETS) if visit else OFFSETS:
+            for offset in reversed(offsets) if visit else offsets:
                 for arm in reversed(arms) if visit else arms:
-                    if (abs(offset) == FLANK or arm == REFILL
-                            or (arm == HOT and (offset - FIRST) % 8 == 0)
-                            or (arm >= CAUSE and abs(offset) <= OBSERVER_HALF)):
+                    if scheduled(arm, offset, data):
                         yield visit, window, field, arm, offset
                         field += 1
+
+
+def scheduled(arm, offset, data):
+    if abs(offset) == FLANK or offset == REPRIMED_FLANK:
+        return True
+    if arm in (REFILL, WORD):
+        return not data or offset % 8 == 0 or -40 <= offset <= 8 or 44 <= offset <= 128
+    if arm == HOT:
+        return (offset - FIRST) % 8 == 0
+    if data and arm == CURRENT:
+        return abs(offset) <= 24 and offset % 4 == 0
+    return abs(offset) <= OBSERVER_HALF
 
 
 def decode(blob):
     mailbox = None
     if blob.startswith(MAILBOX_MAGIC):
         mailbox, blob = decode_mailbox(blob)
-        if (mailbox["id"], mailbox["raw_magic"]) != (2414, "IVC1"):
+        if mailbox["id"] != 2414 or mailbox["raw_magic"] not in ("IVC1", "DVC1"):
             raise ValueError("Unexpected ICL1 compare mailbox")
     if len(blob) < HEAD.size:
         raise ValueError("Truncated IVC1 header")
     words = HEAD.unpack_from(blob)
     header = dict(zip(HEAD_FIELDS, words[:len(HEAD_FIELDS)], strict=True))
     trials = list(schedule(header["parameter"]))
-    if (header["magic"] != MAGIC or header["version"] != 1 or header["parameter"] not in PARAMETERS
+    data = header["magic"] == DVC_MAGIC
+    if (header["magic"] != (DVC_MAGIC if data else MAGIC) or header["version"] != 1
+            or header["parameter"] not in (DATA_PARAMETERS if data else PARAMETERS)
             or header["stride"] != ROW.size or header["count"] > len(trials)
             or len(blob) != HEAD.size + header["count"] * ROW.size
             or (mailbox and header["parameter"] != mailbox["parameter"])):
         raise ValueError("Invalid IVC1 packet")
     header["device_snapshots"] = words[len(HEAD_FIELDS):]
+    if data:
+        header.update(data_pc=header["read"], data_cached=header["a_pc"],
+                      prime_uncached=header["cold_b"], data_uncached=header["hot_b"])
     header["rows"] = []
     for index, values in enumerate(ROW.iter_unpack(blob[HEAD.size:])):
         if values[:5] != trials[index]:
             raise ValueError(f"Invalid IVC1 visit order at row {index}")
         r = dict(zip(ROW_FIELDS, values, strict=True))
         r.update(index=index, line=LINE)
+        if data:
+            r.update(tag_before=r["pre_tag_a"], tag_after=r["post_tag_a"], prime_value=r["pre_tag_b"],
+                     prime_lo=r["ret_a"], prime_hi=r["ret_b"])
         if r["complete"]:
             r["half"] = 2 - difference(r["open"], r["pre_open"])
             r["closing_half"] = difference(r["post_close"], r["close"]) - 1
@@ -92,7 +114,7 @@ def quiet_clocks(phase):
     return 57 + (phase % 3 == 2)
 
 
-def summarize_group(rows):
+def summarize_group(rows, demand=REFILL, quiet=quiet_clocks, settled_extra=0):
     coordinates = list(clock_rows(rows))
     openings = defaultdict(list)
     refill_bounds = defaultdict(list)
@@ -109,7 +131,7 @@ def summarize_group(rows):
                 cause.append((clock, bool(r["value"] & 0x400)))
             elif r["arm"] == CURRENT:
                 current.append((clock, r["value"] == LINE))
-            elif r["arm"] == REFILL:
+            elif r["arm"] == demand:
                 refills.append((clock, r))
         cause_band = cutoff(cause, MARGIN)
         if anchor_lo > anchor_hi or cause_band is None or cause_band[0] > cause_band[1]:
@@ -124,7 +146,7 @@ def summarize_group(rows):
         # A measured short span inside the stalled openings is retained.
         # The release is the first short witness after the last stall.
         refills.sort(key=lambda sample: (sample[0], sample[1]["index"]))
-        stalled = [i for i, (_, r) in enumerate(refills) if r["clocks"] > quiet_clocks(r["phase"])]
+        stalled = [i for i, (_, r) in enumerate(refills) if r["clocks"] > quiet(r["phase"]) + settled_extra]
         if not stalled:
             continue
         first, last = stalled[0], stalled[-1]
@@ -134,6 +156,13 @@ def summarize_group(rows):
             candidates["last_short"] = first - 1
         if last + 1 < len(refills):
             candidates["first_release"] = last + 1
+        if settled_extra:
+            onset = next(i for i, (_, r) in enumerate(refills) if r["clocks"] > quiet(r["phase"]))
+            candidates["first_delay"] = onset
+            quiet_return = next((i for i in range(last + 1, len(refills))
+                                 if refills[i][1]["clocks"] == quiet(refills[i][1]["phase"])), None)
+            if quiet_return is not None:
+                candidates["first_open_page_quiet"] = quiet_return
         for name, selected in candidates.items():
             clock, r = refills[selected]
             openings[name].append((clock - cause_band[1] - MARGIN, clock - cause_band[0] + MARGIN, r))
@@ -164,6 +193,27 @@ def summarize_group(rows):
     return output
 
 
+def data_fits(groups):
+    fits = []
+    def line_quiet(phase):
+        return 37 + (phase % 3 == 0)
+
+    def word_quiet(phase):
+        return 35 + (phase % 3 != 1)
+
+    for rows in groups:
+        for arm, client, quiet in ((REFILL, "dcache-miss", line_quiet), (WORD, "uncached-word", word_quiet)):
+            fit = summarize_group(rows, arm, quiet, settled_extra=8)
+            flanks = [dict(index=r["index"], programmed=r["offset"], clocks=r["clocks"],
+                           excess=r["clocks"] - quiet(r["phase"]))
+                      for r in rows if r["arm"] == arm
+                      and (abs(r["offset"]) == FLANK or r["offset"] == REPRIMED_FLANK)]
+            for edge in fit["openings"].values():
+                edge["load_pc_from_cause_cpu_clocks"] = [clock + 1 for clock in edge["opening_from_cause_cpu_clocks"]]
+            fits.append(dict(client=client, flanks=flanks, **fit))
+    return fits
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -176,7 +226,8 @@ def main():
         for r in report["rows"]:
             if r["complete"] and not r["flags"]:
                 groups[r["visit"], r["window"]].append(r)
-        report["fits"] = [summarize_group(rows) for rows in groups.values()]
+        report["fits"] = (data_fits(list(groups.values())) if report["magic"] == DVC_MAGIC else
+                          [summarize_group(rows) for rows in groups.values()])
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if not args.rows:
@@ -187,7 +238,8 @@ def main():
         failed = verdict and (verdict[0] != 8 or not verdict[2] <= verdict[1] <= verdict[3])
         if (failed or report["flags"] or report["count"] != report["expected"]
                 or any(group["period"] is None for group in report["fits"])):
-            raise SystemExit(f"IVC1 {report['count']}/{report['expected']}, flags {report['flags']:#x}")
+            raise SystemExit(f"{'DVC1' if report['magic'] == DVC_MAGIC else 'IVC1'} "
+                             f"{report['count']}/{report['expected']}, flags {report['flags']:#x}")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@
 #define IVC_COMPARE_LINE 210
 #define IVC_FORWARD_ARGUMENT 15
 #define IVC_REVERSE_ARGUMENT 16
+#define IVD_FORWARD_ARGUMENT 17
+#define IVD_REVERSE_ARGUMENT 18
 #define IVC_STACK_TOP 0x200
 #define IVC_CODE_HOLE 0x400
 #define IVC_CODE_RESUME 0x440
@@ -31,5 +33,12 @@
 #define IVC_REFILL 1
 #define IVC_CAUSE 2
 #define IVC_CURRENT 3
+#define IVD_WORD 4
+
+/* #2497's data line and its same-page prime. */
+#include "rdram/ri_collision_layout.h"
+#define IVD_DATA RCS_DATA
+#define IVD_PRIME RCD_SAME_PRIME
+#define IVD_PRIME_LEAD 288
 
 #endif
