@@ -1536,6 +1536,39 @@ and MI_INTR reads at the nominal 8-byte incoming launch.
 python3 -B tools/check_mmio_sp_command.py --check forward.bin reverse.bin --json psc1.json
 ```
 
+#### Single CPU MMIO probe across an SP read continuation
+
+SCC1 uses the PSC1 cached CPU load and Count stamp triplets, clear-HALT
+phase gate, rising RI BANK reference, and uncached prime of RDRAM
+`0x1bb330`. The source and DMEM destination are shared by parked,
+128-byte and 256-byte visits. Both transfer lengths fit within the
+same 2 KiB source page. The second 128 bytes are part of one DMA
+descriptor.
+
+The return-only sweep moves the programmed offer from −20 to +3
+RSP slots relative to PSC1. The fixture keeps the original VI-off
+sequence and visits the two RI-relative release ages. It compares
+dry, MI_INTR, SP_STATUS and parked DPC_CLOCK. The ROM grades the
+128-byte read against parked and the 256-byte read against 128 bytes
+at matched openings. The 256-byte continuation repeats the six-point
+first-command CPU response shape 12 programmed slots earlier. Dry
+and MI_INTR remain unchanged.
+
+Independent visits observe one DMEM word at offset 128 or sample
+the local DMA BUSY flag. The ROM grades publication of the second
+packet's first word and BUSY retirement on the same grids for each probe. An
+independent 128-byte first-word cut checks the earlier PSC1 delay
+in the same ROM. The observed slot brackets include local sampler
+timing and bound changes in publication and retirement at their
+resolution.
+
+`RUN 2433 0000000E` and `RUN 2433 0000000F` select reciprocal orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scc1.z64 2433 e
+python3 -B tools/check_mmio_sp_continuation.py --check mailbox.bin
+```
+
 #### Reciprocal SP DMA and DPC END spacing
 
 **#2689** (RGC1) issues an SP DMA length write and a DPC_END
