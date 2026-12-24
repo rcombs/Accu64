@@ -331,7 +331,7 @@ static void prd_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
-    if (profile == PTM_FORWARD || profile == PTM_REVERSE) {
+    if (profile >= PTM_FORWARD) {
         ptm_run(result, profile);
         return;
     }
@@ -413,6 +413,7 @@ static const struct accu_parameter_range prd_ranges[] = {
     {1, 4, 1, "Raw reciprocal sweep (1/2), final-word sweep (3/4)"},
     {PRD_RELEASE, PRD_RELEASE_REVERSE, 1, "Paired refresh-release sweep (5/6)"},
     {PTM_FORWARD, PTM_REVERSE, 1, "Isolated MI_INTR, PI_STATUS and Cause completion cuts"},
+    {PTM_PHASE_LOW, PTM_PHASE_HIGH, 1, "Six PI launch phases with crossed and single-page sources"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};

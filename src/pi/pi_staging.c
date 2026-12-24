@@ -231,13 +231,13 @@ static uint16_t payload(unsigned index)
     return index * 0x9e37u ^ (index >> 3) ^ 0x4567u;
 }
 
-static void check_payload(struct row *r, unsigned source_index)
+static void check_payload_span(struct row *r, unsigned source_index, unsigned bytes)
 {
     const uint16_t *const buffer = (const uint16_t *)(DEST - GUARD_BYTES);
     const unsigned from = (GUARD_BYTES + r->shift) / 2, to = from + r->bytes / 2;
     uint32_t hash = 2166136261u;
-    data_cache_hit_invalidate((void *)buffer, BUFFER_BYTES);
-    for (unsigned i = 0; i < BUFFER_BYTES / 2; ++i) {
+    data_cache_hit_invalidate((void *)buffer, bytes);
+    for (unsigned i = 0; i < bytes / 2; ++i) {
         const uint16_t word = buffer[i];
         if (i >= from && i < to) {
             r->mismatches += word != payload(source_index + i - from);
@@ -253,6 +253,11 @@ static void check_payload(struct row *r, unsigned source_index)
     const bool high = (word >> 16) == SENTINEL || (word >> 16) == (r->expected >> 16);
     if (r->mismatches || r->guards || (r->clock.tap_age && !(low && high)))
         r->failed |= BAD_DATA;
+}
+
+static void check_payload(struct row *r, unsigned source_index)
+{
+    check_payload_span(r, source_index, BUFFER_BYTES);
 }
 
 static bool refresh_rise(struct interval *edge)

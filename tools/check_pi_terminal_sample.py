@@ -22,21 +22,47 @@ sample_phase0 sample_phase1 return_next post_lo post_hi post_ri follow_lo follow
 sample_lo sample_hi sample done edge_lo edge_hi cart dram status mi cause mismatches guards hash""".split()
 PORTS = ("mi", "pi_status", "cause")
 AGES = (2416, *range(2480, 2517), 2592)
+PHASE_LEAD = 384
+FIRST_SET = (2499, 2492, 2511)
+PAGE_CUTS = (((2499, 2492, 2511), (2500, 2492, 2512), (2499, 2491, 2511)),
+             ((2381, 2373, 2393), (2381, 2374, 2393), (2380, 2373, 2392)))
+
+
+def phase_schedule(profile):
+    offsets = (-24, *range(-6, 7), 24)
+    cells = [(128, PHASE_LEAD, port, FIRST_SET[port] - 1 - 122 * same + offset, phase + 8 * same)
+             for same in (0, 1) for phase in range(6) for offset in offsets for port in range(3)]
+    cells += [(256, PHASE_LEAD, 2, clocks, 0) for clocks in (4600, *range(4690, 4811), 4900)]
+    for visit in (0, 1):
+        reverse = bool(visit) ^ (profile == 10)
+        yield from ((visit, int(profile == 10), *cell)
+                    for cell in (reversed(cells) if reverse else cells))
 
 
 def schedule(profile, version):
+    if profile in (9, 10) and version == 3:
+        yield from phase_schedule(profile)
+        return
     if not profile:
-        ages = (2416, 2492, 2499, 2511, 2592) if version == 2 else (2416, 2504, 2592)
+        ages = (2416, 2492, 2499, 2511, 2592) if version >= 2 else (2416, 2504, 2592)
         cells = [(128, 1664, port, clocks) for clocks in ages for port in range(3)]
     elif profile in (7, 8):
         cells = [(128, lead, port, clocks) for lead in RELEASE_LEADS for clocks in AGES for port in range(3)]
         cells += [(136, 1616, port, clocks) for clocks in (2560, 2896) for port in range(3)]
     else:
         raise ValueError("unknown PTM1 profile")
-    banked = [(bank, *cell) for bank in (0, 1) for cell in cells]
+    banked = [(bank, *cell, 0) for bank in (0, 1) for cell in cells]
     for visit in range(2 if profile else 1):
         reverse = bool(visit) ^ (profile == 8)
         yield from ((visit, *cell) for cell in (reversed(banked) if reverse else banked))
+    if not profile and version >= 3:
+        for same, cuts in enumerate(PAGE_CUTS):
+            for phase in range(6):
+                for set_bit in (0, 1):
+                    for port, cut in enumerate(cuts[phase % 3]):
+                        yield 0, 0, 128, PHASE_LEAD, port, cut - 1 + set_bit, phase + 8 * same
+        for clocks in (4757, 4758):
+            yield 0, 0, 256, PHASE_LEAD, 2, clocks, 0
 
 
 def decode_observation(r, origin):
@@ -59,12 +85,13 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["parameter"]) not in ((2513, 7), (2513, 8), (2862, 0)) or mailbox["status"]:
+        selector = mailbox["id"], mailbox["parameter"]
+        if selector not in ((2513, 7), (2513, 8), (2513, 9), (2513, 10), (2862, 0)) or mailbox["status"]:
             raise ValueError("expected a PTM1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("truncated PTM1 header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if p["magic"] != b"PTM1" or p["version"] not in (1, 2) or p["stride"] != ROW.size:
+    if p["magic"] != b"PTM1" or p["version"] not in (1, 2, 3) or p["stride"] != ROW.size:
         raise ValueError("unexpected PTM1 layout")
     expected = list(schedule(p["profile"], p["version"]))
     if (p["expected"] != len(expected) or p["complete"] > p["expected"]
@@ -74,9 +101,13 @@ def decode(raw):
     rows = []
     for i, vals in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         r = dict(zip(FIELDS, vals, strict=True))
-        if tuple(r[k] for k in ("visit", "bank", "bytes", "lead", "port", "clocks")) != expected[i]:
+        actual = tuple(r[k] for k in ("visit", "bank", "bytes", "lead", "port", "clocks"))
+        if actual != expected[i][:-1] or (p["version"] >= 3 and r["unused"] != expected[i][-1]):
             raise ValueError(f"incorrect PTM1 schedule at row {i}")
         r["sequence"] = i
+        if p["version"] >= 3:
+            r["requested_phase"] = r["unused"] & 7
+            r["page_crossing"] = not bool(r["unused"] & 8)
         decode_observation(r, p["origin"])
         rows.append(r)
     p.update(magic="PTM1", mailbox=mailbox, rows=rows)
@@ -87,13 +118,17 @@ def summarize(p):
     groups = defaultdict(list)
     for r in p["rows"]:
         if r["done"]:
-            groups[r["bytes"], r["lead"], r["bank"], r["port"]].append(r)
-    return [
-        dict(bytes=size, lead=lead, bank=bank, port=port, samples=len(rows),
-             last_clear=max((r["open_cpu"] for r in rows if not r["set"]), default=None),
-             first_set=min((r["open_cpu"] for r in rows if r["set"]), default=None))
-        for (size, lead, bank, port), rows in sorted(groups.items())
-    ]
+            groups[r["bytes"], r["lead"], r["bank"], r["port"],
+                   r.get("requested_phase", 0), r.get("page_crossing", True)].append(r)
+    result = []
+    for (size, lead, bank, port, phase, crossing), rows in sorted(groups.items()):
+        entry = dict(bytes=size, lead=lead, bank=bank, port=port, samples=len(rows),
+                     last_clear=max((r["open_cpu"] for r in rows if not r["set"]), default=None),
+                     first_set=min((r["open_cpu"] for r in rows if r["set"]), default=None))
+        if p["version"] >= 3:
+            entry.update(launch_phase=phase, page_crossing=crossing)
+        result.append(entry)
+    return result
 
 
 def main():

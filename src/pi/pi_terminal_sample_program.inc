@@ -1,6 +1,6 @@
     .section .rodata.pi_terminal_sample,"a",@progbits
     .balign 32
-    .globl ptm_image, ptm_end, ptm_offer, ptm_sample, ptm_status, ptm_cause
+    .globl ptm_image, ptm_end, ptm_offer, ptm_sample, ptm_status, ptm_cause, ptm_launch_phase
     .globl ptb_gate, ptb_prime_wait, ptb_prime_read, ptb_prime_sham, ptb_post, ptb_record
 ptm_image:
     /* a0 work, a1 copied image, a2 guarded DPC Count origin. */
@@ -52,7 +52,8 @@ ptb_gate:
     subu  $t0,$t0,$s2
     bltz  $t0,3b
      nop
-    move  $a3,$zero
+ptm_launch_phase:
+    ori   $a3,$zero,0
     addiu $t9,$k1,.Lptm_phase-ptm_image+20
     accu_count_phase_jump $k0
 .Lptm_phase:
@@ -145,8 +146,12 @@ ptm_sample:
     sw    $t8,PRD_TAP($s0)
     sw    $s6,PRD_TAP+4($s0)
     sw    $v0,PRD_TAP+8($s0)
+    sltiu $t0,$s3,255
+    /* PTB1 retargets this branch to record the prime after sampling. */
 ptb_post:
-    addiu $t7,$a1,2048
+    bnez  $t0,5f
+     addiu $t7,$a1,2048
+    addiu $t7,$a1,2600
 5:  mfc0  $t0,$9
     subu  $t0,$t0,$t7
     bltz  $t0,5b
