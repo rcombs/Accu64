@@ -62,12 +62,10 @@ static bool psc_outgoing(const struct psc_row *row)
     return row->shape >= PSC_OUT_8;
 }
 
-static void psc_stage(const struct psc_row *row, uint32_t source)
+static void psc_worker(const struct psc_row *row, unsigned length, bool outgoing, unsigned address)
 {
     const unsigned base_offer = accu_psr_offer - accu_psr_worker;
     const unsigned offer = (int)base_offer + row->shift;
-    const unsigned length = psc_lengths[row->shape];
-    const bool outgoing = psc_outgoing(row);
     volatile uint32_t *const worker = imem + RSP_ENTRY / 4;
 
     /* Keep the save sequence and BREAK at PSR1's original PCs. Move the
@@ -78,20 +76,22 @@ static void psc_stage(const struct psc_row *row, uint32_t source)
     worker[offer - 2] = accu_psr_worker[base_offer - 2] | (length - 1);
     if (row->active)
         worker[offer] = outgoing ? 0x40881800 : 0x40881000; /* MTC0 r8, WR_LEN or RD_LEN. */
-    if (row->tap) {
-        const unsigned address = PSP_LOCAL + (row->tap == PSC_TAIL ? length - 4 : 0);
+    if (row->tap)
         worker[offer + row->slot] = row->tap == PSC_BUSY ? 0x400a3000 : 0x8c0a0000 | address;
-    }
+}
+
+static void psc_seed(uint32_t source, unsigned span, bool outgoing)
+{
 
     /* Both directions use the same physical prime word and local address.
        The retained worker words are written only after the window. */
-    for (unsigned i = 0; i < PSR_LONG / 4; ++i) {
+    for (unsigned i = 0; i < span / 4; ++i) {
         BUFFER[i] = outgoing ? NEW_TAG : source_word(i);
         dmem[PSP_LOCAL / 4 + i] = outgoing ? source_word(i) : NEW_TAG;
     }
-    BUFFER[PSR_LONG / 4] = GUARD;
+    BUFFER[span / 4] = GUARD;
     dmem[PSP_LOCAL / 4 - 1] = GUARD;
-    dmem[(PSP_LOCAL + PSR_LONG) / 4] = GUARD;
+    dmem[(PSP_LOCAL + span) / 4] = GUARD;
     dmem[PSP_RESULT / 4] = GUARD;
     *sp_pc = RSP_ENTRY;
     sp[0] = PSP_LOCAL;
@@ -101,10 +101,17 @@ static void psc_stage(const struct psc_row *row, uint32_t source)
     dma_barrier();
 }
 
-static unsigned psc_inspect_at_phase(struct psc_row *row, uint32_t source, unsigned phase)
+static void psc_stage(const struct psc_row *row, uint32_t source)
 {
     const unsigned length = psc_lengths[row->shape];
     const bool outgoing = psc_outgoing(row);
+    const unsigned address = PSP_LOCAL + (row->tap == PSC_TAIL ? length - 4 : 0);
+    psc_worker(row, length, outgoing, address);
+    psc_seed(source, PSR_LONG, outgoing);
+}
+
+static unsigned psc_inspect_cpu(struct psc_row *row, bool outgoing, unsigned phase)
+{
     row->status = sp[4];
     row->cursor = sp[1];
     row->mi = *mi_interrupt;
@@ -133,18 +140,35 @@ static unsigned psc_inspect_at_phase(struct psc_row *row, uint32_t source, unsig
     if ((row->probe == PSC_MI && ((row->cpu.value ^ row->mi) & ~1u)) ||
         (row->probe == PSC_VI && row->cpu.value > 0x3ffu))
         flags |= PSC_BAD_REGISTER;
+    return flags;
+}
 
+static unsigned psc_inspect_data(const struct psc_row *row, uint32_t source, unsigned length,
+                                 unsigned span, bool outgoing)
+{
+    unsigned flags = 0;
     if ((row->active && row->cursor != source + length) ||
-        BUFFER[PSR_LONG / 4] != GUARD || dmem[PSP_LOCAL / 4 - 1] != GUARD ||
-        dmem[(PSP_LOCAL + PSR_LONG) / 4] != GUARD)
+        BUFFER[span / 4] != GUARD || dmem[PSP_LOCAL / 4 - 1] != GUARD ||
+        dmem[(PSP_LOCAL + span) / 4] != GUARD)
         flags |= PSC_BAD_PAYLOAD;
-    for (unsigned i = 0; i < PSR_LONG / 4; ++i) {
+    for (unsigned i = 0; i < span / 4; ++i) {
         const bool changed = row->active && i < length / 4;
         const uint32_t word = source_word(i);
         if (BUFFER[i] != (!outgoing || changed ? word : NEW_TAG) ||
             dmem[PSP_LOCAL / 4 + i] != (outgoing || changed ? word : NEW_TAG))
             flags |= PSC_BAD_PAYLOAD;
     }
+    return flags;
+}
+
+static unsigned psc_inspect_at_phase(struct psc_row *row, uint32_t source, unsigned phase)
+{
+    const unsigned length = psc_lengths[row->shape];
+    const bool outgoing = psc_outgoing(row);
+    unsigned flags = psc_inspect_cpu(row, outgoing, phase);
+    if (flags & PSC_BAD_SETUP)
+        return flags;
+    flags |= psc_inspect_data(row, source, length, PSR_LONG, outgoing);
     if (row->tap) {
         row->observed = dmem[PSP_RESULT / 4];
         if (row->tap == PSC_BUSY ? row->observed > 1 :

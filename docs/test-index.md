@@ -1596,7 +1596,7 @@ ID | Test | Run | Registration
 2430 | cpu.object-reset-mixed-stores (CPU clocks) | [`test`](../src/memory/object_reset_store.c#L409) | [`object_reset_store.c`](../src/memory/object_reset_store.c#L497)
 2431 | rsp.dma.medium-preoffer-cursor | [`accu_rdp_medium_preoffer`](../src/rdp/rdp_medium_preoffer.inc#L82) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L5914)
 2432 | cpu.dcache-dense-word-silent-ai | [`dwa_test`](../src/dcache/dcache_dense_word_ai.inc#L300) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L27)
-2433 | bus.non-rdram-pairs | [`mmio_bus`](../src/contention/mmio_bus.c#L786) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L924)
+2433 | bus.non-rdram-pairs | [`mmio_bus`](../src/contention/mmio_bus.c#L788) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L931)
 2434 | cpu.dcache-paired-word-stores (Count) | [`paired_store_default`](../src/dcache/dcache_paired_store.inc#L349) → [`wps_run`](../src/dcache/dcache_paired_store.inc#L268) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L41)
 2435 | cpu.dcache-primed-store (Count) | [`primed_store_default`](../src/dcache/dcache_primed_store.inc#L382) → [`isp_run`](../src/dcache/dcache_primed_store.inc#L318) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L43)
 2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L569) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L529) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
@@ -1785,7 +1785,7 @@ ID | Test | Run | Registration
 2684 | cpu.icache-branch-likely (CPU clocks) | [`bla_test`](../src/icache/icache_branch_annul.inc#L218) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L323)
 2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)
-2688 | bus.sp-register-sample (CPU clocks) | [`psm_test`](../src/contention/mmio_sp_sample.inc#L304) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L926)
+2688 | bus.sp-register-sample (CPU clocks) | [`psm_test`](../src/contention/mmio_sp_sample.inc#L304) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L933)
 2689 | rcp.sp-dp-command-spacing (CPU clocks) | [`test`](../src/contention/rcp_command_spacing.c#L729) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L803)
 2690 | rsp.reciprocal-latches (CPU clocks) | [`rsl_test`](../src/rsp/rsp_reciprocal_latches.inc#L233) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L350)
 

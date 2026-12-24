@@ -17,6 +17,37 @@ TAPS = ("none", "head", "tail", "busy")
 FULL_COUNTS = {1: 1440, 2: 1698, 3: 1713, 4: 1713}
 
 
+def decode_row(fields, offer, shapes=SHAPES, taps=TAPS):
+    (target, phase, edge_lo, edge_hi, ri_lo, ri_hi, release_lo, release_hi, opening, close, value,
+     cause_before, cause_after, irq_lo, irq_hi, cause_lo, cause_hi, runway, _, _, source_ptr,
+     prime_lo, prime_hi, prime_word, gate, shape, active, probe, tap, slot, shift,
+     clocks, errors, ri_after, status, cursor, mi, observed) = fields
+    if shape >= len(shapes) or probe >= len(PROBES) or tap >= len(taps) or active > 1:
+        raise ValueError("invalid PSC1 visit")
+    open_half = 2 - elapsed(cause_lo, opening)
+    close_half = elapsed(close, cause_hi) - 1
+    row = dict(
+        shape=shapes[shape], active=bool(active), probe=PROBES[probe], tap=taps[tap], slot=slot,
+        shift=shift, target=target, phase=phase, edge=[edge_lo, edge_hi], ri=[ri_lo, ri_hi, ri_after],
+        release=[release_lo, release_hi], prime=[prime_lo, prime_hi], prime_word=prime_word,
+        source_ptr=source_ptr, runway=runway, gate=gate,
+        cpu=[opening, close], opening=elapsed(release_lo, opening), halves=[open_half, close_half],
+        opening_phase=2 * (opening % 3) + open_half, clocks=clocks, value=value,
+        cause=[cause_before, cause_after], cause_bracket=[cause_lo, cause_hi], irq=[irq_lo, irq_hi],
+        flags=errors, status=status, cursor=cursor, mi=mi, observed=observed,
+    )
+    row["apertures"] = opening_apertures(row)
+    # Count ticks are four master clocks and nominal RSP scalar slots
+    # are three. This uses the CPU release bracket as the origin. The
+    # first RSP issue and the DMA grant are not timestamped here.
+    row["programmed_rsp_offer_slot"] = offer + shift
+    row["opening_minus_nominal_offer_master"] = [
+        4 * relative(release_hi, opening) + 2 * open_half - 1 - 3 * (offer + shift),
+        4 * relative(release_lo, opening) + 2 * open_half - 3 * (offer + shift),
+    ]
+    return row
+
+
 def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("truncated PSC1 header")
@@ -26,34 +57,7 @@ def decode(data):
         raise ValueError("invalid PSC1 framing")
     rows = []
     for fields in ROW.iter_unpack(data[HEADER.size:]):
-        (target, phase, edge_lo, edge_hi, ri_lo, ri_hi, release_lo, release_hi, opening, close, value,
-         cause_before, cause_after, irq_lo, irq_hi, cause_lo, cause_hi, runway, _, _, source_ptr,
-         prime_lo, prime_hi, prime_word, gate, shape, active, probe, tap, slot, shift,
-         clocks, errors, ri_after, status, cursor, mi, observed) = fields
-        if shape >= len(SHAPES) or probe >= len(PROBES) or tap >= len(TAPS) or active > 1:
-            raise ValueError("invalid PSC1 visit")
-        open_half = 2 - elapsed(cause_lo, opening)
-        close_half = elapsed(close, cause_hi) - 1
-        row = dict(
-            shape=SHAPES[shape], active=bool(active), probe=PROBES[probe], tap=TAPS[tap], slot=slot,
-            shift=shift, target=target, phase=phase, edge=[edge_lo, edge_hi], ri=[ri_lo, ri_hi, ri_after],
-            release=[release_lo, release_hi], prime=[prime_lo, prime_hi], prime_word=prime_word,
-            source_ptr=source_ptr, runway=runway, gate=gate,
-            cpu=[opening, close], opening=elapsed(release_lo, opening), halves=[open_half, close_half],
-            opening_phase=2 * (opening % 3) + open_half, clocks=clocks, value=value,
-            cause=[cause_before, cause_after], cause_bracket=[cause_lo, cause_hi], irq=[irq_lo, irq_hi],
-            flags=errors, status=status, cursor=cursor, mi=mi, observed=observed,
-        )
-        row["apertures"] = opening_apertures(row)
-        # Count ticks are four master clocks and nominal RSP scalar slots
-        # are three. This uses the CPU release bracket as the origin. The
-        # first RSP issue and the DMA grant are not timestamped here.
-        row["programmed_rsp_offer_slot"] = offer + shift
-        row["opening_minus_nominal_offer_master"] = [
-            4 * relative(release_hi, opening) + 2 * open_half - 1 - 3 * (offer + shift),
-            4 * relative(release_lo, opening) + 2 * open_half - 3 * (offer + shift),
-        ]
-        rows.append(row)
+        rows.append(decode_row(fields, offer))
     return dict(sha256=sha256(data).hexdigest(), version=version, count=count, flags=flags, access_pc=pc, entry=entry,
                 base_offer_slot=offer, source=source, video=[vi, h, v], rows=rows)
 
