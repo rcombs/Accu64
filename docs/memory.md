@@ -4124,6 +4124,48 @@ when the conflict becomes visible in the interval. The Default
 python3 -B tools/check_cache_reuse_prefix.py raw.bin
 ```
 
+### Phased LOCAL and FAR reuse prefixes
+
+Parameter 1 of #1014, #1015 and #1017 measures the existing
+four-address rings with an NTSC quiet-video fixture. #1014 compares
+shifted and conflicting LOCAL walks, #1015 compares the corresponding
+FAR walks, and #1017 compares the two conflicting placements. Each
+pair runs with the clean and dirty schedules. The second visit
+reverses the entire order. Every prefix ends on A, so the final
+registers and backing words have the same interpretation across lengths.
+
+After a field with an empty vertical window, the fixture stops VI
+and programs the NTSC horizontal period. A DPC phase sample establishes
+the Count origin before ring setup. Each warmed leaf brackets a rising
+RI BANK edge, primes A through its uncached alias and selects one of
+the six CPU/RCP openings. The guest checks the opening stamps and
+requires the four clean and dirty age brackets to share an intersection.
+It samples RI again after the closing triplet. BANK parity describes
+the endpoints of the walk. The bracket can straddle the first refresh
+and the 64- and 256-step controls can cross several.
+
+The elapsed CPU clocks include the terminal SYNC. The guest grades
+the absolute quiet-time prediction for each arm and the signed
+arm-1-minus-arm-0 contrast where both arms finish within the quiet
+aperture. The longest graded prediction is at most 5,300 CPU clocks,
+which places it by +2,938 Count at the oldest permitted launch.
+The refresh-crossing lengths retain absolute timings and contrasts
+by opening phase, age bracket and terminal BANK. Their data and
+fixture checks still contribute to the verdict.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Data cache replacement §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+Before the first refresh, the dirty FAR conflict takes 7–8 more CPU
+clocks than the dirty LOCAL conflict. Both add 231 clocks per
+recurrence. The tracked dirty walks first show refresh-sensitive
+variation at 24 iterations. The clean FAR conflict already costs
+15 extra clocks per iteration in the quiet window.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 reuse.z64 1017 1
+python3 -B tools/check_cache_reuse_distance.py CAPTURE --check
+```
+
 ### Dirty victims with two intervening walker loads
 
 This standalone companion to IDs 1010–1017 uses two primary cache
