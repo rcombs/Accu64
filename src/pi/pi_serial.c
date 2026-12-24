@@ -31,6 +31,7 @@ enum {
 enum pi_serial_profile {
     PI_SERIAL_DEFAULT, PI_SERIAL_PHASE, PI_SERIAL_AUDIO, PI_SERIAL_CAUSE,
     PI_SERIAL_LENGTHS, PI_SERIAL_DELIVERY, PI_SERIAL_DELIVERY_REFRESH, PI_SERIAL_DELIVERY_REFRESH_REVERSE,
+    PI_SERIAL_PREFIX_LADDER, PI_SERIAL_PREFIX_LADDER_REVERSE,
 };
 static enum pi_serial_profile accu_pi_serial_profile;
 
@@ -633,6 +634,11 @@ static void test(struct accu_result *result)
         pdr_run(result, accu_pi_serial_profile == PI_SERIAL_DELIVERY_REFRESH_REVERSE);
         return;
     }
+    if (accu_pi_serial_profile == PI_SERIAL_PREFIX_LADDER ||
+        accu_pi_serial_profile == PI_SERIAL_PREFIX_LADDER_REVERSE) {
+        pdr_ladder_run(result, false, accu_pi_serial_profile == PI_SERIAL_PREFIX_LADDER_REVERSE);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -674,6 +680,8 @@ static const struct accu_parameter_alias aliases_1443[] = {
     {"delivery", &accu_pi_serial_profile, PI_SERIAL_DELIVERY, sizeof accu_pi_serial_profile},
     {"delivery-refresh", &accu_pi_serial_profile, PI_SERIAL_DELIVERY_REFRESH, sizeof accu_pi_serial_profile},
     {"delivery-refresh-reverse", &accu_pi_serial_profile, PI_SERIAL_DELIVERY_REFRESH_REVERSE, sizeof accu_pi_serial_profile},
+    {"prefix-ladder", &accu_pi_serial_profile, PI_SERIAL_PREFIX_LADDER, sizeof accu_pi_serial_profile},
+    {"prefix-ladder-reverse", &accu_pi_serial_profile, PI_SERIAL_PREFIX_LADDER_REVERSE, sizeof accu_pi_serial_profile},
 };
 
 static bool select_pi_profile(uint32_t value)
@@ -684,6 +692,8 @@ static bool select_pi_profile(uint32_t value)
         accu_pi_serial_profile = PI_SERIAL_PHASE + (value - 0xc0);
     else if (value == PDR_PARAMETER || value == PDR_REVERSE)
         accu_pi_serial_profile = value == PDR_REVERSE ? PI_SERIAL_DELIVERY_REFRESH_REVERSE : PI_SERIAL_DELIVERY_REFRESH;
+    else if (value == PDR_LADDER || value == PDR_LADDER_REVERSE)
+        accu_pi_serial_profile = value == PDR_LADDER_REVERSE ? PI_SERIAL_PREFIX_LADDER_REVERSE : PI_SERIAL_PREFIX_LADDER;
     else
         return false;
     return true;
@@ -705,5 +715,7 @@ ACCU_TEST_TABLE(accu_pi_serial_tests) = {
      .flags = ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_CLEAR_PI},
     {PDV_ID, "pi.delivery-video-origin (Count)", pdv_run,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .expansion = true, .meta = &accu_meta_2451},
+    {PDR_LADDER_ID, "pi.refresh-prefix-ladder (Count)", pdr_ladder_default,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
