@@ -91,12 +91,13 @@ static PDT_CODE bool pfa_select(struct pfa_row *r, unsigned cell)
     return false;
 }
 
-static PDT_CODE void pfa_measure(const struct pdt_fixture *f, struct pfa_row *r, uint32_t origin)
+static PDT_CODE uint32_t pfa_measure_length(const struct pdt_fixture *f, struct pfa_row *r, uint32_t origin,
+                                           unsigned bytes, uint32_t latest, unsigned last_beam)
 {
     struct pdv_row sample = {.window = r->window, .train.mode = r->held ? PDT_HELD : PDT_WARM};
     if (!pdv_window_at(&sample, true, origin)) {
         r->flags = BAD_SETUP;
-        return;
+        return 0;
     }
 
     /* Use the PSA1 worker and source. Only the first length and the
@@ -109,11 +110,12 @@ static PDT_CODE void pfa_measure(const struct pdt_fixture *f, struct pfa_row *r,
     accu_install_code((void *)pdt_pc(pdt_open_wait), &opening, sizeof opening);
     accu_install_code((void *)slot, &branch, sizeof branch);
 
-    const unsigned lengths[PDT_CHUNKS] = {r->buffers * PDP_BUFFER};
+    const unsigned lengths[PDT_CHUNKS] = {bytes};
     vi[3] = PIG_LINE;
     vi[4] = 0;
     sync_bus();
-    pdt_measure_train(f, &sample.train, 1, lengths, true, &r->bank, PDT_OPEN + PFA_EARLIEST);
+    pdt_measure_train(f, &sample.train, 1, lengths, true, &r->bank,
+                      PDT_OPEN + PFA_EARLIEST, latest, last_beam);
     vi[3] = f->vi[3];
     vi[4] = 0;
     sync_bus();
@@ -137,6 +139,12 @@ static PDT_CODE void pfa_measure(const struct pdt_fixture *f, struct pfa_row *r,
         r->flags |= BAD_BEAM;
     if (r->origin_after != r->origin_before || r->vertical_after != r->vertical_before)
         r->flags |= BAD_SETUP;
+    return sample.train.time.tap.lo;
+}
+
+static inline void pfa_measure(const struct pdt_fixture *f, struct pfa_row *r, uint32_t origin)
+{
+    pfa_measure_length(f, r, origin, r->buffers * PDP_BUFFER, PDT_OPEN + 192, PIG_LINE);
 }
 
 static inline const struct pfa_row *pfa_at(const struct pfa_packet *p, unsigned plan,

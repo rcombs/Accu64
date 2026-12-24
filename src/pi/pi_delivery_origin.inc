@@ -254,6 +254,7 @@ static PDT_CODE bool pdv_compare_image(void)
 #include "pi_second_admission.inc"
 #include "pi_first_admission.inc"
 #include "pi_first_late_prefix.inc"
+#include "pi_buffer_ingress.inc"
 
 static PDT_CODE void pdv_run(struct accu_result *result)
 {
@@ -280,6 +281,10 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     }
     if (scope == PFL_SCOPE || scope == PFL_REVERSE) {
         pfl_run(result, scope);
+        return;
+    }
+    if (scope == PBI_SCOPE || scope == PBI_REVERSE) {
+        pbi_run(result, scope);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -344,7 +349,7 @@ static const struct accu_parameter_range pdv_ranges[] = {
     {PDI_SCOPE, PDI_SCOPE, 1, "First PI offer skew"},
     {PDE_SCOPE, PDE_SCOPE, 1, "Second PI buffer taps"},
     {PSA_SCOPE, PSA_REVERSE, 1, "Second PI offer spacing"},
-    {PFA_SCOPE, PFL_REVERSE, 1, "First PI admission"},
+    {PFA_SCOPE, PBI_REVERSE, 1, "First PI admission"},
 };
 static const struct accu_parameters pdv_parameters = {
     .ranges = pdv_ranges, .range_count = sizeof pdv_ranges / sizeof *pdv_ranges,

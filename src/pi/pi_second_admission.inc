@@ -92,7 +92,7 @@ static PDT_CODE void psa_measure(const struct pdt_fixture *f, struct psa_row *r)
     vi[3] = PIG_LINE;
     vi[4] = 0;
     sync_bus();
-    pdt_measure_train(f, &b->train, 2, lengths, true, &r->bank, PDT_OPEN);
+    pdt_measure_train(f, &b->train, 2, lengths, true, &r->bank, PDT_OPEN, PDT_OPEN + 192, PIG_LINE);
     vi[3] = f->vi[3];
     vi[4] = 0;
     sync_bus();

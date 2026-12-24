@@ -79,6 +79,7 @@ _Static_assert((PDT_HANDLER & 0x3fff) == (PDT_I_ALIAS & 0x3fff) &&
 
 extern const uint32_t pdt_handler[], pdt_handler_end[], pdt_runner[], pdt_runner_end[];
 extern const uint32_t pdt_offer[], pdt_spin[], pdt_spin_end[], pdt_resume[], pdt_cause_poll[];
+extern const uint32_t pdt_offer_beam_after[];
 extern const uint32_t pdt_runner_prefill[], pdt_beam_poll[], pdt_open_wait[];
 extern const uint32_t pdt_compare_end[], pdt_compare_prefill[], pdt_compare_branch[], pdt_compare_open[];
 
@@ -209,15 +210,16 @@ static PDT_CODE void pdt_snapshots(struct pdt_arm *a, bool after)
 }
 
 static PDT_CODE unsigned pdt_block_flags(const struct pdt_fixture *p, const struct pdt_arm *a, unsigned i,
-                                         unsigned bytes, uint32_t earliest)
+                                         unsigned bytes, uint32_t earliest, uint32_t latest, unsigned last_beam)
 {
     const struct pdt_live *const s = &a->time;
     const struct pdt_block *const b = &s->blocks[i];
     const bool held = a->mode == PDT_HELD;
+    const unsigned before = b->beam_before & 0x3fe, after = b->beam_after & 0x3fe;
     unsigned flags = 0;
     if (b->bytes != bytes || b->issue.hi - b->issue.lo > 48 ||
-        (!i && (b->issue.lo - s->edge.hi < earliest || b->issue.hi - s->edge.lo > PDT_OPEN + 192 ||
-                (b->beam_before & 0x3fe) != s->beam || (b->beam_after & 0x3fe) != s->beam)) ||
+        (!i && (b->issue.lo - s->edge.hi < earliest || b->issue.hi - s->edge.lo > latest ||
+                before < s->beam || before > last_beam || after < s->beam || after > last_beam)) ||
         (i && b->issue.lo - s->blocks[i - 1].resume > 2048))
         flags |= BAD_ISSUE;
 
@@ -287,7 +289,8 @@ static PDT_CODE bool pdt_bank_reference(struct pdt_bank_trace *bank)
 
 static PDT_CODE void pdt_measure_train(const struct pdt_fixture *p, struct pdt_arm *a, unsigned chunks,
                                       const unsigned lengths[PDT_CHUNKS], bool live_lengths,
-                                      struct pdt_bank_trace *bank, uint32_t earliest)
+                                      struct pdt_bank_trace *bank, uint32_t earliest, uint32_t latest,
+                                      unsigned last_beam)
 {
     const uint32_t begin = TICKS_READ();
     const bool dirty = a->mode == PDT_D_DIRTY, conflict = a->mode == PDT_I_CONFLICT, held = a->mode == PDT_HELD;
@@ -340,7 +343,7 @@ static PDT_CODE void pdt_measure_train(const struct pdt_fixture *p, struct pdt_a
     if (s->stop || s->complete != chunks)
         return;
     for (unsigned i = 0; i < chunks; ++i)
-        a->flags |= pdt_block_flags(p, a, i, lengths[i], earliest);
+        a->flags |= pdt_block_flags(p, a, i, lengths[i], earliest, latest, last_beam);
 
     const unsigned handler_tail = (uintptr_t)pdt_handler_end - (uintptr_t)pdt_handler - 32;
     const uint32_t i_tag = conflict ? PDT_I_ALIAS : PDT_HANDLER, d_tag = dirty ? PDT_D_ALIAS : PDT_FRAME;
@@ -389,7 +392,8 @@ static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_
                                        unsigned first, unsigned third, struct pdt_bank_trace *bank)
 {
     const unsigned lengths[PDT_CHUNKS] = {first ? first : 4096, 4096, third, PDT_TAIL};
-    pdt_measure_train(p, a, first ? 1 : PDT_CHUNKS, lengths, bank && !first, bank, PDT_OPEN);
+    pdt_measure_train(p, a, first ? 1 : PDT_CHUNKS, lengths, bank && !first, bank,
+                      PDT_OPEN, PDT_OPEN + 192, PIG_LINE);
 }
 
 static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)

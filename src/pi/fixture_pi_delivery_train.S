@@ -233,6 +233,8 @@ pdt_length_record:
 pdt_offer:
     sw      $t7,12($s3)
     mfc0    $t3,$9
+    .globl pdt_offer_beam_after
+pdt_offer_beam_after:
     lw      $t1,16($t1)
     sw      $t0,PDT_BEAM_LO($s0)
     sw      $t1,PDT_BEAM_HI($s0)
@@ -373,6 +375,8 @@ pdt_runner_end:
     sw      $t7,12($v0)
     sync
     beq     $t3,$a1,.Ledge
+    .globl pdt_compare_observe
+pdt_compare_observe:
      nop
     b       .Lfailure
      ori    $t0,$zero,1
