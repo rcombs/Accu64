@@ -67,11 +67,12 @@ static PDT_CODE void pdr_witness(struct pdr_row *r, const struct pdt_fixture *f)
 static PDT_CODE bool pdr_ladder_rephase(uint32_t vertical, uint32_t window)
 {
     volatile const uint32_t *const ri = (void *)0xa4700010u;
-    /* Match the VI field's start to BANK well before the timed offer.
-       H_START stays closed and refresh remains enabled at the same
-       horizontal period while the vertical counter returns to zero. */
-    vi[10] = VI_VISIBLE_VERTICAL;
-    vi[6] = 0;
+    /* Finish an empty field before rearming the beam at a fixed BANK
+       phase. A running VI with V_SYNC zero retains its horizontal phase. */
+    if (!accu_probe_quiet_video())
+        return false;
+    vi[6] = vertical;
+    vi[10] = window;
     sync_bus();
     if (!wait_line(0))
         return false;
@@ -87,7 +88,7 @@ static PDT_CODE bool pdr_ladder_rephase(uint32_t vertical, uint32_t window)
             uint32_t elapsed, resume;
             /* The waiting loop warms the same line that restores the
                field. No register read or I-cache fill can slip between
-               the successful Count gate and the two VI writes. */
+               the successful Count gate and the VI CONTROL write. */
             __asm__ volatile(
                 ".set push\n"
                 ".set noreorder\n"
@@ -97,13 +98,11 @@ static PDT_CODE bool pdr_ladder_rephase(uint32_t vertical, uint32_t window)
                 "bltz %[elapsed],1b\n"
                 " nop\n"
                 "mfc0 %[resume],$9\n"
-                "sw %[vertical],0(%[sync])\n"
-                "sw %[window],16(%[sync])\n"
+                "sw %[control],0(%[vi])\n"
                 "sync\n"
                 ".set pop\n"
                 : [elapsed] "=&r"(elapsed), [resume] "=&r"(resume)
-                : [deadline] "r"(deadline), [vertical] "r"(vertical),
-                  [window] "r"(window), [sync] "r"(&vi[6])
+                : [deadline] "r"(deadline), [control] "r"(VI_CONTROL), [vi] "r"(vi)
                 : "memory");
             return resume - deadline < 6 && vi[6] == vertical && vi[10] == window;
         }
