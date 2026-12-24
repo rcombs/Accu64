@@ -1377,6 +1377,57 @@ write destination are exported for comparison.
 python3 -B tools/check_si_posted_read.py phase-a.bin --reference phase-b.bin --json decoded.json
 ```
 
+## Cache refills while SI is serial busy
+
+ID 2871 runs by default on NTSC. It compares SI idle, a direct word
+write at `0xbfc007c0`, and a separate WR64B control. The word is
+outside the PIF command byte. Each arm starts with the saved idle
+packet. The direct arm restores the word after its drained completion.
+WR64B offers the original command-free packet from a separately
+rearmed RDRAM address. The guest verifies packet readback, ACK and
+idle state before returning SI to the controller handler. Status
+checks preserve the inherited sticky SI error bit across every arm.
+
+The fixture stops VI after crossing an empty field and leaves refresh
+enabled. It brackets a rising RI BANK edge, primes a selected row
+through KSEG1, then waits until the quiet interval after refresh. The
+same warmed offer PC executes SW or NOP. A register-only spacer lets
+the direct write reach SI. In a separate replay, SI_STATUS is read at
+the end of that spacer. The guest checks that this witness completes
+before either timed opening relative to the offer. The original
+VR4300 treats SYNC as an instruction slot.
+[VR4300 manual, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+A DPC Count origin and the opening Count triplet resolve all six
+CPU/RCP phases. Three phases run forward and three reverse the
+visit order. The first and paired cuts close before reading SI or
+RI. Subtracting their CPU-clock intervals isolates the second access
+with the original intervening slots. The opening and closing status
+witnesses show BUSY bits `0/3/1` for idle, the direct word, and WR64B.
+The WR64B comparisons apply to this sampled DMA status window.
+
+The data lines are at physical `0x1ad100` and `0x1ad110`, with
+same-index victims on the `0x1af100` page. The row-hit control
+primes the data row through its uncached alias. The cold I variants
+fall through into an invalidated instruction line at `0x1a8800`.
+The mixed case issues LW at the second word of that line, with
+instructions and data on different pages in the same bank. The
+guest verifies tags, returned words, and publication of the dirty
+victim to backing RAM.
+[VR4300 cache organization and line replacement §§11.2–11.3](https://hack64.net/docs/VR43XX.pdf#page=276)
+
+The timed cuts for the same phase agree exactly across all three
+arms on the original console. With a different-row prime and a
+dirty victim, the first LW returns in 50–51 CPU clocks and the
+second interval takes 70–71. The clean cross-page control retains
+the same first interval and reduces the second to 38–39 clocks.
+The ROM grades each phase's absolute intervals and the signed
+direct-minus-idle and WR64B-minus-idle differences.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 serial-refill.z64 2871 0
+python3 -B tools/check_si_serial_refill.py CAPTURE --check
+```
 
 ## SI completion during CPU polling
 
