@@ -165,7 +165,7 @@ static bool bbs_prepare(struct accu_result *result, uint8_t *full, uint32_t *con
     return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
 }
 
-static void bbs_install(uint32_t *image, size_t bytes, unsigned spacing, bool dma, unsigned prefix, unsigned line)
+static void bbs_image(uint32_t *image, size_t bytes, unsigned spacing, bool dma, unsigned prefix, unsigned line)
 {
     const unsigned branch = accu_bbs_back - accu_bbs_worker;
     const unsigned head = accu_bbs_loop - accu_bbs_worker;
@@ -178,6 +178,11 @@ static void bbs_install(uint32_t *image, size_t bytes, unsigned spacing, bool dm
     const uint16_t compare = 2 - line;
     image[accu_bbs_previous_line - accu_bbs_worker] = (*accu_bbs_previous_line & 0xffff0000u) | compare;
     image[accu_bbs_edge_line - accu_bbs_worker] = (*accu_bbs_edge_line & 0xffff0000u) | compare;
+}
+
+static void bbs_install(uint32_t *image, size_t bytes, unsigned spacing, bool dma, unsigned prefix, unsigned line)
+{
+    bbs_image(image, bytes, spacing, dma, prefix, line);
     accu_install_code(bbs_worker, image, bytes);
 }
 
@@ -203,7 +208,7 @@ static bool bbs_edge_window(const struct bbs_edge *e, unsigned bank, const struc
 }
 
 static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const struct bbs_transfer *transfer,
-                      bool geometry, unsigned prefix, unsigned line)
+                      bool geometry, unsigned prefix, unsigned line, unsigned pre_age)
 {
     const struct bbs_live *const s = &r->sample;
     const struct bbs_edge *const a = &s->before, *const b = &s->after;
@@ -216,10 +221,10 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
     const uint32_t opening_age = s->open[2] - s->beam_hi;
     if ((a->vi & 0x3fe) != line || (prefix ? advance > 2 : advance < 4 || advance > 12) ||
         s->beam_hi - s->beam_lo > 128 || s->offer - s->beam_hi > 64 || s->offer_hi - s->offer > 128 ||
-        a->lo - s->beam_hi < BBS_PRE_AGE || a->lo - s->beam_hi > BBS_PRE_AGE + 8 ||
+        a->lo - s->beam_hi < pre_age || a->lo - s->beam_hi > pre_age + 8 ||
         a->hi - a->lo > 256 || b->hi - b->lo > 256 ||
         s->open[0] - a->hi > 128 || b->lo - (s->open[2] + s->elapsed) > 128 ||
-        (prefix && (opening_age < 363 || opening_age > 376)) ||
+        (prefix && (opening_age < pre_age + (363 - BBS_PRE_AGE) || opening_age > pre_age + (376 - BBS_PRE_AGE))) ||
         half < 1 || half > 2 || s->open[2] - s->open[0] != 4 ||
         2 * ((s->open[2] - s->origin) % 3) + half - 1 != r->phase)
         r->flags |= BBS_PHASE;
@@ -266,7 +271,8 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
 }
 
 static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *load,
-                      const struct bbs_transfer *transfer, bool geometry, unsigned prefix, unsigned line)
+                      const struct bbs_transfer *transfer, bool geometry, unsigned prefix, unsigned line,
+                      unsigned pre_age)
 {
     const unsigned arm = r->arm % BBS_ARMS;
     const bool running = arm == BBS_RUNNING;
@@ -294,7 +300,7 @@ static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *l
     r->final_dram = sp_registers[DRAM_ADDR];
     r->final_len = sp_registers[READ_LEN];
     if (captured)
-        bbs_check(r, bank, drained, transfer, geometry, prefix, line);
+        bbs_check(r, bank, drained, transfer, geometry, prefix, line, pre_age);
     else
         r->flags |= BBS_SETUP;
     return captured && drained;
@@ -554,6 +560,7 @@ static void bbs_grade_prefix(struct bbs_packet *p)
 }
 
 static void bbs_scanout_profile(struct accu_result *result, unsigned profile);
+static void bbr_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
 {
@@ -562,6 +569,10 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= 7) {
+        bbr_profile(result, profile);
+        return;
+    }
     if (profile >= 5) {
         bbs_scanout_profile(result, profile);
         return;
@@ -625,7 +636,7 @@ static void beam_bank_spacing(struct accu_result *result)
             };
             volatile const uint32_t *const load = UncachedAddr(ring[place]);
             bbs_install(image, bytes, r->spacing, arm != BBS_IDLE, limit, BEAM_BLANK);
-            const bool complete = bbs_visit(r, p->origin, load, &transfers[layout], geometry, limit, BEAM_BLANK);
+            const bool complete = bbs_visit(r, p->origin, load, &transfers[layout], geometry, limit, BEAM_BLANK, BBS_PRE_AGE);
             if (placement && (load[-1] != bbs_ring_guard || load[1024] != (place ? bbs_ring_guard : 0)))
                 r->flags |= BBS_RING;
             p->flags |= r->flags;
@@ -663,11 +674,13 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {3, 3, 1, "CPU spacing around an SP half packet"},
     {4, 4, 1, "Fixed CPU-load prefixes during packed SP reads"},
     {5, 6, 1, "Visible, blank and fetch-closed launches in reciprocal orders"},
+    {7, 8, 1, "Parked-SP ring prefixes with visible and closed scanout"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};
 
 #include "rsp_beam_scanout.inc"
+#include "rsp_beam_release.inc"
 
 #undef bbs_worker
 #undef BBS_PACKET

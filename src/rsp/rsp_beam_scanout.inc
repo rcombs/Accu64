@@ -63,7 +63,7 @@ static bool bbv_sample(struct bbv_row *row, uint32_t origin, uint32_t *image, si
 
     bbs_install(image, size, r->spacing, dma, 0, mode->line);
     volatile const uint32_t *const load = UncachedAddr(ring[place]);
-    const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, 0, mode->line);
+    const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, 0, mode->line, BBS_PRE_AGE);
     row->horizontal = vi_control[9];
     if (vi_control[0] != BBS_VI_CONTROL || row->horizontal != mode->horizontal || vi_control[10] != BBS_VI_V)
         r->flags |= BBS_DEVICE;

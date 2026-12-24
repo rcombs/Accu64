@@ -8,6 +8,7 @@
     .globl accu_bbs_worker, accu_bbs_len, accu_bbs_back, accu_bbs_loop, accu_bbs_load, accu_bbs_end
     .globl accu_bbs_limit, accu_bbs_prefix_limit
     .globl accu_bbs_previous_line, accu_bbs_edge_line
+    .globl accu_bbs_warm_end, accu_bbs_pre_age, accu_bbs_exit, accu_bbr_close, accu_bbr_end
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -21,6 +22,7 @@ accu_bbs_worker:
     sd      $s6,48($sp)
     sd      $s7,56($sp)
     addiu   $s7,$a2,.Lrunway-accu_bbs_worker+20
+accu_bbs_warm_end:
     addiu   $t0,$a2,accu_bbs_end-accu_bbs_worker
 .Lwarm:
     cache   0x14,0($a2)
@@ -77,6 +79,7 @@ accu_bbs_len:
 .Lwait_pre:
     mfc0    $t5,$9
     subu    $t0,$t5,$s6
+accu_bbs_pre_age:
     sltiu   $t0,$t0,BBS_PRE_AGE
     bnez    $t0,.Lwait_pre
      nop
@@ -145,8 +148,10 @@ accu_bbs_limit:
 accu_bbs_back:
     bnez    $t3,accu_bbs_loop
      nop
+accu_bbs_exit:
     sw      $s4,BBS_OPEN($a0)
     sw      $s5,BBS_OPEN+4($a0)
+.Lsave:
     sw      $t5,BBS_OPEN+8($a0)
     sw      $t2,BBS_ELAPSED($a0)
     sw      $v0,BBS_LOADS($a0)
@@ -173,3 +178,23 @@ accu_bbs_end:
        when the prefix visitor selects a load count instead of elapsed time. */
 accu_bbs_prefix_limit:
     sltiu   $t3,$v0,0
+
+    /* The parked ring prefix branches here only on exit. The delay slot
+       still saves s5 to the warmed record. Both Count halves in the
+       closed control give eight clocks from the last loop MFC0 to the
+       first extra tap, including the taken redirect. See VR4300 §6.3.3. */
+accu_bbr_close:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    mfc0    $t3,$9
+    sw      $t0,BBR_CLOSE($a0)
+    sw      $t1,BBR_CLOSE+4($a0)
+    sw      $t3,BBR_CLOSE+8($a0)
+    b       .Lsave
+     sw     $s4,BBS_OPEN($a0)
+    .balign 32
+accu_bbr_end:

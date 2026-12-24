@@ -15,6 +15,8 @@
 #define BBS_RELEASE 108
 #define BBS_OFFER_HI 112
 #define BBS_LIVE_BYTES 116
+#define BBR_CLOSE 116
+#define BBR_TAP_CLOCKS 8
 #define BBS_LINE 522
 #define BBS_PRE_AGE 256
 #define BBS_SOURCE ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_beam_counter_source_OFFSET + ACCU_EXPANSION_BASE)

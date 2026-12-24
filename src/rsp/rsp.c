@@ -6127,6 +6127,8 @@ ACCU_TEST_TABLE(accu_rsp_tests) = {
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_bbs_meta),
     ACCU_EXPANSION_TEST(BBV_ID, "rsp.cpu-overlap.vi-bank-spacing", bbv_default,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY),
+    ACCU_EXPANSION_TEST(BBR_ID, "vi.cpu-read.parked-bank-prefix (CPU clocks)", bbr_default,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY),
     {0},
 };
 
