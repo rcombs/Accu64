@@ -6044,3 +6044,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bla1.z64 2684 1
 python3 -B tools/scope_mailbox.py extract mailbox.bin bla1.bin --rom bla1.z64
 python3 -B tools/decode_icache_branch_annul.py bla1.bin
 ```
+
+#### Hot branch-likely annul and load-use timing
+
+**#2863 (HAL1)** reproduces the instruction spacing of the parked
+SCC1 Count/Cause bracket. The branch starts a warm I-cache line and
+its delay slot is at +4. BNEL compares the primed address with itself
+for annulment and with zero for a taken branch. The target and the
+ordinary untaken BNE continuation both use the word after the delay
+slot. The straight-line control substitutes a NOP for the branch.
+Every LW targets the same warmed and tagged data line.
+
+The delay slot contains a NOP, a scalar register write, or an LW.
+The immediate XOR consumes the loaded register or writes an
+independent register. A separate shape moves one NOP from the
+trailing pad to the first continuation slot. Matched gapped NOP
+and independent LW arms keep the added instruction out of the
+dependency comparison. The ROM checks the producer value, consumer,
+prime, backing word, guard words and cache tags.
+
+An enclosing pair of Count triplets gates and checks all six
+openings against the guarded DPC origin. The inner window uses the
+SCC1 Count/Cause spacing and derives the two Count halves from the
+three-clock witness on each side. One control replaces the two Cause
+reads with NOPs. Another replaces every inner CP0 read with a NOP
+and retains the enclosing timer at the same PCs. The fixture crosses
+an empty VI field and stops scanout before the warmed visits. No DMA
+engine is active in the measured interval.
+
+On original NTSC hardware, the enclosing interval is 28 CPU clocks
+with an annulled delay slot, across all slot types and timer
+placements. The inner interval is four clocks, or five with the
+filler moved into it. The straight-line control and both live
+branch forms have the same baseline. A live LW followed by the
+dependent XOR adds a clock to each interval. A one-slot separation
+removes that excess relative to the matched gapped controls. The
+untaken BNEL preserves the slot's clock and cancels the producer
+interlock. The ROM grades the absolute times and paired differences.
+
+[VR4300 User's Manual, BNEL](https://hack64.net/docs/VR43XX.pdf#page=400) ·
+[§4.6.5, load interlock](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Default runs the full matrix. Parameters 1 and 2 select the forward
+and reverse orders explicitly.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hal1.z64 2863 1
+python3 -B tools/check_hot_annul_load.py mailbox.bin --check --json phases.json
+```
