@@ -5784,6 +5784,44 @@ python3 -B tools/check_icache_vi_compare.py mailbox.bin --check --rows > decoded
 
 [Compare-edge qualification](qualification/cpu.md#icl1-far-refill-relative-to-vi-causeip2)
 
+### Data demand relative to VI Cause.IP2
+
+Arguments 17 and 18 (hexadecimal `11` and `12`) run DVC1 in both orders
+with the same line-210 compare, closed horizontal window, and normal
+refresh as IVC1. The vertical window is empty or configured. Each visit
+contains one cached hit, clean cached miss, uncached word, Cause read,
+or CURRENT read. The data arms all use the same LW instruction and
+dependent consumer. The cached and uncached aliases refer to physical
+`0x1b2a00`. An uncached read of `0x1b2b00` primes the same 2 KiB page
+288 Count ticks before the opening, after the early RI witness.
+
+The runner warms its trace and stack before the anchor. It establishes
+a clean line and invalidates it for the miss and uncached arms. It reads
+the indexed tag before the demand and after the timing closes. The ROM
+verifies the returned word, the prime word, allocation after a cached
+miss, and the unchanged invalid entry after an uncached read. The four-word
+line and critical-doubleword-first restart follow the VR4300 cache manual.
+[VR4300 User's Manual §§11.2.2 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=277)
+
+The two memory arms visit every CPU-clock opening near onset and release,
+with eight-clock steps elsewhere. At −256 and +768 clocks, both the prime
+and the load fall on the same side of the compare. At +256 clocks,
+the prime precedes the compare and the load follows it. Independent
+Cause.IP2 reads bracket the interrupt through the same Count-half gate.
+The copied image retains the prime interval, RI endpoints, beam brackets,
+the guarded DPC origin, and raw Count stamps. The ROM grades hot hits,
+phase-specific open-page flanks, and fully bracketed sustained holds.
+At the +256-clock flank, it checks that any extra latency fits within
+the settled closed-page cost. The decoder fits the initial delay,
+release from the extended hold, and first open-page quiet sample
+relative to raw Cause. RI BANK records endpoint state.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvc1.z64 2414 11
+python3 -B tools/scope_mailbox.py select accu64.z64 dvc1-reverse.z64 2414 12
+python3 -B tools/check_icache_vi_compare.py mailbox.bin --check --rows > decoded.json
+```
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
