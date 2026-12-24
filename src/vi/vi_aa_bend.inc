@@ -12,7 +12,8 @@ enum {
 };
 static const uint16_t vab_first_ages[] = {370, 384, 391, 392, 393, 394, 398};
 enum {
-    VAB_FIRST_AGES = sizeof vab_first_ages / sizeof *vab_first_ages, VAB_BEND_AGE = 394,
+    VAB_FIRST_AGES = sizeof vab_first_ages / sizeof *vab_first_ages,
+    VAB_PRE_BEND_AGE = 391, VAB_BEND_AGE = 394,
     VAB_PROBE_AGES = 2, VAB_PROBE_FIRST = 410, VAB_PROBE_STEP = 6,
     VAB_GROUP = VAB_REFERENCE * VAB_FIRST_AGES + VAB_REF_PHASES * VAB_REF_OFFSETS,
     VAB_CELLS = VAB_MODES * VAB_PROBES * VAB_PROBE_AGES * VAB_GROUP, VAB_ROWS = VISITS * VAB_CELLS,
@@ -116,10 +117,11 @@ static bool vab_spaced(unsigned arm)
     return arm == VAB_SPACER || arm == VAB_REFERENCE;
 }
 
-static bool vab_bend_cell(const struct vab_row *r)
+static bool vab_endpoint(const struct vab_row *r)
 {
-    return r->probe_age == VAB_PROBE_FIRST + VAB_PROBE_STEP && r->first_age == VAB_BEND_AGE &&
-           (r->arm == VAB_PAIR_SHARED || r->arm == VAB_PAIR_OTHER);
+    return r->probe_age == VAB_PROBE_FIRST + VAB_PROBE_STEP &&
+           ((r->first_age == VAB_PRE_BEND_AGE && r->arm >= VAB_PAIR_SHARED && r->arm <= VAB_PAIR_OTHER) ||
+            (r->first_age == VAB_BEND_AGE && (r->arm == VAB_PAIR_SHARED || r->arm == VAB_PAIR_OTHER)));
 }
 
 static bool vab_probe_clocks(const struct vab_trace *trace, uint32_t *clocks)
@@ -181,7 +183,7 @@ static unsigned vab_trial(struct vab_row *r, const struct vab_packet *p)
     if (pair && (!vab_probe_clocks(t, &r->probe_clocks) || r->probe_clocks > 256 ||
                  t->probe[2] - beam->edge_lo < r->probe_age - 1 ||
                  t->probe[2] - beam->edge_lo > r->probe_age + 128 ||
-                 ((spacer || vab_bend_cell(r)) && t->probe[2] - beam->edge_lo > r->probe_age + VAB_PROBE_SLOP)))
+                 ((spacer || vab_endpoint(r)) && t->probe[2] - beam->edge_lo > r->probe_age + VAB_PROBE_SLOP)))
         flags |= BAD_BEAM;
     if (beam->value[0] != (spacer ? 0 : p->first_word) || beam->prime_word != FRAME_GUARD ||
         (pair && t->probe_value != p->probe_word))
@@ -189,15 +191,66 @@ static unsigned vab_trial(struct vab_row *r, const struct vab_packet *p)
     return flags;
 }
 
-static void vab_grade(struct accu_result *result, const struct vab_packet *p)
+static unsigned vab_probe_phase(const struct vab_row *r, uint32_t origin)
+{
+    const uint32_t *const stamp = r->trace.probe;
+    const unsigned half = stamp[1] - stamp[0] - 1;
+    return (2 * ((stamp[2] - origin) % 3) + half) % 6;
+}
+
+static struct vaw_aperture vab_probe_opening(const struct vab_row *r)
+{
+    const uint32_t *const stamp = r->trace.probe;
+    const struct sample *const beam = &r->trace.base.base.beam;
+    const int half = stamp[1] - stamp[0] - 1;
+    return (struct vaw_aperture){
+        .lo = 2 * (int)(stamp[2] - beam->edge_hi) + half - 1,
+        .hi = 2 * (int)(stamp[2] - beam->edge_lo) + half,
+    };
+}
+
+static bool vab_immediate(const struct vab_row *r)
+{
+    return memcmp(r->trace.probe, &r->trace.base.base.stamp[3], 3 * sizeof(uint32_t)) == 0;
+}
+
+static bool vab_grade_conflict(struct accu_result *result, const struct vab_row *r,
+                               const struct vab_row *group, uint32_t origin)
+{
+    if (!vab_immediate(r))
+        return false;
+    const unsigned phase = vab_probe_phase(r, origin);
+    const struct vaw_aperture opening = vab_probe_opening(r);
+    const uint32_t ri = r->trace.base.base.ri_before[1] & ~VRD_BANK_MASK;
+    bool matched = false;
+    /* Each group shares the visit, H mode, probe port and deadline.
+       The validated RI witnesses agree on configuration within each row. */
+    for (unsigned j = 0; j < VAB_GROUP; ++j) {
+        const struct vab_row *const ref = &group[j];
+        if (ref->arm != VAB_REFERENCE || ref->first_age != r->probe_age - 4 ||
+            !vab_immediate(ref) || vab_probe_phase(ref, origin) != phase ||
+            (ref->trace.base.base.ri_before[1] & ~VRD_BANK_MASK) != ri)
+            continue;
+        const struct vaw_aperture control = vab_probe_opening(ref);
+        if (opening.lo <= control.hi && control.lo <= opening.hi) {
+            /* Both words here use the visible immediate path. The closed
+               row-history costs are checked separately. */
+            accu_timing_check(result, (int)r->probe_clocks - (int)ref->probe_clocks, 14, 16);
+            matched = true;
+        }
+    }
+    return matched;
+}
+
+static void vab_grade(struct accu_result *result, struct vab_packet *p)
 {
     for (unsigned i = 0; i < p->count; ++i) {
         const struct vab_row *const r = &p->row[i];
         const bool spacer = vab_spaced(r->arm);
-        const bool bend = vab_bend_cell(r);
+        const bool endpoint = vab_endpoint(r);
         const unsigned first_idle = spacer ? 3 :
                                     r->arm == VAB_PAIR_CONFLICT || r->arm == VAB_FIRST_CONFLICT ? 44 : 36;
-        const bool first_quiet = spacer || !r->mode || bend || r->first_age <= 384;
+        const bool first_quiet = spacer || !r->mode || endpoint || r->first_age <= 384;
         accu_timing_check(result, r->first_clocks, first_idle, first_quiet ? first_idle : INT32_MAX);
         if (!vab_pair(r->arm))
             continue;
@@ -205,15 +258,27 @@ static void vab_grade(struct accu_result *result, const struct vab_packet *p)
         /* With H closed the conflict-page prime has been displaced
            unless the first word reopens it. Grade each observed
            Count phase against its own closed-window return. */
-        const uint32_t *const stamp = r->trace.probe;
-        const unsigned phase = (2 * ((stamp[2] - p->origin) % 3) + (stamp[1] - stamp[0] - 1)) % 3;
+        const unsigned phase = vab_probe_phase(r, p->origin) % 3;
         const bool displaced = r->placement && r->arm != VAB_PAIR_CONFLICT;
         const unsigned idle = displaced ? 43 + (phase == 0) : 35 + (phase != 1);
         if (!r->mode) {
             accu_timing_check(result, r->probe_clocks, idle, idle);
-        } else if (bend || (spacer && r->probe_age == VAB_PROBE_FIRST)) {
+        } else if (spacer && r->probe_age == VAB_PROBE_FIRST) {
+            /* Bound the oldest possible completion using the measured
+               opening. The later cap is for the same-bank probe page. */
+            const int close_limit = r->placement ? 880 : 873;
+            accu_timing_check(result, r->probe_clocks, idle + 1, close_limit - vab_probe_opening(r).hi);
+        } else if (endpoint && r->arm == VAB_PAIR_CONFLICT) {
+            if (!vab_grade_conflict(result, r, &p->row[i - i % VAB_GROUP], p->origin))
+                p->flags |= VRD_MATCH;
+        } else if (endpoint) {
             const int excess = (int)r->probe_clocks - (int)idle;
-            accu_timing_check(result, excess, bend ? 4 : 1, INT32_MAX);
+            if (r->first_age == VAB_PRE_BEND_AGE) {
+                accu_timing_check(result, excess, 0, 2);
+            } else {
+                const int center = r->placement ? 7 : 8;
+                accu_timing_check(result, excess, center - 1, center + 1);
+            }
         }
     }
 }
@@ -302,8 +367,11 @@ static void vab_test(struct accu_result *result, unsigned profile)
         p->flags |= BAD_FRAME;
 done:
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (!p->flags) {
         vab_grade(result, p);
+        if (p->flags)
+            accu_exact(result, p->flags, 0);
+    }
 }
 
 #undef VAB_PACKET
