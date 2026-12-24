@@ -4615,6 +4615,48 @@ The ROMs, original packets, and signed comparisons are under
 that hash in `Accu64Validation/runs/`. The addressed handoff is
 `a53acb4e611a10e1b1d50af9cf97bf2eac4e8cc03b4e3013755f34255ad38626`.
 
+#### DPX1 first-line landmarks
+
+The current trampoline was rechecked on an unchanged main ROM.
+It reproduces the archived long-return indices at both programmed
+ages, with realized CURRENT 192 compare-relative brackets of
++56…61 or +83…88 Count, phase 4 relative to the DPC origin and
+Count half 0. The scored ROM checks return bands for indices 78–81
+and their same-order signed contrasts. The packet still exports all
+496 visits. RI BANK parity and the preceding edge bracket remain
+available for every visit.
+
+| Programmed age | V window | Zero-based long index | Return, Count | Passing minus empty at that index, Count |
+| ---: | --- | ---: | ---: | ---: |
+| 49 | Empty | 80 | 61–63 | −32…−30 |
+| 49 | Passing | 79 | 85–88 | +53…56 |
+| 76 | Empty | 79 | 61–63 | −31…−28 |
+| 76 | Passing | 78 | 85–92 | +56…63 |
+
+The table covers two independent original NTSC Expansion Pak
+direct-SummerCart64 boots and a warm replay. Each passes all timing
+and functional checks and yields 576 compare-matched pairs.
+Of these, 106, 125 and 107 have overlapping BANK apertures and the
+same sampled BANK state. The checks apply in each order and across
+both BANK states. The full warm scope takes 8.415 seconds. Default
+#2843 before and after, parameters 1, 3 and 4, and #2455, #2456 and
+#2527 all pass.
+
+The pinned ares `aclrow` and Mupen `mclrow` each deliver all 496
+visits with clean fixture guards on the same scored ROM. At age 49
+in empty V, both put the long return at index 79. Ares yields
+59–60 Count and Mupen 76, while hardware has a short 32 Count
+return there. Ares also moves the passing-V peak to index 78.
+Its signed contrast at index 79 is −28…−27 Count. Both ROM
+verdicts report timing mismatches.
+
+The selected ROM SHA-256 is
+`083714b4fa50bcca9630bbb8fe4f18ab16ffa904cc51a03c9469525aeb77c984`.
+The console receipts, native identities and signed data are under
+`Accu64Validation/runs/dpx-stable-admission-check-93895c2a7fca/`.
+Addressed SHA-256
+`93895c2a7fca1fcac9456303e93721e00cda410f206073344ad32dbf3c248d33`.
+
 ### DPH1 terminal cuts
 
 [#2843 parameter 3](../memory.md#terminal-cuts-at-the-next-vi-edge)
