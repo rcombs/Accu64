@@ -85,6 +85,52 @@ static DSV_CODE void dpx_collect(struct dpx_report *p, uint32_t *code)
         }
 }
 
+/* These launches put the long allocating return at different taps
+ * in the two V windows. The reported tap indices are zero-based.
+ * Other launches can split the wait across neighboring allocations.
+ * Count measures the CPU return (§6.3.3, VR4300 User's Manual).
+ * RI BANK remains a witness for the service timing (see §11.3.2). */
+static const struct {
+    uint8_t age, empty_long, passing_long;
+} dpx_landmark[] DSV_DATA = {{49, 80, 79}, {76, 79, 78}};
+
+static DSV_CODE void dpx_score(struct dpx_report *p)
+{
+    for (unsigned order = 0; order < 2; ++order) {
+        const struct dpx_row *const start = p->rows.trace + 2 * order * DPX_CELLS;
+        const struct dpx_row *const empty = start + order * DPX_CELLS;
+        const struct dpx_row *const passing = start + (1 - order) * DPX_CELLS;
+        for (unsigned landmark = 0; landmark < sizeof dpx_landmark / sizeof *dpx_landmark; ++landmark) {
+            const unsigned age_slot = (dpx_landmark[landmark].age - (DPX_MIDDLE_AGE - DPX_RADIUS)) / DPX_STEP;
+            for (unsigned tap = 0; tap < 4; ++tap) {
+                const unsigned cell = age_slot * DPX_PREFIXES + tap;
+                const unsigned index = order ? DPX_CELLS - 1 - cell : cell;
+                const struct dpx_row *const a = &empty[index], *const b = &passing[index];
+                const struct dws_sample *const ea = &a->train.run.store.sample, *const eb = &b->train.run.store.sample;
+                /* Each visit already grades the DPC phase, the Count half
+                   and the RI bracket. Pair only the same order and overlap
+                   of the realized compare apertures. Both BANK states
+                   use the same timing bands at these two landmarks. */
+                if (ea->open - ea->edge_hi > eb->open - eb->edge_lo ||
+                    eb->open - eb->edge_hi > ea->open - ea->edge_lo) {
+                    p->flags |= DWS_PHASE_ERROR;
+                    continue;
+                }
+                const unsigned prefix = DPX_FIRST + tap;
+                const bool empty_long = prefix == dpx_landmark[landmark].empty_long;
+                const bool passing_long = prefix == dpx_landmark[landmark].passing_long;
+                const int32_t empty_return = a->tap.close - a->tap.open;
+                const int32_t passing_return = b->tap.close - b->tap.open;
+                const int32_t delta = passing_return - empty_return;
+                accu_timing_in_range(empty_return, empty_long ? 55 : 26, empty_long ? 72 : 37);
+                accu_timing_in_range(passing_return, passing_long ? 76 : 26, passing_long ? 103 : 37);
+                accu_timing_in_range(delta, passing_long ? 44 : empty_long ? -43 : -5,
+                                            passing_long ? 77 : empty_long ? -20 : 5);
+            }
+        }
+    }
+}
+
 #include "dcache_dirty_train_hold.inc"
 
 /* Measure the first allocation, a quiet prefix and the first full line
@@ -162,8 +208,8 @@ static DSV_CODE void dpe_score(struct dpx_report *p)
 }
 
 /* One selected Count aperture per complete train. The placement and
- * post/sham midpoint are fixed. Compare matching VI ages on the host;
- * the ROM grades the timed path's preconditions and functional result. */
+ * post/sham midpoint are fixed. After collecting every raw tap, score
+ * each profile's phase-matched timing and functional checks. */
 static DSV_CODE void dpx_test(struct accu_result *result, unsigned profile)
 {
     const bool early = profile == DPE_SCOPE;
@@ -217,6 +263,8 @@ static DSV_CODE void dpx_test(struct accu_result *result, unsigned profile)
             dpe_score(p);
         else if (terminal)
             dph_score(p);
+        else
+            dpx_score(p);
     }
     p->elapsed = TICKS_READ() - start;
     accu_probe_capture(DPT_ID, p, offsetof(struct dpx_report, rows) + p->complete * p->stride);
