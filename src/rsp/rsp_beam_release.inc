@@ -26,9 +26,10 @@ _Static_assert(offsetof(struct bbr_live, close) == BBR_CLOSE && sizeof BBR_LIVE 
                sizeof(struct bbr_row) == 188 && offsetof(struct bbr_packet, row) == 72 &&
                sizeof BBR_PACKET <= ACCU_probe_packet_BYTES, "Parked ring prefix packet");
 extern const uint32_t accu_bbs_warm_end[], accu_bbs_pre_age[], accu_bbs_exit[], accu_bbr_close[], accu_bbr_end[];
+extern const uint32_t accu_bbr_register_step[];
 
 static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned pre_age,
-                        unsigned line, unsigned spacing, bool dma)
+                        unsigned line, unsigned spacing, bool dma, bool register_delay)
 {
     const unsigned exit = accu_bbs_exit - accu_bbs_worker;
     const unsigned warm = accu_bbs_warm_end - accu_bbs_worker;
@@ -39,22 +40,23 @@ static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned
     /* BEQ zero,zero to the post-loop phase reads. Its delay slot is
        the same cached record store used by the unmodified worker. */
     image[exit] = 0x10000000 | (accu_bbr_close - accu_bbs_exit - 1);
+    if (register_delay)
+        image[accu_bbs_load - accu_bbs_worker] = *accu_bbr_register_step;
     accu_install_code(bbs_worker, image, bytes);
 }
 
-static bool bbr_sample_at(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
-                          const uint32_t *ring, unsigned words, uint32_t trailing,
-                          unsigned line, uint32_t vertical)
+static bool bbr_sample_window(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
+                              const uint32_t *ring, unsigned words, uint32_t trailing,
+                              unsigned line, uint32_t vertical, uint32_t horizontal, bool register_delay)
 {
     struct bbs_row *const r = &row->sample;
-    const uint32_t horizontal = row->mode == BBV_VISIBLE ? BBS_VI_H : 0;
     if ((vi_control[9] != horizontal || vi_control[10] != vertical) &&
         !accu_vi_start_scanout(BBS_VI_CONTROL, horizontal, vertical)) {
         r->flags |= BBS_SETUP;
         return false;
     }
     memset(BBR_LIVE.close, 0, sizeof BBR_LIVE.close);
-    bbr_install(image, size, row->prefix, row->pre_age, line, r->spacing, r->arm % BBS_ARMS != BBS_IDLE);
+    bbr_install(image, size, row->prefix, row->pre_age, line, r->spacing, r->arm % BBS_ARMS != BBS_IDLE, register_delay);
     volatile const uint32_t *const load = UncachedAddr(ring);
     const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, row->prefix, line, row->pre_age);
     memcpy(row->close, BBR_LIVE.close, sizeof row->close);
@@ -72,6 +74,14 @@ static bool bbr_sample_at(struct bbr_row *row, uint32_t origin, uint32_t *image,
     if (load[-1] != bbs_ring_guard || load[words] != trailing)
         r->flags |= BBS_RING;
     return complete;
+}
+
+static bool bbr_sample_at(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
+                          const uint32_t *ring, unsigned words, uint32_t trailing,
+                          unsigned line, uint32_t vertical)
+{
+    const uint32_t horizontal = row->mode == BBV_VISIBLE ? BBS_VI_H : 0;
+    return bbr_sample_window(row, origin, image, size, ring, words, trailing, line, vertical, horizontal, false);
 }
 
 static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,

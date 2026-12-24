@@ -16,13 +16,25 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">19I")
 ROW = Struct(">47I")
+SHIFT_ROW = Struct(">48I")
 ARMS = ("parked", "live")
 PREFIXES = range(1, 25)
+HORIZONTAL_OFFSETS = (-24, -12, -6, 0, 6, 12, 24)
+REGISTER_STEPS = 8
 
 
 def schedule(profile):
     cells = list(product((1, 2), (0, 3), (2, 1), PREFIXES, (0, 1)))
     for visit in ((0, 1) if profile == 15 else (1, 0)):
+        for cell in (reversed(cells) if visit else cells):
+            yield (visit, *cell)
+
+
+def horizontal_schedule(profile):
+    cuts = [*product(range(1, 4), (0, 1)), (REGISTER_STEPS, 1)]
+    cells = [(2 if offset is None else 1, phase, 2, prefix, arm, offset)
+             for phase in (0, 3) for offset in (*HORIZONTAL_OFFSETS, None) for prefix, arm in cuts]
+    for visit in ((0, 1) if profile == 17 else (1, 0)):
         for cell in (reversed(cells) if visit else cells):
             yield (visit, *cell)
 
@@ -47,18 +59,27 @@ def decode(data):
         raise ValueError("truncated BBF1 header")
     (magic, version, stride, profile, count, expected, flags, elapsed, origin, line, load_pc,
      load, scanout, source, skip, length, control, vertical, horizontal) = HEADER.unpack_from(data)
-    if (magic, version, stride, line) != (0x42424631, 1, ROW.size, 142) or profile not in (15, 16):
+    shifted = version == 2
+    layout = SHIFT_ROW if shifted else ROW
+    if (magic, version, stride, line) != (0x42424631, 2 if shifted else 1, layout.size, 142) or (
+            profile not in ((17, 18) if shifted else (15, 16))):
         raise ValueError("unexpected BBF1 layout")
-    visits = list(schedule(profile))
+    visits = list(horizontal_schedule(profile) if shifted else schedule(profile))
     if (expected != len(visits) or count > expected or len(data) != HEADER.size + count * stride
             or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("incorrect BBF1 schedule size")
     samples = []
     fields = (*LIVE, *RESULT, "prefix", "mode", "close0", "close1", "close2", "cycles", "pre_age")
-    for index, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        row = dict(zip(fields, words[2 * len(EDGE):], strict=True))
-        if tuple(row[k] for k in ("visit", "mode", "phase", "spacing", "prefix", "arm")) != visits[index]:
+    for index, words in enumerate(layout.iter_unpack(data[HEADER.size:])):
+        row = dict(zip(fields, words[2 * len(EDGE):47], strict=True))
+        if tuple(row[k] for k in ("visit", "mode", "phase", "spacing", "prefix", "arm")) != visits[index][:6]:
             raise ValueError(f"unexpected BBF1 arm at row {index}")
+        if shifted:
+            offset = visits[index][6]
+            expected_h = 0 if offset is None else horizontal + offset * 0x10001
+            if not row["flags"] and words[-1] != expected_h:
+                raise ValueError(f"unexpected VI horizontal readback at row {index}")
+            row.update(offset=offset, horizontal=words[-1], register_delay=row["prefix"] == REGISTER_STEPS)
         row.update(index=index, mode=MODES[row["mode"] - 1], arm=ARMS[row["arm"]],
                    before=dict(zip(EDGE, words[:len(EDGE)], strict=True)),
                    after=dict(zip(EDGE, words[len(EDGE):2 * len(EDGE)], strict=True)),
@@ -86,6 +107,20 @@ def settings_match(rows):
     return all(len({r[edge]["ri"] & ~0x10000 for r in rows}) == 1 for edge in ("before", "after"))
 
 
+def contrast(vp, vl, cp, cl):
+    rows = (vp, vl, cp, cl)
+    opening = overlap([r["opening"] for r in rows])
+    offer = overlap([r["offer_age"] for r in (vl, cl)])
+    start = overlap([r["before"]["published_bytes"] for r in (vl, cl)])
+    parked_excess = vp["cycles"] - cp["cycles"]
+    live_excess = vl["cycles"] - cl["cycles"]
+    return dict(matched=settings_match(rows) and all(lo <= hi for lo, hi in (opening, offer, start)),
+                opening=opening, offer_age=offer, start_bytes=start, rows=[r["index"] for r in rows],
+                parked_excess=parked_excess, live_excess=live_excess, interaction=live_excess - parked_excess,
+                visible_cut=vl["after"]["published_bytes"], closed_cut=cl["after"]["published_bytes"],
+                visible_cut_age=vl["after"]["age"], closed_cut_age=cl["after"]["age"])
+
+
 def contrasts(samples):
     groups = defaultdict(dict)
     for row in samples:
@@ -95,19 +130,22 @@ def contrasts(samples):
     for (visit, phase, gap, prefix), cells in sorted(groups.items()):
         if len(cells) != 4:
             continue
-        vp, vl, cp, cl = (cells[cell] for cell in product(MODES, ARMS))
-        rows = (vp, vl, cp, cl)
-        opening = overlap([r["opening"] for r in rows])
-        offer = overlap([r["offer_age"] for r in (vl, cl)])
-        start = overlap([r["before"]["published_bytes"] for r in (vl, cl)])
-        parked_excess = vp["cycles"] - cp["cycles"]
-        live_excess = vl["cycles"] - cl["cycles"]
         yield dict(visit=visit, phase=phase, gap=gap, prefix=prefix,
-                   matched=settings_match(rows) and all(lo <= hi for lo, hi in (opening, offer, start)),
-                   opening=opening, offer_age=offer, start_bytes=start, rows=[r["index"] for r in rows],
-                   parked_excess=parked_excess, live_excess=live_excess, interaction=live_excess - parked_excess,
-                   visible_cut=vl["after"]["published_bytes"], closed_cut=cl["after"]["published_bytes"],
-                   visible_cut_age=vl["after"]["age"], closed_cut_age=cl["after"]["age"])
+                   **contrast(*(cells[cell] for cell in product(MODES, ARMS))))
+
+
+def horizontal_contrasts(samples):
+    groups = defaultdict(dict)
+    for row in samples:
+        if not row["flags"] and "opening" in row and not row["register_delay"]:
+            key = row["visit"], row["phase"], row["prefix"]
+            groups[key][row["offset"], row["arm"]] = row
+    for (visit, phase, prefix), cells in sorted(groups.items()):
+        for offset in HORIZONTAL_OFFSETS:
+            keys = [(window, arm) for window in (offset, None) for arm in ARMS]
+            if all(key in cells for key in keys):
+                yield dict(visit=visit, phase=phase, gap=2, prefix=prefix, offset=offset,
+                           **contrast(*(cells[key] for key in keys)))
 
 
 def cursor_lags(samples, pairs):
@@ -147,17 +185,23 @@ def main():
         p = decode(args.packet.read_bytes())
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
-    p["contrasts"] = list(contrasts(p["samples"]))
-    p["cursor_lags"] = list(cursor_lags(p["samples"], p["contrasts"]))
+    shifted = p["version"] == 2
+    if shifted:
+        p["contrasts"] = list(horizontal_contrasts(p["samples"]))
+    else:
+        p["contrasts"] = list(contrasts(p["samples"]))
+        p["cursor_lags"] = list(cursor_lags(p["samples"], p["contrasts"]))
     if args.json:
         print(json.dumps(p, indent=2))
     else:
         print(f"BBF1 #{p['profile']:x}: {p['count']}/{p['expected']} rows, flags {p['flags']:#x}, LW {p['load_pc']:#x}")
-        print("visit phase gap prefix match parked live interaction visible-bytes closed-bytes")
+        keys = ("visit", "phase", "gap", "prefix", *(("offset",) if shifted else ()), "matched",
+                "parked_excess", "live_excess", "interaction", "visible_cut", "closed_cut")
+        print(" ".join(keys))
         for pair in p["contrasts"]:
-            print(*(pair[k] for k in ("visit", "phase", "gap", "prefix", "matched", "parked_excess", "live_excess",
-                                      "interaction", "visible_cut", "closed_cut")))
-        print(f"{len(p['cursor_lags'])} visible cuts lag behind an earlier H-closed cursor bracket")
+            print(*(pair[k] for k in keys))
+        if not shifted:
+            print(f"{len(p['cursor_lags'])} visible cuts lag behind an earlier H-closed cursor bracket")
     if args.check and (p["flags"] or p["count"] != p["expected"] or
                        any(r["flags"] for r in p["samples"]) or not passing_result(p["mailbox"])):
         return 1

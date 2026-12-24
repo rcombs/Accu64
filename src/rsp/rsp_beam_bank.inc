@@ -71,7 +71,7 @@ static const uint32_t bbs_program[] = {0x34080000u | BEAM_RSP_VALUE, 0xac080000}
 static const uint32_t bbs_last_first = 0x24080000u | BEAM_RSP_VALUE;
 static const uint32_t bbs_sentinel = 0x3eb49f81;
 static const uint32_t bbs_ring_guard = 0x391a80d7;
-enum { BBS_VI_CONTROL = 0x13016, BBS_VI_H = 0x006c02ec, BBS_VI_V = 0x002501ff,
+enum { BBS_VI_CONTROL = 0x13016, BBS_VI_H = 0x006c02ec, BBS_VI_V = 0x002501ff, BBS_VI_HSYNC = 0xc15,
        BBS_VI_WIDTH = 320, BBS_VI_X = 0x200, BBS_VI_Y = 0x400 };
 static const struct bbs_transfer bbs_transfer[BBS_TRANSFERS] = {
     [BBS_CLIPPED] = {BEAM_FULL_SOURCE, PROGRESS_SKIP},
@@ -105,7 +105,7 @@ static bool bbs_prepare_stopped(struct accu_result *result, uint8_t *full, uint3
 {
     /* #854–857's VI geometry. The worker selects the target line. */
     const uint32_t mode[BEAM_VI_REGS] = {
-        BBS_VI_CONTROL, BEAM_FULL_SCANOUT, BBS_VI_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        BBS_VI_CONTROL, BEAM_FULL_SCANOUT, BBS_VI_WIDTH, 1023, 0, 0x03e52239, 0x20d, BBS_VI_HSYNC, 0x0c150c15,
         BBS_VI_H, BBS_VI_V, 0x000e0204, BBS_VI_X, BBS_VI_Y,
     };
     if (!claim_rsp(result, &restore.state))
@@ -575,7 +575,7 @@ enum { BBR_CADENCE_FORWARD = 11, BBR_CADENCE_REVERSE = 12 };
 static void bbr_cadence_profile(struct accu_result *result, unsigned profile);
 enum { BVP_FORWARD = 13, BVP_REVERSE = 14 };
 static void bvp_profile(struct accu_result *result, unsigned profile);
-enum { BBF_FORWARD = 15, BBF_REVERSE = 16 };
+enum { BBF_FORWARD = 15, BBF_REVERSE = 16, BBF_SHIFT_FORWARD = 17, BBF_SHIFT_REVERSE = 18 };
 static void bbf_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
@@ -585,7 +585,7 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
-    if (profile == BBF_FORWARD || profile == BBF_REVERSE) {
+    if (profile >= BBF_FORWARD && profile <= BBF_SHIFT_REVERSE) {
         bbf_profile(result, profile);
         return;
     }
@@ -710,7 +710,7 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {BBR_REUSE_FORWARD, BBR_REUSE_REVERSE, 1, "Parked CPU shared-row cuts"},
     {BBR_CADENCE_FORWARD, BBR_CADENCE_REVERSE, 1, "VI CPU read cadence"},
     {BVP_FORWARD, BVP_REVERSE, 1, "H-closed preload page"},
-    {BBF_FORWARD, BBF_REVERSE, 1, "First VI fetch with live SP DMA"},
+    {BBF_FORWARD, BBF_SHIFT_REVERSE, 1, "First VI fetch with live SP DMA"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};

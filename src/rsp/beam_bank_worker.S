@@ -8,7 +8,7 @@
     .globl accu_bbs_worker, accu_bbs_len, accu_bbs_back, accu_bbs_loop, accu_bbs_load, accu_bbs_end
     .globl accu_bbs_limit, accu_bbs_prefix_limit
     .globl accu_bbs_previous_line, accu_bbs_edge_line
-    .globl accu_bbs_warm_end, accu_bbs_pre_age, accu_bbs_exit, accu_bbr_close, accu_bbr_end
+    .globl accu_bbs_warm_end, accu_bbs_pre_age, accu_bbs_exit, accu_bbr_close, accu_bbr_end, accu_bbr_register_step
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -198,3 +198,7 @@ accu_bbr_close:
      sw     $s4,BBS_OPEN($a0)
     .balign 32
 accu_bbr_end:
+    /* Replacement for the tested LW in the warmed register-only delay.
+       Keep the instruction and loop addresses used by the load arms. */
+accu_bbr_register_step:
+    or      $t1,$zero,$zero

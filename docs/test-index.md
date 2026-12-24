@@ -1869,7 +1869,7 @@ ID | Test | Run | Registration
 2866 | pi.outbound-source-admission (CPU clocks) | [`pra_default`](../src/pi/pi_read_admission.inc#L314) | [`pi.c`](../src/pi/pi.c#L557)
 2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L559)
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
-2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L242) | [`rsp.c`](../src/rsp/rsp.c#L6130)
+2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L252) | [`rsp.c`](../src/rsp/rsp.c#L6130)
 
 ## 3900–3999
 
