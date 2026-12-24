@@ -283,3 +283,4 @@ finish:
 #include "icache_demand_locality.inc"
 #include "icache_closed_line.inc"
 #include "icache_far_sweep.inc"
+#include "icache_vi_compare.inc"

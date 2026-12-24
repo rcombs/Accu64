@@ -1,4 +1,5 @@
 #include "vi_ri_cutoff_layout.h"
+#include "vi_compare_edge.inc"
 
     .set push
     .set noreorder
@@ -150,29 +151,7 @@ accu_vi_ri_cutoff_read:
      move   $sp,$t0
 
 .Ledge:
-    lui     $t1,0x18
-    mfc0    $t4,$9
-    lw      $t2,16($s4)
-    mfc0    $t5,$9
-    addu    $t1,$t1,$t5
-    addiu   $a3,$a1,-2
-6:  mfc0    $t6,$9
-    lw      $t3,16($s4)
-    mfc0    $t7,$9
-    xor     $t8,$t2,$a3
-    xor     $t9,$t3,$a1
-    or      $t8,$t8,$t9
-    andi    $t8,$t8,0x3fe
-    beqz    $t8,7f
-     subu   $t9,$t7,$t1
-    move    $t2,$t3
-    move    $t4,$t6
-    bltz    $t9,6b
-     move   $t5,$t7
-    jr      $ra
-     move   $v0,$zero
-7:  jr      $ra
-     ori    $v0,$zero,1
+    accu_vi_compare_edge $a1
     .balign 32
 accu_vi_ri_cutoff_end:
 

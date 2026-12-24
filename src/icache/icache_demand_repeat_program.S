@@ -1,4 +1,5 @@
 #include "icache_demand_repeat_layout.h"
+#include "icache_pair_body.inc"
 
 /* The source-attribution arms deliberately write the original trace. */
 #if defined(IDR_SINGLE_PROFILE) && !defined(IDR_SOURCE_PROFILE)
@@ -227,20 +228,7 @@ idr_runner:
     .org idr_runner + 0x100
 #endif
     .balign IDR_LINE
-idr_open:
-    mfc0  $t0,$9
-    nop
-    nop
-idr_pair:
-    jalr  $a0
-     nop
-    jalr  $a1
-     nop
-    addiu $t6,$t6,-1
-    bnez  $t6,idr_pair
-     nop
-idr_close:
-    mfc0  $t2,$9
+    accu_icache_pair idr_open,idr_pair,idr_close
     nop
     nop
 #ifdef IDR_CLOSED_PROFILE

@@ -2,6 +2,7 @@
 #include "cpu/count_phase.h"
 #include "icache_bank_gate.inc"
 #include "icache_demand_locality_layout.h"
+#include "icache_vi_compare_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"
@@ -232,6 +233,7 @@ void accu_icache_demand_repeat(struct accu_result *);
 void accu_icache_demand_locality(struct accu_result *);
 void accu_icache_closed_line(struct accu_result *);
 void accu_icache_line_sweep(struct accu_result *, unsigned);
+void accu_icache_vi_compare(struct accu_result *, unsigned);
 
 static void __attribute__((section(".text.accu64.after_scopes.final.98.icache_demand_repeat")))
 dispatch(struct accu_result *result)
@@ -264,7 +266,9 @@ static void __attribute__((section(".text.accu64.after_scopes.final.103.icache_f
 icl_dispatch(struct accu_result *result)
 {
     const unsigned argument = accu_test_selected_argument;
-    if (argument)
+    if (argument == IVC_FORWARD_ARGUMENT || argument == IVC_REVERSE_ARGUMENT)
+        accu_icache_vi_compare(result, argument);
+    else if (argument)
         accu_icache_line_sweep(result, argument);
     else
         accu_icache_closed_line(result);
@@ -280,6 +284,7 @@ static const char icl_single_reverse[] ICL_SCOPE_DATA = "Far refill isolation, r
 static const char icl_checkpoint[] ICL_SCOPE_DATA = "Pair-eight checkpoints";
 static const char icl_compare[] ICL_SCOPE_DATA = "Far refill at VI compare";
 static const char icl_rdram_controls[] ICL_SCOPE_DATA = "Far refill RDRAM controls";
+static const char icl_cause[] ICL_SCOPE_DATA = "Far refill vs. VI Cause";
 static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {1, 1, 1, icl_forward},
     {2, 2, 1, icl_reverse},
@@ -290,6 +295,7 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {7, 7, 1, icl_checkpoint},
     {8, 8, 1, icl_compare},
     {9, 14, 1, icl_rdram_controls},
+    {IVC_FORWARD_ARGUMENT, IVC_REVERSE_ARGUMENT, 1, icl_cause},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {
