@@ -3654,11 +3654,11 @@ Independent Cause samples at 4,630 through 4,641 distinguish extra read
 clocks from displacement of the PI interrupt. The shared worker and
 payload, terminal cursor and ACK checks carry over from PDC1.
 
-Default retains the 44 PDS1 visits and appends 72 PDC1 visits at
+Default retains the 44 PDS1 visits and the 72 PDC1 register visits at
 2,328, 2,333, 2,336 and 2,339. Each destination has a parked read
 and two independent Cause visits bracketing the expected transition.
-The PDS1 version 4 packet carries the compact PDC1 packet after its
-original rows.
+The PDS1 version 4 packet carries the compact register and RAM cuts
+after its original rows.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pdc1.z64 2683 a
@@ -3667,6 +3667,42 @@ python3 -B tools/check_pi_single_drain.py --check --json default-mailbox.bin
 ```
 
 [Original-console qualification](qualification/memory.md#pdc1-register-destinations-during-pi-drain).
+
+##### PDC1 reciprocal PI and RAM access
+
+Parameters `C` and `D` visit NOP, KSEG1, clean KSEG0 miss and hot
+KSEG0 hit in forward and reverse order. The three loads use the
+same word at physical `0x640400`, on a different RDRAM chip from
+the PI destination at `0x480000`. The warm-up reads the word before
+the rising RI BANK gate. A cache invalidate then selects the cold
+treatments. Indexed data-cache tags taken before the gate and after
+terminal observation check the specified residency. The existing
+same-page PI prime, quiet VI, WR_LEN phase, read PC and Cause PC
+are retained. [N64 RDRAM organization](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Intro_to_the_N64.pdf#page=35) ·
+[VR4300 User's Manual §4.6.6](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[§12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+Each opening from +2320 through +2342 CPU clocks uses a parked
+read and separately launched last-clear and first-set Cause cuts.
+Count stamps verify the CPU opening, response and actual Cause
+deadline, and the ROM checks the matched RI age, read word, payload
+and guards, terminal cursors and ACK. Both RAM bus accesses first
+delay PI at +2322, with a +2-clock Cause shift and unchanged read
+time. Across +2322 through +2338 the identical Cause shifts range
+from +2 to +17 clocks. At +2339 Cause returns to the NOP deadline
+and the dependent reads first take longer, by 27 clocks in each
+bus-access arm. The hot hit has no effect on PI and takes four clocks
+whether PI is parked or active.
+
+Default adds 96 RAM samples at eight representative openings. The
+nested PDC1 version 3 packet keeps the existing 72 register samples
+and stores the RAM tags and cuts separately from their register
+controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdc-ram.z64 2683 0c
+python3 -B tools/check_pi_command_cut.py --check --json mailbox.bin
+```
 
 #### PRW1 idle cartridge ROM data loads
 
