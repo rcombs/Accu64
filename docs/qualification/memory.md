@@ -5367,6 +5367,49 @@ The scoped ROMs, raw packets, controls and rebuild record are under
 that hash in `Accu64Validation/runs/`. The addressed handoff SHA-256 is
 `a8362d9e7843a5ff739670d1da7d85a2af53fe3d9ff6c9710b3dd66c428787fd`.
 
+## PDC1 independent PI completion cuts
+
+#2683 parameters 7 and 8 passed all 1,008 visits per order on
+independent NTSC direct SummerCart64 boots. Parameter 9 passed all
+672 visits with refresh paused in both orders. The sample opened at
+each requested CPU clock from 4,630 through 4,641. NOP and MI_VERSION
+gave a last-clear and first-set Cause pair of 4,632 and 4,633 at every
+opening. [Fixture and decoder](../memory.md#pdc1-independent-pi-completion-cuts)
+
+PI_STATUS and VI_CURRENT gave the same signed CPU and Cause timing
+at every opening. Read cost is relative to parked reads at the same
+bus phase. Cause timing is relative to the NOP pair, in CPU clocks
+from the WR_LEN opening.
+
+| Read opening (CPU clocks) | Extra read cost | Cause shift | Effect |
+| --- | ---: | ---: | --- |
+| 2,328–2,329, 2,343–2,348 | 0 | 0 | Neither |
+| 2,330 | 0 | +2 | Completion only |
+| 2,331–2,332 | 0 | +3 | Completion only |
+| 2,333 | 0 | +5 | Completion only |
+| 2,334–2,335, 2,340–2,341 | +3 | 0 | Read only |
+| 2,336 | +3 | +2 | Both |
+| 2,337–2,338 | +3 | +3 | Both |
+| 2,339 | +5 | 0 | Read only |
+| 2,342 | +2 | 0 | Read only |
+
+The Cause shift reflects the guest-visible completion interrupt at
+the fixed sample deadline. The selected refresh-paused openings
+reproduced every corresponding stock result. The WR_LEN and read PCs
+were `0x801ea17c` and `0x801ea424`, and the independent Cause sample
+PC was `0x801ea670`. The guest checked phase zero, the matched RI
+aperture, the independent Cause state at every cut, and all data and
+terminal cursors. Ordinary-refresh cold launch ages were 575–592
+Count across their RI brackets. The paused controls opened at
+4,158–4,232 Count and resumed refresh after the held worker returned.
+
+The warm replay passed the reciprocal and paused scopes and the
+existing PDS1 Default, PDS1 parameter 1 and PDS2 parameter 4 controls.
+The tested base ROM SHA-256 was
+`ec8b24906b609895bd20bef5cb73563c272d9818cc55fdb6176279bdc12bc112`.
+Raw captures, calibration scouts, exact ROMs and checksums are under
+`Accu64Validation/runs/pi-reciprocal-command-cut-ec8b24906b60/`.
+
 ## PRW1 idle cartridge ROM data loads
 
 The two direct NTSC SummerCart64 Expansion Pak boots pass all 72
