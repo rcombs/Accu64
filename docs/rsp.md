@@ -2708,6 +2708,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbs2.z64 2840 5
 python3 -B tools/check_rsp_beam_scanout.py mailbox.bin --check
 ```
 
+#### Parked-SP CPU prefixes across the first visible fetches
+
+BBR1 (#2840 parameters 7 and 8) keeps the BBS2 halfline-142 aperture,
+320-pixel scanout at physical `0x627e40`, gap 1 and the uncached LW
+at `0x801ea27c`. The SP stays halted, with no DMA. Each visit starts
+the same loop and stops after its own prefix of 1–36 loads. The two
+CPU rings remain at `0x626e40` and `0x726e40`. Both rings run with
+settled horizontal fetch open and closed in Count phases 0 and 3.
+Parameter 8 starts with the reverse visits.
+
+The worker acquires the 140→142 VI edge before its Count-phase
+opening gate. The first LW follows the last opening stamp by seven
+CPU clocks in the warmed loop. A secondary set changes only the
+programmed pre-loop wait by −16, +16, +32 or +48 Count and replays
+the first three loads at each shift. It preserves the ring body and
+reports the realized opening with the preceding RI and SP snapshot.
+
+The last iteration's Count tap stays in place. After the loop
+exits, a separate Count triplet recovers the closing half. The
+closed control verifies the stable four-Count, eight-clock distance
+from the last in-loop tap to that triplet across both opening halves.
+The packet retains the original tap and the later triplet.
+[VR4300 load interlock and Count, §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks matched beam apertures, refresh settings, parked SP
+cursors, data guards, exact closed timings and selected visible
+prefixes and signed bank contrasts. Boundary rows with moving
+fetch edges remain observations. #2869 runs the original 1- and
+24-load quartets by default on NTSC with Expansion Pak. The
+prefixes preserve the first untouched load and the bank split
+after several fetch opportunities.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr1.z64 2840 7
+python3 -B tools/check_rsp_beam_release.py mailbox.bin --check
+```
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
