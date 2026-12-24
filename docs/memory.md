@@ -3632,6 +3632,30 @@ index shifted, both backing words retain their initial values through
 the pre-flush sample. The clean arms keep both initial words.
 [Console qualification](qualification/memory.md#repeated-dependent-d-cache-conflicts)
 
+### Quiet prefixes of the two-line ring
+
+Parameter 1 of #1010 and #1013 measures one through four iterations of
+the same clean or dirty pointer ring. Each arm opens at all six CPU/RCP
+phases after a rising RI BANK edge, with the first pointer's RDRAM row
+primed. The fixture stops VI after an empty field. The closing stamp
+follows the loop's final SYNC and stays within 1,000 Count of the edge
+bracket, inside the quiet portion of the NTSC line. The runner keeps
+the loop and its observations resident and writes the result after
+the closing bracket. Each prefix scores exact CPU clocks.
+
+The shifted and conflicting rings take the same time on the first
+traversal. Both must fill the two primary lines once. The shifted
+arm then adds ten clocks per clean traversal or eleven per dirty
+traversal. The conflicting arm adds 93 clocks per clean traversal.
+With stores, the first recurrence adds 123 clocks and subsequent
+recurrences add 126. The dirty costs include the final drain and show
+when the conflict becomes visible in the interval. The Default
+4,096-iteration aggregate still covers refresh crossings.
+
+```sh
+# Send RUN 1013 00000001 and RAW 1013.
+python3 -B tools/check_cache_reuse_prefix.py raw.bin
+```
 
 ### Dirty victims with two intervening walker loads
 

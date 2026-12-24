@@ -709,13 +709,13 @@ provides the sham. The fallthrough line at `0x1a0420` stays hot and
 contains the return. The runner reads raw TagLo for all three indices
 before entering and immediately after the closing timestamp.
 
-The last deliberate data read is an uncached LW at `0x1a0500` or
-`0x1a0d00`, at the same offset in two 2 KiB pages within one 1 MiB
-region. Its value and Count bracket are retained. The warmed runner
-anchors the prime about 545 Count after a rising RI bank observation
-and confirms the bank stayed the same through the measurement. It
-records both Count halves around the cached helper alongside VI
-and RI observations. The enabled NTSC fixture keeps H_START zero
+The warmed runner first reads `0x1a0500` through its uncached alias to
+choose the open row. The timed uncached LW then reads `0x1a0500` or
+`0x1a0d00`, at the same offset in two 2 KiB pages within one 1 MiB region.
+The runner anchors the timed prime about 545 Count after a rising RI
+bank observation and confirms the bank stayed the same through the
+measurement. It records the primer's value and resolves both endpoints
+to a CPU clock. The enabled NTSC fixture keeps H_START zero
 with the normal vertical window. After an empty field the stopped
 control repeats the offset-12 and offset-28 arms. No DMA is active.
 
@@ -724,19 +724,25 @@ uncached ERET at physical `0x1a0c9c`, in the other prime's page.
 Both aliases return to the same hot continuation before calling the
 helper. CPU interrupts stay masked and the runner restores EPC.
 ERET has no delay slot, so the uncached path executes one opcode.
-The mirror's independent Count bracket includes the redirect and
-CPU response. The helper's separate bracket measures sequential
-restart after the redirect.
+The mirror's bracket measures the redirect and CPU response. The cached
+mirror takes five clocks. The uncached mirror takes 45 clocks after the
+same-page prime, which leaves the bridge page closed, or 37–38 clocks
+after the other-page prime, with the score selected by the redirect
+phase. The register-only path from the prime return stamp to the
+redirect opening takes 13 clocks. The helper has a separate bracket for
+the sequential restart after the redirect.
 
 The manual defines indexed invalidation and nonfilling tag reads,
 and describes a full sequential refill before instruction restart.
 The number of already fetched successors at CACHE retirement is
 the measured behavior here. The ROM grades timing and the resulting
-tag state. Default runs both reciprocal visits at two prime phases.
-Parameter 1 uses the idle DPC read as a phase reference. After the
-prime and any ERET, a resident Count gate places the helper opening
-at each of the six phases. The ROM scores the exact restart time
-at the observed phase. The decoder keeps signed timing
+tag state. Both profiles use the idle DPC phase reference and gate
+the prime and helper openings. Default covers the three CPU/RCP
+residues in both orders with complementary Count halves. Parameter 1
+samples all six phases in each order. The primer takes 35 or 36 clocks
+on the open page and 43 or 44 clocks when it switches pages. The ROM
+scores an exact primer, redirect and restart cost for each applicable
+phase. The decoder keeps signed timing
 differences at matching CPU opening phase and overlapping RI age.
 [VR4300 User's Manual §11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282) ·
 [CACHE](https://hack64.net/docs/VR43XX.pdf#page=404) ·
@@ -3874,8 +3880,10 @@ instructions in scratch RDRAM. Two adjacent uncached word stores
 or two NOPs precede five hot instructions, counting the jump and
 its delay slot. The first target enters at byte 24. Byte 28 is a
 cached SW to a fixed stack word. The next line jumps to the final
-destination with MFC0 Count in its delay slot. A second Count
-observation at the final destination completes the phase triplet.
+destination with MFC0 Count in its delay slot. The original matrix
+also takes a Count sample in the first instruction at byte 24, before
+the cached SW. The marker increment from that slot moves to the final
+destination. Three Count reads there recover the closing half.
 
 The first pair occupies physical `0x1a0400` and `0x1a0420`.
 The incoming stack word at `0x1a2980` is on another page in the
@@ -3896,16 +3904,22 @@ incoming stack line.
 The fixture resets VI, passes an empty field at H_SYNC 2047
 and stops scanout. Refresh remains enabled. The timed window
 starts well after a witnessed rising BANK edge and closes
-before the next flip in the measured cadence. Default covers two
-Count phases in reciprocal order. Argument 1 covers all six phases
-and adds a second BANK-relative age. Argument 2 starts the full
-matrix in the opposite order.
-The opening and destination triplets recover CPU clocks. The
-redirect-slot stamp retains its own Count uncertainty. The
-decoder gives separate signed interactions for the posted
-pair and cold entry and for the dirty victim and cold destination.
-The ROM scores each whole-path span, the slot-to-destination
-Count difference, and three BANK-matched signed interactions.
+before the next flip in the measured cadence. The original matrix in
+Default covers all three CPU/RCP residues in each order, with
+complementary Count halves. Argument 1 covers all six phases in each
+order and adds a second BANK-relative age. Argument 2 starts the
+full matrix in the opposite order.
+
+The ROM scores the exact whole-path span and the three BANK-matched
+interactions by phase. It projects the predicted CPU-clock timing of
+the first instruction and redirect slot onto each visit's measured
+Count half. The two halves together distinguish adjacent CPU clocks
+at those checkpoints. A resident entry takes eight clocks. The two
+posted stores add 22–24 clocks by the first cold instruction, before
+the cached SW or follower can contribute. A cold follower adds 43
+clocks at the first-instruction stamp. The redirect stamp is two
+clocks before the final stamp, including when the final instruction
+line is cold. This locates when the delay is visible to Count sampling.
 [VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282) ·
 [§12.6.3](https://hack64.net/docs/VR43XX.pdf#page=309)
@@ -5443,14 +5457,13 @@ service time open. Expect nine cycles for the complete resident interval
 and a second line fill only on the late cold-follower paths.
 [VR4300 User's Manual §§4.6.3, 11.3.3 and Table 11-2](https://hack64.net/docs/VR43XX.pdf#page=282)
 
-Default and `RUN 2452` use six prime phases for the target-page
-prime in the empty V window. Prime return timing there can differ
-between warm and conflicting follower preparation. The other cells
-use three phases. `RUN 2452 00000001` also gates the actual demand
-opening after the uncached prime. This gives six verified fetch
-phases in every cell without changing cache state or issuing another
-memory request. The ROM scores the exact enclosing time, including
-the shift in the follower's phase after a first miss.
+Both profiles gate the actual demand opening after the uncached prime.
+Default covers the three CPU/RCP residues in each reciprocal order
+with complementary Count halves. `RUN 2452 00000001` covers all six
+phases in each order. The gate leaves cache state and the last memory
+request intact. Each arm scores the exact enclosing time. The
+four-way contrast also scores how the first fill changes the
+follower's request phase and opens the follower's page.
 Use `RAW 2452` or the cold mailbox:
 
 ```sh
