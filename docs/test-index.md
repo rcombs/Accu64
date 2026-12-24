@@ -1853,6 +1853,7 @@ ID | Test | Run | Registration
 2850 | cpu.icache-sequential-stall-position (CPU clocks) | [`sequential_issue_stall`](../src/icache/sequential_issue_stall.c#L158) | [`sequential_issue_stall.c`](../src/icache/sequential_issue_stall.c#L233)
 2851 | cpu.posted-word-after-bank-refresh (CPU clocks) | [`posted_bank_closure`](../src/icache/posted_bank_closure.c#L287) | [`posted_bank_closure.c`](../src/icache/posted_bank_closure.c#L357)
 2852 | cpu.precursor-before-first-posted-fetch (CPU clocks) | [`first_fetch_test`](../src/icache/posted_refill_history.c#L872) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L894)
+2853 | pi.delay-slot-launch-cold-target (CPU clocks) | [`pi_delay_launch`](../src/pi/pi_delay_launch.c#L292) | [`pi_delay_launch.c`](../src/pi/pi_delay_launch.c#L351)
 
 ## 3900–3999
 

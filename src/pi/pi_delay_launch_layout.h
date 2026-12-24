@@ -1,0 +1,35 @@
+#ifndef ACCU64_PI_DELAY_LAUNCH_LAYOUT_H
+#define ACCU64_PI_DELAY_LAUNCH_LAYOUT_H
+
+#define PDL_CODE 0x801a6000
+#define PDL_CODE_BYTES 0x800
+#define PDL_DUMMY (PDL_CODE + PDL_CODE_BYTES)
+#define PDL_LIVE 0x801b1c00
+#define PDL_DEST 0x00408800
+#define PDL_CART 0x10000000
+#define PDL_BYTES 128
+#define PDL_AGE 384
+#define PDL_WAIT 2000
+#define PDL_FILL 0x7234b971
+#define PDL_MARKER 0x19d7
+
+#define PDL_STAMPS 0
+#define PDL_CLEAR 24
+#define PDL_TERMINAL 32
+#define PDL_EDGE 40
+#define PDL_GATE 48
+#define PDL_RI 52
+#define PDL_TAGS 60
+#define PDL_CAUSE_START 68
+#define PDL_CAUSE_END 72
+#define PDL_MI 76
+#define PDL_PI 80
+#define PDL_MI_AFTER 84
+#define PDL_PI_AFTER 88
+#define PDL_CAUSE_AFTER 92
+#define PDL_PRIMES 96
+#define PDL_SEEN_CLEAR 104
+#define PDL_DONE 108
+#define PDL_CURSOR 112
+
+#endif
