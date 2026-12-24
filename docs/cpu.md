@@ -4084,6 +4084,42 @@ python3 -B tools/check_posted_refill_history.py raw.bin --check
 
 [Successor qualification](qualification/cpu.md#pph1-after-the-posted-word)
 
+#### First fetch after the precursor and posted word
+
+**#2852** keeps PPH1's four precursor stores and two posting slots
+and redirects to `0x801a0418`. Only the line containing the first
+destination instruction can refill. The follower always stays
+resident. The first destination instruction samples Count, followed
+three and six CPU clocks later by two more samples. The redirect
+delay slot also samples Count. The worker returns before the
+original stack allocation and verifies that the dirty stack victim
+remained resident. [VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The precursor stores hit a resident line or replace a dirty line.
+A warm block provides 0, 12 or 128 slots after the precursor.
+Each lead crosses a resident or cold destination with zero or one
+post and a same-row or clean conflicting sink primer. The immediate
+lead also exercises two posts across the original doubleword
+boundary. A guarded DPC origin sets the six opening phases and a
+separate rising RI BANK bracket bounds refresh age. Comparisons use
+the phase realized at launch after the precursor and overlapping
+BANK-relative apertures.
+
+Both paths score every visit and its matched dirty-minus-hot
+contrast. Default starts in reverse order and profile 1 starts
+forward. On the original console, each resident fetch takes
+seven CPU clocks. At immediate lead the cold dirty-minus-hot
+difference is 6–8 clocks without a post and 13–14 with one or
+two posts. At 12 slots it is zero without a post and 1–2 with
+one post. It is zero across the drained controls. The individual
+expectations use the phase measured at launch.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch.z64 2852 1
+python3 -B tools/check_posted_refill_history.py raw.bin --check
+```
+
 #### Posted stores before a warm-instruction allocation
 
 #2519 arguments 3 and 4 use an all-hot instruction path. A fixed
