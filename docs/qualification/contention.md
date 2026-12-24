@@ -3491,6 +3491,49 @@ unselected ROM SHA-256
 `df4b859dad4bc856e0e7f7238f160693bb6440d6d0ec618e0d0f10fbefc200cf`
 in `Accu64Validation/runs/`.
 
+### PRA1 dependent guard-load admission
+
+#2513 parameters d and e passed 1,024 visits each on independent
+original NTSC Expansion Pak boots. Both BANK polarities run in both
+orders on each boot. The guarded DPC origin fixes the launch phase
+at zero, with the offer opening 1,664–1,668 Count after the closing
+BANK stamp. The guard opens at the exact scheduled CPU clock from
+that stamp's Count tick. WR_LEN and the dependent LW use the original
+PRD1 addresses, `0x801ea158` and `0x801ea184`. Cause.IP2 is already set
+at the short-transfer guard opening. The untouched guard words keep
+their poison, and the DMA cursor, payload, and ACK checks pass.
+
+The table gives cold return durations in CPU clocks, measured from
+the pre-LW stamp through the stamp after the dependent use. Both
+parked arms use the same individual addresses as their DMA partners.
+
+| Target in CPU clocks | 128 B, +132 | Parked, +132 | 136 B, +140 | Parked, +140 |
+| ---: | ---: | ---: | ---: | ---: |
+| 5,856 | 35–36 | 43–44 | 35–36 | 43–44 |
+| 5,968 | 59–73 | 67–83 | 72–91 | 68–83 |
+| 6,080 | 35–36 | 43–44 | 35–36 | 43–44 |
+
+The two additional BANK samples narrow some projections by up to
+four Count. The remaining per-visit intervals span 29–35 Count. A
+common-period fit places the last fast and first stalled samples
+around five to six Count before its BANK midpoint, with an
+admissible intercept width of about 15.3 Count. In the fitted range
+from two Count before to three Count after that midpoint, the
+136-byte guards return about 116–121 CPU clocks after the midpoint,
+the parked guards about 113–115, and the completed short-transfer
+guards about 105–110. Cause.IP2 was still clear at the long-transfer
+opening in those samples. The precise service onset remains
+unresolved within the BANK brackets. The ROM grades only the early
+and late fast bands and the settled stalled target.
+
+Compact #2865 passed all 24 visits in 47.197 ms on its first
+dispatch and 32.953 ms warm. The warm parameter e sweep and the
+retained PRD1, PTM1, PTB1, and PIB1 controls passed. Exact ROMs,
+packets, and the fitted comparison are in the TAS-Mini archive
+`Accu64Validation/runs/pi-refresh-guard-admission-f2be0eb68a68`.
+
+[Fixture and decoder](../memory.md#pra1-dependent-guard-load-admission-across-refresh)
+
 ### PTM1 isolated PI completion samples
 
 Two independent original NTSC Expansion Pak cold boots passed all
