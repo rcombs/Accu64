@@ -3560,6 +3560,36 @@ Qualification wire SHA-256 `d25153246054017c638bb37c8c3f433bd133787d38a626b9b977
 The v23 RAM export SHA-256 was `346746aa92c897c75266e42cdc4a727748a0b5732bafc8d03daefa6cb9c8f5a1`.
 Calibration ROM SHA-256 `42e215a4e30351e9fe534405906a2168d322485cc42c2226366b2de76ff69c9f`.
 
+### Quiet two-line prefixes
+
+#1010 and #1013 argument 1 each passed 96 visits per boot across two
+independent direct NTSC Expansion Pak boots. Each visit checked its
+own opening phase, refresh aperture, pointer results, and exact timing.
+Both Count halves gave the same cost for each CPU/RCP residue.
+
+| Test and placement | First traversal, residues 0 / 1 / 2 | Added clocks through traversal 2 | Added clocks per traversal through 3–4 |
+| --- | --- | ---: | ---: |
+| #1010 shifted | 90 / 89 / 90 | 10 | 10 |
+| #1010 conflicting | 90 / 89 / 90 | 93 | 93 |
+| #1013 shifted | 96 / 95 / 94 | 11 | 11 |
+| #1013 conflicting | 96 / 95 / 94 | 123 | 126 |
+
+The clean arms first diverge when the loop revisits the two primary
+lines. The dirty arms also first diverge there. In the first traversal
+of the conflicting dirty arm, the later pre-flush sample already sees
+A's store in backing memory. These prefix deltas include the exit and
+SYNC, so the three-clock difference within the dirty recurrence does
+not identify an individual instruction or external transaction.
+
+The long Default #1010–1017 rows passed their existing limits, as
+did #1018 with its CPU traversal catalog enabled. With
+refresh continuing, the 4,096-iteration conflict-minus-shifted costs
+were 343,998–344,018 clocks for #1010 and 476,822–476,840 clocks for
+#1013. Extrapolating the quiet recurrences gives 339,885 and 470,922
+clocks, respectively. The short and long measurements therefore need
+their own timing models. The ROM and raw packets are archived alongside the
+[refill and restart checks](cpu.md#exact-compact-refill-restart-and-posted-pair-checkpoints).
+
 ## Strided cached stores at a fixed VI aperture
 
 Two independent 5.030-second-off SummerCart64 direct NTSC boots with the

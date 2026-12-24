@@ -6769,6 +6769,45 @@ rows with 258 expected skips. The four tests returned
 `TIMING_MATCH` in both batches and all verdicts matched the
 qualified `8750418b` baseline.
 
+### Exact compact refill, restart and posted-pair checkpoints
+
+Two independent NTSC Expansion Pak direct boots of ROM
+`a859544d67ea6563d46f785c5e0cd3a1e91f00ca442bdc4f85b7446ae6cd29b0`
+passed the Default #2452, #2473 and #2519 grades in different dispatch
+orders. The expanded DSC1 and IRP1 matrices passed on both boots. PDF1
+arguments 1 and 2 passed in the forward and reciprocal runs,
+respectively. #2452 argument 4 and #2519 arguments 3, 7 and 8 also
+passed. These were scoped runs.
+
+| Matrix | Visits per boot | Result |
+| --- | ---: | --- |
+| #2452 Default | 432 | The nine-clock resident interval and one- and two-fill totals agree with the phase-composed model. |
+| #2473 Default | 288 | The controlled same-page LW takes 35–36 clocks and a page switch takes 43–44. The cached ERET redirect takes five clocks. The uncached redirect takes 45 clocks on a page switch and 37–38 clocks on a hit. The helper matches its exact restart model. |
+| #2519 Default | 828 | The original matrix covers all six phases across the two visits. Every phase-conditioned whole interval, first-instruction and redirect checkpoint, and signed interaction passed. |
+
+USB dispatch to test end took 139–144 ms for #2452, 175–181 ms for
+#2473, and 186–189 ms for #2519.
+
+The first IRP1 sweep showed two bands for the other-page LW at the
+same CPU/RCP residue, 35–36 and 43–44 clocks. An explicit uncached
+access to the same pre-prime row after the last VI read removed
+that split. The longer band then occurred on every page switch
+and the shorter band on every access to the open page.
+
+For PDF1, a separate ROM restored the original byte-24 instruction
+and the original final marker increment while keeping the same
+physical CPU/RCP phases. All 576 visits per argument overlapped the
+candidate's corresponding BANK age brackets and reproduced the
+redirect and close. The complementary Count halves identified one
+CPU clock at each of the two interior taps in all 72 phase and
+state combinations. The posted stores add 23, 24 and 22 clocks by
+the first cold instruction for residues 0, 1 and 2, respectively.
+This observation puts the delay before the cached store and leaves
+the internal bus grant sequence unresolved.
+
+Source, ROMs, receipts, raw packets and the comparison are in
+`Accu64Validation/runs/phase-precise-refill-a859544d67ea/`.
+
 ## HWJ1 Hit Writeback D before a cold jump
 
 [HWJ1 (#2533)](../memory.md#hit-writeback-d-before-a-cold-jump)
