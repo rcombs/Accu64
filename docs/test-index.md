@@ -1781,7 +1781,7 @@ ID | Test | Run | Registration
 2680 | cpu.mi-after-writeback (Count) | [`mwb_run`](../src/dcache/hit_writeback_mi.inc#L305) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L366)
 2681 | mi.mode-mask-internal-drain (CPU clocks) | [`run`](../src/contention/mi_mode_mask_drain.c#L438) | [`mi_mode_mask_drain.c`](../src/contention/mi_mode_mask_drain.c#L506)
 2682 | mi.read-across-sp-store [ppm] | [`mis_test`](../src/rsp/rsp_mi_posted_store.inc#L387) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L348)
-2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L317) | [`pi_staging.c`](../src/pi/pi_staging.c#L574)
+2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L325) | [`pi_staging.c`](../src/pi/pi_staging.c#L574)
 2684 | cpu.icache-branch-likely (CPU clocks) | [`bla_test`](../src/icache/icache_branch_annul.inc#L218) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L323)
 2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)

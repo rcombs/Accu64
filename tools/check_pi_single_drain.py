@@ -15,9 +15,10 @@ except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">35I")
-ROWS = {1: Struct(">46I"), 2: Struct(">48I"), 3: Struct(">48I")}
+ROWS = {1: Struct(">46I"), 2: Struct(">48I"), 3: Struct(">48I"), 4: Struct(">48I")}
 PORTS = ("dry", "PI_STATUS", "PI_DOM1_LAT", "VI_CURRENT", "MI_VERSION", "first RAM word", "Cause")
-ADDRESSES = (0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004, 0xa0480000, 0)
+COMMAND_PORTS = PORTS + ("SP_STATUS", "DPC_CLOCK")
+ADDRESSES = (0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004, 0xa0480000, 0, 0xa4040010, 0xa4100010)
 GEOMETRIES = ((256, 0x12), (256, 0x13), (128, 0x12), (64, 0x12), (32, 0x12))
 IRQ_ONLY_PAD = 96
 SENTINEL = 0x2d7e2d7e
@@ -27,9 +28,10 @@ def delta(end, start):
     return (end - start + 0x80000000) % 0x100000000 - 0x80000000
 
 
-def decode_row(w, pds2=False):
+def decode_row(w, pds2=False, command_ports=False):
+    ports = COMMAND_PORTS if command_ports else PORTS
     case, count, age, port, flags = w[:5]
-    if (port >= len(PORTS) or w[43] not in (0, 1) or
+    if (port >= len(ports) or w[43] not in (0, 1) or
             (pds2 and (case >= len(GEOMETRIES) or (count, w[46]) != GEOMETRIES[case])) or
             (not pds2 and (count != 256 or port == 6))):
         raise ValueError("Unexpected PDS1 observer")
@@ -40,7 +42,7 @@ def decode_row(w, pds2=False):
     opening_half = 1 - delta(opening, before)
     close_half = delta(after, returned)
     launch_half = delta(w[14], w[13]) - 1
-    fields = dict(port=PORTS[port], active=bool(w[43]), pad=w[42], flags=flags, prime_addr=w[6],
+    fields = dict(port=ports[port], active=bool(w[43]), pad=w[42], flags=flags, prime_addr=w[6],
                 launch=(launch_open, launch_close), launch_phase=(2 * (launch_open % 3) + launch_half) % 6,
                 launch_stamps=w[13:17], age=age, ri=(w[9], w[38]), edge=w[24:26],
                 launch_age=(delta(launch_open, w[25]), delta(launch_close, w[24])),
@@ -77,18 +79,32 @@ def decode(raw):
     magic, version, stride, complete, expected, flags, elapsed, profile = h[:8]
     layout = ROWS.get(version)
     pds2 = magic == 0x50445332
-    if ((magic, version) not in ((0x50445331, 1), (0x50445331, 2), (0x50445332, 3)) or
+    if ((magic, version) not in ((0x50445331, 1), (0x50445331, 2), (0x50445332, 3), (0x50445331, 4)) or
             stride != layout.size or profile not in (range(4, 7) if pds2 else range(4))):
         raise ValueError("Unsupported PI drain layout")
-    if complete > expected or len(raw) != HEADER.size + complete * layout.size:
+    size = HEADER.size + complete * layout.size
+    if complete > expected or len(raw) < size or (version != 4 and len(raw) != size):
         raise ValueError("Invalid PDS1 payload length")
+    if version == 4 and (profile or complete != expected):
+        raise ValueError("Unexpected PDC1 compact extension")
     if mailbox and mailbox["parameter"] != profile:
         raise ValueError("PDS1 mailbox profile mismatch")
-    return dict(mailbox=mailbox, version=version, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
+    packet = dict(mailbox=mailbox, version=version, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
                 profile=profile, source=h[9], dest=h[10], prime=h[11], code=h[13], offer_pc=h[14],
                 cause_pc=h[15], domain=h[18:22], video=h[27:30], read_pc=h[31],
                 reference={256: h[32]}, expected_first_word=h[33], mi_version=h[34],
-                rows=[decode_row(w, pds2) for w in layout.iter_unpack(raw[HEADER.size:])])
+                rows=[decode_row(w, pds2) for w in layout.iter_unpack(raw[HEADER.size:size])])
+    if version == 4:
+        try:
+            from .check_pi_command_cut import decode as decode_command, cuts_by_opening
+        except ImportError:
+            from check_pi_command_cut import decode as decode_command, cuts_by_opening
+        command = decode_command(raw[size:])
+        if command["profile"] != 0:
+            raise ValueError("Expected PDC1 compact profile")
+        command["summaries"] = list(cuts_by_opening(command))
+        packet["command_cuts"] = command
+    return packet
 
 
 def launch_matches(a, b):
@@ -202,6 +218,8 @@ def main():
             if p["version"] == 3:
                 check_payload_lengths(p, rom)
         clean &= p["complete"] == p["expected"] and not p["flags"] and bool(p["complete"])
+        if command := p.get("command_cuts"):
+            clean &= command["complete"] == command["expected"] and not command["flags"]
         if p["mailbox"]:
             kind, value, lower, upper = p["mailbox"]["result"]
             clean &= kind in (1, 8) and lower <= value <= upper

@@ -4,7 +4,7 @@ enum {
     PDS_FIRST = 2304, PDS_DENSE = 96, PDS_SCOUT_COUNT = 35,
 };
 enum { PDS_DRY, PDS_STATUS, PDS_LAT, PDS_VI, PDS_MI, PDS_PORTS, PDS_RAM = PDS_PORTS, PDS_CAUSE,
-       PDS_ARMS = 2 * PDS_PORTS + 1 };
+       PDS_ARMS = 2 * PDS_PORTS + 1, PDS_SP = PDS_CAUSE + 1, PDS_DPC };
 enum { PDS2_FORWARD = 4, PDS2_REVERSE, PDS2_SURVEY, PDS2_MAGIC = 0x50445332,
        PDS2_QUIET_PAD = 96, PDS_IRQ_AGE = 2048 };
 static const uint16_t pds_anchors[] = {2144, 2224, 2272, 2288, 2448};
@@ -14,7 +14,7 @@ static const uint16_t pds_pub_pads[] = {2272, 2296, 2312, 2328};
 static const uint16_t pds_pub_ages[] = {1174, 1180, 1186, 1192, 1198};
 static const uint8_t pds_pub_ports[] = {PDS_DRY, PDS_STATUS, PDS_LAT, PDS_MI};
 static const uint32_t pds_ports[] = {0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004,
-                                    PBP_DEST | 0xa0000000, 0};
+                                    PBP_DEST | 0xa0000000, 0, 0xa4040010, 0xa4100010};
 enum {
     PDS_PUBLICATION_ROWS = LEN(pds_pub_pads) * LEN(pds_pub_ages) * LEN(pds_pub_ports),
     PDS_ROWS = (PDS_DENSE + LEN(pds_anchors)) * PDS_ARMS + PDS_PUBLICATION_ROWS,
@@ -139,6 +139,12 @@ static unsigned pds_finish(struct pds_row *row, unsigned phase, uint32_t hash, u
             r->flags |= BAD_DATA;
     } else if (r->observer == PDS_CAUSE) {
         if (!row->active && (c->tapped & IP2))
+            r->flags |= BAD_DATA;
+    } else if (r->observer == PDS_SP || r->observer == PDS_DPC) {
+        /* DPC_CLOCK advances even with the command cursor parked.
+           Check its 24-bit value and the same parked device state. */
+        const bool valid = r->observer == PDS_SP ? c->tapped == *sp : !(c->tapped & 0xff000000u);
+        if (!valid || (*sp & 0xdu) != 1 || (*dp & 0x742))
             r->flags |= BAD_DATA;
     } else if (r->observer == PDS_STATUS && row->active && r->bytes < PDS_BYTES) {
         if (c->tapped & ~(PI_DMA_BUSY | PI_IRQ))
@@ -303,16 +309,18 @@ static void pds_grade(struct pds_packet *p, unsigned origin)
     }
 }
 
+static void pds_capture(struct accu_result *result);
+
+#include "pi_drain_reply_length.inc"
+#include "pi_reciprocal_command_cut.inc"
+
 static void pds_capture(struct accu_result *result)
 {
     (void)result;
     struct pds_packet *const p = &PDS_PACKET;
     p->header.elapsed = TICKS_READ() - p->header.elapsed;
-    accu_probe_capture(PDS_ID, p, offsetof(struct pds_packet, rows) + p->header.complete * sizeof(struct pds_row));
+    accu_probe_capture(PDS_ID, p, pds_capture_bytes(p));
 }
-
-#include "pi_drain_reply_length.inc"
-#include "pi_reciprocal_command_cut.inc"
 
 static void pds_test(struct accu_result *result)
 {
@@ -365,6 +373,8 @@ static void pds_test(struct accu_result *result)
         p->header.flags |= BAD_PHASE;
         goto done;
     }
+    if (!profile)
+        pdc_prepare_compact(p, origin);
     p->header.complete = 0;
     /* Select the even Count phase that lands in bus phase zero. */
     const unsigned launch_phase = 2 * origin;
@@ -390,8 +400,11 @@ static void pds_test(struct accu_result *result)
             break;
     }
     pbd_final_checks(&p->header);
-    if (!p->header.flags)
+    if (!p->header.flags) {
         pds_grade(p, origin);
+        if (!profile && !p->header.flags)
+            p->header.flags |= pdc_run_compact(result, p);
+    }
 done:
     if (p->header.complete != expected)
         p->header.flags |= BAD_SETUP;
@@ -405,6 +418,7 @@ static const struct accu_parameter_range pds_ranges[] = {
     {PDS2_SURVEY, PDS2_SURVEY, 1, "Wide drain length and pulse aperture survey"},
     {PDC_FORWARD, PDC_REVERSE, 1, "Independent Cause cuts, forward or reciprocal"},
     {PDC_PAUSED, PDC_PAUSED, 1, "Independent Cause cuts, refresh paused"},
+    {PDC_PORT_FORWARD, PDC_PORT_REVERSE, 1, "PI register destinations, forward or reciprocal"},
 };
 static const struct accu_parameters pds_parameters = {.ranges = pds_ranges, .range_count = LEN(pds_ranges)};
 const struct accu_test_meta accu_meta_2683 = {.parameters = &pds_parameters};
