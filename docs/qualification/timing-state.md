@@ -1857,6 +1857,60 @@ request SHA-256
 and are archived at
 `Accu64Validation/runs/79cae90bf5ed996ce297cbfb04cfe6cbac023f285b41ad2c86698eca14498d1e/`.
 
+## VIH1 posted VI stores with hot data loads
+
+Two original NTSC SummerCart64 cold boots and a replay on the warm
+unselected ROM pass all 480 visits each in #2469/5. Each run visits
+all six DPC-relative CPU phases in reciprocal order. Every run has
+384 decoder quartets with intersecting RI apertures. All 480
+corresponding visits across the three runs have a common RI age
+interval and identical predecessor, successor and read spans. The
+RI-relative opening brackets range from 563 to 582 Count after the
+observed rise.
+
+The table gives CPU clocks from opening to the first successor
+stamp, and from the successor triplet to ordered VI_CONTROL return.
+The boundary stays at `0x801a62a0`. The first successor stamp is
+at `0x801a62a8`, after the optional slot-zero store and fixed ALU.
+
+| Store and predecessor schedule | Warm successor | Cold successor | Warm read | Cold read |
+| --- | ---: | ---: | ---: | ---: |
+| No writes, either ALU or independent loads | 18 | 61–62 | 25–26 | 25–26 |
+| Lone −2 write and −1 hit | 18 | 61–62 | 25–26 | 25–26 |
+| Two prior writes, independent loads | 18 | 64–65 | 29–30 | 25–26 |
+| Two prior writes plus slot zero, independent loads | 18 | 64–65 | 39–40 | 31–32 |
+| Two prior writes plus slot zero, dependent loads | 21 | 66–67 | 37–38 | 30–31 |
+
+Independent LW and ALU arms agree phase by phase. With all three
+stores consuming their preceding loads, the warm successor takes
+three additional clocks. The corresponding extra cold refill cost
+changes by −2 to 0 clocks. A lone prior write and hit match the
+isolated hit control through ordered read. The grade retains these
+effects separately and scores the absolute intervals at each phase.
+
+The scout's VI readbacks agreed and its D-cache tags recorded `0x1b0c0`
+before and after every visit. The first checker applied the
+instruction-cache state bits to that D tag. The qualified fixture
+checks the clean D-cache encoding and all data, VI, and interrupt
+witnesses. Warm holdouts include #2469 Default and parameters 1–3, and
+#2528 before and after VIH1. Host checks ran 391 tests with four
+optional skips.
+
+The pinned `aovrlp` and `movrlp` interpreters complete every visit
+with matching openings and intact functional guards. In the final
+three-store independent arm the cold successor runs 12 clocks late
+in ares and 8–9 late in Mupen64Plus. In the dependent arm ares
+accounts for the three clocks in the warm schedule. Mupen64Plus
+reports the same warm successor span for both input treatments.
+Their cold ordered reads return earlier than the console, partly
+canceling the successor residual in end-to-end timing.
+
+`Accu64Validation/runs/vi-stores-hot-load-interleave-45cafcf13694/`
+retains the ROMs, raw packets, matched contrasts, warm holdouts,
+interpreter pins and addressed request SHA-256
+`45cafcf13694c34d11475ab1169cb7f16fab0cec339f93068f690593348b5472`.
+[Fixture and decoder](../cpu.md#vih1-posted-vi-stores-with-hot-data-loads)
+
 ## VIF1 VI posting and a demand I-cache refill
 
 Two direct NTSC SummerCart64 calibration boots and two subsequent
