@@ -5756,6 +5756,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dpt-crossing.z64 2843 2
 python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 ```
 
+#### Terminal cuts at the next VI edge
+
+Select #2843 parameter 3 for the aligned short-age train. DPH1 uses
+the DPX1 CURRENT 192 interrupt bracket and DPC-relative phase 4,
+with a programmed launch age of 42 Count to clear the phase selector.
+The midpoint still issues three uncached stores or three NOPs.
+Immediately after allocation 160 a register-only pad shifts the
+remaining train by 0, 6, 12, 18, or 24 Count. The cut completes
+allocation 162–172 and branches to the terminal drain before the
+next allocating store. Each posted/sham pair uses the same installed
+PCs, pad and cut. Both V windows run with H closed and refresh enabled.
+
+Count reads bracket the pad and the last allocating SW. The post-cut
+CURRENT bracket and the preceding RI BANK aperture are outside the
+timed train. The ROM checks the dirty tags and payload of the completed
+prefix, the untouched backing and sink guards, and the realized timing.
+It checks where the long allocating return lands at +6 and +24 Count
+in empty V, and at zero and +24 in passing V. The other settings and
+additional prefix timings record the crossover and subsequent issue
+spacing. At zero in empty V, a sham cut at 164 can return quickly
+even when the opening VI brackets agree.
+The VR4300 can resume execution while dirty data is waiting in its
+write buffer, so the Count brackets date the CPU-visible delay.
+[VR4300 User’s Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+[Original-console qualification](qualification/memory.md#dph1-terminal-cuts)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpt-hold.z64 2843 3
+python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
+```
+
 ### Short posted tail and hit spacing
 
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
