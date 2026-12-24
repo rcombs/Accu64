@@ -3150,6 +3150,38 @@ python3 tools/check_pi_terminal_sample.py --check mailbox.bin
 
 [Console qualification](qualification/contention.md#ptm1-isolated-pi-completion-samples)
 
+##### PTB1 PI completion after a destination-row prime
+
+**#2864** keeps PTM1's page-crossing 128-byte source, physical
+destination `0x1a6200`, PI domain and quiet NTSC setup. It gates the
+same WR_LEN PC at the same DPC-relative phase using a 1,664-Count
+RI BANK lead. Both BANK polarities are retained. A separately selected
+visit makes one late uncached LW from guard word `0x1a62dc` in the
+destination's 2 KiB row or from `0x1a72dc`. The addresses share their
+low 12 bits and are 4 KiB apart, as in PBD1's row comparison. The
+sham uses a register operation at the same PC.
+
+The sampler patches the prime outside PTM1's launch and observation
+bodies. It keeps the prime's Count stamps and word in registers through
+the selected PI_STATUS, raw MI_INTR or Cause.IP2 observation. The intervening
+work is the register-only Count gate and the PI offer. The sampler
+establishes the quiet DPC reference and RI anchor before the prime. The
+ROM checks the prime's word and bracket, the launch residue, the terminal
+payload and guards, both cursors and ACK.
+
+Each visit grades the sampled clear or set state at its actual opening.
+The last clear and first positive for all three primes must share an RI
+and launch cohort. Default checks the two sides of both observed edges
+for each port and BANK polarity. Parameters 1 and 2 survey the dense
+one-CPU-clock aperture with opposite starting orders.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 ptb1.z64 2864 1
+python3 tools/check_pi_terminal_bank_prime.py --check mailbox.bin
+```
+
+[Console qualification](qualification/contention.md#ptb1-pi-terminal-destination-prime)
+
 #### PBD1 PI setup, full-buffer service and final drain
 
 **#2453** starts every isolated transfer at the same 512-byte-aligned

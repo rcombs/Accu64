@@ -3520,6 +3520,46 @@ retains the exact ROMs, raw packets, qualification and rebuild records.
 
 [Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
 
+### PTB1 PI terminal destination prime
+
+[#2864](../memory.md#ptb1-pi-completion-after-a-destination-row-prime)
+holds the 128-byte cartridge page crossing, WR_LEN residue and 1,664-Count
+RI BANK lead from PTM1. The two primes read `0x1a62dc` and `0x1a72dc`
+immediately before the phase gate, with the original destination at
+`0x1a6200`. A register sham occupies the same prime instruction slot.
+Two direct SummerCart64 cold boots completed 972 visits each with zero
+flags. Both BANK polarities and both visit directions were checked
+independently on each boot.
+
+| Observer | Sham clear → set | Destination row clear → set | Other row clear → set | Other minus destination first set |
+| --- | ---: | ---: | ---: | ---: |
+| PI_STATUS | 2491 → 2492 | 2483 → 2484 | 2491 → 2492 | +8 |
+| Raw MI_INTR | 2498 → 2499 | 2491 → 2492 | 2498 → 2499 | +7 |
+| Cause.IP2 | 2510 → 2511 | 2503 → 2504 | 2510 → 2511 | +7 |
+
+The offsets are CPU clocks from the pre-WR_LEN stamp to the
+pre-observation stamp. The corresponding instructions each follow
+their stamp by one CPU clock. First-positive returns for the
+destination-row arm were 2510, 2507 and 2508 CPU clocks for PI_STATUS,
+MI_INTR and Cause.IP2. Both controls returned at 2517, 2514 and 2515.
+The observed 7–8-clock advance is
+consistent with the size of a five-RCP-clock row turn reaching the
+terminal samples at this launch residue. The observations leave the
+internal grant, data publication and interrupt-sampling instants
+unresolved.
+
+The two RAM reads target the same low 12 address bits within base
+RDRAM. Both prime words come from checked guard locations. The
+sampler records their return apertures and checks the complete
+received payload, neighboring guards and ACK after each visit.
+
+Compact Default ran 72 visits in 63.828 ms on first dispatch and
+51.095 ms after the PI controls, measured from test begin to test end.
+PTM1 #2862 and #2513 parameter 7, PRD1 Default and parameter 5,
+PIB1 #1599 and PDC1 #2683 parameter 7 passed on the same boot.
+The exact ROMs, raw packets, phase-matched edge table and receipts are
+under `Accu64Validation/runs/pi-terminal-bank-prime-4207d816c118/`.
+
 ### RGC1 reciprocal SP DMA and DPC END spacing
 
 [RGC1](../contention.md#reciprocal-sp-dma-and-dpc-end-spacing)
