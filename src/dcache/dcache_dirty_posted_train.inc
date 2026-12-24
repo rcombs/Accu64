@@ -17,11 +17,14 @@ struct dpx_observation {
 
 struct dpx_live {
     struct dsv_prefix_live train;
-    uint32_t open, close;
+    uint32_t open, close, terminal_bytes, pad_open, pad_close;
 };
 _Static_assert(offsetof(struct dpx_live, train.gap_entry) == DPX_AFTER_POST &&
                offsetof(struct dpx_live, open) == DPX_TAP_OPEN &&
                offsetof(struct dpx_live, close) == DPX_TAP_CLOSE &&
+               offsetof(struct dpx_live, terminal_bytes) == DPH_BYTES &&
+               offsetof(struct dpx_live, pad_open) == DPH_PAD_OPEN &&
+               offsetof(struct dpx_live, pad_close) == DPH_PAD_CLOSE &&
                sizeof(struct dpx_live) <= ACCU_cache_triples_live_BYTES &&
                DPX_IMAGE_BYTES * 2 <= ACCU_cache_probe_arena_BYTES,
                "The aligned crossing uses the DPT1 live slot and code arena");
@@ -44,26 +47,59 @@ _Static_assert(!(DPT_TARGET & 0x7ff) && !(DPT_VICTIM & 0x7ff) &&
 
 extern const uint32_t dpt_image[], dpt_loop[], dpt_post_slots[], dpt_wait_slot[], dpt_successor[], dpt_wait_branch[];
 extern const uint32_t dpx_image[], dpx_loop[], dpx_image_post[], dpx_taps[], dpx_tap_words[];
+extern const uint32_t dpt_hold_image[], dpt_hold_loop[], dpt_hold_image_post[], dpt_hold_taps[];
+extern const uint32_t dpt_hold_shift[], dpt_hold_pad_end[], dpt_hold_terminal[];
 
-static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_observation *cut)
+struct dph_cut {
+    uint32_t shift, post_words[3], shift_word, open_word, close_word, stop_word;
+    uint32_t pad_open, pad_close;
+};
+
+static uint32_t dph_branch(const uint32_t *from, const uint32_t *to)
+{
+    return 0x10000000u | ((uint32_t)(to - (from + 1)) & 0xffffu);
+}
+
+static unsigned dpx_tap_offset(unsigned slot)
+{
+    return DPX_PAIR_WORDS * (slot / 2) + DPX_SECOND_TAP * (slot % 2);
+}
+
+static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_observation *cut,
+                                 struct dph_cut *hold)
 {
     const unsigned size = cut ? DPX_IMAGE_BYTES : DWS_IMAGE_BYTES;
-    const uint32_t *const program = cut ? dpx_image : dpt_image;
-    const uint32_t *const post = cut ? dpx_image_post : dpt_post_slots;
+    const uint32_t *const program = hold ? dpt_hold_image : cut ? dpx_image : dpt_image;
+    const uint32_t *const post = hold ? dpt_hold_image_post : cut ? dpx_image_post : dpt_post_slots;
     uint32_t *const image = code + size / sizeof *code;
     memcpy(image, program, size);
     if (arm & DPT_POST)
         memcpy(image + (post - program), dsv_burst_words, 3 * sizeof *code);
     if (arm & DPT_DWELL)
         image[dpt_wait_slot - dpt_image] = dpt_wait_branch[0];
-    if (cut) {
+    if (hold) {
+        const unsigned slot = cut->prefix - DPH_LATE_START - 1;
+        const uint32_t *const tap = dpt_hold_taps + dpx_tap_offset(slot);
+        const uint32_t *const stop = dpt_hold_taps + dpx_tap_offset(slot + 1);
+        /* Both arms execute the same instructions outside the three
+           midpoint slots. The last line is complete before the cut. */
+        image[dpt_hold_shift - program] = dph_branch(dpt_hold_shift, dpt_hold_pad_end - hold->shift * DPH_SHIFT_CLOCKS);
+        image[tap - program] = dpx_tap_words[0];
+        image[tap - program + 2] = dpx_tap_words[1];
+        image[stop - program] = dph_branch(stop, dpt_hold_terminal);
+        image[stop - program + 1] = 0;
+        hold->shift_word = image[dpt_hold_shift - program];
+        hold->open_word = image[tap - program];
+        hold->close_word = image[tap - program + 2];
+        hold->stop_word = image[stop - program];
+        memcpy(hold->post_words, image + (post - program), sizeof hold->post_words);
+    } else if (cut) {
         const unsigned first = cut->prefix >= DPT_SPLIT ? DPX_LATE_START : DPX_EARLY_START;
         const unsigned slot = cut->prefix - first;
         /* Each unrolled pair contains 14 instructions. The two
            fixed placeholders around each allocating SW are slots
            0 and 2, or 6 and 8. */
-        uint32_t *const aperture = image + (dpx_taps - program) +
-                                   DPX_PAIR_WORDS * (slot / 2) + DPX_SECOND_TAP * (slot % 2);
+        uint32_t *const aperture = image + (dpx_taps - program) + dpx_tap_offset(slot);
         aperture[0] = dpx_tap_words[0];
         aperture[2] = dpx_tap_words[1];
     }
@@ -74,7 +110,8 @@ static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_
  * one D-cache alias away. Capture VI and RI before the measured train,
  * and publish its split and successor stamps after the terminal drain. */
 static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t scan,
-                                 uint32_t vertical, uint32_t clock_origin, struct dpx_observation *cut)
+                                 uint32_t vertical, uint32_t clock_origin, struct dpx_observation *cut,
+                                 struct dph_cut *hold)
 {
     const unsigned shift = r->placement ? DPT_SHIFT * 16 : 0;
     uint32_t *const target = (void *)(uintptr_t)(0x80000000u | (DPT_TARGET + shift));
@@ -84,21 +121,24 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     volatile struct dsv_prefix_live *const live = &timed->train;
     struct dws_row *const s = &r->run.store;
     const unsigned words = DPT_LINES * 4;
-    dpt_install(code, r->arm, cut);
+    const unsigned written = hold ? cut->prefix * 4 : words;
+    dpt_install(code, r->arm, cut, hold);
     dws_seed(target, words, 0);
     dws_seed(victim, words, 1);
     dsv_seed_sink(sink);
     live->stream.sample.lines = DPT_LINES;
     live->stream.sample.age = cut ? cut->age : dws_ages[s->phase];
     live->stream.sample.anchor = DWS_ANCHOR_LINE;
-    live->stream.sample.witness = (uintptr_t)UncachedAddr(victim + words - 1);
+    live->stream.sample.witness = (uintptr_t)UncachedAddr(victim + written - 1);
     live->stream.tail.prefix = DPT_SPLIT;
     if (cut) {
         const bool later = cut->prefix >= DPT_SPLIT;
         live->stream.tail.prefix = later ? DPT_SPLIT : DPX_EARLY_START;
-        live->gap_entry = (uintptr_t)(target + 4 * (later ? DPX_LATE_START : DPT_LINES));
+        live->gap_entry = (uintptr_t)(target + 4 * (hold ? DPH_LATE_START : later ? DPX_LATE_START : DPT_LINES));
         timed->open = 0;
         timed->close = 0;
+        if (hold)
+            timed->terminal_bytes = written * sizeof *target;
     }
     live->stream.tail.sink = (uintptr_t)UncachedAddr(sink);
     live->stream.tail.phase = 0;
@@ -127,6 +167,10 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     if (cut) {
         cut->open = timed->open;
         cut->close = timed->close;
+    }
+    if (hold) {
+        hold->pad_open = timed->pad_open;
+        hold->pad_close = timed->pad_close;
     }
     sample_devices(&after);
     s->ri_after = *wvs_ri;
@@ -173,7 +217,17 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     }
     if (c->pre_errors || c->post_errors)
         s->flags |= DWS_TAG_ERROR;
-    dws_check_payload(s, target, victim, words, words);
+    dws_check_payload(s, target, victim, written, written);
+    if (hold) {
+        const volatile uint32_t *const target_ram = UncachedAddr(target);
+        const volatile uint32_t *const victim_ram = UncachedAddr(victim);
+        s->data_errors += dws_words(target_ram, written + GUARDS, words + GUARDS, written, 0, true);
+        s->eviction_errors += dws_words(victim_ram, written + GUARDS, words + GUARDS, written, 1, false);
+        if (s->data_errors)
+            s->flags |= BAD_DATA;
+        if (s->eviction_errors)
+            s->flags |= DWS_EVICTION_ERROR;
+    }
 
     const volatile uint32_t *const ram = UncachedAddr(sink);
     for (int i = -4; i < 8; ++i) {
@@ -219,7 +273,7 @@ static DSV_CODE void dpt_collect(struct dpt_packet *p, uint32_t *code, uint32_t 
                     .order = order, .placement = cell / (ages * arms), .arm = cell % arms,
                     .run.store = {.visible = passing, .dense = 1, .phase = cell / arms % ages},
                 };
-                dpt_measure(r, code, p->origin, vertical, clock_origin, NULL);
+                dpt_measure(r, code, p->origin, vertical, clock_origin, NULL, NULL);
                 p->flags |= r->run.store.flags;
                 if (r->run.store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
                     return;
@@ -278,8 +332,8 @@ static DSV_CODE void dpt_test(struct accu_result *result)
         accu_skip(result, get_tv_type() != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_EXPANSION);
         return;
     }
-    if (accu_test_argument() == DPX_SCOPE) {
-        dpx_test(result);
+    if (accu_test_argument() == DPX_SCOPE || accu_test_argument() == DPH_SCOPE) {
+        dpx_test(result, accu_test_argument() == DPH_SCOPE);
         return;
     }
     const uint32_t start = TICKS_READ();
@@ -324,8 +378,9 @@ static DSV_CODE void dpt_test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range dpt_ranges[] = {
-    {1, 1, 1, "Reciprocal posted-train and dwell crossover"},
-    {DPX_SCOPE, DPX_SCOPE, 1, "Sweep the VI line crossing by allocating store"},
+    {1, 1, 1, "Full train"},
+    {DPX_SCOPE, DPX_SCOPE, 1, "Line crossing"},
+    {DPH_SCOPE, DPH_SCOPE, 1, "Terminal cuts"},
 };
 static const struct accu_parameters dpt_parameters = {
     .ranges = dpt_ranges, .range_count = sizeof dpt_ranges / sizeof *dpt_ranges,

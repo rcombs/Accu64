@@ -377,7 +377,13 @@ dpt_successor:
     .if \crossing
     sw      $ra,DPX_TAP_OPEN($s2)
     sw      $s4,DPX_TAP_CLOSE($s2)
+    .if \crossing == 2
+    lw      $s4,DPH_BYTES($s2)
+    sw      $s0,DPH_PAD_OPEN($s2)
+    sw      $s3,DPH_PAD_CLOSE($s2)
+    .else
     addiu   $s4,$zero,16*DPX_LINES
+    .endif
     .endif
     move    $s3,$v1
     addiu   $v1,$t4,2
@@ -537,6 +543,8 @@ dsv_next_slots:
     .if \sweep
     move    $a0,$s0
     move    $s4,$s3
+    .elseif \crossing == 2
+    addiu   $a0,$a1,-16*DPX_LINES
     .else
     subu    $a0,$a1,$s4
     .endif
@@ -780,6 +788,23 @@ dwt_pad_end:
        train after the later window. Each eight-line window uses the
        same PCs, data stores and fixed two-slot Count apertures.
        Only the selected allocation replaces its NOPs with taps. */
+    .if \crossing == 2
+    /* Same window entry and tap PCs for every cut. Skip a fixed
+       portion of a register-only pad. Each step is two RCP periods
+       (six Count), preserving the physical issue phase. */
+    .globl dpt_hold_shift,dpt_hold_pad_end
+dpt_hold_shift:
+    b       dpt_hold_pad_end
+     mfc0   $s0,$9
+    .rept (DPH_SHIFT_STEPS - 1) * DPH_SHIFT_CLOCKS
+    nop
+    .endr
+dpt_hold_pad_end:
+    .globl dpt_hold_taps
+dpt_hold_taps:
+    .set .Ldpx_first\@,1
+    .set .Ldpx_pairs\@,DPH_WINDOW / 2
+    .else
     andi    $t2,$a0,0x800
     beqz    $t2,1f
      addiu  $s3,$a1,-2048
@@ -787,8 +812,16 @@ dwt_pad_end:
 1:
     .globl dpx_taps
 dpx_taps:
-    .rept 4
+    .set .Ldpx_first\@,0
+    .set .Ldpx_pairs\@,4
+    .endif
+    .rept .Ldpx_pairs\@
+    .if .Ldpx_first\@
+    mfc0    $s3,$9
+    .set .Ldpx_first\@,0
+    .else
     nop
+    .endif
     sw      $a2,0($a0)
     nop
     sw      $a2,4($a0)
@@ -804,12 +837,22 @@ dpx_taps:
      sw     $a2,-4($a0)
 2:
     .endr
+    .if \crossing == 2
+    /* A patched branch in the slot before the next allocation reaches
+       this epilogue. No data or device access was added to the prefix. */
+    .globl dpt_hold_terminal
+dpt_hold_terminal:
+    mfc0    $t1,$9
+    b       .Lmidpoint_end\@
+     nop
+    .else
     b       \loop
      nop
     .globl dpx_tap_words
 dpx_tap_words:
     mfc0    $ra,$9
     mfc0    $s4,$9
+    .endif
     .elseif \midpoint
 .Ldpt_wait\@:
     addiu   $t4,$t9,DPT_DWELL_COUNT
@@ -962,6 +1005,11 @@ dsm_hit_words:
     .balign 32
     .globl dpx_image,dpx_loop
     DWS_PROGRAM dpx_image,dpx_loop,0,0,1,0,0,0,0,0,0,1,1
+    .popsection
+    .pushsection .rodata.accu64.after_scopes.final.108.dirty_train_crossing,"a",@progbits
+    .balign 32
+    .globl dpt_hold_image,dpt_hold_loop
+    DWS_PROGRAM dpt_hold_image,dpt_hold_loop,0,0,1,0,0,0,0,0,0,1,2
     .popsection
     .set pop
 
