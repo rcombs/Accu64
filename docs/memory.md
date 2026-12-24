@@ -4263,6 +4263,30 @@ from timing failures in bits 8–15. USB retains every absolute Count
 and signed paired difference for four rotations through the arms.
 [Raw report format](results.md#text)
 
+### Quiet traversal checkpoints
+
+Parameter 1 trains the full parser or weighted walk and then runs a
+short prefix at the same instruction addresses. The parser decodes
+16 or 32 records with warm instruction lines. The weighted walk
+closes after steps 1, 2, 3, 63, 64, 65 and 66, including the link load in the
+branch delay slot. The grouped walk first loads a record in the
+second bank on step 65. Each arm checks the checksum and end pointer.
+
+The leaf primes the first record's RDRAM row and selects all six
+CPU/RCP phases in the quiet portion of one line. Opening and closing
+triplets score each prefix in CPU clocks. The shifted weighted walk
+adds 14 clocks per step in either order. The conflicting alternating
+walk adds 57 clocks per step at the measured cuts. The conflicting
+grouped walk adds 51, 58 and 50 clocks across steps 64, 65 and 66.
+These are whole-prefix differences with the same loop and closing
+instructions. The Default checks still cover the full walk under
+normal refresh.
+
+```sh
+# Send CONFIG CPU_TRAVERSAL 1, RUN 1018 00000001, and RAW 1018.
+python3 -B tools/check_cpu_walk_prefix.py raw.bin
+```
+
 ### Weighted walk with a closed horizontal aperture and silent AI
 
 The companion uses #1018's timed 4,096-link kernel with

@@ -3165,7 +3165,7 @@ Each body has the same operation order and length across spacing choices.
 The adjacent bodies put the unused NOPs after the operations. The spaced
 bodies put one NOP between successive operations. Slot seven supplies
 an independent NOP follower. The resident measurements repeat a
-two- or four-load body 32 times with a register-only loop branch. LWC1
+two- or four-load body twice and 32 times with a register-only loop branch. LWC1
 and integer LW have separate same-destination and distinct-destination
 arms at byte strides 4 and 16. Independent LWC1/SWC1 and SWC1/LWC1
 pairs use a preloaded FPR as the store source. Their memory operands
@@ -3173,7 +3173,11 @@ are distinct words.
 
 In the directed first-miss arm, the wrapper warms all four split-line
 operands and invalidates just the first before one timed iteration.
-A one-iteration resident pair uses the same setup and Count envelope.
+A rising RI BANK edge and an uncached read of the first operand fix
+the refresh aperture and open row. The read leaves its D-cache index
+invalid. An idle DPC reference selects three CPU/RCP residues in each
+order, with complementary Count halves. A one-iteration resident
+pair uses the same timed instructions.
 After the measured body the wrapper reads Count after SYNC and records
 all raw FPR and GPR results. The packet retains Index Load Tag readings
 for all four operands on either side of the body. Guest checks validate
@@ -3181,11 +3185,16 @@ the prepared and final cache states, the touched words, untouched backing
 guards and the instruction bytes. VI crosses an empty field before the
 test stops scanout, DMA remains idle, and refresh stays enabled.
 
-The guest grades absolute spaced resident time, signed adjacent-minus-spaced
-time and the lower first-miss bracket in each of the integer and COP1
-groups. Both reciprocal orders and individual longer first-miss visits
-remain in CLS1. The decoder reports the cold cost and its interaction
-with spacing from the matched one-iteration resident controls.
+Adjacent Count reads recover the opening and closing halves while the
+timed slots keep their original PCs. The resident spaced path takes
+25 clocks for two iterations and 355 for 32. An adjacent same-destination
+load adds one clock per repeated destination. The adjacent independent
+SWC1-to-LWC1 pair also adds one clock per iteration. Each warmed arm
+scores its exact span. With a cold first line, the spaced body takes
+49, 50 and 49 clocks by residue. The adjacent body takes one more
+clock at each residue for either LW or LWC1. The ROM scores each
+cold visit. The decoder retains its contrast with the one-iteration
+resident control.
 
 ```sh
 python3 -B tools/check_cop1_load_spacing.py 797.bin > decoded.json
@@ -4572,7 +4581,7 @@ python3 -B tools/check_exception_return_store.py mailbox.bin --check --json crs1
 ## Independent load trains across dirty replacements
 
 **#2461 (DLR1)** is the cold companion to the resident context-return test
-**#2437 (LCR1)**. NTSC Expansion Pak Default takes 96 reciprocal visits.
+**#2437 (LCR1)**. NTSC Expansion Pak Default takes 144 reciprocal visits.
 `RUN 2461 00000001` takes 792 visits across both victim placements, all six
 Count phases and the three late-refresh openings. `RAW 2461` exports the
 result.
@@ -4597,7 +4606,12 @@ A bank transition sets the opening reference, and the RI read after
 the ordered stamp witnesses phase at the end. No RI read occurs inside
 the load train. The packet carries the before/after beam, full Count and
 RI brackets, tags and loaded values. The ROM checks the tags, settled
-writebacks and guard words and scores the Count intervals.
+writebacks and guard words. A DPC reference selects one CPU-clock
+prediction at each of the body, trailing load and SYNC checkpoints
+in the quiet window. Default samples all three CPU/RCP residues
+in each order with complementary Count halves. Every visit projects
+the three checkpoints onto its measured Count half. The late-refresh
+profiles retain their original Count bands.
 
 The VR4300 manual's load interlocks, buffered replacement and cache
 operation timing describe the expected distinction between dependent use,

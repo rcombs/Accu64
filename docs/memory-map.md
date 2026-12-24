@@ -999,6 +999,15 @@ the uncached outer duration for analysis of service before the inner
 stamp. Default runs both visit orders and all six target alignments.
 Parameter 1 starts in reverse.
 
+Parameters 2 and 3 repeat the uncached gap-three visit with the
+five-slot runway. They vary the preceding call's mirror and runway,
+and whether the source line is reinstalled between calls. Parameter 2
+uses the next packet row as the live record. Parameter 3 assigns one
+fixed scratch record to the sampler and copies it after the close.
+Both capture the CPU/RCP opening phase and BANK-relative age for
+matched comparisons. They score the inner-to-close span at 112 CPU
+clocks. The uncached outer interval remains diagnostic.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 uwr1.z64 2516 1
 python3 -B tools/check_count_warm_redirect.py --check --json mailbox.bin
