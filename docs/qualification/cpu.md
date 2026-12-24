@@ -6446,6 +6446,49 @@ and `a5e5787f4439016abe3723c230b7cabdfe0aaa0efc9f957b4984c8ced740e0a0`.
 The ROMs, paired and absolute captures, and component receipts are in
 `Accu64Validation/runs/18860630b1a9798c12852b34a789e14e96e41b34928069336cc67e2fc5c35abb/`.
 
+## PDF1 sibling-bank and separate-device
+
+[PDF1 #2519 argument `0x0a`](../cpu.md#victim-on-a-sibling-bank-or-separate-device)
+keeps the cold entry and follower in bank 1 alongside the stack
+allocation. Its victim, final line and different-row primer share
+bank 0 or move together to bank 4. IPL3 enumerates the board's
+2 MiB devices at bank IDs 0, 2, 4 and 6. The uncached store pair and
+its primer stay in bank 3.
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots passed
+all 288 visits each, with 240 signed comparisons per boot. Both
+visit orders covered all six DPC-relative phases. The worker checks
+the timed opening and closing triplet and brackets the rising RI BANK
+edge after warming. All 24 arms in each phase and visit had overlapping
+opening brackets. The scored cold and warm profile also check cache
+tags, primer payloads, backing words and guards.
+
+| Posts | Final line | Sibling minus separate (CPU clocks) | Dirty minus clean (CPU clocks) | Dirty minus clean at redirect (Count) |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Hot | 0 | 0 | 0 |
+| 0 | Cold | 0 | +24 | +12 |
+| 2 | Hot | 0 | 0 | 0 |
+| 2 | Cold | 0 | +24 | +12 |
+
+Sibling minus separate is zero at the redirect and the destination
+for stack hits and for both replacement states. Clean replacement
+adds 45 CPU clocks over a stack hit in every arm. The earliest
+observed dirty-versus-clean difference is at the redirect delay-slot
+Count read. Every destination stamp follows the slot read by one
+Count.
+
+The 780-visit Default row passed in 170.865 ms from warm USB
+dispatch to test end. Selectors 1, 5 and `0x0a` passed 576, 864 and
+288 warm visits. The host suite ran 368 tests with 36 optional skips.
+
+The scope ROM SHA-256 is
+`072417de63e86ed03f2301750efd489a5a4ad8e03ba1bf243a88676cb4981f02`.
+The addressed request SHA-256 is
+`ae49251e23bea6386a4033278c83e568b63012ef786e0926e13ca0c04bfed407`.
+The packets, decoder summaries, scope and warm ROMs, and exact phase
+table are in
+`Accu64Validation/runs/posted-refill-victim-sibling-device-12390f28/`.
+
 ## PDF1 posted-pair distance to the first fetch
 
 [PDF1 (#2519) arguments 8 and 9](../cpu.md#posted-pair-distance-to-the-first-fetch)
