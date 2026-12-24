@@ -403,6 +403,7 @@ static DSV_CODE void dpt_score(struct dpt_packet *p)
 }
 
 #include "dcache_dirty_train_crossing.inc"
+#include "dcache_dirty_train_mixed.inc"
 
 static DSV_CODE void dpt_test(struct accu_result *result)
 {
@@ -411,6 +412,10 @@ static DSV_CODE void dpt_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == DPM_SCOPE) {
+        dpm_test(result);
+        return;
+    }
     if (profile >= DPX_SCOPE && profile <= DPE_SCOPE) {
         dpx_test(result, profile);
         return;
@@ -457,7 +462,7 @@ static DSV_CODE void dpt_test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range dpt_ranges[] = {
-    {1, DPE_SCOPE, 1, "Dirty allocation train"},
+    {1, DPM_SCOPE, 1, "Dirty allocation train"},
 };
 static const struct accu_parameters dpt_parameters = {
     .ranges = dpt_ranges, .range_count = sizeof dpt_ranges / sizeof *dpt_ranges,

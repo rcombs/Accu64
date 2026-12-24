@@ -6,6 +6,21 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
+    .macro DPM_TAGS offset
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    .irp    line,0,16,32
+    cache   0x05,\line($a0)
+    nop
+    nop
+    mfc0    $t2,$28
+    nop
+    sw      $t2,\offset+\line/4($s2)
+    .endr
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    .endm
+
     .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0, midpoint=0, crossing=0
 \image:
     addiu   $sp,$sp,-80
@@ -42,7 +57,9 @@
     bal     1f
      nop
 1:  addiu   $t0,$ra,\image-1b
-    .if \crossing
+    .if \crossing == 3
+    addiu   $t1,$t0,DPM_IMAGE_BYTES
+    .elseif \crossing
     addiu   $t1,$t0,DPX_IMAGE_BYTES
     .elseif \gap
     addiu   $t1,$t0,DVP_GAP_IMAGE_BYTES
@@ -56,12 +73,23 @@
      nop
     sync
 
-    /* Every index touched by the first traversal starts with a dirty
-       victim. VR4300 manual §§4.9 and 11.3.2 describe the write-allocate miss
-       and the old line's separate writeback. */
+    /* VR4300 manual §§4.9 and 11.3.2 describe the write-allocate miss
+       and the dirty victim's separate writeback. */
     move    $t0,$s1
     addu    $t1,$s1,$s4
     li      $t3,0x6f51a2d3
+    .if \crossing == 3
+    /* Load identical donor addresses in every arm before changing the
+       state of lines zero and one. Line two is the fixed clean witness. */
+    lw      $zero,0($t0)
+    lw      $zero,16($t0)
+    lw      $zero,32($t0)
+    .globl dpt_mixed_donors
+dpt_mixed_donors:
+    sw      $t3,12($t0)
+    sw      $t3,28($t0)
+    addiu   $t0,$t0,48
+    .endif
 .Lprepare\@:
     sw      $t3,12($t0)
     addiu   $t0,$t0,16
@@ -69,8 +97,15 @@
      nop
     sync
     move    $a0,$s1
+    .if \crossing == 3
+    DPM_TAGS DPM_PRE_TAG
+    addiu   $a0,$a0,48
+    bal     .Ltags\@
+     addiu  $a1,$s4,-48
+    .else
     bal     .Ltags\@
      move   $a1,$s4
+    .endif
     sw      $v0,DWS_PRE_ERRORS($s2)
     sw      $v1,DWS_PRE_FIRST($s2)
     sw      $t3,DWS_PRE_LAST($s2)
@@ -255,6 +290,45 @@
     nop
     .endif
     mfc0    $t0,$9
+    .if \crossing == 3
+    /* The first three allocating returns stay in registers through
+       the 64-line train. The first pair retains all eight stores.
+       Both gap arms join at the same second-issue PC. */
+    .globl dpt_mixed_first
+dpt_mixed_first:
+    sw      $a2,0($a0)
+    mfc0    $s4,$9
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    .globl dpt_mixed_gap,dpt_mixed_resume
+dpt_mixed_gap:
+    b       dpt_mixed_resume
+     sw     $a2,12($a0)
+    .rept 2 * DPM_GAP_COUNT
+    nop
+    .endr
+dpt_mixed_resume:
+    mfc0    $k0,$9
+    sw      $a2,16($a0)
+    mfc0    $k1,$9
+    sw      $a2,20($a0)
+    sw      $a2,24($a0)
+    addiu   $a0,$a0,32
+    b       1f
+     sw     $a2,-4($a0)
+1:  mfc0    $ra,$9
+    sw      $a2,0($a0)
+    mfc0    $s0,$9
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    sw      $a2,16($a0)
+    sw      $a2,20($a0)
+    sw      $a2,24($a0)
+    addiu   $a0,$a0,32
+    b       \loop
+     sw     $a2,-4($a0)
+    .endif
 \loop:
     sw      $a2,0($a0)
     .if \merge
@@ -316,6 +390,7 @@ dsm_second_slots:
     .endif
     mfc0    $t1,$9
     .if \midpoint
+    .if \crossing != 3
     .if \crossing
     /* At either observation window, the loop bound is inside a
        page. The original midpoint and terminal bounds are aligned. */
@@ -364,6 +439,7 @@ dpt_successor:
     mfc0    $k1,$9
     b       \loop+4
      nop
+    .endif
 .Lmidpoint_end\@:
     sync
     mfc0    $t2,$9
@@ -378,7 +454,14 @@ dpt_successor:
     sw      $k1,DSV_LAST_CLOSE($s2)
     sw      $t6,DSV_PRE_STAMP($s2)
     sw      $t7,DSV_PRE_STAMP+4($s2)
-    .if \crossing
+    .if \crossing == 3
+    sw      $s4,DPM_RETURN($s2)
+    sw      $k0,DPM_RETURN+4($s2)
+    sw      $k1,DPM_RETURN+8($s2)
+    sw      $ra,DPM_RETURN+12($s2)
+    sw      $s0,DPM_RETURN+16($s2)
+    addiu   $s4,$zero,16*DPM_LINES
+    .elseif \crossing
     sw      $ra,DPX_TAP_OPEN($s2)
     sw      $s4,DPX_TAP_CLOSE($s2)
     .if \crossing == 2
@@ -551,6 +634,9 @@ dsv_next_slots:
     addiu   $a0,$a1,-16*DPX_LINES
     .else
     subu    $a0,$a1,$s4
+    .endif
+    .if \crossing == 3
+    DPM_TAGS DPM_POST_TAG
     .endif
     bal     .Ltags\@
      move   $a1,$s4
@@ -786,7 +872,7 @@ dwt_pad_end:
      move   $v1,$zero
     .endif
     .endif
-    .if \crossing
+    .if \crossing && \crossing != 3
 .Ldpx_window\@:
     /* Rejoin at the midpoint after the early window, or finish the
        train after the later window. Each eight-line window uses the
@@ -857,7 +943,7 @@ dpx_tap_words:
     mfc0    $ra,$9
     mfc0    $s4,$9
     .endif
-    .elseif \midpoint
+    .elseif \midpoint && !\crossing
 .Ldpt_wait\@:
     addiu   $t4,$t9,DPT_DWELL_COUNT
 1:  mfc0    $t5,$9
@@ -906,6 +992,8 @@ dpx_tap_words:
     b       .Lprefix_tail\@
      move   $v1,$zero
     .org \image + DVP_GAP_IMAGE_BYTES
+    .elseif \crossing == 3
+    .org \image + DPM_IMAGE_BYTES
     .elseif \crossing
     .org \image + DPX_IMAGE_BYTES
     .else
@@ -1017,6 +1105,9 @@ dsm_hit_words:
     .globl dpe_save_open
 dpe_save_open:
     move    $ra,$t0
+    .balign 32
+    .globl dpt_mixed_image
+    DWS_PROGRAM dpt_mixed_image,.Ldpt_mixed_loop,0,0,1,0,0,0,0,0,0,1,3
     .popsection
     .set pop
 
