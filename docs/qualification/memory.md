@@ -85,6 +85,52 @@ and #1288 transfers also passed. The ROMs, raw packets and
 phase-matched contrasts are in
 `Accu64Validation/runs/pi-outbound-read-admission-fcb5a014d596/`.
 
+## PRC3 outbound PI source chunks
+
+[PRC3](../memory.md#prc3-outbound-pi-source-length-and-row-clipping)
+uses the original eight-byte sink and hot worker with the full
+272-byte temporary DMEM guard. Two independent direct SummerCart64
+cold boots passed 1,652 visits apiece. Each reciprocal visit uses the
+quiet DPC origin and matching RI BANK brackets. The opening is
+in CPU clocks from the actual PI offer. IRQ brackets come from
+independent Cause.IP2 visits and use CP0 Count.
+
+| Source and requested bytes | Initial RD minus sham at opening 15 (CPU clocks) | First positive cut of second pulse (CPU clocks) | Cause.IP2 bracket (Count) |
+| --- | ---: | ---: | ---: |
+| Aligned 8 | +14–15 | — | 147–153 |
+| Aligned 128 | +24–26 | — | 1195–1201 |
+| Aligned 129 | +24–26 | 2388 | 1283–1289 |
+| Aligned 136 | +24–26 | 2388 | 1335–1341 |
+| Aligned 256 | +24–26 | 2388 | 2383–2389 |
+| Source +2, 128 | +24–26 | 2352–2356 | 1267–1273 |
+| Final 8 bytes of row, 128 | +14–15 | 294–296 | 1271–1277 |
+
+The aligned 128-byte control is flat throughout the second-frame
+sweep. The aligned 129- and 136-byte pulses have the same opening
+and fall to zero at 2408. The 256-byte pulse has a larger peak
+and falls to zero at 2416. The +2 source moves the first positive
+second cut 32–36 CPU clocks earlier and advances the final DRAM
+cursor to `0x1b6588` while the cart cursor advances 128 bytes. A
+129-byte request advances DRAM by 136 bytes and the cart cursor by
+130. Its identical second RAM pulse with 136 bytes and earlier
+terminal aperture distinguish RAM alignment from serialized length.
+
+Clipping the first source group at the 2 KiB boundary gives the
+initial eight-byte response. The later pulse falls to a +7–8 CPU
+clock plateau at opening 330, which persists beyond completion.
+Relative to aligned 128 bytes, the +2 source and row clip move
+the complete Cause bracket by +72 and +76 Count, respectively.
+The aligned second request is visible at opening 2388 near the
+single-frame terminal bracket. The sampled apertures leave the
+order of the internal RAM grant and last cartridge strobe unresolved.
+
+Compact Default #2867 passed 280 visits in 105.101 ms on first
+dispatch and 97.247 ms after the PI controls, measured between
+test markers. The earlier PRC1 and PRC2 compact and scoped cases
+and guarded #1287 and #1288 transfers passed on the same boot.
+The exact ROMs, decoded cohorts and cold and warm receipts are in
+`Accu64Validation/runs/pi-outbound-source-chunks-96cb565f8d3e/`.
+
 ## PI delivery and restart with a resident interrupt handler
 
 Two independent NTSC SummerCart64 direct cold boots with Expansion Pak

@@ -5594,6 +5594,38 @@ the longer one-word and placement sweep. Decode the PRC2 mailbox with
 
 [Console qualification](qualification/memory.md#prc2-outbound-pi-source-admission)
 
+#### PRC3 outbound PI source length and row clipping
+
+**#2524 parameters `5` and `6`** use the same PI sink `0x04000000`,
+offer PC `0x801d1204`, and uncached dependent load at `0x801d1a40`.
+The source at `0x1b6500` is aligned to 128 bytes. Lengths of 8,
+128, 129, 136 and 256 bytes at that address are compared with
+128 bytes at `0x1b6502` and at `0x1b67f8`, eight bytes before a
+2 KiB boundary. The CPU load address stays at `0x1b6480`. A
+matched NOP offer supplies the idle comparison for every shape.
+
+The sampler saves and restores the first 272 bytes of halted SP
+DMEM, covering the entire possible transfer and its trailing guard.
+The cartridge destination stays within the original sink aperture.
+That interval is outside the cartridge-side decode of the
+[SummerCart64 PI map](https://github.com/Polprzewodnikowy/SummerCart64/blob/a1e7996d2cbece686820a5c785029c68514f17b0/docs/01_memory_map.md).
+The eight-byte ROM-read preflight uses PI_WR_LEN. Source words,
+surrounding scratch, the demand line, both final cursors, PI ACK,
+and the protected DMEM image are checked after the isolated visit.
+
+The quiet DPC origin and rising RI BANK bracket from PRC2 gate
+adjacent offer phases. Early cuts use the original NOP runway.
+Later cuts first wait in registers and then use the same runway
+to reach the selected CPU-clock opening. The Count triplets check
+the realized opening and dependent return. Separate MI.PI and
+Cause.IP2 visits bracket completion with the timed CPU load absent.
+Default **#2867** checks all seven geometries, both IRQ observers,
+and matched samples on each side of the early and later pulses.
+The full profiles retain the dense row-turn and 128-byte windows.
+Decode either capture with `tools/check_pi_read_chunks.py`.
+
+[Console qualification](qualification/memory.md#prc3-outbound-pi-source-chunks)
+
 ### PI commands following a posted RDRAM store
 
 **#2460 (PAS1)** issues either PI_WR_LEN for a 32-byte cartridge-to-RAM
