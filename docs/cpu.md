@@ -4110,6 +4110,48 @@ python3 -B tools/check_posted_double_refill.py victim-turn.bin --check
 
 [Original-console qualification](qualification/cpu.md#pdf1-victim-row-and-final-fetch)
 
+#### Victim on a sibling bank or separate device
+
+Argument `0x0a` keeps PDF1's two cold instruction lines, incoming
+stack word and posted sink at their original addresses. It moves the
+victim, final line and a different-row victim-bank prime together
+between bank 0 and bank 4. Their physical addresses are `0x0de980`,
+`0x0dc800` and `0x0dd900`, with `0x400000` added in bank 4.
+The low 20 bits and cache indices match across placements. The
+incoming bank is bank 1, so bank 0 is its sibling and bank 4 is on
+another device. The posted sink and its primer use bank 3 in both
+placements.
+
+The copied runner uses the shared DPC Count origin and verified
+rising RI BANK bracket. All six CPU-clock phases run at the early
+384-Count gate in both visit orders. Each placement crosses zero or
+two posts, a hot or cold final line, and a stack hit, clean replacement
+or dirty replacement. It checks cache tags, primer payloads, backing
+words and guards. The redirect's delay-slot Count read and destination
+triplet distinguish the visible redirect wait from the entire path.
+The sampler makes no device observations or output writes between
+the opening and destination stamps.
+
+The signed device contrast subtracts separate from sibling with
+the other operands held fixed. The dirty contrast subtracts clean
+from dirty within one placement. The ROM requires an overlapping
+launch aperture for all arms in each phase and visit. It grades the
+same exact elapsed clocks for both placements and requires one Count
+from the redirect slot to the destination. Replacement adds 45 CPU
+clocks over the stack hit. A dirty line adds another 24 when the
+final line is cold, and zero when it is hot. These checks measure the
+CPU interval from outside the RDRAM controller. The particular
+recovery or grant sequence remains unresolved.
+[VR4300 User's Manual §§11.3.2–11.3.3](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[NEC µPD488170L device timing](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdf-device.z64 2519 a
+python3 -B tools/check_posted_double_refill.py raw.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#pdf1-sibling-bank-and-separate-device)
+
 #### Posted-pair distance to the first fetch
 
 PDF1 arguments 8 and 9 move two adjacent uncached SWs earlier in a
