@@ -66,11 +66,17 @@ def decode(data):
         raise ValueError("incorrect PFA1 header or selection")
     packet.update(mailbox=mailbox, domain=words[19:23], vi=words[23:37], grade=words[37:41],
                   origin=words[41], screen_hash=words[42], rows=[])
-    for index, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for row in decode_rows(data[HEADER.size:]):
+        if key(row) != cells[row["index"]]:
+            raise ValueError(f"incorrect PFA1 schedule at row {row['index']}")
+        packet["rows"].append(row)
+    return packet
+
+
+def decode_rows(data):
+    for index, words in enumerate(ROW.iter_unpack(data)):
         row = dict(zip(ROW_FIELDS, words[:28], strict=True))
         row["lead"] = signed(row["lead"])
-        if key(row) != cells[index]:
-            raise ValueError(f"incorrect PFA1 schedule at row {index}")
         block = dict(zip(BLOCK_FIELDS, words[42:], strict=True))
         rise = dict(zip(RI_FIELDS, words[33:38], strict=True))
         row.update(index=index, first=block, rise=rise,
@@ -83,8 +89,7 @@ def decode(data):
             row.update(opening=interval(*offer, row["edge_lo"], row["edge_hi"]),
                        bank_opening=interval(*offer, rise["lo"], rise["hi"]),
                        duration=interval(*observed, *offer))
-        packet["rows"].append(row)
-    return packet
+        yield row
 
 
 def key(row):

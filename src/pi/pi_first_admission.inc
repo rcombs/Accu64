@@ -91,10 +91,10 @@ static PDT_CODE bool pfa_select(struct pfa_row *r, unsigned cell)
     return false;
 }
 
-static PDT_CODE void pfa_measure(const struct pdt_fixture *f, struct pfa_row *r)
+static PDT_CODE void pfa_measure(const struct pdt_fixture *f, struct pfa_row *r, uint32_t origin)
 {
     struct pdv_row sample = {.window = r->window, .train.mode = r->held ? PDT_HELD : PDT_WARM};
-    if (!pdv_window_at(&sample, true, PSA_ORIGIN)) {
+    if (!pdv_window_at(&sample, true, origin)) {
         r->flags = BAD_SETUP;
         return;
     }
@@ -156,6 +156,26 @@ static inline struct pdt_band pfa_duration(const struct pfa_row *r)
     return pdt_arrival(&r->first, r->held);
 }
 
+static inline void pfa_grade_observation(const struct pfa_row *r)
+{
+    const int32_t skew = r->lead + (int32_t)(r->pad / 2);
+    /* Count is half the CPU rate (VR4300 UM §6.3.3). The compare
+       read encloses the VI edge and the Count pair encloses WR_LEN.
+       The odd padding endpoint can fall in the next Count tick. */
+    ACCU_TIMING_WINDOW(pfa_opening(r), (struct pdt_band){565 + skew, 581 + skew + (r->pad & 1)});
+}
+
+static inline void pfa_grade_delivery(const struct pfa_row *r)
+{
+    if (!r->held)
+        accu_timing_in_range(r->first.resume - r->first.eret, 2, 3);
+
+    /* Retain transition cuts within the held-prefix sanity band.
+       Separate observed outcomes at the calibrated plateau cuts. */
+    const int32_t nominal = 1139 * (int32_t)r->buffers;
+    ACCU_TIMING_WINDOW(pfa_duration(r), (struct pdt_band){nominal + 20, nominal + 250});
+}
+
 static PDT_CODE void pfa_grade_endpoints(const struct pfa_packet *p)
 {
     static const uint16_t settled[PDV_WINDOWS][sizeof pfa_prefixes] PDT_DATA = {
@@ -215,26 +235,15 @@ static PDT_CODE void pfa_grade(struct accu_result *result, const struct pfa_pack
            programmed padding against its two-cycle opening. */
         const struct pfa_row *const r = pfa_at(p, i / PFA_CELLS,
                                               i / PFA_CUTS % PDV_WINDOWS, !(i & 1));
-        const int32_t skew = r->lead + (int32_t)(r->pad / 2);
-        /* Count is half the CPU rate (VR4300 UM §6.3.3). The compare
-           read encloses the VI edge and the Count pair encloses WR_LEN.
-           The odd padding endpoint can fall in the next Count tick. */
+        pfa_grade_observation(r);
         const struct pdt_band opening = pfa_opening(r);
-        ACCU_TIMING_WINDOW(opening, (struct pdt_band){565 + skew, 581 + skew + (r->pad & 1)});
         if (r->pad) {
             const struct pfa_row *const first = pfa_at(p, i / PFA_CELLS - (r->pad - 2), r->window, r->held);
             const struct pdt_band base = pfa_opening(first);
             const int32_t shift = (int32_t)(r->pad - 2) / 2;
             accu_timing_overlaps(opening.lo - base.hi, opening.hi - base.lo, shift - 2, shift + 3);
         }
-        if (!r->held)
-            accu_timing_in_range(r->first.resume - r->first.eret, 2, 3);
-
-        /* Retain transition cuts within the held-prefix sanity band.
-           Separate observed outcomes at the calibrated plateau cuts. */
-        const int32_t nominal = 1139 * (int32_t)r->buffers;
-        ACCU_TIMING_WINDOW(pfa_duration(r),
-                           (struct pdt_band){nominal + 20, nominal + 250});
+        pfa_grade_delivery(r);
     }
     pfa_grade_endpoints(p);
     accu_timing_finish(result);
@@ -267,7 +276,7 @@ static PDT_CODE void pfa_run(struct accu_result *result, unsigned profile)
                 p->flags |= BAD_SETUP;
                 break;
             }
-            pfa_measure(&p->fixture, r);
+            pfa_measure(&p->fixture, r, PSA_ORIGIN);
             p->flags |= r->flags;
         }
         if (!pdv_check_screen(PSA_ORIGIN, &p->screen_hash))

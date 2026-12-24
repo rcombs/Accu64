@@ -253,6 +253,7 @@ static PDT_CODE bool pdv_compare_image(void)
 #include "pi_initial_origin_edge.inc"
 #include "pi_second_admission.inc"
 #include "pi_first_admission.inc"
+#include "pi_first_late_prefix.inc"
 
 static PDT_CODE void pdv_run(struct accu_result *result)
 {
@@ -275,6 +276,10 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     }
     if (scope == PFA_SCOPE || scope == PFA_REVERSE) {
         pfa_run(result, scope);
+        return;
+    }
+    if (scope == PFL_SCOPE || scope == PFL_REVERSE) {
+        pfl_run(result, scope);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -331,13 +336,15 @@ static PDT_CODE void pde_default(struct accu_result *result)
     pdi_run(result, PDE_COMPACT);
 }
 
-static const struct accu_parameter_range pdv_ranges[] PDT_DATA = {
+/* The resident parameter descriptor reaches this table even when the
+   PI overlay is unloaded. Keep the fixture's PDT_DATA in the overlay. */
+static const struct accu_parameter_range pdv_ranges[] = {
     {PDV_FULL, PDV_FULL, 1, "PI delivery by VI origin"},
     {PDP_SCOPE, PDP_SCOPE, 1, "Third PI prefixes"},
     {PDI_SCOPE, PDI_SCOPE, 1, "First PI offer skew"},
     {PDE_SCOPE, PDE_SCOPE, 1, "Second PI buffer taps"},
     {PSA_SCOPE, PSA_REVERSE, 1, "Second PI offer spacing"},
-    {PFA_SCOPE, PFA_REVERSE, 1, "First PI admission"},
+    {PFA_SCOPE, PFL_REVERSE, 1, "First PI admission"},
 };
 static const struct accu_parameters pdv_parameters = {
     .ranges = pdv_ranges, .range_count = sizeof pdv_ranges / sizeof *pdv_ranges,
