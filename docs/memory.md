@@ -3179,6 +3179,43 @@ python3 -B tools/check_pi_initial_origin_edge.py --check mailbox.bin
 
 [Console qualification](qualification/memory.md#pde1-second-buffer-word-visibility)
 
+##### PSA1 second PI admission after interrupt return
+
+**#2451 parameters 5 and 6** run the second-offer matrix in reciprocal
+order. The worker retains PDT1's full 4,096-byte first transfer,
+exception entry, context save, ACK and restart. The second transfer
+ends at 1, 13, 14 or 32 contiguous 128-byte buffers. Every arm uses
+the same warmed WR_LEN and vector PCs and checks both DMA regions,
+the untouched tail, the context frame and the cache tags.
+
+The VI compare at halfline 208 anchors the first offer. H_START stays
+zero, with origin `0x1a0000` in the destination's region, raw destination
+`0x1e8800`, and source offset 384 within the 512-byte PI page. Both
+vertical windows and the warm and displaced handler paths run with the
+nominal first gate and direct restart. In the sweep the first gate
+advances six Count and the same restart branch selects 0–24 CPU clocks
+of warmed padding. The one-buffer lane advances in two-clock steps.
+Longer prefixes advance in four-clock steps. Additional empty-V visits
+add 64 clocks of padding to each endpoint to compensate for their earlier
+first interrupt and compare against the active-V second offer.
+
+The packet retains the last-negative and first-positive VI compare
+stamps, RI BANK fall and rise, both WR_LEN brackets and first vector
+stamps, and the PI/MI terminal state. The decoder compares prefixes
+and vertical treatments by their realized VI and RI openings. SC64
+qualification scores second-vector service at the separated endpoints.
+The middle displacement cuts remain observational, since the Count
+brackets can admit either side of the service edge.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 psa1.z64 2451 5
+python3 -B tools/check_pi_second_admission.py --check mailbox.bin
+```
+
+[Console qualification](qualification/memory.md#psa1-second-pi-admission-after-interrupt-return)
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
