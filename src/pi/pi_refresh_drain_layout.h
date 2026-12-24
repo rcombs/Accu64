@@ -18,5 +18,6 @@
 #define PRD_CLOCK_BYTES  112
 #define PRD_CODE_BYTES   0x400
 #define PRD_BANK_COUNT   2979
+#define PTM_CODE_BYTES   0x600
 
 #endif

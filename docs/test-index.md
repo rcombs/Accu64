@@ -1681,7 +1681,7 @@ ID | Test | Run | Registration
 2510 | pi.cart-word-sp-overlap (Count) | [`run`](../src/pi/pi_rom_sp.c#L355) | [`pi_rom_sp.c`](../src/pi/pi_rom_sp.c#L438)
 2511 | cpu.cart-fetch-store-turnaround (Count) | [`fst_test`](../src/pi/cart_fetch_turnaround.inc#L625) → [`fst_run`](../src/pi/cart_fetch_turnaround.inc#L525) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L465)
 2512 | memory.uncached-primer-after-posted-train (Count) | [`run`](../src/memory/uncached_train_primer.c#L247) | [`uncached_train_primer.c`](../src/memory/uncached_train_primer.c#L314)
-2513 | pi.refresh-edge-drain (Count) | [`prd_test`](../src/pi/pi_refresh_drain.inc#L320) | [`pi_staging.c`](../src/pi/pi_staging.c#L572)
+2513 | pi.refresh-edge-drain (Count) | [`prd_test`](../src/pi/pi_refresh_drain.inc#L326) | [`pi_staging.c`](../src/pi/pi_staging.c#L572)
 2514 | cpu.cart-ram-store-position (Count) | [`fsp_test`](../src/pi/cart_fetch_turnaround.inc#L630) → [`fst_run`](../src/pi/cart_fetch_turnaround.inc#L525) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L467)
 2515 | pi.cart-opcode-fetch-cursor (bytes) | [`pfc_test`](../src/pi/cart_fetch_cursor.inc#L180) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L469)
 2516 | cpu.uncached-count-warm-redirect (Count) | [`uwr_test`](../src/cpu/count_warm_redirect.inc#L218) | [`icache_fill.c`](../src/icache/icache_fill.c#L247)
@@ -1781,7 +1781,7 @@ ID | Test | Run | Registration
 2680 | cpu.mi-after-writeback (Count) | [`mwb_run`](../src/dcache/hit_writeback_mi.inc#L305) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L366)
 2681 | mi.mode-mask-internal-drain (CPU clocks) | [`run`](../src/contention/mi_mode_mask_drain.c#L438) | [`mi_mode_mask_drain.c`](../src/contention/mi_mode_mask_drain.c#L506)
 2682 | mi.read-across-sp-store [ppm] | [`mis_test`](../src/rsp/rsp_mi_posted_store.inc#L387) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L348)
-2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L325) | [`pi_staging.c`](../src/pi/pi_staging.c#L574)
+2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L325) | [`pi_staging.c`](../src/pi/pi_staging.c#L576)
 2684 | cpu.icache-branch-likely (CPU clocks) | [`bla_test`](../src/icache/icache_branch_annul.inc#L218) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L323)
 2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)
@@ -1862,6 +1862,7 @@ ID | Test | Run | Registration
 2859 | pi.resident-store-before-register-load (CPU clocks) | [`pi_resident_store_read`](../src/pi/pi_resident_store_read.inc#L200) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L432)
 2860 | rsp.wrapping-read-status-cadence (Count) | [`dma_pair_cadence_default`](../src/contention/dma_pair_admission.inc#L561) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2067)
 2861 | pi.second-buffer-word-visibility (Count) | [`pde_default`](../src/pi/pi_delivery_origin.inc#L300) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
+2862 | pi.terminal-interrupt-sample (CPU clocks) | [`ptm_default`](../src/pi/pi_terminal_sample.inc#L233) | [`pi_staging.c`](../src/pi/pi_staging.c#L574)
 
 ## 3900–3999
 

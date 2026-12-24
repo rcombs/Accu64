@@ -76,9 +76,8 @@ static int prd_ordinal(uint32_t edge, uint32_t anchor)
     return (difference + (difference < 0 ? -PRD_BANK_COUNT / 2 : PRD_BANK_COUNT / 2)) / PRD_BANK_COUNT;
 }
 
-static bool prd_project(struct prd_row *r)
+static bool prd_project_edge(const struct prd_clock *c, struct band *edge)
 {
-    const struct prd_clock *const c = &r->clock;
     if (!c->done || !prd_edge_valid(c->prior) || !prd_edge_valid(c->anchor) ||
         !prd_edge_valid(c->follow) || !(c->post.word & PRD_REFRESH) ||
         ((c->prior.word ^ c->anchor.word) & PRD_BANK_BIT) == 0 ||
@@ -106,8 +105,13 @@ static bool prd_project(struct prd_row *r)
         if (hi < bound.hi)
             bound.hi = hi;
     }
-    r->edge = bound;
+    *edge = bound;
     return bound.lo <= bound.hi;
+}
+
+static bool prd_project(struct prd_row *r)
+{
+    return prd_project_edge(&r->clock, &r->edge);
 }
 
 static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned tap_offset)
@@ -317,6 +321,8 @@ static void prd_grade(const struct prd_packet *p)
     }
 }
 
+#include "pi_terminal_sample.inc"
+
 static void prd_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -324,6 +330,10 @@ static void prd_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == PTM_FORWARD || profile == PTM_REVERSE) {
+        ptm_run(result, profile);
+        return;
+    }
     const bool release = profile >= PRD_RELEASE;
     const bool taps = profile >= 3;
 
@@ -401,6 +411,7 @@ static void prd_test(struct accu_result *result)
 static const struct accu_parameter_range prd_ranges[] = {
     {1, 4, 1, "Raw reciprocal sweep (1/2), final-word sweep (3/4)"},
     {PRD_RELEASE, PRD_RELEASE_REVERSE, 1, "Paired refresh-release sweep (5/6)"},
+    {PTM_FORWARD, PTM_REVERSE, 1, "Isolated MI_INTR, PI_STATUS and Cause completion cuts"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};

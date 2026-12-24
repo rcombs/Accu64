@@ -4,7 +4,7 @@
  * the starts of the last old sample and the end of the first new one.
  * a3 is the initial raw RI word sampled from t8; t4/t5 yield the
  * bracket, t6 the changed word, and t8 the opening of that read. */
-    .macro prd_edge
+    .macro prd_edge exit=.Lprd_exit
     move  $t4,$t8
     addiu $t7,$t4,8*PRD_BANK_COUNT
 .Lprd_edge\@:
@@ -17,7 +17,7 @@
      subu $t0,$t5,$t7
     bltz  $t0,.Lprd_edge\@
      move $t4,$t8
-    b     .Lprd_exit
+    b     \exit
      nop
 .Lprd_found\@:
     .endm

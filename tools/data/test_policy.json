@@ -1712,6 +1712,7 @@
     {"id": 2859, "name": "pi.resident-store-before-register-load (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2860, "name": "rsp.wrapping-read-status-cadence (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2861, "name": "pi.second-buffer-word-visibility (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2862, "name": "pi.terminal-interrupt-sample (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
