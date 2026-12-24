@@ -209,14 +209,14 @@ static PDT_CODE void pdt_snapshots(struct pdt_arm *a, bool after)
 }
 
 static PDT_CODE unsigned pdt_block_flags(const struct pdt_fixture *p, const struct pdt_arm *a, unsigned i,
-                                         unsigned bytes)
+                                         unsigned bytes, uint32_t earliest)
 {
     const struct pdt_live *const s = &a->time;
     const struct pdt_block *const b = &s->blocks[i];
     const bool held = a->mode == PDT_HELD;
     unsigned flags = 0;
     if (b->bytes != bytes || b->issue.hi - b->issue.lo > 48 ||
-        (!i && (b->issue.lo - s->edge.hi < PDT_OPEN || b->issue.hi - s->edge.lo > PDT_OPEN + 192 ||
+        (!i && (b->issue.lo - s->edge.hi < earliest || b->issue.hi - s->edge.lo > PDT_OPEN + 192 ||
                 (b->beam_before & 0x3fe) != s->beam || (b->beam_after & 0x3fe) != s->beam)) ||
         (i && b->issue.lo - s->blocks[i - 1].resume > 2048))
         flags |= BAD_ISSUE;
@@ -287,7 +287,7 @@ static PDT_CODE bool pdt_bank_reference(struct pdt_bank_trace *bank)
 
 static PDT_CODE void pdt_measure_train(const struct pdt_fixture *p, struct pdt_arm *a, unsigned chunks,
                                       const unsigned lengths[PDT_CHUNKS], bool live_lengths,
-                                      struct pdt_bank_trace *bank)
+                                      struct pdt_bank_trace *bank, uint32_t earliest)
 {
     const uint32_t begin = TICKS_READ();
     const bool dirty = a->mode == PDT_D_DIRTY, conflict = a->mode == PDT_I_CONFLICT, held = a->mode == PDT_HELD;
@@ -340,7 +340,7 @@ static PDT_CODE void pdt_measure_train(const struct pdt_fixture *p, struct pdt_a
     if (s->stop || s->complete != chunks)
         return;
     for (unsigned i = 0; i < chunks; ++i)
-        a->flags |= pdt_block_flags(p, a, i, lengths[i]);
+        a->flags |= pdt_block_flags(p, a, i, lengths[i], earliest);
 
     const unsigned handler_tail = (uintptr_t)pdt_handler_end - (uintptr_t)pdt_handler - 32;
     const uint32_t i_tag = conflict ? PDT_I_ALIAS : PDT_HANDLER, d_tag = dirty ? PDT_D_ALIAS : PDT_FRAME;
@@ -389,7 +389,7 @@ static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_
                                        unsigned first, unsigned third, struct pdt_bank_trace *bank)
 {
     const unsigned lengths[PDT_CHUNKS] = {first ? first : 4096, 4096, third, PDT_TAIL};
-    pdt_measure_train(p, a, first ? 1 : PDT_CHUNKS, lengths, bank && !first, bank);
+    pdt_measure_train(p, a, first ? 1 : PDT_CHUNKS, lengths, bank && !first, bank, PDT_OPEN);
 }
 
 static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)

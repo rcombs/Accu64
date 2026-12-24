@@ -13,6 +13,7 @@
     .globl pde_tap_start, pde_tap_age, pde_tap_end, pde_tap_prefill, pde_tap_branch
     .globl pdt_spin_setup
     .globl pdt_issue, pdt_restart, psa_restart_return, psa_end, psa_prefill
+    .globl pfa_pad_slot
 
 #include "vi/vi_irq_context.inc"
 
@@ -206,6 +207,7 @@ pdt_open_wait:
     mtc0    $s6,$12
     nop
     nop
+pfa_pad_slot:
     nop
 
 pdt_issue:
