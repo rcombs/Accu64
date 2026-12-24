@@ -2735,10 +2735,10 @@ The packet retains the original tap and the later triplet.
 The ROM checks matched beam apertures, refresh settings, parked SP
 cursors, data guards, exact closed timings and selected visible
 prefixes and signed bank contrasts. Boundary rows with moving
-fetch edges remain observations. #2869 runs the original 1- and
-24-load quartets by default on NTSC with Expansion Pak. The
-prefixes preserve the first untouched load and the bank split
-after several fetch opportunities.
+fetch edges remain observations. #2869 runs the same-bank first-load
+pair and the full 24-load quartet by default on NTSC with Expansion
+Pak. It also scores two first-load cuts across the vertical preload
+boundary. The scoped parameters retain the full original schedule.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 bbr1.z64 2840 7
@@ -2787,6 +2787,34 @@ visible cuts retain their signed observations.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 bbr-row.z64 2840 9
 python3 -B tools/check_rsp_beam_row_reuse.py mailbox.bin --check
+```
+
+#### Vertical preload page with H closed
+
+BBR1 parameters 13 and 14 keep the fixed prefix-one worker and park SP.
+The CPU load targets are `0x6307f0` and `0x62ff00`, in two consecutive
+2 KiB pages of the same physical region. They and their guards are outside
+the tested source lines. The fixture keeps 320-pixel RGBA16 AA0, pitch 640,
+unit Y scale and H_START zero. It crosses active and empty vertical windows,
+Count phases 0 and 3, and both visit orders. Parameter 14 starts in reverse.
+
+At halfline 142 the VI origin is `0x628080` plus a signed offset of
+−64, −32, 0, +32 or +64 bytes. At halfline 144 the base is `0x627e00`.
+Subtracting one pitch keeps the calculated preceding source line at
+`0x630000` plus the same offset. Only that line's start changes pages
+between −32 and zero. The two preparatory reads stay at `0x627e40` and
+`0x727e40`. The worker retains the guarded DPC origin, RI settings, VI
+edge brackets, both Count triplets and settled data guards.
+
+The ROM checks matched openings before scoring. Closed-H with empty V
+takes 50 CPU clocks through the first tap at either CPU address.
+With active V, the load in the selected page takes 42 clocks. The
+compact Default packet retains two center-page taps, at −32 and zero,
+alongside the original six control observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr-preload.z64 2840 13
+python3 -B tools/check_rsp_beam_preload.py mailbox.bin --check
 ```
 
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
