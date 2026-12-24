@@ -474,3 +474,152 @@ split. `new` lists newly bright half-open column ranges. Only five
 delay and bank settings gave an interior split in both formats.
 The published `aab` pair comes from `confirm` generations 14 and
 13 for RGBA16 and RGBA32 respectively.
+
+## Interrupt-referenced live writes
+
+The standard ROM with code from `b36ed5bb`, built with the tested
+display revision `7a7d32c`, reproduced SHA-256
+`138b084fbc40f69b9d62400dee861565ce05de734a220a8e586a419106293dca`
+byte for byte. We used direct boot on an original NTSC N64 with an
+Expansion Pak and neutral controllers. This qualification covers
+the [optional IRQ settings](../vi-output-banks.md#timing-a-commit-from-the-vi-interrupt).
+
+On the first boot (`matrix`) we ran all 32 parameters on each
+of 2703 and 2707. On the second (`repeat`) we ran 12 parameters
+on each, then repeated the `ae1` H_VIDEO control in both formats.
+Both boots opened and closed with the 2707 `200` chart. All
+94 holds matched. The 88 VOI1 holds each passed 89,115 checks.
+They contain 26,400 fields and 79,200 timed stores. Every timed
+store spanned 13 Count ticks from offer to the final stamp. Five
+holds crossed a Count wrap. The apparent CPU/VI offsets over each
+hold were +6.16…+6.49 ppm.
+
+The [C fixture](../../src/vi/vi_output_irq.inc) programs each gate
+and stages the payload before the [worker](../../src/vi/vi_output_irq.S)
+warms its image at `0x801a2800`. Interrupt delivery stays disabled,
+as in [VCS1](timing-state.md#vcs1-vi_current-read-sample-versus-causeip2).
+See the VR4300 manual on [Count](https://hack64.net/docs/VR43XX.pdf#page=164),
+[Cause](https://hack64.net/docs/VR43XX.pdf#page=171) and
+[interrupt inputs](https://hack64.net/docs/VR43XX.pdf#page=356).
+The worker holds the schedule in registers and uses no stack.
+Each failed interrupt poll decrements a register budget and branches
+back without accessing memory. The gates poll Count in five slots.
+All eight post-store samples are in registers before any trace store,
+SYNC or ordered read. Between events the worker samples the settled
+state, acknowledges VI and selects the next comparator. It also sets
+and restores four tag widths between compares 54 and 234. It returns
+in blank for inspection and reseeding.
+
+The ROM checks the compare and line, ordered transition samples,
+the polling schedule, the 26-clock span enclosing each timed store,
+settled MI and Cause agreement, the two distant ACK controls, the
+unacknowledged pixel interrupt and all 128 slots in every visit.
+We checked the RAW identities, complete 300-field holds, full maps
+and restoration. Only the two payload words changed. The crossover,
+exact propagation delays and analog splits remain observational.
+
+### Decoding the timing
+
+In CPU clocks, a ten-instruction burst reads Count at slots 0 and
+9 and Cause in slots 1…8. A Count difference of four means slot 0
+was even, five means odd. The last sample of a missed burst is at
+slot −7 relative to the next one because the loop takes 15 clocks.
+Keep the entire eight-clock gap if the first sample is high. The
+shift before the poll varies by two clocks to sample different phases.
+
+Use unsigned 32-bit Count differences even when the counter wraps.
+For a burst opening `o`, closing `c` and first high at slot `k`,
+the following times are relative to the start of tick `o`. The
+second of two adjacent pre-store Count reads is `offer`.
+
+```text
+phase = (c − o) − 4
+rise = [phase + (k == 1 ? −7 : k − 1), phase + k]
+issue stamp = 2 × (offer − o) + 1 − (offer − prior)
+r = 299 × 263 × 3094 / (8 × ticks)
+age = [issue stamp − rise.high, issue stamp − rise.low]
+IP2 lead = [dot − r × age.high, dot − r × age.low]
+```
+
+Here `ticks` spans the first through last commit burst openings of
+the hold. Use the CURRENT 234 burst for the pixel and CURRENT 42
+for the acknowledgement race. For the latter, add `4641 / r` to
+both rising edge endpoints to predict IP2 six lines later. Subtract
+the race offer stamp to get the lead of the acknowledgement. A
+cleared interrupt gives a lower bound on how early the store could
+clear it. A retained interrupt gives an upper bound.
+
+### Data and controls
+
+The [hold table](../screenshots/vi/irq-holds.csv) gives the
+first CURRENT 42 burst opening as `origin`. Compute the issue stamp
+above relative to that origin and take it modulo three. In each hold
+use the first 32 fields to identify the residue with a first low at
+clock 20. Call it phase 0 and number the others in order. The
+decoder reports the original residue. The CSV files subtract
+`fast_phase` modulo three to compare across holds.
+
+Three CPU clocks span two RCP clocks at the usual
+[3:2 ratio](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26).
+This makes a repeating phase plausible without identifying which
+part of the path introduces it. For the settled ACK the first low
+was always at clock 20 in phase 0 (8,878 fields) and at 21 in
+phases 1 and 2 (8,837 and 8,685 fields). The prediction from the
+first 32 fields matched all 23,584 subsequent observations.
+This calibration is specific to a hold.
+
+The [race table](../screenshots/vi/irq-edges.csv) groups the second
+store by that same phase. The columns `clear_lower` and
+`retained_upper` give the largest lower and smallest upper endpoints
+respectively. The `fall` columns count observed high-to-low transitions
+in the eight samples, excluding pulses that ended outside the burst.
+
+| Phase | ACK cutoff before predicted rise, CPU clocks | Fall at 20 | 21 | 22 | 23 |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 18.228…19.220 | 4,214 | 0 | 253 | 140 |
+| 1 | 19.232…20.221 | 0 | 3,829 | 224 | 0 |
+| 2 | 19.232…20.221 | 0 | 4,257 | 0 | 251 |
+
+Pooling phases puts the lower bound just above the upper bound
+(19.232 versus 19.220). The extrapolation uses an average rate
+over 299 fields, so the small gap alone says little. The directly
+observed one-clock difference on the settled ACK recurs in every
+hold. Near compare, 868 falling edges came later than the settled
+ACK for their phase. We observed 850 low-high-low pulses, including
+284 with only one high sample. In another 1,174 cases IP2 was still
+high at clock 23 and clear at the settled read. We used the settled
+state for the cutoff in all cases (14,342 cleared, 12,058 retained).
+
+For the conditional subtraction in the [fixed-term analysis](../vi-output-banks.md#what-the-fixed-term-includes),
+take the commit phase and use the corresponding settled ACK interval
+`[19,20]` or `[20,21]` in CPU clocks. Subtract its upper endpoint
+from the lower lead and its lower endpoint from the upper lead
+after converting to dots. This uses the same-phase control even
+when the first and third stores in a field have different phases.
+
+The [field table](../screenshots/vi/irq-fields.csv) records each
+accepted picture's commit timestamps, IP2 sample bits, split column,
+interpolated dot and lead endpoints. `grid_error` is the measured
+dot minus its nearest source pixel boundary. The two published
+examples are `matrix` generations 4 and 14. The
+[image test](../../tests/test_vi_window.py) checks both field numbers
+and crossings and recomputes every timing bracket from the CSVs.
+
+We used the [uncropped capture path](../vi-output-blanking.md) and
+the same five-second request cutoff as for the H_VIDEO sweep.
+Of 483 VOI1 requests, 17 completed late, 55 lacked a matching
+tag and 164 repeated a decoded field within a hold. The remaining
+247 covered every hold. Each chart supplied a locked frame. In the
+two H_VIDEO controls the six timely pictures gave leads between
+2.62 and 4.54 dots across all endpoints, consistent with the earlier
+unit-scale result. We kept these controls separate from the IRQ fit.
+
+The rising edge at CURRENT 234 fell in the eight-clock polling gap
+in 8,106 of 26,400 fields. The other brackets were one CPU clock
+wide (0.13 dot). Restricting the fit to the 171 pictures with that
+narrower bracket gives the same 3.331…3.436 dots for three pixels.
+For a free slope, intersect the strips
+`L − s ≤ a × s + b ≤ U` across all rows. For each pair of different
+scales, the lower bound for one must be no greater than the upper
+bound for the other. Solving those inequalities gives the reported
+range for `a`.

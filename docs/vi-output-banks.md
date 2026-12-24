@@ -477,6 +477,123 @@ may itself act several dots ahead of output. The data cannot
 locate an internal latch or tell when the electrical signal reaches
 the connector. See the [capture and packet checks](qualification/vi-output.md#unit-scale-and-tagged-deadlines).
 
+### Timing a commit from the VI interrupt
+
+We can narrow the eight-dot CURRENT bracket by polling the CPU's
+interrupt input directly. Measured from that edge, **three source
+pixels plus about 3.4 dots** fits the deadline on this console.
+This includes time spent delivering the interrupt.
+It measures a different interval from the live H_VIDEO comparison.
+
+On an NTSC build pick **IRQ deadline up** or **IRQ deadline down**
+on 2703 (RGBA16) or 2707 (RGBA32). These keep the same TEST_MODE
+settings, target groups, H starts and V window as the end race.
+The right edge stays at 748 except for the four tag rows. Capture
+the 720×240 output during the hold, save the matching RAW packet
+after END and run `python3 tools/measure_vi_scanout.py raw.bin still*.png`.
+The four [tag digits](#matching-each-field-to-its-store-times) now
+XOR to zero. The decoder rejects pictures from the other experiment.
+
+| Dots/pixel | X scale | Forward schedule | Reverse schedule |
+|---:|---|---|---|
+| 1 | `0x400` | `ac0…ac3` | `ad0…ad3` |
+| 2 | `0x200` | `ac4…ac7` | `ad4…ad7` |
+| 4 | `0x100` | `ac8…acb` | `ad8…adb` |
+| 16 | `0x040` | `acc…acf` | `adc…adf` |
+
+| `RUN 2707 00000ac1` · field 230 | `RUN 2703 00000ad5` · field 191 |
+|---|---|
+| ![Pink suffix begins at 577](screenshots/vi/irq-32.png) | ![White suffix begins at 587](screenshots/vi/irq-16.png) |
+
+In both images the last active line carries the split. For example,
+in the left picture the last low and first high interrupt samples put
+the offer 4,810…4,811 CPU clocks after the rising edge. Column 577
+places the change at dot 630.89. At about 0.12982 dot per CPU clock
+this gives a lead of **6.34…6.47 dots**.
+
+#### Three stores per field
+
+The [worker](../src/vi/vi_output_irq.S) samples bit 10 of CP0 Cause
+(IP2), with only VI enabled in MI and CPU interrupt delivery disabled.
+Every timed store uses the same instruction and writes zero. Each
+offer time is the Count read one instruction before the store.
+
+1. At CURRENT 42, catch IP2 rising, then acknowledge through VI_CURRENT
+   well into the line. Watch IP2 fall. This measures the path through
+   the store, VI, MI and the CPU interrupt input together.
+2. Aim another acknowledgement at the next programmed compare,
+   CURRENT 54. An early write leaves the new interrupt pending.
+   A late one clears it. Check both MI_INTR and Cause after settling.
+3. At CURRENT 234, catch IP2 rising again. This time commit lane 3 of
+   VI_STAGED_DATA. The interrupt remains pending through the write.
+   Compare this field's Count stamps to the edge on row 99.
+
+For zero-based field `f`, let `p` be `f` going forward and `299 − f`
+going back. The first and third delays are
+`2384 + 8 × (parameter & 3) + (13 × p mod 32)` Count ticks from
+their respective opening stamps. The second gate is 17,875 ticks
+from the first opening plus `(p mod 64) − 40`. Slots 0 and 63 use
+−128 and +128 instead as unambiguous controls.
+
+#### What the fixed term includes
+
+Apply the [same bracket test](#testing-a-constant-term) to the
+247 tagged fields from both boots. Here the lead is measured from
+the pre-store stamp, taking the observed rise of IP2 as dot zero.
+The last two columns give the allowed fixed term in dots for each
+choice of pixel coefficient.
+
+| Dots/pixel | RGBA16 fields | RGBA32 fields | Three pixels | 2.8 pixels |
+|---:|---:|---:|---:|---:|
+| 1 | 46 | 35 | 3.331…3.436 | 3.531…3.636 |
+| 2 | 32 | 24 | 3.316…3.766 | 3.716…4.166 |
+| 4 | 25 | 25 | 3.308…3.860 | 4.108…4.660 |
+| 16 | 29 | 31 | 2.075…3.716 | 5.275…6.916 |
+
+Fixing the slope at **three pixels** leaves 3.33…3.44 dots in common. The two boots
+separately give 3.33…3.45 and 3.27…3.44. A slope of **2.8 pixels** needs at
+least 5.27 extra dots at the slowest scale and at most 3.64 at
+unit scale. A constant correction to the interrupt time cannot
+reconcile those requirements.
+
+Allowing both terms to vary gives 2.96…3.03 pixels. Allowing
+another Count tick (±0.26 dot) on every field gives 2.87…3.06
+pixels, or 3.07…3.70 dots with the slope fixed at three. These
+are consistency checks under the one-pixel rounding model. The
+last decimal places help reproduce the intersection. They exceed
+our absolute accuracy. For example, snapping each measured crossing
+to the nearest source pixel boundary shifts the three-pixel result
+to 3.50…3.53 dots.
+
+The two interrupt controls let us test how much of this lead could
+come from the measurement itself. Acknowledging a pending interrupt
+took 19…21 CPU clocks (2.47…2.73 dots) from the pre-store stamp
+to IP2 going low, depending on CPU phase. Racing the next compare
+put the cutoff about 18…20 clocks before the predicted IP2 rise.
+Some of these races produced an interrupt pulse just one CPU sample
+wide even though the settled interrupt was clear.
+
+Subtracting a round trip assumes that the start of a line and the
+VI compare coincide, both stores take equally long to reach their
+destinations, and rising and falling interrupts propagate identically.
+Under those assumptions, subtracting the first acknowledgement's
+delay for the pixel store's phase leaves **0.60…0.95 dot** beyond
+three pixels. This subtraction also removes the time the store
+itself takes to reach the VI.
+
+To compare with an absolute CPU estimate, let `d` be the delay in
+dots from horizontal zero to the CPU seeing IP2. Starting the clock
+that much later makes the apparent lead **larger** by `d`. A fixed
+term of 2.8 dots alongside three pixels would need about 0.6 dot of
+delay. Neither acknowledgement isolates `d`. Even the pre-store stamp
+is one CPU clock (0.13 dot) earlier than SW itself.
+
+The [field measurements](screenshots/vi/irq-fields.csv) and
+[qualification record](qualification/vi-output.md#interrupt-referenced-live-writes)
+include the phase and calibration details. The optical measurements
+remain observations. The ROM checks the register state, interrupt
+behavior, schedule and retained data independently.
+
 ## Reading frozen banks
 
 **Both banks can supply a repeating picture.** In RGBA32 replicate

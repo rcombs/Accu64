@@ -89,6 +89,7 @@ named scratch and the owning overlay.
 | `0000020b`–`0000020d` on 2707 | Both [horizontal margins](vi-output-blanking.md#where-the-capture-clips) together, 300 fields |
 | Selected values from `00000303` through `00000751` | [Window sweeps](vi-output-blanking.md#reproduce-the-window-experiments), 300 fields |
 | `00000a20`–`00000a2f` and `00000a50`–`00000abf` on 2703 and 2707 | [Live writes in both pixel formats](vi-output-banks.md#comparing-the-two-pixel-formats), 300 fields |
+| `00000ac0`–`00000adf` on 2703 and 2707 | [Interrupt acknowledgement and pixel deadlines](vi-output-banks.md#timing-a-commit-from-the-vi-interrupt), 300 tagged fields |
 | `00000ae0`–`00000aff` on 2703 and 2707 | [Live window and pixel deadlines](vi-output-banks.md#measuring-the-fixed-delay), 300 tagged fields |
 
 Profile bits are1 gamma,2 gamma dither,4 divot and8 dither filter. All16
@@ -180,6 +181,7 @@ decode the fields. All sizes include the header and four bank maps.
 | VOB1 | 2,428 | 2707, 2703 | Source hashes in witnesses |
 | VOC1 | 165,628 | 2703, 2707 | 300 visits, each with eight Count and VI words followed by a 128-word map |
 | VOD1 | 242,428 | 2703, 2707 | 300 fields with 16 horizontal end offers, one pixel commit and one map each |
+| VOI1 | 252,028 | 2703, 2707 | 300 fields with two interrupt acknowledgements, one pixel commit and one map each |
 | VOR1 | 242,428 | 2703 | 300 fields × 40 actions, each recording start and end Count, address, data and CURRENT |
 | VOP1 | 177,628 | 2704 | 300 visits, each with 18 timing and state words and room for a 128-word map |
 
@@ -194,6 +196,24 @@ four words each. The words are Count just before the store, Count
 after the ordered CTRL read, CURRENT and H_VIDEO. The stop CURRENT,
 CTRL and 128 diagnostic slots follow. The [optical tag](vi-output-banks.md#measuring-the-fixed-delay)
 selects one of these fields by zero-based index.
+
+VOI1 witnesses 0…4 give the base gate, target address, MI mask
+before the IRQ probe, restore flag (zero after cleanup) and live
+MI mask. Each 832-byte field contains three 104-byte records for
+CURRENT 42, 54 and 234, then stop CURRENT, CTRL and 128 diagnostic
+slots. Each record has the following words in order.
+
+| Words | Meaning |
+|---|---|
+| 0…1 | Opening and closing Count around the rising edge samples |
+| 2…9 | Eight CP0 Cause reads. Words 0…9 are unused for the middle record |
+| 10…12 | Consecutive Count reads just before SW and Count after the post-store samples |
+| 13…20 | Eight CP0 Cause reads starting 16 CPU clocks after word 11 |
+| 21…25 | Settled CURRENT, MI_INTR, Cause, VI_INTR and requested gate in Count |
+
+The [scanout decoder](../tools/measure_vi_scanout.py) converts these
+to **CPU clocks** and uses each optical field number to select the
+commit. The XOR of the four digits is zero for VOI1 and 31 for VOD1.
 
 VOR1 records zero in place of an omitted read. Use the operation mask
 to distinguish an omitted read from a zero value. VOP1 uses witnesses

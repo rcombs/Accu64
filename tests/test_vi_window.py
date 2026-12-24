@@ -1,5 +1,6 @@
 import csv
 import unittest
+from collections import Counter
 from pathlib import Path
 
 try:
@@ -18,6 +19,60 @@ SAMPLES = Path(__file__).resolve().parents[1] / "docs/screenshots/vi"
 
 @unittest.skipIf(np is None, "Native capture analysis requires Pillow and NumPy")
 class ViWindowImages(unittest.TestCase):
+    def test_irq_deadlines(self):
+        from tools.measure_vi_scanout import deadline_tag, irq_offer, irq_rise
+        from tools.measure_vi_window import K, P, cross
+
+        with (SAMPLES / "irq-holds.csv").open() as f:
+            holds = {(r["run"], r["generation"]): r for r in csv.DictReader(f)}
+        self.assertEqual({(int(h["test"]), int(h["arg"], 16)) for h in holds.values()},
+                         {(t, a) for t in (2703, 2707) for a in range(0xac0, 0xae0)})
+        totals = Counter()
+        with (SAMPLES / "irq-edges.csv").open() as f:
+            for row in csv.DictReader(f):
+                key = row["run"], row["generation"]
+                for outcome in ("cleared", "retained"):
+                    totals[key, outcome] += int(row[outcome])
+                self.assertLessEqual(float(row["clear_lower"]), float(row["retained_upper"]))
+        seen = set()
+        found = []
+        with (SAMPLES / "irq-fields.csv").open() as f:
+            for row in csv.DictReader(f):
+                key = row["run"], row["generation"]
+                hold = holds[key]
+                self.assertNotIn((key, row["field"]), seen)
+                seen.add((key, row["field"]))
+                totals[key, "images"] += 1
+                for name in ("test", "arg", "dx"):
+                    self.assertEqual(row[name], hold[name])
+                stamp = {k: int(row[k]) for k in ("open", "close", "prior", "offer")}
+                stamp["rise"] = [int(v) << 10 for v in row["rise"]]
+                phase = irq_offer(stamp, int(hold["origin"])) - int(hold["fast_phase"])
+                self.assertEqual(phase % 3, int(row["phase"]))
+                age = irq_offer(stamp, stamp["open"])
+                lo, hi = irq_rise(stamp)
+                self.assertEqual((age - hi, age - lo), (int(row["age_lo"]), int(row["age_hi"])))
+                rate = 299 * 263 * 3094 / (8 * int(hold["ticks"]))
+                dot = float(row["dot"])
+                self.assertAlmostEqual(dot - (age - lo) * rate, float(row["lo"]), delta=0.0011)
+                self.assertAlmostEqual(dot - (age - hi) * rate, float(row["hi"]), delta=0.0011)
+                if row["run"] != "matrix" or row["file"] not in ("case-004-5.png", "case-014-2.png"):
+                    continue
+                bpp = 16 if row["test"] == "2703" else 32
+                frame = read(SAMPLES / f"irq-{bpp}.png")
+                packet = dict(format="VOI1", parameter=int(row["arg"], 16), bpp=bpp,
+                              visits=range(300))
+                self.assertEqual(deadline_tag(frame, packet), int(row["field"]))
+                c = int(row["column"])
+                mid = (frame[98, c-3:c].mean() + frame[99, c+2:c+5].mean()) / 2
+                self.assertAlmostEqual((cross(frame[99] - mid, c, 1) - K) / P, dot, places=3)
+                found.append(bpp)
+        self.assertCountEqual(found, [16, 32])
+        for key, hold in holds.items():
+            self.assertEqual(totals[key, "cleared"] + totals[key, "retained"], 300)
+            for name in ("cleared", "retained", "images"):
+                self.assertEqual(totals[key, name], int(hold[name]))
+
     def test_tagged_deadlines(self):
         with (SAMPLES / "deadline-fields.csv").open() as f:
             records = {(r["run"], r["file"]): r for r in csv.DictReader(f)}
