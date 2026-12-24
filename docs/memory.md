@@ -5634,6 +5634,17 @@ also checks three load openings and both IRQ observers on each of
 the eight intermediate lengths. Decode the previous and expanded
 PRC3 layouts with `tools/check_pi_read_chunks.py`.
 
+**#2524 parameters `9` and `a`** sweep both edges of the second load
+stall at one CPU clock per opening. They cover the eight-byte row
+clip, the source offset by two bytes, and aligned 136- and 256-byte
+sources. Each phase brackets the first extra delay and the first
+steady return with the original load and its matched sham. The
+row clip changes the open RDRAM row. Its steady endpoint uses the
+phase-specific row-turn cost after the transient. The other cases
+settle to the sham. Independent load-free visits check the terminal
+MI and Cause endpoints in each phase. Default includes adjacent
+openings at both edges alongside its aligned-width controls.
+
 [Console qualification](qualification/memory.md#prc3-outbound-pi-source-chunks)
 
 ### PI commands following a posted RDRAM store
