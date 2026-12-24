@@ -51,12 +51,10 @@ static void reuse_distance_inspect(volatile struct reuse_distance_row *r, uint32
         r->flags |= DISTANCE_BAD_RI;
 }
 
-static int32_t reuse_distance_quiet(const volatile struct reuse_distance_row *r, struct reuse_arm arm)
+static int32_t reuse_distance_quiet(struct reuse_arm arm, bool dirty, int32_t length, unsigned phase)
 {
-    const int32_t length = r->length;
-    const unsigned residue = r->phase % 3;
+    const unsigned residue = phase % 3;
     const bool far = arm.geometry == FAR;
-    const bool dirty = r->dirty;
     if (arm.shift && length > 1) {
         const int32_t shifted_tail[] = {1, 0, 2};
         return 253 + 6 * dirty + 15 * far + shifted_tail[residue] + 96 * (length - 2);
@@ -89,7 +87,8 @@ static void reuse_distance_score(struct accu_result *result, volatile struct reu
                finish by +2938 Count, ahead of the next NTSC BANK edge.
                Refresh-crossing clocks depend on where the burst meets
                the edge within the observed RI bracket. */
-            const int32_t expected = reuse_distance_quiet(&group[j], arms[group[j].arm]);
+            const int32_t expected = reuse_distance_quiet(arms[group[j].arm], group[j].dirty,
+                                                          group[j].length, group[j].phase);
             if (expected <= DISTANCE_QUIET_CLOCKS) {
                 group[j].expected_cycles = expected;
                 accu_timing_check(result, group[j].cycles, expected, expected);

@@ -1,4 +1,5 @@
 #include "vr4300_reuse.h"
+#include "vr4300_reuse_loop.inc"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 
@@ -84,25 +85,7 @@
     nop
     nop
     nop
-2:  lw      $t1,0($a0)
-    /* A dependent refill can replace the dirty primary line. Keep the
-       four loads and both store slots fixed (VR4300 UM §11.3.2). */
-    .if \dirty
-      sw    $t0,8($a0)
-    .else
-      nop
-    .endif
-    lw      $t2,0($t1)
-    ori     $t7,$t0,0x8000
-    lw      $t3,0($t2)
-    .if \dirty
-      sw    $t7,8($t2)
-    .else
-      nop
-    .endif
-    addiu   $t0,$t0,-1
-    bnez    $t0,2b
-     lw     $a0,0($t3)
+    reuse_loop .Lring\@,.Lring\@,\dirty
     sync
     mfc0    $t4,$9
     .if \prefix

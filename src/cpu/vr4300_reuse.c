@@ -107,9 +107,7 @@ static void flush_lines(uint32_t *const addr[4])
         data_cache_hit_writeback_invalidate((void *)((uintptr_t)addr[i] & ~(LINE - 1u)), LINE);
 }
 
-static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_sample *out,
-                       volatile uint32_t address[4], unsigned length, unsigned phase,
-                       reuse_phased_worker *worker)
+static void reuse_ring(struct reuse_arm arm, uint32_t *nodes[4], volatile uint32_t address[4])
 {
     uint32_t *const slot = reuse_ram + SLOT_OFFSET / 4;
     uint32_t *const other = slot + CACHE_BYTES / 4;
@@ -118,7 +116,10 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     uint32_t *const c = arm.geometry == TWO_LINE ? a + 1 : slot - LINE / 4 + third_offset / 4;
     uint32_t *const d = arm.geometry == TWO_LINE ? other + 1 : other - LINE / 4 + third_offset / 4;
 
-    uint32_t *const nodes[] = {a, c, other, d};
+    nodes[0] = a;
+    nodes[1] = c;
+    nodes[2] = other;
+    nodes[3] = d;
 
     flush_lines(nodes);
     for (unsigned i = 0; i < 4; ++i) {
@@ -127,6 +128,15 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     }
     write_word(a + 2, initial[0]);
     write_word(other + 2, initial[1]);
+}
+
+static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_sample *out,
+                       volatile uint32_t address[4], unsigned length, unsigned phase,
+                       reuse_phased_worker *worker)
+{
+    uint32_t *nodes[4];
+    reuse_ring(arm, nodes, address);
+    uint32_t *const a = nodes[0], *const other = nodes[2];
     *out = (struct reuse_sample){0};
     __asm__ volatile("sync" ::: "memory");
 
@@ -265,6 +275,7 @@ static void reuse_prefix_case(struct accu_result *result, unsigned id, bool dirt
 }
 
 #include "vr4300_reuse_distance.inc"
+#include "vr4300_reuse_cut.inc"
 
 static void reuse_case(struct accu_result *result, unsigned index)
 {
@@ -276,7 +287,12 @@ static void reuse_case(struct accu_result *result, unsigned index)
         {locality ? FAR : geometry, 0},
     };
 
-    if (accu_test_argument() == REUSE_PREFIX) {
+    const unsigned profile = accu_test_argument();
+    if (index == REUSE_LAST - REUSE_FIRST && (profile == RUC_FORWARD || profile == RUC_REVERSE)) {
+        reuse_cut_case(result, profile);
+        return;
+    }
+    if (profile == REUSE_PREFIX) {
         if (dirty && (locality || geometry != TWO_LINE))
             reuse_distance_case(result, REUSE_FIRST + index, arms);
         else
@@ -695,6 +711,10 @@ static const struct accu_parameter_range prefix_ranges[] = {{REUSE_PREFIX, REUSE
 static const struct accu_parameters prefix_parameters = {.ranges = prefix_ranges, .range_count = 1};
 static const struct accu_parameter_range distance_ranges[] = {{REUSE_PREFIX, REUSE_PREFIX, 1, "Phased clean and dirty distance prefixes"}};
 static const struct accu_parameters distance_parameters = {.ranges = distance_ranges, .range_count = 1};
+static const struct accu_parameter_range cut_ranges[] = {
+    {REUSE_PREFIX, RUC_REVERSE, 1, "Phased clean and dirty distance prefixes"},
+};
+static const struct accu_parameters cut_parameters = {.ranges = cut_ranges, .range_count = 1};
 
 const struct accu_test_meta accu_meta_1010 = {
     .trace = &accu_refresh_cadence_action, .parameters = &prefix_parameters
@@ -725,7 +745,7 @@ const struct accu_test_meta accu_meta_1016 = {
 };
 
 const struct accu_test_meta accu_meta_1017 = {
-    .trace = &accu_refresh_cadence_action, .parameters = &distance_parameters
+    .trace = &accu_refresh_cadence_action, .parameters = &cut_parameters
 };
 
 static const struct accu_parameter_range walk_ranges[] = {{WALK_PREFIX, WALK_PREFIX, 1, "Quiet traversal checkpoints"}};

@@ -9,6 +9,10 @@
 #define REUSE_SHORT_RI 76
 #define REUSE_DISTANCE_RI_BEFORE 80
 #define REUSE_DISTANCE_RI_END 84
+#define REUSE_CUT_B 88
+#define REUSE_CUT_TAGS 92
+#define REUSE_CUT_CODE_OFFSET 0x06000
+#define REUSE_CUT_CODE_BYTES 0x600
 
 #ifndef __ASSEMBLER__
 #include "accu64.h"
