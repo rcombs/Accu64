@@ -5475,3 +5475,44 @@ in reciprocal orders.
 python3 -B tools/scope_mailbox.py select accu64.z64 akr1.z64 2858 1
 python3 -B tools/check_pi_ack_return.py mailbox.bin --check --json phases.json
 ```
+
+### RSL1 resident store before an uncached register load
+
+**#2859** holds the load and immediate consumer at fixed PCs in the
+AKR1 worker. Two common stores land in a warmed result line with one
+instruction between them. The last store to that line can be absent,
+immediately before the load, or one slot earlier. The unused slots
+execute NOPs. The following store uses either the loaded word or an
+independent preloaded word. The same bodies with a NOP at the load PC
+supply the dry control.
+
+The load targets idle PI_STATUS, stopped VI_STATUS, or the read-only
+MI_VERSION register. The PI and VI reads cross the RCP device path.
+MI_VERSION supplies a local MI comparison with a distinct fixed value.
+Scanout crosses an empty field before stopping, and refresh is paused
+only around the warmed worker. Each visit records the guarded DPC
+origin, both Count triplets, the returned and stored words, and the
+resident line tags and guard words. The ROM checks the device state,
+resident words, physical backing and guards after refresh resumes.
+
+All six openings are scored in CPU clocks. The gate fixes the opening
+relative to the guarded DPC origin. The load's scheduled slot is seven
+clocks after the last opening stamp. The result includes any stall
+before the load. The dry bodies all take 10 clocks. With an independent
+consumer and the last store absent or spaced, PI and VI take
+32, 31, 31 clocks by successive opening residues. MI takes 21, 20, 21.
+An adjacent predecessor shifts each curve by one opening and adds one
+clock. At the same opening its excess ranges from zero to two clocks.
+The dependent consumer adds one clock to each register-read case. The
+phase shift is consistent with a one-clock stall before a
+phase-sensitive read response. No external bus signal is sampled.
+
+Default covers the complete matrix. Parameters 1 and 2 run the same
+visits in forward and reverse order. [VR4300 User's Manual §§4.6.5 and
+4.6.7](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rsl1.z64 2859 1
+python3 -B tools/check_pi_resident_store_read.py mailbox.bin --check --json phases.json
+```
