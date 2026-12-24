@@ -24,6 +24,7 @@
 #define DLR_POST      (DLR_PRE + DLR_TAGS * 4)
 #define DLR_VALUES    (DLR_POST + DLR_TAGS * 4)
 #define DLR_TAG_SAVE  (DLR_VALUES + 24)
-#define DLR_BYTES     (DLR_TAG_SAVE + 8)
+#define DLR_ORIGIN    (DLR_TAG_SAVE + 8)
+#define DLR_BYTES     (DLR_ORIGIN + 8)
 
 #endif

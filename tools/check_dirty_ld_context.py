@@ -16,6 +16,8 @@ except ImportError:
 
 HEADER = struct.Struct(">22I")
 ROW = struct.Struct(">64I")
+PHYSICAL_HEADER = struct.Struct(">24I")
+PHYSICAL_ROW = struct.Struct(">66I")
 AXES = ("visit", "width", "prefix", "state", "placement", "launch", "phase")
 TIMES = ("body", "tail", "ordered")
 WIDTHS = ("LW", "LD")
@@ -32,32 +34,39 @@ def decode(raw):
         raise ValueError("Truncated DLR1 header")
     header = HEADER.unpack_from(raw)
     magic, version, complete, expected, flags, stride, full, elapsed = header[:8]
-    if (magic, version, stride) != (0x444c5231, 1, ROW.size) or full not in (0, 1):
+    header_size = PHYSICAL_HEADER.size if version == 2 else HEADER.size
+    row_format = PHYSICAL_ROW if version == 2 else ROW
+    if magic != 0x444c5231 or version not in (1, 2) or stride != row_format.size or full not in (0, 1):
         raise ValueError("Unknown DLR1 packet layout")
     if mailbox is not None and mailbox["parameter"] != full:
         raise ValueError("DLR1 mailbox profile mismatch")
     cases = [(placement, 0, prefix) for placement, prefix in product(range(full + 1), (0, 2, 6, 12))]
     if full:
         cases.extend((0, launch, 12) for launch in (1, 2, 3))
-    phases = range(6) if full else (0, 3)
+    phases = range(6) if full else range(3) if version == 2 else (0, 3)
     order = [(width, prefix, state, placement, launch, requested)
              for placement, launch, prefix in cases
              for width, state, requested in product(range(2), range(3), phases)]
-    visits = [(visit, *cell) for visit in range(2) for cell in (reversed(order) if visit else order)]
-    if expected != len(visits) or complete > expected or len(raw) != HEADER.size + complete * ROW.size:
+    visits = [(visit, *cell[:-1], cell[-1] + (3 * visit if version == 2 and not full else 0))
+              for visit in range(2) for cell in (reversed(order) if visit else order)]
+    if expected != len(visits) or complete > expected or len(raw) != header_size + complete * row_format.size:
         raise ValueError("Invalid DLR1 packet length")
 
     rows = []
-    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, words in enumerate(row_format.iter_unpack(raw[header_size:])):
         key = words[:7]
         if key != visits[index]:
             raise ValueError(f"Unexpected DLR1 visit at row {index}")
         work = words[10:]
         stamps, ri = work[5:11], work[11:17]
         age = (relative(stamps[2], ri[1]), relative(stamps[2], ri[0])) if any(ri[:2]) else None
+        actual_phase = phase(stamps)
+        origin = work[54] if version == 2 else 0
+        if version == 2 and actual_phase is not None:
+            actual_phase = 2 * (relative(stamps[2], origin) % 3) + (actual_phase & 1)
         rows.append(dict(zip(AXES, key)) | dict(
             flags=words[7], beam=(words[8], work[17]), busy=words[9], stamps=stamps,
-            ri=ri, age=age, actual_phase=phase(stamps), body=relative(stamps[3], stamps[2]),
+            ri=ri, age=age, actual_phase=actual_phase, body=relative(stamps[3], stamps[2]),
             tail=relative(stamps[4], stamps[3]), ordered=relative(stamps[5], stamps[4]),
             pre_tags=work[18:32], post_tags=work[32:46],
             values=[work[i] << 32 | work[i + 1] for i in range(46, 52, 2)],

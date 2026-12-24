@@ -1,11 +1,12 @@
 #include "dirty_ld_context_layout.h"
 #include "probe_devices.h"
+#include "rdp/rdp_test.h"
 #include "refresh.h"
 #include "test_policy.h"
 
 enum {
     DLR_ID = 2461, DLR_MAGIC = 0x444c5231, /* DLR1 */
-    DLR_FULL = 1, DLR_PASSES = 2, DLR_PHASES = 6, DLR_DEFAULT_PHASES = 2,
+    DLR_FULL = 1, DLR_PASSES = 2, DLR_PHASES = 6, DLR_DEFAULT_PHASES = 3,
     DLR_PLACEMENTS = 2, DLR_WIDTHS = 2, DLR_PREFIXES = 4, DLR_AGES = 4, DLR_STATES = 3,
     DLR_ROWS = DLR_PASSES * DLR_PHASES * DLR_WIDTHS * DLR_STATES *
                (DLR_PLACEMENTS * DLR_PREFIXES + DLR_AGES - 1),
@@ -25,6 +26,7 @@ struct dlr_work {
     uint32_t pre[DLR_TAGS], post[DLR_TAGS];
     uint64_t values[3];
     uint32_t saved_tag[2];
+    uint32_t origin;
 };
 
 struct dlr_row {
@@ -36,6 +38,7 @@ struct dlr_packet {
     uint32_t magic, version, complete, expected, flags, stride, full, elapsed;
     uint32_t runner, body, frame, tail, victims[DLR_PLACEMENTS];
     uint32_t vi[4], ages[DLR_AGES];
+    uint32_t origin;
     struct dlr_row rows[DLR_ROWS];
 };
 
@@ -47,7 +50,8 @@ extern const uint32_t dlr_image[], dlr_end[], dlr_body[], dlr_close[], dlr_repor
 _Static_assert(sizeof(struct dlr_work) == DLR_BYTES && offsetof(struct dlr_work, stamp) == DLR_STAMPS &&
     offsetof(struct dlr_work, pre) == DLR_PRE && offsetof(struct dlr_work, post) == DLR_POST &&
     offsetof(struct dlr_work, values) == DLR_VALUES && offsetof(struct dlr_work, saved_tag) == DLR_TAG_SAVE &&
-    sizeof(struct dlr_row) == 256 && offsetof(struct dlr_packet, rows) == 88 &&
+    offsetof(struct dlr_work, origin) == DLR_ORIGIN &&
+    sizeof(struct dlr_row) == 264 && offsetof(struct dlr_packet, rows) == 96 &&
     sizeof DLR_REPORT <= ACCU_probe_packet_BYTES && DLR_BYTES <= ACCU_cop1_zero_live_BYTES,
     "DLR1 sampler and packet placement");
 _Static_assert((DLR_FRAME & 0x7ff) == 0x100 &&
@@ -130,13 +134,14 @@ static unsigned dlr_inspect(const struct dlr_row *r, unsigned slots, uintptr_t v
     const unsigned half = w->stamp[1] - w->stamp[0] - 1;
     unsigned flags = 0;
     if (half > 1 || w->stamp[2] - w->stamp[0] != 4 ||
-        (2 * (w->stamp[2] % 3) + half) % 6 != r->phase)
+        (2 * ((w->stamp[2] - w->origin) % 3) + half) % 6 != r->phase)
         flags |= BAD_STAMPS;
     const unsigned age = w->stamp[2] - w->ri[1];
 
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < w->age || age > w->age + 96 ||
-        ((w->ri[2] ^ w->ri[5]) & ~0x10000u))
+        ((w->ri[2] ^ w->ri[5]) & ~0x10000u) ||
+        (!r->launch && (w->ri[2] != w->ri[5] || w->stamp[5] - w->ri[0] >= 1600)))
         flags |= DLR_BAD_RI;
     for (unsigned i = 0; i < slots; ++i) {
         const uintptr_t hit = DLR_FRAME + 16 * i;
@@ -160,7 +165,7 @@ static unsigned dlr_inspect(const struct dlr_row *r, unsigned slots, uintptr_t v
     return flags;
 }
 
-static void dlr_visit(struct dlr_row *r)
+static void dlr_visit(struct dlr_row *r, uint32_t origin)
 {
     const unsigned slots = dlr_slots(r->prefix);
     const uintptr_t victim = dlr_victims[r->placement];
@@ -170,7 +175,7 @@ static void dlr_visit(struct dlr_row *r)
     r->beam = dlr_vi[4];
     r->busy = accu_refresh_devices_busy();
     DLR_WORK = (struct dlr_work){.phase = r->phase, .age = dlr_ages[r->launch],
-        .slots = slots, .victim = victim, .state = r->state};
+        .slots = slots, .victim = victim, .state = r->state, .origin = origin};
     ((void (*)(struct dlr_work *))CLR_RUNNER)(&DLR_WORK);
     r->work = DLR_WORK;
     r->busy |= accu_refresh_devices_busy();
@@ -194,14 +199,46 @@ static void dlr_measure(struct dlr_packet *p)
             const unsigned prefix = dlr_prefixes[launch ? DLR_PREFIXES - 1 : group % DLR_PREFIXES];
             dlr_install(width, prefix);
             for (unsigned j = 0; j < phases; ++j) {
-                const unsigned phase = (pass ? phases - 1 - j : j) * (DLR_PHASES / phases);
+                const unsigned phase = (pass ? phases - 1 - j : j) + (p->full ? 0 : pass * phases);
                 struct dlr_row *r = &p->rows[p->complete++];
                 *r = (struct dlr_row){.pass = pass, .width = width, .prefix = prefix, .state = state,
                                       .placement = placement, .launch = launch, .phase = phase};
-                dlr_visit(r);
+                dlr_visit(r, r->launch ? 0 : p->origin);
                 p->flags |= r->flags;
             }
         }
+}
+
+static void dlr_score_quiet(struct accu_result *result, const struct dlr_row *r, unsigned prefix)
+{
+    /* Cumulative CPU clocks at the body close and at the trailing LD close.
+       On both Count halves LW and LD give the same prediction. */
+    static const uint16_t clocks[DLR_PLACEMENTS][DLR_STATES][DLR_PREFIXES][3][2] = {
+        {
+            {{{4,39}, {4,39}, {4,40}}, {{7,42}, {7,42}, {7,43}},
+             {{15,51}, {15,50}, {15,50}}, {{27,63}, {27,62}, {27,62}}},
+            {{{45,81}, {44,80}, {45,80}}, {{88,123}, {87,122}, {87,122}},
+             {{244,279}, {243,278}, {242,277}}, {{478,513}, {477,512}, {476,511}}},
+            {{{45,114}, {44,113}, {45,113}}, {{118,184}, {117,183}, {117,184}},
+             {{400,466}, {399,465}, {399,466}}, {{823,889}, {822,888}, {822,889}}},
+        }, {
+            {{{4,39}, {4,39}, {4,40}}, {{7,42}, {7,42}, {7,43}},
+             {{15,51}, {15,50}, {15,50}}, {{27,63}, {27,62}, {27,62}}},
+            {{{38,73}, {37,72}, {37,73}}, {{80,115}, {79,114}, {80,115}},
+             {{235,270}, {234,269}, {236,271}}, {{469,504}, {468,503}, {470,505}}},
+            {{{38,88}, {37,87}, {37,88}}, {{92,141}, {91,140}, {92,140}},
+             {{302,351}, {301,350}, {302,350}}, {{617,666}, {616,665}, {617,665}}},
+        },
+    };
+    const uint32_t *const stamp = r->work.stamp;
+    const unsigned half = stamp[1] - stamp[0] - 1;
+    const uint16_t *const expected = clocks[r->placement][r->state][prefix][r->phase % 3];
+    const unsigned endpoints[] = {expected[0], expected[1], expected[1] + 4u};
+    for (unsigned i = 0; i < sizeof endpoints / sizeof *endpoints; ++i) {
+        const unsigned want = endpoints[i] - ((endpoints[i] + half) & 1);
+        const unsigned observed = 2 * (stamp[3 + i] - stamp[2]) - half;
+        accu_timing_check(result, observed, want, want);
+    }
 }
 
 static void dlr_score(struct accu_result *result, const struct dlr_row *r)
@@ -213,6 +250,10 @@ static void dlr_score(struct accu_result *result, const struct dlr_row *r)
         {{2, 3, 7, 13}, {18, 39, 117, 234}, {18, 45, 150, 308}},
     };
     const unsigned i = r->prefix == 12 ? 3 : r->prefix == 6 ? 2 : r->prefix != 0;
+    if (!r->launch) {
+        dlr_score_quiet(result, r, i);
+        return;
+    }
     const uint32_t *const count = r->work.stamp;
     const int32_t body = (int32_t)(count[3] - count[2]);
     const int32_t tail = (int32_t)(count[4] - count[3]);
@@ -220,17 +261,17 @@ static void dlr_score(struct accu_result *result, const struct dlr_row *r)
 
     const int32_t tail_min = r->state != DLR_DIRTY ? 17 :
                             (r->placement ? 24 : 33) + !r->prefix;
-    if (r->launch && r->state == DLR_DIRTY) {
+    if (r->state == DLR_DIRTY) {
         /* Near refresh, the extra time can move across the first close
            between the final replacements and the trailing demand. */
-        accu_timing_check(result, body, lo, 453);
-        accu_timing_check(result, tail, tail_min, 76);
-        accu_timing_check(result, body + tail, 470, 488);
+        accu_timing_check(result, 2 * body, 2 * lo, 906);
+        accu_timing_check(result, 2 * tail, 2 * tail_min, 152);
+        accu_timing_check(result, 2 * (body + tail), 940, 976);
     } else {
-        accu_timing_check(result, body, lo, lo + (r->state != DLR_HOT || r->prefix != 0));
-        accu_timing_check(result, tail, tail_min, tail_min + 1);
+        accu_timing_check(result, 2 * body, 2 * lo, 2 * (lo + (r->state != DLR_HOT || r->prefix != 0)));
+        accu_timing_check(result, 2 * tail, 2 * tail_min, 2 * (tail_min + 1));
     }
-    accu_timing_check(result, (int32_t)(count[5] - count[4]), 2, 2);
+    accu_timing_check(result, 2 * (int32_t)(count[5] - count[4]), 4, 4);
 }
 
 static void dlr_capture(struct accu_result *result)
@@ -265,7 +306,7 @@ static void dirty_ld_context(struct accu_result *result)
     struct dlr_packet *const p = &DLR_REPORT;
     memset(p, 0, offsetof(struct dlr_packet, rows));
     p->magic = DLR_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof(struct dlr_row);
     p->full = accu_test_argument() == DLR_FULL;
     p->expected = p->full ? DLR_ROWS :
@@ -280,7 +321,7 @@ static void dirty_ld_context(struct accu_result *result)
         p->victims[i] = dlr_victims[i];
     memcpy(p->ages, dlr_ages, sizeof p->ages);
     accu_after_cleanup(dlr_capture);
-    if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() ||
+    if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() || !accu_rdp_entry_phase(&p->origin) ||
         dlr_end - dlr_image > CODE_MAX / 4 ||
         !accu_expansion_workspace(PhysicalAddr((void *)DLR_FRAME) - 16, DLR_TAIL - DLR_FRAME + 32) ||
         !accu_expansion_workspace(PhysicalAddr((void *)DLR_NEAR) - 16, 16 * (DLR_SLOTS + 2)) ||

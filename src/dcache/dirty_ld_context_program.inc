@@ -103,6 +103,7 @@ dlr_image:
     sw      $t6,DLR_RI+8($s0)
 9:  lw      $t6,DLR_AGE($s0)
     lw      $a3,DLR_PHASE($s0)
+    lw      $s4,DLR_ORIGIN($s0)
     addu    $t6,$t6,$t3
     sync
     move    $v1,$zero
@@ -113,7 +114,7 @@ dlr_image:
 
     li      $t9,CLR_RUNNER
     addiu   $t9,$t9,.Ldlr_runway-dlr_image+20
-    accu_count_phase_jump
+    accu_count_phase_jump $s4
 .Ldlr_runway:
     .rept 5
     nop
