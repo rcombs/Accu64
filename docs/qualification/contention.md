@@ -3459,6 +3459,14 @@ recorded both outcomes at lead 1,664 and tap 1,288. The guest scores
 separate early, delayed and late gates. The four-Count sweep retains
 the transition apertures and original Count stamps for analysis.
 
+A later PTM1 qualification reproduced a 35-Count load at lead 1,640
+and tap 1,328 on the short-transfer guard, including on the pre-change
+ROM. The miss used a later launch relative to the BANK stamp and the
+guard still contained poison. The short arm now scores four Count
+earlier at tap 1,324 under the existing 36–58 Count bound. The two
+136-byte arms still score at 1,328. Both tap ages remain in the sweep.
+[Matched captures](#ptm1-wr_len-phase-and-cartridge-page-controls)
+
 Pinned Ares `84c21368` and Mupen `04b9a397` both return the old +132
 word at lead 1,664 and taps 1,296 and 1,312 in all eight paired visits.
 At 1,312 their final-word loads take 41–55 and 35–48 Count respectively.
@@ -3517,6 +3525,43 @@ PIB1 #1599, and PDC1 #2683 parameter 7 also passed.
 The TAS-Mini archive
 `Accu64Validation/runs/pi-raw-mi-terminal-sample-6d94a9993d4b`
 retains the exact ROMs, raw packets, qualification and rebuild records.
+
+[Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
+
+### PTM1 WR_LEN phase and cartridge page controls
+
+#2513 parameters 9 and a passed 1,326 visits each on independent
+original NTSC Expansion Pak cold boots. Each boot ran both traversal
+orders at one RI BANK polarity. The DPC origin and three Count stamps
+verified all six WR_LEN launch residues. The actual opening was
+385–388 Count after the closing RI BANK stamp and every isolated read
+returned more than 100 Count before the projected next refresh bracket.
+VI was stopped and the PI domain and destination matched the earlier
+PTM1 captures. The ROM verdict covers the three observer values,
+terminal state, payload, guards and ACK.
+
+These are first-set openings in CPU clocks from the WR_LEN opening
+stamp. The immediately preceding opening was clear in each cell on
+both boots.
+
+| WR_LEN residue | Crossed PI_STATUS | Crossed MI | Crossed Cause | Single PI_STATUS | Single MI | Single Cause |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 and 3 | 2,492 | 2,499 | 2,511 | 2,373 | 2,381 | 2,393 |
+| 1 and 4 | 2,492 | 2,500 | 2,512 | 2,374 | 2,381 | 2,393 |
+| 2 and 5 | 2,491 | 2,499 | 2,511 | 2,373 | 2,380 | 2,392 |
+
+The launch sweep moves each register's cut by one CPU clock within
+each page placement. The matched single-page source moves the cuts
+118–119 CPU clocks earlier. PPR1's page-open estimate is 121.5 CPU
+clocks. Cause.IP2 for 256 bytes at residue zero was clear at 4,757 and
+set at 4,758, with respective returns at 4,761 and 4,762. The packet
+retains the measured opening and return of every read. These cuts
+locate visible bit changes for those read paths. Internal PI retirement
+remains unresolved.
+
+The TAS-Mini archive
+`Accu64Validation/runs/pi-terminal-launch-phase-d54543aa7448`
+retains the exact ROMs, raw packets, and scoped receipts.
 
 [Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
 
