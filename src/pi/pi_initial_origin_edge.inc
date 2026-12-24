@@ -12,6 +12,8 @@ enum {
     PDI_EMPTY = sizeof pdi_ladder + sizeof pdi_buffers * 3 + PDI_LATE,
     PDI_CELLS = PDV_ORIGINS * (PDI_PASSING + PDI_EMPTY),
     PDI_VISITS = PDV_VISITS * PDI_CELLS,
+    PDE_ADJACENT_TAPS = 2,
+    PDE_VISITS = PDI_VISITS + PDV_VISITS * PDE_ADJACENT_TAPS,
 };
 
 struct pdi_row {
@@ -26,7 +28,7 @@ struct pdi_packet {
     struct pdt_fixture fixture;
     struct accu_result grade;
     uint32_t origins[PDV_ORIGINS], screen_hash[PDV_ORIGINS];
-    struct pdi_row rows[PDI_VISITS];
+    struct pdi_row rows[PDE_VISITS];
 };
 
 _Static_assert(sizeof(struct pdi_row) == 808 && offsetof(struct pdi_packet, rows) == 180 &&
@@ -36,7 +38,8 @@ extern const uint32_t pdt_chunk_limit[];
 
 static inline const struct pdi_row *pdi_at(const struct pdi_packet *p, unsigned visit, unsigned cell)
 {
-    return &p->rows[visit * PDI_CELLS + (visit ? PDI_CELLS - 1 - cell : cell)];
+    const unsigned cells = p->expected / PDV_VISITS;
+    return &p->rows[visit * cells + (visit ? cells - 1 - cell : cell)];
 }
 
 #include "pi_second_buffer_edge.inc"
@@ -123,8 +126,9 @@ static PDT_CODE void pdi_grade(struct accu_result *result, const struct pdi_pack
         const int32_t nominal = 1139 * (int32_t)r->buffers;
         ACCU_TIMING_WINDOW(pdt_arrival(b, true), (struct pdt_band){nominal + 35, nominal + 215});
     }
-    if (p->full == PDE_SCOPE) {
-        pde_grade(p);
+    if (p->full != PDI_SCOPE) {
+        if (p->full == PDE_SCOPE)
+            pde_grade(p);
         accu_timing_finish(result);
         return;
     }
@@ -150,12 +154,16 @@ static PDT_CODE void pdi_grade(struct accu_result *result, const struct pdi_pack
     accu_timing_finish(result);
 }
 
-static PDT_CODE void pdi_run(struct accu_result *result, bool edge)
+static PDT_CODE void pdi_run(struct accu_result *result, unsigned profile)
 {
     const uint32_t begin = TICKS_READ();
+    const bool edge = profile != PDI_SCOPE, compact = profile == PDE_COMPACT;
+    const unsigned groups = compact ? 1 : PDV_VISITS;
+    const unsigned cells = compact ? PDE_COMPACT_CELLS : edge ? PDE_CELLS : PDI_CELLS;
+    const unsigned origins = compact ? 1 : PDV_ORIGINS;
     struct pdi_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct pdi_packet){.magic = PDI_MAGIC, .version = edge ? 4 : 2, .full = edge ? PDE_SCOPE : PDI_SCOPE,
-                             .expected = PDI_VISITS, .stride = sizeof(struct pdi_row)};
+    *p = (struct pdi_packet){.magic = PDI_MAGIC, .version = edge ? 5 : 2, .full = profile,
+                            .expected = groups * cells, .stride = sizeof(struct pdi_row)};
     memcpy(p->origins, pdv_origins, sizeof pdv_origins);
     const size_t gate_bytes = (uintptr_t)pdv_gate_end - (uintptr_t)pdv_gate;
     if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES || !pdv_compare_image() ||
@@ -166,16 +174,16 @@ static PDT_CODE void pdi_run(struct accu_result *result, bool edge)
         const uint32_t one = (*pdt_chunk_limit & 0xffff0000u) | 1u;
         accu_install_code((void *)pdt_pc(pdt_chunk_limit), &one, sizeof one);
 
-        for (unsigned origin = 0; origin < PDV_ORIGINS; ++origin)
+        for (unsigned origin = 0; origin < origins; ++origin)
             pdv_seed(origin);
         bool was_tap = false;
-        for (unsigned visit = 0; !p->flags && visit < PDV_VISITS; ++visit)
-            for (unsigned step = 0; !p->flags && step < PDI_CELLS; ++step) {
-                const unsigned cell = visit ? PDI_CELLS - 1 - step : step;
+        for (unsigned visit = 0; !p->flags && visit < groups; ++visit)
+            for (unsigned step = 0; !p->flags && step < cells; ++step) {
+                const unsigned cell = visit ? cells - 1 - step : step;
                 struct pdi_row *const r = &p->rows[p->complete++];
                 unsigned age = 0;
                 if (edge) {
-                    age = pde_select(r, visit, cell);
+                    age = pde_select(r, visit, cell, compact);
                     pde_observer(age, was_tap);
                     was_tap = age != 0;
                 } else {
@@ -183,11 +191,11 @@ static PDT_CODE void pdi_run(struct accu_result *result, bool edge)
                 }
                 pdi_measure(&p->fixture, r);
                 if (edge && !r->base.train.flags)
-                    pde_guard(&p->fixture, &r->base.train, age);
+                    pde_bracket(&r->base.train, age);
                 p->flags |= r->base.train.flags;
             }
 
-        for (unsigned origin = 0; origin < PDV_ORIGINS; ++origin)
+        for (unsigned origin = 0; origin < origins; ++origin)
             if (!pdv_screen(origin, &p->screen_hash[origin]))
                 p->flags |= BAD_DATA;
     }
@@ -196,8 +204,15 @@ static PDT_CODE void pdi_run(struct accu_result *result, bool edge)
         p->flags |= BAD_SETUP;
     pdi_grade(result, p);
     p->grade = *result;
+    /* Preserve the Cause grade even when an independent tap is wrong.
+       Tap data never stops the reciprocal interrupt-only visits. */
+    if (edge && !p->flags) {
+        p->flags = pde_grade_words(p, cells, compact);
+        if (p->flags)
+            accu_exact(result, p->flags, 0);
+    }
     p->elapsed = TICKS_READ() - begin;
     const size_t bytes = offsetof(struct pdi_packet, rows) + p->complete * sizeof(struct pdi_row);
     data_cache_hit_writeback(p, bytes);
-    accu_probe_capture(PDV_ID, p, bytes);
+    accu_probe_capture(compact ? PDE_COMPACT_ID : PDV_ID, p, bytes);
 }

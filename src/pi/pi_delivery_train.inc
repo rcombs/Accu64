@@ -253,7 +253,11 @@ static PDT_CODE bool pdt_bank_reference(struct pdt_bank_trace *bank)
 {
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     const uint32_t select = 0x10000, enable = 0x20000;
-    if (!wait_line(PIG_LINE - 16))
+    /* Start acquisition two lines earlier than the original aperture
+       needed for a fall/rise pair. A cold PDE1 visit saw a fall at
+       198 and reached the search deadline before the next observed
+       rise. The accepted rise still has to precede line 204. */
+    if (!wait_line(PIG_LINE - 20))
         return false;
     uint32_t previous_lo = TICKS_READ();
     const uint32_t start = previous_lo;
@@ -274,10 +278,10 @@ static PDT_CODE bool pdt_bank_reference(struct pdt_bank_trace *bank)
         }
         previous = word;
         previous_lo = lo;
-        /* Separate RI commands so the observer leaves room for BANK to
-           advance. The original tight loop could miss the rising edge. */
-        while (TICKS_READ() - hi < 16) {}
-    } while (previous_lo - start < 12000);
+        /* Leave room for refresh between RI commands. The search covers
+           six nominal refresh intervals and ends before the VI offer. */
+        while (TICKS_READ() - hi < 48) {}
+    } while (previous_lo - start < 18000);
     return false;
 }
 

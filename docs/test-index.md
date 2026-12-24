@@ -1599,7 +1599,7 @@ ID | Test | Run | Registration
 2433 | bus.non-rdram-pairs | [`mmio_bus`](../src/contention/mmio_bus.c#L788) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L931)
 2434 | cpu.dcache-paired-word-stores (Count) | [`paired_store_default`](../src/dcache/dcache_paired_store.inc#L349) → [`wps_run`](../src/dcache/dcache_paired_store.inc#L268) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L41)
 2435 | cpu.dcache-primed-store (Count) | [`primed_store_default`](../src/dcache/dcache_primed_store.inc#L382) → [`isp_run`](../src/dcache/dcache_primed_store.inc#L318) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L43)
-2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L569) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L529) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
+2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L573) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L533) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
 2437 | cpu.cached-ld-context-return (CPU clocks) | [`cached_ld_return`](../src/dcache/cached_ld_return.c#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L325)
 2438 | pi.address-register-return (CPU clocks) | [`pi_address_return`](../src/pi/pi_address_return.c#L402) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L425)
 2439 | cpu.cross-region-dirty-store-load (CPU clocks) | [`cross_dirty_store`](../src/dcache/cross_dirty_store.c#L427) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L481)
@@ -1854,13 +1854,14 @@ ID | Test | Run | Registration
 2851 | cpu.posted-word-after-bank-refresh (CPU clocks) | [`posted_bank_closure`](../src/icache/posted_bank_closure.c#L287) | [`posted_bank_closure.c`](../src/icache/posted_bank_closure.c#L357)
 2852 | cpu.precursor-before-first-posted-fetch (CPU clocks) | [`first_fetch_test`](../src/icache/posted_refill_history.c#L872) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L894)
 2853 | pi.delay-slot-launch-cold-target (CPU clocks) | [`pi_delay_launch`](../src/pi/pi_delay_launch.c#L292) | [`pi_delay_launch.c`](../src/pi/pi_delay_launch.c#L351)
-2854 | pi.refresh-prefix-ladder (Count) | [`pdr_ladder_default`](../src/pi/pi_delivery_refresh.inc#L360) → [`pdr_ladder_run`](../src/pi/pi_delivery_refresh.inc#L307) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
+2854 | pi.refresh-prefix-ladder (Count) | [`pdr_ladder_default`](../src/pi/pi_delivery_refresh.inc#L360) → [`pdr_ladder_run`](../src/pi/pi_delivery_refresh.inc#L307) | [`pi_serial.c`](../src/pi/pi_serial.c#L720)
 2855 | vi.ri-bank-sample-vs-cause (CPU clocks) | [`run`](../src/vi/vi_ri_cutoff.c#L429) | [`vi_ri_cutoff.c`](../src/vi/vi_ri_cutoff.c#L529)
 2856 | rsp.dma-length-offer-phase (quarter Count) | [`sp_word_offer_phase`](../src/sp/sp_word_offer_phase.inc#L181) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L390)
 2857 | rsp.wrapping-read-poll-pressure (Count) | [`dma_pair_pressure_default`](../src/contention/dma_pair_admission.inc#L552) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2065)
 2858 | pi.ack-and-local-return (CPU clocks) | [`pi_ack_return`](../src/pi/pi_ack_return.inc#L328) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L430)
 2859 | pi.resident-store-before-register-load (CPU clocks) | [`pi_resident_store_read`](../src/pi/pi_resident_store_read.inc#L200) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L432)
 2860 | rsp.wrapping-read-status-cadence (Count) | [`dma_pair_cadence_default`](../src/contention/dma_pair_admission.inc#L561) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2067)
+2861 | pi.second-buffer-word-visibility (Count) | [`pde_default`](../src/pi/pi_delivery_origin.inc#L300) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
 
 ## 3900–3999
 

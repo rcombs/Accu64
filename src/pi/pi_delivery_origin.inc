@@ -249,7 +249,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     }
     const unsigned scope = accu_test_argument();
     if (scope == PDI_SCOPE || scope == PDE_SCOPE) {
-        pdi_run(result, scope == PDE_SCOPE);
+        pdi_run(result, scope);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -295,6 +295,15 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     const size_t bytes = offsetof(struct pdv_packet, rows) + p->complete * sizeof(struct pdv_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(PDV_ID, p, bytes);
+}
+
+static PDT_CODE void pde_default(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    pdi_run(result, PDE_COMPACT);
 }
 
 static const struct accu_parameter_range pdv_ranges[] PDT_DATA = {

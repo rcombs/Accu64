@@ -715,6 +715,8 @@ ACCU_TEST_TABLE(accu_pi_serial_tests) = {
      .flags = ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_CLEAR_PI},
     {PDV_ID, "pi.delivery-video-origin (Count)", pdv_run,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .expansion = true, .meta = &accu_meta_2451},
+    ACCU_EXPANSION_TEST(PDE_COMPACT_ID, "pi.second-buffer-word-visibility (Count)", pde_default,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {PDR_LADDER_ID, "pi.refresh-prefix-ladder (Count)", pdr_ladder_default,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},

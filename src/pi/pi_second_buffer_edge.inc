@@ -1,25 +1,42 @@
 enum {
-    PDE_SCOPE = 4,
+    PDE_SCOPE = 4, PDE_COMPACT = 5, PDE_COMPACT_ID = 2861,
     PDE_FIRST = 32, PDE_LAST = 52, PDE_STEP = 2,
     PDE_SKEWS = (PDE_LAST - PDE_FIRST) / PDE_STEP + 1,
     PDE_SHORT = 3 * PDE_SKEWS,
     PDE_IRQ_CELLS = (PDE_SHORT + 2) * PDV_ORIGINS * PDV_WINDOWS,
+    PDE_OLD = 2328, PDE_NEW = 2376,
+    PDE_WORD_INVALID = 0x1000, PDE_WORD_PREMATURE = 0x2000, PDE_WORD_STALE = 0x4000,
 };
-static const uint16_t pde_ages[] PDT_DATA = {2288, 2328, 2352, 2376, 2520};
+static const uint16_t pde_ages[] PDT_DATA = {2288, PDE_OLD, 2352, PDE_NEW, 2520};
+static const uint16_t pde_adjacent[] PDT_DATA = {2344, 2360};
+static const uint16_t pde_compact[] PDT_DATA = {PDE_OLD, PDE_NEW};
 enum { PDE_AGES = sizeof pde_ages / sizeof *pde_ages,
-       PDE_CELLS = PDE_IRQ_CELLS + 2 * PDE_AGES * PDV_WINDOWS };
+       PDE_TAP_CELLS = 2 * PDE_AGES * PDV_WINDOWS,
+       PDE_COMPACT_CELLS = sizeof pde_compact / sizeof *pde_compact,
+       PDE_CELLS = PDE_IRQ_CELLS + PDE_TAP_CELLS + sizeof pde_adjacent / sizeof *pde_adjacent };
 
-_Static_assert((unsigned)PDE_CELLS == PDI_CELLS, "PDE1 uses the same packet capacity as PDI1");
+_Static_assert(PDE_CELLS * PDV_VISITS == PDE_VISITS, "PDE1 reciprocal packet capacity");
 
 extern const uint32_t pdt_spin_setup[];
 extern const uint32_t pde_tap_start[], pde_tap_age[], pde_tap_end[];
 extern const uint32_t pde_tap_prefill[], pde_tap_branch[];
 
-static PDT_CODE unsigned pde_select(struct pdi_row *r, unsigned visit, unsigned cell)
+static inline unsigned pde_age(unsigned cell, bool compact)
+{
+    if (compact)
+        return pde_compact[cell];
+    if (cell < PDE_IRQ_CELLS)
+        return 0;
+    const unsigned tap = cell - PDE_IRQ_CELLS;
+    return tap < PDE_TAP_CELLS ? pde_ages[tap / PDV_WINDOWS % PDE_AGES]
+                               : pde_adjacent[tap - PDE_TAP_CELLS];
+}
+
+static PDT_CODE unsigned pde_select(struct pdi_row *r, unsigned visit, unsigned cell, bool compact)
 {
     r->base.train.visit = visit;
     r->base.train.mode = PDT_HELD;
-    if (cell < PDE_IRQ_CELLS) {
+    if (!compact && cell < PDE_IRQ_CELLS) {
         const unsigned pick = cell / (PDV_ORIGINS * PDV_WINDOWS);
         r->base.placement = cell % PDV_ORIGINS;
         r->base.window = cell / PDV_ORIGINS % PDV_WINDOWS;
@@ -31,12 +48,13 @@ static PDT_CODE unsigned pde_select(struct pdi_row *r, unsigned visit, unsigned 
 
     /* Independent 384-byte visits. The word belongs to buffer two
        even though the raw interrupt follows buffer three. */
-    const unsigned tap = cell - PDE_IRQ_CELLS;
+    const bool regular = !compact && cell < PDE_IRQ_CELLS + PDE_TAP_CELLS;
+    const unsigned tap = regular ? cell - PDE_IRQ_CELLS : 0;
     r->base.placement = 0;
     r->base.window = tap % PDV_WINDOWS;
     r->buffers = 3;
-    r->skew = 36 + 12 * (tap / PDV_WINDOWS / PDE_AGES);
-    return pde_ages[tap / PDV_WINDOWS % PDE_AGES];
+    r->skew = regular ? 36 + 12 * (tap / PDV_WINDOWS / PDE_AGES) : 48;
+    return pde_age(cell, compact);
 }
 
 static PDT_CODE bool pde_install(void)
@@ -62,7 +80,7 @@ static PDT_CODE void pde_observer(unsigned age, bool was_tap)
     }
 }
 
-static PDT_CODE void pde_guard(const struct pdt_fixture *f, struct pdt_arm *a, unsigned age)
+static PDT_CODE void pde_bracket(struct pdt_arm *a, unsigned age)
 {
     const struct pdt_live *const s = &a->time;
     if (!age) {
@@ -71,22 +89,34 @@ static PDT_CODE void pde_guard(const struct pdt_fixture *f, struct pdt_arm *a, u
         return;
     }
 
-    const unsigned word = (f->source - f->asset + 252) / 2;
-    const uint16_t first = word * 0x9e37u ^ (word >> 3) ^ 0x4567u;
-    const uint16_t second = (word + 1) * 0x9e37u ^ ((word + 1) >> 3) ^ 0x4567u;
-    const uint32_t upper = s->tap_word >> 16, lower = s->tap_word & 0xffff;
-    if ((upper != first && upper != SENTINEL) || (lower != second && lower != SENTINEL))
-        a->flags |= BAD_DATA;
-    /* The middle cuts report the loaded value and aperture. A sufficiently
-       early cut still has both canaries and the late cut has both halves. */
-    if ((age == pde_ages[0] && (upper != SENTINEL || lower != SENTINEL)) ||
-        (age == pde_ages[PDE_AGES - 1] && (upper != first || lower != second)))
-        a->flags |= BAD_DATA;
-
     const struct pdt_block *const b = &s->blocks[0];
     if (s->tap.lo - b->issue.hi - age > 16 || s->tap.hi - s->tap.lo > 128 ||
         b->raw.lo - s->tap.hi > PDT_WAIT || b->raw.hi - b->raw.lo > 16)
         a->flags |= BAD_DELIVERY;
+}
+
+static PDT_CODE unsigned pde_grade_words(struct pdi_packet *p, unsigned cells, bool compact)
+{
+    const unsigned word = (p->fixture.source - p->fixture.asset + 252) / 2;
+    const uint16_t first = word * 0x9e37u ^ (word >> 3) ^ 0x4567u;
+    const uint16_t second = (word + 1) * 0x9e37u ^ ((word + 1) >> 3) ^ 0x4567u;
+    unsigned flags = 0;
+    for (unsigned i = 0; i < p->complete; ++i) {
+        struct pdt_arm *const a = &p->rows[i].base.train;
+        const unsigned step = i % cells;
+        const unsigned age = pde_age(i / cells ? cells - 1 - step : step, compact);
+        if (!age)
+            continue;
+        const uint32_t upper = a->time.tap_word >> 16, lower = a->time.tap_word & 0xffff;
+        if ((upper != first && upper != SENTINEL) || (lower != second && lower != SENTINEL))
+            a->flags |= PDE_WORD_INVALID;
+        else if (age <= PDE_OLD && (upper != SENTINEL || lower != SENTINEL))
+            a->flags |= PDE_WORD_PREMATURE;
+        else if (age >= PDE_NEW && (upper != first || lower != second))
+            a->flags |= PDE_WORD_STALE;
+        flags |= a->flags;
+    }
+    return flags;
 }
 
 static PDT_CODE void pde_grade(const struct pdi_packet *p)
