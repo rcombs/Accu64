@@ -5316,3 +5316,33 @@ The `Accu64Validation/runs/bbs1-visible-release-df3acf5522f6/`
 archive retains exact ROMs, reciprocal packets and decoded signed
 contrasts. Addressed request SHA-256
 `df3acf5522f692ae49ed7fdbc753dc5d7f3471962ce54cb0c612de1d44144d57`.
+
+## BBR1 parked CPU read prefixes
+
+Two independent NTSC direct SummerCart64 boots of #2840 parameters 7
+and 8 pass all 768 visits each, including 192 matched quartets per boot.
+Compact Default #2869 passes its eight visits at 186.837 and
+177.863 ms between test markers. The first and reordered guest
+callbacks both take about 175.25 ms before cleanup. BBS1 #2840/4,
+BBS2 #2840/5 and #2868, and #854 and #855 pass the predecessor checks.
+
+Both CPU placements take exactly 50 CPU clocks through the first
+original tap with H_START closed, then 45 per extra load. On the
+visible line the original first tap is still 50 clocks. The second
+tap moves from 95 clocks closed to 122–135 on the same bank and
+114–129 on the other. The signed same-minus-other contrast is
++4…+12 at two loads and +38…+74 at 24 loads. Closed scanout gives
+zero bank contrast at both cuts.
+
+Delaying the pre-loop wait by 32 Count moves the delay into the
+first load at the qualified openings. Its tap takes 65–71 CPU
+clocks across the two banks. At +48 Count the first three loads
+match the closed timings exactly. This ties the delay to the
+opening near the beam edge. The CPU brackets leave the exact
+VI request and CPU grant ordering unresolved. Intermediate
+boundaries, including the variable 36-load cut, remain in raw data.
+
+The archive `Accu64Validation/runs/vi-bank-release-clock-731ef90663fd/`
+keeps the exact ROMs, phase-matched comparisons and warm holdouts.
+Addressed request SHA-256
+`731ef90663fd5f3aed2d440ae649a3f80b3f03fccb06a8d11a7178ca0420ed67`.
