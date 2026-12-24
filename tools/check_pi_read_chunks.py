@@ -26,7 +26,8 @@ def decode(raw):
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
         selector = mailbox["id"], mailbox["parameter"]
-        if selector not in ((2524, 5), (2524, 6), (2524, 7), (2524, 8), (2867, 0)) or mailbox["status"]:
+        scoped = selector[0] == 2524 and 5 <= selector[1] <= 10
+        if mailbox["status"] or (selector != (2867, 0) and not scoped):
             raise ValueError("expected a PRC3 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("truncated PRC3 packet")
@@ -35,7 +36,7 @@ def decode(raw):
      rom_first, rom_last, *_legacy_dmem) = HEADER.unpack_from(raw)
     names, extra_layout = (WIDTH_SHAPES, WIDTH_EXTRA) if version == 2 else (SHAPES, EXTRA)
     row_start = HEADER.size + extra_layout.size
-    selectors = (0, 5, 6, 7, 8) if version == 2 else (0, 5, 6)
+    selectors = (0, 5, 6, 7, 8, 9, 10) if version == 2 else (0, 5, 6)
     if (magic != 0x50524333 or version not in (1, 2) or stride != CHUNK_ROW.size or parameter not in selectors
             or count > expected or len(raw) != row_start + count * stride
             or (mailbox and mailbox["parameter"] != parameter)):

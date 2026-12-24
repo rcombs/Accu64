@@ -1867,7 +1867,7 @@ ID | Test | Run | Registration
 2864 | pi.terminal-destination-prime (CPU clocks) | [`ptb_test`](../src/pi/pi_terminal_bank_prime.inc#L128) | [`pi_staging.c`](../src/pi/pi_staging.c#L581)
 2865 | pi.refresh-guard-admission (CPU clocks) | [`prg_default`](../src/pi/pi_refresh_guard.inc#L203) | [`pi_staging.c`](../src/pi/pi_staging.c#L583)
 2866 | pi.outbound-source-admission (CPU clocks) | [`pra_default`](../src/pi/pi_read_admission.inc#L287) | [`pi.c`](../src/pi/pi.c#L557)
-2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L445) | [`pi.c`](../src/pi/pi.c#L559)
+2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L559)
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 
 ## 3900–3999

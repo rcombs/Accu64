@@ -1,5 +1,6 @@
 enum {
     PCC_ID = 2867, PCC_REVERSE = 6, PCC_WIDTH_FORWARD = 7, PCC_WIDTH_REVERSE = 8, PCC_MODES = 2,
+    PCC_REUSE_FORWARD = 9, PCC_REUSE_REVERSE = 10, PCC_REUSE_RADIUS = 5, PCC_REUSE_COMPACT = 4,
     PCC_MAX_BYTES = 256, PCC_DMEM_WORDS = (PCC_MAX_BYTES + 16) / 4,
     PCC_IRQ_LIMIT = 4096, PCC_EARLY_LIMIT = 15 + PRC_MAX_PAD,
 };
@@ -54,6 +55,21 @@ static const uint16_t pcc_compact_edges[][5] = {
     [PCC_SEAM]   = {292, 294, 296, 330, 2560},
     [PCC_ODD]    = {2384, 2388, 2396, 2404, 2408},
 };
+static const struct pcc_reuse_timing {
+    uint8_t shape;
+    uint16_t onset[PRC_VISITS], steady[PRC_VISITS], load_return[PRC_VISITS];
+    uint16_t cause_open, mi_open;
+    uint16_t compact[PRC_VISITS][PCC_REUSE_COMPACT];
+} pcc_reuse[] = {
+    {PCC_SEAM,   {294, 295},   {329, 329},   {372, 373},   1271, 1264,
+     {{293, 295, 328, 329}, {293, 295, 328, 329}}},
+    {PCC_OFFSET, {2352, 2353}, {2370, 2371}, {2406, 2407}, 1267, 1255,
+     {{2351, 2353, 2369, 2370}, {2353, 2354, 2370, 2371}}},
+    {PCC_EXTRA,  {2387, 2387}, {2405, 2405}, {2441, 2441}, 1335, 1327,
+     {{2386, 2387, 2405, 2406}, {2386, 2387, 2405, 2406}}},
+    {PCC_DOUBLE, {2387, 2387}, {2415, 2416}, {2451, 2452}, 2383, 2371,
+     {{2386, 2387, 2414, 2415}, {2386, 2387, 2414, 2415}}},
+};
 enum { PCC_SHAPES = sizeof pcc_shapes / sizeof *pcc_shapes,
        PCC_OPENINGS = sizeof pcc_openings / sizeof *pcc_openings,
        PCC_COMPACT = sizeof pcc_compact / sizeof *pcc_compact,
@@ -68,7 +84,9 @@ enum { PCC_SHAPES = sizeof pcc_shapes / sizeof *pcc_shapes,
        PCC_WIDTH_COMPACT = sizeof pcc_width_compact / sizeof *pcc_width_compact,
        PCC_WIDTH_GROUPS = PCC_WIDTHS * (PCC_WIDTH_OPENINGS + 2),
        PCC_BASE_COMPACT_GROUPS = PCC_LEGACY_SHAPES * (PCC_COMPACT + PCC_COMPACT_EDGES + 2),
-       PCC_TOTAL_COMPACT_GROUPS = PCC_BASE_COMPACT_GROUPS + (PCC_WIDTHS - 2) * (PCC_WIDTH_COMPACT + 2) };
+       PCC_TOTAL_COMPACT_GROUPS = PCC_BASE_COMPACT_GROUPS + (PCC_WIDTHS - 2) * (PCC_WIDTH_COMPACT + 2),
+       PCC_REUSE_SHAPES = sizeof pcc_reuse / sizeof *pcc_reuse,
+       PCC_FINAL_COMPACT_GROUPS = PCC_TOTAL_COMPACT_GROUPS + PCC_REUSE_SHAPES * PCC_REUSE_COMPACT };
 
 struct pcc_row {
     struct prc_row sample;
@@ -86,7 +104,7 @@ struct pcc_report {
 extern const uint32_t prcc_runway[], prcc_late[], prcc_length[], prcc_irq_limit[];
 
 _Static_assert(sizeof PCC_REPORT <= ACCU_probe_packet_BYTES &&
-               PCC_WIDTH_GROUPS <= PCC_FULL_GROUPS && PCC_TOTAL_COMPACT_GROUPS <= PCC_FULL_GROUPS &&
+               PCC_WIDTH_GROUPS <= PCC_FULL_GROUPS && PCC_FINAL_COMPACT_GROUPS <= PCC_FULL_GROUPS &&
                offsetof(struct pcc_report, rows) == 780 && sizeof(struct pcc_row) == 148 &&
                PCC_DMEM_WORDS * 4 >= PCC_MAX_BYTES && PCC_DMEM_WORDS * 4 <= 0x1000 &&
                PI_PROBE_SINK == 0x04000000u && !(PCC_ALIGNED & 127u) && !(PCC_ROW_END & 0x7ff) &&
@@ -294,6 +312,17 @@ static void pcc_grade_irq(struct accu_result *result, const struct pcc_row *row)
     accu_timing_check(result, 2 * (int32_t)(t->irq[1] - t->offer[2]), lo, hi);
 }
 
+static void pcc_grade_irq_endpoints(struct accu_result *result, const struct prc_row *rd,
+                                    unsigned cause_open, unsigned mi_open)
+{
+    const bool cause = rd->irq_only == PRA_CAUSE;
+    const int lo = 2 * (cause ? cause_open : mi_open + rd->visit);
+    const int hi = lo + (cause ? 12 : 32);
+    const struct prc_trace *const t = &rd->trace;
+    accu_timing_check(result, 2 * (int32_t)(t->irq[0] - t->offer[3]), lo, lo);
+    accu_timing_check(result, 2 * (int32_t)(t->irq[1] - t->offer[2]), hi, hi);
+}
+
 static void pcc_grade_width(struct accu_result *result, const struct pcc_row *pair)
 {
     const unsigned shape = pair->shape;
@@ -312,13 +341,58 @@ static void pcc_grade_width(struct accu_result *result, const struct pcc_row *pa
         accu_timing_check(result, sham->clocks, 35, 36);
         accu_timing_check(result, extra, expected, expected);
     } else {
-        const bool cause = rd->irq_only == PRA_CAUSE;
-        const int lo = 2 * (cause ? timing->cause_open : timing->mi_open + phase);
-        const int hi = lo + (cause ? 12 : 32);
-        const struct prc_trace *const t = &rd->trace;
-        accu_timing_check(result, 2 * (int32_t)(t->irq[0] - t->offer[3]), lo, lo);
-        accu_timing_check(result, 2 * (int32_t)(t->irq[1] - t->offer[2]), hi, hi);
+        pcc_grade_irq_endpoints(result, rd, timing->cause_open, timing->mi_open);
     }
+}
+
+struct pcc_open_window { unsigned first, count; };
+
+static struct pcc_open_window pcc_reuse_window(const uint16_t edge[PRC_VISITS])
+{
+    const unsigned first = edge[0] < edge[1] ? edge[0] : edge[1];
+    return (struct pcc_open_window){first - PCC_REUSE_RADIUS, abs(edge[0] - edge[1]) + 2 * PCC_REUSE_RADIUS + 1};
+}
+
+static const struct pcc_reuse_timing *pcc_reuse_case(const struct pcc_row *row, bool full)
+{
+    for (unsigned i = 0; i < PCC_REUSE_SHAPES; ++i) {
+        const struct pcc_reuse_timing *const timing = &pcc_reuse[i];
+        if (row->shape != timing->shape)
+            continue;
+        const unsigned opening = row->sample.delay;
+        const struct pcc_open_window onset = pcc_reuse_window(timing->onset);
+        const struct pcc_open_window release = pcc_reuse_window(timing->steady);
+        const bool dense = opening - onset.first < onset.count || opening - release.first < release.count;
+        return full || (!row->sample.irq_only && dense) ? timing : NULL;
+    }
+    return NULL;
+}
+
+static void pcc_grade_reuse(struct accu_result *result, const struct pcc_row *pair,
+                            const struct pcc_reuse_timing *timing)
+{
+    const bool phase = pair->sample.visit;
+    const struct prc_row *const rd = &pair[phase ? 0 : 1].sample;
+    const struct prc_row *const sham = &pair[phase ? 1 : 0].sample;
+    if (rd->irq_only) {
+        pcc_grade_irq_endpoints(result, rd, timing->cause_open, timing->mi_open);
+        return;
+    }
+    accu_timing_check(result, sham->clocks, 35, 36);
+    const unsigned opening = rd->delay;
+    int duration = sham->clocks;
+    if (opening >= timing->onset[phase]) {
+        /* The clipped source changes the open RDRAM row at reuse. Once
+           its transient clears, the dependent read still pays the row
+           turn at its CPU/RCP residue. The other three settle to sham. */
+        if (timing->shape == PCC_SEAM)
+            duration = (opening + phase) % 3 == 0 ? 44 : 43;
+        const int held = (int)timing->load_return[phase] - (int)opening;
+        if (held > duration)
+            duration = held;
+    }
+    const int expected = duration - (int)sham->clocks;
+    accu_timing_check(result, (int)rd->clocks - (int)sham->clocks, expected, expected);
 }
 
 static void pcc_grade(struct accu_result *result, struct pcc_report *p)
@@ -338,7 +412,14 @@ static void pcc_grade(struct accu_result *result, struct pcc_report *p)
         return;
     for (unsigned i = 0; i < h->count; i += PCC_MODES) {
         const struct pcc_row *const pair = &p->rows[i];
-        if (h->parameter >= PCC_WIDTH_FORWARD || pair->shape >= PCC_LEGACY_SHAPES) {
+        if (h->parameter >= PCC_REUSE_FORWARD || !h->parameter) {
+            const struct pcc_reuse_timing *const timing = pcc_reuse_case(pair, h->parameter != 0);
+            if (timing) {
+                pcc_grade_reuse(result, pair, timing);
+                continue;
+            }
+        }
+        if (h->parameter == PCC_WIDTH_FORWARD || h->parameter == PCC_WIDTH_REVERSE || pair->shape >= PCC_LEGACY_SHAPES) {
             pcc_grade_width(result, pair);
             continue;
         }
@@ -347,6 +428,41 @@ static void pcc_grade(struct accu_result *result, struct pcc_report *p)
         else
             pcc_grade_irq(result, &pair[pair->sample.visit ? 0 : 1]);
     }
+}
+
+static unsigned pcc_reuse_cells(void)
+{
+    unsigned groups = 0;
+    for (unsigned i = 0; i < PCC_REUSE_SHAPES; ++i)
+        groups += pcc_reuse_window(pcc_reuse[i].onset).count + pcc_reuse_window(pcc_reuse[i].steady).count + 2;
+    return PCC_MODES * groups;
+}
+
+static void pcc_reuse_cell(struct pcc_row *row, unsigned slot, unsigned visit, bool full)
+{
+    const struct pcc_reuse_timing *timing = pcc_reuse;
+    unsigned cut = slot / PCC_MODES;
+    unsigned irq = PRA_LOAD, opening;
+    if (full) {
+        struct pcc_open_window onset = pcc_reuse_window(timing->onset);
+        struct pcc_open_window release = pcc_reuse_window(timing->steady);
+        unsigned ages = onset.count + release.count;
+        while (cut >= ages + 2) {
+            cut -= ages + 2;
+            ++timing;
+            onset = pcc_reuse_window(timing->onset);
+            release = pcc_reuse_window(timing->steady);
+            ages = onset.count + release.count;
+        }
+        if (cut >= ages)
+            irq = PRA_MI + cut - ages;
+        opening = irq ? 15 : cut < onset.count ? onset.first + cut : release.first + cut - onset.count;
+    } else {
+        timing += cut / PCC_REUSE_COMPACT;
+        opening = timing->compact[visit][cut % PCC_REUSE_COMPACT];
+    }
+    *row = (struct pcc_row){.sample = {.visit = visit, .mode = slot % PCC_MODES,
+        .delay = opening, .irq_only = irq}, .shape = timing->shape};
 }
 
 static void pcc_width_cell(struct pcc_row *row, unsigned slot, unsigned visit, bool full)
@@ -397,9 +513,10 @@ static void prc_chunk_run(struct accu_result *result, unsigned argument)
 {
     if (!claim_pi_probe(result))
         return;
-    const bool widths = argument >= PCC_WIDTH_FORWARD;
-    const unsigned cells = PCC_MODES * (widths ? PCC_WIDTH_GROUPS :
-                                       argument ? PCC_FULL_GROUPS : PCC_TOTAL_COMPACT_GROUPS);
+    const bool reuse = argument >= PCC_REUSE_FORWARD;
+    const bool widths = !reuse && argument >= PCC_WIDTH_FORWARD;
+    const unsigned cells = reuse ? pcc_reuse_cells() : PCC_MODES * (widths ? PCC_WIDTH_GROUPS :
+                                       argument ? PCC_FULL_GROUPS : PCC_FINAL_COMPACT_GROUPS);
     const uint32_t start = TICKS_READ();
     struct pcc_report *const p = &PCC_REPORT;
     struct prc_header *const h = &p->header;
@@ -415,12 +532,16 @@ static void prc_chunk_run(struct accu_result *result, unsigned argument)
     }
 
     for (unsigned pass = 0; pass < PRC_VISITS; ++pass) {
-        const unsigned visit = pass ^ (argument == PCC_REVERSE || argument == PCC_WIDTH_REVERSE);
+        const unsigned visit = pass ^ (argument == PCC_REVERSE || argument == PCC_WIDTH_REVERSE || argument == PCC_REUSE_REVERSE);
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned slot = visit ? cells - 1 - i : i;
             struct pcc_row *const row = &p->rows[h->count++];
-            if (widths)
+            if (reuse)
+                pcc_reuse_cell(row, slot, visit, true);
+            else if (widths)
                 pcc_width_cell(row, slot, visit, true);
+            else if (!argument && slot >= PCC_MODES * PCC_TOTAL_COMPACT_GROUPS)
+                pcc_reuse_cell(row, slot - PCC_MODES * PCC_TOTAL_COMPACT_GROUPS, visit, false);
             else if (!argument && slot >= PCC_MODES * PCC_BASE_COMPACT_GROUPS)
                 pcc_width_cell(row, slot - PCC_MODES * PCC_BASE_COMPACT_GROUPS, visit, false);
             else

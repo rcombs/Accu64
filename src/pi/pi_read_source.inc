@@ -363,6 +363,7 @@ static const struct accu_parameter_range prc_ranges[] = {
     {3, 4, 1, "CPU word, refill and hit, reciprocal source admission"},
     {5, 6, 1, "Outbound source lengths and row clipping, reciprocal visits"},
     {7, 8, 1, "Intermediate aligned outbound source widths, reciprocal visits"},
+    {9, 10, 1, "Outbound PI buffer-reuse onset and release, reciprocal visits"},
 };
 static const struct accu_parameters prc_parameters = {
     .ranges = prc_ranges, .range_count = sizeof prc_ranges / sizeof *prc_ranges,
