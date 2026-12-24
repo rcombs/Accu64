@@ -1091,6 +1091,49 @@ The timing bands came from the standalone console runs.
 The exact ROMs, USB captures, native component pins, disassembly
 and original timing receipts are archived by the scored ROM SHA-256.
 
+### CPD1 dirty victims in packing prefixes
+
+Two independent NTSC direct SummerCart64 boots of #796/1 and /2
+and a reordered warm dispatch pass 720 visits each. Every dispatch
+has 240 cache trios with a common DPC-relative phase and overlapping
+RI BANK opening intervals. The copied tight and spaced bodies start
+at `0x801ea2b0`. Input and output targets start at `0x801bc400`
+and `0x801bc800`, with matching donors 8 KiB higher. The worker
+retains four pre- and post-window D-cache tags, checks the original
+operands and packed words, and verifies donor publication and the
+untouched trailing rows.
+
+At the early gate, the paired dirty-minus-clean span is +3, +15,
++39 and +87 CPU clocks for 1, 2, 4 and 8 rows. Both schedules
+give exactly those values at all six phases on every qualified
+dispatch. The +12-clock increment covers the extra input and
+output misses together. The later gate retains the +3 and +15
+short cuts, then spreads the 4-row contrast to +15…52 clocks
+tight and +20…73 spaced across the two cold boots. The 64-row
+cold contrasts are +726…823 clocks early and +748…833 late across
+the two schedules. The packet retains the bank state after the close as an endpoint
+witness. Individual refresh events remain unobserved.
+
+The cold and warm #796 Default rows preserve all 48 legacy CPK1
+visits and the hot 4,357 and 3,653 CPU-clock anchors. The new
+72-visit compact subset also passes on its own. Complete warm
+Default dispatch takes 167.680 ms before the holdouts and
+145.593 ms after. The #699, #797 and #764 controls pass.
+
+The pinned Mupen interpreter `6e875f36` completes both scoped ROMs
+with zero fixture flags and exact hot timings. At eight early-gate
+rows its dirty-minus-clean span is 102–103 clocks tight and
+106–107 spaced. Its tight clean spans match hardware, while its
+tight dirty spans take 15–16 extra clocks. Its spaced clean spans
+are 24 clocks early and its spaced dirty spans are 4–5 clocks early.
+These signed errors precede the later refresh aperture.
+
+The ROMs and raw packets are retained in
+`Accu64Validation/runs/cop1-pack-dirty-contrast-7a348e969b5e/`.
+Addressed request SHA-256
+`7a348e969b5e1d58c80bc1c3a2f15481ba299aa8e5a6fb9831ff3a402d9d3895`.
+[Fixture and decoder](../cpu.md#refresh-gated-packing-prefixes)
+
 ## Fixed-layout mixed COP1 memory and arithmetic issue
 
 CMX1 runs at #797 parameter `00000001` with scanout stopped and
