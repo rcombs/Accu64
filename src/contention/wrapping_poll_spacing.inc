@@ -97,14 +97,15 @@ static unsigned spacing_visit_errors(const struct pressure_visit *v)
 
 /* Cross the NOP step and first-access phase independently. Reciprocal
  * groups keep the original continuous, resident and MI WPP1 controls.
- * Default keeps those same scored controls plus four spaced SP arms. */
+ * Default keeps those same scored controls plus one spaced SP arm.
+ * Its original controls share the warm spaced observer's release and
+ * endpoint code. Each replacement wait slot is primed before staging. */
 static __attribute__((cold, noinline)) void dma_pair_spacing(
     struct accu_result *result, struct dma_pair_admission_capture *capture, unsigned order)
 {
     static const uint8_t compact_slots[] = {
         PRESSURE_SP, PRESSURE_RESIDENT, PRESSURE_MI,
-        SPACING_FIRST, SPACING_FIRST + SPACING_PHASES + 1,
-        SPACING_FIRST + 2 * SPACING_PHASES + 2, SPACING_FIRST + 3 * SPACING_PHASES,
+        SPACING_FIRST + SPACING_NEAR * SPACING_PHASES + 2,
     };
     struct spacing_packet *p = (void *)ACCU_SCRATCH(probe_packet);
     struct pressure_visit *v = (void *)(ACCU_SCRATCH(cache_probe_code) + PRESSURE_VISIT_OFFSET);
@@ -129,14 +130,14 @@ static __attribute__((cold, noinline)) void dma_pair_spacing(
 
     for (unsigned group = 0; group <= groups; ++group) {
         const bool reverse = reverse_first ^ (group == 2);
-        const unsigned count = group ? width : SPACING_WARMUPS;
+        const unsigned count = group ? width : compact ? 1 : SPACING_WARMUPS;
         uint32_t phase_lo = 0, phase_hi = UINT32_MAX;
         uint32_t control_lower = 0, control_upper[PRESSURE_ARMS - 1] = {0};
         for (unsigned i = 0; i < count; ++i) {
             unsigned slot = reverse ? width - 1 - i : i;
             /* Exercise both complete observer paths before collecting
              * contrasts. Preserve the cold release in the warm-up rows. */
-            slot = !group ? (i ? SPACING_FIRST + SPACING_NEAR * SPACING_PHASES : PRESSURE_RESIDENT) :
+            slot = !group ? (i || compact ? SPACING_FIRST + SPACING_NEAR * SPACING_PHASES : PRESSURE_RESIDENT) :
                 compact ? compact_slots[slot] : slot;
             const unsigned arm = slot < SPACING_FIRST ? slot :
                 SPACING_FIRST + (slot - SPACING_FIRST) / SPACING_PHASES;
@@ -150,7 +151,15 @@ static __attribute__((cold, noinline)) void dma_pair_spacing(
             bool complete;
             if (arm < SPACING_FIRST) {
                 install_pair_wait(arm);
-                complete = pair_admission_run(&capture->geometry, t, true, v);
+                if (compact) {
+                    if (arm != PRESSURE_SP) {
+                        pair_gap(&v->gaps[0], TICKS_READ(), 512);
+                        memset(v->gaps, 0, sizeof v->gaps);
+                    }
+                    complete = pair_spacing_run(&capture->geometry, t, v, NULL);
+                } else {
+                    complete = pair_admission_run(&capture->geometry, t, true, v);
+                }
             } else {
                 const struct spacing_arm *config = &spacing_arms[arm - SPACING_FIRST];
                 r->phase = (slot - SPACING_FIRST) % SPACING_PHASES;

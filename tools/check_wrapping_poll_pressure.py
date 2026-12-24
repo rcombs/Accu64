@@ -17,7 +17,7 @@ SPACING_NOPS = (42, 43, 44, 105, 43, 43)
 SPACING_GROUP = [(arm, 0) for arm in range(3)] + [
     (arm, phase) for arm in range(3, 9) for phase in range(3)
 ]
-SPACING_COMPACT = (0, 1, 2, 3, 7, 11, 12)
+SPACING_COMPACT = (0, 1, 2, 8)
 EVENTS = ("first_done", "second_issued", "second_active", "second_drained", "break_irq")
 HEADER = struct.Struct(">9I")
 ROW = struct.Struct(">82I")
@@ -110,17 +110,18 @@ def legacy_visits(packet, order, count, groups):
 
 def spacing_visits(packet, order, count, groups):
     cohort = [SPACING_GROUP[i] for i in SPACING_COMPACT] if order == 3 else SPACING_GROUP
+    warmups = 1 if order == 3 else 2
     size = HEADER.size + 4
-    if count > 2 + groups * len(cohort) or len(packet) != size + count * SPACING_ROW.size:
+    if count > warmups + groups * len(cohort) or len(packet) != size + count * SPACING_ROW.size:
         raise ValueError("incorrect WPP2 packet length")
     origin, = struct.unpack_from(">I", packet, HEADER.size)
     visits = []
     for index, row in enumerate(SPACING_ROW.iter_unpack(packet[size:])):
         visit = decode_visit(row[:82])
-        if index < 2:
-            round_id, arm, phase = (0, 1 if index == 0 else 4, 0)
+        if index < warmups:
+            round_id, arm, phase = (0, 1 if warmups == 2 and index == 0 else 4, 0)
         else:
-            group, slot = divmod(index - 2, len(cohort))
+            group, slot = divmod(index - warmups, len(cohort))
             round_id = group + 1
             reverse = (order == 2) ^ bool(group)
             arm, phase = cohort[-1 - slot if reverse else slot]
@@ -154,13 +155,14 @@ def decode(packet):
     reader = spacing_visits if magic == SPACING_MAGIC else legacy_visits
     rows, expected = reader(packet, order, count, groups)
     warmup = rows[0] if rows else None
-    visits = rows[2:] if magic == SPACING_MAGIC else rows[1:]
+    visits = rows[2:] if magic == SPACING_MAGIC and order != 3 else rows[1:]
     result = dict(order=order, errors=errors, geometry=dict(source=source, dmem_end=dmem_end,
                   imem_end=imem_end, pc=pc), warmup=warmup, visits=visits,
                   contrasts=compare_round(visits, groups), expected_count=expected)
     if magic == SPACING_MAGIC:
         result["clock_origin"], = struct.unpack_from(">I", packet, HEADER.size)
-        result["spacing_warmup"] = rows[1] if len(rows) >= 2 else None
+        if order != 3:
+            result["spacing_warmup"] = rows[1] if len(rows) >= 2 else None
     return result
 
 
