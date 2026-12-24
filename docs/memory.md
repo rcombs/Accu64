@@ -2773,6 +2773,36 @@ python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
 
 [Console qualification](qualification/memory.md#pdr1-pi-delivery-across-a-refresh-boundary)
 
+#### PI refresh prefix ladder
+
+#1443 profiles `0xC7` and `0xC8` measure all 32 successive
+128-byte prefixes at +2158 and +2171 Count from the rising RI
+BANK sample. The source is cartridge `0x1006c980`, the destination
+is physical `0x1e8800` and Domain 1 uses `40/12/07/03`.
+The ladder aligns each field start to a witnessed falling BANK
+edge before using the original C5 rising-edge launch path. The
+beam at that rise is retained. The WR_LEN instruction, Count half
+stamps and held Cause.IP2 loop remain at their C5 PCs.
+
+H_START stays closed. Each full profile measures the configured
+vertical window and the empty one in both orders. The compact
+**#2854** Default case keeps the configured-window pair at 3,968
+and 4,096 bytes. The report retains last-clear and first-pending
+Cause brackets, the measured launch half and RI aperture, terminal
+addresses, acknowledged MI and payload and guard checks.
+
+The ROM scores configured-window absolute times, adjacent-prefix
+increments and quiet-to-late changes at the two fixed ages. The
+decoder retains the age and vertical-window differences and emits
+exact-beam comparisons where the reciprocal visits provide a match.
+The empty-window timings remain diagnostic. During the transfer
+the original C5 loop reads only Count and Cause.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ladder.z64 1443 c7
+python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
+```
+
 #### PI launch in a taken delay slot
 
 **#2853 PDL1** launches a 128-byte ROM-to-RAM transfer from a
