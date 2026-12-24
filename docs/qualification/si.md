@@ -2028,3 +2028,32 @@ The request SHA-256 is
 `00dddffa982e0d5138f85da01afa6463426c70e25bf8ca9c499c3c760e041cbf`.
 The ROMs, raw packets, sealed exports and build pins are retained
 under `Accu64Validation/runs/f221e04096de3289c0c39f213adc99785cde41fb3fd36dbd773dd9384f4bf198/`.
+
+## SFO1 idle refill dependency and dirty-victim drain
+
+Two independent NTSC direct SummerCart64 boots of #2871/1 and /2
+and a reordered warm dispatch agree on all 504 visits each.
+All 234 signed contrasts per dispatch share their RI-relative
+opening bracket at the same guarded DPC-relative CPU phase.
+The first cut is one CPU clock longer with the dependent OR in
+every phase and cache treatment. Dependent and independent dirty
+totals are both 121, 121 and 122 CPU clocks through the +22 gap,
+indexed by the opening phase modulo three. At +23, the dependent
+totals are 1, 2 and 1 CPU clocks longer. Later contrasts follow
+the phase of the resumed second request. Normalized for programmed
+spacing, the settled dirty second interval is 48–49 CPU clocks,
+and the clean second interval is 38–39. The outgoing writeback
+grant remains unobserved.
+
+The Default row retains all 270 original SSF1 cuts and their
+cache and backing witnesses. The new 90-visit compact path is
+also replayed separately and agrees with the corresponding full
+sweep samples. Complete warm Default dispatch took 137.386 ms
+before the holdouts and 119.816 ms after. The SI ownership,
+posted-write and idle-register controls (#559, #1266 and #2529)
+passed, as did the #1010–1017 Default and four scoped reuse cases.
+
+The exact scoped ROMs and raw packets are under
+`Accu64Validation/runs/dirty-lw-consumer-overlap-827f24d9002f/`.
+Addressed request SHA-256
+`827f24d9002f79108e41281ae37c312c8c931cfa271b2fcbc5e9c160b52b256f`.
