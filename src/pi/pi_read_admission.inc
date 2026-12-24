@@ -69,12 +69,16 @@ static void pra_patch(const uint32_t *site, uint32_t instruction)
     accu_install_code((void *)prc_pc(site), &instruction, sizeof instruction);
 }
 
-static bool pra_configure(struct pra_report *p)
+static uint32_t pra_branch(const uint32_t *site, const uint32_t *target)
 {
-    uint32_t origin;
-    if (!prc_configure(&p->header) || !accu_rdp_entry_phase(&origin))
+    const unsigned offset = (prc_pc(target) - prc_pc(site) - 4) / 4;
+    return 0x10000000u | (uint16_t)offset;
+}
+
+static bool pra_configure(struct prc_header *header, uint32_t *origin)
+{
+    if (!prc_configure(header) || !accu_rdp_entry_phase(origin))
         return false;
-    p->origin = origin;
     pra_saved_mi_mask = *mi_mask;
     accu_on_cleanup(pra_restore);
     *mi_mask = 0x555;
@@ -84,9 +88,21 @@ static bool pra_configure(struct pra_report *p)
        moving the WR_LEN/RD_LEN store, delay runway or CPU load. */
     const unsigned size = (uintptr_t)prc_end - (uintptr_t)prc_image;
     pra_patch(prca_warm_size, (*prca_warm_size & 0xffff0000u) | size);
-    const int offset = (prc_pc(prca_setup) - prc_pc(prca_setup_slot) - 4) / 4;
-    pra_patch(prca_setup_slot, 0x10000000u | (uint16_t)offset);
+    pra_patch(prca_setup_slot, pra_branch(prca_setup_slot, prca_setup));
     return *mi_mask == MI_PI;
+}
+
+static void pra_irq_observer(bool cause)
+{
+    pra_patch(prca_irq_read, *(cause ? prca_cause_read : prca_irq_read));
+    pra_patch(prca_irq_mask, *(cause ? prca_cause_mask : prca_irq_mask));
+}
+
+/* The Count halves recover the actual issue spacing independently
+   of LW completion (VR4300 User's Manual §6.3.3). */
+static uint32_t pra_opening(const struct prc_trace *t)
+{
+    return 2 * (t->tap[2] - t->offer[2]) + (t->tap[1] - t->tap[0]) - (t->offer[1] - t->offer[0]);
 }
 
 static void pra_visit(struct pra_report *p, struct pra_row *row)
@@ -105,8 +121,7 @@ static void pra_visit(struct pra_report *p, struct pra_row *row)
     }
     pra_patch(prca_hot_slot, row->access == PRA_HIT ? *prca_preload : *prca_hot_slot);
     pra_patch(prca_alias, row->access == PRA_WORD ? *prca_alias : *prca_alias & ~0x2000u);
-    pra_patch(prca_irq_read, *(cause ? prca_cause_read : prca_irq_read));
-    pra_patch(prca_irq_mask, *(cause ? prca_cause_mask : prca_irq_mask));
+    pra_irq_observer(cause);
     PRA_WORK_ORIGIN = p->origin;
     PRC_WORK = (struct prc_trace){
         .pad = prc_pc(prc_pad_end) - 4 * r->delay, .phase = r->visit, .irq_only = r->irq_only,
@@ -125,12 +140,8 @@ static void pra_visit(struct pra_report *p, struct pra_row *row)
     if ((*PI_STATUS & 15u) || (*mi_pending & MI_PI) || (pra_cause() & PRA_IP2))
         r->flags |= PRC_DEVICE;
 
-    if (!r->irq_only) {
-        /* The Count halves recover the actual issue spacing independently
-           of LW completion (VR4300 User's Manual §6.3.3). */
-        const struct prc_trace *const t = &r->trace;
-        row->opening = 2 * (t->tap[2] - t->offer[2]) + (t->tap[1] - t->tap[0]) - (t->offer[1] - t->offer[0]);
-    }
+    if (!r->irq_only)
+        row->opening = pra_opening(&r->trace);
 }
 
 static void pra_cell(struct pra_row *row, unsigned slot, unsigned visit, bool full)
@@ -245,7 +256,7 @@ static void prc_admission_run(struct accu_result *result, unsigned argument)
     h->magic = 0x50524332; /* PRC2 */
     p->origin = 0;
     accu_after_cleanup(pra_capture);
-    if (!pra_configure(p)) {
+    if (!pra_configure(h, &p->origin)) {
         h->flags = PRC_SETUP;
         goto finish;
     }

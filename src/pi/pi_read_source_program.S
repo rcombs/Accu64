@@ -10,6 +10,7 @@
     .globl prc_image, prc_end, prc_offer, prc_cpu_read, prc_pad_end, prc_rd_len, prc_wr_len
     .globl prca_warm_size, prca_setup_slot, prca_setup, prca_hot_slot, prca_preload, prca_alias
     .globl prca_irq_read, prca_irq_mask, prca_cause_read, prca_cause_mask
+    .globl prcc_runway, prcc_late, prcc_length, prcc_irq_limit
 prc_image:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
@@ -78,6 +79,7 @@ prc_offer:
     mfc0    $s7,$9
     bnez    $s3,.Lirq
      nop
+prcc_runway:
     jr      $s1
      nop
 
@@ -110,6 +112,7 @@ prc_cpu_read:
        so an early completion can be bracketed before the CPU tap. */
     lui     $t8,0xa430
     move    $v0,$s6
+prcc_irq_limit:
     addiu   $a3,$s6,PRC_IRQ_CAP
 3:  mfc0    $a1,$9
 prca_irq_read:
@@ -174,6 +177,7 @@ prca_alias:
     lui     $t8,(0xa0000000 | PRC_CPU) >> 16
     ori     $t8,$t8,PRC_CPU & 0xffff
     lui     $a0,0xa460
+prcc_length:
     ori     $a1,$zero,7
     move    $a3,$s2
 .Ladmission_wait:
@@ -184,6 +188,45 @@ prca_alias:
     li      $t9,PRC_CODE
     addiu   $t9,$t9,.Lphase_pad-prc_image+20
     accu_count_phase_jump $k0
+
+    /* For a later chunk, take the coarse Count wait off the timed
+       runway. Use the very same warm NOPs and LW for the final opening.
+       As in PTM1, include the offer half when translating a requested
+       interval in CPU clocks to the target Count and half. */
+prcc_late:
+    subu    $t7,$t3,$t2
+    addiu   $t7,$t7,-1
+    addu    $s1,$s1,$t7
+    andi    $s5,$s1,1
+    srl     $a2,$s1,1
+    addu    $a2,$a2,$s6
+    addiu   $t7,$a2,-24
+    li      $t9,PRC_CODE
+    addiu   $t9,$t9,prc_pad_end-prc_image
+.Lchunk_wait:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$t7
+    bltz    $t0,.Lchunk_wait
+     nop
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t5,$9
+    nop
+    subu    $t4,$t5,$t4
+    ori     $t6,$zero,2
+    subu    $t4,$t6,$t4
+    subu    $t5,$a2,$t5
+    sll     $t5,$t5,1
+    addu    $t5,$t5,$s5
+    subu    $t5,$t5,$t4
+    addiu   $t5,$t5,-24
+    sltiu   $t0,$t5,64
+    beqz    $t0,.Lreturn
+     sll    $t5,$t5,2
+    subu    $t9,$t9,$t5
+    jr      $t9
+     nop
 
     .balign 32
 prc_end:

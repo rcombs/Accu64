@@ -135,19 +135,23 @@ static void prc_capture(struct accu_result *result)
 /* Verify the launch phase before comparing source placements. The IRQ-only path
  * brackets PI completion. The other path measures the CPU access from its Count
  * samples. */
+static bool prc_launch_valid(const struct prc_trace *t, uint32_t origin)
+{
+    const uint32_t age = t->offer[2] - t->edge[1];
+    const uint32_t a = t->offer[1] - t->offer[0];
+    return t->done && t->edge[1] - t->edge[0] <= 128 && age >= PRC_GATE && age <= PRC_GATE + 48 &&
+           a >= 1 && a <= 2 && t->offer[2] - t->offer[0] == 4 &&
+           (2 * ((t->offer[2] - origin) % 3) + a - 1) % 6 == t->phase && t->offer[3] - t->offer[2] <= 128;
+}
+
 static unsigned prc_check(struct prc_row *r, uintptr_t source, const struct prc_header *header,
                           uint32_t origin, uint32_t irq_mask)
 {
     const struct prc_trace *const t = &r->trace;
     const bool active = r->mode != PRC_SHAM;
-    const uint32_t age = t->offer[2] - t->edge[1];
     const uint32_t close = t->irq_only ? t->irq[1] : t->tap[5];
-    const uint32_t a = t->offer[1] - t->offer[0];
     unsigned flags = 0;
-    if (!t->done || t->edge[1] - t->edge[0] > 128 || age < PRC_GATE || age > PRC_GATE + 48 ||
-        a < 1 || a > 2 || t->offer[2] - t->offer[0] != 4 ||
-        (2 * ((t->offer[2] - origin) % 3) + a - 1) % 6 != t->phase ||
-        t->offer[3] - t->offer[2] > 128 || close - t->edge[0] > 1600 ||
+    if (!prc_launch_valid(t, origin) || close - t->edge[0] > 1600 ||
         (r->ri_after & (PRC_ENABLE | PRC_BANK)) != (PRC_ENABLE | PRC_BANK) ||
         ((r->ri_before ^ r->ri_after) & ~PRC_BANK))
         flags |= PRC_PHASE_ERROR;
@@ -176,15 +180,8 @@ static unsigned prc_check(struct prc_row *r, uintptr_t source, const struct prc_
     return flags;
 }
 
-static bool prc_prepare_offer(struct prc_row *r, uintptr_t source, uint32_t cart)
+static bool prc_prepare_cursors(struct prc_row *r, uintptr_t source, uint32_t cart)
 {
-    const uint32_t nop = 0;
-    const uint32_t *offer = r->mode == PRC_RD ? prc_rd_len : r->mode == PRC_WR ? prc_wr_len : &nop;
-    accu_install_code((void *)prc_pc(prc_offer), offer, 4);
-    prc_seed_line(source);
-    prc_seed_line(PRC_CPU);
-    __asm__ volatile("sync" ::: "memory");
-
     /* Only the original #1288 sink can meet RD_LEN. CART_ROM is used
        solely with WR_LEN, as in the same fixture's positive control. */
     if (!wait_idle()) {
@@ -200,6 +197,17 @@ static bool prc_prepare_offer(struct prc_row *r, uintptr_t source, uint32_t cart
         return false;
     }
     return true;
+}
+
+static bool prc_prepare_offer(struct prc_row *r, uintptr_t source, uint32_t cart)
+{
+    const uint32_t nop = 0;
+    const uint32_t *offer = r->mode == PRC_RD ? prc_rd_len : r->mode == PRC_WR ? prc_wr_len : &nop;
+    accu_install_code((void *)prc_pc(prc_offer), offer, 4);
+    prc_seed_line(source);
+    prc_seed_line(PRC_CPU);
+    __asm__ volatile("sync" ::: "memory");
+    return prc_prepare_cursors(r, source, cart);
 }
 
 static bool prc_run_worker(struct prc_row *r)
@@ -291,6 +299,7 @@ static bool prc_configure(struct prc_header *p)
 }
 
 static void prc_admission_run(struct accu_result *result, unsigned argument);
+static void prc_chunk_run(struct accu_result *result, unsigned argument);
 
 static void prc_test(struct accu_result *result)
 {
@@ -299,6 +308,10 @@ static void prc_test(struct accu_result *result)
         return;
     }
     const unsigned argument = accu_test_argument();
+    if (argument >= 5) {
+        prc_chunk_run(result, argument);
+        return;
+    }
     if (argument >= 3) {
         prc_admission_run(result, argument);
         return;
@@ -348,6 +361,7 @@ static const struct accu_parameter_range prc_ranges[] = {
     {1, 1, 1, "Full source and launch gap sweep"},
     {2, 2, 1, "Full sweep, reverse first"},
     {3, 4, 1, "CPU word, refill and hit, reciprocal source admission"},
+    {5, 6, 1, "Outbound source lengths and row clipping, reciprocal visits"},
 };
 static const struct accu_parameters prc_parameters = {
     .ranges = prc_ranges, .range_count = sizeof prc_ranges / sizeof *prc_ranges,
