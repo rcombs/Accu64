@@ -151,17 +151,13 @@ static bool wait_refresh_group(void)
     return false;
 }
 
-static bool rephase_scanout(bool paired)
+static bool rephase_scanout(void)
 {
-    /* Clear the previous field's fetch state before each dirty-pair arm. */
-    if (paired) {
-        if (!accu_probe_quiet_video())
-            return false;
-        vi[9] = H_OPEN;
-        vi[10] = V_WINDOW;
-    } else {
-        vi[0] = 0;
-    }
+    /* Start every arm after an empty field with the previous fetches drained. */
+    if (!accu_probe_quiet_video())
+        return false;
+    vi[9] = H_OPEN;
+    vi[10] = V_WINDOW;
     fence();
 
     /* Match the refresh row group and BANK polarity before restarting VI. */
@@ -441,7 +437,7 @@ static void run_row(struct row *r, bool full, bool paired)
     SET(DF_DIRTY, r->mode == DIRTY);
     SET(DF_RESERVED, SLOTS);
 
-    if (!rephase_scanout(paired)) {
+    if (!rephase_scanout()) {
         r->flags = BAD_SETUP;
         return;
     }
