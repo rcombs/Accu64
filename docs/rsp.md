@@ -2745,6 +2745,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbr1.z64 2840 7
 python3 -B tools/check_rsp_beam_release.py mailbox.bin --check
 ```
 
+#### Shared VI row prefixes
+
+BBR1 parameters 9 and 10 use the same parked-SP prefix and reverse
+the order of the two visits. They cover 1–3 and 19–23 loads at the
+original halfline-142 opening in Count phases 0 and 3. The VI width,
+scale, control and horizontal span and the warmed LW PC remain
+fixed. The original-origin arms put the CPU probe in the page of the
+VI center line, a different page of that bank, or the other bank.
+The nominal three source lines start at
+`0x62fdc0`, `0x630040` and `0x6302c0`. The CPU loads use
+`0x630640`, `0x626e40` and `0x726e40` with identical in-page offsets.
+The shared probes and their guards fit beyond all three scanlines.
+
+A second pair holds the CPU probes at `0x6307a0`, `0x626fa0`
+and `0x726fa0`. One layout uses the original scanout origin. The
+other shifts the origin by `0x240`, bringing all three source lines
+within the shared 2 KiB page. The CPU probes keep the same physical
+addresses across that pair. The scanline placement follows the
+programmed vertical window and unit Y scale. Beam and CPU records
+bound the observation aperture.
+
+Before each beam wait the harness reads a fixed other page in each
+bank to control the row state left by the previous CPU probe.
+The ROM requires intersecting beam brackets across the six visits
+at each prefix and phase. The guarded DPC origin checks the actual
+opening phase, and both RI states remain in the packet. The packet
+retains each visible-minus-H-closed interval and the decoder
+subtracts the shared-row interval from the different-row interval.
+The H-closed control retains the vertical window. Its first shared
+load takes 42 clocks in the one-page layout. An empty vertical
+window during calibration brought this first load back to 50.
+
+At prefix 21, sharing the row still leaves at least one closed-loop
+iteration of visible-fetch delay. The ROM scores this residual and
+the extra different-row cost in the split-page layouts. It matches
+the one-page origin shift at the same phase and opening brackets
+for the decoder's observational row-cost comparison. The remaining
+visible cuts retain their signed observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr-row.z64 2840 9
+python3 -B tools/check_rsp_beam_row_reuse.py mailbox.bin --check
+```
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
