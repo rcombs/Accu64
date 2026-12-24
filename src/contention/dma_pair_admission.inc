@@ -1,6 +1,6 @@
 enum {
     DMA_PAIR_PHASE_COUNT = 250000, DMA_PAIR_ADMISSION_ARMS = 2,
-    DMA_PAIR_ADMISSION_SHORT_ID = 1576, DMA_PAIR_ADMISSION_SHORT_REPEATS = 2,
+    DMA_PAIR_ADMISSION_SHORT_ID = 1576, DMA_PAIR_ADMISSION_SHORT_REPEATS = 2, DMA_PAIR_PRESSURE_ID = 2857,
     DMA_PAIR_TIMEOUT_COUNT = 1440000,
 };
 enum { ADMIT_FIRST, ADMIT_ISSUE, ADMIT_ACTIVE, ADMIT_DRAIN, ADMIT_BREAK, ADMIT_EVENTS };
@@ -314,6 +314,9 @@ static __attribute__((cold, noinline)) void dma_pair_pressure(
     struct pressure_packet *p = (void *)ACCU_SCRATCH(probe_packet);
     struct pressure_visit *v = (void *)(ACCU_SCRATCH(cache_probe_code) + PRESSURE_VISIT_OFFSET);
     struct dma_pair_admission_trial *t = &capture->visits[0][1];
+    const bool compact = order == PRESSURE_DEFAULT;
+    const unsigned groups = compact ? 1 : 2;
+    const bool reverse_first = order == PRESSURE_REVERSE;
     memset(p, 0, sizeof *p);
     p->magic = 0x57505031; /* WPP1 */
     p->version = 1;
@@ -325,15 +328,15 @@ static __attribute__((cold, noinline)) void dma_pair_pressure(
     }
     /* The same predetermined full visit warms release, the wait entry,
      * and both SP_STATUS edge windows.
-     * Keep its raw edges and check its guards along with the six
-     * comparison visits. Its cold release does not enter a contrast. */
-    for (unsigned group = 0; group < 3; ++group) {
+     * Keep its raw edges and check its guards along with the measured
+     * groups. Its cold release does not enter a contrast. */
+    for (unsigned group = 0; group <= groups; ++group) {
         const unsigned count = group ? PRESSURE_ARMS : 1;
         uint32_t phase_lo = 0, phase_hi = UINT32_MAX;
         for (unsigned i = 0; i < count; ++i) {
             unsigned arm = PRESSURE_RESIDENT;
             if (group)
-                arm = ((order - 1) ^ (group - 1)) ? PRESSURE_ARMS - 1 - i : i;
+                arm = (reverse_first ^ (group - 1)) ? PRESSURE_ARMS - 1 - i : i;
             memset(v, 0, sizeof *v);
             memset(t, 0, sizeof *t);
             v->round = group;
@@ -372,9 +375,9 @@ static __attribute__((cold, noinline)) void dma_pair_pressure(
 capture_pressure:
     accu_exact(result, p->errors, 0);
     if (result->kind == ACCU_EQUAL) {
-        for (unsigned group = 1; group <= 2; ++group) {
+        for (unsigned group = 1; group <= groups; ++group) {
             const struct pressure_visit *rows = &p->rows[1 + (group - 1) * PRESSURE_ARMS];
-            const bool reverse = (order - 1) ^ (group - 1);
+            const bool reverse = reverse_first ^ (group - 1);
             const struct dma_pair_admission_trial *ordinary = &rows[reverse ? PRESSURE_ARMS - 1 : 0].trial;
             for (unsigned i = 0; i < PRESSURE_ARMS; ++i) {
                 if (rows[i].arm == PRESSURE_SP)
@@ -388,7 +391,7 @@ capture_pressure:
             }
         }
     }
-    accu_probe_capture(DMA_PAIR_ADMISSION_SHORT_ID, p,
+    accu_probe_capture(compact ? DMA_PAIR_PRESSURE_ID : DMA_PAIR_ADMISSION_SHORT_ID, p,
                        offsetof(struct pressure_packet, rows) + p->count * sizeof(*p->rows));
 }
 
@@ -397,7 +400,8 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
                                                        struct dma_pair_admission_capture *capture, unsigned repeats,
                                                        unsigned pressure_order)
 {
-    memset(report, 0, sizeof *report);
+    if (report)
+        memset(report, 0, sizeof *report);
     memset(capture, 0, sizeof *capture);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     if ((dpc[DPC_STATUS] & DPC_BUSY) || (*mi_interrupt & MI_DP) || *ai || (ai[2] & AI_FIFO)) {
@@ -427,7 +431,7 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
     vi[0] = 0;
     dma_barrier();
 
-    if (pressure_order && pressure_order != PRESSURE_DEFAULT) {
+    if (pressure_order) {
         dma_pair_pressure(result, capture, pressure_order);
         return;
     }
@@ -448,10 +452,6 @@ done:
     score_pair_admission(result, capture, repeats);
     *report = *capture;
 
-    /* Keep the legacy timing scores and trace before reusing the visit
-     * buffer for the reciprocal observer-pressure checks. */
-    if (pressure_order == PRESSURE_DEFAULT && result->kind == ACCU_EQUAL)
-        dma_pair_pressure(result, capture, PRESSURE_FORWARD);
 }
 
 static void dma_pair_admission_case(struct accu_result *result)
@@ -467,10 +467,18 @@ static void dma_pair_admission_short(struct accu_result *result)
         return;
     }
     /* Preserve the qualified D-cache indices while polling both DMA legs. */
-    const unsigned order = accu_test_argument();
     dma_pair_admission(result, &pair_admission_short,
                        (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS,
-                       order ? order : PRESSURE_DEFAULT);
+                       accu_test_argument());
+}
+
+static void dma_pair_pressure_default(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    dma_pair_admission(result, NULL, (void *)ACCU_SCRATCH(overlap_admission_short), 0, PRESSURE_DEFAULT);
 }
 
 static const struct accu_parameter_range ranges_1576[] = {

@@ -7255,10 +7255,10 @@ Use the common RI age and the signed intervals for each reciprocal
 group. First admission, launch-to-drain, and admission-to-drain answer
 different questions. WPP1 scores the upper endpoint of the paired
 launch-to-drain contrast with a +16 Count aperture allowance. First
-admission and the second-leg duration stay observational. Parameter
-zero runs the existing compact check followed by the forward WPP1
-sequence under the same device claim. Its text report retains the
-legacy admission trace. The raw WPP1 packet exports the pressure visits.
+admission and the second-leg duration stay observational. Default #2857
+runs the resident warm-up followed by one group containing all three
+arms. The full #1576 profiles keep both reciprocal groups. #1576
+parameter zero retains the legacy admission check and text trace.
 
 ```sh
 python3 -B tools/check_wrapping_poll_pressure.py cold-a/mailbox.bin

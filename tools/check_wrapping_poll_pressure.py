@@ -68,16 +68,17 @@ def decode(packet):
     if len(packet) < HEADER.size:
         raise ValueError("truncated WPP1 header")
     magic, version, order, count, errors, source, dmem_end, imem_end, pc = HEADER.unpack_from(packet)
-    if magic != MAGIC or version != 1 or order not in (1, 2):
+    if magic != MAGIC or version != 1 or order not in (1, 2, 3):
         raise ValueError("invalid WPP1 header")
-    if count > 7 or len(packet) != HEADER.size + count * ROW.size:
+    groups = 1 if order == 3 else 2
+    if count > 1 + groups * len(ARMS) or len(packet) != HEADER.size + count * ROW.size:
         raise ValueError("incorrect WPP1 packet length")
     visits = [decode_visit(row) for row in ROW.iter_unpack(packet[HEADER.size:])]
     for index, visit in enumerate(visits):
         round_id, slot = divmod(index - 1, len(ARMS))
         expected = ARMS.index("resident")
         if index:
-            expected = len(ARMS) - 1 - slot if (order - 1) ^ round_id else slot
+            expected = len(ARMS) - 1 - slot if (order == 2) ^ round_id else slot
         if (visit["round"], visit["arm"]) != (round_id + 1, expected):
             raise ValueError("incorrect WPP1 visit order")
         visit["arm"] = ARMS[expected]
@@ -85,7 +86,7 @@ def decode(packet):
     visits = visits[1:]
 
     contrasts = []
-    for round_id in (1, 2):
+    for round_id in range(1, groups + 1):
         by_arm = {visit["arm"]: visit for visit in visits if visit["round"] == round_id}
         if len(by_arm) != len(ARMS) or any(visit["failed"] for visit in by_arm.values()):
             continue
@@ -112,17 +113,20 @@ def main():
         mailbox = None
         if packet.startswith(scope_mailbox.MAILBOX_MAGIC):
             mailbox, packet = scope_mailbox.decode(packet)
-            if mailbox["status"] or mailbox["id"] != 1576:
-                raise ValueError("mailbox does not contain a #1576 WPP1 capture")
+            if mailbox["status"] or mailbox["id"] not in (1576, 2857):
+                raise ValueError("mailbox does not contain a WPP1 capture")
         result = decode(packet)
         if mailbox:
-            if result["order"] != mailbox["parameter"]:
+            orders = {(1576, 1): 1, (1576, 2): 2, (2857, 0): 3}
+            expected_order = orders.get((mailbox["id"], mailbox["parameter"]))
+            if result["order"] != expected_order:
                 raise ValueError("WPP1 order differs from the mailbox selection")
             result["mailbox"] = mailbox
         print(json.dumps(result, indent=2))
         if not args.report_only:
             visits = result["visits"]
-            if (result["errors"] or len(visits) != 6 or result["warmup"]["failed"]
+            expected_count = 3 if result["order"] == 3 else 6
+            if (result["errors"] or len(visits) != expected_count or result["warmup"]["failed"]
                     or any(v["failed"] for v in visits)):
                 return 1
             if mailbox:

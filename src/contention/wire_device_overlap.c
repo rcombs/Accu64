@@ -2062,6 +2062,8 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
     ACCU_EXPANSION_TEST(DMA_PAIR_ADMISSION_SHORT_ID, "rsp.wrapping-read-admission (Count)", dma_pair_admission_short,
                         .flags = ACCU_TEST_QUIET, .emit = accu_pair_admission_report,
                         .meta = &accu_meta_1576),
+    ACCU_EXPANSION_TEST(DMA_PAIR_PRESSURE_ID, "rsp.wrapping-read-poll-pressure (Count)", dma_pair_pressure_default,
+                        .flags = ACCU_TEST_QUIET),
     ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read [ppm]", dma_serial_case,
                         .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue,
