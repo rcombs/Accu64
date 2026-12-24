@@ -3,6 +3,7 @@
 enum {
     CPD_FORWARD = 1, CPD_REVERSE, CPD_COMPACT,
     CPD_SPLIT_FORWARD, CPD_SPLIT_REVERSE, CPD_SPLIT_COMPACT,
+    CPN_FORWARD, CPN_REVERSE,
     CPD_MAGIC = 0x43504431, /* CPD1 */
     CPD_SPLIT_MAGIC = 0x43505331, /* CPS1 */
     CPD_BAD_RI = 64, CPD_BAD_TAG = 128, CPD_BAD_MATCH = 256,
@@ -66,11 +67,11 @@ static void cpd_restore(void)
     accu_cop1_restore_timing();
 }
 
-static bool cpd_quiet(struct cpd_packet *p, unsigned edge)
+static bool cpd_quiet(uint32_t *busy, uint32_t *ai)
 {
-    p->busy[edge] = accu_refresh_devices_busy();
-    p->ai[edge] = *(volatile const uint32_t *)0xa450000cu;
-    return pack_quiet(p->busy[edge], p->ai[edge]);
+    *busy = accu_refresh_devices_busy();
+    *ai = *(volatile const uint32_t *)0xa450000cu;
+    return pack_quiet(*busy, *ai);
 }
 
 static uint32_t cpd_tag(uint32_t address)
@@ -78,8 +79,8 @@ static uint32_t cpd_tag(uint32_t address)
     return ((address & 0x1ffff000u) >> 4) | 0xc0u;
 }
 
-static void cpd_measure(struct cpd_row *row, uint32_t *target, uint32_t origin, unsigned rows,
-                        unsigned lead, bool prestore)
+static bool cpd_timing(struct cpd_row *row, uint32_t *target, uint32_t origin, unsigned rows,
+                       unsigned lead, unsigned done)
 {
     struct pack_trial *const s = &row->sample;
     pack_seed(target);
@@ -88,9 +89,9 @@ static void cpd_measure(struct cpd_row *row, uint32_t *target, uint32_t origin, 
     ((cpd_worker *)CPD_CODE)((uintptr_t)target, s->state, live, s->phase);
     row->bus = *live;
     const struct cpd_clock *const bus = &row->bus;
-    if (bus->done != (prestore ? CPD_PRESTORE_DONE : CPD_PACKED_DONE)) {
+    if (bus->done != done) {
         s->bad |= CPD_BAD_RI;
-        return;
+        return false;
     }
 
     pack_read_clock(s, bus->stamp, origin, bus->fcsr);
@@ -100,7 +101,13 @@ static void cpd_measure(struct cpd_row *row, uint32_t *target, uint32_t origin, 
         (bus->ri_before & (CPD_REFRESH | CPD_BANK)) != (CPD_REFRESH | CPD_BANK) ||
         !(bus->ri_after & CPD_REFRESH) || bus->prime != donor_word(2 * PACK_WORDS - 1))
         s->bad |= CPD_BAD_RI;
+    return true;
+}
 
+static void cpd_tags(struct cpd_row *row, uint32_t *target, unsigned rows, unsigned input, unsigned output)
+{
+    struct pack_trial *const s = &row->sample;
+    const struct cpd_clock *const bus = &row->bus;
     /* Index Load Tag samples the first and last measured input and
        output indices. Backing RAM is checked before the target flush.
        VR4300 UM §§4.9, 11.2.2 and 11.3.2 describe dirty replacement. */
@@ -109,14 +116,24 @@ static void cpd_measure(struct cpd_row *row, uint32_t *target, uint32_t origin, 
     const uint32_t prior = (uintptr_t)target + (s->state == PACK_HOT ? 0 : COP1_WINDOW_ALIAS);
     for (unsigned i = 0; i < 4; ++i) {
         const uint32_t mask = 0xffffffc0u;
-        const uint32_t after = prestore && i >= 2 ? prior : (uintptr_t)target;
+        const unsigned last = (i & 1) ? rows - 1 : 0;
+        const uint32_t after = last < (i < 2 ? input : output) ? (uintptr_t)target : prior;
         if ((bus->before[i] & mask) != cpd_tag(prior + offsets[i]) ||
             (bus->after[i] & mask) != cpd_tag(after + offsets[i]))
             s->bad |= CPD_BAD_TAG;
     }
+}
+
+static void cpd_measure(struct cpd_row *row, uint32_t *target, uint32_t origin, unsigned rows,
+                        unsigned lead, bool prestore)
+{
+    if (!cpd_timing(row, target, origin, rows, lead, prestore ? CPD_PRESTORE_DONE : CPD_PACKED_DONE))
+        return;
+    struct pack_trial *const s = &row->sample;
+    cpd_tags(row, target, rows, rows, prestore ? 0 : rows);
     if (prestore) {
         volatile const uint32_t *const converted = (const volatile void *)
-            ((const volatile uint8_t *)live + CPD_CONVERTED);
+            ((const volatile uint8_t *)CPD_CLOCK + CPD_CONVERTED);
         for (unsigned lane = 0; lane < WORDS_PER_ROW; ++lane)
             if (converted[lane] != (uint32_t)operands[operand_index(0, lane)].fixed)
                 s->bad |= BAD_PACK;
@@ -272,7 +289,7 @@ static void cpd_collect(struct accu_result *result, struct cpd_packet *p, unsign
         cpd_measure(row, target, origin, rows, lead, prestore);
         p->flags |= row->sample.bad;
     }
-    if (!cpd_quiet(p, 1))
+    if (!cpd_quiet(&p->busy[1], &p->ai[1]))
         p->flags |= BAD_IDLE;
     if (!p->flags) {
         if (split)
@@ -307,7 +324,7 @@ static void cpd_run(struct accu_result *result, unsigned profile, bool from_defa
         accu_cop1_begin_timing();
     accu_on_cleanup(cpd_restore);
     uint32_t origin;
-    if (!cpd_quiet(p, 0) || !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
+    if (!cpd_quiet(&p->busy[0], &p->ai[0]) || !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
         p->flags = BAD_IDLE;
         accu_exact(result, p->flags, 0);
         if (!from_default)
@@ -327,8 +344,10 @@ static void cpd_run(struct accu_result *result, unsigned profile, bool from_defa
         accu_probe_capture(COP1_PACK_ID, p, offsetof(struct cpd_packet, trials) + p->complete * sizeof *p->trials);
 }
 
+#include "cop1_pack_next_miss.inc"
+
 static const struct accu_parameter_range cpd_ranges[] = {
-    {CPD_FORWARD, CPD_SPLIT_COMPACT, 1, "Packing prefixes"},
+    {CPD_FORWARD, CPN_REVERSE, 1, "Packing prefixes and next-miss cuts"},
 };
 static const struct accu_parameters cpd_parameters = {
     .ranges = cpd_ranges, .range_count = sizeof cpd_ranges / sizeof *cpd_ranges,

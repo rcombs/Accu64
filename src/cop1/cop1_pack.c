@@ -271,7 +271,10 @@ __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     if (profile) {
         pack_trace = NULL;
-        cpd_run(result, profile, false);
+        if (profile == CPN_FORWARD || profile == CPN_REVERSE)
+            cpn_run(result, profile);
+        else
+            cpd_run(result, profile, false);
         return;
     }
     static struct pack_packet layout ACCU_TRACE_LAYOUT;

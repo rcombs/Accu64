@@ -26,7 +26,7 @@
     sample_tag $t4,CPD_PLANE_BYTES,\destination+12
     .endm
 
-    .macro cpd_worker name,spaced,prestore=0
+    .macro cpd_worker name,spaced,prestore=0,next=0,bytes=CPD_CODE_BYTES
     .balign 32
     .globl \name, \name\()_body, \name\()_end
 \name:
@@ -60,7 +60,7 @@
 .Lcpd_base\@:
     addiu   $s3,$ra,\name-.Lcpd_base\@
     move    $t0,$s3
-    addiu   $t1,$s3,CPD_CODE_BYTES
+    addiu   $t1,$s3,\bytes
 .Lcpd_fill\@:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -125,7 +125,30 @@
     nop
     nop
 \name\()_body:
+    .if \next
+    .globl \name\()_branch, \name\()_second, \name\()_collect
+    pack_inputs \spaced
+    pack_fixed_words \name\()_store
+    addiu   $a0,$a0,16
+    addiu   $t6,$t6,-1
+\name\()_branch:
+    bnez    $t6,\name\()_second
+     addiu  $a3,$a3,16
+    /* The row-one branch selects the number of integer issue slots.
+       The stores and the second input opening keep their addresses. */
+    .rept CPN_MAX_PAD
+    addiu   $v0,$zero,1
+    .endr
+\name\()_second:
+    pack_inputs \spaced
+    pack_fixed_words
+    addiu   $a0,$a0,16
+    addiu   $t6,$t6,-1
+    bnez    $t6,\name\()_body
+     addiu  $a3,$a3,16
+    .else
     pack_rows \spaced,\prestore
+    .endif
     .if \prestore
     /* The opening and all instructions through the first packed word
        match the full worker. Stamp at the first SW's PC, then drain
@@ -154,6 +177,10 @@
     nop
     mfc0    $t1,$9
     .endif
+    .if \next
+    ori     $v0,$zero,CPD_PACKED_DONE
+\name\()_collect:
+    .endif
     lui     $t9,0xa470
     lw      $t6,16($t9)
     cfc1    $v1,$31
@@ -169,8 +196,12 @@
     sw      $k0,CPD_PRIME($s1)
     sw      $t6,CPD_RI_AFTER($s1)
     sample_tags CPD_TAG_AFTER
+    .if \next
+    sw      $v0,CPD_DONE($s1)
+    .else
     ori     $t0,$zero,CPD_PACKED_DONE+\prestore
     sw      $t0,CPD_DONE($s1)
+    .endif
 .Lcpd_restore\@:
     lw      $t0,72($sp)
     lw      $t1,76($sp)
@@ -216,7 +247,7 @@
     sync
     jr      $s7
      nop
-    .org \name + CPD_CODE_BYTES
+    .org \name + \bytes
 \name\()_end:
     .endm
 
@@ -224,4 +255,39 @@
     cpd_worker cpd_spaced,1
     cpd_worker cpd_tight_prestore,0,1
     cpd_worker cpd_spaced_prestore,1,1
+    cpd_worker cpn_worker,0,0,1,CPN_CODE_BYTES
+
+    .globl cpn_spaced_inputs, cpn_spaced_inputs_end
+cpn_spaced_inputs:
+    pack_inputs 1
+cpn_spaced_inputs_end:
+
+    .macro cpn_cut name, done
+    .globl \name, \name\()_end
+\name:
+    .if \done == CPN_LOAD_DONE
+    lwc1    $f0,0($a0)
+    mfc1    $v0,$f0
+    or      $v0,$v0,$zero
+    .endif
+    /* Close before the drain. The dependent OR witnesses the load. */
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    sync
+    .if \done == CPN_LOAD_DONE
+    sw      $v0,CPD_CONVERTED($s1)
+    .endif
+    /* This branch executes after the stub is copied over row two. */
+    .word   0x10000000 | ((cpn_worker_collect-cpn_worker_second-(.-\name)-4)/4 & 0xffff)
+     ori    $v0,$zero,\done
+\name\()_end:
+    .endm
+
+    cpn_cut cpn_before,CPN_BEFORE_DONE
+    cpn_cut cpn_load,CPN_LOAD_DONE
     .set pop

@@ -21,6 +21,10 @@
 #define CPD_OUTPUT_DIRTY 5
 #define CPD_PACKED_DONE  1
 #define CPD_PRESTORE_DONE 2
+#define CPN_BEFORE_DONE  3
+#define CPN_LOAD_DONE    4
+#define CPN_MAX_PAD      27
+#define CPN_CODE_BYTES   0x800
 
 #define CPD_CODE_BYTES  0x600
 #define CPD_OPEN        0x280

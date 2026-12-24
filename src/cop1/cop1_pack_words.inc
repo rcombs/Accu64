@@ -4,9 +4,13 @@
     or        $t4,$t4,$t5
     .endm
 
-    .macro pack_fixed_words
+    .macro pack_fixed_words first
     /* Two words of high halfwords, then two words of low halfwords. */
     pack_first_word
+    .ifnb \first
+    .globl \first
+\first:
+    .endif
     sw        $t4,0($a3)
     and       $t4,$t2,$t7
     srl       $t5,$t3,16
@@ -29,11 +33,7 @@
     mfc1      \word,\input
     .endm
 
-    /* Shared by CPK1 and the refresh-gated prefixes. The loop counter,
-       operands, integer stores and final iteration branch use the same
-       registers in both workers. */
-    .macro pack_rows spaced,prestore=0
-.Lpack_row\@:
+    .macro pack_inputs spaced
     .if \spaced
     lwc1      $f0,0($a0)
     lwc1      $f1,4($a0)
@@ -57,6 +57,14 @@
     pack_convert 8,$f2,$f10,$t2
     pack_convert 12,$f3,$f11,$t3
     .endif
+    .endm
+
+    /* Shared by CPK1 and the refresh-gated prefixes. The loop counter,
+       operands, integer stores and final iteration branch use the same
+       registers in both workers. */
+    .macro pack_rows spaced,prestore=0
+.Lpack_row\@:
+    pack_inputs \spaced
     .if \prestore
     pack_first_word
     .else
