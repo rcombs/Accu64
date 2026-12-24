@@ -9,6 +9,9 @@
 
 #include <rdk.h>
 
+/* Score tables are read after sampling, while the test overlay is loaded. */
+#define HCM_SCORE_DATA __attribute__((section(".rodata.accu64.after_timing.hit_cache_scores")))
+
 enum {
     ID = 2508, MAGIC = 0x48434d31, /* HCM1 */
     VISITS = 2, PROFILES = 2, FULL = 1,
@@ -281,12 +284,17 @@ static void capture(struct accu_result *result)
 
 #include "hit_writeback_prior_page.inc"
 #include "hit_writeback_fetch.inc"
+#include "hit_writeback_cold_loop.inc"
 #include "hit_writeback_mi.inc"
 #include "dirty_victim_retry.inc"
 
 static void run(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
+    if (profile == HCL_FORWARD || profile == HCL_REVERSE) {
+        hcl_run(result, profile);
+        return;
+    }
     if (profile == HWP_SCOPE) {
         hwp_run(result);
         return;
@@ -355,7 +363,7 @@ static void run(struct accu_result *result)
 static const struct accu_parameter_range ranges[] = {
     {FULL, FULL, 1, "Full hit-cache cadence"},
     {HWP_SCOPE, HWP_SCOPE, 1, "Prior-page writeback and read timing"},
-    {HWF_SCOPE, HWF_SCOPE, 1, "Hit writeback and sequential I-cache refill"},
+    {HWF_SCOPE, HCL_REVERSE, 1, "Hit writeback and sequential I-cache refill"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_hcm_meta = {.parameters = &parameters};

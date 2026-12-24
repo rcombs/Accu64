@@ -187,10 +187,10 @@ static void dvr_score_clocks(struct accu_result *result, int32_t observed, int32
 
 static unsigned dvr_hit_clocks(const volatile struct dvr_row *r)
 {
-    static const uint8_t clean_mi[] = {28, 27, 28};
-    static const uint8_t dirty_mi[] = {47, 47, 48};
-    static const uint8_t quiet_lead[] = {34, 35, 34};
-    static const uint8_t remainder[][3] = {{0, 2, 3}, {0, 1, 1}, {0, 1, 1}};
+    static const uint8_t clean_mi[] HCM_SCORE_DATA = {28, 27, 28};
+    static const uint8_t dirty_mi[] HCM_SCORE_DATA = {47, 47, 48};
+    static const uint8_t quiet_lead[] HCM_SCORE_DATA = {34, 35, 34};
+    static const uint8_t remainder[][3] HCM_SCORE_DATA = {{0, 2, 3}, {0, 1, 1}, {0, 1, 1}};
     const unsigned phase = r->phase / 2;
     if (r->arm == DVR_PREFIX)
         return r->dirty ? 14 : 8;
@@ -206,9 +206,9 @@ static unsigned dvr_hit_clocks(const volatile struct dvr_row *r)
 
 static void dvr_score(struct accu_result *result, const volatile struct dvr_packet *p)
 {
-    static const uint8_t idle[] = {46, 46, 45};
-    static const uint8_t quiet_lead[] = {45, 45, 46};
-    static const uint8_t remainder[][3] = {{0, 2, 2}, {0, 1, 3}, {0, 2, 2}};
+    static const uint8_t idle[] HCM_SCORE_DATA = {46, 46, 45};
+    static const uint8_t quiet_lead[] HCM_SCORE_DATA = {45, 45, 46};
+    static const uint8_t remainder[][3] HCM_SCORE_DATA = {{0, 2, 2}, {0, 1, 3}, {0, 2, 2}};
     for (unsigned i = 0; i < p->count; ++i) {
         const volatile struct dvr_row *const r = &p->row[i];
         if (r->arm >= DVR_CURSOR) {
