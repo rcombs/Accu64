@@ -4582,6 +4582,42 @@ skips in each batch. PCS1 adds the only new verdict. The reordered
 `2436 2463 2453 1599` replay passes all four timing rows. Host checks
 ran 181 tests with ten optional skips.
 
+## PPR1 repeated cartridge page opens
+
+PCS1 parameter 2 passed all 104 visits on each of two independent
+NTSC direct SummerCart64 cold boots and on a warm replay. Both orders
+covered all four Cause poll offsets. The launch stayed on the selected
+DPC-relative phase, and the guest verified the shared RI opening,
+paused refresh, the exact Cause brackets, and the cartridge and DRAM
+endpoints. [Fixture and decoder](../memory.md#repeated-cartridge-page-opens)
+
+At each length the aligned cartridge start and destination stay fixed
+when PGS changes. Signed differences below use the intersection of the
+four staggered Cause brackets in each order. The 128-byte one-page
+control agrees across all three settings, with a signed bracket of
+−2…+2 Count.
+
+| Bytes | PGS change | Extra page opens | Signed CP0 Count |
+| ---: | --- | ---: | ---: |
+| 2,048 | 7 → 6 | 4 | +241…+245 |
+| 2,048 | 7 → 5 | 12 | +727…+731 |
+| 4,096 | 7 → 6 | 8 | +484…+488 |
+| 4,096 | 7 → 5 | 24 | +1,456…+1,460 |
+
+The 24-reopen contrast admits 728/9…730/9 RCP clocks per added
+page open. The only integer in this interval is 81. At stock PGS
+the preceding-row primer moves every 2,048- and 4,096-byte poll bracket
+four Count later. Projecting the 512-to-2,048-byte same-row slope
+through the 4,096-byte row-crossing transfer leaves +2/3…+10 Count.
+The 1,024-byte holdout on the same projection has a residual of
+−5/3…+7/3 Count.
+
+The original PCS1 Default and parameter 1 and PBD1 Default and
+parameter 1 passed in the warm holdout. The scoped base ROM SHA-256
+was `d77edad9ce4470640ed73ab607c7cb1150ef68e28ef5259f9d71179c8ea628df`.
+Exact ROMs, data and checksums are under
+`Accu64Validation/runs/pi-repeated-page-open-d77edad9ce44/`.
+
 ## PBV1 PI buffer service across video modes
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots of
