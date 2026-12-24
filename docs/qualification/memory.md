@@ -5410,6 +5410,57 @@ The tested base ROM SHA-256 was
 Raw captures, calibration scouts, exact ROMs and checksums are under
 `Accu64Validation/runs/pi-reciprocal-command-cut-ec8b24906b60/`.
 
+## PDC1 register destinations during PI drain
+
+Two independent NTSC direct SummerCart64 cold boots of #2683 parameters
+`A` and `B` each pass 1,014 visits, with 936 active and 78 PI-idle
+visits per order. The calibrated offer, read and independent Cause PCs
+remain `0x801ea17c`, `0x801ea424` and `0x801ea670`. All requested
+read and Cause openings are realized. The offer brackets lie at
+575–592 Count from the rising RI BANK reference, with RI still enabled.
+The cartridge source, destination and same-page prime are
+`0x10100000`, `0x480000` and `0x4807f0`. Both packets retain the
+three parked PI_STATUS calibration visits and the raw launch stamps.
+
+PI_STATUS, stopped VI_CURRENT, halted SP_STATUS and parked DPC_CLOCK
+share the same 25/26/25-clock idle response by phase. They also agree
+at all thirteen active read openings on the paired CPU stall and the
+independent Cause shift. The NOP and MI_VERSION arms have zero signed
+contrast and first see Cause pending at 4,633 CPU clocks. Three of the
+measured apertures illustrate the distinct outcomes.
+
+| Opening from WR_LEN | Extra CPU clocks | Last clear / first pending Cause | Shift from NOP |
+| --- | ---: | ---: | ---: |
+| 2,333 | 0 | 4,637 / 4,638 | +5 |
+| 2,336 | +3 | 4,634 / 4,635 | +2 |
+| 2,339 | +5 | 4,632 / 4,633 | 0 |
+
+The remaining openings reproduce the corresponding
+[original PDC1 timing](#pdc1-independent-pi-completion-cuts). The data
+establish equal CPU and PI completion effects for these destinations
+in this workload. The internal occupancy and grant boundaries remain
+unresolved. The DPC clock advances while the command cursor is parked,
+so its raw sample is retained and the guest checks the counter width
+and the parked device state.
+
+The cold Default-selected packet passes the 44 original PDS1 rows and
+72 appended PDC1 rows in 71.372 ms of guest time. The warm USB preflight
+passes in 102.061 ms through test end. A separate warm replay passes the
+reciprocal sweep and completes Default immediately afterward in
+96.298 ms through test end. The compact openings cover no effect, a
+completion-only shift, a joint shift and a read-only shift. Idle replies
+are graded independently. The PDS1 full, PDS2 length, original forward
+PDC1 and refresh-paused PDC1 holdouts pass.
+
+The tested source is `815613953a1c39abbb5289140b093776eca4c63b`.
+The parameter-A ROM SHA-256 is
+`bfa5536e8c3e0c906fdc7ed1ef4dc9c510a955eac3f2686e2f9db7f96a553386`,
+and the parameter-B ROM SHA-256 is
+`e865efd8d7d516922d29827932fe601a2792c4e2043d2c223a6378b6ddba4cb7`.
+The [fixture and decoders](../memory.md#pdc1-register-destinations-during-pi-drain)
+are backed by exact ROMs, hardware packets and the addressed request
+in `Accu64Validation/runs` under the parameter-A digest.
+
 ## PRW1 idle cartridge ROM data loads
 
 The two direct NTSC SummerCart64 Expansion Pak boots pass all 72
