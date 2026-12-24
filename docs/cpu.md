@@ -4758,10 +4758,21 @@ stride and spacing contrasts in CPU clocks and Count.
 The 128-line walks start the VI counter with both display windows empty.
 The line-2 compare interrupt supplies a tighter opening reference while
 automatic refresh continues. Both walks must open inside +184…195 Count
-with intersecting brackets. The ROM retains the 4,801–4,802-clock clean
+with intersecting brackets. The warmed sampler starts the VI counter
+after the instruction fills and tag checks, ahead of the compare.
+The ROM retains the 4,801–4,802-clock clean
 band, the 9,051–9,057-clock dirty band and the paired delta against the
 actual clean control. ADR1 version 3 records the VI compare bracket for
 the long walks and the RI BANK bracket for the short trains.
+
+Parameter `1` uses the same two-load path and moves a fixed 64-slot
+budget across the second load. The four splits put 4, 16, 32 or 64
+slots before that load and the balance before the final SYNC. The
+first spacer slot and the branch delay slot immediately before the
+second load hold optional Count reads. Both stamps stay in registers
+through the closing Count triplet and SYNC. Each instrumented visit
+has a matched NOP control, with all six independently referenced
+CPU/RCP phases in both orders.
 
 ```sh
 python3 -B tools/check_adjacent_replacement.py adr1.bin --check --rows

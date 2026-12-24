@@ -1992,6 +1992,16 @@ sampler as the external sweep and score cursor hold, thaw, drain,
 reply timing and the packet guards in the ROM. The external pilot
 scores its independent address and completion guards.
 
+Parameters `4` (external) and `5` (installed) use one post-gate
+`DPC_CURRENT` read per visit. Each read has its own Count issue and
+dependent-return stamps. The sweep compares 512- and 4,096-byte lists
+at the same START and gate, with and without the three posted stores.
+Separate visits read after FREEZE or after thaw, leaving the path to
+each cut free of earlier post-gate reads. The ROM checks that the
+first cursor is short of the frozen frontier, that the settled cursor
+reaches the expected frontier or END, and that the final thaw cut
+shows renewed progress wherever the frozen frontier was below END.
+
 [RSP Programmer's Guide, DPC registers and status writes](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=90)
 [Console qualification](qualification/rdp-commands.md#freeze-during-an-external-command-fetch)
 

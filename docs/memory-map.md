@@ -482,8 +482,8 @@ reported reference is the physical opcode address, or the JR
 delay-slot address for each sham. In the cached arms the reference
 is the physical cartridge data address.
 
-The cached return path reads PI_CART_ADDR, PI_STATUS, and
-PI_CART_ADDR again before publishing any samples. The ROM checks
+The cached return path takes a Count triplet, then reads PI_CART_ADDR,
+PI_STATUS, and PI_CART_ADDR again before publishing any samples. The ROM checks
 that the two cursor values agree, PI remains idle and error-free,
 and the PI interrupt latch is preserved. It also checks the same
 PI domain tuple and MI mask after cleanup. The test accesses PI
@@ -503,6 +503,14 @@ Default uses all six CPU phases in both reciprocal orders.
 Parameter 1 starts in reverse. The pinned SummerCart64 firmware
 and Domain 1 settings also enable exact cursor checks in the
 guest result row.
+
+Parameter 2 brackets the early LW and the taken branch with register-only
+Count taps. Each visit replaces at most one existing NOP, and the
+taken branch's last tap occupies the JR delay slot. The cursor load,
+branch target, 64-byte body size and opcode offsets in the cartridge
+page stay the same. The untapped body provides a matched control for the
+whole-window time. A separate CPU/RCP phase reference aligns the timing
+checks on the qualified cartridge and PI domain settings.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pfc1.z64 2515 1
