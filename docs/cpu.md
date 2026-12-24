@@ -3931,6 +3931,47 @@ python3 -B tools/check_posted_double_refill.py raw.bin --check
 
 [Original-console qualification](qualification/cpu.md#pdf1-posted-pair-before-two-refills)
 
+### Posted words after RDRAM bank refresh
+
+**#2851 PBC1** uses an NTSC Expansion Pak and parks all other bus
+masters. Its cached worker at `0x801a6000` posts zero, one or two
+uncached words at physical `0x406100` and `0x406108`. Each arm
+uses the same two instruction slots and the same redirect to
+`0x801a0400` on a separate RDRAM device. The worker prepares that
+target with a warm I-cache line or a cold line over the same DRAM
+row. It keeps all Count samples in registers through the redirect
+and return. One Count stamp is in the redirect delay slot and its
+companion is three CPU clocks later, in the target. The first target
+stamp is one CPU clock after the delay-slot stamp even on cold visits.
+
+The same-row, clean-other and dirty-other controls prime the sink
+after two observed rising RI BANK edges. The other row starts at
+`0x406900` in the same bank. Four refresh arms prime one of the two
+rows before the edges, initially clean or made dirty by a same-value
+store. Two independent first-load visits distinguish the retained
+row identities. Each visit starts about 420 Count after the second
+observed rising edge and closes within 1,000 Count of its lower
+bracket. The score checks the guarded DPC opening phase, BANK
+brackets, controller dirty bits, tags, data and paired clock
+differences for every visit in forward and reverse order.
+
+On the qualified console, a clean row change adds 7–8 CPU clocks
+relative to the same-row controls with one or two posted stores. A
+dirty row change adds another 3. Ordinary refresh clears prior
+dirty status while preserving the first-access timing associated
+with the primed row. Profile 1 disables RI refresh optimization
+after an observed edge and restores it in cleanup. The two initially
+dirty histories retain the dirty turn cost when the request changes
+rows in that profile. Both
+settings preserve distinct first-read signatures for the two
+initial rows. An independently confirmed untagged bank remains an
+open measurement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pbc1.z64 2851
+python3 -B tools/decode_posted_bank_closure.py raw.bin
+```
+
 ### Precursor stores before a posted cold refill
 
 **#2530 PPH1** uses PDF1's cold entry at physical `0x1a0418`,
