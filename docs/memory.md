@@ -3119,9 +3119,20 @@ polarities. They traverse the same schedule in opposite orders.
 The 136-byte holdout at lead 1,616 uses separate clear and set taps.
 The original PRD1 no-load and RDRAM tap profiles remain available.
 
-The copied sampler uses the quiet DPC Count origin to fix the WR_LEN
+**Parameters 9 and a** hold the launch at a lead of 384 Count after an
+RI BANK edge. Each parameter sweeps six WR_LEN opening residues with
+reciprocal traversal, using BANK 0 for 9 and BANK 1 for a. The cartridge
+source starts 64 bytes before a 512-byte page boundary or at that
+boundary, giving crossed-page and single-page 128-byte transfers into
+the same primed RDRAM destination. The phase-zero 256-byte control
+starts at the crossing address and samples only Cause.IP2.
+Every read in these profiles must return before the projected next
+refresh bracket opens.
+
+The copied sampler uses the quiet DPC Count origin to select the WR_LEN
 opening residue and retains the RI edges that bracket the launch and
-following refresh. After WR_LEN, a coarse Count wait leads into a
+following refresh. It verifies the realized residue from the Count
+stamps before the store. After WR_LEN, a coarse Count wait leads into a
 straight-line NOP runway. The runway selects the exact CPU-clock
 opening for one MI_INTR, PI_STATUS or Cause read at the same
 instruction address. The CPU keeps exception delivery disabled
@@ -3141,11 +3152,15 @@ sampling point remain separate questions. See the VR4300 manual
 [Count and Cause registers](https://hack64.net/docs/VR43XX.pdf#page=164).
 
 Default **#2862** samples the same three edges and their clear and set
-controls at lead 1,664 on both BANK polarities.
+controls at lead 1,664 on both BANK polarities. At the 384-Count lead it
+also visits the adjacent clear and set openings for both page placements
+and all six launch residues, plus the phase-zero 256-byte Cause cut.
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 ptm1.z64 2513 7
 python3 tools/check_pi_terminal_sample.py --check mailbox.bin
+python3 tools/scope_mailbox.py select accu64.z64 ptm1-phase.z64 2513 9
+python3 tools/check_pi_terminal_sample.py --check --summary phase-mailbox.bin
 ```
 
 [Console qualification](qualification/contention.md#ptm1-isolated-pi-completion-samples)

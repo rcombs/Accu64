@@ -1681,7 +1681,7 @@ ID | Test | Run | Registration
 2510 | pi.cart-word-sp-overlap (Count) | [`run`](../src/pi/pi_rom_sp.c#L355) | [`pi_rom_sp.c`](../src/pi/pi_rom_sp.c#L438)
 2511 | cpu.cart-fetch-store-turnaround (Count) | [`fst_test`](../src/pi/cart_fetch_turnaround.inc#L625) → [`fst_run`](../src/pi/cart_fetch_turnaround.inc#L525) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L465)
 2512 | memory.uncached-primer-after-posted-train (Count) | [`run`](../src/memory/uncached_train_primer.c#L247) | [`uncached_train_primer.c`](../src/memory/uncached_train_primer.c#L314)
-2513 | pi.refresh-edge-drain (Count) | [`prd_test`](../src/pi/pi_refresh_drain.inc#L327) | [`pi_staging.c`](../src/pi/pi_staging.c#L577)
+2513 | pi.refresh-edge-drain (Count) | [`prd_test`](../src/pi/pi_refresh_drain.inc#L331) | [`pi_staging.c`](../src/pi/pi_staging.c#L577)
 2514 | cpu.cart-ram-store-position (Count) | [`fsp_test`](../src/pi/cart_fetch_turnaround.inc#L630) → [`fst_run`](../src/pi/cart_fetch_turnaround.inc#L525) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L467)
 2515 | pi.cart-opcode-fetch-cursor (bytes) | [`pfc_test`](../src/pi/cart_fetch_cursor.inc#L180) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L469)
 2516 | cpu.uncached-count-warm-redirect (Count) | [`uwr_test`](../src/cpu/count_warm_redirect.inc#L218) | [`icache_fill.c`](../src/icache/icache_fill.c#L247)
