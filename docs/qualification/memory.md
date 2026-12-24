@@ -4670,6 +4670,62 @@ The archived qualification is
 handoff SHA-256
 `49c0ce51b9a13ef8f27f88b4d5412ffb65d293a02c0d6d2e8845172afbb6cbdc`.
 
+### DPE1 early dirty allocation
+
+[#2843 parameter 4](../memory.md#early-dirty-allocation-and-first-vi-collision)
+passes 56 visits on each of two direct SummerCart64 cold NTSC Expansion
+Pak boots and a warm replay. Each yields 56 compare- and DPC-phase-matched
+pairs. The opening bracket is +49…54 Count or +145…149 Count from the CURRENT
+192 compare in DPC-relative phase 4 and Count half 0. The two
+boots yield 22 and 24 pairs with overlapping RI BANK apertures.
+Warm DPE1 takes 1,061.745 ms and yields 24 such pairs. #2843 Default
+passes before and after the warm holdouts, as do parameters 1–3
+and #2455, #2456 and #2527.
+
+These are passing V minus empty V contrasts in Count across
+the two cold boots, paired within each reciprocal order.
+
+| Programmed age | Allocation | Prefix before SW | SW return | Whole cut |
+| ---: | ---: | ---: | ---: | ---: |
+| 42 and 138 | 1 | 0 | +4 | +3 |
+| 42 and 138 | 64 | +3 | +1 | +4 |
+| 42 | 81 | +60…62 | −31…−29 | +29…33 |
+| 42 | 82–85 | +27…40 | −1…+1 | +27…40 |
+| 138 | 81 | +31…33 | 0 | +31…33 |
+| 138 | 82–85 | +22…35 | −1…+1 | +23…34 |
+
+The first SW takes 19 Count with empty V and 23 with passing V
+at both launch ages. Allocation 64 opens at 2,208 or 2,211 Count.
+The first launch contributes a small persistent offset. Most of the
+difference by allocation 85 accumulates between the quiet and
+line-crossing windows. Moving the launch by 96 Count preserves the
+first SW contrast while moving the long empty-V return off allocation
+81. The scope scores both anchor cuts. The variable collision
+coordinates retain their signed intervals and RI strata.
+The +4 first-SW contrast also appears in all three first-SW pairs
+with overlapping RI BANK brackets across the cold boots.
+
+The first scout retained a valid compare-192 opening with public
+CURRENT still at 190 after the quiet cut. DPE1 accepts that preceding
+line at a short close and preserves the following public transition
+bracket. The parent scopes keep their original beam checks.
+
+The same-ROM pinned ares `apiwin` and Mupen `mpiwin` each
+complete 56 visits and pass the data and phase guards. Their first
+returns are 24 and 23 Count, respectively, in both V modes and at
+both launch ages. At allocation 64 both modes on both engines
+open at 2,212 Count. In the early launch ares carries +14…17 Count
+into allocations 82–85, against +27…40 on the console. Mupen
+recovers the early allocation-81 crossover, with −32 Count
+at the SW return against −31…−29 on the console.
+
+The cold selected ROM SHA-256 is
+`e3600354c00dd1c39d8838e4eb3cd5b0e86692836d9bdeec0ef1701d1be47f5f`.
+Exact ROMs and captures are under
+`Accu64Validation/runs/dirty-page-early-admission-0917362455f7/`.
+Addressed request SHA-256
+`0917362455f74265f7ae1cf7cb8090c5b4989843c058ca76901ef0c14e98558c`.
+
 ## Sustained dense word stores under scanout
 
 The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
