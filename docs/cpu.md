@@ -2300,6 +2300,48 @@ units. The USB report retains the coarse Count observations, and
 for every arm.
 [Console qualification](qualification/cpu.md#mixed-cop1-matrix-packing)
 
+### Refresh-gated packing prefixes
+
+**#796/1 and #796/2** run CPD1 in reciprocal order. The copied
+worker uses the original tight and spaced packing instruction
+bodies at the same scratch PC. The iteration counter selects 1,
+2, 4, 8 or 64 rows. The input and output planes remain 1,024
+bytes apart, regardless of length. Each short cut verifies the
+untouched output suffix and checks backing publication for all
+evicted donors. First and last input and output tags are sampled
+on each side of the measured body.
+
+Each visit brackets an RI BANK rise with refresh enabled and VI
+stopped. The last uncached read primes the last donor page in
+both cold arms. The Count-only gate selects the same CPU/RCP
+residue against the guarded DPC origin at leads of 192 and 2,760
+Count from the closing BANK stamp. The packet retains both
+opening and closing Count triplets and the RI state after the
+last timed stamp. The ROM requires intersecting refresh-relative
+opening brackets for the three cache preparations before scoring.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Cache busy and write buffering §§4.6.5–4.6.7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Cache-line replacement §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+At the early gate the dirty victim adds exactly 3, 15, 39 and
+87 CPU clocks at 1, 2, 4 and 8 rows, respectively. The 1- and
+2-row cuts retain those differences at the later gate. The
+late 4- and 8-row cold spans and the 64-row cold spans are
+retained as observations. The original 64-row CPK1 verdict
+remains a separate holdout. The resident comparisons keep both
+schedules' absolute clocks at every prefix length.
+
+Default #796 also runs the 1- and 8-row early-gate comparison in
+all six phases. Its raw report stays CPK1. **#796/3** exports the
+same compact CPD1 cohort on its own.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cpd1.z64 796 1
+python3 -B tools/check_cop1_pack_scope.py mailbox.bin --check > decoded.json
+```
+
+[Console qualification](qualification/cpu.md#cpd1-dirty-victims-in-packing-prefixes)
+
 ### Single-edge packing holdouts
 
 ID 797 retains the 64 four-value rows and mixed COP1/stores of
