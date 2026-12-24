@@ -64,3 +64,33 @@ validation pass was added. Full-suite cold Default and warm ALL qualification
 remain the merge queue worker's gate.
 
 [Test construction and manual references](../instruction-semantics.md#cache-tag-operations)
+
+## GPR zero load allocation
+
+[#2872 ZLA1](../instruction-semantics.md#integer-loads-into-gpr-zero)
+checks eleven integer load forms in scratch-register, GPR-zero, and
+omitted-load arms. Each arm starts at the same invalid D-cache index.
+The tag observation precedes the separate clean writeback witness.
+All checks are functional and use no timing bounds.
+
+Both NTSC Expansion Pak direct-SummerCart64 cold boots passed all 33
+arms and 342 checks. Both #2872 warm dispatches passed in 29.224 and
+27.599 ms. The neighboring #1665, #1666 and #1667 rows and #2843
+parameter 4 also passed. The warm runner initially omitted
+`MATCH_EXPECTED` from its pass kinds. #1667's guest transcript
+reported that verdict, and the retained CFO1 packet showed zero
+failures across 17,568 checks. The receipt verifier checks both.
+
+The supplied DPM1 packets reproduced byte for byte on both pinned
+Mupen64Plus interpreters. On the new scoped ROM, `mfresh`
+(`ac9b328b5bfedc0eec31e455b16f192ed569efb2`) leaves the line invalid
+for LB, LBU, LH, LHU, LW, LWU, LWL and LWR targeting GPR zero. The
+scratch-register and NOP controls pass. LD, LDL and LDR targeting GPR
+zero also pass. The corrected `mzload` build
+(`217b6e7f78ab2e4b928cb9f522611344ab32e41c`) and pinned `aclrow`
+ares both pass all 33 arms.
+
+The selected ROM SHA-256 is
+`2065478f73646cd362f03b14fb985fe7c2d4c04b60d4604039a661ecde5018e0`.
+The exact handoff and qualification are archived at
+`Accu64Validation/runs/gpr-zero-load-allocation-0d0843507e8f/`.
