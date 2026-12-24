@@ -1863,6 +1863,7 @@ ID | Test | Run | Registration
 2860 | rsp.wrapping-read-status-cadence (Count) | [`dma_pair_cadence_default`](../src/contention/dma_pair_admission.inc#L561) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2067)
 2861 | pi.second-buffer-word-visibility (Count) | [`pde_default`](../src/pi/pi_delivery_origin.inc#L300) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
 2862 | pi.terminal-interrupt-sample (CPU clocks) | [`ptm_default`](../src/pi/pi_terminal_sample.inc#L233) | [`pi_staging.c`](../src/pi/pi_staging.c#L574)
+2863 | cpu.branch.hot-annulled-load (CPU clocks) | [`hot_annul_load`](../src/cpu/hot_annul_load.c#L202) | [`hot_annul_load.c`](../src/cpu/hot_annul_load.c#L279)
 
 ## 3900–3999
 
