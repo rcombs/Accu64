@@ -5346,3 +5346,32 @@ The archive `Accu64Validation/runs/vi-bank-release-clock-731ef90663fd/`
 keeps the exact ROMs, phase-matched comparisons and warm holdouts.
 Addressed request SHA-256
 `731ef90663fd5f3aed2d440ae649a3f80b3f03fccb06a8d11a7178ca0420ed67`.
+
+## BBR1 vertical preload with H closed
+
+Two independent NTSC direct SummerCart64 boots passed all 160 visits
+and 40 matched quartets each. #2840/0xD started in forward order and
+#2840/0xE started in reverse order.
+
+The 320-wide RGBA16 sweep places the calculated preceding source line
+at `0x630000` plus the programmed origin offset. Across the −64 and −32
+offsets, the preceding-page load at `0x62ff00` takes 42 CPU clocks and
+the center-page load at `0x6307f0` takes 50. At zero, +32 and +64 they
+take 50 and 42 respectively. Both loads take 50 with empty V. The
+signed active-minus-empty saving tracks the preceding source line at
+halflines 142 and 144 after compensating by one pitch. The aligned
+offsets resolve the crossover between −32 and zero bytes.
+
+The compact #2869 row retains six original checks and adds two
+center-page first-load cuts, at −32 and zero. Its first and reordered
+warm dispatches complete in 8,216,108 and 8,216,106 Count in ROM
+(195.912 and 177.887 ms between USB markers). Both record the 50-to-42
+transition. BBR1 #2840/7–10, BBS2 #2840/5 and compact #2868 pass the
+warm controls. The full original first-load quartets remain available
+in #2840/7 and #2840/8.
+
+The archive `Accu64Validation/runs/vi-vertical-preload-page-01bfa777f199/`
+retains the scoped ROMs, guarded DPC and VI edge brackets, both Count
+halves, raw RI snapshots, and a scout with the CPU probe in the following
+page. Addressed request SHA-256
+`01bfa777f199d6c34ea2092740dde3aa90301d486e81d78316308d208344c451`.
