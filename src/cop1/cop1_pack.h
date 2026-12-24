@@ -31,6 +31,7 @@ void accu_cop1_edge_select(struct accu_result *);
 void accu_cop1_edges_discard(void);
 void accu_cop1_cross_bank(struct accu_result *);
 extern const struct accu_test accu_cop1_fr_tests[];
+extern const struct accu_test_meta accu_meta_796;
 
 struct text_chunk;
 void accu_cop1_pack_emit(unsigned, struct text_chunk *,

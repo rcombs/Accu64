@@ -7,13 +7,6 @@
 #include "cpu/count_phase_gate.inc"
     .section .text.accu_cop1_pack,"ax",@progbits
 
-    .macro convert offset, input, scaled, word
-    lwc1      \input,\offset($a0)
-    mul.s     \scaled,\input,$f16
-    trunc.w.s \input,\scaled
-    mfc1      \word,\input
-    .endm
-
     .macro pack name, spaced
     .balign 32
     .global \name
@@ -60,35 +53,7 @@
     nop
     nop
 \name\()_body:
-2:
-    .if \spaced
-    lwc1      $f0,0($a0)
-    lwc1      $f1,4($a0)
-    lwc1      $f2,8($a0)
-    lwc1      $f3,12($a0)
-    mul.s     $f8,$f0,$f16
-    mul.s     $f9,$f1,$f16
-    mul.s     $f10,$f2,$f16
-    mul.s     $f11,$f3,$f16
-    trunc.w.s $f0,$f8
-    trunc.w.s $f1,$f9
-    trunc.w.s $f2,$f10
-    trunc.w.s $f3,$f11
-    mfc1      $t0,$f0
-    mfc1      $t1,$f1
-    mfc1      $t2,$f2
-    mfc1      $t3,$f3
-    .else
-    convert   0,$f0,$f8,$t0
-    convert   4,$f1,$f9,$t1
-    convert   8,$f2,$f10,$t2
-    convert   12,$f3,$f11,$t3
-    .endif
-    pack_fixed_words
-    addiu     $a0,$a0,16
-    addiu     $t6,$t6,-1
-    bnez      $t6,2b
-     addiu    $a3,$a3,16
+    pack_rows \spaced
 \name\()_end:
     sync
     mfc0      $t4,$9

@@ -517,7 +517,8 @@ ACCU_TEST_TABLE(accu_cop1_tests) = {
     {778, "DIV.S chain-independent x2", cop1_778, .flags = ACCU_TEST_QUIET},
     {779, "SQRT.S independent-NOP x2", cop1_779, .flags = ACCU_TEST_QUIET},
     {780, "SQRT.S chain-independent x2", cop1_780, .flags = ACCU_TEST_QUIET},
-    {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack, .emit = accu_cop1_report, .flags = ACCU_TEST_QUIET},
+    {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack,
+     .emit = accu_cop1_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_796},
     {COP1_EDGE_ID, "COP1 packing single-edge timing", accu_cop1_edge_select, .emit = accu_cop1_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_797},
     {0},
 };

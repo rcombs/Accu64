@@ -591,8 +591,8 @@ ID | Test | Run | Registration
 793 | LW interleave effect x2 | [`refill_793`](../src/memory/refill_cases.inc#L15) | [`refill.c`](../src/memory/refill.c#L213)
 794 | LW hot follower effect x2 | [`refill_794`](../src/memory/refill_cases.inc#L16) | [`refill.c`](../src/memory/refill.c#L214)
 795 | LW cold-hot follower effect x2 | [`refill_795`](../src/memory/refill_cases.inc#L17) | [`refill.c`](../src/memory/refill.c#L215)
-796 | COP1 16.16 matrix packing | [`accu_cop1_pack`](../src/cop1/cop1_pack.c#L215) | [`cop1.c`](../src/cop1/cop1.c#L520)
-797 | COP1 packing single-edge timing | [`accu_cop1_edge_select`](../src/cop1/cop1_mixed.c#L316) | [`cop1.c`](../src/cop1/cop1.c#L521)
+796 | COP1 16.16 matrix packing | [`accu_cop1_pack`](../src/cop1/cop1_pack.c#L249) | [`cop1.c`](../src/cop1/cop1.c#L520)
+797 | COP1 packing single-edge timing | [`accu_cop1_edge_select`](../src/cop1/cop1_mixed.c#L316) | [`cop1.c`](../src/cop1/cop1.c#L522)
 798 | Clean refills across RDRAM pages | [`accu_refill_page`](../src/memory/refill_page.c#L330) → [`page_refill`](../src/memory/refill_page.c#L235) | [`refill.c`](../src/memory/refill.c#L216)
 799 | Clean page refills, quiet window | [`accu_refill_page_quiet`](../src/memory/refill_page.c#L335) → [`page_refill`](../src/memory/refill_page.c#L235) | [`refill.c`](../src/memory/refill.c#L218)
 

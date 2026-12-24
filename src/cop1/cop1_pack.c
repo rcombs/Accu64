@@ -1,8 +1,12 @@
 #include "cop1_pack.h"
 #include "cpu/count_phase.h"
 #include "probe_capture.h"
+#include "probe_devices.h"
 #include "rdram_fixtures.h"
+#include "rdp/rdp_test.h"
 #include "refresh.h"
+#include "scratch_code.h"
+#include "test_policy.h"
 
 #include <rdk.h>
 #include <string.h>
@@ -67,16 +71,17 @@ static uint32_t donor_word(unsigned i)
     return 0x81e3d624u ^ (i * 0x010203u);
 }
 
-static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned state,
-                        unsigned phase, uint32_t origin)
+static uint32_t *pack_target(void)
 {
-    uint32_t *const target = accu_cop1_cache_window + COP1_WINDOW_INDEX / sizeof(uint32_t);
+    return accu_cop1_cache_window + COP1_WINDOW_INDEX / sizeof(uint32_t);
+}
+
+static void pack_seed(uint32_t *target)
+{
     uint32_t *const alias = target + COP1_WINDOW_ALIAS / sizeof(uint32_t);
     volatile uint32_t *const ram = UncachedAddr(target);
     volatile uint32_t *const donor = UncachedAddr(alias);
-    volatile struct pack_clock *const clock = UncachedAddr(&pack_clock);
     data_cache_hit_writeback_invalidate(target, SWEEP_BYTES);
-
     data_cache_hit_writeback_invalidate(alias, SWEEP_BYTES);
 
     ram[-1] = 0x17c2834b;
@@ -87,27 +92,18 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
     }
     for (unsigned i = 0; i < PACK_WORDS * 2; ++i)
         donor[i] = donor_word(i);
+}
 
-    sample->state = state;
-    sample->schedule = schedule;
-    sample->phase = phase;
-    clock->origin = origin;
-    sample->count = probes[schedule]((uintptr_t)target, state, clock, phase);
-    sample->fcsr = clock->fcsr;
-    for (unsigned i = 0; i < 6; ++i)
-        sample->stamp[i] = clock->stamp[i];
-    const uint32_t half = sample->stamp[1] - sample->stamp[0] - 1;
-
-    if (!accu_count_phase_cycles(sample->stamp, &sample->clocks) ||
-        2 * ((sample->stamp[2] - origin) % 3) + half != phase)
-        sample->bad |= BAD_CLOCK;
-    if (sample->fcsr & ~0x1004u) /* Only conversion inexact is permitted. */
-        sample->bad |= BAD_FCSR;
-
+static void pack_check(struct pack_trial *sample, uint32_t *target, unsigned rows)
+{
+    uint32_t *const alias = target + COP1_WINDOW_ALIAS / sizeof(uint32_t);
+    volatile const uint32_t *const ram = UncachedAddr(target);
+    volatile const uint32_t *const donor = UncachedAddr(alias);
     /* A dirty donor must already have reached backing RAM through eviction. */
     for (unsigned i = 0; i < PACK_WORDS * 2; ++i) {
         uint32_t expected = donor_word(i);
-        if (state == PACK_DIRTY && i % WORDS_PER_ROW == 0)
+        if (sample->state == PACK_DIRTY && i % WORDS_PER_ROW == 0 &&
+            i % PACK_WORDS < rows * WORDS_PER_ROW)
             expected ^= 0xffff;
         if (donor[i] != expected)
             sample->bad |= BAD_DONOR;
@@ -131,10 +127,12 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
             (v[2] << 16) | (v[3] & 0xffffu),
         };
         for (unsigned lane = 0; lane < WORDS_PER_ROW; ++lane) {
-            const uint32_t actual = ram[PACK_WORDS + row * WORDS_PER_ROW + lane];
-            if (actual != expected[lane])
+            const unsigned i = row * WORDS_PER_ROW + lane;
+            const uint32_t actual = ram[PACK_WORDS + i];
+            if (actual != (row < rows ? expected[lane] : (0x53a94b00 ^ i)))
                 sample->bad |= BAD_PACK;
-            hash = (hash ^ actual) * 16777619u;
+            if (row < rows)
+                hash = (hash ^ actual) * 16777619u;
         }
     }
 
@@ -143,14 +141,48 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
     sample->hash = hash;
 }
 
+static void pack_read_clock(struct pack_trial *sample, const volatile uint32_t *stamp,
+                            uint32_t origin, uint32_t fcsr)
+{
+    sample->fcsr = fcsr;
+    for (unsigned i = 0; i < 6; ++i)
+        sample->stamp[i] = stamp[i];
+    const uint32_t half = sample->stamp[1] - sample->stamp[0] - 1;
+    if (!accu_count_phase_cycles(sample->stamp, &sample->clocks) ||
+        2 * ((sample->stamp[2] - origin) % 3) + half != sample->phase)
+        sample->bad |= BAD_CLOCK;
+    if (sample->fcsr & ~0x1004u) /* Only conversion inexact is permitted. */
+        sample->bad |= BAD_FCSR;
+}
+
+static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned state,
+                        unsigned phase, uint32_t origin)
+{
+    uint32_t *const target = pack_target();
+    volatile struct pack_clock *const clock = UncachedAddr(&pack_clock);
+    pack_seed(target);
+    sample->state = state;
+    sample->schedule = schedule;
+    sample->phase = phase;
+    clock->origin = origin;
+    sample->count = probes[schedule]((uintptr_t)target, state, clock, phase);
+    pack_read_clock(sample, clock->stamp, origin, clock->fcsr);
+    pack_check(sample, target, PACK_ROWS);
+}
+
+static bool pack_quiet(uint32_t busy, uint32_t ai)
+{
+    /* A disabled zero-byte AI descriptor occupies no bus cycles. The shared
+     * mask's AI_LEN check still rejects nonempty traffic. */
+    return !(busy & ~8u) && !(ai & 0x80000000u);
+}
+
 static bool pack_idle(unsigned edge)
 {
     volatile uint32_t *const ai_status = (void *)0xa450000c;
     pack_busy[edge] = accu_refresh_devices_busy();
     pack_ai[edge] = *ai_status;
-    /* A disabled zero-byte AI descriptor occupies no bus cycles. The shared
-     * mask's AI_LEN check still rejects nonempty traffic. */
-    return !(pack_busy[edge] & ~8u) && !(pack_ai[edge] & 0x80000000u);
+    return pack_quiet(pack_busy[edge], pack_ai[edge]);
 }
 
 static unsigned visit_arm(unsigned visit, unsigned i)
@@ -212,8 +244,16 @@ static void pack_score_timing(struct accu_result *result)
     }
 }
 
+#include "cop1_pack_scope.inc"
+
 __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
 {
+    const unsigned profile = accu_test_argument();
+    if (profile) {
+        pack_trace = NULL;
+        cpd_run(result, profile, false);
+        return;
+    }
     static struct pack_packet layout ACCU_TRACE_LAYOUT;
     struct pack_packet *const packet = accu_trace_work(&layout, sizeof layout);
     memset(packet, 0, sizeof *packet);
@@ -244,6 +284,8 @@ __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
     data_cache_hit_writeback(&pack_trace, sizeof pack_trace);
     accu_exact(result, bad, 0);
     pack_score_timing(result);
+    if (!bad && get_tv_type() == TV_NTSC)
+        cpd_run(result, CPD_COMPACT, true);
     accu_probe_capture(COP1_PACK_ID, packet, sizeof *packet);
 }
 
