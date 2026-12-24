@@ -3216,6 +3216,48 @@ python3 -B tools/check_pi_second_admission.py --check mailbox.bin
 
 [Console qualification](qualification/memory.md#psa1-second-pi-admission-after-interrupt-return)
 
+##### PFA1 first PI admission around buffer 23
+
+**#2451 parameters 7 and 8** run the first-offer matrix in forward and
+reverse order. Each visit ends after one transfer and reads 1, 21, 22,
+23, 24 or 32 whole 128-byte buffers. The one-buffer arm is a short
+control. A held Cause.IP2 poll and a warm normal-vector entry give
+separate observations of PI publication and CPU interrupt delivery.
+Both cuts acknowledge the interrupt and check the terminal PI cursors,
+payload, untouched tail, cache tags and context frame.
+
+PFA1 uses the PSA1 line-208 VI compare bracket and cart source
+`0x1006c980` with 512-byte page phase 384, destination `0x1e8800`, and
+WR_LEN at `0x801d624c`. Domain 1 is `40/12/07/03`. The active and empty
+vertical treatments retain the PSA1 field preparation with closed
+H_START, origin `0x1a0000`, and 320-wide RGBA16. A separate falling and
+rising RI BANK observation precedes the VI anchor. The original and
+advanced PSA1 gates are present in both cuts.
+
+The coarse ladder varies the Count wait from −96 to +96 Count. Each
+fine lane fixes that wait and inserts single CPU clocks through the
+warmed PSA1 sled. Separate lanes sample the 22-buffer control, the
+rise and fall of the 23-buffer delay, the earlier onset at 24 buffers,
+and the later onset at 21 buffers. The launch store and its Count
+stamps retain their PCs.
+
+The guest scores the +24 and +36 plateaus, the early −12 versus +24
+contrast and the late +48 versus +36 contrast separately in each
+window and each observation cut. The decoder preserves each interval
+and reports held/vector, active/empty and adjacent-prefix comparisons
+with their recorded VI and RI overlap. Count runs at half the CPU
+clock. Publication at the RCP and the CPU's recognition of an
+interrupt are separate events.
+[VR4300 User's Manual §§6.3.3 and 6.4.18](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pfa1.z64 2451 7
+python3 -B tools/check_pi_first_admission.py --check mailbox.bin
+```
+
+[Console qualification](qualification/memory.md#pfa1-first-pi-admission-around-buffer-23)
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
