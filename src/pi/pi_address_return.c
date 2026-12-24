@@ -419,6 +419,7 @@ static void pi_address_return(struct accu_result *result)
 #include "pi_register_pairs.inc"
 #include "pi_posted_store.inc"
 #include "pi_ack_return.inc"
+#include "pi_resident_store_read.inc"
 
 ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
     {ID, "pi.address-register-return (CPU clocks)", pi_address_return,
@@ -428,5 +429,7 @@ ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2460),
     {AKR_ID, "pi.ack-and-local-return (CPU clocks)", pi_ack_return,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2858},
+    {RSL_ID, "pi.resident-store-before-register-load (CPU clocks)", pi_resident_store_read,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2859},
     {0},
 };
