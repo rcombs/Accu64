@@ -552,6 +552,59 @@ keeps the draft and final ROMs, raw packets, late-minus-early comparisons
 and predecessor holdouts. Addressed request SHA-256
 `e34c966277caab71b4269e223a7e6b11c3915aeb73e541a7f51815ca541bc191`.
 
+## PFA1 first PI admission around buffer 23
+
+On independent NTSC Expansion Pak direct boots, #2451/7 and #2451/8
+each pass all 876 visits in reciprocal order. The first WR_LEN stays
+at `0x801d624c`, with source `0x1006c980` at cartridge page phase 384,
+destination `0x1e8800`, and the PSA1 line-208 compare and RI BANK
+references. The original −6 and 0 Count gates are included.
+
+These signed intervals are changes in first WR_LEN-to-held-Cause
+duration across the two cold boots. Launch shifts are Count settings
+relative to the nominal PSA1 opening. The actual offers and their
+uncertainty are retained in the packets.
+
+| Prefix | Active V, −48 minus −60 | Empty V, −12 minus −36 | Active V, +48 minus +36 | Empty V, +48 minus +36 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | −9…+9 | −9…+8 | −9…+9 | −9…+9 |
+| 21 | −9…+9 | −8…+9 | +54…+76 | +32…+49 |
+| 22 | −9…+9 | −9…+9 | +54…+72 | +31…+49 |
+| 23 | +46…+68 | +23…+40 | +59…+77 | +27…+49 |
+| 24 | +45…+67 | +18…+36 | +54…+71 | +27…+45 |
+| 32 | +45…+63 | +19…+40 | +54…+76 | +28…+49 |
+
+The 23-buffer active-V vector contrast at the early crossing is
++56…+61 Count. Its completion stamps at −12 and 0 overlap relative
+to the VI compare. The 22-buffer vector advances +4…+19 Count over
+those openings. The additional wait is present with Cause delivery
+held, and the separate +48 opening delays service by the 21-buffer
+cut. These measurements locate the departure in first-transfer
+service and support a phase-dependent release. Individual RI grants
+remain unobserved on the console.
+
+Both pinned interpreters reproduce the archived PSA1 packets byte for
+byte. Their passive traces place the single first-transfer retry at
+buffer 23 in all 320 trains on each build. On the exact PFA1 forward
+ROM, ares `asport` and Mupen64Plus `mrecov` complete all visits and
+functional guards. Each shares both VI and RI offer apertures with
+442 console visits. The active-V +48-to-+36 grade observes +1 and +4
+Count respectively against the +51…+78 Count band. At nominal
+23-buffer openings the signed vector residual remains only a few
+Count and can be smaller than the opening brackets.
+
+The warm unselected ROM passes all 876 PFA1 visits and the PDT1, PDV1,
+PDP1, PDI1, PDE1 and PSA1 holdouts. The compact PDV1 Default dispatches
+take 148.721 and 137.335 ms between USB test markers. The host suite
+runs 391 checks with four optional skips.
+
+The archive `Accu64Validation/runs/pi-first-23rd-admission-58b11b889fbf/`
+retains the original-console ROMs, trial packets and exact request,
+predecessor holdouts, and interpreter identities and comparisons.
+Addressed request SHA-256
+`58b11b889fbfb83da06d02d1225ea83f74f280b4834e6f411ba0c3600739fcc5`.
+[Fixture and decoder](../memory.md#pfa1-first-pi-admission-around-buffer-23)
+
 ## PDP1 held third-transfer prefixes
 
 #2451 parameter 2 passed 140 trains in each of two independent

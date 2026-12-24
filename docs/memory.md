@@ -3237,8 +3237,8 @@ advanced PSA1 gates are present in both cuts.
 The coarse ladder varies the Count wait from −96 to +96 Count. Each
 fine lane fixes that wait and inserts single CPU clocks through the
 warmed PSA1 sled. Separate lanes sample the 22-buffer control, the
-rise and fall of the 23-buffer delay, the earlier onset at 24 buffers,
-and the later onset at 21 buffers. The launch store and its Count
+rise and fall of the 23-buffer delay, the onset around the 24-buffer
+cut, and the later onset at 21 buffers. The launch store and its Count
 stamps retain their PCs.
 
 The guest scores the +24 and +36 plateaus, the early −12 versus +24
