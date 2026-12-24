@@ -1687,7 +1687,7 @@ ID | Test | Run | Registration
 2516 | cpu.uncached-count-warm-redirect (Count) | [`uwr_test`](../src/cpu/count_warm_redirect.inc#L155) | [`icache_fill.c`](../src/icache/icache_fill.c#L247)
 2517 | si.read.dependent-ram-load (Count) | [`sba_test`](../src/si/si_bank_aperture.inc#L278) | [`si.c`](../src/si/si.c#L2056)
 2518 | mem.idle-ring-refresh-period (Count) | [`idle_ring_case`](../src/contention/idle_ring.inc#L290) | [`memory.c`](../src/memory/memory.c#L792)
-2519 | cpu.posted-before-two-refills (CPU clocks) | [`test`](../src/icache/posted_double_refill.c#L633) | [`posted_double_refill.c`](../src/icache/posted_double_refill.c#L836)
+2519 | cpu.posted-before-two-refills (CPU clocks) | [`test`](../src/icache/posted_double_refill.c#L763) | [`posted_double_refill.c`](../src/icache/posted_double_refill.c#L980)
 2520 | cpu.uncached-pair-cache-phase (CPU clocks) | [`test`](../src/memory/uncached_pair.c#L215) | [`uncached_pair.c`](../src/memory/uncached_pair.c#L284)
 2521 | vi.sparse-admission-drain (CPU clocks) | [`vsd_default`](../src/vi/vi_sparse_drain.inc#L338) → [`vsd_run`](../src/vi/vi_sparse_drain.inc#L285) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L455)
 2522 | vi.dirty-allocation-horizontal-phase (CPU clocks) | [`dtx_default`](../src/dcache/dcache_dense_word_translation.inc#L227) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L25)

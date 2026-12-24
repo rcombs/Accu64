@@ -30,12 +30,12 @@
     pdf_tag 0x05, PDF_DEMAND,   \offset+12
     .endm
 
-    .macro pdf_program name, spacing=0, turn=0, distance=0, entry=0
+    .macro pdf_program name, spacing=0, turn=0, distance=0, entry=0, device=0
     .balign 32
     .globl \name\()_runner, \name\()_runner_end, \name\()_store_slots
     .globl \name\()_final, \name\()_destination_count, \name\()_open
 \name\()_runner:
-    addiu   $sp,$sp,-64
+    addiu   $sp,$sp,-(64+16*\device)
     sd      $s0,0($sp)
     sd      $s1,8($sp)
     sd      $s2,16($sp)
@@ -44,6 +44,9 @@
     sd      $s5,40($sp)
     .if \turn
     sd      $s6,56($sp)
+    .endif
+    .if \device
+    sd      $s7,64($sp)
     .endif
     mfc0    $t0,$28
     mfc0    $t1,$29
@@ -55,6 +58,10 @@
     lw      $s3,PDF_ORIGIN($s0)
     move    $s4,$sp
     move    $s5,$a3
+    .if \device
+    lw      $s6,PDF_DEVICE_FINAL($s0)
+    lw      $s7,PDF_DEVICE_VICTIM($s0)
+    .endif
 
     li      $t9,PDF_CODE
     addiu   $t1,$t9,\name\()_runner_end-\name\()_runner
@@ -74,14 +81,22 @@
     andi    $t0,$s1,PDF_VICTIM_DIRTY
     beqz    $t0,2f
      nop
+    .if \device
+    move    $t9,$s7
+    .else
     li      $t9,PDF_VICTIM
+    .endif
     lw      $t0,0($t9)
     li      $t0,PDF_DIRTY
     b       3f
      sw     $t0,0($t9)
     .if \spacing || \turn
 .Lclean\@:
+    .if \device
+    move    $t9,$s7
+    .else
     li      $t9,PDF_VICTIM
+    .endif
     .endif
 2:  lw      $t0,0($t9)
 3:  sync
@@ -97,7 +112,9 @@
      nop
     cache   0x10,32($t9)
 5:
-    .if \turn
+    .if \device
+    move    $t9,$s6
+    .elseif \turn
     li      $s6,PDF_FINAL
     andi    $t0,$s1,PDF_TURN_REMOTE
     beqz    $t0,.Lfinal\@
@@ -124,7 +141,16 @@
      addu   $s2,$s2,$t7
     sw      $s2,PDF_GATE($s0)
     sync
-    .if \turn
+    .if \device
+    /* Preload the selected pointer before opening any of the three
+       rows. The remaining launch and redirect use registers only. */
+    lw      $t8,PDF_DEVICE_PRIME($s0)
+    li      $t9,PDF_PRIME_POST
+    lw      $k0,0($t9)
+    li      $t9,PDF_PRIME_FIRST
+    lw      $k1,0($t9)
+    lw      $v0,0($t8)
+    .elseif \turn
     li      $t9,PDF_PRIME_FIRST
     lw      $k0,0($t9)
     li      $t9,PDF_TURN_FAR_PRIME
@@ -228,7 +254,12 @@
     li      $t9,PDF_DEMAND|0x20000000
     lw      $t0,0($t9)
     sw      $t0,PDF_BACKING($s0)
+    .if \device
+    lui     $t9,0x2000
+    or      $t9,$s7,$t9
+    .else
     li      $t9,PDF_VICTIM|0x20000000
+    .endif
     lw      $t0,0($t9)
     sw      $t0,PDF_BACKING+4($s0)
     li      $t9,PDF_DEMAND
@@ -250,8 +281,11 @@
     .if \turn
     ld      $s6,56($sp)
     .endif
+    .if \device
+    ld      $s7,64($sp)
+    .endif
     jr      $ra
-     addiu  $sp,$sp,64
+     addiu  $sp,$sp,64+16*\device
 
     .balign 32
 \name\()_runner_end:
@@ -298,4 +332,7 @@ pdf_distance_first:
 pdf_posted_pair:
     sw      $t8,0($a1)
     sw      $t8,8($a1)
+
+    .section .rodata.accu64.after_scopes.final.191.pdf_device,"a",@progbits
+    pdf_program pdf_device, 0, 1, 0, 0, 1
     .set pop

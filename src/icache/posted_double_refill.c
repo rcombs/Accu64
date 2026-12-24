@@ -21,6 +21,8 @@ enum {
     TURN_PLANS = TURN_BANKS * TURN_PRIMES, TURN_CELLS = TURN_PLANS * TURN_ARMS,
     TURN_DELAY = 6,
     DISTANCE = 8, DISTANCE_REVERSE = 9, DISTANCE_VERSION = 5, LEGACY_ENTRY_VERSION = 6,
+    DEVICE = 10, DEVICE_VERSION = 6, DEVICE_PLACEMENTS = 2,
+    DEVICE_ARMS = 2 * 2 * STATES, DEVICE_COHORT = DEVICE_PLACEMENTS * DEVICE_ARMS,
     DISTANCE_CELLS = 2 * PAIRS,
     EMPTY = 0x03ff0000, SHORT_H = 2047, ENABLE = 1u << 17, BANK = 1u << 16,
     TAGS = 4, BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16,
@@ -73,6 +75,26 @@ _Static_assert(MAX_ROWS >= VISITS * LEADS * FULL_PHASES * GAP_CELLS &&
                MAX_ROWS >= VISITS * LEADS * FULL_PHASES * TURN_CELLS &&
                MAX_ROWS >= VISITS * FULL_PHASES * 2 * TURN_CELLS,
                "PDF1 original profiles fit the packet");
+_Static_assert(VISITS * FULL_PHASES * DEVICE_COHORT <= MAX_ROWS &&
+               PDF_LIVE + PDF_DEVICE_PRIME + 4 <= ACCU_SCRATCH_BASE + ACCU_probe_packet_OFFSET &&
+               PDF_SIBLING_FINAL >= ACCU_ORIGINAL_OPAQUE_BASE &&
+               (PDF_SIBLING_FINAL & 0x3fff) == (PDF_FINAL & 0x3fff) &&
+               (PDF_SIBLING_VICTIM & 0x1fff) == (PDF_DEMAND & 0x1fff) &&
+               PDF_SIBLING_FINAL + 32 <= (PDF_SIBLING_PRIME & ~0x20000000u) - 4 &&
+               (PDF_SIBLING_PRIME & ~0x20000000u) + 8 <= PDF_SIBLING_VICTIM - 16 &&
+               PDF_SIBLING_VICTIM + 32 <= ACCU_ORIGINAL_OPAQUE_BASE + ACCU_ORIGINAL_OPAQUE_BYTES &&
+               ((PDF_SIBLING_FINAL ^ PDF_DEMAND) >> 21) == 0 &&
+               ((PDF_SIBLING_FINAL ^ PDF_DEMAND) >> 20) != 0 &&
+               ((PDF_SIBLING_FINAL ^ PDF_SIBLING_VICTIM) >> 20) == 0 &&
+               ((PDF_SIBLING_FINAL ^ PDF_SIBLING_VICTIM) >> 11) != 0 &&
+               ((PHYS(PDF_SIBLING_PRIME) ^ PHYS(PDF_SIBLING_VICTIM)) >> 11) != 0 &&
+               ((PHYS(PDF_SIBLING_PRIME) ^ PHYS(PDF_SIBLING_FINAL)) >> 11) != 0 &&
+               (PDF_DEVICE_OFFSET & 0xfffff) == 0 &&
+               ((PDF_SIBLING_FINAL + PDF_DEVICE_OFFSET) >> 21) != (PDF_DEMAND >> 21) &&
+               ((PDF_SIBLING_FINAL + PDF_DEVICE_OFFSET) >> 21) != (PDF_SINK >> 21) &&
+               (PDF_SIBLING_FINAL >> 21) != (PDF_SINK >> 21) &&
+               ((PHYS(PDF_PRIME_POST) ^ PHYS(PDF_SINK)) >> 21) == 0,
+               "PDF1 device placements preserve cache indices and use disjoint owned storage");
 _Static_assert(PDF_CODE >= ACCU_SCRATCH_BASE && PDF_CODE + PDF_LIMIT <= PDF_LIVE &&
                PDF_LIVE + PDF_ENTRY_COUNT + sizeof(uint32_t) <= ACCU_SCRATCH_BASE + ACCU_probe_packet_OFFSET &&
                PDF_FIRST >= ACCU_SCRATCH_BASE && PDF_FIRST + 64 <= PDF_DEMAND - 16 &&
@@ -107,10 +129,11 @@ extern const uint32_t pdf_gap_runner[], pdf_gap_runner_end[], pdf_gap_open[], pd
 extern const uint32_t pdf_turn_runner[], pdf_turn_runner_end[], pdf_turn_open[], pdf_turn_store_slots[], pdf_turn_final[];
 extern const uint32_t pdf_distance_runner[], pdf_distance_runner_end[], pdf_distance_open[];
 extern const uint32_t pdf_distance_store_slots[], pdf_distance_first[], pdf_distance_final[];
+extern const uint32_t pdf_device_runner[], pdf_device_runner_end[], pdf_device_open[];
+extern const uint32_t pdf_device_store_slots[], pdf_device_final[], pdf_device_destination_count[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const refresh = (void *)0xa4700010u;
 static const unsigned anchors[LEADS] = {384, 1024};
-static const uint32_t slots[3] = {PDF_DEMAND, PDF_VICTIM, PDF_SINK};
 static const uint32_t primes[3] = {PDF_PRIME_POST, PDF_PRIME_FIRST, PDF_PRIME_FINAL};
 static const uint32_t nop_pair[2] = {0, 0};
 
@@ -129,6 +152,16 @@ static bool turn_far(const struct row *r)
     return (r->turn / TURN_PRIMES) % TURN_BANKS;
 }
 
+static unsigned device_offset(const struct row *r)
+{
+    return r->turn * PDF_DEVICE_OFFSET;
+}
+
+static uint32_t victim_address(const struct row *r)
+{
+    return PACKET.argument == DEVICE ? PDF_SIBLING_VICTIM + device_offset(r) : PDF_VICTIM;
+}
+
 static uint32_t seed(uintptr_t addr)
 {
     return 0x3e40285bu ^ (PHYS(addr) * 17u);
@@ -139,8 +172,9 @@ static volatile uint32_t *uncached_word(uintptr_t addr)
     return (void *)(addr | 0x20000000u);
 }
 
-static void seed_slots(void)
+static void seed_slots(uint32_t victim)
 {
+    const uint32_t slots[] = {PDF_DEMAND, victim, PDF_SINK};
     for (unsigned i = 0; i < 3; ++i) {
         const uintptr_t start = slots[i] - 16;
         data_cache_hit_writeback_invalidate((void *)start, 48);
@@ -153,12 +187,20 @@ static void seed_slots(void)
 static bool slots_valid(const struct row *r)
 {
     const struct trace *s = &r->trace;
-    const uint32_t victim = r->state == DIRTY ? PDF_DIRTY : seed(PDF_VICTIM);
+    const uint32_t address = victim_address(r);
+    const uint32_t slots[] = {PDF_DEMAND, address, PDF_SINK};
+    const uint32_t victim = r->state == DIRTY ? PDF_DIRTY : seed(address);
     const unsigned marker = PACKET.version == DISTANCE_VERSION ? 5 : 7;
     bool valid = s->done == 1 && s->marker == marker &&
                  s->old[0] == seed(PDF_DEMAND) && s->old[1] == victim;
     const bool first_post = r->posted && (!gap_row(r) || r->posted == 2);
-    if (r->pair == TURN_PAIR) {
+    if (PACKET.argument == DEVICE) {
+        const uint32_t prime = PDF_SIBLING_PRIME + device_offset(r);
+        valid &= s->primes[0] == seed(PDF_PRIME_POST) && s->primes[1] == seed(PDF_PRIME_FIRST) &&
+                 s->primes[2] == seed(prime);
+        for (int offset = -4; offset <= 4; offset += 4)
+            valid &= *uncached_word(prime + offset) == seed(prime + offset);
+    } else if (r->pair == TURN_PAIR) {
         const unsigned prime = turn_prime(r);
         const uint32_t displaced = prime == 2 ? PDF_TURN_WORD : seed(PDF_PRIME_FINAL);
         valid &= s->primes[0] == seed(PDF_PRIME_FIRST) &&
@@ -197,7 +239,9 @@ static bool tags_valid(const struct row *r)
 {
     const struct trace *s = &r->trace;
     const bool turn = r->pair == TURN_PAIR;
-    const uint32_t targets[3] = {PDF_FIRST, PDF_FIRST + 32, turn && turn_far(r) ? PDF_TURN_FAR : PDF_FINAL};
+    const uint32_t final = PACKET.argument == DEVICE ? PDF_SIBLING_FINAL + device_offset(r) :
+                           turn && turn_far(r) ? PDF_TURN_FAR : PDF_FINAL;
+    const uint32_t targets[3] = {PDF_FIRST, PDF_FIRST + 32, final};
     const bool cold[3] = {!gap_row(r) && r->pair != 0, r->pair == 1 || turn, r->final_cold};
     bool valid = true;
     for (unsigned i = 0; i < 3; ++i) {
@@ -206,7 +250,7 @@ static bool tags_valid(const struct row *r)
         valid &= (s->post[i] & 0xffffffc0u) == tag(targets[i], 0x80);
     }
     return valid &&
-           (s->pre[3] & 0xffffffc0u) == tag(r->state == HIT ? PDF_DEMAND : PDF_VICTIM, 0xc0) &&
+           (s->pre[3] & 0xffffffc0u) == tag(r->state == HIT ? PDF_DEMAND : victim_address(r), 0xc0) &&
            (s->post[3] & 0xffffffc0u) == tag(PDF_DEMAND, 0xc0);
 }
 
@@ -243,9 +287,11 @@ static void capture(struct accu_result *result)
     struct packet *const p = &PACKET;
     p->elapsed = TICKS_READ() - p->elapsed;
     size_t size = offsetof(struct packet, rows) + p->count * sizeof p->rows[0];
-    if (p->version == DISTANCE_VERSION || p->version == LEGACY_ENTRY_VERSION) {
+    /* Version 6 carries entry stamps for the legacy selections only. */
+    const bool legacy_entry = p->version == LEGACY_ENTRY_VERSION && p->argument < 3;
+    if (p->version == DISTANCE_VERSION || legacy_entry) {
         const unsigned legacy = VISITS * CELLS * (p->argument ? LEADS * FULL_PHASES : COMPACT_LEGACY_PHASES);
-        const unsigned count = p->version == LEGACY_ENTRY_VERSION && p->count > legacy ? legacy : p->count;
+        const unsigned count = legacy_entry && p->count > legacy ? legacy : p->count;
         const size_t stamps = count * sizeof p->entry_count[0];
         memmove((uint8_t *)p + size, p->entry_count, stamps);
         size += stamps;
@@ -255,7 +301,7 @@ static void capture(struct accu_result *result)
 
 static void measure(struct row *r)
 {
-    seed_slots();
+    seed_slots(victim_address(r));
     LIVE = (struct trace){.origin = PACKET.origin};
     r->ri_before = *refresh;
     typedef void (*runner)(struct trace *, unsigned, unsigned, unsigned);
@@ -268,6 +314,57 @@ static void measure(struct row *r)
     ((runner)PDF_CODE)(&LIVE, mode, r->lead, r->phase);
     r->trace = LIVE;
     r->flags = check(r);
+}
+
+static void measure_device(struct row *r, unsigned visit, unsigned phase, unsigned cell)
+{
+    *r = (struct row){.visit = visit, .lead = anchors[0], .phase = phase, .pair = 1,
+                      .state = cell % STATES, .final_cold = cell / STATES % 2,
+                      .posted = cell / (2 * STATES) % 2, .turn = cell / DEVICE_ARMS};
+    const uint32_t final = PDF_SIBLING_FINAL + device_offset(r);
+    const uint32_t follower[8] = {
+        0x08000000u | ((final >> 2) & 0x03ffffffu),
+        pdf_first[9], /* mfc0 t3,Count in the redirect delay slot */
+    };
+    accu_install_code((void *)(PDF_FIRST + 32), follower, sizeof follower);
+    accu_install_code((void *)(uintptr_t)PACKET.slots, r->posted ? pdf_posted_pair : nop_pair, sizeof nop_pair);
+    *(uint32_t *)(uintptr_t)(PDF_LIVE + PDF_DEVICE_FINAL) = final;
+    *(uint32_t *)(uintptr_t)(PDF_LIVE + PDF_DEVICE_VICTIM) = victim_address(r);
+    *(uint32_t *)(uintptr_t)(PDF_LIVE + PDF_DEVICE_PRIME) = PDF_SIBLING_PRIME + device_offset(r);
+    measure(r);
+}
+
+static void device_sweep(struct packet *p)
+{
+    const unsigned cells = FULL_PHASES * DEVICE_COHORT;
+    p->slots = PDF_CODE + ((uintptr_t)pdf_device_store_slots - (uintptr_t)pdf_device_runner);
+    p->turn_open = PDF_CODE + ((uintptr_t)pdf_device_open - (uintptr_t)pdf_device_runner);
+    p->destination = PDF_SIBLING_FINAL;
+    p->stamp = PDF_SIBLING_FINAL + ((uintptr_t)pdf_device_destination_count - (uintptr_t)pdf_device_final);
+    p->victim = PDF_SIBLING_VICTIM;
+    p->primes[2] = PDF_SIBLING_PRIME;
+    p->turn_far = PDF_SIBLING_FINAL + PDF_DEVICE_OFFSET;
+    p->turn_far_prime = PDF_SIBLING_PRIME + PDF_DEVICE_OFFSET;
+    p->turn_slots = p->slots;
+    p->turn_row_prime = 0;
+    accu_install_code((void *)PDF_CODE, pdf_device_runner, (uintptr_t)pdf_device_runner_end - (uintptr_t)pdf_device_runner);
+    for (unsigned device = 0; device < DEVICE_PLACEMENTS; ++device) {
+        const unsigned offset = device * PDF_DEVICE_OFFSET;
+        const uint32_t prime = PDF_SIBLING_PRIME + offset;
+        accu_install_code((void *)(uintptr_t)(PDF_SIBLING_FINAL + offset), pdf_device_final, 32);
+        data_cache_hit_writeback_invalidate((void *)(uintptr_t)(prime - 0x20000000u - 4), 12);
+        for (int guard = -4; guard <= 4; guard += 4)
+            *uncached_word(prime + guard) = seed(prime + guard);
+    }
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = visit ? cells - 1 - i : i;
+            struct row *const r = &p->rows[p->count++];
+            measure_device(r, visit, cell / DEVICE_COHORT, cell % DEVICE_COHORT);
+            p->flags |= r->flags;
+            if (r->flags & BAD_ANCHOR)
+                return;
+        }
 }
 
 static void install_turn(void)
@@ -630,6 +727,39 @@ static void score_turn(struct accu_result *result, struct packet *p, unsigned fi
     }
 }
 
+static void score_device(struct accu_result *result, struct packet *p)
+{
+    /* Whole clocks for a stack hit by post count, final residency
+       and DPC-relative RCP phase. Both placements share this grade. */
+    static const uint8_t hit[2][2][3] = {
+        {{107, 106, 107}, {158, 157, 157}},
+        {{130, 130, 129}, {180, 181, 180}},
+    };
+    for (unsigned base = 0; base < p->count; base += DEVICE_COHORT) {
+        uint32_t youngest = 0, oldest = UINT32_MAX;
+        for (unsigned i = 0; i < DEVICE_COHORT; ++i) {
+            const struct row *const r = &p->rows[base + i];
+            const struct trace *const t = &r->trace;
+            const uint32_t lo = t->counts[2] - t->edge[1], hi = t->counts[2] - t->edge[0];
+            if (lo > youngest)
+                youngest = lo;
+            if (hi < oldest)
+                oldest = hi;
+
+            /* The exact endpoints grade zero sibling-minus-separate,
+               plus 45 clocks for replacement and 24 more for a dirty
+               replacement with a cold final line. The one-Count gap
+               also fixes the redirect slot at each opening phase. */
+            const unsigned cycles = hit[r->posted][r->final_cold][r->phase % 3] +
+                                    45 * (r->state != HIT) + 24 * (r->state == DIRTY && r->final_cold);
+            accu_timing_check(result, r->cycles, cycles, cycles);
+            accu_timing_check(result, t->counts[3] - t->slot, 1, 1);
+        }
+        if (youngest > oldest)
+            p->flags |= BAD_COHORT;
+    }
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || !accu_expansion_workspace(PHYS(PDF_SINK) - 16, 48)) {
@@ -644,7 +774,8 @@ static void test(struct accu_result *result)
     const unsigned argument = accu_test_argument();
     const bool compact = argument == 0;
     const bool turn = argument >= 5 && argument <= 7;
-    const bool distance = argument >= DISTANCE;
+    const bool distance = argument == DISTANCE || argument == DISTANCE_REVERSE;
+    const bool device = argument == DEVICE;
     const bool delayed = argument == 7;
     const unsigned legacy_phases = compact ? COMPACT_LEGACY_PHASES : FULL_PHASES;
     const unsigned legacy_cells = argument >= 3 ? 0 :
@@ -660,10 +791,11 @@ static void test(struct accu_result *result)
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
-    p->version = distance ? DISTANCE_VERSION : legacy_cells ? LEGACY_ENTRY_VERSION : 4;
+    p->version = device ? DEVICE_VERSION : distance ? DISTANCE_VERSION : legacy_cells ? LEGACY_ENTRY_VERSION : 4;
     p->argument = argument;
     p->stride = sizeof(struct row);
-    p->expected = distance ? MAX_ROWS : gap_end + VISITS * turn_cells;
+    p->expected = device ? VISITS * FULL_PHASES * DEVICE_COHORT :
+                  distance ? MAX_ROWS : gap_end + VISITS * turn_cells;
     p->runner = PDF_CODE;
     p->slots = PDF_CODE + ((uintptr_t)pdf_store_slots - (uintptr_t)pdf_runner);
     p->first = PDF_FIRST + 24;
@@ -719,7 +851,7 @@ static void test(struct accu_result *result)
     /* Use the DPC response to select a CPU/RCP origin before the copied
        image, stack line and primer rows are touched. The worker acquires
        its own rising BANK bracket after warming and checking tags. */
-    if ((distance || legacy_cells) && !accu_rdp_entry_phase(&p->origin)) {
+    if ((distance || device || legacy_cells) && !accu_rdp_entry_phase(&p->origin)) {
         p->flags = BAD_SETUP;
         goto done;
     }
@@ -727,6 +859,15 @@ static void test(struct accu_result *result)
     for (unsigned i = 0; i < 3; ++i) {
         data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)primes[i]), 4);
         *uncached_word(primes[i]) = seed(primes[i]);
+    }
+    if (device) {
+        const unsigned start = PHYS(PDF_SIBLING_FINAL + PDF_DEVICE_OFFSET);
+        const unsigned end = PHYS(PDF_SIBLING_VICTIM + PDF_DEVICE_OFFSET) + 32;
+        if ((uintptr_t)pdf_device_runner_end - (uintptr_t)pdf_device_runner > PDF_LIMIT ||
+            !accu_expansion_workspace(start, end - start))
+            p->flags = BAD_SETUP;
+        else
+            device_sweep(p);
     }
 
     if (legacy_cells) {
@@ -803,7 +944,7 @@ done:
 
     if (((p->initial_ri ^ p->final_ri) & ~BANK) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
-    if (distance && p->count != p->expected)
+    if ((distance || device) && p->count != p->expected)
         p->flags |= BAD_COUNT;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
@@ -813,6 +954,8 @@ done:
             score_turn(result, p, gap_end, turn_cohort);
         if (distance)
             score_distance(result, p);
+        if (device)
+            score_device(result, p);
     }
     if (p->flags)
         accu_exact(result, p->flags, 0);
@@ -828,6 +971,7 @@ static const struct accu_parameter_range ranges[] = {
     {7, 7, 1, "Victim row prime with zero or six follower ALU slots"},
     {DISTANCE, DISTANCE, 1, "Posted pair to first fetch distance"},
     {DISTANCE_REVERSE, DISTANCE_REVERSE, 1, "Posted pair to first fetch distance, reverse first"},
+    {DEVICE, DEVICE, 1, "Dirty refill and final fetch on sibling and separate devices"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2519 = {.parameters = &parameters};

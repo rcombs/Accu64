@@ -35,9 +35,12 @@ def decode(raw):
     if magic != 0x50444631 or version not in (1, 2, 3, 4, 5, 6) or stride != (GAP_ROW if version >= 3 else ROW).size:
         raise ValueError("Invalid PDF1 header")
     distance = version == 5
-    legacy_entry = version == 6
+    legacy_entry = version == 6 and argument in (0, 1, 2)
+    device = version == 6 and argument == 10
+    if version == 6 and not (legacy_entry or device):
+        raise ValueError("Invalid PDF1 version-6 selection")
     phases = range(6) if argument and version >= 2 else (0, 3)
-    leads = (384, 1024) if argument not in (0, 7) else (384,)
+    leads = (384, 1024) if argument not in (0, 7, 10) else (384,)
     legacy_phases = range(3) if legacy_entry and argument == 0 else phases
     expected_legacy = 2 * len(leads) * len(legacy_phases) * 24 if argument in (0, 1, 2) else 0
     offset = HEADER.size
@@ -61,12 +64,22 @@ def decode(raw):
             raise ValueError("Truncated PDF1 turn PCs")
         turn_open, turn_slots, far, far_prime, row_prime = TURN_PCS.unpack_from(raw, offset)
         offset += TURN_PCS.size
-        if not distance:
+        if device:
+            pcs.update(device_open=turn_open, device_jump=turn_slots + 20,
+                       separate_destination=far, separate_stamp=far + stamp - destination)
+        elif not distance:
             pcs.update(turn_open=turn_open, turn_slots=turn_slots, turn_jump=turn_slots + 20,
                        turn_far=far, turn_far_stamp=far + 4)
         if argument in (0, 5, 6, 7):
             expected_turn = 2 * len(leads) * len(phases) * 2 * 3 * 2 * len(STATES) * (2 if argument == 7 else 1)
-    if distance:
+    if device:
+        forward = [(384, phase, 1, cold, state, posted, placement)
+                   for phase in phases for placement in (0, 1) for posted in (0, 1)
+                   for cold in (0, 1) for state in range(len(STATES))]
+        schedule = ([(0, *cell) for cell in forward] +
+                    [(1, *cell) for cell in reversed(forward)])
+        valid = argument == 10 and expected == len(schedule)
+    elif distance:
         plans = ([(lead, gap, 0) for lead in leads for gap in DISTANCES] +
                  [(leads[0], gap, 1) for gap in DIRTY_DISTANCES])
         forward = [(lead, phase, pair, dirty, dirty, posted, gap)
@@ -91,13 +104,13 @@ def decode(raw):
         (visit, lead, phase, pair, cold, state, posted, failed, cycles, ri_before, start,
          *fields) = words[:37]
         sweep = expected_legacy <= index < expected_legacy + expected_gap
-        turn = not distance and index >= expected_legacy + expected_gap
+        turn = not distance and not device and index >= expected_legacy + expected_gap
         detail = words[37] if version >= 3 else 0
         if visit > 1 or lead not in leads:
             raise ValueError("Invalid PDF1 visit metadata")
-        if distance:
+        if distance or device:
             if (visit, lead, phase, pair, cold, state, posted, detail) != schedule[index]:
-                raise ValueError("Invalid PDF1 first-fetch distance arm")
+                raise ValueError("Invalid PDF1 device arm" if device else "Invalid PDF1 first-fetch distance arm")
             posts = 2 * posted
             kind = PAIR[pair]
         elif sweep:
@@ -152,6 +165,11 @@ def decode(raw):
             row.update(distance=detail, entry_count=entry,
                        entry_cpu=[entry_cpu, entry_cpu + 1] if done else None,
                        store_pcs=[last - 4, last] if posts else [])
+        if device:
+            displacement = far - destination if detail else 0
+            row.update(device="separate" if detail else "sibling", final_pc=destination + displacement,
+                       victim=victim + displacement, victim_prime_addr=prime_final + displacement,
+                       opening_phase=(2 * elapsed(start, counts[2]) + half) % 6 if done else None)
         if turn:
             delayed, placement = divmod(detail, 6)
             remote, prime = divmod(placement, 3)
@@ -192,7 +210,7 @@ def compare(kind, stratum, rows):
 
 
 def contrasts(report):
-    if report["version"] == 5:
+    if report["version"] >= 5:
         return
     cohorts = {}
     for r in report["rows"]:
@@ -287,6 +305,25 @@ def distance_contrasts(report):
             yield item
 
 
+def device_contrasts(report):
+    cohorts = {}
+    for row in report["rows"]:
+        if "device" not in row or row["flags"]:
+            continue
+        key = row["visit"], row["lead"], row["phase"], row["posted"], row["final_cold"]
+        cohorts.setdefault(key, {})[row["device"], row["cache_state"]] = row
+    for (visit, lead, phase, posted, cold), cohort in sorted(cohorts.items()):
+        base = dict(visit=visit, lead=lead, phase=phase, posted=posted, final_cold=cold)
+        for state in STATES:
+            keys = [("separate", state), ("sibling", state)]
+            if all(key in cohort for key in keys):
+                yield compare("sibling_minus_separate", dict(base, state=state), [cohort[key] for key in keys])
+        for device in ("sibling", "separate"):
+            keys = [(device, "clean"), (device, "dirty")]
+            if all(key in cohort for key in keys):
+                yield compare("dirty_minus_clean", dict(base, device=device), [cohort[key] for key in keys])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -295,7 +332,8 @@ def main():
     try:
         report = decode(args.packet.read_bytes())
         report["contrasts"] = (list(contrasts(report)) + list(gap_contrasts(report)) +
-                               list(turn_contrasts(report)) + list(distance_contrasts(report)))
+                               list(turn_contrasts(report)) + list(distance_contrasts(report)) +
+                               list(device_contrasts(report)))
         if args.check:
             check(report)
     except (OSError, ValueError) as error:
