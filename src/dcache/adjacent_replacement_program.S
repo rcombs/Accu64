@@ -8,6 +8,7 @@
     .section .rodata.adjacent_replacement_image,"a",@progbits
     .balign 32
     .globl adr_image, adr_loop, adr_spacer, adr_end
+    .globl adr_sync, adr_late
 
     .macro itags first, lines, dest
     lui     $t0,ADR_CODE >> 16
@@ -100,10 +101,12 @@ adr_loop:
     nop
     nop
     mfc0    $t8,$9
+adr_sync:
     sync
     mfc0    $v0,$9
     nop
     nop
+.Lsync_second:
     mfc0    $v1,$9
     sw      $t3,ADR_STAMP($a1)
     sw      $t4,ADR_STAMP+4($a1)
@@ -113,6 +116,8 @@ adr_loop:
     sw      $t8,ADR_STAMP+20($a1)
     sw      $v0,ADR_SYNC($a1)
     sw      $v1,ADR_SYNC+4($a1)
+    sw      $k0,ADR_TAPS($a1)
+    sw      $k1,ADR_TAPS+4($a1)
     sw      $s0,ADR_EDGE($a1)
     sw      $s1,ADR_EDGE+4($a1)
     sw      $s2,ADR_ANCHORED($a1)
@@ -168,12 +173,21 @@ adr_spacer:
     bnez    $t6,1b
      mfc0   $t6,$9
     lw      $v1,ADR_LENGTH($a1)
+    move    $k0,$zero
+    move    $k1,$zero
     lui     $t9,ADR_CODE >> 16
     ori     $t9,$t9,(ADR_CODE + ADR_PAD + 20) & 0xffff
     accu_count_phase_jump $t8
 .Lvi_compare:
-    /* The active VI has empty fetch windows. Read only Cause and Count
-     * while waiting so the reference does not occupy the memory bus. */
+    /* Start the empty-window VI only after the longest preflight
+       (including the instruction fills and tag walk) has finished. */
+    lui     $t0,0xa440
+    ori     $t1,$zero,2
+    sw      $t1,0($t0)
+    sync
+    lw      $t1,16($t0)
+    sw      $t1,ADR_BEAM($a1)
+    /* Read only Cause and Count while waiting for the compare. */
     li      $t9,200000
     mfc0    $s0,$9
     mfc0    $t4,$9
@@ -204,6 +218,16 @@ adr_spacer:
     b       .Lanchor_ready
      move   $s1,$t7
     .purgem vi_sample
+
+    .org adr_image + ADR_LATE_PAD
+adr_late:
+    .rept ADR_GAP
+    nop
+    .endr
+    sync
+    mfc0    $v0,$9
+    b       .Lsync_second
+     nop
 
     .org adr_image + ADR_BYTES
 adr_end:

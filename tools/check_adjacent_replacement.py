@@ -11,7 +11,9 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = struct.Struct(">20I")
 ROW = struct.Struct(">31I")
+CHECK_ROW = struct.Struct(">34I")
 CELLS = 210
+CHECK_CELLS = 96
 MASK = 0xffffffff
 FIELDS = ("clocks", "residual", "drain", "count", "sync_count")
 PREFIX = {2: 1, 4: 2, 16: 4}
@@ -33,15 +35,21 @@ def coordinates(position):
 
 def decode(data):
     magic, version, stride, expected, complete, flags, duration, cells, *setup = HEADER.unpack_from(data)
-    if (magic, stride, expected, cells) != (0x41445231, ROW.size, 2 * CELLS, CELLS) or version not in (1, 2, 3):
+    layout = CHECK_ROW if version >= 4 else ROW
+    checking = cells == CHECK_CELLS
+    if (magic != 0x41445231 or stride != layout.size or expected != 2 * cells
+            or cells not in ((CELLS, CHECK_CELLS) if version >= 4 else (CELLS,)) or version not in (1, 2, 3, 4, 5)):
         raise ValueError("unsupported ADR1 header")
     header_size = HEADER.size + (4 if version >= 2 else 0)
-    if complete > expected or len(data) != header_size + complete * ROW.size:
+    if complete > expected or len(data) != header_size + complete * layout.size:
         raise ValueError("invalid ADR1 packet size")
     origin = struct.unpack_from(">I", data, HEADER.size)[0] if version >= 2 else None
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[header_size:])):
-        if w[:6] != coordinates(i):
+    for i, w in enumerate(layout.iter_unpack(data[header_size:])):
+        visit, cell = divmod(i, cells)
+        arm, phase = divmod(cells - 1 - cell if visit else cell, 6)
+        key = (visit, phase, 2, 16, (4, 16, 32, 64)[arm // 4], arm & 1) if checking else coordinates(i)
+        if w[:6] != key:
             raise ValueError(f"invalid ADR1 row {i}")
         visit, phase, length, step, gap, state, clocks, drain, errors = w[:9]
         stamp, synced, edge = w[9:15], w[15:17], w[17:19]
@@ -49,25 +57,37 @@ def decode(data):
         closing_half = elapsed(stamp[3], stamp[4]) - 1
         sync_half = elapsed(*synced) - 1
         observed = continuous_phase(stamp[2], opening_half, origin)
+        if checking and version >= 5:
+            observed = 2 * (elapsed(origin, stamp[2]) % 3) + opening_half
         count = elapsed(stamp[2], stamp[3])
         sync_count = elapsed(stamp[5], synced[0])
         phase_ok = (all(half in (0, 1) for half in (opening_half, closing_half, sync_half))
                     and elapsed(stamp[0], stamp[2]) == 4 and elapsed(stamp[3], stamp[5]) == 3
                     and observed == phase and 2 * count + closing_half - opening_half == clocks
                     and 2 * sync_count + sync_half - closing_half == drain)
+        taps = {}
+        if version >= 4:
+            first, second, witnessed = w[31:]
+            if witnessed != ((arm >> 1) & 1 if checking else 0):
+                raise ValueError(f"invalid ADR1 witness at row {i}")
+            taps.update(witnessed=bool(witnessed), taps=[first, second],
+                        through_sync=clocks + 6 + drain)
+            if witnessed:
+                lower = [2 * elapsed(stamp[2], t) - opening_half for t in (first, second)]
+                taps["tap_cycles"] = [(lo, lo + 1) for lo in lower]
         rows.append(dict(visit=visit, phase=phase, issue_phase=(phase + 2) % 6, length=length,
                          stride=step, gap=gap, state=state, clocks=clocks, drain=drain,
                          residual=clocks - 2 - 4 * length - (length - 1) * gap, flags=errors,
                          count=count, sync_count=sync_count, through_sync_count=elapsed(stamp[2], synced[0]),
                          phase_ok=phase_ok, stamp=stamp, synced=synced,
-                         edge_source="vi-compare" if version == 3 and length == 128 else "ri-bank",
+                         edge_source="vi-compare" if version >= 3 and length == 128 else "ri-bank",
                          edge=edge, edge_age=(elapsed(edge[1], stamp[2]), elapsed(edge[0], stamp[2])) if w[19] else None,
                          ri=w[20:22], beam=w[22:24], d_pre=w[24:26], d_post=w[26:28],
-                         value=w[28], victim=w[29:31]))
+                         value=w[28], victim=w[29:31], **taps))
     names = ("code", "loop", "spacer", "live", "demand", "victim", "prime", "vi_control",
              "vi_h", "vi_v", "busy_before", "busy_after")
     return dict(magic="ADR1", expected=expected, complete=complete, flags=flags, elapsed=duration,
-                version=version, phase_origin=origin,
+                version=version, phase_origin=origin, checkpoints=checking,
                 sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)))
 
 
@@ -118,6 +138,31 @@ def ranges(rows, keys, fields):
 
 def summarize(packet):
     rows = packet["rows"]
+    if packet["checkpoints"]:
+        keys = ("visit", "phase", "gap", "state", "witnessed")
+        index = {tuple(r[key] for key in keys): r for r in rows}
+        comparisons = []
+        for r in rows:
+            if not r["witnessed"] or r["state"] != 1:
+                continue
+            key = (r["visit"], r["phase"], r["gap"])
+            clean = index.get((*key, 0, True))
+            quiet = index.get((*key, 0, False))
+            dirty = index.get((*key, 1, False))
+            if clean is None or quiet is None or dirty is None or common_age(r, clean, quiet, dirty) is None:
+                continue
+            comparisons.append(dict(
+                gap=r["gap"], phase=r["phase"], load_return=r["clocks"] - clean["clocks"],
+                through_sync=r["through_sync"] - clean["through_sync"],
+                first_tap=r["tap_cycles"][0][0] - clean["tap_cycles"][0][0],
+                last_tap=r["tap_cycles"][1][0] - clean["tap_cycles"][1][0],
+                clean_witness_cost=clean["clocks"] - quiet["clocks"],
+                dirty_witness_cost=r["clocks"] - dirty["clocks"],
+            ))
+        return dict(guest_ms=packet["elapsed"] / 46875, matched=len(comparisons),
+                    delta=ranges(comparisons, ("gap", "phase"),
+                                 ("first_tap", "last_tap", "load_return", "through_sync",
+                                  "clean_witness_cost", "dirty_witness_cost")))
     pairs = contrasts(packet)
     index = {(r["visit"], r["phase"], r["length"], r["stride"], r["gap"], r["state"]): r for r in rows}
     steps = []
@@ -153,7 +198,8 @@ def main():
     packet["summary"] = summary
     if args.rows:
         packet["rows"] = rows
-        packet["contrasts"] = contrasts(packet)
+        if not packet["checkpoints"]:
+            packet["contrasts"] = contrasts(packet)
     print(json.dumps(packet, indent=2))
     if args.check and (packet["complete"] != packet["expected"] or packet["flags"]
                        or any(row["flags"] or not row["phase_ok"] for row in rows)):
