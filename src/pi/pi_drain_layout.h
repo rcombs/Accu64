@@ -37,5 +37,10 @@
 #define PPR_CODE_BYTES     0x400
 #define PPR_ORIGIN         72
 #define PPR_TARGET         76
+#define PDC_CODE_BASE      0x600
+#define PDC_CODE_BYTES     0x800
+#define PDC_STAMPS         104
+#define PDC_CAUSE          120
+#define PDC_TARGET         124
 
 #endif

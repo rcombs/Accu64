@@ -610,6 +610,7 @@ prw_read_status:
 #include "pi_refresh_drain_program.inc"
 
 #include "pi_single_drain_program.inc"
+#include "pi_command_cut_program.inc"
 
     .section .rodata.accu64.after_scopes.final.195.pi_page_reopen,"a",@progbits
     .balign 32

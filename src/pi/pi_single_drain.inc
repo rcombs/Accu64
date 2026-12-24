@@ -48,9 +48,8 @@ static uint32_t pds_branch(unsigned from, unsigned to)
     return 0x10000000 | ((to - from - 1) & 0xffff);
 }
 
-static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned phase, unsigned irq_age)
+static size_t pds_image(uint32_t *image, unsigned port, bool active, unsigned pub_age, unsigned phase, unsigned irq_age)
 {
-    uint32_t image[PDS_CODE_LIMIT / 4];
     const size_t bytes = PCS_CODE_BYTES + 4 * (pds_end - pds_dispatch);
     memcpy(image, pbd_runner, PCS_CODE_BYTES);
     memcpy(image + PCS_CODE_BYTES / 4, pds_dispatch, bytes - PCS_CODE_BYTES);
@@ -73,6 +72,13 @@ static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned p
         image[PDS_OFFSET(pds_publish_select)] = 0;
         image[PDS_OFFSET(pds_publish_age)] = (*pds_publish_age & 0xffff0000) | pub_age;
     }
+    return bytes;
+}
+
+static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned phase, unsigned irq_age)
+{
+    uint32_t image[PDS_CODE_LIMIT / 4];
+    const size_t bytes = pds_image(image, port, active, pub_age, phase, irq_age);
     accu_install_code(CODE, image, bytes);
 }
 
@@ -96,11 +102,11 @@ static bool pds_word(uint32_t value, uint32_t expected)
            ((value & 0xffff) == (expected & 0xffff) || (value & 0xffff) == SENTINEL);
 }
 
-static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned phase, uint32_t hash)
+static bool pds_prepare(struct pds_row *row)
 {
     struct pbp_row *const r = &row->base;
     if (!pbp_prepare(r))
-        return BAD_SETUP;
+        return false;
 
     /* The existing worker primes the same RDRAM page and locks the WR_LEN
        slot to the PBR1 phase. Pure RAM-prefix visits use the same read PC,
@@ -109,7 +115,13 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
     PBR_LIVE = (struct pbr_live){.base.base = {
         .base = {.length = r->bytes - 1, .prime = PBP_PRIME | 0xa0000000,
                  .tap_age = row->pad, .tap_address = pds_ports[r->observer]}, .age = r->age}};
-    ((void (*)(struct pbr_live *, void *))CODE)(&PBR_LIVE, CODE);
+    return true;
+}
+
+static unsigned pds_finish(struct pds_row *row, unsigned phase, uint32_t hash, uint32_t ref_first,
+                           uint32_t mi_version, bool publication, bool paused)
+{
+    struct pbp_row *const r = &row->base;
     r->clock = PBR_LIVE.base;
     row->pub_word = PBR_LIVE.prev_cause;
     row->beam_after = vi[4];
@@ -121,9 +133,9 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
         c->tap_lo - c->phase[2] < row->pad / 2 || c->tap_lo - c->phase[2] > row->pad / 2 + 48 ||
         c->tap_hi - c->tap_lo > 256 || c->tap_hi - c->tap_lo < 1)
         r->flags |= BAD_PHASE;
-    const uint32_t values[] = {0, row->active ? PI_DMA_BUSY : 0, domain[0], c->tapped, p->mi_version};
+    const uint32_t values[] = {0, row->active ? PI_DMA_BUSY : 0, domain[0], c->tapped, mi_version};
     if (r->observer == PDS_RAM) {
-        if (!pds_word(c->tapped, p->ref_first))
+        if (!pds_word(c->tapped, ref_first))
             r->flags |= BAD_DATA;
     } else if (r->observer == PDS_CAUSE) {
         if (!row->active && (c->tapped & IP2))
@@ -135,18 +147,18 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
         r->flags |= BAD_DATA;
     }
 
-    if (p->header.magic == PDS_MAGIC && row->pub_age &&
-        (!pds_word(row->pub_word, p->ref_first) ||
+    if (publication && row->pub_age &&
+        (!pds_word(row->pub_word, ref_first) ||
          r->clock.cause_close - c->phase[2] < row->pub_age ||
          r->clock.end_cause - r->clock.cause_close > 256))
         r->flags |= BAD_DATA;
 
     if (row->active) {
-        const bool bracket = p->header.magic == PDS_MAGIC || row->pad == PDS2_QUIET_PAD || c->raw.lo;
+        const bool bracket = publication || row->pad == PDS2_QUIET_PAD || c->raw.lo;
         if (!(c->cause & IP2) || c->raw.hi - c->issue_hi > 8192 ||
             (bracket && (!c->raw.lo || c->raw.hi - c->raw.lo > 24)))
             r->flags |= BAD_IRQ;
-        return pbp_finish(r, hash);
+        return pbp_finish_refresh(r, hash, paused);
     }
 
     r->end_pi = pi[REG_STATUS];
@@ -164,6 +176,14 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
     if (r->guards)
         r->flags |= BAD_DATA;
     return r->flags;
+}
+
+static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned phase, uint32_t hash)
+{
+    if (!pds_prepare(row))
+        return BAD_SETUP;
+    ((void (*)(struct pbr_live *, void *))CODE)(&PBR_LIVE, CODE);
+    return pds_finish(row, phase, hash, p->ref_first, p->mi_version, p->header.magic == PDS_MAGIC, false);
 }
 
 static unsigned pds_age(unsigned profile, unsigned i)
@@ -292,6 +312,7 @@ static void pds_capture(struct accu_result *result)
 }
 
 #include "pi_drain_reply_length.inc"
+#include "pi_reciprocal_command_cut.inc"
 
 static void pds_test(struct accu_result *result)
 {
@@ -301,6 +322,10 @@ static void pds_test(struct accu_result *result)
     }
     struct pds_packet *const p = &PDS_PACKET;
     const unsigned profile = accu_test_argument();
+    if (profile >= PDC_FORWARD) {
+        pdc_test(result, profile);
+        return;
+    }
     if (profile >= PDS2_FORWARD) {
         pds2_test(result, p, profile);
         return;
@@ -378,6 +403,8 @@ static const struct accu_parameter_range pds_ranges[] = {
     {PDS_SCOUT, PDS_SCOUT, 1, "Wide first-buffer aperture survey"},
     {PDS2_FORWARD, PDS2_REVERSE, 1, "Drain length and pulse width, forward or reciprocal"},
     {PDS2_SURVEY, PDS2_SURVEY, 1, "Wide drain length and pulse aperture survey"},
+    {PDC_FORWARD, PDC_REVERSE, 1, "Independent Cause cuts, forward or reciprocal"},
+    {PDC_PAUSED, PDC_PAUSED, 1, "Independent Cause cuts, refresh paused"},
 };
 static const struct accu_parameters pds_parameters = {.ranges = pds_ranges, .range_count = LEN(pds_ranges)};
 const struct accu_test_meta accu_meta_2683 = {.parameters = &pds_parameters};

@@ -118,7 +118,7 @@ static bool pbp_launch_valid(const struct pbp_row *r)
     return pbp_launch_valid_at_phase(r, 0);
 }
 
-static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
+static unsigned pbp_finish_refresh(struct pbp_row *r, uint32_t expected_hash, bool paused)
 {
     const struct pbd_clock *const c = &r->clock.base.base;
     r->end_pi = pi[REG_STATUS];
@@ -130,7 +130,7 @@ static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
         r->end_dram != PBP_DEST + r->bytes || r->end_cart != PBP_SOURCE + r->bytes)
         return r->flags | BAD_IRQ;
 
-    if (!(c->ri_before & 0x20000) || ((c->ri_before ^ r->ri_after) & ~0x10000u))
+    if (!!(c->ri_before & RI_ENABLE) == paused || (((c->ri_before | RI_ENABLE) ^ r->ri_after) & ~RI_BANK))
         r->flags |= BAD_SETUP;
     pi[REG_STATUS] = 2;
     __asm__ volatile("sync" ::: "memory");
@@ -140,6 +140,11 @@ static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
         r->flags |= BAD_ACK;
     pbp_payload(r, expected_hash);
     return r->flags;
+}
+
+static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
+{
+    return pbp_finish_refresh(r, expected_hash, false);
 }
 
 static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
