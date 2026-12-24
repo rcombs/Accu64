@@ -38,7 +38,14 @@
      move   $t9,$t7
     jr      $ra
      sw     $zero,0($a1)
-9:  lui     $t8,0x2000
+9:
+    .if \prefix == 2
+    lui     $t8,0xa470
+    lw      $t8,16($t8)
+    sw      $t8,REUSE_DISTANCE_RI_BEFORE($a1)
+    sync
+    .endif
+    lui     $t8,0x2000
     or      $t8,$t8,$a0
     lw      $t8,0($t8)         /* Seed the primary page through KSEG1. */
 7:  mfc0    $t8,$9
@@ -78,6 +85,8 @@
     nop
     nop
 2:  lw      $t1,0($a0)
+    /* A dependent refill can replace the dirty primary line. Keep the
+       four loads and both store slots fixed (VR4300 UM §11.3.2). */
     .if \dirty
       sw    $t0,8($a0)
     .else
@@ -104,6 +113,11 @@
     nop
     mfc0    $a3,$9
     move    $t9,$v1
+    .if \prefix == 2
+    lui     $t0,0xa470
+    lw      $t0,16($t0)
+    mfc0    $t7,$9
+    .endif
     .else
     nop
     nop
@@ -119,6 +133,10 @@
     lw      $t5,8($t5)
     lw      $t6,8($t6)
     .if \prefix
+    .if \prefix == 2
+    sw      $t0,REUSE_SHORT_RI($a1)
+    sw      $t7,REUSE_DISTANCE_RI_END($a1)
+    .endif
     sw      $k0,REUSE_SHORT_COUNTS($a1)
     sw      $k1,REUSE_SHORT_COUNTS+4($a1)
     sw      $t8,REUSE_SHORT_COUNTS+8($a1)
@@ -136,7 +154,7 @@
     sw      $v0,36($a1)
     sw      $t9,40($a1)
     sw      $t8,44($a1)
-    .if \prefix
+    .if \prefix == 1
     lui     $t0,0xa470
     lw      $t0,16($t0)
     sw      $t0,REUSE_SHORT_RI($a1)
@@ -151,3 +169,5 @@
     reuse accu_reuse_dirty,1
     reuse accu_reuse_clean_prefix,0,1
     reuse accu_reuse_dirty_prefix,1,1
+    reuse accu_reuse_clean_distance,0,2
+    reuse accu_reuse_dirty_distance,1,2

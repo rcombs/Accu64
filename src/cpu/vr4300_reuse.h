@@ -7,6 +7,8 @@
 #define REUSE_SHORT_ORIGIN 48
 #define REUSE_SHORT_COUNTS 52
 #define REUSE_SHORT_RI 76
+#define REUSE_DISTANCE_RI_BEFORE 80
+#define REUSE_DISTANCE_RI_END 84
 
 #ifndef __ASSEMBLER__
 #include "accu64.h"
