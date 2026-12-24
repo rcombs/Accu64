@@ -1,3 +1,5 @@
+#include "cpu/count_phase.h"
+
 #define DSV_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.108.dirty_vertical")))
 #define DSV_DATA __attribute__((section(".rodata.accu64.after_scopes.final.108.dirty_vertical")))
 
@@ -322,13 +324,18 @@ static unsigned dsv_phase(const struct dsv_row *r)
     return (2 * (r->store.sample.open % 3) + pre[1] - pre[0] - 1) % 6;
 }
 
-static bool dsv_shared(const struct dsv_row *const rows[], unsigned n)
+static bool dsv_shared_at(const struct dsv_row *const rows[], unsigned n, uint32_t origin)
 {
+    if (!rows[0])
+        return false;
+    const unsigned phase = accu_count_phase_unwrap(dsv_phase(rows[0]), rows[0]->store.sample.open, origin) % 6;
     uint32_t lo = 0, hi = UINT32_MAX;
     for (unsigned i = 0; i < n; ++i) {
-        if (!rows[i] || dsv_phase(rows[i]) != dsv_phase(rows[0]))
+        if (!rows[i])
             return false;
         const struct dws_sample *const s = &rows[i]->store.sample;
+        if (accu_count_phase_unwrap(dsv_phase(rows[i]), s->open, origin) % 6 != phase)
+            return false;
         const uint32_t left = s->open - s->edge_hi, right = s->open - s->edge_lo;
         if (left > lo)
             lo = left;
@@ -337,6 +344,11 @@ static bool dsv_shared(const struct dsv_row *const rows[], unsigned n)
             hi = right;
     }
     return lo <= hi;
+}
+
+static bool dsv_shared(const struct dsv_row *const rows[], unsigned n)
+{
+    return dsv_shared_at(rows, n, 0);
 }
 
 static int32_t dsv_post(const struct dsv_row *r)

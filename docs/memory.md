@@ -5084,6 +5084,9 @@ The ROM checks that the transition adds little issue time on the
 start line and adds a distinct cost by the selected close on the
 following line. The full profiles check both conditions at all
 three starts and both launch ages.
+Compact visits select CPU/RCP opening phase 1 from the guarded DPC
+reference. The opening triplet verifies the phase on every visit.
+The compact DVT1 version 3 packet retains the reference Count.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dvt1.z64 2455 2

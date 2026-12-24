@@ -40,7 +40,7 @@ enum {
     DVT_PREFIXES = sizeof dvt_prefixes / sizeof *dvt_prefixes,
     DVT_ODD_PREFIXES = sizeof dvt_odd_slots / sizeof *dvt_odd_slots,
     DVT_ROWS = DVT_PASSES * DVT_MODES * DVT_AGES * DVT_PREFIXES,
-    DVT_COMPACT_ROWS = 7,
+    DVT_COMPACT_ROWS = 7, DVT_COMPACT_PHASE = 1,
 };
 
 struct dvt_edge { uint32_t lo, hi, line; };
@@ -156,7 +156,7 @@ static void dvt_score_odd(struct dvt_report *p, const struct dsv_row *const arms
     }
 }
 
-static DSV_CODE void dvt_score(struct dvt_report *p)
+static DSV_CODE void dvt_score(struct dvt_report *p, uint32_t clock_origin)
 {
     const bool odd = p->profile >= DVT_ODD_FORWARD;
     const unsigned prefixes = p->profile ? dvt_prefix_count(p->profile) : 2;
@@ -167,7 +167,7 @@ static DSV_CODE void dvt_score(struct dvt_report *p)
                 const struct dsv_row *arms[DVT_MODES];
                 for (unsigned mode = 0; mode < modes; ++mode)
                     arms[mode] = dvt_arm(p, pass, mode, age, slot);
-                if (!dsv_shared(arms, modes)) {
+                if (!dsv_shared_at(arms, modes, clock_origin)) {
                     p->flags |= DWS_PHASE_ERROR;
                     continue;
                 }
@@ -194,14 +194,14 @@ static DSV_CODE void dvt_score(struct dvt_report *p)
 
     if (!p->profile) {
         const struct dsv_row *const arms[] = {&p->row[0].run, &p->row[4].run, &p->row[6].run};
-        if (!dsv_shared(arms, sizeof arms / sizeof *arms))
+        if (!dsv_shared_at(arms, sizeof arms / sizeof *arms, clock_origin))
             p->flags |= DWS_PHASE_ERROR;
         dvt_score_edge(p, arms[0], arms[2], 196, true);
         dvt_score_delta(p, arms[1], arms[2], 198, 12, 52);
     }
 }
 
-static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
+static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code, uint32_t clock_origin)
 {
     const bool full = p->profile != 0;
     const bool odd = p->profile >= DVT_ODD_FORWARD;
@@ -239,7 +239,25 @@ static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
                         .run = {.type = DSV_LONG, .store = {.visit = order, .visible = mode == DVT_PASS,
                                                            .phase = age, .dense = 1}},
                     };
-                    dsv_measure(&row->run, code, p->origin, lines, dws_ages[age], vertical);
+                    if (full) {
+                        dsv_measure(&row->run, code, p->origin, lines, dws_ages[age], vertical);
+                    } else {
+                        /* The assembly gate labels the opening four clocks
+                           ahead of its requested phase. Normalize Count
+                           rollover against the guarded DPC reference. */
+                        uint32_t now;
+                        do {
+                            now = TICKS_READ();
+                        } while (now > UINT32_MAX - 0x200000);
+                        const unsigned requested = (2 * (clock_origin % 3u) + DVT_COMPACT_PHASE + 2 +
+                                                    4 * (now < clock_origin)) % 6;
+                        dsv_measure_window(&row->run, code, p->origin, lines, dws_ages[age],
+                                           DWS_ANCHOR_LINE, vertical, requested, false, NULL);
+                        const unsigned phase = accu_count_phase_unwrap(
+                            dsv_phase(&row->run), row->run.store.sample.open, clock_origin);
+                        if (accu_count_phase_relative(phase, clock_origin) != DVT_COMPACT_PHASE)
+                            row->run.store.flags |= DWS_PHASE_ERROR;
+                    }
                     if (vi[6] != p->initial_vi[6] || vi[7] != p->initial_vi[7] ||
                         vi[12] != p->initial_vi[12] || vi[13] != p->initial_vi[13])
                         row->run.store.flags |= BAD_VIDEO;
@@ -274,7 +292,7 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     uint32_t setup[VI_REGS];
     memset(p, 0, offsetof(struct dvt_report, row));
     p->magic = DVT_MAGIC;
-    p->version = 1;
+    p->version = profile ? 1 : 3;
     p->stride = sizeof(struct dvt_row);
     p->profile = profile;
     p->expected = profile ? DVT_PASSES * DVT_MODES * DVT_AGES * dvt_prefix_count(profile) : DVT_COMPACT_ROWS;
@@ -286,10 +304,15 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     p->first_pc = p->code + 4 * (dsv_loop - dsv_image);
     p->scan_hash = dws_fill_scanout(screen);
 
-    if (drain_empty_ai() && configure_vi_at(setup, p->origin)) {
+    uint32_t clock_origin = 0;
+    if (drain_empty_ai() &&
+        (profile || (accu_probe_quiet_ntsc_video() && accu_rdp_entry_phase(&clock_origin))) &&
+        configure_vi_at(setup, p->origin)) {
+        if (!profile)
+            p->survey[0][0][0].lo = clock_origin;
         for (unsigned i = 0; i < VI_REGS; ++i)
             p->initial_vi[i] = setup[i];
-        dvt_collect(p, code);
+        dvt_collect(p, code, clock_origin);
     } else {
         p->flags |= BAD_DEVICE;
     }
@@ -299,7 +322,7 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
     if (!p->flags)
-        dvt_score(p);
+        dvt_score(p, clock_origin);
     p->elapsed = TICKS_READ() - p->elapsed;
     accu_probe_capture(profile ? DSV_ID : DVT_ID, p,
                        offsetof(struct dvt_report, row) + p->complete * sizeof(struct dvt_row));

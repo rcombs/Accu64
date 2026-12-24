@@ -1,4 +1,3 @@
-#include "cpu/count_phase.h"
 #include "rdp/rdp_test.h"
 
 enum {

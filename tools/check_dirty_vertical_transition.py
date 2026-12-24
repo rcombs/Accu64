@@ -20,6 +20,7 @@ SUSTAINED_LAYOUTS = {
 STARTS = (1023, 37, 196, 198, 200)
 ODD_STARTS = (1023, 37, 196, 197, 198)
 COMPACT_STARTS = (*STARTS, 197)
+COMPACT_PHASE = 1
 AGES = (24, 2560)
 THIRD_PROFILES = (8, 9)
 GAP_PROFILES = (10, 11)
@@ -83,15 +84,18 @@ def decode(raw):
      target, victim, origin, code, first_pc, scan_hash) = h[:14]
     if version == 2:
         return decode_sustained(raw)
-    if (magic, version, stride) != (0x44565431, 1, ROW.size) or profile not in (0, 2, 3, 4, 5):
+    if (magic != 0x44565431 or stride != ROW.size or version not in (1, 3)
+            or profile not in (0, 2, 3, 4, 5) or (version == 3 and profile)):
         raise ValueError("Invalid DVT1 header")
     if complete > expected or len(raw) != HEADER.size + complete * ROW.size:
         raise ValueError("Invalid DVT1 packet length")
-    valid_counts = (160,) if profile >= 4 else (340, 420) if profile else (6, 7)
+    valid_counts = (7,) if version == 3 else (160,) if profile >= 4 else (340, 420) if profile else (6, 7)
     if expected not in valid_counts:
         raise ValueError("Invalid DVT1 visit count")
     starts = ODD_STARTS if profile >= 4 else STARTS if profile else COMPACT_STARTS
-    surveys = [survey(h[i:i + 18]) for i in range(28, len(h), 18)]
+    clock_origin = h[28] if version == 3 else None
+    surveys = ([survey(h[i:i + 18]) for i in range(28, len(h), 18)] if version == 1
+               else [None] * 10)
     rows = []
     seen = set()
     for sequence, values in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
@@ -113,13 +117,21 @@ def decode(raw):
             raise ValueError("Mismatched DVT1 fixture")
         row.update(mode=mode, age_index=age, slot=slot, vertical_start=starts[mode],
                    close_age=[elapsed(row[edge], row["close"]) for edge in ("edge_hi", "edge_lo")])
+        if clock_origin is not None:
+            phase = row["actual_phase"]
+            row["raw_count_phase"] = phase
+            if phase is not None:
+                row["actual_phase"] = (phase + 2 * (row["open"] < clock_origin) - 2 * (clock_origin % 3)) % 6
         pass_index = visit ^ (profile & 1)
         cadence = surveys[5 * pass_index + mode] if profile else None
         row["first_passing_relation"] = relationship(row, cadence)
         rows.append(row)
-    return dict(sha256=sha256(raw).hexdigest(), profile=profile, expected=expected, complete=complete,
+    report = dict(sha256=sha256(raw).hexdigest(), profile=profile, expected=expected, complete=complete,
                 flags=flags, ticks=ticks, target=target, victim=victim, origin=origin, code=code,
                 first_pc=first_pc, scan_hash=scan_hash, vi=h[14:28], surveys=surveys, rows=rows)
+    if clock_origin is not None:
+        report["clock_origin"] = clock_origin
+    return report
 
 
 def classify(edges, stamp, anchor):
@@ -369,6 +381,9 @@ def check(report):
             or any(row["flags"] or row["actual_phase"] is None for row in report["rows"])
             or any(row["aperture"] is None for row in report["comparisons"])):
         raise ValueError("Incomplete or failing DVT1 sample")
+    if "clock_origin" in report and not report["profile"] and any(
+            row["actual_phase"] != COMPACT_PHASE for row in report["rows"]):
+        raise ValueError("Incorrect compact DVT1 opening phase")
     if report["profile"] in (6, 7, *THIRD_PROFILES, *GAP_PROFILES):
         first, last = (192, 222) if report["rows"][0]["next_beam"] else (194, 222)
     else:
