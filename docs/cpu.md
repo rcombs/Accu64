@@ -5746,6 +5746,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far-isolate-reverse.z64
 
 [Qualification](qualification/cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
 
+### Far refill relative to VI Cause.IP2
+
+Arguments 15 and 16 (hexadecimal `f` and `10`) sweep the cold-B opening across VI compare line 210
+in both orders with H closed and normal refresh. Each programmed CPU
+clock from −96 through +160 has an independent warm-A/cold-B visit.
+The launch is delayed across the sweep and the original pair body
+still runs at `0x801a8100` with A at `0x801a0400` and cold B at
+`0x80220400`. No observer runs inside the measured pair. The hot
+control uses the displaced B at `0x80220600` so both tags can be
+resident. It visits every eighth opening. Each arm also runs at
+±256 clocks from the projected line.
+
+Raw Cause.IP2 and CURRENT run on separate, interleaved fields with
+identical Count gating and the BSC1 beam poll. They use the same read
+PC and sweep each programmed clock from −36 through +36. The packet
+retains the preceding and following VI brackets, the guarded DPC
+Count origin, the actual Count halves at opening and closing, RI BANK
+before and after, and both tag samples. The two RI reads fall outside
+the measured interval. BANK reports endpoint state.
+
+The ROM grades the hot span, the phase-specific quiet refill flanks,
+and sustained stalls whose fitted openings lie wholly 0–34 CPU clocks
+after Cause in empty V or 0–52 in configured V. The decoder reports the
+last short, first stalled, last stalled and first return to the quiet
+span with their fitted uncertainty relative to the Cause read cutoff.
+Each reported opening is the pair's Count stamp. The bus request occurs
+later within the measured body. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164),
+[§6.3.6](https://hack64.net/docs/VR43XX.pdf#page=171),
+[§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ivc1.z64 2414 f
+python3 -B tools/scope_mailbox.py select accu64.z64 ivc1-reverse.z64 2414 10
+python3 -B tools/check_icache_vi_compare.py mailbox.bin --check --rows > decoded.json
+```
+
+[Compare-edge qualification](qualification/cpu.md#icl1-far-refill-relative-to-vi-causeip2)
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
