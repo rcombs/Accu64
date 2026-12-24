@@ -2748,6 +2748,58 @@ python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch.z64 2840 f
 python3 -B tools/check_rsp_beam_first_fetch.py mailbox.bin --check --json
 ```
 
+BBF1 parameters `11` and `12` move the first VI fetch around the first
+three reads, with two spacers and separate parked and incoming-DMA
+visits. Both horizontal endpoints shift by −24, −12, −6, 0, +6, +12 or +24
+VI clocks. The width stays at 640 VI clocks and each endpoint fits the
+NTSC line. A separate H-closed visit supplies each prefix control. Both
+profiles include the two reciprocal visit directions. `12` starts in
+reverse. [VI horizontal timing register](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Each measurement keeps the BBF1 line crossing, DMA offer, Count gate,
+same-bank addresses and fixed load PC. The packet records the actual
+horizontal register alongside each cut, and retains the VI edge,
+Count, RI, initial and final SP cursor, and drain witnesses. The ROM
+requires a shared opening bracket for the visible/closed, parked/live
+quartet, and overlapping DMA offer and initial cursor brackets for
+the live comparison.
+
+For parked DMA, the delayed prefixes are 1–3 at −6, 2–3 at 0, and 3 at
++6. Delayed cuts accept 12–56 CPU clocks of excess, with the existing
+18-clock minimum at the stock second read. The third read at −24 can
+cross the fetch and accepts 0–56 clocks. The remaining parked cuts
+match H-closed exactly. The live second read is graded against its
+matched H-closed row through +12 VI clocks.
+
+| H offset (VI clocks) | Live prefix-two excess (CPU clocks) |
+| ---: | ---: |
+| −24 | 12–64 |
+| −12 | −36 to −3 |
+| −6 | 8–40 |
+| 0 | −36 to 12 |
+| +6 | 12–64 |
+| +12 | −24 to 24 |
+
+At the stock setting, live DMA must also reduce the parked excess by
+at least 24 CPU clocks. The bands cover the phase-dependent crossing
+jitter observed in both console orders. At +24 the live second read
+can open at different ages from the DMA offer and with different MEM_ADDR
+readbacks inside a matched beam bracket. That cut and live timings at
+prefixes one and three retain the observations alongside the scored checks.
+
+One live visit per horizontal window and phase replaces the LW with a
+register operation in the same warmed loop. Eight iterations take 108
+CPU clocks and reach the second-read window with no CPU RDRAM access
+inside the measured loop. The guest checks that duration, the same
+opening and starting-cursor conditions, and the normal SP payload and
+drain. The after-cursor brackets show SP progress during a common CPU
+interval and preserve the uncertainty in sampling time and address.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch-shift.z64 2840 11
+python3 -B tools/check_rsp_beam_first_fetch.py mailbox.bin --check --json
+```
+
 #### Parked-SP CPU prefixes across the first visible fetches
 
 BBR1 (#2840 parameters 7 and 8) keeps the BBS2 halfline-142 aperture,
