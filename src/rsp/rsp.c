@@ -6125,6 +6125,8 @@ ACCU_TEST_TABLE(accu_rsp_tests) = {
     {RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, .emit = accu_rsp_report},
     ACCU_ON_DEMAND(BBS_ID, "rsp.cpu-overlap.vi-blank-bank-spacing", beam_bank_spacing, .expansion = true,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_bbs_meta),
+    ACCU_EXPANSION_TEST(BBV_ID, "rsp.cpu-overlap.vi-bank-spacing", bbv_default,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY),
     {0},
 };
 

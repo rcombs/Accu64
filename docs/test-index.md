@@ -1840,7 +1840,7 @@ ID | Test | Run | Registration
 2837 | rdp.alpha-z.aa1-force1-memory | [`row7`](../src/rdp/rdp_alpha_depth.c#L183) → [`run`](../src/rdp/rdp_alpha_depth.c#L157) | [`rdp_alpha_depth.c`](../src/rdp/rdp_alpha_depth.c#L193)
 2838 | rdp.color-row-sp-visibility | [`qsv_run`](../src/rdp/rdp_qrv_sp_visibility.inc#L265) | [`rdp_queued_row_visibility.inc`](../src/rdp/rdp_queued_row_visibility.inc#L419)
 2839 | rdp.render-to-texture-feedback | [`feedback`](../src/rdp/rdp_texture_feedback.c#L453) | [`rdp_texture_feedback.c`](../src/rdp/rdp_texture_feedback.c#L513)
-2840 | rsp.cpu-overlap.vi-blank-bank-spacing | [`beam_bank_spacing`](../src/rsp/rsp_beam_bank.inc#L551) | [`rsp.c`](../src/rsp/rsp.c#L6126)
+2840 | rsp.cpu-overlap.vi-blank-bank-spacing | [`beam_bank_spacing`](../src/rsp/rsp_beam_bank.inc#L558) | [`rsp.c`](../src/rsp/rsp.c#L6126)
 2841 | vi.scanout.kill-write-enable | [`kill_write_enable`](../src/vi/vi_kill_we.inc#L334) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L494)
 2842 | cpu.cp0.move-same-destination | [`count_destination`](../src/cpu/count_destination.c#L87) | [`count_destination.c`](../src/cpu/count_destination.c#L136)
 2843 | cpu.dcache-dirty-page-posted-train (Count) | [`dpt_test`](../src/dcache/dcache_dirty_posted_train.inc#L275) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L33)
@@ -1868,6 +1868,7 @@ ID | Test | Run | Registration
 2865 | pi.refresh-guard-admission (CPU clocks) | [`prg_default`](../src/pi/pi_refresh_guard.inc#L203) | [`pi_staging.c`](../src/pi/pi_staging.c#L583)
 2866 | pi.outbound-source-admission (CPU clocks) | [`pra_default`](../src/pi/pi_read_admission.inc#L287) | [`pi.c`](../src/pi/pi.c#L557)
 2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L445) | [`pi.c`](../src/pi/pi.c#L559)
+2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 
 ## 3900–3999
 

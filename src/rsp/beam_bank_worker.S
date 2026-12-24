@@ -7,6 +7,7 @@
     .balign 32
     .globl accu_bbs_worker, accu_bbs_len, accu_bbs_back, accu_bbs_loop, accu_bbs_load, accu_bbs_end
     .globl accu_bbs_limit, accu_bbs_prefix_limit
+    .globl accu_bbs_previous_line, accu_bbs_edge_line
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -44,6 +45,7 @@ accu_bbs_worker:
     subu    $t1,$t5,$t6
     bgez    $t1,.Ltimeout
      andi   $t0,$t0,0x3fe
+accu_bbs_previous_line:
     addiu   $t0,$t0,-(BBS_LINE-2)
     bnez    $t0,.Lfind_previous
      nop
@@ -55,6 +57,7 @@ accu_bbs_worker:
     subu    $t1,$s6,$t6
     bgez    $t1,.Ltimeout
      andi   $t0,$t0,0x3fe
+accu_bbs_edge_line:
     addiu   $t0,$t0,-(BBS_LINE-2)
     beqz    $t0,.Lfind_edge
      nop
