@@ -1693,6 +1693,43 @@ python3 -B tools/check_vi_posted_ifetch.py --json mailbox.bin
 
 [Original-console qualification](qualification/timing-state.md#vif1-taken-branch-parameter-3)
 
+### VIH1 posted VI stores with hot data loads
+
+**#2469 parameter 5** uses the VIF1 sequential successor at `0x801a62a0`
+with VI stopped and both visible windows closed. The two prior writes use
+X_SCALE and Y_SCALE at slots −4 and −2. An optional write at slot 0
+updates WIDTH. The ALU, independent LW, and adjacent load-to-store
+schedules provide identical store values. The three cached reads at
+−5, −3, and −1 come from one clean D-cache line. The shorter arms
+retain one or zero prior writes, with and without the slot-zero store.
+A separate arm isolates one write at −2 and one D hit at −1 against
+the same hit without the write.
+
+Slot +1 is an independent ALU operation. The first closing Count stamp
+is at +2 and the following triplet resolves its Count half. Both warm
+and cold arms use the same ordered VI_CONTROL read. The worker verifies
+all written and untouched VI words, the load operands, the ALU result,
+and instruction and data tags. It primes the instruction row by a
+fixed uncached read after the RI BANK edge, outside the measured
+interval. The shared DPC sampler supplies the CPU/RCP phase origin for
+the six opening residues. The RI bracket checks the separate refresh
+aperture.
+
+The ROM scores the opening-to-successor and ordered-read spans in CPU
+clocks for every phase. Matched quartets separately check the change on
+the warm path and the change in cold-minus-warm cost. The two traversal
+orders retain every interval, even when the result row reports a
+mismatch.
+[VR4300 pipeline interlocks and write buffer](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=106) ·
+[Instruction cache refill](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=282)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vih1.z64 2469 5
+python3 -B tools/check_vi_posted_ifetch_hot.py --check mailbox.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#vih1-posted-vi-stores-with-hot-data-loads)
+
 ### Posted-store widths to scratch memory
 
 **#2470 PSW1** issues aligned SB, SH, SW or SD from an installed and
