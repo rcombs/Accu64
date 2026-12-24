@@ -3524,6 +3524,45 @@ Archive
 retains the exact scoped ROM, decoder, signed comparisons, request
 revision and original-console and pinned native packets.
 
+### One CURRENT read per visit
+
+Parameters 4 and 5 use separate visits for every freeze and thaw
+cut. The first external quiet read returns CURRENT at START+240.
+With three posted stores it returns START+400, and the issue-to-return
+bracket changes from 12–14 to 55–56 Count. The late quiet cursor is
+START+400 in external space and START+480 in installed RAM at
+matched gate apertures. The late posted cursor is START+640 on
+the 4,096-byte list and stops at END on the 512-byte list.
+
+The longer list also reached START+720 in two different opening
+conditions. The external gate saw START+104 instead of START+80
+and the offer-to-write interval grew from 54–56 to 99 Count. The
+installed gate still saw START+80, but gate reply to FREEZE write
+took 24 Count instead of 23. Both cases gained one 80-byte group.
+They show why the ROM selects the exact frontier using the gate
+cursor and the two opening intervals. At other openings, the late
+cut still checks for a held group boundary on the long list. The
+later thaw cut verifies progress beyond the nominal frozen frontier.
+
+The single-read path reproduces post-write progress without the
+earlier multi-register snapshot loop. The endpoints distinguish the
+first cursor publication, a held frontier, and advancement after
+thaw. They leave the timing of individual fetches and the internal
+queue depth unresolved.
+
+The pinned ares single-read run reproduces the two external long-list
+frontiers. At the nominal +8 Count thaw cut, the CPU read brackets
+overlap and ares is one 80-byte group ahead in both store treatments.
+The console still reads START+400 and START+640. Ares reads START+480
+and START+720 respectively. Ares also reaches the FREEZE write
+15–17 Count earlier from the offer. That difference puts the emulator
+outside the exact-frontier conditions, so the currently scored
+checks pass. The thaw samples provide an earlier divergence to
+investigate than the terminal cursor.
+
+The console packets and the pinned ares comparison are retained in
+`runs/7916145d3ec87bdb0cda078013d844a8ece29f8777cc03ec64f80d9580a8ff9c`.
+
 ## ERV1 idle returns with programmed scanout
 
 The original console gives the same phase law with VI off, with H

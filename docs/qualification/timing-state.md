@@ -3184,6 +3184,29 @@ The archive is indexed by the forward-first ROM hash. The addressed
 request SHA-256 is
 `fd5ad52c1606326115eeb4afd7abfedfee715099bcaff2e6bdb5c1a142f960b1`.
 
+### Cartridge cursor timing checkpoints
+
+Parameter 2 crosses six measured CPU/RCP opening phases with the
+original and tapped bodies in both orders. The Count halves agree on
+the individual-cycle tap predictions. Each tap replaces a NOP and
+the whole span agrees with the untapped body at each phase.
+
+| Cursor placement | First tap | Second tap | Cached close |
+| --- | --- | --- | --- |
+| Early LW | 1,736 / 1,735 / 1,734 | 2,189 / 2,188 / 2,187 | 3,488 / 3,487 / 3,486 |
+| Taken branch delay slot | 2,600 / 2,599 / 2,598 | 3,055 / 3,054 / 3,053 | 3,056 / 3,055 / 3,054 |
+
+Times are CPU clocks from the last opening Count stamp, in CPU/RCP
+phase-residue order. The early cuts enclose 453 clocks around the
+LW. The taken-branch cuts enclose 455 clocks across the branch,
+cursor LW and transfer to the taken target. The ROM scores both
+cuts independently of the full-span observation. The cursor still
+reports LW+8 and LW+16 for the early and branch paths respectively.
+The spans constrain when the CPU reaches those observations.
+
+The exact ROM and both console packets are retained in
+`runs/7916145d3ec87bdb0cda078013d844a8ece29f8777cc03ec64f80d9580a8ff9c`.
+
 ## RFG1 blank H_SYNC during refresh gating
 
 On the direct NTSC SummerCart64 with an Expansion Pak, both cold

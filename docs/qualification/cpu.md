@@ -3794,6 +3794,44 @@ passes 34 focused runs, including two visits with the reproduced
 9,058-clock result and +4,256-clock contrast. The raw records and
 exercised layout control accompany the [SBQ1 qualification](rsp-dma.md#last-cpu-prime-and-sp-publication).
 
+### Two-load spacing checkpoints
+
+Parameter 1 shifts a fixed 64-slot budget around the second demand
+and compares each Count-tapped path with the corresponding NOP path.
+The first tap follows the first demand and the last tap is in the
+loop-back delay slot. Both taps have the same time in the clean and
+dirty treatments at all six opening phases. The NOP control has the
+same second-load return and SYNC endpoints as the tapped path.
+
+| Slots before / after | Clean at loop return | Dirty at loop return | Dirty penalty |
+| --- | --- | --- | --- |
+| 4 / 60 | 81 / 80 / 82 | 109 / 110 / 110 | 28 / 30 / 28 |
+| 16 / 48 | 93 / 92 / 94 | 109 / 110 / 110 | 16 / 18 / 16 |
+| 32 / 32 | 108 / 108 / 109 | 118 / 119 / 119 | 10 / 11 / 10 |
+| 64 / 0 | 141 / 140 / 142 | 151 / 150 / 152 | 10 / 10 / 10 |
+
+Table entries are CPU clocks in CPU/RCP phase-residue order. At 4 and
+16 slots, the dirty train returns at the same absolute clock even
+though the second demand reaches the interlock 12 clocks later in
+the 16-slot arm. With 32 or 64 slots before the second demand, the
+extra time stops shrinking at about 10 clocks. The penalty is already
+visible at the second return and is unchanged across the remaining
+slots and SYNC. This is consistent with the next demand waiting for
+an earlier dirty victim to clear a shared resource, plus a residual
+cost once the time available for overlap is used. The checkpoints
+locate exposed latency without identifying the internal handoff.
+
+The first checkpoint scout also exposed a long-walk entry with the
+first beam sample already at line 2 and a one-Count compare bracket.
+The closest passing visit at the same six-phase position returned
+the same 4,801 clocks and observed the beam at 0 before launch and
+4 after the walk. Starting the empty-window VI inside the sampler
+after warming and tag inspection restores the pre-compare witness
+with the established long-walk timing grade.
+
+The first failure packet and both scoped verification boots are
+retained in `runs/7916145d3ec87bdb0cda078013d844a8ece29f8777cc03ec64f80d9580a8ff9c`.
+
 ## JSI2 JR/SC retained BD and rising IP2
 
 The direct NTSC SummerCart64 scope
