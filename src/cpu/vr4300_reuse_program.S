@@ -1,4 +1,5 @@
 #include "vr4300_reuse.h"
+#include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 
     .set noreorder
@@ -7,11 +8,14 @@
     /* a0 begins at the synthetic stack slot. a1 is an uncached result
      * record. The entire pointer chain and both store slots stay at fixed
      * PCs when any of the four data addresses change. */
-    .macro reuse name, dirty
+    .macro reuse name, dirty, prefix=0
     .balign 32
     .globl \name
     .ent \name
 \name:
+    .if \prefix
+    lw      $t5,REUSE_SHORT_ORIGIN($a1)
+    .endif
     /* Remove unrelated tags at all three ring indices, including
      * shifted A. No more stack or cached data traffic until the ring. */
     li      $t0,-64
@@ -42,12 +46,34 @@
     sltiu   $t8,$t8,192
     bnez    $t8,7b
      nop
+    .if \prefix
+    move    $t0,$a2
+    move    $v1,$t9
+    la      $t9,.Lpad\@+20
+    accu_count_phase_jump $t5
+    .balign 32
+    .space 8,0
+.Lpad\@:
+    .space 20,0
+    b       1f
+     nop
+1:  mfc0    $k0,$9
+    nop
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    .else
     li      $t0,REUSE_ITERATIONS
     b       1f
      nop
 
     .balign 32
 1:  mfc0    $t5,$9
+    .endif
     nop
     nop
     nop
@@ -70,9 +96,19 @@
      lw     $a0,0($t3)
     sync
     mfc0    $t4,$9
+    .if \prefix
+    nop
+    nop
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $a3,$9
+    move    $t9,$v1
+    .else
     nop
     nop
     nop
+    .endif
     subu    $t4,$t4,$t5
     move    $t8,$t5
 
@@ -82,6 +118,15 @@
     or      $t6,$t2,$t6
     lw      $t5,8($t5)
     lw      $t6,8($t6)
+    .if \prefix
+    sw      $k0,REUSE_SHORT_COUNTS($a1)
+    sw      $k1,REUSE_SHORT_COUNTS+4($a1)
+    sw      $t8,REUSE_SHORT_COUNTS+8($a1)
+    addu    $t7,$t4,$t8
+    sw      $t7,REUSE_SHORT_COUNTS+12($a1)
+    sw      $a2,REUSE_SHORT_COUNTS+16($a1)
+    sw      $a3,REUSE_SHORT_COUNTS+20($a1)
+    .endif
     sw      $t4,0($a1)
     sw      $a0,4($a1)
     sw      $t1,8($a1)
@@ -91,6 +136,11 @@
     sw      $v0,36($a1)
     sw      $t9,40($a1)
     sw      $t8,44($a1)
+    .if \prefix
+    lui     $t0,0xa470
+    lw      $t0,16($t0)
+    sw      $t0,REUSE_SHORT_RI($a1)
+    .endif
     jr      $ra
      sw     $t6,24($a1)
 .Lend\@:
@@ -99,3 +149,5 @@
 
     reuse accu_reuse_clean,0
     reuse accu_reuse_dirty,1
+    reuse accu_reuse_clean_prefix,0,1
+    reuse accu_reuse_dirty_prefix,1,1

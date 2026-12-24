@@ -4,6 +4,9 @@
 #define REUSE_ITERATIONS 4096
 #define CPU_WALK_NODES 128
 #define CPU_WALK_STEPS 4096
+#define REUSE_SHORT_ORIGIN 48
+#define REUSE_SHORT_COUNTS 52
+#define REUSE_SHORT_RI 76
 
 #ifndef __ASSEMBLER__
 #include "accu64.h"

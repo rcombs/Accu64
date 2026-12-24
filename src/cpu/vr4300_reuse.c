@@ -4,6 +4,9 @@
 #include "refresh.h"
 #include "probe_devices.h"
 #include "refresh_hw.h"
+#include "count_phase.h"
+#include "probe_capture.h"
+#include "rdp/rdp_test.h"
 
 #include <inttypes.h>
 #include <rdk.h>
@@ -30,9 +33,17 @@ struct reuse_sample {
     uint32_t edge_lo, edge_hi, start;
 };
 
+struct reuse_prefix_sample {
+    struct reuse_sample ring;
+    uint32_t origin, counts[6], ri;
+};
+
 _Static_assert(offsetof(struct reuse_sample, backing) == 20 &&
                offsetof(struct reuse_sample, after_flush) == 28 &&
                offsetof(struct reuse_sample, edge_lo) == 36, "Reuse assembly record");
+_Static_assert(offsetof(struct reuse_prefix_sample, origin) == REUSE_SHORT_ORIGIN &&
+               offsetof(struct reuse_prefix_sample, counts) == REUSE_SHORT_COUNTS &&
+               offsetof(struct reuse_prefix_sample, ri) == REUSE_SHORT_RI, "Reuse prefix assembly record");
 _Static_assert(SLOT_OFFSET % 64 == LINE, "Assembly clears the three adjacent ring indices");
 
 struct reuse_arm {
@@ -55,6 +66,8 @@ static struct reuse_trace *reuse_trace(unsigned index)
 
 extern void accu_reuse_clean(uint32_t *, volatile struct reuse_sample *);
 extern void accu_reuse_dirty(uint32_t *, volatile struct reuse_sample *);
+extern void accu_reuse_clean_prefix(uint32_t *, volatile struct reuse_sample *, unsigned, unsigned);
+extern void accu_reuse_dirty_prefix(uint32_t *, volatile struct reuse_sample *, unsigned, unsigned);
 
 static void restore_vi(void)
 {
@@ -86,7 +99,7 @@ static void flush_lines(uint32_t *const addr[4])
 }
 
 static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_sample *out,
-                       volatile uint32_t address[4])
+                       volatile uint32_t address[4], unsigned length, unsigned phase)
 {
     uint32_t *const slot = reuse_ram + SLOT_OFFSET / 4;
     uint32_t *const other = slot + CACHE_BYTES / 4;
@@ -107,10 +120,10 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     *out = (struct reuse_sample){0};
     __asm__ volatile("sync" ::: "memory");
 
-    if (dirty)
-        accu_reuse_dirty(a, out);
+    if (length == REUSE_ITERATIONS)
+        (dirty ? accu_reuse_dirty : accu_reuse_clean)(a, out);
     else
-        accu_reuse_clean(a, out);
+        (dirty ? accu_reuse_dirty_prefix : accu_reuse_clean_prefix)(a, out, length, phase);
 
     flush_lines(nodes);
     out->after_flush[0] = read_word(a + 2);
@@ -123,13 +136,14 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     uint32_t backing_a = dirty && !arm.shift ? 1 : initial[0];
     /* The penultimate B stamp is visible here on the N64. The final B
      * stamp becomes visible after the explicit flush. */
-    uint32_t backing_b = dirty && !arm.shift ? 0x8002 : initial[1];
+    uint32_t backing_b = dirty && !arm.shift && length > 1 ? 0x8002 : initial[1];
     failed |= (uint32_t)(out->backing[0] != backing_a || out->backing[1] != backing_b) << 5;
     failed |= (uint32_t)(out->after_flush[0] != (dirty ? 1u : initial[0]) ||
                          out->after_flush[1] != (dirty ? 0x8001u : initial[1])) << 6;
     const uint32_t age = out->start - out->edge_hi;
     failed |= (uint32_t)(!out->count || out->count >= COUNT_LIMIT ||
-                         out->edge_hi - out->edge_lo > 128 || age < 192 || age > 200) << 7;
+                         out->edge_hi - out->edge_lo > 128 || age < 192 ||
+                         age > (length == REUSE_ITERATIONS ? 200u : 256u)) << 7;
     return failed;
 }
 
@@ -150,6 +164,95 @@ static inline __attribute__((always_inline)) bool claim_quiet_bus(struct accu_re
     return true;
 }
 
+enum { REUSE_PREFIX = 1, PREFIX_ROWS = 2 * 2 * 6 * 4 };
+struct reuse_prefix_row {
+    uint32_t order, length, phase, arm, flags, cycles, address[4];
+    struct reuse_prefix_sample sample;
+};
+struct reuse_prefix_packet {
+    uint32_t magic, version, count, id;
+    struct reuse_prefix_row rows[PREFIX_ROWS];
+};
+#define REUSE_PREFIX_PACKET (*(struct reuse_prefix_packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof REUSE_PREFIX_PACKET <= ACCU_probe_packet_BYTES, "Reuse prefix capture");
+
+static void restore_walk(void);
+
+static void capture_prefix(struct accu_result *result)
+{
+    (void)result;
+    const struct reuse_prefix_packet *p = &REUSE_PREFIX_PACKET;
+    accu_probe_capture(p->id, p, offsetof(struct reuse_prefix_packet, rows) + p->count * sizeof p->rows[0]);
+}
+
+static unsigned reuse_prefix_cycles(bool dirty, unsigned arm, unsigned length, unsigned phase)
+{
+    const unsigned residue = phase % 3;
+    const unsigned extra = length - 1;
+    if (!dirty)
+        return 90 - (residue == 1) + extra * (arm ? 93 : 10);
+    /* The first dirty recurrence costs 123 clocks. The following
+       recurrences include three more clocks with the conflicting ring. */
+    return 96 - residue + (arm ? 126 * extra - 3 * (extra != 0) : 11 * extra);
+}
+
+static void reuse_prefix_case(struct accu_result *result, unsigned id, bool dirty, const struct reuse_arm arms[2])
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (!claim_quiet_bus(result))
+        return;
+    accu_probe_save_video();
+    accu_on_cleanup(restore_walk);
+    uint32_t origin;
+    if (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+
+    struct reuse_prefix_packet *const p = &REUSE_PREFIX_PACKET;
+    data_cache_hit_writeback_invalidate(p, sizeof *p);
+    volatile struct reuse_prefix_packet *const out = UncachedAddr(p);
+    out->magic = 0x52555031; /* RUP1 */
+    out->version = 1;
+    out->id = id;
+    out->count = 0;
+    accu_after_cleanup(capture_prefix);
+    uint32_t flags = 0;
+    accu_exact(result, 0, 0);
+    for (unsigned order = 0; order < 2; ++order)
+        for (unsigned i = 0; i < PREFIX_ROWS / 2; ++i) {
+            const unsigned cell = order ? PREFIX_ROWS / 2 - 1 - i : i;
+            const unsigned phase = cell / 2 % 6, arm = cell % 2, length = 1 + cell / 12;
+            volatile struct reuse_prefix_row *const r = &out->rows[out->count++];
+            r->order = order;
+            r->length = length;
+            r->phase = phase;
+            r->arm = arm;
+            r->sample.origin = origin;
+            r->sample.ri = 0;
+            r->flags = sample(arms[arm], dirty, &r->sample.ring, r->address, length, phase);
+            uint32_t cycles = 0;
+            const volatile uint32_t *const stamp = r->sample.counts;
+            const uint32_t half = stamp[1] - stamp[0] - 1;
+            if (!accu_count_phase_cycles(stamp, &cycles) ||
+                (2 * ((stamp[2] - origin) % 3) + half) % 6 != phase ||
+                (r->sample.ri & 0x30000) != 0x30000 ||
+                stamp[5] - r->sample.ring.edge_lo >= 1000)
+                r->flags |= 0x100;
+            r->cycles = r->flags & 0x100 ? 0 : cycles;
+            flags |= r->flags;
+            if (!r->flags) {
+                const unsigned expected = reuse_prefix_cycles(dirty, arm, length, phase);
+                accu_timing_check(result, cycles, expected, expected);
+            }
+        }
+    if (flags)
+        accu_exact(result, flags, 0);
+}
+
 static void reuse_case(struct accu_result *result, unsigned index)
 {
     const bool locality = index >= 6;
@@ -159,6 +262,11 @@ static void reuse_case(struct accu_result *result, unsigned index)
         {locality ? LOCAL : geometry, locality ? 0 : LINE},
         {locality ? FAR : geometry, 0},
     };
+
+    if (accu_test_argument() == REUSE_PREFIX) {
+        reuse_prefix_case(result, REUSE_FIRST + index, dirty, arms);
+        return;
+    }
 
     struct reuse_trace *const buffer = reuse_trace(index);
     volatile struct reuse_trace *const trace = UncachedAddr(buffer);
@@ -178,7 +286,7 @@ static void reuse_case(struct accu_result *result, unsigned index)
         for (unsigned i = 0; i < 2; ++i) {
             unsigned arm = i ^ (n & 1);
             failed |= sample(arms[arm], dirty, &trace->samples[n][arm],
-                             trace->address[arm]) << (arm * 8);
+                             trace->address[arm], REUSE_ITERATIONS, 0) << (arm * 8);
         }
         trace->count = n + 1;
         paired[n] = (int32_t)trace->samples[n][1].count - (int32_t)trace->samples[n][0].count;
@@ -413,8 +521,11 @@ static const struct accu_catalog_setting setting_1018 = {"CPU traversal", "CPU_T
 
 extern const struct accu_trace_action accu_refresh_cadence_action;
 
+static const struct accu_parameter_range prefix_ranges[] = {{REUSE_PREFIX, REUSE_PREFIX, 1, "Quiet ring prefixes"}};
+static const struct accu_parameters prefix_parameters = {.ranges = prefix_ranges, .range_count = 1};
+
 const struct accu_test_meta accu_meta_1010 = {
-    .trace = &accu_refresh_cadence_action
+    .trace = &accu_refresh_cadence_action, .parameters = &prefix_parameters
 };
 
 const struct accu_test_meta accu_meta_1011 = {
@@ -426,7 +537,7 @@ const struct accu_test_meta accu_meta_1012 = {
 };
 
 const struct accu_test_meta accu_meta_1013 = {
-    .trace = &accu_refresh_cadence_action
+    .trace = &accu_refresh_cadence_action, .parameters = &prefix_parameters
 };
 
 const struct accu_test_meta accu_meta_1014 = {
