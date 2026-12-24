@@ -4,6 +4,8 @@
 #include "si_idle_read_layout.h"
 
 #define SIR_CODE_BYTES 0x400
+#define SIR_PERIOD_COUNT 48
+#define SIR_MIN_READ_COUNT 979
 #define SIR_LOOP_OVERHEAD 8
 #define SIR_QUIET_COUNT 8192
 

@@ -2583,14 +2583,23 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     }
 }
 
-static COLD_SCOPE void cold_startup_batch(const uint16_t *order)
+COLD_SCOPE bool accu_scope_read_selection(struct accu_scope_selection *selection)
 {
     const uint32_t record = 0x10001000 + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES;
-    if (io_read(record) == ACCU_SCOPE_CONFIG_MAGIC) {
-        const uint32_t id = io_read(record + 8);
-        if (id)
-            cold_scope(id, io_read(record + 12), io_read(record + 4));
-    }
+    if (io_read(record) != ACCU_SCOPE_CONFIG_MAGIC)
+        return false;
+    const uint32_t id = io_read(record + 8);
+    if (!id)
+        return false;
+    *selection = (struct accu_scope_selection){id, io_read(record + 12), io_read(record + 4)};
+    return true;
+}
+
+static COLD_SCOPE void cold_startup_batch(const uint16_t *order)
+{
+    struct accu_scope_selection selection;
+    if (accu_scope_read_selection(&selection))
+        cold_scope(selection.id, selection.parameter, selection.version);
     run_all(order);
 }
 

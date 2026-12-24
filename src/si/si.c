@@ -12,6 +12,7 @@
 #include "probe_devices.h"
 #include "refresh.h"
 #include "scratch_code.h"
+#include "si_boot_phase.h"
 
 #include <rdk.h>
 #include <inttypes.h>
@@ -1955,6 +1956,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SIC_SCOPE, SIC_SCOPE, 1, "Idle SI and PIF word timing in CPU clocks"},
     {SIR_PAUSED_SCOPE, SIR_PAUSED_SCOPE, 1, "Direct PIF recovery with refresh paused"},
     {SIR_ENABLED_SCOPE, SIR_ENABLED_SCOPE, 1, "Direct PIF recovery with refresh enabled"},
+    {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold boot direct PIF read phase"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -1975,7 +1977,8 @@ const struct accu_test_meta accu_meta_558 = {
 };
 
 const struct accu_test_meta accu_meta_559 = {
-    .parameters = &parameters_559
+    .parameters = &parameters_559,
+    .service = &service_559,
 };
 
 #include "si_bank_aperture.inc"
@@ -2241,6 +2244,10 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
+    if (accu_test_argument() == SI_BOOT_PHASE_SCOPE) {
+        accu_si_boot_phase_result(result);
+        return;
+    }
     if (accu_test_argument()) {
         si_posted_scope_profiles(result);
         return;

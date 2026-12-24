@@ -10,4 +10,15 @@
 #define ACCU_SCOPE_MAILBOX_MAGIC 0x41534d42 /* ASMB */
 #define ACCU_SCOPE_MAILBOX_VERSION 1
 
+#ifndef __ASSEMBLER__
+#include <stdbool.h>
+#include <stdint.h>
+
+struct accu_scope_selection {
+    uint32_t id, parameter, version;
+};
+
+bool accu_scope_read_selection(struct accu_scope_selection *);
+#endif
+
 #endif

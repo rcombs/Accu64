@@ -95,7 +95,7 @@ BOOT_RESULT(mode_access, ACCU_BOOT_MODE_ACCESS)
 #undef BOOT_RESULT
 
 const struct accu_test_service service_1350 = {
-    .order = 2, .early = accu_boot_probe_capture
+    .order = 3, .early = accu_boot_probe_capture
 };
 
 const struct accu_test_service service_1351 = {
