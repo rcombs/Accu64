@@ -2708,6 +2708,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbs2.z64 2840 5
 python3 -B tools/check_rsp_beam_scanout.py mailbox.bin --check
 ```
 
+#### First VI fetch with live SP DMA
+
+BBF1 (#2840 parameters `f` and `10`) replaces the elapsed loop
+limit in BBS2 with independent cuts after 1–24 reads. It keeps the
+same-bank ring at `0x626e40`, the clipped SP read from `0x64f000`,
+and the fixed `0x801ea27c` load. Each cut starts a fresh field visit.
+The test varies one or two NOP spacers, live or parked DMA, and
+visible or H-closed scanout in the same line. The SP core stays halted
+in both arms. The second parameter starts in reverse order.
+
+The worker warms its installed instructions and live record before the
+140→142 crossing and launches the same DMA descriptor as BBS2.
+It checks the measured opening in phases 0 and 3 against the guarded
+DPC Count origin. The last CPU stamp precedes the close triplet and
+post-cut cursor reads. The two reads of DRAM_ADDR surround MEM_ADDR
+at both ends. The raw packet retains the actual sampling brackets,
+RI state, elapsed CPU clocks and drain checks. Row-skip bytes do not
+count toward published payload progress.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164),
+[RSP Programmer's Guide, DMA registers and transfer length](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=97)
+
+The ROM requires matching opening and offer apertures and overlapping
+initial SP row positions. The parked H-closed controls take 50 CPU
+clocks through the first load and 45 per additional load, with one
+extra clock on the first loop-back at spacing two. At prefix two,
+visible fetch adds at least 18 clocks with DMA parked. Enabling DMA
+reduces that visible-minus-closed contrast by at least 24 clocks.
+For each spacing the live visible cut at 17 must finish its CPU work
+late enough for its whole cursor sample to follow the live H-closed
+sample at 14. Its upper bound on new payload bytes must still trail
+the closed lower bound by at least 128 bytes. The decoder retains
+the individual comparisons and any earlier time-ordered cursor lag.
+A comparison at the same prefix can end at different times when
+fetch contention changes CPU read latency.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch.z64 2840 f
+python3 -B tools/check_rsp_beam_first_fetch.py mailbox.bin --check --json
+```
+
 #### Parked-SP CPU prefixes across the first visible fetches
 
 BBR1 (#2840 parameters 7 and 8) keeps the BBS2 halfline-142 aperture,
