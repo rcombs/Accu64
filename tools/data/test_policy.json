@@ -1700,6 +1700,7 @@
     {"id": 2848, "name": "cpu.resident-load-transfer (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2849, "name": "cpu.cache.store-delay-slot-follower", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2850, "name": "cpu.icache-sequential-stall-position (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2851, "name": "cpu.posted-word-after-bank-refresh (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

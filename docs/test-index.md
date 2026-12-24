@@ -1850,6 +1850,7 @@ ID | Test | Run | Registration
 2848 | cpu.resident-load-transfer (CPU clocks) | [`resident_load_transfer`](../src/memory/resident_load_transfer.c#L203) | [`resident_load_transfer.c`](../src/memory/resident_load_transfer.c#L277)
 2849 | cpu.cache.store-delay-slot-follower | [`store_slot_issue`](../src/cpu/store_slot_issue.c#L150) | [`store_slot_issue.c`](../src/cpu/store_slot_issue.c#L203)
 2850 | cpu.icache-sequential-stall-position (CPU clocks) | [`sequential_issue_stall`](../src/icache/sequential_issue_stall.c#L158) | [`sequential_issue_stall.c`](../src/icache/sequential_issue_stall.c#L233)
+2851 | cpu.posted-word-after-bank-refresh (CPU clocks) | [`posted_bank_closure`](../src/icache/posted_bank_closure.c#L287) | [`posted_bank_closure.c`](../src/icache/posted_bank_closure.c#L357)
 
 ## 3900–3999
 
