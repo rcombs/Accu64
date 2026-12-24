@@ -2388,6 +2388,39 @@ python3 -B tools/check_cop1_pack_scope.py mailbox.bin --check > decoded.json
 
 [Console qualification](qualification/cpu.md#cpd1-dirty-victims-in-packing-prefixes)
 
+#### First miss after output allocation
+
+**#796/7 and #796/8** run CPN1 in reciprocal order. They use the CPS1
+clean and output-only dirty arms at the 192-Count gate for both schedules
+and all six phases. Both arms use the same prewarmed image and instruction
+addresses at each cut. The row-one branch selects how many independent
+integer instructions execute before the fixed first LWC1 in row two.
+The first cut puts the closing Count read at that load's PC. The next cut
+follows the LWC1 with a dependent MFC1 and integer move before reading
+Count, and verifies the transferred word. The two-row cut continues through
+the packing loop and SYNC. The original unpadded two-row loop is a control.
+All cuts check the BANK opening bracket, tags, output and sentinels.
+
+Original hardware gives the same signed output-dirty minus clean times
+in both schedules and all phases.
+
+| Extra integer slots | Before LWC1 | Through LWC1 and transfer | Two rows |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | +9 | +9 |
+| 3 | 0 | +6 | +6 |
+| 6, 9, 12, 18, 27 | 0 | +3 | +3 |
+
+Times are CPU clocks. The first nonzero contrast appears in the
+load-and-transfer interval. Six clocks are hidden by six independent
+slots. Three clocks remain through the longest tested gap and through
+the two-row cut. The cuts resolve the load-and-transfer interval as a
+whole, with individual RDRAM commands inside that interval unmeasured.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cpn1.z64 796 7
+python3 -B tools/check_cop1_next_miss.py mailbox.bin --check
+```
+
 ### Single-edge packing holdouts
 
 ID 797 retains the 64 four-value rows and mixed COP1/stores of
