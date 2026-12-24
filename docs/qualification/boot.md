@@ -387,6 +387,48 @@ manifest, signed intervals and startup transcripts are in
 [Count test in the suite](../boot.md#cp0-count-writes-and-deadlines)
 
 
+## SBP1 first direct PIF return phase
+
+[#559 parameter 0x28](../boot.md#first-direct-pif-read-after-the-ipl3-count-reset)
+captures the first direct PIF final-word read after cartridge startup
+and before Accu64's normal SI boot probes. RDK IPL3 Stage 1 writes
+zero to Count. The raw packet retains that reset ledger, the earlier
+ELF Count, and the Count and half phase at the timed issue and close.
+This measurement uses the post-reset timebase on the Accu64 boot path.
+
+Five calibration boots and two independent scored cold boots on the
+NTSC Expansion Pak console completed 13 reads each. All reads within
+one boot close on a single 48-Count cadence. Across cold boots, the
+absolute closing phase varies. The first dependent close supplies
+the per-boot phase reference, and each read grades against the
+earliest edge at or above the 1,958-CPU-clock floor. Of 91 reads, 86 close at the earliest edge and five close one period later.
+The packet retains the exact Count half for each tap and records the
+raw SI_STATUS, MI and inherited video and refresh state.
+
+| Boot | Count before reset | ELF Count | First issue Count + half | First close Count + half | Close Count mod 48 + half | First interval (CPU clocks) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| scout-a | 7824573 | 17521246 | 30694794 + 1/2 | 30695810 + 1/2 | 2 + 1/2 | 2032 |
+| scout-b | 7826060 | 17543558 | 30717140 + 0/2 | 30718157 + 1/2 | 29 + 1/2 | 2035 |
+| scout-c | 7827491 | 17520430 | 30694023 + 1/2 | 30695046 + 0/2 | 6 + 0/2 | 2045 |
+| scout-d | 7824651 | 17507501 | 30681083 + 0/2 | 30682081 + 1/2 | 1 + 1/2 | 1997 |
+| scout-e | 7827485 | 17499850 | 30672947 + 0/2 | 30673927 + 0/2 | 7 + 0/2 | 1960 |
+| cold-a | 7827482 | 17519159 | 30692712 + 1/2 | 30693706 + 0/2 | 10 + 0/2 | 1987 |
+| cold-b | 7827509 | 17511914 | 30685449 + 1/2 | 30686457 + 0/2 | 9 + 0/2 | 2015 |
+
+The four neutral ports stayed connected. Both #559 SIR1 holdouts
+passed all 384 visits each on cold and warm runs. The unselected
+ROM passed #559 Default in 57.059 ms over warm USB. Warm parameter
+`0x28` returned the expected boot-fixture skip, and #1355 passed
+with its saved IPL3 Count ledger. Host validation ran 375
+tests with 38 optional skips.
+
+The SBP1 ROM SHA-256 is
+`b02a74a8bd8a3e4f154573476e7563b3556112767131d6d9c0cc2d6d16a19282`.
+The addressed request SHA-256 is
+`9927c3bc2cb77cc843bd1da2c260ebaeff83021503c8a224f6921b9b9bd06c5e`.
+The ROMs, raw packets, and per-boot absolute and relative timing are in
+`Accu64Validation/runs/direct-pif-boot-count-phase-6de8bfa3/`.
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
