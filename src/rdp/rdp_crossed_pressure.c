@@ -151,13 +151,20 @@ static bool wait_refresh_group(void)
     return false;
 }
 
-static bool rephase_scanout(void)
+static bool rephase_scanout(bool paired)
 {
-    /* Re-enabling VI starts the counter from line zero and rephases the
-       next BANK edge. Match both the refresh row group and BANK polarity
-       across all arms while RDP and scanout are idle. */
-    vi[0] = 0;
+    /* Clear the previous field's fetch state before each dirty-pair arm. */
+    if (paired) {
+        if (!accu_probe_quiet_video())
+            return false;
+        vi[9] = H_OPEN;
+        vi[10] = V_WINDOW;
+    } else {
+        vi[0] = 0;
+    }
     fence();
+
+    /* Match the refresh row group and BANK polarity before restarting VI. */
     if (!wait_refresh_group())
         return false;
     uint32_t previous = *ri, edge;
@@ -434,7 +441,7 @@ static void run_row(struct row *r, bool full, bool paired)
     SET(DF_DIRTY, r->mode == DIRTY);
     SET(DF_RESERVED, SLOTS);
 
-    if (!rephase_scanout()) {
+    if (!rephase_scanout(paired)) {
         r->flags = BAD_SETUP;
         return;
     }

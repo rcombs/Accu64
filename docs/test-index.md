@@ -1245,7 +1245,7 @@ ID | Test | Run | Registration
 1594 | cpu.horizontal-return-to-hit-reciprocal (CPU clocks) | [`rht_full`](../src/dcache/horizontal_return_to_hit.inc#L490) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L438)
 1595 | ri.bank-status-read-only | [`bank_status`](../src/rdram/ri_bank_status.c#L236) | [`ri_bank_status.c`](../src/rdram/ri_bank_status.c#L364)
 1596 | rsp.short-packet-cpu-crossover | [`run`](../src/sp/sp_short_packet.c#L481) | [`sp_short_packet.c`](../src/sp/sp_short_packet.c#L592)
-1597 | rdp.crossed-row-cpu-pressure | [`fixture`](../src/rdp/rdp_crossed_pressure.c#L746) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L664) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L759)
+1597 | rdp.crossed-row-cpu-pressure | [`fixture`](../src/rdp/rdp_crossed_pressure.c#L753) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L671) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L766)
 1598 | rdp.span-destination-read-ahead (Count) | [`fixture`](../src/rdp/rdp_span_read_ahead.c#L389) | [`rdp_span_read_ahead.c`](../src/rdp/rdp_span_read_ahead.c#L472)
 1599 | pi.staging-boundary (Count) | [`fixture`](../src/pi/pi_staging.c#L473) | [`pi_staging.c`](../src/pi/pi_staging.c#L554)
 
@@ -1606,7 +1606,7 @@ ID | Test | Run | Registration
 2440 | cpu.refill-first-word-use (CPU clocks) | [`rfw_test`](../src/memory/refill_first_word_use.inc#L226) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L444)
 2441 | cpu.cross-region-dirty-successor (CPU clocks) | [`cross_dirty_first_word`](../src/dcache/cross_dirty_first_word.inc#L76) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L483)
 2442 | pi.register-pair-phase (CPU clocks) | [`pi_register_pairs`](../src/pi/pi_register_pairs.inc#L179) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L419)
-2443 | rdp.dirty-pair-raster-service | [`pair_fixture`](../src/rdp/rdp_crossed_pressure.c#L747) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L664) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L761)
+2443 | rdp.dirty-pair-raster-service | [`pair_fixture`](../src/rdp/rdp_crossed_pressure.c#L754) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L671) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L768)
 2444 | cpu.resident-lw-register-jump (CPU clocks) | [`resident_lw_jump`](../src/memory/resident_lw_jump.c#L157) | [`resident_lw_jump.c`](../src/memory/resident_lw_jump.c#L204)
 2445 | cpu.interleaved-pointer-dirty-walk (CPU clocks) | [`interleaved_dirty_walk`](../src/dcache/interleaved_dirty_walk.inc#L371) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L485)
 2446 | cpu.first-dirty-pair-history (CPU clocks) | [`first_dirty_pair_history`](../src/dcache/first_dirty_pair_history.inc#L228) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L487)
