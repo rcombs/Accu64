@@ -91,8 +91,7 @@ static void pbd_payload(const struct pbd_header *h, struct pbd_row *r)
         r->flags |= BAD_DATA;
 }
 
-static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age,
-                                 uint32_t beam[3])
+static bool pbd_prepare(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age)
 {
     uint32_t *const buffer = (void *)(uintptr_t)(PBD_DEST - PBD_GUARD);
     for (unsigned i = 0; i < (PBD_MAX + 2 * PBD_GUARD) / 4; ++i)
@@ -113,23 +112,21 @@ static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32
         h->flags |= r->flags = BAD_SETUP;
         return false;
     }
-    struct pbd_clock *const c = &r->time;
     const uint32_t tap_address = r->probe == PBD_CART_SAMPLE ? 0xa4600004u :
                                  r->probe == PBD_DRAM_SAMPLE ? 0xa4600000u : 0;
     PBD_LIVE = (struct pbd_clock){.length = r->bytes - 1, .prime = h->primes[r->prime] | 0xa0000000u,
                                  .tap_age = age, .tap_address = tap_address};
-    ((void (*)(struct pbd_clock *, void *))CODE)(&PBD_LIVE, CODE);
+    return true;
+}
 
-    if (beam) {
-        const uint32_t lo = TICKS_READ(), line = vi[4], hi = TICKS_READ();
-        beam[0] = lo;
-        beam[1] = line;
-        beam[2] = hi;
-    }
+static bool pbd_finish(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age,
+                       uint32_t origin, bool paused)
+{
+    struct pbd_clock *const c = &r->time;
     *c = PBD_LIVE;
     const uint32_t half = c->phase[1] - c->phase[0] - 1;
     if (half > 1 || c->phase[2] - c->phase[0] != 4 ||
-        (2 * (c->phase[2] % 3) + half) % 6 ||
+        (2 * ((c->phase[2] - origin) % 3) + half) % 6 ||
         c->issue_hi - c->phase[2] > 32 || c->prime_hi - c->prime_lo > 128 ||
         c->phase[2] - c->prime_hi > 64)
         r->flags |= BAD_PHASE;
@@ -169,11 +166,27 @@ static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32
         (r->software.mi & MI_PI) || (r->end_status & 15) || (r->end_mi & MI_PI) || (r->end_cause & IP2) ||
         r->end_dram != r->irq_dram || r->end_cart != r->irq_cart)
         r->flags |= BAD_ACK;
-    if (!(c->ri_before & 0x20000) || ((c->ri_before ^ r->ri_after) & ~0x10000u))
+    const uint32_t expected_ri = c->ri_before | RI_ENABLE;
+    if (!!(c->ri_before & RI_ENABLE) == paused || ((expected_ri ^ r->ri_after) & ~RI_BANK))
         r->flags |= BAD_SETUP;
     pbd_payload(h, r);
     h->flags |= r->flags;
     return !(r->flags & (BAD_SETUP | BAD_ACK));
+}
+
+static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age,
+                                 uint32_t beam[3])
+{
+    if (!pbd_prepare(h, r, source, age))
+        return false;
+    ((void (*)(struct pbd_clock *, void *))CODE)(&PBD_LIVE, CODE);
+    if (beam) {
+        const uint32_t lo = TICKS_READ(), line = vi[4], hi = TICKS_READ();
+        beam[0] = lo;
+        beam[1] = line;
+        beam[2] = hi;
+    }
+    return pbd_finish(h, r, source, age, 0, false);
 }
 
 static bool pbd_transfer(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age)

@@ -160,7 +160,7 @@ static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
         c->raw.hi - c->tap_lo > 128)
         r->flags |= BAD_ISSUE;
     if (r->observer == PBP_CAUSE_ONLY ? !(c->cause & IP2) :
-        !(r->clock.last_value & DMA_BUSY) || (c->cause & (DMA_BUSY | PI_ERROR)))
+        !(r->clock.last_value & PI_DMA_BUSY) || (c->cause & (PI_DMA_BUSY | PI_ERROR)))
         r->flags |= BAD_IRQ;
     return pbp_finish(r, expected_hash);
 }

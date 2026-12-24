@@ -232,10 +232,16 @@ static void pcs_score(struct pcs_packet *p, struct accu_result *result)
         accu_exact(result, p->header.flags, 0);
 }
 
+#include "pi_page_reopen.inc"
+
 static void pcs_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (accu_test_argument() == PPR_SCOPE) {
+        ppr_test(result);
         return;
     }
     const uint32_t started = TICKS_READ();
@@ -272,6 +278,7 @@ finish:
 
 static const struct accu_parameter_range pcs_ranges[] = {
     {PCS_FULL, PCS_FULL, 1, "Repeated refresh openings and first cartridge page cursor"},
+    {PPR_SCOPE, PPR_SCOPE, 1, "Repeated cartridge page opens with RDRAM refresh paused"},
 };
 static const struct accu_parameters pcs_parameters = {
     .ranges = pcs_ranges, .range_count = LEN(pcs_ranges),

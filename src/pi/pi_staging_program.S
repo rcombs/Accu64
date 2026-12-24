@@ -113,6 +113,7 @@ accu_pi_stage_end:
     .globl pbd_launch_phase
     .globl pbp_after_offer
     .globl pbd_save
+    .globl ppr_prime_resume
 pbd_runner:
     /* a0 = fixed scratch, a1 = cached image base. Every memory operand
        after the page prime and before the exit is either the WR_LEN
@@ -147,6 +148,7 @@ pcs_before_prime:
     lui     $t0,0xa470
     lw      $s7,16($t0)
 .Lpcs_prime:
+ppr_prime_resume:
     mfc0    $fp,$9
     lw      $s6,0($t1)
     xor     $s6,$s6,$zero
@@ -608,3 +610,43 @@ prw_read_status:
 #include "pi_refresh_drain_program.inc"
 
 #include "pi_single_drain_program.inc"
+
+    .section .rodata.accu64.after_scopes.final.195.pi_page_reopen,"a",@progbits
+    .balign 32
+    .globl ppr_gate, ppr_gate_end, ppr_prepare, ppr_return_prime
+    .globl ppr_poll_start, ppr_choose_delay, ppr_return_poll, ppr_end
+ppr_gate:
+    move    $a3,$zero
+    accu_count_phase_jump $v0
+ppr_gate_end:
+
+    .balign 32
+ppr_prepare:
+    lw      $v0,PPR_ORIGIN($s0)
+    lw      $t2,PPR_TARGET($s0)
+    lui     $t0,0xa470
+1:  mfc0    $t3,$9
+    subu    $t3,$t3,$t2
+    bltz    $t3,1b
+     nop
+ppr_return_prime:
+    b       ppr_return_prime
+     lw     $s7,16($t0)
+
+ppr_poll_start:
+    move    $a3,$s3
+    lui     $t0,1
+    addu    $a2,$s4,$t0
+    move    $t5,$zero
+    move    $t6,$zero
+ppr_choose_delay:
+    b       ppr_return_poll
+     move   $t7,$zero
+    .rept 6
+    nop
+    .endr
+ppr_return_poll:
+    b       ppr_return_poll
+     nop
+    .org ppr_prepare + PPR_CODE_BYTES - PBD_CODE_BYTES
+ppr_end:

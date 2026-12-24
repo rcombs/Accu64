@@ -5,6 +5,7 @@
 #include "probe_devices.h"
 #include "report.h"
 #include "rdram_fixtures.h"
+#include "rdp/rdp_test.h"
 #include "rdp/rdp_vi.h"
 #include "scratch_code.h"
 
@@ -19,7 +20,7 @@ enum {
     RI_BANK = 1u << 16, RI_ENABLE = 1u << 17, REFRESH_LEAD = 1024,
     EDGE_TIMEOUT = 16000, EDGE_BRACKET = 96, LAST_BYTES = 136,
     MI_PI = 0x10, IP2 = 0x400,
-    DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8,
+    PI_DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8,
     BAD_SETUP = 1, BAD_ISSUE = 2, BAD_IRQ = 4, BAD_DATA = 8, BAD_ACK = 16, BAD_PHASE = 32,
 };
 enum { REG_DRAM, REG_CART, REG_RD_LEN, REG_WR_LEN, REG_STATUS, DOM1_LAT, DOM1_PWD, DOM1_PGS, DOM1_RLS };
@@ -125,7 +126,7 @@ static uint32_t cause_read(void)
 static bool idle(void)
 {
     const uint32_t begin = TICKS_READ();
-    while (pi[REG_STATUS] & (DMA_BUSY | IO_BUSY)) {
+    while (pi[REG_STATUS] & (PI_DMA_BUSY | IO_BUSY)) {
         if (TICKS_READ() - begin >= TICKS_FROM_MS(25))
             return false;
     }
@@ -326,7 +327,7 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
     r->dram_irq = pi[REG_DRAM];
     r->cart_irq = pi[REG_CART];
     if (c->phase[2] - gate > 24 || c->phase[1] - c->phase[0] > 1 || c->phase[2] - c->phase[1] > 1 ||
-        c->issue_hi - c->phase[2] > 32 || (c->busy & 15) != DMA_BUSY) {
+        c->issue_hi - c->phase[2] > 32 || (c->busy & 15) != PI_DMA_BUSY) {
         r->failed |= BAD_ISSUE;
     }
 
@@ -357,7 +358,7 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
         (r->software.mi & MI_PI) || (r->status_after & 15) || (r->mi_after & MI_PI) ||
         (r->cause_after & IP2) || r->dram_after != r->dram_irq || r->cart_after != r->cart_irq)
         r->failed |= BAD_ACK;
-    if (!(r->status_after & (DMA_BUSY | IO_BUSY)))
+    if (!(r->status_after & (PI_DMA_BUSY | IO_BUSY)))
         check_payload(r, source_index);
 }
 

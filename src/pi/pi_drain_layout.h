@@ -34,5 +34,8 @@
 #define PBR_CODE_BYTES     0x500
 #define PBR_PREV_CAUSE     100
 #define PEP_CODE_BYTES     0x540
+#define PPR_CODE_BYTES     0x400
+#define PPR_ORIGIN         72
+#define PPR_TARGET         76
 
 #endif

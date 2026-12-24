@@ -121,7 +121,7 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
         c->tap_lo - c->phase[2] < row->pad / 2 || c->tap_lo - c->phase[2] > row->pad / 2 + 48 ||
         c->tap_hi - c->tap_lo > 256 || c->tap_hi - c->tap_lo < 1)
         r->flags |= BAD_PHASE;
-    const uint32_t values[] = {0, row->active ? DMA_BUSY : 0, domain[0], c->tapped, p->mi_version};
+    const uint32_t values[] = {0, row->active ? PI_DMA_BUSY : 0, domain[0], c->tapped, p->mi_version};
     if (r->observer == PDS_RAM) {
         if (!pds_word(c->tapped, p->ref_first))
             r->flags |= BAD_DATA;
@@ -129,7 +129,7 @@ static unsigned pds_transfer(struct pds_packet *p, struct pds_row *row, unsigned
         if (!row->active && (c->tapped & IP2))
             r->flags |= BAD_DATA;
     } else if (r->observer == PDS_STATUS && row->active && r->bytes < PDS_BYTES) {
-        if (c->tapped & ~(DMA_BUSY | PI_IRQ))
+        if (c->tapped & ~(PI_DMA_BUSY | PI_IRQ))
             r->flags |= BAD_DATA;
     } else if (c->tapped != values[r->observer] || (r->observer == PDS_VI && c->tapped > 0x3ff)) {
         r->flags |= BAD_DATA;
