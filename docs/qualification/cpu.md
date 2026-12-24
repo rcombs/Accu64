@@ -4569,6 +4569,197 @@ The addressed handoff SHA-256 is
 The ROMs, raw packets and bracket-matched comparisons are indexed under
 `Accu64Validation/runs/icl-far-single-miss-df4bcf60/`.
 
+### Exact controls and checkpoints at pair eight
+
+The original-console captures resolve each settled control by the
+CPU/RCP opening residue. Both Count halves produce the same CPU-clock
+span within each residue.
+
+| Path | Residue 0 | Residue 1 | Residue 2 |
+| --- | ---: | ---: | ---: |
+| Near colliding seven-pair prefix | 781 | 780 | 782 |
+| Near colliding late sixteen-pair train | 1780 | 1779 | 1781 |
+| Far isolated A | 65 | 64 | 65 |
+| Far isolated B late | 64 | 65 | 65 |
+
+The near scores agree with a settled cadence of 111 clocks per pair,
+three clocks of fixed runway, and a first-refill correction of 1, 0
+or 2 clocks by residue. This accounts for all 999 additional clocks
+between the seven-pair and sixteen-pair controls.
+
+Parameter 7 keeps the original helper and loop PCs. It replaces the
+two JALR delay-slot NOPs with independent Count reads and publishes
+the last pair's A and B stamps after the close. The same-phase NOP
+controls agree exactly for the settled seven- and sixteen-pair paths.
+At pair eight, the A stamp follows the settled prediction and the
+B-to-close tail remains three Count. The unresolved cost lies between
+the two stamps.
+
+In the final passing-V cohort at opening phase 4, visit 1, the two
+boots overlap from −435 to −406 Count relative to the line transition
+with the same RI BANK endpoints. The A stamp brackets clocks 830–831
+in both. The B stamp moves from 884–885 to 1022–1023 and the exact
+close moves from 891 to 1029. The absolute increase is 138 CPU clocks
+by B. Across the two final boots the observed pair-eight excess is
+0–84 clocks with V empty and 0–138 with V passing. At pair nine most
+of the excess is already present at A. The crossing NOP controls
+share the broad opening brackets and sometimes land on different
+latency paths. The ROM scores the qualified A checkpoint and the
+B-to-close tail and retains the crossing separation as an observation.
+
+Parameter 8 brackets the preceding VI compare in six Count ticks
+using CP0 Cause. For a passing-V visit at line 124 with the 2918
+Count programmed gate, the early B-only path still returns in either
+65 or 68 CPU clocks. The paired visits share phase 1, the same
+2925–2931 Count aperture after the VI compare and RI BANK endpoints
+1 and 0. The narrower VI witness and endpoint BANK values leave the
+choice of latency unresolved. The same fixture retains the exact
+settled B check.
+
+Both final direct SummerCart64 NTSC boots pass the 384-visit
+parameter 7 and the 224-visit parameter 8. Original parameters
+0–6 pass across the two boots. Default takes 166.074 and
+158.587 ms from USB RUN to test end. The complete new scopes take
+about 6.53 and 3.90 seconds and remain parameter-selected. The exact
+ROM, boot receipts, and both first-scout packets are indexed under
+`Accu64Validation/runs/35e56c81480047c99110e11cfac025dff785c8e87a0292006f77f6d6ec2bacae/`.
+
+### The far B split tracks dirty row replacement
+
+The read-only RI control, enable-preserving RI write and bounded pause
+all return both B latencies in parameter 9. In the first scout the
+pause opens 244–249 Count before the launch and lasts 279–312 Count
+including the observation path. Every gated visit reads ENABLE clear
+before and after the measured pair and set after restoration. A
+refresh request during the B fetch is unnecessary for the extra
+three clocks.
+
+| Last prepared row in B's bank | Residue 0 | Residue 1 | Residue 2 |
+| --- | ---: | ---: | ---: |
+| B's own page | 57 | 57 | 58 |
+| Clean neighboring page | 64 | 65 | 65 |
+| Dirty neighboring page | 67 | 68 | 68 |
+
+These are CPU clocks for the complete timed pair with A resident and
+B cold. The neighboring page adds seven or eight clocks over the
+open B page. With refresh paused, a subsequent read from the other
+bank or device interval in parameter 11 preserves the first primer's
+timing law. That second read therefore leaves the observed B page
+state intact under the tested spacing.
+
+In parameter 12 at line 124, passing V, opening phase 1 and the
+2912-Count gate, the clean and dirty visits share the compare
+aperture 2918–2924 Count and all four local RI snapshots. Both
+visits pause automatic refresh. A read leaves BANK_STATUS at
+`0x00ff` and B returns in 65 clocks. A same-value store to the
+same word at `0x220e00` changes the snapshot to `0x04ff` and B
+returns in 68. Across two independent boots, the dirty-bank bit
+predicts all 224 unprimed visits. The 38 clear-bit visits take the
+clean-row time for their residue and the 186 set-bit visits add
+exactly three clocks. RI_REFRESH.BANK records refresh parity and
+can agree while BANK_STATUS records a different dirty state.
+The dirty-turn result agrees with the independent #2851
+[posted-word row control](../cpu.md#posted-words-after-rdram-bank-refresh).
+The experiment identifies the state that predicts the penalty and
+leaves which earlier write dirtied the page in any given inherited
+visit unresolved.
+
+The exact ROM, initial refresh scout, intervening page-placement
+controls and final paired console receipts are indexed in
+`Accu64Validation/runs/3f1eb3a35e5204d9af5213c5ad396614c4cc7f1706ee2f697afe29f3d53dd21a/`.
+
+### Trace buffer placement creates the dirty row
+
+The same two-boots comparison starts each scope with both target
+banks clear in BANK_STATUS. Parameter 13 uses the original cached
+packet at `0x260000`, in the 1 MiB bank containing far B
+at `0x220600`. Parameter 14 changes the packet address to
+`0x1b0000`, in the bank containing A at `0x1a0400`. Its
+I-cache and D-cache indices are the same as the original packet's.
+Helper addresses, runner PCs, sample order, VI setup and refresh
+configuration agree.
+
+In the original placement, bank 2 changes from clean just after
+helper warming to dirty by launch in 128 of 672 visits. This
+interval includes recording the initial tag words to the packet.
+The undelayed B-only edge cuts give 82 clean turns at 64–65
+clocks and 62 dirty turns at 67–68. With the packet relocated,
+bank 2 stays clear at every recorded cut across 672 visits.
+All 144 corresponding B-only cuts take the same-page time of
+57–58 clocks. The effect moves to A's bank. The original packet
+gives 72 clean A-only edge returns. With the relocated packet,
+48 A-only returns stay at the clean time and the 24 with bank
+1's dirty bit set take exactly three additional clocks.
+
+The dirty state follows the fixture's cached trace writes and
+writebacks to the packet's physical bank. A single dirty observation
+can include an earlier dirty line that a later trace store evicts.
+The stage brackets establish in-test dirtying without identifying
+the exact packet store whose bytes reach RDRAM.
+
+Both packet placements pass on two independent original-console
+boots. The first boot sandwiches the relocated run between
+original placements. The second starts relocated and sandwiches
+the original placement. The exact ROM, raw bank words and matched
+controls are retained in
+`Accu64Validation/runs/e3409c086575eb6653123ce8679097dc93c80399c5c33df250763d830b157325/`.
+
+### Deferred trace and same-page refill controls
+
+Arguments 5, 6 and 8 keep the trace in its original location in
+B's bank. They save the starting tags in registers and write them
+only after the closing Count and beam observations. The last two
+setup reads are uncached accesses to A's and B's own pages. The
+assembly warms the runner and saves its registers before the reads.
+The measured instructions and helper PCs stay fixed.
+
+The initial scout still used the earlier other-page timing grades.
+It completed the new isolation visits with zero fixture flags and
+exposed the change from an other-page turn to a same-page refill.
+These are complete pair spans in CPU clocks.
+
+| Prepared path | Opening residue 0 | Opening residue 1 | Opening residue 2 |
+| --- | ---: | ---: | ---: |
+| Both resident | 14 | 14 | 14 |
+| Only A misses | 58 | 57 | 57 |
+| Only B misses | 57 | 57 | 58 |
+| Both miss | 102 | 101 | 100 |
+
+The two-miss prediction adds A's 43 or 44 extra CPU clocks to the
+B-only span at B's resulting phase. The delayed B controls add
+22 Count to the gate to approximate that serialized A stall.
+Across two independent direct NTSC boots, all 504 undelayed
+single-refill visits and all 192 late visits agree with the model.
+Argument 8's two packets cover all six opening phases in every arm.
+
+The ROM scores 396 of the 1,344 isolation visits exactly across
+the two receipts. For edge visits it projects the next line
+transition from the previous and following brackets with a
+2,977–2,982 Count line interval, including ±500 ppm drift and
+Count quantization. The exact comparison uses the predicted quiet
+finish, with 16 Count of margin before the earliest possible
+transition. The margin covers a potential VI request ahead of
+the observed transition. The remaining visits score the quiet
+span as a minimum. The observed excess is 55–128 clocks in 106
+visits, all in the two-miss or delayed-B arms. The fact that delaying
+an isolated B refill reproduces the stall supports B's arrival
+time as a factor. The exact excess remains observational.
+
+Argument 12 still reproduces the three additional clocks from a
+dirty neighboring page at the same opening residue. Each receipt
+includes 56 intentionally clean and 56 intentionally dirty visits.
+The dirty bit agrees with the treatment in all of them.
+In each set of 56 unprimed visits the dirty bit is set 14 times.
+Clear-bit visits still return both the same-page and clean-turn
+timings. This is why the VI isolation reads the target pages even
+after eliminating the early trace stores.
+
+Both boots pass arguments 0, 5, 6 and 8–12. The first also passes
+the near checkpoint and deliberate early-trace controls, arguments
+7, 13 and 14. The ROM, initial scout and final receipts are indexed
+under
+`Accu64Validation/runs/9d15158688ecdc5da6ca095db2b8cf5d0abddbbdd2c61fae0ce1322c999dca22/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
