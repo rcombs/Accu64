@@ -2773,6 +2773,45 @@ python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
 
 [Console qualification](qualification/memory.md#pdr1-pi-delivery-across-a-refresh-boundary)
 
+#### PI launch in a taken delay slot
+
+**#2853 PDL1** launches a 128-byte ROM-to-RAM transfer from a
+resident jump's delay slot. The jump and store are at +20
+and +24 in their line. The next line starts cold or resident,
+and the jump enters it at +24 or +0. A resident NOP control
+uses the same jump with the store slot empty. A Count sample
+before the jump and the first instruction at the target mark
+the CPU interval. Two further samples resolve the target's
+Count half in preloaded code. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The fixture enables MI.PI with CPU delivery held. The same
+resident Cause.IP2 loop retains the last clear and first
+pending brackets. PI and MI reads, acknowledgment and payload
+verification follow those brackets. The test primes the DMA
+row in the Expansion Pak and the instruction row in base
+RDRAM after a witnessed rising RI BANK edge. The guarded DPC
+origin controls six opening phases. Both VI treatments cross
+an empty field before the timed work. One leaves scanout
+enabled with empty windows and the other stops it.
+[N64 RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+On TAS-Mini, the resident targets take seven CPU clocks.
+The cold target adds 43–44 clocks. The paired completion
+brackets place the cold indication 27–59 clocks after the
+resident indication across both offsets and VI states.
+The ROM grades absolute target and completion times and
+their paired differences at matched openings. The positive
+shift is visible at the held indication. Ordering inside
+the PI controller and bus arbiter remains unresolved.
+
+Default visits the full matrix in both orders. Profile 1
+starts in reverse before visiting the same matrix forward.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 delay-launch.z64 2853
+python3 -B tools/check_pi_delay_launch.py delay-launch.bin --check
+```
+
 #### PI delivery across VI origin and vertical window
 
 **#2451 PDV1** reuses the PDT1 runner and handler. Each train writes
