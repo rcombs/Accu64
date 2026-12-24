@@ -38,22 +38,22 @@ _Static_assert(BRR_CENTER - BRR_PITCH < BRR_ROW && BRR_CENTER + 2 * BRR_PITCH < 
                BEAM_FULL_SCANOUT + BRR_ORIGIN_SHIFT + sizeof beam_counter_scanout <= BEAM_FULL_SOURCE,
                "The guarded CPU loads stay outside the three scanlines");
 
-static void brr_seed(uint32_t *ring, bool active)
+static void brr_seed(uint32_t *ring, unsigned count, bool active)
 {
-    data_cache_hit_writeback_invalidate(ring - 1, (BRR_WORDS + 2) * sizeof *ring);
+    data_cache_hit_writeback_invalidate(ring - 1, (count + 2) * sizeof *ring);
     volatile uint32_t *const words = UncachedAddr(ring);
     words[-1] = active ? bbs_ring_guard : 0;
-    for (unsigned i = 0; i < BRR_WORDS; ++i)
+    for (unsigned i = 0; i < count; ++i)
         words[i] = active ? beam_cpu_value : 0;
-    words[BRR_WORDS] = active ? bbs_ring_guard : 0;
+    words[count] = active ? bbs_ring_guard : 0;
 }
 
 static bool brr_select_layout(const struct brr_layout *layout, uint32_t *shared, uint32_t *old, unsigned horizontal)
 {
     accu_vi_stop_scanout();
     if (old)
-        brr_seed(old, false);
-    brr_seed(shared, true);
+        brr_seed(old, BRR_WORDS, false);
+    brr_seed(shared, BRR_WORDS, true);
     vi_control[1] = layout->scanout;
     return accu_vi_start_scanout(BBS_VI_CONTROL, horizontal, BBS_VI_V);
 }
@@ -190,7 +190,7 @@ static void bbr_reuse_profile(struct accu_result *result, unsigned profile)
     data_cache_hit_writeback(margin, BRR_ORIGIN_SHIFT);
     for (unsigned i = 0; i <= BRR_MATCHED_OFFSET; ++i)
         for (unsigned place = BRR_SAME_BANK; place < BRR_PLACES; ++place)
-            brr_seed(rings[i][place], true);
+            brr_seed(rings[i][place], BRR_WORDS, true);
 
     uint32_t image[ACCU_cache_pressure_code_BYTES / sizeof(uint32_t)];
     uint32_t *old_ring = NULL;

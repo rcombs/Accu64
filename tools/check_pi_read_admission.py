@@ -110,6 +110,11 @@ def summarize(packet):
 
 
 def passing_result(result):
+    """Check a result row or the optional mailbox that contains it."""
+    if result is None:
+        return True
+    if isinstance(result, dict):
+        result = result["result"]
     kind, observed, lower, upper = result
     if kind == 1:
         return observed == lower

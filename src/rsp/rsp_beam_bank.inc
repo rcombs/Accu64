@@ -571,6 +571,8 @@ static void bbs_scanout_profile(struct accu_result *result, unsigned profile);
 static void bbr_profile(struct accu_result *result, unsigned profile);
 enum { BBR_REUSE_FORWARD = 9, BBR_REUSE_REVERSE = 10 };
 static void bbr_reuse_profile(struct accu_result *result, unsigned profile);
+enum { BBR_CADENCE_FORWARD = 11, BBR_CADENCE_REVERSE = 12 };
+static void bbr_cadence_profile(struct accu_result *result, unsigned profile);
 enum { BVP_FORWARD = 13, BVP_REVERSE = 14 };
 static void bvp_profile(struct accu_result *result, unsigned profile);
 
@@ -583,6 +585,10 @@ static void beam_bank_spacing(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     if (profile == BVP_FORWARD || profile == BVP_REVERSE) {
         bvp_profile(result, profile);
+        return;
+    }
+    if (profile == BBR_CADENCE_FORWARD || profile == BBR_CADENCE_REVERSE) {
+        bbr_cadence_profile(result, profile);
         return;
     }
     if (profile == BBR_REUSE_FORWARD || profile == BBR_REUSE_REVERSE) {
@@ -696,6 +702,7 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {5, 6, 1, "VI visible, blank, H closed"},
     {7, 8, 1, "Parked-SP visible/closed cuts"},
     {BBR_REUSE_FORWARD, BBR_REUSE_REVERSE, 1, "Parked CPU shared-row cuts"},
+    {BBR_CADENCE_FORWARD, BBR_CADENCE_REVERSE, 1, "VI CPU read cadence"},
     {BVP_FORWARD, BVP_REVERSE, 1, "H-closed preload page"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
