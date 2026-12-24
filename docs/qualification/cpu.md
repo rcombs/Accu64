@@ -4760,6 +4760,57 @@ the near checkpoint and deliberate early-trace controls, arguments
 under
 `Accu64Validation/runs/9d15158688ecdc5da6ca095db2b8cf5d0abddbbdd2c61fae0ce1322c999dca22/`.
 
+### VFE1 first VI enable and sequential I-cache service
+
+Two NTSC direct SummerCart64 boots of #2414/0x13 and #2414/0x14
+and one reordered warm dispatch each pass 1,568 timing visits and
+16 line witnesses. All 392 active/off and hit/refill quartets per
+dispatch overlap in realized CPU opening and RI-relative brackets.
+The warm checks also pass #2414 Default twice, #2414/5, #1513,
+and the #1233 restart.
+
+The table reports added CPU clocks for the active cold refill relative
+to its disabled and hit controls. The opening axis is measured from
+the CPU CONTROL store slot. The stopped cold path takes 45–46 clocks
+through the close and the resident path takes two.
+
+| Opening in CPU clocks | Active excess | Visits with visible excess |
+| --- | --- | --- |
+| +12 to +33, seven cuts | 0 | 0/168 |
+| +34 | 0…81 | 7/24 |
+| +35 | 0…81 | 22/24 |
+| +36 | 79…81 | 24/24 |
+| +66 | 0…51 | 22/24 |
+| +114 | 1…3 | 24/24 |
+| +115 | 0…2 | 18/24 |
+| +116 through +204, sixteen cuts | 0 | 0/384 |
+
+The early obstruction ends by +116. Its approximately 81-clock
+duration follows from the measured onset and release in the sweep.
+The CONTROL acceptance clock and the internal RAM grant are unresolved.
+The independent readback passes expose CURRENT 2 at +2,968…+3,036
+Count from the last pre-CONTROL stamp.
+
+Between +36 and +112, all 24 missing-penalty samples occur when H_TOTAL
+is freshly programmed and launch follows the earlier RI BANK age.
+That combination has 24/126 without excess. Each of the other three
+combinations has 0/126. The raw RI brackets and CPU half phases still
+allow variation within the fresh and early combination. With H_TOTAL
+settled and the later RI age, the +36 and +68 cuts both close at
++160…+162 CPU clocks. The guest scores the shared close in that arm
+and retains the changing interior visits as observations.
+
+The first scout showed that sequential lookahead already delays the
+last stamp in the preceding warm line. Its two upstream stamps and
+the fixed spacing recover the scheduled slot. The final sampler uses
+those stamps and the post-refill triplet for the grade, and retains
+the actual delayed stamp in the packet.
+
+The archive `Accu64Validation/runs/vi-enable-first-admission-06f836bf93f1/`
+keeps exact ROMs, raw captures and matching RI intervals. Addressed
+request SHA-256
+`06f836bf93f1586c4da7b8de9a7074bf21029997ed95154cfce33ec6b4c744cb`.
+
 ### ICL1 far refill relative to VI Cause.IP2
 
 The #2414 compare scopes passed all 1,776 visits in each reciprocal
