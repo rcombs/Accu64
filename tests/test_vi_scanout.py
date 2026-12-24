@@ -61,6 +61,33 @@ class ScanoutPackets(unittest.TestCase):
         struct.pack_into(">I", raw, 2424, 312)
         self.assertEqual(decode(raw)["banks"]["restored"][-1], 312)
 
+    def test_type_probe(self):
+        raw = self.packet(b"VOT1", 0) + bytearray(4 + 64 * 1312 + 300 * 24)
+        struct.pack_into(">4I", raw, 8, 2707, 0xc09, 320, 237)
+        struct.pack_into(">I", raw, 36, 0x3303)
+        struct.pack_into(">7I", raw, 344, 0, 234375000, 320, 8, 64, 0x3301, 0)
+        struct.pack_into(">320I", raw, 2432 + 32, 0xfffffff0, 8, *range(33, 351))
+        struct.pack_into(">I", raw, 86400 - 4, 42)
+        struct.pack_into(">6I", raw, -24, 123, 0x3301, 0, 8, 456, 0x3303)
+        d = decode(raw)
+        self.assertEqual(d["pixel_type"], 3)
+        self.assertEqual(d["visits"][0]["slow_intervals"], 1)
+        self.assertEqual(d["visits"][-1]["stamps"][-1], 42)
+        self.assertEqual(d["bands"][-1]["leave"], 456)
+        self.assertEqual(d["bands"][-1]["inner"], d["inner_control"])
+        with self.assertRaises(ValueError):
+            decode(raw[:-4])
+        struct.pack_into(">I", raw, 12, 0xc01)
+        struct.pack_into(">I", raw, 36, 0x3301)
+        struct.pack_into(">I", raw, 52, 0)
+        with self.assertRaises(ValueError):
+            decode(raw)
+        struct.pack_into(">I", raw, 336, 0)
+        self.assertEqual(decode(raw)["bands"], [])
+        struct.pack_into(">I", raw, 360, 65)
+        with self.assertRaises(ValueError):
+            decode(raw)
+
     def test_irq_packet(self):
         raw = self.packet(b"VOI1", 832)
         struct.pack_into(">4I", raw, 8, 2707, 0xAD5, 320, 99)

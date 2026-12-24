@@ -328,6 +328,7 @@ static bool vo_video(struct vo_scan scan)
 #include "vi_output_deadline.inc"
 #include "vi_output_irq.inc"
 #include "vi_output_raster.inc"
+#include "vi_output_type.inc"
 
 static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
 {
@@ -336,7 +337,8 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
     const bool window=arg>=VO_WINDOW, retained=arg>=VO_VISUAL && !window;
     unsigned magic=0x564f5331;
     size_t bytes=sizeof *VO;
-    if (arg>=0xb00) { magic=0x564f5231; bytes=VR_BYTES; }
+    if (arg>=0xc00) { magic=0x564f5431; bytes=VT_BYTES; }
+    else if (arg>=0xb00) { magic=0x564f5231; bytes=VR_BYTES; }
     else if (arg>=0xae0) { magic=0x564f4431; bytes=VD_BYTES; }
     else if (arg>=0xac0) { magic=0x564f4931; bytes=VIQ_BYTES; }
     else if (arg>=0xa00) { magic=0x564f4331; bytes=VC_BYTES; }
@@ -364,7 +366,8 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
         VO->video_owned=2;
     }
     if (window) {
-        if (arg>=0xb00) vr_run(arg);
+        if (arg>=0xc00) vt_run(arg);
+        else if (arg>=0xb00) vr_run(arg);
         else if (arg>=0xae0) vd_run(arg);
         else if (arg>=0xac0) viq_run(arg);
         else if (arg>=0xa00) vc_run(arg);
@@ -454,6 +457,14 @@ static const struct accu_parameter_range vo_sweep_ranges[]={
     {0x800,0x807,1,"Bank one line"},
     {0x808,0x80f,1,"Bank full height"},
     {0xa20,0xa2f,1,"Offer sweep 3383"}, VO_COMMIT_CONTROLS,
+    VO_OPTION(0xc00,"Type 0 blank"), VO_OPTION(0xc01,"Type 1"),
+    VO_OPTION(0xc02,"Type 2 RGBA16"), VO_OPTION(0xc03,"Type 3 RGBA32"),
+    VO_OPTION(0xc04,"Type 1 swap banks"), VO_OPTION(0xc05,"Type 1 invert RAM"),
+    VO_OPTION(0xc06,"Type 1 TEST_MODE"), VO_OPTION(0xc07,"Type 3 TEST_MODE"),
+    VO_OPTION(0xc08,"Type 3 empty V"), VO_OPTION(0xc09,"Type 3-1-3"),
+    VO_OPTION(0xc0a,"Type 3-1-3 TEST"), VO_OPTION(0xc0b,"Type 3-3-3"),
+    VO_OPTION(0xc0c,"Type 2-1-2"), VO_OPTION(0xc0d,"Type 1 AA0"),
+    VO_OPTION(0xc0e,"Type 1 AA1"), VO_OPTION(0xc0f,"Type 1 AA2"),
     VO_OPTION(0x20b,"Window 108-748"),
     VO_OPTION(0x20c,"Window 105-759"), VO_OPTION(0x20d,"Window 104-760"),
     {0x303,0x318,1,"Pulse S320 W3-24"}, {0x323,0x338,1,"Pulse S321 W3-24"},
