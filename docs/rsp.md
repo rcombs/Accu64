@@ -2675,6 +2675,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 prefixes.z64 2840 4
 python3 -B tools/check_rsp_beam_bank.py mailbox.bin --check --json prefixes.json
 ```
 
+#### Visible scanout and the one-clock transition
+
+BBS2 (#2840 parameters 5 and 6) reuses the BBS1 placement loop and
+64-row clipped descriptor at `0x64f000`. The measured uncached LW
+stays at `0x801ea27c`. Only the loop backedge, the two VI line
+comparisons, and the live/parked DMA store are patched in the copied
+worker. The CPU ring is `0x626e40` or `0x726e40`, and the load loop
+runs for at least 12,000 Count.
+
+Each capture compares the VI edge at halfline 522 against the #854
+visible aperture at halfline 142 and a separate halfline-142 arm
+with horizontal fetch closed. The closed arm settles after pixel
+type is disabled and the vertical window is emptied. Each mode
+crosses zero, one and two extra CPU clocks, parked and incoming DMA,
+and guarded Count phases 0 and 3. Parameter 6 begins with the reverse
+cohort. #2868 runs by default on NTSC with Expansion Pak and keeps 12
+visits at phase 0, including the same-bank transition and an other-bank
+zero-gap control in the visible and blank windows.
+
+The ROM checks the measured opening at the VI edge, SP progress and
+drain, both SP banks, the CPU ring and checksum, and the RCP state.
+Count and RI snapshots bracket the loop. CPU loads, both cursor
+endpoints and the outward-rounded bytes per load have individual
+timing bands for each beam mode, bank and cadence. The decoder
+retains the signed contrasts by visit and phase with their raw RI
+snapshots. It matches offer and opening brackets and records changes
+of RI BANK separately.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbs2.z64 2840 5
+python3 -B tools/check_rsp_beam_scanout.py mailbox.bin --check
+```
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
