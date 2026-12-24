@@ -256,6 +256,8 @@ vaw_load:
     lw      $t3,0($a1)
     or      $t3,$t3,$zero
     mfc0    $t4,$9
+    .globl vaw_close_redirect
+vaw_close_redirect:
     nop
     nop
     mfc0    $t5,$9
@@ -358,6 +360,8 @@ vrd_start:
     bal     .Lvrd_compare
      li     $t6,VAA_BEAM
     lw      $t0,VRD_LATE($a0)
+    .globl vrd_early_exit
+vrd_early_exit:
     beqz    $t0,vaw_gate
      nop
     bal     .Lvrd_prime
@@ -470,4 +474,5 @@ vrd_prime_load:
 
     .balign 32
 vrd_end:
+#include "vi_aa_bend_program.inc"
     .set pop

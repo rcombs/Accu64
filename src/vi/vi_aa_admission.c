@@ -584,6 +584,7 @@ static void score(struct accu_result *result, struct packet *p)
 
 #include "vi_aa_word.inc"
 #include "vi_aa_row.inc"
+#include "vi_aa_bend.inc"
 
 static void test(struct accu_result *result)
 {
@@ -596,6 +597,10 @@ static void test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     const unsigned profile = accu_test_argument();
+    if (profile == VAB_FORWARD || profile == VAB_REVERSE) {
+        vab_test(result, profile);
+        return;
+    }
     if (profile == WORD_SWEEP) {
         vaw_test(result);
         return;
@@ -709,14 +714,15 @@ static void test(struct accu_result *result)
 
 static const struct accu_parameter_range ranges[] = {
     {SWEEP, SWEEP, 1, "Horizontal sweep"}, {COVERAGE, COVERAGE, 1, "Matched coverage sweep"},
-    {WORD_SWEEP, WORD_SWEEP, 1, "AA0, AA1 and AA2 word admission"},
-    {VRD_PROFILE, VRD_PROFILE, 1, "VI row displacement and bank crossover"},
-    {VRD_HORIZONTAL, VRD_HORIZONTAL, 1, "First eight AA word admission windows"},
-    {VRD_DEMAND_AA0, VRD_DEMAND_AA0, 1, "AA0 VI window by CPU demand and placement"},
-    {VRD_DEMAND_AA2, VRD_DEMAND_AA2, 1, "AA2 VI window by CPU demand and placement"},
+    {WORD_SWEEP, WORD_SWEEP, 1, "AA word admission"},
+    {VRD_PROFILE, VRD_PROFILE, 1, "VI row and bank crossover"},
+    {VRD_HORIZONTAL, VRD_HORIZONTAL, 1, "First eight AA windows"},
+    {VRD_DEMAND_AA0, VRD_DEMAND_AA0, 1, "AA0 CPU demand placement"},
+    {VRD_DEMAND_AA2, VRD_DEMAND_AA2, 1, "AA2 CPU demand placement"},
     {VRD_TAP_AA0, VRD_TAP_AA0, 1, "AA0 origin sweep at the first and seventh windows"},
     {VRD_TAP_AA2, VRD_TAP_AA2, 1, "AA2 origin sweep at the first and seventh windows"},
-    {VRD_TAP_FINE, VRD_TAP_FINE, 1, "AA0 first-window origin sweep in 32-byte steps"},
+    {VRD_TAP_FINE, VRD_TAP_FINE, 1, "AA0 origin, 32-byte steps"},
+    {VAB_FORWARD, VAB_REVERSE, 1, "AA0 word pair"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2475 = {.parameters = &parameters};

@@ -1,0 +1,14 @@
+#ifndef ACCU64_VI_AA_BEND_LAYOUT_H
+#define ACCU64_VI_AA_BEND_LAYOUT_H
+
+#include "vi_aa_row_layout.h"
+
+#define VAB_FIRST_PORT VRD_WORK_BYTES
+#define VAB_PROBE_AGE (VAB_FIRST_PORT + 4)
+#define VAB_PAIR (VAB_PROBE_AGE + 4)
+#define VAB_PROBE_STAMPS (VAB_PAIR + 4)
+#define VAB_PROBE_VALUE (VAB_PROBE_STAMPS + 24)
+#define VAB_WORK_BYTES (VAB_PROBE_VALUE + 4)
+#define VAB_SAVE 0x300
+
+#endif
