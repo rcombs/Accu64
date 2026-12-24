@@ -7255,10 +7255,46 @@ Use the common RI age and the signed intervals for each reciprocal
 group. First admission, launch-to-drain, and admission-to-drain answer
 different questions. WPP1 scores the upper endpoint of the paired
 launch-to-drain contrast with a +16 Count aperture allowance. First
-admission and the second-leg duration stay observational. Default #2857
-runs the resident warm-up followed by one group containing all three
-arms. The full #1576 profiles keep both reciprocal groups. #1576
-parameter zero retains the legacy admission check and text trace.
+admission and the second-leg duration stay observational. The #1576 WPP1
+profiles keep both reciprocal groups. #1576 parameter zero retains the
+legacy admission check and text trace.
+
+`RUN 1576 3` and `RUN 1576 4` select the WPP2 spacing sweep. Each
+reciprocal group keeps the three WPP1 controls and crosses four
+SP_STATUS loop lengths with three first-access phases. The near-rate
+loops add 42, 43 or 44 independent CPU NOPs between iterations. The slow
+loop adds 105. MI_INTR and resident controls use the same 43-NOP
+back edge at all three phases. The access and dependent operation use
+fixed instruction addresses, and each iteration counts one access slot.
+The resident control patches the access slot to a NOP. Its actual slot
+rate can differ from the read arms.
+
+Before staging the pair, the shared quiet DPC sampler measures a
+CPU/RCP Count origin. The gap entry checks three consecutive CPU-cycle
+residues from that origin using a Count stamp pair. The first access
+follows the opening stamp by six CPU clocks. The DPC origin identifies
+CPU/RCP residue at the first access. RI refresh stays enabled and
+the WPP1 RI-edge reference bounds DMA release age. Later
+iterations include any CPU stalls caused by the reads. Interpret
+cadence from the measured slot counts and durations, with Count running
+at half the CPU clock. See VR4300 User's Manual
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) and
+[§12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305).
+
+Each gap uses a common Count deadline and a resident tail before
+resuming the original SP_STATUS event observer. The packet keeps both
+gap durations and the original launch, admission and drain brackets
+for every visit. The ROM checks the observed phase, the gap and
+payload guards, and the established WPP1 drain controls. A candidate
+period or phase effect can be compared through the retained intervals.
+
+The full WPP2 scopes warm both observers before the measured groups.
+Default #2857 uses the spaced observer for its warm-up, its three WPP1
+controls and one representative 43-NOP SP arm. The SP arm uses phase
+2 after a phase 0 warm-up. The full reciprocal sweep is available
+through #1576.
+
+[Console qualification](qualification/rdp-commands.md#wrapping-sp-dma-poll-spacing)
 
 ```sh
 python3 -B tools/check_wrapping_poll_pressure.py cold-a/mailbox.bin

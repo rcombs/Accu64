@@ -2924,6 +2924,38 @@ the repeated #1137 controls.
 [Fixture and decoder](../rdp.md#autonomous-second-read-timing)
 
 
+## Wrapping SP DMA poll spacing
+
+WPP2 crosses 42, 43, 44 and 105 NOPs with three first-access phases in
+#1576 parameters 3 and 4. The reciprocal scopes share the two wrapping
+DMA descriptors and retain continuous SP_STATUS, paced MI_INTR and
+resident controls. Both timed gaps check their opening against the
+quiet DPC-derived CPU/RCP Count origin. Each visit keeps its RI-edge
+release age, drain bracket and payload guards. Both final cold orders
+passed all 42 measured visits and both warm-up guards. Every measured
+cohort had a common RI release-age interval of 521–578 Count.
+
+The three near SP_STATUS settings measure about 36–37 Count per slot.
+The slow setting measures about 68 Count per slot. At phase 0 the
+43-NOP arm drained later than both 42 and 105 NOPs in all four final
+cohorts, accounting for release and drain uncertainty. Those
+comparisons span zero in two earlier cohorts of the wider Default
+build. WPP2 retains the new timing contrasts as observations.
+
+The original NTSC Expansion Pak console passed the compact #2857
+case in 198.6 ms on its first menu dispatch and 176.6 ms warm, measured
+between the test progress markers. These markers include overlay load,
+setup, scoring and cleanup. The near SP arm exercises phase 2 after a
+phase 0 warm-up. The existing WPP1 launch-to-drain allowance is unchanged.
+The #1576 parameter-zero and WPP1 holdouts and #1050 also passed.
+
+TAS-Mini validation archive
+`Accu64Validation/runs/sp-wrapping-poll-cadence-276f755175d2` retains the
+exact selected ROMs, raw packets, wider compact preflight and host checks.
+
+[Fixture and decoder](../rdp.md#wrapping-read-poll-pressure)
+
+
 ## Signed START-to-NOP timing for sequential wrapping DMA
 
 Test 395 was built from revision `81f80ee` with the pinned SDK.
