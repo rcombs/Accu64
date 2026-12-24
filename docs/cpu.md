@@ -5749,6 +5749,48 @@ python3 -B tools/check_icache_stopped_dirty.py capture.bin --check
 
 [Console qualification](qualification/cpu.md#sdo1-stopped-vi-dirty-store-and-sequential-refill)
 
+##### Incoming line on a sibling bank or separate device
+
+Parameter 5 keeps the follower at physical `0x1a0420` and the
+victims at `0x1a2980` and `0x222980`. It moves the incoming
+line and its same-row primer from bank 0 to bank 4 while
+preserving their low 20 address bits and the 8 KiB D-cache index.
+The incoming line is at `0x0de980` or `0x4de980`. Bank 0 is the
+sibling of the instruction bank. Bank 4 is on a separate device
+from both victim banks. The instruction row is primed last in
+every visit.
+
+The shared DPC sampler supplies a phase origin before the
+fixture warms the code and data. The copied worker acquires
+the rising RI BANK bracket after the tags are prepared and
+uses the early +384 Count gate. It checks all six realized
+phases for gaps of two and three instructions, with a resident
+SW or dirty replacement and a warm or cold sequential follower.
+Each visit order includes both instruction and local-victim row
+witnesses. The matched arms share a launch aperture. The worker
+checks that refresh keeps its configuration and BANK through
+the timed path.
+
+The packet retains the head and near Count stamps, the follower's
+closing triplet, and the dependent read, row witness, and victim
+allocation stamps. The ROM grades exact phase-indexed follower
+clocks and Count checkpoints. The two incoming-device placements
+share the same grade. With a cold follower, the local victim adds
+18 CPU clocks over the remote victim, all after the near stamp.
+The CPU manual specifies the incoming D-line read before outgoing
+writeback, and the I-fill order. The timing and row witnesses
+measure visible service intervals and leave the internal grants
+unresolved.
+[VR4300 User's Manual §§11.3.2–11.3.3](https://hack64.net/docs/VR43XX.pdf#page=280) ·
+[NEC µPD488170L RDRAM data book](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdo-phase.z64 2452 5
+python3 -B tools/check_icache_stopped_dirty.py capture.bin --check
+```
+
+[Console qualification](qualification/cpu.md#sdo1-incoming-device-and-launch-phase)
+
 ### Uncached read after a posted store train
 
 **#2512 (UTP1)** uses 0, 1 or 5 uncached word stores to row A at
