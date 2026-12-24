@@ -1429,6 +1429,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 serial-refill.z64 2871 0
 python3 -B tools/check_si_serial_refill.py CAPTURE --check
 ```
 
+### First LW dependency during dirty-victim drain
+
+SFO1 extends the idle arm of #2871. Parameters 1 and 2 cover the
+same six physical openings in reciprocal orders. They cross a clean
+or dirty first victim with a resident first-line control. The second
+load is always a cold miss at a different cache index in the same RDRAM
+page as the first target. Its victim stays clean. VI is stopped and
+refresh remains enabled. The unchanged different-row prime at
+physical `0x1ae840` follows a bracketed RI BANK rise.
+
+The two LWs remain at `0x801a8804` and `0x801a8820`. The adjacent
+OR writes the same GPR with the same value in both arms. The
+independent arm uses a prepared register and verifies the filled
+line after saving its tag. First and total cuts use separate visits
+and retain paired Count triplets, tags and victim backing. The
+register-only delay after the first OR adds 0, 16, 20–29 or 32 CPU
+clocks including any extra redirect slots. The delay goes through
+warmed instructions and returns to the original second LW.
+[VR4300 manual §4.6.5 and Figure 4-17](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Write buffer §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Data-cache refill §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The dependent OR adds one CPU clock to the first cut. The second
+miss absorbs that clock in the dirty arm through the +22 gap and
+begins to expose it at +23, with a three-clock phase pattern.
+After the floor, the dirty and clean successors retain distinct
+second-access service. The test scores the first cut, the second
+interval derived by subtracting the first cut, and the signed
+total contrast. The measured drain floor marks a dependency in
+the CPU intervals. The outgoing writeback grant is unobserved.
+
+Default includes a 90-visit subset of the new comparison at gaps
+0, 22, 23 and 32 in three RCP phases, in addition to all original
+SSF1 checks. Parameter 3 exports the compact SFO1 samples on their
+own. The Default raw report remains SSF1.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 refill-overlap.z64 2871 1
+python3 -B tools/check_si_refill_overlap.py CAPTURE --check > decoded.json
+```
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
