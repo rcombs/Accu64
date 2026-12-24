@@ -2789,9 +2789,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbr-row.z64 2840 9
 python3 -B tools/check_rsp_beam_row_reuse.py mailbox.bin --check
 ```
 
+#### CPU read cadence during VI fetches
+
+BBR1 parameters `b` and `c` cover both visit orders at the nominal
+three-line geometry. They branch through zero to three cached NOPs
+between loads. The first iteration, worker address, LW PC, CPU rings,
+SP parking, and Count close tap are common to all four spacings.
+The VI halfline 140→142 bracket, +256 Count pre-loop wait, and
+guarded DPC origin select the same openings in CPU phases 0 and 3.
+
+Each visit measures H visible and H closed, keeping the vertical
+window programmed. It covers prefixes 1, 2, 6–7, 11–12, 16–17,
+19–22 and 35–36 at the three nominal CPU addresses above. Version 4
+records every arm's measured cycles, opening and closing stamps,
+and raw RI snapshots at both ends.
+
+Compare the visible interval to its own H-closed control before
+subtracting another bank or row. The decoder indicates whether the
+opening brackets intersect and the RI configuration agrees with
+RI BANK masked. It also retains the RI BANK bit, which can differ
+between visits at the same beam aperture.
+
+The first load takes 50 CPU clocks. With H closed, the zero-NOP
+loop alternates 43 and 44 more clocks per load. The stock loop takes
+45. Two NOPs add one clock on the first back edge and then return to
+45 clocks per load. Three NOPs alternate 46 and 47. The ROM scores
+these exact controls and the bank contrasts across spacings at
+prefixes 11 and 21. The positions and sizes of the intervening fetch
+steps remain observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr-cadence.z64 2840 b
+python3 -B tools/check_rsp_beam_cadence.py mailbox.bin --check
+```
+
 #### Vertical preload page with H closed
 
-BBR1 parameters 13 and 14 keep the fixed prefix-one worker and park SP.
+BBR1 parameters `d` and `e` keep the fixed prefix-one worker and park SP.
 The CPU load targets are `0x6307f0` and `0x62ff00`, in two consecutive
 2 KiB pages of the same physical region. They and their guards are outside
 the tested source lines. The fixture keeps 320-pixel RGBA16 AA0, pitch 640,
@@ -2813,7 +2847,7 @@ compact Default packet retains two center-page taps, at −32 and zero,
 alongside the original six control observations.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 bbr-preload.z64 2840 13
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr-preload.z64 2840 d
 python3 -B tools/check_rsp_beam_preload.py mailbox.bin --check
 ```
 
