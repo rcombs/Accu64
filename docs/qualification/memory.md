@@ -252,6 +252,39 @@ first launch edge brackets were seven Count wide. The exact base,
 both miss packets and the corrected captures are in the PDP1 archive
 below.
 
+## PDE1 second-buffer word visibility
+
+Both independent NTSC Expansion Pak cold boots passed the tightened
+#2451 parameter 4 profile. Each retained 280 interrupt-only visits
+and 44 separate word-tap visits. Both skews and vertical windows
+returned the old word in every 2328 visit and the complete new word
+in every 2376 visit. The held Cause and word grades also passed
+independently.
+
+In the +48 passing window, all four 2344 taps returned old by
+2364 Count, and all four 2360 taps returned new at 2446–2449 Count.
+At 2352, one old read returned at 2371–2372 and three new reads
+returned at 2446–2449. These CPU return apertures leave the exact
+publication instant unresolved. The added cuts remain observational.
+
+The first candidate captured a falling RI edge at line 198 on the
+visit that stopped before WR_LEN. The reference search now starts
+at line 188 and allows the RI bus to settle for at least 48 Count
+between reads. The failing visit's opening matched the archived
+passing aperture on both repaired boots. The line-208 VI compare
+and the original PI offer and load instruction addresses are
+preserved.
+
+Default #2861 passed in 148.742 ms on its first menu dispatch and
+117.947 ms warm between the test markers. Both visits in each run
+have overlapping VI and RI opening brackets. The #2451 parameters
+0–3, #2436 Default and #1443 parameter 0xc4 holdouts passed.
+The TAS-Mini archive `Accu64Validation/runs/pi-second-word-grade-a4e8eaf0cd26`
+retains the exact ROMs, failed acquisition, raw packets, aperture
+tables and rebuild record.
+
+[Fixture and decoder](../memory.md#pde1-early-line-edge-pi-prefixes)
+
 ## PDP1 held third-transfer prefixes
 
 #2451 parameter 2 passed 140 trains in each of two independent

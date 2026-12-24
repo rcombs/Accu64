@@ -2971,16 +2971,35 @@ RI-relative bracket distinct from VI-only matches.
 Separate near-origin visits use 384 bytes and take one uncached LW of
 the second buffer's last word at destination +252. Their +36 and +48
 launches use both vertical windows and five programmed observation ages.
-The guest checks old data at the earliest cut, new data at the latest,
-and the original terminal payload and guards. The intermediate word
-values are paired with their own CPU read brackets. A read that waits
-across the aperture supplies an observation interval for visibility.
-The interrupt-only visits retain the original poll stream.
+The guest requires the old word at 2288 and 2328 Count and the new word
+at 2376 and 2520 Count. The +48 passing window also probes 2344 and
+2360 in reciprocal order around the common 2352 tap. These three
+transitional ages retain either valid state, including individual
+published halves. The terminal payload and guards are still checked.
+
+The VI compare pulse on line 208 anchors WR_LEN, and each load age
+uses the Count stamp immediately after WR_LEN. The RI bank sampler
+records a separate refresh reference before the offer. The word
+failure bits are computed after collection so a publication mismatch
+leaves the independent Cause grade and raw brackets available. The
+decoder reports the load's closing stamp as its own WR_LEN-relative
+interval. It also compares that interval with the held Cause bracket
+of the matched 256-byte prefix when the reference is present.
+The Count rate and uncached response are described in the VR4300
+User's Manual [§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+and [§12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305).
+
+Default #2861 uses the +48 passing window with the 2328 and 2376
+taps. It runs the same full-field setup, single-load observation and
+independent word check. The scoped #2451 interrupt-only visits retain
+the original poll stream.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pde1.z64 2451 4
 python3 -B tools/check_pi_initial_origin_edge.py --check mailbox.bin
 ```
+
+[Console qualification](qualification/memory.md#pde1-second-buffer-word-visibility)
 
 #### PIB1 PI staging boundary at fixed cartridge page count
 
