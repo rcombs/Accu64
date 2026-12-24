@@ -289,6 +289,46 @@ and ELF entry. Retrieve it with `RAW 1355` and decode it with
 `python3 tools/check_boot_count.py report.bin`.
 [Earlier half-second guard measurements](qualification/boot.md#ntsc-boot-count-and-the-half-second-guard)
 
+### First direct PIF read after the IPL3 Count reset
+
+A cold selection of #559 parameter `0x28` captures an idle
+LW from `0xbfc007fc` before Accu64's normal startup SI probes.
+The capture runs after the normal ELF and runtime observations.
+RDK's Stage 3 has completed the boot-end PIF write and drained SI.
+The SDK constructor has acknowledged SI. The scope keeps inherited
+video and refresh, issues no Joybus transaction, and restores CPU
+Status after sampling. The packet records raw SI_STATUS and MI
+around each access, the inherited device state, and the Count
+ledger saved by IPL3.
+
+The pinned RDK IPL3 writes zero to CP0 Count in Stage 1, before
+RDRAM initialization. The observer uses that post-reset timebase
+with no subsequent Count writes before sampling. The ledger's
+earlier Count reads describe the reset point. This boot configuration
+does not give the absolute Count phase of a retail IPL that retained
+its original Count.
+[Pinned RDK IPL3 source](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/ipl3.c) ·
+[Accu64 IPL3 ledger](../patches/rdk-ipl3.patch)
+
+One first read and two reciprocal passes over six settled starts
+use the same warmed LW PC and dependent use. Later starts are
+gated at least 8,192 Count after the previous close and spread
+through the 48-Count period. Count triplets retain the CPU half
+at the issue and closing taps. The closing tap measures execution
+after the dependent instruction and supplies the observable
+reference for the PIF return cadence. The absolute residue varies
+across cold starts of this ROM. The ROM checks the cadence within
+each boot and the settled lower bound from SIR1. It reports any
+additional whole periods in the raw timing.
+[VR4300 User's Manual §§4.6.7 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp1.z64 559 28
+python3 -B tools/check_si_boot_phase.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/boot.md#sbp1-first-direct-pif-return-phase)
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot/boot_entry.S)
