@@ -3491,6 +3491,55 @@ python3 tools/check_pi_refresh_guard.py --check mailbox.bin
 
 [Console qualification](qualification/contention.md#pra1-dependent-guard-load-admission)
 
+##### PGW1 compensated PI tail versus a dependent guard load
+
+**#2513 parameters 0xf and 0x10** run the stopped-VI comparison
+in reciprocal order. **0x11 and 0x12** keep VI enabled with closed
+H_START and an empty vertical window. Automatic refresh stays
+enabled in both configurations. Both BANK polarities run in both
+visit orders. The first 128-byte buffer starts at the original PRA1
+cart source. The same DMA offers a second buffer of 8, 16, 32, 64
+or 128 bytes. A 128-byte-only DMA launches at each corresponding
+setting. A parked visit leaves the PI offer slot empty.
+
+The copied worker keeps WR_LEN at `0x801ea158` and the dependent LW
+at `0x801ea184`. The guard at physical `0x1a6308` is on the same
+RDRAM page as the PI destination `0x1a6200`, eight bytes past
+the largest transfer. Each arm verifies the guard, payload, final
+addresses and ACK. The launch gate uses the same nominal serial
+compensation as PBI1. The full-tail lead is 629 Count from the RI BANK
+anchor's closing stamp, with skews −64, 0, +24 and +64 Count.
+The shorter tails add 1,035, 966, 828 or 552 Count for 8, 16, 32
+or 64 bytes respectively. The actual launch bracket remains in
+each row.
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+The copied Count-only gate rounds the requested guard opening
+forward by up to two Count ticks to the same DPC-relative residue
+and checks the CPU half. Separate Cause-only visits replace the
+LW with NOP and sample CP0 Cause until IP2 is set. The active guard
+visits preserve Cause at the opening and the post-return poll.
+An IRQ observed after a stalled LW may have arrived during the
+load. Use the Cause-only visits to measure the completion edge
+with no CPU data request. The decoder retains opening and return
+intervals separately and computes signed contrasts within each
+BANK, launch and opening cohort.
+[VR4300 manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM scores the settled reads, the full-tail penalty in the
+held refresh window, its decay on the later launch, and the
+independent Cause delay relative to the early launch. Compact
+**#2865 Default** keeps the 24 PRA1 visits and adds 72 PGW1 visits
+covering 8 and 128 byte tails. **#2513/0x13** exports the same
+compact PGW1 cohort on its own. The Default raw report stays PRA1.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pgw1.z64 2513 f
+python3 -B tools/check_pi_writer_guard.py --check mailbox.bin > decoded.json
+```
+
+[Console qualification](qualification/contention.md#pgw1-compensated-pi-tail-and-guard-return)
+
 ##### PTM1 isolated PI completion samples
 
 **#2513 parameters 7 and 8** use the PRD1 page-crossing 128-byte
