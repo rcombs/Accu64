@@ -117,12 +117,13 @@ static bool prd_project(struct prd_row *r)
     return prd_project_edge(&r->clock, &r->edge);
 }
 
-static bool prd_prepare(const struct prd_header *p, struct prd_row *r, unsigned tap_offset)
+static bool prd_prepare_span(const struct prd_header *p, struct prd_row *r, unsigned tap_offset,
+                             unsigned bytes)
 {
     uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
-    for (unsigned i = 0; i < BUFFER_BYTES / 4; ++i)
+    for (unsigned i = 0; i < bytes / 4; ++i)
         buffer[i] = SENTINEL_WORD;
-    data_cache_hit_writeback_invalidate(buffer, BUFFER_BYTES);
+    data_cache_hit_writeback_invalidate(buffer, bytes);
 
     r->cart = p->page_base + (r->page ? PAGE_BYTES - CROSS_AT : 0);
     r->dram = p->destination;
@@ -141,18 +142,23 @@ static bool prd_prepare(const struct prd_header *p, struct prd_row *r, unsigned 
     return true;
 }
 
-static void prd_payload(const struct prd_header *p, struct prd_row *r)
+static bool prd_prepare(const struct prd_header *p, struct prd_row *r, unsigned tap_offset)
+{
+    return prd_prepare_span(p, r, tap_offset, BUFFER_BYTES);
+}
+
+static void prd_payload_span(const struct prd_header *p, struct prd_row *r, unsigned bytes)
 {
     struct row guard = {.bytes = r->bytes, .expected = r->expected_word,
         .clock = {.tap_age = r->tap_age, .tap = {.data = r->clock.tap.word}}};
-    check_payload(&guard, (r->cart - p->asset) / 2);
+    check_payload_span(&guard, (r->cart - p->asset) / 2, bytes);
     r->mismatches = guard.mismatches;
     r->guards = guard.guards;
     r->hash = guard.hash;
     r->flags |= guard.failed;
 }
 
-static void prd_complete(const struct prd_header *p, struct prd_row *r)
+static void prd_complete_span(const struct prd_header *p, struct prd_row *r, unsigned bytes)
 {
     const struct prd_clock *const c = &r->clock;
     if (!idle() || !(c->irq.word & MI_PI) || c->irq.hi - c->phase[2] > PIB_LIMIT) {
@@ -171,7 +177,12 @@ static void prd_complete(const struct prd_header *p, struct prd_row *r)
     r->mi_acked = *mi;
     if ((r->mi_acked & MI_PI) || (pi[REG_STATUS] & 15))
         r->flags |= BAD_ACK;
-    prd_payload(p, r);
+    prd_payload_span(p, r, bytes);
+}
+
+static void prd_complete(const struct prd_header *p, struct prd_row *r)
+{
+    prd_complete_span(p, r, BUFFER_BYTES);
 }
 
 static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned tap_offset)
@@ -372,6 +383,7 @@ static struct prd_header prd_configure(unsigned total, unsigned profile)
 #include "pi_terminal_sample.inc"
 #include "pi_terminal_bank_prime.inc"
 #include "pi_refresh_guard.inc"
+#include "pi_writer_guard.inc"
 
 static void prd_test(struct accu_result *result)
 {
@@ -380,6 +392,10 @@ static void prd_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= PGW_FORWARD) {
+        pgw_run(result, profile);
+        return;
+    }
     if (profile >= PRG_FORWARD) {
         prg_run(result, profile);
         return;
@@ -448,7 +464,7 @@ static const struct accu_parameter_range prd_ranges[] = {
     {PTM_FORWARD, PTM_REVERSE, 1, "Isolated MI_INTR, PI_STATUS and Cause completion cuts"},
     {PTM_PHASE_LOW, PTM_PHASE_HIGH, 1, "Six PI launch phases with crossed and single-page sources"},
     {PTM_BUFFER_LOW, PTM_BUFFER_HIGH, 1, "256-byte Cause samples across cartridge page placements"},
-    {PRG_FORWARD, PRG_REVERSE, 1, "Dependent guard-load refresh onset with parked PI controls"},
+    {PRG_FORWARD, PGW_COMPACT, 1, "Dependent guard loads (d/e), compensated PI tails (f-13)"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};

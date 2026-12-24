@@ -63,24 +63,25 @@ static bool prg_project(struct prg_row *row)
     return ((bank ^ c->anchor.word) & PRD_BANK_BIT) && r->edge.lo <= r->edge.hi;
 }
 
-static void prg_visit(const struct prg_packet *p, struct prg_row *row, unsigned offset)
+static bool prg_sample(const struct prd_header *p, uint32_t origin, struct prg_row *row,
+                       unsigned offset, unsigned span, bool load, bool phase_locked)
 {
     struct prd_row *const r = &row->sample;
-    if (!prd_prepare(&p->header, r, offset))
-        return;
+    if (!prd_prepare_span(p, r, offset, span))
+        return false;
     if (cause_read() & IP2) {
         r->flags |= BAD_SETUP;
-        return;
+        return false;
     }
 
     /* Occupy the same offer slot in every arm. The parked control uses
        the NOP and retains the exact dependent LW and RAM address. */
     const uint32_t *const offer = r->bytes ? prg_offer : prg_sham;
-    accu_install_code((void *)(uintptr_t)p->header.offer_pc, offer, sizeof *offer);
+    accu_install_code((void *)(uintptr_t)p->offer_pc, offer, sizeof *offer);
     PRG_CLOCK = (struct prg_clock){.sample = {.lead = r->lead, .length = r->bytes - 1,
-        .bank = r->bank * PRD_BANK_BIT, .tap_address = (r->dram + offset) | 0xa0000000u,
+        .bank = r->bank * PRD_BANK_BIT, .tap_address = load ? (r->dram + offset) | 0xa0000000u : SENTINEL_WORD,
         .tap_age = r->tap_age}};
-    ((void (*)(struct prg_clock *, void *, uint32_t))CODE)(&PRG_CLOCK, CODE, p->origin);
+    ((void (*)(struct prg_clock *, void *, uint32_t))CODE)(&PRG_CLOCK, CODE, origin);
     r->clock = PRG_CLOCK.sample;
     row->stamps = PRG_CLOCK.stamps;
 
@@ -90,24 +91,29 @@ static void prg_visit(const struct prg_packet *p, struct prg_row *row, unsigned 
     const uint32_t open_half = stamps->open1 - stamps->open0;
     const uint32_t close_half = stamps->close1 - c->tap.hi;
     const int32_t launch_age = c->phase[2] - c->anchor.hi;
+    const uint32_t opening = 2 * (c->tap.lo - c->anchor.hi) + open_half - 1;
+    const bool wrong_open = phase_locked ?
+        opening - r->tap_age > 4 || ((opening ^ r->tap_age) & 1) || (c->tap.lo - origin) % 3 :
+        opening != r->tap_age;
     if (!prg_project(row))
         r->flags |= BAD_PHASE;
-    if (launch_half != 0 || c->phase[2] - c->phase[0] != 1 || (c->phase[2] - p->origin) % 3 ||
+    if (launch_half != 0 || c->phase[2] - c->phase[0] != 1 || (c->phase[2] - origin) % 3 ||
         (open_half != 1 && open_half != 2) || (close_half != 1 && close_half != 2) ||
-        c->tap.lo - stamps->open0 != 3 || c->tap.hi - c->tap.lo > 96 ||
-        2 * (c->tap.lo - c->anchor.hi) + open_half - 1 != r->tap_age ||
-        launch_age < PRG_LEAD - 8 || launch_age > PRG_LEAD + 8 || c->offered - c->phase[2] > 32)
+        c->tap.lo - stamps->open0 != 3 || c->tap.hi - c->tap.lo > (phase_locked ? 192 : 96) || wrong_open ||
+        launch_age - (int32_t)r->lead < -8 || launch_age - (int32_t)r->lead > 8 ||
+        c->offered - c->phase[2] > 32)
         r->flags |= BAD_ISSUE;
     if (c->tap.word != SENTINEL_WORD)
         r->flags |= BAD_DATA;
-    /* A local Cause stamp one clock before the opening confirms that
-       the short transfer already completed. The long arm records it
-       without imposing a completion point within the dense sweep. */
-    if ((r->bytes == BOUNDARY && !(stamps->cause & IP2)) || (!r->bytes && (stamps->cause & IP2)))
+    if (!r->bytes && (stamps->cause & IP2))
         r->flags |= BAD_IRQ;
+    return true;
+}
 
+static void prg_finish(const struct prd_header *p, struct prd_row *r, unsigned span)
+{
     if (r->bytes) {
-        prd_complete(&p->header, r);
+        prd_complete_span(p, r, span);
         if (cause_read() & IP2)
             r->flags |= BAD_ACK;
     } else {
@@ -119,8 +125,18 @@ static void prg_visit(const struct prg_packet *p, struct prg_row *row, unsigned 
         if ((r->status_after & 15) || (r->mi_after & MI_PI) || (cause_read() & IP2) ||
             r->dram_after != r->dram || r->cart_after != r->cart)
             r->flags |= BAD_IRQ;
-        prd_payload(&p->header, r);
+        prd_payload_span(p, r, span);
     }
+}
+
+static void prg_visit(const struct prg_packet *p, struct prg_row *row, unsigned offset)
+{
+    if (!prg_sample(&p->header, p->origin, row, offset, BUFFER_BYTES, true, false))
+        return;
+    /* The short PRA1 transfer already completes before the guard opens. */
+    if (row->sample.bytes == BOUNDARY && !(row->stamps.cause & IP2))
+        row->sample.flags |= BAD_IRQ;
+    prg_finish(&p->header, &row->sample, BUFFER_BYTES);
 }
 
 static void prg_grade(struct prg_packet *p)
@@ -144,6 +160,8 @@ static void prg_grade(struct prg_packet *p)
         p->header.flags |= r->flags;
     }
 }
+
+static void pgw_compact(struct accu_result *result, const struct prd_header *parent, uint32_t origin);
 
 static void prg_run(struct accu_result *result, unsigned profile)
 {
@@ -194,8 +212,10 @@ static void prg_run(struct accu_result *result, unsigned profile)
         p->header.flags = BAD_SETUP;
     if (!p->header.flags)
         prg_grade(p);
-    p->header.elapsed = TICKS_READ() - start;
     accu_exact_scored(result, p->header.flags, PRD_BAD_TIMING);
+    if (!profile && !p->header.flags)
+        pgw_compact(result, &p->header, p->origin);
+    p->header.elapsed = TICKS_READ() - start;
     accu_probe_capture(profile ? PRD_ID : PRG_ID, p,
                        offsetof(struct prg_packet, rows) + p->header.complete * sizeof p->rows[0]);
 }

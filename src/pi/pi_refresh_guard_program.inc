@@ -1,6 +1,7 @@
     .section .rodata.pi_refresh_guard,"a",@progbits
     .balign 32
-    .globl prg_image, prg_offer, prg_read, prg_poll, prg_sham
+    .globl prg_image, prg_offer, prg_read, prg_poll, prg_sham, pgw_poll
+    .globl prg_schedule, pgw_schedule
 prg_image:
     /* a0 pinned clock record, a1 copied image, a2 guarded DPC origin. */
     addiu $sp,$sp,-64
@@ -48,7 +49,7 @@ prg_offer:
     sw    $s3,12($v1)
     sync
     mfc0  $s2,$9
-    b     .Lprg_schedule
+    b     prg_schedule
      addiu $a2,$a1,4095
 
     .org prg_image + (prd_read-prd_image) - 4
@@ -158,13 +159,14 @@ prg_read:
     b     .Lprg_launch
      nop
 
-.Lprg_schedule:
+prg_schedule:
     /* Target a CPU clock relative to the start of the closing anchor
        Count tick. The warmed runway is independent of WR_LEN's return.
        VR4300 User's Manual §6.3.3 defines Count's half-rate cadence. */
     andi  $t6,$s6,1
     srl   $t7,$s6,1
     addu  $t7,$t7,$s5
+.Lprg_open_wait:
     addiu $s7,$t7,-24
     addiu $t9,$k1,.Lprg_tap_stamps-prg_image
 5:  mfc0  $t0,$9
@@ -202,4 +204,47 @@ prg_read:
      mfc0 $s7,$13
 prg_sham:
     nop
+    .balign 32
+pgw_poll:
+    /* Use the pre-LW Cause stamp as a lower bound when it was
+       clear. Cause.IP2 polling adds no external memory requester.
+       Sample raw MI only after a positive Cause or timeout. */
+    andi  $t0,$s7,0x400
+    bnez  $t0,.Lpgw_wait
+     nop
+    move  $a1,$t8
+    addiu $a1,$a1,-1
+    .balign 32
+.Lpgw_wait:
+    mfc0  $t0,$9
+    mfc0  $v0,$13
+    sll   $t1,$v0,21
+    mfc0  $t2,$9
+    subu  $t3,$a2,$t0
+    or    $t1,$t1,$t3
+    bgezl $t1,.Lpgw_wait
+     move $a1,$t0
+    lw    $v0,0($a0)
+    sw    $a1,PRD_IRQ($s0)
+    sw    $t2,PRD_IRQ+4($s0)
+    b     .Lprg_record
+     sw   $v0,PRD_IRQ+8($s0)
+
+pgw_schedule:
+    /* Round the anchor-relative target forward by at most two Count
+       ticks. Match the DPC-relative RCP phase as well as the CPU half.
+       The divide runs well before the register-only opening runway. */
+    andi  $t6,$s6,1
+    srl   $t7,$s6,1
+    addu  $t7,$t7,$s5
+    subu  $t0,$t7,$k0
+    ori   $t1,$zero,3
+    divu  $zero,$t0,$t1
+    mfhi  $t2
+    subu  $t0,$t1,$t2
+    sltiu $t2,$t2,1
+    addiu $t2,$t2,-1
+    and   $t0,$t0,$t2
+    b     .Lprg_open_wait
+     addu $t7,$t7,$t0
     .org prg_image + PRG_CODE_BYTES
