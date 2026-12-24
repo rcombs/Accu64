@@ -2780,8 +2780,10 @@ python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
 BANK sample. The source is cartridge `0x1006c980`, the destination
 is physical `0x1e8800` and Domain 1 uses `40/12/07/03`.
 The ladder aligns each field start to a witnessed falling BANK
-edge before using the original C5 rising-edge launch path. The
-beam at that rise is retained. The WR_LEN instruction, Count half
+edge before using the original C5 rising-edge launch path. A warmed
+instruction-cache line waits 184 Count from the closing falling-edge
+stamp, then stamps and restores V_SYNC and the vertical window.
+The beam at the subsequent rising BANK edge is retained. The WR_LEN instruction, Count half
 stamps and held Cause.IP2 loop remain at their C5 PCs.
 
 H_START stays closed. Each full profile measures the configured

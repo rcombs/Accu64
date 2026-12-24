@@ -81,13 +81,31 @@ static PDT_CODE bool pdr_ladder_rephase(uint32_t vertical, uint32_t window)
         const uint32_t current = *ri;
         if (previous & ~current & PDR_BANK) {
             const uint32_t edge = TICKS_READ();
-            while (TICKS_READ() - edge < 128) {}
             if ((vi[4] & 0x3fe) || ((*ri ^ current) & PDR_BANK))
                 return false;
-            vi[6] = vertical;
-            vi[10] = window;
-            sync_bus();
-            return vi[6] == vertical && vi[10] == window;
+            const uint32_t deadline = edge + 184;
+            uint32_t elapsed, resume;
+            /* The waiting loop warms the same line that restores the
+               field. No register read or I-cache fill can slip between
+               the successful Count gate and the two VI writes. */
+            __asm__ volatile(
+                ".set push\n"
+                ".set noreorder\n"
+                ".balign 32\n"
+                "1: mfc0 %[elapsed],$9\n"
+                "subu %[elapsed],%[elapsed],%[deadline]\n"
+                "bltz %[elapsed],1b\n"
+                " nop\n"
+                "mfc0 %[resume],$9\n"
+                "sw %[vertical],0(%[sync])\n"
+                "sw %[window],16(%[sync])\n"
+                "sync\n"
+                ".set pop\n"
+                : [elapsed] "=&r"(elapsed), [resume] "=&r"(resume)
+                : [deadline] "r"(deadline), [vertical] "r"(vertical),
+                  [window] "r"(window), [sync] "r"(&vi[6])
+                : "memory");
+            return resume - deadline < 6 && vi[6] == vertical && vi[10] == window;
         }
         previous = current;
     } while (TICKS_READ() - start < 12000);
