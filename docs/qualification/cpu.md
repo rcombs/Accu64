@@ -4490,6 +4490,52 @@ The addressed handoff SHA-256 is
 The scoped ROMs, raw packets, decoder and comparison are indexed under
 `Accu64Validation/runs/6ba193ae61dc2415f58ca7bcba651a733a457c1f4214f8b72b5e7952b1785780/`.
 
+### Far refill isolation
+
+Both #2414 isolation orders passed all 224 visits on direct-boot NTSC
+hardware. The undelayed one-miss arms took 32–34 Count across the
+sweep. The resident pair took 7 Count and the late two-miss arms
+took 54–58 Count. At the edge, the relocated two-miss pair reached
+121 Count, and moving the one-miss B offer later produced up to
+98 Count at the original far B address. The late bands cover the
+new independent-field schedule.
+
+At 2918 Count with V passing, visit 0 and the original shared-index
+PCs, the two-miss span was 58 Count in both console captures and
+116 Count in both ares captures. Their opening brackets intersect
+from −55 to −23 Count. On the forward-first pair, the CP0 opening
+phase agrees and the before-RI BANK differs. In the delayed warm-A
+controls, the one-miss B spans were 33 and 34 Count on console and
+89 and 91 on ares. The estimated B apertures overlap from −25 to
+−3 Count. The independently measured A-only excess and the delayed
+B spans account for the two-miss totals within two CPU clocks in those
+four comparisons. The delay supports B's arrival time as a source of
+the discrepancy. At the earlier empty-V opening, ares measured a
+delayed B stall in one order while the original aliased pair stayed on
+its short path. The RI snapshots and beam bracket leave the actual
+refresh grant and exact bus offer times unresolved.
+
+The addressed ares source, `8c405cf7`, was rebuilt locally. The original
+parameter-1 ROM reproduced the archived raw ares packet byte for byte.
+The rebuilt executable and the historical executable have different
+SHA-256 digests, both recorded in the receipt.
+
+The cold Default scope passed all 128 visits. Warm parameters 0–6
+and a closing Default repeat also passed. The first unselected-ROM
+Default dispatch completed in 159.970 ms from USB RUN to test end.
+The full isolation sweeps took 3.85 and 3.88 seconds.
+
+| Cold console scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Argument 5 | `7b974636cb69221032e775ba4d077e63ed557a9eec72869117f2b0f52f30f73c` | `cf3cf787b83ac65d549f0ae0b5f43f8c5d96de969b2c7b1698d4dcdf847b0987` |
+| Argument 6 | `e3948184a301f3890fc23b300a5b15b8c8c8b391d982350fb70d236649b205fe` | `b47c1c7b0eb8361f2717fab5d9406681b7276f7c5c3de839d775a0aafcb0b335` |
+| Argument 0 | `0ba121a9e45b66587dcb83046d3ab9036d08879f063064bcec9f3a2f073cb267` | `9f5d4a5e0ab27ba38bed1f1dbfb63c089737d7bb1a38b9a091d499caecd0c897` |
+
+The addressed handoff SHA-256 is
+`08bc274cfa17ba8e372afed367d3efe33f695a656aeca2915da5d490f5ebabfe`.
+The ROMs, raw packets and bracket-matched comparisons are indexed under
+`Accu64Validation/runs/icl-far-single-miss-df4bcf60/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
