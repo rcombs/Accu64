@@ -580,6 +580,8 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {PTB_ID, "pi.terminal-destination-prime (CPU clocks)", ptb_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2864},
+    {PRG_ID, "pi.refresh-guard-admission (CPU clocks)", prg_default,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(PDS_ID, "pi.first-drain-single-register (CPU clocks)", pds_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2683),
     {0},

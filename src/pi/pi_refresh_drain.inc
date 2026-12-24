@@ -76,6 +76,17 @@ static int prd_ordinal(uint32_t edge, uint32_t anchor)
     return (difference + (difference < 0 ? -PRD_BANK_COUNT / 2 : PRD_BANK_COUNT / 2)) / PRD_BANK_COUNT;
 }
 
+static void prd_project_sample(struct band *bound, struct prd_read edge, uint32_t launch, int steps)
+{
+    const int pad = abs(steps) * PRD_PERIOD_MARGIN;
+    const int lo = (int32_t)(edge.lo - launch) + steps * PRD_BANK_COUNT - pad;
+    const int hi = (int32_t)(edge.hi - launch) + steps * PRD_BANK_COUNT + pad;
+    if (lo > bound->lo)
+        bound->lo = lo;
+    if (hi < bound->hi)
+        bound->hi = hi;
+}
+
 static bool prd_project_edge(const struct prd_clock *c, struct band *edge)
 {
     if (!c->done || !prd_edge_valid(c->prior) || !prd_edge_valid(c->anchor) ||
@@ -95,16 +106,8 @@ static bool prd_project_edge(const struct prd_clock *c, struct band *edge)
     const struct prd_read edges[] = {c->prior, c->anchor, c->follow};
     const int steps[] = {1 - prior, 1, 1 - follow};
     struct band bound = {INT32_MIN, INT32_MAX};
-    for (unsigned i = 0; i < LEN(edges); ++i) {
-        const int pad = abs(steps[i]) * PRD_PERIOD_MARGIN;
-
-        const int lo = (int32_t)(edges[i].lo - c->phase[2]) + steps[i] * PRD_BANK_COUNT - pad;
-        const int hi = (int32_t)(edges[i].hi - c->phase[2]) + steps[i] * PRD_BANK_COUNT + pad;
-        if (lo > bound.lo)
-            bound.lo = lo;
-        if (hi < bound.hi)
-            bound.hi = hi;
-    }
+    for (unsigned i = 0; i < LEN(edges); ++i)
+        prd_project_sample(&bound, edges[i], c->phase[2], steps[i]);
     *edge = bound;
     return bound.lo <= bound.hi;
 }
@@ -114,42 +117,44 @@ static bool prd_project(struct prd_row *r)
     return prd_project_edge(&r->clock, &r->edge);
 }
 
-static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned tap_offset)
+static bool prd_prepare(const struct prd_header *p, struct prd_row *r, unsigned tap_offset)
 {
     uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
     for (unsigned i = 0; i < BUFFER_BYTES / 4; ++i)
         buffer[i] = SENTINEL_WORD;
     data_cache_hit_writeback_invalidate(buffer, BUFFER_BYTES);
 
-    r->cart = p->header.page_base + (r->page ? PAGE_BYTES - CROSS_AT : 0);
-    r->dram = p->header.destination;
+    r->cart = p->page_base + (r->page ? PAGE_BYTES - CROSS_AT : 0);
+    r->dram = p->destination;
     r->status_before = pi[REG_STATUS];
     r->mi_before = *mi;
     if ((r->status_before & 15) || (r->mi_before & MI_PI)) {
         r->flags |= BAD_SETUP;
-        return;
+        return false;
     }
     pi[REG_DRAM] = r->dram;
     pi[REG_CART] = r->cart;
 
-    const unsigned index = (r->cart - p->header.asset) / 2;
+    const unsigned index = (r->cart - p->asset) / 2;
     const unsigned word = index + tap_offset / 2;
     r->expected_word = tap_offset < r->bytes ? (uint32_t)payload(word) << 16 | payload(word + 1) : SENTINEL_WORD;
+    return true;
+}
 
-    PRD_CLOCK = (struct prd_clock){.lead = r->lead, .length = r->bytes - 1,
-        .bank = r->bank * PRD_BANK_BIT, .tap_age = r->tap_age,
-        .tap_address = r->tap_age ? (r->dram + tap_offset) | 0xa0000000u : 0};
-    ((void (*)(struct prd_clock *, void *))CODE)(&PRD_CLOCK, CODE);
-    r->clock = PRD_CLOCK;
+static void prd_payload(const struct prd_header *p, struct prd_row *r)
+{
+    struct row guard = {.bytes = r->bytes, .expected = r->expected_word,
+        .clock = {.tap_age = r->tap_age, .tap = {.data = r->clock.tap.word}}};
+    check_payload(&guard, (r->cart - p->asset) / 2);
+    r->mismatches = guard.mismatches;
+    r->guards = guard.guards;
+    r->hash = guard.hash;
+    r->flags |= guard.failed;
+}
+
+static void prd_complete(const struct prd_header *p, struct prd_row *r)
+{
     const struct prd_clock *const c = &r->clock;
-
-    if (!prd_project(r))
-        r->flags |= BAD_PHASE;
-    if (c->phase[1] - c->phase[0] > 1 || c->phase[2] - c->phase[1] > 1 ||
-        c->phase[2] - c->anchor.hi - r->lead > 8 || c->offered - c->phase[2] > 32 ||
-        (r->tap_age && (c->tap.lo - c->offered - r->tap_age > 8 || c->tap.hi - c->tap.lo > 128 ||
-                        c->irq.hi - c->tap.hi > PIB_LIMIT)))
-        r->flags |= BAD_ISSUE;
     if (!idle() || !(c->irq.word & MI_PI) || c->irq.hi - c->phase[2] > PIB_LIMIT) {
         r->flags |= BAD_IRQ;
         return;
@@ -166,14 +171,29 @@ static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned ta
     r->mi_acked = *mi;
     if ((r->mi_acked & MI_PI) || (pi[REG_STATUS] & 15))
         r->flags |= BAD_ACK;
+    prd_payload(p, r);
+}
 
-    struct row guard = {.bytes = r->bytes, .expected = r->expected_word,
-        .clock = {.tap_age = r->tap_age, .tap = {.data = c->tap.word}}};
-    check_payload(&guard, index);
-    r->mismatches = guard.mismatches;
-    r->guards = guard.guards;
-    r->hash = guard.hash;
-    r->flags |= guard.failed;
+static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned tap_offset)
+{
+    if (!prd_prepare(&p->header, r, tap_offset))
+        return;
+
+    PRD_CLOCK = (struct prd_clock){.lead = r->lead, .length = r->bytes - 1,
+        .bank = r->bank * PRD_BANK_BIT, .tap_age = r->tap_age,
+        .tap_address = r->tap_age ? (r->dram + tap_offset) | 0xa0000000u : 0};
+    ((void (*)(struct prd_clock *, void *))CODE)(&PRD_CLOCK, CODE);
+    r->clock = PRD_CLOCK;
+    const struct prd_clock *const c = &r->clock;
+
+    if (!prd_project(r))
+        r->flags |= BAD_PHASE;
+    if (c->phase[1] - c->phase[0] > 1 || c->phase[2] - c->phase[1] > 1 ||
+        c->phase[2] - c->anchor.hi - r->lead > 8 || c->offered - c->phase[2] > 32 ||
+        (r->tap_age && (c->tap.lo - c->offered - r->tap_age > 8 || c->tap.hi - c->tap.lo > 128 ||
+                        c->irq.hi - c->tap.hi > PIB_LIMIT)))
+        r->flags |= BAD_ISSUE;
+    prd_complete(&p->header, r);
 }
 
 static unsigned prd_release_arm(struct prd_row *r, unsigned cell)
@@ -325,8 +345,33 @@ static void prd_grade(const struct prd_packet *p)
     }
 }
 
+static struct prd_header prd_configure(unsigned total, unsigned profile)
+{
+    struct packet *const setup = &PACKET;
+    const uint32_t entry_status = pi[REG_STATUS], entry_mi = *mi;
+    /* A completed transport from the launcher may leave only its ACK
+       pending. Never reset an active PI transaction to start the test. */
+    if ((entry_status & 15) == PI_IRQ && (entry_mi & MI_PI))
+        pi[REG_STATUS] = 2;
+    WORKSPACE.active = NULL;
+    WORKSPACE.unexpected = 0;
+    setup->asset = setup->page_base = setup->vi_control = setup->h_start = setup->current = setup->ri_before = 0;
+    memset(setup->domain, 0, sizeof setup->domain);
+    const bool configured = configure(setup);
+    return (struct prd_header){.magic = PRD_MAGIC, .version = 1, .stride = sizeof(struct prd_row),
+        .expected = total, .flags = configured ? 0 : BAD_SETUP, .profile = profile,
+        .asset = setup->asset, .page_base = setup->page_base, .destination = PhysicalAddr(DEST),
+        .page_bytes = PAGE_BYTES, .break_at = CROSS_AT,
+        .domain = {setup->domain[0], setup->domain[1], setup->domain[2], setup->domain[3]},
+        .code = (uintptr_t)CODE, .code_bytes = PRD_PC(prd_image_end) - (uintptr_t)CODE,
+        .offer_pc = PRD_PC(prd_offer), .poll_pc = PRD_PC(prd_poll), .tap_pc = PRD_PC(prd_read),
+        .vi_control = setup->vi_control, .h_start = setup->h_start, .current = setup->current,
+        .ri_before = setup->ri_before, .entry_status = entry_status, .entry_mi = entry_mi};
+}
+
 #include "pi_terminal_sample.inc"
 #include "pi_terminal_bank_prime.inc"
+#include "pi_refresh_guard.inc"
 
 static void prd_test(struct accu_result *result)
 {
@@ -335,6 +380,10 @@ static void prd_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= PRG_FORWARD) {
+        prg_run(result, profile);
+        return;
+    }
     if (profile >= PTM_FORWARD) {
         ptm_run(result, profile);
         return;
@@ -348,30 +397,10 @@ static void prd_test(struct accu_result *result)
                                   : taps ? LEN(prd_taps) * 3 : lead_count * 4;
     const unsigned total = cells * PRD_BANKS * PRD_VISITS;
     const uint32_t start = TICKS_READ();
-    struct packet *const setup = &PACKET;
     struct prd_packet *const p = &PRD_PACKET;
-    const uint32_t entry_status = pi[REG_STATUS], entry_mi = *mi;
-    /* A completed transport from the launcher may leave only its ACK
-       pending. Never reset an active PI transaction to start the test. */
-    if ((entry_status & 15) == PI_IRQ && (entry_mi & MI_PI))
-        pi[REG_STATUS] = 2;
-    WORKSPACE.active = NULL;
-    WORKSPACE.unexpected = 0;
-    setup->asset = setup->page_base = setup->vi_control = setup->h_start = setup->current = setup->ri_before = 0;
-    memset(setup->domain, 0, sizeof setup->domain);
-    const bool configured = configure(setup);
-    const struct prd_header header = {.magic = PRD_MAGIC, .version = 1, .stride = sizeof(struct prd_row),
-        .expected = total, .flags = configured ? 0 : BAD_SETUP, .profile = profile,
-        .asset = setup->asset, .page_base = setup->page_base, .destination = PhysicalAddr(DEST),
-        .page_bytes = PAGE_BYTES, .break_at = CROSS_AT,
-        .domain = {setup->domain[0], setup->domain[1], setup->domain[2], setup->domain[3]},
-        .code = (uintptr_t)CODE, .code_bytes = PRD_PC(prd_image_end) - (uintptr_t)CODE,
-        .offer_pc = PRD_PC(prd_offer), .poll_pc = PRD_PC(prd_poll), .tap_pc = PRD_PC(prd_read),
-        .vi_control = setup->vi_control, .h_start = setup->h_start, .current = setup->current,
-        .ri_before = setup->ri_before, .entry_status = entry_status, .entry_mi = entry_mi};
-    p->header = header;
+    p->header = prd_configure(total, profile);
 
-    if (configured && p->header.code_bytes == PRD_CODE_BYTES) {
+    if (!p->header.flags && p->header.code_bytes == PRD_CODE_BYTES) {
         accu_install_code(CODE, prd_image, PRD_CODE_BYTES);
         for (unsigned i = 0; i < total; ++i) {
             const unsigned visit = i / (total / PRD_VISITS);
@@ -419,6 +448,7 @@ static const struct accu_parameter_range prd_ranges[] = {
     {PTM_FORWARD, PTM_REVERSE, 1, "Isolated MI_INTR, PI_STATUS and Cause completion cuts"},
     {PTM_PHASE_LOW, PTM_PHASE_HIGH, 1, "Six PI launch phases with crossed and single-page sources"},
     {PTM_BUFFER_LOW, PTM_BUFFER_HIGH, 1, "256-byte Cause samples across cartridge page placements"},
+    {PRG_FORWARD, PRG_REVERSE, 1, "Dependent guard-load refresh onset with parked PI controls"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};

@@ -20,4 +20,12 @@
 #define PRD_BANK_COUNT   2979
 #define PTM_CODE_BYTES   0x600
 
+#define PRG_EXTRA        PRD_CLOCK_BYTES
+#define PRG_OPEN0        (PRG_EXTRA + 24)
+#define PRG_OPEN1        (PRG_OPEN0 + 4)
+#define PRG_CLOSE1       (PRG_OPEN1 + 4)
+#define PRG_CAUSE        (PRG_CLOSE1 + 4)
+#define PRG_CLOCK_BYTES  (PRG_CAUSE + 4)
+#define PRG_CODE_BYTES   0x800
+
 #endif

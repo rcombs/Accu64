@@ -1715,6 +1715,7 @@
     {"id": 2862, "name": "pi.terminal-interrupt-sample (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2863, "name": "cpu.branch.hot-annulled-load (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2864, "name": "pi.terminal-destination-prime (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2865, "name": "pi.refresh-guard-admission (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
