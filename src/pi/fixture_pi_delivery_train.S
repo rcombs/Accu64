@@ -12,6 +12,7 @@
     .globl pdt_compare_end, pdt_compare_prefill, pdt_compare_branch, pdt_compare_open
     .globl pde_tap_start, pde_tap_age, pde_tap_end, pde_tap_prefill, pde_tap_branch
     .globl pdt_spin_setup
+    .globl pdt_issue, pdt_restart, psa_restart_return, psa_end, psa_prefill
 
 #include "vi/vi_irq_context.inc"
 
@@ -207,7 +208,7 @@ pdt_open_wait:
     nop
     nop
 
-.Lissue:
+pdt_issue:
     lui     $t0,0xa430
     lui     $t1,0xa440
     lw      $t2,8($t0)
@@ -290,7 +291,8 @@ pdt_resume:
     addiu   $s1,$s1,4096
 pdt_chunk_limit:
     sltiu   $t0,$t0,PDT_CHUNKS
-    bnez    $t0,.Lissue
+pdt_restart:
+    bnez    $t0,pdt_issue
      addiu  $s0,$s0,PDT_ROW_BYTES
     b       .Lexit
      nop
@@ -414,6 +416,21 @@ pde_tap_prefill:
     addiu   $t1,$t0,pde_tap_end-pdt_runner
 pde_tap_branch:
     .word   0x10000000 | (((pde_tap_start-pdt_spin_setup-4) >> 2) & 0xffff)
+
+    /* Second-offer sweep. The original conditional restart branches
+       directly to pdt_issue or enters the warmed end of this sled.
+       The return branch and its delay slot contribute two cycles. */
+    .balign 32,0
+    .rept PSA_MAX_DELAY-2
+    nop
+    .endr
+psa_restart_return:
+    b       pdt_issue
+     nop
+    .balign 32,0
+psa_end:
+psa_prefill:
+    addiu   $t1,$t0,psa_end-pdt_runner
 
     .balign 32,0
     .globl pdv_gate, pdv_gate_end

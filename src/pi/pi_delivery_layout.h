@@ -23,6 +23,7 @@
 #define PDV_GATE 0x801d7000
 #define PDV_GATE_BYTES 0x100
 #define PDV_GATE_DELAY 128
+#define PSA_MAX_DELAY 88
 #define PDT_MARK 0xc2641f3a
 #define PDT_OPEN 512
 #define PDT_WAIT 62000

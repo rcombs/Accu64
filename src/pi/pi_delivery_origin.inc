@@ -47,9 +47,9 @@ static inline uint32_t pdv_pixel_word(unsigned row)
     return row & 16 ? 0x21512151u : 0x39ad39adu;
 }
 
-static PDT_CODE void pdv_seed(unsigned placement)
+static PDT_CODE void pdv_seed_screen(uint32_t origin)
 {
-    uint32_t *const screen = (void *)(uintptr_t)(0x80000000u | pdv_origins[placement]);
+    uint32_t *const screen = (void *)(uintptr_t)(0x80000000u | origin);
     for (unsigned y = 0; y < HEIGHT; ++y) {
         const uint32_t word = pdv_pixel_word(y);
         for (unsigned x = 0; x < WIDTH / 2; ++x)
@@ -58,9 +58,9 @@ static PDT_CODE void pdv_seed(unsigned placement)
     data_cache_hit_writeback_invalidate(screen, PDV_SCREEN_BYTES);
 }
 
-static PDT_CODE bool pdv_screen(unsigned placement, uint32_t *out)
+static PDT_CODE bool pdv_check_screen(uint32_t origin, uint32_t *out)
 {
-    uint32_t *const screen = (void *)(uintptr_t)(0x80000000u | pdv_origins[placement]);
+    uint32_t *const screen = (void *)(uintptr_t)(0x80000000u | origin);
     data_cache_hit_invalidate(screen, PDV_SCREEN_BYTES);
     const volatile uint32_t *const words = screen;
     uint32_t hash = 2166136261u;
@@ -78,6 +78,16 @@ static PDT_CODE bool pdv_screen(unsigned placement, uint32_t *out)
     return intact;
 }
 
+static inline void pdv_seed(unsigned placement)
+{
+    pdv_seed_screen(pdv_origins[placement]);
+}
+
+static inline bool pdv_screen(unsigned placement, uint32_t *out)
+{
+    return pdv_check_screen(pdv_origins[placement], out);
+}
+
 static PDT_CODE bool pdv_setting(struct pdv_setting *s, uint32_t origin, uint32_t vertical, unsigned line)
 {
     typedef unsigned (*setup_fn)(struct pdv_setting *, uint32_t, uint32_t, unsigned);
@@ -86,11 +96,11 @@ static PDT_CODE bool pdv_setting(struct pdv_setting *s, uint32_t origin, uint32_
            s->write.hi - s->write.lo <= 160;
 }
 
-static PDT_CODE bool pdv_window(struct pdv_row *r, bool full)
+static PDT_CODE bool pdv_window_at(struct pdv_row *r, bool full, uint32_t origin)
 {
     /* Settle for five lines in compact mode and for an empty field in
        the full scope. Both program treatment at 522. */
-    const uint32_t origin = pdv_origins[r->placement], vertical = pdv_windows[r->window];
+    const uint32_t vertical = pdv_windows[r->window];
     const unsigned neutral_line = full ? PDV_NEUTRAL_LINE : PDV_COMPACT_NEUTRAL_LINE;
     if (!pdv_setting(&r->neutral, origin, pdv_windows[1], neutral_line))
         return false;
@@ -101,6 +111,11 @@ static PDT_CODE bool pdv_window(struct pdv_row *r, bool full)
     r->origin_before = vi[1];
     r->vertical_before = vi[10];
     return !vi[9] && vi[0] == VI_CONTROL && r->origin_before == origin && r->vertical_before == vertical;
+}
+
+static inline bool pdv_window(struct pdv_row *r, bool full)
+{
+    return pdv_window_at(r, full, pdv_origins[r->placement]);
 }
 
 static PDT_CODE void pdv_measure(const struct pdt_fixture *f, struct pdv_row *r, bool full)
@@ -236,6 +251,7 @@ static PDT_CODE bool pdv_compare_image(void)
 
 #include "pi_third_origin_prefix.inc"
 #include "pi_initial_origin_edge.inc"
+#include "pi_second_admission.inc"
 
 static PDT_CODE void pdv_run(struct accu_result *result)
 {
@@ -250,6 +266,10 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     const unsigned scope = accu_test_argument();
     if (scope == PDI_SCOPE || scope == PDE_SCOPE) {
         pdi_run(result, scope);
+        return;
+    }
+    if (scope == PSA_SCOPE || scope == PSA_REVERSE) {
+        psa_run(result, scope);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -311,6 +331,7 @@ static const struct accu_parameter_range pdv_ranges[] PDT_DATA = {
     {PDP_SCOPE, PDP_SCOPE, 1, "Held third-transfer buffer prefixes with matched VI origins"},
     {PDI_SCOPE, PDI_SCOPE, 1, "First-transfer buffers and signed VI offer skew"},
     {PDE_SCOPE, PDE_SCOPE, 1, "Early line-edge PI prefixes and independent second-buffer taps"},
+    {PSA_SCOPE, PSA_REVERSE, 1, "Second PI offer spacing"},
 };
 static const struct accu_parameters pdv_parameters = {
     .ranges = pdv_ranges, .range_count = sizeof pdv_ranges / sizeof *pdv_ranges,
