@@ -20,6 +20,13 @@
 /* Temporary register stamps, copied out before filling the edge record. */
 #define ICL_PRE_OPEN ICL_SAMPLE_BYTES
 #define ICL_POST_CLOSE (ICL_PRE_OPEN + 4)
+#define ICL_PRE_TAG_A (ICL_POST_CLOSE + 4)
+#define ICL_PRE_TAG_B (ICL_PRE_TAG_A + 4)
+#define ICL_SINGLE_RUNNER_BYTES 0x2a0
+/* The runner's low byte and live beam bit retain their IDR meanings. */
+#define ICL_DROP_A 0x200
+#define ICL_DROP_B 0x400
+#define ICL_PRIME_ALIAS_A 0x800
 #define ACCU_ICACHE_CLOSED_LINE 2414
 
 #endif

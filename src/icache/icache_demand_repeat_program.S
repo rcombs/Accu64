@@ -7,7 +7,9 @@
     .set push
     .set noreorder
     .set nomacro
-#ifdef IDR_GUARDED_PROFILE
+#ifdef IDR_SINGLE_PROFILE
+    .section .rodata.accu64.after_scopes.final.105.icache_single_miss,"a",@progbits
+#elif defined(IDR_GUARDED_PROFILE)
     .section .rodata.accu64.after_scopes.final.104.icache_near_line,"a",@progbits
 #elif defined(IDR_CLOSED_PROFILE)
     .section .rodata.accu64.after_scopes.final.102.icache_closed_line,"a",@progbits
@@ -43,13 +45,15 @@ idr_runner:
        bit 8 selects a live beam. a3 is the output. */
     or    $t9,$ra,$zero
 #ifdef IDR_LOCALITY_PROFILE
-#ifdef IDR_GUARDED_PROFILE
+#if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
     addiu $sp,$sp,-32
+#endif
+#ifdef IDR_GUARDED_PROFILE
     sd    $s2,16($sp)
     sd    $s3,24($sp)
     lw    $s2,ICL_TAG_A($a3)   /* Requested opening phase. */
     lw    $s3,ICL_TAG_B($a3)   /* Guarded DPC Count reference. */
-#else
+#elif !defined(IDR_SINGLE_PROFILE)
     addiu $sp,$sp,-16
 #endif
     sd    $s0,0($sp)
@@ -72,9 +76,14 @@ idr_runner:
     jalr  $a1
      or   $v1,$zero,$zero
     and   $t0,$v0,$v1
+#ifdef IDR_SINGLE_PROFILE
+    b     .Lsingle_prime
+     lui  $t8,0xa440
+.Lsingle_ready:
+#else
     beqz  $t0,.Lfailure
      lui  $t8,0xa440
-
+#endif
     mfc0  $t1,$9
     lw    $t4,16($t8)
     mfc0  $t3,$9
@@ -141,7 +150,11 @@ idr_runner:
 .Lsham:
     or    $s1,$zero,$zero
     b     .Lprimed
+#ifdef IDR_SINGLE_PROFILE
+     mfc0 $s2,$9             /* Replace the sham delay-slot NOP at OPEN - 12. */
+#else
      or   $s1,$s1,$zero
+#endif
 .Lprimed:
     mfc0  $a2,$9
 #endif
@@ -177,7 +190,7 @@ idr_close:
     nop
     nop
 #ifdef IDR_CLOSED_PROFILE
-#ifdef IDR_GUARDED_PROFILE
+#if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
     mfc0  $s3,$9
 #endif
     lw    $t5,16($t8)
@@ -219,7 +232,7 @@ idr_close:
 #ifdef IDR_LOCALITY_PROFILE
     sw    $s0,IDL_PRIME_OPEN($a3)
     sw    $a2,IDL_PRIME_CLOSE($a3)
-#ifdef IDR_GUARDED_PROFILE
+#if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
     sw    $s2,ICL_PRE_OPEN($a3)
     sw    $s3,ICL_POST_CLOSE($a3)
 #endif
@@ -233,7 +246,7 @@ idr_close:
 .Ldone:
     ld    $s0,0($sp)
     ld    $s1,8($sp)
-#ifdef IDR_GUARDED_PROFILE
+#if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
     ld    $s2,16($sp)
     ld    $s3,24($sp)
     jr    $t9
@@ -285,6 +298,38 @@ idr_close:
     b     .Lguard_open_lead
      nop
     .set at
+#endif
+#ifdef IDR_SINGLE_PROFILE
+    .org idr_runner + 0x200
+.Lsingle_prime:
+    /* Both helper calls have finished. Install A on the shared index or
+       invalidate the selected disjoint indices before acquiring the beam. */
+    sd    $s2,16($sp)
+    beqz  $t0,.Lfailure
+     sd   $s3,24($sp)
+    andi  $t0,$a2,ICL_PRIME_ALIAS_A
+    beqz  $t0,4f
+     andi $t0,$a2,ICL_DROP_A
+    cache 0x14,0($a0)
+4:  beqz  $t0,5f
+     andi $t0,$a2,ICL_DROP_B
+    cache 0x00,0($a0)
+5:  beqz  $t0,6f
+     nop
+    cache 0x00,0($a1)
+6:  sync
+    mfc0  $t5,$28
+    cache 0x04,0($a0)
+    nop
+    nop
+    mfc0  $t6,$28
+    cache 0x04,0($a1)
+    sw    $t6,ICL_PRE_TAG_A($a3)
+    nop
+    mfc0  $t6,$28
+    mtc0  $t5,$28
+    b     .Lsingle_ready
+     sw   $t6,ICL_PRE_TAG_B($a3)
 #endif
     .org idr_runner + IDR_RUNNER_BYTES - IDR_LINE
     .org idr_runner + IDR_RUNNER_BYTES

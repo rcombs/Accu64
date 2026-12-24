@@ -1,0 +1,12 @@
+/* Change the initial tags before the original ICL1 beam gate. */
+#include "icache_demand_locality_layout.h"
+#define IDR_LOCALITY_PROFILE
+#define IDR_CLOSED_PROFILE
+#define IDR_SINGLE_PROFILE
+#define idr_runner icl_single_runner
+#define idr_open icl_single_open
+#define idr_pair icl_single_pair
+#define idr_close icl_single_close
+#undef IDR_RUNNER_BYTES
+#define IDR_RUNNER_BYTES ICL_SINGLE_RUNNER_BYTES
+#include "icache_demand_repeat_program.S"

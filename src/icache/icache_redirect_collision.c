@@ -275,11 +275,15 @@ static const char icl_forward[] ICL_SCOPE_DATA = "Far edge sweep";
 static const char icl_reverse[] ICL_SCOPE_DATA = "Far edge sweep, reverse first";
 static const char icl_train[] ICL_SCOPE_DATA = "Guarded near train";
 static const char icl_train_reverse[] ICL_SCOPE_DATA = "Guarded near train, reverse first";
+static const char icl_single[] ICL_SCOPE_DATA = "Far refill isolation";
+static const char icl_single_reverse[] ICL_SCOPE_DATA = "Far refill isolation, reverse first";
 static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {1, 1, 1, icl_forward},
     {2, 2, 1, icl_reverse},
     {3, 3, 1, icl_train},
     {4, 4, 1, icl_train_reverse},
+    {5, 5, 1, icl_single},
+    {6, 6, 1, icl_single_reverse},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {
