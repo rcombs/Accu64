@@ -5397,3 +5397,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mar1.z64 2460 2
 python3 -B tools/check_pi_posted_read.py mailbox.bin --check
 python3 -B tools/check_pi_posted_read.py raw.bin --json
 ```
+
+### AKR1 PI_STATUS return and posted interrupt acknowledgment
+
+**#2858** isolates two sequences from the PDP1 PI service macro.
+The return arm places the original three cached result stores
+before one PI_STATUS load, then records that result with a dependent
+store. At the same PCs an independent store uses the preloaded value.
+A separate arm inserts one NOP before the dependent store, and a
+no-load control retains the cached stores and final ORI. Count
+triplets enclose the sequence and resolve both Count halves.
+
+The ACK arm preserves the original PI_STATUS write, ACK-close Count
+stamp, SYNC, two resident stores, MI-read opening Count stamp, and
+MI_INTR read. Its reciprocal control replaces SYNC with a NOP.
+The gap series uses a fixed write slot and inserts zero to six, 12,
+or 64 intervening slots before MI_INTR. Each nonzero gap has a
+SYNC variant and every shape has a no-write control. The immediate
+ACK-only arm ends before the read and resolves the half at the
+anchor's ACK-close stamp. Raw internal stamps are retained in the
+anchor. The outer triplets give exact CPU-clock spans.
+
+Every body runs at all six Count-half and CPU/RCP phases from the
+guarded DPC origin. A completed 32-byte DMA establishes the held
+PI interrupt for the pending arm. The idle arm runs without that
+transfer. The fixture crosses an empty VI field, stops scanout, and
+uses a bounded refresh pause for the resident code. Refresh stays
+enabled during DMA and resumes before payload verification. The
+ROM checks the ordered MI value, PI state and cursors, the physical
+tag and values of the resident result line, payload, and guards.
+
+The verdict grades each phase and the matched load, write, and
+pending-state contrasts in CPU clocks. Default includes both
+PDP1 anchors, the return series, and adjacent, drained, and
+issue-only ACK controls. Parameters 1 and 2 select the full sweep
+in reciprocal orders.
+
+[VR4300 User's Manual, load interlock and write buffer](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[CP0 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[PI_STATUS acknowledgment](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 akr1.z64 2858 1
+python3 -B tools/check_pi_ack_return.py mailbox.bin --check --json phases.json
+```
