@@ -3398,6 +3398,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pds2.z64 2683 4
 python3 -B tools/check_pi_single_drain.py --rom pds2.z64 --check --json mailbox.bin
 ```
 
+##### PDC1 independent PI completion cuts
+
+**#2683 parameters 7 and 8** visit the 256-byte continuing PWD `0x12`
+transfer in opposite orders. Each opening from 2,328 through 2,348
+CPU clocks runs an active NOP, MI_VERSION, PI_STATUS, and VI_CURRENT
+arm. The common PDS2 cartridge source, destination, prime, WR_LEN PC,
+register tap PC, parked PI_STATUS phase calibration and rising RI BANK
+gate carry over. Each arm begins at the same verified launch half.
+
+The worker takes one Cause.IP2 sample at a deadline from the WR_LEN
+opening, stepping one CPU clock per visit from 4,630 through 4,641.
+It uses the read's closing Count half to enter the deadline gate at
+a consistent half. Four Count stamps around the Cause read recover
+the actual sample opening. The worker then waits for terminal PI
+completion and acknowledges it after validating the cursors. The
+guest grades each independent Cause bit, the read clocks, the launch
+bracket and the payload and guard words. [VR4300 Count and Cause registers](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Parameter 9 uses the standard short refresh guard and retains seven
+openings in both orders with VI stopped. The decoder reports the
+read cost against its parked timing, the last clear and first set
+Cause cuts, and the signed completion shift from the NOP arm.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdc1.z64 2683 7
+python3 -B tools/check_pi_command_cut.py --check --json mailbox.bin
+```
+
+[Original-console qualification](qualification/memory.md#pdc1-independent-pi-completion-cuts).
+
 #### PRW1 idle cartridge ROM data loads
 
 **#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
