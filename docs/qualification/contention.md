@@ -3534,6 +3534,58 @@ packets, and the fitted comparison are in the TAS-Mini archive
 
 [Fixture and decoder](../memory.md#pra1-dependent-guard-load-admission-across-refresh)
 
+### PGW1 compensated PI tail and guard return
+
+Four independent NTSC direct SummerCart64 boots passed each of the
+960-visit sweeps on #2513 parameters 0xf through 0x12. The first two
+use stopped VI and the next two use enabled VI with closed H_START
+and an empty V window. Each capture has 400 paired contrasts with
+overlapping RI-relative guard openings and launch brackets. The
+WR_LEN slot and guard opening use the same DPC-relative residue.
+The guard is eight bytes beyond the largest DMA at physical
+`0x1a6308`. All payload, cursor, poison, and ACK witnesses pass.
+
+At the held target of 5,968 CPU clocks and nominal launch skew zero,
+the PI tail adds the following clocks to its same-launch 128-byte-only
+control. Each band is formed from signed matched pairs within that
+video state.
+
+| Tail bytes | VI stopped | Empty V and closed H |
+| ---: | ---: | ---: |
+| 8 | +7…+20 | +7…+26 |
+| 16 | +7…+27 | −4…+20 |
+| 32 | +2…+25 | +2…+14 |
+| 64 | 0…+30 | 0…+24 |
+| 128 | +18…+31 | +18…+30 |
+
+For the 128-byte tail the paired opening changes by −4…+2 clocks
+relative to the anchor's closing tick. The return shifts +18…+33
+clocks stopped and +20…+30 empty V. All active tails have Cause.IP2
+clear at that opening. The independent full-tail Cause cut is
+3…22 Count later with VI stopped and 3…23 later with empty V
+after subtracting the actual launch shift from the early control.
+This delay is also present with the CPU guard removed. The shorter
+tail differences overlap and the exact PI grant remains unresolved.
+
+At +24 Count launch skew, the 128-byte tail contrast falls to
+−9…+11 clocks stopped and −15…+9 empty V. In both configurations
+the full-tail Cause-only contrast falls inside −8…+10 Count.
+At the settled guard cut the tail and 128-byte-only arms take 36
+clocks and the parked arm takes 44.
+
+The ROM scores the full-tail held and later launch comparisons,
+the separate Cause control, and the settled reads. The compact
+#2865 path adds 72 visits to the original 24 PRA1 visits.
+The compact row passes in 86.816 ms on the first warm dispatch
+and 71.501 ms after the holdouts. All 13 warm dispatches pass,
+including the PRA1, PRD1, PTM1, PTB1, PIB1 and PBI1 controls.
+The addressed request SHA-256 is
+`7eaca593213cb3afcb5cd64e7f4deae0fd3ace2afc834e7b0fea16ee8650a7bb`.
+The ROMs, raw packets, signed per-visit comparisons and controls
+are in `Accu64Validation/runs/pi-writer-guard-release-7eaca593213c/`.
+
+[Fixture and decoder](../memory.md#pgw1-compensated-pi-tail-versus-a-dependent-guard-load)
+
 ### PTM1 isolated PI completion samples
 
 Two independent original NTSC Expansion Pak cold boots passed all

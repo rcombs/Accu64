@@ -3528,7 +3528,8 @@ BANK, launch and opening cohort.
 
 The ROM scores the settled reads, the full-tail penalty in the
 held refresh window, its decay on the later launch, and the
-independent Cause delay relative to the early launch. Compact
+independent Cause delay relative to the early launch. PGW1 uses
+CPU clocks for its score, including under #2513's shared label. Compact
 **#2865 Default** keeps the 24 PRA1 visits and adds 72 PGW1 visits
 covering 8 and 128 byte tails. **#2513/0x13** exports the same
 compact PGW1 cohort on its own. The Default raw report stays PRA1.
