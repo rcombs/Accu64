@@ -2860,8 +2860,8 @@ vertical window empty and programs treatment at halfline 522 after
 one empty field. Default installs the origin at halfline 512, five
 lines before the same treatment gate at 522.
 The worker opens the first WR_LEN offer after halfline 208. Default
-uses the VI compare interrupt to bracket this edge and acknowledges
-it before the first offer. The full scope retains the CURRENT poll.
+and the full PDV1 scope use the VI compare interrupt to bracket this
+edge and acknowledge it before the first offer.
 The ROM checks the first-offer overlap and allows up to 32
 Count of measured dwell separation across the four arms, reflecting
 the polling aperture. Later blocks preserve their actual Count
@@ -2885,6 +2885,38 @@ python3 -B tools/check_pi_delivery_origin.py --check-timing mailbox.bin
 ```
 
 [Console qualification](qualification/memory.md#pdv1-pi-delivery-across-vi-origin-and-window)
+
+##### PDP1 held third-transfer prefixes
+
+**#2451 parameter 2** sweeps all 32 complete 128-byte prefixes of
+the third held-Cause transfer. The first two transfers stay at 4 KiB,
+and the original 1,168-byte tail keeps its original addresses. Both
+framebuffer origins use the fully settled passing vertical window.
+Buffers 16, 24, and 32 also run with the empty vertical window. The
+schedule runs in reciprocal order with H_START closed.
+
+The worker fetches each preloaded length from the warmed trace in
+the existing length slot, with an intervening instruction before the
+length is consumed. It retains the original WR_LEN and Cause PCs.
+The guest checks terminal cursors, PI acknowledgement, all transferred
+bytes, and the sentinel gap after a short third prefix. [VR4300 load delay](https://hack64.net/docs/VR43XX.pdf#page=95)
+
+A falling and a rising RI BANK transition are bracketed before the
+worker starts, and the packet records a BANK read after the train.
+The worker records the line-208 launch reference, all actual offers,
+beam reads and held Cause completion brackets. An origin pair must
+share compatible first, second and third offers, second completion,
+VI dwell, BANK-relative apertures and beam readings. Adjacent-prefix
+changes use the intersection of the two matched origin cohorts.
+The guest grades the first two transfer timings, all individual
+prefixes and the signed passing-window contrast in matched pairs.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdp1.z64 2451 2
+python3 -B tools/check_pi_third_origin_prefix.py --check --json mailbox.bin
+```
+
+[Console qualification](qualification/memory.md#pdp1-held-third-transfer-prefixes)
 
 #### PIB1 PI staging boundary at fixed cartridge page count
 
