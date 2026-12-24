@@ -4760,6 +4760,77 @@ the near checkpoint and deliberate early-trace controls, arguments
 under
 `Accu64Validation/runs/9d15158688ecdc5da6ca095db2b8cf5d0abddbbdd2c61fae0ce1322c999dca22/`.
 
+### ICL1 far refill relative to VI Cause.IP2
+
+The #2414 compare scopes passed all 1,776 visits in each reciprocal
+NTSC direct boot. Each window uses one field per visit at compare
+line 210. The isolated cold-B arm retains the original A and B PCs
+and the original timed pair. Separate hot, Cause.IP2 and CURRENT
+visits share the BSC1 line poll. Both windows have H closed and
+refresh enabled.
+
+The first scout had 65–68-clock off-edge spans clustered near rows
+that reuse the live workspace's D-cache indices. A matched run with
+the six live lines loaded before the final I-fills removed those
+off-edge extensions. The quiet refill took 57 CPU clocks at
+DPC-relative residues 0 and 1 modulo three and 58 clocks at residue
+2. The hot pair took 14 clocks. The final ROM checks those quiet
+spans on both flanks and requires the fitted held openings to take
+at least 100 clocks in empty V and 120 in configured V.
+
+The table gives the envelopes over both cold boots and reciprocal
+visits. Values are CPU clocks relative to the independent raw Cause
+read cutoff. The decoder includes the period and Count quantization
+uncertainty, measures pair openings at the Count stamp, and takes the
+first return to the phase-specific quiet span after the last stall as
+the release. Occasional short visits within the fitted stalled region
+remain visible in the raw and decoded packets.
+
+| V window | Last short opening | First stalled opening | First release opening | CURRENT read cutoff |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | −22…−5 | −19…−4 | +54…+92 | −18…−1 |
+| Configured | −27…−7 | −25…−5 | +86…+128 | −21…−2 |
+
+The onset and CURRENT intervals overlap. The fitted release spans
+also overlap between +86 and +92 clocks. The qualified interior
+observations nevertheless separate the two windows, with spans of
+102–122 clocks in empty V and 126–159 in configured V. The Cause
+reference bounds the observed CPU response and BANK records the two
+endpoints. The exact RI admission clock remains unresolved.
+
+The rebuilt ares trace and latched Mupen configurations reproduced
+both original ICL1 raw packets. The Mupen build also reproduced
+the archived BSC1 packet. In the new forward-first compare scope
+both engines completed all visits with clean setup flags. They
+returned in as few as 80 and 81 clocks respectively inside the
+qualified empty-V hold window, against its 100-clock minimum.
+In visit 0 with empty V, the ares first-stalled opening fits
+−35…−21 clocks versus −19…−4 over the two console captures.
+The latched Mupen CURRENT cutoff overlaps the console interval.
+Its empty-V first-stalled opening in that visit fits −32…−17
+clocks. The refill discrepancy survives that CURRENT alignment.
+
+The cold #2414 Default scope passed all 128 visits. The warm Default
+dispatches took 161.471 and 159.841 ms from USB RUN to test end.
+The warm ICL1 isolation scopes, compare argument 8 and BSC1 Default
+and reverse-first scopes also passed. The compare sweeps take about
+29.8 seconds per order and run on demand.
+
+The archived selector 7 maps to current argument 15 and archived
+selector 8 maps to current argument 16. The table retains the
+selectors recorded in the original ROMs and packets.
+
+| Cold console scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Argument 7 | `c4444c40d7391e4e5545d9beb6e6e0abfec0883d5a1e2dfec29942cdefc9a205` | `22b28520eda28e9989951cb6d68c410e7e2f474583f441f5c6d2ce2f6fb0cd32` |
+| Argument 8 | `60f005b8fd43142f966a4e09ef3a02607f95daaffcfdccf3014e395c55ebb822` | `5ae2657c9794b03aabf6cc8cc03efa51b7ef9fdb2384bd39871d0d12ec0013c0` |
+| Default | `4e6ff02e3f96e24882492b399fe882fe5a40b099da6fd6e0a1b8f6380d2a9c89` | `92101b369f196efe17e010e26369e204ac56c3fa0363e7427ee7fdbfa802e28d` |
+
+The addressed handoff SHA-256 is
+`de77492bc12a0ab0e71cda1cc5e04f60100dda1d0fab64a6a8ed6e3192b3185a`.
+The ROMs, raw packets and fitted openings are indexed under
+`Accu64Validation/runs/icl-refill-vs-cause-40371bff/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
