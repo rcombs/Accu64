@@ -14,11 +14,14 @@ except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
 
-HEADERS = {1: Struct(">40I"), 2: Struct(">41I")}
+HEADERS = {1: Struct(">40I"), 2: Struct(">41I"), 3: Struct(">41I")}
 CALIBRATION = Struct(">48I")
 ROW = Struct(">55I")
 PORTS = ("dry", "MI_VERSION", "PI_STATUS", "VI_CURRENT")
 EXTERNAL_PORTS = PORTS + ("SP_STATUS", "DPC_CLOCK")
+RAM_PORTS = ("dry", "KSEG1 RAM", "clean KSEG0 miss", "hot KSEG0 hit")
+RAM_OPENS = tuple(range(2320, 2343))
+RAM_COMPACT_OPENS = (2321, 2322, 2324, 2325, 2338, 2339, 2340, 2341)
 EXTERNAL_OPENS = tuple(range(2330, 2343))
 COMPACT_OPENS = (2328, 2333, 2336, 2339)
 TIMING_FLAG = 128
@@ -37,6 +40,12 @@ def cause_opening(stamps, launch):
     return 2 * delta(stamps[1], launch[2]) + 2 - before - half
 
 
+def ram_first_pending(port, opening):
+    if port in RAM_PORTS[1:3] and 2322 <= opening < 2339:
+        return 4633 + opening - 2322 + 1 + (opening % 3 == 0)
+    return 4633
+
+
 def decode(raw):
     mailbox = None
     if raw[:4] == b"ASMB":
@@ -51,15 +60,20 @@ def decode(raw):
     packet_start = header.size + 3 * CALIBRATION.size
     h = header.unpack_from(raw)
     magic, version, stride, complete, expected, flags, elapsed, profile = h[:8]
-    if magic != 0x50444331 or stride != ROW.size or profile not in (0, 7, 8, 9, 10, 11):
+    ram_scope = profile in (12, 13)
+    ram = version == 3
+    if (magic != 0x50444331 or stride != ROW.size or profile not in (0, 7, 8, 9, 10, 11, 12, 13)
+            or (ram_scope and not ram) or (ram and not (ram_scope or profile == 0))):
         raise ValueError("Unknown PDC1 packet layout")
     if mailbox and mailbox["parameter"] != profile:
         raise ValueError("PDC1 mailbox profile mismatch")
     origin, cut_pc, first, step, cuts = h[35:40]
     compact = profile == 0
     external = compact or profile >= 10
-    if compact:
-        schedule = [(0, opening, slot, port) for opening in COMPACT_OPENS
+    if ram_scope:
+        schedule = []
+    elif compact:
+        schedule = [(0, opening, slot, port, False) for opening in COMPACT_OPENS
                     for port in EXTERNAL_PORTS for slot in range(3)]
     else:
         opens = EXTERNAL_OPENS if external else PAUSE_OPENS if profile == 9 else STOCK_OPENS
@@ -67,18 +81,27 @@ def decode(raw):
         deadlines = [first + step * slot for slot in range(cuts)] + ([0] if external else [])
         order = [(opening, cut, port) for opening in opens for cut in deadlines for port in ports]
         visits = (0, 1) if profile == 9 else (int(profile in (8, 11)),)
-        schedule = [(visit, *cell) for visit in visits for cell in (reversed(order) if visit else order)]
+        schedule = [(visit, *cell, False) for visit in visits for cell in (reversed(order) if visit else order)]
+    if ram:
+        opens = RAM_COMPACT_OPENS if compact else RAM_OPENS
+        ram_order = [(opening, cut, port) for opening in opens for port in RAM_PORTS
+                     for cut in (0, ram_first_pending(port, opening) - 1, ram_first_pending(port, opening))]
+        schedule.extend((int(profile == 13), *cell, True)
+                        for cell in (reversed(ram_order) if profile == 13 else ram_order))
     if expected != len(schedule) or complete > expected or len(raw) != packet_start + complete * stride:
         raise ValueError("Invalid PDC1 schedule or payload size")
     calibration = [decode_row(w) for w in CALIBRATION.iter_unpack(raw[header.size:packet_start])] if origin < 3 else []
     rows = []
     for i, words in enumerate(ROW.iter_unpack(raw[packet_start:])):
-        r = decode_row(words[:48], command_ports=external)
+        visit, opening, deadline, port, ram_observer = schedule[i]
+        fields = words[:46] + (0, 0) if ram_observer else words[:48]
+        r = decode_row(fields, command_ports=external)
         stamps = words[48:52]
         cause, cut, paused_ri = words[52:55]
-        visit, opening, deadline, port = schedule[i]
         valid = (words[0], r["pad"] + 13, r["port"]) == (visit, opening, port) and r["active"] == bool(deadline)
-        if compact and deadline:
+        if ram_observer:
+            valid &= cut == deadline
+        elif compact and deadline:
             valid &= first <= cut < first + cuts * step and (deadline == 1 or cut == rows[-1]["cut"] + step)
         else:
             valid &= cut == deadline
@@ -86,19 +109,23 @@ def decode(raw):
             raise ValueError(f"Unexpected PDC1 visit at row {i}")
         read_phase = (r["read_open_cycles"] + 1) % 3
         nominal = 3 if r["port"] == "dry" else (PARKED_MI if r["port"] == "MI_VERSION" else PARKED_PI)[read_phase]
-        rows.append(dict(r, visit=words[0], cut=cut, cause_stamps=stamps, cut_cause=cause, paused_ri=paused_ri,
-                         actual_cut=cause_opening(stamps, r["launch_stamps"]) if r["active"] else None,
-                         extra_read=r["read_cycles"] - nominal))
+        r.update(visit=words[0], cut=cut, cause_stamps=stamps, cut_cause=cause, paused_ri=paused_ri,
+                 actual_cut=cause_opening(stamps, r["launch_stamps"]) if r["active"] else None,
+                 extra_read=r["read_cycles"] - nominal)
+        if ram_observer:
+            r["ram_observer"] = True
+            r["observer_tags"] = words[46:48]
+        rows.append(r)
     if external:
-        idle = {(r["visit"], r["read_open_cycles"], r["port"]): r["read_cycles"]
+        idle = {(r["visit"], r["read_open_cycles"], r["port"], r.get("ram_observer", False)): r["read_cycles"]
                 for r in rows if not r["active"] and not r["flags"] & ~TIMING_FLAG}
         for r in rows:
-            baseline = idle.get((r["visit"], r["read_open_cycles"], r["port"]))
+            baseline = idle.get((r["visit"], r["read_open_cycles"], r["port"], r.get("ram_observer", False)))
             r["parked_read_cycles"] = baseline
             r["extra_read"] = r["read_cycles"] - baseline if baseline is not None else None
     return dict(mailbox=mailbox, version=version, profile=profile, complete=complete, expected=expected, flags=flags,
                 elapsed=elapsed, origin=origin, cut_pc=cut_pc, source=h[9], dest=h[10], prime=h[11],
-                offer_pc=h[14], poll_pc=h[15], read_pc=h[31], domain=h[18:22], started=h[40] if version == 2 else None,
+                offer_pc=h[14], poll_pc=h[15], read_pc=h[31], domain=h[18:22], started=h[40] if version >= 2 else None,
                 calibration=calibration, rows=rows)
 
 
@@ -106,7 +133,7 @@ def cuts_by_opening(packet):
     groups = defaultdict(list)
     for row in packet["rows"]:
         if not row["flags"] & ~TIMING_FLAG and row["actual_cut"] is not None:
-            groups[row["visit"], row["read_open_cycles"], row["port"]].append(row)
+            groups[row["visit"], row["read_open_cycles"], row["port"], row.get("ram_observer", False)].append(row)
 
     results = {}
     for key, rows in groups.items():
@@ -119,8 +146,10 @@ def cuts_by_opening(packet):
                             parked_read_cycles=next(iter(baselines)) if len(baselines) == 1 else None,
                             extra_read=sorted(extra),
                             split=last is not None and first is not None and last >= first)
-    for (visit, opening, port), item in sorted(results.items()):
-        dry = results.get((visit, opening, "dry"))
+    for (visit, opening, port, ram_observer), item in sorted(results.items()):
+        if ram_observer:
+            item["ram_observer"] = True
+        dry = results.get((visit, opening, "dry", ram_observer))
         if dry and item["last_clear"] is not None and item["first_set"] is not None:
             if (item["last_clear"] + 1 == item["first_set"] and dry["last_clear"] is not None
                     and dry["last_clear"] + 1 == dry["first_set"] and len(item["extra_read"]) == 1

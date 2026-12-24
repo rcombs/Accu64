@@ -2,6 +2,7 @@
 
 enum {
     PDC_FORWARD = 7, PDC_REVERSE, PDC_PAUSED, PDC_PORT_FORWARD, PDC_PORT_REVERSE,
+    PDC_RAM_FORWARD, PDC_RAM_REVERSE, PDC_RAM_VERSION = 3,
     PDC_MAGIC = 0x50444331, /* PDC1 */
     PDC_FIRST_OPEN = 2328, PDC_OPENS = 21, PDC_CUT = 4630, PDC_STEP = 1, PDC_CUTS = 12,
     PDC_PAUSE_AGE = 4096, PDC_BAD_CUT = 64, PDC_BAD_TIMING = 128,
@@ -33,7 +34,7 @@ static const struct pdc_effect {
 
 struct pdc_live {
     struct pbr_live base;
-    uint32_t stamp[4], cause, target;
+    uint32_t stamp[4], cause, target, tags[2];
 };
 struct pdc_row {
     struct pds_row base;
@@ -53,17 +54,23 @@ struct pdc_packet {
 
 extern const uint32_t pdc_image[], pdc_end[], pdc_age[], pdc_half[], pdc_sample[], pdc_terminal[], pdc_save[];
 extern const uint32_t pdc_paused_anchor[], pdc_prime_jump[], ppr_prime_resume[];
+extern const uint32_t pdc_ram_prepare[], pdc_ram_cold[], pdc_ram_anchor_jump[], pdc_ram_tags[], pdc_ram_save_jump[];
 
 _Static_assert(offsetof(struct pdc_live, stamp) == PDC_STAMPS && offsetof(struct pdc_live, cause) == PDC_CAUSE &&
-               offsetof(struct pdc_live, target) == PDC_TARGET && sizeof PDC_LIVE <= PBD_STACK_TOP - 80 &&
+               offsetof(struct pdc_live, target) == PDC_TARGET && offsetof(struct pdc_live, tags) == PDC_TAG_BEFORE &&
+               sizeof PDC_LIVE <= PBD_STACK_TOP - 80 &&
                sizeof(struct pdc_row) == 220 && offsetof(struct pdc_packet, rows) == 740 &&
                PDC_COMPACT_OFFSET + sizeof PDC_COMPACT_PACKET <= ACCU_probe_packet_BYTES &&
                PDC_COMPACT_OFFSET % _Alignof(struct pdc_packet) == 0 &&
                sizeof PDC_PACKET <= ACCU_probe_packet_BYTES && PDC_CODE_BASE == PDS_CODE_LIMIT &&
                PDC_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
                2 * LEN(pdc_pause_opens) <= PDC_OPENS, "PDC1 image, trace and reciprocal schedules");
+_Static_assert((PDC_RAM_CACHED & 0x1fffffffu) >= PBP_REF + PBP_MAX &&
+               (PDC_RAM_CACHED & 0x1fffffffu) + 16 <= ACCU_EXPANSION_FIXTURE_END &&
+               ((PDC_RAM_CACHED & 0x1fffffffu) >> 21) != (PBP_DEST >> 21),
+               "PDC1 RAM observer belongs to a separate RDRAM chip");
 
-static void pdc_install(unsigned port, unsigned phase, unsigned cut, bool active, bool paused)
+static void pdc_install(unsigned port, unsigned phase, unsigned cut, bool active, bool paused, bool ram)
 {
     uint32_t image[PDC_CODE_BYTES / 4] = {0};
     pds_image(image, port, active, 0, phase, PDS_IRQ_AGE);
@@ -77,7 +84,22 @@ static void pdc_install(unsigned port, unsigned phase, unsigned cut, bool active
         image[pcs_before_prime - pbd_runner] = pds_branch(pcs_before_prime - pbd_runner, PDC_OFFSET(pdc_paused_anchor));
         image[PDC_OFFSET(pdc_prime_jump)] = pds_branch(PDC_OFFSET(pdc_prime_jump), ppr_prime_resume - pbd_runner);
     }
+    if (ram) {
+        image[pcs_before_prime - pbd_runner] = pds_branch(pcs_before_prime - pbd_runner, PDC_OFFSET(pdc_ram_prepare));
+        image[PDC_OFFSET(pdc_ram_anchor_jump)] = pds_branch(PDC_OFFSET(pdc_ram_anchor_jump), pcs_anchor - pbd_runner);
+        if (port == PDC_HOT)
+            image[PDC_OFFSET(pdc_ram_cold)] = 0;
+        const unsigned exit = active ? PDC_OFFSET(pdc_save) : PDS_OFFSET(pds_idle);
+        image[exit] = pds_branch(exit, PDC_OFFSET(pdc_ram_tags));
+        image[PDC_OFFSET(pdc_ram_save_jump)] = pds_branch(PDC_OFFSET(pdc_ram_save_jump), PDS_OFFSET(pds_done));
+    }
     accu_install_code(CODE, image, sizeof image);
+}
+
+static bool pdc_tag(uint32_t tag, bool resident)
+{
+    const uint32_t address = ((PDC_RAM_CACHED & 0x1ffff000u) >> 4);
+    return resident ? (tag & 0x0fffffc0u) == (address | 0xc0u) : !(tag & 0xc0u);
 }
 
 static void pdc_capture(struct accu_result *result)
@@ -99,14 +121,15 @@ static unsigned pdc_opening(const struct pdc_row *r)
     return 2 * (r->stamp[1] - c->phase[2]) + 2 - before - half;
 }
 
-static unsigned pdc_visit(struct accu_result *result, struct pdc_packet *p, struct pdc_row *r, bool paused)
+static unsigned pdc_visit(struct accu_result *result, struct pdc_packet *p, struct pdc_row *r, bool paused, bool ram)
 {
     uint32_t now = TICKS_READ();
     /* The paused arm can recover a full refresh sweep before its offer. */
     while (now >= UINT32_MAX - 0x100000u)
         now = TICKS_READ();
     const unsigned phase = (2 * p->origin + 6 - 2 * (now < p->started)) % 6;
-    pdc_install(r->base.base.observer, phase, r->cut, r->base.active, paused);
+    const unsigned port = r->base.base.observer;
+    pdc_install(port, phase, r->cut, r->base.active, paused, ram);
     if (!pds_prepare(&r->base))
         return BAD_SETUP;
     bool resumed = true;
@@ -133,6 +156,13 @@ static unsigned pdc_visit(struct accu_result *result, struct pdc_packet *p, stru
         flags |= BAD_SETUP;
     if ((r->base.active && pdc_opening(r) != r->cut) || pds2_opening(&r->base) != r->base.pad + 13)
         flags |= PDC_BAD_CUT;
+    if (ram) {
+        r->base.observer_tag_before = PDC_LIVE.tags[0];
+        r->base.observer_tag_after = PDC_LIVE.tags[1];
+        if (!pdc_tag(r->base.observer_tag_before, port == PDC_HOT) ||
+            !pdc_tag(r->base.observer_tag_after, port == PDC_HOT || port == PDC_COLD))
+            flags |= BAD_DATA;
+    }
     return flags;
 }
 
@@ -286,7 +316,7 @@ static unsigned pdc_run_compact(struct accu_result *result, struct pds_packet *p
                 *r = (struct pdc_row){.base = {.base = {.bytes = PDS_BYTES, .age = pbp_ages[0], .observer = port},
                                              .pad = opening - 13, .active = slot != 0},
                                       .cut = slot ? pdc_first_pending(port, opening) + slot - 2 : 0};
-                r->base.base.flags = pdc_visit(result, p, r, false);
+                r->base.base.flags = pdc_visit(result, p, r, false, false);
                 p->header.flags |= r->base.base.flags;
                 if (r->base.base.flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
                     goto done;
@@ -309,15 +339,8 @@ static size_t pds_capture_bytes(const struct pds_packet *p)
     return base + offsetof(struct pdc_packet, rows) + PDC_COMPACT_PACKET.header.complete * sizeof(struct pdc_row);
 }
 
-static void pdc_test(struct accu_result *result, unsigned profile)
+static struct pdc_packet *pdc_prepare_scope(struct accu_result *result, unsigned profile, unsigned expected)
 {
-    const bool paused = profile == PDC_PAUSED;
-    const bool ports = profile >= PDC_PORT_FORWARD;
-    const unsigned opens = paused ? LEN(pdc_pause_opens) : ports ? PDC_PORT_OPENS : PDC_OPENS;
-    const unsigned port_count = ports ? LEN(pdc_ports) : PDC_LEGACY_PORTS;
-    const unsigned slots = PDC_CUTS + ports;
-    const unsigned cells = opens * port_count * slots;
-    const unsigned expected = paused ? 2 * cells : cells;
     struct pds_packet *const cal = &PDS_PACKET;
     const bool ready = pbd_setup(&cal->header, TICKS_READ(), true, PDS2_MAGIC, 2,
                                  sizeof(struct pdc_row), expected, 0);
@@ -344,7 +367,22 @@ static void pdc_test(struct accu_result *result, unsigned profile)
     memmove(p->calibration, cal->rows, sizeof p->calibration);
     pdc_layout(p, origin);
     accu_after_cleanup(pdc_capture);
-    if (origin == 3 || (paused && !accu_refresh_begin(result))) {
+    if (origin == 3)
+        p->header.flags |= BAD_SETUP;
+    return p;
+}
+
+static void pdc_test(struct accu_result *result, unsigned profile)
+{
+    const bool paused = profile == PDC_PAUSED;
+    const bool ports = profile >= PDC_PORT_FORWARD;
+    const unsigned opens = paused ? LEN(pdc_pause_opens) : ports ? PDC_PORT_OPENS : PDC_OPENS;
+    const unsigned port_count = ports ? LEN(pdc_ports) : PDC_LEGACY_PORTS;
+    const unsigned slots = PDC_CUTS + ports;
+    const unsigned cells = opens * port_count * slots;
+    const unsigned expected = paused ? 2 * cells : cells;
+    struct pdc_packet *const p = pdc_prepare_scope(result, profile, expected);
+    if (p->header.flags || (paused && !accu_refresh_begin(result))) {
         p->header.flags |= BAD_SETUP;
         goto done;
     }
@@ -364,7 +402,7 @@ static void pdc_test(struct accu_result *result, unsigned profile)
                                                .observer = pdc_ports[cell % port_count]},
                                      .pad = opening - 13, .active = active},
                              .cut = active ? PDC_CUT + cut * PDC_STEP : 0};
-        r->base.base.flags = pdc_visit(result, p, r, paused);
+        r->base.base.flags = pdc_visit(result, p, r, paused, false);
         p->header.flags |= r->base.base.flags;
         if (r->base.base.flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
             goto done;

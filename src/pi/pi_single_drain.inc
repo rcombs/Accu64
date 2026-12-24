@@ -4,7 +4,8 @@ enum {
     PDS_FIRST = 2304, PDS_DENSE = 96, PDS_SCOUT_COUNT = 35,
 };
 enum { PDS_DRY, PDS_STATUS, PDS_LAT, PDS_VI, PDS_MI, PDS_PORTS, PDS_RAM = PDS_PORTS, PDS_CAUSE,
-       PDS_ARMS = 2 * PDS_PORTS + 1, PDS_SP = PDS_CAUSE + 1, PDS_DPC };
+       PDS_ARMS = 2 * PDS_PORTS + 1, PDS_SP = PDS_CAUSE + 1, PDS_DPC, PDC_UNCACHED, PDC_COLD, PDC_HOT };
+enum { PDC_RAM_WORD = 0x5a6c4829 };
 enum { PDS2_FORWARD = 4, PDS2_REVERSE, PDS2_SURVEY, PDS2_MAGIC = 0x50445332,
        PDS2_QUIET_PAD = 96, PDS_IRQ_AGE = 2048 };
 static const uint16_t pds_anchors[] = {2144, 2224, 2272, 2288, 2448};
@@ -14,7 +15,8 @@ static const uint16_t pds_pub_pads[] = {2272, 2296, 2312, 2328};
 static const uint16_t pds_pub_ages[] = {1174, 1180, 1186, 1192, 1198};
 static const uint8_t pds_pub_ports[] = {PDS_DRY, PDS_STATUS, PDS_LAT, PDS_MI};
 static const uint32_t pds_ports[] = {0, 0xa4600010, 0xa4600014, 0xa4400010, 0xa4300004,
-                                    PBP_DEST | 0xa0000000, 0, 0xa4040010, 0xa4100010};
+                                    PBP_DEST | 0xa0000000, 0, 0xa4040010, 0xa4100010,
+                                    PDC_RAM_UNCACHED, PDC_RAM_CACHED, PDC_RAM_CACHED};
 enum {
     PDS_PUBLICATION_ROWS = LEN(pds_pub_pads) * LEN(pds_pub_ages) * LEN(pds_pub_ports),
     PDS_ROWS = (PDS_DENSE + LEN(pds_anchors)) * PDS_ARMS + PDS_PUBLICATION_ROWS,
@@ -26,6 +28,7 @@ struct pds_row {
     union {
         struct { uint32_t pub_age, pub_word; };
         struct { uint32_t pulse_width, completion_gate; };
+        struct { uint32_t observer_tag_before, observer_tag_after; };
     };
 };
 struct pds_packet {
@@ -136,6 +139,9 @@ static unsigned pds_finish(struct pds_row *row, unsigned phase, uint32_t hash, u
     const uint32_t values[] = {0, row->active ? PI_DMA_BUSY : 0, domain[0], c->tapped, mi_version};
     if (r->observer == PDS_RAM) {
         if (!pds_word(c->tapped, ref_first))
+            r->flags |= BAD_DATA;
+    } else if (r->observer >= PDC_UNCACHED) {
+        if (c->tapped != PDC_RAM_WORD)
             r->flags |= BAD_DATA;
     } else if (r->observer == PDS_CAUSE) {
         if (!row->active && (c->tapped & IP2))
@@ -313,6 +319,7 @@ static void pds_capture(struct accu_result *result);
 
 #include "pi_drain_reply_length.inc"
 #include "pi_reciprocal_command_cut.inc"
+#include "pi_reciprocal_ram.inc"
 
 static void pds_capture(struct accu_result *result)
 {
@@ -330,6 +337,10 @@ static void pds_test(struct accu_result *result)
     }
     struct pds_packet *const p = &PDS_PACKET;
     const unsigned profile = accu_test_argument();
+    if (profile >= PDC_RAM_FORWARD) {
+        pdc_ram_test(result, profile);
+        return;
+    }
     if (profile >= PDC_FORWARD) {
         pdc_test(result, profile);
         return;
@@ -402,8 +413,11 @@ static void pds_test(struct accu_result *result)
     pbd_final_checks(&p->header);
     if (!p->header.flags) {
         pds_grade(p, origin);
-        if (!profile && !p->header.flags)
+        if (!profile && !p->header.flags) {
             p->header.flags |= pdc_run_compact(result, p);
+            if (!p->header.flags)
+                p->header.flags |= pdc_ram_append_compact(result);
+        }
     }
 done:
     if (p->header.complete != expected)
@@ -419,6 +433,7 @@ static const struct accu_parameter_range pds_ranges[] = {
     {PDC_FORWARD, PDC_REVERSE, 1, "Independent Cause cuts, forward or reciprocal"},
     {PDC_PAUSED, PDC_PAUSED, 1, "Independent Cause cuts, refresh paused"},
     {PDC_PORT_FORWARD, PDC_PORT_REVERSE, 1, "PI register destinations, forward or reciprocal"},
+    {PDC_RAM_FORWARD, PDC_RAM_REVERSE, 1, "PI and independent RAM admission, forward or reciprocal"},
 };
 static const struct accu_parameters pds_parameters = {.ranges = pds_ranges, .range_count = LEN(pds_ranges)};
 const struct accu_test_meta accu_meta_2683 = {.parameters = &pds_parameters};

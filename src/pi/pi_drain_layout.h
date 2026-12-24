@@ -42,5 +42,9 @@
 #define PDC_STAMPS         104
 #define PDC_CAUSE          120
 #define PDC_TARGET         124
+#define PDC_TAG_BEFORE     128
+#define PDC_TAG_AFTER      132
+#define PDC_RAM_CACHED     0x80640400
+#define PDC_RAM_UNCACHED   0xa0640400
 
 #endif

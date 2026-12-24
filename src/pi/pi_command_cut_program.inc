@@ -2,6 +2,7 @@
     .balign 32
     .globl pdc_image, pdc_end, pdc_age, pdc_half, pdc_sample, pdc_terminal, pdc_save
     .globl pdc_paused_anchor, pdc_prime_jump
+    .globl pdc_ram_prepare, pdc_ram_cold, pdc_ram_anchor_jump, pdc_ram_tags, pdc_ram_save_jump
 pdc_image:
     /* Normalize the half at the deadline loop using the measured half
        of the read's closing timestamp. The read's stall can be odd. */
@@ -56,5 +57,46 @@ pdc_paused_anchor:
 pdc_prime_jump:
     b       pdc_prime_jump
      lw     $s7,16($t0)
+
+pdc_ram_prepare:
+    /* Equalize the physical warm-up before the original RI BANK gate.
+       The hot visitor keeps this clean line, while the other visitors
+       invalidate it before the destination-page prime and WR_LEN. */
+    li      $t0,PDC_RAM_CACHED
+    lw      $t3,0($t0)
+    xor     $t3,$t3,$zero
+pdc_ram_cold:
+    cache   0x11,0($t0)
+    mfc0    $t3,$28
+    mfc0    $t4,$29
+    cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t5,$28
+    nop
+    sw      $t5,PDC_TAG_BEFORE($s0)
+    mtc0    $t3,$28
+    mtc0    $t4,$29
+pdc_ram_anchor_jump:
+    b       pdc_ram_anchor_jump
+     nop
+
+pdc_ram_tags:
+    /* Both Cause observations and their Count stamps are complete.
+       Leave the original read stamps and dependent result untouched. */
+    li      $t0,PDC_RAM_CACHED
+    mfc0    $s1,$28
+    mfc0    $t1,$29
+    cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $v1,$28
+    nop
+    sw      $v1,PDC_TAG_AFTER($s0)
+    mtc0    $s1,$28
+    mtc0    $t1,$29
+pdc_ram_save_jump:
+    b       pdc_ram_save_jump
+     nop
     .org pdc_image + PDC_CODE_BYTES - PDC_CODE_BASE
 pdc_end:
