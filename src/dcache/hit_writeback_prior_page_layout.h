@@ -33,4 +33,10 @@
 #define HWP_POST         (HWP_PRE + 4 * HWP_SLOTS)
 #define HWP_TRACE_BYTES  (HWP_POST + 4 * HWP_SLOTS)
 
+#define MWR_OPEN0    HWP_TRACE_BYTES
+#define MWR_OPEN1    (MWR_OPEN0 + 4)
+#define MWR_ISSUE1   (MWR_OPEN1 + 4)
+#define MWR_CLOSE1   (MWR_ISSUE1 + 4)
+#define MWR_CLOSE2   (MWR_CLOSE1 + 4)
+
 #endif

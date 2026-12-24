@@ -1,4 +1,5 @@
 #include "hit_writeback_prior_page_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .set push
     .set noreorder
@@ -6,6 +7,7 @@
     .section .rodata.hit_writeback_prior_page,"a",@progbits
     .balign 32
     .globl hwp_image,hwp_end,hwp_sync,hwp_gap,hwp_read,hwp_load
+    .globl hwp_warm_end,hwp_enter,hwp_after_load,mwr_gate,mwr_phase,mwr_close,mwr_end
 
     .macro probe slot, base
     cache   0x19,\slot*HWP_STEP(\base)
@@ -63,6 +65,7 @@ hwp_image:
      addiu  $t6,$s0,HWP_PRE
 
     li      $t0,HCM_CODE
+hwp_warm_end:
     addiu   $t1,$t0,hwp_end-hwp_image
 4:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -95,6 +98,7 @@ hwp_image:
     subu    $t5,$t5,$t4
     bltz    $t5,5b
      nop
+hwp_enter:
     b       .Lopen
      nop
 
@@ -128,11 +132,13 @@ hwp_load:
     lw      $v0,0($s6)
     or      $v0,$v0,$zero
     mfc0    $v1,$9
+hwp_after_load:
     lw      $a0,0($a3)
     lw      $a1,0($s7)
     or      $a1,$a1,$zero
     mfc0    $a2,$9
 
+.Lreport:
     sw      $t0,HWP_EDGE+0($s0)
     sw      $t2,HWP_EDGE+4($s0)
     sw      $t3,HWP_EDGE+8($s0)
@@ -192,4 +198,53 @@ hwp_load:
      nop
     .balign 32
 hwp_end:
+
+    /* The sibling copies this suffix and redirects only its own image.
+       Two opening reads lead into the original third stamp and CACHE
+       train. The shared gate uses the guarded DPC origin from the plan. */
+mwr_gate:
+    move    $a1,$t3
+    move    $s4,$t4
+    move    $a2,$a3
+mwr_phase:
+    ori     $a3,$zero,0
+    lui     $t9,(HCM_CODE >> 16)
+    ori     $t9,$t9,(HCM_CODE & 0xffff)+.Lmwr_runway-hwp_image+20
+    accu_count_phase_jump $s5
+.Lmwr_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lmwr_open
+     nop
+.Lmwr_open:
+    mfc0    $s5,$9
+    nop
+    nop
+    mfc0    $s3,$9
+    move    $t3,$a1
+    move    $t4,$s4
+    b       .Lopen
+     move   $a3,$a2
+
+mwr_close:
+    /* The branch and delay slot precede this read by three clocks
+       from the original closing stamp. No device read can stall it. */
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $s2,$9
+    lw      $a0,0($a3)
+    lw      $a1,0($s7)
+    or      $a1,$a1,$zero
+    mfc0    $s7,$9
+    sw      $s5,MWR_OPEN0($s0)
+    sw      $s3,MWR_OPEN1($s0)
+    sw      $a2,MWR_ISSUE1($s0)
+    sw      $t6,MWR_CLOSE1($s0)
+    sw      $s2,MWR_CLOSE2($s0)
+    b       .Lreport
+     move   $a2,$s7
+    .balign 32
+mwr_end:
     .set pop

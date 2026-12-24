@@ -1,10 +1,12 @@
 enum { MWB_ID = 2680, MWB_MAGIC = 0x4d574231 }; /* MWB1 */
 enum { DVR_FORWARD = 3, DVR_REVERSE = 4, DVR_COMPACT_SCOPE = 5, DVR_HIT_FORWARD = 6, DVR_HIT_REVERSE = 7 };
 enum { DVR_PUBLICATION_FORWARD = 8, DVR_PUBLICATION_REVERSE = 9 };
+enum { MWR_FORWARD = 10, MWR_REVERSE = 11 };
 static void dvr_run(struct accu_result *result, unsigned profile);
 static void dvr_publication_run(struct accu_result *result, unsigned profile);
 static bool dvr_default(struct accu_result *result);
 static void dvr_default_score(struct accu_result *result);
+static void mwr_run(struct accu_result *result, unsigned profile);
 enum mwb_target { MWB_VERSION, MWB_INTR, MWB_VI, MWB_RAM, MWB_PEER_RAM, MWB_REGISTER };
 enum mwb_arm { MWB_SHAM, MWB_CLEAN, MWB_DIRTY, MWB_CLEAN_REF, MWB_DIRTY_REF, MWB_ARMS };
 enum mwb_history { MWB_SAME, MWB_DISPLACED, MWB_QUIET };
@@ -318,6 +320,10 @@ static void mwb_run(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const unsigned profile = accu_test_argument();
+    if (profile == MWR_FORWARD || profile == MWR_REVERSE) {
+        mwr_run(result, profile);
+        return;
+    }
     if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE) {
         dvr_publication_run(result, profile);
         return;
@@ -386,11 +392,12 @@ static void mwb_run(struct accu_result *result)
 }
 
 static const struct accu_parameter_range mwb_ranges[] = {
-    {1, 2, 1, "Full writeback sweep, forward or reverse"},
-    {DVR_FORWARD, DVR_REVERSE, 1, "Dirty-victim and SP lead sweep"},
-    {DVR_COMPACT_SCOPE, DVR_COMPACT_SCOPE, 1, "Compact dirty-victim and SP controls"},
-    {DVR_HIT_FORWARD, DVR_HIT_REVERSE, 1, "Isolated Hit Writeback D and SP lead sweep"},
-    {DVR_PUBLICATION_FORWARD, DVR_PUBLICATION_REVERSE, 1, "CPU-started SP cursor and payload apertures"},
+    {1, 2, 1, "MWB1 writeback sweep"},
+    {DVR_FORWARD, DVR_REVERSE, 1, "Dirty victim and SP lead"},
+    {DVR_COMPACT_SCOPE, DVR_COMPACT_SCOPE, 1, "Compact DVR1"},
+    {DVR_HIT_FORWARD, DVR_HIT_REVERSE, 1, "Hit Writeback D and SP lead"},
+    {DVR_PUBLICATION_FORWARD, DVR_PUBLICATION_REVERSE, 1, "SP cursor and payload"},
+    {MWR_FORWARD, MWR_REVERSE, 1, "Writeback return paths"},
 };
 static const struct accu_parameters mwb_parameters = {
     .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,

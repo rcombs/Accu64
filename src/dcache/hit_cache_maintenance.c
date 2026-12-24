@@ -287,6 +287,7 @@ static void capture(struct accu_result *result)
 #include "hit_writeback_cold_loop.inc"
 #include "hit_writeback_mi.inc"
 #include "dirty_victim_retry.inc"
+#include "hit_writeback_return.inc"
 
 static void run(struct accu_result *result)
 {
