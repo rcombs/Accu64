@@ -502,6 +502,56 @@ tables and rebuild record.
 
 [Fixture and decoder](../memory.md#pde1-early-line-edge-pi-prefixes)
 
+## PSA1 second PI admission after interrupt return
+
+Two independent NTSC direct SummerCart64 boots of #2451/5 and #2451/6
+pass 320 trains and 640 delivered transfers each. The measured WR_LEN
+PC stays at `0x801d624c`. The scoped ROM uses cartridge source
+`0x1006c980`, first destination `0x1e8800`, and second destination
+`0x1e9800`. The original PDT1 source and this source both start at
+offset 384 of a 512-byte PI page.
+
+The first-buffer, active-V, displaced-handler delay appears between
+the six- and eight-CPU-clock padding settings. The respective actual
+second offers bracket +37,550…37,560 and +37,551…37,560 Count after
+the line-208 compare. Second offer to vector takes 1,198…1,200 and
+1,258…1,259 Count. The first-resume-to-second-offer brackets are
+114…116 and 116…117 Count. The two beam apertures overlap, so the
+captures resolve the change in the padding sweep and leave the exact
+physical boundary within those Count apertures.
+
+| Second buffers | Active V, 24-minus-0 CPU-clock padding, Count to vector | Late active V minus compensated empty V |
+| --- | --- | --- |
+| 1 | +50…+53 | +14…+19 |
+| 13 | +46…+49 | +29…+33 |
+| 14 | +85…+87 | +68…+72 |
+| 32 | +81…+84 | +84…+90 |
+
+The ordinary warm-handler and empty-V sweeps change by at most
+three Count. All 32 compensated active/empty comparisons have
+intersecting VI-relative offers, with 15 also matching recorded
+RI-relative openings. At the matched early and late apertures, the
+13-to-14-buffer increment gains 36…41 Count in active V and changes
+by −3…+2 Count in empty V. The compensated empty-V late first buffer
+does have its own delay, reaching 1,233…1,236 Count to vector
+compared with 1,198…1,200 at the early cut. These are prefix completion
+measurements. Internal grant and final-drain events remain unresolved.
+
+The first scored draft expected the compensated empty-V control to keep
+the early duration. Both cold packets failed that provisional bound
+with complete data, phase and functional guards. The qualified scorer
+checks the empty-V late endpoint separately.
+
+Warm holdouts pass PDT1 #2436 and #1443/0xC4, PDV1 #2451 and
+parameters 1–4, and PDE1 #2861. The first and reordered PDV1
+Default dispatches take 137.913 and 137.386 ms between USB test markers.
+
+The archive
+`Accu64Validation/runs/pdt1-second-admission-edge-e34c966277ca/`
+keeps the draft and final ROMs, raw packets, late-minus-early comparisons
+and predecessor holdouts. Addressed request SHA-256
+`e34c966277caab71b4269e223a7e6b11c3915aeb73e541a7f51815ca541bc191`.
+
 ## PDP1 held third-transfer prefixes
 
 #2451 parameter 2 passed 140 trains in each of two independent
