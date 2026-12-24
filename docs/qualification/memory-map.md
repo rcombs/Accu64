@@ -1843,6 +1843,35 @@ The archive is indexed by the forward-first ROM SHA-256. The
 addressed request SHA-256 is
 `25d787fc7510fce8055f180213331819c9d017708360aec3683c44a8552d18d2`.
 
+### Previous-call history at gap three
+
+Two independent 288-visit comparisons repeated the 12-clock excess
+at zero-based visits 181 and 243. The first followed the cached
+five-slot runway without reinstalling the source. The second
+followed the cached zero-slot runway and reinstalled the source.
+The 223- and 224-clock rows opened 519 Count after the rising BANK
+bracket's upper bound. Every ordinary row opened at 520 Count and
+took 211 or 212 CPU clocks by residue. Both predecessor conditions
+also produced ordinary visits elsewhere in each run.
+
+The inner-to-close interval stayed at 56 Count. The excess was
+therefore visible before the inner stamp. Follow-up ROMs that added
+a fixed-record companion produced only the 520-Count opening with
+either work-record layout. The matched evidence associates the
+excess with the earlier opening. A separate launch control adjusted
+the wait by one Count and added two resident instructions to the path
+into the outer triplet. It produced 281 visits opening at 519 Count,
+all with ordinary timing. For visit 243's predecessor, order and
+opening phase, 13 direct-record controls overlapped the slow visit's
+BANK bracket and all took 212 clocks. Several reproduced the entire
+519–530 Count bracket. The observed opening age alone cannot explain
+the excess. Its physical cause remains open.
+The guest grades the 112-clock inner-to-close interval in both
+profiles and exports the earlier interval for diagnosis.
+
+Source, ROMs, and raw captures are in
+`Accu64Validation/runs/quiet-load-checkpoints-dc99fc3f0a90/`.
+
 ## MI repeat and RDRAM device selection
 
 #2678 passed the installed CPU scope and the two independently cold-booted

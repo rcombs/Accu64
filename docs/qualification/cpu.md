@@ -2152,6 +2152,26 @@ is retained separately.
 The scope, ELF, raw packets and signed comparisons are under
 `Accu64Validation/runs/ead108778aad005ac43cad6a85927f25a922a400ff65e0c98e6cfe1ee92ee198/`.
 
+### Cycle-level cached spacing and quiet first miss
+
+The 192-visit #797:4 packet covers a two-iteration and a 32-iteration
+resident bracket at the original issue PCs. The spaced spans are
+25 and 355 CPU clocks. The same-destination pairs add 2 or 32 clocks,
+and the four-load sequences add 6 or 96. The independent SWC1 followed
+by LWC1 adds 2 or 32 clocks at the same two lengths. Both reciprocal
+visits score each warmed arm separately.
+
+The original cold grade used the earliest of the samples. The
+quiet-row sweep fixes the refresh aperture and observes both Count
+halves at each of the three DPC-relative residues. The one-iteration
+spaced LW and LWC1 cases both take 49, 50 and 49 clocks. The adjacent
+cases both take 50, 51 and 50. The additional clock is visible by the
+end of the eight-slot body, including its loop control. The guest
+scores every cold visit at the selected phase.
+
+The calibration and reciprocal qualification packets are archived
+with the [DLR1 phase controls](#dlr1-quiet-train-checkpoints).
+
 ## Dependent triple issue and writeback
 
 The [DTI1 #797:5 profile](../cpu.md#dependent-triple-issue-and-writeback)
@@ -5816,6 +5836,29 @@ skips per batch and no changes in existing verdicts. Host validation ran
 181 checks with ten optional skips.
 The reordered replay `2457 2461 2437 2456` passed all four timing
 verdicts.
+
+### DLR1 quiet train checkpoints
+
+On both archived full boots, complementary Count halves identify
+one CPU clock at each of the body, trailing-load and ordered
+checkpoints in all 144 quiet combinations of load width, placement,
+cache state, prefix length and CPU/RCP residue. The independent DPC
+opening reproduced the same 144 predictions on a new sweep.
+
+The near 12-line dirty train takes 823, 822 and 822 clocks through
+the body, then 66, 66 and 67 through the trailing LD. Its final
+ordered checkpoint adds four clocks. The ROM projects each expected
+checkpoint onto the visit's independently measured Count half
+without adding instructions inside the load train. Default visits
+all six phases across the two orders. The deliberately late opening
+keeps the refresh-relative timing envelopes above.
+
+ROMs, console packets, and host comparison are under
+`Accu64Validation/runs/quiet-load-checkpoints-dc99fc3f0a90/`.
+Two independent direct NTSC Expansion Pak boots of ROM
+`dc99fc3f0a90e5dadd2e34198bd31c5c49ab6cdd358ad4c553e05d7d7b6cad8a`
+passed both #2461 profiles and the 192-visit #797:4 scope in
+different orders. The #2461 Default dispatch took 76–94 ms.
 
 ## CST1 Index Store Tag by issuer
 

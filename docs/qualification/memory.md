@@ -3442,6 +3442,32 @@ The updated standard screenshots use that capture.
 - ares v17 same-ROM machine packet SHA-256 `f64f6c30926cc7521f7ad7572a9a4112fd81857562ca5ba0d0a6172be648a0ef`.
 - Standard ROM SHA-256 `620aae1a2f93f6f88ab61901c4753f91f25130b6bdc898adfcdc3c11945a7d93`. USB wire SHA-256 `fa861d22445159e0d1960080881df4486201da3897f687b315e0e56b8b1b220f`.
 
+### Quiet parser and weighted-walk checkpoints
+
+Each of two independent direct NTSC Expansion Pak boots passed the
+384 visits of #1018 parameter 1, with CPU traversal enabled at
+runtime. The original full-run grades also passed on both boots.
+The prefix paths use complementary Count halves and a physical
+CPU/RCP reference, with matching program counters during training
+and measurement.
+
+| Resident instruction path | Exact examples in CPU clocks |
+| --- | --- |
+| Shifted parser, 16 / 32 records | 120 / 236 at every phase |
+| Same-index parser, first 16 records | 817 / 816 / 816 by residue |
+| Shifted weighted, first step | 17 at every phase |
+| Same-index weighted, first step | 54 / 53 / 53 for both orders |
+| Same-index alternating, steps 63 / 64 / 65 / 66 | 3589 / 3646 / 3703 / 3760 at residue 0 |
+| Same-index grouped, steps 63 / 64 / 65 / 66 | 3222 / 3273 / 3331 / 3381 at residue 0 |
+
+The warmed same-index placement pays a cost from the first measured
+step. The grouped prefix's increment rises from 51 to 58 clocks as
+the body first loads a record in the second bank, then returns to 50
+on the next step. The observed difference localizes the added cost
+to the bank switch with the final link load included. These scoped
+captures are archived with the
+[quiet load timing checks](cpu.md#dlr1-quiet-train-checkpoints).
+
 ## Phased cached workload across VI and SP delivery
 
 Two direct NTSC SummerCart64 cold boots of
