@@ -9,10 +9,13 @@
 #include <string.h>
 
 enum { ID = 2485, MAGIC = 0x46455031 }; /* FEP1 */
-enum { COMPACT, EXTERNAL, PILOT, INSTALLED };
+enum { COMPACT, EXTERNAL, PILOT, INSTALLED, SINGLE_EXTERNAL, SINGLE_INSTALLED };
 enum { CURRENT_FIRST, START_FIRST, END_FIRST, ORDERS };
 enum { PLACEMENTS = 2, OPENINGS = 2, VISITS = 2, PER_VISIT = PLACEMENTS * OPENINGS * 2 * 2 * ORDERS,
        ROWS = VISITS * PER_VISIT, COMPACT_ROWS = 4, FROZEN_READS = 5, FREEZE = 2, COMMAND_READY = 0x80 };
+static const uint16_t cuts[] = {0, 16, 32, 48, 72, 104, 160, 2048, 0, 8, 16, 32, 64, 128};
+enum { HELD_CUT = 7, THAW_CUT = 8, CUTS = sizeof cuts / sizeof *cuts,
+       CUT_ROWS = 2 * 2 * 2 * CUTS, SHORT_LIST = 512 };
 enum { BAD_SETUP = 1, BAD_PREFLIGHT = 2, BAD_GATE = 4, BAD_APERTURE = 8, BAD_REGISTER = 16,
        BAD_DRAIN = 32, BAD_GUARD = 64, BAD_PROGRESS = 128 };
 enum {
@@ -48,7 +51,7 @@ struct packet {
     uint32_t magic, profile, count, expected, stride, flags, ram, code, live;
     struct devices entry, exit;
     struct pilot pilot[PLACEMENTS];
-    struct row row[ROWS];
+    struct row row[CUT_ROWS];
 };
 
 #define LIVE (*(struct work *)(ACCU_SCRATCH(probe_packet) + WORK_OFFSET))
@@ -67,6 +70,7 @@ _Static_assert(HIGH_SEAM >= 0x800000 && HIGH_ALIGNED + LIST_BYTES < 0x1000000 &&
                HIGH_ALIGNED % 2048 == 0 && HIGH_SEAM % 8 == 0, "FEP1 bounded high sources");
 
 extern const uint32_t accu_external_freeze_sampler[FEP_CODE_BYTES / 4];
+extern const uint32_t accu_external_freeze_cut[];
 static volatile const uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const ri = (void *)0xa4700000u;
 static volatile const uint32_t *const si = (void *)0xa4800018u, *const mi = (void *)0xa4300000u;
@@ -255,7 +259,43 @@ static void score_read_return(const struct row *r)
     accu_timing_in_range((int32_t)(s[10] - s[2]), 32, 80);
 }
 
-static bool run(struct row *r, bool high)
+static unsigned inspect_cut(const struct row *r, bool external)
+{
+    const struct work *const w = &r->work;
+    const unsigned cut = r->order;
+    const uint32_t *const stamp = w->sample[0].slot;
+    const uint32_t origin = cut >= THAW_CUT ? w->thaw[2] : w->freeze[3];
+    unsigned flags = 0;
+    if (w->gate[1] < w->target || w->gate[1] >= w->end ||
+        !(w->gate[3] & DMA_BUSY) || (w->gate[3] & (7 | START_VALID | END_VALID)))
+        flags |= BAD_GATE;
+    if (stamp[0] - origin - cuts[cut] > 96 || stamp[2] - stamp[0] > 128 ||
+        stamp[1] < w->gate[1] || stamp[1] > w->end || (stamp[1] & 7) ||
+        w->freeze[3] - w->freeze[1] > 128 || w->thaw[2] - w->thaw[0] > 128)
+        flags |= BAD_APERTURE;
+
+    /* The exact frozen frontier needs a matched admission history.
+       An unusually late gate or an extra clock to the FREEZE write
+       can leave one more group visible in the settled cursor. */
+    const unsigned from_offer = w->freeze[1] - w->offer[2];
+    const unsigned from_gate = w->freeze[1] - w->gate[2];
+    const bool nominal = w->gate[1] == w->target && (external
+        ? from_offer >= 54 && from_offer <= 56 && from_gate >= 21 && from_gate <= 22
+        : from_offer >= 71 && from_offer <= 72 && from_gate == 23);
+    const unsigned frontier = r->posted ? 640 : external ? 400 : 480;
+    const uint32_t held = frontier < w->end - w->start ? w->start + frontier : w->end;
+    if (nominal && ((cut == 0 && stamp[1] >= held) ||
+                    (cut == HELD_CUT && stamp[1] != held) ||
+                    (cut == CUTS - 1 && (held == w->end ? stamp[1] != held : stamp[1] <= held))))
+        flags |= BAD_PROGRESS;
+    if (cut == HELD_CUT && (stamp[1] == w->gate[1] ||
+                           (stamp[1] != w->end && (stamp[1] - w->start) % GROUP) ||
+                           (r->place && stamp[1] == w->end)))
+        flags |= BAD_PROGRESS;
+    return flags;
+}
+
+static bool run(struct row *r, bool high, bool single)
 {
     static const uint32_t addr[2][PLACEMENTS] = {{LOW_ALIGNED, LOW_SEAM}, {HIGH_ALIGNED, HIGH_SEAM}};
     static const uint32_t ports[ORDERS][3] = {
@@ -265,8 +305,9 @@ static bool run(struct row *r, bool high)
     };
     static const uint32_t nops[3];
 
-    const uint32_t start = addr[high][r->place], end = start + LIST_BYTES;
-    const uint32_t *const reads = ports[r->order];
+    const uint32_t start = addr[high][single ? 0 : r->place];
+    const uint32_t end = start + (single && !r->place ? SHORT_LIST : LIST_BYTES);
+    const uint32_t *const reads = ports[single ? CURRENT_FIRST : r->order];
     uint8_t *const code = ACCU_SCRATCH(refresh_field_code);
     uint32_t *const sink = ram(SINK);
     for (unsigned i = 0; i < 16; ++i)
@@ -284,8 +325,15 @@ static bool run(struct row *r, bool high)
         accu_install_code(code + FEP_FREEZE_WRITE, nops, 4);
         accu_install_code(code + FEP_THAW_WRITE, nops, 4);
     }
-    LIVE = (struct work){.start = start, .end = end, .target = start + (r->opening + 1) * GROUP,
-                         .first = reads[0], .third = reads[1], .fourth = reads[2],
+    if (single) {
+        const ptrdiff_t target = accu_external_freeze_cut - accu_external_freeze_sampler;
+        const unsigned offset = target - FEP_FIRST_READ_CALL / 4 - 1;
+        const uint32_t branch = 0x10000000u | (offset & 0xffffu);
+        accu_install_code(code + FEP_FIRST_READ_CALL, &branch, sizeof branch);
+    }
+    LIVE = (struct work){.start = start, .end = end, .target = start + (single ? 1 : r->opening + 1) * GROUP,
+                         .first = reads[0], .third = single ? cuts[r->order] : reads[1],
+                         .fourth = single ? r->order >= THAW_CUT : reads[2],
                          .sink = 0xa0000000u | SINK, .posted = r->posted};
     r->before = tuple();
     int (*const sample)(struct work *) = (void *)code;
@@ -294,7 +342,7 @@ static bool run(struct row *r, bool high)
     r->work = LIVE;
     const bool finished = drain(end);
     r->final = tuple();
-    r->flags = error ? BAD_GATE : score_samples(r);
+    r->flags = error ? BAD_GATE : single ? inspect_cut(r, high) : score_samples(r);
     if (!finished || r->final.start != start || r->final.end != end || (r->final.mi & MI_DP))
         r->flags |= BAD_DRAIN;
     const volatile uint32_t *const backing = UncachedAddr(sink);
@@ -330,7 +378,8 @@ static void restore(void)
 static void test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    const bool high = profile == EXTERNAL || profile == PILOT;
+    const bool high = profile == EXTERNAL || profile == PILOT || profile == SINGLE_EXTERNAL;
+    const bool single = profile == SINGLE_EXTERNAL || profile == SINGLE_INSTALLED;
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
@@ -348,7 +397,7 @@ static void test(struct accu_result *result)
 
     struct packet *const p = UncachedAddr(&REPORT);
     const bool full = profile == EXTERNAL || profile == INSTALLED;
-    const unsigned expected = full ? ROWS : profile == PILOT ? 0 : COMPACT_ROWS;
+    const unsigned expected = single ? CUT_ROWS : full ? ROWS : profile == PILOT ? 0 : COMPACT_ROWS;
     data_cache_hit_writeback_invalidate(&REPORT, offsetof(struct packet, row) + expected * sizeof(struct row));
     memset(p, 0, offsetof(struct packet, row));
     p->magic = MAGIC;
@@ -374,7 +423,14 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < expected && !(p->flags & BAD_PREFLIGHT); ++i) {
             struct row *const r = &p->row[p->count++];
             *r = (struct row){0};
-            if (full) {
+            if (single) {
+                r->visit = i / (CUT_ROWS / 2);
+                const unsigned arm = r->visit ? CUT_ROWS - 1 - i : i;
+                r->order = arm % CUTS;
+                r->posted = arm / CUTS % 2;
+                r->place = arm / (2 * CUTS) % 2;
+                r->freeze = 1;
+            } else if (full) {
                 r->visit = i / PER_VISIT;
                 const unsigned arm = r->visit ? ROWS - 1 - i : i;
                 r->order = arm % ORDERS;
@@ -386,7 +442,7 @@ static void test(struct accu_result *result)
                 r->freeze = !(i & 1);
                 r->opening = i / 2;
             }
-            const bool finished = run(r, high);
+            const bool finished = run(r, high, single);
             p->flags |= r->flags;
             if (!finished)
                 break;
@@ -398,7 +454,7 @@ static void test(struct accu_result *result)
         (!(p->exit.ri_refresh & RI_REFRESH_ENABLED)))
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (!p->flags && !single)
         for (unsigned i = 0; i < p->count; ++i)
             score_read_return(&p->row[i]);
     dma_barrier();
@@ -409,8 +465,10 @@ static const struct accu_parameter_range ranges[] = {
     {EXTERNAL, EXTERNAL, 1, "External RAM reciprocal sweep"},
     {PILOT, PILOT, 1, "External RAM single-group pilot"},
     {INSTALLED, INSTALLED, 1, "Installed RAM reciprocal sweep"},
+    {SINGLE_EXTERNAL, SINGLE_EXTERNAL, 1, "External RAM single cursor cut"},
+    {SINGLE_INSTALLED, SINGLE_INSTALLED, 1, "Installed RAM single cursor cut"},
 };
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 3};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2485 = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_external_freeze_tests) = {
     {ID, "rdp.freeze-command-prefetch (Count)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,

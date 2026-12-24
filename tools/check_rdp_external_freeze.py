@@ -17,7 +17,8 @@ except ImportError:
 HEADER = struct.Struct(">55I")
 ROW = struct.Struct(">117I")
 SCOUT_ROW = struct.Struct(">116I")
-PROFILES = ("compact", "external", "pilot", "installed")
+PROFILES = ("compact", "external", "pilot", "installed", "single-external", "single-installed")
+CUTS = (0, 16, 32, 48, 72, 104, 160, 2048, 0, 8, 16, 32, 64, 128)
 ORDERS = (("current", "status", "start", "end", "mi"),
           ("start", "status", "current", "end", "mi"),
           ("end", "status", "current", "start", "mi"))
@@ -85,7 +86,10 @@ def decode(raw):
         raise ValueError("FEP1 selection and packet disagree")
     entry, exit = [dict(zip(DEVICES, h[i:i+9], strict=True)) for i in (9, 18)]
     pilots = [pilot(h[i:i+14]) for i in (27, 41)]
-    if profile in (1, 3):
+    if profile >= 4:
+        arms = [(place, 0, 1, posted, cut) for place, posted, cut in product(range(2), range(2), range(len(CUTS)))]
+        schedule = [(v, *arm) for v, order in enumerate((arms, reversed(arms))) for arm in order]
+    elif profile in (1, 3):
         arms = list(product(range(2), range(2), range(2), range(2), range(3)))
         schedule = [(v, *arm) for v, order in enumerate((arms, reversed(arms))) for arm in order]
     elif profile == 0:
@@ -104,6 +108,20 @@ def decode(raw):
         w = row[17:]
         start, end, target, first, third, fourth, sink = w[:7]
         offer, gate, write, thaw = w[7:10], w[10:15], w[15:19], w[19:22]
+        if profile >= 4:
+            lo, current, hi = w[22:25]
+            thaw_cut = order >= 8
+            origin = thaw[2] if thaw_cut else write[3]
+            if not bad and (end - start not in ((4096,) if place else (512, 640)) or target - start != 80 or
+                            bool(start >= 0x800000) != (profile == 4)):
+                raise ValueError("Single-read FEP1 escaped its range")
+            rows.append(dict(visit=visit, place=place, posted=posted, cut=order, age=CUTS[order],
+                             stage="thaw" if thaw_cut else "frozen", flags=bad,
+                             start=start, end=end, target=target, before=before, final=final,
+                             offer=offer, gate=gate, write=write, thaw=thaw,
+                             read=relative((lo, hi), origin), current=current, cursor_delta=current - gate[1],
+                             freeze_from_gate=pair_span((gate[0], gate[2]), (write[1], write[2]))))
+            continue
         ages = POSTED_AGES if posted and frame == ROW else AGES
         samples = [snapshot(w[22+11*i:33+11*i], order, age, write[3] if i < 5 else thaw[2], gate[1])
                    for i, age in enumerate(ages)]
@@ -138,6 +156,11 @@ def main():
             print(json.dumps(dict(path=str(path), **packet)))
             continue
         print(f"{path}: {packet['profile']} {packet['count']}/{packet['expected']} visits, flags {packet['flags']:#x}")
+        if packet["profile"].startswith("single"):
+            for r in packet["rows"]:
+                print(r["visit"], r["end"] - r["start"], r["posted"], r["stage"],
+                      r["age"], tuple(r["read"]), r["current"] - r["start"], r["flags"])
+            continue
         if packet["flags"]:
             for row in packet["rows"]:
                 if row["flags"]:

@@ -190,6 +190,54 @@ accu_external_freeze_sampler:
     ld      $s7,64($sp)
     jr      $ra
      addiu  $sp,$sp,80
+
+    /* The single-cut profiles branch here instead of taking the first
+       snapshot. s3 is the cut age and s4 selects the thaw endpoint. */
+    .globl accu_external_freeze_cut
+accu_external_freeze_cut:
+    sw      $a2,FEP_FREEZE($s0)
+    sw      $a3,FEP_FREEZE+4($s0)
+    sw      $v0,FEP_FREEZE+8($s0)
+    sw      $v1,FEP_FREEZE+12($s0)
+    bnez    $s4,.Lcut_thaw
+     nop
+    bal     .Lone_current
+     addu   $t0,$s7,$s3
+.Lcut_thaw:
+    addiu   $t0,$s7,2304
+3:  mfc0    $t1,$9
+    subu    $t1,$t1,$t0
+    bltz    $t1,3b
+     nop
+    ori     $t6,$zero,4
+    mfc0    $a2,$9
+    sw      $t6,12($s1)
+    mfc0    $a3,$9
+    sync
+    mfc0    $v1,$9
+    beqz    $s4,.Lcut_done
+     addu   $t0,$v1,$s3
+    bal     .Lone_current
+     nop
+.Lcut_done:
+    sw      $a2,FEP_THAW($s0)
+    sw      $a3,FEP_THAW+4($s0)
+    sw      $v1,FEP_THAW+8($s0)
+    b       .Lreturn
+     move   $v0,$zero
+.Lone_current:
+4:  mfc0    $t1,$9
+    subu    $t1,$t1,$t0
+    bltz    $t1,4b
+     nop
+    mfc0    $t0,$9
+    lw      $t1,8($s1)
+    or      $t1,$t1,$zero
+    mfc0    $t2,$9
+    sw      $t0,0($s6)
+    sw      $t1,4($s6)
+    jr      $ra
+     sw     $t2,8($s6)
     .balign 32
 .Lend:
     .org accu_external_freeze_sampler+FEP_CODE_BYTES
