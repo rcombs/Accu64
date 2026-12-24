@@ -1,7 +1,7 @@
 #ifndef ACCU64_COP1_LOAD_SPACING_LAYOUT_H
 #define ACCU64_COP1_LOAD_SPACING_LAYOUT_H
 
-#define CLS_CODE_BYTES 0x200
+#define CLS_CODE_BYTES 0x400
 #define CLS_BODY_OFFSET 0x100
 #define CLS_SLOTS 8
 #define CLS_OPEN 0
@@ -11,8 +11,11 @@
 #define CLS_FP 28
 #define CLS_PRE 44
 #define CLS_POST 60
-#define CLS_SAMPLE_BYTES 76
-#define CLS_SAVE 80
+#define CLS_OPEN_PREV 76
+#define CLS_CLOSE_NEXT 80
+#define CLS_COLD_AGE 84
+#define CLS_SAMPLE_BYTES 88
+#define CLS_SAVE 88
 #define CLS_WORK_BYTES (CLS_SAVE + 56)
 #define CLS_COLD_BIT 0x100
 
