@@ -1134,6 +1134,45 @@ Addressed request SHA-256
 `7a348e969b5e1d58c80bc1c3a2f15481ba299aa8e5a6fb9831ff3a402d9d3895`.
 [Fixture and decoder](../cpu.md#refresh-gated-packing-prefixes)
 
+### CPS1 independent COP1 victims
+
+Two independent NTSC Expansion Pak direct SummerCart64 boots and
+a warm reverse replay pass 384 visits and 96 matched quartets each.
+Every quartet shares the DPC-relative opening residue and overlaps
+the RI BANK opening bracket at the 192-Count gate. The bodies open
+at `0x801ea2b0` with the original two planes and donor aliases.
+The one-row pre-store cut retains the output tag and backing
+sentinels and checks the converted operands before examining the
+output donor with an explicit flush.
+
+| Cut | Input dirty | Output dirty | Both dirty | Interaction |
+| --- | ---: | ---: | ---: | ---: |
+| One row, before first SW | 0 | 0 | 0 | 0 |
+| One row, through SYNC | +3 | 0 | +3 | 0 |
+| Two rows, through SYNC | +6 | +9 | +15 | 0 |
+| Four rows, through SYNC | +12 | +27 | +39 | 0 |
+
+Each entry is a signed CPU-clock contrast against the all-clean
+arm, or the difference of differences in the interaction column.
+Both schedules give every result at all six phases. The absolute
+one-row pre-store span is 95–96 clocks tight and 87–88 spaced.
+The first input-victim difference is between that cut and the
+one-row SYNC close. The isolated output-victim difference first
+appears with a second row. The measured cuts leave the precise
+instruction and moment of write-buffer drain unresolved.
+
+Cold and warm Default #796 pass with 48 CPK1, 72 CPD1 and 24 CPS1
+visits. The original hot CPK1 spans and digest remain exact.
+Compact #796/6, the original CPD1 reverse and compact scopes, and
+#699, #797 and #764 also pass. The complete Default dispatch
+takes 198.074 ms before those warm holdouts and 175.303 ms after.
+
+ROMs, receipts, per-phase contrasts and rebuild details are at
+`Accu64Validation/runs/cop1-pack-split-victim-2897230f8008/`.
+Addressed request SHA-256
+`2897230f8008c557e2fd2dff3e5c74050805ae1ceb0ed29a42e475a861c3d9c8`.
+[Fixture and decoder](../cpu.md#independent-input-and-output-victims)
+
 ## Fixed-layout mixed COP1 memory and arithmetic issue
 
 CMX1 runs at #797 parameter `00000001` with scanout stopped and
