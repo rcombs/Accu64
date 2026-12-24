@@ -1,0 +1,33 @@
+#ifndef ACCU64_SI_SERIAL_REFILL_H
+#define ACCU64_SI_SERIAL_REFILL_H
+
+#include "rdram_fixtures.h"
+
+#define SSF_CODE_OFFSET 0x08000
+#define SSF_CODE (ACCU_SCRATCH_BASE + SSF_CODE_OFFSET)
+#define SSF_CODE_BYTES 0x860
+#define SSF_LINE 0x800
+#define SSF_TARGET (ACCU_SCRATCH_BASE + 0x0d100)
+#define SSF_VICTIM (SSF_TARGET + 0x2000)
+#define SSF_ALTERNATE (ACCU_SCRATCH_BASE + 0x0e840)
+#define SSF_MARK 0x3ad6
+#define SSF_DIRTY 1
+#define SSF_COLD 2
+
+#define SSF_SETUP 0
+#define SSF_ORIGIN 4
+#define SSF_PRIME 8
+#define SSF_PORT 12
+#define SSF_PAYLOAD 16
+#define SSF_DIRTY_WORD 20
+#define SSF_EDGE 24
+#define SSF_RI 32
+#define SSF_OFFER 40
+#define SSF_STAMPS 48
+#define SSF_STATUS 72
+#define SSF_VALUES 84
+#define SSF_TAG_BEFORE 96
+#define SSF_TAG_AFTER 108
+#define SSF_SAMPLE_BYTES 120
+
+#endif

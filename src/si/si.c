@@ -1983,6 +1983,7 @@ const struct accu_test_meta accu_meta_559 = {
 
 #include "si_bank_aperture.inc"
 #include "si_write_window.inc"
+#include "si_serial_refill.inc"
 
 ACCU_TEST_TABLE(accu_si_tests) = {
     {500, "si.read.single-destination", single, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
@@ -2061,6 +2062,7 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SWW_ID, "si.write.source-read-window", sww_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2523},
     {SIC_ID, "si.idle-register-return (CPU clocks)", sic_compact, .flags = ACCU_TEST_QUIET},
+    {SSF_ID, "si.serial-busy-refill", si_serial_refill, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
 
