@@ -1,4 +1,8 @@
 enum { MWB_ID = 2680, MWB_MAGIC = 0x4d574231 }; /* MWB1 */
+enum { DVR_FORWARD = 3, DVR_REVERSE = 4, DVR_COMPACT_SCOPE = 5, DVR_HIT_FORWARD = 6, DVR_HIT_REVERSE = 7 };
+static void dvr_run(struct accu_result *result, unsigned profile);
+static bool dvr_default(struct accu_result *result);
+static void dvr_default_score(struct accu_result *result);
 enum mwb_target { MWB_VERSION, MWB_INTR, MWB_VI, MWB_RAM, MWB_PEER_RAM, MWB_REGISTER };
 enum mwb_arm { MWB_SHAM, MWB_CLEAN, MWB_DIRTY, MWB_CLEAN_REF, MWB_DIRTY_REF, MWB_ARMS };
 enum mwb_history { MWB_SAME, MWB_DISPLACED, MWB_QUIET };
@@ -271,6 +275,8 @@ static void mwb_capture(struct accu_result *result)
         accu_exact(result, p->flags, 0);
         if (!p->flags) {
             mwb_score(result, p);
+            if (!p->profile)
+                dvr_default_score(result);
             if (accu_has_timing(result) && accu_outside(result))
                 p->flags |= BAD_TIMING;
         }
@@ -310,6 +316,10 @@ static void mwb_run(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const unsigned profile = accu_test_argument();
+    if (profile >= DVR_FORWARD) {
+        dvr_run(result, profile);
+        return;
+    }
     const bool reverse = profile == 2;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof MWB_PACKET);
     volatile struct mwb_packet *const p = &MWB_PACKET;
@@ -330,9 +340,16 @@ static void mwb_run(struct accu_result *result)
         if (profile || mwb_compact(&group))
             p->expected += MWB_ARMS;
     }
-    accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(mwb_capture);
+    if (!profile) {
+        if (!accu_probe_claim_sp_video(result)) {
+            p->flags = BAD_SETUP;
+            return;
+        }
+    } else {
+        accu_probe_save_video();
+        accu_on_cleanup(accu_probe_restore_video);
+    }
     const size_t bytes = (hwp_end - hwp_image) * sizeof(uint32_t);
     if (p->saved.busy || bytes > HCM_CODE_BYTES || !accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
@@ -358,10 +375,19 @@ static void mwb_run(struct accu_result *result)
     if (!quiet(&p->after) || ((p->before.ri ^ p->after.ri) & ~BANK) ||
         p->intr != *mwb_pending || p->width != vi[2])
         p->flags |= BAD_SETUP;
+    if (!profile && !p->flags && !dvr_default(result))
+        p->flags |= BAD_SETUP;
 }
 
-static const struct accu_parameter_range mwb_ranges[] = {{1, 2, 1, "Full sweep, forward or reverse"}};
-static const struct accu_parameters mwb_parameters = {.ranges = mwb_ranges, .range_count = 1};
+static const struct accu_parameter_range mwb_ranges[] = {
+    {1, 2, 1, "Full writeback sweep, forward or reverse"},
+    {DVR_FORWARD, DVR_REVERSE, 1, "Dirty-victim and SP lead sweep"},
+    {DVR_COMPACT_SCOPE, DVR_COMPACT_SCOPE, 1, "Compact dirty-victim and SP controls"},
+    {DVR_HIT_FORWARD, DVR_HIT_REVERSE, 1, "Isolated Hit Writeback D and SP lead sweep"},
+};
+static const struct accu_parameters mwb_parameters = {
+    .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,
+};
 const struct accu_test_meta accu_mwb_meta = {.parameters = &mwb_parameters};
 
 #undef MWB_PACKET
