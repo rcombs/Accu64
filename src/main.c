@@ -2528,15 +2528,25 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     }
     if (status)
         bytes = 0;
-    const uint8_t *const backing = UncachedAddr(payload);
-    const uint32_t magic = bytes ? ((uint32_t)backing[0] << 24) | ((uint32_t)backing[1] << 16) |
-                                   ((uint32_t)backing[2] << 8) | backing[3] : 0;
-    *mailbox = (struct scope_mailbox){
-        .version = ACCU_SCOPE_MAILBOX_VERSION, .status = status, .id = id, .parameter = parameter,
-        .bytes = bytes, .crc = accu_report_crc32(backing, bytes), .raw_magic = magic,
-        .kind = result.kind, .value = result.value, .lower = result.lower, .upper = result.upper,
-        .address = (uintptr_t)payload & 0x1fffffffu,
-    };
+    const void *const backing = UncachedAddr(payload);
+    uint32_t magic = 0;
+    if (bytes)
+        memcpy(&magic, backing, sizeof magic);
+    /* Publish in place. The reader waits for ready before using the header. */
+    mailbox->version = ACCU_SCOPE_MAILBOX_VERSION;
+    mailbox->status = status;
+    mailbox->id = id;
+    mailbox->parameter = parameter;
+    mailbox->bytes = bytes;
+    mailbox->crc = accu_report_crc32(backing, bytes);
+    mailbox->raw_magic = magic;
+    mailbox->kind = result.kind;
+    mailbox->value = result.value;
+    mailbox->lower = result.lower;
+    mailbox->upper = result.upper;
+    mailbox->address = (uintptr_t)payload & 0x1fffffffu;
+    for (unsigned i = 0; i < 3; ++i)
+        mailbox->reserved[i] = 0;
     dma_barrier();
     mailbox->ready = ACCU_SCOPE_MAILBOX_MAGIC;
     dma_barrier();
