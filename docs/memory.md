@@ -3408,6 +3408,53 @@ python3 tools/check_pi_refresh_drain.py --check raw.bin
 python3 tools/scope_mailbox.py select accu64.z64 prd1-paired.z64 2513 5
 ```
 
+##### PBI1 late PI admission across partial final buffers
+
+**#2451 parameters 11 and 12** run the compensated-tail sweep in
+forward and reverse order. Each transfer reads one full 128-byte
+buffer and a final payload of 8, 16, 32, 64, 96 or 128 bytes.
+A 128-byte control launches at each corresponding setting. Both
+treatments use the PFL1 compare on halfline 208, the RI BANK bracket,
+cart source `0x1006c980`, destination `0x1e8800` and WR_LEN at
+`0x801d624c`. The second buffer starts at a cart-page boundary.
+Passing V and empty V use closed H_START and the disjoint VI
+origin `0x4a0000`.
+
+Removing each halfword from the full second buffer moves the launch
+later by `2 + PI_BSD_DOM1_PWD + PI_BSD_DOM1_RLS` RCP clocks. The
+worker adds an even Count delay and uses the warmed branch sled
+for the final odd Count and single CPU-clock steps. The result
+records the actual WR_LEN bracket. Count reads immediately before
+the last negative and first positive VI Cause polls supply the
+tighter VI-relative comparison. The guest verifies the measured
+shift against the full-tail visit and checks each same-launch
+128-byte pairing.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+The normal-vector cut gives the fine sweep from +33 through
++52.5 compensated Count. Held Cause visits give independent
+clear, delayed and recovery comparisons. The worker uses the
+pre-offer beam value and keeps traffic within warmed CPU state
+from WR_LEN until the completion cut. It checks PI/MI ownership,
+both final addresses, the payload, destination guards, frame
+context and the disjoint VI framebuffer.
+
+Each visit's excess uses its own transfer length's unshifted
+quiet duration. The ROM scores the quiet durations, the matched
+128-byte controls, separated delay and recovery points, and the
+realized launch spacing. The decoder retains the intermediate
+onset samples and reports the cutoff interval admitted by their
+actual VI poll brackets. The compensated partial lengths admit a
+common cutoff in each vertical window on the console, with shorter
+quiet transfers still completing earlier. The Default #2451
+dispatch uses the compact PDV1 path.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pbi1.z64 2451 0000000b
+python3 -B tools/check_pi_buffer_ingress.py mailbox.bin --check
+```
+
 ##### PRA1 dependent guard-load admission across refresh
 
 **#2513 parameters d and e** keep automatic refresh enabled and VI
