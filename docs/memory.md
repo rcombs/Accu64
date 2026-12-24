@@ -3111,6 +3111,42 @@ python3 tools/check_pi_refresh_drain.py --check raw.bin
 python3 tools/scope_mailbox.py select accu64.z64 prd1-paired.z64 2513 5
 ```
 
+##### PRA1 dependent guard-load admission across refresh
+
+**#2513 parameters d and e** keep automatic refresh enabled and VI
+stopped. Each visits both BANK polarities and reverses the order of
+four isolated reads. The 128-byte transfer tests its untouched +132
+word, the 136-byte transfer tests its untouched +140 word, and a
+parked PI visit reads each address with the same destination prime.
+The copied worker keeps the PRD1 WR_LEN and dependent LW instruction
+addresses. The parked arm substitutes a NOP at WR_LEN, and all four
+paths run the same Count-only schedule to the guard read.
+
+The guarded DPC origin fixes the WR_LEN residue. The closing RI BANK
+stamp sets the 1,664-Count launch lead and the CPU-clock target for
+the read. Two intervening BANK brackets use different poll spacing
+to supplement the prior, anchor, and follow brackets. The worker
+checks both Count halves at the dependent LW, and samples Cause one
+clock before the opening stamp to verify that the short transfer has
+already signaled completion. It retains the read and its stamps in
+registers. PI completion polling and the following RI read occur
+after the guard read has returned.
+
+The ROM grades early and late fast reads and a settled delayed read
+for all four arms. The short and long DMA guards share the same fast
+band. The parked guard has its own fast band. The dense onset sweep
+remains observational because the admissible BANK interval can span
+both fast and delayed reads at one nominal target. Default **#2865**
+runs the three scored targets at both BANK polarities with the same
+guard, cursor, payload, and ACK checks.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 pra1.z64 2513 d
+python3 tools/check_pi_refresh_guard.py --check mailbox.bin
+```
+
+[Console qualification](qualification/contention.md#pra1-dependent-guard-load-admission)
+
 ##### PTM1 isolated PI completion samples
 
 **#2513 parameters 7 and 8** use the PRD1 page-crossing 128-byte
