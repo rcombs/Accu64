@@ -328,6 +328,35 @@ scored base ROM `894401e5c4f7d44ade257ffb37c003f0ad4b5cb47eec2e2759f976de82a6019
 The raw packets, matched pair and step tables, and exact ROMs are under
 `Accu64Validation/runs/pi-third-origin-prefix-894401e5c4f7/`.
 
+## PDE1 native second-buffer visibility audit
+
+Both original #2451 parameter 4 cold captures read the old word on
+all eight 2328-Count taps and the new word on all eight 2376-Count
+taps. Each total includes both visits, both launch skews and both
+vertical windows. The later console capture used to qualify #2861
+repeats these results on both boots.
+
+| Same-ROM replay | New words at age 2376 |
+| --- | ---: |
+| NTSC direct SummerCart64, each of two boots | 8 / 8 |
+| Parent ares (`aport`) | 1 / 8 |
+| Parent Mupen (`mport`) | 5 / 8 |
+| Proposed ares (`aslots`) | 8 / 8 |
+| Proposed Mupen (`mslots`) | 8 / 8 |
+
+The only new word on parent ares is the reciprocal return visit at
+skew +36 in the empty vertical window. The forward visit in that
+cohort reads old with the same 2423–2424 Count return bracket. Parent
+and proposed builds of both engines read old at every 2328-Count tap.
+The 2352-Count tap remains phase dependent on hardware. In the later
+console scope, the +48 passing-window taps read old at 2344 and new
+at 2360 on both boots. The audit retains the independent prefix Cause
+brackets and phase-match flags. The word counts above use the actual
+RDRAM readback.
+
+The per-visit audit, source manifests and exact console receipts are
+indexed in `Accu64Validation/runs/pi-second-word-grade-followup-38876293f389/`.
+
 ## PI register returns after completion and ACK
 
 PAR1 (#2438) prewarms one cached instruction image. It completes a
