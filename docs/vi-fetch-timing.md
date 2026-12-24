@@ -362,6 +362,47 @@ python3 -B tools/check_vi_aa_row.py mailbox.bin --json taps.json --check
 
 [Original-console qualification](qualification/timing-state.md#vrd1-aa-tap-page-crossings)
 
+### A CPU word followed by a probe of the first AA0 group
+
+VRD1 #2475 parameters `0x35` and `0x36` sweep one earlier uncached
+word and an independently scheduled uncached probe in reciprocal
+orders. The fixture uses the original AA0 plane, the VI compare on
+line 200, normal refresh, and a parked SP. The three calculated
+source lines start at `0x64c800`, `0x64ca80`, and `0x64cd00`.
+The first word uses `0x64cec0` near the end of their shared page,
+`0x6806c0` on another page in the same bank, or `0x7806c0` in the
+other bank. The original plane supplies the word at `0x64cec0`.
+The other ports return the same word. The probe reads an independent
+word at `0x7806c4` or `0x6806c4`.
+
+The warmed VRD1 image uses the guarded DPC Count origin and the
+six-clock Cause compare bracket. It primes the probe page on the
+preceding line. Register-only spacers, first-word-only arms and
+probe-only controls use separate fields. Two register-only references
+reach the probe through the deadline and immediate handoff paths.
+The probe deadlines are +410 and +416 Count from the early end of the compare
+bracket. The worker saves both opening and closing triplets.
+When the first word uses the remaining time, its final closing
+stamp also opens the probe. In that case the two raw triplets share
+their three samples. A probe whose opening misses its aperture
+retains its actual stamps as a late observation.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM grades the H-closed timing for each actual CPU phase.
+It also checks that the independent +410 controls see the first
+visible hold, and that the +394 first read on the center page or
+in the other bank leaves excess service time at the +416 probe
+after a quiet first return. The fine first-word cuts and late
+probe cases retain the signed observations. The decoder matches
+actual opening brackets, phase, and RI configuration before
+subtracting a reference, and retains the raw BANK samples.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vrd1-release-a.z64 2475 35
+python3 -B tools/scope_mailbox.py select accu64.z64 vrd1-release-b.z64 2475 36
+python3 -B tools/check_vi_aa_bend.py mailbox.bin --check > release.json
+```
+
 ### Contended stopped-line scope
 
 [Row 2704 captures the corresponding video](vi-output-banks.md#a-shift-partway-through-a-line)
