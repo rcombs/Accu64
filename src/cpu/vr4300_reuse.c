@@ -342,14 +342,24 @@ static uint32_t *walk_node(uint32_t *const banks[2], unsigned i)
     return banks[i & 1] + (i / 2) * (2 * LINE / 4);
 }
 
+static uint32_t walk_weight(unsigned i)
+{
+    return 0x78a25931u ^ (0x5193u * i);
+}
+
+static uint32_t walk_tag(unsigned i)
+{
+    return 0xc01d0000u + i * 0x1247u;
+}
+
 static uint32_t stage_walk(uint32_t *const banks[2], bool grouped, bool parser)
 {
     uint32_t expected[CPU_WALK_NODES];
     uint32_t sum = 0;
     for (unsigned i = 0; i < CPU_WALK_NODES; ++i) {
         uint32_t *const node = walk_node(banks, i);
-        const uint32_t op = (i * 13 + 3) & 7, weight = 0x78a25931u ^ (0x5193u * i);
-        const uint32_t tag = 0xc01d0000u + i * 0x1247u;
+        const uint32_t op = (i * 13 + 3) & 7, weight = walk_weight(i);
+        const uint32_t tag = walk_tag(i);
         data_cache_hit_writeback_invalidate(node, LINE);
         write_word(node, (uintptr_t)walk_node(banks, link_next(i, grouped)));
         write_word(node + 1, op);
@@ -366,6 +376,146 @@ static uint32_t stage_walk(uint32_t *const banks[2], bool grouped, bool parser)
     for (unsigned n = 0, i = 0; n < CPU_WALK_STEPS; ++n, i = link_next(i, grouped))
         sequence = ((sequence << 3) | (sequence >> 29)) + expected[i];
     return sequence;
+}
+
+enum { WALK_PREFIX = 1 };
+static const uint8_t walk_checkpoints[] = {1, 2, 3, 63, 64, 65, 66};
+enum { WALK_PARSER_GROUPS = 2, WALK_ISSUE_PHASES = 6,
+       WALK_PARSER_CELLS = WALK_PARSER_GROUPS * 2,
+       WALK_PREFIX_CELLS = WALK_PARSER_CELLS + WALK_ARMS * sizeof walk_checkpoints,
+       WALK_PREFIX_ROWS = 2 * WALK_ISSUE_PHASES * WALK_PREFIX_CELLS };
+
+struct walk_prefix_sample {
+    uint32_t origin, length, count[6], edge[2], trained, signature, end, ri;
+};
+struct walk_prefix_work {
+    struct walk_prefix_sample sample;
+    uint64_t saved[9];
+};
+struct walk_prefix_row {
+    uint32_t order, kind, arm, phase, flags, cycles;
+    struct walk_prefix_sample sample;
+};
+struct walk_prefix_packet {
+    uint32_t magic, version, complete, expected;
+    struct walk_prefix_row rows[WALK_PREFIX_ROWS];
+};
+#define WALK_PREFIX_PACKET (*(struct walk_prefix_packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(struct walk_prefix_sample) == 56 &&
+               offsetof(struct walk_prefix_sample, count) == 8 &&
+               offsetof(struct walk_prefix_sample, edge) == 32 &&
+               offsetof(struct walk_prefix_sample, ri) == 52 &&
+               sizeof(struct walk_prefix_work) == 128 &&
+               sizeof WALK_PREFIX_PACKET <= ACCU_probe_packet_BYTES, "Traversal prefix ABI");
+_Static_assert(0x1000 >= SLOT_OFFSET + CPU_WALK_NODES / 2 * (2 * LINE) + LINE,
+               "Prefix output avoids both sets of node indices");
+extern void accu_cpu_parser_prefix(uint32_t *, uint32_t *, struct walk_prefix_work *, unsigned);
+extern void accu_cpu_weighted_prefix(uint32_t *, uint32_t *, struct walk_prefix_work *, unsigned);
+
+static uint32_t walk_prefix_signature(unsigned steps, bool parser, bool grouped, unsigned *next)
+{
+    uint32_t signature = 0;
+    unsigned i = 0;
+    for (unsigned n = 0; n < steps; ++n) {
+        const uint32_t value = (walk_weight(i) << ((i * 13 + 3) & 7)) ^ walk_tag(i);
+        if (!parser)
+            signature = (signature << 3) | (signature >> 29);
+        signature += value;
+        i = link_next(i, grouped);
+    }
+    *next = i;
+    return signature;
+}
+
+static void capture_walk_prefix(struct accu_result *result)
+{
+    (void)result;
+    struct walk_prefix_packet *const p = &WALK_PREFIX_PACKET;
+    accu_probe_capture(CPU_WALK_ID, p, offsetof(struct walk_prefix_packet, rows) + p->complete * sizeof p->rows[0]);
+}
+
+static unsigned walk_prefix_clocks(const struct walk_prefix_row *r)
+{
+    const unsigned length = r->sample.length, residue = r->phase % 3;
+    if (r->kind == PARSE) {
+        static const uint16_t conflict[WALK_PARSER_GROUPS][3] = {{817, 816, 816}, {1637, 1636, 1635}};
+        return r->arm ? conflict[length - 1][residue] : 4 + 116 * length;
+    }
+    if (!(r->arm & 1))
+        return 3 + 14 * length;
+    if (length == 1)
+        return 54 - (residue != 0);
+    if (!(r->arm & 2))
+        return 57 * length - 2 - residue;
+    /* The 65th step enters the other bank. These are the individual
+       checked cuts, including the final link load in the branch slot. */
+    static const uint16_t grouped[] = {54, 105, 156, 3222, 3273, 3331, 3381};
+    for (unsigned i = 1; i < sizeof walk_checkpoints; ++i)
+        if (length == walk_checkpoints[i])
+            return grouped[i] - residue;
+    return 0;
+}
+
+static void walk_prefix_case(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    uint32_t origin;
+    if (!accu_rdp_entry_phase(&origin)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+
+    struct walk_prefix_packet *const p = &WALK_PREFIX_PACKET;
+    p->magic = 0x57505231; /* WPR1 */
+    p->version = 2;
+    p->complete = 0;
+    p->expected = WALK_PREFIX_ROWS;
+    accu_after_cleanup(capture_walk_prefix);
+    uint32_t failed = 0;
+    uint32_t *const home = reuse_ram + SLOT_OFFSET / 4;
+    struct walk_prefix_work *const work = (void *)(reuse_ram + 0x1000 / 4);
+    for (unsigned order = 0; order < 2; ++order)
+        for (unsigned i = 0; i < WALK_PREFIX_ROWS / 2; ++i) {
+            const unsigned step = order ? WALK_PREFIX_ROWS / 2 - 1 - i : i;
+            const unsigned phase = step % WALK_ISSUE_PHASES;
+            const unsigned cell = step / WALK_ISSUE_PHASES;
+            const bool parser = cell < WALK_PARSER_CELLS;
+            const unsigned arm = cell % (parser ? 2 : WALK_ARMS);
+            const bool grouped = arm & 2;
+            const unsigned length = parser ? 1 + cell / 2 : walk_checkpoints[(cell - WALK_PARSER_CELLS) / WALK_ARMS];
+            uint32_t *const banks[] = {home, home + (CACHE_BYTES + ((arm & 1) ? 0 : LINE)) / 4};
+            const uint32_t trained = stage_walk(banks, grouped, parser);
+            unsigned next;
+            const uint32_t expected = walk_prefix_signature(parser ? length * 16 : length, parser, grouped, &next);
+            const uintptr_t end = (uintptr_t)(parser ? banks[0] + length * 256 / 4 : walk_node(banks, next));
+            work->sample = (struct walk_prefix_sample){.origin = origin, .length = length};
+            (parser ? accu_cpu_parser_prefix : accu_cpu_weighted_prefix)(banks[0], banks[1], work, phase);
+            struct walk_prefix_row *const r = &p->rows[p->complete++];
+            *r = (struct walk_prefix_row){.order = order, .kind = parser ? PARSE : WALK,
+                                          .arm = arm, .phase = phase, .sample = work->sample};
+            const uint32_t *const stamp = r->sample.count;
+            const unsigned half = stamp[1] - stamp[0] - 1;
+            const uint32_t age = stamp[2] - r->sample.edge[1];
+            if (!accu_count_phase_cycles(stamp, &r->cycles) ||
+                (2 * ((stamp[2] - origin) % 3) + half) % WALK_ISSUE_PHASES != phase ||
+                !r->sample.edge[1] || r->sample.edge[1] - r->sample.edge[0] > 128 ||
+                age < 192 || age > 256 || stamp[5] - r->sample.edge[0] >= 2600 ||
+                (r->sample.ri & 0x30000) != 0x30000)
+                r->flags |= 1;
+            if (r->sample.trained != trained || r->sample.signature != expected || r->sample.end != end)
+                r->flags |= 2;
+            failed |= r->flags;
+        }
+    accu_exact(result, failed, 0);
+    if (!failed)
+        for (unsigned i = 0; i < p->complete; ++i) {
+            const struct walk_prefix_row *const r = &p->rows[i];
+            const unsigned expected = walk_prefix_clocks(r);
+            accu_timing_check(result, r->cycles, expected, expected);
+        }
 }
 
 /* Compare walks at the same reuse distance. Revisiting a line after a conflicting
@@ -387,6 +537,10 @@ static void walk_case(struct accu_result *result)
     accu_on_cleanup(restore_walk);
     if (!(get_tv_type() == TV_NTSC ? accu_probe_quiet_ntsc_video() : accu_probe_quiet_video())) {
         accu_exact(result, 1, 0);
+        return;
+    }
+    if (accu_test_argument() == WALK_PREFIX) {
+        walk_prefix_case(result);
         return;
     }
 
@@ -556,9 +710,12 @@ const struct accu_test_meta accu_meta_1017 = {
     .trace = &accu_refresh_cadence_action
 };
 
+static const struct accu_parameter_range walk_ranges[] = {{WALK_PREFIX, WALK_PREFIX, 1, "Quiet traversal checkpoints"}};
+static const struct accu_parameters walk_parameters = {.ranges = walk_ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_1018 = {
     .catalog = &setting_1018,
-    .catalog_modes = 2
+    .catalog_modes = 2,
+    .parameters = &walk_parameters,
 };
 
 ACCU_TEST_TABLE(accu_reuse_tests) = {
