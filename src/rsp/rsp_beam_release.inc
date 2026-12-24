@@ -2,10 +2,12 @@
 
 enum { BBR_ID = 2869, BBR_REVERSE = 8, BBR_PREFIXES = 36 };
 static const int8_t bbr_shift[] = {-16, 16, 32, 48};
-enum { BBR_MODES = 2, BBR_COMPACT = 2, BBR_GAP = 1, BBR_SHIFT_PREFIXES = 3,
+enum { BBR_MODES = 2, BBR_DEFAULT_PER_MODE = 3, BBR_DEFAULT_ROWS = BBR_MODES * BBR_DEFAULT_PER_MODE,
+       BBR_GAP = 1, BBR_SHIFT_PREFIXES = 3,
        BBR_CASES = BBR_PREFIXES + sizeof bbr_shift * BBR_SHIFT_PREFIXES,
        BBR_MAX_ROWS = BBS_VISITS * BBS_PHASES * BBR_MODES * BBV_PLACES * BBR_CASES };
 enum { BBR_CLOSE_PHASE = 512 };
+static size_t bvp_compact(void *packet, uint32_t origin, uint32_t *image, size_t bytes, uint32_t *flags);
 
 struct bbr_live { struct bbs_live sample; uint32_t close[3]; };
 struct bbr_row {
@@ -25,12 +27,12 @@ _Static_assert(offsetof(struct bbr_live, close) == BBR_CLOSE && sizeof BBR_LIVE 
                sizeof BBR_PACKET <= ACCU_probe_packet_BYTES, "Parked ring prefix packet");
 extern const uint32_t accu_bbs_warm_end[], accu_bbs_pre_age[], accu_bbs_exit[], accu_bbr_close[], accu_bbr_end[];
 
-static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned pre_age)
+static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned pre_age, unsigned line)
 {
     const unsigned exit = accu_bbs_exit - accu_bbs_worker;
     const unsigned warm = accu_bbs_warm_end - accu_bbs_worker;
     const unsigned age = accu_bbs_pre_age - accu_bbs_worker;
-    bbs_image(image, bytes, BBR_GAP, false, prefix, BEAM_VISIBLE);
+    bbs_image(image, bytes, BBR_GAP, false, prefix, line);
     image[warm] = (image[warm] & 0xffff0000) | bytes;
     image[age] = (image[age] & 0xffff0000) | pre_age;
     /* BEQ zero,zero to the post-loop phase reads. Its delay slot is
@@ -39,19 +41,21 @@ static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned
     accu_install_code(bbs_worker, image, bytes);
 }
 
-static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
-                       const uint32_t *ring, unsigned words, uint32_t trailing)
+static bool bbr_sample_at(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
+                          const uint32_t *ring, unsigned words, uint32_t trailing,
+                          unsigned line, uint32_t vertical)
 {
     struct bbs_row *const r = &row->sample;
     const uint32_t horizontal = row->mode == BBV_VISIBLE ? BBS_VI_H : 0;
-    if (vi_control[9] != horizontal && !accu_vi_start_scanout(BBS_VI_CONTROL, horizontal, BBS_VI_V)) {
+    if ((vi_control[9] != horizontal || vi_control[10] != vertical) &&
+        !accu_vi_start_scanout(BBS_VI_CONTROL, horizontal, vertical)) {
         r->flags |= BBS_SETUP;
         return false;
     }
     memset(BBR_LIVE.close, 0, sizeof BBR_LIVE.close);
-    bbr_install(image, size, row->prefix, row->pre_age);
+    bbr_install(image, size, row->prefix, row->pre_age, line);
     volatile const uint32_t *const load = UncachedAddr(ring);
-    const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, row->prefix, BEAM_VISIBLE, row->pre_age);
+    const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, row->prefix, line, row->pre_age);
     memcpy(row->close, BBR_LIVE.close, sizeof row->close);
     const struct bbs_live *const s = &r->sample;
     const uint32_t stamp[6] = {s->open[0], s->open[1], s->open[2], row->close[0], row->close[1], row->close[2]};
@@ -62,11 +66,17 @@ static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, si
     } else {
         r->flags |= BBR_CLOSE_PHASE;
     }
-    if (vi_control[0] != BBS_VI_CONTROL || vi_control[9] != horizontal || vi_control[10] != BBS_VI_V)
+    if (vi_control[0] != BBS_VI_CONTROL || vi_control[9] != horizontal || vi_control[10] != vertical)
         r->flags |= BBS_DEVICE;
     if (load[-1] != bbs_ring_guard || load[words] != trailing)
         r->flags |= BBS_RING;
     return complete;
+}
+
+static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
+                       const uint32_t *ring, unsigned words, uint32_t trailing)
+{
+    return bbr_sample_at(row, origin, image, size, ring, words, trailing, BEAM_VISIBLE, BBS_VI_V);
 }
 
 static void bbr_grade_rows(const struct bbr_packet *p)
@@ -95,11 +105,40 @@ static void bbr_grade_rows(const struct bbr_packet *p)
     }
 }
 
+static bool bbr_same_opening(const struct bbr_row *const *rows, unsigned count)
+{
+    uint32_t lo = 0, hi = UINT32_MAX;
+    const struct bbs_live *const first = &rows[0]->sample.sample;
+    for (unsigned i = 0; i < count; ++i) {
+        const struct bbs_live *const s = &rows[i]->sample.sample;
+        const uint32_t entry_lo = s->open[2] - s->beam_hi, entry_hi = s->open[2] - s->beam_lo;
+        if (entry_lo > lo)
+            lo = entry_lo;
+        if (entry_hi < hi)
+            hi = entry_hi;
+        /* RI BANK can flip with field age. Match the programmed bits. */
+        if (((s->before.ri ^ first->before.ri) | (s->after.ri ^ first->after.ri)) & ~0x10000u)
+            return false;
+    }
+    return lo <= hi;
+}
+
+static void bbr_grade_quartet(struct bbr_packet *p, const struct bbr_row *const quartet[4])
+{
+    if (!bbr_same_opening(quartet, 4)) {
+        p->flags |= BBS_MATCH;
+        return;
+    }
+    const unsigned n = quartet[0]->prefix;
+    if ((n == 1 || n == 24) && quartet[0]->pre_age == BBS_PRE_AGE) {
+        const int32_t open = (int32_t)quartet[0]->cycles - (int32_t)quartet[1]->cycles;
+        const int32_t closed = (int32_t)quartet[2]->cycles - (int32_t)quartet[3]->cycles;
+        accu_timing_in_range(open - closed, n == 1 ? 0 : 24, n == 1 ? 0 : 96);
+    }
+}
+
 static void bbr_grade_pairs(struct bbr_packet *p, unsigned cohort, unsigned visits)
 {
-    static const int16_t bank_delta[BBR_PREFIXES + 1][2] = {
-        [1] = {0, 0}, [24] = {24, 96},
-    };
     for (unsigned pass = 0; pass < visits; ++pass) {
         const struct bbr_row *const rows = &p->row[pass * cohort];
         const bool reverse = rows->sample.visit;
@@ -111,49 +150,27 @@ static void bbr_grade_pairs(struct bbr_packet *p, unsigned cohort, unsigned visi
                 quartet[place] = &rows[reverse ? cohort - 1 - visible - place : visible + place];
                 quartet[place + BBV_PLACES] = &rows[reverse ? cohort - 1 - closed - place : closed + place];
             }
-            uint32_t lo = 0, hi = UINT32_MAX;
-            const struct bbs_live *const first = &quartet[0]->sample.sample;
-            for (unsigned i = 0; i < sizeof quartet / sizeof *quartet; ++i) {
-                const struct bbs_live *const s = &quartet[i]->sample.sample;
-                const uint32_t entry_lo = s->open[2] - s->beam_hi, entry_hi = s->open[2] - s->beam_lo;
-                if (entry_lo > lo) lo = entry_lo;
-                if (entry_hi < hi) hi = entry_hi;
-                /* A field can flip RI BANK at the same aperture. All
-                   other RI bits must agree separately at both ends. */
-                if (((s->before.ri ^ first->before.ri) | (s->after.ri ^ first->after.ri)) & ~0x10000u)
-                    p->flags |= BBS_MATCH;
-            }
-            if (lo > hi) {
-                p->flags |= BBS_MATCH;
-                continue;
-            }
-            const unsigned n = quartet[0]->prefix;
-            const int16_t *const limit = bank_delta[n];
-            if ((limit[1] || n == 1) && quartet[0]->pre_age == BBS_PRE_AGE) {
-                const int32_t open = (int32_t)quartet[0]->cycles - (int32_t)quartet[1]->cycles;
-                const int32_t closed = (int32_t)quartet[2]->cycles - (int32_t)quartet[3]->cycles;
-                accu_timing_in_range(open - closed, limit[0], limit[1]);
-            }
+            bbr_grade_quartet(p, quartet);
         }
     }
 }
 
 static void bbr_profile(struct accu_result *result, unsigned profile)
 {
-    static const uint8_t compact[BBR_COMPACT] = {1, 24};
     const uint32_t start = TICKS_READ();
-    const unsigned cases = profile ? BBR_CASES : BBR_COMPACT;
     const unsigned phases = profile ? BBS_PHASES : 1;
     const unsigned visits = profile ? BBS_VISITS : 1;
-    const unsigned cohort = BBR_MODES * phases * cases * BBV_PLACES;
+    const unsigned group_size = profile ? phases * BBR_CASES * BBV_PLACES : BBR_DEFAULT_PER_MODE;
+    const unsigned cohort = BBR_MODES * group_size;
     const size_t bytes = (accu_bbr_end - accu_bbs_worker) * sizeof(uint32_t);
     struct bbr_packet *const p = &BBR_PACKET;
     *p = (struct bbr_packet){.magic = 0x42425231, /* BBR1 */
-        .version = 2, .stride = sizeof(struct bbr_row), .profile = profile, .expected = cohort * visits,
+        .version = profile ? 2 : 5, .stride = sizeof(struct bbr_row), .profile = profile, .expected = cohort * visits,
         .line = BEAM_VISIBLE, .load_pc = (uintptr_t)bbs_worker + 4 * (accu_bbs_load - accu_bbs_worker),
         .scanout = BEAM_FULL_SCANOUT, .control = BBS_VI_CONTROL, .vertical = BBS_VI_V, .horizontal = BBS_VI_H,
         .gap = BBR_GAP, .ring = {BEAM_FULL_LOAD, BBS_OTHER_BANK},
     };
+    size_t preload_bytes = 0;
     uint8_t *const full = accu_expansion_workspace(BEAM_FULL_LOAD, BEAM_FULL_SOURCE - BEAM_FULL_LOAD + PROGRESS_SPAN);
     uint32_t *ring[BBV_PLACES];
     if (!full || !accu_guard_rcp_origin(&p->origin) || bytes > ACCU_cache_pressure_code_BYTES) {
@@ -178,16 +195,17 @@ static void bbr_profile(struct accu_result *result, unsigned profile)
         const unsigned visit = pass ^ (profile == BBR_REVERSE);
         for (unsigned i = 0; i < cohort; ++i) {
             const unsigned slot = visit ? cohort - i - 1 : i;
-            const unsigned place = slot % BBV_PLACES;
-            const unsigned cut = slot / BBV_PLACES % cases;
+            const unsigned compact = slot % BBR_DEFAULT_PER_MODE;
+            const unsigned place = profile ? slot % BBV_PLACES : compact == 2;
+            const unsigned cut = slot / BBV_PLACES % BBR_CASES;
             const bool shifted = cut >= BBR_PREFIXES;
             const unsigned shift = cut - BBR_PREFIXES;
             struct bbr_row *const row = &p->row[p->count++];
             *row = (struct bbr_row){
-                .sample = {.visit = visit, .phase = 3 * (slot / (BBV_PLACES * cases) % phases),
+                .sample = {.visit = visit, .phase = 3 * (slot / (BBV_PLACES * BBR_CASES) % phases),
                            .spacing = BBR_GAP, .arm = place * BBS_ARMS, .bytes_lo = -1, .bytes_hi = -1},
-                .prefix = shifted ? 1 + shift % BBR_SHIFT_PREFIXES : profile ? cut + 1 : compact[cut],
-                .mode = BBV_VISIBLE + slot / (BBV_PLACES * cases * phases),
+                .prefix = shifted ? 1 + shift % BBR_SHIFT_PREFIXES : profile ? cut + 1 : compact ? 24 : 1,
+                .mode = BBV_VISIBLE + slot / group_size,
                 .pre_age = BBS_PRE_AGE + (shifted ? bbr_shift[shift / BBR_SHIFT_PREFIXES] : 0),
             };
             const bool complete = bbr_sample(row, p->origin, image, bytes, ring[place], 1024,
@@ -197,16 +215,27 @@ static void bbr_profile(struct accu_result *result, unsigned profile)
                 goto done;
         }
     }
+    if (!profile && !p->flags)
+        preload_bytes = bvp_compact(&p->row[cohort], p->origin, image, bytes, &p->flags);
 done:
     p->elapsed = TICKS_READ() - start;
     if (p->count != p->expected)
         p->flags |= BBS_SETUP;
     if (!p->flags) {
         bbr_grade_rows(p);
-        bbr_grade_pairs(p, cohort, visits);
+        if (profile) {
+            bbr_grade_pairs(p, cohort, visits);
+        } else {
+            const struct bbr_row *const first[] = {&p->row[0], &p->row[3]};
+            const struct bbr_row *const tail[] = {&p->row[1], &p->row[2], &p->row[4], &p->row[5]};
+            if (!bbr_same_opening(first, 2))
+                p->flags |= BBS_MATCH;
+            bbr_grade_quartet(p, tail);
+        }
     }
     accu_exact(result, p->flags, 0);
-    accu_probe_capture(profile ? BBS_ID : BBR_ID, p, offsetof(struct bbr_packet, row) + p->count * sizeof p->row[0]);
+    accu_probe_capture(profile ? BBS_ID : BBR_ID, p,
+                       offsetof(struct bbr_packet, row) + p->count * sizeof p->row[0] + preload_bytes);
 }
 
 static void bbr_default(struct accu_result *result)
@@ -222,3 +251,4 @@ static void bbr_default(struct accu_result *result)
 #undef BBR_LIVE
 
 #include "rsp_beam_row_reuse.inc"
+#include "rsp_beam_preload.inc"

@@ -571,6 +571,8 @@ static void bbs_scanout_profile(struct accu_result *result, unsigned profile);
 static void bbr_profile(struct accu_result *result, unsigned profile);
 enum { BBR_REUSE_FORWARD = 9, BBR_REUSE_REVERSE = 10 };
 static void bbr_reuse_profile(struct accu_result *result, unsigned profile);
+enum { BVP_FORWARD = 13, BVP_REVERSE = 14 };
+static void bvp_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
 {
@@ -579,6 +581,10 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == BVP_FORWARD || profile == BVP_REVERSE) {
+        bvp_profile(result, profile);
+        return;
+    }
     if (profile == BBR_REUSE_FORWARD || profile == BBR_REUSE_REVERSE) {
         bbr_reuse_profile(result, profile);
         return;
@@ -685,11 +691,12 @@ done:
 
 static const struct accu_parameter_range bbs_ranges[] = {
     {1, 1, 1, "CPU ring placement"}, {2, 2, 1, "SP row spacing and split"},
-    {3, 3, 1, "CPU spacing around an SP half packet"},
-    {4, 4, 1, "Fixed CPU-load prefixes during packed SP reads"},
-    {5, 6, 1, "Visible, blank and fetch-closed launches in reciprocal orders"},
-    {7, 8, 1, "Parked-SP ring prefixes with visible and closed scanout"},
-    {BBR_REUSE_FORWARD, BBR_REUSE_REVERSE, 1, "Parked CPU prefixes with shared VI rows"},
+    {3, 3, 1, "CPU spacing at SP half packet"},
+    {4, 4, 1, "CPU cuts during packed SP"},
+    {5, 6, 1, "VI visible, blank, H closed"},
+    {7, 8, 1, "Parked-SP visible/closed cuts"},
+    {BBR_REUSE_FORWARD, BBR_REUSE_REVERSE, 1, "Parked CPU shared-row cuts"},
+    {BVP_FORWARD, BVP_REVERSE, 1, "H-closed preload page"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};

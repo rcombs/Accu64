@@ -10,6 +10,7 @@ from struct import Struct
 
 from check_pi_read_admission import passing_result
 from check_rsp_beam_bank import EDGE, LIVE, RESULT, count_delta
+from check_rsp_beam_preload import decode as decode_preload
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">18I")
@@ -20,6 +21,11 @@ COMPACT = (1, 24)
 
 
 def schedule(profile, version):
+    if version == 5:
+        for mode in (1, 2):
+            for prefix, arm in ((1, 0), (24, 0), (24, 4)):
+                yield (0, mode, 0, prefix, 256, arm)
+        return
     cuts = [(n, 256) for n in (range(1, 37) if profile else COMPACT)]
     if profile and version == 2:
         cuts += [(n, age) for age in (240, 272, 288, 304) for n in range(1, 4)]
@@ -39,20 +45,22 @@ def decode(data):
         raise ValueError("truncated BBR1 header")
     (magic, version, stride, profile, count, expected, flags, elapsed, origin, line, load_pc,
      scanout, control, vertical, horizontal, gap, same, other) = HEADER.unpack_from(data)
-    if magic != 0x42425231 or version not in (1, 2) or (line, gap) != (142, 1) or profile not in (0, 7, 8):
+    if (magic != 0x42425231 or version not in (1, 2, 5) or (line, gap) != (142, 1)
+            or profile not in (0, 7, 8) or (version == 5 and profile)):
         raise ValueError("unexpected BBR1 layout")
-    row_format = ROWS[version - 1]
+    row_format = ROWS[version != 1]
     visits = list(schedule(profile, version))
+    row_end = HEADER.size + count * stride
     if (stride != row_format.size or expected != len(visits) or count > expected
-            or len(data) != HEADER.size + count * stride
+            or len(data) < row_end or (version != 5 and len(data) != row_end)
             or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("incorrect BBR1 schedule size")
     samples = []
-    for index, words in enumerate(row_format.iter_unpack(data[HEADER.size:])):
+    for index, words in enumerate(row_format.iter_unpack(data[HEADER.size:row_end])):
         before = dict(zip(EDGE, words[:len(EDGE)], strict=True))
         after = dict(zip(EDGE, words[len(EDGE):2 * len(EDGE)], strict=True))
         fields = (*LIVE, *RESULT, "prefix", "mode", "close0", "close1", "close2", "cycles")
-        if version == 2:
+        if version != 1:
             fields += ("pre_age",)
         row = dict(zip(fields, words[2 * len(EDGE):], strict=True))
         row.setdefault("pre_age", 256)
@@ -63,14 +71,18 @@ def decode(data):
         if row["loads"]:
             row["open_age"] = [count_delta(row["open2"], row[k]) for k in ("beam_hi", "beam_lo")]
             row["close_age"] = [age + row["elapsed"] for age in row["open_age"]]
-        if version == 2 and row["cycles"]:
+        if version != 1 and row["cycles"]:
             row["opening_half"] = count_delta(row["open1"], row["open0"]) - 1
             row["closing_half"] = count_delta(row["close1"], row["close0"]) - 1
         samples.append(row)
+    preload = decode_preload(data[row_end:]) if version == 5 and len(data) > row_end else None
+    if version == 5 and not flags and (preload is None or preload["profile"] != 0 or preload["flags"]
+                                      or preload["count"] != preload["expected"] or preload["origin"] != origin):
+        raise ValueError("missing or invalid compact preload packet")
     return dict(magic="BBR1", version=version, profile=profile, count=count, expected=expected, flags=flags, elapsed=elapsed,
                 origin=origin, line=line, load_pc=load_pc, scanout=scanout, control=control, vertical=vertical,
                 horizontal=dict(zip(MODES, (horizontal, 0), strict=True)), gap=gap,
-                rings=dict(zip(PLACES, (same, other), strict=True)), mailbox=mailbox, samples=samples)
+                rings=dict(zip(PLACES, (same, other), strict=True)), mailbox=mailbox, samples=samples, preload=preload)
 
 
 def contrasts(samples):
@@ -105,8 +117,9 @@ def main():
         packet = decode(args.packet.read_bytes())
         packet["contrasts"] = list(contrasts(packet["samples"]))
         print(json.dumps(packet))
+        mailbox = packet["mailbox"]
         if args.check and (packet["flags"] or packet["count"] != packet["expected"]
-                           or not passing_result(packet["mailbox"])):
+                           or (mailbox and not passing_result(mailbox["result"]))):
             raise ValueError(f"BBR1 flags {packet['flags']:#x}, completed {packet['count']}/{packet['expected']}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
