@@ -25,13 +25,19 @@ VIDEO_NAMES = ("control", "origin", "width", "h_start", "v_start", "h_sync", "v_
 def visit_order(full, version):
     cells = []
     for window, entry, prime in product(range(2), range(3), range(2)):
-        phases = range(6) if full or (version >= 2 and window == prime == 0) else COMPACT_PHASES
+        if version >= 5:
+            phases = range(6 if full else 3)
+        else:
+            phases = range(6) if full or (version >= 2 and window == prime == 0) else COMPACT_PHASES
         for gap, opening, demand, follower in product(range(2 if version == 3 and full else 1),
                                                        phases, range(3), range(2)):
             cell = (window, entry, prime, opening, demand, follower)
             cells.append((*cell, gap) if version == 3 else cell)
     for visit in range(2):
-        yield from ((visit, *cell) for cell in (reversed(cells) if visit else cells))
+        for cell in reversed(cells) if visit else cells:
+            if version >= 5 and not full and visit:
+                cell = (*cell[:3], cell[3] + 3, *cell[4:])
+            yield visit, *cell
 
 
 def decode(raw):
@@ -42,7 +48,7 @@ def decode(raw):
     runner, offer, close, target, conflict, disjoint, *windows, full = h[6:15]
     layout = PHASE_ROW if version == 3 else ROW
     header_size = HEADER.size + (4 if version >= 3 else 0)
-    if (magic, stride) != (0x44534331, layout.size) or version not in (1, 2, 3, 4) or full not in (0, 1):
+    if (magic, stride) != (0x44534331, layout.size) or version not in (1, 2, 3, 4, 5) or full not in (0, 1):
         raise ValueError("Unknown DSC1 packet layout")
     expected = list(visit_order(full, version))
     if complete > len(expected) or header_size + layout.size * complete != len(raw):
@@ -58,7 +64,7 @@ def decode(raw):
         s = words[9:]
         stamp, edge = s[6:12], s[14:16]
         opening = phase(stamp)
-        if full and version >= 3 and opening is not None:
+        if (version >= 5 or full and version >= 3) and opening is not None:
             opening = 2 * (relative(stamp[2], origin) % 3) + opening % 2
         rows.append(dict(visit=visit, window=window, entry=ENTRIES[entry], prime=prime,
                          phase=requested, demand=demand, follower=follower, cycles=cycles, gap=gap,

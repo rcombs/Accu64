@@ -14,13 +14,13 @@
 
 enum {
     ID = 2519, MAGIC = 0x50444631, /* PDF1 */
-    VISITS = 2, LEADS = 2, FULL_PHASES = 6, COMPACT_PHASES = 2,
+    VISITS = 2, LEADS = 2, FULL_PHASES = 6, COMPACT_PHASES = 2, COMPACT_LEGACY_PHASES = 3,
     PAIRS = 3, CELLS = 2 * 2 * PAIRS * 2,
     HIT = 0, DIRTY = 1, CLEAN = 2, STATES = 3,
     TURN_PAIR = PAIRS + 1, TURN_PRIMES = 3, TURN_BANKS = 2, TURN_ARMS = 2 * STATES,
     TURN_PLANS = TURN_BANKS * TURN_PRIMES, TURN_CELLS = TURN_PLANS * TURN_ARMS,
     TURN_DELAY = 6,
-    DISTANCE = 8, DISTANCE_REVERSE = 9, DISTANCE_VERSION = 5,
+    DISTANCE = 8, DISTANCE_REVERSE = 9, DISTANCE_VERSION = 5, LEGACY_ENTRY_VERSION = 6,
     DISTANCE_CELLS = 2 * PAIRS,
     EMPTY = 0x03ff0000, SHORT_H = 2047, ENABLE = 1u << 17, BANK = 1u << 16,
     TAGS = 4, BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16,
@@ -243,8 +243,10 @@ static void capture(struct accu_result *result)
     struct packet *const p = &PACKET;
     p->elapsed = TICKS_READ() - p->elapsed;
     size_t size = offsetof(struct packet, rows) + p->count * sizeof p->rows[0];
-    if (p->version == DISTANCE_VERSION) {
-        const size_t stamps = p->count * sizeof p->entry_count[0];
+    if (p->version == DISTANCE_VERSION || p->version == LEGACY_ENTRY_VERSION) {
+        const unsigned legacy = VISITS * CELLS * (p->argument ? LEADS * FULL_PHASES : COMPACT_LEGACY_PHASES);
+        const unsigned count = p->version == LEGACY_ENTRY_VERSION && p->count > legacy ? legacy : p->count;
+        const size_t stamps = count * sizeof p->entry_count[0];
         memmove((uint8_t *)p + size, p->entry_count, stamps);
         size += stamps;
     }
@@ -305,7 +307,12 @@ static void measure_legacy(struct row *r, unsigned visit, unsigned lead, unsigne
                       .final_cold = cell / PAIRS % 2, .state = cell / (PAIRS * 2) % 2,
                       .posted = cell / (PAIRS * 4)};
     accu_install_code((void *)(uintptr_t)PACKET.slots, r->posted ? pdf_posted_pair : nop_pair, sizeof nop_pair);
+    LIVE_ENTRY = 0;
     measure(r);
+    PACKET.entry_count[r - PACKET.rows] = LIVE_ENTRY;
+    if (!(r->flags & BAD_ANCHOR) &&
+        LIVE_ENTRY - r->trace.counts[2] >= r->trace.slot - r->trace.counts[2])
+        r->flags |= BAD_COUNT;
 }
 
 static void measure_gap(struct row *r, unsigned visit, unsigned lead, unsigned phase, unsigned cell)
@@ -412,6 +419,49 @@ static void score_distance(struct accu_result *result, struct packet *p)
     }
 }
 
+static unsigned legacy_entry_cycles(const struct row *r)
+{
+    if (!r->pair)
+        return 8;
+    const unsigned phase = r->phase % 3;
+    const unsigned first = r->posted ? 82 - (phase == 2) : 59 - (phase == 1);
+    return first + (r->pair == 1 ? 43 : 0);
+}
+
+static unsigned legacy_cycles(const struct row *r)
+{
+    /* Both BANK ages and both Count halves resolve these totals by
+       CPU/RCP residue. A cold final fetch can change the redirect stamp
+       itself. Keep that dependency when scoring the redirect. */
+    static const uint8_t whole[2][2][2][PAIRS][3] = {
+        {
+            {{{13, 13, 13}, {107, 106, 107}, {64, 63, 64}},
+             {{63, 64, 64}, {158, 157, 157}, {114, 113, 115}}},
+            {{{58, 58, 57}, {152, 151, 152}, {109, 108, 108}},
+             {{132, 133, 132}, {227, 226, 226}, {183, 182, 183}}},
+        },
+        {
+            {{{13, 13, 13}, {130, 130, 129}, {87, 87, 86}},
+             {{83, 83, 82}, {180, 181, 180}, {138, 137, 136}}},
+            {{{79, 79, 78}, {175, 175, 174}, {131, 132, 131}},
+             {{153, 154, 153}, {249, 250, 249}, {206, 206, 205}}},
+        },
+    };
+    return whole[r->posted][r->state][r->final_cold][r->pair][r->phase % 3];
+}
+
+static void score_projected(struct accu_result *result, const struct row *r,
+                            uint32_t stamp, unsigned clocks)
+{
+    /* A Count read occupies its original instruction slot. Its lower
+       endpoint is fixed by the independently verified opening half.
+       The reciprocal half covers the adjacent CPU clock. */
+    const unsigned half = r->trace.counts[1] - r->trace.counts[0] - 1;
+    const unsigned expected = clocks - ((clocks + half) & 1);
+    const unsigned observed = 2 * (stamp - r->trace.counts[2]) - half;
+    accu_timing_check(result, observed, expected, expected);
+}
+
 /* Recover the same four cases from either issue order. Each BANK transition lies
  * between two reads, so intersect the four possible launch ages before comparing
  * costs. */
@@ -419,7 +469,7 @@ static void score_interaction(struct accu_result *result, struct packet *p,
                               unsigned first, bool reverse, const unsigned cells[4])
 {
     uint32_t youngest = 0, oldest = UINT32_MAX;
-    int cycles[4];
+    int cycles[4], expected[4];
     for (unsigned i = 0; i < 4; ++i) {
         const struct row *const r = &p->rows[first + (reverse ? CELLS - 1 - cells[i] : cells[i])];
         const struct trace *const s = &r->trace;
@@ -427,35 +477,29 @@ static void score_interaction(struct accu_result *result, struct packet *p,
         youngest = lo > youngest ? lo : youngest;
         oldest = hi < oldest ? hi : oldest;
         cycles[i] = r->cycles;
+        expected[i] = legacy_cycles(r);
     }
 
-    /* Subtract the cost change in the first pair from that in the second. The
-     * 21–27 cycle window applies to this extra cost alone. */
     if (youngest > oldest)
         p->flags |= BAD_COHORT;
-    else
-        accu_timing_check(result, (cycles[3] - cycles[2]) - (cycles[1] - cycles[0]), 21, 27);
+    else {
+        const int interaction = (expected[3] - expected[2]) - (expected[1] - expected[0]);
+        accu_timing_check(result, (cycles[3] - cycles[2]) - (cycles[1] - cycles[0]), interaction, interaction);
+    }
 }
 
 static void score(struct accu_result *result, struct packet *p, unsigned count)
 {
-    /* Posted x dirty x final-cold x first-pair. The hot path is thirteen
-       instructions. The reciprocal boots resolve up to two CPU clocks
-       of phase variation on the RDRAM paths. */
-    static const uint8_t whole[2][2][2][PAIRS] = {
-        {{{13, 106, 63}, {64, 157, 113}}, {{58, 151, 108}, {133, 226, 182}}},
-        {{{13, 130, 87}, {83, 181, 137}}, {{79, 175, 132}, {154, 250, 206}}},
-    };
     static const unsigned posted_by_entry[] = {0, 12, 1, 13};
     static const unsigned dirty_by_final[] = {1, 7, 4, 10};
     static const unsigned posted_dirty_by_final[] = {13, 19, 16, 22};
     for (unsigned i = 0; i < count; ++i) {
         const struct row *const r = &p->rows[i];
 
-        const int clocks = whole[r->posted][r->state][r->final_cold][r->pair];
-        const int slop = clocks == 13 ? 0 : 2;
-        accu_timing_check(result, r->cycles, clocks - slop, clocks + slop);
-        accu_timing_check(result, r->trace.counts[3] - r->trace.slot, 1, 1);
+        const unsigned clocks = legacy_cycles(r);
+        score_projected(result, r, p->entry_count[i], legacy_entry_cycles(r));
+        score_projected(result, r, r->trace.slot, clocks - 2);
+        accu_timing_check(result, r->cycles, clocks, clocks);
     }
     for (unsigned i = 0; i < count; i += CELLS) {
         const bool reverse = p->rows[i].visit;
@@ -602,8 +646,9 @@ static void test(struct accu_result *result)
     const bool turn = argument >= 5 && argument <= 7;
     const bool distance = argument >= DISTANCE;
     const bool delayed = argument == 7;
+    const unsigned legacy_phases = compact ? COMPACT_LEGACY_PHASES : FULL_PHASES;
     const unsigned legacy_cells = argument >= 3 ? 0 :
-                                  CELLS * (compact ? COMPACT_PHASES : LEADS * FULL_PHASES);
+                                  CELLS * legacy_phases * (compact ? 1 : LEADS);
     const unsigned gap_cells = (compact || argument == 3 || argument == 4) ?
                                FULL_PHASES * GAP_CELLS * (compact ? 1 : LEADS) : 0;
     const unsigned turn_cohort = TURN_CELLS * (delayed ? 2 : 1);
@@ -615,7 +660,7 @@ static void test(struct accu_result *result)
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
-    p->version = distance ? DISTANCE_VERSION : 4;
+    p->version = distance ? DISTANCE_VERSION : legacy_cells ? LEGACY_ENTRY_VERSION : 4;
     p->argument = argument;
     p->stride = sizeof(struct row);
     p->expected = distance ? MAX_ROWS : gap_end + VISITS * turn_cells;
@@ -674,11 +719,11 @@ static void test(struct accu_result *result)
     /* Use the DPC response to select a CPU/RCP origin before the copied
        image, stack line and primer rows are touched. The worker acquires
        its own rising BANK bracket after warming and checking tags. */
-    if (distance && !accu_rdp_entry_phase(&p->origin)) {
+    if ((distance || legacy_cells) && !accu_rdp_entry_phase(&p->origin)) {
         p->flags = BAD_SETUP;
         goto done;
     }
-    accu_install_code((void *)PDF_FIRST, distance ? pdf_distance_first : pdf_first, 64);
+    accu_install_code((void *)PDF_FIRST, (distance || legacy_cells) ? pdf_distance_first : pdf_first, 64);
     for (unsigned i = 0; i < 3; ++i) {
         data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)primes[i]), 4);
         *uncached_word(primes[i]) = seed(primes[i]);
@@ -691,9 +736,9 @@ static void test(struct accu_result *result)
             const unsigned visit = pass ^ (argument == 2);
             for (unsigned i = 0; i < legacy_cells; ++i) {
                 const unsigned cell = visit ? legacy_cells - 1 - i : i;
-                const unsigned phase = cell / CELLS % phases;
+                const unsigned phase = cell / CELLS % legacy_phases + (compact ? visit * legacy_phases : 0);
                 struct row *const r = &p->rows[p->count++];
-                measure_legacy(r, visit, anchors[cell / (phases * CELLS)], phase * (compact ? 3 : 1), cell % CELLS);
+                measure_legacy(r, visit, anchors[cell / (legacy_phases * CELLS)], phase, cell % CELLS);
                 p->flags |= r->flags;
                 if (r->flags & BAD_ANCHOR)
                     goto done;
@@ -702,6 +747,8 @@ static void test(struct accu_result *result)
     }
 
     if (gap_cells) {
+        if (legacy_cells)
+            accu_install_code((void *)PDF_FIRST, pdf_first, 64);
         accu_install_code((void *)PDF_CODE, pdf_gap_runner, gap_bytes);
         accu_install_code((void *)PDF_FINAL, pdf_gap_final, 32);
         for (unsigned pass = 0; pass < VISITS; ++pass) {

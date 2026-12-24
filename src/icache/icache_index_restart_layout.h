@@ -4,7 +4,6 @@
 #include "icache_victim_prime_layout.h"
 
 #define IRP_CODE           (IVP_CODE + 0x1000)
-#define IRP_CODE_BYTES     0x500
 #define IRP_PHASE_BYTES    0x600
 #define IRP_TARGET         IVP_TARGET
 #define IRP_DISJOINT       (IRP_TARGET + 64)
@@ -29,11 +28,15 @@
 #define IRP_TAG_BEFORE     92
 #define IRP_TAG_AFTER      104
 #define IRP_MARKER         116
-#define IRP_SAMPLE_BYTES   120
-#define IRP_SAVED_TAG      120
-#define IRP_SAVED_EPC      128
-#define IRP_SAVED_REGS     136
-#define IRP_SAVED_RETURN   200
-#define IRP_WORK_BYTES     208
+#define IRP_PRIME_NEXT     120
+#define IRP_REDIRECT_PREV  124
+#define IRP_REDIRECT_NEXT  128
+#define IRP_SAMPLE_BYTES   132
+#define IRP_SAVED_TAG      132
+#define IRP_SAVED_EPC      144
+#define IRP_SAVED_REGS     152
+#define IRP_SAVED_RETURN   216
+#define IRP_SAVED_FP       224
+#define IRP_WORK_BYTES     232
 
 #endif

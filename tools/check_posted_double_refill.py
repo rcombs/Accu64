@@ -32,12 +32,14 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, runner, slots, first, follower,
      destination, stamp, demand, victim, sink, prime_post, prime_first, prime_final, initial_ri,
      final_ri, control, hstart, vstart, hsync, vsync, leap, origin, ticks) = HEADER.unpack_from(raw)
-    if magic != 0x50444631 or version not in (1, 2, 3, 4, 5) or stride != (GAP_ROW if version >= 3 else ROW).size:
+    if magic != 0x50444631 or version not in (1, 2, 3, 4, 5, 6) or stride != (GAP_ROW if version >= 3 else ROW).size:
         raise ValueError("Invalid PDF1 header")
     distance = version == 5
+    legacy_entry = version == 6
     phases = range(6) if argument and version >= 2 else (0, 3)
     leads = (384, 1024) if argument not in (0, 7) else (384,)
-    expected_legacy = 2 * len(leads) * len(phases) * 24 if argument in (0, 1, 2) else 0
+    legacy_phases = range(3) if legacy_entry and argument == 0 else phases
+    expected_legacy = 2 * len(leads) * len(legacy_phases) * 24 if argument in (0, 1, 2) else 0
     offset = HEADER.size
     pcs = dict(runner=runner, slots=slots, first=first, follower=follower, destination=destination, stamp=stamp)
     expected_gap = 0
@@ -79,7 +81,8 @@ def decode(raw):
     if not valid:
         raise ValueError("Invalid PDF1 selection")
     rows_end = offset + count * stride
-    if count > expected or len(raw) != rows_end + (count * ENTRY.size if distance else 0):
+    entries = count if distance else min(count, expected_legacy) if legacy_entry else 0
+    if count > expected or len(raw) != rows_end + entries * ENTRY.size:
         raise ValueError("Invalid PDF1 packet size")
     rows = []
     keys = set()
@@ -110,7 +113,8 @@ def decode(raw):
             posts = 0
             kind = "victim_turn"
         else:
-            if phase not in phases or pair >= len(PAIR) or max(cold, state, posted) > 1 or detail:
+            opening = phase - visit * 3 if legacy_entry and argument == 0 else phase
+            if opening not in legacy_phases or pair >= len(PAIR) or max(cold, state, posted) > 1 or detail:
                 raise ValueError("Invalid PDF1 original arm")
             posts = 2 * posted
             kind = PAIR[pair]
@@ -137,6 +141,10 @@ def decode(raw):
         if sweep:
             last = gap_slots + 4 - 4 * detail
             row.update(gap=detail, store_pcs=list(range(last - 4 * (posts - 1), last + 1, 4)) if posts else [])
+        if legacy_entry and index < expected_legacy:
+            entry, = ENTRY.unpack_from(raw, rows_end + index * ENTRY.size)
+            lower = 2 * elapsed(counts[2], entry) - half
+            row.update(entry_count=entry, entry_cpu=[lower, lower + 1] if done else None)
         if distance:
             entry, = ENTRY.unpack_from(raw, rows_end + index * ENTRY.size)
             entry_cpu = 2 * elapsed(counts[2], entry) - half if done else None

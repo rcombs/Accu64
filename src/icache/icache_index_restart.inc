@@ -26,12 +26,14 @@ struct irp_sample {
     uint32_t edge[2], ri[2], beam[2];
     uint32_t prime_stamp[3], prime_return, prime_data;
     uint32_t stamp[6], redirect[2], before[3], after[3], marker;
+    uint32_t prime_next, redirect_prev, redirect_next;
 };
 struct irp_live {
     struct irp_sample sample;
     uint32_t saved_tags[2];
     uint64_t saved_epc, saved_regs[8];
     uint32_t saved_return;
+    uint64_t saved_fp;
 };
 struct irp_row {
     uint32_t visit, shape, prime, phase, op, cycles, flags;
@@ -61,15 +63,19 @@ _Static_assert(IRP_TARGET + IRP_BODY_BYTES <= IVP_PAGE_PRIME &&
 _Static_assert(offsetof(struct irp_sample, stamp) == IRP_STAMP &&
                offsetof(struct irp_sample, before) == IRP_TAG_BEFORE &&
                offsetof(struct irp_sample, after) == IRP_TAG_AFTER &&
+               offsetof(struct irp_sample, prime_next) == IRP_PRIME_NEXT &&
+               offsetof(struct irp_sample, redirect_prev) == IRP_REDIRECT_PREV &&
+               offsetof(struct irp_sample, redirect_next) == IRP_REDIRECT_NEXT &&
                sizeof(struct irp_sample) == IRP_SAMPLE_BYTES &&
                offsetof(struct irp_live, saved_epc) == IRP_SAVED_EPC &&
                offsetof(struct irp_live, saved_regs) == IRP_SAVED_REGS &&
                offsetof(struct irp_live, saved_return) == IRP_SAVED_RETURN &&
-               sizeof IRP_LIVE == IRP_WORK_BYTES && sizeof(struct irp_row) == 148 &&
+               offsetof(struct irp_live, saved_fp) == IRP_SAVED_FP &&
+               sizeof IRP_LIVE == IRP_WORK_BYTES && sizeof(struct irp_row) == 160 &&
                offsetof(struct irp_packet, rows) == 240 && sizeof IRP_PACKET <= ACCU_probe_packet_BYTES,
                "IRP1 assembly and packet layout");
 
-extern const uint32_t irp_image[], irp_offer[], irp_return[], irp_helper[], irp_bridge[];
+extern const uint32_t irp_helper[], irp_bridge[];
 extern const uint32_t irp_phase_image[], irp_phase_offer[], irp_phase_return[];
 extern const uint32_t irp_cache[], irp_sham[];
 
@@ -93,6 +99,20 @@ static unsigned irp_phase(const uint32_t *stamps, uint32_t origin)
     return (2 * ((stamps[2] - origin) % 3) + half) % PHASES;
 }
 
+static unsigned irp_prime_cycles(const struct irp_sample *s)
+{
+    const unsigned start_half = s->prime_stamp[1] - s->prime_stamp[0] - 1;
+    const unsigned end_half = s->prime_next - s->prime_return;
+    return 2 * (s->prime_return - s->prime_stamp[2]) + end_half - start_half;
+}
+
+static unsigned irp_redirect_cycles(const struct irp_sample *s)
+{
+    const unsigned start_half = 1 - (s->redirect[0] - s->redirect_prev);
+    const unsigned end_half = s->redirect_next - s->redirect[1];
+    return 2 * (s->redirect[1] - s->redirect[0]) + end_half - start_half;
+}
+
 /* A restart can fetch from a different page. Keep the address of the resumed
  * instruction distinct from the cache index selected for maintenance. */
 static bool irp_restarts(unsigned shape, unsigned op)
@@ -100,7 +120,7 @@ static bool irp_restarts(unsigned shape, unsigned op)
     return op == IRP_SELF && irp_shapes[shape].position <= IRP_TWO_LEFT;
 }
 
-static unsigned irp_inspect(struct irp_row *r, bool full)
+static unsigned irp_inspect(struct irp_row *r)
 {
     const struct irp_sample *const s = &r->sample;
     const struct irp_shape shape = irp_shapes[r->shape];
@@ -120,12 +140,13 @@ static unsigned irp_inspect(struct irp_row *r, bool full)
     if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
         s->prime_stamp[1] - s->prime_stamp[0] - 1 > 1 || s->prime_stamp[2] - s->prime_stamp[0] != 4 ||
         irp_phase(s->prime_stamp, s->origin) != r->phase ||
-        (full && irp_phase(s->stamp, s->origin) != r->phase) ||
-        s->prime_return - s->prime_stamp[2] > 128)
+        irp_phase(s->stamp, s->origin) != r->phase ||
+        s->prime_return - s->prime_stamp[2] > 128 || s->prime_next - s->prime_return > 1)
         flags |= BAD_PHASE;
-    if (shape.route == IRP_DIRECT ? s->redirect[0] || s->redirect[1] :
+    if (shape.route == IRP_DIRECT ? s->redirect[0] || s->redirect[1] || s->redirect_prev || s->redirect_next :
         s->redirect[0] - s->prime_return > 32 || s->redirect[1] - s->redirect[0] > 128 ||
-        s->stamp[2] - s->redirect[1] > (full ? 64u : 32u))
+        s->stamp[2] - s->redirect[1] > 64 ||
+        s->redirect[0] - s->redirect_prev > 1 || s->redirect_next - s->redirect[1] > 1)
         flags |= BAD_PHASE;
 
     if (shape.stopped ? s->beam[0] || s->beam[1] : s->beam[0] > 524 || s->beam[1] > 524)
@@ -154,6 +175,19 @@ static bool irp_match(const struct irp_sample *a, const struct irp_sample *b)
            a->ri[0] == b->ri[0] && alo <= bhi && blo <= ahi;
 }
 
+static unsigned irp_expected(const struct irp_row *r)
+{
+    const struct irp_shape shape = irp_shapes[r->shape];
+    /* Resident call and return, plus five clocks for Index Invalidate. */
+    unsigned clocks = r->op == IRP_SHAM ? 15 : 20;
+    if (irp_restarts(r->shape, r->op)) {
+        const bool page_miss = r->prime || shape.route == IRP_UNCACHED;
+        const unsigned request = r->phase + 2 + (shape.position - IRP_EARLY) / 4;
+        clocks += dsc_fill(request, page_miss);
+    }
+    return clocks;
+}
+
 static void irp_score(struct accu_result *result, struct irp_packet *p)
 {
     const unsigned shapes = sizeof irp_shapes / sizeof *irp_shapes;
@@ -163,29 +197,21 @@ static void irp_score(struct accu_result *result, struct irp_packet *p)
         const struct irp_shape shape = irp_shapes[r->shape];
         const struct irp_sample *const s = &r->sample;
         arms[r->visit][r->shape][r->prime][r->op][r->phase] = r;
-        /* Three clocks through JALR and its delay slot, eight helper
-           words, three return words, and the closing MFC0 clock.
-           The disjoint Index Invalidate adds five hardware clocks. */
-        const bool restart = irp_restarts(r->shape, r->op);
-        const bool local = !r->prime && shape.route != IRP_UNCACHED;
-        unsigned lo = r->op == IRP_SHAM ? 15 : 20;
-        unsigned hi = lo;
-        if (restart && p->phases == PHASES) {
-            /* Relative to the opening, the early CACHE restart's
-               service phase advances with its position in the line. */
-            const unsigned request = irp_phase(s->stamp, s->origin) + 2 + (shape.position - IRP_EARLY) / 4;
-            lo += dsc_fill(request, !local);
-            hi = lo;
-        } else if (restart) {
-            lo = local ? 63 : (shape.route == IRP_UNCACHED || shape.position != IRP_TWO_LEFT ? 71 : 70);
-            hi = local ? (shape.position == IRP_TWO_LEFT ? 63 : 64) : 71;
-        }
-        accu_timing_check(result, r->cycles, lo, hi);
-        accu_timing_check(result, s->prime_return - s->prime_stamp[2], r->prime ? 17 : 21, 22);
+        const unsigned expected = irp_expected(r);
+        accu_timing_check(result, r->cycles, expected, expected);
+        const unsigned residue = r->phase % 3;
+        const unsigned prime = r->prime ? 43 + (residue == 0) : 35 + (residue != 1);
+        accu_timing_check(result, irp_prime_cycles(s), prime, prime);
 
         if (shape.route != IRP_DIRECT) {
-            const unsigned low = shape.route == IRP_CACHED ? 2 : (r->prime ? 19 : 22);
-            accu_timing_check(result, s->redirect[1] - s->redirect[0], low, low + (low != 19));
+            const unsigned half = 1 - (s->redirect[0] - s->redirect_prev);
+            const unsigned prime_end_half = s->prime_next - s->prime_return;
+            const unsigned to_redirect = 2 * (s->redirect[0] - s->prime_return) + half - prime_end_half;
+            accu_timing_check(result, to_redirect, 13, 13);
+            const unsigned launch = (r->phase + prime + 13) % 3;
+            const unsigned redirect = shape.route == IRP_CACHED ? 5 :
+                                      r->prime ? 37 + (launch != 0) : 45;
+            accu_timing_check(result, irp_redirect_cycles(s), redirect, redirect);
         }
     }
 
@@ -196,26 +222,15 @@ static void irp_score(struct accu_result *result, struct irp_packet *p)
                 for (unsigned visit = 0; visit < VISITS; ++visit)
                     for (unsigned i = 0; i < PHASES; ++i) {
                         const struct irp_row *const r = arms[visit][shape][prime][op][i];
-                        if (!r)
+                        const struct irp_row *const base = arms[visit][shape][prime][op - 1][i];
+                        if (!r || !base || !irp_match(&r->sample, &base->sample))
                             continue;
-                        for (unsigned j = 0; j < PHASES; ++j) {
-                            const struct irp_row *const base = arms[visit][shape][prime][op - 1][j];
-                            if (!base || !irp_match(&r->sample, &base->sample))
-                                continue;
-                            paired = true;
-                            const int32_t delta = (int32_t)r->cycles - (int32_t)base->cycles;
-                            const bool restart = irp_restarts(shape, op);
-                            const bool local = !prime && irp_shapes[shape].route != IRP_UNCACHED;
-                            const int32_t lo = op == IRP_DISJOINT_OP ? 5 : restart ? (local ? 43 : 50) : 0;
-                            const int32_t hi = lo + restart;
-                            accu_timing_check(result, delta, lo, hi);
-                            break;
-                        }
+                        paired = true;
+                        const int32_t delta = (int32_t)r->cycles - (int32_t)base->cycles;
+                        const int32_t expected = (int32_t)irp_expected(r) - (int32_t)irp_expected(base);
+                        accu_timing_check(result, delta, expected, expected);
                     }
-                /* The compact phase pair can miss the other-page
-                   control when its prime returns in a different phase.
-                   Its absolute bands and tags still get scored. */
-                if (!paired && (!prime || p->phases == PHASES))
+                if (!paired)
                     p->flags |= IRP_BAD_PAIR;
             }
 }
@@ -227,18 +242,17 @@ static void irp_test(struct accu_result *result)
         return;
     }
     const bool full = accu_test_argument() == IRP_FULL;
-    const unsigned phases = full ? PHASES : 2;
-    const uint32_t *const worker = full ? irp_phase_image : irp_image;
-
-    const unsigned worker_bytes = full ? IRP_PHASE_BYTES : IRP_CODE_BYTES;
+    const unsigned phases = full ? PHASES : PHASES / VISITS;
+    const uint32_t *const worker = irp_phase_image;
+    const unsigned worker_bytes = IRP_PHASE_BYTES;
     struct irp_packet *const p = &IRP_PACKET;
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
     *p = (struct irp_packet){
-        .magic = IRP_MAGIC, .version = 3, .stride = sizeof p->rows[0], .elapsed = TICKS_READ(),
+        .magic = IRP_MAGIC, .version = 4, .stride = sizeof p->rows[0], .elapsed = TICKS_READ(),
         .expected = VISITS * (sizeof irp_shapes / sizeof *irp_shapes) * phases * PRIMES * IRP_OPS,
         .phases = phases, .runner = IRP_CODE, .helper = IRP_TARGET, .disjoint = IRP_DISJOINT, .bridge = IRP_BRIDGE,
-        .offer = IRP_CODE + (uintptr_t)(full ? irp_phase_offer : irp_offer) - (uintptr_t)worker,
-        .close = IRP_CODE + (uintptr_t)(full ? irp_phase_return : irp_return) - (uintptr_t)worker,
+        .offer = IRP_CODE + (uintptr_t)irp_phase_offer - (uintptr_t)worker,
+        .close = IRP_CODE + (uintptr_t)irp_phase_return - (uintptr_t)worker,
         .prime = {IVP_PAGE_PRIME, IVP_OTHER_PRIME},
     };
 
@@ -252,7 +266,7 @@ static void irp_test(struct accu_result *result)
     accu_after_cleanup(irp_capture);
     uint32_t phase_origin;
 
-    if (full && !accu_rdp_entry_phase(&phase_origin)) {
+    if (!accu_rdp_entry_phase(&phase_origin)) {
         p->flags = BAD_PHASE;
         goto finish;
     }
@@ -261,9 +275,6 @@ static void irp_test(struct accu_result *result)
     for (unsigned i = 0; i < PRIMES; ++i)
         set_prime(prime_addresses[i]);
     __asm__ volatile("sync" ::: "memory");
-
-    if (!full)
-        phase_origin = C0_COUNT();
 
     const unsigned shapes = sizeof irp_shapes / sizeof *irp_shapes;
     const unsigned schedule = PRIMES * phases;
@@ -290,7 +301,7 @@ static void irp_test(struct accu_result *result)
             for (unsigned j = 0; j < cells; ++j) {
                 const unsigned cell = visit ? cells - 1 - j : j;
                 const unsigned op = cell / schedule, prime = cell / phases % PRIMES;
-                const unsigned phase = (cell % phases) * (PHASES / phases);
+                const unsigned phase = cell % phases + (full ? 0 : visit * phases);
                 if (j % schedule == 0)
                     irp_install(form.position, op);
                 IRP_LIVE.sample = (struct irp_sample){
@@ -303,7 +314,7 @@ static void irp_test(struct accu_result *result)
                 *r = (struct irp_row){.visit = visit, .shape = shape, .prime = prime, .phase = phase, .op = op};
                 ((void (*)(uintptr_t, unsigned, struct irp_live *, unsigned))IRP_CODE)(IRP_TARGET, 0, &IRP_LIVE, phase);
                 r->sample = IRP_LIVE.sample;
-                r->flags = irp_inspect(r, full);
+                r->flags = irp_inspect(r);
                 p->flags |= r->flags;
             }
         }

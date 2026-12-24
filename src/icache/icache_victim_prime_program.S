@@ -89,8 +89,6 @@ ivp_target:
      ori    $v0,$zero,0x1c42
     .org ivp_target+64
 ivp_target_end:
-    .globl dsc_image, dsc_offer, dsc_return
-    ivp_runner dsc_image,dsc_offer,dsc_return,1,DSC_WORKER_EXTRA
     .globl dsc_phase_image, dsc_phase_offer, dsc_phase_return
     ivp_runner dsc_phase_image,dsc_phase_offer,dsc_phase_return,1,DSC_PHASE_EXTRA,1,DSC_PHASE_CODE
 

@@ -30,7 +30,7 @@
     pdf_tag 0x05, PDF_DEMAND,   \offset+12
     .endm
 
-    .macro pdf_program name, spacing=0, turn=0, distance=0
+    .macro pdf_program name, spacing=0, turn=0, distance=0, entry=0
     .balign 32
     .globl \name\()_runner, \name\()_runner_end, \name\()_store_slots
     .globl \name\()_final, \name\()_destination_count, \name\()_open
@@ -213,7 +213,7 @@
     sw      $t5,PDF_COUNTS+12($s0)
     sw      $t6,PDF_COUNTS+16($s0)
     sw      $t7,PDF_COUNTS+20($s0)
-    .if \distance
+    .if \distance || \entry
     sw      $a0,PDF_ENTRY_COUNT($s0)
     .endif
     sw      $t4,PDF_SLOT($s0)
@@ -257,7 +257,11 @@
 \name\()_runner_end:
 
 \name\()_final:
+    .if \entry
+    addiu   $t9,$t9,6
+    .else
     addiu   $t9,$t9,4
+    .endif
 \name\()_destination_count:
     mfc0    $t5,$9
     nop
@@ -268,7 +272,7 @@
      mfc0   $t7,$9
     .endm
 
-    pdf_program pdf
+    pdf_program pdf, 0, 0, 0, 1
     pdf_program pdf_gap, PDF_GAP_MAX
     pdf_program pdf_turn, 0, 1
     pdf_program pdf_distance, PDF_DISTANCE_MAX-2, 0, 1

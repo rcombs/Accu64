@@ -16,6 +16,7 @@ except ImportError:
 HEADER = struct.Struct(">60I")
 ROW = struct.Struct(">37I")
 PHASE_ROW = struct.Struct(">38I")
+ENDPOINT_ROW = struct.Struct(">40I")
 SHAPES = ((12, 0, 0), (20, 0, 0), (24, 0, 0), (28, 0, 0),
           (12, 1, 0), (12, 2, 0), (12, 0, 1), (28, 0, 1))
 OPERATIONS = ("sham", "disjoint", "self")
@@ -48,15 +49,18 @@ def decode(raw):
         raise ValueError("Truncated IRP1 header")
     h = HEADER.unpack_from(raw)
     magic, version, stride, expected, complete, flags, elapsed, phases = h[:8]
-    layout = PHASE_ROW if version == 2 else ROW
-    if (magic, stride) != (0x49525031, layout.size) or version not in (1, 2, 3) or phases not in (2, 6):
+    layout = {2: PHASE_ROW, 4: ENDPOINT_ROW}.get(version, ROW)
+    valid_phases = (3, 6) if version == 4 else (2, 6)
+    if (magic, stride) != (0x49525031, layout.size) or version not in (1, 2, 3, 4) or phases not in valid_phases:
         raise ValueError("Unknown IRP1 packet layout")
     if mailbox is not None and mailbox["parameter"] != (phases == 6):
         raise ValueError("IRP1 mailbox profile mismatch")
+    phase_order = range(phases) if version == 4 else range(0, 6, 6 // phases)
     cells = [(shape, prime, phase, op, gap) for shape, op, prime, phase, gap in
-             product(range(len(SHAPES)), range(3), range(2), range(0, 6, 6 // phases),
+             product(range(len(SHAPES)), range(3), range(2), phase_order,
                      range(2 if version == 2 and phases == 6 else 1))]
-    order = [(visit, *cell) for visit in range(2) for cell in (reversed(cells) if visit else cells)]
+    order = [(visit, shape, prime, phase + (3 * visit if phases == 3 else 0), op, gap)
+             for visit in range(2) for shape, prime, phase, op, gap in (reversed(cells) if visit else cells)]
     if expected != len(order) or complete > expected or len(raw) != HEADER.size + complete * layout.size:
         raise ValueError("Invalid IRP1 packet length")
     rows = []
@@ -67,8 +71,22 @@ def decode(raw):
         position, route, stopped = SHAPES[w[1]]
         stamp, prime_stamp = w[22:28], w[17:20]
         origin = w[10]
-        if not (w[6] & ~BAD_TAG) and (cycles(stamp) != w[5] or launch_phase(prime_stamp, origin) != w[3]):
+        open_phase = launch_phase(stamp, origin if version == 4 or version >= 2 and phases == 6 else 0)
+        if not (w[6] & ~BAD_TAG) and (cycles(stamp) != w[5] or launch_phase(prime_stamp, origin) != w[3] or
+                                      version == 4 and open_phase != w[3]):
             raise ValueError(f"Incorrect IRP1 reconstruction at row {i}")
+        endpoints = {}
+        if version == 4:
+            prime_next, redirect_prev, redirect_next = w[37:40]
+            prime_half = relative(prime_stamp[1], prime_stamp[0]) - 1
+            redirect_half = 1 - relative(w[28], redirect_prev)
+            endpoints.update(
+                prime_next=prime_next, redirect_prev=redirect_prev, redirect_next=redirect_next,
+                prime_cycles=2 * relative(w[20], prime_stamp[2]) + relative(prime_next, w[20]) - prime_half,
+                redirect_cycles=(2 * relative(w[29], w[28]) + relative(redirect_next, w[29]) -
+                                 redirect_half) if route else None,
+                redirect_phase=(2 * (relative(w[28], origin) % 3) + redirect_half) % 6 if route else None,
+            )
         rows.append(dict(zip(KEY, w[:5])) | dict(
             gap=gap,
             position=position, route=route, stopped=bool(stopped), cycles=w[5], flags=w[6],
@@ -77,9 +95,9 @@ def decode(raw):
             prime_count=relative(w[20], prime_stamp[2]), prime_data=w[21], stamp=stamp,
             prime_age=(relative(prime_stamp[2], w[12]), relative(prime_stamp[2], w[11])),
             open_age=(relative(stamp[2], w[12]), relative(stamp[2], w[11])),
-            open_phase=launch_phase(stamp, origin if version >= 2 and phases == 6 else 0),
+            open_phase=open_phase,
             redirect=w[28:30], redirect_count=relative(w[29], w[28]),
-            before=w[30:33], after=w[33:36], marker=w[36],
+            before=w[30:33], after=w[33:36], marker=w[36], **endpoints,
         ))
     addresses = ("runner", "offer", "close", "helper", "disjoint", "bridge")
     return dict(zip(addresses, h[8:14])) | dict(
@@ -96,10 +114,15 @@ def aperture(*rows, key="open_age"):
 
 
 def difference(row, base, age):
+    times = list(TIMES)
+    if row["route"] and base["route"] and row.get("redirect_cycles") is not None and base.get("redirect_cycles") is not None:
+        times.append("redirect_cycles")
+    if "prime_cycles" in row and "prime_cycles" in base:
+        times.append("prime_cycles")
     return {k: row[k] for k in KEY} | dict(
         base_phase=base["phase"], open_phase=row["open_phase"], age=age,
         flags=row["flags"], base_flags=base["flags"],
-        **{k: row[k] - base[k] for k in TIMES},
+        **{k: row[k] - base[k] for k in times},
     )
 
 
@@ -168,13 +191,17 @@ def main():
             print(json.dumps(dict(path=str(path), **report, signed=signed, minus_first=pairs)))
             continue
         print(f"{path}: {report['complete']}/{report['expected']} flags={report['flags']:#x}")
-        print("slot route stopped prime operation  helper    prime  redirect  self valid  (clocks; prime/redirect in Count)")
+        exact = report["version"] >= 4
+        times = ("prime_cycles", "cycles", "redirect_cycles") if exact else TIMES
+        units = "CPU clocks" if exact else "clocks; prime/redirect in Count"
+        print(f"slot route stopped prime operation    prime   helper  redirect  self valid  ({units})")
         for shape, prime, op in product(range(len(SHAPES)), range(2), range(3)):
             rows = [r for r in report["rows"] if (r["shape"], r["prime"], r["op"]) == (shape, prime, op)]
             if not rows:
                 continue
             position, route, stopped = SHAPES[shape]
-            values = " ".join(f"{span([r[k] for r in rows]):>8}" for k in TIMES)
+            values = " ".join(f"{span([r[k] for r in rows if r[k] is not None]) if route or k != 'redirect_cycles' else '-':>8}"
+                              for k in times)
             valid = sum((r["after"][0] & 0xc0) == 0x80 for r in rows)
             print(f"{position:4} {route:5} {stopped:7} {prime:5} {OPERATIONS[op]:9} {values} {valid:6}/{len(rows)}")
         print(f"{len(pairs)} matched openings vs first packet")
