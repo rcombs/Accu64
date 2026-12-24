@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode CPD1's original COP1 pack body with refresh-gated prefixes."""
+"""Decode the original COP1 pack body and its refresh-gated prefixes."""
 
 from argparse import ArgumentParser
 from itertools import product
@@ -18,14 +18,25 @@ LENGTHS = (1, 2, 4, 8, 64)
 LEADS = (192, 2760)
 STATES = (1, 2, 3)
 HOT, CLEAN, DIRTY = STATES
+INPUT_DIRTY, OUTPUT_DIRTY = 4, 5
+SPLIT_STATES = (CLEAN, INPUT_DIRTY, OUTPUT_DIRTY, DIRTY)
 
 
 def schedule(profile):
-    compact = profile == 3
-    cells = tuple(product(LEADS[:1] if compact else LEADS, (1, 8) if compact else LENGTHS,
-                          range(6), range(2), STATES))
+    compact = profile in (3, 6)
+    if profile < 4:
+        cells = tuple((lead, n, phase, slot, state, False)
+                      for lead, n, phase, slot, state in
+                      product(LEADS[:1] if compact else LEADS, (1, 8) if compact else LENGTHS,
+                              range(6), range(2), STATES))
+    else:
+        cuts = ((1, False), (4, False), (1, True)) if compact else (
+                (1, False), (2, False), (4, False), (1, True))
+        cells = tuple((LEADS[0], n, phase, slot, state, prestore)
+                      for (n, prestore), phase, slot, state in
+                      product(cuts, range(1 if compact else 6), range(2), SPLIT_STATES))
     for visit in range(1 if compact else 2):
-        reverse = bool(visit) != (profile == 2)
+        reverse = bool(visit) != (profile in (2, 5))
         yield from ((visit, *cell) for cell in (reversed(cells) if reverse else cells))
 
 
@@ -51,24 +62,26 @@ def decode(data):
         return dict(magic=magic.decode(), version=version, complete=count, expected=48,
                     origin=origin, mailbox=mailbox, trials=trials)
     if len(data) < HEADER.size:
-        raise ValueError("truncated CPD1")
+        raise ValueError("truncated COP1 prefix header")
     (magic, version, profile, expected, count, flags, elapsed, origin, target, donor,
      code, tight, spaced, busy_before, busy_after, ai_before, ai_after) = HEADER.unpack_from(data)
-    if (magic, version) != (b"CPD1", 1) or profile not in (1, 2, 3):
-        raise ValueError("incorrect CPD1 layout")
+    if version != 1 or not 1 <= profile <= 6 or magic != (b"CPD1" if profile < 4 else b"CPS1"):
+        raise ValueError("incorrect COP1 prefix layout")
     plan = list(schedule(profile))
     if (len(plan) != expected or count > expected or len(data) != HEADER.size + count * ROW.size
             or (mailbox and mailbox["parameter"] != profile)):
-        raise ValueError("incorrect CPD1 schedule or packet length")
+        raise ValueError("incorrect COP1 prefix schedule or packet length")
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         r = unpack_trial(w[:14])
         visit, length, clock_origin, lead, done, lo, hi, before, after, prime, fcsr = w[14:25]
-        if (visit, lead, length, r["phase"], r["schedule"], r["state"]) != plan[i]:
-            raise ValueError(f"incorrect CPD1 visit at row {i}")
+        *expected_cell, prestore = plan[i]
+        if (visit, lead, length, r["phase"], r["schedule"], r["state"]) != tuple(expected_cell):
+            raise ValueError(f"incorrect COP1 prefix visit at row {i}")
         if done and not r["bad"] and (clock_origin != origin or fcsr != r["fcsr"] or w[25:31] != tuple(r["stamps"])
-                or cycles(r["stamps"]) != r["clocks"] or launch_phase(r["stamps"][:3], origin) != r["phase"]):
-            raise ValueError(f"inconsistent CPD1 clocks at row {i}")
+                or cycles(r["stamps"]) != r["clocks"] or launch_phase(r["stamps"][:3], origin) != r["phase"]
+                or done != 1 + prestore):
+            raise ValueError(f"inconsistent COP1 prefix clocks at row {i}")
         half = r["phase"] & 1
         opening, close = r["stamps"][2:4]
         r.update(index=i, visit=visit, rows=length, lead=lead, done=done, ri=[before, after],
@@ -76,8 +89,10 @@ def decode(data):
                  opening_age=[2 * relative(opening, hi) + half, 2 * relative(opening, lo) + half + 1],
                  close_age=[2 * relative(close, hi) + (relative(r["stamps"][4], close) - 1),
                             2 * relative(close, lo) + relative(r["stamps"][4], close)])
+        if magic == b"CPS1":
+            r["prestore"] = prestore
         rows.append(r)
-    return dict(magic="CPD1", version=version, profile=profile, expected=expected, complete=count,
+    return dict(magic=magic.decode(), version=version, profile=profile, expected=expected, complete=count,
                 flags=flags, elapsed=elapsed, origin=origin, target=target, donor=donor, code=code,
                 body=[tight, spaced], busy=[busy_before, busy_after], ai=[ai_before, ai_after],
                 mailbox=mailbox, trials=rows)
@@ -106,6 +121,25 @@ def contrasts(packet):
                    indices=[hot["index"], clean["index"], dirty["index"]])
 
 
+def split_contrasts(packet):
+    cells = {}
+    for row in packet["trials"]:
+        if row["done"] and not row["bad"]:
+            key = tuple(row[field] for field in ("visit", "rows", "prestore", "phase", "schedule"))
+            cells.setdefault(key, {})[row["state"]] = row
+    for (visit, rows, prestore, phase, slot), group in cells.items():
+        if len(group) < len(SPLIT_STATES):
+            continue
+        clean, incoming, outgoing, both = (group[state]["clocks"] for state in SPLIT_STATES)
+        lo, hi = intersection([r["opening_age"] for r in group.values()])
+        yield dict(visit=visit, rows=rows, prestore=prestore, phase=phase, schedule=slot,
+                   clean=clean, input_dirty=incoming, output_dirty=outgoing, both_dirty=both,
+                   input_minus_clean=incoming - clean, output_minus_clean=outgoing - clean,
+                   both_minus_clean=both - clean, interaction=both - incoming - outgoing + clean,
+                   opening_age=[lo, hi], matched=lo <= hi,
+                   indices=[group[state]["index"] for state in SPLIT_STATES])
+
+
 def check(p):
     if p["complete"] != p["expected"] or p.get("flags") or any(r["bad"] for r in p["trials"]):
         failed = [(i, r["bad"]) for i, r in enumerate(p["trials"]) if r["bad"]]
@@ -116,6 +150,8 @@ def check(p):
             raise ValueError("#796 guest verdict failed")
     if p["magic"] == "CPD1" and not all(x["matched"] for x in contrasts(p)):
         raise ValueError("unmatched CPD1 openings")
+    if p["magic"] == "CPS1" and not all(x["matched"] for x in split_contrasts(p)):
+        raise ValueError("unmatched CPS1 openings")
 
 
 def main():
@@ -127,6 +163,8 @@ def main():
         p = decode(args.packet.read_bytes())
         if p["magic"] == "CPD1":
             p["contrasts"] = list(contrasts(p))
+        elif p["magic"] == "CPS1":
+            p["contrasts"] = list(split_contrasts(p))
         print(json.dumps(p))
         if args.check:
             check(p)

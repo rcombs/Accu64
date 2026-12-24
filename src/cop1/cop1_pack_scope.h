@@ -15,8 +15,15 @@
 #define CPD_TAG_BEFORE  64
 #define CPD_TAG_AFTER   80
 #define CPD_LIVE_BYTES  96
+#define CPD_CONVERTED   CPD_LIVE_BYTES
+
+#define CPD_INPUT_DIRTY  4
+#define CPD_OUTPUT_DIRTY 5
+#define CPD_PACKED_DONE  1
+#define CPD_PRESTORE_DONE 2
 
 #define CPD_CODE_BYTES  0x600
+#define CPD_OPEN        0x280
 #define CPD_PLANE_BYTES 1024
 #define CPD_DONOR_PRIME 0x27fc
 

@@ -1,4 +1,5 @@
 #include "cop1_pack.h"
+#include "cop1_pack_scope.h"
 #include "cpu/count_phase.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
@@ -94,18 +95,34 @@ static void pack_seed(uint32_t *target)
         donor[i] = donor_word(i);
 }
 
-static void pack_check(struct pack_trial *sample, uint32_t *target, unsigned rows)
+static bool pack_dirty_plane(unsigned state, bool output)
+{
+    return state == PACK_DIRTY || state == (output ? CPD_OUTPUT_DIRTY : CPD_INPUT_DIRTY);
+}
+
+static void pack_check(struct pack_trial *sample, uint32_t *target, unsigned rows, bool prestore)
 {
     uint32_t *const alias = target + COP1_WINDOW_ALIAS / sizeof(uint32_t);
     volatile const uint32_t *const ram = UncachedAddr(target);
     volatile const uint32_t *const donor = UncachedAddr(alias);
-    /* A dirty donor must already have reached backing RAM through eviction. */
+    /* A dirty donor must already have reached backing RAM through eviction.
+       At the pre-store cut the output victim must still be resident. */
     for (unsigned i = 0; i < PACK_WORDS * 2; ++i) {
+        const bool output = i >= PACK_WORDS;
         uint32_t expected = donor_word(i);
-        if (sample->state == PACK_DIRTY && i % WORDS_PER_ROW == 0 &&
+        if (pack_dirty_plane(sample->state, output) && !(output && prestore) &&
+            i % WORDS_PER_ROW == 0 &&
             i % PACK_WORDS < rows * WORDS_PER_ROW)
             expected ^= 0xffff;
         if (donor[i] != expected)
+            sample->bad |= BAD_DONOR;
+    }
+    if (prestore) {
+        data_cache_hit_writeback_invalidate(alias + PACK_WORDS, COP1_WINDOW_LINE);
+        uint32_t expected = donor_word(PACK_WORDS);
+        if (pack_dirty_plane(sample->state, true))
+            expected ^= 0xffff;
+        if (donor[PACK_WORDS] != expected)
             sample->bad |= BAD_DONOR;
     }
     data_cache_hit_writeback_invalidate(target, SWEEP_BYTES);
@@ -129,9 +146,10 @@ static void pack_check(struct pack_trial *sample, uint32_t *target, unsigned row
         for (unsigned lane = 0; lane < WORDS_PER_ROW; ++lane) {
             const unsigned i = row * WORDS_PER_ROW + lane;
             const uint32_t actual = ram[PACK_WORDS + i];
-            if (actual != (row < rows ? expected[lane] : (0x53a94b00 ^ i)))
+            const bool packed = row < rows && !prestore;
+            if (actual != (packed ? expected[lane] : (0x53a94b00 ^ i)))
                 sample->bad |= BAD_PACK;
-            if (row < rows)
+            if (packed)
                 hash = (hash ^ actual) * 16777619u;
         }
     }
@@ -167,7 +185,7 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
     clock->origin = origin;
     sample->count = probes[schedule]((uintptr_t)target, state, clock, phase);
     pack_read_clock(sample, clock->stamp, origin, clock->fcsr);
-    pack_check(sample, target, PACK_ROWS);
+    pack_check(sample, target, PACK_ROWS, false);
 }
 
 static bool pack_quiet(uint32_t busy, uint32_t ai)
@@ -226,7 +244,9 @@ static void pack_score_timing(struct accu_result *result)
     static const struct pack_range schedule_bands[PACK_STATES - 1] = {{95, 420}, {90, 400}};
     static const struct pack_range refill_bands[PACK_SCHEDULES] = {{2600, 2940}, {2700, 3050}};
     static const struct pack_range writeback_band = {240, 530};
-    static const uint32_t hot_clocks[PACK_SCHEDULES] = {4357, 3653};
+    static const uint32_t hot_clocks[PACK_SCHEDULES] __attribute__((section(".rodata.pack_hot_clocks"))) = {
+        4357, 3653,
+    };
     for (unsigned visit = 0; visit < PACK_VISITS; ++visit) {
         const struct pack_contrasts d = pack_contrasts(visit);
         for (unsigned schedule = 0; schedule < PACK_SCHEDULES; ++schedule) {

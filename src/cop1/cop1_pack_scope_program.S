@@ -26,7 +26,7 @@
     sample_tag $t4,CPD_PLANE_BYTES,\destination+12
     .endm
 
-    .macro cpd_worker name,spaced
+    .macro cpd_worker name,spaced,prestore=0
     .balign 32
     .globl \name, \name\()_body, \name\()_end
 \name:
@@ -50,7 +50,7 @@
     lw      $s4,CPD_ORIGIN($s1)
     lw      $s5,CPD_ROWS($s1)
     lw      $s6,CPD_LEAD($s1)
-    jal     accu_cop1_prepare_access
+    bal     .Lcpd_prepare\@
      nop
 
     /* Fill the complete copied worker after the preparation helper has
@@ -109,7 +109,8 @@
     b       .Lcpd_open\@
      nop
 
-    .balign 32
+    /* Pin the opening and body to the original CPD1 scratch offsets. */
+    .org \name + CPD_OPEN
 .Lcpd_open\@:
     mfc0    $at,$9
     addiu   $a3,$a0,CPD_PLANE_BYTES
@@ -124,7 +125,26 @@
     nop
     nop
 \name\()_body:
-    pack_rows \spaced
+    pack_rows \spaced,\prestore
+    .if \prestore
+    /* The opening and all instructions through the first packed word
+       match the full worker. Stamp at the first SW's PC, then drain
+       and save the converted operands outside the timed interval. */
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    sync
+    sw      $t0,CPD_CONVERTED+0($s1)
+    sw      $t1,CPD_CONVERTED+4($s1)
+    sw      $t2,CPD_CONVERTED+8($s1)
+    sw      $t3,CPD_CONVERTED+12($s1)
+    move    $t0,$t6
+    move    $t1,$t7
+    .else
     sync
     mfc0    $t4,$9
     nop
@@ -133,6 +153,7 @@
     nop
     nop
     mfc0    $t1,$9
+    .endif
     lui     $t9,0xa470
     lw      $t6,16($t9)
     cfc1    $v1,$31
@@ -148,7 +169,7 @@
     sw      $k0,CPD_PRIME($s1)
     sw      $t6,CPD_RI_AFTER($s1)
     sample_tags CPD_TAG_AFTER
-    ori     $t0,$zero,1
+    ori     $t0,$zero,CPD_PACKED_DONE+\prestore
     sw      $t0,CPD_DONE($s1)
 .Lcpd_restore\@:
     lw      $t0,72($sp)
@@ -166,10 +187,41 @@
     ld      $ra,64($sp)
     jr      $ra
      daddiu $sp,$sp,80
+
+.Lcpd_prepare\@:
+    sltiu   $t0,$a1,CPD_INPUT_DIRTY
+    beqz    $t0,.Lcpd_mixed\@
+     nop
+    j       accu_cop1_prepare_access
+     nop
+.Lcpd_mixed\@:
+    /* Use the original clean seed, then dirty only the selected plane
+       (VR4300 UM §§4.9 and 11.3.2). The clean-seed routine leaves s7
+       and v1 intact. The later refresh anchor excludes preparation. */
+    move    $s7,$ra
+    andi    $v1,$a1,1
+    jal     accu_cop1_prepare_access
+     ori    $a1,$zero,2
+    sll     $t4,$v1,10
+    addu    $t4,$t4,$s0
+    addiu   $t4,$t4,0x2000
+    addiu   $t5,$t4,CPD_PLANE_BYTES
+.Lcpd_dirty\@:
+    lw      $t0,0($t4)
+    xori    $t0,$t0,0xffff
+    sw      $t0,0($t4)
+    addiu   $t4,$t4,16
+    bne     $t4,$t5,.Lcpd_dirty\@
+     nop
+    sync
+    jr      $s7
+     nop
     .org \name + CPD_CODE_BYTES
 \name\()_end:
     .endm
 
     cpd_worker cpd_tight,0
     cpd_worker cpd_spaced,1
+    cpd_worker cpd_tight_prestore,0,1
+    cpd_worker cpd_spaced_prestore,1,1
     .set pop
