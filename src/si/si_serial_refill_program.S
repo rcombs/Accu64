@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.si_serial_refill_image,"a",@progbits
     .balign 32
-    .globl ssf_image, ssf_end, ssf_sites
+    .globl ssf_image, ssf_end, ssf_overlap_end, ssf_sites, ssf_overlap_slots
 
     .macro tags destination
     li      $t0,SSF_CODE + SSF_LINE
@@ -55,6 +55,7 @@ ssf_image:
     /* Both target indices start on the victim page. The first victim
        can be dirty and the independent second victim always stays clean. */
     li      $t2,SSF_VICTIM
+.Lvictim_first:
     lw      $t3,0($t2)
     lw      $t4,16($t2)
     andi    $t5,$t0,SSF_DIRTY
@@ -64,6 +65,7 @@ ssf_image:
 .Lclean:
     sync
     li      $t2,SSF_CODE
+.Lwarm_end:
     addiu   $t3,$t2,SSF_CODE_BYTES
 .Lwarm:
     cache   0x14,0($t2)
@@ -204,6 +206,7 @@ ssf_image:
     ori     $s7,$zero,SSF_MARK
 .Lfirst:
     lw      $t8,0($a1)
+.Lconsumer:
     or      $t8,$t8,$zero
 .Lfirst_cut:
     b       .Lsecond
@@ -216,10 +219,28 @@ ssf_image:
      nop
     .org ssf_image + SSF_CODE_BYTES
 ssf_end:
+    /* The overlap profile redirects the first cut's existing branch
+       here. Enter n clocks before the return branch and delay slot,
+       so the measured second LW stays at the original address. */
+    .rept 30
+    nop
+    .endr
+.Lresume_pair:
+    b       .Lsecond
+     nop
+    .org ssf_image + SSF_OVERLAP_CODE_BYTES
+ssf_overlap_end:
 ssf_sites:
     .word .Loffer-ssf_image, .Lprobe-ssf_image, .Lbefore-ssf_image
     .word .Lfirst-ssf_image, .Lfirst_cut-ssf_image, .Lsecond-ssf_image, .Lclose-ssf_image
     .word .Lstatus_slot-ssf_image
+ssf_overlap_slots:
+    .word .Lvictim_first-ssf_image, .Lwarm_end-ssf_image, .Lconsumer-ssf_image
+    .word .Lresume_pair-ssf_image
+    /* Warm first-line control, extended warm bound, independent OR. */
+    lw      $t3,0($a1)
+    addiu   $t3,$t2,SSF_OVERLAP_CODE_BYTES
+    or      $t8,$s6,$zero
     .globl ssf_status_read
 ssf_status_read:
     lui     $t9,0xa480

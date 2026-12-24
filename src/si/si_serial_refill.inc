@@ -15,7 +15,7 @@ enum {
     SSF_ROWS = SSF_ORDERS * SSF_VISITS,
     SSF_BAD_SETUP = 1, SSF_BAD_PHASE = 2, SSF_BAD_RI = 4, SSF_BAD_SI = 8,
     SSF_BAD_CACHE = 16, SSF_BAD_WORDS = 32, SSF_BAD_MATCH = 64, SSF_BAD_SETTLE = 128,
-    ACCU_ssf_code_OFFSET = SSF_CODE_OFFSET, ACCU_ssf_code_BYTES = SSF_CODE_BYTES,
+    ACCU_ssf_code_OFFSET = SSF_CODE_OFFSET, ACCU_ssf_code_BYTES = SSF_OVERLAP_CODE_BYTES,
     ACCU_ssf_data_OFFSET = SSF_TARGET - ACCU_SCRATCH_BASE,
     ACCU_ssf_data_BYTES = SSF_VICTIM - SSF_TARGET + 32,
 };
@@ -45,7 +45,7 @@ struct ssf_packet {
     struct ssf_row rows[SSF_ROWS];
 };
 #define SSF_PACKET (*(struct ssf_packet *)ACCU_SCRATCH(probe_packet))
-ACCU_SCRATCH_CHECK(ssf_code, SSF_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(ssf_code, SSF_OVERLAP_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(ssf_data, ACCU_ssf_data_BYTES, 16);
 ACCU_SCRATCH_BEFORE(ssf_code, ssf_data);
 ACCU_SCRATCH_BEFORE(ssf_data, probe_packet);
@@ -102,7 +102,7 @@ static uint32_t ssf_tag(unsigned address, unsigned state)
     return ((address & 0x1ffff000u) >> 4) | state;
 }
 
-static void ssf_inspect(volatile struct ssf_row *r, uint32_t error)
+static void ssf_inspect(volatile struct ssf_row *r, unsigned si_arm, uint32_t error)
 {
     volatile const struct ssf_sample *const s = &r->sample;
     const bool body = r->cut != SSF_BEFORE;
@@ -110,6 +110,7 @@ static void ssf_inspect(volatile struct ssf_row *r, uint32_t error)
     const bool second = first && r->cut == SSF_PAIR;
     const bool cold = s->setup & SSF_COLD;
     const bool dirty = s->setup & SSF_DIRTY;
+    const bool hot = s->setup & SSF_HOT;
     const volatile uint32_t *const count = s->stamps;
     const uint32_t half = count[1] - count[0];
     uint32_t clocks = 0;
@@ -127,7 +128,7 @@ static void ssf_inspect(volatile struct ssf_row *r, uint32_t error)
 
     const uint32_t status = s->status[1] & (SI_BUSY | SI_ERROR | SI_INTERRUPT);
     const uint32_t busy[] = {0, SI_BUSY, 1};
-    if (status != (busy[r->arm] | error))
+    if (status != (busy[si_arm] | error))
         r->flags |= SSF_BAD_SI;
     const uint32_t itag = ssf_tag(SSF_CODE + SSF_LINE, 0x80);
     const uint32_t victim = ssf_tag(SSF_VICTIM, 0xc0);
@@ -135,13 +136,25 @@ static void ssf_inspect(volatile struct ssf_row *r, uint32_t error)
     const uint32_t mask = 0xffffffc0u;
     if ((s->tags_before[0] & (cold ? 0xc0 : mask)) != (cold ? 0 : itag) ||
         (s->tags_after[0] & (cold && !body ? 0xc0 : mask)) != (cold && !body ? 0 : itag) ||
-        (s->tags_before[1] & mask) != victim || (s->tags_before[2] & mask) != victim ||
+        (s->tags_before[1] & mask) != (hot ? target : victim) || (s->tags_before[2] & mask) != victim ||
         (s->tags_after[1] & mask) != (first ? target : victim) ||
         (s->tags_after[2] & mask) != (second ? target : victim))
         r->flags |= SSF_BAD_CACHE;
     if (s->values[0] != (body ? SSF_MARK : 0) || s->values[1] != (first ? SSF_WORD_A : 0) ||
         s->values[2] != (second ? SSF_WORD_B : 0) || r->backing != (dirty && first ? SSF_NEW : SSF_OLD))
         r->flags |= SSF_BAD_WORDS;
+}
+
+static void ssf_seed(void)
+{
+    data_cache_hit_writeback_invalidate((void *)SSF_TARGET, 32);
+    data_cache_hit_writeback_invalidate((void *)SSF_VICTIM, 32);
+    volatile uint32_t *const target = UncachedAddr((void *)SSF_TARGET);
+    volatile uint32_t *const victim = UncachedAddr((void *)SSF_VICTIM);
+    target[0] = SSF_WORD_A;
+    target[4] = SSF_WORD_B;
+    victim[0] = SSF_OLD;
+    victim[4] = ~SSF_OLD;
 }
 
 static void ssf_measure(volatile struct ssf_row *r, uint32_t original, uint32_t error)
@@ -163,21 +176,15 @@ static void ssf_measure(volatile struct ssf_row *r, uint32_t original, uint32_t 
     fence();
     /* Seeding and code installation finish before the worker owns the
        cache indices. */
-    data_cache_hit_writeback_invalidate((void *)SSF_TARGET, 32);
-    data_cache_hit_writeback_invalidate((void *)SSF_VICTIM, 32);
-    volatile uint32_t *const target = UncachedAddr((void *)SSF_TARGET);
+    ssf_seed();
     volatile uint32_t *const victim = UncachedAddr((void *)SSF_VICTIM);
-    target[0] = SSF_WORD_A;
-    target[4] = SSF_WORD_B;
-    victim[0] = SSF_OLD;
-    victim[4] = ~SSF_OLD;
     ssf_install(shape, arm, r->cut);
     if (arm != SSF_IDLE)
         changed_packet = true;
     fence();
     ((ssf_worker *)ACCU_SCRATCH(ssf_code))(s, r->phase);
     r->backing = victim[0];
-    ssf_inspect(r, error);
+    ssf_inspect(r, arm, error);
 
     if (arm != SSF_IDLE && !ssf_retire(error)) {
         r->flags |= SSF_BAD_SETTLE;
@@ -276,6 +283,8 @@ static void ssf_capture(struct accu_result *result)
     accu_probe_capture(SSF_ID, p, offsetof(struct ssf_packet, rows) + p->count * sizeof *p->rows);
 }
 
+#include "si_serial_refill_overlap.inc"
+
 /* Does an accepted direct PIF word change unrelated cache refill after
    the CPU's posted store has drained? Offer real SI block DMA separately
    as a bus request control (VR4300 UM §§11.3, 12.5.3). */
@@ -306,7 +315,7 @@ static void si_serial_refill(struct accu_result *result)
        clear it. Grade changes to the inherited bit in each status sample. */
     p->initial_status = si[SI_STATUS];
     const uint32_t error = p->initial_status & SI_ERROR;
-    accu_after_cleanup(ssf_capture);
+    const unsigned profile = accu_test_argument();
 
     uint32_t origin;
     if (ssf_end - ssf_image != SSF_CODE_BYTES / 4 || accu_refresh_devices_busy() ||
@@ -314,8 +323,17 @@ static void si_serial_refill(struct accu_result *result)
         !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
         p->flags = SSF_BAD_SETUP;
         accu_exact(result, p->flags, 0);
+        accu_after_cleanup(ssf_capture);
         return;
     }
+    if (profile) {
+        accu_after_cleanup(sfo_capture);
+        accu_exact(result, 0, 0);
+        sfo_run(result, UncachedAddr(ACCU_SCRATCH(probe_packet)), profile, origin,
+                p->saved_word, p->initial_status);
+        return;
+    }
+    accu_after_cleanup(ssf_capture);
     p->origin = origin;
     p->vi_sync = refresh_read(0xa440001c);
     p->vi_leap = refresh_read(0xa4400020);
@@ -350,8 +368,15 @@ static void si_serial_refill(struct accu_result *result)
     }
     if (p->count != p->expected && !p->flags)
         p->flags |= SSF_BAD_SETUP;
-    p->elapsed = count_now() - start;
     ssf_score(result, p);
+    if (!p->flags) {
+        /* Preserve the SSF1 raw packet. RUN 2871 3 exports the same
+           compact dependency and spacing checks in the SFO1 format. */
+        volatile struct sfo_packet *const compact =
+            UncachedAddr(ACCU_SCRATCH(probe_packet) + SFO_COMPACT_OFFSET);
+        sfo_run(result, compact, SFO_COMPACT, origin, p->saved_word, p->initial_status);
+    }
+    p->elapsed = count_now() - start;
 }
 
 #undef SSF_PACKET

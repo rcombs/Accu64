@@ -453,7 +453,7 @@ ID | Test | Run | Registration
 556 | si.read.burst-four | [`si_burst_read_4`](../src/si/si.c#L1638) → [`si_burst_case`](../src/si/si.c#L1529) | [`si.c`](../src/si/si.c#L2043)
 557 | si.reset.burst-one | [`si_reset_one_scope`](../src/si/si_startup.inc#L276) | [`si.c`](../src/si/si.c#L2044)
 558 | si.reset.burst-four | [`si_reset_four_profile`](../src/si/si_startup.inc#L537) | [`si.c`](../src/si/si.c#L2045)
-559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2246) | [`si.c`](../src/si/si.c#L2046)
+559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2247) | [`si.c`](../src/si/si.c#L2046)
 570 | si.pif.read-timing-3us.p1 | [`short_timing_p1`](../src/si/si.c#L1891) → [`controller_timing`](../src/si/si.c#L1016) | [`si.c`](../src/si/si.c#L2047)
 571 | si.pif.read-timing-3us.p2 | [`short_timing_p2`](../src/si/si.c#L1891) → [`controller_timing`](../src/si/si.c#L1016) | [`si.c`](../src/si/si.c#L2048)
 572 | si.pif.read-timing-3us.p3 | [`short_timing_p3`](../src/si/si.c#L1891) → [`controller_timing`](../src/si/si.c#L1016) | [`si.c`](../src/si/si.c#L2049)
@@ -1870,7 +1870,7 @@ ID | Test | Run | Registration
 2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L559)
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L252) | [`rsp.c`](../src/rsp/rsp.c#L6130)
-2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L282) | [`si.c`](../src/si/si.c#L2065)
+2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L291) | [`si.c`](../src/si/si.c#L2065)
 
 ## 3900–3999
 
