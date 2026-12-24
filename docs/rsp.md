@@ -2814,9 +2814,10 @@ The first load takes 50 CPU clocks. With H closed, the zero-NOP
 loop alternates 43 and 44 more clocks per load. The stock loop takes
 45. Two NOPs add one clock on the first back edge and then return to
 45 clocks per load. Three NOPs alternate 46 and 47. The ROM scores
-these exact controls and the bank contrasts across spacings at
-prefixes 11 and 21. The positions and sizes of the intervening fetch
-steps remain observations.
+these exact controls, the early bank contrast between three and
+zero NOPs at prefix 11, and the stock and two-NOP bank penalties at
+prefix 21. It compares those two spacings to zero NOPs again at
+prefix 36. The exact collision positions remain observations.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 bbr-cadence.z64 2840 b

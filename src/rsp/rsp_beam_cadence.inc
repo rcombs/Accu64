@@ -67,12 +67,17 @@ static void cadence_score(struct cadence_packet *p)
                 p->flags |= BBS_MATCH;
                 continue;
             }
-            /* Keep the exact collision edges observational. At 11 the
-               three-NOP path has an early penalty. At 21 both stock and
-               one-extra-NOP paths incur a penalty absent at zero NOPs. */
+            /* The stock path can already collide at 11, so use the
+               zero-NOP path as the early control. At 21 score each
+               middle spacing against its own bank control. Their
+               accumulated excess separates from zero NOPs at 36. */
             if (prefix == 11)
-                accu_timing_in_range(bank[3] - bank[1], 24, INT32_MAX);
+                accu_timing_in_range(bank[3] - bank[0], 24, INT32_MAX);
             if (prefix == 21) {
+                accu_timing_in_range(bank[1], 45, INT32_MAX);
+                accu_timing_in_range(bank[2], 45, INT32_MAX);
+            }
+            if (prefix == BBR_PREFIXES) {
                 accu_timing_in_range(bank[1] - bank[0], 36, INT32_MAX);
                 accu_timing_in_range(bank[2] - bank[0], 36, INT32_MAX);
             }
