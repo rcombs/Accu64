@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the reciprocal PRC1 outbound admission extension."""
+"""Decode PRC2 outbound CPU response and PI interrupt timing."""
 
 import argparse
 from collections import defaultdict
@@ -16,7 +16,12 @@ PADS = (0, 1, 7, 8, 9, 13, 14, 15, 16, 17, 24)
 CONTROLS = (0, 8, 16)
 COMPACT = (0, 8, 13, 14, 16)
 EXTENSION = Struct(">2I")
+TIMING = Struct(">4I")
 ADMISSION_ROW = Struct(">37I")
+
+
+def count_phase(origin, stamp, witness):
+    return (2 * (elapsed(stamp, origin) % 3) + witness) % 6
 
 
 def schedule(parameter):
@@ -36,15 +41,16 @@ def decode(raw):
         mailbox, raw = decode_mailbox(raw)
         if (mailbox["id"], mailbox["parameter"]) not in ((2524, 3), (2524, 4), (2866, 0)) or mailbox["status"]:
             raise ValueError("expected an outbound admission mailbox")
-    row_start = HEADER.size + EXTENSION.size
-    if len(raw) < row_start:
+    timing_start = HEADER.size + EXTENSION.size
+    if len(raw) < timing_start:
         raise ValueError("truncated PRC2 header")
     (magic, version, parameter, count, expected, stride, flags, code, offer_pc, load_pc,
      cpu, same, other, remote, sink, rom, initial_ri, final_ri, control, h_start, v_start,
      rom_first, rom_last, saved_first, saved_last, restored_first, restored_last) = HEADER.unpack_from(raw)
     origin, duration = EXTENSION.unpack_from(raw, HEADER.size)
-    if magic != 0x50524332 or version != 1 or stride != ADMISSION_ROW.size or parameter not in (0, 3, 4):
+    if magic != 0x50524332 or version not in (1, 2) or stride != ADMISSION_ROW.size or parameter not in (0, 3, 4):
         raise ValueError("inconsistent PRC2 header")
+    row_start = timing_start + (2 * TIMING.size if version == 2 else 0)
     visits = list(schedule(parameter))
     if (expected != len(visits) or count > expected or len(raw) != row_start + count * stride
             or (mailbox and parameter != mailbox["parameter"])):
@@ -61,15 +67,22 @@ def decode(raw):
         r.update(sequence=sequence, access=ACCESS[access], observer=OBSERVERS[observer],
                  opening_cpu=opening if observer == 0 else None, cause=cause)
         if r["done"]:
-            r["launch_phase"] = (2 * (elapsed(launch[2], origin) % 3) + elapsed(launch[1], launch[0]) - 1) % 6
+            r["launch_phase"] = count_phase(origin, launch[2], elapsed(launch[1], launch[0]) - 1)
             r["offer_from_ri"] = [elapsed(launch[2], r["edge"][1]), elapsed(launch[3], r["edge"][0])]
+            if observer == 0:
+                r["opening_phase"] = count_phase(origin, r["tap"][2], r["tap_halves"][0])
+                r["return_phase"] = count_phase(origin, r["tap"][3], r["tap_halves"][1])
         rows.append(r)
-    return dict(magic="PRC2", parameter=parameter, count=count, expected=expected, flags=flags,
-                code=code, offer_pc=offer_pc, load_pc=load_pc, cpu=cpu, sources=[same, other, remote],
-                sink=sink, rom=rom, initial_ri=initial_ri, final_ri=final_ri, control=control,
-                h_start=h_start, v_start=v_start, rom_words=[rom_first, rom_last],
-                saved_dmem=[saved_first, saved_last], restored_dmem=[restored_first, restored_last],
-                origin=origin, elapsed=duration, mailbox=mailbox, rows=rows)
+    report = dict(magic="PRC2", version=version, parameter=parameter, count=count, expected=expected, flags=flags,
+                  code=code, offer_pc=offer_pc, load_pc=load_pc, cpu=cpu, sources=[same, other, remote],
+                  sink=sink, rom=rom, initial_ri=initial_ri, final_ri=final_ri, control=control,
+                  h_start=h_start, v_start=v_start, rom_words=[rom_first, rom_last],
+                  saved_dmem=[saved_first, saved_last], restored_dmem=[restored_first, restored_last],
+                  origin=origin, elapsed=duration, mailbox=mailbox, rows=rows)
+    if version == 2:
+        report["timing"] = dict(load=TIMING.unpack_from(raw, timing_start),
+                                irq=TIMING.unpack_from(raw, timing_start + TIMING.size))
+    return report
 
 
 def summarize(packet):
@@ -85,6 +98,8 @@ def summarize(packet):
                       matched=matched, rows={key: row["sequence"] for key, row in group.items()})
         if observer == "load":
             result["opening_cpu"] = {mode: row["opening_cpu"] for mode, row in group.items()}
+            result["opening_phase"] = {mode: row.get("opening_phase") for mode, row in group.items()}
+            result["return_phase"] = {mode: row.get("return_phase") for mode, row in group.items()}
             result["spans"] = {mode: row["clocks"] for mode, row in group.items()}
             if matched and len(set(result["opening_cpu"].values())) == 1:
                 for mode in ("rd-len", "wr-len"):
@@ -94,10 +109,8 @@ def summarize(packet):
         yield result
 
 
-def passing_result(mailbox):
-    if not mailbox:
-        return True
-    kind, observed, lower, upper = mailbox["result"]
+def passing_result(result):
+    kind, observed, lower, upper = result
     if kind == 1:
         return observed == lower
     observed, lower, upper = [(value ^ 0x80000000) - 0x80000000 for value in (observed, lower, upper)]
@@ -116,8 +129,14 @@ def main():
         if args.summary:
             del p["rows"]
         print(json.dumps(p))
-        if args.check and (p["flags"] or p["count"] != p["expected"] or not passing_result(p["mailbox"])):
-            raise ValueError(f"PRC2 flags {p['flags']:#x}, completed {p['count']}/{p['expected']}")
+        if args.check:
+            if p["flags"] or p["count"] != p["expected"]:
+                raise ValueError(f"PRC2 flags {p['flags']:#x}, completed {p['count']}/{p['expected']}")
+            for group, result in p.get("timing", {}).items():
+                if not passing_result(result):
+                    raise ValueError(f"PRC2 {group} timing result {result}")
+            if p["mailbox"] and not passing_result(p["mailbox"]["result"]):
+                raise ValueError(f"PRC2 mailbox result {p['mailbox']['result']}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

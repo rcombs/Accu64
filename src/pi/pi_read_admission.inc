@@ -18,6 +18,7 @@ struct pra_row {
 struct pra_report {
     struct prc_header header;
     uint32_t origin, elapsed;
+    struct accu_result load_timing, irq_timing;
     struct pra_row rows[PRC_VISITS * PRC_MODES *
         (PRA_ACCESSES * (sizeof pra_pads + sizeof pra_controls) + PRA_IRQ_GROUPS)];
 };
@@ -32,7 +33,8 @@ static uint32_t pra_saved_mi_mask;
 
 _Static_assert(PRA_ORIGIN + sizeof PRA_WORK_ORIGIN <= ACCU_cop1_zero_live_BYTES &&
                sizeof PRA_REPORT <= ACCU_probe_packet_BYTES &&
-               sizeof(struct pra_row) == 148 && offsetof(struct pra_report, rows) == 116,
+               sizeof(struct accu_result) == 16 &&
+               sizeof(struct pra_row) == 148 && offsetof(struct pra_report, rows) == 148,
                "PI admission workspace and packet ABI");
 
 static uint32_t pra_cause(void)
@@ -105,6 +107,14 @@ static uint32_t pra_opening(const struct prc_trace *t)
     return 2 * (t->tap[2] - t->offer[2]) + (t->tap[1] - t->tap[0]) - (t->offer[1] - t->offer[0]);
 }
 
+/* The 3/5-clock triplet recovers the half of its last Count stamp
+   relative to the quiet DPC origin (VR4300 UM §6.3.3). Unsigned
+   subtraction retains the phase across a Count rollover. */
+static unsigned pra_phase(const uint32_t *stamps, uint32_t origin)
+{
+    return 2 * ((stamps[2] - origin) % 3) + (stamps[1] - stamps[0]) - 1;
+}
+
 static void pra_visit(struct pra_report *p, struct pra_row *row)
 {
     struct prc_row *const r = &row->sample;
@@ -167,7 +177,7 @@ static void pra_cell(struct pra_row *row, unsigned slot, unsigned visit, bool fu
     }
 }
 
-static void pra_grade_loads(struct accu_result *result, const struct pra_row *group)
+static void pra_grade_loads(struct accu_result *result, const struct pra_row *group, uint32_t origin)
 {
     const struct prc_row *const rd = &group[1].sample;
     const struct prc_row *const sham = &group[rd->visit ? 2 : 0].sample;
@@ -176,18 +186,26 @@ static void pra_grade_loads(struct accu_result *result, const struct pra_row *gr
     const int rd_delta = (int)rd->clocks - (int)sham->clocks;
     const int wr_delta = (int)wr->clocks - (int)sham->clocks;
 
-    /* The sampled word and line refill each wait out the live part
-       of the outgoing request. Absolute sham spans verify residency.
-       Keep the inbound control in the same early aperture. */
-    static const uint8_t sham_low[] = {35, 37, 4}, sham_high[] = {36, 38, 4};
-    accu_timing_check(result, sham->clocks, sham_low[access], sham_high[access]);
+    /* SysAD synchronization and critical-doubleword return permit
+       phase-dependent miss timings (VR4300 UM §11.3.2). Both halves
+       of each three-clock idle response residue agree on console. */
+    const unsigned phase = pra_phase(rd->trace.tap, origin);
+    const unsigned residue = phase % 3;
+    const int idle = access == PRA_WORD ? 36 - (residue == 1) :
+                     access == PRA_REFILL ? 37 + (residue == 0) : 4;
+
+    /* In the measured collision window the dependent return follows
+       the PI offer. An other-page source moves that return 15 clocks
+       later. Once the gate opens late enough, the idle path dominates. */
+    const unsigned launch = pra_phase(rd->trace.offer, origin);
+    const int blocked = 65 + 15 * (int)rd->site + (access == PRA_REFILL ? 1 + (int)launch : 0)
+                        - (int)group[1].opening;
+    const int outbound = access != PRA_HIT && blocked > idle ? blocked : idle;
+    accu_timing_check(result, sham->clocks, idle, idle);
+    accu_timing_check(result, rd->clocks, outbound, outbound);
+    accu_timing_check(result, wr->clocks, idle, idle);
+    accu_timing_check(result, rd_delta, outbound - idle, outbound - idle);
     accu_timing_check(result, wr_delta, 0, 0);
-    if (access == PRA_HIT || (!rd->site && rd->delay >= 14)) {
-        accu_timing_check(result, rd_delta, 0, 0);
-    } else {
-        const int center = rd->site ? (rd->delay == 16 ? 14 : 29 - (int)rd->delay) : 14 - (int)rd->delay;
-        accu_timing_check(result, rd_delta, center > 1 ? center - 1 : 1, center + 1);
-    }
 }
 
 static void pra_grade_irq(struct accu_result *result, const struct prc_row *r)
@@ -220,7 +238,9 @@ static void pra_grade(struct accu_result *result, struct pra_report *p)
                 lo = first;
             if (last < hi)
                 hi = last;
-            if (!group[j].sample.irq_only && group[j].opening != 15 + group[j].sample.delay)
+            if (!group[j].sample.irq_only &&
+                (group[j].opening != 15 + group[j].sample.delay ||
+                 pra_phase(t->tap, p->origin) != (group[j].sample.visit + group[j].opening) % 6))
                 group[j].sample.flags |= PRC_PHASE_ERROR;
         }
         if (lo > hi)
@@ -231,15 +251,20 @@ static void pra_grade(struct accu_result *result, struct pra_report *p)
     accu_exact(result, h->flags, 0);
     if (h->flags)
         return;
+    accu_exact(&p->load_timing, 0, 0);
+    accu_exact(&p->irq_timing, 0, 0);
     for (unsigned i = 0; i < h->count; i += PRC_MODES) {
         const struct pra_row *const group = &p->rows[i];
         if (!group->sample.irq_only) {
-            pra_grade_loads(result, group);
+            pra_grade_loads(&p->load_timing, group, p->origin);
         } else {
             for (unsigned j = 0; j < PRC_MODES; ++j)
-                pra_grade_irq(result, &group[j].sample);
+                pra_grade_irq(&p->irq_timing, &group[j].sample);
         }
     }
+    *result = p->load_timing;
+    accu_timing_check(result, (int32_t)p->irq_timing.value,
+                      (int32_t)p->irq_timing.lower, (int32_t)p->irq_timing.upper);
 }
 
 static void prc_admission_run(struct accu_result *result, unsigned argument)
@@ -254,7 +279,9 @@ static void prc_admission_run(struct accu_result *result, unsigned argument)
     struct prc_header *const h = &p->header;
     *h = prc_header(argument, PRC_VISITS * cells, sizeof(struct pra_row));
     h->magic = 0x50524332; /* PRC2 */
+    h->version = 2;
     p->origin = 0;
+    p->load_timing = p->irq_timing = (struct accu_result){0};
     accu_after_cleanup(pra_capture);
     if (!pra_configure(h, &p->origin)) {
         h->flags = PRC_SETUP;
