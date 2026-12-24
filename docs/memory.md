@@ -5565,6 +5565,35 @@ ROM response. Decode the mailbox or extracted packet with
 `tools/check_pi_read_source.py`. Signed contrasts subtract the no-DMA
 timing from the same placement, gap, and phase.
 
+#### PRC2 outbound source admission by CPU access class
+
+**#2524 parameters `3` and `4`** keep PRC1's eight-byte transfer,
+isolated sink, offer PC `0x801d1204` and demand PC `0x801d1a40`.
+The worker invalidates the clean demand line, then preloads it in the
+hot-hit treatment. A final uncached read of `0x1b6484` establishes the
+CPU's RAM page. The dependent LW at the original PC reads `0x1b6480`
+through KSEG1 for the word probe or KSEG0 for the cold refill and hot
+hit. Each access class has matched RD_LEN, WR_LEN and sham visits.
+
+The quiet DPC reference fixes adjacent CPU launch phases 0 and 1.
+The rising RI BANK bracket gates each offer, and the Count triplets
+verify the actual offer phase and demand opening. CPU opening is
+15 clocks plus the programmed pad. Separate trips sample raw MI.PI
+or Cause.IP2 with the CPU demand absent. Those trips isolate the later
+interrupt bracket from the early demand and use all three PI treatments.
+The ROM checks the PI cursors and ACK, source and destination guards,
+both restored SP DMEM words, and the phase-matched CPU contrasts.
+
+**#2866** checks the same-page pads 0, 8, 13, 14 and 16, the other-page
+pad 0, and the separate interrupt observers in Default. The full
+profiles use pads 0, 1, 7, 8, 9, 13–17 and 24 on the same page and 0,
+8 and 16 on the other page. Both profiles include both reciprocal
+phase visits. The original #2524 Default and parameters 1 and 2 retain
+the longer one-word and placement sweep. Decode the PRC2 mailbox with
+`tools/check_pi_read_admission.py`.
+
+[Console qualification](qualification/memory.md#prc2-outbound-pi-source-admission)
+
 ### PI commands following a posted RDRAM store
 
 **#2460 (PAS1)** issues either PI_WR_LEN for a 32-byte cartridge-to-RAM

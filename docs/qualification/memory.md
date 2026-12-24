@@ -44,6 +44,47 @@ the available comparison.
 Validation archive and parameter-1 ROM SHA-256
 `8402f7c53f58ad669925fff9c8a0c20418624ca14776dbc6330fb43b527bfaa5`.
 
+## PRC2 outbound PI source admission
+
+The [PRC1 extension](../memory.md#prc2-outbound-source-admission-by-cpu-access-class)
+measures the same eight-byte offer with a dependent KSEG1 word, a
+clean KSEG0 refill and a primed KSEG0 hit. Both NTSC direct
+SummerCart64 cold boots pass all 276 visits. They check adjacent CPU
+launch phases against a quiet DPC Count origin and a rising RI BANK
+bracket. Each direction and its sham share the same CPU-demand
+opening, which is 15 CPU clocks plus the pad after the offer.
+
+| Placement | Pad | CPU opening | RD minus sham, word | RD minus sham, refill |
+| --- | ---: | ---: | ---: | ---: |
+| Same page | 0 | +15 | +14–15 | +13–15 |
+| Same page | 8 | +23 | +6 | +6 |
+| Same page | 13 | +28 | +1–2 | +1–2 |
+| Same page | 14 | +29 | 0 | 0 |
+| Same page | 16 | +31 | 0 | 0 |
+| Other page, same region | 0 | +15 | +29–30 | +28–30 |
+| Other page, same region | 8 | +23 | +21 | +21 |
+| Other page, same region | 16 | +31 | +13–14 | +13–14 |
+
+All columns use CPU clocks. The hot-hit span is four clocks for all
+treatments. Early WR_LEN has a zero contrast at both placements and
+for each access class. The outgoing delay affects both memory-reaching
+access classes by the earliest measured opening. It ends at the same
+adjacent opening for both on the same page.
+
+The separate Cause.IP2 replica brackets outgoing completion at
+147–153 Count on the same page and 151–157 Count on the other page.
+The separate MI.PI polling loop gives broader brackets. The CPU
+collision is already visible well before either IRQ
+bracket. The start of RAM ownership before the first CPU aperture and
+the cartridge data emission remain unresolved.
+
+Default #2866 passed 132 visits in 44.554 ms on first dispatch and
+37.562 ms after the PI controls, measured from test begin to test
+end. Original #2524 Default and parameter 2 and the guarded #1287
+and #1288 transfers also passed. The ROMs, raw packets and
+phase-matched contrasts are in
+`Accu64Validation/runs/pi-outbound-read-admission-fcb5a014d596/`.
+
 ## PI delivery and restart with a resident interrupt handler
 
 Two independent NTSC SummerCart64 direct cold boots with Expansion Pak
