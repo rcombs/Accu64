@@ -224,6 +224,7 @@ decode the packet and pair the signed timing differences.
 | 1667 | Every byte offset for all thirteen documented CACHE operations. Word-aligned operands check tags and backing data; other operands check AdEL, EPC/BD, BadVAddr, vector and unchanged marker. |
 | 1668 | Sustained D/I Index Load Tag, matching dirty CDE, and invalid I Hit Writeback issue cost. Compare 0, 32 and 64 operations at fixed PCs, alternating two independent indices. Separately compare 0, 1 and 2 CDE allocations from invalid clean lines. |
 | 1669 | D/I Index Load Tag with a TagLo consumer after one, two or four independent slots. The matched sham has the same MFC0 and dependent use, and returns a distinct seeded tag. |
+| 2872 | Cache allocation by an integer load into GPR zero, paired with a scratch-register load and an omitted load. |
 
 The critical CACHE/load/store sequences run without intervening C calls.
 Manufactured tags, including invalid ones, only name private scratch pages.
@@ -262,6 +263,28 @@ offsets execute directly. Decode with `python3 tools/check_cache_functional.py r
 The decoder also accepts the retained version-1 exploratory capture.
 [Original-console scopes](qualification/cache-functional-ops.md) record the
 corrected predictions, per-row results and Default dispatch measurements.
+
+### Integer loads into GPR zero
+
+#2872 runs LB, LBU, LH, LHU, LW, LWU, LD, LWL, LWR, LDL, and LDR
+against one initialized private KSEG0 line. Ordinary loads use the
+aligned address. Each merge load selects an interior byte of the
+first word or doubleword so some of the register seed survives.
+Every instruction runs at the same PC in three arms, with a scratch
+GPR destination, a GPR zero destination, or a NOP in the slot.
+
+Each arm starts with an indexed writeback-invalidate and verifies the
+invalid state. Index Load Tag reads the resulting address and validity
+without accessing the line's data. Both loads must install the same
+valid tag. The NOP leaves the index invalid. After that observation,
+an uncached write changes one backing word. Indexed writeback-invalidate
+must leave the replacement in backing, which checks that a loaded
+line was clean despite the valid PState bits. The ROM also checks the
+scratch value, zero value, backing guards, and normal completion.
+The ZLA1 raw packet contains the deployed instruction, before and
+after tags, values, and in-ROM verdict across all 33 arms.
+[VR4300 User's Manual, CACHE and integer loads](https://hack64.net/docs/VR43XX.pdf#page=402)
+· [Original-console qualification](qualification/cache-functional-ops.md#gpr-zero-load-allocation)
 
 ### Serialized CACHE issue and TagLo availability
 
