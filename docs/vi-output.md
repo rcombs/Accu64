@@ -91,6 +91,7 @@ named scratch and the owning overlay.
 | `00000a20`–`00000a2f` and `00000a50`–`00000abf` on 2703 and 2707 | [Live writes in both pixel formats](vi-output-banks.md#comparing-the-two-pixel-formats), 300 fields |
 | `00000ac0`–`00000adf` on 2703 and 2707 | [Interrupt acknowledgement and pixel deadlines](vi-output-banks.md#timing-a-commit-from-the-vi-interrupt), 300 tagged fields |
 | `00000ae0`–`00000aff` on 2703 and 2707 | [Live window and pixel deadlines](vi-output-banks.md#measuring-the-fixed-delay), 300 tagged fields |
+| `00000c00`…`00000c0f` on 2707 | [Pixel type 1 and controls](vi-output-banks.md#what-does-pixel-type-1-do), five seconds or 300 fields |
 
 Profile bits are1 gamma,2 gamma dither,4 divot and8 dither filter. All16
 combinations are selectable for each row, including controls where a flag
@@ -184,6 +185,20 @@ decode the fields. All sizes include the header and four bank maps.
 | VOI1 | 252,028 | 2703, 2707 | 300 fields with two interrupt acknowledgements, one pixel commit and one map each |
 | VOR1 | 242,428 | 2703 | 300 fields × 40 actions, each recording start and end Count, address, data and CURRENT |
 | VOP1 | 177,628 | 2704 | 300 visits, each with 18 timing and state words and room for a 128-word map |
+| VOT1 | 93,600 | 2707 | 64 bursts of 320 reads, plus up to 300 pairs of type changes |
+
+VOT1 keeps the row's 32-bit source word format in `bpp`. Use
+`control & 3` for the actual outer pixel type. Witnesses 0…6
+record initial MI_INTR, hold duration in Count, CURRENT and MI_INTR
+after the hold, completed bursts, inner band control and acknowledged
+MI_INTR. Static settings request zero field records. After four
+padding bytes, each 1,312-byte burst at offset 2,432 contains
+initial CURRENT, opening and closing Count, final CURRENT, MI_INTR,
+VI_CTRL, XOR of loaded words, padding and 320 Count stamps.
+At offset 86,400 each 24-byte band record gives the two groups
+of three words in order. The first has entry Count, inner VI_CTRL
+and MI_INTR before compare. The second has MI_INTR after compare,
+exit Count and outer VI_CTRL.
 
 VOC1 witnesses 0…2 give the write mask, requested delay in Count ticks
 and bank offset (0 or 64). The decoder adds the offset to 24 to give

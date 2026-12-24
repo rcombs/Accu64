@@ -19,6 +19,16 @@ SAMPLES = Path(__file__).resolve().parents[1] / "docs/screenshots/vi"
 
 @unittest.skipIf(np is None, "Native capture analysis requires Pillow and NumPy")
 class ViWindowImages(unittest.TestCase):
+    def test_type_one_band(self):
+        for profile in ("c09", "c0a", "c0b", "c0c"):
+            with self.subTest(profile=profile):
+                with Image.open(SAMPLES / f"type-{profile}.png") as image:
+                    self.assertEqual(image.size, (720, 240))
+                    rows = np.asarray(image.convert("RGB"))[:, 90:650].mean(axis=(1, 2))
+                edges = np.flatnonzero(np.diff(rows > 10)) + 1
+                expected = [1, 238] if profile == "c0b" else [1, 62, 142, 238]
+                self.assertEqual(edges.tolist(), expected)
+
     def test_irq_deadlines(self):
         from tools.measure_vi_scanout import deadline_tag, irq_offer, irq_rise
         from tools.measure_vi_window import K, P, cross

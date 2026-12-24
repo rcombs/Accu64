@@ -623,3 +623,78 @@ For a free slope, intersect the strips
 scales, the lower bound for one must be no greater than the upper
 bound for the other. Solving those inequalities gives the reported
 range for `a`.
+
+## Reserved pixel type
+
+The [type 1 experiment](../vi-output-banks.md#what-does-pixel-type-1-do)
+used the normal ROM on an original NTSC N64 with an Expansion Pak,
+neutral controllers and direct cartridge boot. Building code
+`9cc9b82b` with the tested display revision `6291cea` reproduced
+the ROM byte for byte, SHA-256
+`75e40eada4a22c4a0507f017bfc8dbcacb94895588871844ccdf249227409114`.
+On each of two independent boots we ran 2700, then all 16 settings
+of 2707 from `c00` through `c0f` in different orders. The first
+boot also repeated `c03` after `c00`. All 33 VOT1 holds matched
+with 32,234 checks. This covers the optional profiles.
+
+The [fixture](../../src/vi/vi_output_type.inc) fills the source
+with CPU stores. Both halfwords are odd so both hidden pairs are
+set. Before launch it checks the diagnostic seed and crosses an
+empty field. It arms compare 240 and clears MI.VI. The ROM checks
+the requested control, compare, vertical window, interrupt states,
+source integrity, final 128 slots and restoration. It checks
+progress during every burst for types 1…3 and a stationary
+CURRENT for type 0. All 2,400 band records passed both control
+readbacks and the interrupt checks around compare, including
+1,800 with type 1 selected during compare.
+
+The [assembly worker](../../src/vi/vi_output_type.S) warms its
+image in the shared slot at `0x801a2800`. It has no calls or stack
+references. In the band path the inputs stay in registers and every
+missed CURRENT poll checks a CPU timer. On success it changes
+the type, acknowledges the interrupt and stores the entry stamps.
+It samples MI_INTR at 232 and 248 and restores the outer type at
+320. Capture happens before the CPU contention probe. See the
+[VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+and VR4300 manual on [Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+and [CP0 hazards](https://hack64.net/docs/VR43XX.pdf#page=620).
+
+On the load path the worker first warms all 82 consecutive
+16-byte lines of the aligned burst record. Between CURRENT reads
+it accesses only the fixed uncached witness at the start of the
+source allocation and cached stamp lines in that record. Each
+read feeds an XOR before its Count stamp. The host checked
+strictly ordered stamps within the recorded endpoints using
+unsigned differences across wrap. The ROM checks the XOR, control,
+interrupt and beam movement in each burst. It parks the comparator
+before the final acknowledgement.
+
+To reproduce the [slow interval counts](../vi-output-banks.md#separate-video-timing-memory-traffic-and-stored-data),
+decode the [VOT1 packet](../vi-output.md) with
+`python3 tools/check_vi_output.py raw.bin --check`. Each visit
+has 319 intervals between stamps. The decoder uses the 25-tick
+threshold from the [train probe](../vi-fetch-timing.md#full-fetch-train-profile).
+Filter on `before` between 48 and 496 inclusive for running
+types to avoid vertical boundaries. The 896 bursts under static
+type 1 had two or three slow intervals each, even including blank.
+All advanced by four or six CURRENT units modulo 526. The empty-V
+control showed the same ranges. The exact durations, event counts
+and photos remain observational.
+
+On the [uncropped path](../vi-output-blanking.md#where-the-capture-clips)
+we requested stills from 2.25 through 4.45 seconds after READY.
+Both type 0 holds returned no frames in eight requests each.
+For the others we retained 200 images, of which three completed
+at or after five seconds. Seven early images with unexpected
+row profiles were byte-identical to the menu or a prior hold.
+The last timely image in each of the 31 running holds matched
+its expected row profile. Untagged black frames alone cannot
+identify a particular hold. The band comparison gives an
+independent visible reference within the picture.
+
+The published images are the last timely stills of first-boot
+generations 4, 5, 7 and 9 (`c09`, `c0b`, `c0c`, `c0a` respectively).
+The [image test](../../tests/test_vi_window.py) averages RGB over
+columns [90,650) per row and compares with 10 on a 0…255 scale.
+All four show the outer edges at rows 1 and 238. Only the three
+type changes add edges at rows 62 and 142.

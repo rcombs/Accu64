@@ -7,6 +7,8 @@ the address and data registers had no visible effect in matched runs.
 With TEST_MODE clear, [inhibiting writes](#reading-frozen-banks) makes
 both banks repeat. [Memory pressure](#a-shift-partway-through-a-line)
 produces a different effect, a shift that begins partway through a line.
+[Pixel type 1](#what-does-pixel-type-1-do) blanks the picture while
+the line interrupt continues to work.
 
 ## Try the moving bar
 
@@ -593,6 +595,89 @@ The [field measurements](screenshots/vi/irq-fields.csv) and
 include the phase and calibration details. The optical measurements
 remain observations. The ROM checks the register state, interrupt
 behavior, schedule and retained data independently.
+
+## What does pixel type 1 do?
+
+On this NTSC console, **type 1 displays black while the line
+counter and interrupts keep running**. We saw no sign of indexed
+scanout. Both line-buffer banks retained their original contents
+and the CPU load timings looked like the empty-window control.
+
+The [SDK register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+reserve type 1. Nintendo did document an
+[8-bit indexed framebuffer](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=300).
+The [ci8fb demo](https://ultra64.ca/files/documentation/online-manuals/functions_reference_manual_2.0i/demoinfo/ci8fb.html)
+renders indices into an 8-bit buffer, then expands them through
+the RDP palette into RGBA16 before the VI displays the picture.
+
+### See the switch within one field
+
+On a standard NTSC build select **2707**, press **C-up**, select
+**Type 3-1-3** and press **A**. Over USB use `RUN 2707 00000c09`.
+For the control choose **Type 3-3-3** (`00000c0b`). Capture the
+uncropped 720×240 output during the 300 fields following VOSREADY.
+Save `RAW 2707` after the result and before the next run.
+See [capture instructions](vi-output.md#reproducing-the-visual-experiments).
+
+| RGBA32 throughout, `c0b` | RGBA32 with type 1 in the middle, `c09` |
+|---|---|
+| ![Uninterrupted vertical bars](screenshots/vi/type-c0b.png) | ![Black stripe between matching RGBA32 bars](screenshots/vi/type-c09.png) |
+
+| RGBA16 with type 1, `c0c` | RGBA32 with type 1, TEST_MODE throughout, `c0a` |
+|---|---|
+| ![Black stripe between colored RGBA16 bars](screenshots/vi/type-c0c.png) | ![Black stripe between dim diagnostic bands](screenshots/vi/type-c0a.png) |
+
+The [worker](../src/vi/vi_output_type.S) changes only the low two
+VI_CTRL bits at CURRENT 160 and restores them at 320. On the
+progressive timing used here CURRENT advances by two per scanline.
+All three switches to type 1 blanked precisely the predicted **80
+rows**, starting at capture row 62 and ending before 142. The
+control writes the same type at both points. Its bars continue
+through the middle. This comparison keeps visible references
+above and below the blank area in one picture, avoiding ambiguity
+between black output and a capture device losing the signal.
+
+The CPU clears MI.VI on entry. The interrupt is clear at CURRENT
+232 and pending at 248 for a compare of 240, inside the black band.
+This also works with TEST_MODE set. The ROM checks both interrupt
+states and both control readbacks in every field.
+
+### Separate video timing, memory traffic and stored data
+
+The remaining **2707** settings use a five-second CPU timer.
+VOSREADY ends in zero because the test can finish even if the
+VI counter stops. The [fixture](../src/vi/vi_output_type.inc)
+starts each run in RGBA32 with the vertical window closed. It selects
+the requested type before opening V. It uses pitch 320, horizontal
+window [160,720), vertical window [37,511), X increment 512 and
+Y increment zero. The same bytes therefore repeat on each line.
+
+| Parameter | Condition | Counter and IRQ | Stopped banks | Slow intervals per burst |
+|---|---|---|---|---:|
+| `c00` | Type 0 | Stopped, clear | Seed | 2…3 |
+| `c01` | Type 1 | Running, pending | Seed | 2…3 |
+| `c02` | RGBA16 | Running, pending | Blocks 3 and 4 | 10…12 |
+| `c03` | RGBA32 | Running, pending | Blocks 7 and 8 | 19…22 |
+| `c04`, `c05` | Type 1, swap seed banks or invert source levels | Running, pending | Seed | 2…3 |
+| `c06` | Type 1 with TEST_MODE | Running, pending | Seed | 2…3 |
+| `c07` | RGBA32 with TEST_MODE | Running, pending | Seed | 19…22 |
+| `c08` | RGBA32, V [37,37) | Running, pending | Seed | 2…3 |
+| `c0d`…`c0f` | Type 1, AA modes 0, 1 and 2 respectively | Running, pending | Seed | 2…3 |
+
+After the display hold we time 64 bursts of 320 uncached CPU
+reads. The table counts gaps of at least 25 Count ticks between
+successive stamps for bursts starting at CURRENT 48…496. For
+type 0 we use all bursts because the beam stays parked.
+The final map follows these reads. In the band settings the
+bursts sample the **outer** type only.
+
+The RGBA32 TEST_MODE control shows why the bank check alone
+is insufficient. The seeds survive even when the memory probe
+sees the full RGBA32 contention pattern. Type 1 lacks that
+pattern in every tested AA mode. These measurements cannot
+exclude small or overlapping transfers, identify internal
+bus grants or determine the electrical sync waveform.
+See the [qualification record](qualification/vi-output.md#reserved-pixel-type).
 
 ## Reading frozen banks
 
