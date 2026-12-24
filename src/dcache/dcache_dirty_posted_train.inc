@@ -3,6 +3,7 @@ enum {
     DPT_LINES = DPX_LINES, DPT_SPLIT = 128, DPT_SHIFT = 32,
     DPT_TARGET = LOW_REGION + DWS_TARGET_OFFSET, DPT_VICTIM = DPT_TARGET - DWS_CACHE_BYTES,
     DPT_POST = 1, DPT_DWELL = 2, DPT_OPEN_PHASE = 4, DPT_ROWS = 2 * 2 * 2 * 2 * 4,
+    DPE_QUIET = 64, DPE_COLLISION_BASE = 80,
 };
 
 struct dpt_row {
@@ -49,6 +50,7 @@ extern const uint32_t dpt_image[], dpt_loop[], dpt_post_slots[], dpt_wait_slot[]
 extern const uint32_t dpx_image[], dpx_loop[], dpx_image_post[], dpx_taps[], dpx_tap_words[];
 extern const uint32_t dpt_hold_image[], dpt_hold_loop[], dpt_hold_image_post[], dpt_hold_taps[];
 extern const uint32_t dpt_hold_shift[], dpt_hold_pad_end[], dpt_hold_terminal[];
+extern const uint32_t dpt_hold_window_branch[], dpe_save_open[];
 
 struct dph_cut {
     uint32_t shift, post_words[3], shift_word, open_word, close_word, stop_word;
@@ -65,6 +67,70 @@ static unsigned dpx_tap_offset(unsigned slot)
     return DPX_PAIR_WORDS * (slot / 2) + DPX_SECOND_TAP * (slot % 2);
 }
 
+static unsigned dpe_window_prefix(unsigned prefix)
+{
+    return prefix <= DPE_QUIET ? DPE_QUIET - 2 : DPE_COLLISION_BASE;
+}
+
+/* The admission view keeps the DPH1 entry, dirty preparation and Count
+ * gate. For the first SW, replace only instructions after its issue PC.
+ * Otherwise redirect the original interior fall-through to a short
+ * warmed window. Until its terminal tap it repeats the original eight
+ * SWs, pointer ADDIU and taken branch with its store in the delay slot.
+ * The existing fall-through and two NOPs add one RCP period at entry. */
+static DSV_CODE void dpe_install(uint32_t *image, unsigned prefix, struct dph_cut *hold)
+{
+    enum { PAIR_WORDS = 10, SECOND_SW = 4, ADVANCE = 7, BACKEDGE = 8 };
+    uint32_t *const loop = image + (dpt_hold_loop - dpt_hold_image);
+    uint32_t *const terminal = image + (dpt_hold_terminal - dpt_hold_image);
+    hold->close_word = dpx_tap_words[1];
+    if (prefix == 1) {
+        hold->open_word = loop[-1]; /* Original opening Count in $t0. */
+        const uint32_t stop = dph_branch(loop + 6, terminal);
+        loop[4] = loop[3];
+        loop[3] = loop[2];
+        loop[2] = loop[1];
+        loop[1] = hold->close_word;
+        loop[5] = dpe_save_open[0];
+        loop[6] = stop;
+        loop[7] = 0;
+        hold->stop_word = stop;
+        return;
+    }
+
+    uint32_t *const branch = image + (dpt_hold_window_branch - dpt_hold_image);
+    uint32_t *tail = image + (dpt_hold_taps - dpt_hold_image);
+    hold->shift_word = *branch = dph_branch(branch, tail);
+    *tail++ = 0;
+    *tail++ = 0;
+
+    /* Start the first collision window after line 80 and the quiet
+       control after 62. Each unobserved pair keeps its original cadence. */
+    const unsigned slot = prefix - dpe_window_prefix(prefix) - 1;
+    for (unsigned pair = 0; pair < slot / 2; ++pair) {
+        memcpy(tail, loop, PAIR_WORDS * sizeof *tail);
+        tail[BACKEDGE] = dph_branch(tail + BACKEDGE, tail + PAIR_WORDS);
+        tail += PAIR_WORDS;
+    }
+    const unsigned sw = (slot & 1) * SECOND_SW;
+    memcpy(tail, loop, sw * sizeof *tail);
+    tail += sw;
+    hold->open_word = *tail++ = dpx_tap_words[0];
+    *tail++ = loop[sw];
+    *tail++ = hold->close_word;
+    *tail++ = loop[sw + 1];
+    *tail++ = loop[sw + 2];
+    if (sw) {
+        *tail++ = loop[ADVANCE];
+        hold->stop_word = *tail = dph_branch(tail, terminal);
+        tail[1] = loop[PAIR_WORDS - 1];
+    } else {
+        *tail++ = loop[3];
+        hold->stop_word = *tail = dph_branch(tail, terminal);
+        tail[1] = 0;
+    }
+}
+
 static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_observation *cut,
                                  struct dph_cut *hold)
 {
@@ -77,7 +143,9 @@ static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_
         memcpy(image + (post - program), dsv_burst_words, 3 * sizeof *code);
     if (arm & DPT_DWELL)
         image[dpt_wait_slot - dpt_image] = dpt_wait_branch[0];
-    if (hold) {
+    if (hold && cut->prefix < DPT_SPLIT) {
+        dpe_install(image, cut->prefix, hold);
+    } else if (hold) {
         const unsigned slot = cut->prefix - DPH_LATE_START - 1;
         const uint32_t *const tap = dpt_hold_taps + dpx_tap_offset(slot);
         const uint32_t *const stop = dpt_hold_taps + dpx_tap_offset(slot + 1);
@@ -121,6 +189,7 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     volatile struct dsv_prefix_live *const live = &timed->train;
     struct dws_row *const s = &r->run.store;
     const unsigned words = DPT_LINES * 4;
+    const bool admission = hold && cut->prefix < DPT_SPLIT;
     const unsigned written = hold ? cut->prefix * 4 : words;
     dpt_install(code, r->arm, cut, hold);
     dws_seed(target, words, 0);
@@ -133,7 +202,8 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     live->stream.tail.prefix = DPT_SPLIT;
     if (cut) {
         const bool later = cut->prefix >= DPT_SPLIT;
-        live->stream.tail.prefix = later ? DPT_SPLIT : DPX_EARLY_START;
+        live->stream.tail.prefix = admission ? dpe_window_prefix(cut->prefix) :
+                                               later ? DPT_SPLIT : DPX_EARLY_START;
         live->gap_entry = (uintptr_t)(target + 4 * (hold ? DPH_LATE_START : later ? DPX_LATE_START : DPT_LINES));
         timed->open = 0;
         timed->close = 0;
@@ -168,7 +238,7 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
         cut->open = timed->open;
         cut->close = timed->close;
     }
-    if (hold) {
+    if (hold && !admission) {
         hold->pad_open = timed->pad_open;
         hold->pad_close = timed->pad_close;
     }
@@ -190,14 +260,19 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     const uint32_t phase = (2 * ((c->open - clock_origin) % 3) + half - 1) % 6;
     const uint32_t settle = t->last_open - t->post_close;
     const uint32_t dwell = (r->arm & DPT_DWELL) ? DPT_DWELL_COUNT : 0;
+    /* In the short scope the compare can be pending before a public
+       CURRENT read observes the new line. Keep both witnesses. */
+    const uint32_t earliest_end_beam = admission ? c->previous : c->beam;
     if (c->beam != DWS_ANCHOR_LINE || c->previous + 2 != c->beam ||
         c->edge_hi - c->edge_lo > 128 || c->open - c->edge_hi < c->age ||
         c->open - c->edge_hi > c->age + 128 || half < 1 || half > 2 ||
         c->open - t->pre_stamp[0] != 4 ||
-        c->end_hi - c->end_lo > 128 || c->end_beam < c->beam || c->end_beam > 230 ||
-        c->close - c->open >= 100000 || t->next_close - c->open >= c->close - c->open ||
-        t->post_close - t->next_close > 128 || settle < dwell || settle - dwell > 32 ||
-        t->last_close - t->last_open > 192 || c->close - t->last_close >= c->close - c->open ||
+        c->end_hi - c->end_lo > 128 || c->end_beam < earliest_end_beam || c->end_beam > 230 ||
+        c->close - c->open >= 100000 ||
+        (!admission && (t->next_close - c->open >= c->close - c->open ||
+                        t->post_close - t->next_close > 128 || settle < dwell || settle - dwell > 32 ||
+                        t->last_close - t->last_open > 192 ||
+                        c->close - t->last_close >= c->close - c->open)) ||
         r->bank.next_beam[2] != c->end_beam + 2 ||
         r->bank.next_beam[1] - r->bank.next_beam[0] > 256)
         s->flags |= BAD_EDGE;
@@ -209,12 +284,15 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
         const uint32_t midpoint = t->next_close - c->open;
         const uint32_t *const bank = r->bank.edge;
         if (c->edge_hi - c->edge_lo != 3 || opening - c->age - 7 > 2 ||
-            !tapped || returned <= tapped || returned >= c->close - c->open ||
-            (cut->prefix < DPT_SPLIT ? returned >= midpoint : tapped <= midpoint) ||
+            (!tapped && !(admission && cut->prefix == 1)) ||
+            returned <= tapped || returned >= c->close - c->open ||
+            (!admission && (cut->prefix < DPT_SPLIT ? returned >= midpoint : tapped <= midpoint)) ||
             ((bank[2] ^ s->ri_before) & ~0x10000u) ||
             bank[1] - bank[0] > 128 || c->open - bank[1] > 24000)
             s->flags |= BAD_EDGE;
     }
+    if (admission)
+        r->run.tail.next_close = r->run.tail.post_close = r->run.tail.last_open = r->run.tail.last_close = 0;
     if (c->pre_errors || c->post_errors)
         s->flags |= DWS_TAG_ERROR;
     dws_check_payload(s, target, victim, written, written);
@@ -332,8 +410,9 @@ static DSV_CODE void dpt_test(struct accu_result *result)
         accu_skip(result, get_tv_type() != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_EXPANSION);
         return;
     }
-    if (accu_test_argument() == DPX_SCOPE || accu_test_argument() == DPH_SCOPE) {
-        dpx_test(result, accu_test_argument() == DPH_SCOPE);
+    const unsigned profile = accu_test_argument();
+    if (profile >= DPX_SCOPE && profile <= DPE_SCOPE) {
+        dpx_test(result, profile);
         return;
     }
     const uint32_t start = TICKS_READ();
@@ -378,9 +457,7 @@ static DSV_CODE void dpt_test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range dpt_ranges[] = {
-    {1, 1, 1, "Full train"},
-    {DPX_SCOPE, DPX_SCOPE, 1, "Line crossing"},
-    {DPH_SCOPE, DPH_SCOPE, 1, "Terminal cuts"},
+    {1, DPE_SCOPE, 1, "Dirty allocation train"},
 };
 static const struct accu_parameters dpt_parameters = {
     .ranges = dpt_ranges, .range_count = sizeof dpt_ranges / sizeof *dpt_ranges,

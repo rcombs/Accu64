@@ -320,6 +320,10 @@ dsm_second_slots:
     /* At either observation window, the loop bound is inside a
        page. The original midpoint and terminal bounds are aligned. */
     andi    $t2,$a0,0x7ff
+    .if \crossing == 2
+    .globl dpt_hold_window_branch
+dpt_hold_window_branch:
+    .endif
     bnez    $t2,.Ldpx_window\@
      nop
     .endif
@@ -1010,6 +1014,9 @@ dsm_hit_words:
     .balign 32
     .globl dpt_hold_image,dpt_hold_loop
     DWS_PROGRAM dpt_hold_image,dpt_hold_loop,0,0,1,0,0,0,0,0,0,1,2
+    .globl dpe_save_open
+dpe_save_open:
+    move    $ra,$t0
     .popsection
     .set pop
 

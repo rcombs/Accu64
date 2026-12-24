@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the allocating-store cuts from #2843 parameters 2 and 3."""
+"""Decode the allocating-store cuts from #2843 parameters 2 through 4."""
 
 import argparse
 from collections import defaultdict
@@ -23,6 +23,7 @@ SCHEDULES = {
 }
 HOLDS = [(42, prefix, post, step * 6)
          for step in range(5) for prefix in range(162, 173) for post in (0, 1)]
+ADMISSION = [(age, prefix, 0, 0) for age in (42, 138) for prefix in (1, 64, 81, 82, 83, 84, 85)]
 SPANS = ("prefix", "allocation", "whole", "tail")
 
 
@@ -33,8 +34,13 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated crossing header")
     h = HEADER.unpack_from(raw)
-    terminal = h[0] == 0x44504831
-    if terminal:
+    early = h[0] == 0x44504531
+    terminal = h[0] == 0x44504831 or early
+    if early:
+        magic, parameter = "DPE1", 4
+        layout = HOLD_PHASE_ROW if h[1] == 2 else None
+        cases = ADMISSION if h[4] == 4 * len(ADMISSION) else None
+    elif terminal:
         magic, parameter = "DPH1", 3
         layout = {1: HOLD_ROW, 2: HOLD_PHASE_ROW}.get(h[1])
         cases = HOLDS if h[4] == 4 * len(HOLDS) else None
@@ -71,7 +77,14 @@ def decode(raw):
             if step * 6 != shift:
                 raise ValueError(f"Unexpected DPH1 shift at visit {i}")
             row.update(shift=shift, words=list(map(hex, words)))
-            if layout is HOLD_PHASE_ROW:
+            if early:
+                if prefix == 1:
+                    sw_pc = h[13]
+                else:
+                    slot = prefix - (62 if prefix == 64 else 80) - 1
+                    sw_pc = h[15] + 4 * (2 + 10 * (slot // 2) + 4 * (slot % 2) + 1)
+                row.update(sw_pc=hex(sw_pc), window_handoff_clocks=0 if prefix == 1 else 6)
+            elif layout is HOLD_PHASE_ROW:
                 row["stamps"]["pad"] = w[88:90]
         rows.append(row)
         if row["flags"]:
@@ -79,6 +92,8 @@ def decode(raw):
         start = w[36]
         row["open_age"] = edge_age(start, w[34:36])
         row["phase"] = (2 * (elapsed(start, h[7]) % 3) + elapsed(w[55], w[54]) - 1) % 6
+        if early:
+            row["opening_half"] = elapsed(w[55], w[54]) - 1
         row["bank_age"] = edge_age(start, w[65:67]) if w[67] else None
         row["spans"] = dict(zip(SPANS, (elapsed(open_tap, start), elapsed(close_tap, open_tap),
                                        elapsed(w[37], start), elapsed(w[37], close_tap))))

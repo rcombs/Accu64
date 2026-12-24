@@ -13,6 +13,11 @@ enum {
     DPH_CUTS = DPH_LAST - DPH_FIRST + 1,
     DPH_CELLS = DPH_CUTS * DPH_SHIFT_STEPS * 2,
     DPH_VISITS = 2 * 2 * DPH_CELLS,
+    DPE_SCOPE = 4, DPE_MAGIC = 0x44504531, /* DPE1 */
+    DPE_FIRST_EDGE = DPE_COLLISION_BASE + 1, DPE_LAST_EDGE = 85,
+    DPE_CUTS = 2 + DPE_LAST_EDGE - DPE_FIRST_EDGE + 1,
+    DPE_AGES = 2, DPE_LATE_AGE = DPH_AGE + 96,
+    DPE_CELLS = DPE_AGES * DPE_CUTS, DPE_VISITS = 2 * 2 * DPE_CELLS,
 };
 
 struct dpx_row {
@@ -44,6 +49,7 @@ _Static_assert(DPX_FIRST >= DPX_EARLY_START && DPX_FIRST + DPX_PREFIXES <= DPX_E
                "Each cut selects one tap in the warmed eight-allocation window");
 _Static_assert(DPH_FIRST >= DPH_LATE_START + 2 && DPH_LAST < DPH_LATE_START + DPH_WINDOW,
                "Leave the pad close intact and branch before the next allocation");
+_Static_assert(DPE_VISITS <= DPH_VISITS, "Admission rows reuse the terminal-cut packet");
 
 static DSV_CODE void dpx_collect(struct dpx_report *p, uint32_t *code)
 {
@@ -81,11 +87,87 @@ static DSV_CODE void dpx_collect(struct dpx_report *p, uint32_t *code)
 
 #include "dcache_dirty_train_hold.inc"
 
+/* Measure the first allocation, a quiet prefix and the first full line
+ * crossing in the original sham. Keep the later launch whole-RCP-period
+ * shifted and pair every cut against the same compare aperture. */
+static DSV_CODE void dpe_collect(struct dpx_report *p, uint32_t *code)
+{
+    for (unsigned order = 0; order < 2; ++order)
+        for (unsigned mode = 0; mode < 2; ++mode) {
+            const unsigned passing = mode ^ order;
+            const uint32_t vertical = passing ? DSV_PASS : DSV_EMPTY;
+            if (!dsv_vertical_window(vertical) ||
+                (!order && !dvt_survey(p->survey[passing], DWS_ANCHOR_LINE, 6))) {
+                p->flags |= BAD_VIDEO;
+                return;
+            }
+            for (unsigned visit = 0; visit < DPE_CELLS; ++visit) {
+                const unsigned cell = order ? DPE_CELLS - 1 - visit : visit;
+                const unsigned cut = cell % DPE_CUTS;
+                const unsigned prefix = cut == 0 ? 1 : cut == 1 ? DPE_QUIET : DPE_FIRST_EDGE + cut - 2;
+                struct dph_row *const row = &p->rows.hold[p->complete++];
+                *row = (struct dph_row){
+                    .sample.train = {.order = order, .run.store = {.visible = passing, .dense = 1}},
+                    .sample.tap = {.prefix = prefix, .age = cell < DPE_CUTS ? DPH_AGE : DPE_LATE_AGE},
+                };
+                dpt_measure(&row->sample.train, code, p->origin, vertical, p->clock_origin,
+                            &row->sample.tap, &row->cut);
+                p->flags |= row->sample.train.run.store.flags;
+                if (p->flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
+                    return;
+            }
+        }
+}
+
+static DSV_CODE void dpe_score(struct dpx_report *p)
+{
+    for (unsigned order = 0; order < 2; ++order)
+        for (unsigned cell = 0; cell < DPE_CELLS; ++cell) {
+            const unsigned index = 2 * order * DPE_CELLS + cell;
+            const struct dph_row *const a = &p->rows.hold[index + order * DPE_CELLS];
+            const struct dph_row *const b = &p->rows.hold[index + (1 - order) * DPE_CELLS];
+            const struct dws_sample *const empty = &a->sample.train.run.store.sample;
+            const struct dws_sample *const pass = &b->sample.train.run.store.sample;
+            if (empty->open - empty->edge_hi > pass->open - pass->edge_lo ||
+                pass->open - pass->edge_hi > empty->open - empty->edge_lo) {
+                p->flags |= DWS_PHASE_ERROR;
+                continue;
+            }
+            /* Both visits finish the last line after the Count cut. The
+               extra instructions differ only between odd and even cuts. */
+            const struct dph_row *const arms[] = {a, b};
+            int32_t prefix[2], allocation[2];
+            for (unsigned arm = 0; arm < 2; ++arm) {
+                const struct dpx_observation *const tap = &arms[arm]->sample.tap;
+                const struct dws_sample *const c = &arms[arm]->sample.train.run.store.sample;
+                prefix[arm] = tap->open - c->open;
+                allocation[arm] = tap->close - tap->open;
+                accu_timing_in_range(c->close - tap->close, 3, 8);
+                if (tap->prefix == 1) {
+                    accu_timing_in_range(prefix[arm], 0, 0);
+                    accu_timing_in_range(allocation[arm], arm ? 22 : 18, arm ? 24 : 20);
+                } else if (tap->prefix == DPE_QUIET) {
+                    accu_timing_in_range(prefix[arm], arm ? 2208 : 2205, arm ? 2214 : 2211);
+                    accu_timing_in_range(allocation[arm], 30, 35);
+                }
+            }
+            if (a->sample.tap.prefix == 1)
+                accu_timing_in_range(allocation[1] - allocation[0], 3, 5);
+            else if (a->sample.tap.prefix == DPE_QUIET)
+                accu_timing_in_range(prefix[1] - prefix[0], 1, 6);
+            /* The RI BANK aperture moves the long return between the
+               collision coordinates. Retain those cuts without requiring
+               a particular allocation to absorb the wait. */
+        }
+}
+
 /* One selected Count aperture per complete train. The placement and
  * post/sham midpoint are fixed. Compare matching VI ages on the host;
  * the ROM grades the timed path's preconditions and functional result. */
-static DSV_CODE void dpx_test(struct accu_result *result, bool terminal)
+static DSV_CODE void dpx_test(struct accu_result *result, unsigned profile)
 {
+    const bool early = profile == DPE_SCOPE;
+    const bool terminal = profile != DPX_SCOPE;
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -100,10 +182,10 @@ static DSV_CODE void dpx_test(struct accu_result *result, bool terminal)
     uint32_t *const screen = &regions[0].words[SCREEN_OFFSET / 4];
     const uint32_t start = TICKS_READ();
     memset(p, 0, offsetof(struct dpx_report, rows));
-    p->magic = terminal ? DPH_MAGIC : DPX_MAGIC;
+    p->magic = early ? DPE_MAGIC : terminal ? DPH_MAGIC : DPX_MAGIC;
     p->version = terminal ? 2 : 1;
     p->stride = terminal ? sizeof(struct dph_row) : sizeof(struct dpx_row);
-    p->expected = terminal ? DPH_VISITS : DPX_VISITS;
+    p->expected = early ? DPE_VISITS : terminal ? DPH_VISITS : DPX_VISITS;
     p->target = DPT_TARGET;
     p->victim = DPT_VICTIM;
     p->sink = DSV_SINK_PHYS;
@@ -117,7 +199,9 @@ static DSV_CODE void dpx_test(struct accu_result *result, bool terminal)
     if (drain_empty_ai() && accu_probe_quiet_ntsc_video() && accu_rdp_entry_phase(&origin) &&
         configure_vi_at(p->initial_vi, p->origin)) {
         p->clock_origin = origin;
-        if (terminal)
+        if (early)
+            dpe_collect(p, code);
+        else if (terminal)
             dph_collect(p, code);
         else
             dpx_collect(p, code);
@@ -128,8 +212,12 @@ static DSV_CODE void dpx_test(struct accu_result *result, bool terminal)
         p->flags |= BAD_EDGE;
     if (dws_scanout_hash(screen) != scan_hash)
         p->flags |= BAD_DATA;
-    if (terminal && !p->flags)
-        dph_score(p);
+    if (!p->flags) {
+        if (early)
+            dpe_score(p);
+        else if (terminal)
+            dph_score(p);
+    }
     p->elapsed = TICKS_READ() - start;
     accu_probe_capture(DPT_ID, p, offsetof(struct dpx_report, rows) + p->complete * p->stride);
     accu_exact(result, p->flags, 0);
