@@ -2918,6 +2918,38 @@ python3 -B tools/check_pi_third_origin_prefix.py --check --json mailbox.bin
 
 [Console qualification](qualification/memory.md#pdp1-held-third-transfer-prefixes)
 
+##### PDI1 first-transfer origin and VI phase sweep
+
+**#2451 parameter 3** issues one held-Cause transfer using the full
+PDV1 field preparation and repaired line-208 VI compare reference.
+The alternate origins, H_START setting, source phase, destination,
+Domain 1 settings, and warmed WR_LEN and Cause PCs are shared with
+PDV1. The first length and the relative opening are immediate
+operands in the original worker instructions. The loop exits after
+the first transfer's Cause, ACK, and terminal cursor observations.
+
+The passing window sweeps 22, 23, 24, and 32 complete 128-byte buffers
+at −24, −12, 0, +12, and +24 CP0 Count from the nominal opening.
+Empty-window controls run at −24, 0, and +24. Both windows also cover
+buffers 1–12, 16, and 21 at nominal, and buffers 23 and 32 at
++36 through +84 Count in 12-Count steps. All cells run in both visit
+orders. The guest checks the transferred data and the untouched tail,
+as well as the cache, framebuffer, and restored PI/VI state.
+
+The packet retains the actual WR_LEN and held Cause brackets, beam
+reads, and a spaced falling/rising RI BANK observation before the
+worker takes its VI anchor. The decoder distinguishes VI-matched
+contrasts from matches that also share an RI-relative opening.
+The guest grades the actual openings and first-transfer durations,
+including the 22-buffer plateau and the 23-buffer slope between
+the outer ±24 Count openings. Other signed contrasts remain
+observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdi1.z64 2451 3
+python3 -B tools/check_pi_initial_origin_edge.py --check mailbox.bin
+```
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
