@@ -2,6 +2,7 @@
     .balign 32
     .globl prg_image, prg_offer, prg_read, prg_poll, prg_sham, pgw_poll
     .globl prg_schedule, pgw_schedule
+    .globl pgk_anchor_return, pgk_prime
 prg_image:
     /* a0 pinned clock record, a1 copied image, a2 guarded DPC origin. */
     addiu $sp,$sp,-64
@@ -143,8 +144,10 @@ prg_read:
     sw    $t5,PRD_ANCHOR+4($s0)
     sw    $t6,PRD_ANCHOR+8($s0)
     move  $s5,$t5
+pgk_anchor_return:
     addu  $s2,$s2,$s5
     addiu $s2,$s2,-32
+.Lprg_launch_gate:
 4:  mfc0  $t0,$9
     subu  $t0,$t0,$s2
     bltz  $t0,4b
@@ -247,4 +250,24 @@ pgw_schedule:
     and   $t0,$t0,$t2
     b     .Lprg_open_wait
      addu $t7,$t7,$t0
+
+pgk_prime:
+    /* The different-device control opens its own page after the last
+       anchor poll's refresh hold and before the same PGW1 schedule. */
+    lw    $t0,PGK_PRIME_PORT($s0)
+    addiu $t1,$s5,PGK_PRIME_AGE
+1:  mfc0  $t2,$9
+    subu  $t2,$t2,$t1
+    bltz  $t2,1b
+     nop
+    mfc0  $t8,$9
+    lw    $t0,0($t0)
+    xor   $t0,$t0,$zero
+    mfc0  $t9,$9
+    sw    $t8,PGK_PRIME($s0)
+    sw    $t9,PGK_PRIME+4($s0)
+    sw    $t0,PGK_PRIME+8($s0)
+    addu  $s2,$s2,$s5
+    b     .Lprg_launch_gate
+     addiu $s2,$s2,-32
     .org prg_image + PRG_CODE_BYTES

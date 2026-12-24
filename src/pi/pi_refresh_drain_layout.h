@@ -27,5 +27,8 @@
 #define PRG_CAUSE        (PRG_CLOSE1 + 4)
 #define PRG_CLOCK_BYTES  (PRG_CAUSE + 4)
 #define PRG_CODE_BYTES   0x800
+#define PGK_PRIME_PORT   PRG_CLOCK_BYTES
+#define PGK_PRIME        (PGK_PRIME_PORT + 4)
+#define PGK_PRIME_AGE    160
 
 #endif

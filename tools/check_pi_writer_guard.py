@@ -39,6 +39,34 @@ def schedule(profile):
         yield from ((visit, *cell) for cell in (reversed(cells) if reverse else cells))
 
 
+def decode_timing(r, p):
+    compensation = (128 - r["tail"]) // 2 * (2 + p["pwd"] + p["rls"]) * 3 // 4
+    r["compensation"] = compensation
+    if r["done"]:
+        issue_width = signed(r["issue_hi"], r["issue_lo"])
+        launch = signed(r["issue_lo"], r["anchor_hi"])
+        opening = 2 * signed(r["tap_lo"], r["anchor_hi"]) + signed(r["open1"], r["open0"]) - 1
+        closing = 2 * signed(r["tap_hi"], r["anchor_hi"]) + signed(r["close1"], r["tap_hi"]) - 1
+        edge_low, edge_high = r["edge_lo"], r["edge_hi"]
+        r.update(launch_anchor=launch, launch_width=issue_width,
+                 normalized_launch_anchor=launch - compensation,
+                 dpc_phase=((r["issue_lo"] - p["origin"]) & 0xffffffff) % 3,
+                 opening_phase=2 * (((r["tap_lo"] - p["origin"]) & 0xffffffff) % 3)
+                 + signed(r["open1"], r["open0"]) - 1,
+                 normalized_launch_bank=[-edge_high - compensation, issue_width - edge_low - compensation],
+                 opening_cpu=opening, return_cpu=closing, duration_cpu=closing - opening,
+                 opening_bank_cpu=[opening - 2 * (launch + edge_high) - 1,
+                                   opening - 2 * (launch + edge_low)],
+                 return_bank_cpu=[closing - 2 * (launch + edge_high) - 1,
+                                  closing - 2 * (launch + edge_low)],
+                 extended_edge=project(r, ("prior", "extra0", "extra1", "anchor", "follow")))
+        if r["irq_mi"] & 0x10:
+            r.update(cause_at_open=bool(r["cause_at_tap"] & 0x400),
+                     cause_anchor=[signed(r[key], r["anchor_hi"]) for key in ("irq_lo", "irq_hi")],
+                     cause_bank=[signed(r["irq_lo"], r["issue_lo"]) - edge_high,
+                                 signed(r["irq_hi"], r["issue_lo"]) - edge_low])
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -63,31 +91,7 @@ def decode(data):
         if tuple(r[k] for k in ("visit", "bank", "skew", "tail", "arm", "tap_age")) != plan[i]:
             raise ValueError(f"incorrect PGW1 schedule at row {i}")
         r["sequence"] = i
-        compensation = (128 - r["tail"]) // 2 * (2 + p["pwd"] + p["rls"]) * 3 // 4
-        r["compensation"] = compensation
-        if r["done"]:
-            issue_width = signed(r["issue_hi"], r["issue_lo"])
-            launch = signed(r["issue_lo"], r["anchor_hi"])
-            opening = 2 * signed(r["tap_lo"], r["anchor_hi"]) + signed(r["open1"], r["open0"]) - 1
-            closing = 2 * signed(r["tap_hi"], r["anchor_hi"]) + signed(r["close1"], r["tap_hi"]) - 1
-            edge_low, edge_high = r["edge_lo"], r["edge_hi"]
-            r.update(launch_anchor=launch, launch_width=issue_width,
-                     normalized_launch_anchor=launch - compensation,
-                     dpc_phase=((r["issue_lo"] - p["origin"]) & 0xffffffff) % 3,
-                     opening_phase=2 * (((r["tap_lo"] - p["origin"]) & 0xffffffff) % 3)
-                     + signed(r["open1"], r["open0"]) - 1,
-                     normalized_launch_bank=[-edge_high - compensation, issue_width - edge_low - compensation],
-                     opening_cpu=opening, return_cpu=closing, duration_cpu=closing - opening,
-                     opening_bank_cpu=[opening - 2 * (launch + edge_high) - 1,
-                                       opening - 2 * (launch + edge_low)],
-                     return_bank_cpu=[closing - 2 * (launch + edge_high) - 1,
-                                      closing - 2 * (launch + edge_low)],
-                     extended_edge=project(r, ("prior", "extra0", "extra1", "anchor", "follow")))
-            if r["irq_mi"] & 0x10:
-                r.update(cause_at_open=bool(r["cause_at_tap"] & 0x400),
-                         cause_anchor=[signed(r[key], r["anchor_hi"]) for key in ("irq_lo", "irq_hi")],
-                         cause_bank=[signed(r["irq_lo"], r["issue_lo"]) - edge_high,
-                                     signed(r["irq_hi"], r["issue_lo"]) - edge_low])
+        decode_timing(r, p)
         rows.append(r)
     return p | {"magic": "PGW1", "mailbox": mailbox, "rows": rows}
 

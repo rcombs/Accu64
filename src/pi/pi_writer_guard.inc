@@ -101,7 +101,8 @@ static void pgw_visit(const struct pgw_packet *p, struct pgw_row *row)
     /* Change only the fixed LW slot. The XOR and Count stamps remain
        in place, and the following Cause poll has no external reads. */
     accu_install_code((void *)PRG_PC(prg_read), load ? prg_read : prg_sham, sizeof *prg_read);
-    if (!prg_sample(&p->header, p->origin, &row->guard, PGW_GUARD_OFFSET, PGW_SPAN, load, true))
+    if (!prg_sample(&p->header, p->origin, &row->guard, PGW_GUARD_OFFSET, PGW_SPAN, load, true,
+                    p->guard_address))
         return;
     struct prd_row *const r = &row->guard.sample;
     if (!load && ((row->guard.stamps.cause & IP2) || r->clock.irq.hi - r->clock.irq.lo > 8))

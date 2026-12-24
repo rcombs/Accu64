@@ -384,6 +384,7 @@ static struct prd_header prd_configure(unsigned total, unsigned profile)
 #include "pi_terminal_bank_prime.inc"
 #include "pi_refresh_guard.inc"
 #include "pi_writer_guard.inc"
+#include "pi_guard_knee.inc"
 
 static void prd_test(struct accu_result *result)
 {
@@ -392,6 +393,10 @@ static void prd_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == PGK_FORWARD || profile == PGK_REVERSE) {
+        pgk_run(result, profile);
+        return;
+    }
     if (profile >= PGW_FORWARD) {
         pgw_run(result, profile);
         return;
@@ -465,6 +470,7 @@ static const struct accu_parameter_range prd_ranges[] = {
     {PTM_PHASE_LOW, PTM_PHASE_HIGH, 1, "Six PI launch phases with crossed and single-page sources"},
     {PTM_BUFFER_LOW, PTM_BUFFER_HIGH, 1, "256-byte Cause samples across cartridge page placements"},
     {PRG_FORWARD, PGW_COMPACT, 1, "Dependent guard loads (d/e), compensated PI tails (f-13)"},
+    {PGK_FORWARD, PGK_REVERSE, 1, "Compensated PI short-write knee and different-device guard"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};

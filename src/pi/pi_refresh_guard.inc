@@ -64,7 +64,7 @@ static bool prg_project(struct prg_row *row)
 }
 
 static bool prg_sample(const struct prd_header *p, uint32_t origin, struct prg_row *row,
-                       unsigned offset, unsigned span, bool load, bool phase_locked)
+                       unsigned offset, unsigned span, bool load, bool phase_locked, uint32_t tap_address)
 {
     struct prd_row *const r = &row->sample;
     if (!prd_prepare_span(p, r, offset, span))
@@ -79,7 +79,7 @@ static bool prg_sample(const struct prd_header *p, uint32_t origin, struct prg_r
     const uint32_t *const offer = r->bytes ? prg_offer : prg_sham;
     accu_install_code((void *)(uintptr_t)p->offer_pc, offer, sizeof *offer);
     PRG_CLOCK = (struct prg_clock){.sample = {.lead = r->lead, .length = r->bytes - 1,
-        .bank = r->bank * PRD_BANK_BIT, .tap_address = load ? (r->dram + offset) | 0xa0000000u : SENTINEL_WORD,
+        .bank = r->bank * PRD_BANK_BIT, .tap_address = load ? tap_address | 0xa0000000u : SENTINEL_WORD,
         .tap_age = r->tap_age}};
     ((void (*)(struct prg_clock *, void *, uint32_t))CODE)(&PRG_CLOCK, CODE, origin);
     r->clock = PRG_CLOCK.sample;
@@ -131,7 +131,8 @@ static void prg_finish(const struct prd_header *p, struct prd_row *r, unsigned s
 
 static void prg_visit(const struct prg_packet *p, struct prg_row *row, unsigned offset)
 {
-    if (!prg_sample(&p->header, p->origin, row, offset, BUFFER_BYTES, true, false))
+    if (!prg_sample(&p->header, p->origin, row, offset, BUFFER_BYTES, true, false,
+                    p->header.destination + offset))
         return;
     /* The short PRA1 transfer already completes before the guard opens. */
     if (row->sample.bytes == BOUNDARY && !(row->stamps.cause & IP2))
