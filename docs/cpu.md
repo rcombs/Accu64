@@ -2335,6 +2335,52 @@ Default #796 also runs the 1- and 8-row early-gate comparison in
 all six phases. Its raw report stays CPK1. **#796/3** exports the
 same compact CPD1 cohort on its own.
 
+### Independent input and output victims
+
+**#796/4 and #796/5** run the CPS1 crossover in reciprocal order.
+They keep the CPD1 input and output addresses, tight and spaced
+instruction PCs, and all six DPC-relative phases at the early
+192-Count refresh gate. The four preparations install clean donor
+lines at both indices, then dirty the input donors, the output
+donors, both, or neither. The 1-, 2- and 4-row cuts follow the
+original loop through SYNC. Each quartet pairs its actual opening
+brackets. The signed interaction is both minus input minus output
+plus neither, in CPU clocks.
+
+The one-row pre-store visit uses the same binary prefix and puts
+the first closing Count read at the original first SW's PC. It
+verifies all four MFC1 words, the input donor's backing publication,
+the retained output tag and unchanged output memory. A separate
+output-donor flush verifies the prepared dirty word after the cut.
+This interval includes the loads and conversions and the first
+three integer packing instructions. It can resolve the first
+load-side contrast independently of the store tail. Longer cuts
+use the unmodified backedge and continue through the output
+stores.
+
+Across the six phases and both schedules, the pre-store interval
+has zero dirty-victim contrast. The complete 1-, 2- and 4-row
+cuts add 3, 6 and 12 clocks for input victims and 0, 9 and 27
+for output victims. The contrasts add exactly. The complete
+one-row interval already includes the input cost after the first
+store aperture. Each added row contributes three input clocks
+and nine output clocks. The latter requires a following row in
+this loop. These checkpoints leave the exact stalled instruction
+within the row boundary unresolved.
+
+The VR4300 manual describes dirty load and store misses as
+replacements with write buffering. The store miss also merges the
+new data into the fetched line. The N64 RDRAM service interval
+and the overlap of those requests with later rows are measured
+here. [VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2 and Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+**#796/6** exports the compact CPS1 comparison. Default runs
+it at one gated phase for both schedules with the one-row
+pre-store cut and the one- and four-row complete-loop cuts.
+Its raw report remains the original CPK1 packet.
+[CPS1 console qualification](qualification/cpu.md#cps1-independent-cop1-victims)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 cpd1.z64 796 1
 python3 -B tools/check_cop1_pack_scope.py mailbox.bin --check > decoded.json
