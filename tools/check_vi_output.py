@@ -27,11 +27,13 @@ def decode(data):
     if len(data)<64:raise ValueError('Truncated VI output header')
     h=struct.unpack_from('>16I',data)
     kind=bytes(data[:4])
-    traces={b'VOB1':0,b'VOP1':18,b'VOC1':8,b'VOR1':0}
+    traces={b'VOB1':0,b'VOP1':18,b'VOC1':8,b'VOD1':72,b'VOR1':0}
     if kind not in (b'VOS1',b'VRB1',b'VHW2',*traces) or h[1]!=1 or not 2700<=h[2]<=2707 or h[6] not in (16,32):
         raise ValueError('Unsupported VI output packet')
     if kind in traces:
-        if h[4] not in (160,320) or h[5] not in (1,63,237) or h[10] or h[12]!=5120 or h[13]!=300:
+        widths=(160,320,640) if kind in (b'VOC1',b'VOD1') else (160,320)
+        heights=(99,) if kind==b'VOD1' else (1,63,237)
+        if h[4] not in widths or h[5] not in heights or h[10] or h[12]!=5120 or h[13]!=300:
             raise ValueError('Unsupported scanout layout')
         banks_offset=376
     elif kind==b'VHW2':
@@ -75,6 +77,21 @@ def decode(data):
                 if d['rows']!=40 or d['operation']>15:raise ValueError('Invalid raster schedule')
                 d['visits']=[list(struct.iter_unpack('>5I',data[i:i+800]))
                              for i in range(2428,2428+800*d['fields_seen'],800)]
+                return d
+            if kind==b'VOD1':
+                gate,target,wide,step=d['witness'][:4]
+                if target not in (24,88) or step not in (1,0xffffffff):
+                    raise ValueError('Invalid deadline schedule')
+                d.update(delay=gate,target_address=target,extended_window=wide,
+                         end_step=1 if step==1 else -1,visits=[])
+                for i in range(d['fields_seen']):
+                    offset=2428+i*800
+                    lo,hi=struct.unpack_from('>2I',data,offset)
+                    stamps=[dict(zip(('offer','fence','current','horizontal'),row))
+                            for row in struct.iter_unpack('>4I',data[offset+8:offset+280])]
+                    stop,ctrl=struct.unpack_from('>2I',data,offset+280)
+                    line=struct.unpack_from('>128I',data,offset+288)
+                    d['visits'].append(dict(lo=lo,hi=hi,stamps=stamps,stop=stop,control=ctrl,line=line))
                 return d
             if kind==b'VOP1':
                 names='delay count loaded lo158 hi158 lo hi open0 open1 open2 finish end beam reads bad ri_before ri_after control'

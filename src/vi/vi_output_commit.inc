@@ -33,11 +33,11 @@ static void vc_run(unsigned arg)
     const unsigned start=arg>=0xa50 ? 140 : 127;
     /* At dx=64 two pixels span 32 dots, far wider than the CURRENT
      * bracket. Only the upper bank is common to both formats here. */
-    const unsigned bank=arg>=0xa70 ? 64 : 0;
+    const unsigned bank=arg>=0xa70 && arg<0xab0 ? 64 : 0;
     const unsigned target=bank+VB_TARGET;
-    const unsigned dx=arg>=0xa90 ? 256 : arg>=0xa80 ? 32 :
+    const unsigned dx=arg>=0xaa0 ? 1024 : arg>=0xa90 ? 256 : arg>=0xa80 ? 32 :
                       bank ? 64 : arg>=0xa60 ? 512 : 256;
-    VO->width=dx==512 ? 320 : 160; VO->height=63; VO->words=VB_WORDS;
+    VO->width=dx==1024 ? 640 : dx==512 ? 320 : 160; VO->height=63; VO->words=VB_WORDS;
     VO->control|=(mode&1 ? 0x800 : 0)|(mode&2 ? 0x80 : 0);
     VO->witness[0]=mask; VO->witness[1]=delay; VO->witness[2]=bank;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(vi_output_frame),4*VB_WORDS);

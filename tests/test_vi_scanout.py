@@ -61,6 +61,82 @@ class ScanoutPackets(unittest.TestCase):
         struct.pack_into(">I", raw, 2424, 312)
         self.assertEqual(decode(raw)["banks"]["restored"][-1], 312)
 
+    def test_unit_scale_and_deadline_packets(self):
+        raw = self.packet(b"VOC1", 544)
+        struct.pack_into(">2I", raw, 16, 640, 63)
+        self.assertEqual(decode(raw)["width"], 640)
+
+        raw = self.packet(b"VOD1", 800)
+        struct.pack_into(">2I", raw, 16, 640, 99)
+        struct.pack_into(">4I", raw, 344, 2398, 24, 140 << 16 | 748, 0xFFFFFFFF)
+        struct.pack_into(">4I", raw, 2428 + 8 + 16 * 16, 100, 114, 234, 140 << 16 | 748)
+        struct.pack_into(">3I", raw, 2428 + 280, 256, 0x3383, 456)
+        struct.pack_into(">I", raw, -4, 78)
+        d = decode(raw)
+        self.assertEqual(d["end_step"], -1)
+        v = d["visits"][0]
+        self.assertEqual(v["stamps"][-1]["offer"], 100)
+        self.assertEqual((v["stop"], v["control"], v["line"][0]), (256, 0x3383, 456))
+        self.assertEqual(d["visits"][-1]["line"][-1], 78)
+        with self.assertRaises(ValueError):
+            decode(raw[:-4])
+        struct.pack_into(">I", raw, 356, 3)
+        with self.assertRaises(ValueError):
+            decode(raw)
+
+    @unittest.skipIf(np is None, "Requires Pillow and NumPy")
+    def test_deadline_same_field(self):
+        from tools.measure_vi_scanout import picture
+        from tools.measure_vi_window import K, P
+
+        # One field tagged 257. The offer counters wrap before the commit.
+        packet = dict(format="VOD1", parameter=0xAE1, bpp=32, delay=2398,
+                      extended_window=140 << 16 | 748,
+                      end_step=1, programmed=[0] * 9 + [140 << 16 | 626, 0, 0, 1024])
+        ticks = round(299 * 263 * 3094 * 46875000 / 48681818)
+        packet["visits"] = [{"hi": 0} for _ in range(300)]
+        packet["visits"][-1]["hi"] = ticks
+        packet["visits"][257].update(lo=0xFFFFFFFF - 32430, hi=0xFFFFFFFF - 32400)
+        packet["visits"][257]["stamps"] = [
+            {"offer": (i * 17875 - 30000) & 0xFFFFFFFF} for i in range(17)
+        ]
+        im = np.zeros((240, 720))
+        for i, end in enumerate(range(626, 642)):
+            im[2 + 6 * i, 40:round(K + P * end)] = 150
+            im[3 + 6 * i, 40:round(K + P * (748 if end >= 632 else end))] = 150
+        for i, digit in enumerate([1, 24, 1, 31 ^ 24]):
+            im[94 + i, 40:round(K + P * (430 + 8 * digit))] = 50
+        im[98:100, 40:707] = 50
+        im[99, 581:604] = 200
+        result = picture(im, packet)
+        self.assertEqual(result["field"], 257)
+        self.assertEqual(result["end_bracket"], [631, 632])
+        self.assertEqual(result["corrected_end"], [631, 632])
+        self.assertEqual(result["column"], 581)
+        lo, hi = result["offer_lead_dots"]
+        self.assertAlmostEqual(hi - lo, 30 * 4641 / 17875, places=2)
+        self.assertAlmostEqual(hi, result["dot"] - 2401 * 4641 / 17875, places=2)
+        self.assertLess(abs(result["reference_offset_dots"]), 0.6)
+        damaged = im.copy()
+        damaged[3] = 0
+        self.assertEqual(picture(damaged, packet)["status"], "unexpected reference")
+        damaged[3, 40:707] = 150
+        self.assertEqual(picture(damaged, packet)["status"], "nonmonotonic")
+        damaged = im.copy()
+        damaged[99] = 0
+        self.assertEqual(picture(damaged, packet)["status"], "unexpected commit window")
+        packet["parameter"] = 0xAF1
+        self.assertEqual(picture(im, packet)["status"], "unidentified field")
+        packet["parameter"] = 0xAE1
+        packet["visits"][257]["stamps"][-1]["offer"] += 3
+        adjusted = picture(im, packet)
+        self.assertAlmostEqual(adjusted["lead_dots"][0], result["lead_dots"][0] - 0.779, places=2)
+        packet["bpp"] = 16
+        self.assertEqual(picture(im, packet)["status"], "unidentified field")
+        packet["bpp"] = 32
+        im[97] = 0
+        self.assertEqual(picture(im, packet)["status"], "unidentified field")
+
     def test_commit_address(self):
         raw = self.packet(b"VOC1", 544)
         self.assertEqual(decode(raw)["target_address"], 24)

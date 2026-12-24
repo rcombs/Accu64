@@ -13,10 +13,10 @@ import numpy as np
 
 if __package__:
     from .check_vi_output import decode
-    from .measure_vi_window import K, P, read
+    from .measure_vi_window import K, P, cross, read
 else:
     from check_vi_output import decode
-    from measure_vi_window import K, P, read
+    from measure_vi_window import K, P, cross, read
 
 
 def bank_pattern(x, arg, phase):
@@ -119,6 +119,18 @@ def timings(packet):
             for d in (delta(last["lo"], first["hi"]), delta(last["hi"], first["lo"]))
         ],
     }
+    if packet["format"] == "VOD1":
+        # Delays and drift are observational. Each edge uses its own
+        # measured gate offset, never a mean as an acceptance criterion.
+        stamps = [(i, v, s) for v in visits for i, s in enumerate(v["stamps"])]
+        offsets = [
+            delta(s["offer"], v["hi"]) - packet["delay"] - i * 17875
+            for i, v, s in stamps
+        ]
+        fences = [delta(s["fence"], s["offer"]) for _, _, s in stamps]
+        result["gate_lateness"] = [min(offsets), max(offsets)]
+        result["store_to_fence"] = [min(fences), max(fences)]
+        return result
     keys = (
         ("open0", "finish")
         if packet["format"] == "VOP1"
@@ -210,6 +222,115 @@ def commit_edges(before, after, changed, packet):
             "dots_after_requested_delay": round(dot - elapsed, 2),
         })
     return edges
+
+
+def deadline_tag(im, packet):
+    """Read the ends of four lines as little-endian base-32 digits."""
+    digits = []
+    for row in im[94:98]:
+        active = np.flatnonzero(row > 25)
+        if not len(active):
+            return None
+        end = (active[-1] + 0.5 - K) / P
+        digit = round((end - 430) / 8)
+        if not 0 <= digit < 32 or abs(end - (430 + 8 * digit)) > 2:
+            return None
+        digits.append(digit)
+    a, b, setting, parity = digits
+    field = a + 32 * (b & 15)
+    if (
+        a ^ b ^ setting ^ parity != 31
+        or setting != packet["parameter"] & 31
+        or b >> 4 != (packet["bpp"] == 32)
+        or field >= len(packet["visits"])
+    ):
+        return None
+    return field
+
+
+def deadline(im, packet):
+    """Locate the H_VIDEO cutoff and pixel transition in the same field."""
+    field = deadline_tag(im, packet)
+    if field is None:
+        return {"status": "unidentified field"}
+    h = packet["programmed"][9]
+    ends = (h & 1023) + np.arange(16) * packet["end_step"]
+    # A row before each offer shows the original end. Sample well
+    # beyond every short end but inside the common long window.
+    previous = im[2:98:6]
+    attempts = im[3:99:6]
+    wide = packet["extended_window"] & 1023
+    wins = attempts[:, 615:682].mean(axis=1) > 25
+    result = {"field": field, "extended_ends": ends[wins].tolist()}
+
+    def matches_end(line, end):
+        active = np.flatnonzero(line > 25)
+        return len(active) and abs(active[-1] + 0.5 - K - P * end) <= 2.5
+
+    # Check the actual edge on every row, including short lines. A
+    # missing row must not be mistaken for a failed extension.
+    offsets = []
+    for line, attempt, end, win in zip(previous, attempts, ends, wins):
+        if not matches_end(line, end) or not matches_end(attempt, wide if win else end):
+            return dict(result, status="unexpected reference")
+        c = round(K + P * end)
+        mid = (line[c - 4 : c - 1].mean() + line[c + 2 : c + 5].mean()) / 2
+        offsets.append((cross(line - mid, c, -1) - K) / P - end)
+    if not np.isfinite(offsets).all():
+        return dict(result, status="no reference crossing")
+    # Sensitivity to the horizontal origin. Subtracting this offset
+    # from both reported leads cancels K using only this field.
+    result["reference_offset_dots"] = round(float(np.median(offsets)), 3)
+    if wins.all() or not wins.any():
+        return dict(result, status="outside end sweep")
+    missed = int(max(ends[~wins]))
+    won = int(min(ends[wins]))
+    if missed >= won:
+        return dict(result, status="nonmonotonic")
+    result["end_bracket"] = [missed, won]
+    before, after = im[98:100]
+    if not matches_end(before, wide) or not matches_end(after, wide):
+        return dict(result, status="unexpected commit window")
+    changed = intervals((before <= 100) & (after > 100))
+    edges = commit_edges(before, after, changed, packet)
+    if len(edges) != 1:
+        return dict(result, status="no unique interior split")
+    c = edges[0]["column"]
+    mid = (before[c - 3 : c].mean() + after[c + 2 : c + 5].mean()) / 2
+    dot = (cross(after - mid, c, 1) - K) / P
+    if not np.isfinite(dot):
+        return dict(result, status="no half-height crossing")
+
+    # Translate each end to the phase of the commit using the actual
+    # issue stamps. No time from the capture device enters this estimate.
+    visit = packet["visits"][field]
+    stamps = visit["stamps"]
+    first, last = packet["visits"][0], packet["visits"][-1]
+    dots_per_tick = (len(packet["visits"]) - 1) * 263 * 3094 / (
+        4 * delta(last["hi"], first["hi"])
+    )
+    shifted = [
+        end + delta(stamps[16]["offer"], stamps[i]["offer"]) * dots_per_tick
+        - (16 - i) * 4641.0
+        for i, end in enumerate(ends)
+    ]
+    lo = max(v for v, win in zip(shifted, wins) if not win)
+    hi = min(v for v, win in zip(shifted, wins) if win)
+    if hi < lo:
+        return dict(result, status="inconsistent timing")
+    # Also keep the much coarser comparison with the CPU issue stamp,
+    # assuming the CURRENT transition occurred in the observed bracket.
+    # This retains the store path delay shared by the two registers.
+    offer_lead = [
+        dot + 16 * 4641 - delta(stamps[16]["offer"], visit[key]) * dots_per_tick
+        for key in ("lo", "hi")
+    ]
+    return dict(
+        result, status="ok", column=c, source_x=edges[0]["source_x"],
+        dot=round(dot, 3), corrected_end=[round(lo, 3), round(hi, 3)],
+        lead_dots=[round(dot - hi, 3), round(dot - lo, 3)],
+        offer_lead_dots=[round(v, 3) for v in offer_lead],
+    )
 
 
 def marker(line, packet):
@@ -332,6 +453,8 @@ def picture(im, packet, quiet=None):
     if im.shape != (240, 720) or (quiet is not None and quiet.shape != im.shape):
         raise ValueError("Expected native 720x240 captures")
     kind, arg = packet["format"], packet["parameter"]
+    if kind == "VOD1":
+        return deadline(im, packet)
     if kind == "VOB1" and arg < 0x820:
         return banks(im, arg)
     if kind == "VOP1":
@@ -390,7 +513,7 @@ def main():
     packet = decode(args.packet.read_bytes())
     kind = packet["format"]
     if (
-        kind not in ("VOB1", "VOP1", "VOC1", "VOR1")
+        kind not in ("VOB1", "VOP1", "VOC1", "VOD1", "VOR1")
         or not packet["complete"]
         or not packet["checks"]
         or packet["failures"]
@@ -400,12 +523,22 @@ def main():
     ):
         parser.error("Expected a completed, passing bank or timing packet")
     result = {"format": kind, "parameter": hex(packet["parameter"])}
-    if kind in ("VOP1", "VOC1"):
+    if kind in ("VOP1", "VOC1", "VOD1"):
         result.update(timings(packet))
     if kind == "VOR1":
         result.update(raster(packet))
     quiet = read(args.quiet) if args.quiet else None
-    result["photos"] = {str(f): picture(read(f), packet, quiet) for f in args.photos}
+    photos = result["photos"] = {}
+    seen = {}
+    for f in dict.fromkeys(args.photos):
+        photo = picture(read(f), packet, quiet)
+        if kind == "VOD1" and photo["status"] == "ok":
+            field = photo["field"]
+            if field in seen:
+                photo = dict(status="duplicate field", field=field, first=seen[field])
+            else:
+                seen[field] = str(f)
+        photos[str(f)] = photo
     print(json.dumps(result, indent=2, allow_nan=False))
 
 
