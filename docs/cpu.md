@@ -1170,6 +1170,48 @@ Cause paths can have their own propagation delays.
 python3 -B tools/check_vi_compare_sample.py vcs1.bin --check --rows
 ```
 
+### RI BANK sampling versus the raw VI interrupt
+
+**#2855 BSC1** compares the result of one `RI_REFRESH` load, one
+`VI_CURRENT` load, or one `MFC0 Cause` at the same warmed instruction
+address. The observers run in separate visits. The common reference
+is the VI compare at line 210 (208 to 210 in VI_CURRENT). The worker
+brackets the preceding and following VI transitions and checks the actual
+opening Count and CPU half at the observation. Pre- and post-compare
+reads retain the BANK and CURRENT states outside the timed window. Only
+VI is enabled in MI, and CPU interrupt delivery stays masked.
+
+The fixture uses progressive NTSC 525/3093, equal LEAP, closed H_START,
+and enabled RI refresh. It compares PDR1's configured V_START window
+`0x002501ff` with an empty V_START window. Each window starts by holding
+V_SYNC at zero through a falling BANK observation, then resuming at
+525 and checking that the progressive field bit is zero. A full sweep
+keeps the field clock running through consecutive line-210 samples and
+reverses the window, opening and observer order on the second pass.
+
+The ROM fits one field period per continuous window from the VI edge
+brackets. Within that field clock, a last-old sample and a first-new
+sample bound each observer's opening and closing cutoffs, in CPU clocks.
+Rising and falling BANK have separate fits. When the BANK endpoints hold
+the same value the ROM checks that value and keeps the visit in the trace.
+The timing grade uses the transitions actually observed. The cutoffs
+refer to what the CPU reads. The delay from the VI comparator through MI
+to Cause and the absolute time of an RDRAM refresh grant remain unresolved.
+[VR4300 User's Manual §§6.3.3 and 6.4.18](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Default uses both vertical windows and three openings per observer. The
+middle opening at line 210 comes after raw Cause and between the two BANK
+cutoffs. The early and late controls use later lines of that same field
+to keep the complete case under 200 ms. Parameter 1 runs the full
+reciprocal sweep. Parameter 2 starts with the opposite order. Use
+`RAW 2855` to export either capture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bsc1.z64 2855 1
+python3 -B tools/check_vi_ri_cutoff.py bsc1.bin --check --rows
+```
+
 ### VI_CURRENT and MI_INTR read cadence
 
 VRC1 keeps the VCS1 observer at `0x801ea140`. `RUN 1584 00000001`
