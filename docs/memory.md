@@ -3541,6 +3541,38 @@ python3 -B tools/check_pi_writer_guard.py --check mailbox.bin > decoded.json
 
 [Console qualification](qualification/contention.md#pgw1-compensated-pi-tail-and-guard-return)
 
+##### PGK1 compensated short-write knee
+
+**#2513 parameters 0x14 and 0x15** run the zero-skew PGW1 fixture
+with VI stopped in reciprocal order. The second buffer sends 8, 24,
+32, 40, 48, 56, 64 or 128 bytes. The full-tail gate opens at 629 Count
+from the BANK anchor's closing stamp, and the other tails retain PGW1's
+nominal serial compensation. A 128-byte-only control accompanies each
+tail at its own launch setting.
+
+Both WR_LEN and the dependent LW retain their PGW1 addresses. The
+same-page guard is at `0x1a6308`. The Expansion Pak repeats 8, 40 and
+128 bytes with a guard at `0x5a6308`, preserving its offset within the
+device. That arm primes `0x5a6300` after the preceding refresh hold and
+well before WR_LEN. The packet retains the prime, guard, data checks,
+actual openings, both BANK polarities, and independent no-load Cause
+cuts for the 128-byte comparator and two-buffer transfer.
+
+The fit uses all five BANK timing witnesses per visit to constrain a
+shared line period. The return difference cancels the common phase
+origin and uses the measured Count halves. The ROM scores the held
+5956 and 5968 taps, where the 128-byte comparator has already signaled
+Cause and its guard still waits. The two-buffer Cause remains clear at
+the matched load opening. The 5984 tap retains the later comparison and
+6080 checks settled durations. The held grades check the short-tail
+plateau, growth through the longer tails, and the signed difference
+between placements for the three repeated lengths.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pgk1.z64 2513 00000014
+python3 -B tools/check_pi_guard_knee.py mailbox.bin --check
+```
+
 ##### PTM1 isolated PI completion samples
 
 **#2513 parameters 7 and 8** use the PRD1 page-crossing 128-byte
