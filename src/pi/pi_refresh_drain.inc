@@ -418,6 +418,7 @@ static const struct accu_parameter_range prd_ranges[] = {
     {PRD_RELEASE, PRD_RELEASE_REVERSE, 1, "Paired refresh-release sweep (5/6)"},
     {PTM_FORWARD, PTM_REVERSE, 1, "Isolated MI_INTR, PI_STATUS and Cause completion cuts"},
     {PTM_PHASE_LOW, PTM_PHASE_HIGH, 1, "Six PI launch phases with crossed and single-page sources"},
+    {PTM_BUFFER_LOW, PTM_BUFFER_HIGH, 1, "256-byte Cause samples across cartridge page placements"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};

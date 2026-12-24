@@ -1,6 +1,7 @@
 enum { PTM_MI, PTM_STATUS, PTM_CAUSE, PTM_PORTS };
 enum {
     PTM_ID = 2862, PTM_FORWARD = 7, PTM_REVERSE = 8, PTM_PHASE_LOW = 9, PTM_PHASE_HIGH = 10,
+    PTM_BUFFER_LOW = 11, PTM_BUFFER_HIGH = 12,
     PTM_EARLY = 2416, PTM_FIRST = 2480, PTM_LAST = 2516, PTM_LATE = 2592,
     PTM_AGES = PTM_LAST - PTM_FIRST + 3,
     PTM_HOLD_CLEAR = 2560, PTM_HOLD_SET = 2896,
@@ -12,6 +13,10 @@ enum {
     PTM_PHASE_TRIPLETS = 2 * PTM_PHASES * PTM_PHASE_AGES * PTM_PORTS,
     PTM_PHASE_CELLS = PTM_PHASE_TRIPLETS + PTM_DOUBLE_LAST - PTM_DOUBLE_FIRST + 3,
     PTM_PHASE_COMPACT = 2 * PTM_PHASES * 2 * PTM_PORTS + 2,
+    PTM_BUFFER_MODE = 32, PTM_SOURCE_SHIFT = 3, PTM_BUFFER_SOURCES = 4, PTM_BUFFER_PHASES = 3,
+    PTM_BUFFER_RADIUS = 12, PTM_BUFFER_AGES = 2 * PTM_BUFFER_RADIUS + 3,
+    PTM_BUFFER_CELLS = PTM_BUFFER_PHASES * PTM_BUFFER_AGES * PTM_BUFFER_SOURCES,
+    PTM_BUFFER_COMPACT = PTM_BUFFER_PHASES * 2 * PTM_BUFFER_SOURCES,
 };
 static const uint16_t ptm_first_set[PTM_PORTS] = {2499, 2492, 2511};
 static const uint16_t ptm_compact[] = {PTM_EARLY, 2492, 2499, 2511, PTM_LATE};
@@ -19,6 +24,15 @@ static const uint16_t ptm_compact[] = {PTM_EARLY, 2492, 2499, 2511, PTM_LATE};
 static const uint16_t ptm_page_cuts[2][3][PTM_PORTS] = {
     {{2499, 2492, 2511}, {2500, 2492, 2512}, {2499, 2491, 2511}},
     {{2381, 2373, 2393}, {2381, 2374, 2393}, {2380, 2373, 2392}},
+};
+/* The aligned source starts at the common page boundary. The other
+   sources cross that boundary after 192, 128, and 64 bytes. */
+static const uint16_t ptm_buffer_sources[PTM_BUFFER_SOURCES] = {PAGE_BYTES, PAGE_BYTES - 192,
+                                                               PAGE_BYTES - 128, PAGE_BYTES - 64};
+static const uint16_t ptm_buffer_cuts[PTM_BUFFER_PHASES][PTM_BUFFER_SOURCES] = {
+    {4640, 4758, 4761, 4758},
+    {4640, 4759, 4762, 4759},
+    {4639, 4758, 4761, 4758},
 };
 
 struct ptm_row {
@@ -44,13 +58,18 @@ extern const uint32_t ptm_image[], ptm_end[], ptm_offer[], ptm_sample[], ptm_sta
 _Static_assert(PTM_CODE_BYTES <= ACCU_cache_pressure_code_BYTES && !(PTM_CODE_BYTES & 31) &&
                sizeof(struct ptm_row) == 180 && offsetof(struct ptm_packet, rows) == 88 &&
                sizeof(struct ptm_packet) <= ACCU_probe_packet_BYTES &&
-               PTM_PHASE_CELLS <= PRD_BANKS * PTM_CELLS &&
+               PTM_PHASE_CELLS <= PRD_BANKS * PTM_CELLS && PTM_BUFFER_CELLS <= PRD_BANKS * PTM_CELLS &&
                BUFFER_OFFSET + PTM_DOUBLE + GUARD_BYTES <= ACCU_semantic_data_BYTES,
                "PTM1 sampler and packet placement");
 
 static inline uint32_t ptm_pc(const uint32_t *label)
 {
     return (uintptr_t)CODE + sizeof(uint32_t) * (label - ptm_image);
+}
+
+static unsigned ptm_buffer_source(unsigned placement)
+{
+    return (placement >> PTM_SOURCE_SHIFT) & (PTM_BUFFER_SOURCES - 1);
 }
 
 /* Keep the PRD1 destination and prime. Patch both instructions before
@@ -65,7 +84,9 @@ static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned as
     for (unsigned i = 0; i < extent / 4; ++i)
         buffer[i] = SENTINEL_WORD;
     data_cache_hit_writeback_invalidate(buffer, extent);
-    const uint32_t cart = p->page_base + PAGE_BYTES - ((placement & PTM_SAME_PAGE) ? 0 : CROSS_AT);
+    const unsigned source = placement & PTM_BUFFER_MODE ? ptm_buffer_sources[ptm_buffer_source(placement)] :
+                            PAGE_BYTES - ((placement & PTM_SAME_PAGE) ? 0 : CROSS_AT);
+    const uint32_t cart = p->page_base + source;
     if ((pi[REG_STATUS] & 15) || (*mi & MI_PI) || (cause_read() & IP2)) {
         r->flags |= BAD_SETUP;
         return;
@@ -131,8 +152,30 @@ static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned as
 static unsigned ptm_phase_cut(const struct ptm_row *r)
 {
     const unsigned placement = r->clock.tap_address;
+    if (placement & PTM_BUFFER_MODE)
+        return ptm_buffer_cuts[placement & PTM_PHASE_MASK][ptm_buffer_source(placement)];
     return r->bytes == PTM_DOUBLE ? PTM_DOUBLE_CUT :
         ptm_page_cuts[!!(placement & PTM_SAME_PAGE)][(placement & PTM_PHASE_MASK) % 3][r->port];
+}
+
+static void ptm_buffer_cell(struct ptm_row *r, unsigned cell, bool compact)
+{
+    const unsigned ages = compact ? 2 : PTM_BUFFER_AGES;
+    const unsigned source = cell % PTM_BUFFER_SOURCES;
+    const unsigned age = cell / PTM_BUFFER_SOURCES % ages;
+    const unsigned phase = cell / PTM_BUFFER_SOURCES / ages;
+    r->bytes = PTM_DOUBLE;
+    r->port = PTM_CAUSE;
+    r->lead = PTM_PHASE_LEAD;
+    r->clock.tap_address = PTM_BUFFER_MODE | (source << PTM_SOURCE_SHIFT) | phase;
+    if (compact) {
+        r->clocks = ptm_phase_cut(r) - 1 + age;
+    } else {
+        /* Center the dense sweep on the previous 256-byte crossed cut.
+           The aligned control subtracts PPR1's page-open estimate. */
+        const int center = PTM_DOUBLE_CUT - 1 - (source ? 0 : 122);
+        r->clocks = center + (!age ? -24 : age == ages - 1 ? 24 : (int)age - 1 - PTM_BUFFER_RADIUS);
+    }
 }
 
 static void ptm_phase_cell(struct ptm_row *r, unsigned cell, bool compact)
@@ -213,18 +256,20 @@ static bool ptm_sample_set(const struct ptm_row *r)
 static void ptm_grade(struct accu_result *result, struct ptm_packet *p)
 {
     for (unsigned i = 0; i < p->header.complete;) {
-        if (p->rows[i].bytes == PTM_DOUBLE) {
+        const bool buffer = p->rows[i].clock.tap_address & PTM_BUFFER_MODE;
+        if (!buffer && p->rows[i].bytes == PTM_DOUBLE) {
             ++i;
             continue;
         }
+        const unsigned count = buffer ? PTM_BUFFER_SOURCES : PTM_PORTS;
         struct band launch = {INT32_MIN, INT32_MAX}, bank = launch;
-        for (unsigned j = 0; j < PTM_PORTS; ++j)
+        for (unsigned j = 0; j < count; ++j)
             ptm_intersect(&p->rows[i + j], &launch, &bank);
         if (launch.lo > launch.hi || bank.lo > bank.hi) {
             p->rows[i].flags |= BAD_PHASE;
             p->header.flags |= BAD_PHASE;
         }
-        i += PTM_PORTS;
+        i += count;
     }
 
     /* Grade the opening stamp one CPU clock before the observer. The
@@ -277,28 +322,37 @@ static void ptm_run(struct accu_result *result, unsigned profile)
 {
     const bool compact = !profile;
     const bool phased = profile >= PTM_PHASE_LOW;
+    const bool buffer = profile >= PTM_BUFFER_LOW;
+    const bool high_bank = profile == PTM_PHASE_HIGH || profile == PTM_BUFFER_HIGH;
     const unsigned cells = compact ? LEN(ptm_compact) * PTM_PORTS : PTM_CELLS;
     const unsigned banked = cells * PRD_BANKS;
-    const unsigned per_visit = phased ? PTM_PHASE_CELLS : banked + (compact ? PTM_PHASE_COMPACT : 0);
+    const unsigned compact_phase_end = banked + PTM_PHASE_COMPACT;
+    const unsigned per_visit = buffer ? PTM_BUFFER_CELLS : phased ? PTM_PHASE_CELLS :
+                               compact ? compact_phase_end + PTM_BUFFER_COMPACT : banked;
     const unsigned total = per_visit * (compact ? 1 : PRD_VISITS);
     struct ptm_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     const uint32_t start = TICKS_READ();
     uint32_t asset;
     const bool phase_ready = ptm_configure(&p->header, total, profile, &asset);
-    p->header.version = phased || compact ? 3 : 2;
+    p->header.version = buffer || compact ? 4 : phased ? 3 : 2;
     if (!phase_ready) {
         p->header.flags = BAD_SETUP;
     } else {
         accu_install_code(CODE, ptm_image, PTM_CODE_BYTES);
         for (unsigned i = 0; i < total; ++i) {
             const unsigned visit = i / per_visit, step = i % per_visit;
-            const bool reverse = (visit != 0) ^ (profile == PTM_REVERSE || profile == PTM_PHASE_HIGH);
+            const bool reverse = (visit != 0) ^ (profile == PTM_REVERSE || high_bank);
             const unsigned slot = reverse ? per_visit - 1 - step : step;
             struct ptm_row *const r = &p->rows[p->header.complete++];
             *r = (struct ptm_row){.visit = visit};
-            if (phased) {
-                r->bank = profile == PTM_PHASE_HIGH;
+            if (buffer) {
+                r->bank = high_bank;
+                ptm_buffer_cell(r, slot, false);
+            } else if (phased) {
+                r->bank = high_bank;
                 ptm_phase_cell(r, slot, false);
+            } else if (compact && slot >= compact_phase_end) {
+                ptm_buffer_cell(r, slot - compact_phase_end, true);
             } else if (compact && slot >= banked) {
                 ptm_phase_cell(r, slot - banked, true);
             } else {

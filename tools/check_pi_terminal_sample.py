@@ -26,22 +26,43 @@ PHASE_LEAD = 384
 FIRST_SET = (2499, 2492, 2511)
 PAGE_CUTS = (((2499, 2492, 2511), (2500, 2492, 2512), (2499, 2491, 2511)),
              ((2381, 2373, 2393), (2381, 2374, 2393), (2380, 2373, 2392)))
+BUFFER_MODE = 32
+BUFFER_SOURCES = (0x200, 0x140, 0x180, 0x1c0)
+BUFFER_CUTS = ((4640, 4758, 4761, 4758),
+               (4640, 4759, 4762, 4759),
+               (4639, 4758, 4761, 4758))
 
 
-def phase_schedule(profile):
+def phase_cells():
     offsets = (-24, *range(-6, 7), 24)
     cells = [(128, PHASE_LEAD, port, FIRST_SET[port] - 1 - 122 * same + offset, phase + 8 * same)
              for same in (0, 1) for phase in range(6) for offset in offsets for port in range(3)]
     cells += [(256, PHASE_LEAD, 2, clocks, 0) for clocks in (4600, *range(4690, 4811), 4900)]
+    return cells
+
+
+def buffer_cells(compact):
+    offsets = (0, 1) if compact else (-24, *range(-12, 13), 24)
+    for phase, cuts in enumerate(BUFFER_CUTS):
+        for offset in offsets:
+            for source, cut in enumerate(cuts):
+                center = cut - 1 if compact else 4757 - (0 if source else 122)
+                yield 256, PHASE_LEAD, 2, center + offset, BUFFER_MODE | (source << 3) | phase
+
+
+def reciprocal(cells, high_bank):
     for visit in (0, 1):
-        reverse = bool(visit) ^ (profile == 10)
-        yield from ((visit, int(profile == 10), *cell)
+        reverse = bool(visit) ^ high_bank
+        yield from ((visit, int(high_bank), *cell)
                     for cell in (reversed(cells) if reverse else cells))
 
 
 def schedule(profile, version):
     if profile in (9, 10) and version == 3:
-        yield from phase_schedule(profile)
+        yield from reciprocal(phase_cells(), profile == 10)
+        return
+    if profile in (11, 12) and version == 4:
+        yield from reciprocal(list(buffer_cells(compact=False)), profile == 12)
         return
     if not profile:
         ages = (2416, 2492, 2499, 2511, 2592) if version >= 2 else (2416, 2504, 2592)
@@ -63,6 +84,8 @@ def schedule(profile, version):
                         yield 0, 0, 128, PHASE_LEAD, port, cut - 1 + set_bit, phase + 8 * same
         for clocks in (4757, 4758):
             yield 0, 0, 256, PHASE_LEAD, 2, clocks, 0
+    if not profile and version >= 4:
+        yield from ((0, 0, *cell) for cell in buffer_cells(compact=True))
 
 
 def decode_observation(r, origin):
@@ -86,12 +109,13 @@ def decode(raw):
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
         selector = mailbox["id"], mailbox["parameter"]
-        if selector not in ((2513, 7), (2513, 8), (2513, 9), (2513, 10), (2862, 0)) or mailbox["status"]:
+        scoped = selector[0] == 2513 and 7 <= selector[1] <= 12
+        if mailbox["status"] or (selector != (2862, 0) and not scoped):
             raise ValueError("expected a PTM1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("truncated PTM1 header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if p["magic"] != b"PTM1" or p["version"] not in (1, 2, 3) or p["stride"] != ROW.size:
+    if p["magic"] != b"PTM1" or p["version"] not in (1, 2, 3, 4) or p["stride"] != ROW.size:
         raise ValueError("unexpected PTM1 layout")
     expected = list(schedule(p["profile"], p["version"]))
     if (p["expected"] != len(expected) or p["complete"] > p["expected"]
@@ -107,7 +131,11 @@ def decode(raw):
         r["sequence"] = i
         if p["version"] >= 3:
             r["requested_phase"] = r["unused"] & 7
-            r["page_crossing"] = not bool(r["unused"] & 8)
+            source = BUFFER_SOURCES[(r["unused"] >> 3) & 3] if r["unused"] & BUFFER_MODE else (
+                0x200 if r["unused"] & 8 else 0x1c0)
+            r["page_crossing"] = source != 0x200
+            if p["version"] >= 4:
+                r["source_mod_512"] = source % 512
         decode_observation(r, p["origin"])
         rows.append(r)
     p.update(magic="PTM1", mailbox=mailbox, rows=rows)
@@ -119,14 +147,16 @@ def summarize(p):
     for r in p["rows"]:
         if r["done"]:
             groups[r["bytes"], r["lead"], r["bank"], r["port"],
-                   r.get("requested_phase", 0), r.get("page_crossing", True)].append(r)
+                   r.get("requested_phase", 0), r.get("page_crossing", True), r.get("source_mod_512", 0)].append(r)
     result = []
-    for (size, lead, bank, port, phase, crossing), rows in sorted(groups.items()):
+    for (size, lead, bank, port, phase, crossing, source), rows in sorted(groups.items()):
         entry = dict(bytes=size, lead=lead, bank=bank, port=port, samples=len(rows),
                      last_clear=max((r["open_cpu"] for r in rows if not r["set"]), default=None),
                      first_set=min((r["open_cpu"] for r in rows if r["set"]), default=None))
         if p["version"] >= 3:
             entry.update(launch_phase=phase, page_crossing=crossing)
+        if p["version"] >= 4:
+            entry["source_mod_512"] = source
         result.append(entry)
     return result
 

@@ -1862,7 +1862,7 @@ ID | Test | Run | Registration
 2859 | pi.resident-store-before-register-load (CPU clocks) | [`pi_resident_store_read`](../src/pi/pi_resident_store_read.inc#L200) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L432)
 2860 | rsp.wrapping-read-status-cadence (Count) | [`dma_pair_cadence_default`](../src/contention/dma_pair_admission.inc#L561) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2067)
 2861 | pi.second-buffer-word-visibility (Count) | [`pde_default`](../src/pi/pi_delivery_origin.inc#L300) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
-2862 | pi.terminal-interrupt-sample (CPU clocks) | [`ptm_default`](../src/pi/pi_terminal_sample.inc#L326) | [`pi_staging.c`](../src/pi/pi_staging.c#L579)
+2862 | pi.terminal-interrupt-sample (CPU clocks) | [`ptm_default`](../src/pi/pi_terminal_sample.inc#L380) | [`pi_staging.c`](../src/pi/pi_staging.c#L579)
 2863 | cpu.branch.hot-annulled-load (CPU clocks) | [`hot_annul_load`](../src/cpu/hot_annul_load.c#L202) | [`hot_annul_load.c`](../src/cpu/hot_annul_load.c#L279)
 2864 | pi.terminal-destination-prime (CPU clocks) | [`ptb_test`](../src/pi/pi_terminal_bank_prime.inc#L128) | [`pi_staging.c`](../src/pi/pi_staging.c#L581)
 
