@@ -180,16 +180,23 @@ The original registers, diagnostic address and both banks are
 restored.
 
 `RUN 2841 00000001` repeats the four cases with H [140,780)
-and in reverse order, with and without a CPU probe. The sampled
-worker brackets the VI_CURRENT 158→160 transition. On probe
-visits, it uses the closing stamp as the origin for 12 uncached
-word reads at 28-Count spacing around the first post-head burst.
-The second horizontal position moves the nominal opening by
-123 Count. Each read retains its own opening and closing stamp
-and the returned word. The fixed scratch worker warms the sample
-lines before observing the edge. It issues no VI or RI polls
-between the measured loads. The stopped maps remain available
-for every arm. [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+and in reverse order, with and without a CPU probe. The worker
+uses the closing edge stamp as the origin for 12 uncached word
+reads at 28-Count gates around the first post-head burst. At H
+start 108 it brackets the VI_CURRENT 158→160 transition and uses
+a nominal opening of 3300 Count. At H start 140 the scored probe
+brackets the line-160 VI interrupt in CP0 Cause and uses a nominal
+opening of 3436 Count. The tighter bracket places the read inside
+the burst even when the test's linked layout shifts the phase of
+the earlier CURRENT polling loop. The fixture masks CPU interrupt
+delivery, exposes only MI.VI during sampling, acknowledges the
+compare and checks that it restored the original MI mask. The
+VKW1 version 3 packet records the compare bracket and retains the
+opening stamp, closing stamp and returned word for each read.
+The fixed scratch worker warms the sample lines before observing
+the edge and issues no VI or RI polls between the measured loads.
+The stopped maps remain available for every arm.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 Default uses the four H [140,780) visits with the CPU probe.
 The ROM scores each stopped group and both diagnostic passes,
@@ -211,8 +218,9 @@ python3 -B tools/check_vi_kill_we.py mailbox.bin --check --json vkw1.json
 both bits set at each RGBA32 horizontal position. Each mode has
 its own empty vertical window, and each geometry has an independent
 no-probe visit. Argument 3 starts with the reverse order. The
-worker keeps the existing VI_CURRENT 158→160 bracket and
-12-load cadence. It samples the same padded, tagged source
+worker uses the line-160 compare bracket for the H start 140
+first-burst pairs and the VI_CURRENT 158→160 bracket for the
+other visits. Both use the 12-load cadence and sample the same padded, tagged source
 allocation in every arm. The code and sample lines are warm
 before the beam observation. Between loads, the worker touches
 only Count and its warmed sample lines.

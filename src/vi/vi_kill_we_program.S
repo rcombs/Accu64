@@ -24,6 +24,9 @@ vkw_clock_image:
     lui     $t0,0xa440
     lui     $t1,0x001c
     mfc0    $t2,$9
+    ori     $t8,$zero,VKW_COMPARE_AGE
+    beq     $a3,$t8,.Lcompare
+     nop
 
     /* Arm while the preceding halfline is visible, then bracket the
      * 158 to 160 edge. Only the second stamp starts the probe schedule.
@@ -56,6 +59,7 @@ vkw_clock_image:
 
     /* The clock record was made dirty and resident before the edge.
      * The loop issues only one uncached word read at each Count gate. */
+.Lopen:
     beqz    $a3,.Lquiet
      addiu  $t0,$a1,VKW_READS
     addiu   $t8,$t0,VKW_SAMPLE_BYTES*VKW_SAMPLES
@@ -92,6 +96,31 @@ vkw_clock_image:
 .Lfailed:
     jr      $ra
      move   $v0,$zero
+
+    /* Only MI.VI is unmasked. The compare on line 160 lets this
+     * worker bracket the edge without polling RCP registers. */
+.Lcompare:
+    mfc0    $t6,$9
+    mfc0    $t4,$13
+    andi    $t4,$t4,0x400
+    bnez    $t4,.Lfailed
+     nop
+.Lcompare_poll:
+    mfc0    $t3,$9
+    mfc0    $t4,$13
+    mfc0    $t7,$9
+    andi    $t4,$t4,0x400
+    bnez    $t4,.Lcompare_hit
+     subu   $t5,$t7,$t2
+    sltu    $t5,$t5,$t1
+    bnez    $t5,.Lcompare_poll
+     move   $t6,$t3
+    b       .Lfailed
+     nop
+.Lcompare_hit:
+    sw      $t6,0($a1)
+    b       .Lopen
+     sw     $t7,4($a1)
     .space VKW_CODE_BYTES-(.-vkw_clock_image)
 
 /* Single primary read. Load the plan and warm the code before arming

@@ -16,11 +16,13 @@ def packet(version, parameter, expected, first_row):
 
 
 class WriteEnablePacketTests(unittest.TestCase):
-    def test_original_default_wire(self):
-        row = [0, 140, 3423, 1, 1] + [0] * 440
-        report = vkw.decode(packet(1, 0, 4, row))
-        self.assertEqual(len(report["rows"][0]["reads"]), 12)
-        self.assertEqual(report["rows"][0]["bits"], 32)
+    def test_default_wire(self):
+        for version, age in ((1, 3423), (3, 3436)):
+            with self.subTest(version=version):
+                row = [0, 140, age, 1, 1] + [0] * 440
+                report = vkw.decode(packet(version, 0, 4, row))
+                self.assertEqual(len(report["rows"][0]["reads"]), 12)
+                self.assertEqual(report["rows"][0]["bits"], 32)
 
     def test_reciprocal_mode_wire(self):
         row = [13, 127, 3810, 1, 1] + [0] * 440
@@ -31,12 +33,13 @@ class WriteEnablePacketTests(unittest.TestCase):
             vkw.decode(packet(2, 2, 144, row))
 
     def test_each_new_active_window_has_an_adjacent_empty_control(self):
-        forward = vkw.schedule(2)
-        reverse = vkw.schedule(3)
+        forward = vkw.schedule(2, version=3)
+        reverse = vkw.schedule(3, version=3)
         self.assertEqual(forward[0], (0, 140, 0))
         self.assertEqual(forward[:72][::-1], reverse[:72])
         self.assertEqual(forward[:72], reverse[72:])
         self.assertEqual(len(set(forward[:72])), 72)
+        self.assertIn((1, 140, 3436), forward)
         for empty, active in zip(forward[:72:2], forward[1:72:2], strict=True):
             self.assertEqual(active, (empty[0] | 1, *empty[1:]))
 

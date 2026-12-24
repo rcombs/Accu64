@@ -20,14 +20,15 @@ def elapsed(last, first):
     return (last - first) & 0xffffffff
 
 
-def schedule(parameter):
+def schedule(parameter, version=1):
+    translated = 3436 if version == 3 else 3423
     if parameter == 0:
-        return [(arm, 140, 3423) for arm in range(4)]
+        return [(arm, 140, translated) for arm in range(4)]
     if parameter == 1:
-        cells = [(arm, h, age) for ages in ((0, 0), (3300, 3423))
+        cells = [(arm, h, age) for ages in ((0, 0), (3300, translated))
                  for h, age in zip((108, 140), ages, strict=True) for arm in range(4)]
     elif parameter in (2, 3):
-        cells = [(arm, h, age) for ages in ((0, 0), (2780, 2780), (3423, 3300))
+        cells = [(arm, h, age) for ages in ((0, 0), (2780, 2780), (translated, 3300))
                  for h, age in zip((140, 108), ages, strict=True) for arm in range(8)]
         cells += [(8 | arm, 127, age) for age in (0, 2850, 2957, 3330, 3570, 3810) for arm in (0, 1, 4, 5)]
     elif parameter == 6:
@@ -69,9 +70,10 @@ def decode(raw):
     checks, failures, arm, field, actual, wanted = data[12:18]
     saved = data[25:]
     if (magic, test_id, data[23]) != (0x564b5731, ID, ID) or not (
-            version == 1 and parameter in (0, 1) or version == 2 and 2 <= parameter <= 7):
+            version == 1 and parameter in (0, 1) or version == 2 and 2 <= parameter <= 7
+            or version == 3 and 0 <= parameter <= 3):
         raise ValueError("unexpected VKW1 identity")
-    cells = schedule(parameter)
+    cells = schedule(parameter, version)
     if expected != len(cells) or count > expected or len(raw) != HEADER.size + ROW.size * expected:
         raise ValueError("invalid VKW1 visit count")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (ID, parameter, 0):
@@ -107,7 +109,7 @@ def decode(raw):
                 saved=dict(zip(REGISTERS, saved[:15], strict=True)),
                 restored=dict(zip(REGISTERS, saved[15:30], strict=True)),
                 original=snapshot(saved[30:158]), restored_line=snapshot(saved[158:286]), rows=rows,
-                pairs=list(compare_active_empty(rows)) if version == 2 else [])
+                pairs=list(compare_active_empty(rows)) if parameter >= 2 else [])
 
 
 def main():

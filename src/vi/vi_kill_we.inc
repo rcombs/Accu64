@@ -11,7 +11,9 @@ enum {
     VKW_SWEEP_H140 = 4, VKW_SWEEP_H108 = 5, VKW_SWEEP_RGBA16 = 6, VKW_SWEEP_THRESHOLD = 7,
     VKW_PAGE_CALIBRATION = 0x30, VKW_PAGE_BOUNDARY = 0x31, VKW_PAGE_REVERSE = 0x32,
     VKW_PAGE_SHORT = 0x33, VKW_PAGE_SHORT_REVERSE = 0x34,
-    VKW_FIRST_AGE = 3300, VKW_H_SHIFT = 32, VKW_AGE_SHIFT = 123,
+    VKW_FIRST_AGE = 3300, VKW_H_SHIFT = 32,
+    VKW_COMPARE_LINE = 160, VKW_MI_VI = 8,
+    VKW_MI_CLEAR = 0x555, VKW_MI_CLEAR_VI = 0x040, VKW_MI_SET_VI = 0x080,
     VKW_HEAD_32 = 2780, VKW_HEAD_16 = 2957,
     VKW_DIAGNOSTIC_ADDR = 24, VKW_BANK = 1 << 16, VKW_REFRESH = 1 << 17,
     ACCU_vkw_code_OFFSET = 0x32000, ACCU_vkw_code_BYTES = VKW_CODE_BYTES,
@@ -70,7 +72,8 @@ _Static_assert(VKW_THRESHOLD_ARMS * (sizeof vkw_threshold_ages / sizeof *vkw_thr
 
 static void vkw_restore(void)
 {
-    restore_video(&VKW->owned, VKW->saved, VKW->restored, VKW->original, VKW->restored_line, VKW->version == 2);
+    restore_video(&VKW->owned, VKW->saved, VKW->restored, VKW->original, VKW->restored_line,
+                  VKW->parameter >= VKW_MODE_PROFILE);
 }
 
 static uint32_t vkw_seed(unsigned visit, unsigned slot)
@@ -84,7 +87,7 @@ static uint32_t vkw_seed(unsigned visit, unsigned slot)
 
 static uint32_t vkw_source(unsigned visit, unsigned word)
 {
-    if (VKW->version == 2)
+    if (VKW->parameter >= VKW_MODE_PROFILE)
         return 0x80010001u | (visit << 20) | (word << 1);
     return 0x50010001u | (visit << 22) | (word << 1);
 }
@@ -121,8 +124,11 @@ static void vkw_grade_aperture(unsigned visit, const struct vkw_row *p)
     const uint32_t edge_width = c->edge[1] - c->edge[0];
     semantic_check(&VKW->log, visit, 0x300, p->started, 1);
     semantic_check(&VKW->log, visit, 0x301, p->completed, 1);
-    const bool legacy = VKW->version == 1;
-    semantic_check(&VKW->log, visit, 0x302, edge_width >= (legacy ? 1 : 25) && edge_width <= (legacy ? 128 : 36), 1);
+    const bool legacy = VKW->parameter < VKW_MODE_PROFILE;
+    const bool compare = p->age == VKW_COMPARE_AGE;
+    const unsigned min_width = legacy || compare ? 1 : 25;
+    const unsigned max_width = compare ? 15 : legacy ? 128 : 36;
+    semantic_check(&VKW->log, visit, 0x302, edge_width >= min_width && edge_width <= max_width, 1);
     semantic_check(&VKW->log, visit, 0x303, c->current & 0x3fe, 164);
     semantic_check(&VKW->log, visit, 0x304, c->end - c->edge[1] >= 8192 && c->end - c->edge[1] < 8288, 1);
     if (!legacy && !p->age) {
@@ -148,7 +154,7 @@ static void vkw_grade_aperture(unsigned visit, const struct vkw_row *p)
         } else {
             const uint32_t close = read->hi - c->edge[0];
             const bool away_from_line = close < 2940 || (age > 3090 && close < 5900) || age > 6080;
-            const bool translated_flank = p->h == 140 && p->age == VKW_FIRST_AGE + VKW_AGE_SHIFT && flank;
+            const bool translated_flank = compare && flank;
             const bool quiet_open = (!(p->arm & VKW_ACTIVE) && away_from_line) || translated_flank;
             semantic_check(&VKW->log, visit, 0x380 + i, duration >= 15 && duration <= (quiet_open ? 24 : 100), 1);
         }
@@ -206,12 +212,38 @@ static void vkw_grade_modes(struct vkw_packet *p)
             if (!rgba16)
                 semantic_check(&p->log, i, 0x3a4, vkw_common_open(active, empty, 7), 1);
             semantic_check(&p->log, i, 0x3a5, on >= off + 10 && on <= (rgba16 ? 84 : 78), 1);
-        } else if (age == VKW_FIRST_AGE + VKW_AGE_SHIFT) {
+        } else if (age == VKW_COMPARE_AGE) {
             const unsigned on = vkw_peak(active, age + 16, age + 78);
             const unsigned off = vkw_peak(empty, age + 16, age + 78);
             semantic_check(&p->log, i, 0x3a6, on >= 26 && on <= 45 && on >= off + 5, 1);
         }
     }
+}
+
+typedef int (*vkw_sample)(void *, struct vkw_clock *, volatile const uint32_t *, unsigned);
+
+static bool vkw_sample_compare(unsigned visit, void *code, struct vkw_clock *clock,
+                               volatile const uint32_t *probe, unsigned age)
+{
+    volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+    disable_interrupts();
+    const uint32_t saved_mask = *mi_mask;
+    vi[CURRENT] = 0;
+    *mi_mask = (VKW_MI_CLEAR & ~VKW_MI_CLEAR_VI) | VKW_MI_SET_VI;
+    __asm__ volatile("sync" ::: "memory");
+    const uint32_t live_mask = *mi_mask;
+    const bool complete = ((vkw_sample)code)(code, clock, probe, age);
+    vi[CURRENT] = 0;
+    uint32_t restore = VKW_MI_CLEAR;
+    for (unsigned source = 0; source < 6; ++source)
+        restore ^= (saved_mask & (1u << source) ? 3u : 0u) << (2 * source);
+    *mi_mask = restore;
+    __asm__ volatile("sync" ::: "memory");
+    const uint32_t restored_mask = *mi_mask;
+    enable_interrupts();
+    semantic_check(&VKW->log, visit, 0x3a8, live_mask, VKW_MI_VI);
+    semantic_check(&VKW->log, visit, 0x3a9, restored_mask, saved_mask);
+    return complete;
 }
 
 static void vkw_scan(unsigned visit, struct vkw_row *p)
@@ -224,7 +256,7 @@ static void vkw_scan(unsigned visit, struct vkw_row *p)
     read_line(p->seed);
     for (unsigned i = 0; i < SLOTS; ++i)
         semantic_check(&VKW->log, visit, 0x200 + i, p->seed[i], seed[i]);
-    if (VKW->version == 2) {
+    if (VKW->parameter >= VKW_MODE_PROFILE) {
         vi[TEST_ADDR] = VKW_DIAGNOSTIC_ADDR;
         semantic_check(&VKW->log, visit, 0x2ff, vi[TEST_ADDR], VKW_DIAGNOSTIC_ADDR);
     }
@@ -235,11 +267,13 @@ static void vkw_scan(unsigned visit, struct vkw_row *p)
 
     const bool rgba16 = p->arm & VKW_RGBA16;
     const bool active = p->arm & VKW_ACTIVE;
+    const bool compare = p->age == VKW_COMPARE_AGE;
     const unsigned start = rgba16 ? 37 : 161;
     const uint32_t mode[] = {
         (VKW_PIXEL_MODE - rgba16) | ((p->arm & VKW_KILLED) ? VKW_KILL_WE : 0) |
         ((p->arm & VKW_TEST) ? VKW_TEST_MODE : 0),
-        VKW->origin, rgba16 ? 160 : 320, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15,
+        VKW->origin, rgba16 ? 160 : 320, compare ? VKW_COMPARE_LINE : 1023, 0,
+        0x03e52239, 525, 3093, 0x0c150c15,
         (p->h << 16) | (p->h + (rgba16 ? 608 : 640)), (start << 16) | (active ? 163 : start),
         0x000e0204, rgba16 ? 256 : 512, 0,
     };
@@ -247,7 +281,6 @@ static void vkw_scan(unsigned visit, struct vkw_row *p)
     for (unsigned i = 1; i < TEST_ADDR; ++i)
         if (i != CURRENT && i != H_VIDEO && i != V_VIDEO)
             vi[i] = mode[i];
-    typedef int (*vkw_sample)(void *, struct vkw_clock *, volatile const uint32_t *, unsigned);
     void *const code = ACCU_SCRATCH(vkw_code);
     struct vkw_clock *const clock = (void *)ACCU_SCRATCH(vkw_clock);
     memset(clock, 0, sizeof *clock);
@@ -255,7 +288,8 @@ static void vkw_scan(unsigned visit, struct vkw_row *p)
     p->ri_before = *ri;
     p->started = accu_vi_start_scanout(mode[CTRL], mode[H_VIDEO], mode[V_VIDEO]);
     if (p->started)
-        p->completed = ((vkw_sample)code)(code, clock, frame, p->age);
+        p->completed = compare ? vkw_sample_compare(visit, code, clock, frame, p->age) :
+                                  ((vkw_sample)code)(code, clock, frame, p->age);
     /* The worker stops observing in the blank part of this field.
      * Never change H_VIDEO during an active line. */
     for (unsigned i = 0; i < TEST_ADDR; ++i)
@@ -274,7 +308,7 @@ static void vkw_scan(unsigned visit, struct vkw_row *p)
     read_line(p->repeat);
 
     vkw_grade_aperture(visit, p);
-    if (VKW->version == 2) {
+    if (VKW->parameter >= VKW_MODE_PROFILE) {
         semantic_check(&VKW->log, visit, 0x3a0, p->ri_before & p->ri_after & VKW_REFRESH, VKW_REFRESH);
         semantic_check(&VKW->log, visit, 0x3a1, (p->ri_before ^ p->ri_after) & ~VKW_BANK, 0);
     }
@@ -319,8 +353,8 @@ static void vkw_mode_arm(unsigned index, unsigned parameter, struct vkw_row *row
         row->arm = slot % VKW_32_ARMS;
         row->h = 108 + VKW_H_SHIFT * shifted;
         row->age = vkw_32_ages[geometry / 2];
-        if (row->age == VKW_FIRST_AGE)
-            row->age += VKW_AGE_SHIFT * shifted;
+        if (row->age == VKW_FIRST_AGE && shifted)
+            row->age = VKW_COMPARE_AGE;
     } else {
         slot -= VKW_32_ROWS;
         row->arm = VKW_RGBA16 | (slot % 2) | ((slot & 2) ? VKW_TEST : 0);
@@ -352,7 +386,7 @@ static void kill_write_enable(struct accu_result *result)
     const size_t bytes = offsetof(struct vkw_packet, row) + expected * sizeof(struct vkw_row);
     memset(p, 0, bytes);
     p->magic = VKW_MAGIC;
-    p->version = test_mode ? 2 : 1;
+    p->version = parameter <= VKW_MODE_REVERSE ? 3 : 2;
     p->id = VKW_ID;
     p->parameter = parameter;
     p->expected = expected;
@@ -388,7 +422,7 @@ static void kill_write_enable(struct accu_result *result)
             const unsigned geometry = parameter ? slot / VKW_ARMS : VKW_CLASSES - 1;
             row->arm = slot % VKW_ARMS;
             row->h = 108 + (geometry % 2) * VKW_H_SHIFT;
-            row->age = geometry >= 2 ? VKW_FIRST_AGE + (geometry % 2) * VKW_AGE_SHIFT : 0;
+            row->age = geometry >= 2 ? (geometry % 2 ? VKW_COMPARE_AGE : VKW_FIRST_AGE) : 0;
         }
         vkw_scan(i, row);
         if (!row->started || !row->completed)
