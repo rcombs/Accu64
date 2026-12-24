@@ -1380,6 +1380,52 @@ then the issue, read and total intervals of every matched pair.
 Use `RAW 2521`, or `RAW 2462` after parameter 2, and decode with
 `python3 -B tools/check_vi_sparse_drain.py CAPTURE`.
 
+#### Fixed-PC release sweep
+
+`RUN 2521 00000001` starts with the forward visit and
+`RUN 2521 00000002` starts with the reverse visit. Both visit all six
+opening phases in both orders. The register-fed train keeps the
+13 VI store slots and two cached sink stores at their original PCs.
+The paired NOP train keeps the same cached stores. Both use one
+fixed branch through a warmed NOP runway and issue the dependent
+read at the original 64-clock arm's LW PC, `0x801a6440`.
+The runway adds 9, 16, 24, 30–49, 56 or 64 CPU clocks before the
+original pre-read stamp. MI_VERSION uses the same LW destination
+and dependent consumer as VI_CONTROL.
+
+The DPC phase sampler supplies a Count origin before the per-visit
+cache setup. The worker gates and checks its timed opening against
+that origin. It brackets RI BANK around the burst and matches
+overlapping RI-relative opening ages for each group of paired reads.
+The same VI geometry, target tags, interrupt checks, marked sink
+words and backing guards qualify these visits.
+
+VSD1 version 3 retains three independent timing endpoints in each
+visit. A pair of Count samples immediately after the last cached
+store resolves its completion aperture. A second pair resolves the
+LW issue clock. A triplet after the dependent consumer resolves
+completion and the total from the opening stamp. The single Count
+sample immediately after the last VI store also gives a two-clock
+bracket for that store's distance to the read's issue. A trailing
+SYNC is timed before any trace stores. These are CPU aperture
+measurements. See the [VR4300 write buffer §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+and [Count register §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+On NTSC hardware the VI_CONTROL read takes 52 CPU clocks at the
+9-clock runway setting, then loses one clock for each added delay
+until it reaches the phase-dependent 24–25 clock quiet band at
+36–37 added clocks. MI_VERSION reaches its 13–14 clock quiet band
+at 39–40 added clocks. An unrelated MI read therefore also sees a stall
+after the VI train. The ROM scores the train interval, per-read and
+total timing, and the phase-adjusted store-minus-NOP contrast.
+Parameter zero and the #2462 parameter 2 alias use the version 2
+scope described above.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 release.z64 2521 1
+python3 -B tools/check_vi_sparse_drain.py CAPTURE --summary --check
+```
+
 ### Posting across idle RCP targets
 
 **#2468 MPT1** uses the VWT1 scratch entry with an independent
