@@ -287,6 +287,8 @@ static void test(struct accu_result *r, unsigned row)
 static void create_dirty(struct accu_result *r) { test(r, 0); }
 static void instruction_writeback(struct accu_result *r) { test(r, 1); }
 static void byte_offsets(struct accu_result *r) { test(r, 2); }
+#include "cache_zero_load.inc"
+
 void accu_cache_functional_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                                 accu_text_line emit)
 {
@@ -298,5 +300,6 @@ ACCU_TEST_TABLE(accu_cache_functional_tests) = {
     ROW(1665, "cache.create-dirty-exclusive.functional", create_dirty),
     ROW(1666, "cache.icache-hit-writeback.functional", instruction_writeback),
     ROW(1667, "cache.byte-offset-selection", byte_offsets),
+    {ZLA_ID, "cache.gpr-zero-load", zero_load_allocation, .flags = ACCU_TEST_QUIET},
     {0},
 };

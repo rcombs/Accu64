@@ -1721,6 +1721,7 @@
     {"id": 2868, "name": "rsp.cpu-overlap.vi-bank-spacing", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2869, "name": "vi.cpu-read.parked-bank-prefix (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2871, "name": "si.serial-busy-refill", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2872, "name": "cache.gpr-zero-load", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

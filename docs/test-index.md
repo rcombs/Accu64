@@ -1281,9 +1281,9 @@ ID | Test | Run | Registration
 1662 | cache.hit-wbinv.retained-dirty | [`hit_wb_inv`](../src/dcache/cache_semantics.c#L134) → [`test`](../src/dcache/cache_semantics.c#L34) | [`cache_semantics.c`](../src/dcache/cache_semantics.c#L148)
 1663 | cache.index-wbinv.retained-dirty | [`index_wb_inv`](../src/dcache/cache_semantics.c#L135) → [`test`](../src/dcache/cache_semantics.c#L34) | [`cache_semantics.c`](../src/dcache/cache_semantics.c#L149)
 1664 | cache.retag.resident-data | [`move`](../src/dcache/cache_semantics.c#L136) → [`test`](../src/dcache/cache_semantics.c#L34) | [`cache_semantics.c`](../src/dcache/cache_semantics.c#L150)
-1665 | cache.create-dirty-exclusive.functional | [`create_dirty`](../src/dcache/cache_functional_ops.c#L287) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L298)
-1666 | cache.icache-hit-writeback.functional | [`instruction_writeback`](../src/dcache/cache_functional_ops.c#L288) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L299)
-1667 | cache.byte-offset-selection | [`byte_offsets`](../src/dcache/cache_functional_ops.c#L289) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L300)
+1665 | cache.create-dirty-exclusive.functional | [`create_dirty`](../src/dcache/cache_functional_ops.c#L287) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L300)
+1666 | cache.icache-hit-writeback.functional | [`instruction_writeback`](../src/dcache/cache_functional_ops.c#L288) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L301)
+1667 | cache.byte-offset-selection | [`byte_offsets`](../src/dcache/cache_functional_ops.c#L289) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L302)
 1668 | cache.operation-issue-cost (CPU clocks) | [`throughput`](../src/dcache/cache_operation_costs.c#L153) → [`test`](../src/dcache/cache_operation_costs.c#L102) | [`cache_operation_costs.c`](../src/dcache/cache_operation_costs.c#L156)
 1669 | cache.index-tag-use-cost (CPU clocks) | [`tag_consumer`](../src/dcache/cache_operation_costs.c#L154) → [`test`](../src/dcache/cache_operation_costs.c#L102) | [`cache_operation_costs.c`](../src/dcache/cache_operation_costs.c#L157)
 1670 | cpu.immediate.arithmetic-matrix | [`arithmetic`](../src/cpu/integer_operand_matrices.c#L90) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L103)
@@ -1871,6 +1871,7 @@ ID | Test | Run | Registration
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L252) | [`rsp.c`](../src/rsp/rsp.c#L6130)
 2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L291) | [`si.c`](../src/si/si.c#L2065)
+2872 | cache.gpr-zero-load | [`zero_load_allocation`](../src/dcache/cache_zero_load.inc#L110) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L303)
 
 ## 3900–3999
 
