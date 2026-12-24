@@ -7,6 +7,7 @@
     .balign 32
     .globl pdt_handler, pdt_handler_end, pdt_runner, pdt_runner_end
     .globl pdt_offer, pdt_spin, pdt_spin_end, pdt_resume, pdt_cause_poll
+    .globl pdt_length_slot, pdt_length_record
     .globl pdt_runner_prefill, pdt_beam_poll, pdt_open_wait
     .globl pdt_compare_end, pdt_compare_prefill, pdt_compare_branch, pdt_compare_open
 
@@ -215,9 +216,12 @@ pdt_open_wait:
     sw      $s1,4($s3)
     li      $t0,PDT_DEST + 3*4096
     bne     $s2,$t0,1f
+pdt_length_slot:
      ori    $t7,$zero,4096
     ori     $t7,$zero,PDT_TAIL
-1:  sw      $t7,PDT_BYTES_FIELD($s0)
+1:
+pdt_length_record:
+    sw      $t7,PDT_BYTES_FIELD($s0)
     addiu   $t7,$t7,-1
     lw      $t0,16($t1)
     mfc0    $t2,$9

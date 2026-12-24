@@ -52,7 +52,7 @@ def decode(raw):
     packet = dict(zip(HEADER_FIELDS, w[:19], strict=True))
     visits = list(schedule(packet["full"]))
     if ((packet["magic"], packet["expected"], packet["stride"])
-            != (MAGIC, len(visits), ROW.size) or packet["version"] not in (2, 3, 4) or packet["full"] not in (0, 1)
+            != (MAGIC, len(visits), ROW.size) or packet["version"] not in (2, 3, 4, 5) or packet["full"] not in (0, 1)
             or packet["complete"] > packet["expected"] or len(raw) != HEADER.size + packet["complete"] * ROW.size
             or (box and box["parameter"] != packet["full"])):
         raise ValueError("incorrect PDV1 header or schedule length")
@@ -91,7 +91,7 @@ def check(p, timing=False):
                 or r["vertical_before"] != WINDOWS[r["window"]] or r["origin_before"] != r["origin_after"]
                 or r["vertical_before"] != r["vertical_after"] or a["source"] != p["source"]):
             raise ValueError(f"incorrect PDV1 train {r['sequence']}")
-        if p["version"] == 4 and not p["full"] and ticks(a["edge_hi"], a["edge_lo"]) > 16:
+        if (p["version"] >= 5 or (p["version"] == 4 and not p["full"])) and ticks(a["edge_hi"], a["edge_lo"]) > 16:
             raise ValueError(f"wide VI compare aperture for PDV1 train {r['sequence']}")
     if timing:
         g = p["grade"]

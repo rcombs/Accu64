@@ -109,20 +109,16 @@ static PDT_CODE void pdv_measure(const struct pdt_fixture *f, struct pdv_row *r,
         r->train.flags |= BAD_SETUP;
         return;
     }
-    if (!full) {
-        vi[3] = PIG_LINE;
-        vi[4] = 0;
-        sync_bus();
-    }
+    vi[3] = PIG_LINE;
+    vi[4] = 0;
+    sync_bus();
     pdt_measure(f, &r->train);
 
-    if (!full) {
-        vi[3] = f->vi[3];
-        vi[4] = 0;
-        sync_bus();
-        if (r->train.time.edge.hi - r->train.time.edge.lo > 16)
-            r->train.flags |= BAD_BEAM;
-    }
+    vi[3] = f->vi[3];
+    vi[4] = 0;
+    sync_bus();
+    if (r->train.time.edge.hi - r->train.time.edge.lo > 16)
+        r->train.flags |= BAD_BEAM;
     r->origin_after = vi[1];
     r->vertical_after = vi[10];
 
@@ -227,7 +223,7 @@ static PDT_CODE void pdv_grade(struct accu_result *result, struct pdv_packet *p)
 
 static PDT_CODE bool pdv_compare_image(void)
 {
-    /* Install the compact reference without moving the PI offer or poll. */
+    /* Install the VI compare reference at the original PI offer and poll PCs. */
     const size_t bytes = (uintptr_t)pdt_compare_end - (uintptr_t)pdt_runner;
     if (bytes > PDT_RUN_BYTES)
         return false;
@@ -238,10 +234,16 @@ static PDT_CODE bool pdv_compare_image(void)
     return true;
 }
 
+#include "pi_third_origin_prefix.inc"
+
 static PDT_CODE void pdv_run(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (accu_test_argument() == PDP_SCOPE) {
+        pdp_run(result);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -250,11 +252,11 @@ static PDT_CODE void pdv_run(struct accu_result *result)
 
     const unsigned cells = modes * PDV_ORIGINS * PDV_WINDOWS;
     struct pdv_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 4, .full = full,
+    *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 5, .full = full,
         .expected = visits * cells, .stride = sizeof(struct pdv_row)};
     memcpy(p->origins, pdv_origins, sizeof pdv_origins);
     const size_t gate_bytes = (uintptr_t)pdv_gate_end - (uintptr_t)pdv_gate;
-    if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES || (!full && !pdv_compare_image())) {
+    if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES || !pdv_compare_image()) {
         p->flags = BAD_SETUP;
     } else {
         accu_install_code((void *)PDV_GATE, pdv_gate, gate_bytes);
@@ -291,6 +293,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
 
 static const struct accu_parameter_range pdv_ranges[] PDT_DATA = {
     {PDV_FULL, PDV_FULL, 1, "Reciprocal PI delivery with both VI origins and windows"},
+    {PDP_SCOPE, PDP_SCOPE, 1, "Held third-transfer buffer prefixes with matched VI origins"},
 };
 static const struct accu_parameters pdv_parameters = {
     .ranges = pdv_ranges, .range_count = sizeof pdv_ranges / sizeof *pdv_ranges,

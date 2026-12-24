@@ -39,6 +39,8 @@ struct pdt_fixture {
     uint32_t asset, source, dest, vector, handler, runner, offer, spin, spin_end, resume, frame;
     uint32_t domain[4], vi[VI_REGS];
 };
+struct pdt_bank_edge { struct bracket time; uint32_t before, after, beam; };
+struct pdt_bank_trace { struct pdt_bank_edge fall, rise; struct bracket post; uint32_t word, beam; };
 struct pdt_packet {
     uint32_t magic, version, full, expected, complete, flags, stride, elapsed;
     struct pdt_fixture fixture;
@@ -203,12 +205,13 @@ static PDT_CODE void pdt_snapshots(struct pdt_arm *a, bool after)
         a->flags |= BAD_SETUP;
 }
 
-static PDT_CODE unsigned pdt_block_flags(const struct pdt_fixture *p, const struct pdt_arm *a, unsigned i)
+static PDT_CODE unsigned pdt_block_flags(const struct pdt_fixture *p, const struct pdt_arm *a, unsigned i,
+                                         unsigned third)
 {
     const struct pdt_live *const s = &a->time;
     const struct pdt_block *const b = &s->blocks[i];
     const bool held = a->mode == PDT_HELD;
-    const uint32_t bytes = i == PDT_CHUNKS - 1 ? PDT_TAIL : 4096;
+    const uint32_t bytes = i == PDT_CHUNKS - 1 ? PDT_TAIL : i == 2 ? third : 4096;
     unsigned flags = 0;
     if (b->bytes != bytes || b->issue.hi - b->issue.lo > 48 ||
         (!i && (b->issue.lo - s->edge.hi < PDT_OPEN || b->issue.hi - s->edge.lo > PDT_OPEN + 192 ||
@@ -244,7 +247,37 @@ static PDT_CODE unsigned pdt_block_flags(const struct pdt_fixture *p, const stru
     return flags;
 }
 
-static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
+static PDT_CODE bool pdt_bank_reference(struct pdt_bank_trace *bank)
+{
+    volatile const uint32_t *const ri = (void *)0xa4700010u;
+    const uint32_t select = 0x10000, enable = 0x20000;
+    if (!wait_line(PIG_LINE - 16))
+        return false;
+    uint32_t previous_lo = TICKS_READ();
+    const uint32_t start = previous_lo;
+    uint32_t previous = *ri;
+    bool fell = false;
+    do {
+        const uint32_t lo = TICKS_READ(), word = *ri, hi = TICKS_READ();
+        if ((word ^ previous) == select) {
+            if (!(word & select)) {
+                bank->fall = (struct pdt_bank_edge){{previous_lo, hi}, previous, word, vi[4]};
+                fell = true;
+            } else if (fell) {
+                bank->rise = (struct pdt_bank_edge){{previous_lo, hi}, previous, word, vi[4]};
+                return (word & enable) && bank->fall.time.hi - bank->fall.time.lo <= 128 &&
+                       bank->rise.time.hi - bank->rise.time.lo <= 128 &&
+                       (bank->rise.beam & 0x3fe) < PIG_LINE - 4;
+            }
+        }
+        previous = word;
+        previous_lo = lo;
+    } while (previous_lo - start < 12000);
+    return false;
+}
+
+static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_arm *a,
+                                         unsigned third, struct pdt_bank_trace *bank)
 {
     const uint32_t begin = TICKS_READ();
     const bool dirty = a->mode == PDT_D_DIRTY, conflict = a->mode == PDT_I_CONFLICT, held = a->mode == PDT_HELD;
@@ -260,17 +293,35 @@ static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
     PDT_WORK.source = p->source;
     PDT_WORK.line = PIG_LINE;
     PDT_WORK.raw = held;
+    if (bank) {
+        PDT_WORK.blocks[0].bytes = 4096;
+        PDT_WORK.blocks[1].bytes = 4096;
+        PDT_WORK.blocks[2].bytes = third;
+        PDT_WORK.blocks[3].bytes = PDT_TAIL;
+    }
     const uint32_t instruction = held ? *pdt_cause_poll : 0x0000d025u; /* OR k0, zero, zero */
     accu_install_code((void *)(p->spin + 4), &instruction, sizeof instruction);
     pdt_snapshots(a, false);
     sync_bus();
     if (a->flags)
         return;
+    if (bank && !pdt_bank_reference(bank)) {
+        a->flags |= BAD_BEAM;
+        return;
+    }
     const uint32_t sr = (pdt_saved.sr & ~0xff01u) | CAUSE_IP2 | !held;
     typedef void (*runner)(struct pdt_live *, uint32_t, uint32_t, uint32_t);
     ((runner)PDT_RUNNER)(&PDT_WORK, sr, conflict ? PDT_I_ALIAS : PDT_I_SHAM,
                           dirty ? PDT_D_ALIAS : PDT_D_SHAM);
     pdt_snapshots(a, true);
+    if (bank) {
+        bank->post.lo = TICKS_READ();
+        bank->word = *(volatile const uint32_t *)0xa4700010u;
+        bank->post.hi = TICKS_READ();
+        bank->beam = vi[4];
+        if (!(bank->word & 0x20000) || ((bank->word ^ bank->rise.after) & ~0x10000u))
+            a->flags |= BAD_SETUP;
+    }
     a->time = PDT_WORK;
 
     const struct pdt_live *const s = &a->time;
@@ -282,7 +333,7 @@ static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
     if (s->stop || s->complete != PDT_CHUNKS)
         return;
     for (unsigned i = 0; i < PDT_CHUNKS; ++i)
-        a->flags |= pdt_block_flags(p, a, i);
+        a->flags |= pdt_block_flags(p, a, i, third);
 
     const unsigned handler_tail = (uintptr_t)pdt_handler_end - (uintptr_t)pdt_handler - 32;
     const uint32_t i_tag = conflict ? PDT_I_ALIAS : PDT_HANDLER, d_tag = dirty ? PDT_D_ALIAS : PDT_FRAME;
@@ -309,7 +360,8 @@ static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
     uint32_t hash = 2166136261u;
     for (int i = -PDT_GUARD / 2; i < (PDT_BYTES + PDT_GUARD) / 2; ++i) {
         const uint16_t observed = dest[i];
-        if (i < 0 || i >= PDT_BYTES / 2) {
+        const bool gap = i >= (int)(8192 + third) / 2 && i < 3 * 4096 / 2;
+        if (i < 0 || i >= PDT_BYTES / 2 || gap) {
             a->guard_errors += observed != SENTINEL;
         } else {
             const unsigned at = source_word + i;
@@ -323,6 +375,11 @@ static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
     if (a->payload_errors || a->guard_errors || a->victim_errors)
         a->flags |= BAD_DATA;
     a->elapsed = TICKS_READ() - begin;
+}
+
+static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
+{
+    pdt_measure_prefix(p, a, 4096, NULL);
 }
 
 struct pdt_band { int32_t lo, hi; };
