@@ -39,6 +39,22 @@ def schedule(profile, version):
         yield from ((visit, *cell) for cell in (reversed(banked) if reverse else banked))
 
 
+def decode_observation(r, origin):
+    r["port"] = PORTS[r["port"]]
+    if not r["done"]:
+        return
+    issue_lo, issue_hi = r["issue_lo"], r["issue_hi"]
+    r["launch_from_bank"] = interval(issue_lo, issue_hi, r["anchor_lo"], r["anchor_hi"])
+    r["sample_from_issue"] = interval(r["sample_lo"], r["sample_hi"], issue_lo, issue_hi)
+    launch_half = signed(r["phase1"], r["phase0"]) - 1
+    sample_half = signed(r["sample_phase1"], r["sample_phase0"]) - 1
+    return_half = signed(r["return_next"], r["sample_hi"]) - 1
+    r["open_cpu"] = 2 * signed(r["sample_lo"], issue_lo) + sample_half - launch_half
+    r["close_cpu"] = 2 * signed(r["sample_hi"], issue_lo) + return_half - launch_half
+    r["launch_phase"] = 2 * (((issue_lo - origin) & 0xffffffff) % 3) + launch_half
+    r["set"] = bool(r["sample"] & {"mi": 0x10, "pi_status": 8, "cause": 0x400}[r["port"]])
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
@@ -61,18 +77,7 @@ def decode(raw):
         if tuple(r[k] for k in ("visit", "bank", "bytes", "lead", "port", "clocks")) != expected[i]:
             raise ValueError(f"incorrect PTM1 schedule at row {i}")
         r["sequence"] = i
-        r["port"] = PORTS[r["port"]]
-        if r["done"]:
-            issue_lo, issue_hi = r["issue_lo"], r["issue_hi"]
-            r["launch_from_bank"] = interval(issue_lo, issue_hi, r["anchor_lo"], r["anchor_hi"])
-            r["sample_from_issue"] = interval(r["sample_lo"], r["sample_hi"], issue_lo, issue_hi)
-            launch_half = signed(r["phase1"], r["phase0"]) - 1
-            sample_half = signed(r["sample_phase1"], r["sample_phase0"]) - 1
-            return_half = signed(r["return_next"], r["sample_hi"]) - 1
-            r["open_cpu"] = 2 * signed(r["sample_lo"], issue_lo) + sample_half - launch_half
-            r["close_cpu"] = 2 * signed(r["sample_hi"], issue_lo) + return_half - launch_half
-            r["launch_phase"] = 2 * (((issue_lo - p["origin"]) & 0xffffffff) % 3) + launch_half
-            r["set"] = bool(r["sample"] & {"mi": 0x10, "pi_status": 8, "cause": 0x400}[r["port"]])
+        decode_observation(r, p["origin"])
         rows.append(r)
     p.update(magic="PTM1", mailbox=mailbox, rows=rows)
     return p

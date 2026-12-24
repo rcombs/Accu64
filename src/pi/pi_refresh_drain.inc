@@ -322,6 +322,7 @@ static void prd_grade(const struct prd_packet *p)
 }
 
 #include "pi_terminal_sample.inc"
+#include "pi_terminal_bank_prime.inc"
 
 static void prd_test(struct accu_result *result)
 {

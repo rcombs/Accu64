@@ -40,7 +40,8 @@ static inline uint32_t ptm_pc(const uint32_t *label)
 /* Keep the length, crossed page, destination and launch leads from
  * PRD1. Only the single observation opcode and the late NOP runway
  * change between otherwise matched transfers. */
-static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned asset)
+static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned asset,
+                      uint32_t prime_address)
 {
     uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
     for (unsigned i = 0; i < BUFFER_BYTES / 4; ++i)
@@ -57,7 +58,7 @@ static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned as
                                        r->port == PTM_CAUSE ? ptm_cause : ptm_sample;
     accu_install_code((void *)(uintptr_t)p->sample_pc, instruction, sizeof *instruction);
     PRD_CLOCK = (struct prd_clock){.lead = r->lead, .length = r->bytes - 1,
-        .bank = r->bank * PRD_BANK_BIT, .tap_age = r->clocks};
+        .bank = r->bank * PRD_BANK_BIT, .tap_age = r->clocks, .tap_address = prime_address};
     ((void (*)(struct prd_clock *, void *, uint32_t))CODE)(&PRD_CLOCK, CODE, p->origin);
     r->clock = PRD_CLOCK;
     const struct prd_clock *const c = &r->clock;
@@ -120,32 +121,35 @@ static void ptm_cell(struct ptm_row *r, unsigned cell, bool compact)
     }
 }
 
-static bool ptm_match(const struct ptm_row *rows)
+static void ptm_intersect(const struct ptm_row *r, struct band *launch, struct band *bank)
 {
-    int32_t launch_lo = INT32_MIN, launch_hi = INT32_MAX;
-    int32_t bank_lo = INT32_MIN, bank_hi = INT32_MAX;
-    for (unsigned i = 0; i < PTM_PORTS; ++i) {
-        const struct ptm_row *const r = &rows[i];
-        const struct prd_clock *const c = &r->clock;
-        const int32_t lo = c->phase[2] - c->anchor.hi;
-        const int32_t hi = c->offered - c->anchor.lo;
-        const int32_t edge = r->edge.lo - (int32_t)(c->offered - c->phase[2]);
-        if (lo > launch_lo)
-            launch_lo = lo;
-        if (hi < launch_hi)
-            launch_hi = hi;
-        if (edge > bank_lo)
-            bank_lo = edge;
-        if (r->edge.hi < bank_hi)
-            bank_hi = r->edge.hi;
-    }
-    return launch_lo <= launch_hi && bank_lo <= bank_hi;
+    const struct prd_clock *const c = &r->clock;
+    const int32_t lo = c->phase[2] - c->anchor.hi;
+    const int32_t hi = c->offered - c->anchor.lo;
+    const int32_t edge = r->edge.lo - (int32_t)(c->offered - c->phase[2]);
+    if (lo > launch->lo)
+        launch->lo = lo;
+    if (hi < launch->hi)
+        launch->hi = hi;
+    if (edge > bank->lo)
+        bank->lo = edge;
+    if (r->edge.hi < bank->hi)
+        bank->hi = r->edge.hi;
+}
+
+static bool ptm_sample_set(const struct ptm_row *r)
+{
+    const uint32_t raw = r->clock.tap.word;
+    return r->port == PTM_CAUSE ? raw & IP2 : r->port == PTM_STATUS ? raw & PI_IRQ : raw & MI_PI;
 }
 
 static void ptm_grade(struct accu_result *result, struct ptm_packet *p)
 {
     for (unsigned i = 0; i < p->header.complete; i += PTM_PORTS) {
-        if (!ptm_match(&p->rows[i])) {
+        struct band launch = {INT32_MIN, INT32_MAX}, bank = launch;
+        for (unsigned j = 0; j < PTM_PORTS; ++j)
+            ptm_intersect(&p->rows[i + j], &launch, &bank);
+        if (launch.lo > launch.hi || bank.lo > bank.hi) {
             p->rows[i].flags |= BAD_PHASE;
             p->header.flags |= BAD_PHASE;
         }
@@ -158,8 +162,7 @@ static void ptm_grade(struct accu_result *result, struct ptm_packet *p)
     for (unsigned i = 0; i < p->header.complete; ++i) {
         struct ptm_row *const r = &p->rows[i];
         const uint32_t raw = r->clock.tap.word;
-        const bool set = r->port == PTM_CAUSE ? raw & IP2 :
-                         r->port == PTM_STATUS ? raw & PI_IRQ : raw & MI_PI;
+        const bool set = ptm_sample_set(r);
         const unsigned last_clear = r->bytes == BOUNDARY ? ptm_first_set[r->port] - 1 : PTM_HOLD_CLEAR;
         const unsigned first_set = r->bytes == BOUNDARY ? ptm_first_set[r->port] : PTM_HOLD_SET;
         if (r->port == PTM_STATUS && (raw & 15) != (set ? PI_IRQ : PI_DMA_BUSY))
@@ -173,13 +176,8 @@ static void ptm_grade(struct accu_result *result, struct ptm_packet *p)
     accu_exact_scored(result, p->header.flags, PRD_BAD_TIMING);
 }
 
-static void ptm_run(struct accu_result *result, unsigned profile)
+static bool ptm_configure(struct ptm_header *header, unsigned total, unsigned profile, uint32_t *asset)
 {
-    const bool compact = !profile;
-    const unsigned cells = compact ? LEN(ptm_compact) * PTM_PORTS : PTM_CELLS;
-    const unsigned total = cells * PRD_BANKS * (compact ? 1 : PRD_VISITS);
-    struct ptm_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    const uint32_t start = TICKS_READ();
     const uint32_t entry_status = pi[REG_STATUS];
     if ((entry_status & 15) == PI_IRQ && (*mi & MI_PI))
         pi[REG_STATUS] = 2;
@@ -187,7 +185,7 @@ static void ptm_run(struct accu_result *result, unsigned profile)
     WORKSPACE.unexpected = 0;
     memset(&PACKET, 0, offsetof(struct packet, rows));
     const bool configured = configure(&PACKET);
-    const uint32_t asset = PACKET.asset;
+    *asset = PACKET.asset;
     uint32_t origin = 0;
     const bool phase_ready = configured && accu_rdp_entry_phase(&origin);
     /* The PIB setup header and this report share the scratch base. Save
@@ -199,7 +197,19 @@ static void ptm_run(struct accu_result *result, unsigned profile)
         .domain = {PACKET.domain[0], PACKET.domain[1], PACKET.domain[2], PACKET.domain[3]},
         .vi_control = PACKET.vi_control, .h_start = PACKET.h_start, .current = PACKET.current,
         .ri_before = PACKET.ri_before};
-    p->header = initial;
+    *header = initial;
+    return phase_ready;
+}
+
+static void ptm_run(struct accu_result *result, unsigned profile)
+{
+    const bool compact = !profile;
+    const unsigned cells = compact ? LEN(ptm_compact) * PTM_PORTS : PTM_CELLS;
+    const unsigned total = cells * PRD_BANKS * (compact ? 1 : PRD_VISITS);
+    struct ptm_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
+    const uint32_t start = TICKS_READ();
+    uint32_t asset;
+    const bool phase_ready = ptm_configure(&p->header, total, profile, &asset);
     if (!phase_ready) {
         p->header.flags = BAD_SETUP;
     } else {
@@ -212,7 +222,7 @@ static void ptm_run(struct accu_result *result, unsigned profile)
             struct ptm_row *const r = &p->rows[p->header.complete++];
             *r = (struct ptm_row){.visit = visit, .bank = slot / cells};
             ptm_cell(r, slot % cells, compact);
-            ptm_visit(&p->header, r, asset);
+            ptm_visit(&p->header, r, asset, 0);
             p->header.flags |= r->flags;
             if (r->flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
                 break;

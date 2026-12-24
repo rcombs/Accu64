@@ -1,6 +1,7 @@
     .section .rodata.pi_terminal_sample,"a",@progbits
     .balign 32
     .globl ptm_image, ptm_end, ptm_offer, ptm_sample, ptm_status, ptm_cause
+    .globl ptb_gate, ptb_prime_wait, ptb_prime_read, ptb_prime_sham, ptb_post, ptb_record
 ptm_image:
     /* a0 work, a1 copied image, a2 guarded DPC Count origin. */
     addiu $sp,$sp,-64
@@ -45,6 +46,7 @@ ptm_image:
     sw    $t5,PRD_ANCHOR+4($s0)
     sw    $t6,PRD_ANCHOR+8($s0)
     addu  $s2,$s2,$t5
+ptb_gate:
     addiu $s2,$s2,-32
 3:  mfc0  $t0,$9
     subu  $t0,$t0,$s2
@@ -143,6 +145,7 @@ ptm_sample:
     sw    $t8,PRD_TAP($s0)
     sw    $s6,PRD_TAP+4($s0)
     sw    $v0,PRD_TAP+8($s0)
+ptb_post:
     addiu $t7,$a1,2048
 5:  mfc0  $t0,$9
     subu  $t0,$t0,$t7
@@ -175,5 +178,43 @@ ptm_status:
     lw    $v0,16($v1)
 ptm_cause:
     mfc0  $v0,$13
+
+    /* PTB1 patches the two branches around the unchanged PTM1 launch
+       and sample. Read the stimulus address before priming. From the
+       prime until the selected sample only cached code, registers and
+       the original PI offer are accessed. Count keeps both the sham
+       and the RAM read on the original phase-gated launch schedule. */
+ptb_prime_wait:
+    lw    $s4,PRD_TAP_ADDR($s0)
+    addiu $t7,$s2,-72
+    lui   $s5,0x2d7e
+    ori   $s5,$s5,0x2d7e
+.Lptb_wait:
+    mfc0  $t0,$9
+    subu  $t0,$t0,$t7
+    bltz  $t0,.Lptb_wait
+     nop
+    mfc0  $t8,$9
+ptb_prime_read:
+    lw    $s5,0($s4)
+    xor   $s5,$s5,$zero
+    mfc0  $t6,$9
+    mthi  $t8
+    mtlo  $t6
+    b     3b
+     addiu $s2,$s2,-32
+
+ptb_record:
+    mfhi  $t4
+    mflo  $t5
+    sw    $t4,PRD_CLOCK_BYTES($s0)
+    sw    $t5,PRD_CLOCK_BYTES+4($s0)
+    sw    $s5,PRD_CLOCK_BYTES+8($s0)
+    lui   $s5,1
+    b     5b
+     addiu $t7,$a1,2048
+
+ptb_prime_sham:
+    or    $s5,$s5,$zero
     .org ptm_image + PTM_CODE_BYTES
 ptm_end:
