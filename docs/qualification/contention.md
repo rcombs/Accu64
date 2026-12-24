@@ -3565,6 +3565,46 @@ retains the exact ROMs, raw packets, and scoped receipts.
 
 [Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
 
+### PTM1 cartridge page and buffer coincidence
+
+Both original NTSC Expansion Pak cold boots passed all 648 visits in
+#2513 parameters b and c. Each checks both traversal orders with one
+RI BANK polarity. The guarded DPC Count origin and pre-WR_LEN stamps
+verify launch residues 0, 1, and 2. The launch follows the closing RI
+BANK stamp by 385–388 Count, and all Cause reads return more than
+160 Count before the projected next refresh bracket. The sampler,
+stopped VI, PI domain, destination, and data guards match the
+preceding 256-byte PTM1 control.
+
+First-set Cause openings are in CPU clocks from the WR_LEN opening.
+The immediately preceding opening was clear in each cell.
+
+| WR_LEN residue | Aligned | Cross at byte 192 | Cross at byte 128 | Cross at byte 64 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 4,640 | 4,758 | 4,761 | 4,758 |
+| 1 | 4,640 | 4,759 | 4,762 | 4,759 |
+| 2 | 4,639 | 4,758 | 4,761 | 4,758 |
+
+Both mid-buffer crossings move the cut by 118–119 CPU clocks from
+the aligned control. The crossing at byte 128 adds a further three
+CPU clocks at each phase, equivalent to two RCP clocks. This
+comparison holds transfer length and destination fixed. Each Cause
+read returns four clocks after its opening. The cuts describe visible
+Cause.IP2 timing for this instruction path. Internal PI completion
+remains unresolved.
+
+Compact #2862 passed all 128 visits on first and warm dispatches in
+79.439 ms and 66.348 ms between test markers. The warm parameter c
+replay and the shared PTB1 Default and reciprocal profiles also passed.
+The long PPR1 control passed its existing page-open and row checks.
+
+The TAS-Mini archive
+`Accu64Validation/runs/pi-page-buffer-coincidence-8d259d0fabda`
+contains the exact ROMs, raw packets, warm preflight, and the pinned
+prior emulator comparison.
+
+[Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
+
 ### PTB1 PI terminal destination prime
 
 [#2864](../memory.md#ptb1-pi-completion-after-a-destination-row-prime)
