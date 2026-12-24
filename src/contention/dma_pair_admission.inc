@@ -26,6 +26,113 @@ static struct dma_pair_admission_capture pair_admission, pair_admission_short;
 ACCU_SCRATCH_CHECK(overlap_admission_short, sizeof(struct dma_pair_admission_capture), 8);
 ACCU_SCRATCH_CHECK(overlap_admission, sizeof(struct dma_pair_admission_capture), 8);
 
+enum { PRESSURE_SP, PRESSURE_RESIDENT, PRESSURE_MI, PRESSURE_ARMS, PRESSURE_VISITS = 1 + 2 * PRESSURE_ARMS };
+enum {
+    PRESSURE_ENABLE = 1u << 17, PRESSURE_BANK = 1u << 16, PRESSURE_EDGE_TIMEOUT = 9375,
+    PRESSURE_DRAIN_APERTURE = 16,
+};
+
+struct pressure_gap {
+    uint32_t enter, leave, slots;
+};
+
+struct pressure_phase {
+    uint32_t ri_lower, ri_upper, ri_old, ri_new, release, vi_control, vi_current, vi_end, ri_end;
+};
+
+struct pressure_visit {
+    uint32_t round, arm;
+    struct pressure_phase phase;
+    struct pressure_gap gaps[2];
+    uint32_t last_unaccepted_status, last_busy_status;
+    struct dma_pair_admission_trial trial;
+};
+
+struct pressure_packet {
+    uint32_t magic, version, order, count, errors;
+    struct dma_pair_geometry geometry;
+    struct pressure_visit rows[PRESSURE_VISITS];
+};
+_Static_assert(sizeof(struct pressure_packet) <= ACCU_probe_packet_BYTES, "WPP1 packet fits");
+enum { PRESSURE_VISIT_OFFSET = 0x100 };
+_Static_assert(PRESSURE_VISIT_OFFSET + sizeof(struct pressure_visit) <= ACCU_cache_probe_code_BYTES,
+               "WPP1 work fits after the wait code");
+
+/* Both suppressing arms call the same fixed entry. Patch only the access.
+ * There is one scheduled slot per 32 Count, with no memory logging. */
+extern const uint32_t pair_wait_image[], pair_wait_access[], pair_wait_end[];
+__asm__(
+    ".pushsection .rodata.pair_wait_image,\"a\",@progbits\n"
+    ".set push\n.set noreorder\n"
+    ".balign 32\npair_wait_image:\n"
+    "mfc0 $8,$9\n"
+    "move $2,$0\n"
+    "1: mfc0 $9,$9\n"
+    "subu $10,$9,$4\n"
+    "bgez $10,2f\n"
+    " subu $10,$9,$8\n"
+    "bltz $10,1b\n"
+    " nop\n"
+    "pair_wait_access: lw $11,0($5)\n"
+    "addiu $8,$8,32\n"
+    "b 1b\n"
+    " addiu $2,$2,1\n"
+    "2: jr $31\n"
+    " nop\n"
+    ".balign 32\npair_wait_end:\n"
+    ".set pop\n.popsection\n");
+
+static void install_pair_wait(unsigned arm)
+{
+    uint32_t *const code = (void *)ACCU_SCRATCH(cache_probe_code);
+    accu_install_code(code, pair_wait_image, (pair_wait_end - pair_wait_image) * sizeof *code);
+    if (arm != PRESSURE_MI) {
+        const uint32_t nop = 0;
+        accu_install_code(code + (pair_wait_access - pair_wait_image), &nop, sizeof nop);
+    }
+    __asm__ volatile("cache 0x14,0(%0); cache 0x14,32(%0)" :: "r"(code) : "memory");
+}
+
+static __attribute__((noinline)) void pair_gap(struct pressure_gap *gap, uint32_t start, unsigned age)
+{
+    typedef uint32_t (*wait_fn)(uint32_t, const volatile uint32_t *);
+    wait_fn wait = (wait_fn)ACCU_SCRATCH(cache_probe_code);
+    uint32_t enter = TICKS_READ();
+    uint32_t slots = wait(start + age, mi_interrupt);
+    uint32_t leave = TICKS_READ();
+    *gap = (struct pressure_gap){enter - start, leave - start, slots};
+}
+
+/* Anchor after staging the RSP and warming the suppression slot. Refresh
+ * stays enabled in every arm. Keep the RI traffic outside the timed pair. */
+static bool pair_phase(struct pressure_phase *phase)
+{
+    volatile uint32_t *const ri = (void *)0xa4700010;
+    const uint32_t began = TICKS_READ();
+    phase->vi_control = vi[0];
+    phase->vi_current = vi[4];
+    uint32_t previous_lo = TICKS_READ();
+    uint32_t previous = *ri;
+    do {
+        uint32_t lo = TICKS_READ();
+        uint32_t current = *ri;
+        uint32_t hi = TICKS_READ();
+        if (!(previous & PRESSURE_BANK) && (current & PRESSURE_BANK)) {
+            phase->ri_lower = previous_lo;
+            phase->ri_upper = hi;
+            phase->ri_old = previous;
+            phase->ri_new = current;
+            /* Space out the final RI read and the original launch sequence. */
+            while (TICKS_READ() - hi < 512) {}
+            return !phase->vi_control && (previous & current & PRESSURE_ENABLE);
+        }
+        previous = current;
+        previous_lo = lo;
+        while (TICKS_READ() - hi < 16) {}
+    } while (TICKS_READ() - began < PRESSURE_EDGE_TIMEOUT);
+    return false;
+}
+
 /* Write directly into the visit slot. A structure return and the copy
  * into the slot can call libc while the SP transfer is still active. */
 static __attribute__((noinline, aligned(32))) void pair_dma_sample(
@@ -44,16 +151,25 @@ static __attribute__((noinline, aligned(32))) void pair_dma_sample(
     sample->sp.hi = TICKS_READ() - start;
 }
 
-static bool pair_admission_run(const struct dma_pair_geometry *g,
-                               struct dma_pair_admission_trial *t, bool autonomous)
+static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geometry *g,
+                                                      struct dma_pair_admission_trial *t, bool autonomous,
+                                                      struct pressure_visit *pressure)
 {
     const uint32_t initial_dp = dpc[DPC_CURRENT];
     accu_dma_pair_admission_stage(g, autonomous);
+    if (pressure && !pair_phase(&pressure->phase)) {
+        t->failed = 128;
+        return false;
+    }
     uint32_t start = TICKS_READ();
     accu_rsp_yield_start(RSP_GFX_ENTRY, false);
     t->release_hi = TICKS_READ() - start;
+    const bool suppress = pressure && pressure->arm != PRESSURE_SP;
+    if (suppress)
+        pair_gap(&pressure->gaps[0], start, 120000);
 
     uint32_t previous = 0, last_unaccepted = 0, last_busy = 0, last_no_irq = 0;
+    uint32_t unaccepted_status = 0, busy_status = 0;
     /* A runtime time conversion reloads RDK's console type on each pass.
      * Its cache line can alias the visit's live edge flags and repeatedly
      * refill from RDRAM during this otherwise resident completion poll. */
@@ -75,19 +191,30 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
             }
         }
 
-        if (issued && !t->event[ADMIT_ISSUE].hi)
+        if (issued && !t->event[ADMIT_ISSUE].hi) {
             t->event[ADMIT_ISSUE] = (struct onset_edge){previous, hi, status};
+            if (suppress && t->event[ADMIT_ACTIVE].hi)
+                pair_gap(&pressure->gaps[1], start, 242000);
+        }
         if (first && busy) {
             last_busy = lo;
+            busy_status = status;
             if (!t->event[ADMIT_ACTIVE].hi) {
                 t->event[ADMIT_ACTIVE] = (struct onset_edge){last_unaccepted, hi, status};
+                if (pressure)
+                    pressure->last_unaccepted_status = unaccepted_status;
                 pair_dma_sample(&t->accepted, start);
+                if (suppress && issued)
+                    pair_gap(&pressure->gaps[1], start, 242000);
             }
         } else if (t->event[ADMIT_ACTIVE].hi && !t->event[ADMIT_DRAIN].hi) {
             t->event[ADMIT_DRAIN] = (struct onset_edge){last_busy, hi, status};
+            if (pressure)
+                pressure->last_busy_status = busy_status;
             pair_dma_sample(&t->drained, start);
         } else if (!issued) {
             last_unaccepted = lo;
+            unaccepted_status = status;
         }
 
         if (hi >= DMA_PAIR_PHASE_COUNT && !t->checkpoint.sp.hi)
@@ -147,6 +274,11 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
     if ((t->final_mi & MI_DP) || (t->ack & (MI_DP | MI_SP)) ||
         dpc[DPC_CURRENT] != initial_dp || (dpc[DPC_STATUS] & DPC_BUSY))
         t->failed |= 64;
+    if (pressure) {
+        pressure->phase.release = start;
+        pressure->phase.vi_end = vi[4];
+        pressure->phase.ri_end = *(volatile uint32_t *)0xa4700010;
+    }
     return true;
 }
 
@@ -175,9 +307,92 @@ static void score_pair_admission(struct accu_result *result,
     }
 }
 
+static __attribute__((cold, noinline)) void dma_pair_pressure(
+    struct accu_result *result, struct dma_pair_admission_capture *capture, unsigned order)
+{
+    struct pressure_packet *p = (void *)ACCU_SCRATCH(probe_packet);
+    struct pressure_visit *v = (void *)(ACCU_SCRATCH(cache_probe_code) + PRESSURE_VISIT_OFFSET);
+    struct dma_pair_admission_trial *t = &capture->visits[0][1];
+    memset(p, 0, sizeof *p);
+    p->magic = 0x57505031; /* WPP1 */
+    p->version = 1;
+    p->order = order;
+    p->geometry = capture->geometry;
+    if ((si_regs[6] & 3u) || (*(volatile uint32_t *)0xa4600010 & 3u)) {
+        p->errors = 16u;
+        goto capture_pressure;
+    }
+    /* The same predetermined full visit warms release and polling.
+     * Keep its raw edges and check its guards along with the six
+     * comparison visits. Its cold release does not enter a contrast. */
+    for (unsigned group = 0; group < 3; ++group) {
+        const unsigned count = group ? PRESSURE_ARMS : 1;
+        uint32_t phase_lo = 0, phase_hi = UINT32_MAX;
+        for (unsigned i = 0; i < count; ++i) {
+            const unsigned arm = group && ((order - 1) ^ (group - 1))
+                ? PRESSURE_ARMS - 1 - i : i;
+            memset(v, 0, sizeof *v);
+            memset(t, 0, sizeof *t);
+            v->round = group;
+            v->arm = arm;
+            install_pair_wait(arm);
+            bool complete = pair_admission_run(&capture->geometry, t, true, v);
+            v->trial = *t;
+            p->rows[p->count++] = *v;
+            if (t->failed)
+                p->errors |= 1u;
+            if (!complete)
+                goto capture_pressure;
+
+            const struct pressure_phase *phase = &v->phase;
+            const uint32_t lo = phase->release - phase->ri_upper;
+            const uint32_t hi = phase->release + t->release_hi - phase->ri_lower;
+            if (lo > phase_lo)
+                phase_lo = lo;
+            if (hi < phase_hi)
+                phase_hi = hi;
+            if (phase->vi_current != phase->vi_end || !(phase->ri_end & PRESSURE_ENABLE))
+                p->errors |= 2u;
+            const uint32_t active_flags = SP_STATUS_SIG1 | SP_STATUS_DMA_BUSY;
+            if (!t->event[ADMIT_ACTIVE].lo ||
+                (v->last_unaccepted_status & active_flags) == active_flags ||
+                !(v->last_busy_status & SP_STATUS_DMA_BUSY) ||
+                (arm != PRESSURE_SP &&
+                 (!v->gaps[0].slots || !v->gaps[1].slots ||
+                  t->event[ADMIT_ACTIVE].lo <= v->gaps[0].leave ||
+                  t->event[ADMIT_DRAIN].lo <= v->gaps[1].leave)))
+                p->errors |= 4u;
+        }
+        if (phase_lo > phase_hi)
+            p->errors |= 8u;
+    }
+capture_pressure:
+    accu_exact(result, p->errors, 0);
+    if (result->kind == ACCU_EQUAL) {
+        for (unsigned group = 1; group <= 2; ++group) {
+            const struct pressure_visit *rows = &p->rows[1 + (group - 1) * PRESSURE_ARMS];
+            const bool reverse = (order - 1) ^ (group - 1);
+            const struct dma_pair_admission_trial *ordinary = &rows[reverse ? PRESSURE_ARMS - 1 : 0].trial;
+            for (unsigned i = 0; i < PRESSURE_ARMS; ++i) {
+                if (rows[i].arm == PRESSURE_SP)
+                    continue;
+                /* Grade the latest possible drain contrast with aperture
+                 * margin. The separate admission and second-leg duration
+                 * contrast includes zero on the original console. */
+                int32_t latest = (int32_t)rows[i].trial.event[ADMIT_DRAIN].hi -
+                    ((int32_t)ordinary->event[ADMIT_DRAIN].lo - (int32_t)ordinary->release_hi);
+                (void)accu_timing_at_most(latest, PRESSURE_DRAIN_APERTURE);
+            }
+        }
+    }
+    accu_probe_capture(DMA_PAIR_ADMISSION_SHORT_ID, p,
+                       offsetof(struct pressure_packet, rows) + p->count * sizeof(*p->rows));
+}
+
 __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
                                                        struct dma_pair_admission_capture *report,
-                                                       struct dma_pair_admission_capture *capture, unsigned repeats)
+                                                       struct dma_pair_admission_capture *capture, unsigned repeats,
+                                                       unsigned pressure_order)
 {
     memset(report, 0, sizeof *report);
     memset(capture, 0, sizeof *capture);
@@ -209,12 +424,17 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
     vi[0] = 0;
     dma_barrier();
 
+    if (pressure_order) {
+        dma_pair_pressure(result, capture, pressure_order);
+        return;
+    }
+
     uint32_t failed = 0;
     for (unsigned n = 0; n < repeats; ++n) {
         for (unsigned i = 0; i < DMA_PAIR_ADMISSION_ARMS; ++i) {
             unsigned arm = i ^ (n & 1);
             struct dma_pair_admission_trial *t = &capture->visits[n][arm];
-            const bool complete = pair_admission_run(&capture->geometry, t, arm != 0);
+            const bool complete = pair_admission_run(&capture->geometry, t, arm != 0, NULL);
             failed |= t->failed << (arm * 8);
             if (!complete)
                 goto done;
@@ -229,7 +449,7 @@ done:
 static void dma_pair_admission_case(struct accu_result *result)
 {
     dma_pair_admission(result, &pair_admission,
-                       (void *)ACCU_SCRATCH(overlap_admission), OVERLAP_REPEATS);
+                       (void *)ACCU_SCRATCH(overlap_admission), OVERLAP_REPEATS, 0);
 }
 
 static void dma_pair_admission_short(struct accu_result *result)
@@ -240,8 +460,15 @@ static void dma_pair_admission_short(struct accu_result *result)
     }
     /* Preserve the qualified D-cache indices while polling both DMA legs. */
     dma_pair_admission(result, &pair_admission_short,
-                       (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS);
+                       (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS,
+                       accu_test_argument());
 }
+
+static const struct accu_parameter_range ranges_1576[] = {
+    {1, 2, 1, "Autonomous poll pressure, reciprocal order"},
+};
+static const struct accu_parameters parameters_1576 = {.ranges = ranges_1576, .range_count = 1};
+const struct accu_test_meta accu_meta_1576 = {.parameters = &parameters_1576};
 
 void accu_pair_admission_report(unsigned id, const struct accu_result *result,
                                 struct text_chunk *chunk, overlap_text_line emit)

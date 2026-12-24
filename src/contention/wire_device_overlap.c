@@ -3,6 +3,8 @@
 #include "device_overlap.h"
 #include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
+#include "probe_capture.h"
+#include "scratch_code.h"
 
 #include <inttypes.h>
 #include <rdk.h>
@@ -2058,7 +2060,8 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
     ACCU_ON_DEMAND(SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case,
                    .expansion = true, .emit = accu_pair_admission_report),
     ACCU_EXPANSION_TEST(DMA_PAIR_ADMISSION_SHORT_ID, "rsp.wrapping-read-admission (Count)", dma_pair_admission_short,
-                        .flags = ACCU_TEST_QUIET, .emit = accu_pair_admission_report),
+                        .flags = ACCU_TEST_QUIET, .emit = accu_pair_admission_report,
+                        .meta = &accu_meta_1576),
     ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read [ppm]", dma_serial_case,
                         .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue,
