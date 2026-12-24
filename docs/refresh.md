@@ -764,6 +764,42 @@ python3 -B tools/check_ri_collision_demand.py mailbox.bin --json branch.json --c
 
 [Original-console qualification](qualification/timing-state.md#rcd1-quiet-load-return-and-branch-dependencies)
 
+### BANK read cutoff and parked RAM hold
+
+Parameters `0x08` and `0x09` of #2497 run RBH1 in forward and reverse
+order. Both treatments cross an empty progressive NTSC field with
+closed H_START and identical sync registers. The first stops VI output.
+The second runs with color enabled and leaves the vertical window empty.
+PI is idle throughout. No DMA offer occurs in this scope.
+
+The RCD1 assembly template uses PGW1's physical guard word `0x1a6308`
+and uncached same-page prime `0x1a6200`. Separate visits put RI_REFRESH,
+the KSEG1 guard, or the resident alias of the guard at the fixed `LW`.
+The prime returns before the register-only phase gate. Both CPU Count
+halves use the DPC-calibrated origin. The packet records the prime,
+opening and closing Count triplets, BANK brackets and payload and tag
+witnesses for both transition directions.
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+The fine sweep measures a first delayed load and a first settled load
+against the independently sampled BANK read cutoff. Late BANK probes
+constrain the fractional line period. The fit keeps every cadence
+consistent with the prior and following BANK brackets and the timed
+old and new bit observations. The brackets number refresh opportunities.
+Each timed bit is classified using that visit's preceding BANK state.
+Subtraction on each fitted clock cancels
+the shared epoch before comparing the two VI treatments. The quiet
+dependent duration is 37 CPU clocks. Subtract it from the delayed
+return to estimate the end of the extra wait. The ROM checks the quiet
+and resident controls and the three RAM boundaries relative to the BANK
+cutoff. Each boundary must have a bounded aperture and admit an empty-V
+minus stopped shift within four CPU clocks of zero.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rbh1.z64 2497 8
+python3 -B tools/check_ri_bank_hold.py mailbox.bin --check
+```
+
 ## BANK phase across the automatic refresh gate
 
 ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
