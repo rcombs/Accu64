@@ -563,6 +563,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mwb1.z64 2680 2
 python3 -B tools/decode_mi_after_writeback.py capture.bin
 ```
 
+#### Writeback overlap by successor
+
+#2680 parameters `a` and `b` select MWR1 in reciprocal orders.
+They keep the MWB1 CACHE at `0x801a6380` and successor LW at
+`0x801a6428`, with no SYNC and 0, 2, 4, 8, 12 or 24 integer
+slots before the successor stamp. Targets are MI_VERSION, VI_WIDTH,
+SP_STATUS, DPC_STATUS, RI_REFRESH, halted SP DMEM, the uncached
+final line and an arithmetic control at the load PC. Each target
+replays the same-page, displaced-page and final-line-only histories
+with matched dirty, clean and register-only predecessor controls.
+
+The copied worker warms the original code and operands, then
+brackets rising RI BANK. Its guarded DPC origin selects phases
+0, 2 and 4 before the CACHE train. The opening triplet and fixed
+one-clock issue pair recover the half of Count before the read.
+The dependent use precedes the return triplet and all subsequent
+device observations. This separates the CACHE issue interval
+from read service and total CPU clocks. The no-CACHE references
+match each active arm at its realized successor phase and
+refresh-relative age. The ROM checks the tags, backing words and
+stable device registers, and retains the raw timing stamps.
+[VR4300 User's Manual, load interlock, Count, and CACHE](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM scores the issue interval, isolated service, and each
+phase's dirty-minus-clean read-service difference. With the
+same-page predecessor, the final dirty hit adds six clocks before
+the successor opens. Read service adds another six clocks for
+immediate MI and three for the external replies. The external
+paths converge by four slots and MI by eight. Displacement leaves
+a positive register residual at 12 slots and none at 24. Halted
+DMEM has a longer isolated service than the remote register
+reads and follows their dirty-minus-clean curve. An uncached
+read of the final RDRAM line can gain row locality after the
+dirty write. RAW reports signed CPU clocks. The shared test row
+rounds a timing error outward to Count.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mwr1.z64 2680 a
+python3 -B tools/decode_writeback_return.py mailbox.bin --check --json
+```
+
 #### Dirty victim, isolated writeback and SP lead
 
 #2680 parameters 3 and 4 select the reciprocal DVR1 eviction sweep.
