@@ -4628,6 +4628,45 @@ python3 -B tools/check_dirty_ld_context.py cold-a/mailbox.bin cold-b/mailbox.bin
 
 [Original-console and emulator qualification](qualification/cpu.md#dlr1-independent-load-trains-across-dirty-replacements)
 
+### Context width with horizontal blanking
+
+DLR1 parameter 2 compares stopped VI with RGBA16 enabled.
+Both treatments use width 320, X scale 512, NTSC H_SYNC 3093,
+and H_START zero. The fixture crosses an empty vertical window
+and programs the normal vertical range before approaching line
+192 in both arms. The copied worker brackets the common beam
+and rising RI BANK edges, selects the VI type, and waits for two
+further rising edges before priming the chosen RDRAM row. Both
+arms retain ordinary refresh and use the same DPC-relative Count
+gate. The sampler resumes RI and VI observations after the
+ordered stamp.
+
+The LW and LD trains touch both halves of consecutive lines
+at physical `0x406100`. Each cold line replaces a clean alias
+from `0x432100`. The two primer addresses use the target row
+or a different row of the same bank. A first-use cut, a four-line
+train and a twelve-line train expose first-row service separately
+from the subsequent fills. SW and SD have a first-store cut and
+a four-line train. Each has a resident control. The same cold
+trailing LD and ordered stamp follow each body.
+
+The ROM checks the cache tags, both returned load operands, the
+primer value, the store bytes after writeback and the surrounding
+guards. It requires a shared RI opening interval for each width and
+video cohort and scores all three checkpoints on the measured
+Count half. Use parameter 1 for the existing near-refresh holdout.
+The VR4300 documents the common 16-byte D-cache line and the load
+and store miss interlocks. The timing checkpoints observe CPU-visible
+service at fixed instruction addresses.
+[VR4300 User's Manual §§4.6.5–4.6.7 and §11.2.2](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dlr-blank.z64 2461 2
+python3 -B tools/check_dirty_ld_context.py capture.bin --check --json
+```
+
+[Original-console qualification](qualification/cpu.md#dlr1-context-width-with-horizontal-blanking)
+
 ## Adjacent dirty replacement cadence
 
 **#1589** runs ADR1 in NTSC Default. Use `RUN 1589` followed by
