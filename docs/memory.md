@@ -4337,10 +4337,11 @@ and store-density contrasts, and the signed change between
 launch phases at lengths with both cuts. The decoder pairs
 intersecting apertures and subtracts separately launched
 prefixes to expose the 512-to-1,024-line increment.
-Default takes the next eligible scanline to fit its runtime budget.
-Its phase check includes the uncertainty of both measured edge
-brackets and still requires the 1,024-line visible contrast to fall
-at the late gate.
+Default takes the next eligible scanline for its 64- and 512-line
+pairs. Both 1,024-line phases use the same fixed VI_CURRENT 192
+edge as the full matrix. The Default phase check includes the
+uncertainty of both measured edge brackets and requires the
+1,024-line visible contrast to fall at the late gate.
 
 At 1,024 lines both profiles also check the late-minus-early issue
 span independently in each horizontal window, for each store density.

@@ -206,8 +206,8 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
                                  unsigned lines, bool full)
 {
     dws_install(code, r->dense);
-    /* Match the compact late 1,024-line pair to the sparse control's half-line. */
-    const unsigned anchor = full ? DWS_ANCHOR_LINE : lines == DWS_LONG_LINES && r->phase ? DWS_MIN_BEAM : 0;
+    /* Both long phases share the full sweep's qualified scanline. */
+    const unsigned anchor = full || lines == DWS_LONG_LINES ? DWS_ANCHOR_LINE : 0;
     dws_measure_at(r, code, scan, lines, anchor);
 }
 
