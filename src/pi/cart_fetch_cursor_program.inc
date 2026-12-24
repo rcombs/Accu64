@@ -65,6 +65,7 @@ pfc_runner:
     ori     $v0,$zero,PFC_SENTINEL
     ori     $t8,$zero,PFC_SENTINEL
     move    $v1,$zero
+    move    $k0,$zero
     /* Use the same Count wrap guard and six launch phases as FST1. */
     mfc0    $t7,$9
     sltiu   $t7,$t7,-64
@@ -98,6 +99,13 @@ pfc_runner:
 pfc_jump:
     jalr    $a1
      nop
+    mfc0    $k1,$9
+    nop
+    nop
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $a3,$9
 pfc_final_read:
     /* Both cursor reads are on the warmed, cached return path.
        Preserve the ROM sample before publishing any trace data. */
@@ -116,6 +124,10 @@ pfc_final_read:
     sw      $t5,PFC_FINAL+4($s0)
     sw      $t6,PFC_FINAL+8($s0)
     sw      $t7,PFC_FINAL+12($s0)
+    sw      $k0,PFC_TAP($s0)
+    sw      $k1,PFC_CLOSE($s0)
+    sw      $a2,PFC_CLOSE+4($s0)
+    sw      $a3,PFC_CLOSE+8($s0)
     ori     $t0,$zero,1
     sw      $t0,PFC_COMPLETE($s0)
 .Lpfc_exit:
@@ -126,13 +138,18 @@ pfc_final_read:
      daddiu  $sp,$sp,32
     .org pfc_runner+PFC_CODE_BYTES
 
-    /* VR4300 UM §§4.1–4.2 and 12.7.2 describe the pipeline and
-       system interface. Keep these cartridge bodies free of CP0
-       reads to isolate PI_CART_ADDR from Count transfer timing. */
-    .macro pfc_body probe,branch=0,cart_data=0
+    /* The tap variants replace one existing NOP at the same page offset.
+       The original arms provide the cartridge-fetch control. */
+    .macro pfc_body probe,branch=0,cart_data=0,tap=0
 .Lpfc_body\@:
     ori     $v1,$zero,PFC_COOKIE
-    .space PFC_EARLY_PC-4
+    .rept (PFC_EARLY_PC-4)/4
+      .if . - .Lpfc_body\@ == \tap
+      mfc0  $k0,$9
+      .else
+      nop
+      .endif
+    .endr
     .if \cart_data
     lw      $t8,0($s1)
     .elseif \probe == PFC_EARLY_PC
@@ -140,7 +157,13 @@ pfc_final_read:
     .else
     nop
     .endif
-    .space PFC_BRANCH_PC-PFC_EARLY_PC-4
+    .rept (PFC_BRANCH_PC-PFC_EARLY_PC-4)/4
+      .if . - .Lpfc_body\@ == \tap
+      mfc0  $k0,$9
+      .else
+      nop
+      .endif
+    .endr
     .if \branch
     bnez    $a0,.Lpfc_return\@
     .else
@@ -165,6 +188,8 @@ pfc_final_read:
     jr      $ra
     .if \probe == PFC_DELAY_PC
     lw      $v0,4($a0)
+    .elseif \tap == PFC_DELAY_PC
+    mfc0    $k0,$9
     .else
     nop
     .endif
@@ -173,9 +198,9 @@ pfc_final_read:
     .endif
     .endm
 
-    .macro pfc_rom_body probe,branch=0
+    .macro pfc_rom_body probe,branch=0,tap=0
     .rept FST_ROM_COPIES
-    pfc_body \probe,\branch
+    pfc_body \probe,\branch,0,\tap
     .space FST_ROM_COPY-CPW_BODY_BYTES
     .endr
     .endm
@@ -196,5 +221,9 @@ pfc_bodies:
     pfc_rom_body PFC_DELAY_PC
     pfc_rom_body -1,1
     pfc_rom_body PFC_BRANCH_DELAY,1
+    pfc_rom_body PFC_EARLY_PC,0,20
+    pfc_rom_body PFC_EARLY_PC,0,28
+    pfc_rom_body PFC_BRANCH_DELAY,1,36
+    pfc_rom_body PFC_BRANCH_DELAY,1,60
 pfc_bodies_end:
     .set pop

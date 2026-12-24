@@ -10,7 +10,9 @@
 #define PFC_SAMPLE         48
 #define PFC_FINAL          60
 #define PFC_COMPLETE       76
-#define PFC_WORK_BYTES     80
+#define PFC_TAP            80
+#define PFC_CLOSE          84
+#define PFC_WORK_BYTES     96
 
 #define PFC_CODE_BYTES     0x300
 #define PFC_CACHED_OFFSET  0x400

@@ -5,7 +5,7 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
-from struct import Struct
+from struct import Struct, unpack_from
 
 try:
     from .scope_mailbox import decode as decode_mailbox
@@ -14,6 +14,7 @@ except ImportError:
 
 HEADER = Struct(">44I")
 ROW = Struct(">24I")
+TAP_ROW = Struct(">30I")
 HEADER_FIELDS = """magic version stride expected complete flags elapsed profile qualified
 rom rom_stride cached runner jump final_read source_word age vi_control h_start v_start ri_before
 mask_before mask_after cart_signature usb_status hw_revision firmware fw_revision
@@ -28,6 +29,7 @@ ARMS = ("nop", "early", "before-jr", "jr-delay", "branch-nop", "branch-delay", "
 OFFSETS = (None, 24, 52, 60, None, 44, 52, 52)
 CACHED = 6
 SENTINEL, MARKER = 0x6E47, 0x51C3
+TAPS = ((1, 1, 0), (1, 6, 20), (1, 7, 28), (5, 5, 0), (5, 8, 36), (5, 9, 60))
 
 
 def decode(raw):
@@ -40,20 +42,28 @@ def decode(raw):
         raise ValueError("truncated PFC1 header")
     p = dict(zip(HEADER_FIELDS, HEADER.unpack_from(raw), strict=True))
     rows = p["expected"]
-    if ((p["magic"], p["version"], p["stride"], rows) != (0x50464331, 1, ROW.size, 2 * len(ARMS) * PHASES)
-            or p["profile"] not in (0, 1) or p["complete"] > rows
-            or len(raw) != HEADER.size + p["complete"] * ROW.size
+    timing = p["version"] >= 2
+    taps = p["profile"] == 2
+    layout = TAP_ROW if timing else ROW
+    header_size = HEADER.size + (4 if p["version"] == 3 else 0)
+    if ((p["magic"], p["stride"], rows) != (0x50464331, layout.size, 2 * len(TAPS if taps else ARMS) * PHASES)
+            or p["version"] not in (1, 2, 3) or p["profile"] not in (0, 1, 2)
+            or taps and not timing or p["complete"] > rows
+            or len(raw) != header_size + p["complete"] * layout.size
             or mailbox is not None and mailbox["parameter"] != p["profile"]):
         raise ValueError("incorrect PFC1 layout or schedule")
     p["mailbox"] = mailbox
+    if p["version"] == 3:
+        p["phase_origin"], = unpack_from(">I", raw, HEADER.size)
     p["rows"] = samples = []
     cart = UNCACHED_ROM + p["rom"]
-    for i, values in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        r = dict(zip(ROW_FIELDS, values, strict=True))
+    for i, values in enumerate(layout.iter_unpack(raw[header_size:])):
+        r = dict(zip(ROW_FIELDS, values[:24], strict=True))
         visit, step = divmod(i, rows // 2)
-        reverse = bool(visit ^ p["profile"])
-        arm, phase = divmod(rows // 2 - step - 1 if reverse else step, PHASES)
-        entry = p["cached"] if arm >= CACHED else cart + arm * p["rom_stride"]
+        reverse = bool(visit ^ (p["profile"] == 1))
+        plan, phase = divmod(rows // 2 - step - 1 if reverse else step, PHASES)
+        arm, block, tap = TAPS[plan] if taps else (plan, plan, 0)
+        entry = p["cached"] if arm >= CACHED else cart + block * p["rom_stride"]
         offset = OFFSETS[arm]
         referent = cart if arm >= CACHED else entry + (60 if offset is None else offset)
         if (r["visit"], r["arm"], r["phase"], r["entry"], r["reference"], r["source"]) != (
@@ -62,6 +72,17 @@ def decode(raw):
         r.update(sequence=i, name=ARMS[arm], reverse=reverse,
                  probe_pc=None if offset is None else entry + offset)
         if r["complete"]:
+            if timing:
+                stamp, close, close_mid, close_last, offset_tap, clocks = values[24:]
+                opening_half = ((r["count1"] - r["count0"]) & 0xffffffff) - 1
+                lower = 2 * ((stamp - r["opening"]) & 0xffffffff) - opening_half if tap else None
+                if offset_tap != tap:
+                    raise ValueError(f"wrong timing tap at PFC1 row {i}")
+                r.update(tap=tap, close=(close, close_mid, close_last), cycles=clocks,
+                         tap_cycles=(lower, lower + 1) if lower is not None else None)
+                if taps and p["version"] == 3 and p["qualified"]:
+                    r["rcp_phase"] = (2 * (((r["opening"] - p["phase_origin"]) & 0xffffffff) % 3)
+                                      + opening_half)
             r["ri_age"] = [(r["opening"] - r[k]) & 0xFFFFFFFF for k in ("ri_hi", "ri_lo")]
             for k in ("before", "cursor", "final", "repeat"):
                 r[f"{k}_offset"] = (r[k] & PHYSICAL_MASK) - r["reference"] if k != "cursor" or offset is not None else None
@@ -99,9 +120,14 @@ def main():
             groups = defaultdict(list)
             for r in p["rows"]:
                 if r["complete"]:
-                    groups[r["name"]].append(r)
-            for name, rows in groups.items():
+                    groups[r["name"], r.get("tap", 0)].append(r)
+            for (name, tap), rows in groups.items():
                 observed = {key: sorted({r[key] for r in rows}) for key in ("cursor_offset", "final_offset", "final_status")}
+                if p["profile"] == 2:
+                    name = f"{name} tap +{tap}" if tap else f"{name} no tap"
+                    observed["cycles"] = sorted({r["cycles"] for r in rows})
+                    if tap:
+                        observed["tap_cycles"] = sorted({r["tap_cycles"] for r in rows})
                 print(f"  {name} {observed}")
 
 
