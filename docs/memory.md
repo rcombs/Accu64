@@ -5834,6 +5834,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dpt-early.z64 2843 4
 python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 ```
 
+#### Clean and dirty donor transitions
+
+Select #2843 parameter 5 for DPM1. The aligned 64-line prefix
+keeps the DPE1 target and donor addresses and primes the same
+target page. H_START is closed, V is empty, and refresh is
+enabled. The DPC origin selects phase 4 at the CURRENT 192
+compare bracket. The two launch ages are 42 and 138 Count.
+
+Each quartet visits CC, DC, CD and DD, where C is a clean
+resident donor and D is a dirty one at the same physical
+address. Reciprocal traversal reverses the sequence. Both
+preparations give the cached line identical contents. Only a
+dirty donor starts with a different backing marker. The
+load-only third donor is the fixed witness for what carries
+past allocation two. Index Load Tag checks residency and
+physical tags, and the backing markers verify publication.
+
+Fixed Count slots bracket the first three allocating stores.
+The first pair still issues all eight stores. A branch after
+allocation one adds either zero or 96 Count of register-only
+padding and reaches the same second allocating SW. The ROM
+checks each return, both return-to-return intervals, the
+64-line close, and the signed donor contrasts at matched
+openings. A dirty donor leaves a wait at the following SW.
+The added gap reduces the first-to-second cost while the
+second-to-third cost persists. RI BANK and CURRENT witnesses
+are sampled outside the timed interval.
+[VR4300 User's Manual §§4.9, 5.4.8 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpm1.z64 2843 5
+python3 -B tools/check_dirty_train_mixed.py --check mailbox.bin
+```
+
 ### Short posted tail and hit spacing
 
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
