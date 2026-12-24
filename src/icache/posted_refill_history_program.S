@@ -12,6 +12,7 @@
     .globl pph_dwell_branch, pph_dwell_jump, pph_dwell_slot, pph_launch_marker
     .globl pph_warm_bound, pph_invalidate_entry, pph_invalidate_final
     .globl pph_redirect_pair, pph_finish, pph_restore, pph_admission_stamp
+    .globl pph_single_first, pph_single_slot
 
     .macro pph_tag op, addr, offset
     li      $t9,\addr
@@ -251,4 +252,20 @@ pph_launch_marker:
     addiu   $t9,$zero,1
 pph_admission_stamp:
     mfc0    $s2,$9
+
+    .balign 32
+pph_single_first:
+    .org pph_single_first+24
+    /* Only the first line can miss. The follower is warmed in both
+       cases and supplies two more half-rate Count samples (§6.3.3). */
+    mfc0    $t5,$9
+    addiu   $t9,$t9,7
+    nop
+    mfc0    $t6,$9
+    nop
+    .word   0x08000000 | (((PDF_CODE+pph_finish-pph_runner) >> 2) & 0x03ffffff)
+     mfc0   $t7,$9
+    .org pph_single_first+64
+pph_single_slot:
+    mfc0    $t3,$9
     .set pop

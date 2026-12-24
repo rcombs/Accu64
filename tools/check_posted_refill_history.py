@@ -11,6 +11,7 @@ from struct import Struct
 
 ID = 2530
 COMPANION = 2543
+FIRST_FETCH = 2852
 HEADER = Struct(">34I")
 EXTENSION = Struct(">2I")
 ROWS = {1: Struct(">45I"), 2: Struct(">46I"), 3: Struct(">49I")}
@@ -18,11 +19,13 @@ MASK = (1 << 32) - 1
 SPACINGS = (0, 3, 6, 9, 12, 18, 128)
 LEGACY_DEFAULT = 2 * 6 * 16
 SPACING_AT_ONE_AGE = 2 * len(SPACINGS) * 6 * 2 * 3
-SUCCESSORS = ("original", "cold", "resident", "admission")
+SUCCESSORS = ("original", "cold", "resident", "admission", "first-cold", "first-resident")
 PRECURSORS = (0, 12, 128)
 POST_GAPS = (0, 4, 8, 16, 32)
 DEFAULT_GAPS = (0, 8, 32)
 SUCCESSOR_CELLS = 6 * 4
+FIRST_CONDITIONS = ((0, 0), (0, 1), (0, 2), (12, 0), (12, 1), (128, 0), (128, 1))
+FIRST_VISIT = len(FIRST_CONDITIONS) * 2 * SUCCESSOR_CELLS
 
 
 def successor_count(gaps):
@@ -56,6 +59,8 @@ def decode(raw):
         expected_counts += (successor_count(POST_GAPS),) * 2
     if test_id == COMPANION:
         expected_counts = (successor_count(DEFAULT_GAPS),)
+    elif test_id == FIRST_FETCH:
+        expected_counts = (2 * FIRST_VISIT,) * 2
     elif test_id != ID:
         raise ValueError("Unknown PPH1 test ID")
     if argument >= len(expected_counts):
@@ -65,28 +70,39 @@ def decode(raw):
     seen = set()
     rows = []
     successor_run = test_id == COMPANION or argument in (5, 6)
+    first_run = test_id == FIRST_FETCH
     gaps = DEFAULT_GAPS if test_id == COMPANION else POST_GAPS
     for index, r in enumerate(row_format.iter_unpack(raw[header_size:])):
         visit, lead, requested, replace, spacing, conflict, posted, error, cycles, prefix, phase, ri_before = r[:12]
         gap, successor = r[47:49] if version == 3 else (0, 0)
         sweep = argument in (3, 4) or (version >= 2 and argument == 0 and index >= LEGACY_DEFAULT)
-        sweep = sweep and not successor_run
+        sweep = sweep and not successor_run and not first_run
         if version == 1:
             if max(spacing, posted) > 1:
                 raise ValueError("Invalid legacy PPH1 arm")
             spacing *= 128
             posted *= 2
-        valid_spacings = PRECURSORS if successor_run else SPACINGS if sweep else (0, 128)
-        leads = (384, 1024) if argument and not successor_run else (384,)
+        valid_spacings = PRECURSORS if successor_run or first_run else SPACINGS if sweep else (0, 128)
+        leads = (384, 1024) if argument and not successor_run and not first_run else (384,)
         if (visit > 1 or lead not in leads or
                 requested >= 6 or phase >= 6 or replace > 1 or spacing not in valid_spacings):
             raise ValueError("Invalid PPH1 arm")
-        valid_posts = (0, 1) if successor_run else range(3) if sweep else (0, 2)
+        valid_posts = (0, 1) if successor_run else range(3) if sweep or first_run else (0, 2)
         if conflict > (0 if sweep or successor_run else 1) or posted not in valid_posts:
             raise ValueError("Invalid PPH1 arm")
         if successor_run:
             if visit != (argument == 6) or successor not in (1, 2, 3) or gap not in gaps or (successor == 3 and gap):
                 raise ValueError("Invalid PPH1 successor arm")
+        elif first_run:
+            order, cell = divmod(index, FIRST_VISIT)
+            order ^= argument == 0
+            if order:
+                cell = FIRST_VISIT - 1 - cell
+            group, arm = divmod(cell, SUCCESSOR_CELLS)
+            expected_arm = order, arm // 4, arm & 1, (arm >> 1) & 1, group % 2 + 4
+            if (visit, requested, replace, conflict, successor) != expected_arm or gap or (
+                    spacing, posted) != FIRST_CONDITIONS[group // 2]:
+                raise ValueError("Invalid PPH1 first-fetch arm")
         elif successor or gap:
             raise ValueError("Unexpected PPH1 successor fields")
         key = sweep, visit, lead, requested, replace, spacing, conflict, posted, successor, gap
@@ -96,7 +112,7 @@ def decode(raw):
         counts = r[13:19]
         near, launch, slot, edge_lo, edge_hi, gate, ri = r[19:26]
         near_to_launch = 5 + spacing
-        near_slot = r[45] if sweep or successor_run else None
+        near_slot = r[45] if sweep or successor_run or first_run else None
         if near_slot is not None:
             near_delta = elapsed(near, near_slot)
             half = (near_delta - 1 + near_to_launch) & 1
@@ -119,6 +135,8 @@ def decode(raw):
                          prefix_aperture=[elapsed(edge_hi, counts[2]), elapsed(edge_lo, counts[2])],
                          slot_count=elapsed(launch, slot), destination_count=elapsed(slot, counts[3]),
                          tags=[r[26:31], r[31:36]], primes=r[36:39], backing=r[39:43], marker=r[43], done=r[44]))
+        if first_run:
+            rows[-1]["sink_status"] = r[46]
     return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count,
                 expected=expected, flags=flags, test_id=test_id, copied_finish=copied_finish,
                 pcs=dict(zip(("runner", "settle", "launch", "slots", "entry", "follower", "destination", "stamp"),
@@ -182,7 +200,7 @@ def spacing_contrasts(packet):
 def successor_contrasts(packet):
     groups = defaultdict(lambda: defaultdict(list))
     for row in packet["rows"]:
-        if row["successor"] != "original" and not row["flags"]:
+        if row["successor"] in ("cold", "resident", "admission") and not row["flags"]:
             key = row["visit"], row["lead"], row["spacing"], row["gap"], row["successor"], row["phase"]
             groups[key][row["replace"], row["posted"]].append(row)
     for (visit, lead, spacing, gap, successor, phase), arms in sorted(groups.items()):
@@ -223,6 +241,25 @@ def compare(rows, visit, lead, phase, axis, fixed):
                 posting_base=b - a, posting_treatment=d - c, interaction=(d - c) - (b - a))
 
 
+def first_fetch_differences(packet):
+    if packet["test_id"] != FIRST_FETCH:
+        return
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in packet["rows"]:
+        if not row["flags"]:
+            key = tuple(row[k] for k in ("visit", "spacing", "posted", "conflict", "successor", "phase"))
+            groups[key][row["replace"]].append(row)
+    for key, pair in sorted(groups.items()):
+        for hot, dirty in product(pair[False], pair[True]):
+            aperture = opening((hot, dirty))
+            if aperture is not None:
+                visit, spacing, posted, conflict, successor, phase = key
+                yield dict(visit=visit, spacing=spacing, posted=posted, conflict=conflict, successor=successor,
+                           phase=phase, requested=[hot["requested"], dirty["requested"]], aperture=aperture,
+                           hot=hot["cycles"], dirty=dirty["cycles"],
+                           dirty_minus_hot=dirty["cycles"] - hot["cycles"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -236,6 +273,8 @@ def main():
         packet["spacing_contrasts"] = list(spacing_contrasts(packet))
         packet["successor_contrasts"] = list(successor_contrasts(packet))
         packet["successor_crossover"] = list(successor_crossover(packet["successor_contrasts"]))
+        if packet["test_id"] == FIRST_FETCH:
+            packet["first_fetch_differences"] = list(first_fetch_differences(packet))
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(packet, indent=2))

@@ -1,4 +1,5 @@
 #include "cpu/count_phase.h"
+#include "fault.h"
 #include "posted_refill_history_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
@@ -12,20 +13,23 @@
 #include <string.h>
 
 enum {
-    ID = 2530, SUCCESSOR_ID = 2543, MAGIC = 0x50504831, /* PPH1 */
+    ID = 2530, SUCCESSOR_ID = 2543, FIRST_ID = 2852, MAGIC = 0x50504831, /* PPH1 */
     VISITS = 2, LEADS = 2, PHASES = 6, CELLS = 16, SPACINGS = 7, POST_COUNTS = 3,
     SWEEP_CELLS = PHASES * 2 * POST_COUNTS, ROWS = VISITS * LEADS * SPACINGS * SWEEP_CELLS,
     POST_GAP_MAX = 32, CODE_LIMIT = 0xc00, SUCCESSOR_CELLS = PHASES * 4, PRECURSOR_CHOICES = 3, GAP_CHOICES = 5,
     DIRTY_ADVANCE = 22, EMPTY = 0x03ff0000, SHORT_H = 2047,
     ENABLE = 1u << 17, BANK = 1u << 16,
     BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16, BAD_COHORT = 32,
+    BAD_BANK = 64, SINK_DIRTY = 0x100u << ((PDF_SINK >> 20) & 7),
+    FIRST_CELLS = PHASES * 2 * 2,
 };
 
-enum successor { ORIGINAL, COLD, RESIDENT, ADMISSION };
+enum successor { ORIGINAL, COLD, RESIDENT, ADMISSION, FIRST_COLD, FIRST_RESIDENT };
 
 struct pph_trace {
     uint32_t origin, counts[6], near, launch, slot, edge[2], gate, ri;
-    uint32_t pre[5], post[5], primes[3], backing[4], marker, done, near_slot, admission;
+    uint32_t pre[5], post[5], primes[3], backing[4], marker, done, near_slot;
+    union { uint32_t admission, sink_status; };
 };
 struct pph_row {
     uint32_t visit, lead, requested, replace, spacing, conflict, posts, flags;
@@ -75,6 +79,7 @@ extern const uint32_t pph_dwell_branch[], pph_dwell_jump[];
 extern const uint32_t pph_dwell_slot[], pph_launch_marker[];
 extern const uint32_t pph_warm_bound[], pph_invalidate_entry[], pph_invalidate_final[];
 extern const uint32_t pph_redirect_pair[], pph_finish[], pph_restore[], pph_admission_stamp[];
+extern const uint32_t pph_single_first[], pph_single_slot[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const refresh = (void *)0xa4700010u;
 static const unsigned leads[LEADS] = {384, 1024};
@@ -82,10 +87,18 @@ static const unsigned spacings[SPACINGS] = {0, 3, 6, 9, 12, 18, PPH_SETTLE};
 static const unsigned successor_spacings[PRECURSOR_CHOICES] = {0, 12, PPH_SETTLE};
 static const unsigned post_gaps[GAP_CHOICES] = {0, 4, 8, 16, POST_GAP_MAX};
 static const unsigned default_gaps[] = {0, 8, POST_GAP_MAX};
+static const struct { unsigned spacing, posts; } first_conditions[] = {
+    {0, 0}, {0, 1}, {0, 2}, {12, 0}, {12, 1}, {PPH_SETTLE, 0}, {PPH_SETTLE, 1},
+};
 static const uint32_t data_lines[] = {PDF_DEMAND, PDF_VICTIM, PPH_LINE, PPH_VICTIM, PDF_SINK};
 static const uint32_t primes[] = {PDF_PRIME_FIRST, PDF_PRIME_FINAL, PDF_PRIME_POST, PPH_OTHER_PRIME};
 static const uint32_t nops[] = {0, 0};
 static const uint32_t alu[] = {0x00000021u, 0x00000021u}; /* addu zero,zero,zero */
+
+static bool first_fetch(const struct pph_row *r)
+{
+    return r->successor >= FIRST_COLD;
+}
 
 static uint32_t pc(const uint32_t *label)
 {
@@ -124,13 +137,13 @@ static bool tags_valid(const struct pph_row *r)
     const uint32_t code[] = {PDF_FIRST, PDF_FIRST + 32, PDF_FINAL};
     const struct pph_trace *const t = &r->trace;
     for (unsigned i = 0; i < 3; ++i) {
-        const bool pre_ok = r->successor >= RESIDENT ? (t->pre[i] & mask) == tag(code[i], 0x80)
-                                                       : (t->pre[i] & 0xc0) == 0;
+        const bool cold = r->successor < RESIDENT || (r->successor == FIRST_COLD && !i);
+        const bool pre_ok = cold ? (t->pre[i] & 0xc0) == 0 : (t->pre[i] & mask) == tag(code[i], 0x80);
         if (!pre_ok || (t->post[i] & mask) != tag(code[i], 0x80))
             return false;
     }
     return (t->pre[3] & mask) == tag(PDF_VICTIM, 0xc0) &&
-           (t->post[3] & mask) == tag(PDF_DEMAND, 0xc0) &&
+           (t->post[3] & mask) == tag(first_fetch(r) ? PDF_VICTIM : PDF_DEMAND, 0xc0) &&
            (t->pre[4] & mask) == tag(r->replace ? PPH_VICTIM : PPH_LINE, 0xc0) &&
            (t->post[4] & mask) == tag(PPH_LINE, 0xc0);
 }
@@ -139,16 +152,17 @@ static bool data_valid(const struct pph_row *r)
 {
     const struct pph_trace *const t = &r->trace;
     const uint32_t precursor_old = r->replace ? PPH_OLD : seed(PPH_VICTIM);
+    const uint32_t stack_backing = first_fetch(r) ? seed(PDF_VICTIM) : PDF_DIRTY;
     if (t->marker != 8 || t->primes[0] != seed(primes[0]) || t->primes[1] != seed(primes[1]) ||
         t->primes[2] != seed(primes[2 + r->conflict]) || t->backing[0] != seed(PDF_DEMAND) ||
-        t->backing[1] != PDF_DIRTY || t->backing[2] != seed(PPH_LINE) || t->backing[3] != precursor_old)
+        t->backing[1] != stack_backing || t->backing[2] != seed(PPH_LINE) || t->backing[3] != precursor_old)
         return false;
     for (unsigned i = 0; i < sizeof data_lines / sizeof *data_lines; ++i) {
         const uintptr_t first = data_lines[i] - 16;
         for (unsigned j = 0; j < 12; ++j) {
             const uintptr_t address = first + 4 * j;
             uint32_t expected = seed(address);
-            if ((i == 0 && j == 4) || (i == 2 && j >= 4 && j < 8) ||
+            if ((i == 0 && j == 4 && !first_fetch(r)) || (i == 2 && j >= 4 && j < 8) ||
                 (i == 4 && j >= 5 && j < 5 + r->posts))
                 expected = PDF_STORED;
             if (i == 1 && j == 4)
@@ -201,6 +215,8 @@ static unsigned check(struct pph_row *r, unsigned lead, bool sweep)
         flags |= BAD_TAG;
     if (r->successor == ADMISSION && t->admission - t->launch > t->slot - t->launch)
         flags |= BAD_COUNT;
+    if (first_fetch(r) && (t->sink_status & SINK_DIRTY))
+        flags |= BAD_BANK;
     if (!data_valid(r))
         flags |= BAD_DATA;
     return flags;
@@ -213,6 +229,13 @@ static void measure(struct pph_row *r, bool sweep)
                               r->posts == 2 ? pph_posts[1] : nops[1]};
     accu_install_code((void *)(uintptr_t)PACKET.slots, slots, sizeof slots);
     seed_lines();
+    uint32_t sink_status = 0;
+    if (first_fetch(r)) {
+        /* The uncached seeds can leave the sink dirty. Displace that
+           row before either late primer so both open states are clean. */
+        (void)*word(PPH_OTHER_PRIME);
+        sink_status = *(volatile const uint32_t *)0xa470001cu;
+    }
     LIVE = (struct pph_trace){.origin = PACKET.origin};
     r->ri_before = *refresh;
     const unsigned advance = r->spacing / 2 + r->replace * DIRTY_ADVANCE;
@@ -220,6 +243,12 @@ static void measure(struct pph_row *r, bool sweep)
     typedef void (*runner)(struct pph_trace *, unsigned, unsigned, unsigned);
     ((runner)PDF_CODE)(&LIVE, mode, r->lead - advance, r->requested);
     r->trace = LIVE;
+    if (first_fetch(r)) {
+        r->trace.sink_status = sink_status;
+        /* The single fetch leaves the old stack line in the cache.
+           Publish its dirty data only after the worker captured tags. */
+        data_cache_hit_writeback_invalidate((void *)PDF_VICTIM, 16);
+    }
     r->flags = check(r, r->lead - advance, sweep);
 }
 
@@ -515,6 +544,89 @@ static void collect_successors(struct pph_packet *p, unsigned cells, bool compac
     }
 }
 
+static bool collect_first(struct pph_packet *p, unsigned cells)
+{
+    /* Leave the branch and both posting PCs in the original runner.
+       Only the first target line is allowed to change I-cache state. */
+    enable_dwell(p);
+    accu_install_code((void *)PDF_FIRST, pph_single_first, 64);
+    accu_install_code((void *)(uintptr_t)(pc(pph_redirect_pair) + 4), pph_single_slot, sizeof(uint32_t));
+    accu_install_code((void *)(uintptr_t)pc(pph_invalidate_final), nops, sizeof(uint32_t));
+    for (unsigned pass = 0; pass < VISITS; ++pass) {
+        const unsigned visit = pass ^ !p->argument;
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = visit ? cells - 1 - i : i;
+            const unsigned group = cell / FIRST_CELLS;
+            const unsigned spacing = first_conditions[group / 2].spacing;
+            const bool resident = group & 1;
+            if (i % FIRST_CELLS == 0) {
+                set_dwell(spacing);
+                const uint32_t invalidate[] = {resident ? 0 : pph_invalidate_entry[0], 0};
+                accu_install_code((void *)(uintptr_t)pc(pph_invalidate_entry), invalidate, sizeof invalidate);
+            }
+            struct pph_row *const r = &p->rows[p->count++];
+            *r = (struct pph_row){.visit = visit, .lead = leads[0], .requested = cell / 4 % PHASES,
+                                  .replace = cell & 1, .conflict = cell >> 1 & 1, .spacing = spacing,
+                                  .posts = first_conditions[group / 2].posts,
+                                  .successor = resident ? FIRST_RESIDENT : FIRST_COLD};
+            measure(r, true);
+            p->flags |= r->flags;
+            if (r->flags & BAD_ANCHOR)
+                return false;
+        }
+    }
+    return true;
+}
+
+static void score_first(struct accu_result *result, struct pph_packet *p)
+{
+    /* Phase bins use the actual launch, after any precursor stall.
+       Only bins 1/2 for immediate and 12 slots, or 0/1 for 128 slots,
+       are reachable with the dirty precursor at this fixed launch. */
+    static const uint8_t cold_hot[POST_COUNTS][2][3] = {
+        {{58, 58, 57}, {58, 58, 57}},
+        {{67, 67, 68}, {74, 75, 75}},
+        {{83, 84, 84}, {91, 91, 92}},
+    };
+    static const uint8_t dirty_excess[][2][3] = {
+        {{0, 6, 8},   {0, 6, 8}},   /* immediate, no post */
+        {{0, 14, 13}, {0, 13, 14}}, /* immediate, one post */
+        {{0, 13, 14}, {0, 14, 13}}, /* immediate, two posts */
+        {{0, 0, 0},   {0, 0, 0}},   /* 12 slots, no post */
+        {{0, 2, 1},   {0, 1, 2}},   /* 12 slots, one post */
+        {{0, 0, 0},   {0, 0, 0}},   /* drained, no post */
+        {{0, 0, 0},   {0, 0, 0}},   /* drained, one post */
+    };
+    const unsigned cells = sizeof first_conditions / sizeof *first_conditions * 2 * FIRST_CELLS;
+    _Static_assert(sizeof dirty_excess / sizeof *dirty_excess == sizeof first_conditions / sizeof *first_conditions,
+                   "one grade for each first-fetch condition");
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct pph_row *const r = &p->rows[i];
+        const unsigned hot_prefix = 11 + r->spacing;
+        const unsigned prefix = r->replace ? 56 - (r->requested % 3 == 1) + r->spacing : hot_prefix;
+        accu_timing_check(result, r->prefix, prefix, prefix);
+        const unsigned cell = r->visit ? cells - 1 - i % cells : i % cells;
+        const unsigned condition = cell / (2 * FIRST_CELLS);
+        const unsigned bin = r->phase % 3;
+        const bool cold = r->successor == FIRST_COLD;
+        const int excess = cold ? dirty_excess[condition][r->conflict][bin] : 0;
+        const int baseline = cold ? cold_hot[r->posts][r->conflict][bin] : 7;
+        const int expected = baseline + (r->replace ? excess : 0);
+        accu_timing_check(result, r->cycles, expected, expected);
+        if (r->replace) {
+            const unsigned hot_requested = (r->phase + 6 - hot_prefix % 6) % 6;
+            const unsigned hot_arm = hot_requested * 4 + r->conflict * 2;
+            const unsigned base = i / FIRST_CELLS * FIRST_CELLS;
+            const struct pph_row *const hot = &p->rows[base + (r->visit ? FIRST_CELLS - 1 - hot_arm : hot_arm)];
+            const struct pph_row *const pair[] = {hot, r};
+            if (matched(pair, 2))
+                accu_timing_check(result, (int)r->cycles - (int)hot->cycles, excess, excess);
+            else
+                p->flags |= BAD_COHORT;
+        }
+    }
+}
+
 struct successor_grade {
     uint8_t dirty[2][2][2]; /* Successor, posted word, endpoints. */
     int8_t interaction[2][2];
@@ -663,18 +775,20 @@ static void run(struct accu_result *result, unsigned test_id)
     accu_after_cleanup(capture);
     const unsigned argument = accu_test_argument();
     const bool compact = test_id == SUCCESSOR_ID;
-    const bool successors = compact || argument >= 5;
-    const unsigned legacy = !successors && argument <= 2 ? (argument ? LEADS : 1) * PHASES * CELLS : 0;
-    const unsigned sweep = successors ? 0 : (argument > 2 ? LEADS : argument == 0) * SPACINGS * SWEEP_CELLS;
+    const bool first = test_id == FIRST_ID;
+    const bool successors = !first && (compact || argument >= 5);
+    const unsigned legacy = !first && !successors && argument <= 2 ? (argument ? LEADS : 1) * PHASES * CELLS : 0;
+    const unsigned sweep = first || successors ? 0 : (argument > 2 ? LEADS : argument == 0) * SPACINGS * SWEEP_CELLS;
     const unsigned gap_count = compact ? sizeof default_gaps / sizeof *default_gaps : sizeof post_gaps / sizeof *post_gaps;
     const unsigned successor_rows = successors ? PRECURSOR_CHOICES * (2 * gap_count + 1) * SUCCESSOR_CELLS : 0;
+    const unsigned first_cells = first ? sizeof first_conditions / sizeof *first_conditions * 2 * FIRST_CELLS : 0;
     struct pph_packet *const p = &PACKET;
     memset(p, 0, offsetof(struct pph_packet, rows));
     p->magic = MAGIC;
     p->version = 3;
     p->argument = argument;
     p->stride = sizeof(struct pph_row);
-    p->expected = VISITS * (legacy + sweep) + successor_rows;
+    p->expected = VISITS * (legacy + sweep + first_cells) + successor_rows;
     p->test_id = test_id;
     p->runner = PDF_CODE;
     p->settle = pc(pph_settle);
@@ -682,8 +796,8 @@ static void run(struct accu_result *result, unsigned test_id)
     p->slots = pc(pph_post_slots);
     p->entry = PDF_FIRST + 24;
     p->follower = PDF_FIRST + 32;
-    p->destination = PDF_FINAL;
-    p->stamp = PDF_FINAL + 4;
+    p->destination = first ? p->entry : PDF_FINAL;
+    p->stamp = first ? p->entry : PDF_FINAL + 4;
     p->demand = PDF_DEMAND;
     p->victim = PDF_VICTIM;
     p->precursor = PPH_LINE;
@@ -693,7 +807,7 @@ static void run(struct accu_result *result, unsigned test_id)
     p->initial_ri = *refresh;
     p->origin = TICKS_READ();
     p->elapsed = p->origin;
-    if (accu_refresh_devices_busy() || !(p->initial_ri & ENABLE)) {
+    if (accu_refresh_devices_busy() || !(p->initial_ri & ENABLE) || (first && !accu_guard_rcp_origin(&p->origin))) {
         p->flags = BAD_SETUP;
         goto done;
     }
@@ -726,6 +840,8 @@ static void run(struct accu_result *result, unsigned test_id)
     }
     if ((legacy && !collect_legacy(p, argument, legacy)) || (sweep && !collect_sweep(p, argument, sweep)))
         goto done;
+    if (first && !collect_first(p, first_cells))
+        goto done;
     if (successors) {
         if (!install_successor_image(p)) {
             p->flags |= BAD_SETUP;
@@ -739,6 +855,8 @@ done:
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
+        if (first)
+            score_first(result, p);
         if (successors)
             score_successors(result, p);
         score_legacy(result, p, VISITS * legacy);
@@ -751,6 +869,7 @@ done:
 
 static void test(struct accu_result *result) { run(result, ID); }
 static void successor_test(struct accu_result *result) { run(result, SUCCESSOR_ID); }
+static void first_fetch_test(struct accu_result *result) { run(result, FIRST_ID); }
 
 static const struct accu_parameter_range ranges[] = {
     {1, 1, 1, "Two BANK ages"},
@@ -763,10 +882,16 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2530 = {.parameters = &parameters};
 
+static const struct accu_parameter_range first_ranges[] = {{1, 1, 1, "Forward then reverse first-fetch visits"}};
+static const struct accu_parameters first_parameters = {.ranges = first_ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_2852 = {.parameters = &first_parameters};
+
 ACCU_TEST_TABLE(accu_posted_refill_history_tests) = {
     {ID, "cpu.precursor-before-posted-refill (CPU clocks)", test, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2530},
     {SUCCESSOR_ID, "cpu.posted-before-cold-or-resident-successor (CPU clocks)", successor_test, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {FIRST_ID, "cpu.precursor-before-first-posted-fetch (CPU clocks)", first_fetch_test, .expansion = true,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_2852},
     {0},
 };
