@@ -388,14 +388,24 @@ their three samples. A probe whose opening misses its aperture
 retains its actual stamps as a late observation.
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
-The ROM grades the H-closed timing for each actual CPU phase.
-It also checks that the independent +410 controls see the first
-visible hold, and that the +394 first read on the center page or
-in the other bank leaves excess service time at the +416 probe
-after a quiet first return. The fine first-word cuts and late
-probe cases retain the signed observations. The decoder matches
-actual opening brackets, phase, and RI configuration before
-subtracting a reference, and retains the raw BANK samples.
+The ROM grades H-closed row history at each actual CPU phase. With H
+open, the register-only +410 probes must take at least one extra CPU
+clock. The latest possible completion from the measured beam bracket
+is bounded at 873 CPU clocks for the other-bank port and 880 for the
+same-bank port. The caps cover both launch paths with two CPU clocks
+of margin above the cold and warm console maxima.
+
+At +416, the probe after a quiet +391 first read may take zero to two
+extra CPU clocks. After a quiet +394 first read the accepted excess is
+seven to nine clocks for the other-bank probe and six to eight for the
+same-bank probe. After a +391 conflicting-page read, the immediate
+probe must take 14–16 clocks more than the register-only immediate
+reference. The ROM pairs these reads within each visit and placement
+by actual CPU phase, overlapping beam brackets, and RI configuration.
+It requires on-time openings for all these checks. The +392 and +393
+cuts and other late probe cases retain their signed observations. The
+decoder retains the raw RI BANK witnesses and the separate row-history
+and same-path comparisons.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vrd1-release-a.z64 2475 35
