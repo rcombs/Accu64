@@ -8692,10 +8692,13 @@ and `0x560000`. SP stays halted.
 
 Before each CRP2 visit, the fixture stops scanout and checks for refresh
 row group 4 on all four addressed devices during the low RI BANK phase.
-It observes the following rising edge and re-enables VI 512 Count later.
-Automatic refresh stays enabled. Version 2 packets retain the rising
-edge's closing stamp, the re-enable stamp and the first subsequent BANK
-edge. The measured launch follows the VI line-192 anchor.
+It observes the following rising edge and waits 512 Count before
+re-enabling VI. The wait, enable stamp and control write fit in one
+instruction-cache line warmed by the wait itself. The ROM checks that the
+enable stamp is within six Count of the deadline. Automatic refresh stays
+enabled. Version 2 packets retain the rising edge's closing stamp, the
+re-enable stamp and the first observed subsequent BANK edge. The measured
+launch follows the VI line-192 anchor.
 
 The sampler reuses DFC1's fixed layout and counts 1,024 loads
 at a 48-Count cadence. Each run warms the same call target,
