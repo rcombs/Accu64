@@ -605,6 +605,56 @@ Addressed request SHA-256
 `58b11b889fbfb83da06d02d1225ea83f74f280b4834e6f411ba0c3600739fcc5`.
 [Fixture and decoder](../memory.md#pfa1-first-pi-admission-around-buffer-23)
 
+## PFL1 late first-offer prefixes
+
+Two independent NTSC Expansion Pak SummerCart64 cold boots pass all
+728 visits each in #2451 parameters 9 and 10. Forward and reverse
+retain the PFA1 line-208 compare and RI BANK brackets, WR_LEN
+`0x801d624c`, cartridge source `0x1006c980`, and RDRAM destination
+`0x1e8800`. The two VI origins are `0x1a0000` and `0x4a0000`.
+These intervals subtract the same prefix's +36 Count control from
+its shifted opening and include the recorded held-Cause uncertainty.
+
+| VI origin | Vertical window | +48, 1 buffer | +48, 2 buffers | +60, 2 buffers | +48, 21 buffers |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `0x1a0000` | Active | −9…+9 | +58…+81 | +49…+67 | +55…+76 |
+| `0x1a0000` | Empty | −8…+9 | +32…+49 | +19…+40 | +32…+49 |
+| `0x4a0000` | Active | −8…+9 | +55…+72 | +37…+58 | +55…+71 |
+| `0x4a0000` | Empty | −9…+9 | +31…+49 | +18…+40 | +32…+49 |
+
+At +48, the two-buffer vector excess is +67…+72 Count in active V
+at the near origin and +58…+61 Count at the disjoint origin. Both
+placements retain the delay, and moving VI changes its size by
++6…+14 Count in the two cold comparisons. The held observation
+places the first delay before CPU exception entry.
+
+At +60 the vector excess difference from 9 to 10 buffers spans
+−4…+5 Count across both origins and windows. The +48 comparison
+spans −5…+6 Count. All eight comparisons at each gate overlap in
+VI phase at both endpoints. The archive reports RI overlap separately.
+This bounds a further buffer-10 step at the observed openings.
+The fine near-origin cuts cross the delayed interval in CPU-clock
+steps. Some distinct service durations share an offer bracket at the
+edge. The scorer uses the separated programmed endpoints.
+
+The unselected ROM passes all 728 warm PFL1 visits and the other
+13 warm dispatches, including both PFA1 scopes and the predecessor
+PI holdouts. The first and reordered compact PDV1 Default runs take
+149.258 and 137.528 ms between USB test markers. The host suite runs
+391 checks with four optional skips.
+
+The pinned `aenabl` and `menabl` interpreters reproduce the archived
+PFA1 packet byte for byte, including the packets from the passive
+PI observers. The archive preserves the reproduced trace analysis
+and same-ROM PFL1 comparisons. The traced admissions describe the
+emulators' models. The N64 brackets locate CPU-visible service.
+
+The archive `Accu64Validation/runs/pi-first-late-prefix-88def3ca1639/`
+retains the exact request, test ROMs, raw brackets, holdouts, and
+pinned emulator comparisons. Addressed request SHA-256
+`88def3ca16397a1b825aa9216cce34c2b6bf96866650e7805e362020a1e78aa9`.
+[Fixture and decoder](../memory.md#pfl1-late-first-offer-prefixes)
+
 ## PDP1 held third-transfer prefixes
 
 #2451 parameter 2 passed 140 trains in each of two independent
