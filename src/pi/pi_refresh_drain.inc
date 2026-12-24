@@ -236,8 +236,9 @@ static void prd_grade_release(struct prd_packet *p)
     /* Keep both sides of the onset in the sweep. Grade durations at
        gates separated from that boundary, where the short and guard
        loads themselves provide the competing-traffic control. */
-    static const struct { uint16_t lead, age; uint8_t lo, hi; } stalled[] = {
-        {1616, 1352, 34, 56}, {1640, 1328, 36, 58}, {1664, 1296, 45, 67}, {1664, 1312, 28, 54},
+    static const struct { uint16_t lead, short_age, long_age; uint8_t lo, hi; } stalled[] = {
+        {1616, 1352, 1352, 34, 56}, {1640, 1324, 1328, 36, 58},
+        {1664, 1296, 1296, 45, 67}, {1664, 1312, 1312, 28, 54},
     };
     for (unsigned i = 0; i < p->header.complete; ++i) {
         struct prd_row *const r = &p->rows[i];
@@ -268,7 +269,10 @@ static void prd_grade_release(struct prd_packet *p)
                     r->flags |= BAD_DATA;
             }
             for (unsigned j = 0; j < LEN(stalled); ++j) {
-                if (r->lead == stalled[j].lead && r->tap_age == stalled[j].age) {
+                /* At lead 1640 the short guard returns earlier than
+                   the long arms. Sample it earlier in the same stall. */
+                const unsigned age = r->bytes == BOUNDARY ? stalled[j].short_age : stalled[j].long_age;
+                if (r->lead == stalled[j].lead && r->tap_age == age) {
                     timing &= accu_timing_in_range(duration, stalled[j].lo, stalled[j].hi);
                     if (c->tap.word != r->expected_word)
                         r->flags |= BAD_DATA;
