@@ -5787,6 +5787,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dpt-hold.z64 2843 3
 python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 ```
 
+#### Early dirty allocation and first VI collision
+
+Select #2843 parameter 4 for DPE1. Empty and passing V run in
+reciprocal order at programmed ages of 42 and 138 Count from
+the same CURRENT 192 compare bracket. H stays closed and refresh
+stays enabled. The DPC-relative opening is phase 4, with both Count
+half witnesses and the preceding RI BANK bracket retained.
+
+The sham cuts finish allocations 1, 64, and 81 through 85 before
+the midpoint. The first SW is at the original DPH1 PC, with a Count
+read in the next slot. For the later cuts the original actor runs
+up to allocation 62 or 80. Its existing fall-through and two NOPs
+enter a fixed warmed window at a cost of one six-clock RCP period.
+Each unobserved pair keeps the eight stores and the original
+branch and delay-slot cadence. The selected allocation alone
+gets the opening and closing Count reads. Empty and passing V
+use identical code and addresses at each cut.
+
+The packet separates launch-to-tap prefix, allocating SW return
+and terminal close. It retains the actual compare and public
+CURRENT brackets separately. The decoder reports passing-minus-empty
+and identifies pairs with overlapping RI BANK intervals. The
+cartridge checks the completed prefix, untouched suffix, victim
+publication, sink, and guards. Count measures CPU-visible timing,
+including any wait for a dirty replacement to progress.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+[Original-console qualification](qualification/memory.md#dpe1-early-dirty-allocation)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpt-early.z64 2843 4
+python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
+```
+
 ### Short posted tail and hit spacing
 
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
