@@ -1568,6 +1568,39 @@ and `90d3ce38db9d74b9b61fcd37c3e6aa9355ac715266f564ea0a76b28c64f01588`. The arch
 `9d787224e5e25b0bfa2d8003c25a2bbf0d6016fddc135a41b7a27f7c403bcf64`
 retains the ROMs, raw packets, native manifests and holdouts.
 
+## DVR1 SP lead, dirty eviction and isolated writeback
+
+Four independent NTSC SummerCart64 direct boots of #2680 parameters 3,
+4, 6 and 7 pass all 1,680 visits apiece. Forward and reverse orders
+agree in all three demand phases. Default #2680 passes at 159.130
+and 153.174 ms between completion markers with the original MWB1
+checks and the compact DVR1 cohort enabled. The full MWB1 forward
+and HWP1 #2508/2 holdouts pass. Parameter 5 captures the compact
+phase 1 rows separately.
+
+| Demand phase | Eviction first quiet lead | Extra prefix clocks at prior lead | Isolated dirty Hit Writeback MI first quiet lead | Extra MI clocks at prior lead |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 45 | 2 | 34 | 2 |
+| 3 | 45 | 1 | 35 | 1 |
+| 5 | 46 | 2 | 34 | 1 |
+
+The lead measures programmed CPU clocks from the SP length store
+to the fixed demand PC. The Count brackets and the guarded DPC
+origin audit each realized opening after a rising RI BANK edge.
+The eviction prefix gains up to 33–35 clocks equally with clean
+and dirty victims. The warm successor preserves that equality.
+The immediate MI successor is 18 or 20 clocks later with a dirty
+victim. With Hit Writeback D the clean/dirty prefixes stay 8/14
+clocks across the sweep, while the isolated dirty MI return gains
+up to 22–23 clocks from SP overlap. Both cursor replays report the
+terminal source position. These results localize the visible split
+to the successor and leave fractional retry eligibility unresolved.
+
+The exact ROMs, decoded pairs and qualification receipts are in
+`Accu64Validation/runs/dirty-victim-retry-phase-7bddd313719e/`.
+The addressed request SHA-256 is
+`7bddd313719ed19ad18c12c122ca53c6f1ffbb931c8e04e8277e90d545b4b54d`.
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
