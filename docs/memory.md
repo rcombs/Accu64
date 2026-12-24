@@ -740,6 +740,55 @@ python3 -B tools/check_hit_writeback_fetch.py --check --json mailbox.bin
 
 [Console qualification](qualification/cpu.md#hwf1-hit-writeback-and-sequential-refill)
 
+### Hit Writeback D before the first cold loop branch
+
+**#2508 HCL1** places Hit Writeback D at `0x801a6318`, an unsigned
+register compare at `0x801a631c`, and the branch and stride increment
+at `0x801a6320` and `0x801a6324`. The copied worker warms the image and
+invalidates the branch line or a dummy. The same loop runs one or
+25 trips, incrementing the address by 16 bytes per trip. Each cut uses
+clean lines, a dirty first line, or dirty indices 0, 8, 16 and 24.
+The one-trip arm publishes only the first probed line.
+[VR4300 instruction refill and Hit Writeback D](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+The data addresses share the instruction stream's 1 MiB RDRAM region
+or use the independent region from HWF1. Two uncached primers open
+the code page followed by the sampled data page or its neighboring
+2 KiB page. These run before the Count phase gate. The worker brackets
+a rising RI BANK transition, waits 384 Count, and checks the actual
+phase of its warmed opening against the guarded DPC origin. VI stays
+stopped after an empty field, DMA is idle, and normal refresh stays on.
+
+The one-trip tap records the first executed branch and delay slot. The
+25-trip tap uses the same code with no intermediate stamp. Both record
+the final uncached read separately. The guest checks the full cache
+tags, backing words, and guards outside the timing interval. The main
+contrast subtracts the hot dirty-minus-clean difference from the cold
+dirty-minus-clean difference at the same phase and refresh aperture.
+
+| Data region | Initial data page | Extra dirty cost with a cold branch, CPU clocks at phases 0, 2, 4 |
+| --- | --- | --- |
+| Same as code | Open | 15, 15, 15 |
+| Same as code | Displaced | 23, 22, 23 |
+| Independent | Open | 12, 12, 12 |
+| Independent | Displaced | 19, 20, 19 |
+
+The guest grades those exact contrasts at both the first branch and
+the 25-trip endpoint. A hot dirty hit costs six clocks beyond a clean
+hit. With four spaced dirty hits the hot train pays 24 extra clocks.
+The ordered read is graded separately using the last page opened by
+the primers, cold fetch or final dirty hit. The fast interval is
+35–36 clocks and the displaced interval is 43–44.
+
+Parameters `4` and `5` select the same arms in reciprocal visit orders.
+The compact HCM1 Default and the HWP1 and HWF1 scopes use their existing
+fixtures.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hcl1.z64 2508 4
+python3 -B tools/check_hit_writeback_cold_loop.py --check --json mailbox.bin
+```
+
 ## Indexed D-cache writeback and invalidate under VI
 
 ID 1416 pairs 320×240 NTSC
