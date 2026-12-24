@@ -71,7 +71,8 @@ static const uint32_t bbs_program[] = {0x34080000u | BEAM_RSP_VALUE, 0xac080000}
 static const uint32_t bbs_last_first = 0x24080000u | BEAM_RSP_VALUE;
 static const uint32_t bbs_sentinel = 0x3eb49f81;
 static const uint32_t bbs_ring_guard = 0x391a80d7;
-enum { BBS_VI_CONTROL = 0x13016, BBS_VI_H = 0x006c02ec, BBS_VI_V = 0x002501ff };
+enum { BBS_VI_CONTROL = 0x13016, BBS_VI_H = 0x006c02ec, BBS_VI_V = 0x002501ff,
+       BBS_VI_WIDTH = 320, BBS_VI_X = 0x200, BBS_VI_Y = 0x400 };
 static const struct bbs_transfer bbs_transfer[BBS_TRANSFERS] = {
     [BBS_CLIPPED] = {BEAM_FULL_SOURCE, PROGRESS_SKIP},
     [BBS_PACKED] = {BEAM_FULL_SOURCE, 0},
@@ -99,12 +100,13 @@ static void bbs_restore(void)
     restore_beam_vi();
 }
 
-static bool bbs_prepare(struct accu_result *result, uint8_t *full, uint32_t *const *ring, unsigned places, bool geometry)
+static bool bbs_prepare_stopped(struct accu_result *result, uint8_t *full, uint32_t *const *ring,
+                                unsigned places, bool geometry)
 {
     /* #854–857's VI geometry. The worker selects the target line. */
     const uint32_t mode[BEAM_VI_REGS] = {
-        BBS_VI_CONTROL, BEAM_FULL_SCANOUT, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
-        BBS_VI_H, BBS_VI_V, 0x000e0204, 0x200, 0x400,
+        BBS_VI_CONTROL, BEAM_FULL_SCANOUT, BBS_VI_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        BBS_VI_H, BBS_VI_V, 0x000e0204, BBS_VI_X, BBS_VI_Y,
     };
     if (!claim_rsp(result, &restore.state))
         return false;
@@ -162,7 +164,13 @@ static bool bbs_prepare(struct accu_result *result, uint8_t *full, uint32_t *con
     for (unsigned i = 1; i < BEAM_VI_REGS; ++i)
         if (i != 4)
             vi_control[i] = mode[i];
-    return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
+    return true;
+}
+
+static bool bbs_prepare(struct accu_result *result, uint8_t *full, uint32_t *const *ring, unsigned places, bool geometry)
+{
+    return bbs_prepare_stopped(result, full, ring, places, geometry) &&
+           accu_vi_start_scanout(BBS_VI_CONTROL, BBS_VI_H, BBS_VI_V);
 }
 
 static void bbs_image(uint32_t *image, size_t bytes, unsigned spacing, bool dma, unsigned prefix, unsigned line)
@@ -561,6 +569,8 @@ static void bbs_grade_prefix(struct bbs_packet *p)
 
 static void bbs_scanout_profile(struct accu_result *result, unsigned profile);
 static void bbr_profile(struct accu_result *result, unsigned profile);
+enum { BBR_REUSE_FORWARD = 9, BBR_REUSE_REVERSE = 10 };
+static void bbr_reuse_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
 {
@@ -569,6 +579,10 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == BBR_REUSE_FORWARD || profile == BBR_REUSE_REVERSE) {
+        bbr_reuse_profile(result, profile);
+        return;
+    }
     if (profile >= 7) {
         bbr_profile(result, profile);
         return;
@@ -675,6 +689,7 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {4, 4, 1, "Fixed CPU-load prefixes during packed SP reads"},
     {5, 6, 1, "Visible, blank and fetch-closed launches in reciprocal orders"},
     {7, 8, 1, "Parked-SP ring prefixes with visible and closed scanout"},
+    {BBR_REUSE_FORWARD, BBR_REUSE_REVERSE, 1, "Parked CPU prefixes with shared VI rows"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};

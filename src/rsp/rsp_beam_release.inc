@@ -40,10 +40,9 @@ static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned
 }
 
 static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
-                       uint32_t *const *ring)
+                       const uint32_t *ring, unsigned words, uint32_t trailing)
 {
     struct bbs_row *const r = &row->sample;
-    const unsigned place = r->arm / BBS_ARMS;
     const uint32_t horizontal = row->mode == BBV_VISIBLE ? BBS_VI_H : 0;
     if (vi_control[9] != horizontal && !accu_vi_start_scanout(BBS_VI_CONTROL, horizontal, BBS_VI_V)) {
         r->flags |= BBS_SETUP;
@@ -51,7 +50,7 @@ static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, si
     }
     memset(BBR_LIVE.close, 0, sizeof BBR_LIVE.close);
     bbr_install(image, size, row->prefix, row->pre_age);
-    volatile const uint32_t *const load = UncachedAddr(ring[place]);
+    volatile const uint32_t *const load = UncachedAddr(ring);
     const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, row->prefix, BEAM_VISIBLE, row->pre_age);
     memcpy(row->close, BBR_LIVE.close, sizeof row->close);
     const struct bbs_live *const s = &r->sample;
@@ -65,7 +64,7 @@ static bool bbr_sample(struct bbr_row *row, uint32_t origin, uint32_t *image, si
     }
     if (vi_control[0] != BBS_VI_CONTROL || vi_control[9] != horizontal || vi_control[10] != BBS_VI_V)
         r->flags |= BBS_DEVICE;
-    if (load[-1] != bbs_ring_guard || load[1024] != (place ? bbs_ring_guard : 0))
+    if (load[-1] != bbs_ring_guard || load[words] != trailing)
         r->flags |= BBS_RING;
     return complete;
 }
@@ -191,7 +190,8 @@ static void bbr_profile(struct accu_result *result, unsigned profile)
                 .mode = BBV_VISIBLE + slot / (BBV_PLACES * cases * phases),
                 .pre_age = BBS_PRE_AGE + (shifted ? bbr_shift[shift / BBR_SHIFT_PREFIXES] : 0),
             };
-            const bool complete = bbr_sample(row, p->origin, image, bytes, ring);
+            const bool complete = bbr_sample(row, p->origin, image, bytes, ring[place], 1024,
+                                             place ? bbs_ring_guard : 0);
             p->flags |= row->sample.flags;
             if (!complete)
                 goto done;
@@ -220,3 +220,5 @@ static void bbr_default(struct accu_result *result)
 
 #undef BBR_PACKET
 #undef BBR_LIVE
+
+#include "rsp_beam_row_reuse.inc"
