@@ -173,6 +173,45 @@ The exact ROMs, phase tables including both IRQ observers, and
 earlier Mupen and ares comparisons are in
 `Accu64Validation/runs/pi-source-group-width-12ec5fb8d43b/`.
 
+### PRC3 buffer-reuse onset and release
+
+#2524 parameters 9 and a passed all 400 visits on each of two
+independent original NTSC Expansion Pak boots. The worker uses the
+original guarded sink and offer and dependent LW addresses. Each
+opening is verified with Count stamps at the launch residue selected
+from the quiet DPC origin, and each RD_LEN and sham pair has matching
+RI launch brackets. The two windows around every edge sample at
+single CPU-clock steps.
+
+The observations below are openings in CPU clocks from the RD_LEN
+stamp. In the row-clip case, steady refers to the row-turn plateau
+of 7–8 extra clocks relative to sham. The other three cases return
+to the sham duration at their first steady opening.
+
+| Source | First delayed, phase 0 / 1 | Last above steady, phase 0 / 1 | First steady, phase 0 / 1 | Held return, phase 0 / 1 |
+| --- | ---: | ---: | ---: | ---: |
+| Final 8 bytes of row, 128 B | 294 / 295 | 328 / 328 | 329 / 329 | 372 / 373 |
+| Source +2, 128 B | 2352 / 2353 | 2369 / 2370 | 2370 / 2371 | 2406 / 2407 |
+| Aligned 136 B | 2387 / 2387 | 2404 / 2404 | 2405 / 2405 | 2441 / 2441 |
+| Aligned 256 B | 2387 / 2387 | 2414 / 2415 | 2415 / 2416 | 2451 / 2452 |
+
+For the row clip, phase moves onset by one clock and leaves the
+steady boundary at 329. The source +2 case moves both edges by a
+clock. The aligned 256-byte case shares the aligned 136-byte onset,
+and its steady boundary moves by one clock between phases. The
+two load edges therefore constrain different parts of PI service.
+The internal bus selection point remains unresolved. Separate
+load-free visits grade both endpoints of MI and Cause in each phase.
+
+Compact #2867 passed all 504 visits in 166.237 ms on first dispatch
+and 157.960 ms warm. The warm parameter a replay reproduced both
+edges and completion brackets. The retained placement and width
+profiles passed, including all 640 archived width pairs per order.
+
+All ROMs, raw phase-tagged samples and terminal brackets, and the
+archived Mupen and ares comparison are in
+`Accu64Validation/runs/pi-group-reuse-phase-c4327b9b0eb0/`.
+
 ## PI delivery and restart with a resident interrupt handler
 
 Two independent NTSC SummerCart64 direct cold boots with Expansion Pak
