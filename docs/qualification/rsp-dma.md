@@ -5285,3 +5285,34 @@ The archive under that hash in `Accu64Validation/runs/` contains
 the ROMs, TAS-Mini captures and timing scouts, the ares build
 identities, and the addressed request at
 `5096a9cc33a95d60456a1dcb793074631b27106725d6d4ccfbe28027e440b64f`.
+
+## BBS2 scanout and bank spacing
+
+Two independent NTSC direct SummerCart64 boots of #2840 parameters 5
+and 6 pass all 144 visits each. Compact Default #2868 also passes both
+12-visit dispatches in 177.7 and 177.3 ms between the test markers.
+BBS1 #2840 parameters 0 and 1, and #854, #855, and #1037 pass on the
+same warm boot.
+
+The quiet DPC origin and Count triplet check phases 0 and 3 at the
+fixed `0x801ea27c` load. The physical VI edge is 520→522 for blanking
+and 140→142 for the active line. Each packet retains both Count
+brackets, SP cursors and RI words. Both RI BANK states are represented.
+
+| Scanout | Same-bank gap 0 loads | Same-bank gap 0 bytes/load | Same-bank gap 1–2 bytes/load |
+| --- | ---: | ---: | ---: |
+| Vertical blank | 390–391 | 125.6–127.3 | 249.3–251.7 |
+| Visible | 356–357 | 107.8–108.9 | 189.8–191.4 |
+| Active line, fetch closed | 387 | 125.9–127.3 | 250.2–252.1 |
+
+The same-bank one-clock transition survives visible scanout. Compared
+within visit and phase, visible scanout removes 10,336–11,160 SP
+bytes at gap 0 and 15,000–15,896 at gaps 1 and 2. The other bank
+loses 16,928–19,616 bytes across the three cadences. Closing
+horizontal fetch on that active line brings all six byte contrasts to
+within 1,536 bytes of blanking.
+
+The `Accu64Validation/runs/bbs1-visible-release-df3acf5522f6/`
+archive retains exact ROMs, reciprocal packets and decoded signed
+contrasts. Addressed request SHA-256
+`df3acf5522f692ae49ed7fdbc753dc5d7f3471962ce54cb0c612de1d44144d57`.
