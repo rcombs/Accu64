@@ -2955,6 +2955,50 @@ exact selected ROMs, raw packets, wider compact preflight and host checks.
 
 [Fixture and decoder](../rdp.md#wrapping-read-poll-pressure)
 
+## Wrapping SP_STATUS cadence with parked controls
+
+WPC1 #1576 parameters 5 and 6 passed 108 measured visits and three
+warm-up visits apiece on independent original NTSC Expansion Pak
+boots. The full cohorts cover all three CPU/RCP opening phases and
+both reciprocal traversal orders. The same hardware passed #2860 at
+195.289 ms on its first menu dispatch and 172.566 ms warm, measured
+between the test markers. #1050, #1576 parameters 0, 1 and 3, and
+Default #2857 also passed.
+
+The packet retains the quiet DPC-derived Count origin and the two
+opening stamps in each active, halted and running SP visit, including
+the compact profile. Every measured triplet shared an RI release-age
+interval. The second opening in the parked runs falls at 123118–123121
+Count after release. The full DMA sweep opens its second gap at
+122992–123326 Count. The recorded slot count removes the resulting
+gap-length difference from the recurrence comparison.
+
+| SP_STATUS padding | Quiet Count per slot | Extra Count per slot with wrapping DMA |
+| ---: | ---: | ---: |
+| 42 NOPs | 35.994–35.997 | 0.317–0.342 |
+| 43 NOPs | 35.994–35.997 | 0.415–0.436 |
+| 44 NOPs | 36.748–36.751 | 0.394–0.415 |
+| 105 NOPs | 67.471–67.473 | 0.411–0.440 |
+
+The extra cost is present with wrapping DMA and absent when the RSP
+only updates local DMEM. The MI_INTR and resident CPU controls retain
+their quiet recurrences during DMA. WPC1 grades each duration from the
+actual iteration count. The quiet allowance covers the opening and
+the observed phase-dependent settling cost. For DMA SP_STATUS, the
+per-slot envelope allows 0.20–0.65 Count above that quiet model,
+covering the measured variation across lengths, gaps and opening
+phases. The total duration is rounded outward at the Count tick.
+The resident CPU schedule has an exact Count prediction. The samples
+resolve the transfer-dependent cost across each gap. Individual
+iteration conflicts remain unresolved.
+
+TAS-Mini validation archive
+`Accu64Validation/runs/sp-status-cadence-parked-control-60c2ab812187`
+retains the selected ROMs, raw packets, scope and compact receipts,
+comparison tables and host checks.
+
+[Fixture and decoder](../rdp.md#wrapping-sp_status-cadence-with-parked-controls)
+
 
 ## Signed START-to-NOP timing for sequential wrapping DMA
 

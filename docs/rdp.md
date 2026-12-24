@@ -7300,6 +7300,46 @@ through #1576.
 python3 -B tools/check_wrapping_poll_pressure.py cold-a/mailbox.bin
 ```
 
+#### Wrapping SP_STATUS cadence with parked controls
+
+`RUN 1576 5` and `RUN 1576 6` select reciprocal WPC1 profiles. The
+DMA arm uses the original WPP2 descriptors, payload guards and terminal
+observations. The halted arm sends the same SP launch command with HALT
+set. The resident SP arm clears HALT and executes a four-instruction
+local program whose DMEM heartbeat advances without issuing DMA or an
+interrupt. The ROM checks STATUS and MI bits, the heartbeat and the
+unchanged DMA cursors at both gap boundaries in the two parked arms.
+
+The CPU installs the same WPP2 image at the same addresses in all
+three states. It crosses 42, 43, 44 and 105 NOPs with phases 0–2 and
+includes the 43-NOP MI_INTR and resident CPU controls. A quiet DPC
+response supplies the common Count origin. Each gap checks its own
+opening stamps. The existing RI bank edge bounds release, and the
+parked arms replay the two Count deadlines from that release. Their
+second entry is scheduled inside the DMA arm's observed opening region.
+Each matched triplet must have a common RI release-age interval.
+Refresh stays enabled and RI traffic stays outside the loops.
+
+Each gap contributes its own start and stop stamps and slot count.
+The first slot skips the NOP sled. The remainder follows the
+calibrated quiet recurrence, with a fixed allowance for entry and
+phase settling. The ROM checks the actual duration against that
+slot-count-dependent band. The resident CPU control takes exactly
+`4 + 25 × (slots − 1)` Count. A DMA SP_STATUS train has a separate
+per-slot allowance for the extra observed cost during transfer.
+The original drain brackets remain in the packet. See the VR4300
+User's Manual [§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+and [§12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305).
+
+Default #2860 uses phase 2 with 43 NOPs across all three SP states.
+It also runs the MI_INTR and resident CPU controls with the SP halted.
+The compact row uses the same packet, gap observer and duration scorer.
+
+```sh
+python3 -B tools/check_wrapping_poll_cadence.py cold-a/mailbox.bin
+```
+
+[Console qualification](qualification/rdp-commands.md#wrapping-sp_status-cadence-with-parked-controls)
 
 ## RDP rectangle fill completion cost
 
