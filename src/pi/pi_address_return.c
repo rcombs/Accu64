@@ -132,7 +132,7 @@ static void restore(void)
     set_status(saved.sr);
 }
 
-static bool prepare(void)
+static bool prepare_pi(void)
 {
     if (!wait_idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI) ||
         (*sp & 0xd) != 1 || (*dp & 0x742) || (*si & 3) || ai[1] || (ai[3] & 0xc0000000u))
@@ -163,7 +163,13 @@ static bool prepare(void)
         if (REPORT.domain[i] != domain[i])
             return false;
     }
+    return true;
+}
 
+static bool prepare(void)
+{
+    if (!prepare_pi())
+        return false;
     vi[0] = 0;
     vi[1] = 0;
     vi[2] = 320;
@@ -412,6 +418,7 @@ static void pi_address_return(struct accu_result *result)
 
 #include "pi_register_pairs.inc"
 #include "pi_posted_store.inc"
+#include "pi_ack_return.inc"
 
 ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
     {ID, "pi.address-register-return (CPU clocks)", pi_address_return,
@@ -419,5 +426,7 @@ ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
     {PRP_ID, "pi.register-pair-phase (CPU clocks)", pi_register_pairs, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(PAS_ID, "pi.command-after-posted-ram-store (Count)", pi_posted_store,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2460),
+    {AKR_ID, "pi.ack-and-local-return (CPU clocks)", pi_ack_return,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2858},
     {0},
 };

@@ -1601,11 +1601,11 @@ ID | Test | Run | Registration
 2435 | cpu.dcache-primed-store (Count) | [`primed_store_default`](../src/dcache/dcache_primed_store.inc#L382) → [`isp_run`](../src/dcache/dcache_primed_store.inc#L318) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L43)
 2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L561) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L521) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
 2437 | cpu.cached-ld-context-return (CPU clocks) | [`cached_ld_return`](../src/dcache/cached_ld_return.c#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L325)
-2438 | pi.address-register-return (CPU clocks) | [`pi_address_return`](../src/pi/pi_address_return.c#L396) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L417)
+2438 | pi.address-register-return (CPU clocks) | [`pi_address_return`](../src/pi/pi_address_return.c#L402) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L424)
 2439 | cpu.cross-region-dirty-store-load (CPU clocks) | [`cross_dirty_store`](../src/dcache/cross_dirty_store.c#L427) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L481)
 2440 | cpu.refill-first-word-use (CPU clocks) | [`rfw_test`](../src/memory/refill_first_word_use.inc#L226) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L444)
 2441 | cpu.cross-region-dirty-successor (CPU clocks) | [`cross_dirty_first_word`](../src/dcache/cross_dirty_first_word.inc#L76) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L483)
-2442 | pi.register-pair-phase (CPU clocks) | [`pi_register_pairs`](../src/pi/pi_register_pairs.inc#L179) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L419)
+2442 | pi.register-pair-phase (CPU clocks) | [`pi_register_pairs`](../src/pi/pi_register_pairs.inc#L179) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L426)
 2443 | rdp.dirty-pair-raster-service | [`pair_fixture`](../src/rdp/rdp_crossed_pressure.c#L773) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L690) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L787)
 2444 | cpu.resident-lw-register-jump (CPU clocks) | [`resident_lw_jump`](../src/memory/resident_lw_jump.c#L157) | [`resident_lw_jump.c`](../src/memory/resident_lw_jump.c#L204)
 2445 | cpu.interleaved-pointer-dirty-walk (CPU clocks) | [`interleaved_dirty_walk`](../src/dcache/interleaved_dirty_walk.inc#L371) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L485)
@@ -1623,7 +1623,7 @@ ID | Test | Run | Registration
 2457 | cpu.dcache-dirty-hit-spacing (Count) | [`dsm_test`](../src/dcache/dcache_dirty_vertical.inc#L580) → [`dsv_run`](../src/dcache/dcache_dirty_vertical.inc#L520) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L39)
 2458 | mi.mask-context-read (CPU clocks) | [`mim_test`](../src/contention/mi_mask_context.inc#L420) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L449)
 2459 | cpu.icache-branch-fallthrough (CPU clocks) | [`bft_test`](../src/icache/icache_branch_fallthrough.inc#L235) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L317)
-2460 | pi.command-after-posted-ram-store (Count) | [`pi_posted_store`](../src/pi/pi_posted_store.inc#L336) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L420)
+2460 | pi.command-after-posted-ram-store (Count) | [`pi_posted_store`](../src/pi/pi_posted_store.inc#L336) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L427)
 2461 | cpu.dirty-ld-context-train (CPU clocks) | [`dirty_ld_context`](../src/dcache/dirty_ld_context.inc#L297) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L327)
 2462 | vi.posted-write-train (Count) | [`vwt_test`](../src/vi/vi_posted_train.inc#L307) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L453)
 2463 | pi.cartridge-page-separation (Count) | [`pcs_test`](../src/pi/pi_cart_pages.inc#L237) | [`pi_staging.c`](../src/pi/pi_staging.c#L558)
@@ -1858,6 +1858,7 @@ ID | Test | Run | Registration
 2855 | vi.ri-bank-sample-vs-cause (CPU clocks) | [`run`](../src/vi/vi_ri_cutoff.c#L429) | [`vi_ri_cutoff.c`](../src/vi/vi_ri_cutoff.c#L529)
 2856 | rsp.dma-length-offer-phase (quarter Count) | [`sp_word_offer_phase`](../src/sp/sp_word_offer_phase.inc#L181) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L390)
 2857 | rsp.wrapping-read-poll-pressure (Count) | [`dma_pair_pressure_default`](../src/contention/dma_pair_admission.inc#L475) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2065)
+2858 | pi.ack-and-local-return (CPU clocks) | [`pi_ack_return`](../src/pi/pi_ack_return.inc#L328) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L429)
 
 ## 3900–3999
 
