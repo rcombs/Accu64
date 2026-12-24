@@ -5860,6 +5860,43 @@ Two independent direct NTSC Expansion Pak boots of ROM
 passed both #2461 profiles and the 192-visit #797:4 scope in
 different orders. The #2461 Default dispatch took 76–94 ms.
 
+## DLR1 context width with horizontal blanking
+
+#2461 parameter 2 compares both widths and both VI modes at the same
+RI-relative opening and DPC-relative CPU phase. The matched captures
+gave zero Count difference for LW versus LD, SW versus SD, and stopped
+versus RGBA16 with H_START zero, at the body, trailing LD, and ordered
+checkpoints. The guest grades each measured Count half against the
+phase-specific CPU clock prediction. [Fixture and decoder](../cpu.md#context-width-with-horizontal-blanking)
+
+The first load and its dependent use cost 37–38 CPU clocks with
+the target row primed and 44–45 with the other row primed. The
+first store cut cost 40–41 and 47–48 clocks, respectively. The two
+load widths took 155–157 clocks through four clean same-row fills
+and 467–469 through twelve. Adding eight lines cost 312 clocks at
+every phase and with either primer. The four-line store bodies
+took 166–168 clocks in the primed row and 173–175 with the other
+row primed. The final ordered checkpoint added four CPU clocks.
+
+Both VI modes began from a witnessed line-192 transition. The
+VI status write followed the first rising RI observation and the
+sampler retained the next two rising brackets. The stopped arm's
+closing VI_CURRENT was zero and the enabled arm's counter had
+advanced inside the vertical window. Earlier rising-read intervals
+varied. The grade uses the final witnessed rising bracket and the
+overlapping opening-age intervals within each width and video cohort.
+
+Two independent original-console cold boots and a warm replay
+of parameter 2 passed 720 visits each. The warm Default and
+parameter-1 holdouts passed 144 and 792 visits in 77 and 240 ms
+from USB command to test end. Parameter 1 includes the existing
+near-refresh launches. The direct NTSC
+SummerCart64 boots used an Expansion Pak and the same controller
+seed. The scored base ROM SHA-256 was
+`5168a96b76c58ca133629b907964aab59b023071ac8ed6832dadec6117f58d50`.
+The raw packets, fixture scouts and reproduction commands are
+under `Accu64Validation/runs/blank-vi-context-width-5168a96b76c5/`.
+
 ## CST1 Index Store Tag by issuer
 
 [CST1](../cpu.md#index-store-tag-timing-by-issuer) passed all 72 visits
