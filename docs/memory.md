@@ -4344,6 +4344,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 reuse.z64 1017 1
 python3 -B tools/check_cache_reuse_distance.py CAPTURE --check
 ```
 
+#### First and repeat load cuts
+
+Parameters 2 and 3 of #1017 time the first two traversals of the LOCAL
+and FAR conflict rings and the shifted LOCAL control. Both parameters
+visit all six CPU opening phases with the original clean and dirty
+instruction schedules, in forward and reverse order. Parameter 3
+starts with the reverse order. The quiet NTSC fixture stops VI before
+the measurements and checks that the other DMA devices are idle.
+
+Each visit starts over from the same seeded ring and RI BANK aperture.
+After warming the copied instruction image, it uses the guarded DPC
+Count origin from the fixture for the six openings. It takes an
+independent Count cut at entry and after each dependent load. A
+taken backedge performs the D load in its original delay slot and
+lands on the second warmed copy, before the second A load. Every
+cut uses a taken branch and NOP before the closing triplet. Subtract
+adjacent cuts to cancel that fixed closing cost. Each difference
+includes the original SW or NOP and ALU slots between the loads.
+
+The guest checks the Count triplets, common RI opening aperture and
+unchanged RI state, the loaded pointers, cache tags, and backing stamps
+before and after the final flush. It scores each phase's load intervals
+and the absolute one- and two-trip timings from both the copied and
+original RUD1 workers. Both no-cut controls include their terminal
+SYNC. The two workers match through every opening on the console.
+
+Both dirty conflict rings add exactly 231 CPU clocks for the repeat.
+The repeat A and B intervals are 45 clocks each, and the C and
+delay-slot D intervals split the remaining 141 clocks as 70 and 71
+depending on phase. The shifted control leaves A and B resident and
+reaches them in four clocks each. On the first traversal, the LOCAL
+and FAR dirty C intervals are 39 and 46–47 clocks respectively.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 reuse-cuts.z64 1017 2
+python3 -B tools/check_cache_reuse_cuts.py CAPTURE --check
+```
+
 ### Dirty victims with two intervening walker loads
 
 This standalone companion to IDs 1010–1017 uses two primary cache
