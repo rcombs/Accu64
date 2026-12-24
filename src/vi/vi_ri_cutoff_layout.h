@@ -1,0 +1,20 @@
+#ifndef ACCU64_VI_RI_CUTOFF_LAYOUT_H
+#define ACCU64_VI_RI_CUTOFF_LAYOUT_H
+
+#define BSC_LINE_PERIOD 2979
+#define BSC_STACK_TOP 0x200
+#define BSC_PAD_CLOCKS 96
+#define BSC_ANCHOR 0
+#define BSC_FOLLOW 24
+#define BSC_RI_BEFORE 48
+#define BSC_VI_BEFORE 52
+#define BSC_RI_AFTER 56
+#define BSC_VI_AFTER 60
+#define BSC_PHASE 64
+#define BSC_VALUE 76
+#define BSC_CLOSE 80
+#define BSC_GATE 84
+#define BSC_COMPLETE 88
+#define BSC_TRACE_BYTES 92
+
+#endif

@@ -1855,6 +1855,7 @@ ID | Test | Run | Registration
 2852 | cpu.precursor-before-first-posted-fetch (CPU clocks) | [`first_fetch_test`](../src/icache/posted_refill_history.c#L872) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L894)
 2853 | pi.delay-slot-launch-cold-target (CPU clocks) | [`pi_delay_launch`](../src/pi/pi_delay_launch.c#L292) | [`pi_delay_launch.c`](../src/pi/pi_delay_launch.c#L351)
 2854 | pi.refresh-prefix-ladder (Count) | [`pdr_ladder_default`](../src/pi/pi_delivery_refresh.inc#L342) → [`pdr_ladder_run`](../src/pi/pi_delivery_refresh.inc#L289) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
+2855 | vi.ri-bank-sample-vs-cause (CPU clocks) | [`run`](../src/vi/vi_ri_cutoff.c#L429) | [`vi_ri_cutoff.c`](../src/vi/vi_ri_cutoff.c#L529)
 
 ## 3900–3999
 
