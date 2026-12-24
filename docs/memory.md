@@ -5582,7 +5582,23 @@ verify the actual offer phase and demand opening. CPU opening is
 or Cause.IP2 with the CPU demand absent. Those trips isolate the later
 interrupt bracket from the early demand and use all three PI treatments.
 The ROM checks the PI cursors and ACK, source and destination guards,
-both restored SP DMEM words, and the phase-matched CPU contrasts.
+and both restored SP DMEM words.
+
+The CPU grade uses the measured demand phase modulo three relative to
+the DPC origin. The two Count halves at each residue predict the same
+sham and WR_LEN spans. The word spans are 36, 35 and 36 CPU clocks,
+and the clean refill spans are 38, 37 and 37. The primed hit takes
+four clocks. The Count half identifies the opening and the dependent
+use observes critical-doubleword return. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164),
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+Before settling to the sham span, the RD_LEN word returns 65 CPU
+clocks after the recorded offer. The refill returns at 66 or 67 for
+launch phase 0 or 1. The other-page placement shifts each of these
+returns by another 15 clocks. For each load triple, the ROM checks the
+three absolute spans and the signed RD_LEN and WR_LEN differences
+from sham. The capture reports functional flags and separate CPU load
+and IRQ timing results.
 
 **#2866** checks the same-page pads 0, 8, 13, 14 and 16, the other-page
 pad 0, and the separate interrupt observers in Default. The full
