@@ -29,6 +29,7 @@ ACCU_SCRATCH_CHECK(overlap_admission, sizeof(struct dma_pair_admission_capture),
 enum { PRESSURE_SP, PRESSURE_RESIDENT, PRESSURE_MI, PRESSURE_ARMS, PRESSURE_VISITS = 1 + 2 * PRESSURE_ARMS };
 enum { PRESSURE_FORWARD = 1, PRESSURE_REVERSE, PRESSURE_DEFAULT };
 enum { SPACING_FORWARD = 4, SPACING_REVERSE, SPACING_DEFAULT };
+enum { CADENCE_FORWARD = 7, CADENCE_REVERSE, CADENCE_DEFAULT, DMA_PAIR_CADENCE_ID = 2860 };
 enum {
     PRESSURE_ENABLE = 1u << 17, PRESSURE_BANK = 1u << 16, PRESSURE_EDGE_TIMEOUT = 9375,
     PRESSURE_DRAIN_APERTURE = 16,
@@ -456,6 +457,7 @@ capture_pressure:
 }
 
 #include "wrapping_poll_spacing.inc"
+#include "wrapping_poll_cadence.inc"
 
 __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
                                                        struct dma_pair_admission_capture *report,
@@ -493,6 +495,10 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
     vi[0] = 0;
     dma_barrier();
 
+    if (pressure_order >= CADENCE_FORWARD) {
+        dma_pair_cadence(result, capture, pressure_order);
+        return;
+    }
     if (pressure_order >= SPACING_FORWARD) {
         dma_pair_spacing(result, capture, pressure_order);
         return;
@@ -534,7 +540,9 @@ static void dma_pair_admission_short(struct accu_result *result)
     }
     /* Preserve the qualified D-cache indices while polling both DMA legs. */
     unsigned order = accu_test_argument();
-    if (order >= 3)
+    if (order >= 5)
+        order += CADENCE_FORWARD - 5;
+    else if (order >= 3)
         order += SPACING_FORWARD - 3;
     dma_pair_admission(result, &pair_admission_short,
                        (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS,
@@ -550,9 +558,19 @@ static void dma_pair_pressure_default(struct accu_result *result)
     dma_pair_admission(result, NULL, (void *)ACCU_SCRATCH(overlap_admission_short), 0, SPACING_DEFAULT);
 }
 
+static void dma_pair_cadence_default(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    dma_pair_admission(result, NULL, (void *)ACCU_SCRATCH(overlap_admission_short), 0, CADENCE_DEFAULT);
+}
+
 static const struct accu_parameter_range ranges_1576[] = {
     {PRESSURE_FORWARD, PRESSURE_REVERSE, 1, "Autonomous poll pressure, reciprocal order"},
     {3, 4, 1, "Fixed SP_STATUS poll spacing, reciprocal order"},
+    {5, 6, 1, "SP_STATUS cadence with DMA and parked SP controls"},
 };
 static const struct accu_parameters parameters_1576 = {
     .ranges = ranges_1576, .range_count = sizeof ranges_1576 / sizeof *ranges_1576,
