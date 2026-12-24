@@ -4768,6 +4768,55 @@ Exact ROMs and captures are under
 Addressed request SHA-256
 `0917362455f74265f7ae1cf7cb8090c5b4989843c058ca76901ef0c14e98558c`.
 
+### DPM1 donor transitions
+
+[#2843 parameter 5](../memory.md#clean-and-dirty-donor-transitions)
+passed 32 visits on each of two NTSC Expansion Pak direct-SummerCart64
+cold boots and one warm dispatch. Each run supplied eight quartets
+with intersecting VI compare brackets and DPC-relative phase 4.
+The warm scope took 637 ms. #2843 Default passed before and after
+the warm sequence. The full-length parameter 1, parameters 2–4,
+#2455, #2456 and #2527 also passed.
+
+All first allocating SWs returned in 19 Count. The values below
+recurred in every visit at both launch ages and in both traversal
+orders. C and D refer to the first and second donors, in that order.
+The third donor is always clean.
+
+| Added gap | Donors | Second SW | Third SW | Second return minus first | Third return minus second | 64-line close |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | CC | 20 | 20 | 23 | 23 | 2206 |
+| 0 | CD | 20 | 32 | 23 | 35 | 2218 |
+| 0 | DC | 32 | 20 | 35 | 24 | 2219 |
+| 0 | DD | 32 | 32 | 35 | 36 | 2231 |
+| 96 | CC | 20 | 20 | 119 | 23 | 2302 |
+| 96 | CD | 20 | 32 | 119 | 35 | 2314 |
+| 96 | DC | 25 | 20 | 124 | 23 | 2307 |
+| 96 | DD | 25 | 32 | 124 | 35 | 2319 |
+
+Changing the second donor from clean to dirty leaves its own return
+unchanged and adds 12 Count to the third return. Changing the first
+donor to dirty adds 12 Count to the second return. The 96-Count gap
+reduces that carry to 5 Count. These are CPU-visible intervals, and
+the remaining cost does not identify individual RDRAM grants.
+
+The first scouts exposed a stale TagLo read after Index Load Tag and
+an early CURRENT compare that could leave the terminal CURRENT at the
+previous public line. The qualified path leaves the documented CP0
+spacing and admits both bracketed CURRENT outcomes. Index Load Tag
+reports the same valid encoding for the clean and dirty preparations
+on the console. The final grade checks that encoding and the physical
+tag, with the marker and backing checks grading each donor separately.
+
+Both pinned engines reproduce their original DPE1 packets byte for
+byte. On the exact DPM1 ROM, aclrow passes all fixture guards and
+reports a 6–8 Count third-return contrast where the console reports
+12. Mclrow returns the invalid PState encoding for the clean donors
+and completes all visits with valid backing checks. The final ROM is
+`b72626d4b89cef7863d04eb8411d499c13fe38f8aea85dd127847ca67ed8520d`.
+The packets and rebuild are in
+`Accu64Validation/runs/same-bank-store-donor-transition-df6eec730ea9/`.
+
 ## Sustained dense word stores under scanout
 
 The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
