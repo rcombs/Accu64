@@ -4615,6 +4615,61 @@ The ROMs, original packets, and signed comparisons are under
 that hash in `Accu64Validation/runs/`. The addressed handoff is
 `a53acb4e611a10e1b1d50af9cf97bf2eac4e8cc03b4e3013755f34255ad38626`.
 
+### DPH1 terminal cuts
+
+[#2843 parameter 3](../memory.md#terminal-cuts-at-the-next-vi-edge)
+passed 440 visits on each of two cold NTSC Expansion Pak direct-SummerCart64
+boots and in a warm dispatch. Each run yielded 880 contrasts with
+intersecting CURRENT 192 opening brackets at DPC-relative phase 4.
+Of these, 302, 288, and 299 also shared the sampled RI BANK state and
+intersecting BANK brackets. The warm scope took 7.48 seconds.
+#2843 Default passed before and after the warm sequence. Parameters
+1 and 2, #2455, #2456, and #2527 passed.
+
+The chart gives the allocating SW return in Count on the cold runs.
+Allocation numbers are one-based.
+
+| V window | Pad, Count | Final allocation | Sham | Posted |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 6 | 164 | 71 | 62 |
+| Empty | 24 | 163 | 32 | 68–73 |
+| Empty | 24 | 164 | 61–64 | 32–33 |
+| Passing | 0 | 162 | 32 | 91–94 |
+| Passing | 0 | 163 | 81–83 | 31–32 |
+| Passing | 24 | 162 | 90–92 | 81–83 |
+| Passing | 24 | 163 | 32 | 31–32 |
+
+These terminal returns put the additional wait ahead of the originally
+expected allocations 166–169. In passing V without the pad, the extra
+cost appears at 162 in the posted arm and at 163 in sham. With +24 Count
+both arms see a long return at 162. The empty-V crossover goes from a
+long return at 164 in both arms at +6 to a long return one allocation
+earlier in the posted arm at +24. The sampled allocating SWs from 166
+through 172 return in 31–33 Count in both windows. This is evidence for
+a carried timing offset through those measured allocations. The
+snapshots bracket the CPU return and the nearby VI and RI phase. They
+leave the individual refill and writeback grants unresolved.
+
+One cold development capture returned in 32 Count at the zero-pad
+empty-V sham cut at 164. An earlier pass at the same coordinate took
+73 Count, with identical launch and tap offsets relative to the VI
+bracket and a different RI BANK aperture. This coordinate remains
+observational. The separate +6 aperture controls the early empty-V
+timing grade without combining both return lengths into a single band.
+
+The pinned ares and Mupen64Plus builds reproduced the handoff's original
+DPT1 packets byte for byte. Both complete all 440 DPH1 visits with
+passing fixture checks. At the +24 empty-V cut at 163, ares measured
+56 Count posted and 66 sham. Mupen64Plus measured 31–32 posted and
+32 or 65 sham. Both fail the original-console timing grade.
+
+The selected ROM SHA-256 is
+`1812a2024b52913c976b66a1dca7bcae68aec2d950ceb08d32dab856901c344d`.
+The archived qualification is
+`Accu64Validation/runs/dirty-page-first-hold-49c0ce51b9a1/`, covering
+handoff SHA-256
+`49c0ce51b9a13ef8f27f88b4d5412ffb65d293a02c0d6d2e8845172afbb6cbdc`.
+
 ## Sustained dense word stores under scanout
 
 The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
