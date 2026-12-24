@@ -151,7 +151,7 @@ static bool wait_refresh_group(void)
     return false;
 }
 
-static bool rephase_scanout(bool paired)
+static bool rephase_scanout(void)
 {
     /* Start every arm after an empty field with the previous fetches drained. */
     if (!accu_probe_quiet_video())
@@ -178,33 +178,25 @@ static bool rephase_scanout(bool paired)
             return false;
     } while (true);
     const uint32_t deadline = edge + 512;
-    uint32_t enable;
-    if (paired) {
-        while ((int32_t)(TICKS_READ() - deadline) < 0) {}
-        enable = TICKS_READ();
-        vi[0] = VI_CONTROL;
-        fence();
-    } else {
-        uint32_t remaining;
-        /* Keep the deadline, enable stamp and store on the line warmed by
-         * the wait. A miss between the deadline and the first arm's store
-         * moves the whole visible field relative to refresh. */
-        __asm__ volatile(
-            ".set push\n"
-            ".set noreorder\n"
-            ".balign 32\n"
-            "1: mfc0 %[remaining],$9\n"
-            "subu %[remaining],%[remaining],%[deadline]\n"
-            "bltz %[remaining],1b\n"
-            " nop\n"
-            "mfc0 %[enable],$9\n"
-            "sw %[control],0(%[vi])\n"
-            "sync\n"
-            ".set pop\n"
-            : [remaining] "=&r"(remaining), [enable] "=&r"(enable)
-            : [deadline] "r"(deadline), [control] "r"(VI_CONTROL), [vi] "r"(vi)
-            : "memory");
-    }
+    uint32_t remaining, enable;
+    /* Keep the deadline, enable stamp and store on the line warmed by
+     * the wait. A miss between the deadline and the first arm's store
+     * moves the whole visible field relative to refresh. */
+    __asm__ volatile(
+        ".set push\n"
+        ".set noreorder\n"
+        ".balign 32\n"
+        "1: mfc0 %[remaining],$9\n"
+        "subu %[remaining],%[remaining],%[deadline]\n"
+        "bltz %[remaining],1b\n"
+        " nop\n"
+        "mfc0 %[enable],$9\n"
+        "sw %[control],0(%[vi])\n"
+        "sync\n"
+        ".set pop\n"
+        : [remaining] "=&r"(remaining), [enable] "=&r"(enable)
+        : [deadline] "r"(deadline), [control] "r"(VI_CONTROL), [vi] "r"(vi)
+        : "memory");
 
     SET(CRP_RI_RISE, edge);
     SET(CRP_VI_ON, enable);
@@ -215,7 +207,7 @@ static bool rephase_scanout(bool paired)
             return false;
         if (!(word & RI_BANK)) {
             SET(CRP_RI_EDGE, close);
-            return enable - deadline < (paired ? 32u : 6u) && close - enable <= 128;
+            return enable - deadline < 6 && close - enable <= 128;
         }
 
         if (close - enable > 128)
@@ -460,7 +452,7 @@ static void run_row(struct row *r, bool full, bool paired)
     SET(DF_DIRTY, r->mode == DIRTY);
     SET(DF_RESERVED, SLOTS);
 
-    if (!rephase_scanout(paired)) {
+    if (!rephase_scanout()) {
         r->flags = BAD_SETUP;
         return;
     }

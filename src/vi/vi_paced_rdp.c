@@ -532,10 +532,9 @@ static uint32_t frame_poll(struct frame_poll *poll)
     return mi;
 }
 
-static bool frame_wait(struct frame_poll *poll, unsigned bit)
+static inline uint32_t frame_wait_event(struct frame_poll *poll, unsigned bit, uint32_t deadline)
 {
     const uint32_t origin = poll->start;
-    const uint32_t deadline = TICKS_READ() - origin + TICKS_FROM_MS(25);
     uint32_t last_vi = poll->last_vi_clear;
     uint32_t last_dp = poll->last_dp_clear;
     uint32_t watch = bit | MI_DP;
@@ -555,7 +554,7 @@ static bool frame_wait(struct frame_poll *poll, unsigned bit)
             poll->last_dp_clear = last_dp;
             frame_observe(poll, mi, before, after);
             if (mi & bit)
-                return true;
+                return mi;
             if (mi & MI_VI)
                 watch &= ~MI_VI;
             last_vi = poll->last_vi_clear;
@@ -569,7 +568,12 @@ static bool frame_wait(struct frame_poll *poll, unsigned bit)
     } while ((int32_t)(after - deadline) < 0);
     poll->last_vi_clear = last_vi;
     poll->last_dp_clear = last_dp;
-    return false;
+    return 0;
+}
+
+static bool frame_wait(struct frame_poll *poll, unsigned bit)
+{
+    return frame_wait_event(poll, bit, elapsed(poll) + TICKS_FROM_MS(25)) != 0;
 }
 
 static void ack_retrace(struct frame_poll *poll)
@@ -768,10 +772,13 @@ struct notification_slots {
     unsigned vi, dp;
 };
 
-static void service_notifications(struct frame_poll *poll, struct notification_slots *slots,
-                                  struct retrace_queue_trace *trace)
+static bool wait_notification(struct frame_poll *poll, struct notification_slots *slots,
+                              struct retrace_queue_trace *trace, uint32_t deadline)
 {
-    uint32_t mi = frame_poll(poll);
+    /* Keep the no-edge path register-only while the RDP owns the list. */
+    const uint32_t mi = frame_wait_event(poll, MI_VI | MI_DP, deadline);
+    if (!mi)
+        return false;
     if (mi & MI_VI) {
         unsigned message = poll->vi_index + 1;
         ack_retrace(poll);
@@ -785,6 +792,7 @@ static void service_notifications(struct frame_poll *poll, struct notification_s
         slots->dp = 1;
         trace->post = elapsed(poll);
     }
+    return true;
 }
 
 __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue_trace *trace, bool drained)
@@ -804,11 +812,10 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
     struct frame_poll poll = {.run = &edges, .start = TICKS_READ()};
     trace->launch_vi = paced_vi[4];
 
-    do {
-        service_notifications(&poll, &slots, trace);
-        if (elapsed(&poll) >= TICKS_FROM_MS(25))
+    while (!slots.vi) {
+        if (!wait_notification(&poll, &slots, trace, TICKS_FROM_MS(25)))
             goto timeout;
-    } while (!slots.vi);
+    }
     trace->first_vi = edges.vi[0].tick;
 
     if (drained) {
@@ -816,8 +823,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
         paced_inflight = true;
         trace->end = frame_offer(&poll, end);
         while (!slots.dp) {
-            service_notifications(&poll, &slots, trace);
-            if (elapsed(&poll) - trace->end.hi >= TICKS_FROM_MS(15))
+            if (!wait_notification(&poll, &slots, trace, trace->end.hi + TICKS_FROM_MS(15)))
                 goto timeout;
         }
         paced_inflight = false;
@@ -838,8 +844,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
     trace->dp_before = slots.dp;
     trace->entry = elapsed(&poll);
     while (!slots.dp) {
-        service_notifications(&poll, &slots, trace);
-        if (elapsed(&poll) - trace->entry >= TICKS_FROM_MS(15))
+        if (!wait_notification(&poll, &slots, trace, trace->entry + TICKS_FROM_MS(15)))
             goto timeout;
     }
     trace->receive.lo = elapsed(&poll);
@@ -854,8 +859,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
     if (drained) {
         /* Observe the same deadline after software has freed the slot. */
         while (!slots.vi) {
-            service_notifications(&poll, &slots, trace);
-            if (elapsed(&poll) - trace->receive.hi >= TICKS_FROM_MS(15))
+            if (!wait_notification(&poll, &slots, trace, trace->receive.hi + TICKS_FROM_MS(15)))
                 goto timeout;
         }
         trace->next_message = slots.vi;
