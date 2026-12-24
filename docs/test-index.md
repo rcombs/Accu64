@@ -1778,7 +1778,7 @@ ID | Test | Run | Registration
 2677 | bus.mi-reciprocal (Count) | [`test`](../src/contention/mi_reciprocal.c#L518) | [`mi_reciprocal.c`](../src/contention/mi_reciprocal.c#L587)
 2678 | mi.repeat-device-map | [`run`](../src/contention/mi_repeat_device.c#L628) | [`mi_repeat_device.c`](../src/contention/mi_repeat_device.c#L774)
 2679 | sp.mi-mode-command-contention | [`mic_test`](../src/sp/sp_mi_command.c#L361) | [`sp_mi_command.c`](../src/sp/sp_mi_command.c#L444)
-2680 | cpu.mi-after-writeback (Count) | [`mwb_run`](../src/dcache/hit_writeback_mi.inc#L311) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L368)
+2680 | cpu.mi-after-writeback (Count) | [`mwb_run`](../src/dcache/hit_writeback_mi.inc#L313) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L368)
 2681 | mi.mode-mask-internal-drain (CPU clocks) | [`run`](../src/contention/mi_mode_mask_drain.c#L438) | [`mi_mode_mask_drain.c`](../src/contention/mi_mode_mask_drain.c#L506)
 2682 | mi.read-across-sp-store [ppm] | [`mis_test`](../src/rsp/rsp_mi_posted_store.inc#L387) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L348)
 2683 | pi.first-drain-single-register (CPU clocks) | [`pds_test`](../src/pi/pi_single_drain.inc#L332) | [`pi_staging.c`](../src/pi/pi_staging.c#L585)

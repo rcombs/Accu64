@@ -604,6 +604,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr1.z64 2680 3
 python3 -B tools/check_dirty_victim_retry.py mailbox.bin --check
 ```
 
+#### CPU-started SP publication sweep
+
+#2680 parameters 8 and 9 visit the isolated DMA matrix in reciprocal
+orders. The CPU writes one SP_RD_LEN descriptor while SP is halted.
+The source stays at physical `0x201000`, the destination stays at
+DMEM `0xe00`, and the tap stays at the DVR1 opening PC `0x801a6380`.
+The main arms use 128- and 256-byte continuous reads. The latter
+contains two 128-byte parcels in one descriptor. No-DMA arms replace
+the length store with a NOP. They use the working cursor and length
+read back before the visit as their value controls.
+
+The worker fills its instruction lines, brackets a rising RI BANK
+edge and primes the source page before its Count gate. The guarded
+DPC origin and opening stamps establish all six CPU/RCP phases.
+The offer moves through separations 1–16 in single-clock steps.
+Later taps include 20–24 for the second parcel and drained controls.
+An alternate primer on the next page in the same bank tests the
+first, second and sixteenth slots of the 128-byte read. The guest
+requires overlapping BANK-relative ages at a shared phase and gap.
+
+SP_DRAM_ADDR, SP_MEM_ADDR, SP_DMA_BUSY, SP_RD_LEN and the first and
+last destination words each have their own replay. Another replay
+replaces the read with an MFC0 Count at the same PC. Count samples
+before RD_LEN and after the dependent use give the exact CPU offer
+slot, matched CPU tap slot and return interval. The tap slot
+describes when the CPU reaches the instruction. The register value
+describes the subsequent response aperture, including any wait.
+The guest grades the phase-controlled values and return clocks
+separately and checks both settled cursors, RD_LEN, idle HALT,
+the complete payload and adjacent guards after each arm.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RSP Programmer's Guide, DMA Wait](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+
+For the 128-byte read, the gap-1 register tap returns +128
+in 32–33 CPU clocks, compared with the 24–25 clock idle latency.
+For 256 bytes the same tap returns +128 with RD_LEN at `0x78`.
+At gap 22 the second parcel is visible on relative phases 1 and 4.
+At gap 23 it is visible on all phases. The alternate primer adds
+7–8 clocks to the early DMEM response without changing the cursor
+response. These timings distinguish CPU-visible cursor progress
+from DMEM return timing.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-sp.z64 2680 8
+python3 -B tools/check_dvr_sp_publication.py mailbox.bin --check
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
