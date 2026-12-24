@@ -3129,6 +3129,16 @@ starts at the crossing address and samples only Cause.IP2.
 Every read in these profiles must return before the projected next
 refresh bracket opens.
 
+**Parameters b and c** hold the transfer at 256 bytes and use only the
+Cause.IP2 observer. Cartridge starts at offsets `0x000`, `0x140`,
+`0x180`, and `0x1c0` within a 512-byte page put the page boundary
+outside the transfer or at byte 192, 128, and 64 respectively. The
+cases use the same PI domain, guarded payload, destination prime, and
+384-Count RI lead. Both orders check matched launch and refresh
+brackets for the four sources at each of launch residues 0, 1, and 2.
+The 128-byte position places the cartridge boundary at the PI's
+buffer boundary.
+
 The copied sampler uses the quiet DPC Count origin to select the WR_LEN
 opening residue and retains the RI edges that bracket the launch and
 following refresh. It verifies the realized residue from the Count
@@ -3155,12 +3165,15 @@ Default **#2862** samples the same three edges and their clear and set
 controls at lead 1,664 on both BANK polarities. At the 384-Count lead it
 also visits the adjacent clear and set openings for both page placements
 and all six launch residues, plus the phase-zero 256-byte Cause cut.
+It then checks adjacent Cause openings for the four 256-byte source
+offsets at residues 0, 1, and 2.
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 ptm1.z64 2513 7
 python3 tools/check_pi_terminal_sample.py --check mailbox.bin
 python3 tools/scope_mailbox.py select accu64.z64 ptm1-phase.z64 2513 9
 python3 tools/check_pi_terminal_sample.py --check --summary phase-mailbox.bin
+python3 tools/scope_mailbox.py select accu64.z64 ptm1-buffer.z64 2513 b
 ```
 
 [Console qualification](qualification/contention.md#ptm1-isolated-pi-completion-samples)
