@@ -1669,6 +1669,7 @@
     {"id": 2718, "name": "vi.fetch.halo16", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2719, "name": "vi.fetch.halo32", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2720, "name": "vi.staged-write.commit", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2721, "name": "vi.type1.fetch-gate", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2800, "name": "rdp.tlut.packing-0", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2801, "name": "rdp.tlut.packing-1", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2802, "name": "rdp.tlut.boundaries", "flags": 17, "on_demand": false, "expansion": false, "observation": false},

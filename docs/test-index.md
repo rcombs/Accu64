@@ -1793,14 +1793,14 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-2700 | vi.output-source.rgba16-aa0 | [`vo16aa0`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L494)
-2701 | vi.output-source.rgba16-aa1 | [`vo16aa1`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L494)
-2702 | vi.output-source.rgba16-aa2 | [`vo16aa2`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L495)
-2703 | vi.output-source.rgba16-aa3 | [`vo16aa3`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L495)
-2704 | vi.output-source.rgba32-aa0 | [`vo32aa0`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L496)
-2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L496)
-2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L497)
-2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L497)
+2700 | vi.output-source.rgba16-aa0 | [`vo16aa0`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L495)
+2701 | vi.output-source.rgba16-aa1 | [`vo16aa1`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L495)
+2702 | vi.output-source.rgba16-aa2 | [`vo16aa2`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L496)
+2703 | vi.output-source.rgba16-aa3 | [`vo16aa3`](../src/vi/vi_output_fixture.c#L489) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L496)
+2704 | vi.output-source.rgba32-aa0 | [`vo32aa0`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L497)
+2705 | vi.output-source.rgba32-aa1 | [`vo32aa1`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L497)
+2706 | vi.output-source.rgba32-aa2 | [`vo32aa2`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L498)
+2707 | vi.output-source.rgba32-aa3 | [`vo32aa3`](../src/vi/vi_output_fixture.c#L490) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L498)
 2708 | vi.replicate.rgba16 | [`replicate16`](../src/vi/vi_replicate.c#L272) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L481)
 2709 | vi.replicate.rgba32 | [`replicate32`](../src/vi/vi_replicate.c#L285) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L483)
 2710 | vi.replicate.history | [`history`](../src/vi/vi_replicate.c#L297) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L484)
@@ -1814,6 +1814,7 @@ ID | Test | Run | Registration
 2718 | vi.fetch.halo16 | [`halo16`](../src/vi/vi_replicate.c#L445) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L492)
 2719 | vi.fetch.halo32 | [`halo32`](../src/vi/vi_replicate.c#L462) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L493)
 2720 | vi.staged-write.commit | [`staged_writes`](../src/vi/vi_staged_write.c#L308) | [`vi_staged_write.c`](../src/vi/vi_staged_write.c#L356)
+2721 | vi.type1.fetch-gate | [`vo_type_quick`](../src/vi/vi_output_fixture.c#L491) → [`vo_run`](../src/vi/vi_output_fixture.c#L333) | [`vi_output_fixture.c`](../src/vi/vi_output_fixture.c#L499)
 
 ## 2800–2899
 

@@ -7,6 +7,7 @@ import struct
 
 WORDS=9632
 SIZE=113016
+TYPE_BURSTS=16
 
 
 def source_pixel(x,y,bpp,witness=False,test_id=2700,profile=0):
@@ -23,16 +24,35 @@ def source_pixel(x,y,bpp,witness=False,test_id=2700,profile=0):
     return ((rgb>>19)&31)<<11|((rgb>>11)&31)<<6|((rgb>>3)&31)<<1|c>>2
 
 
+def type_train(visit):
+    """Second-line delayed read endpoints in Count from the CURRENT edge."""
+    anchor=visit['anchor']
+    train=[]
+    mask=0
+    previous=visit['open']
+    for stamp in visit['stamps']:
+        age=(stamp-anchor)&0xffffffff
+        if 3150<age<5900 and ((stamp-previous)&0xffffffff)>=25:
+            train.append(age)
+            cell=sum(age*8>=23833+3944+1972*i for i in range(9))
+            mask|=1<<cell
+        previous=stamp
+    return train,mask
+
+
 def decode(data):
     if len(data)<64:raise ValueError('Truncated VI output header')
     h=struct.unpack_from('>16I',data)
     kind=bytes(data[:4])
     traces={b'VOB1':0,b'VOP1':18,b'VOC1':8,b'VOD1':72,b'VOI1':80,b'VOR1':0}
-    if kind not in (b'VOS1',b'VRB1',b'VHW2',b'VOT1',*traces) or h[1]!=1 or not 2700<=h[2]<=2707 or h[6] not in (16,32):
+    quick=kind==b'VOT2' and h[2]==2721
+    if (kind not in (b'VOS1',b'VRB1',b'VHW2',b'VOT1',b'VOT2',*traces)
+            or h[1]!=1 or not (quick or 2700<=h[2]<=2707) or h[6] not in (16,32)):
         raise ValueError('Unsupported VI output packet')
-    if kind==b'VOT1':
-        if (h[2]!=2707 or not 0xc00<=h[3]<=0xc0f or h[4]!=320 or h[6]!=32
-                or h[5]!=(0 if h[3]==0xc08 else 237) or h[10] or h[12]!=5120
+    if kind in (b'VOT1',b'VOT2'):
+        profile=h[3]==0 if quick else h[2]==2707 and 0xc00<=h[3]<=0xc0f
+        height=205 if quick else 0 if h[3]==0xc08 else 237
+        if (not profile or h[4:7]!=(320,height,32) or h[10] or h[12]!=5120
                 or h[13]!=(300 if 0xc09<=h[3]<=0xc0c else 0)):
             raise ValueError('Unsupported pixel type probe')
         banks_offset=376
@@ -53,6 +73,7 @@ def decode(data):
         banks_offset=lists_offset+64*556
     # VRB1 includes four trailing alignment bytes after the 513-word bank record.
     suffix={b'VOS1':0,b'VHW2':2052,b'VRB1':2056,b'VOT1':2056+64*1312+300*24}
+    suffix[b'VOT2']=2056+TYPE_BURSTS*1312 if quick else suffix[b'VOT1']
     if kind in traces:
         suffix[kind]=2052+(300*4*(128+traces[kind]) if traces[kind] else 0)
     if kind==b'VOR1':suffix[kind]=2052+300*40*20
@@ -72,19 +93,25 @@ def decode(data):
         d['test_address']=struct.unpack_from('>I',data,banks_offset)[0]
         d['banks']={name:struct.unpack_from('>128I',data,banks_offset+4+512*i)
                     for i,name in enumerate(('original','prepared','stopped','restored'))}
-        if kind==b'VOT1':
+        if kind in (b'VOT1',b'VOT2'):
             n=d['witness'][4]
-            if n>64 or d['fields_seen']>h[13]:
+            if n>(TYPE_BURSTS if quick else 64) or d['fields_seen']>h[13]:
                 raise ValueError('Too many type probe samples')
             d['pixel_type']=d['control']&3
-            names='initial_mi hold_count hold_current hold_mi bursts inner_control ack_mi'
-            d.update(zip(names.split(),d['witness']))
+            names=['initial_mi','hold_count','hold_current','hold_mi' if kind==b'VOT1' else 'sample_mi',
+                   'bursts','repaint_current' if quick else 'inner_control','ack_mi']
+            if kind==b'VOT2':names.append('timing_failures')
+            d.update(zip(names,d['witness']))
             d['visits']=[]
             for i in range(n):
                 words=struct.unpack_from('>328I',data,2432+i*1312)
                 v=dict(zip('before open end after mi control checksum'.split(),words))
                 v['stamps']=words[8:]
                 v['slow_intervals']=sum((b-a)&0xffffffff >= 25 for a,b in zip(words[8:],words[9:]))
+                if kind==b'VOT2':
+                    v['anchor']=words[7]
+                    if v['control']&3:
+                        v['train'],v['mask']=type_train(v)
                 d['visits'].append(v)
             names='enter inner early_mi late_mi leave outer'.split()
             d['bands']=[dict(zip(names,struct.unpack_from('>6I',data,86400+i*24)))
@@ -208,6 +235,8 @@ def main():
         Image.frombytes('RGB',(d['width'],d['height']),framebuffer_rgb(d,int(a.source_phase=='after'))).save(a.source_image,format='PNG')
     print(json.dumps(d,indent=2))
     if a.check and (not d['complete'] or not d['checks'] or d['failures'] or d['video_owned'] or d['rdp']['claimed']):raise SystemExit(1)
+    if a.check and d['format']=='VOT2' and (d['timing_failures'] or d['bursts']!=(TYPE_BURSTS if d['id']==2721 else 64)
+            or d['fields_seen']!=d['fields_requested']):raise SystemExit(1)
 
 
 if __name__=='__main__':main()

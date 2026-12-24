@@ -88,6 +88,53 @@ class ScanoutPackets(unittest.TestCase):
         with self.assertRaises(ValueError):
             decode(raw)
 
+    def test_stopped_type_has_no_train(self):
+        raw = self.packet(b"VOT2", 0) + bytearray(4 + 64 * 1312 + 300 * 24)
+        struct.pack_into(">4I", raw, 8, 2707, 0xc00, 320, 237)
+        struct.pack_into(">I", raw, 36, 0x3300)
+        struct.pack_into(">I", raw, 52, 0)
+        struct.pack_into(">I", raw, 336, 0)
+        struct.pack_into(">I", raw, 360, 64)
+        struct.pack_into(">I", raw, 372, 1)
+        struct.pack_into(">I", raw, 2432 + 20, 0x3300)
+        d = decode(raw)
+        self.assertEqual(d["timing_failures"], 1)
+        self.assertNotIn("train", d["visits"][0])
+        self.assertEqual(d["bands"], [])
+
+    def test_type_train(self):
+        raw = self.packet(b"VOT2", 0) + bytearray(4 + 16 * 1312)
+        struct.pack_into(">4I", raw, 8, 2721, 0, 320, 205)
+        struct.pack_into(">I", raw, 36, 0x3301)
+        struct.pack_into(">I", raw, 52, 0)
+        struct.pack_into(">I", raw, 336, 0)
+        struct.pack_into(">7I", raw, 344, 0, 10, 0, 8, 16, 0, 0)
+        # Delayed intervals at the head and outside the open window
+        # do not count. Count wraps between two in-window endpoints.
+        anchor = 0xfffff000
+        for i, ctrl in [(0, 0x3301), (15, 0x3383)]:
+            off = 2432 + 1312 * i
+            struct.pack_into(">8I", raw, off, 64, anchor, 2500, 68, 0, ctrl, 0, anchor)
+            now = anchor
+            for j in range(320):
+                now += 25 if j == 0 or (i and j in (179, 216, 300)) else 20
+                struct.pack_into(">I", raw, off + 32 + 4 * j, now & 0xffffffff)
+        d = decode(raw)
+        self.assertEqual(d["sample_mi"], 8)
+        self.assertIn("repaint_current", d)
+        self.assertEqual(d["visits"][0]["train"], [])
+        self.assertEqual(d["visits"][-1]["train"], [3610, 4355])
+        self.assertEqual(d["visits"][-1]["mask"], 0x12)
+        with self.assertRaises(ValueError):
+            decode(raw[:-4])
+        struct.pack_into(">I", raw, 360, 17)
+        with self.assertRaises(ValueError):
+            decode(raw)
+        struct.pack_into(">I", raw, 360, 16)
+        raw[:4] = b"VOT1"
+        with self.assertRaises(ValueError):
+            decode(raw)
+
     def test_irq_packet(self):
         raw = self.packet(b"VOI1", 832)
         struct.pack_into(">4I", raw, 8, 2707, 0xAD5, 320, 99)

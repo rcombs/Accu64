@@ -13,7 +13,7 @@
  * RDP Command Summary12/13/19/20 define the source/coverage construction.
  * All state, command lists, complete before/after sources and verdicts live
  * in named scratch. Small untimed emitters belong to this owning overlay. */
-enum { VO_WIDTH=160, VO_HEIGHT=60, VO_PREFIX=16, VO_WORDS=VO_WIDTH*VO_HEIGHT+32,
+enum { VT_ID=2721, VO_WIDTH=160, VO_HEIGHT=60, VO_PREFIX=16, VO_WORDS=VO_WIDTH*VO_HEIGHT+32,
        VO_LISTS=64, VO_CAPTURE=0x100, VO_HOLD=180, VO_VISUAL=0x110, VO_WINDOW=0x200, VO_LONG_HOLD=300,
        ACCU_vi_output_frame_OFFSET=0x10000, ACCU_vi_output_frame_BYTES=VO_WORDS*4+64 };
 ACCU_SCRATCH_CHECK(vi_output_frame,VO_WORDS*4+64,64);
@@ -53,7 +53,7 @@ _Static_assert(sizeof(struct vo_retained)<=ACCU_probe_packet_BYTES,"retained cha
 
 static struct vo_banks *vo_banks(void)
 {
-    if (VO->parameter>=VO_WINDOW) return &VO->window;
+    if (VO->id==VT_ID || VO->parameter>=VO_WINDOW) return &VO->window;
     return &((struct vo_retained *)VO)->banks;
 }
 
@@ -334,10 +334,10 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
 {
     if (get_tv_type()!=TV_NTSC) { accu_skip(r,ACCU_SKIP_TV_REGION);return; }
     const unsigned arg=accu_test_argument();
-    const bool window=arg>=VO_WINDOW, retained=arg>=VO_VISUAL && !window;
+    const bool quick=id==VT_ID, window=quick || arg>=VO_WINDOW, retained=arg>=VO_VISUAL && !window;
     unsigned magic=0x564f5331;
     size_t bytes=sizeof *VO;
-    if (arg>=0xc00) { magic=0x564f5431; bytes=VT_BYTES; }
+    if (quick || arg>=0xc00) { magic=0x564f5432; bytes=quick ? VT_SHORT : VT_BYTES; }
     else if (arg>=0xb00) { magic=0x564f5231; bytes=VR_BYTES; }
     else if (arg>=0xae0) { magic=0x564f4431; bytes=VD_BYTES; }
     else if (arg>=0xac0) { magic=0x564f4931; bytes=VIQ_BYTES; }
@@ -359,14 +359,14 @@ static void vo_run(struct accu_result *r,unsigned id,unsigned bpp,unsigned aa)
     accu_probe_capture(id,VO,bytes);VO->started=TICKS_READ();
     if (!rdpf_begin(r,&VO->log)) goto finish;
     accu_on_cleanup(vo_cleanup);VO->video_owned=1;accu_vi_stop_scanout();
-    if (arg>=VO_VISUAL) {
+    if (quick || arg>=VO_VISUAL) {
         struct vo_banks *banks=vo_banks();
         banks->address=vo_vi[14];
         vo_line(banks->original,NULL);
         VO->video_owned=2;
     }
     if (window) {
-        if (arg>=0xc00) vt_run(arg);
+        if (quick || arg>=0xc00) vt_run(arg,quick);
         else if (arg>=0xb00) vr_run(arg);
         else if (arg>=0xae0) vd_run(arg);
         else if (arg>=0xac0) viq_run(arg);
@@ -488,12 +488,15 @@ VO_PARAMS(accu_vi_sweep_meta,vo_sweep_ranges);
 #define ROW(fn,id,bits,aa) static void fn(struct accu_result *r) { vo_run(r,id,bits,aa); }
 ROW(vo16aa0,2700,16,0) ROW(vo16aa1,2701,16,1) ROW(vo16aa2,2702,16,2) ROW(vo16aa3,2703,16,3)
 ROW(vo32aa0,2704,32,0) ROW(vo32aa1,2705,32,1) ROW(vo32aa2,2706,32,2) ROW(vo32aa3,2707,32,3)
+ROW(vo_type_quick,VT_ID,32,3)
 #undef ROW
 #define ENTRY(id,label,fn,options) {id,label,fn,.flags=ACCU_TEST_QUIET|ACCU_TEST_CLEAR_PI,.meta=&options}
 ACCU_TEST_TABLE(accu_vi_output_tests)={
     ENTRY(2700,"vi.output-source.rgba16-aa0",vo16aa0,accu_vi_output_meta),ENTRY(2701,"vi.output-source.rgba16-aa1",vo16aa1,accu_vi_half_meta),
     ENTRY(2702,"vi.output-source.rgba16-aa2",vo16aa2,accu_vi_half_meta),ENTRY(2703,"vi.output-source.rgba16-aa3",vo16aa3,accu_vi_band_meta),
     ENTRY(2704,"vi.output-source.rgba32-aa0",vo32aa0,accu_vi_pressure_meta),ENTRY(2705,"vi.output-source.rgba32-aa1",vo32aa1,accu_vi_output_meta),
-    ENTRY(2706,"vi.output-source.rgba32-aa2",vo32aa2,accu_vi_output_meta),ENTRY(2707,"vi.output-source.rgba32-aa3",vo32aa3,accu_vi_sweep_meta),{0},
+    ENTRY(2706,"vi.output-source.rgba32-aa2",vo32aa2,accu_vi_output_meta),ENTRY(2707,"vi.output-source.rgba32-aa3",vo32aa3,accu_vi_sweep_meta),
+    {VT_ID,"vi.type1.fetch-gate",vo_type_quick,.flags=ACCU_TEST_QUIET|ACCU_TEST_CLEAR_PI},
+    {0},
 };
 #undef ENTRY

@@ -1,9 +1,10 @@
 /* Does a reserved pixel type contend for RDRAM? Use the #2717
- * dependent load/XOR/Count/stamp cadence without waiting for any VI
- * transition. VR4300 UM §§6.3.3, 19.1. No stack, calls or data reads
+ * dependent load/XOR/Count/stamp cadence after a bounded wait
+ * for CURRENT. VR4300 UM §§6.3.3, 19.1. No stack, calls or data reads
  * other than the sampled registers and the uncached witness.
  * a0 = one 16-byte aligned record, a1 = KSEG1 witness address.
- * Nonzero a2 selects the band worker (outer CTRL in a2, inner in a3). */
+ * Nonzero a2 selects the band worker (outer CTRL in a2, inner in a3).
+ * Otherwise a3 selects the starting CURRENT, zero for stopped VI. */
     .section .rodata.vo_type,"a",@progbits
     .set push
     .set noreorder
@@ -28,7 +29,34 @@ vo_type_image:
     sync
     lui     $t2,0xa440
     lui     $t3,0xa430
+    /* See two consecutive lines so the first match dates an edge
+     * even on entry partway through the requested line. Bound both
+     * polls together. A stopped VI uses one immediate CURRENT read. */
+    mfc0    $t8,$9
+    lui     $t9,16
+    beqz    $a3,.Lcurrent
+     addiu  $t6,$a3,-2
+.Lpoll:
+    mfc0    $t5,$9
     lw      $t4,16($t2)
+    andi    $t4,$t4,1022
+    beq     $t4,$t6,.Lmatch
+     subu   $t0,$t5,$t8
+    sltu    $t0,$t0,$t9
+    bnez    $t0,.Lpoll
+     nop
+    jr      $ra
+     move   $v0,$zero
+.Lmatch:
+    bne     $t6,$a3,.Lpoll
+     move   $t6,$a3
+    b       .Lstart
+     nop
+.Lcurrent:
+    mfc0    $t5,$9
+    lw      $t4,16($t2)
+.Lstart:
+    sw      $t5,28($a0)
     move    $t5,$zero
     li      $t6,320
     move    $t7,$a0
