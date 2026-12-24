@@ -22,11 +22,14 @@ struct prc_row {
     uint32_t status, mi, dram, cart, ri_before, ri_after;
     struct prc_trace trace;
 };
-struct prc_report {
+struct prc_header {
     uint32_t magic, version, parameter, count, expected, stride, flags;
     uint32_t code, offer_pc, load_pc, cpu, source[PRC_SITES], sink, rom;
     uint32_t initial_ri, final_ri, control, hstart, vstart, rom_words[2];
     uint32_t saved_dmem[2], restored_dmem[2];
+};
+struct prc_report {
+    struct prc_header header;
     struct prc_row row[PRC_ROWS];
 };
 
@@ -107,9 +110,9 @@ static void prc_restore(void)
     accu_probe_restore_video();
 }
 
-static void prc_capture(struct accu_result *result)
+static void prc_capture_report(struct accu_result *result, struct prc_header *p,
+                               unsigned id, size_t bytes)
 {
-    struct prc_report *const p = &PRC_REPORT;
     for (unsigned i = 0; i < 2; ++i) {
         p->saved_dmem[i] = pi_probe_saved_dmem[i];
         p->restored_dmem[i] = pi_probe_dmem[i];
@@ -119,13 +122,21 @@ static void prc_capture(struct accu_result *result)
 
     if (p->flags && (result->kind == ACCU_EQUAL || accu_has_timing(result)))
         accu_exact(result, p->flags, 0);
-    accu_probe_capture(PRC_ID, p, offsetof(struct prc_report, row) + p->count * sizeof p->row[0]);
+    accu_probe_capture(id, p, bytes);
+}
+
+static void prc_capture(struct accu_result *result)
+{
+    struct prc_report *const p = &PRC_REPORT;
+    prc_capture_report(result, &p->header, PRC_ID,
+                       offsetof(struct prc_report, row) + p->header.count * sizeof p->row[0]);
 }
 
 /* Verify the launch phase before comparing source placements. The IRQ-only path
  * brackets PI completion. The other path measures the CPU access from its Count
  * samples. */
-static unsigned prc_check(struct prc_row *r, uintptr_t source)
+static unsigned prc_check(struct prc_row *r, uintptr_t source, const struct prc_header *header,
+                          uint32_t origin, uint32_t irq_mask)
 {
     const struct prc_trace *const t = &r->trace;
     const bool active = r->mode != PRC_SHAM;
@@ -135,7 +146,7 @@ static unsigned prc_check(struct prc_row *r, uintptr_t source)
     unsigned flags = 0;
     if (!t->done || t->edge[1] - t->edge[0] > 128 || age < PRC_GATE || age > PRC_GATE + 48 ||
         a < 1 || a > 2 || t->offer[2] - t->offer[0] != 4 ||
-        (2 * (t->offer[2] % 3) + a - 1) % 6 != t->phase ||
+        (2 * ((t->offer[2] - origin) % 3) + a - 1) % 6 != t->phase ||
         t->offer[3] - t->offer[2] > 128 || close - t->edge[0] > 1600 ||
         (r->ri_after & (PRC_ENABLE | PRC_BANK)) != (PRC_ENABLE | PRC_BANK) ||
         ((r->ri_before ^ r->ri_after) & ~PRC_BANK))
@@ -143,18 +154,18 @@ static unsigned prc_check(struct prc_row *r, uintptr_t source)
 
     if (t->done && t->irq_only) {
         if (t->irq[1] - t->irq[0] > 128 || t->irq[1] - t->offer[2] > PRC_IRQ_CAP + 128 ||
-            !!(t->pending & MI_PI) != active)
+            !!(t->pending & irq_mask) != active)
             flags |= PRC_DEVICE;
     } else if (!accu_count_phase_cycles(t->tap, &r->clocks) ||
                t->tap[2] - t->offer[2] > 512 || r->clocks > 256) {
         flags |= PRC_PHASE_ERROR;
     }
-    if ((r->status & (DMA_BUSY | IO_BUSY | PI_ERROR)) || !!(r->status & PI_INTERRUPT) != active ||
+    if ((r->status & (PI_DMA_BUSY | IO_BUSY | PI_ERROR)) || !!(r->status & PI_INTERRUPT) != active ||
         !!(r->mi & MI_PI) != active)
         flags |= PRC_DEVICE;
 
     for (unsigned i = 0; i < 4; ++i) {
-        const uint32_t expected = r->mode == PRC_WR && i < 2 ? PRC_REPORT.rom_words[i] : prc_seed(source + 4 * i);
+        const uint32_t expected = r->mode == PRC_WR && i < 2 ? header->rom_words[i] : prc_seed(source + 4 * i);
         if (prc_ram(source)[i] != expected || prc_ram(PRC_CPU)[i] != prc_seed(PRC_CPU + 4 * i))
             flags |= PRC_PAYLOAD;
     }
@@ -165,10 +176,8 @@ static unsigned prc_check(struct prc_row *r, uintptr_t source)
     return flags;
 }
 
-static void prc_measure(struct prc_row *r)
+static bool prc_prepare_offer(struct prc_row *r, uintptr_t source, uint32_t cart)
 {
-    const uintptr_t source = prc_sources[r->site];
-    const uint32_t cart = r->mode == PRC_WR ? CART_ROM : PI_PROBE_SINK;
     const uint32_t nop = 0;
     const uint32_t *offer = r->mode == PRC_RD ? prc_rd_len : r->mode == PRC_WR ? prc_wr_len : &nop;
     accu_install_code((void *)prc_pc(prc_offer), offer, 4);
@@ -180,7 +189,7 @@ static void prc_measure(struct prc_row *r)
        solely with WR_LEN, as in the same fixture's positive control. */
     if (!wait_idle()) {
         r->flags = PRC_DEVICE;
-        return;
+        return false;
     }
     *PI_STATUS = PI_ACK;
     *PI_DRAM_ADDR = source;
@@ -188,11 +197,13 @@ static void prc_measure(struct prc_row *r)
     if (*PI_DRAM_ADDR != source || *PI_CART_ADDR != cart ||
         (*PI_STATUS & 15) || (*mi_pending & MI_PI)) {
         r->flags = PRC_SETUP;
-        return;
+        return false;
     }
-    PRC_WORK = (struct prc_trace){
-        .pad = prc_pc(prc_pad_end) - 4 * r->delay, .phase = 3 * r->visit, .irq_only = r->irq_only,
-    };
+    return true;
+}
+
+static bool prc_run_worker(struct prc_row *r)
+{
     r->ri_before = *prc_refresh;
     typedef void (*runner)(struct prc_trace *);
     ((runner)PRC_CODE)(&PRC_WORK);
@@ -204,21 +215,33 @@ static void prc_measure(struct prc_row *r)
     r->dram = *PI_DRAM_ADDR;
     r->cart = *PI_CART_ADDR;
     r->ri_after = *prc_refresh;
-    r->flags = idle ? prc_check(r, source) : PRC_DEVICE;
+    return idle;
+}
+
+static void prc_measure(struct prc_row *r, const struct prc_header *header)
+{
+    const uintptr_t source = prc_sources[r->site];
+    const uint32_t cart = r->mode == PRC_WR ? CART_ROM : PI_PROBE_SINK;
+    if (!prc_prepare_offer(r, source, cart))
+        return;
+    PRC_WORK = (struct prc_trace){
+        .pad = prc_pc(prc_pad_end) - 4 * r->delay, .phase = 3 * r->visit, .irq_only = r->irq_only,
+    };
+    r->flags = prc_run_worker(r) ? prc_check(r, source, header, 0, MI_PI) : PRC_DEVICE;
 }
 
 static void prc_grade(struct accu_result *result, const struct prc_report *p,
                       unsigned length)
 {
     const unsigned cells = PRC_SITES * PRC_MODES * (length + 1);
-    for (unsigned i = 0; i < p->count; i += PRC_MODES) {
+    for (unsigned i = 0; i < p->header.count; i += PRC_MODES) {
         const struct prc_row *const rd = &p->row[i + 1];
         if (rd->irq_only)
             continue;
         const unsigned pair = i % cells;
 
         const unsigned delay = (rd->visit ? cells - 1 - pair : pair) / (PRC_SITES * PRC_MODES);
-        const struct prc_gap *const gap = &prc_full[p->parameter ? delay : prc_compact[delay]];
+        const struct prc_gap *const gap = &prc_full[p->header.parameter ? delay : prc_compact[delay]];
         const struct prc_row *const sham = &p->row[i + (rd->visit ? 2 : 0)];
         const int delta = (int)rd->clocks - (int)sham->clocks;
         accu_timing_check(result, sham->clocks, 34, 37);
@@ -229,37 +252,24 @@ static void prc_grade(struct accu_result *result, const struct prc_report *p,
     }
 }
 
-static void prc_test(struct accu_result *result)
+static struct prc_header prc_header(unsigned parameter, unsigned expected, size_t stride)
 {
-    if (get_tv_type() != TV_NTSC) {
-        accu_skip(result, ACCU_SKIP_TV_REGION);
-        return;
-    }
-    if (!claim_pi_probe(result))
-        return;
-    const unsigned argument = accu_test_argument();
-
-    const unsigned length = argument ? PRC_DELAYS : sizeof prc_compact / sizeof *prc_compact;
-    const unsigned cells = PRC_SITES * PRC_MODES * (length + 1);
-    struct prc_report *const p = &PRC_REPORT;
-    *p = (struct prc_report){
-        .magic = PRC_MAGIC, .version = 1, .parameter = argument, .expected = PRC_VISITS * cells,
-        .stride = sizeof(struct prc_row), .code = PRC_CODE, .offer_pc = prc_pc(prc_offer),
+    return (struct prc_header){
+        .magic = PRC_MAGIC, .version = 1, .parameter = parameter, .expected = expected,
+        .stride = stride, .code = PRC_CODE, .offer_pc = prc_pc(prc_offer),
         .load_pc = prc_pc(prc_cpu_read), .cpu = PRC_CPU, .source = {PRC_SAME, PRC_OTHER, PRC_REMOTE},
         .sink = PI_PROBE_SINK, .rom = CART_ROM,
     };
-    accu_after_cleanup(prc_capture);
+}
 
-    if (saved_irq || accu_refresh_devices_busy()) {
-        p->flags = PRC_SETUP;
-        goto finish;
-    }
+static bool prc_configure(struct prc_header *p)
+{
+    if (saved_irq || accu_refresh_devices_busy())
+        return false;
     accu_probe_save_video();
     accu_on_cleanup(prc_restore);
-    if (!accu_probe_quiet_ntsc_video()) {
-        p->flags = PRC_SETUP;
-        goto finish;
-    }
+    if (!accu_probe_quiet_ntsc_video())
+        return false;
     p->initial_ri = *prc_refresh;
     p->control = prc_vi[0];
     p->hstart = prc_vi[9];
@@ -267,20 +277,44 @@ static void prc_test(struct accu_result *result)
 
     const size_t bytes = (uintptr_t)prc_end - (uintptr_t)prc_image;
     if (!(p->initial_ri & PRC_ENABLE) || p->control || p->hstart || p->vstart != 0x03ff0000 ||
-        bytes > PRC_LIMIT) {
-        p->flags = PRC_SETUP;
-        goto finish;
-    }
+        bytes > PRC_LIMIT)
+        return false;
     p->rom_words[0] = prc_ram(CART_ROM)[0];
     p->rom_words[1] = prc_ram(CART_ROM)[1];
     if (p->rom_words[0] != 0x80371240 || !pi_probe_transfer(PRC_SAME, CART_ROM, false) ||
-        prc_ram(PRC_SAME)[0] != p->rom_words[0] || prc_ram(PRC_SAME)[1] != p->rom_words[1]) {
-        p->flags = PRC_SETUP;
-        goto finish;
-    }
+        prc_ram(PRC_SAME)[0] != p->rom_words[0] || prc_ram(PRC_SAME)[1] != p->rom_words[1])
+        return false;
     pi_probe_dmem[0] = PI_PROBE_TAG;
     pi_probe_dmem[1] = ~PI_PROBE_TAG;
     accu_install_code((void *)PRC_CODE, prc_image, bytes);
+    return true;
+}
+
+static void prc_admission_run(struct accu_result *result, unsigned argument);
+
+static void prc_test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned argument = accu_test_argument();
+    if (argument >= 3) {
+        prc_admission_run(result, argument);
+        return;
+    }
+    if (!claim_pi_probe(result))
+        return;
+    const unsigned length = argument ? PRC_DELAYS : sizeof prc_compact / sizeof *prc_compact;
+    const unsigned cells = PRC_SITES * PRC_MODES * (length + 1);
+    struct prc_report *const p = &PRC_REPORT;
+    struct prc_header *const h = &p->header;
+    *h = prc_header(argument, PRC_VISITS * cells, sizeof(struct prc_row));
+    accu_after_cleanup(prc_capture);
+    if (!prc_configure(h)) {
+        h->flags = PRC_SETUP;
+        goto finish;
+    }
 
     for (unsigned pass = 0; pass < PRC_VISITS; ++pass) {
         const unsigned visit = pass ^ (argument == 2);
@@ -289,30 +323,31 @@ static void prc_test(struct accu_result *result)
             const unsigned delay = cell / (PRC_SITES * PRC_MODES);
             const bool irq = delay == length;
             const unsigned gap = irq ? 0 : argument ? delay : prc_compact[delay];
-            struct prc_row *const r = &p->row[p->count++];
+            struct prc_row *const r = &p->row[h->count++];
             *r = (struct prc_row){
                 .visit = visit, .site = cell / PRC_MODES % PRC_SITES, .mode = cell % PRC_MODES,
                 .irq_only = irq, .delay = prc_full[gap].clocks,
             };
-            prc_measure(r);
-            p->flags |= r->flags;
+            prc_measure(r, h);
+            h->flags |= r->flags;
             if (r->flags & (PRC_SETUP | PRC_DEVICE))
                 goto finish;
         }
     }
 finish:
-    p->final_ri = *prc_refresh;
+    h->final_ri = *prc_refresh;
 
-    if (p->count != p->expected || ((p->initial_ri ^ p->final_ri) & ~PRC_BANK))
-        p->flags |= PRC_SETUP;
-    accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (h->count != h->expected || ((h->initial_ri ^ h->final_ri) & ~PRC_BANK))
+        h->flags |= PRC_SETUP;
+    accu_exact(result, h->flags, 0);
+    if (!h->flags)
         prc_grade(result, p, length);
 }
 
 static const struct accu_parameter_range prc_ranges[] = {
     {1, 1, 1, "Full source and launch gap sweep"},
     {2, 2, 1, "Full sweep, reverse first"},
+    {3, 4, 1, "CPU word, refill and hit, reciprocal source admission"},
 };
 static const struct accu_parameters prc_parameters = {
     .ranges = prc_ranges, .range_count = sizeof prc_ranges / sizeof *prc_ranges,

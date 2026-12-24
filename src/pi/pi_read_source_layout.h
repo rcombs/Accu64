@@ -25,5 +25,6 @@
 #define PRC_PRIME     76
 #define PRC_DONE      80
 #define PRC_LIVE_BYTES 84
+#define PRA_ORIGIN     PRC_LIVE_BYTES
 
 #endif

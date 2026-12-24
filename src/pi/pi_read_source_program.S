@@ -8,6 +8,8 @@
     .set noat
     .balign 32
     .globl prc_image, prc_end, prc_offer, prc_cpu_read, prc_pad_end, prc_rd_len, prc_wr_len
+    .globl prca_warm_size, prca_setup_slot, prca_setup, prca_hot_slot, prca_preload, prca_alias
+    .globl prca_irq_read, prca_irq_mask, prca_cause_read, prca_cause_mask
 prc_image:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
@@ -24,7 +26,8 @@ prc_image:
     lw      $s3,PRC_IRQ_ONLY($s0)
 
     li      $t0,PRC_CODE
-    addiu   $t1,$t0,prc_end-prc_image
+prca_warm_size:
+    addiu   $t1,$t0,.Loriginal_end-prc_image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -39,6 +42,7 @@ prc_image:
 
     /* Prime the CPU's row after the last scratch writes. No sample
        writes, status or beam polls follow before the tested access. */
+prca_setup_slot:
     li      $t8,0xa0000000 | PRC_CPU
     lw      $k1,4($t8)
     lui     $a0,0xa460
@@ -108,8 +112,10 @@ prc_cpu_read:
     move    $v0,$s6
     addiu   $a3,$s6,PRC_IRQ_CAP
 3:  mfc0    $a1,$9
+prca_irq_read:
     lw      $a2,8($t8)
     mfc0    $v1,$9
+prca_irq_mask:
     andi    $a0,$a2,16
     bnez    $a0,4f
      subu   $t0,$v1,$a3
@@ -150,9 +156,45 @@ prc_cpu_read:
      addiu  $sp,$sp,64
 
     .balign 32
+.Loriginal_end:
+    /* The admission profiles branch here after the RI anchor stores.
+       Invalidate the clean demand line for every treatment. Only the
+       hot arm preloads it. Establish the RDRAM row with the same
+       uncached neighbor read after all setup accesses. */
+prca_setup:
+    li      $t8,0x80000000 | PRC_CPU
+    cache   0x11,0($t8)
+    sync
+prca_hot_slot:
+    nop
+    lw      $k0,PRA_ORIGIN($s0)
+    li      $t8,0xa0000000 | PRC_CPU
+    lw      $k1,4($t8)
+prca_alias:
+    lui     $t8,(0xa0000000 | PRC_CPU) >> 16
+    ori     $t8,$t8,PRC_CPU & 0xffff
+    lui     $a0,0xa460
+    ori     $a1,$zero,7
+    move    $a3,$s2
+.Ladmission_wait:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$s4
+    bltz    $t0,.Ladmission_wait
+     nop
+    li      $t9,PRC_CODE
+    addiu   $t9,$t9,.Lphase_pad-prc_image+20
+    accu_count_phase_jump $k0
+
+    .balign 32
 prc_end:
 prc_rd_len:
     sw      $a1,8($a0)
 prc_wr_len:
     sw      $a1,12($a0)
+prca_preload:
+    lw      $s5,0($t8)
+prca_cause_read:
+    mfc0    $a2,$13
+prca_cause_mask:
+    andi    $a0,$a2,0x400
     .set pop

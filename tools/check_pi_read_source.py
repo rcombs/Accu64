@@ -20,6 +20,35 @@ def elapsed(end, start):
     return (end - start) & 0xffffffff
 
 
+def decode_row(row, irq_mask=0x10):
+    (visit, site, mode, delay, irq_only, bad, clocks, status, mi, dram,
+     cart, ri_before, ri_after, pad, phase, trace_irq, edge_lo, edge_hi,
+     *raw) = row
+    if site >= len(SITES) or mode >= len(MODES) or visit > 1:
+        raise ValueError("invalid PRC1 visit or treatment")
+    offer, tap = raw[:4], raw[4:10]
+    last_negative, first_positive, pending, word, prime, done = raw[10:]
+    opening = None
+    halves = None
+    irq_age = None
+    if done and not irq_only:
+        opening = (elapsed(tap[2], offer[3]), elapsed(tap[2], offer[2]))
+        halves = (elapsed(tap[1], tap[0]) - 1, elapsed(tap[4], tap[3]) - 1)
+    if done and irq_only and pending & irq_mask:
+        lower = elapsed(last_negative, offer[3])
+        upper = elapsed(first_positive, offer[2])
+        irq_age = (lower if lower <= upper else 0, upper)
+    return dict(
+        visit=visit, site=SITES[site], mode=MODES[mode], delay_cpu=delay,
+        irq_only=bool(irq_only), flags=bad, clocks=clocks, status=status, mi=mi,
+        dram=dram, cart=cart, ri_before=ri_before, ri_after=ri_after,
+        pad_pc=pad, phase=phase, trace_irq_only=trace_irq, edge=[edge_lo, edge_hi],
+        offer=offer, tap=tap, tap_halves=halves, opening_from_offer=opening,
+        irq_raw=[last_negative, first_positive], irq_age=irq_age,
+        pending=pending, word=word, prime=prime, done=done,
+    )
+
+
 def decode(data):
     mailbox = None
     if data[:4] == b"ASMB":
@@ -36,34 +65,7 @@ def decode(data):
             or (mailbox and mailbox["parameter"] != parameter)):
         raise ValueError("inconsistent PRC1 header or mailbox")
 
-    rows = []
-    for row in ROW.iter_unpack(data[HEADER.size:]):
-        (visit, site, mode, delay, irq_only, bad, clocks, status, mi, dram,
-         cart, ri_before, ri_after, pad, phase, trace_irq, edge_lo, edge_hi,
-         *raw) = row
-        if site >= len(SITES) or mode >= len(MODES) or visit > 1:
-            raise ValueError("invalid PRC1 visit or treatment")
-        offer, tap = raw[:4], raw[4:10]
-        last_negative, first_positive, pending, word, prime, done = raw[10:]
-        opening = None
-        halves = None
-        irq_age = None
-        if done and not irq_only:
-            opening = (elapsed(tap[2], offer[3]), elapsed(tap[2], offer[2]))
-            halves = (elapsed(tap[1], tap[0]) - 1, elapsed(tap[4], tap[3]) - 1)
-        if done and irq_only and pending & 0x10:
-            lower = elapsed(last_negative, offer[3])
-            upper = elapsed(first_positive, offer[2])
-            irq_age = (lower if lower <= upper else 0, upper)
-        rows.append(dict(
-            visit=visit, site=SITES[site], mode=MODES[mode], delay_cpu=delay,
-            irq_only=bool(irq_only), flags=bad, clocks=clocks, status=status, mi=mi,
-            dram=dram, cart=cart, ri_before=ri_before, ri_after=ri_after,
-            pad_pc=pad, phase=phase, trace_irq_only=trace_irq, edge=[edge_lo, edge_hi],
-            offer=offer, tap=tap, tap_halves=halves, opening_from_offer=opening,
-            irq_raw=[last_negative, first_positive], irq_age=irq_age,
-            pending=pending, word=word, prime=prime, done=done,
-        ))
+    rows = [decode_row(row) for row in ROW.iter_unpack(data[HEADER.size:])]
     return dict(
         version=version, parameter=parameter, count=count, expected=expected, flags=flags,
         code=code, offer_pc=offer_pc, load_pc=load_pc, cpu=cpu, sources=[same, other, remote],

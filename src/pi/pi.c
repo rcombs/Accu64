@@ -6,7 +6,7 @@
 
 enum {
     PI_DRAM_ADDR = 0, PI_CART_ADDR = 1, PI_RD_LEN = 2, PI_WR_LEN = 3, PI_STATUS = 4,
-    DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_INTERRUPT = 8,
+    PI_DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_INTERRUPT = 8,
     PI_ACK = 2, MI_PI = 0x10, MI_MASK_CLEAR_PI = 0x100, MI_MASK_SET_PI = 0x200,
     CART_ROM = 0x10000000u, COPY_BYTES = 512, POLL_LIMIT = 65536,
 };
@@ -22,7 +22,7 @@ static bool saved_mask, saved_irq;
 static bool wait_idle(void)
 {
     for (unsigned i = 0; i < POLL_LIMIT; ++i)
-        if (!(pi[PI_STATUS] & (DMA_BUSY | IO_BUSY)))
+        if (!(pi[PI_STATUS] & (PI_DMA_BUSY | IO_BUSY)))
             return true;
     return false;
 }
@@ -271,11 +271,11 @@ static void dram_addr_while_busy(struct accu_result *result)
     bool busy = false;
     uint32_t failed = 0;
     status = pi[PI_STATUS];
-    for (unsigned i = 0; i < POLL_LIMIT && (status & DMA_BUSY); ++i) {
+    for (unsigned i = 0; i < POLL_LIMIT && (status & PI_DMA_BUSY); ++i) {
         uint32_t addr = pi[PI_DRAM_ADDR];
         status = pi[PI_STATUS];
 
-        if (status & DMA_BUSY) {
+        if (status & PI_DMA_BUSY) {
             busy = true;
             failed |= addr & 0xff000000u;
         }
@@ -537,6 +537,7 @@ const struct accu_test_meta accu_meta_608 = {
 };
 
 #include "pi_read_source.inc"
+#include "pi_read_admission.inc"
 
 ACCU_TEST_TABLE(accu_pi_tests) = {
     {600, "pi.dma.dram-addr-while-busy", dram_addr_while_busy},
@@ -552,5 +553,7 @@ ACCU_TEST_TABLE(accu_pi_tests) = {
     {ACCU_CART_CRC2_ID, "pi.rom-header." "crc2", cart_crc2, 1, },
     {PRC_ID, "pi.ram-source-contention (CPU clocks)", prc_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2524},
+    {PRA_ID, "pi.outbound-source-admission (CPU clocks)", pra_default,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
