@@ -5653,6 +5653,51 @@ from the earlier qualification.
 The ROMs, raw packets, timings, and disassembly excerpts are archived under
 `Accu64Validation/runs/9faa77757a702d3c2a6b8a8960255d84070b3e35b9c81127476ad4e55825fa90/`.
 
+## SDO1 incoming device and launch phase
+
+[SDO1 #2452 argument 5](../cpu.md#incoming-line-on-a-sibling-bank-or-separate-device)
+changes the incoming data bank while holding the instruction line,
+local and remote victims, and instruction-row prime fixed. The
+two incoming addresses have the same low 20 bits. They use bank 0
+on the instruction bank's device or bank 4 on a separate device.
+
+Two calibration boots repeated all 576 visits on the direct
+SummerCart64 NTSC Expansion Pak console. Two scored cold boots
+and warm USB reproduced every phase-indexed interval. The DPC
+phase origin is sampled before setup. The copied worker checks
+its realized phase and brackets the rising RI BANK edge before
+priming. All 24 arms in each visit, gap, and phase have
+overlapping opening brackets at the early lead. The realized
+opening bounds span +416…+452 Count and every allocation closes
+by +589 Count in the qualified runs.
+
+| Gap | Cold follower, hit | Cold follower, local victim | Cold follower, remote victim |
+| ---: | --- | --- | --- |
+| 2 | 118, 118, 119 | 188, 187, 188 | 170, 169, 170 |
+| 3 | 118, 118, 119 | 187, 187, 186 | 169, 169, 168 |
+
+The triples are whole CPU clocks for opening phases 0–2 and
+repeat at 3–5. Sibling minus separate is zero at every
+checkpoint. At both gaps, a local victim adds 18 CPU clocks
+over a remote victim with a cold follower. The difference first
+appears in the near-to-follower interval at +9 Count. With a
+warm follower the victim contrast is zero in that interval.
+The warm gap-3 instruction witness takes 27 Count after the
+local replacement and 18 Count after the remote replacement.
+The cold follower brings both instruction witnesses to 17–18
+Count. These checks locate the visible cost and row history
+within the scope and leave the individual memory grants unresolved.
+
+The 432-visit DSC1 Default row passed in 143.700 ms from warm
+USB dispatch. Selectors 1, 2 and 3 passed 864, 512 and 512
+visits. Host validation ran 369 tests with 36 optional skips.
+The scoped ROM SHA-256 is
+`9df359ad03abf5eb4607882a69e6b1721bc02e0a38eeda832576bc4603ad42b6`.
+The addressed request SHA-256 is
+`26bb5237b69e3d5d2bf643120dc2d60061156d3394b7ac53d7c0d09801a54ae8`.
+The ROMs, raw packets, and matched per-phase checkpoints are in
+`Accu64Validation/runs/dirty-sequential-refill-device-phase-47108f02/`.
+
 ## BFT1 branch fallthrough tag
 
 [BFT1 (#2459)](../cpu.md#i-cache-tag-after-a-branch-or-jump) completed
