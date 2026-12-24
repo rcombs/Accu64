@@ -2,7 +2,7 @@
 """Decode UWR1 Count publication at a KSEG0/KSEG1 warm redirect."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 from struct import Struct
@@ -23,6 +23,8 @@ ri_lo ri_hi ri_before ri_after source_before target_before runway_before source_
 ARMS = ("nop", "gap0", "gap1", "gap2", "gap3", "delay-count", "delay-witness")
 METRICS = ("outer", "cycles", "entry_age", "inner_age", "inner_to_target")
 PHASES = 6
+HISTORY_ARMS = 8
+HISTORY_REPEATS = 18
 
 
 def delta(a, b):
@@ -40,19 +42,31 @@ def decode(raw):
     vals = HEADER.unpack_from(raw)
     p = dict(zip(HEADER_NAMES, vals[:16], strict=True))
     rows = p["expected"]
-    if ((p["magic"], p["version"], p["stride"], rows) != (0x55575231, 1, ROW.size, 4 * PHASES * len(ARMS))
-            or p["profile"] not in (0, 1) or p["complete"] > rows
-            or len(raw) != HEADER.size + p["complete"] * ROW.size
+    history = p["profile"] in (2, 3)
+    expected = 2 * HISTORY_ARMS * HISTORY_REPEATS if history else 4 * PHASES * len(ARMS)
+    header_bytes = HEADER.size + (4 if p["version"] == 2 else 0)
+    if ((p["magic"], p["stride"], rows) != (0x55575231, ROW.size, expected)
+            or p["version"] not in (1, 2) or p["profile"] not in (0, 1, 2, 3)
+            or history and p["version"] != 2 or p["complete"] > rows
+            or len(raw) != header_bytes + p["complete"] * ROW.size
             or mailbox is not None and mailbox["parameter"] != p["profile"]):
         raise ValueError("incorrect UWR1 layout")
     p.update(mailbox=mailbox, devices=[dict(zip(DEVICES, s, strict=True)) for s in (vals[16:29], vals[29:42])])
     p["rows"] = records = []
-    for i, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    p["origin"] = Struct(">I").unpack_from(raw, HEADER.size)[0] if p["version"] == 2 else None
+    for i, words in enumerate(ROW.iter_unpack(raw[header_bytes:])):
         r = dict(zip(ROW_NAMES, words, strict=True))
         visit, step = divmod(i, rows // 2)
-        reverse = bool(visit ^ p["profile"])
-        arm, cell = divmod(rows // 2 - step - 1 if reverse else step, PHASES * 2)
-        phase, alias = divmod(cell, 2)
+        reverse = bool(visit if history else visit ^ p["profile"])
+        if history:
+            prior = step % HISTORY_ARMS
+            prior = HISTORY_ARMS - 1 - prior if visit else prior
+            arm, phase, alias = 4, PHASES - 1, 1
+            r.update(previous_alias=prior & 1, previous_runway=PHASES - 1 if prior & 2 else 0,
+                     reinstall=bool(prior & 4))
+        else:
+            arm, cell = divmod(rows // 2 - step - 1 if reverse else step, PHASES * 2)
+            phase, alias = divmod(cell, 2)
         if (r["visit"], r["arm"], r["phase"], r["alias"], r["entry"], r["target"]) != (
                 visit, arm, phase, alias, p["source"] | (alias << 29), p["target"] + 20 - phase * 4):
             raise ValueError(f"incorrect UWR1 row {i}")
@@ -63,11 +77,15 @@ def decode(raw):
                      inner_to_target=delta(r["opening"], r["inner"]) if arm else None,
                      ri_age=[delta(r["open"], r[k]) for k in ("ri_hi", "ri_lo")],
                      half=delta(r["count1"], r["count0"]) - 1)
+            if history:
+                r["opening_phase"] = (2 * (delta(r["open"], p["origin"]) % 3) + r["half"]) % 6
         records.append(r)
     return p
 
 
 def contrasts(p):
+    if p["profile"] >= 2:
+        return
     cohorts = defaultdict(dict)
     for r in p["rows"]:
         if r["done"]:
@@ -120,6 +138,17 @@ def main():
             print(json.dumps(p))
             continue
         print(f"{file}: {p['complete']}/{p['expected']} visits, flags={p['flags']:#x}")
+        if p["profile"] >= 2:
+            groups = defaultdict(Counter)
+            for r in p["rows"]:
+                if r["done"]:
+                    key = (r["previous_alias"], r["previous_runway"], r["reinstall"], r["opening_phase"] % 3)
+                    groups[key][r["cycles"]] += 1
+            for key, counts in sorted(groups.items()):
+                alias, runway, reinstall, residue = key
+                print(f"  prior alias {alias} runway {runway}, reinstall {int(reinstall)}, "
+                      f"residue {residue}: {dict(sorted(counts.items()))}")
+            continue
         groups = defaultdict(list)
         for r in p["rows"]:
             if r["done"]:
