@@ -5621,8 +5621,18 @@ the realized opening and dependent return. Separate MI.PI and
 Cause.IP2 visits bracket completion with the timed CPU load absent.
 Default **#2867** checks all seven geometries, both IRQ observers,
 and matched samples on each side of the early and later pulses.
-The full profiles retain the dense row-turn and 128-byte windows.
-Decode either capture with `tools/check_pi_read_chunks.py`.
+The placement profiles retain the dense row-turn and 128-byte
+windows.
+
+**#2524 parameters `7` and `8`** hold the source and sink fixed and
+sweep 8, 16, 32, 56, 64, 72, 80, 96, 112, and 128 bytes. They select
+the same-page load at opening 15, every CPU clock from 23 to 41,
+and additional openings through 1,536. Each phase grades the
+matched RD_LEN minus sham delay from its fixed early return clock,
+and checks the separate MI and Cause aperture endpoints. Default
+also checks three load openings and both IRQ observers on each of
+the eight intermediate lengths. Decode the previous and expanded
+PRC3 layouts with `tools/check_pi_read_chunks.py`.
 
 [Console qualification](qualification/memory.md#prc3-outbound-pi-source-chunks)
 
