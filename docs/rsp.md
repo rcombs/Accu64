@@ -4691,6 +4691,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swr1.z64 2844 1
 python3 -B tools/check_sp_word_relative_retirement.py raw.bin --json retirement.json
 ```
 
+## SOP1 SP length retirement across release and offer phase
+
+**#2856** keeps the warmed SWR1 CPU release and Count/Cause observer,
+the stopped-VI BANK brackets, and the drained eight-byte SP primer.
+The source is physical `0x1e0000` and the destination is DMEM `0x380`.
+The test crosses the +8, +10 and +12 Count gate settings with both
+BANK polarities. These settings move the CPU release relative to the
+projected BANK edge while retaining the worker's 220-Count lead.
+
+The SP begins at PC zero or at a selected NOP before its 12-bit PC
+wrap. Each extra scalar instruction delays the offer by one RCP
+clock. The address and length writes stay at IMEM `0x448` and
+`0x44c`. Each isolated observation reads one RD_LEN, BUSY, or DMEM
+word at a fixed slot after the offer and holds the value in a register
+until after the marker. The marker moves earlier by the inserted
+NOP count so its nominal distance from release stays fixed. Dry
+and untapped transfers keep that marker, and the CPU resumes
+reading RI only after the SP has halted and DMA has settled.
+[RSP Programmer's Guide, clock speed and Table 4-7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26) ·
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The full sweep uses every delay from zero to eighteen RCP clocks.
+Default keeps delays 0, 6, 12 and 18 and the isolated length taps.
+Parameters 1 and 2 run the full sweep in forward and reverse order.
+The ROM checks settled cursors, payload and guards, and independently
+checks raw MI and acknowledgement. It grades stable old and new tap
+values and the change from each pad's untapped marker, in quarter
+Count units. Fine cutoffs within the transition remain observational.
+
+The decoder retains each actual release and RI bracket. It reports
+the last-old and first-new slots at a fixed offer delay, and the
+last-old and first-new offer delays at a fixed tap slot. A nominal
+cross-release match must also have overlapping marker-referred
+probe apertures from BANK. These apertures retain Cause poll
+quantization and the common interrupt propagation offset. The
+absolute RAM admission time remains unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sop1.z64 2856 1
+python3 -B tools/check_sp_word_offer_phase.py raw.bin --check --json offer-phase.json
+```
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix
