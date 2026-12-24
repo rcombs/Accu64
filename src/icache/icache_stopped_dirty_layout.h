@@ -12,6 +12,8 @@
 #define SDO_VICTIM        0x801a2980
 #define SDO_REMOTE        0x80222980
 #define SDO_INCOMING      0x803ba980
+#define SDO_SIBLING       0x800de980
+#define SDO_SEPARATE      (SDO_SIBLING + 0x400000)
 #define SDO_VICTIM_PRIME  (SDO_VICTIM - 0x80)
 #define SDO_REMOTE_PRIME  (SDO_REMOTE - 0x80)
 #define SDO_DATA_PRIME    (SDO_INCOMING - 0x80)
@@ -26,6 +28,8 @@
 #define SDO_PLAN_WITNESS  16
 #define SDO_PLAN_LEAD     20
 #define SDO_PLAN_PHASE    24
+#define SDO_PLAN_INCOMING 28
+#define SDO_PLAN_ORIGIN   32
 
 #define SDO_EDGE          0
 #define SDO_RI            8

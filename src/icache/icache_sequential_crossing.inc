@@ -287,8 +287,8 @@ static void dsc_test(struct accu_result *result)
         ibw_run(result, true);
         return;
     }
-    if (profile == SDO_SCOPE || profile == SDO_RELOCATED) {
-        sdo_run(result, profile == SDO_RELOCATED);
+    if (profile == SDO_SCOPE || profile == SDO_RELOCATED || profile == SDO_PHASE_SCOPE) {
+        sdo_run(result, profile);
         return;
     }
 
@@ -379,6 +379,7 @@ static const struct accu_parameter_range dsc_ranges[] = {
     {SDO_SCOPE, SDO_SCOPE, 1, "Stopped-VI dirty stores before a sequential refill"},
     {SDO_RELOCATED, SDO_RELOCATED, 1, "Stopped-VI dirty stores with results in another bank"},
     {IBW_SCOPE, IBW_SCOPE, 1, "Count probes at the I-cache refill boundary"},
+    {SDO_PHASE_SCOPE, SDO_PHASE_SCOPE, 1, "Stopped-VI dirty store phases across RDRAM devices"},
 };
 static const struct accu_parameters dsc_parameters = {
     .ranges = dsc_ranges, .range_count = sizeof dsc_ranges / sizeof *dsc_ranges,

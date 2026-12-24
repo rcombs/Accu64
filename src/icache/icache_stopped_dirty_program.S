@@ -17,7 +17,8 @@
     sw      $t0,\slot($s5)
     .endm
 
-sdo_image:
+    .macro sdo_runner start,end,phased=0
+\start:
     addiu   $sp,$sp,-88
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -39,11 +40,16 @@ sdo_image:
     lw      $s6,SDO_PLAN_WITNESS($a1)
     lw      $a2,SDO_PLAN_LEAD($a1)
     lw      $a3,SDO_PLAN_PHASE($a1)
+    .if \phased
+    lw      $s4,SDO_PLAN_INCOMING($a1)
+    lw      $v0,SDO_PLAN_ORIGIN($a1)
+    .else
     li      $s4,SDO_INCOMING
+    .endif
     li      $s3,SDO_STORE
     li      $s2,SDO_BODY
     li      $s0,SDO_CODE
-    addiu   $s0,$s0,.Lreturned-sdo_image
+    addiu   $s0,$s0,.Lreturned\@-\start
 
     cache   0x01,0($s4)
     beqz    $t2,1f
@@ -57,7 +63,7 @@ sdo_image:
     tag     0x05,$s4,SDO_DATA_PRE
 
     li      $t4,SDO_CODE
-    addiu   $t5,$t4,sdo_end-sdo_image
+    addiu   $t5,$t4,\end-\start
 3:  cache   0x14,0($t4)
     addiu   $t4,$t4,32
     bne     $t4,$t5,3b
@@ -101,7 +107,13 @@ sdo_image:
     sw      $t3,SDO_RI+4($s5)
     sw      $a2,SDO_GATE($s5)
     li      $t0,SDO_REMOTE_PRIME|0x20000000
+    .if \phased
+    lui     $t1,0x2000
+    or      $t1,$s4,$t1
+    addiu   $t1,$t1,-0x80
+    .else
     li      $t1,SDO_DATA_PRIME|0x20000000
+    .endif
     lw      $t2,0($t0)
     lw      $t3,0($t1)
     lw      $t4,0($s7)
@@ -115,16 +127,20 @@ sdo_image:
     bltz    $t6,8b
      nop
     li      $t9,SDO_CODE
-    addiu   $t9,$t9,.Lpad-sdo_image+20
+    addiu   $t9,$t9,.Lpad\@-\start+20
+    .if \phased
+    accu_count_phase_jump $v0
+    .else
     accu_count_phase_jump
-.Lpad:
+    .endif
+.Lpad\@:
     .rept 5
     nop
     .endr
-    b       .Lopen
+    b       .Lopen\@
      nop
     .balign 32
-.Lopen:
+.Lopen\@:
     mfc0    $t0,$9
     nop
     nop
@@ -137,7 +153,7 @@ sdo_image:
     jr      $s2
      nop
 
-.Lreturned:
+.Lreturned\@:
     sw      $t0,SDO_STAMPS($s5)
     sw      $t1,SDO_STAMPS+4($s5)
     sw      $t2,SDO_STAMPS+8($s5)
@@ -174,7 +190,10 @@ sdo_image:
     jr      $ra
      addiu  $sp,$sp,88
     .balign 32
-sdo_end:
+\end:
+    .endm
+
+    sdo_runner sdo_image,sdo_end
 
     .balign 32
 sdo_body:
@@ -205,4 +224,8 @@ sdo_body:
 sdo_body_end:
 sdo_store:
     sw      $s3,0($s4)
+    .section .rodata.accu64.after_scopes.final.192.sdo_phase,"a",@progbits
+    .balign 32
+    .globl sdo_phase_image,sdo_phase_end
+    sdo_runner sdo_phase_image,sdo_phase_end,1
     .set pop
