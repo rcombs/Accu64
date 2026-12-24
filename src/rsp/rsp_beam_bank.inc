@@ -575,6 +575,8 @@ enum { BBR_CADENCE_FORWARD = 11, BBR_CADENCE_REVERSE = 12 };
 static void bbr_cadence_profile(struct accu_result *result, unsigned profile);
 enum { BVP_FORWARD = 13, BVP_REVERSE = 14 };
 static void bvp_profile(struct accu_result *result, unsigned profile);
+enum { BBF_FORWARD = 15, BBF_REVERSE = 16 };
+static void bbf_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
 {
@@ -583,6 +585,10 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == BBF_FORWARD || profile == BBF_REVERSE) {
+        bbf_profile(result, profile);
+        return;
+    }
     if (profile == BVP_FORWARD || profile == BVP_REVERSE) {
         bvp_profile(result, profile);
         return;
@@ -704,6 +710,7 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {BBR_REUSE_FORWARD, BBR_REUSE_REVERSE, 1, "Parked CPU shared-row cuts"},
     {BBR_CADENCE_FORWARD, BBR_CADENCE_REVERSE, 1, "VI CPU read cadence"},
     {BVP_FORWARD, BVP_REVERSE, 1, "H-closed preload page"},
+    {BBF_FORWARD, BBF_REVERSE, 1, "First VI fetch with live SP DMA"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};

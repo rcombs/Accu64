@@ -28,12 +28,12 @@ _Static_assert(offsetof(struct bbr_live, close) == BBR_CLOSE && sizeof BBR_LIVE 
 extern const uint32_t accu_bbs_warm_end[], accu_bbs_pre_age[], accu_bbs_exit[], accu_bbr_close[], accu_bbr_end[];
 
 static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned pre_age,
-                        unsigned line, unsigned spacing)
+                        unsigned line, unsigned spacing, bool dma)
 {
     const unsigned exit = accu_bbs_exit - accu_bbs_worker;
     const unsigned warm = accu_bbs_warm_end - accu_bbs_worker;
     const unsigned age = accu_bbs_pre_age - accu_bbs_worker;
-    bbs_image(image, bytes, spacing, false, prefix, line);
+    bbs_image(image, bytes, spacing, dma, prefix, line);
     image[warm] = (image[warm] & 0xffff0000) | bytes;
     image[age] = (image[age] & 0xffff0000) | pre_age;
     /* BEQ zero,zero to the post-loop phase reads. Its delay slot is
@@ -54,7 +54,7 @@ static bool bbr_sample_at(struct bbr_row *row, uint32_t origin, uint32_t *image,
         return false;
     }
     memset(BBR_LIVE.close, 0, sizeof BBR_LIVE.close);
-    bbr_install(image, size, row->prefix, row->pre_age, line, r->spacing);
+    bbr_install(image, size, row->prefix, row->pre_age, line, r->spacing, r->arm % BBS_ARMS != BBS_IDLE);
     volatile const uint32_t *const load = UncachedAddr(ring);
     const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, row->prefix, line, row->pre_age);
     memcpy(row->close, BBR_LIVE.close, sizeof row->close);
@@ -254,3 +254,4 @@ static void bbr_default(struct accu_result *result)
 #include "rsp_beam_row_reuse.inc"
 #include "rsp_beam_cadence.inc"
 #include "rsp_beam_preload.inc"
+#include "rsp_beam_first_fetch.inc"
