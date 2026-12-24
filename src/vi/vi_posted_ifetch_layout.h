@@ -26,4 +26,13 @@
 #define VIR_POST_TAGS    (VIR_PRE_TAGS + 8)
 #define VIR_WIDTH        336
 
+#define VIH_DATA         VWT_TARGET
+#define VIH_VALUE        320
+#define VIH_ALU_VALUE    0x2469
+#define VIH_ORIGIN       VIF_WORK_BYTES
+#define VIH_D_PRE        (VIH_ORIGIN + 4)
+#define VIH_D_POST       (VIH_ORIGIN + 8)
+#define VIH_LOADED       (VIH_ORIGIN + 12)
+#define VIH_ALU          (VIH_ORIGIN + 24)
+
 #endif

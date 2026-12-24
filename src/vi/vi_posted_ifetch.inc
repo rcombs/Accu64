@@ -98,12 +98,13 @@ static bool vif_hot_tag(uint32_t tag)
     return (tag & 0x0fffff80) == (((VIF_CODE & 0x1ffff000) >> 4) | 0x80);
 }
 
-static unsigned vif_inspect(const struct vif_row *r, uint32_t width, uint32_t control)
+static unsigned vif_inspect(const struct vif_row *r, uint32_t width, uint32_t control, uint32_t origin)
 {
     const struct vif_work *const w = &r->work;
     const uint32_t *const c = w->stamp;
     unsigned bad = 0;
-    if (vif_half(c) > 1 || c[2] - c[0] != 4 || (2 * (c[2] % 3) + vif_half(c)) % 6 != w->phase ||
+    if (vif_half(c) > 1 || c[2] - c[0] != 4 ||
+        (2 * ((c[2] - origin) % 3) + vif_half(c)) % 6 != w->phase ||
         c[6] - c[4] != 3 || c[9] - c[7] != 3 || vif_half(c + 4) > 1 || vif_half(c + 7) > 1 ||
         c[3] - c[2] > 128 || c[4] - c[3] > 128 || c[9] - c[2] > 1024 ||
         w->control != control || vi[2] != width || vi[9] || vi[10] != EMPTY ||
@@ -134,7 +135,7 @@ static void vif_visit(struct vif_row *r, unsigned phase, unsigned invalidate, ui
     r->work = VIF_LIVE;
     r->mi_after = *pending;
     r->cause_after = cause() & IP2;
-    r->flags = vif_inspect(r, width, control);
+    r->flags = vif_inspect(r, width, control, 0);
 }
 
 static bool vif_match_arms(const struct vif_row *const *arms, unsigned count)
@@ -335,6 +336,7 @@ static void vif_score_spacing(struct accu_result *result, struct vif_packet *p)
 }
 
 #include "vi_posted_ifetch_redirect.inc"
+#include "vi_posted_ifetch_hot.inc"
 
 static void vif_restore(void)
 {
@@ -360,13 +362,16 @@ static void vif_capture(struct accu_result *result)
 
     if (p->before.mi != p->after.mi || p->before.mask != p->after.mask || p->before.cause != p->after.cause)
         p->flags |= BAD_RESTORE;
-    const bool redirect = p->full >= VIR_FULL;
+    const bool redirect = p->full == VIR_FULL || p->full == VIR_COMPACT;
+    const bool interleave = p->full == VIH_SCOPE;
     if (p->complete != p->expected)
         p->flags |= BAD_SAMPLE;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags && p->complete == p->expected) {
-            if (redirect)
+            if (interleave)
+                vih_score(result, p);
+            else if (redirect)
                 vir_score(result, p);
             else if (p->full == VIF_SPACING)
                 vif_score_spacing(result, p);
@@ -375,7 +380,7 @@ static void vif_capture(struct accu_result *result)
         }
     }
 
-    const unsigned size = redirect ? vir_append_witnesses(p) :
+    const unsigned size = interleave ? vih_append_witnesses(p) : redirect ? vir_append_witnesses(p) :
         offsetof(struct vif_packet, rows) + p->complete * sizeof(struct vif_row);
     accu_probe_capture(p->full == VIR_COMPACT ? VIR_ID : VIF_ID, p, size);
 }
@@ -388,20 +393,26 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct vif_packet *const p = &VIF_REPORT;
-    const bool redirect = parameter >= VIR_FULL;
+    const bool redirect = parameter == VIR_FULL || parameter == VIR_COMPACT;
+    const bool interleave = parameter == VIH_SCOPE;
 
     const unsigned phases = parameter == VIR_COMPACT ? VIF_COMPACT_PHASES : VIF_PHASES;
-    const unsigned plans = redirect ? VIR_PLANS : parameter == VIF_SPACING ? VIF_SPACING_PLANS : VIF_PLANS;
+    const unsigned plans = interleave ? VIH_PLANS : redirect ? VIR_PLANS :
+                           parameter == VIF_SPACING ? VIF_SPACING_PLANS : VIF_PLANS;
     *p = (struct vif_packet){
-        .magic = VIF_MAGIC, .version = 1, .stride = sizeof(struct vif_row), .elapsed = TICKS_READ(),
+        .magic = interleave ? VIH_MAGIC : VIF_MAGIC, .version = 1,
+        .stride = sizeof(struct vif_row), .elapsed = TICKS_READ(),
         .expected = PASSES * plans * 2 * phases, .full = parameter, .entry = VIF_CODE, .age = VWT_AGE,
-        .boundary = VIF_CODE + 4 * (redirect ? vir_boundary - vir_image : vif_boundary - vif_image),
+        .boundary = VIF_CODE + 4 * (interleave ? vih_boundary - vih_image :
+                                   redirect ? vir_boundary - vir_image : vif_boundary - vif_image),
         .next = VIF_CODE + VIF_NEXT_OFF,
-        .read = VIF_CODE + 4 * (redirect ? vir_read - vir_image : vif_read - vif_image),
+        .read = VIF_CODE + 4 * (interleave ? vih_read - vih_image :
+                               redirect ? vir_read - vir_image : vif_read - vif_image),
         .irq_mask = *mask, .cpu_status = C0_STATUS(),
     };
 
-    const unsigned bytes = 4 * (redirect ? vir_end - vir_image : vif_end - vif_image);
+    const unsigned bytes = 4 * (interleave ? vih_end - vih_image :
+                               redirect ? vir_end - vir_image : vif_end - vif_image);
     if (!quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE) || bytes > ACCU_cop1_zero_code_BYTES) {
         p->flags = BAD_SETUP;
         accu_exact(result, p->flags, 0);
@@ -422,12 +433,18 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
         p->flags = BAD_SETUP;
         return;
     }
-    if (redirect)
+    if (redirect || interleave)
         accu_vi_stop_scanout();
 
     for (unsigned i = 0; i < 14; ++i)
         p->live[i] = vi[i];
 
+    if (interleave) {
+        vih_collect(p, bytes);
+        if (!quiet())
+            p->flags |= BAD_SETUP;
+        return;
+    }
     if (redirect) {
         vir_collect(p, phases, bytes);
         if (!quiet())
@@ -458,11 +475,14 @@ static void VIF_TEXT vi_posted_ifetch(struct accu_result *result) { vif_run(resu
 static void VIF_TEXT vi_posted_redirect(struct accu_result *result) { vif_run(result, VIR_COMPACT); }
 
 static const struct accu_parameter_range vif_ranges[] = {
-    {VIF_FULL, VIF_FULL, 1, "All six CPU issue phases"},
-    {VIF_SPACING, VIF_SPACING, 1, "Store-to-refill spacing sweep"},
-    {VIR_FULL, VIR_FULL, 1, "Taken branch versus sequential refill"},
+    {VIF_FULL, VIF_FULL, 1, "Six CPU issue phases"},
+    {VIF_SPACING, VIF_SPACING, 1, "Store-to-refill spacing"},
+    {VIR_FULL, VIR_FULL, 1, "Branch versus sequential refill"},
+    {VIH_SCOPE, VIH_SCOPE, 1, "VI stores and hot D loads"},
 };
-static const struct accu_parameters vif_parameters = {.ranges = vif_ranges, .range_count = 3};
+static const struct accu_parameters vif_parameters = {
+    .ranges = vif_ranges, .range_count = sizeof vif_ranges / sizeof vif_ranges[0],
+};
 const struct accu_test_meta accu_meta_2469 = {.parameters = &vif_parameters};
 
 #undef VIF_TEXT

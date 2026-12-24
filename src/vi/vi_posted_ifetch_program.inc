@@ -7,6 +7,7 @@
     .section .rodata,"a",@progbits
     .globl vif_image, vif_end, vif_boundary, vif_read, vif_store
     .globl vir_image, vir_end, vir_boundary, vir_read, vir_gate_branch, vir_stores
+    .globl vih_image, vih_end, vih_boundary, vih_read, vih_slots
 
     .macro vif_tags offset,first,slots:vararg
     li      $t0,VIF_CODE+\first
@@ -43,7 +44,16 @@
     mfc0    $t2,$9
     .endm
 
-    .macro vif_worker image,end,boundary,read,redirect=0
+    .macro vih_dtag offset
+    cache   0x05,0($a0)
+    nop
+    nop
+    nop
+    mfc0    $t0,$28
+    sw      $t0,\offset($s0)
+    .endm
+
+    .macro vif_worker image,end,boundary,read,redirect=0,interleave=0
     .balign 32
 \image:
     addiu   $sp,$sp,-16
@@ -55,6 +65,12 @@
     move    $s0,$a0
     lw      $a3,VIF_PHASE($s0)
     lw      $t2,VIF_INVALIDATE($s0)
+    .if \interleave
+    /* Fill D before priming the code. The data index is disjoint from
+       the worker's stamps and RI snapshot. */
+    li      $a0,VIH_DATA
+    lw      $t0,0($a0)
+    .endif
     li      $t0,VIF_CODE
     addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
@@ -65,6 +81,9 @@
        warmed dummy line in the same page. See VR4300 UM §§11.3.3 and 16. */
     cache   0x00,0($t2)
     vif_tags VIF_PRE_TAGS,VIF_NEXT_OFF-32,0,4,8
+    .if \interleave
+    vih_dtag VIH_D_PRE
+    .endif
     .if \redirect
     b       .Lvir_prep\@
      lui    $v0,(VWT_ORIGIN >> 16)
@@ -105,7 +124,17 @@
      nop
     li      $t9,VIF_CODE
     addiu   $t9,$t9,.Lvif_phase\@-\image+20
+    .if \interleave
+    /* Prime the instruction row after the RI edge, before the anchored
+       six-phase gate. This uncached read leaves the next I tag alone. */
+    li      $t8,VIF_CODE | 0x20000000
+    lw      $t8,0($t8)
+    or      $t8,$t8,$zero
+    lw      $v0,VIH_ORIGIN($s0)
+    accu_count_phase_jump $v0
+    .else
     accu_count_phase_jump
+    .endif
 .Lvif_phase\@:
     .space 20,0
     .if \redirect
@@ -120,7 +149,7 @@ vir_gate_branch:
     /* Up to six right-aligned stores, optionally moved six slots earlier.
        Count before the line boundary and at its first instruction resolves
        the CPU-visible interlock (VR4300 UM §§4.6.3, 4.9, 6.3.3). */
-    .if \redirect
+    .if \redirect || \interleave
     .org \image+VIF_NEXT_OFF-24
     .else
     .org \image+VIF_NEXT_OFF-4
@@ -129,10 +158,19 @@ vir_gate_branch:
     mfc0    $t3,$9
     .org \image+VIF_NEXT_OFF
 .Lvif_successor\@:
+    .if \interleave
+    nop                         /* Slot zero is patched to the final SW. */
+    ori     $a0,$zero,VIH_ALU_VALUE
+    .endif
     vif_triplet $t4,$t5,$t6
 \read:
+    .if \interleave
+    lw      $v1,0($a1)
+    or      $v1,$v1,$zero
+    .else
     lw      $v0,0($a1)
     or      $v0,$v0,$zero
+    .endif
     vif_triplet $t7,$t8,$t9
 
     sync
@@ -146,7 +184,17 @@ vir_gate_branch:
     sw      $t7,VIF_STAMP+28($s0)
     sw      $t8,VIF_STAMP+32($s0)
     sw      $t9,VIF_STAMP+36($s0)
+    .if \interleave
+    sw      $v1,VIF_CONTROL($s0)
+    sw      $v0,VIH_LOADED($s0)
+    sw      $a3,VIH_LOADED+4($s0)
+    sw      $at,VIH_LOADED+8($s0)
+    sw      $a0,VIH_ALU($s0)
+    li      $a0,VIH_DATA
+    vih_dtag VIH_D_POST
+    .else
     sw      $v0,VIF_CONTROL($s0)
+    .endif
     lw      $t0,16($a2)
     sw      $t0,VIF_RI+12($s0)
     lw      $t0,16($a1)
@@ -197,4 +245,21 @@ vir_stores:
     sw      $v1,48($a1)
     sw      $v1,52($a1)
     sw      $a0,8($a1)
+
+    vif_worker vih_image,vih_end,vih_boundary,vih_read,0,1
+vih_slots:
+    /* Instructions copied into slots -5, -3, -1 or -4, -2, 0.
+       The ALU arm produces the same values as the cached loads. */
+    or      $v0,$v1,$zero
+    or      $a3,$v1,$zero
+    or      $at,$v1,$zero
+    lw      $v0,0($a0)
+    lw      $a3,4($a0)
+    lw      $at,8($a0)
+    sw      $v1,48($a1)
+    sw      $v1,52($a1)
+    sw      $v1,8($a1)
+    sw      $v0,48($a1)
+    sw      $a3,52($a1)
+    sw      $at,8($a1)
     .set pop
