@@ -322,15 +322,17 @@ static __attribute__((cold, noinline)) void dma_pair_pressure(
         p->errors = 16u;
         goto capture_pressure;
     }
-    /* The same predetermined full visit warms release and polling.
+    /* The same predetermined full visit warms release, the wait entry,
+     * and both SP_STATUS edge windows.
      * Keep its raw edges and check its guards along with the six
      * comparison visits. Its cold release does not enter a contrast. */
     for (unsigned group = 0; group < 3; ++group) {
         const unsigned count = group ? PRESSURE_ARMS : 1;
         uint32_t phase_lo = 0, phase_hi = UINT32_MAX;
         for (unsigned i = 0; i < count; ++i) {
-            const unsigned arm = group && ((order - 1) ^ (group - 1))
-                ? PRESSURE_ARMS - 1 - i : i;
+            unsigned arm = PRESSURE_RESIDENT;
+            if (group)
+                arm = ((order - 1) ^ (group - 1)) ? PRESSURE_ARMS - 1 - i : i;
             memset(v, 0, sizeof *v);
             memset(t, 0, sizeof *t);
             v->round = group;

@@ -75,7 +75,7 @@ def decode(packet):
     visits = [decode_visit(row) for row in ROW.iter_unpack(packet[HEADER.size:])]
     for index, visit in enumerate(visits):
         round_id, slot = divmod(index - 1, len(ARMS))
-        expected = 0
+        expected = ARMS.index("resident")
         if index:
             expected = len(ARMS) - 1 - slot if (order - 1) ^ round_id else slot
         if (visit["round"], visit["arm"]) != (round_id + 1, expected):

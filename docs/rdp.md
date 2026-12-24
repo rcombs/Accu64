@@ -7233,8 +7233,9 @@ python3 -B tools/check_dma_pair_admission.py console.txt --generation 2 \
 
 `RUN 1576 1` and `RUN 1576 2` select WPP1 on NTSC with an Expansion Pak.
 They keep the autonomous descriptor pair and use the same SP_STATUS poller
-and live sample slot in each visit. A full continuous-poll visit warms
-the release path and retains its own witnesses. Two subsequent groups
+and live sample slot in each visit. A full resident-work visit warms
+the release path, wait entry, and edge poller and retains its own
+witnesses. Two subsequent groups
 visit continuous SP_STATUS, resident work, and paced MI_INTR reads in
 reciprocal order. Parameter 2 reverses which order comes first.
 
