@@ -7229,6 +7229,38 @@ python3 -B tools/check_dma_pair_admission.py console.txt --generation 2 \
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rdp-commands.md#autonomous-second-read-in-the-wrapping-dma-pair)
 
+#### Wrapping read poll pressure
+
+`RUN 1576 1` and `RUN 1576 2` select WPP1 on NTSC with an Expansion Pak.
+They keep the autonomous descriptor pair and use the same SP_STATUS poller
+and live sample slot in each visit. A full continuous-poll visit warms
+the release path and retains its own witnesses. Two subsequent groups
+visit continuous SP_STATUS, resident work, and paced MI_INTR reads in
+reciprocal order. Parameter 2 reverses which order comes first.
+
+The resident and MI arms share a fixed register-only Count loop with one
+instruction slot changed from NOP to LW. They resume the usual SP_STATUS
+loop about 120,000 Count from launch and, after observing both second
+admission and SIG2, about 242,000 Count from launch. Neither wait writes
+sample data before it returns. The earlier first-done, admission, and
+drain witnesses remain independent. The packet keeps negative and
+positive status observations, the raw BREAK interrupt, the ACK, and
+both payloads through the existing terminal guards.
+
+VI scanout is stopped. Each launch is gated from a bracketed rising
+RI refresh bank edge with refresh enabled. The launch stamp brackets the
+original sequenced release helper, including its preceding SP setup.
+Use the common RI age and the signed intervals for each reciprocal
+group. First admission, launch-to-drain, and admission-to-drain answer
+different questions. WPP1 scores the upper endpoint of the paired
+launch-to-drain contrast with a +16 Count aperture allowance. First
+admission and the second-leg duration stay observational. Parameter
+zero keeps the compact Default check.
+
+```sh
+python3 -B tools/check_wrapping_poll_pressure.py cold-a/mailbox.bin
+```
+
 
 ## RDP rectangle fill completion cost
 
