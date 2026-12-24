@@ -5618,7 +5618,9 @@ opening phases relative to the DPC reference.
 The packet records both Count half-phases, the actual VI edge brackets,
 and the RI reads before warming and after the ending edge. The ROM checks
 the phase and helper state, the expected line for the long and warm
-controls, the exact warm spans, and the settled 16-pair refill band.
+controls, and the exact warm spans. The settled seven-pair prefix and
+late sixteen-pair control each have an exact CPU-clock prediction
+selected by the DPC-relative opening phase.
 The decoder reports the four raw spans in Count and CPU clocks and
 their signed contrasts. It labels interpolation when the timed body
 prevents a direct target-edge observation. The sign at the crossing
@@ -5635,21 +5637,101 @@ indices. The runner warms both, then invalidates neither, A, B or both
 before acquiring the VI anchor. The original far B address shares
 A's index. Priming A there leaves one miss at B. Priming B causes A
 to evict B during its refill, so the pair misses twice. Two additional
-warm-A/cold-B controls, one at each B address, open 25 Count later to
+warm-A/cold-B controls, one at each B address, open 22 Count later to
 approximate B's arrival after a cold A. This delay changes the
 pre-opening Count gate.
 
-The ROM checks the initial and final tags, both returns, the beam and
-device setup, the Count half-stamps, the exact resident span and the
-settled refill bands. The phase reference is a guarded DPC response
-sampled before seeding the scanout plane. The packet keeps the actual
+The warmed runner loads a word through KSEG1 from each helper's own
+RDRAM page before opening. These reads leave the prepared I-cache tags
+intact. The initial tags and timing stamps stay in registers until
+after the closing Count and beam observations. The trace packet
+stays at its original address.
+
+The ROM checks the initial and final tags, both returns, the beam
+and device setup, and the Count half-stamps. It scores the resident
+pair and settled one- and two-miss paths to the cycle. The phase
+reference is a guarded DPC response sampled before seeding the
+scanout plane. For a two-miss pair, the extra clocks at A advance
+the CPU/RCP phase used to predict B. At the edge the scorer projects
+the earliest VI transition from the neighboring brackets at
+±500 ppm and allows a further 16 Count of VI lead. It checks the
+quiet prediction exactly when the predicted finish leaves that
+margin. Where a VI request could overlap the pair, the same
+prediction is a minimum and the excess stays observational.
+
+The packet keeps the actual
 opening and closing brackets and both RI snapshots. BANK is sampled
 outside the timed pair. The decoder only compares contrasts over
 overlapping opening brackets and records whether their phase and
 before-BANK witnesses agree. The delayed comparison uses an estimated
 B aperture derived from the isolated A stall. It cannot observe the
-individual bus requests. Edge timing and the delayed contrast remain
-observational.
+individual bus requests.
+
+Argument 7 measures both call slots in the final pair of matched
+seven-, eight-, and nine-pair prefixes at the same scanline. A
+late sixteen-pair train supplies a settled control. The tap visits
+replace the JALR delay-slot NOPs with register-only Count reads.
+An untapped visit keeps both NOPs, and neither visit publishes
+samples until after the closing observations. The pre- and
+post-window stamps resolve the opening and closing Count halves.
+The ROM projects the A checkpoint onto the opening Count half for the
+settled controls and the eight-pair cut. It also checks the tail from B
+to the close. The variable interval containing the eighth B refill
+retains its observed aperture.
+
+Argument 8 repeats the far isolation with a VI line-compare anchor.
+VI is the sole enabled MI source, and the warmed runner brackets
+the last low and first high CP0 Cause reads before opening. The
+packet keeps the raw bracket, the direct post-loop beam sample
+and the existing RI endpoint snapshots. The separate anchor helps
+compare B-only arrivals that otherwise fall within the same broad
+VI_CURRENT bracket.
+
+Arguments 9–11 use line 124 and keep the far B helper and the timed
+instructions at the same PCs. Argument 9 compares a read-only RI
+control, a write that leaves automatic refresh enabled, and a short
+pause. The sampler reads RI back before the timed pair and immediately
+after the closing beam sample. It keeps the opening RI words in
+registers and restores refresh before writing the trace or returning to
+any field-length wait. The VI compare stays armed in all three arms.
+
+Argument 10 also varies the last uncached read before the pair. It
+leaves the page alone, reads B at physical `0x220600`, or reads
+`0x220e00` in the neighboring 2 KiB page. The primer leaves the
+B I-cache tag invalid. After the primer the warmed runner uses only
+registers until B's demand. Both explicit primers have exact
+CPU/RCP-phase timing checks.
+
+Argument 11 keeps refresh paused and prepares B's page or the
+neighboring page first. A second uncached read can go to the other
+1 MiB region at `0x320600` or to the other 2 MiB device interval
+at `0x020600`. The arm without the second read retains the
+same first primer. The sampled RI words and opening aperture
+allow comparison of different last accesses at a common VI phase.
+
+Argument 12 compares the same neighboring page after a read or a
+same-value write and dependent reread. The write targets a guarded
+scratch word at `0x220e00`. A separate visitor keeps the inherited
+row. The warmed sampler reads RI BANK_STATUS before entering the
+register-only launch path. On the qualification console bit
+`0x400` witnesses dirty state in B's bank. The ROM scores the
+explicit clean and dirty preparations by phase, including the
+three-clock cost of changing away from the dirty row. This companion
+profile exercises dirty replacement on an instruction refill. The
+ordinary VI isolation controls the page identity and needs no
+dirty-row treatment. The inherited arm retains the dirty bit and
+refill timing as observations because predicting the cost also
+requires the open row's identity.
+
+Arguments 13 and 14 deliberately replay the earlier trace-writing
+path as controls for the source of the dirty row.
+They put the trace packet at physical `0x260000` in B's bank or
+`0x1b0000` in A's bank, preserving the packet's cache indices.
+They sample BANK_STATUS at test entry, runner entry, after warming
+and before launch. The post-warm read precedes the two stores of the
+initial I-cache tags. The next bank observation comes after those
+stores and the register-only VI and Count gates. The packet retains
+the raw bank words alongside the original refill aperture and return.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1.z64 2414 0
