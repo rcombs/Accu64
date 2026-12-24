@@ -235,6 +235,7 @@ static PDT_CODE bool pdv_compare_image(void)
 }
 
 #include "pi_third_origin_prefix.inc"
+#include "pi_initial_origin_edge.inc"
 
 static PDT_CODE void pdv_run(struct accu_result *result)
 {
@@ -244,6 +245,10 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     }
     if (accu_test_argument() == PDP_SCOPE) {
         pdp_run(result);
+        return;
+    }
+    if (accu_test_argument() == PDI_SCOPE) {
+        pdi_run(result);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -294,6 +299,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
 static const struct accu_parameter_range pdv_ranges[] PDT_DATA = {
     {PDV_FULL, PDV_FULL, 1, "Reciprocal PI delivery with both VI origins and windows"},
     {PDP_SCOPE, PDP_SCOPE, 1, "Held third-transfer buffer prefixes with matched VI origins"},
+    {PDI_SCOPE, PDI_SCOPE, 1, "First-transfer buffers and signed VI offer skew"},
 };
 static const struct accu_parameters pdv_parameters = {
     .ranges = pdv_ranges, .range_count = sizeof pdv_ranges / sizeof *pdv_ranges,

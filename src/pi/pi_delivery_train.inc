@@ -206,12 +206,11 @@ static PDT_CODE void pdt_snapshots(struct pdt_arm *a, bool after)
 }
 
 static PDT_CODE unsigned pdt_block_flags(const struct pdt_fixture *p, const struct pdt_arm *a, unsigned i,
-                                         unsigned third)
+                                         unsigned bytes)
 {
     const struct pdt_live *const s = &a->time;
     const struct pdt_block *const b = &s->blocks[i];
     const bool held = a->mode == PDT_HELD;
-    const uint32_t bytes = i == PDT_CHUNKS - 1 ? PDT_TAIL : i == 2 ? third : 4096;
     unsigned flags = 0;
     if (b->bytes != bytes || b->issue.hi - b->issue.lo > 48 ||
         (!i && (b->issue.lo - s->edge.hi < PDT_OPEN || b->issue.hi - s->edge.lo > PDT_OPEN + 192 ||
@@ -272,12 +271,15 @@ static PDT_CODE bool pdt_bank_reference(struct pdt_bank_trace *bank)
         }
         previous = word;
         previous_lo = lo;
+        /* Separate RI commands so the observer leaves room for BANK to
+           advance. The original tight loop could miss the rising edge. */
+        while (TICKS_READ() - hi < 16) {}
     } while (previous_lo - start < 12000);
     return false;
 }
 
 static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_arm *a,
-                                         unsigned third, struct pdt_bank_trace *bank)
+                                         unsigned first, unsigned third, struct pdt_bank_trace *bank)
 {
     const uint32_t begin = TICKS_READ();
     const bool dirty = a->mode == PDT_D_DIRTY, conflict = a->mode == PDT_I_CONFLICT, held = a->mode == PDT_HELD;
@@ -293,7 +295,7 @@ static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_
     PDT_WORK.source = p->source;
     PDT_WORK.line = PIG_LINE;
     PDT_WORK.raw = held;
-    if (bank) {
+    if (bank && !first) {
         PDT_WORK.blocks[0].bytes = 4096;
         PDT_WORK.blocks[1].bytes = 4096;
         PDT_WORK.blocks[2].bytes = third;
@@ -325,15 +327,18 @@ static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_
     a->time = PDT_WORK;
 
     const struct pdt_live *const s = &a->time;
-    if (s->stop || s->complete != PDT_CHUNKS || s->edge.hi - s->edge.lo > 128 ||
+    const unsigned chunks = first ? 1 : PDT_CHUNKS;
+    if (s->stop || s->complete != chunks || s->edge.hi - s->edge.lo > 128 ||
         s->beam != PIG_LINE || s->pre_beam != PIG_LINE - 2)
         a->flags |= BAD_BEAM;
     if ((a->ri_before ^ a->ri_after) & ~0x10000u)
         a->flags |= BAD_SETUP;
-    if (s->stop || s->complete != PDT_CHUNKS)
+    if (s->stop || s->complete != chunks)
         return;
-    for (unsigned i = 0; i < PDT_CHUNKS; ++i)
-        a->flags |= pdt_block_flags(p, a, i, third);
+    for (unsigned i = 0; i < chunks; ++i) {
+        const unsigned bytes = first ? first : i == PDT_CHUNKS - 1 ? PDT_TAIL : i == 2 ? third : 4096;
+        a->flags |= pdt_block_flags(p, a, i, bytes);
+    }
 
     const unsigned handler_tail = (uintptr_t)pdt_handler_end - (uintptr_t)pdt_handler - 32;
     const uint32_t i_tag = conflict ? PDT_I_ALIAS : PDT_HANDLER, d_tag = dirty ? PDT_D_ALIAS : PDT_FRAME;
@@ -361,7 +366,7 @@ static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_
     for (int i = -PDT_GUARD / 2; i < (PDT_BYTES + PDT_GUARD) / 2; ++i) {
         const uint16_t observed = dest[i];
         const bool gap = i >= (int)(8192 + third) / 2 && i < 3 * 4096 / 2;
-        if (i < 0 || i >= PDT_BYTES / 2 || gap) {
+        if (i < 0 || i >= PDT_BYTES / 2 || (first ? i >= (int)first / 2 : gap)) {
             a->guard_errors += observed != SENTINEL;
         } else {
             const unsigned at = source_word + i;
@@ -379,7 +384,7 @@ static PDT_CODE void pdt_measure_prefix(const struct pdt_fixture *p, struct pdt_
 
 static PDT_CODE void pdt_measure(const struct pdt_fixture *p, struct pdt_arm *a)
 {
-    pdt_measure_prefix(p, a, 4096, NULL);
+    pdt_measure_prefix(p, a, 0, 4096, NULL);
 }
 
 struct pdt_band { int32_t lo, hi; };

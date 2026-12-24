@@ -7,7 +7,7 @@
     .balign 32
     .globl pdt_handler, pdt_handler_end, pdt_runner, pdt_runner_end
     .globl pdt_offer, pdt_spin, pdt_spin_end, pdt_resume, pdt_cause_poll
-    .globl pdt_length_slot, pdt_length_record
+    .globl pdt_length_slot, pdt_length_record, pdt_chunk_limit
     .globl pdt_runner_prefill, pdt_beam_poll, pdt_open_wait
     .globl pdt_compare_end, pdt_compare_prefill, pdt_compare_branch, pdt_compare_open
 
@@ -284,6 +284,7 @@ pdt_resume:
     sw      $t0,PDT_DONE($s4)
     addiu   $s2,$s2,4096
     addiu   $s1,$s1,4096
+pdt_chunk_limit:
     sltiu   $t0,$t0,PDT_CHUNKS
     bnez    $t0,.Lissue
      addiu  $s0,$s0,PDT_ROW_BYTES

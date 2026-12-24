@@ -41,7 +41,7 @@ static PDT_CODE void pdp_measure(const struct pdt_fixture *f, struct pdp_row *r)
         b->train.flags |= BAD_SETUP;
         return;
     }
-    pdt_measure_prefix(f, &b->train, r->prefix * PDP_BUFFER, &r->bank);
+    pdt_measure_prefix(f, &b->train, 0, r->prefix * PDP_BUFFER, &r->bank);
     b->origin_after = vi[1];
     b->vertical_after = vi[10];
     if (b->origin_after != b->origin_before || b->vertical_after != b->vertical_before)
