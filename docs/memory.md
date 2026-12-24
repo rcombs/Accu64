@@ -2940,10 +2940,10 @@ The packet retains the actual WR_LEN and held Cause brackets, beam
 reads, and a spaced falling/rising RI BANK observation before the
 worker takes its VI anchor. The decoder distinguishes VI-matched
 contrasts from matches that also share an RI-relative opening.
-The guest grades the actual openings and first-transfer durations,
-including the 22-buffer plateau and the 23-buffer slope between
-the outer ±24 Count openings. Other signed contrasts remain
-observational.
+The guest grades the actual openings and first-transfer durations.
+The 22-buffer plateau uses the outer ±24 Count cuts. The 23-buffer
+slope uses ±12 Count since the outer early cut can straddle an
+additional timing edge. Other signed contrasts remain observational.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pdi1.z64 2451 3

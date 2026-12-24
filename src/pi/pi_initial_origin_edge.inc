@@ -121,22 +121,24 @@ static PDT_CODE void pdi_grade(struct accu_result *result, const struct pdi_pack
         const int32_t nominal = 1139 * (int32_t)r->buffers;
         ACCU_TIMING_WINDOW(pdt_arrival(b, true), (struct pdt_band){nominal + 35, nominal + 215});
     }
-    /* The original console's passing-window 22-buffer prefix is flat
-       across the outer skews. One more buffer resolves the slope on
-       both origins. Score each reciprocal pair at its measured opening. */
+    /* The passing-window 22-buffer prefix is flat across the outer
+       skews. At 23 buffers the inner pair resolves the slope on both
+       origins. The -24 cut can cross an unresolved earlier edge. */
     for (unsigned visit = 0; visit < PDV_VISITS; ++visit)
         for (unsigned n = 0; n < 2; ++n)
             for (unsigned placement = 0; placement < PDV_ORIGINS; ++placement) {
                 const unsigned cell = PDV_ORIGINS * (sizeof pdi_ladder + n * sizeof pdi_skews) + placement;
-                const struct pdt_live *const early = &pdi_at(p, visit, cell)->base.train.time;
-                const struct pdt_live *const late =
-                    &pdi_at(p, visit, cell + PDV_ORIGINS * (sizeof pdi_skews - 1))->base.train.time;
+                const unsigned early_cell = cell + n * PDV_ORIGINS;
+                const unsigned late_cell = cell + PDV_ORIGINS * (sizeof pdi_skews - 1 - n);
+                const struct pdt_live *const early = &pdi_at(p, visit, early_cell)->base.train.time;
+                const struct pdt_live *const late = &pdi_at(p, visit, late_cell)->base.train.time;
                 const struct pdt_block *const a = &early->blocks[0], *const b = &late->blocks[0];
                 const struct pdt_band ea = pdt_subtract(a->issue, early->edge);
                 const struct pdt_band eb = pdt_subtract(b->issue, late->edge);
-                accu_timing_overlaps(eb.lo - ea.hi, eb.hi - ea.lo, 46, 50);
+                const int32_t skew = n ? 24 : 48;
+                accu_timing_overlaps(eb.lo - ea.hi, eb.hi - ea.lo, skew - 2, skew + 2);
                 const struct pdt_band ca = pdt_arrival(a, true), cb = pdt_arrival(b, true);
-                accu_timing_overlaps(cb.lo - ca.hi, cb.hi - ca.lo, n ? -65 : -12, n ? -25 : 12);
+                accu_timing_overlaps(cb.lo - ca.hi, cb.hi - ca.lo, n ? -45 : -12, n ? -10 : 12);
             }
     accu_timing_finish(result);
 }
