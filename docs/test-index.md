@@ -1624,7 +1624,7 @@ ID | Test | Run | Registration
 2458 | mi.mask-context-read (CPU clocks) | [`mim_test`](../src/contention/mi_mask_context.inc#L420) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L449)
 2459 | cpu.icache-branch-fallthrough (CPU clocks) | [`bft_test`](../src/icache/icache_branch_fallthrough.inc#L235) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L317)
 2460 | pi.command-after-posted-ram-store (Count) | [`pi_posted_store`](../src/pi/pi_posted_store.inc#L336) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L420)
-2461 | cpu.dirty-ld-context-train (CPU clocks) | [`dirty_ld_context`](../src/dcache/dirty_ld_context.inc#L295) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L327)
+2461 | cpu.dirty-ld-context-train (CPU clocks) | [`dirty_ld_context`](../src/dcache/dirty_ld_context.inc#L297) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L327)
 2462 | vi.posted-write-train (Count) | [`vwt_test`](../src/vi/vi_posted_train.inc#L307) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L453)
 2463 | pi.cartridge-page-separation (Count) | [`pcs_test`](../src/pi/pi_cart_pages.inc#L235) | [`pi_staging.c`](../src/pi/pi_staging.c#L557)
 2464 | cpu.posted-word-after-victim (CPU clocks) | [`dpa_test`](../src/dcache/dcache_posted_gap.inc#L206) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L45)

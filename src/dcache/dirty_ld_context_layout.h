@@ -27,4 +27,16 @@
 #define DLR_ORIGIN    (DLR_TAG_SAVE + 8)
 #define DLR_BYTES     (DLR_ORIGIN + 8)
 
+#define DLB_CONTROL   DLR_BYTES
+#define DLB_PRIMER    (DLB_CONTROL + 4)
+#define DLB_VI_EDGE   (DLB_PRIMER + 4)
+#define DLB_VI_LINE   (DLB_VI_EDGE + 8)
+#define DLB_PRIMED    (DLB_VI_LINE + 4)
+#define DLB_SOURCE    (DLB_PRIMED + 4)
+#define DLB_BEAM_RI   (DLB_SOURCE + 16)
+#define DLB_FIRST_RI  (DLB_BEAM_RI + 4)
+#define DLB_SECOND_RI (DLB_FIRST_RI + 8)
+#define DLB_BYTES     (DLB_SECOND_RI + 12)
+#define DLB_LINE      192
+
 #endif

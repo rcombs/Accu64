@@ -18,10 +18,60 @@ HEADER = struct.Struct(">22I")
 ROW = struct.Struct(">64I")
 PHYSICAL_HEADER = struct.Struct(">24I")
 PHYSICAL_ROW = struct.Struct(">66I")
+BLANK_ROW = struct.Struct(">82I")
 AXES = ("visit", "width", "prefix", "state", "placement", "launch", "phase")
+BLANK_AXES = ("visit", "width", "prefix", "state", "history", "mode", "phase", "store")
 TIMES = ("body", "tail", "ordered")
 WIDTHS = ("LW", "LD")
 STATES = ("resident", "clean", "dirty")
+
+BLANK_ARMS = (
+    [(0, prefix, 1, history) for history in (0, 1) for prefix in (0, 4, 12)] +
+    [(0, prefix, 0, 0) for prefix in (0, 4, 12)] +
+    [(1, prefix, 1, history) for history in (0, 1) for prefix in (0, 4)] +
+    [(1, prefix, 0, 0) for prefix in (0, 4)]
+)
+
+
+def decode_blank(raw, mailbox):
+    if len(raw) < PHYSICAL_HEADER.size:
+        raise ValueError("Truncated DLR1 blank-VI header")
+    header = PHYSICAL_HEADER.unpack_from(raw)
+    _, _, complete, expected, flags, stride, param, elapsed = header[:8]
+    forward = [(width, prefix, state, history, mode, requested, store)
+               for store, prefix, state, history in BLANK_ARMS
+               for requested, mode, width in product(range(6), range(2), range(2))]
+    visits = [(visit, *cell) for visit in range(2) for cell in (reversed(forward) if visit else forward)]
+    if (param != 2 or (mailbox and mailbox["parameter"] != param) or stride != BLANK_ROW.size
+            or expected != len(visits) or complete > expected
+            or len(raw) != PHYSICAL_HEADER.size + complete * stride):
+        raise ValueError("Invalid DLR1 blank-VI packet")
+    rows = []
+    for i, words in enumerate(BLANK_ROW.iter_unpack(raw[PHYSICAL_HEADER.size:])):
+        key = (*words[:7], words[8])
+        if key != visits[i]:
+            raise ValueError(f"Unexpected DLR1 blank-VI visit at row {i}")
+        work = words[10:]
+        stamps, ri = work[5:11], work[11:17]
+        actual = phase(stamps)
+        if actual is not None:
+            actual = 2 * (relative(stamps[2], work[54]) % 3) + (actual & 1)
+        rows.append(dict(zip(BLANK_AXES, key)) | dict(
+            flags=words[7], busy=words[9], stamps=stamps, ri=ri, actual_phase=actual,
+            age=(relative(stamps[2], ri[1]), relative(stamps[2], ri[0])) if any(ri[:2]) else None,
+            body=relative(stamps[3], stamps[2]), tail=relative(stamps[4], stamps[3]),
+            ordered=relative(stamps[5], stamps[4]), beam=work[17], control=work[56], primer=work[57],
+            vi_edge=work[58:60], vi_line=work[60], primed=work[61], beam_at_ri=work[66],
+            first_ri=work[67:69], second_ri=work[69:71],
+            vi_age=(relative(stamps[2], work[59]), relative(stamps[2], work[58])),
+            pre_tags=work[18:32], post_tags=work[32:46],
+            values=[work[j] << 32 | work[j + 1] for j in range(46, 52, 2)],
+            source=[work[j] << 32 | work[j + 1] for j in (62, 64)]))
+    return dict(mailbox=mailbox, profile=param, complete=complete, expected=expected, flags=flags,
+                elapsed_count=elapsed, runner=header[8], body=header[9], frame=header[10], tail=header[11],
+                victim=header[12], primers=header[13:15], gate=header[15], line=header[16],
+                vi=dict(zip(("control", "width", "xscale", "hsync", "hstart", "vstart"), header[17:23])),
+                origin=header[23], rows=rows)
 
 
 def decode(raw):
@@ -34,6 +84,8 @@ def decode(raw):
         raise ValueError("Truncated DLR1 header")
     header = HEADER.unpack_from(raw)
     magic, version, complete, expected, flags, stride, full, elapsed = header[:8]
+    if magic == 0x444c5231 and version == 3:
+        return decode_blank(raw, mailbox)
     header_size = PHYSICAL_HEADER.size if version == 2 else HEADER.size
     row_format = PHYSICAL_ROW if version == 2 else ROW
     if magic != 0x444c5231 or version not in (1, 2) or stride != row_format.size or full not in (0, 1):
@@ -94,8 +146,8 @@ def difference(a, b, axes):
         **{k: b[k] - a[k] for k in TIMES})
 
 
-def signed(rows, axis, low, high):
-    axes = tuple(k for k in AXES if k != axis)
+def signed(rows, axis, low, high, axes=AXES):
+    axes = tuple(k for k in axes if k != axis)
     before = {tuple(r[k] for k in axes): r for r in rows if r[axis] == low}
     pairs = []
     for r in rows:
@@ -106,26 +158,57 @@ def signed(rows, axis, low, high):
     return pairs
 
 
-def compare(reference, candidate):
-    before = {tuple(r[k] for k in AXES): r for r in reference["rows"]}
+def compare(reference, candidate, axes=AXES):
+    before = {tuple(r[k] for k in axes): r for r in reference["rows"]}
     pairs = []
     for r in candidate["rows"]:
-        if (key := tuple(r[k] for k in AXES)) in before:
-            delta = difference(before[key], r, AXES)
+        if (key := tuple(r[k] for k in axes)) in before:
+            delta = difference(before[key], r, axes)
             if delta is not None:
                 pairs.append(delta)
     return pairs
+
+
+def print_deltas(deltas):
+    for label, pairs in deltas.items():
+        counts = ", ".join(f"{k} {span([p[k] for p in pairs])}" for k in TIMES) if pairs else "no matching apertures"
+        print(f"{label}: {counts} ({len(pairs)} pairs)")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path, nargs="+")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--check", action="store_true", help="require complete passing packets")
     args = parser.parse_args()
-    reference = None
+    reference = blank_reference = None
+    failed = False
     for path in args.packet:
         data = decode(path.read_bytes())
         rows = data["rows"]
+        failed |= bool(data["complete"] != data["expected"] or data["flags"] or any(r["flags"] for r in rows))
+        if mailbox := data["mailbox"]:
+            kind, value, lower, upper = mailbox["result"]
+            failed |= kind not in (1, 3, 8) or not lower <= value <= upper
+        if data.get("profile") == 2:
+            deltas = {
+                "doubleword minus word": signed(rows, "width", 0, 1, BLANK_AXES),
+                "blanked minus stopped": signed(rows, "mode", 0, 1, BLANK_AXES),
+                "clean minus resident": signed(rows, "state", 0, 1, BLANK_AXES),
+                "different-row minus same-row": signed(rows, "history", 0, 1, BLANK_AXES),
+                "four lines minus first use": signed(rows, "prefix", 0, 4, BLANK_AXES),
+                "twelve lines minus four": signed(rows, "prefix", 4, 12, BLANK_AXES),
+            }
+            if blank_reference is not None:
+                deltas["minus first packet"] = compare(blank_reference, data, BLANK_AXES)
+            else:
+                blank_reference = data
+            if args.json:
+                print(json.dumps(dict(path=str(path), **data, signed=deltas)))
+            else:
+                print(f"{path}: {data['complete']}/{data['expected']}, flags {data['flags']:#x}")
+                print_deltas(deltas)
+            continue
         deltas = {
             "clean minus resident": signed(rows, "state", 0, 1),
             "dirty minus clean": signed(rows, "state", 1, 2),
@@ -147,10 +230,9 @@ def main():
             launch, width, prefix, state, placement = key
             counts = " ".join(f"{span([r[k] for r in visits]):>7}" for k in TIMES)
             print(f"{data['ages'][launch]:>4}     {WIDTHS[width]} {prefix:>6}  {STATES[state]:10} {placement:>4}    {counts}")
-        for label, pairs in deltas.items():
-            counts = ", ".join(f"{k} {span([p[k] for p in pairs])}" for k in TIMES) if pairs else "no matching apertures"
-            print(f"{label}: {counts} ({len(pairs)} pairs)")
+        print_deltas(deltas)
+    return bool(args.check and failed)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

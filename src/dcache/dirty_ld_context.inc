@@ -274,6 +274,8 @@ static void dlr_score(struct accu_result *result, const struct dlr_row *r)
     accu_timing_check(result, 2 * (int32_t)(count[5] - count[4]), 4, 4);
 }
 
+#include "dirty_ld_blank.inc"
+
 static void dlr_capture(struct accu_result *result)
 {
     struct dlr_packet *const p = &DLR_REPORT;
@@ -302,6 +304,10 @@ static void dirty_ld_context(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     set_status(status() & ~1u);
+    if (accu_test_argument() == DLB_SCOPE) {
+        dlb_run(start);
+        return;
+    }
 
     struct dlr_packet *const p = &DLR_REPORT;
     memset(p, 0, offsetof(struct dlr_packet, rows));
@@ -338,6 +344,7 @@ static void dirty_ld_context(struct accu_result *result)
 
 static const struct accu_parameter_range dlr_ranges[] = {
     {DLR_FULL, DLR_FULL, 1, "All phases, victim placements and refresh openings"},
+    {DLB_SCOPE, DLB_SCOPE, 1, "Load and store widths with the VI stopped or horizontally blanked"},
 };
 static const struct accu_parameters dlr_parameters = {
     .ranges = dlr_ranges, .range_count = sizeof dlr_ranges / sizeof *dlr_ranges,
