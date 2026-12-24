@@ -563,6 +563,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mwb1.z64 2680 2
 python3 -B tools/decode_mi_after_writeback.py capture.bin
 ```
 
+#### Dirty victim, isolated writeback and SP lead
+
+#2680 parameters 3 and 4 select the reciprocal DVR1 eviction sweep.
+Parameters 6 and 7 replace the congruent LW with Hit Writeback D in
+the same slot. Both paths retain the MWB1 victim at `0x801aa180` and
+the demand and successor PCs at `0x801a6380` and `0x801a6428`. The
+congruent demand address is `0x801ac180`. The fixture keeps VI fetch
+off and leaves the DPC parked.
+
+The worker warms the existing primer indices and the complete
+code image. It brackets a rising RI BANK edge and uses the guarded
+DPC Count origin to open the demand on relative phases 1, 3 and 5.
+The same 128-byte SP DMA uses physical source `0x201000` and DMEM
+`0xe00`. The launcher moves only the SP length store and its
+bracketing stamps in the pre-demand NOP runway. It sweeps separations
+12–63 in one CPU clock steps, with an idle control and longer leads
+80, 112 and 160. The source is in a different 1 MiB address interval
+from both CPU lines. [VR4300 load interlock and Count, §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The immediate MI read keeps the original zero-slot path with SYNC
+replaced by NOP. A warm-load successor uses the line already touched
+at the demand PC. A prefix ends after the demand and dependent use
+and recovers the closing Count half there. The other replays sample
+SP_DRAM_ADDR independently at the demand and successor PCs. Settled
+checks cover the cursor, DMA payload and guards, cache tags and
+original backing words. The cursor register can return after SP
+service. A terminal value leaves the last parcel's timing unresolved.
+
+The ROM checks phase-matched dirty and clean pairs, the exact
+phase-specific elapsed clocks and the SP observations. The shared
+#2680 result expresses clock errors in Count and rounds a
+half-Count miss outward. Default keeps the earlier MWB1 checks
+and adds the phase 1 DVR1 pairs with SP parked, lead 40 and lead 45
+using the same quiet setup. Parameter 5 exports that compact DVR1
+capture separately. Default continues to export its MWB1 packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr1.z64 2680 3
+python3 -B tools/check_dirty_victim_retry.py mailbox.bin --check
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
