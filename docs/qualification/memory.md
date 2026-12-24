@@ -85,6 +85,55 @@ and #1288 transfers also passed. The ROMs, raw packets and
 phase-matched contrasts are in
 `Accu64Validation/runs/pi-outbound-read-admission-fcb5a014d596/`.
 
+### Phase-specific PRC2 load grades
+
+On current main and on the regraded ROM, every hardware load triple
+matched the phase model derived from the earlier reciprocal captures.
+Both new cold orders passed 276 visits each, including 84 load triples,
+and cold #2866 passed 132 visits, including 36 load triples. All six
+DPC-relative demand phases agree across the available pads and orders.
+The phase check uses the actual Count triplet and the guarded offer,
+including the rising RI BANK bracket.
+
+At pad zero the two launch phases put the CPU demand at residues 3
+and 4 of the six-clock DPC-relative cycle. Both orders produced the
+following clean-refill results in CPU clocks.
+
+| Demand phase | Same-page sham / RD_LEN / WR_LEN | Other-page RD_LEN | Same-page RD_LEN minus sham |
+| ---: | ---: | ---: | ---: |
+| 3 | 38 / 51 / 38 | 66 | 13 |
+| 4 | 37 / 52 / 37 | 67 | 15 |
+
+The companion word accesses gave 36 / 50 / 36 and 35 / 50 / 35 on
+the same page. Both other-page word spans were 65 clocks. The exact
+absolute spans catch a shared error on sham and a PI treatment even
+when the difference is correct. The originally archived ares
+`49ba8132` was one clock short on the same-page refill sham and
+WR_LEN in both phases at pad zero while matching the absolute
+RD_LEN spans. The archived Mupen `486cba88` reproduced all 84
+load triples in each order. Rebuilding both source revisions
+reproduced all four archived packets byte for byte. On the new ROM,
+Mupen passes both orders and ares fails the CPU load grade in both
+orders. The independent ares IRQ grade and functional checks pass.
+
+The new packets retain the functional flags and independent CPU load
+and IRQ timing grades. The MI.PI and Cause.IP2 timing limits retain
+their original bounds. Warm #2866 passed at 46.328 ms on first
+dispatch and 38.385 ms after the holdouts, measured from test begin
+to test end. Warm #2524 arguments 0, 2, 3, 4, 9 and 10 and guards
+#1287 and #1288 also passed.
+
+| Cold console scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| #2524 argument 3 | `f954ec55bfa18322ae203815d9cda2261087dae9b7909b06ba42066e660d6d6d` | `c22902a1eedad114a8d68a1cb614a543dc23f486f97e2742033920157bce9319` |
+| #2524 argument 4 | `5db5fc8d2bd85ec747ca38956c44067db55df1589e38f84a9cc180220b368006` | `8394cfd100544151ab4cae1c8c5656ba82076b352061d363596442bb44908a40` |
+| #2866 Default | `936ccf24ec8ed9e43faa90eba52b326113e023c9813d54a10e2720794c2eae42` | `362975a901d3980f0b65240a87320a86051681d82d72135fc72cbf8ccd595755` |
+
+The addressed handoff SHA-256 is
+`91f9608643f8896f8c6d41c5dac7c4684ecb134437641761eb4aa8ae30c05fda`.
+The phase comparisons, receipt and raw packets are under
+`Accu64Validation/runs/pi-admission-phase-grading-04544c98/`.
+
 ## PRC3 outbound PI source chunks
 
 [PRC3](../memory.md#prc3-outbound-pi-source-length-and-row-clipping)
