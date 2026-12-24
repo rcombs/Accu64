@@ -5624,6 +5624,33 @@ their signed contrasts. It labels interpolation when the timed body
 prevents a direct target-edge observation. The sign at the crossing
 remains observational while the exact VI and refresh phases are unresolved.
 
+Arguments 5 and 6 run the far single-pair isolation sweep in reciprocal
+orders. It uses the old colliding arm's target lines at 2906, 2912, 2918,
+2924, 2930, 2936 and late. Each arm gets its own field. The runner
+keeps the same opening, pair and closing PCs, the byte-zero helpers and
+the original closed-H, empty or passing V windows. Refresh stays enabled.
+
+At the relocated far B address, the two helpers have distinct I-cache
+indices. The runner warms both, then invalidates neither, A, B or both
+before acquiring the VI anchor. The original far B address shares
+A's index. Priming A there leaves one miss at B. Priming B causes A
+to evict B during its refill, so the pair misses twice. Two additional
+warm-A/cold-B controls, one at each B address, open 25 Count later to
+approximate B's arrival after a cold A. This delay changes the
+pre-opening Count gate.
+
+The ROM checks the initial and final tags, both returns, the beam and
+device setup, the Count half-stamps, the exact resident span and the
+settled refill bands. The phase reference is a guarded DPC response
+sampled before seeding the scanout plane. The packet keeps the actual
+opening and closing brackets and both RI snapshots. BANK is sampled
+outside the timed pair. The decoder only compares contrasts over
+overlapping opening brackets and records whether their phase and
+before-BANK witnesses agree. The delayed comparison uses an estimated
+B aperture derived from the isolated A stall. It cannot observe the
+individual bus requests. Edge timing and the delayed contrast remain
+observational.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1.z64 2414 0
 python3 -B tools/check_icache_closed_line.py 2414.bin > decoded.json
@@ -5631,6 +5658,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far.z64 2414 1
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far-reverse.z64 2414 2
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1-near.z64 2414 3
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1-near-reverse.z64 2414 4
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far-isolate.z64 2414 5
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far-isolate-reverse.z64 2414 6
 ```
 
 [Qualification](qualification/cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
