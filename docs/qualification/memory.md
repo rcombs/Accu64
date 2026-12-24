@@ -236,6 +236,65 @@ from setup to issue. It uses one empty line before setup so the
 case fits the Default budget. The host suite runs 180 tests with
 10 optional skips.
 
+### VI-compare reference in the full PDV1 scope
+
+During PDP1 qualification, the original full scope's first-transfer
+passing-window contrast measured +3 Count in a matched warm run
+against its +6 minimum. The unchanged base ROM reproduced the
+miss at 0 Count using the same Default-then-full sequence, source
+address and WR_LEN PC. Both packets passed the functional checks.
+The original CURRENT-poll bracket spanned up to 32 Count.
+
+PDV1 version 5 uses the compact VI-compare reference in the full
+scope. The repaired cold full boot and the matched warm sequence
+both passed all 16 trains with the existing timing bounds. Their
+first launch edge brackets were seven Count wide. The exact base,
+both miss packets and the corrected captures are in the PDP1 archive
+below.
+
+## PDP1 held third-transfer prefixes
+
+#2451 parameter 2 passed 140 trains in each of two independent
+NTSC direct SummerCart64 cold boots and on a warm replay. Both origin
+orders ran all 32 passing-window prefixes and the empty-window
+controls at 16, 24, and 32 buffers. The guest checked the first two
+transfer timings, all third-prefix durations, and the signed passing
+contrast in matched pairs. [Fixture and decoder](../memory.md#pdp1-held-third-transfer-prefixes)
+
+The cold captures matched 45 and 43 of 64 passing pairs, and the
+warm capture matched 52 of 64. Each capture matched all six empty
+pairs. The measurements below pool the signed held Cause intervals
+only after matching the actual third offer, second completion, RI
+bracket and beam observations. Behavior in the two vertical windows
+is reported separately because their launch cohorts differ.
+
+| Third prefix (128-byte buffers) | Passing same minus disjoint (Count) | Matched pairs |
+| ---: | ---: | ---: |
+| 2 | −13…+9 | 6 |
+| 3 | +49…+67 | 5 |
+| 8 | +54…+72 | 6 |
+| 16 | +64…+85 | 5 |
+| 17 | +63…+81 | 3 |
+| 23 | +73…+90 | 3 |
+| 24 | +68…+90 | 5 |
+| 25 | +73…+90 | 3 |
+| 32 | +81…+103 | 5 |
+
+Four adjacent-prefix comparisons sharing the late phase at both
+lengths place the step from buffer 2 to buffer 3 at +41…+76 Count.
+The steps into buffers 24 and 25 were −18…+17 and −17…+17 Count,
+respectively. The first large origin difference is visible by 384
+bytes, within the first destination row. The three empty-window
+controls have signed intervals of −9…+9 Count on the scored runs.
+An exploratory empty-window capture retained the existing variable
+third-transfer timing, so the signed empty comparison stays
+observational.
+
+The compact PDV1 row, full PDV1 and both PDT1 holdouts passed on the
+scored base ROM `894401e5c4f7d44ade257ffb37c003f0ad4b5cb47eec2e2759f976de82a60199`.
+The raw packets, matched pair and step tables, and exact ROMs are under
+`Accu64Validation/runs/pi-third-origin-prefix-894401e5c4f7/`.
+
 ## PI register returns after completion and ACK
 
 PAR1 (#2438) prewarms one cached instruction image. It completes a
