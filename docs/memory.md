@@ -3428,6 +3428,32 @@ python3 -B tools/check_pi_command_cut.py --check --json mailbox.bin
 
 [Original-console qualification](qualification/memory.md#pdc1-independent-pi-completion-cuts).
 
+##### PDC1 register destinations during PI drain
+
+Parameters `A` and `B` repeat the continuing 256-byte transfer in
+opposite traversal orders. The read at each opening from 2,330 through
+2,342 selects NOP, MI_VERSION, PI_STATUS, stopped VI_CURRENT, halted
+SP_STATUS, or parked DPC_CLOCK. Separate idle visits use the same read
+PC and leave out the PI offer. The guest independently grades each idle
+reply and each active-minus-idle reply within the matched launch phase.
+Independent Cause samples at 4,630 through 4,641 distinguish extra read
+clocks from displacement of the PI interrupt. The shared worker and
+payload, terminal cursor and ACK checks carry over from PDC1.
+
+Default retains the 44 PDS1 visits and appends 72 PDC1 visits at
+2,328, 2,333, 2,336 and 2,339. Each destination has a parked read
+and two independent Cause visits bracketing the expected transition.
+The PDS1 version 4 packet carries the compact PDC1 packet after its
+original rows.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdc1.z64 2683 a
+python3 -B tools/check_pi_command_cut.py --check --json mailbox.bin
+python3 -B tools/check_pi_single_drain.py --check --json default-mailbox.bin
+```
+
+[Original-console qualification](qualification/memory.md#pdc1-register-destinations-during-pi-drain).
+
 #### PRW1 idle cartridge ROM data loads
 
 **#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
