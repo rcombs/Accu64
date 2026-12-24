@@ -3058,6 +3058,35 @@ python3 -B tools/check_pi_cart_pages.py cold-a/mailbox.bin cold-b/mailbox.bin
 `RAW 2463` exports the native guest packet over USB.
 [Original-console qualification](qualification/memory.md#pcs1-pi-cartridge-page-separation).
 
+##### Repeated cartridge page opens
+
+PCS1 parameter 2 holds the generated cartridge source and RDRAM
+destination fixed and transfers 2,048 bytes, one destination row.
+Domain 1 PGS selects 512-, 256-, or 128-byte cartridge pages while
+LAT, PWD, and RLS stay at `40/12/03` in hex. The fixture restores
+PGS after each visit and the inherited domain settings on cleanup.
+The 128-byte transfer fits in one page at every setting. The 4,096-byte
+matrix repeats the page-size comparison across two destination rows.
+At stock PGS, 512- and 1,024-byte same-row transfers support a
+within-row projection. Both long lengths also have a preceding-row
+primer control.
+
+The standard refresh guard brackets a rising RI BANK edge and pauses
+refresh for the transfer. VI is stopped after an empty field. The
+fixed PBD1 WR_LEN and held Cause.IP2 observation use a DPC-relative
+Count phase. Four offsets stagger the Cause polls after the same
+offer. Refresh resumes before interrupt acknowledgment and payload
+verification. The ROM checks the individual Cause brackets, the
+matched opening interval, domain readback and restoration, both DMA
+cursors, the payload, guards, and the PI callback.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ppr1.z64 2463 2
+python3 -B tools/check_pi_page_reopen.py --check --json mailbox.bin
+```
+
+[Original-console qualification](qualification/memory.md#ppr1-repeated-cartridge-page-opens).
+
 #### PBV1 PI buffer service across video modes
 
 **#2478** runs one held PI transfer at a time from the shared PCS1 source
