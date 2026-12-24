@@ -5744,12 +5744,25 @@ that window has two fixed slots. Only the selected slot pair
 reads Count, immediately before and after the next allocating
 SW. The rest of the train continues to the terminal stamp.
 The slots and the branch into the window add a fixed amount of
-work relative to ordinary DPT1. Compare treatments at the same
-tap and realized phase. The CPU-side brackets date the prefix
-and following allocation. A separate bus witness would be needed
-to assign the cost to an individual refill or victim-write grant.
+work relative to ordinary DPT1.
+
+DPX1 scores the returns at zero-based indices 78–81 for programmed
+ages 49 and 76 Count. Empty and passing V are paired within each
+order on their realized compare openings at DPC-relative phase 4
+and half 0. The long return belongs to index 80 in empty V and
+79 in passing V at age 49. At age 76 both move one index earlier.
+The ROM grades the short and long bands and the signed
+passing-minus-empty returns. Both RI BANK states use the same
+bands. The raw packet retains the sampled BANK edge and every
+tap, including the intermediate ages at which neighboring
+allocations can share the hold. The CPU-side brackets date the
+prefix and following allocation. A separate bus witness would be
+needed to assign the cost to an individual refill or victim-write
+grant. The full sweep runs on demand.
+
 [VR4300 User’s Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
 [Original-console qualification](qualification/memory.md#dpx1-allocating-store-crossing)
+[Scored landmarks](qualification/memory.md#dpx1-first-line-landmarks)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dpt-crossing.z64 2843 2
