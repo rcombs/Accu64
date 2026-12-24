@@ -1,0 +1,34 @@
+#ifndef ACCU64_ICACHE_VI_ENABLE_LAYOUT_H
+#define ACCU64_ICACHE_VI_ENABLE_LAYOUT_H
+
+#define VFE_FORWARD 19
+#define VFE_REVERSE 20
+#define VFE_CODE 0x801a8000
+#define VFE_CODE_BYTES 0x700
+#define VFE_COLD_OFF 0x600
+#define VFE_PRIME_OFF 0x7fc
+#define VFE_MAX_PAD 192
+#define VFE_H_TOTAL 3093
+#define VFE_SIGNATURE 0x6af1
+
+#define VFE_ORIGIN 0
+#define VFE_COLD 4
+#define VFE_BANK_AGE 8
+#define VFE_TAG_BEFORE 12
+#define VFE_TAG_AFTER 16
+#define VFE_RI_LO 20
+#define VFE_RI_HI 24
+#define VFE_RI_WORD 28
+#define VFE_H_STAMP 32
+#define VFE_BEFORE 36
+#define VFE_OPEN 48
+#define VFE_CLOSE 60
+#define VFE_PRIME 72
+#define VFE_RESULT 76
+#define VFE_COMPLETE 80
+#define VFE_TRACE_BYTES 84
+#define VFE_SAVED 96
+#define VFE_SAVED_TAG 160
+#define VFE_WORK_BYTES 192
+
+#endif
