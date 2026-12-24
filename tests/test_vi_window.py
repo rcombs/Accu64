@@ -1,3 +1,4 @@
+import csv
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,33 @@ SAMPLES = Path(__file__).resolve().parents[1] / "docs/screenshots/vi"
 
 @unittest.skipIf(np is None, "Native capture analysis requires Pillow and NumPy")
 class ViWindowImages(unittest.TestCase):
+    def test_tagged_deadlines(self):
+        with (SAMPLES / "deadline-fields.csv").open() as f:
+            records = {(r["run"], r["file"]): r for r in csv.DictReader(f)}
+        for bpp, name in [(16, "case-003-3.png"), (32, "case-004-4.png")]:
+            row = records["tag", name]
+            field = int(row["field"])
+            # Translate the two independent Count differences to a
+            # zero origin. No acquisition timestamp enters the packet.
+            visits = [{"hi": 0} for _ in range(300)]
+            visits[-1]["hi"] = int(row["ticks"])
+            visits[field].update(lo=-int(row["bracket"]), stamps=[
+                {"offer": 2398 + 17875 * i + int(lag)}
+                for i, lag in enumerate(row["lag"].split())
+            ])
+            packet = dict(format="VOD1", parameter=0xAE1, bpp=bpp, visits=visits,
+                          extended_window=140 << 16 | 748, delay=2398, end_step=1,
+                          programmed=[0] * 9 + [140 << 16 | 626, 0, 0, 1024])
+            frame = read(SAMPLES / f"deadline-{bpp}.png")
+            q = picture(frame, packet)
+            self.assertEqual(q["status"], "ok")
+            self.assertEqual(q["field"], field)
+            self.assertEqual(q["end_bracket"], [628, 629])
+            self.assertEqual(q["column"], 578)
+            for prefix in ("", "offer_"):
+                expected = [float(row[prefix + key]) for key in ("lo", "hi")]
+                np.testing.assert_allclose(q[prefix + "lead_dots"], expected, atol=0.002)
+
     def test_primed_and_direct_bars(self):
         primed = symbols(REFERENCE / "primed.png")
         direct = symbols(REFERENCE / "direct.png")
@@ -46,6 +74,7 @@ class ViWindowImages(unittest.TestCase):
             (0xA2B, 127, 256, 488, 102),
             (0xA7B, 140, 64, 529, 24),
             (0xA8B, 140, 32, 600, 12),
+            (0xAAB, 140, 1024, 477, 397),
         ]:
             packet = dict(format="VOC1", parameter=arg, height=63, delay=1984,
                           programmed=[0] * 9 + [start << 16, 0, 0, dx])

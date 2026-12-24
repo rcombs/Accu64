@@ -88,7 +88,8 @@ named scratch and the owning overlay.
 | `00000200`–`0000020a` | Horizontal charts and controls, 300 fields |
 | `0000020b`–`0000020d` on 2707 | Both [horizontal margins](vi-output-blanking.md#where-the-capture-clips) together, 300 fields |
 | Selected values from `00000303` through `00000751` | [Window sweeps](vi-output-blanking.md#reproduce-the-window-experiments), 300 fields |
-| `00000a20`–`00000a2f` and `00000a50`–`00000a9f` on 2703 and 2707 | [Live writes in both pixel formats](vi-output-banks.md#comparing-the-two-pixel-formats), 300 fields |
+| `00000a20`–`00000a2f` and `00000a50`–`00000abf` on 2703 and 2707 | [Live writes in both pixel formats](vi-output-banks.md#comparing-the-two-pixel-formats), 300 fields |
+| `00000ae0`–`00000aff` on 2703 and 2707 | [Live window and pixel deadlines](vi-output-banks.md#measuring-the-fixed-delay), 300 tagged fields |
 
 Profile bits are1 gamma,2 gamma dither,4 divot and8 dither filter. All16
 combinations are selectable for each row, including controls where a flag
@@ -178,12 +179,21 @@ decode the fields. All sizes include the header and four bank maps.
 |---|---:|---|---|
 | VOB1 | 2,428 | 2707, 2703 | Source hashes in witnesses |
 | VOC1 | 165,628 | 2703, 2707 | 300 visits, each with eight Count and VI words followed by a 128-word map |
+| VOD1 | 242,428 | 2703, 2707 | 300 fields with 16 horizontal end offers, one pixel commit and one map each |
 | VOR1 | 242,428 | 2703 | 300 fields × 40 actions, each recording start and end Count, address, data and CURRENT |
 | VOP1 | 177,628 | 2704 | 300 visits, each with 18 timing and state words and room for a 128-word map |
 
 VOC1 witnesses 0…2 give the write mask, requested delay in Count ticks
 and bank offset (0 or 64). The decoder adds the offset to 24 to give
 `target_address`. Each map is taken in blank before reseeding.
+
+VOD1 witnesses 0…3 give the first gate in Count, target address,
+extended H_VIDEO and signed step (+1 or −1). Each 800-byte field
+has two Count stamps bracketing CURRENT 42, then 17 records of
+four words each. The words are Count just before the store, Count
+after the ordered CTRL read, CURRENT and H_VIDEO. The stop CURRENT,
+CTRL and 128 diagnostic slots follow. The [optical tag](vi-output-banks.md#measuring-the-fixed-delay)
+selects one of these fields by zero-based index.
 
 VOR1 records zero in place of an omitted read. Use the operation mask
 to distinguish an omitted read from a zero value. VOP1 uses witnesses

@@ -378,3 +378,99 @@ and RGBA32 were 511 / 511 at `a7a`, 139 / 139 at `a91`, 422 / 423 at
 At `a82` we excluded generation 28 because its last frame was identical
 to a frame from the preceding hold. These replay measurements are
 separate from the 40 pairs in the table.
+
+## Unit scale and tagged deadlines
+
+We used the standard ROM from `5651c444` on an original NTSC
+console with an Expansion Pak and direct boot. Rebuilding with the
+tested display revision `d624220` reproduced SHA-256
+`8de87f5edad7a62587c525bede08b5cfc1c92cafa6740460f55d3606744690b8`
+byte for byte. This is a scoped qualification of the optional
+[deadline and live write settings](../vi-output-banks.md#measuring-the-fixed-delay).
+
+All 155 holds passed, totaling 10,499,767 ROM checks. Each run
+started with neutral controllers and a 2700 preflight. Each included
+the 2707 `200` window chart at both ends.
+
+| Run | Holds | Other settings |
+|---|---:|---|
+| `tag` | 66 | All 32 end schedules in both formats |
+| `confirm` | 49 | Five schedules per format, 32 unit-scale writes, paired `a2b` and `a5b`, 2703 `113` |
+| `complement` | 34 | The other 32 unit-scale writes |
+| `optical` | 6 | `aeb` and `afb` in both formats to recover missing optical evidence |
+
+All holds ran 300 fields. We checked the generation, test, parameter,
+completed packet and matched verdict for each hold. For each VOD1
+and VOC1 sweep the 128 slots of every per-field map and the final
+stopped map matched the prepared map with the target group replaced
+by `f7bdf7bd f7bdf7bd 000000ff 00000000`. Both original banks were
+restored. Each VOD1 hold made 98,703 checks.
+
+The VOD1 worker warms the entire aligned instruction image in the
+shared VI slot before looking for CURRENT 42. It takes all gate
+parameters in registers. There are no calls or stack references
+through the return. The only scheduling inputs after the initial
+poll are the previous gate and Count. The five-instruction poll
+timestamps the store 5…9 CPU clocks after Count reaches the target.
+The worker reads CTRL after the store, then CURRENT and H_VIDEO.
+It saves the samples after the reads and prepares the next window
+between offers. The outer loop checks the committed data in blank
+and reseeds before another field. No diagnostic read competes with
+any offer.
+
+Across 397,800 timed stores the pre-store stamp was 2…4 Count
+ticks after the gate. The interval to the stamp after the ordered
+read was 14…15 ticks for both destinations. This does not establish
+when a write took effect. CURRENT brackets spanned 29…32 ticks.
+Over the 78 tagged holds, estimated CPU/VI offsets ran from
++6.31 to +6.98 ppm. Using the outer poll endpoints gives +6.18 to
++7.12 ppm rounded outward. One ppm of error in the conversion
+would shift the most distant reference by about 0.074 dot.
+
+We requested uncropped 720×240 stills on the
+[documented path](../vi-output-blanking.md) between 2.25 and 4.45
+seconds after READY. Only requests completed within five seconds
+were candidates. OBS sometimes returned the preceding hold for
+that entire interval. In `tag` generation 24, for example, all
+eight images were byte-identical to the last RGBA16 frame of
+generation 23 even though the ROM ran RGBA32. No host timestamp
+was used to select a RAW field or measure the lead.
+
+Of 624 tagged-sweep requests, 94 lacked a matching tag and 255
+repeated an already identified field in the same hold. The other
+275 gave a unique split and a monotone end transition. They cover
+all 64 settings across 77 holds. The separate `optical` run supplied
+three distinct fields for the missing 2707 `aeb` setting. No ROM
+verdict depends on any image.
+
+The [field data](../screenshots/vi/deadline-fields.csv) retain
+one row per run, generation and decoded field. The two published
+`ae1` images are `tag` generations 3 and 4, requests 3 and 4
+(zero-based). `miss` and `win` are the largest original end that
+missed and the smallest that extended. `dot` is the interpolated
+crossing. `x` estimates the source pixel from the first bright
+column. `lo` and `hi` give the lead relative to H_VIDEO.
+`offer_lo` and `offer_hi` use the CPU stamp. `bias` is the median
+offset in dots of the 16 preceding short edges from their expected
+positions, measured at local half-height. Subtract it from both
+endpoints to cancel the calibrated horizontal origin.
+
+To recover the timing inputs, use `ticks` for the interval between
+the first and last upper CURRENT stamps. Within a field set the
+upper stamp to zero and the lower to minus `bracket`. Add the
+17 entries in `lag` to `count + 17875 × i` for the store stamps.
+The [image tests](../../tests/test_vi_window.py) replay both examples
+from these values.
+
+For the [single-write sweep](../screenshots/vi/commit-unit.csv)
+we took the last timely still of each of the 64 settings. These
+images have no tag. We checked the preceding bank pattern, compared
+image hashes with the previous hold and checked the new color at
+each accepted split. The two images marked `repeat` in `complement`
+(generations 10 and 18) showed the preceding format throughout.
+We excluded both from the optical analysis. Of 62 remaining frames,
+26 had an interior split. A blank column estimate means no usable
+split. `new` lists newly bright half-open column ranges. Only five
+delay and bank settings gave an interior split in both formats.
+The published `aab` pair comes from `confirm` generations 14 and
+13 for RGBA16 and RGBA32 respectively.

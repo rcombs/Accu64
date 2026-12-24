@@ -210,11 +210,11 @@ because the same store now supplies two `f7bdf7bd` pixels.
 | `RUN 2703 00000a2b` | `RUN 2707 00000a2b` |
 | ![White suffix from column 488](screenshots/vi/commit-16-dx256.png) | ![Pink suffix from column 488](screenshots/vi/commit-32-dx256.png) |
 
-Select **2703** or **2707** and a parameter below. All six sweeps
+Select **2703** or **2707** and a parameter below. All eight sweeps
 use TEST_MODE alone (`3382` or `3383`), the same [16 delays](#changing-the-last-active-line)
 and the same stores. For example the low digit `b` selects 1,984.
 Each window spans 608 dots, V is [37,163), dy and offsets are zero.
-Pitch is 160 except at dx 512 where it is 320.
+Pitch is 160 at dx ≤ 256, 320 at dx 512 and 640 at dx 1024.
 
 | Parameter | H start | dx | Dots per source pixel | Test address |
 |---|---:|---:|---:|---|
@@ -224,6 +224,8 @@ Pitch is 160 except at dx 512 where it is 320.
 | `a70…a7f` | 140 | 64 | 16 | 88, upper |
 | `a80…a8f` | 140 | 32 | 32 | 88, upper |
 | `a90…a9f` | 140 | 256 | 4 | 88, upper |
+| `aa0…aaf` | 140 | 1024 | 1 | 88, upper |
+| `ab0…abf` | 140 | 1024 | 1 | 24, lower |
 
 **Compare where both formats show the target.** The lower bank
 covers X = 64…127 in RGBA16 and X = 32…63 and 96…127 in RGBA32
@@ -269,6 +271,15 @@ brackets before lane 3 overlap in all four holds (2,019…2,049 or
 |---|---|
 | ![White suffix at 600](screenshots/vi/commit-16-dx32.png) | ![Pink suffix at 600](screenshots/vi/commit-32-dx32.png) |
 
+At **one dot per pixel** (`dx = 0x400`) the same delay gave
+column 477 in both formats. That corresponds to X ≈ 397, inside
+an eight-byte group in either format. The upper and lower settings
+let us follow the split as it crosses the alternating banks.
+
+| `RUN 2703 00000aab` | `RUN 2707 00000aab` |
+|---|---|
+| ![Unit scale, white from column 477](screenshots/vi/commit-16-dx1024.png) | ![Unit scale, pink from column 477](screenshots/vi/commit-32-dx1024.png) |
+
 Use `python3 tools/measure_vi_scanout.py raw.bin still.png` after
 each hold. `newly_bright` gives half-open intervals that crossed
 luma 100 from row 62 to 63. `interior_splits` requires three newly
@@ -288,19 +299,21 @@ X ≈ round((t - H_start) / s - 4)
 B = t - requested_Count * 48681818 / (4 * 46875000)
 ```
 
-The [paired sweep](screenshots/vi/commit-splits.csv) gives the following
+The [paired sweep](screenshots/vi/commit-splits.csv) and
+[unit-scale follow-up](screenshots/vi/commit-unit.csv) give the following
 range of `B` in dots over the usable interior transitions. A pair counts
 only when both formats have an interior split in the same run at the
 same setting.
 
 | Dots per pixel | B (dots) | Splits | Pairs | Largest difference in X |
 |---:|---:|---:|---:|---:|
+| 1 | 23.07…28.53 | 26 | 5 | 3 |
 | 2 | 27.39…30.09 | 5 | 1 | 1 |
 | 4 | 32.27…38.99 | 47 | 18 | 1 |
 | 16 | 68.32…80.40 | 27 | 12 | 0 |
 | 32 | 117.53…140.76 | 20 | 9 | 0 |
 
-In these three runs all 21 comparable pairs at the two wider scales
+In the original three runs all 21 comparable pairs at the two wider scales
 agreed to the native sample. The [capture record](qualification/vi-output.md#live-write-deadlines-and-retained-bands)
 describes the exclusions and the independent replay.
 
@@ -323,6 +336,146 @@ not tell us which side of the read the delay is on. TEST_MODE could
 also forward a new write to a previously read group. These captures
 cannot distinguish that path from reading the selected group again,
 or establish ordinary framebuffer fetch timing.
+
+### Measuring the fixed delay
+
+At one dot per pixel the proposed **2.8 pixels plus 2.8 dots**
+predicts a lead of at least **5.6 dots** if we round up to the next
+pixel. We see a gap closer to **three or four dots** when we use a
+live change to the window as the reference. Where we start the clock
+matters here. The CPU timestamp leaves room for the extra delay.
+
+The 22-dot term above starts at a software delay request. To remove
+the common overhead we used **two different writes at the same line
+phase**. A write to VI_H_VIDEO can extend the current line before
+the old end. Once the window closed we never saw it reopen on that
+line. A write to lane 3 of VI_STAGED_DATA commits two packed words.
+How far past the last end that missed extension do we see the new
+pixel?
+
+Select **End race up** or **End race down** on 2703 or 2707. Each
+setting runs 300 fields. The low two bits select the delay to the
+first gate, 2390, 2398, 2406 or 2414 Count ticks from the upper
+stamp of the CURRENT 42 bracket. The last line uses the same pixel
+words and control flags as the single-write sweep.
+
+| X scale | Dots/pixel | Increasing ends | Decreasing ends | H start | Address |
+|---|---:|---|---|---:|---:|
+| `0x400` | 1 | `ae0…ae3` | `af0…af3` | 140 | 24 |
+| `0x200` | 2 | `ae4…ae7` | `af4…af7` | 140 | 24 |
+| `0x100` | 4 | `ae8…aeb` | `af8…afb` | 140 | 24 |
+| `0x040` | 16 | `aec…aef` | `afc…aff` | 172 | 88 |
+
+V is [37,235). On native rows 3, 9, …, 93 the CPU attempts to
+extend the right edge to 748. Successive original ends differ by one dot.
+The smallest is `floor(gate × 4641 / 17875) + 4`. The wider lines
+show which attempts succeeded. Rows 94…97 encode the field identity
+in their right edges. Row 98 shows the unmodified bank pattern and
+**row 99 shows the commit**. For example, capture the native 720×240
+image during `RUN 2703 00000ae1`, save `RAW 2703` after END and run
+`python3 tools/measure_vi_scanout.py raw.bin still*.png`. Supply only
+images taken during that hold. Use `RAW 2707` for the 32-bit version.
+
+| `RUN 2703 00000ae1` · field 190 | `RUN 2707 00000ae1` · field 213 |
+|---|---|
+| ![RGBA16 with white suffix at 578](screenshots/vi/deadline-16.png) | ![RGBA32 with pink suffix at 578](screenshots/vi/deadline-32.png) |
+
+Zoom in on the right edge. In both fields the attempts at 626,
+627 and 628 missed. The first long line corresponds to 629.
+Column 578 on the last active line is the first new bright sample.
+After correcting for the recorded store times, the gaps are
+3.04…4.59 and 3.30…3.81 dots respectively.
+
+#### Matching each field to its store times
+
+The [worker](../src/vi/vi_output_deadline.S) stages lanes 0…2 and
+selects lane 3 before any timed store. Every offer uses the same
+store instruction. [Six nominal NTSC lines](vi-fetch-timing.md)
+are 4,641 dots or almost exactly 17,875
+[Count ticks](https://hack64.net/docs/VR43XX.pdf#page=164).
+All gates derive from a single epoch.
+The ROM checks each gate, the ordered read, the line and register
+readbacks, and both banks in blank. The analog result is observational.
+
+**No screenshot arrival time enters the estimate.** Each tag row
+ends at `430 + 8 × digit`. The first two base-32 digits encode the
+field number (0…299) and bit 9 distinguishes RGBA32. The third is
+the low five parameter bits. All four XOR to 31. Match the tag to
+the packet from the same hold and count repeated field IDs once.
+The tag repeats if the same option is run again. A tag cannot
+authenticate the boot or detect every possible mixture of fields.
+
+For each reference line, translate its end E to the phase of the
+actual lane 3 store. Use unsigned Count differences across wrap.
+The measured dots per Count come from 299 field intervals in the
+same hold. This corrects average clock offset and the issue-time
+differences recorded for that field.
+
+```text
+r = 299 × 263 × 3094 / (4 × (hi[299] − hi[0]))
+adjusted_E[i] = E[i] + (offer[16] − offer[i]) × r − (16 − i) × 4641
+lo = largest adjusted_E that missed
+hi = smallest adjusted_E that extended the line
+lead_dots = [t − hi, t − lo]
+```
+
+Here `t` uses the half-height crossing on row 99 in the same dot
+coordinates as the earlier sweep. These endpoints bracket the
+comparison between registers. They do not include errors from
+analog edge placement, Count quantization, or register-specific
+synchronization inside the VI.
+
+For a second comparison, start the clock at the Count stamp immediately
+before the CPU store. Assume the line origin falls in the interval
+from the start of the last CURRENT 40 read to the end of the first
+CURRENT 42 read. For each endpoint `u` the tool computes
+`t + 16 × 4641 − (offer[16] − u) × r`. The resulting
+`offer_lead_dots` keeps the path from CPU issue to the VI. The
+CURRENT bracket alone spans about eight dots. Its alignment to the
+horizontal coordinate system is an assumption.
+
+#### Testing a constant term
+
+These are the ranges of the bracket **midpoints** in dots. They
+include both sweep directions. We compare the proposed formula
+against each full bracket below.
+
+| Dots/pixel | RGBA16 fields | RGBA32 fields | Midpoints | 2.8 × s + 2.8 |
+|---:|---:|---:|---:|---:|
+| 1 | 31 | 43 | 2.48…4.68 | 5.6 |
+| 2 | 31 | 30 | 6.28…7.83 | 8.4 |
+| 4 | 48 | 37 | 12.19…16.63 | 14.0 |
+| 16 | 26 | 29 | 48.49…57.74 | 47.6 |
+
+At unit scale all 74 upper endpoints fall below 5.6 dots. They
+range from 3.09 to 5.33. Using the 16 short edges **in each picture**
+to set the horizontal origin moves the largest upper endpoint to
+5.44. Allowing another Count tick of uncertainty then leaves 70
+of 74 still below 5.6.
+
+To reproduce the comparison, let `s = 1024 / dx`. Suppose the
+decision precedes the picture by `a × s + b` dots, with up to one
+more pixel period for the next visible boundary. A field with
+bracket `[L, U]` permits `L − (a + 1) × s ≤ b ≤ U − a × s`.
+Take the largest lower and smallest upper endpoint over the
+[tagged fields](screenshots/vi/deadline-fields.csv). This checks
+consistency with the model. It does not give statistical confidence
+limits. Even one Count tick represents about 0.26 dot.
+
+* **Relative to H_VIDEO**, three pixels and about zero extra dots
+  fit well. With `a = 3`, the raw intersection is 0.04…0.09 dot.
+  Allowing one Count tick on each side gives −0.22…+0.35 dot.
+  With `a = 2.8`, even that allowance puts the upper limit at
+  0.55 dot. An extra 2.8 dots is too large for this comparison.
+* **From the CPU stamp**, fixing `a = 2.8` gives
+  `b = 2.32…5.79` dots before allowing for measurement error.
+  The proposed 2.8-dot term remains possible on that definition.
+  We cannot confirm its value.
+
+Both stores pass through the CPU and VI. The window comparator
+may itself act several dots ahead of output. The data cannot
+locate an internal latch or tell when the electrical signal reaches
+the connector. See the [capture and packet checks](qualification/vi-output.md#unit-scale-and-tagged-deadlines).
 
 ## Reading frozen banks
 
