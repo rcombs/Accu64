@@ -428,4 +428,6 @@ pdv_gate:
      move   $v0,$zero
     .balign 32,0
 pdv_gate_end:
+
+#include "pi_delivery_refresh_program.inc"
     .set pop

@@ -122,11 +122,17 @@ def summarize(packet, reference=None):
         for key, arm in summary.items():
             if key not in refs or arm["flags"] or refs[key]["flags"]:
                 continue
-            result["packet_minus_reference"][key] = [dict(
-                phase=intersection(a["offer_from_anchor"], b["offer_from_anchor"]),
-                publication_or_vector=subtract(a["publication_or_vector"], b["publication_or_vector"]),
-                ack_to_resume=subtract(a["ack_to_resume"], b["ack_to_resume"]),
-            ) for a, b in zip(arm["blocks"], refs[key]["blocks"], strict=True)]
+            comparisons = []
+            for a, b in zip(arm["blocks"], refs[key]["blocks"], strict=True):
+                phase = intersection(a["offer_from_anchor"], b["offer_from_anchor"])
+                matched = phase is not None and a["beam"] == b["beam"]
+                comparisons.append(dict(
+                    phase=phase, matched=matched,
+                    publication_or_vector=subtract(a["publication_or_vector"], b["publication_or_vector"])
+                    if matched else None,
+                    ack_to_resume=subtract(a["ack_to_resume"], b["ack_to_resume"]) if matched else None,
+                ))
+            result["packet_minus_reference"][key] = comparisons
     return result
 
 

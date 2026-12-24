@@ -28,6 +28,12 @@ enum {
     BAD_SETUP = 1, BAD_BEAM = 2, BAD_ISSUE = 4, BAD_IRQ = 8,
     BAD_DELIVERY = 16, BAD_DATA = 32, BAD_LATE_IRQ = 64, BAD_RAW_TIMING = 128,
 };
+enum pi_serial_profile {
+    PI_SERIAL_DEFAULT, PI_SERIAL_PHASE, PI_SERIAL_AUDIO, PI_SERIAL_CAUSE,
+    PI_SERIAL_LENGTHS, PI_SERIAL_DELIVERY, PI_SERIAL_DELIVERY_REFRESH, PI_SERIAL_DELIVERY_REFRESH_REVERSE,
+};
+static enum pi_serial_profile accu_pi_serial_profile;
+
 enum { REG_DRAM, REG_CART, REG_RD_LEN, REG_WR_LEN, REG_STATUS, DOM1_LAT, DOM1_PWD, DOM1_PGS, DOM1_RLS };
 enum { RAW_THEN_ENABLE, DELIVERY_ENABLED };
 
@@ -622,6 +628,11 @@ static void test(struct accu_result *result)
         pdt_run(result, true);
         return;
     }
+    if (accu_pi_serial_profile == PI_SERIAL_DELIVERY_REFRESH ||
+        accu_pi_serial_profile == PI_SERIAL_DELIVERY_REFRESH_REVERSE) {
+        pdr_run(result, accu_pi_serial_profile == PI_SERIAL_DELIVERY_REFRESH_REVERSE);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -654,7 +665,6 @@ static void test(struct accu_result *result)
     accu_exact_scored(result, report.failed, BAD_RAW_TIMING);
 }
 
-enum pi_serial_profile accu_pi_serial_profile;
 
 static const struct accu_parameter_alias aliases_1443[] = {
     {"phase", &accu_pi_serial_profile, 1, sizeof accu_pi_serial_profile},
@@ -662,6 +672,8 @@ static const struct accu_parameter_alias aliases_1443[] = {
     {"cause", &accu_pi_serial_profile, PI_SERIAL_CAUSE, sizeof accu_pi_serial_profile},
     {"lengths", &accu_pi_serial_profile, PI_SERIAL_LENGTHS, sizeof accu_pi_serial_profile},
     {"delivery", &accu_pi_serial_profile, PI_SERIAL_DELIVERY, sizeof accu_pi_serial_profile},
+    {"delivery-refresh", &accu_pi_serial_profile, PI_SERIAL_DELIVERY_REFRESH, sizeof accu_pi_serial_profile},
+    {"delivery-refresh-reverse", &accu_pi_serial_profile, PI_SERIAL_DELIVERY_REFRESH_REVERSE, sizeof accu_pi_serial_profile},
 };
 
 static bool select_pi_profile(uint32_t value)
@@ -670,6 +682,8 @@ static bool select_pi_profile(uint32_t value)
         accu_pi_serial_profile = PI_SERIAL_DEFAULT;
     else if (value >= 0xc0 && value <= PDT_PARAMETER)
         accu_pi_serial_profile = PI_SERIAL_PHASE + (value - 0xc0);
+    else if (value == PDR_PARAMETER || value == PDR_REVERSE)
+        accu_pi_serial_profile = value == PDR_REVERSE ? PI_SERIAL_DELIVERY_REFRESH_REVERSE : PI_SERIAL_DELIVERY_REFRESH;
     else
         return false;
     return true;

@@ -1,0 +1,178 @@
+#include "pi_delivery_refresh_layout.h"
+
+enum {
+    PDR_MAGIC = 0x50445231, /* PDR1 */
+    PDR_BYTES = 4096, PDR_PREFIX = 3968, PDR_VISITS = 2,
+    PDR_REVERSE = 0xc6, PDR_PARAMETER = 0xc5,
+    PDR_FIRST = 320, PDR_STEP = 96, PDR_COARSE = 26,
+    PDR_CENTER = 2160, PDR_HALF_WIDTH = 12, PDR_FINE = 4 * PDR_HALF_WIDTH + 1,
+    PDR_QUIET_END = 2159, PDR_COLLISION_START = 2168,
+    PDR_CELLS = PDR_COARSE + 2 * PDR_FINE,
+    PDR_BANK = 0x10000, PDR_REFRESH = 0x20000,
+};
+struct pdr_clock {
+    uint32_t delay, length, beam, ri_old, ri_new;
+    struct bracket edge;
+    uint32_t phase[3], close, clear, pending, cause;
+};
+struct pdr_row {
+    uint32_t visit, bytes, flags;
+    struct pdr_clock clock;
+    uint32_t ri_after, beam_after, dram, cart, status, mi, ack, mismatches, guards, hash;
+};
+struct pdr_packet {
+    uint32_t magic, version, stride, expected, complete, flags, order, elapsed;
+    struct pdt_fixture fixture;
+    struct pdr_row rows[PDR_VISITS * PDR_CELLS];
+};
+#define PDR_PACKET (*(struct pdr_packet *)ACCU_SCRATCH(probe_packet))
+#define PDR_WORK (*(struct pdr_clock *)PDT_LIVE)
+#define PDR_PC(label) (PDT_RUNNER + ((uintptr_t)(label) - (uintptr_t)pdr_image))
+extern const uint32_t pdr_image[], pdr_image_end[], pdr_offer[], pdr_cause[];
+
+_Static_assert(sizeof PDR_WORK == PDR_CLOCK_BYTES &&
+               offsetof(struct pdr_clock, edge) == PDR_EDGE_LO &&
+               offsetof(struct pdr_clock, phase) == PDR_PHASE &&
+               offsetof(struct pdr_clock, cause) == PDR_CAUSE &&
+               (PDT_RUNNER & 31) == 0 && PDT_RUNNER + PDT_RUN_BYTES <= PDT_I_ALIAS &&
+               sizeof(struct pdr_row) == 108 && offsetof(struct pdr_packet, rows) == 148 &&
+               sizeof PDR_PACKET <= ACCU_probe_packet_BYTES, "PDR1 layout");
+
+static PDT_CODE void pdr_witness(struct pdr_row *r, const struct pdt_fixture *f)
+{
+    volatile const uint16_t *const dest = (void *)(0xa0000000u | PDT_DEST);
+    const unsigned index = (f->source - f->asset) / 2;
+    r->hash = 2166136261u;
+    for (int i = -PDT_GUARD / 2; i < (PDR_BYTES + PDT_GUARD) / 2; ++i) {
+        const uint16_t word = dest[i];
+        if (i >= 0 && i < (int)(r->bytes / 2)) {
+            const unsigned at = index + i;
+            const uint16_t expected = at * 0x9e37u ^ (at >> 3) ^ 0x4567u;
+            r->mismatches += word != expected;
+            r->hash = (r->hash ^ word) * 16777619u;
+        } else {
+            r->guards += word != SENTINEL;
+        }
+    }
+    if (r->mismatches || r->guards)
+        r->flags |= BAD_DATA;
+}
+
+static PDT_CODE void pdr_visit(struct pdr_row *r, const struct pdt_fixture *f, struct accu_result *result)
+{
+    /* Match the held train's destination and guard setup. PI address
+       writes, cache warming and the VI witness precede the final gate. */
+    volatile uint16_t *const dest = (void *)(0xa0000000u | PDT_DEST);
+    data_cache_hit_writeback_invalidate((void *)(0x80000000u + PDT_DEST - PDT_GUARD), PDT_BYTES + 2 * PDT_GUARD);
+    for (int i = -PDT_GUARD / 2; i < (PDT_BYTES + PDT_GUARD) / 2; ++i)
+        dest[i] = SENTINEL;
+    pdt_seed_frame(PDT_FRAME);
+    pdt_seed_frame(PDT_D_SHAM);
+    pdt_seed_frame(PDT_D_ALIAS);
+    PDR_WORK = r->clock;
+    if (!wait_pi_idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI) || (*sp_status & 0xd) != 1 ||
+        (*dp_status & 0x742) || (*si_status & 3) || ai[1] || (ai[3] & 0xc0000000u) || vi[9] ||
+        !wait_line(PIG_LINE - 2)) {
+        r->flags |= BAD_SETUP;
+        return;
+    }
+    pi[REG_DRAM] = f->dest;
+    pi[REG_CART] = f->source;
+    sync_bus();
+    set_cpu_status((pdt_saved.sr & ~0xff01u) | CAUSE_IP2);
+    ((void (*)(struct pdr_clock *, uint32_t))PDT_RUNNER)(&PDR_WORK, PDT_RUNNER);
+    r->clock = PDR_WORK;
+    const struct pdr_clock *const c = &r->clock;
+    r->beam_after = vi[4];
+    r->ri_after = *(volatile const uint32_t *)0xa4700010u;
+    r->dram = pi[REG_DRAM];
+    r->cart = pi[REG_CART];
+    r->status = pi[REG_STATUS];
+    r->mi = *mi;
+    if ((c->ri_old & PDR_BANK) || !(c->ri_new & PDR_BANK) ||
+        !(c->ri_old & c->ri_new & r->ri_after & PDR_REFRESH) ||
+        ((c->ri_old ^ c->ri_new) & ~PDR_BANK) || ((c->ri_new ^ r->ri_after) & ~PDR_BANK) ||
+        c->edge.hi - c->edge.lo > 96 || (c->beam & 0x3fe) < PIG_LINE - 2 ||
+        (c->beam & 0x3fe) > PIG_LINE + 20)
+        r->flags |= BAD_BEAM;
+
+    const uint32_t half = c->phase[1] - c->phase[0] - 1;
+    const uint32_t opening = 2 * (c->phase[2] - c->edge.hi) + half;
+    if (half > 1 || c->phase[2] - c->phase[0] != 4 || opening != c->delay ||
+        c->close - c->phase[2] > 32 || c->clear - c->close > PDT_WAIT ||
+        c->pending - c->clear > 16)
+        r->flags |= BAD_ISSUE;
+    if (!(c->cause & CAUSE_IP2) || !(r->mi & MI_PI) || (r->status & 15) != PI_IRQ ||
+        r->dram != f->dest + r->bytes || r->cart != f->source + r->bytes)
+        r->flags |= BAD_IRQ;
+    pi[REG_STATUS] = PI_ACK;
+    sync_bus();
+    r->ack = *mi;
+    if ((r->ack & MI_PI) || (pi[REG_STATUS] & 15))
+        r->flags |= BAD_LATE_IRQ;
+    if (r->flags)
+        return;
+
+    pdr_witness(r, f);
+    /* Leave both outcomes valid around the variable refresh edge.
+       The endpoints away from the crossover distinguish the delayed
+       full transfer from the prefix on the same schedule. */
+    struct pdt_band limits = {36500, 36650};
+    if (r->bytes == PDR_PREFIX)
+        limits = (struct pdt_band){35410, 35455};
+    else if (c->delay >= 2 * (PDR_CENTER - PDR_HALF_WIDTH) && c->delay <= 2 * PDR_QUIET_END)
+        limits = (struct pdt_band){36540, 36580};
+    else if (c->delay >= 2 * PDR_COLLISION_START && c->delay <= 2 * (PDR_CENTER + PDR_HALF_WIDTH))
+        limits = (struct pdt_band){36595, 36650};
+    ACCU_TIMING_WINDOW(pdt_subtract((struct bracket){c->clear, c->pending},
+                                   (struct bracket){c->phase[2], c->close}), limits);
+}
+
+static PDT_CODE void pdr_run(struct accu_result *result, bool reverse)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const uint32_t begin = TICKS_READ();
+    struct pdr_packet *const p = &PDR_PACKET;
+    memset(p, 0, offsetof(struct pdr_packet, rows));
+    p->magic = PDR_MAGIC;
+    p->version = 1;
+    p->stride = sizeof(struct pdr_row);
+    p->expected = PDR_VISITS * PDR_CELLS;
+    p->order = reverse;
+
+    const size_t bytes = (uintptr_t)pdr_image_end - (uintptr_t)pdr_image;
+    if (bytes > PDT_RUN_BYTES || !pdt_setup(&p->fixture)) {
+        p->flags = BAD_SETUP;
+    } else {
+        accu_install_code((void *)PDT_RUNNER, pdr_image, bytes);
+        p->fixture.offer = PDR_PC(pdr_offer);
+        p->fixture.spin = PDR_PC(pdr_cause);
+        p->fixture.spin_end = p->fixture.resume = 0;
+        for (unsigned i = 0; i < p->expected; ++i) {
+            const unsigned visit = i / PDR_CELLS;
+            const bool descending = (visit != 0) ^ reverse;
+            const unsigned slot = descending ? PDR_CELLS - 1 - i % PDR_CELLS : i % PDR_CELLS;
+            const unsigned fine = slot >= PDR_COARSE ? slot - PDR_COARSE : 0;
+            const unsigned delay = slot < PDR_COARSE ? 2 * (PDR_FIRST + PDR_STEP * slot) :
+                                   2 * (PDR_CENTER - PDR_HALF_WIDTH) + fine / 2;
+            struct pdr_row *const r = &p->rows[p->complete++];
+            *r = (struct pdr_row){.visit = visit, .bytes = fine & 1 ? PDR_PREFIX : PDR_BYTES};
+            r->clock = (struct pdr_clock){.delay = delay, .length = r->bytes - 1};
+            pdr_visit(r, &p->fixture, result);
+            p->flags |= r->flags;
+            if (r->flags & (BAD_SETUP | BAD_IRQ | BAD_LATE_IRQ))
+                break;
+        }
+    }
+    p->flags |= pdt_finish();
+    if (p->complete != p->expected)
+        p->flags |= BAD_SETUP;
+    accu_exact(result, p->flags, 0);
+    p->elapsed = TICKS_READ() - begin;
+    const size_t captured = offsetof(struct pdr_packet, rows) + p->complete * sizeof(struct pdr_row);
+    data_cache_hit_writeback(p, captured);
+    accu_probe_capture(PROBE_ID, p, captured);
+}

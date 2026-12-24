@@ -138,7 +138,11 @@ static PDT_CODE bool pdt_begin(struct pdt_fixture *p)
     accu_probe_save_video();
     pdt_saved.armed = true;
     accu_on_cleanup(pdt_restore);
-    *mi_mask = 0x555;
+    /* RDK's synchronous DragonFS reads retire through the PI queue.
+       Its manual completion poll consults MI_INTR_MASK even while
+       CP0 interrupts are disabled. Enable PI in MI before lookup. */
+    *mi_mask = 0x655;
+    sync_bus();
     p->asset = serial_payload();
     p->source = ((p->asset + 511u) & ~511u) + 384;
     /* Preserve the free-running AI divider when the FIFO is already empty.
@@ -358,8 +362,14 @@ static PDT_CODE void pdt_grade(struct accu_result *result, struct pdt_packet *p)
     /* The first offer shares the physical beam gate. Later offers retain
        their own Count brackets because handler work shifts the next launch.
        Console calibration and bracket margins are in qualification/memory. */
-    static const struct pdt_band arrivals[PDT_CHUNKS] PDT_DATA = {
-        {36550, 36595}, {36530, 36636}, {36539, 36655}, {10502, 10578},
+    static const struct pdt_band first[PDT_MODES] PDT_DATA = {
+        [PDT_HELD] = {36557, 36586},
+        [PDT_WARM] = {36563, 36583},
+        [PDT_I_CONFLICT] = {36564, 36583},
+        [PDT_D_DIRTY] = {36563, 36579},
+    };
+    static const struct pdt_band later[PDT_CHUNKS - 1] PDT_DATA = {
+        {36530, 36636}, {36539, 36655}, {10502, 10578},
     };
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct pdt_arm *const a = &p->arms[i];
@@ -381,7 +391,7 @@ static PDT_CODE void pdt_grade(struct accu_result *result, struct pdt_packet *p)
             const struct pdt_band io = pdt_arrival(sample, held);
             const struct pdt_band service = pdt_subtract(sample->ack, sample->recognition);
             const struct pdt_band depart = pdt_subtract(resume, sample->ack);
-            accu_timing_overlaps(io.lo, io.hi, arrivals[b].lo, arrivals[b].hi);
+            ACCU_TIMING_WINDOW(io, b ? later[b - 1] : first[a->mode]);
             accu_timing_in_range(sample->recognition.hi - sample->recognition.lo, cold_d ? 10 : 5, cold_d ? 14 : 8);
             accu_timing_overlaps(service.lo, service.hi, cold_i ? 36 : 14, cold_i ? 48 : 28);
             accu_timing_overlaps(depart.lo, depart.hi, held ? 12 : cold_i ? 132 : 24, held ? 16 : cold_i ? 139 : 29);
@@ -497,6 +507,7 @@ static PDT_CODE void pdt_default(struct accu_result *result)
 }
 
 #include "pi_delivery_origin.inc"
+#include "pi_delivery_refresh.inc"
 
 #undef PDT_CODE
 #undef PDT_DATA
