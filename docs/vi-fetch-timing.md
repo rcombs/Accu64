@@ -160,6 +160,13 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vi-train.z64 2717 5
 python3 -B tools/check_vi_fetch_train.py mailbox.bin --check --json vft.json
 ```
 
+[Row 2721](vi-output-banks.md#what-still-fetches-while-the-screen-is-black)
+uses this same interval detector on either side of a pixel type
+change. In a field that began fetching RGBA32, type 1 can leave
+the detector quiet while newly written framebuffer data still
+arrives in the upper bank. Keep line-head and later requests
+separate when interpreting a missing train.
+
 ### VI write-enable control
 
 #2841 crosses VI_CTRL bit 11 (`KILL_WE`) with one active RGBA32

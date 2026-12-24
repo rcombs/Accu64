@@ -1,6 +1,6 @@
 # VI coverage and filter output fixture
 
-Default rows2700–2707 verify a controlled source chart and VI state on
+Default rows 2700–2707 verify a controlled source chart and VI state on
 an NTSC console. Their capture parameters hold that chart on the actual
 video output for optional local visual comparisons. The result row grades the source,
 coverage witnesses, register programming, field progress and restoration.
@@ -17,6 +17,10 @@ The [bank and timing experiments](vi-output-banks.md) use additional
 on-demand parameters to compare actual scanout with stopped storage
 when writes are inhibited or memory is busy. Try the [CPU moving
 bar](vi-output-banks.md#try-the-moving-bar) with `RUN 2703 00000b40`.
+
+Default row [2721](vi-output-banks.md#what-still-fetches-while-the-screen-is-black)
+checks how selecting type 1 before or during active video changes
+memory traffic. Use `RUN 2721`, then `RAW 2721`. It has no display hold.
 
 [Tests 2708–2710](vi-replicate.md) inspect the internal VI line buffer
 through its diagnostic port. They grade which words survive scanout,
@@ -185,20 +189,32 @@ decode the fields. All sizes include the header and four bank maps.
 | VOI1 | 252,028 | 2703, 2707 | 300 fields with two interrupt acknowledgements, one pixel commit and one map each |
 | VOR1 | 242,428 | 2703 | 300 fields × 40 actions, each recording start and end Count, address, data and CURRENT |
 | VOP1 | 177,628 | 2704 | 300 visits, each with 18 timing and state words and room for a 128-word map |
-| VOT1 | 93,600 | 2707 | 64 bursts of 320 reads, plus up to 300 pairs of type changes |
+| VOT2 | 23,424 | 2721 | 16 bursts in two fields |
+| VOT2 | 93,600 | 2707 | 64 bursts, plus up to 300 pairs of type changes |
 
-VOT1 keeps the row's 32-bit source word format in `bpp`. Use
-`control & 3` for the actual outer pixel type. Witnesses 0…6
-record initial MI_INTR, hold duration in Count, CURRENT and MI_INTR
-after the hold, completed bursts, inner band control and acknowledged
-MI_INTR. Static settings request zero field records. After four
-padding bytes, each 1,312-byte burst at offset 2,432 contains
-initial CURRENT, opening and closing Count, final CURRENT, MI_INTR,
-VI_CTRL, XOR of loaded words, padding and 320 Count stamps.
-At offset 86,400 each 24-byte band record gives the two groups
-of three words in order. The first has entry Count, inner VI_CTRL
-and MI_INTR before compare. The second has MI_INTR after compare,
-exit Count and outer VI_CTRL.
+VOT2 keeps the 32-bit source word format in `bpp`. Use each
+visit's `control & 3` for the live pixel type. Witnesses 0…7 record
+initial MI_INTR, hold duration in Count, CURRENT after the hold,
+MI_INTR after sampling, completed bursts, inner band control,
+acknowledged MI_INTR and the number of timing misses. In 2721
+witness 5 records CURRENT after changing the source instead.
+
+After four padding bytes, bursts start at offset 2,432. Each
+1,312-byte record contains initial CURRENT, opening and closing
+Count, final CURRENT, MI_INTR, VI_CTRL, XOR of loaded words,
+anchor Count and 320 Count stamps. For a running beam the anchor
+immediately precedes the first matching CURRENT read. The decoder
+lists delayed read endpoints relative to that anchor in `train`.
+Bits 1…8 of `mask` mark occupied slots at dots 160, 224, …, 608.
+Bits 0 and 9 flag earlier and later endpoints within the detection
+window. See the [ROM checks](qualification/vi-output.md#scoring-type-1).
+
+Only 2707 reserves band records, starting at offset 86,400.
+Each 24-byte record contains entry Count, inner VI_CTRL, MI_INTR
+before and after compare, exit Count and outer VI_CTRL. Static
+settings request zero records. The decoder also accepts 93,600-byte
+VOT1 packets. Those used padding in place of the anchor, sampled
+MI_INTR before the bursts and had no timing verdict.
 
 VOC1 witnesses 0…2 give the write mask, requested delay in Count ticks
 and bank offset (0 or 64). The decoder adds the offset to 24 to give

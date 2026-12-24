@@ -626,6 +626,10 @@ range for `a`.
 
 ## Reserved pixel type
 
+The original VOT1 recordings below establish what reached the
+capture device. [VOT2](#scoring-type-1) adds an automatic test
+and measures the portion of each burst away from refresh.
+
 The [type 1 experiment](../vi-output-banks.md#what-does-pixel-type-1-do)
 used the normal ROM on an original NTSC N64 with an Expansion Pak,
 neutral controllers and direct cartridge boot. Building code
@@ -669,7 +673,7 @@ unsigned differences across wrap. The ROM checks the XOR, control,
 interrupt and beam movement in each burst. It parks the comparator
 before the final acknowledgement.
 
-To reproduce the [slow interval counts](../vi-output-banks.md#separate-video-timing-memory-traffic-and-stored-data),
+To reproduce the original whole-burst counts,
 decode the [VOT1 packet](../vi-output.md) with
 `python3 tools/check_vi_output.py raw.bin --check`. Each visit
 has 319 intervals between stamps. The decoder uses the 25-tick
@@ -678,8 +682,8 @@ Filter on `before` between 48 and 496 inclusive for running
 types to avoid vertical boundaries. The 896 bursts under static
 type 1 had two or three slow intervals each, even including blank.
 All advanced by four or six CURRENT units modulo 526. The empty-V
-control showed the same ranges. The exact durations, event counts
-and photos remain observational.
+control showed the same ranges. These free-running VOT1 counts
+and the photos were observational.
 
 On the [uncropped path](../vi-output-blanking.md#where-the-capture-clips)
 we requested stills from 2.25 through 4.45 seconds after READY.
@@ -698,3 +702,98 @@ The [image test](../../tests/test_vi_window.py) averages RGB over
 columns [90,650) per row and compares with 10 on a 0…255 scale.
 All four show the outer edges at rows 1 and 238. Only the three
 type changes add edges at rows 62 and 142.
+
+### Scoring type 1
+
+[2721](../vi-output-banks.md#what-still-fetches-while-the-screen-is-black)
+uses two consecutive fields to check whether a live type change
+has the same effect as selecting the new type before active video.
+The [fixture](../../src/vi/vi_output_type.inc) seeds both banks,
+crosses an empty RGBA32 field and selects type 1
+before opening V [101,511). Compare 240 falls between the two
+replicate samples in field one. MI.VI must go from clear to pending
+and stay pending until acknowledged. Only the first field varies AA.
+The two RGBA32 visits late in that field, the next blank visit and
+the first active visit of field two all use the same uninterrupted
+`0x3383` setting. Only the last has a train.
+
+The first draft opened in RGBA32 TEST_MODE and assumed that
+changing to type 1 and clearing TEST_MODE preserved both seeds.
+Exactly 32 data words changed, starting at diagnostic address 64.
+Holding AA at replicate throughout reproduced the failure with
+source block zero in the upper bank. Reversing the order preserved
+the seeds but lost the eight expected stalls on each of two late
+RGBA32 visits. Neither static control alone explained both results.
+
+The final row changes both source blocks 0 and 1 **after** the
+CURRENT 324 burst in plain type 1. It checks completion of the
+stores before the next burst, leaves the type unchanged, finishes
+the field and reads the stopped map. Only the upper bank's data
+words must match the inverted first block. The other 96 slots must
+match the seed. This distinguishes continued reads from a transfer
+already pending at the type switch. The VOT2 holds on 2707
+separately check the all-seed result when type 1 is selected
+before the window opens.
+
+#### Anchoring and scoring
+
+The [copied worker](../../src/vi/vi_output_type.S) warms its entire
+instruction image and the 82 cache lines of the destination before
+waiting for the preceding line and then the requested line. A shared
+2²⁰ Count timeout covers both polls, longer than one NTSC field.
+The Count read immediately before the matching CURRENT read anchors
+the burst. The loop uses only registers, cached stores to the warmed
+record and the uncached witness. There are no calls, stack accesses,
+RI reads or diagnostic-port accesses between warmup and return.
+Each new burst warms its own record. Control changes and the two-block
+source update happen outside that interval, with 26 lines between
+starts in 2721. The ROM verifies both CURRENT endpoints, ordered
+stamps across Count wrap, full coverage of the detection window,
+control readback, load XOR and MI.VI. Stopped type 0 uses no edge
+wait and must retain its initial CURRENT. Cleanup parks the compare,
+clears MI.VI, stops scanout and restores both banks, the diagnostic
+address, VI registers and RDP ownership.
+
+The [2717 detector](vi-replicate.md#vft1-ordered-vi-fetch-train)
+uses a gap of at least 25 ticks and an endpoint strictly between
++3150 and +5900 Count. This excludes both neighboring line heads
+for the supported NTSC clock range. At H [160,720) and dx 512
+the later RGBA32 requests start at dot 160 and recur every 64 dots
+through 608. RGBA16 uses every other position. The ROM requires
+exactly the predicted number of stalls **in every anchored burst** and
+grades each endpoint in Count against the midpoints to either side
+of its predicted slot. The slot half-width is about 123 Count.
+At ±500 ppm, clock error contributes less than three ticks by
+the last event. The existing replicate observation allowance of
+10…49 ticks, including polling phase, fits well inside those limits.
+Missing or extra stalls are functional failures. A correctly counted
+stall in the wrong slot fails timing. No line-head duration or
+analog color enters the verdict.
+
+#### Original-console runs
+
+Code `8067c05e` rebuilt with the tested display revision `176d3b6`
+reproduced the direct-boot ROM byte for byte, SHA-256
+`958e12b5a0da4374208fc0704634c8bdcac55b74027e99d8cacdb5e4a41edd50`.
+The standard NTSC build used an original console with Expansion
+Pak, direct boot and neutral controllers. Two boots ran 2707 in its
+default configuration and all 16 pixel-type profiles in opposite
+orders, with 2721 first on the first boot, after ordinary 2707 on
+the second and repeated warm on both. All seven 2721 runs passed.
+The USB command through test end took 77.101…89.929 ms including setup,
+grading and cleanup. This is scoped preflight evidence for Default.
+The five-second and 300-field image holds remain on demand.
+
+The 39 VOT2 packets passed 43,117 exact checks including all 2,400
+band records. The stopped controls had 128 unanchored bursts. Of
+the 2,032 anchored bursts, 1,122 had no delayed reads, 256 had four
+and 654 had eight. All 6,256 timing checks passed. In-window gaps
+were 20…21 or 30…42 Count. Repainting finished at CURRENT 328. In every
+2721 run the upper bank held all 32 new words and the lower bank
+retained its seed. The photographs above come from the earlier
+display holds. These runs used the ROM and raw packets alone.
+
+A host replay of the C grader accepted every anchored burst.
+Adding a stall to a quiet sample or removing the last of eight
+caused an exact failure. Moving the last stall into the preceding
+slot while preserving the count caused a timing failure.

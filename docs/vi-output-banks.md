@@ -600,15 +600,59 @@ behavior, schedule and retained data independently.
 
 On this NTSC console, **type 1 displays black while the line
 counter and interrupts keep running**. We saw no sign of indexed
-scanout. Both line-buffer banks retained their original contents
-and the CPU load timings looked like the empty-window control.
+scanout. **When the type changes matters.** Select type 1
+before the vertical window opens and both banks keep their seeds.
+Switch from active RGBA32 to type 1 and the upper bank can still
+receive fresh framebuffer data.
 
 The [SDK register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
-reserve type 1. Nintendo did document an
+reserve type 1. The type field occupies bits 1…0. Bit 2
+(`0x04`) enables gamma dither, so `0x3304` selects type 0 with
+gamma dither. There is no type 4 in that field.
+
+Nintendo did document an
 [8-bit indexed framebuffer](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=300).
 The [ci8fb demo](https://ultra64.ca/files/documentation/online-manuals/functions_reference_manual_2.0i/demoinfo/ci8fb.html)
 renders indices into an 8-bit buffer, then expands them through
 the RDP palette into RGBA16 before the VI displays the picture.
+
+### What still fetches while the screen is black?
+
+Select **2721** on NTSC or send `RUN 2721`. This Default row needs
+no camera. Save `RAW 2721` before the next test and run
+`python3 tools/check_vi_output.py raw.bin --check` to inspect the
+[bursts](vi-output.md#raw-packets). It uses V [101,511), H
+[160,720), pitch 320, X increment 512 and Y increment zero.
+
+| Field | CURRENT at burst start | VI_CTRL | Slow reads after the line head |
+|---|---|---|---:|
+| First | 64 | Type 1 before V opens | 0 |
+| First | 116, 168, 220, 272, 324 | Type 1, AA modes 0, 1, 3, 3, 2 | 0 |
+| First | 376 | Type 1 with TEST_MODE | 0 |
+| First | 428, 480 | RGBA32 with TEST_MODE | 0 |
+| Second | 64 | Same RGBA32 before V opens | 0 |
+| Second | 116, 168, 220, 272 | Alternating RGBA32 and type 1 with TEST_MODE | 8, 0, 8, 0 |
+| Second | 324, 376 | Type 1 with TEST_MODE clear | 0 |
+
+The late switch to RGBA32 in the first field produces no train of
+delayed reads. Leave that exact control word in place across the
+field boundary and the train appears in the next active window.
+Now changing just the type switches those eight stalls off and on.
+
+**Zero stalls in this window does not imply zero reads from RAM.**
+After the burst at 324 the CPU inverts the levels in the first
+two 128-byte source blocks. It leaves type 1 selected through
+the end of the field. All 32 data words of the upper bank match
+the **new** first block. The lower bank keeps its seed. No reads
+of the diagnostic port intervene. This rules out data left over
+from the earlier RGBA32 lines.
+
+A model consistent with these results has a fetch enable that
+depends on how the active field started and a separate live
+type check for the later requests. Block zero fits a line-head
+read. Its exact timing and the instant the enable is sampled
+remain open. The ROM scores the bank data, beam, interrupt and
+contention pattern. Only the capture below establishes black output.
 
 ### See the switch within one field
 
@@ -652,24 +696,28 @@ the requested type before opening V. It uses pitch 320, horizontal
 window [160,720), vertical window [37,511), X increment 512 and
 Y increment zero. The same bytes therefore repeat on each line.
 
-| Parameter | Condition | Counter and IRQ | Stopped banks | Slow intervals per burst |
+| Parameter | Condition | Counter and IRQ | Stopped banks | Slow reads after the line head |
 |---|---|---|---|---:|
-| `c00` | Type 0 | Stopped, clear | Seed | 2…3 |
-| `c01` | Type 1 | Running, pending | Seed | 2…3 |
-| `c02` | RGBA16 | Running, pending | Blocks 3 and 4 | 10…12 |
-| `c03` | RGBA32 | Running, pending | Blocks 7 and 8 | 19…22 |
-| `c04`, `c05` | Type 1, swap seed banks or invert source levels | Running, pending | Seed | 2…3 |
-| `c06` | Type 1 with TEST_MODE | Running, pending | Seed | 2…3 |
-| `c07` | RGBA32 with TEST_MODE | Running, pending | Seed | 19…22 |
-| `c08` | RGBA32, V [37,37) | Running, pending | Seed | 2…3 |
-| `c0d`…`c0f` | Type 1, AA modes 0, 1 and 2 respectively | Running, pending | Seed | 2…3 |
+| `c00` | Type 0 | Stopped, clear | Seed | No line edge |
+| `c01` | Type 1 | Running, pending | Seed | 0 |
+| `c02` | RGBA16 | Running, pending | Blocks 3 and 4 | 4 |
+| `c03` | RGBA32 | Running, pending | Blocks 7 and 8 | 8 |
+| `c04`, `c05` | Type 1, swap seed banks or invert source levels | Running, pending | Seed | 0 |
+| `c06` | Type 1 with TEST_MODE | Running, pending | Seed | 0 |
+| `c07` | RGBA32 with TEST_MODE | Running, pending | Seed | 8 |
+| `c08` | RGBA32, V [37,37) | Running, pending | Seed | 0 |
+| `c0d`…`c0f` | Type 1, AA modes 0, 1 and 2 respectively | Running, pending | Seed | 0 |
 
-After the display hold we time 64 bursts of 320 uncached CPU
-reads. The table counts gaps of at least 25 Count ticks between
-successive stamps for bursts starting at CURRENT 48…496. For
-type 0 we use all bursts because the beam stays parked.
-The final map follows these reads. In the band settings the
-bursts sample the **outer** type only.
+After the display hold the ROM times 64 bursts of 320 uncached CPU
+reads. For a running beam these start at CURRENT 64, 70, …, 442.
+The ROM checks each burst independently using the same
+[second-line window](vi-fetch-timing.md#full-fetch-train-profile)
+as 2717 and 2721. It counts intervals of at least 25 Count ticks
+ending strictly between +3150 and +5900 ticks from the starting
+edge. This excludes the line head where refresh can also stall the
+CPU. The final bank map follows these reads. The band settings
+sample only the **outer** type here, eight stalls for `c09`…`c0b`
+and four for `c0c`.
 
 The RGBA32 TEST_MODE control shows why the bank check alone
 is insufficient. The seeds survive even when the memory probe
