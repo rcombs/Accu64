@@ -90,6 +90,68 @@ sweep and four reciprocal #423 replays passed with the
 
 [Fixture and decoder](../memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
 
+## PDR1 PI delivery across a refresh boundary
+
+Two reciprocal direct SummerCart64 cold boots pass 248 of 248 visits
+each on source `e3e869ddb595fdbc04be0d8daed5427dfdb6d2bf`.
+The C5 ROM SHA-256 is
+`2777f6b0cd513aa30298665f1a9a1119e8197514686d75e703b2bd6b17c75d9a`.
+The C6 ROM SHA-256 is
+`4592bec72bfce030569ddebc8b1f9a72ab75fe3695cb69cc748c5516bad136c9`.
+The archive holds both ROMs, all raw packets, the decoder and the addressed
+request under the C5 digest in `Accu64Validation/runs`.
+
+Both cartridges issue from `0x1006c980` to `0x1e8800`, with WR_LEN
+at PC `0x801d630c`, PI domain `40/12/07/03`, H_START zero and
+automatic refresh enabled. All programmed ages, including both CPU
+halves, are realized against the closing RI stamp. The observed BANK
+rise is bracketed within 27–32 Count, and the anchor's VI_CURRENT is
+208, 210 or 212. WR_LEN's stamps are one Count apart. The last clear
+and first positive Cause stamps span five Count.
+
+| Transfer and programmed age from the closing RI stamp | Cold C5 | Cold C6 |
+| --- | ---: | ---: |
+| 4,096 bytes, +2,148…+2,159 | 36,550…36,556 | 36,550…36,556 |
+| 4,096 bytes, +2,159.5…+2,167.5 | 36,550…36,628 | 36,550…36,628 |
+| 4,096 bytes, +2,168…+2,172 | 36,606…36,624 | 36,614…36,624 |
+| 3,968 bytes, all fine ages | 35,426…35,432 | 35,426…35,432 |
+
+All values are offer-to-Cause Count brackets. Pairing ages 2,158/2,171,
+2,158.5/2,171.5 and 2,159/2,172 within each length, visit and beam
+sample gives a late-minus-quiet bracket of +58…+74 Count for the full
+read and −6…+6 for the prefix. Both outcomes occur near the transition.
+The prefix control localizes the difference to work after the shorter
+transfer's endpoint. The RI and Cause apertures leave the exact refresh
+grant and final PI publication sequence unresolved.
+
+On both repaired current-main C4 captures, all eight original trains
+and all 32 transfers pass per boot. The first offers remain at
++558…+590 Count from halfline 208. These captures and the legacy
+boots constrain each handler treatment independently.
+
+| First 4 KiB transfer | Observed on the two repaired C4 boots | Revised grade |
+| --- | ---: | ---: |
+| Held Cause | 36,562…36,580 | 36,557…36,586 |
+| Warm vector | 36,569…36,577 | 36,563…36,583 |
+| I-cache conflict vector | 36,569…36,572 | 36,564…36,583 |
+| Dirty frame victim vector | 36,569…36,573 | 36,563…36,579 |
+
+Later transfers retain their original bounds and individual Count and
+beam brackets. Before the repair, cold C4 and standalone #2436 stalled
+on first use. RDK's blocking DragonFS lookup needs MI.PI enabled for
+the SDK's manual completion poll, including when CPU interrupts are
+masked. The shared setup now enables the PI-only MI mask before that
+lookup. The original entry mask is restored in cleanup. Standalone
+Default preflights #2436 and #2451 both reported TIMING_MATCH.
+
+The pinned installed ares and Mupen builds each complete all 248 C5
+visits with clean functional guards. Within the 18 late full-transfer
+visits with matching beam, CPU half and overlapping RI-relative offer
+brackets, native minus cold C5 is −106…−82 Count on ares and
+−110…−86 on Mupen. In the 62 matched prefix visits the corresponding
+spans are −38…−2 and −42…−14 Count. The original packets and build
+identities are in the archive.
+
 ## PDV1 PI delivery across VI origin and window
 
 Two direct-SummerCart64 cold boots of
