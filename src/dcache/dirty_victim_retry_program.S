@@ -188,3 +188,5 @@ dvr_publish:
     accu_count_phase_jump $s7
     .balign 32
 dvr_end:
+
+#include "dirty_victim_publication_program.inc"

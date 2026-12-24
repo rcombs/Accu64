@@ -25,4 +25,18 @@
 #define DVR_DEMAND_WORD 60
 #define DVR_VALUE      64
 
+#define DVR_PUB_PLAN_TARGET 0
+#define DVR_PUB_PLAN_ORIGIN 4
+#define DVR_PUB_PLAN_PHASE  8
+#define DVR_PUB_PLAN_LEN   12
+#define DVR_PUB_PLAN_PRIME 16
+
+#define DVR_PUB_EDGE     0
+#define DVR_PUB_RI       8
+#define DVR_PUB_GATE    12
+#define DVR_PUB_OFFER   24
+#define DVR_PUB_CLOSE   32
+#define DVR_PUB_VALUE   44
+#define DVR_PUB_PRIME   48
+
 #endif

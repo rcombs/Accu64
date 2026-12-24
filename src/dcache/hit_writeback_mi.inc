@@ -1,6 +1,8 @@
 enum { MWB_ID = 2680, MWB_MAGIC = 0x4d574231 }; /* MWB1 */
 enum { DVR_FORWARD = 3, DVR_REVERSE = 4, DVR_COMPACT_SCOPE = 5, DVR_HIT_FORWARD = 6, DVR_HIT_REVERSE = 7 };
+enum { DVR_PUBLICATION_FORWARD = 8, DVR_PUBLICATION_REVERSE = 9 };
 static void dvr_run(struct accu_result *result, unsigned profile);
+static void dvr_publication_run(struct accu_result *result, unsigned profile);
 static bool dvr_default(struct accu_result *result);
 static void dvr_default_score(struct accu_result *result);
 enum mwb_target { MWB_VERSION, MWB_INTR, MWB_VI, MWB_RAM, MWB_PEER_RAM, MWB_REGISTER };
@@ -316,6 +318,10 @@ static void mwb_run(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const unsigned profile = accu_test_argument();
+    if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE) {
+        dvr_publication_run(result, profile);
+        return;
+    }
     if (profile >= DVR_FORWARD) {
         dvr_run(result, profile);
         return;
@@ -384,6 +390,7 @@ static const struct accu_parameter_range mwb_ranges[] = {
     {DVR_FORWARD, DVR_REVERSE, 1, "Dirty-victim and SP lead sweep"},
     {DVR_COMPACT_SCOPE, DVR_COMPACT_SCOPE, 1, "Compact dirty-victim and SP controls"},
     {DVR_HIT_FORWARD, DVR_HIT_REVERSE, 1, "Isolated Hit Writeback D and SP lead sweep"},
+    {DVR_PUBLICATION_FORWARD, DVR_PUBLICATION_REVERSE, 1, "CPU-started SP cursor and payload apertures"},
 };
 static const struct accu_parameters mwb_parameters = {
     .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,

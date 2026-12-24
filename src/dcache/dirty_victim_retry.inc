@@ -79,7 +79,7 @@ static void dvr_install(uint32_t *image, size_t bytes, unsigned lead, unsigned a
     accu_install_code(ACCU_SCRATCH(dvr_code), image, bytes);
 }
 
-static bool dvr_drain(volatile struct dvr_row *r)
+static bool dvr_drain(volatile uint32_t *end_status, volatile uint32_t drain[2])
 {
     const uint32_t start = TICKS_READ();
     uint32_t lo = start, hi;
@@ -87,9 +87,9 @@ static bool dvr_drain(volatile struct dvr_row *r)
         const uint32_t status = dvr_sp[4];
         hi = TICKS_READ();
         if (!(status & 0xcu)) {
-            r->end_status = status;
-            r->drain[0] = lo;
-            r->drain[1] = hi;
+            *end_status = status;
+            drain[0] = lo;
+            drain[1] = hi;
             return true;
         }
         lo = hi;
@@ -137,7 +137,7 @@ static void dvr_measure(volatile struct dvr_packet *p, unsigned lead, unsigned p
         (t->post_tag & TAG_MASK) != tag(hit || arm == DVR_CURSOR_OPEN ? p->victim : p->demand, D_VALID))
         r->flags |= BAD_TAG;
 
-    if (!dvr_drain(r)) {
+    if (!dvr_drain(&r->end_status, r->drain)) {
         r->flags |= BAD_SETUP;
         p->flags |= r->flags;
         return;
@@ -341,3 +341,5 @@ static void dvr_default_score(struct accu_result *result)
 
 #undef DVR_PACKET
 #undef DVR_COMPACT_PACKET
+
+#include "dirty_victim_publication.inc"
