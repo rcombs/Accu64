@@ -28,6 +28,7 @@ ACCU_SCRATCH_CHECK(overlap_admission, sizeof(struct dma_pair_admission_capture),
 
 enum { PRESSURE_SP, PRESSURE_RESIDENT, PRESSURE_MI, PRESSURE_ARMS, PRESSURE_VISITS = 1 + 2 * PRESSURE_ARMS };
 enum { PRESSURE_FORWARD = 1, PRESSURE_REVERSE, PRESSURE_DEFAULT };
+enum { SPACING_FORWARD = 4, SPACING_REVERSE, SPACING_DEFAULT };
 enum {
     PRESSURE_ENABLE = 1u << 17, PRESSURE_BANK = 1u << 16, PRESSURE_EDGE_TIMEOUT = 9375,
     PRESSURE_DRAIN_APERTURE = 16,
@@ -104,6 +105,43 @@ static __attribute__((noinline)) void pair_gap(struct pressure_gap *gap, uint32_
     *gap = (struct pressure_gap){enter - start, leave - start, slots};
 }
 
+#include "wrapping_poll_spacing_layout.h"
+
+struct spacing_stamps {
+    uint32_t open, open_next, stop;
+};
+
+struct spacing_live {
+    uint32_t origin, phase;
+    struct spacing_stamps stamps[2];
+};
+
+enum { SPACING_LIVE_OFFSET = 0x260 };
+_Static_assert(offsetof(struct spacing_stamps, open) == WPS_OPEN &&
+               offsetof(struct spacing_stamps, open_next) == WPS_OPEN_NEXT &&
+               offsetof(struct spacing_stamps, stop) == WPS_STOP &&
+               PRESSURE_VISIT_OFFSET + sizeof(struct pressure_visit) <= SPACING_LIVE_OFFSET &&
+               SPACING_LIVE_OFFSET + sizeof(struct spacing_live) <= ACCU_cache_probe_code_BYTES,
+               "Wrapping spacing sampler layout");
+
+typedef uint32_t spacing_runner(uint32_t, struct spacing_stamps *, uint32_t, unsigned);
+
+static __attribute__((noinline)) void pair_spacing_gap(struct pressure_gap *gap, uint32_t start,
+                                                       unsigned age, struct spacing_live *live,
+                                                       unsigned leg)
+{
+    spacing_runner *const wait = (void *)ACCU_SCRATCH(cache_spacing_code);
+    const uint32_t enter = TICKS_READ();
+    /* The shared gate labels the third stamp of a Count triplet. The
+     * first stamp here is eight CPU clocks earlier, and the read is six
+     * clocks after that first stamp. Shift the gate label by two. */
+    const uint32_t slots = wait(start + age, &live->stamps[leg], live->origin, live->phase + 2);
+    const uint32_t leave = TICKS_READ();
+    gap->enter = enter - start;
+    gap->leave = leave - start;
+    gap->slots = slots;
+}
+
 /* Anchor after staging the RSP and warming the suppression slot. Refresh
  * stays enabled in every arm. Keep the RI traffic outside the timed pair. */
 static bool pair_phase(struct pressure_phase *phase)
@@ -152,9 +190,19 @@ static __attribute__((noinline, aligned(32))) void pair_dma_sample(
     sample->sp.hi = TICKS_READ() - start;
 }
 
-static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geometry *g,
-                                                      struct dma_pair_admission_trial *t, bool autonomous,
-                                                      struct pressure_visit *pressure)
+static inline __attribute__((always_inline)) void pair_observe_gap(struct pressure_visit *pressure,
+    struct spacing_live *spacing, uint32_t start, unsigned leg)
+{
+    const unsigned age = leg ? 242000 : 120000;
+    if (spacing)
+        pair_spacing_gap(&pressure->gaps[leg], start, age, spacing, leg);
+    else
+        pair_gap(&pressure->gaps[leg], start, age);
+}
+
+static inline __attribute__((always_inline)) bool pair_admission_run_body(
+    const struct dma_pair_geometry *g, struct dma_pair_admission_trial *t, bool autonomous,
+    struct pressure_visit *pressure, struct spacing_live *spacing)
 {
     const uint32_t initial_dp = dpc[DPC_CURRENT];
     accu_dma_pair_admission_stage(g, autonomous);
@@ -167,7 +215,7 @@ static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geom
     t->release_hi = TICKS_READ() - start;
     const bool suppress = pressure && pressure->arm != PRESSURE_SP;
     if (suppress)
-        pair_gap(&pressure->gaps[0], start, 120000);
+        pair_observe_gap(pressure, spacing, start, 0);
 
     uint32_t previous = 0, last_unaccepted = 0, last_busy = 0, last_no_irq = 0;
     uint32_t unaccepted_status = 0, busy_status = 0;
@@ -195,7 +243,7 @@ static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geom
         if (issued && !t->event[ADMIT_ISSUE].hi) {
             t->event[ADMIT_ISSUE] = (struct onset_edge){previous, hi, status};
             if (suppress && t->event[ADMIT_ACTIVE].hi)
-                pair_gap(&pressure->gaps[1], start, 242000);
+                pair_observe_gap(pressure, spacing, start, 1);
         }
         if (first && busy) {
             last_busy = lo;
@@ -206,7 +254,7 @@ static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geom
                     pressure->last_unaccepted_status = unaccepted_status;
                 pair_dma_sample(&t->accepted, start);
                 if (suppress && issued)
-                    pair_gap(&pressure->gaps[1], start, 242000);
+                    pair_observe_gap(pressure, spacing, start, 1);
             }
         } else if (t->event[ADMIT_ACTIVE].hi && !t->event[ADMIT_DRAIN].hi) {
             t->event[ADMIT_DRAIN] = (struct onset_edge){last_busy, hi, status};
@@ -281,6 +329,18 @@ static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geom
         pressure->phase.ri_end = *(volatile uint32_t *)0xa4700010;
     }
     return true;
+}
+
+static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geometry *g,
+    struct dma_pair_admission_trial *t, bool autonomous, struct pressure_visit *pressure)
+{
+    return pair_admission_run_body(g, t, autonomous, pressure, NULL);
+}
+
+static __attribute__((noipa)) bool pair_spacing_run(const struct dma_pair_geometry *g,
+    struct dma_pair_admission_trial *t, struct pressure_visit *pressure, struct spacing_live *spacing)
+{
+    return pair_admission_run_body(g, t, true, pressure, spacing);
 }
 
 /* Compare the wrapping read against the sequential case. The admission question
@@ -395,6 +455,8 @@ capture_pressure:
                        offsetof(struct pressure_packet, rows) + p->count * sizeof(*p->rows));
 }
 
+#include "wrapping_poll_spacing.inc"
+
 __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
                                                        struct dma_pair_admission_capture *report,
                                                        struct dma_pair_admission_capture *capture, unsigned repeats,
@@ -431,6 +493,10 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
     vi[0] = 0;
     dma_barrier();
 
+    if (pressure_order >= SPACING_FORWARD) {
+        dma_pair_spacing(result, capture, pressure_order);
+        return;
+    }
     if (pressure_order) {
         dma_pair_pressure(result, capture, pressure_order);
         return;
@@ -467,9 +533,12 @@ static void dma_pair_admission_short(struct accu_result *result)
         return;
     }
     /* Preserve the qualified D-cache indices while polling both DMA legs. */
+    unsigned order = accu_test_argument();
+    if (order >= 3)
+        order += SPACING_FORWARD - 3;
     dma_pair_admission(result, &pair_admission_short,
                        (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS,
-                       accu_test_argument());
+                       order);
 }
 
 static void dma_pair_pressure_default(struct accu_result *result)
@@ -478,13 +547,16 @@ static void dma_pair_pressure_default(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    dma_pair_admission(result, NULL, (void *)ACCU_SCRATCH(overlap_admission_short), 0, PRESSURE_DEFAULT);
+    dma_pair_admission(result, NULL, (void *)ACCU_SCRATCH(overlap_admission_short), 0, SPACING_DEFAULT);
 }
 
 static const struct accu_parameter_range ranges_1576[] = {
     {PRESSURE_FORWARD, PRESSURE_REVERSE, 1, "Autonomous poll pressure, reciprocal order"},
+    {3, 4, 1, "Fixed SP_STATUS poll spacing, reciprocal order"},
 };
-static const struct accu_parameters parameters_1576 = {.ranges = ranges_1576, .range_count = 1};
+static const struct accu_parameters parameters_1576 = {
+    .ranges = ranges_1576, .range_count = sizeof ranges_1576 / sizeof *ranges_1576,
+};
 const struct accu_test_meta accu_meta_1576 = {.parameters = &parameters_1576};
 
 void accu_pair_admission_report(unsigned id, const struct accu_result *result,

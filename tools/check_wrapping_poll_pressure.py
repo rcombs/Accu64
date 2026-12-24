@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the WPP1 wrapping-DMA scope captured through the cold mailbox."""
+"""Decode WPP1 and WPP2 wrapping-DMA scopes captured through the cold mailbox."""
 
 import argparse
 import json
@@ -10,10 +10,19 @@ import scope_mailbox
 
 
 MAGIC = 0x57505031
+SPACING_MAGIC = 0x57505032
 ARMS = ("sp_status", "resident", "mi_intr")
+SPACING_ARMS = ("sp_42", "sp_43", "sp_44", "sp_105", "mi_43", "resident_43")
+SPACING_NOPS = (42, 43, 44, 105, 43, 43)
+SPACING_GROUP = [(arm, 0) for arm in range(3)] + [
+    (arm, phase) for arm in range(3, 9) for phase in range(3)
+]
+SPACING_COMPACT = (0, 1, 2, 3, 7, 11, 12)
 EVENTS = ("first_done", "second_issued", "second_active", "second_drained", "break_irq")
 HEADER = struct.Struct(">9I")
 ROW = struct.Struct(">82I")
+SPACING_ROW = struct.Struct(">90I")
+MASK = (1 << 32) - 1
 
 
 def signed_delta(after, before):
@@ -56,21 +65,35 @@ def decode_visit(row):
         signed_delta([drain["lower"], drain["upper"]], [active["lower"], active["upper"]])
         if drain["upper"] and active["upper"] else None
     )
-    mask = (1 << 32) - 1
     visit["ri_release_age"] = [
-        (phase["release"] - phase["ri_upper"]) & mask,
-        (phase["release"] + visit["release_hi"] - phase["ri_lower"]) & mask,
+        (phase["release"] - phase["ri_upper"]) & MASK,
+        (phase["release"] + visit["release_hi"] - phase["ri_lower"]) & MASK,
     ] if phase["ri_new"] else None
     return visit
 
 
-def decode(packet):
-    if len(packet) < HEADER.size:
-        raise ValueError("truncated WPP1 header")
-    magic, version, order, count, errors, source, dmem_end, imem_end, pc = HEADER.unpack_from(packet)
-    if magic != MAGIC or version != 1 or order not in (1, 2, 3):
-        raise ValueError("invalid WPP1 header")
-    groups = 1 if order == 3 else 2
+def compare_round(visits, groups):
+    contrasts = []
+    for round_id in range(1, groups + 1):
+        group = [v for v in visits if v["round"] == round_id]
+        ordinary = next((v for v in group if v["arm"] == "sp_status"), None)
+        if ordinary is None or any(v["failed"] for v in group):
+            continue
+        phase = [max(v["ri_release_age"][0] for v in group), min(v["ri_release_age"][1] for v in group)]
+        for other in group:
+            if other is ordinary:
+                continue
+            rows = {name: signed_delta(other["release_ages"][name], ordinary["release_ages"][name])
+                    for name in EVENTS}
+            rows["second_duration"] = signed_delta(other["second_duration"], ordinary["second_duration"])
+            contrast = dict(round=round_id, arm=other["arm"], common_ri_release_age=phase, deltas=rows)
+            if "entry_phase" in other:
+                contrast["entry_phase"] = other["entry_phase"]
+            contrasts.append(contrast)
+    return contrasts
+
+
+def legacy_visits(packet, order, count, groups):
     if count > 1 + groups * len(ARMS) or len(packet) != HEADER.size + count * ROW.size:
         raise ValueError("incorrect WPP1 packet length")
     visits = [decode_visit(row) for row in ROW.iter_unpack(packet[HEADER.size:])]
@@ -82,30 +105,68 @@ def decode(packet):
         if (visit["round"], visit["arm"]) != (round_id + 1, expected):
             raise ValueError("incorrect WPP1 visit order")
         visit["arm"] = ARMS[expected]
-    warmup = visits[0] if visits else None
-    visits = visits[1:]
+    return visits, groups * len(ARMS)
 
-    contrasts = []
-    for round_id in range(1, groups + 1):
-        by_arm = {visit["arm"]: visit for visit in visits if visit["round"] == round_id}
-        if len(by_arm) != len(ARMS) or any(visit["failed"] for visit in by_arm.values()):
-            continue
-        ordinary = by_arm["sp_status"]
-        phase = [max(v["ri_release_age"][0] for v in by_arm.values()),
-                 min(v["ri_release_age"][1] for v in by_arm.values())]
-        for arm in ARMS[1:]:
-            other = by_arm[arm]
-            rows = {name: signed_delta(other["release_ages"][name], ordinary["release_ages"][name])
-                    for name in EVENTS}
-            rows["second_duration"] = signed_delta(other["second_duration"], ordinary["second_duration"])
-            contrasts.append(dict(round=round_id, arm=arm, common_ri_release_age=phase, deltas=rows))
-    return dict(order=order, errors=errors, geometry=dict(source=source, dmem_end=dmem_end,
-                imem_end=imem_end, pc=pc), warmup=warmup, visits=visits, contrasts=contrasts)
+
+def spacing_visits(packet, order, count, groups):
+    cohort = [SPACING_GROUP[i] for i in SPACING_COMPACT] if order == 3 else SPACING_GROUP
+    size = HEADER.size + 4
+    if count > 2 + groups * len(cohort) or len(packet) != size + count * SPACING_ROW.size:
+        raise ValueError("incorrect WPP2 packet length")
+    origin, = struct.unpack_from(">I", packet, HEADER.size)
+    visits = []
+    for index, row in enumerate(SPACING_ROW.iter_unpack(packet[size:])):
+        visit = decode_visit(row[:82])
+        if index < 2:
+            round_id, arm, phase = (0, 1 if index == 0 else 4, 0)
+        else:
+            group, slot = divmod(index - 2, len(cohort))
+            round_id = group + 1
+            reverse = (order == 2) ^ bool(group)
+            arm, phase = cohort[-1 - slot if reverse else slot]
+        chosen_phase, nops = row[82:84]
+        expected_nops = SPACING_NOPS[arm - 3] if arm >= 3 else 0
+        if (visit["round"], visit["arm"], chosen_phase, nops) != (round_id, arm, phase, expected_nops):
+            raise ValueError("incorrect WPP2 visit order")
+        visit["arm"] = (ARMS + SPACING_ARMS)[arm]
+        if arm >= 3:
+            visit.update(entry_phase=phase, nops=nops)
+            for leg, gap in enumerate(visit["gaps"]):
+                opened, next_stamp, stopped = row[84 + 3 * leg:87 + 3 * leg]
+                half = (next_stamp - opened) & MASK
+                duration = (stopped - opened) & MASK
+                gap.update(open=opened, open_next=next_stamp, stop=stopped,
+                           open_phase=(2 * (((opened - origin) & MASK) % 3) + half - 1)
+                           if half in (1, 2) else None,
+                           duration_count=duration,
+                           count_per_slot=duration / gap["slots"] if gap["slots"] else None)
+        visits.append(visit)
+    return visits, groups * len(cohort)
+
+
+def decode(packet):
+    if len(packet) < HEADER.size:
+        raise ValueError("truncated WPP header")
+    magic, version, order, count, errors, source, dmem_end, imem_end, pc = HEADER.unpack_from(packet)
+    if magic not in (MAGIC, SPACING_MAGIC) or version != 1 or order not in (1, 2, 3):
+        raise ValueError("invalid WPP header")
+    groups = 1 if order == 3 else 2
+    reader = spacing_visits if magic == SPACING_MAGIC else legacy_visits
+    rows, expected = reader(packet, order, count, groups)
+    warmup = rows[0] if rows else None
+    visits = rows[2:] if magic == SPACING_MAGIC else rows[1:]
+    result = dict(order=order, errors=errors, geometry=dict(source=source, dmem_end=dmem_end,
+                  imem_end=imem_end, pc=pc), warmup=warmup, visits=visits,
+                  contrasts=compare_round(visits, groups), expected_count=expected)
+    if magic == SPACING_MAGIC:
+        result["clock_origin"], = struct.unpack_from(">I", packet, HEADER.size)
+        result["spacing_warmup"] = rows[1] if len(rows) >= 2 else None
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("packet", type=Path, help="raw WPP1 payload or full cold mailbox")
+    parser.add_argument("packet", type=Path, help="raw WPP payload or full cold mailbox")
     parser.add_argument("--report-only", action="store_true", help="show a partial or failed capture")
     args = parser.parse_args()
     try:
@@ -114,20 +175,22 @@ def main():
         if packet.startswith(scope_mailbox.MAILBOX_MAGIC):
             mailbox, packet = scope_mailbox.decode(packet)
             if mailbox["status"] or mailbox["id"] not in (1576, 2857):
-                raise ValueError("mailbox does not contain a WPP1 capture")
+                raise ValueError("mailbox does not contain a WPP capture")
         result = decode(packet)
         if mailbox:
-            orders = {(1576, 1): 1, (1576, 2): 2, (2857, 0): 3}
+            orders = ({(1576, 3): 1, (1576, 4): 2, (2857, 0): 3}
+                      if "clock_origin" in result else {(1576, 1): 1, (1576, 2): 2, (2857, 0): 3})
             expected_order = orders.get((mailbox["id"], mailbox["parameter"]))
             if result["order"] != expected_order:
-                raise ValueError("WPP1 order differs from the mailbox selection")
+                raise ValueError("WPP order differs from the mailbox selection")
             result["mailbox"] = mailbox
         print(json.dumps(result, indent=2))
         if not args.report_only:
             visits = result["visits"]
-            expected_count = 3 if result["order"] == 3 else 6
-            if (result["errors"] or len(visits) != expected_count or result["warmup"]["failed"]
+            if (result["errors"] or len(visits) != result["expected_count"] or result["warmup"]["failed"]
                     or any(v["failed"] for v in visits)):
+                return 1
+            if "spacing_warmup" in result and result["spacing_warmup"]["failed"]:
                 return 1
             if mailbox:
                 kind, value, lower, upper = mailbox["result"]

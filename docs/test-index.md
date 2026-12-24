@@ -837,7 +837,7 @@ ID | Test | Run | Registration
 1047 | rsp.dmem-bandwidth.rdp-original-cpu-page [ppm] | [`bw_rdp_original_cpu`](../src/contention/wrapping_dma_bandwidth.c#L376) → [`bandwidth_case`](../src/contention/wrapping_dma_bandwidth.c#L289) | [`wrapping_dma_bandwidth.c`](../src/contention/wrapping_dma_bandwidth.c#L1470)
 1048 | rsp.imem-retire.vi-blank | [`accu_rsp_imem_retire_blank`](../src/rsp/rsp.c#L5218) → [`imem_retire`](../src/rsp/rsp.c#L5109) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2097)
 1049 | rsp.imem-retire.vi-scanout | [`accu_rsp_imem_retire_scanout`](../src/rsp/rsp.c#L5223) → [`imem_retire`](../src/rsp/rsp.c#L5109) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2099)
-1050 | rsp.sequential-wrapping-read-admission | [`dma_pair_admission_case`](../src/contention/dma_pair_admission.inc#L457) → [`dma_pair_admission`](../src/contention/dma_pair_admission.inc#L398) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2060)
+1050 | rsp.sequential-wrapping-read-admission | [`dma_pair_admission_case`](../src/contention/dma_pair_admission.inc#L523) → [`dma_pair_admission`](../src/contention/dma_pair_admission.inc#L460) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2060)
 
 ## 1100–1199
 
@@ -1224,7 +1224,7 @@ ID | Test | Run | Registration
 1573 | rdp.mixed-dirty-refill (Count) | [`raster_mixed_refills_short`](../src/rdp/rdp_mixed_refills.inc#L404) → [`raster_mixed_refills_run`](../src/rdp/rdp_mixed_refills.inc#L329) | [`rdp_mixed_refills.inc`](../src/rdp/rdp_mixed_refills.inc#L409)
 1574 | ai.dac.1520-period (Q16 Count/frame) | [`dac_absolute_short`](../src/ai/ai.c#L470) | [`ai.c`](../src/ai/ai.c#L936)
 1575 | rdp.cache-pressure-vertical-irq (Count) | [`rdp_pressure_vertical_short`](../src/rdp/rdp_pressure_vertical.c#L489) → [`rdp_pressure_vertical_run`](../src/rdp/rdp_pressure_vertical.c#L396) | [`rdp_pressure_vertical.c`](../src/rdp/rdp_pressure_vertical.c#L494)
-1576 | rsp.wrapping-read-admission (Count) | [`dma_pair_admission_short`](../src/contention/dma_pair_admission.inc#L463) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2062)
+1576 | rsp.wrapping-read-admission (Count) | [`dma_pair_admission_short`](../src/contention/dma_pair_admission.inc#L529) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2062)
 1577 | cpu.sh-pointer-write-allocation (CPU clocks) | [`test`](../src/cpu/sh_pointer.c#L405) | [`sh_pointer.c`](../src/cpu/sh_pointer.c#L493)
 1578 | cpu.cop1-mixed-result-interlocks (CPU clocks) | [`test`](../src/cop1/cop1_mixed_result.c#L280) | [`cop1_mixed_result.c`](../src/cop1/cop1_mixed_result.c#L329)
 1579 | cpu.single-refill-use-overlap (CPU clocks) | [`test`](../src/memory/single_refill.c#L221) | [`single_refill.c`](../src/memory/single_refill.c#L281)
@@ -1857,7 +1857,7 @@ ID | Test | Run | Registration
 2854 | pi.refresh-prefix-ladder (Count) | [`pdr_ladder_default`](../src/pi/pi_delivery_refresh.inc#L360) → [`pdr_ladder_run`](../src/pi/pi_delivery_refresh.inc#L307) | [`pi_serial.c`](../src/pi/pi_serial.c#L718)
 2855 | vi.ri-bank-sample-vs-cause (CPU clocks) | [`run`](../src/vi/vi_ri_cutoff.c#L429) | [`vi_ri_cutoff.c`](../src/vi/vi_ri_cutoff.c#L529)
 2856 | rsp.dma-length-offer-phase (quarter Count) | [`sp_word_offer_phase`](../src/sp/sp_word_offer_phase.inc#L181) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L390)
-2857 | rsp.wrapping-read-poll-pressure (Count) | [`dma_pair_pressure_default`](../src/contention/dma_pair_admission.inc#L475) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2065)
+2857 | rsp.wrapping-read-poll-pressure (Count) | [`dma_pair_pressure_default`](../src/contention/dma_pair_admission.inc#L544) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2065)
 2858 | pi.ack-and-local-return (CPU clocks) | [`pi_ack_return`](../src/pi/pi_ack_return.inc#L328) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L429)
 
 ## 3900–3999
