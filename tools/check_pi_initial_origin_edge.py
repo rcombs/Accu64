@@ -12,6 +12,7 @@ from scope_mailbox import decode as decode_mailbox
 
 TEST_ID = 2451
 PARAMETER = 3
+EDGE_PARAMETER = 4
 MAGIC = 0x50444931
 HEADER = Struct(">45I")
 ROW = Struct(">202I")
@@ -20,6 +21,8 @@ SKEWS = (-24, -12, 0, 12, 24)
 LADDER = (*range(1, 13), 16, 21)
 LATE_SKEWS = (36, 48, 60, 72, 84)
 RI_FIELDS = ("lo", "hi", "before", "after", "beam")
+EDGE_SKEWS = tuple(range(32, 53, 2))
+TAP_AGES = (2288, 2328, 2352, 2376, 2520)
 
 
 def schedule(version):
@@ -35,18 +38,44 @@ def schedule(version):
     return [(visit, *cell) for visit in range(2) for cell in (reversed(cells) if visit else cells)]
 
 
+def edge_schedule(version):
+    lengths = [(n, skew) for n in range(1, 4) for skew in EDGE_SKEWS] + [(32, 36), (32, 48)]
+    cells = [(placement, window, n, skew, 0) for n, skew in lengths
+             for window in range(2) for placement in range(2)]
+    ages = (*TAP_AGES[:-1], 2424) if version == 3 else TAP_AGES
+    cells.extend((0, window, 3, skew, age) for skew in (36, 48) for age in ages for window in range(2))
+    return [(visit, *cell) for visit in range(2) for cell in (reversed(cells) if visit else cells)]
+
+
+def tap_state(p, word):
+    index = (p["source"] - p["asset"] + 252) // 2
+    first, second = ((i * 0x9e37 ^ (i >> 3) ^ 0x4567) & 0xffff for i in (index, index + 1))
+    upper, lower = word >> 16, word & 0xffff
+    if upper == first and lower == second:
+        return "new"
+    sentinel = 0x2d7e
+    if upper == lower == sentinel:
+        return "old"
+    if upper in (first, sentinel) and lower in (second, sentinel):
+        return "partial"
+    return "invalid"
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (TEST_ID, PARAMETER, 0):
-            raise ValueError("expected a #2451 parameter-3 mailbox")
+        if mailbox["id"] != TEST_ID or mailbox["parameter"] not in (PARAMETER, EDGE_PARAMETER) or mailbox["status"]:
+            raise ValueError("expected a #2451 PDI1 or early-edge mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("truncated PDI1 header")
     h = HEADER.unpack_from(raw)
     p = dict(zip(HEADER_FIELDS, h[:19], strict=True))
-    visits = schedule(p["version"])
-    if ((p["magic"], p["full"], p["stride"]) != (MAGIC, PARAMETER, ROW.size) or p["version"] not in (1, 2)
+    edge = p["full"] == EDGE_PARAMETER
+    visits = edge_schedule(p["version"]) if edge else [(*visit, 0) for visit in schedule(p["version"])]
+    if (p["magic"] != MAGIC or p["stride"] != ROW.size or
+            (p["full"], p["version"]) not in ((PARAMETER, 1), (PARAMETER, 2), (EDGE_PARAMETER, 3), (EDGE_PARAMETER, 4))
+            or (mailbox and mailbox["parameter"] != p["full"])
             or p["expected"] != len(visits) or p["complete"] > p["expected"]
             or len(raw) != HEADER.size + p["complete"] * ROW.size):
         raise ValueError("invalid PDI1 packet size or version")
@@ -56,7 +85,8 @@ def decode(raw):
     for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         r = dict(zip(FIELDS, w[:16], strict=True))
         a = decode_arm(w[16:186])
-        if (a["visit"], r["placement"], r["window"], w[200], signed(w[201])) != visits[i] or a["mode"]:
+        *cell, tap_age = visits[i]
+        if [a["visit"], r["placement"], r["window"], w[200], signed(w[201])] != cell or a["mode"]:
             raise ValueError(f"unexpected PDI1 visit at row {i}")
         r.update(sequence=i, train=a, fall=dict(zip(RI_FIELDS, w[186:191], strict=True)),
                  rise=dict(zip(RI_FIELDS, w[191:196], strict=True)),
@@ -72,6 +102,13 @@ def decode(raw):
                      duration=interval(b["raw_lo"], b["raw_hi"], *issue),
                      setup_dwell=interval(*issue, r["setup_lo"], r["setup_hi"]),
                      neutral_dwell=interval(r["setup_lo"], r["setup_hi"], r["neutral_lo"], r["neutral_hi"]))
+            if edge:
+                r["cause_from_vi"] = interval(b["raw_lo"], b["raw_hi"], *vi)
+                r["tap_age"] = tap_age
+                if tap_age:
+                    lo, hi, word = w[55:58]
+                    r["tap"] = dict(lo=lo, hi=hi, word=word, state=tap_state(p, word),
+                                    from_issue=interval(lo, hi, *issue), from_vi=interval(lo, hi, *vi))
         p["rows"].append(r)
     return p
 
@@ -94,7 +131,7 @@ def compare(test, control):
 
 def comparisons(packet):
     index = {(r["train"]["visit"], r["placement"], r["window"], r["buffers"], r["skew"]): r
-             for r in packet["rows"]}
+             for r in packet["rows"] if not r.get("tap_age")}
     results = {"near_minus_far": [], "passing_minus_empty": [], "adjacent_prefix": []}
     for (visit, placement, window, buffers, skew), row in index.items():
         partners = (("near_minus_far", (visit, 1, window, buffers, skew) if not placement else None),
@@ -110,6 +147,22 @@ def comparisons(packet):
     return results
 
 
+def skew_steps(p):
+    """Successive programmed cuts. Compare realized openings independently."""
+    rows = {(r["train"]["visit"], r["placement"], r["window"], r["buffers"], r["skew"]): r
+            for r in p["rows"] if "duration" in r and not r.get("tap_age")}
+    for (visit, placement, window, n, skew), late in rows.items():
+        early = rows.get((visit, placement, window, n, skew - 2))
+        if early is None:
+            continue
+        yield dict(visit=visit, placement=placement, window=window, buffers=n,
+                   skews=[skew - 2, skew], rows=[early["sequence"], late["sequence"]],
+                   open_vi=[early["open_vi"], late["open_vi"]],
+                   open_shift=subtract(late["open_vi"], early["open_vi"]),
+                   ri_to_vi_match=common((early["ri_to_vi"], late["ri_to_vi"])),
+                   duration_shift=subtract(late["duration"], early["duration"]))
+
+
 def check(p):
     if p["flags"] or p["complete"] != p["expected"] or any(r["train"]["flags"] for r in p["rows"]):
         raise ValueError(f"PDI1 flags {p['flags']:#x}, completed {p['complete']}/{p['expected']}")
@@ -123,6 +176,8 @@ def check(p):
                 or r["vertical_before"] != WINDOWS[r["window"]] or r["origin_before"] != r["origin_after"]
                 or r["vertical_before"] != r["vertical_after"]):
             raise ValueError(f"incorrect PDI1 visit {r['sequence']}")
+        if r.get("tap_age") and r["tap"]["state"] == "invalid":
+            raise ValueError(f"bad destination word in visit {r['sequence']}")
     g = p["grade"]
     if g["kind"] != 8 or not g["lower"] <= g["value"] <= g["upper"]:
         raise ValueError(f"PDI1 timing grade {g}")
@@ -135,7 +190,10 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
-        print(json.dumps(dict(**p, comparisons=comparisons(p))))
+        report = dict(**p, comparisons=comparisons(p))
+        if p["full"] == EDGE_PARAMETER:
+            report["skew_steps"] = list(skew_steps(p))
+        print(json.dumps(report))
         if args.check:
             check(p)
     except (OSError, ValueError) as error:

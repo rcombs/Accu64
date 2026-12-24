@@ -43,6 +43,9 @@
 #define PDT_VICTIM_PRE 64
 #define PDT_VICTIM_POST 72
 #define PDT_RAW 80
+#define PDE_TAP_LO 84
+#define PDE_TAP_HI 88
+#define PDE_TAP_WORD 92
 #define PDT_ROWS 96
 #define PDT_ROW_BYTES 128
 #define PDT_LIVE_BYTES (PDT_ROWS + PDT_CHUNKS * PDT_ROW_BYTES)

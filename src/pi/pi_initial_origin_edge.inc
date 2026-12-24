@@ -34,6 +34,13 @@ _Static_assert(sizeof(struct pdi_row) == 808 && offsetof(struct pdi_packet, rows
 
 extern const uint32_t pdt_chunk_limit[];
 
+static inline const struct pdi_row *pdi_at(const struct pdi_packet *p, unsigned visit, unsigned cell)
+{
+    return &p->rows[visit * PDI_CELLS + (visit ? PDI_CELLS - 1 - cell : cell)];
+}
+
+#include "pi_second_buffer_edge.inc"
+
 static PDT_CODE void pdi_select(struct pdi_row *r, unsigned visit, unsigned cell)
 {
     r->base.placement = cell % PDV_ORIGINS;
@@ -94,11 +101,6 @@ static PDT_CODE void pdi_measure(const struct pdt_fixture *f, struct pdi_row *r)
         b->train.flags |= BAD_SETUP;
 }
 
-static inline const struct pdi_row *pdi_at(const struct pdi_packet *p, unsigned visit, unsigned cell)
-{
-    return &p->rows[visit * PDI_CELLS + (visit ? PDI_CELLS - 1 - cell : cell)];
-}
-
 static PDT_CODE void pdi_grade(struct accu_result *result, const struct pdi_packet *p)
 {
     accu_exact(result, p->flags, 0);
@@ -120,6 +122,11 @@ static PDT_CODE void pdi_grade(struct accu_result *result, const struct pdi_pack
            boundary. Keep the small origin/window differences separate. */
         const int32_t nominal = 1139 * (int32_t)r->buffers;
         ACCU_TIMING_WINDOW(pdt_arrival(b, true), (struct pdt_band){nominal + 35, nominal + 215});
+    }
+    if (p->full == PDE_SCOPE) {
+        pde_grade(p);
+        accu_timing_finish(result);
+        return;
     }
     /* The passing-window 22-buffer prefix is flat across the outer
        skews. At 23 buffers the inner pair resolves the slope on both
@@ -143,15 +150,16 @@ static PDT_CODE void pdi_grade(struct accu_result *result, const struct pdi_pack
     accu_timing_finish(result);
 }
 
-static PDT_CODE void pdi_run(struct accu_result *result)
+static PDT_CODE void pdi_run(struct accu_result *result, bool edge)
 {
     const uint32_t begin = TICKS_READ();
     struct pdi_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct pdi_packet){.magic = PDI_MAGIC, .version = 2, .full = PDI_SCOPE,
+    *p = (struct pdi_packet){.magic = PDI_MAGIC, .version = edge ? 4 : 2, .full = edge ? PDE_SCOPE : PDI_SCOPE,
                              .expected = PDI_VISITS, .stride = sizeof(struct pdi_row)};
     memcpy(p->origins, pdv_origins, sizeof pdv_origins);
     const size_t gate_bytes = (uintptr_t)pdv_gate_end - (uintptr_t)pdv_gate;
-    if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES || !pdv_compare_image()) {
+    if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES || !pdv_compare_image() ||
+        (edge && !pde_install())) {
         p->flags = BAD_SETUP;
     } else {
         accu_install_code((void *)PDV_GATE, pdv_gate, gate_bytes);
@@ -160,12 +168,22 @@ static PDT_CODE void pdi_run(struct accu_result *result)
 
         for (unsigned origin = 0; origin < PDV_ORIGINS; ++origin)
             pdv_seed(origin);
+        bool was_tap = false;
         for (unsigned visit = 0; !p->flags && visit < PDV_VISITS; ++visit)
             for (unsigned step = 0; !p->flags && step < PDI_CELLS; ++step) {
                 const unsigned cell = visit ? PDI_CELLS - 1 - step : step;
                 struct pdi_row *const r = &p->rows[p->complete++];
-                pdi_select(r, visit, cell);
+                unsigned age = 0;
+                if (edge) {
+                    age = pde_select(r, visit, cell);
+                    pde_observer(age, was_tap);
+                    was_tap = age != 0;
+                } else {
+                    pdi_select(r, visit, cell);
+                }
                 pdi_measure(&p->fixture, r);
+                if (edge && !r->base.train.flags)
+                    pde_guard(&p->fixture, &r->base.train, age);
                 p->flags |= r->base.train.flags;
             }
 

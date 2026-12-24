@@ -26,7 +26,9 @@ struct pdt_live {
     uint32_t source, line, pre_beam, beam;
     struct bracket edge;
     uint32_t stop, complete, i_pre[2], d_pre[2], i_post[2], d_post[2], victim_pre[2], victim_post[2];
-    uint32_t raw, unused[3];
+    uint32_t raw;
+    struct bracket tap;
+    uint32_t tap_word;
     struct pdt_block blocks[PDT_CHUNKS];
 };
 struct pdt_arm {
@@ -60,6 +62,7 @@ _Static_assert(sizeof(struct pdt_block) == PDT_ROW_BYTES && offsetof(struct pdt_
                offsetof(struct pdt_block, bytes) == PDT_BYTES_FIELD &&
                sizeof PDT_WORK == PDT_LIVE_BYTES && offsetof(struct pdt_live, blocks) == PDT_ROWS &&
                offsetof(struct pdt_live, raw) == PDT_RAW && offsetof(struct pdt_live, d_post) == PDT_D_POST &&
+               offsetof(struct pdt_live, tap) == PDE_TAP_LO && offsetof(struct pdt_live, tap_word) == PDE_TAP_WORD &&
                sizeof(struct pdt_arm) == 680 && offsetof(struct pdt_packet, arms) == 164 &&
                sizeof(struct pdt_packet) <= ACCU_probe_packet_BYTES && sizeof(struct pdt_save) <= 128,
                "PDT1 assembly and wire layout");

@@ -247,8 +247,9 @@ static PDT_CODE void pdv_run(struct accu_result *result)
         pdp_run(result);
         return;
     }
-    if (accu_test_argument() == PDI_SCOPE) {
-        pdi_run(result);
+    const unsigned scope = accu_test_argument();
+    if (scope == PDI_SCOPE || scope == PDE_SCOPE) {
+        pdi_run(result, scope == PDE_SCOPE);
         return;
     }
     const uint32_t begin = TICKS_READ();
@@ -300,6 +301,7 @@ static const struct accu_parameter_range pdv_ranges[] PDT_DATA = {
     {PDV_FULL, PDV_FULL, 1, "Reciprocal PI delivery with both VI origins and windows"},
     {PDP_SCOPE, PDP_SCOPE, 1, "Held third-transfer buffer prefixes with matched VI origins"},
     {PDI_SCOPE, PDI_SCOPE, 1, "First-transfer buffers and signed VI offer skew"},
+    {PDE_SCOPE, PDE_SCOPE, 1, "Early line-edge PI prefixes and independent second-buffer taps"},
 };
 static const struct accu_parameters pdv_parameters = {
     .ranges = pdv_ranges, .range_count = sizeof pdv_ranges / sizeof *pdv_ranges,

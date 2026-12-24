@@ -10,6 +10,8 @@
     .globl pdt_length_slot, pdt_length_record, pdt_chunk_limit
     .globl pdt_runner_prefill, pdt_beam_poll, pdt_open_wait
     .globl pdt_compare_end, pdt_compare_prefill, pdt_compare_branch, pdt_compare_open
+    .globl pde_tap_start, pde_tap_age, pde_tap_end, pde_tap_prefill, pde_tap_branch
+    .globl pdt_spin_setup
 
 #include "vi/vi_irq_context.inc"
 
@@ -235,7 +237,9 @@ pdt_offer:
     sw      $t3,PDT_ISSUE_HI($s0)
     ori     $s7,$zero,PDT_WAIT
     addu    $s7,$s7,$t3
+pdt_spin_setup:
     move    $fp,$t3
+.Lpdt_context:
     context seed
 pdt_spin:
     mfc0    $k1,$9
@@ -379,6 +383,37 @@ pdt_compare_open:
     addiu   $t4,$t4,PDT_OPEN + 12
 pdt_cause_poll:
     mfc0    $k0,$13
+
+    .balign 32,0
+pde_tap_start:
+    /* Optional separate visit. The branch replacing pdt_spin_setup
+       reaches this code after the original WR_LEN and beam stamps.
+       Sample one uncached word before entering the original Cause poll.
+       The first context seed in the branch's delay slot is repeated
+       harmlessly when the full register seed executes on return. */
+    move    $fp,$t3
+    li      $t1,0xa0000000 | (PDT_DEST + 252)
+pde_tap_age:
+    addiu   $t2,$t3,0
+1:  mfc0    $t0,$9
+    subu    $t4,$t0,$t2
+    bltz    $t4,1b
+     nop
+    mfc0    $t0,$9
+    lw      $t2,0($t1)
+    mfc0    $t3,$9
+    sw      $t0,PDE_TAP_LO($s4)
+    sw      $t3,PDE_TAP_HI($s4)
+    sw      $t2,PDE_TAP_WORD($s4)
+    b       .Lpdt_context
+     nop
+    .balign 32,0
+pde_tap_end:
+
+pde_tap_prefill:
+    addiu   $t1,$t0,pde_tap_end-pdt_runner
+pde_tap_branch:
+    .word   0x10000000 | (((pde_tap_start-pdt_spin_setup-4) >> 2) & 0xffff)
 
     .balign 32,0
     .globl pdv_gate, pdv_gate_end

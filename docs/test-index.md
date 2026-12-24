@@ -1599,7 +1599,7 @@ ID | Test | Run | Registration
 2433 | bus.non-rdram-pairs | [`mmio_bus`](../src/contention/mmio_bus.c#L786) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L924)
 2434 | cpu.dcache-paired-word-stores (Count) | [`paired_store_default`](../src/dcache/dcache_paired_store.inc#L349) → [`wps_run`](../src/dcache/dcache_paired_store.inc#L268) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L41)
 2435 | cpu.dcache-primed-store (Count) | [`primed_store_default`](../src/dcache/dcache_primed_store.inc#L382) → [`isp_run`](../src/dcache/dcache_primed_store.inc#L318) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L43)
-2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L566) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L526) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
+2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L569) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L529) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
 2437 | cpu.cached-ld-context-return (CPU clocks) | [`cached_ld_return`](../src/dcache/cached_ld_return.c#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L325)
 2438 | pi.address-register-return (CPU clocks) | [`pi_address_return`](../src/pi/pi_address_return.c#L402) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L425)
 2439 | cpu.cross-region-dirty-store-load (CPU clocks) | [`cross_dirty_store`](../src/dcache/cross_dirty_store.c#L427) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L481)
