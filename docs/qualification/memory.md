@@ -131,6 +131,48 @@ and guarded #1287 and #1288 transfers passed on the same boot.
 The exact ROMs, decoded cohorts and cold and warm receipts are in
 `Accu64Validation/runs/pi-outbound-source-chunks-96cb565f8d3e/`.
 
+### PRC3 intermediate aligned widths
+
+#2524 parameters 7 and 8 passed all 1,280 visits on independent NTSC
+Expansion Pak cold boots. The ten aligned widths use the same
+source, sink, stopped VI, and same-page CPU load. The quiet DPC
+origin and rising RI BANK bracket resolve both launch residues and
+require a matched sham for each timed opening. All 640 paired load
+contrasts and separate MI and Cause brackets reproduced across both
+orders.
+
+| Width (bytes) | RD minus sham at opening 15, phase 0 / 1 (CPU clocks) | Held LW return, phase 0 / 1 (CPU clocks) | Cause bracket (Count) |
+| ---: | ---: | ---: | ---: |
+| 8 | +14 / +15 | 65 / 65 | 147–153 |
+| 16 | +14 / +15 | 65 / 65 | 219–225 |
+| 32 | +14 / +15 | 65 / 65 | 359–365 |
+| 56 | +14 / +15 | 65 / 65 | 567–573 |
+| 64 | +14 / +15 | 65 / 65 | 635–641 |
+| 72 | +14 / +15 | 65 / 65 | 707–713 |
+| 80 | +15 / +17 | 66 / 67 | 775–781 |
+| 96 | +18 / +20 | 69 / 70 | 915–921 |
+| 112 | +21 / +23 | 72 / 73 | 1055–1061 |
+| 128 | +24 / +26 | 75 / 76 | 1195–1201 |
+
+The early return clock is constant from 8 through 72 bytes even as
+the terminal bracket moves later. From 80 through 128 bytes, each
+16-byte step adds three CPU clocks in both launch phases. Each
+delayed LW returns at its width and phase's early return clock.
+Later openings whose sham already reaches that clock have zero
+extra delay, including every sampled opening from 41 through 1,536.
+The trace constrains the CPU-visible overlap. The internal PI
+request size remains unresolved.
+
+Expanded compact #2867 passed all 440 visits in 147.867 ms on
+first dispatch and 139.845 ms warm. The warm parameter 8 replay
+reproduced the cold width curve and both interrupt observers. The
+earlier PRC1–3 scope controls and guarded #1287 and #1288 cases
+also passed.
+
+The exact ROMs, phase tables including both IRQ observers, and
+earlier Mupen and ares comparisons are in
+`Accu64Validation/runs/pi-source-group-width-12ec5fb8d43b/`.
+
 ## PI delivery and restart with a resident interrupt handler
 
 Two independent NTSC SummerCart64 direct cold boots with Expansion Pak
