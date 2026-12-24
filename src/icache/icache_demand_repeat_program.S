@@ -1,5 +1,10 @@
 #include "icache_demand_repeat_layout.h"
 
+/* The source-attribution arms deliberately write the original trace. */
+#if defined(IDR_SINGLE_PROFILE) && !defined(IDR_SOURCE_PROFILE)
+#define IDR_DEFER_TRACE
+#endif
+
 #ifdef IDR_GUARDED_PROFILE
 #include "cpu/count_phase_gate.inc"
 #endif
@@ -7,7 +12,15 @@
     .set push
     .set noreorder
     .set nomacro
-#ifdef IDR_SINGLE_PROFILE
+#ifdef IDR_SOURCE_PROFILE
+    .section .rodata.accu64.after_scopes.final.109.icache_source_line,"a",@progbits
+#elif defined(IDR_BANK_PROFILE)
+    .section .rodata.accu64.after_scopes.final.108.icache_dirty_line,"a",@progbits
+#elif defined(IDR_REFRESH_PROFILE)
+    .section .rodata.accu64.after_scopes.final.107.icache_refresh_line,"a",@progbits
+#elif defined(IDR_COMPARE_PROFILE)
+    .section .rodata.accu64.after_scopes.final.106.icache_compare_line,"a",@progbits
+#elif defined(IDR_SINGLE_PROFILE)
     .section .rodata.accu64.after_scopes.final.105.icache_single_miss,"a",@progbits
 #elif defined(IDR_GUARDED_PROFILE)
     .section .rodata.accu64.after_scopes.final.104.icache_near_line,"a",@progbits
@@ -44,8 +57,29 @@ idr_runner:
     /* a0/a1 are cached helper PCs. The low 8 bits of a2 hold pairs,
        bit 8 selects a live beam. a3 is the output. */
     or    $t9,$ra,$zero
+#ifdef IDR_SOURCE_PROFILE
+    lui   $k1,0xa470
+    lw    $k0,28($k1)
+#endif
 #ifdef IDR_LOCALITY_PROFILE
-#if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
+#ifdef IDR_DEFER_TRACE
+    addiu $sp,$sp,-96
+#endif
+#if defined(IDR_REFRESH_PROFILE) || defined(IDR_SOURCE_PROFILE)
+#ifndef IDR_DEFER_TRACE
+    addiu $sp,$sp,-64
+#endif
+    sd    $s4,32($sp)
+    sd    $s5,40($sp)
+    sd    $s6,48($sp)
+#ifdef IDR_SOURCE_PROFILE
+    or    $s4,$k0,$zero
+    lw    $s6,ICL_TAG_B($a3)
+#else
+    lw    $s4,ICL_TAG_A($a3)
+    lw    $s5,ICL_REFRESH_SELECT($s4)
+#endif
+#elif defined(IDR_GUARDED_PROFILE) || (defined(IDR_SINGLE_PROFILE) && !defined(IDR_DEFER_TRACE))
     addiu $sp,$sp,-32
 #endif
 #ifdef IDR_GUARDED_PROFILE
@@ -61,8 +95,13 @@ idr_runner:
     lw    $s0,IDL_AGE($a3)
     lw    $s1,IDL_PRIME_ADDR($a3)
 #endif
+#ifdef IDR_DEFER_TRACE
+    bal   .Ltrace_save
+     sd   $s2,16($sp)
+#else
     bal   1f
      nop
+#endif
 1:  addiu $t0,$ra,idr_runner-1b
     addiu $t1,$t0,IDR_RUNNER_BYTES
 2:  cache 0x14,0($t0)
@@ -80,10 +119,15 @@ idr_runner:
     b     .Lsingle_prime
      lui  $t8,0xa440
 .Lsingle_ready:
+#ifdef IDR_COMPARE_PROFILE
+    b     .Lcompare_beam
+     nop
+#endif
 #else
     beqz  $t0,.Lfailure
      lui  $t8,0xa440
 #endif
+#ifndef IDR_COMPARE_PROFILE
     mfc0  $t1,$9
     lw    $t4,16($t8)
     mfc0  $t3,$9
@@ -106,12 +150,17 @@ idr_runner:
     xori  $t2,$t4,IDR_BEAM
 #endif
     or    $t0,$t0,$t2
+#ifdef IDR_ROW_PRIME_PROFILE
+    beqz  $t0,.Lprime_rows
+#else
     beqz  $t0,.Lgate
+#endif
      subu $t2,$t3,$t5
     bgez  $t2,.Lfailure
      or   $t7,$t4,$zero
     b     .Lbeam
      or   $t6,$t1,$zero
+#endif
 
 .Lgate:
     or    $t1,$t6,$zero
@@ -147,6 +196,11 @@ idr_runner:
     lw    $s1,0($s1)
     b     .Lprimed
      or   $s1,$s1,$zero
+#ifdef IDR_COMPARE_PROFILE
+    /* The compare wait lives out of line. Preserve the original
+       single-refill half-stamp distance from OPEN. */
+    .org idr_runner + 0x100 - 20
+#endif
 .Lsham:
     or    $s1,$zero,$zero
     b     .Lprimed
@@ -199,6 +253,11 @@ idr_close:
     lw    $a0,16($t8)
     mfc0  $a1,$9
 #endif
+#ifdef IDR_REFRESH_PROFILE
+    b     .Lrefresh_restore
+     nop
+.Lrefresh_closed:
+#endif
     nop
     nop
     sw    $t7,IDR_PREVIOUS($a3)
@@ -236,6 +295,19 @@ idr_close:
     sw    $s2,ICL_PRE_OPEN($a3)
     sw    $s3,ICL_POST_CLOSE($a3)
 #endif
+#ifdef IDR_GUARDED_PROFILE
+    sw    $k0,ICL_PRE_TAG_A($a3)
+    sw    $k1,ICL_PRE_TAG_B($a3)
+#endif
+#ifdef IDR_DEFER_TRACE
+    sw    $s7,ICL_PRE_TAG_A($a3)
+    sw    $fp,ICL_PRE_TAG_B($a3)
+#endif
+#ifdef IDR_SOURCE_PROFILE
+    sw    $s4,0($s6)
+    sw    $s5,4($s6)
+    sw    $k1,8($s6)
+#endif
 #ifndef IDR_CLOSED_PROFILE
     sw    $s1,IDL_PRIME_WORD($a3)
 #endif
@@ -249,8 +321,26 @@ idr_close:
 #if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
     ld    $s2,16($sp)
     ld    $s3,24($sp)
+#if defined(IDR_REFRESH_PROFILE) || defined(IDR_SOURCE_PROFILE)
+    ld    $s4,32($sp)
+    ld    $s5,40($sp)
+    ld    $s6,48($sp)
+#endif
+#ifdef IDR_DEFER_TRACE
+    ld    $s7,56($sp)
+    ld    $fp,64($sp)
+#ifdef IDR_REFRESH_PROFILE
+    ld    $gp,72($sp)
+#endif
+    jr    $t9
+     addiu $sp,$sp,96
+#elif defined(IDR_SOURCE_PROFILE)
+    jr    $t9
+     addiu $sp,$sp,64
+#else
     jr    $t9
      addiu $sp,$sp,32
+#endif
 #else
     jr    $t9
      addiu $sp,$sp,16
@@ -293,8 +383,8 @@ idr_close:
     or    $a3,$t5,$zero
     or    $v0,$zero,$zero
     or    $v1,$zero,$zero
-    nop
-    nop
+    or    $k0,$zero,$zero
+    or    $k1,$zero,$zero
     b     .Lguard_open_lead
      nop
     .set at
@@ -304,9 +394,14 @@ idr_close:
 .Lsingle_prime:
     /* Both helper calls have finished. Install A on the shared index or
        invalidate the selected disjoint indices before acquiring the beam. */
+#ifdef IDR_DEFER_TRACE
+    beqz  $t0,.Lfailure
+     nop
+#else
     sd    $s2,16($sp)
     beqz  $t0,.Lfailure
      sd   $s3,24($sp)
+#endif
     andi  $t0,$a2,ICL_PRIME_ALIAS_A
     beqz  $t0,4f
      andi $t0,$a2,ICL_DROP_A
@@ -318,10 +413,26 @@ idr_close:
      nop
     cache 0x00,0($a1)
 6:  sync
+#ifdef IDR_SOURCE_PROFILE
+    lui   $k0,0xa470
+    lw    $s5,28($k0)
+#endif
     mfc0  $t5,$28
     cache 0x04,0($a0)
     nop
     nop
+#ifdef IDR_DEFER_TRACE
+    /* A cached trace store can evict a dirty victim into either helper
+       bank. Keep the initial tags in registers through the close. */
+    mfc0  $s7,$28
+    cache 0x04,0($a1)
+    nop
+    nop
+    mfc0  $fp,$28
+    mtc0  $t5,$28
+    b     .Lsingle_ready
+     nop
+#else
     mfc0  $t6,$28
     cache 0x04,0($a1)
     sw    $t6,ICL_PRE_TAG_A($a3)
@@ -331,6 +442,182 @@ idr_close:
     b     .Lsingle_ready
      sw   $t6,ICL_PRE_TAG_B($a3)
 #endif
-    .org idr_runner + IDR_RUNNER_BYTES - IDR_LINE
+#endif
+#ifdef IDR_COMPARE_PROFILE
+.Lcompare_beam:
+    /* VI is the only enabled MI source. Count brackets the last low and
+       first high Cause reads. Nothing on this path requests the RCP bus. */
+    mfc0  $t5,$9
+    addiu $t5,$t5,8192
+    or    $t6,$t5,$zero
+7:  mfc0  $t1,$9
+    mfc0  $t0,$13
+    mfc0  $t3,$9
+    andi  $t0,$t0,0x400
+    bnez  $t0,8f
+     subu $t2,$t3,$t5
+    bgez  $t2,.Lfailure
+     or   $t6,$t1,$zero
+    b     7b
+     nop
+8:  or    $t4,$s1,$zero
+#ifdef IDR_REFRESH_PROFILE
+    b     .Lrefresh_gate
+#elif defined(IDR_SOURCE_PROFILE)
+    b     .Lsource_status
+#elif defined(IDR_ROW_PRIME_PROFILE)
+    b     .Lprime_rows
+#else
+    b     .Lgate
+#endif
+     addiu $t7,$s1,-2
+#endif
+#ifdef IDR_ROW_PRIME_PROFILE
+.Lprime_rows:
+    /* Start late enough that the last setup access is a read from each
+       helper's own DRAM page. KSEG1 leaves the prepared I-tags intact. */
+    addu  $t2,$t3,$s0
+    addiu $t2,$t2,-256
+16: mfc0  $v0,$9
+    subu  $v0,$v0,$t2
+    bltz  $v0,16b
+     lui  $t0,0x2000
+    or    $v0,$t0,$a0
+    lw    $v0,0($v0)
+    or    $v0,$v0,$zero
+    or    $v1,$t0,$a1
+    lw    $v1,0($v1)
+    b     .Lgate
+     or   $v1,$v1,$zero
+#endif
+#ifdef IDR_SOURCE_PROFILE
+.Lsource_status:
+    addu  $t2,$t3,$s0
+    addiu $t2,$t2,-96
+15: mfc0  $v0,$9
+    subu  $v0,$v0,$t2
+    bltz  $v0,15b
+     lui  $t0,0xa470
+    lw    $k1,28($t0)
+    b     .Lgate
+     or   $k1,$k1,$zero
+#endif
+#ifdef IDR_REFRESH_PROFILE
+.Lrefresh_gate:
+    addu  $t2,$t3,$s0
+    addiu $t2,$t2,-ICL_REFRESH_LEAD
+    lui   $t0,0xa470
+    lui   $k0,2
+9:  mfc0  $v0,$9
+    subu  $v0,$v0,$t2
+    bltz  $v0,9b
+     nop
+    lw    $v1,16($t0)
+    and   $v0,$v1,$k0
+    beqz  $v0,.Lfailure
+     nop
+    mfc0  $s6,$9
+    or    $gp,$v1,$zero
+    nop
+    andi  $v0,$s5,3
+    beqz  $v0,10f
+     addiu $v0,$v0,-2
+    bnez  $v0,11f
+     nop
+    xor   $v1,$v1,$k0
+11: sw    $v1,16($t0)
+10: sync
+    lw    $k0,16($t0)
+    /* The primer changes the DRAM row without filling the I-cache. */
+    addu  $t2,$t3,$s0
+    addiu $t2,$t2,-160
+13: mfc0  $v0,$9
+    subu  $v0,$v0,$t2
+    bltz  $v0,13b
+     andi $v1,$s5,12
+#ifdef IDR_BANK_PROFILE
+    beqz  $v1,.Lbank_status
+#else
+    beqz  $v1,.Lgate
+#endif
+     or   $k1,$zero,$zero
+    lui   $t0,0x2000
+    or    $t0,$t0,$a1
+    addiu $v1,$v1,-4
+    sll   $v1,$v1,9
+    addu  $t0,$t0,$v1
+    lw    $k1,0($t0)
+    or    $k1,$k1,$zero
+#ifdef IDR_BANK_PROFILE
+    andi  $v1,$s5,ICL_DIRTY_NEXT
+    beqz  $v1,.Lbank_status
+     nop
+    /* A same-value store dirties the page. The dependent return from
+       the reread precedes the independent BANK_STATUS observation. */
+    sw    $k1,0($t0)
+    lw    $k1,0($t0)
+    or    $k1,$k1,$zero
+.Lbank_status:
+    addu  $t2,$t3,$s0
+    addiu $t2,$t2,-96
+14: mfc0  $v0,$9
+    subu  $v0,$v0,$t2
+    bltz  $v0,14b
+     lui  $t0,0xa470
+    lw    $k1,28($t0)
+    b     .Lgate
+     or   $k1,$k1,$zero
+#else
+    andi  $v1,$s5,0x30
+    beqz  $v1,.Lgate
+     nop
+    /* Keep B's bank prepared by the first primer. Change only the
+       last serving bank or device with a second dependent read. */
+    addu  $t2,$t3,$s0
+    addiu $t2,$t2,-96
+14: mfc0  $v0,$9
+    subu  $v0,$v0,$t2
+    bltz  $v0,14b
+     sll  $t0,$v1,16
+    lui   $v1,0x2000
+    or    $v1,$v1,$a1
+    xor   $t0,$v1,$t0
+    lw    $v1,0($t0)
+    b     .Lgate
+     or   $v1,$v1,$zero
+#endif
+
+.Lrefresh_restore:
+    /* All scored timestamps and the post-loop beam sample precede
+       this access. Restore refresh before publishing the trace. */
+    lui   $t8,0xa470
+    lw    $s1,16($t8)
+    lui   $s5,2
+    or    $s5,$s5,$s1
+    mfc0  $ra,$9
+    beq   $s1,$s5,12f
+     nop
+    sw    $s5,16($t8)
+12: sync
+    lw    $s5,16($t8)
+    sw    $k1,ICL_REFRESH_PRIME_WORD($s4)
+    sw    $s6,ICL_REFRESH_OPEN($s4)
+    sw    $gp,ICL_REFRESH_BEFORE($s4)
+    sw    $k0,ICL_REFRESH_INSIDE($s4)
+    sw    $ra,ICL_REFRESH_CLOSE($s4)
+    sw    $s1,ICL_REFRESH_LAST($s4)
+    b     .Lrefresh_closed
+     sw   $s5,ICL_REFRESH_RESTORED($s4)
+#endif
+#ifdef IDR_DEFER_TRACE
+.Ltrace_save:
+    sd    $s7,56($sp)
+    sd    $fp,64($sp)
+#ifdef IDR_REFRESH_PROFILE
+    sd    $gp,72($sp)
+#endif
+    jr    $ra
+     sd   $s3,24($sp)
+#endif
     .org idr_runner + IDR_RUNNER_BYTES
     .set pop

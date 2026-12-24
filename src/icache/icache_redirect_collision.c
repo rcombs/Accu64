@@ -277,6 +277,9 @@ static const char icl_train[] ICL_SCOPE_DATA = "Guarded near train";
 static const char icl_train_reverse[] ICL_SCOPE_DATA = "Guarded near train, reverse first";
 static const char icl_single[] ICL_SCOPE_DATA = "Far refill isolation";
 static const char icl_single_reverse[] ICL_SCOPE_DATA = "Far refill isolation, reverse first";
+static const char icl_checkpoint[] ICL_SCOPE_DATA = "Pair-eight checkpoints";
+static const char icl_compare[] ICL_SCOPE_DATA = "Far refill at VI compare";
+static const char icl_rdram_controls[] ICL_SCOPE_DATA = "Far refill RDRAM controls";
 static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {1, 1, 1, icl_forward},
     {2, 2, 1, icl_reverse},
@@ -284,6 +287,9 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {4, 4, 1, icl_train_reverse},
     {5, 5, 1, icl_single},
     {6, 6, 1, icl_single_reverse},
+    {7, 7, 1, icl_checkpoint},
+    {8, 8, 1, icl_compare},
+    {9, 14, 1, icl_rdram_controls},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {

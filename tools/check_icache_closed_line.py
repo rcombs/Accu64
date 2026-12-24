@@ -13,7 +13,12 @@ ID = 2414
 HEADER = struct.Struct(">172I")
 ROW = struct.Struct(">35I")
 PHASE_STAMP = struct.Struct(">2I")
+TAP_STAMP = struct.Struct(">3I")
+PAIR_TAPS = struct.Struct(">4I")
 SINGLE_STAMP = struct.Struct(">5I")
+REFRESH_STAMP = struct.Struct(">12I")
+PRIMER_STAMP = struct.Struct(">13I")
+SOURCE_STAMP = struct.Struct(">8I")
 MODES = ("empty", "passing")
 PLACEMENTS = ("near_24000", "far_80000")
 PHASES = ("before", "edge_before", "edge_after", "after", "late", "late_24",
@@ -23,19 +28,34 @@ SWEEP_PHASES = tuple(f"age_{age}" for age in SWEEP_AGES) + ("late",)
 NEAR_AGES = tuple(range(2512, 2561, 8))
 NEAR_GATES = tuple(f"age_{age}_16" for age in NEAR_AGES) + ("prefix_7", "prefix_8", "noncrossing_16")
 NEAR_PHASES = tuple(f"{gate}_phase_{phase}" for phase in range(6) for gate in NEAR_GATES)
+TAP_GATES = ("prefix_7", "prefix_8", "prefix_9", "noncrossing_16")
+TAP_PHASES = tuple(f"{gate}_phase_{phase}" for phase in range(6) for gate in TAP_GATES)
 SINGLE_AGES = SWEEP_AGES[1:7]
 SINGLE_PHASES = tuple(f"age_{age}" for age in SINGLE_AGES) + ("late",)
 SINGLE_ARMS = ("hot_hot", "cold_hot", "hot_cold", "cold_cold", "aliased_hot_a", "aliased_hot_b",
                "delayed_hot_cold", "delayed_aliased_hot_a")
 SINGLE_ALIASES = {"aliased_hot_a", "aliased_hot_b", "delayed_aliased_hot_a"}
-SINGLE_DELAY = 25
+PRIMED_SINGLE_PROFILES = (15, 16)
+SINGLE_PROFILES = (4, 6, 13, 14, *PRIMED_SINGLE_PROFILES)
+REFRESH_PROFILES = range(8, 13)
+COMPARE_PROFILES = (6, *REFRESH_PROFILES, 13, 14, 16)
+REFRESH_TREATMENTS = ("read-sham", "enable-write", "pause")
+PRIMERS = ("none", "same-page", "next-page")
+REMOTE_READS = ("none", "other-bank", "other-device")
 BASELINE = {"crossing_16": "noncrossing_16", "noncrossing_16": "noncrossing_16"}
 ROWS = 2 * len(MODES) * len(PLACEMENTS) * len(PHASES) * 2
 SWEEP_ROWS = 2 * len(MODES) * len(SWEEP_PHASES) * 2
 NEAR_ROWS = 2 * len(MODES) * len(NEAR_PHASES) * 2
+TAP_ROWS = 2 * len(MODES) * len(TAP_PHASES) * 4
 SINGLE_ROWS = 2 * len(MODES) * len(SINGLE_PHASES) * len(SINGLE_ARMS)
+REFRESH_ROWS = 2 * len(MODES) * len(SINGLE_PHASES) * len(REFRESH_TREATMENTS) * 2
 PROFILES = {1: (PHASES, ROWS), 2: (SWEEP_PHASES, SWEEP_ROWS), 3: (NEAR_PHASES, NEAR_ROWS),
-            4: (SINGLE_PHASES, SINGLE_ROWS)}
+            4: (SINGLE_PHASES, SINGLE_ROWS), 5: (TAP_PHASES, TAP_ROWS), 6: (SINGLE_PHASES, SINGLE_ROWS),
+            7: (TAP_PHASES, TAP_ROWS), 8: (SINGLE_PHASES, REFRESH_ROWS),
+            9: (SINGLE_PHASES, REFRESH_ROWS), 10: (SINGLE_PHASES, REFRESH_ROWS),
+            11: (SINGLE_PHASES, REFRESH_ROWS), 12: (SINGLE_PHASES, REFRESH_ROWS),
+            13: (SINGLE_PHASES, SINGLE_ROWS), 14: (SINGLE_PHASES, SINGLE_ROWS),
+            15: (SINGLE_PHASES, SINGLE_ROWS), 16: (SINGLE_PHASES, SINGLE_ROWS)}
 KEY = ("visit", "placement", "phase")
 
 
@@ -66,8 +86,14 @@ def decode(raw):
         raise ValueError("Invalid ICL1 header")
     phases, expected = PROFILES[version]
     row_end = HEADER.size + count * ROW.size
-    stamp = {3: PHASE_STAMP, 4: SINGLE_STAMP}.get(version)
-    tail_bytes = 4 + count * stamp.size if stamp else 0
+    stamp = {3: PHASE_STAMP, 4: SINGLE_STAMP, 5: TAP_STAMP, 6: SINGLE_STAMP,
+             7: PAIR_TAPS, 8: REFRESH_STAMP, 9: PRIMER_STAMP, 10: PRIMER_STAMP,
+             11: PRIMER_STAMP, 12: PRIMER_STAMP, 13: SOURCE_STAMP, 14: SOURCE_STAMP,
+             15: SINGLE_STAMP, 16: SINGLE_STAMP}.get(version)
+    tapped = version in (5, 7)
+    source_probe = version in (13, 14)
+    tail_header = 8 if source_probe else 4
+    tail_bytes = tail_header + count * stamp.size if stamp else 0
     if count > expected or len(raw) != row_end + tail_bytes:
         raise ValueError("Invalid ICL1 packet size")
     origin = struct.unpack_from(">I", raw, row_end)[0] if stamp else None
@@ -85,9 +111,10 @@ def decode(raw):
             programmed = (line - 2, SWEEP_AGES[phase]) if phase < len(SWEEP_AGES) else (line, 768)
             if placement != 1 or (anchor_line, age) != programmed:
                 raise ValueError("Invalid ICL1 far sweep schedule")
-        stamps = stamp.unpack_from(raw, row_end + 4 + index * stamp.size) if stamp else ()
+        stamps = stamp.unpack_from(raw, row_end + tail_header + index * stamp.size) if stamp else ()
         arm = collide
-        if version == 4:
+        treatment = None
+        if version in SINGLE_PROFILES:
             arm = stamps[4]
             if arm >= len(SINGLE_ARMS) or collide != (SINGLE_ARMS[arm] in SINGLE_ALIASES) or placement != 1:
                 raise ValueError("Invalid ICL1 single-miss arm")
@@ -95,10 +122,33 @@ def decode(raw):
             expected_line = 64 + 20 * old_phase + 6 * (1 ^ visit)
             programmed = (line - 2, SINGLE_AGES[phase]) if phase < len(SINGLE_AGES) else (line, 768)
             if SINGLE_ARMS[arm].startswith("delayed_"):
-                programmed = (programmed[0], programmed[1] + SINGLE_DELAY)
+                delay = 22 if version in PRIMED_SINGLE_PROFILES else 25
+                programmed = (programmed[0], programmed[1] + delay)
             if not failed and (line != expected_line or (anchor_line, age) != programmed):
                 raise ValueError("Invalid ICL1 single-miss schedule")
-        slot = (visit, mode, placement, phase, arm)
+        elif version in REFRESH_PROFILES:
+            arm, treatment = stamps[4:6]
+            plan = index % 6
+            if visit:
+                plan = 5 - plan
+            programmed = (line - 2, SINGLE_AGES[phase]) if phase < len(SINGLE_AGES) else (line, 768)
+            expected_arm = 2 if version >= 10 or plan & 1 else 0
+            if version == 12:
+                expected_treatment = (0, 8, 0x48)[plan % 3] | (2 if plan >= 3 else 0)
+            elif version == 11:
+                expected_treatment = 16 * (plan % 3) | (8 if plan >= 3 else 4) | 2
+            elif version == 10:
+                expected_treatment = 4 * (plan % 3) | (2 if plan >= 3 else 0)
+            else:
+                expected_treatment = plan // 2
+            if (arm != expected_arm or treatment != expected_treatment or collide or placement != 1
+                    or not failed and (line != 124 or (anchor_line, age) != programmed)):
+                raise ValueError("Invalid ICL1 refresh schedule")
+        elif tapped:
+            arm = (index % 4) ^ (3 if visit else 0)
+            if collide != arm & 1:
+                raise ValueError("Invalid ICL1 checkpoint arm")
+        slot = (visit, mode, placement, phase, arm, treatment)
         if slot in slot_keys:
             raise ValueError("Duplicate ICL1 visit")
         slot_keys.add(slot)
@@ -125,17 +175,60 @@ def decode(raw):
                 cycles = 2 * elapsed(start, end) + closing_half - (2 - before)
             rows[-1].update(opening_phase=opening_phase, closing_half=closing_half,
                             phase_stamps=[pre_open, post_close], elapsed_cpu_cycles=cycles)
-            if version == 3:
-                launch_phase, gate = divmod(phase, len(NEAR_GATES))
-                gate_name = NEAR_GATES[gate]
-                programmed = (line - 2, NEAR_AGES[gate]) if gate < len(NEAR_AGES) else (
-                    (line, 768) if gate_name == "noncrossing_16" else (line - 2, 2536))
+            if version == 3 or tapped:
+                gates = TAP_GATES if tapped else NEAR_GATES
+                launch_phase, gate = divmod(phase, len(gates))
+                gate_name = gates[gate]
+                if version == 3 and gate < len(NEAR_AGES):
+                    programmed = (line - 2, NEAR_AGES[gate])
+                else:
+                    programmed = (line, 768) if gate_name == "noncrossing_16" else (line - 2, 2536)
                 if not failed and (placement != 0 or (anchor_line, age) != programmed or opening_phase != launch_phase):
                     raise ValueError("Invalid ICL1 near sweep schedule or phase")
                 rows[-1].update(gate_name=gate_name, launch_phase=launch_phase)
+                if tapped:
+                    wanted_line = 136 if gate_name == "noncrossing_16" else 128
+                    if not failed and wanted_line != line:
+                        raise ValueError("Invalid ICL1 checkpoint scanline")
+                    observed = bool(arm & 2)
+                    names = ("b",) if version == 5 else ("a", "b")
+                    taps = stamps[2:]
+                    positions = [elapsed(start, value) for value in taps]
+                    valid = (positions == sorted(set(positions)) and positions[-1] < elapsed(start, end)
+                             if observed else all(value == 0 for value in taps))
+                    if not failed and not valid:
+                        raise ValueError("Invalid ICL1 checkpoint Count")
+                    rows[-1]["witnessed"] = observed
+                    if observed and cycles is not None:
+                        cuts = {name: [2 * pos - (2 - before), 2 * pos - (2 - before) + 1]
+                                for name, pos in zip(names, positions, strict=True)}
+                        rows[-1].update(tap_count=dict(zip(names, taps, strict=True)), tap_cpu_cycles=cuts,
+                                        after_b_cpu_cycles=[cycles - cuts["b"][1], cycles - cuts["b"][0]])
             else:
                 rows[-1].update(arm=SINGLE_ARMS[arm], initial_tags=stamps[2:4],
                                 ri_bank=[int(bool(ri & 0x10000)) for ri in witnesses[8:]])
+                if version in COMPARE_PROFILES:
+                    rows[-1].update(anchor_source="vi_compare",
+                                    from_compare=[relative(hi, start), relative(lo, start)])
+                if source_probe:
+                    marks = dict(zip(("runner_entry", "after_warm", "before_launch"), stamps[5:], strict=True))
+                    rows[-1].update(bank_status=marks, b_bank_dirty=bool(marks["before_launch"] & 0x400))
+                elif version in REFRESH_PROFILES:
+                    enabled = 1 << 17
+                    opened, before_ri, inside, closed, last, restored = stamps[6:12]
+                    rows[-1]["refresh_gate"] = dict(
+                        treatment=REFRESH_TREATMENTS[treatment & 3], open=opened, before=before_ri,
+                        inside=inside, close=closed, last=last, restored=restored,
+                        to_launch=elapsed(opened, start), duration=elapsed(opened, closed),
+                        enabled_samples=[bool(word & enabled) for word in (before_ri, inside, last, restored)])
+                    if version == 12:
+                        rows[-1].update(primer=("dirty-next-page" if treatment & 0x40 else
+                                                "clean-next-page" if treatment & 8 else "none"),
+                                        bank_status=stamps[12], b_bank_dirty=bool(stamps[12] & 0x400))
+                    elif version >= 10:
+                        rows[-1].update(primer=PRIMERS[(treatment & 12) >> 2], prime_word=stamps[12])
+                    if version == 11:
+                        rows[-1]["last_read"] = REMOTE_READS[treatment >> 4]
     snapshots = [dict(zip(DEVICES, states[i:i + len(DEVICES)], strict=True))
                  for i in range(0, len(states), len(DEVICES))]
     report = dict(sha256=sha256(raw).hexdigest(), version=version, complete=count, flags=flags, tv=tv,
@@ -143,12 +236,22 @@ def decode(raw):
                   snapshots=snapshots, rows=rows)
     if stamp:
         report["rcp_count_origin"] = origin
+    if source_probe:
+        report["test_entry_bank_status"], = struct.unpack_from(">I", raw, row_end + 4)
+        report["packet_physical"] = 0x1b0000 if version == 14 else 0x260000
     return report
 
 
 def contrasts(report):
-    if report["version"] == 4:
+    if report["version"] in REFRESH_PROFILES:
+        # Each arm carries its measured opening phase and compare aperture.
+        # The diagnostic intentionally varies refresh history across arms.
+        return
+    if report["version"] in SINGLE_PROFILES:
         yield from single_miss_contrasts(report)
+        return
+    if report["version"] in (5, 7):
+        yield from checkpoint_contrasts(report)
         return
     keys = {tuple(row[k] for k in KEY) for row in report["rows"] if not row["flags"]}
     groups = {(tuple(row[k] for k in KEY), row["mode"], row["collide"]): row
@@ -189,6 +292,24 @@ def contrasts(report):
                          collision_cpu_cycles=[cycles[1] - cycles[0], cycles[3] - cycles[2]],
                          interaction_cpu_cycles=cycles[3] - cycles[2] - cycles[1] + cycles[0])
         yield entry
+
+
+def checkpoint_contrasts(report):
+    pairs = {}
+    for row in report["rows"]:
+        if not row["flags"] and row["open_age"] is not None:
+            key = (row["visit"], row["mode"], row["phase"], row["collide"])
+            pairs.setdefault(key, {})[row["witnessed"]] = row
+    for (visit, mode, phase, collide), pair in pairs.items():
+        if len(pair) != 2:
+            continue
+        sham, tap = pair[False], pair[True]
+        yield dict(visit=visit, mode=mode, phase=phase, collide=collide,
+                   common_age=intersection(sham["open_age"], tap["open_age"]),
+                   same_ri_bank=[bool(x & 0x10000) == bool(y & 0x10000)
+                                 for x, y in zip(sham["ri"], tap["ri"], strict=True)],
+                   clocks=[sham["elapsed_cpu_cycles"], tap["elapsed_cpu_cycles"]],
+                   taps=tap["tap_cpu_cycles"], after_b=tap["after_b_cpu_cycles"])
 
 
 def single_miss_contrasts(report):
