@@ -5822,6 +5822,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvc1-reverse.z64 2414 12
 python3 -B tools/check_icache_vi_compare.py mailbox.bin --check --rows > decoded.json
 ```
 
+### Sequential I-cache refill after first VI enable
+
+**#2414 parameters 0x13 and 0x14** measure the first activation after a
+long stopped hold, in reciprocal orders. The quiet NTSC setup uses
+V_TOTAL 525, H_TOTAL 3093, LEAP `0x0c150c15`, scales `0x200/0x400`,
+RGBA16 width 320, H_START zero, and V_START ahead of the stopped beam.
+The fixed final SW writes VI_CONTROL `0x311e` or zero. The preset arm
+holds H_TOTAL at 3093. The fresh arm starts the stopped hold at 2047
+and writes 3093 at the same nearby H_TOTAL instruction slot.
+
+The copied worker warms its instruction lines, prepares and checks the
+target tag, brackets a rising RI BANK edge, and reads a word in the
+target's 2 KiB RDRAM page. A register-only gate uses the quiet DPC
+origin at two CPU Count halves. Every visit uses the same CONTROL SW
+and the same sequential target at `0x801a8600`. The worker selects
+warmed padding for target approach ages 12–160 CPU clocks after the
+SW slot and a late +204 control. Extra cuts surround the onset and
+release and include +66. Both cache residency states run at each cut.
+
+The two upstream Count stamps recover the scheduled last slot on the
+resident line. The actual stamp in that slot can wait for the following
+line's lookahead fetch. The packet retains it and the post-fetch
+triplet, so the delay is included in the service interval. The
+result is relative to the CPU's CONTROL offer. The peripheral
+acceptance and RAM request are internal events.
+[VR4300 instruction line replacement §11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+Separate hit-only witnesses bracket the first CURRENT advances and
+retain RI BANK through them. VI and RI reads in these visits leave
+the independent refill sweep free of polling after the CONTROL write.
+The ROM scores the cache-hit path, the stopped-refill bands, and
+the early and late active flanks. In the settled H_TOTAL arm at the
+later RI age, it checks the common completion plateau at +36 and
++68 CPU clocks. The remaining intermediate contention is observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vfe1.z64 2414 13
+python3 -B tools/check_icache_vi_enable.py --check mailbox.bin
+```
+
+[Console qualification](qualification/cpu.md#vfe1-first-vi-enable-and-sequential-i-cache-service)
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
