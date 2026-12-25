@@ -1462,12 +1462,50 @@ the CPU intervals. The outgoing writeback grant is unobserved.
 
 Default includes a 90-visit subset of the new comparison at gaps
 0, 22, 23 and 32 in three RCP phases, in addition to all original
-SSF1 checks. Parameter 3 exports the compact SFO1 samples on their
-own. The Default raw report remains SSF1.
+SSF1 checks. Parameter 3 exports the compact SFO1 samples followed
+by the independent SFE1 sweep. A passing Default raw report remains SSF1.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 refill-overlap.z64 2871 1
 python3 -B tools/check_si_refill_overlap.py CAPTURE --check > decoded.json
+```
+
+### CPU instruction fetch during a pending PIF data write
+
+SFE1 runs matched 8- and 40-instruction integer bodies at
+`0x801a8800` (warmed cached RDRAM), `0xa4000200` (uncached DMEM)
+and `0xa4001200` (uncached IMEM). Idle and posted arms use the
+same call and return scaffold and the same body entry for each
+placement. One direct PIF data-word SW replaces a NOP at the
+warmed offer PC. The RSP stays halted and its DMA stays idle.
+VI is stopped with an empty vertical window. The rising RI BANK
+edge and guarded DPC Count origin align each visit with refresh
+enabled.
+
+The copied caller reads SI_STATUS before the opening Count
+triplet and after the closing triplet. Both samples must show
+BUSY bits 3 in a posted arm and 0 in its idle control. A separate
+completion interval follows the measured body. It includes the
+first idle-plus-MI.SI observation. Each visit verifies the return
+signature, installed code and restored PIF packet. SP memory
+returns to its original bytes before the test releases ownership.
+
+The ROM checks the long-minus-short CPU-clock slopes and the
+phase-matched posted-minus-idle contrast. The warmed slope is
+one CPU clock per added ADDIU. The idle SP baseline comes from
+#1491's uncached instruction stream. Default uses two reciprocal
+phase visits. Parameter 3 retains the complete six-phase SFE1
+sweep alongside the compact SFO1 records. Its additional eight-slot
+stream alternates four SI_STATUS reads with four dependent ORs at
+each of the same entry PCs. The eight-ADDIU visit is the same-length
+control. The report preserves both train intervals so their
+difference does not assign all of the elapsed time to the reads.
+[VR4300 User's Manual §4.1.1](https://hack64.net/docs/VR43XX.pdf#page=92) ·
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-sp-fetch.z64 2871 3
+python3 -B tools/check_si_serial_sp_fetch.py CAPTURE --check
 ```
 
 ## SI completion during CPU polling
