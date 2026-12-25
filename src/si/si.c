@@ -2087,7 +2087,7 @@ enum { OWNER_FIRST, OWNER_SECOND, OWNER_OPERATIONS };
 enum { OWNER_START, OWNER_IO, OWNER_DMA, OWNER_IDLE, OWNER_IRQ, OWNER_ACK, OWNER_EDGES };
 enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16,
        OWNER_TIMING = 32, OWNER_RAW_STATUS = 64 };
-enum { OWNER_RECENT_DELAY = 4 * SIR_PERIOD_COUNT, OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
+enum { OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
 enum {
     OWNER_RI_BANK = 0x10000, OWNER_RI_ENABLE = 0x20000,
     OWNER_REFRESH_PERIOD = 2979, OWNER_SETTLED_REFRESHES = 4,
@@ -2328,7 +2328,11 @@ static bool owner_restore_edge(const struct owner_restore *s, const uint32_t edg
 static void owner_grade_restore(struct owner_trial *r)
 {
     const struct owner_restore *const s = &r->restore;
-    const int nominal = (r->delay == OWNER_RECENT_DELAY ? 55 : 48) * SIR_PERIOD_COUNT;
+    /* The quiet WRF1 phase uses the same 8400-Count guard age and
+       places retirement near 2328 Count from the offer. Move the
+       recent offer a whole serial period earlier to leave room for
+       the history comparison at the late settled edge. */
+    const int nominal = (r->delay == SOW_RECENT_DELAY ? 55 : 48) * SIR_PERIOD_COUNT + SIR_PERIOD_COUNT / 2;
     if (!(owner_restore_edge(s, s->idle, nominal) & owner_restore_edge(s, s->irq, nominal)))
         r->failed |= OWNER_TIMING;
     /* At the warmed first poll the DMA-state and serializer bits agree
@@ -2498,7 +2502,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         struct owner_trial *const r = &owner_trials[owner_count++];
         r->arm = cell % OWNER_ARMS;
         if (ntsc)
-            r->delay = cell < OWNER_ARMS ? OWNER_RECENT_DELAY : OWNER_SETTLED_DELAY;
+            r->delay = cell < OWNER_ARMS ? SOW_RECENT_DELAY : OWNER_SETTLED_DELAY;
         owner_trial(r, &packet->bank[i], ntsc);
         if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
             break;

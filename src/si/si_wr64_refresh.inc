@@ -98,6 +98,9 @@ static WRF_TEXT bool wrf_edge(volatile struct wrf_edge *out, int next, uint32_t 
             return read.hi - old.lo <= 96;
         }
         old = read;
+        /* Leave the RI bus idle between observations so a pending
+           refresh can run. This stays outside the timed worker. */
+        __asm__ volatile(".rept 32\n\tnop\n\t.endr" ::: "memory");
     } while (old.hi - start < 16000);
     out->next = read;
     return false;
@@ -300,7 +303,8 @@ static WRF_TEXT unsigned wrf_grade(volatile struct wrf_row *r)
             const uint32_t status = t->value & ~SI_ERROR;
             if ((r->tap <= 28 && status != 0x561) ||
                 (r->tap >= 148 && status != 0x691) ||
-                (r->tap > 28 && r->tap <= 46 && status != 0x671 && status != 0x681))
+                (r->tap == 36 && status != 0x681) ||
+                (r->tap == 46 && status != 0x671 && status != 0x681))
                 return WRF_TIMING_BAD;
         }
     }

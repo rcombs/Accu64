@@ -179,7 +179,7 @@ si_owner_restore_poll:
     /* The initial poll checks BUSY. Leave the register bus idle for the
        body of the transfer, then resume both observers before the
        earliest graded edge. Both waits are relative to the offer. */
-    li      $t0,192
+    li      $t0,SOW_RECENT_DELAY
     bne     $a1,$t0,.Lwait_poll
      li     $v0,2144
     li      $v0,2480

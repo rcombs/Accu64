@@ -1,6 +1,9 @@
 #ifndef ACCU64_SI_OWNER_RESTORE_LAYOUT_H
 #define ACCU64_SI_OWNER_RESTORE_LAYOUT_H
 
+#include "si_read_recovery_layout.h"
+
+#define SOW_RECENT_DELAY (3 * SIR_PERIOD_COUNT)
 #define SOW_WORDS       0
 #define SOW_REFERENCE   8
 #define SOW_BEFORE     12

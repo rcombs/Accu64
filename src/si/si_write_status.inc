@@ -7,6 +7,8 @@ enum {
     SWS_PHASES = 6,
     SWS_SETUP = 1, SWS_DATA = 2, SWS_DEVICE = 4, SWS_ERROR = 8,
     SWS_APERTURE = 16, SWS_STATE = 32,
+    SWS_OPEN_AGE = 4 * SIR_PERIOD_COUNT,
+    SWS_REFRESH_SETTLE = 256,
 };
 static const uint16_t sws_gaps[] __attribute__((section(".rodata.accu64.after_scopes.final.16.si_write_status"))) =
     {0, 8, 24, 48, 96, 192, 512, 832, 880, 904, 928, 952, 976, 1024, 1120};
@@ -17,6 +19,7 @@ struct sws_direct {
 };
 struct sws_train {
     uint32_t reference, offer[2], stamp[SWS_SAMPLES + 1], status[SWS_SAMPLES];
+    uint32_t ready, guard_open;
 };
 struct sws_finish {
     struct owner_sample pending, ack;
@@ -31,6 +34,7 @@ struct sws_row {
     struct sws_finish end;
     struct owner_sample quiet;
     uint32_t dram;
+    struct wrf_edge prior_bank, bank;
 };
 struct sws_packet {
     uint32_t magic, version, profile, complete, flags, code, stride, kick;
@@ -40,7 +44,7 @@ struct sws_packet {
     struct sws_row rows[SWS_ROWS];
 };
 extern const uint32_t sws_image[];
-typedef void sws_wr_worker(struct sws_train *, unsigned, bool);
+typedef void sws_wr_worker(struct sws_train *, unsigned, bool, uint32_t);
 typedef void sws_direct_worker(struct sws_direct *, uintptr_t, unsigned);
 
 ACCU_SCRATCH_CHECK(si_stream_code, SWS_CODE_BYTES, 32);
@@ -50,7 +54,14 @@ _Static_assert(sizeof(struct sws_direct) == SWS_DIRECT_BYTES &&
                sizeof(struct sws_train) == SWS_TRAIN_BYTES &&
                offsetof(struct sws_train, stamp) == SWS_STAMPS &&
                offsetof(struct sws_train, status) == SWS_STATUS &&
+               offsetof(struct sws_train, ready) == SWS_READY &&
+               offsetof(struct sws_train, guard_open) == SWS_GUARD_OPEN &&
                sizeof(struct sws_packet) <= ACCU_probe_packet_BYTES, "SWS1 worker and packet layout");
+
+static inline uint32_t sws_target(const struct sws_row *r)
+{
+    return r->bank.next.hi + WRF_PERIOD + SWS_REFRESH_SETTLE;
+}
 
 static SWS_HELPER bool sws_finish(struct sws_finish *finish)
 {
@@ -136,7 +147,17 @@ static SWS_HELPER void sws_case(struct sws_packet *p, unsigned mode, unsigned ga
     volatile struct si_scratch *const work = uncached_scratch();
     si[SI_DRAM] = physical(work->saved);
     fence();
-    ((sws_wr_worker *)SWS_CODE)(&r->wr, mode >= SWS_SINGLE ? OWNER_RECENT_DELAY : gate, mode != SWS_SHAM);
+    volatile const uint32_t *const ri = (void *)WRF_RI;
+    const uint32_t refresh = *ri;
+    if (!(refresh & WRF_ENABLE) || !wrf_edge(&r->prior_bank, -1, refresh) ||
+        !wrf_edge(&r->bank, !(r->prior_bank.next.value & WRF_BANK), refresh)) {
+        p->flags |= r->failed = SWS_SETUP;
+        return;
+    }
+    /* Warm before the projected next opportunity, then gate the PIF
+       reference beyond it in the worker. The completion loop uses no RI. */
+    ((sws_wr_worker *)SWS_CODE)(&r->wr, mode >= SWS_SINGLE ? SWS_OPEN_AGE : gate,
+                              mode != SWS_SHAM, sws_target(r));
     if (mode != SWS_SHAM && !sws_finish(&r->end))
         r->failed |= SWS_DEVICE;
     r->dram = si[SI_DRAM];
@@ -160,7 +181,7 @@ static SWS_HELPER void sws_sweep(struct sws_packet *p, bool reverse)
 {
     for (unsigned i = 0; i < 2 * SWS_PHASES && !p->flags; ++i) {
         const unsigned cell = reverse ? 2 * SWS_PHASES - 1 - i : i;
-        sws_case(p, cell % 2, OWNER_RECENT_DELAY + 8 * (cell / 2));
+        sws_case(p, cell % 2, SWS_OPEN_AGE + 8 * (cell / 2));
     }
 }
 
@@ -187,13 +208,37 @@ static SWS_HELPER void sws_read_control(struct sws_packet *p)
 
 static SWS_HELPER void sws_grade_train(struct sws_row *r, uint32_t error)
 {
+    /* Count ages bracket each load against the separate WR64B store
+       bracket. The quiet train has seven distinct opening windows.
+       Allow the Count half and CPU/RCP phase at the endpoints. */
+    static const struct {
+        uint8_t open_min, open_max, close_min, close_max;
+        uint16_t status;
+    } cuts[SWS_SAMPLES] __attribute__((section(".rodata.accu64.after_scopes.final.16.si_write_status"))) = {
+        { 0,  1, 17, 18, 0x561},
+        {15, 17, 29, 31, 0x671},
+        {28, 30, 41, 44, 0x681},
+        {40, 43, 54, 57, 0x681},
+        {53, 56, 67, 70, 0x691},
+        {66, 68, 79, 83, 0x691},
+        {79, 82, 92, 96, 0x691},
+    };
     const struct sws_train *const w = &r->wr;
-    const unsigned delay = r->mode >= SWS_SINGLE ? OWNER_RECENT_DELAY : r->gate;
+    const unsigned delay = r->mode >= SWS_SINGLE ? SWS_OPEN_AGE : r->gate;
+    const uint32_t period = r->bank.next.hi - r->prior_bank.next.hi;
+    /* A refresh opportunity can pass without an observed BANK toggle.
+       The latest edge still anchors the next opportunity. Check the two
+       brackets against the cadence with the missed opportunities counted. */
+    const unsigned lines = (period + WRF_PERIOD / 2) / WRF_PERIOD;
+    const int32_t drift = (int32_t)(period - lines * WRF_PERIOD);
+    const uint32_t target = sws_target(r);
     if (w->offer[0] - w->reference - delay > 8 || w->offer[1] - w->offer[0] > 8 ||
-        w->stamp[0] - w->offer[1] > 8)
+        w->stamp[0] - w->offer[1] > 8 ||
+        !lines || lines > 5 || drift < -96 || drift > 96 ||
+        target - w->ready > WRF_PERIOD || w->guard_open - target > 12 ||
+        w->stamp[SWS_SAMPLES] - (r->bank.old.lo + WRF_PERIOD) > WRF_PERIOD - SWS_REFRESH_SETTLE)
         r->failed |= SWS_APERTURE;
 
-    unsigned previous = 6;
     for (unsigned i = 0; i < SWS_SAMPLES; ++i) {
         const unsigned width = w->stamp[i + 1] - w->stamp[i];
         if (!width || width > 32)
@@ -206,17 +251,14 @@ static SWS_HELPER void sws_grade_train(struct sws_row *r, uint32_t error)
                 r->failed |= SWS_STATE;
             continue;
         }
-        /* Allow the CPU read to straddle individual transitions.
-           Grade ordered serializer states, DMA BUSY and presence of
-           early and late state samples. The 0x300 field can vary. */
-        const unsigned phase = status >> 4 & 15;
-        if ((status & (SI_INTERRUPT | 0x400 | SI_BUSY)) != 0x401 ||
-            phase < previous || phase > 9 || (!i && phase > 7))
+        const uint32_t open = w->stamp[i] - w->offer[1];
+        const uint32_t close = w->stamp[i + 1] - w->offer[0];
+        if (open < cuts[i].open_min || open > cuts[i].open_max ||
+            close < cuts[i].close_min || close > cuts[i].close_max)
+            r->failed |= SWS_APERTURE;
+        else if ((status & ~SI_ERROR) != cuts[i].status)
             r->failed |= SWS_STATE;
-        previous = phase;
     }
-    if (r->mode != SWS_SHAM && previous != 9)
-        r->failed |= SWS_STATE;
 }
 
 static SWS_HELPER void sws_grade(struct sws_packet *p, bool fresh)
@@ -279,7 +321,7 @@ static void si_write_status(struct accu_result *result, unsigned profile)
     struct sws_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     memset(p, 0, sizeof *p);
     p->magic = 0x53575331; /* SWS1 */
-    p->version = 2;
+    p->version = 3;
     p->profile = profile;
     p->code = SWS_CODE;
     p->stride = sizeof p->rows[0];

@@ -8,9 +8,9 @@
     .balign 32
     .globl sws_image
 
-    .macro sws_warm
+    .macro sws_warm bytes
     li      $t0,SWS_CODE
-    addiu   $t1,$t0,SWS_CODE_BYTES
+    addiu   $t1,$t0,\bytes
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -23,7 +23,7 @@
     mfc0    \stamp,$9
     .endm
 
-/* a0: trace, a1: opening age, a2: WR64B or no-store sham.
+/* a0: trace, a1: opening age, a2: WR64B or no-store sham, a3: Count gate.
    Use the SOW1 dependent PIF word as serial phase reference. Time
    through each dependent use (VR4300 UM §6.3.3). Keep everything
    in registers through the last cut, with no MI reads in the train. */
@@ -37,11 +37,19 @@ sws_image:
     sd      $s5,40($sp)
     sd      $s6,48($sp)
     sd      $s7,56($sp)
-    sws_warm
+    /* Only this half of the image is live after the BANK anchor. */
+    sws_warm SWS_DIRECT_ENTRY
+    mfc0    $t8,$9
+.Lrefresh_gate:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$a3
+    bltz    $t0,.Lrefresh_gate
+     nop
     lui     $a3,0xa480
-    li      $t9,0xbfc007c0
-    li      $t8,0x1fc007c0
-    lw      $t0,4($t9)
+    li      $t0,0xbfc007c0
+    li      $t7,0x1fc007c0
+    mfc0    $t9,$9
+    lw      $t0,4($t0)
     or      $t0,$t0,$zero
     mfc0    $v0,$9
 .Lgate:
@@ -52,7 +60,7 @@ sws_image:
      nop
     beqz    $a2,.Lfirst
      mfc0   $v1,$9
-    sw      $t8,16($a3)
+    sw      $t7,16($a3)
 .Lfirst:
     sync
     mfc0    $t7,$9
@@ -83,6 +91,8 @@ sws_image:
     sw      $t4,SWS_STATUS+16($a0)
     sw      $t5,SWS_STATUS+20($a0)
     sw      $t6,SWS_STATUS+24($a0)
+    sw      $t8,SWS_READY($a0)
+    sw      $t9,SWS_GUARD_OPEN($a0)
 
     ld      $s0,0($sp)
     ld      $s1,8($sp)
@@ -99,7 +109,7 @@ sws_image:
 /* a0: trace, a1: optional second PIF word, a2: requested gap.
    The first SI_STATUS load always follows the first SW. The second
    leaves no intervening peripheral traffic before its issue stamp. */
-    sws_warm
+    sws_warm SWS_CODE_BYTES
     lui     $a3,0xa480
     li      $t9,0xbfc007c0
     li      $t8,SI_POSTED_TAG

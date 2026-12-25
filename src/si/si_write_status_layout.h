@@ -14,7 +14,9 @@
 #define SWS_OFFER 4
 #define SWS_STAMPS 12
 #define SWS_STATUS 44
-#define SWS_TRAIN_BYTES 72
+#define SWS_READY 72
+#define SWS_GUARD_OPEN 76
+#define SWS_TRAIN_BYTES 80
 
 #define SWS_DIRECT_FIRST 0
 #define SWS_DIRECT_EARLY 12

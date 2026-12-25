@@ -68,6 +68,10 @@ pxr_image:
 .Lbank_next:
     move    $t5,$t1
     move    $t7,$t0
+    /* Let RI service refresh between BANK observations. */
+    .rept 32
+    nop
+    .endr
     subu    $t2,$t2,$t6
     sltiu   $t2,$t2,16384
     bnez    $t2,.Lbank
