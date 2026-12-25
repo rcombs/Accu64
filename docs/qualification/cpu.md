@@ -5067,6 +5067,63 @@ unresolved.
 The code and complete receipts are indexed under
 `Accu64Validation/runs/ea25448d309725055ed9ea2e6649df689ef6abecc459ea79fb8c403f02ab718a/`.
 
+#### Later IRQ witness and quiet-flank limits
+
+A diagnostic added fourteen comparator observations after CLOSE,
+for sixteen later IRQ brackets including the original two. All
+1,680 visits passed the existing grades. Two passing-V visits on
+the same boot with refresh paused matched on all sixteen brackets,
+the target IRQ at OPEN minus 11 clocks, the launch phase, cache
+tags and local RI BANK. B returned at OPEN plus 81 and 82 clocks.
+The return-to-close interval was three clocks on both visits.
+The sampled IRQ phase leaves both sustained-hold outcomes possible.
+The scanline witness receipts are indexed under
+`Accu64Validation/runs/a7c8e7463a87c2cb492454f9c76ea10170aacb0bb97d8232c474784cdab5b75d/`.
+
+The late flank allows more exact grading. Across the original
+nominal and shifted-period sweeps, the earliest projected IRQ
+upper bound among nonquiet B returns was 37 CPU clocks before
+OPEN with passing V and refresh paused, 67 with empty V and
+refresh enabled, and 109 with passing V and refresh enabled.
+Late-flank margins of 64, 96 and 128 clocks, respectively, leave
+27, 29 and 19 clocks of clearance beyond those observations.
+The IRQ projection separately includes line-period and sampling
+uncertainty. The margins select 741 additional exact same-page
+B-return checks in the original receipts.
+
+Two fresh boots on the same NTSC console passed 9,984 visits,
+including 730 newly exact quiet returns. The ordinary ROM passed
+arguments 21 and 22 and holdouts 7, 12 and 0. The diagnostic ROM
+passed both refresh treatments at H_SYNC 3091, 3093 and 3095.
+The most negative projected IRQ upper bound among nonquiet returns
+in those runs was 37, 68 and 112 clocks before OPEN in the three
+sharpened cases. The receipts are indexed under
+`Accu64Validation/runs/733563689d14b5e588b0e1a9234cfc80182f818d732d6adb18c70f30407124da/`.
+
+#### B-entry timing and explicit Fill I
+
+The integrated arguments 23 and 24 passed 2,304 visits on the NTSC
+console at nominal H_SYNC. The guest checked 519 exact quiet
+refills, 768 exact resident controls, and 357 directly witnessed
+two-outcome holds. All six opening phases were observed for each
+applicable quiet and held path. The existing arguments 0, 8, 12,
+21 and 22 also passed on that boot.
+
+The paused-refresh and enabled-refresh diagnostic builds qualified
+the same grades at H_SYNC 3091, 3093 and 3095 with matching LEAP.
+Within the passing window, enabling refresh shifted both held
+outcomes by 75 CPU clocks. The split was already present at B's
+first instruction and also appeared in explicit Fill I. The
+fixed first-instruction-to-return and return-to-close checks
+passed independently. The timing grade leaves the choice of
+held outcome within each set open.
+
+The integrated, paused and enabled receipts are indexed in
+`Accu64Validation/runs/` under
+`c18fd3a025b2e7900a4cfc8118302d98e7112993b61851ee613c8160c26ecb0b`,
+`ec23eebbb93bb213d44fa8e784b190416f427881bfa7cb8c6944ce24b7b3c858`,
+and `d265cd3146f42cb54545078088b1c6f78e1265fff98d915cf2138ca7ced630fb`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
