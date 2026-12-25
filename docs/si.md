@@ -1270,6 +1270,60 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pif-crossover.z64 559 0x38
 
 [Console qualification](qualification/si.md#pif-read-to-write-terminal-crossover)
 
+### Direct PIF store after a completed upload
+
+On NTSC, #559 parameters `0x44` and `0x48` start the upload-to-store
+sweep in reciprocal orders. A settled guard LW and its dependent use
+anchor PWC1's 48-Count serial cadence and identify the Count half.
+The warmed worker offers a command-free WR64B 4,032 Count after
+that reference. It brackets SI busy clear and raw MI.SI rise, then
+acknowledges the upload and verifies that both interrupt indicators
+are clear. It aligns the next offer to the first reachable instance
+of phase 0 or 24, with an additional dwell of 0 through 960 Count
+in 96-Count steps or 4,128 Count for the settled control. The report
+retains the realized age bracket from both upload witnesses to the
+direct SW.
+
+Five independent visits at each setting cover a write-only poll,
+a dependent LW at +1536 or +1792 Count after the opening stamp, and
+a no-store control for each LW. The annulled SW control retains the
+offer and load schedule.
+The read visits execute no SI or PIF access between the store slot
+and their fixed target LW. The worker keeps stamps in registers and
+warms its fixed trace lines before taking the serial reference.
+The ROM checks both busy bits, the IRQ rise and clear, the late
+quiescent state, the dependent value, and all 16 payload and guard
+words. The worker also verifies that the inherited sticky SI error
+bit stays unchanged. The original packet, SI mask and quiet video
+state are restored before returning to the suite.
+
+The ROM scores the three CPU clocks through the store slot and the
+read-close cadence. In the early interior, with the whole offer
+age at most twelve serial periods after upload completion, the
+write-only idle and IRQ brackets must overlap 33–37 periods from
+upload completion. The dependent close must overlap 70–76 periods
+from that same completion, for either read opening. From twenty
+periods onward the write brackets use a 16–20-period window measured
+from the SW, and the dependent read bands are tied to the SW and
+their own phase. The transition between the two interiors remains
+available in the raw packet. The shortest and settled controls also
+grade the excess write time and the read delay against the
+same-phase controls. The settled +1536 visit still scores a delay,
+and the +1792 visit scores agreement within two periods.
+
+The #559 Default row runs the earliest and settled cases at both
+phases using the same worker and grade. Its SOW1 RAW packet remains
+available, and the text diagnostics report the PUC1 opening,
+Count half, upload and store edges, and read close.
+[Nintendo SI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 pif-upload-store.z64 559 00000044
+python3 tools/check_si_upload_store.py --check mailbox.bin
+```
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
