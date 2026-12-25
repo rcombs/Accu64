@@ -7,6 +7,7 @@ enum {
     PXR_DIRECT = 0, PXR_DMA, PXR_WIDTHS,
     PXR_PHASES = 2, PXR_VISITS = 2,
     PXR_FIRST = 144, PXR_LAST = 624, PXR_SETTLED = 8400,
+    PXR_GUARD_MIN = 20 * SIR_PERIOD_COUNT,
     PXR_NEAR_AGES = (PXR_LAST - PXR_FIRST) / SIR_PERIOD_COUNT + 1,
     PXR_AGES = PXR_NEAR_AGES + 1,
     PXR_ROWS = PXR_VISITS * PXR_PHASES * PXR_WIDTHS * PXR_AGES,
@@ -87,12 +88,16 @@ static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct
     if (((r->ack_status | r->tail_status) & (SI_BUSY | SI_INTERRUPT)) ||
         ((r->ack_mi | r->tail_mi) & MI_SI))
         failed |= OWNER_TAIL;
-    if (t->bank[2] != !r->visit || t->bank[1] - t->bank[0] > 128 ||
-        t->reference[0] - t->bank[1] > 4096)
+    const uint32_t guard_age = t->reference[0] - t->bank[1];
+    if (t->bank[2] != !r->visit || t->bank[1] - t->bank[0] > 128 || guard_age > 4096)
         failed |= OWNER_SETUP;
     const uint32_t opening = 2 * (t->offer[0] - t->reference[0]) +
                              (t->offer[1] - t->offer[0]) - (t->reference[1] - t->reference[0]);
-    if (!pxr_taps(t->reference) || !pxr_taps(t->offer) || !pxr_taps(t->close) || opening != clocks ||
+    /* Time from the closing BANK tap through the posted stamps and
+       dependent guard LW. The measured minimum exceeds the floor by
+       more than one serial period across both BANK polarities. */
+    if (guard_age < PXR_GUARD_MIN ||
+        !pxr_taps(t->reference) || !pxr_taps(t->offer) || !pxr_taps(t->close) || opening != clocks ||
         t->close[0] - t->offer[2] > 64 || t->first_count - t->close[0] > 64 ||
         t->idle[1] - t->idle[0] > 48 || t->irq[1] - t->irq[0] > 48)
         failed |= OWNER_TIMING;
