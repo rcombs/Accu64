@@ -1115,7 +1115,8 @@ including the polling line on the first restore. It keeps state
 in registers through ACK. Separate SI_STATUS and raw MI.SI
 reads supply the last-negative and first-positive timestamps,
 and the first poll must see DMA busy with raw MI.SI clear.
-The worker adds an MI.SI observation between SI_STATUS reads
+The worker waits in registers until shortly before each retirement
+window. It then adds an MI.SI observation between SI_STATUS reads
 while both completion signals are pending.
 Each terminal bracket must be at most 64 Count wide and
 intersect the corresponding NTSC service window. Both recent
