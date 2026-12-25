@@ -1003,6 +1003,41 @@ The `uncached-count-store-turn-c56ceb74f6f1` archive contains the
 five scoped ROMs, raw packets, exact handoff and native comparison.
 [Fixture and decoder](../memory-map.md#count-publication-and-the-immediate-consumer)
 
+### Halted SP Count consumers
+
+The two direct NTSC SC64 boots of #1457/`0x24` and /`0x28`
+each passed 576 SCT1 rows and 72 matched RI BANK groups.
+Both SP mappings, all six realized phases and both visit orders
+reproduced the same per-phase Count and closing-half expectations.
+The ROM ran the unchanged SCR1 setup and recovery. The RAM SCT1,
+SCR1, YRF1 and IPL3 Count controls passed.
+
+For all three gaps, the dependent SW and register copy report the
+same early Count and all consumers report the same late Count.
+The store adds three CPU clocks at the same dependency in either
+epoch. In the seeded gap-zero pair the dependent closes are one
+CPU clock earlier than their independent controls. The other
+dependency contrasts are zero.
+
+The same forward ROM completed 576 rows with all fixture guards
+on ares `a1f53fbe` and Mupen `3d659517`. Both match the seeded
+Count observations. In the retained arms, the immediate dependent
+value is one Count late on six of twelve visits for each consumer,
+gap and SP mapping on both models. The discrepancy survives the
+register copy. In Mupen, the seeded gap-zero copy closes at 455
+CPU clocks versus 451 on hardware, and the NOP at 454 versus 452.
+Ares closes the copy at 452 and matches the NOP. These observations
+constrain both consumer timing and store turnaround at the fixed
+clock cut. Individual opcode fetch grants remain unresolved.
+
+The addressed SHA-256 is
+`727c27179ba107125a71d779101ca1c1a7823133a8ffc3afd30bf1f05b91a91e`.
+The forward ROM SHA-256 is
+`0edfe1df30e335deb33b4ea4982dca1ad3f15b5d8c9c1bb414df7124ae32a1af`.
+The captures, pinned emulator receipts and signed comparisons are in
+`Accu64Validation/runs/sp-count-consumer-return-727c27179ba1/`.
+
+
 ## Reciprocal VI origin during uncached RDRAM fetch
 
 Two independent direct SummerCart64 cold boots ran ROM
