@@ -66,6 +66,11 @@ sir_train_image:
     b       .Lgate_next
      addu   $v0,$v0,$a2
 
+    /* Use the remaining padding for the alternate-gap dispatch. */
+.Lalternate:
+    b       .Lgate_next
+     move   $v0,$at
+
     /* The final-word LW occupies the same scratch PC as SIR1's
        target. Every visit uses this instruction and its dependent OR.
        VR4300 UM §12.5.4 describes the external uncached read request. */
@@ -111,11 +116,11 @@ sir_train_load:
 .Llanes:
     sir_train_lane $s0,$gp,1,.Llead
     sir_train_lane $s1,$gp,0,.Lnext
-    sir_train_lane $s2,$fp,1,.Lnext
+    sir_train_lane $s2,$fp,1,.Lalternate
     sir_train_lane $s3,$fp,0,.Lnext
-    sir_train_lane $s4,$k0,1,.Lnext
+    sir_train_lane $s4,$k0,1,.Lalternate
     sir_train_lane $s5,$k0,0,.Lnext
-    sir_train_lane $s6,$k1,1,.Lnext
+    sir_train_lane $s6,$k1,1,.Lalternate
     sir_train_lane $s7,$k1,0,.Lpublish
 
 .Llead:
@@ -166,10 +171,15 @@ sir_train_load:
     move    $s5,$a3
     move    $a3,$a2
     move    $a2,$a1
+    /* The fourth argument is zero for equal gaps, one for the
+       middle-read controls, two for a fixed target, or the alternate gap. */
     li      $a1,SIL_RUNNER
     addiu   $a1,$a1,.Llanes-sir_train_image
     beqz    $s5,.Lbegin
-     nop
+     move   $at,$a2
+    sltiu   $v0,$s5,SIR_FIXED_MODE+1
+    beqz    $v0,.Lbegin
+     move   $at,$s5
     addiu   $a1,$a1,.Lmiddle_lanes-.Llanes
 .Lbegin:
     ori     $t2,$zero,SIR_QUIET_COUNT
@@ -221,6 +231,6 @@ sir_train_load:
     sir_train_lane $s1,$gp,0,.Lmiddle_ref
     sir_train_lane $s2,$fp,1,.Lmiddle_close
     sir_train_lane $s3,$fp,0,.Lpublish
-    .balign 32
+    .org sir_train_image+SIR_CODE_BYTES
 sir_train_end:
     .set pop

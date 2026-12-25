@@ -107,7 +107,7 @@ static void si_posted_scope_profiles(struct accu_result *result)
         sic_run(result, true);
     else if (scope == SIR_PAUSED_SCOPE || scope == SIR_ENABLED_SCOPE)
         si_read_recovery_scope(result, scope == SIR_ENABLED_SCOPE);
-    else if (scope >= SIR_TRAIN_PAUSED && scope <= SIR_FIXED_ENABLED &&
+    else if (scope >= SIR_TRAIN_PAUSED && scope <= SIR_MIXED_ENABLED &&
              (scope - SIR_TRAIN_PAUSED) % 4 == 0)
         si_read_recovery_train(result, scope);
     else if (scope == ACCU_SI_POSTED_RETURN_SCOPE)

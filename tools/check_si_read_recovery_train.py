@@ -22,11 +22,15 @@ MIDDLE_GAPS = (510, MIDDLE_OMIT_MIN, 557, 2093, 3582, 5118)
 MIDDLE_EXPECTED = 24 * len(MIDDLE_GAPS)
 FIXED_GAPS = MIDDLE_GAPS[:4]
 FIXED_EXPECTED = 96 * len(FIXED_GAPS)
+MIXED_PERIODS = ((31, 31), (32, 32), (33, 33), (34, 34), (35, 35), (31, 32), (32, 31))
+MIXED_GAPS = tuple(tuple(1018 + 2 * PERIOD * (n - 31) for n in pair) for pair in MIXED_PERIODS)
+MIXED_EXPECTED = 64 * len(MIXED_GAPS)
 LAYOUTS = {
     b'SITR': (HEADER, GAPS, EXPECTED, 0xa8),
     b'SIHE': (HALF_HEADER, HALF_GAPS, HALF_EXPECTED, 0xb0),
     b'SIM1': (HEADER, MIDDLE_GAPS, MIDDLE_EXPECTED, 0xb8),
     b'SIFO': (HEADER, FIXED_GAPS, FIXED_EXPECTED, 0xc0),
+    b'SIMT': (HALF_HEADER, MIXED_GAPS, MIXED_EXPECTED, 0xc8),
 }
 
 
@@ -70,7 +74,9 @@ def decode(raw):
     half_edge = name == 'SIHE'
     fixed = name == 'SIFO'
     matrix = name == 'SIM1' or fixed
-    edge = half_return_edge if half_edge else return_edge
+    mixed = name == 'SIMT'
+    cpu_gaps = half_edge or mixed
+    edge = half_return_edge if cpu_gaps else return_edge
     if len(raw) < header.size:
         raise ValueError('Truncated PIF train header')
     h = header.unpack_from(raw)
@@ -83,24 +89,31 @@ def decode(raw):
     if mailbox and (mailbox['raw_magic'], mailbox['parameter']) != (name, selector + 4 * h[6]):
         raise ValueError('PIF train signature or refresh mode differs from selector')
     packet.update(name=name, before=h[15:31], after=h[31:47], mailbox=mailbox, trains=[])
-    if half_edge:
+    if cpu_gaps:
         packet['phase_origin'] = h[47]
     for n, r in enumerate(ROW.iter_unpack(raw[header.size:])):
         run, slot = divmod(n, len(gaps))
         reverse = run % 2
-        gap = gaps[-1 - slot if reverse else slot]
-        lead = gap if half_edge else 8237 + (run // 2 + reverse) % 2 * PERIOD
-        if r[:3] != (gap, lead, reverse):
+        arm = len(gaps) - 1 - slot if reverse else slot
+        if mixed:
+            gap, alternate = gaps[arm]
+            packed_gap, lead = (alternate << 16) | gap, 2 * 8237
+        else:
+            gap = packed_gap = alternate = gaps[arm]
+            lead = gap if half_edge else 8237 + (run // 2 + reverse) % 2 * PERIOD
+        if r[:3] != (packed_gap, lead, reverse):
             raise ValueError(f'Unexpected PIF train at index {n}')
         train = dict(gap=gap, lead=lead, reverse=bool(reverse), flags=r[3], bank=r[4:6], epoch=r[6], end=r[7],
                      si_before=r[8:11], si_after=r[11:14], reads=[])
+        if mixed:
+            train.update(alternate_gap=alternate, schedule=MIXED_PERIODS[arm])
         earliest = 0
         for i in range(4 if matrix else READS):
             if matrix and gap >= MIDDLE_OMIT_MIN and i == 2:
                 continue
             issue, close, value = r[14 + 7*i:17 + 7*i], r[17 + 7*i:20 + 7*i], r[20 + 7*i]
             read = dict(slot=i, issue=issue, close=close, value=value)
-            if half_edge and valid_taps(issue) and valid_taps(close):
+            if cpu_gaps and valid_taps(issue) and valid_taps(close):
                 read['latency_clocks'] = clocks(issue, 2, close, 0)
                 read['issue_half'] = half(issue)
                 read['issue_bridge'] = (2 * delta(issue[2], h[47]) + half(issue)) % 6
@@ -122,7 +135,7 @@ def decode(raw):
                                     phase_clocks=(after_ref + ref_age) % (2 * PERIOD), anchored_margin=excess)
                     train['reads'].append(read)
                     continue
-                minimum = edge(lead if i == 1 else gap)
+                minimum = edge(lead if i == 1 else alternate if i % 2 else gap)
                 excess = duration - minimum
                 read.update(gap_clocks=opening, return_clocks=duration, minimum_clocks=minimum,
                             excess_clocks=excess,
@@ -206,6 +219,31 @@ def summarize_middle(packet):
     return rows
 
 
+def mixed_reply(read):
+    if read.get('phase_clocks') != 0:
+        return 'off-grid' if 'phase_clocks' in read else 'unresolved'
+    if read['slip'] is None:
+        return 'rejoined'
+    return {0: 'prompt', 1: 'one-period late'}.get(read['slip'], 'later' if read['slip'] > 1 else 'early')
+
+
+def mixed_windows(packet):
+    """Count one- and two-gap windows in chronological order, retaining middle outcomes."""
+    windows = defaultdict(Counter)
+    for train in packet['trains']:
+        if train['flags']:
+            continue
+        schedule = train['schedule']
+        reads = train['reads']
+        outcomes = [mixed_reply(read) for read in reads]
+        for end in range(2, len(reads)):
+            for width in range(1, min(2, end - 1) + 1):
+                start = end - width
+                gaps = tuple(schedule[lane % 2] for lane in range(start + 1, end + 1))
+                windows[schedule, gaps, outcomes[start], tuple(outcomes[start + 1:end])][outcomes[end]] += 1
+    return windows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('packet', type=Path)
@@ -240,6 +278,11 @@ def main():
                 gap, opening, middle, floor = key
                 print(f'gap {gap} Count, target opens {opening}, middle extra {middle}, '
                       f'earliest return {floor} CPU clocks: target extra {dict(sorted(values.items()))}')
+        elif magic == 'SIMT':
+            for (schedule, gaps, prior, middle), targets in sorted(mixed_windows(packet).items()):
+                spare = sum(gaps) - 30 * len(gaps)
+                print(f'arm {schedule}, periods {gaps}, nominal spare {spare}, prior {prior}, '
+                      f'middle {middle}: {dict(sorted(targets.items()))}')
         else:
             lengths, leads, spacings = summarize(packet)
             for key, late in sorted(lengths.items()):
