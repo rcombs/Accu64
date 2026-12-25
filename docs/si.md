@@ -3072,13 +3072,16 @@ without adding the wire service of an RD64B transaction.
 [§12.5.4, uncached accesses](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
 
 The disassembled padding path suggests a double nibble advance
-and additional work when the pointer carries. On the console,
-the early WR-to-close lower edge follows 11 SM5 words per
-padding byte and seven additional words per eight-byte carry.
-The guest checks the realized phase, raw IRQ, packet and upload
-restoration. It grades a lower bound on each early close with
-one SM5 word of phase allowance and checks the settled dependent
-LW latency floor. Extra observed periods remain in the packet.
+and additional work when the pointer carries. The guest requires
+the first pre-WR Count tap to be 192 CPU clocks after the first
+guard-close tap. The first eligible early close from that guard
+is at SM5 word 96 for command 0 or word 175 for command 1, plus
+11 words per padding byte and seven per eight-byte carry for
+command 1. Each early close must reach that slot within three
+CPU clocks of dependent-observer skew. The packet retains any
+additional late periods. The guest also checks the realized
+phase, raw IRQ, packet and upload restoration, and the settled
+dependent LW latency floor.
 [SM5 parser disassembly](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/main/pif.sm5.asm#L1062-L1096) ·
 [Sharp SM5 instruction timing](https://ultra64.ca/files/other/CIC/n64_cic3.pdf#page=23)
 
