@@ -1116,6 +1116,11 @@ must place the recent edge at least 192 Count later, including
 polling and offer uncertainty. The earlier grade of 2,300–3,350
 Count applies on the legacy path outside NTSC.
 
+The NTSC first poll also checks raw mask `0x460` at its fixed
+warmed aperture. Bit 3 must survive the restore and ACK, and
+the adjacent direct-store visit must have set it. The raw
+phase-dependent `0x100` bit remains visible in the packet.
+
 The test checks all 16 restored words. SI stays masked through
 the final ACK and the 131,072-Count window that checks and
 acknowledges any duplicate completion. Select #559 with parameter
@@ -1123,6 +1128,44 @@ zero for a cold `SOW1` mailbox, or use `RUN 559` and `RAW 559`
 to retain the same packet alongside the Default verdict.
 [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 [Console qualification](qualification/si.md#si-completion-ownership)
+
+### Direct PIF write error and raw WR64B states
+
+`RUN 559 0000003c` and `RUN 559 00000040` select SWS1. The two
+orders start with command-free WR64B and no-DMA visits, a fresh
+single direct PIF SW and an explicitly acknowledged separated
+pair. The first short retrigger after those controls captures
+the transition from clear to sticky error on a cold boot. The
+remaining direct visits sweep the second store gap and compare
+the original and replacement values of the second PIF word.
+The test restores the original packet and checks all 16 words.
+
+The direct worker bracket records the first SW and its first
+status result, then the second SW and the next status result.
+The WR64B worker uses a dependent PIF guard read as its serial
+phase reference, as in SOW1. It samples seven ordered, separate
+SI_STATUS reads with Count endpoints and no intervening MI
+reads or trace stores. The no-DMA visits use the same read
+instructions and report their actual opening brackets. Raw MI.SI
+is captured separately at completion and ACK. A STATUS write of
+`8`, an idle dwell, later accepted writes and an RD64B data
+control test the lifetime of the latched error. SI is masked
+and VI is stopped throughout the measurement.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks data ownership at the short gaps and in the
+acknowledged, separated control. The intermediate gaps retain
+the realized outcome and raw status. It checks the bit 3
+transition and its retention through all later controls. Each
+active WR64B trace must show busy with raw `0x400` set, an
+early serializer state of 6 or 7, and ordered progress to 9.
+The sampled phase can skip a state between reads. The no-DMA
+controls must remain idle and preserve the incoming error bit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-write-status.z64 559 0000003c
+python3 -B tools/check_si_write_status.py mailbox.bin --check
+```
 
 ### Direct PIF read during a posted write
 
