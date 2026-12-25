@@ -15,6 +15,7 @@ enum {
 struct pxr_trace {
     uint32_t reference[3], offer[3], close[3];
     uint32_t guard, first_status, first_count, idle[2], irq[2], done_status, done_mi;
+    uint32_t bank[3];
 };
 struct pxr_row {
     uint32_t visit, age, phase, width, flags;
@@ -39,6 +40,7 @@ _Static_assert(offsetof(struct pxr_trace, reference) == PXR_REFERENCE &&
                offsetof(struct pxr_trace, irq) == PXR_IRQ &&
                offsetof(struct pxr_trace, done_status) == PXR_DONE_STATUS &&
                offsetof(struct pxr_trace, done_mi) == PXR_DONE_MI &&
+               offsetof(struct pxr_trace, bank) == PXR_BANK &&
                sizeof(struct pxr_trace) == PXR_TRACE_BYTES && sizeof(struct pxr_packet) <= ACCU_probe_packet_BYTES,
                "PXR1 sampler and packet layout");
 
@@ -81,6 +83,9 @@ static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct
     if (((r->ack_status | r->tail_status) & (SI_BUSY | SI_INTERRUPT)) ||
         ((r->ack_mi | r->tail_mi) & MI_SI))
         failed |= OWNER_TAIL;
+    if (t->bank[2] != !r->visit || t->bank[1] - t->bank[0] > 128 ||
+        t->reference[0] - t->bank[1] > 4096)
+        failed |= OWNER_SETUP;
     const uint32_t opening = 2 * (t->offer[0] - t->reference[0]) +
                              (t->offer[1] - t->offer[0]) - (t->reference[1] - t->reference[0]);
     if (!pxr_taps(t->reference) || !pxr_taps(t->offer) || !pxr_taps(t->close) || opening != clocks ||
@@ -90,13 +95,12 @@ static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct
     return failed;
 }
 
-static PXR_TEXT bool pxr_edge(const volatile uint32_t bracket[2], unsigned center)
+static PXR_TEXT bool pxr_edge(const volatile uint32_t bracket[2], unsigned center, unsigned late)
 {
-    /* The serial service can shift by a period at the measured phase.
-       Keep that allowance separate from the last-negative/first-positive
-       polling aperture, which must intersect the service window. */
+    /* Keep the service uncertainty separate from the polling
+       aperture, which must intersect the service window. */
     return accu_timing_at_least(bracket[1], center - SIR_PERIOD_COUNT) &
-           accu_timing_at_most(bracket[0], center + SIR_PERIOD_COUNT);
+           accu_timing_at_most(bracket[0], center + late);
 }
 
 static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
@@ -113,20 +117,24 @@ static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
                                  (mid ? (dma ? SIR_PERIOD_COUNT : 0) : SIR_PERIOD_COUNT / 2);
         const unsigned following = t->offer[0] - t->reference[0] + settled;
         const unsigned center = following > plateau ? following : plateau;
-        bool passed = pxr_edge(t->idle, center) & pxr_edge(t->irq, center);
+        /* The settled WR64B control can move an additional period
+           with the same opening, busy witness and detector. A DMA
+           offer includes source service before serial retirement. */
+        const unsigned late = (dma && following >= plateau ? 2 : 1) * SIR_PERIOD_COUNT;
+        bool passed = pxr_edge(t->idle, center, late) & pxr_edge(t->irq, center, late);
 
         if (r->age == PXR_FIRST) {
-            /* Within each visit, both witnesses must date the earliest
-               write at least four serial periods slower than its
-               same-width, matched-phase settled control. */
+            /* Compare against the same phase and width in this
+               traversal, including the settled DMA service allowance. */
             const unsigned step = cells - per_age;
             const volatile struct pxr_trace *const q = &p->row[r->visit ? i - step : i + step].trace;
             const int early = t->offer[0] - t->reference[0];
             const int quiet = q->offer[0] - q->reference[0];
             const int idle_excess = (int)t->idle[0] - early - ((int)q->idle[1] - quiet);
             const int irq_excess = (int)t->irq[0] - early - ((int)q->irq[1] - quiet);
-            passed &= accu_timing_at_least(idle_excess, 4 * SIR_PERIOD_COUNT) &
-                      accu_timing_at_least(irq_excess, 4 * SIR_PERIOD_COUNT);
+            const unsigned contrast = (dma ? 3 : 4) * SIR_PERIOD_COUNT;
+            passed &= accu_timing_at_least(idle_excess, contrast) &
+                      accu_timing_at_least(irq_excess, contrast);
         }
         if (!passed) {
             r->flags |= OWNER_TIMING;
@@ -148,7 +156,7 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     volatile const uint32_t *const vi = (void *)0xa4400000u;
     p->magic = PXR_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof p->row[0];
     p->expected = PXR_VISITS * cells;
     p->full = 1;

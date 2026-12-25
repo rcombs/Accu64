@@ -13,6 +13,7 @@
 #define PXR_IRQ            56
 #define PXR_DONE_STATUS    64
 #define PXR_DONE_MI        68
-#define PXR_TRACE_BYTES    72
+#define PXR_BANK           72
+#define PXR_TRACE_BYTES    84
 
 #endif

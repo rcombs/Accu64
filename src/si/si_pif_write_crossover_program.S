@@ -46,6 +46,39 @@ pxr_image:
     bnez    $t0,.Lrest
      nop
 
+    /* Observe a rising BANK edge on the forward visit and a falling
+       edge on the return. Refresh stays enabled. The edge brackets
+       the RI starting state before the PIF read supplies serial phase. */
+    lui     $a2,0xa470
+    mfc0    $t6,$9
+    move    $t7,$t6
+    lw      $t5,16($a2)
+    srl     $t5,$t5,16
+    andi    $t5,$t5,1
+.Lbank:
+    mfc0    $t0,$9
+    lw      $t1,16($a2)
+    srl     $t1,$t1,16
+    andi    $t1,$t1,1
+    mfc0    $t2,$9
+    beq     $t1,$t5,.Lbank_next
+     nop
+    bne     $t1,$a3,.Lbank_done
+     nop
+.Lbank_next:
+    move    $t5,$t1
+    move    $t7,$t0
+    subu    $t2,$t2,$t6
+    sltiu   $t2,$t2,16384
+    bnez    $t2,.Lbank
+     nop
+    b       .Lbad
+     nop
+.Lbank_done:
+    sw      $t7,PXR_BANK($a0)
+    sw      $t2,PXR_BANK+4($a0)
+    sw      $t1,PXR_BANK+8($a0)
+
     /* Same dependent guard read as PWC1. Reference, gate, issue and
        both polling paths stay in the prefilled image. No trace or
        stack writes occur between the guard and terminal observations. */
