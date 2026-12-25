@@ -947,6 +947,52 @@ The addressed request SHA-256 is
 The archive is `Accu64Validation/runs/si-direct-pif-recovery-train-c1e6a962b28c/`.
 [Fixture and decoder](../si.md#consecutive-direct-pif-reads)
 
+### SIHE single-CPU-clock direct PIF edge
+
+Direct NTSC SummerCart64 cold captures with #559 selectors
+`0xb0` and `0xb4` passed all 432 trains each. The paused and
+enabled runs put the 16,475-clock opening in opposite absolute
+Count halves. The earliest return stayed at 18,432 clocks from
+the prior reply. Each train uses that device-relative anchor and
+records a guarded DPC Count origin for the CPU/RCP phase comparison.
+
+| Gap (CPU clocks) | Earliest return from preceding reply | Opening-to-reply interval |
+| ---: | ---: | ---: |
+| 1,018 | 2,976 | 1,958 |
+| 1,019 | 2,976 | 1,957 |
+| 1,020 | 3,072 | 2,052 |
+| 16,474 | 18,432 | 1,958 |
+| 16,475 | 18,432 | 1,957 |
+| 16,476 | 18,528 | 2,052 |
+| 16,570 | 18,528 | 1,958 |
+| 16,571 | 18,528 | 1,957 |
+| 16,572 | 18,624 | 2,052 |
+
+The cold paused run observed seven displaced closes and the cold
+enabled run observed six. These closes were one to three CPU clocks
+past a 96-clock slot. On-grid replies sometimes used one or two extra
+periods at the same exact gap and opening phase. Both refresh modes
+showed this behavior. A one-clock shift across the boundary forces
+the later slot independently of these extra periods. The ROM checks
+every measured reply against its applicable lower edge.
+
+Both warm scopes passed, along with SIL1, SIC1, and both SIR1
+and SITR refresh modes. The unparameterized #559 row passed
+before and after the scopes in 197.178 and 163.951 ms from guest
+test begin to end. The warm SIHE runs took 2.987 and 2.984 seconds
+and are explicit selections.
+
+Replays with the pinned ares `aa45a0b2` and Mupen `2b1aa27e`
+returned a period later at all 112 continuations per boundary gap
+(1,019, 16,475, and 16,571) per refresh mode. They used the earlier
+slot at the adjacent shorter gap. Their later replies satisfy the
+lower-bound verdict. The raw packets show the one-clock discrepancy.
+
+The addressed request SHA-256 is
+`59b76f5aacc95d1d7554de36391f35fd92c78b08df1c613e23d9cb34d1be72e5`.
+The archive is `Accu64Validation/runs/si-direct-pif-half-edge-59b76f5aacc9/`.
+[Fixture and decoder](../si.md#direct-pif-read-at-the-single-cpu-clock-boundary)
+
 ### SIC1 idle SI register and PIF return clocks
 
 Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each
