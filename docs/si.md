@@ -1577,6 +1577,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wrr1.z64 559 0x58
 python3 -B tools/check_si_wr64_return.py mailbox.bin --check --rows
 ```
 
+### SI status after a preceding read
+
+On NTSC, #559 selectors `0x64` and `0x68` run the WRH1 sweep in
+reciprocal orders. Selector `0x6c` runs one guard opening and BANK
+direction. Every visit launches WR64B in the same quiet interval
+as WRR1. The PIF guard anchors the offer and the calibrated DPC
+origin identifies its CPU/RCP phase.
+
+One arm reads SI_STATUS or SI_DRAM_ADDR at +4 CPU clocks with the
+SWS1 store prefix. A register-only arm takes a timed branch path
+to reach the same second-read PC. Separate clock visits retain
+the first opening and close and check the second opening to one
+CPU clock for each arm. The second sample is a dependent SI_STATUS
+read. The program takes the reachable cuts from +31 through +37
+CPU clocks, starting at the close of the first read. Separate
+visits sample the cursor at +30 through +33. [VR4300 User's Manual
+§§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The copied worker warms both paths before acquiring the serial
+reference. The first word stays in a GPR through the second
+observation and the IRQ poll. Trace stores follow retirement.
+The scope retains both BANK brackets, the exact sampled PCs
+relative to the offer, the two returned words and their close
+timestamps. The ROM checks the matched clocks and phase, raw
+status and sticky error, source and destination guards, transfer
+completion, IRQ and ACK.
+
+The qualified pairs returned the same second status word and closed
+on the same CPU clock after either first read or the register-only
+path. The second read takes 24–25 clocks. At DPC residues 3 and 5
+the +4 prefix closes at +33 and +34, respectively. A reachable
++33 read reports `0x671`, and +34 through +37 report `0x681`.
+For the single cursor probes the first eight-byte advance is
+visible at +31 in residue 3 and +32 in residue 5.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrh1.z64 559 0x64
+python3 -B tools/check_si_wr64_history.py mailbox.bin --check
+```
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
