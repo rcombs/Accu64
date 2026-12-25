@@ -2208,7 +2208,8 @@ static void owner_quiet(struct owner_trial *r, uint32_t origin)
         r->failed |= OWNER_TAIL;
 }
 
-static bool owner_settled_anchor(struct owner_bank *bank)
+__attribute__((noipa, section(".text.accu64.after_scopes.final.4.si_owner_restore")))
+static bool owner_bank_edge(struct owner_bank *bank)
 {
     const uintptr_t ri = 0xa4700010u;
     const uint32_t start = count_now();
@@ -2225,7 +2226,6 @@ static bool owner_settled_anchor(struct owner_bank *bank)
         if ((current ^ before) & OWNER_RI_BANK) {
             bank->edge = (struct accu_refresh_edge){lower, upper};
             bank->before = current;
-            while (count_now() - upper < OWNER_SETTLED_GATE) {}
             return upper - lower <= 96;
         }
         if (upper - start >= 16384) {
@@ -2252,9 +2252,16 @@ static void owner_restore_packet(struct owner_trial *r, struct owner_bank *bank,
        settled offer, including the pre-offer guard service. Place the
        offer in the quiet part after the fourth opportunity.
        The copied worker still warms and takes its own PIF phase reference. */
-    if (settled && !owner_settled_anchor(bank)) {
-        r->failed |= OWNER_SETUP;
-        return;
+    if (settled) {
+        /* The first edge search can fetch cold observer instructions,
+           particularly after a different copied SI worker has run. */
+        struct owner_bank warm;
+        owner_bank_edge(&warm);
+        if (!owner_bank_edge(bank)) {
+            r->failed |= OWNER_SETUP;
+            return;
+        }
+        while (count_now() - bank->edge.upper < OWNER_SETTLED_GATE) {}
     }
     const bool complete = ((bool (*)(struct owner_restore *, unsigned))ACCU_SCRATCH(si_stream_code))(s, r->delay);
     if (settled) {
