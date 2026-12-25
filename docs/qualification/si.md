@@ -2057,3 +2057,36 @@ The exact scoped ROMs and raw packets are under
 `Accu64Validation/runs/dirty-lw-consumer-overlap-827f24d9002f/`.
 Addressed request SHA-256
 `827f24d9002f79108e41281ae37c312c8c931cfa271b2fcbc5e9c160b52b256f`.
+
+## SFE1 CPU fetch during a direct PIF data write
+
+Two independent NTSC direct SummerCart64 boots passed all 108 SFE1
+visits on #2871/3, including the existing 90 compact SFO1 visits.
+Every resolved CPU-clock interval matched across the boots. DMEM
+and IMEM took 301–303 clocks for the eight-instruction call and
+1,261–1,263 for the 40-instruction call, yielding 30 clocks per
+extra instruction. The warmed cached control took 13 and 45
+clocks. All paired posted-minus-idle intervals were zero.
+
+The four-read SI_STATUS train added 84 CPU clocks over the
+eight-ADDIU control in DMEM and IMEM, and 88–89 in cached RDRAM.
+The posted-minus-idle train contrast was zero at every phase.
+The timing includes each dependent OR and its instruction fetch.
+
+All posted arms opened at +76–79 Count from the write slot and
+read `0xb83` before and `0xb93` after their timed bodies. The
+completion brackets were 43 Count wide and fell within
++829–975 Count across the two boots. The offer-to-open bracket
+and common RI-relative opening are separate from completion.
+
+Warm Default passed before and after the holdouts. The full warm
+scope matched the same 108 intervals with the inherited SI_ERROR
+bit set. The warm holdouts covered #1491, #559, #1266, #2529
+and both reciprocal SFO1 sweeps.
+
+The addressed request SHA-256 is
+`0fdf4cb879c6e0dfacb915670add4624367f03bc8df18b761183464735b73a89`.
+The scope ROM SHA-256 is
+`dd772cc77f14784219d9276b164ff2a767ea0787807930855554fc7991540371`.
+The ROMs, packets and scoped verification are under
+`Accu64Validation/runs/si-serial-busy-sp-fetch-0fdf4cb879c6/`.
