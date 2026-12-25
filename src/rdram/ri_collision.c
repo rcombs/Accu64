@@ -8,6 +8,7 @@
 #include "refresh_hw.h"
 #include "report.h"
 #include "ri_collision_layout.h"
+#include "ri_strobe_admission_layout.h"
 #include "scratch_code.h"
 #include "test_policy.h"
 
@@ -46,6 +47,7 @@ static const int16_t dense_shots[] = {-21, -19, -17, -16, -15, -13, -11};
 static const int16_t compact_shots[] = {-160, -16, -10};
 static const int16_t sweep_shots[] = {-160, -30, -24, -20, -18, -16, -14, -12, -10, -6, 4, 144};
 extern const uint32_t rcs_sampler[], rcs_shot[], rcs_refill[], rcs_no_shot[], rcs_no_refill[];
+extern bool accu_ri_strobe_admission(struct accu_result *, unsigned);
 _Static_assert(KINDS == 4 && sizeof(struct trace) == 184 && sizeof(struct visit) == 196 &&
                offsetof(struct trace, post) == RCS_POST && offsetof(struct trace, shot) == RCS_SHOT &&
                offsetof(struct trace, refill) == RCS_REFILL && offsetof(struct trace, confirm) == RCS_CONFIRM &&
@@ -177,6 +179,15 @@ static void ri_collision(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= RSA_FORWARD) {
+        if (is_memory_expanded())
+            accu_ri_strobe_admission(result, profile);
+        else
+            accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!profile && is_memory_expanded() && !accu_ri_strobe_admission(result, 0))
+        return;
     if (profile == RBH_FORWARD || profile == RBH_REVERSE) {
         ri_bank_hold(result, profile);
         return;
@@ -256,8 +267,7 @@ static const struct accu_parameter_range ranges[] = {
     {RCD_OTHER_PAGE, RCD_OTHER_PAGE, 1, "Cached and uncached BANK sweep with a displaced-page prime"},
     {RCD_BRANCH_SAME_PAGE, RCD_BRANCH_SAME_PAGE, 1, "Quiet branch and delay-slot dependencies with a same-page prime"},
     {RCD_BRANCH_OTHER_PAGE, RCD_BRANCH_OTHER_PAGE, 1, "Quiet branch and delay-slot dependencies with a displaced-page prime"},
-    {RBH_FORWARD, RBH_FORWARD, 1, "BANK cutoff and RAM hold with color off and empty V"},
-    {RBH_REVERSE, RBH_REVERSE, 1, "BANK cutoff and RAM hold in reciprocal order"},
+    {RBH_FORWARD, RSA_COMPACT, 1, "BANK cutoff and RAM admission"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};
