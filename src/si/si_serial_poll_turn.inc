@@ -181,6 +181,9 @@ static void spt_visit(volatile struct spt_packet *p, unsigned visit, unsigned ph
             r->flags |= SFE_BAD_BODY;
 }
 
+/* Keep post-capture grading constants in the SI overlay. */
+#define SPT_GRADE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.300.spt_grade")))
+
 static bool spt_grade_trains(struct accu_result *result, const volatile struct spt_row *first,
                              int step, bool cached, unsigned phase)
 {
@@ -188,9 +191,9 @@ static bool spt_grade_trains(struct accu_result *result, const volatile struct s
        intersecting RI ages. IMEM fetches hide the immediate consumer
        cost, while the same issue slots expose it in cached code.
        VR4300 UM §§4.6.5 and 12.5.4. */
-    static const uint16_t imem_sham[] = {422, 421, 423};
-    static const uint8_t cached_service[] = {84, 85, 84};
-    static const uint8_t cached_interlock[] = {6, 5, 5};
+    static const uint16_t imem_sham[] SPT_GRADE_DATA = {422, 421, 423};
+    static const uint8_t cached_service[] SPT_GRADE_DATA = {84, 85, 84};
+    static const uint8_t cached_interlock[] SPT_GRADE_DATA = {6, 5, 5};
     uint32_t latest = 0, earliest = UINT32_MAX;
     for (int i = 0; i < 2 * SPT_TRAINS; ++i) {
         const volatile struct spt_sample *const s = &first[i * step].s;
@@ -225,7 +228,7 @@ static bool spt_grade_trains(struct accu_result *result, const volatile struct s
 
 static void spt_grade(struct accu_result *result, const volatile struct spt_packet *p)
 {
-    static const uint16_t quiet_clocks[] = {1613, 1612, 1614};
+    static const uint16_t quiet_clocks[] SPT_GRADE_DATA = {1613, 1612, 1614};
     static const unsigned polls[] = {11, 14, 13};
     static const unsigned idle_min[] = {1010, 1199, 1199};
     static const unsigned idle_max[] = {1022, 1212, 1212};
@@ -252,6 +255,8 @@ static void spt_grade(struct accu_result *result, const volatile struct spt_pack
         }
     }
 }
+
+#undef SPT_GRADE_DATA
 
 static void spt_run(struct accu_result *result, volatile struct spt_packet *p,
                     uint32_t origin, uint32_t original, uint32_t status)

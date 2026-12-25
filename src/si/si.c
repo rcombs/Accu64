@@ -13,6 +13,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 #include "si_boot_phase.h"
+#include "si_count_bridge_layout.h"
 
 #include <rdk.h>
 #include <inttypes.h>
@@ -1958,6 +1959,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SIR_ENABLED_SCOPE, SIR_ENABLED_SCOPE, 1, "PIF recovery, RI enabled"},
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
+    {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2249,11 +2251,16 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
-    if (accu_test_argument() == SI_BOOT_PHASE_SCOPE) {
+    const unsigned profile = accu_test_argument();
+    if (profile == SCB_FORWARD || profile == SCB_REVERSE) {
+        accu_si_count_bridge(result, profile);
+        return;
+    }
+    if (profile == SI_BOOT_PHASE_SCOPE) {
         accu_si_boot_phase_result(result);
         return;
     }
-    if (accu_test_argument()) {
+    if (profile) {
         si_posted_scope_profiles(result);
         return;
     }
