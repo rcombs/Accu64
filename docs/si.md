@@ -3049,3 +3049,42 @@ python3 -B tools/check_si_write_window.py --check mailbox.bin
 ```
 
 [Console qualification](qualification/si.md#sww1-si-wr64b-source-read-window)
+
+### PIF parser padding carries
+
+**#559 PPC1** uses `0xd0` for the compact sweep and `0xd4` for
+the full sweep. Each upload uses the same aligned RDRAM source.
+The packet begins with a run of `ff` padding bytes and an `fe`
+terminator before channel zero. The tail is constant and guarded,
+and byte 63 is the only control byte. Command-0 visits use the
+same byte layouts with zero or 24 padding bytes.
+
+The sampler warms its full fixed image and uses a dependent PIF
+tail-word load as the serial phase origin. It brackets the WR64B
+offer, busy clear and raw MI.SI separately. After the upload it
+acknowledges SI and opens a dependent read of the same tail word
+at +128 or +24,576 Count from the completion observation.
+The shared RI rising-edge bracket stays outside the timed
+transfer. The reverse visit preserves the sampler and runs the
+same cells in reverse order. The direct load exposes preparation
+without adding the wire service of an RD64B transaction.
+[VR4300 User's Manual §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) ·
+[§12.5.4, uncached accesses](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
+
+The disassembled padding path suggests a double nibble advance
+and additional work when the pointer carries. On the console,
+the early WR-to-close lower edge follows 11 SM5 words per
+padding byte and seven additional words per eight-byte carry.
+The guest checks the realized phase, raw IRQ, packet and upload
+restoration. It grades a lower bound on each early close with
+one SM5 word of phase allowance and checks the settled dependent
+LW latency floor. Extra observed periods remain in the packet.
+[SM5 parser disassembly](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/main/pif.sm5.asm#L1062-L1096) ·
+[Sharp SM5 instruction timing](https://ultra64.ca/files/other/CIC/n64_cic3.pdf#page=23)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-padding.z64 559 0xd4
+python3 -B tools/check_si_parser_padding.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#ppc1-padding-and-pointer-carry)

@@ -3185,3 +3185,49 @@ The addressed request SHA-256 is
 The capture archive is
 `Accu64Validation/runs/si-wr64-return-phase-grade-432118ee8651/`.
 [Fixture and decoder](../si.md#first-dependent-si-return-after-wr64b)
+
+### PPC1 padding and pointer carry
+
+Paired direct NTSC SummerCart64 boots of #559 `0xd4` passed all
+64 visits. The warm compact `0xd0` and full `0xd4` selections
+passed 28 and 64 visits, respectively. The source was
+`0x20eba0`, with the WR64B at `0x8020f0bc` and the dependent
+probe LW at `0x8020f1d4`. The exact launch and the completion
+observation are retained separately from the LW opening and close.
+
+The early direct read closed at an observed lower edge of about
+4,509 Count from WR64B for command 0 at either padding length.
+For command 1, the corresponding edge with zero padding was
+8,301 Count. The low edge advances by about 528 Count per padding
+byte and adds about 336 more at 8, 16, and 24 bytes. The 23–25
+visits exercise the same prediction at a third boundary. Individual
+paired differences retain the serial-slot variation. The command-0
+controls and settled loads stay flat across the padding lengths.
+
+The unchanged sealed ares `aa45a0b2` and Mupen `2b1aa27e`
+each complete all 64 visits with exact packet data and IRQ checks.
+Both return the early LW at 3,885 Count from the WR64B
+regardless of command or padding. Their 32 early visits miss
+the lower timing check. Both pass all settled visits.
+
+The dedicated parser scopes use `0xd0` and `0xd4` on the
+existing #559 row. The standalone catalog entry exceeded the
+resident startup window. The sampler and its data reside in
+the SI overlay. The request SHA-256 is
+`b08340cc034429a588bd0d6dc8df7e1bfbabf12c8b695e7bfa9815f0c81c11e7`.
+
+The parser build exposed a WRF1 compact observer that could
+refill instructions between its post-ACK BANK reads. The
+matched failure had a 117- or 144-Count bracket at row 13,
+before the preloaded polling loop restored the bracket to 48
+Count at that row. The 96-Count guard stays in place.
+
+A separate PXR1 Default dispatch measured raw MI.SI at
++1,546–1,582 Count on the reverse half-phase +600-Count direct
+write. The existing upper edge is +1,536 Count. Exact-main
+controls and the matched and reciprocal replays passed with
+the old limits. The original late packet remains part of the
+qualification record and blocks submission pending disposition.
+The scoped archive is
+`Accu64Validation/runs/si-pif-parser-nibble-carry-b08340cc0344-scoped/`.
+[Fixture and decoder](../si.md#pif-parser-padding-carries)
