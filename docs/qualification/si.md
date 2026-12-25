@@ -1041,6 +1041,50 @@ The addressed request SHA-256 is
 The archive is `Accu64Validation/runs/si-direct-pif-omitted-middle-6a6daca37176/`.
 [Fixture and decoder](../si.md#direct-pif-reads-with-and-without-a-middle-access)
 
+### SIFO fixed target opening
+
+Two direct NTSC SummerCart64 cold boots and both warm controls
+passed 384 visits each. All 1,536 targets opened exactly +2,046
+or +2,093 Count after the dependent reference close. The fixed
+sampler retained that opening through 57 one-period middle delays.
+No middle slipped by two full periods in these captures. The
+largest target slip was two periods. The longest train spanned
+21,687 Count with RI sampled outside the measured window.
+
+The table counts target returns at least one whole period late
+relative to the +3,072-Count slot, among visits with prompt
+references. Denominators include the few displaced closes, which
+are tracked separately in the archive. The middle arms include
+the delayed middle replies at the same actual target opening.
+
+| N64 capture | +2,046 middle | +2,046 omit | +2,093 middle | +2,093 omit |
+| --- | ---: | ---: | ---: | ---: |
+| Cold, RI paused | 8/88 | 9/91 | 6/87 | 5/87 |
+| Cold, RI enabled | 8/89 | 8/85 | 4/92 | 4/86 |
+| Warm, RI paused | 4/91 | 4/93 | 12/87 | 6/92 |
+| Warm, RI enabled | 6/85 | 3/88 | 6/84 | 6/91 |
+| All | 26/353 | 24/357 | 28/350 | 21/356 |
+
+The pooled +2,093 direction reverses the earlier SIM1
+prompt-middle comparison. This result describes the captured
+visits. The timing grade checks each opening and lower bound,
+independent of the late-reply counts. Both pinned emulators
+completed all visits in both modes at the earliest edge.
+
+The existing #559 Default row passed before and after the warm
+scopes in 197.550 and 164.630 ms. SIL1, SIC1, SIR1, SITR, SIHE
+and SIM1 passed on the same run. SIFO took 1,514.385 ms paused
+and 1,503.484 ms enabled in the warm run.
+
+The paused ROM SHA-256 is
+`591f73ec3dc3e24a1cfb83e6a800e55cb700cf08259361073eea5552369fc453`.
+The enabled ROM SHA-256 is
+`9903d6415031f28f6ae6d9a4c8bd83e97e1337527307a8b2b052e28a74ee56b1`.
+The addressed request SHA-256 is
+`e2389167ea49ef3187e37f639e1ded67229282f25651faefa9b912485e23b3f7`.
+The archive is `Accu64Validation/runs/si-direct-pif-fixed-opening-e2389167ea49/`.
+[Fixture and decoder](../si.md#fixed-opening-direct-pif-reads)
+
 ### SIC1 idle SI register and PIF return clocks
 
 Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each

@@ -1590,6 +1590,44 @@ python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sim1-omitted-middle-comparison)
 
+### Fixed-opening direct PIF reads
+
+**#559 SIFO** uses the SIM1 reference read and crossed settled lead-ins.
+Select `0xc0` for bounded refresh pauses and `0xc4` for enabled refresh.
+Each 384-visit scope interleaves middle and omitted visits. It reverses
+the full arm order on alternate passes and crosses each order with both
+lead-ins. The target always opens at +2,046 or +2,093 Count from the
+reference close. The middle LW opens at +510 or +557 Count, respectively.
+The sampler uses the existing warmed `0x8020f0c4` LW, the same dependent
+OR, and the final word at `0xbfc007fc`.
+
+The worker holds the reference close in a register as a CPU-clock stamp
+and subtracts the realized middle close before waiting for the target.
+The Count triplets resolve both halves. Both arms use the same gate and
+the same final issue sequence. No memory access other than the selected
+PIF loads occurs before the final close. The packet includes every read,
+the original SI/MI/RI guards, and the full unchanged PIF RAM witness.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4, uncached accesses](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
+
+The ROM checks the exact target opening, then grades the response floor
+from the prior read and the target's own load latency. Prompt and
+one-period-late middles on the reference grid both admit a +3,072-Count
+target return. With a middle two periods late, its 31-period recovery
+raises that floor to +3,120 Count. For displaced phase, the guard uses
+the preceding grid point for the middle recovery bound and the
+unrounded latency floor for the displaced reference. The decoder
+retains the signed intervals and their calculated floors. Slip counts
+remain observational. The #559 Default test remains the existing
+completion-ownership workload.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-fixed-opening.z64 559 0xc0
+python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#sifo-fixed-target-opening)
+
 ### WR64B status and source ownership at a refresh edge
 
 On NTSC, #559 selectors `0x4c` and `0x50` take the WRF1 sweep
