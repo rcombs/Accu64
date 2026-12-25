@@ -1185,7 +1185,7 @@ ID | Test | Run | Registration
 1521 | sp512.rw-b.count | [`dma512_count_4`](../src/rdp/rdp_end_extensions.c#L3626) → [`dma512_count_arm`](../src/rdp/rdp_end_extensions.c#L3577) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L3699)
 1522 | sp512.rr-split.count | [`dma512_count_5`](../src/rdp/rdp_end_extensions.c#L3626) → [`dma512_count_arm`](../src/rdp/rdp_end_extensions.c#L3577) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L3700)
 1523 | sp512.rw-split.count | [`dma512_count_6`](../src/rdp/rdp_end_extensions.c#L3626) → [`dma512_count_arm`](../src/rdp/rdp_end_extensions.c#L3577) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L3701)
-1524 | cpu.icache-index-invalidate | [`test`](../src/icache/icache_index_timing.c#L168) | [`icache_index_timing.c`](../src/icache/icache_index_timing.c#L263)
+1524 | cpu.icache-index-invalidate | [`test`](../src/icache/icache_index_timing.c#L170) | [`icache_index_timing.c`](../src/icache/icache_index_timing.c#L270)
 1525 | ri.refresh-bank-progress | [`bank_progress`](../src/rdram/refresh_bank.c#L174) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L232)
 1526 | rsp.sp-dma-short-break | [`accu_sp_dma_break_compact`](../src/sp/sp_dma_break.c#L255) → [`sp_dma_break`](../src/sp/sp_dma_break.c#L176) | [`sp_dma_response.c`](../src/sp/sp_dma_response.c#L285)
 1527 | cpu.refill-refresh-edge | [`refresh_test`](../src/memory/refill_stream.c#L867) | [`refill_stream.c`](../src/memory/refill_stream.c#L892)

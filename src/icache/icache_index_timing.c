@@ -165,10 +165,17 @@ static uint32_t target_word(unsigned word)
     return 0xd5b71a00u ^ (word * 0x00010205u);
 }
 
+#include "icache_index_refresh.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    const unsigned profile = accu_test_argument();
+    if (profile >= IRE_FORWARD && profile <= IRE_COMPACT) {
+        ire_run(result, profile);
         return;
     }
     accu_probe_save_video();
@@ -260,6 +267,6 @@ finish:
 }
 
 ACCU_TEST_TABLE(accu_icache_index_timing_tests) = {
-    ACCU_ON_DEMAND(IC_INDEX_ID, "cpu.icache-index-invalidate", test, .flags = ACCU_TEST_QUIET),
+    ACCU_ON_DEMAND(IC_INDEX_ID, "cpu.icache-index-invalidate", test, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope),
     {0},
 };
