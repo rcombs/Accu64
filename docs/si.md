@@ -1284,7 +1284,11 @@ the original idle packet before releasing SI.
 The prefilled sampler observes a rising RI BANK edge in the
 forward order and a falling edge in the reverse. Refresh stays
 enabled. PWC1's dependent guard LW then supplies the serial phase
-for the exact half-Count gate. The offer stamps span +144 to +624 Count in
+for the exact half-Count gate. The span from the closing BANK tap
+to the first guard reference tap includes three posted stamp SWs
+and the dependent PIF LW. Explicit PXR1 and Default require at
+least 960 Count for that span, in addition to the 4,096-Count
+setup ceiling. The offer stamps span +144 to +624 Count in
 48-Count steps and include the +8,400 Count settled control.
 Each runs at two phases a half-period apart. The reverse order
 shifts opening by one CPU clock and starts polling 28 CPU clocks
