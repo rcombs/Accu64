@@ -993,6 +993,54 @@ The addressed request SHA-256 is
 The archive is `Accu64Validation/runs/si-direct-pif-half-edge-59b76f5aacc9/`.
 [Fixture and decoder](../si.md#direct-pif-read-at-the-single-cpu-clock-boundary)
 
+### SIM1 omitted-middle comparison
+
+Two direct NTSC SummerCart64 cold boots and both warm controls
+passed all 144 visits per capture. The actual target openings
+matched at +2,046 and +2,093 Count from the reference reply
+whenever the middle was prompt. The reference and target use
+the warmed LW at `0x8020f0c4`. All four packets preserve the
+Count triplets and reply words before publishing the samples.
+The RI brackets surround the bounded refresh mode, outside
+the measured train. The longest train spanned 24,697 Count.
+
+These target counts use prompt references and prompt middles
+where applicable. Denominators are the eligible visits.
+
+| N64 capture | +2,046 middle | +2,046 omit | +2,093 middle | +2,093 omit |
+| --- | ---: | ---: | ---: | ---: |
+| Cold, RI paused | 2/21 | 1/23 | 3/19 | 5/22 |
+| Cold, RI enabled | 2/23 | 0/22 | 0/19 | 2/24 |
+| Warm, RI paused | 1/20 | 1/22 | 0/23 | 4/23 |
+| Warm, RI enabled | 0/23 | 1/23 | 0/21 | 2/23 |
+
+At +2,093 Count, all four captures observed more late targets when
+the middle was omitted. At +2,046 Count, the direction varied with
+the capture. After a late reference, the +2,046 omitted arm was late in
+2/6 visits and the matched prompt-middle arm in 0/4. With prompt
+references, the longer omitted controls at +3,582 and +5,118 Count
+were late in 5/92 and 5/88 visits. An intervening read is therefore
+unnecessary for a late target. The sample does not establish a decay
+law. The largest target slip was 96 Count above its earliest eligible
+close. SIM1 saw no off-grid clocks in these captures. The warm SITR
+controls retained the known short off-grid excursions and passed.
+
+The unchanged pinned ares `aa45a0b2` and Mupen `2b1aa27e` each
+passed and returned at the earliest edge on every visit for both
+refresh modes. The existing #559 Default row passed before and
+after the warm controls in 196.862 and 164.893 ms. The two SIM1
+scopes took 593.832 ms paused and 595.977 ms enabled, so they
+remain explicit selections.
+
+The paused ROM SHA-256 is
+`3e33c345be9dd639e8f0cc18f7f39d093b1f7e942c791094d532bb1589e3fe00`.
+The enabled ROM SHA-256 is
+`123133b7c1514d08e70e55a56b23abf61fb5b47310c3899f24d0402fd54c8520`.
+The addressed request SHA-256 is
+`6a6daca37176eafe695ad78775615abb21bb05707cc47c4007d4919e912ebe94`.
+The archive is `Accu64Validation/runs/si-direct-pif-omitted-middle-6a6daca37176/`.
+[Fixture and decoder](../si.md#direct-pif-reads-with-and-without-a-middle-access)
+
 ### SIC1 idle SI register and PIF return clocks
 
 Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each

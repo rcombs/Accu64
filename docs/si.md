@@ -1554,6 +1554,42 @@ python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sihe-single-cpu-clock-direct-pif-edge)
 
+### Direct PIF reads with and without a middle access
+
+**#559 SIM1** selects bounded refresh pauses at `0xb8` and enabled
+refresh at `0xbc`. It uses the SITR quiet setup, the same warmed
+`0x8020f0c4` LW, and the same final PIF RAM word. After the initial
+settled read, the next read comes 8,237 or 8,285 Count after its
+dependent close. This second reply anchors the target comparison.
+Both lead-ins run in both traversal orders.
+
+With the middle read present, the worker waits 510 or 557 Count
+after both the reference and middle replies. The earliest middle
+return is +1,536 Count. A prompt middle therefore opens the target
+at +2,046 or +2,093 Count, with an earliest target close of +3,072.
+The omitted arm waits directly to those same openings using only
+register operations. Two additional omitted arms open at +3,582 and
++5,118 Count, adding 32 or 64 PIF periods to the +2,046 opening.
+
+Both paths take the same Count triplets and use the same dependent
+OR after the target LW. A delayed or off-grid middle changes the
+realized target opening and stays in the raw packet as its own case.
+The decoder keeps the initial and reference durations, signed
+interval changes, and the target's actual opening and close. The
+ROM grades the realized gaps, reply and SI/MI/RI guards, and the SITR
+elapsed floor through any displaced close. Slip rates remain
+observational. The existing #559 Default workload remains the
+compact control for this fixture family.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4, uncached accesses](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-middle.z64 559 0xb8
+python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#sim1-omitted-middle-comparison)
+
 ### WR64B status and source ownership at a refresh edge
 
 On NTSC, #559 selectors `0x4c` and `0x50` take the WRF1 sweep
