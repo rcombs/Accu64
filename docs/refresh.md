@@ -381,6 +381,39 @@ python3 -B tools/check_ri_store_pairs.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory.md#dsr1-paired-terminal-victim)
 
+#### Late refresh plateau
+
+Cold #2467 selectors `0x0d` and `0x0e` extend DSR1 with a clean
+15-line prefix and clean terminal victim. Each boot runs both orders
+across rising and falling RI BANK reference edges. Both use the same
+stopped-video setup, six DPC-relative opening phases, prefix words,
+cached SW at `0x801a630c` and terminal target and victim at physical
+`0x1b84f0` and `0x1b64f0`. The falling image inverts the BANK-poll
+branch at its original address. The Count gate and timed path are shared.
+[VR4300 User's Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The late leads retain independent visits before the terminal SW,
+after it, and after it with 24 resident clocks of dwell. Each has a
+quiet control at the same launch phase and reference polarity. The
+raw packet records the actual opening, cut and close triplets, with
+RI reads before the opening and after the close. The decoder
+keeps shifted prefixes visible and reports signed tail excess only
+when the cut phase matches its quiet control modulo three.
+
+The ROM grades a 30-CPU-clock lower bound for clean-prefix returns
+at leads 1560–1580 whose entire offer bracket lies 0–90 CPU clocks
+after the projected BANK transition. At leads 1576 and 1580 it
+grades exactly 30 extra clocks when the entire bracket is 20–90.
+Each polarity and both store endpoints require a valid late
+bracket. The grade uses the realized quiet prefix and cut phase
+as prerequisites and leaves the frequency of late brackets
+observational. The before-store endpoint always takes nine clocks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 store-refresh-plateau.z64 2467 0000000d
+python3 -B tools/check_ri_store_plateau.py mailbox.bin --check
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
