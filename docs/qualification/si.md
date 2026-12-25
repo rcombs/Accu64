@@ -1157,6 +1157,54 @@ The addressed request SHA-256 is
 The scoped archive is `Accu64Validation/runs/si-rd64-bridge-phase-399a07b79af7/`.
 [Fixture and decoder](../si.md#first-rd64b-boundary-against-the-si-and-dpc-clocks)
 
+### PFD1 first destination word and RD64B retirement
+
+Two independent NTSC original-console cold boots and both warm
+passes each passed all 384 visits of #559 `0xf8`. Cold Default
+and the warm Default, PRF1, PRD1, SIR1 and PUR1 controls passed.
+The captured DPC-relative guard tap had residue 4 modulo six in
+every scored visit. WR64B followed the guard return by 192 CPU
+clocks, and RD64B followed WR64B by 55,368 clocks. All matched
+terminal polls started 12,800 clocks after the RD64B offer tap.
+
+The first destination word brackets span 10,625–10,803 clocks
+after the offer tap. The last-negative and first-positive terminal
+reads bracket a further 2,597–2,855 clocks to busy-clear and
+2,605–2,867 to raw MI.SI. These ranges include unresolved Count
+halves and the intervals in which the CPU loads obtain their
+values. The untouched neighbor kept its initial word throughout.
+
+Both terminal controls saw later slots. The following counts
+refer to the first-word observer and use the PRF1 common-slot
+projection on both terminal latches. The onset comparison uses
+the earliest visits at the same guard-return residue and refresh
+setting in the same capture.
+
+| Capture | Refresh | Slot 718 | Slot 719 | No common slot | 719 with shifted first word | 719 excluding a full onset shift |
+|---|---|---:|---:|---:|---:|---:|
+| Original console | Paused | 239 | 17 | 0 | 17 | 0 |
+| Original console | Enabled | 224 | 19 | 13 | 6 | 13 |
+| Sealed ares | Paused | 64 | 0 | 0 | 0 | 0 |
+| Sealed ares | Enabled | 52 | 11 | 1 | 0 | 11 |
+| Sealed Mupen | Paused | 64 | 0 | 0 | 0 | 0 |
+| Sealed Mupen | Enabled | 58 | 5 | 1 | 0 | 5 |
+
+The late paused hardware visits admit a 96-clock shift at the
+first destination word. Enabled refresh also produces late visits
+whose first-word interval still overlaps the earliest interval
+and excludes a whole-period shift. Both sealed emulators show
+this latter pattern with refresh enabled. Off-grid terminal
+brackets occurred in all three hardware observers only with
+refresh enabled. RI samples at the ends of a visit cannot count
+refresh events or locate them within a bracket. The raw records
+retain all visits, including both later terminal slots in the
+terminal-only arm, for further comparison.
+
+The addressed request SHA-256 is
+`cdf4f0227fbbcb5ce60d79e2610ada6fab9516735088b49d8679aac4538e7194`.
+The scoped archive is `Accu64Validation/runs/si-rd64-first-data-slip-cdf4f0227fbb/`.
+[Fixture and decoder](../si.md#first-destination-word-and-rd64b-retirement)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
