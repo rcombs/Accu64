@@ -1686,6 +1686,48 @@ python3 -B tools/check_si_parser_phase.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#prf1-independent-si-and-dpc-phase)
 
+### First destination word and RD64B retirement
+
+**#559 PFD1** at `0xf8` runs 384 settled exchanges at offer phase 72,
+away from the PRF1 phase boundary. The original NTSC console runs
+with scanout stopped after an empty field. Each visit uploads the
+same FE-only command-1 packet to the same source and destination
+addresses. FE ends the list before channel zero. A DPC Count
+origin gates the opening of the dependent PIF word-14 guard read.
+The guard return and the Count halves place WR64B and the first
+RD64B using the same relative clocks as PRF1.
+
+Each round pairs three paths under enabled and paused refresh. One
+reads the first guarded destination word uncached. One reads an
+untouched word in the same RDRAM row. The third waits in registers
+through the early window. Consecutive rounds reverse the order.
+The word's initial sentinel and uploaded payload identify a data
+transition independently of the SI cursor. The worker retains the
+last sentinel and first payload load brackets in the same visit.
+The dependent use precedes the closing Count tap.
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The shared SI_STATUS and MI.SI loop starts 12,800 CPU clocks after
+the RD64B offer tap in the matched window. A late first-word
+observation moves that visit's terminal poll past its last load.
+Each bracket retains the last negative read and first positive
+read. RI BANK is bracketed before the worker and sampled again
+after it returns. The refresh helper restores automatic refresh
+outside the loops. The worker keeps the timed code and trace in
+fixed scratch and uses registers between observations.
+
+The ROM checks the guard and offer phases, refresh state, first
+destination word and its ordering before the terminal witnesses.
+It also checks the neighbor sentinel, both ACKs, the complete
+payload, the destination guards and restored PIF bytes. The timing
+of later slots and the split between time to first data and time
+from first data to terminal publication are observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-first-data.z64 559 0xf8
+python3 -B tools/check_si_rd64_first_data.py --check mailbox.bin
+```
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
