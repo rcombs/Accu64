@@ -1487,6 +1487,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 parser-rd64.z64 559 0xe8
 python3 -B tools/check_si_parser_rd64.py --check mailbox.bin
 ```
 
+### Settled first RD64B offer and polling phase
+
+**#559 PRF1** at `0xec` runs 208 visits concentrated around the
+transition and the half- and full-period boundaries. The full
+`0xf0` case runs 824 visits and covers every CPU clock in a
+96-clock PIF period. Both use fresh FE-terminated uploads at zero
+padding with command 0 and command 1. Every visit offers its
+first RD64B after the upload. The same ascending schedule and its
+reverse cover both commands and observation offsets.
+
+The sampler shares PRD1's enabled RI BANK reference, quiet
+word-14 reply, addresses, WR64B gate and ACK checks. A half-rate
+Count triplet anchors the RD64B offer 27,648 Count from WR64B
+plus the selected offset from 0 to 95 CPU clocks. The sampler
+starts the first RD64B poll 160 or 198 CPU clocks from the first
+offer tap. Selected phases add a 179-clock start. Both the offer
+and poll instructions have fixed PCs across the sweep. The trace
+includes three taps before the first poll and the first poll's
+Count tap. The 13 clocks from the first witness tap to the poll's
+first tap are fixed in the warmed instruction path.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks the realized offer and sampling phases, both SI
+and MI states, both ACKs, the DMA cursor, the packet and guards,
+and restoration of the saved PIF bytes. It reports the busy-clear
+and raw MI.SI brackets separately. The decoder expresses each
+bracket relative to both the quiet reply and the offer, including
+the possible Count halves at each endpoint. The completion slots,
+observer differences and late samples are observational. Data is
+checked after the transfer completes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-phase.z64 559 0xf0
+python3 -B tools/check_si_parser_phase.py --check mailbox.bin
+```
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
