@@ -227,7 +227,9 @@ static RSA_TEXT void collect(volatile struct packet *p, bool compact, bool rever
             r->offset = compact ? short_ages[age] : ram_offset(age);
             r->arm = SHAM + index % RAM_ARMS;
         }
-        r->line = START_LINES + LINE_STEP * i;
+        const unsigned line = START_LINES + LINE_STEP * i;
+        const unsigned earliest = i ? p->rows[i - 1].line + 2 : line;
+        r->line = line < earliest ? earliest : line;
         r->bank = phase;
         const int32_t stamp = r->offset - RSA_ISSUE_SLOT;
         r->goal = origin + r->line * RSA_LINE_PERIOD + (stamp >> 1);
@@ -236,7 +238,8 @@ static RSA_TEXT void collect(volatile struct packet *p, bool compact, bool rever
         if (p->flags)
             break;
         const uint32_t opening = r->goal - (stamp >> 1);
-        if (r->before.hi - (opening - RSA_WITNESS_LEAD) > WITNESS_WIDTH ||
+        if (r->line > UINT16_MAX ||
+            r->before.hi - (opening - RSA_WITNESS_LEAD) > WITNESS_WIDTH ||
             config(r->before.word) != config(p->ri)) {
             p->flags |= BAD_ANCHOR;
             break;

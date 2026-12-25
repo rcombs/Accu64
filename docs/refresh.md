@@ -1231,8 +1231,10 @@ both BANK directions, and the untouched post-sweep anchor samples.
 Pre- and post-sweep BANK brackets constrain the line period. Each visit
 also observes BANK after warming the worker and before the row reset,
 then observes it again after the measured load. The starting state
-selects the next direction locally. An opportunity
-can leave BANK unchanged, so the fit uses witnessed transitions and
+selects the next direction locally. If the warmed sampler reaches its
+first gate late, it schedules the same visit on a later line before
+any measured work begins. An opportunity can leave BANK unchanged,
+so the fit uses witnessed transitions and
 retains the full range of compatible cutoffs for each direction and
 CPU/RCP residue. When the witnesses show an unchanged BANK, a timed RI
 read must return that state. The RAM visit still checks payload and any

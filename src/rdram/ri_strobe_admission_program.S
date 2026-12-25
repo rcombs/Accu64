@@ -159,6 +159,14 @@ rsa_op:
     move    $a1,$zero
 .Lbefore_wait:
     addiu   $v0,$s5,-RSA_WITNESS_LEAD
+    mfc0    $t0,$9
+    subu    $t0,$v0,$t0
+    slti    $t0,$t0,48
+    /* Commit to the timed visit only after the warmed worker can still
+       reach its first gate. A busy return from the previous visit can
+       move this setup to the next line without dropping a sample. */
+    bnez    $t0,.Lshift_line
+     nop
     bal     .Lgate
      move   $v1,$zero
     mfc0    $s6,$9
@@ -174,6 +182,7 @@ rsa_op:
     bnez    $a1,.Lbefore_save
      nop
     li      $a1,1
+.Lshift_line:
     addiu   $s3,$s3,RSA_LINE_PERIOD
     addiu   $s5,$s5,RSA_LINE_PERIOD
     lw      $t0,RSA_LINE($s0)
