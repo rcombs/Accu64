@@ -21,6 +21,7 @@
 #include "si_upload_store_layout.h"
 #include "si_upload_read_layout.h"
 #include "si_parser_rd64_layout.h"
+#include "si_rd64_first_data_layout.h"
 #include "si_wr64_refresh_layout.h"
 #include "si_write_status_layout.h"
 #include "scope_mailbox.h"
@@ -1973,7 +1974,7 @@ static const struct accu_parameter_range ranges_559[] = {
     /* Includes the WR64B return, history and phase controls. */
     {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing and status"},
     {SIR_TRAIN_PAUSED, SIR_MIXED_ENABLED, 4, "PIF train"},
-    {PUR_SCOPE, PRB_SCOPE, 4, "PIF upload and parser"},
+    {PUR_SCOPE, PFD_SCOPE, 4, "PIF upload and parser"},
     {PXS_SCOPE, PXS_SCOPE, 1, "PIF IRQ phase"},
 };
 
@@ -2448,6 +2449,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_upload_store.inc"
 #include "si_upload_read.inc"
 #include "si_parser_rd64.inc"
+#include "si_rd64_first_data.inc"
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"

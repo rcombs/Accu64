@@ -145,7 +145,7 @@ bool prd_ack_seen(const struct puc_edges *e, const struct puc_ack *ack, unsigned
 }
 
 static PRD_TEXT unsigned prd_check(struct prd_row *r, volatile const struct si_scratch *work,
-                                  unsigned phase, unsigned poll)
+                                  unsigned phase, unsigned poll, bool refresh_enabled)
 {
     const struct prd_trace *const t = &r->trace;
     const unsigned error = r->status_before & SI_ERROR;
@@ -155,7 +155,7 @@ static PRD_TEXT unsigned prd_check(struct prd_row *r, volatile const struct si_s
         !puc_pending(r->status_after, r->mi_after, error, false) ||
         !puc_edge_seen(&t->wr, t->wr_offer[0], error) || !prd_ack_seen(&t->wr, &t->wr_ack, error))
         flags |= PRD_STATE;
-    if (!(r->ri & SIR_RI_ENABLE) || r->bank.upper - r->bank.lower > 128 ||
+    if (!!(r->ri & SIR_RI_ENABLE) != refresh_enabled || r->bank.upper - r->bank.lower > 128 ||
         t->reference[0] - r->bank.upper > 16384 ||
         !puc_taps(t->reference) || !puc_taps(t->wr_offer) || !puc_taps(t->read_offer) ||
         puc_clocks(t->reference, t->wr_offer) != 2 * PRD_WR_GAP ||
@@ -420,7 +420,7 @@ static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned s
             r->trace = *live;
             r->status_after = si[SI_STATUS];
             r->mi_after = *mi_irq;
-            r->flags = resumed && !r->fault ? prd_check(r, work, phase, poll) : PRD_SETUP;
+            r->flags = resumed && !r->fault ? prd_check(r, work, phase, poll, true) : PRD_SETUP;
         }
         p->flags |= r->flags;
         if (r->flags & (PRD_SETUP | PRD_STATE))
