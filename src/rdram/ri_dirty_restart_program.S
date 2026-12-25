@@ -29,7 +29,7 @@
     ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-\image)
     .endm
 
-    .macro dsr_worker image,store,restart,admission,paired=0,falling=0,spacing=0,pen=0
+    .macro dsr_worker image,store,restart,admission,paired=0,falling=0,spacing=0,pen=0,mixed=0
     .globl \image, \store, \restart
 \image:
     /* All D-cache indices are under test. Store the saved frame and
@@ -74,10 +74,15 @@
     addiu  $t0,$t0,16
     bne    $t0,$t1,2b
      nop
+    .if \mixed
+    b      .Lmix_prime\@
+     nop
+    .else
     li     $t0,DSR_TERMINAL_VICTIM
     beqz   $s6,.Ltag_pre\@
      nop
     sw     $t3,12($t0)
+    .endif
     .org \image+(.Ladmit_seed_end-dsr_admit_image)
     .else
     beqz   $s6,.Lclean\@
@@ -197,7 +202,9 @@
     nop
     nop
     mfc0   $t2,$9
-    .if \pen
+    .if \mixed
+    dsr_pc $t9,\image,.Lmix_before\@
+    .elseif \pen
     dsr_pc $t9,\image,.Lpen_route\@
     .else
     dsr_pc $t9,\image,.Lcut\@
@@ -206,7 +213,11 @@
     .if \admission
     /* The original allocating SW occupies the branch delay slot.
        The prefix falls through; the redirected launch takes the branch. */
+    .if \mixed
+    beq    $s2,$a0,.Lmix_allocated\@
+    .else
     beq    $s2,$a0,.Lallocated\@
+    .endif
     .else
     move   $a3,$s3
     .endif
@@ -269,7 +280,9 @@
      move  $a0,$t9
 7:
     dsr_record $t0,$t1,$t2,DSR_OPEN
+    .if !\mixed
     dsr_record $t3,$t4,$t5,DSR_CUT
+    .endif
     dsr_record $t6,$t7,$t8,DSR_CLOSE
     dsr_record $v0,$a1,$v1,DSR_POST
     dsr_record $a0,$a3,$a2,DSR_NEXT
@@ -340,6 +353,15 @@
     bne    $t0,$t1,8b
      nop
     sw     $t2,DSR_DTAGS+4($s0)
+    .if \mixed
+    /* Observe the two original backing words before the explicit
+       cache flush. A dirty line beyond the selected cut still lives
+       in D-cache and must not have changed its backing word. */
+    li     $t0,DSR_PEN_VICTIM|0x20000000
+    lw     $t1,12($t0)
+    lw     $t2,28($t0)
+    dsr_record $t1,$t2,$zero,DSR_WORDS
+    .else
     lui    $t0,0x2000
     or     $a0,$a0,$t0
     or     $a1,$a1,$t0
@@ -347,6 +369,7 @@
     lw     $t2,-4($a1)
     lw     $t3,12($a1)
     dsr_record $t1,$t2,$t3,DSR_WORDS
+    .endif
     ori    $t1,$zero,1
     sw     $t1,DSR_DONE($s0)
 .Lflush\@:
@@ -440,6 +463,41 @@
     .endif
     .endif
 
+    .if \mixed
+    .org \image+0x590
+.Lmix_prime\@:
+    li     $t0,DSR_PEN_VICTIM
+    andi   $t2,$s6,DSR_MIX_DIRTY_PEN
+    beqz   $t2,.Lmix_prime_final\@
+     nop
+    sw     $t3,12($t0)
+.Lmix_prime_final\@:
+    li     $t0,DSR_TERMINAL_VICTIM
+    andi   $t2,$s6,DSR_MIX_DIRTY_FINAL
+    beqz   $t2,.Ltag_pre\@
+     nop
+    b      .Ltag_pre\@
+     sw    $t3,12($t0)
+
+.Lmix_before\@:
+    beqz   $s6,.Lfinish\@
+     move  $a0,$s2
+    b      .Loffer\@
+     nop
+.Lmix_allocated\@:
+    /* Stop after the allocating SW, or finish that line with the
+       original three stores and take the next allocation at the
+       same SW PC. No observation occurs between the two allocations.
+       VR4300 UM §§4.6.6–7 and 11.3.2. */
+    addiu  $s6,$s6,-1
+    beqz   $s6,.Lfinish\@
+     addiu $a0,$s2,16
+    move   $a3,$a0
+    dsr_pc $t9,\image,.Loffer\@
+    b      \store+4
+     nop
+    .endif
+
     .org \image+DSR_RESTART_OFF
 \restart:
     jr     $t7
@@ -481,6 +539,8 @@
     dsr_worker dsr_space_image,dsr_space_store,dsr_space_restart,1,1,0,1
     dsr_worker dsr_pen_image,dsr_pen_store,dsr_pen_restart,1,1,0,1,1
     dsr_worker dsr_pen_fall_image,dsr_pen_fall_store,dsr_pen_fall_restart,1,1,1,1,1
+    dsr_worker dsr_mix_image,dsr_mix_store,dsr_mix_restart,1,1,0,0,0,1
+    dsr_worker dsr_mix_fall_image,dsr_mix_fall_store,dsr_mix_fall_restart,1,1,1,0,0,1
 
     .globl dsr_word_cut
 dsr_word_cut:

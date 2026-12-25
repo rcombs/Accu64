@@ -38,7 +38,11 @@ static const uint8_t dsr_space_gaps[] __attribute__((section(".rodata.dsr_space_
 static const uint16_t dsr_pen_leads[] __attribute__((section(".rodata.dsr_pen_leads"))) = {
     DSR_EARLY, 1516, 1548, 1556, 1560, 1564, 1568, 1572, 1576, 1580, 1584, 1604,
 };
+static const uint16_t dsr_mix_leads[] __attribute__((section(".rodata.dsr_mix_leads"))) = {
+    DSR_EARLY, 1548, 1568, 1578, 1586, 1594, 1602, 1624,
+};
 enum { DSR_PEN_LOCAL, DSR_PEN_OTHER, DSR_PEN_RESIDENT, DSR_PEN_PLACEMENTS };
+enum { DSR_MIX_BEFORE, DSR_MIX_PEN, DSR_MIX_FINAL, DSR_MIX_CUTS };
 static const uint8_t dsr_pair_geometries[] = {DSR_BEFORE, DSR_ALLOC, DSR_ALLOC_DWELL};
 enum {
     DSR_EARLY_PLANS = DSR_PHASES * (sizeof dsr_tails / sizeof *dsr_tails),
@@ -60,6 +64,10 @@ enum {
     DSR_PEN_ARMS = 2 * DSR_PEN_PLACEMENTS,
     DSR_PEN_BANK_PLANS = DSR_PHASES * ARRAY_COUNT(dsr_pen_leads),
     DSR_PEN_ROWS = VISITS * 2 * DSR_PEN_BANK_PLANS * DSR_PEN_ARMS,
+    DSR_MIX_HISTORIES = 3,
+    DSR_MIX_ARMS = DSR_MIX_HISTORIES * DSR_MIX_CUTS,
+    DSR_MIX_BANK_PLANS = DSR_PHASES * ARRAY_COUNT(dsr_mix_leads),
+    DSR_MIX_ROWS = VISITS * 2 * DSR_MIX_BANK_PLANS * DSR_MIX_ARMS,
     DSR_MAX_WORDS = 4 * (DSR_PREFIX + DSR_LONG),
     DSR_VICTIM_WORDS = DSR_CACHE / 4,
     DSR_DISPLACED = DSR_TARGET + 16 * DSR_ADMIT_PREFIX + DSR_SPACE_ROW,
@@ -102,6 +110,7 @@ struct dsr_packet {
         struct dsr_row rows[DSR_ADMIT_ROWS];
         struct dsr_space_row space[DSR_SPACE_ROWS];
         struct dsr_pen_row pen[DSR_PEN_ROWS];
+        struct dsr_row mix[DSR_MIX_ROWS];
     };
 };
 
@@ -118,6 +127,7 @@ extern const uint32_t dsr_pair_image[], dsr_pair_store[], dsr_pair_restart[];
 extern const uint32_t dsr_falling_image[];
 extern const uint32_t dsr_space_image[], dsr_space_store[], dsr_space_restart[];
 extern const uint32_t dsr_pen_image[], dsr_pen_store[], dsr_pen_restart[], dsr_pen_fall_image[];
+extern const uint32_t dsr_mix_image[], dsr_mix_store[], dsr_mix_restart[], dsr_mix_fall_image[];
 
 ACCU_SCRATCH_CHECK(dsr_code, DSR_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(dsr_live, DSR_WORK_BYTES, 8);
@@ -250,17 +260,18 @@ static unsigned dsr_words(const struct dsr_trace *s, struct dsr_cut cut, bool pa
 }
 
 static unsigned dsr_check(const struct dsr_row *r, bool cold, bool falling, uint32_t origin, uint32_t ri,
-                          unsigned pre_errors)
+                          unsigned pre_errors, bool single_span)
 {
     const struct dsr_trace *const s = &r->trace;
     if (!s->done)
         return BAD_PROGRESS;
     unsigned flags = 0;
     const uint32_t age = s->open[2] - s->pre.count.hi;
-    if (!dsr_taps(s->open, 4) || !dsr_taps(s->cut, 3) || !dsr_taps(s->close, 3) ||
+    const bool span_ok = single_span ? s->close[0] - s->open[2] <= 2048 :
+        dsr_taps(s->cut, 3) && s->cut[0] - s->open[2] <= 2048 && s->close[0] - s->cut[2] <= 12000;
+    if (!dsr_taps(s->open, 4) || !dsr_taps(s->close, 3) || !span_ok ||
         2 * ((s->open[2] - origin) % 3) + dsr_count_half(s->open) != r->phase ||
-        age < s->lead || age > s->lead + 80 || s->cut[0] - s->open[2] > 2048 ||
-        s->close[0] - s->cut[2] > 12000 || s->post.count.lo - s->close[2] > 64)
+        age < s->lead || age > s->lead + 80 || s->post.count.lo - s->close[2] > 64)
         flags |= BAD_TRACE;
     if (!rfh_ri(s->pre.ri, ri) || !rfh_ri(s->post.ri, ri) || !rfh_ri(s->next.ri, ri) ||
         (s->pre.ri & BANK) != (falling ? 0 : BANK) || (s->post.ri ^ s->next.ri) != BANK ||
@@ -312,7 +323,7 @@ static void dsr_measure(struct dsr_packet *p, struct dsr_row *r, struct dsr_cut 
 {
     dsr_seed_train();
     dsr_launch(p, r, cut, cold, dwell, r->phase);
-    r->flags = dsr_check(r, cold, falling, p->origin, p->initial_ri, 0);
+    r->flags = dsr_check(r, cold, falling, p->origin, p->initial_ri, 0, false);
     if (r->trace.done)
         r->flags |= dsr_words(&r->trace, cut, p->version >= 5, -1, false);
     p->flags |= r->flags;
@@ -342,7 +353,7 @@ static void dsr_spacing_sweep(struct dsr_packet *p, unsigned parameter)
             DSR_WORK->shift = shift;
             dsr_launch(p, r, cut, false, 4 * gap, phase);
             s->offer = DSR_WORK->offer;
-            r->flags = dsr_check(r, false, false, p->origin, p->initial_ri, 0);
+            r->flags = dsr_check(r, false, false, p->origin, p->initial_ri, 0, false);
             if (r->trace.done) {
                 if (s->offer - r->trace.cut[0] > 128 || r->trace.close[0] - s->offer > 2048)
                     r->flags |= BAD_TRACE;
@@ -356,6 +367,73 @@ static void dsr_spacing_sweep(struct dsr_packet *p, unsigned parameter)
 }
 
 static bool dsr_image_matches(const uint32_t image[DSR_CODE_BYTES / 4]);
+
+static unsigned dsr_mix_words(const struct dsr_trace *s, unsigned cut)
+{
+    const uintptr_t victims[] = {DSR_PEN_VICTIM, DSR_TERMINAL_VICTIM};
+    for (unsigned i = 0; i < ARRAY_COUNT(victims); ++i) {
+        const bool dirty = s->dirty & (1u << i);
+        const uint32_t expected = dirty && cut > i ? DSR_DIRTY : dsr_seed(victims[i] + 12);
+        if (s->words[i] != expected)
+            return DSR_BAD_WORDS;
+    }
+
+    const volatile uint32_t *const victim = UncachedAddr((const void *)DSR_VICTIM);
+    for (int i = -4; i < DSR_VICTIM_WORDS + 4; ++i) {
+        const uintptr_t address = DSR_VICTIM + 4 * (intptr_t)i;
+        const bool pen = address == DSR_PEN_VICTIM + 12 && (s->dirty & DSR_MIX_DIRTY_PEN);
+        const bool final = address == DSR_TERMINAL_VICTIM + 12 && (s->dirty & DSR_MIX_DIRTY_FINAL);
+        if (victim[i] != (pen || final ? DSR_DIRTY : dsr_seed(address)))
+            return DSR_BAD_WORDS;
+    }
+
+    const volatile uint32_t *const target = UncachedAddr((const void *)DSR_TARGET);
+    const unsigned written = 4 * DSR_MIX_PREFIX + (cut == DSR_MIX_FINAL ? 5 : cut);
+    for (int i = -4; i < DSR_MAX_WORDS + 4; ++i) {
+        const uintptr_t address = DSR_TARGET + 4 * (intptr_t)i;
+        const uint32_t expected = (unsigned)i < written ? DSR_MARK : dsr_seed(address);
+        if (target[i] != expected)
+            return DSR_BAD_WORDS;
+    }
+    return 0;
+}
+
+static void dsr_mix_sweep(struct dsr_packet *p, unsigned parameter, uint32_t image[DSR_CODE_BYTES / 4])
+{
+    const unsigned cells = DSR_MIX_ROWS / VISITS;
+    bool installed_falling = false;
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        const bool reverse = (visit != 0) != (parameter == DSR_MIX_REVERSE);
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = reverse ? cells - 1 - i : i;
+            const unsigned arm = cell % DSR_MIX_ARMS, plan = cell / DSR_MIX_ARMS;
+            const unsigned phase = plan % DSR_PHASES;
+            const unsigned history = arm / DSR_MIX_CUTS, cut = arm % DSR_MIX_CUTS;
+            const unsigned dirty = history == 2 ? DSR_MIX_DIRTY_PEN | DSR_MIX_DIRTY_FINAL : history;
+            const bool falling = plan >= DSR_MIX_BANK_PLANS;
+            const unsigned lead = dsr_mix_leads[plan % DSR_MIX_BANK_PLANS / DSR_PHASES];
+            if (falling != installed_falling) {
+                if (!dsr_image_matches(image)) {
+                    p->flags = DSR_BAD_WORDS;
+                    return;
+                }
+                dsr_install(image, falling ? dsr_mix_fall_image : dsr_mix_image, 4);
+                installed_falling = falling;
+            }
+            struct dsr_row *const r = &p->mix[p->complete++];
+            *r = (struct dsr_row){.visit = visit, .plan = plan, .geometry = arm, .phase = phase,
+                .trace = {.lead = lead, .tail = cut, .dirty = dirty}};
+            dsr_seed_train();
+            dsr_launch(p, r, (struct dsr_cut){DSR_MIX_PREFIX, 4}, false, cut, phase);
+            r->flags = dsr_check(r, false, falling, p->origin, p->initial_ri, 0, true);
+            if (r->trace.done)
+                r->flags |= dsr_mix_words(&r->trace, cut);
+            p->flags |= r->flags;
+            if (p->flags)
+                return;
+        }
+    }
+}
 
 static unsigned dsr_pen_words(bool remote)
 {
@@ -408,7 +486,7 @@ static void dsr_pen_sweep(struct dsr_packet *p, unsigned parameter, uint32_t ima
             dsr_launch(p, r, cut, false, 4 * gap, phase);
             entry->shot.offer = DSR_WORK->offer;
             entry->prime_tag = DSR_WORK->pen_tag;
-            r->flags = dsr_check(r, false, falling, p->origin, p->initial_ri, resident);
+            r->flags = dsr_check(r, false, falling, p->origin, p->initial_ri, resident, false);
             if (r->trace.done) {
                 if (entry->shot.offer - r->trace.cut[0] > 128 ||
                     r->trace.close[0] - entry->shot.offer > 2048)
@@ -619,6 +697,46 @@ static bool dsr_offer_age(const struct dsr_trace *s, int prefix, int *lo, int *h
 {
     /* The first SW is 18 CPU clocks after the first cut Count tap. */
     return dsr_bank_offer_age(s, prefix + 18, lo, hi);
+}
+
+static void dsr_score_mix(struct accu_result *result, const struct dsr_packet *p)
+{
+    static const uint16_t prefix[] __attribute__((section(".rodata.dsr_mix_prefix"))) = {689, 688, 690};
+    static const uint8_t after[] __attribute__((section(".rodata.dsr_mix_cut"))) = {0, 44, 101};
+    for (unsigned i = 0; i < p->complete; i += DSR_MIX_ARMS) {
+        int latest_lo = INT32_MIN, earliest_hi = INT32_MAX;
+        for (unsigned j = i; j < i + DSR_MIX_ARMS; ++j) {
+            const struct dsr_row *const r = &p->mix[j];
+            const struct dsr_trace *const s = &r->trace;
+            const int lo = s->open[2] - s->pre.count.hi;
+            const int hi = s->open[2] - s->pre.count.lo;
+            latest_lo = lo > latest_lo ? lo : latest_lo;
+            earliest_hi = hi < earliest_hi ? hi : earliest_hi;
+
+            /* The dirty victim leaves the allocating SW's quiet cut
+               unchanged. Its effect is observable at the next SW. */
+            const int dirty_wait = s->tail == DSR_MIX_FINAL && (s->dirty & DSR_MIX_DIRTY_PEN) ? 13 : 0;
+            const int quiet = prefix[r->phase % 3] + after[s->tail] + dirty_wait;
+            const int extra = dsr_clocks(s->open, s->close) - quiet;
+            if (s->lead == DSR_EARLY) {
+                accu_timing_check(result, extra, 0, 0);
+                continue;
+            }
+
+            /* The quiet duration places the expected close relative to
+               the measured BANK edge. Using the actual close here would
+               move a delayed cut into a later classification. */
+            int age_lo, age_hi;
+            if (!dsr_bank_offer_age(s, quiet, &age_lo, &age_hi))
+                continue;
+            if (age_hi <= -16)
+                accu_timing_check(result, extra, 0, 0);
+            else if (age_lo >= 42 && age_hi <= 244)
+                accu_timing_check(result, extra, 36, 96);
+        }
+        const int skew = latest_lo > earliest_hi ? 2 * (latest_lo - earliest_hi) : 0;
+        accu_timing_check(result, skew, 0, 0);
+    }
 }
 
 static void dsr_score_spacing_phase(struct accu_result *result, const struct dsr_trace *t,
@@ -866,6 +984,7 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     const bool late = parameter == DSR_LATE_FORWARD || parameter == DSR_LATE_REVERSE;
     const bool spacing = parameter == DSR_SPACE_FORWARD || parameter == DSR_SPACE_REVERSE;
     const bool pen = parameter == DSR_PEN_FORWARD || parameter == DSR_PEN_REVERSE;
+    const bool mixed = parameter == DSR_MIX_FORWARD || parameter == DSR_MIX_REVERSE;
     const bool paired = late || parameter == DSR_PAIR_FORWARD || parameter == DSR_PAIR_REVERSE;
     const bool admission = paired || parameter == DSR_ADMIT_FORWARD || parameter == DSR_ADMIT_REVERSE;
     const bool ladder = parameter == DSR_LADDER_FORWARD || parameter == DSR_LADDER_REVERSE;
@@ -874,19 +993,19 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
     memset(p, 0, offsetof(struct dsr_packet, rows));
     p->magic = DSR_MAGIC;
-    p->version = pen ? 8 : spacing ? 7 : late ? 6 : paired ? 5 : admission ? 4 : ladder ? 3 : 2;
+    p->version = mixed ? 9 : pen ? 8 : spacing ? 7 : late ? 6 : paired ? 5 : admission ? 4 : ladder ? 3 : 2;
     p->parameter = parameter;
-    p->expected = pen ? DSR_PEN_ROWS : spacing ? DSR_SPACE_ROWS : late ? DSR_LATE_ROWS : paired ? DSR_PAIR_ROWS :
-                  admission ? DSR_ADMIT_ROWS : ladder ? DSR_LADDER_ROWS : DSR_ROWS;
+    p->expected = mixed ? DSR_MIX_ROWS : pen ? DSR_PEN_ROWS : spacing ? DSR_SPACE_ROWS : late ? DSR_LATE_ROWS :
+                  paired ? DSR_PAIR_ROWS : admission ? DSR_ADMIT_ROWS : ladder ? DSR_LADDER_ROWS : DSR_ROWS;
     p->stride = pen ? sizeof(struct dsr_pen_row) : spacing ? sizeof(struct dsr_space_row) : sizeof(struct dsr_row);
     p->elapsed = refresh_count();
     p->code = DSR_CODE;
-    const uint32_t *const source = pen ? dsr_pen_image : spacing ? dsr_space_image : paired ? dsr_pair_image :
-                                   admission ? dsr_admit_image : dsr_image;
-    const uint32_t *const store = pen ? dsr_pen_store : spacing ? dsr_space_store : paired ? dsr_pair_store :
-                                  admission ? dsr_admit_store : dsr_store;
-    const uint32_t *const restart = pen ? dsr_pen_restart : spacing ? dsr_space_restart : paired ? dsr_pair_restart :
-                                    admission ? dsr_admit_restart : dsr_restart;
+    const uint32_t *const source = mixed ? dsr_mix_image : pen ? dsr_pen_image : spacing ? dsr_space_image :
+                                   paired ? dsr_pair_image : admission ? dsr_admit_image : dsr_image;
+    const uint32_t *const store = mixed ? dsr_mix_store : pen ? dsr_pen_store : spacing ? dsr_space_store :
+                                  paired ? dsr_pair_store : admission ? dsr_admit_store : dsr_store;
+    const uint32_t *const restart = mixed ? dsr_mix_restart : pen ? dsr_pen_restart : spacing ? dsr_space_restart :
+                                    paired ? dsr_pair_restart : admission ? dsr_admit_restart : dsr_restart;
     p->store = DSR_CODE + (uintptr_t)store - (uintptr_t)source;
     p->restart = DSR_CODE + (uintptr_t)restart - (uintptr_t)source;
     p->target = DSR_TARGET;
@@ -925,13 +1044,15 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     uint32_t image[DSR_CODE_BYTES / 4];
     unsigned installed_words = 4;
     dsr_install(image, source, installed_words);
-    if (pen)
+    if (mixed)
+        dsr_mix_sweep(p, parameter, image);
+    else if (pen)
         dsr_pen_sweep(p, parameter, image);
     else if (spacing)
         dsr_spacing_sweep(p, parameter);
     else if (admission)
         dsr_admission_sweep(p, parameter, paired, late, image);
-    for (unsigned visit = 0; !pen && !spacing && !admission && visit < VISITS; ++visit) {
+    for (unsigned visit = 0; !mixed && !pen && !spacing && !admission && visit < VISITS; ++visit) {
         const bool reverse = (visit != 0) != (parameter == DSR_REVERSE || parameter == DSR_LADDER_REVERSE);
         for (unsigned i = 0; i < 4 * plans; ++i) {
             const unsigned cell = reverse ? 4 * plans - 1 - i : i;
@@ -969,7 +1090,9 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
-    if (pen)
+    if (mixed)
+        dsr_score_mix(result, p);
+    else if (pen)
         dsr_score_pen(result, p);
     else if (spacing)
         dsr_score_spacing(result, p);

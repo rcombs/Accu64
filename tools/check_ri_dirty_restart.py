@@ -40,6 +40,11 @@ PEN_PLACEMENTS = ("local refill", "other refill", "resident store")
 PEN_ADVANCE = 39
 PEN_ALIGNMENT = (0, 4, -19)
 PEN_REMOTE = 0x802384E0
+MIX_PROFILES = (19, 20)
+MIX_LEADS = (EARLY, 1548, 1568, 1578, 1586, 1594, 1602, 1624)
+MIX_BANK_PLANS = 6 * len(MIX_LEADS)
+MIX_MASKS = (0, 1, 3)
+MIX_CUTS = ("before", "penultimate", "final")
 ADMIT_GEOMETRIES = ((0, 4, False), (1, 1, False), (2, 4, False), (1, 1, True), (2, 4, True))
 ADMIT_LEADS = (
     (EARLY, *range(1516, 1589, 6)),
@@ -61,7 +66,11 @@ def cycles(start, finish):
 
 def schedule(profile):
     plans = LADDER_PLANS if profile in (7, 8) else PLANS
-    if profile in PEN_PROFILES:
+    if profile in MIX_PROFILES:
+        cells = tuple((p, dirty, h * len(MIX_CUTS) + cut)
+                      for p, (h, dirty), cut in product(
+                          range(2 * MIX_BANK_PLANS), enumerate(MIX_MASKS), range(len(MIX_CUTS))))
+    elif profile in PEN_PROFILES:
         cells = tuple(product(range(2 * PEN_BANK_PLANS), (0,), range(2 * len(PEN_PLACEMENTS))))
     elif profile in SPACE_PROFILES:
         cells = tuple(product(range(6 * len(SPACE_LEADS)), (0,), range(2 * len(SPACE_GAPS))))
@@ -75,7 +84,7 @@ def schedule(profile):
     else:
         cells = tuple(product(range(len(plans)), range(2), range(2)))
     for visit in range(2):
-        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14, 16, 18))
+        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14, 16, 18, 20))
         for plan, dirty, cold in reversed(cells) if reverse else cells:
             yield visit, plan, dirty, cold
 
@@ -93,15 +102,16 @@ def decode(data):
     ladder = profile in (7, 8)
     spacing = profile in SPACE_PROFILES
     penultimate = profile in PEN_PROFILES
+    mixed = profile in MIX_PROFILES
     late = profile in LATE_PROFILES
     paired = profile in PAIR_PROFILES
     admission = late or paired or profile in (9, 10)
     plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    versions = (8,) if penultimate else (7,) if spacing else (6,) if late else (
+    versions = (9,) if mixed else (8,) if penultimate else (7,) if spacing else (6,) if late else (
         (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2))
     layout = PEN_ROW if penultimate else SPACE_ROW if spacing else ROW
-    profiles = (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES)
+    profiles = (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES)
     if (magic != b"DSR1" or version not in versions or profile not in profiles or
             stride != layout.size or expected != len(plan) or complete > expected or
             len(data) != HEADER.size + complete * layout.size or (mailbox and mailbox["parameter"] != profile)):
@@ -112,7 +122,11 @@ def decode(data):
         visit, plan_id, arm, phase, bad, lead, tail, dirty = w[:8]
         if (visit, plan_id, dirty, arm) != plan[i]:
             raise ValueError(f"Unexpected DSR1 row {i}")
-        if penultimate:
+        if mixed:
+            cut_index = arm % len(MIX_CUTS)
+            expected_plan = MIX_LEADS[plan_id % MIX_BANK_PLANS // 6], cut_index, plan_id % 6
+            lines, words, cold, dwell = 14 + cut_index, 1 if cut_index else 4, 0, False
+        elif penultimate:
             nominal_lead = PEN_LEADS[plan_id % PEN_BANK_PLANS // 6]
             gate = nominal_lead if nominal_lead == EARLY else nominal_lead - PEN_ADVANCE - PEN_ALIGNMENT[arm // 2]
             expected_plan = gate, 1, plan_id % 6
@@ -142,10 +156,11 @@ def decode(data):
             next_index = (next_age[1] + PERIOD // 2) // PERIOD
             nominal_lo = max(0, (relative(post[0], pre[1]) - 16) // PERIOD)
             nominal_hi = max(0, (relative(post[1], pre[0]) + 16) // PERIOD)
-            metrics = dict(prefix=cycles(op, cut), tail=cycles(cut, close), total=cycles(op, close),
+            metrics = dict(prefix=None if mixed else cycles(op, cut), tail=None if mixed else cycles(cut, close),
+                           total=cycles(op, close),
                            age=age, next_index=next_index, nominal=[nominal_lo, nominal_hi])
         row = dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
-                   geometry=arm if admission or spacing or penultimate else None, dwell=dwell,
+                   geometry=arm if admission or spacing or penultimate or mixed else None, dwell=dwell,
                    lines=lines, last_words=words, tail=tail, dirty=dirty,
                    pre=pre, opening=op, cut=cut, close=close, post=post,
                    next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
@@ -161,6 +176,8 @@ def decode(data):
                        offer=w[34], terminal=terminal, placement=placement,
                        preceding=PEN_REMOTE if arm // 2 == 1 else terminal - 16,
                        falling=plan_id >= PEN_BANK_PLANS, prime_tag=w[35])
+        if mixed:
+            row.update(endpoint=MIX_CUTS[cut_index], falling=plan_id >= MIX_BANK_PLANS)
         rows.append(row)
     return dict(version=version, profile=profile, flags=flags, complete=complete,
                 expected=expected, elapsed=elapsed, code=code, store=store, restart=restart,
@@ -170,7 +187,7 @@ def decode(data):
 
 
 def pairs(packet):
-    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES):
+    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES):
         return
     groups = defaultdict(dict)
     for r in packet["rows"]:
@@ -195,6 +212,8 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
+        if p["profile"] in MIX_PROFILES:
+            raise ValueError("Use check_ri_mixed_eviction.py for #2467/19 and /20")
         if p["profile"] in PEN_PROFILES:
             raise ValueError("Use check_ri_penultimate_bank.py for #2467/17 and /18")
         if p["profile"] in SPACE_PROFILES:
