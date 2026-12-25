@@ -1,0 +1,226 @@
+#include "si_pif_write_crossover_layout.h"
+
+#define PXR_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.4.si_pif_write_crossover")))
+
+enum {
+    PXR_MAGIC = 0x50585231, /* PXR1 */
+    PXR_DIRECT = 0, PXR_DMA, PXR_WIDTHS,
+    PXR_PHASES = 2, PXR_VISITS = 2,
+    PXR_FIRST = 144, PXR_LAST = 624, PXR_SETTLED = 8400,
+    PXR_NEAR_AGES = (PXR_LAST - PXR_FIRST) / SIR_PERIOD_COUNT + 1,
+    PXR_AGES = PXR_NEAR_AGES + 1,
+    PXR_ROWS = PXR_VISITS * PXR_PHASES * PXR_WIDTHS * PXR_AGES,
+};
+
+struct pxr_trace {
+    uint32_t reference[3], offer[3], close[3];
+    uint32_t guard, first_status, first_count, idle[2], irq[2], done_status, done_mi;
+};
+struct pxr_row {
+    uint32_t visit, age, phase, width, flags;
+    uint32_t before_status, before_mi, ack_status, ack_mi, bad_words, tail_status, tail_mi;
+    struct pxr_trace trace;
+};
+struct pxr_packet {
+    uint32_t magic, version, stride, count, expected, flags, full, elapsed;
+    uint32_t code, offer_pc, poll_pc, ri_before, ri_after, video;
+    struct pxr_row row[PXR_ROWS];
+};
+extern const uint32_t pxr_image[], pxr_store[], pxr_poll[], pxr_end[];
+typedef unsigned pxr_runner(volatile struct pxr_trace *, unsigned, unsigned, unsigned);
+
+_Static_assert(offsetof(struct pxr_trace, reference) == PXR_REFERENCE &&
+               offsetof(struct pxr_trace, offer) == PXR_OFFER &&
+               offsetof(struct pxr_trace, close) == PXR_CLOSE &&
+               offsetof(struct pxr_trace, guard) == PXR_GUARD &&
+               offsetof(struct pxr_trace, first_status) == PXR_FIRST_STATUS &&
+               offsetof(struct pxr_trace, first_count) == PXR_FIRST_LO &&
+               offsetof(struct pxr_trace, idle) == PXR_IDLE &&
+               offsetof(struct pxr_trace, irq) == PXR_IRQ &&
+               offsetof(struct pxr_trace, done_status) == PXR_DONE_STATUS &&
+               offsetof(struct pxr_trace, done_mi) == PXR_DONE_MI &&
+               sizeof(struct pxr_trace) == PXR_TRACE_BYTES && sizeof(struct pxr_packet) <= ACCU_probe_packet_BYTES,
+               "PXR1 sampler and packet layout");
+
+static bool pxr_taps(const volatile uint32_t stamp[3])
+{
+    return stamp[1] - stamp[0] - 1 <= 1 && stamp[2] - stamp[0] == 3;
+}
+
+static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct si_scratch *work)
+{
+    if (!upload_packet())
+        return OWNER_SETUP;
+    /* Both actors start from the same staged packet and SI_DRAM.
+       The direct word and WR64B publish identical final RAM bytes. */
+    si[SI_DRAM] = physical(work->left);
+    fence();
+    r->before_status = si[SI_STATUS];
+    r->before_mi = *mi_irq;
+    if ((r->before_status & (SI_BUSY | SI_INTERRUPT)) || (r->before_mi & MI_SI))
+        return OWNER_SETUP;
+    const unsigned clocks = 2 * r->age + r->phase;
+    if (((pxr_runner *)PWC_CODE)(&r->trace, clocks, r->width == PXR_DMA, r->visit))
+        return OWNER_SETUP;
+    const volatile struct pxr_trace *const t = &r->trace;
+    if (!t->idle[0] || !t->idle[1] || !t->irq[0] || !t->irq[1] ||
+        !(t->first_status & (r->width == PXR_DMA ? 1u : 2u)) ||
+        (t->done_status & SI_BUSY) || !(t->done_mi & MI_SI))
+        return OWNER_DIRECT;
+
+    acknowledge();
+    r->ack_status = si[SI_STATUS];
+    r->ack_mi = *mi_irq;
+    for (unsigned i = 0; i < WORDS; ++i)
+        if (pif_ram[i] != work->left[i])
+            r->bad_words |= 1u << i;
+    r->tail_status = si[SI_STATUS];
+    r->tail_mi = *mi_irq;
+
+    unsigned failed = r->bad_words || t->guard != SI_POSTED_GUARD ? OWNER_WORDS : 0;
+    if (((r->ack_status | r->tail_status) & (SI_BUSY | SI_INTERRUPT)) ||
+        ((r->ack_mi | r->tail_mi) & MI_SI))
+        failed |= OWNER_TAIL;
+    const uint32_t opening = 2 * (t->offer[0] - t->reference[0]) +
+                             (t->offer[1] - t->offer[0]) - (t->reference[1] - t->reference[0]);
+    if (!pxr_taps(t->reference) || !pxr_taps(t->offer) || !pxr_taps(t->close) || opening != clocks ||
+        t->close[0] - t->offer[2] > 64 || t->first_count - t->close[0] > 64 ||
+        t->idle[1] - t->idle[0] > 48 || t->irq[1] - t->irq[0] > 48)
+        failed |= OWNER_TIMING;
+    return failed;
+}
+
+static PXR_TEXT bool pxr_edge(const volatile uint32_t bracket[2], unsigned center)
+{
+    /* The serial service can shift by a period at the measured phase.
+       Keep that allowance separate from the last-negative/first-positive
+       polling aperture, which must intersect the service window. */
+    return accu_timing_at_least(bracket[1], center - SIR_PERIOD_COUNT) &
+           accu_timing_at_most(bracket[0], center + SIR_PERIOD_COUNT);
+}
+
+static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
+{
+    const unsigned per_age = PXR_PHASES * PXR_WIDTHS;
+    const unsigned cells = PXR_AGES * per_age;
+    for (unsigned i = 0; i < p->count; ++i) {
+        volatile struct pxr_row *const r = &p->row[i];
+        const volatile struct pxr_trace *const t = &r->trace;
+        const bool dma = r->width == PXR_DMA;
+        const bool mid = r->phase >= SIR_PERIOD_COUNT;
+        const unsigned plateau = (dma ? 58 : 28) * SIR_PERIOD_COUNT + SIR_PERIOD_COUNT / 2;
+        const unsigned settled = (dma ? 48 : 18) * SIR_PERIOD_COUNT +
+                                 (mid ? (dma ? SIR_PERIOD_COUNT : 0) : SIR_PERIOD_COUNT / 2);
+        const unsigned following = t->offer[0] - t->reference[0] + settled;
+        const unsigned center = following > plateau ? following : plateau;
+        bool passed = pxr_edge(t->idle, center) & pxr_edge(t->irq, center);
+
+        if (r->age == PXR_FIRST) {
+            /* Within each visit, both witnesses must date the earliest
+               write at least four serial periods slower than its
+               same-width, matched-phase settled control. */
+            const unsigned step = cells - per_age;
+            const volatile struct pxr_trace *const q = &p->row[r->visit ? i - step : i + step].trace;
+            const int early = t->offer[0] - t->reference[0];
+            const int quiet = q->offer[0] - q->reference[0];
+            const int idle_excess = (int)t->idle[0] - early - ((int)q->idle[1] - quiet);
+            const int irq_excess = (int)t->irq[0] - early - ((int)q->irq[1] - quiet);
+            passed &= accu_timing_at_least(idle_excess, 4 * SIR_PERIOD_COUNT) &
+                      accu_timing_at_least(irq_excess, 4 * SIR_PERIOD_COUNT);
+        }
+        if (!passed) {
+            r->flags |= OWNER_TIMING;
+            p->flags |= OWNER_TIMING;
+        }
+    }
+}
+
+static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
+{
+    const unsigned cells = PXR_PHASES * PXR_WIDTHS * PXR_AGES;
+    const uint32_t start = count_now();
+    void *const buffer = ACCU_SCRATCH(probe_packet);
+    volatile struct pxr_packet *const p = UncachedAddr(buffer);
+    const size_t bytes = (const char *)pxr_end - (const char *)pxr_image;
+    const size_t packet_bytes = offsetof(struct pxr_packet, row) + PXR_VISITS * cells * sizeof p->row[0];
+    data_cache_hit_writeback_invalidate(buffer, packet_bytes);
+    memset((void *)p, 0, packet_bytes);
+    volatile const uint32_t *const ri = (void *)0xa4700010u;
+    volatile const uint32_t *const vi = (void *)0xa4400000u;
+    p->magic = PXR_MAGIC;
+    p->version = 1;
+    p->stride = sizeof p->row[0];
+    p->expected = PXR_VISITS * cells;
+    p->full = 1;
+    p->code = PWC_CODE;
+    p->offer_pc = p->code + 4 * (pxr_store - pxr_image);
+    p->poll_pc = p->code + 4 * (pxr_poll - pxr_image);
+    p->ri_before = *ri;
+    p->video = *vi;
+
+    if (bytes > PWC_CODE_BYTES || p->video || !(p->ri_before & SIR_RI_ENABLE)) {
+        p->flags = OWNER_SETUP;
+        goto done;
+    }
+    accu_install_code((void *)PWC_CODE, pxr_image, bytes);
+    volatile struct si_scratch *const work = uncached_scratch();
+    for (unsigned i = 0; i < WORDS; ++i) {
+        work->packet[i] = i == 2 ? SI_POSTED_GUARD : packet_word(i);
+        work->left[i] = i == 1 ? SI_POSTED_TAG : work->packet[i];
+    }
+    for (unsigned i = 0; i < p->expected; ++i) {
+        volatile struct pxr_row *const row = &p->row[p->count++];
+        const unsigned cell = i < cells ? i : 2 * cells - 1 - i;
+        const unsigned index = cell / (PXR_PHASES * PXR_WIDTHS);
+        row->visit = i >= cells;
+        row->age = index < PXR_NEAR_AGES ? PXR_FIRST + SIR_PERIOD_COUNT * index : PXR_SETTLED;
+        /* On the return visit, check the adjacent CPU half at the
+           same nominal serial phase as well as staggering the poll. */
+        row->phase = (cell / PXR_WIDTHS % PXR_PHASES) * SIR_PERIOD_COUNT + row->visit;
+        row->width = cell % PXR_WIDTHS;
+        row->flags = pxr_observe(row, work);
+        p->flags |= row->flags;
+        if (row->flags & (OWNER_SETUP | OWNER_DIRECT | OWNER_TAIL))
+            break;
+    }
+
+    if (!wait_idle() || !accu_si_restore_idle_packet(work->saved)) {
+        p->flags |= OWNER_WR64B;
+    } else {
+        for (unsigned i = 0; i < WORDS; ++i)
+            if (pif_ram[i] != work->saved[i])
+                p->flags |= OWNER_WR64B;
+        if (!(p->flags & OWNER_WR64B))
+            changed_packet = false;
+    }
+done:
+    p->ri_after = *ri;
+    if (p->count != p->expected || ((p->ri_after ^ p->ri_before) & ~SIR_RI_BANK))
+        p->flags |= OWNER_SETUP;
+    if (!p->flags)
+        pxr_grade(p);
+    p->elapsed = count_now() - start;
+    if (!compact_count || p->flags)
+        accu_probe_capture(SI_COMPLETION_OWNER, buffer, offsetof(struct pxr_packet, row) + p->count * p->stride);
+    if (compact_count)
+        *compact_count = p->count;
+    return p->flags;
+}
+
+static PXR_TEXT void si_pif_write_crossover_scope(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (!claim_si(result))
+        return;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    accu_probe_save_video();
+    accu_on_cleanup(release_si_and_restore_video);
+    if (!accu_probe_quiet_ntsc_video()) {
+        accu_exact(result, OWNER_SETUP, 0);
+        return;
+    }
+    accu_exact_scored(result, pxr_sweep(NULL), OWNER_TIMING);
+}

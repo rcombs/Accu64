@@ -8,21 +8,7 @@
     .balign 32
     .globl pwc_image, pwc_end, pwc_store, pwc_read
 
-    .macro pwc_taps first,middle,last
-    mfc0    \first,$9
-    nop
-    nop
-    mfc0    \middle,$9
-    nop
-    nop
-    mfc0    \last,$9
-    .endm
-
-    .macro pwc_save offset,first,middle,last
-    sw      \first,\offset($a0)
-    sw      \middle,\offset+4($a0)
-    sw      \last,\offset+8($a0)
-    .endm
+#include "si_serial_phase.inc"
 
 /* a0 holds an uncached trace. a1 is history (quiet, read, upload);
    a2 selects a CPU clock in the 48-Count period, and a3 selects
@@ -70,8 +56,8 @@ pwc_image:
        VR4300 UM §§4.6.7, 6.3.3 and 12.5.4. */
     lw      $t3,8($s2)
     or      $t3,$t3,$zero
-    pwc_taps $t0,$t1,$t2
-    pwc_save PWC_REFERENCE,$t0,$t1,$t2
+    si_count_taps $t0,$t1,$t2
+    si_save_count PWC_REFERENCE,$t0,$t1,$t2
     sw      $t3,PWC_REFERENCE_VALUE($a0)
     move    $s3,$t0
     subu    $s4,$t1,$t0
@@ -121,10 +107,10 @@ pwc_image:
     li      $s7,SI_POSTED_TAG
     bal     .Lgate
      nop
-    pwc_taps $t4,$t5,$t6
+    si_count_taps $t4,$t5,$t6
 pwc_store:
     sw      $s7,4($s2)
-    pwc_taps $t7,$t8,$t9
+    si_count_taps $t7,$t8,$t9
     beqz    $s6,.Lobserve
      nop
 
@@ -134,13 +120,13 @@ pwc_store:
     subu    $v1,$t5,$t4
     bal     .Lgate
      addiu  $v1,$v1,-1
-    pwc_taps $a1,$a2,$a3
+    si_count_taps $a1,$a2,$a3
 pwc_read:
     lw      $s6,4($s2)
     or      $s6,$s6,$zero
-    pwc_taps $s3,$s4,$s5
-    pwc_save PWC_READ_OPEN,$a1,$a2,$a3
-    pwc_save PWC_READ_CLOSE,$s3,$s4,$s5
+    si_count_taps $s3,$s4,$s5
+    si_save_count PWC_READ_OPEN,$a1,$a2,$a3
+    si_save_count PWC_READ_CLOSE,$s3,$s4,$s5
     sw      $s6,PWC_READ_VALUE($a0)
 .Lobserve:
     move    $s3,$t4
@@ -177,8 +163,8 @@ pwc_read:
     bnez    $v0,.Lpoll
      nop
 .Ldone:
-    pwc_save PWC_OFFER,$t4,$t5,$t6
-    pwc_save PWC_STORE_CLOSE,$t7,$t8,$t9
+    si_save_count PWC_OFFER,$t4,$t5,$t6
+    si_save_count PWC_STORE_CLOSE,$t7,$t8,$t9
     sw      $s3,PWC_IDLE_LO($a0)
     sw      $s4,PWC_IDLE_HI($a0)
     sw      $s5,PWC_IRQ_LO($a0)
@@ -189,31 +175,8 @@ pwc_read:
     b       .Lreturn
      move   $v0,$zero
 
-/* v0 holds the desired Count value, v1 its half. From the first MFC0
-   the fixed path to the caller's first instruction is 21 CPU clocks.
-   A two-clock loop and an optional single NOP cover both Count halves. */
 .Lgate:
-    mfc0    $t0,$9
-    nop
-    nop
-    mfc0    $t1,$9
-    subu    $t1,$t1,$t0
-    addiu   $t1,$t1,-1
-    subu    $t0,$v0,$t0
-    sll     $t0,$t0,1
-    addu    $t0,$t0,$v1
-    subu    $t0,$t0,$t1
-    addiu   $t0,$t0,-21
-    bltz    $t0,.Lbad
-     andi   $t1,$t0,1
-    srl     $t0,$t0,1
-    beqz    $t1,1f
-     nop
-    nop
-1:  bnez    $t0,1b
-     addiu  $t0,$t0,-1
-    jr      $ra
-     nop
+    si_gate_count .Lbad
 
 .Lbad:
     addiu   $v0,$zero,1

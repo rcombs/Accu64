@@ -33,7 +33,8 @@ enum {
     RESET_SETTLE_COUNT = 131072,
     POLL_LIMIT = 65536,
 };
-enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44 };
+enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44,
+       PXR_SCOPE = 56 };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1962,6 +1963,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
+    {PXR_SCOPE, PXR_SCOPE, 1, "PIF write crossover"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2101,6 +2103,8 @@ struct owner_trial {
 struct owner_packet {
     uint32_t magic, version, count, tv, runner, poll;
     struct owner_trial trials[OWNER_TRIALS];
+    /* Retained for the text report, outside the SOW1 export. */
+    uint32_t crossover_count, crossover_flags;
 };
 _Static_assert(offsetof(struct owner_restore, words) == SOW_WORDS &&
                offsetof(struct owner_restore, reference) == SOW_REFERENCE &&
@@ -2113,7 +2117,7 @@ _Static_assert(offsetof(struct owner_restore, words) == SOW_WORDS &&
                sizeof(struct owner_restore) == SOW_BYTES &&
                sizeof(struct owner_packet) <= ACCU_probe_packet_BYTES, "SOW1 sampler and trace layout");
 extern const uint32_t si_owner_restore_image[], si_owner_restore_poll[], si_owner_restore_end[];
-static struct owner_trial *owner_trials;
+static struct owner_packet *owner_capture;
 static unsigned owner_count;
 
 static struct owner_sample owner_sample(uint32_t origin)
@@ -2349,11 +2353,16 @@ static void owner_trial(struct owner_trial *r, bool ntsc)
 #include "si_read_stream.inc"
 #include "si_read_dwell.inc"
 #include "si_repeat.inc"
+#include "si_pif_write_crossover.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
     const unsigned profile = accu_test_argument();
+    if (profile == PXR_SCOPE) {
+        si_pif_write_crossover_scope(result);
+        return;
+    }
     if (profile == SCB_FORWARD || profile == SCB_REVERSE) {
         accu_si_count_bridge(result, profile);
         return;
@@ -2385,7 +2394,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     static struct owner_packet layout ACCU_TRACE_LAYOUT;
     struct owner_packet *const packet = accu_trace_work(&layout, sizeof layout);
-    owner_trials = packet->trials;
+    owner_capture = packet;
+    struct owner_trial *const owner_trials = packet->trials;
     packet->magic = 0x534f5731; /* SOW1 */
     packet->version = 1;
     packet->tv = tv;
@@ -2420,14 +2430,21 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
 
     packet->count = owner_count;
     accu_probe_capture(SI_COMPLETION_OWNER, packet, offsetof(struct owner_packet, trials) + owner_count * sizeof(*owner_trials));
+    if (ntsc && !(failed & ~(OWNER_TIMING * UINT32_C(0x01010101)))) {
+        packet->crossover_flags = pxr_sweep(&packet->crossover_count);
+        failed |= packet->crossover_flags << 24;
+    }
     accu_exact_scored(result, failed, OWNER_TIMING * UINT32_C(0x01010101));
 }
 
 __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *chunk,
                         void (*emit)(struct text_chunk *, const char *, ...))
 {
-    if (id != SI_COMPLETION_OWNER)
+    if (id != SI_COMPLETION_OWNER || !owner_count)
         return;
+    if (owner_capture->crossover_count || owner_capture->crossover_flags)
+        emit(chunk, "ACCU64/1 SIPIFCROSSOVER %u %02x\n", owner_capture->crossover_count, owner_capture->crossover_flags);
+    const struct owner_trial *const owner_trials = owner_capture->trials;
     for (unsigned i = 0; i < owner_count; ++i) {
         const struct owner_trial *const r = &owner_trials[i];
         emit(chunk, "ACCU64/1 SIOWNER %u %u %02x %08x %08x %08x %08x %08x %u %u\n",
