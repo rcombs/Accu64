@@ -9,7 +9,7 @@
     /* s0/s1 hold the SI and MI bases, a1 the offer Count and a2
        the report address. Both completion brackets stay in registers
        through the last observation. Return idle/IRQ upper taps in t5/t6. */
-    .macro si_completion_edges bad
+    .macro si_completion_edges bad,limit=8192
     move    $t3,$a1
     move    $t4,$a1
     move    $t5,$zero
@@ -40,7 +40,7 @@
     bnez    $t6,6f
      nop
 5:  subu    $t9,$t2,$a1
-    sltiu   $t9,$t9,8192
+    sltiu   $t9,$t9,\limit
     bnez    $t9,10b
      nop
     b       \bad

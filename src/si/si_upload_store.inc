@@ -96,14 +96,21 @@ static bool puc_pending(uint32_t status, uint32_t mi, uint32_t inherited_error, 
            ((status & SI_INTERRUPT) != 0) == pending && ((mi & MI_SI) != 0) == pending;
 }
 
-static bool puc_edge_seen(const volatile struct puc_edges *e, uint32_t start, uint32_t inherited_error)
+static inline __attribute__((always_inline))
+bool puc_edge_within(const volatile struct puc_edges *e, uint32_t start,
+                     uint32_t inherited_error, unsigned limit)
 {
     return (e->first_status & SI_BUSY) &&
            (e->first_status & (SI_ERROR | SI_INTERRUPT)) == inherited_error &&
            !(e->first_mi & MI_SI) && puc_pending(e->status, e->mi, inherited_error, true) &&
            e->idle_lo != start && e->irq_lo != start &&
-           e->idle_hi - start <= 8192 && e->irq_hi - start <= 8192 &&
+           e->idle_hi - start <= limit && e->irq_hi - start <= limit &&
            e->idle_hi - e->idle_lo <= 256 && e->irq_hi - e->irq_lo <= 256;
+}
+
+static bool puc_edge_seen(const volatile struct puc_edges *e, uint32_t start, uint32_t inherited_error)
+{
+    return puc_edge_within(e, start, inherited_error, 8192);
 }
 
 static PUC_TEXT unsigned puc_check(const volatile struct puc_row *r, uint32_t inherited_error)

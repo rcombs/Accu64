@@ -1,0 +1,288 @@
+#define PRD_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.350.si_parser_rd64")))
+#define PRD_DATA __attribute__((section(".rodata.accu64.after_scopes.final.350.si_parser_rd64_cases")))
+
+enum { PRD_TRANSPORT, PRD_PARSE, PRD_CPU };
+enum {
+    PRD_MAGIC = 0x50524431,
+    PRD_SETUP = 1, PRD_STATE = 2, PRD_DATA_ERROR = 4,
+    PRD_PHASE = 8, PRD_RESTORE = 16, PRD_TIMING = 32,
+    PRD_UNSKIPPED = 0xff, PRD_GUARD_WORD = 14,
+    PRD_EARLY = 2880, PRD_SETTLED = 27648,
+    PRD_TRANSPORT_READY = 73, PRD_PARSER_BASE = 79,
+    PRD_FF_WORDS = 11, PRD_CARRY_WORDS = 7,
+    PRD_RD_TAIL = 139, PRD_LW_TAIL = 21,
+};
+
+struct prd_case { uint16_t age; uint8_t pad, mode, skip; };
+
+#define PRD_PAIR(pad, mode, skip) \
+    {PRD_EARLY, pad, mode, skip}, {PRD_SETTLED, pad, mode, skip}
+#define PRD_PARSE_PAIR(pad) PRD_PAIR(pad, PRD_PARSE, PRD_UNSKIPPED)
+static const struct prd_case prd_core[] PRD_DATA = {
+    PRD_PAIR(0, PRD_TRANSPORT, PRD_UNSKIPPED),
+    PRD_PARSE_PAIR(0), PRD_PARSE_PAIR(1), PRD_PARSE_PAIR(7), PRD_PARSE_PAIR(8),
+    PRD_PARSE_PAIR(9), PRD_PARSE_PAIR(15), PRD_PARSE_PAIR(16),
+    PRD_PAIR(0, PRD_CPU, PRD_UNSKIPPED), PRD_PAIR(8, PRD_CPU, PRD_UNSKIPPED),
+    {7200, 0, PRD_PARSE, PRD_UNSKIPPED}, {7392, 0, PRD_PARSE, PRD_UNSKIPPED},
+    {11760, 8, PRD_PARSE, PRD_UNSKIPPED}, {11952, 8, PRD_PARSE, PRD_UNSKIPPED},
+};
+static const struct prd_case prd_holdout[] PRD_DATA = {
+    PRD_PARSE_PAIR(23), PRD_PARSE_PAIR(24), PRD_PARSE_PAIR(25),
+    PRD_PAIR(24, PRD_TRANSPORT, PRD_UNSKIPPED),
+    PRD_PAIR(8, PRD_PARSE, 6), PRD_PAIR(8, PRD_PARSE, 7),
+};
+#undef PRD_PARSE_PAIR
+#undef PRD_PAIR
+enum {
+    PRD_CORE = sizeof prd_core / sizeof *prd_core,
+    PRD_ARMS = PRD_CORE + sizeof prd_holdout / sizeof *prd_holdout,
+};
+
+struct prd_trace {
+    uint32_t reference[3], guard, wr_offer[3];
+    struct puc_edges wr;
+    struct puc_ack wr_ack;
+    uint32_t read_offer[3];
+    struct puc_edges rd;
+    struct puc_ack rd_ack;
+    uint32_t lw_close[3], lw_value, dram, reserved;
+};
+struct prd_row {
+    uint32_t age, pad, mode, skip, reverse, flags, fault;
+    struct accu_refresh_edge bank;
+    uint32_t ri, status_before, mi_before, status_after, mi_after;
+    struct prd_trace trace;
+    uint32_t packet[WORDS];
+};
+struct prd_report {
+    uint32_t magic, version, stride, expected, complete, flags, elapsed;
+    uint32_t source, destination, code, wr_pc, rd_pc, lw_pc, video;
+    struct prd_row rows[2 * PRD_ARMS];
+};
+
+_Static_assert(sizeof(struct prd_trace) == PRD_TRACE_SIZE &&
+               sizeof(struct prd_trace) <= ACCU_si_upload_trace_BYTES &&
+               offsetof(struct prd_trace, reference) == PRD_REFERENCE &&
+               offsetof(struct prd_trace, guard) == PRD_GUARD &&
+               offsetof(struct prd_trace, wr_offer) == PRD_WR_OFFER &&
+               offsetof(struct prd_trace, wr) == PRD_WR_EDGE &&
+               offsetof(struct prd_trace, wr_ack) == PRD_WR_ACK &&
+               offsetof(struct prd_trace, read_offer) == PRD_READ_OFFER &&
+               offsetof(struct prd_trace, rd) == PRD_RD_EDGE &&
+               offsetof(struct prd_trace, rd_ack) == PRD_RD_ACK &&
+               offsetof(struct prd_trace, lw_close) == PRD_LW_CLOSE &&
+               offsetof(struct prd_trace, lw_value) == PRD_LW_VALUE &&
+               offsetof(struct prd_trace, dram) == PRD_DRAM &&
+               sizeof(struct prd_row) == 280 && offsetof(struct prd_report, rows) == 56 &&
+               sizeof(struct prd_report) <= ACCU_probe_packet_BYTES,
+               "PRD1 sampler and capture layout");
+
+extern const uint32_t si_parser_rd64_image[], si_parser_rd64_end[], si_parser_rd64_wr[], si_parser_rd64_rd[], si_parser_rd64_lw[];
+typedef unsigned prd_runner(struct prd_trace *, unsigned, unsigned, unsigned);
+
+static PRD_TEXT uint32_t prd_word(unsigned word, unsigned pad, bool command, unsigned skip)
+{
+    /* FE terminates before any real command. The optional 00 advances
+       the channel index once without issuing a command to that channel. */
+    uint32_t value = 0;
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        const unsigned pos = 4 * word + lane;
+        const unsigned byte = pos == 63 ? command : pos == pad ? 0xfe :
+                              pos < pad ? (pos == skip ? 0 : 0xff) : (0x5a ^ pos);
+        value = (value << 8) | byte;
+    }
+    return value;
+}
+
+static PRD_TEXT void prd_prepare(volatile struct si_scratch *work, const struct prd_case *c)
+{
+    for (unsigned word = 0; word < ZONE_WORDS; ++word) {
+        work->left[word] = word < WORDS ? prd_word(word, c->pad, c->mode != PRD_TRANSPORT, c->skip)
+                                       : guard_word(0, word);
+        work->right[word] = guard_word(1, word);
+    }
+    fence();
+}
+
+static inline __attribute__((always_inline))
+bool prd_ack_seen(const struct puc_edges *e, const struct puc_ack *ack, unsigned error)
+{
+    return puc_pending(ack->status, ack->mi, error, false) &&
+           ack->lo - e->idle_hi <= 256 && ack->lo - e->irq_hi <= 256 && ack->hi - ack->lo <= 256;
+}
+
+static PRD_TEXT unsigned prd_check(struct prd_row *r, volatile const struct si_scratch *work)
+{
+    const struct prd_trace *const t = &r->trace;
+    const unsigned error = r->status_before & SI_ERROR;
+    const bool cpu = r->mode == PRD_CPU;
+    unsigned flags = 0;
+    if (!puc_pending(r->status_before, r->mi_before, error, false) ||
+        !puc_pending(r->status_after, r->mi_after, error, false) ||
+        !puc_edge_seen(&t->wr, t->wr_offer[0], error) || !prd_ack_seen(&t->wr, &t->wr_ack, error))
+        flags |= PRD_STATE;
+    if (!(r->ri & SIR_RI_ENABLE) || r->bank.upper - r->bank.lower > 128 ||
+        t->reference[0] - r->bank.upper > 16384 ||
+        !puc_taps(t->reference) || !puc_taps(t->wr_offer) || !puc_taps(t->read_offer) ||
+        puc_clocks(t->reference, t->wr_offer) != 2 * PRD_WR_GAP ||
+        puc_clocks(t->wr_offer, t->read_offer) != 2 * (int)r->age ||
+        t->read_offer[0] - t->wr_ack.hi > r->age)
+        flags |= PRD_PHASE;
+    if (t->guard != work->left[PRD_GUARD_WORD])
+        flags |= PRD_DATA_ERROR;
+    if (cpu) {
+        if (!puc_taps(t->lw_close) || t->lw_close[0] - t->read_offer[2] > PRD_LIMIT)
+            flags |= PRD_PHASE;
+        if (t->lw_value != work->left[PRD_GUARD_WORD])
+            flags |= PRD_DATA_ERROR;
+    } else {
+        if (!puc_edge_within(&t->rd, t->read_offer[0], error, PRD_LIMIT) ||
+            !prd_ack_seen(&t->rd, &t->rd_ack, error))
+            flags |= PRD_STATE;
+        if (t->dram != physical(work->right) + 56)
+            flags |= PRD_DATA_ERROR;
+    }
+    for (unsigned word = 0; word < WORDS; ++word) {
+        const uint32_t sent = prd_word(word, r->pad, r->mode != PRD_TRANSPORT, r->skip);
+        const uint32_t expected = word == WORDS - 1 ? sent & ~1u : sent;
+        const uint32_t pif = pif_ram[word];
+        const uint32_t dram = work->right[word];
+        r->packet[word] = cpu ? pif : dram;
+        if (pif != expected || work->left[word] != sent ||
+            dram != (cpu ? guard_word(1, word) : expected))
+            flags |= PRD_DATA_ERROR;
+    }
+    for (unsigned word = WORDS; word < ZONE_WORDS; ++word)
+        if (work->left[word] != guard_word(0, word) || work->right[word] != guard_word(1, word))
+            flags |= PRD_DATA_ERROR;
+    return flags;
+}
+
+static PRD_TEXT void prd_score(struct prd_report *p)
+{
+    for (unsigned i = 0; i < p->complete; ++i) {
+        struct prd_row *const r = &p->rows[i];
+        const struct prd_trace *const t = &r->trace;
+        const unsigned period = SIR_PERIOD_COUNT;
+        /* The first service can start once both the offer and the quiet
+           serial slot are ready. A channel skip has its own parser path. */
+        unsigned ready = PRD_TRANSPORT_READY;
+        if (r->mode != PRD_TRANSPORT && r->skip == PRD_UNSKIPPED)
+            ready += PRD_PARSER_BASE + PRD_FF_WORDS * r->pad + PRD_CARRY_WORDS * (r->pad / 8);
+        ready *= period;
+        if (ready < r->age)
+            ready = r->age;
+
+        /* Allow one serial word at each boundary between the CPU taps,
+           the SI bridge and the PIF. An extra stall can only add time. */
+        bool pass;
+        if (r->mode == PRD_CPU) {
+            const int latency = puc_clocks(t->read_offer, t->lw_close) - 6;
+            const int close = puc_clocks(t->wr_offer, t->lw_close);
+            pass = latency >= 1957 && close >= (int)(2 * (ready + (PRD_LW_TAIL - 2) * period));
+        } else {
+            const unsigned floor = ready + (PRD_RD_TAIL - 2) * period;
+            pass = t->rd.idle_hi - t->wr_offer[0] >= floor &&
+                   t->rd.irq_hi - t->wr_offer[0] >= floor;
+        }
+        if (!pass) {
+            r->flags |= PRD_TIMING;
+            p->flags |= PRD_TIMING;
+        }
+    }
+}
+
+static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, bool full)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    accu_probe_save_video();
+    volatile struct si_scratch *const work = uncached_scratch();
+    if (!claim_si_at(result, work, release_si_and_restore_video))
+        return;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
+    struct prd_report *const p = (void *)ACCU_SCRATCH(probe_packet);
+    const unsigned arms = full ? PRD_ARMS : PRD_CORE;
+    const size_t bytes = 4 * (si_parser_rd64_end - si_parser_rd64_image);
+    const uint32_t start = count_now();
+    memset(p, 0, sizeof *p);
+    p->magic = PRD_MAGIC;
+    p->version = 1;
+    p->stride = sizeof p->rows[0];
+    p->expected = 2 * arms;
+    p->source = physical(work->left);
+    p->destination = physical(work->right);
+    p->code = PUC_CODE;
+    p->wr_pc = p->code + 4 * (si_parser_rd64_wr - si_parser_rd64_image);
+    p->rd_pc = p->code + 4 * (si_parser_rd64_rd - si_parser_rd64_image);
+    p->lw_pc = p->code + 4 * (si_parser_rd64_lw - si_parser_rd64_image);
+    if (bytes > PUC_CODE_BYTES || !accu_probe_quiet_ntsc_video() || !accu_refresh_begin(result)) {
+        p->flags = PRD_SETUP;
+        goto finish;
+    }
+    p->video = *(volatile const uint32_t *)0xa4400000u;
+    accu_install_code((void *)PUC_CODE, si_parser_rd64_image, bytes);
+    struct prd_trace *const live = (void *)ACCU_SCRATCH(si_upload_trace);
+
+    /* All packets share this tail word, including the quiet phase reference. */
+    prd_prepare(work, &prd_core[0]);
+    changed_packet = true;
+    if (!write_packet(work->left)) {
+        p->flags = PRD_SETUP;
+        goto finish;
+    }
+    for (unsigned i = 0; i < p->expected; ++i) {
+        const unsigned slot = i < arms ? i : p->expected - 1 - i;
+        const struct prd_case *const c = slot < PRD_CORE ? &prd_core[slot] : &prd_holdout[slot - PRD_CORE];
+        struct prd_row *const r = &p->rows[p->complete++];
+        *r = (struct prd_row){.age = c->age, .pad = c->pad, .mode = c->mode,
+                              .skip = c->skip, .reverse = i >= arms};
+        prd_prepare(work, c);
+        *live = (struct prd_trace){0};
+        /* The shared completion sampler uses zero as its unset edge. */
+        while (count_now() >= UINT32_MAX - 0x10000u)
+            ;
+        if (!accu_refresh_rising_window(result, true, &r->bank)) {
+            r->flags = PRD_SETUP;
+        } else {
+            r->ri = *(volatile const uint32_t *)0xa4700010u;
+            r->status_before = si[SI_STATUS];
+            r->mi_before = *mi_irq;
+            const unsigned age = c->age | (c->mode == PRD_CPU ? PRD_LW_MODE : 0);
+            r->fault = ((prd_runner *)PUC_CODE)(live, p->source, p->destination, age);
+            const bool resumed = accu_refresh_resume(result);
+            r->trace = *live;
+            r->status_after = si[SI_STATUS];
+            r->mi_after = *mi_irq;
+            r->flags = resumed && !r->fault ? prd_check(r, work) : PRD_SETUP;
+        }
+        p->flags |= r->flags;
+        if (r->flags & (PRD_SETUP | PRD_STATE))
+            break;
+    }
+finish:
+    accu_refresh_cleanup(result);
+    if (p->complete != p->expected || p->video || result->kind == ACCU_DIFFERENT)
+        p->flags |= PRD_SETUP;
+    if (changed_packet && wait_idle()) {
+        acknowledge();
+        if (accu_si_restore_idle_packet(work->saved)) {
+            changed_packet = false;
+            for (unsigned word = 0; word < WORDS; ++word)
+                changed_packet |= pif_ram[word] != work->saved[word];
+        }
+    }
+    if (changed_packet)
+        p->flags |= PRD_RESTORE;
+    if (!p->flags)
+        prd_score(p);
+    p->elapsed = count_now() - start;
+    accu_probe_capture(SI_COMPLETION_OWNER, p, offsetof(struct prd_report, rows) + p->complete * p->stride);
+    accu_exact_scored(result, p->flags, PRD_TIMING);
+}
+
+#undef PRD_TEXT
+#undef PRD_DATA
