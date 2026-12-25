@@ -6561,3 +6561,49 @@ against the 30-clock floor. The addressed request SHA-256 is
 `3b2b61a79ecdd288991cb648515bbc79b12f192b3dde544cfa78c9c2f86b35fb`.
 Exact ROMs, capture packets and native receipts are under
 `Accu64Validation/runs/late-store-refresh-plateau-3b2b61a79ecd/`.
+
+## DSR1 preceding-refill placement
+
+Two direct NTSC SummerCart64 boots of #2467 selectors 17 and 18
+passed all 1,728 visits each. Both BANK polarities and both visit
+orders retain all six guarded DPC opening phases. The terminal
+allocating SW stays at PC `0x801a630c` and physical `0x1b84f0`.
+
+| Preceding store | Quiet prefix | Quiet terminal | Near-edge excess floor, zero gap | Near-edge excess floor, 24-clock gap |
+| --- | ---: | ---: | ---: | ---: |
+| Local refill at `0x1b84e0` | 748–750 | 57 | 30 | 6 |
+| Other-region refill at `0x2384e0` | 755–757 | 57 | 30 | 6 |
+| Resident store at `0x1b84e0` | 710–712 | 57 | 8 | 0 |
+
+All intervals are CPU clocks, with the explicit gap removed
+from terminal duration. The observed floors exclude delayed
+prefixes and require the full realized terminal bracket to lie
+within +0–106 clocks of BANK. In each polarity and on each boot,
+the two refill placements reach their floor at overlapping
+realized ages with the same DPC opening phase. The two
+placements retain terminal residues 2 and 0 modulo three. The
+equal quiet terminal cost holds at both residues. Delayed
+prefixes reach an additional 81 clocks and remain in the packet.
+
+The ROM checks each quiet prefix and terminal duration and
+the realized cut-to-offer spacing. It grades the refill floor
+only for an unchanged prefix with a qualified BANK bracket,
+tracks coverage of both spacings on both polarities in both
+orders, and checks the resident return in the later aperture.
+The equal refill floors across physical regions and their
+reduction with the resident store support a refill-dependent
+hold across regions. The remaining terminal phase difference
+and the alternate placement's device change bound that inference.
+
+The pinned ares and Mupen releases both complete 1,728 visits
+of the forward ROM and reproduce the exact quiet timings. Their
+zero-gap minima are 19 and 19 clocks for the local refill and
+12 and 20 for the other-region refill. Both also return to zero
+in places where the 24-clock hardware floor is six. Both guest
+rows report a timing miss.
+
+The addressed request SHA-256 is
+`8a1d261723bd2c75ca7b6391d2793172006a347a4d5788823eb5f17296036e40`.
+The exact ROMs and receipts are under
+`Accu64Validation/runs/refresh-penultimate-refill-bank-8a1d261723bd/`.
+[Fixture and decoder](../refresh.md#preceding-refill-placement-with-a-fixed-terminal-store)

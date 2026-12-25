@@ -468,6 +468,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 terminal-spacing.z64 2467 00
 python3 -B tools/check_ri_store_spacing.py mailbox.bin --check
 ```
 
+### Preceding refill placement with a fixed terminal store
+
+Cold #2467 selectors 17 and 18 retain the DSR1 store at
+`0x801a630c` and restart at `0x801a6700`. The first fourteen
+lines remain at the original addresses and open the terminal store's
+2 KiB page. A path of twelve CPU clocks then redirects the next
+four-word store to one of three treatments. All treatments use the
+same instructions. The terminal store always allocates at physical
+`0x1b84f0` with a clean victim.
+
+| Preceding store | Physical target | Starting tag |
+| --- | --- | --- |
+| Local refill | `0x1b84e0` | Clean victim |
+| Other-region refill | `0x2384e0` | Same clean victim |
+| Resident store | `0x1b84e0` | Clean target |
+
+The other-region address keeps the cache index and the 2 KiB
+page offset. On the qualification console it changes both the
+1 MiB bank interval and the 2 MiB device interval. The scope
+retains the prior local page access in every arm. Each treatment
+checks the primed tag, the complete replacement tags, written
+words and untouched guards. The VR4300 allocates a cache line
+on a word-store miss. The resident arm executes the same four
+stores against the preloaded line.
+[VR4300 User's Manual §§4.6.6–7](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[§11.3.2](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=280)
+
+The selectors cross zero and 24 CPU clocks of gap with all six
+guarded DPC opening phases, both BANK polarities and reciprocal
+visit orders. Quiet calibration advances the launch gate by the
+fixed routing cost and compensates for the placement's quiet prefix
+cost to bring the predicted terminal openings together. The packet
+retains each actual terminal offer, the Count triplets, and the
+opening and closing RI brackets. It measures the complete prefix
+and the terminal interval separately. The decoder compares
+unchanged prefixes at overlapping realized terminal ages and
+reports the remaining terminal phase difference.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 preceding-refill.z64 2467 00000011
+python3 -B tools/check_ri_penultimate_bank.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory.md#dsr1-preceding-refill-placement)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
