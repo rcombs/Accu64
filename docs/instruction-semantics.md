@@ -400,14 +400,14 @@ conversion results are sign extended at both widths. In FR=0 double
 arithmetic, an odd FS selects the even source, while an odd FT and FD
 retain their separate register selections.
 
-The multiply probe uses finite, zero, infinity, and signaling NaN producers,
-with the special value in either operand position. Followers include both FP
-precisions and signed and unsigned word and doubleword integer multiplies.
-Only PRId `0x00000B10` requires at least one corrupted follower. Every stepping
-requires exact results for the finite producer and the NOP-separated controls.
-The raw report retains PRId and each follower's result, HI where applicable,
-FCSR and exception count. The early-stepping verdict uses the presence of
-corruption because the corrupted bit patterns depend on the operands.
+The multiply probe checks 852 exact arms, including finite, zero, infinity
+and signalling NaN producers, all six follower multiply operations, rare
+`MUL.D` rounding errors, repeated producers and NOP controls. PRId
+`0x00000B10` uses the published deterministic retained-multiplier rule;
+later steppings use ordinary products. Every arm must match. The number
+of differing products is diagnostic only. The raw report retains PRId,
+the semantic log and each follower's result, HI, FCSR and exception count.
+[Exact multiply model and capture instructions](cop1-multiply.md) ·
 [Nintendo developer notice](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-02.html#1)
 
 ## RSP vector arithmetic and transfers
