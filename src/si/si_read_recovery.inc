@@ -63,6 +63,14 @@ static int sir_clocks(const uint32_t a[3], unsigned i, const uint32_t b[3], unsi
     return (int)(2u * (b[j] - a[i])) + (int)sic_half(b) - (int)sic_half(a);
 }
 
+static inline int sir_first_edge(unsigned gap)
+{
+    unsigned ready = gap + SIR_MIN_READ;
+    if (ready < SIR_RECOVERY)
+        ready = SIR_RECOVERY;
+    return 2 * SIR_PERIOD * ((ready + SIR_PERIOD - 1) / SIR_PERIOD);
+}
+
 static unsigned sir_check(const struct sir_packet *p, const struct sir_row *r)
 {
     const struct sir_trace *const t = &r->trace;
@@ -113,11 +121,7 @@ SIR_TEXT static void sir_score(struct accu_result *result, const struct sir_pack
            still wait an additional period, so only an early return fails
            this part of the grade. Keep the extra periods in the trace. */
         const unsigned gap = t->target_open[2] - t->prior_close[0];
-        unsigned ready = gap + SIR_MIN_READ;
-        if (ready < SIR_RECOVERY)
-            ready = SIR_RECOVERY;
-        const int earliest = 2 * SIR_PERIOD * ((ready + SIR_PERIOD - 1) / SIR_PERIOD);
-        const int margin = clocks - earliest;
+        const int margin = clocks - sir_first_edge(gap);
         accu_timing_check(result, margin < 0 ? margin : 0, 0, 0);
     }
 }

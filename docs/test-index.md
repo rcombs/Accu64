@@ -453,7 +453,7 @@ ID | Test | Run | Registration
 556 | si.read.burst-four | [`si_burst_read_4`](../src/si/si.c#L1648) → [`si_burst_case`](../src/si/si.c#L1539) | [`si.c`](../src/si/si.c#L2059)
 557 | si.reset.burst-one | [`si_reset_one_scope`](../src/si/si_startup.inc#L276) | [`si.c`](../src/si/si.c#L2060)
 558 | si.reset.burst-four | [`si_reset_four_profile`](../src/si/si_startup.inc#L537) | [`si.c`](../src/si/si.c#L2061)
-559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2456) | [`si.c`](../src/si/si.c#L2062)
+559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2457) | [`si.c`](../src/si/si.c#L2062)
 570 | si.pif.read-timing-3us.p1 | [`short_timing_p1`](../src/si/si.c#L1901) → [`controller_timing`](../src/si/si.c#L1026) | [`si.c`](../src/si/si.c#L2063)
 571 | si.pif.read-timing-3us.p2 | [`short_timing_p2`](../src/si/si.c#L1901) → [`controller_timing`](../src/si/si.c#L1026) | [`si.c`](../src/si/si.c#L2064)
 572 | si.pif.read-timing-3us.p3 | [`short_timing_p3`](../src/si/si.c#L1901) → [`controller_timing`](../src/si/si.c#L1026) | [`si.c`](../src/si/si.c#L2065)

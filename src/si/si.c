@@ -1964,8 +1964,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {0x4, 0x14, 4, "Posted PIF"},
     {ACCU_SI_IDLE_READ_SCOPE, ACCU_SI_IDLE_READ_SCOPE, 1, "Settled PIF reads"},
     {SIC_SCOPE, SIC_SCOPE, 1, "SI/PIF clocks"},
-    {SIR_PAUSED_SCOPE, SIR_PAUSED_SCOPE, 1, "PIF recovery, RI paused"},
-    {SIR_ENABLED_SCOPE, SIR_ENABLED_SCOPE, 1, "PIF recovery, RI enabled"},
+    {SIR_PAUSED_SCOPE, SIR_ENABLED_SCOPE, 4, "PIF recovery"},
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
@@ -1973,6 +1972,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {WRF_RETURN_FORWARD, WRF_RETURN_COMPACT, 4, "WR64B first dependent return"},
     {WRF_HISTORY_FORWARD, WRF_HISTORY_COMPACT, 4, "WR64B preceding read"},
     {WRF_PHASE_FORWARD, WRM_COMPACT, 4, "WR64B return phase"},
+    {SIR_TRAIN_PAUSED, SIR_TRAIN_ENABLED, 4, "PIF train"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2441,6 +2441,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_idle_read.inc"
 #include "si_word_clock.inc"
 #include "si_read_recovery.inc"
+#include "si_read_recovery_train.inc"
 #include "si_store_clock.inc"
 #include "si_upload_store.inc"
 #include "si_posted_return.inc"
