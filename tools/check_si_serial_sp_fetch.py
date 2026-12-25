@@ -8,9 +8,11 @@ import struct
 
 try:
     from .check_icache_index_restart import cycles, launch_phase, relative
+    from .check_si_sample_aperture import decode as decode_sample_aperture
     from .scope_mailbox import decode as decode_mailbox
 except ImportError:
     from check_icache_index_restart import cycles, launch_phase, relative
+    from check_si_sample_aperture import decode as decode_sample_aperture
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = struct.Struct(">4s9I")
@@ -93,10 +95,15 @@ def decode(data):
     if count > len(schedule) or len(data) < end:
         raise ValueError("Invalid SFE1 packet length")
     suffix = None
+    shot = None
     if len(data) > end:
-        if profile != 3 or count != len(schedule):
+        if profile != 3 or count != len(schedule) or len(data) - end < SPT_HEADER.size:
             raise ValueError("Unexpected SFE1 packet suffix")
-        suffix = decode_poll_turn(data[end:])
+        spt = SPT_HEADER.unpack_from(data, end)
+        spt_end = end + SPT_HEADER.size + spt[3] * spt[5]
+        suffix = decode_poll_turn(data[end:spt_end])
+        if spt_end < len(data):
+            shot = decode_sample_aperture(data[spt_end:])
 
     rows = []
     for i, row in enumerate(ROW.iter_unpack(data[HEADER.size:end])):
@@ -116,6 +123,8 @@ def decode(data):
                   rows=rows, mailbox=mailbox)
     if suffix is not None:
         packet["poll_turn"] = suffix
+    if shot is not None:
+        packet["sample_aperture"] = shot
     return packet
 
 
@@ -158,6 +167,10 @@ def check(packet):
     if turn and (turn["count"] != turn["expected"] or turn["flags"] or
                  any(row["flags"] or not row["done"] for row in turn["rows"])):
         raise ValueError("SPT1 fixture failed")
+    shot = packet.get("sample_aperture")
+    if shot and (shot["count"] != shot["expected"] or shot["flags"] or
+                 any(row["flags"] or not row["done"] for row in shot["rows"])):
+        raise ValueError("SSA1 fixture failed")
     if packet["mailbox"]:
         kind, value, lo, hi = packet["mailbox"]["result"]
         if kind not in (1, 3, 8, 9, 10) or not lo <= value <= hi:

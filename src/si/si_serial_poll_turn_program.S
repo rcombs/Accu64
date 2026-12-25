@@ -1,5 +1,6 @@
 #include "si_serial_refill.h"
 #include "si_serial_poll_turn.h"
+#include "si_sample_aperture.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 #include "rdram/ri_collision_layout.h"
@@ -11,6 +12,7 @@
     .balign 32
     .globl spt_image, spt_end, spt_store, spt_idle, spt_independent, spt_adjacent, spt_separated
     .globl spt_poll_body, spt_poll_end
+    .globl spt_store_publish, ssa_tail, ssa_end, ssa_body, ssa_body_end
 
     .macro spt_taps first,middle,last
     mfc0    \first,$9
@@ -139,6 +141,7 @@ spt_image:
 spt_store:
     sw      $s6,0($s3)
     mfc0    $t3,$9
+spt_store_publish:
     spt_record SPT_OFFER,$s5,$t1,$t2
     sw      $t3,SPT_STORE_CLOSE($a0)
     addiu   $t0,$s5,160
@@ -244,6 +247,71 @@ spt_store:
      nop
     .balign 32
 spt_end:
+
+/* The aperture copy branches here in place of the first two post-SW
+   trace stores. Through the SW it executes the original SPT1 worker,
+   including the guard-relative store phase and RI observation. */
+ssa_tail:
+    move    $fp,$t3
+    move    $s0,$t1
+    move    $s6,$t2
+    srl     $t4,$s4,SSA_GATE_SHIFT
+    subu    $v1,$s0,$s5
+    addiu   $v1,$v1,-1
+    addu    $t4,$t4,$v1
+    srl     $v0,$t4,1
+    addu    $v0,$v0,$s5
+    andi    $t0,$s4,SSA_MI
+    beqz    $t0,.Lssa_gate
+     ori    $s2,$s2,24
+    lui     $s2,0xa430
+    ori     $s2,$s2,8
+.Lssa_gate:
+    bal     .Lhalf_gate
+     andi   $v1,$t4,1
+
+    /* Use the same 3/5 pre-call and 3/3 post-call taps as SPT1.
+       No memory operation follows the offer before the single LW. */
+    mfc0    $k0,$9
+    nop
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t3,$9
+    jalr    $s7
+     nop
+    spt_taps $t4,$t5,$t6
+    lui     $t9,0xa470
+    lw      $s3,16($t9)
+    spt_record SPT_OFFER,$s5,$s0,$s6
+    sw      $fp,SPT_STORE_CLOSE($a0)
+    spt_record SPT_STAMPS,$k0,$k1,$t3
+    spt_record SPT_STAMPS+12,$t4,$t5,$t6
+    sw      $t0,SPT_POLL_STAMPS($a0)
+    sw      $t1,SPT_POLL_STAMPS+4($a0)
+    sw      $v1,SPT_VALUES($a0)
+    sw      $a2,SPT_VALUES+4($a0)
+    sw      $s3,SPT_RI+4($a0)
+    ori     $t0,$zero,1
+    b       .Lreturn
+     sw     $t0,SPT_DONE($a0)
+    .balign 32
+ssa_end:
+
+/* One read with immediate use (VR4300 UM §§4.6.5 and 12.5.4).
+   Inner Count taps include the instruction fetches at this PC.
+   The identical body is installed in cached RDRAM and halted IMEM. */
+ssa_body:
+    mfc0    $t0,$9
+    lw      $v1,0($s2)
+    or      $a2,$v1,$zero
+    mfc0    $t1,$9
+    jr      $ra
+     nop
+ssa_body_end:
 
     .macro spt_cell consumer,word
     lw      \word,24($s2)

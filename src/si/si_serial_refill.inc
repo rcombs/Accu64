@@ -287,6 +287,7 @@ static void ssf_capture(struct accu_result *result)
 #include "si_serial_refill_overlap.inc"
 #include "si_serial_sp_fetch.inc"
 #include "si_serial_poll_turn.inc"
+#include "si_sample_aperture.inc"
 
 /* Does an accepted direct PIF word change unrelated cache refill after
    the CPU's posted store has drained? Offer real SI block DMA separately
@@ -346,6 +347,18 @@ static void si_serial_refill(struct accu_result *result)
                     (volatile void *)((volatile uint8_t *)fetch + sfe_packet_bytes(fetch));
                 accu_after_cleanup(spt_capture);
                 spt_run(result, poll, origin, original, initial_status);
+                if (!changed_packet && poll->count == poll->expected) {
+                    volatile struct ssa_packet *const shot =
+                        (volatile void *)((volatile uint8_t *)poll + spt_bytes(poll));
+                    struct accu_result shot_result;
+                    accu_after_cleanup(ssa_capture);
+                    ssa_run(&shot_result, shot, origin, original, initial_status);
+                    if ((result->kind == ACCU_EQUAL ||
+                         (accu_has_timing(result) && !accu_outside(result))) &&
+                        (shot_result.kind == ACCU_DIFFERENT ||
+                         (accu_has_timing(&shot_result) && accu_outside(&shot_result))))
+                        *result = shot_result;
+                }
             }
         }
         return;

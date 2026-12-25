@@ -1,0 +1,8 @@
+#ifndef ACCU64_SI_SAMPLE_APERTURE_H
+#define ACCU64_SI_SAMPLE_APERTURE_H
+
+#define SSA_MI 128
+#define SSA_GATE_SHIFT 16
+#define SSA_BODY_WORDS 6
+
+#endif
