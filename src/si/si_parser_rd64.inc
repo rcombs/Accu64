@@ -58,7 +58,7 @@ struct prd_trace {
     struct puc_ack rd_ack;
     union { uint32_t lw_close[3], first_poll[3]; };
     union { uint32_t lw_value, first_count; };
-    uint32_t dram, reserved;
+    uint32_t dram, serial_slot;
 };
 struct prd_row {
     uint32_t age, pad, mode, skip, reverse, flags, fault;
@@ -213,6 +213,46 @@ static PRD_TEXT void prd_score(struct prd_report *p)
     }
 }
 
+static PRD_TEXT void prf_score(struct prd_report *p)
+{
+    enum {
+        PRF_FIRST_SLOT = 717,
+        PRF_WARM_CUT = 54,
+        PRF_GUARD_SKEW = 3,
+        PRF_PUBLICATION_SKEW = 3,
+    };
+    for (unsigned i = 0; i < p->complete; ++i) {
+        struct prd_row *const r = &p->rows[i];
+        struct prd_trace *const t = &r->trace;
+        const struct puc_edges *const rd = &t->rd;
+        const uint32_t anchor = t->reference[0];
+        const int half = puc_half(t->reference);
+        const uint32_t busy_lo = rd->idle_lo - anchor, irq_lo = rd->irq_lo - anchor;
+        const uint32_t busy_hi = rd->idle_hi - anchor, irq_hi = rd->irq_hi - anchor;
+        const uint32_t last_negative = busy_lo > irq_lo ? busy_lo : irq_lo;
+        const uint32_t first_positive = busy_hi < irq_hi ? busy_hi : irq_hi;
+
+        /* Count endpoints include both CPU halves (VR4300 UM §6.3.3).
+           Either latch can publish one bridge beat after the common
+           serial response. Intersect those windows before moving the
+           shared word-14 reference by its own possible bridge beat. */
+        const int lo = 2 * (int)last_negative - half - PRF_PUBLICATION_SKEW;
+        const int hi = 2 * (int)first_positive + 1 - half;
+        const int phase = puc_clocks(t->wr_offer, t->read_offer) - 2 * PRD_SETTLED;
+        /* Phase 53 straddles the cold/warm boundary. Give the later
+           observed cut its full guard uncertainty before raising the floor. */
+        const int floor = PRF_FIRST_SLOT + (phase >= PRF_WARM_CUT + PRF_GUARD_SKEW);
+        const int next = (lo - PRF_GUARD_SKEW + PRF_PERIOD - 1) / PRF_PERIOD;
+        const int slot = next > floor ? next : floor;
+        if (lo <= hi && slot * PRF_PERIOD <= hi + PRF_GUARD_SKEW) {
+            t->serial_slot = slot;
+        } else {
+            r->flags |= PRD_TIMING;
+            p->flags |= PRD_TIMING;
+        }
+    }
+}
+
 static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned scope)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -239,7 +279,7 @@ static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned s
     const uint32_t start = count_now();
     memset(p, 0, sizeof *p);
     p->magic = sweep ? PRF_MAGIC : PRD_MAGIC;
-    p->version = 1;
+    p->version = sweep ? 2 : 1;
     p->stride = sizeof p->rows[0];
     p->expected = 2 * arms;
     p->source = physical(work->left);
@@ -322,8 +362,12 @@ finish:
     }
     if (changed_packet)
         p->flags |= PRD_RESTORE;
-    if (!p->flags && !sweep)
-        prd_score(p);
+    if (!p->flags) {
+        if (sweep)
+            prf_score(p);
+        else
+            prd_score(p);
+    }
     p->elapsed = count_now() - start;
     accu_probe_capture(SI_COMPLETION_OWNER, p, offsetof(struct prd_report, rows) + p->complete * p->stride);
     accu_exact_scored(result, p->flags, PRD_TIMING);

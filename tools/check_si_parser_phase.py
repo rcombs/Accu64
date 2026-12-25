@@ -15,6 +15,12 @@ COMPACT = (0, 1, 23, 24, 25, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 71, 72, 94,
 EXTRA = (0, 1, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 94, 95)
 BASE_AGE = 27648
 POLL_SKEW = 13
+PERIOD = 96
+FIRST_SLOT = 717
+WARM_CUT = 54
+GUARD_SKEW = 3
+PUBLICATION_SKEW = 3
+TIMING = 0x20
 SELECTORS = {0xec: COMPACT, 0xf0: range(96)}
 
 
@@ -27,6 +33,17 @@ def clock_interval(edge, anchor):
     """A Count endpoint alone leaves its CPU half-clock unresolved."""
     return (2 * delta(edge[0], anchor[0]) - half(anchor),
             2 * delta(edge[1], anchor[0]) + 1 - half(anchor))
+
+
+def serial_slot(phase, busy, irq):
+    """Return the earliest eligible common slot or zero."""
+    lo = max(busy[0], irq[0]) - PUBLICATION_SKEW
+    hi = min(busy[1], irq[1])
+    if lo > hi:
+        return 0
+    floor = FIRST_SLOT + (phase >= WARM_CUT + GUARD_SKEW)
+    first = max(floor, (lo - GUARD_SKEW + PERIOD - 1) // PERIOD)
+    return first if first * PERIOD <= hi + GUARD_SKEW else 0
 
 
 def decode(raw):
@@ -43,7 +60,7 @@ def decode(raw):
     header = dict(zip(names.split(), HEADER.unpack_from(raw), strict=True))
     expected, complete = header["expected"], header["complete"]
     schedules = {2 * len(schedule(phases)): schedule(phases) for phases in SELECTORS.values()}
-    if ((header["magic"], header["version"], header["stride"]) != (0x50524631, 1, ROW.size)
+    if (header["magic"] != 0x50524631 or header["version"] not in (1, 2) or header["stride"] != ROW.size
             or expected not in schedules or complete > expected
             or len(raw) != HEADER.size + complete * ROW.size
             or (mailbox and expected != 2 * len(schedule(SELECTORS[mailbox["parameter"]])))):
@@ -65,7 +82,7 @@ def decode(raw):
                      initial_state=row[10:12], final_state=row[12:14],
                      guard=guard, guard_word=stamps[3], wr_offer=wr_offer, wr=wr, wr_ack=stamps[15:19],
                      rd_offer=rd_offer, rd=rd, rd_ack=stamps[30:34], first_taps=first,
-                     first_count=first_count, dram=stamps[38], packet=row[54:])
+                     first_count=first_count, dram=stamps[38], serial_slot=stamps[39], packet=row[54:])
         if all(valid_taps(taps) for taps in (guard, wr_offer, rd_offer, first)):
             guard_to_wr = clocks(guard, 0, wr_offer, 0)
             wr_to_rd = clocks(wr_offer, 0, rd_offer, 0)
@@ -76,6 +93,13 @@ def decode(raw):
                 for name, anchor in (("guard", guard), ("offer", rd_offer)):
                     for edge in ("busy_clear", "mi_si"):
                         visit[f"{name}_to_{edge}_clocks"] = clock_interval(rd[edge], anchor)
+                candidate = serial_slot(phase, visit["guard_to_busy_clear_clocks"], visit["guard_to_mi_si_clocks"])
+                visit["joint_slot"] = candidate
+                # Version 1 captures can be regraded. Version 2 publishes
+                # the guest's result when the fixture passed all controls.
+                if header["version"] == 2 and not header["flags"] & ~TIMING:
+                    if (visit["serial_slot"], bool(flags & TIMING)) != (candidate, not candidate):
+                        raise ValueError(f"PRF1 slot verdict differs at visit {i}")
             if not flags and ((guard_to_wr, wr_to_rd, first_poll) != (192, 2 * BASE_AGE + phase, poll)
                               or delta(first_count, first[0]) != (half(first) + POLL_SKEW) // 2):
                 raise ValueError(f"PRF1 opening differs from its gate at visit {i}")
@@ -110,6 +134,11 @@ def summarize(packet):
         joined = [intersection([r[f"guard_to_{e}_clocks"] for r in rows]) for e in ("busy_clear", "mi_si")]
         overlap = [str((lo, hi)) if lo <= hi else f"gap {lo-hi}" for lo, hi in joined]
         print(f"{phase:5}  {str(span[0]):17} {str(span[1]):19} {overlap[0]:20} {overlap[1]}")
+    graded = [r["joint_slot"] for r in packet["rows"] if "joint_slot" in r]
+    if graded:
+        passing = [slot for slot in graded if slot]
+        slots = f"; eligible slots {min(passing)}..{max(passing)}" if passing else ""
+        print(f"Joint slots {len(passing)}/{len(graded)}{slots}")
 
 
 def main():
