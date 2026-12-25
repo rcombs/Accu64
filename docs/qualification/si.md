@@ -2090,3 +2090,29 @@ The scope ROM SHA-256 is
 `dd772cc77f14784219d9276b164ff2a767ea0787807930855554fc7991540371`.
 The ROMs, packets and scoped verification are under
 `Accu64Validation/runs/si-serial-busy-sp-fetch-0fdf4cb879c6/`.
+
+### Phase-matched absolute grading
+
+On the follow-up ROM, two cold direct SC64 boots and the warm
+#2871/3 replay agreed with the preceding qualification on all 108
+absolute intervals. Both warm Default orders passed their 36 SFE1
+visits and exported the two opening phases in the SSF1 suffix.
+The compact and full scopes share their DPC-relative phase gate.
+The two compact cohorts intersect at 275–303 Count after the RI
+BANK edge. Warm Default completed in 166.815 and 147.000 ms.
+The previous #1491, #559, #1266, #2529 and reciprocal SFO1
+holdouts passed.
+
+The earlier Mupen mreg packet matched 52 of 108 absolute intervals,
+including all 36 cached intervals. Its SP four-read increment was
+46–48 CPU clocks. The earlier ares afetch packet matched 46 of 108
+intervals and had an 80-clock SP increment. The original console
+matched 84 in both SP mappings at all six phases. Completion remains
+a separate raw SI and MI witness.
+
+The addressed request SHA-256 is
+`fb1955091bf3c4070765340087bfadf566cb22a2742a21562b01859c50f7862b`.
+The scope ROM SHA-256 is
+`59ae4f940933d7873008d56c5cfe2f04227f2698a201d286368061b0c95af571`.
+The captures, phase comparison and ROMs are under
+`Accu64Validation/runs/si-serial-fetch-absolute-fb1955091bf3/`.
