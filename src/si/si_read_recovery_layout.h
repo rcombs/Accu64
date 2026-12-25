@@ -26,8 +26,11 @@
 
 #define SIR_TRAIN_PAUSED  0xa8
 #define SIR_TRAIN_ENABLED 0xac
-#define SIR_HALF_PAUSED   0xb0
-#define SIR_HALF_ENABLED  0xb4
+#define SIR_HALF_PAUSED    0xb0
+#define SIR_HALF_ENABLED   0xb4
+#define SIR_MIDDLE_PAUSED  0xb8
+#define SIR_MIDDLE_ENABLED 0xbc
+#define SIR_MIDDLE_OMIT_MIN 2046
 #define SIR_TRAIN_READS 8
 #define SIR_TRAIN_TIMES 0
 #define SIR_TRAIN_VALUES 64

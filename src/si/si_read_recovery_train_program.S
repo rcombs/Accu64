@@ -36,7 +36,8 @@ sir_train_image:
      nop
 
     /* The final-word LW occupies the same scratch PC as SIR1's
-       target. Every visit uses this instruction and its dependent OR. */
+       target. Every visit uses this instruction and its dependent OR.
+       VR4300 UM §12.5.4 describes the external uncached read request. */
     .org sir_train_image+SIL_TARGET_OFF+4-28
 .Lopen:
     si_count_taps $t0,$t1,$t2
@@ -131,10 +132,15 @@ sir_train_load:
     bne     $t0,$t1,.Lwarm
      nop
     sir_train_bus SIR_TRAIN_BEFORE
+    move    $t3,$a3
     move    $a3,$a2
     move    $a2,$a1
     li      $a1,SIL_RUNNER
     addiu   $a1,$a1,.Llanes-sir_train_image
+    beqz    $t3,.Lbegin
+     nop
+    addiu   $a1,$a1,.Lmiddle_lanes-.Llanes
+.Lbegin:
     ori     $t2,$zero,SIR_QUIET_COUNT
     mfc0    $t9,$9
 .Lquiet:
@@ -176,6 +182,21 @@ sir_train_load:
     ld      $ra,80($sp)
     jr      $ra
      daddiu $sp,$sp,96
+
+    /* The omitted arm skips lane 2. All targets pass through lane 3
+       and the same sampler PC. No memory or MMIO is added to the gap. */
+.Lmiddle_lanes:
+    sir_train_lane $s0,$gp,1,.Llead
+    sir_train_lane $s1,$gp,0,.Lmiddle_ref
+    sir_train_lane $s2,$fp,1,.Lnext
+    sir_train_lane $s3,$fp,0,.Lpublish
+.Lmiddle_ref:
+    sltiu   $t0,$a2,2*SIR_MIDDLE_OMIT_MIN
+    bnez    $t0,.Lgate_next
+     move   $v0,$a2
+    move    $fp,$zero
+    b       .Lgate_next
+     addiu  $a1,$a1,16
     .balign 32
 sir_train_end:
     .set pop

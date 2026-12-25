@@ -17,6 +17,14 @@ GAPS = (509, 510, 557, 558, 8237)
 HALF_GAPS = tuple(start + offset for start in (1015, 16471, 16471 + 2 * PERIOD) for offset in range(9))
 READS, EXPECTED = 8, 24 * len(GAPS)
 HALF_EXPECTED = 16 * len(HALF_GAPS)
+MIDDLE_OMIT_MIN = 2046
+MIDDLE_GAPS = (510, MIDDLE_OMIT_MIN, 557, 2093, 3582, 5118)
+MIDDLE_EXPECTED = 24 * len(MIDDLE_GAPS)
+LAYOUTS = {
+    b'SITR': (HEADER, GAPS, EXPECTED, 0xa8),
+    b'SIHE': (HALF_HEADER, HALF_GAPS, HALF_EXPECTED, 0xb0),
+    b'SIM1': (HEADER, MIDDLE_GAPS, MIDDLE_EXPECTED, 0xb8),
+}
 
 
 def return_edge(gap):
@@ -40,23 +48,26 @@ def decode(raw):
         mailbox, raw = mailbox_decode(raw)
         if (mailbox['status'], mailbox['id']) != (0, 559):
             raise ValueError('Expected a #559 PIF train mailbox')
-    half_edge = raw.startswith(b'SIHE')
-    header = HALF_HEADER if half_edge else HEADER
-    magic, expected, selector, gaps, edge = (
-        (0x53494845, HALF_EXPECTED, 0xb0, HALF_GAPS, half_return_edge) if half_edge
-        else (0x53495452, EXPECTED, 0xa8, GAPS, return_edge))
+    signature = raw[:4]
+    if signature not in LAYOUTS:
+        raise ValueError('Unknown PIF train signature')
+    header, gaps, expected, selector = LAYOUTS[signature]
+    name = signature.decode('ascii')
+    half_edge = name == 'SIHE'
+    matrix = name == 'SIM1'
+    edge = half_return_edge if half_edge else return_edge
     if len(raw) < header.size:
         raise ValueError('Truncated PIF train header')
     h = header.unpack_from(raw)
     names = ('magic version flags complete expected stride automatic elapsed code pc address '
              'initial_status initial_mi final_status final_mi')
     packet = dict(zip(names.split(), h))
-    if ((h[0], h[1], h[4], h[5]) != (magic, 1, expected, ROW.size)
+    if ((h[1], h[4], h[5]) != (1, expected, ROW.size)
             or h[3] > expected or h[6] not in (0, 1) or len(raw) != header.size + h[3] * ROW.size):
         raise ValueError('Invalid PIF train layout or packet length')
-    if mailbox and mailbox['parameter'] != selector + 4 * h[6]:
-        raise ValueError('PIF train refresh mode differs from selector')
-    packet.update(before=h[15:31], after=h[31:47], mailbox=mailbox, trains=[])
+    if mailbox and (mailbox['raw_magic'], mailbox['parameter']) != (name, selector + 4 * h[6]):
+        raise ValueError('PIF train signature or refresh mode differs from selector')
+    packet.update(name=name, before=h[15:31], after=h[31:47], mailbox=mailbox, trains=[])
     if half_edge:
         packet['phase_origin'] = h[47]
     for n, r in enumerate(ROW.iter_unpack(raw[header.size:])):
@@ -69,9 +80,11 @@ def decode(raw):
         train = dict(gap=gap, lead=lead, reverse=bool(reverse), flags=r[3], bank=r[4:6], epoch=r[6], end=r[7],
                      si_before=r[8:11], si_after=r[11:14], reads=[])
         earliest = 0
-        for i in range(READS):
+        for i in range(4 if matrix else READS):
+            if matrix and gap >= MIDDLE_OMIT_MIN and i == 2:
+                continue
             issue, close, value = r[14 + 7*i:17 + 7*i], r[17 + 7*i:20 + 7*i], r[20 + 7*i]
-            read = dict(issue=issue, close=close, value=value)
+            read = dict(slot=i, issue=issue, close=close, value=value)
             if half_edge and valid_taps(issue) and valid_taps(close):
                 read['latency_clocks'] = clocks(issue, 2, close, 0)
                 read['issue_half'] = half(issue)
@@ -82,6 +95,7 @@ def decode(raw):
                 minimum = edge(lead if i == 1 else gap)
                 excess = duration - minimum
                 read.update(gap_clocks=opening, return_clocks=duration, minimum_clocks=minimum,
+                            excess_clocks=excess,
                             slip=excess // (2 * PERIOD) if excess % (2 * PERIOD) == 0 else None)
                 if reference is not None:
                     earliest += minimum
@@ -94,6 +108,14 @@ def decode(raw):
                 reference = close if i == 0 and valid_taps(close) else None
             previous = close
             train['reads'].append(read)
+        if name == 'SIM1':
+            _, ref, *tail = train['reads']
+            middle = tail[0] if len(tail) == 2 else None
+            target = tail[-1]
+            if all(valid_taps(t) for t in (ref['close'], target['issue'], target['close'])):
+                train.update(target_issue_from_reference=clocks(ref['close'], 0, target['issue'], 2),
+                             target_close_from_reference=clocks(ref['close'], 0, target['close'], 0))
+            train['middle'] = slip_class(middle) if middle else 'omitted'
         packet['trains'].append(train)
     return packet
 
@@ -132,6 +154,26 @@ def summarize_half(packet):
         print(f'gap {gap:5} CPU clocks, {lane:5} post-anchor, bridge {bridge}: {dict(sorted(outcomes.items()))}')
 
 
+def slip_class(read):
+    slip = read.get('slip')
+    if slip is None or read.get('phase_clocks') != 0:
+        return 'off-grid'
+    return 'prompt' if slip == 0 else 'late' if slip > 0 else 'early'
+
+
+def summarize_middle(packet):
+    """Keep delayed middles and off-grid returns out of prompt matches."""
+    rows = defaultdict(Counter)
+    for train in packet['trains']:
+        if train['flags'] or 'target_issue_from_reference' not in train:
+            continue
+        ref, target = train['reads'][1], train['reads'][-1]
+        key = (train['gap'], train['lead'], slip_class(ref), train['middle'],
+               train['target_issue_from_reference'])
+        rows[key][slip_class(target)] += 1
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('packet', type=Path)
@@ -142,7 +184,7 @@ def main():
     if args.json:
         print(json.dumps(packet, indent=2))
     else:
-        magic = 'SIHE' if 'phase_origin' in packet else 'SITR'
+        magic = packet['name']
         print(f"{magic} {packet['complete']}/{packet['expected']} trains, flags {packet['flags']:#x}, "
               f"LW {packet['pc']:#010x}, PIF {packet['address']:#010x}, "
               f"RI {'enabled' if packet['automatic'] else 'paused'}")
@@ -150,6 +192,10 @@ def main():
         print(f'closing phase relative to the retained cadence, CPU clocks {dict(sorted(phases.items()))}')
         if magic == 'SIHE':
             summarize_half(packet)
+        elif magic == 'SIM1':
+            for (gap, lead, ref, middle, opening), targets in sorted(summarize_middle(packet).items()):
+                print(f'gap {gap}, lead {lead}, reference {ref}, middle {middle}, '
+                      f'target opening {opening} CPU clocks: {dict(targets)}')
         else:
             lengths, leads, spacings = summarize(packet)
             for key, late in sorted(lengths.items()):
