@@ -8,9 +8,11 @@ import struct
 
 try:
     from .check_icache_index_restart import cycles, launch_phase, relative
+    from .check_si_serial_sp_fetch import decode as decode_sp_fetch
     from .scope_mailbox import decode as decode_mailbox
 except ImportError:
     from check_icache_index_restart import cycles, launch_phase, relative
+    from check_si_serial_sp_fetch import decode as decode_sp_fetch
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = struct.Struct(">4s15I")
@@ -39,10 +41,16 @@ def decode(data):
     schedule = list(product(range(len(SHAPES)), range(phases), range(2), (None, *gaps)))
     if profile == 2:
         schedule.reverse()
-    if expected != len(schedule) or count > expected or len(data) != HEADER.size + count * stride:
+    end = HEADER.size + count * stride
+    if expected != len(schedule) or count > expected or len(data) < end:
         raise ValueError("Invalid SFO1 packet length")
+    fetch = None
+    if len(data) > end:
+        if not compact or not data[end:].startswith(b"SFE1"):
+            raise ValueError("Unknown SFO1 packet suffix")
+        fetch = decode_sp_fetch(data[end:])
     rows = []
-    for i, w in enumerate(row.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(row.iter_unpack(data[HEADER.size:end])):
         order, phase, shape, arm, cut, bad, clocks, backing, pif_word, settled = w[:10]
         gap = w[40] if cut == 2 else None
         if (shape, phase, arm, gap) != schedule[i] or order != (profile == 2):
@@ -63,7 +71,7 @@ def decode(data):
     return dict(version=version, profile=profile, phases=phases, gaps=gaps,
                 expected=expected, count=count, flags=flags, origin=origin,
                 code=code, first_pc=first_pc, second_pc=second_pc, target=target, victim=victim,
-                prime=prime, elapsed=elapsed, initial_status=status, mailbox=mailbox, rows=rows)
+                prime=prime, elapsed=elapsed, initial_status=status, mailbox=mailbox, rows=rows, sp_fetch=fetch)
 
 
 def contrasts(packet):

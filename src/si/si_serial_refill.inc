@@ -1,4 +1,5 @@
 #include "si_serial_refill.h"
+#include "report.h"
 #include "cpu/count_phase.h"
 #include "rdp/rdp_test.h"
 #include "refresh_hw.h"
@@ -284,6 +285,7 @@ static void ssf_capture(struct accu_result *result)
 }
 
 #include "si_serial_refill_overlap.inc"
+#include "si_serial_sp_fetch.inc"
 
 /* Does an accepted direct PIF word change unrelated cache refill after
    the CPU's posted store has drained? Offer real SI block DMA separately
@@ -294,8 +296,9 @@ static void si_serial_refill(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    sfe_saved_sp()->active = false;
     accu_probe_save_video();
-    if (!claim_si_at(result, uncached_scratch(), release_si_and_restore_video))
+    if (!claim_si_at(result, uncached_scratch(), sfe_release))
         return;
     const uint32_t start = count_now();
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof SSF_PACKET);
@@ -329,8 +332,15 @@ static void si_serial_refill(struct accu_result *result)
     if (profile) {
         accu_after_cleanup(sfo_capture);
         accu_exact(result, 0, 0);
-        sfo_run(result, UncachedAddr(ACCU_SCRATCH(probe_packet)), profile, origin,
-                p->saved_word, p->initial_status);
+        volatile struct sfo_packet *const overlap = UncachedAddr(ACCU_SCRATCH(probe_packet));
+        const uint32_t original = p->saved_word, initial_status = p->initial_status;
+        sfo_run(result, overlap, profile, origin, original, initial_status);
+        if (profile == SFE_SCOPE && !changed_packet) {
+            const size_t used = offsetof(struct sfo_packet, rows) + overlap->count * sizeof *overlap->rows;
+            volatile struct sfe_packet *const fetch = (volatile void *)((volatile uint8_t *)overlap + used);
+            accu_after_cleanup(sfe_capture_scope);
+            sfe_run(result, fetch, SFE_SCOPE, origin, original, initial_status);
+        }
         return;
     }
     accu_after_cleanup(ssf_capture);
@@ -375,6 +385,19 @@ static void si_serial_refill(struct accu_result *result)
         volatile struct sfo_packet *const compact =
             UncachedAddr(ACCU_SCRATCH(probe_packet) + SFO_COMPACT_OFFSET);
         sfo_run(result, compact, SFO_COMPACT, origin, p->saved_word, p->initial_status);
+        if (!changed_packet) {
+            volatile struct sfe_packet *const fetch =
+                UncachedAddr(ACCU_SCRATCH(probe_packet) + SFE_COMPACT_OFFSET);
+            struct accu_result fetch_result;
+            accu_exact(&fetch_result, 0, 0);
+            accu_after_cleanup(sfe_capture_default_failure);
+            sfe_run(&fetch_result, fetch, SFE_COMPACT, origin, p->saved_word, p->initial_status);
+            if (fetch_result.kind == ACCU_DIFFERENT ||
+                (accu_has_timing(&fetch_result) && accu_outside(&fetch_result)))
+                *result = fetch_result;
+            else
+                accu_after_cleanup(ssf_capture);
+        }
     }
     p->elapsed = count_now() - start;
 }
