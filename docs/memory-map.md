@@ -1068,6 +1068,55 @@ python3 -B tools/check_count_warm_redirect.py --check --json mailbox.bin
 
 [Original-console qualification](qualification/memory-map.md#uwr1-count-before-a-warm-redirect)
 
+### Count write across one younger instruction refill
+
+Cold #1457 selectors `0x14` and `0x18` run YRF1 in opposite
+initial orders. A warmed KSEG0 caller runs a straight-line body
+at `0x801ea800`. The first instruction in the controlled line is
+at `0x801ea840`. A single NOP or MTC0 Count occupies a slot
+zero, one through five, or twelve instructions before that line.
+Offset zero puts the write at the start of the displaced line.
+The zero and fixed nonzero write arms use the same instruction PC.
+
+The worker fills the target and its same-index alias in reciprocal
+order to choose which tag remains resident. It verifies the four
+body tags on both sides of the interval. A fresh idle DPC reference
+sets the launch phase after each off-path Count reseed. The worker
+brackets an RI BANK rise, primes the target page and waits in
+registers with VI stopped. The next Count reads are the warmed
+caller’s closing triplet after the body returns. The timed body has
+no data access and keeps a fixed return and instruction count.
+
+The NOP control takes 36 CPU clocks with the target warm. The
+displaced line adds 44, 43 and 43 CPU clocks by phase modulo three
+at every placement.
+
+| Refill offset from MTC0 | Cold minus warm after the Count write |
+| --- | --- |
+| 0 through +3 | 0, 0, 0 |
+| +4, +5 and +12 | +43, +43, +44 |
+
+Times are in CPU-clock units. The write at offset zero and the
+first three younger fetches absorb the refill into the interval
+before the new Count epoch. At +4 the full distant-refill pattern
+appears, and +5 gives the same pattern. The no-write and write
+apertures use different Count halves. The data resolve a transition
+between +3 and +4, with any smaller split within the measured
+phase-rounding difference.
+
+YRF1 checks the instruction image, realized opening, BANK bracket
+overlap and both absolute and signed timing results. The fixed
+Count writes run in a terminal cold scope. Cleanup restores the
+startup Count epoch, timer state and video. The manual describes
+the half-rate Count and external instruction-fill request.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+· [§12.5.1](https://hack64.net/docs/VR43XX.pdf#page=304)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 younger-refill.z64 1457 00000014
+python3 -B tools/check_ifetch_younger_refill.py mailbox.bin --check
+```
+
 ### Exact 48-byte row 13 at matched launch phase
 
 ID 1458 reuses the authored one-repeat
