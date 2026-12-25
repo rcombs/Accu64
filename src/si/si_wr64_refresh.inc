@@ -245,7 +245,7 @@ static WRF_TEXT void wrf_patch(volatile const struct wrf_row *r, struct wrf_patc
 
 static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct si_scratch *work,
                                   uint32_t ri, uint32_t origin, struct wrf_patch *previous,
-                                  unsigned shift, bool contention)
+                                  int shift, bool contention)
 {
     volatile uint32_t *const source = work->left + WRF_GUARDS;
     volatile struct wrf_trace *const run = &r->trace;
@@ -281,7 +281,7 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
         return WRF_SETUP_BAD;
 
     const unsigned half = r->phase & 1;
-    const unsigned delay = WRF_SERIAL_AGE * 2 + half * SIR_PERIOD_COUNT + shift;
+    const unsigned delay = WRF_SERIAL_AGE * 2 + shift + half * SIR_PERIOD_COUNT;
     run->age = delay;
     run->goal_half = half;
     volatile const uint32_t *const width = (void *)(WRF_VI + 8);
@@ -295,14 +295,15 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
     if (!wrf_edge(&r->prior, -1, ri) || !wrf_edge(&r->before, r->bank, ri))
         return WRF_SETUP_BAD;
     const uint32_t reference = r->before.old.lo + (r->before.next.hi - r->before.old.lo) / 2;
-    run->goal = reference + WRF_PERIOD * WRF_LINES + r->offset - delay / 2 - WRF_GUARD_ALLOW;
+    uint32_t goal = reference + WRF_PERIOD * WRF_LINES + r->offset - delay / 2 - WRF_GUARD_ALLOW;
     if (single) {
         /* Match the physical phase at the PIF guard across independent
            visits. The fixed dependent guard-to-offer age then matches
            the CPU/RCP phase at WR64B, including across Count rollover. */
-        const unsigned residue = (run->goal - origin) % 3;
-        run->goal += (r->phase / 2 + 3 - residue) % 3;
+        const unsigned residue = (goal - origin) % 3;
+        goal += (r->phase / 2 + 3 - residue) % 3;
     }
+    run->goal = goal;
 
     if (((wrf_runner *)WRF_CODE)(run) || !wait_idle())
         return WRF_OPEN_BAD;
@@ -317,7 +318,7 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
         wrf_half(run->sample) > 1 || wrf_since(run->sample, run->offer) != sample_open;
     const unsigned gates =
         (!wrf_triplet(run->guard_open) || !wrf_triplet(run->reference) || !wrf_triplet(run->offer)) |
-        (run->guard_open[0] != run->goal || wrf_half(run->guard_open) != run->goal_half) << 1 |
+        (run->guard_open[0] != goal || wrf_half(run->guard_open) != half) << 1 |
         (wrf_since(run->offer, run->reference) + 7 != (int)run->age) << 2 |
         bad_sample << 3 |
         (!single && run->sample[2] - run->sample[1] > 128) << 4 |
@@ -580,12 +581,14 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
 
 #include "si_wr64_history.inc"
 #include "si_wr64_contention.inc"
+#include "si_wr64_latch.inc"
 
 static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *default_origin)
 {
     const bool history = profile >= WRF_HISTORY_FORWARD && profile <= WRF_HISTORY_COMPACT;
-    const bool contention = profile >= WRC_FORWARD;
-    const bool single = !history && profile >= WRF_RETURN_FORWARD;
+    const bool contention = profile >= WRC_FORWARD && profile <= WRC_COMPACT;
+    const bool latch = profile >= WRF_LATCH_FORWARD && profile <= WRF_LATCH_COMPACT;
+    const bool single = !history && !latch && profile >= WRF_RETURN_FORWARD;
     const bool compact = !profile || profile == WRF_COMPACT || profile == WRF_RETURN_COMPACT || profile == WRC_COMPACT;
     const bool shifted = profile == WRF_PHASE_FORWARD || profile == WRF_PHASE_REVERSE || contention;
     const bool reverse = profile == WRF_REVERSE || profile == WRF_RETURN_REVERSE ||
@@ -608,7 +611,7 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
         probes = compact ? sizeof wrf_compact_probes / sizeof *wrf_compact_probes :
                            sizeof wrf_probes / sizeof *wrf_probes;
     }
-    const unsigned count = history ? WRH_MAX_ROWS :
+    const unsigned count = history ? WRH_MAX_ROWS : latch ? wrl_rows(profile) :
                            offsets * probes * (compact ? (single ? 1 : 2) : contention ? 3 : single ? 12 : 4);
     const uint32_t start = count_now();
     const size_t bytes = 4 * (wrf_end - wrf_image);
@@ -617,8 +620,9 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
     accu_probe_clear_buffers(&WRF_REPORT, offsetof(struct wrf_report, row) + count * sizeof p->row[0]);
     volatile uint32_t *const vi = (void *)WRF_VI;
     volatile const uint32_t *const ri = (void *)WRF_RI;
-    p->magic = contention ? WRC_MAGIC : history ? WRH_MAGIC : single ? WRF_RETURN_MAGIC : WRF_MAGIC;
-    p->version = single ? 3 : 2;
+    p->magic = latch ? WRL_MAGIC : contention ? WRC_MAGIC : history ? WRH_MAGIC :
+               single ? WRF_RETURN_MAGIC : WRF_MAGIC;
+    p->version = latch ? 1 : single ? 3 : 2;
     p->profile = profile;
     p->expected = count;
     p->stride = sizeof(struct wrf_row);
@@ -664,6 +668,10 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
         wrh_collect(p, work);
         goto restore;
     }
+    if (latch) {
+        wrl_collect(p, work);
+        goto restore;
+    }
     struct wrf_patch previous = {0};
     for (unsigned i = 0; i < count; ++i) {
         const unsigned slot = reverse ? count - 1 - i : i;
@@ -698,7 +706,7 @@ done:
         p->flags |= WRF_SETUP_BAD;
     for (unsigned i = 0; i < p->count; ++i) {
         volatile struct wrf_row *const row = &p->row[i];
-        if (!row->flags)
+        if (!latch && !row->flags)
             row->flags = wrf_grade(row);
         p->flags |= row->flags;
     }

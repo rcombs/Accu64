@@ -12,6 +12,7 @@
     .globl wrc_return_vi,wrc_post_address
     .globl wrh_status_prefix,wrh_cursor_prefix,wrh_sham_prefix,wrh_prefix_end
     .globl wrh_delay_end,wrh_record_slot,wrh_record_prefix
+    .globl wrl_prefix,wrl_prefix_end,wrl_record_prefix,wrl_record_end
 #include "si_serial_phase.inc"
 
 /* a0 addresses an uncached trace. Gating inputs and the tag value
@@ -114,7 +115,9 @@ wrf_offer:
     sw      $v1,WRF_IRQ_HI($a0)
     sw      $t3,WRF_MI($a0)
 wrh_record_slot:
+    .rept 4
     nop
+    .endr
     b       .Lreturn
      move   $v0,$zero
 
@@ -209,4 +212,24 @@ wrh_sham_prefix:
 wrh_prefix_end:
 wrh_record_prefix:
     sw      $s1,WRF_MARK_VALUE($a0)
+
+    .section .rodata.accu64.after_scopes.final.301.si_wr64_latch,"a",@progbits
+    .balign 4
+    /* Exact SWS1 instruction order through the Count between the two
+       dependent loads. Count advances once per two CPU clocks
+       (VR4300 UM §6.3.3). Install the LW or clock at the next slot. */
+wrl_prefix:
+    sync
+    mfc0    $at,$9
+    mfc0    $ra,$9
+    lw      $s1,24($s0)
+    or      $s1,$s1,$zero
+    mfc0    $s2,$9
+wrl_prefix_end:
+wrl_record_prefix:
+    sw      $at,WRF_GUARD_GOAL($a0)
+    sw      $ra,WRF_GUARD_HALF($a0)
+    sw      $s2,WRF_MARK_ADDRESS($a0)
+    sw      $s1,WRF_MARK_VALUE($a0)
+wrl_record_end:
     .set pop

@@ -15,6 +15,9 @@
 #define WRC_FORWARD 0x78
 #define WRC_REVERSE 0x7c
 #define WRC_COMPACT 0x80
+#define WRF_LATCH_FORWARD 0x84
+#define WRF_LATCH_REVERSE 0x88
+#define WRF_LATCH_COMPACT 0x8c
 
 #define WRF_GUARD_GOAL 0
 #define WRF_GUARD_HALF 4
