@@ -9,12 +9,18 @@
     /* s0/s1 hold the SI and MI bases, a1 the offer Count and a2
        the report address. Both completion brackets stay in registers
        through the last observation. Return idle/IRQ upper taps in t5/t6. */
-    .macro si_completion_edges bad,limit=8192
+    .macro si_completion_edges bad,limit=8192,first
     move    $t3,$a1
     move    $t4,$a1
     move    $t5,$zero
     move    $t6,$zero
+    .ifnb \first
+\first:
+    .endif
     si_completion_sample
+    .ifnb \first
+    move    $v1,$t0
+    .endif
     move    $k0,$t7
     b       11f
      move   $k1,$t8

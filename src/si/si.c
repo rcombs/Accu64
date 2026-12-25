@@ -1974,7 +1974,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {WRF_RETURN_FORWARD, WRF_HISTORY_COMPACT, 4, "WR64B return and history"},
     {WRF_PHASE_FORWARD, WRM_COMPACT, 4, "WR64B return phase"},
     {SIR_TRAIN_PAUSED, SIR_MIXED_ENABLED, 4, "PIF train"},
-    {PUR_SCOPE, PRD_FULL, 4, "PIF upload and parser"},
+    {PUR_SCOPE, PRF_FULL, 4, "PIF upload and parser"},
 };
 
 static const struct accu_parameters parameters_559 = {
