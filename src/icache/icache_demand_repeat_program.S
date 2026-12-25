@@ -13,7 +13,9 @@
     .set push
     .set noreorder
     .set nomacro
-#ifdef IDR_SOURCE_PROFILE
+#ifdef IDR_ARRIVAL_PROFILE
+    .section .rodata.accu64.after_scopes.final.109.icache_arrival_line,"a",@progbits
+#elif defined(IDR_SOURCE_PROFILE)
     .section .rodata.accu64.after_scopes.final.109.icache_source_line,"a",@progbits
 #elif defined(IDR_BANK_PROFILE)
     .section .rodata.accu64.after_scopes.final.108.icache_dirty_line,"a",@progbits
@@ -167,6 +169,9 @@ idr_runner:
     or    $t1,$t6,$zero
 #ifdef IDR_LOCALITY_PROFILE
     addu  $t5,$t3,$s0
+#ifdef IDR_ARRIVAL_PROFILE
+    addiu $t5,$t5,-3
+#endif
 #ifdef IDR_GUARDED_PROFILE
     addiu $t5,$t5,-ICL_NEAR_GATE_LEAD
 #endif
@@ -176,10 +181,44 @@ idr_runner:
     or    $v0,$zero,$zero
     or    $v1,$zero,$zero
     andi  $t6,$a2,0xff
+#ifdef IDR_ARRIVAL_PROFILE
+    srl   $t2,$a2,13
+    sll   $t2,$t2,2
+    bal   19f
+     nop
+19: addiu $ra,$ra,.Lirq_launch-19b
+    subu  $ra,$ra,$t2
+#endif
 3:  mfc0  $t0,$9
     subu  $t2,$t0,$t5
     bltz  $t2,3b
      nop
+#ifdef IDR_ARRIVAL_PROFILE
+    jr    $ra
+     mfc0 $s0,$9
+    .org idr_runner + 0x100 - 4 * (ICL_IRQ_FIRST + 5)
+    .rept 5
+    nop
+    .endr
+    .org idr_runner + 0x100 - 4 * ICL_IRQ_FIRST
+.Lirq_launch:
+    /* Re-arm well before the interval. Read IP2 on consecutive clocks
+       before OPEN without changing the phase stamps or refill body. */
+    .set noat
+    mfc0  $s4,$13
+    mfc0  $s5,$13
+    mfc0  $s6,$13
+    mfc0  $gp,$13
+    mfc0  $k0,$13
+    mfc0  $k1,$13
+    mfc0  $at,$13
+    .set at
+    nop
+    nop
+    mfc0  $s2,$9
+    mfc0  $a2,$9
+    nop
+#else
 #ifdef IDR_LOCALITY_PROFILE
 #ifdef IDR_GUARDED_PROFILE
     mfc0  $s0,$9
@@ -214,6 +253,7 @@ idr_runner:
     mfc0  $a2,$9
 #endif
 #endif
+#endif
 #ifdef IDR_GUARDED_PROFILE
     /* Retain an independent half-Count witness without changing the
        timed body or any of its instruction PCs. VR4300 UM §6.3.3. */
@@ -228,7 +268,11 @@ idr_runner:
     .org idr_runner + 0x100
 #endif
     .balign IDR_LINE
+#ifdef IDR_ARRIVAL_PROFILE
+    accu_icache_pair idr_open,idr_pair,idr_close,1
+#else
     accu_icache_pair idr_open,idr_pair,idr_close
+#endif
     nop
     nop
 #ifdef IDR_CLOSED_PROFILE
@@ -245,6 +289,11 @@ idr_runner:
     b     .Lrefresh_restore
      nop
 .Lrefresh_closed:
+#endif
+#ifdef IDR_ARRIVAL_PROFILE
+    b     .Lirq_trace
+     lw   $t8,ICL_TAG_B($a3)
+.Lirq_traced:
 #endif
     nop
     nop
@@ -309,7 +358,7 @@ idr_runner:
 #if defined(IDR_GUARDED_PROFILE) || defined(IDR_SINGLE_PROFILE)
     ld    $s2,16($sp)
     ld    $s3,24($sp)
-#if defined(IDR_REFRESH_PROFILE) || defined(IDR_SOURCE_PROFILE)
+#if defined(IDR_REFRESH_PROFILE) || defined(IDR_SOURCE_PROFILE) || defined(IDR_ARRIVAL_PROFILE)
     ld    $s4,32($sp)
     ld    $s5,40($sp)
     ld    $s6,48($sp)
@@ -317,7 +366,7 @@ idr_runner:
 #ifdef IDR_DEFER_TRACE
     ld    $s7,56($sp)
     ld    $fp,64($sp)
-#ifdef IDR_REFRESH_PROFILE
+#if defined(IDR_REFRESH_PROFILE) || defined(IDR_ARRIVAL_PROFILE)
     ld    $gp,72($sp)
 #endif
     jr    $t9
@@ -464,12 +513,23 @@ idr_runner:
 .Lprime_rows:
     /* Start late enough that the last setup access is a read from each
        helper's own DRAM page. KSEG1 leaves the prepared I-tags intact. */
+#ifdef IDR_ARRIVAL_PROFILE
+    addiu $t2,$s1,2
+    sw    $t2,12($t8)
+    sw    $zero,16($t8)
+    sync
+#endif
     addu  $t2,$t3,$s0
     addiu $t2,$t2,-256
 16: mfc0  $v0,$9
     subu  $v0,$v0,$t2
     bltz  $v0,16b
      lui  $t0,0x2000
+#ifdef IDR_ARRIVAL_PROFILE
+    b     .Ldirect_refresh
+     lui  $t0,0xa470
+.Ldirect_prime:
+#endif
     or    $v0,$t0,$a0
     lw    $v0,0($v0)
     or    $v0,$v0,$zero
@@ -597,12 +657,64 @@ idr_runner:
     b     .Lrefresh_closed
      sw   $s5,ICL_REFRESH_RESTORED($s4)
 #endif
+#ifdef IDR_ARRIVAL_PROFILE
+.Ldirect_refresh:
+    lw    $s1,16($t0)
+    andi  $v1,$a2,ICL_IRQ_PAUSE
+    beqz  $v1,17f
+     lui  $v0,2
+    xor   $v0,$v0,$s1
+    sw    $v0,16($t0)
+17: sync
+    lw    $v0,16($t0)
+    lw    $v1,ICL_TAG_B($a3)
+    sw    $s1,28($v1)
+    sw    $v0,32($v1)
+    mfc0  $v0,$9
+    sw    $v0,40($v1)
+    /* The RI intervention and its witnesses precede both row-prime reads. */
+    b     .Ldirect_prime
+     lui  $t0,0x2000
+
+.Lirq_trace:
+    .set noat
+    /* The post-close beam stamp precedes these RI accesses. */
+    sw    $s1,52($t8)
+    sw    $ra,56($t8)
+    or    $s1,$t8,$zero
+    sw    $at,24($s1)
+    lui   $t8,0xa470
+    lw    $ra,16($t8)
+    lui   $at,2
+    or    $at,$ra,$at
+    beq   $at,$ra,18f
+     sw   $ra,36($s1)
+    sw    $at,16($t8)
+18: sync
+    lw    $ra,16($t8)
+    sw    $ra,44($s1)
+    mfc0  $ra,$9
+    sw    $ra,48($s1)
+    sw    $s4,0($s1)
+    sw    $s5,4($s1)
+    sw    $s6,8($s1)
+    sw    $gp,12($s1)
+    sw    $k0,16($s1)
+    b     .Lirq_traced
+     sw   $k1,20($s1)
+    .set at
+#endif
 #ifdef IDR_DEFER_TRACE
 .Ltrace_save:
     sd    $s7,56($sp)
     sd    $fp,64($sp)
-#ifdef IDR_REFRESH_PROFILE
+#if defined(IDR_REFRESH_PROFILE) || defined(IDR_ARRIVAL_PROFILE)
     sd    $gp,72($sp)
+#endif
+#ifdef IDR_ARRIVAL_PROFILE
+    sd    $s4,32($sp)
+    sd    $s5,40($sp)
+    sd    $s6,48($sp)
 #endif
     jr    $ra
      sd   $s3,24($sp)

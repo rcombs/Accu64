@@ -27,6 +27,9 @@ enum {
        to Count. Keep the other-page delay in the trace ablations. */
     ICL_SINGLE_DELAY = 22, ICL_SOURCE_DELAY = 25,
     ICL_PRIMED_SINGLE_PACKET = 15, ICL_PRIMED_COMPARE_PACKET = 16,
+    ICL_ARRIVAL_PACKET = 22, ICL_ARRIVAL_ARMS = 12, ICL_ARRIVAL_CELLS = 26,
+    ICL_IRQ_SPACING_LINES = 64,
+    ICL_ARRIVAL_PAUSED_BIT = 1,
 };
 
 enum icl_single_arm {
@@ -36,6 +39,7 @@ enum icl_single_arm {
 };
 
 enum { ICL_SINGLE_ROWS = VISITS * ICL_MODES * ICL_SINGLE_CELLS * ICL_SINGLE_ARMS };
+enum { ICL_ARRIVAL_ROWS = VISITS * ICL_MODES * ICL_ARRIVAL_CELLS * ICL_ARRIVAL_ARMS };
 enum { ICL_REFRESH_ROWS = VISITS * ICL_MODES * ICL_SINGLE_CELLS * ICL_REFRESH_ARMS };
 
 _Static_assert((unsigned)ICL_SWEEP_ROWS <= ICL_ROWS, "Far sweep fits the ICL packet");
@@ -45,6 +49,8 @@ _Static_assert(IC_INDEX(idr_runner) + ICL_SINGLE_RUNNER_BYTES <= IC_INDEX(idr_a)
                "All priming, polling and timed lines are disjoint from both helpers");
 _Static_assert(IC_INDEX(idr_runner) + ICL_COMPARE_RUNNER_BYTES <= IC_INDEX(idr_a),
                "The compare observer does not occupy either helper index");
+_Static_assert(IC_INDEX(idr_runner) + ICL_ARRIVAL_RUNNER_BYTES <= IC_INDEX(idr_a),
+               "The arrival observer does not occupy either helper index");
 _Static_assert(IC_INDEX(idr_runner) + ICL_REFRESH_RUNNER_BYTES <= IC_INDEX(idr_a),
                "The refresh intervention does not occupy either helper index");
 _Static_assert(ICL_DIRTY_SINK == ACCU_SCRATCH_BASE + ACCU_idr_far_warm_OFFSET + 0x800 &&
@@ -77,7 +83,24 @@ struct icl_single_stamp {
 
 struct icl_single_tail {
     uint32_t origin;
-    struct icl_single_stamp stamp[ICL_SINGLE_ROWS];
+    struct icl_single_stamp stamp[];
+};
+
+struct icl_arrival_stamp {
+    struct icl_single_stamp single;
+    uint32_t cause_bits, refresh;
+    uint32_t returned[2], near_irq[2], far_irq[2];
+};
+
+struct icl_arrival_tail {
+    uint32_t origin;
+    struct icl_arrival_stamp stamp[];
+};
+
+struct icl_arrival_trace {
+    uint32_t cause[ICL_IRQ_SAMPLES];
+    uint32_t before, inside, last, open, restored, close;
+    uint32_t returned[2];
 };
 
 struct icl_refresh_trace {
@@ -114,12 +137,17 @@ _Static_assert(sizeof(struct icl_report) + ICL_NEAR_ROWS * (sizeof(struct icl_ro
                sizeof(uint32_t) <= ACCU_probe_packet_BYTES, "Near sweep fits the ICL packet");
 _Static_assert(sizeof(struct icl_report) + ICL_TAP_ROWS * (sizeof(struct icl_row) + sizeof(struct icl_tap_stamp)) +
                sizeof(uint32_t) <= ACCU_probe_packet_BYTES, "Near checkpoint sweep fits the ICL packet");
-_Static_assert(sizeof(struct icl_report) + ICL_SINGLE_ROWS * sizeof(struct icl_row) +
-               sizeof(struct icl_single_tail) <= ACCU_probe_packet_BYTES, "Single-miss sweep fits the ICL packet");
+_Static_assert(sizeof(struct icl_report) + ICL_ARRIVAL_ROWS * (sizeof(struct icl_row) +
+               sizeof(struct icl_arrival_stamp)) + sizeof(struct icl_arrival_tail) <= ACCU_probe_packet_BYTES,
+               "Arrival sweep fits the ICL packet");
+_Static_assert(offsetof(struct icl_arrival_trace, before) == 28 &&
+               offsetof(struct icl_arrival_trace, returned) == 52,
+               "Arrival runner trace layout");
 
 extern const uint32_t icl_near_runner[], icl_near_open[], icl_near_pair[], icl_near_close[];
 extern const uint32_t icl_single_runner[], icl_single_open[], icl_single_pair[], icl_single_close[];
 extern const uint32_t icl_compare_runner[], icl_compare_open[], icl_compare_pair[], icl_compare_close[];
+extern const uint32_t icl_arrival_runner[], icl_arrival_open[], icl_arrival_pair[], icl_arrival_close[];
 extern const uint32_t icl_refresh_runner[], icl_refresh_open[], icl_refresh_pair[], icl_refresh_close[];
 extern const uint32_t icl_dirty_runner[], icl_dirty_open[], icl_dirty_pair[], icl_dirty_close[];
 extern const uint32_t icl_source_runner[], icl_source_open[], icl_source_pair[], icl_source_close[];
@@ -134,6 +162,11 @@ static const unsigned icl_single_prime[ICL_SINGLE_ARMS] ICL_DATA = {
 
 static const unsigned icl_single_misses[ICL_SINGLE_ARMS] ICL_DATA = {
     0, 1, 1, 2, 1, 2, 1, 1,
+};
+
+static const unsigned icl_arrival_ages[ICL_ARRIVAL_CELLS] ICL_DATA = {
+    2940, 2948, 2956, 2960, 2964, 2967, 2969, 2970, 2971, 2972, 2973, 2974,
+    2975, 2976, 2977, 2978, 2980, 2982, 2986, 2992, 3000, 3010, 3020, 3034, 3048, 3064,
 };
 
 static ICL_CODE unsigned icl_near_pairs(unsigned gate)
@@ -191,16 +224,82 @@ static ICL_CODE void icl_restore_compare(void)
     C0_WRITE_STATUS(icl_saved_status);
 }
 
+/* Watch the compare without issuing MMIO in the polling loop. This is the
+   eight-Cause-read sequence used by vo_irq_image. The Count reads sit
+   nine clocks apart, and the polling loop repeats every 15 clocks.
+   Report the bracket in CPU clocks relative to the measured opening. */
+static ICL_CODE bool icl_irq_edge(unsigned line, uint32_t open, unsigned half, struct icl_edge *edge)
+{
+    vi[3] = line;
+    vi[4] = 0;
+    __asm__ volatile("sync" ::: "memory");
+    /* VI acknowledgement can reach CPU Cause after the MMIO completes. */
+    const uint32_t armed = TICKS_READ();
+    while (TICKS_READ() - armed < 128)
+        ;
+    uint32_t cause;
+    __asm__ volatile("mfc0 %0,$13" : "=r"(cause));
+    if (cause & 0x400)
+        return false;
+    uint32_t capture[10];
+    __asm__ volatile(
+        ".set push\n"
+        ".set noreorder\n"
+        "lui $2,1\n"
+        "1: mfc0 $8,$9\n"
+        "mfc0 $9,$13\n"
+        "mfc0 $10,$13\n"
+        "mfc0 $11,$13\n"
+        "mfc0 $12,$13\n"
+        "mfc0 $13,$13\n"
+        "mfc0 $14,$13\n"
+        "mfc0 $15,$13\n"
+        "mfc0 $24,$13\n"
+        "mfc0 $25,$9\n"
+        "andi $3,$24,1024\n"
+        "bnez $3,2f\n"
+        " addiu $2,$2,-1\n"
+        "bgtz $2,1b\n"
+        " nop\n"
+        "2: sw $8,0(%0)\n"
+        "sw $25,4(%0)\n"
+        "sw $9,8(%0)\n"
+        "sw $10,12(%0)\n"
+        "sw $11,16(%0)\n"
+        "sw $12,20(%0)\n"
+        "sw $13,24(%0)\n"
+        "sw $14,28(%0)\n"
+        "sw $15,32(%0)\n"
+        "sw $24,36(%0)\n"
+        ".set pop\n"
+        :: "r"(capture) : "$2", "$3", "$8", "$9", "$10", "$11", "$12",
+           "$13", "$14", "$15", "$24", "$25", "memory");
+    const unsigned ticks = capture[1] - capture[0];
+    if ((ticks != 4 && ticks != 5) || !(capture[9] & 0x400))
+        return false;
+    unsigned first = 0;
+    while (!(capture[2 + first] & 0x400))
+        ++first;
+    for (unsigned i = first; i < 8; ++i)
+        if (!(capture[2 + i] & 0x400))
+            return false;
+    const uint32_t base = 2 * (capture[0] - open) + ticks - 4 - half;
+    *edge = (struct icl_edge){line - 2, line, base + (first ? first : -7u), base + first + 1};
+    return true;
+}
+
+
 static ICL_CODE unsigned icl_sweep_visit(struct icl_row *r, unsigned index, icl_run run,
                                         const struct icl_gate *gate, uint32_t origin,
                                         struct icl_phase_stamp *stamp, struct icl_single_stamp *single,
                                         struct icl_tap_stamp *tap, bool compare, struct icl_refresh_trace *refresh,
-                                        bool dirty_bank, uint32_t *marks)
+                                        bool dirty_bank, uint32_t *marks, struct icl_arrival_stamp *arrival,
+                                        bool paused, unsigned delay)
 {
     const unsigned byte = entry_bytes[gate->entry];
     /* Leave room to check and reinstall the helper images between
        phase groups before the next pair starts polling its anchor. */
-    if (refresh)
+    if (refresh || arrival)
         r->line = 124;
     else if (single) {
         /* Give each arm its own field at the old colliding arm's line. */
@@ -238,7 +337,11 @@ static ICL_CODE unsigned icl_sweep_visit(struct icl_row *r, unsigned index, icl_
         s->tag_a = (uintptr_t)refresh;
     if (marks)
         s->tag_b = (uintptr_t)marks;
-    const unsigned prime = single ? icl_single_prime[single->arm] : 0;
+    struct icl_arrival_trace trace;
+    if (arrival)
+        s->tag_b = (uintptr_t)&trace;
+    const unsigned prime = (single ? icl_single_prime[single->arm] : 0) |
+                           (paused ? ICL_IRQ_PAUSE : 0) | (delay << 13);
     r->ri_before = *(volatile uint32_t *)0xa4700010u;
     if (run(r->a_pc, r->b_pc, gate->pairs | 0x100 | prime, s))
         return BAD_PHASE;
@@ -261,7 +364,8 @@ static ICL_CODE unsigned icl_sweep_visit(struct icl_row *r, unsigned index, icl_
             !!(refresh->prime & ICL_DIRTY_BIT) != !!(refresh->mode & ICL_DIRTY_NEXT))
             failed |= BAD_DEVICE;
     }
-    if (compare && (!(*icl_mi_intr & ICL_MI_VI) || c->beam_hi - c->beam_lo != ICL_COMPARE_APERTURE))
+    if (compare && ((!arrival && !(*icl_mi_intr & ICL_MI_VI)) ||
+                    c->beam_hi - c->beam_lo != ICL_COMPARE_APERTURE))
         failed |= BAD_PHASE;
     struct icl_phase_stamp *const measured = single ? &single->phase : stamp;
     if (measured) {
@@ -282,7 +386,7 @@ static ICL_CODE unsigned icl_sweep_visit(struct icl_row *r, unsigned index, icl_
                       r->phase / (tap ? ICL_TAP_GATES : ICL_NEAR_GATES)))
             failed |= BAD_PHASE;
     }
-    const uint32_t coarse = s->age - (stamp ? ICL_NEAR_GATE_LEAD : 0);
+    const uint32_t coarse = s->age - (stamp ? ICL_NEAR_GATE_LEAD : arrival ? 3 : 0);
     if (c->previous != s->anchor - 2 || c->beam != s->anchor ||
         c->beam_hi - c->beam_lo > 128 ||
         s->gate_lo - c->beam_hi < coarse || s->gate_lo - c->beam_hi > coarse + 12 ||
@@ -290,14 +394,53 @@ static ICL_CODE unsigned icl_sweep_visit(struct icl_row *r, unsigned index, icl_
         c->open == c->close ||
         (c->after != s->anchor && c->after != r->line))
         failed |= BAD_PHASE;
-    if (!gate->lead) {
+    if (arrival) {
+        unsigned seen = 0;
+        for (unsigned i = 0; i < ICL_IRQ_SAMPLES; ++i)
+            seen |= !!(trace.cause[i] & 0x400) << i;
+        if (seen && (seen | (seen - 1)) != (1u << ICL_IRQ_SAMPLES) - 1)
+            failed |= BAD_PHASE;
+        const uint32_t before = trace.before, inside = trace.inside, last = trace.last, restored = trace.restored;
+        if (!(before & ICL_RI_ENABLE) ||
+            ((before ^ inside) & ~ICL_RI_BANK) != (paused ? ICL_RI_ENABLE : 0) ||
+            ((inside ^ last) & (paused ? UINT32_MAX : ~ICL_RI_BANK)) ||
+            ((before ^ restored) & ~ICL_RI_BANK) ||
+            trace.close - trace.open > 512)
+            failed |= BAD_DEVICE;
+        const unsigned bank = (before & ICL_RI_BANK ? 1 : 0) |
+                              (inside & ICL_RI_BANK ? 2 : 0) |
+                              (last & ICL_RI_BANK ? 4 : 0) |
+                              (restored & ICL_RI_BANK ? 8 : 0);
+        arrival->cause_bits = seen;
+        arrival->refresh = (bank << 1) | paused;
+    } else if (!gate->lead) {
         r->edge = (struct icl_edge){c->previous, c->beam, c->beam_lo, c->beam_hi};
     } else if (c->after == s->anchor) {
         if (!icl_next_edge(r->line, &r->edge))
             r->edge = (struct icl_edge){0};
     }
-    if (!icl_next_edge(r->line + 2, &r->next))
+    if (!arrival && !icl_next_edge(r->line + 2, &r->next))
         failed |= BAD_PHASE;
+    if (arrival) {
+        /* Only the post-close observations reprogram the comparator.
+           The phase sweep retains both raw future IRQ brackets in CPU
+           clocks from OPEN and the two independent B-return stamps. */
+        struct icl_edge near, far;
+        const unsigned half = 2 - (c->open - measured->pre_open);
+        arrival->returned[0] = trace.returned[0];
+        arrival->returned[1] = trace.returned[1];
+        if (trace.returned[1] - trace.returned[0] > 1 || trace.returned[0] - c->open > c->close - c->open)
+            failed |= BAD_PHASE;
+        if (!icl_irq_edge(r->line + 2, c->open, half, &near) ||
+            !icl_irq_edge(r->line + 2 + 2 * ICL_IRQ_SPACING_LINES, c->open, half, &far))
+            failed |= BAD_PHASE;
+        else {
+            arrival->near_irq[0] = near.lo;
+            arrival->near_irq[1] = near.hi;
+            arrival->far_irq[0] = far.lo;
+            arrival->far_irq[1] = far.hi;
+        }
+    }
     if (stamp) {
         const unsigned age = r->phase % ICL_NEAR_GATES;
         /* The long collision visits cross. The resident and late
@@ -417,6 +560,55 @@ static ICL_CODE void icl_sweep_score(struct accu_result *result, const struct ic
     }
 }
 
+static ICL_CODE void icl_arrival_score(struct accu_result *result, const struct icl_report *p,
+                                      const struct icl_arrival_tail *tail)
+{
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct icl_row *const r = &p->row[i];
+        const struct cut *const c = &r->sample.cut;
+        const struct icl_arrival_stamp *const s = &tail->stamp[i];
+        const unsigned first_half = 2 - (c->open - s->single.phase.pre_open);
+        const unsigned last_half = s->single.phase.post_close - c->close - 1;
+        const unsigned phase = (2 * ((c->open - tail->origin) % 3) + first_half) % 6;
+        const int32_t cycles = 2 * (c->close - c->open) + last_half - first_half;
+        const int32_t returned = 2 * (s->returned[0] - c->open) + (s->returned[1] - s->returned[0]) - first_half;
+        const int32_t quiet = 57 + (phase % 3 == 2);
+        const bool paused = s->refresh & ICL_ARRIVAL_PAUSED_BIT;
+        const bool direct_irq = s->cause_bits != 0 && s->cause_bits != (1u << ICL_IRQ_SAMPLES) - 1;
+        const bool empty_pause = paused && r->mode == 0;
+
+        /* The following line bounds the target edge with clock and
+           sampling allowance. Leave margin around the observed
+           stalls on both flanks, independent of the actual refill. */
+        const int32_t first_irq = (int32_t)s->near_irq[0] - 5964;
+        const int32_t last_irq = (int32_t)s->near_irq[1] - 5954;
+        const int32_t late_margin = empty_pause ? 32 : 160;
+        /* A direct IRQ puts B after the short empty-V interlock when
+           refresh is paused. The wider unbracketed sweep crosses it. */
+        const bool quiet_visit = (empty_pause && direct_irq) || quiet + 32 < first_irq || last_irq < -late_margin;
+        accu_timing_check(result, returned, quiet - 3, quiet_visit ? quiet - 3 : INT32_MAX);
+        accu_timing_check(result, cycles - returned, 3, 3);
+
+        /* A low followed by a high in the adjacent Cause slots dates
+           IP2 directly and places the offer inside the sustained hold
+           when either VI or refresh can still be using RDRAM. */
+        if (!direct_irq || empty_pause)
+            continue;
+        unsigned first_high = 1;
+        while (!(s->cause_bits & (1u << first_high)))
+            ++first_high;
+        const int32_t irq = (int32_t)first_high - ICL_IRQ_FIRST;
+        const unsigned residue = (phase + first_high + 3 - ICL_IRQ_FIRST % 3) % 3;
+        if (residue < 2) {
+            const int32_t slow = r->mode == 0 ? 124 + residue : paused ? 93 : 168;
+            const int32_t fast = r->mode == 0 ? 123 : slow - 2 + residue;
+            const int32_t from_irq = returned - irq;
+            const int32_t expected = from_irq == slow ? slow : fast;
+            accu_timing_check(result, from_irq, expected, expected);
+        }
+    }
+}
+
 /* The near sweep keeps the settled video and helper setup of the far
    sweep. It visits six Count residues relative to a DPC response. */
 void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argument)
@@ -434,45 +626,54 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
     void *const code = ACCU_SCRATCH(idr_runner);
     void *const plane = ACCU_SCRATCH(timed_scanout);
     const bool tapped = argument == ICL_TAP_PROFILE;
+    const bool arrival = argument == ICL_ARRIVAL_PAUSED || argument == ICL_ARRIVAL_ENABLED;
+    const bool paused = argument == ICL_ARRIVAL_PAUSED;
     const bool dirty_bank = argument == ICL_DIRTY_PROFILE;
     const bool remote = argument == ICL_REMOTE_PROFILE;
     const bool primed = argument == ICL_PRIME_PROFILE || remote;
     const bool gated = argument == ICL_REFRESH_PROFILE || primed || dirty_bank;
-    const bool compare = argument == ICL_COMPARE_PROFILE || gated || source_probe;
+    const bool compare = argument == ICL_COMPARE_PROFILE || arrival || gated || source_probe;
     const bool guarded = argument == 3 || argument == 4 || tapped;
-    const bool split = argument == 5 || argument == 6 || argument == ICL_COMPARE_PROFILE || source_probe;
+    const bool split = argument == 5 || argument == 6 || (compare && !gated);
     const bool reverse = source_probe || (argument & 1) == 0;
-    const unsigned rows = gated ? ICL_REFRESH_ROWS : tapped ? ICL_TAP_ROWS :
+    const unsigned rows = arrival ? ICL_ARRIVAL_ROWS : gated ? ICL_REFRESH_ROWS : tapped ? ICL_TAP_ROWS :
                           split ? ICL_SINGLE_ROWS : guarded ? ICL_NEAR_ROWS : ICL_SWEEP_ROWS;
     struct icl_near_tail *const near = guarded ? (void *)&p->row[rows] : NULL;
-    struct icl_single_tail *const single = split && !source_probe ? (void *)&p->row[rows] : NULL;
+    struct icl_single_tail *const single = split && !source_probe && !arrival ? (void *)&p->row[rows] : NULL;
+    struct icl_arrival_tail *const arrival_tail = arrival ? (void *)&p->row[rows] : NULL;
     struct icl_refresh_tail *const refresh = gated ? (void *)&p->row[rows] : NULL;
     struct icl_source_tail *const source = source_probe ? (void *)&p->row[rows] : NULL;
     struct icl_tap_stamp *const taps = tapped ? (void *)near->stamp : NULL;
-    const size_t stamp_size = source_probe ? sizeof *source->stamp : gated ? sizeof *refresh->stamp : split ? sizeof *single->stamp :
+    const size_t stamp_size = arrival ? sizeof *arrival_tail->stamp :
+                              source_probe ? sizeof *source->stamp : gated ? sizeof *refresh->stamp : split ? sizeof *single->stamp :
                               tapped ? sizeof *taps : guarded ? sizeof *near->stamp : 0;
     const size_t tail_header = sizeof(uint32_t) * (source_probe ? 2 : 1);
     const size_t tail_size = stamp_size ? tail_header + rows * stamp_size : 0;
     const unsigned bytes_to_clear = sizeof *p + rows * sizeof(struct icl_row) + tail_size;
-    const uint32_t *const image = source_probe ? icl_source_runner : dirty_bank ? icl_dirty_runner :
+    const uint32_t *const image = arrival ? icl_arrival_runner : source_probe ? icl_source_runner : dirty_bank ? icl_dirty_runner :
                                   gated ? icl_refresh_runner : compare ? icl_compare_runner :
                                   split ? icl_single_runner : guarded ? icl_near_runner : icl_runner;
-    const unsigned image_bytes = gated ? ICL_REFRESH_RUNNER_BYTES : compare ? ICL_COMPARE_RUNNER_BYTES :
+    const unsigned image_bytes = arrival ? ICL_ARRIVAL_RUNNER_BYTES :
+                                 gated ? ICL_REFRESH_RUNNER_BYTES : compare ? ICL_COMPARE_RUNNER_BYTES :
                                  split ? ICL_SINGLE_RUNNER_BYTES : guarded ? ICL_NEAR_RUNNER_BYTES : IDR_RUNNER_BYTES;
     memset(p, 0, bytes_to_clear);
     p->magic = ICL_MAGIC;
     p->version = source_probe ? argument : dirty_bank ? 12 : remote ? 11 : primed ? 10 : gated ? 9 :
-                 compare ? ICL_PRIMED_COMPARE_PACKET : tapped ? 7 : split ? ICL_PRIMED_SINGLE_PACKET :
+                 arrival ? ICL_ARRIVAL_PACKET : compare ? ICL_PRIMED_COMPARE_PACKET : tapped ? 7 :
+                 split ? ICL_PRIMED_SINGLE_PACKET :
                  guarded ? 3 : 2;
     p->stride = sizeof(struct icl_row);
     p->runner = (uintptr_t)code;
-    p->open = p->runner + ((uintptr_t)(source_probe ? icl_source_open : dirty_bank ? icl_dirty_open : gated ? icl_refresh_open :
+    p->open = p->runner + ((uintptr_t)(arrival ? icl_arrival_open :
+                                    source_probe ? icl_source_open : dirty_bank ? icl_dirty_open : gated ? icl_refresh_open :
                                     compare ? icl_compare_open : split ? icl_single_open :
                                     guarded ? icl_near_open : icl_open) - (uintptr_t)image);
-    p->pair = p->runner + ((uintptr_t)(source_probe ? icl_source_pair : dirty_bank ? icl_dirty_pair : gated ? icl_refresh_pair :
+    p->pair = p->runner + ((uintptr_t)(arrival ? icl_arrival_pair :
+                                    source_probe ? icl_source_pair : dirty_bank ? icl_dirty_pair : gated ? icl_refresh_pair :
                                     compare ? icl_compare_pair : split ? icl_single_pair :
                                     guarded ? icl_near_pair : icl_pair) - (uintptr_t)image);
-    p->close = p->runner + ((uintptr_t)(source_probe ? icl_source_close : dirty_bank ? icl_dirty_close : gated ? icl_refresh_close :
+    p->close = p->runner + ((uintptr_t)(arrival ? icl_arrival_close :
+                                     source_probe ? icl_source_close : dirty_bank ? icl_dirty_close : gated ? icl_refresh_close :
                                      compare ? icl_compare_close : split ? icl_single_close :
                                      guarded ? icl_near_close : icl_close) - (uintptr_t)image);
     p->scan = PhysicalAddr(plane);
@@ -480,7 +681,7 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
     p->modes = ICL_MODES;
     /* ERA1 uses scratch that overlaps the future scanout plane. Take
        the standard DPC reference with VI stopped, before seeding it. */
-    uint32_t *const origin = source ? &source->origin : gated ? &refresh->origin :
+    uint32_t *const origin = arrival ? &arrival_tail->origin : source ? &source->origin : gated ? &refresh->origin :
                              split ? &single->origin : guarded ? &near->origin : NULL;
     if (source)
         source->test_entry = initial_bank;
@@ -513,7 +714,7 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
         icl_saved_status = C0_STATUS();
         C0_WRITE_STATUS(icl_saved_status & ~1u);
         icl_saved_mask = *icl_mi_mask;
-        icl_used_refresh_gate = gated;
+        icl_used_refresh_gate = gated || arrival;
         accu_on_cleanup(icl_restore_compare);
         *icl_mi_mask = ICL_MI_MASK_ONLY_VI;
         __asm__ volatile("sync" ::: "memory");
@@ -540,22 +741,24 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
             const uint32_t status = C0_STATUS();
             C0_WRITE_STATUS(status & ~1u);
             unsigned slot = 0;
-            const unsigned cells = tapped ? ICL_TAP_CELLS : split || gated ? ICL_SINGLE_CELLS :
+            const unsigned cells = arrival ? ICL_ARRIVAL_CELLS : tapped ? ICL_TAP_CELLS : split || gated ? ICL_SINGLE_CELLS :
                                    guarded ? ICL_NEAR_CELLS : ICL_SWEEP_COUNT + 1;
-            const unsigned arms = gated ? ICL_REFRESH_ARMS : tapped ? ICL_TAP_ARMS : split ? ICL_SINGLE_ARMS : PLACEMENTS;
+            const unsigned arms = arrival ? ICL_ARRIVAL_ARMS : gated ? ICL_REFRESH_ARMS :
+                                  tapped ? ICL_TAP_ARMS : split ? ICL_SINGLE_ARMS : PLACEMENTS;
             for (unsigned phase = 0; phase < cells; ++phase) {
                 const unsigned age = tapped ? phase % ICL_TAP_GATES : guarded ? phase % ICL_NEAR_GATES : phase;
                 const bool prefix = guarded && (age == ICL_NEAR_PREFIX_7 || age == ICL_NEAR_PREFIX_8);
                 const unsigned programmed = guarded ? ICL_NEAR_FIRST + ICL_NEAR_STEP * age
                                                     : ICL_SWEEP_FIRST + ICL_SWEEP_STEP * (age + (split || gated));
                 const struct icl_gate sweep_gate = {
+                    arrival ? icl_arrival_ages[age] - ICL_SINGLE_DELAY :
                     tapped || prefix ? icl_gates[ICL_CROSS_TRAIN].age : programmed,
                     2, tapped ? icl_tap_pairs[age] : guarded ? icl_near_pairs(age) : 1, 0,
                 };
                 const struct icl_gate *gate = &sweep_gate;
                 if (tapped ? age == ICL_TAP_GATES - 1 : guarded && age == ICL_NEAR_LATE)
                     gate = &icl_gates[ICL_CLEAR_TRAIN];
-                if (split || gated ? age == ICL_SINGLE_LATE : !guarded && age == ICL_SWEEP_COUNT)
+                if (!arrival && (split || gated ? age == ICL_SINGLE_LATE : !guarded && age == ICL_SWEEP_COUNT))
                     gate = &icl_gates[ICL_LATE];
                 const unsigned entry = gate->entry;
                 icl_helpers(entry, true, &p->flags);
@@ -566,7 +769,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
                     r->mode = mode;
                     r->placement = guarded ? 0 : ICL_FAR;
                     r->phase = phase;
-                    struct icl_single_stamp *const cut = source ? &source->stamp[index].single :
+                    struct icl_arrival_stamp *const ar = arrival ? &arrival_tail->stamp[index] : NULL;
+                    struct icl_single_stamp *const cut = ar ? &ar->single : source ? &source->stamp[index].single :
                                                          gated ? &refresh->stamp[index].single :
                                                          split ? &single->stamp[index] : NULL;
                     struct icl_refresh_trace *const trace = gated ? &refresh->stamp[index].trace : NULL;
@@ -594,6 +798,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
                             trace->mode = plan / 2;
                             cut->arm = plan & 1 ? ICL_HOT_COLD : ICL_HOT_HOT;
                         }
+                    } else if (arrival) {
+                        cut->arm = ICL_DELAYED_HOT_COLD;
                     } else if (cut) {
                         cut->arm = visit ? arms - 1 - arm : arm;
                         r->collide = cut->arm == ICL_ALIAS_HOT_A || cut->arm == ICL_ALIAS_HOT_B ||
@@ -612,7 +818,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
                     r->flags = icl_sweep_visit(r, slot, (icl_run)code, gate,
                                               origin ? *origin : 0, stamps, cut,
                                               checkpoint, compare, trace, dirty_bank,
-                                              source ? source->stamp[index].marks : NULL);
+                                              source ? source->stamp[index].marks : NULL, ar, paused,
+                                              arrival ? (visit ? arms - 1 - arm : arm) % 6 : 0);
                     if (checkpoint && ((ordered & 2)
                         ? checkpoint->a - r->sample.cut.open >= checkpoint->b - r->sample.cut.open ||
                           checkpoint->b - r->sample.cut.open >= (uint32_t)icl_elapsed(r)
@@ -670,7 +877,11 @@ finish:
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(ACCU_ICACHE_CLOSED_LINE, p, bytes);
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (p->flags)
+        return;
+    if (arrival)
+        icl_arrival_score(result, p, arrival_tail);
+    else
         icl_sweep_score(result, p, near, single, tapped, refresh, source);
 }
 

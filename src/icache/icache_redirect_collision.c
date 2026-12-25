@@ -280,9 +280,7 @@ icl_dispatch(struct accu_result *result)
 
 #define ICL_SCOPE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.103.icache_far_sweep")))
 static const char icl_forward[] ICL_SCOPE_DATA = "Far edge sweep";
-static const char icl_reverse[] ICL_SCOPE_DATA = "Far edge sweep, reverse first";
 static const char icl_train[] ICL_SCOPE_DATA = "Guarded near train";
-static const char icl_train_reverse[] ICL_SCOPE_DATA = "Guarded near train, reverse first";
 static const char icl_single[] ICL_SCOPE_DATA = "Far refill isolation";
 static const char icl_single_reverse[] ICL_SCOPE_DATA = "Far refill isolation, reverse first";
 static const char icl_checkpoint[] ICL_SCOPE_DATA = "Pair-eight checkpoints";
@@ -291,11 +289,10 @@ static const char icl_rdram_controls[] ICL_SCOPE_DATA = "Far refill RDRAM contro
 static const char icl_cause[] ICL_SCOPE_DATA = "Far refill vs. VI Cause";
 static const char icl_data[] ICL_SCOPE_DATA = "Data demand vs. VI Cause";
 static const char icl_enable[] ICL_SCOPE_DATA = "First VI enable";
+static const char icl_arrival[] ICL_SCOPE_DATA = "Far B arrival and refresh";
 static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
-    {1, 1, 1, icl_forward},
-    {2, 2, 1, icl_reverse},
-    {3, 3, 1, icl_train},
-    {4, 4, 1, icl_train_reverse},
+    {1, 2, 1, icl_forward},
+    {3, 4, 1, icl_train},
     {5, 5, 1, icl_single},
     {6, 6, 1, icl_single_reverse},
     {7, 7, 1, icl_checkpoint},
@@ -304,6 +301,7 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {IVC_FORWARD_ARGUMENT, IVC_REVERSE_ARGUMENT, 1, icl_cause},
     {IVD_FORWARD_ARGUMENT, IVD_REVERSE_ARGUMENT, 1, icl_data},
     {VFE_FORWARD, VFE_REVERSE, 1, icl_enable},
+    {ICL_ARRIVAL_PAUSED, ICL_ARRIVAL_ENABLED, 1, icl_arrival},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {
