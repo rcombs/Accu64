@@ -1463,7 +1463,8 @@ the CPU intervals. The outgoing writeback grant is unobserved.
 Default includes a 90-visit subset of the new comparison at gaps
 0, 22, 23 and 32 in three RCP phases, in addition to all original
 SSF1 checks. Parameter 3 exports the compact SFO1 samples followed
-by the independent SFE1 sweep. A passing Default raw report remains SSF1.
+by the independent SFE1 sweep. Default exports the original SSF1 records
+followed by the compact SFE1 records.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 refill-overlap.z64 2871 1
@@ -1490,16 +1491,23 @@ first idle-plus-MI.SI observation. Each visit verifies the return
 signature, installed code and restored PIF packet. SP memory
 returns to its original bytes before the test releases ownership.
 
-The ROM checks the long-minus-short CPU-clock slopes and the
-phase-matched posted-minus-idle contrast. The warmed slope is
-one CPU clock per added ADDIU. The idle SP baseline comes from
-#1491's uncached instruction stream. Default uses two reciprocal
-phase visits. Parameter 3 retains the complete six-phase SFE1
-sweep alongside the compact SFO1 records. Its additional eight-slot
-stream alternates four SI_STATUS reads with four dependent ORs at
-each of the same entry PCs. The eight-ADDIU visit is the same-length
-control. The report preserves both train intervals so their
-difference does not assign all of the elapsed time to the reads.
+The eight-slot poll stream alternates four SI_STATUS reads with four
+dependent ORs. The eight-ADDIU visit supplies its same-length control.
+The ROM grades each absolute body interval, both long-minus-short and
+poll-minus-short differences within each SI arm, and each posted-minus-idle
+contrast. The matched expectations repeat every three CPU/RCP phases.
+
+| Placement | Opening phase modulo 3 | Eight ADDIUs | 40 ADDIUs | Four SI_STATUS reads | Poll minus eight ADDIUs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cached RDRAM | 0 / 1 / 2 | 13 / 13 / 13 | 45 / 45 / 45 | 101 / 102 / 101 | 88 / 89 / 88 |
+| DMEM or IMEM | 0 / 1 / 2 | 302 / 301 / 303 | 1262 / 1261 / 1263 | 386 / 385 / 387 | 84 / 84 / 84 |
+
+The table gives CPU clocks including the fixed call and return. #1491
+supplies the 30-clock slope for uncached SP instruction fetch. Default
+runs all three bodies at phases 0 and 1 in reciprocal order. Parameter 3
+covers all six phases. Both capture the guarded origin and the opening
+triplet for every grade. The PIF write completion bracket remains a separate
+diagnostic on the Count axis.
 [VR4300 User's Manual §4.1.1](https://hack64.net/docs/VR43XX.pdf#page=92) ·
 [§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
