@@ -780,6 +780,130 @@ New physical and native packets, exact ROMs and comparison
 scripts are in
 `Accu64Validation/runs/pif-serial-guard-with-posted-stores-c51c63d501a9`.
 
+#### PXR1 v3 and PXS1 interrupt admission
+
+The #559 completion-owner row and its newer PXR1 subtest have
+different histories. This repair concerns the read-to-write
+crossover added in December 2026. The first failure occurred in
+the second Default dispatch of a nine-command PPC1 qualification
+boot. The two CPU openings, RI BANK polarity and first BUSY could
+agree while the next **eligible PIF interrupt position** differed.
+
+The original traces lack a background history. Their two
+independent brackets identify a unique half-period point, but
+cannot identify the exact interrupted instruction. Across the 984
+visits in the original and recurrence packets, 892 fit immediate
+admission, 88 fit one blocked word and four fit two. Seven earlier
+v2 packets add 620 immediate and 52 single deferrals. This is a
+retrospective classification. The raw flags are unchanged.
+
+| Historical event | Guard to offer, CPU clocks | BUSY clear, Count | MI.SI, Count | Predicted point, Count |
+|---|---:|---:|---:|---:|
+| Direct, original | 1,201 | 1,533–1,574 | 1,546–1,582 | 1,560 |
+| Direct, boot 03 | 817 | 1,428–1,469 | 1,440–1,476 | 1,464 |
+| WR64B settled, boot 04 | 16,849 | 10,849–10,890 | 10,861–10,897 | 10,872 |
+| WR64B settled, boot 10 | 16,849 | 10,849–10,890 | 10,862–10,898 | 10,872 |
+
+The WR64B grade flagged the *early* row. Its +337-clock offer
+was prompt at 2,808 Count. Its paired settled row was two periods
+late, leaving only 135 Count of guaranteed IRQ contrast against
+the 144-Count minimum. Boot 04 caught this before PPC1 ran. The
+same cases can be produced on a command-free packet with no PPC1
+predecessor. There is no need to invoke persistent parser damage
+or controller timing to explain them. Running another command can
+still change which background word the next visit encounters.
+
+**Independent interventions.** With the old absolute limits and
+the original write and poll PCs, a diagnostic used the preceding
+guard train to target the skipped long jump. On each of two
+boots, all eight +600 and all eight +408 targeted writes failed
+the old absolute check. Their adjacent controls were prompt or
+one period late. At +600, moving from position 75 to 76 shifted
+the predicted write point from 1,464 to 1,560 Count. The first
+post-write LW still closed at 3,360 Count, since the two blocked
+words moved from read to write. This also explains the earlier
++552 forward case (1,512 Count). The new test keeps the original
+bounds in PXR1 and exercises these delays explicitly in PXS1.
+
+A second mechanism contributes much smaller displacements. Across
+two boots, eight trains of 32,000 dependent reads showed 263
+returns displaced by one or three CPU clocks from their serial
+grid. The rest were on the grid. The exceptions cluster within
+about three CPU clocks of horizontal phase. Changing H_SYNC and
+both LEAP halves from 3,093 to 1,023 moved the fitted recurrence
+from 5,958.383 to 1,972.005 CPU clocks. This also happened with
+pixel type disabled and VI_CURRENT frozen. With VI enabled and
+both windows empty, the cluster was about 50 CPU clocks after
+the fitted change in the following VI_CURRENT sample. This is
+a register-observer phase, not the time of an optical edge.
+The small displacement fits the two-Count endpoint allowance.
+It does not explain the additional 48 or 96 Count. In the long
+read captures, all 45 complete background loops between matched
+anchors (242,355 word positions, 3,177–7,911 per loop) fit the
+control-flow model.
+
+The fixed +337-clock train (3,200 writes of each kind) and three
+one-clock sweeps (3,072 writes of each kind per boot) gave the
+same eight CPU clocks from first opening tap to first close tap
+on all 24,832 writes. After subtracting whole 96-clock periods
+from the guard-relative brackets, the common BUSY interval in
+the sweeps was 29–55 CPU clocks and the common MI.SI interval
+35–51. The half-period model uses 48. Each Count-only poll tap
+represents the lower clock of its Count. The intersections
+assume a fixed offset and cannot resolve the order of those
+two device transitions.
+
+**Other boundaries.** These are first opening taps after a
+dependent guard, in CPU clocks. The memory instruction is seven
+clocks later. In a one-clock sweep the shortest return interval
+changed from 31 to 32 periods at 1,014 for another LW. In three
+sweeps the lower write completion step moved at 1,013 for SW.
+WR64B mixed at 982–984 and moved by 985. These boundary
+observations are diagnostic. The scored phases avoid that mixed
+range. Separate status-only trains showed the delay before the
+final interrupt. For example, at +1,201 clocks the first sampled
+SI_STATUS with PIF state A or B had opening taps at 2,708–2,736
+clocks for prompt SW and 2,816–2,826 for a one-period deferral.
+WR64B gave 2,814–2,834 and 2,916–2,922 respectively. These are
+the lower halves of Count taps. Polls can miss state A.
+
+**Qualification.** Direct NTSC SummerCart64, Expansion Pak, four
+neutral inputs, CPU interrupts masked, VI stopped after an empty
+field. The tested revision is `c45b695456acd3898955d6850ebd6be3f3a9ef3d`.
+Each scope used two independent boots.
+
+| Scope | Visits per boot | Extra 0/1/2 periods on A | Extra 0/1/2 periods on B |
+|---|---:|---:|---:|
+| PXR1, `38` | 96 | 93/3/0 | 92/4/0 |
+| PXS1, `100` | 52 | 25/14/13 | 26/10/16 |
+
+All visits passed. The 884 recovery closes on each PXS1 boot
+were on the predicted Count grid. Position 63 gave 16 prompt
+settled writes. Position 64 gave two prompt, nine single and
+five double deferrals. Frequencies are observations only.
+
+The sequence #558 → #559 → PXS1 → PXR1 → #559 passed. The two
+unparameterized #559 dispatches took 180.684 and 179.098 ms.
+PXS1 took 7,126.336 ms and PXR1 143.770 ms. A separate integration
+with PPC1 `e6bf75ac` passed the original sequence
+`00 d0 d4 54 80 20 b0 b8 00` plus `38 100` on two direct boots
+with the original power-off hold. First-in-menu #559 took
+215.993–216.021 ms there, versus 181.294–181.923 ms after the
+sequence. All 40 Default visits remain enabled.
+
+Cold Default and warm ALL each returned 1,718 rows, zero issues
+and no verdict changes by ID against the corresponding direct
+boot reports for `c7c88229`. Both #559 results were TIMING_MATCH.
+
+* Suite ROM SHA-256 `9c2e190525f98df19e1ab0608050e8c13ea66a65f958932a439cb9161d4e2569`
+* PXR1 ROM SHA-256 `7be9c7c99816841f843b44476c90943d01f602899a11f8c18650bd20557692cb`
+* PXS1 ROM SHA-256 `7dd013014a6f44185eb198ef83052356f5fd989dc1250caf6251e8bfe5e5bdf8`
+* PPC1 integration SHA-256 `173eed9f3f7044dfb1162fcbc740fab04046793756444bfdc9be1c40dc93c7fc`
+
+The raw packets, ROMs, reproducer and control experiments are in
+`Accu64Validation/runs/c45b695456acd3898955d6850ebd6be3f3a9ef3d`.
+[Timing model and fixture](../si.md#interrupt-phase-and-recovery)
+
 ### PUR1 command-free write-to-read recovery
 
 The current-main SIPR v2 `#559/0x08` control passed all 110
