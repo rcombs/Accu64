@@ -13,6 +13,7 @@ enum {
     WRF_RETURN_STATUS, WRF_RETURN_SHAM, WRF_RETURN_CLOCK, WRF_RETURN_CURSOR, WRF_RETURN_SHAM_CLOCK,
     WRF_HISTORY_KIND,
     WRC_VI = 32, WRC_VI_SHAM, WRC_POST_CLOCK, WRC_POST_SI, WRC_POST_VI,
+    WRB_CLOCK = 40, WRB_STATUS, WRB_CURSOR, WRB_SHAM_CLOCK, WRB_SHAM_STATUS, WRB_WITNESS,
     WRF_TAG_WORD = 1, WRF_GUARDS = 4,
     WRF_SETUP_BAD = 1, WRF_OPEN_BAD = 2, WRF_STATE_BAD = 4, WRF_WORD_BAD = 8,
     WRF_RESTORE_BAD = 16, WRF_TIMING_BAD = 32,
@@ -180,7 +181,8 @@ static uint32_t wrf_word(unsigned word)
 static inline bool wrf_sham(unsigned kind)
 {
     return kind == WRF_SHAM || kind == WRF_RETURN_SHAM || kind == WRF_RETURN_SHAM_CLOCK ||
-           kind == WRC_VI_SHAM;
+           kind == WRC_VI_SHAM || kind == WRB_SHAM_CLOCK || kind == WRB_SHAM_STATUS ||
+           kind == WRB_WITNESS;
 }
 
 static inline bool wrc_post(unsigned kind)
@@ -286,15 +288,21 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
     run->goal_half = half;
     volatile const uint32_t *const width = (void *)(WRF_VI + 8);
     const uint32_t posted_address = physical(source) + 8;
-    run->mark_address = wrc_vi(r->kind) ? (uintptr_t)width : (uintptr_t)(source + WRF_TAG_WORD);
-    run->mark_value = post ? posted_address : replacement;
+    if (r->kind < WRB_CLOCK) {
+        run->mark_address = wrc_vi(r->kind) ? (uintptr_t)width : (uintptr_t)(source + WRF_TAG_WORD);
+        run->mark_value = post ? posted_address : replacement;
+    }
     run->active = active;
     const uint32_t staged = count_now();
-    /* Prime the RI observer during SI's settle interval. The wait
-       uses Count alone and the guard is still taken after the dwell. */
+    /* Warm the observer and bracket the antecedent BANK edge during
+       SI's settle interval. The launch uses a fresh BANK bracket
+       after the full dwell. */
     wrf_prime_observer(ri);
+    while (count_now() - staged < PWC_REST - WRF_PERIOD) {}
+    if (!wrf_edge(&r->prior, -1, ri))
+        return WRF_SETUP_BAD;
     while (count_now() - staged < PWC_REST) {}
-    if (!wrf_edge(&r->prior, -1, ri) || !wrf_edge(&r->before, r->bank, ri))
+    if (!wrf_edge(&r->before, r->bank, ri))
         return WRF_SETUP_BAD;
     const uint32_t reference = r->before.old.lo + (r->before.next.hi - r->before.old.lo) / 2;
     uint32_t goal = reference + WRF_PERIOD * WRF_LINES + r->offset - delay / 2 - WRF_GUARD_ALLOW;
@@ -467,7 +475,7 @@ static WRF_TEXT unsigned wrf_quiet_phase(volatile const struct wrf_row *group, u
     unsigned residues[2] = {0};
     for (unsigned i = 0; i < probes; ++i) {
         volatile const struct wrf_row *const row = &group[i];
-        if (row->kind != WRF_RETURN_SHAM || row->flags)
+        if ((row->kind != WRF_RETURN_SHAM && row->kind != WRB_SHAM_STATUS) || row->flags)
             continue;
         const int gap = row->tap + 1;
         const int elapsed = wrf_since(row->trace.sample, row->trace.offer) - 7 - gap;
@@ -586,13 +594,15 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
 #include "si_wr64_history.inc"
 #include "si_wr64_contention.inc"
 #include "si_wr64_latch.inc"
+#include "si_wr64_first_beat.inc"
 
 static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *default_origin)
 {
     const bool history = profile >= WRF_HISTORY_FORWARD && profile <= WRF_HISTORY_COMPACT;
     const bool contention = profile >= WRC_FORWARD && profile <= WRC_COMPACT;
     const bool latch = profile >= WRF_LATCH_FORWARD && profile <= WRF_LATCH_COMPACT;
-    const bool single = !history && !latch && profile >= WRF_RETURN_FORWARD;
+    const bool first_beat = profile >= WRB_FORWARD && profile <= WRB_COMPACT;
+    const bool single = !history && !latch && !first_beat && profile >= WRF_RETURN_FORWARD;
     const bool compact = !profile || profile == WRF_COMPACT || profile == WRF_RETURN_COMPACT || profile == WRC_COMPACT;
     const bool shifted = profile == WRF_PHASE_FORWARD || profile == WRF_PHASE_REVERSE || contention;
     const bool reverse = profile == WRF_REVERSE || profile == WRF_RETURN_REVERSE ||
@@ -615,7 +625,7 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
         probes = compact ? sizeof wrf_compact_probes / sizeof *wrf_compact_probes :
                            sizeof wrf_probes / sizeof *wrf_probes;
     }
-    const unsigned count = history ? WRH_MAX_ROWS : latch ? wrl_rows(profile) :
+    const unsigned count = history ? WRH_MAX_ROWS : latch ? wrl_rows(profile) : first_beat ? wrb_rows(profile) :
                            offsets * probes * (compact ? (single ? 1 : 2) : contention ? 3 : single ? 12 : 4);
     const uint32_t start = count_now();
     const size_t bytes = 4 * (wrf_end - wrf_image);
@@ -624,9 +634,9 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
     accu_probe_clear_buffers(&WRF_REPORT, offsetof(struct wrf_report, row) + count * sizeof p->row[0]);
     volatile uint32_t *const vi = (void *)WRF_VI;
     volatile const uint32_t *const ri = (void *)WRF_RI;
-    p->magic = latch ? WRL_MAGIC : contention ? WRC_MAGIC : history ? WRH_MAGIC :
+    p->magic = first_beat ? WRB_MAGIC : latch ? WRL_MAGIC : contention ? WRC_MAGIC : history ? WRH_MAGIC :
                single ? WRF_RETURN_MAGIC : WRF_MAGIC;
-    p->version = latch ? 1 : single ? 3 : 2;
+    p->version = latch || first_beat ? 1 : single ? 3 : 2;
     p->profile = profile;
     p->expected = count;
     p->stride = sizeof(struct wrf_row);
@@ -676,6 +686,10 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
         wrl_collect(p, work);
         goto restore;
     }
+    if (first_beat) {
+        wrb_collect(p, work);
+        goto restore;
+    }
     struct wrf_patch previous = {0};
     for (unsigned i = 0; i < count; ++i) {
         const unsigned slot = reverse ? count - 1 - i : i;
@@ -710,7 +724,7 @@ done:
         p->flags |= WRF_SETUP_BAD;
     for (unsigned i = 0; i < p->count; ++i) {
         volatile struct wrf_row *const row = &p->row[i];
-        if (!latch && !row->flags)
+        if (!latch && !first_beat && !row->flags)
             row->flags = wrf_grade(row);
         p->flags |= row->flags;
     }

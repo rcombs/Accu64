@@ -18,6 +18,9 @@
 #define WRF_LATCH_FORWARD 0x84
 #define WRF_LATCH_REVERSE 0x88
 #define WRF_LATCH_COMPACT 0x8c
+#define WRB_FORWARD 0x90
+#define WRB_REVERSE 0x94
+#define WRB_COMPACT 0x98
 
 #define WRF_GUARD_GOAL 0
 #define WRF_GUARD_HALF 4
@@ -42,5 +45,7 @@
 #define WRF_MARK_SLOT 4
 #define WRF_DENSE_BEFORE 13
 #define WRF_DENSE_AFTER 8
+#define WRB_PRIME_LEAD (WRF_OFFER_SLOT + 32)
+#define WRB_REGATE_LEAD 9
 
 #endif
