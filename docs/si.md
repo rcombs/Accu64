@@ -1630,14 +1630,26 @@ and MI states, both ACKs, the DMA cursor, the packet and guards,
 and restoration of the saved PIF bytes. It reports the busy-clear
 and raw MI.SI brackets separately. The decoder expresses each
 bracket relative to both the quiet reply and the offer, including
-the possible Count halves at each endpoint. The completion slots,
-observer differences and late samples are observational. Data is
-checked after the transfer completes.
+the possible Count halves at each endpoint. Data is checked after
+the transfer completes.
+
+The slot grade intersects the two guard-relative brackets after
+allowing each latch up to three CPU clocks of publication delay.
+A separate three-clock allowance moves the shared word-14 reference.
+The intersection must admit the same multiple of 96 clocks for both
+witnesses. The earliest eligible slot is 717 through phase 56 and
+718 from phase 57 onward. This leaves three clocks around the warm
+crossover at phase 54. Later whole slots pass without a frequency
+check or an additional upper-slot limit. PRF1 version 2 records the
+first eligible slot and flags visits with no common eligible slot.
+[Reference skew qualification](qualification/si.md#pif-store-clock-qualification)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rd64-phase.z64 559 0xf0
 python3 -B tools/check_si_parser_phase.py --check mailbox.bin
 ```
+
+[Console qualification](qualification/si.md#prf1-joint-serial-response-slot-grade)
 
 ### Settled direct PIF word latency
 
