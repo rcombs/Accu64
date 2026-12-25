@@ -2094,7 +2094,7 @@ enum { OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
 enum {
     OWNER_RI_BANK = 0x10000, OWNER_RI_ENABLE = 0x20000,
     OWNER_REFRESH_PERIOD = 2979, OWNER_SETTLED_REFRESHES = 4,
-    OWNER_SETTLED_GATE = 700, OWNER_SETTLED_MIN_AGE = 128, OWNER_SETTLED_MAX_AGE = 384,
+    OWNER_SETTLED_GUARD_AGE = 2720, OWNER_SETTLED_MIN_AGE = 128, OWNER_SETTLED_MAX_AGE = 384,
 };
 
 struct owner_sample { uint32_t lo, hi, status, mi; };
@@ -2263,9 +2263,12 @@ static void owner_restore_packet(struct owner_trial *r, struct owner_bank *bank,
             r->failed |= OWNER_SETUP;
             return;
         }
-        while (count_now() - bank->edge.upper < OWNER_SETTLED_GATE) {}
     }
-    const bool complete = ((bool (*)(struct owner_restore *, unsigned))ACCU_SCRATCH(si_stream_code))(s, r->delay);
+    /* The fixed worker gates its final PIF read after warming and the
+       first PIF read, so setup cannot move the target aperture. */
+    const uint32_t guard = settled ? bank->edge.upper + OWNER_SETTLED_GUARD_AGE : 0;
+    const bool complete = ((bool (*)(struct owner_restore *, unsigned, uint32_t))ACCU_SCRATCH(si_stream_code))
+        (s, r->delay, guard);
     if (settled) {
         bank->after = refresh_read(0xa4700010u);
         bank->after_count = count_now();

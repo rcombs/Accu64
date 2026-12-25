@@ -6,7 +6,8 @@
     .section .rodata.accu64.after_scopes.final.4.si_owner_restore,"a",@progbits
     .balign 32
     .globl si_owner_restore_image,si_owner_restore_poll,si_owner_restore_end
-/* a0 = output, a1 = Count delay from the dependent guard read.
+/* a0 = output, a1 = Count delay from the dependent guard read,
+   a2 = absolute Count for the settled guard LW.
    SI_DRAM is already set and the preceding direct write is acknowledged.
    The entire copied path is warmed again for each arm. All live state
    from the closing PIF read through ACK stays in registers. */
@@ -28,7 +29,7 @@ si_owner_restore_image:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,.Lwarm
-     nop
+     move   $s2,$a2
 
     lui     $a2,0xa480
     lui     $a3,0xa430
@@ -36,9 +37,10 @@ si_owner_restore_image:
     li      $t8,0x1fc007c0
     lw      $t0,24($a2)
     lw      $t1,8($a3)
-    sw      $t0,SOW_BEFORE($a0)
-    sw      $t1,SOW_BEFORE+4($a0)
-    lw      $s0,0($t9)
+    b       .Lprepare_guard
+     sw     $t0,SOW_BEFORE($a0)
+    nop                            /* Preserve the final guard and offer PCs. */
+.Lguard:
     lw      $s1,4($t9)
     or      $s1,$s1,$zero
     /* VR4300 UM §6.3.3. The dependent PIF guard read closes on the
@@ -191,5 +193,19 @@ si_owner_restore_poll:
      nop
     b       si_owner_restore_poll
      lui    $a1,2                 /* 131072 Count timeout. */
+
+.Lprepare_guard:
+    sw      $t1,SOW_BEFORE+4($a0)
+    lw      $s0,0($t9)
+    li      $t0,SOW_RECENT_DELAY
+    beq     $a1,$t0,.Lguard
+     nop
+.Lwait_guard:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$s2
+    bltz    $t0,.Lwait_guard
+     nop
+    b       .Lguard
+     nop
     .balign 32
 si_owner_restore_end:
