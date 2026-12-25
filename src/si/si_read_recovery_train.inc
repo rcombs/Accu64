@@ -5,9 +5,9 @@
 #define SIR_TRAIN_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.147.si_read_recovery_train")))
 #define SIR_TRAIN_DATA __attribute__((section(".rodata.accu64.after_scopes.final.147.si_read_recovery_train")))
 
-enum { SIR_TRAIN_MAGIC = 0x53495452, SIR_MIDDLE_MAGIC = 0x53494d31,
+enum { SIR_TRAIN_MAGIC = 0x53495452, SIR_MIDDLE_MAGIC = 0x53494d31, SIR_FIXED_MAGIC = 0x5349464f,
        SIR_TRAIN_REPEAT = 12, SIR_TRAIN_LEAD = 8237,
-       SIR_TRAIN_MAX_SPAN = 100000 };
+       SIR_TRAIN_MAX_SPAN = 100000, SIR_FIXED_REPEAT = 48, SIR_FIXED_ARMS = 4 };
 enum { SIR_HALF_MAGIC = 0x53494845, SIR_HALF_WIDTH = 9, SIR_HALF_ARMS = 3 * SIR_HALF_WIDTH,
        SIR_HALF_REPEAT = 8, SIR_HALF_ROWS = 2 * SIR_HALF_REPEAT * SIR_HALF_ARMS,
        SIR_HALF_PERIOD = 2 * SIR_PERIOD, SIR_HALF_MIN_READ = 1957 };
@@ -16,7 +16,7 @@ static const uint16_t sir_train_gaps[] SIR_TRAIN_DATA = {509, 510, 557, 558, 823
 /* The prompt middle closes 32 periods after the reference for both
    short gaps. The direct visits reproduce its target opening. */
 static const uint16_t sir_middle_gaps[] SIR_TRAIN_DATA = {
-    510, SIR_MIDDLE_OMIT_MIN, 557, 32 * SIR_PERIOD + 557,
+    510, SIR_MIDDLE_OMIT_MIN, 557, SIR_FIXED_OFFSET + 557,
     64 * SIR_PERIOD + 510, 96 * SIR_PERIOD + 510,
 };
 enum { SIR_MIDDLE_ARMS = sizeof sir_middle_gaps / sizeof *sir_middle_gaps,
@@ -60,8 +60,9 @@ _Static_assert(sizeof SIR_TRAIN_LIVE == SIR_TRAIN_BYTES && sizeof SIR_TRAIN_LIVE
                sizeof(struct sir_half_header) == 192 &&
                2 * SIR_TRAIN_REPEAT * SIR_TRAIN_ARMS <= SIR_HALF_ROWS &&
                2 * SIR_TRAIN_REPEAT * SIR_MIDDLE_ARMS <= SIR_HALF_ROWS &&
+               2 * SIR_FIXED_REPEAT * SIR_FIXED_ARMS <= SIR_HALF_ROWS &&
                sizeof(struct sir_half_header) + SIR_HALF_ROWS * sizeof(struct sir_train_row) <=
-                   ACCU_probe_packet_BYTES, "SITR/SIHE/SIM1 worker and packet layout");
+                   ACCU_probe_packet_BYTES, "PIF train worker and packet layout");
 extern const uint32_t sir_train_image[], sir_train_load[], sir_train_end[];
 typedef void sir_train_runner(struct sir_train_live *, uint32_t, uint32_t, uint32_t);
 
@@ -70,6 +71,11 @@ static inline void sir_train_unpack(uint32_t taps[3], uint32_t first, uint32_t o
     taps[0] = first;
     taps[1] = first + (offsets & 15);
     taps[2] = first + ((offsets >> 4) & 15);
+}
+
+static inline unsigned sir_fixed_age(unsigned gap)
+{
+    return gap < SIR_MIDDLE_OMIT_MIN ? SIR_FIXED_OFFSET + gap : gap;
 }
 
 static SIR_TRAIN_TEXT unsigned sir_train_check(struct sir_train_row *r, const struct sir_train_packet *p)
@@ -93,7 +99,8 @@ static SIR_TRAIN_TEXT unsigned sir_train_check(struct sir_train_row *r, const st
         r->edge.upper - r->edge.lower > 128)
         flags |= SIR_BAD_REFRESH;
 
-    const bool matrix = p->magic == SIR_MIDDLE_MAGIC;
+    const bool fixed = p->magic == SIR_FIXED_MAGIC;
+    const bool matrix = p->magic == SIR_MIDDLE_MAGIC || fixed;
     const bool omit = matrix && r->gap >= SIR_MIDDLE_OMIT_MIN;
     const unsigned reads = matrix ? SIR_MIDDLE_READS : SIR_TRAIN_READS;
     unsigned previous = 0;
@@ -116,20 +123,45 @@ static SIR_TRAIN_TEXT unsigned sir_train_check(struct sir_train_row *r, const st
                 flags |= SIL_TIMEBASE;
             continue;
         }
-        const unsigned gap = i == 1 ? r->lead : r->gap;
+        const bool fixed_target = fixed && i == 3;
+        const unsigned gap = i == 1 ? r->lead : fixed_target ? sir_fixed_age(r->gap) : r->gap;
         const unsigned gap_clocks = p->magic == SIR_HALF_MAGIC ? gap : 2 * gap;
-        if (sir_clocks(r->read[previous].close, 0, s->issue, 2) != (int)gap_clocks)
+        const unsigned anchor = fixed_target ? 1 : previous;
+        if (sir_clocks(r->read[anchor].close, 0, s->issue, 2) != (int)gap_clocks)
             flags |= SIL_TIMEBASE;
         previous = i;
     }
     return flags;
 }
 
+/* Work in CPU clocks measured from the settled reply. Snap the load
+   service floor to the lattice for an on-grid reference. A displaced
+   reference keeps the unrounded latency floor. Charge 31 recovery
+   periods from the middle's observed slot. Use the preceding grid
+   point as a conservative recovery origin for a displaced middle. */
+static inline int sir_fixed_floor(const struct sir_train_row *r, bool omit)
+{
+    const uint32_t *const initial = r->read[0].close;
+    const int reference = sir_clocks(initial, 0, r->read[1].close, 0);
+    const int issue = 2 * sir_fixed_age(r->gap);
+    const int ready = issue + SIR_HALF_MIN_READ;
+    int earliest = reference % SIR_HALF_PERIOD ? ready
+        : (ready + SIR_HALF_PERIOD - 1) / SIR_HALF_PERIOD * SIR_HALF_PERIOD;
+    if (!omit) {
+        const int middle = sir_clocks(initial, 0, r->read[2].close, 0);
+        const int recovery = middle / SIR_HALF_PERIOD * SIR_HALF_PERIOD + 2 * SIR_RECOVERY - reference;
+        if (earliest < recovery)
+            earliest = recovery;
+    }
+    return earliest;
+}
+
 static SIR_TRAIN_TEXT void sir_train_score(struct accu_result *result, const struct sir_train_packet *p,
                                           const struct sir_train_row *rows)
 {
     const bool half_edge = p->magic == SIR_HALF_MAGIC;
-    const bool matrix = p->magic == SIR_MIDDLE_MAGIC;
+    const bool fixed = p->magic == SIR_FIXED_MAGIC;
+    const bool matrix = p->magic == SIR_MIDDLE_MAGIC || fixed;
     const unsigned reads = matrix ? SIR_MIDDLE_READS : SIR_TRAIN_READS;
     for (unsigned j = 0; j < p->complete; ++j) {
         const struct sir_train_row *const r = &rows[j];
@@ -146,6 +178,12 @@ static SIR_TRAIN_TEXT void sir_train_score(struct accu_result *result, const str
             }
             if (!i)
                 continue;
+            if (fixed && i == 3) {
+                const int clocks = sir_clocks(r->read[1].close, 0, s->close, 0);
+                const int margin = clocks - sir_fixed_floor(r, omit);
+                accu_timing_check(result, margin < 0 ? margin : 0, 0, 0);
+                continue;
+            }
             const unsigned gap = i == 1 ? r->lead : r->gap;
             if (half_edge) {
                 /* The reply cannot precede either recovery or the load's
@@ -188,12 +226,15 @@ static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, un
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    const bool matrix = scope == SIR_MIDDLE_PAUSED || scope == SIR_MIDDLE_ENABLED;
+    const bool fixed = scope == SIR_FIXED_PAUSED || scope == SIR_FIXED_ENABLED;
+    const bool matrix = scope == SIR_MIDDLE_PAUSED || scope == SIR_MIDDLE_ENABLED || fixed;
     const bool half_edge = scope == SIR_HALF_PAUSED || scope == SIR_HALF_ENABLED;
-    const bool automatic = scope == SIR_TRAIN_ENABLED || scope == SIR_HALF_ENABLED || scope == SIR_MIDDLE_ENABLED;
-    const unsigned arms = half_edge ? SIR_HALF_ARMS : matrix ? SIR_MIDDLE_ARMS : SIR_TRAIN_ARMS;
+    const bool automatic = scope == SIR_TRAIN_ENABLED || scope == SIR_HALF_ENABLED ||
+                           scope == SIR_MIDDLE_ENABLED || scope == SIR_FIXED_ENABLED;
+    const unsigned arms = half_edge ? SIR_HALF_ARMS : fixed ? SIR_FIXED_ARMS
+                                  : matrix ? SIR_MIDDLE_ARMS : SIR_TRAIN_ARMS;
     const uint16_t *const gaps = matrix ? sir_middle_gaps : sir_train_gaps;
-    const unsigned repeats = half_edge ? SIR_HALF_REPEAT : SIR_TRAIN_REPEAT;
+    const unsigned repeats = half_edge ? SIR_HALF_REPEAT : fixed ? SIR_FIXED_REPEAT : SIR_TRAIN_REPEAT;
     /* The gate takes CPU clocks. Keep gaps in each packet's original units. */
     const unsigned scale = half_edge ? 1 : 2;
     struct sir_train_packet *const p = &SIR_TRAIN_PACKET;
@@ -201,7 +242,8 @@ static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, un
     struct sir_train_row *const rows =
         (struct sir_train_row *)((uint8_t *)p + (half_edge ? sizeof *half : sizeof *p));
     *p = (struct sir_train_packet){
-        .magic = half_edge ? SIR_HALF_MAGIC : matrix ? SIR_MIDDLE_MAGIC : SIR_TRAIN_MAGIC,
+        .magic = half_edge ? SIR_HALF_MAGIC : fixed ? SIR_FIXED_MAGIC
+                          : matrix ? SIR_MIDDLE_MAGIC : SIR_TRAIN_MAGIC,
         .version = 1, .expected = 2 * repeats * arms, .stride = sizeof *rows,
         .automatic = automatic, .elapsed = count_now(), .code = SIL_RUNNER,
         .pc = SIL_RUNNER + 4 * (sir_train_load - sir_train_image), .address = SIL_FINAL,
@@ -242,7 +284,8 @@ static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, un
                 p->flags |= SIR_BAD_REFRESH;
                 goto finish;
             }
-            ((sir_train_runner *)ACCU_SCRATCH(si_stream_code))(&SIR_TRAIN_LIVE, scale * gap, scale * lead, matrix);
+            ((sir_train_runner *)ACCU_SCRATCH(si_stream_code))(&SIR_TRAIN_LIVE, scale * gap, scale * lead,
+                                                             fixed ? SIR_FIXED_MODE : matrix);
             if (!accu_refresh_resume(result)) {
                 p->flags |= SIR_BAD_REFRESH;
                 goto finish;

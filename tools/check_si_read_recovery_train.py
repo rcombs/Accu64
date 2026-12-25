@@ -20,10 +20,13 @@ HALF_EXPECTED = 16 * len(HALF_GAPS)
 MIDDLE_OMIT_MIN = 2046
 MIDDLE_GAPS = (510, MIDDLE_OMIT_MIN, 557, 2093, 3582, 5118)
 MIDDLE_EXPECTED = 24 * len(MIDDLE_GAPS)
+FIXED_GAPS = MIDDLE_GAPS[:4]
+FIXED_EXPECTED = 96 * len(FIXED_GAPS)
 LAYOUTS = {
     b'SITR': (HEADER, GAPS, EXPECTED, 0xa8),
     b'SIHE': (HALF_HEADER, HALF_GAPS, HALF_EXPECTED, 0xb0),
     b'SIM1': (HEADER, MIDDLE_GAPS, MIDDLE_EXPECTED, 0xb8),
+    b'SIFO': (HEADER, FIXED_GAPS, FIXED_EXPECTED, 0xc0),
 }
 
 
@@ -36,6 +39,17 @@ def half_return_edge(gap):
     period = 2 * PERIOD
     ready = max(31 * period, gap + 1957)
     return period * ((ready + period - 1) // period)
+
+
+def fixed_target_floor(gap, reference, middle):
+    """Lower bound in CPU clocks after the reference reply."""
+    age = PERIOD * 32 + gap if gap < MIDDLE_OMIT_MIN else gap
+    period = 2 * PERIOD
+    ready = 2 * age + 1957
+    earliest = ready if reference % period else period * ((ready + period - 1) // period)
+    if middle is not None:
+        earliest = max(earliest, (middle // period + 31) * period - reference)
+    return earliest
 
 
 def valid_taps(taps):
@@ -54,7 +68,8 @@ def decode(raw):
     header, gaps, expected, selector = LAYOUTS[signature]
     name = signature.decode('ascii')
     half_edge = name == 'SIHE'
-    matrix = name == 'SIM1'
+    fixed = name == 'SIFO'
+    matrix = name == 'SIM1' or fixed
     edge = half_return_edge if half_edge else return_edge
     if len(raw) < header.size:
         raise ValueError('Truncated PIF train header')
@@ -92,6 +107,21 @@ def decode(raw):
             if i and valid_taps(issue) and valid_taps(close) and valid_taps(previous):
                 opening = clocks(previous, 0, issue, 2)
                 duration = clocks(previous, 0, close, 0)
+                if fixed and i == 3:
+                    initial, ref = train['reads'][:2]
+                    if valid_taps(initial['close']) and valid_taps(ref['close']):
+                        origin = initial['close']
+                        ref_age = clocks(origin, 0, ref['close'], 0)
+                        middle_age = clocks(origin, 0, previous, 0) if gap < MIDDLE_OMIT_MIN else None
+                        floor = fixed_target_floor(gap, ref_age, middle_age)
+                        after_ref = clocks(ref['close'], 0, close, 0)
+                        excess = after_ref - floor
+                        read.update(gap_clocks=opening, return_clocks=duration,
+                                    minimum_from_reference=floor, excess_clocks=excess,
+                                    slip=excess // (2 * PERIOD) if excess % (2 * PERIOD) == 0 else None,
+                                    phase_clocks=(after_ref + ref_age) % (2 * PERIOD), anchored_margin=excess)
+                    train['reads'].append(read)
+                    continue
                 minimum = edge(lead if i == 1 else gap)
                 excess = duration - minimum
                 read.update(gap_clocks=opening, return_clocks=duration, minimum_clocks=minimum,
@@ -108,7 +138,7 @@ def decode(raw):
                 reference = close if i == 0 and valid_taps(close) else None
             previous = close
             train['reads'].append(read)
-        if name == 'SIM1':
+        if matrix:
             _, ref, *tail = train['reads']
             middle = tail[0] if len(tail) == 2 else None
             target = tail[-1]
@@ -116,6 +146,8 @@ def decode(raw):
                 train.update(target_issue_from_reference=clocks(ref['close'], 0, target['issue'], 2),
                              target_close_from_reference=clocks(ref['close'], 0, target['close'], 0))
             train['middle'] = slip_class(middle) if middle else 'omitted'
+            if fixed and middle and 'excess_clocks' in middle:
+                train['middle_excess_clocks'] = middle['excess_clocks']
         packet['trains'].append(train)
     return packet
 
@@ -196,6 +228,18 @@ def main():
             for (gap, lead, ref, middle, opening), targets in sorted(summarize_middle(packet).items()):
                 print(f'gap {gap}, lead {lead}, reference {ref}, middle {middle}, '
                       f'target opening {opening} CPU clocks: {dict(targets)}')
+        elif magic == 'SIFO':
+            targets = defaultdict(Counter)
+            for t in packet['trains']:
+                target = t['reads'][-1]
+                if not t['flags'] and 'minimum_from_reference' in target:
+                    key = (t['gap'], t['target_issue_from_reference'],
+                           t.get('middle_excess_clocks'), target['minimum_from_reference'])
+                    targets[key][target['excess_clocks']] += 1
+            for key, values in targets.items():
+                gap, opening, middle, floor = key
+                print(f'gap {gap} Count, target opens {opening}, middle extra {middle}, '
+                      f'earliest return {floor} CPU clocks: target extra {dict(sorted(values.items()))}')
         else:
             lengths, leads, spacings = summarize(packet)
             for key, late in sorted(lengths.items()):

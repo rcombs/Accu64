@@ -35,6 +35,37 @@ sir_train_image:
     b       .Lsetup
      nop
 
+    /* Use the padding before the fixed sampler for matrix scheduling.
+       Count triplets resolve two CPU clocks per Count (VR4300 UM §6.3.3).
+       Doubling the Count and adding its half lets the subtraction below
+       work modulo a word, including across Count rollover. */
+.Lmiddle_ref:
+    sltiu   $t0,$a2,2*SIR_MIDDLE_OMIT_MIN
+    beqz    $t0,.Lomit_middle
+     move   $v0,$a2
+    addiu   $t0,$s5,-SIR_FIXED_MODE
+    bnez    $t0,.Lgate_next
+     sll    $s4,$t3,1
+    subu    $t0,$t4,$t3
+    addu    $s4,$s4,$t0
+    b       .Lgate_next
+     addiu  $s4,$s4,2*SIR_FIXED_OFFSET
+.Lomit_middle:
+    move    $fp,$zero
+    b       .Lgate_next
+     addiu  $a1,$a1,16
+
+.Lmiddle_close:
+    addiu   $t0,$s5,-SIR_FIXED_MODE
+    bnez    $t0,.Lnext
+     sll    $t0,$t3,1
+    subu    $t1,$t4,$t3
+    addu    $t0,$t0,$t1
+    /* Remaining clocks to reference + 32 periods + the short gap. */
+    subu    $v0,$s4,$t0
+    b       .Lgate_next
+     addu   $v0,$v0,$a2
+
     /* The final-word LW occupies the same scratch PC as SIR1's
        target. Every visit uses this instruction and its dependent OR.
        VR4300 UM §12.5.4 describes the external uncached read request. */
@@ -132,12 +163,12 @@ sir_train_load:
     bne     $t0,$t1,.Lwarm
      nop
     sir_train_bus SIR_TRAIN_BEFORE
-    move    $t3,$a3
+    move    $s5,$a3
     move    $a3,$a2
     move    $a2,$a1
     li      $a1,SIL_RUNNER
     addiu   $a1,$a1,.Llanes-sir_train_image
-    beqz    $t3,.Lbegin
+    beqz    $s5,.Lbegin
      nop
     addiu   $a1,$a1,.Lmiddle_lanes-.Llanes
 .Lbegin:
@@ -188,15 +219,8 @@ sir_train_load:
 .Lmiddle_lanes:
     sir_train_lane $s0,$gp,1,.Llead
     sir_train_lane $s1,$gp,0,.Lmiddle_ref
-    sir_train_lane $s2,$fp,1,.Lnext
+    sir_train_lane $s2,$fp,1,.Lmiddle_close
     sir_train_lane $s3,$fp,0,.Lpublish
-.Lmiddle_ref:
-    sltiu   $t0,$a2,2*SIR_MIDDLE_OMIT_MIN
-    bnez    $t0,.Lgate_next
-     move   $v0,$a2
-    move    $fp,$zero
-    b       .Lgate_next
-     addiu  $a1,$a1,16
     .balign 32
 sir_train_end:
     .set pop
