@@ -1,14 +1,15 @@
-/* PureMetal Labs, The N64's multiplication bug (2026-12-24), sections 2-3.2:
+/* PureMetal Labs, The N64's multiplication bug v1.2 (2026-12-24), sections 2-3.2:
  * a special MUL.S/D producer leaves deterministic OLD/STEP state in rev 1.0.
  * Check every product against the host-generated bit-exact rule. A finite
  * producer and a single intervening NOP retain the ordinary result on all
  * steppings. Interrupts are masked throughout each installed guest image.
  * No call, sample access or other instruction crosses an adjacent pair. */
 enum multiply_shape { MUL_SPACED, MUL_ADJACENT, MUL_BRANCH, MUL_SHAPES };
+enum multiply_dependency { MUL_READ_FS, MUL_READ_FT, MUL_INDEPENDENT, MUL_WRITE_ALIAS };
 
 struct multiply_vector {
     uint64_t a, b, first_out, x, y, normal_lo, normal_hi, early_lo, early_hi;
-    uint32_t fmt, op, repeat;
+    uint32_t fmt, op, repeat, dependency;
 };
 #include "cop1_multiply_vectors.inc"
 enum { MUL_ARMS = MUL_VECTORS * MUL_SHAPES };
@@ -37,11 +38,19 @@ static void multiply_pair(struct semantic_log *l, struct multiply_sample *sample
     s.fp[3] = s.gpr[1] = v->y;
     s.hi = s.lo = SEM_SENTINEL;
 
-    const uint32_t first = SEM_COP1(16 + v->fmt, 2, 0, 0, 2);
+    const unsigned first_fd = v->dependency == MUL_READ_FT ? 2 :
+                              v->dependency >= MUL_INDEPENDENT ? 8 : 0;
+    const unsigned next_fd = v->dependency == MUL_WRITE_ALIAS ? 8 : 0;
+    const uint32_t first = SEM_COP1(16 + v->fmt, 2, 0, first_fd, 2);
+    const uint32_t next = SEM_COP1(16 + v->fmt, 2, 0, next_fd, 2);
+    const uint32_t readback = v->dependency == MUL_WRITE_ALIAS ? SEM_COP1(16 + v->fmt, 0, 8, 0, 6) : 0;
     const uint32_t second = integer ? SEM_R(8, 9, 0, 0, (wide_integer ? 0x1c : 0x18) + (v->op & 1))
                                     : SEM_COP1(16 + wide_fp, 6, 4, 4, 2);
-    /* With two producers, only zero/Inf times a positive finite operand is
-     * used: writing f0 preserves the producer input for its repetition.
+    /* With two producers, zero/Inf times a positive finite operand permits
+     * independent writes or a dependency through either fs or ft. Reading
+     * the earlier result clears its state; writing the same destination
+     * without reading it does not. The write-only alias uses f8 for both
+     * destinations and copies it to f0 after the scored follower.
      * In the branch shape the first producer is in the delay slot, followed
      * by either the consumer or the repeated producer at the taken target. */
     const uint32_t code[2][MUL_SHAPES][8] = {
@@ -51,9 +60,9 @@ static void multiply_pair(struct semantic_log *l, struct multiply_sample *sample
             [MUL_BRANCH] = {SEM_I(4, 0, 0, 2), first, 13, second},
         },
         {
-            [MUL_SPACED] = {first, 0, first, 0, second},
-            [MUL_ADJACENT] = {first, first, second},
-            [MUL_BRANCH] = {SEM_I(4, 0, 0, 2), first, 13, first, second},
+            [MUL_SPACED] = {first, 0, next, 0, second, readback},
+            [MUL_ADJACENT] = {first, next, second, readback},
+            [MUL_BRANCH] = {SEM_I(4, 0, 0, 2), first, 13, next, second, readback},
         },
     };
     semantic_cpu_run(&s, code[v->repeat - 1][shape], 8);
@@ -79,7 +88,7 @@ static void adjacent_multiply(struct accu_result *r)
         return;
     struct multiply_report *const report = (void *)ACCU_SCRATCH(probe_packet);
     *report = (struct multiply_report){
-        .magic = 0x4d554c31, .version = 2, .prid = accu_cpu_prid(),
+        .magic = 0x4d554c31, .version = 3, .prid = accu_cpu_prid(),
         .stride = sizeof report->sample[0], .vectors = MUL_VECTORS, .shapes = MUL_SHAPES,
     };
     const bool early = report->prid == 0x00000b10;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RAW 1809 (MUL1 v2), including its exact stepping-specific expectations."""
+"""Decode RAW 1809 (MUL1 v2/v3), using the corrected v1.2 model."""
 
 import argparse
 import json
@@ -8,11 +8,11 @@ import struct
 
 if __package__:
     from .check_semantics import LOG, FIELDS
-    from .generate_cop1_multiply_vectors import OPS, vectors
+    from .generate_cop1_multiply_vectors import DEPENDENCIES, OPS, V2_VECTORS, vectors
     from .scope_mailbox import decode as mailbox_decode
 else:
     from check_semantics import LOG, FIELDS
-    from generate_cop1_multiply_vectors import OPS, vectors
+    from generate_cop1_multiply_vectors import DEPENDENCIES, OPS, V2_VECTORS, vectors
     from scope_mailbox import decode as mailbox_decode
 
 HEADER = struct.Struct(">8I")
@@ -30,7 +30,9 @@ def decode(raw):
         raise ValueError("Truncated MUL1 header")
     magic, version, prid, count, stride, vector_count, shapes, corrupt = HEADER.unpack_from(raw)
     cases = list(vectors())
-    if (magic, version, stride, vector_count, shapes) != (0x4d554c31, 2, SAMPLE.size, len(cases), 3):
+    if version == 2:
+        cases = cases[:V2_VECTORS]
+    if version not in (2, 3) or (magic, stride, vector_count, shapes) != (0x4d554c31, SAMPLE.size, len(cases), 3):
         raise ValueError("Unsupported MUL1 layout or vector set; use tools from the tested ROM revision")
     if count != vector_count * shapes or len(raw) != HEADER.size + LOG.size + count * stride:
         raise ValueError("Incomplete MUL1 samples")
@@ -46,11 +48,13 @@ def decode(raw):
         expected = v.early() if prid == 0xb10 and shape else v.normal()
         rows.append(dict(arm=arm, vector=case, shape=SHAPES[shape],
                          producer=OPS[v.fmt], producer_operands=[v.a, v.b], repeat=v.repeat,
+                         dependency=DEPENDENCIES[v.dependency] if v.repeat == 2 else None,
                          follower=OPS[v.op], follower_operands=[v.x, v.y],
                          lo=lo, hi=hi, fcsr=fcsr, traps=traps,
                          expected_lo=expected[0], expected_hi=expected[1],
                          normal_lo=v.normal()[0], normal_hi=v.normal()[1]))
-    return dict(prid=prid, count=count, vectors=vector_count, corrupt=corrupt, log=log, rows=rows)
+    return dict(version=version, model="1.2", prid=prid, count=count, vectors=vector_count,
+                corrupt=corrupt, log=log, rows=rows)
 
 
 def check(packet):
