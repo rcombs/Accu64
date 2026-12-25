@@ -1107,6 +1107,56 @@ The addressed request SHA-256 is
 `fdf53c3016c8997c8e32b62ca88821470fd53badd9df9501e3108e85cb8fb633`.
 The scoped archive is `Accu64Validation/runs/si-pif-rd64-slot-grade-fdf53c3016c8/`.
 
+### PRF1 independent SI and DPC phase
+
+The #559 `0xf4` scope passed all 96 visits on two scored cold
+boots and in both warm runs. Each of the six groups identified
+the slow SI_STATUS read at DPC residue 1 from a 24/25/24-clock
+triplet. The guard-to-WR64B interval was still 192 CPU clocks.
+The unchanged RD64B sampler offered at 55,488 clocks plus the
+chosen phase from the guard and checked both completion brackets
+and ACKs. Cold #559 Default and the warm Default, PRF1, PRD1,
+SIR1 and PUR1 holdouts passed.
+
+The table labels the actual quiet PIF guard return relative to
+the measured DPC origin and to the slow SI_STATUS load. The
+cut is the first offer phase for which the earliest observed
+joint slot is 718. The reciprocal orders, three polling offsets
+and both command bytes remain in each individual capture.
+
+| Capture | Guard DPC residue | Guard SI residue | Raw Count residue | First offer in slot 718 |
+|---|---:|---:|---:|---:|
+| Original hardware, cold | 2 | 1 | 2 | 53 |
+| Original hardware, warm | 0 | 2 | 0 | 54 |
+| Sealed ares, default | 0 | 2 | 1 | 51 |
+| Sealed ares, phase 1 | 1 | 0 | 2 | 52 |
+| Sealed ares, phase 2 | 2 | 1 | 0 | 53 |
+| Sealed Mupen, default | 1 | 0 | 1 | 53 |
+
+The slow SI read retains its DPC-relative residue across those
+runs. The raw Count labels differ for physically matched
+histories. Ares phase 2 matches the cold bridge residue and
+cut. Default ares shares the warm bridge residue and cuts
+three CPU clocks earlier. Both sealed releases pass the
+existing joint-slot grade. Later whole slots appear on original
+hardware. The recorded emulator sweeps keep one slot per
+offer phase.
+
+Starting with the reported ares delivery of phases 51 and 52
+on the same 76.5-clock edge, an uncontended 1.5-clock RCP
+cadence and a fixed aperture at 76 clocks project a cut at 53
+when delivery moves one edge earlier. The same projection
+requires two edges to reach 54. The earliest hardware slot is
+717 for both offers in that coincident pair. This witness
+measures the CPU-to-bridge phase and leaves the internal SI
+acceptance time unobserved. The cut comparisons remain
+observational in the ROM.
+
+The addressed request SHA-256 is
+`399a07b79af77756b70c7e8b77a4eaa0c283a05c29c667cc33725339251b8bde`.
+The scoped archive is `Accu64Validation/runs/si-rd64-bridge-phase-399a07b79af7/`.
+[Fixture and decoder](../si.md#first-rd64b-boundary-against-the-si-and-dpc-clocks)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
