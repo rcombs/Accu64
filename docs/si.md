@@ -1309,7 +1309,7 @@ the original idle packet before releasing SI.
 The prefilled sampler observes a rising RI BANK edge in the
 forward order and a falling edge in the reverse. Refresh stays
 enabled, and the RI reads leave idle clocks for refresh service.
-PWC1's dependent guard LW then supplies the serial phase
+The final dependent guard LW supplies the serial phase
 for the exact half-Count gate. The span from the closing BANK tap
 to the first guard reference tap includes three posted stamp SWs
 and the dependent PIF LW. Explicit PXR1 and Default require at
@@ -1346,6 +1346,122 @@ with its same-width settled control in the same visit and phase.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pif-crossover.z64 559 0x38
+```
+
+#### Interrupt phase and recovery
+
+A quiet command byte leaves the PIF running its background program.
+A guard return fixes the phase of a 96-CPU-clock word time (48 Count).
+It does **not** identify the next interruptible word. The earlier
+[SIR1 sweep](#direct-pif-read-recovery-edge-sweep), PWC1 and PUR1
+measure the serial period and directional recovery. Here a train
+of guard reads also resolves progress through the background program.
+
+The timing model follows the
+[annotated interrupt handler and NTSC loop](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/69dfe40baeb806271e55a3bb69733ce08b1390c3/pif.sm5.asm#L356-L548)
+and its [I/O delays](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/69dfe40baeb806271e55a3bb69733ce08b1390c3/pif.sm5.asm#L304-L354).
+The related [Sharp SM5K3/4/5 data sheet, pp. 17, 23–24](https://ultra64.ca/files/other/CIC/n64_cic3.pdf#page=17)
+describes interrupt masking, return and skip instructions. The specific
+admission rules below are inferences from NTSC hardware. The PIF PC is
+not visible to the VR4300.
+
+* A sufficiently early dependent LW closes 30 word times plus one
+  background advance after the preceding LW. Normally the advance
+  is one. A skipped word, a continuation byte or the word just after
+  an executed LAX can defer entry. Repeated immediate reads expose
+  the eligible positions. Encode 31, 32 and 33 periods as `0`, `01`
+  and `011` respectively, oldest first. A zero denotes the previous
+  eligible word. The current guard is the next eligible word.
+* Two successive blocked words arise at the skipped two-byte jump
+  after the reset test, or at the I/O test following LAX when that
+  test skips the next word. Other skips can depend on the path.
+  This model assumes ordinary post-boot execution with no reset,
+  challenge, parser or Joybus work in the aperture.
+* For PXR1's nominal ages in Count, let `k = max(1, age/48 - 9 + m)`,
+  where `m` is one only for WR64B at phase 48 or 49 CPU clocks.
+  Starting k words after the guard, advance d more positions to
+  the next eligible word. The BUSY-clear and MI.SI brackets must
+  both cover `48 × (27.5 + k + d + 30 × dma)` Count from the
+  guard, allowing two Count for endpoint displacement. These are
+  CPU observations. The common half-period point inside the
+  apertures does not establish simultaneous electrical edges.
+* The first immediate guard read after that write closes a further
+  `48 × (37.5 + e)` Count later, where e is the advance to the
+  next eligible position, starting at one. Subsequent closes add
+  `48 × (30 + e)`. At each step e is recomputed. A delay can
+  migrate from the write to the next read with no change in the
+  total. Measuring just the combined interval misses that effect.
+
+PXR1 v3 starts the train after the same RI BANK edge. The original
+960–4,096 Count setup check applies to the **first** dependent
+read. Its closing Count is stored separately. Every following
+interval must land within two Count of 31, 32 or 33 periods. A
+short sequence selects a guard from which d cannot exceed one.
+The ROM offers the write once, at the original CPU gate, and
+retains all the earlier absolute and signed checks.
+
+| k | Prompt intervals since a deferred read | Or uninterrupted prompt intervals |
+|---|---:|---:|
+| 1, 2, 5 | 0 | 11 |
+| 3 | 2 | 11 |
+| 4 | 1 | 11 |
+| 166 | 3 | 37 |
+| 167 | 2 | 37 |
+
+The [path tests](../tests/test_si_pif_admission.py) check both
+double blocks backwards over all possible predecessors, including
+arbitrary repetitions and independent optional skips. They also
+bound forward acquisition. For example, k=3 can reach a double
+block only with 0, 1 or 8 prompt intervals after the last deferral.
+The sampler can stop at 2 or 11. No skipped write, retry, observed
+frequency or particular distribution is required.
+
+#### Targeted PIF interrupt admission
+
+NTSC #559 parameter `0x100` (PXS1) deliberately targets the late
+paths. The identical copied worker warms the prefix and the timed
+body. The store and poll remain at `8020f1cc` and `8020f260`.
+It recognizes either 28-word history before each chosen position.
+The 12,288-read limit covers a whole loop plus the history even at
+six calls of sixteen 97-word blocks and fifteen I/O exchanges.
+A missing trigger fails setup. Waiting for these specific positions
+takes several seconds for the complete matrix, so it is explicit.
+
+Count positions 75–78 from the first blocked word of the last
+exchange. Position 79 is the first skipped jump byte. Each line
+below uses both widths, then the reverse traversal shifts the
+opening by one CPU clock and the polling start by 28 clocks.
+Each predicted pair gives d for the write and e−1 for the next
+read, in periods. The ROM also checks the next 16 cumulative
+return times against the selected path.
+
+| Direct / WR64B opening, Count | k | Guard positions | Predicted extra periods |
+|---|---:|---|---|
+| 600 / 552 | 3 | 75, 76, 77 | 0/2, 2/0, 1/0 |
+| 552 / 504 | 2 | 76, 77, 78 | 0/2, 2/0, 1/0 |
+| 408 / 168 | 1 | 76, 77, 78 | 0/0, 0/2, 2/0 |
+
+The remaining 16 visits alternate positions 63 and 64 within an
+exchange and use WR64B at +8,424 Count (k=167). Position 63 always
+gives a prompt write. At position 64, `64 + 167 = 3 × 77`. If
+three further exchanges execute, the write lands on the inhibited
+test and slips one or two periods. Otherwise it arrives on a
+different, eligible path. The ROM retains only paths consistent
+with **all** observations in order. Each traversal checks four
+pairs. No branch outcome is required to occur.
+
+Both v3 profiles retain the 14-word header and first 33 words of
+each v2 row. The 220-byte row adds the two selector values, first
+guard Count, number of intervals, low 32 history bits (newest in
+bit zero), and 17 recovery Counts (PXS1). An off-grid acquisition
+stops before the offer and saves the prior tap in recovery[0] and
+the offending triplet in the reference. The [decoder](../tools/check_si_pif_admission.py)
+also identifies delays in complete v2 traces while preserving their
+original guest flags.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-admission.z64 559 0x100
+python3 -B tools/check_si_pif_admission.py mailbox.bin --check
 ```
 
 [Console qualification](qualification/si.md#pif-read-to-write-terminal-crossover)
