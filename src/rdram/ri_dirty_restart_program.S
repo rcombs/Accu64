@@ -49,7 +49,7 @@ dsr_image:
     move   $s0,$a0
     li     $s1,0xa4700010
     li     $s2,DSR_TARGET
-    addiu  $s3,$s2,16*DSR_PREFIX
+    lw     $s3,DSR_LIMIT($s0)
     lw     $t0,DSR_TAIL($s0)
     lw     $s6,DSR_VSTATE($s0)
     lw     $s7,DSR_LEAD($s0)
@@ -284,4 +284,12 @@ dsr_restart:
     jr     $t7
      nop
     .org dsr_image+DSR_CODE_BYTES
+
+    .globl dsr_word_cut
+dsr_word_cut:
+    /* The one- and two-word cuts copy this branch into the next SW
+       slot. Its delay slot advances past the one allocated line.
+       Both then use the same Count triplet and zero-tail return. */
+    jr     $t9
+     addiu $s2,$s2,16
     .set pop

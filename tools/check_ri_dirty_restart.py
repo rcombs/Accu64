@@ -18,6 +18,8 @@ PERIOD = 1972
 PLANS = tuple((EARLY, tail, phase) for tail, phase in product(TAILS, range(6))) + tuple(
     (lead, 8, 0) for lead in NEAR
 )
+LADDER_CUTS = ((1, 1), (1, 2), (1, 4), (2, 4), (3, 4), (4, 4), (15, 4), (16, 4))
+LADDER_PLANS = tuple((EARLY, 0, p) for _, p in product(LADDER_CUTS, range(6)))
 
 
 def relative(a, b):
@@ -33,9 +35,10 @@ def cycles(start, finish):
 
 
 def schedule(profile):
-    cells = tuple(product(range(len(PLANS)), range(2), range(2)))
+    plans = LADDER_PLANS if profile in (7, 8) else PLANS
+    cells = tuple(product(range(len(plans)), range(2), range(2)))
     for visit in range(2):
-        reverse = bool(visit) != (profile == 6)
+        reverse = bool(visit) != (profile in (6, 8))
         for plan, dirty, cold in reversed(cells) if reverse else cells:
             yield visit, plan, dirty, cold
 
@@ -50,8 +53,10 @@ def decode(data):
         raise ValueError("Truncated DSR1 header")
     h = HEADER.unpack_from(data)
     magic, version, profile, flags, complete, expected, stride, elapsed = h[:8]
+    ladder = profile in (7, 8)
+    plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    if (magic != b"DSR1" or version not in (1, 2) or profile not in (5, 6) or
+    if (magic != b"DSR1" or version not in ((3,) if ladder else (1, 2)) or profile not in (5, 6, 7, 8) or
             stride != ROW.size or expected != len(plan) or complete > expected or
             len(data) != HEADER.size + complete * ROW.size or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Incorrect DSR1 layout or selection")
@@ -60,8 +65,9 @@ def decode(data):
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         visit, plan_id, cold, phase, bad, lead, tail, dirty = w[:8]
         if ((visit, plan_id, dirty, cold) != plan[i] or
-                (lead, tail, phase) != PLANS[plan_id]):
+                (lead, tail, phase) != plans[plan_id]):
             raise ValueError(f"Unexpected DSR1 row {i}")
+        lines, words = LADDER_CUTS[plan_id // 6] if ladder else (16, 4)
         pre, op, cut, close, post, next_edge = [w[j:j + 3] for j in range(8, 26, 3)]
         done = w[33]
         metrics = None
@@ -74,7 +80,8 @@ def decode(data):
             metrics = dict(prefix=cycles(op, cut), tail=cycles(cut, close), total=cycles(op, close),
                            age=age, next_index=next_index, nominal=[nominal_lo, nominal_hi])
         rows.append(dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
-                         tail=tail, dirty=dirty, pre=pre, opening=op, cut=cut, close=close, post=post,
+                         lines=lines, last_words=words, tail=tail, dirty=dirty,
+                         pre=pre, opening=op, cut=cut, close=close, post=post,
                          next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
                          done=done, metrics=metrics))
     return dict(version=version, profile=profile, flags=flags, complete=complete,
@@ -93,7 +100,8 @@ def pairs(packet):
         if len(by_cache) != 2:
             continue
         a, b = by_cache[0]["metrics"], by_cache[1]["metrics"]
-        yield dict(visit=visit, plan=plan, dirty=dirty,
+        yield dict(visit=visit, plan=plan, dirty=dirty, lines=by_cache[0]["lines"],
+                   last_words=by_cache[0]["last_words"],
                    overlap=max(a["age"][0], b["age"][0]) <= min(a["age"][1], b["age"][1]),
                    prefix=[r["prefix"] for r in (a, b)], tail=[r["tail"] for r in (a, b)],
                    nominal=[r["nominal"] for r in (a, b)], delta=b["tail"] - a["tail"])
@@ -111,15 +119,17 @@ def main():
         result = p["mailbox"] and p["mailbox"]["result"]
         print(f"DSR1 /{p['profile']} {p['complete']}/{p['expected']} visits, "
               f"flags {p['flags']:#x}, guest {result}")
+        plans = LADDER_PLANS if p["profile"] in (7, 8) else PLANS
         for group in groups:
-            lead, tail, phase = PLANS[group["plan"]]
-            print("visit", group["visit"], "dirty", group["dirty"], "lead", lead, "lines", tail,
+            lead, tail, phase = plans[group["plan"]]
+            print("visit", group["visit"], "dirty", group["dirty"], "lead", lead,
+                  "cut", group["lines"], "last words", group["last_words"], "resumed", tail,
                   "phase", phase, "prefix", group["prefix"], "tail", group["tail"],
                   "delta", group["delta"], "nominal opportunities", group["nominal"],
                   "overlap", group["overlap"])
         if args.json:
             args.json.write_text(json.dumps(dict(packet=p, pairs=groups), indent=2) + "\n")
-        if args.check and (p["version"] != 2 or p["flags"] or len(groups) * 2 != p["expected"] or
+        if args.check and (p["version"] not in (2, 3) or p["flags"] or len(groups) * 2 != p["expected"] or
                            not result or result[0] not in (3, 8) or not result[2] <= result[1] <= result[3]):
             raise ValueError("DSR1 qualification failed")
     except (OSError, ValueError) as error:

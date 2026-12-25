@@ -3,6 +3,8 @@
 
 #define DSR_FORWARD     5
 #define DSR_REVERSE     6
+#define DSR_LADDER_FORWARD 7
+#define DSR_LADDER_REVERSE 8
 #define DSR_CODE        0x801a6000
 #define DSR_CODE_BYTES  0x800
 #define DSR_RESTART_OFF 0x700
@@ -31,7 +33,8 @@
 #define DSR_DONE        112
 #define DSR_SAVED       120
 #define DSR_TRACE_BYTES 116
-#define DSR_WORK_BYTES  200
+#define DSR_LIMIT       200
+#define DSR_WORK_BYTES  208
 
 #ifndef __ASSEMBLER__
 struct accu_result;
