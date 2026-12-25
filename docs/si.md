@@ -1789,6 +1789,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wrb1.z64 559 0x90
 python3 -B tools/check_si_wr64_first_beat.py mailbox.bin --check --rows
 ```
 
+### First SI upload beat after a modified RDRAM row
+
+NTSC #559 selectors `0x9c` and `0xa0` run WRM1 in opposite visit
+orders and BANK polarities. Selector `0xa4` runs the clean and
+modified conflicts in one BANK direction. All three selectors sample
+cursor, status, and no-store shams at every opening from +29 to +42
+CPU clocks at PIF-to-offer ages +16800, +16801 and +16802.
+
+The warmed prelude reads the source row, then opens the conflicting
+row through its uncached alias. The modified visit writes an adjacent
+word in that conflicting row. The negative control writes scratch
+in a different bank. The clean visit reads the same local word after
+a NOP in the write slot. The dependent readback and a Count gate
+complete the preparation before the common primer opens. The
+second gate keeps the offer PC and PIF-to-offer age fixed. Between
+the primer and the WR64B offer the worker executes register-only
+scheduling. The CPU source witness replaces the WR64B store in its
+own visit at the same PC. The fixture checks the source, scratch
+restore, dependent register durations, BANK brackets, and SI
+completion and ACK.
+[VR4300 User's Manual §§4.9 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+The original N64 takes 42–43 CPU clocks for the source witness
+after a clean conflict and 45–46 after a modified conflict. The
+cursor and first `0x661` and `0x671` replies move three clocks
+later at every age. PCH 8 stays on the six-clock serial aperture.
+The different-bank control matches the clean conflict.
+
+| PIF age | Clean first `0x681` | Modified first `0x681` |
+| ---: | ---: | ---: |
+| +16800 | +34 | +40 |
+| +16801 | +33 | +39 |
+| +16802 | +38 | +38 |
+
+The targeted compact sweep retains all three ages and both local
+row treatments. Default continues to exercise the shared SI
+ownership, refresh, and register-return checks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrm1.z64 559 0x9c
+python3 -B tools/check_si_wr64_modified_row.py mailbox.bin --check --rows
+```
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
