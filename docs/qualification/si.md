@@ -3231,3 +3231,32 @@ qualification record and blocks submission pending disposition.
 The scoped archive is
 `Accu64Validation/runs/si-pif-parser-nibble-carry-b08340cc0344-scoped/`.
 [Fixture and decoder](../si.md#pif-parser-padding-carries)
+
+#### PPC1 guard-relative early edge
+
+Two direct NTSC boots exercised 2,048 immediate visits. The WR
+opening stepped one CPU clock at a time from 144 clocks earlier
+to 111 clocks later than the normal opening, in both orders. The
+four profiles were transport only and parser pads 0, 7 and 8.
+The scout preserved the WR and LW PCs and used the same guard
+and completion observer. Every close was on the predicted
+guard-relative slot or one or two words later.
+
+A separate sweep delayed WR in whole-word steps. At +672 CPU
+clocks all eight closes were still on the guard-relative slot.
+At +864 every close moved one or two words later, and at +1,152
+all eight moved four words later. This separates the early
+plateau from the write-limited part of the aperture. The
+production opening checks the first pre-WR Count tap at +192
+clocks after the guard tap, placing the store at +199. The
+score allows three clocks of dependent-observer skew at the
+first slot and admits later slots.
+
+The tightened scorer passes cold `0xd4` and warm `0xd0` and
+`0xd4` on original hardware. Both warm #559 Default holdouts
+pass. Replaying the pinned timing packets through the guest
+score rejects all 32 immediate visits from ares `944773e7`
+at one word early and accepts the corrected ares `c58d0b77`
+and trial Mupen `2c26abdf` packets. All settled visits still pass.
+The scoped archive is
+`Accu64Validation/runs/si-pif-parser-early-edge-ecc6061cbf20-scoped/`.
