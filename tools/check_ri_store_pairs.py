@@ -31,8 +31,10 @@ def compare(packet):
         phases = [cut_phase(row, packet["origin"]) for row in rows]
         prefixes = [row["metrics"]["prefix"] for row in rows]
         tails = [row["metrics"]["tail"] for row in rows]
-        ages, release = [], []
+        ages, release, from_poll = [], [], []
         for row, phase, prefix, tail in zip(rows, phases, prefixes, tails):
+            from_poll.append(2 * relative(row["opening"][2], row["pre"][1]) +
+                             half(row["opening"]) + prefix + 18)
             crossed = bool((row["post"][2] ^ row["pre"][2]) & BANK)
             edge = projected_edge(row) if row["metrics"]["next_index"] == 1 + crossed else None
             age = [prefix + 18 - endpoint for endpoint in reversed(edge)] if edge else None
@@ -53,7 +55,8 @@ def compare(packet):
         yield dict(visit=visit, plan=plan, geometry=geometry, lead=rows[0]["lead"],
                    launch_phase=rows[0]["phase"], cut_phases=phases, prefixes=prefixes,
                    tails=tails, tail_delta=tails[1] - tails[0], age=ages, age_overlap=overlap,
-                   age_skew=skew, interior=interior, release=release, release_delta=delta)
+                   age_skew=skew, from_bank_poll=from_poll, bank_poll_skew=from_poll[1] - from_poll[0],
+                   interior=interior, release=release, release_delta=delta)
 
 
 def main():
@@ -81,7 +84,8 @@ def main():
             print("visit", pair["visit"], "phase", pair["launch_phase"], "lead", pair["lead"],
                   GEOMETRIES[pair["geometry"]], "cut phases", pair["cut_phases"], "prefix", pair["prefixes"],
                   "tail", pair["tails"], "dirty-clean", pair["tail_delta"], "ages", pair["age"],
-                  "age skew", pair["age_skew"], "interior", pair["interior"],
+                  "age skew", pair["age_skew"], "BANK poll skew", pair["bank_poll_skew"],
+                  "interior", pair["interior"],
                   "release", pair["release"], "release delta", pair["release_delta"])
         if args.json:
             args.json.write_text(json.dumps(dict(packet=packet, pairs=pairs), indent=2) + "\n")
