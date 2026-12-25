@@ -1973,7 +1973,7 @@ static const struct accu_parameter_range ranges_559[] = {
     /* Includes the WR64B return, history and phase controls. */
     {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing and status"},
     {SIR_TRAIN_PAUSED, SIR_MIXED_ENABLED, 4, "PIF train"},
-    {PUR_SCOPE, PRF_FULL, 4, "PIF upload and parser"},
+    {PUR_SCOPE, PRB_SCOPE, 4, "PIF upload and parser"},
     {PXS_SCOPE, PXS_SCOPE, 1, "PIF IRQ phase"},
 };
 

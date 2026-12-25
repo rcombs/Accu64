@@ -118,7 +118,7 @@ static void si_posted_scope_profiles(struct accu_result *result)
         si_upload_store_scope(result, scope);
     else if (scope == PUR_SCOPE)
         si_upload_read_scope(result);
-    else if (scope >= PRD_COMPACT && scope <= PRF_FULL && (scope - PRD_COMPACT) % 4 == 0)
+    else if (scope >= PRD_COMPACT && scope <= PRB_SCOPE && (scope - PRD_COMPACT) % 4 == 0)
         si_parser_rd64_scope(result, scope);
     else
         si_posted_phase_profiles(result);

@@ -41,12 +41,16 @@ static const uint8_t prf_compact_phases[] PRD_DATA = {
 };
 static const uint8_t prf_extra_phases[] PRD_DATA = {0, 1, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 94, 95};
 static const uint8_t prf_starts[] PRD_DATA = {160, 198};
-enum { PRF_EXTRA_START = 179 };
+static const uint8_t prb_starts[] PRD_DATA = {160, 179, 198};
+enum { PRF_EXTRA_START = 179, PRB_FIRST = 49, PRB_LAST = 56, PRB_PHASES = 3 };
 enum {
     PRD_CORE = sizeof prd_core / sizeof *prd_core,
     PRD_ARMS = PRD_CORE + sizeof prd_holdout / sizeof *prd_holdout,
     PRF_COMPACT_ARMS = 4 * sizeof prf_compact_phases + 2 * sizeof prf_extra_phases,
     PRF_FULL_ARMS = 4 * PRF_PERIOD + 2 * sizeof prf_extra_phases,
+    PRB_GROUP_ROWS = 2 * (PRB_LAST - PRB_FIRST + 1),
+    PRB_GROUPS = 2 * sizeof prb_starts,
+    PRB_ARMS = PRB_GROUP_ROWS * sizeof prb_starts,
 };
 
 struct prd_trace {
@@ -72,6 +76,11 @@ struct prd_report {
     uint32_t source, destination, code, wr_pc, rd_pc, control_pc, video;
     struct prd_row rows[];
 };
+struct prb_sample { uint32_t open[3], close[3], status; };
+struct prb_group {
+    uint32_t origin, flags, status, mi, slow;
+    struct prb_sample sample[PRB_PHASES];
+};
 
 _Static_assert(sizeof(struct prd_trace) == PRD_TRACE_SIZE &&
                sizeof(struct prd_trace) <= ACCU_si_upload_trace_BYTES &&
@@ -89,11 +98,20 @@ _Static_assert(sizeof(struct prd_trace) == PRD_TRACE_SIZE &&
                sizeof(struct prd_row) == 280 && offsetof(struct prd_report, rows) == 56 &&
                sizeof(struct prd_report) + 2 * PRF_FULL_ARMS * sizeof(struct prd_row) <= ACCU_probe_packet_BYTES,
                "PRD1 sampler and capture layout");
+_Static_assert(offsetof(struct prb_sample, open) == PRB_OPEN &&
+               offsetof(struct prb_sample, close) == PRB_CLOSE &&
+               offsetof(struct prb_sample, status) == PRB_STATUS &&
+               sizeof(struct prb_group) == 104 &&
+               sizeof(struct prd_report) + 2 * PRB_ARMS * sizeof(struct prd_row) +
+               PRB_GROUPS * sizeof(struct prb_group) <= ACCU_probe_packet_BYTES,
+               "PRF1 bridge witness and capture layout");
 
 extern const uint32_t si_parser_rd64_image[], si_parser_rd64_end[], si_parser_rd64_wr[], si_parser_rd64_rd[], si_parser_rd64_lw[];
 extern const uint32_t si_parser_phase_image[], si_parser_phase_end[], si_parser_phase_wr[],
                       si_parser_phase_rd[], si_parser_phase_poll[];
+extern const uint32_t si_parser_bridge_image[], si_parser_bridge_end[];
 typedef unsigned prd_runner(struct prd_trace *, unsigned, unsigned, unsigned);
+typedef unsigned prb_runner(struct prb_sample *, uint32_t, unsigned);
 
 static PRD_TEXT uint32_t prd_word(unsigned word, unsigned pad, bool command, unsigned skip)
 {
@@ -253,6 +271,46 @@ static PRD_TEXT void prf_score(struct prd_report *p)
     }
 }
 
+static PRD_TEXT void prb_group_witness(struct prb_group *g)
+{
+    const bool aligned = accu_rdp_entry_phase(&g->origin);
+    if (!aligned) {
+        g->flags = PRD_SETUP;
+        g->origin = count_now();
+    }
+    g->status = si[SI_STATUS];
+    g->mi = *mi_irq;
+    const unsigned error = g->status & SI_ERROR;
+    if (!puc_pending(g->status, g->mi, error, false))
+        g->flags |= PRD_STATE;
+
+    /* All three loads use the same PC. The 25-clock reply labels the
+       slow SI residue, independently of the PIF word-14 return. */
+    unsigned slow = 0;
+    for (unsigned phase = 0; phase < PRB_PHASES; ++phase) {
+        struct prb_sample *const s = &g->sample[phase];
+        if (((prb_runner *)PRB_CODE)(s, g->origin, phase)) {
+            g->flags |= PRD_SETUP;
+            continue;
+        }
+        const unsigned opening = 2 * ((s->open[0] - g->origin) % 3) + puc_half(s->open) + PRB_TAP_TO_LW;
+        const int latency = puc_clocks(s->open, s->close) - PRB_TAP_TO_LW;
+        if (!puc_taps(s->open) || !puc_taps(s->close) || opening % 3 != phase ||
+            latency < 24 || latency > 25)
+            g->flags |= PRD_PHASE;
+        if (latency == 25) {
+            g->slow = phase;
+            slow |= 1u << phase;
+        }
+        if (!puc_pending(s->status, g->mi, error, false))
+            g->flags |= PRD_STATE;
+    }
+    if (slow != 1u << g->slow)
+        g->flags |= PRD_PHASE;
+    if (!puc_pending(si[SI_STATUS], *mi_irq, error, false))
+        g->flags |= PRD_STATE;
+}
+
 static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned scope)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -266,10 +324,11 @@ static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned s
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     struct prd_report *const p = (void *)ACCU_SCRATCH(probe_packet);
-    const bool sweep = scope == PRF_COMPACT || scope == PRF_FULL;
+    const bool bridge = scope == PRB_SCOPE;
+    const bool sweep = bridge || scope == PRF_COMPACT || scope == PRF_FULL;
     const bool full = scope == PRF_FULL || scope == PRD_FULL;
-    const unsigned arms = sweep ? (full ? PRF_FULL_ARMS : PRF_COMPACT_ARMS)
-                                : (full ? PRD_ARMS : PRD_CORE);
+    const unsigned arms = bridge ? PRB_ARMS : sweep ? (full ? PRF_FULL_ARMS : PRF_COMPACT_ARMS)
+                                                   : (full ? PRD_ARMS : PRD_CORE);
     const uint32_t *const image = sweep ? si_parser_phase_image : si_parser_rd64_image;
     const uint32_t *const end = sweep ? si_parser_phase_end : si_parser_rd64_end;
     const uint32_t *const write = sweep ? si_parser_phase_wr : si_parser_rd64_wr;
@@ -279,7 +338,7 @@ static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned s
     const uint32_t start = count_now();
     memset(p, 0, sizeof *p);
     p->magic = sweep ? PRF_MAGIC : PRD_MAGIC;
-    p->version = sweep ? 2 : 1;
+    p->version = bridge ? 3 : sweep ? 2 : 1;
     p->stride = sizeof p->rows[0];
     p->expected = 2 * arms;
     p->source = physical(work->left);
@@ -288,6 +347,17 @@ static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned s
     p->wr_pc = p->code + 4 * (write - image);
     p->rd_pc = p->code + 4 * (read - image);
     p->control_pc = p->code + 4 * (control - image);
+    struct prb_group *const groups = (void *)&p->rows[p->expected];
+    const size_t group_bytes = bridge ? PRB_GROUPS * sizeof *groups : 0;
+    if (bridge) {
+        memset(groups, 0, group_bytes);
+        const size_t witness_bytes = 4 * (si_parser_bridge_end - si_parser_bridge_image);
+        if (bytes > PRB_CODE - PUC_CODE || witness_bytes > PRB_CODE_BYTES) {
+            p->flags = PRD_SETUP;
+            goto finish;
+        }
+        accu_install_code((void *)PRB_CODE, si_parser_bridge_image, witness_bytes);
+    }
     if (bytes > PUC_CODE_BYTES || !accu_probe_quiet_ntsc_video() || !accu_refresh_begin(result)) {
         p->flags = PRD_SETUP;
         goto finish;
@@ -311,7 +381,15 @@ static PRD_TEXT void si_parser_rd64_scope(struct accu_result *result, unsigned s
             const unsigned paired = 4 * (full ? PRF_PERIOD : sizeof prf_compact_phases);
             c = (struct prd_case){.age = PRD_SETTLED, .mode = (slot & 1) ? PRD_PARSE : PRD_TRANSPORT,
                                   .skip = PRD_UNSKIPPED};
-            if (slot < paired) {
+            if (bridge) {
+                phase = PRB_FIRST + slot / 2 % (PRB_LAST - PRB_FIRST + 1);
+                poll = prb_starts[slot / PRB_GROUP_ROWS];
+                if (i % PRB_GROUP_ROWS == 0) {
+                    struct prb_group *const g = &groups[i / PRB_GROUP_ROWS];
+                    prb_group_witness(g);
+                    p->flags |= g->flags;
+                }
+            } else if (slot < paired) {
                 phase = full ? slot / 4 : prf_compact_phases[slot / 4];
                 poll = prf_starts[slot / 2 % 2];
             } else {
@@ -369,7 +447,10 @@ finish:
             prd_score(p);
     }
     p->elapsed = count_now() - start;
-    accu_probe_capture(SI_COMPLETION_OWNER, p, offsetof(struct prd_report, rows) + p->complete * p->stride);
+    if (bridge && p->complete != p->expected)
+        memmove(&p->rows[p->complete], groups, group_bytes);
+    accu_probe_capture(SI_COMPLETION_OWNER, p,
+                       offsetof(struct prd_report, rows) + p->complete * p->stride + group_bytes);
     accu_exact_scored(result, p->flags, PRD_TIMING);
 }
 
