@@ -1032,6 +1032,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rbh1.z64 2497 8
 python3 -B tools/check_ri_bank_hold.py mailbox.bin --check
 ```
 
+### BANK visibility and single-load RAM admission
+
+Parameters `0x0a` and `0x0b` of #2497 run the RSA1 sweep in opposite
+orders. Parameter `0x0c` exports its compact schedule. On NTSC with an
+Expansion Pak, the Default row runs the compact checks before its RCS1
+measurement. The VI runs freely with H_SYNC and both LEAP halves at 2047,
+H_START closed, and V_START empty. Refresh stays enabled and the fixture
+checks that DMA engines are idle.
+
+Each visit uses the same warmed instruction slot. The observer first loads
+a word in a common displaced page, then primes the target page, the displaced
+page, or an address on the expansion device. Both reads occur well before
+the timed observation, with register-only timing gates between them. The
+single timed instruction is an RI_REFRESH read, an uncached RAM load with
+immediate dependent use, or a register operation that preserves the same
+instruction schedule. The Count triplets identify the realized opening and
+the dependent completion to one CPU clock. The packet retains the DPC
+origin, each scheduled and realized opening, the prime and return values,
+both BANK directions, and the untouched post-sweep anchor samples.
+
+Pre- and post-sweep BANK brackets constrain the line period. The fit uses
+only designated training reads and retains the full range of compatible
+cutoffs for each direction and CPU/RCP residue. The training and withheld
+probes are interleaved with the RAM visits. Withheld probes are checked
+where every compatible fit predicts the same result. The decoder labels
+cutoff straddlers explicitly. It reports observed RAM onset and release
+intervals independently of the BANK read cutoff. The masked VI Cause
+comparison in BSC1 (#2855) uses its own VI geometry and reference.
+
+The ROM checks every resident sham at three CPU clocks. For RAM offers
+entirely in a quiet flank it checks the dependent return by residue. The
+same-page prime gives 35 or 36 CPU clocks. The displaced-page and
+expansion-device primes give 43 or 44 clocks. In the interior, the ROM
+requires extra wait and checks its projected end against the fitted BANK
+cutoff. Both directions and every arm must witness the early flank,
+interior, and late flank. Visits whose uncertainty reaches a knee
+remain in the capture. The fixture restores the VI registers and the
+four RAM words before returning.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rsa1.z64 2497 0x0a
+python3 -B tools/check_ri_strobe_admission.py mailbox.bin --check --rows
+```
+
 ## BANK phase across the automatic refresh gate
 
 ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
