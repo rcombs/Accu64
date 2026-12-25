@@ -482,6 +482,44 @@ The unselected ROM SHA-256 is
 The `SOW1` packets, original control, and guest receipts are
 archived in `Accu64Validation/runs/si-wr64-restore-timing-6214c3a300cc`.
 
+### SWS1 raw write status and sticky error
+
+Direct NTSC SummerCart64 scopes #559/`0x3c` and /`0x40`
+each passed all 42 visits. Both boots started with SI error
+clear. The first short pair left the second guard unchanged
+and showed the first set error in the status bracket at
++18–32 Count and +21–35 Count from the first store bracket
+opening. The preceding status sample had bit 3 clear.
+An ACK, a STATUS write of `8`, quiet dwell, later accepted
+direct writes and WR64B, and RD64B followed by ACK all
+preserved bit 3.
+
+The second direct store was rejected at +836–837 Count on
+both boots and accepted at +908–909 on both. The +884–885
+offer was rejected on one boot and accepted on the other,
+with matching old/new guard witnesses. The ROM scores
+short-gap rejection and the explicitly separated control.
+The intermediate crossover remains a measured aperture.
+
+In all 60 active WR64B trains, the seven reads returned
+`561 → 671 → 681 → 681 → 691 → 691 → 691` after removing
+the sticky error bit. The first read occupied +0–18 Count
+relative to the offer bracket. The late state appeared at
+the fifth read, bracketed at +54–69 Count. The
+ROM scores the ordered progression and stable busy bits.
+The no-DMA visits stayed at `0x000` or `0x008`.
+
+Same-ROM ares `edbd1966` held `0x411` and Mupen
+`6a0f569e` held `0x001` across their entire early trains.
+Both completed the functional tests. Both failed the scoped
+error and progression checks and the new #559 Default raw
+mask in all three direct-store arms.
+
+The addressed request SHA-256 is
+`0ae7e308e0de58cca9fb2fdde8ad9c6c2bf9766f1d783b5f6abff8c73e553c05`.
+Exact ROMs, scoped and compact captures, and pinned native
+receipts are under `Accu64Validation/runs/si-wr64-status-and-error-0ae7e308e0de/`.
+
 ### Direct PIF reads during a posted write
 
 The scored ROM
