@@ -2212,6 +2212,8 @@ static bool owner_settled_anchor(struct owner_bank *bank)
     const uintptr_t ri = 0xa4700010u;
     const uint32_t start = count_now();
     const uint32_t before = refresh_read(ri);
+    bank->before = before;
+    bank->edge.lower = start;
     if (!(before & OWNER_RI_ENABLE))
         return false;
     uint32_t lower = start;
@@ -2225,9 +2227,16 @@ static bool owner_settled_anchor(struct owner_bank *bank)
             while (count_now() - upper < OWNER_SETTLED_GATE) {}
             return upper - lower <= 96;
         }
-        if (upper - start > 2 * OWNER_REFRESH_PERIOD)
+        if (upper - start >= 16384) {
+            bank->edge.upper = upper;
+            bank->after = current;
+            bank->after_count = upper;
             return false;
+        }
         lower = stamp;
+        /* As in the refresh fixture's BANK observer, leave a gap between
+           RI reads for the controller to service a pending refresh. */
+        __asm__ volatile(".rept 32\n\tnop\n\t.endr" ::: "memory");
     }
 }
 
