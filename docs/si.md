@@ -1108,6 +1108,8 @@ including the polling line on the first restore. It keeps state
 in registers through ACK. Separate SI_STATUS and raw MI.SI
 reads supply the last-negative and first-positive timestamps,
 and the first poll must see DMA busy with raw MI.SI clear.
+The worker adds an MI.SI observation between SI_STATUS reads
+while both completion signals are pending.
 Each terminal bracket must be at most 64 Count wide and
 intersect the corresponding NTSC service window. Both recent
 edges use 2,592–2,688 Count and both settled edges use
@@ -1331,6 +1333,12 @@ in 96-Count steps or 4,128 Count for the settled control. The report
 retains the realized age bracket from both upload witnesses to the
 direct SW.
 
+The settled arm takes a BANK bracket before the guard read. Its
+parked NTSC line cadence places the direct SW after the fourth
+projected refresh opportunity, with time for retirement before the
+next one. The fixture checks the realized opening against that
+bracket. PUC1 version 2 retains the BANK timestamps and raw RI word.
+
 Five independent visits at each setting cover a write-only poll,
 a dependent LW at +1536 or +1792 Count after the opening stamp, and
 a no-store control for each LW. The annulled SW control retains the
@@ -1442,6 +1450,57 @@ python3 -B tools/check_si_read_recovery.py --check mailbox.bin
 ```
 
 [Console qualification](qualification/si.md#sir1-direct-pif-read-recovery-edges)
+
+### WR64B status and source ownership at a refresh edge
+
+On NTSC, #559 selectors `0x4c` and `0x50` take the WRF1 sweep
+in opposite orders. Selector `0x54` takes the compact schedule.
+Default runs the same compact checks after the existing ownership,
+crossover, and upload-to-store checks.
+The fixture stages a terminator-only PIF packet and prepares a
+guarded 64-byte WR64B source. It crosses an empty vertical window
+before stopping VI output. The RI refresh configuration stays
+enabled and unchanged throughout the sweep.
+
+Each visit brackets an earlier RI BANK transition and projects
+four refresh opportunities ahead to position the dependent PIF
+guard read. The returned guard word anchors the exact WR64B offer
+at one of two serial phases. The guarded DPC origin and Count
+triplets identify the realized CPU/RCP opening. A later BANK
+bracket supports a separate line-period fit. The interval from
+the guard through the early observation contains register-only
+scheduling and the single selected observation.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RCP SI and RI registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+For each tap, the warmed code uses the same launch and probe
+locations across refresh treatments. Independent visits take
+one SI_STATUS read, read the SI_DRAM source cursor, race a store
+to the ignored source tag, or substitute a NOP for the WR64B
+offer. The tag result witnesses which value the DMA obtained.
+The CPU's posted store leaves its exact RDRAM acceptance time
+unresolved. MI.SI polling starts after the early observation.
+The fixture verifies retirement on the serial grid, the final
+cursor, sticky error, ACK, the complete PIF packet and both
+sets of RAM guards. A separate completed RD64B supplies readback.
+[VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+Quiet visits at +48 CPU clocks and later read a source cursor eight
+bytes beyond the start. Both sweep orders found refresh-adjacent
+visits that still read the starting address at +66 clocks. Their
+quiet controls had the same serial and CPU/RCP phase and the same
+MI.SI retirement bracket. Some near-edge visits retained the starting
+address at +102 clocks. Early status can read
+`0x461` at refresh and `0x561` on the quiet flank, masking the
+sticky error. The dense store probes bracket tag ownership between
+−2 and +1 CPU clocks in both treatments. The near-edge status and
+cursor apertures remain observations. The ROM checks the quiet
+status and cursor witnesses and the two stable tag outcomes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrf1.z64 559 0x4c
+python3 -B tools/check_si_wr64_refresh.py mailbox.bin --check --rows
+```
 
 ### Direct PIF reply across a Count write
 
