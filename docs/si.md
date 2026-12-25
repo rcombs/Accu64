@@ -1691,6 +1691,58 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wrc1.z64 559 0x78
 python3 -B tools/check_si_wr64_contention.py mailbox.bin --check
 ```
 
+### SI status at the serial latch edge
+
+On NTSC, #559 selectors `0x84` and `0x88` run the WRL1 sweep
+in reciprocal orders. Selector `0x8c` uses one BANK direction
+and one PIF guard opening for each offer age. The full scopes
+also gate the recent offers at all six guard openings, with
+opposite BANK directions for the added openings.
+
+Each visit warms the copied worker before taking the dependent
+PIF guard return. The WR64B offer is clocked at +393 or +394 CPU
+clocks for the recent SWS1 window and at +16800 through +16805
+or +16896 for the settled window. Adjacent ages span the CPU/RCP
+residues. The two settled triplets offer matched residues three
+clocks apart, and +16896 repeats +16800 after one full PIF serial
+period. Pre- and post-visit RI reads bracket the quiet transfer.
+Changing the guard opening within the six choices retained the
+same realized PIF return phase in the recent sweep.
+
+The SWS1 prefix after the posted write is `SYNC; MFC0; MFC0;
+LW; OR; MFC0`. One visit places a Count triplet at the second
+load slot. The other puts the dependent load there and stamps
+its close. The first read, original Count stamps and second word
+stay in registers until after the IRQ poll. Isolated load and
+clock pairs sweep +29 through +40 CPU clocks and +148. Three
+no-store controls identify the quiet residue by their 24, 24 and
+25-clock load durations. The guest checks the independently
+clocked second opening, both Count brackets and the matched
+isolated word and close. It also checks the payload, guards, IRQ
+and acknowledgement. [VR4300 User's Manual §§4.6.5 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+The first isolated opening that returns `0x681` is the first
+slot at or after +33 for which the offer age plus the opening is
+4 modulo 6 CPU clocks in this fixture. The guest grades the
+whole sweep across that edge. In particular, +16800 and +16803
+have the same quiet phase and first return `0x681` at +34 and
++37, respectively. The +16896 control returns to the +34 edge.
+The recent +393 and +394 ages first report `0x681` at +37 and
++36. At the exact second opening in the SWS1 prefix, their
+matched isolated reads still return `0x671`.
+
+The archived hardware second read at Count `(16,31)` constrains
+the opening to +35 or +36 CPU clocks and the close to +60 or
++61. WRL1 observed +35/+60 with the +393 offer in the slow-at-two
+quiet phase. The Count bracket can differ with the Count half
+even for the same CPU-clock interval, so the precise timing
+grade uses the independent clock visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrl1.z64 559 0x84
+python3 -B tools/check_si_wr64_latch.py mailbox.bin --check --rows
+```
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
