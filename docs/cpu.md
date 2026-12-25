@@ -6098,6 +6098,43 @@ python3 -B tools/check_icache_vi_enable.py --check mailbox.bin
 
 [Console qualification](qualification/cpu.md#vfe1-first-vi-enable-and-sequential-i-cache-service)
 
+### Far B return across the VI edge
+
+Arguments 21 and 22 (hexadecimal `15` and `16`) sweep the ICL1
+far B call across line 124 with refresh paused and enabled,
+respectively. Each configuration sweeps 26 Count gates and six
+one-clock launch delays in reciprocal order. A is resident and the
+relocated B helper starts cold. Both helpers' DRAM pages are primed
+after the pause or sham setup. The pause has a bounded duration
+and is restored before the field-length polls.
+
+Two adjacent Count reads at B's return recover its Count half
+independently of CLOSE. The ROM scores exactly three CPU clocks
+from return to close. It also checks the same-page refill cost
+exactly on quiet flanks selected from the following IRQ bracket,
+with margin for line-rate error and the observed edge stalls.
+Visits near the edge always check the same-page cost as a minimum.
+
+Seven consecutive pre-OPEN Cause reads can directly capture the
+target VI interrupt transition. With refresh paused and V empty,
+the qualified B call follows the short HSYNC interlock and the
+quiet prediction applies exactly. For the other configurations,
+this aperture lies inside the sustained hold. The ROM scores
+a two-value set for IRQ-to-return in CPU clocks.
+
+| Vertical window | Automatic refresh | IRQ at CPU/RCP residue 0 | IRQ at CPU/RCP residue 1 |
+| --- | --- | --- | --- |
+| Empty | Enabled | 123 or 124 | 123 or 125 |
+| Passing | Paused | 91 or 93 | 92 or 93 |
+| Passing | Enabled | 166 or 168 | 167 or 168 |
+
+The IRQ residue is the guarded opening phase plus the first
+high Cause slot relative to OPEN, modulo three. The grade uses
+the actual transition on each visit. If the Cause reads miss the
+transition or the measured IRQ falls on an unqualified residue,
+the tail and applicable quiet checks still run. The packet also
+retains two later IRQ brackets for analysis of those visits.
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
