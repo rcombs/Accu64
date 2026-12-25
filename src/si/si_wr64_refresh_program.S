@@ -9,6 +9,8 @@
     .globl wrf_status,wrf_mark,wrf_probe_end,wrf_cursor,wrf_dense_template
     .globl wrf_return_status,wrf_return_cursor,wrf_return_clock,wrf_return_end
     .globl wrf_return_sync,wrf_return_sync_end
+    .globl wrh_status_prefix,wrh_cursor_prefix,wrh_sham_prefix,wrh_prefix_end
+    .globl wrh_delay_end,wrh_record_slot,wrh_record_prefix
 #include "si_serial_phase.inc"
 
 /* a0 addresses an uncached trace. Gating inputs and the tag value
@@ -110,6 +112,8 @@ wrf_offer:
     sw      $v0,WRF_IRQ_LO($a0)
     sw      $v1,WRF_IRQ_HI($a0)
     sw      $t3,WRF_MI($a0)
+wrh_record_slot:
+    nop
     b       .Lreturn
      move   $v0,$zero
 
@@ -130,6 +134,15 @@ wrf_offer:
     ld      $s8,72($sp)
     jr      $ra
      addiu  $sp,$sp,80
+
+    /* The register-only arm branches here and back to the same
+       second-read PC. The caller selects the entry NOP and return. */
+    .rept 40
+    nop
+    .endr
+wrh_delay_end:
+    nop
+    nop
     .balign 32
 wrf_end:
 
@@ -176,4 +189,19 @@ wrf_return_sync:
     mfc0    $s1,$9
     mfc0    $s2,$9
 wrf_return_sync_end:
+
+    /* The first value stays live in s1 through the common IRQ poll.
+       Record it only after all early observations have completed. */
+wrh_status_prefix:
+    lw      $s1,24($s0)
+    or      $s1,$s1,$zero
+wrh_cursor_prefix:
+    lw      $s1,0($s0)
+    or      $s1,$s1,$zero
+wrh_sham_prefix:
+    nop
+    move    $s1,$zero
+wrh_prefix_end:
+wrh_record_prefix:
+    sw      $s1,WRF_MARK_VALUE($a0)
     .set pop

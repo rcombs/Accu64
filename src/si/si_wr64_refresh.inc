@@ -11,6 +11,7 @@ enum {
     WRF_GUARD_ALLOW = 1016, WRF_SERIAL_AGE = 8400,
     WRF_STATUS = 0, WRF_SHAM, WRF_TAG, WRF_SEEDED, WRF_CURSOR, WRF_DENSE_TAG,
     WRF_RETURN_STATUS, WRF_RETURN_SHAM, WRF_RETURN_CLOCK, WRF_RETURN_CURSOR, WRF_RETURN_SHAM_CLOCK,
+    WRF_HISTORY_KIND,
     WRF_TAG_WORD = 1, WRF_GUARDS = 4,
     WRF_SETUP_BAD = 1, WRF_OPEN_BAD = 2, WRF_STATE_BAD = 4, WRF_WORD_BAD = 8,
     WRF_RESTORE_BAD = 16, WRF_TIMING_BAD = 32,
@@ -222,7 +223,8 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
 
     /* Patch the observation and the launch only outside the warmed path.
        Sweep taps in the padding, with the same PC in each matched pair. */
-    wrf_patch(r, previous);
+    if (r->kind < WRF_HISTORY_KIND)
+        wrf_patch(r, previous);
 
     for (unsigned i = 0; i < WORDS + 2 * WRF_GUARDS; ++i)
         work->left[i] = burst_sentinel(i);
@@ -499,9 +501,12 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
     return 0;
 }
 
+#include "si_wr64_history.inc"
+
 static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
 {
-    const bool single = profile >= WRF_RETURN_FORWARD;
+    const bool history = profile >= WRF_HISTORY_FORWARD;
+    const bool single = !history && profile >= WRF_RETURN_FORWARD;
     const bool compact = !profile || profile == WRF_COMPACT || profile == WRF_RETURN_COMPACT;
     const unsigned offsets = single ? 1 : compact ? sizeof wrf_compact_offsets / sizeof *wrf_compact_offsets :
                                       sizeof wrf_offsets / sizeof *wrf_offsets;
@@ -517,7 +522,8 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
         probes = compact ? sizeof wrf_compact_probes / sizeof *wrf_compact_probes :
                            sizeof wrf_probes / sizeof *wrf_probes;
     }
-    const unsigned count = offsets * probes * (compact ? (single ? 1 : 2) : single ? 12 : 4);
+    const unsigned count = history ? WRH_MAX_ROWS :
+                           offsets * probes * (compact ? (single ? 1 : 2) : single ? 12 : 4);
     const uint32_t start = count_now();
     const size_t bytes = 4 * (wrf_end - wrf_image);
     volatile struct wrf_report *const p = UncachedAddr(&WRF_REPORT);
@@ -525,7 +531,7 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
     accu_probe_clear_buffers(&WRF_REPORT, offsetof(struct wrf_report, row) + count * sizeof p->row[0]);
     volatile const uint32_t *const vi = (void *)WRF_VI;
     volatile const uint32_t *const ri = (void *)WRF_RI;
-    p->magic = single ? WRF_RETURN_MAGIC : WRF_MAGIC;
+    p->magic = history ? WRH_MAGIC : single ? WRF_RETURN_MAGIC : WRF_MAGIC;
     p->version = 2;
     p->profile = profile;
     p->expected = count;
@@ -549,6 +555,10 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
     }
     p->origin = origin;
     accu_install_code(WRF_CODE, wrf_image, bytes);
+    if (history) {
+        wrh_collect(p, work);
+        goto restore;
+    }
     struct wrf_patch previous = {0};
     for (unsigned i = 0; i < count; ++i) {
         const bool reverse = profile == WRF_REVERSE || profile == WRF_RETURN_REVERSE;
@@ -566,6 +576,7 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
         if (r->flags & (WRF_SETUP_BAD | WRF_OPEN_BAD | WRF_STATE_BAD))
             break;
     }
+restore:
     if (!wait_idle() || !accu_si_restore_idle_packet(work->saved)) {
         p->flags |= WRF_RESTORE_BAD;
     } else {
@@ -577,7 +588,7 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
 
 done:
     p->ri_after = *ri;
-    if (p->count != count || ((p->ri ^ p->ri_after) & ~WRF_BANK))
+    if (p->count != p->expected || ((p->ri ^ p->ri_after) & ~WRF_BANK))
         p->flags |= WRF_SETUP_BAD;
     for (unsigned i = 0; i < p->count; ++i) {
         volatile struct wrf_row *const row = &p->row[i];

@@ -1971,6 +1971,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     {PXR_SCOPE, WRF_COMPACT, 4, "PIF write timing and status"},
     {WRF_RETURN_FORWARD, WRF_RETURN_COMPACT, 4, "WR64B first dependent return"},
+    {WRF_HISTORY_FORWARD, WRF_HISTORY_COMPACT, 4, "WR64B preceding read"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2454,7 +2455,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
     if (profile == WRF_FORWARD || profile == WRF_REVERSE || profile == WRF_COMPACT ||
-        profile == WRF_RETURN_FORWARD || profile == WRF_RETURN_REVERSE || profile == WRF_RETURN_COMPACT) {
+        (profile >= WRF_RETURN_FORWARD && profile <= WRF_HISTORY_COMPACT &&
+         (profile - WRF_RETURN_FORWARD) % 4 == 0)) {
         wrf_scope(result, profile);
         return;
     }
