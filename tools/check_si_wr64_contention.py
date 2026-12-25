@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from check_si_wr64_refresh import HEADER, ROWS
-from check_si_wr64_return import quiet_phases, shot, ticks
+from check_si_wr64_return import shot, ticks
 from scope_mailbox import MAILBOX_MAGIC, decode
 
 
@@ -35,6 +35,18 @@ def contrast(group, kind, sham):
     if a is None or b is None or not a[35] or not b[35]:
         return None
     return shot(a) - shot(b)
+
+
+def quiet_phases(groups):
+    phases = {}
+    for key, samples in groups.items():
+        observed = defaultdict(set)
+        for gap, pair in samples.items():
+            if 7 in pair and not pair[7][5]:
+                observed[gap % 3].add(shot(pair[7]) - gap)
+        phases[key] = next((phase for phase in range(3) if
+                            all(observed[i] == {25 if i == phase else 24} for i in range(3))), None)
+    return phases
 
 
 def first_quiet(table):

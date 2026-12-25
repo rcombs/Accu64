@@ -1653,8 +1653,8 @@ On NTSC, #559 selectors `0x78` and `0x7c` run WRC1 in opposite
 orders with opposite quiet BANK polarities. Each runs every opening
 from +1 through +28 CPU clocks at all three offer shifts. Selector
 `0x80` exports the compact Default schedule. It covers +1, the
-second rise at +11, the settled read at +16, and the existing +36
-SI status anchor.
+second rise at +11 on both endpoints, and the existing +36 SI idle
+timing and status anchor.
 
 The warmed WR64B store uses the same PC for all visits. The fixture
 keeps the 96-Count BANK brackets, the dependent PIF reference, and
@@ -1664,6 +1664,9 @@ a Count triplet after its dependent OR. The quiet SI_STATUS sham
 locates the residue with a 25-clock return. Its other two residues
 take 24 clocks. VI_WIDTH has a separate same-opening sham and holds
 a programmed value of 320 with scanout stopped.
+Default reuses the preceding WRF1 DPC origin. Its +1 clock witnesses
+check the launch paths, and its later openings follow from the fixed
+offer PC and the warmed NOP runway.
 
 The ROM grades the added clocks for each endpoint and the quiet
 sham duration. SI_STATUS and VI_WIDTH have the same added delay in

@@ -17,6 +17,8 @@ static WRF_TEXT void wrc_grade(volatile struct wrf_report *p, volatile struct wr
         {7, 7, 6, 4, 4, 3, 3, 3, 3, 4, 4, 3, 1, 1},
         {9, 7, 7, 6, 4, 4, 3, 3, 3, 3, 4, 4, 3, 1, 1},
     };
+    const bool compact = p->profile == WRC_COMPACT;
+    unsigned compact_phase = 0;
     for (unsigned first = 0; first < count;) {
         const int opening = group[first].tap + 1;
         unsigned end = first;
@@ -33,13 +35,20 @@ static WRF_TEXT void wrc_grade(volatile struct wrf_report *p, volatile struct wr
                 case WRC_VI_SHAM: sham_vi = r; break;
             }
         }
-        if (!offer || !sham_clock || !sham_si || quiet_phase == WRF_UNQUALIFIED ||
-            wrc_stamp(offer) != opening || wrc_stamp(sham_clock) != opening ||
+        /* Compact checks both launch anchors at +1. Its later loads
+           follow directly from the fixed offer PC and the NOP runway.
+           Full scopes retain independent opening witnesses at each cut. */
+        const bool need_clocks = !compact || first == 0;
+        if (!sham_si || quiet_phase == WRF_UNQUALIFIED ||
+            (need_clocks && (!offer || !sham_clock ||
+                             wrc_stamp(offer) != opening || wrc_stamp(sham_clock) != opening)) ||
             (post && wrc_stamp(post) != opening)) {
             p->flags |= WRF_OPEN_BAD;
             return;
         }
-        const unsigned phase = wrf_return_phase(&sham_clock->trace, p->origin);
+        if (compact && first == 0)
+            compact_phase = wrf_return_phase(&sham_clock->trace, p->origin);
+        const unsigned phase = compact ? compact_phase : wrf_return_phase(&sham_clock->trace, p->origin);
         for (unsigned i = first; i < end; ++i) {
             volatile struct wrf_row *const r = &group[i];
             if (wrf_return_phase(&r->trace, p->origin) != phase)

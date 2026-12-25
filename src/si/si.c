@@ -2546,14 +2546,15 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         failed |= packet->crossover_flags << 24;
     }
     const unsigned upload_failed = run_si_followups && !packet->crossover_flags ? puc_run_compact() : 0;
+    uint32_t si_origin = 0;
     const unsigned refresh_failed = run_si_followups && !packet->crossover_flags && !upload_failed ?
-                                    wrf_sweep(0, false) : 0;
+                                    wrf_sweep(0, false, &si_origin) : 0;
     if (refresh_failed) {
         accu_exact(result, refresh_failed | UINT32_C(0x40000000), 0);
         return;
     }
     const unsigned return_failed = run_si_followups && !packet->crossover_flags && !upload_failed ?
-                                   wrf_sweep(WRC_COMPACT, false) : 0;
+                                   wrf_sweep(WRC_COMPACT, false, &si_origin) : 0;
     if (return_failed) {
         accu_exact(result, return_failed | UINT32_C(0x40000000), 0);
         return;

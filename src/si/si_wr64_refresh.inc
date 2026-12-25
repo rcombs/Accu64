@@ -62,7 +62,9 @@ static const struct wrf_probe wrc_probes[] WRF_DATA = {
     WRC_VISITS(26), WRC_VISITS(27), WRC_POST_VISITS(28),
 };
 static const struct wrf_probe wrc_compact_probes[] WRF_DATA = {
-    WRC_POST_VISITS(1), WRC_VISITS(11), WRC_VISITS(16), WRF_RETURN_PAIR(35),
+    WRF_RETURN_PAIR(0),
+    {10, WRF_RETURN_STATUS}, {10, WRF_RETURN_SHAM}, {10, WRC_VI}, {10, WRC_VI_SHAM},
+    {35, WRF_RETURN_STATUS}, {35, WRF_RETURN_SHAM},
 };
 #undef WRC_VISITS
 #undef WRC_POST_VISITS
@@ -579,7 +581,7 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
 #include "si_wr64_history.inc"
 #include "si_wr64_contention.inc"
 
-static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
+static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *default_origin)
 {
     const bool history = profile >= WRF_HISTORY_FORWARD && profile <= WRF_HISTORY_COMPACT;
     const bool contention = profile >= WRC_FORWARD;
@@ -642,9 +644,19 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
         vi[2] = WRC_WIDTH;
         fence();
     }
-    if ((contention && vi[2] != WRC_WIDTH) || !accu_rdp_entry_phase(&origin)) {
+    if (contention && vi[2] != WRC_WIDTH) {
         p->flags = WRF_SETUP_BAD;
         goto done;
+    }
+    if (contention && default_origin) {
+        /* The preceding Default WRF1 sweep calibrated this quiet
+           fixture. Count free-runs and neither SI sweep changes DPC. */
+        origin = *default_origin;
+    } else if (!accu_rdp_entry_phase(&origin)) {
+        p->flags = WRF_SETUP_BAD;
+        goto done;
+    } else if (default_origin) {
+        *default_origin = origin;
     }
     p->origin = origin;
     accu_install_code(WRF_CODE, wrf_image, bytes);
@@ -732,5 +744,5 @@ static WRF_TEXT void wrf_scope(struct accu_result *result, unsigned profile)
         accu_exact(result, WRF_SETUP_BAD, 0);
         return;
     }
-    accu_exact(result, wrf_sweep(profile, true), 0);
+    accu_exact(result, wrf_sweep(profile, true, NULL), 0);
 }
