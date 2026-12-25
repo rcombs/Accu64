@@ -838,6 +838,57 @@ The addressed request SHA-256 is
 The archive is `Accu64Validation/runs/si-pif-upload-to-lw-turn-b139f74da99a/`.
 [Fixture and decoder](../si.md#direct-pif-load-after-a-command-free-write)
 
+### PRD1 parser carry into the first RD64B
+
+The #559 `0xe4` and `0xe8` scopes passed 48 and 72 visits on
+independent direct SummerCart64 NTSC cold boots with Expansion Pak.
+The 8,192-Count quiet lead and dependent word-14 reply anchored the
+WR64B and read offers. In the cold full sweep, WR busy cleared
+2,687–2,779 Count from its offer and raw MI.SI rose in the
+2,698–2,785 bracket. The early read offers followed both edges
+by 144–182 Count. The 0x20eba0 source and 0x20ec20 receive buffer
+were held fixed. Both reciprocal orders transferred the exact
+inactive packet and restored the original PIF state.
+
+At zero padding, the early RD64B IRQ was bracketed at
+13,953–14,043 Count from WR issue, against 10,147–10,231
+for the command-0 control. At eight bytes, the parser's IRQ
+bracket moved to 18,499–18,555. Separate direct LW visits
+returned at 8,304 and 12,864 Count. An additional 4,560 Count
+at eight bytes is consistent with the same parser cost in both
+paths. The RD64B completion follows the LW by about 5,664 Count
+at both lengths. The FF model adds 528 Count per byte and
+336 at each eighth byte. The same slope and carry account for
+the 23/24/25-byte holdouts within the resolution of the edge
+brackets and the observed whole-period slips.
+
+Late RD64B offers reached MI.SI in 6,643–6,729 Count in the
+cold full sweep. At both zero and eight bytes, the earlier near
+offer still incurred about two additional serial periods, and
+the later near offer reached the settled timing range. With a
+00 skip before the eighth byte, the early IRQ moved by about 528
+Count. Putting the skip on the eighth byte moved it by about
+384 Count. The skips used no controller command and their
+individual delays are observational.
+
+Both sealed emulator releases completed all 72 visits with
+correct packet, state, ACK and phase checks. Each fell short of
+the early timing floor on 28 visits. Their early direct loads
+returned at 3,888 Count for both padding lengths. The early
+RD64B traces show the padding slope with no additional
+eighth-byte step. The archived PPC1 ROM and reference inputs
+retain the earlier direct-load result separately.
+
+Both PRD1 scopes passed warm in both menu orders. The warm
+SIR1 scopes at `0x20` and `0x24`, the command-free PUR1 scope
+at `0xe0`, and #559 Default before and after the scopes passed.
+A separate cold #559 Default boot returned a passing SOW1 row.
+
+The addressed request SHA-256 is
+`a449f19f30f1361210ef3cf62b1924af8e1b0d5c19deeee3de510f118d0f5292`.
+The scoped archive is `Accu64Validation/runs/si-pif-parser-rd64-carry-a449f19f30f1/`.
+[Fixture and decoder](../si.md#empty-list-parser-delay-on-the-first-rd64b)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
