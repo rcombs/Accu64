@@ -1104,8 +1104,10 @@ reference, both whole multiples of the 48-Count serial period.
 The opening must fall within eight Count of the programmed delay.
 
 For the settled restore, a BANK bracket precedes the guard read.
-The 8,400-Count gate places WR64B after the fourth projected refresh
-opportunity and keeps retirement before the next one. The ROM checks
+The copied worker waits for the BANK-relative opening of the final
+PIF read after warming the sampler and reading the first word. The
+8,400-Count guard-relative gate places WR64B after the fourth projected
+refresh opportunity and keeps retirement before the next one. The ROM checks
 the realized phase and the post-ACK BANK state. SOW1 version 2 appends
 the BANK brackets after the trial array. The recent restore uses the
 short guard-relative gate alone.
@@ -1557,15 +1559,11 @@ use. The status word reports SI progress at the response. MI.SI
 polling begins after the observation.
 [VR4300 User's Manual §§4.6.5, 6.3.3 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
 
-At the qualified PIF-return residues 2 and 3, the adjacent active
-read takes nine and seven CPU clocks more than the matched sham.
-The SWS1 prefix still adds six and four clocks. The +28-clock
-active read matches its sham and still returns `0x561`. At those
-residues, the active latch then returns `0x661` at +31 and +30,
-respectively, then `0x671` through +33 and `0x681` from +34 through
-+37. The +148 control reads `0x691`. The ROM grades the narrower
-transition and turnaround windows at those measured residues and
-checks the stable outcomes across guard phases. Sticky error is
+The adjacent active read takes seven CPU clocks more than the sham
+in the slow-at-one quiet phase and nine more in the other two. The
+SWS1 prefix adds four or six clocks. All three phases have added
+latency at +10 and +13. The +28-clock active read matches its sham
+and returns `0x561`. The +148 control reads `0x691`. Sticky error is
 checked separately. The
 DRAM-address visits return the starting cursor at +1 and +13,
 and the cursor advanced by eight bytes at +33 and +148. The ROM
@@ -1576,6 +1574,38 @@ guarded upload and readback, IRQ retirement and ACK.
 python3 -B tools/scope_mailbox.py select accu64.z64 wrr1.z64 559 0x58
 python3 -B tools/check_si_wr64_return.py mailbox.bin --check --rows
 ```
+
+Selectors `0x70` and `0x74` also move the WR64B offer by zero,
+one or two CPU clocks from the existing PIF-return schedule. The
+six guard openings pair these shifts with both serial ages. The
+independent offer and opening triplets check the realized shift and
+keep the observation at the same instruction after the offer.
+No-store visits identify the SI response phase from the gap residue
+that takes 25 CPU clocks. The other two take 24. This reference
+comes from the quiet SI read itself. The packet also keeps the
+independent DPC-relative label and RI bracket.
+
+| Slow sham gap modulo three | `0x661` starts | `0x671` starts |
+| --- | ---: | ---: |
+| 0 | +30 | +32 |
+| 1 | +30 | +31 |
+| 2 | +31 | +32 |
+
+The ROM scores each active read against the phase selected by its
+matched no-store visits. At residue zero, `0x661` persists across
+two adjacent openings and the +10 and +13 reads each still wait
+three clocks. The later `0x681` check also uses the PIF-to-offer
+shift. Residue one first sees `0x681` at +34 in the original
+schedule and +33 after the one-clock shift. Residue zero still
+reads `0x671` at +37 after the two-clock shift. The compact path
+retains the adjacent and late cuts and can qualify the fine phase
+when one of its two sham cuts sees the slow read. The full scopes
+include the +10 and +13 cuts and all three sham residues.
+A group without a recognized sham
+pattern retains the shared bounds and guards. The WRR1 version 3
+decoder explicitly marks that group as unqualified for the fine
+grade. It also marks offer-shift and sham-phase combinations without
+an exact late transition check.
 
 ### SI status after a preceding read
 

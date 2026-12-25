@@ -2474,3 +2474,49 @@ The scope ROM SHA-256 is
 The capture archive is
 `Accu64Validation/runs/si-sample-aperture-fefa6a0c9bf6/`.
 [Fixture and decoder](../si.md#single-shot-si_status-and-misi-apertures)
+
+## WRR1 local SI return phase
+
+The #559 phase sweep shifts the WR64B offer by up to two CPU clocks
+from the same PIF return. A 25-clock no-store SI_STATUS return in
+one of three residues identifies the local SI phase. The other two
+residues return in 24 clocks. Clock-only visits keep the register
+load's opening independent of its return. Both quiet BANK polarities,
+both original serial ages and reciprocal visit order are retained.
+Both direct NTSC boots passed all 816 visits and qualified four
+groups for each of the three fine phases. The warm original
+selectors `0x58` and `0x5c` also passed all 816 visits each. The
+eight-visit warm `0x60` returned an unqualified fine phase because
+both sham reads took 24 CPU clocks. Its shared checks passed.
+
+| Slow sham gap modulo three | Active minus sham at +1/+4/+7/+10/+13 | First `0x661` | First `0x671` |
+| --- | --- | ---: | ---: |
+| 0 | 9 / 6 / 3 / 3 / 3 | +30 | +32 |
+| 1 | 7 / 4 / 3 / 4 / 1 | +30 | +31 |
+| 2 | 9 / 6 / 3 / 3 / 3 | +31 | +32 |
+
+All times are CPU clocks from the matched WR64B offer slot or
+signed differences against its no-store control. The newly observed
+residue zero reproduces the archived Mupen candidate's two adjacent
+`0x661` replies. Its zero excess at +10 and +13 still differs from
+the console's three-clock penalty. Regrading the exact older raw
+packets flags 36 latency rows per order, including the +13 cursor
+read, while all four original console comparison packets match.
+The late latch changes with offer shift even at the same sham
+phase. Residue zero reaches `0x681` at +33 with a one-clock shift
+and still returns `0x671` at +37 with a two-clock shift. Residue
+one reaches `0x681` at +33 with a one-clock shift and at +34
+with zero shift. The version 3 packet keeps late transitions
+without established bands separate from the exact early checks.
+The +148 cut returns `0x691`.
+
+Warm Default and its reordered control passed in 196.546 and
+167.051 ms. The SOW1 scheduling repair kept the settled offer
+ages within +194…281 Count cold and +189…282 Count across both
+warm passes, inside the existing +128…384 Count acceptance window.
+
+The addressed request SHA-256 is
+`432118ee8651c0051fa821a6c5c03c0f2f2fd3001250dee1264725a57cb5b5f2`.
+The capture archive is
+`Accu64Validation/runs/si-wr64-return-phase-grade-432118ee8651/`.
+[Fixture and decoder](../si.md#first-dependent-si-return-after-wr64b)
