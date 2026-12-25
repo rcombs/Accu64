@@ -1103,6 +1103,13 @@ PIF serial phase. WR64B opens 192 or 8,400 Count after that
 reference, both whole multiples of the 48-Count serial period.
 The opening must fall within eight Count of the programmed delay.
 
+For the settled restore, a BANK bracket precedes the guard read.
+The 8,400-Count gate places WR64B after the fourth projected refresh
+opportunity and keeps retirement before the next one. The ROM checks
+the realized phase and the post-ACK BANK state. SOW1 version 2 appends
+the BANK brackets after the trial array. The recent restore uses the
+short guard-relative gate alone.
+
 The copied sampler warms every instruction line before that read,
 including the polling line on the first restore. It keeps state
 in registers through ACK. Separate SI_STATUS and raw MI.SI

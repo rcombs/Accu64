@@ -2088,6 +2088,11 @@ enum { OWNER_START, OWNER_IO, OWNER_DMA, OWNER_IDLE, OWNER_IRQ, OWNER_ACK, OWNER
 enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16,
        OWNER_TIMING = 32, OWNER_RAW_STATUS = 64 };
 enum { OWNER_RECENT_DELAY = 4 * SIR_PERIOD_COUNT, OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
+enum {
+    OWNER_RI_BANK = 0x10000, OWNER_RI_ENABLE = 0x20000,
+    OWNER_REFRESH_PERIOD = 2979, OWNER_SETTLED_REFRESHES = 4,
+    OWNER_SETTLED_GATE = 800, OWNER_SETTLED_MIN_AGE = 160, OWNER_SETTLED_MAX_AGE = 480,
+};
 
 struct owner_sample { uint32_t lo, hi, status, mi; };
 struct owner_operation {
@@ -2107,9 +2112,14 @@ struct owner_trial {
     uint32_t delay, direct_ack;
     struct owner_restore restore;
 };
+struct owner_bank {
+    struct accu_refresh_edge edge;
+    uint32_t before, after, after_count;
+};
 struct owner_packet {
     uint32_t magic, version, count, tv, runner, poll;
     struct owner_trial trials[OWNER_TRIALS];
+    struct owner_bank bank[OWNER_TRIALS];
     /* Retained for the text report, outside the SOW1 export. */
     uint32_t crossover_count, crossover_flags;
 };
@@ -2197,12 +2207,57 @@ static void owner_quiet(struct owner_trial *r, uint32_t origin)
         r->failed |= OWNER_TAIL;
 }
 
-static void owner_restore_packet(struct owner_trial *r, volatile struct si_scratch *work)
+static bool owner_settled_anchor(struct owner_bank *bank)
+{
+    const uintptr_t ri = 0xa4700010u;
+    const uint32_t start = count_now();
+    const uint32_t before = refresh_read(ri);
+    if (!(before & OWNER_RI_ENABLE))
+        return false;
+    uint32_t lower = start;
+    for (;;) {
+        const uint32_t stamp = count_now();
+        const uint32_t current = refresh_read(ri);
+        const uint32_t upper = count_now();
+        if ((current ^ before) & OWNER_RI_BANK) {
+            bank->edge = (struct accu_refresh_edge){lower, upper};
+            bank->before = current;
+            while (count_now() - upper < OWNER_SETTLED_GATE) {}
+            return upper - lower <= 96;
+        }
+        if (upper - start > 2 * OWNER_REFRESH_PERIOD)
+            return false;
+        lower = stamp;
+    }
+}
+
+static void owner_restore_packet(struct owner_trial *r, struct owner_bank *bank,
+                                 volatile struct si_scratch *work)
 {
     struct owner_restore *const s = &r->restore;
     si[SI_DRAM] = physical(work->saved);
     fence();
+    const bool settled = r->delay == OWNER_SETTLED_DELAY;
+    /* The parked NTSC refresh cadence advances four times before the
+       settled offer, including the pre-offer guard service. Place the
+       offer in the quiet part after the fourth opportunity.
+       The copied worker still warms and takes its own PIF phase reference. */
+    if (settled && !owner_settled_anchor(bank)) {
+        r->failed |= OWNER_SETUP;
+        return;
+    }
     const bool complete = ((bool (*)(struct owner_restore *, unsigned))ACCU_SCRATCH(si_stream_code))(s, r->delay);
+    if (settled) {
+        bank->after = refresh_read(0xa4700010u);
+        bank->after_count = count_now();
+        const uint32_t opportunities = OWNER_SETTLED_REFRESHES * OWNER_REFRESH_PERIOD;
+        const uint32_t min_age = s->issue[0] - bank->edge.upper - opportunities;
+        const uint32_t max_age = s->issue[1] - bank->edge.lower - opportunities;
+        if ((bank->after ^ bank->before) != ((OWNER_SETTLED_REFRESHES & 1) ? OWNER_RI_BANK : 0) ||
+            min_age < OWNER_SETTLED_MIN_AGE || max_age > OWNER_SETTLED_MAX_AGE ||
+            bank->after_count - bank->edge.lower >= opportunities + OWNER_REFRESH_PERIOD - 96)
+            r->failed |= OWNER_SETUP;
+    }
     r->words[0] = s->words[0];
     r->words[1] = s->words[1];
     if (!complete || (s->before[0] & (SI_BUSY | SI_INTERRUPT)) || (s->before[1] & MI_SI) ||
@@ -2292,7 +2347,7 @@ static void owner_grade_history(struct owner_trial *recent, const struct owner_t
 }
 
 __attribute__((noinline, section(".text.accu64.after_scopes.final.4.si_owner_restore")))
-static void owner_trial(struct owner_trial *r, bool ntsc)
+static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool ntsc)
 {
     volatile struct si_scratch *const work = uncached_scratch();
     volatile uint32_t *const port = (volatile uint32_t *)(uintptr_t)pif_ram;
@@ -2335,7 +2390,7 @@ static void owner_trial(struct owner_trial *r, bool ntsc)
         const struct owner_operation *const predecessor = r->arm == OWNER_SPACED ? &r->op[OWNER_SECOND] : first;
         r->direct_ack = origin + predecessor->edge[OWNER_ACK].hi;
         if (ntsc)
-            owner_restore_packet(r, work);
+            owner_restore_packet(r, bank, work);
         else
             owner_restore_legacy(r, work, origin);
         if (r->returned != tag || r->words[0] != tag ||
@@ -2423,7 +2478,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     owner_capture = packet;
     struct owner_trial *const owner_trials = packet->trials;
     packet->magic = 0x534f5731; /* SOW1 */
-    packet->version = 1;
+    packet->version = 2;
     packet->tv = tv;
     if (ntsc) {
         packet->runner = (uintptr_t)runner;
@@ -2435,7 +2490,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         r->arm = cell % OWNER_ARMS;
         if (ntsc)
             r->delay = cell < OWNER_ARMS ? OWNER_RECENT_DELAY : OWNER_SETTLED_DELAY;
-        owner_trial(r, ntsc);
+        owner_trial(r, &packet->bank[i], ntsc);
         if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
             break;
     }
@@ -2456,7 +2511,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
 
     const unsigned timing_mask = OWNER_TIMING * UINT32_C(0x01010101);
     packet->count = owner_count;
-    accu_probe_capture(SI_COMPLETION_OWNER, packet, offsetof(struct owner_packet, trials) + owner_count * sizeof(*owner_trials));
+    accu_probe_capture(SI_COMPLETION_OWNER, packet, offsetof(struct owner_packet, crossover_count));
     const bool run_si_followups = ntsc && owner_count == OWNER_TRIALS && !(failed & ~timing_mask);
     if (run_si_followups) {
         packet->crossover_flags = pxr_sweep(&packet->crossover_count);
@@ -2510,6 +2565,10 @@ __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *ch
         emit(chunk, "ACCU64/1 SIOWNERRESTORE %u %u %u %u %u %u %u %u %u %u\n",
              i, r->delay, s->reference, s->issue[0], s->issue[1],
              s->idle[0], s->idle[1], s->irq[0], s->irq[1], s->ack.hi);
+        const struct owner_bank *const bank = &owner_capture->bank[i];
+        if (bank->before)
+            emit(chunk, "ACCU64/1 SIOWNERBANK %u %u %u %08x %08x %u\n", i,
+                 bank->edge.lower, bank->edge.upper, bank->before, bank->after, bank->after_count);
     }
     puc_emit(chunk, emit);
 }
