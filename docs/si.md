@@ -1334,7 +1334,10 @@ The ROM checks the absolute bracket around the later of the
 guard-relative plateau and the phase-specific settled duration
 from the offer. One serial period of service uncertainty is
 allowed on each side of that center, with one additional late
-period for WR64B commands. The polling aperture
+period for WR64B commands and the forward half-period direct
+cut at +552 Count. At that cut, independent original-console
+captures put the IRQ edge between +1,499 and +1,535 Count from
+the PIF reply, with the usual offer and first busy sample. The polling aperture
 must fit within 48 Count and intersect the service window.
 Both earliest edges must be at least four serial periods slower
 for the word or three periods slower for WR64B. Each compares
@@ -1741,6 +1744,49 @@ grade uses the independent clock visit.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 wrl1.z64 559 0x84
 python3 -B tools/check_si_wr64_latch.py mailbox.bin --check --rows
+```
+
+### First SI upload beat with a source-row conflict
+
+NTSC #559 selectors `0x90` and `0x94` run the WRB1 sweep in
+reciprocal orders over both BANK directions. Selector `0x98`
+uses one BANK direction. At each of the +16800, +16801 and +16802
+CPU-clock PIF-to-offer ages, the worker primes the first upload word
+or a row 8 KiB away in the same RDRAM bank. Both use the same
+64-byte source inside one row. The second Count gate runs after
+the dependent uncached primer and places WR64B at the same PC and
+offset from the PIF return. Only register instructions execute
+between that gate and the offer. A separate source read replaces
+WR64B at the offer PC to confirm that the two row states survive.
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf) · [OKI MSM5718B70](https://dtsheet.com/doc/514665/oki-msm5718b70)
+
+The guest identifies all three quiet phases using store-free
+24/25-clock SI_STATUS replies. Independent clock visits mark each
+opening from +18 through +40. A visit then reads either status or
+cursor and stamps its dependent close. Both endpoints retain their
+quiet reply duration in both row treatments. The CPU witness,
+however, takes 34–35 clocks with the row open and 42–43 clocks
+with it displaced. Matched differences are seven or eight CPU
+clocks, depending on the measured quiet phase.
+
+| Slow sham gap modulo three | Open first `0x661` | Open first `0x671` | Displaced first `0x661` | Displaced first `0x671` |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | +23 | +24 | +30 | +32 |
+| 1 | +22 | +24 | +30 | +31 |
+| 2 | +23 | +25 | +31 | +32 |
+
+The cursor first advances eight bytes at the same opening that
+reveals `0x671`. The first `0x681` moves from +34 to +28 at
+PIF age +16800, from +33 to +27 at +16801, and from +38 to +26
+at +16802 when the row is open. The advance can span two six-clock
+latch intervals. Both treatments retain the WRL1 residue of four
+for the sum of offer age and first `0x681` opening, modulo six.
+The ROM checks each register sample, the paired source-read
+contrast, the PIF and BANK guards, payload, IRQ, ACK and recovery.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrb1.z64 559 0x90
+python3 -B tools/check_si_wr64_first_beat.py mailbox.bin --check --rows
 ```
 
 ### Direct PIF reply across a Count write
