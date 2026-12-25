@@ -189,6 +189,10 @@ spt_store:
     mfc0    $s3,$9
     lw      $s6,8($fp)
     mfc0    $s7,$9
+    /* Sample BANK after the timed interval and MI.SI bracket, before
+       writing the trace can carry the read into the next refresh slot. */
+    lui     $s2,0xa470
+    lw      $s5,16($s2)
 
     spt_record SPT_STAMPS,$k0,$k1,$t3
     spt_record SPT_STAMPS+12,$t4,$t5,$t6
@@ -198,9 +202,7 @@ spt_store:
     sw      $at,SPT_VALUES+12($a0)
     spt_record SPT_POLL_STAMPS,$t0,$t1,$t2
     sw      $v0,SPT_RETURNED($a0)
-    lui     $t0,0xa470
-    lw      $t1,16($t0)
-    sw      $t1,SPT_RI+4($a0)
+    sw      $s5,SPT_RI+4($a0)
     ori     $t0,$zero,1
     sw      $t0,SPT_DONE($a0)
 .Lreturn:

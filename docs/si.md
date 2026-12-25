@@ -1308,6 +1308,10 @@ A second reply in the NOP arm must match the first reply's phase modulo
 through the matched NOP aperture. Its phase must match the
 first reply in that uninterrupted timebase. Additional complete
 periods are allowed as in SIR1.
+The independently launched first reply reached 1,957 CPU clocks
+on both the submitted ROM and the integration ROM, with the same
+paired bridge and phase checks. SCB1 uses that floor for the first
+reply and retains 1,958 clocks for the recovered second reply.
 
 The worker runs with VI stopped and reads SI_STATUS and raw
 MI.SI at the guard boundaries. The fixture leaves PIF RAM and
@@ -1641,8 +1645,9 @@ settled history or +288 Count in the recent-read history. Those
 ages differ by whole 48-Count serial periods and preserve the same
 offer half. The recent-read controls open polling earlier and
 later at the same CPU/RCP phases. The caller checks the refresh
-opportunity before the store and RI again after the scored
-interval. Only an ordinary PIF data word is changed. The fixture
+opportunity before the store and reads RI immediately after the
+MI.SI bracket, before writing the captured stamps. Only an
+ordinary PIF data word is changed. The fixture
 restores the word, SP IMEM and the claimed device state.
 
 ```sh

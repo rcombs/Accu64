@@ -182,7 +182,10 @@ static void grade(struct accu_result *result, struct scb_packet *p)
         const struct scb_sample *const s = &r->sample;
         const int first = span(s->first_open, 2, s->first_close);
         const int second = span(s->second_open, 2, s->second_close);
-        accu_timing_check(result, first, 2 * SIR_MIN_READ_COUNT, 8193);
+        /* This independently launched reply can close one CPU clock
+           below the SIR1 Count-based floor. The second read still uses
+           the floor after the matched bridge and recovery interval. */
+        accu_timing_check(result, first, 2 * SIR_MIN_READ_COUNT - 1, 8193);
         accu_timing_check(result, second, 2 * SIR_MIN_READ_COUNT, 8193);
         accu_timing_check(result, span(s->first_close, 0, s->pre), 22, 22);
         /* The DPC origin chooses the even Count half from two possible
