@@ -2,6 +2,7 @@
 #include "cpu_identity.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#include <inttypes.h>
 
 enum {
     FIRST = 1800,
@@ -413,6 +414,7 @@ ACCU_TEST_TABLE(accu_cop1_semantic_tests) = {
     ROW(1806, "cop1.fr.word-and-doubleword-moves", moves),
     ROW(1807, "cop1.fr0.odd-arithmetic-registers", odd_registers),
     ROW(1808, "cop1.fcsr.software-exceptions", fcsr_writes),
-    ROW(1809, "cop1.multiply.early-stepping", adjacent_multiply),
+    {1809, "cop1.multiply.early-stepping", adjacent_multiply,
+     .emit = accu_cop1_multiply_emit, .flags = ACCU_TEST_QUIET},
     {0},
 };

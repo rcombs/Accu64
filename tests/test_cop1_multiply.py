@@ -8,6 +8,7 @@ from tools.generate_cop1_corpus import evaluate
 from tools.generate_cop1_multiply_vectors import (
     MASK64, OPS, V2_VECTORS, Vector, digit, halves, kept, render, vectors,
 )
+from tests.test_raw_text import frame
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -110,6 +111,12 @@ class MultiplyOracle(unittest.TestCase):
 
 
 class MultiplyPackets(unittest.TestCase):
+    def test_plain_terminal_log_input(self):
+        raw = capture(0xb10)
+        p = packet.decode(b"Accu64 terminal log\n" + frame(raw))
+        self.assertFalse(packet.check(p))
+        self.assertEqual(p["count"], 1068)
+
     def test_both_cpu_revisions_and_nop_controls(self):
         for prid in (0xb10, 0xb22):
             p = packet.decode(capture(prid))

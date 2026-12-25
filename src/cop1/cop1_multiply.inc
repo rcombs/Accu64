@@ -27,6 +27,52 @@ _Static_assert(sizeof(struct multiply_sample) == 24 &&
                offsetof(struct multiply_report, sample) == 96 &&
                sizeof(struct multiply_report) <= ACCU_probe_packet_BYTES, "Multiply capture layout");
 
+/* Reports run after measurement and may reload this overlay. Only the current
+ * capture or an archived packet owns valid samples; overlay BSS is not storage
+ * for reports that must survive another test. */
+void accu_cop1_multiply_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
+                            accu_text_line emit)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    size_t bytes = 0;
+    const struct multiply_report *report = accu_probe_data(id, &bytes);
+    if (!report) {
+        const struct accu_saved_trace *saved = accu_saved_trace_latest(id, true);
+        if (saved) {
+            report = (const void *)saved->data;
+            bytes = saved->bytes;
+        }
+    }
+    if (!report || bytes != sizeof *report || report->magic != 0x4d554c31 || report->version != 3 ||
+        report->count != MUL_ARMS || report->stride != sizeof report->sample[0] ||
+        report->vectors != MUL_VECTORS || report->shapes != MUL_SHAPES || report->log.id != id) {
+        emit(c, "ACCU64/1 MUL_UNAVAILABLE %u no complete retained capture\n", id);
+        return;
+    }
+    semantic_emit(id, &report->log, c, emit);
+    emit(c, "ACCU64/1 MUL_BEGIN %u PRId=%08" PRIx32 " model=1.2 vectors=%u arms=%u differing=%" PRIu32 "\n",
+         id, report->prid, MUL_VECTORS, MUL_ARMS, report->corrupt);
+    static const char *const ops[] = {"MUL.S", "MUL.D", "MULT", "MULTU", "DMULT", "DMULTU"};
+    static const char *const shapes[] = {"nop-separated", "adjacent", "branch-target"};
+    static const char *const deps[] = {"read-fs", "read-ft", "independent", "write-alias"};
+    for (unsigned arm = 0; arm < MUL_ARMS; ++arm) {
+        const unsigned vector = arm / MUL_SHAPES, shape = arm % MUL_SHAPES;
+        const struct multiply_vector *v = &multiply_vectors[vector];
+        const struct multiply_sample *s = &report->sample[arm];
+        const bool early = report->prid == 0xb10 && shape != MUL_SPACED;
+        emit(c, "ACCU64/1 MUL_ARM %u %u vector=%u %s producer=%s a=%016" PRIx64 " b=%016" PRIx64
+                " repeat=%" PRIu32 " dependency=%s follower=%s x=%016" PRIx64 " y=%016" PRIx64
+                " lo=%016" PRIx64 " hi=%016" PRIx64 " expected_lo=%016" PRIx64
+                " expected_hi=%016" PRIx64 " fcsr=%08" PRIx32 " traps=%" PRIu32 "\n",
+             id, arm, vector, shapes[shape], ops[v->fmt], v->a, v->b, v->repeat,
+             v->repeat == 1 ? "none" : deps[v->dependency], ops[v->op], v->x, v->y,
+             s->result, s->hi, early ? v->early_lo : v->normal_lo,
+             early ? v->early_hi : v->normal_hi, s->fcsr, s->traps);
+    }
+    emit(c, "ACCU64/1 MUL_END %u %u\n", id, MUL_ARMS);
+}
+
 static void multiply_pair(struct semantic_log *l, struct multiply_sample *sample, unsigned arm,
                           const struct multiply_vector *v, enum multiply_shape shape, bool early)
 {

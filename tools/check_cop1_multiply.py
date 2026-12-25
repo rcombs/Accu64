@@ -10,10 +10,12 @@ if __package__:
     from .check_semantics import LOG, FIELDS
     from .generate_cop1_multiply_vectors import DEPENDENCIES, OPS, V2_VECTORS, vectors
     from .scope_mailbox import decode as mailbox_decode
+    from .raw_text import unwrap
 else:
     from check_semantics import LOG, FIELDS
     from generate_cop1_multiply_vectors import DEPENDENCIES, OPS, V2_VECTORS, vectors
     from scope_mailbox import decode as mailbox_decode
+    from raw_text import unwrap
 
 HEADER = struct.Struct(">8I")
 SAMPLE = struct.Struct(">2Q2I")
@@ -21,6 +23,7 @@ SHAPES = ("nop-separated", "adjacent", "branch-target")
 
 
 def decode(raw):
+    raw = unwrap(raw, 1809)
     mailbox = None
     if raw[:4] == b"ASMB":
         mailbox, raw = mailbox_decode(raw)
