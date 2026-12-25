@@ -7,6 +7,10 @@
 
 enum { SIR_TRAIN_MAGIC = 0x53495452, SIR_TRAIN_REPEAT = 12, SIR_TRAIN_LEAD = 8237,
        SIR_TRAIN_MAX_SPAN = 100000 };
+enum { SIR_HALF_MAGIC = 0x53494845, SIR_HALF_WIDTH = 9, SIR_HALF_ARMS = 3 * SIR_HALF_WIDTH,
+       SIR_HALF_REPEAT = 8, SIR_HALF_ROWS = 2 * SIR_HALF_REPEAT * SIR_HALF_ARMS,
+       SIR_HALF_PERIOD = 2 * SIR_PERIOD, SIR_HALF_MIN_READ = 1957 };
+static const uint16_t sir_half_start[] SIR_TRAIN_DATA = {1015, 16471, 16471 + 2 * SIR_PERIOD};
 static const uint16_t sir_train_gaps[] SIR_TRAIN_DATA = {509, 510, 557, 558, 8237};
 enum { SIR_TRAIN_ARMS = sizeof sir_train_gaps / sizeof *sir_train_gaps,
        SIR_TRAIN_ROWS = 2 * SIR_TRAIN_REPEAT * SIR_TRAIN_ARMS };
@@ -30,7 +34,10 @@ struct sir_train_packet {
     uint32_t magic, version, flags, complete, expected, stride, automatic, elapsed;
     uint32_t code, pc, address, initial_status, initial_mi, final_status, final_mi;
     uint32_t before[WORDS], after[WORDS];
-    struct sir_train_row row[SIR_TRAIN_ROWS];
+};
+struct sir_half_header {
+    struct sir_train_packet train;
+    uint32_t phase_origin;
 };
 
 #define SIR_TRAIN_LIVE (*(struct sir_train_live *)ACCU_SCRATCH(cop1_zero_live))
@@ -41,8 +48,10 @@ _Static_assert(sizeof SIR_TRAIN_LIVE == SIR_TRAIN_BYTES && sizeof SIR_TRAIN_LIVE
                offsetof(struct sir_train_live, end) == SIR_TRAIN_END &&
                offsetof(struct sir_train_live, before) == SIR_TRAIN_BEFORE &&
                offsetof(struct sir_train_live, after) == SIR_TRAIN_AFTER &&
-               sizeof(struct sir_train_row) == 280 && offsetof(struct sir_train_packet, row) == 188 &&
-               sizeof SIR_TRAIN_PACKET <= ACCU_probe_packet_BYTES, "SITR worker and packet layout");
+               sizeof(struct sir_train_row) == 280 && sizeof(struct sir_train_packet) == 188 &&
+               sizeof(struct sir_half_header) == 192 &&
+               sizeof(struct sir_half_header) + SIR_HALF_ROWS * sizeof(struct sir_train_row) <=
+                   ACCU_probe_packet_BYTES, "SITR/SIHE worker and packet layout");
 extern const uint32_t sir_train_image[], sir_train_load[], sir_train_end[];
 typedef void sir_train_runner(struct sir_train_live *, uint32_t, uint32_t);
 
@@ -92,29 +101,47 @@ static SIR_TRAIN_TEXT unsigned sir_train_check(struct sir_train_row *r, const st
             continue;
         }
         const unsigned gap = i == 1 ? r->lead : r->gap;
-        if (sir_clocks(r->read[i - 1].close, 0, s->issue, 2) != 2 * (int)gap)
+        const unsigned gap_clocks = p->magic == SIR_HALF_MAGIC ? gap : 2 * gap;
+        if (sir_clocks(r->read[i - 1].close, 0, s->issue, 2) != (int)gap_clocks)
             flags |= SIL_TIMEBASE;
     }
     return flags;
 }
 
-static SIR_TRAIN_TEXT void sir_train_score(struct accu_result *result, const struct sir_train_packet *p)
+static SIR_TRAIN_TEXT void sir_train_score(struct accu_result *result, const struct sir_train_packet *p,
+                                          const struct sir_train_row *rows)
 {
+    const bool half_edge = p->magic == SIR_HALF_MAGIC;
     for (unsigned j = 0; j < p->complete; ++j) {
-        const struct sir_train_row *const r = &p->row[j];
+        const struct sir_train_row *const r = &rows[j];
         const uint32_t *reference = r->read[0].close;
         int earliest = 0;
-        for (unsigned i = 1; i < SIR_TRAIN_READS; ++i) {
+        for (unsigned i = 0; i < SIR_TRAIN_READS; ++i) {
             const struct sir_train_read *const s = &r->read[i];
+            if (half_edge) {
+                const int latency = sir_clocks(s->issue, 2, s->close, 0);
+                accu_timing_check(result, latency < SIR_HALF_MIN_READ ? latency - SIR_HALF_MIN_READ : 0, 0, 0);
+            }
+            if (!i)
+                continue;
             const unsigned gap = i == 1 ? r->lead : r->gap;
-            earliest += sir_first_edge(gap);
+            if (half_edge) {
+                /* The reply cannot precede either recovery or the load's
+                   CPU-clock floor. Round up to the PIF reply lattice. */
+                const unsigned ready = gap + SIR_HALF_MIN_READ;
+                const unsigned recovery = 2 * SIR_RECOVERY;
+                const unsigned earliest_ready = ready > recovery ? ready : recovery;
+                earliest += (earliest_ready + SIR_HALF_PERIOD - 1) / SIR_HALF_PERIOD * SIR_HALF_PERIOD;
+            } else {
+                earliest += sir_first_edge(gap);
+            }
             const int clocks = sir_clocks(reference, 0, s->close, 0);
             const int margin = clocks - earliest;
             accu_timing_check(result, margin < 0 ? margin : 0, 0, 0);
             /* A shifted close can be followed by a short interval as
                the replies rejoin the original lattice. Carry the floor
                from the last on-grid close through that excursion. */
-            if (clocks % (2 * SIR_PERIOD) == 0) {
+            if (clocks % SIR_HALF_PERIOD == 0) {
                 reference = s->close;
                 earliest = 0;
             }
@@ -128,11 +155,11 @@ static SIR_TRAIN_TEXT void sir_train_capture(struct accu_result *result)
     if (result->kind == ACCU_FAULT)
         p->flags |= SIL_SETUP;
     p->elapsed = count_now() - p->elapsed;
-    accu_probe_capture(SI_COMPLETION_OWNER, p,
-                       offsetof(struct sir_train_packet, row) + p->complete * sizeof p->row[0]);
+    const size_t header = p->magic == SIR_HALF_MAGIC ? sizeof(struct sir_half_header) : sizeof *p;
+    accu_probe_capture(SI_COMPLETION_OWNER, p, header + p->complete * sizeof(struct sir_train_row));
 }
 
-static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, bool automatic)
+static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, bool automatic, bool half_edge)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -140,8 +167,12 @@ static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, bo
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct sir_train_packet *const p = &SIR_TRAIN_PACKET;
+    struct sir_half_header *const half = (void *)ACCU_SCRATCH(probe_packet);
+    struct sir_train_row *const rows =
+        (struct sir_train_row *)((uint8_t *)p + (half_edge ? sizeof *half : sizeof *p));
     *p = (struct sir_train_packet){
-        .magic = SIR_TRAIN_MAGIC, .version = 1, .expected = SIR_TRAIN_ROWS, .stride = sizeof p->row[0],
+        .magic = half_edge ? SIR_HALF_MAGIC : SIR_TRAIN_MAGIC, .version = 1,
+        .expected = half_edge ? SIR_HALF_ROWS : SIR_TRAIN_ROWS, .stride = sizeof *rows,
         .automatic = automatic, .elapsed = count_now(), .code = SIL_RUNNER,
         .pc = SIL_RUNNER + 4 * (sir_train_load - sir_train_image), .address = SIL_FINAL,
     };
@@ -150,8 +181,11 @@ static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, bo
     accu_on_cleanup(accu_probe_restore_video);
 
     const size_t bytes = 4 * (sir_train_end - sir_train_image);
+    if (half_edge)
+        half->phase_origin = 0;
     if (!sil_idle(si[SI_STATUS], *mi_irq) || bytes > SIR_CODE_BYTES ||
-        !accu_probe_quiet_ntsc_video() || !accu_refresh_begin(result)) {
+        !accu_probe_quiet_ntsc_video() ||
+        (half_edge && !accu_rdp_entry_phase(&half->phase_origin)) || !accu_refresh_begin(result)) {
         p->flags |= SIL_SETUP;
         goto finish;
     }
@@ -165,18 +199,23 @@ static SIR_TRAIN_TEXT void si_read_recovery_train(struct accu_result *result, bo
         p->before[i] = pif_ram[i];
     accu_install_code(ACCU_SCRATCH(si_stream_code), sir_train_image, bytes);
 
-    for (unsigned run = 0; run < 2 * SIR_TRAIN_REPEAT; ++run) {
+    const unsigned repeats = half_edge ? SIR_HALF_REPEAT : SIR_TRAIN_REPEAT;
+    const unsigned arms = half_edge ? SIR_HALF_ARMS : SIR_TRAIN_ARMS;
+    for (unsigned run = 0; run < 2 * repeats; ++run) {
         const bool reverse = run & 1;
-        const unsigned lead = SIR_TRAIN_LEAD + ((run / 2 + reverse) & 1) * SIR_PERIOD;
-        for (unsigned i = 0; i < SIR_TRAIN_ARMS; ++i) {
-            const unsigned gap = sir_train_gaps[reverse ? SIR_TRAIN_ARMS - 1 - i : i];
-            struct sir_train_row *const r = &p->row[p->complete++];
+        for (unsigned i = 0; i < arms; ++i) {
+            const unsigned slot = reverse ? arms - 1 - i : i;
+            const unsigned gap = half_edge ? sir_half_start[slot / SIR_HALF_WIDTH] + slot % SIR_HALF_WIDTH
+                                           : sir_train_gaps[slot];
+            const unsigned lead = half_edge ? gap : SIR_TRAIN_LEAD + ((run / 2 + reverse) & 1) * SIR_PERIOD;
+            const unsigned scale = half_edge ? 1 : 2;
+            struct sir_train_row *const r = &rows[p->complete++];
             *r = (struct sir_train_row){.gap = gap, .lead = lead, .reverse = reverse};
             if (!accu_refresh_rising_window(result, automatic, &r->edge)) {
                 p->flags |= SIR_BAD_REFRESH;
                 goto finish;
             }
-            ((sir_train_runner *)ACCU_SCRATCH(si_stream_code))(&SIR_TRAIN_LIVE, gap, lead);
+            ((sir_train_runner *)ACCU_SCRATCH(si_stream_code))(&SIR_TRAIN_LIVE, scale * gap, scale * lead);
             if (!accu_refresh_resume(result)) {
                 p->flags |= SIR_BAD_REFRESH;
                 goto finish;
@@ -206,7 +245,7 @@ finish:
         p->flags |= SIR_BAD_REFRESH;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
-        sir_train_score(result, p);
+        sir_train_score(result, p, rows);
         if (accu_outside(result))
             p->flags |= SIL_TIMING;
     }

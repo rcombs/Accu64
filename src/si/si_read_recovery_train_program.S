@@ -88,12 +88,18 @@ sir_train_load:
 
 .Llead:
     b       .Lgate_next
-     addu   $v0,$t3,$a3
+     move   $v0,$a3
 .Lnext:
-    addu    $v0,$t3,$a2
+    move    $v0,$a2
 .Lgate_next:
+    /* Add the requested CPU clocks to the first tap of the actual
+       reply, carrying its half-clock into the target Count. */
     subu    $v1,$t4,$t3
     addiu   $v1,$v1,-1
+    addu    $v0,$v0,$v1
+    andi    $v1,$v0,1
+    srl     $v0,$v0,1
+    addu    $v0,$v0,$t3
     /* The gate returns four Count before the measured opening, then
        the branch and opening triplet consume those eight clocks. */
     bal     .Lgate
