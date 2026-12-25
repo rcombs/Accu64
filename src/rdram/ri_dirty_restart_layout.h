@@ -17,6 +17,9 @@
 #define DSR_PEN_REVERSE 18
 #define DSR_MIX_FORWARD 19
 #define DSR_MIX_REVERSE 20
+#define DSR_GRID_FORWARD 21
+#define DSR_GRID_REVERSE 22
+#define DSR_BANK_PERIOD 1972
 #define DSR_ADMIT_PREFIX 15
 #define DSR_ADMIT_WAIT   24
 #define DSR_SPACE_TOTAL  48
@@ -68,6 +71,9 @@
 #define DSR_PEN_PRIME   216
 #define DSR_PEN_TAG     220
 #define DSR_WORK_BYTES  224
+
+#define DSR_GRID_EPOCH DSR_SPACE_SHIFT
+#define DSR_GRID_VALID DSR_PEN_PRIME
 
 #ifndef __ASSEMBLER__
 struct accu_result;

@@ -40,7 +40,8 @@ PEN_PLACEMENTS = ("local refill", "other refill", "resident store")
 PEN_ADVANCE = 39
 PEN_ALIGNMENT = (0, 4, -19)
 PEN_REMOTE = 0x802384E0
-MIX_PROFILES = (19, 20)
+GRID_PROFILES = (21, 22)
+MIX_PROFILES = (19, 20, *GRID_PROFILES)
 MIX_LEADS = (EARLY, 1548, 1568, 1578, 1586, 1594, 1602, 1624)
 MIX_BANK_PLANS = 6 * len(MIX_LEADS)
 MIX_MASKS = (0, 1, 3)
@@ -84,7 +85,7 @@ def schedule(profile):
     else:
         cells = tuple(product(range(len(plans)), range(2), range(2)))
     for visit in range(2):
-        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14, 16, 18, 20))
+        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14, 16, 18, 20, 22))
         for plan, dirty, cold in reversed(cells) if reverse else cells:
             yield visit, plan, dirty, cold
 
@@ -103,12 +104,13 @@ def decode(data):
     spacing = profile in SPACE_PROFILES
     penultimate = profile in PEN_PROFILES
     mixed = profile in MIX_PROFILES
+    grid = profile in GRID_PROFILES
     late = profile in LATE_PROFILES
     paired = profile in PAIR_PROFILES
     admission = late or paired or profile in (9, 10)
     plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    versions = (9,) if mixed else (8,) if penultimate else (7,) if spacing else (6,) if late else (
+    versions = (10,) if grid else (9,) if mixed else (8,) if penultimate else (7,) if spacing else (6,) if late else (
         (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2))
     layout = PEN_ROW if penultimate else SPACE_ROW if spacing else ROW
     profiles = (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES)
@@ -165,6 +167,8 @@ def decode(data):
                    pre=pre, opening=op, cut=cut, close=close, post=post,
                    next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
                    done=done, metrics=metrics)
+        if grid:
+            row["grid_bank"] = cut[0]
         if spacing:
             shift = SPACE_ROW_SHIFT if arm >= len(SPACE_GAPS) else 0
             row.update(gap=SPACE_GAPS[arm % len(SPACE_GAPS)], shift=shift,

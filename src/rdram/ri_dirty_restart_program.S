@@ -151,6 +151,10 @@
     .if \spacing
     lw     $k0,DSR_SPACE_SHIFT($s0)
     .else
+    .if \mixed && !\falling
+    .globl dsr_grid_load_slot
+dsr_grid_load_slot:
+    .endif
     nop
     .endif
     nop
@@ -165,11 +169,16 @@
     beqz   $v1,.Lflush\@
      lw    $t1,0($s1)
     dsr_record $v0,$t7,$t1,DSR_PRE
+    .if \mixed && !\falling
+    .globl dsr_grid_branch_slot
+dsr_grid_branch_slot:
+    .endif
     addu   $t2,$t7,$s7
 5:  mfc0   $t0,$9
     subu   $t0,$t0,$t2
     bltz   $t0,5b
      nop
+.Ledge_ready\@:
     dsr_pc $t9,\image,.Lgate\@+20
     accu_count_phase_jump $a2
 
@@ -395,6 +404,10 @@
     ld     $s6,DSR_SAVED+56($t0)
     ld     $s7,DSR_SAVED+64($t0)
     jr     $ra
+    .if \mixed && !\falling
+    .globl dsr_grid_save_slot
+dsr_grid_save_slot:
+    .endif
      nop
 
     .if \spacing
@@ -496,6 +509,57 @@
     dsr_pc $t9,\image,.Loffer\@
     b      \store+4
      nop
+
+    /* The grid selectors use the same instruction image and replace
+       three slots outside the scored path. The independent RI poll
+       still supplies the measured bracket. The first high stamp is
+       the common phase reference for the nine-arm cohort. */
+    .if !\falling
+    .globl dsr_grid_gate
+dsr_grid_gate:
+    .endif
+    move   $t0,$t7
+    beqz   $k1,.Lgrid_ready\@
+     nop
+    subu   $t1,$t7,$k0
+    addiu  $t1,$t1,DSR_BANK_PERIOD/2
+    li     $t3,DSR_BANK_PERIOD
+    divu   $zero,$t1,$t3
+    mflo   $t1
+    multu  $t1,$t3
+    mflo   $t1
+    addu   $t0,$k0,$t1
+.Lgrid_ready\@:
+    move   $k0,$t0
+    bal    .Lgrid_half_gate\@
+     addu  $v0,$t0,$s7
+    b      .Ledge_ready\@
+     nop
+
+/* As in RSA1, the next instruction after BAL opens at the
+   selected Count half. Using the first half removes the old
+   polling loop's two-Count quantization before the DPC gate. */
+.Lgrid_half_gate\@:
+    mfc0   $t0,$9
+    nop
+    nop
+    mfc0   $t1,$9
+    subu   $t1,$t1,$t0
+    addiu  $t1,$t1,-1
+    subu   $t0,$v0,$t0
+    sll    $t0,$t0,1
+    subu   $t0,$t0,$t1
+    addiu  $t0,$t0,-21
+    bltz   $t0,.Lflush\@
+     andi  $t1,$t0,1
+    srl    $t0,$t0,1
+    beqz   $t1,14f
+     nop
+    nop
+14: bnez   $t0,14b
+     addiu $t0,$t0,-1
+    jr     $ra
+     nop
     .endif
 
     .org \image+DSR_RESTART_OFF
@@ -541,6 +605,13 @@
     dsr_worker dsr_pen_fall_image,dsr_pen_fall_store,dsr_pen_fall_restart,1,1,1,1,1
     dsr_worker dsr_mix_image,dsr_mix_store,dsr_mix_restart,1,1,0,0,0,1
     dsr_worker dsr_mix_fall_image,dsr_mix_fall_store,dsr_mix_fall_restart,1,1,1,0,0,1
+
+    .globl dsr_grid_load,dsr_grid_save
+dsr_grid_load:
+    lw     $k0,DSR_GRID_EPOCH($s0)
+    lw     $k1,DSR_GRID_VALID($s0)
+dsr_grid_save:
+    sw     $k0,DSR_CUT($t0)
 
     .globl dsr_word_cut
 dsr_word_cut:
