@@ -1085,6 +1085,57 @@ The addressed request SHA-256 is
 The archive is `Accu64Validation/runs/si-direct-pif-fixed-opening-e2389167ea49/`.
 [Fixture and decoder](../si.md#fixed-opening-direct-pif-reads)
 
+### SBP1 direct PIF boot bound
+
+The 91 archived SBP1 reads sampled both Count halves but missed the
+opening that can return in 1,957 CPU clocks. The SIHE audit found
+29 quiet first reads at 1,957 clocks and three at 2,053 clocks at
+that residue. Both observers time from the last pre-LW Count tap to
+the first Count tap after the immediately dependent OR.
+
+A direct-boot scout kept SBP1's prior grade and used the exact
+six-residue schedule at the original boot stage and load address.
+All twelve controlled openings matched. Both visits at residue 17
+returned in 1,957 CPU clocks on close residue 54. The old floor made
+these replies 96 clocks early in the verdict. At residue 18, the
+first allowed close took 2,052 clocks. Two cold runs with the
+corrected SBP1 grade each passed all 13 reads. Their close residues
+were 54 and 41, and the second run also measured a 1,957-clock reply.
+
+The graded phase bracket covers the one-to-three-clock close
+displacements retained in SIHE. Each of these three SBP1 captures
+had one observed close residue within the boot. Decoder tests
+cover a displaced anchor, a reply before the floor, and
+incompatible close residues.
+
+SIR1, SITR and SIM1 place their checked openings an even number of
+CPU clocks after the preceding reply. Rounding either 1,957 or
+1,958 up after that even gap yields the same 96-clock slot. PWC1
+and PUC1 use fixed sets of openings relative to the reference
+close. Their sets avoid the critical opening, including the
+three-clock witness bracket. The archived SCB1 second openings
+project to residues 65–71 after the paired NOP aperture. The
+first-read floor there already accepts 1,957 CPU clocks.
+
+The compact Default row exposed a WR64 setup failure independent of
+the boot scope. In both matched failing captures, row 13's BANK
+bracket after readback and ACK exceeded the 96-Count limit
+(158 and 143 Count). The matched main ROM passed both dispatches.
+The repaired poll fills all of its instruction lines before either
+observation and keeps both samples in registers. The repaired WRF1
+compact scope passed all 28 visits, with observed brackets of
+48–50 Count. Both compact Default dispatches passed, along with
+the WRC1 and SWS1 holdouts.
+
+The observer runs after RDK finishes PIF boot signalling. The
+stock US game's pre-termination read belongs to a separate
+PIF firmware state.
+
+The addressed request SHA-256 is
+`2297a91d10db0e18ba795315c674f55310b34a49cc9b1d3baef30b3de357b04e`.
+The archive is `Accu64Validation/runs/si-direct-pif-boot-bound-audit-2297a91d10db/`.
+[Fixture and decoder](../si.md#cold-direct-pif-reads-with-the-ipl3-count-origin)
+
 ### SIC1 idle SI register and PIF return clocks
 
 Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each
