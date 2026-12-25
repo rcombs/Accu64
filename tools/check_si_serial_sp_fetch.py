@@ -17,6 +17,51 @@ HEADER = struct.Struct(">4s9I")
 ROW = struct.Struct(">34I")
 PLACES = ("cached", "DMEM", "IMEM")
 PHASES = {0: 2, 3: 6}
+SPT_HEADER = struct.Struct(">4s13I")
+SPT_ROW = struct.Struct(">50I")
+SPT_ARMS = ("sham", "independent", "adjacent", "separated", "quiet-poll", "early-poll", "late-poll")
+
+
+def decode_poll_turn(data):
+    if len(data) < SPT_HEADER.size:
+        raise ValueError("Truncated SPT1 header")
+    magic, version, expected, count, flags, stride, origin, original, guard, status, vi, v_start, worker, imem = (
+        SPT_HEADER.unpack_from(data))
+    cells = list(product((2, 0), range(2), range(4))) + [(2, 1, 4), (2, 1, 5)]
+    if version == 2:
+        cells.append((2, 1, 6))
+    order = [(phase, *cell) for phase in range(6) for cell in cells]
+    schedule = [(0, *cell) for cell in order] + [(1, *cell) for cell in reversed(order)]
+    if ((magic, expected, stride) != (b"SPT1", len(schedule), SPT_ROW.size) or version not in (1, 2)
+            or count > expected or len(data) != SPT_HEADER.size + count * stride):
+        raise ValueError("Invalid SPT1 layout")
+    rows = []
+    for i, words in enumerate(SPT_ROW.iter_unpack(data[SPT_HEADER.size:])):
+        visit, phase, place, posted, arm, bad, clocks, pc, sample_origin, payload = words[:10]
+        if words[:5] != schedule[i] or sample_origin != origin:
+            raise ValueError(f"Unexpected SPT1 visit at row {i}")
+        stamps = words[25:31]
+        if not bad & 2 and (launch_phase(stamps[:3], origin) != phase or cycles(stamps) != clocks):
+            raise ValueError(f"Incorrect SPT1 CPU-clock reconstruction at row {i}")
+        offer, poll_stamps, returned = words[18:21], words[41:44], words[44]
+        bracket = None
+        if arm >= 4 and 3 <= returned <= 48:
+            closing = [poll_stamps[(returned - n) % 3] for n in (3, 2, 1)]
+            lo, middle, hi = [relative(v, offer[0]) for v in closing]
+            bracket = dict(last_busy=[lo, middle], first_idle=[middle, hi],
+                           busy_status=words[40 if returned & 1 else 37],
+                           idle_status=words[37 if returned & 1 else 40])
+        rows.append(dict(visit=visit, phase=phase, place=PLACES[place], posted=posted,
+                         arm="recent-poll" if version == 1 and arm == 5 else SPT_ARMS[arm],
+                         flags=bad, clocks=clocks, pc=pc, payload=payload,
+                         edge=words[10:12], ri=words[12:14], guard=words[14:17], guard_value=words[17],
+                         offer=offer, store_close=words[21], pre=words[22:25], stamps=stamps,
+                         post=words[31:34], mi=words[34:37], values=words[37:41],
+                         poll_stamps=poll_stamps, returned=returned, done=words[45], edge_seen=words[46],
+                         word=words[47], restored=words[48:50], retirement=bracket))
+    return dict(version=version, expected=expected, count=count, flags=flags, origin=origin,
+                original=original, guard=guard, status=status, vi=[vi, v_start], worker=worker,
+                imem=imem, rows=rows)
 
 
 def decode(data):
@@ -44,11 +89,17 @@ def decode(data):
     cells = tuple(product(range(len(PLACES)), range(2), bodies))
     schedule = [(phase, *cell) for phase in range(PHASES[profile])
                 for cell in (reversed(cells) if phase % 2 else cells)]
-    if count > len(schedule) or len(data) != HEADER.size + count * ROW.size:
+    end = HEADER.size + count * ROW.size
+    if count > len(schedule) or len(data) < end:
         raise ValueError("Invalid SFE1 packet length")
+    suffix = None
+    if len(data) > end:
+        if profile != 3 or count != len(schedule):
+            raise ValueError("Unexpected SFE1 packet suffix")
+        suffix = decode_poll_turn(data[end:])
 
     rows = []
-    for i, row in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, row in enumerate(ROW.iter_unpack(data[HEADER.size:end])):
         phase, place, busy, length, bad, clocks, pc, payload, stamp_origin = row[:9]
         if row[:4] != schedule[i] or stamp_origin != origin:
             raise ValueError(f"Unexpected visit at row {i}")
@@ -60,9 +111,12 @@ def decode(data):
                          ri=row[11:13], offer=row[13:15], pre=row[15:18], stamps=stamps,
                          post=row[24:27], returned=row[27], completion=row[28:32],
                          word=row[32], settled=row[33]))
-    return dict(version=version, profile=profile, count=count, expected=len(schedule), flags=flags,
-                status=status, original=original, origin=origin, vi=[vi, v_start],
-                rows=rows, mailbox=mailbox)
+    packet = dict(version=version, profile=profile, count=count, expected=len(schedule), flags=flags,
+                  status=status, original=original, origin=origin, vi=[vi, v_start],
+                  rows=rows, mailbox=mailbox)
+    if suffix is not None:
+        packet["poll_turn"] = suffix
+    return packet
 
 
 def timing_table(packet):
@@ -100,6 +154,10 @@ def timing_table(packet):
 def check(packet):
     if packet["count"] != packet["expected"] or packet["flags"] or any(row["flags"] for row in packet["rows"]):
         raise ValueError("SFE1 fixture failed")
+    turn = packet.get("poll_turn")
+    if turn and (turn["count"] != turn["expected"] or turn["flags"] or
+                 any(row["flags"] or not row["done"] for row in turn["rows"])):
+        raise ValueError("SPT1 fixture failed")
     if packet["mailbox"]:
         kind, value, lo, hi = packet["mailbox"]["result"]
         if kind not in (1, 3, 8, 9, 10) or not lo <= value <= hi:
@@ -110,11 +168,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--poll-turn", action="store_true", help="show the SPT1 suffix only")
     parser.add_argument("--check", action="store_true", help="require a complete fixture and passing mailbox")
     args = parser.parse_args()
     try:
         packet = decode(args.packet.read_bytes())
-        if args.json:
+        if args.poll_turn:
+            if "poll_turn" not in packet:
+                raise ValueError("Missing SPT1 suffix")
+            print(json.dumps(packet["poll_turn"], indent=2))
+        elif args.json:
             print(json.dumps(packet, indent=2))
         else:
             timing_table(packet)

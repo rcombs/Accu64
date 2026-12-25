@@ -1,0 +1,34 @@
+#ifndef ACCU64_SI_SERIAL_POLL_TURN_H
+#define ACCU64_SI_SERIAL_POLL_TURN_H
+
+#define SPT_TRAIN_WORDS 12
+#define SPT_POLLS 48
+#define SPT_POLL_WORDS (6 * SPT_POLLS + 2)
+#define SPT_RECENT_AGE 288
+#define SPT_QUIET_AGE 6240
+#define SPT_IMEM 0xa4001200
+#define SPT_LOOP 16
+#define SPT_RECENT 32
+#define SPT_EARLY 64
+
+#define SPT_PC 0
+#define SPT_ORIGIN 4
+#define SPT_PAYLOAD 8
+#define SPT_EDGE 12
+#define SPT_RI 20
+#define SPT_GUARD 28
+#define SPT_GUARD_VALUE 40
+#define SPT_OFFER 44
+#define SPT_STORE_CLOSE 56
+#define SPT_PRE 60
+#define SPT_STAMPS 72
+#define SPT_POST 96
+#define SPT_MI 108
+#define SPT_VALUES 120
+#define SPT_POLL_STAMPS 136
+#define SPT_RETURNED 148
+#define SPT_DONE 152
+#define SPT_EDGE_SEEN 156
+#define SPT_TRACE_BYTES 160
+
+#endif

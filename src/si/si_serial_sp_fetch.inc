@@ -1,4 +1,5 @@
 #include "si_serial_sp_fetch.h"
+#include "si_serial_poll_turn.h"
 
 enum {
     SFE_SCOPE = SFO_COMPACT, SFE_COMPACT = 0, SFE_MAGIC = 0x53464531, /* SFE1 */
@@ -27,7 +28,8 @@ struct sfe_packet {
 };
 
 struct sfe_sp_save {
-    uint32_t words[2][SFE_BODY_WORDS];
+    uint32_t words[2][SPT_POLL_WORDS];
+    unsigned count[2];
     bool active;
 };
 
@@ -59,7 +61,7 @@ static void sfe_restore_sp(void)
         return;
     for (unsigned place = SFE_DMEM; place <= SFE_IMEM; ++place) {
         volatile uint32_t *const code = (volatile uint32_t *)(uintptr_t)sfe_pc[place];
-        for (unsigned word = 0; word < SFE_BODY_WORDS; ++word)
+        for (unsigned word = 0; word < save->count[place - SFE_DMEM]; ++word)
             code[word] = save->words[place - SFE_DMEM][word];
     }
     fence();
@@ -255,6 +257,7 @@ static void sfe_run(struct accu_result *result, volatile struct sfe_packet *p,
     const uint32_t sp_irq = *mi_irq & 1u;
     for (unsigned place = SFE_DMEM; place <= SFE_IMEM; ++place) {
         volatile const uint32_t *const code = (volatile const uint32_t *)(uintptr_t)sfe_pc[place];
+        save->count[place - SFE_DMEM] = SFE_BODY_WORDS;
         for (unsigned word = 0; word < SFE_BODY_WORDS; ++word)
             save->words[place - SFE_DMEM][word] = code[word];
     }
