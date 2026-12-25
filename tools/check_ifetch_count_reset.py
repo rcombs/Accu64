@@ -17,15 +17,20 @@ GAPS = (0, 1, 2, 3, 5, 8)
 MODES = ("retain", "zero", "nonzero")
 CONSUMERS = ("dependent-sw", "independent-sw", "copy", "nop")
 SCT_GAPS = (1, 2, 8)
+SCT_SP_GAPS = (0, 1, 2)
+SCT_SP_PROFILES = (0x24, 0x28)
+SCT_PROFILES = (0x1c, 0x20) + SCT_SP_PROFILES
 
 
 def schedule(profile):
-    consumers = profile in (0x1c, 0x20)
-    cells = tuple(product(range(2 if consumers else len(TARGETS)), range(6),
-                          SCT_GAPS if consumers else GAPS,
+    sp = profile in SCT_SP_PROFILES
+    consumers = profile in SCT_PROFILES
+    targets = range(2, 4) if sp else range(2 if consumers else len(TARGETS))
+    gaps = SCT_SP_GAPS if sp else SCT_GAPS if consumers else GAPS
+    cells = tuple(product(targets, range(6), gaps,
                           range(2 * len(CONSUMERS) if consumers else len(MODES))))
     for visit in range(2):
-        reverse = bool(visit) != (profile in (0x10, 0x20))
+        reverse = bool(visit) != (profile in (0x10, 0x20, 0x28))
         for target, phase, gap, mode in reversed(cells) if reverse else cells:
             yield visit, target, gap, mode, phase
 
@@ -54,7 +59,7 @@ def decode(data):
      cause0, cause1, busy0, busy1) = HEADER.unpack_from(data)
     plan = tuple(schedule(profile))
     consumers = magic == b"SCT1"
-    valid = (version == 1 and profile in (0x1c, 0x20) if consumers else
+    valid = (version == 1 and profile in SCT_PROFILES if consumers else
              magic == b"SCR1" and version in (1, 2) and profile in (0xc, 0x10))
     if (not valid or stride != ROW.size or expected != len(plan) or complete > expected or
             len(data) != HEADER.size + complete * ROW.size or (mailbox and
@@ -135,7 +140,7 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
-        consumers = p["profile"] in (0x1c, 0x20)
+        consumers = p["profile"] in SCT_PROFILES
         grouped = list(consumer_groups(p) if consumers else pairs(p))
         width = 2 * len(CONSUMERS) if consumers else len(MODES)
         result = p["mailbox"] and p["mailbox"]["result"]

@@ -1113,7 +1113,7 @@ ID | Test | Run | Registration
 1454 | cpu.ifetch-ai | [`test`](../src/icache/ifetch_ai.c#L204) | [`ifetch_ai.c`](../src/icache/ifetch_ai.c#L287)
 1455 | cpu.ifetch-empty | [`test`](../src/icache/ifetch_empty.c#L154) | [`ifetch_empty.c`](../src/icache/ifetch_empty.c#L224)
 1456 | cpu.ifetch-refresh | [`select_refresh_profile`](../src/icache/ifetch_refresh.c#L409) | [`ifetch_refresh.c`](../src/icache/ifetch_refresh.c#L427)
-1457 | cpu.ifetch-uncached | [`test`](../src/icache/ifetch_uncached.c#L468) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L588)
+1457 | cpu.ifetch-uncached | [`test`](../src/icache/ifetch_uncached.c#L468) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L589)
 1458 | cpu.ifetch-uncached-row13 | [`row13_profile`](../src/icache/ifetch_opcode_row13.c#L16) | [`ifetch_opcode_row13.c`](../src/icache/ifetch_opcode_row13.c#L38)
 1459 | cpu.ifetch-uncached-row48 | [`test`](../src/icache/ifetch_opcode_row.inc#L255) | [`ifetch_opcode_row48.c`](../src/icache/ifetch_opcode_row48.c#L11)
 1460 | rsp.imem-first-fetch | [`test`](../src/rsp/imem_first_fetch.c#L259) | [`imem_first_fetch.c`](../src/rsp/imem_first_fetch.c#L328)

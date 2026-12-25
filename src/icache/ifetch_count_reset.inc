@@ -12,6 +12,7 @@ enum {
     SCR_BAD_WORD = 16, SCR_BAD_RESTORE = 32, SCR_BAD_MATCH = 64,
     SCT_MAGIC = 0x53435431, /* SCT1 */
     SCT_FORWARD = 0x1c, SCT_REVERSE = 0x20,
+    SCT_SP_FORWARD = 0x24, SCT_SP_REVERSE = 0x28,
     SCT_DEPENDENT = 0, SCT_INDEPENDENT, SCT_COPY, SCT_NOP, SCT_CONSUMERS,
     SCT_EPOCHS = 2, SCT_MODES = SCT_EPOCHS * SCT_CONSUMERS,
     SCT_GAPS = 3, SCT_CELLS = 2 * SCR_PHASES * SCT_GAPS * SCT_MODES,
@@ -21,6 +22,7 @@ static const uint8_t scr_gaps[SCR_GAPS] __attribute__((section(".rodata.scr_gaps
     0, 1, 2, 3, 5, SCR_MAX_GAP,
 };
 static const uint8_t sct_gaps[SCT_GAPS] = {1, 2, SCR_MAX_GAP};
+static const uint8_t sct_sp_gaps[SCT_GAPS] = {0, 1, 2};
 static const uintptr_t scr_targets[SCR_TARGETS] __attribute__((section(".rodata.scr_targets"))) = {
     SCR_BODY, SCR_BODY | 0x20000000u, SCR_DMEM, SCR_IMEM,
 };
@@ -216,7 +218,7 @@ static void scr_score_sample(struct accu_result *result, const struct scr_row *r
     if (mode == SCR_RETAIN) {
         const unsigned phase = r->phase % 3, half = r->phase & 1;
         const unsigned first = retain[target].first[phase] + r->gap * retain[target].spacing;
-        const unsigned lead = dependency ? 0 : target == SCR_WARM ? 1 : 2;
+        const unsigned lead = dependency || target == SCR_DATA ? 0 : target == SCR_WARM ? 1 : 2;
         early = (first + half) / 2;
         late = (first + retain[target].lag + half - lead) / 2;
         close = retain[target].close[phase];
@@ -226,7 +228,7 @@ static void scr_score_sample(struct accu_result *result, const struct scr_row *r
         late = write[target][r->gap].late;
         close = write[target][r->gap].close;
         observed_close = 2 * (s->close[0] - epoch) + close_half;
-        if (!dependency) {
+        if (!dependency && target != SCR_DATA) {
             if (target == SCR_WARM)
                 late = early;
             else if (r->gap != 1)
@@ -239,14 +241,24 @@ static void scr_score_sample(struct accu_result *result, const struct scr_row *r
        the same close as its dependent counterpart for each store
        condition. The cached alias pays only the one-clock dependency.
        VR4300 User's Manual §6.3.3, MFC0 (p. 469) and Chapter 19. */
-    if (!dependency) {
-        if (target == SCR_WARM)
-            --close;
-        else if (mode == SCR_RETAIN || r->gap != 1)
+    if (target == SCR_DATA) {
+        /* The late GPR is shared by all four SP consumers. A store
+           adds three CPU clocks at the same dependency. After the
+           adjacent Count write and read, the dependent arm closes
+           one clock earlier than the independent arm. */
+        close += !dependency && mode != SCR_RETAIN && r->gap == 0;
+        if (consumer >= SCT_COPY)
             close -= 3;
+    } else {
+        if (!dependency) {
+            if (target == SCR_WARM)
+                --close;
+            else if (mode == SCR_RETAIN || r->gap != 1)
+                close -= 3;
+        }
+        if (target == SCR_RAM && consumer >= SCT_COPY)
+            close -= 6;
     }
-    if (target == SCR_RAM && consumer >= SCT_COPY)
-        close -= 6;
 
     accu_timing_check(result, observed_close, close, close);
     if (dependency)
@@ -298,12 +310,14 @@ static void scr_run(struct accu_result *result, unsigned profile)
     }
 
     struct scr_packet *const p = &SCR_PACKET;
-    const bool consumers = profile == SCT_FORWARD || profile == SCT_REVERSE;
-    const bool reverse = profile == SCR_REVERSE || profile == SCT_REVERSE;
+    const bool sp_consumers = profile == SCT_SP_FORWARD || profile == SCT_SP_REVERSE;
+    const bool consumers = sp_consumers || profile == SCT_FORWARD || profile == SCT_REVERSE;
+    const bool reverse = profile == SCR_REVERSE || profile == SCT_REVERSE || profile == SCT_SP_REVERSE;
     const unsigned cells = consumers ? SCT_CELLS : SCR_CELLS;
     const unsigned modes = consumers ? SCT_MODES : SCR_MODES;
     const unsigned gaps = consumers ? SCT_GAPS : SCR_GAPS;
-    const uint8_t *const gap_values = consumers ? sct_gaps : scr_gaps;
+    const uint8_t *const gap_values = sp_consumers ? sct_sp_gaps : consumers ? sct_gaps : scr_gaps;
+    const unsigned first_target = sp_consumers ? SCR_DATA : SCR_WARM;
     memset(p, 0, offsetof(struct scr_packet, rows));
     p->magic = consumers ? SCT_MAGIC : SCR_MAGIC;
     p->version = consumers ? 1 : 2;
@@ -340,7 +354,7 @@ static void scr_run(struct accu_result *result, unsigned profile)
                     struct scr_row row = {.visit = visit, .mode = k % modes,
                         .gap = gap_values[k / modes % gaps],
                         .phase = k / (modes * gaps) % SCR_PHASES,
-                        .target = k / (modes * gaps * SCR_PHASES)};
+                        .target = first_target + k / (modes * gaps * SCR_PHASES)};
                     const unsigned consumer = consumers ? row.mode / SCT_EPOCHS : SCT_DEPENDENT;
                     const unsigned mode = consumers ? (row.mode % SCT_EPOCHS ? SCR_NONZERO : SCR_RETAIN) : row.mode;
                     scr_measure(&row, mode, consumer);
