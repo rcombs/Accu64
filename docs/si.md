@@ -1647,6 +1647,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wrh1.z64 559 0x64
 python3 -B tools/check_si_wr64_history.py mailbox.bin --check
 ```
 
+### Register contention after WR64B
+
+On NTSC, #559 selectors `0x78` and `0x7c` run WRC1 in opposite
+orders with opposite quiet BANK polarities. Each runs every opening
+from +1 through +28 CPU clocks at all three offer shifts. Selector
+`0x80` exports the compact Default schedule. It covers +1, the
+second rise at +11, the settled read at +16, and the existing +36
+SI status anchor.
+
+The warmed WR64B store uses the same PC for all visits. The fixture
+keeps the 96-Count BANK brackets, the dependent PIF reference, and
+the calibrated DPC origin from WRR1. The register-only clock visit
+marks the load slot at the same PC and the load visit closes with
+a Count triplet after its dependent OR. The quiet SI_STATUS sham
+locates the residue with a 25-clock return. Its other two residues
+take 24 clocks. VI_WIDTH has a separate same-opening sham and holds
+a programmed value of 320 with scanout stopped.
+
+The ROM grades the added clocks for each endpoint and the quiet
+sham duration. SI_STATUS and VI_WIDTH have the same added delay in
+each matched cell. The delay holds at three clocks around +7 through
++9, rises again around +10 through +12, and ends at +15 for slow-sham
+residues 0 and 1 or +16 for residue 2. Both reads match their shams
+at every later opening through +28. SI_STATUS still reports 0x561
+with sticky error graded separately.
+
+At six openings, a separate visit posts a new value to SI_DRAM_ADDR
+at the same store PC and checks its readback at retirement. Its +1
+read takes four or six extra clocks according to the quiet phase.
+Its reads at +7, +10, +13, +19 and +28 match their endpoint shams.
+The ROM checks the raw register values, guarded uploads and readbacks,
+IRQ and ACK ownership, and restoration. The endpoint comparison
+identifies which reads share the delay and leaves the internal
+arbitration path unresolved.
+[VR4300 User's Manual §§4.6.5, 6.3.3 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrc1.z64 559 0x78
+python3 -B tools/check_si_wr64_contention.py mailbox.bin --check
+```
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
