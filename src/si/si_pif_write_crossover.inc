@@ -126,10 +126,12 @@ static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
                                  (mid ? (dma ? SIR_PERIOD_COUNT : 0) : SIR_PERIOD_COUNT / 2);
         const unsigned following = t->offer[0] - t->reference[0] + settled;
         const unsigned center = following > plateau ? following : plateau;
-        /* Either WR64B history can move an additional period with
-           the same opening and busy witness. A DMA offer includes
-           source service before serial retirement. */
-        const unsigned late = (dma ? 2 : 1) * SIR_PERIOD_COUNT;
+        /* Either WR64B history can move an additional period. The
+           forward half-period direct cut at +552 Count also repeated
+           a late retirement with the same opening and busy witness,
+           both before and after introducing quiet retirement polling. */
+        const bool word_crossover = !dma && r->age == 528 && r->phase == SIR_PERIOD_COUNT;
+        const unsigned late = (dma || word_crossover ? 2 : 1) * SIR_PERIOD_COUNT;
         bool passed = pxr_edge(t->idle, center, late) & pxr_edge(t->irq, center, late);
 
         if (r->age == PXR_FIRST) {
