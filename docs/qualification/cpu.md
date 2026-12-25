@@ -5027,6 +5027,46 @@ The addressed handoff SHA-256 is
 The ROMs, raw packets and fitted openings are indexed under
 `Accu64Validation/runs/icl-refill-vs-cause-40371bff/`.
 
+### ICL1 graded B return across the VI edge
+
+Arguments 21 and 22 retain the independent B-return Count pair
+through the closing observation. The exact return-to-close tail
+is three CPU clocks on every visit. The diagnostic
+[arrival sweep](</Volumes/TAS-Mini External/Accu64Validation/runs/d51aac5c0fa5a279dac4cd29809f890c4034573613669eae2a7a1b1affc78b94/README.md>)
+matched two paused visits at the target and both following IRQs,
+CPU/RCP phase and local RI BANK reads. B returned at clock 81 or
+82 and the close followed three clocks later.
+
+The grade selects the settled same-page cost from the measured
+following IRQ bracket and a conservative guard for either flank.
+The directly witnessed passing-V interior has two allowed returns
+per qualified IRQ residue. With refresh paused the sets are
+91/93 and 92/93 clocks from IRQ to B return. With refresh enabled
+the same sets are shifted by 75 clocks. Empty V with refresh enabled
+has sets 123/124 and 123/125. Paused empty-V visits at those
+arrivals have already passed the short HSYNC interlock and score
+the quiet cost exactly. The ROM checks discrete set membership
+using the pre-OPEN Cause transition as the per-visit phase witness.
+
+The two nominal NTSC SummerCart64 boots passed arguments 21 and 22
+in reciprocal refresh orders, plus holdouts 0, 7, 8 and 12 across
+the two boots. Each arrival scope took about 21 seconds. A temporary
+qualification ROM repeated both refresh treatments at H_SYNC 3091
+and 3095 with matching LEAP values. These shorten or lengthen the
+line period by about 646 ppm and exercise additional CPU/RCP/VI
+alignments on the same console.
+
+All 9,984 arrival visits across the nominal and altered-period
+runs passed the three-clock return-to-close check. The ROM applied
+1,294 exact quiet checks and 814 direct-IRQ return-set checks with
+no misses. Empty-V crossings outside the qualified aperture
+retain their lower bound. The two-clock set for the sustained
+hold still leaves the choice of return cycle within that set
+unresolved.
+
+The code and complete receipts are indexed under
+`Accu64Validation/runs/ea25448d309725055ed9ea2e6649df689ef6abecc459ea79fb8c403f02ab718a/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
