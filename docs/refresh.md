@@ -506,12 +506,59 @@ and the terminal interval separately. The decoder compares
 unchanged prefixes at overlapping realized terminal ages and
 reports the remaining terminal phase difference.
 
+The 24-clock resident treatment scores the released terminal only when
+the entire offer bracket lies at least 96 CPU clocks after BANK. It
+checks 57 clocks after removing the gap, or 58 at cut phase 1 modulo
+three. An earlier bracket can still include the release edge. The
+exact no-refresh control and zero-gap resident bound apply separately.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 preceding-refill.z64 2467 00000011
 python3 -B tools/check_ri_penultimate_bank.py mailbox.bin --check
 ```
 
 [Original-console qualification](qualification/memory.md#dsr1-preceding-refill-placement)
+
+#### First dirty eviction in a mixed train
+
+Cold #2467 selectors `0x13` and `0x14` sweep the first dirty
+replacement in a train that starts with fourteen clean allocations.
+Each prefix line uses all four stores from the warmed DSR1 loop.
+The next two victim indices are primed clean, dirty at the penultimate
+line, or dirty at both lines. The targets are physical `0x1b84e0`
+and `0x1b84f0`. Their primed victims are at `0x1b64e0` and
+`0x1b64f0`. All arms use the same allocating SW at `0x801a630c`.
+
+Separate visits stop before the penultimate SW, immediately after
+that allocating SW, or immediately after the final allocating SW.
+Only the final cut completes the three remaining stores on the
+penultimate line. Each visit records a Count triplet at the opening
+and closing of the resident store path. The RI reads bracket the train
+from outside it.
+
+The quiet pre-field fixture fixes the starting video state and gates
+all six opening phases against the in-fixture DPC origin. The
+reciprocal selectors exercise both BANK directions. After the
+interval the ROM checks the cache tags and reads the old backing
+words before its own cleanup flush. It then checks the written
+words, the untouched guards and the dirty victim writebacks.
+
+The ROM compares the measured BANK-relative opening brackets across
+the nine arms at each gate. Quiet cuts check the exact time for each
+CPU phase. A dirty penultimate victim leaves the first allocating
+SW's quiet cut unchanged and adds 13 CPU clocks at the next allocating
+SW. A dirty final victim leaves that quiet cut unchanged. During the
+sweep the ROM requires quiet timing if the entire projected quiet
+closing bracket precedes BANK by at least 16 clocks. When that bracket
+lies within +42–244 clocks, it requires 36–96 extra CPU clocks. The
+individual transitions between these regions remain in the capture.
+[VR4300 User's Manual §§4.6.6–7](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dirty-eviction.z64 2467 00000013
+python3 -B tools/check_ri_mixed_eviction.py mailbox.bin --check
+```
 
 ## Other tests affected by refresh
 
