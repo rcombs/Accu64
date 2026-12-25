@@ -541,6 +541,68 @@ contains both new console and pinned native packets, the original
 version 1 and 2 packets, and signed comparisons with issue intersections.
 [Fixture and decoder](../si.md#posted-pif-data-read-return-aperture)
 
+### PIF store clock qualification
+
+The updated #559/14 grade retains the SIPR5 actor and 42-arm packet.
+The +1536 Count rows in the new captures still showed raw MI.SI
+pending and both SI busy bits clear at the start of the load. A
+first scored capture returned in 1,304 Count, below the provisional
+absolute range of 1,400–1,610 Count. Compared with the archived
+SIPR5 capture, initial status sampling and other MI bits differed.
+Store offer, write acceptance and the early interrupt still lined up.
+The grade uses each active arm's excess over its same-address,
+same-visit idle control. All 40 closes share one Count residue modulo
+48 in each dispatch. The two final cold boots and warm dispatch had
+324–435 Count of excess at +1536. Both pinned native builds reproduced
+their supplied packets byte for byte and failed the promoted grade.
+At +1536, MI.SI was clear in each active arm and the read took 84–85
+Count on ares or 772–773 Count on Mupen.
+
+#559/2c uses a preceding settled guard read to recover both CPU
+halves of Count. Each history covers all 96 write-opening clocks
+and repeats the separate read cuts in reverse order. In the read
+visits the target SW itself took two CPU clocks from the final offer
+stamp to the first retirement stamp. The recent-read history delayed
+both write-only witnesses and the early dependent read close at
+matched openings. The CPU-visible retirement of the store therefore
+does not determine either later edge on its own. The preceding
+serial activity affects both edges. These samples do not resolve the
+PIF's internal acceptance instant.
+
+Both final cold boots and the warm holdout passed all 864 PWC1 rows.
+The cold boots anchored opposite halves of Count. These measured
+ranges include both traversal orders and the full set of tested phases.
+
+| History | SI idle bracket (Count) | MI.SI rise bracket (Count) | +1024 dependent close (Count after store opening) |
+| --- | ---: | ---: | ---: |
+| Quiet | 831–979 | 843–959 | 2,663.5–2,784 |
+| Recent read | 1,020–1,141 | 1,005–1,147 | 2,843.5–2,915.5 |
+| Recent upload | 831–1,033 | 843–1,012 | 2,663.5–2,747.5 |
+
+A warm scout at quiet phase 95 took about two extra periods to
+clear SI busy and raise MI.SI with the same store opening and
+retirement. The ROM grades the signed difference and timing bands
+over the independently exercised first 48 store-opening clocks.
+It retains the late half and the intermediate read cuts for
+diagnosis. At +1792 Count, the quiet phase-0 and phase-24 controls
+landed 58 and 59 periods after the nominal store epoch, respectively,
+in every final capture. Phases 1 and 25 each spanned two adjacent
+return edges. The pinned native builds both failed the write grade.
+
+An earlier cold run found two +1920 reads at phase 72 one CPU clock
+before a period boundary. The matching earlier capture agreed on
+the reference half, offer, retirement and load opening. The first
+divergence was the dependent-use close. The final scorer allows one
+CPU clock on either side of a boundary and assigns that observation
+to the same period. One final cold read landed one CPU clock after
+its boundary. The store and read opening checks retain their exact
+CPU phase.
+
+The `pif-store-read-clock-a56de27efe8e` archive contains the
+scoped ROMs, raw packets, earlier captures, pinned native comparison
+and request revision.
+[PWC1 fixture and decoder](../si.md#pif-store-completion-and-read-eligibility)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
