@@ -7,10 +7,11 @@ profile.
 
 Press B at the countdown to open the menu, then use C-down on each listed
 test to exclude it. To build a ROM with the exclusions already set, pass
-the space-separated IDs as `ACCU64_SKIP_TESTS`. With a cartridge USB debug
-link, send [`CONFIG SKIP <ids>`](development.md#batch-configuration) with
-the same list. Batch reports retain the exclusions as `SKIPPED` with
-reason `0x00010000`. Press A on a test or send `RUN <id>` to execute it.
+the space-separated IDs as `ACCU64_SKIP_TESTS` to `make`. With a cartridge
+USB debug link, send [`CONFIG SKIP <ids>`](development.md#batch-configuration) with
+the same list. Batch reports retain configured exclusions as `SKIPPED` with
+reason `0x00010000` for build-time exclusions or `0x08000000` for runtime
+exclusions. Press A on a test or send `RUN <id>` to execute it.
 
 | Emulator configuration | Batch exclusions |
 | --- | --- |

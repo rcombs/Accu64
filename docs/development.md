@@ -233,6 +233,13 @@ matching symbols in `build/accu64.elf`.
 Byte-for-byte reproduction applies to the same clean Git revision with the
 same ROM options.
 
+Build with `make N64_ROM_ELFCOMPRESS=0` to boot from an uncompressed resident
+ELF. The build puts it after the overlays and keeps the PI fixtures and
+overlay directory at their usual cartridge offsets. The default is RDK's
+level 1 (LZ4). Level 3 (Shrinkler) compresses the resident ELF further.
+The cartridge image has a fixed size. Changing the level repacks the ROM
+on the next build.
+
 Accu64 exports the submodule's pinned boot sources into the build directory,
 applies the [IPL3 instrumentation patch](../patches/rdk-ipl3.patch), and
 builds `build/accu64-ipl3.z64`.
@@ -418,10 +425,11 @@ resident code stay resident. Each overlay starts with its callable test
 tables. The link checks the window size and rejects cross-overlay
 references or calls from resident code into an overlay.
 
-The runner checks the resident flags before resolving a test. It reuses
-the active group and loads a different one using PI DMA and instruction
-cache invalidation. Cleanup finishes before a test's overlay can be
-replaced. The resident summary and USB report show the first load error.
+The runner checks the resident flags before resolving a test. It finds each
+group in the `A64O` directory at the fixed `test_overlays.bin` cartridge
+offset. It reuses the active group and loads a different one using PI DMA
+and instruction cache invalidation. Cleanup finishes before a test's
+overlay can be replaced. The resident summary and USB report show the first load error.
 The runner preserves results already recorded in the batch and marks the
 remaining eligible rows as unexpectedly skipped. For debugging, select the
 active overlay's section in `accu64.elf`. The ROM's symbol table covers the
@@ -440,11 +448,11 @@ The countdown runs the Default suite. Press B at startup to open the menu,
 then C-left to choose Default or Fast. Use C-down on a test to toggle its batch
 exclusion. Start repeats the last suite.
 
-Build with `ACCU64_SKIP_TESTS='412 413'` to seed the batch exclusion list
-at boot. The controller and USB commands can change those defaults for
-the current session. Re-excluding a test with the controller after including
-it creates a runtime exclusion. `CONFIG SKIP` replaces the list with runtime
-exclusions.
+Build with `make ACCU64_SKIP_TESTS='412 413'` to seed the batch exclusion list
+at boot. The build checks the IDs against the test registry. The controller
+and USB commands can change those defaults for the current session.
+Re-excluding a test with the controller after including it creates a runtime
+exclusion. `CONFIG SKIP` replaces the list with runtime exclusions.
 
 Send these commands over a supported cartridge USB debug link. Settings
 apply until reset. Send the configuration commands before starting a batch.
