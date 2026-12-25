@@ -1158,9 +1158,11 @@ status result, then the second SW and the next status result.
 The WR64B worker uses a dependent PIF guard read as its serial
 phase reference, as in SOW1. It samples seven ordered, separate
 SI_STATUS reads with Count endpoints and no intervening MI
-reads or trace stores. Before that reference, two RI BANK transitions
-establish the refresh cadence, allowing a whole number of refresh
-opportunities between visible transitions. The copied worker warms
+reads or trace stores. Before that reference, the RI observer warms
+through an edge search. Two subsequent BANK transitions establish the
+refresh cadence, allowing a whole number of refresh opportunities
+between visible transitions. Each retained bracket must fit within
+96 Count. The copied worker warms
 before the projected next opportunity and gates the guard read after
 it has settled. The ROM checks the gate and that the entire train
 clears the following refresh. The v3 packet preserves the BANK
@@ -1484,7 +1486,8 @@ enabled and unchanged throughout the sweep.
 
 Each visit brackets an earlier RI BANK transition and projects
 four refresh opportunities ahead to position the dependent PIF
-guard read. The BANK observer leaves idle clocks between RI reads
+guard read. It primes the complete BANK observer before retaining any
+opening bracket. The observer leaves idle clocks between RI reads
 for the controller to service refresh. The returned guard word
 anchors the exact WR64B offer at one of two serial phases. The
 guarded DPC origin and Count
@@ -1524,6 +1527,50 @@ witnesses and the two stable tag outcomes.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 wrf1.z64 559 0x4c
 python3 -B tools/check_si_wr64_refresh.py mailbox.bin --check --rows
+```
+
+### First dependent SI return after WR64B
+
+On NTSC, #559 selectors `0x58` and `0x5c` run the WRR1 sweep in
+opposite orders. Selector `0x60` exports the eight-visit compact
+schedule used in Default. The full sweep crosses both quiet BANK
+polarities with six guard openings relative to the calibrated DPC
+origin. The returned PIF guard anchors the offer at one of the two
+WRF1 serial ages. The ROM checks the realized phase of that return
+and uses the same warmed WR64B store PC throughout.
+
+Each visit makes one early SI_STATUS or SI_DRAM_ADDR load with a
+dependent OR in the next instruction slot. The full sweep includes
+the immediately adjacent load, the SWS1 `SYNC; MFC0; MFC0` prefix,
+6, 9 and 12 intervening instructions, a single-slot sweep from
++28 through +37 CPU clocks and a +148-clock control. A NOP replaces
+WR64B for the status sham. Active and sham clock visits replace the
+load at the same PC with a Count triplet. The load visits use a
+triplet immediately after the dependent OR. These report the CPU
+instruction opening and close to one CPU clock. The interval includes
+waiting behind the posted store, the read response and the dependent
+use. The status word reports SI progress at the response. MI.SI
+polling begins after the observation.
+[VR4300 User's Manual §§4.6.5, 6.3.3 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+At the qualified PIF-return residues 2 and 3, the adjacent active
+read takes nine and seven CPU clocks more than the matched sham.
+The SWS1 prefix still adds six and four clocks. The +28-clock
+active read matches its sham and still returns `0x561`. At those
+residues, the active latch then returns `0x661` at +31 and +30,
+respectively, then `0x671` through +33 and `0x681` from +34 through
++37. The +148 control reads `0x691`. The ROM grades the narrower
+transition and turnaround windows at those measured residues and
+checks the stable outcomes across guard phases. Sticky error is
+checked separately. The
+DRAM-address visits return the starting cursor at +1 and +13,
+and the cursor advanced by eight bytes at +33 and +148. The ROM
+checks the raw values, matched return intervals, still-idle shams,
+guarded upload and readback, IRQ retirement and ACK.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrr1.z64 559 0x58
+python3 -B tools/check_si_wr64_return.py mailbox.bin --check --rows
 ```
 
 ### Direct PIF reply across a Count write
