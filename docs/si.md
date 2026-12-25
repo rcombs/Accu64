@@ -1316,7 +1316,11 @@ setup ceiling. The offer stamps span +144 to +624 Count in
 48-Count steps and include the +8,400 Count settled control.
 Each runs at two phases a half-period apart. The reverse order
 shifts opening by one CPU clock and starts polling 28 CPU clocks
-later than the forward path. The packet retains three Count taps
+later than the forward path. The first status read witnesses BUSY.
+The worker then leaves the register bus idle and resumes polling at
++640 Count for direct writes and +1,900 Count for WR64B, relative to
+the offer. Both starts precede the earliest graded completion window.
+The packet retains three Count taps
 at the guard reference, offer, and store close, plus the
 last-negative and first-positive reads for each terminal edge.
 The store slot follows the opening triplet's first tap by seven

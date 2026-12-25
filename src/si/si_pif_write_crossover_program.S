@@ -106,12 +106,28 @@ pxr_store:
        opening fixed. Each status and MI read has its own bracket. */
     beqz    $a3,.Lfirst
      nop
-    .rept 28
+    /* One setup clock, thirteen branch/delay-slot pairs, one NOP. */
+    li      $t0,12
+1:  bnez    $t0,1b
+     addiu  $t0,$t0,-1
     nop
-    .endr
 .Lfirst:
     mfc0    $ra,$9
     lw      $a3,24($s0)
+    /* Capture the early BUSY witness, then leave the register bus idle
+       during service. The earliest graded direct and DMA edges are
+       later than these offer-relative starts in both traversals. */
+    srl     $t0,$s2,16
+    ori     $t1,$zero,0xa480
+    beq     $t0,$t1,.Lquiet
+     li     $v0,1900
+    li      $v0,640
+.Lquiet:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$t4
+    sltu    $t0,$t0,$v0
+    bnez    $t0,.Lquiet
+     nop
     move    $s2,$zero
     move    $s3,$zero
     move    $a1,$zero
