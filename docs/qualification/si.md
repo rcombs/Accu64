@@ -755,6 +755,31 @@ PWC1 controls are in
 `Accu64Validation/runs/pif-write-recovery-crossover-91b2e1806e49`.
 [PXR1 fixture](../si.md#pif-read-to-write-terminal-crossover)
 
+#### PXR1 BANK-to-guard floor
+
+The original BANK-anchored cold packets measured 1,020–1,123 Count
+from the closing BANK tap through the posted stamp stores and the
+dependent guard LW to the first reference tap. The qualified warm
+packet measured 1,021–1,111 Count. An earlier warm packet using
+the same anchored worker reached 1,019 Count. The 960-Count floor
+leaves at least 59 Count of margin against these measurements.
+The fixed worker and 4,096-Count setup ceiling remain in place.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+[VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+The original ares and Mupen bypass packets measured 50–68 and
+45–63 Count respectively. All 96 visits in each fall below
+the floor, including the 50 ares and 47 Mupen visits whose
+prior flags were clear. On the new exact ROM, guard-restored
+ares measures 1,023–1,079 and guard-restored Mupen 1,022–1,079.
+Mupen still has the same five terminal timing misses.
+
+The addressed request SHA-256 is
+`c51c63d501a9b410f51ca90bc74acbb3234a611eb420d6a25d1441212da1312f`.
+New physical and native packets, exact ROMs and comparison
+scripts are in
+`Accu64Validation/runs/pif-serial-guard-with-posted-stores-c51c63d501a9`.
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
