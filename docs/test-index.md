@@ -1582,7 +1582,7 @@ ID | Test | Run | Registration
 2415 | cpu.dcache-dense-word-sweep | [`dws_test`](../src/dcache/dcache_dense_word.inc#L342) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L23)
 2417 | cpu.dcache-overlong-horizontal-end | [`test_overlong_default`](../src/dcache/dcache_zero_phase.inc#L1098) → [`test_mode`](../src/dcache/dcache_zero_phase.inc#L853) | [`dcache_zero_first_store.c`](../src/dcache/dcache_zero_first_store.c#L36)
 2418 | ri.refresh-with-zero-vertical-total (Count) | [`test`](../src/rdram/ri_refresh_vertical.c#L136) | [`ri_refresh_vertical.c`](../src/rdram/ri_refresh_vertical.c#L205)
-2419 | cpu.clean-sw-return-phase (CPU clocks) | [`test`](../src/dcache/clean_sw_return.c#L229) | [`clean_sw_return.c`](../src/dcache/clean_sw_return.c#L326)
+2419 | cpu.clean-sw-return-phase (CPU clocks) | [`test`](../src/dcache/clean_sw_return.c#L232) | [`clean_sw_return.c`](../src/dcache/clean_sw_return.c#L343)
 2420 | cpu.icache-victim-vs-prime (CPU clocks) | [`ivp_dispatch`](../src/icache/icache_victim_phase.inc#L233) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L313)
 2421 | vi.register-load-use (Count) | [`vrc_edge_compact`](../src/vi/vi_register_cadence.inc#L380) → [`vrc_run`](../src/vi/vi_register_cadence.inc#L320) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L446)
 2422 | vi.register-poll-stalls (Count) | [`vrc_train_compact`](../src/vi/vi_register_cadence.inc#L381) → [`vrc_run`](../src/vi/vi_register_cadence.inc#L320) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L447)

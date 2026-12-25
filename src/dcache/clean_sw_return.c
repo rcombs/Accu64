@@ -6,6 +6,7 @@
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 
 #include <rdk.h>
 
@@ -226,10 +227,25 @@ static void score(struct accu_result *result)
     }
 }
 
+#include "clean_sw_page_turn.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+
+    const unsigned profile = accu_test_argument();
+    uint32_t phase_origin = 0;
+    const bool have_phase = accu_guard_rcp_origin(&phase_origin);
+    if (profile) {
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
+        accu_probe_save_video();
+        accu_on_cleanup(accu_probe_restore_video);
+        const bool quiet = accu_probe_quiet_ntsc_video();
+        accu_exact(result, 0, 0);
+        csp_run(result, profile, phase_origin, quiet && have_phase);
         return;
     }
 
@@ -249,8 +265,7 @@ static void test(struct accu_result *result)
     PACKET.visits = VISITS;
 
     accu_after_cleanup(capture);
-    uint32_t phase_origin;
-    if (!accu_guard_rcp_origin(&phase_origin)) {
+    if (!have_phase) {
         PACKET.flags = BAD_PHASE;
         accu_exact(result, PACKET.flags, 0);
         return;
@@ -318,12 +333,15 @@ static void test(struct accu_result *result)
             PACKET.flags |= BAD_DEVICE;
     }
     accu_exact(result, PACKET.flags, 0);
-    if (!PACKET.flags)
+    if (!PACKET.flags) {
         score(result);
+        csp_run(result, CSP_FORWARD, phase_origin, true);
+    }
 }
 
 ACCU_TEST_TABLE(accu_clean_sw_return_tests) = {
     {ID, "cpu.clean-sw-return-phase (CPU clocks)", test,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_reciprocal_scope},
     {0},
 };

@@ -34,4 +34,22 @@
 #define CSW_SAVED_REGS ((CSW_SAVED_TAG + 15) & -8)
 #define CSW_LIVE_BYTES (CSW_SAVED_REGS + 64)
 
+#define CSP_DONOR        0x8025c200
+#define CSP_OTHER        (CSW_DEMAND + 0x1000 + CSW_PRIME)
+#define CSP_DONOR_PRIME  (CSP_DONOR + CSW_PRIME)
+#define CSP_WRITE_WORD   0xe57b312d
+#define CSP_DIRTY_WORD   0x47d38129
+#define CSP_DONOR_WORD   0x6139bd74
+#define CSP_OTHER_WORD   0xa0b4ed63
+#define CSP_AGE          384
+#define CSP_LAST_AGE     640
+
+#define CSP_RESIDENT     CSW_LIVE_BYTES
+#define CSP_INCOMING     (CSP_RESIDENT + 4)
+#define CSP_WRITE        (CSP_INCOMING + 4)
+#define CSP_DIRTY        (CSP_WRITE + 4)
+#define CSP_REMOTE_SEEN  (CSP_DIRTY + 4)
+#define CSP_DRAIN        (CSP_REMOTE_SEEN + 4)
+#define CSP_COMPLETE     (CSP_DRAIN + 4)
+
 #endif
