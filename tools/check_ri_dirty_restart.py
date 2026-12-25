@@ -20,6 +20,11 @@ PLANS = tuple((EARLY, tail, phase) for tail, phase in product(TAILS, range(6))) 
 )
 LADDER_CUTS = ((1, 1), (1, 2), (1, 4), (2, 4), (3, 4), (4, 4), (15, 4), (16, 4))
 LADDER_PLANS = tuple((EARLY, 0, p) for _, p in product(LADDER_CUTS, range(6)))
+ADMIT_GEOMETRIES = ((0, 4, False), (1, 1, False), (2, 4, False), (1, 1, True), (2, 4, True))
+ADMIT_LEADS = (
+    (EARLY, *range(1516, 1589, 6)),
+    (EARLY, *range(1356, 1429, 6)),
+)
 
 
 def relative(a, b):
@@ -36,9 +41,12 @@ def cycles(start, finish):
 
 def schedule(profile):
     plans = LADDER_PLANS if profile in (7, 8) else PLANS
-    cells = tuple(product(range(len(plans)), range(2), range(2)))
+    if profile in (9, 10):
+        cells = tuple(product(range(6 * len(ADMIT_LEADS[0])), range(2), range(len(ADMIT_GEOMETRIES))))
+    else:
+        cells = tuple(product(range(len(plans)), range(2), range(2)))
     for visit in range(2):
-        reverse = bool(visit) != (profile in (6, 8))
+        reverse = bool(visit) != (profile in (6, 8, 10))
         for plan, dirty, cold in reversed(cells) if reverse else cells:
             yield visit, plan, dirty, cold
 
@@ -54,20 +62,30 @@ def decode(data):
     h = HEADER.unpack_from(data)
     magic, version, profile, flags, complete, expected, stride, elapsed = h[:8]
     ladder = profile in (7, 8)
+    admission = profile in (9, 10)
     plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    if (magic != b"DSR1" or version not in ((3,) if ladder else (1, 2)) or profile not in (5, 6, 7, 8) or
+    versions = (4,) if admission else (3,) if ladder else (1, 2)
+    if (magic != b"DSR1" or version not in versions or profile not in (5, 6, 7, 8, 9, 10) or
             stride != ROW.size or expected != len(plan) or complete > expected or
             len(data) != HEADER.size + complete * ROW.size or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Incorrect DSR1 layout or selection")
     code, store, restart, target, victim, origin, boot, vertical, horizontal = h[8:17]
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        visit, plan_id, cold, phase, bad, lead, tail, dirty = w[:8]
-        if ((visit, plan_id, dirty, cold) != plan[i] or
-                (lead, tail, phase) != plans[plan_id]):
+        visit, plan_id, arm, phase, bad, lead, tail, dirty = w[:8]
+        if (visit, plan_id, dirty, arm) != plan[i]:
             raise ValueError(f"Unexpected DSR1 row {i}")
-        lines, words = LADDER_CUTS[plan_id // 6] if ladder else (16, 4)
+        if admission:
+            expected_tail, words, dwell = ADMIT_GEOMETRIES[arm]
+            expected_plan = ADMIT_LEADS[dirty][plan_id // 6], expected_tail, plan_id % 6
+            lines, cold = 15, 0
+        else:
+            expected_plan = plans[plan_id]
+            lines, words = LADDER_CUTS[plan_id // 6] if ladder else (16, 4)
+            cold, dwell = arm, False
+        if (lead, tail, phase) != expected_plan:
+            raise ValueError(f"Unexpected DSR1 plan at row {i}")
         pre, op, cut, close, post, next_edge = [w[j:j + 3] for j in range(8, 26, 3)]
         done = w[33]
         metrics = None
@@ -80,6 +98,7 @@ def decode(data):
             metrics = dict(prefix=cycles(op, cut), tail=cycles(cut, close), total=cycles(op, close),
                            age=age, next_index=next_index, nominal=[nominal_lo, nominal_hi])
         rows.append(dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
+                         geometry=arm if admission else None, dwell=dwell,
                          lines=lines, last_words=words, tail=tail, dirty=dirty,
                          pre=pre, opening=op, cut=cut, close=close, post=post,
                          next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
@@ -92,6 +111,8 @@ def decode(data):
 
 
 def pairs(packet):
+    if packet["profile"] in (9, 10):
+        return
     groups = defaultdict(dict)
     for r in packet["rows"]:
         if r["done"] and not r["flags"]:
@@ -115,6 +136,8 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
+        if p["profile"] in (9, 10):
+            raise ValueError("Use check_ri_store_admission.py for #2467/9 and /10")
         groups = list(pairs(p))
         result = p["mailbox"] and p["mailbox"]["result"]
         print(f"DSR1 /{p['profile']} {p['complete']}/{p['expected']} visits, "

@@ -7,7 +7,6 @@
     .set noat
     .section .rodata.ri_dirty_restart,"a",@progbits
     .balign 32
-    .globl dsr_image, dsr_store, dsr_restart
 
     .macro dsr_taps first,middle,last
     mfc0   \first,$9
@@ -25,12 +24,14 @@
     sw     \last,\slot+8($s0)
     .endm
 
-    .macro dsr_pc reg,label
+    .macro dsr_pc reg,image,label
     lui    \reg,DSR_CODE>>16
-    ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-dsr_image)
+    ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-\image)
     .endm
 
-dsr_image:
+    .macro dsr_worker image,store,restart,admission
+    .globl \image, \store, \restart
+\image:
     /* All D-cache indices are under test. Store the saved frame and
        later observations through fixed uncached scratch, off the path. */
     sd     $ra,DSR_SAVED($a0)
@@ -65,22 +66,22 @@ dsr_image:
      nop
     li     $t0,DSR_VICTIM
     li     $t3,DSR_DIRTY
-    beqz   $s6,.Lclean
+    beqz   $s6,.Lclean\@
      nop
 2:  sw     $t3,12($t0)
     addiu  $t0,$t0,16
     bne    $t0,$t1,2b
      nop
-    b      .Ltag_pre
+    b      .Ltag_pre\@
      nop
-.Lclean:
+.Lclean\@:
     lw     $t2,12($t0)
     or     $t2,$t2,$zero
     addiu  $t0,$t0,16
-    bne    $t0,$t1,.Lclean
+    bne    $t0,$t1,.Lclean\@
      nop
 
-.Ltag_pre:
+.Ltag_pre\@:
     li     $t0,DSR_VICTIM
     li     $t7,0x1ffff000
     li     $t8,0x0fffffc0
@@ -113,7 +114,11 @@ dsr_image:
        The warm arm addresses an unmatched tag. */
     cache  0x10,0($a1)
     cache  0x04,0($t0)
+    .if \admission
+    lw     $s6,DSR_DWELL($s0)
+    .else
     nop
+    .endif
     nop
     nop
     mfc0   $t1,$28
@@ -122,7 +127,7 @@ dsr_image:
     sync
 
     sru_refresh_poll
-    beqz   $v1,.Lflush
+    beqz   $v1,.Lflush\@
      lw    $t1,0($s1)
     dsr_record $v0,$t7,$t1,DSR_PRE
     addu   $t2,$t7,$s7
@@ -130,17 +135,21 @@ dsr_image:
     subu   $t0,$t0,$t2
     bltz   $t0,5b
      nop
-    dsr_pc $t9,.Lgate+20
+    dsr_pc $t9,\image,.Lgate\@+20
     accu_count_phase_jump $a2
 
     .balign 32
-.Lgate:
+.Lgate\@:
     .rept 5
     nop
     .endr
-    b      .Lopen
+    b      .Lopen\@
+    .if \admission
+     move  $a3,$s3
+    .else
      nop
-.Lopen:
+    .endif
+.Lopen\@:
     mfc0   $t0,$9
     nop
     nop
@@ -150,9 +159,16 @@ dsr_image:
     nop
     nop
     mfc0   $t2,$9
-    dsr_pc $t9,.Lcut
+    dsr_pc $t9,\image,.Lcut\@
+.Loffer\@:
+    .if \admission
+    /* The original allocating SW occupies the branch delay slot.
+       The prefix falls through; the redirected launch takes the branch. */
+    beq    $s2,$a0,.Lallocated\@
+    .else
     move   $a3,$s3
-dsr_store:
+    .endif
+\store:
     /* One allocating SW and three stores to the same 16-byte line.
        Keep the same store PCs across the interruption. See VR4300 UM
        §§4.6.6–7 and 11.3.2 for allocation and dirty writeback. */
@@ -161,22 +177,30 @@ dsr_store:
     sw     $s5,8($s2)
     sw     $s5,12($s2)
     addiu  $s2,$s2,16
-    bne    $s2,$a3,dsr_store
+    bne    $s2,$a3,\store
      nop
     jr     $t9
      nop
-.Lcut:
-    dsr_pc $t7,.Lresume
+.Lcut\@:
+    dsr_pc $t7,\image,.Lresume\@
     dsr_taps $t3,$t4,$t5
     jr     $a1
      nop
-.Lresume:
-    beq    $s2,$s4,.Lfinish
-     move  $a3,$s4
-    dsr_pc $t9,.Lfinish
-    b      dsr_store
+.Lresume\@:
+    .if \admission
+    b      .Ladmit_resume\@
      nop
-.Lfinish:
+    .rept 4
+    nop
+    .endr
+    .else
+    beq    $s2,$s4,.Lfinish\@
+     move  $a3,$s4
+    dsr_pc $t9,\image,.Lfinish\@
+    b      \store
+     nop
+    .endif
+.Lfinish\@:
     dsr_taps $t6,$t7,$t8
     sync
 
@@ -254,7 +278,7 @@ dsr_store:
     dsr_record $t1,$t2,$t3,DSR_WORDS
     ori    $t1,$zero,1
     sw     $t1,DSR_DONE($s0)
-.Lflush:
+.Lflush\@:
     li     $t0,DSR_VICTIM
     addiu  $t1,$t0,DSR_CACHE
 11: cache  0x01,0($t0)
@@ -279,11 +303,42 @@ dsr_store:
     jr     $ra
      nop
 
-    .org dsr_image+DSR_RESTART_OFF
-dsr_restart:
+    .org \image+DSR_RESTART_OFF
+\restart:
     jr     $t7
      nop
-    .org dsr_image+DSR_CODE_BYTES
+    .if \admission
+    .balign 32
+.Ladmit_resume\@:
+    beq    $s2,$s4,.Lfinish\@
+     move  $a3,$s4
+    b      .Loffer\@
+     move  $a0,$s2
+.Lallocated\@:
+    /* Isolate the first allocating SW. The dwell touches only this
+       resident image before the same-line writes and next allocation. */
+    beqz   $s6,.Ldwell_end\@
+     nop
+    .rept DSR_ADMIT_WAIT
+    nop
+    .endr
+.Ldwell_end\@:
+    addiu  $a2,$s2,16
+    beq    $a2,$s4,.Ltake_partial\@
+     nop
+    dsr_pc $t9,\image,.Lfinish\@
+    b      \store+4
+     nop
+.Ltake_partial\@:
+    b      .Lfinish\@
+     move  $s2,$a2
+    .endif
+    .org \image+DSR_CODE_BYTES
+
+    .endm
+
+    dsr_worker dsr_image,dsr_store,dsr_restart,0
+    dsr_worker dsr_admit_image,dsr_admit_store,dsr_admit_restart,1
 
     .globl dsr_word_cut
 dsr_word_cut:

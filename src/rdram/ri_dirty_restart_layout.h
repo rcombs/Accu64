@@ -5,6 +5,10 @@
 #define DSR_REVERSE     6
 #define DSR_LADDER_FORWARD 7
 #define DSR_LADDER_REVERSE 8
+#define DSR_ADMIT_FORWARD 9
+#define DSR_ADMIT_REVERSE 10
+#define DSR_ADMIT_PREFIX 15
+#define DSR_ADMIT_WAIT   24
 #define DSR_CODE        0x801a6000
 #define DSR_CODE_BYTES  0x800
 #define DSR_RESTART_OFF 0x700
@@ -34,6 +38,7 @@
 #define DSR_SAVED       120
 #define DSR_TRACE_BYTES 116
 #define DSR_LIMIT       200
+#define DSR_DWELL       204
 #define DSR_WORK_BYTES  208
 
 #ifndef __ASSEMBLER__
