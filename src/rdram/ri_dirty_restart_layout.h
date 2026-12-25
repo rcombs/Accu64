@@ -1,0 +1,41 @@
+#ifndef ACCU64_RI_DIRTY_RESTART_LAYOUT_H
+#define ACCU64_RI_DIRTY_RESTART_LAYOUT_H
+
+#define DSR_FORWARD     5
+#define DSR_REVERSE     6
+#define DSR_CODE        0x801a6000
+#define DSR_CODE_BYTES  0x800
+#define DSR_RESTART_OFF 0x700
+#define DSR_RESTART     (DSR_CODE + DSR_RESTART_OFF)
+#define DSR_VICTIM      0x801b6000
+#define DSR_TARGET      0x801b8400
+#define DSR_CACHE       0x2000
+#define DSR_BIAS        0x400
+#define DSR_PREFIX      16
+#define DSR_MARK        0x136a548b
+#define DSR_DIRTY       0x426d3189
+#define DSR_SEED        0x57a31c2d
+
+#define DSR_LEAD        0
+#define DSR_TAIL        4
+#define DSR_VSTATE      8
+#define DSR_PRE         12
+#define DSR_OPEN        24
+#define DSR_CUT         36
+#define DSR_CLOSE       48
+#define DSR_POST        60
+#define DSR_NEXT        72
+#define DSR_ITAGS       84
+#define DSR_DTAGS       92
+#define DSR_WORDS       100
+#define DSR_DONE        112
+#define DSR_SAVED       120
+#define DSR_TRACE_BYTES 116
+#define DSR_WORK_BYTES  200
+
+#ifndef __ASSEMBLER__
+struct accu_result;
+void accu_ri_dirty_restart(struct accu_result *, unsigned);
+#endif
+
+#endif

@@ -1,0 +1,130 @@
+"""Decode DSR1 fixed-PC store train and its instruction refill."""
+
+import argparse
+from collections import defaultdict
+from itertools import product
+import json
+from pathlib import Path
+from struct import Struct
+
+from scope_mailbox import decode as decode_mailbox
+
+HEADER = Struct(">4s52I")
+ROW = Struct(">34I")
+TAILS = (0, 8, 256)
+EARLY = 128
+NEAR = (1344, 1376, 1408, 1440, 1472)
+PERIOD = 1972
+PLANS = tuple((EARLY, tail, phase) for tail, phase in product(TAILS, range(6))) + tuple(
+    (lead, 8, 0) for lead in NEAR
+)
+
+
+def relative(a, b):
+    return (a - b + (1 << 31)) % (1 << 32) - (1 << 31)
+
+
+def half(stamps):
+    return relative(stamps[1], stamps[0]) - 1
+
+
+def cycles(start, finish):
+    return 2 * relative(finish[0], start[2]) + half(finish) - half(start)
+
+
+def schedule(profile):
+    cells = tuple(product(range(len(PLANS)), range(2), range(2)))
+    for visit in range(2):
+        reverse = bool(visit) != (profile == 6)
+        for plan, dirty, cold in reversed(cells) if reverse else cells:
+            yield visit, plan, dirty, cold
+
+
+def decode(data):
+    mailbox = None
+    if data.startswith(b"ASMB"):
+        mailbox, data = decode_mailbox(data)
+        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (2467, 0, "DSR1"):
+            raise ValueError("Expected the #2467 DSR1 mailbox")
+    if len(data) < HEADER.size:
+        raise ValueError("Truncated DSR1 header")
+    h = HEADER.unpack_from(data)
+    magic, version, profile, flags, complete, expected, stride, elapsed = h[:8]
+    plan = tuple(schedule(profile))
+    if (magic != b"DSR1" or version not in (1, 2) or profile not in (5, 6) or
+            stride != ROW.size or expected != len(plan) or complete > expected or
+            len(data) != HEADER.size + complete * ROW.size or (mailbox and mailbox["parameter"] != profile)):
+        raise ValueError("Incorrect DSR1 layout or selection")
+    code, store, restart, target, victim, origin, boot, vertical, horizontal = h[8:17]
+    rows = []
+    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+        visit, plan_id, cold, phase, bad, lead, tail, dirty = w[:8]
+        if ((visit, plan_id, dirty, cold) != plan[i] or
+                (lead, tail, phase) != PLANS[plan_id]):
+            raise ValueError(f"Unexpected DSR1 row {i}")
+        pre, op, cut, close, post, next_edge = [w[j:j + 3] for j in range(8, 26, 3)]
+        done = w[33]
+        metrics = None
+        if done:
+            age = [2 * relative(op[2], edge) + half(op) for edge in reversed(pre[:2])]
+            next_age = [relative(edge, pre[1]) for edge in next_edge[:2]]
+            next_index = (next_age[1] + PERIOD // 2) // PERIOD
+            nominal_lo = max(0, (relative(post[0], pre[1]) - 16) // PERIOD)
+            nominal_hi = max(0, (relative(post[1], pre[0]) + 16) // PERIOD)
+            metrics = dict(prefix=cycles(op, cut), tail=cycles(cut, close), total=cycles(op, close),
+                           age=age, next_index=next_index, nominal=[nominal_lo, nominal_hi])
+        rows.append(dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
+                         tail=tail, dirty=dirty, pre=pre, opening=op, cut=cut, close=close, post=post,
+                         next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
+                         done=done, metrics=metrics))
+    return dict(version=version, profile=profile, flags=flags, complete=complete,
+                expected=expected, elapsed=elapsed, code=code, store=store, restart=restart,
+                target=target, victim=victim, origin=origin, boot=boot, vertical=vertical,
+                horizontal=horizontal, ri=h[17:19], busy=h[19:21], saved=h[21:29], before=h[29:37],
+                after=h[37:45], restored=h[45:53], mailbox=mailbox, rows=rows)
+
+
+def pairs(packet):
+    groups = defaultdict(dict)
+    for r in packet["rows"]:
+        if r["done"] and not r["flags"]:
+            groups[r["visit"], r["plan"], r["dirty"]][r["cold"]] = r
+    for (visit, plan, dirty), by_cache in sorted(groups.items()):
+        if len(by_cache) != 2:
+            continue
+        a, b = by_cache[0]["metrics"], by_cache[1]["metrics"]
+        yield dict(visit=visit, plan=plan, dirty=dirty,
+                   overlap=max(a["age"][0], b["age"][0]) <= min(a["age"][1], b["age"][1]),
+                   prefix=[r["prefix"] for r in (a, b)], tail=[r["tail"] for r in (a, b)],
+                   nominal=[r["nominal"] for r in (a, b)], delta=b["tail"] - a["tail"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", type=Path)
+    parser.add_argument("--json", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    try:
+        p = decode(args.packet.read_bytes())
+        groups = list(pairs(p))
+        result = p["mailbox"] and p["mailbox"]["result"]
+        print(f"DSR1 /{p['profile']} {p['complete']}/{p['expected']} visits, "
+              f"flags {p['flags']:#x}, guest {result}")
+        for group in groups:
+            lead, tail, phase = PLANS[group["plan"]]
+            print("visit", group["visit"], "dirty", group["dirty"], "lead", lead, "lines", tail,
+                  "phase", phase, "prefix", group["prefix"], "tail", group["tail"],
+                  "delta", group["delta"], "nominal opportunities", group["nominal"],
+                  "overlap", group["overlap"])
+        if args.json:
+            args.json.write_text(json.dumps(dict(packet=p, pairs=groups), indent=2) + "\n")
+        if args.check and (p["version"] != 2 or p["flags"] or len(groups) * 2 != p["expected"] or
+                           not result or result[0] not in (3, 8) or not result[2] <= result[1] <= result[3]):
+            raise ValueError("DSR1 qualification failed")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

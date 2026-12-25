@@ -1,0 +1,325 @@
+#include "ri_dirty_restart_layout.h"
+#include "fault.h"
+#include "rdp/rdp_test.h"
+#include "scope_mailbox.h"
+
+enum {
+    DSR_MAGIC = 0x44535231, /* DSR1 */
+    DSR_SHORT = 8, DSR_LONG = 256, DSR_PHASES = 6,
+    DSR_EARLY = 128, DSR_PERIOD = 1972,
+    DSR_BAD_TAGS = 32, DSR_BAD_WORDS = 64,
+};
+
+static const uint16_t dsr_tails[] __attribute__((section(".rodata.dsr_tails"))) = {0, DSR_SHORT, DSR_LONG};
+static const uint16_t dsr_near_leads[] = {1344, 1376, 1408, 1440, 1472};
+enum {
+    DSR_EARLY_PLANS = DSR_PHASES * (sizeof dsr_tails / sizeof *dsr_tails),
+    DSR_PLANS = DSR_EARLY_PLANS + sizeof dsr_near_leads / sizeof *dsr_near_leads,
+    DSR_ROWS = VISITS * DSR_PLANS * 4,
+    DSR_MAX_WORDS = 4 * (DSR_PREFIX + DSR_LONG),
+    DSR_VICTIM_WORDS = DSR_CACHE / 4,
+};
+
+struct dsr_trace {
+    uint32_t lead, tail, dirty;
+    struct edge pre;
+    uint32_t open[3], cut[3], close[3];
+    struct edge post, next;
+    uint32_t i_tags[2], d_errors[2], words[3], done;
+};
+struct dsr_live {
+    struct dsr_trace trace;
+    uint64_t saved[10];
+};
+struct dsr_row {
+    uint32_t visit, plan, cold, phase, flags;
+    struct dsr_trace trace;
+};
+struct dsr_packet {
+    uint32_t magic, version, parameter, flags, complete, expected, stride, elapsed;
+    uint32_t code, store, restart, target, victim, origin, boot_stamp, boot_vertical, boot_horizontal;
+    uint32_t initial_ri, final_ri, busy_before, busy_after;
+    uint32_t saved[RFH_VI_WORDS], before[RFH_VI_WORDS], after[RFH_VI_WORDS], restored[RFH_VI_WORDS];
+    struct dsr_row rows[DSR_ROWS];
+};
+
+enum {
+    ACCU_dsr_code_OFFSET = ACCU_refresh_field_code_OFFSET, ACCU_dsr_code_BYTES = DSR_CODE_BYTES,
+    ACCU_dsr_live_OFFSET = ACCU_dsr_code_OFFSET + ACCU_dsr_code_BYTES,
+    ACCU_dsr_live_BYTES = DSR_WORK_BYTES,
+};
+#define DSR_PACKET (*(struct dsr_packet *)ACCU_SCRATCH(probe_packet))
+#define DSR_WORK ((volatile struct dsr_live *)UncachedAddr(ACCU_SCRATCH(dsr_live)))
+extern const uint32_t dsr_image[], dsr_store[], dsr_restart[];
+
+ACCU_SCRATCH_CHECK(dsr_code, DSR_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(dsr_live, DSR_WORK_BYTES, 8);
+ACCU_SCRATCH_BEFORE(dsr_code, dsr_live);
+_Static_assert(sizeof(struct dsr_trace) == DSR_TRACE_BYTES && sizeof(struct dsr_live) == DSR_WORK_BYTES &&
+               offsetof(struct dsr_trace, pre) == DSR_PRE && offsetof(struct dsr_trace, open) == DSR_OPEN &&
+               offsetof(struct dsr_trace, post) == DSR_POST && offsetof(struct dsr_trace, done) == DSR_DONE &&
+               offsetof(struct dsr_live, saved) == DSR_SAVED && sizeof(struct dsr_row) == 136 &&
+               offsetof(struct dsr_packet, rows) == 212 && sizeof DSR_PACKET <= ACCU_probe_packet_BYTES,
+               "DSR1 sampler and packet layout");
+_Static_assert(DSR_CODE == ACCU_SCRATCH_BASE + ACCU_refresh_field_code_OFFSET &&
+               DSR_VICTIM + DSR_CACHE + DSR_BIAS == DSR_TARGET &&
+               DSR_BIAS + 4 * DSR_MAX_WORDS < DSR_CACHE &&
+               (DSR_VICTIM >> 20) == ((DSR_TARGET + 4 * DSR_MAX_WORDS) >> 20) &&
+               ACCU_dsr_live_OFFSET + DSR_WORK_BYTES < DSR_VICTIM - ACCU_SCRATCH_BASE - 16 &&
+               DSR_TARGET + 4 * DSR_MAX_WORDS + 16 < ACCU_SCRATCH_BASE + ACCU_probe_packet_OFFSET,
+               "DSR1 same-bank disjoint work and two congruent data spans");
+
+static uint32_t dsr_seed(uintptr_t address)
+{
+    return DSR_SEED ^ (address & 0x1fffffffu);
+}
+
+static void dsr_seed_words(uintptr_t address, unsigned words)
+{
+    uint8_t *const cached = (void *)address;
+    data_cache_hit_writeback_invalidate(cached - 16, 4 * words + 32);
+    volatile uint32_t *const ram = UncachedAddr(cached);
+    for (int i = -4; i < (int)words + 4; ++i)
+        ram[i] = dsr_seed(address + 4 * (intptr_t)i);
+}
+
+static uint32_t dsr_count_half(const uint32_t s[3])
+{
+    return s[1] - s[0] - 1;
+}
+
+static bool dsr_taps(const uint32_t s[3], unsigned ticks)
+{
+    return dsr_count_half(s) <= 1 && s[2] - s[0] == ticks;
+}
+
+static int dsr_clocks(const uint32_t start[3], const uint32_t end[3])
+{
+    return 2 * (int32_t)(end[0] - start[2]) +
+           (int)dsr_count_half(end) - (int)dsr_count_half(start);
+}
+
+static void dsr_restore(void)
+{
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        if (refresh_read(regs[i]) != DSR_PACKET.saved[i])
+            refresh_write(regs[i], DSR_PACKET.saved[i]);
+}
+
+static void dsr_capture(struct accu_result *result)
+{
+    struct dsr_packet *const p = &DSR_PACKET;
+    p->elapsed = refresh_count() - p->elapsed;
+    p->busy_after = accu_refresh_devices_busy();
+    p->final_ri = refresh_read(RI_REFRESH);
+    rfh_vi(p->restored);
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        if (p->restored[i] != p->saved[i])
+            p->flags |= BAD_RESTORE;
+    if (p->busy_after != p->busy_before || !rfh_ri(p->final_ri, p->initial_ri))
+        p->flags |= BAD_RESTORE;
+    if (p->flags && result->kind != ACCU_FAULT)
+        accu_exact(result, p->flags, 0);
+    accu_probe_capture(RFH_ID, p, offsetof(struct dsr_packet, rows) + p->complete * sizeof(struct dsr_row));
+}
+
+static unsigned dsr_words(const struct dsr_trace *s)
+{
+    const unsigned written = 4 * (DSR_PREFIX + s->tail);
+    const unsigned first_victim = DSR_BIAS / 4;
+    const volatile uint32_t *const victim = (void *)(DSR_VICTIM | 0x20000000u);
+    const volatile uint32_t *const target = (void *)(DSR_TARGET | 0x20000000u);
+    const unsigned offsets[] = {first_victim + 3, first_victim + written - 1, first_victim + written + 3};
+    for (unsigned i = 0; i < 3; ++i) {
+        const uint32_t want = s->dirty && i < 2 ? DSR_DIRTY : dsr_seed(DSR_VICTIM + 4 * offsets[i]);
+        if (s->words[i] != want)
+            return DSR_BAD_WORDS;
+    }
+    for (int i = -4; i < DSR_VICTIM_WORDS + 4; ++i) {
+        const uint32_t want = s->dirty && i >= 0 && i < DSR_VICTIM_WORDS && (i & 3) == 3 ?
+                              DSR_DIRTY : dsr_seed(DSR_VICTIM + 4 * (intptr_t)i);
+        if (victim[i] != want)
+            return DSR_BAD_WORDS;
+    }
+    for (int i = -4; i < DSR_MAX_WORDS + 4; ++i) {
+        const uint32_t want = i >= 0 && (unsigned)i < written ? DSR_MARK : dsr_seed(DSR_TARGET + 4 * (intptr_t)i);
+        if (target[i] != want)
+            return DSR_BAD_WORDS;
+    }
+    return 0;
+}
+
+static unsigned dsr_check(const struct dsr_row *r, uint32_t origin, uint32_t ri)
+{
+    const struct dsr_trace *const s = &r->trace;
+    if (!s->done)
+        return BAD_PROGRESS;
+    unsigned flags = 0;
+    const uint32_t age = s->open[2] - s->pre.count.hi;
+    if (!dsr_taps(s->open, 4) || !dsr_taps(s->cut, 3) || !dsr_taps(s->close, 3) ||
+        2 * ((s->open[2] - origin) % 3) + dsr_count_half(s->open) != r->phase ||
+        age < s->lead || age > s->lead + 80 || s->cut[0] - s->open[2] > 2048 ||
+        s->close[0] - s->cut[2] > 12000 || s->post.count.lo - s->close[2] > 64)
+        flags |= BAD_TRACE;
+    if (!rfh_ri(s->pre.ri, ri) || !rfh_ri(s->post.ri, ri) || !rfh_ri(s->next.ri, ri) ||
+        !(s->pre.ri & BANK) || (s->post.ri ^ s->next.ri) != BANK ||
+        s->pre.count.hi - s->pre.count.lo > 96 || s->post.count.hi - s->post.count.lo > 96 ||
+        s->next.count.hi - s->next.count.lo > 96 || s->next.count.hi - s->post.count.hi > 6064)
+        flags |= BAD_TRACE;
+    if (s->lead == DSR_EARLY && s->tail != DSR_LONG &&
+        (((s->pre.ri ^ s->post.ri) & BANK) || s->post.count.hi - s->pre.count.lo >= DSR_PERIOD - 8))
+        flags |= BAD_TRACE;
+    if (s->tail == DSR_LONG && s->close[0] - s->cut[2] < 2 * DSR_PERIOD)
+        flags |= BAD_TRACE;
+    if (s->d_errors[0] || s->d_errors[1] || (r->cold ? (s->i_tags[0] & 0x80) != 0 :
+        !rfh_tag(s->i_tags[0], DSR_RESTART, 0x0fffff80, 0x80)) ||
+        !rfh_tag(s->i_tags[1], DSR_RESTART, 0x0fffff80, 0x80))
+        flags |= DSR_BAD_TAGS;
+    return flags | dsr_words(s);
+}
+
+static void dsr_score(struct accu_result *result, const struct dsr_packet *p)
+{
+    static const int prefix_expected[2][3] = {{785, 784, 786}, {1124, 1123, 1123}};
+    const struct dsr_row *arms[VISITS][DSR_EARLY_PLANS][2][2];
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct dsr_row *const row = &p->rows[i];
+        if (row->plan < DSR_EARLY_PLANS)
+            arms[row->visit][row->plan][row->trace.dirty][row->cold] = row;
+    }
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned plan = 0; plan < DSR_EARLY_PLANS; ++plan) {
+            const unsigned phase = plan % 3;
+            const unsigned tail = dsr_tails[plan / DSR_PHASES];
+            int32_t latest_lo = INT32_MIN, earliest_hi = INT32_MAX;
+            int prefix[2][2], resume[2][2];
+            for (unsigned dirty = 0; dirty < 2; ++dirty)
+                for (unsigned cold = 0; cold < 2; ++cold) {
+                    const struct dsr_trace *const s = &arms[visit][plan][dirty][cold]->trace;
+                    const int32_t lo = s->open[2] - s->pre.count.hi;
+                    const int32_t hi = s->open[2] - s->pre.count.lo;
+                    latest_lo = lo > latest_lo ? lo : latest_lo;
+                    earliest_hi = hi < earliest_hi ? hi : earliest_hi;
+                    prefix[dirty][cold] = dsr_clocks(s->open, s->cut);
+                    resume[dirty][cold] = dsr_clocks(s->cut, s->close);
+                    const int expected = prefix_expected[dirty][phase];
+                    accu_timing_check(result, prefix[dirty][cold], expected, expected);
+                }
+            const int gap = latest_lo > earliest_hi ? 2 * (latest_lo - earliest_hi) : 0;
+            accu_timing_check(result, gap, 0, 0);
+
+            const int transition = prefix_expected[1][phase] - prefix_expected[0][phase];
+            for (unsigned cold = 0; cold < 2; ++cold)
+                accu_timing_check(result, prefix[1][cold] - prefix[0][cold], transition, transition);
+
+            /* The two short intervals finish before the next refresh
+               opportunity. Compare absolute times and matched penalties.
+               A terminal train can differ even at equal nominal counts. */
+            if (tail == DSR_LONG)
+                continue;
+            const int warm[] = {tail ? 397 : 7, tail ? 565 - (phase == 2) : 7};
+            const int displaced[] = {tail ? 454 : 58, tail ? 616 : 61 + (phase == 2)};
+            for (unsigned dirty = 0; dirty < 2; ++dirty) {
+                accu_timing_check(result, resume[dirty][0], warm[dirty], warm[dirty]);
+                accu_timing_check(result, resume[dirty][1], displaced[dirty], displaced[dirty]);
+                const int delta = displaced[dirty] - warm[dirty];
+                accu_timing_check(result, resume[dirty][1] - resume[dirty][0], delta, delta);
+            }
+        }
+}
+
+void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
+{
+    struct accu_scope_selection selection;
+    if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
+        selection.id != RFH_ID || selection.parameter != parameter || sys_reset_type() != RESET_COLD) {
+        accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
+        return;
+    }
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    struct dsr_packet *const p = &DSR_PACKET;
+    const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
+    memset(p, 0, offsetof(struct dsr_packet, rows));
+    p->magic = DSR_MAGIC;
+    p->version = 2;
+    p->parameter = parameter;
+    p->expected = DSR_ROWS;
+    p->stride = sizeof(struct dsr_row);
+    p->elapsed = refresh_count();
+    p->code = DSR_CODE;
+    p->store = DSR_CODE + (uintptr_t)dsr_store - (uintptr_t)dsr_image;
+    p->restart = DSR_CODE + (uintptr_t)dsr_restart - (uintptr_t)dsr_image;
+    p->target = DSR_TARGET;
+    p->victim = DSR_TARGET - DSR_CACHE;
+    p->boot_stamp = boot[ACCU_BOOT_ENTRY_WORDS];
+    p->boot_vertical = boot[boot_word_vi_v_sync];
+    p->boot_horizontal = boot[boot_word_vi_h_sync];
+    p->initial_ri = refresh_read(RI_REFRESH);
+    p->busy_before = accu_refresh_devices_busy();
+    rfh_vi(p->saved);
+    accu_after_cleanup(dsr_capture);
+    if (p->boot_stamp != ACCU_BOOT_ENTRY_STAMP || p->boot_vertical ||
+        p->boot_horizontal != RFH_HORIZONTAL || p->saved[CONTROL] || p->saved[V_TOTAL] ||
+        p->saved[H_TOTAL] != p->boot_horizontal || p->saved[LEAP] != boot[boot_word_vi_leap] ||
+        p->busy_before || !(p->initial_ri & ENABLE)) {
+        p->flags = BAD_ENTRY;
+        return;
+    }
+
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    accu_on_cleanup(dsr_restore);
+    refresh_write(regs[H_START], 0);
+    refresh_write(regs[V_START], 0x03ff0000);
+    refresh_write(regs[INTR], 1023);
+    rfh_vi(p->before);
+    /* The pre-field setup keeps the inherited LEAP. DPC preparation is
+       complete before the instruction image and data tags are warmed. */
+    const bool video_ok = !p->before[CONTROL] && !p->before[V_TOTAL] && !p->before[H_START] &&
+                          !p->before[VI_REGS] && p->before[H_TOTAL] == RFH_HORIZONTAL &&
+                          p->before[LEAP] == p->saved[LEAP] && p->before[V_START] == 0x03ff0000 &&
+                          p->before[INTR] == 1023;
+    if (!video_ok || !accu_rdp_entry_phase(&p->origin)) {
+        p->flags = BAD_CONFIG;
+        return;
+    }
+    accu_install_code(ACCU_SCRATCH(dsr_code), dsr_image, DSR_CODE_BYTES);
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        const bool reverse = (visit != 0) != (parameter == DSR_REVERSE);
+        for (unsigned i = 0; i < 4 * DSR_PLANS; ++i) {
+            const unsigned cell = reverse ? 4 * DSR_PLANS - 1 - i : i;
+            const unsigned plan = cell / 4;
+            const bool early = plan < DSR_EARLY_PLANS;
+            struct dsr_row *const r = &p->rows[p->complete++];
+            *r = (struct dsr_row){.visit = visit, .plan = plan, .cold = cell & 1,
+                                 .phase = early ? plan % DSR_PHASES : 0};
+            dsr_seed_words(DSR_VICTIM, DSR_VICTIM_WORDS);
+            dsr_seed_words(DSR_TARGET, DSR_MAX_WORDS);
+            DSR_WORK->trace = (struct dsr_trace){
+                .lead = early ? DSR_EARLY : dsr_near_leads[plan - DSR_EARLY_PLANS],
+                .tail = early ? dsr_tails[plan / DSR_PHASES] : DSR_SHORT,
+                .dirty = cell / 2 & 1,
+            };
+            ((void (*)(volatile struct dsr_live *, uintptr_t, uint32_t, unsigned))DSR_CODE)
+                (DSR_WORK, r->cold ? DSR_RESTART : DSR_RESTART + 0x4000, p->origin, r->phase);
+            r->trace = DSR_WORK->trace;
+            r->flags = dsr_check(r, p->origin, p->initial_ri);
+            p->flags |= r->flags;
+            if (p->flags)
+                return;
+        }
+    }
+
+    rfh_vi(p->after);
+    if (memcmp(p->before, p->after, sizeof p->before))
+        p->flags |= BAD_CONFIG;
+    const volatile uint32_t *const code = (void *)(DSR_CODE | 0x20000000u);
+    for (unsigned i = 0; i < DSR_CODE_BYTES / 4; ++i)
+        if (code[i] != dsr_image[i])
+            p->flags |= DSR_BAD_WORDS;
+    accu_exact(result, p->flags, 0);
+    if (!p->flags)
+        dsr_score(result, p);
+}

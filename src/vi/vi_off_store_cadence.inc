@@ -18,8 +18,10 @@ static const uint16_t vsc_full_lengths[] = {
     101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
     512, 1024, 2048,
 };
-static const uint16_t vsc_compact_lengths[] = {32, 512, 1024, 2048};
-static const uint16_t vsc_leads[] = {128, 1024};
+static const uint16_t vsc_compact_lengths[] __attribute__((section(".rodata.vsc_compact_lengths"))) = {
+    32, 512, 1024, 2048,
+};
+static const uint16_t vsc_leads[] __attribute__((section(".rodata.vsc_leads"))) = {128, 1024};
 
 struct vsc_trace {
     struct edge fall, rise;
@@ -316,11 +318,14 @@ vsc_run(struct accu_result *result, uint32_t parameter)
 }
 
 #include "vi_off_victim_banks.inc"
+#include "rdram/ri_dirty_restart.inc"
 
 static void refresh_field_test(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
-    if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
+    if (parameter == DSR_FORWARD || parameter == DSR_REVERSE)
+        accu_ri_dirty_restart(result, parameter);
+    else if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
         vsb_run(result, parameter);
     else if (parameter)
         vsc_run(result, parameter);
@@ -331,8 +336,8 @@ static void refresh_field_test(struct accu_result *result)
 static const struct accu_parameter_range vsc_parameters[] = {
     {VSC_FULL, VSC_FULL, 1, "Cold store cadence and short prefixes"},
     {VSC_COMPACT, VSC_COMPACT, 1, "Cold store cadence priority lengths"},
-    {VSB_FORWARD, VSB_FORWARD, 1, "Cold store victim bank sweep"},
-    {VSB_REVERSE, VSB_REVERSE, 1, "Cold store victim bank sweep reverse first"},
+    {VSB_FORWARD, VSB_REVERSE, 1, "Cold store victim bank sweep"},
+    {DSR_FORWARD, DSR_REVERSE, 1, "Cold store restart"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),

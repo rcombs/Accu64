@@ -1630,7 +1630,7 @@ ID | Test | Run | Registration
 2464 | cpu.posted-word-after-victim (CPU clocks) | [`dpa_test`](../src/dcache/dcache_posted_gap.inc#L206) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L45)
 2465 | cpu.count-delay-slot-successor (Count) | [`count_target_successor`](../src/cpu/count_target_successor.inc#L224) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L400)
 2466 | cpu.posted-word-before-icache-refill (CPU clocks) | [`posted_irefill`](../src/icache/posted_irefill.inc#L160) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L402)
-2467 | ri.refresh-before-first-field (Count) | [`refresh_field_test`](../src/vi/vi_off_store_cadence.inc#L320) | [`ri_refresh_vertical.c`](../src/rdram/ri_refresh_vertical.c#L206)
+2467 | ri.refresh-before-first-field (Count) | [`refresh_field_test`](../src/vi/vi_off_store_cadence.inc#L323) | [`ri_refresh_vertical.c`](../src/rdram/ri_refresh_vertical.c#L206)
 2468 | rcp.mixed-register-posting (CPU clocks) | [`mixed_posting`](../src/contention/rcp_mixed_posting.inc#L437) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L459)
 2469 | vi.posted-before-icache-refill (CPU clocks) | [`vi_posted_ifetch`](../src/vi/vi_posted_ifetch.inc#L474) → [`vif_run`](../src/vi/vi_posted_ifetch.inc#L388) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L461)
 2470 | cpu.posted-store-widths (CPU clocks) | [`posted_store_widths`](../src/icache/posted_store_widths.inc#L361) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L463)
