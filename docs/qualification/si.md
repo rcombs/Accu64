@@ -434,6 +434,54 @@ Joybus idle. The busy-rejection trial rejected the later
 `A53D47C2` store and finished without the late-handler crash.
 The new #559 qualification uses its own ROM and timings.
 
+### WR64B restore after recent and settled PIF reads
+
+The updated #559 Default row passed on two independent NTSC
+Expansion Pak boots through direct SummerCart64 and on both
+compact dispatches in a third boot. Each dispatch completed all
+12 seeded, reciprocal arms. Compact dispatches took 86.468 and
+63.258 ms between the test progress markers. The intervening
+#1266 and #2529 holdouts passed. Every arm restored all 16 words
+and cleared its IRQ, with zero extra IRQs in the tail.
+
+| Direct-store arm | History | WR64B to idle (Count) | WR64B to raw MI.SI (Count) |
+| --- | --- | ---: | ---: |
+| Single | Recent | 2,592–2,636 | 2,577–2,641 |
+| Adjacent | Recent | 2,592–2,664 | 2,577–2,671 |
+| Idle and ACK | Recent | 2,592–2,664 | 2,577–2,671 |
+| Single | Settled | 2,308–2,351 | 2,292–2,329 |
+| Adjacent | Settled | 2,308–2,378 | 2,292–2,384 |
+| Idle and ACK | Settled | 2,308–2,351 | 2,292–2,329 |
+
+The Count stamp after the dependent PIF guard read established
+the 48-Count serial phase. The +192 and +8,400 Count gates both
+opened three Count after their targets. The offer bracket was
+two Count in every arm. The separate terminal brackets include
+the offer and polling uncertainty. Even the closest ends of a
+matched recent and settled pair left 241 Count at idle and 248
+at raw MI.SI. The ROM requires at least four serial periods
+and checks both absolute service windows. The settled arm
+includes a faster hardware restore, which the recent-arm
+window would reject.
+
+All four first restores used the prefilled detector line at
+`0x8020f0e0`. Their initial DMA-busy poll closed at +23 Count,
+idle was +2,592–2,634, and raw MI.SI was +2,604–2,641. On the
+unchanged SC64 control, the first poll after the offer opened
+at +40 Count and the later polls at +17. The reported Mupen
+`c27651f4` Default trace had a 30-Count first offer bracket
+and 4-Count later offer brackets. Its +2,279–2,416 Count
+terminal brackets all end before the recent-arm window of the
+new grade. The comparison uses the archived Mupen trace
+from the earlier fixture.
+
+The captured source is `0203667c`. The selected ROM SHA-256
+is `07069c3534d00ff0dc580795e9825c62b0f7a10f43310aa00dd25ee368b8b121`.
+The unselected ROM SHA-256 is
+`100bff26227a3af8140fa478e286cc86da797d357fbf408a66b2490530e97f2c`.
+The `SOW1` packets, original control, and guest receipts are
+archived in `Accu64Validation/runs/si-wr64-restore-timing-6214c3a300cc`.
+
 ### Direct PIF reads during a posted write
 
 The scored ROM

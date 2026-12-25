@@ -1093,14 +1093,35 @@ second word must remain at its original value in the adjacent
 arm and update in the spaced arm.
 
 All arms issue WR64B to restore the saved command-free packet.
-Count samples retain SI_STATUS, including IO_BUSY and DMA_BUSY,
-and raw MI.SI. The direct-store sequence bracket includes PIF
-readback, which can stall during the write. DMA idle and the
-first raw IRQ have independent brackets. The test checks the
-complete restored packet and requires the WR64B drain and IRQ
-brackets to fall within 2,300 to 3,350 Count from its own offer.
-SI stays masked through the final ACK and a 131,072-Count
-window that checks and acknowledges any duplicate completion.
+On NTSC, each direct-store arm runs with both a recent and a
+settled PIF read, then the whole sequence runs in reverse. The
+fixture crosses an empty VI field and stops scanout. Each visit
+uploads the same seeded PIF packet, executes the ownership
+sequence, acknowledges its last direct-store IRQ, and checks
+both words. A dependent use of the second word supplies the
+PIF serial phase. WR64B opens 192 or 8,400 Count after that
+reference, both whole multiples of the 48-Count serial period.
+The opening must fall within eight Count of the programmed delay.
+
+The copied sampler warms every instruction line before that read,
+including the polling line on the first restore. It keeps state
+in registers through ACK. Separate SI_STATUS and raw MI.SI
+reads supply the last-negative and first-positive timestamps,
+and the first poll must see DMA busy with raw MI.SI clear.
+Each terminal bracket must be at most 64 Count wide and
+intersect the corresponding NTSC service window. Both recent
+edges use 2,592–2,688 Count and both settled edges use
+2,256–2,352 Count. Each same-arm comparison in each traversal
+must place the recent edge at least 192 Count later, including
+polling and offer uncertainty. The earlier grade of 2,300–3,350
+Count applies on the legacy path outside NTSC.
+
+The test checks all 16 restored words. SI stays masked through
+the final ACK and the 131,072-Count window that checks and
+acknowledges any duplicate completion. Select #559 with parameter
+zero for a cold `SOW1` mailbox, or use `RUN 559` and `RAW 559`
+to retain the same packet alongside the Default verdict.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 [Console qualification](qualification/si.md#si-completion-ownership)
 
 ### Direct PIF read during a posted write
