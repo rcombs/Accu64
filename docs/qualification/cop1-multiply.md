@@ -69,10 +69,24 @@ within the 200 ms Default budget. All 402 host tests pass with four optional
 zxing-cpp skips; the corrected reference program agrees with all 316
 affected-domain vectors. Build, data reproducibility and source index pass.
 
-A revision 1.0 retest of this corrected candidate is still required. This
-branch remains held before the merge queue until that result is available.
-The complete rebased cold Default and same-boot warm ALL gate is still
-required before landing. Original failed data and published-reference
-comparisons do not stand in for a passing run of the corrected fixture.
+## Corrected revision 1.0 capture
+
+The user supplied `accu64-1809-v12-prid0b10.bin`, a complete MUL1 version 3
+capture with PRId `00000B10`: 1,068 arms, 5,350 checks, zero failures.
+Every recorded result/HI pair matches the corrected version 1.2 model,
+including both read dependencies, independent destinations and write-only
+aliases. The diagnostic count is 414 products differing from ordinary
+multiplication; every one matches its individual expected value. Recorded
+guest time is 85.794731 ms.
+
+The 25,728-byte file has CRC-32 `A0BB8C70` and SHA-256
+`7b6def0b322ca08f0e4641b5ee7fee158cf13bc9f21c396781d9d18b70b63000`.
+The capture was returned for the corrected `Git 76e0aa1` package. MUL1
+itself stores CPU identity and samples, but no ROM build identifier.
+The original failed trial remains preserved separately.
+
+The revision 1.0 hold is resolved. The complete rebased cold Default and
+same-boot warm ALL gate remains required before landing through the merge
+queue.
 
 [Model, source provenance and capture instructions](../cop1-multiply.md)

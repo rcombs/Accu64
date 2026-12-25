@@ -14,7 +14,9 @@ revision 1.61. The supplied four-page handout has SHA-256
 Its program predicts all 316 affected-domain vectors in this test to the
 bit. The remaining vectors are finite-producer and empty-fraction controls.
 The publication reports independent original-console verification of its
-model; the changed Accu64 fixture still requires its own revision 1.0 run.
+model. The corrected Accu64 fixture also passes an original revision 1.0
+capture: all 1,068 arms and 5,350 checks match.
+[Qualification evidence](qualification/cop1-multiply.md)
 
 ## What is checked
 
