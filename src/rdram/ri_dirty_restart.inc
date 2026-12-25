@@ -7,7 +7,7 @@ enum {
     DSR_MAGIC = 0x44535231, /* DSR1 */
     DSR_SHORT = 8, DSR_LONG = 256, DSR_PHASES = 6,
     DSR_EARLY = 128, DSR_PERIOD = 1972,
-    DSR_BAD_TAGS = 32, DSR_BAD_WORDS = 64,
+    DSR_BAD_TAGS = 32, DSR_BAD_WORDS = 64, DSR_MISSING_PLATEAU = 128,
 };
 
 static const uint16_t dsr_tails[] __attribute__((section(".rodata.dsr_tails"))) = {0, DSR_SHORT, DSR_LONG};
@@ -25,6 +25,10 @@ static const struct dsr_admit_geometry dsr_admit[] = {
 static const uint16_t dsr_pair_leads[] = {
     DSR_EARLY, 1516, 1540, 1556, 1557, 1558, 1559, 1560, 1561, 1562, 1563, 1564, 1565, 1588,
 };
+static const uint16_t dsr_late_leads[] = {
+    DSR_EARLY, 1556, 1558, 1560, 1561, 1562, 1563, 1564, 1565, 1566, 1567, 1568, 1569,
+    1570, 1571, 1572, 1573, 1574, 1575, 1576, 1580, 1584, 1588,
+};
 static const uint8_t dsr_pair_geometries[] = {DSR_BEFORE, DSR_ALLOC, DSR_ALLOC_DWELL};
 enum {
     DSR_EARLY_PLANS = DSR_PHASES * (sizeof dsr_tails / sizeof *dsr_tails),
@@ -38,6 +42,8 @@ enum {
     DSR_PAIR_GEOMETRIES = sizeof dsr_pair_geometries / sizeof *dsr_pair_geometries,
     DSR_PAIR_ROWS = VISITS * DSR_PHASES * (sizeof dsr_pair_leads / sizeof *dsr_pair_leads) *
                     2 * DSR_PAIR_GEOMETRIES,
+    DSR_LATE_BANK_PLANS = DSR_PHASES * ARRAY_COUNT(dsr_late_leads),
+    DSR_LATE_ROWS = VISITS * DSR_LATE_BANK_PLANS * 2 * DSR_PAIR_GEOMETRIES,
     DSR_MAX_WORDS = 4 * (DSR_PREFIX + DSR_LONG),
     DSR_VICTIM_WORDS = DSR_CACHE / 4,
 };
@@ -78,6 +84,7 @@ enum {
 extern const uint32_t dsr_image[], dsr_store[], dsr_restart[], dsr_word_cut[];
 extern const uint32_t dsr_admit_image[], dsr_admit_store[], dsr_admit_restart[];
 extern const uint32_t dsr_pair_image[], dsr_pair_store[], dsr_pair_restart[];
+extern const uint32_t dsr_falling_image[];
 
 ACCU_SCRATCH_CHECK(dsr_code, DSR_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(dsr_live, DSR_WORK_BYTES, 8);
@@ -88,7 +95,8 @@ _Static_assert(sizeof(struct dsr_trace) == DSR_TRACE_BYTES && sizeof(struct dsr_
                offsetof(struct dsr_live, saved) == DSR_SAVED &&
                offsetof(struct dsr_live, limit) == DSR_LIMIT &&
                offsetof(struct dsr_live, dwell) == DSR_DWELL && sizeof(struct dsr_row) == 136 &&
-               offsetof(struct dsr_packet, rows) == 212 && sizeof DSR_PACKET <= ACCU_probe_packet_BYTES,
+               offsetof(struct dsr_packet, rows) == 212 && sizeof DSR_PACKET <= ACCU_probe_packet_BYTES &&
+               DSR_LATE_ROWS <= DSR_ADMIT_ROWS,
                "DSR1 sampler and packet layout");
 _Static_assert(DSR_CODE == ACCU_SCRATCH_BASE + ACCU_refresh_field_code_OFFSET &&
                DSR_VICTIM + DSR_CACHE + DSR_BIAS == DSR_TARGET &&
@@ -183,7 +191,8 @@ static unsigned dsr_words(const struct dsr_trace *s, struct dsr_cut cut, bool pa
     return 0;
 }
 
-static unsigned dsr_check(const struct dsr_row *r, struct dsr_cut cut, bool cold, bool paired, uint32_t origin, uint32_t ri)
+static unsigned dsr_check(const struct dsr_row *r, struct dsr_cut cut, bool cold, bool paired,
+                          bool falling, uint32_t origin, uint32_t ri)
 {
     const struct dsr_trace *const s = &r->trace;
     if (!s->done)
@@ -196,7 +205,7 @@ static unsigned dsr_check(const struct dsr_row *r, struct dsr_cut cut, bool cold
         s->close[0] - s->cut[2] > 12000 || s->post.count.lo - s->close[2] > 64)
         flags |= BAD_TRACE;
     if (!rfh_ri(s->pre.ri, ri) || !rfh_ri(s->post.ri, ri) || !rfh_ri(s->next.ri, ri) ||
-        !(s->pre.ri & BANK) || (s->post.ri ^ s->next.ri) != BANK ||
+        (s->pre.ri & BANK) != (falling ? 0 : BANK) || (s->post.ri ^ s->next.ri) != BANK ||
         s->pre.count.hi - s->pre.count.lo > 96 || s->post.count.hi - s->post.count.lo > 96 ||
         s->next.count.hi - s->next.count.lo > 96 || s->next.count.hi - s->post.count.hi > 6064)
         flags |= BAD_TRACE;
@@ -223,7 +232,8 @@ static void dsr_install(uint32_t image[DSR_CODE_BYTES / 4], const uint32_t *sour
     accu_install_code(ACCU_SCRATCH(dsr_code), image, DSR_CODE_BYTES);
 }
 
-static void dsr_measure(struct dsr_packet *p, struct dsr_row *r, struct dsr_cut cut, bool cold, bool dwell)
+static void dsr_measure(struct dsr_packet *p, struct dsr_row *r, struct dsr_cut cut,
+                        bool cold, bool dwell, bool falling)
 {
     dsr_seed_words(DSR_VICTIM, DSR_VICTIM_WORDS);
     dsr_seed_words(DSR_TARGET, DSR_MAX_WORDS);
@@ -233,33 +243,48 @@ static void dsr_measure(struct dsr_packet *p, struct dsr_row *r, struct dsr_cut 
     ((void (*)(volatile struct dsr_live *, uintptr_t, uint32_t, unsigned))DSR_CODE)
         (DSR_WORK, cold ? DSR_RESTART : DSR_RESTART + 0x4000, p->origin, r->phase);
     r->trace = DSR_WORK->trace;
-    r->flags = dsr_check(r, cut, cold, p->version == 5, p->origin, p->initial_ri);
+    r->flags = dsr_check(r, cut, cold, p->version >= 5, falling, p->origin, p->initial_ri);
     p->flags |= r->flags;
 }
 
-static void dsr_admission_sweep(struct dsr_packet *p, unsigned parameter, bool paired)
+static bool dsr_image_matches(const uint32_t image[DSR_CODE_BYTES / 4]);
+
+static void dsr_admission_sweep(struct dsr_packet *p, unsigned parameter, bool paired,
+                                bool late, uint32_t image[DSR_CODE_BYTES / 4])
 {
     const unsigned geometries = paired ? DSR_PAIR_GEOMETRIES : DSR_GEOMETRIES;
-    const bool reverse_first = parameter == DSR_ADMIT_REVERSE || parameter == DSR_PAIR_REVERSE;
+    const bool reverse_first = parameter == DSR_ADMIT_REVERSE || parameter == DSR_PAIR_REVERSE ||
+                               parameter == DSR_LATE_REVERSE;
+    bool installed_falling = false;
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         const bool reverse = (visit != 0) != reverse_first;
         const unsigned cells = p->expected / VISITS;
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned cell = reverse ? cells - 1 - i : i;
-            const unsigned slot = paired ? cell / 2 % geometries : cell % geometries;
+            const unsigned slot = paired && !late ? cell / 2 % geometries : cell % geometries;
             const unsigned geometry = paired ? dsr_pair_geometries[slot] : slot;
-            const unsigned dirty = paired ? cell % 2 : cell / geometries % 2;
-            const unsigned plan = cell / (2 * geometries);
-            const unsigned lead = plan / DSR_PHASES;
+            const unsigned dirty = late ? 0 : paired ? cell % 2 : cell / geometries % 2;
+            const unsigned plan = cell / ((late ? 1 : 2) * geometries);
+            const bool falling = late && plan >= DSR_LATE_BANK_PLANS;
+            const unsigned lead = (late ? plan % DSR_LATE_BANK_PLANS : plan) / DSR_PHASES;
             const unsigned near = dirty ? 1356 : 1516;
             const struct dsr_admit_geometry *const g = &dsr_admit[geometry];
+            if (falling != installed_falling) {
+                if (!dsr_image_matches(image)) {
+                    p->flags = DSR_BAD_WORDS;
+                    return;
+                }
+                dsr_install(image, falling ? dsr_falling_image : dsr_pair_image, 4);
+                installed_falling = falling;
+            }
             struct dsr_row *const r = &p->rows[p->complete++];
             *r = (struct dsr_row){
                 .visit = visit, .plan = plan, .geometry = geometry, .phase = plan % DSR_PHASES,
-                .trace = {.lead = paired ? dsr_pair_leads[lead] : lead ? near + 6 * (lead - 1) : DSR_EARLY,
+                .trace = {.lead = late ? dsr_late_leads[lead] : paired ? dsr_pair_leads[lead] :
+                                  lead ? near + 6 * (lead - 1) : DSR_EARLY,
                           .tail = g->tail, .dirty = dirty},
             };
-            dsr_measure(p, r, (struct dsr_cut){DSR_ADMIT_PREFIX, g->words}, false, g->dwell);
+            dsr_measure(p, r, (struct dsr_cut){DSR_ADMIT_PREFIX, g->words}, false, g->dwell, falling);
             if (p->flags)
                 return;
         }
@@ -382,9 +407,9 @@ static unsigned dsr_cut_phase(const struct dsr_trace *s, uint32_t origin)
     return (2 * ((s->cut[0] - origin) % 3) + dsr_count_half(s->cut)) % 3;
 }
 
-/* Compare the first rising BANK bracket advanced one period with the
+/* Compare the first BANK bracket advanced one period with the
    next observed toggle. A second-period toggle is projected back only
-   when the first post-treatment read has already seen BANK clear. */
+   when the first post-treatment read has already seen the opposite BANK. */
 static bool dsr_offer_age(const struct dsr_trace *s, int prefix, int *lo, int *hi)
 {
     const uint32_t opening = s->open[2];
@@ -470,28 +495,50 @@ static void dsr_score_admission(struct accu_result *result, const struct dsr_pac
     }
 }
 
-static void dsr_score_paired(struct accu_result *result, const struct dsr_packet *p)
+static void dsr_score_paired(struct accu_result *result, struct dsr_packet *p)
 {
     static const uint16_t prefix_ref[] = {737, 736, 738};
+    const bool late = p->version == 6;
+    unsigned plateau = 0;
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct dsr_row *const r = &p->rows[i];
         const struct dsr_trace *const s = &r->trace;
-        const int tail = dsr_clocks(s->cut, s->close);
-        if (r->geometry == DSR_BEFORE)
-            accu_timing_check(result, tail, 9, 9);
-        if (s->lead != DSR_EARLY)
-            continue;
-
         const int prefix = dsr_clocks(s->open, s->cut);
+        const int tail = dsr_clocks(s->cut, s->close);
         const int want_prefix = prefix_ref[r->phase % 3];
         const int want_tail = r->geometry == DSR_BEFORE ? 9 :
                               r->geometry == DSR_ALLOC ? 57 : 57 + DSR_ADMIT_WAIT;
-        accu_timing_check(result, prefix, want_prefix, want_prefix);
-        accu_timing_check(result, dsr_cut_phase(s, p->origin), 2, 2);
-        accu_timing_check(result, tail, want_tail, want_tail);
+        const unsigned phase = dsr_cut_phase(s, p->origin);
+        if (r->geometry == DSR_BEFORE)
+            accu_timing_check(result, tail, 9, 9);
+        if (s->lead == DSR_EARLY) {
+            accu_timing_check(result, prefix, want_prefix, want_prefix);
+            accu_timing_check(result, phase, 2, 2);
+            accu_timing_check(result, tail, want_tail, want_tail);
+        }
+
+        /* An undelayed prefix leaves one allocating store to absorb
+           the wait. Only score when the entire offer bracket is in
+           the qualified aperture. Prefix-delayed returns remain raw. */
+        if (!late || s->lead < 1560 || s->lead > 1580 || r->geometry == DSR_BEFORE ||
+            prefix != want_prefix || phase != 2)
+            continue;
+        int age_lo, age_hi;
+        if (!dsr_offer_age(s, prefix, &age_lo, &age_hi) || age_lo < 0 || age_hi > 90)
+            continue;
+        const bool on_plateau = s->lead >= 1576 && age_lo >= 20;
+        accu_timing_check(result, tail - want_tail, 30, on_plateau ? 30 : INT32_MAX);
+        if (on_plateau) {
+            const unsigned bank = r->plan / DSR_LATE_BANK_PLANS;
+            plateau |= 1u << (2 * bank + (r->geometry == DSR_ALLOC_DWELL));
+        }
     }
-    /* The near-edge returns retain their individual BANK brackets.
-       Only the quiet controls have an exact timing verdict. */
+    if (late && plateau != 0xf) {
+        /* Each polarity needs one valid late aperture for each
+           endpoint. The result does not grade how often it opens. */
+        p->flags |= DSR_MISSING_PLATEAU;
+        accu_exact(result, p->flags, 0);
+    }
 }
 
 void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
@@ -506,7 +553,8 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    const bool paired = parameter == DSR_PAIR_FORWARD || parameter == DSR_PAIR_REVERSE;
+    const bool late = parameter == DSR_LATE_FORWARD || parameter == DSR_LATE_REVERSE;
+    const bool paired = late || parameter == DSR_PAIR_FORWARD || parameter == DSR_PAIR_REVERSE;
     const bool admission = paired || parameter == DSR_ADMIT_FORWARD || parameter == DSR_ADMIT_REVERSE;
     const bool ladder = parameter == DSR_LADDER_FORWARD || parameter == DSR_LADDER_REVERSE;
     const unsigned plans = ladder ? DSR_LADDER_PLANS : DSR_PLANS;
@@ -514,9 +562,10 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
     memset(p, 0, offsetof(struct dsr_packet, rows));
     p->magic = DSR_MAGIC;
-    p->version = paired ? 5 : admission ? 4 : ladder ? 3 : 2;
+    p->version = late ? 6 : paired ? 5 : admission ? 4 : ladder ? 3 : 2;
     p->parameter = parameter;
-    p->expected = paired ? DSR_PAIR_ROWS : admission ? DSR_ADMIT_ROWS : ladder ? DSR_LADDER_ROWS : DSR_ROWS;
+    p->expected = late ? DSR_LATE_ROWS : paired ? DSR_PAIR_ROWS :
+                  admission ? DSR_ADMIT_ROWS : ladder ? DSR_LADDER_ROWS : DSR_ROWS;
     p->stride = sizeof(struct dsr_row);
     p->elapsed = refresh_count();
     p->code = DSR_CODE;
@@ -562,7 +611,7 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     unsigned installed_words = 4;
     dsr_install(image, source, installed_words);
     if (admission)
-        dsr_admission_sweep(p, parameter, paired);
+        dsr_admission_sweep(p, parameter, paired, late, image);
     for (unsigned visit = 0; !admission && visit < VISITS; ++visit) {
         const bool reverse = (visit != 0) != (parameter == DSR_REVERSE || parameter == DSR_LADDER_REVERSE);
         for (unsigned i = 0; i < 4 * plans; ++i) {
@@ -587,7 +636,7 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
                 .tail = ladder ? 0 : early ? dsr_tails[plan / DSR_PHASES] : DSR_SHORT,
                 .dirty = cell / 2 & 1,
             };
-            dsr_measure(p, r, cut, r->cold, false);
+            dsr_measure(p, r, cut, r->cold, false, false);
             if (p->flags)
                 return;
         }

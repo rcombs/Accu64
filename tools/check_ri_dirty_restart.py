@@ -23,6 +23,9 @@ LADDER_PLANS = tuple((EARLY, 0, p) for _, p in product(LADDER_CUTS, range(6)))
 PAIR_PROFILES = (11, 12)
 PAIR_GEOMETRIES = (0, 1, 3)
 PAIR_LEADS = (EARLY, 1516, 1540, *range(1556, 1566), 1588)
+LATE_PROFILES = (13, 14)
+LATE_LEADS = (EARLY, 1556, 1558, *range(1560, 1577), 1580, 1584, 1588)
+LATE_BANK_PLANS = 6 * len(LATE_LEADS)
 ADMIT_GEOMETRIES = ((0, 4, False), (1, 1, False), (2, 4, False), (1, 1, True), (2, 4, True))
 ADMIT_LEADS = (
     (EARLY, *range(1516, 1589, 6)),
@@ -44,7 +47,9 @@ def cycles(start, finish):
 
 def schedule(profile):
     plans = LADDER_PLANS if profile in (7, 8) else PLANS
-    if profile in PAIR_PROFILES:
+    if profile in LATE_PROFILES:
+        cells = tuple(product(range(2 * LATE_BANK_PLANS), (0,), PAIR_GEOMETRIES))
+    elif profile in PAIR_PROFILES:
         cells = tuple((plan, dirty, geometry)
                       for plan, geometry, dirty in product(range(6 * len(PAIR_LEADS)), PAIR_GEOMETRIES, range(2)))
     elif profile in (9, 10):
@@ -52,7 +57,7 @@ def schedule(profile):
     else:
         cells = tuple(product(range(len(plans)), range(2), range(2)))
     for visit in range(2):
-        reverse = bool(visit) != (profile in (6, 8, 10, 12))
+        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14))
         for plan, dirty, cold in reversed(cells) if reverse else cells:
             yield visit, plan, dirty, cold
 
@@ -68,12 +73,13 @@ def decode(data):
     h = HEADER.unpack_from(data)
     magic, version, profile, flags, complete, expected, stride, elapsed = h[:8]
     ladder = profile in (7, 8)
+    late = profile in LATE_PROFILES
     paired = profile in PAIR_PROFILES
-    admission = paired or profile in (9, 10)
+    admission = late or paired or profile in (9, 10)
     plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    versions = (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2)
-    if (magic != b"DSR1" or version not in versions or profile not in (5, 6, 7, 8, 9, 10, *PAIR_PROFILES) or
+    versions = (6,) if late else (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2)
+    if (magic != b"DSR1" or version not in versions or profile not in (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES) or
             stride != ROW.size or expected != len(plan) or complete > expected or
             len(data) != HEADER.size + complete * ROW.size or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Incorrect DSR1 layout or selection")
@@ -85,8 +91,9 @@ def decode(data):
             raise ValueError(f"Unexpected DSR1 row {i}")
         if admission:
             expected_tail, words, dwell = ADMIT_GEOMETRIES[arm]
-            leads = PAIR_LEADS if paired else ADMIT_LEADS[dirty]
-            expected_plan = leads[plan_id // 6], expected_tail, plan_id % 6
+            leads = LATE_LEADS if late else PAIR_LEADS if paired else ADMIT_LEADS[dirty]
+            lead_index = (plan_id % LATE_BANK_PLANS if late else plan_id) // 6
+            expected_plan = leads[lead_index], expected_tail, plan_id % 6
             lines, cold = 15, 0
         else:
             expected_plan = plans[plan_id]
@@ -119,7 +126,7 @@ def decode(data):
 
 
 def pairs(packet):
-    if packet["profile"] in (9, 10, *PAIR_PROFILES):
+    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES):
         return
     groups = defaultdict(dict)
     for r in packet["rows"]:
@@ -144,6 +151,8 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
+        if p["profile"] in LATE_PROFILES:
+            raise ValueError("Use check_ri_store_plateau.py for #2467/13 and /14")
         if p["profile"] in PAIR_PROFILES:
             raise ValueError("Use check_ri_store_pairs.py for #2467/11 and /12")
         if p["profile"] in (9, 10):

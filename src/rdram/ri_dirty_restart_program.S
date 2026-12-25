@@ -29,7 +29,7 @@
     ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-\image)
     .endm
 
-    .macro dsr_worker image,store,restart,admission,paired=0
+    .macro dsr_worker image,store,restart,admission,paired=0,falling=0
     .globl \image, \store, \restart
 \image:
     /* All D-cache indices are under test. Store the saved frame and
@@ -144,7 +144,9 @@
     move   $a1,$t0
     sync
 
-    sru_refresh_poll
+    /* The alternate image changes only this poll's branch polarity.
+       All subsequent instructions assemble at the same scratch PCs. */
+    sru_refresh_poll 2048,\falling
     beqz   $v1,.Lflush\@
      lw    $t1,0($s1)
     dsr_record $v0,$t7,$t1,DSR_PRE
@@ -358,6 +360,7 @@
     dsr_worker dsr_image,dsr_store,dsr_restart,0
     dsr_worker dsr_admit_image,dsr_admit_store,dsr_admit_restart,1
     dsr_worker dsr_pair_image,dsr_pair_store,dsr_pair_restart,1,1
+    dsr_worker dsr_falling_image,dsr_falling_store,dsr_falling_restart,1,1,1
 
     .globl dsr_word_cut
 dsr_word_cut:
