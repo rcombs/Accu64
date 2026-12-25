@@ -17,6 +17,8 @@
 #include "si_owner_restore_layout.h"
 #include "si_read_recovery_layout.h"
 #include "si_upload_store_layout.h"
+#include "si_write_status_layout.h"
+#include "scope_mailbox.h"
 
 #include <rdk.h>
 #include <inttypes.h>
@@ -1964,8 +1966,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
-    {PXR_SCOPE, PXR_SCOPE, 1, "PIF write crossover"},
-    {PUC_FORWARD, PUC_REVERSE, 4, "PIF upload before store"},
+    {PXR_SCOPE, PUC_REVERSE, 4, "PIF write timing and status"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2081,7 +2082,8 @@ enum { OWNER_RECENT, OWNER_SETTLED, OWNER_HISTORIES, OWNER_CELLS = OWNER_HISTORI
        OWNER_TRIALS = 2 * OWNER_CELLS };
 enum { OWNER_FIRST, OWNER_SECOND, OWNER_OPERATIONS };
 enum { OWNER_START, OWNER_IO, OWNER_DMA, OWNER_IDLE, OWNER_IRQ, OWNER_ACK, OWNER_EDGES };
-enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16, OWNER_TIMING = 32 };
+enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16,
+       OWNER_TIMING = 32, OWNER_RAW_STATUS = 64 };
 enum { OWNER_RECENT_DELAY = 4 * SIR_PERIOD_COUNT, OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
 
 struct owner_sample { uint32_t lo, hi, status, mi; };
@@ -2262,6 +2264,13 @@ static void owner_grade_restore(struct owner_trial *r)
     const int nominal = (r->delay == OWNER_RECENT_DELAY ? 55 : 48) * SIR_PERIOD_COUNT;
     if (!(owner_restore_edge(s, s->idle, nominal) & owner_restore_edge(s, s->irq, nominal)))
         r->failed |= OWNER_TIMING;
+    /* At the warmed first poll the DMA-state and serializer bits agree
+       across the two SOW1 histories. The 0x100 bit varies with phase. */
+    const uint32_t error = s->before[0] & SI_ERROR;
+    if ((s->first.status & 0x460) != 0x460 ||
+        (s->first.status & SI_ERROR) != error || (s->ack.status & SI_ERROR) != error ||
+        (r->arm == OWNER_ADJACENT && !error))
+        r->failed |= OWNER_RAW_STATUS;
 }
 
 static void owner_grade_history(struct owner_trial *recent, const struct owner_trial *settled)
@@ -2357,6 +2366,7 @@ static void owner_trial(struct owner_trial *r, bool ntsc)
 #include "si_read_dwell.inc"
 #include "si_repeat.inc"
 #include "si_pif_write_crossover.inc"
+#include "si_write_status.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
@@ -2373,6 +2383,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     if (profile == SI_BOOT_PHASE_SCOPE) {
         accu_si_boot_phase_result(result);
+        return;
+    }
+    if (profile == SWS_FORWARD || profile == SWS_REVERSE) {
+        si_write_status(result, profile);
         return;
     }
     if (profile) {
