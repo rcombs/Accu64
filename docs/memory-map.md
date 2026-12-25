@@ -1016,6 +1016,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-count.z64 1457 0000000c
 python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
 ```
 
+### Count publication and the immediate consumer
+
+Cold #1457 selectors `0x1c` and `0x20` run SCT1 in reciprocal
+starting orders. Each runs the same 128-byte SCR1 body through its
+warmed KSEG0 and uncached KSEG1 RAM aliases. At gaps 1, 2 and 8, MFC0
+is followed by a dependent SW, an independent SW to the same SP
+ledger, a dependent register copy, or a NOP. The independent SW uses
+the page primer value already in a register. The post-close ledger
+read verifies both store arms and the untouched sentinel in the
+copy and NOP arms. The register-only arm saves its early copy after
+the closing triplet.
+
+Each consumer has a nonzero MTC0 arm and a retained-Count control.
+All six CPU/RCP opening phases use the SCR1 idle DPC reference,
+reacquired after each off-path reseed, and matched RI BANK brackets
+with VI stopped. The code image fits in one page. At fixed gap,
+phase and epoch, each variant exchanges the immediate consumer. The delayed
+GPR copy, caller instructions and opening and closing triplets
+retain their addresses. The ROM grades the early dependent values,
+delayed values and outer closing clocks at the realized phase.
+The packet carries the raw stamps and both Count halves.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[MFC0](https://hack64.net/docs/VR43XX.pdf#page=469) ·
+[CP0 hazards](https://hack64.net/docs/VR43XX.pdf#page=622)
+
+In KSEG1 the register copy and dependent store see the same early
+and delayed Count values. The independent SW and NOP close three
+CPU clocks earlier than their dependent counterparts in the
+retained-Count controls and the gap-2 and gap-8 write arms. The
+gap-1 write arms share a close within each store condition. An
+SW adds six CPU clocks relative to the matching copy or NOP arm
+in each KSEG1 control. The KSEG0 aliases show the one-clock
+dependency and equal closes for the two dependent arms.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 count-consumer.z64 1457 0000001c
+python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#count-publication-and-the-immediate-consumer)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the

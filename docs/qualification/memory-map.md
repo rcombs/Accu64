@@ -953,6 +953,56 @@ component hashes are in
 The rechecked handoff SHA-256 is
 `4fcfb0ad914a588f15e873199d4c4142eeb1502f790021c3aa02b5d1ffdd36f5`.
 
+## Count publication and the immediate consumer
+
+Two original NTSC SummerCart64 cold boots with an Expansion Pak
+and four driven neutral ports passed all 576 SCT1 rows each for
+#1457 selectors `0x1c` and `0x20`. Each run covered six realized
+CPU/RCP phases, both Count halves, both RAM aliases and both visit
+orders. All 72 matched sets in each packet had intersecting
+RI BANK brackets. The existing SCR1 and YRF1 cold controls passed.
+The separate #1355 cold control retained zero in the IPL3
+after-reset ledger.
+
+The table lists KSEG1 with a nonzero Count write. Early and late
+are Count ticks from the seed. The closing triplet reports CPU
+clocks from that same epoch.
+
+| Gap | Dependent SW or copy early / late | Independent SW or NOP late | Dependent SW close | Independent SW close | Copy close | NOP close |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 / 16 | 16 | 504 | 504 | 498 | 498 |
+| 2 | 17 / 34 | 33 | 507 | 504 | 501 | 498 |
+| 8 | 116 / 133 | 132 | 507 | 504 | 501 | 498 |
+
+With Count retained, the outer KSEG1 duration is measured from
+the third opening stamp. At all three gaps the dependent SW
+takes 640–642 CPU clocks by phase, the independent SW takes
+637–639, the copy takes 634–636, and the NOP takes 631–633.
+The exact closes differ by six clocks when a store is added at
+the same dependency and by three when a dependency is added at
+the same store condition. With a Count write, gap 1 absorbs
+the dependency difference while the six-clock store difference
+persists. On the warmed KSEG0 alias the dependent arms add one
+clock and changing the store condition leaves the close equal.
+
+The supplied SCR1 and YRF1 native packets reproduced byte for
+byte on ares `a1f53fbe` and Mupen `3d659517`. Both completed
+576 SCT1 rows and failed the guest timing grade. At gaps 2 and 8
+both reported the early and late Count two ticks sooner on the
+register copy as well as on the dependent SW. From gap 2 to gap 8
+the values advance by 99 Count ticks on hardware and both
+models. The early offset thus survives removal of the store
+while the measured change over those six extra fetches agrees.
+Ares reproduces the six-clock store contribution but has a
+one-clock dependency contribution at all three write gaps.
+Mupen gives a one-clock dependency contribution and equal closes
+for a store and its matched arm without a store. These checks
+separate the visible effects at the fixed closing stamp.
+
+The `uncached-count-store-turn-c56ceb74f6f1` archive contains the
+five scoped ROMs, raw packets, exact handoff and native comparison.
+[Fixture and decoder](../memory-map.md#count-publication-and-the-immediate-consumer)
+
 ## Reciprocal VI origin during uncached RDRAM fetch
 
 Two independent direct SummerCart64 cold boots ran ROM
