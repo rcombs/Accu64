@@ -3,14 +3,15 @@
 #include "si_sample_aperture.h"
 
 #define SSA_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.310.si_sample_aperture")))
+#define SSA_DATA __attribute__((section(".rodata.accu64.after_scopes.final.310.si_sample_aperture")))
 
 enum {
     SSA_MAGIC = 0x53534131, /* SSA1 */
     SSA_HISTORIES = 2, SSA_PLACES = 2, SSA_READERS = 2, SSA_MODES = 2,
-    SSA_AGES = 26, SSA_VISITS = 2,
-    SSA_CELLS = SSA_HISTORIES * SSA_PLACES * SSA_READERS * SSA_AGES * SSA_MODES,
+    SSA_AGES = 28, SSA_VISITS = 2, SSA_SWEEP = SSA_AGES * SSA_MODES,
+    SSA_CELLS = SSA_HISTORIES * SSA_PLACES * SSA_READERS * SSA_SWEEP,
     SSA_ROWS = SSA_VISITS * SSA_CELLS,
-    SSA_BAD_BOUNDARY = 128, SSA_BAD_DURATION = 256,
+    SSA_BAD_BOUNDARY = 128, SSA_BAD_DURATION = 256, SSA_BAD_TRANSITION = 512,
     SSA_PREFIX = offsetof(struct sfo_packet, rows) + sizeof(struct sfo_row) *
                  (SFO_SHAPES * (SFO_PHASES / 2) * SFO_CONSUMERS * (1 + SFO_COMPACT_GAPS)) +
                  sizeof(struct sfe_packet) + sizeof(struct spt_packet),
@@ -55,10 +56,11 @@ static SSA_TEXT unsigned ssa_center(unsigned place, unsigned history)
 
 static SSA_TEXT unsigned ssa_age(unsigned index, unsigned history, unsigned place)
 {
-    /* Both readers get the same positions. The middle has contiguous
-       single-clock gates; the longer offsets retain the late PIF slot. */
-    static const int16_t offsets[SSA_AGES] = {
-        -64, -32, -16, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1,
+    /* Two earlier cuts a 48-Count serial period apart sample the raw
+       state before the dense edge sweep. Both readers retain the
+       original gates through the late slot. Each visit takes one read. */
+    static const int16_t offsets[SSA_AGES] SSA_DATA = {
+        -240, -144, -64, -32, -16, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1,
         2, 3, 4, 5, 6, 7, 8, 9, 10, 48, 96, 112, 160,
     };
     return ssa_center(place, history) + offsets[index];
@@ -126,37 +128,64 @@ static SSA_TEXT void ssa_visit(volatile struct ssa_packet *p, unsigned visit, un
     spt_retire(r, p->original, error);
 }
 
-static SSA_TEXT void ssa_grade(struct accu_result *result, volatile struct ssa_packet *p)
+static SSA_TEXT unsigned ssa_grade_sweep(struct accu_result *result, volatile struct ssa_row *rows)
 {
-    static const uint8_t clocks[SSA_PLACES][SSA_READERS][3] = {
+    static const uint8_t clocks[SSA_PLACES][SSA_READERS][3] SSA_DATA = {
         {{31, 32, 31}, {21, 21, 20}},
         {{204, 203, 202}, {195, 194, 193}},
     };
-    /* Once the fixture is authenticated, report independent failures for
-       CPU call duration and for the stable sides of the device edge.
-       A sample inside the aperture can legitimately return either state. */
-    accu_exact(result, p->flags, 0);
-    if (p->flags)
-        return;
-    for (unsigned i = 0; i < p->count; ++i) {
-        volatile struct ssa_row *const row = &p->rows[i];
+    const bool mi = rows->shot.arm & 2;
+    const unsigned history = rows->shot.arm & 1;
+    const unsigned place = rows->shot.place;
+    const int32_t center = ssa_center(place, history);
+    const int32_t earliest = center - 16, latest = center + 112;
+    const int32_t deadline = (mi ? 888 : 884) + 192 * history;
+    int32_t first = INT32_MAX, last = 0;
+    volatile struct spt_row *witness = NULL;
+    unsigned flags = 0;
+
+    for (unsigned i = 0; i < SSA_SWEEP; ++i) {
+        volatile struct ssa_row *const row = &rows[i];
         volatile struct spt_row *const r = &row->shot;
-        const bool mi = r->arm & 2;
-        const uint32_t expected = clocks[r->place][mi][r->phase % 3];
+        const uint32_t expected = clocks[place][mi][r->phase % 3];
         accu_timing_check(result, r->clocks, expected, expected);
         if (r->clocks != expected)
             r->flags |= SSA_BAD_DURATION;
         if (r->posted) {
             const bool terminal = mi ? r->s.values[0] & MI_SI : !(r->s.values[0] & SI_BUSY);
-            const int32_t center = ssa_center(r->place, r->arm & 1);
-            const int32_t earliest = center - 16, latest = center + 112;
             const int32_t lo = terminal ? earliest : 0, hi = terminal ? INT32_MAX : latest;
             accu_timing_check(result, row->gate, lo, hi);
             if ((int32_t)row->gate < lo || (int32_t)row->gate > hi)
                 r->flags |= SSA_BAD_BOUNDARY;
+            const int32_t age = r->s.poll_stamps[0] - r->s.store_close;
+            last = age > last ? age : last;
+            if (terminal && age < first) {
+                first = age;
+                witness = r;
+            }
         }
-        p->flags |= r->flags;
+        flags |= r->flags;
     }
+
+    /* Find the leading edge of the complete, phase-gated sweep using
+       the inner pre-LW tap. Individual positions can miss the first
+       serial slot. Apply the bound independently in each sweep order. */
+    accu_timing_check(result, 2 * (witness ? first : last), 0, 2 * deadline);
+    if (!witness || first > deadline) {
+        if (witness)
+            witness->flags |= SSA_BAD_TRANSITION;
+        flags |= SSA_BAD_TRANSITION;
+    }
+    return flags;
+}
+
+static SSA_TEXT void ssa_grade(struct accu_result *result, volatile struct ssa_packet *p)
+{
+    accu_exact(result, p->flags, 0);
+    if (p->flags)
+        return;
+    for (unsigned i = 0; i < p->count; i += SSA_SWEEP)
+        p->flags |= ssa_grade_sweep(result, &p->rows[i]);
 }
 
 static SSA_TEXT void ssa_run(struct accu_result *result, volatile struct ssa_packet *p,
@@ -165,7 +194,7 @@ static SSA_TEXT void ssa_run(struct accu_result *result, volatile struct ssa_pac
     data_cache_hit_writeback_invalidate(CachedAddr((const void *)p), sizeof *p);
     memset((void *)p, 0, offsetof(struct ssa_packet, rows));
     p->magic = SSA_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->profile = SFE_SCOPE;
     p->expected = SSA_ROWS;
     p->stride = sizeof p->rows[0];
@@ -220,3 +249,4 @@ static SSA_TEXT void ssa_run(struct accu_result *result, volatile struct ssa_pac
 }
 
 #undef SSA_TEXT
+#undef SSA_DATA

@@ -18,6 +18,7 @@ PLACES = ("cached", "IMEM")
 READERS = ("SI_STATUS", "MI_INTR")
 HISTORIES = ("settled", "recent")
 FINE_OFFSETS = (-64, -32, -16, *range(-8, 11), 48, 96, 112, 160)
+EARLY_OFFSETS = (-240, -144)
 
 
 def delta(new, old):
@@ -33,12 +34,14 @@ def schedule(version, expected):
     if version == 1 and expected in (576, 832):
         start, step = (832, 16) if expected == 576 else (720, 8)
         offsets = tuple(2 * (start + step * i) for i in range(expected // 32))
-    elif version == 2 and expected == 32 * len(FINE_OFFSETS):
-        offsets = FINE_OFFSETS
+    elif version in (2, 3):
+        offsets = EARLY_OFFSETS + FINE_OFFSETS if version == 3 else FINE_OFFSETS
+        if expected != 32 * len(offsets):
+            raise ValueError("Incorrect SSA1 sweep length")
     else:
         raise ValueError("Unknown SSA1 gate schedule")
     cells = [
-        (gate + 384 * history + (2 * (834 if place else 875) if version == 2 else 0),
+        (gate + 384 * history + (2 * (834 if place else 875) if version >= 2 else 0),
          place, posted, 2 * reader + history)
         for place, history, reader, gate, posted in
         product(range(2), range(2), range(2), offsets, range(2))
@@ -80,7 +83,7 @@ def decode(raw):
         raise ValueError("Truncated SSA1 header")
     h = HEADER.unpack_from(raw)
     magic, version, profile, expected, count, stride, flags, origin = h[:8]
-    if (magic != b"SSA1" or version not in (1, 2) or profile != 3 or
+    if (magic != b"SSA1" or version not in (1, 2, 3) or profile != 3 or
             stride != ROW.size or count > expected or len(raw) != HEADER.size + count * stride or
             (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Incorrect SSA1 layout or selection")
@@ -149,9 +152,16 @@ def main():
                 cohort = [r for r in active if r["visit"] == order]
                 negative = [r["age"] for r in cohort if not is_terminal(r)]
                 positive = [r["age"] for r in cohort if is_terminal(r)]
+                first = min((r["store_age"][0] for r in cohort if is_terminal(r)), default=None)
                 print(" ", order, "last negative", max(negative, default=None),
                       "first positive", min(positive, default=None),
+                      "pre-load Count after store tap", first,
                       "counts", len(negative), len(positive))
+            if packet["version"] >= 3 and key[2] == "SI_STATUS":
+                for gate in sorted({r["gate"] for r in active})[:len(EARLY_OFFSETS)]:
+                    early = [r for r in active if r["gate"] == gate]
+                    print("  early tap", gate,
+                          [(r["visit"], r["store_age"][0], hex(r["value"])) for r in early])
             matched = {(r["visit"], r["gate"]): r for r in idle}
             signed = Counter(r["clocks"] - matched[r["visit"], r["gate"]]["clocks"] for r in active
                              if (r["visit"], r["gate"]) in matched and

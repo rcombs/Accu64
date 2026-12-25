@@ -8,6 +8,8 @@ enum {
     SPT_VISITS = 2, SPT_TRAIN_CELLS = 2 * 2 * SPT_TRAINS,
     SPT_CELLS = SPT_TRAIN_CELLS + 3,
     SPT_ROWS = SPT_VISITS * SFE_PHASES * SPT_CELLS,
+    SPT_BAD_DIRECT_STATUS = 128,
+    SPT_DIRECT_STATUS = 0xb93,
 };
 struct spt_sample {
     uint32_t pc, origin, payload, edge[2], ri[2], guard[3], guard_value;
@@ -107,6 +109,9 @@ static void spt_inspect(volatile struct spt_row *r, uint32_t error, uint32_t gua
             for (unsigned i = 0; i < 4; ++i) {
                 if ((s->values[i] & watched) != active)
                     r->flags |= SFE_BAD_SI;
+                if (r->posted && r->arm >= SPT_ADJACENT &&
+                    s->values[i] != (SPT_DIRECT_STATUS | error))
+                    r->flags |= SPT_BAD_DIRECT_STATUS;
                 merged |= s->values[i];
             }
             if (s->returned != (r->arm == SPT_INDEPENDENT ? 0 : merged))
