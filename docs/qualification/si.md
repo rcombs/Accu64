@@ -2419,3 +2419,58 @@ The `si-serial-sp-poll-turn-917b5b9d2c33` archive retains the
 scoped ROMs, matched failed captures, final receipts and native
 comparisons.
 [Fixture and decoder](../si.md#si_status-consumer-timing-and-posted-word-retirement)
+
+## Single-shot SI_STATUS and MI.SI apertures
+
+SSA1 uses the original SPT1 guard and PIF store at `0x801a81f8`.
+The warm cached and halted IMEM bodies run at `0x801a8800`
+and `0xa4001200` respectively. Each visit samples a single
+register and brackets its dependent use. Count triplets retain
+the exact caller phase. The RI opportunity is checked on either
+side of each aperture with VI stopped.
+
+Both cold direct SummerCart64 boots pass all 832 visits and the
+earlier 90 SFO1, 108 SFE1 and 228 SPT1 visits.
+
+| CPU placement | SI_STATUS | MI_INTR |
+| --- | ---: | ---: |
+| Cached RDRAM | 31 / 32 / 31 | 21 / 21 / 20 |
+| Halted IMEM | 204 / 203 / 202 | 195 / 194 / 193 |
+
+These are CPU clocks for the complete call and return at DPC
+opening phase modulo three. The grade uses exact durations for
+the posted and idle-sham paths. It checks the stable sides of
+the device boundary independently. The middle retains the raw
+SI_STATUS and MI_INTR values.
+
+| Guard history | Reader | Cached first positive opening | IMEM first positive opening |
+| --- | --- | ---: | ---: |
+| Settled | SI_STATUS idle | 875 | 875 |
+| Settled | MI.SI pending | 878–879 | 879–880 |
+| Recent | SI_STATUS idle | 1067 | 1067 |
+| Recent | MI.SI pending | 1070–1071 | 1071–1072 |
+
+The table uses the inner pre-load Count minus the post-store stamp.
+The first positive openings shift by 192 Count between the two
+guard histories in both mappings. In the settled history the
+first idle SI_STATUS sample closes at +888–889 Count in cached
+code and +931–932 in IMEM. At the same realized opening, some
+independent visits still return different states. The cold
+packets include four pairs with busy SI_STATUS and pending MI.SI
+in IMEM. The brackets constrain the response without imposing a
+single transition time on these visits.
+
+The archived ares aguard and Mupen mguard builds both complete
+all 832 visits of this ROM. Their SFE1 and SPT1 grades pass.
+They both match all cached durations and the IMEM SI_STATUS
+durations. For the 208 IMEM MI_INTR visits, ares is eight CPU
+clocks late at every matched phase and Mupen is two early.
+Both are inside the broad early and late device boundary grades.
+
+The addressed request SHA-256 is
+`fefa6a0c9bf692cb1eb447f3cddd5df8102e64ff86bc34bc49f161719159e575`.
+The scope ROM SHA-256 is
+`97eb2058fca0ac1624362e2284801e8960606f19909e68c59eabf717734bde13`.
+The capture archive is
+`Accu64Validation/runs/si-sample-aperture-fefa6a0c9bf6/`.
+[Fixture and decoder](../si.md#single-shot-si_status-and-misi-apertures)

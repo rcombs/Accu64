@@ -1870,7 +1870,7 @@ ID | Test | Run | Registration
 2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L559)
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L252) | [`rsp.c`](../src/rsp/rsp.c#L6130)
-2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L294) | [`si.c`](../src/si/si.c#L2075)
+2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L295) | [`si.c`](../src/si/si.c#L2075)
 2872 | cache.gpr-zero-load | [`zero_load_allocation`](../src/dcache/cache_zero_load.inc#L110) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L303)
 
 ## 3900–3999

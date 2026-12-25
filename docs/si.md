@@ -1826,6 +1826,43 @@ python3 -B tools/check_si_serial_sp_fetch.py CAPTURE --poll-turn --check
 
 [Original-console qualification](qualification/si.md#si_status-consumer-timing-and-posted-word-retirement)
 
+### Single-shot SI_STATUS and MI.SI apertures
+
+SSA1 follows SPT1 in the #2871/3 capture. Each visit uses the same
+guard read, PIF store PC and +6240 or +288 Count guard-to-store
+gate as the poll train. A sham replaces the PIF store with a NOP
+at that PC. The rest of the path reaches a warmed cached RDRAM
+copy or a halted SP IMEM copy of the same six-word body. Each
+copy starts on a 32-byte boundary.
+
+Each body takes a Count stamp, reads one register, uses the
+returned value immediately and takes a second Count stamp. The
+register is SI_STATUS or raw MI_INTR on a separate visit. Outer
+Count triplets reconstruct the CPU-clock call and return interval
+and locate the opening against the guarded DPC origin. The packet
+retains both brackets, including the store close. There are no
+trace stores or additional data reads between the store and the
+witness. VI scanout is stopped after quiet field preparation. The
+worker checks the RI opportunity before the store and samples RI
+again after the witness. Completion, ACK and all 16 PIF words
+are checked after the timed cut.
+
+Each history and fetch location uses the same sweep for both
+registers, with both visit orders. A run of nineteen consecutive
+CPU-clock gates resolves the main edge; earlier and later gates
+cover the settled controls and a later serial slot. The ROM
+scores call duration and the stable early and late boundary
+conditions separately. It retains every raw status in the
+variable middle region. The inner Count taps bound the load
+and dependent use, including instruction fetches in IMEM, and
+identify an interval for the transition.
+
+```sh
+python3 -B tools/check_si_sample_aperture.py CAPTURE --check
+```
+
+[Original-console qualification](qualification/si.md#single-shot-si_status-and-misi-apertures)
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
