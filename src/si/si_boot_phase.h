@@ -4,6 +4,7 @@
 #include "si_idle_read_layout.h"
 
 #define SI_BOOT_PHASE_SCOPE 0x28
+#define SBP_LOAD_OFF 0x88
 #define SBP_BEFORE_SI 0
 #define SBP_BEFORE_MI 4
 #define SBP_OPEN 8

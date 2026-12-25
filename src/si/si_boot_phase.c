@@ -14,8 +14,9 @@
 
 enum {
     SBP_MAGIC = 0x53425031, /* SBP1 */
-    PERIOD = SIR_PERIOD_COUNT, CLOCKS = 2 * PERIOD, MIN_READ = 2 * SIR_MIN_READ_COUNT,
+    PERIOD = SIR_PERIOD_COUNT, CLOCKS = 2 * PERIOD, CLOSE_SKEW = 3,
     POSITIONS = 6, READS = 1 + 2 * POSITIONS, RECOVERED = SIR_QUIET_COUNT,
+    MAX_BOOT_SPAN = 1 << 20,
     SI_ACTIVE = 0x100b, MI_SI = 2, RI_ENABLE = 0x20000, RI_BANK = 0x10000,
     BAD_BOOT = 1, BAD_STATE = 2, BAD_STAMPS = 4, BAD_WORD = 8, BAD_TIMING = 16,
 };
@@ -42,7 +43,7 @@ static struct sbp_packet {
     struct sbp_row rows[READS];
 } packet ACCU_BOOT_PACKET;
 
-extern const uint32_t sbp_image[], sbp_end[], sbp_load[];
+extern const uint32_t sbp_image[], sbp_end[];
 extern volatile uint32_t accu_boot_entry_words[];
 _Static_assert(sizeof(struct sbp_trace) == SBP_TRACE_BYTES &&
                offsetof(struct sbp_trace, open) == SBP_OPEN &&
@@ -66,23 +67,28 @@ static bool taps(const uint32_t stamps[3])
     return half(stamps) < 2 && stamps[2] - stamps[0] == 3;
 }
 
+static unsigned residue(const uint32_t taps[3], unsigned index)
+{
+    return 2 * (taps[index] % PERIOD) + half(taps);
+}
+
 static uint32_t next_gate(unsigned arm, uint32_t previous)
 {
     const unsigned position = arm <= POSITIONS ? arm - 1 : READS - 1 - arm;
     const uint32_t ready = previous + RECOVERED;
-    return ((ready + PERIOD - 1) / PERIOD) * PERIOD + (PERIOD / POSITIONS) * position;
+    /* Visit both sides of the critical opening even if the first
+       dependent close is delayed by up to three CPU clocks. */
+    const unsigned phase = residue(packet.rows[0].trace.close, 0);
+    const unsigned opening =
+        (phase + CLOCKS - SIR_MIN_READ_CLOCKS % CLOCKS - CLOSE_SKEW - 1 + position) % CLOCKS;
+    return ((ready + PERIOD - 1) / PERIOD) * CLOCKS + opening;
 }
 
 static void check(struct sbp_row *r)
 {
     const struct sbp_trace *const t = &r->trace;
-    const uint32_t age = t->open[2] - r->gate;
-    if (!t->done || ((t->before_si | t->after_si) & SI_ACTIVE) ||
-        t->before_si != t->after_si || (t->before_mi & MI_SI) || t->before_mi != t->after_mi ||
-        t->before_mi != packet.rows[0].trace.before_mi)
-        r->flags |= BAD_STATE;
     if (!taps(t->open) || !taps(t->close) || t->close[0] - t->open[2] > 4096 ||
-        (r->gate && (age < 4 || age > 11)))
+        (r->gate && 2 * t->open[2] + half(t->open) != r->gate))
         r->flags |= BAD_STAMPS;
     /* RDK's boot-end write and the PIF's acknowledgement leave
        the final word zero on the direct cold path. */
@@ -90,27 +96,29 @@ static void check(struct sbp_row *r)
         r->flags |= BAD_WORD;
 }
 
-static unsigned residue(const uint32_t taps[3], unsigned index)
-{
-    return 2 * (taps[index] % PERIOD) + half(taps);
-}
-
 static void score(struct accu_result *result)
 {
-    /* The IPL3 reset can change the absolute phase across power-ons.
-       The first dependent close anchors this boot's PIF cadence.
-       Every settled arm must obey that cadence and the SIR1 lower
-       bound. Additional periods are retained as observations. */
-    const unsigned phase = residue(packet.rows[0].trace.close, 0);
+    /* A PIF reply can reach the CPU use witness up to one bridge
+       quantum after its serial edge. Intersect the phase brackets
+       from all closes, including the first, on the same 96-clock
+       lattice. Extra full periods do not excuse an early reply. */
+    const unsigned first = residue(packet.rows[0].trace.close, 0);
+    unsigned phases = (1u << (CLOSE_SKEW + 1)) - 1;
     for (unsigned i = 0; i < packet.complete; ++i) {
         const struct sbp_trace *const t = &packet.rows[i].trace;
         const int elapsed = (int)(2 * (t->close[0] - t->open[2])) +
                             (int)half(t->close) - (int)half(t->open);
-        const unsigned ready = (residue(t->open, 2) + MIN_READ) % CLOCKS;
-        const int earliest = MIN_READ + (phase + CLOCKS - ready) % CLOCKS;
-        accu_timing_check(result, (int)residue(t->close, 0) - (int)phase, 0, 0);
-        accu_timing_check(result, elapsed < earliest ? elapsed - earliest : 0, 0, 0);
+        const unsigned ready = (residue(t->open, 2) + SIR_MIN_READ_CLOCKS) % CLOCKS;
+        accu_timing_check(result, elapsed < SIR_MIN_READ_CLOCKS ? elapsed - SIR_MIN_READ_CLOCKS : 0, 0, 0);
+        for (unsigned delay = 0; delay <= CLOSE_SKEW; ++delay) {
+            const unsigned phase = (first + CLOCKS - delay) % CLOCKS;
+            const int earliest = SIR_MIN_READ_CLOCKS + (phase + CLOCKS - ready) % CLOCKS;
+            const int excess = elapsed - earliest;
+            if (excess < 0 || excess % CLOCKS > CLOSE_SKEW)
+                phases &= ~(1u << delay);
+        }
     }
+    accu_timing_check(result, phases != 0, 1, 1);
 }
 
 /* Ordered after the existing runtime snapshot and before the boot SI
@@ -126,14 +134,22 @@ static void capture(void)
     const volatile uint32_t *const elf = UncachedAddr(accu_boot_entry_words);
     const volatile struct accu_ipl3_count *const ipl3 = (void *)ACCU_IPL3_COUNT_ADDRESS;
     const size_t bytes = (uintptr_t)sbp_end - (uintptr_t)sbp_image;
-    packet = (struct sbp_packet){
-        .magic = SBP_MAGIC, .version = 1, .expected = READS, .stride = sizeof(struct sbp_row),
-        .code = SIL_RUNNER, .load = SIL_RUNNER + (uintptr_t)sbp_load - (uintptr_t)sbp_image,
-        .region = get_tv_type(), .reset = sys_reset_type(),
-        .elf_stamp = elf[ACCU_BOOT_ENTRY_WORDS], .elf_count = elf[ENTRY_count_begin],
-        .elf_si = elf[ENTRY_si_status], .elf_mi = elf[ENTRY_mi_intr],
-        .count_begin = C0_COUNT(), .status_before = C0_STATUS(),
-    };
+    /* This early service runs once, with the retained packet zeroed by
+       startup. Fill the header without clearing the rows a second time. */
+    packet.magic = SBP_MAGIC;
+    packet.version = 2;
+    packet.expected = READS;
+    packet.stride = sizeof(struct sbp_row);
+    packet.code = SIL_RUNNER;
+    packet.load = SIL_RUNNER + SBP_LOAD_OFF;
+    packet.region = get_tv_type();
+    packet.reset = sys_reset_type();
+    packet.elf_stamp = elf[ACCU_BOOT_ENTRY_WORDS];
+    packet.elf_count = elf[ENTRY_count_begin];
+    packet.elf_si = elf[ENTRY_si_status];
+    packet.elf_mi = elf[ENTRY_mi_intr];
+    packet.count_begin = C0_COUNT();
+    packet.status_before = C0_STATUS();
     /* SP DMEM is word-wide MMIO. An aggregate copy can emit LD
        from the aligned ledger and stall the original console. */
     packet.ipl3.magic = ipl3->magic;
@@ -146,7 +162,7 @@ static void capture(void)
         return;
     if (packet.elf_stamp != ACCU_BOOT_ENTRY_STAMP || packet.ipl3.magic != ACCU_IPL3_COUNT_MAGIC ||
         packet.ipl3.after_reset >= 1024 || packet.elf_count < packet.ipl3.after_reset ||
-        packet.count_begin < packet.elf_count || packet.count_begin > UINT32_MAX - (1u << 20) ||
+        packet.count_begin < packet.elf_count || packet.count_begin > UINT32_MAX / 2 - MAX_BOOT_SPAN ||
         bytes > SIL_CODE_BYTES) {
         packet.flags = BAD_BOOT;
         return;
@@ -169,10 +185,19 @@ static void capture(void)
             if (i)
                 r->gate = next_gate(i, packet.rows[i - 1].trace.close[0]);
             read_pif(&r->trace, r->gate);
-            check(r);
-            packet.flags |= r->flags;
-            if (r->flags)
+            const struct sbp_trace *const t = &r->trace;
+            if (!t->done || ((t->before_si | t->after_si) & SI_ACTIVE) ||
+                t->before_si != t->after_si || (t->before_mi & MI_SI) || t->before_mi != t->after_mi ||
+                t->before_mi != packet.rows[0].trace.before_mi) {
+                r->flags = BAD_STATE;
+                packet.flags |= BAD_STATE;
                 break;
+            }
+            if (!taps(t->close) || t->close[0] - packet.count_begin >= MAX_BOOT_SPAN) {
+                r->flags = BAD_STAMPS;
+                packet.flags |= BAD_STAMPS;
+                break;
+            }
         }
     }
     packet.busy_after = accu_refresh_devices_busy();
@@ -197,18 +222,21 @@ void accu_si_boot_phase_result(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
-    accu_probe_capture(SI_COMPLETION_OWNER, &packet,
-                       offsetof(struct sbp_packet, rows) + packet.complete * sizeof(struct sbp_row));
+    for (unsigned i = 0; i < packet.complete; ++i) {
+        check(&packet.rows[i]);
+        packet.flags |= packet.rows[i].flags;
+    }
     if (packet.region != TV_NTSC || packet.reset != RESET_COLD) {
         accu_skip(result, packet.region != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_BOOT_FIXTURE);
-        return;
+    } else {
+        /* A warm rerun regrades the retained cold packet. */
+        accu_exact(result, (packet.flags & ~BAD_TIMING) | (packet.complete != READS ? BAD_STATE : 0), 0);
+        if (!(packet.flags & ~BAD_TIMING) && packet.complete == READS) {
+            score(result);
+            if (accu_outside(result))
+                packet.flags |= BAD_TIMING;
+        }
     }
-    /* A warm rerun of a scope-selected ROM grades the retained cold
-       packet again. Keep the exact guard independent of its timing flag. */
-    accu_exact(result, (packet.flags & ~BAD_TIMING) | (packet.complete != READS ? BAD_STATE : 0), 0);
-    if (!(packet.flags & ~BAD_TIMING) && packet.complete == READS) {
-        score(result);
-        if (accu_outside(result))
-            packet.flags |= BAD_TIMING;
-    }
+    accu_probe_capture(SI_COMPLETION_OWNER, &packet,
+                       offsetof(struct sbp_packet, rows) + packet.complete * sizeof(struct sbp_row));
 }

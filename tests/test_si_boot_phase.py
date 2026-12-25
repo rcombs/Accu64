@@ -27,3 +27,33 @@ class SIBootPhaseTests(unittest.TestCase):
     def test_rejects_a_gate_outside_the_reciprocal_schedule(self):
         with self.assertRaisesRegex(ValueError, "Unexpected SBP1 gate"):
             sbp.decode(self.packet(gate=10472))
+
+    def test_exact_gate_keeps_the_requested_cpu_half(self):
+        header = list(sbp.HEADER.unpack_from(self.packet()))
+        header[1] = 2
+        first_close = 240 * sbp.CLOCKS
+        ready = first_close // 2 + sbp.RECOVERED
+        gate = ((ready + sbp.PERIOD - 1) // sbp.PERIOD) * sbp.CLOCKS + 55
+
+        def taps(point):
+            return tuple((point + offset) // 2 for offset in (0, 3, 6))
+
+        def row(opening, close, target):
+            return sbp.ROW.pack(target, 0, 0, 0, *taps(opening - 6), *taps(close), 0, 0, 0, 1)
+
+        first = sbp.HEADER.pack(*header) + row(first_close - 1957, first_close, 0)
+        observed = sbp.decode(first + row(gate, gate + 1961, gate))
+        self.assertEqual(observed["phase_candidates"], [0])
+        self.assertEqual(observed["rows"][1]["open_half"], 1)
+        with self.assertRaisesRegex(ValueError, "opening missed the exact gate"):
+            sbp.decode(first + row(gate + 1, gate + 1961, gate))
+
+    def test_phase_bracket_accounts_for_a_displaced_anchor(self):
+        displaced = dict(open_residue=59, close_residue=3, clocks=1960)
+        earliest = dict(open_residue=59, close_residue=0, clocks=1957)
+        late = dict(open_residue=59, close_residue=0, clocks=2053)
+        self.assertEqual(sbp.phase_bracket([displaced, earliest, late]), [0])
+        too_early = dict(open_residue=60, close_residue=0, clocks=1956)
+        incompatible = dict(open_residue=59, close_residue=4, clocks=1961)
+        self.assertEqual(sbp.phase_bracket([displaced, earliest, too_early]), [])
+        self.assertEqual(sbp.phase_bracket([displaced, earliest, incompatible]), [])

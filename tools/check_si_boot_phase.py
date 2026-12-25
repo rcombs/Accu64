@@ -15,7 +15,29 @@ POSITIONS = 6
 READS = 1 + 2 * POSITIONS
 RECOVERED = 8192
 SCOPE = 0x28
-MIN_READ_CLOCKS = 1958
+MIN_READ_CLOCKS = 1957
+CLOCKS = 2 * PERIOD
+CLOSE_SKEW = 3
+
+
+def phase_bracket(rows):
+    """Return the serial phases consistent with all measured closes."""
+    if not rows or any("clocks" not in row for row in rows):
+        return []
+    first = rows[0]["close_residue"]
+    phases = [(first - delay) % CLOCKS for delay in range(CLOSE_SKEW + 1)]
+    for row in rows:
+        phases = [phase for phase in phases if fits_phase(row, phase)]
+    return phases
+
+
+def earliest(row, phase):
+    return MIN_READ_CLOCKS + (phase - row["open_residue"] - MIN_READ_CLOCKS) % CLOCKS
+
+
+def fits_phase(row, phase):
+    excess = row["clocks"] - earliest(row, phase)
+    return excess >= 0 and excess % CLOCKS <= CLOSE_SKEW
 
 
 def decode(raw):
@@ -31,7 +53,8 @@ def decode(raw):
               "count_begin count_end status_before status_after cause_before cause_after mask_before mask_after "
               "busy_before busy_after ri_before ri_after vi_before vi_after").split()
     p = dict(zip(fields, words[:28], strict=True))
-    if ((p["magic"], p["version"], p["expected"], p["stride"]) != (0x53425031, 1, READS, ROW.size)
+    if ((p["magic"], p["expected"], p["stride"]) != (0x53425031, READS, ROW.size)
+            or p["version"] not in (1, 2)
             or p["complete"] > READS or len(raw) != HEADER.size + p["complete"] * ROW.size):
         raise ValueError("Invalid SBP1 layout or size")
     p["ipl3"] = dict(zip(("magic", "first", "before_reset", "after_reset", "stage2_offer", "stage2_entry"),
@@ -45,7 +68,13 @@ def decode(raw):
         if i:
             position = i - 1 if i <= POSITIONS else READS - 1 - i
             ready = rows[-1]["close"][0] + RECOVERED
-            expected_gate = ((ready + PERIOD - 1) // PERIOD) * PERIOD + (PERIOD // POSITIONS) * position
+            base = ((ready + PERIOD - 1) // PERIOD) * PERIOD
+            if p["version"] == 1:
+                expected_gate = base + (PERIOD // POSITIONS) * position
+            else:
+                anchor = rows[0]["close_residue"]
+                opening = (anchor - MIN_READ_CLOCKS - CLOSE_SKEW - 1 + position) % CLOCKS
+                expected_gate = 2 * base + opening
         else:
             expected_gate = 0
         if gate != expected_gate:
@@ -58,16 +87,19 @@ def decode(raw):
                      open_residue=(2 * issue[2] + half(issue)) % (2 * PERIOD),
                      close_residue=(2 * close[0] + half(close)) % (2 * PERIOD),
                      clocks=clocks(issue, 2, close, 0))
+            if p["version"] == 2 and i:
+                r["gate_matches"] = 2 * issue[2] + half(issue) == gate
+                if not r["gate_matches"] and not flags and not p["flags"]:
+                    raise ValueError(f"SBP1 opening missed the exact gate at row {i}")
         elif not flags and not p["flags"]:
             raise ValueError(f"Malformed SBP1 stamps at row {i}")
         rows.append(r)
-    if rows and "close_residue" in rows[0]:
-        phase = rows[0]["close_residue"]
+    phases = phase_bracket(rows)
+    p["phase_candidates"] = phases
+    if phases:
         for row in rows:
-            if "clocks" in row:
-                wait = (phase - row["open_residue"] - MIN_READ_CLOCKS) % (2 * PERIOD)
-                row["earliest_clocks"] = MIN_READ_CLOCKS + wait
-                row["clocks_after_earliest"] = row["clocks"] - row["earliest_clocks"]
+            row["earliest_clocks"] = min(earliest(row, phase) for phase in phases)
+            row["clocks_after_earliest"] = row["clocks"] - row["earliest_clocks"]
     p["rows"] = rows
     return p
 
@@ -82,7 +114,8 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(p, indent=2))
-    return bool(args.check and (p["flags"] or p["complete"] != READS or any(row["flags"] for row in p["rows"])))
+    return bool(args.check and (p["flags"] or p["complete"] != READS or not p["phase_candidates"]
+                                or any(row["flags"] for row in p["rows"])))
 
 
 if __name__ == "__main__":

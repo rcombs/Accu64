@@ -1,4 +1,5 @@
 #include "si_boot_phase.h"
+#include "si_serial_phase.inc"
 
     .set push
     .set noreorder
@@ -6,16 +7,6 @@
     .section .rodata.accu64.after_scopes.final.193.si_boot_phase,"a",@progbits
     .balign 32
     .globl sbp_image, sbp_end, sbp_load
-
-    .macro sbp_taps first,middle,last
-    mfc0    \first,$9
-    nop
-    nop
-    mfc0    \middle,$9
-    nop
-    nop
-    mfc0    \last,$9
-    .endm
 
 sbp_image:
     li      $t0,SIL_RUNNER
@@ -37,24 +28,19 @@ sbp_image:
     bnez    $t0,.Lrecord
      move   $t9,$zero
     beqz    $a1,.Lopen
-     ori    $v1,$zero,8192
-.Lwait:
-    mfc0    $t0,$9
-    subu    $t0,$t0,$a1
-    bgez    $t0,.Lopen
-     addiu  $v1,$v1,-1
-    bnez    $v1,.Lwait
      nop
-    b       .Lrecord
+    b       .Lgate_setup
      nop
+
+    .org sbp_image+SBP_LOAD_OFF-28
 .Lopen:
     /* VR4300 UM §§4.6.7 and 6.3.3. No memory or MMIO other
        than the timed LW, and all instructions are prefilled. */
-    sbp_taps $t0,$t1,$t2
+    si_count_taps $t0,$t1,$t2
 sbp_load:
     lw      $t3,0x7fc($v0)
     or      $t3,$t3,$zero
-    sbp_taps $t4,$t5,$t6
+    si_count_taps $t4,$t5,$t6
     lw      $v0,24($a2)
     lw      $v1,8($a3)
     sw      $t0,SBP_OPEN($a0)
@@ -72,6 +58,25 @@ sbp_load:
     sw      $t8,SBP_BEFORE_MI($a0)
     jr      $ra
      sw     $t9,SBP_DONE($a0)
+
+.Lgate_setup:
+    /* Three instructions back to .Lopen and six clocks to its last
+       MFC0. The gate argument is the desired last tap in CPU clocks. */
+    addiu   $a1,$a1,-9
+    srl     $v0,$a1,1
+    andi    $v1,$a1,1
+    move    $t3,$ra
+    bal     .Lgate
+     nop
+    move    $ra,$t3
+    b       .Lopen
+     lui    $v0,0xbfc0
+.Lmissed_gate:
+    b       .Lrecord
+     move   $ra,$t3
+.Lgate:
+    si_gate_count .Lmissed_gate
+
     .balign 32
 sbp_end:
     .set pop
