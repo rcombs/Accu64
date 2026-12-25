@@ -182,6 +182,62 @@ python3 -B tools/check_vi_off_victim_banks.py --json capture.bin
 
 [Original-console qualification](qualification/timing-state.md#vsb1-dirty-victim-placement-with-vi-off)
 
+### Instruction refill inside a pre-field store train
+
+Cold #2467 selectors `5` and `6` run DSR1 in opposite starting
+orders. The test inherits H_SYNC 2047, V_TOTAL zero and LEAP with
+pixels off and normal refresh enabled. It prepares all 512 D-cache
+indices with either clean or dirty victims. The target begins at
+`0x001b8400` and its first victim is 8 KiB away at `0x001b6400`.
+Both are in the same RDRAM bank. Each allocation uses four cached
+word stores at fixed PCs.
+
+After 16 allocations, the warmed caller stamps Count and jumps
+through a separate I-cache line. Both arms warm the whole worker
+and execute one Hit Invalidate at the restart index ahead of the
+BANK gate. The cold arm names the actual restart line and the
+warm arm names an unmatched address at the same index. The two
+arms execute the same restart instructions and return to the
+same allocating stores. Independent visits close before the
+first resumed allocation, after eight allocations or after 256.
+A sweep around the next BANK edge uses the eight-line prefix.
+
+The guarded DPC origin fixes the actual CPU/RCP opening. The
+worker keeps the three Count triplets in registers through the
+last timed instruction. It brackets BANK before the gate,
+reads RI after the close and brackets the next observed toggle.
+The short early visits finish within the same BANK aperture.
+The ROM verifies pre- and post-window tags, displaced victim
+words before the explicit flush, the final payload, guards, and
+the installed instruction image.
+[VR4300 User's Manual §§11.3.2–11.3.3](https://hack64.net/docs/VR43XX.pdf#page=281)
+· [§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The early brackets intersect for all four combinations of cache
+states. The ROM grades the shared 16-line prefix and the
+dirty-minus-clean difference of 339, 339 and 337 CPU clocks by
+phase modulo three. The two short intervals grade the absolute
+times and the following cold-minus-warm contrasts.
+
+| Victims | Before the first resumed store | After eight resumed lines |
+| --- | --- | --- |
+| Clean | 51 | 57 |
+| Dirty | 54, 54, 55 | 51, 51, 52 |
+
+All times are in CPU clocks. The last two columns show the
+phase-modulo-three pattern. The dirty penalty falls three clocks
+between cuts, while the clean penalty grows six. This difference
+appears before the next nominal refresh opportunity. The sweep
+near BANK and the terminal 256-line timing remain observational.
+Even at the same projected count of nominal opportunities, the
+terminal penalty varies within a given opening phase. BANK
+readback alone cannot identify individual refresh grants.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dirty-restart.z64 2467 00000005
+python3 -B tools/check_ri_dirty_restart.py mailbox.bin --check
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
