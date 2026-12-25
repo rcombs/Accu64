@@ -123,37 +123,74 @@ ACCU_SCRATCH_BEFORE(grant_release_code, probe_packet);
 static WRF_TEXT bool wrf_edge(volatile struct wrf_edge *out, int next, uint32_t ri)
 {
     volatile const uint32_t *const reg = (void *)WRF_RI;
-    struct wrf_read old = {0};
-    const uint32_t start = count_now();
-    struct wrf_read read;
-    do {
-        read.lo = count_now();
-        read.value = *reg;
-        read.hi = count_now();
-        if ((read.value ^ ri) & ~WRF_BANK) {
-            out->old = old;
-            out->next = read;
-            return false;
-        }
-        const int bank = !!(read.value & WRF_BANK);
-        if (old.value && ((read.value ^ old.value) & WRF_BANK) && (next < 0 || next == bank)) {
-            out->old = old;
-            out->next = read;
-            return read.hi - old.lo <= 96;
-        }
-        old = read;
-        /* Leave the RI bus idle between observations so a pending
-           refresh can run. This stays outside the timed worker. */
-        __asm__ volatile(".rept 32\n\tnop\n\t.endr" ::: "memory");
-    } while (old.hi - start < 16000);
+    const uint32_t target = next < 0 ? 0 : (ri & ~WRF_BANK) | (next ? WRF_BANK : 0);
+    const uint32_t config_mask = ~WRF_BANK;
+    struct wrf_read old, read;
+    uint32_t start, temporary, valid;
+
+    /* The post-ACK edge can be the first one after an I-cache conflict
+       with the readback path. Fill the complete poll and hold both RI
+       samples in registers through the decision. As in rising_edge(),
+       leave 32 CPU clocks of bus idle time between successive polls. */
+    __asm__ volatile(
+        ".set push\n\t.set noreorder\n\t"
+        "la %[temporary],1f\n\t"
+        "la %[valid],8f\n"
+        "0: cache 0x14,0(%[temporary])\n\t"
+        "addiu %[temporary],%[temporary],32\n\t"
+        "bne %[temporary],%[valid],0b\n\t"
+        " nop\n\t"
+        "b 1f\n\t"
+        " nop\n\t"
+        ".balign 32\n"
+        "1: mfc0 %[start],$9\n\t"
+        "move %[old_lo],$zero\n\t"
+        "move %[old_hi],$zero\n\t"
+        "move %[old_value],$zero\n"
+        "2: mfc0 %[lo],$9\n\t"
+        "lw %[value],0(%[ri_reg])\n\t"
+        "mfc0 %[hi],$9\n\t"
+        "xor %[temporary],%[value],%[ri]\n\t"
+        "and %[temporary],%[temporary],%[mask]\n\t"
+        "bnez %[temporary],7f\n\t"
+        " nop\n\t"
+        "beqz %[old_value],4f\n\t"
+        " nop\n\t"
+        "beq %[old_value],%[value],4f\n\t"
+        " nop\n\t"
+        "beqz %[target],6f\n\t"
+        " nop\n\t"
+        "beq %[target],%[value],6f\n\t"
+        " nop\n"
+        "4: subu %[temporary],%[hi],%[start]\n\t"
+        "sltiu %[temporary],%[temporary],16000\n\t"
+        "beqz %[temporary],7f\n\t"
+        " nop\n\t"
+        "move %[old_lo],%[lo]\n\t"
+        "move %[old_hi],%[hi]\n\t"
+        "move %[old_value],%[value]\n\t"
+        ".rept 32\n\t nop\n\t .endr\n\t"
+        "b 2b\n\t"
+        " nop\n"
+        "6: subu %[temporary],%[hi],%[old_lo]\n\t"
+        "b 8f\n\t"
+        " sltiu %[valid],%[temporary],97\n"
+        "7: move %[valid],$zero\n\t"
+        ".balign 32\n"
+        "8: .set pop"
+        : [old_lo] "=&r"(old.lo), [old_hi] "=&r"(old.hi), [old_value] "=&r"(old.value),
+          [lo] "=&r"(read.lo), [hi] "=&r"(read.hi), [value] "=&r"(read.value),
+          [start] "=&r"(start), [temporary] "=&r"(temporary), [valid] "=&r"(valid)
+        : [ri_reg] "r"(reg), [ri] "r"(ri), [mask] "r"(config_mask), [target] "r"(target)
+        : "memory");
+    out->old = old;
     out->next = read;
-    return false;
+    return valid;
 }
 
 static inline void wrf_prime_observer(uint32_t ri)
 {
-    /* The cold path can fill an instruction line between its first
-       two RI reads. Take a whole edge search before using its stamps. */
+    /* Let one refresh edge pass before the caller's measured brackets. */
     struct wrf_edge warm;
     wrf_edge(&warm, -1, ri);
 }
