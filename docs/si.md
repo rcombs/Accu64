@@ -1516,6 +1516,44 @@ python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sitr-consecutive-direct-pif-reads)
 
+### Direct PIF read at the single-CPU-clock boundary
+
+**#559 SIHE** uses the same warmed LW, dependent OR, and quiet
+PIF final word as SITR. Select `0xb0` for bounded refresh pauses
+or `0xb4` for enabled refresh. Each train starts with a quiet
+reference reply. The worker schedules every later opening from
+the first Count tap after the preceding dependent OR to the
+last Count tap before the next LW. The Count half from each
+triplet resolves the gap to a single CPU clock. The LW follows
+the final opening tap by one instruction clock.
+
+Eight forward and eight reverse visits cover each gap in
+1,015–1,023, 16,471–16,479, and 16,567–16,575 CPU clocks. The
+longer settled sweep holds the opening residue and adds one
+96-clock PIF period. The packet preserves the DPC phase origin,
+both triplets and returned data for every read, and SI, MI, RI,
+and PIF guards. The assembly holds all live timestamps and
+words in registers and makes no intervening memory accesses
+between the measured loads.
+
+The ROM checks a minimum opening-to-reply interval of 1,957 CPU
+clocks. A continuation can return no earlier than the first
+96-clock slot at or after both recovery (2,976 clocks from the
+anchor) and the opening plus 1,957 clocks. For example, a gap
+of 16,475 clocks can return at 18,432. A gap of 16,476 moves the
+earliest reply to 18,528. A displaced reply keeps the existing
+cadence anchor until the train rejoins it. The lower bound
+accumulates through the excursion, and the load latency check
+still applies to each reply. Extra periods and signed cadence
+displacements remain visible in the capture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-half-edge.z64 559 0xb0
+python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#sihe-single-cpu-clock-direct-pif-edge)
+
 ### WR64B status and source ownership at a refresh edge
 
 On NTSC, #559 selectors `0x4c` and `0x50` take the WRF1 sweep
