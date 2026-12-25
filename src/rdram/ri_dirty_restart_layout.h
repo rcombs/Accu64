@@ -13,6 +13,8 @@
 #define DSR_LATE_REVERSE 14
 #define DSR_SPACE_FORWARD 15
 #define DSR_SPACE_REVERSE 16
+#define DSR_PEN_FORWARD 17
+#define DSR_PEN_REVERSE 18
 #define DSR_ADMIT_PREFIX 15
 #define DSR_ADMIT_WAIT   24
 #define DSR_SPACE_TOTAL  48
@@ -30,6 +32,10 @@
 #define DSR_CACHE       0x2000
 #define DSR_BIAS        0x400
 #define DSR_TERMINAL_VICTIM (DSR_VICTIM + DSR_BIAS + 16 * DSR_ADMIT_PREFIX)
+#define DSR_PEN_TARGET  (DSR_TARGET + 16 * (DSR_ADMIT_PREFIX - 1))
+#define DSR_PEN_VICTIM  (DSR_PEN_TARGET - DSR_CACHE)
+#define DSR_PEN_REMOTE  0x802384e0
+#define DSR_PEN_ROUTE_CLOCKS 12
 #define DSR_PREFIX      16
 #define DSR_MARK        0x136a548b
 #define DSR_DIRTY       0x426d3189
@@ -54,7 +60,9 @@
 #define DSR_DWELL       204
 #define DSR_SPACE_OFFER 208
 #define DSR_SPACE_SHIFT 212
-#define DSR_WORK_BYTES  216
+#define DSR_PEN_PRIME   216
+#define DSR_PEN_TAG     220
+#define DSR_WORK_BYTES  224
 
 #ifndef __ASSEMBLER__
 struct accu_result;

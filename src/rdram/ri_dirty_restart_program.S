@@ -29,7 +29,7 @@
     ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-\image)
     .endm
 
-    .macro dsr_worker image,store,restart,admission,paired=0,falling=0,spacing=0
+    .macro dsr_worker image,store,restart,admission,paired=0,falling=0,spacing=0,pen=0
     .globl \image, \store, \restart
 \image:
     /* All D-cache indices are under test. Store the saved frame and
@@ -100,7 +100,13 @@
     .endif
 
 .Ltag_pre\@:
+    .if \pen
+    b      .Lpen_prime\@
+     lui   $t0,DSR_VICTIM>>16
+.Lpen_tag_pre\@:
+    .else
     li     $t0,DSR_VICTIM
+    .endif
     li     $t7,0x1ffff000
     li     $t8,0x0fffffc0
     /* Index Load Tag reports both resident data states as 0xc0.
@@ -173,7 +179,11 @@
     b      .Lopen\@
     .endif
     .if \admission
+    .if \pen
+     addiu $a3,$s3,-16
+    .else
      move  $a3,$s3
+    .endif
     .else
      nop
     .endif
@@ -187,7 +197,11 @@
     nop
     nop
     mfc0   $t2,$9
+    .if \pen
+    dsr_pc $t9,\image,.Lpen_route\@
+    .else
     dsr_pc $t9,\image,.Lcut\@
+    .endif
 .Loffer\@:
     .if \admission
     /* The original allocating SW occupies the branch delay slot.
@@ -261,7 +275,11 @@
     dsr_record $a0,$a3,$a2,DSR_NEXT
     .if \spacing
     sw     $k0,DSR_SPACE_OFFER($s0)
+    .if \pen
+    nop
+    .else
     subu   $s4,$s4,$s3
+    .endif
     .endif
 
     li     $t0,DSR_RESTART
@@ -282,7 +300,11 @@
     li     $t8,0x0fffffc0
     ori    $t6,$zero,0xc0
     .if \spacing
+    .if \pen
+    addiu  $k0,$a1,-32
+    .else
     addiu  $k0,$a1,-16
+    .endif
     .endif
     move   $t2,$zero
 8:  cache  0x05,0($t0)
@@ -295,7 +317,11 @@
     .if \spacing
     bne    $t0,$k0,.Lspace_tag\@
      nop
+    .if \pen
+    move   $t4,$s3
+    .else
     addu   $t4,$t4,$s3
+    .endif
 .Lspace_tag\@:
     .endif
     and    $t4,$t4,$t7
@@ -360,8 +386,13 @@
     addu   $a2,$a2,$s6
     addiu  $a2,$a2,-4*DSR_SPACE_TOTAL
     dsr_pc $k1,\image,.Lspace_open\@
+    .if \pen
+    move   $a0,$s3
+    nop
+    .else
     addu   $a0,$s3,$k0
     addu   $s4,$s4,$k0
+    .endif
     move   $s3,$k0
     jr     $a2
      nop
@@ -381,6 +412,32 @@
 .Lspace_sled_end\@:
     jr     $k1
      mfc0  $k0,$9
+    .if \pen
+/* Redirect only the last of the 15 prefix lines. The route is in
+   front of that line, leaving its SW-to-terminal path intact.
+   See VR4300 UM §§4.6.6–7 for store allocation and writeback. */
+.Lpen_route\@:
+    move   $s2,$s3
+    addiu  $a3,$s2,16
+    dsr_pc $t9,\image,.Lcut\@
+    .rept DSR_PEN_ROUTE_CLOCKS-8
+    nop
+    .endr
+    b      \store
+     nop
+.Lpen_prime\@:
+    lw     $a0,DSR_PEN_PRIME($s0)
+    ori    $t0,$t0,DSR_VICTIM&0xffff
+    lw     $t2,0($a0)
+    or     $t2,$t2,$zero
+    cache  0x05,0($a0)
+    nop
+    nop
+    nop
+    mfc0   $t2,$28
+    b      .Lpen_tag_pre\@
+     sw    $t2,DSR_PEN_TAG($s0)
+    .endif
     .endif
 
     .org \image+DSR_RESTART_OFF
@@ -422,6 +479,8 @@
     dsr_worker dsr_pair_image,dsr_pair_store,dsr_pair_restart,1,1
     dsr_worker dsr_falling_image,dsr_falling_store,dsr_falling_restart,1,1,1
     dsr_worker dsr_space_image,dsr_space_store,dsr_space_restart,1,1,0,1
+    dsr_worker dsr_pen_image,dsr_pen_store,dsr_pen_restart,1,1,0,1,1
+    dsr_worker dsr_pen_fall_image,dsr_pen_fall_store,dsr_pen_fall_restart,1,1,1,1,1
 
     .globl dsr_word_cut
 dsr_word_cut:

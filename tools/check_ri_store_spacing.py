@@ -15,7 +15,7 @@ def samples(packet):
     rows = [r for r in packet["rows"] if r["done"] and not r["flags"]]
 
     def key(row):
-        return row["visit"], row["phase"], row["geometry"]
+        return row["visit"], row["phase"], row["geometry"], row.get("falling")
 
     def sw_phase(row):
         return (2 * relative(row["offer"], packet["origin"]) + half(row["cut"]) + SW_CLOCK) % 6
@@ -40,12 +40,14 @@ def samples(packet):
         planned_age = ([planned, planned + 2 * relative(r["pre"][1], r["pre"][0]) + 1]
                        if planned is not None else None)
         phase = sw_phase(r)
+        placement = {k: r[k] for k in ("placement", "falling") if k in r}
         yield dict(visit=r["visit"], phase=r["phase"], sw_phase=phase, gap=r["gap"],
                    shift=r["shift"], lead=r["nominal_lead"], gate=r["lead"], terminal=r["terminal"],
                    prefix=prefix, spacing=spacing, tail=tail, prefix_excess=prefix_excess,
                    tail_excess=tail_excess, age=age, quiet_age=quiet_age, predicted_cut_age=cut_age,
                    planned_offer_from_pre=planned_age, issue_after_poll=fired_after_poll,
-                   matched_phase=reference is not None and (phase - sw_phase(reference)) % 3 == 0)
+                   matched_phase=reference is not None and (phase - sw_phase(reference)) % 3 == 0,
+                   **placement)
 
 
 def main():
