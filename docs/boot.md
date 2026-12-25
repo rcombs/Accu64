@@ -285,7 +285,13 @@ use reference packets with the same VI setup.
 read back below the deadline and wait for Count to reach 4,096. The retain
 arm must observe the seeded Count above the deadline and continue without
 waiting. The packet also records independent Count observations from IPL3
-and ELF entry. Retrieve it with `RAW 1355` and decode it with
+and ELF entry. On cold NTSC boots with a valid instrumented IPL3 ledger,
+#1355 requires zero in the word stored by the MTC0 Count, MFC0 Count,
+SW sequence in uncached SP DMEM. A separate failure bit identifies
+that observation. The runtime deadline arms and the SI cadence have
+their own checks. See [SCR1](memory-map.md#count-write-visibility-during-uncached-sp-fetch)
+for matched runtime probes of the same instruction sequence.
+Retrieve the packet with `RAW 1355` and decode it with
 `python3 tools/check_boot_count.py report.bin`.
 [Earlier half-second guard measurements](qualification/boot.md#ntsc-boot-count-and-the-half-second-guard)
 

@@ -971,6 +971,51 @@ python3 -B tools/check_ifetch_count.py count-publication.bin --check --json coun
 
 [Console qualification](qualification/memory-map.md#count-publication-across-instruction-fetch)
 
+### Count write visibility during uncached SP fetch
+
+Cold #1457 selectors `0x0c` and `0x10` select SCR1 in opposite
+initial visit orders. The scope runs the same straight-line body in
+warmed KSEG0 RAM, its KSEG1 alias, halted SP DMEM and halted SP IMEM.
+It compares a NOP, a write of zero and a write of a fixed nonzero
+Count value. At each gap of 0, 1, 2, 3, 5 or 8 NOPs, MFC0 Count
+feeds an immediate SW to a saved SP ledger. A later register copy
+samples the same GPR before returning to the warmed caller.
+
+The runner samples the idle DPC origin after reseeding Count outside
+the measured window. It warms the caller and cached body, brackets
+an RI BANK rise, primes the RAM body page and gates the launch at
+all six CPU/RCP phases with VI stopped. A warmed closing triplet
+retains the post-write Count and its half. The ROM checks the
+instruction body, ledger guards, tags carried by execution, matched
+BANK brackets, and timer and device restoration. SCR1 uses a
+terminal cold selection because it installs fixed Count epochs.
+
+| Fetch path | No-write CPU clocks | 0 NOPs | 1 NOP | 2 NOPs |
+| --- | ---: | --- | --- | --- |
+| Warm RAM | 24 | 0 / 0 | 0 / 0 | 0 / 1 |
+| Uncached RAM | 640–642 | 0 / 0 | 0 / 16 | 17 / 34 |
+| SP DMEM or IMEM | 575–577 | 0 / 0 | 0 / 14 | 15 / 29 |
+
+Each pair gives the immediate SW and delayed GPR in Count ticks
+relative to the written value. Zero and nonzero writes agree.
+In the SP no-write control at gap zero, the immediate and delayed
+samples are 45–46 and 59–61 Count ticks after the caller opening.
+The write closes with Count 227 and half zero relative to the seed.
+Comparison with the no-write aperture places the effective reset
+near the later sample, about one uncached fetch after the position
+of the bypass sample. The experiment measures these observations
+at the CPU, with individual bus events unresolved.
+
+The immediate MTC0-to-MFC0 case probes a documented CP0 hazard.
+The bounds describe the measured hardware sequence.
+[VR4300 User's Manual §§6.3.3–4](https://hack64.net/docs/VR43XX.pdf#page=164)
+· [Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=622)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-count.z64 1457 0000000c
+python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
