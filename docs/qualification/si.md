@@ -896,6 +896,57 @@ The raw packets, exact ROMs, host and native measurements, and
 repeat instructions are in
 `Accu64Validation/runs/8bd3917272993e2e4f5d5f9c23b881fbd8217dfcca98e2a3d8a3b11c78241cda/`.
 
+### SITR consecutive direct PIF reads
+
+Independent direct NTSC SummerCart64 boots and both warm controls
+passed 120 trains each with #559 selectors `0xa8` and `0xac`. Each
+train has one initial read and seven continuations. The worker
+keeps all eight words and Count triplets in registers through
+the last close. Every read uses the warmed LW at `0x8020f0c4`.
+
+| Original console | Earliest interval | +48 Count | +96 Count | Off-grid interval |
+| --- | ---: | ---: | ---: | ---: |
+| Cold, RI paused | 761 | 77 | 2 | 0 |
+| Cold, RI enabled | 770 | 65 | 2 | 3 |
+| Warm, RI paused | 780 | 53 | 3 | 4 |
+| Warm, RI enabled | 762 | 73 | 1 | 4 |
+
+A displaced close was two or three CPU clocks beyond the cadence.
+When a successor was available, it rejoined the original grid.
+One cold enabled train ended at a displaced close. All elapsed
+intervals from the last on-grid reply satisfy the accumulated
+earliest-edge bound. The original SIR1 pair grade stays exact.
+
+In the repeated-gap portion, 34 of 240 on-grid intervals after a
+late continuation were late, compared with 202 of 2,625 after an
+on-time continuation. This count excludes off-grid predecessor
+and successor intervals. The settled lead-in was late in two of
+35 visits after an initial read of at least 2,054 CPU clocks,
+compared with 37 of 444 after a shorter initial read. Late-to-late
+distances vary within the trains and late replies occur in both
+lead-in shifts and with refresh paused or enabled. Two periods
+is the largest observed whole-period delay. There is no scored
+frequency or upper limit.
+
+The handoff-pinned ares `aa45a0b2` and Mupen `2b1aa27e` return
+at the earliest edge in all 840 continuations per refresh mode.
+The earlier SIL1, SIC1 and SIR1 warm controls passed. The original
+Default row passed in 197.409 ms and in 164.040 ms after the
+scopes. The two warm explicit train scopes took 737.133 ms and
+761.923 ms. The bounded refresh setup and cleanup together with
+the PIF guards leave about 48 ms outside the first-to-last sampler
+interval. The train therefore stays an explicit selection alongside
+the existing Default cohort.
+
+The paused scope ROM SHA-256 is
+`b4a1c801f1b2b4106c68482a23704308d41bcb92a19cfe1de5b0153565aae7d0`.
+The enabled scope ROM SHA-256 is
+`d45ecbcee82b9ce068b79d6037a64be011c873519b4d3db50c296b8d43272755`.
+The addressed request SHA-256 is
+`c1e6a962b28c4230eea6fb966d1473f98e476068971df924520f3ae527aa5878`.
+The archive is `Accu64Validation/runs/si-direct-pif-recovery-train-c1e6a962b28c/`.
+[Fixture and decoder](../si.md#consecutive-direct-pif-reads)
+
 ### SIC1 idle SI register and PIF return clocks
 
 Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each

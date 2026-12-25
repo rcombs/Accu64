@@ -1482,6 +1482,40 @@ python3 -B tools/check_si_read_recovery.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sir1-direct-pif-read-recovery-edges)
 
+### Consecutive direct PIF reads
+
+**#559 SITR** uses eight final-word reads at the same warmed
+`0x8020f0c4` LW. Select `0xa8` for bounded refresh pauses or `0xac`
+for enabled refresh. Each train begins with a settled read. Its
+measured close anchors a lead-in of 8,237 or 8,285 Count, followed
+by six repeats of a 509, 510, 557, 558 or 8,237 Count gap. The
+48-Count extensions retain the programmed issue residue. The two
+lead-in lengths are crossed with forward and reverse gap order.
+
+The worker brackets each LW and dependent OR with Count triplets.
+It keeps every timestamp and PIF word in registers through the
+last reply. Only Count reads and register operations occur between
+PIF reads. It verifies the gaps against the preceding close and
+checks SI, raw MI, RI and the full PIF packet outside the train.
+Refresh is restored between trains through the shared bounded fixture.
+
+SIR1 retains its exact 48-Count pair grade. The train retains that
+cadence as its reference and reports each signed phase displacement.
+The earliest eligible returns accumulate from the last on-grid close
+until the train rejoins that cadence. This accounts for an observed
+short return interval after a displaced close without discarding
+either timestamp. The ROM grades the lower bound on the accumulated
+time. Counts, recurrence, and any upper delay remain observational.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4, uncached accesses](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-train.z64 559 0xa8
+python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#sitr-consecutive-direct-pif-reads)
+
 ### WR64B status and source ownership at a refresh edge
 
 On NTSC, #559 selectors `0x4c` and `0x50` take the WRF1 sweep
