@@ -1628,6 +1628,45 @@ python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sifo-fixed-target-opening)
 
+### Direct PIF reads with mixed period gaps
+
+**#559 SIMT** uses the SIHE final-word LW and dependent OR at
+`0x8020f0c4`. Select `0xc8` for bounded refresh pauses or `0xcc`
+for enabled refresh. Each train takes a quiet reference reply,
+waits 16,474 CPU clocks before the lead-in read, and then takes
+six continuations. The gap before each continuation is
+`1018 + 96 * (periods - 31)` CPU clocks from the actual preceding
+close. Period counts 31 through 35 run as homogeneous trains.
+Two more schedules alternate 31 and 32, starting with each gap
+in turn. Each scope takes 32 visits in each traversal order for
+384 continuations per schedule.
+
+The gate keeps both gaps, timestamps, and the read words in
+registers. Every opening is measured from the first post-reply
+Count tap to the last pre-LW tap on the next read. The quiet
+reply anchors the PIF cadence and the packet retains the DPC
+phase origin for comparison. The rising RI BANK bracket and
+SI, MI, RI and PIF guards apply in both refresh modes.
+
+The ROM checks the realized gaps, returned word, guards, and
+the SIHE lower bounds on individual read latency and elapsed
+reply time. The floor accumulates from the last on-grid reply
+until the train rejoins the cadence. Delayed middles and
+displaced replies stay in sequence in the packet.
+[VR4300 User's Manual §§6.3.3 and 12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+The host report compares one- and two-gap continuations for
+each preceding and intermediate reply class. A provisional
+30-period occupancy puts one 33 and the two orders of 31 and
+32 at three nominal spare slots. One 34 and two 32s give four.
+These counts and the reply distributions are observational.
+The existing #559 Default workload remains the compact control.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-mixed.z64 559 0xc8
+python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
+```
+
 ### WR64B status and source ownership at a refresh edge
 
 On NTSC, #559 selectors `0x4c` and `0x50` take the WRF1 sweep
