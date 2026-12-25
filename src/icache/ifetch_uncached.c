@@ -9,6 +9,7 @@
 #include "ifetch_layout.h"
 #include "ifetch_count_layout.h"
 #include "ifetch_count_reset_layout.h"
+#include "ifetch_younger_refill_layout.h"
 #include "boot_ipl3.h"
 #include "cpu/count_phase.h"
 #include "rdp/rdp_test.h"
@@ -480,6 +481,10 @@ static void test(struct accu_result *result)
         scr_run(result, parameter);
         return;
     }
+    if (parameter == YRF_FORWARD || parameter == YRF_REVERSE) {
+        accu_ifetch_younger_refill(result, parameter);
+        return;
+    }
     if (!accu_probe_claim_ai_video(result))
         return;
     const bool vertical_only = parameter == ACCU_IFETCH_VERTICAL_SCOPE;
@@ -565,7 +570,7 @@ static void test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1457[] = {
-    {ACCU_IFETCH_VERTICAL_SCOPE, SCR_REVERSE, 4, "Scope"},
+    {ACCU_IFETCH_VERTICAL_SCOPE, YRF_REVERSE, 4, "Scope"},
 };
 
 static const struct accu_parameters parameters_1457 = {
