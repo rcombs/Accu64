@@ -106,6 +106,9 @@ scr_runner:
     sw      $t1,SCR_VI($s0)
     lw      $t1,0($s1)
     sw      $t1,SCR_EARLY($s0)
+    /* The register-only consumer preserves its bypass value until
+       after the fixed delayed copy and closing triplet. */
+    sw      $a3,SCR_COPY($s0)
     ori     $t1,$zero,1
     sw      $t1,SCR_DONE($s0)
 .Lrestore:
@@ -138,4 +141,7 @@ scr_body_ops:
     mtc0    $s3,$9
     mfc0    $v0,$9
     sw      $v0,0($s1)
+    sw      $s6,0($s1)           /* Same ledger, value from the page primer. */
+    or      $a3,$v0,$zero        /* Same dependency without a bus request. */
+    nop
     .set pop

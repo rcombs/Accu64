@@ -477,7 +477,9 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
-    if (parameter == SCR_FORWARD || parameter == SCR_REVERSE) {
+    /* SCT1 exchanges the immediate consumer in the SCR1 terminal path. */
+    if (parameter == SCR_FORWARD || parameter == SCR_REVERSE ||
+        parameter == SCT_FORWARD || parameter == SCT_REVERSE) {
         scr_run(result, parameter);
         return;
     }
@@ -570,7 +572,7 @@ static void test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1457[] = {
-    {ACCU_IFETCH_VERTICAL_SCOPE, YRF_REVERSE, 4, "Scope"},
+    {ACCU_IFETCH_VERTICAL_SCOPE, SCT_REVERSE, 4, "Scope"},
 };
 
 static const struct accu_parameters parameters_1457 = {

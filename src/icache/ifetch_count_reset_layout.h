@@ -27,6 +27,7 @@
 #define SCR_VI          64
 #define SCR_DONE        68
 #define SCR_SAVED       72
-#define SCR_LIVE_BYTES  136
+#define SCR_COPY        136
+#define SCR_LIVE_BYTES  144
 
 #endif
