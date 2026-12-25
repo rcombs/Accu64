@@ -400,9 +400,10 @@ conversion results are sign extended at both widths. In FR=0 double
 arithmetic, an odd FS selects the even source, while an odd FT and FD
 retain their separate register selections.
 
-The multiply probe checks 852 exact arms, including finite, zero, infinity
+The multiply probe checks 1,068 exact arms, including finite, zero, infinity
 and signalling NaN producers, all six follower multiply operations, rare
-`MUL.D` rounding errors, repeated producers and NOP controls. PRId
+`MUL.D` rounding errors, dependent and independent repeated producers,
+write-only aliases and NOP controls. PRId
 `0x00000B10` uses the published deterministic retained-multiplier rule;
 later steppings use ordinary products. Every arm must match. The number
 of differing products is diagnostic only. The raw report retains PRId,

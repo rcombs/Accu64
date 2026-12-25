@@ -1330,7 +1330,7 @@ ID | Test | Run | Registration
 1806 | cop1.fr.word-and-doubleword-moves | [`moves`](../src/cop1/cop1_semantics.c#L293) | [`cop1_semantics.c`](../src/cop1/cop1_semantics.c#L413)
 1807 | cop1.fr0.odd-arithmetic-registers | [`odd_registers`](../src/cop1/cop1_semantics.c#L323) | [`cop1_semantics.c`](../src/cop1/cop1_semantics.c#L414)
 1808 | cop1.fcsr.software-exceptions | [`fcsr_writes`](../src/cop1/cop1_semantics.c#L365) | [`cop1_semantics.c`](../src/cop1/cop1_semantics.c#L415)
-1809 | cop1.multiply.early-stepping | [`adjacent_multiply`](../src/cop1/cop1_multiply.inc#L74) | [`cop1_semantics.c`](../src/cop1/cop1_semantics.c#L416)
+1809 | cop1.multiply.early-stepping | [`adjacent_multiply`](../src/cop1/cop1_multiply.inc#L83) | [`cop1_semantics.c`](../src/cop1/cop1_semantics.c#L416)
 1810 | cop1.boundary.cvt-s-l | [`s_from_l`](../src/cop1/cop1_long_boundaries.c#L43) → [`test`](../src/cop1/cop1_long_boundaries.c#L13) | [`cop1_long_boundaries.c`](../src/cop1/cop1_long_boundaries.c#L55)
 1811 | cop1.boundary.cvt-d-l | [`d_from_l`](../src/cop1/cop1_long_boundaries.c#L44) → [`test`](../src/cop1/cop1_long_boundaries.c#L13) | [`cop1_long_boundaries.c`](../src/cop1/cop1_long_boundaries.c#L56)
 1812 | cop1.boundary.long-from-single | [`l_from_s`](../src/cop1/cop1_long_boundaries.c#L45) → [`test`](../src/cop1/cop1_long_boundaries.c#L13) | [`cop1_long_boundaries.c`](../src/cop1/cop1_long_boundaries.c#L57)
