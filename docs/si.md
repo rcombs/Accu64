@@ -1410,6 +1410,41 @@ python3 tools/scope_mailbox.py select accu64.z64 pif-upload-store.z64 559 000000
 python3 tools/check_si_upload_store.py --check mailbox.bin
 ```
 
+### Direct PIF load after a command-free write
+
+**#559 PUR1** at `0xe0` compares a fresh WR64B upload, a direct
+PIF SW, and a rested read. Each visit starts from a packet with
+byte 0 set to `0xfe` and a zero command byte. Either write puts
+the same value into PIF word 1, which is already present in the
+rested arm. The final LW and its dependent OR use one warmed
+instruction path and address in all three arms.
+
+A quiet PIF reply anchors the 96-CPU-clock phase. Separate Count
+brackets record the write offer, idle and MI.SI completion, ACK,
+and the load opening and reply. The write arms start the requested
+dwell from the later completion upper tap. The opening gate
+allows time to drain and acknowledge the write, then selects the
+requested phase. The packet retains the actual opening age from
+the completion bracket and the guarded DPC origin.
+
+The scope visits the first reachable opening after ACK, nominal
+14–19-period dwells, and a 192-period rested control. Each dwell
+crosses opening phases 0–5 and 48–49 in both visit directions.
+The ROM checks exact openings, both Count halves, packet words,
+SI state and ACK. For every load it checks the direct-read floor
+and the close phase with three clocks of witness uncertainty. A
+load after a write also needs 16.5 periods of recovery plus the
+read floor, measured from the earliest possible write completion.
+Whole-period delays stay in the raw packet.
+[PIF read and command-free write return paths](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/main/pif.sm5.asm#L402-L470)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 upload-to-lw.z64 559 0xe0
+python3 -B tools/check_si_upload_read.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#pur1-command-free-write-to-read-recovery)
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
