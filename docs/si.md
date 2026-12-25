@@ -1554,6 +1554,43 @@ python3 -B tools/check_si_read_recovery_train.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sihe-single-cpu-clock-direct-pif-edge)
 
+### Cold direct PIF reads with the IPL3 Count origin
+
+**#559 SBP1** runs at cold NTSC startup when the ROM selects
+`0x28`. It records the IPL3 Count ledger and uses the warmed
+final-word LW at `0x8020f088`. The triplets resolve the opening
+immediately before the load and the close after its dependent OR
+to individual CPU clocks.
+
+The first close brackets the reply phase. After at least 8,192
+Count of recovery per read, the scope visits six adjacent opening
+residues in both orders. The sweep covers the opening for a
+1,957-clock reply even when the first close is displaced by up to
+three CPU clocks. Each measured opening must match its programmed
+CPU clock. Version 2 stores these exact gates in CPU clocks. The
+decoder also accepts version 1 captures with Count-based gates.
+
+Every reply must satisfy the 1,957-clock floor and fit one shared
+96-clock cadence. For each possible phase in the first close's
+three-clock bracket, the grade rounds the floor up to the next
+eligible slot, then compares the close with that slot. Whole
+periods and up to three CPU clocks of witness displacement are
+allowed. The phase must fit every reply. The packet preserves all
+stamps and the SI, MI, RI and VI guards.
+
+The observer runs after the RDK IPL3 cleanup has signalled PIF
+boot completion. The stock US game's compared read occurs before
+the game's boot-end write, under a different PIF firmware loop.
+Keep its observations in a separate population.
+[PIF firmware transition](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/main/pif.sm5.asm#L697-L719)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-boot.z64 559 0x28
+python3 -B tools/check_si_boot_phase.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#sbp1-direct-pif-boot-bound)
+
 ### Direct PIF reads with and without a middle access
 
 **#559 SIM1** selects bounded refresh pauses at `0xb8` and enabled
