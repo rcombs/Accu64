@@ -14,6 +14,8 @@
 #include "scratch_code.h"
 #include "si_boot_phase.h"
 #include "si_count_bridge_layout.h"
+#include "si_owner_restore_layout.h"
+#include "si_read_recovery_layout.h"
 
 #include <rdk.h>
 #include <inttypes.h>
@@ -2070,21 +2072,47 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {0},
 };
 
-enum { OWNER_SINGLE, OWNER_ADJACENT, OWNER_SPACED, OWNER_ARMS, OWNER_TRIALS = 2 * OWNER_ARMS };
-enum { OWNER_FIRST, OWNER_SECOND, OWNER_RESTORE, OWNER_OPERATIONS };
+enum { OWNER_SINGLE, OWNER_ADJACENT, OWNER_SPACED, OWNER_ARMS };
+enum { OWNER_RECENT, OWNER_SETTLED, OWNER_HISTORIES, OWNER_CELLS = OWNER_HISTORIES * OWNER_ARMS,
+       OWNER_TRIALS = 2 * OWNER_CELLS };
+enum { OWNER_FIRST, OWNER_SECOND, OWNER_OPERATIONS };
 enum { OWNER_START, OWNER_IO, OWNER_DMA, OWNER_IDLE, OWNER_IRQ, OWNER_ACK, OWNER_EDGES };
 enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16, OWNER_TIMING = 32 };
+enum { OWNER_RECENT_DELAY = 4 * SIR_PERIOD_COUNT, OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
 
 struct owner_sample { uint32_t lo, hi, status, mi; };
 struct owner_operation {
     uint32_t lo, hi;
     struct owner_sample edge[OWNER_EDGES];
 };
+struct owner_restore {
+    uint32_t words[2], reference, before[2], issue[2];
+    struct owner_sample first;
+    uint32_t idle[2], irq[2];
+    struct owner_sample ack;
+};
 struct owner_trial {
     struct owner_operation op[OWNER_OPERATIONS];
     struct owner_sample late, settled;
     uint32_t arm, failed, immediate, returned, end_status, words[2], late_irqs, wrong;
+    uint32_t delay, direct_ack;
+    struct owner_restore restore;
 };
+struct owner_packet {
+    uint32_t magic, version, count, tv, runner, poll;
+    struct owner_trial trials[OWNER_TRIALS];
+};
+_Static_assert(offsetof(struct owner_restore, words) == SOW_WORDS &&
+               offsetof(struct owner_restore, reference) == SOW_REFERENCE &&
+               offsetof(struct owner_restore, before) == SOW_BEFORE &&
+               offsetof(struct owner_restore, issue) == SOW_ISSUE &&
+               offsetof(struct owner_restore, first) == SOW_FIRST &&
+               offsetof(struct owner_restore, idle) == SOW_IDLE &&
+               offsetof(struct owner_restore, irq) == SOW_IRQ &&
+               offsetof(struct owner_restore, ack) == SOW_ACK &&
+               sizeof(struct owner_restore) == SOW_BYTES &&
+               sizeof(struct owner_packet) <= ACCU_probe_packet_BYTES, "SOW1 sampler and trace layout");
+extern const uint32_t si_owner_restore_image[], si_owner_restore_poll[], si_owner_restore_end[];
 static struct owner_trial *owner_trials;
 static unsigned owner_count;
 
@@ -2158,7 +2186,95 @@ static void owner_quiet(struct owner_trial *r, uint32_t origin)
         r->failed |= OWNER_TAIL;
 }
 
-__attribute__((cold)) static void owner_trial(struct owner_trial *r)
+static void owner_restore_packet(struct owner_trial *r, volatile struct si_scratch *work)
+{
+    struct owner_restore *const s = &r->restore;
+    si[SI_DRAM] = physical(work->saved);
+    fence();
+    const bool complete = ((bool (*)(struct owner_restore *, unsigned))ACCU_SCRATCH(si_stream_code))(s, r->delay);
+    r->words[0] = s->words[0];
+    r->words[1] = s->words[1];
+    if (!complete || (s->before[0] & (SI_BUSY | SI_INTERRUPT)) || (s->before[1] & MI_SI) ||
+        !(s->first.status & 1u) || (s->first.mi & MI_SI) ||
+        (s->ack.status & (SI_BUSY | SI_INTERRUPT)) || (s->ack.mi & MI_SI)) {
+        r->failed |= OWNER_WR64B;
+        return;
+    }
+    if (s->reference - r->direct_ack > QUIET_COUNT ||
+        s->issue[0] - s->reference - r->delay > 8)
+        r->failed |= OWNER_SETUP;
+}
+
+static void owner_restore_legacy(struct owner_trial *r, volatile struct si_scratch *work, uint32_t origin)
+{
+    r->words[0] = pif_ram[0];
+    r->words[1] = pif_ram[1];
+
+    struct owner_operation op = {0};
+    si[SI_DRAM] = physical(work->saved);
+    fence();
+    op.lo = count_now() - origin;
+    si[SI_WRITE] = PIF_DMA;
+    fence();
+    op.hi = count_now() - origin;
+    if (!owner_wait(&op, origin) || !op.edge[OWNER_DMA].hi) {
+        r->failed |= OWNER_WR64B;
+        return;
+    }
+    for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge) {
+        if (!accu_timing_at_least(op.edge[edge].lo, op.hi + 2300) ||
+            !accu_timing_at_most(op.edge[edge].hi, op.lo + 3350))
+            r->failed |= OWNER_TIMING;
+    }
+    r->restore.issue[0] = op.lo + origin;
+    r->restore.issue[1] = op.hi + origin;
+    r->restore.idle[0] = op.edge[OWNER_IDLE].lo + origin;
+    r->restore.idle[1] = op.edge[OWNER_IDLE].hi + origin;
+    r->restore.irq[0] = op.edge[OWNER_IRQ].lo + origin;
+    r->restore.irq[1] = op.edge[OWNER_IRQ].hi + origin;
+    r->restore.ack = op.edge[OWNER_ACK];
+    r->restore.ack.lo += origin;
+    r->restore.ack.hi += origin;
+}
+
+static bool owner_restore_edge(const struct owner_restore *s, const uint32_t edge[2], int nominal)
+{
+    /* The PIF reference supplies the serial phase after the last guard
+       read. Admit one 48-Count service period on either side of the
+       calibrated edge. The poll and WR64B issue brackets supply their
+       own uncertainty and must still intersect that service window. */
+    const int lo = (int32_t)(edge[0] - s->issue[1]);
+    const int hi = (int32_t)(edge[1] - s->issue[0]);
+    return accu_timing_at_least(hi, nominal - SIR_PERIOD_COUNT) &
+           accu_timing_at_most(lo, nominal + SIR_PERIOD_COUNT) &
+           accu_timing_at_most(hi - lo, 64);
+}
+
+static void owner_grade_restore(struct owner_trial *r)
+{
+    const struct owner_restore *const s = &r->restore;
+    const int nominal = (r->delay == OWNER_RECENT_DELAY ? 55 : 48) * SIR_PERIOD_COUNT;
+    if (!(owner_restore_edge(s, s->idle, nominal) & owner_restore_edge(s, s->irq, nominal)))
+        r->failed |= OWNER_TIMING;
+}
+
+static void owner_grade_history(struct owner_trial *recent, const struct owner_trial *settled)
+{
+    if ((recent->failed | settled->failed) & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
+        return;
+    const struct owner_restore *const a = &recent->restore;
+    const struct owner_restore *const b = &settled->restore;
+    /* Even the closest ends of the two brackets must leave at least
+       four serial periods of excess for this arm's recent history. */
+    const int idle = (int32_t)(a->idle[0] - a->issue[1]) - (int32_t)(b->idle[1] - b->issue[0]);
+    const int irq = (int32_t)(a->irq[0] - a->issue[1]) - (int32_t)(b->irq[1] - b->issue[0]);
+    if (!(accu_timing_at_least(idle, 4 * SIR_PERIOD_COUNT) &
+          accu_timing_at_least(irq, 4 * SIR_PERIOD_COUNT)))
+        recent->failed |= OWNER_TIMING;
+}
+
+__attribute__((noinline, section(".text.accu64.after_scopes.final.4.si_owner_restore")))
+static void owner_trial(struct owner_trial *r, bool ntsc)
 {
     volatile struct si_scratch *const work = uncached_scratch();
     volatile uint32_t *const port = (volatile uint32_t *)(uintptr_t)pif_ram;
@@ -2197,32 +2313,18 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
         if (!owner_wait(second, origin))
             r->failed |= OWNER_DIRECT;
     }
-    r->words[0] = port[0];
-    r->words[1] = port[1];
-
-    if (r->returned != tag || r->words[0] != tag ||
-        r->words[1] != (r->arm == OWNER_SPACED ? ~guard : guard))
-        r->failed |= OWNER_WORDS;
-
     if (!(r->failed & OWNER_DIRECT)) {
-        struct owner_operation *const wr = &r->op[OWNER_RESTORE];
-        si[SI_DRAM] = physical(work->saved);
-        fence();
-        wr->lo = count_now() - origin;
-        si[SI_WRITE] = PIF_DMA;
-        fence();
-        wr->hi = count_now() - origin;
-        if (!owner_wait(wr, origin) || !wr->edge[OWNER_DMA].hi) {
-            r->failed |= OWNER_WR64B;
-        } else {
-            /* Both events on NTSC fit the observed 2.7–2.85k Count window. */
-            for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge) {
-                if ((!accu_timing_at_least(wr->edge[edge].lo, wr->hi + 2300) ||
-                     !accu_timing_at_most(wr->edge[edge].hi, wr->lo + 3350)))
-                    r->failed |= OWNER_TIMING;
-            }
-        }
+        const struct owner_operation *const predecessor = r->arm == OWNER_SPACED ? &r->op[OWNER_SECOND] : first;
+        r->direct_ack = origin + predecessor->edge[OWNER_ACK].hi;
+        if (ntsc)
+            owner_restore_packet(r, work);
+        else
+            owner_restore_legacy(r, work, origin);
+        if (r->returned != tag || r->words[0] != tag ||
+            r->words[1] != (r->arm == OWNER_SPACED ? ~guard : guard))
+            r->failed |= OWNER_WORDS;
     }
+
     owner_quiet(r, origin);
     if (!(r->failed & (OWNER_DIRECT | OWNER_WR64B)) && !(r->settled.status & SI_BUSY)) {
         for (unsigned i = 0; i < WORDS; ++i)
@@ -2264,21 +2366,60 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         si_posted_scope_profiles(result);
         return;
     }
-    static __typeof__(*owner_trials) layout[OWNER_TRIALS] ACCU_TRACE_LAYOUT;
-    owner_trials = accu_trace_work(&layout, sizeof layout);
-
     if (!claim_si(result))
         return;
-    unsigned failed = 0;
-    for (unsigned i = 0; i < OWNER_TRIALS; ++i) {
+    const unsigned tv = get_tv_type();
+    const bool ntsc = tv == TV_NTSC;
+    const unsigned cells = ntsc ? OWNER_CELLS : OWNER_ARMS;
+    void *const runner = ACCU_SCRATCH(si_stream_code);
+    if (ntsc) {
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
+        accu_probe_save_video();
+        accu_on_cleanup(release_si_and_restore_video);
+        const size_t bytes = (const char *)si_owner_restore_end - (const char *)si_owner_restore_image;
+        if (bytes > ACCU_si_stream_code_BYTES || !accu_probe_quiet_ntsc_video()) {
+            accu_exact(result, OWNER_SETUP, 0);
+            return;
+        }
+        accu_install_code(runner, si_owner_restore_image, bytes);
+    }
+    static struct owner_packet layout ACCU_TRACE_LAYOUT;
+    struct owner_packet *const packet = accu_trace_work(&layout, sizeof layout);
+    owner_trials = packet->trials;
+    packet->magic = 0x534f5731; /* SOW1 */
+    packet->version = 1;
+    packet->tv = tv;
+    if (ntsc) {
+        packet->runner = (uintptr_t)runner;
+        packet->poll = packet->runner + ((const char *)si_owner_restore_poll - (const char *)si_owner_restore_image);
+    }
+    for (unsigned i = 0; i < 2 * cells; ++i) {
+        const unsigned cell = i < cells ? i : 2 * cells - 1 - i;
         struct owner_trial *const r = &owner_trials[owner_count++];
-        *r = (struct owner_trial){.arm = i < OWNER_ARMS ? i : OWNER_TRIALS - 1 - i};
-        owner_trial(r);
-        failed |= r->failed << (8 * r->arm);
+        r->arm = cell % OWNER_ARMS;
+        if (ntsc)
+            r->delay = cell < OWNER_ARMS ? OWNER_RECENT_DELAY : OWNER_SETTLED_DELAY;
+        owner_trial(r, ntsc);
         if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
             break;
     }
 
+    if (ntsc && owner_count == OWNER_TRIALS) {
+        for (unsigned i = 0; i < owner_count; ++i)
+            if (!(owner_trials[i].failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B)))
+                owner_grade_restore(&owner_trials[i]);
+        for (unsigned i = 0; i < OWNER_ARMS; ++i) {
+            const unsigned j = OWNER_TRIALS - 1 - i;
+            owner_grade_history(&owner_trials[i], &owner_trials[i + OWNER_ARMS]);
+            owner_grade_history(&owner_trials[j], &owner_trials[j - OWNER_ARMS]);
+        }
+    }
+    unsigned failed = 0;
+    for (unsigned i = 0; i < owner_count; ++i)
+        failed |= owner_trials[i].failed << (8 * owner_trials[i].arm);
+
+    packet->count = owner_count;
+    accu_probe_capture(SI_COMPLETION_OWNER, packet, offsetof(struct owner_packet, trials) + owner_count * sizeof(*owner_trials));
     accu_exact_scored(result, failed, OWNER_TIMING * UINT32_C(0x01010101));
 }
 
@@ -2308,21 +2449,12 @@ __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *ch
         emit(chunk, "ACCU64/1 SIOWNERTAIL %u %u %u %08x %02x %u %u %08x %02x\n",
              i, r->late.lo, r->late.hi, r->late.status, r->late.mi, s->lo, s->hi, s->status, s->mi);
     }
-    for (unsigned order = 0; order < owner_count / OWNER_ARMS; ++order) {
-        const struct owner_trial *const base = order ? &owner_trials[OWNER_TRIALS - 1] : owner_trials;
-        const int step = order ? -1 : 1;
-        const struct owner_operation *const control = &base->op[OWNER_RESTORE];
-        for (int arm = OWNER_ADJACENT; arm <= OWNER_SPACED; ++arm) {
-            const struct owner_operation *const active = &(base + step * arm)->op[OWNER_RESTORE];
-            if (!active->edge[OWNER_IDLE].hi || !active->edge[OWNER_IRQ].hi ||
-                !control->edge[OWNER_IDLE].hi || !control->edge[OWNER_IRQ].hi)
-                continue;
-            for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge) {
-                emit(chunk, "ACCU64/1 SIOWNERDELTA %u %d %u %+d %+d\n", order, arm, edge,
-                     (int32_t)(active->edge[edge].lo - active->hi) - (int32_t)(control->edge[edge].hi - control->lo),
-                     (int32_t)(active->edge[edge].hi - active->lo) - (int32_t)(control->edge[edge].lo - control->hi));
-            }
-        }
+    for (unsigned i = 0; i < owner_count; ++i) {
+        const struct owner_trial *const r = &owner_trials[i];
+        const struct owner_restore *const s = &r->restore;
+        emit(chunk, "ACCU64/1 SIOWNERRESTORE %u %u %u %u %u %u %u %u %u %u\n",
+             i, r->delay, s->reference, s->issue[0], s->issue[1],
+             s->idle[0], s->idle[1], s->irq[0], s->irq[1], s->ack.hi);
     }
 }
 
