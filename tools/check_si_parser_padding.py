@@ -61,6 +61,10 @@ def decode(raw):
                 close_from_wr=clocks(row['wr'], 2, row['close'], 0),
                 close_from_ready=clocks(row['ready'], 0, row['close'], 0),
             )
+            if row['age'] == AGES[0]:
+                pad = row['pad']
+                words = 175 + 11 * pad + 7 * (pad // 8) if row['command'] else 96
+                row['early_close_residual'] = clocks(row['reference'], 0, row['close'], 0) - 96 * words
         packet['samples'].append(row)
     return packet
 
@@ -79,9 +83,11 @@ def main():
         print(f"PPC1 {p['complete']}/{p['expected']} flags {p['flags']:#x}, WR PC {p['wr_pc']:#010x}, "
               f"LW PC {p['lw_pc']:#010x}, source {p['source']:#08x}")
         for r in p['samples']:
+            early = r.get('early_close_residual')
+            edge = f", early close {early:+d} CPU clocks from slot" if early is not None else ""
             print(f"visit {r['reverse']} command {r['command']} FF {r['pad']:2} age {r['age']:5} Count: "
                   f"WR idle {r.get('upload_busy')}, WR MI {r.get('upload_irq')}, "
-                  f"load {r.get('load_clocks')} CPU clocks, flags {r['flags']:#x}")
+                  f"load {r.get('load_clocks')} CPU clocks{edge}, flags {r['flags']:#x}")
     return bool(args.check and (p['flags'] or p['complete'] != p['expected']))
 
 

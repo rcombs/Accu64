@@ -8,7 +8,8 @@ enum {
     PPC_SETUP = 1, PPC_STATE = 2, PPC_DATA = 4, PPC_PHASE = 8, PPC_RESTORE = 16, PPC_TIMING = 32,
     PPC_TRANSPORT_CONTROLS = 2, PPC_GUARD_WORD = 14,
     PPC_WORD_CLOCKS = 2 * SIR_PERIOD_COUNT, PPC_PAD_WORDS = 11, PPC_WRAP_WORDS = 7,
-    PPC_TRANSPORT_CLOSE = 9018, PPC_PARSE_CLOSE = 16602,
+    PPC_TRANSPORT_CLOSE_WORDS = 96, PPC_PARSE_CLOSE_WORDS = 175,
+    PPC_CLOSE_SKEW = 3,
 };
 /* A double nibble step may carry after byte 8, 16 and 24. The
    wrap hypothesis comes from the disassembled SM5 padding path.
@@ -94,16 +95,16 @@ static PPC_CODE void ppc_score(struct ppc_report *p)
     for (unsigned i = 0; i < p->complete; ++i) {
         struct ppc_row *const r = &p->row[i];
         const struct ppc_trace *const t = &r->trace;
-        /* The guard LW fixes the upload residue. Read the early close
-           from the WR issue, avoiding jitter of the interrupt poll.
-           Leave a whole SM5 word for the phase aperture. Late slots
-           in the hardware sample stay in the packet. */
+        /* ppc_check fixes the WR issue relative to the dependent guard
+           close. Measure the first eligible reply slot from that same
+           guard. Either dependent observation can lag by three CPU
+           clocks, and whole periods after the first slot are allowed. */
         bool pass;
         if (r->age == PPC_EARLY) {
-            const int close = sir_clocks(t->wr, 2, t->close, 0);
-            const int words = PPC_PAD_WORDS * r->pad + PPC_WRAP_WORDS * (r->pad / 8);
-            const int center = r->command ? PPC_PARSE_CLOSE + PPC_WORD_CLOCKS * words : PPC_TRANSPORT_CLOSE;
-            pass = close >= center - PPC_WORD_CLOCKS;
+            const int close = sir_clocks(t->reference, 0, t->close, 0);
+            const int words = r->command ? PPC_PARSE_CLOSE_WORDS + PPC_PAD_WORDS * r->pad +
+                                           PPC_WRAP_WORDS * (r->pad / 8) : PPC_TRANSPORT_CLOSE_WORDS;
+            pass = close >= PPC_WORD_CLOCKS * words - PPC_CLOSE_SKEW;
         } else {
             pass = sir_clocks(t->open, 2, t->close, 0) >= 1957; /* SIHE raw dependent-LW floor. */
         }
