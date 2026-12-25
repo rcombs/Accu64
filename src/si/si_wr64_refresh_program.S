@@ -6,6 +6,7 @@
     .section .rodata.accu64.after_scopes.final.4.si_wr64_refresh,"a",@progbits
     .balign 32
     .globl wrf_image,wrf_runway,wrf_offer,wrf_end
+    .globl wrm_lead,wrm_stub,wrm_stub_end,wrm_target,wrm_write,wrm_remote,wrm_clean
     .globl wrf_status,wrf_mark,wrf_probe_end,wrf_cursor,wrf_dense_template
     .globl wrf_return_status,wrf_return_cursor,wrf_return_clock,wrf_return_end
     .globl wrf_return_sync,wrf_return_sync_end
@@ -268,4 +269,45 @@ wrb_record:
 wrb_record_end:
 wrb_witness:
     wrf_return lw $s7,0($s2)
+
+wrm_lead:
+    addiu   $a3,$a3,-WRM_HISTORY_LEAD
+    /* Close the conflicting row with a source hit/miss and reopen it
+       read-only. The optional write and readback finish before the
+       matched WRB1 primer slot. VR4300 UM §§4.9 and 12.5.4. */
+wrm_stub:
+    lw      $t0,0($s2)
+    or      $t0,$t0,$zero
+    lw      $t0,0($s1)
+    or      $t0,$t0,$zero
+wrm_target:
+    addiu   $s7,$s1,8
+    nop
+wrm_write:
+    li      $t1,WRM_NEW_WORD
+    sw      $t1,0($s7)
+    sync
+    lw      $t0,0($s7)
+    or      $t0,$t0,$zero
+3:  wrb_branch 0x15090000,.Lbad,wrb_stub_slot,3b-wrm_stub
+     addiu  $v0,$v0,(WRM_HISTORY_LEAD-WRB_PRIME_LEAD)/2
+4:  wrb_branch 0x04110000,.Lgate,wrb_stub_slot,4b-wrm_stub
+     nop
+    nop
+    nop
+    lw      $at,0($s1)
+    or      $at,$at,$zero
+    mfc0    $s1,$9
+    addiu   $v0,$v0,(WRB_PRIME_LEAD-WRB_REGATE_LEAD)/2
+5:  wrb_branch 0x04110000,.Lgate,wrb_stub_slot,5b-wrm_stub
+     nop
+6:  wrb_branch 0x10000000,wrf_offer-7*4,wrb_stub_slot,6b-wrm_stub
+     nop
+wrm_stub_end:
+wrm_remote:
+    lui     $s7,(WRM_OTHER >> 16)
+    ori     $s7,$s7,(WRM_OTHER & 0xffff)
+wrm_clean:
+    li      $t1,WRM_OLD_WORD
+    nop
     .set pop

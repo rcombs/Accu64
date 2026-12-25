@@ -10,10 +10,10 @@ enum {
     WRB_GROUP_ROWS = 8 + 3 * (WRB_LAST - WRB_FIRST + 1),
     WRB_MAX_ROWS = 2 * WRB_AGES * WRB_TREATMENTS * WRB_GROUP_ROWS,
     ACCU_si_first_beat_primer_OFFSET = ACCU_si_scratch_OFFSET + 16 + WRB_ROW_DELTA,
-    ACCU_si_first_beat_primer_BYTES = sizeof(uint32_t),
+    ACCU_si_first_beat_primer_BYTES = 3 * sizeof(uint32_t),
 };
 #define WRB_DISPLACED_WORD UINT32_C(0x57524250)
-ACCU_SCRATCH_CHECK(si_first_beat_primer, sizeof(uint32_t), 4);
+ACCU_SCRATCH_CHECK(si_first_beat_primer, 3 * sizeof(uint32_t), 4);
 ACCU_SCRATCH_BEFORE(si_scratch, si_first_beat_primer);
 ACCU_SCRATCH_BEFORE(si_first_beat_primer, grant_release_code);
 _Static_assert((unsigned)WRB_MAX_ROWS <= WRF_ROWS, "WRB1 report capacity");
@@ -48,7 +48,8 @@ static WRB_TEXT volatile struct wrf_row *wrb_visit(volatile struct wrf_report *p
     r->kind = kind;
     volatile uint32_t *const source = work->left + WRF_GUARDS;
     volatile uint32_t *const displaced = UncachedAddr(ACCU_SCRATCH(si_first_beat_primer));
-    volatile uint32_t *const primer = treatment ? displaced : source;
+    const bool conflict = treatment || p->profile >= WRM_FORWARD;
+    volatile uint32_t *const primer = conflict ? displaced : source;
     r->trace.mark_address = (uintptr_t)primer;
     r->trace.mark_value = (uintptr_t)source;
     r->flags = wrf_visit(r, work, p->ri, p->origin, NULL, age - WRF_SERIAL_AGE * 2, false);
@@ -59,7 +60,7 @@ static WRB_TEXT volatile struct wrf_row *wrb_visit(volatile struct wrf_report *p
     if (!r->flags) {
         const int elapsed = (int32_t)(r->trace.offer[0] - r->trace.mark_address);
         if (elapsed < 10 || elapsed > WRB_PRIME_LEAD / 2 ||
-            r->trace.mark_value != (treatment ? WRB_DISPLACED_WORD : wrf_word(0)))
+            r->trace.mark_value != (conflict ? WRB_DISPLACED_WORD : wrf_word(0)))
             r->flags |= WRF_SETUP_BAD;
         r->flags |= wrf_grade(r);
     }
@@ -188,6 +189,8 @@ static WRB_TEXT void wrb_collect(volatile struct wrf_report *p, volatile struct 
         if (phases[bank] != 7)
             p->flags |= WRF_OPEN_BAD;
 }
+
+#include "si_wr64_modified_row.inc"
 
 #undef WRB_DISPLACED_WORD
 #undef WRB_TEXT

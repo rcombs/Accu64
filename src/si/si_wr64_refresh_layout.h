@@ -21,6 +21,9 @@
 #define WRB_FORWARD 0x90
 #define WRB_REVERSE 0x94
 #define WRB_COMPACT 0x98
+#define WRM_FORWARD 0x9c
+#define WRM_REVERSE 0xa0
+#define WRM_COMPACT 0xa4
 
 #define WRF_GUARD_GOAL 0
 #define WRF_GUARD_HALF 4
@@ -47,5 +50,9 @@
 #define WRF_DENSE_AFTER 8
 #define WRB_PRIME_LEAD (WRF_OFFER_SLOT + 32)
 #define WRB_REGATE_LEAD 9
+#define WRM_HISTORY_LEAD (WRB_PRIME_LEAD + 256)
+#define WRM_OTHER 0xa01fc008
+#define WRM_OLD_WORD 0x52a5
+#define WRM_NEW_WORD 0x653f
 
 #endif

@@ -602,7 +602,8 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
     const bool contention = profile >= WRC_FORWARD && profile <= WRC_COMPACT;
     const bool latch = profile >= WRF_LATCH_FORWARD && profile <= WRF_LATCH_COMPACT;
     const bool first_beat = profile >= WRB_FORWARD && profile <= WRB_COMPACT;
-    const bool single = !history && !latch && !first_beat && profile >= WRF_RETURN_FORWARD;
+    const bool modified = profile >= WRM_FORWARD;
+    const bool single = !history && !latch && !first_beat && !modified && profile >= WRF_RETURN_FORWARD;
     const bool compact = !profile || profile == WRF_COMPACT || profile == WRF_RETURN_COMPACT || profile == WRC_COMPACT;
     const bool shifted = profile == WRF_PHASE_FORWARD || profile == WRF_PHASE_REVERSE || contention;
     const bool reverse = profile == WRF_REVERSE || profile == WRF_RETURN_REVERSE ||
@@ -625,7 +626,8 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
         probes = compact ? sizeof wrf_compact_probes / sizeof *wrf_compact_probes :
                            sizeof wrf_probes / sizeof *wrf_probes;
     }
-    const unsigned count = history ? WRH_MAX_ROWS : latch ? wrl_rows(profile) : first_beat ? wrb_rows(profile) :
+    const unsigned count = modified ? wrm_rows(profile) : history ? WRH_MAX_ROWS :
+                           latch ? wrl_rows(profile) : first_beat ? wrb_rows(profile) :
                            offsets * probes * (compact ? (single ? 1 : 2) : contention ? 3 : single ? 12 : 4);
     const uint32_t start = count_now();
     const size_t bytes = 4 * (wrf_end - wrf_image);
@@ -634,9 +636,10 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
     accu_probe_clear_buffers(&WRF_REPORT, offsetof(struct wrf_report, row) + count * sizeof p->row[0]);
     volatile uint32_t *const vi = (void *)WRF_VI;
     volatile const uint32_t *const ri = (void *)WRF_RI;
-    p->magic = first_beat ? WRB_MAGIC : latch ? WRL_MAGIC : contention ? WRC_MAGIC : history ? WRH_MAGIC :
+    p->magic = modified ? WRM_MAGIC : first_beat ? WRB_MAGIC : latch ? WRL_MAGIC :
+               contention ? WRC_MAGIC : history ? WRH_MAGIC :
                single ? WRF_RETURN_MAGIC : WRF_MAGIC;
-    p->version = latch || first_beat ? 1 : single ? 3 : 2;
+    p->version = latch || first_beat || modified ? 1 : single ? 3 : 2;
     p->profile = profile;
     p->expected = count;
     p->stride = sizeof(struct wrf_row);
@@ -690,6 +693,10 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture, uint32_t *def
         wrb_collect(p, work);
         goto restore;
     }
+    if (modified) {
+        wrm_collect(p, work);
+        goto restore;
+    }
     struct wrf_patch previous = {0};
     for (unsigned i = 0; i < count; ++i) {
         const unsigned slot = reverse ? count - 1 - i : i;
@@ -724,7 +731,7 @@ done:
         p->flags |= WRF_SETUP_BAD;
     for (unsigned i = 0; i < p->count; ++i) {
         volatile struct wrf_row *const row = &p->row[i];
-        if (!latch && !first_beat && !row->flags)
+        if (!latch && !first_beat && !modified && !row->flags)
             row->flags = wrf_grade(row);
         p->flags |= row->flags;
     }
