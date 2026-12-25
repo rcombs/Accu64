@@ -1445,6 +1445,48 @@ python3 -B tools/check_si_upload_read.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#pur1-command-free-write-to-read-recovery)
 
+### Empty-list parser delay on the first RD64B
+
+**#559 PRD1** at `0xe4` runs 48 visits on NTSC. The full scope at
+`0xe8` runs 72. Each visit uploads a fresh, aligned packet and
+ends at its first RD64B or at the dependent direct LW used for the
+CPU control. Byte 63 selects command 0 or 1. In the command-1
+packets, FE follows 0, 1, 7, 8, 9, 15 or 16 FF bytes before the
+parser reaches a device command. The full scope adds 23, 24 and
+25 bytes, a 24-byte command-0 control, and two eight-byte packets
+that put a single 00 channel skip at position 6 or 7.
+
+The enabled RI BANK edge records refresh history. After 8,192
+idle Count ticks, a quiet dependent load of PIF word 14 anchors
+the 96-CPU-clock PIF phase. The copied, warmed sampler issues
+WR64B 96 Count after that reference. The read offers follow the
+WR offer by 2,880 or 27,648 Count. The zero- and eight-byte
+packets also use 7,200/7,392 and 11,760/11,952 Count around the
+expected transition. Count triplets check the realized half-clock
+phase for each offer. SI busy-clear, raw MI.SI and ACK are recorded
+separately for each DMA. The CPU control uses separate visits.
+
+The ROM checks both transfer states, both ACKs, the RD64B cursor,
+the resident PIF bytes, the received data and the source and
+destination guards. The fixture restores the original idle PIF
+packet. First destination visibility would require an independent
+memory observer. PRD1 verifies destination data after completion.
+
+The timing model uses a 48-Count serial period. The command-1
+FE-only parser adds 79 periods over command 0. An FF advances the
+parser by 11 periods and each eighth byte adds a further seven.
+The read waits for its offer and the ready slot, then takes its
+own service time. The ROM gives both sampling boundaries a full
+period of margin on the lower edge. It retains extra whole periods
+and the skip-path differences as observations. The Default row
+and the SIR1 repeated RD64B scopes use their existing paths.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 parser-rd64.z64 559 0xe8
+python3 -B tools/check_si_parser_rd64.py --check mailbox.bin
+```
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
