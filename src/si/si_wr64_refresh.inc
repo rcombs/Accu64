@@ -290,8 +290,10 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
     run->mark_value = post ? posted_address : replacement;
     run->active = active;
     const uint32_t staged = count_now();
-    while (count_now() - staged < PWC_REST) {}
+    /* Prime the RI observer during SI's settle interval. The wait
+       uses Count alone and the guard is still taken after the dwell. */
     wrf_prime_observer(ri);
+    while (count_now() - staged < PWC_REST) {}
     if (!wrf_edge(&r->prior, -1, ri) || !wrf_edge(&r->before, r->bank, ri))
         return WRF_SETUP_BAD;
     const uint32_t reference = r->before.old.lo + (r->before.next.hi - r->before.old.lo) / 2;
@@ -371,6 +373,10 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
     r->read_cursor = si[SI_DRAM];
     acknowledge();
     r->read_ack = si[SI_STATUS];
+    /* Close the BANK bracket after the readback and ACK, before
+       checking the returned words and sentinels in memory. */
+    if (!wrf_edge(&r->after, -1, ri))
+        flags |= WRF_SETUP_BAD;
     if ((r->read_status & (SI_BUSY | SI_ERROR | SI_INTERRUPT)) != (preserved | SI_INTERRUPT) ||
         !(r->read_mi & MI_SI) || r->read_cursor != physical(readback) + 56 ||
         (r->read_ack & (SI_BUSY | SI_ERROR | SI_INTERRUPT)) != preserved || (*mi_irq & MI_SI))
@@ -394,8 +400,6 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
             work->right[i] != burst_sentinel(ZONE_WORDS + i) ||
             readback[WORDS + i] != burst_sentinel(ZONE_WORDS + WRF_GUARDS + WORDS + i))
             flags |= WRF_WORD_BAD;
-    if (!wrf_edge(&r->after, -1, ri))
-        flags |= WRF_SETUP_BAD;
     return flags;
 }
 
