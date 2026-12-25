@@ -677,8 +677,8 @@ selected 0 or 48 CPU clocks of phase shift and the reverse
 selected 1 or 49. This exercised both Count halves and staggered
 the first poll by 28 CPU clocks. Each run kept refresh enabled
 and observed RI BANK before the guard, rising in forward order
-and falling in reverse. The ROM scored all 96 arms in each
-dispatch, with the same matrix in Default. It checked the full
+and falling in reverse. The submitted ROM scored all 96 arms
+in each dispatch, including Default. It checked the full
 16-word result, ACK, and restored packet. The two Default
 dispatches took 177.203 and 153.661 ms between the test
 progress markers. The warm #1266, SIR1, and repaired PWC1

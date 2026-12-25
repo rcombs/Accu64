@@ -12,6 +12,10 @@ enum {
     PXR_ROWS = PXR_VISITS * PXR_PHASES * PXR_WIDTHS * PXR_AGES,
 };
 
+/* Select qualified nominal ages. The half-period phase makes the 480
+   and 528 Count settings observe the 504 and 552 Count offers. */
+static const uint16_t pxr_compact_ages[] = {PXR_FIRST, 480, 528, 576, PXR_SETTLED};
+
 struct pxr_trace {
     uint32_t reference[3], offer[3], close[3];
     uint32_t guard, first_status, first_count, idle[2], irq[2], done_status, done_mi;
@@ -106,7 +110,7 @@ static PXR_TEXT bool pxr_edge(const volatile uint32_t bracket[2], unsigned cente
 static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
 {
     const unsigned per_age = PXR_PHASES * PXR_WIDTHS;
-    const unsigned cells = PXR_AGES * per_age;
+    const unsigned cells = p->expected / PXR_VISITS;
     for (unsigned i = 0; i < p->count; ++i) {
         volatile struct pxr_row *const r = &p->row[i];
         const volatile struct pxr_trace *const t = &r->trace;
@@ -145,7 +149,9 @@ static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
 
 static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
 {
-    const unsigned cells = PXR_PHASES * PXR_WIDTHS * PXR_AGES;
+    const bool compact = compact_count != NULL;
+    const unsigned ages = compact ? sizeof pxr_compact_ages / sizeof *pxr_compact_ages : PXR_AGES;
+    const unsigned cells = PXR_PHASES * PXR_WIDTHS * ages;
     const uint32_t start = count_now();
     void *const buffer = ACCU_SCRATCH(probe_packet);
     volatile struct pxr_packet *const p = UncachedAddr(buffer);
@@ -159,7 +165,7 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
     p->version = 2;
     p->stride = sizeof p->row[0];
     p->expected = PXR_VISITS * cells;
-    p->full = 1;
+    p->full = !compact;
     p->code = PWC_CODE;
     p->offer_pc = p->code + 4 * (pxr_store - pxr_image);
     p->poll_pc = p->code + 4 * (pxr_poll - pxr_image);
@@ -181,7 +187,8 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
         const unsigned cell = i < cells ? i : 2 * cells - 1 - i;
         const unsigned index = cell / (PXR_PHASES * PXR_WIDTHS);
         row->visit = i >= cells;
-        row->age = index < PXR_NEAR_AGES ? PXR_FIRST + SIR_PERIOD_COUNT * index : PXR_SETTLED;
+        row->age = compact ? pxr_compact_ages[index] :
+                   index < PXR_NEAR_AGES ? PXR_FIRST + SIR_PERIOD_COUNT * index : PXR_SETTLED;
         /* On the return visit, check the adjacent CPU half at the
            same nominal serial phase as well as staggering the poll. */
         row->phase = (cell / PXR_WIDTHS % PXR_PHASES) * SIR_PERIOD_COUNT + row->visit;

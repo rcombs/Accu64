@@ -16,6 +16,7 @@
 #include "si_count_bridge_layout.h"
 #include "si_owner_restore_layout.h"
 #include "si_read_recovery_layout.h"
+#include "si_upload_store_layout.h"
 
 #include <rdk.h>
 #include <inttypes.h>
@@ -1964,6 +1965,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     {PXR_SCOPE, PXR_SCOPE, 1, "PIF write crossover"},
+    {PUC_FORWARD, PUC_REVERSE, 4, "PIF upload before store"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2347,6 +2349,7 @@ static void owner_trial(struct owner_trial *r, bool ntsc)
 #include "si_word_clock.inc"
 #include "si_read_recovery.inc"
 #include "si_store_clock.inc"
+#include "si_upload_store.inc"
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"
@@ -2358,6 +2361,7 @@ static void owner_trial(struct owner_trial *r, bool ntsc)
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
+    puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
     if (profile == PXR_SCOPE) {
         si_pif_write_crossover_scope(result);
@@ -2428,13 +2432,19 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     for (unsigned i = 0; i < owner_count; ++i)
         failed |= owner_trials[i].failed << (8 * owner_trials[i].arm);
 
+    const unsigned timing_mask = OWNER_TIMING * UINT32_C(0x01010101);
     packet->count = owner_count;
     accu_probe_capture(SI_COMPLETION_OWNER, packet, offsetof(struct owner_packet, trials) + owner_count * sizeof(*owner_trials));
-    if (ntsc && !(failed & ~(OWNER_TIMING * UINT32_C(0x01010101)))) {
+    const bool run_si_followups = ntsc && owner_count == OWNER_TRIALS && !(failed & ~timing_mask);
+    if (run_si_followups) {
         packet->crossover_flags = pxr_sweep(&packet->crossover_count);
         failed |= packet->crossover_flags << 24;
     }
-    accu_exact_scored(result, failed, OWNER_TIMING * UINT32_C(0x01010101));
+    const unsigned upload_failed = run_si_followups && !packet->crossover_flags ? puc_run_compact() : 0;
+    if (upload_failed)
+        accu_exact(result, upload_failed | UINT32_C(0x80000000), 0);
+    else
+        accu_exact_scored(result, failed, timing_mask);
 }
 
 __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *chunk,
@@ -2473,6 +2483,7 @@ __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *ch
              i, r->delay, s->reference, s->issue[0], s->issue[1],
              s->idle[0], s->idle[1], s->irq[0], s->irq[1], s->ack.hi);
     }
+    puc_emit(chunk, emit);
 }
 
 __attribute__((cold)) bool accu_si_sp_stage_packet(unsigned mask)

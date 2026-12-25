@@ -111,6 +111,8 @@ static void si_posted_scope_profiles(struct accu_result *result)
         si_posted_return(result);
     else if (scope == PWC_SCOPE)
         si_store_clock_scope(result);
+    else if (scope == PUC_FORWARD || scope == PUC_REVERSE)
+        si_upload_store_scope(result, scope);
     else
         si_posted_phase_profiles(result);
 }

@@ -1225,9 +1225,13 @@ python3 -B tools/check_si_store_clock.py --check mailbox.bin
 ### PIF read-to-write terminal crossover
 
 The NTSC #559 Default row also checks when a preceding PIF read
-stops setting the completion time of the next write. Parameter
-`0x38` runs the same crossover matrix in isolation and exports
-`PXR1`. Each visit seeds all 16 PIF RAM words from a command-free
+stops setting the completion time of the next write. Default
+runs the +144, +480, +528, +576 and +8,400 Count nominal cuts
+for both widths and phases in both orders. The half-period phase
+includes the realized +504 and +552 Count crossover offers.
+Parameter `0x38` runs the
+full crossover matrix in isolation and exports `PXR1`.
+Each visit seeds all 16 PIF RAM words from a command-free
 upload. A data-word store and WR64B publish the same new word
 with the same guard and remaining payload. Each visit checks
 the full packet, its separate SI busy and raw MI.SI brackets,

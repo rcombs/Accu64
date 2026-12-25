@@ -45,7 +45,10 @@ _Static_assert(offsetof(struct sfe_sample, edge) == SFE_EDGE &&
                "SFE1 scratch worker and packet layout");
 
 extern const uint32_t sfe_image[], sfe_image_end[], sfe_offer_slot[];
-extern const uint32_t sfe_long_body[SFE_BODY_WORDS], sfe_body_return[2], sfe_poll_body[SFE_SHORT];
+extern const uint32_t sfe_long_body[SFE_BODY_WORDS], sfe_poll_body[SFE_SHORT];
+/* This pair is inside the assembly image, outside the small-data area. */
+extern const uint32_t sfe_body_return[];
+enum { SFE_RETURN_WORDS = 2 };
 typedef void sfe_worker(volatile struct sfe_sample *, unsigned);
 
 static volatile struct sfe_sp_save *sfe_saved_sp(void)
@@ -83,7 +86,7 @@ static void sfe_install(unsigned place, unsigned length, bool busy)
     memcpy(body, sfe_long_body, sizeof body);
     if (length == SFE_POLL)
         memcpy(body, sfe_poll_body, sizeof sfe_poll_body);
-    memcpy(body + instructions, sfe_body_return, sizeof sfe_body_return);
+    memcpy(body + instructions, sfe_body_return, SFE_RETURN_WORDS * sizeof body[0]);
     if (place == SFE_CACHED)
         accu_install_code(target, body, sizeof body);
     else {
@@ -100,7 +103,7 @@ static bool sfe_body_intact(unsigned place, unsigned length)
     volatile const uint32_t *const code = UncachedAddr((void *)(uintptr_t)sfe_pc[place]);
     for (unsigned word = 0; word < SFE_BODY_WORDS; ++word) {
         uint32_t expected = sfe_long_body[word];
-        if (word >= instructions && word < instructions + 2)
+        if (word >= instructions && word < instructions + SFE_RETURN_WORDS)
             expected = sfe_body_return[word - instructions];
         else if (length == SFE_POLL && word < instructions)
             expected = sfe_poll_body[word];
