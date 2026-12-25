@@ -1146,9 +1146,12 @@ two visits reverse the complete order and each has a separate write-only
 sample with the original polling loop. The scope reports the realized
 issue and return offsets, accepted SI_STATUS, raw MI.SI and SI_STATUS around
 the load, and completion and ACK brackets. The ROM checks the read data,
-full packet guards and quiescence after the ACK. The timing report retains
-signed active-minus-idle values and whether the actual issue brackets
-intersect.
+full packet guards and quiescence after the ACK. On NTSC, all data-read
+closes must share the 48-Count residue of the first idle control in that
+dispatch. At the +1536 opening, both posted arms must see SI idle and raw
+MI.SI pending before the LW. The return must take at least 192 Count more
+than the same-address idle control in the same visit. The qualification
+retains the absolute timing across different upload histories.
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 pif-return.z64 559 00000014
@@ -1158,6 +1161,45 @@ python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json de
 Version 1 provides the original timing grade, and version 2 retains the
 one-shot write-edge and WR64B upload-history comparisons.
 [Console qualification](qualification/si.md#posted-pif-data-read-return-aperture)
+
+### PIF store completion and read eligibility
+
+`RUN 559 0000002c` selects PWC1. Each visit uploads a command-free
+packet and waits 8192 Count before a warmed direct load of the guard
+word. The dependent-use close supplies the PIF clock reference as in
+SIR1. The ordinary data store goes to the preceding word. The three
+histories issue the store 8256 Count after the reference (quiet),
+288 Count after it (recent read), or 7296 Count after it with a
+second command-free upload at +4032 (recent upload). The upload IRQ
+is acknowledged before the ordinary store. All three store ages
+differ by whole 48-Count periods.
+
+The write-only arm sweeps all 96 CPU clocks in the period. It
+brackets SI busy clear and the raw MI.SI rise separately without
+accessing PIF RAM after the store until both have been seen.
+Separate visits issue one dependent LW at +1024, +1792, +1920,
++2048, +2112, or +4096 Count from the store's opening triplet.
+These cuts use both Count halves at four phases in the period.
+The second traversal reverses the matrix. Stack traffic, code
+warming, packet stores, and the tag and guard readbacks stay
+outside the store-to-read interval.
+
+The ROM checks the realized half-Count openings, the
+predecessor-relative read-close cadence, and the early and settled
+returns. It scores write-completion brackets and the longer
+completion after a recent read in the first 48 CPU clocks of the
+issue-period sweep. The later write phases and intermediate read
+returns retain their additional periods for diagnosis. The write
+and read witnesses expose separate CPU-visible events.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4, uncached accesses](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-clock.z64 559 0000002c
+python3 -B tools/check_si_store_clock.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#pif-store-clock-qualification)
 
 ### Settled direct PIF word latency
 
