@@ -6113,6 +6113,12 @@ independently of CLOSE. The ROM scores exactly three CPU clocks
 from return to close. It also checks the same-page refill cost
 exactly on quiet flanks selected from the following IRQ bracket,
 with margin for line-rate error and the observed edge stalls.
+On the late flank, the projected IRQ upper bound must precede
+OPEN by more than the settling margin for the selected workload.
+With refresh paused the margin is 32 CPU clocks for empty V and
+64 for passing V. With refresh enabled it is 96 and 128 clocks,
+respectively. The passing window can hold the refill longer, and
+automatic refresh lengthens the hold in both window modes.
 Visits near the edge always check the same-page cost as a minimum.
 
 Seven consecutive pre-OPEN Cause reads can directly capture the
@@ -6134,6 +6140,32 @@ the actual transition on each visit. If the Cause reads miss the
 transition or the measured IRQ falls on an unqualified residue,
 the tail and applicable quiet checks still run. The packet also
 retains two later IRQ brackets for analysis of those visits.
+
+### First B instruction and explicit I-cache fill
+
+Arguments 23 and 24 (hexadecimal `17` and `18`) run the same
+same-page arrival experiment with automatic refresh paused and
+enabled, respectively. The cold and resident B helpers read Count at
+their first two instructions and retain both samples in registers
+through CLOSE. Matched paths execute `CACHE Fill I` on the same
+physical line with its tag invalid or resident. The no-fill control
+keeps the same register-only work in the caller. The six launch
+pads recover both Count halves at all three CPU/RCP residues.
+
+On a quiet visit B's first instruction issues at 52 or 53 CPU clocks
+from OPEN, selected by the opening phase. The explicit fill reaches
+its post-operation stamp at 53 or 54 clocks. The resident demand
+and no-fill controls each take nine clocks. The ROM separately
+checks B's seven-clock entry-to-return interval and the three
+clocks from return to CLOSE.
+
+Within the directly witnessed hold, B entry occurs two clocks
+earlier than the original return in the table above. The Fill I
+stamp occurs one clock earlier. Apply those offsets to both
+members of the applicable IRQ-residue set. Empty V with refresh
+paused still uses the quiet prediction. ICL1 version 27 retains
+the selected path and the optional B-entry Count pair.
+[VR4300 manual, instruction refills and cache operations](https://hack64.net/docs/VR43XX.pdf#page=282)
 
 ## I-cache victim identity and last RDRAM read
 
