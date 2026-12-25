@@ -414,6 +414,60 @@ python3 -B tools/scope_mailbox.py select accu64.z64 store-refresh-plateau.z64 24
 python3 -B tools/check_ri_store_plateau.py mailbox.bin --check
 ```
 
+#### Spacing before the terminal store
+
+Cold #2467 selectors `0x0f` and `0x10` run the 15-line clean prefix and
+one allocating SW in reciprocal orders with the rising BANK reference.
+Each selector takes about 1.8 seconds on the original NTSC console and
+requires the pre-field cold fixture.
+The code moves 0, 12, 24 or 48 CPU clocks from before the prefix to
+between the warmed restart and the terminal SW. Both delays enter a
+single warmed NOP runway, and their sum stays at 48 clocks. Moving the
+delay advances the prefix opening and keeps its DPC phase and the
+predicted terminal opening fixed. A preceding refill can still shift
+the terminal opening through its actual delay.
+
+Each spacing uses the original SW and restart PCs at `0x801a630c`
+and `0x801a6700`. The second placement redirects just the terminal
+SW from physical `0x1b84f0` to `0x1ba4f0` in the same bank. The
+8 KiB displacement keeps the D-cache index and the clean terminal
+victim while changing the relationship to the preceding row.
+Both destinations and the complete clean prefix are seeded before
+warming. The ROM checks the replacement tags, fixture words and
+untouched guard words after the return.
+
+Every arm retains the opening and prefix cut Count triplets, a
+Count tap in the runway exit's delay slot, and a closing triplet.
+The offer tap occurs two clocks before the SW through the same
+resident path. Zero spacing retains the 18-clock cut-to-SW schedule
+of the late plateau. RI reads bracket the outside of the train.
+The ROM checks the cut-to-offer interval on every visit. Each group of
+eight arms must have a common predicted SW opening relative to the
+measured preceding BANK marker, accounting for measured prefix stalls.
+The quiet leads require the original 736–738-clock prefix, depending on
+opening phase, and a terminal interval of 57 clocks for the original row
+or 64 clocks for the displaced row, after removing the deliberate gap.
+
+The phased checks use the whole BANK bracket. The prefix must stay
+quiet if its predicted cut is at most 36 clocks after BANK. It must
+show 36–96 extra clocks when the whole predicted cut bracket lies
+54–144 clocks after BANK. The SW uses its observed offer bracket, so a
+delayed prefix can still have a released terminal store. A terminal
+offered at least 90 clocks after BANK must return to quiet timing,
+with one clock allowed for the displaced row after a prefix stall.
+For quiet prefixes in the refresh window, the terminal bound combines
+the BANK release aperture with a residual floor of 30 minus the gap,
+clamped at zero. The decoder retains the individual brackets and
+reports separate prefix and terminal excess. The fitted phase and the
+precise location of the prefix transition are diagnostic.
+[VR4300 User's Manual §§4.6.6–7](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 terminal-spacing.z64 2467 0000000f
+python3 -B tools/check_ri_store_spacing.py mailbox.bin --check
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
