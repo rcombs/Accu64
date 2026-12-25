@@ -30,7 +30,7 @@ enum {
     RESET_SETTLE_COUNT = 131072,
     POLL_LIMIT = 65536,
 };
-enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36 };
+enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44 };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1951,12 +1951,13 @@ static const struct accu_parameters parameters_558 = {
 };
 
 static const struct accu_parameter_range ranges_559[] = {
-    {0x4, 0x14, 4, "Scope"},
-    {ACCU_SI_IDLE_READ_SCOPE, ACCU_SI_IDLE_READ_SCOPE, 1, "Settled direct PIF reads"},
-    {SIC_SCOPE, SIC_SCOPE, 1, "Idle SI and PIF word timing in CPU clocks"},
-    {SIR_PAUSED_SCOPE, SIR_PAUSED_SCOPE, 1, "Direct PIF recovery with refresh paused"},
-    {SIR_ENABLED_SCOPE, SIR_ENABLED_SCOPE, 1, "Direct PIF recovery with refresh enabled"},
-    {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold boot direct PIF read phase"},
+    {0x4, 0x14, 4, "Posted PIF"},
+    {ACCU_SI_IDLE_READ_SCOPE, ACCU_SI_IDLE_READ_SCOPE, 1, "Settled PIF reads"},
+    {SIC_SCOPE, SIC_SCOPE, 1, "SI/PIF clocks"},
+    {SIR_PAUSED_SCOPE, SIR_PAUSED_SCOPE, 1, "PIF recovery, RI paused"},
+    {SIR_ENABLED_SCOPE, SIR_ENABLED_SCOPE, 1, "PIF recovery, RI enabled"},
+    {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
+    {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2237,6 +2238,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_idle_read.inc"
 #include "si_word_clock.inc"
 #include "si_read_recovery.inc"
+#include "si_store_clock.inc"
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"

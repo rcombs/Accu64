@@ -20,6 +20,40 @@ _Static_assert(offsetof(struct posted_return_packet, trial) == offsetof(struct p
                sizeof(struct posted_return_packet) <= ACCU_probe_packet_BYTES, "Posted PIF return packet layout");
 
 __attribute__((noinline, section(".text.accu64.after_scopes.final.3.si_posted_return")))
+static void posted_return_grade(volatile struct posted_return_packet *p)
+{
+    /* A fixed closing PC makes successive read closes comparable. The
+       observed PIF cadence comes from this boot's first idle control. */
+    const uint32_t origin = p->trial[3].access.read_hi;
+    for (unsigned i = 0; i < p->completed; ++i) {
+        volatile struct posted_trial *const r = &p->trial[i];
+        const volatile struct posted_access *const a = &r->access;
+        if (r->mode == POSTED_WRITE_ONLY) {
+            if (posted_read_timing(r))
+                r->failed |= OWNER_TIMING;
+        } else {
+            /* The first two active rows precede this idle control.
+               Use a signed delta so a Count wrap cannot add a residue. */
+            const int32_t distance = (int32_t)(a->read_hi - origin);
+            accu_timing_in_range(distance % SIR_PERIOD, 0, 0);
+            if (r->delay == posted_return_delays[0] && r->mode < POSTED_IDLE_WORD) {
+                if ((a->pre_status & SI_BUSY) || !(a->pre_mi & MI_SI))
+                    r->failed |= OWNER_DIRECT;
+                /* The preceding transfer history can shift the absolute
+                   total by several periods. Compare each active read
+                   to the same-address idle arm in its own visit. */
+                const int step = i < POSTED_RETURN_ARMS ? 2 : -2;
+                const volatile struct posted_access *const idle = &(r + step)->access;
+                const int32_t excess = (int32_t)(a->read_hi - a->read_lo) -
+                                       (int32_t)(idle->read_hi - idle->read_lo);
+                accu_timing_at_least(excess, 192);
+            }
+        }
+        p->failed |= r->failed;
+    }
+}
+
+__attribute__((noinline, section(".text.accu64.after_scopes.final.3.si_posted_return")))
 static void si_posted_return(struct accu_result *result)
 {
     if (!claim_si(result))
@@ -41,6 +75,10 @@ static void si_posted_return(struct accu_result *result)
         if ((r->failed & OWNER_SETUP) || (mode < POSTED_IDLE_WORD && !r->write.edge[OWNER_ACK].hi))
             break;
     }
+    if (p->completed != POSTED_RETURN_TRIALS)
+        p->failed |= OWNER_SETUP;
+    if (p->tv == TV_NTSC && !p->failed)
+        posted_return_grade(p);
 
     volatile const uint32_t *const saved = uncached_scratch()->saved;
     if (!wait_idle() || !accu_si_restore_idle_packet(saved)) {
@@ -71,6 +109,8 @@ static void si_posted_scope_profiles(struct accu_result *result)
         si_read_recovery_scope(result, scope == SIR_ENABLED_SCOPE);
     else if (scope == ACCU_SI_POSTED_RETURN_SCOPE)
         si_posted_return(result);
+    else if (scope == PWC_SCOPE)
+        si_store_clock_scope(result);
     else
         si_posted_phase_profiles(result);
 }

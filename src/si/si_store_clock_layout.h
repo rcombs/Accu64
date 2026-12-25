@@ -1,0 +1,34 @@
+#ifndef ACCU64_SI_STORE_CLOCK_LAYOUT_H
+#define ACCU64_SI_STORE_CLOCK_LAYOUT_H
+
+#include "si_idle_read_layout.h"
+
+#define PWC_CODE SIL_RUNNER
+#define PWC_CODE_BYTES 0x400
+#define PWC_REST 8192
+#define PWC_QUIET_AGE 8256
+#define PWC_READ_AGE 288
+#define PWC_UPLOAD_AGE 7296
+#define PWC_UPLOAD_AT 4032
+
+#define PWC_REFERENCE 0
+#define PWC_OFFER 12
+#define PWC_STORE_CLOSE 24
+#define PWC_READ_OPEN 36
+#define PWC_READ_CLOSE 48
+#define PWC_REFERENCE_VALUE 60
+#define PWC_READ_VALUE 64
+#define PWC_INITIAL_STATUS 68
+#define PWC_INITIAL_MI 72
+#define PWC_UPLOAD_OFFER 76
+#define PWC_UPLOAD_DONE 80
+#define PWC_IDLE_LO 84
+#define PWC_IDLE_HI 88
+#define PWC_IRQ_LO 92
+#define PWC_IRQ_HI 96
+#define PWC_FIRST_STATUS 100
+#define PWC_DONE_STATUS 104
+#define PWC_DONE_MI 108
+#define PWC_TRACE_BYTES 112
+
+#endif
