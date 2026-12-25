@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 enum {
+    /* n64tool file offsets start after the first 4 KiB of cartridge ROM. */
+    ACCU_CART_PAYLOAD_BASE = 0x10001000,
     ACCU_CART_HEADER_BYTES = 64,
     ACCU_CART_CRC1_OFFSET = 0x10, ACCU_CART_CRC2_OFFSET = 0x14,
     ACCU_CART_TITLE_OFFSET = 0x20, ACCU_CART_TITLE_BYTES = 20,

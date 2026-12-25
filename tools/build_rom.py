@@ -227,7 +227,8 @@ def build(args):
         if not stamp.exists() or stamp.read_text() != config:
             stamp.write_text(config)
         run(MAKE, f"-j{jobs}", "-f", "tools/rom.mk", f"ACCU64_REQUIRED_RAM={args.ram}",
-            f"ACCU64_HUE_PURPLE={args.hue}", f"ACCU64_SKIP_TESTS={args.skip_tests}", cwd=ROOT,
+            f"ACCU64_HUE_PURPLE={args.hue}", f"ACCU64_SKIP_TESTS={args.skip_tests}",
+            f"N64_ROM_ELFCOMPRESS={args.elf_compress}", cwd=ROOT,
             env={**env, "N64_INST": str(sdk), "N64_GCCPREFIX": str(compiler)})
 
 
@@ -236,6 +237,8 @@ def main():
     parser.add_argument("--ram", choices=("4", "8"), default="4")
     parser.add_argument("--hue", choices=("0", "1"), default="1")
     parser.add_argument("--skip-tests", default="")
+    parser.add_argument("--elf-compress", choices=("0", "1", "2", "3"), default="1",
+                        help="resident ELF compression level (0 disables compression)")
     parser.add_argument("--setup-only", action="store_true")
     try:
         build(parser.parse_args())

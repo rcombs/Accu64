@@ -35,7 +35,6 @@ ifneq ($(ACCU64_HUE_PURPLE),1)
 $(error ACCU64_HUE_PURPLE must be 0 or 1)
 endif
 endif
-batch_skip_ids := $(foreach id,$(ACCU64_SKIP_TESTS),$(id),)
 shell_quote = '$(subst ','"'"',$(1))'
 
 # RDK uses the object basename for RSP programs. Keep those names, linker
@@ -64,8 +63,21 @@ overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 pi_serial_dfs_offset := 439504
 cart_write_probe_offset := 1048320
 overlay_rom_offset := 1048576
+# Leave room for every 16-bit test ID before the fixed memtest image.
+batch_config_rom_offset := 8126464
 memtest64_rom_offset := 8257536
 memtest64_objects := build/memtest64/entry.o build/memtest64/soak.o build/memtest64/screen.o
+rom_batch_config := $(if $(strip $(ACCU64_SKIP_TESTS)),build/batch_config.bin)
+
+ifeq ($(N64_ROM_ELFCOMPRESS),0)
+# The uncompressed ELF would overlap the fixed PI fixture at the front.
+# n64tool needs a first file before an explicit offset.
+rom_first_file = build/boot-padding.bin
+rom_late_elf = --align 256 $<.stripped
+rom_extra_input := build/boot-padding.bin
+else
+rom_first_file = --align 256 $<.stripped
+endif
 
 .PHONY: all force-batch-config force-build-id force-rdk-revision force-test-registry
 all: accu64.z64
@@ -73,21 +85,27 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by RDK IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin build/memtest64.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py tools/rom.mk $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin build/memtest64.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py tools/rom.mk $(N64_ROM_HEADER) build/elf_compression $(rom_extra_input) $(rom_batch_config)
 	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	python3 tools/check_rsp_branch_layout.py $(N64_OBJDUMP) $<
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident
 	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
-	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped \
+	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ $(rom_first_file) \
 	    --offset $(pi_serial_dfs_offset) build/pi_serial.dfs --align 8 $<.sym \
 	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin \
+	    $(rom_late_elf) \
+	    $(if $(rom_batch_config),--offset $(batch_config_rom_offset) $(rom_batch_config)) \
 	    --offset $(memtest64_rom_offset) build/memtest64.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
 	python3 -B tools/scope_mailbox.py reserve $@
 	python3 tools/rom_crc.py $@
+
+build/boot-padding.bin:
+	@mkdir -p $(@D)
+	python3 -c 'import sys; sys.stdout.buffer.write(bytes(16))' > $@
 
 # Test 1292 and its adjacent guard use a dedicated zero-filled slot.
 build/pi_cart_probe.bin: Makefile
@@ -118,8 +136,8 @@ build/test_registry.o: build/test_registry.S
 
 # Recheck table membership even when a subsystem source file was removed.
 registry_objects := $(filter-out build/main.o,$(c_objects))
-build/test_registry.S build/test_count.inc build/test_manifest.json tools/data/test_policy.json &: tools/build_test_registry.py tools/link_overlays.py tools/test_metadata.py linker/test_overlays.def $(registry_objects) force-test-registry
-	python3 tools/build_test_registry.py --overlay-groups linker/test_overlays.def --header build/test_count.inc --manifest build/test_manifest.json --host-policy tools/data/test_policy.json build/test_registry.S $(registry_objects)
+build/test_registry.S build/test_count.inc build/test_manifest.json build/batch_config.bin build/batch_config.inc tools/data/test_policy.json &: tools/build_test_registry.py tools/link_overlays.py tools/test_metadata.py linker/test_overlays.def $(registry_objects) force-test-registry
+	python3 tools/build_test_registry.py --overlay-groups linker/test_overlays.def --header build/test_count.inc --manifest build/test_manifest.json --host-policy tools/data/test_policy.json --batch-config build/batch_config --skip-tests=$(call shell_quote,$(ACCU64_SKIP_TESTS)) build/test_registry.S $(registry_objects)
 
 ipl3_source := build/ipl3-source
 ipl3_boot := $(ipl3_source)/boot
@@ -222,6 +240,7 @@ build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(ove
 build/main.o build/test_overlay.o: linker/test_overlays.def
 build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset) -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
 build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes) -DMEMTEST64_ROM_OFFSET=$(memtest64_rom_offset)
+build/main.o: CFLAGS += -DACCU_BATCH_CONFIG_ROM_OFFSET=$(batch_config_rom_offset)
 
 build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
@@ -233,9 +252,9 @@ build/ai_fifo_phase.o build/cache_probe_sustain.o build/rdp_startup.o build/rdp_
 build/build_id.inc: tools/build_id.py force-build-id
 	python3 tools/build_id.py . $@
 
-build/batch_config.inc: force-batch-config
+build/elf_compression: force-batch-config
 	@mkdir -p $(@D)
-	@printf '%s\n' $(call shell_quote,$(batch_skip_ids)) > $@.tmp
+	@printf '%s\n' $(call shell_quote,$(N64_ROM_ELFCOMPRESS)) > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 

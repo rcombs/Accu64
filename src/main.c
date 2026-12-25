@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <usb.h>
+#include "batch_config.inc"
 #include "build_id.inc"
 #include "test_count.inc"
 #include "test_policy.h"
@@ -52,9 +53,6 @@
 #define DETAIL_NAME_COLUMNS 31
 
 enum { USB_COMMAND_BYTES = 256 };
-static const unsigned default_batch_skip_ids[] = {
-    0,
-};
 static uint16_t *batch_skip_ids;
 static unsigned batch_skip_count;
 /* Build-time exclusions occupy the first entries until overridden. */
@@ -223,14 +221,18 @@ static void toggle_batch_skip(unsigned id)
 
 static void init_batch_skips(void)
 {
-    for (unsigned i = 0; i + 1 < sizeof default_batch_skip_ids / sizeof *default_batch_skip_ids; ++i) {
-        const unsigned id = default_batch_skip_ids[i];
-        const struct accu_test *const *entry = accu_test_registry;
-        while (*entry && (*entry)->id < id)
-            ++entry;
-        assertf(*entry && (*entry)->id == id, "Unknown ACCU64_SKIP_TESTS ID %u", id);
-        if (!batch_disabled(id))
-            batch_skip_ids[batch_skip_count++] = id;
+    const unsigned count = ACCU_BUILD_SKIP_COUNT;
+    if (count) {
+        /* Read this optional cartridge asset outside the measured test path. */
+        volatile const uint32_t *const ids =
+            VirtualUncachedAddr(ACCU_CART_PAYLOAD_BASE + ACCU_BATCH_CONFIG_ROM_OFFSET);
+        for (unsigned i = 0; i < count; i += 2) {
+            const uint32_t pair = ids[i / 2];
+            batch_skip_ids[i] = pair >> 16;
+            if (i + 1 < count)
+                batch_skip_ids[i + 1] = pair;
+        }
+        batch_skip_count = count;
     }
     build_skip_count = batch_skip_count;
 }
@@ -2595,7 +2597,7 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
 
 COLD_SCOPE bool accu_scope_read_selection(struct accu_scope_selection *selection)
 {
-    const uint32_t record = 0x10001000 + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES;
+    const uint32_t record = ACCU_CART_PAYLOAD_BASE + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES;
     if (io_read(record) != ACCU_SCOPE_CONFIG_MAGIC)
         return false;
     const uint32_t id = io_read(record + 8);

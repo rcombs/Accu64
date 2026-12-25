@@ -64,12 +64,27 @@ def registry_entries(tables):
     return sorted(entries.items())
 
 
+def batch_config(value, entries):
+    known = {test_id for test_id, _ in entries}
+    selected = {}
+    for token in value.split():
+        if not re.fullmatch(r"[0-9]+", token):
+            raise ValueError(f"Invalid ACCU64_SKIP_TESTS ID {token!r}")
+        test_id = int(token)
+        if test_id not in known:
+            raise ValueError(f"Unknown ACCU64_SKIP_TESTS ID {test_id}")
+        selected[test_id] = None
+    return list(selected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--overlay-groups", type=Path,
                         help="use generated resident catalogs for the listed overlays")
     parser.add_argument("--header", type=Path)
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--batch-config", type=Path, help="base path for the ROM data and count header")
+    parser.add_argument("--skip-tests", default="")
     parser.add_argument("--host-policy", type=Path,
                         help="export descriptor properties for portable host report checks")
     parser.add_argument("output", type=Path)
@@ -77,6 +92,17 @@ def main():
     args = parser.parse_args()
     try:
         entries = registry_entries(table for path in args.objects for table in test_tables(path))
+        if args.batch_config:
+            ids = batch_config(args.skip_tests, entries)
+            header = args.batch_config.with_suffix(".inc")
+            definition = f"#define ACCU_BUILD_SKIP_COUNT {len(ids)}\n"
+            if not header.exists() or header.read_text() != definition:
+                header.write_text(definition)
+            blob = args.batch_config.with_suffix(".bin")
+            # The guest reads complete 32-bit cartridge words.
+            packed = struct.pack(f">{len(ids)}H", *ids) + bytes(2 * (len(ids) % 2))
+            if not blob.exists() or blob.read_bytes() != packed:
+                blob.write_bytes(packed)
         metadata = metadata_manifest([ObjectFile(path) for path in args.objects])
         overlays = {name.removeprefix("?") for tables in read_groups(args.overlay_groups).values()
                     for name in tables} if args.overlay_groups else set()
