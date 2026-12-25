@@ -889,6 +889,54 @@ The addressed request SHA-256 is
 The scoped archive is `Accu64Validation/runs/si-pif-parser-rd64-carry-a449f19f30f1/`.
 [Fixture and decoder](../si.md#empty-list-parser-delay-on-the-first-rd64b)
 
+### PRF1 first settled RD64B phase sweep
+
+The compact `0xec` and full `0xf0` scopes passed 208 and 824
+visits on separate original-console cold boots. The full scope
+covered all 96 CPU clocks of the PIF period with each command
+and reciprocal order. The guard-to-WR64B interval was 192
+CPU clocks. The guard-to-RD64B interval was 55,488 clocks plus
+the selected phase. The first poll ran at its selected 160, 179,
+or 198-clock offset from the offer tap, with the same RD64B and
+poll PCs on every visit.
+
+In the cold full sweep, the busy-clear brackets ran from
+13,225 to 13,589 CPU clocks after offer, and raw MI.SI from
+13,234 to 13,601. Taking the signed difference from phase 52
+to phase 53 in each matched command and order gives the
+following guard-relative intervals. The brackets include the
+unresolved half of each Count endpoint.
+
+| First poll after offer (CPU clocks) | Busy-clear change (CPU clocks) | MI.SI change (CPU clocks) |
+|---:|---:|---:|
+| 160 | 25 to 191 | 35 to 181 |
+| 179 | 19 to 251 | −19 to 241 |
+| 198 | −5 to 191 | 29 to 193 |
+
+The cold shift occurs between phases 52 and 53 across the three
+poll starts. In both warm full sweeps it occurs one CPU clock
+later, between phases 53 and 54 relative to the quiet reply.
+Some matched pairs admit zero separation. The observer sweep
+also changes the brackets at a fixed offer phase, and later
+slots remain visible at several phases. The timing verdict
+covers the gated offers and initial observation, alongside
+the state, data and restoration checks.
+
+The matched PRD1 replay from the handoff reproduces the
+previous 4/28 settled MI.SI overlaps for the ares trial,
+with a maximum gap of 15 Count, and 28/28 for the Mupen trial.
+The new sweep supplies a physical phase for each observation
+and preserves those earlier results as a separate control.
+
+Cold #559 Default passed. Both warm orders passed PRF1,
+the PRD1 compact and full selectors, SIR1 `0x20`, PUR1 `0xe0`,
+and Default before and after the scopes.
+
+The addressed request SHA-256 is
+`4700210cd4d5b0235e109dbaa084b60f0abddb268daaef3caf0fba104f7f58f7`.
+The scoped archive is `Accu64Validation/runs/si-pif-rd64-ready-phase-4700210cd4d5/`.
+[Fixture and decoder](../si.md#settled-first-rd64b-offer-and-polling-phase)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
