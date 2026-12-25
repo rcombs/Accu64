@@ -1970,6 +1970,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     {PXR_SCOPE, WRF_COMPACT, 4, "PIF write timing and status"},
+    {WRF_RETURN_FORWARD, WRF_RETURN_COMPACT, 4, "WR64B first dependent return"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2445,7 +2446,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     owner_count = 0;
     puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
-    if (profile == WRF_FORWARD || profile == WRF_REVERSE || profile == WRF_COMPACT) {
+    if (profile == WRF_FORWARD || profile == WRF_REVERSE || profile == WRF_COMPACT ||
+        profile == WRF_RETURN_FORWARD || profile == WRF_RETURN_REVERSE || profile == WRF_RETURN_COMPACT) {
         wrf_scope(result, profile);
         return;
     }
@@ -2532,9 +2534,15 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     const unsigned upload_failed = run_si_followups && !packet->crossover_flags ? puc_run_compact() : 0;
     const unsigned refresh_failed = run_si_followups && !packet->crossover_flags && !upload_failed ?
-                                    wrf_sweep(0) : 0;
+                                    wrf_sweep(0, false) : 0;
     if (refresh_failed) {
         accu_exact(result, refresh_failed | UINT32_C(0x40000000), 0);
+        return;
+    }
+    const unsigned return_failed = run_si_followups && !packet->crossover_flags && !upload_failed ?
+                                   wrf_sweep(WRF_RETURN_COMPACT, false) : 0;
+    if (return_failed) {
+        accu_exact(result, return_failed | UINT32_C(0x40000000), 0);
         return;
     }
     if (upload_failed)

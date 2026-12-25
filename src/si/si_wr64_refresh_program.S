@@ -7,6 +7,8 @@
     .balign 32
     .globl wrf_image,wrf_runway,wrf_offer,wrf_end
     .globl wrf_status,wrf_mark,wrf_probe_end,wrf_cursor,wrf_dense_template
+    .globl wrf_return_status,wrf_return_cursor,wrf_return_clock,wrf_return_end
+    .globl wrf_return_sync,wrf_return_sync_end
 #include "si_serial_phase.inc"
 
 /* a0 addresses an uncached trace. Gating inputs and the tag value
@@ -148,4 +150,30 @@ wrf_mark:
     wrf_probe sw $s2,0($s1)
 wrf_cursor:
     wrf_probe lw $s7,0($s0)
+
+    /* Keep the dependent use adjacent to the uncached load (VR4300
+       UM §§4.6.5, 12.5.4). The next triplet timestamps its completion.
+       A separate register-only visit timestamps the very same LW slot. */
+    .macro wrf_return load:vararg
+    \load
+    or      $s7,$s7,$zero
+    si_count_taps $t7,$t8,$t9
+    .endm
+wrf_return_status:
+    wrf_return lw $s7,24($s0)
+wrf_return_end:
+wrf_return_cursor:
+    wrf_return lw $s7,0($s0)
+wrf_return_clock:
+    si_count_taps $t7,$t8,$t9
+    nop
+    nop
+
+    /* The first SWS1 probe uses this suffix after the offer, including
+       the fence and consecutive Count reads. */
+wrf_return_sync:
+    sync
+    mfc0    $s1,$9
+    mfc0    $s2,$9
+wrf_return_sync_end:
     .set pop

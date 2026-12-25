@@ -149,7 +149,12 @@ static SWS_HELPER void sws_case(struct sws_packet *p, unsigned mode, unsigned ga
     fence();
     volatile const uint32_t *const ri = (void *)WRF_RI;
     const uint32_t refresh = *ri;
-    if (!(refresh & WRF_ENABLE) || !wrf_edge(&r->prior_bank, -1, refresh) ||
+    if (!(refresh & WRF_ENABLE)) {
+        p->flags |= r->failed = SWS_SETUP;
+        return;
+    }
+    wrf_prime_observer(refresh);
+    if (!wrf_edge(&r->prior_bank, -1, refresh) ||
         !wrf_edge(&r->bank, !(r->prior_bank.next.value & WRF_BANK), refresh)) {
         p->flags |= r->failed = SWS_SETUP;
         return;
