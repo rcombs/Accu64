@@ -660,6 +660,44 @@ python3 -B tools/check_icache_index_timing.py 1524.bin > decoded.json
 
 [Qualification](qualification/cpu.md#i-cache-index-invalidate-timing)
 
+### One I-cache index restart across RI refresh
+
+#1524 arguments `1` and `2` select the two IRE1 sweep orders.
+Argument `3` keeps three ages per launch route, including the quiet
+flanks and the cached interior restart cut. Each arm runs one iteration of
+the #1524 line with the ALU sham, a disjoint index operand, or its
+own executing index. Both I-cache lines are warmed beforehand.
+The runner enters the same MFC0 and JALR sequence through its
+cached or uncached alias. An uncached read of the body page fixes
+the page before the launch. Opening and closing triplets provide
+both Count halves for the full interval. The raw trace keeps the
+wrapper stamp, the two stamps in the body, the cursor and both
+pre/post TagLo pairs.
+
+The copied runner uses an idle DPC Count origin for opening
+phases 0 and 3. With VI stopped after an empty field and refresh
+enabled, it schedules against the next BANK opportunity projected
+from a read-only bracket. It confirms BANK after the timed
+return and brackets the following visible change. Neighboring
+visible changes can be one cadence slot later. The fixture checks
+each admitted cadence explicitly and retains every bracket.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[I-cache operations](https://hack64.net/docs/VR43XX.pdf#page=285)
+
+The guest grades the quiet entry and body separately for each
+route and checks the cached sham and disjoint controls throughout.
+At the cached +8 Count cut it grades the longer self restart
+with the same launch timing as the quiet controls. The crossing
+cuts retain entry, body and return durations with their realized
+BANK-relative ages.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 restart.z64 1524 1
+python3 -B tools/check_icache_index_refresh.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#one-i-cache-index-restart-across-ri-refresh)
+
 ### Index Store Tag timing by issuer
 
 #2502 (CST1) compares `CACHE 0x08` and `0x09` against an ALU

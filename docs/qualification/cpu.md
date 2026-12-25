@@ -1527,6 +1527,69 @@ The ROMs, signed comparisons and raw records are archived under
 
 [Fixture and decoder](../cpu.md#i-cache-index-invalidate-timing)
 
+## One I-cache index restart across RI refresh
+
+IRE1 #1524 ran on direct SummerCart64 NTSC cold boots with an
+Expansion Pak and four driven neutral controller ports. Selectors
+`1` and `2` each captured all 624 arms. The compact selector `3`
+captured 144 arms. The same ROM build passed the 48-arm #1524
+traversal and the compact and full #2473 IRP1 holdouts.
+
+The scope measures entry to the same warmed one-line #1524 body
+and the subsequent single CACHE or sham iteration. Both launch
+aliases use the same physical MFC0 and JALR instructions. The cached runner dates
+its opening at CPU/RCP phase 0 or 3 from an idle DPC Count origin.
+With a fixed body-page primer, the quiet uncached launch took
+67 or 68 Count from the opening triplet's closing stamp to the
+first body stamp, according to the opening half. The corresponding
+cached launch took 3 or 4 Count.
+
+| Quiet route | ALU sham | Disjoint CACHE | Self CACHE |
+| --- | ---: | ---: | ---: |
+| Cached | 17 | 22 | 65 |
+| Uncached | 210 | 216 | 258 |
+
+The table gives CPU clocks from the final opening stamp to the first
+closing stamp, with both halves recovered. At the cached +8 Count
+cut, the self restart takes 92–120 CPU clocks across the three
+final captures. All three arms retain the quiet cached launch
+stamps. The early and late crossover
+cuts vary in the observed overlap with refresh. The ROM scores the
+separately exercised interior cut and quiet flanks.
+
+The first complete sweep found that a neighboring BANK change
+could arrive one cadence slot later while the confirmation still
+recorded the change in the timed opportunity. The later confirmation
+is placed at +480 to stay clear of the latest uncached return.
+The scorer checks the observed adjacent cadence alternatives and
+retains both the pre-launch bracket and post-launch observations.
+The brackets date BANK visibility. The effects on service are
+inferred from the matched cached, uncached and CACHE-operand
+comparisons.
+
+All four historical native packets reproduced byte for byte on the
+exact older `asp` and `mport` bundles and the updated ares
+`5b9bf4bc` and Mupen `3a3d62a7` bundles. The historical stopped
+full-sweep arm brackets launch at 67–68 Count on the console and
+84 Count on all four native runs. Only updated Mupen reached
+2,359 Count for the historical body, corresponding to the
+archived 131-master-tick denied restart fetch. The current
+phase-settled traversal returns 2,326 Count on hardware and
+2,326–2,327 on the updated native builds for that arm. Their
+BANK-relative launch brackets intersect the hardware bracket
+of +348…+590 Count.
+
+In IRE1 both updated models matched the console's 67–68 Count
+quiet uncached entry. They took 66 CPU clocks in the quiet cached
+self path, which the console closes in 65. Their cached +8
+restart was longer than their quiet self control. The older
+wrapper's one-fetch launch difference did not carry over to the
+controlled, page-primed launch.
+
+The `index-restart-refresh-entry-17b4dd82b9b5` archive retains the
+ROMs, raw packets, cadence scouts and native receipts.
+[Fixture and decoder](../cpu.md#one-i-cache-index-restart-across-ri-refresh)
+
 ## DMT1 D-cache maintenance timing
 
 Default #2423 addresses handoff SHA-256
