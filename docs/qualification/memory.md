@@ -6497,3 +6497,34 @@ The addressed request SHA-256 is
 The ROMs, packets, scoped and native receipts, and signed
 comparisons are archived under
 `Accu64Validation/runs/4b9fa9e2b854b5ed287e1ffc634a8e593420227e2ae61c08ac8733156414cf86/`.
+
+## DSR1 paired terminal victim
+
+Two independent direct NTSC SC64 boots of #2467/`0x0b` and
+/`0x0c` passed all 1,008 visits each. The 46 strictly matched
+interior pairs use the same prefix duration and realized cut
+phase with intersecting offer brackets inside +0–66 CPU clocks.
+Both victim states have a 57-clock quiet allocation tail and
+an 81-clock quiet dwell tail.
+
+| Capture | Interior pairs | Dirty-minus-clean signed tail | Common effective release |
+| --- | ---: | ---: | ---: |
+| Console forward | 28 | −18 to +16 | +51 to +93 |
+| Console reverse | 18 | −10 to +10 | +51 to +93 |
+| Pinned ares ard | 14 | −9 to +5 | +59 to +100 |
+| Pinned Mupen mhalf | 16 | −7 to +13 | +59 to +100 |
+
+Times are CPU clocks. Release intervals are the intersection of
+the projected offer ages plus excess over the matched quiet
+control. The console offer brackets are 43–65 clocks wide.
+Matching offer time from the end of the first positive BANK
+poll to within one CPU clock leaves 29 console pairs with signed
+tails from −3 to +2 clocks. Every interior pair allows a common
+release. The near-edge contrast remains observational.
+
+The original #2467/`9` and /`0x0a` each passed all 1,680 visits.
+The warm #2418 Default control and both cold-only admission
+guards passed. The addressed request SHA-256 is
+`4ab618f1cecad7088795ecc586d8a4d10c9f24b9d27bbd6bb9d3a905b2877209`.
+The forward ROM, raw packets and model comparisons are under
+`Accu64Validation/runs/paired-store-refresh-return-4ab618f1ceca/`.
