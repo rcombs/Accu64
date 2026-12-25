@@ -8,7 +8,12 @@
 #include "rdram_fixtures.h"
 #include "ifetch_layout.h"
 #include "ifetch_count_layout.h"
+#include "ifetch_count_reset_layout.h"
+#include "boot_ipl3.h"
 #include "cpu/count_phase.h"
+#include "rdp/rdp_test.h"
+#include "refresh.h"
+#include "scope_mailbox.h"
 #include "scratch_code.h"
 
 #include "../../tests/ifetch_uncached/layout.h"
@@ -28,7 +33,7 @@ enum {
 };
 enum { TIGHT, UNTAKEN, WARM, COUNT_ONLY, CROSS };
 _Static_assert(TARGET % IFETCH_CODE_ALIGN == 0, "Warm body starts at the reserved I-cache indices");
-enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DPC_CURRENT };
+enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DEVICE_DPC_CURRENT };
 
 static const unsigned lines[LINES] = {114, 192};
 static const unsigned shifted_origins[LINES] = {ORIGIN + ORIGIN_SHIFT, ORIGIN - ORIGIN_SHIFT};
@@ -455,6 +460,7 @@ static unsigned origin_sweep(unsigned visit)
 
 #include "ifetch_vertical.inc"
 #include "ifetch_count.inc"
+#include "ifetch_count_reset.inc"
 
 static void test(struct accu_result *result)
 {
@@ -467,9 +473,13 @@ static void test(struct accu_result *result)
         return;
     }
 
+    const unsigned parameter = accu_test_argument();
+    if (parameter == SCR_FORWARD || parameter == SCR_REVERSE) {
+        scr_run(result, parameter);
+        return;
+    }
     if (!accu_probe_claim_ai_video(result))
         return;
-    const unsigned parameter = accu_test_argument();
     const bool vertical_only = parameter == ACCU_IFETCH_VERTICAL_SCOPE;
     const bool publication = parameter == ACCU_IFETCH_COUNT_SCOPE;
     const size_t bytes = publication
@@ -533,7 +543,7 @@ static void test(struct accu_result *result)
             if (report.pixel_errors)
                 report.failed |= BAD_CODE;
             devices(report.after);
-            if (!quiet(report.after) || report.before[DPC_CURRENT] != report.after[DPC_CURRENT])
+            if (!quiet(report.after) || report.before[DEVICE_DPC_CURRENT] != report.after[DEVICE_DPC_CURRENT])
                 report.failed |= BAD_DEVICE;
         }
         restore_refresh();
@@ -553,13 +563,12 @@ static void test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1457[] = {
-    {0x4, 0x4, 4, "Scope"},
-    {0x8, 0x8, 4, "Scope"},
+    {ACCU_IFETCH_VERTICAL_SCOPE, SCR_REVERSE, 4, "Scope"},
 };
 
 static const struct accu_parameters parameters_1457 = {
     .ranges = ranges_1457,
-    .range_count = 2
+    .range_count = sizeof ranges_1457 / sizeof ranges_1457[0],
 };
 
 const struct accu_test_meta accu_meta_1457 = {

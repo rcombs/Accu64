@@ -6,7 +6,7 @@
 
 enum {
     DEADLINE = 4096, SEED = 8192, RESET_LIMIT = 1024, TIMER_IRQ = 1u << 15,
-    BAD_RESET = 1, BAD_RETAIN = 2, BAD_RELEASE = 4,
+    BAD_RESET = 1, BAD_RETAIN = 2, BAD_RELEASE = 4, BAD_IPL3_RESET = 8,
 };
 
 struct count_arm {
@@ -24,8 +24,14 @@ extern volatile uint32_t accu_boot_entry_words[];
 void accu_boot_count_capture(void)
 {
     const volatile struct accu_ipl3_count *const ipl3 = (void *)ACCU_IPL3_COUNT_ADDRESS;
-    if (ipl3->magic == ACCU_IPL3_COUNT_MAGIC)
-        report.ipl3 = *ipl3;
+    if (ipl3->magic == ACCU_IPL3_COUNT_MAGIC) {
+        /* The IPL3 ledger lives in word-wide SP DMEM. */
+        report.ipl3 = (struct accu_ipl3_count){
+            .magic = ACCU_IPL3_COUNT_MAGIC, .first = ipl3->first,
+            .before_reset = ipl3->before_reset, .after_reset = ipl3->after_reset,
+            .stage2_offer = ipl3->stage2_offer, .stage2_entry = ipl3->stage2_entry,
+        };
+    }
     const volatile uint32_t *const entry = UncachedAddr(accu_boot_entry_words);
     report.elf_count = entry[0];
 }
@@ -84,6 +90,12 @@ void accu_boot_count_test(struct accu_result *result)
     if (report.reset.released < DEADLINE || report.reset.released >= DEADLINE + RESET_LIMIT ||
         report.retain.released != report.retain.at_guard)
         failed |= BAD_RELEASE;
+    /* The instrumented cold NTSC IPL3 uses adjacent MTC0, MFC0 and
+       SW in uncached SP DMEM. That saved ledger is independent of
+       the runtime C arm and the first SI transaction. */
+    if (report.ipl3.magic == ACCU_IPL3_COUNT_MAGIC && get_tv_type() == TV_NTSC &&
+        sys_reset_type() == RESET_COLD && report.ipl3.after_reset != 0)
+        failed |= BAD_IPL3_RESET;
     report.magic = 0x41434354;
     report.version = 1;
     report.failed = failed;

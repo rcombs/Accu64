@@ -1,0 +1,141 @@
+#include "ifetch_count_reset_layout.h"
+#include "cpu/count_phase_gate.inc"
+#include "rdram/sru_refresh_poll.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.uncached_count_reset,"a",@progbits
+    .balign 32
+    .globl scr_runner
+scr_runner:
+    /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
+       and a3 the requested phase. No caller stack is live in this image. */
+    sd      $ra,SCR_SAVED($a0)
+    sd      $s0,SCR_SAVED+8($a0)
+    sd      $s1,SCR_SAVED+16($a0)
+    sd      $s2,SCR_SAVED+24($a0)
+    sd      $s3,SCR_SAVED+32($a0)
+    sd      $s4,SCR_SAVED+40($a0)
+    sd      $s5,SCR_SAVED+48($a0)
+    sd      $s6,SCR_SAVED+56($a0)
+    move    $s0,$a0
+    li      $s1,SCR_LEDGER
+    lw      $s3,SCR_SEED($s0)
+
+    li      $t0,SCR_RUNNER
+    addiu   $t1,$t0,SCR_RUN_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    li      $t0,SCR_BODY
+    addiu   $t1,$t0,SCR_BODY_BYTES
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    sync
+
+    sru_refresh_poll
+    move    $s4,$v0
+    move    $s5,$t7
+    beqz    $v1,.Lrestore
+     lw     $s2,16($t9)
+    /* Fix the RAM body page even when the selected entry is SP memory.
+       The uncached primer is the last data access before the launch. */
+    li      $t0,SCR_PRIME | 0x20000000
+    lw      $s6,0($t0)
+    or      $s6,$s6,$zero
+    addiu   $t2,$s5,SCR_AGE
+3:  mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,3b
+     nop
+    lui     $t9,SCR_RUNNER>>16
+    ori     $t9,$t9,(SCR_RUNNER & 0xffff)+(.Lgate-scr_runner)+20
+    accu_count_phase_jump $a2
+
+    .balign 32
+.Lgate:
+    .rept 5
+    nop
+    .endr
+    b       .Lopen
+     nop
+.Lopen:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    nop
+    jalr    $a1
+     nop
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    sync
+
+    sw      $t3,SCR_OPEN($s0)
+    sw      $t4,SCR_OPEN+4($s0)
+    sw      $t5,SCR_OPEN+8($s0)
+    sw      $t6,SCR_CLOSE($s0)
+    sw      $t7,SCR_CLOSE+4($s0)
+    sw      $t8,SCR_CLOSE+8($s0)
+    sw      $s4,SCR_EDGE($s0)
+    sw      $s5,SCR_EDGE+4($s0)
+    sw      $s2,SCR_RI($s0)
+    sw      $s6,SCR_PRIMED($s0)
+    sw      $v0,SCR_GPR($s0)
+    sw      $v1,SCR_LATE($s0)
+    sw      $a1,SCR_MARKER($s0)
+    lui     $t0,0xa470
+    lw      $t1,16($t0)
+    sw      $t1,SCR_RI+4($s0)
+    lui     $t0,0xa440
+    lw      $t1,0($t0)
+    sw      $t1,SCR_VI($s0)
+    lw      $t1,0($s1)
+    sw      $t1,SCR_EARLY($s0)
+    ori     $t1,$zero,1
+    sw      $t1,SCR_DONE($s0)
+.Lrestore:
+    move    $t0,$s0
+    ld      $ra,SCR_SAVED($t0)
+    ld      $s0,SCR_SAVED+8($t0)
+    ld      $s1,SCR_SAVED+16($t0)
+    ld      $s2,SCR_SAVED+24($t0)
+    ld      $s3,SCR_SAVED+32($t0)
+    ld      $s4,SCR_SAVED+40($t0)
+    ld      $s5,SCR_SAVED+48($t0)
+    ld      $s6,SCR_SAVED+56($t0)
+    jr      $ra
+     nop
+    .org scr_runner+SCR_RUN_BYTES
+
+    .balign 32
+    .globl scr_body, scr_body_ops
+scr_body:
+    nop                         /* Replaced by MTC0 in the two write arms. */
+    .rept SCR_MAX_GAP+2+4
+    nop                         /* Holds the adjacent MFC0 and SW. */
+    .endr
+    or      $v1,$v0,$zero        /* Delayed copy of the same register. */
+    ori     $a1,$zero,SCR_TAG
+    jr      $ra
+     nop
+    .org scr_body+SCR_BODY_BYTES
+scr_body_ops:
+    mtc0    $s3,$9
+    mfc0    $v0,$9
+    sw      $v0,0($s1)
+    .set pop

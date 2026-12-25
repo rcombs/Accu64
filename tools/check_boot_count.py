@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import struct
 
+IPL3_RESET_FAILURE = 1 << 3
+
+
 def check_suite(raw):
     if len(raw) != 21 * 4:
         raise ValueError("Wrong size for integrated Count report")
@@ -19,7 +22,7 @@ def check_suite(raw):
     reset = dict(zip(names, words[11:16], strict=True))
     retain = dict(zip(names, words[16:], strict=True))
     issues = []
-    if failed or not (8192 <= reset["before"] < 9216 and
+    if failed & ~IPL3_RESET_FAILURE or not (8192 <= reset["before"] < 9216 and
                       0 <= reset["after"] <= reset["guard"] < deadline <= reset["released"] < deadline + 1024
                       and reset["after"] < 1024 and reset["waited"] == 1):
         issues.append("Write-zero Count and deadline arm")
@@ -27,6 +30,8 @@ def check_suite(raw):
             <= retain["guard"] == retain["released"] and retain["after"] - retain["before"] < 1024
             and retain["waited"] == 0):
         issues.append("Retained Count and deadline arm")
+    if failed & IPL3_RESET_FAILURE:
+        issues.append("Cold NTSC IPL3 Count ledger")
     return dict(elf_count=elf_count, ipl3=ipl3, deadline=deadline, reset=reset, retain=retain,
                 failed=failed, functional_issues=issues)
 
