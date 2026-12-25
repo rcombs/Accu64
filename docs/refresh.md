@@ -560,6 +560,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dirty-eviction.z64 2467 0000
 python3 -B tools/check_ri_mixed_eviction.py mailbox.bin --check
 ```
 
+##### Matching the phase before the first eviction
+
+Cold selectors `0x15` and `0x16` run the same masks, cuts,
+addresses and six guarded DPC opening phases. The first arm
+in each nine-visit group sets a common clock reference from its
+previous BANK bracket. Each later arm independently polls RI
+and selects the nearest 1,972-Count step from that reference.
+The ROM checks the measured BANK polarity and bounds the distance
+between the projected step and each arm's independent bracket.
+
+The initial Count-half gate fixes the wait on that clock. The
+existing DPC phase selector then chooses the same opening phase
+for every arm in the group. Its phase choice leaves at most four
+CPU clocks of relative opening spread. The ROM scores that
+spread independently of store latency and keeps the original
+quiet and loaded per-cut timing checks. The timed path retains
+the original instructions and the RI samples stay outside it.
+
+The packet keeps the projected reference and each arm's actual
+precondition and BANK brackets. The decoder lists each before
+cut's planned close against its own BANK observation and the
+common clock. The matched comparison can distinguish a group
+straddling the first wait from spread among visits already in
+that wait.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 eviction-phase.z64 2467 00000015
+python3 -B tools/check_ri_mixed_eviction.py mailbox.bin --check --phase-cohorts
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |

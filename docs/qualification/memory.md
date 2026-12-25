@@ -6607,3 +6607,34 @@ The addressed request SHA-256 is
 The exact ROMs and receipts are under
 `Accu64Validation/runs/refresh-penultimate-refill-bank-8a1d261723bd/`.
 [Fixture and decoder](../refresh.md#preceding-refill-placement-with-a-fixed-terminal-store)
+
+## DSR1 matched phase before the first eviction
+
+Independent direct NTSC SummerCart64 boots of #2467/`0x15` and
+/`0x16` passed all 1,728 visits per order. The three before cuts
+within each group opened within four CPU clocks on the programmed
+BANK grid. Bounding the cadence from each boot's independent RI
+brackets gives a maximum planned-close spread below five CPU clocks.
+The fixed SW and restart PCs are `0x801a630c` and `0x801a6700`.
+
+Across 168 non-quiet groups per order, one forward group spans 81
+CPU clocks of before-cut excess. The arm that waited opened at least
+3.6 CPU clocks later than the two zero-wait arms after accounting
+for the possible RI periods. The widest groups that stayed in one
+wait state spanned six clocks forward and 30 in reverse. The earlier
+admission filter retains 20 and 22 groups with maxima of six and 30,
+respectively. The ROM scores common-grid opening and the existing
+individual quiet and loaded windows. The spread is observational.
+
+The exact ares and Mupen replays complete both orders with refill
+recovery enabled. All 16 remaining before-group spreads above 36
+CPU clocks have earlier zero-wait cuts and later waiting cuts across
+the independent RI bounds. Disabling recovery exposes a 33-clock
+return in the existing loaded window and one admitted 38-clock
+spread among already-waiting cuts on each engine.
+
+The addressed request SHA-256 is
+`c8b54956c4e23221cce0bbbc37851bebd4af6697e0f30f9a4eaf3510c3a5a406`.
+Exact ROMs, packets, native receipts and the phase calculation are in
+`Accu64Validation/runs/refresh-pre-eviction-phase-check-c8b54956c4e2/`.
+[Fixture and decoder](../refresh.md#matching-the-phase-before-the-first-eviction)
