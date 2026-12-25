@@ -1042,8 +1042,8 @@ poll starts. In both warm full sweeps it occurs one CPU clock
 later, between phases 53 and 54 relative to the quiet reply.
 Some matched pairs admit zero separation. The observer sweep
 also changes the brackets at a fixed offer phase, and later
-slots remain visible at several phases. The timing verdict
-covers the gated offers and initial observation, alongside
+slots remain visible at several phases. The version 1 timing
+verdict covers the gated offers and initial observation, alongside
 the state, data and restoration checks.
 
 The matched PRD1 replay from the handoff reproduces the
@@ -1060,6 +1060,52 @@ The addressed request SHA-256 is
 `4700210cd4d5b0235e109dbaa084b60f0abddb268daaef3caf0fba104f7f58f7`.
 The scoped archive is `Accu64Validation/runs/si-pif-rd64-ready-phase-4700210cd4d5/`.
 [Fixture and decoder](../si.md#settled-first-rd64b-offer-and-polling-phase)
+
+### PRF1 joint serial response slot grade
+
+All 2,680 original-console visits from the version 1 archive
+have a common 96-clock slot in the two raw brackets before any
+allowance. The exact landed main ROM at `c7c88229` added a cold
+full sweep with 824 visits meeting the same condition. The last
+phase that admitted slot 717 was 53 on that cold boot, as in
+both earlier warm full sweeps. The earlier cold capture and the
+new scored cold full capture last admitted it at phase 52.
+The copied sampler kept its WR64B, RD64B and first-poll PCs
+in all those contexts.
+
+The grade accounts for the two possible CPU clocks of each
+Count sample. It admits up to three clocks from the serial
+response to either latch's publication, then allows the shared
+quiet reply reference to move three clocks in either direction.
+These allowances use the bridge beat from the shared PIF
+reference controls. A reference shift cannot bridge two
+incompatible publication windows. The first eligible slot is
+717 through offer phase 56 and 718 from phase 57. This leaves
+the measured one-clock boundary shift and the guard displacement
+inside the conservative part of the floor. Later whole slots
+remain eligible within the existing transfer timeout.
+[PWC1 reference skew](#pif-store-clock-qualification)
+
+Cold scored captures passed all 824 full and 208 compact visits.
+Both scopes passed again in each warm order. The full warm
+captures last admitted slot 717 at phase 53. Cold and warm #559
+Default, PRD1 `0xe4` and `0xe8`, SIR1 `0x20` and PUR1 `0xe0`
+passed. Eligible slots in the scored captures ranged from 717
+through 719.
+
+The host replay ran the guest scorer with both the original
+timestamps and timestamps shifted across Count rollover. It
+matched the decoder's grade on every retained hardware and
+fixed-delay trial visit. With the new allowance, the archived
+ares and Mupen trials have 340 and 268 visits with no eligible
+joint slot. A synthetic fixed delay of 13,345 CPU clocks, rounded
+from the mean of the earlier cold full slot latencies and using
+the observed bracket widths, has 188 misses in 824 visits. The
+ROM scores each visit independently.
+
+The addressed request SHA-256 is
+`fdf53c3016c8997c8e32b62ca88821470fd53badd9df9501e3108e85cb8fb633`.
+The scoped archive is `Accu64Validation/runs/si-pif-rd64-slot-grade-fdf53c3016c8/`.
 
 ### Settled direct PIF word latency
 
