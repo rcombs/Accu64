@@ -12,7 +12,9 @@ enum {
     SCR_BAD_WORD = 16, SCR_BAD_RESTORE = 32, SCR_BAD_MATCH = 64,
 };
 
-static const uint8_t scr_gaps[SCR_GAPS] = {0, 1, 2, 3, 5, SCR_MAX_GAP};
+static const uint8_t scr_gaps[SCR_GAPS] __attribute__((section(".rodata.scr_gaps"))) = {
+    0, 1, 2, 3, 5, SCR_MAX_GAP,
+};
 static const uintptr_t scr_targets[SCR_TARGETS] __attribute__((section(".rodata.scr_targets"))) = {
     SCR_BODY, SCR_BODY | 0x20000000u, SCR_DMEM, SCR_IMEM,
 };

@@ -28,14 +28,19 @@ def decode(data):
         if (version, profile, stride) != (2, 3, 172):
             raise ValueError("Expected a compact SFO1 prefix")
         data = data[64 + count * stride:]
+    if data.startswith(b"SSF1") and len(data) >= 68:
+        _, version, _, _, count, _, _, stride = struct.unpack_from(">4s7I", data)
+        if (version, stride) != (2, 160):
+            raise ValueError("Expected a version 2 SSF1 prefix")
+        data = data[68 + count * stride:]
     if len(data) < HEADER.size:
         raise ValueError("Truncated SFE1 header")
     magic, version, profile, count, flags, status, original, origin, vi, v_start = HEADER.unpack_from(data)
-    if magic != b"SFE1" or version not in (1, 2) or profile not in PHASES:
+    if magic != b"SFE1" or version not in (1, 2, 3) or profile not in PHASES:
         raise ValueError("Unknown SFE1 layout")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2871, profile, 0):
         raise ValueError("SFE1 mailbox selection mismatch")
-    bodies = (8, 40, 0) if profile == 3 and version >= 2 else (8, 40)
+    bodies = (8, 40, 0) if version >= 3 or (profile == 3 and version == 2) else (8, 40)
     cells = tuple(product(range(len(PLACES)), range(2), bodies))
     schedule = [(phase, *cell) for phase in range(PHASES[profile])
                 for cell in (reversed(cells) if phase % 2 else cells)]

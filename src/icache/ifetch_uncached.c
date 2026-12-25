@@ -35,8 +35,10 @@ enum { TIGHT, UNTAKEN, WARM, COUNT_ONLY, CROSS };
 _Static_assert(TARGET % IFETCH_CODE_ALIGN == 0, "Warm body starts at the reserved I-cache indices");
 enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DEVICE_DPC_CURRENT };
 
-static const unsigned lines[LINES] = {114, 192};
-static const unsigned shifted_origins[LINES] = {ORIGIN + ORIGIN_SHIFT, ORIGIN - ORIGIN_SHIFT};
+static const unsigned lines[LINES] __attribute__((section(".rodata.ifetch_lines"))) = {114, 192};
+static const unsigned shifted_origins[LINES] __attribute__((section(".rodata.ifetch_origins"))) = {
+    ORIGIN + ORIGIN_SHIFT, ORIGIN - ORIGIN_SHIFT,
+};
 static const unsigned origin_ages[ORIGIN_AGES] = {200, 390, 510};
 static const unsigned ages[AGES] = {
     128, 256, 384, 448, 480, 512, 544, 576, 608, 640, 672, 704, 736, 768, 800, 928, 1088,

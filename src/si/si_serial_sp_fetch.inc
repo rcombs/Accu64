@@ -3,12 +3,12 @@
 enum {
     SFE_SCOPE = SFO_COMPACT, SFE_COMPACT = 0, SFE_MAGIC = 0x53464531, /* SFE1 */
     SFE_CACHED = 0, SFE_DMEM, SFE_IMEM, SFE_PLACES,
-    SFE_POLL = 0, SFE_ARMS = 2, SFE_LENGTHS = 2, SFE_WITH_POLL = 3,
-    SFE_GROUP = SFE_PLACES * SFE_ARMS * SFE_WITH_POLL,
+    SFE_POLL = 0, SFE_ARMS = 2, SFE_BODIES = 3,
+    SFE_GROUP = SFE_PLACES * SFE_ARMS * SFE_BODIES,
     SFE_PHASES = 6, SFE_ROWS = SFE_GROUP * SFE_PHASES,
     SFE_BAD_SETUP = 1, SFE_BAD_PHASE = 2, SFE_BAD_RI = 4, SFE_BAD_SI = 8,
     SFE_BAD_BODY = 16, SFE_BAD_PACKET = 32, SFE_BAD_SP = 64,
-    SFE_COMPACT_OFFSET = SFO_COMPACT_OFFSET + ((sizeof(struct sfo_packet) + 15u) & ~15u),
+    SFE_COMPACT_OFFSET = sizeof(struct ssf_packet),
 };
 
 static const uint32_t sfe_pc[SFE_PLACES] = {SSF_CODE + SFE_BODY_OFFSET, 0xa4000200, 0xa4001200};
@@ -177,13 +177,16 @@ static void sfe_score(struct accu_result *result, volatile const struct sfe_pack
         accu_exact(result, p->flags, 0);
         return;
     }
-    const unsigned lengths = p->profile == SFE_COMPACT ? SFE_LENGTHS : SFE_WITH_POLL;
-    const unsigned visits = SFE_PLACES * SFE_ARMS * lengths;
-    for (unsigned i = 0; i < p->count; i += visits) {
-        const bool reverse = p->rows[i].phase & 1u;
+    /* sfe_inspect checks the realized DPC-relative phase from the
+       Count triplet. Exact opening costs repeat every three phases. */
+    static const uint16_t sp_short[] __attribute__((section(".rodata.sfe_sp_short"))) = {302, 301, 303};
+    static const uint8_t cached_poll_extra[] __attribute__((section(".rodata.sfe_cached_extra"))) = {88, 89, 88};
+    for (unsigned i = 0; i < p->count; i += SFE_GROUP) {
+        const unsigned phase = p->rows[i].phase;
+        const bool reverse = phase & 1u;
         const volatile struct sfe_row *const group = &p->rows[i];
         uint32_t latest_lo = 0, earliest_hi = UINT32_MAX;
-        for (unsigned j = 0; j < visits; ++j) {
+        for (unsigned j = 0; j < SFE_GROUP; ++j) {
             const volatile struct sfe_sample *const s = &group[j].s;
             const uint32_t lo = s->stamps[2] - s->edge[1];
             const uint32_t hi = s->stamps[2] - s->edge[0];
@@ -195,21 +198,34 @@ static void sfe_score(struct accu_result *result, volatile const struct sfe_pack
             return;
         }
         for (unsigned place = 0; place < SFE_PLACES; ++place) {
-            const unsigned first = place * SFE_ARMS * lengths;
+            const unsigned first = place * SFE_ARMS * SFE_BODIES;
             const int step = reverse ? -1 : 1;
             const volatile struct sfe_row *const idle =
-                group + (reverse ? visits - 1 - first : first);
-            const volatile struct sfe_row *const busy = idle + (int)lengths * step;
-            const int32_t extra_idle = (int32_t)idle[step].clocks - (int32_t)idle->clocks;
-            const int32_t extra_busy = (int32_t)busy[step].clocks - (int32_t)busy->clocks;
+                group + (reverse ? SFE_GROUP - 1 - first : first);
+            const volatile struct sfe_row *const busy = idle + SFE_BODIES * step;
+            const bool cached = place == SFE_CACHED;
+            const int32_t short_clocks = cached ? 13 : sp_short[phase % 3];
             /* VR4300 UM §4.1.1 for cached issue. #1491 supplies the
                measured uncached SP fetch slope. */
-            const int32_t expected = (SFE_LONG - SFE_SHORT) * (place == SFE_CACHED ? 1 : 30);
-            accu_timing_check(result, extra_idle, expected, expected);
-            accu_timing_check(result, extra_busy, expected, expected);
-            accu_timing_check(result, (int32_t)busy->clocks - (int32_t)idle->clocks, 0, 0);
-            if (lengths == SFE_WITH_POLL)
-                accu_timing_check(result, (int32_t)busy[2 * step].clocks - (int32_t)idle[2 * step].clocks, 0, 0);
+            const int32_t slope = (SFE_LONG - SFE_SHORT) * (cached ? 1 : 30);
+            const int32_t poll_extra = cached ? cached_poll_extra[phase % 3] : 84;
+            const int32_t expected[SFE_BODIES] = {
+                short_clocks, short_clocks + slope, short_clocks + poll_extra,
+            };
+
+            for (int body = 0; body < SFE_BODIES; ++body) {
+                const int32_t a = idle[body * step].clocks;
+                const int32_t b = busy[body * step].clocks;
+                accu_timing_check(result, a, expected[body], expected[body]);
+                accu_timing_check(result, b, expected[body], expected[body]);
+                accu_timing_check(result, b - a, 0, 0);
+            }
+            accu_timing_check(result, (int32_t)idle[step].clocks - (int32_t)idle->clocks, slope, slope);
+            accu_timing_check(result, (int32_t)busy[step].clocks - (int32_t)busy->clocks, slope, slope);
+            accu_timing_check(result, (int32_t)idle[2 * step].clocks - (int32_t)idle->clocks,
+                              poll_extra, poll_extra);
+            accu_timing_check(result, (int32_t)busy[2 * step].clocks - (int32_t)busy->clocks,
+                              poll_extra, poll_extra);
         }
     }
 }
@@ -220,7 +236,7 @@ static void sfe_run(struct accu_result *result, volatile struct sfe_packet *p,
     data_cache_hit_writeback_invalidate(CachedAddr((const void *)p), sizeof *p);
     memset((void *)p, 0, offsetof(struct sfe_packet, rows));
     p->magic = SFE_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->profile = profile;
     p->origin = origin;
     p->original = original;
@@ -247,16 +263,14 @@ static void sfe_run(struct accu_result *result, volatile struct sfe_packet *p,
 
     const bool compact = profile == SFE_COMPACT;
     const unsigned phases = compact ? 2 : SFE_PHASES;
-    const unsigned lengths = compact ? SFE_LENGTHS : SFE_WITH_POLL;
-    const unsigned visits = SFE_PLACES * SFE_ARMS * lengths;
-    const unsigned bodies[] = {SFE_SHORT, SFE_LONG, SFE_POLL};
+    const unsigned bodies[SFE_BODIES] = {SFE_SHORT, SFE_LONG, SFE_POLL};
     const uint32_t error = initial_status & SI_ERROR;
     for (unsigned phase = 0; phase < phases; ++phase) {
-        for (unsigned visit = 0; visit < visits; ++visit) {
-            const unsigned cell = phase & 1u ? visits - 1 - visit : visit;
-            const unsigned place = cell / (SFE_ARMS * lengths);
-            const unsigned busy = cell / lengths % SFE_ARMS;
-            const unsigned length = bodies[cell % lengths];
+        for (unsigned visit = 0; visit < SFE_GROUP; ++visit) {
+            const unsigned cell = phase & 1u ? SFE_GROUP - 1 - visit : visit;
+            const unsigned place = cell / (SFE_ARMS * SFE_BODIES);
+            const unsigned busy = cell / SFE_BODIES % SFE_ARMS;
+            const unsigned length = bodies[cell % SFE_BODIES];
             volatile struct sfe_row *const row = &p->rows[p->count];
             *row = (struct sfe_row){.phase = phase, .place = place, .busy = busy, .length = length,
                 .s = {.pc = sfe_pc[place], .payload = original ^ 0x572c903au, .origin = origin}};
@@ -294,9 +308,9 @@ static void sfe_capture_scope(struct accu_result *result)
     accu_probe_capture(SSF_ID, sfo, sfo_bytes + sfe_packet_bytes(sfe));
 }
 
-static void sfe_capture_default_failure(struct accu_result *result)
+static void sfe_capture_default(struct accu_result *result)
 {
     (void)result;
     const struct sfe_packet *const p = (void *)(ACCU_SCRATCH(probe_packet) + SFE_COMPACT_OFFSET);
-    accu_probe_capture(SSF_ID, p, sfe_packet_bytes(p));
+    accu_probe_capture(SSF_ID, ACCU_SCRATCH(probe_packet), SFE_COMPACT_OFFSET + sfe_packet_bytes(p));
 }

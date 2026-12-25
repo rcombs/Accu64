@@ -9,9 +9,11 @@ import struct
 
 try:
     from .check_icache_index_restart import cycles, launch_phase, relative
+    from .check_si_serial_sp_fetch import decode as decode_sp_fetch, check as check_sp_fetch
     from .scope_mailbox import decode as decode_mailbox
 except ImportError:
     from check_icache_index_restart import cycles, launch_phase, relative
+    from check_si_serial_sp_fetch import decode as decode_sp_fetch, check as check_sp_fetch
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = struct.Struct(">4s15I")
@@ -39,11 +41,19 @@ def decode(data):
     schedule = [(order, 2 * phase + order, shape, arm, cut) for order in range(2)
                 for shape, phase, arm, cut in (reversed(cells) if order else cells)]
     header_size = HEADER.size + (STATUS_HEADER.size if version == 2 else 0)
-    if expected != len(schedule) or complete > expected or len(data) != header_size + complete * stride:
+    end = header_size + complete * stride
+    if expected != len(schedule) or complete > expected or len(data) < end:
         raise ValueError("Invalid SSF1 packet length")
+    fetch = None
+    if len(data) > end:
+        if version != 2 or complete != expected or not data[end:].startswith(b"SFE1"):
+            raise ValueError("Unknown SSF1 packet suffix")
+        fetch = decode_sp_fetch(data[end:])
+        if fetch["profile"] != 0:
+            raise ValueError("Unexpected SFE1 suffix profile")
     initial_status = STATUS_HEADER.unpack_from(data, HEADER.size)[0] if version == 2 else None
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[header_size:])):
+    for i, w in enumerate(ROW.iter_unpack(data[header_size:end])):
         if w[:5] != schedule[i] or w[11] != origin:
             raise ValueError(f"Unexpected SSF1 visit at row {i}")
         _, phase, _, _, cut, bad, clocks, backing, pif_word, settled = w[:10]
@@ -60,7 +70,7 @@ def decode(data):
     return dict(version=version, phases=phases, expected=expected, complete=complete,
                 flags=flags, origin=origin, code=code, target=target, victim=victim,
                 elapsed=elapsed, vi_sync=vi_sync, vi_leap=vi_leap, saved_word=saved_word,
-                dma_source=dma_source, initial_status=initial_status, mailbox=mailbox, rows=rows)
+                dma_source=dma_source, initial_status=initial_status, mailbox=mailbox, rows=rows, sp_fetch=fetch)
 
 
 def groups(packet):
@@ -91,6 +101,8 @@ def timing_table(packet):
 
 
 def check(packet):
+    if packet["sp_fetch"] is not None:
+        check_sp_fetch(packet["sp_fetch"])
     if packet["complete"] != packet["expected"] or packet["flags"] or any(row["flags"] for row in packet["rows"]):
         raise ValueError("SSF1 fixture failed")
     if packet["mailbox"]:

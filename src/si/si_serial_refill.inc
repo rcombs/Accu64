@@ -386,17 +386,17 @@ static void si_serial_refill(struct accu_result *result)
             UncachedAddr(ACCU_SCRATCH(probe_packet) + SFO_COMPACT_OFFSET);
         sfo_run(result, compact, SFO_COMPACT, origin, p->saved_word, p->initial_status);
         if (!changed_packet) {
+            /* SFO1 has scored its compact visits. Reuse its scratch for
+               the SFE1 suffix, leaving all preceding SSF1 bytes intact. */
             volatile struct sfe_packet *const fetch =
                 UncachedAddr(ACCU_SCRATCH(probe_packet) + SFE_COMPACT_OFFSET);
             struct accu_result fetch_result;
             accu_exact(&fetch_result, 0, 0);
-            accu_after_cleanup(sfe_capture_default_failure);
+            accu_after_cleanup(sfe_capture_default);
             sfe_run(&fetch_result, fetch, SFE_COMPACT, origin, p->saved_word, p->initial_status);
             if (fetch_result.kind == ACCU_DIFFERENT ||
                 (accu_has_timing(&fetch_result) && accu_outside(&fetch_result)))
                 *result = fetch_result;
-            else
-                accu_after_cleanup(ssf_capture);
         }
     }
     p->elapsed = count_now() - start;
