@@ -1794,6 +1794,11 @@ all six openings from the guarded DPC origin. The score uses
 absolute durations, same-length increments and matched idle versus
 posted pairs with intersecting RI age brackets.
 
+For the adjacent and separated posted trains, each of the four raw
+SI_STATUS reads must return `0x0b93` with the inherited sticky error bit
+preserved. This intermediate-state check is independent of load-to-use
+timing and of the busy and interrupt checks.
+
 The timed four-load increment in IMEM is 84 CPU clocks in all
 three streams. In cached RDRAM, consuming the result immediately
 adds five or six clocks to the four-read train relative to the
@@ -1860,6 +1865,16 @@ identify an interval for the transition.
 ```sh
 python3 -B tools/check_si_sample_aperture.py CAPTURE --check
 ```
+
+The ROM also grades the first positive read in each complete sweep,
+separately for both orders, guard histories, code mappings and registers.
+The opening is the inner pre-LW Count tap measured from the post-SW Count
+tap. SI_STATUS must reach idle by +884 Count in the settled history,
+and MI.SI must reach pending by +888 Count. The recent guard shifts
+both limits by +192 Count. A visit inside the earlier calibrated
+aperture can still return the pre-transition state. Two earlier
+one-shot gates capture the raw status before the dense edge sweep under
+the same guard, offer and CPU phase checks.
 
 [Original-console qualification](qualification/si.md#single-shot-si_status-and-misi-apertures)
 
