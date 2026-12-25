@@ -780,6 +780,64 @@ New physical and native packets, exact ROMs and comparison
 scripts are in
 `Accu64Validation/runs/pif-serial-guard-with-posted-stores-c51c63d501a9`.
 
+### PUR1 command-free write-to-read recovery
+
+The current-main SIPR v2 `#559/0x08` control passed all 110
+visits on the original console. Its ROM matched the pinned
+`dcd63803` image used in the archived emulator comparisons.
+The immediate post-upload LW took 1,751 and 1,760 Count.
+The rested visits took 986 and 992 Count. The pinned baseline
+ares and Mupen took 989–994 and 981–982 Count immediately after
+upload. The trial builds took 1,756–1,757 and 1,797–1,798 Count.
+The archived trial and physical results retain their realized
+opening and completion brackets.
+
+PUR1 `#559/0xe0` runs the no-command WR64B, SW and rested arms
+at the same warmed LW (`0x8020f258`) and same PIF address
+(`0xbfc007c4`). The quiet word-2 reply anchors the device
+phase. Each programmed word-1 opening is checked against the
+actual Count triplet. For the write arms, SI idle and MI.SI are
+bracketed separately before ACK, and both are retained alongside
+the write offer. The tables below use CPU clocks.
+
+| Programmed dwell | After WR64B | After direct SW | Rested |
+| --- | ---: | ---: | ---: |
+| First reachable | 3,311–3,451 | 3,311–3,456 | 1,967–2,016 |
+| 14 periods | 2,108–2,206 | 2,159–2,301 | 1,967–2,111 |
+| 15 periods | 2,011–2,111 | 2,063–2,112 | 1,967–2,016 |
+| 16 periods | 1,967–2,107 | 1,967–2,016 | 1,967–2,112 |
+| 19 periods | 1,967–2,110 | 1,967–2,016 | 1,967–2,016 |
+
+The table is the first scored cold capture. The earliest feasible
+opening after ACK was 184–320 clocks from upload completion and
+220–336 clocks from store completion, including bracket
+uncertainty. At the 16-period setting the actual opening age
+brackets covered 1,538–1,697 clocks after upload and 1,564–1,680
+after store. In both cold runs and the warm replay, the 15-period
+upload used the rested slot at some phases, while the direct store
+took at least one extra slot at every sampled phase. Both histories
+reached the rested slot in all eight phase cells at the 16-period
+setting. The overlapping completion brackets limit comparisons
+of the exact recovery ages.
+
+The guest checks each load against the 1,957-clock floor and
+the 96-clock cadence with a three-clock witness allowance.
+After a write it also checks the 16.5-period recovery plus the
+load floor against the earliest possible completion. The RAW
+receipt keeps the individual phase and age of every reply.
+
+Two independent cold boots and the warm replay passed all 384
+visits per run. All three histories matched the actual Count half
+and DPC opening residue within each of the 128 reciprocal phase
+and age groups on each run. The warm PUR1 dispatch took 395.160 ms
+between guest progress markers. Both PUC1 directions, SIPR,
+#1266, and #559 Default before and after the scopes passed.
+
+The addressed request SHA-256 is
+`b139f74da99afefaeefc1ac44a5affa33540433bb7f72e262796ec7e42f67473`.
+The archive is `Accu64Validation/runs/si-pif-upload-to-lw-turn-b139f74da99a/`.
+[Fixture and decoder](../si.md#direct-pif-load-after-a-command-free-write)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
