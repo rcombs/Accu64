@@ -1057,6 +1057,37 @@ python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory-map.md#count-publication-and-the-immediate-consumer)
 
+#### Halted SP memory
+
+Cold #1457 selectors `0x24` and `0x28` run SCT1 in halted SP
+DMEM and IMEM in reciprocal starting orders. Both use the SCR1
+runner, ledger and code addresses. The body exchanges the same four
+consumers at gaps 0, 1 and 2. Gap zero places MFC0 immediately after
+MTC0 and keeps the subsequent consumer at its original slot.
+Each mapping covers six checked DPC-relative phases, retained and
+nonzero Count epochs, and two visit orders. Quiet VI, RI BANK
+brackets and SP, Count and timer recovery are shared with SCR1.
+
+| NOPs after MTC0 | Early Count, dependent SW or copy | Delayed Count, all arms | Dependent SW close | Independent SW close | Copy close | NOP close |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 454 | 455 | 451 | 452 |
+| 1 | 0 | 14 | 455 | 455 | 452 | 452 |
+| 2 | 15 | 29 | 455 | 455 | 452 | 452 |
+
+The table uses Count ticks for the GPR samples and CPU clocks from
+the written seed for the closes. With Count retained, each store
+takes 575–577 CPU clocks by phase, and each register-only arm takes
+572–574. The difference stays at three clocks for matching
+dependency. The one-clock close difference between dependent and
+independent arms occurs only at seeded gap zero. SCT1 grades the
+opening-relative or seed-relative samples and the closing Count half
+on every visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-count-consumer.z64 1457 00000024
+python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
