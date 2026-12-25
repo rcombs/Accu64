@@ -5689,6 +5689,44 @@ Use `RUN 2419` and `RAW 2419` for the same guest packet over USB.
 The decoder's `--json` output includes each warm/miss pair, the
 change in miss-minus-hit at every added gap slot, and the four-SW
 interaction within the same visit and opening phase.
+
+### Page state at the isolated SW
+
+**#2419/1 and /2** run CSP1 in reciprocal orders. NTSC Default
+also grades the full CSP1 matrix after CSW1. **#2419/3** exports
+one representative visit at each of the three CPU/RCP residues.
+The full scope retains both Count halves at each residue.
+
+CSP1 keeps the CSW1 isolated SW at cached `0x801a6400`, its first
+closing Count read at `0x801a6404`, and its demand line at physical
+`0x1bc200`. With VI stopped, the warm worker brackets an RI BANK
+rise and uses the guarded idle DPC origin to gate the opening.
+A read primes the victim bank at `0x25c500` in every arm. A read
+from the demand page at `0x1bc500`, or a read or word write to
+`0x1bd500` in another page of that same bank, is the final primer.
+A SYNC drains the primer before the register-only wait, opening,
+store and first closing bracket.
+
+| Final primer | Hit | Clean or dirty miss by phase modulo 3 | Extra over same-page miss |
+| --- | ---: | --- | --- |
+| Same-page read | 3 | 40, 40, 41 | 0, 0, 0 |
+| Other-page read | 3 | 47, 48, 48 | +7, +8, +7 |
+| Other-page write | 3 | 50, 51, 51 | +10, +11, +10 |
+
+Times are CPU clocks. The dirty and clean arms use the same
+old line at `0x25c200`. The dirty victim adds zero clocks at this
+first post-SW cut. Its writeback still publishes the dirty word by
+the backing check after SYNC. The ROM verifies the realized phase,
+overlapping BANK brackets, resident instruction tags, victim and
+target tags, prime words, adjacent guards and the committed SW.
+The first cut measures return to CPU issue. The ordered timestamp
+and backing checks follow it.
+[VR4300 User's Manual §§4.6.6–7 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=111)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 csp1.z64 2419 1
+python3 -B tools/check_clean_sw_page_turn.py mailbox.bin --check
+```
 [Original-console calibration](qualification/cpu.md#csw1-clean-allocating-sw-return-phase)
 
 ## Demand I-cache refill across a closed VI line
