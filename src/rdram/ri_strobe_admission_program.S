@@ -35,11 +35,12 @@ rsa_image:
     bne     $t0,$t1,2b
      nop
 
+    b       .Lbefore
+     nop
+    nop
+.Lreset:
     /* Give every arm the same target-chip history before the prime,
        including the arm whose prime goes to a different device. */
-    addiu   $v0,$s3,-RSA_RESET_LEAD
-    bal     .Lgate
-     move   $v1,$s4
     lw      $s8,0($s8)
     or      $s8,$s8,$zero
 
@@ -76,6 +77,18 @@ rsa_op:
     nop
     nop
     mfc0    $t9,$9
+
+    /* The load bracket is complete. Observe BANK before the host-side
+       validation and trace copies can consume the rest of the line. */
+    addiu   $v0,$a3,RSA_WITNESS_LAG
+    bal     .Lgate
+     move   $v1,$zero
+    mfc0    $t0,$9
+    lw      $t1,0($a2)
+    mfc0    $t2,$9
+    sw      $t0,RSA_AFTER_LO($s0)
+    sw      $t2,RSA_AFTER_HI($s0)
+    sw      $t1,RSA_AFTER_RI($s0)
 
     sw      $t4,RSA_STAMPS+0($s0)
     sw      $t5,RSA_STAMPS+4($s0)
@@ -133,6 +146,53 @@ rsa_op:
     ld      $s8,72($sp)
     jr      $ra
      addiu  $sp,$sp,80
+
+.Lbefore:
+    /* Warm the entire copied path before watching BANK. The earlier
+       bracket is still before the common displaced-row reset. */
+    lw      $s5,RSA_OFFSET($s0)
+    addiu   $s5,$s5,-RSA_ISSUE_SLOT
+    sra     $s5,$s5,1
+    subu    $s5,$s3,$s5
+    li      $a2,0xa4700010
+    lw      $a3,RSA_BANK($s0)
+    move    $a1,$zero
+.Lbefore_wait:
+    addiu   $v0,$s5,-RSA_WITNESS_LEAD
+    bal     .Lgate
+     move   $v1,$zero
+    mfc0    $s6,$9
+    lw      $t2,0($a2)
+    mfc0    $s7,$9
+    srl     $t3,$t2,16
+    andi    $t3,$t3,1
+    xori    $t3,$t3,1
+    /* Allow one additional line to select the requested direction.
+       Use the independently observed polarity at the scheduled line. */
+    beq     $t3,$a3,.Lbefore_save
+     nop
+    bnez    $a1,.Lbefore_save
+     nop
+    li      $a1,1
+    addiu   $s3,$s3,RSA_LINE_PERIOD
+    addiu   $s5,$s5,RSA_LINE_PERIOD
+    lw      $t0,RSA_LINE($s0)
+    addiu   $t0,$t0,1
+    sw      $t0,RSA_LINE($s0)
+    b       .Lbefore_wait
+     sw     $s3,RSA_GOAL($s0)
+.Lbefore_save:
+    sw      $t3,RSA_BANK($s0)
+    sw      $s6,RSA_BEFORE_LO($s0)
+    sw      $s7,RSA_BEFORE_HI($s0)
+    sw      $t2,RSA_BEFORE_RI($s0)
+    move    $a3,$s5
+    bal     .Lreset_link
+     move   $v1,$s4
+.Lreset_link:
+    addiu   $ra,$ra,.Lreset-.Lreset_link
+    b       .Lgate
+     addiu  $v0,$s3,-RSA_RESET_LEAD
     .balign 32
 rsa_end:
 rsa_sham:

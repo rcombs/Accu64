@@ -11,6 +11,8 @@ from scope_mailbox import MAILBOX_MAGIC, decode
 
 HEADER = Struct(">71I")
 ROW = Struct(">IIIi12I")
+ROW_V2 = Struct(">IIIi18I")
+WITNESS_LEAD, WITNESS_LAG, WITNESS_WIDTH = 1120, 640, 96
 PERIOD = 3944
 BANK = 0x10000
 SCALE = 4096
@@ -49,6 +51,24 @@ class Visit:
     prime_lo: int
     prime_hi: int
     dpc_origin: int
+    witnesses: tuple[int, ...] = ()
+
+    @property
+    def edge(self):
+        return not self.witnesses or bool((self.witnesses[2] ^ self.witnesses[5]) & BANK)
+
+    def check_witnesses(self, ri):
+        if not self.witnesses:
+            return
+        before_lo, before_hi, before, after_lo, after_hi, after = self.witnesses
+        opening = self.goal - ((self.offset - ISSUE_SLOT) >> 1)
+        if (before & ~BANK != ri & ~BANK or after & ~BANK != ri & ~BANK
+                or bool(before & BANK) == self.bank
+                or not 0 <= delta(before_lo, opening - WITNESS_LEAD)
+                <= delta(before_hi, opening - WITNESS_LEAD) <= WITNESS_WIDTH
+                or not 0 <= delta(after_lo, opening + WITNESS_LAG)
+                <= delta(after_hi, opening + WITNESS_LAG) <= WITNESS_WIDTH):
+            raise ValueError(f"row {self.index} has invalid local BANK witnesses")
 
     @property
     def phase(self):
@@ -92,27 +112,33 @@ def read(path):
     if len(data) < HEADER.size:
         raise ValueError("truncated RSA1 packet")
     header = HEADER.unpack_from(data)
-    if (header[0] != 0x52534131 or header[1:3] != (1, ROW.size)
-            or len(data) != HEADER.size + header[5] * ROW.size):
+    row = {1: ROW, 2: ROW_V2}.get(header[1])
+    if (header[0] != 0x52534131 or row is None or header[2] != row.size
+            or len(data) != HEADER.size + header[5] * row.size):
         raise ValueError("invalid RSA1 packet header")
-    visits = [Visit(i, *r[:6], r[6:12], *r[12:], header[10])
-              for i, r in enumerate(ROW.iter_unpack(data[HEADER.size:]))]
+    visits = [Visit(i, *r[:6], r[6:12], *r[12:16], header[10], r[16:])
+              for i, r in enumerate(row.iter_unpack(data[HEADER.size:]))]
     anchors = [header[i:i + 6] for i in range(23, len(header), 6)]
     return header, anchors, visits
 
 
-def clock_anchors(anchors, last_line):
+def clock_anchors(anchors, last_line, version=1):
     center = (anchors[3][0] + delta(anchors[3][4], anchors[3][0]) // 2) & 0xffffffff
     bank_zero = bool(anchors[3][5] & BANK)
     limits = []
     for index, anchor in enumerate(anchors):
         old_lo, _, old, _, new_hi, new = anchor
         since = delta(new_hi, center)
-        line = index - 3 if index < 4 else (2 * since + PERIOD // 2) // PERIOD
-        if (index == 4 and not last_line <= line <= last_line + 2
-                or index > 4 and line != limits[-1][0] + 1
-                or bool(new & BANK) != ((bank_zero ^ line) & 1)
-                or not (new ^ old) & BANK):
+        if version == 1:
+            line = index - 3 if index < 4 else (2 * since + PERIOD // 2) // PERIOD
+            valid = not (index == 4 and not last_line <= line <= last_line + 2
+                         or index > 4 and line != limits[-1][0] + 1
+                         or bool(new & BANK) != ((bank_zero ^ line) & 1))
+        else:
+            rounding = -PERIOD // 2 if since < 0 else PERIOD // 2
+            line = signed_divide(2 * since + rounding, PERIOD)
+            valid = (not index or line > limits[-1][0]) and (index != 4 or line > last_line)
+        if not valid or not (new ^ old) & BANK:
             raise ValueError(f"unmatched BANK anchor at line {line}")
         lo = (2 * delta(old_lo, center) - line * PERIOD - ANCHOR_PAD) * SCALE
         hi = (2 * since - line * PERIOD + ANCHOR_PAD) * SCALE
@@ -131,7 +157,7 @@ def fit(limits, visits):
         return []
     groups = {(bank, residue): [] for bank in range(2) for residue in range(3)}
     for visit in visits:
-        if visit.arm == TRAIN:
+        if visit.arm == TRAIN and visit.edge:
             groups[visit.bank, visit.residue].append(visit)
     models = []
     for drift in range(low, high + 1):
@@ -163,6 +189,8 @@ def age(models, visit):
 
 
 def classify(visit, lo, hi):
+    if visit.arm <= WITHHELD and not visit.edge:
+        return "mismatch" if visit.new else "no transition"
     if visit.arm == TRAIN:
         return "training"
     if visit.arm == WITHHELD:
@@ -175,7 +203,7 @@ def classify(visit, lo, hi):
         return "before"
     if lo >= QUIET_LATE * SCALE:
         return "after"
-    if lo >= HELD_START * SCALE and hi <= HELD_END * SCALE:
+    if visit.edge and lo >= HELD_START * SCALE and hi <= HELD_END * SCALE:
         return "held"
     return "observed"
 
@@ -188,7 +216,9 @@ def summarize(header, anchors, visits, show_rows):
             print(visit)
         return False
 
-    limits = clock_anchors(anchors, visits[-1].line)
+    for visit in visits:
+        visit.check_witnesses(header[11])
+    limits = clock_anchors(anchors, visits[-1].line, header[1])
     for line, lo, hi in limits:
         print(f"Anchor {line:4d} {lo / SCALE:+.2f} to {hi / SCALE:+.2f} CPU clocks")
     models = fit(limits, visits)
@@ -212,13 +242,14 @@ def summarize(header, anchors, visits, show_rows):
         lo, hi = age(models, visit)
         category = classify(visit, lo, hi)
         clocks = visit.clocks
+        if category == "mismatch":
+            failures.append(visit.index)
         if visit.arm == WITHHELD:
             heldout[visit.bank][category] += 1
-            if category == "mismatch":
-                failures.append(visit.index)
         if visit.arm >= SHAM:
             excess = clocks - visit.quiet
-            marked[visit.bank, visit.arm].add(category)
+            if visit.edge:
+                marked[visit.bank, visit.arm].add(category)
             if category in ("before", "after"):
                 quiet[NAMES[visit.arm], visit.residue, category][clocks] += 1
             if (visit.arm == SHAM and excess
@@ -227,7 +258,7 @@ def summarize(header, anchors, visits, show_rows):
                     and (excess <= 0 or lo + excess * SCALE > RELEASE_MAX * SCALE
                          or hi + excess * SCALE < RELEASE_MIN * SCALE)):
                 failures.append(visit.index)
-            if visit.arm >= SAME:
+            if visit.arm >= SAME and visit.edge:
                 e = edges[visit.bank, visit.arm, visit.residue]
                 if hi <= 35 * SCALE:
                     e["onset delayed" if excess > 0 else "onset free"].append((lo, hi))
@@ -254,6 +285,8 @@ def summarize(header, anchors, visits, show_rows):
     covered = (all(heldout[b]["old"] and heldout[b]["new"] for b in range(2))
                and all({"before", "held", "after"} <= marked[b, arm]
                        for b in range(2) for arm in range(SHAM, REMOTE + 1)))
+    if header[1] == 2:
+        print("Visits without a witnessed BANK transition:", sum(not visit.edge for visit in visits))
     if failures:
         print("Contradictory rows", *failures)
     if not covered:

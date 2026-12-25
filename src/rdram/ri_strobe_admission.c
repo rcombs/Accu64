@@ -21,7 +21,8 @@ enum {
     ID = 2497, MAGIC = 0x52534131, /* RSA1 */
     RI = 0xa4700010u, RI_SELECT = 0xa470000cu, BANK = 0x10000, ENABLE = 0x20000,
     VI = 0xa4400000u, CONTROL = 0x13016, H_TOTAL = 2047, V_TOTAL = 525, EMPTY = 0x03ff0000,
-    PERIOD = 3944, ANCHORS = 4, START_LINES = 5, LINE_STEP = 3,
+    PERIOD = 2 * RSA_LINE_PERIOD, ANCHORS = 4, START_LINES = 5, LINE_STEP = 3,
+    WITNESS_WIDTH = 96,
     EDGES = 2, BANK_START = -68, BANK_END = 68, BANK_SHOTS = BANK_END - BANK_START + 1,
     BANK_TRAIN = 0, BANK_CHECK, SHAM, SAME, DISPLACED, REMOTE, ARMS,
     RAM_ARMS = ARMS - SHAM,
@@ -46,6 +47,7 @@ struct row {
     uint32_t line, arm, bank;
     int32_t offset;
     uint32_t goal, half, stamps[6], value, prime, prime_lo, prime_hi;
+    struct sample before, after;
 };
 struct packet {
     uint32_t magic, version, stride, profile, expected, count, flags, elapsed;
@@ -78,10 +80,19 @@ extern const uint32_t rsa_image[], rsa_end[], rsa_op[], rsa_sham[];
 typedef unsigned sampler(volatile struct row *, uintptr_t, uintptr_t, uintptr_t);
 
 _Static_assert(sizeof(struct row) == RSA_ROW_BYTES &&
+               offsetof(struct row, line) == RSA_LINE &&
+               offsetof(struct row, bank) == RSA_BANK &&
+               offsetof(struct row, offset) == RSA_OFFSET &&
                offsetof(struct row, goal) == RSA_GOAL && offsetof(struct row, half) == RSA_HALF &&
                offsetof(struct row, stamps) == RSA_STAMPS && offsetof(struct row, value) == RSA_VALUE &&
                offsetof(struct row, prime) == RSA_PRIME && offsetof(struct row, prime_lo) == RSA_PRIME_LO &&
                offsetof(struct row, prime_hi) == RSA_PRIME_HI &&
+               offsetof(struct row, before.lo) == RSA_BEFORE_LO &&
+               offsetof(struct row, before.hi) == RSA_BEFORE_HI &&
+               offsetof(struct row, before.word) == RSA_BEFORE_RI &&
+               offsetof(struct row, after.lo) == RSA_AFTER_LO &&
+               offsetof(struct row, after.hi) == RSA_AFTER_HI &&
+               offsetof(struct row, after.word) == RSA_AFTER_RI &&
                sizeof(WORK) <= ACCU_probe_packet_BYTES, "RSA1 packet and post-capture fit");
 _Static_assert(START_LINES + LINE_STEP * ROWS < UINT16_MAX, "RSA1 calibration line index");
 _Static_assert((DATA & ~0x7ffu) == (RCD_SAME_PRIME & ~0x7ffu) &&
@@ -128,6 +139,7 @@ static RSA_TEXT bool anchors(volatile struct anchor *out, uint32_t ri)
             ++i;
         }
         previous = s;
+        __asm__ volatile(".rept 32\n\tnop\n\t.endr" ::: "memory");
     }
     return true;
 }
@@ -197,7 +209,6 @@ static RSA_TEXT void collect(volatile struct packet *p, bool compact, bool rever
     }
     const volatile struct anchor *const a = &p->before[ANCHORS - 1];
     const uint32_t origin = a->old.lo + (a->next.hi - a->old.lo) / 2;
-    const unsigned first_bank = !!(a->next.word & BANK);
     for (unsigned i = 0; i < count; ++i) {
         volatile struct row *const r = &p->rows[p->count++];
         const unsigned cell = reverse ? count - 1 - i : i;
@@ -216,15 +227,25 @@ static RSA_TEXT void collect(volatile struct packet *p, bool compact, bool rever
             r->offset = compact ? short_ages[age] : ram_offset(age);
             r->arm = SHAM + index % RAM_ARMS;
         }
-        const unsigned line = START_LINES + LINE_STEP * i;
-        r->line = line + ((line ^ first_bank ^ phase) & 1u);
+        r->line = START_LINES + LINE_STEP * i;
         r->bank = phase;
         const int32_t stamp = r->offset - RSA_ISSUE_SLOT;
-        r->goal = origin + r->line * (PERIOD / 2) + (stamp >> 1);
+        r->goal = origin + r->line * RSA_LINE_PERIOD + (stamp >> 1);
         r->half = stamp & 1;
         p->flags |= shot(r, p->ri);
         if (p->flags)
             break;
+        const uint32_t opening = r->goal - (stamp >> 1);
+        if (r->before.hi - (opening - RSA_WITNESS_LEAD) > WITNESS_WIDTH ||
+            config(r->before.word) != config(p->ri)) {
+            p->flags |= BAD_ANCHOR;
+            break;
+        }
+        if (r->after.hi - (opening + RSA_WITNESS_LAG) > WITNESS_WIDTH ||
+            config(r->after.word) != config(p->ri)) {
+            p->flags |= BAD_ANCHOR;
+            break;
+        }
     }
     if (!anchors(p->after, p->ri))
         p->flags |= BAD_ANCHOR;
@@ -243,6 +264,11 @@ static unsigned residue(const struct packet *p, const struct row *r)
     return (2u * (r->stamps[0] - p->origin) + r->half + RSA_ISSUE_SLOT) % RESIDUES;
 }
 
+static bool witnessed_edge(const struct row *r)
+{
+    return (r->before.word ^ r->after.word) & BANK;
+}
+
 static bool observed_new(const struct row *r)
 {
     return !!(r->value & BANK) == r->bank;
@@ -252,17 +278,14 @@ static RSA_TEXT unsigned fit(const struct packet *p)
 {
     const uint32_t center = p->before[ANCHORS - 1].old.lo +
         (p->before[ANCHORS - 1].next.hi - p->before[ANCHORS - 1].old.lo) / 2;
-    const unsigned bank_zero = !!(p->before[ANCHORS - 1].next.word & BANK);
     struct clock_anchor a[2 * ANCHORS];
     for (unsigned i = 0; i < 2 * ANCHORS; ++i) {
         const struct anchor *const sample = i < ANCHORS ? &p->before[i] : &p->after[i - ANCHORS];
         const int since = (int32_t)(sample->next.hi - center);
-        const int line = i < ANCHORS ? (int)i - ANCHORS + 1 :
-            (2 * since + PERIOD / 2) / PERIOD;
-        if ((i == ANCHORS && (line < (int)p->rows[p->count - 1].line ||
-                              line > (int)p->rows[p->count - 1].line + 2)) ||
-            (i > ANCHORS && line != a[i - 1].line + 1) ||
-            !!(sample->next.word & BANK) != ((bank_zero ^ line) & 1u))
+        const int line = (2 * since + (since < 0 ? -PERIOD / 2 : PERIOD / 2)) / PERIOD;
+        if ((i && line <= a[i - 1].line) ||
+            (i == ANCHORS && line <= (int)p->rows[p->count - 1].line) ||
+            !((sample->old.word ^ sample->next.word) & BANK))
             return 0;
         a[i] = (struct clock_anchor){line, {
             SCALE * (2 * (int32_t)(sample->old.lo - center) - PERIOD * line - ANCHOR_PAD),
@@ -279,7 +302,7 @@ static RSA_TEXT unsigned fit(const struct packet *p)
     unsigned training = 0;
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->rows[i];
-        if (r->arm == BANK_TRAIN)
+        if (r->arm == BANK_TRAIN && witnessed_edge(r))
             WORK.training[training++] = (struct calibration){
                 r->offset * SCALE, r->line, r->bank, residue(p, r), observed_new(r)
             };
@@ -371,6 +394,12 @@ static RSA_TEXT unsigned score(const struct packet *p)
             cursors[bank][phase] = (struct cursor){0, n - 1};
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->rows[i];
+        const bool edge = witnessed_edge(r);
+        if (r->arm <= BANK_CHECK && !edge) {
+            if (observed_new(r))
+                failures |= BAD_PREDICTION;
+            continue;
+        }
         if (r->arm == BANK_TRAIN)
             continue;
         const unsigned phase = residue(p, r);
@@ -391,8 +420,9 @@ static RSA_TEXT unsigned score(const struct packet *p)
         unsigned *const seen = &witnessed[r->bank][r->arm - SHAM];
         const bool early = when.hi <= QUIET_EARLY * SCALE;
         const bool late = when.lo >= QUIET_LATE * SCALE;
-        const bool held = when.lo >= HELD_START * SCALE && when.hi <= HELD_END * SCALE;
-        *seen |= (unsigned)early | (unsigned)held << 1 | (unsigned)late << 2;
+        const bool held = edge && when.lo >= HELD_START * SCALE && when.hi <= HELD_END * SCALE;
+        if (edge)
+            *seen |= (unsigned)early | (unsigned)held << 1 | (unsigned)late << 2;
         if (r->arm == SHAM) {
             if (clocks != 3)
                 failures |= BAD_LATENCY;
@@ -425,7 +455,7 @@ RSA_TEXT bool accu_ri_strobe_admission(struct accu_result *result, unsigned prof
     volatile struct packet *const p = UncachedAddr(&PACKET);
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
     p->magic = MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof p->rows[0];
     p->profile = profile;
     p->code = (uintptr_t)CODE;

@@ -1228,9 +1228,15 @@ the dependent completion to one CPU clock. The packet retains the DPC
 origin, each scheduled and realized opening, the prime and return values,
 both BANK directions, and the untouched post-sweep anchor samples.
 
-Pre- and post-sweep BANK brackets constrain the line period. The fit uses
-only designated training reads and retains the full range of compatible
-cutoffs for each direction and CPU/RCP residue. The training and withheld
+Pre- and post-sweep BANK brackets constrain the line period. Each visit
+also observes BANK after warming the worker and before the row reset,
+then observes it again after the measured load. The starting state
+selects the next direction locally. An opportunity
+can leave BANK unchanged, so the fit uses witnessed transitions and
+retains the full range of compatible cutoffs for each direction and
+CPU/RCP residue. When the witnesses show an unchanged BANK, a timed RI
+read must return that state. The RAM visit still checks payload and any
+applicable quiet flank. The packet retains both local witnesses. The training and withheld
 probes are interleaved with the RAM visits. Withheld probes are checked
 where every compatible fit predicts the same result. The decoder labels
 cutoff straddlers explicitly. It reports observed RAM onset and release
