@@ -43,7 +43,7 @@ enum {
     POLL_LIMIT = 65536,
 };
 enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44,
-       PXR_SCOPE = 56, PXS_SCOPE = 0x100 };
+       PXR_SCOPE = 56, PXS_SCOPE = 0x100, PPC_COMPACT = 0xd0, PPC_FULL = 0xd4 };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1973,7 +1973,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     /* Includes the WR64B return, history and phase controls. */
     {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing and status"},
-    {SIR_TRAIN_PAUSED, SIR_MIXED_ENABLED, 4, "PIF train"},
+    {SIR_TRAIN_PAUSED, PPC_FULL, 4, "PIF read train and parser"},
     {PUR_SCOPE, PFD_SCOPE, 4, "PIF upload and parser"},
     {PXS_SCOPE, PXS_SCOPE, 1, "PIF IRQ phase"},
 };
@@ -2459,12 +2459,17 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_pif_write_crossover.inc"
 #include "si_wr64_refresh.inc"
 #include "si_write_status.inc"
+#include "si_parser_padding.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
     puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
+    if (profile == PPC_COMPACT || profile == PPC_FULL) {
+        si_parser_padding(result, profile == PPC_FULL);
+        return;
+    }
     if (profile == WRF_FORWARD || profile == WRF_REVERSE || profile == WRF_COMPACT ||
         (profile >= WRF_RETURN_FORWARD && profile <= WRM_COMPACT &&
          (profile - WRF_RETURN_FORWARD) % 4 == 0)) {
