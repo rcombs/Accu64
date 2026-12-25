@@ -7,6 +7,7 @@ enum {
     PWC_MAGIC = 0x50574331, /* PWC1 */
     PWC_QUIET = 0, PWC_RECENT_READ, PWC_RECENT_UPLOAD, PWC_HISTORIES,
     PWC_PHASES = 2 * SIR_PERIOD, PWC_COMPARE_PHASES = SIR_PERIOD, PWC_READ_PHASES = 8, PWC_VISITS = 2,
+    PWC_CLOSE_SKEW = 3, /* CPU clocks between the serial edge and its use witness. */
 };
 static const unsigned pwc_read_ages[] PWC_DATA = {1024, 1792, 1920, 2048, 2112, 4096};
 static const unsigned pwc_offer_ages[] PWC_DATA = {PWC_QUIET_AGE, PWC_READ_AGE, PWC_UPLOAD_AGE};
@@ -132,7 +133,8 @@ static unsigned pwc_close_clocks(const volatile struct pwc_trace *t)
 
 static PWC_TEXT unsigned pwc_end_period(const volatile struct pwc_row *r)
 {
-    return (pwc_close_clocks(&r->trace) + 1) / PWC_PHASES - pwc_offer_ages[r->history] / SIR_PERIOD;
+    return (pwc_close_clocks(&r->trace) + PWC_CLOSE_SKEW) / PWC_PHASES -
+           pwc_offer_ages[r->history] / SIR_PERIOD;
 }
 
 static PWC_TEXT void pwc_score(const volatile struct pwc_packet *p)
@@ -154,13 +156,13 @@ static PWC_TEXT void pwc_score(const volatile struct pwc_packet *p)
             accu_timing_in_range(t->irq_lo - t->offer[0], low, high);
             accu_timing_in_range(t->irq_hi - t->offer[0], low, high);
         } else {
-            /* The LW/use observation can close one CPU clock either
-               side of a period boundary. Score the distance to that
-               boundary using both Count halves, with extra periods
-               admitted in the crossover controls. */
+            /* Original hardware can delay either dependent-use stamp
+               by three CPU clocks, including the guard reference.
+               Score the serial period with that endpoint uncertainty.
+               Both LW openings and their Count halves remain exact. */
             const int32_t phase = pwc_close_clocks(t) % PWC_PHASES;
             const int32_t residual = phase < PWC_PHASES / 2 ? phase : phase - PWC_PHASES;
-            accu_timing_in_range(residual, -1, 1);
+            accu_timing_in_range(residual, -PWC_CLOSE_SKEW, PWC_CLOSE_SKEW);
             accu_timing_at_least(t->read_close[0] - t->read_open[2], SIR_MIN_READ);
             if (r->delay == 1024)
                 accu_timing_in_range(pwc_end_period(r), recent_read ? 59 : 55,
