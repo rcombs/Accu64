@@ -54,7 +54,7 @@ static WRF_TEXT volatile struct wrf_row *wrh_visit(volatile struct wrf_report *p
     r->phase = group >> 1;
     r->bank = group & 1;
     r->kind = kind;
-    r->flags = wrf_visit(r, work, p->ri, p->origin, NULL);
+    r->flags = wrf_visit(r, work, p->ri, p->origin, NULL, 0);
     /* WRH1 reuses these input words after the worker returns. */
     r->trace.mark_address = slot;
     if (!r->flags)

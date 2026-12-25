@@ -210,7 +210,7 @@ static WRF_TEXT void wrf_patch(volatile const struct wrf_row *r, struct wrf_patc
 }
 
 static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct si_scratch *work,
-                                  uint32_t ri, uint32_t origin, struct wrf_patch *previous)
+                                  uint32_t ri, uint32_t origin, struct wrf_patch *previous, unsigned shift)
 {
     volatile uint32_t *const source = work->left + WRF_GUARDS;
     volatile struct wrf_trace *const run = &r->trace;
@@ -245,7 +245,7 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
         return WRF_SETUP_BAD;
 
     const unsigned half = r->phase & 1;
-    const unsigned delay = WRF_SERIAL_AGE * 2 + half * SIR_PERIOD_COUNT;
+    const unsigned delay = WRF_SERIAL_AGE * 2 + half * SIR_PERIOD_COUNT + shift;
     run->age = delay;
     run->goal_half = half;
     run->mark_address = (uintptr_t)(source + WRF_TAG_WORD);
@@ -411,9 +411,36 @@ static inline unsigned wrf_return_phase(volatile const struct wrf_trace *t, uint
     return 2 * ((t->reference[0] - origin) % 3) + wrf_half(t->reference);
 }
 
+/* The quiet SI load takes 25 clocks in one residue and 24 in the
+   other two. Use only store-free visits to identify that residue.
+   Compact observes two residues and qualifies only a seen slow read.
+   A DPC-relative label can change while this local phase stays fixed. */
+enum { WRF_UNQUALIFIED = 3 };
+
+static WRF_TEXT unsigned wrf_quiet_phase(volatile const struct wrf_row *group, unsigned probes)
+{
+    unsigned residues[2] = {0};
+    for (unsigned i = 0; i < probes; ++i) {
+        volatile const struct wrf_row *const row = &group[i];
+        if (row->kind != WRF_RETURN_SHAM || row->flags)
+            continue;
+        const int gap = row->tap + 1;
+        const int elapsed = wrf_since(row->trace.sample, row->trace.offer) - 7 - gap;
+        if (elapsed < 24 || elapsed > 25)
+            return WRF_UNQUALIFIED;
+        residues[elapsed - 24] |= 1u << (gap % 3);
+    }
+    for (unsigned phase = 0; phase < WRF_UNQUALIFIED; ++phase) {
+        const unsigned slow = 1u << phase;
+        if (residues[1] == slow && residues[0] && !(residues[0] & slow))
+            return phase;
+    }
+    return WRF_UNQUALIFIED;
+}
+
 static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
                                           volatile const struct wrf_row *group, unsigned probes,
-                                          uint32_t origin)
+                                          uint32_t origin, unsigned quiet_phase, unsigned shift)
 {
     const volatile struct wrf_trace *const t = &r->trace;
     const int stamp = wrf_since(t->sample, t->offer) - 7;
@@ -472,18 +499,28 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
             return WRF_STATE_BAD;
     } else {
         uint32_t expected = 0;
+        bool late_latch = false;
         if (gap <= 29)
             expected = 0x561;
-        else if (gap >= 36)
-            expected = gap <= 37 ? 0x681 : 0x691;
-        else if (phase == 2 || phase == 3) {
-            /* The intermediate latch transition moves by one CPU
-               clock across these guard-return phases. */
-            const int transition = phase == 2 ? 31 : 30;
-            expected = gap < transition ? 0x561 : gap == transition ? 0x661 :
-                       gap <= 33 ? 0x671 : 0x681;
+        else if (gap == WRF_SETTLED_GAP + 1)
+            expected = 0x691;
+        else if (!shift && gap >= 36)
+            expected = 0x681;
+        else if (quiet_phase != WRF_UNQUALIFIED) {
+            static const uint8_t first[3][2] WRF_DATA = {{30, 32}, {30, 31}, {31, 32}};
+            const uint8_t *const edge = first[quiet_phase];
+            expected = gap < edge[0] ? 0x561 : gap < edge[1] ? 0x661 : 0x671;
+            if (gap >= 33) {
+                /* The PCH 8 edge also depends on the PIF-to-offer
+                   schedule. Zero keeps both late states observable;
+                   38 denotes 0x671 throughout the sampled window. */
+                static const uint8_t late[3][3] WRF_DATA = {{0, 34, 34}, {0, 33, 0}, {38, 0, 0}};
+                const unsigned first_68 = late[shift][quiet_phase];
+                late_latch = !first_68;
+                expected = first_68 ? (gap < first_68 ? 0x671 : 0x681) : 0;
+            }
         }
-        if (expected ? status != expected :
+        if (expected ? status != expected : late_latch ? (status != 0x671 && status != 0x681) :
                        (status != 0x561 && status != 0x661 && status != 0x671 && status != 0x681))
             return WRF_STATE_BAD;
     }
@@ -494,7 +531,7 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
         };
         const int penalty = elapsed - idle;
         if (gap >= 28 ? penalty != 0 :
-            (phase == 2 || phase == 3) ? penalty != extra[phase - 2][gap] :
+            quiet_phase != WRF_UNQUALIFIED ? penalty != extra[quiet_phase == 1][gap] :
             penalty < (gap == 1) || penalty > 12)
             return WRF_TIMING_BAD;
     }
@@ -505,9 +542,11 @@ static WRF_TEXT unsigned wrf_grade_return(volatile const struct wrf_row *r,
 
 static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
 {
-    const bool history = profile >= WRF_HISTORY_FORWARD;
+    const bool history = profile >= WRF_HISTORY_FORWARD && profile <= WRF_HISTORY_COMPACT;
     const bool single = !history && profile >= WRF_RETURN_FORWARD;
     const bool compact = !profile || profile == WRF_COMPACT || profile == WRF_RETURN_COMPACT;
+    const bool shifted = profile == WRF_PHASE_FORWARD || profile == WRF_PHASE_REVERSE;
+    const bool reverse = profile == WRF_REVERSE || profile == WRF_RETURN_REVERSE || profile == WRF_PHASE_REVERSE;
     const unsigned offsets = single ? 1 : compact ? sizeof wrf_compact_offsets / sizeof *wrf_compact_offsets :
                                       sizeof wrf_offsets / sizeof *wrf_offsets;
     const int16_t *const ages = compact ? wrf_compact_offsets : wrf_offsets;
@@ -532,7 +571,7 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
     volatile const uint32_t *const vi = (void *)WRF_VI;
     volatile const uint32_t *const ri = (void *)WRF_RI;
     p->magic = history ? WRH_MAGIC : single ? WRF_RETURN_MAGIC : WRF_MAGIC;
-    p->version = 2;
+    p->version = single ? 3 : 2;
     p->profile = profile;
     p->expected = count;
     p->stride = sizeof(struct wrf_row);
@@ -561,7 +600,6 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
     }
     struct wrf_patch previous = {0};
     for (unsigned i = 0; i < count; ++i) {
-        const bool reverse = profile == WRF_REVERSE || profile == WRF_RETURN_REVERSE;
         const unsigned slot = reverse ? count - 1 - i : i;
         const unsigned group = slot / (offsets * probes);
         const struct wrf_probe sample = schedule[slot % probes];
@@ -571,7 +609,9 @@ static WRF_TEXT unsigned wrf_sweep(unsigned profile, bool capture)
         r->offset = ages[slot / probes % offsets];
         r->tap = sample.tap;
         r->kind = sample.kind;
-        r->flags = wrf_visit(r, work, p->ri, origin, &previous);
+        /* The low guard-phase bit already selects a serial age. Move
+           the offer by 0, 1 or 2 CPU clocks within each of those ages. */
+        r->flags = wrf_visit(r, work, p->ri, origin, &previous, shifted ? r->phase / 2 : 0);
         p->flags |= r->flags;
         if (r->flags & (WRF_SETUP_BAD | WRF_OPEN_BAD | WRF_STATE_BAD))
             break;
@@ -597,11 +637,16 @@ done:
         p->flags |= row->flags;
     }
     if (single && p->count == count) {
-        for (unsigned i = 0; i < p->count; ++i) {
-            volatile struct wrf_row *const row = &p->row[i];
-            if (!row->flags)
-                row->flags = wrf_grade_return(row, &p->row[(i / probes) * probes], probes, origin);
-            p->flags |= row->flags;
+        for (unsigned i = 0; i < p->count; i += probes) {
+            volatile struct wrf_row *const group = &p->row[i];
+            const unsigned quiet_phase = wrf_quiet_phase(group, probes);
+            const unsigned shift = shifted ? group->phase / 2 : 0;
+            for (unsigned j = 0; j < probes; ++j) {
+                volatile struct wrf_row *const row = &group[j];
+                if (!row->flags)
+                    row->flags = wrf_grade_return(row, group, probes, origin, quiet_phase, shift);
+                p->flags |= row->flags;
+            }
         }
     }
     p->elapsed = count_now() - start;

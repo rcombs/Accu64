@@ -17,13 +17,14 @@ def read(path):
     raw = path.read_bytes()
     if raw.startswith(MAILBOX_MAGIC):
         mailbox, raw = decode(raw)
-        if mailbox["id"] != 559 or mailbox["parameter"] not in (0, 0x58, 0x5c, 0x60) or mailbox["status"]:
+        if (mailbox["id"] != 559 or mailbox["parameter"] not in (0, 0x58, 0x5c, 0x60, 0x70, 0x74)
+                or mailbox["status"]):
             raise ValueError("expected a #559 WRR1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("truncated WRR1 packet")
     head = HEADER.unpack_from(raw)
     layout = ROWS[2]
-    if (head[0] != 0x57525231 or head[1] != 2 or head[6] != layout.size
+    if (head[0] != 0x57525231 or head[1] not in (2, 3) or head[6] != layout.size
             or len(raw) != HEADER.size + layout.size * head[3]):
         raise ValueError("invalid WRR1 framing")
     return head, list(layout.iter_unpack(raw[HEADER.size:]))
@@ -36,6 +37,22 @@ def ticks(row, begin, end):
 def shot(row):
     # Offer comes seven clocks after the first pre-store Count tap.
     return ticks(row, 32, 35) - 7
+
+
+def quiet_phases(groups):
+    phases = {}
+    for key, samples in groups.items():
+        durations = defaultdict(set)
+        for gap, pair in samples.items():
+            if {7, 10} <= pair.keys() and not pair[7][5] and not pair[10][5]:
+                durations[gap % 3].add(shot(pair[7]) - shot(pair[10]))
+        phase = None
+        for residue in range(3):
+            others = [durations[i] for i in range(3) if i != residue]
+            if durations[residue] == {25} and any(others) and all(d in (set(), {24}) for d in others):
+                phase = residue
+        phases[key] = phase
+    return phases
 
 
 def main():
@@ -51,6 +68,19 @@ def main():
     print(f"WRR1 /{head[2]:02x} {head[3]}/{head[4]} flags={head[5]:#x} elapsed={head[7]} Count "
           f"PC={head[9]:#010x} DPC={head[11]:#010x} RI={head[12]:#010x}")
     clocks = {(r[1], r[2], r[3], r[4]): r for r in rows if r[4] in CLOCKS}
+    groups = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        groups[r[2], r[3]][r[1] + 1][r[4]] = r
+    phases = quiet_phases(groups)
+    for (phase, bank), quiet in sorted(phases.items()):
+        pair = next(iter(groups[phase, bank].values()))
+        r = next(iter(pair.values()))
+        shift = phase // 2 if head[2] in (0x70, 0x74) else 0
+        dpc = (2 * delta(r[29], head[11]) + half(r[29:32])) % 6
+        fine = ("graded" if head[1] == 3 else "legacy") if quiet is not None else "unqualified"
+        late = fine if (shift, quiet) in {(0, 1), (0, 2), (1, 1), (2, 0)} else "unqualified"
+        print(f"guard={phase} bank={bank} return-phase={dpc} offer-shift={shift} "
+              f"sham-slow={quiet} fine={fine} late={late}")
     summaries = defaultdict(set)
     for r in rows:
         _, gap, phase, bank, kind, flags, _, pre = r[:8]
