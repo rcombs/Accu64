@@ -73,9 +73,19 @@ The normal USB commands are `RUN 1809`, then `RAW 1809`. Without USB, the
 controller's raw trace viewer exports the same capture optically. A cold
 scope runs the row automatically and opens its raw mailbox trace.
 
+`RUN 1809` prints readable `MUL_ARM` lines for every retained arm, including
+producer and follower operands, dependency, layout, actual and expected
+LO/HI, FCSR and exception count. `MUL_BEGIN` identifies the PRId and model;
+`MUL_END` gives the arm count. These diagnostics are also available through
+`TRACE 1809` and optical Text diagnostics. If no complete current or archived
+capture remains, the reporter prints `MUL_UNAVAILABLE` instead of stale samples.
+`RAW 1809` adds the complete packet as [framed text](results.md#usb-raw-captures),
+so saving an ordinary terminal session retains all the data.
+
 ```sh
 python3 tools/check_cop1_multiply.py raw.bin --check --summary
 python3 tools/check_cop1_multiply.py raw.bin > multiply-detail.json
+python3 tools/check_cop1_multiply.py session.txt --check --summary
 ```
 
 The decoder also accepts the complete cold-scope mailbox. For optical

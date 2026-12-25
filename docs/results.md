@@ -129,6 +129,42 @@ For a probe with a binary capture, send `RUN <id>` followed by
 each packet before starting another run. Startup packets are available
 by ID until reset.
 
+### USB raw captures
+
+USB diagnostics use text packets, including `RAW`, cold-scope mailboxes,
+failure captures and saved-trace replay. Enable session logging in your
+terminal (for example, `screen`), run the commands, and retain the complete
+log. No separate binary attachment is needed. The cartridge's debug bridge
+must expose text and commands; its underlying USB wire protocol is unchanged.
+
+Raw packets are losslessly hex-encoded in lines of at most 96 payload bytes:
+
+```text
+ACCU64/1 RAW_BEGIN 1809 3 352441c2
+ACCU64/1 RAW_DATA 0 616263
+ACCU64/1 RAW_END 1809 3 352441c2
+```
+
+The example encodes `abc`, rather than an actual test packet. BEGIN and END
+give decimal capture ID, decimal byte length and eight hexadecimal CRC-32
+digits. DATA gives the decimal byte offset and lowercase hexadecimal bytes.
+The checksum covers the original bytes. ISViewer uses the same records.
+Optical raw capture continues to carry the original packet bytes directly.
+
+Recover a packet for any family-specific checker with:
+
+```sh
+python3 tools/raw_text.py session.txt raw.bin --id 1809
+python3 tools/check_cop1_multiply.py raw.bin --check --summary
+```
+
+The extractor accepts CRLF logs and ignores unrelated lines. It validates
+every frame's offsets, length, checksum and matching END before selecting
+the latest capture for the requested ID. Truncated or damaged frames are
+errors, even if a later frame is valid. Keep the original log with any
+extracted packet. The multiplier checker and cold-mailbox extractor also
+accept the text log directly. Legacy binary captures remain supported.
+
 IDs 1400–1503 are on-demand. Each uses the same main ROM and can run
 in sequence on one boot. Some require NTSC, 8 MiB of RDRAM, or programmed
 controller replies. The original standalone layouts of IDs 1460–1463,
@@ -406,14 +442,13 @@ its rejected device state exports that packet from the current boot.
 
 Ordinary runs send failures and explicitly requested traces as soon as the
 test finishes cleanup, before the next test starts. When the fixture provides
-a raw packet, the USB deployer saves its full bytes as a `binaryout-*.bin`
-file. On ISViewer, `ACCU64/1 TRACE_DATA` carries the same raw bytes as hex
-with a decimal byte offset. Tests without a raw packet log the complete
+a raw packet, USB and ISViewer carry its full bytes as
+[framed text](#usb-raw-captures). Tests without a raw packet log the complete
 text diagnostic. Each `ACCU64/1 FAILURE` or `ACCU64/1 CAPTURE` header gives
 the report generation, test ID, hexadecimal RUN argument, result kind,
 capture ID (zero for text), byte length, CRC-32 and a retention flag. The
 capture ID can differ from the failing test ID when several rows share a
-fixture. Keep the binary files with the transcript.
+fixture. Keep the complete transcript; the framed capture is part of it.
 
 Accu64 stores failures and explicitly requested traces in one static
 archive. A batch publishes a result row for every test and captures the

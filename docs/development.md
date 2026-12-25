@@ -509,7 +509,8 @@ big-endian word becomes `0x41534D42` (`ASMB`) when the mailbox is ready.
 Its 64-byte header identifies the scope and parameter, records its result
 and transport status, and gives the payload length and CRC-32. The original
 scope packet starts at `0x260000`. On a supported cartridge USB link the
-ROM also sends the completed mailbox as one raw packet.
+ROM also sends the completed mailbox as framed ASCII hex records, recoverable
+from an ordinary terminal log. See [USB raw captures](results.md#usb-raw-captures).
 
 ```sh
 python3 tools/scope_mailbox.py extract mailbox.bin scope.bin --rom sp-break-width.z64
@@ -658,17 +659,20 @@ optical **Text diagnostics**. It must be deterministic and side-effect-free:
 the optical viewer replays it to read byte windows without allocating a
 full transcript buffer. Keep each formatted line within
 `ACCU_TEXT_LINE_BYTES`, including its terminating NUL. Handle skipped, pending
-and incomplete runs without exporting stale samples. Emitters for overlay tests and all
-their dependencies must remain resident; the build preserves these
-callbacks in the resident catalog after unloading measurement code. Overlay
-emitters need external linkage so the generated catalog can reference them.
+and incomplete runs without exporting stale samples. Emitters for overlay tests
+remain in their owning overlay; the runner resolves the callback after loading
+that overlay. Give them external linkage. Keep retained samples in named scratch
+or the trace archive, since loading another overlay replaces its private data.
+Shared reporter helpers may remain resident.
 
 Use `accu_probe_capture` for binary data; the generic optical viewer exports
 the same bytes as USB `RAW`, including captures larger than 64 KiB. Trace
 viewers must default to Hue and expose Hue, Mono and Data Matrix through
 C-right. Compress complete exports before packetization, retaining the
-dictionary across records and screens. Keep raw binary reports binary;
-verify decoded output against the original USB bytes and CRC. Perform
+dictionary across records and screens. Keep optical raw packets binary, and
+encode USB and ISViewer raw captures as [framed text](results.md#usb-raw-captures)
+so an ordinary terminal log preserves every byte. Verify decoded optical output
+against the recovered USB packet and CRC. Perform
 compression and allocate its bounded working memory only after measurement,
 and release it before the next test. Preserve a complete raw fallback when
 compression cannot help. Keep live records in the fixture's scratch. The
