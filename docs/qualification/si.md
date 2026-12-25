@@ -640,16 +640,82 @@ return edges. The pinned native builds both failed the write grade.
 An earlier cold run found two +1920 reads at phase 72 one CPU clock
 before a period boundary. The matching earlier capture agreed on
 the reference half, offer, retirement and load opening. The first
-divergence was the dependent-use close. The final scorer allows one
-CPU clock on either side of a boundary and assigns that observation
-to the same period. One final cold read landed one CPU clock after
-its boundary. The store and read opening checks retain their exact
-CPU phase.
+divergence was the dependent-use close. That qualification allowed
+one CPU clock on either side of the boundary and found one final
+cold read one clock after it.
+
+Two later warm PWC1 holdouts reproduced a dependent-close miss
+at quiet phase 49. The +1920 Count read closed three CPU clocks
+after the serial boundary, and the +2048 read closed two clocks
+after it. The closest passing records agree through the guard
+phase, store retirement, and target opening. A 512-arm control
+with the pre-change sampler and bounds reproduced the +1920
+miss at the fast VI cadence. An earlier matched enabled/paused
+refresh sweep at the fast cadence completed within one CPU
+clock in both modes. The archived warm PWC1 packet from the
+original qualification also has a guard read three CPU clocks
+late in a write-only arm. These captures establish the skew
+at both endpoints of the comparison.
+
+PWC1 accepts up to three CPU clocks of close skew on either
+side of the serial boundary and grades the observation in the
+same period. The store and read openings still require their
+exact CPU phases. The read latency floors, end-period grades,
+and write-only timing checks still apply.
 
 The `pif-store-read-clock-a56de27efe8e` archive contains the
 scoped ROMs, raw packets, earlier captures, pinned native comparison
 and request revision.
 [PWC1 fixture and decoder](../si.md#pif-store-completion-and-read-eligibility)
+
+### PIF read-to-write terminal crossover
+
+PXR1 used one prefilled writer and detector for both the data
+word and WR64B on direct-boot NTSC SummerCart64. The guard LW
+close supplied the serial reference. The forward traversal
+selected 0 or 48 CPU clocks of phase shift and the reverse
+selected 1 or 49. This exercised both Count halves and staggered
+the first poll by 28 CPU clocks. Each run kept refresh enabled
+and observed RI BANK before the guard, rising in forward order
+and falling in reverse. The ROM scored all 96 arms in each
+dispatch, with the same matrix in Default. It checked the full
+16-word result, ACK, and restored packet. The two Default
+dispatches took 177.203 and 153.661 ms between the test
+progress markers. The warm #1266, SIR1, and repaired PWC1
+holdouts passed, alongside the dedicated warm PXR1 capture.
+
+Both widths had an early plateau measured from the guard.
+At the base phase, the terminal brackets are consistent
+with that plateau through +480 Count and move with the offer
+at +528 and later. At the half-period phase, WR64B began
+moving by the +504 Count cut. The direct word at that cut
+still overlapped its plateau and was moving by +552 Count.
+The occasional additional serial period is retained in the
+raw brackets and accounted for in the in-ROM service window.
+
+In the earlier free-running RI fixture, the reordered Default
+settled WR64B arm shifted idle from +2,335–2,376 to
++2,422–2,463 Count after the offer. The closest passing arm
+matched the guard half, offer, and first busy poll.
+After RI anchoring, a cold +336 Count WR64B arm also took
+an additional service period. Its guard closed one serial
+period sooner after the matched RI edge, with the same
+realized offer relative to the guard and the same first
+busy sample. The final grade admits a second late service
+period for either WR64B history.
+
+The early plateau separation is consistent with roughly 30
+serial periods for the additional 60 bytes. The settled
+half-period arms exposed a wider raw MI.SI gap than 30 periods
+(1,440 Count). A shared recovery near ten serial periods fits
+the early plateaus, with phase-dependent write service needed
+to account for the later edges. These are CPU-visible completion
+times. The internal PIF acceptance instant remains unresolved.
+
+The exact tested ROMs, packets, crossover summary, and retained
+PWC1 controls are in
+`Accu64Validation/runs/pif-write-recovery-crossover-91b2e1806e49`.
+[PXR1 fixture](../si.md#pif-read-to-write-terminal-crossover)
 
 ### Settled direct PIF word latency
 

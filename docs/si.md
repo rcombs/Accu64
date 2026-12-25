@@ -1222,6 +1222,50 @@ python3 -B tools/check_si_store_clock.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#pif-store-clock-qualification)
 
+### PIF read-to-write terminal crossover
+
+The NTSC #559 Default row also checks when a preceding PIF read
+stops setting the completion time of the next write. Parameter
+`0x38` runs the same crossover matrix in isolation and exports
+`PXR1`. Each visit seeds all 16 PIF RAM words from a command-free
+upload. A data-word store and WR64B publish the same new word
+with the same guard and remaining payload. Each visit checks
+the full packet, its separate SI busy and raw MI.SI brackets,
+and IRQ acknowledgement. The experiment restores and verifies
+the original idle packet before releasing SI.
+
+The prefilled sampler observes a rising RI BANK edge in the
+forward order and a falling edge in the reverse. Refresh stays
+enabled. PWC1's dependent guard LW then supplies the serial phase
+for the exact half-Count gate. The offer stamps span +144 to +624 Count in
+48-Count steps and include the +8,400 Count settled control.
+Each runs at two phases a half-period apart. The reverse order
+shifts opening by one CPU clock and starts polling 28 CPU clocks
+later than the forward path. The packet retains three Count taps
+at the guard reference, offer, and store close, plus the
+last-negative and first-positive reads for each terminal edge.
+The store slot follows the opening triplet's first tap by seven
+CPU clocks in both arms.
+CPU interrupts stay disabled, VI is stopped after an empty field,
+and the offer-to-terminal path uses only registers and MMIO.
+
+The ROM checks the absolute bracket around the later of the
+guard-relative plateau and the phase-specific settled duration
+from the offer. One serial period of service uncertainty is
+allowed on each side of that center, with one additional late
+period for WR64B commands. The polling aperture
+must fit within 48 Count and intersect the service window.
+Both earliest edges must be at least four serial periods slower
+for the word or three periods slower for WR64B. Each compares
+with its same-width settled control in the same visit and phase.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-crossover.z64 559 0x38
+```
+
+[Console qualification](qualification/si.md#pif-read-to-write-terminal-crossover)
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
