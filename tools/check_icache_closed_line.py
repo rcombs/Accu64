@@ -20,6 +20,7 @@ REFRESH_STAMP = struct.Struct(">12I")
 PRIMER_STAMP = struct.Struct(">13I")
 SOURCE_STAMP = struct.Struct(">8I")
 ARRIVAL_STAMP = struct.Struct(">13I")
+FILL_STAMP = struct.Struct(">16I")
 MODES = ("empty", "passing")
 PLACEMENTS = ("near_24000", "far_80000")
 PHASES = ("before", "edge_before", "edge_after", "after", "late", "late_24",
@@ -43,7 +44,12 @@ ARRIVAL_PROFILE = 22
 ARRIVAL_GATES = (2940, 2948, 2956, 2960, 2964, 2967, 2969, 2970, 2971, 2972, 2973, 2974,
                  2975, 2976, 2977, 2978, 2980, 2982, 2986, 2992, 3000, 3010, 3020, 3034, 3048, 3064)
 ARRIVAL_REPEATS = 12
-COMPARE_PROFILES = (6, *REFRESH_PROFILES, 13, 14, 16, ARRIVAL_PROFILE)
+FILL_PROFILE = 27
+FILL_GATES = (2880, *range(2970, 2976), 3064)
+FILL_PATHS = ("original cold demand", "stamped cold demand", "stamped warm demand",
+              "cold Fill I", "resident Fill I", "resident sham")
+FILL_REPEATS = 6 * len(FILL_PATHS)
+COMPARE_PROFILES = (6, *REFRESH_PROFILES, 13, 14, 16, ARRIVAL_PROFILE, FILL_PROFILE)
 REFRESH_TREATMENTS = ("read-sham", "enable-write", "pause")
 PRIMERS = ("none", "same-page", "next-page")
 REMOTE_READS = ("none", "other-bank", "other-device")
@@ -62,7 +68,9 @@ PROFILES = {1: (PHASES, ROWS), 2: (SWEEP_PHASES, SWEEP_ROWS), 3: (NEAR_PHASES, N
             13: (SINGLE_PHASES, SINGLE_ROWS), 14: (SINGLE_PHASES, SINGLE_ROWS),
             15: (SINGLE_PHASES, SINGLE_ROWS), 16: (SINGLE_PHASES, SINGLE_ROWS),
             ARRIVAL_PROFILE: (tuple(f"gate_{age}" for age in ARRIVAL_GATES),
-                              4 * len(ARRIVAL_GATES) * ARRIVAL_REPEATS)}
+                              4 * len(ARRIVAL_GATES) * ARRIVAL_REPEATS),
+            FILL_PROFILE: (tuple(f"gate_{age}" for age in FILL_GATES),
+                           4 * len(FILL_GATES) * FILL_REPEATS)}
 KEY = ("visit", "placement", "phase")
 
 
@@ -96,7 +104,10 @@ def decode(raw):
     stamp = {3: PHASE_STAMP, 4: SINGLE_STAMP, 5: TAP_STAMP, 6: SINGLE_STAMP,
              7: PAIR_TAPS, 8: REFRESH_STAMP, 9: PRIMER_STAMP, 10: PRIMER_STAMP,
              11: PRIMER_STAMP, 12: PRIMER_STAMP, 13: SOURCE_STAMP, 14: SOURCE_STAMP,
-             15: SINGLE_STAMP, 16: SINGLE_STAMP, ARRIVAL_PROFILE: ARRIVAL_STAMP}.get(version)
+             15: SINGLE_STAMP, 16: SINGLE_STAMP, ARRIVAL_PROFILE: ARRIVAL_STAMP,
+             FILL_PROFILE: FILL_STAMP}.get(version)
+    fill = version == FILL_PROFILE
+    arrival = version == ARRIVAL_PROFILE or fill
     tapped = version in (5, 7)
     source_probe = version in (13, 14)
     tail_header = 8 if source_probe else 4
@@ -121,11 +132,16 @@ def decode(raw):
         stamps = stamp.unpack_from(raw, row_end + tail_header + index * stamp.size) if stamp else ()
         arm = collide
         treatment = None
-        if version == ARRIVAL_PROFILE:
+        if arrival:
             arm = stamps[4]
-            repeat = index % ARRIVAL_REPEATS
-            if not failed and (arm != 6 or placement != 1 or collide or line != 124 or
-                               (anchor_line, age) != (122, ARRIVAL_GATES[phase])):
+            repeats = FILL_REPEATS if fill else ARRIVAL_REPEATS
+            gates = FILL_GATES if fill else ARRIVAL_GATES
+            repeat = index % repeats
+            ordered = repeats - 1 - repeat if visit else repeat
+            path = ordered // 6 if fill else 0
+            expected_arm = 0 if path in (2, 4, 5) else 6
+            if not failed and (arm != expected_arm or placement != 1 or collide or line != 124 or
+                               (anchor_line, age) != (122, gates[phase]) or fill and stamps[13] != path):
                 raise ValueError("Invalid ICL1 arrival schedule")
         elif version in SINGLE_PROFILES:
             arm = stamps[4]
@@ -161,7 +177,7 @@ def decode(raw):
             arm = (index % 4) ^ (3 if visit else 0)
             if collide != arm & 1:
                 raise ValueError("Invalid ICL1 checkpoint arm")
-        slot = (visit, mode, placement, phase, arm, repeat if version == ARRIVAL_PROFILE else treatment)
+        slot = (visit, mode, placement, phase, arm, repeat if arrival else treatment)
         if slot in slot_keys:
             raise ValueError("Duplicate ICL1 visit")
         slot_keys.add(slot)
@@ -226,21 +242,32 @@ def decode(raw):
                 if source_probe:
                     marks = dict(zip(("runner_entry", "after_warm", "before_launch"), stamps[5:], strict=True))
                     rows[-1].update(bank_status=marks, b_bank_dirty=bool(marks["before_launch"] & 0x400))
-                elif version == ARRIVAL_PROFILE:
-                    cause, refresh, b0, b1, near_lo, near_hi, far_lo, far_hi = stamps[5:]
+                elif arrival:
+                    cause, refresh, b0, b1, near_lo, near_hi, far_lo, far_hi = stamps[5:13]
                     first = (cause & -cause).bit_length() - 1 - 12 if 0 < cause < 127 else None
                     bank = [(refresh >> bit) & 1 for bit in range(1, 5)]
-                    delay = (ARRIVAL_REPEATS - 1 - repeat if visit else repeat) % 6
+                    delay = ordered % 6
                     rows[-1].update(repeat=repeat, launch_delay=delay, cause_bits=cause,
                                     first_irq_cpu_clock=first, refresh_paused=bool(refresh & 1),
                                     local_ri_bank=bank, return_stamps=[b0, b1],
                                     near_irq=[near_lo, near_hi], far_irq=[far_lo, far_hi])
+                    if fill:
+                        entry0, entry1 = stamps[14:16]
+                        rows[-1].update(path=FILL_PATHS[path], path_index=path, entered=[entry0, entry1])
                     if cycles is not None and not failed:
                         half = elapsed(b0, b1)
                         if half not in (0, 1):
                             raise ValueError("Invalid ICL1 return Count half")
                         returned = 2 * elapsed(start, b0) + half - opening_phase % 2
                         rows[-1].update(return_cpu_clocks=returned, return_to_close=cycles - returned)
+                        if fill and path in (1, 2):
+                            entry_half = elapsed(entry0, entry1)
+                            if entry_half not in (0, 1):
+                                raise ValueError("Invalid ICL1 first-instruction Count half")
+                            entered = 2 * elapsed(start, entry0) + entry_half - opening_phase % 2
+                            if entered >= returned:
+                                raise ValueError("First-instruction stamp followed the return")
+                            rows[-1].update(entry_cpu_clocks=entered, entry_to_return=returned - entered)
                 elif version in REFRESH_PROFILES:
                     enabled = 1 << 17
                     opened, before_ri, inside, closed, last, restored = stamps[6:12]

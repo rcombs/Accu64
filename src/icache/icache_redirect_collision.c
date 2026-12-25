@@ -301,7 +301,7 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {IVC_FORWARD_ARGUMENT, IVC_REVERSE_ARGUMENT, 1, icl_cause},
     {IVD_FORWARD_ARGUMENT, IVD_REVERSE_ARGUMENT, 1, icl_data},
     {VFE_FORWARD, VFE_REVERSE, 1, icl_enable},
-    {ICL_ARRIVAL_PAUSED, ICL_ARRIVAL_ENABLED, 1, icl_arrival},
+    {ICL_ARRIVAL_PAUSED, ICL_FILL_ENABLED, 1, icl_arrival},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {

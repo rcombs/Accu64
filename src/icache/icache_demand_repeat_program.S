@@ -681,6 +681,12 @@ idr_runner:
     /* The post-close beam stamp precedes these RI accesses. */
     sw    $s1,52($t8)
     sw    $ra,56($t8)
+#ifdef IDR_FILL_ARRIVAL_PROFILE
+    dsrl32 $s1,$v1,0
+    sw    $s1,60($t8)
+    dsrl32 $s1,$v0,0
+    sw    $s1,64($t8)
+#endif
     or    $s1,$t8,$zero
     sw    $at,24($s1)
     lui   $t8,0xa470
