@@ -1273,6 +1273,56 @@ python3 -B tools/check_si_read_recovery.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#sir1-direct-pif-read-recovery-edges)
 
+### Direct PIF reply across a Count write
+
+Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
+starting orders. A settled direct read of `0xbfc007fc` and its
+dependent OR give each arm its own reply phase. A fixed warmed
+caller saves the reply triplet, takes another Count triplet and
+crosses zero through five warm NOPs before entering halted SP
+IMEM at `0xa4001800`. The first instruction is either NOP or
+MTC0 Count with seed zero or `0x40001234`. The other instructions
+and their addresses are shared. The warmed return records the
+first triplet after the call. After at least 8,192 Count of
+recovery, the same guarded LW and OR run at the same PCs.
+
+The first reply anchors the six gaps. The DPC sampler checks
+the physical CPU/RCP residue in the old epoch. The two DPC
+anchors are three CPU clocks apart, so the recorded DPC phase
+can change by three when the opening Count half changes. The
+reply-relative gap retains all six positions, including the
+second group three clocks later.
+
+The retained Count interval from the first reply to the
+pre-call triplet is 22 CPU clocks. The NOP arm takes 251 plus the
+gap minus the realized bridge residue from the pre-call triplet
+through the return. The residue runs from zero to two and is
+relative to DPC. For example, a boot whose gap-zero residue is
+zero gives 251 clocks at gaps 0–2 and 254 at gaps 3–5. A
+gap-zero residue of one gives 250 at gaps 0–1, 253 at 2–4 and
+256 at gap 5. The write arm closes 122 clocks after its seed at
+every gap. The effective new epoch is 151 plus the gap minus
+the bridge residue after the first reply, in CPU clocks.
+A second reply in the NOP arm must match the first reply's phase modulo
+96 CPU clocks. In a write arm, the ROM projects the late reply
+through the matched NOP aperture. Its phase must match the
+first reply in that uninterrupted timebase. Additional complete
+periods are allowed as in SIR1.
+
+The worker runs with VI stopped and reads SI_STATUS and raw
+MI.SI at the guard boundaries. The fixture leaves PIF RAM and
+SI registers intact, restores the SP code and saved Count epoch,
+and checks Compare, pending CPU interrupt bits, Status and the
+MI mask. The terminal scope permits discontinuous Count while
+the normal #559 ownership check remains available from Default.
+[VR4300 User's Manual §4.3](https://hack64.net/docs/VR43XX.pdf#page=95)
+· [§§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-count-bridge.z64 559 00000030
+python3 -B tools/check_si_count_bridge.py mailbox.bin --check
+```
+
 ### Idle SI register return in CPU clocks
 
 Compact #2529 compares KSEG1 reads of SI_STATUS, SI_DRAM_ADDR and
