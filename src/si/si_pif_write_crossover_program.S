@@ -8,6 +8,132 @@
     .globl pxr_image,pxr_store,pxr_poll,pxr_end
 #include "si_serial_phase.inc"
 
+    /* Read consecutive guard words to follow the PIF background loop.
+       A 31-period reply advances it one word. A 32/33-period reply
+       skips one/two extra positions where interrupt entry was blocked.
+       Encode each interval as 0, 01 or 011, newest position in bit 0.
+       See docs/si.md and pif.sm5.asm, InterruptA through MainLoop.
+       Neither branch below reissues a scored write. */
+    .globl pxr_lead
+pxr_lead:
+.Lprime:
+    move    $t5,$v1
+    move    $t6,$zero             /* initially clean run length */
+    move    $t7,$zero             /* blocked positions */
+    move    $t8,$zero             /* intervals */
+    lw      $s7,8($t9)
+    or      $s7,$s7,$zero
+    mfc0    $s4,$9
+    sw      $s4,PXR_START($a0)
+    li      $t0,SI_POSTED_GUARD
+    bne     $s7,$t0,.Lbad
+     nop
+.Lstep:
+    move    $t3,$s4
+    lw      $s7,8($t9)
+    or      $s7,$s7,$zero
+    si_count_taps $s4,$s5,$s6
+    li      $t0,SI_POSTED_GUARD
+    bne     $s7,$t0,.Lbad
+     subu   $t0,$s4,$t3
+    /* VR4300 UM 6.3.3. The short VI line-edge displacement of
+       either endpoint fits in two Count including quantization. */
+    addiu   $t0,$t0,-(31*48-2)
+    sltiu   $t1,$t0,5
+    addiu   $t8,$t8,1
+    addiu   $t6,$t6,1
+    bnez    $t1,.Lmatch
+     sll    $t7,$t7,1
+    move    $t6,$zero
+    addiu   $t0,$t0,-48
+    sltiu   $t1,$t0,5
+    bnez    $t1,.Lone
+     nop
+    addiu   $t0,$t0,-48
+    sltiu   $t1,$t0,5
+    beqz    $t1,.Loffgrid
+     nop
+    sll     $t7,$t7,1
+    ori     $t7,$t7,1
+.Lone:
+    sll     $t7,$t7,1
+    ori     $t7,$t7,1
+.Lmatch:
+    sltiu   $t0,$t4,32
+    beqz    $t0,.Lsignature
+     nop
+    /* Short control. A specified distance after a block or a
+       sufficiently long clean run excludes a double block. */
+    sltiu   $t0,$t8,PXR_LIMIT
+    beqz    $t0,.Llost
+     sltu   $t0,$t6,$t5
+    beqz    $t0,.Llocked
+     nop
+    beq     $t8,$t6,.Lstep
+     nop
+    bne     $t6,$t4,.Lstep
+     nop
+    b       .Llocked
+     nop
+.Lsignature:
+    /* PXS1. Match either incoming bit path at the end of the
+       exchange. An unavailable phase fails before the offer. */
+    sltiu   $t0,$t8,PXS_LIMIT
+    beqz    $t0,.Llost
+     sltiu  $t0,$t8,28
+    bnez    $t0,.Lstep
+     sll    $t0,$t7,4
+    srl     $t0,$t0,4
+    beq     $t0,$t4,.Llocked
+     nop
+    bne     $t0,$t5,.Lstep
+     nop
+.Llocked:
+    /* Keep both witnesses in register high halves until the
+       terminal poll finishes. The original triplet remains intact. */
+    dsll32  $t8,$t8,0
+    dsll32  $t7,$t7,0
+    dsll32  $s6,$s6,0
+    dsrl32  $s6,$s6,0
+    or      $s6,$s6,$t8
+    dsll32  $s7,$s7,0
+    dsrl32  $s7,$s7,0
+    b       .Lresolved
+     or     $s7,$s7,$t7
+
+    /* PXS1 only. Immediately probe the next eligible background
+       word before ACK. Keep the following 16 closes to distinguish
+       deferring the write from deferring the subsequent read. */
+.Lafter:
+    li      $s0,0xbfc007c0
+    addiu   $v0,$a0,PXR_RECOVERY
+    li      $v1,17
+    li      $s1,SI_POSTED_GUARD
+.Lreadback:
+    lw      $t2,8($s0)
+    or      $t2,$t2,$zero
+    mfc0    $t0,$9
+    bne     $t2,$s1,.Lbad
+     sw     $t0,0($v0)
+    addiu   $v1,$v1,-1
+    bnez    $v1,.Lreadback
+     addiu  $v0,$v0,4
+    b       .Lsave
+     nop
+.Loffgrid:
+    si_save_count PXR_REFERENCE,$s4,$s5,$s6
+    sw      $s7,PXR_GUARD($a0)
+    sw      $t3,PXR_RECOVERY($a0)
+    sw      $t8,PXR_STEPS($a0)
+    sw      $t7,PXR_MASK($a0)
+    b       .Lreturn
+     li     $v0,PXR_OFF_GRID
+.Llost:
+    sw      $t8,PXR_STEPS($a0)
+    b       .Lbad
+     sw     $t7,PXR_MASK($a0)
+    .org pxr_lead+PXR_PREFIX
+
 /* a0 = trace, a1 = offer stamp offset in CPU clocks, a2 = WR64B,
    a3 = stagger. The caller sets SI_DRAM and verifies ownership. */
 pxr_image:
@@ -21,8 +147,8 @@ pxr_image:
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     sd      $s7,64($sp)
-    li      $t0,PWC_CODE
-    addiu   $t1,$t0,pxr_end-pxr_image
+    li      $t0,PWC_CODE-PXR_PREFIX
+    addiu   $t1,$t0,pxr_end-pxr_lead
 .Lwarm:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -50,6 +176,8 @@ pxr_image:
        edge on the return. Refresh stays enabled. The edge brackets
        the RI starting state before the PIF read supplies serial phase. */
     lui     $a2,0xa470
+    lw      $t4,PXR_TARGET($a0)
+    lw      $v1,PXR_OTHER($a0)
     mfc0    $t6,$9
     move    $t7,$t6
     lw      $t5,16($a2)
@@ -83,12 +211,12 @@ pxr_image:
     sw      $t2,PXR_BANK+4($a0)
     sw      $t1,PXR_BANK+8($a0)
 
-    /* Same dependent guard read as PWC1. Reference, gate, issue and
-       both polling paths stay in the prefilled image. No trace or
-       stack writes occur between the guard and terminal observations. */
-    lw      $s7,8($t9)
-    or      $s7,$s7,$zero
-    si_count_taps $s4,$s5,$s6
+    /* Keep the original store and poll PCs. The last dependent
+       guard read supplies the reference for the exact Count gate. */
+    b       .Lprime
+     nop
+    .org pxr_image+0x194
+.Lresolved:
     subu    $t0,$s5,$s4
     addiu   $t0,$t0,-1
     addu    $t0,$t0,$a1
@@ -169,6 +297,15 @@ pxr_poll:
     bnez    $v0,pxr_poll
      nop
 .Lpublish:
+    lw      $t0,PXR_TARGET($a0)
+    sltiu   $t0,$t0,32
+    beqz    $t0,.Lafter
+     nop
+.Lsave:
+    dsrl32  $t0,$s6,0
+    dsrl32  $t2,$s7,0
+    sw      $t0,PXR_STEPS($a0)
+    sw      $t2,PXR_MASK($a0)
     si_save_count PXR_REFERENCE,$s4,$s5,$s6
     si_save_count PXR_OFFER,$t4,$t5,$t6
     si_save_count PXR_CLOSE,$t7,$t8,$t9

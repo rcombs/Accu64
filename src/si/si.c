@@ -42,7 +42,7 @@ enum {
     POLL_LIMIT = 65536,
 };
 enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44,
-       PXR_SCOPE = 56 };
+       PXR_SCOPE = 56, PXS_SCOPE = 0x100 };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1970,11 +1970,11 @@ static const struct accu_parameter_range ranges_559[] = {
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
-    {PXR_SCOPE, WRF_COMPACT, 4, "PIF write timing and status"},
-    {WRF_RETURN_FORWARD, WRF_HISTORY_COMPACT, 4, "WR64B return and history"},
-    {WRF_PHASE_FORWARD, WRM_COMPACT, 4, "WR64B return phase"},
+    /* Includes the WR64B return, history and phase controls. */
+    {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing and status"},
     {SIR_TRAIN_PAUSED, SIR_MIXED_ENABLED, 4, "PIF train"},
     {PUR_SCOPE, PRF_FULL, 4, "PIF upload and parser"},
+    {PXS_SCOPE, PXS_SCOPE, 1, "PIF IRQ phase"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2469,7 +2469,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         wrf_scope(result, profile);
         return;
     }
-    if (profile == PXR_SCOPE) {
+    if (profile == PXR_SCOPE || profile == PXS_SCOPE) {
         si_pif_write_crossover_scope(result);
         return;
     }

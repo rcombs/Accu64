@@ -14,6 +14,17 @@
 #define PXR_DONE_STATUS    64
 #define PXR_DONE_MI        68
 #define PXR_BANK           72
-#define PXR_TRACE_BYTES    84
+#define PXR_TARGET         84
+#define PXR_OTHER          88
+#define PXR_START          92
+#define PXR_STEPS          96
+#define PXR_MASK          100
+#define PXR_RECOVERY      104
+#define PXR_TRACE_BYTES   172
+
+#define PXR_PREFIX 0x200
+#define PXR_OFF_GRID 2
+#define PXR_LIMIT  128
+#define PXS_LIMIT  12288
 
 #endif
