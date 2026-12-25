@@ -11,8 +11,16 @@
 #define DSR_PAIR_REVERSE 12
 #define DSR_LATE_FORWARD 13
 #define DSR_LATE_REVERSE 14
+#define DSR_SPACE_FORWARD 15
+#define DSR_SPACE_REVERSE 16
 #define DSR_ADMIT_PREFIX 15
 #define DSR_ADMIT_WAIT   24
+#define DSR_SPACE_TOTAL  48
+#define DSR_SPACE_ROW    0x2000
+#define DSR_SPACE_OFFER_BASE 16
+#define DSR_SPACE_SW_CLOCK   2
+/* Advance the gate by (48 runway + 18 setup) CPU clocks, in Count ticks. */
+#define DSR_SPACE_GATE_SHIFT 33
 #define DSR_CODE        0x801a6000
 #define DSR_CODE_BYTES  0x800
 #define DSR_RESTART_OFF 0x700
@@ -44,7 +52,9 @@
 #define DSR_TRACE_BYTES 116
 #define DSR_LIMIT       200
 #define DSR_DWELL       204
-#define DSR_WORK_BYTES  208
+#define DSR_SPACE_OFFER 208
+#define DSR_SPACE_SHIFT 212
+#define DSR_WORK_BYTES  216
 
 #ifndef __ASSEMBLER__
 struct accu_result;

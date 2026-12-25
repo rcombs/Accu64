@@ -29,7 +29,7 @@
     ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-\image)
     .endm
 
-    .macro dsr_worker image,store,restart,admission,paired=0,falling=0
+    .macro dsr_worker image,store,restart,admission,paired=0,falling=0,spacing=0
     .globl \image, \store, \restart
 \image:
     /* All D-cache indices are under test. Store the saved frame and
@@ -137,7 +137,11 @@
     .else
     nop
     .endif
+    .if \spacing
+    lw     $k0,DSR_SPACE_SHIFT($s0)
+    .else
     nop
+    .endif
     nop
     mfc0   $t1,$28
     sw     $t1,DSR_ITAGS($s0)
@@ -163,7 +167,11 @@
     .rept 5
     nop
     .endr
+    .if \spacing
+    b      .Lspace_launch\@
+    .else
     b      .Lopen\@
+    .endif
     .if \admission
      move  $a3,$s3
     .else
@@ -208,7 +216,11 @@
      nop
 .Lresume\@:
     .if \admission
+    .if \spacing
+    b      .Lspace_resume\@
+    .else
     b      .Ladmit_resume\@
+    .endif
      nop
     .rept 4
     nop
@@ -247,6 +259,10 @@
     dsr_record $t6,$t7,$t8,DSR_CLOSE
     dsr_record $v0,$a1,$v1,DSR_POST
     dsr_record $a0,$a3,$a2,DSR_NEXT
+    .if \spacing
+    sw     $k0,DSR_SPACE_OFFER($s0)
+    subu   $s4,$s4,$s3
+    .endif
 
     li     $t0,DSR_RESTART
     cache  0x04,0($t0)
@@ -265,6 +281,9 @@
     li     $t7,0x1ffff000
     li     $t8,0x0fffffc0
     ori    $t6,$zero,0xc0
+    .if \spacing
+    addiu  $k0,$a1,-16
+    .endif
     move   $t2,$zero
 8:  cache  0x05,0($t0)
     sltu   $t3,$t0,$a0
@@ -273,6 +292,12 @@
     beqz   $t3,9f
      nop
     addiu  $t4,$t0,DSR_CACHE
+    .if \spacing
+    bne    $t0,$k0,.Lspace_tag\@
+     nop
+    addu   $t4,$t4,$s3
+.Lspace_tag\@:
+    .endif
     and    $t4,$t4,$t7
     srl    $t4,$t4,4
     b      10f
@@ -323,6 +348,41 @@
     jr     $ra
      nop
 
+    .if \spacing
+    .org \image+0x590
+.Lspace_launch\@:
+    /* Both transfers enter the same warmed NOP runway. The first
+       executes 48-gap NOPs before the prefix, the second gap NOPs
+       before the SW. Moving whole six-clock groups preserves phase.
+       VR4300 UM §§4.5, 4.6.6–7 and 6.3.3. */
+    dsr_pc $a2,\image,.Lspace_sled_end\@
+    subu   $s7,$a2,$s6
+    addu   $a2,$a2,$s6
+    addiu  $a2,$a2,-4*DSR_SPACE_TOTAL
+    dsr_pc $k1,\image,.Lspace_open\@
+    addu   $a0,$s3,$k0
+    addu   $s4,$s4,$k0
+    move   $s3,$k0
+    jr     $a2
+     nop
+.Lspace_open\@:
+    dsr_pc $k1,\image,.Loffer\@
+    b      .Lopen\@
+     move  $s6,$zero
+.Lspace_resume\@:
+    /* This jump and the runway exit occupy the four clocks of the
+       original resume path. The exit's delay slot observes Count
+       two CPU clocks before the original allocating SW. */
+    jr     $s7
+     move  $s2,$a0
+    .rept DSR_SPACE_TOTAL
+    nop
+    .endr
+.Lspace_sled_end\@:
+    jr     $k1
+     mfc0  $k0,$9
+    .endif
+
     .org \image+DSR_RESTART_OFF
 \restart:
     jr     $t7
@@ -361,6 +421,7 @@
     dsr_worker dsr_admit_image,dsr_admit_store,dsr_admit_restart,1
     dsr_worker dsr_pair_image,dsr_pair_store,dsr_pair_restart,1,1
     dsr_worker dsr_falling_image,dsr_falling_store,dsr_falling_restart,1,1,1
+    dsr_worker dsr_space_image,dsr_space_store,dsr_space_restart,1,1,0,1
 
     .globl dsr_word_cut
 dsr_word_cut:

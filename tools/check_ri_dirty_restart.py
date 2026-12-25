@@ -11,6 +11,7 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s52I")
 ROW = Struct(">34I")
+SPACE_ROW = Struct(">35I")
 TAILS = (0, 8, 256)
 EARLY = 128
 NEAR = (1344, 1376, 1408, 1440, 1472)
@@ -26,6 +27,11 @@ PAIR_LEADS = (EARLY, 1516, 1540, *range(1556, 1566), 1588)
 LATE_PROFILES = (13, 14)
 LATE_LEADS = (EARLY, 1556, 1558, *range(1560, 1577), 1580, 1584, 1588)
 LATE_BANK_PLANS = 6 * len(LATE_LEADS)
+SPACE_PROFILES = (15, 16)
+SPACE_LEADS = (EARLY, 1516, 1548, 1556, 1560, 1564, 1568, 1572, 1576, 1580, 1584, 1588, 1604)
+SPACE_GAPS = (0, 12, 24, 48)
+SPACE_ADVANCE = 33
+SPACE_ROW_SHIFT = 0x2000
 ADMIT_GEOMETRIES = ((0, 4, False), (1, 1, False), (2, 4, False), (1, 1, True), (2, 4, True))
 ADMIT_LEADS = (
     (EARLY, *range(1516, 1589, 6)),
@@ -47,7 +53,9 @@ def cycles(start, finish):
 
 def schedule(profile):
     plans = LADDER_PLANS if profile in (7, 8) else PLANS
-    if profile in LATE_PROFILES:
+    if profile in SPACE_PROFILES:
+        cells = tuple(product(range(6 * len(SPACE_LEADS)), (0,), range(2 * len(SPACE_GAPS))))
+    elif profile in LATE_PROFILES:
         cells = tuple(product(range(2 * LATE_BANK_PLANS), (0,), PAIR_GEOMETRIES))
     elif profile in PAIR_PROFILES:
         cells = tuple((plan, dirty, geometry)
@@ -57,7 +65,7 @@ def schedule(profile):
     else:
         cells = tuple(product(range(len(plans)), range(2), range(2)))
     for visit in range(2):
-        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14))
+        reverse = bool(visit) != (profile in (6, 8, 10, 12, 14, 16))
         for plan, dirty, cold in reversed(cells) if reverse else cells:
             yield visit, plan, dirty, cold
 
@@ -73,23 +81,30 @@ def decode(data):
     h = HEADER.unpack_from(data)
     magic, version, profile, flags, complete, expected, stride, elapsed = h[:8]
     ladder = profile in (7, 8)
+    spacing = profile in SPACE_PROFILES
     late = profile in LATE_PROFILES
     paired = profile in PAIR_PROFILES
     admission = late or paired or profile in (9, 10)
     plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    versions = (6,) if late else (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2)
-    if (magic != b"DSR1" or version not in versions or profile not in (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES) or
-            stride != ROW.size or expected != len(plan) or complete > expected or
-            len(data) != HEADER.size + complete * ROW.size or (mailbox and mailbox["parameter"] != profile)):
+    versions = (7,) if spacing else (6,) if late else (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2)
+    layout = SPACE_ROW if spacing else ROW
+    profiles = (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES)
+    if (magic != b"DSR1" or version not in versions or profile not in profiles or
+            stride != layout.size or expected != len(plan) or complete > expected or
+            len(data) != HEADER.size + complete * layout.size or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Incorrect DSR1 layout or selection")
     code, store, restart, target, victim, origin, boot, vertical, horizontal = h[8:17]
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(layout.iter_unpack(data[HEADER.size:])):
         visit, plan_id, arm, phase, bad, lead, tail, dirty = w[:8]
         if (visit, plan_id, dirty, arm) != plan[i]:
             raise ValueError(f"Unexpected DSR1 row {i}")
-        if admission:
+        if spacing:
+            nominal_lead = SPACE_LEADS[plan_id // 6]
+            expected_plan = nominal_lead if nominal_lead == EARLY else nominal_lead - SPACE_ADVANCE, 1, plan_id % 6
+            lines, words, cold, dwell = 15, 1, 0, False
+        elif admission:
             expected_tail, words, dwell = ADMIT_GEOMETRIES[arm]
             leads = LATE_LEADS if late else PAIR_LEADS if paired else ADMIT_LEADS[dirty]
             lead_index = (plan_id % LATE_BANK_PLANS if late else plan_id) // 6
@@ -112,12 +127,17 @@ def decode(data):
             nominal_hi = max(0, (relative(post[1], pre[0]) + 16) // PERIOD)
             metrics = dict(prefix=cycles(op, cut), tail=cycles(cut, close), total=cycles(op, close),
                            age=age, next_index=next_index, nominal=[nominal_lo, nominal_hi])
-        rows.append(dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
-                         geometry=arm if admission else None, dwell=dwell,
-                         lines=lines, last_words=words, tail=tail, dirty=dirty,
-                         pre=pre, opening=op, cut=cut, close=close, post=post,
-                         next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
-                         done=done, metrics=metrics))
+        row = dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
+                   geometry=arm if admission or spacing else None, dwell=dwell,
+                   lines=lines, last_words=words, tail=tail, dirty=dirty,
+                   pre=pre, opening=op, cut=cut, close=close, post=post,
+                   next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
+                   done=done, metrics=metrics)
+        if spacing:
+            shift = SPACE_ROW_SHIFT if arm >= len(SPACE_GAPS) else 0
+            row.update(gap=SPACE_GAPS[arm % len(SPACE_GAPS)], shift=shift,
+                       nominal_lead=nominal_lead, offer=w[34], terminal=target + 15 * 16 + shift)
+        rows.append(row)
     return dict(version=version, profile=profile, flags=flags, complete=complete,
                 expected=expected, elapsed=elapsed, code=code, store=store, restart=restart,
                 target=target, victim=victim, origin=origin, boot=boot, vertical=vertical,
@@ -126,7 +146,7 @@ def decode(data):
 
 
 def pairs(packet):
-    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES):
+    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES):
         return
     groups = defaultdict(dict)
     for r in packet["rows"]:
@@ -151,6 +171,8 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
+        if p["profile"] in SPACE_PROFILES:
+            raise ValueError("Use check_ri_store_spacing.py for #2467/15 and /16")
         if p["profile"] in LATE_PROFILES:
             raise ValueError("Use check_ri_store_plateau.py for #2467/13 and /14")
         if p["profile"] in PAIR_PROFILES:
