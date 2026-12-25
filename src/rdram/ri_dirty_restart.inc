@@ -724,15 +724,25 @@ static void dsr_score_pen(struct accu_result *result, struct dsr_packet *p)
         accu_timing_check(result, extra_prefix, 0, 96);
         const int issue = prefix + spacing + DSR_SPACE_SW_CLOCK;
         int lo, hi;
-        if (extra_prefix || !dsr_bank_offer_age(t, issue, &lo, &hi))
+        if (!dsr_bank_offer_age(t, issue, &lo, &hi))
+            continue;
+        if (resident && gap && lo >= 96) {
+            /* The entire offer bracket is past the refresh release
+               aperture. A stall in the preceding prefix can change
+               the terminal CPU phase, including its quiet refill time. */
+            const int released = dsr_cut_phase(t, p->origin) == 1;
+            accu_timing_check(result, extra_tail, released, released);
+            continue;
+        }
+        if (extra_prefix)
             continue;
         if (!resident && lo >= 0 && lo < 90 && hi <= 106) {
             const int floor = 30 - gap;
             const int limit = 96 - lo;
             accu_timing_check(result, extra_tail, floor, limit > floor ? limit : floor);
             covered[r->visit][r->plan >= DSR_PEN_BANK_PLANS] |= 1u << r->geometry;
-        } else if (resident && lo >= 46 && hi <= 124) {
-            accu_timing_check(result, extra_tail, 0, gap ? 0 : 8);
+        } else if (resident && !gap && lo >= 46 && hi <= 124) {
+            accu_timing_check(result, extra_tail, 0, 8);
         }
     }
     for (unsigned visit = 0; visit < VISITS; ++visit)
