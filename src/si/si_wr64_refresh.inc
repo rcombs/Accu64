@@ -373,14 +373,14 @@ static WRF_TEXT unsigned wrf_visit(volatile struct wrf_row *r, volatile struct s
     r->read_cursor = si[SI_DRAM];
     acknowledge();
     r->read_ack = si[SI_STATUS];
-    /* Close the BANK bracket after the readback and ACK, before
-       checking the returned words and sentinels in memory. */
-    if (!wrf_edge(&r->after, -1, ri))
-        flags |= WRF_SETUP_BAD;
     if ((r->read_status & (SI_BUSY | SI_ERROR | SI_INTERRUPT)) != (preserved | SI_INTERRUPT) ||
         !(r->read_mi & MI_SI) || r->read_cursor != physical(readback) + 56 ||
         (r->read_ack & (SI_BUSY | SI_ERROR | SI_INTERRUPT)) != preserved || (*mi_irq & MI_SI))
         flags |= WRF_STATE_BAD;
+    /* Close the BANK bracket after the readback and ACK, before
+       checking the returned words and sentinels in memory. */
+    if (!wrf_edge(&r->after, -1, ri))
+        flags |= WRF_SETUP_BAD;
     r->seen = readback[WRF_TAG_WORD];
 
     for (unsigned i = 0; i < WORDS; ++i) {
