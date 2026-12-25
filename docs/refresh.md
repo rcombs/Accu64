@@ -289,6 +289,66 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dirty-restart-cuts.z64 2467 
 python3 -B tools/check_ri_dirty_restart.py mailbox.bin --check
 ```
 
+#### First-refresh allocation admission
+
+Cold #2467 selectors `9` and `0x0a` sweep one nominal BANK
+opportunity in reciprocal starting orders. After 15 complete
+lines, the warmed restart leads to the allocating SW at the
+original store PC. Independent visits stop before that SW,
+after it, or after completing its line and the successor line.
+Two additional visits insert 24 resident NOP clocks after the
+allocating SW. All tested stores retain their fixed addresses.
+
+The six guarded DPC phases are crossed with the same early
+no-crossing control for each geometry. The near gates step by
+six Count ticks, centered separately for the clean and dirty
+prefix costs. The first BANK read bracket and the next observed
+toggle bound the nominal crossing. The worker reads neither RI
+nor VI during the train or dwell. The ROM checks the D-cache
+tags, partial-line payloads, evicted backing words and untouched
+witnesses. The same Count triplets enclose each endpoint.
+[VR4300 User's Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The ROM grades the early prefix and endpoint times at each
+guarded phase and checks that their opening brackets overlap.
+The quiet cut-to-close times in CPU clocks are:
+
+| Victim and cut phase modulo three | Before SW | After SW | After successor | After SW with dwell | After successor with dwell |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clean, phase 2 | 9 | 57 | 116 | 81 | 140 |
+| Dirty, phase 0 | 9 | 68 | 142 | 92 | 162 |
+| Dirty, phase 2 | 9 | 67 | 142 | 91 | 161 |
+
+The cut phase is reconstructed from the cut Count triplet and
+the guarded DPC origin. The first allocating SW is scheduled
+18 CPU clocks after the first cut tap. The grade uses that
+offer and the realized BANK bracket. When the entire offer
+age lies within 0–66 CPU clocks after the opportunity and its
+cut phase has a quiet control, the ROM measures the excess
+elapsed beyond that control. Adding the excess to the offer
+bracket must overlap the release aperture of 72–96 CPU clocks
+for a clean victim or 84–120 for a dirty victim. This constrains
+delay relative to the opportunity while allowing uncertainty in
+the sampled edge. A completed endpoint with no observed BANK
+crossing and an offer at least 24 clocks before the opportunity
+must have its quiet timing. The before-SW endpoint always has
+the same nine-clock return.
+
+The near sweep also reports crossings that straddle the boundary
+or lack a matched quiet cut phase. In matched pre-edge bins the
+allocating SW can return at its quiet timing while the successor
+endpoint pays a delay. The dirty no-crossing dwell adds exactly
+24 clocks at the allocating endpoint and 19 or 20 at the
+successor, depending on cut phase. This shows overlap with
+work carried forward from the allocating store. The measured
+endpoints give when the CPU waits. Individual RDRAM transfers
+remain observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 store-refresh-admission.z64 2467 00000009
+python3 -B tools/check_ri_store_admission.py store-refresh-admission.bin --check
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
