@@ -2178,3 +2178,67 @@ The scope ROM SHA-256 is
 `59ae4f940933d7873008d56c5cfe2f04227f2698a201d286368061b0c95af571`.
 The captures, phase comparison and ROMs are under
 `Accu64Validation/runs/si-serial-fetch-absolute-fb1955091bf3/`.
+
+## SI_STATUS consumer timing and posted-word retirement
+
+Two independent direct NTSC SummerCart64 cold boots and a warm
+#2871/3 dispatch passed 228 SPT1 rows each, as well as the earlier
+SFO1 and SFE1 scopes. The DPC-relative opening uses all six phases
+and the reciprocal visits grade the same arms in both orders.
+Original SP IMEM, SI state and the PIF packet were restored.
+The warm #2871 Default runs before and after the scope took
+181.736 and 145.201 ms from guest begin to end. The #1491, #559,
+#1266, #2529, #2871/1 and #2871/2 holdouts passed.
+
+| Placement | Twelve-slot integer control | Independent four reads | Immediate consumer | One intervening slot |
+| --- | ---: | ---: | ---: | ---: |
+| Halted IMEM | 422 / 421 / 423 | 506 / 505 / 507 | 506 / 505 / 507 | 506 / 505 / 507 |
+| Warm cached RAM | 17 / 17 / 17 | 101 / 102 / 101 | 107 / 107 / 106 | 101 / 102 / 101 |
+
+The entries are CPU clocks at opening phase modulo three. The
+idle and posted counterparts agree exactly. Removing immediate
+dependence leaves the 84-clock increment intact in IMEM. Cached
+RAM shows five or six extra clocks over the four-read independent
+control, all removed by the intervening slot. This measures the
+consumer cost exposed to the timed sequence.
+
+| Guard history and poll opening | First idle poll | First idle bracket close (Count from store) | MI.SI witness close (Count from store) |
+| --- | ---: | ---: | ---: |
+| Settled | 11 | 1,014–1,018 | 1,038–1,043 |
+| Recent read, earlier | 14 | 1,201–1,206 | 1,226–1,230 |
+| Recent read, later | 13 | 1,202–1,206 | 1,227–1,230 |
+
+An initial warm recent-read visit and a cold +24-Count adjustment
+each took an extra poll. The closest passing cold +24 control
+had the same guard-relative offer, accepted SW and opening
+stamps. The first observed difference was the raw SI_STATUS at
+poll 13, at the same poll aperture. The final early and late
+controls place their poll trains 72 Count apart. One poll takes
+141 CPU clocks. The final captures consistently reached the
+same first-idle aperture at polls 14 and 13 respectively,
+and MI.SI was asserted at the separately bracketed read.
+
+One early scout waited for rising BANK to recur and missed its
+scheduled long-history store by a cadence slot. The final scope
+checks either BANK transition around the projected opportunity.
+When the visible bit holds through the window, it retains the
+original bracket and projects two line periods. It confirms the
+refresh state at the upcoming store opportunity and after the
+measured sequence. The store still uses the guard read's phase.
+
+The archived atim and mtim source revisions were rebuilt locally.
+Their executable or bundle hashes differ from the supplied
+artifacts. Both reproduced the earlier SFE1 raw packet byte for
+byte. On SPT1, the ares rebuild adds 80 IMEM clocks for each
+four-read arm. The Mupen rebuild adds 84–85 for the independent
+and separated arms and 89–90 for the immediate consumer.
+Both replay the cached controls exactly. Ares first observed
+idle in the settled arm at +1766…+1768 Count and Mupen at
++2418…+2421. Their later retirement extends past the qualified
+refresh window. Both fail its guest check and retain the full
+raw train and poll records.
+
+The `si-serial-sp-poll-turn-917b5b9d2c33` archive retains the
+scoped ROMs, matched failed captures, final receipts and native
+comparisons.
+[Fixture and decoder](../si.md#si_status-consumer-timing-and-posted-word-retirement)

@@ -1558,6 +1558,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pif-sp-fetch.z64 2871 3
 python3 -B tools/check_si_serial_sp_fetch.py CAPTURE --check
 ```
 
+### SI_STATUS consumer timing and posted-word retirement
+
+#2871 argument 3 appends SPT1 after the SFO1 and SFE1 packets.
+On halted SP IMEM and warmed cached RDRAM, twelve instruction slots
+hold an integer sham or four SI_STATUS loads. The three load streams
+keep the same issue slots and use the result immediately, one slot
+later, or after the measured interval. The caller keeps every raw
+load value. Idle and direct-store arms use both visit orders and
+all six openings from the guarded DPC origin. The score uses
+absolute durations, same-length increments and matched idle versus
+posted pairs with intersecting RI age brackets.
+
+The timed four-load increment in IMEM is 84 CPU clocks in all
+three streams. In cached RDRAM, consuming the result immediately
+adds five or six clocks to the four-read train relative to the
+matched independent control. Moving that use one slot later
+recovers the independent timing.
+[VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+The retirement arms use a finite IMEM sequence of four-instruction
+polls with a load, mask, branch and Count stamp in the delay slot.
+The first idle sample exits through a stub that identifies the
+poll number. Alternating registers retain the raw last busy and
+first idle statuses. Three rotating Count stamps bracket both
+observations. The warmed caller reads raw MI.SI after the IMEM
+return with its own bracket.
+
+A fixed guard-word read anchors the store at +6240 Count in the
+settled history or +288 Count in the recent-read history. Those
+ages differ by whole 48-Count serial periods and preserve the same
+offer half. The recent-read controls open polling earlier and
+later at the same CPU/RCP phases. The caller checks the refresh
+opportunity before the store and RI again after the scored
+interval. Only an ordinary PIF data word is changed. The fixture
+restores the word, SP IMEM and the claimed device state.
+
+```sh
+python3 -B tools/check_si_serial_sp_fetch.py CAPTURE --poll-turn --check
+```
+
+[Original-console qualification](qualification/si.md#si_status-consumer-timing-and-posted-word-retirement)
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
