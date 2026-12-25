@@ -1651,6 +1651,41 @@ python3 -B tools/check_si_parser_phase.py --check mailbox.bin
 
 [Console qualification](qualification/si.md#prf1-joint-serial-response-slot-grade)
 
+### First RD64B boundary against the SI and DPC clocks
+
+The PRF1 `0xf4` scope covers offer phases 49–56 with both
+zero-padding commands and the 160, 179 and 198-clock first-poll
+offsets. The reciprocal schedule has six groups of 16 exchanges.
+Every exchange uses the same PRF1 scratch sampler, addresses,
+enabled RI BANK window, word-14 guard, transfer edges and ACKs.
+The joint-slot grade also applies to the compact alignment scope.
+
+Before each group, the shared DPC sampler establishes a Count
+origin. A separate copied worker measures one quiet SI_STATUS
+load at each of the three CPU-clock residues relative to that
+origin. Each load has the same PC and an immediate dependent
+OR. The ROM checks the realized opening and the two 24-clock
+returns and one 25-clock return. The 25-clock load identifies
+the local SI residue. Both witnesses run before preparation and
+warming of the transfer sampler.
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The capture retains the witness triplets, DPC origin, guard
+triplet and relative WR64B and RD64B stamps. The decoder uses
+elapsed Count and each triplet's half to label the guard and CPU
+offer against the quiet SI witness, including across Count rollover.
+The labels describe CPU clocks relative to a physical bridge
+response. SI's internal acceptance edge is outside the observation
+window. The comparison keeps later response slots separate.
+Any qualified bridge residue can pass.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-bridge.z64 559 0xf4
+python3 -B tools/check_si_parser_phase.py --check mailbox.bin
+```
+
+[Console qualification](qualification/si.md#prf1-independent-si-and-dpc-phase)
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
