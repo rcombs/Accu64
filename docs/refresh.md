@@ -238,6 +238,57 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dirty-restart.z64 2467 00000
 python3 -B tools/check_ri_dirty_restart.py mailbox.bin --check
 ```
 
+#### Terminal allocation cuts
+
+Cold #2467 selectors `7` and `8` run the DSR1 cut ladder in
+reciprocal starting orders. The same cached allocating SW runs
+under the early BANK gate and all six DPC-relative opening phases.
+Independent visits stop after 1, 2, 3, 4, 15 or 16 complete lines.
+Two more visits stop after the first or second SW of line one.
+These two arms replace the next SW and its successor with the
+same branch and cursor advance. The Count triplet and zero-line
+resume path are shared with the complete-line cuts.
+
+Each cut runs with clean and dirty resident victims and with the
+restart line warmed and invalidated. The ROM checks partial-line
+payload preservation, the displaced victim and untouched backing
+witnesses, and the unchanged BANK aperture. The triplets retain
+the measured interval to the cut and through the restart. The
+partials have equal branch overhead and differ by one store at
+the original second-word PC.
+[VR4300 User's Manual §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+The cut intervals below are in CPU clocks, by opening phase
+modulo three. The second SW advances the cut by two clocks in
+both victim states. The first complete line also has the same
+interval for clean and dirty victims. Completing the second line
+adds a dirty-minus-clean difference of 24, 24 and 22 clocks.
+
+| Terminal cut | Clean prefix | Dirty prefix | Clean restart penalty | Dirty restart penalty |
+| --- | --- | --- | --- | --- |
+| First SW | 57, 56, 57 | 57, 56, 57 | 50, 50, 51 | 64, 64, 63 |
+| Second SW | 59, 58, 59 | 59, 58, 59 | 51, 51, 51 | 62, 62, 61 |
+| One line | 66, 65, 66 | 66, 65, 66 | 50, 50, 51 | 55, 55, 54 |
+| Two lines | 113, 112, 114 | 137, 136, 136 | 51, 51, 51 | 54, 54, 55 |
+| Three lines | 161, 160, 162 | 207, 206, 207 | 51, 51, 51 | 55, 55, 54 |
+| Four lines | 209, 208, 210 | 278, 277, 277 | 51, 51, 51 | 54, 54, 55 |
+| Fifteen lines | 737, 736, 738 | 1053, 1052, 1053 | 51, 51, 51 | 55, 55, 54 |
+| Sixteen lines | 785, 784, 786 | 1124, 1123, 1123 | 51, 51, 51 | 54, 54, 55 |
+
+The restart penalty is the invalidated interval minus the
+warmed interval. The additional penalty with a dirty victim
+falls from 12–14 clocks after the first SW to 3–5 clocks after
+the complete first line. The complete-line penalty varies with
+the cut and opening phase. The guest grades both absolute
+intervals, the matched restart penalty, and the dirty-minus-clean
+prefix difference. All four arms must have intersecting opening
+brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dirty-restart-cuts.z64 2467 00000007
+python3 -B tools/check_ri_dirty_restart.py mailbox.bin --check
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
