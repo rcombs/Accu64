@@ -59,10 +59,20 @@ captured ROM's original verdict and failure count.
 
 ## Current qualification and landing status
 
-The corrected candidate requires fresh revision 2.2 controls and a revision
-1.0 retest. Later-CPU scope results for it are recorded below when complete.
-This branch remains held before the merge queue until an original revision
-1.0 run qualifies the corrected fixture. The complete rebased cold Default
-and same-boot warm ALL gate is still required before landing.
+Corrected implementation `76e0aa10aed936039002cc6c557c53889d53bf6e`; normal-ROM SHA-256
+`8ac06e02eae1687dbbe0a73f4958232ee33b77b8271fb7f2dd86a11a15492f37`. The existing setup above passes two independent cold
+scopes and three warm visits with all 1,068 arms and 5,350 checks passing
+per test visit. The warm sequence is unchanged:
+`1809, 1800, 1808, 1615, 1801, 1809, 1808, 1809`; all eight visits pass.
+Full warm dispatch is 116.904–119.306 ms, guest time 85.712–85.727 ms,
+within the 200 ms Default budget. All 402 host tests pass with four optional
+zxing-cpp skips; the corrected reference program agrees with all 316
+affected-domain vectors. Build, data reproducibility and source index pass.
+
+A revision 1.0 retest of this corrected candidate is still required. This
+branch remains held before the merge queue until that result is available.
+The complete rebased cold Default and same-boot warm ALL gate is still
+required before landing. Original failed data and published-reference
+comparisons do not stand in for a passing run of the corrected fixture.
 
 [Model, source provenance and capture instructions](../cop1-multiply.md)
