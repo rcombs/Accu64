@@ -349,6 +349,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 store-refresh-admission.z64 
 python3 -B tools/check_ri_store_admission.py store-refresh-admission.bin --check
 ```
 
+#### Paired terminal victim
+
+Cold #2467 selectors `0x0b` and `0x0c` exercise the terminal
+allocating SW with the same 15-line clean prefix in both arms.
+The terminal cache line at physical `0x1b84f0` replaces the victim
+at `0x1b64f0` in each visit. The dirty arm changes just that
+victim's last word. Backing, tag and untouched-word checks still
+cover the whole train. Independent visits stop before the allocating
+SW, after it, or after it and 24 resident clocks.
+
+The clean and dirty visits are adjacent within each lead, launch
+phase and geometry. They use the same lead and original store
+and restart PCs. Both visits retain the guarded DPC phase, opening
+and cut triplets, and the observed BANK brackets outside the timed
+train. An interior comparison uses the same realized cut phase
+and prefix duration, overlapping offer ages, and complete offer
+brackets inside 0–66 CPU clocks after the nominal BANK transition.
+
+The quiet prefix lasts 737, 736 or 738 CPU clocks by opening phase
+modulo three. Both victim states take 57 clocks from cut to close
+after the SW and 81 with dwell. The before-SW return takes nine
+clocks. The ROM grades those controls. The near-refresh report
+keeps the signed excess and the projected release difference as
+intervals derived from each visit's BANK observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 paired-store-refresh.z64 2467 0000000b
+python3 -B tools/check_ri_store_pairs.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory.md#dsr1-paired-terminal-victim)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
