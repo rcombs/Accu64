@@ -6528,3 +6528,36 @@ guards passed. The addressed request SHA-256 is
 `4ab618f1cecad7088795ecc586d8a4d10c9f24b9d27bbd6bb9d3a905b2877209`.
 The forward ROM, raw packets and model comparisons are under
 `Accu64Validation/runs/paired-store-refresh-return-4ab618f1ceca/`.
+
+## DSR1 late refresh plateau
+
+Direct NTSC SC64 #2467/`0x0d` and /`0x0e` each completed
+1,656 visits and passed the in-ROM timing checks. Both boots
+used both BANK polarities, all six DPC-relative CPU opening
+phases and reciprocal visit order. The quiet and before-SW
+controls retained their exact timings.
+
+| Capture | Phase-qualified floor samples | Excess in CPU clocks | Late plateau samples |
+| --- | ---: | ---: | ---: |
+| Console forward | 639 | 30–51 | 45 at 30 |
+| Console reverse | 638 | 30–51 | 44 at 30 |
+| Pinned ares ard | 609 | 19–57 | 19 samples, 19–33 |
+| Pinned Mupen mhalf | 628 | 19–54 | 11 samples, 19–33 |
+
+The late samples cover both BANK polarities and both store
+endpoints on each console boot. Across the two full late
+sweeps, 720 of 1,694 unchanged-prefix samples land at 30
+clocks and none falls below it. Delayed prefixes add 51–81
+clocks and are excluded from that comparison. The dwell
+follows the allocating SW in both the original and the new
+scope. The measured plateau survives this dwell and both
+reference polarities. Its underlying row or queue mechanism
+remains unresolved.
+
+Both native replays used the exact forward ROM and completed
+all visits. The ares guest lacked a qualifying late
+rising-BANK dwell aperture. Mupen reported a 19-clock excess
+against the 30-clock floor. The addressed request SHA-256 is
+`3b2b61a79ecdd288991cb648515bbc79b12f192b3dde544cfa78c9c2f86b35fb`.
+Exact ROMs, capture packets and native receipts are under
+`Accu64Validation/runs/late-store-refresh-plateau-3b2b61a79ecd/`.
