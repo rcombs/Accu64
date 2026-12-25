@@ -7,6 +7,11 @@ from pathlib import Path
 import struct
 import zlib
 
+if __package__:
+    from .raw_text import unwrap
+else:
+    from raw_text import unwrap
+
 CONFIG = struct.Struct(">4sIII")
 CONFIG_MAGIC = b"ASCF"
 CONFIG_VERSION = 1
@@ -54,6 +59,7 @@ def configure(rom, test_id, parameter):
 
 
 def decode(packet):
+    packet = unwrap(packet)
     if not HEADER.size <= len(packet) <= MAILBOX_MAX:
         raise ValueError("invalid mailbox size")
     (magic, version, status, test_id, parameter, size, crc32, raw_magic,

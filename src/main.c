@@ -680,46 +680,18 @@ static FAILURE_EXPORT void write_trace_payload(struct text_chunk *chunk, unsigne
 {
     flush_text(chunk);
     if (raw_id) {
-        if (usb_available && !chunk->usb_failed) {
-            write_usb(DATATYPE_RAWBINARY, data, bytes);
-            if (usb_getcart() != CART_SC64 || !usb_timedout() || accu_sc64_wait_usb_write())
-                return;
-        }
-        if (isviewer_available) {
-            /* ISViewer only carries text. Leave the raw packet recoverable
-             * without adding a separate capture format to the fixture. */
-            const uint8_t *raw = data;
-            static const char hex[] = "0123456789abcdef";
-            char encoded[2 * 96 + 1];
-            const size_t block = (sizeof encoded - 1) / 2;
-            chunk->usb_failed = true;
-            for (size_t offset = 0; offset < bytes; offset += block) {
-                const size_t count = bytes - offset < block ? bytes - offset : block;
-                for (size_t i = 0; i < count; ++i) {
-                    const uint8_t value = raw[offset + i];
-                    encoded[2 * i] = hex[value >> 4];
-                    encoded[2 * i + 1] = hex[value & 15];
-                }
-                encoded[2 * count] = 0;
-                text_line(chunk, "ACCU64/1 TRACE_DATA %" PRIu32 " %s\n", (uint32_t)offset, encoded);
-            }
-            flush_text(chunk);
-        }
+        accu_raw_text(raw_id, data, bytes, chunk, text_line);
+        flush_text(chunk);
     } else {
         /* The saved text uses the same complete diagnostic stream as TRACE. */
         const char *text = data;
-        if (usb_available && !chunk->usb_failed) {
-            while (bytes) {
-                const size_t count = bytes < sizeof chunk->bytes ? bytes : sizeof chunk->bytes;
-                memcpy(chunk->bytes, text, count);
-                chunk->used = count;
-                flush_text(chunk);
-                text += count;
-                bytes -= count;
-            }
-        } else if (isviewer_available) {
-            fwrite(data, 1, bytes, stderr);
-            fflush(stderr);
+        while (bytes) {
+            const size_t count = bytes < sizeof chunk->bytes ? bytes : sizeof chunk->bytes;
+            memcpy(chunk->bytes, text, count);
+            chunk->used = count;
+            flush_text(chunk);
+            text += count;
+            bytes -= count;
         }
     }
 }
@@ -1710,28 +1682,23 @@ static void show_calibration_trace(unsigned index, bool edge)
     }
 }
 
-static __attribute__((noinline)) void write_capture_ident(unsigned id, uint32_t bytes, uint32_t crc)
-{
-    if (usb_available || isviewer_available) {
-        struct text_chunk chunk = {0};
-        export_ident_line(&chunk, id, bytes, crc);
-        flush_text(&chunk);
-    }
-}
-
 static void write_open_trace(void)
 {
-    write_capture_ident(trace_view.id, trace_view.bytes, trace_view.crc);
+    struct text_chunk chunk = {0};
+    export_ident_line(&chunk, trace_view.id, trace_view.bytes, trace_view.crc);
     if (trace_view.source) {
-        struct text_chunk chunk = {0};
         trace_view.source(trace_view.context, &chunk, text_line);
-        flush_text(&chunk);
-    } else if (trace_view.saved_text) {
-        struct text_chunk chunk = {0};
-        write_trace_payload(&chunk, 0, trace_view.data, trace_view.bytes);
-    } else if (trace_view.data && usb_available) {
-        write_usb(DATATYPE_RAWBINARY, trace_view.data, trace_view.bytes);
+    } else if (trace_view.data) {
+        write_trace_payload(&chunk, trace_view.saved_text ? 0 : trace_view.id, trace_view.data, trace_view.bytes);
     }
+    flush_text(&chunk);
+}
+
+static __attribute__((noinline)) void write_raw_capture(unsigned id, const void *data, size_t bytes)
+{
+    struct text_chunk chunk = {0};
+    export_ident_line(&chunk, id, bytes, accu_report_crc32(data, bytes));
+    write_trace_payload(&chunk, id, data, bytes);
 }
 
 static __attribute__((noinline)) void run_visit_trace(unsigned index)
@@ -2128,8 +2095,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
                     bytes = saved->bytes;
                 }
                 if (data) {
-                    write_capture_ident((unsigned)id, bytes, accu_report_crc32(data, bytes));
-                    write_usb(DATATYPE_RAWBINARY, data, bytes);
+                    write_raw_capture((unsigned)id, data, bytes);
                     return false;
                 }
             }
@@ -2191,7 +2157,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, ORDER, REPLAY, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, FAILURE id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
+        static const char error[] = "ACCU64/1 ERROR expected CONFIG/PROGRESS/LIST/REPORT/SCREENSHOT/ALL/FAST/ORDER/REPLAY/SHUFFLE/SHOW/RAW/FAILURE/TRACE/RUN\n";
         write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;

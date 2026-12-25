@@ -2,9 +2,31 @@
 #include "report.h"
 
 #include <assert.h>
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+void accu_raw_text(unsigned id, const void *data, size_t bytes,
+                   struct text_chunk *chunk, accu_text_line line)
+{
+    const uint8_t *raw = data;
+    static const char hex[] = "0123456789abcdef";
+    char encoded[2 * 96 + 1];
+    const size_t block = (sizeof encoded - 1) / 2;
+    const uint32_t crc = accu_report_crc32(data, bytes);
+    line(chunk, "ACCU64/1 RAW_BEGIN %u %" PRIu32 " %08" PRIx32 "\n", id, (uint32_t)bytes, crc);
+    for (size_t offset = 0; offset < bytes; offset += block) {
+        const size_t count = bytes - offset < block ? bytes - offset : block;
+        for (size_t i = 0; i < count; ++i) {
+            encoded[2 * i] = hex[raw[offset + i] >> 4];
+            encoded[2 * i + 1] = hex[raw[offset + i] & 15];
+        }
+        encoded[2 * count] = 0;
+        line(chunk, "ACCU64/1 RAW_DATA %" PRIu32 " %s\n", (uint32_t)offset, encoded);
+    }
+    line(chunk, "ACCU64/1 RAW_END %u %" PRIu32 " %08" PRIx32 "\n", id, (uint32_t)bytes, crc);
+}
 
 struct text_window {
     size_t length, offset, capacity;
