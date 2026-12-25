@@ -40,7 +40,7 @@ address-bus transaction.
 Captured from an original N64 over SummerCart64 USB and enlarged 2×
 with nearest-neighbor scaling.
 [Capture your own screenshots](docs/results.md#capture-the-framebuffer-over-usb) ·
-[Source and qualification](docs/qualification/expected-fault-summary.md#rebased-full-suite-and-usb-screenshots)
+[Source and qualification](docs/qualification/usb-text-captures.md#rebased-full-suite-and-usb-screenshots)
 
 A test with behavior and timing checks contributes to both Exact and Timing.
 A passing test that validates a synchronous exception also contributes to
@@ -48,7 +48,7 @@ Expected. Total counts each test once.
 
 ![Accu64 summary on an original N64](docs/screenshots/console-summary.png)
 
-![Accu64 multicolor auto-pager on an original N64, pages 56–69](docs/screenshots/console-results.png)
+![Accu64 multicolor auto-pager on an original N64, pages 84–97](docs/screenshots/console-results.png)
 
 ## What it tests
 
