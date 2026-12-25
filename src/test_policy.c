@@ -4,6 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const struct accu_parameter_range reciprocal_range = {
+    ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Forward, reverse, compact",
+};
+static const struct accu_parameters reciprocal_parameters = {
+    .ranges = &reciprocal_range, .range_count = 1,
+};
+const struct accu_test_meta accu_meta_reciprocal_scope = {.parameters = &reciprocal_parameters};
+
 uint32_t accu_test_selected_argument;
 #define argument accu_test_selected_argument
 

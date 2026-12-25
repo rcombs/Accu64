@@ -5,7 +5,8 @@
 
 enum {
     SFO_MAGIC = 0x53464f31, /* SFO1 */
-    SFO_FORWARD = 1, SFO_REVERSE, SFO_COMPACT,
+    SFO_FORWARD = ACCU_RECIPROCAL_FORWARD, SFO_REVERSE = ACCU_RECIPROCAL_REVERSE,
+    SFO_COMPACT = ACCU_RECIPROCAL_COMPACT,
     SFO_SHAPES = 3, SFO_PHASES = 6, SFO_CONSUMERS = 2,
     SFO_HOT_FIRST = 2, SFO_INDEPENDENT = 1,
 };
@@ -223,11 +224,3 @@ static void sfo_capture(struct accu_result *result)
     const struct sfo_packet *const p = (const struct sfo_packet *)ACCU_SCRATCH(probe_packet);
     accu_probe_capture(SSF_ID, p, offsetof(struct sfo_packet, rows) + p->count * sizeof *p->rows);
 }
-
-static const struct accu_parameter_range sfo_ranges[] = {
-    {SFO_FORWARD, SFO_COMPACT, 1, "Idle refill dependency timing"},
-};
-static const struct accu_parameters sfo_parameters = {
-    .ranges = sfo_ranges, .range_count = sizeof sfo_ranges / sizeof *sfo_ranges,
-};
-const struct accu_test_meta accu_meta_2871 = {.parameters = &sfo_parameters};

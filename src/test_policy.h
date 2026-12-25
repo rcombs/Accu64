@@ -16,6 +16,13 @@ struct accu_parameters {
     bool (*select)(uint32_t); /* Optional custom validation/state; zero resets. */
 };
 
+enum accu_reciprocal_profile {
+    ACCU_RECIPROCAL_FORWARD = 1,
+    ACCU_RECIPROCAL_REVERSE,
+    ACCU_RECIPROCAL_COMPACT,
+};
+extern const struct accu_test_meta accu_meta_reciprocal_scope;
+
 struct accu_catalog_setting {
     const char *name, *command;
     void *value;
