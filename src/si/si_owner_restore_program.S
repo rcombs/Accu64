@@ -76,6 +76,30 @@ si_owner_restore_poll:
     mfc0    $t2,$9
     lw      $t3,8($a3)
     mfc0    $t9,$9
+    /* Before either edge, keep the common poll short. Take an extra
+       MI sample between SI samples so the history comparison does not
+       lose a serial-clock contrast to the alternating register reads. */
+    andi    $t3,$t3,2
+    andi    $v0,$t1,3
+    beqz    $v0,.Ledges
+     or     $v0,$t3,$v1
+    bnez    $v0,.Ledges
+     nop
+    move    $t4,$t0
+    move    $t6,$t2
+    mfc0    $t2,$9
+    lw      $t3,8($a3)
+    andi    $t3,$t3,2
+    mfc0    $t9,$9
+    beqz    $t3,.Lfast_clear
+     nop
+    move    $t7,$t9
+    b       .Ldeadline
+     ori    $v1,$v1,2
+.Lfast_clear:
+    b       .Ldeadline
+     move   $t6,$t2
+.Ledges:
     andi    $v0,$v1,1
     bnez    $v0,.Lmi
      andi   $v0,$t1,3

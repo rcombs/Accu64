@@ -28,6 +28,9 @@
 #define PUC_STORE_EDGES 136
 #define PUC_POST_STATUS 168
 #define PUC_POST_MI 172
-#define PUC_TRACE_BYTES 176
+#define PUC_BANK_LO     176
+#define PUC_BANK_HI     180
+#define PUC_BANK_WORD   184
+#define PUC_TRACE_BYTES 192
 
 #endif

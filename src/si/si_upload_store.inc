@@ -21,6 +21,7 @@ struct puc_trace {
     uint32_t open[3], close[3], read_open[3], read_close[3], read_value;
     struct puc_edges store_edges;
     uint32_t post_status, post_mi;
+    uint32_t bank_lo, bank_hi, bank_word, reserved;
 };
 struct puc_row {
     uint32_t visit, gap, phase, arm, flags, word, neighbor;
@@ -59,7 +60,8 @@ _Static_assert(sizeof(struct puc_trace) == PUC_TRACE_BYTES &&
                offsetof(struct puc_trace, read_close) == PUC_READ_CLOSE &&
                offsetof(struct puc_trace, store_edges) == PUC_STORE_EDGES &&
                offsetof(struct puc_trace, post_mi) == PUC_POST_MI &&
-               sizeof(struct puc_row) == 220 && sizeof(struct puc_header) == 52 &&
+               offsetof(struct puc_trace, bank_lo) == PUC_BANK_LO &&
+               sizeof(struct puc_row) == 236 && sizeof(struct puc_header) == 52 &&
                sizeof(struct puc_packet) <= ACCU_probe_packet_BYTES,
                "PUC1 fixed image and packet layout");
 _Static_assert(PUC_EPOCH == SIR_PERIOD && PUC_STEP % PUC_EPOCH == 0 &&
@@ -128,6 +130,16 @@ static PUC_TEXT unsigned puc_check(const volatile struct puc_row *r, uint32_t in
         (delay && (!puc_taps(t->read_open) || !puc_taps(t->read_close) ||
                    puc_clocks(t->open, t->read_open) != 2 * (int)delay)))
         flags |= OWNER_SETUP;
+    if (r->gap == PUC_SETTLED) {
+        /* Existing parked-NTSC line cadence is about 2979 Count.
+           Check that the realized issue clears the fourth refresh
+           opportunity and leaves the next one beyond store retirement. */
+        const int32_t begin = (int32_t)(t->open[0] - t->bank_hi) - 4 * 2979;
+        const int32_t end = (int32_t)(t->open[0] - t->bank_lo) - 4 * 2979;
+        if (!(t->bank_word & SIR_RI_ENABLE) || t->bank_hi - t->bank_lo > 96 ||
+            begin < 160 || end > 640)
+            flags |= OWNER_SETUP;
+    }
     const uint32_t word = store ? SI_POSTED_TAG : packet_word(1);
     if (t->guard != SI_POSTED_GUARD || r->word != word || r->neighbor != SI_POSTED_GUARD ||
         (delay && t->read_value != word))
@@ -275,7 +287,7 @@ static PUC_TEXT void puc_score(const volatile struct puc_row *rows, unsigned cou
 
 static PUC_TEXT bool puc_install(volatile struct puc_header *h, unsigned profile, unsigned expected)
 {
-    *h = (struct puc_header){.magic = PUC_MAGIC, .version = 1, .profile = profile,
+    *h = (struct puc_header){.magic = PUC_MAGIC, .version = 2, .profile = profile,
                              .stride = sizeof(struct puc_row), .expected = expected,
                              .code = PUC_CODE, .store_pc = PUC_CODE + 4 * (puc_store - puc_image),
                              .read_pc = PUC_CODE + 4 * (puc_read - puc_image)};
@@ -373,6 +385,8 @@ static void puc_emit(struct text_chunk *chunk, accu_text_line emit)
         emit(chunk, "ACCU64/1 PUCSTATUS %u %u %u %u %u %u %u %u %u\n", i, t->initial_status,
              t->initial_mi, t->upload_ack.status, t->upload_ack.mi,
              t->post_status, t->post_mi, r->settled_status, r->settled_mi);
+        if (r->gap == PUC_SETTLED)
+            emit(chunk, "ACCU64/1 PUCBANK %u %u %u %08x\n", i, t->bank_lo, t->bank_hi, t->bank_word);
         if (r->arm == PUC_WRITE_ONLY)
             emit(chunk, "ACCU64/1 PUCWRITE %u %u %u %u %u %u %u\n", i,
                  t->upload_edges.idle_lo, t->upload_edges.irq_lo, t->store_edges.idle_lo,

@@ -83,6 +83,42 @@ puc_image:
     bnez    $t0,1b
      nop
 
+    /* Give the settled SW and its retirement a quiet refresh phase.
+       The early arms keep their existing predecessor schedule. Take
+       the BANK bracket before the PIF guard supplies serial phase. */
+    xori    $t0,$s7,PUC_SETTLED
+    bnez    $t0,.Lguard
+     nop
+    lui     $t3,0xa470
+    mfc0    $t4,$9
+    mfc0    $t5,$9
+    lw      $t6,16($t3)
+.Lbank:
+    mfc0    $t0,$9
+    lw      $t1,16($t3)
+    mfc0    $t2,$9
+    xor     $t7,$t1,$t6
+    srl     $t7,$t7,16
+    andi    $t7,$t7,1
+    bnez    $t7,.Lbank_found
+     nop
+    subu    $t7,$t2,$t4
+    sltiu   $t7,$t7,16384
+    bnez    $t7,.Lbank
+     move   $t5,$t0
+    b       .Lbad
+     nop
+.Lbank_found:
+    sw      $t5,PUC_BANK_LO($a0)
+    sw      $t2,PUC_BANK_HI($a0)
+    sw      $t1,PUC_BANK_WORD($a0)
+    addiu   $t2,$t2,650
+.Lbank_delay:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,.Lbank_delay
+     nop
+.Lguard:
     /* PWC1's quiet guard LW/use sets the serial origin and Count
        half (VR4300 UM §§6.3.3 and 12.5.4). */
     lw      $t3,8($s2)

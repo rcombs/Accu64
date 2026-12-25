@@ -13,6 +13,7 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">13I")
 ROW = Struct(">55I")
+ROW_BANK = Struct(">59I")
 FORWARD, REVERSE = 0x44, 0x48
 ARMS = ("write-only", "read-1536", "read-1792", "idle-1536", "idle-1792")
 PHASES = 0, 24
@@ -44,12 +45,13 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("Truncated PUC1 header")
     magic, version, profile, stride, complete, expected, flags, elapsed, *state = HEADER.unpack_from(data)
-    if ((magic, version, stride) != (0x50554331, 1, ROW.size) or profile not in (FORWARD, REVERSE) or
+    layout = {1: ROW, 2: ROW_BANK}.get(version)
+    if (magic != 0x50554331 or not layout or stride != layout.size or profile not in (FORWARD, REVERSE) or
             expected != 2 * len(CELLS) or complete > expected or len(data) != HEADER.size + complete * stride or
             (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Unexpected PUC1 layout or selector")
     rows = []
-    for i, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, words in enumerate(layout.iter_unpack(data[HEADER.size:])):
         visit, cell = divmod(i, len(CELLS))
         reverse = bool(visit) != (profile == REVERSE)
         expected_row = CELLS[-1 - cell if reverse else cell]
@@ -66,6 +68,8 @@ def decode(data):
                    read_open=rd, read_close=rd_end, read_word=t[33], store_edges=write,
                    post=t[42:44], final_word=word, neighbor=neighbor,
                    store_ack=(ack_si, ack_mi), settled=(end_si, end_mi))
+        if version == 2 and gap == GAPS[-1]:
+            row["bank"] = t[44:47]
         rows.append(row)
         if op == (0, 0, 0):
             continue
