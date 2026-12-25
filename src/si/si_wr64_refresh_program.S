@@ -9,6 +9,7 @@
     .globl wrf_status,wrf_mark,wrf_probe_end,wrf_cursor,wrf_dense_template
     .globl wrf_return_status,wrf_return_cursor,wrf_return_clock,wrf_return_end
     .globl wrf_return_sync,wrf_return_sync_end
+    .globl wrc_return_vi,wrc_post_address
     .globl wrh_status_prefix,wrh_cursor_prefix,wrh_sham_prefix,wrh_prefix_end
     .globl wrh_delay_end,wrh_record_slot,wrh_record_prefix
 #include "si_serial_phase.inc"
@@ -177,6 +178,10 @@ wrf_return_status:
 wrf_return_end:
 wrf_return_cursor:
     wrf_return lw $s7,0($s0)
+wrc_return_vi:
+    wrf_return lw $s7,0($s1)
+wrc_post_address:
+    sw      $s2,0($s0)
 wrf_return_clock:
     si_count_taps $t7,$t8,$t9
     nop
