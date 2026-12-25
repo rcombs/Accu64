@@ -11,12 +11,15 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "refresh.h"
+#include "refresh_hw.h"
+#include "rdp/rdp_test.h"
 #include "scratch_code.h"
 #include "si_boot_phase.h"
 #include "si_count_bridge_layout.h"
 #include "si_owner_restore_layout.h"
 #include "si_read_recovery_layout.h"
 #include "si_upload_store_layout.h"
+#include "si_wr64_refresh_layout.h"
 #include "si_write_status_layout.h"
 #include "scope_mailbox.h"
 
@@ -1966,7 +1969,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
-    {PXR_SCOPE, PUC_REVERSE, 4, "PIF write timing and status"},
+    {PXR_SCOPE, WRF_COMPACT, 4, "PIF write timing and status"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2366,6 +2369,7 @@ static void owner_trial(struct owner_trial *r, bool ntsc)
 #include "si_read_dwell.inc"
 #include "si_repeat.inc"
 #include "si_pif_write_crossover.inc"
+#include "si_wr64_refresh.inc"
 #include "si_write_status.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
@@ -2373,6 +2377,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     owner_count = 0;
     puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
+    if (profile == WRF_FORWARD || profile == WRF_REVERSE || profile == WRF_COMPACT) {
+        wrf_scope(result, profile);
+        return;
+    }
     if (profile == PXR_SCOPE) {
         si_pif_write_crossover_scope(result);
         return;
@@ -2455,6 +2463,12 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         failed |= packet->crossover_flags << 24;
     }
     const unsigned upload_failed = run_si_followups && !packet->crossover_flags ? puc_run_compact() : 0;
+    const unsigned refresh_failed = run_si_followups && !packet->crossover_flags && !upload_failed ?
+                                    wrf_sweep(0) : 0;
+    if (refresh_failed) {
+        accu_exact(result, refresh_failed | UINT32_C(0x40000000), 0);
+        return;
+    }
     if (upload_failed)
         accu_exact(result, upload_failed | UINT32_C(0x80000000), 0);
     else

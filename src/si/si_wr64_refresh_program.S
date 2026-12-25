@@ -1,0 +1,151 @@
+#include "si_wr64_refresh_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.4.si_wr64_refresh,"a",@progbits
+    .balign 32
+    .globl wrf_image,wrf_runway,wrf_offer,wrf_end
+    .globl wrf_status,wrf_mark,wrf_probe_end,wrf_cursor,wrf_dense_template
+#include "si_serial_phase.inc"
+
+/* a0 addresses an uncached trace. Gating inputs and the tag value
+   are loaded before any I-cache fill. The four register-only paths
+   share the same guard, issue and retirement instructions. */
+wrf_image:
+    addiu   $sp,$sp,-80
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    sd      $s6,56($sp)
+    sd      $s7,64($sp)
+    sd      $s8,72($sp)
+    lw      $s1,WRF_MARK_ADDRESS($a0)
+    lw      $s2,WRF_MARK_VALUE($a0)
+    lw      $a3,WRF_AGE($a0)
+    lw      $v0,WRF_GUARD_GOAL($a0)
+    lw      $v1,WRF_GUARD_HALF($a0)
+    lw      $a2,WRF_ACTIVE($a0)
+    lui     $s0,0xa480
+    li      $t9,0xbfc007c4
+    li      $t3,0x1fc007c0
+    bal     1f
+     move   $s7,$zero
+1:  addiu   $t0,$ra,wrf_image-1b
+    addiu   $t1,$ra,wrf_end-1b
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    bal     .Lgate
+     nop
+
+    /* The dependent guard return defines the serial reference.
+       Exact Count-half scheduling follows VR4300 UM §6.3.3. */
+    si_count_taps $a1,$s8,$t2
+    lw      $s3,0($t9)
+    or      $s3,$s3,$zero
+    si_count_taps $s4,$s5,$s6
+    addiu   $a3,$a3,-WRF_OFFER_SLOT
+    subu    $t0,$s5,$s4
+    addu    $t0,$t0,$a3
+    addiu   $t0,$t0,-1
+    srl     $v0,$t0,1
+    addu    $v0,$v0,$s4
+    bal     .Lgate
+     andi   $v1,$t0,1
+
+    /* The caller inserts one observation into the warmed padding.
+       The timed slot and surrounding code match between refresh
+       treatments at a given tap. No polling or trace stores occur
+       between the issue and the independent early observation. */
+wrf_runway:
+    .rept WRF_OFFER_SLOT - WRF_DENSE_BEFORE
+    nop
+    .endr
+wrf_dense_template:
+    .rept WRF_DENSE_BEFORE - 7
+    nop
+    .endr
+    si_count_taps $t4,$t5,$t6
+wrf_offer:
+    sw      $t3,16($s0)
+    .rept WRF_POST
+    nop
+    .endr
+
+    lui     $s0,0xa430
+    addiu   $a3,$t4,8192
+    move    $v0,$zero
+    move    $v1,$zero
+    move    $t3,$zero
+    beqz    $a2,.Lrecord
+     nop
+.Lpoll:
+    mfc0    $t0,$9
+    lw      $t3,8($s0)
+    andi    $t1,$t3,2
+    mfc0    $a2,$9
+    bnez    $t1,.Lrecord
+     move   $v1,$a2
+    subu    $t1,$a2,$a3
+    bltz    $t1,.Lpoll
+     move   $v0,$t0
+    move    $v1,$zero
+.Lrecord:
+    si_save_count WRF_GUARD_OPEN,$a1,$s8,$t2
+    si_save_count WRF_REFERENCE,$s4,$s5,$s6
+    si_save_count WRF_OFFER,$t4,$t5,$t6
+    sw      $t7,WRF_SAMPLE($a0)
+    sw      $t8,WRF_SAMPLE+4($a0)
+    sw      $t9,WRF_SAMPLE+8($a0)
+    sw      $s7,WRF_VALUE($a0)
+    sw      $s3,WRF_GUARD($a0)
+    sw      $v0,WRF_IRQ_LO($a0)
+    sw      $v1,WRF_IRQ_HI($a0)
+    sw      $t3,WRF_MI($a0)
+    b       .Lreturn
+     move   $v0,$zero
+
+.Lgate:
+    si_gate_count .Lbad
+.Lbad:
+    li      $v0,1
+.Lreturn:
+    ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    ld      $s1,16($sp)
+    ld      $s2,24($sp)
+    ld      $s3,32($sp)
+    ld      $s4,40($sp)
+    ld      $s5,48($sp)
+    ld      $s6,56($sp)
+    ld      $s7,64($sp)
+    ld      $s8,72($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .balign 32
+wrf_end:
+
+    .macro wrf_probe instruction:vararg
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    \instruction
+    or      $s7,$s7,$zero
+    mfc0    $t9,$9
+    .endm
+
+wrf_status:
+    wrf_probe lw $s7,24($s0)
+wrf_probe_end:
+wrf_mark:
+    wrf_probe sw $s2,0($s1)
+wrf_cursor:
+    wrf_probe lw $s7,0($s0)
+    .set pop

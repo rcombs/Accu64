@@ -1,0 +1,32 @@
+#ifndef ACCU64_SI_WR64_REFRESH_LAYOUT_H
+#define ACCU64_SI_WR64_REFRESH_LAYOUT_H
+
+#define WRF_FORWARD 0x4c
+#define WRF_REVERSE 0x50
+#define WRF_COMPACT 0x54
+
+#define WRF_GUARD_GOAL 0
+#define WRF_GUARD_HALF 4
+#define WRF_AGE 8
+#define WRF_MARK_ADDRESS 12
+#define WRF_MARK_VALUE 16
+#define WRF_ACTIVE 20
+#define WRF_GUARD_OPEN 24
+#define WRF_REFERENCE 36
+#define WRF_OFFER 48
+#define WRF_SAMPLE 60
+#define WRF_VALUE 72
+#define WRF_GUARD 76
+#define WRF_IRQ_LO 80
+#define WRF_IRQ_HI 84
+#define WRF_MI 88
+#define WRF_TRACE_BYTES 92
+
+#define WRF_PRE 72
+#define WRF_POST 176
+#define WRF_OFFER_SLOT (WRF_PRE + 7)
+#define WRF_MARK_SLOT 4
+#define WRF_DENSE_BEFORE 13
+#define WRF_DENSE_AFTER 8
+
+#endif
