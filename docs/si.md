@@ -1099,7 +1099,7 @@ fixture crosses an empty VI field and stops scanout. Each visit
 uploads the same seeded PIF packet, executes the ownership
 sequence, acknowledges its last direct-store IRQ, and checks
 both words. A dependent use of the second word supplies the
-PIF serial phase. WR64B opens 192 or 8,400 Count after that
+PIF serial phase. WR64B opens 144 or 8,400 Count after that
 reference, both whole multiples of the 48-Count serial period.
 The opening must fall within eight Count of the programmed delay.
 
@@ -1120,11 +1120,14 @@ window. It then adds an MI.SI observation between SI_STATUS reads
 while both completion signals are pending.
 Each terminal bracket must be at most 64 Count wide and
 intersect the corresponding NTSC service window. Both recent
-edges use 2,592–2,688 Count and both settled edges use
-2,256–2,352 Count. Each same-arm comparison in each traversal
-must place the recent edge at least 192 Count later, including
-polling and offer uncertainty. The earlier grade of 2,300–3,350
-Count applies on the legacy path outside NTSC.
+edges use 2,616–2,712 Count and both settled edges use
+2,280–2,376 Count. The settled center matches the quiet 8,400-Count
+WRF1 launch. Moving the recent offer one serial period earlier
+preserves its phase and increases the history contrast. Each
+same-arm comparison in each traversal must place the recent edge at
+least 192 Count later, including polling and offer uncertainty.
+The earlier grade of 2,300–3,350 Count applies on the legacy path
+outside NTSC.
 
 The NTSC first poll also checks raw mask `0x460` at its fixed
 warmed aperture. Bit 3 must survive the restore and ACK, and
@@ -1155,10 +1158,16 @@ status result, then the second SW and the next status result.
 The WR64B worker uses a dependent PIF guard read as its serial
 phase reference, as in SOW1. It samples seven ordered, separate
 SI_STATUS reads with Count endpoints and no intervening MI
-reads or trace stores. The no-DMA visits use the same read
-instructions and report their actual opening brackets. Raw MI.SI
-is captured separately at completion and ACK. A STATUS write of
-`8`, an idle dwell, later accepted writes and an RD64B data
+reads or trace stores. Before that reference, two RI BANK transitions
+establish the refresh cadence, allowing a whole number of refresh
+opportunities between visible transitions. The copied worker warms
+before the projected next opportunity and gates the guard read after
+it has settled. The ROM checks the gate and that the entire train
+clears the following refresh. The v3 packet preserves the BANK
+brackets, warmup completion and realized opening. The no-DMA visits
+use the same read instructions and report their actual opening
+brackets. Raw MI.SI is captured separately at completion and ACK.
+A STATUS write of `8`, an idle dwell, later writes and an RD64B data
 control test the lifetime of the latched error. SI is masked
 and VI is stopped throughout the measurement.
 [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
@@ -1166,11 +1175,13 @@ and VI is stopped throughout the measurement.
 The ROM checks data ownership at the short gaps and in the
 acknowledged, separated control. The intermediate gaps retain
 the realized outcome and raw status. It checks the bit 3
-transition and its retention through all later controls. Each
-active WR64B trace must show busy with raw `0x400` set, an
-early serializer state of 6 or 7, and ordered progress to 9.
-The sampled phase can skip a state between reads. The no-DMA
-controls must remain idle and preserve the incoming error bit.
+transition and its retention through all later controls. The active
+WR64B train must fill seven Count windows measured against the
+bracketed offer. With bit 3 scored separately, the raw values in
+these windows are `0x561`, `0x671`, `0x681`, `0x681`, `0x691`,
+`0x691` and `0x691`. The opening and closing bounds account
+for Count quantization and the CPU/RCP phase. The no-DMA controls
+must remain idle and preserve the incoming error bit.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 si-write-status.z64 559 0000003c
@@ -1293,7 +1304,8 @@ the original idle packet before releasing SI.
 
 The prefilled sampler observes a rising RI BANK edge in the
 forward order and a falling edge in the reverse. Refresh stays
-enabled. PWC1's dependent guard LW then supplies the serial phase
+enabled, and the RI reads leave idle clocks for refresh service.
+PWC1's dependent guard LW then supplies the serial phase
 for the exact half-Count gate. The span from the closing BANK tap
 to the first guard reference tap includes three posted stamp SWs
 and the dependent PIF LW. Explicit PXR1 and Default require at
@@ -1472,8 +1484,10 @@ enabled and unchanged throughout the sweep.
 
 Each visit brackets an earlier RI BANK transition and projects
 four refresh opportunities ahead to position the dependent PIF
-guard read. The returned guard word anchors the exact WR64B offer
-at one of two serial phases. The guarded DPC origin and Count
+guard read. The BANK observer leaves idle clocks between RI reads
+for the controller to service refresh. The returned guard word
+anchors the exact WR64B offer at one of two serial phases. The
+guarded DPC origin and Count
 triplets identify the realized CPU/RCP opening. A later BANK
 bracket supports a separate line-period fit. The interval from
 the guard through the early observation contains register-only
@@ -1500,10 +1514,12 @@ quiet controls had the same serial and CPU/RCP phase and the same
 MI.SI retirement bracket. Some near-edge visits retained the starting
 address at +102 clocks. Early status can read
 `0x461` at refresh and `0x561` on the quiet flank, masking the
-sticky error. The dense store probes bracket tag ownership between
-−2 and +1 CPU clocks in both treatments. The near-edge status and
-cursor apertures remain observations. The ROM checks the quiet
-status and cursor witnesses and the two stable tag outcomes.
+sticky error. The ROM requires `0x681` at the quiet +36-clock
+tap in both the full and compact schedules. The dense store
+probes bracket tag ownership between −2 and +1 CPU clocks in both
+treatments. The near-edge status and cursor apertures remain
+observations. The ROM checks the quiet status and cursor
+witnesses and the two stable tag outcomes.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 wrf1.z64 559 0x4c
