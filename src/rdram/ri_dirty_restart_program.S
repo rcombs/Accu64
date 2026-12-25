@@ -29,7 +29,7 @@
     ori    \reg,\reg,(DSR_CODE&0xffff)+(\label-\image)
     .endm
 
-    .macro dsr_worker image,store,restart,admission
+    .macro dsr_worker image,store,restart,admission,paired=0
     .globl \image, \store, \restart
 \image:
     /* All D-cache indices are under test. Store the saved frame and
@@ -66,6 +66,20 @@
      nop
     li     $t0,DSR_VICTIM
     li     $t3,DSR_DIRTY
+    .if \paired
+    /* Prime the same clean prefix on both visits. Only the victim
+       of the terminal allocation can be dirty at launch. */
+2:  lw     $t2,12($t0)
+    or     $t2,$t2,$zero
+    addiu  $t0,$t0,16
+    bne    $t0,$t1,2b
+     nop
+    li     $t0,DSR_TERMINAL_VICTIM
+    beqz   $s6,.Ltag_pre\@
+     nop
+    sw     $t3,12($t0)
+    .org \image+(.Ladmit_seed_end-dsr_admit_image)
+    .else
     beqz   $s6,.Lclean\@
      nop
 2:  sw     $t3,12($t0)
@@ -80,6 +94,10 @@
     addiu  $t0,$t0,16
     bne    $t0,$t1,.Lclean\@
      nop
+    .if \admission
+.Ladmit_seed_end:
+    .endif
+    .endif
 
 .Ltag_pre\@:
     li     $t0,DSR_VICTIM
@@ -339,6 +357,7 @@
 
     dsr_worker dsr_image,dsr_store,dsr_restart,0
     dsr_worker dsr_admit_image,dsr_admit_store,dsr_admit_restart,1
+    dsr_worker dsr_pair_image,dsr_pair_store,dsr_pair_restart,1,1
 
     .globl dsr_word_cut
 dsr_word_cut:

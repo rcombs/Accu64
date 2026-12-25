@@ -7,6 +7,8 @@
 #define DSR_LADDER_REVERSE 8
 #define DSR_ADMIT_FORWARD 9
 #define DSR_ADMIT_REVERSE 10
+#define DSR_PAIR_FORWARD 11
+#define DSR_PAIR_REVERSE 12
 #define DSR_ADMIT_PREFIX 15
 #define DSR_ADMIT_WAIT   24
 #define DSR_CODE        0x801a6000
@@ -17,6 +19,7 @@
 #define DSR_TARGET      0x801b8400
 #define DSR_CACHE       0x2000
 #define DSR_BIAS        0x400
+#define DSR_TERMINAL_VICTIM (DSR_VICTIM + DSR_BIAS + 16 * DSR_ADMIT_PREFIX)
 #define DSR_PREFIX      16
 #define DSR_MARK        0x136a548b
 #define DSR_DIRTY       0x426d3189

@@ -323,7 +323,7 @@ vsc_run(struct accu_result *result, uint32_t parameter)
 static void refresh_field_test(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
-    if (parameter >= DSR_FORWARD && parameter <= DSR_ADMIT_REVERSE)
+    if (parameter >= DSR_FORWARD && parameter <= DSR_PAIR_REVERSE)
         accu_ri_dirty_restart(result, parameter);
     else if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
         vsb_run(result, parameter);
@@ -337,7 +337,7 @@ static const struct accu_parameter_range vsc_parameters[] = {
     {VSC_FULL, VSC_FULL, 1, "Cold store cadence and short prefixes"},
     {VSC_COMPACT, VSC_COMPACT, 1, "Cold store cadence priority lengths"},
     {VSB_FORWARD, VSB_REVERSE, 1, "Cold store victim bank sweep"},
-    {DSR_FORWARD, DSR_ADMIT_REVERSE, 1, "Cold store restart"},
+    {DSR_FORWARD, DSR_PAIR_REVERSE, 1, "Cold store restart"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),
