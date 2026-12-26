@@ -85,7 +85,7 @@ extern const uint32_t pph_redirect_pair[], pph_finish[], pph_restore[], pph_admi
 extern const uint32_t pph_single_first[], pph_single_slot[], pph_hot_stores[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const refresh = (void *)0xa4700010u;
-static const unsigned leads[LEADS] = {384, 1024};
+static const unsigned leads[LEADS] __attribute__((section(".rodata.pph_leads"))) = {384, 1024};
 static const unsigned spacings[SPACINGS] = {0, 3, 6, 9, 12, 18, PPH_SETTLE};
 static const unsigned successor_spacings[PRECURSOR_CHOICES] = {0, 12, PPH_SETTLE};
 static const unsigned post_gaps[GAP_CHOICES] = {0, 4, 8, 16, POST_GAP_MAX};
@@ -94,7 +94,7 @@ static const struct { unsigned spacing, posts; } first_conditions[] = {
     {0, 0}, {0, 1}, {0, 2}, {12, 0}, {12, 1}, {PPH_SETTLE, 0}, {PPH_SETTLE, 1},
 };
 static const unsigned residual_dwells[] = {0, 1, 2, 3, 6, 8, 10, 12, 14, 16, 24};
-static const unsigned residual_default[] = {0, 12};
+static const unsigned residual_default[] __attribute__((section(".rodata.pph_residual_default"))) = {0, 12};
 static const unsigned residual_stores[RESIDUAL_MODES] = {0, 1, 3};
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define FIRST_VISIT (ARRAY_LEN(first_conditions) * 2 * FIRST_CELLS)
@@ -104,8 +104,8 @@ _Static_assert(VISITS * (FIRST_VISIT + ARRAY_LEN(residual_default) * RESIDUAL_CE
                "PPH1 residual profiles fit the retained packet");
 static const uint32_t data_lines[] = {PDF_DEMAND, PDF_VICTIM, PPH_LINE, PPH_VICTIM, PDF_SINK};
 static const uint32_t primes[] = {PDF_PRIME_FIRST, PDF_PRIME_FINAL, PDF_PRIME_POST, PPH_OTHER_PRIME};
-static const uint32_t nops[] = {0, 0};
-static const uint32_t alu[] = {0x00000021u, 0x00000021u}; /* addu zero,zero,zero */
+static const uint32_t nops[] __attribute__((section(".rodata.pph_nops"))) = {0, 0};
+static const uint32_t alu[] __attribute__((section(".rodata.pph_alu"))) = {0x00000021u, 0x00000021u}; /* addu zero,zero,zero */
 
 static bool first_fetch(const struct pph_row *r)
 {

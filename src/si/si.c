@@ -26,6 +26,7 @@
 #include "si_rd64_row_layout.h"
 #include "si_wr64_refresh_layout.h"
 #include "si_write_status_layout.h"
+#include "si_pif_fetch_layout.h"
 #include "scope_mailbox.h"
 
 #include <rdk.h>
@@ -1981,6 +1982,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {PXS_SCOPE, RDS_APERTURE_SCOPE, 4, "PIF IRQ phase"},
     {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing controls"},
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
+    {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2528,6 +2530,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_write_status.inc"
 #include "si_parser_padding.inc"
 #include "si_neutral_turn.inc"
+#include "si_pif_fetch.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
@@ -2536,6 +2539,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     const unsigned profile = accu_test_argument();
     if (profile == SNW_FORWARD || profile == SNW_REVERSE) {
         si_neutral_word_turn(result, profile);
+        return;
+    }
+    if (profile == PFR_FORWARD || profile == PFR_REVERSE) {
+        si_pif_fetch_scope(result, profile);
         return;
     }
     if (profile == PUS_SCOPE) {
