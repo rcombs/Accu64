@@ -4111,6 +4111,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rso-translate.z64 797 20
 python3 -B tools/check_cop1_refill_overlap.py raw.bin > translated.json
 ```
 
+#### First horizontal request across early refill prefixes
+
+Run #797 parameters `0x22` and `0x23` to translate a width-61
+horizontal window across H starts 104–112 in reciprocal orders.
+The one-row AA0 worker opens at DPC-relative phase 2 after the
+line-192 +272 Count gate. The two-record cut closes after six
+demand loads and then takes the fixed cold probe. The three-record
+cut keeps the seventh demand and continues through the third
+record before taking the same probe. Both retain an independent
+SYNC stamp. This tests where the visible-minus-empty delay moves
+as the first horizontal request crosses the CPU demands.
+[N64 RCP register definitions, `VI_H_START_REG`](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User’s Manual, §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+All H ranges have their own empty-V control. At H starts 105 and
+110, width 29 runs the same cuts as a short-window control. Six
+records are also measured at starts 105 and 109–111. The version 9
+packet preserves the checked H endpoints, VI and RI brackets and
+launch BANK. The decoder forms signed differences between matched
+widths, prefixes and neighboring starts. The ROM scores the
+existing fixture guards and empty-V bounds. Visible delays remain
+observational. Both selectors are on demand.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-first-group.z64 797 22
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > first-group.json
+```
+
+[First-request qualification](qualification/cpu.md#rso2-first-horizontal-request)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
