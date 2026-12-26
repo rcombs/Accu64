@@ -2206,8 +2206,12 @@ back. The ROM also verifies the reread value and the destination words.
 At test entry the shared quiet-field guard crosses a vertically empty
 field and stops VI before the RCP phase calibration. This gives the
 timed VI_CURRENT read a known starting state after earlier display
-activity. The complete and prefix visits run in Default across all six
-DPC phases. Parameter 1 reverses the same visits.
+activity. Default starts with the existing phase-zero header-only
+control, before any timed CURRENT read. The first invocation of the
+scratch worker can reach the opening later after the RI edge than the
+subsequent invocations. The prefix control keeps its original grade
+and lets the worker settle before a complete visit. Default covers
+all six DPC phases, and parameter 1 reverses the same visits.
 
 ### Spacing the final access after the offer-word reload
 

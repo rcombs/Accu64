@@ -46,7 +46,8 @@ def decode(blob):
     selectors = (6, 7) if header_spacing else (2, 3, 4, 5) if reuse else (0, 1)
     expected = len(HEADER_PLAN) * 24 if header_spacing else len(GAPS) * len(SUCCESSORS) * 6 * dirtiness if reuse else 72
     start = HEADER.size + (REUSE_PCS.size if reuse or header_spacing else 0)
-    if (magic not in (b"VFC1", b"VFS1", b"VFH1") or version != 1 or stride != row_struct.size
+    versions = (1, 2) if magic == b"VFC1" else (1,)
+    if (magic not in (b"VFC1", b"VFS1", b"VFH1") or version not in versions or stride != row_struct.size
             or selector not in selectors
             or count > expected or len(blob) != start + count * stride
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (ID, selector, 0)):
@@ -76,6 +77,8 @@ def decode(blob):
                 raise ValueError(f"invalid VFS1 spacing visit {index}")
             plan = (2 + cell // len(SUCCESSORS) % dirtiness, 0, visit % 6)
         else:
+            if version == 2 and visit in (0, 24):
+                visit = 24 if visit == 0 else 0
             plan = (visit // 6 % 4, visit // 24, visit % 6)
         backing, output, live = w[47:49], w[13:18], w[18:]
         if (arm, stage, phase) != plan or live[:6] != ((conflict if arm & 2 else separate),

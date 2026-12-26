@@ -416,9 +416,17 @@ static void test(struct accu_result *result)
     struct vrc_packet *const p = PACKET;
     struct vrc_header *const h = &p->h;
     const uint32_t start = TICKS_READ();
-    if (prepare(result, h, selector, false)) {
+    const bool prepared = prepare(result, h, selector, false);
+    h->version = 2;
+    if (prepared) {
         for (unsigned i = 0; i < ROWS; ++i) {
-            const unsigned visit = selector ? ROWS - i - 1 : i;
+            unsigned visit = selector ? ROWS - i - 1 : i;
+            /* Let the scored header-only control establish the worker's
+               steady entry state before timing the first VI_CURRENT reply. */
+            if (!visit)
+                visit = PHASES * ARMS;
+            else if (visit == PHASES * ARMS)
+                visit = 0;
             struct vrc_row *const r = &p->row[h->count++];
             *r = (struct vrc_row){.phase = visit % PHASES, .arm = visit / PHASES % ARMS,
                                   .stage = visit / (PHASES * ARMS)};
