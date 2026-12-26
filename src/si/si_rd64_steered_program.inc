@@ -406,9 +406,90 @@ RDS_LOAD:
     lw      $t0,RDS_PAUSE_START($a0)
     beqz    $t0,.Lreturn
      nop
+#if !defined(RDR_ROW_PROBE) && !defined(RDC_COLLISION)
 .Lrestore:
-    /* Restore automatic refresh on success and all bounded failures.
-       The guarded fault handler covers exceptions in the copied code. */
+    move    $a1,$s7
+    b       .Lunstack
+     li     $a2,1
+.Lreturn:
+    move    $a2,$zero
+.Lunstack:
+    /* Restore the saved frame before enabling RI refresh. The copied
+       worker keeps all return state in registers through recovery. */
+    ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    ld      $s1,16($sp)
+    ld      $s2,24($sp)
+    ld      $s3,32($sp)
+    ld      $s4,40($sp)
+    ld      $s5,48($sp)
+    ld      $s6,56($sp)
+    ld      $s7,64($sp)
+    ld      $fp,72($sp)
+    beqz    $a2,.Lreturned
+     daddiu $sp,$sp,80
+
+    lw      $t0,16($a1)
+    lui     $t1,2
+    or      $t1,$t1,$t0
+    mfc0    $t2,$9
+    sw      $t1,16($a1)
+    sync
+    sw      $t0,RDS_RI_AFTER($a0)
+    sw      $t2,RDS_PAUSE_END($a0)
+    move    $t3,$t0
+    move    $t6,$t2
+    li      $a2,RDS_RESUME_EDGES
+    li      $v1,RDS_RESUME_LIMIT
+
+    /* Complete the normal fast BANK sweep before the next cached
+       or uncached readback. The pause endpoint closes the test's
+       timing window before recovery begins. */
+.Lresume_bank:
+    mfc0    $t4,$9
+    subu    $t5,$t4,$t2
+    sltiu   $t5,$t5,RDS_RESUME_TIMEOUT
+    beqz    $t5,.Lresume_timeout
+     subu   $t5,$t4,$t6
+    sltu    $t5,$t5,$v1
+    beqz    $t5,.Lresume_timeout
+     nop
+    lw      $t0,16($a1)
+    xor     $t1,$t0,$t3
+    srl     $t1,$t1,16
+    andi    $t1,$t1,1
+    bnez    $t1,.Lresume_edge
+     nop
+    .rept 12
+    nop
+    .endr
+    b       .Lresume_bank
+     nop
+.Lresume_edge:
+    mfc0    $t2,$9
+    addiu   $a2,$a2,-1
+    bnez    $a2,.Lresume_bank
+     move   $t3,$t0
+    sw      $t2,RDS_RESUME_BANK($a0)
+.Lresume_drain:
+    mfc0    $t4,$9
+    subu    $t5,$t4,$t2
+    sltiu   $t5,$t5,RDS_RESUME_SETTLE
+    bnez    $t5,.Lresume_drain
+     nop
+    b       .Lreturned
+     nop
+.Lresume_timeout:
+    bnez    $a3,.Lreturned
+     nop
+    li      $a3,6
+.Lreturned:
+    jr      $ra
+     move   $v0,$a3
+#else
+.Lrestore:
+    /* The separate collision and row fixtures keep their own BANK
+       reference and use their original restoration path. */
     lw      $t0,16($s7)
     lui     $t1,2
     or      $t1,$t1,$t0
@@ -417,43 +498,6 @@ RDS_LOAD:
     sync
     sw      $t0,RDS_RI_AFTER($a0)
     sw      $t2,RDS_PAUSE_END($a0)
-#if !defined(RDR_ROW_PROBE) && !defined(RDC_COLLISION)
-    /* A live BANK transition establishes that refresh has resumed.
-       Keep the return frame and readback out of this interval. The
-       pause-end stamp still closes the existing scored window. */
-    bnez    $a3,.Lreturn
-     nop
-    lw      $t3,16($s7)
-.Lresume_bank:
-    mfc0    $t4,$9
-    subu    $t5,$t4,$t2
-    sltiu   $t5,$t5,RDS_RESUME_TIMEOUT
-    beqz    $t5,.Lresume_timeout
-     lw     $t0,16($s7)
-    xor     $t1,$t0,$t3
-    srl     $t1,$t1,16
-    andi    $t1,$t1,1
-    bnez    $t1,.Lresume_settle
-     nop
-    .rept 32
-    nop
-    .endr
-    b       .Lresume_bank
-     nop
-.Lresume_settle:
-    mfc0    $t2,$9
-    sw      $t2,RDS_RESUME_BANK($a0)
-.Lresume_drain:
-    mfc0    $t4,$9
-    subu    $t5,$t4,$t2
-    sltiu   $t5,$t5,RDS_RESUME_SETTLE
-    bnez    $t5,.Lresume_drain
-     nop
-    b       .Lreturn
-     nop
-.Lresume_timeout:
-    li      $a3,6
-#endif
 .Lreturn:
     move    $v0,$a3
     ld      $ra,0($sp)
@@ -468,6 +512,7 @@ RDS_LOAD:
     ld      $fp,72($sp)
     jr      $ra
      daddiu $sp,$sp,80
+#endif
 #ifdef RDR_ROW_PROBE
 .Lordinary:
     /* After the finite history window, acquire BANK before starting

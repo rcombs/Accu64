@@ -548,7 +548,7 @@ static RDS_TEXT void si_rd64_steered_scope(struct accu_result *result, unsigned 
         r->flags = (r->fault || (collision && !rdc_bank_edge(&visit->bank_after))) ?
                    PRD_SETUP : rds_check(r, work, collision, phase, collision ? RDC_PAUSE_MIN : 94);
         if (!collision && !r->fault &&
-            (!live->resume_bank || live->resume_bank - live->pause_end > RDS_RESUME_TIMEOUT + 64))
+            (!live->resume_bank || live->resume_bank - live->pause_end > RDS_RESUME_LIMIT + 64))
             r->flags |= PRD_PHASE;
         p->flags |= r->flags;
         if (r->flags & (PRD_SETUP | PRD_STATE))

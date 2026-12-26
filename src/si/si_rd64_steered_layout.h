@@ -49,6 +49,8 @@
 #define RDS_RESUME_BANK 364
 #define RDS_TRACE_SIZE 368
 #define RDS_RESUME_TIMEOUT 9375 /* 200 us, as in the shared BANK guard. */
+#define RDS_RESUME_EDGES 512    /* Match the shared recovery sweep. */
+#define RDS_RESUME_LIMIT 656250 /* 14 ms at NTSC Count. */
 #define RDS_RESUME_SETTLE 94    /* A two-microsecond refresh drain. */
 
 #define RDC_LOAD_OPEN RDS_NEG
