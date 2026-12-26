@@ -6336,6 +6336,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vrw-phase.z64 2414 1b
 python3 -B tools/check_icache_vi_rows.py --check vrw-phase.bin
 ```
 
+#### Fractional release within one field
+
+`RUN 2414 0000001c` selects VRW1 version 3. It uses the unshifted
+320-wide surface, closed H, standard H_SYNC 3093 and normal refresh.
+Each arm probes the same word at physical `0x1a0400` on 30 lines over a
+span of 182 lines. Seven groups within that train place witnesses 5, 9
+and 13 lines before a target. Empty and passing V each include early and
+late arms in both visit orders. The probe hits the primed row in empty V
+and turns to it from the VI row in passing V.
+
+The copied argument-26 worker retains the DPC Count origin and samples
+Cause through the same dependent read. The schedule, trace and packet
+traffic stay outside that worker's measured interval. Each visit checks
+the loaded word, a direct IP2 transition, the beam and the qualified
+early or late deadline. The Count gap between scheduled lines also
+checks that the arm stayed within one field.
+
+On the host, unwrap Count and recover the first-high Cause timestamp
+`C` in CPU clocks at DPC-relative residue `p`. The differences of
+`(2*C + p)/3` give sampled ticks on the RCP grid. For a period `L` and
+first phase `x[0]`, each observed line constrains
+`x[i] = tick[i] - tick[0] - (n[i] - n[0])*L + x[0]` to `[0,1]`.
+Intersect these constraints across the arm before looking at any read
+deadline. Earlier release is consistent with `x[i]` above
+`11 - 8*L/3094` in empty V or `3*L/3094 - 3` in passing V. The
+analyzer also compares fixed 0.729 and 0.740 boundaries for empty V.
+The fit assumes a constant period within the arm. Ambiguous intervals,
+infeasible fits and contradictions are reported as diagnostics. Both
+original early slots remain in the ROM verdict.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vrw-train.z64 2414 1c
+python3 -B tools/check_icache_vi_rows.py --check vrw-train.bin
+python3 -B tools/analyze_icache_vi_release.py vrw-train.bin
+```
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
