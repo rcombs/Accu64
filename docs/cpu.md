@@ -1208,6 +1208,45 @@ Cause paths can have their own propagation delays.
 python3 -B tools/check_vi_compare_sample.py vcs1.bin --check --rows
 ```
 
+## VI compare wakeup from an idle branch
+
+**#2544** checks interrupt delivery while a cached branch jumps to
+itself with a NOP delay slot. A matched loop increments a register
+before branching back. Both use the same resident instruction line,
+successive fields of progressive NTSC timing, empty fetch windows,
+and VI compare at half-line 210. The six fields use idle, active,
+active, idle, idle, active order.
+
+The worker brackets VI_CURRENT changing from 206 to 208. It opens
+interrupt delivery at a fixed Count age from the closing stamp, then
+records a second Count before transferring to the selected loop. Only
+VI is enabled in MI. CPU delivery enables IP2 and the IP7 watchdog.
+The worker admits either Count half and does not steer to a CPU/RCP
+phase. Neither loop reads memory or polls the pending bits.
+
+The cached general vector stamps Count in the handler jump delay slot.
+The handler records Cause, EPC, Status, loop progress, MI_INTR and
+VI_CURRENT. It acknowledges VI at VI_CURRENT, clears the watchdog by
+writing CP0 Compare and returns through a common ERET continuation.
+The grade checks that the saved EPC and BD describe an instruction in
+the selected loop and that only the active loop made register progress.
+
+For each VI delivery the ROM checks arrival against the preceding line
+bracket, one regular NTSC line later. The watchdog sits 4,096 Count
+ticks from the bracket's closing stamp, after the expected compare and
+before another line can finish. A seventh field moves VI compare beyond
+the beam and requires IP7 to recover the same idle loop. IP7 fails a VI
+arm even when the watchdog successfully recovers it. Cleanup
+restores the vector, EPC, cache-tag registers, Compare, VI configuration,
+MI mask and Status through the usual guard.
+[VR4300 User's Manual §§6.3.3–6.3.7, 6.4.9 and 6.4.18](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-idle.z64 2544 0
+python3 -B tools/check_vi_idle_wakeup.py --check vi-idle.bin
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
