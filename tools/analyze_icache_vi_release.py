@@ -5,9 +5,10 @@ import argparse
 import json
 from collections import Counter
 from fractions import Fraction
+from itertools import combinations
 from pathlib import Path
 
-from check_icache_vi_rows import LINES, TRAIN_LINES, decode
+from check_icache_vi_rows import INTERVAL_OFFSETS, INTERVAL_PATHS, LINES, TRAIN_LINES, decode
 
 
 def irq_ticks(rows):
@@ -136,6 +137,57 @@ def analyze(packet, arm_lines, witness_slack=Fraction(0), threshold_slack=Fracti
                 threshold_contrasts=contrasts, examples=evidence)
 
 
+def analyze_intervals(packet, witness_slack):
+    """Compare exact spans and orderings within each full-stamp v4 arm."""
+    if not packet["ok"]:
+        raise ValueError("interval inference requires a complete passing capture")
+    summary = {path: Counter() for path in INTERVAL_PATHS}
+    successor_gaps = {path: {3: Counter(), 7: Counter()} for path in INTERVAL_PATHS}
+    witnesses = []
+    steps = len(INTERVAL_OFFSETS)
+    for at in range(0, len(packet["rows"]), steps):
+        rows = packet["rows"][at:at + steps]
+        path = rows[0]["path"]
+        counts = summary[path]
+        counts["arms"] += 1
+        ticks = irq_ticks(rows)
+        _, _, polygon = phase_region(INTERVAL_OFFSETS, ticks, witness_slack)
+        counts["infeasible_irq_fits"] += not polygon
+        if path == "early":
+            slots = [row["release_slots"] for row in rows]
+            release = [tick + delay for tick, delay in zip(ticks, slots, strict=True)]
+            counts.update(f"read_{delay}_slots" for delay in slots)
+        for first in range(3):
+            a, b, c = first, first + 3, first + 6
+            irq_gaps = (ticks[b] - ticks[a], ticks[c] - ticks[b])
+            context = dict(rows=[at + i for i in (a, b, c)], path=path, irq_gaps=irq_gaps)
+            if abs(irq_gaps[0] - irq_gaps[1]) > 1:
+                counts["irq_span_reversals"] += 1
+                witnesses.append(dict(kind="irq_span", **context))
+            if path == "early":
+                release_gaps = (release[b] - release[a], release[c] - release[b])
+                if abs(release_gaps[0] - release_gaps[1]) > 1:
+                    counts["release_span_reversals"] += 1
+                    counts["release_span_with_equal_irq"] += irq_gaps[0] == irq_gaps[1]
+                    witnesses.append(dict(kind="release_span", release_gaps=release_gaps, **context))
+        for offset, distance in ((1, 3), (2, 7)):
+            pairs = [(i, ticks[i + offset] - ticks[i]) for i in range(0, steps, 3)]
+            successor_gaps[path][distance].update(gap for _, gap in pairs)
+            if path != "early":
+                continue
+            for (a, first_gap), (b, second_gap) in combinations(pairs, 2):
+                if (first_gap - second_gap) * (slots[a] - slots[b]) < 0:
+                    same_opening = ((rows[a]["irq"], rows[a]["irq_phase"])
+                                    == (rows[b]["irq"], rows[b]["irq_phase"]))
+                    counts[f"plus_{distance}_reversals"] += 1
+                    counts[f"plus_{distance}_reversals_with_matching_irq"] += same_opening
+                    witnesses.append(dict(kind="successor", path=path, distance=distance,
+                                          rows=[at + i for i in (a, a + offset, b, b + offset)],
+                                          irq_gaps=(first_gap, second_gap), slots=(slots[a], slots[b]),
+                                          matching_irq=same_opening))
+    return dict(paths=summary, successor_gaps=successor_gaps, witnesses=witnesses)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("captures", nargs="+", type=Path)
@@ -149,6 +201,9 @@ def main():
     results = {}
     for capture in args.captures:
         packet = decode(capture.read_bytes())
+        if packet["version"] == 4:
+            results[str(capture)] = analyze_intervals(packet, args.witness_slack)
+            continue
         schedules = {1: LINES, 3: TRAIN_LINES}
         if packet["version"] not in schedules:
             parser.error(f"{capture} has no same-field train")

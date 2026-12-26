@@ -421,6 +421,7 @@ done:
 }
 
 #include "icache_vi_train.inc"
+#include "icache_vi_intervals.inc"
 
 #undef VRW_DATA
 #undef VRW_CODE_FN

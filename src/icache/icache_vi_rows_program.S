@@ -5,12 +5,13 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.110.vi_rows,"a",@progbits
     .balign 32
-    .globl vrw_image
 
-/* a0 = target VI_CURRENT, a1 = stamps, a2 = KSEG1 word, a3 = loop count.
-   Do all stack traffic before warming or after the dependent read.
+/* a0 = target VI_CURRENT, a1 = stamps, a2 = KSEG1 word or control value,
+   a3 = loop count. Do all stack traffic before warming or after the close.
    VR4300 UM §§4.6.5, 6.3.3, 6.3.6 and 11.3.3. */
-vrw_image:
+    .macro vrw_worker image, load
+    .globl \image
+\image:
     addiu   $sp,$sp,-80
     .set off,0
     .irp reg,16,17,18,19,20,21,22,23,30,31
@@ -81,7 +82,11 @@ vrw_image:
 6:  .rept 6
     nop
     .endr
+    .if \load
     lw      $a2,0($a2)
+    .else
+    or      $a2,$a2,$zero
+    .endif
     or      $a2,$a2,$zero
     mfc0    $a0,$9
     mfc0    $a3,$9
@@ -106,7 +111,10 @@ vrw_image:
     .endr
     jr      $ra
      addiu  $sp,$sp,80
-    .org vrw_image + VRW_BYTES
+    .org \image + VRW_BYTES
+    .endm
+
+    vrw_worker vrw_image, 1
 
     .balign 32
     .globl vrp_image
@@ -266,4 +274,8 @@ vrp_image:
     jr      $ra
      addiu  $sp,$sp,80
     .org vrp_image + VRP_BYTES
+
+    .section .rodata.accu64.after_scopes.final.115.vi_intervals,"a",@progbits
+    .balign 32
+    vrw_worker vrw_register_image, 0
     .set pop

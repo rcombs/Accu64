@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the closed-H VI row and service probes in #2414 arguments 26–28."""
+"""Decode the closed-H VI row and service probes in #2414."""
 
 import argparse
 import json
@@ -14,11 +14,15 @@ HEADER = Struct(">8I")
 DEVICE = Struct(">20I")
 ROW = Struct(">10I")
 PHASE_ROW = Struct(">16I")
+INTERVAL_ROW = Struct(">28I")
 LAYOUTS = ((320, 0), (320, 128), (320, 2048), (320, 96), (320, 104), (320, 120),
            (316, 336), (308, 1008), (256, 1280))
 LINES = (*range(4, 50, 3), 85, 97, 106, 112)
 TRAIN_LINES = (4, 10, 14, 18, 23, 35, 39, 43, 48, 60, 64, 68, 73, 85, 89, 93,
                98, 110, 114, 118, 123, 135, 139, 143, 148, 160, 164, 168, 173, 186)
+INTERVAL_STARTS = (4, 13, 19)
+INTERVAL_OFFSETS = (0, 3, 7, 81, 84, 88, 162, 165, 169)
+INTERVAL_PATHS = ("early", "register", "late", "late", "register", "early")
 GROUPS = 4 * len(LAYOUTS)
 TOTAL = GROUPS * 8 * len(LINES)
 OFFSET = HEADER.size + GROUPS * 2 * DEVICE.size
@@ -50,8 +54,11 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("truncated VRW1 header")
     magic, version, flags, count, origin, scan, prime, code = HEADER.unpack_from(data)
-    if magic != 0x56525731 or version not in (1, 2, 3) or (mailbox and mailbox["parameter"] != 25 + version):
+    parameters = {1: 26, 2: 27, 3: 28, 4: 32}
+    if magic != 0x56525731 or version not in parameters or (mailbox and mailbox["parameter"] != parameters[version]):
         raise ValueError("invalid VRW1 header")
+    if version == 4:
+        return decode_intervals(data, mailbox, flags, count, origin, scan, prime, code)
     phase_sweep = version == 2
     train = version == 3
     lines = {1: LINES, 2: (4, 5, 6), 3: TRAIN_LINES}[version]
@@ -135,6 +142,64 @@ def decode(data):
     mismatches = [r["index"] for r in rows if not r.get("match")]
     return dict(mailbox=mailbox, version=version, flags=flags, count=count, total=total, origin=origin, scan=scan, prime=prime,
                 code=code, states=states, rows=rows, mismatches=mismatches,
+                ok=not flags and count == total and not mismatches)
+
+
+def decode_intervals(data, mailbox, flags, count, origin, scan, prime, code):
+    arms = 12 * len(INTERVAL_STARTS)
+    offset = HEADER.size + len(INTERVAL_PATHS) * 2 * DEVICE.size
+    total = len(INTERVAL_PATHS) * arms * len(INTERVAL_OFFSETS)
+    if count > total or len(data) != offset + count * INTERVAL_ROW.size:
+        raise ValueError("invalid VI interval packet size")
+    states = [dict(zip(DEVICES, state, strict=True)) for state in DEVICE.iter_unpack(data[HEADER.size:offset])]
+    if not flags:
+        if (scan, prime, code) != (0x1ced80, 0x1a0400, 0x801a8800):
+            raise ValueError("unexpected VI interval placement")
+        for index, state in enumerate(states):
+            if ((state["origin"], state["width"], state["h_start"], state["v_start"], state["h_sync"])
+                    != (scan, 320, 0, 0x03ff0000, 3093) or not state["ri_refresh"] & 0x20000):
+                raise ValueError(f"invalid VI interval snapshot at {index}")
+            if index % 2 and (state["ri_refresh"] ^ states[index - 1]["ri_refresh"]) & ~0x10000:
+                raise ValueError(f"refresh changed in VI interval visit {index // 2}")
+    rows = []
+    for index, raw in enumerate(INTERVAL_ROW.iter_unpack(data[offset:])):
+        n, after, t0, t1, t2, t3, word, *cause = raw
+        block, step = divmod(index, len(INTERVAL_OFFSETS))
+        group, arm = divmod(block, arms)
+        path = INTERVAL_PATHS[group]
+        ip2 = sum(((value >> 10) & 1) << i for i, value in enumerate(cause))
+        irq = (ip2 & -ip2).bit_length() - 1
+        row = dict(index=index, group=group, arm=arm, path=path, n=n, after=after,
+                   stamp=[t0, t1, t2, t3], word=word, cause=cause, ip2=ip2, irq=irq)
+        rows.append(row)
+        half, last = elapsed(t0, t1) - 1, elapsed(t2, t3)
+        start = INTERVAL_STARTS[arm % len(INTERVAL_STARTS)]
+        valid = (n == start + INTERVAL_OFFSETS[step] and after == 124 + 2 * n
+                 and half in (0, 1) and last in (0, 1) and 0 < irq < len(cause)
+                 and ip2 == (1 << len(cause)) - (1 << irq))
+        if not valid:
+            row["match"] = False
+            continue
+        phase = (2 * elapsed(origin, t0) + half + 4) % 3
+        irq_phase = (phase + irq) % 3
+        close = 2 * elapsed(t0, t2) + last - half - 4
+        if path == "register":
+            clocks, expected = close, [31]
+        elif path == "late":
+            clocks = close - 221
+            expected = deadlines(0, 0, False, True, True, (phase + 221) % 3)
+        else:
+            clocks = close - irq
+            expected = deadlines(0, 0, False, True, False, irq_phase)
+            row["release_slots"] = (2 * (clocks + 1) + 1 - irq_phase) // 3
+        row.update(irq_phase=irq_phase, clocks=clocks, expected=expected,
+                   match=irq_phase != 2 and clocks in expected and word == 0x2d96b853)
+        if step:
+            previous = rows[index - 1]
+            row["match"] &= 0 < elapsed(previous["stamp"][0], t0) < 4096 * (n - previous["n"])
+    mismatches = [row["index"] for row in rows if not row["match"]]
+    return dict(mailbox=mailbox, version=4, flags=flags, count=count, total=total, origin=origin,
+                scan=scan, prime=prime, code=code, states=states, rows=rows, mismatches=mismatches,
                 ok=not flags and count == total and not mismatches)
 
 
