@@ -2148,6 +2148,31 @@ placements 64 and 960.
 [Raw result format](results.md#text)
 [Qualification](qualification/timing-state.md#vi-current-publication-holdout)
 
+Selectors 5–8 probe the first reenable at CPU-clock spacing with H_TOTAL
+2047 and 3093 in forward and reverse order. Both windows are closed. The
+same copied CURRENT load is used for the Count-only lead-in and the visit
+that reads CONTROL first. Two warmed, disjoint I-cache ranges cover the
+original disable worker and the reenable sampler. The neutral path has no
+MMIO reads after the enable store and before CURRENT. Timestamps stay in
+registers through the dependent end of that read. A NOP sled sweeps the
+opening, and three-stamp Count sequences recover the CPU half of each
+opening and closing bound.
+
+The dense sweep covers all six enable phases. Shorter sweeps move the
+disable from nominal +64 to +960 Count or move the enable 224 Count
+earlier within the same old line. Independent stopped and running controls
+bracket the original line's next edge. The ROM checks that the early
+CURRENT aperture closes before the stopped reference and that a later zero
+read comes after it, within the first new line. At neutral openings through
++23 CPU clocks from the enable store, CURRENT must still be 56. Openings
+at +56 CPU clocks and later must return zero. The intervening reads retain
+their full apertures because a single monotone cutoff in CPU issue time
+does not fit all observed replies. The CONTROL readback must report pixel
+type 2 and is checked in its actual position relative to CURRENT.
+[SGI `rcp.h`, Video Interface registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L476)
+[VR4300 User's Manual, Count register](https://hack64.net/docs/VR43XX.pdf#page=164)
+[VRE1 decoder](../tools/check_vi_reenable.py)
+
 ## Stopped VI interrupt latch
 
 ID 2845 begins each arm with an empty NTSC field and brackets the

@@ -2026,6 +2026,20 @@ row array, with their extra brackets in visit order. Version 4 adds the
 reciprocal CONTROL-first scoped visits, whose middle read is CURRENT.
 [Decoder](../tools/check_vi_publication.py)
 
+Selectors 5–8 use `VRE1`. The header adds the copied sampler, CURRENT
+and CONTROL-first PCs to the VPS1 header fields. Each 100-byte row
+contains the original line bracket, disable close, disabled CURRENT,
+six Count stamps around the CONTROL enable store, six around the first
+CURRENT load and its raw value, the CONTROL read's opening, closing,
+raw value and packed opening and closing CPU halves, then the later
+CURRENT bracket and raw value and the row flags. Reference rows use the
+first CURRENT slot for the independent stopped or running read. Their
+offer, CONTROL and later slots are empty. The profile selects forward
+or reverse visit order. Bit 11 marks a reenable transition mismatch at a
+resolved early or late issue cut. Bit 10 also covers insufficient headroom
+relative to the stopped-only reference.
+[Decoder](../tools/check_vi_reenable.py)
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal

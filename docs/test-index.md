@@ -944,7 +944,7 @@ ID | Test | Run | Registration
 1231 | ri.refresh-bank-ref-row | [`row_witness`](../src/rdram/refresh_bank.c#L394) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L227)
 1232 | vi.setup-and-beam | [`accu_vi_setup_witness`](../src/vi/vi_setup.c#L151) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L228)
 1233 | vi.short-restart | [`accu_vi_restart_witness`](../src/vi/vi_setup.c#L340) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L229)
-1234 | vi.current-publication | [`accu_vi_publication_witness`](../src/vi/vi_setup.c#L523) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L230)
+1234 | vi.current-publication | [`accu_vi_publication_witness`](../src/vi/vi_setup.c#L524) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L230)
 1235 | vi.rsp-ai-count-rollover | [`accu_vi_rollover`](../src/vi/vi_rollover.c#L568) | [`refresh_bank.c`](../src/rdram/refresh_bank.c#L232)
 1240 | map.dpc.clock-write | [`dpc_clock`](../src/memory/memory_map.c#L248) → [`dpc_read_only`](../src/memory/memory_map.c#L224) | [`memory_map.c`](../src/memory/memory_map.c#L1114)
 1241 | map.rcp.read-only-word-writes | [`rcp_read_only`](../src/memory/memory_map.c#L254) | [`memory_map.c`](../src/memory/memory_map.c#L1115)
