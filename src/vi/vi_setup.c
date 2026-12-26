@@ -422,6 +422,7 @@ enum { PUB_ARMS = sizeof pub_delays / sizeof pub_delays[0] };
 
 #include "vi_publication.inc"
 #include "vi_reenable.inc"
+#include "vi_restart_strobe.inc"
 
 struct vi_pub_trial {
     uint32_t failed, off_write, on_write;
@@ -529,6 +530,10 @@ void accu_vi_publication_witness(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= VRS_2047_FORWARD) {
+        vrs_experiment(result, profile);
+        return;
+    }
     if (profile >= VRQ_2047_FORWARD) {
         vrq_experiment(result, profile);
         return;

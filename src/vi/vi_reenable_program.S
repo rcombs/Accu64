@@ -8,6 +8,8 @@
     .section .rodata
     .balign 32
     .globl vrq_image, vrq_end, vrq_enable, vrq_read, vrq_control
+    .globl vrs_dispatch, vrs_prepare, vrs_load, vrs_end
+    .globl vrq_warm_limit
 
     /* The half-rate Count (VR4300 User's Manual, Count register)
        gives the CPU half from each three-clock stamp pair. */
@@ -58,6 +60,7 @@ vrq_image:
     move    $s0,$a0
     move    $s6,$a2
     move    $s7,$a1
+vrq_warm_limit:
     addiu   $t1,$a1,vrq_end-vrq_image
     move    $t0,$a1
 1:  cache   0x14,0($t0)
@@ -80,8 +83,10 @@ vrq_image:
     addu    $s3,$s3,$t1
     lw      $t1,VRQ_ARM($s0)
     lw      $a3,VRQ_PHASE($s0)
+vrs_dispatch:
     sll     $t0,$t0,2
     addiu   $s4,$s7,.Lvrq_read_open-vrq_image
+.Lvrs_return:
     subu    $s4,$s4,$t0
     beqz    $t1,2f
      move   $s5,$s4
@@ -98,7 +103,7 @@ vrq_image:
     nop
     .endr
     b       .Lvrq_enable_open
-     nop
+     addiu  $k1,$s3,VRQ_LATE_AGE
     .balign 32
 .Lvrq_enable_open:
     nop
@@ -145,6 +150,28 @@ vrq_read:
     or      $v1,$v1,$zero
     vrq_close $s6,$s7,$t9
 4:  vrq_store VRQ_CONTROL,$s2,$s3,$s5,$s6,$s7,$t9,$v1
+    /* Only the sibling reads RI again, after both measured reads.
+       Keep the later CURRENT check on the same warmed path. A C
+       round trip here can miss the first-new-line deadline. */
+    lw      $t0,VRQ_PROBE_PORT($s0)
+    lui     $t1,0xa470
+    bne     $t0,$t1,5f
+     nop
+    mfc0    $t2,$9
+    lw      $t3,16($t0)
+    mfc0    $t4,$9
+    sw      $t2,VRQ_BANK_AFTER($s0)
+    sw      $t3,VRQ_BANK_AFTER+4($s0)
+    sw      $t4,VRQ_BANK_AFTER+8($s0)
+5:  mfc0    $t0,$9
+    subu    $t0,$t0,$k1
+    bltz    $t0,5b
+     nop
+    vrq_open $t4,$t5,$t6
+    lw      $v0,16($s1)
+    or      $v0,$v0,$zero
+    vrq_close $t0,$t1,$t2
+    vrq_store VRQ_LATE,$t4,$t5,$t6,$t0,$t1,$t2,$v0
     move    $v0,$zero
 .Lvrq_exit:
     ld      $t0,0($sp)
@@ -161,4 +188,32 @@ vrq_read:
      move   $sp,$t0
     .balign 32
 vrq_end:
+
+    /* Extended profiles install this runway and patch the two setup
+       words and the first-read operand. The enable, sled, opening and
+       closing PCs are unchanged. The bank sibling alone reads RI in
+       the hold between disabling and re-enabling VI. */
+vrs_prepare:
+    lw      $k0,VRQ_PROBE_PORT($s0)
+    lui     $t2,0xa470
+    beq     $k0,$t2,1f
+     nop
+    lui     $t2,0xa43f
+    ori     $t2,$t2,0xfff0
+    bne     $k0,$t2,2f
+     nop
+1:
+    mfc0    $t2,$9
+    lw      $t3,16($k0)
+    mfc0    $t4,$9
+    sw      $t2,VRQ_BANK_BEFORE($s0)
+    sw      $t3,VRQ_BANK_BEFORE+4($s0)
+    sw      $t4,VRQ_BANK_BEFORE+8($s0)
+2:  sll     $t0,$t0,2
+    b       .Lvrs_return
+     addiu  $s4,$s7,.Lvrq_read_open-vrq_image
+vrs_load:
+    lw      $v0,16($k0)
+    .balign 32
+vrs_end:
     .set pop

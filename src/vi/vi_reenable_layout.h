@@ -9,6 +9,11 @@
 #define VRQ_OFFER 20
 #define VRQ_CURRENT 44
 #define VRQ_CONTROL 72
+#define VRQ_PROBE_PORT 100
+#define VRQ_BANK_BEFORE 104
+#define VRQ_BANK_AFTER 116
+#define VRQ_LATE 128
+#define VRQ_LATE_AGE 1120
 #define VRQ_MAX_LAG 180
 #define VRQ_TIMED_WORK 0x120
 #define VRQ_STACK_BASE 0x300
