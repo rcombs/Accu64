@@ -43,30 +43,16 @@ static CADENCE_CODE void cadence_park_stage(void)
     dma_barrier();
 }
 
-static CADENCE_CODE void cadence_halted_open(void)
+static WRAPPING_OBSERVER unsigned cadence_parked(struct pressure_visit *v, struct spacing_live *live,
+                                                 bool halted, struct cadence_end *ends)
 {
     volatile uint32_t *const dmem = (void *)0xa4000000;
-    dmem[RSP_GFX_OBSERVATION / 4] = 0;
-    *sp_pc = RSP_GFX_ENTRY;
-    dma_barrier();
-    /* The launch command differs from the normal helper only in HALT. */
-    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
-                 SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SIG0 |
-                 SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
-    dma_barrier();
-}
-
-static CADENCE_CODE unsigned cadence_parked(struct pressure_visit *v, struct spacing_live *live,
-                                           bool halted, struct cadence_end *ends)
-{
     const uint32_t mem = sp_regs[0], dram = sp_regs[1], dp = dpc[DPC_CURRENT];
+    warm_spacing();
     if (!pair_phase(&v->phase))
         return 16u;
     const uint32_t start = TICKS_READ();
-    if (halted)
-        cadence_halted_open();
-    else
-        accu_rsp_yield_start(RSP_GFX_ENTRY, false);
+    pair_spacing_launch(halted);
     v->trial.release_hi = TICKS_READ() - start;
 
     /* Replay the same two deadlines from the RI-bracketed release.
@@ -79,7 +65,7 @@ static CADENCE_CODE unsigned cadence_parked(struct pressure_visit *v, struct spa
         pair_observe_gap(v, live, start, leg);
         ends[leg].status = *sp_status;
         ends[leg].mi = *mi_interrupt;
-        ends[leg].heartbeat = accu_rsp_yield_segments();
+        ends[leg].heartbeat = dmem[RSP_GFX_OBSERVATION / 4];
         ends[leg].mem = sp_regs[0];
         ends[leg].dram = sp_regs[1];
     }

@@ -113,6 +113,13 @@ SECTIONS {
     accu_cache_spacing_destination = ACCU_SCRATCH_BASE + ACCU_CACHE_SPACING_CODE_OFFSET;
     ASSERT(accu_cache_sustain_spacing_work_end - accu_cache_sustain_spacing_work <= ACCU_CACHE_SPACING_CODE_BYTES,
            "Dirty-prefix timing body exceeds its fixed scratch code view")
+    /* WPP2 and WPC1 keep their post-staging observer below the copied gap
+     * sampler's indices, including the paths between the two gaps. */
+    ASSERT((accu_wrapping_observer_start & 0x3fff) == 0 &&
+           accu_wrapping_observer_end - accu_wrapping_observer_start <= (ACCU_CACHE_SPACING_CODE_OFFSET & 0x3fff) &&
+           (ACCU_CACHE_SPACING_CODE_OFFSET & 0x3fff) + ACCU_CACHE_SPACING_CODE_BYTES <= 0x4000 &&
+           wpp_spacing_end - wpp_spacing_image <= ACCU_CACHE_SPACING_CODE_BYTES,
+           "Wrapping DMA observer and copied gap must fit on disjoint I-cache indices")
     accu_cache_beam_copy_destination = ACCU_SCRATCH_BASE + ACCU_BEAM_COPY_CODE_OFFSET;
     ASSERT(accu_cache_beam_copy_work_end - accu_cache_beam_copy_work <= ACCU_BEAM_COPY_CODE_BYTES,
            "Beam snapshot timing body exceeds its fixed scratch code view")

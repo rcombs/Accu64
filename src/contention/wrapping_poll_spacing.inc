@@ -36,7 +36,7 @@ _Static_assert(sizeof(struct spacing_packet) <= ACCU_probe_packet_BYTES &&
                sizeof(struct spacing_row) == 360 && offsetof(struct spacing_packet, rows) == 40,
                "WPP2 packet layout");
 
-extern const uint32_t wpp_spacing_image[], wpp_spacing_port[], wpp_spacing_access[], wpp_spacing_back[], wpp_spacing_end[];
+extern const uint32_t wpp_spacing_port[], wpp_spacing_access[], wpp_spacing_back[];
 
 static void install_spacing(const struct spacing_arm *arm)
 {
@@ -53,14 +53,14 @@ static void install_spacing(const struct spacing_arm *arm)
     }
     const uint32_t branch = (wpp_spacing_back[0] & 0xffff0000u) | ((wpp_spacing_back[0] - arm->nops) & 0xffffu);
     accu_install_code(code + back, &branch, sizeof branch);
-    for (size_t i = 0; i < words; i += 8)
-        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code + i) : "memory");
+    warm_spacing();
 }
 
 /* Phase labels repeat every three CPU clocks. Both stamps come before
  * the first access; subsequent phase drift and stalls are part of the
  * physical result. Count subtraction also covers a wrap after the origin. */
-static bool spacing_gap_valid(const struct spacing_row *r, unsigned leg, uint32_t origin)
+static __attribute__((noipa, section(".text.accu64.after_scopes.final.304.wrapping_grade")))
+bool spacing_gap_valid(const struct spacing_row *r, unsigned leg, uint32_t origin)
 {
     const struct spacing_stamps *s = &r->stamps[leg];
     const struct pressure_gap *g = &r->visit.gaps[leg];

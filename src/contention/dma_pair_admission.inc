@@ -108,6 +108,17 @@ static __attribute__((noinline)) void pair_gap(struct pressure_gap *gap, uint32_
 
 #include "wrapping_poll_spacing_layout.h"
 
+#define WRAPPING_OBSERVER __attribute__((noipa, section(".text.accu64.after_scopes.final.303.wrapping_observer")))
+
+extern const uint32_t wpp_spacing_image[], wpp_spacing_end[];
+
+static inline __attribute__((always_inline)) void warm_spacing(void)
+{
+    const uint32_t *const code = (const void *)ACCU_SCRATCH(cache_spacing_code);
+    for (size_t i = 0; i < (size_t)(wpp_spacing_end - wpp_spacing_image); i += 8)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code + i) : "memory");
+}
+
 struct spacing_stamps {
     uint32_t open, open_next, stop;
 };
@@ -127,9 +138,9 @@ _Static_assert(offsetof(struct spacing_stamps, open) == WPS_OPEN &&
 
 typedef uint32_t spacing_runner(uint32_t, struct spacing_stamps *, uint32_t, unsigned);
 
-static __attribute__((noinline)) void pair_spacing_gap(struct pressure_gap *gap, uint32_t start,
-                                                       unsigned age, struct spacing_live *live,
-                                                       unsigned leg)
+static WRAPPING_OBSERVER void pair_spacing_gap(struct pressure_gap *gap, uint32_t start,
+                                               unsigned age, struct spacing_live *live,
+                                               unsigned leg)
 {
     spacing_runner *const wait = (void *)ACCU_SCRATCH(cache_spacing_code);
     const uint32_t enter = TICKS_READ();
@@ -145,7 +156,7 @@ static __attribute__((noinline)) void pair_spacing_gap(struct pressure_gap *gap,
 
 /* Anchor after staging the RSP and warming the suppression slot. Refresh
  * stays enabled in every arm. Keep the RI traffic outside the timed pair. */
-static bool pair_phase(struct pressure_phase *phase)
+static WRAPPING_OBSERVER bool pair_phase(struct pressure_phase *phase)
 {
     volatile uint32_t *const ri = (void *)0xa4700010;
     const uint32_t began = TICKS_READ();
@@ -175,7 +186,7 @@ static bool pair_phase(struct pressure_phase *phase)
 
 /* Write directly into the visit slot. A structure return and the copy
  * into the slot can call libc while the SP transfer is still active. */
-static __attribute__((noinline, aligned(32))) void pair_dma_sample(
+static WRAPPING_OBSERVER __attribute__((aligned(32))) void pair_dma_sample(
     struct dma_pair_sample *sample, uint32_t start)
 {
     sample->sp.lo = TICKS_READ() - start;
@@ -201,18 +212,40 @@ static inline __attribute__((always_inline)) void pair_observe_gap(struct pressu
         pair_gap(&pressure->gaps[leg], start, age);
 }
 
+/* Keep the launch on the observer's cache indices. The parked case changes
+ * only the command's HALT bit. */
+static inline __attribute__((always_inline)) void pair_spacing_launch(bool halted)
+{
+    volatile uint32_t *const dmem = (void *)0xa4000000;
+    dmem[RSP_GFX_OBSERVATION / 4] = 0;
+    *sp_pc = RSP_GFX_ENTRY;
+    dma_barrier();
+    *sp_status = (halted ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT) |
+                 SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
+                 SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SIG0 |
+                 SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    dma_barrier();
+}
+
 static inline __attribute__((always_inline)) bool pair_admission_run_body(
     const struct dma_pair_geometry *g, struct dma_pair_admission_trial *t, bool autonomous,
     struct pressure_visit *pressure, struct spacing_live *spacing)
 {
     const uint32_t initial_dp = dpc[DPC_CURRENT];
     accu_dma_pair_admission_stage(g, autonomous);
+    /* Staging calls resident IMEM writers that may evict the copied gap
+     * sampler. Refill after staging and before acquiring the RI anchor. */
+    if (spacing)
+        warm_spacing();
     if (pressure && !pair_phase(&pressure->phase)) {
         t->failed = 128;
         return false;
     }
     uint32_t start = TICKS_READ();
-    accu_rsp_yield_start(RSP_GFX_ENTRY, false);
+    if (spacing)
+        pair_spacing_launch(false);
+    else
+        accu_rsp_yield_start(RSP_GFX_ENTRY, false);
     t->release_hi = TICKS_READ() - start;
     const bool suppress = pressure && pressure->arm != PRESSURE_SP;
     if (suppress)
@@ -338,7 +371,7 @@ static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geom
     return pair_admission_run_body(g, t, autonomous, pressure, NULL);
 }
 
-static __attribute__((noipa)) bool pair_spacing_run(const struct dma_pair_geometry *g,
+static WRAPPING_OBSERVER bool pair_spacing_run(const struct dma_pair_geometry *g,
     struct dma_pair_admission_trial *t, struct pressure_visit *pressure, struct spacing_live *spacing)
 {
     return pair_admission_run_body(g, t, true, pressure, spacing);
@@ -575,7 +608,15 @@ static const struct accu_parameter_range ranges_1576[] = {
 static const struct accu_parameters parameters_1576 = {
     .ranges = ranges_1576, .range_count = sizeof ranges_1576 / sizeof *ranges_1576,
 };
-const struct accu_test_meta accu_meta_1576 = {.parameters = &parameters_1576};
+static const struct accu_link_placement wrapping_placement[] = {
+    {.rank = 610, .alignment = 0x4000, .start_symbol = "accu_wrapping_observer_start"},
+    {.rank = 612, .end_symbol = "accu_wrapping_observer_end"},
+};
+const struct accu_test_meta accu_meta_1576 = {
+    .parameters = &parameters_1576,
+    .placements = wrapping_placement,
+    .placement_count = sizeof wrapping_placement / sizeof *wrapping_placement,
+};
 
 void accu_pair_admission_report(unsigned id, const struct accu_result *result,
                                 struct text_chunk *chunk, overlap_text_line emit)
