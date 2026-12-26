@@ -52,45 +52,45 @@ static void dsr_clock_sweep(struct dsr_packet *p, unsigned parameter, uint32_t i
     const unsigned prefix_count = ARRAY_COUNT(dsr_clock_prefixes);
     accu_install_code(ACCU_SCRATCH(grant_release_code), ros_sampler, RCD_BYTES);
     uint32_t epoch = 0;
-    bool installed_falling = false, have_epoch = false;
+    bool installed_falling = false;
     for (unsigned i = 0; i < DSR_CLOCK_ROWS; ++i) {
         const unsigned cell = reverse ? DSR_CLOCK_ROWS - 1 - i : i;
         const bool falling = cell >= DSR_CLOCK_GROUP;
         const unsigned slot = cell % DSR_CLOCK_GROUP;
-        const unsigned markers = slot * DSR_CLOCK_MARKERS / DSR_CLOCK_GROUP;
+        const unsigned pair = slot / 3, position = slot % 3;
+        /* Each two-shot pair has an independent marker outside its
+           launch sequence. The remaining marker bookends the polarity. */
+        const bool marker = position == 2 || slot == DSR_CLOCK_GROUP - 1;
         if (falling != installed_falling) {
             dsr_install(image, falling ? dsr_stream_fall_image : dsr_stream_image, 4);
             installed_falling = falling;
-            have_epoch = false;
         }
         struct dsr_clock_row *const entry = &p->clock[p->complete++];
-        *entry = (struct dsr_clock_row){
-            .is_marker = (slot + 1) * DSR_CLOCK_MARKERS / DSR_CLOCK_GROUP != markers,
-        };
+        *entry = (struct dsr_clock_row){.is_marker = marker};
         if (entry->is_marker) {
-            entry->flags = dsr_clock_mark(&entry->marker, p, markers, falling);
+            entry->flags = dsr_clock_mark(&entry->marker, p, pair, falling);
         } else {
-            const unsigned stream = slot - markers;
-            const unsigned plan = stream / DSR_CLOCK_ARMS, arm = stream % DSR_CLOCK_ARMS;
+            const unsigned plan = pair / prefix_count, prefix = pair % prefix_count;
+            const unsigned arm = prefix + position * prefix_count;
+            const bool first = position == (unsigned)reverse;
             const unsigned lead = plan ? DSR_CLOCK_FIRST + (plan - 1) * DSR_CLOCK_STEP : DSR_STREAM_QUIET;
-            const unsigned lines = dsr_clock_prefixes[arm % prefix_count];
+            const unsigned lines = dsr_clock_prefixes[prefix];
             struct dsr_space_row *const shot = &entry->stream;
             struct dsr_row *const row = &shot->row;
             *row = (struct dsr_row){.visit = reverse, .plan = plan, .geometry = arm, .phase = DSR_CLOCK_PHASE,
-                .trace = {.lead = lead, .dirty = arm < prefix_count ? DSR_STREAM_LINES : DSR_STREAM_CLEAN_PREFIX}};
+                .trace = {.lead = lead, .dirty = position ? DSR_STREAM_CLEAN_PREFIX : DSR_STREAM_LINES}};
             dsr_seed_words(DSR_TARGET, 4 * DSR_STREAM_LINES);
             dsr_seed_words(DSR_STREAM_VICTIM, 4 * DSR_STREAM_LINES);
             DSR_WORK->shift = epoch;
-            DSR_WORK->pen_prime = have_epoch;
+            DSR_WORK->pen_prime = !first;
             dsr_launch(p, row, (struct dsr_cut){lines, 4}, false, 0, row->phase);
             row->trace.tail = lines;
             shot->offer = DSR_WORK->offer;
-            if (!have_epoch) {
+            if (first)
                 epoch = row->trace.pre.count.hi;
-                have_epoch = true;
-            }
+            entry->scheduling_origin = epoch;
             row->flags = dsr_check_stream(p, shot, falling);
-            if ((shot->offer - epoch) % DSR_PERIOD)
+            if (!dsr_clock_pair_grid(epoch, shot->offer, row->trace.pre.count.hi, first))
                 row->flags |= DSR_BAD_GRID;
             entry->flags = row->flags;
         }

@@ -25,9 +25,23 @@ LOAD_SLOT = 9
 
 def marker_offset(step, version):
     index = 17 * step % MARK_OFFSETS
-    if version == 13:
+    if version != 14:
         return index - 48
     return DISTANT_OFFSETS[index] if index < len(DISTANT_OFFSETS) else -19 + (index - len(DISTANT_OFFSETS)) % 14
+
+
+def coordinates(slot, version):
+    if version == 15:
+        pair, position = divmod(slot, 3)
+        if position == 2 or slot == GROUP - 1:
+            return pair, None, None
+        plan, prefix = divmod(pair, len(PREFIXES))
+        return None, plan, prefix + position * len(PREFIXES)
+    markers = slot * MARKERS // GROUP
+    if (slot + 1) * MARKERS // GROUP != markers:
+        return markers, None, None
+    plan, arm = divmod(slot - markers, 2 * len(PREFIXES))
+    return None, plan, arm
 
 
 def decode(data):
@@ -40,7 +54,7 @@ def decode(data):
         raise ValueError("Truncated DSR1 header")
     h = HEADER.unpack_from(data)
     magic, version, profile, flags, complete, expected, stride, elapsed = h[:8]
-    if (magic != b"DSR1" or version not in (13, 14) or profile not in (27, 28) or expected != 2 * GROUP
+    if (magic != b"DSR1" or version not in (13, 14, 15) or profile not in (27, 28) or expected != 2 * GROUP
             or complete > expected or stride != ROW.size or len(data) != HEADER.size + complete * stride
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Unexpected DSR1 continuous-clock layout or selection")
@@ -49,8 +63,8 @@ def decode(data):
     for i, full in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         cell = expected - 1 - i if profile == 28 else i
         group, slot = divmod(cell, GROUP)
-        markers = slot * MARKERS // GROUP
-        marker = (slot + 1) * MARKERS // GROUP != markers
+        markers, plan, arm = coordinates(slot, version)
+        marker = markers is not None
         kind, bad, *w = full
         row = dict(index=i, group=group, marker=marker, flags=bad)
         if kind != marker:
@@ -71,7 +85,6 @@ def decode(data):
                        post=[w[j:j + 3] for j in range(12, 21, 3)],
                        confirm=[w[j:j + 3] for j in range(21, 27, 3)])
         else:
-            plan, arm = divmod(slot - markers, 2 * len(PREFIXES))
             mixed = arm >= len(PREFIXES)
             lines = PREFIXES[arm % len(PREFIXES)]
             lead = LEADS[plan]
@@ -87,6 +100,26 @@ def decode(data):
                        terminal=terminal, synced=sync, quiet=baseline,
                        excess=terminal - baseline, drain_excess=sync - baseline - 8,
                        i_tags=w[26:28], d_errors=w[28:30], words=w[30:33])
+            if version == 15:
+                anchor = w[35]
+                first = mixed == (profile == 28)
+                distance = relative(row["grid"], anchor)
+                displacement = relative(row["grid"], pre[1])
+                row.update(scheduling_origin=anchor, starts_pair=first,
+                           scheduling_periods=distance // PERIOD, grid_from_pre=displacement)
+                if row["stage"] and not bad:
+                    if first:
+                        valid = distance == displacement == 0
+                    else:
+                        previous = rows[-1]
+                        valid = (not previous["marker"] and previous["starts_pair"]
+                                 and previous["scheduling_origin"] == anchor
+                                 and previous["group"] == group and previous["lead"] == lead
+                                 and previous["lines"] == lines and previous["mixed"] != mixed
+                                 and 0 < distance <= 32 * PERIOD and distance % PERIOD == 0
+                                 and abs(displacement) <= 64)
+                    if not valid:
+                        raise ValueError(f"Invalid local scheduling reference at row {i}")
         rows.append(row)
     return dict(version=version, profile=profile, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
                 code=h[8], store=h[9], restart=h[10], target=h[11], victim=h[12], origin=origin,
@@ -297,6 +330,8 @@ def contrasts(rows, rates):
         age = opening_delta(clean, mixed, rates)
         pairs.append(dict(group=group, phase=phase, lead=lead, lines=lines,
                           rows=[clean["index"], mixed["index"]],
+                          shared_scheduling_origin=clean.get("scheduling_origin") == mixed.get("scheduling_origin")
+                          if "scheduling_origin" in clean else None,
                           clean_excess=clean["excess"], mixed_excess=mixed["excess"],
                           mixed_minus_clean=mixed["excess"] - clean["excess"],
                           mixed_minus_clean_sync=mixed["drain_excess"] - clean["drain_excess"],

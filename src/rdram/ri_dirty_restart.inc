@@ -1,4 +1,5 @@
 #include "ri_dirty_restart_layout.h"
+#include "ri_dirty_grid.h"
 #include "fault.h"
 #include "rdp/rdp_test.h"
 #include "ri_collision_layout.h"
@@ -57,6 +58,8 @@ enum {
     DSR_CLOCK_ROWS = 2 * DSR_CLOCK_GROUP,
     DSR_CLOCK_LOAD_CYCLES = 9,
 };
+_Static_assert(DSR_CLOCK_MARKERS == DSR_CLOCK_STREAMS / 2 + 1,
+               "DSR1 independent marker per pair plus one bookend");
 enum { DSR_PEN_LOCAL, DSR_PEN_OTHER, DSR_PEN_RESIDENT, DSR_PEN_PLACEMENTS };
 enum { DSR_MIX_BEFORE, DSR_MIX_PEN, DSR_MIX_FINAL, DSR_MIX_CUTS };
 static const uint8_t dsr_pair_geometries[] = {DSR_BEFORE, DSR_ALLOC, DSR_ALLOC_DWELL};
@@ -135,7 +138,10 @@ struct dsr_clock_marker {
 struct dsr_clock_row {
     uint32_t is_marker, flags;
     union {
-        struct dsr_space_row stream;
+        struct {
+            struct dsr_space_row stream;
+            uint32_t scheduling_origin;
+        };
         struct dsr_clock_marker marker;
     };
 };
@@ -514,7 +520,7 @@ static void dsr_mix_sweep(struct dsr_packet *p, unsigned parameter, bool grid,
                 /* BANK is sampled by dsr_check. The parity of elapsed
                    refresh periods does not determine that observation. */
                 if ((first && edge != pre) || distance % DSR_PERIOD ||
-                    (uint32_t)(edge - pre + 64) > 128)
+                    !dsr_grid_near(edge, pre))
                     r->flags |= DSR_BAD_GRID;
             }
             if (r->trace.done)
@@ -820,7 +826,7 @@ static unsigned dsr_check_stream(const struct dsr_packet *p, const struct dsr_sp
         2 * ((s->open[2] - p->origin) % 3) + dsr_count_half(s->open) != r->phase ||
         age < s->lead || age > s->lead + 80 || s->cut[0] - s->open[2] > DSR_PERIOD - 256 ||
         s->cut[0] - s->close[2] > 96 || s->post.count.lo - s->cut[2] > 64 ||
-        (uint32_t)(entry->offer - s->pre.count.hi + 64) > 128)
+        !dsr_grid_near(entry->offer, s->pre.count.hi))
         flags |= BAD_TRACE;
     if (!rfh_ri(s->pre.ri, p->initial_ri) || !rfh_ri(s->post.ri, p->initial_ri) ||
         !rfh_ri(s->next.ri, p->initial_ri) || (s->pre.ri & BANK) != (falling ? 0 : BANK) ||
@@ -1221,7 +1227,7 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
     memset(p, 0, offsetof(struct dsr_packet, rows));
     p->magic = DSR_MAGIC;
-    p->version = clock ? 13 : stream ? 11 : grid ? 10 : mixed ? 9 : pen ? 8 : spacing ? 7 : late ? 6 : paired ? 5 :
+    p->version = clock ? 15 : stream ? 11 : grid ? 10 : mixed ? 9 : pen ? 8 : spacing ? 7 : late ? 6 : paired ? 5 :
                  admission ? 4 : ladder ? 3 : 2;
     p->parameter = parameter;
     p->expected = clock ? DSR_CLOCK_ROWS : stream ? DSR_STREAM_ROWS :
