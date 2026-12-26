@@ -3941,6 +3941,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rso-mirror.z64 797 15
 python3 -B tools/check_cop1_refill_overlap.py raw.bin > mirror.json
 ```
 
+[Mirror qualification](qualification/cpu.md#rso2-mirrored-visible-refill-tap-splits)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send

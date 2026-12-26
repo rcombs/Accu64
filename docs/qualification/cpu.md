@@ -8492,3 +8492,57 @@ The addressed request SHA-256 is
 `1166fa91296a90cbf2a01a36054781ec4e8336cb4413a48fe99be7908bf4d5de`.
 The ROMs, console packets, and matched contrasts are under
 `Accu64Validation/runs/rso2-visible-refill-bank-1166fa91296a-scoped/`.
+
+## RSO2 mirrored visible refill tap splits
+
+The rebased #797 parameters `0x15` and `0x16` passed 120 visits
+each on independent NTSC Expansion Pak SummerCart64 direct boots.
+The #797:0x13 placement holdout passed all 112 visits. Compact
+Default retained the exact 5,189 Count result from the passing
+`8dccea6f` main receipt. The compact USB dispatch took 242.825 ms.
+
+The demand, alias, and cold tail were at physical `0x1bc1c0`,
+`0x1be1c0`, and `0x1bcbb0`. The installed first load and consumer
+were at cached `0x801ab820` and `0x801ab87c`. The copied reader
+and phase observer were reused. The shared guarded DPC origin starts
+each sweep. The launch gate and stamps keep physical phase 2 and
+bracket the halfline-192 +256 Count opening. The RI poll ends before
+the primer and timed train, and the second RI sample follows the
+ordered stamp. Default still uses its compact callback.
+
+The table gives signed lower-tap minus higher-tap and one-row minus
+higher-tap differences in visible-minus-empty excess. It includes
+every quartet with intersecting VI and RI apertures, equal realized
+CPU phase and a common prelaunch refresh BANK witness from the two
+scored captures. Both orders contribute matched lower-versus-higher
+quartets for both placements and both lengths.
+
+| Placement | Records | Lower split issue / through SYNC (Count) | One row issue / through SYNC (Count) |
+| --- | ---: | ---: | ---: |
+| Same 1 MiB region | 8 | −33…−7 / −48…−8 | −47…−24 / −61…−24 |
+| Same 1 MiB region | 16 | −116…−48 / −116…−63 | −124…−62 / −123…−76 |
+| Other 1 MiB region | 8 | −14…+18 / −13…+18 | −35…+3 / −34…+3 |
+| Other 1 MiB region | 16 | −11…+15 / −10…+15 | −46…−3 / −47…−3 |
+
+The same-bank split direction affects the measured cost at both
+prefix lengths. The other-bank lower-versus-higher differences
+overlap zero. The CPU intervals support a tap-placement effect
+under same-bank contention. The exact order and count of VI bus
+requests remain unobserved.
+
+In draft qualification, the faster other-bank one-row eight-record
+visits took 548–550 Count at issue. A matched 577-Count control
+shared the phase, opening and refresh brackets, RI readback, and
+tail and SYNC durations. The difference appeared by the issue
+stamp. The final grader uses the quiet baseline as the lower
+bound with margin and keeps separate through-SYNC bands at the
+16-record cut. Every retained visit receives its own checks.
+
+The addressed request SHA-256 is
+`33a6635c0f1357f6fbaa2ab20c5a7039d3ee9bceb362d3d6b39aa3e3a3b380c2`.
+The unselected candidate ROM SHA-256 is
+`9a8028a87c6a66eed52b26f2c86b189fab9bed4ad64f4c2c4348c32989f480ce`.
+The archives retain the scoped ROMs, raw packets, matched
+contrasts, the archived native-control replay, and build and
+host checks under `Accu64Validation/runs/rso2-mirror-tap-split-33a6635c0f13-scoped/`.
+[Fixture and decoder](../cpu.md#mirrored-visible-refill-tap-splits)
