@@ -262,4 +262,58 @@ scw_branch:
      nop
     addiu   $t0,$t0,2
 1:
+    .balign 64
+    .globl snc_bodies, snc_tail, snc_bad_tail, snc_no_status, snc_no_store, snc_early_tap
+/* The straight path starts two words into the image so it retires the
+   same number of instructions and keeps the SW and exit words fixed.
+   The BNEL slots must be annulled (VR4300 UM §4.6.5 and BNEL). The
+   first condition uses the dependent reply, the second the idle SI
+   status. Only the SFE1 scratch data word, at PIF RAM + 0, is written. */
+snc_bodies:
+    .irp likely,0,1
+    .if !\likely
+    nop
+    nop
+    .endif
+    lw      $v0,0($s1)
+    or      $t3,$v0,$zero
+    .if \likely
+    bnel    $t3,$s3,1f
+     addiu  $t0,$t0,0x100
+1:
+    .else
+    or      $t3,$t3,$zero
+    .endif
+    addiu   $t0,$t0,1
+    ori     $t2,$zero,2
+    ori     $a1,$zero,3
+    lw      $a1,24($a3)
+    andi    $t1,$a1,0x1003
+    .if \likely
+    bnel    $t1,$zero,2f
+     addiu  $t0,$t0,0x200
+2:
+    .else
+    or      $t1,$t1,$zero
+    .endif
+    sw      $a2,-8($s1)
+    addiu   $t0,$t0,2
+    or      $t2,$a2,$zero
+    jr      $s7
+     addiu  $t0,$t0,4
+    .endr
+snc_tail:
+    mfc0    $a3,$9
+    nop                         /* Matched NOP or zero-seed Count write. */
+    addiu   $t0,$t0,8
+    jr      $ra
+     addiu  $t0,$t0,16
+snc_bad_tail:
+    addiu   $t0,$t0,0x408
+snc_no_status:
+    or      $a1,$fp,$zero
+snc_no_store:
+    or      $t2,$a2,$zero
+snc_early_tap:
+    mfc0    $t2,$9
     .set pop

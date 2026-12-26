@@ -51,7 +51,7 @@ def decode(raw):
         reference, opened, returned, late_open, late_close = (row[n:n + 3] for n in (6, 9, 12, 15, 18))
         sample = dict(flags=row[5], reference=reference, opened=opened, returned=returned,
                       late_open=late_open, late_close=late_close, early_count=row[21],
-                      origin=row[35], bank_edge=row[33:35], warm_tags=row[31:33],
+                      origin=row[35], bank_edge=row[32:34], warm_tags=row[30:32],
                       worker_pc=row[37], si_status=(row[36], row[38]), mi=row[39:41], ri=row[41:43])
         key = 'write' if reset else 'retain'
         arms = pairs[-1]['arms']

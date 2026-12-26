@@ -18,6 +18,10 @@ enum {
     SCW_VARIANTS = 2 * SCW_GAPS + 2,
     SCW_PAIRS = SCW_VARIANTS * SRT_PHASES * SRT_BANKS,
     SCW_ROWS = 2 * SCW_PAIRS,
+    SNC_MAGIC = 0x534e4331, /* SNC1 */
+    SNC_LOAD = 0, SNC_STRAIGHT, SNC_NO_STORE, SNC_FALL, SNC_CHAIN, SNC_EARLY_TAP, SNC_MODES,
+    SNC_PAIRS = SNC_MODES * SRT_PHASES * SRT_BANKS,
+    SNC_ROWS = 2 * SNC_PAIRS,
 };
 
 struct srt_sample {
@@ -37,10 +41,10 @@ struct srt_packet {
     struct srt_row rows[];
 };
 struct srt_backup {
-    uint32_t body[SRT_BODY_WORDS], landing[SRT_BANKS][SCW_WORDS];
+    uint32_t body[SRT_BODY_WORDS], landing[SRT_BANKS][SNC_WORDS];
     uint32_t count, compare, cause;
     unsigned landing_words;
-    bool active, reset_epoch;
+    bool active, reset_epoch, neutral_store;
 };
 static const uint32_t srt_destination[SRT_BANKS] SRT_CONST = {SRT_RETURN_IMEM, SRT_RETURN_DMEM};
 extern const uint32_t srt_caller[], srt_caller_end[], srt_return[], srt_read[], srt_landing[];
@@ -54,7 +58,7 @@ _Static_assert((2 * SRT_IDLE_AGE) % SRT_PERIOD == 0 &&
                offsetof(struct srt_sample, filtered) == SRT_FILTERED &&
                offsetof(struct srt_sample, worker) == SRT_WORKER_PC &&
                sizeof(struct srt_row) == 172 && offsetof(struct srt_packet, rows) == 128 &&
-               SRT_COUNT_ROWS <= SRT_ROWS &&
+               SRT_COUNT_ROWS <= SRT_ROWS && SNC_ROWS <= SCW_ROWS &&
                sizeof(struct srt_packet) + SCW_ROWS * sizeof(struct srt_row) +
                    sizeof(struct srt_backup) <= ACCU_probe_packet_BYTES &&
                (SRT_RETURN_IMEM ^ SRT_RETURN_DMEM) == 0x1000 &&
@@ -90,14 +94,35 @@ static SRT_CODE bool srt_restore(void)
     return restored;
 }
 
+/* SNC1 offers only the saved value of the first data word. A failed
+   replay can restore that word directly while SI is still masked.
+   Never fall back to writing the packet or triggering Joybus DMA. */
+static SRT_CODE bool snc_restore_data(void)
+{
+    if (!wait_idle())
+        return false;
+    const uint32_t original = uncached_scratch()->saved[0];
+    if (pif_ram[0] != original) {
+        acknowledge();
+        *(volatile uint32_t *)(uintptr_t)pif_ram = original;
+        fence();
+        if (!wait_completion())
+            return false;
+    }
+    acknowledge();
+    return pif_ram[0] == original && !(si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT)) && !(*mi_irq & MI_SI);
+}
+
 static SRT_CODE void srt_cleanup(void)
 {
+    volatile struct srt_backup *const save = srt_saved();
     srt_restore();
+    if (save->neutral_store)
+        snc_restore_data();
     accu_probe_restore_video();
     /* Like SCB1, the cold terminal profile saves the original epoch.
        Restore it on normal exit and on an exception. Rewriting
        Compare clears its interrupt (VR4300 UM §6.3.4). */
-    volatile struct srt_backup *const save = srt_saved();
     if (save->reset_epoch) {
         __asm__ volatile("mtc0 %0,$9; nop; nop; nop" :: "r"(save->count) : "memory");
         if (!(save->cause & SRT_TIMER) && (C0_CAUSE() & SRT_TIMER))
@@ -106,11 +131,11 @@ static SRT_CODE void srt_cleanup(void)
     }
 }
 
-static SRT_CODE bool srt_save_and_install(bool window)
+static SRT_CODE bool srt_save_and_install(unsigned landing_words)
 {
     volatile struct srt_backup *const save = srt_saved();
     volatile const uint32_t *const body = (const void *)SRT_BODY;
-    save->landing_words = window ? SCW_WORDS : SRT_LANDING_WORDS;
+    save->landing_words = landing_words;
     for (unsigned i = 0; i < SRT_BODY_WORDS; ++i)
         save->body[i] = body[i];
     for (unsigned bank = 0; bank < SRT_BANKS; ++bank) {
@@ -119,7 +144,7 @@ static SRT_CODE bool srt_save_and_install(bool window)
             save->landing[bank][i] = dest[i];
     }
     save->active = true;
-    if (!window)
+    if (landing_words == SRT_LANDING_WORDS)
         for (unsigned bank = 0; bank < SRT_BANKS; ++bank)
             if (!srt_write(srt_destination[bank], srt_landing, SRT_LANDING_WORDS))
                 return false;
@@ -362,11 +387,13 @@ static SRT_CODE void srt_grade_count(struct accu_result *result, volatile struct
 }
 
 #include "si_sp_count_window.inc"
+#include "si_sp_neutral_chain.inc"
 
 static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profile)
 {
     const bool window = profile == SCW_FORWARD || profile == SCW_REVERSE;
-    const bool count_bridge = profile == SRT_COUNT_BRIDGE || window;
+    const bool chain = profile == SNC_FORWARD || profile == SNC_REVERSE;
+    const bool count_bridge = profile == SRT_COUNT_BRIDGE || window || chain;
     if (count_bridge) {
         struct accu_scope_selection selection;
         if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
@@ -386,6 +413,7 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     data_cache_hit_writeback_invalidate(CachedAddr((const void *)save), sizeof *save);
     save->active = false;
     save->reset_epoch = false;
+    save->neutral_store = false;
     save->count = C0_COUNT();
     save->compare = C0_COMPARE();
     save->cause = C0_CAUSE();
@@ -393,20 +421,20 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     accu_on_cleanup(srt_cleanup);
 
     volatile struct srt_packet *const p = UncachedAddr(ACCU_SCRATCH(probe_packet));
-    const unsigned capacity = window ? SCW_ROWS : SRT_ROWS;
+    const unsigned capacity = chain ? SNC_ROWS : window ? SCW_ROWS : SRT_ROWS;
     const size_t packet_bytes = sizeof *p + capacity * sizeof p->rows[0];
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), packet_bytes);
     memset((void *)p, 0, packet_bytes);
     const uint32_t start = C0_COUNT();
-    p->magic = window ? SCW_MAGIC : SRT_MAGIC;
-    p->version = 1;
+    p->magic = chain ? SNC_MAGIC : window ? SCW_MAGIC : SRT_MAGIC;
+    p->version = chain ? 2 : 1;
     p->profile = profile;
     p->expected = profile == SRT_COUNT_BRIDGE ? SRT_COUNT_ROWS : capacity;
     p->stride = sizeof(struct srt_row);
     p->caller = SRT_CALLER;
     p->load = SRT_CALLER + 4 * (srt_read - srt_caller);
     p->returned = SRT_CALLER + 4 * (srt_return - srt_caller);
-    p->body = SRT_BODY;
+    p->body = chain ? SRT_RETURN_IMEM : SRT_BODY;
     p->destination[0] = srt_destination[0];
     p->destination[1] = srt_destination[1];
     volatile const uint32_t *const saved = uncached_scratch()->saved;
@@ -416,17 +444,20 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     p->refresh[0] = *ri;
     srt_sp(p->sp[0]);
     const size_t bytes = 4 * (srt_caller_end - srt_caller);
+    const unsigned landing_words = chain ? SNC_WORDS : window ? SCW_WORDS : SRT_LANDING_WORDS;
     uint32_t origin;
     if (bytes > ACCU_si_stream_code_BYTES || !(p->refresh[0] & SIR_RI_ENABLE) ||
         (p->sp[0][0] & 0xdu) != 1u || p->sp[0][3] || p->sp[0][4] || accu_refresh_devices_busy() ||
-        !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin) || !srt_save_and_install(window)) {
+        !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin) || !srt_save_and_install(landing_words)) {
         p->flags |= SRT_BAD_SETUP;
     } else {
         p->origin = origin;
         p->video[0] = video[0];
         p->video[1] = video[9];
         accu_install_code((void *)SRT_CALLER, srt_caller, bytes);
-        if (window)
+        if (chain)
+            snc_collect(p, profile == SNC_REVERSE);
+        else if (window)
             scw_collect(p, profile == SCW_REVERSE);
         else if (count_bridge)
             srt_collect_count(p);
@@ -449,7 +480,9 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     p->elapsed = count_bridge ? 0 : C0_COUNT() - start;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
-        if (window)
+        if (chain)
+            snc_grade(result, p, profile == SNC_REVERSE);
+        else if (window)
             scw_grade(result, p);
         else if (count_bridge)
             srt_grade_count(result, p);
