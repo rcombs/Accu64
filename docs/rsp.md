@@ -5138,6 +5138,41 @@ asserted at slot 24. The later +10 gate with one runway instruction
 also checks new RD_LEN at slot 24. The earlier slot-24 samples and
 the other inner length taps retain their crossover observations.
 
+The active controls also grade the absolute release-to-marker
+aperture in quarter Count. Phases 0, 1, 3 and 4 require
+1,064–1,068 and phases 2 and 5 require 1,068–1,072. The
+matched relative checks still apply to the other visitors.
+
+### SMP1 isolated SP interrupt marker
+
+#2856 parameters 5 and 6 run a DMA-idle companion in reciprocal
+order. The CPU releases the preloaded RSP at the SOP2 store PC
+`0x80216794` after the guarded DPC origin and BANK alignment.
+The RSP moves a single `MTC0` to SP_STATUS from IMEM `0x550`
+through `0x564` in instruction steps. Its BREAK stays fixed and
+interrupt-on-BREAK is disabled. The dry controls omit the marker.
+CPU interrupts stay masked while Cause.IP2 records delivery.
+[RSP Programmer’s Guide, table 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=86)
+[VR4300 User’s Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+For each release phase, marker position and BANK direction, two
+visits shift the CPU Cause train by one CPU clock after the
+same release store. The intersection of the two first-positive
+brackets spans one CPU clock. Six separate visits place a single
+MI_INTR load at successive offsets around the same marker.
+The packet retains the open and return brackets of each load,
+the raw MI word, the BANK and release timing, and the terminal
+interrupt, DMA cursors, length words and memory guards. The ROM
+checks the exact Cause apertures, the old and new MI flanks and
+the dry controls. The inner MI sample and the wider MI visibility
+bracket remain observations.
+[Original-console qualification](qualification/rsp-dma.md#smp1-isolated-sp-interrupt-marker)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smp1.z64 2856 5
+python3 -B tools/check_sp_release_marker_phase.py forward.bin reverse.bin --json marker.json
+```
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix

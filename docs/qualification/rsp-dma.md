@@ -5216,6 +5216,43 @@ and `06044d1bea04156b5609504ed23a860270038b0634ec1163c43687f099fd667e`.
 The addressed request SHA-256 is
 `d6a3be068786fe63a699b83ca05eda5f44ab8b36ac77fda8c6f1235ed9fa01af`.
 
+## SMP1 isolated SP interrupt marker
+
+Two additional direct SummerCart64 NTSC Expansion Pak boots
+passed all 792 #2856 SOP2 visits in each order with the new
+absolute grade. The 144 active controls reproduce the earlier
+apertures exactly. Regrading the retained ares `1875ec6e`
+packet under the same score gives 0 of 72 matches.
+
+The two independent SMP1 boots passed all 612 visits in each
+order, with 576 active and 36 dry visits per boot. Both recover
+the same one-CPU-clock Cause.IP2 aperture at every combination
+of release phase, SP NOP count and BANK direction. The table
+gives the lower endpoint in quarter Count after the CPU release
+store issues. Add two for the upper endpoint.
+
+| CPU release phase | 0 NOP | 1 NOP | 2 NOPs | 3 NOPs | 4 NOPs | 5 NOPs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 and 3 | 1066 | 1068 | 1072 | 1074 | 1078 | 1080 |
+| 1 and 4 | 1066 | 1070 | 1072 | 1076 | 1078 | 1082 |
+| 2 and 5 | 1068 | 1070 | 1074 | 1076 | 1080 | 1082 |
+
+Every MI visibility aperture is identical across the two
+traversals. The last old opening to first new return is
+38–40 quarter Count wide and contains the corresponding Cause
+aperture. At phase 0 with no added NOP the MI aperture is
+1,032–1,072 and the Cause aperture is 1,066–1,068. This
+resolution leaves the precise MI-to-Cause delay unresolved.
+Terminal DMA cursors, length words, memory guards and interrupt
+acknowledgements pass in both orders.
+
+SOP2 and SMP1 retain the release store at `0x80216794`.
+The exact ROMs, seed, original raw records, decoded phase
+comparisons and cold boot receipts are in
+`Accu64Validation/runs/sop2-absolute-marker-phase-76c3807cde7f-scoped`.
+The addressed request SHA-256 is
+`76c3807cde7f5361ee003071b10eeb04f6cb1816216edffac69529bfccbb8781`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
