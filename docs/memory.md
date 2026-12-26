@@ -5918,7 +5918,8 @@ contrasts subtract each layout's empty-V sham before comparing passing
 V and report the same-BANK subset. These brackets identify where time
 accrues in the CPU stream. They leave bus request ownership unresolved.
 [VR4300 User's Manual §§4.6.6–4.6.7 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=111) ·
-[RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+[RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[Original-console qualification](qualification/memory.md#dpr1-fresh-compare-and-vi-page-turns).
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dpr1.z64 2843 6

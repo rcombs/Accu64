@@ -4615,6 +4615,10 @@ The ROMs, original packets, and signed comparisons are under
 that hash in `Accu64Validation/runs/`. The addressed handoff is
 `a53acb4e611a10e1b1d50af9cf97bf2eac4e8cc03b4e3013755f34255ad38626`.
 
+The later compare audit also covers the scored DPX1 revision below.
+The opening brackets in this section reference the sampled legacy
+Cause assertion. See [Legacy Cause aperture](#legacy-cause-aperture).
+
 #### DPX1 first-line landmarks
 
 The current trampoline was rechecked on an unchanged main ROM.
@@ -4662,7 +4666,7 @@ Addressed SHA-256
 [#2843 parameter 3](../memory.md#terminal-cuts-at-the-next-vi-edge)
 passed 440 visits on each of two cold NTSC Expansion Pak direct-SummerCart64
 boots and in a warm dispatch. Each run yielded 880 contrasts with
-intersecting CURRENT 192 opening brackets at DPC-relative phase 4.
+intersecting legacy Cause opening brackets at DPC-relative phase 4.
 Of these, 302, 288, and 299 also shared the sampled RI BANK state and
 intersecting BANK brackets. The warm scope took 7.48 seconds.
 #2843 Default passed before and after the warm sequence. Parameters
@@ -4717,8 +4721,8 @@ handoff SHA-256
 [#2843 parameter 4](../memory.md#early-dirty-allocation-and-first-vi-collision)
 passes 56 visits on each of two direct SummerCart64 cold NTSC Expansion
 Pak boots and a warm replay. Each yields 56 compare- and DPC-phase-matched
-pairs. The opening bracket is +49…54 Count or +145…149 Count from the CURRENT
-192 compare in DPC-relative phase 4 and Count half 0. The two
+pairs. The opening bracket is +49…54 Count or +145…149 Count from the
+legacy Cause assertion in DPC-relative phase 4 and Count half 0. The two
 boots yield 22 and 24 pairs with overlapping RI BANK apertures.
 Warm DPE1 takes 1,061.745 ms and yields 24 such pairs. #2843 Default
 passes before and after the warm holdouts, as do parameters 1–3
@@ -4747,10 +4751,10 @@ coordinates retain their signed intervals and RI strata.
 The +4 first-SW contrast also appears in all three first-SW pairs
 with overlapping RI BANK brackets across the cold boots.
 
-The first scout retained a valid compare-192 opening with public
-CURRENT still at 190 after the quiet cut. DPE1 accepts that preceding
-line at a short close and preserves the following public transition
-bracket. The parent scopes keep their original beam checks.
+DPE1 accepts a short close while public CURRENT is still 190 and
+preserves the following public transition bracket. The later audit
+identified the preceding interrupt at those visits.
+See [Legacy Cause aperture](#legacy-cause-aperture).
 
 The same-ROM pinned ares `apiwin` and Mupen `mpiwin` each
 complete 56 visits and pass the data and phase guards. Their first
@@ -4801,9 +4805,9 @@ reduces that carry to 5 Count. These are CPU-visible intervals, and
 the remaining cost does not identify individual RDRAM grants.
 
 The first scouts exposed a stale TagLo read after Index Load Tag and
-an early CURRENT compare that could leave the terminal CURRENT at the
-previous public line. The qualified path leaves the documented CP0
-spacing and admits both bracketed CURRENT outcomes. Index Load Tag
+an opening on the preceding public line. The qualified path leaves
+the documented CP0 spacing and admits both bracketed CURRENT outcomes.
+Index Load Tag
 reports the same valid encoding for the clean and dirty preparations
 on the console. The final grade checks that encoding and the physical
 tag, with the marker and backing checks grading each donor separately.
@@ -4816,6 +4820,108 @@ and completes all visits with valid backing checks. The final ROM is
 `b72626d4b89cef7863d04eb8411d499c13fe38f8aea85dd127847ca67ed8520d`.
 The packets and rebuild are in
 `Accu64Validation/runs/same-bank-store-donor-transition-df6eec730ea9/`.
+
+#### Legacy Cause aperture
+
+The copied DPX1, DPH1, DPE1 and DPM1 workers program compare 192 and
+acknowledge VI after the BANK history sampler reaches CURRENT 190.
+The following Cause poll can see the previous VI interrupt before its
+acknowledgement propagates. The worker writes 190 and 192 as labels
+for the launch and independently samples CURRENT at and after the
+terminal cut.
+
+Projecting public CURRENT 192 back from the measured next edge gives
+the following audit of both archived cold boots of each scope. Each
+boot has one opening at public 192. The remaining openings follow the
+BANK history at public 190.
+
+| Profile | Visits per boot | Visits at public 190 per boot | Public 192 minus Cause at those visits, Count |
+| --- | ---: | ---: | ---: |
+| DPX1 scored | 496 | 495 | 2774–2885 |
+| DPH1 | 440 | 439 | 2781–3013 |
+| DPE1 | 56 | 55 | 2791–2873 |
+| DPM1 | 32 | 31 | 2818–2866 |
+
+The DPX1, DPH1 and DPE1 packets recorded MI clear at the first visit and
+pending at the others. A DPE1 cut at +42/64 on cold boot A sampled Cause
+at Count 287784376–287784379, closed with CURRENT still 190, then saw
+the actual 192 edge at 287787210–287787239. The archived warm DPX1,
+DPH1 and DPE1 controls all opened at 190 with MI already pending.
+The older timing grades and their launch reference are preserved for
+comparison with the fresh compare in DPR1.
+
+### DPR1 fresh compare and VI page turns
+
+[#2843 parameter 6](../memory.md#vi-source-page-turns-during-early-dirty-allocations)
+uses the DPC entry origin and realizes phase 4 in the copied worker.
+It programs the pending interrupt at 188, samples Cause.IP2 high at
+public CURRENT 190, then records it low after ACK. The worker waits
+for a fresh rise before the timed SWs. The terminal CURRENT sample and
+the following beam transition project the public 192 aperture using a
+separate six-edge survey.
+
+Each of the three scored dispatches passed all 224 visits. The original
+NTSC Expansion Pak ran one direct cold scope and two warm scopes at
+3,969.717 and 3,970.518 ms. Cause.IP2 cleared 38–39 Count after the ACK
+stamp and the fresh rise followed the observed low by 2,761–2,793 Count.
+All first-SW cuts closed at actual CURRENT 192. Their projected Cause
+brackets extended from −34 to +33 Count relative to public 192.
+
+The +42 launch puts the long passing-V return at allocation 84 and
+the long empty-V return at 85. Delaying the launch to +138 moves the
+collision to allocation 82 in both windows. Every passing-V page turn
+at those two long slots adds return time over the translated unbroken
+layout. Splitting a tap adds further return time over the layout that
+changes pages between taps. Empty V at each origin provides a sham.
+The ROM grades the short and long returns at their own coordinates
+and checks both ordered page-turn contrasts in each traversal.
+
+These are the absolute allocating SW returns and the corresponding
+passing-V minus empty-V contrasts in Count on the scored ROM.
+
+| Layout | +42/84 empty | +42/84 passing | +42/84 difference | +138/82 empty | +138/82 passing | +138/82 difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 32 | 91–92 | +59…60 | 62–65 | 81–82 | +16…19 |
+| Unbroken | 32 | 90–92 | +58…60 | 62–64 | 81–82 | +17…20 |
+| Turn between taps | 32 | 97–99 | +65…67 | 62–64 | 88–90 | +24…28 |
+| Split tap | 32 | 102–104 | +70…72 | 62–64 | 94–95 | +30…33 |
+
+At +42/85 the same four layouts return in 61–63 Count with V empty
+and 31–32 with V passing. After subtracting each empty-V control,
+the split tap adds 11–12 Count over the unbroken layout at +42/84 and
+12–15 at +138/82. The turn between taps adds 5–9 and 5–11 Count,
+respectively. The archive gives the full prefix and terminal spans and
+the RI-matched subset. Of 112 compare- and phase-matched layout
+quartets per dispatch, 8, 2 and 3 also shared an RI BANK state and an
+overlapping BANK history bracket.
+
+The isolated read control matches the width and tap offsets modulo
+2 KiB at separate physical addresses. In the
+matching width-320 line-194 geometry, the independent read is released
+at RCP slot 99–100 with no turn, 109–110 with a turn between taps, and
+116–117 with a split tap across the VRW1 records. This establishes
+the corresponding page-turn cost in the isolated read fixture. DPR1
+measures wait up to and across the allocating SW and its terminal
+close. The measurements leave the order of individual victim
+writeback and refill grants unresolved.
+[VRW1 control](cpu.md#vrw1-same-field-release-phase).
+
+The same scoped ROM on each pinned reference completes all 224 visits
+with the expected fresh edge and functional checks. At +42 with V empty
+and the baseline origin, ares returns from allocation 84 in 62–65 Count
+and Mupen64Plus in 75–77. Original hardware places the earlier short
+return at 32 Count and the long one at allocation 85. Turning off the
+emulator VI filter still leaves the empty-V hold at 84 in both engines.
+
+#2843 Default passed in 218.803 ms on its first warm dispatch, including
+overlay loading and cleanup, and in 188.648 ms on its final dispatch.
+Parameters 1–5, #2414/26, #2455, #2456 and #2527 also passed.
+The selected ROM SHA-256 is
+`7e0de4dfff9bd0954ee59630848a9bbc572d4d79a03a46e22d1cbe8cd5193ac2`.
+The addressed request SHA-256 is
+`2a375399f42054bdafa8dbb2b0ab1377be9dc5e01fb959e0683fc00cdd0d41c4`.
+The scoped receipts and packet tools are under
+`Accu64Validation/runs/vi-row-dirty-allocations-2a375399f420-scoped/`.
 
 ## Sustained dense word stores under scanout
 
