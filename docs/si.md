@@ -1824,7 +1824,8 @@ The first and second destinations are physical `0x20ec20` and
 `0x20e800` in the same 2 KiB page.
 The earliest slot follows address setup. The remaining slots target
 the predicted first retirement plus 32 serial words −9 Count,
-32 words +9 Count, and 48 words, at the same DPC/SI residues.
+32 words +9 Count, and 48 words. These three scheduled offsets
+preserve DPC/SI residues relative to the visit's guard.
 The fresh Count triplets record the
 actual opening and return through the dependent use or SYNC
 ([VR4300 User's Manual §§4.6.5, 4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)).

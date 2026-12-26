@@ -1413,6 +1413,40 @@ Earlier evidence is under
 `Accu64Validation/runs/si-rd64-posted-aperture-f8425200d682-scoped/`.
 [Fixture and decoder](../si.md#posted-si_dram_addr-predecessor)
 
+#### Steered RD64B successor offers
+
+The scored #559 `0x154` passed 48 reciprocal visits in a direct
+NTSC SummerCart64 cold capture and in each of two warm dispatches
+on a separate direct boot. The warm sequence also passed `0x104`,
+`0xf8`, `0xf4`, `0x38`, `0x100` and compact Default in both
+positions.
+
+At the earliest successor cuts the DMA stores returned through
+SYNC in three CPU clocks. RD64B retired 171 PIF words after the
+first retirement at the earliest cut and on both sides of +32 words.
+The +48-word offer moved retirement 16 words later. With matched
+opening and DPC/SI phase, the subsequent PIF reads closed 140 words
+later after RD64B and 34 words later after WR64B than in the LW arm.
+The raw WR64B terminal brackets and the exact internal admission
+phase remain observational.
+
+The first pre-repair compact dispatch failed the existing SOW1
+recent adjacent restore window. Its reverse BUSY bracket was
+2,723–2,772 Count and raw MI.SI was 2,746–2,778. The last compact
+dispatch passed at the same guard-to-offer offset. A matched
+BANK-phase scout exposed slower service near a BANK edge.
+The repair fixes the recent adjacent predecessor launch to the
+tested BANK aperture after upload. The short PIF-relative gate
+and existing timing bounds are intact. The scoped archive keeps
+the original failed packet, pinned-main comparison, phase scout
+and repaired Default receipts.
+
+The addressed request SHA-256 is
+`606185a2d9927496523ed1b74023b8b2ee3ed38d7512c7494c71ed65972a0859`.
+The evidence is under
+`Accu64Validation/runs/si-steered-successor-dma-606185a2d992-scoped/`.
+[Fixture and decoder](../si.md#steered-rd64b-successor-offers)
+
 #### Fixed RDR1 guard return
 
 The original NTSC console ran #559/0x150 through direct SummerCart64
