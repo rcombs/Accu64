@@ -92,10 +92,10 @@ def issues(rows, allowed_boot=(), allow_fast=False, require_reset_vi=False):
             continue
         if (id in ROM_PROBE_IDS or id in (1346, 1525, 1526)) and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue
+        if 589 <= id <= 595 and kind == "SKIPPED" and values == (0x2000000, 0, 0):
+            continue  # No recognized cartridge EEPROM.
         if id in (1353, 1354, 1356, 1357, 1358, 1359, 1360) and kind == "SKIPPED" and values == (0x1000000, 0, 0):
             continue  # The selected loader or video region cannot supply this boot fixture.
-        if id in (589, 590) and kind == "SKIPPED" and values == (0x2000000, 0, 0):
-            continue  # No recognized cartridge EEPROM.
         if (kind == "SKIPPED" and values == (0x10000000, 0, 0)
                 and tv_type in (("OBSERVED", (0, 0, 0)), ("OBSERVED", (2, 0, 0)))):
             continue  # The fixture declares a region restriction and the TV type is non-NTSC.
