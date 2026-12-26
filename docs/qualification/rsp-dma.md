@@ -5142,6 +5142,80 @@ Count for distinct overlapping starting cursor brackets. Both
 starting cursor classes remain visible in the reported comparisons.
 
 
+## SOP2 exact SP release phase
+
+[The #2856 SOP2 scopes](../rsp.md#sop2-exact-cpu-release-phase)
+use the shared guarded DPC origin and measure the closing half
+of the last new-BANK read and the release half using Count triplets.
+The fixed release PC is `0x80216794`. Both traversal orders cover
+all six CPU issue phases for each BANK direction, at +8 with
+zero through three extra RSP runway slots and at +10 with zero
+or one. The source at `0x1e0000`, DMEM destination at `0x380`,
+and the DRAM address and length writes at IMEM `0x448` and
+`0x44c` stay fixed.
+
+Twelve Cause reads at two CPU clocks apart enclose the first
+observed SP interrupt assertion. The ROM compares each tap and
+dry arm against its same-phase active marker. It also checks
+release-to-BANK bracket overlap, BUSY at slot 24, and the final
+payload, guards, addresses and interrupt state. BANK brackets
+come from the pre-release and post-halt RI reads.
+
+A provisional ROM graded every slot-24 read as new. The reverse
+cold traversal found one old read at +8, pad zero, BANK 0 and
+CPU phase 1. The closest passing scout controls returned
+`0xff8` and released three CPU clocks later relative to the
+last new-BANK read. The Cause window was 1,064–1,068 quarter
+Count in all three samples, and their BANK-relative release
+windows intersected. The old read kept a clean payload and
+terminal state. The final grade checks old at slot 12, new at
+slots 25 and 28, and new at slot 24 in the later +10, pad-one
+control. SOP1 retains its established checks.
+
+Both final direct SummerCart64 NTSC Expansion Pak boots passed
+all 792 visits. The release-to-BANK intervals were 92–132
+quarter Count wide for BANK 0 and 88–132 for BANK 1. Every
+release bracket overlapped its active control's bracket and
+all matched Cause apertures were identical. The apertures were
+1,068–1,072 quarter Count after issue in phases 2 and 5 and
+1,064–1,068 in phases 0, 1, 3 and 4.
+
+The final forward boot again read old at slot 24 in two +8,
+pad-zero cells. Both used BANK 1 with no added CPU launch delay,
+in phases 1 and 4. At +8, the slot-20 new-length observations
+across the two boots rose from 2 of 24 at pad zero to 7, 13 and
+20 of 24 at pads one through three. These counts describe the
+crossover. Each scored visit independently satisfied its checks.
+
+With +8, BANK 1 and phase 3 in the forward scope, adding one
+RSP runway slot changed both slots 22 and 23 from `0` to `0xff8`
+at a measured two-clock CPU launch delay in all four visits.
+The reverse scope used a mix of two- and five-clock delays in
+that comparison and already read `0xff8` at slot 22 with no extra
+runway. The paired observations with one additional CPU clock
+and the same BANK-read half did not show a joint change at
+adjacent taps. The independent BANK intervals still span the
+crossover, so the ROM grades the measured flanks and keeps the
+inner cuts as observations.
+
+The #2856 compact and reciprocal SOP1 scopes passed 168, 1,026
+and 1,026 visits. All 252 slot-24 reads returned `0xff8`.
+The unselected #2856 Default row passed in 167.943 ms from USB
+dispatch to the test-end marker. The #2494 holdouts passed 180,
+960 and 960 visits at parameters 0, 1 and 2. Each reported a
+20-Count timing value in its existing 13–25 Count band.
+
+Native ares `1875ec6e` passed all 792 forward SOP2 visits. It had
+three old slot-24 reads at +8, pad zero and no added CPU launch
+delay. The original-console receipts and native comparison are in
+`Accu64Validation/runs/sp-rdlen-precise-release-d6a3be068786-scoped`.
+
+The forward and reverse scope ROM SHA-256 hashes are
+`b08129d092ac5461b70aecde2d2eae7ea9cd09e2d10a431e2103cd708b046b36`
+and `06044d1bea04156b5609504ed23a860270038b0634ec1163c43687f099fd667e`.
+The addressed request SHA-256 is
+`d6a3be068786fe63a699b83ca05eda5f44ab8b36ac77fda8c6f1235ed9fa01af`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
