@@ -4982,6 +4982,7 @@ aperture and remain observational. The ROM checks the settled payload
 and surrounding guards on each visit.
 BUSY stays an independent observation. The decoder reports these
 phase-controlled taps separately from the original sweeps.
+[Original-console qualification](qualification/timing-state.md#swr1-phase-controlled-late-local-data)
 
 ```sh
 # USB: RUN 2844 00000001 (forward) or RUN 2844 00000002 (reverse), then RAW 2844.

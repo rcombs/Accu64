@@ -1320,6 +1320,54 @@ The request SHA-256 is
 The ROMs, packets and native identities are under
 `Accu64Validation/runs/vi-compare-idle-wakeup-cfe8446523c7-scoped/`.
 
+## SWR1 phase-controlled late local data
+
+[#2844](../rsp.md#swr1-length-retirement-before-local-sp-dma-publication)
+uses RI_REFRESH.BANK as its physical timing reference and keeps the
+original compact length check. The preliminary slot-44 captures
+for source `0x3e0000` differed between actual release openings of
+two and three Count after the nominal gate. Matching the nominal gate
+and BANK label alone left both openings in play. A poll-alignment
+scout still missed the requested opening. The qualified worker
+approaches the deadline and uses a three-clock Count pair to choose
+one warmed lead-in to the original release stamp and SP_STATUS store.
+
+The lead-in fixes the release half and selects both openings
+independently for each BANK polarity. The narrow slot-44 tap for
+`0x3e0000` differed between forward and reverse runs at gate +3.
+The slot-52 tap for `0x1e0000` differed at gate +2, and slot 48
+differed at gate +3. The closest passing and failing visits shared
+the requested opening, BANK,
+release and marker apertures. The outer loads exercise slots 40 and
+48 for `0x3e0000` and slots 40 and 56 for `0x1e0000`. These
+brackets come from separate transfers for each load. Each pair uses
+an independent untapped marker and the dry and slot-24 length
+controls at the same nominal gate, source and BANK. The ROM verifies
+the actual launch openings, overlapping release and marker-referred
+offer apertures, and final payload. BUSY contributes its own witness.
+
+On the original NTSC Expansion Pak with direct boot and a neutral
+seed, both cold profiles passed all 960 visits. Default passed all
+180 visits twice on one warm boot, in 157 and 159 ms, with the
+#2494 parameter 1 and #2856 Default holdouts passing between them.
+All 64 isolated late word reads and all 32 untapped marker visits
+passed across the four SWR1 runs.
+
+The two pinned Mupen pure interpreters (`10d7810d` and `e8b37d0a`)
+matched one another on the same three scoped ROMs. Both still read
+the old word from `0x3e0000` at slot 48 in two forward cohorts, one
+reverse cohort, and one Default cohort. The release and offer guards
+passed. The native Default runs also flagged two original slot-24
+length rows, while each native full run flagged only the new late
+word check.
+
+The request SHA-256 is
+`9e999ca184623625f2d53659a99b2ead6910079b6c28c5f82e14523d34414cf4`.
+The forward ROM SHA-256 is
+`450cc08454c9c7c450c2d8fa7869d7e6f819c5ae2b114a85a60749e8e63c62aa`.
+The scoped receipts, controlled misses, ROMs and native identities
+are under `Accu64Validation/runs/sp-late-local-word-taps-9e999ca18462-scoped/`.
+
 ## IP71 cached CPU timer entry
 
 [#2875](../cpu.md#cached-countcompare-interrupt-entry) passed 44 arms
