@@ -13,6 +13,16 @@
 #define REFRESH_SP_FIRST_POLL 6000
 #define REFRESH_RDP_FIRST_POLL 13000
 
+#define REFRESH_HOT_CODE_BYTES 0x300
+#define REFRESH_HOT_TRIPS 0
+#define REFRESH_HOT_OPEN 4
+#define REFRESH_HOT_CLOSE 12
+#define REFRESH_HOT_POST 20
+#define REFRESH_HOT_CHANGES 32
+#define REFRESH_HOT_FIRST 36
+#define REFRESH_HOT_LAST 40
+#define REFRESH_HOT_POINTER 44
+
 #ifndef __ASSEMBLER__
 #include "accu64.h"
 enum {
@@ -24,6 +34,10 @@ enum {
 struct refresh_contention_sample {
     uint32_t phase, automatic, edge_lo, edge_hi;
     uint32_t start, lower, upper, edges, before, after, value;
+};
+struct refresh_hot_sample {
+    uint32_t trips, open[2], close[2], post[3];
+    uint32_t changes, first, last, pointer;
 };
 struct text_chunk;
 typedef void (*refresh_text_line)(struct text_chunk *, const char *, ...);

@@ -1,4 +1,6 @@
 #include "test_policy.h"
+#include "probe_capture.h"
+#include "rdp/rdp_test.h"
 #include "refresh_contention.h"
 #include "refresh.h"
 #include "rdram_fixtures.h"
@@ -7,6 +9,8 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <rdk.h>
+
+#define ARRAY_COUNT(array) (sizeof(array) / sizeof *(array))
 
 enum {
     HOT,
@@ -21,6 +25,46 @@ enum {
     FILL = 0x39cf39cf,
     DPC_ACTIVE = 0x740
 };
+enum {
+    HOT_ID = REFRESH_CONTENTION_FIRST + 5,
+    HOT_MAGIC = 0x52484331, /* RHC1 */
+    HOT_FULL = 256, HOT_RING_BYTES = 1024,
+    HOT_LEGACY = 0, HOT_CACHED = 1,
+};
+static const uint8_t cpu_phases[] = {0, 2, 8, 11, 12, 15};
+static const uint16_t hot_prefixes[] = {
+    1, 2, 4, 24, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 64, 128, HOT_FULL,
+};
+enum {
+    HOT_SCOPE_ROWS = sizeof cpu_phases * ARRAY_COUNT(hot_prefixes) * 4,
+    HOT_COMPACT_ROWS = sizeof cpu_phases * 6,
+};
+
+struct hot_visit {
+    struct refresh_hot_sample timing;
+    uint32_t offset, automatic, observer, edge_lo, edge_hi, clocks, flags;
+};
+struct hot_report {
+    uint32_t magic, version, profile, count, stride, cohort, origin, origin_valid;
+    uint32_t ring, code, turn_pc, port_pc, vi[7];
+    struct hot_visit rows[HOT_SCOPE_ROWS];
+};
+enum {
+    ACCU_hot_report_OFFSET = ACCU_probe_packet_OFFSET, ACCU_hot_report_BYTES = sizeof(struct hot_report),
+    ACCU_hot_code_OFFSET = ACCU_refresh_device_code_OFFSET, ACCU_hot_code_BYTES = REFRESH_HOT_CODE_BYTES,
+};
+#define HOT_REPORT ((struct hot_report *)UncachedAddr(ACCU_SCRATCH(hot_report)))
+ACCU_SCRATCH_CHECK(hot_report, sizeof(struct hot_report), 16);
+ACCU_SCRATCH_CHECK(hot_code, REFRESH_HOT_CODE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(hot_report, refresh_memory);
+ACCU_SCRATCH_BEFORE(refresh_memory, hot_code);
+ACCU_SCRATCH_BEFORE(hot_code, refresh_commands);
+_Static_assert(offsetof(struct refresh_hot_sample, open) == REFRESH_HOT_OPEN &&
+               offsetof(struct refresh_hot_sample, close) == REFRESH_HOT_CLOSE &&
+               offsetof(struct refresh_hot_sample, post) == REFRESH_HOT_POST &&
+               offsetof(struct refresh_hot_sample, pointer) == REFRESH_HOT_POINTER &&
+               sizeof(struct hot_visit) == 76 && offsetof(struct hot_report, rows) == 76,
+               "RHC1 assembly and packet layout");
 #define accu_refresh_memory ACCU_SCRATCH_ARRAY(refresh_memory, uint32_t)
 ACCU_SCRATCH_CHECK(refresh_memory, (WORDS) * sizeof(uint32_t), ACCU_REFRESH_MEMORY_ALIGN);
 static uint32_t sp_backup[1024] __attribute__((section(".gnu.linkonce.b.accu64_refresh_backup")));
@@ -37,14 +81,21 @@ static unsigned owner;
 static bool workspace_needs_drain;
 static bool batch;
 static struct {
-    bool valid, ready;
+    bool valid, ready, packed;
     unsigned count;
     uint32_t cohort;
     struct accu_result metrics[6];
-    struct refresh_contention_sample samples[REFRESH_CONTENTION_SAMPLES];
+    union {
+        struct refresh_contention_sample samples[REFRESH_CONTENTION_SAMPLES];
+        uint32_t hot_words[sizeof(struct refresh_contention_sample) * REFRESH_CONTENTION_SAMPLES / 4];
+    };
 } traces[REFRESH_CONTENTION_GROUPS] __attribute__((section(".gnu.linkonce.b.accu64_refresh_traces")));
+_Static_assert(offsetof(struct hot_report, rows) + HOT_COMPACT_ROWS * sizeof(struct hot_visit) <=
+                   sizeof traces[HOT].hot_words, "RHC1 fits the existing Default trace storage");
 static uint32_t cohort;
 extern void accu_refresh_load(uintptr_t, unsigned, struct refresh_contention_sample *);
+extern const uint32_t accu_refresh_hot_image[], accu_refresh_hot_end[];
+extern const uint32_t accu_refresh_hot_turn[], accu_refresh_hot_port[];
 extern const uint32_t accu_refresh_sp_dma_image[], accu_refresh_sp_dma_image_end[];
 extern const uint32_t accu_refresh_rdp_fill_image[], accu_refresh_rdp_fill_image_end[];
 ACCU_SCRATCH_CHECK(refresh_device_code, REFRESH_DEVICE_BYTES, 32);
@@ -197,6 +248,171 @@ static void prepare(unsigned group)
     sync_cpu();
 }
 
+static void hot_capture(void)
+{
+    struct hot_report *const p = HOT_REPORT;
+    if (batch && traces[HOT].packed) {
+        const uint32_t *const words = traces[HOT].hot_words;
+        accu_probe_capture(HOT_ID, words, offsetof(struct hot_report, rows) + words[3] * sizeof p->rows[0]);
+        return;
+    }
+    accu_probe_capture(HOT_ID, p, offsetof(struct hot_report, rows) + p->count * sizeof p->rows[0]);
+}
+
+static void hot_pack(void)
+{
+    /* Keep the cold Default cohort across shuffled sibling dispatches,
+       using the same storage that previously held its text samples. */
+    const struct hot_report *const p = HOT_REPORT;
+    memcpy(traces[HOT].hot_words, p, offsetof(struct hot_report, rows) + p->count * sizeof p->rows[0]);
+    traces[HOT].packed = true;
+}
+
+static void hot_report_begin(unsigned profile)
+{
+    struct hot_report *const p = HOT_REPORT;
+    memset(p, 0, offsetof(struct hot_report, rows));
+    p->magic = HOT_MAGIC;
+    p->version = 2;
+    p->profile = profile;
+    p->stride = sizeof p->rows[0];
+    p->cohort = cohort;
+    p->ring = (uintptr_t)accu_refresh_memory;
+    p->code = (uintptr_t)ACCU_SCRATCH(hot_code);
+    p->turn_pc = p->code + 4 * (accu_refresh_hot_turn - accu_refresh_hot_image);
+    p->port_pc = p->code + 4 * (accu_refresh_hot_port - accu_refresh_hot_image);
+}
+
+static void hot_install(void)
+{
+    struct hot_report *const p = HOT_REPORT;
+    uint32_t origin = 0;
+    p->origin_valid = accu_rdp_entry_phase(&origin);
+    p->origin = origin;
+    const uint32_t registers[] = {0, 4, 6, 7, 8, 9, 10};
+    for (unsigned i = 0; i < ARRAY_COUNT(registers); ++i)
+        p->vi[i] = vi[registers[i]];
+    accu_install_code(ACCU_SCRATCH(hot_code), accu_refresh_hot_image,
+                      (accu_refresh_hot_end - accu_refresh_hot_image) * sizeof *accu_refresh_hot_image);
+}
+
+static void hot_sample_view(struct refresh_contention_sample *s, const struct hot_visit *v)
+{
+    const struct refresh_hot_sample *const t = &v->timing;
+    *s = (struct refresh_contention_sample){
+        .phase = v->offset, .automatic = v->automatic, .edge_lo = v->edge_lo, .edge_hi = v->edge_hi,
+        .start = t->open[1], .lower = t->close[0] - t->open[1], .upper = t->close[0] - t->open[1],
+        .before = t->first, .after = t->last, .edges = t->changes, .value = t->pointer,
+    };
+}
+
+static struct hot_visit *sample_hot(struct refresh_contention_sample *s, unsigned observer, unsigned trips,
+                                    int target_phase)
+{
+    struct hot_report *const p = HOT_REPORT;
+    struct hot_visit *const visit = &p->rows[p->count++];
+    *visit = (struct hot_visit){.timing.trips = trips, .offset = s->phase,
+                               .automatic = s->automatic, .observer = observer,
+                               .edge_lo = s->edge_lo, .edge_hi = s->edge_hi};
+    const uintptr_t ring = (uintptr_t)accu_refresh_memory;
+    const uintptr_t base = observer == HOT_LEGACY ? (uintptr_t)ri - 16 : ring - 16;
+    void (*const measure)(uintptr_t, unsigned, struct refresh_hot_sample *, uintptr_t) =
+        (void *)ACCU_SCRATCH(hot_code);
+    const bool gated = target_phase >= 0 && p->origin_valid;
+    unsigned schedule = s->phase;
+    if (gated) {
+        /* The first stamp precedes the opening by three clocks. Subtract
+           the saved origin inside the gate so an intervening Count wrap
+           cannot rotate the phase. */
+        schedule |= (1 + (target_phase + 3) % 6) << 8;
+    }
+    visit->timing.post[0] = p->origin;
+    measure(ring, schedule, &visit->timing, base);
+    const struct refresh_hot_sample *const t = &visit->timing;
+    const uint32_t opening = t->open[1] - t->open[0], closing = t->close[1] - t->close[0];
+    hot_sample_view(s, visit);
+    if (opening < 1 || opening > 2 || closing < 1 || closing > 2 ||
+        t->post[1] - t->post[0] > 64 || !s->upper || s->upper > TICKS_FROM_MS(2))
+        visit->flags |= 1;
+    else
+        visit->clocks = 2 * s->upper + opening + closing - 3;
+    if (t->pointer != ring + (trips * 8 * 16) % HOT_RING_BYTES)
+        visit->flags |= 2;
+    if (!!(t->post[2] & RI_ENABLE) != s->automatic)
+        visit->flags |= 4;
+    if (observer == HOT_CACHED) {
+        if (t->first != ring + 16 || t->last != ring + 16 || t->changes)
+            visit->flags |= 8;
+        /* VR4300 User's Manual §4.6.5. The eight LWs take eight
+           issue slots and seven load-use stalls. The observer LW has
+           one stall before SRL. Its eight following slots and the
+           two fixed bookends yield 25 clocks per turn plus eight. */
+        if (visit->clocks != 25 * trips + 8)
+            visit->flags |= 16;
+    } else if (((t->first ^ t->post[2]) & ~RI_BANK) || ((t->last ^ t->post[2]) & ~RI_BANK) ||
+               !!((t->first ^ t->last) & RI_BANK) != (t->changes & 1) ||
+               (!s->automatic && t->changes) || (s->automatic && trips == HOT_FULL && !t->changes)) {
+        visit->flags |= 8;
+    }
+    if (gated && 2 * ((t->open[1] - p->origin) % 3) + 2 - opening != (unsigned)target_phase)
+        visit->flags |= 32;
+    return visit;
+}
+
+static bool hot_visit_window(struct accu_result *r, unsigned observer, unsigned trips, unsigned phase,
+                             unsigned automatic, int target_phase)
+{
+    prepare(HOT);
+    struct accu_refresh_edge edge;
+    if (!accu_refresh_window(r, automatic, &edge))
+        return false;
+    struct refresh_contention_sample s = {.phase = phase, .automatic = automatic,
+                                          .edge_lo = edge.lower, .edge_hi = edge.upper};
+    sample_hot(&s, observer, trips, target_phase);
+    if (!accu_refresh_resume(r))
+        return false;
+    volatile const uint32_t *const ring = UncachedAddr(accu_refresh_memory);
+    for (unsigned i = 0; i < HOT_RING_BYTES / 16; ++i) {
+        if (ring[4 * i] != (uintptr_t)accu_refresh_memory + ((i + 1) % 64) * 16) {
+            accu_exact(r, (HOT_REPORT->count << 8) | 64, 0);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool hot_check_visits(struct accu_result *r, unsigned first)
+{
+    const struct hot_report *const p = HOT_REPORT;
+    for (unsigned i = first; i < p->count; ++i) {
+        if (p->rows[i].flags) {
+            accu_exact(r, ((i + 1) << 8) | p->rows[i].flags, 0);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void hot_scope(struct accu_result *r, unsigned profile)
+{
+    ++cohort;
+    hot_report_begin(profile);
+    if (!claim(r, HOT))
+        return;
+    hot_install();
+    for (unsigned n = 0; n < HOT_SCOPE_ROWS; ++n) {
+        const unsigned cell = profile == 2 ? HOT_SCOPE_ROWS - 1 - n : n;
+        const unsigned observer = cell / 2 % 2;
+        const unsigned trips = hot_prefixes[cell / (4 * sizeof cpu_phases)];
+        const unsigned phase = cell / 4 % sizeof cpu_phases;
+        if (!hot_visit_window(r, observer, trips, cpu_phases[phase], (cell ^ (cell / 4)) & 1, phase))
+            return;
+    }
+    accu_refresh_cleanup(r);
+    if (r->kind != ACCU_DIFFERENT && hot_check_visits(r, 0))
+        accu_exact(r, HOT_REPORT->count, HOT_SCOPE_ROWS);
+}
+
 /* Complete and verify one unscored writer before the paired trials. */
 static void prime_sample(unsigned group, struct refresh_contention_sample *s)
 {
@@ -300,6 +516,8 @@ static bool prime_writer(struct accu_result *r, unsigned group)
 static void remember(unsigned group, const struct accu_result *r)
 {
     if (batch) {
+        if (group == HOT)
+            hot_pack();
         for (unsigned i = 0; i < 6; ++i)
             traces[group].metrics[i] = *r;
         traces[group].valid = true;
@@ -381,8 +599,11 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
         return;
     }
     traces[group].ready = true;
+    traces[group].packed = false;
     traces[group].count = 0;
     traces[group].cohort = ++cohort;
+    if (group == HOT)
+        hot_report_begin(0);
 
     const bool writer = group == SP_WRITE || group == RDP_FILL;
     const bool device = group >= SP_READ;
@@ -394,16 +615,17 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
         const uint32_t *image = group == RDP_FILL ? accu_refresh_rdp_fill_image : accu_refresh_sp_dma_image;
         const uint32_t *end = group == RDP_FILL ? accu_refresh_rdp_fill_image_end : accu_refresh_sp_dma_image_end;
         accu_install_code(ACCU_SCRATCH(refresh_device_code), image, (end - image) * sizeof(*image));
+    } else if (group == HOT) {
+        hot_install();
     }
 
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
-    static const uint8_t phases[] = {0, 2, 8, 11, 12, 15};
     /* Keep the short and long refresh-cost regimes from the paired sweep. */
     static const uint8_t sp_read_phases[] = {0, 5};
     static const uint8_t sp_write_phases[] = {0, 13};
     static const uint8_t rdp_phases[] = {2, 8};
-    const uint8_t *selected = phases;
-    unsigned short_count = sizeof phases;
+    const uint8_t *selected = cpu_phases;
+    unsigned short_count = sizeof cpu_phases;
     switch (group) {
     case SP_READ:
         selected = sp_read_phases;
@@ -445,9 +667,10 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 s->edge_lo = edge.lower;
                 s->edge_hi = edge.upper;
                 bool sampled = true;
-                if (group < SP_READ)
-                    accu_refresh_load((uintptr_t)(group == HOT ? accu_refresh_memory : UncachedAddr(accu_refresh_memory)),
-                                      phase, s);
+                if (group == HOT)
+                    sampled = !sample_hot(s, HOT_LEGACY, HOT_FULL, -1)->flags;
+                else if (group == UNCACHED)
+                    accu_refresh_load((uintptr_t)UncachedAddr(accu_refresh_memory), phase, s);
                 else
                     sampled = sample_device(s, group);
                 if (!accu_refresh_resume(r)) {
@@ -475,6 +698,21 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                     hi[i] = v[i];
             }
         }
+    }
+    if (group == HOT && batch) {
+        for (unsigned i = 0; i < sizeof cpu_phases; ++i) {
+            for (unsigned visit = 0; visit < 2; ++visit) {
+                if (!hot_visit_window(r, HOT_CACHED, HOT_FULL, cpu_phases[i], (i ^ visit) & 1, i)) {
+                    remember(group, r);
+                    return;
+                }
+            }
+        }
+        if (!hot_check_visits(r, traces[HOT].count)) {
+            remember(group, r);
+            return;
+        }
+        hot_pack();
     }
     accu_refresh_cleanup(r);
 
@@ -518,7 +756,12 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     }                                                                                              \
     static void refresh_##id##_5(struct accu_result *r)                                            \
     {                                                                                              \
-        contention_case(r, g, 5);                                                                  \
+        if (g == HOT && accu_test_argument())                                                      \
+            hot_scope(r, accu_test_argument());                                                   \
+        else                                                                                      \
+            contention_case(r, g, 5);                                                              \
+        if (g == HOT)                                                                             \
+            hot_capture();                                                                        \
     }
 GROUPS(DEFINE)
 #undef DEFINE
@@ -539,13 +782,22 @@ const struct accu_test_meta accu_meta_1200 = {
     .service = &service_1200
 };
 
+static const struct accu_parameter_range hot_ranges[] = {
+    {0, 0, 1, "Legacy full RI observer cohort"},
+    {1, 2, 1, "Full and prefix resident-observer crossover, reciprocal"},
+};
+static const struct accu_parameters hot_parameters = {
+    .ranges = hot_ranges, .range_count = ARRAY_COUNT(hot_ranges),
+};
+const struct accu_test_meta accu_meta_1205 = {.parameters = &hot_parameters};
+
 ACCU_TEST_TABLE(accu_refresh_contention_tests) = {
     {1200, "refresh." "cached-load" ".off.min", refresh_1200_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1200},
     {1200 + 1, "refresh." "cached-load" ".off.max", refresh_1200_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1200 + 2, "refresh." "cached-load" ".on.min", refresh_1200_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1200 + 3, "refresh." "cached-load" ".on.max", refresh_1200_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1200 + 4, "refresh." "cached-load" ".delta.min", refresh_1200_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
-    {1200 + 5, "refresh." "cached-load" ".delta.max", refresh_1200_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {HOT_ID, "refresh." "cached-load" ".delta.max", refresh_1200_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1205},
     {1206, "refresh." "uncached-load" ".off.min", refresh_1206_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 1, "refresh." "uncached-load" ".off.max", refresh_1206_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 2, "refresh." "uncached-load" ".on.min", refresh_1206_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
@@ -583,7 +835,15 @@ void accu_refresh_contention_emit(unsigned id, struct text_chunk *chunk, refresh
     if (!traces[g].ready)
         return;
     for (unsigned n = 0; n < traces[g].count; ++n) {
+        struct refresh_contention_sample unpacked;
         const struct refresh_contention_sample *s = &traces[g].samples[n];
+        if (g == HOT && traces[g].packed) {
+            struct hot_visit row;
+            const uint8_t *const bytes = (const void *)traces[g].hot_words;
+            memcpy(&row, bytes + offsetof(struct hot_report, rows) + n * sizeof row, sizeof row);
+            hot_sample_view(&unpacked, &row);
+            s = &unpacked;
+        }
         line(chunk,
              "ACCU64/1 REFRESH %u %" PRIu32 " %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
              " %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32
