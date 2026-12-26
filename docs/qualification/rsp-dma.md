@@ -5397,6 +5397,84 @@ The addressed request SHA-256 is
 The full measurements and replay manifests are under
 `Accu64Validation/runs/bbr1-precise-read-train-dfce0064020a-scoped/`.
 
+## BBR1 first-high Cause read train
+
+Both #2840 selectors `0x15` and `0x16` passed 352 visits each
+on independent NTSC Expansion Pak SummerCart64 direct boots.
+The prior `0x13` holdout passed 544 visits and the `0x0d`
+preload sweep passed 160. Compact #2869 passed.
+
+The observer used the line-140 IP2 witness, surrounding CURRENT
+reads and 21 consecutive Cause samples to date the line-142
+transition in CPU clocks. All final visits retained a single
+low-to-high transition, the requested DPC phase and the RI
+and parked-SP snapshots. The Count pair preceding the train
+identifies its CPU half. The guest reconstructs the two adjacent
+Cause sample positions and verifies that they agree with the
+timestamps used to schedule the worker. The fixed first LW
+remains at `0x801ea27c`, seven CPU clocks from the final
+opening stamp. The six original compact prefix arms retain
+their CURRENT reference. The two compact preload arms use
+the first-high reference, and the `0x13` holdout uses its
+original Cause bracket.
+
+Each H-closed visit has a 50-clock first read in phases 0 and
+3 or a 49-clock first read in the other phases, and another
+45 clocks for each extra read. The scout exposed the one-clock
+quiet offset at the added phases. Both final orders passed the
+phase-specific exact bands and the early +379 and late +397
+visible first-read checks. At +394, the other-bank first read
+took 50 clocks at a first-LW age of 796 and 95–96 clocks at an
+age of 799. Both outcomes occurred at both sampled DPC phases
+with BANK 1 at both RI endpoints.
+
+| Other-bank prefix | First LW after first high, CPU clocks | Measured duration, CPU clocks |
+| ---: | ---: | ---: |
+| 28 at +365 | 737–741 | 1,382–1,385 |
+| 28 at +368 | 742–745 | 1,382 |
+| 28 at +368 | 747 | 1,419 |
+| 28 at +371 | 748–753 | 1,413–1,418 |
+
+The two-read controls at +365 equal the phase-specific quiet
+times. The 28-read timing change is visible over a few CPU
+clocks of launch displacement and appears after the first two
+reads. The table pools both final hardware orders.
+
+The default-timing ares `46423a92` and Mupen `7556378d` builds
+passed both exact scoped ROMs. At 751 clocks after first high,
+the final forward phase-3 other-bank 28-read arm took 1,415 on
+the console and 1,413 in ares with matching RI snapshots. In
+the pre-repair capture at 747 clocks and phase 0, the reverse
+other-bank 28-read arm took 1,419 on the console and 1,418 in
+Mupen with matching RI snapshots.
+The reverse ares arm also took 1,418 there, with BANK 0
+instead of BANK 1. The pre-repair captures also contain a
+cross-order comparison at 798 clocks and phase 3. The console's
+other-bank first read took 50 and Mupen took 96 with matching
+RI snapshots. The raw comparisons retain the order, phase and
+both BANK endpoints.
+
+The pre-repair compact candidate reproduced a 50-clock read at
+zero offset against the existing 42-clock check. A matched
+`main` control took 42. The failing read had the expected
+programmed origin, phase 0, BANK 1 and an opening within the
+old CURRENT bracket. Settling the origins alone still produced
+50 clocks. The dense calibration found 42 clocks at every
+valid zero-offset opening from the +290 through +1400 gates,
+in both BANK states. The compact repair settles each origin and
+gates the opening from first high at +368. On the repaired
+original-console capture, the −32 and zero arms both issue at
+742 CPU clocks after first high with matching phase and RI
+snapshots. They take 50 and 42 clocks respectively.
+
+The addressed request SHA-256 is
+`2f5bd1daee925a52e6a51f17b9a0952718e916d27b74aa1ad545eae31013acc3`.
+The unselected ROM SHA-256 is
+`1e40b2a8f3e441c9055e8f2daa757940bb1d08896ab99d6010b1ac453379e293`.
+Raw Cause trains, matching apertures and native manifests are
+under `Accu64Validation/runs/bbr1-first-high-read-train-2f5bd1daee92-scoped/`.
+[Fixture and decoder](../rsp.md#first-high-ip2-in-the-parked-read-train)
+
 ## BBR1 vertical preload with H closed
 
 Two independent NTSC direct SummerCart64 boots passed all 160 visits
