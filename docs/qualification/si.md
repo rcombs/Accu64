@@ -1336,6 +1336,32 @@ The ROMs and raw captures are in
 `Accu64Validation/runs/si-rd64-first-beat-collision-1dbbbda80187-scoped/`.
 [Fixture and decoder](../si.md#first-beat-collision-sweep)
 
+#### RDR1 row primer and CPU return
+
+On original NTSC hardware, direct SummerCart64 cold boots of
+`0x13c` and `0x148` passed all 18 visits per scope. The warm
+suite ran all five selectors in both orders. It retained both
+verified position-76 history and bounded ordinary visits, with
+the same `+528 Count +72 CPU clocks` offer and the same
+offer-relative load gate in every primer arm.
+
+At DPC/SI 0/0, the cold +10843 target returned the sentinel
+with all three local treatments. Destination priming reduced
+its dependent load time from 42 to 34 CPU clocks. At DPC/SI
+2/2, the warm +10843 target returned payload and its close
+moved from +10902 to +10896 with destination priming. The
+remote-device visit at +10844 took 51 clocks at the same DPC/SI
+phase, compared with 34 in the earlier quiet visit at both BANK
+polarities. At DPC/SI 0/0 the cold remote load took 34 clocks
+in both visits. The first-word visibility and dependent close
+remain observations.
+
+The addressed request SHA-256 is
+`2657d0ea8054120ea0e1bb3785d3148e80380550be1761921d253a34e3aade0f`.
+The scoped archive is
+`Accu64Validation/runs/si-rd64-row-vs-return-2657d0ea8054-scoped/`.
+[Fixture and decoder](../si.md#rd64b-row-primer-and-cpu-return)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
