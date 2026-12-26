@@ -1540,9 +1540,9 @@ three.
 | Cross-page uncached LW | 43 | 44 | 43 |
 | RI_REFRESH | 25 | 26 | 25 |
 
-An independently confirmed missing BANK toggle stays in the raw
-packet and contributes no marker inequality. The host fits the
-remaining markers with the six-slot time-and-bit rules above.
+The held-out calibration uses the six-slot time-and-bit rules
+above and excludes independently confirmed missing BANK toggles.
+Those observations stay in the raw packet.
 Ordinals come from local gaps between observed BANK changes. The
 nominal 1972-Count period labels those gaps. The fitted period and
 read cutoff are free, and the neighboring BANK reads retain their
@@ -1556,6 +1556,60 @@ sweep orders.
 ~~~sh
 python3 -B tools/scope_mailbox.py select accu64.z64 admission.z64 2497 0x10
 python3 -B tools/check_ros1_ram_admission.py mailbox.bin --check > admission.json
+~~~
+
+#### Host grading of individual RAM service slots
+
+The RRA1 and RMB1 host decoders add a per-visit `--check` for the
+original RRA1 target `0x801b2a00` and the RMB1 successor at
+`0x801a6200`. Both use an independently fitted register cutoff.
+The age interval for each visit is projected from the feasible
+clock region before grading its RAM cost. RAM durations never
+constrain the rate or epoch. The original RRA1 marker and BANK
+holdouts retain their own checks. For the per-visit fit, any
+additional RRA1 marker must admit a class with its observed
+return time and BANK bit. RMB1 refines its VI_CONTROL reference
+with uniquely resolved register returns and the RI_REFRESH bit
+where present. Its later confirmation remains a separate witness.
+The RMB1 slot check applies to the original profiles 0–7.
+
+In half CPU clocks, the issue correction is `S = (0, -1, 1)` by
+DPC phase modulo three. Subtract `S` from the doubled RAM issue
+time before projecting its age `U`. The hold is 54 RCP slots
+when the new BANK bit is zero and 56 when it is one. Before the
+cutoff there is no wait. After it, one three-half-clock slot is
+consumed per step of `floor(U / 3)` through the hold. The CPU
+observes `ceil((B + 3n - S) / 2)` for `n` skipped slots.
+The RRA1 bases `B` are 80, 74 and 71 for allocating SW, cold LW
+and uncached LW, plus 15 for the adjacent-page arms. A resident
+LW costs four CPU clocks throughout. RMB1 uses base 69.
+
+For RMB1 the register issue interval also determines the hold.
+The RI reads and VI_CONTROL add one, two or three slots at
+preceding slots −6, −5 or −4. RI_REFRESH, RI_SELECT and
+RI_BANK_STATUS suppress the opportunity in slots −3 through −1.
+VI_CONTROL instead adds zero, one or two slots there. The
+checker projects a RAM age from the same register interval using
+the measured issue gap and both phase corrections. It intersects
+each register subinterval with the BANK outcome and the allowed
+RAM age together.
+
+An observed service count must encode an integer slot count at
+its own phase. A visit passes when at least one age within its
+independent interval allows that count and, for RMB1, its BANK
+confirmation. The decoder distinguishes fully contained intervals
+from boundary overlaps and contradictions. It keeps both quiet
+possibilities, before the cutoff and at or after release. Each result uses the measured phase interval and the independent
+register clock.
+
+The capture mutation test takes the original qualification
+directories. It replays their mailboxes, mutates the timing
+stamps or BANK confirmation in individual raw packets, and
+requires each changed visit to fail with the same fitted clock.
+
+~~~sh
+python3 -B tests/verify_ram_service_captures.py /path/to/rra1-run /path/to/rmb1-run \
+    --output .codex-scratch/ram-service-verification
 ~~~
 
 ### Low and high reads in the RI_REFRESH poll
