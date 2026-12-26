@@ -5731,12 +5731,13 @@ posted midpoint stores. Empty and passing V use both traversal
 orders, with H_START closed and normal refresh.
 
 The DPC sampler provides the CPU/RCP origin before final cache
-preparation. VI's CURRENT 192 interrupt compare supplies a
-six-CPU-clock bracket for the active launch. The aligned wait
-advances in whole CPU/RCP periods and grades the realized opening.
-The sampler retains the preceding RI BANK edge and the terminal
-and following CURRENT brackets without reading either device
-during the timed store train.
+preparation. The legacy launch programs VI compare 192 after the
+RI BANK history sampler reaches CURRENT 190. Its six-CPU-clock
+Cause poll accepts an interrupt already pending from the previous
+visit. The recorded 190 and 192 at launch are programmed labels.
+The terminal and following CURRENT reads give the public beam
+reference. The aligned wait advances in whole CPU/RCP periods.
+RI and VI reads stay outside the timed store train.
 
 The actor uses the original allocation/store loop, with one
 eight-allocation window at fixed PCs. Each allocating store in
@@ -5772,7 +5773,7 @@ python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 #### Terminal cuts at the next VI edge
 
 Select #2843 parameter 3 for the aligned short-age train. DPH1 uses
-the DPX1 CURRENT 192 interrupt bracket and DPC-relative phase 4,
+the legacy DPX1 Cause bracket and DPC-relative phase 4,
 with a programmed launch age of 42 Count to clear the phase selector.
 The midpoint still issues three uncached stores or three NOPs.
 Immediately after allocation 160 a register-only pad shifts the
@@ -5804,7 +5805,7 @@ python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 
 Select #2843 parameter 4 for DPE1. Empty and passing V run in
 reciprocal order at programmed ages of 42 and 138 Count from
-the same CURRENT 192 compare bracket. H stays closed and refresh
+the same legacy Cause bracket. H stays closed and refresh
 stays enabled. The DPC-relative opening is phase 4, with both Count
 half witnesses and the preceding RI BANK bracket retained.
 
@@ -5819,8 +5820,8 @@ gets the opening and closing Count reads. Empty and passing V
 use identical code and addresses at each cut.
 
 The packet separates launch-to-tap prefix, allocating SW return
-and terminal close. It retains the actual compare and public
-CURRENT brackets separately. The decoder reports passing-minus-empty
+and terminal close. It retains the Cause and public CURRENT brackets
+separately. The decoder reports passing-minus-empty
 and identifies pairs with overlapping RI BANK intervals. The
 cartridge checks the completed prefix, untouched suffix, victim
 publication, sink, and guards. Count measures CPU-visible timing,
@@ -5839,8 +5840,8 @@ python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 Select #2843 parameter 5 for DPM1. The aligned 64-line prefix
 keeps the DPE1 target and donor addresses and primes the same
 target page. H_START is closed, V is empty, and refresh is
-enabled. The DPC origin selects phase 4 at the CURRENT 192
-compare bracket. The two launch ages are 42 and 138 Count.
+enabled. The DPC origin selects phase 4 from the legacy Cause
+bracket. The two launch ages are 42 and 138 Count.
 
 Each quartet visits CC, DC, CD and DD, where C is a clean
 resident donor and D is a dirty one at the same physical
@@ -5866,6 +5867,62 @@ are sampled outside the timed interval.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dpm1.z64 2843 5
 python3 -B tools/check_dirty_train_mixed.py --check mailbox.bin
+```
+
+#### VI source-page turns during early dirty allocations
+
+Select #2843 parameter 6 for DPR1. All visits use the DPE1 allocating
+worker, target, dirty donors and terminal cut. The cuts are allocations
+1, 64 and 81–85 at programmed ages of 42 and 138 Count. H stays closed,
+refresh stays enabled and VI uses the same NTSC filter mode and
+640-byte stride.
+
+The launch programs a pending VI interrupt at CURRENT 188. After the
+BANK history reaches 190 it samples Cause.IP2 high and reads CURRENT,
+arms compare 192, acknowledges the pending interrupt, and samples
+Cause.IP2 low. The same six-clock Cause poll then waits for a fresh
+rise before the phase-4 launch. The ROM checks the pending, clear and
+fresh witnesses and projects public line 192 from the post-cut CURRENT
+edge and an independent six-edge survey. DPR1 and the legacy DPE1
+control therefore have separate launch references.
+
+The four origins are in one initialized scanout buffer and one 1 MiB
+bank interval. Each runs in empty and passing V. The origin, V window
+and cut order are traversed in both directions. The slot geometry uses
+the [VRW1 source-page model](cpu.md#closed-h-vi-and-the-last-open-ram-row).
+The third tap's last eight-byte beat starts 24 bytes into the tap.
+
+| Origin adjustment | Tap starts at line 194, relative to the first tap's page | Line 194 geometry |
+| ---: | --- | --- |
+| 0 bytes | 128, 768, 1408 | DPE1 baseline within one page |
+| +608 bytes | 736, 1376, 2016 | All taps within one page |
+| +616 bytes | 744, 1384, 2024 | Third tap crosses the page |
+| +640 bytes | 768, 1408, 2048 | Page turn between the second and third taps |
+
+All four origins retain the same final fetch page at line 192. Its taps
+start at offsets 1536, 2176 and 2816 in the baseline. In the three
+translated arms they start within the final page. Empty V uses each origin
+with identical CPU setup. The packet keeps the compare and public
+CURRENT brackets, DPC origin, Count half, and the preceding and terminal
+RI BANK observations. RI reads stay outside the timed allocation path.
+
+For the +42 Count launch, the ROM checks the long return at allocation
+84 with V passing and 85 with V empty. At +138 the next line arrives
+earlier in the train and both long returns occur at allocation 82. The
+test grades each visit's return in its own window and checks the
+additional wait across the three translated passing-V layouts.
+
+The decoder reports Count from launch to the selected SW, Count across
+that SW, and the whole cut through the terminal close. Its origin
+contrasts subtract each layout's empty-V sham before comparing passing
+V and report the same-BANK subset. These brackets identify where time
+accrues in the CPU stream. They leave bus request ownership unresolved.
+[VR4300 User's Manual §§4.6.6–4.6.7 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpr1.z64 2843 6
+python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 ```
 
 ### Short posted tail and hit spacing
