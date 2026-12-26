@@ -1,4 +1,4 @@
-    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0,pair=0
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -12,7 +12,7 @@
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     sd      $s7,64($sp)
-    .if \ram_after
+    .if \ram_after || \pair
     sd      $gp,80($sp)
     .endif
     mfc0    $t0,$28
@@ -33,9 +33,13 @@
     .endif
     .if \ram_after
     lw      $gp,RMB_MEM_ENTRY($s0)
+    .elseif \pair
+    lw      $gp,RPA_ENTRY($s0)
     .endif
     .if \ram_after
     addiu   $t9,$a1,RMB_CODE_BYTES
+    .elseif \pair
+    addiu   $t9,$a1,RPA_CODE_BYTES
     .else
     addiu   $t9,$a1,RCD_BYTES
     .endif
@@ -43,6 +47,36 @@
     addiu   $a1,$a1,32
     bne     $a1,$t9,1b
      nop
+    .if \pair
+    /* Build the clean/dirty congruent states after saving the stack
+       and warming the I-cache. Later data accesses are uncached or
+       target one of these two disjoint D-cache indices. */
+    lw      $t0,RPA_SETUP($s0)
+    andi    $t1,$t0,RPA_COLD
+    move    $t7,$s2
+    li      $t6,RPA_VICTIM
+    beqz    $t1,2f
+     nop
+    move    $t7,$t6
+2:  lw      $t2,0($t7)
+    or      $t2,$t2,$zero
+    lw      $t2,16($t6)
+    or      $t2,$t2,$zero
+    andi    $t0,$t0,RPA_DIRTY
+    li      $t2,RPA_VICTIM_DIRTY_WORD
+    beqz    $t0,3f
+     nop
+    beqz    $t1,4f
+     sw     $t2,28($t6)
+    sw      $t2,12($t6)
+4:  sync
+3:  cache   0x05,16($s2)
+    nop
+    nop
+    mfc0    $t0,$28
+    sw      $t0,RPA_TAG2_BEFORE($s0)
+    move    $t7,$s2
+    .else
     li      $t7,\data
     lw      $t0,0($t7)
     /* A clean KSEG0 refill allocates 16 bytes. The KSEG1 word
@@ -51,7 +85,9 @@
     beqz    $t5,2f
      nop
     cache   0x11,0($t7)
-2:  cache   0x05,0($t7)
+2:
+    .endif
+    cache   0x05,0($t7)
     nop
     nop
     mfc0    $t0,$28
@@ -198,6 +234,22 @@ rmb_ram_address:
     .endif
     mfc0    $t2,$9
 \load:
+    .if \pair
+    /* 18 issued instruction slots match the DSR1 redirect route.
+       The intervening instructions here are register-only. VR4300
+       UM §§4.6.6–7, 11.3.2. A prefix repeats through the SW2 slot
+       with a NOP installed there, so the timed pair needs no read
+       between allocations. */
+    sw      $t3,0($s2)
+    or      $t3,$t3,$zero
+    jr      $gp
+     nop
+    .space  4*(RPA_DSR_SLOTS-4+RPA_MAX_DWELL),0
+    .globl rpa_second
+rpa_second:
+    sw      $t3,16($s2)
+    or      $t3,$t3,$zero
+    .else
     lw      $t3,0($s2)
     .if \own_strobe
     or      $t3,$t3,$zero
@@ -211,6 +263,7 @@ rdb_branch:
     .else
     bnez    $t3,.Lrcd_close\@
      or     $t3,$t3,$zero
+    .endif
     .endif
 .Lrcd_close\@:
     mfc0    $t4,$9
@@ -311,6 +364,13 @@ rmb_next_store:
     nop
     mfc0    $t0,$28
     sw      $t0,RCD_TAG_AFTER($s0)
+    .if \pair
+    cache   0x05,16($t7)
+    nop
+    nop
+    mfc0    $t0,$28
+    sw      $t0,RPA_TAG2_AFTER($s0)
+    .endif
 
     .if \ram_after
     /* Start watching the very next opportunity after confirmation. */
@@ -346,7 +406,7 @@ rmb_next_store:
     ld      $s5,48($sp)
     ld      $s6,56($sp)
     ld      $s7,64($sp)
-    .if \ram_after
+    .if \ram_after || \pair
     ld      $gp,80($sp)
     .endif
     jr      $ra
@@ -381,6 +441,8 @@ rmb_next_store:
     rcs_edge .Lrcd_edge\@,.Lrcd_return\@,\ram_after
     .if \ram_after
     .org \sampler+RMB_CODE_BYTES
+    .elseif \pair
+    .org \sampler+RPA_CODE_BYTES
     .else
     .org \sampler+RCD_BYTES
     .endif
@@ -435,3 +497,8 @@ rmb_short_poll:
     nop
     nop
 1:
+
+    rcd_body rpa_sampler,rpa_first,0,RCS_DATA,1,0,1,1
+    .globl rpa_sham
+rpa_sham:
+    nop

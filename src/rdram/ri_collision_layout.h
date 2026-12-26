@@ -66,4 +66,17 @@
 
 #define ROS_RAM_SYNC 216
 
+/* RPA1 extends the RRA1 row. The register markers use the original image. */
+#define RPA_CODE_BYTES 0x800
+#define RPA_VICTIM (RCS_DATA ^ 0x2000)
+#define RPA_VICTIM_DIRTY_WORD 0x712fd039
+#define RPA_ENTRY 236
+#define RPA_SETUP 240
+#define RPA_TAG2_BEFORE 244
+#define RPA_TAG2_AFTER 248
+#define RPA_COLD 1
+#define RPA_DIRTY 2
+#define RPA_DSR_SLOTS 18
+#define RPA_MAX_DWELL 18
+
 #endif

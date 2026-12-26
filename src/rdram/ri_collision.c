@@ -170,6 +170,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
 #include "ri_bank_hold.inc"
 #include "ri_own_strobe.inc"
 #include "ri_own_strobe_ram.inc"
+#include "ri_paired_allocation.inc"
 
 static void ri_collision(struct accu_result *result)
 {
@@ -182,6 +183,10 @@ static void ri_collision(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= RPA_FIRST_PROFILE && profile <= RPA_LAST_PROFILE) {
+        rpa_run(result, profile);
+        return;
+    }
     if (profile == ROS_RAM_FORWARD || profile == ROS_RAM_REVERSE) {
         ros_ram_run(result, profile);
         return;
@@ -281,6 +286,7 @@ static const struct accu_parameter_range ranges[] = {
     {RBH_FORWARD, RSA_COMPACT, 1, "BANK cutoff and RAM admission"},
     {ROS_FORWARD, ROS_LONG_LINE, 1, "Register return at a BANK opportunity"},
     {ROS_RAM_FORWARD, ROS_RAM_REVERSE, 1, "Cold RAM and register admission"},
+    {RPA_FIRST_PROFILE, RPA_LAST_PROFILE, 1, "Paired allocating SWs, reciprocal order and recovery spacing"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};
