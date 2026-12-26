@@ -22,6 +22,11 @@ enum {
     SNC_LOAD = 0, SNC_STRAIGHT, SNC_NO_STORE, SNC_FALL, SNC_CHAIN, SNC_EARLY_TAP, SNC_MODES,
     SNC_PAIRS = SNC_MODES * SRT_PHASES * SRT_BANKS,
     SNC_ROWS = 2 * SNC_PAIRS,
+    SPP_MAGIC = 0x53505031, /* SPP1 */
+    SPP_NOP = 0, SPP_ALU, SPP_COUNT, SPP_COUNT_EARLY, SPP_PREDECESSORS,
+    SPP_COPY = 0, SPP_PIF, SPP_STATUS, SPP_ACCESSES,
+    SPP_GAPS = 2, SPP_ARMS = SPP_PREDECESSORS * SPP_GAPS * SPP_ACCESSES,
+    SPP_ROWS = SPP_ARMS * SRT_BANKS * SRT_PHASES,
 };
 
 struct srt_sample {
@@ -58,7 +63,8 @@ _Static_assert((2 * SRT_IDLE_AGE) % SRT_PERIOD == 0 &&
                offsetof(struct srt_sample, filtered) == SRT_FILTERED &&
                offsetof(struct srt_sample, worker) == SRT_WORKER_PC &&
                sizeof(struct srt_row) == 172 && offsetof(struct srt_packet, rows) == 128 &&
-               SRT_COUNT_ROWS <= SRT_ROWS && SNC_ROWS <= SCW_ROWS &&
+               SRT_COUNT_ROWS <= SRT_ROWS && SNC_ROWS <= SCW_ROWS && SPP_ROWS <= SCW_ROWS &&
+               SPP_WORDS <= SNC_WORDS &&
                sizeof(struct srt_packet) + SCW_ROWS * sizeof(struct srt_row) +
                    sizeof(struct srt_backup) <= ACCU_probe_packet_BYTES &&
                (SRT_RETURN_IMEM ^ SRT_RETURN_DMEM) == 0x1000 &&
@@ -183,19 +189,21 @@ static SRT_CODE unsigned srt_check(const volatile struct srt_packet *p,
                                    const volatile struct srt_row *r, bool reset)
 {
     const volatile struct srt_sample *const s = &r->sample;
+    const bool predecessor = p->magic == SPP_MAGIC;
     unsigned flags = 0;
     const int age = srt_span(s->reference, s->open);
     if (srt_half(s->reference) < 0 || srt_half(s->open) < 0 || srt_half(s->returned) < 0 ||
         srt_half(s->late_open) < 0 || srt_half(s->late_close) < 0 ||
         srt_slot(s->open, s->origin) != r->phase || age < 2 * SRT_IDLE_AGE ||
         age >= 2 * SRT_IDLE_AGE + SRT_PHASES ||
-        s->entry - s->open[2] > 128 || s->landing - s->entry > 4096 ||
+        s->entry - s->open[2] > (predecessor ? 4096u : 128u) || s->landing - s->entry > 4096 ||
         (reset ? s->returned[0] : s->returned[0] - s->landing) > 256 ||
         s->late_open[0] - s->returned[0] - 8192 > 32 ||
         s->late_close[0] - s->late_open[2] > 4096)
         flags |= SRT_BAD_PHASE;
-    const uint32_t used = r->load == SRT_ANDI ? p->original & 0xffffu : p->original;
-    if (s->value != p->original || s->used != used || s->first_word != p->original ||
+    const uint32_t value = predecessor && r->load == SPP_STATUS ? s->status : p->original;
+    const uint32_t used = !predecessor && r->load == SRT_ANDI ? value & 0xffffu : value;
+    if (s->value != value || s->used != used || s->first_word != p->original ||
         s->late_word != p->original || s->marker != SRT_MARK || s->filtered)
         flags |= SRT_BAD_DATA;
     if (s->direct_status != s->status || r->si_after != s->status ||
@@ -388,13 +396,15 @@ static SRT_CODE void srt_grade_count(struct accu_result *result, volatile struct
 
 #include "si_sp_count_window.inc"
 #include "si_sp_neutral_chain.inc"
+#include "si_sp_predecessor.inc"
 
 static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profile)
 {
     const bool window = profile == SCW_FORWARD || profile == SCW_REVERSE;
     const bool chain = profile == SNC_FORWARD || profile == SNC_REVERSE;
+    const bool predecessor = profile == SPP_FORWARD || profile == SPP_REVERSE;
     const bool count_bridge = profile == SRT_COUNT_BRIDGE || window || chain;
-    if (count_bridge) {
+    if (count_bridge || predecessor) {
         struct accu_scope_selection selection;
         if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
             selection.id != SI_COMPLETION_OWNER || selection.parameter != profile || sys_reset_type() != RESET_COLD) {
@@ -421,12 +431,12 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     accu_on_cleanup(srt_cleanup);
 
     volatile struct srt_packet *const p = UncachedAddr(ACCU_SCRATCH(probe_packet));
-    const unsigned capacity = chain ? SNC_ROWS : window ? SCW_ROWS : SRT_ROWS;
+    const unsigned capacity = predecessor ? SPP_ROWS : chain ? SNC_ROWS : window ? SCW_ROWS : SRT_ROWS;
     const size_t packet_bytes = sizeof *p + capacity * sizeof p->rows[0];
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), packet_bytes);
     memset((void *)p, 0, packet_bytes);
     const uint32_t start = C0_COUNT();
-    p->magic = chain ? SNC_MAGIC : window ? SCW_MAGIC : SRT_MAGIC;
+    p->magic = predecessor ? SPP_MAGIC : chain ? SNC_MAGIC : window ? SCW_MAGIC : SRT_MAGIC;
     p->version = chain ? 2 : 1;
     p->profile = profile;
     p->expected = profile == SRT_COUNT_BRIDGE ? SRT_COUNT_ROWS : capacity;
@@ -434,7 +444,7 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     p->caller = SRT_CALLER;
     p->load = SRT_CALLER + 4 * (srt_read - srt_caller);
     p->returned = SRT_CALLER + 4 * (srt_return - srt_caller);
-    p->body = chain ? SRT_RETURN_IMEM : SRT_BODY;
+    p->body = chain || predecessor ? SRT_RETURN_IMEM : SRT_BODY;
     p->destination[0] = srt_destination[0];
     p->destination[1] = srt_destination[1];
     volatile const uint32_t *const saved = uncached_scratch()->saved;
@@ -444,7 +454,7 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     p->refresh[0] = *ri;
     srt_sp(p->sp[0]);
     const size_t bytes = 4 * (srt_caller_end - srt_caller);
-    const unsigned landing_words = chain ? SNC_WORDS : window ? SCW_WORDS : SRT_LANDING_WORDS;
+    const unsigned landing_words = predecessor ? SPP_WORDS : chain ? SNC_WORDS : window ? SCW_WORDS : SRT_LANDING_WORDS;
     uint32_t origin;
     if (bytes > ACCU_si_stream_code_BYTES || !(p->refresh[0] & SIR_RI_ENABLE) ||
         (p->sp[0][0] & 0xdu) != 1u || p->sp[0][3] || p->sp[0][4] || accu_refresh_devices_busy() ||
@@ -455,7 +465,9 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
         p->video[0] = video[0];
         p->video[1] = video[9];
         accu_install_code((void *)SRT_CALLER, srt_caller, bytes);
-        if (chain)
+        if (predecessor)
+            spp_collect(p, profile == SPP_REVERSE);
+        else if (chain)
             snc_collect(p, profile == SNC_REVERSE);
         else if (window)
             scw_collect(p, profile == SCW_REVERSE);
@@ -480,7 +492,9 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     p->elapsed = count_bridge ? 0 : C0_COUNT() - start;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
-        if (chain)
+        if (predecessor)
+            spp_grade(result, p);
+        else if (chain)
             snc_grade(result, p, profile == SNC_REVERSE);
         else if (window)
             scw_grade(result, p);

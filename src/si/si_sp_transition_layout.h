@@ -10,6 +10,8 @@
 #define SCW_REVERSE 0x17c
 #define SNC_FORWARD 0x180
 #define SNC_REVERSE 0x184
+#define SPP_FORWARD 0x188
+#define SPP_REVERSE 0x18c
 #define SRT_CALLER SIL_RUNNER
 #define SRT_BODY 0xa4001200
 #define SRT_RETURN_DMEM 0xa4000280
@@ -35,6 +37,8 @@
 #define SNC_TAIL_WORDS 5
 #define SNC_TAIL_WRITE 1
 #define SNC_TAIL_MARK 2
+#define SPP_WORDS 16
+#define SPP_READ_WORD 4
 
 #define SRT_REF 0
 #define SRT_OPEN 12

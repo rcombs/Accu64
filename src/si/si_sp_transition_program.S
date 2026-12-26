@@ -316,4 +316,32 @@ snc_no_store:
     or      $t2,$a2,$zero
 snc_early_tap:
     mfc0    $t2,$9
+
+    .section .rodata.accu64.after_scopes.final.211.si_sp_predecessor,"a",@progbits
+    .balign 64
+    .globl spp_body, spp_copy, spp_status, spp_alu
+/* A matched predecessor and dependency layout with no Count write.
+   Count is half the CPU issue clock (VR4300 UM §6.3.3). The optional
+   MFC0 result is independent of the read and consumer (Ch. 19). */
+spp_body:
+    .rept SPP_READ_WORD
+    nop
+    .endr
+    lw      $v0,0($s1)
+    or      $t3,$v0,$zero
+    nop
+    mfc0    $t2,$9              /* Post-consumer witness. */
+    or      $a1,$fp,$zero
+    or      $t1,$zero,$zero
+    or      $a3,$t2,$zero
+    ori     $t0,$zero,15
+    jr      $ra
+     addiu  $t0,$t0,16
+    .org spp_body + 4*SPP_WORDS
+spp_copy:
+    or      $v0,$a2,$zero
+spp_status:
+    lw      $v0,24($a3)
+spp_alu:
+    ori     $t2,$zero,1
     .set pop
