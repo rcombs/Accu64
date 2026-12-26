@@ -1700,7 +1700,7 @@ ID | Test | Run | Registration
 2529 | si.idle-register-return (CPU clocks) | [`sic_compact`](../src/si/si_word_clock.inc#L290) → [`sic_run`](../src/si/si_word_clock.inc#L212) | [`si.c`](../src/si/si.c#L2086)
 2530 | cpu.precursor-before-posted-refill (CPU clocks) | [`test`](../src/icache/posted_refill_history.c#L870) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L890)
 2531 | cpu.hit-writeback-sequential-refill (CPU clocks) | [`hwf_compact`](../src/dcache/hit_writeback_fetch.inc#L376) → [`hwf_run`](../src/dcache/hit_writeback_fetch.inc#L303) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L375)
-2532 | ri.bank-phase-across-refresh-enable | [`ri_refresh_gate`](../src/rdram/ri_refresh_gate.c#L176) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
+2532 | ri.bank-phase-across-refresh-enable | [`ri_refresh_gate`](../src/rdram/ri_refresh_gate.c#L176) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L236)
 2533 | cpu.hit-writeback-before-cold-jump (CPU clocks) | [`test`](../src/icache/hit_writeback_jump.c#L293) | [`hit_writeback_jump.c`](../src/icache/hit_writeback_jump.c#L385)
 2534 | sp.dma-incoming-row-cadence | [`run`](../src/sp/sp_row_cadence.c#L381) | [`sp_row_cadence.c`](../src/sp/sp_row_cadence.c#L453)
 2535 | sp.dma-row-cursor-publication | [`run`](../src/sp/sp_row_cursor.c#L469) | [`sp_row_cursor.c`](../src/sp/sp_row_cursor.c#L536)
@@ -1872,6 +1872,7 @@ ID | Test | Run | Registration
 2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L252) | [`rsp.c`](../src/rsp/rsp.c#L6130)
 2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L295) | [`si.c`](../src/si/si.c#L2087)
 2872 | cache.gpr-zero-load | [`zero_load_allocation`](../src/dcache/cache_zero_load.inc#L110) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L303)
+2873 | ri.disable-at-bank-edge (expected hang) | [`refresh_edge_hang`](../src/rdram/ri_refresh_hang.inc#L23) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
 
 ## 3900–3999
 

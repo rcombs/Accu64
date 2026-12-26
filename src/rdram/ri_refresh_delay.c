@@ -428,12 +428,12 @@ static void run(struct accu_result *result)
     accu_exact(result, TRACE.flags, 0);
 }
 
-static const struct accu_parameter_range parameters[] = {{1, 1, 1, "Stock refresh, no writes"}};
+static const struct accu_parameter_range parameters[] = {{1, 1, 1, "RI control sweep"}};
 static const struct accu_parameters parameter_schema = {.ranges = parameters, .range_count = 1};
-const struct accu_test_meta accu_meta_2409 = {.parameters = &parameter_schema};
+const struct accu_test_meta accu_meta_ri_control = {.parameters = &parameter_schema};
 
 ACCU_TEST_TABLE(accu_ri_refresh_delay_tests) = {
     ACCU_ON_DEMAND(ID, "ri.refresh-programmed-delay", run, .expansion = 1,
-                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2409),
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_ri_control),
     {0},
 };

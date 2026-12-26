@@ -230,12 +230,13 @@ done:
     accu_exact(result, p->errors, 0);
 }
 
-static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Reciprocal order and shifted RI read slots"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
-const struct accu_test_meta accu_meta_2532 = {.parameters = &parameters};
+#include "ri_refresh_hang.inc"
 
 ACCU_TEST_TABLE(accu_ri_refresh_gate_tests) = {
     {ID, "ri.bank-phase-across-refresh-enable", ri_refresh_gate,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2532},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_ri_extended},
+    ACCU_ON_DEMAND(RHE_ID, "ri.disable-at-bank-edge (expected hang)", refresh_edge_hang,
+                   .flags = ACCU_TEST_COLD | ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+                   .meta = &accu_meta_ri_control),
     {0},
 };

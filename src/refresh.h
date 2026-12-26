@@ -40,6 +40,7 @@ enum { RI_BANK_PROGRESS_PROFILE = 1, RI_BANK_OBSERVER_PROFILE = 4 };
 void accu_refresh_progress(struct accu_result *, unsigned id, bool observer_controls);
 void accu_vi_rollover(struct accu_result *);
 extern const struct accu_test accu_refresh_bank_tests[];
+extern const struct accu_test_meta accu_meta_ri_extended, accu_meta_ri_control;
 struct text_chunk;
 void accu_vi_rollover_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_vi_setup_before_park(void);

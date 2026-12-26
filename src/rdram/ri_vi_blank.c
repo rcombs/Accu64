@@ -237,12 +237,12 @@ finished:
     accu_exact(result, p->errors, 0);
 }
 
-static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Repeated phase sweep, re-enable cuts and field rollover"}};
+static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Extended RI phase sweep"}};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
-const struct accu_test_meta accu_meta_2493 = {.parameters = &parameters};
+const struct accu_test_meta accu_meta_ri_extended = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_ri_vi_blank_tests) = {
     {ID, "ri.bank-phase-through-vi-blank", ri_vi_blank,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2493},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_ri_extended},
     {0},
 };

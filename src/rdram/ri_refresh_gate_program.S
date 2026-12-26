@@ -176,3 +176,64 @@ rfg_sampler:
      addiu  $sp,$sp,64
     .org rfg_sampler+RFG_CODE_BYTES
     .set pop
+
+    /* RHE1. Same copied PC for the dry control and the expected hang.
+       a0 = output, a1 = image, a2 = projected origin, a3 = read age.
+       VR4300 UM §6.3.3: CP0 Count at half PClock. No data references
+       except RI_REFRESH from the first deadline until re-enable. */
+    .balign 32
+    .set push
+    .set noreorder
+    .globl rhe_sampler
+rhe_sampler:
+    addiu   $t0,$a1,RFG_CODE_BYTES
+1:  cache   0x14,0($a1)
+    addiu   $a1,$a1,32
+    bne     $a1,$t0,1b
+     nop
+    sync
+    lui     $t0,0xa470
+    lui     $t1,2
+    addu    $t2,$a2,$a3
+    addiu   $t3,$a2,17100
+    mfc0    $t4,$9
+    subu    $t4,$t4,$t2
+    bgez    $t4,5f
+     move   $v0,$zero
+2:  mfc0    $t4,$9
+    subu    $t5,$t4,$t2
+    bltz    $t5,2b
+     nop
+    lw      $t5,16($t0)
+    and     $t6,$t5,$t1
+    beqz    $t6,5f
+     xor    $t6,$t5,$t1
+    mfc0    $t7,$9
+    sw      $t6,16($t0)
+    sync
+    lw      $t8,16($t0)
+    mfc0    $t9,$9
+3:  mfc0    $v1,$9
+    subu    $t6,$v1,$t3
+    bltz    $t6,3b
+     nop
+    lw      $t6,16($t0)
+    or      $t6,$t6,$t1
+    mfc0    $a1,$9
+    sw      $t6,16($t0)
+    sync
+    lw      $t6,16($t0)
+    mfc0    $a3,$9
+    sw      $t4,0($a0)
+    sw      $t7,4($a0)
+    sw      $t9,8($a0)
+    sw      $a1,12($a0)
+    sw      $a3,16($a0)
+    sw      $t5,20($a0)
+    sw      $t8,24($a0)
+    sw      $t6,28($a0)
+    li      $v0,1
+5:  jr      $ra
+     nop
+    .org rhe_sampler+RFG_CODE_BYTES
+    .set pop
