@@ -5,7 +5,7 @@ from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from fractions import Fraction
 import json
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
 
 from check_adjacent_replacement import decode, elapsed
@@ -21,6 +21,7 @@ PERIOD_RANGE = (PERIOD - 1, PERIOD + 1)
 PHASE_CORRECTION = (0, 1, -1)
 FULL_MASK = 0xff00
 REFRESH_GROUPS = (0xaa00, 0x5500)
+HOLDS = (54, 56)
 UNBOUNDED = 2**48
 
 
@@ -194,7 +195,15 @@ def bank_candidates(row, origin):
 
 
 def first_and_last_slots(edge, issue):
-    return tuple(ceil((point - issue - 1) / 3) for point in edge)
+    # The caller has already aligned the LW issue to the RCP lattice.
+    # The closed marker bracket admits the slot on or after each edge.
+    return tuple(ceil(Fraction(point - issue, 3)) for point in edge)
+
+
+def edge_tie_slots(edge, issue, first):
+    """Retain slots where the closed bracket allows exact coincidence."""
+    last_tie = floor(Fraction(edge[1] - issue, 3))
+    return list(range(first, last_tie + 1))
 
 
 def schedules(length, slot, hold):
@@ -231,18 +240,31 @@ def model(row, edge, origin):
     quiet_half = 78 + (row["length"] - 1) * (141 if row["state"] else 75) + row["phase"] % 3
     quiet = quiet_half // 2
     path_points = defaultdict(set)
+    clocks_by_hold = {hold: set() for hold in HOLDS}
     for slot in range(first, last + 1):
-        for hold in (54, 56):
+        for hold in HOLDS:
             for stage, prior, age, delay in schedules(row["length"], slot, hold):
                 clocks = (quiet_half + 3 * delay) // 2
                 path_points[stage].add((slot, prior, age, hold, clocks))
-    predicted = sorted({clocks for points in path_points.values() for *_, clocks in points})
+                clocks_by_hold[hold].add(clocks)
+    predicted = sorted(set().union(*clocks_by_hold.values()))
     verdict = ("contradiction" if row["clocks"] not in predicted else
                "unique" if len(predicted) == 1 else "compatible")
     return dict(issue_half_clocks=issue, edge_half_clocks=list(map(str, edge)), slots=[first, last],
+                edge_tie_slots=edge_tie_slots(edge, issue, first),
                 possible_new_bank=sorted(set(bank_candidates(row, origin))), quiet=quiet,
                 excess=row["clocks"] - quiet, clock_predictions=predicted, verdict=verdict,
+                hold_predictions={hold: sorted(clocks) for hold, clocks in clocks_by_hold.items()},
+                matching_holds=[hold for hold, clocks in clocks_by_hold.items() if row["clocks"] in clocks],
                 paths={key: sorted(value) for key, value in path_points.items()})
+
+
+def resolved_clocks(result, marker_method):
+    """Grade agreement across all projected slots, priorities and holds."""
+    predictions = result["clock_predictions"]
+    if marker_method in ("service", "local service") and len(predictions) == 1:
+        return predictions[0]
+    return None
 
 
 def established_high_shelf(row, fitted_service):
@@ -290,7 +312,7 @@ def analyze(packet):
         visits = [row for row in rows if row.get("stopped", False) == stopped]
         windows, clock = clock_windows(visits, origin, stopped)
         outcomes, grades = Counter(), Counter()
-        exact = Counter()
+        exact, resolved = Counter(), Counter()
         contrasts = defaultdict(Counter)
         prior_offsets = defaultdict(set)
         for row in visits:
@@ -300,6 +322,10 @@ def analyze(packet):
                 continue
             row["admission"] = model(row, windows[row["index"]], origin)
             result = row["admission"]
+            clocks = resolved_clocks(result, clock["method"])
+            if clocks is not None:
+                result["resolved_clocks"] = clocks
+                resolved["pass" if row["clocks"] == clocks else "fail"] += 1
             expected = established_high_shelf(row, not packet["admission"] and clock["method"] == "service")
             if expected is not None:
                 result["high_shelf_clocks"] = expected
@@ -314,7 +340,7 @@ def analyze(packet):
                 contrasts["high-shelf"][result["verdict"]] += 1
         report["stopped" if stopped else "active"] = dict(
             clock=clock, outcomes=dict(outcomes), grades=dict(grades),
-            exact_high_shelf=dict(exact),
+            exact_resolved=dict(resolved), exact_high_shelf=dict(exact),
             controls={arm: dict(counts) for arm, counts in contrasts.items()},
             prior_offsets={path: sorted(offsets) for path, offsets in prior_offsets.items()},
             mask_controls=[dict(index=r["index"], before=r["mask_before"][1] & FULL_MASK,
@@ -331,7 +357,7 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--json", type=Path)
-    parser.add_argument("--check", action="store_true", help="check the capture and guest's deterministic verdict")
+    parser.add_argument("--check", action="store_true", help="check the fixture, guest and resolved host predictions")
     args = parser.parse_args()
     try:
         raw = args.packet.read_bytes()
@@ -348,10 +374,17 @@ def main():
             args.json.write_text(json.dumps(packet, indent=2) + "\n")
         for mode, report in packet["admission_report"].items():
             print(f'{mode}: {report["clock"]["method"]}, {report["outcomes"]}, '
-                  f'guest grades {report["grades"]}, exact high shelf {report["exact_high_shelf"]}')
+                  f'guest grades {report["grades"]}, exact resolved {report["exact_resolved"]}, '
+                  f'exact high shelf {report["exact_high_shelf"]}')
+        if args.check:
+            for row in packet["rows"]:
+                result = row.get("admission", {})
+                for prediction in ("resolved_clocks", "high_shelf_clocks"):
+                    if prediction in result and result[prediction] != row["clocks"]:
+                        raise ValueError(f'ADR1 row {row["index"]} issue phase {row["issue_phase"]} '
+                                         f'expected {result[prediction]} clocks, got {row["clocks"]}')
         if args.check and (packet["complete"] != packet["expected"] or packet["flags"] or
                            any(not row["phase_ok"] or row["flags"] for row in packet["rows"]) or
-                           any(r["exact_high_shelf"].get("fail") for r in packet["admission_report"].values()) or
                            mailbox and not passing_result(mailbox["result"])):
             raise ValueError("ADR1 capture failed its fixture or guest verdict")
     except (OSError, ValueError) as error:
