@@ -90,10 +90,12 @@ sbp_launch:
     lui     $t7,0xa404
 sbp_release_word:
     ori     $t8,$zero,1          /* SP_STATUS.CLEAR_HALT only. */
-1:  mfc0    $t0,$9
+.Lrelease_poll:
+    mfc0    $t0,$9
     subu    $t0,$t0,$s1
-    bltz    $t0,1b
+    bltz    $t0,.Lrelease_poll
      nop
+.Lrelease_stamp:
     mfc0    $t4,$9
 sbe_release_pc:
     sw      $t8,16($t7)
@@ -235,6 +237,55 @@ swb_align_cause:
      move   $t2,$zero
 2:  b       .Linterrupt
      move   $t8,$t4
+
+    .globl swr_align_release
+swr_align_release:
+    /* The patched launch enters with the original SP base in t7.
+       Approach the deadline first, then finish with one Count-derived
+       lead-in. The polling cadence does not select the release phase.
+       Both arms rejoin at the original release stamp and HALT store. */
+    lw      $t6,SBE_STAGE($s0)
+    sync
+    ori     $t8,$zero,1
+    addu    $t6,$t6,$s1
+    addiu   $t6,$t6,2
+    addiu   $t5,$s1,-16
+    bal     1f
+     nop
+1:  addiu   $t9,$ra,.Lswr_pad_end-1b
+2:  mfc0    $t0,$9
+    nop
+    subu    $t0,$t0,$t5
+    bltz    $t0,2b
+     nop
+
+    /* The reads three CPU clocks apart expose the second Count half.
+       The fixed path from the second read to the release stamp is
+       seventeen clocks, plus the selected NOPs. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    subu    $t2,$t1,$t0
+    subu    $t3,$t6,$t1
+    andi    $t2,$t2,1
+    sll     $t3,$t3,1
+    subu    $t3,$t3,$t2
+    addiu   $t3,$t3,-17
+    sltiu   $t1,$t3,32
+    beqz    $t1,.Lreturn
+     sll    $t3,$t3,2
+    subu    $t9,$t9,$t3
+    jr      $t9
+     nop
+    .rept 32
+    nop
+    .endr
+.Lswr_pad_end:
+    b       .Lrelease_stamp
+     nop
     .org sbe_cpu+SBE_CPU_BYTES
 sbe_cpu_end:
 

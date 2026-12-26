@@ -1845,7 +1845,7 @@ ID | Test | Run | Registration
 2841 | vi.scanout.kill-write-enable | [`kill_write_enable`](../src/vi/vi_kill_we.inc#L368) | [`vi_replicate.c`](../src/vi/vi_replicate.c#L494)
 2842 | cpu.cp0.move-same-destination | [`count_destination`](../src/cpu/count_destination.c#L87) | [`count_destination.c`](../src/cpu/count_destination.c#L136)
 2843 | cpu.dcache-dirty-page-posted-train (Count) | [`dpt_test`](../src/dcache/dcache_dirty_posted_train.inc#L436) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L33)
-2844 | rsp.dma-length-local-retirement | [`sp_word_relative_retirement`](../src/sp/sp_word_relative_retirement.inc#L209) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L388)
+2844 | rsp.dma-length-local-retirement | [`sp_word_relative_retirement`](../src/sp/sp_word_relative_retirement.inc#L314) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L388)
 2845 | vi.stopped-interrupt | [`vsi_test`](../src/vi/vi_stopped_interrupt.inc#L183) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L475)
 2846 | cpu.cp0.indexed-map-refill (CPU clocks) | [`indexed_map_refill`](../src/cpu/indexed_map_refill.c#L276) | [`indexed_map_refill.c`](../src/cpu/indexed_map_refill.c#L353)
 2847 | cpu.cp0.move-first-consumer | [`cp0_read_consumer`](../src/cpu/cp0_read_consumer.c#L121) | [`cp0_read_consumer.c`](../src/cpu/cp0_read_consumer.c#L177)
