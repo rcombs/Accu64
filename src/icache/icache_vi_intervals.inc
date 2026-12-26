@@ -10,8 +10,12 @@ enum {
     VRV_GROUPS = VISITS * VRV_PATHS,
     VRV_LINES = sizeof vrv_offsets,
     VRV_ARMS = 12 * sizeof vrv_starts,
+    VRV_FOUR_LINES = 43,
+    VRV_FOUR_ARMS = 2 * sizeof vrv_starts,
     VRV_ROWS = VRV_GROUPS * VRV_ARMS * VRV_LINES,
 };
+_Static_assert(VRV_FOUR_ARMS * VRV_FOUR_LINES <= VRV_ARMS * VRV_LINES,
+               "four-line train fits the interval packet");
 
 struct vrv_row {
     uint32_t n, after;
@@ -47,7 +51,8 @@ static VRV_CODE unsigned vrv_sample(struct vrv_row *row, unsigned n, enum vrv_pa
     return trace.word == VRW_A_WORD ? 0 : BAD_RETURN;
 }
 
-static VRV_CODE void vrv_grade(struct accu_result *result, const struct vrv_packet *p)
+static VRV_CODE void vrv_grade(struct accu_result *result, const struct vrv_packet *p,
+                              unsigned rows_per_group)
 {
     accu_exact(result, p->flags, 0);
     if (p->flags)
@@ -55,8 +60,8 @@ static VRV_CODE void vrv_grade(struct accu_result *result, const struct vrv_pack
     for (unsigned g = 0; g < VRV_GROUPS; ++g) {
         const unsigned order = g % VRV_PATHS;
         const enum vrv_path path = g < VRV_PATHS ? order : VRV_PATHS - 1 - order;
-        for (unsigned i = 0; i < VRV_ARMS * VRV_LINES; ++i) {
-            const struct vrv_row *const r = &p->rows[g * VRV_ARMS * VRV_LINES + i];
+        for (unsigned i = 0; i < rows_per_group; ++i) {
+            const struct vrv_row *const r = &p->rows[g * rows_per_group + i];
             const unsigned bits = vrp_ip2(r->trace.cause);
             if (path == VRV_REGISTER) {
                 const uint32_t *const t = r->trace.stamp;
@@ -82,7 +87,7 @@ static VRV_CODE void vrv_grade(struct accu_result *result, const struct vrv_pack
     }
 }
 
-void VRV_CODE accu_icache_vi_intervals(struct accu_result *result)
+void VRV_CODE accu_icache_vi_intervals(struct accu_result *result, unsigned argument)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -90,9 +95,12 @@ void VRV_CODE accu_icache_vi_intervals(struct accu_result *result)
     }
     struct vrv_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     void *const code = ACCU_SCRATCH(redirect_runner);
+    const bool four_line = argument == VRV_FOUR_LINE_PROFILE;
+    const unsigned arms = four_line ? VRV_FOUR_ARMS : VRV_ARMS;
+    const unsigned lines = four_line ? VRV_FOUR_LINES : VRV_LINES;
     memset(p, 0, sizeof *p);
     p->magic = 0x56525731; /* VRW1 */
-    p->version = 4;
+    p->version = four_line ? 5 : 4;
     p->scan = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
     p->prime = PhysicalAddr(ACCU_SCRATCH(idr_a));
     p->code = (uintptr_t)code;
@@ -112,11 +120,12 @@ void VRV_CODE accu_icache_vi_intervals(struct accu_result *result)
             p->flags = BAD_DEVICE;
             goto done;
         }
-        for (unsigned arm = 0; arm < VRV_ARMS; ++arm) {
+        for (unsigned arm = 0; arm < arms; ++arm) {
             const unsigned start = vrv_starts[arm % sizeof vrv_starts];
-            for (unsigned i = 0; i < VRV_LINES; ++i) {
+            for (unsigned i = 0; i < lines; ++i) {
                 struct vrv_row *const row = &p->rows[p->count++];
-                p->flags = vrv_sample(row, start + vrv_offsets[i], path);
+                const unsigned offset = four_line ? 4 * i : vrv_offsets[i];
+                p->flags = vrv_sample(row, start + offset, path);
                 if (p->flags)
                     goto done;
                 if (i) {
@@ -141,7 +150,7 @@ void VRV_CODE accu_icache_vi_intervals(struct accu_result *result)
         }
     }
 done:
-    vrv_grade(result, p);
+    vrv_grade(result, p, arms * lines);
     const size_t bytes = offsetof(struct vrv_packet, rows) + p->count * sizeof(struct vrv_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(ACCU_ICACHE_CLOSED_LINE, p, bytes);

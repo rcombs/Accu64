@@ -22,6 +22,7 @@ TRAIN_LINES = (4, 10, 14, 18, 23, 35, 39, 43, 48, 60, 64, 68, 73, 85, 89, 93,
                98, 110, 114, 118, 123, 135, 139, 143, 148, 160, 164, 168, 173, 186)
 INTERVAL_STARTS = (4, 13, 19)
 INTERVAL_OFFSETS = (0, 3, 7, 81, 84, 88, 162, 165, 169)
+FOUR_LINE_OFFSETS = tuple(range(0, 169, 4))
 INTERVAL_PATHS = ("early", "register", "late", "late", "register", "early")
 GROUPS = 4 * len(LAYOUTS)
 TOTAL = GROUPS * 8 * len(LINES)
@@ -54,11 +55,11 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("truncated VRW1 header")
     magic, version, flags, count, origin, scan, prime, code = HEADER.unpack_from(data)
-    parameters = {1: 26, 2: 27, 3: 28, 4: 32}
+    parameters = {1: 26, 2: 27, 3: 28, 4: 32, 5: 33}
     if magic != 0x56525731 or version not in parameters or (mailbox and mailbox["parameter"] != parameters[version]):
         raise ValueError("invalid VRW1 header")
-    if version == 4:
-        return decode_intervals(data, mailbox, flags, count, origin, scan, prime, code)
+    if version in (4, 5):
+        return decode_intervals(data, mailbox, version, flags, count, origin, scan, prime, code)
     phase_sweep = version == 2
     train = version == 3
     lines = {1: LINES, 2: (4, 5, 6), 3: TRAIN_LINES}[version]
@@ -145,10 +146,11 @@ def decode(data):
                 ok=not flags and count == total and not mismatches)
 
 
-def decode_intervals(data, mailbox, flags, count, origin, scan, prime, code):
-    arms = 12 * len(INTERVAL_STARTS)
+def decode_intervals(data, mailbox, version, flags, count, origin, scan, prime, code):
+    offsets = FOUR_LINE_OFFSETS if version == 5 else INTERVAL_OFFSETS
+    arms = (2 if version == 5 else 12) * len(INTERVAL_STARTS)
     offset = HEADER.size + len(INTERVAL_PATHS) * 2 * DEVICE.size
-    total = len(INTERVAL_PATHS) * arms * len(INTERVAL_OFFSETS)
+    total = len(INTERVAL_PATHS) * arms * len(offsets)
     if count > total or len(data) != offset + count * INTERVAL_ROW.size:
         raise ValueError("invalid VI interval packet size")
     states = [dict(zip(DEVICES, state, strict=True)) for state in DEVICE.iter_unpack(data[HEADER.size:offset])]
@@ -164,7 +166,7 @@ def decode_intervals(data, mailbox, flags, count, origin, scan, prime, code):
     rows = []
     for index, raw in enumerate(INTERVAL_ROW.iter_unpack(data[offset:])):
         n, after, t0, t1, t2, t3, word, *cause = raw
-        block, step = divmod(index, len(INTERVAL_OFFSETS))
+        block, step = divmod(index, len(offsets))
         group, arm = divmod(block, arms)
         path = INTERVAL_PATHS[group]
         ip2 = sum(((value >> 10) & 1) << i for i, value in enumerate(cause))
@@ -174,7 +176,7 @@ def decode_intervals(data, mailbox, flags, count, origin, scan, prime, code):
         rows.append(row)
         half, last = elapsed(t0, t1) - 1, elapsed(t2, t3)
         start = INTERVAL_STARTS[arm % len(INTERVAL_STARTS)]
-        valid = (n == start + INTERVAL_OFFSETS[step] and after == 124 + 2 * n
+        valid = (n == start + offsets[step] and after == 124 + 2 * n
                  and half in (0, 1) and last in (0, 1) and 0 < irq < len(cause)
                  and ip2 == (1 << len(cause)) - (1 << irq))
         if not valid:
@@ -198,7 +200,7 @@ def decode_intervals(data, mailbox, flags, count, origin, scan, prime, code):
             previous = rows[index - 1]
             row["match"] &= 0 < elapsed(previous["stamp"][0], t0) < 4096 * (n - previous["n"])
     mismatches = [row["index"] for row in rows if not row["match"]]
-    return dict(mailbox=mailbox, version=4, flags=flags, count=count, total=total, origin=origin,
+    return dict(mailbox=mailbox, version=version, flags=flags, count=count, total=total, origin=origin,
                 scan=scan, prime=prime, code=code, states=states, rows=rows, mismatches=mismatches,
                 ok=not flags and count == total and not mismatches)
 

@@ -237,7 +237,7 @@ void accu_icache_closed_line(struct accu_result *);
 void accu_icache_vi_rows(struct accu_result *);
 void accu_icache_vi_row_phase(struct accu_result *);
 void accu_icache_vi_row_train(struct accu_result *);
-void accu_icache_vi_intervals(struct accu_result *);
+void accu_icache_vi_intervals(struct accu_result *, unsigned argument);
 void accu_icache_line_sweep(struct accu_result *, unsigned);
 void accu_icache_vi_compare(struct accu_result *, unsigned);
 void accu_icache_vi_enable(struct accu_result *, unsigned);
@@ -279,8 +279,8 @@ icl_dispatch(struct accu_result *result)
         accu_icache_vi_row_phase(result);
     else if (argument == VRT_PROFILE)
         accu_icache_vi_row_train(result);
-    else if (argument == VRV_PROFILE)
-        accu_icache_vi_intervals(result);
+    else if (argument == VRV_PROFILE || argument == VRV_FOUR_LINE_PROFILE)
+        accu_icache_vi_intervals(result, argument);
     else if (argument == VFE_FORWARD || argument == VFE_REVERSE)
         accu_icache_vi_enable(result, argument);
     else if (argument >= IVC_FORWARD_ARGUMENT && argument <= IVD_REVERSE_ARGUMENT)
@@ -317,7 +317,7 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {ICL_ARRIVAL_PAUSED, VRW_PROFILE, 1, icl_arrival},
     {VRP_PROFILE, VRP_PROFILE, 1, "VI row release phase"},
     {VRT_PROFILE, VRT_PROFILE, 1, "VI row same-field phase"},
-    {VRV_PROFILE, VRV_PROFILE, 1, "VI same-field intervals"},
+    {VRV_PROFILE, VRV_FOUR_LINE_PROFILE, 1, "VI same-field intervals"},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {

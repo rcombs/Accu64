@@ -16,5 +16,6 @@
 #define VRP_NEXT_CAUSE 124
 #define VRT_PROFILE 28
 #define VRV_PROFILE 32
+#define VRV_FOUR_LINE_PROFILE 33
 
 #endif

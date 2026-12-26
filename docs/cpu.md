@@ -6399,11 +6399,29 @@ between equal spans and cases where the shorter successor gap precedes
 the later release. The seven-line successors also constrain the
 constant-period fit. These observations do not affect the ROM verdict.
 
+At zero witness slack, each pair of first-high IRQ timestamps with
+separations Δt ticks and Δn lines requires
+`(Δt − 1) / Δn < period < (Δt + 1) / Δn`. The analyzer intersects
+these bounds as exact fractions. A boundary-only fit is reported
+separately and counts as infeasible for a fixed edge quantizer.
+Positive slack retains conservative closed phase bounds.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vrw-intervals.z64 2414 20
 python3 -B tools/check_icache_vi_rows.py --check vrw-intervals.bin
 python3 -B tools/analyze_icache_vi_release.py vrw-intervals.bin
 ```
+
+#### Consecutive four-line intervals
+
+`RUN 2414 00000021` selects VRW1 version 5. It uses the same workers and
+starts as version 4. Each field measures 43 consecutive targets four
+lines apart, with two fields per start in each reciprocal visit.
+All targets and preceding compares stay clear of LEAP. Each row keeps
+the same Count, Cause and VI_CURRENT witnesses. The host reports each
+four-line gap, the effective period across the field's 168-line span,
+and the strict fit result. The ROM keeps the established per-sample
+checks and does not score the distribution of gaps or the fit.
 
 ## I-cache victim identity and last RDRAM read
 

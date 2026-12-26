@@ -8,7 +8,7 @@ from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
 
-from check_icache_vi_rows import INTERVAL_OFFSETS, INTERVAL_PATHS, LINES, TRAIN_LINES, decode
+from check_icache_vi_rows import FOUR_LINE_OFFSETS, INTERVAL_OFFSETS, INTERVAL_PATHS, LINES, TRAIN_LINES, decode
 
 
 def irq_ticks(rows):
@@ -42,13 +42,21 @@ def clip(vertices, slope, offset, limit):
     return clipped
 
 
+def period_bounds(lines, ticks):
+    """Open bounds for a fixed period and one consistent edge quantizer."""
+    gaps = [(n1 - n0, t1 - t0)
+            for (n0, t0), (n1, t1) in combinations(zip(lines, ticks, strict=True), 2)]
+    return (max(Fraction(dt - 1, dn) for dn, dt in gaps),
+            min(Fraction(dt + 1, dn) for dn, dt in gaps))
+
+
 def phase_region(lines, ticks, witness_slack):
     """Fit a common period using only interrupt evidence."""
     # Subtract an integer period before clipping. The vertices are
     # (period - whole, first phase), in RCP clocks.
     whole = ticks[-1] // lines[-1]
     residuals = [tick - whole * line for tick, line in zip(ticks, lines)]
-    span = 1 + 2 * witness_slack
+    span = 1 + 2 * Fraction(witness_slack)
     lo = (residuals[-1] - span) / lines[-1]
     hi = (residuals[-1] + span) / lines[-1]
     vertices = [(lo, -witness_slack), (hi, -witness_slack),
@@ -59,7 +67,15 @@ def phase_region(lines, ticks, witness_slack):
         vertices = clip(vertices, line, -1, residual + witness_slack)
         if not vertices:
             break
-    return whole, residuals, vertices
+    boundary_only = False
+    if not witness_slack:
+        lower, upper = period_bounds(lines, ticks)
+        boundary_only = lower == upper
+        if lower >= upper:
+            vertices = []
+    # For a feasible open fit, its closure bounds threshold predictions
+    # conservatively. Predictions require a strict margin across the closure.
+    return whole, residuals, vertices, boundary_only
 
 
 def release_thresholds(passing):
@@ -77,6 +93,7 @@ def analyze(packet, arm_lines, witness_slack=Fraction(0), threshold_slack=Fracti
     counters = {mode: {name: Counter() for name in release_thresholds(mode == "passing V")}
                 for mode in ("empty V", "passing V")}
     empty_arms = Counter()
+    boundary_arms = Counter()
     arms = Counter()
     contrasts = Counter()
     disagreements = []
@@ -93,10 +110,12 @@ def analyze(packet, arm_lines, witness_slack=Fraction(0), threshold_slack=Fracti
         if any(not 0 < right - left < 5500 * (b - a)
                for left, right, a, b in zip(ticks, ticks[1:], lines, lines[1:])):
             raise ValueError(f"line spacing disagrees with one NTSC field at row {start}")
-        whole, residuals, vertices = phase_region(lines, ticks, witness_slack)
+        whole, residuals, vertices, boundary_only = phase_region(lines, ticks, witness_slack)
         thresholds = release_thresholds(passing)
         if not vertices:
             empty_arms[mode] += 1
+        if boundary_only:
+            boundary_arms[mode] += 1
         for row, line, residual in zip(rows, lines, residuals):
             if row["late"]:
                 continue
@@ -133,7 +152,8 @@ def analyze(packet, arm_lines, witness_slack=Fraction(0), threshold_slack=Fracti
                     evidence.append(dict(row=row["index"], line=row["n"], observed=observed,
                                          phase=[float(min(phases)), float(max(phases))],
                                          period=[float(min(periods)), float(max(periods))]))
-    return dict(arms=arms, infeasible_arms=empty_arms, models=counters, disagreements=disagreements,
+    return dict(arms=arms, infeasible_arms=empty_arms, boundary_only_arms=boundary_arms,
+                models=counters, disagreements=disagreements,
                 threshold_contrasts=contrasts, examples=evidence)
 
 
@@ -151,8 +171,12 @@ def analyze_intervals(packet, witness_slack):
         counts = summary[path]
         counts["arms"] += 1
         ticks = irq_ticks(rows)
-        _, _, polygon = phase_region(INTERVAL_OFFSETS, ticks, witness_slack)
+        _, _, polygon, boundary_only = phase_region(INTERVAL_OFFSETS, ticks, witness_slack)
         counts["infeasible_irq_fits"] += not polygon
+        counts["boundary_only_irq_fits"] += boundary_only
+        if not polygon:
+            witnesses.append(dict(kind="boundary_only_irq_fit" if boundary_only else "infeasible_irq_fit",
+                                  block=at // steps, path=path, ticks=ticks))
         if path == "early":
             slots = [row["release_slots"] for row in rows]
             release = [tick + delay for tick, delay in zip(ticks, slots, strict=True)]
@@ -188,6 +212,25 @@ def analyze_intervals(packet, witness_slack):
     return dict(paths=summary, successor_gaps=successor_gaps, witnesses=witnesses)
 
 
+def analyze_four_line(packet, witness_slack):
+    """Report each field's cadence and effective period in RCP clocks."""
+    if not packet["ok"]:
+        raise ValueError("four-line inference requires a complete passing capture")
+    fields = []
+    steps = len(FOUR_LINE_OFFSETS)
+    for block, at in enumerate(range(0, len(packet["rows"]), steps)):
+        rows = packet["rows"][at:at + steps]
+        ticks = irq_ticks(rows)
+        period = Fraction(ticks[-1], FOUR_LINE_OFFSETS[-1])
+        _, _, polygon, boundary_only = phase_region(FOUR_LINE_OFFSETS, ticks, witness_slack)
+        fit = "boundary-only" if boundary_only else "feasible" if polygon else "infeasible"
+        fields.append(dict(block=block, path=rows[0]["path"], first_line=rows[0]["n"],
+                           four_line_gaps=[b - a for a, b in zip(ticks, ticks[1:])],
+                           effective_period=str(period), effective_period_decimal=float(period),
+                           fixed_period_fit=fit))
+    return dict(fields=fields)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("captures", nargs="+", type=Path)
@@ -201,8 +244,9 @@ def main():
     results = {}
     for capture in args.captures:
         packet = decode(capture.read_bytes())
-        if packet["version"] == 4:
-            results[str(capture)] = analyze_intervals(packet, args.witness_slack)
+        if packet["version"] in (4, 5):
+            diagnostic = analyze_intervals if packet["version"] == 4 else analyze_four_line
+            results[str(capture)] = diagnostic(packet, args.witness_slack)
             continue
         schedules = {1: LINES, 3: TRAIN_LINES}
         if packet["version"] not in schedules:
