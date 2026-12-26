@@ -1836,8 +1836,10 @@ requires extra wait and checks its projected end against the fitted BANK
 cutoff. Both directions and every arm must witness the early flank,
 interior, and late flank. Visits whose uncertainty reaches a knee
 remain in the capture. The compact schedule includes six-clock steps
-from −4 through +20 around the +14 cut so a shifted BANK anchor can
-still place a visit wholly inside the held window. The fixture restores
+from −4 through +20 around the +14 cut and from +28 through +82
+around the +46 cut. These offers cover shifts in the fitted BANK
+cutoff while keeping the CPU/RCP residue within each sequence.
+The fixture restores
 the VI registers and the four RAM words before returning.
 
 ```sh
