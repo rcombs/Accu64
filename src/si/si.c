@@ -22,6 +22,7 @@
 #include "si_upload_read_layout.h"
 #include "si_parser_rd64_layout.h"
 #include "si_rd64_first_data_layout.h"
+#include "si_rd64_steered_layout.h"
 #include "si_wr64_refresh_layout.h"
 #include "si_write_status_layout.h"
 #include "scope_mailbox.h"
@@ -1975,7 +1976,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing and status"},
     {SIR_TRAIN_PAUSED, PPC_FULL, 4, "PIF read train and parser"},
     {PUR_SCOPE, PFD_SCOPE, 4, "PIF upload and parser"},
-    {PXS_SCOPE, PXS_SCOPE, 1, "PIF IRQ phase"},
+    {PXS_SCOPE, RDS_SCOPE, 4, "PIF IRQ phase"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2457,6 +2458,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_read_dwell.inc"
 #include "si_repeat.inc"
 #include "si_pif_write_crossover.inc"
+#include "si_rd64_steered.inc"
 #include "si_wr64_refresh.inc"
 #include "si_write_status.inc"
 #include "si_parser_padding.inc"
@@ -2474,6 +2476,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         (profile >= WRF_RETURN_FORWARD && profile <= WRM_COMPACT &&
          (profile - WRF_RETURN_FORWARD) % 4 == 0)) {
         wrf_scope(result, profile);
+        return;
+    }
+    if (profile == RDS_SCOPE) {
+        si_rd64_steered_scope(result);
         return;
     }
     if (profile == PXR_SCOPE || profile == PXS_SCOPE) {

@@ -222,8 +222,9 @@ def main():
         print(json.dumps(packet, indent=2))
     else:
         summarize(packet)
-    return int(args.check and (packet["flags"] or packet["complete"] != packet["expected"]
-                              or (packet["mailbox"] and packet["mailbox"]["result"][1])))
+    mailbox = packet["mailbox"]
+    return bool(args.check and (packet["flags"] or packet["complete"] != packet["expected"]
+                               or (mailbox is not None and mailbox["result"][1])))
 
 
 if __name__ == "__main__":
