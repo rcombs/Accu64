@@ -20,11 +20,19 @@
     .endm
 
     /* Retain the previous read opening and the changed read closing. */
-    .macro rcs_edge name,failure
+    .macro rcs_edge name,failure,alternate=0
 \name:
     mfc0    $v1,$9
     addiu   $v1,$v1,24000
-1:  mfc0    $t3,$9
+1:
+    .if \alternate
+    .globl rmb_poll_pad
+rmb_poll_pad:
+    .rept 4
+    nop
+    .endr
+    .endif
+    mfc0    $t3,$9
     lw      $t1,0($s1)
     mfc0    $t2,$9
     xor     $t7,$t1,$k1

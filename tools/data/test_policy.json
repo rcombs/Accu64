@@ -1730,6 +1730,7 @@
     {"id": 4000, "name": "vi.clock-drift (B to stop)", "flags": 273, "on_demand": true, "expansion": false, "observation": true, "signed_observation": true},
     {"id": 4001, "name": "cpu.dcache-visible-dirty-read-recovery (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4002, "name": "ri.uncached-register-turn (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
-    {"id": 4003, "name": "ri.low-high-anchor-service (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false}
+    {"id": 4003, "name": "ri.low-high-anchor-service (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 4004, "name": "ri.missed-bank-ram-effect (CPU clocks)", "flags": 17, "on_demand": true, "expansion": true, "observation": false}
   ]
 }

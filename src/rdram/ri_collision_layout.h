@@ -54,4 +54,14 @@
 #define RCD_PRIME_PORT 188
 #define RCD_SLOT_VALUE 208
 
+/* RMB1 appends this witness to the ROS-shaped demand row. */
+#define RMB_CODE_BYTES 0x900
+#define RMB_PERIOD RCD_SLOT_VALUE
+#define RMB_MEM_ENTRY 212
+#define RMB_MEM_STAMP 216
+#define RMB_MEM_VALUE 228
+#define RMB_PAD_MAX 96
+#define RMB_RAM_PORT RBH_PRIME
+#define RMB_GAP_FROM_CLOSE 3
+
 #endif

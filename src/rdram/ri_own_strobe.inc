@@ -38,7 +38,7 @@ _Static_assert(sizeof(struct ros_visit) == 220 &&
                sizeof(struct ros_packet) + ROS_CONSTRAINTS * sizeof(struct ros_constraint)
                    <= ACCU_probe_packet_BYTES, "ROS1 packet and fit workspace");
 
-static bool ros_video(volatile struct ros_packet *p, unsigned horizontal)
+static bool ros_park_and_stop(unsigned horizontal)
 {
     accu_probe_park_ntsc_video();
     rbh_vi[7] = horizontal;
@@ -46,6 +46,13 @@ static bool ros_video(volatile struct ros_packet *p, unsigned horizontal)
     if (!accu_vi_start_scanout(RBH_CONTROL, 0, RBH_EMPTY))
         return false;
     accu_vi_stop_scanout();
+    return true;
+}
+
+static bool ros_video(volatile struct ros_packet *p, unsigned horizontal)
+{
+    if (!ros_park_and_stop(horizontal))
+        return false;
     p->control = rbh_vi[0];
     p->horizontal = rbh_vi[7];
     p->vertical = rbh_vi[6];
@@ -74,7 +81,7 @@ static unsigned ros_grade(volatile struct ros_packet *p, volatile struct ros_vis
         flags |= BAD_VALUE;
     }
     if (s->prime.value != RCD_PRIME_WORD || (s->pre[0].value & BANK) != s->bank ||
-        !demand_edge(&v->demand, p->ri, v->period) ||
+        !demand_edge(&v->demand, p->ri, v->period, 2) ||
         s->prime.lo - (s->edge - ROS_PRIME_LEAD) > 12 || s->prime.hi - s->prime.lo > 32 ||
         s->stamp[0] - s->prime.hi < 250 || s->stamp[0] - s->prime.hi > 720)
         flags |= BAD_TRACE;

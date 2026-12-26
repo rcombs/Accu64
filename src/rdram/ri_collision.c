@@ -283,3 +283,5 @@ ACCU_TEST_TABLE(accu_ri_collision_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2497},
     {0},
 };
+
+#include "ri_missed_bank.inc"

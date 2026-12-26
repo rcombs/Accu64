@@ -1,4 +1,4 @@
-    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -12,6 +12,9 @@
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     sd      $s7,64($sp)
+    .if \ram_after
+    sd      $gp,80($sp)
+    .endif
     mfc0    $t0,$28
     mfc0    $t1,$29
     sw      $t0,72($sp)
@@ -28,7 +31,14 @@
     .if \own_strobe
     lw      $a2,RCD_SLOT_VALUE($s0) /* nominal Count per line */
     .endif
+    .if \ram_after
+    lw      $gp,RMB_MEM_ENTRY($s0)
+    .endif
+    .if \ram_after
+    addiu   $t9,$a1,RMB_CODE_BYTES
+    .else
     addiu   $t9,$a1,RCD_BYTES
+    .endif
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
     bne     $a1,$t9,1b
@@ -126,6 +136,9 @@
     srl     $v0,$v1,1
     addu    $v0,$v0,$t8
     andi    $v1,$v1,1
+    .if \ram_after
+    li      $a2,RMB_RAM_PORT
+    .endif
     bal     .Lrcd_exact\@
      nop
     .else
@@ -200,14 +213,42 @@ rdb_branch:
     nop
     mfc0    $t6,$9
 
+    .if \ram_after
+    /* Closing taps 0 and 2 have the same Count half. The RAM LW
+       issues three clocks plus the runway length after tap 2.
+       VR4300 UM §§6.3.3, 11.3.2. No data access intervenes. */
+    jr      $gp
+     nop
+    .globl rmb_runway,rmb_ram_lw
+rmb_runway:
+    .space 4*RMB_PAD_MAX,0
+rmb_ram_lw:
+    lw      $gp,0($a2)
+    or      $gp,$gp,$zero
+    mfc0    $a0,$9
+    nop
+    nop
+    mfc0    $s2,$9
+    nop
+    nop
+    mfc0    $s4,$9
+    .endif
+
     gate    $s6,$k0
     mfc0    $v0,$9
     lw      $v1,0($s1)
     mfc0    $t8,$9
+    .if \ram_after
+    .globl rmb_next_gate
+rmb_next_gate:
+    b       .Lrmb_skip_next\@
+     nop
+    .endif
     gate    $s7,$k0
     mfc0    $a2,$9
     lw      $a3,0($s1)
     mfc0    $t9,$9
+.Lrmb_skip_next\@:
 
     record  RCD_STAMP
     sw      $t4,RCD_STAMP+12($s0)
@@ -223,9 +264,26 @@ rdb_branch:
     sw      $v0,RCD_CONFIRM($s0)
     sw      $v1,RCD_CONFIRM+4($s0)
     sw      $t8,RCD_CONFIRM+8($s0)
+    .if \ram_after
+    sw      $a0,RMB_MEM_STAMP($s0)
+    sw      $s2,RMB_MEM_STAMP+4($s0)
+    sw      $s4,RMB_MEM_STAMP+8($s0)
+    sw      $gp,RMB_MEM_VALUE($s0)
+    move    $a0,$zero
+    .globl rmb_next_store
+rmb_next_store:
+    b       .Lrmb_skip_store\@
+     nop
+    .endif
     sw      $a2,RCD_CONFIRM+12($s0)
     sw      $a3,RCD_CONFIRM+16($s0)
     sw      $t9,RCD_CONFIRM+20($s0)
+    .if \ram_after
+    /* Mark that the second confirmation, rather than the first,
+       supplies the setup word for the first resumed poll. */
+    ori     $a0,$zero,1
+.Lrmb_skip_store\@:
+    .endif
     li      $t7,\data
     cache   0x05,0($t7)
     nop
@@ -233,8 +291,15 @@ rdb_branch:
     mfc0    $t0,$28
     sw      $t0,RCD_TAG_AFTER($s0)
 
+    .if \ram_after
+    /* Start watching the very next opportunity after confirmation. */
+    move    $k0,$v0
+    beqz    $a0,.Lrmb_start_poll\@
+     move   $k1,$v1
+    .endif
     move    $k0,$a2
     move    $k1,$a3
+.Lrmb_start_poll\@:
     bal     .Lrcd_edge\@
      nop
     record  RCD_POST
@@ -260,6 +325,9 @@ rdb_branch:
     ld      $s5,48($sp)
     ld      $s6,56($sp)
     ld      $s7,64($sp)
+    .if \ram_after
+    ld      $gp,80($sp)
+    .endif
     jr      $ra
      addiu  $sp,$sp,96
 
@@ -289,8 +357,12 @@ rdb_branch:
     jr      $ra
      nop
     .endif
-    rcs_edge .Lrcd_edge\@,.Lrcd_return\@
+    rcs_edge .Lrcd_edge\@,.Lrcd_return\@,\ram_after
+    .if \ram_after
+    .org \sampler+RMB_CODE_BYTES
+    .else
     .org \sampler+RCD_BYTES
+    .endif
     .endm
 
     rcd_body rcd_sampler,rcd_load,0
@@ -320,3 +392,20 @@ rdb_slots:
     .globl ros_no_load
 ros_no_load:
     or      $t3,$a1,$zero
+
+    rcd_body rmb_sampler,rmb_register_lw,0,RBH_DATA,1,1
+    .balign 32
+    .globl rmb_end,rmb_register_sham,rmb_ram_sham,rmb_short_poll,rmb_begin_next
+rmb_end:
+rmb_begin_next:
+    nop
+rmb_register_sham:
+    or      $t3,$a1,$zero
+rmb_ram_sham:
+    or      $gp,$zero,$zero
+rmb_short_poll:
+    b       1f
+     nop
+    nop
+    nop
+1:
