@@ -11,6 +11,30 @@ enum {
     RMB_ROWS = RMB_OFFSETS * 2 * ROS_PHASES * RMB_ARMS,
     RMB_BAD_RELATION = 1 << 5,
     RMB_NORMAL_REFRESH = 0x7e3634,
+    RMB_BANK_FIRST = 8, RMB_BANK_LAST = 15, RMB_BANK_ARMS = 5,
+    RMB_BANK_GUARD = 0x216cd947,
+};
+static const uintptr_t rmb_placements[] = {RMB_RAM_PORT, 0xa04a6200u, 0xa05a6200u, 0xa06a6200u};
+static const int16_t rmb_bank_offsets[] = {
+    RMB_EARLY, -32, -26, -22, -19, -16, -13, -10, -7, -4, -1, 2, 5, 10, 20, RMB_LATE,
+};
+static const int16_t rmb_marker_offsets[] = {
+    RMB_EARLY, -20, -16, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, RMB_LATE,
+};
+enum { RMB_BANK_ROWS = ARRAY_COUNT(rmb_bank_offsets) * 2 * ROS_PHASES * RMB_BANK_ARMS };
+struct rmb_device { uint32_t type, id, select, maker; };
+struct rmb_map_edge {
+    uint32_t start, before_ri, store, before_status, end, after_ri, after_status;
+};
+struct rmb_placement {
+    uint32_t target, other, bit, ri[2], water[2], prime, guard;
+    struct read clean, dirty, cleared, opened;
+    struct rmb_device original, expansion;
+    struct rmb_map_edge direction[2];
+};
+struct rmb_release_evidence {
+    uint32_t marker_train, marker_holdout, train[2][3], holdout[2][3];
+    int32_t rate[2], endpoints[2][3][2];
 };
 struct rmb_visit {
     struct demand_visit demand;
@@ -22,15 +46,19 @@ struct rmb_packet {
     uint32_t control, horizontal, vertical, leap, h_start, v_start;
     uint32_t saved[6], restored[6], runway, short_poll;
     struct rmb_visit rows[RMB_ROWS];
+    struct rmb_placement placement;
+    struct rmb_release_evidence release;
 };
 struct rmb_cell {
     unsigned arm, bank, phase;
     int offset;
+    bool marker;
 };
 
 extern const uint32_t rmb_sampler[], rmb_end[], rmb_register_lw[], rmb_register_sham[];
 extern const uint32_t rmb_ram_lw[], rmb_ram_sham[], rmb_poll_pad[], rmb_short_poll[];
 extern const uint32_t rmb_next_gate[], rmb_next_store[], rmb_begin_next[];
+extern const uint32_t rmb_ram_address[];
 
 #define RMB_PACKET ((struct rmb_packet *)PACKET)
 
@@ -40,6 +68,8 @@ _Static_assert(RMB_CODE_BYTES <= ACCU_grant_release_code_BYTES &&
                offsetof(struct rmb_visit, ram_stamp) == RMB_MEM_STAMP &&
                offsetof(struct rmb_visit, ram_word) == RMB_MEM_VALUE &&
                sizeof(struct rmb_visit) == 236 && offsetof(struct rmb_packet, rows) == 148 &&
+               (unsigned)RMB_BANK_ROWS < (unsigned)RMB_ROWS && sizeof(struct rmb_placement) == 172 &&
+               sizeof(struct rmb_release_evidence) == 112 &&
                sizeof(struct rmb_packet) <= ACCU_probe_packet_BYTES,
                "RMB1 fixed code and packet ABI");
 
@@ -53,6 +83,27 @@ static struct rmb_cell rmb_plan(unsigned i, bool reverse)
         .bank = (cell / (RMB_ARMS * ROS_PHASES)) % 2,
         .offset = slot == 0 ? RMB_EARLY : slot == RMB_OFFSETS - 1 ? RMB_LATE :
                   RMB_FIRST + ((int)slot - 1) * RMB_STEP,
+    };
+}
+
+static bool rmb_bank_profile(unsigned profile)
+{
+    return profile >= RMB_BANK_FIRST && profile <= RMB_BANK_LAST;
+}
+
+static struct rmb_cell rmb_coordinates(unsigned i, unsigned profile)
+{
+    if (!rmb_bank_profile(profile))
+        return rmb_plan(i, profile == RMB_RECIPROCAL);
+    static const unsigned arms[] = {RMB_REFRESH, RMB_VI, RMB_MI, RMB_SHAM, RMB_VI};
+    const unsigned cell = profile & 1 ? RMB_BANK_ROWS - 1 - i : i;
+    const unsigned arm = cell % RMB_BANK_ARMS;
+    const unsigned section = cell / RMB_BANK_ARMS;
+    const unsigned slot = section / (2 * ROS_PHASES);
+    const bool marker = arm == RMB_BANK_ARMS - 1;
+    return (struct rmb_cell){
+        .arm = arms[arm], .bank = section / ROS_PHASES % 2, .phase = section % ROS_PHASES,
+        .offset = marker ? rmb_marker_offsets[slot] : rmb_bank_offsets[slot], .marker = marker,
     };
 }
 
@@ -72,7 +123,7 @@ static void rmb_restore(void)
 
 static bool rmb_reads_ram(unsigned profile)
 {
-    return profile >= RMB_RAM_FIRST && profile <= RMB_RAM_LAST;
+    return (profile >= RMB_RAM_FIRST && profile <= RMB_RAM_LAST) || rmb_bank_profile(profile);
 }
 
 static unsigned rmb_register_base(unsigned phase)
@@ -122,7 +173,7 @@ static unsigned rmb_grade(volatile struct rmb_packet *p, volatile struct rmb_vis
     } else if (cell->arm != RMB_STATUS && s->value != expected[cell->arm]) {
         flags |= BAD_VALUE;
     }
-    if (v->ram_word != (rmb_reads_ram(p->profile) ? RCD_PRIME_WORD : 0))
+    if (v->ram_word != (rmb_reads_ram(p->profile) && !cell->marker ? RCD_PRIME_WORD : 0))
         flags |= BAD_VALUE;
 
     uint32_t clocks;
@@ -159,6 +210,8 @@ static unsigned rmb_grade(volatile struct rmb_packet *p, volatile struct rmb_vis
     return flags;
 }
 
+#include "ri_missed_bank_release.inc"
+
 static void rmb_capture(struct accu_result *result)
 {
     volatile struct rmb_packet *const p = UncachedAddr(RMB_PACKET);
@@ -168,15 +221,17 @@ static void rmb_capture(struct accu_result *result)
             p->flags |= BAD_SETUP;
 
     if (result->kind != ACCU_FAULT) {
+        if (!p->flags && rmb_bank_profile(p->profile) && !rmb_score_release(p))
+            p->flags |= RMB_BAD_RELATION;
         accu_exact(result, p->flags, 0);
         for (unsigned i = 0; !p->flags && i < p->complete; ++i) {
-            const struct rmb_cell cell = rmb_plan(i, p->profile == RMB_RECIPROCAL);
+            const struct rmb_cell cell = rmb_coordinates(i, p->profile);
             const volatile struct rmb_visit *const v = &p->rows[i];
             const bool quiet = cell.offset == RMB_EARLY || cell.offset == RMB_LATE;
             const bool retained = !((v->demand.trace.confirm[0].value ^ v->demand.trace.pre[3].value) & BANK);
             const bool after_blackout = p->profile == RMB_RAM_LAST && cell.arm == RMB_VI &&
                                        v->demand.clocks == rmb_register_base(cell.phase) + 3;
-            if (!rmb_reads_ram(p->profile)) {
+            if (!rmb_reads_ram(p->profile) || cell.marker) {
                 accu_timing_check(result, v->ram_clocks, 2, 2);
             } else if (quiet || retained || after_blackout) {
                 const unsigned phase = (cell.phase + v->demand.clocks + 8 + p->runway) % ROS_PHASES;
@@ -196,9 +251,17 @@ static void rmb_capture(struct accu_result *result)
         }
     }
 
-    accu_probe_capture(RMB_ID, (const void *)p,
-                       offsetof(struct rmb_packet, rows) + p->complete * sizeof(struct rmb_visit));
+    size_t bytes = offsetof(struct rmb_packet, rows) + p->complete * sizeof(struct rmb_visit);
+    if (rmb_bank_profile(p->profile)) {
+        memcpy((uint8_t *)p + bytes, (const void *)&p->placement, sizeof p->placement);
+        bytes += sizeof p->placement;
+        memcpy((uint8_t *)p + bytes, (const void *)&p->release, sizeof p->release);
+        bytes += sizeof p->release;
+    }
+    accu_probe_capture(RMB_ID, (const void *)p, bytes);
 }
+
+#include "ri_missed_bank_placement.inc"
 
 /* All four RAM profiles reuse the same physical target and RAM PCs.
    The uncached witness is on the priming word, so both operations use
@@ -214,7 +277,7 @@ static void rmb_test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     struct accu_scope_selection selection;
     if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
-        selection.id != RMB_ID || selection.parameter != profile || profile > RMB_NEXT ||
+        selection.id != RMB_ID || selection.parameter != profile || profile > RMB_BANK_LAST ||
         sys_reset_type() != RESET_COLD) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
@@ -226,18 +289,19 @@ static void rmb_test(struct accu_result *result)
 
     const uint32_t start = TICKS_READ();
     const bool read_ram = rmb_reads_ram(profile);
+    const bool placement = rmb_bank_profile(profile);
     const bool reverse = profile == RMB_RECIPROCAL;
     const bool short_poll = reverse || profile == RMB_OBSERVER;
     accu_probe_clear_buffers(RMB_PACKET, sizeof *RMB_PACKET);
     volatile struct rmb_packet *const p = UncachedAddr(RMB_PACKET);
     p->magic = RMB_MAGIC;
-    p->version = 1;
+    p->version = placement ? 4 : 1;
     p->profile = profile;
-    p->count = RMB_ROWS;
+    p->count = placement ? RMB_BANK_ROWS : RMB_ROWS;
     p->stride = sizeof(struct rmb_visit);
     p->elapsed = start;
     p->short_poll = short_poll;
-    p->runway = read_ram ? pads[profile - RMB_RAM_FIRST] : 0;
+    p->runway = read_ram && !placement ? pads[profile - RMB_RAM_FIRST] : 0;
     p->code = (uintptr_t)CODE;
     p->slot = p->code + 4 * (rmb_register_lw - rmb_sampler);
     p->ram_slot = p->code + 4 * (rmb_ram_lw - rmb_sampler);
@@ -271,11 +335,22 @@ static void rmb_test(struct accu_result *result)
         return;
     }
 
+    const uintptr_t target = placement ? rmb_placements[(profile - RMB_BANK_FIRST) / 2] : RMB_RAM_PORT;
+    if (placement && target != RMB_RAM_PORT &&
+        (!accu_expansion_workspace(target & 0x1fffffffu, 16) ||
+         !accu_expansion_workspace((target ^ 0x800u) & 0x1fffffffu, 16))) {
+        p->flags = BAD_SETUP;
+        return;
+    }
     data_cache_hit_writeback_invalidate((void *)(RBH_DATA & ~15u), 16);
-    data_cache_hit_writeback_invalidate(CachedAddr((void *)RMB_RAM_PORT), 16);
+    data_cache_hit_writeback_invalidate(CachedAddr((void *)target), 16);
     refresh_write(RBH_DATA | 0x20000000, DATA_WORD);
-    refresh_write(RMB_RAM_PORT, RCD_PRIME_WORD);
+    refresh_write(target, RCD_PRIME_WORD);
     accu_install_code(CODE, rmb_sampler, 4 * (rmb_end - rmb_sampler));
+    if (placement && !rmb_prepare_placement(p, target)) {
+        p->flags = BAD_SETUP;
+        return;
+    }
     if (short_poll)
         accu_install_code((void *)(uintptr_t)(p->code + 4 * (rmb_poll_pad - rmb_sampler)),
                           rmb_short_poll, 4);
@@ -288,16 +363,19 @@ static void rmb_test(struct accu_result *result)
                           rmb_begin_next, 4);
     }
 
-    bool previous_sham = false;
-    for (unsigned i = 0; i < RMB_ROWS; ++i) {
-        const struct rmb_cell cell = rmb_plan(i, reverse);
+    bool previous_sham = false, previous_marker = false;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct rmb_cell cell = rmb_coordinates(i, profile);
         const bool sham = cell.arm == RMB_SHAM;
         if (sham != previous_sham)
             accu_install_code((void *)(uintptr_t)p->slot, sham ? rmb_register_sham : rmb_register_lw, 4);
         previous_sham = sham;
+        if (cell.marker != previous_marker)
+            accu_install_code((void *)(uintptr_t)p->ram_slot, cell.marker ? rmb_ram_sham : rmb_ram_lw, 4);
+        previous_marker = cell.marker;
 
         volatile struct rmb_visit *const v = &p->rows[p->complete++];
-        prepare_demand(&v->demand.trace, origin, RCD_HIT, cell.bank, cell.offset, cell.phase, RMB_RAM_PORT);
+        prepare_demand(&v->demand.trace, origin, RCD_HIT, cell.bank, cell.offset, cell.phase, target);
         v->demand.trace.port = ports[cell.arm];
         v->period = RCS_PERIOD;
         v->entry = p->ram_slot - 4 * p->runway;
@@ -308,6 +386,8 @@ static void rmb_test(struct accu_result *result)
             break;
     }
     p->ri_after = refresh_read(RI_REFRESH);
+    if (placement && (refresh_read(target) != RCD_PRIME_WORD || refresh_read(target + 4) != RMB_BANK_GUARD))
+        p->flags |= BAD_VALUE;
     if (p->complete != p->count || !ri_metadata(p->ri, p->ri_after) ||
         p->select != refresh_read(RI_SELECT) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
@@ -318,6 +398,7 @@ static const struct accu_parameter_range rmb_ranges[] = {
     {RMB_RAM_FIRST, RMB_RAM_LAST, 1, "Uncached RAM successor, increasing issue separation"},
     {RMB_OBSERVER, RMB_OBSERVER, 1, "Register only, short BANK observer cadence in forward order"},
     {RMB_NEXT, RMB_NEXT, 1, "Register only, independent confirmations across two opportunities"},
+    {RMB_BANK_FIRST, RMB_BANK_LAST, 1, "Successor bank placement, forward and reverse pairs"},
 };
 static const struct accu_parameters rmb_parameters = {
     .ranges = rmb_ranges, .range_count = ARRAY_COUNT(rmb_ranges),

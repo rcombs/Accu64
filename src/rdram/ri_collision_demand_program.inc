@@ -137,7 +137,11 @@
     addu    $v0,$v0,$t8
     andi    $v1,$v1,1
     .if \ram_after
-    li      $a2,RMB_RAM_PORT
+    /* The bank-placement scope patches these same two setup slots. */
+    .globl rmb_ram_address
+rmb_ram_address:
+    lui     $a2,RMB_RAM_PORT >> 16
+    ori     $a2,$a2,RMB_RAM_PORT & 0xffff
     .endif
     bal     .Lrcd_exact\@
      nop

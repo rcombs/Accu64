@@ -14,17 +14,36 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s36I")
 ROW = Struct(">59I")
+PLACEMENT = Struct(">29I")
+MAP_DIRECTIONS = Struct(">14I")
+RELEASE = Struct(">14I14i")
 ID, PERIOD, ISSUE = 4004, 2979, 9
 EARLY, LATE = -480, 160
 OFFSETS = (EARLY, *range(-28, 21, 4), LATE)
 ARMS = ("RI_REFRESH", "RI_SELECT", "RI_BANK_STATUS", "VI_CONTROL", "MI_VERSION", "sham")
 PORTS = (0xA4700010, 0xA470000C, 0xA470001C, 0xA4400000, 0xA4300004, 0x801A6308)
 PADS = (0, 0, 0, 12, 32, 96, 0, 0)
+TARGETS = (0xA01A6200, 0xA04A6200, 0xA05A6200, 0xA06A6200)
+BANK_OFFSETS = (EARLY, -32, -26, -22, -19, -16, -13, -10, -7, -4, -1, 2, 5, 10, 20, LATE)
+MARKER_OFFSETS = (EARLY, -27, -22, -20, -18, -16, -14, -12, -10, -8, -6, -4, -2, 0, 4, LATE)
+SCORED_MARKER_OFFSETS = (EARLY, -20, -16, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, LATE)
+BANK_ARMS = (ARMS[0], ARMS[3], ARMS[4], ARMS[5], ARMS[3])
 SLOTS = ((float("-inf"), -4.5), (-4.5, 0), (0, 1.5), (1.5, 3), (3, 4.5), (4.5, float("inf")))
 
 
 def ordinal(ticks):
     return (ticks + PERIOD // 2) // PERIOD
+
+
+def schedule_for(profile, version):
+    if version in (2, 3, 4):
+        slots = product(range(len(BANK_OFFSETS)), range(2), range(6), range(len(BANK_ARMS)))
+        marker_offsets = SCORED_MARKER_OFFSETS if version == 4 else MARKER_OFFSETS
+        cells = [(marker_offsets[s] if a == 4 else BANK_OFFSETS[s], b, p, BANK_ARMS[a], a == 4)
+                 for s, b, p, a in slots]
+        return list(reversed(cells)) if profile & 1 else cells
+    cells = [(*cell, False) for cell in product(OFFSETS, range(2), range(6), ARMS)]
+    return list(reversed(cells)) if profile == 1 else cells
 
 
 def decode(data):
@@ -35,22 +54,45 @@ def decode(data):
             raise ValueError("Expected #4004 RMB1 mailbox")
     (magic, version, profile, count, complete, flags, elapsed, stride, origin,
      code, port_pc, ram_pc, ri, ri_after, select, status, mi, *video) = HEADER.unpack_from(data)
-    schedule = list(product(OFFSETS, range(2), range(6), ARMS))
-    if (magic, version, count, stride) != (b"RMB1", 1, len(schedule), ROW.size) or profile >= len(PADS):
+    bank_profile = version in (2, 3, 4)
+    schedule = schedule_for(profile, version)
+    if (magic, count, stride) != (b"RMB1", len(schedule), ROW.size) or (
+        version == 1 and profile >= len(PADS) or bank_profile and not 8 <= profile <= 15
+        or version not in (1, 2, 3, 4)
+    ):
         raise ValueError("Unexpected RMB1 selection or layout")
-    if complete > count or len(data) != HEADER.size + complete * stride:
+    rows_end = HEADER.size + complete * stride
+    footer = (PLACEMENT.size if bank_profile else 0) + (MAP_DIRECTIONS.size + RELEASE.size if version >= 3 else 0)
+    if complete > count or len(data) != rows_end + footer:
         raise ValueError("Unequal RMB1 packet size and visit count")
     if mailbox and mailbox["parameter"] != profile:
         raise ValueError("Mailbox and raw parameter disagree")
-    if profile == 1:
-        schedule.reverse()
     runway, short_poll = video[-2:]
-    if (runway, short_poll) != (PADS[profile], profile in (1, 6)):
+    if (runway, short_poll) != (0 if bank_profile else PADS[profile], profile in (1, 6)):
         raise ValueError("Unexpected runway and BANK observer cadence")
 
+    location = release = None
+    target = TARGETS[(profile - 8) // 2] if bank_profile else TARGETS[0]
+    if bank_profile:
+        p = PLACEMENT.unpack_from(data, rows_end)
+        location = dict(target=p[0], other=p[1], dirty_bit=p[2], ri=p[3:5], window=p[5:7],
+                        prime=p[7], guard=p[8], clean=p[9:12], dirty=p[12:15],
+                        cleared=p[15:18], opened=p[18:21], original=p[21:25], expansion=p[25:29])
+        if complete and (p[0] != target or p[1] != target ^ 0x800):
+            raise ValueError("Unexpected RMB1 placement witness")
+        if version >= 3:
+            edge = MAP_DIRECTIONS.unpack_from(data, rows_end + PLACEMENT.size)
+            fields = ("start", "before_ri", "store", "before_status", "end", "after_ri", "after_status")
+            location["direction"] = [dict(zip(fields, edge[i:i + 7], strict=True)) for i in (0, 7)]
+            r = RELEASE.unpack_from(data, rows_end + PLACEMENT.size + MAP_DIRECTIONS.size)
+            release = dict(marker_train=r[0], marker_holdout=r[1], train=[r[2:5], r[5:8]],
+                           holdout=[r[8:11], r[11:14]], period=[2 * PERIOD + v / SCALE for v in r[14:16]],
+                           endpoints=[[[v / SCALE for v in r[i:i + 2]] for i in range(a, a + 6, 2)]
+                                      for a in (16, 22)])
+
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        offset, bank, phase, arm = schedule[i]
+    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:rows_end])):
+        offset, bank, phase, arm, marker = schedule[i]
         pre = [w[o:o + 3] for o in range(0, 12, 3)]
         post = [w[o:o + 3] for o in range(12, 21, 3)]
         forecast = w[39]
@@ -61,8 +103,8 @@ def decode(data):
         old, confirm = bool(pre[3][1] & BANK), bool(w[22] & BANK)
         slots = [ordinal(difference(e[2], forecast)) for e in post]
         active = bool(w[40])
-        if active and (w[41], w[42], w[43], w[44], difference(w[45], 0), w[52], w[53]) != (
-                origin, phase, PORTS[ARMS.index(arm)], bank * BANK, offset, PERIOD, ram_pc - 4 * runway):
+        if active and (w[41], w[42], w[43], w[44], difference(w[45], 0), w[47], w[52], w[53]) != (
+                origin, phase, PORTS[ARMS.index(arm)], bank * BANK, offset, target, PERIOD, ram_pc - 4 * runway):
             raise ValueError(f"Unexpected visit settings at index {i}")
         if active and not w[51] and (
                 phase != (2 * ((stamp[0] - origin) & 0xffffffff) + open_half + ISSUE) % 6
@@ -70,6 +112,7 @@ def decode(data):
                 or 2 * difference(ram[0], stamp[5]) + ram_half - close_half - 3 - runway != w[58]):
             raise ValueError(f"Invalid timing arithmetic at index {i}")
         rows.append(dict(index=i, offset=offset, bank=bank, phase=phase, arm=arm, forecast=forecast,
+                         marker=marker, target=target,
                          expected_old=old, shot_bank=bool(w[36] & BANK) if arm == ARMS[0] else None,
                          confirm=w[21:24], confirmed_old=confirm == old, post_slots=slots,
                          next_confirm=w[24:27] if profile == 7 else None,
@@ -79,7 +122,8 @@ def decode(data):
                          ram=ram, ram_half=ram_half, ram_word=w[57], ram_clocks=w[58],
                          ram_phase=(phase + issue_gap) % 6,
                          excess=w[50] - (25 + (phase % 3 == 1)) if arm in ARMS[:4] else None))
-    return dict(profile=profile, count=count, complete=complete, flags=flags, elapsed=elapsed,
+    return dict(version=version, placement=location, release=release, profile=profile, count=count,
+                complete=complete, flags=flags, elapsed=elapsed,
                 origin=origin, code=code, port_pc=port_pc, ram_pc=ram_pc, ri=[ri, ri_after],
                 select=select, initial_bank_status=status, mi=mi, active_video=video[:6],
                 saved_video=video[6:12], restored_video=video[12:18], runway=runway,
@@ -123,7 +167,8 @@ def classify(rows):
     if not fit:
         return None
     base = rows[0]["pre"][0][0]
-    vi = [r for r in rows if r["arm"] == "VI_CONTROL"]
+    separate_markers = any(r.get("marker") for r in rows)
+    vi = [r for r in rows if r.get("marker") or (not separate_markers and r["arm"] == "VI_CONTROL")]
     min_rate, max_rate = fit["period_count"]
     # Include the gaps between the fixed-point reference candidates.
     low = 2 * (min_rate - PERIOD) - 1 / SCALE
@@ -194,6 +239,70 @@ def late_outcome(row):
     return f'old at confirmation, next change +{row["post_slots"][0]} opportunities'
 
 
+def release_models(rows):
+    """Use marker-derived age, then compare held-out RAM return constraints."""
+    controls, precedents = defaultdict(list), defaultdict(list)
+    for row in rows:
+        if row["marker"] or row["confirmed_old"] or "cutoff_age" not in row:
+            continue
+        a, b = row["cutoff_age"]
+        correction = (0, -0.5, 0.5)[row["phase"] % 3]
+        opening = [x + correction + row["gap"] for x in (a, b)]
+        row["ram_cutoff_age"] = opening
+        if opening[0] < 8 or opening[1] > 72:
+            continue
+        ending = [x + row["ram_clocks"] for x in opening]
+        residue = (row["ram_phase"] + row["ram_clocks"]) % 3
+        key = row["expected_old"], residue
+        row["release_observation"] = ending
+        if row["arm"] in ("MI_VERSION", "sham"):
+            # A CPU return can resolve either side of one RCP slot.
+            bounds = ending[0] - 0.75, ending[1] + 0.75
+            controls[key].append((row["index"], bounds, row["index"] // len(BANK_ARMS) % 5 == 4))
+        else:
+            # Only report a signed slot contrast when the entire
+            # independent aperture lies within that preceding RCP slot.
+            slot = int(a // 1.5)
+            if -7 <= slot <= -3 and b < 1.5 * (slot + 1):
+                precedents[key].append((row, slot, ending))
+
+    def intersect(constraints):
+        if not constraints:
+            return None
+        lo, hi = max(a for a, _ in constraints), min(b for _, b in constraints)
+        return [lo, hi] if lo <= hi else None
+
+    results, by_key = [], {}
+    for (old, residue), values in sorted(controls.items()):
+        training = [span for _, span, held in values if not held]
+        holdouts = [(index, span) for index, span, held in values if held]
+        train = intersect(training)
+        both = intersect(training + [span for _, span in holdouts])
+        incompatible = [index for index, span in holdouts
+                        if not train or not intersect([train, span])]
+        model = dict(expected_old=old, return_residue=residue, training=len(training),
+                     holdouts=len(holdouts), training_release=train, release=both,
+                     incompatible=incompatible, verified=bool(holdouts and both and not incompatible))
+        results.append(model)
+        by_key[old, residue] = model
+
+    contrasts, register_slots = [], []
+    for residue in (0, 2):
+        a = by_key.get((False, residue), {}).get("release")
+        b = by_key.get((True, residue), {}).get("release")
+        if a and b:
+            contrasts.append(dict(return_residue=residue, rise_minus_fall=[a[0] - b[1], a[1] - b[0]]))
+    for key, samples in precedents.items():
+        model = by_key.get(key, {}).get("release")
+        if not model:
+            continue
+        for row, slot, ending in samples:
+            delta = [ending[0] - model[1], ending[1] - model[0]]
+            register_slots.append(dict(row=row["index"], expected_old=key[0], return_residue=key[1],
+                                       arm=row["arm"], preceding_slot=slot, delta=delta))
+    return dict(models=results, rise_minus_fall=contrasts, register_slots=register_slots)
+
+
 def summarize(packet):
     rows = [r for r in packet["rows"] if r["complete"] and not r["errors"]]
     fit = classify(rows)
@@ -225,7 +334,8 @@ def summarize(packet):
                                   age_overlap=max(a[0], b[0]) < min(a[1], b[1]),
                                   ri_clocks=row["ram_clocks"], vi_clocks=control["ram_clocks"],
                                   ri_minus_vi=row["ram_clocks"] - control["ram_clocks"]))
-    return dict(fit=fit, quiet=[dict(offset=o, arm=a, phase=p, clocks=sorted(values))
+    releases = release_models(rows) if packet["placement"] else None
+    return dict(fit=fit, release=releases, quiet=[dict(offset=o, arm=a, phase=p, clocks=sorted(values))
                                for (o, a, p), values in sorted(quiet.items())],
                 classes=[dict(arm=a, direction=d, slot=s, counts=[(e, b, n) for (e, b), n in c.items()])
                          for (a, d, s), c in sorted(groups.items())],
