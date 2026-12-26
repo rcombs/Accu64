@@ -4215,6 +4215,71 @@ Exact ROMs, captures and signed comparisons are under
 `Accu64Validation/runs/adr1-continuous-refresh-pair-4670681e6056-scoped/`.
 [Fixture and decoder](../cpu.md#continuous-refresh-crossover)
 
+### ADR1 active admission slots
+
+The original forward and reverse ROMs were replayed with the
+existing RI register service and returned-bit constraints. Their
+independently fitted clock admits +30…+33 RCP slots after the prior
+demand for all 24 graded high-shelf visits. This falls inside the
++27…+37 writeback interval. The 54-slot hold gives 51 extra RCP
+slots before the next demand at +40 and predicts all 24 exact
+76/77 CPU-clock returns. The 56-slot hold predicts three more
+CPU clocks. The independent interior gate also grades six original
+visits whose wider compare aperture left them ungraded in the ROM.
+All six match. All six opening phases and both RI BANK states are
+present in each original capture.
+
+Selectors 7 and 8 passed all 708 visits each on independent
+SummerCart64 direct boots on the original NTSC N64 with Expansion Pak
+and the neutral four-port fixture. Both orders check 168 quiet
+returns at the original fixed LW PC and the actual DPC-relative
+phase. Each active block fit 48 markers and checked 12 held-out
+markers. Its read/write projections admit one to four RCP slots per
+visit. The stopped block retains an independent compare and local
+BANK fit per visit, with eight to fifteen admissible slots. Every
+near-edge isolated LW was compatible with its projected slot
+interval. The before/after dirty-mask controls recorded
+`0x0000` and `0x0200` respectively on both boots.
+
+The same candidate passed the compact Default at 420/420 visits
+and the existing forward and reverse continuous holdouts at 468/468
+each. Of those holdouts, 17 forward and 18 reverse visits satisfy
+the exact independent high-shelf gate. All 35 pass.
+
+| Selector and mode | Unique terminal prediction | Compatible alternatives | Schedule contradictions |
+| --- | ---: | ---: | ---: |
+| 7 active | 10 | 187 | 1 |
+| 7 stopped | 1 | 197 | 0 |
+| 8 active | 10 | 188 | 0 |
+| 8 stopped | 2 | 196 | 0 |
+
+In selector 7 active row 107, the phase-4, 81-load visit returns in
+5,759 CPU clocks with two drain clocks. Slot 3691 predicts 5,757
+or 5,760 under the two holds. Original forward row 170 is the
+closest phase-matched prior capture and also returns in 5,759,
+with the wider 3691–3692 window. Thirteen original reverse ramp
+visits also fall outside the candidate model. These transitions
+remain observational.
+
+On the original two ROMs, replay reproduced all 26 a151 high-shelf
+misses at +1…+2 CPU clocks and 28 of 31 m150 misses at −3…+2.
+On selector 7, both source-pinned engines pass the guest quiet and
+fixture checks. The schedule analysis finds 0 active and 49 stopped
+contradictions for a151 and 48 active and 59 stopped contradictions
+for m150. Their active service marker fit requires the wider
+returned-bit and BANK bounds. The a151 source rebuild has a new
+executable hash. The m150 runtime and packet-runner hashes match
+the historical capture.
+
+The addressed request SHA-256 is
+`b5699927cdcd151fc3f77febb06547ab0a407ad82769264b8387546ac6587e05`.
+The unselected ROM SHA-256 is
+`1b092233ac0e67feab6ba77eb6be25e26a1998e3ccad865c9837595c0339f727`.
+Both original ROMs, the new scopes, raw observations, decoded matches
+and native comparisons are under
+`Accu64Validation/runs/adr1-active-admission-slots-b5699927cdcd-scoped/`.
+[Fixture and decoder](../cpu.md#admission-at-the-active-refresh-shelf)
+
 ## JSI2 JR/SC retained BD and rising IP2
 
 The direct NTSC SummerCart64 scope
