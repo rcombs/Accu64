@@ -689,6 +689,39 @@ calibration. An empty VI horizontal window preserves HSYNC and refresh;
 it does not disable refresh. The guard's accelerated HSYNC is unsuitable
 for tests that require ordinary active scanout.
 
+### Quiet uncached RAM to RI register turns
+
+Cold on-demand #4002 compares the #1206 eight-load uncached ring and
+ninth register access in a short quiet window. It uses the legacy
+64-node, 16-byte-stride ring at physical `0x276000`, H_SYNC 1023 and
+matching LEAP. The fixture crosses an empty VI field and stops
+scanout. Automatic refresh stays enabled throughout the sweep.
+
+Selector 0 runs the stock cadence with RI_REFRESH. Selectors 1 and 2
+run the full matrix in opposite orders and exchange the two reference
+BANK polarities. Every visit uses the in-fixture DPC origin to select
+one of six actual CPU phases at +160 or +288 Count from the last
+BANK bracket midpoint. The immediate post-close RI read verifies
+the same BANK state before the next possible refresh opportunity.
+Both original transition reads on either side are retained.
+
+The RI LW has the same PC at `0x801a6400` for RI_REFRESH, RI_SELECT,
+and the resident source. The stock schedule uses an adjacent
+dependent SRL and the seven legacy slots through the branch delay.
+The longer schedules move three independent slots between the
+pre-load, load-use and post-use positions. Separate launches stop
+before the register load, just after it, after its consumer, or at
+the end of one, two, and four complete iterations. The ROM checks
+the returned word and consumer, ring pointer and contents, BANK
+witnesses, resident tags, and exact per-phase elapsed CPU clocks.
+[VR4300 User's Manual §4.6.5](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=110) ·
+[§6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rut1.z64 4002 1
+python3 -B tools/check_ri_register_turn.py mailbox.bin --check
+```
+
 ### Test 1025 control
 
 The 1025 RSP program and CPU polling implementation from source

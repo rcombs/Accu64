@@ -3658,29 +3658,15 @@ The reciprocal scope reverses the full schedule. The decoder
 reports separate raw and projected phase observations.
 [Fixture and decoder](refresh.md#first-dirty-write-and-clean-successor)
 
-### IRG1 idle CPU ring
+### RUT1 uncached-register turn
 
-ID 2518 exports `IRG1` through `RAW 2518` or the cold scope.
-The header contains entry and restored VI state, RI register
-readbacks, empty-field stamps and the ring and code addresses.
-Each block records the live VI state, idle DMA checks and eight
-BANK change brackets. Each timed row records the launch bracket,
-opening and closing Count, terminal pointer, remaining trips and
-an RI read bracket after the window. Rows follow reciprocal visit,
-H_SYNC, launch target and prefix order. BANK parity is an endpoint
-observation.
+Cold #4002 exports RUT1 with a 160-byte header and 148-byte rows.
+The header records the selector, fixed register-load PC, ring and
+resident addresses, DPC origin, and the saved, active and restored
+VI state. Each row holds two pre-transition brackets and one
+post-transition bracket, the immediate post-close RI read, opening
+and closing Count triplets, data and tag witnesses, flags, and
+elapsed CPU clocks. The decoder recovers the reciprocal schedule
+and reports signed prefix, port and pad-placement contrasts.
+[Fixture and decoder](refresh.md#quiet-uncached-ram-to-ri-register-turns)
 
-`tools/check_idle_ring.py` decodes the raw bytes or the cold mailbox.
-Setup flags 0–5 indicate device busy, VI setup, BANK capture or RI
-state, launch or 64-load phase, loop or ring, and restoration failure.
-The timing row reports the worst absolute, cadence or contrast check
-in Count units.
-
-Parameters 2 and 3 export IRG1 version 2. Each prefix records two
-Count triplets, the shared DPC origin, the loop variant, the terminal
-ring pointer, the initial post-close RI read and two chains of BANK
-transition brackets. Each transition includes the preceding and
-following raw RI reads with their read brackets. The decoder
-reports CPU clocks and projects compatible opportunity windows
-using the runs of brackets on both sides.
-[Prefix fixture and selectors](memory.md#read-prefixes-across-successive-bank-opportunities)
