@@ -919,6 +919,77 @@ Cold Default and warm ALL each pass 1,318 rows with unchanged verdicts
 against qualified main. The original #1400 MMIO test retains its
 TIMING_MATCH on both console batches.
 
+## VDR1 on-demand CPU/VI clock recorder
+
+[Recorder and decoder documentation](../vi-fetch-timing.md#on-demand-clock-recorder)
+
+The #4000 sampler uses consecutive VI_CURRENT transitions along the
+seven-field span, bracketed by CP0 Count. VI_CURRENT supplies the physical
+reference because the measurement is relative to the VI field. The same
+copied sampler measures every window in the cold scope and the manual row.
+The scored checks cover the programmed and restored geometry, edge and
+Count aperture sequence, schedule, retention and completion reason.
+
+Six NTSC SummerCart64 direct cold captures on TAS-Mini used the same ROM,
+EEPROM seed and four neutral controllers. Each stayed powered on for
+120 seconds of recording before cooling. The counterbalanced power-off
+sequence was 10, 120, 900, 900, 120 and 10 seconds. The Teensy's ordered
+response confirmed that the relay command was processed. The table uses
+the lower end of each off-time bracket, from confirmation of power-off
+to the power-on command, and the retained metadata records both ends.
+Previous thermal state and ambient temperature were unmeasured. All six
+five-minute records started 6.005–6.023 Count seconds after boot,
+retained all 600 scheduled windows, crossed three Count rollovers
+and replayed byte-for-byte over USB. The first two also
+reassembled all analog Mono pages byte-for-byte against the USB mailbox.
+
+The initial and final signed offsets use the first and last ten seconds
+of matched opening-witness observations. The RMS is the selected fit's
+residual over the available longer spans. Positive ppm means more Count
+ticks per VI clock than the nominal reference. These five-minute records
+leave some estimates of the settled ratio and long time constant
+underdetermined.
+
+| Run | Off (s) | Powered-on conditioning (s) | Initial (ppm) | Final (ppm) | Change (ppm) | Fit RMS (ppm) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10.009 | 120.002 | +6.543 | +6.342 | -0.200 | 0.077 |
+| 2 | 120.010 | 120.009 | +6.843 | +6.258 | -0.585 | 0.010 |
+| 3 | 900.010 | 120.003 | +7.693 | +6.524 | -1.169 | 0.016 |
+| 4 | 900.001 | 120.010 | +7.851 | +6.611 | -1.240 | 0.015 |
+| 5 | 120.009 | 120.009 | +7.087 | +6.346 | -0.741 | 0.008 |
+| 6 | 10.010 | 120.010 | +6.293 | +6.172 | -0.121 | 0.043 |
+
+- After 10 s off, the repeats differed by 0.249 ppm in initial ratio and 0.079 ppm in change.
+- After 120 s off, the repeats differed by 0.244 ppm in initial ratio and 0.156 ppm in change.
+- After 900 s off, the repeats differed by 0.158 ppm in initial ratio and 0.071 ppm in change.
+
+The two 10-second-off traces selected a constant within their
+measurement resolution. The four longer-off traces selected two terms
+with slow time constants of 96 or 128 seconds. Three fast terms
+approach the fit's time resolution. The observed change comes directly
+from the matched windows in the table.
+
+The six power-off trials use the frozen scope ROM
+`53d0e300b64f5418f7ec4f97e69f5a5c6321c585bdcb3da129e548a577507a44`.
+The final build bounds the optional live USB progress write outside
+each measurement window and checks for a valid pending SC64 packet
+before invoking the SDK reader. During the no-debugger diagnostic,
+an invalid header of `00000068` diverted startup while the ROM
+selection still read #4000. The corrected countdown discards
+non-command packets and the receive path clears failed polls.
+The final ROM passed the three-second cap, USB STOP and
+controller B. Each result replayed exactly, as did the last capture after
+passing holdouts #19, #3999, #1470, #1471 and #1473. A 30-second preselected
+cold capture on the final build recovered all 60 windows over Mono with
+the debugger absent throughout acquisition and paging. Controller A
+launched the row's two-hour-cap variant from the normal UI and B stopped
+and retained that partial capture. The three-second final scope also
+exported a complete ISViewer packet on ares that matched its RDRAM mailbox.
+
+The common-axis plot, fit parameters, relay receipts, raw USB and optical
+packets and scope ROMs are in the TAS-Mini validation archive at
+`Accu64Validation/runs/vi-clock-drift-recorder-8a2ec177d1e0-scoped/`.
+
 ## VRC1 VI and MI register cadence
 
 Accu64 #1584 parameters one and two select the independent transition
