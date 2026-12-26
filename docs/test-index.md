@@ -1712,7 +1712,7 @@ ID | Test | Run | Registration
 2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L223) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L386)
 2542 | rsp.imem-mixed-tail (Count) | [`accu_rsp_imem_mixed_timing`](../src/rsp/rsp_imem_mixed.c#L286) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2093)
 2543 | cpu.posted-before-cold-or-resident-successor (CPU clocks) | [`successor_test`](../src/icache/posted_refill_history.c#L871) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L892)
-2544 | vi.compare-idle-wakeup | [`test`](../src/vi/vi_idle_wakeup.c#L168) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L236)
+2544 | vi.compare-idle-wakeup | [`test`](../src/vi/vi_idle_wakeup.c#L237) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L270)
 
 ## 2600–2699
 
@@ -1874,6 +1874,7 @@ ID | Test | Run | Registration
 2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L295) | [`si.c`](../src/si/si.c#L2087)
 2872 | cache.gpr-zero-load | [`zero_load_allocation`](../src/dcache/cache_zero_load.inc#L110) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L303)
 2873 | ri.disable-at-bank-edge (expected hang) | [`refresh_edge_hang`](../src/rdram/ri_refresh_hang.inc#L23) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
+2875 | cpu.ip7.cached-entry | [`timer_test`](../src/vi/vi_idle_wakeup_timer.inc#L93) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L271)
 
 ## 3900–3999
 

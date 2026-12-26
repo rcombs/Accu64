@@ -1724,6 +1724,7 @@
     {"id": 2871, "name": "si.serial-busy-refill", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2872, "name": "cache.gpr-zero-load", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2873, "name": "ri.disable-at-bank-edge (expected hang)", "flags": 21, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 2875, "name": "cpu.ip7.cached-entry", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 3999, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 17, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

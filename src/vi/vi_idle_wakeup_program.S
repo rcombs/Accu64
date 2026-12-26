@@ -6,13 +6,11 @@
     .section .rodata,"a",@progbits
     .balign 32
     .globl viw_image, viw_handler, viw_idle, viw_active
+    .globl viw_timer_run, viw_timer_handler
 
-/* a0 is the fixed trace, a1 the masked Status and a2 the loop entry.
-   After warming, use no stack, data or code from outside the image,
-   vector, trace and two MMIO blocks until ERET. */
-viw_image:
+    .macro viw_warm bytes
     li      $t0,VIW_CODE
-    addiu   $t1,$t0,VIW_CODE_BYTES
+    addiu   $t1,$t0,\bytes
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -26,6 +24,13 @@ viw_image:
     sltu    $t2,$t0,$t1
     bnez    $t2,2b
      nop
+    .endm
+
+/* a0 is the fixed trace, a1 the masked Status and a2 the loop entry.
+   After warming, use no stack, data or code from outside the image,
+   vector, trace and two MMIO blocks until ERET. */
+viw_image:
+    viw_warm VIW_CODE_BYTES
 
     lui     $a3,0xa440
     li      $t8,VIW_EDGE_LIMIT
@@ -108,6 +113,7 @@ viw_handler:
     mfc0    $t0,$13
     mfc0    $t1,$14
     mfc0    $t2,$12
+.Linterrupt_mmio:
     sw      $t0,VIW_CAUSE($a0)
     sw      $t1,VIW_EPC($a0)
     sw      $t2,VIW_STATUS($a0)
@@ -147,4 +153,93 @@ viw_handler:
      sw     $t0,VIW_COMPLETE($a0)
 
     .org viw_image+VIW_CODE_BYTES
+
+/* a3 holds the requested unshifted stamp half in bit zero, the
+   0..2 CPU-clock shift in bits 1–2, and the recovery control in bit 3. */
+viw_timer_run:
+    viw_warm VIW_TIMER_IMAGE_BYTES
+    lui     $t0,0xa440
+    lw      $t1,16($t0)
+    lui     $t2,0xa430
+    lw      $t3,8($t2)
+    mfc0    $t4,$13
+    sw      $t1,VIW_TIMER_ARM_BEAM($a0)
+    sw      $t3,VIW_ARM_MI($a0)
+    sw      $t4,VIW_ARM_CAUSE($a0)
+    andi    $t1,$t1,0x3fe
+    sltiu   $t2,$t1,VIW_TIMER_LAST_ARM+1
+    sltiu   $t1,$t1,VIW_ANCHOR
+    xori    $t2,$t2,1
+    or      $t1,$t1,$t2
+    andi    $t2,$t4,0x8400
+    or      $t1,$t1,$t2
+    bnez    $t1,.Ltimer_reject
+     andi   $t3,$a3,8
+    ori     $t5,$a1,VIW_ENABLED
+    beqz    $t3,1f
+     andi   $a3,$a3,7
+    xori    $t5,$t5,0x8000
+1:  li      $t9,VIW_CODE
+    addiu   $t9,$t9,.Ltimer_pad_end-viw_image
+
+    /* Count runs at half the CPU clock (VR4300 UM §§6.3.3–6.3.4).
+       The second sample's half is (delta & 1). If it is the second
+       half and the unshifted stamp needs the first, advance Compare
+       one tick to cancel the two-clock change in the match distance.
+       Carry all stamps through the loop in registers. */
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    andi    $t2,$a3,1
+    srl     $t3,$a3,1
+    addiu   $t8,$t7,VIW_TIMER_AGE
+    subu    $t4,$t7,$t6
+    andi    $t4,$t4,1
+    sltu    $t1,$t2,$t4
+    xor     $t4,$t4,$t2
+    addu    $t8,$t8,$t1
+    addu    $t4,$t4,$t3
+    sll     $t4,$t4,2
+    mtc0    $t8,$11
+    subu    $t9,$t9,$t4
+    lui     $a3,0xa440
+    nop
+    mtc0    $t5,$12
+    nop
+    nop
+    nop
+    jr      $t9
+     nop
+    .rept 3
+    nop
+    .endr
+.Ltimer_pad_end:
+    mfc0    $v0,$9
+    nop
+    nop
+    mfc0    $v1,$9
+    jr      $a2
+     move   $t0,$zero
+.Ltimer_reject:
+    jr      $ra
+     nop
+
+    .balign 32
+viw_timer_handler:
+    sw      $k1,VIW_ENTRY($a0)
+    sw      $t0,VIW_WORK($a0)
+    mfc0    $t0,$13
+    mfc0    $t1,$14
+    mfc0    $t2,$12
+    mfc0    $t3,$11
+    sw      $t6,VIW_TIMER_BASE_LO($a0)
+    sw      $t7,VIW_TIMER_BASE_HI($a0)
+    sw      $v0,VIW_TIMER_LAUNCH_LO($a0)
+    sw      $v1,VIW_LAUNCH($a0)
+    sw      $t8,VIW_WATCH($a0)
+    b       .Linterrupt_mmio
+     sw     $t3,VIW_TIMER_COMPARE_READ($a0)
+
+    .org viw_image+VIW_TIMER_IMAGE_BYTES
     .set pop

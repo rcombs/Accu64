@@ -2,6 +2,7 @@
 #define ACCU_VI_IDLE_WAKEUP_LAYOUT_H
 
 #define ACCU_VI_IDLE_WAKEUP 2544
+#define ACCU_CPU_IP7_CACHED_ENTRY 2875
 #define VIW_CODE 0x801ea000
 #define VIW_CODE_BYTES 0x400
 #define VIW_LIVE 0x801eb000
@@ -13,6 +14,12 @@
 #define VIW_LAUNCH_AGE 256
 #define VIW_WATCH_AGE 4096
 #define VIW_ENABLED 0x8401
+#define VIW_TIMER_IMAGE_BYTES 0x600
+#define VIW_TIMER_RECOVERY 300
+#define VIW_TIMER_LAST_ARM 276
+#define VIW_TIMER_AGE 256
+#define VIW_TIMER_FIXED_CLOCKS 26
+#define VIW_TIMER_LOOP_CLOCKS 3
 
 #define VIW_LAST_LO 0
 #define VIW_LAST_LINE 4
@@ -38,5 +45,12 @@
 #define VIW_RESUME_STATUS 84
 #define VIW_COMPLETE 88
 #define VIW_LIVE_BYTES 92
+
+/* The timer prelude uses the six words occupied by the legacy beam bracket. */
+#define VIW_TIMER_BASE_LO 0
+#define VIW_TIMER_BASE_HI 4
+#define VIW_TIMER_LAUNCH_LO 8
+#define VIW_TIMER_ARM_BEAM 12
+#define VIW_TIMER_COMPARE_READ 16
 
 #endif
