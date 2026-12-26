@@ -2,7 +2,10 @@
 
 enum { VRQ_MAGIC = 0x56524531 }; /* VRE1 */
 enum { VRQ_CPU_ONLY = 0, VRQ_CONTROL_FIRST, VRQ_STOPPED, VRQ_RUNNING };
-enum { VRQ_PHASES = 6, VRQ_REFERENCE_PAD = 128, VRQ_RESUME_LEAD = 432, VRQ_ALT_LEAD = 656 };
+enum {
+    VRQ_PHASES = 6, VRQ_REFERENCE_PAD = 128, VRQ_LATE_PAD = 256, VRQ_LATE_WINDOW = 16,
+    VRQ_RESUME_LEAD = 432, VRQ_ALT_LEAD = 656,
+};
 enum { VRQ_BAD_TRANSITION = 1 << 11, VRQ_OLD_ISSUE = 23, VRQ_ZERO_ISSUE = 30 };
 static const uint8_t vrq_alt_lags[] = {0, 4, 8, 12, 16, 20, 28, 40, 120};
 enum {
@@ -19,6 +22,7 @@ struct vrq_live {
     struct vps_read current, control;
     uint32_t port, bank_before[3], bank_after[3];
     struct vps_read late;
+    uint32_t late_at;
 };
 struct vrq_workspace {
     struct vps_workspace stop;
@@ -55,6 +59,7 @@ _Static_assert(offsetof(struct vrq_live, origin) == VRQ_ORIGIN &&
                offsetof(struct vrq_live, bank_before) == VRQ_BANK_BEFORE &&
                offsetof(struct vrq_live, bank_after) == VRQ_BANK_AFTER &&
                offsetof(struct vrq_live, late) == VRQ_LATE &&
+               offsetof(struct vrq_live, late_at) == VRQ_LATE_AT &&
                offsetof(struct vrq_workspace, timed) == VRQ_TIMED_WORK &&
                sizeof(struct vrq_workspace) <= VPS_STACK_TOP - 80 &&
                VRQ_STACK_BASE >= VPS_STACK_TOP && VRQ_STACK_BASE + 80 <= ACCU_cache_pressure_live_BYTES &&
@@ -121,7 +126,8 @@ static unsigned vrq_visit(struct vrq_row *row, const struct vrq_plan *plan, cons
         *work = (struct vrq_workspace){
             .stop.first = stopped,
             .timed = {.origin = h->origin, .phase = plan->phase, .target = period - plan->lead,
-                      .lag = plan->lag, .arm = plan->arm, .port = aux ? aux->port : VRQ_VI_BASE},
+                      .lag = plan->lag, .arm = plan->arm, .port = aux ? aux->port : VRQ_VI_BASE,
+                      .late_at = aux ? 0 : period + VRQ_LATE_PAD},
         };
         typedef unsigned (*worker)(struct vrq_workspace *, void *, void *);
         if (((worker)VRQ_CODE)(work, VRQ_CODE, VPS_CODE))
@@ -181,10 +187,12 @@ static unsigned vrq_visit(struct vrq_row *row, const struct vrq_plan *plan, cons
         offer_phase != (plan->phase + 8) % VRQ_PHASES)
         flags |= VPS_BAD_PHASE;
     const bool current = !aux || aux->port == VRQ_VI_BASE;
+    const uint32_t late_deadline = aux ? target + VRQ_LATE_AGE : row->edge_hi + period + VRQ_LATE_PAD;
+    const unsigned late_window = aux ? 24 : VRQ_LATE_WINDOW;
     if (line(row->stopped) != PUB_START || row->control.raw != 2 ||
         (current && line(row->current.value) != PUB_START && line(row->current.value) != 0) ||
         !accu_count_phase_cycles(live->late.stamp, &clocks) || line(row->late.current) != 0 ||
-        row->late.lo - (target + VRQ_LATE_AGE) > 24 ||
+        row->late.lo - late_deadline > late_window ||
         row->late.hi - row->offer[2] >= period - 96)
         flags |= VPS_BAD_CUTOFF;
     /* Separated issue cuts in both reciprocal console orders. Keep

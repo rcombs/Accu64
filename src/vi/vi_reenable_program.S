@@ -163,9 +163,14 @@ vrq_read:
     sw      $t2,VRQ_BANK_AFTER($s0)
     sw      $t3,VRQ_BANK_AFTER+4($s0)
     sw      $t4,VRQ_BANK_AFTER+8($s0)
-5:  mfc0    $t0,$9
+5:  lw      $t1,VRQ_LATE_AT($s0)
+    beqz    $t1,6f
+     nop
+    lw      $t0,VPS_EDGE+16-VRQ_TIMED_WORK($s0)
+    addu    $k1,$t0,$t1
+6:  mfc0    $t0,$9
     subu    $t0,$t0,$k1
-    bltz    $t0,5b
+    bltz    $t0,6b
      nop
     vrq_open $t4,$t5,$t6
     lw      $v0,16($s1)
