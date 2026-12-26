@@ -101,7 +101,7 @@ def decode(data):
                 video=[control, horizontal, vertical, leap, h_start, v_start], mailbox=mailbox, rows=rows)
 
 
-def project(rows, period):
+def project(rows, period, issue_clocks=ISSUE):
     """Use only sampled neighbors. Every fifth visit supplies independent holdouts."""
     if not rows:
         return None
@@ -136,7 +136,7 @@ def project(rows, period):
         return None
     mismatches = sum(not any(lo + line * rate <= b and hi + line * rate >= a
                              for rate, lo, hi in fits) for line, a, b in holdout)
-    issue = [(line_at(r["forecast"]), tick(r["stamp"][0], line_at(r["forecast"]), r["halves"][0] + ISSUE))
+    issue = [(line_at(r["forecast"]), tick(r["stamp"][0], line_at(r["forecast"]), r["halves"][0] + issue_clocks))
              for r in rows]
     by_marker = defaultdict(lambda: ([], []))
     for row, point in zip(rows, issue, strict=True):

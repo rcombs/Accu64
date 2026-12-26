@@ -1,0 +1,55 @@
+#ifndef ACCU64_RI_ANCHOR_SERVICE_LAYOUT_H
+#define ACCU64_RI_ANCHOR_SERVICE_LAYOUT_H
+
+#include "ri_read_edge_layout.h"
+
+#define RAH_LOW_OPEN 116
+#define RAH_LOW_RETURN 120
+#define RAH_LOW_LATER 124
+#define RAH_LOW_WORD 128
+#define RAH_HIGH_OPEN 132
+#define RAH_HIGH_RETURN 136
+#define RAH_HIGH_LATER 140
+#define RAH_HIGH_WORD 144
+#define RAH_LIVE_BYTES 148
+
+#define RAD_CODE RRE_CODE
+#define RAD_CODE_BYTES 0x800
+#define RAD_TARGET 0x400
+#define RAD_PRIME 0xa01a6200
+#define RAD_PRIME_WORD 0x51ec24b6
+#define RAD_PRIME_LEAD 600
+#define RAD_PERIOD 2979
+#define RAD_CONFIRM_COUNT 192
+#define RAD_EDGE_BYTES 24
+#define RAD_PRE_EDGES 2
+#define RAD_POST_EDGES 2
+#define RAD_GAP 34
+#define RAD_SHAM_WORD 0x4a35
+
+#define RAD_STAGE 0
+#define RAD_OPEN 4
+#define RAD_PRIOR_END 16
+#define RAD_TARGET_OPEN 28
+#define RAD_TARGET_END 32
+#define RAD_PRIOR_WORD 44
+#define RAD_PRIOR_USED 48
+#define RAD_TARGET_WORD 52
+#define RAD_TARGET_USED 56
+#define RAD_COUNTER 60
+#define RAD_PRIME_VALUE 64
+#define RAD_PRE 68
+#define RAD_CONFIRM 116
+#define RAD_POST 128
+#define RAD_PAD 176
+#define RAD_SAMPLE_BYTES 180
+
+#define RAD_ORIGIN 180
+#define RAD_PHASE 184
+#define RAD_LEAD 188
+#define RAD_BANK 192
+#define RAD_ENTRY 196
+#define RAD_SAVED 200
+#define RAD_WORK_BYTES 272
+
+#endif

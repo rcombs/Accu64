@@ -1,4 +1,4 @@
-#include "ri_read_edge_layout.h"
+#include "ri_anchor_service_layout.h"
 #include "cpu/count_phase_gate.inc"
 
     .set push
@@ -13,8 +13,12 @@
     ori     \reg,\reg,(RRE_CODE & 0xffff)+(\label-rre_image)
     .endm
 
-    .macro warm from,to
+    .macro warm from,to,limit
     local   $t0,\from
+    .ifnb \limit
+    .globl \limit
+\limit:
+    .endif
     local   $t1,\to
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -53,7 +57,7 @@ rre_image:
     sw      $t8,RRE_SAVED($a0)
     sw      $t9,RRE_SAVED+4($a0)
     warm    rre_image,.Lbody_end
-    warm    .Lphase_gate,rre_end
+    warm    .Lphase_gate,rre_end,rre_anchor_warm_limit
     li      $t0,RRE_DATA
     lw      $t1,0($t0)
     tags    RRE_IPRE,RRE_DPRE
@@ -65,21 +69,27 @@ rre_image:
     ori     $a2,$zero,13
     move    $v0,$zero
     move    $v1,$zero
+    .globl rre_anchor_lw,rre_anchor_mask,rre_anchor_branch,rre_anchor_pad,rre_anchor_seen,rre_anchor_redirect
 .Lanchor_read:
     mfc0    $t6,$9
+rre_anchor_lw:
     lw      $t4,16($t9)
     addiu   $t2,$t2,-1
+rre_anchor_mask:
     and     $t4,$t4,$t3
     mfc0    $t7,$9
+rre_anchor_branch:
     bnez    $t4,.Lanchor_high
      mfc0   $t8,$9
     subu    $t0,$t7,$t6
     beq     $t0,$a2,.Lanchor_next
      move   $v0,$t6
+rre_anchor_pad:
     nop
     nop
 .Lanchor_next:
     bnez    $t2,.Lanchor_read
+rre_anchor_seen:
      ori    $v1,$zero,1
     b       .Lanchor_timeout
      nop
@@ -92,6 +102,7 @@ rre_image:
     move    $v0,$t7
     move    $v1,$zero
 .Lanchor_done:
+rre_anchor_redirect:
     local   $t0,.Lanchor_validate
     jr      $t0
      nop
@@ -294,4 +305,39 @@ rre_shot_lw:
      nop
     .balign 32
 rre_end:
+    /* Appended only by the tapped scope. t0 and v0 already hold the
+       preceding low service interval and issue stamp. Preserve the
+       evidence before applying the original validation and normalization. */
+    .globl rre_tap_end,rre_tap_warm,rre_tap_mask,rre_tap_high,rre_tap_pad,rre_tap_seen,rre_tap_redirect
+    sw      $v0,RAH_LOW_OPEN($a0)
+    sw      $t1,RAH_LOW_LATER($a0)
+    addu    $t1,$v0,$t0
+    sw      $t1,RAH_LOW_RETURN($a0)
+    sw      $v1,RAH_LOW_WORD($a0)
+    sw      $t6,RAH_HIGH_OPEN($a0)
+    sw      $t7,RAH_HIGH_RETURN($a0)
+    sw      $t8,RAH_HIGH_LATER($a0)
+    sw      $t4,RAH_HIGH_WORD($a0)
+    sltu    $v1,$zero,$v1
+    local   $k0,.Lanchor_validate
+    jr      $k0
+     nop
+    .balign 32
+rre_tap_end:
+rre_tap_warm:
+    local   $t1,rre_tap_end
+rre_tap_mask:
+    and     $a3,$t4,$t3
+rre_tap_high:
+    bnez    $a3,1f
+     nop
+1:
+rre_tap_pad:
+    move    $t1,$t8
+rre_tap_seen:
+    move    $v1,$t4
+rre_tap_redirect:
+    local   $k0,rre_end
+    jr      $k0
+     nop
     .set pop

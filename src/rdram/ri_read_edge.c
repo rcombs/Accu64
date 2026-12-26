@@ -398,3 +398,5 @@ ACCU_TEST_TABLE(accu_ri_read_edge_tests) = {
     {ID, "ri.refresh-read-and-bank-edge (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
+
+#include "ri_anchor_service.inc"
