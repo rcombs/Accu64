@@ -12,7 +12,7 @@ from check_pi_read_admission import passing_result
 from check_ri_collision import BANK, difference
 from check_ros1_ram_admission import Clock, ISSUE, PERIOD_LABEL, PHASE_CORRECTION, clock_bound, marker_interval
 from check_ros1_ram_admission import timeline, validation
-from ram_service_slots import HOLD, age_windows, single_access, skipped_slots
+from ram_service_slots import LEGACY_TRACE_DIRTY, age_windows, refresh_hold, single_access, skipped_slots
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s44I")
@@ -141,8 +141,9 @@ def overlap(a, b):
 
 def isolated_costs(age, bank, phase):
     correction = PHASE_CORRECTION[phase % 3]
-    return [(80 + 3 * n - correction + 1) // 2 for n in range(HOLD[bank] + 1)
-            if any(validation(age, bounds) != "contradiction" for bounds in age_windows(HOLD[bank], n))]
+    hold = refresh_hold(bank, LEGACY_TRACE_DIRTY)
+    return [(80 + 3 * n - correction + 1) // 2 for n in range(hold + 1)
+            if any(validation(age, bounds) != "contradiction" for bounds in age_windows(hold, n))]
 
 
 def issue_delta(a, b, clock):
