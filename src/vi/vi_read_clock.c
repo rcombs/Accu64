@@ -242,12 +242,15 @@ static void read_clock(struct accu_result *result)
 
 #include "vi_leap_period.inc"
 #include "vi_clock_ratio.inc"
+#include "vi_clock_recorder.inc"
 
 ACCU_TEST_TABLE(accu_vi_read_clock_tests) = {
     ACCU_OBSERVATION(CLOCK_EARLY, "vi.cpu-vi-ratio.early (ppb)", clock_early,
                      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_vi_clock),
     ACCU_OBSERVATION(CLOCK_LATE, "vi.cpu-vi-ratio.late (ppb)", clock_late,
                      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_vi_clock),
+    {VDR_ID, "vi.clock-drift (B to stop)", vdr_record, .observation = true, .on_demand = true,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_vdr},
     {LEAP_SHORT_ID, "vi.progressive-field-leap (Count)", progressive_leap_short,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", vi_read_clock_select, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1400},

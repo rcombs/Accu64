@@ -99,7 +99,7 @@ class Collector:
                 identities.append(page["identity"])
             return
         if page.get("type") == "trace":
-            self.add_trace(page)
+            self.add_trace(page, second)
             return
         generation = page["generation"]
         batch = self.batches.setdefault(generation, {"generation": generation,
@@ -126,10 +126,13 @@ class Collector:
         if message not in batch["issues"]:
             batch["issues"].append(message)
 
-    def add_trace(self, page):
+    def add_trace(self, page, second=None):
         key = (page["id"], page["crc32"], page["bytes"], page.get("chunk_bytes", 178),
                page.get("encoded_bytes", page["bytes"]), page.get("encoding", "raw"))
         trace = self.traces.setdefault(key, {"pages": {}, "expected_pages": page["pages"], "issues": []})
+        if second is not None:
+            trace["first_video_second"] = min(trace.get("first_video_second", second), second)
+            trace["last_video_second"] = max(trace.get("last_video_second", second), second)
         if trace["pages"].setdefault(page["page"], page["payload"]) != page["payload"]:
             self.issue(trace, f"Conflicting data for chunk {page['page'] + 1}")
 
@@ -140,6 +143,7 @@ class Collector:
             missing = sorted(set(range(expected)) - trace["pages"].keys())
             filename = None
             truncated = False
+            recorder = None
             if not missing:
                 raw = b"".join(bytes.fromhex(trace["pages"][page]) for page in range(expected))
                 if len(raw) != encoded_size:
@@ -153,7 +157,16 @@ class Collector:
                 truncated = is_text and raw.endswith(b"ACCU64/1 TRACETRUNCATED\n")
                 if len(raw) != size or zlib.crc32(raw) != crc:
                     self.issue(trace, "Reassembled trace checksum or byte count mismatch")
-                elif not trace["issues"] and directory is not None:
+                elif raw.startswith(b"VDR1") or (raw.startswith(b"ASMB") and raw[64:68] == b"VDR1"):
+                    if __package__:
+                        from .check_vi_clock_recorder import summary as recorder_summary
+                    else:
+                        from check_vi_clock_recorder import summary as recorder_summary
+                    try:
+                        recorder = recorder_summary(raw)
+                    except ValueError as error:
+                        self.issue(trace, str(error))
+                if not trace["issues"] and directory is not None:
                     directory.mkdir(parents=True, exist_ok=True)
                     suffix = "txt" if is_text else "bin"
                     filename = directory / f"trace-{test_id}-{crc:08x}.{suffix}"
@@ -165,6 +178,10 @@ class Collector:
                            "complete": not missing and not trace["issues"],
                            "truncated": truncated,
                            "issues": trace["issues"], "file": str(filename) if filename else None}
+            if recorder is not None:
+                entry["clock_recorder"] = recorder
+                entry["first_video_second"] = trace.get("first_video_second")
+                entry["last_video_second"] = trace.get("last_video_second")
             identities = self.trace_identities.get((test_id, crc, size), [])
             if len(identities) == 1:
                 entry["identity"] = identities[0]

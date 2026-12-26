@@ -8,6 +8,7 @@
 #include "pi/cart_rom.h"
 #include "flashcart.h"
 #include "fault.h"
+#include "manual_capture.h"
 #include "report.h"
 #include "text_export.h"
 #include "trace_stream.h"
@@ -729,7 +730,11 @@ static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool
     const bool can_log = can_usb || isviewer_available;
     uint32_t crc = 0;
     const size_t bytes = raw_id ? raw.bytes : accu_text_export(emit_test_text, (void *)row, 0, NULL, 0, &crc);
-    struct accu_saved_trace *saved = accu_saved_trace_reserve(id, bytes, requested);
+    /* A capture that already owns retained storage can be exported in place. */
+    const struct accu_saved_trace *previous = raw_id ? accu_saved_trace_latest(id, true) : NULL;
+    const bool in_place = previous && previous->data == raw.data;
+    struct accu_saved_trace *saved = in_place ? (struct accu_saved_trace *)previous :
+                                              accu_saved_trace_reserve(id, bytes, requested);
     if (raw_id && (can_log || saved))
         crc = accu_report_crc32(raw.data, bytes);
     if (saved) {
@@ -738,10 +743,12 @@ static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool
         saved->kind = row->result.kind;
         saved->raw_id = raw_id;
         saved->failed = failed;
-        if (raw_id)
-            memcpy(saved->data, raw.data, bytes);
-        else
+        if (raw_id) {
+            if (!in_place)
+                memcpy(saved->data, raw.data, bytes);
+        } else {
             accu_text_export(emit_test_text, (void *)row, 0, saved->data, bytes, NULL);
+        }
         saved->crc = crc;
     }
     if (can_log) {
@@ -1053,6 +1060,8 @@ static __attribute__((noinline)) void draw_trace(surface_t *screen, const struct
     if (trace_view.screen)
         snprintf(title, sizeof title, "%u %s %u-%u/%u", trace_view.id, mode,
                  first + 1, (unsigned)trace_view.end, (unsigned)trace_view.chunks);
+    else if (trace_view.parked && trace_view.label)
+        snprintf(title, sizeof title, "%u %s %s", trace_view.id, mode, trace_view.label);
     else if (trace_view.saved)
         snprintf(title, sizeof title, "%u %s %s g%" PRIu32, trace_view.id, mode,
                  trace_view.label, trace_view.generation);
@@ -2211,6 +2220,50 @@ static bool usb_command(void)
     return changed;
 }
 
+enum accu_capture_stop accu_capture_poll(void)
+{
+    const unsigned long header = usb_available ? poll_usb() : 0;
+    if (header) {
+        char command[24];
+        const unsigned length = USBHEADER_GETSIZE(header);
+        if (USBHEADER_GETTYPE(header) == DATATYPE_TEXT && length && length < sizeof command) {
+            read_usb(command, length);
+            if (terminate_usb_command(command, length) && !strcmp(command, "STOP")) {
+                usb_purge();
+                return ACCU_CAPTURE_USB;
+            }
+        }
+        usb_purge();
+    }
+    /* VI callbacks are masked while a test owns scanout. A synchronous
+       port-1 read uses the SDK Joybus queue without a vblank callback. */
+    static const uint64_t poll[8] = {0xff010401ffffffffull, 0xfe00000000000000ull, [7] = 1};
+    uint64_t reply[8];
+    joybus_exec(poll, reply);
+    const uint8_t *const data = (const void *)reply;
+    return !(data[2] & 0xc0) && (data[4] & 0x40) ? ACCU_CAPTURE_BUTTON : ACCU_CAPTURE_RUNNING;
+}
+
+void accu_capture_progress(unsigned id, unsigned elapsed, unsigned duration,
+                           unsigned samples, int32_t ppb)
+{
+    if (!usb_available && !isviewer_available)
+        return;
+    char line[96];
+    const int length = snprintf(line, sizeof line, "ACCU64/1 CAPTURE %u %u %u %u %" PRId32 " ppb B/STOP\n",
+                                id, elapsed, duration, samples, ppb);
+    if (length <= 0 || (size_t)length >= sizeof line)
+        return;
+    /* This line is optional. Use the SDK's bounded attempt and leave
+       reliable transfer waits to the export after acquisition. */
+    if (usb_available && !usb_timedout())
+        write_usb(DATATYPE_TEXT, line, length);
+    if (isviewer_available) {
+        fwrite(line, 1, length, stderr);
+        fflush(stderr);
+    }
+}
+
 static void cold_screenshot_command(void)
 {
     unsigned long header = usb_available ? poll_usb() : 0;
@@ -2220,8 +2273,17 @@ static void cold_screenshot_command(void)
     unsigned length = USBHEADER_GETSIZE(header);
     if (USBHEADER_GETTYPE(header) == DATATYPE_TEXT && length && length < sizeof command) {
         read_usb(command, length);
-        if (terminate_usb_command(command, length) && !strcmp(command, "SCREENSHOT"))
-            screenshot_pending = true;
+        if (terminate_usb_command(command, length)) {
+            if (!strcmp(command, "SCREENSHOT"))
+                screenshot_pending = true;
+            else if (!strcmp(command, "RAW") || !strcmp(command, "TRACE"))
+                write_open_trace();
+            else if (!strcmp(command, "TRACE NEXT")) {
+                trace_move(true);
+                trace_view.playing = false;
+            } else if (!strcmp(command, "TRACE VIEW"))
+                trace_change_view();
+        }
     }
     usb_purge();
 }
@@ -2539,8 +2601,16 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     mailbox->ready = ACCU_SCOPE_MAILBOX_MAGIC;
     dma_barrier();
     /* Publish the identical mailbox optically after the cold measurement. */
-    open_trace(id, (const void *)mailbox, sizeof *mailbox + bytes, "cold");
-    if (usb_available)
+    char label[24] = "capture info";
+    if (result.kind == ACCU_OBSERVED && target && target->meta && target->meta->detail &&
+        target->meta->detail->format == ACCU_DETAIL_SIGNED_MILLI) {
+        const bool negative = (int32_t)result.value < 0;
+        const uint32_t magnitude = negative ? 0u - result.value : result.value;
+        snprintf(label, sizeof label, "%s%" PRIu32 ".%03" PRIu32 " ppm",
+                 negative ? "-" : "+", magnitude / 1000, magnitude % 1000);
+    }
+    open_trace(id, (const void *)mailbox, sizeof *mailbox + bytes, label);
+    if (usb_available || isviewer_available)
         write_open_trace();
     trace_view.parked = true;
     init_display();

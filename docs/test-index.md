@@ -28,7 +28,7 @@ ID | Test | Run | Registration
 16 | COP1 signed word conversion bounds | [`bounds_conversion`](../src/cop1/cop1_convert.c#L146) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L153)
 17 | COP1 NaN and infinity to word | [`nonfinite_conversion`](../src/cop1/cop1_convert.c#L147) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L154)
 18 | COP1 conversion inexact enable | [`inexact_conversion`](../src/cop1/cop1_convert.c#L148) → [`run_conversions`](../src/cop1/cop1_convert.c#L109) | [`cop1_convert.c`](../src/cop1/cop1_convert.c#L155)
-19 | vi.cpu-vi-ratio.early (ppb) | [`clock_early`](../src/vi/vi_clock_ratio.inc#L112) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L247)
+19 | vi.cpu-vi-ratio.early (ppb) | [`clock_early`](../src/vi/vi_clock_ratio.inc#L112) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L248)
 20 | Integer adjacent minimum | [`cpu_or_adjacent_min`](../src/cpu/cpu.c#L166) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L210)
 21 | Integer adjacent maximum | [`cpu_or_adjacent_max`](../src/cpu/cpu.c#L166) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L212)
 22 | Integer spaced minimum | [`cpu_or_gap_min`](../src/cpu/cpu.c#L167) → [`count_cost`](../src/cpu/cpu.c#L138) | [`cpu.c`](../src/cpu/cpu.c#L214)
@@ -1056,7 +1056,7 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-1400 | vi.mmio-read-clock | [`vi_read_clock_select`](../src/vi/vi_leap_period.inc#L248) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L253)
+1400 | vi.mmio-read-clock | [`vi_read_clock_select`](../src/vi/vi_leap_period.inc#L248) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L256)
 1401 | ai.mmio-read-clock | [`read_clock`](../src/ai/ai_read_clock.c#L263) | [`ai_read_clock.c`](../src/ai/ai_read_clock.c#L296)
 1402 | ai.fifo-retrace-phase | [`fifo_phase`](../src/ai/ai_fifo_phase.c#L471) | [`ai_fifo_phase.c`](../src/ai/ai_fifo_phase.c#L580)
 1403 | rdp.tmem-upload-order | [`test`](../src/rdp/rdp_tmem_upload_order.c#L176) | [`rdp_tmem_upload_order.c`](../src/rdp/rdp_tmem_upload_order.c#L226)
@@ -1220,7 +1220,7 @@ ID | Test | Run | Registration
 1557 | cpu.count-delay-slot-target-refill-guarded | [`count_target_guarded`](../src/cpu/count_target_refill.c#L400) → [`run`](../src/cpu/count_target_refill.c#L321) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L410)
 1570 | sp.two-load-publication [ppm] | [`two_load_prime_short`](../src/sp/sp_two_load_prime.c#L465) → [`two_load_prime_run`](../src/sp/sp_two_load_prime.c#L398) | [`sp_two_load_prime.c`](../src/sp/sp_two_load_prime.c#L470)
 1571 | sp.dirty-victim-write-continuation [ppm] | [`dirty_refill_short`](../src/sp/sp_dirty_refill.c#L498) → [`dirty_refill_run`](../src/sp/sp_dirty_refill.c#L420) | [`sp_dirty_refill.c`](../src/sp/sp_dirty_refill.c#L510)
-1572 | vi.progressive-field-leap (Count) | [`progressive_leap_short`](../src/vi/vi_leap_period.inc#L256) → [`progressive_leap_run`](../src/vi/vi_leap_period.inc#L207) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L251)
+1572 | vi.progressive-field-leap (Count) | [`progressive_leap_short`](../src/vi/vi_leap_period.inc#L256) → [`progressive_leap_run`](../src/vi/vi_leap_period.inc#L207) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L254)
 1573 | rdp.mixed-dirty-refill (Count) | [`raster_mixed_refills_short`](../src/rdp/rdp_mixed_refills.inc#L404) → [`raster_mixed_refills_run`](../src/rdp/rdp_mixed_refills.inc#L329) | [`rdp_mixed_refills.inc`](../src/rdp/rdp_mixed_refills.inc#L409)
 1574 | ai.dac.1520-period (Q16 Count/frame) | [`dac_absolute_short`](../src/ai/ai.c#L470) | [`ai.c`](../src/ai/ai.c#L936)
 1575 | rdp.cache-pressure-vertical-irq (Count) | [`rdp_pressure_vertical_short`](../src/rdp/rdp_pressure_vertical.c#L489) → [`rdp_pressure_vertical_run`](../src/rdp/rdp_pressure_vertical.c#L396) | [`rdp_pressure_vertical.c`](../src/rdp/rdp_pressure_vertical.c#L494)
@@ -1880,4 +1880,10 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-3999 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L113) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L249)
+3999 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L113) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L250)
+
+## 4000–4099
+
+ID | Test | Run | Registration
+---:|---|---|---
+4000 | vi.clock-drift (B to stop) | [`vdr_record`](../src/vi/vi_clock_recorder.inc#L104) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L252)
