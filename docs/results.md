@@ -2011,8 +2011,14 @@ hexadecimal CURRENT.
 line, 1 old-to-zero while disabled, 2 old-to-zero around enable,
 3 and 4 initial changes after enable, 5 first wrap). Each end of
 an edge gives the same Count bounds and raw CURRENT as a point.
-Absent edges are omitted. Result bits 0–5 follow #1233, and bit 6
-marks a missing immediate old CURRENT witness in a window mode.
+Absent edges are omitted. Result bits 0–5 follow #1233. Bit 6
+means an immediate read in the certified aperture lost the old
+CURRENT value. Bits 7–9 cover opening phase, sample validity and
+publication-cutoff mismatches. `VPD1` adds absolute Count triplets
+for the fixed CONTROL store and first CURRENT read to the compact
+trace. Parameterized `VPS1` scopes add the read order, beam-relative
+cut, both window modes, earlier and later samples, and the posted
+reenable write. [Decoder](../tools/check_vi_publication.py)
 
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and

@@ -2089,17 +2089,40 @@ window that includes the starting line. The requested CONTROL-off
 holds are 0, 64, 112, 144, 256, 1024, 1824, 2304 and 4096 Count.
 Each mode and hold runs four times.
 
-The CPU reads CURRENT immediately after disable, samples it until
-the enable write is due, and reads it again immediately after enable.
+The copied worker brackets 54→56 and gates the CONTROL store against
+the shared DPC Count origin. It retains the opening and closing Count
+stamps and both halves of the CURRENT read. The compact row checks
+the realized store phase and certifies that the first read closed
+within 256 Count of the old side of the line bracket. Every immediate
+read in that aperture must retain the starting line. The CPU then
+samples CURRENT until the enable write is due and reads it again
+immediately after enable.
 Separate brackets retain an old-to-zero change observed while
 disabled and one observed around enable. If zero is first seen on
 the immediate enable read, the bracket can span the write. A missing
 zero bracket comes with the raw samples and first two changes. The
 first field wrap, raw parity and signed Count bounds are retained.
 
-The score requires at least one immediate old CURRENT sample per
-mode and checks the first changes into a fresh field, the wrap and
-mode restoration. The Count brackets measure the polling schedule.
+The existing first changes into a fresh field, the first wrap and
+mode restoration remain scored. The compact mailbox packet is `VPD1`.
+
+Selectors 1 and 2 sweep H_TOTAL 2047 in opposite orders. Selectors 3
+and 4 repeat the controls at 3093. Each window uses four disable
+placements within line 56. CURRENT alone, both CONTROL/CURRENT orders,
+a serialized CURRENT and a delayed CURRENT use separate visits.
+The first load occupies the same copied opcode slot. CONTROL readback
+records delivery of the posted write separately from the readable
+CURRENT value.
+
+The `VPS1` packet retains the timed store, the 54→56 bracket and
+independent reads around the next two horizontal opportunities.
+Running controls observe the corresponding increments without
+disabling the beam. Reenable arms place the CONTROL store on both
+sides of each opportunity and sample CURRENT either immediately or
+after a delay. A sample's full read bracket and the uncertainty in
+the beam reference select its expected value. The raw packet retains
+samples whose brackets span the edge.
+[Decoder](../tools/check_vi_publication.py)
 [Raw result format](results.md#text)
 [Qualification](qualification/timing-state.md#vi-current-publication-holdout)
 
