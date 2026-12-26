@@ -3817,6 +3817,48 @@ python3 -B tools/check_cop1_refill_overlap.py 797.bin > decoded.json
 
 [Qualification](qualification/cpu.md#consecutive-refill-spacing-and-overlap)
 
+### Visible refill prefixes
+
+Use #797 parameters `0x11` and `0x12` for the forward and reverse
+prefix sweeps. Both keep the zero-advance RSO1 loop at `0x801ab820`,
+with its 80-byte stride, resident spill slot and clean victim addresses.
+Only the iteration limit changes between prefixes of 1–8, 16 and 32
+records. Separate visits keep the operands resident as a matched CPU
+control. Each profile covers both +256 and +896 Count after a
+halfline-192 edge, with the same horizontal window in visible and
+empty vertical scanout.
+
+The launch observer brackets VI CURRENT and the most recent change to
+RI BANK. It continues sampling BANK up to the final setup so a turn
+between the VI edge and the offer remains visible. An uncached read
+of the same leading demand-page guard primes the row in every arm.
+The shared Count gate selects phase 2 from the measured DPC origin.
+The opening triplet verifies the realized phase. The loop then runs
+without observer instructions. After the loop, the fixed cold tail
+probe reads the original final guard line and the runner verifies
+the traversed and untouched operand tags, sums, data and guards.
+[VR4300 User’s Manual, §11.3.2 and Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+The RSO2 packet reports the loop, tail and SYNC durations separately.
+It retains the recent RI edge and the BANK samples before launch and
+after close. The decoder reports visible-minus-empty results with
+the common beam and refresh apertures when they overlap. A BANK
+stamp can predate the current line in a visible visit. The packet
+keeps that age separately from the measured duration.
+
+The ROM grades resident prefixes in both windows and clean empty
+prefixes through 16 records. At +256 it grades the first clean
+record and the delayed 8-, 16- and 32-record visible prefixes. The
+nearby transition cuts and the later visible launch carry the raw
+timing and the same setup and data checks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-prefix.z64 797 11
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > prefixes.json
+```
+
+[Prefix qualification](qualification/cpu.md#rso2-visible-refill-prefixes)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
