@@ -1332,6 +1332,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rbh1.z64 2497 8
 python3 -B tools/check_ri_bank_hold.py mailbox.bin --check
 ```
 
+### Return timing of one register load at a BANK opportunity
+
+#2497 selectors `0x0d` and `0x0e` run the ROS1 register sweep in
+opposite orders with H_SYNC and both LEAP halves set to 2047.
+Selector `0x0f` uses a smaller 3093 sweep. Each mode crosses an empty
+field and stops pixel output with refresh still enabled. The fixture
+uses the shared DPC response origin and a warmed variant of the RBH1
+sampler at a fixed scratch address.
+
+RI_REFRESH, RI_SELECT, VI_CONTROL, MI_VERSION and the cached RBH1
+guard use one `LW` slot. The no-load visit replaces that instruction
+with a register move. The Count triplets enclose the slot and its
+immediate dependent use. The other instructions in the bracket
+operate on registers. Both Count halves are recoverable. The distant control
+visits cover all six DPC-relative issue phases and both BANK
+directions at the same PC. The near visits step the requested
+CPU-clock age one clock at a time and move by at most five clocks
+to the programmed issue phase. The packet retains the realized
+opening.
+
+Each visit warms the poll through an initial transition before
+collecting four previous and three following BANK brackets.
+Separate post-shot confirmations retain whether the target
+opportunity changed BANK. The decoder fits the refresh cadence
+from neighboring brackets and checks separate withheld brackets.
+Interleaved marker visits read RI_REFRESH at independently ordered
+cuts and constrain the issue-time read cutoff by BANK direction
+and CPU/RCP residue. Both reference fits use the independent
+observations. The projected age of a cutoff marker
+describes the CPU-visible read threshold, which can differ by a
+constant bias from the physical refresh event.
+
+The ROM checks exact phase-dependent distant costs for the
+registers and exact costs for MI_VERSION, cached LW and the
+no-load control throughout the sweep. It retains individual near
+RI and VI return classes and BANK values for comparison. The
+scoped sweep takes longer than the Default budget and uses the
+existing #2497 selection. [VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ros1.z64 2497 0x0d
+python3 -B tools/check_ri_own_strobe.py mailbox.bin --check --json visits.json --table folded.tsv
+~~~
+
 ### BANK visibility and single-load RAM admission
 
 Parameters `0x0a` and `0x0b` of #2497 run the RSA1 sweep in opposite
