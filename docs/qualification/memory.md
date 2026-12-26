@@ -6869,3 +6869,49 @@ The request SHA-256 is
 `0c2b73c3266c34032f1acecc23d4938636bd88190efa3be1c8de2c4f2941e08b`.
 The scoped ROMs, packets and comparison records are under
 `Accu64Validation/runs/vdr2-visible-admission-edge-0c2b73c3266c-scoped/`.
+
+### IRG1 read prefixes across consecutive BANK opportunities
+
+The forward and reverse #2518 scopes each captured 231 prefixes
+and passed on an original NTSC console with an Expansion Pak and
+direct SummerCart64 boot. Every prefix reached the expected ring
+pointer with valid Count triplets at DPC-relative opening phase 2.
+The compact #2518 run and the existing 32-load scope also passed.
+Both reported a 1972 Count period within the existing 1964–1980 band.
+
+At H_SYNC 2047 and nominal +192 Count from the rising BANK midpoint,
+both stock loops showed their first three large completion steps
+at loads 108, 225 and 342, using one-based load numbers. Those steps
+were 117 loads apart. The fourth appeared at 459 or 460 and the fifth
+at 575 or 576. The two stock loops both moved the second step to
+load 226 with a +175 Count lead, and to load 224 or 225 with a
++209 Count lead. At load 225, the late launch had 132–144 excess CPU
+clocks and the early launch had 66–72 after accounting for quiet
+cadence and the register bookends. The separate launch conditions
+have separate ROM checks.
+
+The +109 Count lead moved the first stall to load 113, directly
+after the 16-only branch or its three register-only replacement
+slots. Those two arms had identical completion time at load 112.
+They added 63–65 clocks above the quiet interval at load 113, with
+a difference of at most two clocks between the arms on matched
+captures. This comparison found no change in the stalled load due
+to the branch opcode. At H_SYNC 3093 the first transition sat near
+loads 168–169, between the scored flanks at 167 and 171. BANK
+brackets delimit compatible refresh opportunities and leave the
+individual RDRAM grants unresolved. The shifted completion steps
+localize a phase-dependent loss of load progress across opportunities.
+
+The sealed ares build at `46423a92` and Mupen64Plus build at
+`7556378d` reproduced the archived original-ROM packets byte for byte.
+The new scopes matched opening phase and returned all rows from both
+emulators. Ares missed forward #2518:2 and passed reverse #2518:3.
+Mupen64Plus missed both. The forward nominal second step appeared
+at load 226 in ares for both stock loops. In Mupen64Plus it appeared
+at 226 for the 16-load loop and 225 for the 32-load loop. The raw
+traces also retain differences in the first and later step positions.
+
+The request SHA-256 is
+`5c5f24fd3d1de0d2cba47ceadb9e1a44db18878854e40663dcc851efa51b177e`.
+The exact ROMs, raw packets and paired comparison reports are under
+`Accu64Validation/runs/irg1-consecutive-bank-slip-5c5f24fd3d1d-scoped/`.
