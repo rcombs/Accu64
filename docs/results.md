@@ -3643,6 +3643,21 @@ bounds. ID 2442 requires one bus alignment that explains every
 isolated STATUS read. `tools/check_pi_address_return.py` also decodes
 older packets with raw Count phases.
 
+### DSR1 single dirty write
+
+Cold #2467 selectors `0x19` and `0x1a` export DSR1 version
+12. The 212-byte header records the installed store PC,
+data addresses, DPC origin, VI snapshots, and RI state. Each
+264-byte big-endian row contains the selector arm and realized
+launch Count, primer completion and value, opening and closing
+triplets, pre and post chains of three BANK transition brackets,
+the first post-close RI read, cache tags, cached and backing
+words, setup flags, and elapsed CPU clocks. A transition contains
+the two bounding reads with their raw RI words and Count stamps.
+The reciprocal scope reverses the full schedule. The decoder
+reports separate raw and projected phase observations.
+[Fixture and decoder](refresh.md#first-dirty-write-and-clean-successor)
+
 ### IRG1 idle CPU ring
 
 ID 2518 exports `IRG1` through `RAW 2518` or the cold scope.

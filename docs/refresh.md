@@ -627,6 +627,50 @@ python3 -B tools/check_ri_dirty_transition.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory.md#dsr1-repeated-dirty-replacements-after-a-clean-prefix)
 
+#### First dirty write and clean successor
+
+Cold #2467 selectors `0x19` and `0x1a` sweep an isolated word
+store to physical `0x1b8400`. The cache contains the congruent
+victim at `0x1b6400`. That victim is clean or dirty. The next
+victim line is clean in both arms. A clean demand to `0x1b8440`
+opens the incoming row before the timed sequence. The same
+first SW at `0x801a6400` is followed by an immediate Count
+triplet or by a single allocating SW to `0x1b8410`. The pair
+has two independent issue slots plus zero, 32, or 64
+additional CPU clocks. The resident image controls the suffix
+through the closing triplet.
+
+VI stays in the quiet 2047-H_SYNC pre-field configuration
+through the complete reciprocal schedule. The sampler takes
+three RI transition brackets before the primer and three
+after the timed cut, plus an initial post-close RI read.
+Each transition keeps the previous and next raw reads with
+their Count stamps. The launch uses the last pre-transition
+midpoint and records the DPC-relative phase and both Count
+halves. The dense sweep advances one Count per requested
+lead and runs from either BANK polarity. The far quiet
+controls explicitly select phases 0, 2, and 4. A separate
+late control places the next expected opportunity beyond the
+two-store cuts. Tag and backing witnesses distinguish the
+single dirty replacement from the second clean allocation.
+
+The ROM grades exact phase-specific quiet costs and the late
+quiet plateau where the entire local BANK aperture falls past
+the quiet closing. The local projection derives its period
+bounds from the six observed transition brackets. The decoder
+fits a continuous grid over the timed block and tests it
+against the last post-transition bracket of every visit.
+BANK parity is recorded separately from elapsed opportunities.
+The active delay shelves stay diagnostic where brackets span
+more than one possible timing regime.
+[VR4300 User's Manual §§4.6.6–7](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=111) ·
+[§12.5.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=304)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 single-dirty.z64 2467 19
+python3 -B tools/check_ri_dirty_single.py mailbox.bin --check
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
