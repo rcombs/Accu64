@@ -5278,8 +5278,7 @@ The physical pointer and destination bases are `0x1c1400` and
 `0x1c3a00`. Prepared victims at `0x1c5a00` and `0x203a00` have
 the same destination D-cache indices. The first is in a different
 2 KiB page of the same address region and the second is across
-the 2 MiB boundary. This comparison varies victim placement
-without assuming a particular RDRAM bank mapping. Both pages
+the 2 MiB boundary. Both pages
 receive an uncached primer after a measured RI BANK transition.
 The guarded DPC origin and opening triplet identify the CPU/RCP
 phase. VI scanout is stopped after an empty field and AI is idle.

@@ -5877,6 +5877,67 @@ with one spill NOP, Ares adds 704 clocks for the walks and 648 for the
 dirty pair. Mupen adds 752 and 705 respectively. The raw archive retains
 the actual Count triplets, beam and RI samples, tags, and backing words.
 
+## PHA1 pointer-dependent halfword allocation
+
+[#2876](../cpu.md#pointer-dependent-halfword-allocation) pairs SH
+and SW at one warmed PC after a cold pointer LW. The replacement
+line and the pointer node have disjoint D-cache indices. The
+clean and dirty victims use the same index as the destination.
+The setup primes both 2 KiB pages after a bracketed RI BANK
+transition and uses the guarded DPC origin at the actual opening.
+VI scanout is stopped and AI is idle.
+
+Independent NTSC direct SummerCart64 forward and reverse boots
+each passed all 818 visits at six CPU phases and both BANK
+polarities. The full runs opened 264–270 Count after the final
+BANK tap. Both 70-visit compact Default dispatches passed,
+one before and one after a passing #2445. Command-to-test-end
+times were 74.657 and 89.959 ms. Their openings were 262–270
+Count after BANK. The full callbacks took about 450 ms, so the
+compact cohort exercises both placements, victim states, store
+widths and the distinct prefix cuts in Default.
+
+| Victim | First, lone / merges | Two nodes, lone / merges | Eight nodes, lone / merges |
+| --- | --- | --- | --- |
+| Clean, either placement | 99–100 / 102–103 | 197–198 / 203–204 | 782–783 / 806–807 |
+| Dirty, same region | 99–100 / 102–103 | 215–216 / 218–219 | 908–909 / 911–912 |
+| Dirty, remote region | 99–100 / 102–103 | 204–205 / 207–208 | 834–835 / 837–838 |
+
+Values are CPU clocks. The independent readback cut matches the
+one-node throughput cut. The first dirty replacement has the
+same exposed duration as its clean control. Without merges, the
+matched dirty increment over two nodes is 18 clocks near and 7
+clocks remote. At eight nodes it is 126 and 52 clocks. The
+resident sham and merge trains take 82 and 106 clocks. The
+cold pointer-only control takes 357–358 clocks. Every paired
+SH−SW difference is zero, including the separate SYNC bracket.
+The ROM scores each absolute phase-dependent result and the
+matched width difference. The two placements exercise distinct physical address regions.
+
+The handoff-pinned ares `f8337959` passes all 70 functional
+checks in the compact ROM. At the eight-node cut, SH takes
+14–24 CPU clocks longer than its corresponding SW arm and
+the ROM rejects the timing. Its SYNC bracket still matches.
+The comparison uses the same generated nodes and destination data. Pinned
+Mupen `10d7810d` passes all 70 functional checks and matches the
+clean trains. Its dirty SH−SW difference is +4 clocks with the
+near victim and −7 with the remote victim. These results retain
+the same eight-clock SYNC bracket.
+
+The scouts found a four-clock error in converting the common
+runway to a 3/3-clock opening triplet. The realized phases and
+raw timing remained usable for calibration. A subsequent build
+exposed a layout alias in the source image copy. Its old tag
+was valid at a node's index even though it was a different
+physical line. The final sampler clears the cold indices after
+copying the image and snapshots tags before returning to C.
+The original packets and exact ROMs are in the scoped archive.
+
+Request SHA-256
+`c68d7c969a9c0e84ac76280411bda2b55b070f76833b9cdb24dc363ff47df052`.
+Scoped archive
+`Accu64Validation/runs/pointer-halfword-allocation-c68d7c969a9c-scoped/`.
+
 ## FDH1 first dirty pair history
 
 Two independent direct-SummerCart64 cold boots of
