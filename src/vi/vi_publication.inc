@@ -7,7 +7,8 @@
 #include "vi_publication_layout.h"
 
 enum { VPS_MAGIC = 0x56505331, VPD_MAGIC = 0x56504431, VPS_VERSION = 4 };
-enum { VPS_COMPACT, VPS_2047_FORWARD, VPS_2047_REVERSE, VPS_3093_FORWARD, VPS_3093_REVERSE };
+enum { VPS_COMPACT, VPS_2047_FORWARD, VPS_2047_REVERSE, VPS_3093_FORWARD, VPS_3093_REVERSE,
+       VRQ_2047_FORWARD, VRQ_2047_REVERSE, VRQ_3093_FORWARD, VRQ_3093_REVERSE };
 enum { VPS_ALONE, VPS_CURRENT_CONTROL, VPS_CONTROL_CURRENT, VPS_SYNC, VPS_DELAYED,
        VPS_IMMEDIATE, VPS_STOPPED = VPS_IMMEDIATE, VPS_RUNNING, VPS_ON_FIRST, VPS_ON_LATE,
        VPS_RAPID, VPS_RAPID_CONTROL };
@@ -100,6 +101,10 @@ static const struct accu_parameter_range publication_ranges[] = {
     {VPS_2047_REVERSE, VPS_2047_REVERSE, 1, "H_SYNC 2047 publication, reverse"},
     {VPS_3093_FORWARD, VPS_3093_FORWARD, 1, "H_SYNC 3093 publication"},
     {VPS_3093_REVERSE, VPS_3093_REVERSE, 1, "H_SYNC 3093 publication, reverse"},
+    {VRQ_2047_FORWARD, VRQ_2047_FORWARD, 1, "H_SYNC 2047 early reenable cutoff"},
+    {VRQ_2047_REVERSE, VRQ_2047_REVERSE, 1, "H_SYNC 2047 early reenable cutoff, reverse"},
+    {VRQ_3093_FORWARD, VRQ_3093_FORWARD, 1, "H_SYNC 3093 early reenable cutoff"},
+    {VRQ_3093_REVERSE, VRQ_3093_REVERSE, 1, "H_SYNC 3093 early reenable cutoff, reverse"},
 };
 static const struct accu_parameters publication_parameters = {
     .ranges = publication_ranges, .range_count = sizeof publication_ranges / sizeof *publication_ranges,
@@ -109,7 +114,8 @@ const struct accu_test_meta accu_meta_vi_publication = {.parameters = &publicati
 static bool vps_install(struct vps_run_header *h, unsigned profile)
 {
     h->profile = profile;
-    h->horizontal = profile >= VPS_3093_FORWARD ? LINE : PUB_LINE;
+    h->horizontal = (profile == VPS_3093_FORWARD || profile == VPS_3093_REVERSE ||
+                     profile >= VRQ_3093_FORWARD) ? LINE : PUB_LINE;
     snapshot(h->saved);
     if (h->saved[CONTROL] & 3u)
         return false;

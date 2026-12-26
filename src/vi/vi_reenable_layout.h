@@ -1,0 +1,16 @@
+#ifndef ACCU64_VI_REENABLE_LAYOUT_H
+#define ACCU64_VI_REENABLE_LAYOUT_H
+
+#define VRQ_ORIGIN 0
+#define VRQ_PHASE 4
+#define VRQ_TARGET 8
+#define VRQ_LAG 12
+#define VRQ_ARM 16
+#define VRQ_OFFER 20
+#define VRQ_CURRENT 44
+#define VRQ_CONTROL 72
+#define VRQ_MAX_LAG 180
+#define VRQ_TIMED_WORK 0x120
+#define VRQ_STACK_BASE 0x300
+
+#endif
