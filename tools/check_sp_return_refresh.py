@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Decode the SRI1 projected BANK aperture, SP marker and single-tap visits."""
+"""Decode SRI1 and SPS1 BANK projections, SP markers and single taps."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 from struct import Struct
@@ -26,9 +26,15 @@ ARMS = ("marker", "dry", "len-12", "len-20", "len-22", "len-23", "len-24", "len-
         "busy-20", "busy-28", "word-20", "word-28", "bank-read")
 SLOTS = (0, 0, 12, 20, 22, 23, 24, 25, 28, 20, 28, 20, 28, 0)
 VISITS = 4 * len(OFFSETS) * len(PHASES) * (len(ARMS) - 1)
-LATTICE = {1: Struct(">2I2i"), 2: Struct(">I4i")}
-FOOTER = {1: Struct(">5I2i"), 2: Struct(">5I2i3I2i")}
+STROBE_LATTICE = Struct(">I4i")
+STROBE_FOOTER = Struct(">5I2i3I2i")
+LATTICE = {1: Struct(">2I2i"), 2: STROBE_LATTICE, 3: STROBE_LATTICE}
+FOOTER = {1: Struct(">5I2i"), 2: STROBE_FOOTER, 3: STROBE_FOOTER}
 CLOCK_OFFSET = ROW.size + EXTRA.size + PRECISE_SHARED_ORIGIN.size
+SERVICE_ARMS = ("marker", "dry", "length", "word", "busy", "retired", "retired-dry")
+SERVICE_FIXED_SLOT = 96
+SERVICE_CONTROLS = (0, 1, 5, 6, 2)
+SERVICE_VISITS_PER_GROUP = 39
 
 
 def plan(cell):
@@ -43,24 +49,48 @@ def plan(cell):
     return arm, (cell ^ group ^ arm) & 1, OFFSETS[trial // 2], trial & 1, PHASES[group % len(PHASES)]
 
 
+def service_plan(cell, version):
+    cell -= STROBES // 2
+    group, index = cell // (2 * SERVICE_VISITS_PER_GROUP), cell // 2 % SERVICE_VISITS_PER_GROUP
+    source = group & 1
+    peak = group < 4
+    if index < len(SERVICE_CONTROLS):
+        arm = SERVICE_CONTROLS[index]
+        slot = 60 if arm == 2 else 0
+    else:
+        step, peer = divmod(index - len(SERVICE_CONTROLS), 2)
+        arm = 3 + peer
+        if version == 2:
+            slot = (38 if peak else 25) - 4 * source + 3 * step
+        else:
+            steps = (-15, -10, *range(-6, 7), 10, 15)
+            slot = (70 if peak else 50) - 5 * source + steps[step]
+    return arm, (cell ^ group ^ index) & 1, -8 if peak else 8, (1, 2)[group // 2 % 2], slot, source
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(MAILBOX_MAGIC):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (ID, 0, "SRI1"):
-            raise ValueError("expected an SRI1 mailbox")
+        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["raw_magic"] not in ("SRI1", "SPS1"):
+            raise ValueError("expected an SRI1 or SPS1 mailbox")
     if len(raw) < HEADER.size + FOOTER[1].size:
         raise ValueError("truncated SRI1 packet")
     (magic, version, profile, count, expected, stride, errors, period, source, destination,
      dram_pc, offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri, *video) = HEADER.unpack_from(raw)
+    service = magic == b"SPS1"
+    profiles = {13: False, 14: True} if service else REVERSE_BY_PROFILE
+    fixed_slot = SERVICE_FIXED_SLOT if service else MARKER_SLOT
     lattice, footer = LATTICE.get(version), FOOTER.get(version)
-    if (not lattice or not footer or (magic, stride, expected) != (b"SRI1", CLOCK_OFFSET + lattice.size, STROBES + VISITS) or
-            profile not in REVERSE_BY_PROFILE or count > expected or (mailbox and mailbox["parameter"] != profile) or
+    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1") or
+            version not in ((2, 3) if service else (1, 2)) or
+            (stride, expected) != (CLOCK_OFFSET + lattice.size, STROBES + VISITS) or
+            profile not in profiles or count > expected or (mailbox and mailbox["parameter"] != profile) or
             len(raw) != HEADER.size + count * stride + footer.size):
-        raise ValueError("invalid SRI1 layout or selection")
+        raise ValueError("invalid SRI1 or SPS1 layout or selection")
     if (period, source, destination, dram_pc, offer_pc, sample_pc, end_pc) != (
-            2979, 0x1e0000, 0x380, 0x448, 0x44c, 0x450, 0x55c):
-        raise ValueError("unexpected SRI1 worker layout")
+            2979, 0x1e0000, 0x380, 0x448, 0x44c, 0x450, 0x55c + 4 * (fixed_slot - MARKER_SLOT)):
+        raise ValueError("unexpected SP worker layout")
     idle, origin, training, models, width, rate_lo, rate_hi, *cutoff = footer.unpack_from(raw, len(raw) - footer.size)
     cut_training, cut_models, cut_width, cut_rate_lo, cut_rate_hi = cutoff or (0, 0, 0, 0, 0)
     rows = []
@@ -77,27 +107,46 @@ def decode(raw):
         else:
             line, lo, hi, cut_lo, cut_hi = ages
             post_line = None
-        cell = expected - 1 - index if REVERSE_BY_PROFILE[profile] else index
-        arm, bank, offset, expected_pad, phase = plan(cell)
-        if (*words[:3], pad, slot, proof[1]) != (arm, bank, offset, expected_pad, SLOTS[arm], phase):
-            raise ValueError(f"unexpected SRI1 coordinates at row {index}")
-        row = decode_visit(words, ARMS[arm])
+        cell = expected - 1 - index if profiles[profile] else index
+        strobe = cell < STROBES // 2 or cell >= STROBES // 2 + VISITS
+        selected_source = source
+        if service and not strobe:
+            arm, bank, offset, phase, expected_slot, device = service_plan(cell, version)
+            selected_source += 0x200000 * device
+            expected_pad, name = 0, SERVICE_ARMS[arm]
+        else:
+            arm, bank, offset, expected_pad, phase = plan(cell)
+            expected_slot, name = SLOTS[arm], ARMS[arm]
+        if (*words[:3], pad, slot, proof[1]) != (arm, bank, offset, expected_pad, expected_slot, phase):
+            raise ValueError(f"unexpected {magic.decode()} coordinates at row {index}")
+        row = decode_visit(words, name)
         row.update(index=index, pad=pad, slot=slot, line=line, post_line=post_line,
                    projected_open=[lo, hi] if models else None, heldout=index % 5 == 4,
                    missed_bank=((row["post_begin"][2] >> 16) & 1) != bank,
                    cutoff_open=[cut_lo, cut_hi] if cut_models else None)
         release = precise_clocks(row, proof)
         row.update(release)
-        if arm == len(ARMS) - 1:
+        if service:
+            row["source"] = selected_source
+        retirement = service and name in ("retired", "retired-dry")
+        if strobe or retirement:
             op0, op1, opening, closing, cl1, cl2 = row["release_stamps"]
             half, close_half = row["release_half"], row["close_half"]
             row["precise_valid"] = (release["actual_phase"] == phase and 0 <= release["advance_cpu"] < 6 and
                                    all(h in (0, 1) for h in (release["bank_half"], half, close_half)) and
                                    count_delta(opening, op0) == 4 and count_delta(cl2, closing) == 3)
-            row["read_phase"] = (phase + 1) % 6
-            row["bank_read_window_master"] = [0, 4 * count_delta(closing, opening) + 2 * (close_half - half - 2)]
+            if strobe:
+                row["read_phase"] = (phase + 1) % 6
+                row["bank_read_window_master"] = [0, 4 * count_delta(closing, opening) + 2 * (close_half - half - 2)]
+            elif row["irq_from_release"]:
+                first, last = row["irq_from_release"]
+                issue = 2 * (half + 1)
+                row["retirement_from_issue_master"] = [4 * first - issue, 4 * last + 3 - issue]
+                if cut_models and not row["missed_bank"]:
+                    a, b = row["retirement_from_issue_master"]
+                    row["retirement_cutoff_master"] = [cut_lo + a, cut_hi + b]
         elif models and release["precise_valid"] and not row["missed_bank"]:
-            marker = 3 * (sample_pc // 4 + MARKER_SLOT)
+            marker = 3 * (sample_pc // 4 + fixed_slot)
             # Issue is causally after CLEAR_HALT and before the later
             # marker becomes visible in Cause. A stall can only add time.
             tail = hi + row["marker_from_issue_qcount"][1] - marker
@@ -112,7 +161,8 @@ def decode(raw):
                 if cut_models:
                     row["tap_cutoff_master"] = [cut_lo + first - marker + tap, cut_hi + last - marker + tap]
         rows.append(row)
-    return dict(mailbox=mailbox, profile=profile, count=count, expected=expected, errors=errors, period=period,
+    return dict(mailbox=mailbox, magic=magic.decode(), version=version, profile=profile,
+                count=count, expected=expected, errors=errors, period=period,
                 release_pc=release_pc, ri=[initial_ri, final_ri], video=video, origin=origin, idle_mi=idle,
                 rate_master=[4 * period + d / 4096 for d in (rate_lo, rate_hi)] if models else None,
                 training=training, models=models, max_bank_width_master=width, rows=rows,
@@ -131,6 +181,44 @@ def paired_reads(report):
                    arms={name: dict(row=r["index"], value=r["sample"], offer=r["offer_age_master"],
                                     tap=r.get("tap_age_master"), offer_cutoff=r.get("offer_cutoff_master"),
                                     tap_cutoff=r.get("tap_cutoff_master")) for name, r in rows.items()})
+
+
+def service_groups(report):
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in report["rows"]:
+        if row["arm"] != "bank-read":
+            key = row["offset"], row["source"], row["phase"], row["bank"]
+            groups[key][row["arm"]].append(row)
+    for (offset, source, phase, bank), arms in sorted(groups.items()):
+        summary = dict(offset=offset, source=source, phase=phase, bank=bank, counts={})
+        retired = arms.get("retired", [])
+        dry = arms.get("retired-dry", [])
+        if retired and dry:
+            a, b = retired[0], dry[0]
+            if a["irq_from_release"] and b["irq_from_release"]:
+                summary["retired_minus_dry_count"] = a["irq_from_release"][1] - b["irq_from_release"][1]
+            if "retirement_cutoff_master" in a and "retirement_cutoff_master" in b:
+                lo, hi = a["retirement_cutoff_master"]
+                dry_lo, dry_hi = b["retirement_cutoff_master"]
+                summary["retired_minus_dry_cutoff_master"] = [lo - dry_hi, hi - dry_lo]
+        if report["version"] >= 3 and arms.get("marker"):
+            marker = arms["marker"][0]
+            if "marker_from_issue_qcount" in marker and not marker["missed_bank"]:
+                closing = marker["marker_from_issue_qcount"][1]
+                old_end, new_start = (220, 258) if source == 0x3e0000 else (240, 274)
+                for arm in ("word", "busy"):
+                    counts = Counter()
+                    for row in arms.get(arm, []):
+                        if row["cutoff_open"] is None or row["missed_bank"]:
+                            continue
+                        shift = closing + 3 * (row["slot"] - SERVICE_FIXED_SLOT)
+                        lo, hi = row["cutoff_open"]
+                        lo, hi = lo + shift - 4, hi + shift + 4
+                        grade = "old" if hi <= old_end else "new" if lo >= new_start else "ambiguous"
+                        row.update(grade_tap_cutoff_master=[lo, hi], grade=grade)
+                        counts[grade] += 1
+                    summary["counts"][arm] = dict(counts)
+        yield summary
 
 
 def mailbox_passed(mailbox):
@@ -153,13 +241,17 @@ def main():
         report = decode(args.packet.read_bytes())
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    print(f"SRI1 /{report['profile']} {report['count']}/{report['expected']} visits, flags {report['errors']:#x}")
+    print(f"{report['magic']} /{report['profile']} {report['count']}/{report['expected']} visits, flags {report['errors']:#x}")
     print(f"Clock fits {report['training']} training, {report['models']} after holdout, rate {report['rate_master']} master ticks per opportunity")
     print(f"Largest projected BANK interval {report['max_bank_width_master']} master ticks")
     if report["cutoff_models"]:
         print(f"RI strobe cutoff fits {report['cutoff_training']} training, {report['cutoff_models']} after holdout; "
               f"largest interval {report['max_cutoff_width_master']} master ticks")
-    report["pairs"] = list(paired_reads(report))
+    report["pairs"] = list(paired_reads(report)) if report["magic"] == "SRI1" else []
+    if report["magic"] == "SPS1":
+        report["service_groups"] = list(service_groups(report))
+        for group in report["service_groups"]:
+            print(group)
     for group in report["pairs"]:
         args_at_open = tuple(group[name] for name in ("offset", "pad", "phase", "bank"))
         print(args_at_open, {name: (f"{arm['value']:#x}", arm['tap']) for name, arm in group["arms"].items()})

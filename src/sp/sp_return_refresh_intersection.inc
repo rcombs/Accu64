@@ -44,7 +44,7 @@ _Static_assert(sizeof(struct sri_row) == 348 && sizeof(struct sri_fit) == 48 &&
 
 static unsigned sri_order(unsigned profile, unsigned index)
 {
-    return profile == SRI_REVERSE ? SRI_ROWS - 1 - index : index;
+    return profile == SRI_REVERSE || profile == SPS_REVERSE ? SRI_ROWS - 1 - index : index;
 }
 
 /* Install the independent RI sample at the instruction after the normal
@@ -119,12 +119,23 @@ static bool sri_bank_neighbors(struct sbe_row *tap, uint32_t initial)
     return true;
 }
 
-static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p, const struct sri_fit *fit)
+static void sri_plan(struct sri_row *, unsigned);
+#include "sp_strobe_payload_service.inc"
+
+static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p, const struct sri_fit *fit,
+                           uint32_t source)
 {
     struct sbe_row *const tap = &r->base.tap;
     const bool calibration = tap->arm == SRI_BANK_READ;
-    if (!calibration && (!prepare(ADDRESS_LENGTH) || !sri_patch(&r->base)))
-        return BAD_SETUP;
+    const bool service = p->magic == SPS_MAGIC;
+    if (!calibration) {
+        if (!prepare(ADDRESS_LENGTH))
+            return BAD_SETUP;
+        if (service)
+            sps_patch(&r->base, source);
+        else if (!sri_patch(&r->base))
+            return BAD_SETUP;
+    }
     if (calibration && ((sp[4] & (SP_STATUS_HALTED | DMA_FLAGS)) != SP_STATUS_HALTED || *mi != fit->idle_mi))
         return BAD_SETUP;
     volatile struct sop_work *const work = UncachedAddr(ACCU_SCRATCH(cache_pressure_live));
@@ -142,11 +153,21 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
             errors |= SRI_BAD_BANK;
         return errors;
     }
-    if (!sop2_marker(r, true))
+    if (!(service && sps_retirement(tap->arm)) && !sop2_marker(r, true))
         errors |= SOP_BAD_TRAIN;
-    errors |= terminal_common(tap, p->end_pc, SOURCE, tap->arm == SRI_DRY, true);
+    const bool dry = tap->arm == SRI_DRY || (service && tap->arm == SPS_RETIRE_DRY);
+    errors |= terminal_common(tap, p->end_pc, source, dry, true);
     if (tap->raw != (fit->idle_mi | SWR_MI_SP) || tap->acked != fit->idle_mi)
         errors |= SWR_BAD_MI;
+    if (service) {
+        if (tap->arm == SPS_LENGTH)
+            return errors | (tap->sample == 0xff8 ? 0 : BAD_SAMPLE_LEN);
+        if (tap->arm == SPS_WORD)
+            return errors | (tap->sample == GUARD || tap->sample == tag(0) ? 0 : BAD_SAMPLE_DATA);
+        if (tap->arm == SPS_BUSY)
+            return errors | (tap->sample <= 1 ? 0 : BAD_BUSY);
+        return errors | (tap->sample == RESPONSE_SHAM_VALUE ? 0 : BAD_SHAM);
+    }
     if (tap->arm < SRI_LEN12)
         return errors | (tap->sample == RESPONSE_SHAM_VALUE ? 0 : BAD_SHAM);
     if (tap->arm >= SRI_DATA20)
@@ -419,6 +440,12 @@ static void sri_scope(struct accu_result *result, unsigned profile)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    const bool service = profile >= SPS_FORWARD;
+    volatile uint32_t *const alt = service ? accu_expansion_workspace(SWB_ALT_SOURCE, 8) : NULL;
+    if (service && !alt) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -430,12 +457,14 @@ static void sri_scope(struct accu_result *result, unsigned profile)
     struct sri_row *const rows = (void *)p->rows;
     struct sri_fit fit = {0};
     *p = (struct sbe_packet){
-        .magic = SRI_MAGIC, .version = 2, .profile = profile, .expected = SRI_ROWS,
+        .magic = service ? SPS_MAGIC : SRI_MAGIC, .version = service ? 3 : 2, .profile = profile, .expected = SRI_ROWS,
         .stride = sizeof(*rows), .period = SBE_REFRESH_PERIOD, .source = SOURCE,
         .destination = RESPONSE_DESTINATION, .offer_pc = 4 * (sbe_rsp_offer - sbe_rsp),
         .sample_pc = 4 * (sbe_rsp_slots - sbe_rsp), .end_pc = 4 * (sbe_rsp_end - sbe_rsp - 1),
         .code = (uintptr_t)CODE, .release_pc = (uintptr_t)CODE + 4 * (sop_exact_store - sbe_cpu),
     };
+    if (service)
+        p->end_pc += 4 * (SPS_FIXED_SLOT - SOP_MARKER_SLOT);
     p->dram_pc = p->offer_pc - 4;
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
         p->errors = BAD_VIDEO;
@@ -452,22 +481,37 @@ static void sri_scope(struct accu_result *result, unsigned profile)
         p->errors = BAD_SETUP;
         goto finish;
     }
-    bool bank_image = true;
+    if (alt) {
+        data_cache_hit_writeback_invalidate((void *)alt, 16);
+        volatile uint32_t *const bus = UncachedAddr(alt);
+        bus[0] = tag(0);
+        bus[1] = tag(1);
+    }
+    enum { BANK_IMAGE, SP_IMAGE, RETIRED_IMAGE } image = BANK_IMAGE;
     install_rsp(p->dram_pc);
-    sop_install_runway();
+    if (!service)
+        sop_install_runway();
     for (unsigned i = 0; i < SRI_ROWS; ++i) {
         struct sri_row *const row = &rows[i];
-        sri_plan(row, sri_order(profile, i));
-        const bool bank = row->visit.base.tap.arm == SRI_BANK_READ;
-        if (bank != bank_image) {
-            if (!(bank ? sri_install_bank() : sop2_install(false))) {
+        const unsigned cell = sri_order(profile, i);
+        uint32_t source = SOURCE;
+        if (service)
+            source = sps_plan(row, cell);
+        else
+            sri_plan(row, cell);
+        const unsigned arm = row->visit.base.tap.arm;
+        const unsigned next_image = arm == SRI_BANK_READ ? BANK_IMAGE :
+                                    service && sps_retirement(arm) ? RETIRED_IMAGE : SP_IMAGE;
+        if (next_image != image) {
+            if (!(next_image == BANK_IMAGE ? sri_install_bank() :
+                  service ? sps_install(next_image == RETIRED_IMAGE) : sop2_install(false))) {
                 p->errors |= BAD_SETUP;
                 break;
             }
-            bank_image = bank;
+            image = next_image;
         }
         ++p->count;
-        row->visit.base.tap.errors = sri_sample(&row->visit, p, &fit);
+        row->visit.base.tap.errors = sri_sample(&row->visit, p, &fit, source);
         p->errors |= row->visit.base.tap.errors;
         if (row->visit.base.tap.errors & (BAD_SETUP | BAD_STOP | BAD_STAMP | BAD_PHASE | SOP_BAD_OPEN | SRI_BAD_BANK))
             break;
@@ -485,10 +529,17 @@ finish:
         p->errors |= SRI_BAD_FIT;
     if (!p->errors && (!fit.cutoff_models || fit.cutoff_width > 24))
         p->errors |= SRI_BAD_CUTOFF;
-    if (!p->errors)
-        sri_score(p, rows);
+    if (!p->errors) {
+        if (service)
+            sps_score(p, rows);
+        else
+            sri_score(p, rows);
+    }
     const size_t bytes = sizeof(*p) + p->count * sizeof(*rows);
     memcpy((uint8_t *)p + bytes, &fit, sizeof fit);
-    accu_exact(result, p->errors, 0);
+    if (service)
+        accu_exact_scored(result, p->errors, SWR_BAD_MARKER | SOP_BAD_CUT | BAD_SAMPLE_LEN);
+    else
+        accu_exact(result, p->errors, 0);
     accu_probe_capture(SOP_ID, p, bytes + sizeof fit);
 }

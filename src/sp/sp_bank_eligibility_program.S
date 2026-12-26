@@ -55,6 +55,36 @@ sri_bank_base:
 sri_bank_load:
     lw      $v1,16($t7)
 
+    .section .rodata.sps_retire_tail,"a",@progbits
+    .balign 32
+    .globl sps_retire_tail,sps_retire_return,sps_retire_end
+sps_retire_tail:
+    /* Preserve the opening proof in registers while polling Cause.
+       The poll cadence matches the SWB1 four-Count observer. */
+    addiu   $t6,$t5,SBE_QUIET_TAIL
+    move    $t8,$t4
+1:  mfc0    $t0,$9
+    mfc0    $t1,$13
+    mfc0    $t2,$9
+    andi    $t3,$t1,0x400
+    bnez    $t3,2f
+     subu   $t3,$t2,$t6
+    bltz    $t3,1b
+     move   $t8,$t0
+2:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,2b
+     nop
+    sw      $a0,SOP_OPEN_FIRST($s0)
+    sw      $a1,SOP_OPEN_SECOND($s0)
+    sw      $a2,SOP_CLOSE_SECOND($s0)
+    sw      $a3,SOP_CLOSE_THIRD($s0)
+sps_retire_return:
+    b       sps_retire_return   /* Copy-time branch to sbp_terminal. */
+     nop
+    .balign 32
+sps_retire_end:
+
     .section .rodata.sp_bank_eligibility,"a",@progbits
     .balign 16
     .globl sbe_rsp_marker, sbe_rsp_marker_init, sbe_rsp_wait, sbe_rsp_wait_end
