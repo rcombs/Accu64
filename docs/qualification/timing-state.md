@@ -3431,3 +3431,43 @@ lone MASK write in class 1, where the console still read it low.
 The exact ROM, request `28137d55e493eebab31d9c8cbbb3c81d435a1d06415b12e305e01d674e897312`,
 original-console packets, warm holdouts and native replays are in
 `Accu64Validation/runs/f5038b85718098a548d1d4c5162fd499d803562681c7868936ec53c6968aea82/`.
+
+## RHE1 refresh disable near a BANK transition
+
+[Cold-only procedure and packet](../refresh.md#refresh-disable-at-the-bank-edge).
+The direct SummerCart64 NTSC Expansion Pak ROM was
+`b870c2263226e5c48d5bf394516917b7e1ef72f7d74a906780252a5bfbbad985`.
+All four boots used the same isolated EEPROM seed, four neutral receivers
+and no build skips. The ROM displayed the pre-commit revision 3baf33d.
+The two challenge boots selected #2873 first. They issued no SI exchange
+in the sampler.
+
+| Selection | Completed evidence |
+| --- | --- |
+| Cold edge A | First request +970. Read +972, disable +987, disabled echo +1002, re-enable +17114, enabled echo +17129 Count. The recovery marker returned. No second attempt or final report arrived within six seconds. |
+| Cold edge B | First request +970. No return or report within six seconds. A subsequent CONFIG received no answer in three seconds. |
+| Cold interior first | 65/65 returns. Disable +454…520 and re-enable +17114…17117 Count. |
+| Interior after other RI and CPU rows | 65/65 returns. Disable +455…519 and re-enable +17114…17117 Count. |
+
+The offsets use the projected origin. In A, the anchor bracket was
+28 Count wide. The last RI words were `007e3634`, `007c3634` and
+`007e3634`. A successful readback and recovery sweep can precede
+loss of progress. B has no actual store timestamp. Both controls held
+refresh off longer. This isolates a phase-sensitive nonreturn in the
+dry workload but leaves the internal failure and exact instruction
+where progress stopped unresolved.
+
+On the two control boots #1295 passed three selections. #1557 passed
+all 264 visits in three selections, including before and after the
+warm interior sweep. Its pre-store stamp was 115–161 Count after the
+upper BANK stamp. The synchronized disable completed 148–217 Count
+after the lower stamp. The guarded window through resume was
+1,223–1,430 Count. #1556 passed its enabled jump comparisons. #2532
+passed both the 18- and 36-visit probes. The shared single-option
+selectors also preserved #2409 and #2493 parameter 1.
+
+The first draft set CTR1's live jump anchor flag for the earlier
+disable edge. Both guarded selections rejected that comparison even
+though all rows completed. In the corrected capture the guarded
+profile records the pause edge with the jump flag clear. The enabled
+profile retains its original jump-to-sham overlap requirement.
