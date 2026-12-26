@@ -6,13 +6,13 @@
 #include "test_policy.h"
 #include "vi_publication_layout.h"
 
-enum { VPS_MAGIC = 0x56505331, VPD_MAGIC = 0x56504431, VPS_VERSION = 2 };
+enum { VPS_MAGIC = 0x56505331, VPD_MAGIC = 0x56504431, VPS_VERSION = 4 };
 enum { VPS_COMPACT, VPS_2047_FORWARD, VPS_2047_REVERSE, VPS_3093_FORWARD, VPS_3093_REVERSE };
 enum { VPS_ALONE, VPS_CURRENT_CONTROL, VPS_CONTROL_CURRENT, VPS_SYNC, VPS_DELAYED,
        VPS_IMMEDIATE, VPS_STOPPED = VPS_IMMEDIATE, VPS_RUNNING, VPS_ON_FIRST, VPS_ON_LATE,
-       VPS_BOUNDARY_KINDS };
-enum { VPS_BAD_PHASE = 128, VPS_BAD_SAMPLE = 256, VPS_BAD_CUTOFF = 512 };
-enum { VPS_EARLY_AGE = 64, VPS_IRQ_PARK = 1023 };
+       VPS_RAPID, VPS_RAPID_CONTROL };
+enum { VPS_BAD_PHASE = 128, VPS_BAD_SAMPLE = 256, VPS_BAD_CUTOFF = 512, VPS_BAD_REFERENCE = 1024 };
+enum { VPS_EARLY_AGE = 64, VPS_IRQ_PARK = 1023, VPS_RAPID_CUT = -352, VPS_LONG_CUT = -416, VPS_RAPID_GUARD = 32 };
 
 struct vps_read { uint32_t stamp[6], value; };
 struct vps_write { uint32_t stamp[3], close; };
@@ -28,11 +28,16 @@ struct vps_followup {
     struct vps_read read;
     uint32_t delay;
 };
+struct vps_restart_reads {
+    struct vps_read middle, second;
+};
 struct vps_workspace {
     struct vps_live first;
     uint32_t resume_at;
     struct vps_followup resume;
     struct vps_read prior;
+    uint32_t rapid;
+    struct vps_restart_reads taps;
 };
 struct vps_run_header {
     uint32_t magic, version, profile, stride, count, flags, origin, elapsed;
@@ -45,14 +50,24 @@ struct vps_visit {
     struct vps_live first;
     struct vps_followup prior, resume, late;
 };
+struct vps_compact_restart {
+    struct vps_visit visit;
+    struct vps_restart_reads taps;
+};
+struct vps_cutoff {
+    int32_t old, zero;
+};
 
 static const int16_t vps_cuts[] = {-160, -64, -56, -48, -40, -32, -24, -16, -8, 0, 64, 160};
 static const uint16_t vps_stop_ages[] = {VPS_EARLY_AGE, 448, 960, 1456};
-enum { VPS_CELL_COUNT = VPS_IMMEDIATE + (VPS_BOUNDARY_KINDS - VPS_IMMEDIATE) * 2 * (sizeof vps_cuts / sizeof *vps_cuts),
-       VPS_SCOPE_ROWS = PUB_MODES * VPS_CELL_COUNT * (sizeof vps_stop_ages / sizeof *vps_stop_ages) };
+enum { VPS_ADJACENT_CELLS = VPS_IMMEDIATE + (VPS_RAPID - VPS_IMMEDIATE) * 2 * (sizeof vps_cuts / sizeof *vps_cuts),
+       VPS_CELL_COUNT = VPS_ADJACENT_CELLS + 2,
+       VPS_GEOMETRIES = PUB_MODES * (sizeof vps_stop_ages / sizeof *vps_stop_ages),
+       VPS_RAPID_ROWS = 2 * VPS_GEOMETRIES, VPS_SCOPE_ROWS = VPS_GEOMETRIES * VPS_CELL_COUNT };
 struct vps_packet {
     struct vps_run_header h;
     struct vps_visit rows[VPS_SCOPE_ROWS];
+    struct vps_restart_reads rapid[VPS_RAPID_ROWS];
 };
 
 #define VPS_REG(reg) (VI_BASE + 4 * (reg))
@@ -69,7 +84,10 @@ _Static_assert(sizeof(struct vps_live) == 128 && sizeof(struct vps_followup) == 
                offsetof(struct vps_workspace, resume_at) == VPS_RESUME_AT &&
                offsetof(struct vps_workspace, resume) == VPS_RESUME &&
                offsetof(struct vps_workspace, prior) == VPS_RESUME + VPS_FOLLOW_PRIOR &&
-               sizeof(struct vps_packet) <= ACCU_probe_packet_BYTES &&
+               offsetof(struct vps_workspace, rapid) == VPS_RESUME + VPS_FOLLOW_RAPID &&
+               offsetof(struct vps_workspace, taps.middle) == VPS_RESUME + VPS_FOLLOW_MIDDLE &&
+               offsetof(struct vps_workspace, taps.second) == VPS_RESUME + VPS_FOLLOW_SECOND &&
+               sizeof(struct vps_packet) + 64 <= ACCU_probe_packet_BYTES &&
                VPS_STACK_TOP <= ACCU_cache_pressure_live_BYTES && VPS_STACK_TOP - 80 >= sizeof(struct vps_workspace),
                "VI publication capture and fixed stack");
 ACCU_SCRATCH_BEFORE(vi_setup_scanout, cache_pressure_code);
@@ -131,11 +149,13 @@ static void vps_video(struct vps_run_header *h, unsigned window)
         h->flags |= BAD_CONFIG;
 }
 
-static bool vps_run(struct vps_live *r, struct vps_visit *v, uint32_t resume_at)
+static bool vps_run(struct vps_live *r, struct vps_visit *v, uint32_t resume_at,
+                    struct vps_restart_reads *taps)
 {
     struct vps_workspace *const live = VPS_WORK;
     *live = (struct vps_workspace){.first = *r, .resume_at = resume_at,
-                                    .resume.delay = v && v->kind == VPS_ON_LATE ? 192 : 0};
+                                    .resume.delay = v && v->kind == VPS_ON_LATE ? 192 : 0,
+                                    .rapid = taps ? (v->kind == VPS_RAPID_CONTROL ? 2 : 1) : 0};
     typedef unsigned (*worker)(struct vps_workspace *, void *);
     const unsigned failed = ((worker)VPS_CODE)(live, VPS_CODE);
     *r = live->first;
@@ -143,6 +163,8 @@ static bool vps_run(struct vps_live *r, struct vps_visit *v, uint32_t resume_at)
         v->resume = live->resume;
         v->prior.target = live->resume.target - VPS_FOLLOW_LEAD;
         v->prior.read = live->prior;
+        if (taps)
+            *taps = live->taps;
     }
     return !failed;
 }
@@ -186,14 +208,26 @@ static unsigned vps_period(const struct vps_run_header *h)
     return h->horizontal == PUB_LINE ? 1972 : 2979;
 }
 
+/* Each entire MMIO read lies between these beam-relative endpoints.
+   The true 54-to-56 transition lies between the last 54 and first 56. */
+static int32_t vps_open_age(const struct vps_live *r, const struct vps_read *read)
+{
+    return (int32_t)(read->stamp[2] - r->edge.after.hi);
+}
+
+static int32_t vps_close_age(const struct vps_live *r, const struct vps_read *read)
+{
+    return (int32_t)(read->stamp[3] - r->edge.before.lo);
+}
+
 /* The active 54-to-56 bracket supplies the phase. Thick bounds retain
    the returned value for samples spanning a possible publication edge. */
 static unsigned vps_classify(const struct vps_live *r, const struct vps_read *read,
                              unsigned boundary, unsigned old, unsigned next)
 {
     const uint32_t value = line(read->value);
-    const int32_t early = (int32_t)(read->stamp[2] - r->edge.after.hi);
-    const int32_t late = (int32_t)(read->stamp[3] - r->edge.before.lo);
+    const int32_t early = vps_open_age(r, read);
+    const int32_t late = vps_close_age(r, read);
     if (value != old && value != next)
         return VPS_BAD_SAMPLE;
     if ((late < (int)boundary - 16 && value != old) || (early > (int)boundary + 16 && value != next))
@@ -201,12 +235,12 @@ static unsigned vps_classify(const struct vps_live *r, const struct vps_read *re
     return 0;
 }
 
-static unsigned vps_visit(struct vps_visit *v, unsigned period)
+static unsigned vps_visit(struct vps_visit *v, unsigned period, struct vps_restart_reads *taps)
 {
     struct vps_live *const r = &v->first;
     const bool restart = v->kind >= VPS_ON_FIRST;
     const uint32_t resume_at = restart ? v->boundary * period + v->cut : 0;
-    if (!vps_run(r, v, resume_at))
+    if (!vps_run(r, v, resume_at, taps))
         return RESTART_NO_START;
     const uint32_t edge = r->edge.after.hi;
     if (restart) {
@@ -242,7 +276,7 @@ static unsigned vps_visit(struct vps_visit *v, unsigned period)
             !accu_count_phase_cycles(v->resume.read.stamp, &clocks) ||
             v->prior.read.stamp[2] - v->prior.target > 16 ||
             v->resume.write.stamp[2] - v->resume.target > 16 ||
-            (line(v->resume.read.value) &&
+            (v->kind != VPS_RAPID_CONTROL && line(v->resume.read.value) &&
              (v->kind == VPS_ON_LATE || line(v->resume.read.value) != PUB_START ||
               !line(v->prior.read.value))))
             flags |= VPS_BAD_SAMPLE;
@@ -250,14 +284,93 @@ static unsigned vps_visit(struct vps_visit *v, unsigned period)
     return flags;
 }
 
+static unsigned vps_check_rapid(const struct vps_visit *v, const struct vps_restart_reads *taps,
+                                struct vps_cutoff cutoff, unsigned period)
+{
+    const struct vps_live *const r = &v->first;
+    const uint32_t write = v->resume.write.close;
+    uint32_t clocks;
+    /* SGI rcp.h, VI_CONTROL_REG and VI_CURRENT_REG: pixel type 2
+       enables 16-bit scanout, and CURRENT reports the half-line.
+       The restart can clear CURRENT before a stopped-only line would
+       expire. Check that transition separately from the last zero,
+       which is observed within the first new line. */
+    if (!accu_count_phase_cycles(taps->middle.stamp, &clocks) ||
+        !accu_count_phase_cycles(taps->second.stamp, &clocks) ||
+        taps->middle.stamp[2] - write - VPS_MIDDLE_AGE > 24 ||
+        taps->second.stamp[2] - write - VPS_SECOND_AGE > 24 ||
+        (int32_t)(taps->middle.stamp[2] - v->resume.read.stamp[3]) <= 0 ||
+        (int32_t)(taps->second.stamp[2] - taps->middle.stamp[3]) <= 0 ||
+        v->late.read.stamp[3] - v->resume.write.stamp[2] >= period - 96)
+        return VPS_BAD_SAMPLE;
+    if (vps_close_age(r, &v->prior.read) >= cutoff.old - VPS_RAPID_GUARD ||
+        vps_close_age(r, &taps->second) >= cutoff.old - VPS_RAPID_GUARD ||
+        vps_open_age(r, &v->late.read) <= cutoff.zero + VPS_RAPID_GUARD)
+        return VPS_BAD_REFERENCE;
+    const bool control_first = v->kind == VPS_RAPID_CONTROL;
+    const uint32_t control = control_first ? v->resume.read.value : taps->middle.value;
+    const unsigned current = line(control_first ? taps->middle.value : v->resume.read.value);
+    /* The middle CURRENT visit brackets how quickly restart clears the
+       old value. Only the immediate and later guarded cuts score its
+       publication state. */
+    const bool valid_current = current == PUB_START || (control_first && current == 0);
+    return line(v->prior.read.value) == PUB_START && valid_current &&
+           control == 2 && line(taps->second.value) == 0 &&
+           line(v->late.read.value) == 0 ? 0 : VPS_BAD_CUTOFF;
+}
+
+static void vps_score_restarts(struct vps_packet *p)
+{
+    const unsigned period = vps_period(&p->h);
+    struct vps_cutoff limit[PUB_MODES] = {{0, INT32_MAX}, {0, INT32_MAX}};
+    for (unsigned i = 0; i < p->h.count; ++i) {
+        const struct vps_visit *const v = &p->rows[i];
+        const struct vps_live *const r = &v->first;
+        if (v->kind != VPS_STOPPED || v->boundary != 1 || v->flags || r->age == vps_stop_ages[3])
+            continue;
+        const struct vps_read *const s = &r->read[0];
+        struct vps_cutoff *const c = &limit[v->window];
+        if (line(s->value) == PUB_START && vps_open_age(r, s) > c->old)
+            c->old = vps_open_age(r, s);
+        if (line(s->value) == 0 && vps_close_age(r, s) < c->zero)
+            c->zero = vps_close_age(r, s);
+    }
+    for (unsigned window = 0; window < PUB_MODES; ++window) {
+        const struct vps_cutoff c = limit[window];
+        if (c.old < (int)period - 96 || c.zero > (int)period + 96 || c.old > c.zero) {
+            p->h.flags |= VPS_BAD_REFERENCE;
+            return;
+        }
+    }
+    unsigned rapid = 0;
+    for (unsigned i = 0; i < p->h.count; ++i) {
+        struct vps_visit *const v = &p->rows[i];
+        const struct vps_live *const r = &v->first;
+        const struct vps_cutoff c = limit[v->window];
+        if (v->kind >= VPS_RAPID) {
+            v->flags |= vps_check_rapid(v, &p->rapid[rapid++], c, period);
+        } else if (v->kind == VPS_ON_FIRST || v->kind == VPS_ON_LATE ||
+                   (v->kind == VPS_STOPPED && v->boundary == 1 && r->age == vps_stop_ages[3])) {
+            const struct vps_read *const s = v->kind == VPS_STOPPED ? &r->read[0] : &v->resume.read;
+            const unsigned value = line(s->value);
+            if ((vps_close_age(r, s) < c.old && value != PUB_START) ||
+                (vps_open_age(r, s) > c.zero && value != 0))
+                v->flags |= VPS_BAD_CUTOFF;
+        }
+        p->h.flags |= v->flags;
+    }
+}
+
 static struct vps_visit vps_plan(const struct vps_run_header *h, unsigned cell, unsigned window, unsigned index)
 {
     const unsigned step = cell % VPS_CELL_COUNT;
     const unsigned cut_count = sizeof vps_cuts / sizeof *vps_cuts;
     const unsigned near = step < VPS_IMMEDIATE ? 0 : step - VPS_IMMEDIATE;
-    const unsigned kind = step < VPS_IMMEDIATE ? step : VPS_IMMEDIATE + near / (2 * cut_count);
-    const unsigned boundary = 1 + (near / cut_count) % 2;
-    const int cut = vps_cuts[near % cut_count];
+    const unsigned kind = step >= VPS_ADJACENT_CELLS ? VPS_RAPID + (step - VPS_ADJACENT_CELLS) :
+                          step < VPS_IMMEDIATE ? step : VPS_IMMEDIATE + near / (2 * cut_count);
+    const unsigned boundary = kind >= VPS_RAPID ? 1 : 1 + (near / cut_count) % 2;
+    const int cut = kind >= VPS_RAPID ? (h->horizontal == PUB_LINE ? VPS_RAPID_CUT : VPS_LONG_CUT) :
+                    vps_cuts[near % cut_count];
     const unsigned period = vps_period(h);
     struct vps_visit v = {
         .kind = kind, .window = window, .boundary = boundary, .cut = cut,
@@ -283,6 +396,21 @@ static struct vps_visit vps_plan(const struct vps_run_header *h, unsigned cell, 
     return v;
 }
 
+static unsigned vps_compact_check(const struct vps_run_header *h, unsigned window, int32_t old, int32_t zero,
+                                  struct vps_compact_restart *rapid)
+{
+    const unsigned cell = VPS_ADJACENT_CELLS + 2 * window * VPS_CELL_COUNT;
+    *rapid = (struct vps_compact_restart){.visit = vps_plan(h, cell, window, window)};
+    struct vps_visit *const v = &rapid->visit;
+    const unsigned period = vps_period(h);
+    v->flags = vps_visit(v, period, &rapid->taps);
+    if (old < (int)period - 96 || zero > (int)period + 96 || old > zero)
+        v->flags |= VPS_BAD_REFERENCE;
+    else if (!v->flags)
+        v->flags = vps_check_rapid(v, &rapid->taps, (struct vps_cutoff){old, zero}, period);
+    return v->flags;
+}
+
 static void vps_experiment(struct accu_result *result, unsigned profile)
 {
     struct vps_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
@@ -294,6 +422,7 @@ static void vps_experiment(struct accu_result *result, unsigned profile)
     } else {
         const bool reverse = !(profile & 1);
         const unsigned cells = VPS_SCOPE_ROWS / PUB_MODES;
+        unsigned rapid = 0;
         for (unsigned mode = 0; mode < PUB_MODES && !(h->flags & RESTART_NO_START); ++mode) {
             const unsigned window = reverse ? PUB_MODES - 1 - mode : mode;
             vps_video(h, window);
@@ -301,18 +430,22 @@ static void vps_experiment(struct accu_result *result, unsigned profile)
                 struct vps_visit *const v = &p->rows[h->count];
                 *v = vps_plan(h, reverse ? cells - 1 - i : i, window, h->count);
                 ++h->count;
-                v->flags = vps_visit(v, vps_period(h));
+                struct vps_restart_reads *taps = v->kind >= VPS_RAPID ? &p->rapid[rapid++] : NULL;
+                v->flags = vps_visit(v, vps_period(h), taps);
                 h->flags |= v->flags;
                 if (v->flags & RESTART_NO_START)
                     break;
             }
         }
+        if (h->count == VPS_SCOPE_ROWS && !(h->flags & RESTART_NO_START))
+            vps_score_restarts(p);
     }
     restore();
     snapshot(h->restored);
     if (!same_mode(h->saved, h->restored))
         h->flags |= BAD_RESTORE;
     h->elapsed = TICKS_READ() - h->elapsed;
-    accu_probe_capture(VI_PUBLICATION_WITNESS, p, sizeof(*h) + h->count * sizeof(p->rows[0]));
+    const size_t footer = h->count == VPS_SCOPE_ROWS ? sizeof p->rapid : 0;
+    accu_probe_capture(VI_PUBLICATION_WITNESS, p, sizeof(*h) + h->count * sizeof(p->rows[0]) + footer);
     accu_exact(result, h->flags, 0);
 }

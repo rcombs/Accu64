@@ -432,6 +432,7 @@ struct vi_pub_trial {
 struct vi_pub_trace {
     struct vps_run_header h;
     struct vi_pub_trial trial[PUB_MODES][PUB_REPEATS][PUB_ARMS];
+    struct vps_compact_restart rapid[PUB_MODES];
 };
 
 static struct vi_pub_trace *vi_pub_trace
@@ -444,7 +445,7 @@ static void measure_publication(struct vi_pub_trial *t, uint32_t delay, uint32_t
     const uint32_t epoch = refresh_count();
     t->timing = (struct vps_live){.origin = origin, .phase = phase, .age = VPS_EARLY_AGE,
                                   .ports = {VPS_REG(CURRENT), 0}};
-    if (!vps_run(&t->timing, NULL, 0)) {
+    if (!vps_run(&t->timing, NULL, 0, NULL)) {
         t->failed = RESTART_NO_START;
         return;
     }
@@ -555,6 +556,14 @@ void accu_vi_publication_witness(struct accu_result *result)
                     goto done;
             }
         }
+        /* The longest hold observes the old-to-zero edge before any
+           reenable. Use its beam-relative bracket for the rapid visit. */
+        const struct vi_pub_trial *const stopped = &t->trial[win][0][PUB_ARMS - 1];
+        const struct vi_transition *const start = &stopped->edge[PUB_START_EDGE];
+        const struct vi_transition *const expiry = &stopped->edge[PUB_OFF_ZERO];
+        const int32_t old = (int32_t)(expiry->before.lo - start->after.hi);
+        const int32_t zero = (int32_t)(expiry->after.hi - start->before.lo);
+        h->flags |= vps_compact_check(h, win, old, zero, &t->rapid[win]);
     }
 done:
     restore();
@@ -563,7 +572,8 @@ done:
         h->flags |= BAD_RESTORE;
     h->elapsed = TICKS_READ() - h->elapsed;
     data_cache_hit_writeback(t, sizeof *t);
-    accu_probe_capture(VI_PUBLICATION_WITNESS, t, sizeof *h + h->count * sizeof(struct vi_pub_trial));
+    const size_t footer = h->count == PUB_MODES * PUB_REPEATS * PUB_ARMS ? sizeof t->rapid : 0;
+    accu_probe_capture(VI_PUBLICATION_WITNESS, t, sizeof *h + h->count * sizeof(struct vi_pub_trial) + footer);
     data_cache_hit_writeback(&vi_pub_trace, sizeof vi_pub_trace);
     accu_exact(result, h->flags, 0);
 }

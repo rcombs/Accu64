@@ -193,12 +193,19 @@ vps_follow:
     lui     $v1,0xa440
 .Lvps_follow_body:
     beqz    $t9,4f
-     nop
+     addiu  $t0,$v1,16
     addiu   $a1,$t8,-VPS_FOLLOW_LEAD
     wait_until $a1
     opening $t4,$t5,$t6
     lw      $v0,16($v1)
     close_read $a0,VPS_FOLLOW_PRIOR
+    /* The reciprocal rapid visit reads CONTROL at the identical first
+       opcode slot. All other visitors point this slot at CURRENT. */
+    lw      $t0,VPS_FOLLOW_RAPID($a0)
+    andi    $t0,$t0,2
+    sll     $t0,$t0,3
+    subu    $t0,$v1,$t0
+    addiu   $t0,$t0,16
     lw      $v0,VPS_FOLLOW_DELAY($a0)
     wait_until $t8
     opening $a1,$a2,$a3
@@ -210,7 +217,7 @@ vps_on:
 4:
     wait_until $t8
 2:  opening $t4,$t5,$t6
-    lw      $v0,16($v1)
+    lw      $v0,0($t0)
     close_read $a0,VPS_FOLLOW_READ
     beqz    $t9,3f
      nop
@@ -218,6 +225,25 @@ vps_on:
     sw      $a2,VPS_FOLLOW_WRITE+4($a0)
     sw      $a3,VPS_FOLLOW_WRITE+8($a0)
     sw      $t7,VPS_FOLLOW_WRITE+12($a0)
+    lw      $t9,VPS_FOLLOW_RAPID($a0)
+    beqz    $t9,3f
+     addiu  $t8,$t7,VPS_MIDDLE_AGE
+
+    /* Cross the posted-write readback and CURRENT in the first two
+       slots. The last in-worker sample always reads CURRENT.
+       The warmed worker uses only the fixed cached workspace here. */
+    andi    $t0,$t9,2
+    sll     $t0,$t0,3
+    addu    $t0,$v1,$t0
+    wait_until $t8
+    opening $t4,$t5,$t6
+    lw      $v0,0($t0)
+    close_read $a0,VPS_FOLLOW_MIDDLE
+    addiu   $t8,$t7,VPS_SECOND_AGE
+    wait_until $t8
+    opening $t4,$t5,$t6
+    lw      $v0,16($v1)
+    close_read $a0,VPS_FOLLOW_SECOND
 3:  jr      $ra
      nop
     .balign 32
