@@ -5,7 +5,7 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.4.si_owner_restore,"a",@progbits
     .balign 32
-    .globl si_owner_restore_image,si_owner_restore_poll,si_owner_restore_end
+    .globl si_owner_restore_image,si_owner_restore_poll,si_owner_restore_end,si_owner_recent_adjacent
 /* a0 = output, a1 = Count delay from the dependent guard read,
    a2 = absolute Count for the settled guard LW.
    SI_DRAM is already set and the preceding direct write is acknowledged.
@@ -24,7 +24,7 @@ si_owner_restore_image:
     /* The installer invalidates the destination. Fill every line in
        the fixed cached copy before observing the PIF reference. */
     li      $t0,ACCU_SCRATCH_BASE + ACCU_SI_STREAM_CODE_OFFSET
-    addiu   $t1,$t0,si_owner_restore_end-si_owner_restore_image
+    addiu   $t1,$t0,si_owner_restore_main_end-si_owner_restore_image
 .Lwarm:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -207,5 +207,101 @@ si_owner_restore_poll:
      nop
     b       .Lguard
      nop
+    .balign 32
+si_owner_restore_main_end:
+
+/* Recent adjacent predecessor. a0 is the cached report, a1 is the
+   absolute BANK-relative gate, and a2/a3 are the two direct words.
+   The caller stages the gate a full refresh period ahead so the
+   I-cache fills finish before the offer. Both the first poll and the
+   usual ACK path stay in this warmed image. */
+si_owner_recent_adjacent:
+    li      $t0,ACCU_SCRATCH_BASE+ACCU_SI_STREAM_CODE_OFFSET
+    addiu   $t0,$t0,si_owner_recent_adjacent-si_owner_restore_image
+    addiu   $t1,$t0,si_owner_restore_end-si_owner_recent_adjacent
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    /* Finish the report fills before the predecessor or its ACK. */
+    lw      $t0,0($a0)
+    lw      $t0,16($a0)
+    lw      $t0,32($a0)
+    lw      $t0,48($a0)
+    lui     $t8,0xa480
+    lui     $v1,0xa430
+    li      $t9,0xbfc007c0
+2:  mfc0    $t0,$9
+    subu    $v0,$t0,$a1
+    bltz    $v0,2b
+     nop
+    sltiu   $v0,$v0,16
+    beqz    $v0,.Ladj_late
+     nop
+    sw      $a2,0($t9)
+    lw      $t1,24($t8)
+    sw      $a3,4($t9)
+    lw      $t2,0($t9)
+    lw      $t3,24($t8)
+    mfc0    $t4,$9
+    mfc0    $t5,$9
+    lw      $t6,24($t8)
+    lw      $t7,8($v1)
+    mfc0    $k0,$9
+    andi    $a2,$t6,3
+    bnez    $a2,.Ladj_publish
+     move   $v0,$zero
+    andi    $a2,$t7,2
+    beqz    $a2,.Ladj_publish
+     nop
+    /* Retain the recent path's nominal ACK age independently of
+       caller layout. The first pending sample is retained separately. */
+3:  mfc0    $a2,$9
+    subu    $a3,$a2,$t5
+    sltiu   $a3,$a3,SOW_ADJ_ACK_AGE
+    bnez    $a3,3b
+     nop
+    sw      $zero,24($t8)
+    sync
+    lw      $a3,24($t8)
+    lw      $k1,8($v1)
+    mfc0    $t9,$9
+    subu    $a2,$a2,$a1
+    subu    $t9,$t9,$a1
+    sw      $a2,SOW_ADJ_ACK($a0)
+    sw      $t9,SOW_ADJ_ACK+4($a0)
+    sw      $a3,SOW_ADJ_ACK+8($a0)
+    sw      $k1,SOW_ADJ_ACK+12($a0)
+    li      $v0,1
+.Ladj_publish:
+    subu    $t0,$t0,$a1
+    subu    $t4,$t4,$a1
+    subu    $t5,$t5,$a1
+    subu    $k0,$k0,$a1
+    sw      $t0,SOW_ADJ_OPEN($a0)
+    sw      $t4,SOW_ADJ_CLOSE($a0)
+    sw      $t1,SOW_ADJ_DATA($a0)
+    sw      $t2,SOW_ADJ_DATA+4($a0)
+    sw      $t3,SOW_ADJ_DATA+8($a0)
+    sw      $t5,SOW_ADJ_FIRST($a0)
+    sw      $k0,SOW_ADJ_FIRST+4($a0)
+    sw      $t6,SOW_ADJ_FIRST+8($a0)
+    beqz    $v0,.Ladj_return
+     sw     $t7,SOW_ADJ_FIRST+12($a0)
+    /* The recent guard follows the ACK within this same warmed image.
+       Stage its packet without returning through the caller's code. */
+    lw      $t0,SOW_ADJ_SOURCE($a0)
+    sw      $t0,0($t8)
+    sync
+    lw      $a0,SOW_ADJ_RESTORE($a0)
+    li      $a1,SOW_RECENT_DELAY
+    b       si_owner_restore_image
+     move   $a2,$zero
+.Ladj_return:
+    jr      $ra
+     nop
+.Ladj_late:
+    jr      $ra
+     li     $v0,-1
     .balign 32
 si_owner_restore_end:

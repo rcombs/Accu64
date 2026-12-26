@@ -26,5 +26,11 @@
 #define PXR_OFF_GRID 2
 #define PXR_LIMIT  128
 #define PXS_LIMIT  12288
+#define PXR_SETTLED_COUNT 8400
+/* 3094 NTSC VI clocks per refresh opportunity. Use sixths of Count
+   so a long guard acquisition does not accumulate truncation. */
+#define PXS_BANK_PERIOD 17875
+#define PXS_BANK_SCALE 6
+#define PXS_BANK_MARGIN 192
 
 #endif

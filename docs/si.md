@@ -1109,12 +1109,15 @@ PIF read after warming the sampler and reading the first word. The
 8,400-Count guard-relative gate places WR64B after the fourth projected
 refresh opportunity and keeps retirement before the next one. The ROM checks
 the realized phase and the post-ACK BANK state. The recent adjacent
-arm also anchors its direct predecessor to BANK, after the setup
-upload. The restore keeps the short guard-relative gate and checks
-the realized opening after the second refresh opportunity and the
-post-ACK BANK state. The recent single and spaced arms use the short
-guard-relative gate alone. SOW1 version 2 appends the BANK brackets
-after the trial array.
+arm also anchors its direct predecessor to BANK after the setup
+upload. Its copied worker fills the instruction and report lines before the
+next BANK-relative aperture and keeps the first status/MI sample,
+normal ACK and restore entry in the warmed path. The restore keeps the
+short guard-relative gate and checks the realized opening after the third
+refresh opportunity. The post-ACK sample follows the fourth opportunity
+and must show the same BANK as the anchor. The recent single
+and spaced arms use the short guard-relative gate alone. SOW1
+version 2 appends the BANK brackets after the trial array.
 
 The copied sampler warms every instruction line before that read,
 including the polling line on the first restore. It keeps state
@@ -1455,8 +1458,13 @@ return times against the selected path.
 | 408 / 168 | 1 | 76, 77, 78 | 0/0, 0/2, 2/0 |
 
 The remaining 16 visits alternate positions 63 and 64 within an
-exchange and use WR64B at +8,424 Count (k=167). Position 63 always
-gives a prompt write. At position 64, `64 + 167 = 3 × 77`. If
+exchange and use WR64B at +8,424 Count (k=167). The guard search
+also projects the offer from its BANK bracket at 17,875 sixths
+of a Count per opportunity. It selects a guard at least 192 Count
+from the projected refresh at the store. The ROM checks the realized
+store and allows 32 Count for bracket and phase uncertainty.
+Position 63 gives a prompt write in this aperture. At position 64,
+`64 + 167 = 3 × 77`. If
 three further exchanges execute, the write lands on the inhibited
 test and slips one or two periods. Otherwise it arrives on a
 different, eligible path. The ROM retains only paths consistent

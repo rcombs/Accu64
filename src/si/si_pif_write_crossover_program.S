@@ -84,9 +84,13 @@ pxr_lead:
     bnez    $t0,.Lstep
      sll    $t0,$t7,4
     srl     $t0,$t0,4
-    beq     $t0,$t4,.Llocked
+    beq     $t0,$t4,.Lsignature_found
      nop
     bne     $t0,$t5,.Lstep
+     nop
+.Lsignature_found:
+    sltiu   $t0,$a1,2*PXR_SETTLED_COUNT
+    beqz    $t0,.Loffer_bank
      nop
 .Llocked:
     /* Keep both witnesses in register high halves until the
@@ -132,6 +136,26 @@ pxr_lead:
     sw      $t8,PXR_STEPS($a0)
     b       .Lbad
      sw     $t7,PXR_MASK($a0)
+
+.Loffer_bank:
+    /* Choose a signature whose settled store will open between
+       refresh opportunities. Only acquisition can continue here.
+       The guarded store and every subsequent observer stay fixed. */
+    srl     $t0,$a1,1
+    addu    $t0,$t0,$s4
+    subu    $t0,$t0,$a2
+    addiu   $t0,$t0,4-PXS_BANK_MARGIN
+    sll     $t1,$t0,1
+    addu    $t0,$t0,$t1
+    sll     $t0,$t0,1
+    li      $t1,PXS_BANK_PERIOD
+    divu    $zero,$t0,$t1
+    mfhi    $t0
+    sltiu   $t1,$t0,PXS_BANK_PERIOD-2*PXS_BANK_MARGIN*PXS_BANK_SCALE
+    bnez    $t1,.Llocked
+     nop
+    b       .Lstep
+     nop
     .org pxr_lead+PXR_PREFIX
 
 /* a0 = trace, a1 = offer stamp offset in CPU clocks, a2 = WR64B,
@@ -210,6 +234,9 @@ pxr_image:
     sw      $t7,PXR_BANK($a0)
     sw      $t2,PXR_BANK+4($a0)
     sw      $t1,PXR_BANK+8($a0)
+    subu    $a2,$t2,$t7
+    srl     $a2,$a2,1
+    addu    $a2,$a2,$t7
 
     /* Keep the original store and poll PCs. The last dependent
        guard read supplies the reference for the exact Count gate. */

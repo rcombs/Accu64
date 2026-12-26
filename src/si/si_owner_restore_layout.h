@@ -13,5 +13,15 @@
 #define SOW_IRQ        52
 #define SOW_ACK        60
 #define SOW_BYTES      76
+#define SOW_CODE_BYTES 0x400
+#define SOW_ADJ_OPEN   0
+#define SOW_ADJ_CLOSE  4
+#define SOW_ADJ_DATA   8
+#define SOW_ADJ_FIRST  20
+#define SOW_ADJ_ACK    36
+#define SOW_ADJ_RESTORE 52
+#define SOW_ADJ_SOURCE 56
+#define SOW_ADJ_BYTES  60
+#define SOW_ADJ_ACK_AGE (2 * SIR_PERIOD_COUNT)
 
 #endif
