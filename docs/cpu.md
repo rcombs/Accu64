@@ -4006,6 +4006,12 @@ explicit selection because it pauses RI and allows at least 45 ms of
 refresh recovery per visit. Both require NTSC and park VI with an empty
 vertical window. They run from their own ROM overlay.
 
+For #1557, CTR1's `edge_lo` and `edge_hi` bracket the BANK change before
+the pause. The guard waits at least 2 µs after the upper stamp and requires
+the synchronized disable before 512 Count from the lower stamp. Its
+`window_open` is the pre-store deadline check. The pause budget excludes
+the wait for BANK. #1556 still uses its edge to time the jump itself.
+
 The direct jump at `0x801A6224` reads Count in its delay slot. It lands
 at `0x801A4400` or 16 bytes into the same I-cache line. Sequential
 controls read Count just before a line boundary or within a single line.

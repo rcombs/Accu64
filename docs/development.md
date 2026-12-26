@@ -1032,6 +1032,30 @@ Use an in-fixture dry control to measure the specific observer, cache
 placement and predecessor costs of a device test. The shared row checks
 the timing primitives used to interpret those controls.
 
+#### Place the refresh disable
+
+An RI_REFRESH read followed by a store clearing bit 17 can hang original
+hardware near a BANK transition, even with VI stopped and no DMA in the
+probe. Install fault recovery before the first write. A CPU blocked on
+the bus may never reach that recovery.
+
+Use the [shared guard](../src/refresh.h) and its pause/resume windows when
+possible. For a fixture that must preserve the current horizontal timing
+and owns recovery, see [the interior gate](../src/refresh_pause.h) in
+#1295 and #1557. If the measurement needs a different gate, show where
+the **store** can land relative to both adjacent opportunities. Include
+the BANK sample bracket, clock tolerance, any variable search or priming,
+cache activity, MMIO and posting time. Settle after the edge, then check
+the remaining margin before committing the write. If the deadline has
+passed, keep refresh enabled and report the setup error.
+
+Check every path, including shams, warm repeats and early exits. Avoid
+replaying a stale BANK value during cleanup. Gate deliberate collisions
+behind an explicit cold-only selection with a visible warning and a
+matched safe control. [RHE1](refresh.md#refresh-disable-at-the-bank-edge)
+shows how to retain the last attempted target separately from completed
+measurements.
+
 ### Review the measurement path
 
 During implementation, trace each distinct timing path from final setup

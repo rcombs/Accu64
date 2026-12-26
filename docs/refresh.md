@@ -1309,3 +1309,48 @@ python3 tools/check_ri_refresh_gate.py raw.bin --check
 ```
 
 [Original-console and emulator results](qualification/timing-state.md#rfg1-blank-hsync-during-refresh-gating)
+
+## Refresh disable at the BANK edge
+
+**Expected hang.** Run #2873 (RHE1) individually on NTSC after saving
+other results. Default, ALL and FAST skip it. A bus stall can prevent
+exception recovery and leave automatic refresh disabled. Power-cycle
+the console after a stall. Use a fresh boot for each challenge.
+
+| USB command | Purpose |
+| --- | --- |
+| `RUN 2873 00000001` | Interior control. Require 65 completed visits. |
+| `RUN 2873` | Deliberately place the disable around a BANK edge. Expect a possible hard stop. |
+| `RAW 2873` | Retrieve the packet if the selection returned. |
+
+As in [RFG1](#bank-phase-across-the-automatic-refresh-gate), the runner
+parks VI and the guard checks the other bus clients. RHE1 keeps both LEAP
+halves and H_SYNC at 1023. No PIF exchange or DMA is needed in the aperture. After the
+attempt marker the guard brackets a rising BANK transition. The sampler
+uses the midpoint plus three nominal periods of 986 Count as its origin.
+It warms the complete image before issuing the RI load at +470 (control)
+or +970 (challenge), stepping outwards by 1 Count through ±32. The same
+instructions clear bit 17, read back, wait in registers until +17100,
+read RI again, set bit 17 and read back. Thus the control holds refresh
+off about 500 Count longer. Both use the same interior recovery target,
+338 Count past the 17th projected opportunity. Each returning visit
+finishes a 512-edge recovery sweep.
+
+USB and ISViewer emit `RHETRY id control index age` before acquiring
+the anchor. `RHERET` gives the index, lower and upper edge stamps and
+origin (hex), then five decimal offsets from the origin and three raw
+hex RI words. The offsets mark the read opening, disable store issue,
+disabled readback completion, enable store issue and enabled readback
+completion. Only a completed return
+provides timing evidence. A stop after a return and before the next
+attempt leaves the following setup unresolved. The projected
+edge has uncertainty from the bracket, RI read latency and clock drift.
+The CPU cannot supply a last-store stamp after losing the bus. If every
+challenge returns, the ROM reports the observed count. There is no
+minimum hang rate or software loop simulating a stall.
+
+The big-endian RHE1 v1 packet starts with five words (magic, version,
+control, returned count, errors). Each of 65 rows contains the requested
+age, both anchor stamps, origin, the five **absolute** Count stamps and
+the three RI words in the order above. Subtract modulo 2³². Only the
+returned prefix contains measured rows.

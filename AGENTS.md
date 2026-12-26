@@ -137,6 +137,13 @@ hardware with the existing timing bounds.
 
 ## Refresh observations during DMA
 
+Place every automatic refresh disable inside a demonstrated quiet part
+of the BANK interval. Prefer the shared refresh guard. For custom paths,
+bound the actual store from a fresh BANK bracket, including setup and
+cache misses, and reject a late opening before issuing it. Stopped VI and
+entry alignment alone do not protect this write. Keep deliberate edge
+challenges cold-only and on demand. See [refresh pauses](docs/development.md#place-the-refresh-disable).
+
 Do not poll RI registers inside a scored SP/RDP completion loop. A matched
 original-console control that added one RI read to that loop lost SP payload
 blocks and RDP completion, including with refresh enabled. Sample RI before
