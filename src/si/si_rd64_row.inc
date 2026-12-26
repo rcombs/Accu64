@@ -61,7 +61,7 @@ static RDR_TEXT unsigned rdr_check(struct rdr_visit *visit, volatile const struc
     struct rds_row *const r = &visit->base;
     const struct rdr_probe *const s = &visit->probe;
     const struct rds_trace *const t = &r->trace;
-    unsigned flags = rds_check(r, work, false, RDS_PHASE, RDR_PAUSE_LO);
+    unsigned flags = rds_check(r, work, false, RDS_PHASE, RDR_PAUSE_LO, false);
     const uint32_t settle = t->pause_start - s->bank.upper;
     const unsigned error = r->before_status & SI_ERROR;
     if (!puc_pending(visit->upload.status, visit->upload.mi, error, false) ||

@@ -21,6 +21,9 @@ CALIBRATION = Struct('>15I')
 TEST_ID = 559
 SELECTOR = 0x104
 APERTURE_SELECTOR = 0x108
+POSTED_SELECTOR = 0x14c
+POSTED_VERSION = 13
+POSTED_GAPS = (0, 24, 6, 1)
 COLLISION_SELECTORS = range(0x10c, 0x138, 4)
 TAP_TO_LOAD = 7
 HISTORY_TAPS = 32
@@ -32,16 +35,19 @@ def decode(raw):
     if raw.startswith(b'ASMB'):
         mailbox, raw = decode_mailbox(raw)
         if ((mailbox['status'], mailbox['id'], mailbox['raw_magic']) != (0, TEST_ID, 'RDS1')
-                or (mailbox['parameter'] not in (SELECTOR, APERTURE_SELECTOR)
+                or (mailbox['parameter'] not in (SELECTOR, APERTURE_SELECTOR, POSTED_SELECTOR)
                     and mailbox['parameter'] not in COLLISION_SELECTORS)):
             raise ValueError('Expected a #559 RDS1 mailbox')
     if len(raw) < HEADER.size:
         raise ValueError('Truncated RDS1 header')
     fields = 'magic version stride expected complete flags elapsed code rd_pc load_pc poll_pc source destination video'
     packet = dict(zip(fields.split(), HEADER.unpack_from(raw)))
-    aperture = packet['version'] == 4
+    aperture = packet['version'] in (4, 12)
+    posted = packet['version'] in (10, POSTED_VERSION)
+    calibrated = packet['version'] in (8, 11, 12, POSTED_VERSION)
     collision = packet['version'] in (5, 6, 7, 8)
-    bridge_count = {1: 0, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1}.get(packet['version'])
+    bridge_count = {1: 0, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1,
+                    10: 1, 11: 1, 12: 1, POSTED_VERSION: 1}.get(packet['version'])
     if bridge_count is None:
         raise ValueError('Unknown RDS1 packet version')
     bridge_end = HEADER.size + bridge_count * BRIDGE.size
@@ -49,10 +55,10 @@ def decode(raw):
     row_format = COLLISION_ROW if collision else ROW
     if packet['version'] == 7:
         row_format = BANK_PHASE_ROW
-    if packet['version'] == 8:
+    if calibrated:
         row_format = BANK_PERIOD_ROW
         # The initial projection scout exported rows without calibration.
-        if len(raw) != bridge_end + packet['complete'] * row_format.size:
+        if packet['version'] != 8 or len(raw) != bridge_end + packet['complete'] * row_format.size:
             row_offset += CALIBRATION.size
     if ((packet['magic'], packet['stride']) != (0x52445331, row_format.size) or
             packet['complete'] > packet['expected'] or
@@ -61,8 +67,12 @@ def decode(raw):
         raise ValueError('Unrecognized RDS1 packet layout')
     if mailbox and aperture != (mailbox['parameter'] == APERTURE_SELECTOR):
         raise ValueError('RDS1 mailbox selector disagrees with the capture version')
+    if mailbox and posted != (mailbox['parameter'] == POSTED_SELECTOR):
+        raise ValueError('RDS1 posted selector disagrees with the capture version')
     if aperture and packet['expected'] != 40:
         raise ValueError('Unexpected RDS1 aperture schedule')
+    if posted and packet['expected'] != 16 * len(POSTED_GAPS):
+        raise ValueError('Unexpected RDS1 posted schedule')
     packet.update(mailbox=mailbox, rows=[])
     packet['bridge'] = []
     for group in BRIDGE.iter_unpack(raw[HEADER.size:bridge_end]):
@@ -86,15 +96,16 @@ def decode(raw):
                    ack=t[30:34], first_poll=t[34], dram=t[35], negative=t[36:38], positive=t[38:40],
                    resumed_ri=t[90], packet=words[103:119])
         if collision:
-            row.update(load_open=t[36:39], load_close=t[39:42], load_value=t[42], load_at=t[91],
-                       bank=words[119:121], upload_ack=words[121:125])
+            row.update(load_open=t[36:39], load_close=t[39:42], load_value=t[42], load_at=t[91])
             if packet['version'] == 7:
                 row.update(horizontal_total=words[125], rephases=words[126])
-            if packet['version'] == 8:
-                row.update(bank_after=words[125:127], bank_period_q16=words[127:129])
         else:
             row.update(negative=t[36:38], positive=t[38:40], value=t[40], load_flags=t[41], last_close=t[42])
-        if packet['version'] == 3:
+        if collision or calibrated:
+            row.update(bank=words[119:121], upload_ack=words[121:125])
+        if calibrated:
+            row.update(bank_after=words[125:127], bank_period_q16=words[127:129])
+        if packet['version'] in (3, 11):
             row['resume_bank'] = t[91]
         row['history'] = [t[43 + (i % HISTORY_TAPS)]
                           for i in range(max(0, row['steps'] - HISTORY_TAPS + 1), row['steps'] + 1)]
@@ -106,6 +117,14 @@ def decode(raw):
                     48 * (10 + (cell & 1)), index >= 20, 1, cell >= 16):
                 raise ValueError(f'Unexpected aperture case at visit {index}')
             row.update(phase=phase, admission=t[91])
+        if posted:
+            arms = packet['expected'] // 2
+            cell = min(index, packet['expected'] - 1 - index)
+            phase, treatment = divmod(cell, len(POSTED_GAPS))
+            if (row['age'], row['reverse'], row['steered'], row['observe']) != (528, index >= arms, 1, 0):
+                raise ValueError(f'Unexpected posted case at visit {index}')
+            row.update(phase=49 + phase, admission=t[91], predecessor_gap=POSTED_GAPS[treatment],
+                       post_sync=t[14], resume_sweep=row.pop('last_close'))
         if not row['fault']:
             ref, offer = row['reference'], row['offer']
             row['offer_clock'] = clocks(ref, 0, offer, 0)
@@ -118,6 +137,11 @@ def decode(raw):
             row['busy_from_offer'] = tuple(delta(x, offer[0]) for x in row['busy'])
             row['irq_from_offer'] = tuple(delta(x, offer[0]) for x in row['irq'])
             row['recovery_from_guard'] = [clocks(ref, 0, tap, 0) for tap in row['recovery']]
+            if posted:
+                row['guard_interval'] = delta(ref[0], row['history'][-2]) if len(row['history']) > 1 else None
+                post = 2 * delta(row['post_sync'], offer[0]) - half(offer) - 7
+                row['post_sync_from_store'] = (post, post + 1)
+                row['resume_sweep_from_enable'] = delta(row['resume_sweep'], row['pause'][1])
             if collision and row['observe']:
                 opening, close = row['load_open'], row['load_close']
                 row['load_from_offer'] = clocks(offer, 0, opening, 0)
@@ -153,6 +177,9 @@ def main():
                       f"IRQ {r.get('irq_from_offer')} Count, flags {r['flags']:#x}, worker status {r['fault']}")
                 continue
             path = f", phase {r['phase']} path {r['admission']:#x}" if 'phase' in r else ""
+            if 'predecessor_gap' in r:
+                path += (f", predecessor gap {r['predecessor_gap']}, "
+                         f"post-SYNC {r.get('post_sync_from_store')} CPU clocks from slot")
             print(f"visit {r['reverse']} steer {r['steered']} observe {r['observe']} "
                   f"age {r['age']} Count, history {r['mask'] & 0xfffffff:07x}/{r['steps']}, "
                   f"offer {r.get('offer_clock')} CPU clocks (DPC phase {r.get('offer_dpc_phase')}, "

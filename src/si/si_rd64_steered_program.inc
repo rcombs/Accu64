@@ -20,6 +20,14 @@
 #define RDS_POLL rdc_poll
 #define RDS_SECTION .rodata.accu64.after_scopes.final.355.si_rd64_collision
 #define RDS_LIVE_BYTES RDC_LIVE_SIZE
+#elif defined(RDS_POSTED_PROBE)
+#define RDS_IMAGE rds_posted_image
+#define RDS_END rds_posted_end
+#define RDS_READ rds_posted_rd
+#define RDS_LOAD rds_posted_load
+#define RDS_POLL rds_posted_poll
+#define RDS_SECTION .rodata.accu64.after_scopes.final.357.si_rd64_posted
+#define RDS_LIVE_BYTES RDC_LIVE_SIZE
 #else
 #define RDS_IMAGE rds_image
 #define RDS_END rds_end
@@ -27,7 +35,7 @@
 #define RDS_LOAD rds_load
 #define RDS_POLL rds_poll
 #define RDS_SECTION .rodata.accu64.after_scopes.final.354.si_rd64_steered
-#define RDS_LIVE_BYTES RDS_TRACE_SIZE
+#define RDS_LIVE_BYTES RDC_LIVE_SIZE
 #endif
 
     .set push
@@ -36,6 +44,9 @@
     .section RDS_SECTION,"a",@progbits
     .balign 32
     .globl RDS_IMAGE,RDS_END,RDS_READ,RDS_LOAD,RDS_POLL
+#ifdef RDS_POSTED_PROBE
+    .globl rds_posted_gate,rds_posted_windows,rds_posted_long_slot,rds_posted_long_store
+#endif
 
 /* a0 = cached trace, a1 = physical destination, a2 = DPC origin,
    a3 = guard-to-offer distance in CPU clocks. The FE-only upload and
@@ -186,15 +197,11 @@ RDS_IMAGE:
      lui    $s4,2
     b       .Lbank
      addiu  $t9,$v0,-(RDR_BANK_SETTLE+66)
-.Lpause:
-#elif defined(RDC_COLLISION)
+#else
     b       .Lbank_gate
      lui    $s4,2
-.Lpause:
-#else
-    lui     $s4,2
-    lw      $t0,16($s7)
 #endif
+.Lpause:
     and     $t1,$t0,$s4
     sw      $t0,RDS_RI_BEFORE($a0)
     beqz    $t1,.Lbad
@@ -227,6 +234,9 @@ RDS_IMAGE:
 .Loffer:
 #endif
     li      $fp,0x1fc007c0
+#ifdef RDS_POSTED_PROBE
+rds_posted_gate:
+#endif
     bal     .Lgate
      nop
     si_count_taps $t0,$t1,$t2
@@ -585,7 +595,7 @@ RDS_LOAD:
     b       .Lstep
      li     $a3,1
 #endif
-#ifdef RDC_COLLISION
+#ifndef RDR_ROW_PROBE
 /* Keep the RD64B offer at its guard-relative gate. Place the refresh
    register access in the interior of a calibrated horizontal period. */
 .Lbank_gate:
@@ -616,6 +626,61 @@ RDS_LOAD:
     b       .Lpause
      nop
 #endif
+#ifdef RDS_POSTED_PROBE
+    /* The return to the offer window takes seventeen clocks from the
+       long predecessor slot. RD64B issues seven clocks later. */
+.Lposted_gate:
+    move    $t9,$ra
+    addiu   $v0,$v0,-9
+    bal     .Lgate
+     addiu  $v1,$v1,1
+rds_posted_long_slot:
+    nop
+    .rept RDS_POSTED_LONG_GAP-10
+    nop
+    .endr
+    jr      $t9
+     nop
+#endif
     .balign 32
 RDS_END:
+#ifdef RDS_POSTED_PROBE
+rds_posted_long_store:
+    sw      $a1,0($s0)
+
+    /* Install this window before launch. Two pre-offer taps identify
+       the Count half while the cached trace store hits a prewarmed
+       line. The last tap bounds CPU return through SYNC. See VR4300
+       User's Manual §§4.9 and 6.3.3. */
+    .macro rds_posted_window gap
+    /* Encode BAL relative to its destination in the copied image. */
+    .word   0x04110000 | ((.Lposted_gate-rds_posted_gate-4)/4 & 0xffff)
+    nop
+    mfc0    $t0,$9
+    .if \gap == 6
+    sw      $a1,0($s0)
+    .else
+    nop
+    .endif
+    nop
+    mfc0    $t1,$9
+    sw      $t0,RDS_OFFER($a0)
+    nop
+    .if \gap == 1
+    sw      $a1,0($s0)
+    .else
+    nop
+    .endif
+    sw      $fp,4($s0)
+    sync
+    mfc0    $t2,$9
+    sw      $t1,RDS_OFFER+4($a0)
+    sw      $t2,RDS_OFFER+8($a0)
+    .endm
+rds_posted_windows:
+    rds_posted_window 0
+    rds_posted_window RDS_POSTED_LONG_GAP
+    rds_posted_window 6
+    rds_posted_window 1
+#endif
     .set pop

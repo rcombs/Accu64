@@ -8,6 +8,9 @@
 #define RDS_APERTURE_SCOPE 0x108
 #define RDC_SCOPE 0x10c
 #define RDC_SCOPE_LAST 0x134
+#define RDS_POSTED_SCOPE 0x14c
+#define RDS_POSTED_WORDS 14
+#define RDS_POSTED_LONG_GAP 24
 #define RDS_CODE PUC_CODE
 #define RDS_CODE_BYTES 0x800
 #define RDS_PHASE 72
@@ -63,9 +66,17 @@
 #define RDC_LIVE_SIZE (RDS_TRACE_SIZE + 16)
 #define RDC_BANK_SHIFT 16
 #define RDC_BANK_NOMINAL 986
+#ifdef RDC_COLLISION
 #define RDC_BANK_FIRST 170
 #define RDC_BANK_LAST 846
 #define RDC_FIRST_PAUSE 88
+#else
+/* Leave 94 Count to the earliest +468 offer, even when the gate
+   crosses BANK. The final RI read and disable follow the gate. */
+#define RDC_BANK_FIRST 158
+#define RDC_BANK_LAST 854
+#define RDC_FIRST_PAUSE 62
+#endif
 #define RDC_PAUSE_MIN 40
 
 #endif
