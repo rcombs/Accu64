@@ -64,4 +64,6 @@
 #define RMB_RAM_PORT RBH_PRIME
 #define RMB_GAP_FROM_CLOSE 3
 
+#define ROS_RAM_SYNC 216
+
 #endif

@@ -1,4 +1,4 @@
-    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -185,6 +185,10 @@
     /* Give an early consumer a distinct stale value. The independent
        source is the third argument, kept in $a2 through the window. */
     move    $t3,$zero
+    .elseif \admission
+    /* The SW uses the arrived prime word as its input. The LW arms
+       replace it at the same instruction slot. */
+    move    $t3,$a1
     .else
     nop
     .endif
@@ -234,6 +238,19 @@ rmb_ram_lw:
     mfc0    $s4,$9
     .endif
 
+    .if \admission
+    sync
+    mfc0    $v0,$9
+    nop
+    nop
+    mfc0    $v1,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    sw      $v0,ROS_RAM_SYNC($s0)
+    sw      $v1,ROS_RAM_SYNC+4($s0)
+    sw      $t8,ROS_RAM_SYNC+8($s0)
+    .endif
     gate    $s6,$k0
     mfc0    $v0,$9
     lw      $v1,0($s1)
@@ -389,6 +406,11 @@ rdb_slots:
 
     rcd_body rbh_sampler,rbh_load,0,RBH_DATA
     rcd_body ros_sampler,ros_load,0,RBH_DATA,1
+
+    rcd_body ros_ram_sampler,ros_ram_op,0,RCS_DATA,1,0,1
+    .globl ros_ram_store
+ros_ram_store:
+    sw      $t3,0($s2)
     .globl ros_no_load
 ros_no_load:
     or      $t3,$a1,$zero
