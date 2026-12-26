@@ -420,5 +420,7 @@ done:
     accu_probe_capture(ACCU_ICACHE_CLOSED_LINE, p, bytes);
 }
 
+#include "icache_vi_train.inc"
+
 #undef VRW_DATA
 #undef VRW_CODE_FN

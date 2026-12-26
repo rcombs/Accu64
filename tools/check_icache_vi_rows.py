@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the closed-H VI row and service probes in #2414 arguments 26 and 27."""
+"""Decode the closed-H VI row and service probes in #2414 arguments 26–28."""
 
 import argparse
 import json
@@ -17,6 +17,8 @@ PHASE_ROW = Struct(">16I")
 LAYOUTS = ((320, 0), (320, 128), (320, 2048), (320, 96), (320, 104), (320, 120),
            (316, 336), (308, 1008), (256, 1280))
 LINES = (*range(4, 50, 3), 85, 97, 106, 112)
+TRAIN_LINES = (4, 10, 14, 18, 23, 35, 39, 43, 48, 60, 64, 68, 73, 85, 89, 93,
+               98, 110, 114, 118, 123, 135, 139, 143, 148, 160, 164, 168, 173, 186)
 GROUPS = 4 * len(LAYOUTS)
 TOTAL = GROUPS * 8 * len(LINES)
 OFFSET = HEADER.size + GROUPS * 2 * DEVICE.size
@@ -48,14 +50,16 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("truncated VRW1 header")
     magic, version, flags, count, origin, scan, prime, code = HEADER.unpack_from(data)
-    if magic != 0x56525731 or version not in (1, 2) or (mailbox and mailbox["parameter"] != 25 + version):
+    if magic != 0x56525731 or version not in (1, 2, 3) or (mailbox and mailbox["parameter"] != 25 + version):
         raise ValueError("invalid VRW1 header")
     phase_sweep = version == 2
-    lines = (4, 5, 6) if phase_sweep else LINES
-    layouts = LAYOUTS[:1] if phase_sweep else LAYOUTS
+    train = version == 3
+    lines = {1: LINES, 2: (4, 5, 6), 3: TRAIN_LINES}[version]
+    layouts = LAYOUTS if version == 1 else LAYOUTS[:1]
+    arms = 24 if train else 8
     row_format = PHASE_ROW if phase_sweep else ROW
     data_offset = HEADER.size + len(layouts) * 8 * DEVICE.size
-    total = len(layouts) * 4 * 8 * len(lines)
+    total = len(layouts) * 4 * arms * len(lines)
     if count > total or len(data) != data_offset + count * row_format.size:
         raise ValueError("invalid VRW1 packet")
     states = [dict(zip(DEVICES, s, strict=True)) for s in DEVICE.iter_unpack(data[HEADER.size:data_offset])]
@@ -74,12 +78,15 @@ def decode(data):
     for index, raw in enumerate(row_format.iter_unpack(data[data_offset:])):
         n, plan, address, t0, t1, t2, t3, word, mask, after = raw[:10]
         block, step = divmod(index, len(lines))
-        group, arm = divmod(block, 8)
+        group, arm = divmod(block, arms)
         layout, order = divmod(group, 4)
         visit, passing = order // 2, order in (1, 2)
         width, offset = layouts[layout]
         y = scan + offset + (42 + n) * 2 * width
-        expected_plan = 7 - arm if visit else arm
+        if train:
+            expected_plan = 6 + ((arm + (not visit)) % 4 == 0)
+        else:
+            expected_plan = 7 - arm if visit else arm
         a_probe = bool(expected_plan & 2) if phase_sweep else expected_plan >= 6
         if phase_sweep:
             target = prime if a_probe else scan + (42 + lines[0]) * 2 * width
@@ -109,6 +116,9 @@ def decode(data):
         clocks = 2 * elapsed(t0, t2) + last - half - 4 - start
         row.update(irq=irq, irq_phase=irq_phase, late=late, hit=hit, phase=phase, clocks=clocks, expected=expected,
                    match=irq_phase != 2 and clocks in expected and word == (0x2d96b853 if a_probe else 0x39cf39cf))
+        if train and step:
+            previous = rows[index - 1]
+            row["match"] &= 0 < elapsed(previous["stamp"][0], t0) < 4096 * (n - previous["n"])
         if phase_sweep:
             p0, p1, f0, f1, following_mask, following_line = raw[10:]
             previous_half = elapsed(p0, p1) - 1

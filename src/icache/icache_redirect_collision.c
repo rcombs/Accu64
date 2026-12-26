@@ -236,6 +236,7 @@ void accu_icache_demand_locality(struct accu_result *);
 void accu_icache_closed_line(struct accu_result *);
 void accu_icache_vi_rows(struct accu_result *);
 void accu_icache_vi_row_phase(struct accu_result *);
+void accu_icache_vi_row_train(struct accu_result *);
 void accu_icache_line_sweep(struct accu_result *, unsigned);
 void accu_icache_vi_compare(struct accu_result *, unsigned);
 void accu_icache_vi_enable(struct accu_result *, unsigned);
@@ -265,9 +266,9 @@ const struct accu_test_meta accu_meta_1513 = {
     .parameters = &idr_parameters,
 };
 
-/* Preserve the original Default setup and enter it without a dispatcher
-   stack frame. The sweep owns its independent setup and schedule. */
-static void __attribute__((section(".text.accu64.after_scopes.final.103.icache_far_sweep")))
+/* Tail-dispatch into the selected setup. A compiler jump table in the
+   same read-only section as the resident options would pin this entry. */
+static void __attribute__((section(".text.accu64.after_scopes.final.103.icache_far_sweep"), optimize("no-jump-tables")))
 icl_dispatch(struct accu_result *result)
 {
     const unsigned argument = accu_test_selected_argument;
@@ -275,6 +276,8 @@ icl_dispatch(struct accu_result *result)
         accu_icache_vi_rows(result);
     else if (argument == VRP_PROFILE)
         accu_icache_vi_row_phase(result);
+    else if (argument == VRT_PROFILE)
+        accu_icache_vi_row_train(result);
     else if (argument == VFE_FORWARD || argument == VFE_REVERSE)
         accu_icache_vi_enable(result, argument);
     else if (argument >= IVC_FORWARD_ARGUMENT && argument <= IVD_REVERSE_ARGUMENT)
@@ -310,6 +313,7 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {VFE_FORWARD, VFE_REVERSE, 1, icl_enable},
     {ICL_ARRIVAL_PAUSED, VRW_PROFILE, 1, icl_arrival},
     {VRP_PROFILE, VRP_PROFILE, 1, "VI row release phase"},
+    {VRT_PROFILE, VRT_PROFILE, 1, "VI row same-field phase"},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {
