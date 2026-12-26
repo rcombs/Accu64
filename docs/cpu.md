@@ -5697,20 +5697,29 @@ The host decoder tries the independently characterized RI register
 service and returned-bit constraints against the compare clock and its
 held-out markers. It retains wider BANK intervals when the register
 service constraints disagree. The stopped block uses per-visit
-Count brackets across VI restarts. For each admissible physical RCP
+Count brackets across VI restarts. The timed LW is two CPU clocks
+after the last opening Count read. With the existing phase correction
+applied to that issue, the decoder maps each exact rational edge to the
+first RCP slot on or after it, using
+`ceil((edge - aligned_issue) / 3)` in half CPU clocks. The closed
+projection retains exact lattice contacts; the scheduler keeps both
+priorities where requests meet at the same slot. For each admissible
 slot, the decoder applies the 47-slot recurrence, +12 read tail,
 +27/+37 writeback interval and +40 next-demand point. The model
 includes both 54- and 56-slot holds wherever the dirty mask at the
-refresh itself is unobserved. Both priorities survive a tie. The
-measured RAM duration is used only after the predictions are made.
+refresh itself is unobserved. The two sets of predicted clocks remain
+separate, and the measured RAM duration is used only after prediction.
 
 The ROM grades the phase-exact quiet recurrence, fixture state and
 drain. The host retains the observed terminal and SYNC stamps,
 independent slot intervals, all model predictions, and phase-matched
 prefix and active/stopped comparisons. The mask, stack address and
 both BANK polarities are recorded with the rest of the fixture.
-On the original selectors `5` and `6`, the checker also grades the
-absolute return when the entire independent interval falls at
+With an independently checked service-marker fit, the host checks
+each absolute return for which every admissible slot, priority and
+hold yields one clock count. On the original selectors `5` and `6`,
+the existing high-shelf check also grades absolute returns when the
+entire independent interval falls at
 +30…+33 RCP slots after the prior demand. The 54-slot hold yields
 76 or 77 extra CPU clocks in this interior, depending on phase.
 
@@ -5720,6 +5729,7 @@ python3 -B tools/check_adr1_admission.py mailbox.bin --check --json admission.js
 ```
 
 [Original-console qualification](qualification/cpu.md#adr1-active-admission-slots)
+[Edge-slot replay](qualification/cpu.md#adr1-refresh-edge-slot-convention)
 
 ## Load return and resident store spacing
 
