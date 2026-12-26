@@ -98,20 +98,20 @@ static bool sop2_launch_valid(const struct sop_precise_row *r, uint32_t origin)
     return phase == c->phase && advance < SOP_PHASES;
 }
 
-static bool sop2_marker(struct sop_precise_row *r)
+static bool sop2_marker(struct sop_precise_row *r, bool rising)
 {
     const struct sop_clock_trace *const c = &r->clock;
     struct sbe_trace *const t = &r->base.tap.trace;
     const uint32_t half = c->train[1] - c->train[0] - 1;
-    if (half > 1 || c->train[2] - c->train[0] != 14 || (c->cause[0] & 0x400))
+    if (half > 1 || c->train[2] - c->train[0] != 14 || !!(c->cause[0] & 0x400) == rising)
         return false;
     unsigned i = 1;
-    while (i < SOP_CAUSE_COUNT && !(c->cause[i] & 0x400))
+    while (i < SOP_CAUSE_COUNT && !!(c->cause[i] & 0x400) != rising)
         ++i;
     if (i == SOP_CAUSE_COUNT)
         return false;
     for (unsigned j = i + 1; j < SOP_CAUSE_COUNT; ++j)
-        if (!(c->cause[j] & 0x400))
+        if (!!(c->cause[j] & 0x400) != rising)
             return false;
     /* First Cause is four CPU clocks after the first train Count.
        Consecutive Cause samples are two CPU clocks apart. */
@@ -132,7 +132,7 @@ static unsigned sop2_observe(struct sop_precise_row *r, const struct sbe_packet 
     ((sbe_run *)CODE)(&work->base, tap->offset, tap->bank * BANK, CODE);
     tap->trace = work->base;
     r->clock = work->clock;
-    const bool marker = sop2_marker(r);
+    const bool marker = sop2_marker(r, true);
     unsigned errors = terminal_common(tap, p->end_pc, SOURCE, tap->arm == SOP2_DRY, true) |
                       launch_checks(tap, p->initial_ri);
     if (tap->raw != (idle_mi | SWR_MI_SP) || tap->acked != idle_mi)
