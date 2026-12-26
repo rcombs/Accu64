@@ -10,6 +10,7 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s33I")
 ROW = Struct(">36I")
+ROWS = {1: ROW, 2: ROW, 3: ROW, 4: Struct(">39I")}
 PERIOD = 96
 MODES = ("retain", "zero", "nonzero")
 
@@ -46,12 +47,12 @@ def decode(data):
     magic, version, profile, expected, complete, flags, stride = fields[:7]
     runner, load, sp_body = fields[7:10]
     plan = tuple(schedule(profile))
-    if (magic != b"SCB1" or version not in (1, 2, 3) or profile not in (0x30, 0x34) or
-            stride != ROW.size or expected != len(plan) or complete > expected or
-            len(data) != HEADER.size + complete * ROW.size or (mailbox and mailbox["parameter"] != profile)):
+    if (magic != b"SCB1" or version not in ROWS or profile not in (0x30, 0x34) or
+            stride != ROWS[version].size or expected != len(plan) or complete > expected or
+            len(data) != HEADER.size + complete * stride or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("Incorrect SCB1 layout or selection")
     rows = []
-    for i, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, words in enumerate(ROWS[version].iter_unpack(data[HEADER.size:])):
         visit, gap, mode, origin, launch, bad = words[:6]
         if (visit, gap, mode) != plan[i]:
             raise ValueError(f"Unexpected SCB1 row {i}")
@@ -59,7 +60,7 @@ def decode(data):
             words[j:j + 3] for j in range(6, 24, 3))
         word = words[24:26]
         si, mi = words[26:29], words[29:32]
-        wait, marker, done, seed = words[32:]
+        wait, marker, done, seed = words[32:36]
         metrics = None
         if done and not bad:
             metrics = dict(first=elapsed(first_open, first_close, 2),
@@ -73,6 +74,8 @@ def decode(data):
                          first_open=first_open, first_close=first_close, pre=pre, post=post,
                          second_open=second_open, second_close=second_close, word=word, si=si, mi=mi,
                          wait=wait, marker=marker, done=done, seed=seed, metrics=metrics))
+        if version >= 4:
+            rows[-1].update(bank_edge=words[36:38], bank_word=words[38])
     state = {key: fields[10 + 2 * i:12 + 2 * i] for i, key in enumerate(
         ("count", "compare", "cause", "status", "mask", "dram", "busy", "vi"))}
     return dict(version=version, profile=profile, expected=expected, complete=complete, flags=flags,
@@ -117,7 +120,7 @@ def main():
                   "flags", r["flags"], r["metrics"], pair or "")
         if args.json:
             args.json.write_text(json.dumps(p, indent=2) + "\n")
-        if args.check and (p["version"] != 3 or p["flags"] or p["complete"] != p["expected"] or
+        if args.check and (p["version"] < 3 or p["flags"] or p["complete"] != p["expected"] or
                            any(r["flags"] or not r["done"] for r in p["rows"]) or
                            not result or result[0] not in (3, 8) or not result[2] <= result[1] <= result[3]):
             raise ValueError("SCB1 qualification failed")

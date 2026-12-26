@@ -1,4 +1,5 @@
 #include "si_count_bridge_layout.h"
+#include "rdram/sru_refresh_poll.inc"
 
     .set push
     .set noreorder
@@ -35,8 +36,8 @@
     .endm
 
     /* A fixed loop spans all recovered offers without new bus traffic. */
-    .macro scb_wait from
-    addiu  $t1,\from,SIR_QUIET_COUNT
+    .macro scb_wait from,counts=SIR_QUIET_COUNT
+    addiu  $t1,\from,\counts
     ori    $t7,$zero,0x2000
 9:  mfc0   $t0,$9
     subu   $t0,$t0,$t1
@@ -89,6 +90,17 @@ scb_runner:
     mfc0   $t8,$9
     sw     $t8,SCB_WAIT($s0)
     scb_wait $t8
+    /* Bound the old-epoch reference and SP worker to the settled
+       part of a rising BANK interval. Stop polling before either
+       dependent read or the timed SP path. */
+    sru_refresh_poll
+    beqz   $v1,.Lreturn
+     move  $t8,$t7
+    sw     $v0,SCB_BANK_EDGE($s0)
+    sw     $t8,SCB_BANK_EDGE+4($s0)
+    lw     $t6,16($t9)
+    sw     $t6,SCB_BANK_WORD($s0)
+    scb_wait $t8,SCB_BANK_SETTLE
     jalr   $s1
      nop
 

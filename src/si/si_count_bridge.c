@@ -17,11 +17,13 @@ enum {
     NEW_COUNT = 0x40001234, TIMER = 0x8000, PENDING = 0xff00,
     PERIOD = 2 * SIR_PERIOD_COUNT,
     BAD_SETUP = 1, BAD_TAPS = 2, BAD_SI = 4, BAD_SP = 8, BAD_RESTORE = 16, BAD_PAIR = 32,
+    BAD_BANK = 64, BANK_READY = 0x30000, SP_APERTURE = 11300,
 };
 
 struct scb_sample {
     uint32_t first_open[3], first_close[3], pre[3], post[3], second_open[3], second_close[3];
     uint32_t word[2], si[3], mi[3], wait, marker, done, seed;
+    uint32_t bank_edge[2], bank_word;
 };
 struct scb_live {
     struct scb_sample sample;
@@ -53,8 +55,10 @@ _Static_assert(offsetof(struct scb_sample, pre) == SCB_PRE &&
                offsetof(struct scb_sample, word) == SCB_WORD &&
                offsetof(struct scb_sample, wait) == SCB_WAIT &&
                offsetof(struct scb_sample, seed) == SCB_SEED &&
+               offsetof(struct scb_sample, bank_edge) == SCB_BANK_EDGE &&
+               offsetof(struct scb_sample, bank_word) == SCB_BANK_WORD &&
                offsetof(struct scb_live, saved) == SCB_SAVED &&
-               sizeof LIVE == SCB_LIVE_BYTES && sizeof(struct scb_row) == 144 &&
+               sizeof LIVE == SCB_LIVE_BYTES && sizeof(struct scb_row) == 156 &&
                offsetof(struct scb_packet, rows) == 136 &&
                sizeof PACKET <= ACCU_probe_packet_BYTES, "SCB1 worker and packet layout");
 
@@ -146,7 +150,7 @@ static void measure(struct scb_row *r)
 
     const struct scb_sample *const s = &r->sample;
     if (!s->done) {
-        r->flags = BAD_SI;
+        r->flags = s->bank_word ? BAD_SI : BAD_BANK;
         return;
     }
     for (unsigned i = 0; i < 3; ++i)
@@ -163,6 +167,13 @@ static void measure(struct scb_row *r)
         s->second_close[0] - s->second_open[2] > 4096 ||
         s->pre[0] - s->first_close[0] > 64)
         r->flags |= BAD_TAPS;
+    /* Bound the late tap on the old axis. The matched old bridge
+       takes at most 256 clocks before the first warm return tap. */
+    const uint32_t old_end = r->mode == RETAIN ? s->second_close[2] :
+                             s->pre[2] + 128 + (s->second_close[2] - s->post[0]);
+    if ((s->bank_word & BANK_READY) != BANK_READY || s->bank_edge[1] - s->bank_edge[0] > 96 ||
+        s->first_open[0] - s->bank_edge[1] < SCB_BANK_SETTLE || old_end - s->bank_edge[0] >= SP_APERTURE)
+        r->flags |= BAD_BANK;
     r->phase = (2 * ((s->pre[2] - r->origin) % 3) + half(s->pre) + r->gap) % SCB_GAPS;
     if (s->marker != SCB_MARK || imem[0] != operation || *vi)
         r->flags |= BAD_SP;
@@ -245,7 +256,7 @@ void accu_si_count_bridge(struct accu_result *result, unsigned profile)
     struct scb_packet *const p = &PACKET;
     memset(p, 0, offsetof(struct scb_packet, rows));
     p->magic = SCB_MAGIC;
-    p->version = 3;
+    p->version = 4;
     p->profile = profile;
     p->expected = VISITS * CELLS;
     p->stride = sizeof(struct scb_row);

@@ -13,6 +13,7 @@
 #define SCB_SI_ACTIVE 0x100b
 #define SCB_MI_SI 2
 #define SCB_GAPS 6
+#define SCB_BANK_SETTLE 128
 
 #define SCB_FIRST_OPEN 0
 #define SCB_FIRST_CLOSE 12
@@ -27,8 +28,10 @@
 #define SCB_MARKER 108
 #define SCB_DONE 112
 #define SCB_SEED 116
-#define SCB_SAVED 120
-#define SCB_LIVE_BYTES 184
+#define SCB_BANK_EDGE 120
+#define SCB_BANK_WORD 128
+#define SCB_SAVED 136
+#define SCB_LIVE_BYTES 200
 
 #ifndef __ASSEMBLER__
 struct accu_result;
