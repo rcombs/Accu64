@@ -8438,3 +8438,57 @@ The request SHA-256 is
 The ROMs, raw packets, phase and BANK comparisons, and native
 build manifests are under
 `Accu64Validation/runs/rso1-visible-clean-prefix-26900fdaac57-scoped/`.
+
+## RSO2 visible refill bank placements
+
+The [#797 placement profiles](../cpu.md#visible-refill-bank-placements)
+passed all 112 visits in each reciprocal order on two independent direct
+SC64 boots of the NTSC Expansion Pak console.
+
+| Order | Selected ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `e89e98e6a369c7e299d0f421eb691eb6d93c8697d043660fd46a0bdc45632863` | `e3655286b655d97d56abcd4f886e68b1fc67215b92b98a0099eb6608c4a96e52` |
+| Reverse | `0237a6cc71a5f70f9343c68c85e6458ee388b27e546489284d3c70a763537ae7` | `d016707ec3e4321c3db1c3a20f011c5d489f45da7cd5e91bfb4ba97bfa649fc9` |
+
+The worker used the original `0x801ab820` body, demand `0x1bc1c0`,
+victim `0x1be1c0`, and cold tail `0x1bcbb0`. Every visit opened at
+DPC-relative phase 2. The opening brackets span +259…310 Count
+from the halfline-192 edge. RI epoch ages span +239…3,247 Count.
+Both observed BANK polarities were present in 50 of 56 cells forward
+and 48 of 56 reverse. The signed comparisons below use intersecting
+beam and refresh brackets and equal launch BANK within each
+comparison. The archive retains the unmatched observations.
+
+| All-clean records | Original split-page issue excess | Other region split-page issue excess | Other minus original issue excess in matched quartets |
+| ---: | ---: | ---: | ---: |
+| 2 | 0…+30 | 0…+23 | −30…0 |
+| 8 | +76…+96 | +48…+63 | −31…−13 |
+| 16 | +192…+239 | +111…+116 | −123…−81 |
+| 32 | +415…+441 | +226…+259 | −206…−179 |
+
+Each excess subtracts the same-origin empty-V control in Count.
+The last column differences those excesses within four-way matches.
+At 32 records, moving the scanout region removes 171…194 Count
+from elapsed time through SYNC. The remaining matched delay through
+SYNC at the relocated split origin is +239…+259 Count, consistent
+with substantial service interference across the two address regions.
+The fixture observes address placement and CPU timing. It cannot see
+the internal open-row latch.
+
+The one-row two-record cuts have zero visible issue excess. Their
+unchanged cold tail adds +9…+11 Count at `0x1cea00` and +4…+7 at
+`0x0dea00`. The shift reduces the matched issue-plus-tail excess
+by 4…21 and 5…17 Count respectively. The first-record cuts in both
+layouts have zero visible excess. These observations separate the
+first extra wait from the CPU issue close. Mixed issue and tail
+outcomes at the split-page two-record cut remain raw.
+
+The existing #797:0x11 scope passed all 80 visits on the candidate
+and the compact #797 Default preflight passed. The host suite ran
+431 tests with 42 optional skips. The archived native comparison
+was reproduced using the requested original decoder at `4227768a`.
+
+The addressed request SHA-256 is
+`1166fa91296a90cbf2a01a36054781ec4e8336cb4413a48fe99be7908bf4d5de`.
+The ROMs, console packets, and matched contrasts are under
+`Accu64Validation/runs/rso2-visible-refill-bank-1166fa91296a-scoped/`.
