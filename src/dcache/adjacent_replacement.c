@@ -4,6 +4,7 @@
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
 #include "rdp/rdp_test.h"
+#include "rdp/rdp_vi.h"
 #include "refresh.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -22,7 +23,16 @@ enum {
 };
 enum { CHECKPOINTS = 1, CHECK_PLANS = 4, CHECK_ARMS = CHECK_PLANS * 2 * 2,
        CHECK_CELLS = CHECK_ARMS * PHASES };
+enum { BLANK_GEOMETRY = 2, STOPPED = 0, SCALED, ZERO_SCALE, VIDEO_MODES,
+       VIDEO_CELLS = SHAPES * 2 * PHASES, GEOMETRY_CELLS = VIDEO_MODES * VIDEO_CELLS,
+       VIDEO_WIDTH = 320, VIDEO_X = 512, VIDEO_Y = 1024, EMPTY_WINDOW = 0x03ff0000,
+       RI_BANK = 0x10000, RI_ENABLE = 0x20000,
+       QUIET_CLOSE_AGE = 1024, NEXT_EDGE_LIMIT = 4096 };
 static const uint8_t check_before[CHECK_PLANS] = {4, 16, 32, 64};
+static const uint8_t lengths[SHAPES] = {1, 2, 4, 16};
+
+struct video_geometry { uint32_t control, width, x, y, h, v; };
+struct video_record { struct video_geometry before, after; };
 
 struct live {
     uint32_t length, stamp[6], synced[2], edge[2], anchored, value, end, prime, ri[2], beam[2];
@@ -50,6 +60,7 @@ extern const uint32_t adr_image[], adr_loop[], adr_spacer[], adr_end[];
 extern const uint32_t adr_sync[], adr_late[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static volatile uint32_t *const ri_refresh = (void *)0xa4700010u;
 static uint32_t saved_mask;
 
 static void restore(void)
@@ -77,6 +88,9 @@ _Static_assert(offsetof(struct live, stamp) == ADR_STAMP && offsetof(struct live
                offsetof(struct live, d_pre) == ADR_DPRE && offsetof(struct live, d_post) == ADR_DPOST &&
                offsetof(struct live, taps) == ADR_TAPS &&
                offsetof(struct packet, rows) == 84 && sizeof(struct row) == 136, "ADR1 packet layout");
+_Static_assert(PASSES * GEOMETRY_CELLS * sizeof(struct row) +
+               PASSES * VIDEO_MODES * sizeof(struct video_record) <= sizeof PACKET.rows,
+               "ADR1 geometry echoes fit after the rows");
 
 static uint32_t seed(uintptr_t address)
 {
@@ -164,7 +178,7 @@ static bool data_is(uintptr_t address, bool uncached, bool changed)
     return true;
 }
 
-static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal)
+static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal, bool geometry)
 {
     unsigned flags = 0;
     const unsigned last = r->length - 1;
@@ -191,10 +205,10 @@ static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal)
         flags |= BAD_DATA;
 
     const bool long_walk = r->length == ADR_LINES;
-    const bool beam_ok = long_walk
+    const bool beam_ok = geometry || (long_walk
         ? (LIVE.beam[0] & 0x3fe) == 0 && (LIVE.beam[1] & 0x3fe) == 4
-        : LIVE.beam[0] == LIVE.beam[1];
-    if (!(LIVE.ri[0] & 0x20000u) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~0x10000u) || !beam_ok)
+        : LIVE.beam[0] == LIVE.beam[1]);
+    if (!(LIVE.ri[0] & RI_ENABLE) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~RI_BANK) || !beam_ok)
         flags |= BAD_DEVICE;
     const unsigned lower = LIVE.stamp[2] - LIVE.edge[1], upper = LIVE.stamp[2] - LIVE.edge[0];
     const bool opening_ok = long_walk
@@ -222,7 +236,27 @@ static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal)
     return flags;
 }
 
-static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal)
+/* This diagnostic runs after the sampler has saved its tags. Keep the
+   timeout endpoints as well, since a nominal opportunity can leave BANK
+   unchanged. The scored window has already closed well before it. */
+static bool following_fall(uint32_t taps[2])
+{
+    const uint32_t start = TICKS_READ();
+    if (!(*ri_refresh & RI_BANK))
+        return false;
+    taps[0] = start;
+    do {
+        const uint32_t before = TICKS_READ();
+        const uint32_t refresh = *ri_refresh;
+        taps[1] = TICKS_READ();
+        if (!(refresh & RI_BANK))
+            return (refresh & ~RI_BANK) == (LIVE.ri[0] & ~RI_BANK);
+        taps[0] = before;
+    } while (taps[1] - start < NEXT_EDGE_LIMIT);
+    return false;
+}
+
+static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal, bool geometry)
 {
     LIVE.length = r->length;
     LIVE.prime = phase_origin;
@@ -243,15 +277,28 @@ static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal
         vi[4] = 0;
         __asm__ volatile("sync" ::: "memory");
     }
-    r->flags = inspect(r, phase_origin, goal);
+    if (geometry)
+        r->witnessed = following_fall(r->taps);
+    r->flags = inspect(r, phase_origin, goal, geometry);
+    if (geometry) {
+        /* #1230 and #2418 measure BANK changes on the programmed H line
+           clock. This short window closes well inside its first line
+           after the rising edge, even if the far-side observer misses a
+           BANK change. An unexpected early observed fall also fails. */
+        const uint32_t close_age = LIVE.synced[1] - LIVE.edge[0];
+        if (!(LIVE.ri[1] & RI_BANK) || close_age > QUIET_CLOSE_AGE ||
+            (r->witnessed && r->taps[0] - LIVE.edge[0] <= close_age))
+            r->flags |= BAD_EDGE;
+    }
 
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->synced, LIVE.synced, sizeof r->synced);
     memcpy(r->edge, LIVE.edge, sizeof r->edge);
     memcpy(r->ri, LIVE.ri, sizeof r->ri);
     memcpy(r->beam, LIVE.beam, sizeof r->beam);
-    memcpy(r->taps, LIVE.taps, sizeof r->taps);
-    if (r->witnessed &&
+    if (!geometry)
+        memcpy(r->taps, LIVE.taps, sizeof r->taps);
+    if (!geometry && r->witnessed &&
         (r->taps[0] - r->stamp[2] >= r->stamp[3] - r->stamp[2] ||
          r->taps[1] - r->taps[0] >= r->stamp[3] - r->taps[0]))
         r->flags |= BAD_CLOCK;
@@ -267,10 +314,9 @@ static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_
                           .stride = LINE, .gap = before, .state = arm & 1, .witnessed = (arm >> 1) & 1};
         patch_checkpoint(before, r->witnessed);
         patch(LINE, before);
-        measure_prepared(r, phase_origin, r->phase);
+        measure_prepared(r, phase_origin, r->phase, false);
         return;
     }
-    static const uint8_t lengths[SHAPES] = {1, 2, 4, 16};
     const unsigned shape = cell / PHASES;
     *r = (struct row){
         .pass = pass, .phase = cell % PHASES,
@@ -280,7 +326,7 @@ static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_
         .state = shape < MATRIX ? shape & 1 : (shape == MATRIX ? HIT : shape - MATRIX - 1),
     };
     patch(r->stride, r->gap);
-    measure_prepared(r, phase_origin, accu_count_phase_relative(r->phase, phase_origin));
+    measure_prepared(r, phase_origin, accu_count_phase_relative(r->phase, phase_origin), false);
 }
 
 struct range { uint16_t lo, hi; };
@@ -407,11 +453,96 @@ static void score_checkpoints(struct accu_result *result)
         accu_exact(result, PACKET.flags, 0);
 }
 
+static struct video_geometry read_geometry(void)
+{
+    return (struct video_geometry){vi[0], vi[2], vi[12], vi[13], vi[9], vi[10]};
+}
+
+static bool geometry_matches(const struct video_geometry *video, unsigned mode)
+{
+    return video->control == (mode == STOPPED ? 0 : 2) && video->width == VIDEO_WIDTH &&
+           video->x == (mode == ZERO_SCALE ? 0 : VIDEO_X) &&
+           video->y == (mode == ZERO_SCALE ? 0 : VIDEO_Y) &&
+           video->h == 0 && video->v == EMPTY_WINDOW;
+}
+
+static void measure_geometry(void)
+{
+    struct video_record video[PASSES][VIDEO_MODES] = {0};
+
+    for (unsigned pass = 0; pass < PASSES; ++pass)
+        for (unsigned block = 0; block < VIDEO_MODES; ++block) {
+            const unsigned mode = pass ? VIDEO_MODES - 1 - block : block;
+            vi[0] = 0;
+            vi[2] = VIDEO_WIDTH;
+            vi[12] = mode == ZERO_SCALE ? 0 : VIDEO_X;
+            vi[13] = mode == ZERO_SCALE ? 0 : VIDEO_Y;
+            vi[3] = 0x3ff;
+            vi[4] = 0;
+            /* Cross a field with empty windows in each treatment. Keep the
+               running controls on the long ADR1 walk's type-2 setting. */
+            if (!accu_vi_start_scanout(2, 0, EMPTY_WINDOW))
+                PACKET.flags |= BAD_SETUP;
+            if (mode == STOPPED)
+                accu_vi_stop_scanout();
+            video[pass][mode].before = read_geometry();
+            if (!geometry_matches(&video[pass][mode].before, mode))
+                PACKET.flags |= BAD_SETUP;
+            if (PACKET.flags & BAD_SETUP)
+                goto done;
+
+            for (unsigned i = 0; i < VIDEO_CELLS; ++i) {
+                const unsigned cell = pass ? VIDEO_CELLS - 1 - i : i;
+                const unsigned arm = cell / PHASES;
+                struct row row = {.pass = pass, .phase = cell % PHASES,
+                    .length = lengths[arm / 2], .state = arm & 1, .stride = LINE};
+                measure_prepared(&row, PACKET.phase_origin, row.phase, true);
+                PACKET.rows[PACKET.complete++] = row;
+                PACKET.flags |= row.flags;
+            }
+
+            video[pass][mode].after = read_geometry();
+            if (!geometry_matches(&video[pass][mode].after, mode))
+                PACKET.flags |= BAD_DEVICE;
+        }
+done:
+    memcpy(&PACKET.rows[PACKET.complete], video, sizeof video);
+}
+
+static void score_geometry(struct accu_result *result)
+{
+    /* The six DPC-relative openings give three timing cases, each with
+       two Count halves. Both running geometries match the stopped arm. */
+    static const uint16_t close[SHAPES][2][3] = {
+        {{39, 39, 40}, {39, 39, 40}},
+        {{76, 77, 77}, {109, 110, 110}},
+        {{151, 152, 152}, {250, 251, 251}},
+        {{601, 602, 602}, {1096, 1097, 1097}},
+    };
+    for (unsigned pass = 0; pass < PASSES; ++pass)
+        for (unsigned cell = 0; cell < VIDEO_CELLS; ++cell) {
+            const unsigned arm = cell / PHASES, phase = cell % PHASES;
+            const unsigned clocks = close[arm / 2][arm & 1][phase % 3];
+            const struct row *arms[VIDEO_MODES];
+            for (unsigned mode = 0; mode < VIDEO_MODES; ++mode) {
+                const unsigned position = mode * VIDEO_CELLS + cell;
+                arms[mode] = &PACKET.rows[pass * GEOMETRY_CELLS +
+                    (pass ? GEOMETRY_CELLS - 1 - position : position)];
+                score_row(result, arms[mode], (struct range){clocks, clocks});
+            }
+            if (!common_age(arms, VIDEO_MODES, ADR_EDGE_AGE, QUIET_CLOSE_AGE))
+                PACKET.flags |= BAD_PAIR;
+        }
+    if (PACKET.flags)
+        accu_exact(result, PACKET.flags, 0);
+}
+
 static void capture(struct accu_result *result)
 {
     (void)result;
     PACKET.elapsed = TICKS_READ() - PACKET.elapsed;
-    accu_probe_capture(ID, &PACKET, offsetof(struct packet, rows) + PACKET.complete * sizeof(struct row));
+    const size_t footer = PACKET.version == 6 ? PASSES * VIDEO_MODES * sizeof(struct video_record) : 0;
+    accu_probe_capture(ID, &PACKET, offsetof(struct packet, rows) + PACKET.complete * sizeof(struct row) + footer);
 }
 
 static void test(struct accu_result *result)
@@ -421,10 +552,11 @@ static void test(struct accu_result *result)
         return;
     }
     const bool checkpoints = accu_test_argument() == CHECKPOINTS;
-    const unsigned cells = checkpoints ? CHECK_CELLS : CELLS;
+    const bool geometry = accu_test_argument() == BLANK_GEOMETRY;
+    const unsigned cells = geometry ? GEOMETRY_CELLS : (checkpoints ? CHECK_CELLS : CELLS);
     const unsigned start = TICKS_READ();
     PACKET = (struct packet){
-        .magic = MAGIC, .version = 5, .stride = sizeof(struct row), .expected = PASSES * cells,
+        .magic = MAGIC, .version = geometry ? 6 : 5, .stride = sizeof(struct row), .expected = PASSES * cells,
         .phase_origin = start,
         .elapsed = start, .cells = cells, .code = ADR_CODE, .loop = ADR_CODE + ADR_LOOP,
         .spacer = ADR_CODE + ADR_SPACER, .live = ADR_LIVE, .demand = ADR_DEMAND,
@@ -448,11 +580,13 @@ static void test(struct accu_result *result)
     if (!quiet || PACKET.vi[0] || PACKET.vi[1] || PACKET.vi[2] != 0x03ff0000 ||
         PACKET.before || 4 * (adr_end - adr_image) != ADR_BYTES ||
         4 * (adr_loop - adr_image) != ADR_LOOP || 4 * (adr_spacer - adr_image) != ADR_SPACER ||
-        (checkpoints && !accu_rdp_entry_phase(&PACKET.phase_origin))) {
+        ((checkpoints || geometry) && !accu_rdp_entry_phase(&PACKET.phase_origin))) {
         PACKET.flags = BAD_SETUP;
     } else {
         accu_install_code((void *)ADR_CODE, adr_image, ADR_BYTES);
-        for (unsigned pass = 0; pass < PASSES; ++pass)
+        if (geometry)
+            measure_geometry();
+        for (unsigned pass = 0; !geometry && pass < PASSES; ++pass)
             for (unsigned i = 0; i < cells; ++i) {
                 /* The packet crosses the demand indices on long walks.
                    Keep the plan on the runner's disjoint stack until the
@@ -469,15 +603,20 @@ static void test(struct accu_result *result)
 
     accu_exact(result, PACKET.flags, 0);
     if (!PACKET.flags) {
-        if (checkpoints)
+        if (geometry)
+            score_geometry(result);
+        else if (checkpoints)
             score_checkpoints(result);
         else
             score(result);
     }
 }
 
-static const struct accu_parameter_range ranges[] = {{CHECKPOINTS, CHECKPOINTS, 1, "Two-load spacing checkpoints"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {CHECKPOINTS, CHECKPOINTS, 1, "Two-load spacing checkpoints"},
+    {BLANK_GEOMETRY, BLANK_GEOMETRY, 1, "Blank VI refill geometry"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 2};
 const struct accu_test_meta accu_meta_1589 = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_adjacent_replacement_tests) = {
     {ID, "cpu.adjacent-dirty-replacement (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1589},

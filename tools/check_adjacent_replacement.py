@@ -14,6 +14,10 @@ ROW = struct.Struct(">31I")
 CHECK_ROW = struct.Struct(">34I")
 CELLS = 210
 CHECK_CELLS = 96
+GEOMETRY_CELLS = 144
+VIDEO_MODES = ("stopped", "scaled", "zero-scale")
+VIDEO_FOOTER = struct.Struct(">72I")
+VIDEO_REGS = ("control", "width", "x_scale", "y_scale", "h_start", "v_start")
 MASK = 0xffffffff
 FIELDS = ("clocks", "residual", "drain", "count", "sync_count")
 PREFIX = {2: 1, 4: 2, 16: 4}
@@ -37,18 +41,28 @@ def decode(data):
     magic, version, stride, expected, complete, flags, duration, cells, *setup = HEADER.unpack_from(data)
     layout = CHECK_ROW if version >= 4 else ROW
     checking = cells == CHECK_CELLS
+    geometry = version == 6
     if (magic != 0x41445231 or stride != layout.size or expected != 2 * cells
-            or cells not in ((CELLS, CHECK_CELLS) if version >= 4 else (CELLS,)) or version not in (1, 2, 3, 4, 5)):
+            or (geometry and cells != GEOMETRY_CELLS)
+            or (not geometry and cells not in ((CELLS, CHECK_CELLS) if version >= 4 else (CELLS,)))
+            or version not in (1, 2, 3, 4, 5, 6)):
         raise ValueError("unsupported ADR1 header")
     header_size = HEADER.size + (4 if version >= 2 else 0)
-    if complete > expected or len(data) != header_size + complete * layout.size:
+    rows_end = header_size + complete * layout.size
+    if complete > expected or len(data) != rows_end + (VIDEO_FOOTER.size if geometry else 0):
         raise ValueError("invalid ADR1 packet size")
     origin = struct.unpack_from(">I", data, HEADER.size)[0] if version >= 2 else None
     rows = []
-    for i, w in enumerate(layout.iter_unpack(data[header_size:])):
+    for i, w in enumerate(layout.iter_unpack(data[header_size:rows_end])):
         visit, cell = divmod(i, cells)
         arm, phase = divmod(cells - 1 - cell if visit else cell, 6)
-        key = (visit, phase, 2, 16, (4, 16, 32, 64)[arm // 4], arm & 1) if checking else coordinates(i)
+        if geometry:
+            mode, shape = divmod(arm, 8)
+            key = (visit, phase, (1, 2, 4, 16)[shape // 2], 16, 0, shape & 1)
+        elif checking:
+            key = (visit, phase, 2, 16, (4, 16, 32, 64)[arm // 4], arm & 1)
+        else:
+            key = coordinates(i)
         if w[:6] != key:
             raise ValueError(f"invalid ADR1 row {i}")
         visit, phase, length, step, gap, state, clocks, drain, errors = w[:9]
@@ -57,7 +71,7 @@ def decode(data):
         closing_half = elapsed(stamp[3], stamp[4]) - 1
         sync_half = elapsed(*synced) - 1
         observed = continuous_phase(stamp[2], opening_half, origin)
-        if checking and version >= 5:
+        if geometry or (checking and version >= 5):
             observed = 2 * (elapsed(origin, stamp[2]) % 3) + opening_half
         count = elapsed(stamp[2], stamp[3])
         sync_count = elapsed(stamp[5], synced[0])
@@ -66,7 +80,14 @@ def decode(data):
                     and observed == phase and 2 * count + closing_half - opening_half == clocks
                     and 2 * sync_count + sync_half - closing_half == drain)
         taps = {}
-        if version >= 4:
+        if geometry:
+            fall = w[31:33]
+            if w[33] not in (0, 1):
+                raise ValueError(f"invalid ADR1 BANK witness at row {i}")
+            taps.update(geometry=VIDEO_MODES[mode], bank_observer=fall, bank_fall_seen=bool(w[33]),
+                        fall_age=[elapsed(edge[1], fall[0]), elapsed(edge[0], fall[1])] if w[33] else None,
+                        close_phase=(phase + clocks) % 6, through_sync=clocks + 6 + drain)
+        elif version >= 4:
             first, second, witnessed = w[31:]
             if witnessed != ((arm >> 1) & 1 if checking else 0):
                 raise ValueError(f"invalid ADR1 witness at row {i}")
@@ -86,9 +107,18 @@ def decode(data):
                          value=w[28], victim=w[29:31], **taps))
     names = ("code", "loop", "spacer", "live", "demand", "victim", "prime", "vi_control",
              "vi_h", "vi_v", "busy_before", "busy_after")
+    video = {}
+    if geometry:
+        registers = VIDEO_FOOTER.unpack_from(data, rows_end)
+        video["video"] = []
+        for i in range(6):
+            offset = i * 12
+            video["video"].append(dict(visit=i // 3, mode=VIDEO_MODES[i % 3],
+                                       before=dict(zip(VIDEO_REGS, registers[offset:offset + 6])),
+                                       after=dict(zip(VIDEO_REGS, registers[offset + 6:offset + 12]))))
     return dict(magic="ADR1", expected=expected, complete=complete, flags=flags, elapsed=duration,
                 version=version, phase_origin=origin, checkpoints=checking,
-                sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)))
+                sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)), **video)
 
 
 def common_age(*rows):
@@ -102,6 +132,8 @@ def common_age(*rows):
 
 
 def contrasts(packet):
+    if "video" in packet:
+        return geometry_contrasts(packet["rows"])
     index = {(r["visit"], r["phase"], r["length"], r["stride"], r["gap"], r["state"]): r
              for r in packet["rows"]}
     pairings = []
@@ -127,6 +159,25 @@ def contrasts(packet):
     return pairings
 
 
+def geometry_contrasts(rows):
+    index = {(r["visit"], r["phase"], r["length"], r["state"], r["geometry"]): r for r in rows}
+    pairs = []
+    for (visit, phase, length, state, mode), row in index.items():
+        if mode == "stopped":
+            continue
+        controls = ("stopped",) if mode == "scaled" else ("stopped", "scaled")
+        for control in controls:
+            reference = index.get((visit, phase, length, state, control))
+            if reference is None:
+                continue
+            pairs.append(dict(
+                visit=visit, phase=phase, length=length, state=state, kind=f"{mode}-minus-{control}",
+                edge_age=common_age(row, reference), valid=not (row["flags"] or reference["flags"]),
+                **{field: row[field] - reference[field] for field in (*FIELDS, "through_sync")},
+            ))
+    return pairs
+
+
 def ranges(rows, keys, fields):
     groups = {}
     for row in rows:
@@ -138,6 +189,15 @@ def ranges(rows, keys, fields):
 
 def summarize(packet):
     rows = packet["rows"]
+    if "video" in packet:
+        pairs = contrasts(packet)
+        matched = [r for r in pairs if r["edge_age"] is not None and r["valid"]]
+        return dict(guest_ms=packet["elapsed"] / 46875,
+                    absolute=ranges(rows, ("geometry", "length", "state", "phase"),
+                                    ("clocks", "drain", "through_sync")),
+                    phase_matched=ranges(matched, ("kind", "length", "state", "phase"),
+                                         ("clocks", "drain", "through_sync")),
+                    matched_contrasts=len(matched), all_contrasts=len(pairs))
     if packet["checkpoints"]:
         keys = ("visit", "phase", "gap", "state", "witnessed")
         index = {tuple(r[key] for key in keys): r for r in rows}
