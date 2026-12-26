@@ -6915,3 +6915,63 @@ The request SHA-256 is
 `5c5f24fd3d1de0d2cba47ceadb9e1a44db18878854e40663dcc851efa51b177e`.
 The exact ROMs, raw packets and paired comparison reports are under
 `Accu64Validation/runs/irg1-consecutive-bank-slip-5c5f24fd3d1d-scoped/`.
+
+## DSR1 isolated dirty write and clean successor
+
+The two direct NTSC SummerCart64 boots of #2467/`0x19` and
+/`0x1a` passed all 944 visits per boot on an Expansion Pak.
+Both used the archived 512-byte seed, quiet pre-field video,
+parked SP, enabled refresh, and the in-fixture DPC origin.
+Each first SW used PC `0x801a6400`. Both directions reacquired
+the BANK brackets on every visit and ran the same matrix in
+reciprocal order. The existing `0x02`, `0x15`, `0x17`, and
+`0x18` holdouts passed on the rebased ROM.
+
+The single-store quiet close took 40, 39, and 39 CPU clocks
+at DPC phases 0, 2, and 4 for both victims. The dirty victim
+added exactly 30 clocks to the quiet short pair and 10 clocks
+to each quiet padded pair in every phase. The ROM checks
+these phase-specific values and the exact late quiet plateau.
+Each visit had valid opening and closing triplets, resident
+tag checks, and pre-writeback and final backing witnesses.
+
+| Dirty arm | Earlier window, CPU clocks | Later window, CPU clocks |
+| --- | ---: | ---: |
+| First SW only | 39–40 | 39–40 |
+| Short pair | 168–169, 171 | 186–187 |
+| Pair with 32 extra clocks | 168–169, 171 | 186–187 |
+| Pair with 64 extra clocks | 168–169, 171 | 186–187 |
+
+The diagnostic windows use fitted aperture midpoints of +12–24
+and +52–64 CPU clocks from the first SW. Relative to the
+short-pair quiet cost, the common earlier shelf adds 58–59
+clocks and the later shelf adds 76–77. The earlier window
+includes a 171-clock observation for each pair in reverse order.
+Those apertures overlap more than one timing regime.
+Adding independent issue slots between the two stores left
+the absolute close on the same shelves. The single SW took
+its quiet time across both windows. The observed divergence
+therefore starts between first return and successor return.
+The intervals leave the individual outgoing offer and drain
+times unresolved.
+
+VI stays programmed for the full boot. A single Count grid
+fits the transition brackets in each order, and all 944
+withheld post brackets per order intersect the corresponding
+projections. The compatible periods overlap at approximately
+1972.001–1972.004 Count. The widest projected aperture is
+about 17 Count. Individual BANK states disagree with an
+alternating-bit model even where Count fits one grid.
+The decoder uses Count gaps for indexing and retains those
+disagreements. Active shelves remain diagnostic because their
+local apertures can straddle the ramp and adjacent shelf.
+
+The sealed ares `46423a92` and Mupen64Plus `7556378d`
+references passed both scored scopes. For each dirty pair gap,
+the earlier diagnostic window closed at 188–190 CPU clocks on
+the references. Their later window contained a range of closing
+times across the ramp. Both references reproduced the archived
+`0x17` and `0x18` payloads byte for byte.
+
+The scoped ROMs, raw packets, decoder, and exact-build proof
+are under `Accu64Validation/runs/dirty-single-write-window-39eb3357c7cd-scoped/`.
