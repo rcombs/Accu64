@@ -4168,6 +4168,53 @@ source receipts are under
 `Accu64Validation/runs/adr1-first-dirty-read-collision-418ad7a608a9-scoped/`.
 [Fixture and decoder](../cpu.md#locating-refresh-in-the-long-dirty-walk)
 
+### ADR1 continuous refresh crossover
+
+Independent direct NTSC Expansion Pak boots passed all 468 visits
+in both reciprocal orders of #1589/`5` and /`6`, in 566 and
+564 ms by guest Count. They grade 9 and 15 returns on the
+76–77-clock shelf and 48 and 44 on the 58–59-clock shelf. The
+128-load holdout independently supplies four late-shelf matches
+per boot. At the early opening, the first delayed return occurs
+at load 81. Through the two later shelves it occurs at load 80.
+All 79-load visits and the matched clean controls retain the
+exact quiet recurrence. The graded excess is already present
+at LW return, with two clocks remaining after the closing
+triplet to SYNC.
+
+The independent compare fit resolves opening age to 1.35–2.34
+CPU clocks from successive Cause brackets. It observes a
+526-half-line field and a line rate of 5958.3758–5958.3765 CPU
+clocks across both boots. The held-out visits contribute 33
+compare brackets and 99 coarse BANK brackets per boot, plus
+14 and 13 valid old/new marker inequalities. Eight marker
+visits have no observed BANK change across the marker and
+stay diagnostic. The resulting public BANK aperture remains
+about 32 CPU clocks wide. The fine compare-relative crossover
+distinguishes the two repeatable costs while leaving the exact
+internal read/write grants unresolved.
+
+The preceding calibration isolated a reverse visit at VI
+half-line 516 that targeted compare 4 of the next field. It
+showed the expected fresh low-to-high Cause transition after
+20,819 Count. Counting the seven intervening lines fixes the
+setup timeout for this case. The scored plateau and existing
+ADR1 timing bounds are unchanged.
+
+On the exact forward cartridge, the pinned ares `d1e095b7`
+and Mupen64Plus `d9def020` complete all 468 visits with
+clear fixture guards. Ares differs on 61 scored returns by
+−9…+16 CPU clocks. Mupen differs on 59 by −12…+15 CPU clocks.
+Both retain the exact quiet recurrence. The original Default
+scope passes 420/420 and the established forward prefix scope
+passes 612/612 on the same source.
+
+Addressed request SHA-256
+`4670681e6056da96b8a2ec64d06f24dc2faec5abeb36e6d581ac5934581518d3`.
+Exact ROMs, captures and signed comparisons are under
+`Accu64Validation/runs/adr1-continuous-refresh-pair-4670681e6056-scoped/`.
+[Fixture and decoder](../cpu.md#continuous-refresh-crossover)
+
 ## JSI2 JR/SC retained BD and rising IP2
 
 The direct NTSC SummerCart64 scope
