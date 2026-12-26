@@ -1770,21 +1770,23 @@ the console even when the RD64B is omitted.
 
 Selectors `0x104`, `0x108` and `0x14c` use the collision sweep's
 six-edge BANK calibration and take a fresh edge before each search.
-The cached worker projects the refresh phase of guard +62 Count.
-It starts the RI read-modify-write in the 158–854 Count interior,
-waiting for the next interior if necessary. Only the refresh pause
-moves. The offer stays relative to the PIF guard. The ROM checks
+The legacy and aperture workers project the phase of guard +70 Count
+and place the RI read-modify-write in the 164–868 Count interior.
+The posted worker projects guard +62 Count and uses the 158–854
+Count interior. Each waits for the next interior if necessary.
+Only the refresh pause moves. The offer stays relative to the PIF guard. The ROM checks
 that the disable stamp clears the preceding and following projected
 edges by at least 94 and 40 Count respectively, with at least 94
 Count left to the offer. It checks the RI echo, verifies the period
 against a post-visit edge and makes no RI reads during the exchange.
 
 After recovery and ACK, or on a bounded exit from the pause,
-the worker restores its stack frame, enables refresh and waits in
+the worker restores its saved registers, enables refresh and waits in
 registers for 512 BANK changes plus a two-microsecond drain. RDS1
 versions 11, 12 and 13 respectively include the calibration, both
 edge brackets, period bounds and upload ACK in the version 8 layout.
-The decoder also accepts archived packets with shorter rows.
+The legacy and aperture workers keep their saved return frame in
+prewarmed scratch. The decoder also accepts archived formats.
 
 The long targeted search requires explicit selection. The
 unsteered control uses the existing PFD1 observation approach.
@@ -1813,8 +1815,8 @@ word 205 or 206. The +480 Count control retires at word 149 or
 The score requires one candidate to account for both terminal
 brackets and all five recovery closes. It reports the miss
 in CPU clocks for the closest complete path when both fail.
-Versions 4 and 12 keep a bit for each matching path in the row and
-retain the actual Count halves, guard history, independent
+The packet keeps a bit for each matching path in the row and
+retains the actual Count halves, guard history, independent
 DPC origin and quiet SI_STATUS witness. The transition phase
 and the endpoint first-data times remain observations.
 
@@ -1948,6 +1950,46 @@ demand. One acquisition can exceed the 200 ms Default budget.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rd64-posted.z64 559 0x14c
 python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
+```
+
+#### Fixed conflict guard return
+
+Selector `0x150` keeps the +10850 CPU-clock opening tap from `0x148` and
+always loads the untouched destination-row guard. A clean conflict
+primer at +2048 CPU clocks precedes the cached sham for BANK 0, then
+the same order runs for BANK 1. The selector repeats that four-visit
+sequence with a directly bracketed transition near the historical BANK
+age. Both arms use the same uncached load PC, destination address,
+FE-only upload, guard phase, offer and recovery train.
+
+The quiet DPC/SI_STATUS witness labels the CPU/RCP phase. With scanout
+disabled, a measured horizontal period and a fresh rising BANK edge
+project the BANK at a pause lead of 356 Count. The worker accepts a
+position-76 guard only when the planned pause falls inside the
+requested BANK's quiet interior. The direct pass instead brackets the
+transition and aims to pause 112 Count after its upper tap. It keeps a
+356-Count lead when this fits the historical BANK-age window. An edge
+that arrives later shortens the pause while the RD64B offer stays fixed.
+The worker confirms the live BANK and gates the pause and RD64B
+independently. A visit that exhausts its
+bounded history search runs the ordinary exchange after a settled
+transition into the requested BANK. The ordinary visit is captured
+with its own history label and is excluded from position-76 comparisons.
+
+The capture retains the first guard close and every exact Count
+interval in the pre-offer acquisition, the realized pause lead, and
+the first Count tap after the RD64B store's SYNC. The primer and
+dependent load retain both halves of their open and close taps
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf).
+The ROM checks the fixed openings, BANK, untouched guard, upload,
+retirement, recovery and final state. The close alternatives remain
+observations. A matching offer and primer bracket can locate the first
+observed divergence at the dependent load. The sampler does not expose
+the internal RDRAM arbitration and return stages individually.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rdr-fixed.z64 559 0x150
+python3 -B tools/check_si_rd64_row.py --check mailbox.bin
 ```
 
 ### Settled direct PIF word latency
