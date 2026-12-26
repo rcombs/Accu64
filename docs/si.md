@@ -1765,8 +1765,12 @@ plus their own advance. Unsteered recovery stays observational.
 Each visit starts from the shared refresh sweep procedure.
 Automatic refresh stays enabled during history acquisition. The
 worker pauses it after the final guard and restores it after
-recovery and ACK, including on bounded failures. It checks RI at
-the endpoints and does not read RI in either observation loop.
+recovery and ACK, including on bounded failures. Before reading the
+retained trace and destination on the successful path, it observes
+a BANK transition and gives the resumed refresh command two
+microseconds to drain. This happens after the timed window.
+It checks RI at the endpoints and does not read RI in either observation
+loop.
 The long targeted search requires explicit selection. The
 unsteered control uses the existing PFD1 observation approach.
 
@@ -1850,6 +1854,47 @@ its own data. It bounds visibility of the SI write in that visit.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rd64-collision.z64 559 0x110
 python3 -B tools/check_si_rd64_steered.py --json --check mailbox.bin
+```
+
+### RD64B row primer and CPU return
+
+NTSC #559 selectors `0x138` through `0x148` in steps of four run RDR1.
+They use the RDS1 FE-only upload, the position-76 guard history and a
+`+528 Count +72 CPU clocks` guard-to-offer distance. One cached DPC
+origin and the three quiet SI_STATUS samples label the offer in each
+visit. The worker pauses automatic refresh after a settled RI BANK
+edge. The copied image and the live trace stay cache-resident through
+the PIF guard, offer, CPU load and terminal poll.
+
+At offer tap `+2048` CPU clocks, a dependent read at a common PC
+accesses either a cached sham, the destination's untouched guard word,
+or a clean conflicting row in the same bank at guard address
+`+0x2000`. Each treatment has separate first-word and same-row guard
+visits. The uncached observer uses a common PC and a fresh Count gate
+at `+10842`, `+10843`, `+10844`, `+10845` or `+10850`. Those
+offsets refer to the first Count tap. The LW follows seven CPU clocks
+later and its dependent consumer precedes the retained close triplet.
+Two additional visits pre-open a row on the other RDRAM device. One
+reads it at the collision opening and one reads it 96 CPU clocks earlier,
+at the same CPU/RCP residue. The terminal-only arm includes neither
+primer traffic nor an observer. All visits run in both orders.
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The history window ends after at most 6,144 intervals. A visit that
+reaches that limit brackets BANK and runs the same offer and observer
+with a fresh ordinary guard. The capture identifies that visit and
+retains the last attempted history mask. The ordinary arm checks the
+terminal slot with the RDS1 unsteered rule. A verified position-76
+visit checks the steered terminal slot and all five recovery closes.
+Both paths check primer and guard values, realized openings, RI state,
+BUSY and MI.SI, ACK, final destination and restoration. Terminal and
+load timing stamps are available with their Count halves. Compare
+collision data and closes only between visits with compatible history,
+phases and observer addresses. The collision outcomes are observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rdr1.z64 559 0x13c
+python3 -B tools/check_si_rd64_row.py --check mailbox.bin
 ```
 
 ### Settled direct PIF word latency
