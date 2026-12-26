@@ -59,6 +59,16 @@ rwo_image:
     li      $t0,RWO_SENTINEL
     move    $t2,$t0
     mtc1    $t0,$f4
+    /* The phase jump uses raw Count modulo three. If the opening would
+       straddle rollover, wait with only CP0 and cache-resident code. */
+    mfc0    $t7,$9
+    sltiu   $t7,$t7,-64
+    bnez    $t7,3f
+     nop
+2:  mfc0    $t7,$9
+    bltz    $t7,2b
+     nop
+3:
     li      $t9,LRS_CODE+RWO_PAD_OFF+20
     accu_count_phase_jump
 
