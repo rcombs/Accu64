@@ -12108,8 +12108,12 @@ python3 -B tools/check_rdp_depth_interior.py cold-a/mailbox.bin --check --rows
 
 Run `RUN 1582` followed by `RAW 1582` on an NTSC Expansion Pak
 console for the reciprocal sweep. Default #1583 uses eight visits
-at the +1232 and +1264 Count gates to check the first-return and
-tail regimes with both victim states. VRV1 reuses the HRP1
+at the +1232 and +1264 Count gates. At +1232 the visible excess lands
+on the clean victim's third demand and on the dirty victim's second
+demand. At +1264 the first demand carries the excess with either
+victim. The ROM checks both successors independently and retains the
+first-return and combined-tail checks. The full sweep grades the same
+zero-gap arms in both visit orders. VRV1 reuses the HRP1
 320-wide AA0 beam geometry for a three-load
 train. Both video modes keep `H_START=006c02ec`. The control closes the
 vertical window and leaves the beam running. Each mode starts after a
@@ -12130,13 +12134,16 @@ load, with both paths executing the same branch and delay slot.
 
 The packet keeps absolute Count and VI_CURRENT read brackets at the
 line-192 and line-194 edges, along with the prime bracket and a Count
-opening and dependent-use close for each load. Data stores, tag
-inspection and RI samples are outside the measured train. The decoder
-fits the field period inside the measured edge brackets for each
-contiguous segment and preserves the original stamps. Compare
-visible-minus-empty and dirty-minus-clean intervals with intersecting
-first-load openings and prime returns. RI agreement remains a separate
-witness.
+opening and dependent-use close for each load. For the graded successor
+arms, the sampler acknowledges VI at line 190, then brackets the fresh
+line-192 compare assertion through CP0 Cause with VI as the sole enabled
+MI source. It opens the first load on a checked phase relative to the
+guarded DPC origin and matches each visible visit to the empty visit
+with the same state, gate and repeat index. Their first opening and
+prime return must have common apertures relative to the compare edge.
+Data stores, tag inspection and RI samples are outside the measured
+train. The decoder preserves the raw stamps and fits the field period
+for wider observational sweeps. RI agreement remains a separate witness.
 
 The VR4300 write buffer can retain a dirty victim while the pipeline
 continues. The CPU manual describes that behavior and critical-word
