@@ -7851,6 +7851,68 @@ comparison still checks the upper bound, the resident contrast and the
 mixed-dirty interaction. The full #1555 grade and the timed sampler
 are unchanged. The raw packet retains both endpoints of every comparison.
 
+### Joint overlap audit
+
+The original resident band −7,950…−6,900 was rounded from the
+console hull −7,943…−6,907. That hull already includes the console's
+END and MI sampling uncertainty. Intersecting a new observed interval
+with it admits uncertainty on both sides. With a 527-Count new interval,
+for example, an observation of −8,477…−7,950 passes at its upper endpoint.
+The old compact value −7,950 alone cannot distinguish that result from
+an exact −7,950. The two passing ares Default receipts retain the scalar
+and no raw #1575 interval. The saved failing ares Default packet retains
+−8,966…−8,439 and therefore misses by 489 Count under the original rule.
+
+The qualified VPR1 rule caps each launch-relative MI.DP bracket at
+288 Count. It retains the 256-Count polling cadence and existing
+reference bands. The new constraint intersects each measured
+late-minus-early interval with its reference, then projects each
+pressure-minus-resident interaction back onto that same resident
+interval. The visit passes only if one resident delta satisfies both
+constraints in #1555, or the dirty constraint alone in #1575. The
+original independent check values are still shown in compact results.
+A joint-only failure reports the gap between the required resident
+endpoints. Scoped RAW diagnostics show the actual endpoints and
+feasible interval even when a valid measurement misses a timing band.
+
+The finer-poll scout preserved the fixed workload and the programmed
+post-burst cuts, then polled MI.DP alone every 64 Count after terminal
+CURRENT. Its 71…74 Count arm brackets resolved a valid reverse mixed-clean
+contrast of −9,414…−9,271, 36 Count beyond the established upper bound.
+The early mixed-clean IRQ in that visit was +187,971…188,042, earlier
+than the coarse-poll hardware controls. The retained poller avoids
+basing the grade on this changed observation path. The scout packet
+and the matched coarse-poll controls remain in the evidence archive.
+
+The final #1555 passes 12 visits on each of two independent direct
+SummerCart64 cold boots. Final #1575 passes four visits on each of two
+additional cold boots. All visits share a relative END launch aperture
+of +580…611 Count from the sampled 192 or 436 VI edge. Both observed
+RI BANK values occur before and after runs. These snapshots leave the
+precise refresh phase at the offer unresolved. The settled command,
+cache-tag, dirty-backing, color/depth and interrupt-ACK guards pass.
+Per-arm MI.DP age brackets span 260…266 Count. Every final console
+visit has a shared feasible resident interval. The host tests run
+432 cases with 42 optional skips, including exact endpoint contact,
+disjoint and oversized brackets, and mutually inconsistent overlaps.
+
+The pinned ares `46423a92` reruns the final #1575 and #1555 ROMs
+with all functional guards intact. The resident signed brackets are
+−8,968…−8,441 and −8,967…−8,442, respectively. They remain disjoint
+from the resident reference. The old Default and new scoped records
+preserve the same failing comparison to within three Count at the
+nearest endpoint.
+
+| Scope | ROM SHA-256 | Boot A raw SHA-256 | Boot B raw SHA-256 |
+| --- | --- | --- | --- |
+| #1555 | `af5f3e7c0e7eb17245139a43d6bf12a7eaa7366428e1b8ccc6be9a96b31bffd8` | `1c36cc6fa014ddd0271009c9654471d664f5654d18940e0ec1c61912d7c40f3d` | `1aeeeaaab47b971f1c65cc8a539b1fab062b6114b2b94fbc557b91c9fac89c75` |
+| #1575 | `ac7d4e82dd59f4cfa2ce3558799a88983ce91b410f9324b1d9e32577289f50c1` | `7892940bcb1db9062055c7be04724bac7f4d2145b5730c07e59f521ffc884bb9` | `2ae4330d2399675d8f1183a8f9cfed67741ce23830e1aaa2f60066532cc6713b` |
+
+The addressed request SHA-256 is
+`861c894f5c02905576ae29f8b54ada984b086d61bae377491cc9a30672de46fe`.
+The checksummed packets, ROMs, and interval analysis are under
+`Accu64Validation/runs/vpr1-overlap-audit-861c894f5c02-scoped/`.
+
 ## VRV1 same-page refill and dirty victim under scanout
 
 [VRV1](../rdp.md#vrv1-same-page-refill-and-dirty-victim-under-scanout)
