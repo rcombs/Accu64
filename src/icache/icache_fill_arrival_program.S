@@ -38,4 +38,29 @@ icl_fill_slots:
 icl_fill_sham_slots:
     nop
     ori   $v1,$zero,1
+
+    /* VR4300 manual §3.2.1. A resident loop adds whole three-clock
+       periods before B's request. The live loop and return occupy one
+       instruction line. The warm and sham arms check its cadence. */
+    .macro a_lead label,clocks
+    .balign IDR_LINE
+    .globl \label
+\label:
+    addiu $t5,$zero,((\clocks - 3) / 3)
+    nop
+    nop
+1:  addiu $t5,$t5,-1
+    bnez  $t5,1b
+     nop
+    jr    $ra
+     addiu $v0,$v0,1
+    .org \label + IDR_HELPER_BYTES
+    .endm
+
+    a_lead icl_a_lead60,60
+    a_lead icl_a_lead63,63
+    a_lead icl_a_lead66,66
+    a_lead icl_a_lead102,102
+    a_lead icl_a_lead105,105
+    a_lead icl_a_lead108,108
     .set pop

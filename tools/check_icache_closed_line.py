@@ -49,7 +49,12 @@ FILL_GATES = (2880, *range(2970, 2976), 3064)
 FILL_PATHS = ("original cold demand", "stamped cold demand", "stamped warm demand",
               "cold Fill I", "resident Fill I", "resident sham")
 FILL_REPEATS = 6 * len(FILL_PATHS)
-COMPARE_PROFILES = (6, *REFRESH_PROFILES, 13, 14, 16, ARRIVAL_PROFILE, FILL_PROFILE)
+EXIT_PROFILE = 30
+EXIT_GATES = (2840, 2970, 2972, 2974)
+EXIT_PATHS = (1, 2, 3, 5)
+EXIT_LEADS = ((60, 63, 66), (102, 105, 108))
+EXIT_REPEATS = 6 * len(EXIT_PATHS) * len(EXIT_LEADS[0])
+COMPARE_PROFILES = (6, *REFRESH_PROFILES, 13, 14, 16, ARRIVAL_PROFILE, FILL_PROFILE, EXIT_PROFILE)
 REFRESH_TREATMENTS = ("read-sham", "enable-write", "pause")
 PRIMERS = ("none", "same-page", "next-page")
 REMOTE_READS = ("none", "other-bank", "other-device")
@@ -70,7 +75,9 @@ PROFILES = {1: (PHASES, ROWS), 2: (SWEEP_PHASES, SWEEP_ROWS), 3: (NEAR_PHASES, N
             ARRIVAL_PROFILE: (tuple(f"gate_{age}" for age in ARRIVAL_GATES),
                               4 * len(ARRIVAL_GATES) * ARRIVAL_REPEATS),
             FILL_PROFILE: (tuple(f"gate_{age}" for age in FILL_GATES),
-                           4 * len(FILL_GATES) * FILL_REPEATS)}
+                           4 * len(FILL_GATES) * FILL_REPEATS),
+            EXIT_PROFILE: (tuple(f"gate_{age}" for age in EXIT_GATES),
+                           4 * len(EXIT_GATES) * EXIT_REPEATS)}
 KEY = ("visit", "placement", "phase")
 
 
@@ -105,8 +112,9 @@ def decode(raw):
              7: PAIR_TAPS, 8: REFRESH_STAMP, 9: PRIMER_STAMP, 10: PRIMER_STAMP,
              11: PRIMER_STAMP, 12: PRIMER_STAMP, 13: SOURCE_STAMP, 14: SOURCE_STAMP,
              15: SINGLE_STAMP, 16: SINGLE_STAMP, ARRIVAL_PROFILE: ARRIVAL_STAMP,
-             FILL_PROFILE: FILL_STAMP}.get(version)
-    fill = version == FILL_PROFILE
+             FILL_PROFILE: FILL_STAMP, EXIT_PROFILE: FILL_STAMP}.get(version)
+    hold_exit = version == EXIT_PROFILE
+    fill = version == FILL_PROFILE or hold_exit
     arrival = version == ARRIVAL_PROFILE or fill
     tapped = version in (5, 7)
     source_probe = version in (13, 14)
@@ -134,14 +142,19 @@ def decode(raw):
         treatment = None
         if arrival:
             arm = stamps[4]
-            repeats = FILL_REPEATS if fill else ARRIVAL_REPEATS
-            gates = FILL_GATES if fill else ARRIVAL_GATES
+            repeats = EXIT_REPEATS if hold_exit else FILL_REPEATS if fill else ARRIVAL_REPEATS
+            gates = EXIT_GATES if hold_exit else FILL_GATES if fill else ARRIVAL_GATES
             repeat = index % repeats
             ordered = repeats - 1 - repeat if visit else repeat
             path = ordered // 6 if fill else 0
+            lead_index = 0
+            if hold_exit:
+                lead_index, slot = divmod(path, len(EXIT_PATHS))
+                path = EXIT_PATHS[slot]
             expected_arm = 0 if path in (2, 4, 5) else 6
             if not failed and (arm != expected_arm or placement != 1 or collide or line != 124 or
-                               (anchor_line, age) != (122, gates[phase]) or fill and stamps[13] != path):
+                               (anchor_line, age) != (122, gates[phase]) or
+                               fill and stamps[13] != path + lead_index * len(FILL_PATHS)):
                 raise ValueError("Invalid ICL1 arrival schedule")
         elif version in SINGLE_PROFILES:
             arm = stamps[4]
@@ -254,6 +267,8 @@ def decode(raw):
                     if fill:
                         entry0, entry1 = stamps[14:16]
                         rows[-1].update(path=FILL_PATHS[path], path_index=path, entered=[entry0, entry1])
+                    if hold_exit:
+                        rows[-1]["a_delay"] = EXIT_LEADS[mode][lead_index]
                     if cycles is not None and not failed:
                         half = elapsed(b0, b1)
                         if half not in (0, 1):

@@ -29,6 +29,7 @@ enum {
     ICL_PRIMED_SINGLE_PACKET = 15, ICL_PRIMED_COMPARE_PACKET = 16,
     ICL_ARRIVAL_PACKET = 22, ICL_ARRIVAL_ARMS = 12, ICL_ARRIVAL_CELLS = 26,
     ICL_FILL_PACKET = 27, ICL_FILL_CELLS = 8,
+    ICL_EXIT_PACKET = 30, ICL_EXIT_CELLS = 4, ICL_EXIT_LEADS = 3, ICL_EXIT_PATHS = 4,
     ICL_IRQ_SPACING_LINES = 64,
     ICL_ARRIVAL_PAUSED_BIT = 1,
 };
@@ -48,6 +49,8 @@ enum { ICL_SINGLE_ROWS = VISITS * ICL_MODES * ICL_SINGLE_CELLS * ICL_SINGLE_ARMS
 enum { ICL_ARRIVAL_ROWS = VISITS * ICL_MODES * ICL_ARRIVAL_CELLS * ICL_ARRIVAL_ARMS };
 enum { ICL_FILL_ARMS = ICL_FILL_PATHS * ICL_NEAR_PHASES };
 enum { ICL_FILL_ROWS = VISITS * ICL_MODES * ICL_FILL_CELLS * ICL_FILL_ARMS };
+enum { ICL_EXIT_ARMS = ICL_EXIT_LEADS * ICL_EXIT_PATHS * ICL_NEAR_PHASES };
+enum { ICL_EXIT_ROWS = VISITS * ICL_MODES * ICL_EXIT_CELLS * ICL_EXIT_ARMS };
 enum { ICL_REFRESH_ROWS = VISITS * ICL_MODES * ICL_SINGLE_CELLS * ICL_REFRESH_ARMS };
 
 _Static_assert((unsigned)ICL_SWEEP_ROWS <= ICL_ROWS, "Far sweep fits the ICL packet");
@@ -161,6 +164,9 @@ _Static_assert(sizeof(struct icl_report) + ICL_ARRIVAL_ROWS * (sizeof(struct icl
 _Static_assert(sizeof(struct icl_report) + ICL_FILL_ROWS * (sizeof(struct icl_row) +
                sizeof(struct icl_fill_stamp)) + sizeof(struct icl_fill_tail) <= ACCU_probe_packet_BYTES,
                "Fill comparison fits the ICL packet");
+_Static_assert(sizeof(struct icl_report) + ICL_EXIT_ROWS * (sizeof(struct icl_row) +
+               sizeof(struct icl_fill_stamp)) + sizeof(struct icl_fill_tail) <= ACCU_probe_packet_BYTES,
+               "Hold-exit comparison fits the ICL packet");
 _Static_assert(offsetof(struct icl_arrival_trace, before) == 28 &&
                offsetof(struct icl_arrival_trace, returned) == 52 &&
                offsetof(struct icl_arrival_trace, entered) == 60,
@@ -172,6 +178,8 @@ extern const uint32_t icl_compare_runner[], icl_compare_open[], icl_compare_pair
 extern const uint32_t icl_arrival_runner[], icl_arrival_open[], icl_arrival_pair[], icl_arrival_close[];
 extern const uint32_t icl_fill_arrival_runner[], icl_fill_arrival_open[], icl_fill_arrival_pair[], icl_fill_arrival_close[];
 extern const uint32_t icl_b_first_image[], icl_fill_slots[], icl_fill_sham_slots[];
+extern const uint32_t icl_a_lead60[], icl_a_lead63[], icl_a_lead66[];
+extern const uint32_t icl_a_lead102[], icl_a_lead105[], icl_a_lead108[];
 extern const uint32_t icl_refresh_runner[], icl_refresh_open[], icl_refresh_pair[], icl_refresh_close[];
 extern const uint32_t icl_dirty_runner[], icl_dirty_open[], icl_dirty_pair[], icl_dirty_close[];
 extern const uint32_t icl_source_runner[], icl_source_open[], icl_source_pair[], icl_source_close[];
@@ -195,6 +203,20 @@ static const unsigned icl_arrival_ages[ICL_ARRIVAL_CELLS] ICL_DATA = {
 
 static const unsigned icl_fill_ages[ICL_FILL_CELLS] ICL_DATA = {
     2880, 2970, 2971, 2972, 2973, 2974, 2975, 3064,
+};
+
+/* In each vertical mode, sweep around quiet reaching the later held
+   outcome. Multiples of three preserve the offer's CPU/RCP residue. */
+static const unsigned icl_exit_ages[ICL_EXIT_CELLS] ICL_DATA = {2840, 2970, 2972, 2974};
+static const uint8_t icl_exit_lead[ICL_MODES][ICL_EXIT_LEADS] ICL_DATA = {
+    {60, 63, 66}, {102, 105, 108},
+};
+static const uint32_t *const icl_exit_a[ICL_MODES][ICL_EXIT_LEADS] ICL_DATA = {
+    {icl_a_lead60, icl_a_lead63, icl_a_lead66},
+    {icl_a_lead102, icl_a_lead105, icl_a_lead108},
+};
+static const uint8_t icl_exit_path[ICL_EXIT_PATHS] ICL_DATA = {
+    ICL_DEMAND_FIRST_COLD, ICL_DEMAND_FIRST_WARM, ICL_FILL_COLD, ICL_FILL_SHAM,
 };
 
 static ICL_CODE unsigned icl_near_pairs(unsigned gate)
@@ -460,7 +482,8 @@ static ICL_CODE unsigned icl_sweep_visit(struct icl_row *r, unsigned index, icl_
         if (fill) {
             fill->entered[0] = trace.entered[0];
             fill->entered[1] = trace.entered[1];
-            if (fill->path == ICL_DEMAND_FIRST_COLD || fill->path == ICL_DEMAND_FIRST_WARM) {
+            const unsigned path = fill->path % ICL_FILL_PATHS;
+            if (path == ICL_DEMAND_FIRST_COLD || path == ICL_DEMAND_FIRST_WARM) {
                 if (trace.entered[0] - c->open > trace.returned[0] - c->open ||
                     trace.entered[1] - trace.entered[0] > 1)
                     failed |= BAD_PHASE;
@@ -600,7 +623,8 @@ static ICL_CODE void icl_sweep_score(struct accu_result *result, const struct ic
 }
 
 static ICL_CODE void icl_arrival_score(struct accu_result *result, const struct icl_report *p,
-                                      const struct icl_arrival_tail *tail, const struct icl_fill_tail *fill)
+                                      const struct icl_arrival_tail *tail, const struct icl_fill_tail *fill,
+                                      bool hold_exit)
 {
     static const uint8_t quiet_cost[] ICL_DATA = {54, 52, 9, 53, 53, 9};
     static const int8_t endpoint_offset[] ICL_DATA = {0, -2, 0, -1, -1, 0};
@@ -611,7 +635,8 @@ static ICL_CODE void icl_arrival_score(struct accu_result *result, const struct 
         const struct cut *const c = &r->sample.cut;
         const struct icl_fill_stamp *const f = fill ? &fill->stamp[i] : NULL;
         const struct icl_arrival_stamp *const s = f ? &f->arrival : &tail->stamp[i];
-        const unsigned path = f ? f->path : ICL_DEMAND_ORIGINAL;
+        const unsigned path = f ? f->path % ICL_FILL_PATHS : ICL_DEMAND_ORIGINAL;
+        const int32_t lead = hold_exit ? icl_exit_lead[r->mode][f->path / ICL_FILL_PATHS] : 0;
         const unsigned first_half = 2 - (c->open - s->single.phase.pre_open);
         const unsigned last_half = s->single.phase.post_close - c->close - 1;
         const unsigned phase = (2 * ((c->open - origin) % 3) + first_half) % 6;
@@ -622,7 +647,7 @@ static ICL_CODE void icl_arrival_score(struct accu_result *result, const struct 
         const int32_t observed = entry_mark
             ? 2 * (f->entered[0] - c->open) + (f->entered[1] - f->entered[0]) - first_half
             : returned;
-        const int32_t quiet = quiet_cost[path] + (!resident_control && phase % 3 == 2);
+        const int32_t quiet = quiet_cost[path] + lead + (!resident_control && phase % 3 == 2);
         accu_timing_check(result, cycles - returned, 3, 3);
         if (entry_mark)
             accu_timing_check(result, returned - observed, 7, 7);
@@ -646,13 +671,12 @@ static ICL_CODE void icl_arrival_score(struct accu_result *result, const struct 
         /* A direct IRQ puts B after the short empty-V interlock when
            refresh is paused. The wider unbracketed sweep crosses it. */
         const bool quiet_visit = resident_control || (empty_pause && direct_irq) ||
-                                 57 + (phase % 3 == 2) + 32 < first_irq ||
+                                 57 + lead + (phase % 3 == 2) + 32 < first_irq ||
                                  last_irq < -(int32_t)late_margin[paused][r->mode];
         accu_timing_check(result, observed, quiet, quiet_visit ? quiet : INT32_MAX);
 
-        /* A low followed by a high in the adjacent Cause slots dates
-           IP2 directly and places the offer inside the sustained hold
-           when either VI or refresh can still be using RDRAM. */
+        /* Adjacent low and high Cause samples date IP2 directly and
+           select the deadlines for this CPU/RCP and vertical phase. */
         if (resident_control || !direct_irq || empty_pause)
             continue;
         unsigned first_high = 1;
@@ -662,9 +686,19 @@ static ICL_CODE void icl_arrival_score(struct accu_result *result, const struct 
         const unsigned residue = (phase + first_high + 3 - ICL_IRQ_FIRST % 3) % 3;
         if (residue < 2) {
             const int32_t offset = endpoint_offset[path];
-            const int32_t slow = (r->mode == 0 ? 124 + (int32_t)residue : paused ? 93 : 168) + offset;
-            const int32_t fast = r->mode == 0 ? 123 + offset : slow - 2 + residue;
+            int32_t slow = (r->mode == 0 ? 124 + (int32_t)residue : paused ? 93 : 168) + offset;
+            int32_t fast = r->mode == 0 ? 123 + offset : slow - 2 + residue;
             const int32_t from_irq = observed - irq;
+            if (hold_exit) {
+                /* A request near the exit can be held until either
+                   deadline or finish on its own quiet schedule. The
+                   two alternatives converge at the later deadline. */
+                const int32_t quiet_from_irq = quiet - irq;
+                if (fast < quiet_from_irq)
+                    fast = quiet_from_irq;
+                if (slow < quiet_from_irq)
+                    slow = quiet_from_irq;
+            }
             const int32_t expected = from_irq == slow ? slow : fast;
             accu_timing_check(result, from_irq, expected, expected);
         }
@@ -688,7 +722,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
     void *const code = ACCU_SCRATCH(idr_runner);
     void *const plane = ACCU_SCRATCH(timed_scanout);
     const bool tapped = argument == ICL_TAP_PROFILE;
-    const bool fill = argument == ICL_FILL_PAUSED || argument == ICL_FILL_ENABLED;
+    const bool hold_exit = argument == ICL_FILL_EXIT_ENABLED;
+    const bool fill = hold_exit || argument == ICL_FILL_PAUSED || argument == ICL_FILL_ENABLED;
     const bool arrival = fill || argument == ICL_ARRIVAL_PAUSED || argument == ICL_ARRIVAL_ENABLED;
     const bool paused = argument == ICL_ARRIVAL_PAUSED || argument == ICL_FILL_PAUSED;
     const bool dirty_bank = argument == ICL_DIRTY_PROFILE;
@@ -699,7 +734,7 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
     const bool guarded = argument == 3 || argument == 4 || tapped;
     const bool split = argument == 5 || argument == 6 || (compare && !gated);
     const bool reverse = source_probe || (argument & 1) == 0;
-    const unsigned rows = fill ? ICL_FILL_ROWS : arrival ? ICL_ARRIVAL_ROWS : gated ? ICL_REFRESH_ROWS : tapped ? ICL_TAP_ROWS :
+    const unsigned rows = hold_exit ? ICL_EXIT_ROWS : fill ? ICL_FILL_ROWS : arrival ? ICL_ARRIVAL_ROWS : gated ? ICL_REFRESH_ROWS : tapped ? ICL_TAP_ROWS :
                           split ? ICL_SINGLE_ROWS : guarded ? ICL_NEAR_ROWS : ICL_SWEEP_ROWS;
     struct icl_near_tail *const near = guarded ? (void *)&p->row[rows] : NULL;
     struct icl_single_tail *const single = split && !source_probe && !arrival ? (void *)&p->row[rows] : NULL;
@@ -723,7 +758,7 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
     memset(p, 0, bytes_to_clear);
     p->magic = ICL_MAGIC;
     p->version = source_probe ? argument : dirty_bank ? 12 : remote ? 11 : primed ? 10 : gated ? 9 :
-                 fill ? ICL_FILL_PACKET : arrival ? ICL_ARRIVAL_PACKET : compare ? ICL_PRIMED_COMPARE_PACKET : tapped ? 7 :
+                 hold_exit ? ICL_EXIT_PACKET : fill ? ICL_FILL_PACKET : arrival ? ICL_ARRIVAL_PACKET : compare ? ICL_PRIMED_COMPARE_PACKET : tapped ? 7 :
                  split ? ICL_PRIMED_SINGLE_PACKET :
                  guarded ? 3 : 2;
     p->stride = sizeof(struct icl_row);
@@ -805,9 +840,9 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
             const uint32_t status = C0_STATUS();
             C0_WRITE_STATUS(status & ~1u);
             unsigned slot = 0;
-            const unsigned cells = fill ? ICL_FILL_CELLS : arrival ? ICL_ARRIVAL_CELLS : tapped ? ICL_TAP_CELLS : split || gated ? ICL_SINGLE_CELLS :
+            const unsigned cells = hold_exit ? ICL_EXIT_CELLS : fill ? ICL_FILL_CELLS : arrival ? ICL_ARRIVAL_CELLS : tapped ? ICL_TAP_CELLS : split || gated ? ICL_SINGLE_CELLS :
                                    guarded ? ICL_NEAR_CELLS : ICL_SWEEP_COUNT + 1;
-            const unsigned arms = fill ? ICL_FILL_ARMS : arrival ? ICL_ARRIVAL_ARMS : gated ? ICL_REFRESH_ARMS :
+            const unsigned arms = hold_exit ? ICL_EXIT_ARMS : fill ? ICL_FILL_ARMS : arrival ? ICL_ARRIVAL_ARMS : gated ? ICL_REFRESH_ARMS :
                                   tapped ? ICL_TAP_ARMS : split ? ICL_SINGLE_ARMS : PLACEMENTS;
             for (unsigned phase = 0; phase < cells; ++phase) {
                 const unsigned age = tapped ? phase % ICL_TAP_GATES : guarded ? phase % ICL_NEAR_GATES : phase;
@@ -815,7 +850,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
                 const unsigned programmed = guarded ? ICL_NEAR_FIRST + ICL_NEAR_STEP * age
                                                     : ICL_SWEEP_FIRST + ICL_SWEEP_STEP * (age + (split || gated));
                 const struct icl_gate sweep_gate = {
-                    arrival ? (fill ? icl_fill_ages[age] : icl_arrival_ages[age]) - ICL_SINGLE_DELAY :
+                    arrival ? (hold_exit ? icl_exit_ages[age] : fill ? icl_fill_ages[age] : icl_arrival_ages[age]) -
+                                  ICL_SINGLE_DELAY :
                     tapped || prefix ? icl_gates[ICL_CROSS_TRAIN].age : programmed,
                     2, tapped ? icl_tap_pairs[age] : guarded ? icl_near_pairs(age) : 1, 0,
                 };
@@ -868,12 +904,16 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
                             cut->arm = plan & 1 ? ICL_HOT_COLD : ICL_HOT_HOT;
                         }
                     } else if (f) {
-                        const unsigned path = (visit ? arms - 1 - arm : arm) / ICL_NEAR_PHASES;
+                        const unsigned cell = (visit ? arms - 1 - arm : arm) / ICL_NEAR_PHASES;
+                        const unsigned lead_index = hold_exit ? cell / ICL_EXIT_PATHS : 0;
+                        const unsigned path = hold_exit ? icl_exit_path[cell % ICL_EXIT_PATHS] : cell;
                         const bool entry_mark = path == ICL_DEMAND_FIRST_COLD || path == ICL_DEMAND_FIRST_WARM;
                         const bool cold = path <= ICL_DEMAND_FIRST_COLD || path == ICL_FILL_COLD;
-                        f->path = path;
+                        f->path = path + lead_index * ICL_FILL_PATHS;
                         cut->arm = cold ? ICL_DELAYED_HOT_COLD : ICL_HOT_HOT;
                         if (arm % ICL_NEAR_PHASES == 0) {
+                            if (hold_exit)
+                                accu_install_code(ACCU_SCRATCH(idr_a), icl_exit_a[mode][lead_index], IDR_HELPER_BYTES);
                             accu_install_code(b_helper, entry_mark ? icl_b_first_image : b_images[entry],
                                               IDR_HELPER_BYTES);
                             const uint32_t *const slots = path == ICL_FILL_SHAM ? icl_fill_sham_slots :
@@ -917,6 +957,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
                     }
                 }
                 if (fill) {
+                    if (hold_exit)
+                        accu_install_code(ACCU_SCRATCH(idr_a), a_images[entry], IDR_HELPER_BYTES);
                     accu_install_code(b_helper, b_images[entry], IDR_HELPER_BYTES);
                     accu_install_code(b_slot, original_b, 2 * sizeof *original_b);
                 }
@@ -966,7 +1008,7 @@ finish:
     if (p->flags)
         return;
     if (arrival)
-        icl_arrival_score(result, p, arrival_tail, fill_tail);
+        icl_arrival_score(result, p, arrival_tail, fill_tail, hold_exit);
     else
         icl_sweep_score(result, p, near, single, tapped, refresh, source);
 }
