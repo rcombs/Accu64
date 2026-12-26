@@ -2909,6 +2909,53 @@ python3 -B tools/check_si_posted_read.py control.bin --reference cold-b.bin --js
 [Console qualification](qualification/si.md#direct-reads-after-a-zero-command-pif-control-word-write)
 
 
+### Posted turn at the last two neutral PIF words
+
+#559 selectors `0x15c` and `0x160` run the `SNW1` matrix in forward
+and reverse order on NTSC. The same cached SW and LW cross physical
+`0x1fc007f8` and `0x1fc007fc` in both directions, including both
+same-word controls. The packet starts with an empty channel list and
+distinct data in the last two words. The upload, timed zero stores
+and restoration all carry a zero command byte. The test restores
+the incoming PIF RAM, SI_DRAM_ADDR and interrupt-mask state.
+
+The copied worker uses PWC1's prior dependent PIF return and the
+three-stamp Count-half gate. Two reference ages, +8,256 and +288
+Count, share eight programmed phases of a 48-Count period. The
+13 LW cuts from +64 to +4,096 Count use the same instruction slot.
+Only cached instructions and Count reads fall between the offer and
+LW. A separate pair polls SI_STATUS until idle with its samples in
+registers, then samples raw MI. No-store reads at +4,096 Count
+measure both data addresses on the same path. The DPC Count
+origin gives the actual CPU/RCP issue phases independently of the
+serial phase.
+
+The ROM checks the seeded and written values, post-read SI and MI,
+and packet and ownership restoration. It checks the return against
+the PWC1 serial lattice with its dependent-use aperture. At the
+early cuts through +480 Count, the LW opens before the corresponding
+STATUS-only visit's last busy sample and returns after its first
+idle sample. At +4,096 Count the LW opens after that pair's idle
+bracket. The recent-reference poll also clears at least one full
+serial period later than the quiet poll at the same word and
+programmed phase.
+
+The packet carries the actual reference, store and LW Count
+triplets, the post-read SI_STATUS and raw MI bounds, the first,
+last-busy and first-idle STATUS observations, the raw MI bracket,
+and the completion, ACK and backing words. The decoder pairs
+actual CPU/RCP and serial phases and compares the full candidate
+serial slots. It reports unmatched openings separately.
+
+~~~sh
+python3 -B tools/check_si_neutral_turn.py reverse.bin --reference forward.bin --check --json neutral-turn.json
+~~~
+
+[VR4300 User's Manual, §§4.6.7, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+[SGI SI register and PIF RAM definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L803)
+[Original-console qualification](qualification/si.md#posted-turn-at-the-last-two-neutral-pif-words)
+
+
 ### Posted PIF address selection across CPU and RCP phases
 
 Use `RUN 559 00000010` followed by `RAW 559` on NTSC with the
