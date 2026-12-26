@@ -2409,6 +2409,68 @@ cold mailbox matched USB. The same ROM passed the original 32-visit
 DCT1 scope. Source, raw packets and signed comparisons are under
 `Accu64Validation/runs/a06320d5fb4012a0d0de678f1334134e8af80e11944e968dbad8213599efb16a/`.
 
+## Triple replacement timing
+
+[DTR1 #797:0x10](../cpu.md#triple-replacement-timing) passed all
+108 visits on each of two independent direct SummerCart64 NTSC
+Expansion Pak boots. Both used scope ROM
+`1be898045284be3fe53cd2432eaeaa774d2b2bbf9a647d8aee4baf48a7932308`.
+The raw packet hashes are
+`3b50a941ef3ff9d4ca1aa969a26a273766e7e3646b928817df207d81dc81918d`
+and `252024a428c304035a36ea6484e95f4a314375cea508a41aade8a52162439909`.
+
+The last deliberate RDRAM read before the train was the leading guard
+at physical `0x1bc1bc`. Demand and alias began at `0x1bc1c0` and
+`0x1be1c0`. The worker loop, middle LWC1, adjacent final LWC1 and final
+MFC1 were at `0x801af800`, `0x801af81c`, `0x801af83c` and
+`0x801af840`. The final LWC1 advances by one slot in its spaced arm.
+The sampled RI edge brackets were at most 30 Count wide. The union of
+realized opening-age brackets was +291…325 Count in the forward pass
+and +547…581 in reverse. The latest possible post-SYNC age was 1,416
+Count. VI passed halfline 192 before the RI poll and read 194, 196
+or 198 after the train, with a live H window and an empty V window.
+The quiet DPC sampler anchored all three CPU opening phases. Each
+phase and treatment had identical reconstructed CPU clocks across
+the two RI ages and two independent boots.
+
+| Treatment | Adjacent CPU clocks | LW to SW spacing delta | LWC1 to MFC1 spacing delta |
+| --- | ---: | ---: | ---: |
+| Resident | 172 | 0 | −8 |
+| First clean | 460…461 | −2…−1 | −2…−1 |
+| Last clean | 436…437 | 0 | −3…0 |
+| All clean | 1,010…1,012 | −24…−21 | −23 |
+| First dirty | 1,203…1,205 | 0 | −3…0 |
+| All dirty | 1,663…1,664 | 0 | 0 |
+
+The table combines three exact phase rows for display. The ROM grades
+every row against its own phase, with absolute clocks and signed
+replacement deltas. In the adjacent schedule first-only, last-only,
+and all-clean replacement add +288…289, +264…265, and +838…840 clocks
+over resident. First-dirty and all-dirty add +192…195 and +652…654
+over all-clean. The two COP1 dependency slots on the warm path
+come from the instruction schedule. External memory time and SClock
+alignment follow the controlled console measurements. The separate
+post-SYNC stamp was four Count after the issue close in every visit.
+[VR4300 manual §4.6.5, load interlock](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§7.5.6, COP1 timing](https://hack64.net/docs/VR43XX.pdf#page=230) ·
+[§11.3.2, replacement and SClock alignment](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The scout preserved the same timing values but could evict dirty
+aliases belonging to the unmeasured tail during capture bookkeeping.
+The failing first-dirty checksums identified backing updates in records
+24–31. The final worker prepares only the eight measured records
+and still compares the full backing and guard ranges. The original
+32-record DTI1 and the later-load RSO1 profiles passed their independent
+184- and 164-visit cold controls on the same executable. The compact
+Default #797 single-edge preflight passed with 5,189 Count. Its 246 ms
+host command-to-test-end interval includes report transport.
+The host suite ran 431 tests with 42 optional skips.
+
+The addressed handoff SHA-256 is
+`fcfceb81c5d603713eed4f743671b966ce0b0860e640daba26a7c7507b224014`.
+The ROMs, scout failure, request and raw packets are under
+`Accu64Validation/runs/triple-replacement-timing-score-fcfceb81c5d6-scoped/`.
+
 ## Demand I-cache refill locality
 
 The [IDL1 #1513:2 profile](../cpu.md#demand-i-cache-refill-locality)
