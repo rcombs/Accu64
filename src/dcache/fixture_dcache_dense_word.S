@@ -21,7 +21,7 @@
     mtc0    $t1,$29
     .endm
 
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0, midpoint=0, crossing=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0, gap=0, midpoint=0, crossing=0, fine=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -46,12 +46,16 @@
     lw      $s6,DWS_AGE($s2)
     lw      $s7,DWS_ANCHOR($s2)
     sll     $s3,$s3,4
+    .if \fine
+    addiu   $s4,$zero,16*DCF_LINES
+    .else
     move    $s4,$s3
     sltiu   $t0,$s4,DWS_CACHE_BYTES
     bnez    $t0,.Lsize\@
      nop
     addiu   $s4,$zero,DWS_CACHE_BYTES
 .Lsize\@:
+    .endif
     .endif
     lui     $s5,0xa440
     bal     1f
@@ -65,6 +69,8 @@
 dpt_hold_warm_limit:
     .endif
     addiu   $t1,$t0,DPX_IMAGE_BYTES
+    .elseif \fine
+    addiu   $t1,$t0,DCF_IMAGE_BYTES
     .elseif \gap
     addiu   $t1,$t0,DVP_GAP_IMAGE_BYTES
     .else
@@ -121,6 +127,12 @@ dpt_mixed_donors:
     lw      $t1,4($t0)
     sw      $t1,DWS_PRIME($s2)
     lw      $a3,DWS_WITNESS($s2)
+    .if \fine
+    b       .Lfine_arm\@
+     move   $v1,$a3
+    .org \image + (dws_loop - dws_image) - 4
+.Lfine_open\@:
+    .else
     .if \vertical
     move    $s1,$a3
     lw      $a3,DSV_PHASE($s2)
@@ -300,6 +312,7 @@ dpt_hold_compare_arm:
     nop
     nop
     .endif
+    .endif
     mfc0    $t0,$9
     .if \crossing == 3
     /* The first three allocating returns stay in registers through
@@ -400,6 +413,14 @@ dsm_second_slots:
     sw      $a2,12($a0)
     .endif
     mfc0    $t1,$9
+    .if \fine
+    nop
+    nop
+    mfc0    $s1,$9
+    nop
+    nop
+    mfc0    $v0,$9
+    .endif
     .if \midpoint
     .if \crossing != 3
     .if \crossing
@@ -585,6 +606,26 @@ dsv_next_slots:
     lw      $t6,0($a3)
     mfc0    $t7,$9
     .endif
+    .if \fine
+    sw      $k0,DCF_OPEN_1($s2)
+    sw      $k1,DCF_OPEN_2($s2)
+    sw      $s1,DCF_CLOSE_2($s2)
+    sw      $v0,DCF_CLOSE_3($s2)
+    sw      $t9,DCF_EDGE_CHECK($s2)
+    sw      $v1,DCF_RISE_CAUSE($s2)
+    sw      $t8,DCF_POLLS_LEFT($s2)
+    lw      $a2,16($a3)
+    sw      $a2,DCF_UNTOUCHED($s2)
+    lui     $a0,0xa470
+    mfc0    $v0,$9
+    lw      $a2,16($a0)
+    mfc0    $v1,$9
+    sw      $v0,DCF_RI_AFTER($s2)
+    sw      $v1,DCF_RI_AFTER+4($s2)
+    sw      $a2,DCF_RI_AFTER+8($s2)
+    lw      $t8,DCF_ARM_BEAM($s2)
+    addiu   $t9,$zero,DCF_ANCHOR
+    .endif
     .if \sweep
     /* The first untouched dirty victim stays resident through the close. */
     lw      $a2,16($a3)
@@ -638,7 +679,7 @@ dsv_next_slots:
     sw      $t3,DSV_SINK_DATA+12($s2)
 6:
     .endif
-    .if \sweep
+    .if \sweep || \fine
     move    $a0,$s0
     move    $s4,$s3
     .elseif \crossing == 2
@@ -700,6 +741,74 @@ dsv_next_slots:
     mtc0    $t7,$29
     jr      $ra
      nop
+    .if \fine
+.Lfine_arm\@:
+    /* Finish the RI and beam reads before the fixed VI Cause loop. The
+       refresh transfer remains enabled throughout the timed store train. */
+    lui     $t2,0xa470
+    mfc0    $t0,$9
+    lw      $t1,16($t2)
+    mfc0    $t3,$9
+    sw      $t0,DCF_RI_BEFORE($s2)
+    sw      $t3,DCF_RI_BEFORE+4($s2)
+    sw      $t1,DCF_RI_BEFORE+8($s2)
+    lw      $t0,16($s5)
+    sw      $t0,DCF_ARM_BEAM($s2)
+    mfc0    $t0,$13
+    andi    $t1,$t0,0x400
+    bnez    $t1,.Lfailure\@
+     sw     $t0,DCF_CLEAR_CAUSE($s2)
+    lw      $s6,DCF_ORIGIN($s2)
+    lw      $v0,DCF_JUMP($s2)
+    move    $a0,$s0
+    addu    $a1,$s0,$s3
+    li      $a2,0x13579bdf
+    li      $t8,DCF_POLL_LIMIT
+    /* The phase macro targets the third Count of an eight-clock
+       triplet. Here the first Count is phase 5 and Cause follows it. */
+    bal     1f
+     ori    $a3,$zero,1
+1:  addiu   $t9,$ra,.Lfine_phase\@-1b-8
+    accu_count_phase_jump $s6
+    .rept 5
+    nop
+    .endr
+    b       .Lfine_phase\@
+     nop
+.Lfine_phase\@:
+    mfc0    $k0,$9
+.Lfine_irq\@:
+    /* The COMPARE interrupt is the only unmasked MI source. Keep the
+       six-clock cadence phase-locked to DPC. The Count at +5 from
+       Cause also identifies the previous low sample exactly one loop
+       earlier. A negative countdown exits the same branch on timeout. */
+    mfc0    $t3,$13
+    addiu   $t8,$t8,-1
+    sll     $t4,$t3,21
+    or      $t4,$t4,$t8
+    bgez    $t4,.Lfine_irq\@
+     mfc0   $s7,$9
+    bltz    $t8,.Lfailure\@
+     nop
+    mfc0    $t9,$9
+    addiu   $s6,$s7,-3
+    move    $a3,$v1
+    jr      $v0
+     move   $v1,$t3
+    .rept DCF_PAD_CLOCKS
+    nop
+    .endr
+    .globl dcf_pad_end
+dcf_pad_end:
+    mfc0    $k0,$9
+    nop
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    b       .Lfine_open\@
+     nop
+    .endif
     .if \sweep
     /* Retain the last priming read and the legacy timed instruction PCs.
        The two earlier half-rate Count samples are 3/5 clocks apart. */
@@ -1049,6 +1158,8 @@ dpt_hold_fresh_gate:
 dpt_hold_fresh_warm:
     addiu   $t1,$t0,DPR_IMAGE_BYTES
     .endif
+    .elseif \fine
+    .org \image + DCF_IMAGE_BYTES
     .else
     .org \image + DWS_IMAGE_BYTES
     .endif
@@ -1073,6 +1184,12 @@ dpt_wait_branch:
     .endm
 
     DWS_PROGRAM dws_image,dws_loop
+
+    .pushsection .rodata.dcf_image,"a",@progbits
+    .balign 32
+    .globl dcf_image,dcf_loop
+    DWS_PROGRAM dcf_image,dcf_loop,0,0,0,0,0,0,0,0,0,0,0,1
+    .popsection
 
     .pushsection .rodata.accu64.after_scopes.final.108.dense_word_phase,"a",@progbits
     .balign 32

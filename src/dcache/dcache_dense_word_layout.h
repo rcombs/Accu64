@@ -103,4 +103,25 @@
 #define DWT_MAX_PAD 81
 #define DWT_OPEN_OFFSET 0x168
 
+#define DCF_IMAGE_BYTES 0x900
+#define DCF_LINES 512
+#define DCF_ANCHOR 192
+#define DCF_PAD_CLOCKS 170
+#define DCF_POLL_LIMIT 400000
+#define DCF_ORIGIN 92
+#define DCF_JUMP 96
+#define DCF_OPEN_1 100
+#define DCF_OPEN_2 104
+#define DCF_CLOSE_2 108
+#define DCF_CLOSE_3 112
+#define DCF_EDGE_CHECK 116
+#define DCF_CLEAR_CAUSE 120
+#define DCF_RISE_CAUSE 124
+#define DCF_POLLS_LEFT 128
+#define DCF_ARM_BEAM 132
+#define DCF_RI_BEFORE 136
+#define DCF_RI_AFTER 148
+#define DCF_UNTOUCHED 160
+#define DCF_WORK_BYTES 164
+
 #endif
