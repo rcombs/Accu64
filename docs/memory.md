@@ -6513,3 +6513,73 @@ visits in forward and reverse order. [VR4300 User's Manual §§4.6.5 and
 python3 -B tools/scope_mailbox.py select accu64.z64 rsl1.z64 2859 1
 python3 -B tools/check_pi_resident_store_read.py mailbox.bin --check --json phases.json
 ```
+
+## Single dirty read victim during VI scanout
+
+[Test 4001](test-index.md) compares a cached word load replacing a
+clean or dirty conflicting line, followed by one independent cached word
+load. The demand, victim and two cold successors use physical addresses
+`0x406000`, `0x404000`, `0x408810` and `0x508810`. On the
+qualification console the cold successors are on another 2 KiB row
+within the demand bank and in the other 1 MiB bank of the same device.
+Both use the same cache index. The resident control uses `0x408810`
+with its line already installed.
+
+Every arm uses the same demand LW and dependent OR. The first-response
+cut jumps straight to the closing Count triplet. The pair cut jumps into
+a register-only runway and reaches a second fixed LW and dependent OR.
+The gaps from completion of the lead dependent use to issue of the
+successor are 12, 36 and 64 CPU clocks. The extra Count triplet at the end
+of the runway determines the successor offer time and its own
+issue-to-use interval. A refill that delays the dependent OR changes the
+absolute position of the successor in the scanline. Its realized offer
+phase and age remain in the packet. The VR4300 manual describes the
+load interlock and critical-doubleword-first refill in §§4.6.5 and 11.3.2.
+Section 4.9 describes the write buffer around a dirty replacement.
+[VR4300 user's manual](https://hack64.net/docs/VR43XX.pdf)
+
+The scanout is NTSC noninterlaced 320-wide RGBA16 AA0, with an integral
+vertical step. Both windows use the same VI setup and pixel plane at
+`0x618000`. The closed arm clears H_START and the scanning arm uses
+dots 108–748. A fresh VI compare interrupt gives the line origin after
+a witnessed low IP2. Visits use hardware lines 64–448 in steps of 32
+raw CURRENT units. At 640 bytes per row those steps keep the
+scanout address constant modulo the 2 KiB RDRAM row size. The early
+opening precedes the first pixel group and the later sweep crosses
+the lead load and successor through a running pixel group. The CPU
+opening uses the guarded DPC phase origin. An uncached word on the
+demand page is the last deliberate bus access before the opening.
+The fixture retains RI_REFRESH before the page primer and after the cut
+with refresh enabled. It also checks the idle device states and unchanged
+DPC command cursor. The free-running DPC clock is retained separately.
+
+The worker saves its stack state, loads the plan and installs both cache
+tags before warming the fixed scratch instruction image. The line edge
+poll uses CP0 Cause. The only timed memory instructions are the selected
+LW operations. The post-cut SYNC, loaded values, D-cache TagLo, and
+uncached backing words distinguish a clean victim from a dirty one even
+though Index Load Tag reports either valid D state as 11. Data and
+timing checks report through the ROM row.
+
+Default measures the early site and one busy site. It retains all
+three gaps in the same bank, the middle gap in the other bank, and
+the short-gap resident control. Parameters `1` and `2` run all
+gaps and placements across the full beam-age sweep. Parameter `2`
+reverses the video, age and victim order and selects the other
+qualified opening phase.
+
+```sh
+# RUN 4001 1, followed by RAW 4001
+python3 -B tools/check_visible_dirty_read.py raw.bin > rows.json
+```
+
+The verdict checks both the standalone and pair-derived lead response.
+It checks the resident response at every gap, along with the quiet
+cold response for each gap, bank and victim state. The signed early
+dirty-minus-clean check tests recovery before pixel traffic reaches the
+CPU access. The busy-site checks compare visible and closed windows
+at the same beam age. Around the edge of a group the same beam bracket
+can admit a quiet or delayed return. This occurs at the short-gap
+successor opening and at the latest first-load opening. The raw packet and decoder retain the
+successor ages, offer phases, refresh witnesses and signed contrasts
+for those visits.
