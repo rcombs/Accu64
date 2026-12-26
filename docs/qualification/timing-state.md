@@ -334,6 +334,56 @@ recorded patch and selected engine inputs. The Mupen core hash
 matched its earlier trial. The ares overlay was relinked from source
 and reproduced its original #1233 trace byte for byte.
 
+### VI CURRENT publication with a certified disable phase
+
+The copied worker brackets 54→56 and gates the posted CONTROL store
+at `0x801ea20c` from the DPC Count origin. On the original NTSC N64,
+all 72 compact first reads retained 56 and all 72 wraps passed. The
+first-read closing bounds were 145–152 Count from the old side of
+the beam bracket, within the certified 256-Count aperture.
+
+Separate CONTROL-first visits read zero from CONTROL and then 56
+from CURRENT. The reverse order, CURRENT alone, serialized CURRENT,
+and delayed CURRENT also retain the old line in the same early
+interval. The disabled and already-running sweeps compare the
+first two horizontal opportunities with the same timed load.
+The measured cutoff is compatible with the next horizontal edge.
+Moving the disable placement rules out a single fixed elapsed delay
+from the CONTROL store. The stopped-only observations reach zero
+before any reenable.
+
+Each scoped order passed 808 visits. These cutoffs are in Count
+relative to the bracketed 54→56 transition. Running controls bracket
+both corresponding line advances. The four fits also cover all
+192 held-out observations at the latest disable placement.
+
+| H_TOTAL | Order | Stopped publication cutoff | Running first edge | Running second edge |
+| ---: | --- | ---: | ---: | ---: |
+| 2047 | Forward | 1948–1988 | 1946–1989 | 3919–3960 |
+| 2047 | Reverse | 1948–1988 | 1948–1990 | 3919–3960 |
+| 3093 | Forward | 2963–3004 | 2955–2999 | 5934–5977 |
+| 3093 | Reverse | 2961–2996 | 2963–2996 | 5934–5975 |
+
+The immediate reenable arms at the first opportunity retained 56
+on 42 forward and 38 reverse visits at each horizontal period.
+The independent 192-Count delayed arms all returned zero. At the
+second opportunity both immediate and delayed reads returned zero.
+
+The exact candidate replay on pinned ares retained 56 in all 72
+compact immediate reads. In 54 visits its next two line changes
+were 58 and 60, which failed the fresh-field check. The independent
+2047 observer replay reached all 808 visits. It passed the
+stopped-only cutoff and flagged 93 reenable visits in which CURRENT
+remained readable as 56 after the original console had cleared it.
+The supplied Mupen trace at `b0f4e2a2` returned zero in all 72
+immediate reads.
+
+Compact scope ROM SHA-256
+`e31cf6e2169e73599bff3a1fa6601b1fa499fbc6954a5919234c035d99c1323f`.
+Addressed request SHA-256
+`c8b22857ff10c2ea88f9e728ed3fc3f2478f9b48d11760aef61b370182441c1a`.
+[Fixture and result format](../cpu.md#vi-current-publication-holdout)
+
 ### Wrapped DP cross-reference
 
 The #309 cold and targeted runs captured raw old DP, its ACK,
