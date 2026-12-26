@@ -5194,6 +5194,60 @@ also exercised the two-outcome side of the transition.
 The executable, source and receipts are indexed under
 `Accu64Validation/runs/3537e7988fb6560c371078c6b891a8a633983c27b876056a36fab2e0541e3464/`.
 
+### VRW1 closed-H VI row probes
+
+[Argument 26 of #2414](../cpu.md#closed-h-vi-and-the-last-open-ram-row)
+uses the empty and passing vertical windows, with H closed and refresh
+enabled. On the original NTSC console with an Expansion Pak and direct
+SummerCart64 boot, two menu runs and a cold mailbox run each passed
+all 5,760 observations. The same-boot Default #2414 and argument 25
+controls also passed after argument 26. The cold mailbox reported TIMING_MATCH
+with 121 CPU clocks against 121. Each run contained 2,880 exact late
+reads covering all three residues for hits and turns, and 2,880 direct
+early reads. The early reads exercised both adjacent slots for each
+of the six miss predictions after accounting for the five-slot hit
+saving. No comparison depends on their frequencies.
+
+The separate research sweeps used the later lines of the #2414
+cold B fixture. With a fixed probe at A, moving VI_ORIGIN by 128 bytes
+changed the prediction on 3,456 directly witnessed passing-V reads.
+Moving it by 2048 restored the pattern. Varying width exposed a case
+at width 308 and n = 97 where the fast probe moved to the next row
+with 24 bytes left. The final model predicted all 54,432 late and
+54,384 directly witnessed early reads on a new boot at origin offsets
+96, 104 and 120. Another 48 early observations had one-sided IRQ
+bounds. VRW1 requires a direct transition on every read.
+
+**Setup history.** Starting the worker two lines before the target
+added two RCP clocks to 23 early reads. At index zero the IRQ
+was at sample four, residue one. The closing stamp came 124 CPU
+clocks later. With the same address class, gate, IRQ sample and
+residue, index five took 121. After the initial read every miss
+started at packet D-cache indices `0x1df0–0x1e58`, overlapping the
+worker's stack. Moving the packet by 1024 bytes moved the failing
+visits. All 23 misses after the first again fell in
+that index interval. This implicates dirty evictions during setup.
+The two-slot delay is consistent with a dirty row turn. The affected
+internal transaction remains unresolved.
+
+Starting setup three lines early leaves two intervening edges after
+the stack saves and A prime. Both packet placements passed without
+changing any service prediction. A diagnostic that opened the Cause
+window too early missed the transition at observation 43 (zero-based)
+and returned BAD_PHASE. With the final 2962-Count gate, varying only
+the padding from seven NOPs to three and eleven at the shifted packet
+placement captured the transition at indices 11–19 and 3–11,
+respectively. Both shifted runs passed every check. The final layout
+captured indices 7–15. The four-clock shifts exceed the three-clock
+one-line displacement at ±500 ppm. They exercise sample placement on
+one console, independently of any estimate of its long-term drift.
+
+The original research is under
+`Accu64Validation/runs/ffd85c3b862a84a67bb8f245a478f0280f83a40bb49e5835858614a86c5f58f7/`.
+The scored scope, phase and placement controls, initial failures and
+host checks are under
+`Accu64Validation/runs/b0d7d4469527379f802a929a2f92fe2c8c2834361d9950561c653bdd00eed8d3/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
