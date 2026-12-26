@@ -74,6 +74,9 @@
     .if \crossing == 2
     .globl dpt_hold_warm_limit
 dpt_hold_warm_limit:
+    .elseif \crossing == 1
+    .globl dpx_warm_limit
+dpx_warm_limit:
     .endif
     addiu   $t1,$t0,DPX_IMAGE_BYTES
     .elseif \fine
@@ -108,6 +111,10 @@ dpt_mixed_donors:
     addiu   $t0,$t0,48
     .endif
 .Lprepare\@:
+    .if \crossing == 1
+    .globl dpx_prepare
+dpx_prepare:
+    .endif
     sw      $t3,12($t0)
     addiu   $t0,$t0,16
     bne     $t0,$t1,.Lprepare\@
@@ -128,6 +135,10 @@ dpt_mixed_donors:
     sw      $t3,DWS_PRE_LAST($s2)
     .if \sweep
     lw      $v0,DWT_PAD($s2)
+    .endif
+    .if \crossing == 1
+    .globl dpx_prime
+dpx_prime:
     .endif
     lui     $t0,0x2000
     addu    $t0,$s0,$t0
@@ -179,6 +190,9 @@ dpt_mixed_donors:
     .if \crossing == 2
     .globl dpt_hold_compare_arm
 dpt_hold_compare_arm:
+    .elseif \crossing == 1
+    .globl dpx_compare_arm,dpx_cause
+dpx_compare_arm:
     .endif
     move    $a0,$s0
     lw      $s0,DPX_AFTER_POST($s2)
@@ -187,6 +201,9 @@ dpt_hold_compare_arm:
     sync
     ori     $t4,$zero,8192
 .Ldpx_cause\@:
+    .if \crossing == 1
+dpx_cause:
+    .endif
     mfc0    $t0,$13
     andi    $t1,$t0,0x400
     bnez    $t1,.Ldpx_edge\@
@@ -488,11 +505,19 @@ dpt_successor:
      nop
     .endif
 .Lmidpoint_end\@:
+    .if \crossing == 1
+    .globl dpx_terminal
+dpx_terminal:
+    .endif
     sync
     mfc0    $t2,$9
     mfc0    $t3,$9
     lw      $t4,16($s5)
     mfc0    $t5,$9
+    .if \crossing == 1
+    .globl dpx_drain,dpx_drain_result
+dpx_drain:
+    .endif
     lw      $a2,0($s1)
     /* Scratch telemetry follows both halves, the drain and CURRENT. */
     sw      $a3,DSV_NEXT_CLOSE($s2)
@@ -516,6 +541,8 @@ dpt_successor:
     sw      $s0,DPH_PAD_OPEN($s2)
     sw      $s3,DPH_PAD_CLOSE($s2)
     .else
+    .globl dpx_tag_size
+dpx_tag_size:
     addiu   $s4,$zero,16*DPX_LINES
     .endif
     .endif
@@ -524,6 +551,9 @@ dpt_successor:
     bal     .Lnext_beam\@
      move   $a0,$t3
     move    $v1,$s3
+    .if \crossing == 1
+dpx_drain_result:
+    .endif
     move    $t6,$a2
     mfc0    $t7,$9
     move    $t9,$v0
@@ -708,6 +738,10 @@ dsv_next_slots:
     lw      $s4,DWS_LINES($s2)
     sll     $s4,$s4,4
     .endif
+    .if \crossing == 1
+    .globl dpx_tag_base
+dpx_tag_base:
+    .endif
     subu    $a0,$a1,$s4
     .endif
     .if \crossing == 3
@@ -721,6 +755,10 @@ dsv_next_slots:
     b       .Lreturn\@
      move   $v0,$zero
 .Lfailure\@:
+    .if \crossing == 1
+    .globl dpx_failure
+dpx_failure:
+    .endif
     addiu   $v0,$zero,1
 .Lreturn\@:
     ld      $ra,0($sp)
@@ -1168,6 +1206,8 @@ dpt_hold_fresh_gate:
     sw      $t0,DPR_ACK($s2)
     sw      $t5,DPR_CLEAR_LO($s2)
     sw      $t1,DPR_CLEAR_CAUSE($s2)
+    .globl dpt_hold_fresh_failed,dpt_hold_fresh_rise
+dpt_hold_fresh_failed:
     b       .Lfailure\@
      sw     $t2,DPR_CLEAR_HI($s2)
 2:  sw      $t0,DPR_ACK($s2)
@@ -1175,6 +1215,7 @@ dpt_hold_fresh_gate:
     sw      $t1,DPR_CLEAR_CAUSE($s2)
     sw      $t2,DPR_CLEAR_HI($s2)
     sync
+dpt_hold_fresh_rise:
     b       .Ldpx_cause\@
      ori    $t4,$zero,8192
     .org \image + DPR_IMAGE_BYTES

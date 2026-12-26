@@ -77,7 +77,7 @@ static DSV_CODE void dpx_collect(struct dpx_report *p, uint32_t *code)
                     row->tap.age = cell < DPX_LATE_PREFIXES * 2 ? DPX_MIDDLE_AGE - 12 : DPX_MIDDLE_AGE + 12;
                     row->train.arm = cell & DPT_POST;
                 }
-                dpt_measure(&row->train, code, p->origin, vertical, p->clock_origin, &row->tap, NULL, NULL);
+                dpt_measure(&row->train, code, p->origin, vertical, p->clock_origin, &row->tap, NULL, NULL, NULL, NULL);
                 p->flags |= row->train.run.store.flags;
                 if (row->train.run.store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
                     return;
@@ -157,7 +157,7 @@ static DSV_CODE void dpe_collect(struct dpx_report *p, uint32_t *code)
                     .sample.tap = {.prefix = prefix, .age = cell < DPE_CUTS ? DPH_AGE : DPE_LATE_AGE},
                 };
                 dpt_measure(&row->sample.train, code, p->origin, vertical, p->clock_origin,
-                            &row->sample.tap, &row->cut, NULL);
+                            &row->sample.tap, &row->cut, NULL, NULL, NULL);
                 p->flags |= row->sample.train.run.store.flags;
                 if (p->flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
                     return;

@@ -87,7 +87,7 @@ static DPR_CODE void dpr_collect(struct dpr_report *p, uint32_t *code)
                     };
                     struct dph_row *const row = &observation->cut;
                     dpt_measure(&row->sample.train, code, p->scan[layout], vertical, p->clock_origin,
-                                &row->sample.tap, &row->cut, &observation->anchor);
+                                &row->sample.tap, &row->cut, &observation->anchor, NULL, NULL);
                     p->flags |= row->sample.train.run.store.flags;
                     if (p->flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
                         return;
