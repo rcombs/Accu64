@@ -384,6 +384,56 @@ Addressed request SHA-256
 `c8b22857ff10c2ea88f9e728ed3fc3f2478f9b48d11760aef61b370182441c1a`.
 [Fixture and result format](../cpu.md#vi-current-publication-holdout)
 
+### VI CURRENT restart before the stopped-line cutoff
+
+#1234 passed all 824 visits on each of four direct NTSC cold boots,
+crossing H_TOTAL 2047 and 3093 with both orders. The compact
+Default path also passed its 72 original visits and two added
+guarded restarts. The final copied worker keeps the disable and
+first disabled read at `0x801ea20c` and `0x801ea25c`. It uses the
+guarded DPC Count origin alongside the observed 54→56 beam
+bracket. The new enable store is at `0x801ea474`.
+
+The stopped-only controls resolve eight early and sixteen late
+enable-first samples at boundary one in each scope. Every early
+sample read 56 and every late sample read zero. The held-out
+stopped controls passed. The 66 guarded restarts had the following
+Count brackets from the closing stamp of the enable write.
+
+| Read | Count from enable close | CURRENT first | CONTROL first |
+| --- | ---: | ---: | ---: |
+| Immediate | 5–19 | CURRENT 56 | CONTROL 2 |
+| Middle | 70–84 | CONTROL 2 | CURRENT 0 |
+| Second CURRENT | 167–181 | 0 | 0 |
+| Last CURRENT | 1038–1491 | 0 | 0 |
+
+The second CURRENT read closed at least 82 Count before the
+earliest stopped-only cutoff for its window. The last read opened
+at least 605 Count after the latest cutoff. It still preceded the
+first full line since enable. The reciprocal order therefore
+records CONTROL enabled in the same opening at which the other
+visitor reads the old line. The restart can clear CURRENT before
+the no-restart cutoff. The middle CURRENT result refines the
+observed interval while remaining diagnostic. The compact test
+took 904.2 ms in guest time, including the original first wraps.
+
+The first hardware scout rejected its provisional second-old
+expectation in all eight guarded visits. Those reads were already
+zero with CONTROL enabled while the independent stopped-only
+cutoff was still ahead. The final grade reflects that result.
+The archived unmodified-ROM m142 replay disagrees on all eight
+resolved early enable-first reads. The corrected a148 packet and
+the four original physical packets agree in every resolved read.
+On the exact final /1 ROM, pinned ares retains the old line too
+long, and pinned Mupen fails to establish an independently
+observed old-line cutoff. Both report a guest failure.
+
+Forward 2047 ROM SHA-256
+`fd29115a8ccf9e23b3ff1b5438ac2b1d8846e17c4445b41b81d13da946111410`.
+Addressed request SHA-256
+`7ba8cc92c0cfbda6d12f0f3573c47ea52a1b4d9b6af7ebddea6d6ab437210736`.
+[Fixture](../cpu.md#vi-current-publication-holdout)
+
 ### Wrapped DP cross-reference
 
 The #309 cold and targeted runs captured raw old DP, its ACK,
