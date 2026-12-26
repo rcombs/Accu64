@@ -42,12 +42,13 @@ def decode(raw):
         raise ValueError('Truncated RDS1 header')
     fields = 'magic version stride expected complete flags elapsed code rd_pc load_pc poll_pc source destination video'
     packet = dict(zip(fields.split(), HEADER.unpack_from(raw)))
-    aperture = packet['version'] in (4, 12)
-    posted = packet['version'] in (10, POSTED_VERSION)
-    calibrated = packet['version'] in (8, 11, 12, POSTED_VERSION)
+    # Two development captures used version 10 with different schedules.
+    posted = packet['version'] == POSTED_VERSION or (packet['version'] == 10 and packet['expected'] == 64)
+    aperture = packet['version'] in (4, 12) or (packet['version'] == 10 and packet['expected'] == 40)
+    calibrated = packet['version'] in (8, 9, 11, 12, POSTED_VERSION) or (packet['version'] == 10 and aperture)
     collision = packet['version'] in (5, 6, 7, 8)
     bridge_count = {1: 0, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1,
-                    10: 1, 11: 1, 12: 1, POSTED_VERSION: 1}.get(packet['version'])
+                    9: 1, 10: 1, 11: 1, 12: 1, POSTED_VERSION: 1}.get(packet['version'])
     if bridge_count is None:
         raise ValueError('Unknown RDS1 packet version')
     bridge_end = HEADER.size + bridge_count * BRIDGE.size
@@ -105,7 +106,7 @@ def decode(raw):
             row.update(bank=words[119:121], upload_ack=words[121:125])
         if calibrated:
             row.update(bank_after=words[125:127], bank_period_q16=words[127:129])
-        if packet['version'] in (3, 11):
+        if packet['version'] in (3, 9, 11):
             row['resume_bank'] = t[91]
         row['history'] = [t[43 + (i % HISTORY_TAPS)]
                           for i in range(max(0, row['steps'] - HISTORY_TAPS + 1), row['steps'] + 1)]

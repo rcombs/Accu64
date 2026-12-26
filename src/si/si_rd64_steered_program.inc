@@ -35,7 +35,7 @@
 #define RDS_LOAD rds_load
 #define RDS_POLL rds_poll
 #define RDS_SECTION .rodata.accu64.after_scopes.final.354.si_rd64_steered
-#define RDS_LIVE_BYTES RDC_LIVE_SIZE
+#define RDS_LIVE_BYTES RDS_LEGACY_LIVE_BYTES
 #endif
 
     .set push
@@ -50,9 +50,25 @@
 
 /* a0 = cached trace, a1 = physical destination, a2 = DPC origin,
    a3 = guard-to-offer distance in CPU clocks. The FE-only upload and
-   its ACK finish before entry. Cache all code and trace lines before
+   its ACK finish before entry. Cache all code and live lines before
    the first timed guard; the destination reads bypass D-cache. */
 RDS_IMAGE:
+#if !defined(RDR_ROW_PROBE) && !defined(RDC_COLLISION) && !defined(RDS_POSTED_PROBE)
+    /* The legacy paths restore these registers while refresh is
+       paused. Put the frame in the same prefilled data-cache span as
+       the trace, independent of the caller's stack placement. */
+    nop
+    sd      $ra,RDS_SAVED_FRAME+0($a0)
+    sd      $s0,RDS_SAVED_FRAME+8($a0)
+    sd      $s1,RDS_SAVED_FRAME+16($a0)
+    sd      $s2,RDS_SAVED_FRAME+24($a0)
+    sd      $s3,RDS_SAVED_FRAME+32($a0)
+    sd      $s4,RDS_SAVED_FRAME+40($a0)
+    sd      $s5,RDS_SAVED_FRAME+48($a0)
+    sd      $s6,RDS_SAVED_FRAME+56($a0)
+    sd      $s7,RDS_SAVED_FRAME+64($a0)
+    sd      $fp,RDS_SAVED_FRAME+72($a0)
+#else
     daddiu  $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -64,6 +80,7 @@ RDS_IMAGE:
     sd      $s6,56($sp)
     sd      $s7,64($sp)
     sd      $fp,72($sp)
+#endif
     lui     $s0,0xa480
     lui     $s1,0xa430
     li      $s2,0xbfc007f8
@@ -206,7 +223,7 @@ RDS_IMAGE:
     sw      $t0,RDS_RI_BEFORE($a0)
     beqz    $t1,.Lbad
      li     $a3,2
-#ifdef RDC_COLLISION
+#if defined(RDC_COLLISION) || (!defined(RDR_ROW_PROBE) && !defined(RDS_POSTED_PROBE))
     xor     $t1,$t0,$s4
     mfc0    $t3,$9
     sw      $t1,16($s7)
@@ -219,7 +236,7 @@ RDS_IMAGE:
     lw      $t0,16($s7)
     sw      $t3,RDS_PAUSE_START($a0)
     sw      $t0,RDS_RI_PAUSED($a0)
-#ifdef RDC_COLLISION
+#if defined(RDC_COLLISION) || (!defined(RDR_ROW_PROBE) && !defined(RDS_POSTED_PROBE))
     bne     $t0,$t1,.Lrestore
      nop
 #else
@@ -426,6 +443,7 @@ RDS_LOAD:
 .Lunstack:
     /* Restore the saved frame before enabling RI refresh. The copied
        worker keeps all return state in registers through recovery. */
+#ifdef RDS_POSTED_PROBE
     ld      $ra,0($sp)
     ld      $s0,8($sp)
     ld      $s1,16($sp)
@@ -438,6 +456,20 @@ RDS_LOAD:
     ld      $fp,72($sp)
     beqz    $a2,.Lreturned
      daddiu $sp,$sp,80
+#else
+    ld      $ra,RDS_SAVED_FRAME+0($a0)
+    ld      $s0,RDS_SAVED_FRAME+8($a0)
+    ld      $s1,RDS_SAVED_FRAME+16($a0)
+    ld      $s2,RDS_SAVED_FRAME+24($a0)
+    ld      $s3,RDS_SAVED_FRAME+32($a0)
+    ld      $s4,RDS_SAVED_FRAME+40($a0)
+    ld      $s5,RDS_SAVED_FRAME+48($a0)
+    ld      $s6,RDS_SAVED_FRAME+56($a0)
+    ld      $s7,RDS_SAVED_FRAME+64($a0)
+    ld      $fp,RDS_SAVED_FRAME+72($a0)
+    beqz    $a2,.Lreturned
+     nop
+#endif
 
     lw      $t0,16($a1)
     lui     $t1,2
@@ -598,8 +630,17 @@ RDS_LOAD:
 #ifndef RDR_ROW_PROBE
 /* Keep the RD64B offer at its guard-relative gate. Place the refresh
    register access in the interior of a calibrated horizontal period. */
+#if defined(RDC_COLLISION) || defined(RDS_POSTED_PROBE)
+#define BANK_FIRST RDC_BANK_FIRST
+#define BANK_LAST RDC_BANK_LAST
+#define FIRST_PAUSE RDC_FIRST_PAUSE
+#else
+#define BANK_FIRST RDS_BANK_FIRST
+#define BANK_LAST RDS_BANK_LAST
+#define FIRST_PAUSE RDS_FIRST_PAUSE
+#endif
 .Lbank_gate:
-    addiu   $t3,$t3,RDC_FIRST_PAUSE
+    addiu   $t3,$t3,FIRST_PAUSE
     lw      $t0,RDC_BANK_ORIGIN($a0)
     lw      $t1,RDC_BANK_PERIOD($a0)
     subu    $t0,$t3,$t0
@@ -607,15 +648,15 @@ RDS_LOAD:
     ddivu   $zero,$t0,$t1
     mfhi    $t4
     dsrl    $t4,$t4,RDC_BANK_SHIFT
-    sltiu   $t5,$t4,RDC_BANK_FIRST
+    sltiu   $t5,$t4,BANK_FIRST
     bnez    $t5,.Lbank_advance
-     sltiu  $t5,$t4,RDC_BANK_LAST+1
+     sltiu  $t5,$t4,BANK_LAST+1
     bnez    $t5,.Lbank_wait
      nop
     srl     $t1,$t1,RDC_BANK_SHIFT
     addu    $t3,$t3,$t1
 .Lbank_advance:
-    addiu   $t3,$t3,RDC_BANK_FIRST
+    addiu   $t3,$t3,BANK_FIRST
     subu    $t3,$t3,$t4
 .Lbank_wait:
     mfc0    $t5,$9

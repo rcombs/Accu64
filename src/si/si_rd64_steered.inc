@@ -55,6 +55,10 @@ struct rdc_live {
     _Alignas(16) struct rds_trace trace;
     uint32_t bank_origin, bank_period;
 };
+struct rds_legacy_live {
+    struct rdc_live base;
+    uint64_t saved_frame[10];
+};
 struct rdc_calibration {
     struct accu_refresh_edge edges[RDC_CALIBRATION_EDGES];
     uint32_t used, period_lo, period_hi;
@@ -68,6 +72,8 @@ struct rds_report {
 };
 _Static_assert(sizeof(struct rds_trace) == RDS_TRACE_SIZE &&
                sizeof(struct rdc_live) == RDC_LIVE_SIZE &&
+               offsetof(struct rds_legacy_live, saved_frame) == RDS_SAVED_FRAME &&
+               sizeof(struct rds_legacy_live) == RDS_LEGACY_LIVE_BYTES &&
                offsetof(struct rdc_live, bank_origin) == RDC_BANK_ORIGIN &&
                offsetof(struct rdc_live, bank_period) == RDC_BANK_PERIOD &&
                offsetof(struct rds_report, calibration) == 56 + sizeof(struct prb_group) &&
@@ -88,7 +94,7 @@ _Static_assert(sizeof(struct rds_trace) == RDS_TRACE_SIZE &&
                sizeof(struct rds_report) + RDS_CUT_ROWS * sizeof(struct rdc_row) <= RDS_LIVE_OFFSET &&
                sizeof(struct rds_report) + 2 * RDS_POSTED_ARMS * sizeof(struct rdc_row) <= RDS_LIVE_OFFSET &&
                sizeof(struct rds_report) + 2 * RDC_ARMS * sizeof(struct rdc_row) <= RDS_LIVE_OFFSET &&
-               RDS_LIVE_OFFSET + RDC_LIVE_SIZE <= RDS_IMAGE_OFFSET &&
+               RDS_LIVE_OFFSET + RDS_LEGACY_LIVE_BYTES <= RDS_IMAGE_OFFSET &&
                RDS_IMAGE_OFFSET + RDS_CODE_BYTES <= ACCU_probe_packet_BYTES,
                "RDS1 live trace and capture layout");
 _Static_assert((ACCU_si_scratch_OFFSET + offsetof(struct si_scratch, right)) % RDC_ROW_BYTES +

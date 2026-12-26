@@ -51,6 +51,8 @@
 #define RDS_RECOVERY 300
 #define RDS_RESUME_BANK 364
 #define RDS_TRACE_SIZE 368
+#define RDS_SAVED_FRAME RDC_LIVE_SIZE
+#define RDS_LEGACY_LIVE_BYTES (RDS_SAVED_FRAME + 80)
 #define RDS_RESUME_TIMEOUT 9375 /* 200 us, as in the shared BANK guard. */
 #define RDS_RESUME_EDGES 512    /* Match the shared recovery sweep. */
 #define RDS_RESUME_LIMIT 656250 /* 14 ms at NTSC Count. */
@@ -77,6 +79,9 @@
 #define RDC_BANK_LAST 854
 #define RDC_FIRST_PAUSE 62
 #endif
+#define RDS_BANK_FIRST 164
+#define RDS_BANK_LAST 868
+#define RDS_FIRST_PAUSE 70
 #define RDC_PAUSE_MIN 40
 
 #endif
