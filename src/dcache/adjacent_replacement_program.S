@@ -58,10 +58,14 @@ adr_image:
     dtags   ADR_DPRE
     lui     $t0,0xa470
     lui     $t1,0xa440
+    mfc0    $t4,$9
     lw      $t2,16($t0)
+    mfc0    $t5,$9
     lw      $t3,16($t1)
     sw      $t2,ADR_RI($a1)
     sw      $t3,ADR_BEAM($a1)
+    sw      $t4,ADR_RI_BEFORE($a1)
+    sw      $t5,ADR_RI_BEFORE+4($a1)
     sync
     b       .Lanchor_gate
      nop
@@ -152,9 +156,9 @@ adr_spacer:
     b       .Lloop
      nop
 .Lanchor_gate:
-    lw      $t0,ADR_LENGTH($a1)
-    xori    $t0,$t0,ADR_LINES
-    beqz    $t0,.Lvi_compare
+    lw      $t0,ADR_VI_LAUNCH($a1)
+    nop
+    bnez    $t0,.Lvi_compare
      nop
     sru_refresh_poll
     move    $s0,$v0

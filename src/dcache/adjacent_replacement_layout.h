@@ -16,7 +16,7 @@
 #define ADR_BYTES        (ADR_LATE_PAD + 4 * ADR_GAP + 0x20)
 #define ADR_FIRST_I      ((0x300 - ADR_PAD) / 32)
 #define ADR_I_LINES      (ADR_FIRST_I + ADR_GAP / 8)
-/* Short prefixes use RI BANK. Long walks use the line-2 VI compare. */
+/* The short controls use RI BANK. VI-anchored walks use the line-2 compare. */
 #define ADR_EDGE_AGE        242
 #define ADR_LONG_EDGE_AGE   152
 #define ADR_LONG_FIRST      184
@@ -38,6 +38,8 @@
 #define ADR_SAVE         192
 #define ADR_LAUNCH_AGE    224
 #define ADR_TAPS          228
+#define ADR_VI_LAUNCH     236
+#define ADR_RI_BEFORE     240
 #define ADR_DPRE         0x100
 #define ADR_DPOST        0x300
 
