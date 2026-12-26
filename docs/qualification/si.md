@@ -3936,3 +3936,28 @@ The archives include the addressed request
 `3f7240b79046e4719a82d5be4e29b80df3c97b0b4b347aed92e8b71b42b50997`,
 exact ROMs, EEPROM seed, raw packets and provisional failure.
 They are in `Accu64Validation/runs/sp-serial-predecessor-3f7240b79046-scoped`.
+
+## DLH1 direct PIF admission from a known local history
+
+Both direct-SC64 orders passed all 18 vectors each on the original NTSC
+console. Every one of the 180 observed closes lay exactly on the predicted
+96-CPU-clock boundary. The outcomes at all three DPC-relative phases
+agreed. Acquisition took 1,460–6,938 guard intervals and the measured RI pause
+was 7,514–7,663 Count. Both known position-76 signatures occurred
+in each traversal.
+
+Offers to 79 and 80 closed at position 81, as did the direct control at 81.
+At each matched phase and incoming signature in the forward packet,
+position 80 waited exactly 48 Count longer than position 81. Offers at
+77 or 78 reached the same blocked pair during recovery. The position-75
+control reached the blocked pair a read later than the offer from
+position 76 to 77.
+
+The exact ROMs agreed on local ordered closes with ares `0414c192` and
+Mupen64Plus core `8e70ec8f` in both directions. The grade uses timing relative to each acquired
+guard. The broader arbitrary-visit SPP1 timing remains observational.
+
+The SPP1 `0x188`, PXS1 `0x100` and compact #559 Default holdouts passed.
+The original forward ROM SHA-256
+`27e417a7225e72f1d27ad3010dbb7813f15a084168d7e7f1caaf8afbb28339ef`
+identifies the scoped archive and exact native replays.
