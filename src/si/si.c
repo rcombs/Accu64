@@ -45,7 +45,8 @@ enum {
     POLL_LIMIT = 65536,
 };
 enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44,
-       PXR_SCOPE = 56, PXS_SCOPE = 0x100, PPC_COMPACT = 0xd0, PPC_FULL = 0xd4 };
+       PXR_SCOPE = 56, PXS_SCOPE = 0x100, PPC_COMPACT = 0xd0, PPC_FULL = 0xd4,
+       SNW_FORWARD = 0x15c, SNW_REVERSE = 0x160 };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1979,6 +1980,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {PUR_SCOPE, PFD_SCOPE, 4, "PIF upload and parser"},
     {PXS_SCOPE, RDS_APERTURE_SCOPE, 4, "PIF IRQ phase"},
     {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing controls"},
+    {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2525,12 +2527,17 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_wr64_refresh.inc"
 #include "si_write_status.inc"
 #include "si_parser_padding.inc"
+#include "si_neutral_turn.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
     puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
+    if (profile == SNW_FORWARD || profile == SNW_REVERSE) {
+        si_neutral_word_turn(result, profile);
+        return;
+    }
     if (profile == PUS_SCOPE) {
         si_upload_successor_scope(result);
         return;

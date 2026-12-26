@@ -16,9 +16,11 @@ static const unsigned vdr_gaps[] = {VDR_SHORT_GAP, VDR_MIDDLE_GAP, VDR_LONG_GAP}
 static const unsigned vdr_edge_ages[] = {
     VDR_EDGE_BEFORE, 1004, 1008, 1010, 1012, 1014, VDR_BUSY_LEAD, 1020, VDR_EDGE_AFTER, 1032, 1040,
 };
-static const unsigned vdr_edge_compact_ages[] = {VDR_EDGE_BEFORE, VDR_EDGE_AFTER};
+static const unsigned vdr_edge_compact_ages[] __attribute__((section(".rodata.vdr_edge_compact_ages"))) = {
+    VDR_EDGE_BEFORE, VDR_EDGE_AFTER,
+};
 static const unsigned vdr_edge_phases[] = {0, 1, 2, 3, 4, 5};
-static const unsigned vdr_edge_compact_phases[] = {1, 4};
+static const unsigned vdr_edge_compact_phases[] __attribute__((section(".rodata.vdr_edge_compact_phases"))) = {1, 4};
 enum {
     VDR_AGES = sizeof vdr_ages / sizeof *vdr_ages,
     VDR_GAPS = sizeof vdr_gaps / sizeof *vdr_gaps,
@@ -406,7 +408,7 @@ static void vdr_test(struct accu_result *result)
     const bool reverse = p->argument == 2, edge_reverse = p->argument == 4;
     p->magic = compact || edge ? VDR_EDGE_MAGIC : VDR_MAGIC;
     p->phase = edge ? UINT32_MAX : reverse ? 4 : 1;
-    static const unsigned compact_ages[] = {0, 4};
+    static const unsigned compact_ages[] __attribute__((section(".rodata.vdr_compact_ages"))) = {0, 4};
     const unsigned ages = compact ? sizeof compact_ages / sizeof *compact_ages : VDR_AGES;
     const unsigned cuts = compact ? VDR_COMPACT_CUTS : VDR_CUTS;
     const unsigned legacy_rows = edge ? 0 : 4 * ages * cuts;
