@@ -9114,3 +9114,69 @@ The addressed request SHA-256 is
 `8b84bb5c72c8d5e458ef7e6ddcec853b17cd616fe4e3dd7e545f8fed9b0b3b34`.
 The ROMs, packets, widths, and per-order signed comparisons are under
 `Accu64Validation/runs/rso2-first-group-phase-8b84bb5c72c8-scoped/`.
+
+### Resident load before an uncached bridge load
+
+Accu64 #4005 (RBI1) passed three ROM-direct boots on the original NTSC
+N64 with an Expansion Pak and the identified four-pad receiver at
+`JY:STATE 900 900 900 900`. The scope used the same 512-byte EEPROM seed
+as the earlier RHC1 qualification.
+
+| Selector | Visits | Timed turns | ROM verdict | Guest runtime |
+| --- | ---: | ---: | --- | ---: |
+| 0, compact Default | 96 | 96 | Pass | 99.493 ms |
+| 1, full forward | 1,368 | 3,192 | Pass | 772.667 ms |
+| 2, full reverse | 1,368 | 3,192 | Pass | 759.267 ms |
+
+The forward scout and both scored full sweeps agreed on every matched
+turn's realized phase, CPU-clock span and transfer interval. The compact
+scope matched the corresponding full visits. All requested openings
+matched the guarded DPC Count origin. Both Count halves, cache tags,
+operand readbacks and refresh endpoints were valid. The largest scored
+probe window after refresh was paused was 1,662 Count (35.5 µs).
+
+The neutral resident LW had exactly the same span as the independent
+ALU at each phase on all four ports. The adjacent true-base and
+same-destination controls added one CPU clock before bridge issue.
+Applying the next phase's service time gave the observed total.
+A one-instruction spacer removed the penalty, the independent
+consumer saved one clock, and each ring transfer took 30 CPU clocks.
+Independent first-instruction LD matched LW when followed by the same
+RDRAM operation. The aligned uncached LD had its own service table.
+
+The archived RHC1 refresh-off replay gave these absolute CPU-clock
+spans. This comparison uses the supplied a140 and m139 captures from
+RHC1 and the forward and reverse original-hardware RHC1 receipts.
+
+| RHC1 turns | NTSC N64 | ares a140 | Mupen m139 |
+| ---: | ---: | ---: | ---: |
+| 1 | 75–76 | 76–78 | 75–76 |
+| 2 | 122–123 | 124–126 | 122–123 |
+| 4 | 215–216 | 220–222 | 215–216 |
+| 256 | 11,934–11,939 | 12,316–12,318 | 11,933–11,934 |
+
+Both native forward RBI1 captures completed all 1,368 visits with
+valid readbacks and phase witnesses. For the independent resident LW
+followed by the RI_REFRESH LW and SRL, the N64 and m139 took
+31, 32, 31, 31, 32, 31 clocks by opening phase. The a140 rebuild took
+33, 32, 32, 33, 32, 32 clocks, exactly its adjacent dependent
+sequence. One spacer restored the independent timing on a140. The
+independent ALU control matched the N64 on both engines. Four adjacent
+independent LW turns took 215–216 clocks on the N64 and m139 and
+220–222 on a140, reproducing the RHC1 gap with the isolated pair.
+
+m139 reproduced the independent LW but missed the true-base and
+same-destination interlocks. Both engines missed the original aligned
+uncached LD timings. The drained LD span with a dependent SRL was
+43–44 clocks on the N64, 42 on a140 and 29 on m139. The m139 runtime
+components and packet runner matched the archived hashes. The a140
+executable was rebuilt from the same source tree and its executable
+hash differs from the archived binary.
+
+The addressed request SHA-256 is
+`2d7b31f608cd16ed5eb090407aa2d8be038ba7978db06a2a500cab368264ed90`.
+The unselected scoped ROM SHA-256 is
+`8ecb434c54816b31ac9fbd881b118cbec73c34725dd33497839f55da1d5598e5`.
+The ROMs, packets, phase tables and RHC1 replay output are under
+`Accu64Validation/runs/resident-to-bridge-interlock-2d7b31f608cd-scoped/`.
+[Fixture and decoder](../cpu.md#resident-load-before-an-uncached-bridge-load)
