@@ -4,8 +4,8 @@ from fractions import Fraction
 import unittest
 
 from ram_service_slots import (
-    HOLD,
     PHASE_CORRECTION,
+    refresh_hold,
     single_access,
     skipped_slots,
     successor_access,
@@ -23,8 +23,7 @@ class RamServiceSlots(unittest.TestCase):
         self.assertIsNone(skipped_slots(36, 0, 70))  # Remainder two cannot come from ceil.
         self.assertIsNone(skipped_slots(34, 0, 71))  # Earlier than the quiet path.
 
-    def test_start_release_and_bank_polarity(self):
-        self.assertEqual(HOLD, (54, 56))
+    def test_start_and_release_under_original_trace_mask(self):
         self.assertEqual(single_access((-1, 0), 0, 0), "contained")
         self.assertEqual(single_access((0, 3), 0, 0), "contradiction")
         self.assertEqual(single_access((0, 3), 0, 54), "contained")
@@ -34,6 +33,20 @@ class RamServiceSlots(unittest.TestCase):
         self.assertEqual(single_access((162, 164), 0, 0), "contained")
         self.assertEqual(single_access((162, 164), 1, 0), "contradiction")
         self.assertEqual(single_access((168, 170), 1, 0), "contained")
+
+    def test_dirty_hold_is_once_for_the_group_being_refreshed(self):
+        for mask, holds in (
+            (0, (54, 54)),
+            (0x0200, (56, 54)),
+            (0x1000, (54, 56)),
+            (0x1200, (56, 56)),
+            (0x2200, (56, 54)),
+        ):
+            with self.subTest(mask=mask):
+                self.assertEqual(tuple(refresh_hold(bank, mask) for bank in range(2)), holds)
+        self.assertEqual(single_access((162, 164), 1, 0, dirty_mask=0), "contained")
+        self.assertEqual(successor_access((-17, -16), "VI_CONTROL", 1, 35, 2, 1, False, 37,
+                                          dirty_mask=0), "contained")
 
     def test_fractional_uncertainty_straddling_a_slot_is_compatible(self):
         age = (Fraction(-1, 200), Fraction(1, 200))

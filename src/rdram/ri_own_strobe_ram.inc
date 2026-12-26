@@ -95,7 +95,7 @@ static bool rra_uncached(unsigned arm)
     return arm == RRA_UNCACHED || arm == RRA_CROSS_UNCACHED;
 }
 
-static unsigned rra_check(volatile struct rra_row *row, uint32_t ri, unsigned phase)
+static unsigned rra_check_visit(volatile struct rra_row *row, uint32_t ri, unsigned phase, bool sync_stamps)
 {
     volatile struct demand_visit *const v = &row->visit;
     const volatile struct demand_trace *const s = &v->trace;
@@ -130,13 +130,18 @@ static unsigned rra_check(volatile struct rra_row *row, uint32_t ri, unsigned ph
         flags |= BAD_PHASE;
     else
         v->clocks = clocks;
-    if (row->synced[1] - row->synced[0] - 1 > 1 || row->synced[2] - row->synced[0] != 3 ||
-        row->synced[0] - s->stamp[5] > 96)
+    if (sync_stamps && (row->synced[1] - row->synced[0] - 1 > 1 || row->synced[2] - row->synced[0] != 3 ||
+                        row->synced[0] - s->stamp[5] > 96))
         flags |= BAD_TRACE;
     if (arm == RRA_MARKER ? !ri_metadata(s->value, ri) :
         s->value != (rra_store(arm) ? RCD_PRIME_WORD : rra_word(0)))
         flags |= BAD_VALUE;
     return flags;
+}
+
+static unsigned rra_check(volatile struct rra_row *row, uint32_t ri, unsigned phase)
+{
+    return rra_check_visit(row, ri, phase, true);
 }
 
 static void rra_visit(volatile struct rra_packet *p, unsigned arm, unsigned bank, int offset, unsigned phase)

@@ -1,4 +1,17 @@
-    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0,pair=0
+    .macro rrg_prime address,bit
+    li      $t6,\address
+    lw      $t7,0($t6)
+    andi    $t9,$v1,\bit
+    beqz    $t9,1f
+     nop
+    b       2f
+     sw     $t7,0($t6)
+1:  lw      $t7,0($t6)
+    nop
+2:
+    .endm
+
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0,pair=0,dirty=0
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -40,6 +53,8 @@
     addiu   $t9,$a1,RMB_CODE_BYTES
     .elseif \pair
     addiu   $t9,$a1,RPA_CODE_BYTES
+    .elseif \dirty
+    addiu   $t9,$a1,RRG_CODE_BYTES
     .else
     addiu   $t9,$a1,RCD_BYTES
     .endif
@@ -92,8 +107,13 @@
     nop
     mfc0    $t0,$28
     sw      $t0,RCD_TAG_BEFORE($s0)
+    .if \dirty
+    bal     .Lrrg_save\@
+     nop
+    .else
     sync
     mfc0    $k0,$9
+    .endif
     lw      $k1,0($s1)
     .if \own_strobe
     bal     .Lrcd_edge\@
@@ -128,6 +148,14 @@
     addu    $s4,$s4,$s6
     addiu   $t8,$s6,-RCD_PRIME_LEAD
     .endif
+    .if \dirty
+    /* Keep the same four instruction slots before the primer. The
+       out-of-line scrub runs only after the last trace store. */
+    bal     .Lrrg_state\@
+     nop
+    nop
+    nop
+    .else
     sw      $s6,RCD_EDGE($s0)
     addiu   $s6,$s6,RCS_CONFIRM_AGE
     .if \own_strobe
@@ -136,6 +164,7 @@
     addiu   $s7,$s6,RCS_PERIOD
     .endif
     sync
+    .endif
 
     /* Prime after the preceding BANK samples. From this read through
        the timed demand and both RI confirmations, use registers only. */
@@ -148,8 +177,13 @@
     /* The signed CPU-clock offset names the LW issue, nine clocks
        after the first Count read. Round forward by at most five
        clocks to the requested DPC-relative issue phase. */
+    .if \dirty
+    bal     .Lrrg_status\@
+     addiu  $s4,$s4,-9
+    .else
     addiu   $s4,$s4,-9
     sra     $t8,$s4,1
+    .endif
     addiu   $t0,$s6,-RCS_CONFIRM_AGE
     addu    $t8,$t8,$t0
     andi    $v1,$s4,1
@@ -295,7 +329,11 @@ rmb_ram_lw:
     mfc0    $s4,$9
     .endif
 
-    .if \admission
+    .if \dirty
+    /* All trace stores wait until both confirmations and the post
+       STATUS tap. Even an early quiet LW cannot dirty the target edge. */
+    sync
+    .elseif \admission
     sync
     mfc0    $v0,$9
     nop
@@ -312,6 +350,20 @@ rmb_ram_lw:
     mfc0    $v0,$9
     lw      $v1,0($s1)
     mfc0    $t8,$9
+    .if \dirty
+    li      $s2,-1
+    beq     $gp,$s2,.Lrrg_blind_post\@
+     li     $s2,0xa4700000
+    mfc0    $a0,$9
+    lw      $s4,28($s2)
+    b       .Lrrg_after_post\@
+     mfc0   $s2,$9
+.Lrrg_blind_post\@:
+    move    $a0,$zero
+    move    $s4,$zero
+    move    $s2,$zero
+.Lrrg_after_post\@:
+    .endif
     .if \ram_after
     .globl rmb_next_gate
 rmb_next_gate:
@@ -323,6 +375,15 @@ rmb_next_gate:
     lw      $a3,0($s1)
     mfc0    $t9,$9
 .Lrmb_skip_next\@:
+
+    .if \dirty
+    sw      $k1,RRG_PRE_STATUS($s0)
+    sw      $gp,RRG_PRE_STATUS+4($s0)
+    sw      $fp,RRG_PRE_STATUS+8($s0)
+    sw      $a0,RRG_POST_STATUS($s0)
+    sw      $s4,RRG_POST_STATUS+4($s0)
+    sw      $s2,RRG_POST_STATUS+8($s0)
+    .endif
 
     record  RCD_STAMP
     sw      $t4,RCD_STAMP+12($s0)
@@ -406,8 +467,11 @@ rmb_next_store:
     ld      $s5,48($sp)
     ld      $s6,56($sp)
     ld      $s7,64($sp)
-    .if \ram_after || \pair
+    .if \ram_after || \pair || \dirty
     ld      $gp,80($sp)
+    .endif
+    .if \dirty
+    ld      $fp,88($sp)
     .endif
     jr      $ra
      addiu  $sp,$sp,96
@@ -438,11 +502,62 @@ rmb_next_store:
     jr      $ra
      nop
     .endif
+    .if \dirty
+.Lrrg_save\@:
+    sd      $gp,80($sp)
+    sd      $fp,88($sp)
+    sync
+    jr      $ra
+     mfc0   $k0,$9
+.Lrrg_state\@:
+    sw      $s6,RCD_EDGE($s0)
+    addiu   $s6,$s6,RCS_CONFIRM_AGE
+    addu    $s7,$s6,$a2
+    sync
+    lw      $v1,RRG_CONFIG($s0)
+    andi    $t9,$v1,RRG_LEGACY
+    bnez    $t9,.Lrrg_ready\@
+     nop
+    /* Read two distinct pages in each 1 MiB address interval so the
+       second necessarily replaces any row left by setup or tracing. */
+    li      $t0,0xa00b3000
+    lui     $t1,0x10
+    li      $t2,8
+1:  lw      $t7,0($t0)
+    lw      $t7,0x800($t0)
+    addiu   $t2,$t2,-1
+    bnez    $t2,1b
+     addu   $t0,$t0,$t1
+    rrg_prime RRG_EVEN_WORD,RRG_EVEN_BIT
+    rrg_prime RRG_PEER_WORD,RRG_PEER_BIT
+    rrg_prime RRG_TARGET_WORD,RRG_TARGET_BIT
+    sync
+.Lrrg_ready\@:
+    jr      $ra
+     nop
+.Lrrg_status\@:
+    andi    $t9,$v1,RRG_BLIND
+    bnez    $t9,.Lrrg_blind_pre\@
+     lui    $t9,0xa470
+    mfc0    $k1,$9
+    lw      $gp,28($t9)
+    b       .Lrrg_status_done\@
+     mfc0   $fp,$9
+.Lrrg_blind_pre\@:
+    move    $k1,$zero
+    li      $gp,-1
+    move    $fp,$zero
+.Lrrg_status_done\@:
+    jr      $ra
+     sra    $t8,$s4,1
+    .endif
     rcs_edge .Lrcd_edge\@,.Lrcd_return\@,\ram_after
     .if \ram_after
     .org \sampler+RMB_CODE_BYTES
     .elseif \pair
     .org \sampler+RPA_CODE_BYTES
+    .elseif \dirty
+    .org \sampler+RRG_CODE_BYTES
     .else
     .org \sampler+RCD_BYTES
     .endif
@@ -474,6 +589,7 @@ rdb_slots:
     rcd_body ros_sampler,ros_load,0,RBH_DATA,1
 
     rcd_body ros_ram_sampler,ros_ram_op,0,RCS_DATA,1,0,1
+    rcd_body rrg_sampler,rrg_load,0,RCS_DATA,1,0,1,0,1
     .globl ros_ram_store
 ros_ram_store:
     sw      $t3,0($s2)

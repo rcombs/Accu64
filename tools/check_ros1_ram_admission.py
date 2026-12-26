@@ -60,6 +60,29 @@ def schedule(version):
                 yield bank, *memory[i - n], None
 
 
+def decode_visit(w, i, bank, arm, age, phase, marker, origin, port, prime, *, sync_stamps=True):
+    if (w[53], w[44], w[45], w[42], w[41], w[52]) != (arm, bank * BANK, age, phase, origin, PERIOD_LABEL):
+        raise ValueError(f"Incorrect RRA1 schedule at row {i}")
+    if (w[43], w[47]) != (port, prime):
+        raise ValueError(f"Incorrect RRA1 address at row {i}")
+    op, close, sync = w[27:30], w[30:33], w[54:57]
+    opening_half = difference(op[1], op[0]) - 1
+    close_half = difference(close[1], close[0]) - 1
+    sync_half = difference(sync[1], sync[0]) - 1
+    observed = (2 * ((op[0] - origin) & 0xffffffff) + opening_half + ISSUE) % 6
+    clocks = 2 * difference(close[0], op[2]) + close_half - opening_half
+    drain = 2 * difference(sync[0], close[2]) + sync_half - close_half if sync_stamps else None
+    valid = (opening_half in (0, 1) and close_half in (0, 1) and observed == phase and clocks == w[50]
+             and difference(op[2], op[0]) == 4 and difference(close[2], close[0]) == 3
+             and (not sync_stamps or (sync_half in (0, 1) and difference(sync[2], sync[0]) == 3)))
+    return dict(index=i, bank=bank, arm=ARMS[arm], marker=marker, offset=age, phase=observed, planned_phase=phase,
+                phase_ok=valid, clocks=clocks, drain=drain, stage=w[40], flags=w[51], opening=op, closing=close,
+                sync=sync, half=opening_half, port=w[43], prime_port=w[47], prime=w[33:36], prior=w[57],
+                after=w[58], value=w[36], tags=w[37:39], forecast=w[39],
+                pre=[w[j:j + 3] for j in range(0, 12, 3)], post=[w[j:j + 3] for j in range(12, 21, 3)],
+                confirm=[w[j:j + 3] for j in range(21, 27, 3)])
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -80,31 +103,8 @@ def decode(data):
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         bank, arm, age, phase, marker = plan[i]
-        if (w[53], w[44], w[45], w[42], w[41], w[52]) != (arm, bank * BANK, age, phase, origin, PERIOD_LABEL):
-            raise ValueError(f"Incorrect RRA1 schedule at row {i}")
-        if (w[43], w[47]) != (PORTS[arm], 0xa01b3300 if arm >= 5 else 0xa01b2b00):
-            raise ValueError(f"Incorrect RRA1 address at row {i}")
-        op, close, sync = w[27:30], w[30:33], w[54:57]
-        opening_half = difference(op[1], op[0]) - 1
-        close_half = difference(close[1], close[0]) - 1
-        sync_half = difference(sync[1], sync[0]) - 1
-        observed = (2 * ((op[0] - origin) & 0xffffffff) + opening_half + ISSUE) % 6
-        clocks = 2 * difference(close[0], op[2]) + close_half - opening_half
-        drain = 2 * difference(sync[0], close[2]) + sync_half - close_half
-        flags_row, stage = w[51], w[40]
-        valid = (opening_half in (0, 1) and close_half in (0, 1) and sync_half in (0, 1)
-                 and observed == phase and clocks == w[50]
-                 and difference(op[2], op[0]) == 4 and difference(close[2], close[0]) == 3
-                 and difference(sync[2], sync[0]) == 3)
-        rows.append(dict(index=i, bank=bank, arm=ARMS[arm], marker=marker,
-                         offset=age, phase=observed, planned_phase=phase, phase_ok=valid,
-                         clocks=clocks, drain=drain, stage=stage, flags=flags_row,
-                         opening=op, closing=close, sync=sync, half=opening_half,
-                         port=w[43], prime_port=w[47], prime=w[33:36], prior=w[57], after=w[58],
-                         value=w[36], tags=w[37:39], forecast=w[39],
-                         pre=[w[j:j + 3] for j in range(0, 12, 3)],
-                         post=[w[j:j + 3] for j in range(12, 21, 3)],
-                         confirm=[w[j:j + 3] for j in range(21, 27, 3)]))
+        rows.append(decode_visit(w, i, bank, arm, age, phase, marker, origin, PORTS[arm],
+                                 0xa01b3300 if arm >= 5 else 0xa01b2b00))
     return dict(version=version, profile=profile, expected=expected, count=count, flags=flags, elapsed=elapsed,
                 origin=origin, code=code, slot=slot, ri=(ri, final_ri), boot=h[12:16],
                 saved=h[16:24], video=h[24:32], restored=h[32:40], mailbox=mailbox, rows=rows)
@@ -262,7 +262,7 @@ def fit_ram_clock(rows, qualified):
         return qualified, "qualified register markers"
 
 
-def analyze(packet):
+def analyze(packet, *, score_service=True):
     valid = [r for r in packet["rows"] if r["stage"] and r["phase_ok"] and not r["flags"]]
     if not valid:
         return
@@ -323,9 +323,11 @@ def analyze(packet):
                 missed[row["skipped_projection"]] += 1
         report["skipped_projections"] = dict(missed)
         if report["verified"]:
-            packet["memory_boundaries"] = summarize_ram(valid, full)
             clock, reference = fit_ram_clock(valid, full)
-            packet["ram_service"] = dict(reference=reference, clock=clock.report(), **score_ram(valid, clock))
+            if score_service:
+                packet["memory_boundaries"] = summarize_ram(valid, full)
+                packet["ram_service"] = dict(reference=reference, clock=clock.report(), **score_ram(valid, clock))
+            return clock, reference
     except ValueError as error:
         report["error"] = str(error)
 

@@ -6,9 +6,17 @@ The register and successor apertures are translations of the same observation.
 
 PHASE_CORRECTION = (0, -1, 1)
 RCP_SLOT = 3
-HOLD = (54, 56)  # Indexed by the BANK bit expected after the opportunity.
+REFRESH_GROUP_BITS = (0xaa00, 0x5500)  # Indexed by the BANK bit after refresh.
+# The original RRA1/RMB1 recordings used a dirty group-2 trace page.
+# Their packets did not capture the mask at the timed opportunity.
+LEGACY_TRACE_DIRTY = 0x0400
 RI_ARMS = ("RI_REFRESH", "RI_SELECT", "RI_BANK_STATUS")
 VI_ARM = "VI_CONTROL"
+
+
+def refresh_hold(new_bank, dirty_mask):
+    """Return the observed RAM hold in RCP clocks for this dirty mask."""
+    return 56 if dirty_mask & REFRESH_GROUP_BITS[new_bank] else 54
 
 
 def skipped_slots(clocks, phase, base):
@@ -46,8 +54,8 @@ def verdict(age, covered):
     return "contained" if covered == age[1] - age[0] else "ambiguous"
 
 
-def single_access(age, new_bank, slots):
-    return verdict(age, covered_width(age, age_windows(HOLD[new_bank], slots)))
+def single_access(age, new_bank, slots, *, dirty_mask=LEGACY_TRACE_DIRTY):
+    return verdict(age, covered_width(age, age_windows(refresh_hold(new_bank, dirty_mask), slots)))
 
 
 def register_regions(arm):
@@ -67,8 +75,10 @@ def register_regions(arm):
     yield 0, None, 0, False
 
 
-def successor_access(age, arm, new_bank, gap, reg_phase, ram_phase, retained, slots):
+def successor_access(age, arm, new_bank, gap, reg_phase, ram_phase, retained, slots,
+                     *, dirty_mask=LEGACY_TRACE_DIRTY):
     """Check BANK and RAM against one register age. A sham successor has no RAM slots."""
+    hold = refresh_hold(new_bank, dirty_mask)
     shift = PHASE_CORRECTION[reg_phase % 3] + 2 * gap - PHASE_CORRECTION[ram_phase % 3]
     lo, hi = age
     covered = 0
@@ -81,5 +91,5 @@ def successor_access(age, arm, new_bank, gap, reg_phase, ram_phase, retained, sl
             if slots is None or slots == 0:
                 covered += b - a
             continue
-        covered += covered_width((a + shift, b + shift), age_windows(HOLD[new_bank] + extension, slots))
+        covered += covered_width((a + shift, b + shift), age_windows(hold + extension, slots))
     return verdict(age, covered)
