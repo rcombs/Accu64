@@ -4661,6 +4661,52 @@ The console receipts, native identities and signed data are under
 Addressed SHA-256
 `93895c2a7fca1fcac9456303e93721e00cda410f206073344ad32dbf3c248d33`.
 
+### DPB1 allocating acceptance and the following dirty miss
+
+[#2843 parameter 7](../memory.md#allocating-acceptance-and-the-following-dirty-miss)
+ran 160 visits on each of two cold original-console boots. Both
+include the forward and reverse orders, the clean donor, and the
+passing-V holdout. The release ROM also passed DPX1 parameter 2,
+DPR1 parameter 6 and the compact Default control.
+
+With fresh Cause and empty V, age 49 is early. At age 172, the
+first allocating return and both pre-successor cuts agree with
+the early control. At the next dirty miss the extra time appears
+in the successor return. The 24-clock pad shifts the complete
+endpoint only a few CPU clocks at that collision. At age 214,
+the first allocating return is already 123–126 clocks from its
+preceding cut, compared with 64 in the quiet and successor-delay
+cases. The subsequent miss returns in its ordinary interval.
+
+The clean quiet control accepts the first store in the same
+64 clocks. The following miss takes 40 clocks with either gap.
+With a dirty donor it takes 64 clocks at zero gap and 50 after
+24 clocks of resident work. At age 172 the clean donor again
+shortens the successor return without shifting the first store
+or the gap cuts. The physical D-cache tags and the cached donor
+payload agree. Load Tag reports the same PState for both valid
+states. [VR4300 User’s Manual §5.4.8](https://hack64.net/docs/VR43XX.pdf#page=155)
+
+The public CURRENT bracket is independent of the Cause aperture.
+At the legacy age-52 crossover, the CPU-visible hold can move
+between independently launched cuts even when their public
+intervals overlap. The raw vectors preserve those outcomes.
+The fresh age-148 delayed successor also retains its observed
+crossing timing. The nearby early, successor-delay and
+allocation-delay cases have separate narrow grades.
+
+The Ares source rebuilds at `0414c192` and `6af6076f`
+reproduced the archived DPX1 packets byte for byte. On DPB1 the
+newer revision follows the hardware's legacy age-49 hold placement.
+Its earliest quiet clean difference is eight CPU clocks at the
+first allocating return, with the preceding cut matched. Both
+revisions report timing mismatches on the new scope.
+
+The selected ROM SHA-256 is
+`1ec6814f5c70217b9b8db40b937911e3b025250872f2e119ac708afc0c443fd0`.
+The scoped receipts, cut comparisons and emulator identities are
+under `Accu64Validation/runs/dpx-allocating-return-vs-victim-slot-1ec6814f5c70-scoped/`.
+
 ### DPH1 terminal cuts
 
 [#2843 parameter 3](../memory.md#terminal-cuts-at-the-next-vi-edge)
