@@ -46,6 +46,13 @@ MIX_LEADS = (EARLY, 1548, 1568, 1578, 1586, 1594, 1602, 1624)
 MIX_BANK_PLANS = 6 * len(MIX_LEADS)
 MIX_MASKS = (0, 1, 3)
 MIX_CUTS = ("before", "penultimate", "final")
+STREAM_PROFILES = (23, 24)
+STREAM_QUIET = 192
+STREAM_LEADS = (STREAM_QUIET, 1696, 1728, 1752, 1776, 1784, 1792, 1800, 1816, 1832)
+STREAM_PHASES = (0, 2, 4)
+STREAM_PREFIXES = (7, 8, 9, 10, 12, 16, 24)
+STREAM_HISTORIES = {24: "all-clean", 8: "clean-then-dirty", 0: "all-dirty"}
+STREAM_BANK_PLANS = len(STREAM_PHASES) * len(STREAM_LEADS)
 ADMIT_GEOMETRIES = ((0, 4, False), (1, 1, False), (2, 4, False), (1, 1, True), (2, 4, True))
 ADMIT_LEADS = (
     (EARLY, *range(1516, 1589, 6)),
@@ -67,6 +74,12 @@ def cycles(start, finish):
 
 def schedule(profile):
     plans = LADDER_PLANS if profile in (7, 8) else PLANS
+    if profile in STREAM_PROFILES:
+        arms = tuple(dirty for dirty, _ in product(STREAM_HISTORIES, STREAM_PREFIXES))
+        cells = tuple((int(profile == 24), p, dirty, i)
+                      for p, (i, dirty) in product(range(2 * STREAM_BANK_PLANS), enumerate(arms)))
+        yield from (reversed(cells) if profile == 24 else cells)
+        return
     if profile in MIX_PROFILES:
         cells = tuple((p, dirty, h * len(MIX_CUTS) + cut)
                       for p, (h, dirty), cut in product(
@@ -104,16 +117,18 @@ def decode(data):
     spacing = profile in SPACE_PROFILES
     penultimate = profile in PEN_PROFILES
     mixed = profile in MIX_PROFILES
+    stream = profile in STREAM_PROFILES
     grid = profile in GRID_PROFILES
     late = profile in LATE_PROFILES
     paired = profile in PAIR_PROFILES
     admission = late or paired or profile in (9, 10)
     plans = LADDER_PLANS if ladder else PLANS
     plan = tuple(schedule(profile))
-    versions = (10,) if grid else (9,) if mixed else (8,) if penultimate else (7,) if spacing else (6,) if late else (
+    versions = (11,) if stream else (10,) if grid else (9,) if mixed else (8,) if penultimate else (7,) if spacing else (6,) if late else (
         (5,) if paired else (4,) if admission else (3,) if ladder else (1, 2))
-    layout = PEN_ROW if penultimate else SPACE_ROW if spacing else ROW
-    profiles = (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES)
+    layout = PEN_ROW if penultimate else SPACE_ROW if spacing or stream else ROW
+    profiles = (5, 6, 7, 8, 9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES,
+                *STREAM_PROFILES)
     if (magic != b"DSR1" or version not in versions or profile not in profiles or
             stride != layout.size or expected != len(plan) or complete > expected or
             len(data) != HEADER.size + complete * layout.size or (mailbox and mailbox["parameter"] != profile)):
@@ -124,7 +139,12 @@ def decode(data):
         visit, plan_id, arm, phase, bad, lead, tail, dirty = w[:8]
         if (visit, plan_id, dirty, arm) != plan[i]:
             raise ValueError(f"Unexpected DSR1 row {i}")
-        if mixed:
+        if stream:
+            lines = STREAM_PREFIXES[arm % len(STREAM_PREFIXES)]
+            lead_index = plan_id % STREAM_BANK_PLANS // len(STREAM_PHASES)
+            expected_plan = STREAM_LEADS[lead_index], lines, STREAM_PHASES[plan_id % len(STREAM_PHASES)]
+            words, cold, dwell = 4, 0, False
+        elif mixed:
             cut_index = arm % len(MIX_CUTS)
             expected_plan = MIX_LEADS[plan_id % MIX_BANK_PLANS // 6], cut_index, plan_id % 6
             lines, words, cold, dwell = 14 + cut_index, 1 if cut_index else 4, 0, False
@@ -158,11 +178,11 @@ def decode(data):
             next_index = (next_age[1] + PERIOD // 2) // PERIOD
             nominal_lo = max(0, (relative(post[0], pre[1]) - 16) // PERIOD)
             nominal_hi = max(0, (relative(post[1], pre[0]) + 16) // PERIOD)
-            metrics = dict(prefix=None if mixed else cycles(op, cut), tail=None if mixed else cycles(cut, close),
+            metrics = dict(prefix=None if mixed or stream else cycles(op, cut), tail=None if mixed or stream else cycles(cut, close),
                            total=cycles(op, close),
                            age=age, next_index=next_index, nominal=[nominal_lo, nominal_hi])
         row = dict(visit=visit, plan=plan_id, cold=cold, phase=phase, flags=bad, lead=lead,
-                   geometry=arm if admission or spacing or penultimate or mixed else None, dwell=dwell,
+                   geometry=arm if admission or spacing or penultimate or mixed or stream else None, dwell=dwell,
                    lines=lines, last_words=words, tail=tail, dirty=dirty,
                    pre=pre, opening=op, cut=cut, close=close, post=post,
                    next_edge=next_edge, i_tags=w[26:28], d_errors=w[28:30], words=w[30:33],
@@ -182,6 +202,15 @@ def decode(data):
                        falling=plan_id >= PEN_BANK_PLANS, prime_tag=w[35])
         if mixed:
             row.update(endpoint=MIX_CUTS[cut_index], falling=plan_id >= MIX_BANK_PLANS)
+        if stream:
+            actual_phase = (2 * relative(op[2], origin) % 6 + half(op)) % 6 if done else None
+            if done and not bad and actual_phase != phase:
+                raise ValueError(f"Unexpected DSR1 opening phase at row {i}")
+            row.update(history=STREAM_HISTORIES[dirty], actual_phase=actual_phase,
+                       falling=plan_id >= STREAM_BANK_PLANS, grid_bank=w[34])
+            if done:
+                metrics.update(drain=cycles(op, cut), terminal_to_drain=cycles(op, cut) - metrics["total"],
+                               grid_open=2 * relative(op[2], w[34]) + half(op))
         rows.append(row)
     return dict(version=version, profile=profile, flags=flags, complete=complete,
                 expected=expected, elapsed=elapsed, code=code, store=store, restart=restart,
@@ -191,7 +220,8 @@ def decode(data):
 
 
 def pairs(packet):
-    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES):
+    if packet["profile"] in (9, 10, *PAIR_PROFILES, *LATE_PROFILES, *SPACE_PROFILES, *PEN_PROFILES, *MIX_PROFILES,
+                             *STREAM_PROFILES):
         return
     groups = defaultdict(dict)
     for r in packet["rows"]:
@@ -216,6 +246,8 @@ def main():
     args = parser.parse_args()
     try:
         p = decode(args.packet.read_bytes())
+        if p["profile"] in STREAM_PROFILES:
+            raise ValueError("Use check_ri_dirty_transition.py for the DSR1 transition stream")
         if p["profile"] in MIX_PROFILES:
             raise ValueError("Use check_ri_mixed_eviction.py for #2467/19 and /20")
         if p["profile"] in PEN_PROFILES:
