@@ -241,8 +241,9 @@ static RSOP_CODE void rso_beam_grade(struct accu_result *result, const struct rs
         const struct dti_row *const d = &r->rso.dti;
         const int32_t issue = dti_issue(d);
         const int32_t close = d->clock[DCT_OPEN / 4 + 2] - d->clock[DCT_OPEN / 4 + 1];
+        const int32_t quiet_issue = 66 * r->records + 1;
         if (!d->visible) {
-            const int32_t quiet_total = 66 * r->records + 26;
+            const int32_t quiet_total = quiet_issue + 25;
             accu_timing_check(result, issue + close, quiet_total - 4, quiet_total + 4);
         } else if (d->visit == other_one_row && r->records == 16) {
             /* At the late cuts the one-row train finishes its VI wait
@@ -250,8 +251,12 @@ static RSOP_CODE void rso_beam_grade(struct accu_result *result, const struct rs
                issue even with a common beam and refresh aperture. */
             if (r->rso.launch >= DCT_LAUNCH + 16)
                 accu_timing_check(result, close, 24, 28);
-            if (r->rso.launch == DCT_LAUNCH + 32)
-                accu_timing_check(result, issue, 1140, 1244);
+            if (r->rso.launch == DCT_LAUNCH + 32) {
+                /* Matched openings can still admit different VI service
+                   before issue close. Use the one-page quiet floor and
+                   retain the visible issue measurement and upper bound. */
+                accu_timing_check(result, issue, quiet_issue - 4, 1244);
+            }
         }
     }
 }

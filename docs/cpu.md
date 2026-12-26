@@ -3968,7 +3968,10 @@ also samples within the older observer's realized opening window.
 The ROM checks setup, phase, data, tags, and empty-V issue and total
 timings. The 16-record other-region one-row arm checks the interval
 from issue close through SYNC at +272 and +288, and the issue band at
-+288. Earlier observed placements stay available in the raw packet.
++288. Its issue band uses the empty-V floor and the existing upper
+limit. Matched VI and refresh apertures can still yield different
+amounts of visible issue delay. Earlier observed placements and the
+measured visible excess stay available in the raw packet.
 The version 5 decoder matches each cut separately and retains the
 underlying launch and refresh brackets for cross-machine comparisons.
 
