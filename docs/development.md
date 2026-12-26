@@ -975,6 +975,29 @@ across consoles, boots and temperature where applicable. Exercise both ends
 of the budget by shifting the phase or biasing the projection. Record
 whether the experiment changed the physical clock or only its estimate.
 
+For VI timing, support a **CPU/VI clock ratio within ±500 ppm of
+nominal**. Use the [clock rows' convention](vi-fetch-timing.md#reading-the-clock-rows)
+of CPU clocks per video clock and the nominal rate for the TV type.
+Project a nominal span of `T` CPU clocks as `[T × 0.9995, T × 1.0005]`
+before rounding outwards and accounting for observation uncertainty.
+For example, 3,094 NTSC video clocks take about 5,958.33 CPU clocks.
+The offset alone can move an edge by nearly three CPU clocks per line.
+
+Each ratio sample constrains the average rate over its measurement
+window. Record the window length and endpoint uncertainty. Short
+windows can make timestamp rounding look like a large rate change.
+Long windows can hide changes within a workload. Compare the full
+intervals when checking for drift.
+
+The ratio can change as the console warms. Record time since power-on
+and the [thermal conditions](vi-fetch-timing.md#reading-the-clock-rows)
+when comparing runs. Reacquire phase near the workload. A boot-time
+calibration or the largest observed offset cannot establish short-term
+stability. If a prediction depends on that stability, justify it over
+the projection interval and include sampling jitter. Otherwise carry
+the full supported range between observations and retain every
+compatible outcome.
+
 For a quiet-memory test, check the horizontal timing even with scanout
 parked and automatic refresh paused. The [cache and refill controls](access-state.md#what-affected-the-measurements)
 found H_SYNC-dependent spread with automatic refresh disabled. When possible,

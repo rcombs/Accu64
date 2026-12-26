@@ -6128,11 +6128,11 @@ quiet prediction applies exactly. For the other configurations,
 this aperture lies inside the sustained hold. The ROM scores
 a two-value set for IRQ-to-return in CPU clocks.
 
-| Vertical window | Automatic refresh | IRQ at CPU/RCP residue 0 | IRQ at CPU/RCP residue 1 |
-| --- | --- | --- | --- |
-| Empty | Enabled | 123 or 124 | 123 or 125 |
-| Passing | Paused | 91 or 93 | 92 or 93 |
-| Passing | Enabled | 166 or 168 | 167 or 168 |
+| Vertical window | Automatic refresh | RCP clocks in the model | CPU clocks at IRQ residue 0 | CPU clocks at IRQ residue 1 |
+| --- | --- | ---: | ---: | ---: |
+| Empty | Enabled | 82 or 83 | 123 or 124 | 123 or 125 |
+| Passing | Paused | 61 or 62 | 91 or 93 | 92 or 93 |
+| Passing | Enabled | 111 or 112 | 166 or 168 | 167 or 168 |
 
 The IRQ residue is the guarded opening phase plus the first
 high Cause slot relative to OPEN, modulo three. The grade uses
@@ -6140,6 +6140,34 @@ the actual transition on each visit. If the Cause reads miss the
 transition or the measured IRQ falls on an unqualified residue,
 the tail and applicable quiet checks still run. The packet also
 retains two later IRQ brackets for analysis of those visits.
+
+#### Why a held refill has two deadlines
+
+The VI clock runs independently of the CPU and RCP. The first high
+Cause sample dates the interrupt as seen by the CPU. It leaves the
+position of the VI edge within an RCP clock unresolved. Consider two
+VI-related events a fixed, fractional number of RCP clocks apart.
+As their phase shifts, the second can cross an RCP clock boundary
+while the first stays in the same slot. Sampling both on that clock
+then gives two adjacent integer separations.
+
+This model fits the VI interrupt and the end of the RAM hold seen
+by B. The split is already visible at B's first instruction and also
+occurs with `CACHE Fill I`. The return-to-CLOSE interval stays at
+three CPU clocks.
+
+Two RCP clocks span three CPU clocks. For IRQ residue `r` and an
+IRQ-to-return separation of `N` RCP clocks, the observed CPU interval
+is `floor((3N + r) / 2)`. In empty V, 82 and 83 give 123 and 124
+CPU clocks at residue 0, but 123 and 125 at residue 1. At residue 1
+a return at 124 **fails**. In passing V, enabling refresh shifts both
+deadlines by 50 RCP clocks, or 75 CPU clocks, preserving the split.
+
+The [matched console probes](qualification/cpu.md#icl1-evidence-for-adjacent-rcp-slots)
+support a phase-dependent delay in RAM service. The exact internal
+grant edge remains unobserved. Later scanlines cannot reliably select
+one slot across the supported CPU/VI clock variation, so the check
+keeps both discrete deadlines for that visit's residue.
 
 ### First B instruction and explicit I-cache fill
 
@@ -6166,6 +6194,23 @@ members of the applicable IRQ-residue set. Empty V with refresh
 paused still uses the quiet prediction. ICL1 version 27 retains
 the selected path and the optional B-entry Count pair.
 [VR4300 manual, instruction refills and cache operations](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+### Far refill at the hold exit
+
+Argument 25 (hexadecimal `19`) keeps automatic refresh enabled and
+adds a register-only lead before B. The resident A loop adds 60, 63
+or 66 CPU clocks in empty V and 102, 105 or 108 in passing V. Each
+lead is a multiple of three, so it moves the offer relative to VI
+while preserving its CPU/RCP residue. The resident demand and
+no-fill controls check the lead at the same instruction slots.
+
+For a directly observed IRQ, project the exact quiet time of the
+measured B-entry or Fill I endpoint relative to that IRQ. For each
+of the two held deadlines for the same endpoint, predict the
+larger of the quiet time and the deadline. When the quiet time
+reaches the later deadline, both predictions give one exact cycle.
+The ROM checks that cycle, or the two discrete outcomes when they
+differ. The ICL1 version 30 packet records the path and lead.
 
 ## I-cache victim identity and last RDRAM read
 
