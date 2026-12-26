@@ -2035,6 +2035,62 @@ and `6da278e2d2904029a5a55ea7cd28f48a92818229f830cc364b204ee0b01a6929`.
 
 [Fixture and decoder](../si.md#direct-reads-after-a-zero-command-pif-control-word-write)
 
+### Posted turn at the last two neutral PIF words
+
+The exact #559 SNW1 ROM passed all 896 visits in each order on
+separate NTSC SummerCart64 direct cold boots with an Expansion Pak
+and the neutral four-port receiver. On the same build, #559 Default,
+#559/0x2c PWC1, #559/0x0c SIPR and #2871/3 SPT1 passed. All
+1,664 posted-read visits returned the addressed word and left zero
+at the offered destination. At every post-read bracket, raw
+SI_STATUS was `0x1000` and MI.SI was set. The independent no-store
+reads retained both seeded words and read idle SI with MI.SI clear.
+
+Each final boot supplied 1,280 within-boot phase-matched address
+pairs. All 896 cells matched the reciprocal boot in measured
+CPU/RCP and serial issue phase. The read differences include both
+signs, up to two whole serial slots. At quiet phase zero, both
+graded boots put the penultimate and final STATUS-only idle edges
+in the same +1,756…+1,811 CPU-clock bracket after the offer's first
+Count tap. Two calibration boots had disjoint brackets at that
+same cell, +1,756…+1,811 for the penultimate word and
++1,850…+1,907 for the final word. Other phase cells showed
+overlapping windows and resolved differences in both directions.
+The ROM grades early and settled ordering against each same-phase
+poll and retains these signed address comparisons individually.
+
+The early +64 Count penultimate-SW to final-LW contrast gives the
+following replies with a quiet reference at serial phase zero.
+The interval is CPU clocks from the LW opcode to the first Count
+stamp after its dependent use. The native and console runs share
+the serial cell and capture different CPU/RCP issue phases.
+
+| Replay | CPU/RCP issue phase | CPU clocks | Data | Post-read SI_STATUS | Raw MI.SI |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Both original-console boots | 3 | 5,241 | `51d6a700` | `1000` | set |
+| Pinned a176 | 4 | 22 | `00000000` | `0b91` | clear |
+| Pinned m176 | 2 | 12 | `51d6a700` | `0b93` | clear |
+
+Ares remains busy through the bounded drain in that visit.
+Mupen drains and acknowledges afterward with the correct backing
+words, while its early return fails the observed SI/MI ordering.
+Both native builds completed the preceding 104 ordinary-word visits
+before reaching this first crossover. Reverse replay reaches the
+final-word SW and LW first. Ares returns in 22 CPU clocks with busy
+still set at the recent +1,248 Count cut, versus 3,184 on the
+console. Mupen returns in 12 clocks with busy set at its first
+failing cut at +2,112 Count, versus 2,032 on the console.
+Their pinned SPT1 packets agree with the console in all 48
+archived timing groups.
+
+Forward ROM SHA-256
+`22ac8f1f0fe6cf5645763ebbabae665e07b7ad51b4071f06dcd86ac39821497b`.
+Addressed request SHA-256
+`f182f5e46e087af297549994a5b112b2b1ec107f5da78401ac94d04bb8ad01a2`.
+The scope ROMs, receipts, raw packets and decoder comparisons are in
+`Accu64Validation/runs/si-final-neutral-word-turn-f182f5e46e08-scoped/`.
+[Fixture and decoder](../si.md#posted-turn-at-the-last-two-neutral-pif-words)
+
 
 ## Rapid controller polling and optional SI fixtures
 
