@@ -3771,3 +3771,41 @@ The forward ROM SHA-256
 `811dfc4adff99d3378bd2ee20b1a4ed2311adb2cd37156966ca8f23a20b88e88`
 identifies the original-console archive, which also contains
 the native replay receipts and the pinned rebuild.
+
+## SCW1 Count write position before the cached return
+
+Original NTSC Expansion Pak boots of #559 `0x178` and `0x17c`
+passed 192 NOP/write pairs each. Both visit orders cover all six
+DPC-relative opening phases in halted IMEM and DMEM, with quiet
+VI and a rising RI BANK aperture. The first warmed dependent PIF
+read supplies the serial origin. The paired opening ages may differ
+by three clocks after the DPC origin is reacquired. The scorer
+accounts for that shift before comparing the phase carried from the
+immediate return triplet to the second warmed dependent PIF reply.
+
+The write costs exactly one physical CPU clock when it immediately
+precedes the return jump to cached code. With one through five
+intervening words or a first-in-SP write the cost is zero. The
+early MFC0 leaves the same boundary. In the first-in-SP write arm
+it samples 29 Count ticks and the cached return samples 302 CPU
+clocks from the seed. The other early taps precede the write and
+intersect the retained arm's old-epoch Count bracket. The taken
+local branch skips its sentinel and reproduces zero cost for the
+write immediately before it. In that same stream the write just
+before the cached return still costs one clock. Whole late-read
+serial periods are retained separately from the projected phase.
+
+On the exact forward ROM, ares `5669c4a1` and Mupen `c9d60c6b`
+agree on all 192 seed-to-return stamps. Both model zero physical
+cost at the final write on all 36 pairs there, which fails the guest
+timing grade. The early retained read to cached return also differs
+in Mupen. Its single-Count bracket is 244–245 clocks where the
+console and ares observe 243–244.
+
+Cold SRT1 `0x174`, SCB1 `0x30` and #559 Default pass on the
+same build. The unscoped ROM also passes #559 Default in the
+menu preflight. Its USB command-to-test-end time is 272 ms.
+
+The forward ROM SHA-256
+`e4732332864572b447b14163ac5d8eb5e4d0197d771540d08f9f46b7872cfd45`
+identifies the scoped archive and exact native comparisons.
