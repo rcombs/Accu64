@@ -3,28 +3,37 @@
 #include "si_completion_edge.inc"
 #include "cpu/count_phase_gate.inc"
 
-#ifdef RDC_COLLISION
+#ifdef RDR_ROW_PROBE
+#include "si_rd64_row_layout.h"
+#define RDS_IMAGE rdr_image
+#define RDS_END rdr_end
+#define RDS_READ rdr_rd
+#define RDS_LOAD rdr_load
+#define RDS_POLL rdr_poll
+#define RDS_SECTION .rodata.accu64.after_scopes.final.356.si_rd64_row
+#define RDS_LIVE_BYTES RDR_TRACE_BYTES
+#elif defined(RDC_COLLISION)
 #define RDS_IMAGE rdc_image
 #define RDS_END rdc_end
 #define RDS_READ rdc_rd
 #define RDS_LOAD rdc_load
 #define RDS_POLL rdc_poll
+#define RDS_SECTION .rodata.accu64.after_scopes.final.355.si_rd64_collision
+#define RDS_LIVE_BYTES RDC_LIVE_SIZE
 #else
 #define RDS_IMAGE rds_image
 #define RDS_END rds_end
 #define RDS_READ rds_rd
 #define RDS_LOAD rds_load
 #define RDS_POLL rds_poll
+#define RDS_SECTION .rodata.accu64.after_scopes.final.354.si_rd64_steered
+#define RDS_LIVE_BYTES RDS_TRACE_SIZE
 #endif
 
     .set push
     .set noreorder
     .set noat
-#ifdef RDC_COLLISION
-    .section .rodata.accu64.after_scopes.final.355.si_rd64_collision,"a",@progbits
-#else
-    .section .rodata.accu64.after_scopes.final.354.si_rd64_steered,"a",@progbits
-#endif
+    .section RDS_SECTION,"a",@progbits
     .balign 32
     .globl RDS_IMAGE,RDS_END,RDS_READ,RDS_LOAD,RDS_POLL
 
@@ -61,11 +70,7 @@ RDS_IMAGE:
     bne     $t0,$t1,.Lwarm_code
      nop
     move    $t0,$a0
-#ifdef RDC_COLLISION
-    addiu   $t1,$a0,RDC_LIVE_SIZE
-#else
-    addiu   $t1,$a0,RDS_TRACE_SIZE
-#endif
+    addiu   $t1,$a0,RDS_LIVE_BYTES
 .Lwarm_trace:
     lw      $t2,0($t0)
     addiu   $t0,$t0,16
@@ -76,6 +81,10 @@ RDS_IMAGE:
     lw      $s5,RDS_GUARD($a0)
     addiu   $a2,$a0,RDS_HISTORY
     move    $a3,$zero
+.Lacquire:
+#ifdef RDR_ROW_PROBE
+    move    $a3,$zero
+#endif
     li      $t9,RDS_CODE
     addiu   $t9,$t9,.Lrunway-RDS_IMAGE
     accu_count_phase_jump $s6
@@ -140,9 +149,17 @@ RDS_IMAGE:
     beq     $t0,$s3,.Llocked
      nop
     beq     $t0,$s4,.Llocked
+#ifdef RDR_ROW_PROBE
+     sltiu  $t0,$t8,RDR_HISTORY_BUDGET
+    bnez    $t0,.Lstep
+     nop
+    b       .Lordinary
+     nop
+#else
      sltiu  $t0,$t8,PXS_LIMIT
     bnez    $t0,.Lstep
      nop
+#endif
 .Lhistory_bad:
     si_save_count RDS_REFERENCE,$t3,$t4,$t5
     sw      $t8,RDS_STEPS($a0)
@@ -160,8 +177,17 @@ RDS_IMAGE:
     addu    $v0,$v0,$t3
     andi    $v1,$t4,1
 
-    /* Pause after qualifying the guard and observe RI again after ACK. */
-#ifdef RDC_COLLISION
+    /* Pause only after acquisition. No RI transaction occurs from
+       the read offer through retirement and the recovery train. The
+       launch gate leaves time for an already-started refresh to drain. */
+#ifdef RDR_ROW_PROBE
+    lw      $t0,RDR_FALLBACK($a0)
+    bnez    $t0,.Loffer
+     lui    $s4,2
+    b       .Lbank
+     addiu  $t9,$v0,-(RDR_BANK_SETTLE+66)
+.Lpause:
+#elif defined(RDC_COLLISION)
     b       .Lbank_gate
      lui    $s4,2
 .Lpause:
@@ -194,6 +220,12 @@ RDS_IMAGE:
     bnez    $t1,.Lrestore
      nop
 #endif
+#ifdef RDR_ROW_PROBE
+    lw      $t1,RDR_FALLBACK($a0)
+    bnez    $t1,.Lacquire
+     lw     $s6,RDR_ORIGIN($a0)
+.Loffer:
+#endif
     li      $fp,0x1fc007c0
     bal     .Lgate
      nop
@@ -205,6 +237,43 @@ RDS_READ:
     move    $s3,$t0
     subu    $s4,$t1,$t0
     addiu   $s4,$s4,-1
+#ifdef RDR_ROW_PROBE
+    /* The sham uses a warmed cached word. At the same instruction the
+       physical primers read exactly one uncached word, then the second
+       gate keeps the load opening independent of the primer response. */
+    lw      $s5,RDR_PRIMER($a0)
+    beqz    $s5,.Lterminal
+     nop
+    addiu   $v0,$s3,RDR_PRIME_AT/2
+    bal     .Lgate
+     move   $v1,$s4
+    si_count_taps $t3,$t4,$t5
+    lw      $t2,0($s5)
+    or      $t2,$t2,$zero
+    si_count_taps $t6,$t7,$t8
+    si_save_count RDR_PRIME_OPEN,$t3,$t4,$t5
+    si_save_count RDR_PRIME_CLOSE,$t6,$t7,$t8
+    sw      $t2,RDR_PRIME_VALUE($a0)
+
+    /* VR4300 UM §§4.6.5 and 6.3.3. The dependent OR precedes the
+       close triplet. Destination and guard loads use the same PC. */
+    lw      $t0,RDR_LOAD_AT($a0)
+    addu    $t0,$t0,$s4
+    srl     $v0,$t0,1
+    addu    $v0,$v0,$s3
+    lw      $s6,RDS_ADDRESS($a0)
+    li      $a3,3
+    bal     .Lgate
+     andi   $v1,$t0,1
+    si_count_taps $t3,$t4,$t5
+RDS_LOAD:
+    lw      $t2,0($s6)
+    or      $t2,$t2,$zero
+    si_count_taps $t6,$t7,$t8
+    si_save_count RDS_NEG,$t3,$t4,$t5
+    si_save_count (RDS_NEG+12),$t6,$t7,$t8
+    sw      $t2,RDS_LAST_LOAD_CLOSE($a0)
+#else
     lw      $s6,RDS_ADDRESS($a0)
     beqz    $s6,.Lterminal
      lw     $fp,RDS_SENTINEL($a0)
@@ -278,6 +347,7 @@ RDS_LOAD:
     sw      $t6,RDS_LOAD_FLAGS($a0)
     sw      $t2,RDS_LAST_LOAD_CLOSE($a0)
 #endif
+#endif
 
 .Lterminal:
     /* The same terminal poll and offer-relative opening in both arms.
@@ -347,6 +417,43 @@ RDS_LOAD:
     sync
     sw      $t0,RDS_RI_AFTER($a0)
     sw      $t2,RDS_PAUSE_END($a0)
+#if !defined(RDR_ROW_PROBE) && !defined(RDC_COLLISION)
+    /* A live BANK transition establishes that refresh has resumed.
+       Keep the return frame and readback out of this interval. The
+       pause-end stamp still closes the existing scored window. */
+    bnez    $a3,.Lreturn
+     nop
+    lw      $t3,16($s7)
+.Lresume_bank:
+    mfc0    $t4,$9
+    subu    $t5,$t4,$t2
+    sltiu   $t5,$t5,RDS_RESUME_TIMEOUT
+    beqz    $t5,.Lresume_timeout
+     lw     $t0,16($s7)
+    xor     $t1,$t0,$t3
+    srl     $t1,$t1,16
+    andi    $t1,$t1,1
+    bnez    $t1,.Lresume_settle
+     nop
+    .rept 32
+    nop
+    .endr
+    b       .Lresume_bank
+     nop
+.Lresume_settle:
+    mfc0    $t2,$9
+    sw      $t2,RDS_RESUME_BANK($a0)
+.Lresume_drain:
+    mfc0    $t4,$9
+    subu    $t5,$t4,$t2
+    sltiu   $t5,$t5,RDS_RESUME_SETTLE
+    bnez    $t5,.Lresume_drain
+     nop
+    b       .Lreturn
+     nop
+.Lresume_timeout:
+    li      $a3,6
+#endif
 .Lreturn:
     move    $v0,$a3
     ld      $ra,0($sp)
@@ -361,6 +468,78 @@ RDS_LOAD:
     ld      $fp,72($sp)
     jr      $ra
      daddiu $sp,$sp,80
+#ifdef RDR_ROW_PROBE
+.Lordinary:
+    /* After the finite history window, acquire BANK before starting
+       an ordinary exchange. Its final guard is independent of whether
+       the sampled history contained position 76. No DMA has run yet. */
+    sw      $t8,RDR_EXPIRED_STEPS($a0)
+    sw      $t7,RDR_EXPIRED_MASK($a0)
+    li      $t0,1
+    sw      $t0,RDR_FALLBACK($a0)
+    move    $s3,$zero
+    lui     $s4,2
+    mfc0    $t9,$9
+    addiu   $t9,$t9,RDR_BANK_DEADLINE
+.Lbank:
+    mfc0    $t6,$9
+    lw      $t7,16($s7)
+.Lbank_poll:
+    mfc0    $t3,$9
+    lw      $t0,16($s7)
+    mfc0    $t4,$9
+    subu    $t5,$t9,$t4
+    bltz    $t5,.Lbank_late
+     li     $a3,6
+    xor     $t5,$t0,$t7
+    srl     $t5,$t5,16
+    andi    $t5,$t5,1
+    bnez    $t5,.Lbank_found
+     nop
+    .rept 12
+    nop
+    .endr
+    b       .Lbank_poll
+     move   $t6,$t3
+.Lbank_found:
+    sw      $t6,RDR_BANK_LO($a0)
+    sw      $t4,RDR_BANK_HI($a0)
+    addiu   $t4,$t4,RDR_BANK_SETTLE
+.Lbank_settle:
+    mfc0    $t3,$9
+    subu    $t5,$t3,$t4
+    bltz    $t5,.Lbank_settle
+     nop
+    lw      $t3,16($s7)
+    bne     $t0,$t3,.Lbad
+     nop
+    b       .Lpause
+     nop
+.Lbank_late:
+    lw      $t0,RDR_FALLBACK($a0)
+    bnez    $t0,.Lbad
+     lw     $t8,RDS_STEPS($a0)
+    sltiu   $t0,$t8,RDR_HISTORY_BUDGET
+    lw      $t7,RDS_MASK($a0)
+    lw      $t3,RDS_REFERENCE($a0)
+    beqz    $t0,.Lordinary
+     lw     $s4,RDS_OTHER($a0)
+    /* As in the BANK-qualified first-beat control, change the
+       cadence after missing the guarded window, before another
+       history sample. VI fetches remain disabled. */
+    lui     $t1,0xa440
+    lw      $t2,0x1c($t1)
+    addiu   $t2,$t2,-1
+    andi    $t2,$t2,RDR_H_TOTAL_MAX-RDR_H_TOTAL_MIN
+    ori     $t2,$t2,RDR_H_TOTAL_MIN
+    sw      $t2,0x1c($t1)
+    sll     $t0,$t2,16
+    or      $t0,$t0,$t2
+    sw      $t0,0x20($t1)
+    sync
+    b       .Lstep
+     li     $a3,1
+#endif
 #ifdef RDC_COLLISION
 /* Keep the RD64B offer at its guard-relative gate. Place the refresh
    register access in the interior of a calibrated horizontal period. */

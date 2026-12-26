@@ -94,6 +94,8 @@ def decode(raw):
                 row.update(bank_after=words[125:127], bank_period_q16=words[127:129])
         else:
             row.update(negative=t[36:38], positive=t[38:40], value=t[40], load_flags=t[41], last_close=t[42])
+        if packet['version'] == 3:
+            row['resume_bank'] = t[91]
         row['history'] = [t[43 + (i % HISTORY_TAPS)]
                           for i in range(max(0, row['steps'] - HISTORY_TAPS + 1), row['steps'] + 1)]
         row['recovery'] = [t[i:i + 3] for i in range(75, 90, 3)]

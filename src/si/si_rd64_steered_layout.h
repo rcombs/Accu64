@@ -46,7 +46,10 @@
 #define RDS_LAST_LOAD_CLOSE 168
 #define RDS_HISTORY 172
 #define RDS_RECOVERY 300
+#define RDS_RESUME_BANK 364
 #define RDS_TRACE_SIZE 368
+#define RDS_RESUME_TIMEOUT 9375 /* 200 us, as in the shared BANK guard. */
+#define RDS_RESUME_SETTLE 94    /* A two-microsecond refresh drain. */
 
 #define RDC_LOAD_OPEN RDS_NEG
 #define RDC_LOAD_CLOSE (RDS_NEG + 12)
