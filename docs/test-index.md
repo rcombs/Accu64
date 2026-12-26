@@ -1888,3 +1888,4 @@ ID | Test | Run | Registration
 ID | Test | Run | Registration
 ---:|---|---|---
 4000 | vi.clock-drift (B to stop) | [`vdr_record`](../src/vi/vi_clock_recorder.inc#L104) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L252)
+4001 | cpu.dcache-visible-dirty-read-recovery (CPU clocks) | [`vdr_test`](../src/dcache/visible_dirty_read.inc#L296) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L51)

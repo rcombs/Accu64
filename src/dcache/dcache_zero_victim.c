@@ -16,7 +16,7 @@
 #include "dcache_posted_origin.inc"
 #include "dcache_paired_store.inc"
 #include "dcache_primed_store.inc"
-
+#include "visible_dirty_read.inc"
 ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
     ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", victim_select,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1472),
@@ -48,5 +48,7 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_EXPANSION_TEST(DSO_ID, "cpu.posted-sixth-store-origin (CPU clocks)", dso_test,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2479),
+    ACCU_EXPANSION_TEST(VDR_ID, "cpu.dcache-visible-dirty-read-recovery (CPU clocks)", vdr_test,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4001),
     {0},
 };
