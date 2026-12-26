@@ -6307,6 +6307,35 @@ terminal transcript or cold mailbox with
 python3 -B tools/check_icache_vi_rows.py --check vrw1.bin
 ```
 
+#### Adjacent release slots and local line phase
+
+`RUN 2414 0000001b` selects the focused VRW1 version 2 scope. Width stays
+at 320 and the origin uses the unshifted surface. Three consecutive lines
+keep the predicted VI page fixed. The two probe addresses stay at A and a
+word in that VI page as the fixture changes the vertical window. Each
+address has the original late read and an early read at the release.
+The fixture runs the schedules in reciprocal order.
+
+The copied worker records the preceding line with a six-clock Cause
+poll. It retains that witness in registers through the measured read.
+The target and following line each have 21 consecutive Cause samples.
+The alternate target window opens four CPU clocks later and consumes
+four clocks of padding after the samples, preserving the LW schedule.
+There is no added bus access inside the measured window. The worker
+rearms the following line after the dependent close.
+
+The packet keeps both surrounding witnesses, the DPC origin, the
+target Cause mask, the realized Count halves and the beam values after
+the read and the following witness. The ROM checks the edge brackets,
+the beam, the returned word and the original early and late deadlines.
+The adjacent release slot stays available in both vertical windows.
+The measured line phase and selection of a slot are diagnostics.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vrw-phase.z64 2414 1b
+python3 -B tools/check_icache_vi_rows.py --check vrw-phase.bin
+```
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
