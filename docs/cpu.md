@@ -3640,6 +3640,46 @@ python3 -B tools/check_cop1_triple_issue.py 797.bin > decoded.json
 
 [Qualification](qualification/cpu.md#dependent-triple-issue-and-writeback)
 
+## Triple replacement timing
+
+Select **Triple replacement timing** under #797, or send
+`RUN 797 00000010` followed by `RAW 797`. DTR1 uses the first eight
+ascending DTI1 records, with resident, first-only and last-only clean
+replacement, all-clean replacement, and first-only and all-dirty
+victims against the clean triple. Each treatment runs adjacent, with
+one slot from LW to SW, and with one slot from final LWC1 to MFC1.
+The scratch copy is 16 KiB above DTI1's copy, so the body keeps the same
+I-cache indices and relative instruction addresses. MFC1 and the
+consumer retain fixed PCs within all DTR1 visits.
+
+The VI horizontal window is open and the vertical window is empty.
+Each visit warms the copied worker, prepares its D-cache tags, observes
+halfline 192, and then brackets a rising RI BANK edge. The last
+deliberate RDRAM request before the timed train reads the leading guard
+through KSEG1 on the demand's 2 KiB page. The reciprocal passes gate
+three DPC-relative CPU phases at separate early and late RI ages.
+Each packet keeps both physical brackets, the Count triplets,
+the independent post-SYNC stamp, and the tag and backing witnesses.
+
+The guest grades the elapsed CPU clocks and the signed clean-minus-resident
+and dirty-minus-clean costs at the same phase and spacing. All 24
+measured cache lines are checked before and after the train, and both
+full backing allocations retain their data and guard checks. DTI1
+retains the 32-record, two-direction and visible-scanout coverage. RSO1
+and the recurrence profiles vary later load and backedge timing.
+DTR1 requires a field-aligned visit per treatment and is selected
+separately from the compact Default #797 row.
+
+[VR4300 manual §4.6.5, load interlock](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§7.5.6, COP1 timing](https://hack64.net/docs/VR43XX.pdf#page=230) ·
+[§11.3.2, cache-line replacement](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/check_cop1_triple_replacement.py 797.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#triple-replacement-timing)
+
 ## Demand I-cache refill locality
 
 Select **Demand refill locality** under #1513, or send
