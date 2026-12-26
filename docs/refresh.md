@@ -685,9 +685,21 @@ visit verifies the actual DPC opening phase 4 and its Count half.
 Requested leads run from 1,660 to 1,732 Count in three-Count steps,
 with a +192 Count quiet matrix.
 
+Version 15 runs the clean and mixed shots for each prefix in adjacent
+visits. The first shot supplies a new scheduling origin from its
+observed BANK transition. The second shares that origin for at most
+32 opportunities. Both retain the existing ±64 Count launch check
+against their own observed BANK transition. The ROM preserves the
+phase gate, actual Count halves, both launch brackets and the local
+origin in the packet. VI and Count run continuously across pairs.
+The nominal 1,972-Count interval schedules only the short projection.
+At ±500 ppm its contribution to error over 32 opportunities is less
+than 32 Count. CP0 Count's half-rate and rollover are described in
+the [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164).
+
 The original image retains its pre- and post-BANK reads and both
 terminal and SYNC triplets. Its timed window contains only the
-warmed store instructions and stamps. Between these visits the
+warmed store instructions and stamps. Between pairs the
 independent ROS1 image reads RI_REFRESH in its fixed load slot.
 It walks offsets from −48 to +12 CPU clocks relative to its own
 forecast. These offsets are permuted over the full sweep across
@@ -700,8 +712,9 @@ cache state after each marker.
 The decoder indexes candidate opportunities from signed Count gaps.
 It fits one period and epoch in each boot, withholds transition
 brackets, then checks whether the entire collection admits a common
-clock. Independent old and new reads constrain the CPU-visible cutoff
-for each BANK polarity and residue. Withheld reads test these
+clock from raw observations across pair boundaries. Old and new reads
+constrain the CPU-visible cutoff for each BANK polarity and residue.
+Withheld reads test these
 cutoffs. The cutoff interval describes the register witness, and
 the raw transition projection retains wider uncertainty about
 refresh. In the clean and mixed comparisons, subtracting launches
