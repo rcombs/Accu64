@@ -6336,6 +6336,97 @@ repair uses a common 384-Count lead before the timing setup and retains
 the original scoring bands. The BANK bracket and CPU phase are checked
 on every scored visit.
 
+## DCF1 phase cuts in the 512-line sweep
+
+The [#2415 DCF1 scopes](../memory.md#phase-cuts-in-the-first-512-line-sweep)
+run the original store loop at `0x801d016c`. The VI compare at CURRENT 192
+is observed with a six-CPU-clock Cause aperture. The worker aligns the poll
+with the shared DPC origin and verifies the actual opening and closing Count
+halves. The paired windows keep the same store slots, target and victim,
+scanout origin and pitch, and enabled refresh. The independent BANK samples
+record direction and the uncertainty of the prior edge.
+
+The +48-clock start preserves the original +24-Count setting. The full
+sweep starts at +44 through +192 CPU clocks, with one-clock steps around
+the initial two-line transition. The two- and eight-line cuts reach the
+same quiet service floor in both horizontal windows on the late flank.
+Both densities show a phase-dependent quiet duration with a three-clock
+dense suffix. By sixteen lines the visible arm incurs a scanout-dependent
+cost. The first affected interval is inside the separately launched
+8-to-16-line prefix, with the exact first internal VI request still
+unresolved by the CPU aperture.
+
+At +164 the provisional reciprocal captures agreed on the sparse
+short-service response and differed on the dense response. The short
+and long dense responses appeared with the same DPC phase and
+Count half. The ROM grades both flanks against separate service bands.
+The +164 aperture and the late 32/512-line service movement retain the
+individual sparse and dense measurements.
+
+A provisional exact 48-clock early visible flank rejected one valid
++152 sparse visit at 49 clocks. Its closest controls used the same
+DPC phase, Count halves and VI-relative opening aperture. The
+forward control also had matching RI endpoint words and overlapping
+BANK brackets relative to issue. The first discrepancy was at
+the closing Count triplet. The final early flank propagates the
+six-clock Cause aperture around the 48-clock reference. The closed
+16-line duration is checked exactly.
+
+Both final SummerCart64 direct boots on NTSC hardware with an
+Expansion Pak passed all 960 visits. The 30 openings cover all six
+DPC phases and both CPU Count halves. The independently sampled
+BANK edge brackets were 64–67 Count wide. The shorter Cause
+aperture bounds the VI-relative start. The BANK samples leave its
+relationship to individual RDRAM grants unresolved.
+
+For openings through +120, the visible-minus-closed contrasts
+below pool both densities and directions. The end beam was
+sampled after the issue loop and SYNC.
+
+| Prefix (cache lines) | Visible minus closed (CPU clocks) | Closed end beam | Visible end beam |
+| ---: | ---: | ---: | ---: |
+| 2 | −6…+6 | 192 | 192 |
+| 8 | −6…+5 | 192 | 192 |
+| 16 | +73…+84 | 192 | 192 |
+| 32 | +283…+293 | 192 | 192 |
+| 496 | +4,884…+4,896 | 202 | 204 |
+| 504 | +4,867…+4,878 | 204 | 204 |
+| 508 | +4,902…+4,914 | 204 | 204 |
+| 512 | +5,028…+5,039 | 204 | 206 |
+
+At the original +48 setting, the visible 512-line dense-minus-sparse
+contrast was +6 and +8 CPU clocks, with +6 in both closed runs.
+At +164 the final forward sixteen-line visible pair recorded
++130 and +48 clocks of scanout cost for sparse and dense. The
+reverse pair recorded +48 for both. Before that aperture the
++152, +156 and +160 pairs used the earlier service. At +168,
++172 and +176 both used the later service. An earlier forward
+boot at +164 had the later response in the dense visit instead.
+
+At 32 lines the final +164 pair had −65 CPU clocks of
+visible dense-minus-sparse on both boots. At 512 lines the same
+launch had +6 and +71. The +168 visible-minus-closed cost reached
+5,101–5,106 CPU clocks. By +172 the closed path also changed
+between visits. The 508 and 512 closes show where the last visible
+beam transition entered the measured train. These observations
+retain the four coupled measurements in each opening aperture.
+
+The archived Mupen reference runner stopped before publishing a
+DCF1 mailbox. That replay supplies no timing result for this scope.
+
+The scored forward and reverse scope ROM SHA-256 hashes are
+`7fafeb1e75d1f3d2081465bdb54988fff3673c4fe971d812fadd72657c6fc11d`
+and `cd6f24b6e40b93228c49a54ff1e1953decab3df48cdfb35d69f1f8203c450e4d`.
+The addressed request SHA-256 is
+`a1c2d19280f6f675ff894ad74f8ac77c0eb1187e2d7c5cfa5aea653e5bdfd0f1`.
+The original-console receipts, raw packets and seed are in
+`Accu64Validation/runs/dense-512-phase-cuts-a1c2d19280f6-scoped/`.
+
+The unselected #2415 Default row passed in 282.610 ms from USB
+dispatch to the test-end marker. The #2415 legacy parameters 0,
+1 and 2 passed 16 DWS1, 80 DWS1 and 504 DWT1 visits. The host
+suite ran 466 tests with zero failures and 42 skips.
+
 ## DWT1 first and second dirty allocation
 
 [DWT1](../memory.md#first-and-second-dirty-allocation-near-a-vi-fetch-window)
