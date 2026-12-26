@@ -1294,6 +1294,48 @@ The scoped archive is
 `Accu64Validation/runs/si-rd64-steered-aperture-e1b1a26e4f72-scoped/`.
 [Fixture and decoder](../si.md#steered-rd64b-slot-boundary)
 
+#### RDS1 first-beat collision sweep
+
+On the NTSC console with an Expansion Pak and direct SummerCart64 boot,
+the ascending and descending warm sweeps passed all 292 visits across
+`0x10c` through `0x134`. Both warm Default rows and the `0x104` RDS1,
+PRF1 `0xf4`, PFD1 `0xf8`, PXR1 `0x38`, and PXS1 `0x100` holdouts passed.
+The cold `0x134` prompt scope passed all 14 visits. The DPC and
+SI_STATUS bridge, each guard and load triplet, and the BANK brackets
+before and after each visit are retained in RDS1 version 8 captures.
+
+Cold `0x110` at DPC/SI 0/0 reached payload at +5422 Count in both
+orders. Its +5421.5 opening returned the sentinel and closed at
++5446 Count.
+
+At DPC/SI residue 2/2, warm hardware still read the sentinel at a
++5421 Count opening and read payload at +5421.5. At the latter opening,
+the target and neighbor closed at +5451 Count, 52 CPU clocks after
+the load instruction. They also shared the +5451 close at +5422 Count.
+Both experimental engines ran the exact `0x110` scope ROM at residue
+2/2. Ares returned the sentinel through +5422.5. Mupen first returned
+payload at +5422 and closed at +5448.5, five CPU clocks ahead of the
+original console at that opening. The console's warm SI_STATUS and MI
+snapshots were both `0x8`, compared with zero in the engine traces.
+The return window and value constrain the data race. The internal SI
+grant time remains unresolved.
+
+An earlier fixture waited for a BANK transition after position 76.
+It exhausted acquisition in warm `0x11c` and cold `0x134` before
+issuing RD64B. The final fixture uses the calibrated horizontal
+period to select a quiet pause window and independently checks it
+against a second BANK bracket. It keeps the offer at +528 Count
+plus 72 CPU clocks and retains the same terminal and recovery checks.
+The warm projections leave at least 157 Count from the prior refresh
+opportunity to the pause and at least 94 Count from the pause to
+the next opportunity.
+
+The request SHA-256 is
+`1dbbbda80187888cc03181008c9a11f90b992bc168096b75079703e2d1c283b7`.
+The ROMs and raw captures are in
+`Accu64Validation/runs/si-rd64-first-beat-collision-1dbbbda80187-scoped/`.
+[Fixture and decoder](../si.md#first-beat-collision-sweep)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
