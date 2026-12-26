@@ -5207,6 +5207,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 smf1-fall-reverse.z64 2856 a
 python3 -B tools/check_sp_release_marker_phase.py rise.bin fall.bin --json fine-mi.json
 ```
 
+### SRI1 SP word return at a projected BANK edge
+
+The explicit #2856 parameters `0x0b` and `0x0c` run the same 744 visits in
+opposite orders. They retain SOP2's fixed `CLEAR_HALT` PC
+(`0x80216794`), 8-byte transfer, and compensated RSP interrupt
+marker. The shared guarded DPC origin establishes the CPU issue
+phase. The sweep uses phases 1, 2 and 4, both BANK directions,
+release settings +6, +8, +10 and +14 Count, and zero or one extra
+RSP runway slot before the offer at IMEM `0x44c`. Each RD_LEN, BUSY,
+and DMEM tap is a separate visit.
+
+The fixture crosses an empty vertical window, stops VI and leaves
+refresh enabled. In 120 independent visits before and after the
+SP sweep, it substitutes one timed RI_REFRESH load for the release,
+with SP halted. On SP visits it waits for terminal HALT and DMA idle
+before the first post-release RI read. One oscillator period and
+epoch must explain both the training and the withheld BANK samples
+throughout the capture. Actual Count brackets identify neighboring
+flip ordinals, including when polling suppresses a target flip.
+
+The packet retains the conservative projection from raw BANK
+observations, with the possible offer and tap ages bounded by
+release, minimum straight-line execution time and Cause visibility.
+A separate fit uses the [RI own-return strobe model](refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
+to position the visible cutoff on the same oscillator. Known
+RSP slot distances then put the offer and tap on a marker-relative
+scale. One master tick is a quarter of CP0 Count or a third of an
+RCP cycle. The raw projection retains unknown propagation delays.
+The narrower marker-relative bounds describe visibility on that
+scale. The internal refresh grant is unobserved.
+
+The ROM grades old RD_LEN only when the full marker-relative tap
+interval ends at or before tick 160, and new only when it starts at
+or after tick 186. Both BANK directions must exercise both checks.
+Intervals between the flanks remain descriptive. The active and
+dry Cause markers, BUSY, DMEM, terminal payload, and acknowledgments
+are checked separately in the ROM. See the
+[original-console results](qualification/rsp-dma.md#sri1-projected-bank-edge).
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix
