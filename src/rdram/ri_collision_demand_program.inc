@@ -1,4 +1,4 @@
-    .macro rcd_body sampler,load,with_slots,data=RCS_DATA
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -25,6 +25,9 @@
     lw      $a0,RCD_ORIGIN($s0)
     lw      $a3,RCD_PHASE($s0)
     lw      $t5,RCD_KIND($s0)
+    .if \own_strobe
+    lw      $a2,RCD_SLOT_VALUE($s0) /* nominal Count per line */
+    .endif
     addiu   $t9,$a1,RCD_BYTES
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
@@ -46,6 +49,10 @@
     sync
     mfc0    $k0,$9
     lw      $k1,0($s1)
+    .if \own_strobe
+    bal     .Lrcd_edge\@
+     nop
+    .endif
 .Lrcd_align\@:
     bal     .Lrcd_edge\@
      nop
@@ -67,12 +74,21 @@
     subu    $t2,$t2,$t0
     srl     $t2,$t2,1
     addu    $t2,$t2,$t0
+    .if \own_strobe
+    addu    $s6,$t2,$a2
+    addiu   $t8,$s6,-600
+    .else
     addiu   $s6,$t2,RCS_PERIOD
     addu    $s4,$s4,$s6
     addiu   $t8,$s6,-RCD_PRIME_LEAD
+    .endif
     sw      $s6,RCD_EDGE($s0)
     addiu   $s6,$s6,RCS_CONFIRM_AGE
+    .if \own_strobe
+    addu    $s7,$s6,$a2
+    .else
     addiu   $s7,$s6,RCS_PERIOD
+    .endif
     sync
 
     /* Prime after the preceding BANK samples. From this read through
@@ -82,6 +98,37 @@
     lw      $a1,0($s5)
     or      $a1,$a1,$zero
     mfc0    $s5,$9
+    .if \own_strobe
+    /* The signed CPU-clock offset names the LW issue, nine clocks
+       after the first Count read. Round forward by at most five
+       clocks to the requested DPC-relative issue phase. */
+    addiu   $s4,$s4,-9
+    sra     $t8,$s4,1
+    addiu   $t0,$s6,-RCS_CONFIRM_AGE
+    addu    $t8,$t8,$t0
+    andi    $v1,$s4,1
+    subu    $t7,$t8,$a0
+    fold    16,0xffff
+    fold    8,0xff
+    fold    4,0xf
+    fold    2,3
+    fold    2,3
+    fold    2,3
+    reduce  3
+    sll     $t7,$t7,1
+    addu    $t7,$t7,$v1
+    addiu   $t7,$t7,3
+    reduce  6
+    subu    $t7,$a3,$t7
+    addiu   $t7,$t7,6
+    reduce  6
+    addu    $v1,$v1,$t7
+    srl     $v0,$v1,1
+    addu    $v0,$v0,$t8
+    andi    $v1,$v1,1
+    bal     .Lrcd_exact\@
+     nop
+    .else
     bal     3f
      nop
 3:  addiu   $t9,$ra,.Lrcd_pad\@-3b+20
@@ -110,6 +157,7 @@
     subu    $t8,$t8,$s4
     bltz    $t8,.Lrcd_wait\@
      nop
+    .endif
 
     /* Same issue PC, dependency and timestamp schedule for all three
        arms. Count advances at half the CPU clock (VR4300 UM §6.3.3). */
@@ -130,7 +178,9 @@
     mfc0    $t2,$9
 \load:
     lw      $t3,0($s2)
-    .if \with_slots
+    .if \own_strobe
+    or      $t3,$t3,$zero
+    .elseif \with_slots
     .globl rdb_branch
 rdb_branch:
     bne     $t3,$zero,.Lrcd_close\@
@@ -213,6 +263,32 @@ rdb_branch:
     jr      $ra
      addiu  $sp,$sp,96
 
+    .if \own_strobe
+    /* From the first Count tap to the first instruction after return
+       is 21 CPU clocks plus the selected register-only delay. */
+.Lrcd_exact\@:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    subu    $t1,$t1,$t0
+    addiu   $t1,$t1,-1
+    subu    $t0,$v0,$t0
+    sll     $t0,$t0,1
+    addu    $t0,$t0,$v1
+    subu    $t0,$t0,$t1
+    addiu   $t0,$t0,-21
+    bltz    $t0,.Lrcd_return\@
+     andi   $t1,$t0,1
+    srl     $t0,$t0,1
+    beqz    $t1,1f
+     nop
+    nop
+1:  bnez    $t0,1b
+     addiu  $t0,$t0,-1
+    jr      $ra
+     nop
+    .endif
     rcs_edge .Lrcd_edge\@,.Lrcd_return\@
     .org \sampler+RCD_BYTES
     .endm
@@ -240,3 +316,7 @@ rdb_slots:
     or      $a0,$t3,$zero
 
     rcd_body rbh_sampler,rbh_load,0,RBH_DATA
+    rcd_body ros_sampler,ros_load,0,RBH_DATA,1
+    .globl ros_no_load
+ros_no_load:
+    or      $t3,$a1,$zero

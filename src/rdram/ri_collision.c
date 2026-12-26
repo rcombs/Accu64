@@ -167,6 +167,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
 
 #include "ri_collision_demand.inc"
 #include "ri_bank_hold.inc"
+#include "ri_own_strobe.inc"
 
 static void ri_collision(struct accu_result *result)
 {
@@ -179,6 +180,10 @@ static void ri_collision(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile >= ROS_FORWARD) {
+        ri_own_strobe(result, profile);
+        return;
+    }
     if (profile >= RSA_FORWARD) {
         if (is_memory_expanded())
             accu_ri_strobe_admission(result, profile);
@@ -268,6 +273,7 @@ static const struct accu_parameter_range ranges[] = {
     {RCD_BRANCH_SAME_PAGE, RCD_BRANCH_SAME_PAGE, 1, "Quiet branch and delay-slot dependencies with a same-page prime"},
     {RCD_BRANCH_OTHER_PAGE, RCD_BRANCH_OTHER_PAGE, 1, "Quiet branch and delay-slot dependencies with a displaced-page prime"},
     {RBH_FORWARD, RSA_COMPACT, 1, "BANK cutoff and RAM admission"},
+    {ROS_FORWARD, ROS_LONG_LINE, 1, "Register return at a BANK opportunity"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};

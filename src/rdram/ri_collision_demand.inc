@@ -69,7 +69,7 @@ _Static_assert(RCD_BYTES <= ACCU_grant_release_code_BYTES && RCD_HIT == 2 &&
 /* Intersect each BANK bracket transported to the demand opportunity.
    An absent update can leave a later slot empty, so assign the ordinal
    with Count rather than assuming that every transition was visible. */
-static bool demand_edge(volatile struct demand_visit *v, uint32_t ri)
+static bool demand_edge(volatile struct demand_visit *v, uint32_t ri, int period)
 {
     const volatile struct demand_trace *const s = &v->trace;
     int lo = -128, hi = 128, previous = -16;
@@ -77,14 +77,14 @@ static bool demand_edge(volatile struct demand_visit *v, uint32_t ri)
     for (unsigned i = 0; i < RCS_PRE_COUNT + RCS_POST_COUNT; ++i) {
         const volatile struct read *const e = i < RCS_PRE_COUNT ? &s->pre[i] : &s->post[i - RCS_PRE_COUNT];
         const int after = (int32_t)(e->hi - s->edge);
-        const int slot = after < 0 ? (after - RCS_PERIOD / 2) / RCS_PERIOD : (after + RCS_PERIOD / 2) / RCS_PERIOD;
+        const int slot = after < 0 ? (after - period / 2) / period : (after + period / 2) / period;
         if (!ri_metadata(e->value, ri) || e->hi - e->lo == 0 || e->hi - e->lo >= 160 ||
                 slot <= previous || (i < RCS_PRE_COUNT ? slot >= 0 : slot < 2) ||
                 (earlier && i != RCS_PRE_COUNT && !((earlier->value ^ e->value) & BANK)))
             return false;
         const int margin = 2 * (slot < 0 ? -slot : slot);
-        const int lower = (int32_t)(e->lo - s->edge) - slot * RCS_PERIOD - margin;
-        const int upper = after - slot * RCS_PERIOD + margin;
+        const int lower = (int32_t)(e->lo - s->edge) - slot * period - margin;
+        const int upper = after - slot * period + margin;
         if (lower > lo)
             lo = lower;
         if (upper < hi)
@@ -112,7 +112,7 @@ static unsigned grade_demand(volatile struct demand_visit *v, uint32_t ri, uintp
             s->prime.value != RCD_PRIME_WORD)
         errors |= BAD_VALUE;
 
-    if ((s->pre[0].value & BANK) != s->bank || !demand_edge(v, ri) ||
+    if ((s->pre[0].value & BANK) != s->bank || !demand_edge(v, ri, RCS_PERIOD) ||
             s->prime.lo - (s->edge - RCD_PRIME_LEAD) > 12 || s->prime.hi - s->prime.lo > 32 ||
             s->stamp[2] - s->prime.hi > 512 || s->stamp[2] - s->prime.hi < 96)
         errors |= BAD_TRACE;
