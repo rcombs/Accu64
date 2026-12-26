@@ -8919,6 +8919,22 @@ and pressure-minus-control bounds within reciprocal visits. The interaction
 uses all four arms' common launch aperture. The late beam cuts bracket the
 programmed vertical edge with the VI mode unchanged.
 
+The in-ROM score requires a common launch aperture across the visit.
+Each raw MI.DP age uses the last clear poll's opening, the first set
+poll's return and both END-offer stamps. The age bracket may span at
+most 288 Count, comprising one 256-Count poll interval and 32 Count
+for observation and offer uncertainty. CURRENT has its own bracket.
+[N64 RCP register definitions, `MI_INTR_REG`](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The score intersects each late-minus-early bracket with its reference
+and requires one feasible resident delta to satisfy the clean and
+dirty interactions jointly. #1575 uses resident and mixed-dirty only.
+The decoder's `score` section exposes raw endpoints, reference endpoints
+and intersections on a pass or a miss. The representative is the lower
+endpoint of an overlap, or the nearest observed endpoint when disjoint.
+A result at −7,950 can represent an entire bracket touching the reference.
+The compact result keeps the selected check's representative and bounds.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vpr1.z64 1555
 python3 -B tools/check_rdp_pressure_vertical.py cold-a/mailbox.bin --check --rows
