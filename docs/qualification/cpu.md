@@ -5315,8 +5315,9 @@ each of four warm dispatches. Compact Default passed on a separate
 boot and at both ends of the warm sequence. Arguments 25–28 passed
 between the warm argument-32 dispatches.
 
-Each path recorded 360 fields. Every field admitted a constant-period
-fit to its first-high Cause samples. All three paths exercised three-line
+Each path recorded 360 fields. Under strict zero-slack fitting, 1,076 of
+the 1,080 fields admit a fixed-period quantizer. Four are boundary-only
+fits, including one register-only field. All three paths exercised three-line
 gaps of 11,916 and 11,917 RCP clocks and seven-line gaps of 27,805 and
 27,806. The 3,240 early reads used the 75-slot deadline 863 times and
 the 76-slot deadline 2,377 times. The new captures did not reproduce
@@ -5327,6 +5328,27 @@ The request SHA-256 is
 `dcd1756eed96977b698291bea5d8acc3a55f516a9e5e879ec6f7ed9405e6c45a`.
 The full Count and Cause packets, ROMs, reference replay and analysis
 are under `Accu64Validation/runs/vi-closed-filter-interval-reversal-dcd1756eed96-scoped/`.
+
+#### VRW1 consecutive four-line intervals
+
+[#2414 argument 33](../cpu.md#consecutive-four-line-intervals) passed
+1,548 checks in each of three dispatches across two direct SummerCart64
+boots. The second boot interleaved the four-line train with arguments
+25–28 and 32, with compact Default at both ends. A separate compact
+preflight passed.
+
+All 108 four-line fields admitted a strict fixed-period fit. Across the
+early load, register-only and late load arms, the observed four-line
+gaps were 15,889 and 15,890 RCP clocks. The effective slope over 168
+lines was 3,972.250–3,972.256 RCP clocks per line in each arm. These
+captures leave the source of the earlier boundary witnesses unresolved.
+Reanalysis also identifies a boundary-only compact version-3 field
+in the earlier warm replay, at block 86 of `raw-3-2414.bin`.
+
+The request SHA-256 is
+`e13471ef60ee2b8ae422bed4c9a44e5f58e4e98ce22f0f0f989fa8d1ae149caa`.
+The ROMs, raw Count and Cause packets, and strict-fit results are under
+`Accu64Validation/runs/vi-four-line-phase-control-e13471ef60ee-scoped/`.
 
 ## IVP1 I-cache victim and last RDRAM page
 
