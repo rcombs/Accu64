@@ -2,22 +2,35 @@
 #include "cpu/count_phase.h"
 
 enum {
-    VDR_ID = 4001, VDR_MAGIC = 0x56445232, /* VDR2 */
+    VDR_ID = 4001, VDR_MAGIC = 0x56445232, VDR_EDGE_MAGIC = 0x56445233,
     VDR_SCAN = 0x618000, VDR_FIRST_LINE = 64, VDR_LINE_STRIDE = 32, VDR_LINE_SLOTS = 13,
     VDR_EARLY = 240, VDR_BEFORE_BURST = 952, VDR_BUSY_TAIL = 984, VDR_BUSY_LEAD = 1016,
     VDR_SHORT_GAP = 12, VDR_MIDDLE_GAP = 36, VDR_LONG_GAP = 64,
     VDR_BAD_PHASE = 32, VDR_BAD_TAG = 64,
     VDR_REFRESH_BANK = 0x10000, VDR_REFRESH_ENABLE = 0x20000, VDR_MI_VI_ONLY = 0x595,
+    VDR_EDGE_BEFORE = 1000, VDR_EDGE_AFTER = 1024, VDR_EDGE_LINE = 96,
 };
 enum { VDR_PREFIX, VDR_SAME_BANK, VDR_OTHER_BANK, VDR_RESIDENT };
 static const unsigned vdr_ages[] = {VDR_EARLY, VDR_BEFORE_BURST, 968, 976, VDR_BUSY_TAIL, 992, 1000, VDR_BUSY_LEAD};
 static const unsigned vdr_gaps[] = {VDR_SHORT_GAP, VDR_MIDDLE_GAP, VDR_LONG_GAP};
+static const unsigned vdr_edge_ages[] = {
+    VDR_EDGE_BEFORE, 1004, 1008, 1010, 1012, 1014, VDR_BUSY_LEAD, 1020, VDR_EDGE_AFTER, 1032, 1040,
+};
+static const unsigned vdr_edge_compact_ages[] = {VDR_EDGE_BEFORE, VDR_EDGE_AFTER};
+static const unsigned vdr_edge_phases[] = {0, 1, 2, 3, 4, 5};
+static const unsigned vdr_edge_compact_phases[] = {1, 4};
 enum {
     VDR_AGES = sizeof vdr_ages / sizeof *vdr_ages,
     VDR_GAPS = sizeof vdr_gaps / sizeof *vdr_gaps,
     VDR_CUTS = 1 + VDR_RESIDENT * VDR_GAPS,
     VDR_ROWS = 4 * VDR_AGES * VDR_CUTS,
+    VDR_EDGE_AGES = sizeof vdr_edge_ages / sizeof *vdr_edge_ages,
+    VDR_EDGE_PHASES = sizeof vdr_edge_phases / sizeof *vdr_edge_phases,
+    VDR_EDGE_COMPACT_AGES = sizeof vdr_edge_compact_ages / sizeof *vdr_edge_compact_ages,
+    VDR_EDGE_COMPACT_PHASES = sizeof vdr_edge_compact_phases / sizeof *vdr_edge_compact_phases,
 };
+_Static_assert(4 * VDR_EDGE_AGES * VDR_EDGE_PHASES <= VDR_ROWS,
+               "Visible admission sweep fits in the original packet");
 
 static const struct vdr_cut { unsigned route, gap; } vdr_compact[] = {
     {VDR_PREFIX, 0},
@@ -122,7 +135,7 @@ static bool vdr_cycles(const uint32_t open[3], const uint32_t close[3], uint32_t
     return accu_count_phase_cycles(counts, clocks);
 }
 
-static void vdr_inspect(const struct vdr_report *p, struct vdr_row *r, uint32_t peer)
+static void vdr_inspect(const struct vdr_report *p, struct vdr_row *r, uint32_t peer, bool admission)
 {
     const struct vdr_sample *const s = &r->sample;
     const bool prefix = r->route == VDR_PREFIX;
@@ -150,8 +163,12 @@ static void vdr_inspect(const struct vdr_report *p, struct vdr_row *r, uint32_t 
     const uint32_t half = s->open[1] - s->open[0] - 1;
     const unsigned opening = (2 * ((s->open[2] - p->origin) % 3) + half) % 6;
     const uint32_t age = s->open[2] - s->edge_hi;
+    /* Count is sampled every two ticks in the last spin. The warmed
+       gate then has only its fixed path and up to five CPU clocks of
+       padding. Apply the narrower opening check to the admission arms. */
+    const unsigned early = admission ? 2 : 10, late = admission ? 4 : 10;
     if (!vdr_cycles(s->open, s->close, &clocks) || clocks < 3 || clocks > 500 ||
-        opening != r->phase || age < r->age - 10 || age > r->age + 10 ||
+        opening != r->phase || age < r->age - early || age > r->age + late ||
         s->edge_hi - s->edge_lo > 8 || (s->clear_cause & 0x400) || !(s->rise_cause & 0x400) ||
         (s->beam & 0x3fe) != r->line || (s->beam_after & 0x3fe) != r->line ||
         ((s->refresh_before ^ p->refresh) & ~(uint32_t)VDR_REFRESH_BANK) ||
@@ -174,7 +191,7 @@ static void vdr_inspect(const struct vdr_report *p, struct vdr_row *r, uint32_t 
         r->flags |= VDR_BAD_PHASE;
 }
 
-static void vdr_measure(struct vdr_report *p, struct vdr_row *r)
+static void vdr_measure(struct vdr_report *p, struct vdr_row *r, bool admission)
 {
     struct vdr_sample *const live = (void *)(VDR_CODE + 0x1000);
     const uint32_t peer = r->route == VDR_OTHER_BANK ? VDR_OTHER_BANK_PEER : VDR_SAME_BANK_PEER;
@@ -198,7 +215,7 @@ static void vdr_measure(struct vdr_report *p, struct vdr_row *r)
         r->sample.peer_word = 0;
     }
     if (completed)
-        vdr_inspect(p, r, peer);
+        vdr_inspect(p, r, peer, admission);
     else
         r->flags |= BAD_EDGE;
 }
@@ -211,16 +228,15 @@ static bool vdr_overlap(const struct vdr_row *a, const struct vdr_row *b)
            t->open[2] - t->edge_hi <= s->open[2] - s->edge_lo + 1;
 }
 
-static unsigned vdr_compare_coordinates(const struct vdr_report *p)
+static unsigned vdr_compare_coordinates(const struct vdr_row *rows, unsigned count, unsigned cuts)
 {
-    const unsigned window_rows = p->complete / 2;
-    const unsigned cuts = p->argument ? VDR_CUTS : VDR_COMPACT_CUTS;
+    const unsigned window_rows = count / 2;
     for (unsigned i = 0; i < window_rows; ++i) {
         const unsigned group_offset = i % (2 * cuts);
         const unsigned other_victim = group_offset < cuts ? i + cuts : i - cuts;
-        if (!vdr_overlap(&p->rows[i], &p->rows[window_rows + i]) ||
-            !vdr_overlap(&p->rows[i], &p->rows[other_victim]) ||
-            !vdr_overlap(&p->rows[window_rows + i], &p->rows[window_rows + other_victim]))
+        if (!vdr_overlap(&rows[i], &rows[window_rows + i]) ||
+            !vdr_overlap(&rows[i], &rows[other_victim]) ||
+            !vdr_overlap(&rows[window_rows + i], &rows[window_rows + other_victim]))
             return VDR_BAD_PHASE;
     }
     return 0;
@@ -240,9 +256,9 @@ static int vdr_quiet_peer(const struct vdr_row *r)
     return r->gap == VDR_LONG_GAP ? 44 : 43;
 }
 
-static void vdr_score(struct accu_result *result, const struct vdr_report *p)
+static void vdr_score(struct accu_result *result, const struct vdr_report *p, unsigned count)
 {
-    const unsigned window_rows = p->complete / 2;
+    const unsigned window_rows = count / 2;
     const int cuts = p->argument ? VDR_CUTS : VDR_COMPACT_CUTS;
     const bool reverse = p->argument == 2;
     for (unsigned i = 0; i < window_rows; ++i) {
@@ -293,6 +309,82 @@ static void vdr_score(struct accu_result *result, const struct vdr_report *p)
     }
 }
 
+static unsigned vdr_line(unsigned row)
+{
+    return VDR_FIRST_LINE + VDR_LINE_STRIDE * (row % VDR_LINE_SLOTS);
+}
+
+static bool vdr_edge_window(unsigned visible)
+{
+    const uint32_t vertical = visible ? DSV_PASS : DSV_EMPTY;
+    if (!wait_line(522))
+        return false;
+    vi[9] = gate[1];
+    vi[10] = vertical;
+    fence();
+    if (!wait_line(0))
+        return false;
+    /* Allow a whole empty field to clear fetch state from the visible arm. */
+    if (!visible && (!wait_line(522) || !wait_line(0)))
+        return false;
+    return vi[9] == gate[1] && vi[10] == vertical;
+}
+
+static void vdr_run_edge(struct vdr_report *p, bool compact, bool reverse)
+{
+    const unsigned *const ages = compact ? vdr_edge_compact_ages : vdr_edge_ages;
+    const unsigned *const phases = compact ? vdr_edge_compact_phases : vdr_edge_phases;
+    const unsigned age_count = compact ? VDR_EDGE_COMPACT_AGES : VDR_EDGE_AGES;
+    const unsigned phase_count = compact ? VDR_EDGE_COMPACT_PHASES : VDR_EDGE_PHASES;
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        const unsigned visible = mode ^ reverse;
+        if (!vdr_edge_window(visible)) {
+            p->flags |= BAD_VIDEO;
+            return;
+        }
+        const unsigned first = p->complete;
+        for (unsigned slot = 0; slot < age_count; ++slot) {
+            const unsigned age = ages[reverse ? age_count - 1 - slot : slot];
+            for (unsigned arm = 0; arm < 2; ++arm) {
+                for (unsigned residue = 0; residue < phase_count; ++residue) {
+                    const unsigned row = p->complete++;
+                    /* Rotate the reverse residue order by one slot so a
+                       phase need not always open on the same field parity. */
+                    const unsigned phase = reverse ? (phase_count - residue) % phase_count : residue;
+                    struct vdr_row *const r = &p->rows[row];
+                    *r = (struct vdr_row){
+                        .visible = visible, .age = age,
+                        .line = compact ? vdr_line(row - first) : VDR_EDGE_LINE,
+                        .dirty = arm ^ reverse, .route = VDR_PREFIX,
+                        .phase = phases[phase],
+                    };
+                    vdr_measure(p, r, true);
+                    p->flags |= r->flags;
+                }
+            }
+        }
+    }
+}
+
+static void vdr_score_edge(struct accu_result *result, const struct vdr_row *rows, unsigned count,
+                           bool reverse)
+{
+    const unsigned window_rows = count / 2;
+    for (unsigned i = 0; i < window_rows; ++i) {
+        const struct vdr_row *const closed = &rows[(reverse ? window_rows : 0) + i];
+        const struct vdr_row *const visible = &rows[(reverse ? 0 : window_rows) + i];
+        const int quiet = vdr_lead_response(closed);
+        const int response = vdr_lead_response(visible);
+        accu_timing_check(result, quiet, 34, 38);
+        if (visible->age == VDR_EDGE_BEFORE)
+            accu_timing_check(result, response - quiet, -2, 2);
+        /* +1024 opens in the burst. The same phase and victim state
+           can take either path closer to its onset, including at +1016. */
+        if (visible->age == VDR_EDGE_AFTER)
+            accu_timing_check(result, response, 52, 76);
+    }
+}
+
 static void vdr_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -308,15 +400,20 @@ static void vdr_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     struct vdr_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     memset(p, 0, offsetof(struct vdr_report, rows));
-    p->magic = VDR_MAGIC;
     p->stride = sizeof(struct vdr_row);
     p->argument = accu_test_argument();
-    const bool full = p->argument != 0, reverse = p->argument == 2;
-    p->phase = reverse ? 4 : 1;
+    const bool compact = p->argument == 0, edge = p->argument >= 3;
+    const bool reverse = p->argument == 2, edge_reverse = p->argument == 4;
+    p->magic = compact || edge ? VDR_EDGE_MAGIC : VDR_MAGIC;
+    p->phase = edge ? UINT32_MAX : reverse ? 4 : 1;
     static const unsigned compact_ages[] = {0, 4};
-    const unsigned ages = full ? VDR_AGES : sizeof compact_ages / sizeof *compact_ages;
-    const unsigned cuts = full ? VDR_CUTS : VDR_COMPACT_CUTS;
-    p->expected = 4 * ages * cuts;
+    const unsigned ages = compact ? sizeof compact_ages / sizeof *compact_ages : VDR_AGES;
+    const unsigned cuts = compact ? VDR_COMPACT_CUTS : VDR_CUTS;
+    const unsigned legacy_rows = edge ? 0 : 4 * ages * cuts;
+    const unsigned edge_phases = compact ? VDR_EDGE_COMPACT_PHASES : VDR_EDGE_PHASES;
+    const unsigned edge_ages = compact ? VDR_EDGE_COMPACT_AGES : VDR_EDGE_AGES;
+    const unsigned edge_rows = compact || edge ? 4 * edge_ages * edge_phases : 0;
+    p->expected = legacy_rows + edge_rows;
     p->code = VDR_CODE;
     p->demand_pc = vdr_pc(vdr_load);
     p->peer_pc = vdr_pc(vdr_peer);
@@ -344,7 +441,7 @@ static void vdr_test(struct accu_result *result)
     *vdr_mi_mask = VDR_MI_VI_ONLY;
     fence();
     accu_install_code((void *)(uintptr_t)VDR_CODE, vdr_image, bytes);
-    for (unsigned mode = 0; mode < 2; ++mode) {
+    for (unsigned mode = 0; legacy_rows && mode < 2; ++mode) {
         const unsigned visible = mode ^ reverse;
         if (!dws_window(visible) || vi[9] != gate[visible]) {
             p->flags |= BAD_VIDEO;
@@ -355,22 +452,24 @@ static void vdr_test(struct accu_result *result)
             for (unsigned arm = 0; arm < 2; ++arm) {
                 for (unsigned cut = 0; cut < cuts; ++cut) {
                     const unsigned row = p->complete++;
-                    const struct vdr_cut plan = full ? (struct vdr_cut){
+                    const struct vdr_cut plan = compact ? vdr_compact[cut] : (struct vdr_cut){
                         cut ? VDR_SAME_BANK + (cut - 1) / VDR_GAPS : VDR_PREFIX,
                         cut ? vdr_gaps[(cut - 1) % VDR_GAPS] : 0,
-                    } : vdr_compact[cut];
+                    };
                     struct vdr_row *const r = &p->rows[row];
                     *r = (struct vdr_row){
-                        .visible = visible, .age = vdr_ages[full ? age : compact_ages[age]],
-                        .line = VDR_FIRST_LINE + VDR_LINE_STRIDE * (row % VDR_LINE_SLOTS),
+                        .visible = visible, .age = vdr_ages[compact ? compact_ages[age] : age],
+                        .line = vdr_line(row),
                         .dirty = arm ^ reverse, .route = plan.route, .gap = plan.gap, .phase = p->phase,
                     };
-                    vdr_measure(p, r);
+                    vdr_measure(p, r, false);
                     p->flags |= r->flags;
                 }
             }
         }
     }
+    if (edge_rows)
+        vdr_run_edge(p, compact, edge_reverse);
     sample_devices(&p->after);
     p->ai_control[1] = ai[2];
     if (!quiet(&p->after) || p->ai_control[1] || p->before.start != p->after.start ||
@@ -382,20 +481,30 @@ static void vdr_test(struct accu_result *result)
 finish:
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
-    if (!p->flags)
-        p->flags |= vdr_compare_coordinates(p);
+    if (!p->flags) {
+        if (legacy_rows)
+            p->flags |= vdr_compare_coordinates(p->rows, legacy_rows, cuts);
+        if (edge_rows)
+            p->flags |= vdr_compare_coordinates(p->rows + legacy_rows, edge_rows, edge_phases);
+    }
     p->elapsed = TICKS_READ() - start;
     const size_t captured = offsetof(struct vdr_report, rows) + p->complete * sizeof(struct vdr_row);
     data_cache_hit_writeback(p, captured);
     accu_probe_capture(VDR_ID, p, captured);
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
-        vdr_score(result, p);
+    if (!p->flags) {
+        if (legacy_rows)
+            vdr_score(result, p, legacy_rows);
+        if (edge_rows)
+            vdr_score_edge(result, p->rows + legacy_rows, edge_rows, edge_reverse);
+    }
 }
 
 static const struct accu_parameter_range vdr_ranges[] = {
     {1, 1, 1, "Full beam sweep (phase 1)"},
     {2, 2, 1, "Reverse beam sweep (phase 4)"},
+    {3, 3, 1, "Prefix admission sweep (all phases)"},
+    {4, 4, 1, "Reverse prefix admission sweep (all phases)"},
 };
 static const struct accu_parameters vdr_parameters = {
     .ranges = vdr_ranges, .range_count = sizeof vdr_ranges / sizeof *vdr_ranges,
