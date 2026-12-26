@@ -5248,6 +5248,35 @@ The scored scope, phase and placement controls, initial failures and
 host checks are under
 `Accu64Validation/runs/b0d7d4469527379f802a929a2f92fe2c8c2834361d9950561c653bdd00eed8d3/`.
 
+#### VRW1 adjacent release phase
+
+#2414 argument 27 passed all 96 observations on each of two independent
+direct NTSC SummerCart64 boots and two warm dispatches. The warm sequence
+also passed Default and arguments 25 and 26. The separate cold Default
+control passed. The two pinned experimental engines each passed all 96
+checks on the cold scoped ROM.
+[Fixture and phase references](../cpu.md#adjacent-release-slots-and-local-line-phase)
+
+On hardware, the reconstructed target-to-following IP2 periods were
+5,958, 5,959 or 5,960 CPU clocks. Both release slots survived at matching
+recorded line phase and opening in each vertical window. At the
+unshifted passing-V hit on line 136, the cold and warm reads at
+`0x1d6080` both had normalized target IP2 index 10, DPC/IP2 residue 1,
+a preceding-period bracket of 5,954–5,959 CPU clocks, and a following
+period of 5,958. The closes were 157 and 155 CPU clocks after the first
+high target sample. An unshifted empty-V hit at `0x1a0400` on line 134
+also exercised both slots with matching recorded witnesses.
+
+Ares selected the later slot in both vertical windows. Mupen and the
+console exercised both slots. The measured apertures leave sub-clock
+phase and additional service effects unresolved. The ROM retains both
+original slots and the late grade.
+
+The request SHA-256 is
+`d4903ccee32aa132e26fb35b01aa31e1ac4eed6747be18d9f977cbf9aaa3176d`.
+The scoped evidence is under
+`Accu64Validation/runs/vi-closed-filter-release-phase-d4903ccee32a-scoped/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
