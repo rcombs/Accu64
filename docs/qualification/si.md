@@ -3224,10 +3224,13 @@ Count at that row. The 96-Count guard stays in place.
 
 A separate PXR1 Default dispatch measured raw MI.SI at
 +1,546–1,582 Count on the reverse half-phase +600-Count direct
-write. The existing upper edge is +1,536 Count. Exact-main
-controls and the matched and reciprocal replays passed with
-the old limits. The original late packet remains part of the
-qualification record and blocks submission pending disposition.
+write, above the then-applicable +1,536 Count upper edge.
+Controlled runs reproduced the two-word delay without PPC1 by
+moving the background PIF execution phase. The PXR1 v3 and PXS1
+repair on main accounts for interrupt eligibility and keeps
+the established limits. The original failure packet and the
+PPC1 integration controls are preserved in the repair evidence.
+[Repair and original-console qualification](#pxr1-v3-and-pxs1-interrupt-admission)
 The scoped archive is
 `Accu64Validation/runs/si-pif-parser-nibble-carry-b08340cc0344-scoped/`.
 [Fixture and decoder](../si.md#pif-parser-padding-carries)
