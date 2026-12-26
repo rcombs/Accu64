@@ -113,6 +113,7 @@ def decode(raw):
             row['offer_dpc_phase'] = (row['guard_dpc_phase'] + row['offer_clock']) % 6
             if packet['bridge']:
                 slow = packet['bridge'][row['reverse'] if bridge_count == 2 else 0]['slow']
+                row['guard_si_residue'] = (row['guard_dpc_phase'] - slow) % 3
                 row['store_si_residue'] = (row['offer_dpc_phase'] + 7 - slow) % 3
             row['busy_from_offer'] = tuple(delta(x, offer[0]) for x in row['busy'])
             row['irq_from_offer'] = tuple(delta(x, offer[0]) for x in row['irq'])
