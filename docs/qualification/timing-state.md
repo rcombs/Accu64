@@ -518,6 +518,46 @@ This is an observational link to the synthetic halted-SP arm.
 
 The exact ROM, packets, overlay receipts and signed comparison are archived by ROM SHA-256.
 
+### VFC1 offer-word refill spacing
+
+The #4006 compact scopes retain the original prefix controls and
+grade 72 visits in each order. VFS1 grades 528 visits in each ordinary
+spacing order and 264 in each clean displaced-line order. The six
+cold boots use an original NTSC N64 with Expansion Pak and direct
+SummerCart64 boot. The forward and reverse packets agree at every
+matching opening and spacing.
+
+The original header store, offer-word LW, and post-reload branch are
+at `0x801ea204`, `0x801ea234`, and `0x801ea254`. All spacing scopes
+use successor PC `0x801ea4a8` and SYNC PC `0x801ea4c0`. The independent
+index at `0x8027b168` lies on the same RDRAM page as the original relog
+address `0x8027b138`. The pre-tags in the clean displacement arm match
+the compact after-log tags in both conflicting arms. Both prepare
+the same cached words before the offer-word reload.
+
+| Condition at zero spacing | Normalized cold SW | Normalized cold LW | Normalized resident SW |
+| --- | ---: | ---: | ---: |
+| Clean displaced line, residues 0 / 1 | 45 / 46 | 42 / 43 | 8 |
+| Dirty displaced line, residues 0 / 1 | 54 / 55 | 51 / 52 | 8 |
+
+The same-address and independent cold stores agree at every phase
+and gap. The independent cold load takes three fewer clocks while
+sharing the nine-clock excess after dirty displacement at zero
+spacing. That excess declines as the successor moves later, until
+the cold access reaches its phase-dependent settled cost. The
+clean displaced-line control starts at that cost. This separates
+the dirty-displacement penalty from the three-clock load/store
+difference and leaves the internal service sequence unresolved.
+
+The addressed request SHA-256 is
+`908851d6d39df24bfce6231e468716845d1b653ddf9612a26171c74b39e333c3`.
+The unselected qualification ROM SHA-256 is
+`7cb601326c3ba223ac3bcf75f3a0cec3563a9b0d41db98587fff71fd126172e5`.
+Raw scopes, the phase-resolved comparison, and the calibration
+captures are under
+`Accu64Validation/runs/vfc1-refill-reuse-spacing-908851d6d39d-scoped/`.
+[Fixture and decoder](../cpu.md#spacing-the-final-access-after-the-offer-word-reload)
+
 ## VI short restart
 
 ROM SHA-256 `3e07c5e7f92e83621811f39212b9418b368f2ba3b72a9304bbd603adb115ae0d`, source `2cf8335`,
