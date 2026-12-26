@@ -2938,6 +2938,55 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spp1.z64 559 188
 python3 -B tools/check_si_sp_predecessor.py mailbox.bin --check
 ```
 
+### Direct PIF admission from a known local history
+
+NTSC #559 selectors `0x190` and `0x194` run DLH1 in opposite orders.
+The fixed cached sampler reads the same PIF scratch word as SPP1,
+`0xbfc007c8`, with an immediate dependent OR and the same Count
+triplet ordering. The RSP stays halted and SI stays idle. Every guard,
+scheduled offer and recovery read executes at the same LW address.
+
+PXS1's 28-bit signature selects position 76 or the position 75 control.
+Either incoming I/O path can reach those positions. Their signatures
+remain distinct in the capture, and their continuations agree across the
+range exercised here. After acquisition, the sampler pauses refresh,
+allows any in-flight refresh to finish and gates the direct offer
+without changing Count. The DPC origin and the three quiet SI_STATUS
+latencies independently label the CPU/RCP phases. Each position is
+tested at all three phases, far from the 1960–1962 CPU-clock floor of the
+PIF read aperture. The first opening is 960 CPU clocks after the selected
+guard plus up to two clocks for the requested CPU/RCP phase. Moving
+the base opening by 96 CPU clocks targets the next nominal word.
+
+The ROM grades the five cumulative closes as one vector from the
+acquired guard, in 96-CPU-clock words. A read occupies 30 words. Its
+reply also counts the advance to the first eligible background word.
+Four immediate dependent reads follow the same eligibility sequence.
+
+| Acquired position | Nominal offer | First eligible word | Cumulative closes |
+| --- | --- | --- | --- |
+| 75 | 76 | 76 | 31, 62, 93, 126, 157 |
+| 76 | 77 | 77 | 31, 62, 95, 126, 157 |
+| 76 | 78 | 78 | 32, 65, 96, 127, 159 |
+| 76 | 79 | 81 | 35, 66, 97, 129, 160 |
+| 76 | 80 | 81 | 35, 66, 97, 129, 160 |
+| 76 | 81 | 81 | 35, 66, 97, 129, 160 |
+
+The offer to position 80 waits 48 Count longer than the later offer
+to position 81 at the same CPU/RCP phase. At 79, the wait grows by
+another word. Offers at 77 or 78 encounter the blocked pair on a
+recovery read. The retained ring contains the last 32 guard triplets
+and payloads. The DLH1 packet also includes every opening and close,
+the signature, expected and observed vectors, the DPC and SI_STATUS
+witness, RI pause endpoints, SI/MI state and both PIF RAM snapshots.
+Setup, acquisition, phase and close-path failures have separate bits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dlh1.z64 559 0x190
+```
+
+[Original-console qualification](qualification/si.md#dlh1-direct-pif-admission-from-a-known-local-history)
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
