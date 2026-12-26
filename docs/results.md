@@ -3696,3 +3696,12 @@ elapsed CPU clocks. The decoder recovers the reciprocal schedule
 and reports signed prefix, port and pad-placement contrasts.
 [Fixture and decoder](refresh.md#quiet-uncached-ram-to-ri-register-turns)
 
+### VRS1 restart strobe phases
+
+Selectors `09`–`0c` export `VRS1` with explicit disable and
+reenable timings, the first dependent read, separate early and late
+RI BANK witnesses and the pre-stop VI compare brackets. The header
+identifies the fixed issue PCs, selected H_TOTAL and saved and restored
+MI masks. Each row preserves the realized phases and separate fixture,
+register-value and timing flags.
+[Strobe decoder](../tools/check_vi_restart_strobe.py)

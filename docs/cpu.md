@@ -7802,3 +7802,53 @@ NOP isolates SYNC at the same instruction position.
 python3 -B tools/scope_mailbox.py select accu64.z64 rbi-branches.z64 4005 3
 python3 -B tools/check_resident_bridge.py mailbox.bin --check --json branches.json
 ```
+
+## VI restart strobe phases
+
+Selectors `09` and `0a` run H_TOTAL 2047 in reciprocal cold orders.
+Selectors `0b` and `0c` use H_TOTAL 3093. Each keeps the VRE1 blank
+type-2 aperture and the original fixed CONTROL and first-read PCs.
+The neutral grid covers every CPU-clock age from +22 through +33,
+all six DPC-relative phases, and seven absolute store offsets at a
+seven-Count stride. The delay sled stays fixed for matched ages.
+Additional neutral cuts cover every age through +55 and check a
+second disable placement. Stopped and running controls bracket the
+old horizontal edge.
+
+The ROM retains the earlier disable, the old CURRENT value and
+both Count halves at the enable and first read. The store bracket
+measures CPU launch through its following Count stamp. The
+load bracket covers launch through the dependent close, including
+bus service. Between enable and first neutral read, the worker
+only executes warmed register instructions. CONTROL sibling visits
+read zero while disabled and check the first visible value of two
+at the matched probe slot. RI_REFRESH siblings use the same slot
+and retain an early BANK value, the timed reply and a later
+confirmation. Their bracket describes a BANK observation, with the
+CURRENT transition determined independently in the neutral visits.
+
+The moving beam supplies four VI compare interrupt brackets before
+the stop. Three train the video clock estimate and line 52 checks
+its projection. The host decoder extrapolates to the old line-56
+phase and retains the feasible divider phases at the CONTROL issue.
+This projection describes the old clock. Its coverage and the
+held-out comparisons remain in the report.
+
+The VRE1 late zero gate begins at +30. The VRS1 neutral gate
+preserves two CPU clocks of headroom from the mixed aperture. It
+requires old through +23 at enable residue zero and through +24
+at residues one and two. It requires zero from +29 at residues
+zero and one and from +30 at residue two. The ROM checks the exact
+quiet register reply through +26 and the observed three-clock
+extension at the interior +31 and +32 cuts. Issue ages +25 to +27
+and the first elongated replies remain visible in the raw packet.
+The final zero witness runs in the warmed sampler at an absolute
+Count deadline, within its first new line and beyond the independent
+stopped-only cutoff.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vi-restart-strobe.z64 1234 0b
+python3 -B tools/check_vi_restart_strobe.py mailbox.bin --check --json strobe.json
+```
+
+[Original-console qualification](qualification/timing-state.md#vi-restart-strobe-phases)
