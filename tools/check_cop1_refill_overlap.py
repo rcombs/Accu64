@@ -3,6 +3,7 @@
 
 import argparse
 from hashlib import sha256
+from itertools import product
 import json
 from pathlib import Path
 import struct
@@ -13,6 +14,11 @@ HEADER = struct.Struct(">22I")
 ROW = struct.Struct(">55I")
 PREFIX = struct.Struct(">65I")
 PREFIX_LENGTHS = (1, 2, 3, 4, 5, 6, 7, 8, 16, 32)
+BANK_LENGTHS = (1, 2, 8, 16, 32)
+BANK_SHIFT = 0x380
+BANK_BYTES = 0x100000
+FRAME_DISTANCE = 0xf0000
+BANK_CELLS = 56
 ADVANCE = (0, 1, 2, 3, 4, 6, 8)
 CASES = ("warm", "all_clean", "middle_last_clean", "last_clean", "middle_dirty", "middle_last_dirty")
 MASKS = ((0, 0), (7, 0), (6, 0), (4, 0), (7, 2), (7, 6))
@@ -64,24 +70,42 @@ def decode_prefix(raw):
     (_, version, complete, flags, stride, expected, argument, duration, demand, alias, scan, spill,
      live, code, loop, middle, last, consumer, tail, record_stride, line, scan_hash) = HEADER.unpack_from(raw)
     header_size = HEADER.size + (4 if version == 2 else 0)
-    if (version not in (1, 2) or argument not in (0, 17, 18) or stride != PREFIX.size or
-            expected != ((2 if version == 2 else 4) if not argument else 80) or complete > expected or
+    bank = version == 3
+    valid_arguments = (19, 20) if bank else (0, 17, 18)
+    repeats = 2 if bank and expected == 2 * BANK_CELLS else 1
+    expected_rows = repeats * BANK_CELLS if bank else ((2 if version == 2 else 4) if not argument else 80)
+    if (version not in (1, 2, 3) or argument not in valid_arguments or stride != PREFIX.size or
+            expected != expected_rows or complete > expected or
             (complete < expected and not flags) or len(raw) != header_size + complete * stride or
             (record_stride, line, consumer - last, tail - demand) != (80, 192, 4, 2544)):
         raise ValueError("Invalid RSO2 header or packet length")
-    reverse = argument == 18
+    reverse = argument in (18, 20)
     lengths = (8,) if not argument else PREFIX_LENGTHS
     cases = (1,) if expected == 2 else (1, 0) if reverse else (0, 1)
     schedule = tuple((mode, launch, case, n) for mode in (reverse, not reverse)
                      for launch in ((256,) if not argument else ((896, 256) if reverse else (256, 896)))
                      for case in cases
                      for n in (lengths[::-1] if reverse else lengths))
+    placements = (
+        scan - (FRAME_DISTANCE if layout & 1 else 0) - (BANK_SHIFT if layout >= 2 else 0)
+        for layout in (range(3, -1, -1) if reverse else range(4))
+    )
+    bank_schedule = []
+    if bank:
+        for frame in placements:
+            cuts = BANK_LENGTHS[:2] if (frame & 0x7ff) != (scan & 0x7ff) else BANK_LENGTHS
+            bank_schedule.extend((frame, mode, 256, case, n)
+                                 for mode in (reverse, not reverse)
+                                 for case in cases
+                                 for n in (cuts[::-1] if reverse else cuts))
     rows = []
     for i, raw_row in enumerate(PREFIX.iter_unpack(raw[header_size:])):
         values, fields = raw_row[:55], raw_row[55:]
         origin, open_a, open_b, ri_lo, ri_hi, ri_before, ri_after, prime, phase, records = fields
         visible, profile, advance, aliased, invalid, dirty, error = values[1], *values[3:9]
-        if ((visible, values[49], profile, records) != schedule[i] or values[50] or advance or invalid or dirty or
+        coordinates = (visible, values[49], profile, records)
+        scheduled = (values[0], *coordinates) == bank_schedule[i // repeats] if bank else coordinates == schedule[i]
+        if (not scheduled or values[50] or advance or invalid or dirty or
                 aliased != 7 * profile or error & ~flags or phase >= 6):
             raise ValueError(f"Invalid RSO2 visit metadata in row {i}")
         row = observation(values, consumer, CASES[profile])
@@ -91,6 +115,12 @@ def decode_prefix(raw):
                                origin=origin, opening_samples=[open_a, open_b, opening], prime=prime,
                                ri_edge=[ri_lo, ri_hi], launch_ri=[ri_before, ri_after],
                                refresh_age=[elapsed(ri_hi, opening), elapsed(ri_lo, opening)]))
+        if bank:
+            frame = values[0]
+            tap = frame + ((line - 37) // 2 - 1) * 640
+            rows[-1].update(visit=0, sample=i % repeats, scan=frame, tap_lines=[tap + n * 640 for n in range(3)],
+                            one_row=tap // 2048 == (tap + 3 * 640 - 1) // 2048,
+                            other_1mib=frame // BANK_BYTES != scan // BANK_BYTES)
     return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags, argument=argument,
                 elapsed_count=duration, record_stride=record_stride, line=line, scan_hash=scan_hash, rows=rows,
                 legacy_count=struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None,
@@ -170,6 +200,9 @@ def contrasts(packet):
 
 
 def prefix_contrasts(packet):
+    if packet["argument"] in (19, 20):
+        yield from bank_contrasts(packet)
+        return
     index = {(r["launch"], r["case"], r["records"], r["visible"]): r for r in packet["rows"] if not r["flags"]}
     for (launch, case, records, visible), row in index.items():
         control = index.get((launch, case, records, False))
@@ -180,6 +213,61 @@ def prefix_contrasts(packet):
         yield difference("visible_minus_empty", [row], [control]) | dict(
             records=records, phase=row["phase"], matched_refresh_age=[fresh, stale] if fresh <= stale else None,
             same_bank=not ((row["launch_ri"][0] ^ control["launch_ri"][0]) & 0x10000))
+
+
+def bank_difference(name, positive, negative):
+    rows = positive + negative
+    low = max(r["refresh_age"][0] for r in rows)
+    high = min(r["refresh_age"][1] for r in rows)
+    phase = {r["actual_phase"] for r in rows}
+    banks = {r["launch_ri"][0] >> 16 & 1 for r in rows}
+    first = rows[0]
+    result = difference(name, positive, negative)
+    return result | dict(
+        records=first["records"], phase=first["actual_phase"] if len(phase) == 1 else None,
+        scans=[r["scan"] for r in rows], samples=[r["sample"] for r in rows],
+        matched_refresh_age=[low, high] if low <= high else None, same_refresh_bank=len(banks) == 1,
+        refresh_bank=min(banks) if len(banks) == 1 else None,
+        matched=result["matched_age"] is not None and low <= high and len(phase) == 1 and len(banks) == 1)
+
+
+def bank_pairs(name, positive, negative):
+    for rows in product(*positive, *negative):
+        cut = len(positive)
+        result = bank_difference(name, list(rows[:cut]), list(rows[cut:]))
+        if result["matched"] or len(set(result["samples"])) == 1:
+            yield result
+
+
+def bank_contrasts(packet):
+    index = {}
+    for row in packet["rows"]:
+        if not row["flags"]:
+            key = row["scan"], row["case"], row["records"], row["visible"]
+            index.setdefault(key, []).append(row)
+    primary = packet["physical"]["scan"]
+    for (scan, case, records, visible), rows in index.items():
+        if not visible:
+            continue
+        quiet = index.get((scan, case, records, False))
+        if quiet is None:
+            continue
+        yield from bank_pairs("visible_minus_empty", [rows], [quiet])
+
+        one_row = rows[0]["one_row"]
+        if one_row or rows[0]["other_1mib"]:
+            other = scan + BANK_SHIFT if one_row else primary
+            name = "one_row_minus_split_visible_excess" if one_row else "other_1mib_minus_original_visible_excess"
+            reference = index.get((other, case, records, True))
+            reference_quiet = index.get((other, case, records, False))
+            if reference and reference_quiet:
+                yield from bank_pairs(name, [rows, reference_quiet], [quiet, reference])
+
+        if case == "all_clean" and records <= 2:
+            warm = index.get((scan, "warm", records, True))
+            warm_quiet = index.get((scan, "warm", records, False))
+            if warm and warm_quiet:
+                yield from bank_pairs("cold_minus_resident_visible_excess", [rows, warm_quiet], [quiet, warm])
 
 
 def main():

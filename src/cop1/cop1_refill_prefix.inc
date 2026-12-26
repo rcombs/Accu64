@@ -4,6 +4,30 @@
 enum { RSO_PREFIX_MAGIC = 0x52534f32, RSO_PREFIX_PHASE = 2 };
 static const uint8_t rso_prefix_lengths[] RSOP_DATA = {1, 2, 3, 4, 5, 6, 7, 8, 16, 32};
 enum { RSO_PREFIX_LENGTHS = sizeof rso_prefix_lengths, RSO_PREFIX_ROWS = 8 * RSO_PREFIX_LENGTHS };
+static const uint8_t rso_bank_lengths[] RSOP_DATA = {1, 2, 8, 16, 32};
+enum {
+    RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
+    RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
+    RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
+    RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
+    RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
+    /* BBR1's progressive unit-scale calculation for the previous,
+       center and following AA0 source lines at the opening. The
+       three-line filter is described in the N64 Performance Tuning Guide. */
+    RSO_TAP_FIRST = RSO_FRAME + ((DCT_BEAM - (DCT_VISIBLE_V >> 16)) / 2 - 1) * RSO_SCAN_PITCH,
+    RSO_SCAN_SHIFT = RSO_TAP_FIRST % RSO_SCAN_PAGE,
+};
+
+_Static_assert(((RSO_FRAME ^ RSO_OTHER_FRAME) & 0xffff) == 0 &&
+               ((RSO_FRAME ^ RSO_OTHER_FRAME) & 0x100000) != 0 &&
+               ((RSO_FRAME ^ RSO_OTHER_FRAME) & ~0x1fffff) == 0 &&
+               RSO_OTHER_FRAME + MIX_SCAN_BYTES <= ACCU_ORIGINAL_OPAQUE_BASE + ACCU_ORIGINAL_OPAQUE_BYTES &&
+               RSO_OTHER_FRAME - RSO_SCAN_SHIFT >= ACCU_ORIGINAL_OPAQUE_BASE &&
+               RSO_FRAME - RSO_SCAN_SHIFT >= ACCU_SCRATCH_BASE + ACCU_cop1_cache_window_OFFSET +
+                                            ACCU_cop1_cache_window_BYTES &&
+               RSO_SCAN_SHIFT % 64 == 0 && 3 * RSO_SCAN_PITCH <= RSO_SCAN_PAGE &&
+               RSO_SCAN_SHIFT + 3 * RSO_SCAN_PITCH > RSO_SCAN_PAGE,
+               "Framebanks preserve address phase and one-row taps fit in their workspace");
 
 struct rso_prefix_bus {
     uint32_t origin, open[2], edge[2], ri[2], prime;
@@ -21,7 +45,7 @@ struct rso_prefix_report {
     uint32_t magic, version, complete, flags, stride, expected, argument, elapsed;
     uint32_t demand, alias, scan, spill, live, code, loop, middle, last, consumer, tail;
     uint32_t record_stride, line, scan_hash;
-    struct rso_prefix_row rows[RSO_PREFIX_ROWS];
+    struct rso_prefix_row rows[RSO_BANK_ROWS];
 };
 
 _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &&
@@ -109,7 +133,7 @@ static RSOP_CODE void rso_prefix_grade(struct accu_result *result, const struct 
                record after the primer, with one Count of setup. */
             const int32_t nominal = 66 * r->records + 1;
             accu_timing_check(result, count, nominal - 4, nominal + 4);
-        } else if (d->visible && r->rso.launch == DCT_LAUNCH) {
+        } else if (d->visible && r->rso.launch == DCT_LAUNCH && (!d->visit || d->visit == report->scan)) {
             /* The nearby onset cuts and the second launch retain raw
                measurements. Grade the quiet flank and the established
                recurrent cost at cuts well inside the visible train. */
@@ -137,6 +161,88 @@ static RSOP_CODE bool rso_prefix_vertical(bool visible)
     return false;
 }
 
+static RSOP_CODE uint32_t rso_prefix_seed_scan(uint32_t *scan)
+{
+    for (unsigned i = 0; i < MIX_SCAN_BYTES / 4; ++i)
+        scan[i] = i / 1280 & 1 ? 0x52495249 : 0x29492949;
+    data_cache_hit_writeback_invalidate(scan, MIX_SCAN_BYTES);
+    return dct_scan_hash(scan);
+}
+
+static RSOP_CODE bool rso_prefix_video(uint32_t scan, bool visible)
+{
+    vi[1] = scan;
+    vi[2] = 320;
+    vi[3] = 1023;
+    vi[11] = 0x000e0204;
+    vi[12] = 0x200;
+    vi[13] = 0x400;
+    return accu_vi_start_scanout(DCT_VI_CONTROL, DCT_VI_H, visible ? DCT_VISIBLE_V : DCT_EMPTY_V);
+}
+
+static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code, uint32_t origin,
+                                    uint32_t scan, bool visible, bool clean, unsigned records)
+{
+    /* Consecutive fields expose both refresh BANK polarities. Each
+       visit independently retains the opening and its own verdict. */
+    for (unsigned field = 0; field < RSO_BANK_REPLAYS; ++field) {
+        struct rso_prefix_row *const r = &p->rows[p->complete++];
+        /* Version 3 records the per-visit origin here.
+           rso_sample checks its echo on both sides. */
+        r->rso.dti.visit = scan;
+        r->rso.dti.visible = visible;
+        r->rso.dti.profile = clean;
+        r->rso.dti.alias = clean ? 7 : 0;
+        r->rso.launch = DCT_LAUNCH;
+        r->records = records;
+        r->phase = RSO_PREFIX_PHASE;
+        rso_prefix_measure(r, code, scan, origin);
+        p->flags |= r->rso.dti.flags;
+        if (r->rso.dti.flags & (DCT_BAD_SETUP | DCT_BAD_PHASE))
+            return false;
+    }
+    return true;
+}
+
+static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *code,
+                                     uint32_t origin, bool reverse)
+{
+    for (unsigned group = 0; group < RSO_BANK_LAYOUTS; ++group) {
+        const unsigned layout = reverse ? RSO_BANK_LAYOUTS - 1 - group : group;
+        const bool one_row = layout >= RSO_BANKS;
+        const unsigned cuts = one_row ? RSO_SINGLE_CUTS : sizeof rso_bank_lengths;
+        const uintptr_t frame = (layout & 1 ? RSO_OTHER_FRAME : RSO_FRAME) - (one_row ? RSO_SCAN_SHIFT : 0);
+        uint32_t *const scan = (void *)frame;
+        const uint32_t phys = PhysicalAddr(scan);
+
+        /* The shifted and unshifted images overlap. Retire fetches
+           before reseeding, then settle the same VI state per origin. */
+        accu_vi_stop_scanout();
+        const uint32_t hash = rso_prefix_seed_scan(scan);
+        if (!group)
+            p->scan_hash = hash;
+        if (hash != p->scan_hash || !rso_prefix_video(phys, reverse)) {
+            p->flags |= hash != p->scan_hash ? DCT_BAD_DATA : DCT_BAD_SETUP;
+            return;
+        }
+        for (unsigned mode = 0; mode < 2; ++mode) {
+            const bool visible = mode ^ reverse;
+            if (mode && !rso_prefix_vertical(visible)) {
+                p->flags |= DCT_BAD_SETUP;
+                return;
+            }
+            for (unsigned arm = 0; arm < 2; ++arm)
+                for (unsigned i = 0; i < cuts; ++i) {
+                    const unsigned records = rso_bank_lengths[reverse ? cuts - 1 - i : i];
+                    if (!rso_bank_cell(p, code, origin, phys, visible, arm ^ reverse, records))
+                        return;
+                }
+        }
+        if (dct_scan_hash(scan) != p->scan_hash)
+            p->flags |= DCT_BAD_DATA;
+    }
+}
+
 static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned argument)
 {
     const uint32_t start = TICKS_READ();
@@ -147,12 +253,14 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     struct rso_prefix_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
     uint32_t *const scan = (void *)ACCU_SCRATCH(timed_scanout);
-    const bool reverse = argument == COP1_REFILL_PREFIX_REVERSE;
-    memset(p, 0, sizeof *p);
+    const bool bank = argument >= COP1_REFILL_BANK;
+    const bool reverse = argument == (bank ? COP1_REFILL_BANK_REVERSE : COP1_REFILL_PREFIX_REVERSE);
+    const unsigned expected = bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
+    memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = 1;
+    p->version = bank ? 3 : 1;
     p->argument = argument;
-    p->expected = RSO_PREFIX_ROWS;
+    p->expected = expected;
     p->stride = sizeof(struct rso_prefix_row);
     p->demand = PhysicalAddr(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
     p->alias = p->demand + DCT_ALIAS;
@@ -179,18 +287,14 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
         p->flags |= DCT_BAD_SETUP;
         goto done;
     }
-    for (unsigned i = 0; i < MIX_SCAN_BYTES / 4; ++i)
-        scan[i] = i / 1280 & 1 ? 0x52495249 : 0x29492949;
-    data_cache_hit_writeback_invalidate(scan, MIX_SCAN_BYTES);
-    p->scan_hash = dct_scan_hash(scan);
+    if (!bank)
+        p->scan_hash = rso_prefix_seed_scan(scan);
     rso_prefix_install(code);
-    vi[1] = p->scan;
-    vi[2] = 320;
-    vi[3] = 1023;
-    vi[11] = 0x000e0204;
-    vi[12] = 0x200;
-    vi[13] = 0x400;
-    if (!accu_vi_start_scanout(DCT_VI_CONTROL, DCT_VI_H, reverse ? DCT_VISIBLE_V : DCT_EMPTY_V)) {
+    if (bank) {
+        rso_bank_visits(p, code, origin, reverse);
+        goto done;
+    }
+    if (!rso_prefix_video(p->scan, reverse)) {
         p->flags |= DCT_BAD_SETUP;
         goto done;
     }
