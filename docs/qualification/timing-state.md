@@ -558,6 +558,48 @@ captures are under
 `Accu64Validation/runs/vfc1-refill-reuse-spacing-908851d6d39d-scoped/`.
 [Fixture and decoder](../cpu.md#spacing-the-final-access-after-the-offer-word-reload)
 
+### VFH1 header-store and demand spacing
+
+Both #4006 VFH1 selectors passed 576 visits on reciprocal cold
+original NTSC N64 direct boots. The ROM checks the header cost,
+demand issue residue and dependent return on each visit. The reset,
+tag checks and backing samples distinguish four initial dirty masks.
+The original compact and VFS1 selectors 0–5 also passed.
+
+| Initially dirty victim line | Header at gap 0 | Alias LW at gap 0 |
+| --- | --- | --- |
+| Neither | 86 / 85 / 84 | 43 / 43 / 43 |
+| Lower-address line, evicted second | 86 / 85 / 84 | 46 / 46 / 46 |
+| Higher-address line, evicted first | 96 / 95 / 96 | 44 / 44 / 43 |
+| Both | 96 / 95 / 96 | 47 / 47 / 46 |
+
+Columns give CPU clocks in opening residue order 0, 1 and 2. A
+dirty first displacement holds the header flat at its zero-gap
+cost across the measured spacings through +12. At +14 and +16 it
+meets the clean cost for the same phase and gap. The three-clock
+excess on the cold demand follows the dirty second displacement
+and occurs on both the alias and independent reads. Its settled
+normalized cost is `43 + (demand residue == 1)`. The independent
+resident control costs ten clocks at gaps 0 and 8 after subtracting
+the added spacing. The cuts measure service at the CPU and leave
+the proposed internal 15-clock store tail unresolved.
+
+The first unpinned reverse visit showed 100 header clocks at BANK
+low with both victims dirty, opening phase 5 and a resident demand
+at gap 8. Its matched forward visit at BANK high took 96 clocks.
+Pinning to the rising BANK edge restored the cold reverse visit to
+96 clocks. Both reads still took 18 clocks including the gap, and
+the realized demand phase moved from 0 to 2 with the header close.
+The calibration packets retain both states.
+
+The addressed request SHA-256 is
+`dae35834f1f7d9bb4a51914dc96e348eb622ea68e7036bc0212bb921278c08cd`.
+The unselected qualification ROM SHA-256 is
+`427f8394eb2b126adb3ea5aa52ba94165b48c165dfa251eb161aa8799a73ce1e`.
+All ROMs, raw packets, phase reports and the matched BANK comparison
+are under `Accu64Validation/runs/vfs1-header-store-recovery-dae35834f1f7-scoped/`.
+[Fixture and decoder](../cpu.md#header-store-recovery-and-demand-spacing)
+
 ## VI short restart
 
 ROM SHA-256 `3e07c5e7f92e83621811f39212b9418b368f2ba3b72a9304bbd603adb115ae0d`, source `2cf8335`,
