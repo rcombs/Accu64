@@ -5,6 +5,7 @@
 #include "si_pif_write_crossover_layout.h"
 
 #define RDS_SCOPE 0x104
+#define RDS_APERTURE_SCOPE 0x108
 #define RDS_CODE PUC_CODE
 #define RDS_CODE_BYTES 0x800
 #define RDS_PHASE 72
