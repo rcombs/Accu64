@@ -4014,6 +4014,36 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > prefixes.json
 
 [Prefix qualification](qualification/cpu.md#rso2-one-row-prefixes-at-late-launch)
 
+#### One-row refill prefixes with shorter horizontal windows
+
+Run #797 with `0x1b` or `0x1c` for the reciprocal H-end sweep. Both
+selectors keep the preceding scope's worker, compare edge, clean
+refill addresses and one-row origin. H starts at 108. Widths 48, 80
+and 640 have visible and empty V visits at +272 Count for prefixes
+2, 5, 6, 7 and 8, and at +288 Count for prefixes 4, 5 and 6. Width
+96 has both V visits for prefixes 2, 5 and 6 at +272. Additional
+visible-only H ends locate steps between these controls. Widths
+are differences between the programmed start and end in
+`VI_H_START`, with scale and pitch fixed.
+[N64 RCP register definitions, `VI_H_START_REG`](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The version 6 packet retains the checked horizontal register value,
+the first-access aperture and launch BANK, and the separate issue,
+tail and SYNC intervals. The decoder uses a same-width empty-V
+control where present and the full-width empty-V control otherwise.
+It also reports direct differences or differences of excess between
+widths with overlapping opening and RI apertures and equal observed
+launch BANK. The ROM checks the phase, register and data guards and
+the existing empty-V timing. The visible widths are observational.
+Both selectors are on demand.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-h-end.z64 797 1b
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > h-ends.json
+```
+
+[H-end qualification](qualification/cpu.md#rso2-one-row-horizontal-end-sweep)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
