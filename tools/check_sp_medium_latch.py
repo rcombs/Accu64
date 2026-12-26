@@ -8,8 +8,10 @@ import json
 from pathlib import Path
 import struct
 
+from check_pi_read_admission import passing_result
 from check_sp_medium_queue import FIELDS, FIRST_NEW, FIRST_OLD, HEADER, NEW, OLD, delta, signed, tag
 from check_sp_medium_third import THIRD_NEW, THIRD_OLD
+from scope_mailbox import decode as decode_mailbox
 
 FIELDS = (*FIELDS, "third_source", "third_bytes", "placement", "marker", "third_ram_hash", "third_local_hash",
           "full_before", "dram_before", "tail_before", "full_after", "dram_after", "tail_after", "timeout")
@@ -18,6 +20,14 @@ ROW = struct.Struct(f">{len(FIELDS) + SECOND_WORDS + THIRD_WORDS}I")
 PHASE_FIELDS = ("delay", "anchor", "line", "line_lo", "line_hi", "refresh_lo", "refresh_hi",
                 "bank_before", "bank_after")
 PHASE_ROW = struct.Struct(f">{ROW.size // 4 + len(PHASE_FIELDS)}I")
+OBSERVATION_FIELDS = ("policy", "offset", "origin", "initial_lo", "initial_bank", "initial_hi",
+                      "first_lo", "first_hi", "first_before", "first_after",
+                      "shot0", "shot1", "shot2", "shot3", "shot4", "shot5", "value",
+                      "confirm0_lo", "confirm0_bank", "confirm0_hi", "confirm1_lo", "confirm1_bank", "confirm1_hi")
+OBSERVATION_ROW = struct.Struct(f">{PHASE_ROW.size // 4 + len(OBSERVATION_FIELDS)}I")
+SITES = struct.Struct(">5I")
+REPEAT_STEPS = 24
+BANK = 0x10000
 PHASE_DELAYS = (64, 68, 72, 76, 80, 96, 128, 192)
 PHASE_ANCHORS = ("line", "refresh")
 TREATMENTS = ("two-only", "address-only", "third-offer")
@@ -52,6 +62,39 @@ def matrix():
 def phase_matrix():
     forward = [(mode, delay, offer) for mode in PHASE_ANCHORS for delay in PHASE_DELAYS for offer in (False, True)]
     return [(0, *key) for key in forward] + [(1, *key) for key in reversed(forward)]
+
+
+def observer_matrix(reverse, version):
+    forward = [(2, step, bool(arm), 192) for step in range(REPEAT_STEPS) for arm in range(2)]
+    if version == 6:
+        forward += [(3 + arm, age, bool(arm), 192) for age in range(2950, 2999) for arm in range(2)]
+    else:
+        forward += [(1, age, bool(arm), 192) for age in (0, 2979) for arm in range(2)]
+        shots = [(age, pad) for age in range(2953, 2966, 2) for pad in range(6)] + [(2920, 0), (3020, 1)]
+        forward += [(3 + arm, age, False, pad) for age, pad in shots for arm in range(2)]
+    back = list(reversed(forward))
+    first, second = (back, forward) if reverse else (forward, back)
+    return [(0, *key) for key in first] + [(1, *key) for key in second]
+
+
+def decode_observer(phase, values):
+    phase.update(zip(OBSERVATION_FIELDS, values, strict=True))
+    if phase["policy"] < 2:
+        return
+    if phase["policy"] == 2 and phase["first_lo"]:
+        half = (phase["first_hi"] - phase["first_lo"]) - 1
+        if half in (0, 1):
+            phase["runway_phase"] = (2 * ((phase["first_lo"] - phase["origin"]) & 0xffffffff) + half) % 6
+        return
+    if phase["policy"] < 3:
+        return
+    open_half = signed(phase["shot1"], phase["shot0"]) - 1
+    close_half = signed(phase["shot4"], phase["shot3"]) - 1
+    open_phase = (2 * ((phase["shot0"] - phase["origin"]) & 0xffffffff) + open_half + 9) % 6
+    phase.update(issue_half=open_half, issue_phase=open_phase,
+                 issue_from_line_cpu=2 * signed(phase["shot0"], phase["line_hi"]) + open_half + 9,
+                 return_cpu=2 * signed(phase["shot3"], phase["shot2"]) + close_half - open_half,
+                 missed=not bool((phase["first_before"] ^ phase["confirm0_bank"]) & BANK))
 
 
 def classify_words(words, old):
@@ -123,14 +166,20 @@ def phase_pairs(rows):
 
 
 def decode(raw):
+    mailbox = None
+    if raw.startswith(b"ASMB"):
+        mailbox, raw = decode_mailbox(raw)
     (magic, version, count, complete, flags, stride, local, offer, probe, cpu,
      cpu_read, cpu_dpc, commands, end) = HEADER.unpack_from(raw)
     phased = magic == b"MRQ5"
-    row_struct = PHASE_ROW if phased else ROW
-    expected = (b"MRQ5", 5, len(phase_matrix())) if phased else (b"MRQ4", 4, len(matrix()))
-    if (magic, version, count) != expected or stride != row_struct.size:
+    observer = phased and version in (6, 7) and count == len(observer_matrix(False, version))
+    row_struct = OBSERVATION_ROW if phased and version in (6, 7) else PHASE_ROW if phased else ROW
+    sites_size = SITES.size if phased and version == 7 else 0
+    valid = ((phased and (version in (5, 6, 7) and count == len(phase_matrix()) or observer))
+             or (magic, version, count) == (b"MRQ4", 4, len(matrix())))
+    if not valid or stride != row_struct.size:
         raise ValueError("Unexpected latch packet header")
-    if len(raw) != HEADER.size + count * stride or complete > count:
+    if len(raw) != HEADER.size + count * stride + sites_size or complete > count:
         raise ValueError("Unexpected MRQ4 size")
     rows = []
     for i in range(complete):
@@ -157,21 +206,27 @@ def decode(raw):
                                     else tail_tags.get(row["tail_before"], "other"))
         row["tail_after_class"] = tail_tags.get(row["tail_after"], "other")
         if phased:
-            phase = dict(zip(PHASE_FIELDS, values[ROW.size // 4:], strict=True))
+            phase = dict(zip(PHASE_FIELDS, values[ROW.size // 4:PHASE_ROW.size // 4], strict=True))
             phase["anchor"] = PHASE_ANCHORS[phase["anchor"]]
             anchor = phase["anchor"]
             phase["release_from_anchor"] = None if not row["release_hi"] else [
                 signed(row["release_lo"], phase[f"{anchor}_hi"]),
                 signed(row["release_hi"], phase[f"{anchor}_lo"]),
             ]
+            if version in (6, 7):
+                decode_observer(phase, values[PHASE_ROW.size // 4:])
             row["phase"] = phase
         rows.append(row)
-    result = dict(magic=magic.decode(), sha256=sha256(raw).hexdigest(), count=count, complete=complete, flags=flags,
+    result = dict(magic=magic.decode(), version=version, observer=observer, mailbox=mailbox,
+                  sha256=sha256(raw).hexdigest(), count=count, complete=complete, flags=flags,
                   tap_slots=TAP_SLOTS, write_slots=WRITE_SLOTS, rows=rows, offer_brackets=brackets(rows),
                   layout=dict(third_local=local, second_offer_pc=offer, probe_pc=probe, third_offer_pc=probe + 24,
                               cpu_pc=cpu, cpu_read=cpu_read, cpu_dpc=cpu_dpc, command_start=commands, command_end=end))
-    if phased:
+    if phased and not observer:
         result["phase_pairs"] = phase_pairs(rows)
+    if sites_size:
+        names = ("release", "poll", "shot", "guard_before", "guard_after")
+        result["timed_pcs"] = dict(zip(names, SITES.unpack_from(raw, HEADER.size + count * stride), strict=True))
     return result
 
 
@@ -180,19 +235,36 @@ def check(report):
         failed = [(r["sequence"], r["flags"]) for r in report["rows"] if r["flags"]]
         raise ValueError(f"{report['magic']} incomplete or flagged ({report['complete']}, {report['flags']:#x}) "
                          f"{failed[:24]}")
+    if report["mailbox"] and not passing_result(report["mailbox"]):
+        raise ValueError("The cartridge result failed")
     phased = report["magic"] == "MRQ5"
     layout = report["layout"]
     if ((layout["third_local"], layout["second_offer_pc"], layout["probe_pc"], layout["third_offer_pc"],
          layout["cpu_pc"]) != (0x800, 0x868, 0xAFC, 0xB14, 0x801DB000)):
         raise ValueError("Unexpected latch code or buffer placement")
-    for index, (row, expected) in enumerate(zip(report["rows"], phase_matrix() if phased else matrix(),
+    rows = report["rows"]
+    if report["observer"]:
+        phase = rows[0]["phase"]
+        plan = observer_matrix(phase["policy"] >= 3, report["version"])
+    else:
+        plan = phase_matrix() if phased else matrix()
+    for index, (row, expected) in enumerate(zip(rows, plan,
                                                 strict=True), start=1):
         marker = row["marker_from_release"]
         identity = (*key(row), row["marker_kind"])
         if phased:
             phase = row["phase"]
             live = row["kind"] == 2
-            identity = row["visit"], phase["anchor"], phase["delay"], live
+            if report["observer"]:
+                identity = row["visit"], phase["policy"], phase["offset"], live, phase["delay"]
+                if phase["anchor"] != "refresh" or row["sequence"] != index or identity != expected:
+                    raise ValueError(f"Unexpected BANK observer arm in visit {index}")
+                if phase["policy"] >= 3 or not row["release_hi"]:
+                    if row["release_hi"] or (phase["confirm0_bank"] ^ phase["confirm1_bank"]) != BANK:
+                        raise ValueError(f"Invalid independent BANK confirmation in visit {index}")
+                    continue
+            else:
+                identity = row["visit"], phase["anchor"], phase["delay"], live
             if (row["first_bytes"], row["third_bytes"], row["slot"], row["placement"], row["marker"],
                     row["kind"], phase["line"] & 0x3FE) != (72, 16, 12, 0, 1, 2 if live else 1, 8):
                 raise ValueError(f"Unexpected MRQ5 arm in visit {index}")

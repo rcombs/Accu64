@@ -223,6 +223,14 @@ struct preoffer_phase {
     uint32_t delay, anchor, line;
     struct span beam, refresh;
     uint32_t bank_before, bank_after;
+    uint32_t policy;
+    int32_t age;
+    uint32_t origin;
+    struct { uint32_t lo, value, hi; } initial;
+    struct span first;
+    uint32_t first_before, first_after;
+    uint32_t shot[6], value;
+    struct { uint32_t lo, value, hi; } confirm[2];
 };
 struct preoffer_work {
     struct medium_work medium;
@@ -233,11 +241,20 @@ _Static_assert(sizeof(struct preoffer_work) <= ACCU_medium_clock_BYTES &&
                offsetof(struct preoffer_work, phase) == 16 + MEDIUM_PHASE_DELAY &&
                offsetof(struct preoffer_work, phase.beam) == 16 + MEDIUM_PHASE_LINE &&
                offsetof(struct preoffer_work, phase.refresh) == 16 + MEDIUM_PHASE_RI &&
-               offsetof(struct preoffer_work, phase.bank_before) == 16 + MEDIUM_PHASE_BANK,
+               offsetof(struct preoffer_work, phase.bank_before) == 16 + MEDIUM_PHASE_BANK &&
+               offsetof(struct preoffer_work, phase.policy) == 16 + MEDIUM_PHASE_POLICY &&
+               offsetof(struct preoffer_work, phase.age) == 16 + MEDIUM_PHASE_AGE &&
+               offsetof(struct preoffer_work, phase.initial) == 16 + MEDIUM_PHASE_INITIAL &&
+               offsetof(struct preoffer_work, phase.first) == 16 + MEDIUM_PHASE_FIRST &&
+               offsetof(struct preoffer_work, phase.shot) == 16 + MEDIUM_PHASE_SHOT &&
+               offsetof(struct preoffer_work, phase.value) == 16 + MEDIUM_PHASE_VALUE &&
+               offsetof(struct preoffer_work, phase.confirm) == 16 + MEDIUM_PHASE_CONFIRM,
                "MRQ5 sampler fields");
 #define phase_work (*(struct preoffer_work *)ACCU_SCRATCH(medium_clock))
 extern const uint32_t accu_medium_phase_cpu[], accu_medium_phase_cpu_end[];
 extern const uint32_t accu_medium_phase_cpu_read[], accu_medium_phase_cpu_dpc[];
+extern const uint32_t accu_medium_preoffer_cpu[], accu_medium_preoffer_cpu_end[];
+extern const uint32_t accu_medium_preoffer_cpu_read[], accu_medium_preoffer_cpu_dpc[];
 
 static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps *results)
 {
@@ -348,14 +365,21 @@ static THIRD_CODE bool third_install(void)
     return true;
 }
 
-static THIRD_CODE bool third_phase_install(void)
+static THIRD_CODE bool third_phase_install(bool preoffer, uint32_t *origin)
 {
-    const size_t code_bytes = 4 * (accu_medium_phase_cpu_end - accu_medium_phase_cpu);
-    if (!third_install() || code_bytes > MEDIUM_CODE_BYTES)
+    const uint32_t *const image = preoffer ? accu_medium_preoffer_cpu : accu_medium_phase_cpu;
+    const uint32_t *const end = preoffer ? accu_medium_preoffer_cpu_end : accu_medium_phase_cpu_end;
+    const uint32_t *const read = preoffer ? accu_medium_preoffer_cpu_read : accu_medium_phase_cpu_read;
+    const uint32_t *const dpc_write = preoffer ? accu_medium_preoffer_cpu_dpc : accu_medium_phase_cpu_dpc;
+    const size_t code_bytes = 4 * (end - image);
+    if (!third_install() || code_bytes > (preoffer ? MEDIUM_PHASE_CODE_BYTES : MEDIUM_CODE_BYTES))
         return false;
-    accu_install_code(ACCU_SCRATCH(medium_code), accu_medium_phase_cpu, code_bytes);
-    report.cpu_read = report.cpu_pc + 4 * (accu_medium_phase_cpu_read - accu_medium_phase_cpu);
-    report.cpu_dpc = report.cpu_pc + 4 * (accu_medium_phase_cpu_dpc - accu_medium_phase_cpu);
+    /* The DPC reference sampler shares medium_code and medium_clock. */
+    if (origin && !accu_rdp_entry_phase(origin))
+        return false;
+    accu_install_code(ACCU_SCRATCH(medium_code), image, code_bytes);
+    report.cpu_read = report.cpu_pc + 4 * (read - image);
+    report.cpu_dpc = report.cpu_pc + 4 * (dpc_write - image);
     return true;
 }
 
@@ -374,7 +398,7 @@ THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
     report.version = 3;
     report.count = THIRD_ROWS;
     report.stride = sizeof *rows;
-    if (!third_phase_install()) {
+    if (!third_phase_install(false, NULL)) {
         report.flags = BAD_SETUP;
         goto finish;
     }

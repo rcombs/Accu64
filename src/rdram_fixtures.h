@@ -177,8 +177,8 @@ enum {
     ACCU_rdp_suffix_scan_OFFSET = 0x40000, ACCU_rdp_suffix_scan_BYTES = 0x25800,
     ACCU_medium_rows_OFFSET = 0x19000, ACCU_medium_rows_BYTES = 0x1000,
     ACCU_medium_commands_OFFSET = 0x1a000, ACCU_medium_commands_BYTES = 0x800,
-    ACCU_medium_code_OFFSET = 0x3b000, ACCU_medium_code_BYTES = MEDIUM_CODE_BYTES,
-    ACCU_medium_clock_OFFSET = 0x3c000, ACCU_medium_clock_BYTES = 0x80,
+    ACCU_medium_code_OFFSET = 0x3b000, ACCU_medium_code_BYTES = MEDIUM_PHASE_CODE_BYTES,
+    ACCU_medium_clock_OFFSET = 0x3c000, ACCU_medium_clock_BYTES = MEDIUM_PHASE_WORK_BYTES,
     ACCU_refresh_progress_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x10000,
     ACCU_refresh_progress_work_BYTES = 0x1820,
     ACCU_refresh_progress_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x14000,
@@ -355,8 +355,8 @@ ACCU_SCRATCH_BEFORE(texture_rows_code, texture_rows_live);
 ACCU_SCRATCH_CHECK(depth_texture_live, 0x190, 16);
 ACCU_SCRATCH_CHECK(medium_rows, 0x1000, 0x800);
 ACCU_SCRATCH_CHECK(medium_commands, 0x800, 0x800);
-ACCU_SCRATCH_CHECK(medium_code, MEDIUM_CODE_BYTES, 32);
-ACCU_SCRATCH_CHECK(medium_clock, 0x80, 16);
+ACCU_SCRATCH_CHECK(medium_code, MEDIUM_PHASE_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(medium_clock, MEDIUM_PHASE_WORK_BYTES, 16);
 ACCU_SCRATCH_BEFORE(medium_rows, medium_commands);
 ACCU_SCRATCH_BEFORE(medium_commands, medium_code);
 ACCU_SCRATCH_BEFORE(medium_code, medium_clock);

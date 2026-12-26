@@ -82,7 +82,7 @@ accu_medium_rsp_end:
     ori     $v1,$zero,0x2bc1          /* Register-only tap marker */
     or      $t8,$zero,$zero
     .if \phased
-    b       .Lmedium_phase
+    b       \entry\()_phase
      or     $t9,$zero,$zero
     .else
     or      $t9,$zero,$zero
@@ -149,7 +149,7 @@ accu_medium_rsp_end:
     sw      $t8,MEDIUM_CLOCK_NEGATIVE($a1)
     sw      $t9,MEDIUM_CLOCK_NEGATIVE+4($a1)
     .if \phased
-    b       .Lmedium_phase_done
+    b       \entry\()_phase_done
      sw     $v1,MEDIUM_CLOCK_VALUE($a1)
     .else
     jr      $ra
@@ -164,12 +164,32 @@ accu_medium_rsp_end:
     MEDIUM_CPU accu_medium_cpu
     .org accu_medium_cpu + MEDIUM_CODE_BYTES,0
 
-    .section .rodata.accu64.after_scopes.final.30.medium_phase_cpu,"a",@progbits
+    .macro medium_wait target
+90: mfc0    $t7,$9
+    subu    $t7,$t7,\target
+    bltz    $t7,90b
+     nop
+    .endm
+
+    .macro medium_runway age, count
+    move    $a2,$ra
+    bal     91f
+     sll    \age,\age,2
+91: addiu   $t7,$ra,92f-91b
+    subu    $t7,$t7,\age
+    jr      $t7
+     move   $ra,$a2
+    .rept \count
+    nop
+    .endr
+92: move    $a2,$zero
+    .endm
+
+    .macro MEDIUM_PHASE entry, observe=0
     .balign 32
-    .globl accu_medium_phase_cpu,accu_medium_phase_cpu_end
-    .globl accu_medium_phase_cpu_release,accu_medium_phase_cpu_read,accu_medium_phase_cpu_dpc
-    MEDIUM_CPU accu_medium_phase_cpu,1
-.Lmedium_phase:
+    .globl \entry,\entry\()_end,\entry\()_release,\entry\()_read,\entry\()_dpc
+    MEDIUM_CPU \entry,1
+\entry\()_phase:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -206,7 +226,7 @@ accu_medium_rsp_end:
      subu   $t7,$s0,$s6
     bltz    $t7,6b
      nop
-    b       .Lmedium_phase_fail
+    b       .Lmedium_phase_fail\@
      nop
 
 7:  mfc0    $v0,$9
@@ -218,7 +238,7 @@ accu_medium_rsp_end:
      subu   $s7,$t7,$s6
     bltzl   $s7,7b
      move   $s0,$v0
-    b       .Lmedium_phase_fail
+    b       .Lmedium_phase_fail\@
      nop
 
 8:  move    $s1,$t7
@@ -227,30 +247,71 @@ accu_medium_rsp_end:
     lui     $t6,0xa470
     mfc0    $s2,$9
     lw      $s4,16($t6)
-    beqz    $t0,.Lmedium_phase_schedule
+    beqz    $t0,.Lmedium_phase_schedule\@
      move   $s7,$s1
 
+    .if \observe
+    lw      $a0,MEDIUM_PHASE_POLICY($a1)
+    beqz    $a0,.Lmedium_phase_poll\@
+     mfc0   $t7,$9
+    sw      $s2,MEDIUM_PHASE_INITIAL($a1)
+    sw      $s4,MEDIUM_PHASE_INITIAL+4($a1)
+    sw      $t7,MEDIUM_PHASE_INITIAL+8($a1)
+    addiu   $t5,$zero,MEDIUM_PHASE_GUARDED
+    beq     $a0,$t5,.Lmedium_phase_guard\@
+     lw     $a2,MEDIUM_PHASE_AGE($a1)
+    addiu   $t5,$zero,MEDIUM_PHASE_REPEAT
+    bne     $a0,$t5,.Lmedium_phase_one_shot\@
+     lw     $t5,MEDIUM_PHASE_AGE($a1)
+
+    /* Vary the warm entry before joining the legacy loop. Its load,
+       dependency and repeat cadence stay identical for every visit. */
+    /* Jump into a warmed NOP runway so each step shifts the
+       initial poll by one CPU clock. Only the installed image is used. */
+    medium_runway $t5,23
+    mfc0    $t8,$9
+    nop
+    nop
+    mfc0    $t9,$9
+.Lmedium_phase_poll\@:
+    .endif
     /* Match the 0-to-1 BANK transition in both offer arms. RI reads end
        before SP release. Later parity does not count refresh events. */
     addiu   $s6,$s2,8192
 9:  mfc0    $v0,$9
+    .if \observe
+    .globl \entry\()_poll
+\entry\()_poll:
+    .endif
     lw      $s5,16($t6)
     mfc0    $t7,$9
     xor     $t5,$s4,$s5
     and     $t5,$t5,$s5
     sll     $t5,$t5,15
-    bltz    $t5,.Lmedium_phase_ri_edge
+    bltz    $t5,.Lmedium_phase_ri_edge\@
      subu   $t5,$t7,$s6
     move    $s4,$s5
     bltzl   $t5,9b
      move   $s2,$v0
-    b       .Lmedium_phase_fail
+    .if \observe
+    bnez    $a0,.Lmedium_phase_after_timeout\@
+     nop
+    .endif
+    b       .Lmedium_phase_fail\@
      nop
 
-.Lmedium_phase_ri_edge:
+.Lmedium_phase_ri_edge\@:
     move    $s3,$t7
     move    $s7,$s3
-.Lmedium_phase_schedule:
+    .if \observe
+    beqz    $a0,.Lmedium_phase_schedule\@
+     nop
+    sw      $t8,MEDIUM_PHASE_FIRST($a1)
+    sw      $t9,MEDIUM_PHASE_FIRST+4($a1)
+    move    $t8,$zero
+    move    $t9,$zero
+    .endif
+.Lmedium_phase_schedule\@:
     addu    $s7,$s7,$t1
     move    $t0,$zero
     ori     $t1,$zero,1                /* Observe Cause in the shared worker. */
@@ -258,14 +319,14 @@ accu_medium_rsp_end:
     subu    $t7,$t7,$s7
     bltz    $t7,10b
      nop
-    b       accu_medium_phase_cpu_open
+    b       \entry\()_open
      nop
 
-.Lmedium_phase_fail:
+.Lmedium_phase_fail\@:
     lui     $t5,0xa440
     sw      $zero,0($t5)
     sync
-.Lmedium_phase_done:
+\entry\()_phase_done:
     sw      $a3,MEDIUM_PHASE_BEAM($a1)
     sw      $s0,MEDIUM_PHASE_LINE($a1)
     sw      $s1,MEDIUM_PHASE_LINE+4($a1)
@@ -283,9 +344,135 @@ accu_medium_rsp_end:
     ld      $s7,56($sp)
     jr      $ra
      addiu  $sp,$sp,64
+
+    .if \observe
+.Lmedium_phase_guard\@:
+    /* The 6-to-8 VI bracket locates the first full stopped opportunity.
+       Keep RI reads outside its possible inhibition window. Use the
+       second opportunity only when the first pair proves a falling edge. */
+    addiu   $s6,$s7,MEDIUM_BANK_EARLY
+    addu    $s6,$s6,$a2
+    medium_wait $s6
+    mfc0    $s2,$9
+    .globl \entry\()_guard_before
+\entry\()_guard_before:
+    lw      $s4,16($t6)
+    addiu   $s6,$s7,MEDIUM_BANK_LATE
+    addu    $s6,$s6,$a2
+    medium_wait $s6
+    .globl \entry\()_guard_after
+\entry\()_guard_after:
+    lw      $s5,16($t6)
+    mfc0    $s3,$9
+    xor     $t5,$s4,$s5
+    sll     $t5,$t5,15
+    bgez    $t5,.Lmedium_phase_guard_missed\@
+     sll    $t5,$s5,15
+    bne     $s7,$s1,.Lmedium_phase_guard_second\@
+     nop
+    sw      $s2,MEDIUM_PHASE_FIRST($a1)
+    sw      $s3,MEDIUM_PHASE_FIRST+4($a1)
+    sw      $s4,MEDIUM_PHASE_FIRST+8($a1)
+    sw      $s5,MEDIUM_PHASE_FIRST+12($a1)
+    bgez    $t5,.Lmedium_phase_guard\@
+     addiu  $s7,$s7,MEDIUM_BANK_PERIOD
+.Lmedium_phase_guard_second\@:
+    bgez    $t5,.Lmedium_phase_guard_missed\@
+     nop
+    move    $a2,$zero
+    b       .Lmedium_phase_schedule\@
+     move   $s7,$s3
+
+.Lmedium_phase_guard_missed\@:
+    addu    $s6,$s7,$a2
+    b       .Lmedium_phase_confirm\@
+     addiu  $s6,$s6,MEDIUM_BANK_PERIOD+160
+
+.Lmedium_phase_one_shot\@:
+    move    $a2,$t5
+    addiu   $s6,$s1,MEDIUM_BANK_EARLY-112
+    medium_wait $s6
+    mfc0    $v0,$9
+    lw      $v1,16($t6)
+    mfc0    $t7,$9
+    sw      $v0,MEDIUM_PHASE_FIRST($a1)
+    sw      $t7,MEDIUM_PHASE_FIRST+4($a1)
+    sw      $v1,MEDIUM_PHASE_FIRST+8($a1)
+    addiu   $t7,$zero,MEDIUM_PHASE_SHOT_RI
+    beq     $a0,$t7,11f
+     addiu  $t5,$t6,16
+    lui     $t5,0xa440
+11: addu    $s6,$s1,$a2
+    lw      $t0,MEDIUM_PHASE_DELAY($a1)
+    medium_wait $s6
+    medium_runway $t0,5
+    mfc0    $v0,$9
+    nop
+    nop
+    mfc0    $v1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t0,$9
+    .globl \entry\()_shot
+\entry\()_shot:
+    lw      $t4,0($t5)
+    or      $t4,$t4,$zero
+    mfc0    $t1,$9
+    nop
+    nop
+    mfc0    $t2,$9
+    nop
+    nop
+    mfc0    $t3,$9
+    sw      $v0,MEDIUM_PHASE_SHOT($a1)
+    sw      $v1,MEDIUM_PHASE_SHOT+4($a1)
+    sw      $t0,MEDIUM_PHASE_SHOT+8($a1)
+    sw      $t1,MEDIUM_PHASE_SHOT+12($a1)
+    sw      $t2,MEDIUM_PHASE_SHOT+16($a1)
+    sw      $t3,MEDIUM_PHASE_SHOT+20($a1)
+    sw      $t4,MEDIUM_PHASE_VALUE($a1)
+    b       .Lmedium_phase_confirm\@
+     addiu  $s6,$s1,MEDIUM_BANK_PERIOD+160
+
+.Lmedium_phase_after_timeout\@:
+    /* No read at the next opportunity. Two independent post-return
+       confirmations test whether BANK advances once the poll is gone. */
+    sw      $t8,MEDIUM_PHASE_FIRST($a1)
+    sw      $t9,MEDIUM_PHASE_FIRST+4($a1)
+    addiu   $s6,$s1,3*MEDIUM_BANK_PERIOD+160
+.Lmedium_phase_confirm\@:
+    medium_wait $s6
+    mfc0    $v0,$9
+    lw      $v1,16($t6)
+    mfc0    $t3,$9
+    addiu   $s6,$s6,MEDIUM_BANK_PERIOD
+    medium_wait $s6
+    mfc0    $t0,$9
+    lw      $t1,16($t6)
+    mfc0    $t2,$9
+    sw      $v0,MEDIUM_PHASE_CONFIRM($a1)
+    sw      $v1,MEDIUM_PHASE_CONFIRM+4($a1)
+    sw      $t3,MEDIUM_PHASE_CONFIRM+8($a1)
+    sw      $t0,MEDIUM_PHASE_CONFIRM+12($a1)
+    sw      $t1,MEDIUM_PHASE_CONFIRM+16($a1)
+    b       \entry\()_phase_done
+     sw     $t2,MEDIUM_PHASE_CONFIRM+20($a1)
+
+    .endif
+
     .balign 32
-accu_medium_phase_cpu_end:
+\entry\()_end:
+    .endm
+
+    .section .rodata.accu64.after_scopes.final.30.medium_phase_cpu,"a",@progbits
+    MEDIUM_PHASE accu_medium_phase_cpu
     .org accu_medium_phase_cpu + MEDIUM_CODE_BYTES,0
+
+    .section .rodata.accu64.after_scopes.final.30.medium_preoffer_cpu,"a",@progbits
+    MEDIUM_PHASE accu_medium_preoffer_cpu,1
+    .org accu_medium_preoffer_cpu + MEDIUM_PHASE_CODE_BYTES,0
 
     .section .rodata.accu64.after_scopes.final.3.medium_paired_rsp,"a",@progbits
     .balign 16
