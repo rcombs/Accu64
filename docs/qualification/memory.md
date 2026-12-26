@@ -5153,6 +5153,38 @@ span −13…+67 Count in these sweeps. The exact-main reproduction,
 intervening-field control and integrated release packets are retained
 under the guarded ROM digest.
 
+### Empty-AI scanout prefix cuts
+
+The [parameter 2 sweep](../memory.md#empty-ai-scanout-prefix-cuts)
+retains the DWA1 launch and dirty replacement loop with independent
+terminal visits. The first six allocating stores have the same issue
+span with H_START closed and visible in the phase-matched comparisons.
+At six lines the final uncached read can already take longer. The
+first visible issue excess appears at eight lines. The SYNC stamp is
+one Count after issue close in each arm.
+
+A scored draft observed 10206 Count at the visible 256-line cut against
+10251 Count in a prior visit with the same opening half, overlapping
+beam interval, and matching RI snapshots. Its quiet partner still took
+9175 Count. The visible 256-line cut retains its raw timestamps and
+payload checks. It has no timing verdict until the phase resolves.
+The other cuts retain their own limits, including the original
+512-line absolute band.
+
+The rebuilt ares `6af6076f` reproduces the original DWA1 packet byte
+for byte. In the prefix test its visible 64-line issue span is already
+early on matched launches. Its 512-line endpoints are 20226 and 20227
+Count. The excess console time at the long cuts is already present
+at issue close. The ordered readback supplies an independent data
+witness and does not account for the sustained difference.
+
+The final direct-SummerCart64 ROM
+`6ec2dbf92f783f3d5d621cf84af51b44d05a52002f49f7baee90d9e72cae2144`
+passes all 52 visits on both cold boots. At 64 lines the console takes
+2244–2245 Count closed and 2582–2585 visible. At 512 lines it takes
+18356–18369 closed and 20464–20510 visible. The independent parameter 1
+scope passes all 88 original visits on the same build.
+
 ## PBD1 PI setup, full-buffer service and final drain
 
 [PBD1 (#2453)](../memory.md#pbd1-pi-setup-full-buffer-service-and-final-drain)

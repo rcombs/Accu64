@@ -5573,6 +5573,38 @@ Use `RUN 2432 00000001` and `RAW 2432` for the full sweep, or load the
 same selector with `tools/scope_mailbox.py`.
 [Packet decoder](../tools/check_dcache_dense_word_ai.py)
 
+#### Empty-AI scanout prefix cuts
+
+`RUN 2432 00000002` reuses the DWA1 store PCs, `0x406000` target,
+`0x402000` victim and `0x518000` scanout. AI is enabled with an empty
+queue throughout. Both horizontal windows use the same vertical settings
+and enabled refresh. The reciprocal sweep takes independent terminal cuts
+at 2, 4, 6, 8, 12, 16, 24, 32, 64, 128, 256, 384 and 512 lines. Each
+visit seeds and checks all 512 dirty tags at entry. Only the loop bound
+and last victim word address vary with the prefix. The ROM checks the
+evicted victims, resulting target, untouched tail, scanout and AI guards.
+
+The DWA1 CURRENT 190→192 bracket and +192 Count gate provide the phase
+reference. A Count read in the final gate branch's delay slot keeps the
+first SW at the original PC and resolves the launch half. The loop logs
+no samples. The terminal sequence retains the issue close, SYNC close,
+closing beam bracket and uncached victim read separately. SYNC does
+not establish writeback visibility on VR4300. The victim read supplies
+the data witness. RI reads bracket the overall visit, and recorded bank
+values classify comparisons without identifying an individual refresh
+grant. [VR4300 User's Manual §§4.9, 6.3.3, 11.3.2 and SYNC](https://hack64.net/docs/VR43XX.pdf)
+
+The ROM grades individual issue bands, stable short quiet increments,
+and signed visible-minus-closed issue time for common openings in the
+same Count half and starting RI class. The decoder exposes those classes,
+same-mode prefix increments and separate readback differences. The
+readback at the first service edge and the visible 256-line issue time
+remain observational. The latter shifts by about 45 Count within the
+same observed opening class. The complete
+52-visit scope needs independently settled fields and runs on demand.
+Parameter 1 retains the original 512-line endpoint and parameter 0
+retains the existing compact Default comparisons.
+
 ### Closed-H dirty streams and posted-store successor
 
 **#2455 DSV1** crosses an empty vertical window with a passing one at
