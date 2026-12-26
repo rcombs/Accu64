@@ -38,6 +38,15 @@ class FixtureObject:
 
 
 class OverlayCatalogTests(unittest.TestCase):
+    def test_only_imported_catalogs_keep_terminators(self):
+        obj = FixtureObject()
+        groups = {"sample": ["fixture_tests"]}
+        _, catalog = generate([obj], groups)
+        self.assertNotIn("    {0},", catalog)
+        obj.symbols.append(Symbol("accu_catalog_fixture_tests", 0, 0, 0x10, 0))
+        _, catalog = generate([obj], groups)
+        self.assertIn("    {0},", catalog)
+
     def with_metadata(self):
         obj = FixtureObject()
         obj.names.extend([".rodata.metadata", ".rodata.service"])

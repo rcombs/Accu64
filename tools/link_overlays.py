@@ -150,8 +150,11 @@ def generate(objects, groups):
                 body.size + alignment - 1 > span.value):
             raise ValueError(f"{contract['object']}: code exceeds its complete I-cache prefill contract")
     exports = {}
+    imported_catalogs = set()
     for obj in objects:
         for symbol in obj.symbols:
+            if not symbol.section and symbol.name.startswith("accu_catalog_"):
+                imported_catalogs.add(symbol.name)
             if symbol.info >> 4 and 0 < symbol.section < len(obj.sections):
                 if symbol.name not in exports or symbol.info >> 4 == STB_GLOBAL:
                     exports[symbol.name] = (obj, symbol)
@@ -287,7 +290,11 @@ def generate(objects, groups):
                 catalog.append(f"    {{{test_id}, {json.dumps(test_name)}, NULL, "
                                f"{observation}, {on_demand}, {expansion}, {group_id}, NULL, "
                                f"{options_name}, {flags}u{emit_flag}, {meta_name}}},")
-            catalog += ["    {0},", "};"]
+            # The numeric registry addresses each row directly. Preserve the
+            # terminator in mirrors that ROM code also imports for iteration.
+            if f"accu_catalog_{name}" in imported_catalogs:
+                catalog.append("    {0},")
+            catalog.append("};")
         for obj, index in members[group]:
             if (obj, index) in table_sections:
                 linker.append(f"        KEEP({obj.path}({obj.names[index]}))")
