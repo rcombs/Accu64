@@ -6783,6 +6783,49 @@ Exact ROMs, packets, matching calculations and native receipts are
 in `Accu64Validation/runs/bss-dirty-transition-stream-7271df0d4398-scoped/`.
 [Fixture and decoder](../refresh.md#repeated-dirty-replacements-after-a-clean-prefix)
 
+## DSR1 independent BANK clock for repeated dirty writes
+
+Separate direct NTSC Expansion Pak boots of #2467/`0x1b` and
+/`0x1c` passed 1,094 visits each, with 728 store trains and 366
+independent register markers per boot. The original SW PC
+`0x801a6300`, cached aliases and eight-clock terminal-to-SYNC
+spacing were retained. The previous two store-stream scopes
+passed 1,260 visits each, and the compact priority-length control
+passed 32. These are cold on-demand tests.
+
+An uninterrupted clock fits each boot. The two period intervals
+overlap at 1,972.0013–1,972.0043 Count per opportunity, and each
+fit predicts all 510 withheld transition brackets. All six
+polarity and residue groups pass the independent old/new cutoff
+holdouts in both orders. The raw transition projections are
+33.8–37.2 CPU clocks wide. The CPU-visible cutoff projections
+are 6.9–19.2 clocks wide. A second sweep concentrated markers
+between −19 and −6 clocks. It left some cutoff groups without
+verification at both sides of the read threshold and did not
+resolve a three-clock absolute aperture. The submitted scope
+retains the full offset permutation.
+
+Subtracting launches on the same fitted clock bounds 233 forward
+and 247 reverse clean/mixed pairs to within three CPU clocks of
+one another. At the +1,696 Count setting and opening phase 4,
+the first sampled wait moves between prefixes 11 and 12. At
+prefix 12 with prior BANK high, mixed minus clean refresh excess
+is −15 clocks forward and −7 reverse. With prior BANK low it is
++22 and +16. All four comparisons meet the three-clock relative
+launch criterion. At 16 and 24 lines with prior BANK high, the
+contrast changes sign across the two boots, whose absolute
+launch apertures differ. The physical transition and register
+cutoff bounds leave the precise victim-write opportunity
+unresolved. The ROM scores quiet timings and the local early
+flank independently of these fitted crossing results.
+
+The addressed request SHA-256 is
+`6244018a95f0b708648bd375d43bf91f749670f8da0cdf9c3a7c8fc30f4ec350`.
+Exact ROMs, raw timestamps, held-out constraints and the
+concentrated-marker experiment are under
+`Accu64Validation/runs/dsr1-stream-continuous-clock-6244018a95f0-scoped/`.
+[Fixture and decoder](../refresh.md#independent-bank-clock-for-repeated-dirty-writes)
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
