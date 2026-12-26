@@ -434,6 +434,62 @@ Addressed request SHA-256
 `7ba8cc92c0cfbda6d12f0f3573c47ea52a1b4d9b6af7ebddea6d6ab437210736`.
 [Fixture](../cpu.md#vi-current-publication-holdout)
 
+### VI CURRENT reenable aperture
+
+`VRE1` holds CURRENT at 56 with pixel type disabled, then writes
+CONTROL 2 at a gated offset from the measured 54→56 edge. The reenable
+store and the first CURRENT load use `0x802129cc` and `0x80212d38`.
+The dense neutral sweep covers +19 through +199 CPU clocks after the
+store, once per clock in each of six measured enable phases. The store
+bracket takes two CPU clocks. CURRENT's dependent bracket takes 25–30
+CPU clocks in the neutral path. CPU clocks convert to master clocks
+by multiplying by two.
+
+All 9,984 visits passed across four direct-SC64 cold boots with
+H_TOTAL 2047 and 3093 in both orders. Even the latest early-aperture
+read closed at least 111 Count before its stopped-only lower bound.
+The settled zero read opened at least 208 Count after the corresponding
+upper bound. With both orders retained, the neutral beam-relative
+brackets were 1588–1629 Count and 2595–2636 Count at the two H_TOTAL
+settings. Moving enable earlier gives 1362–1405 and 2371–2414 Count.
+
+Neutral visits return zero with hundreds of Count remaining before the
+stopped-only line expiry. Moving only enable earlier moves the
+beam-relative aperture by roughly 224 Count. Moving the disable from
++64 to +960 Count leaves the sparse issue-cut results unchanged at
+matched openings. The dense crossover clusters around +25–28 CPU
+clocks (+50–56 master clocks) in issue age. Some visits return zero
+one CPU clock before another visit at the same enable phase still
+returns 56. These samples can share a dependent close time. The raw
+replies constrain the transaction aperture and leave both the precise
+internal sampling point and any additional oscillator phase unresolved.
+At each H_TOTAL, four of the 1,086 dense neutral phase-and-age matches
+across the reciprocal boots return different values. All eight differing
+matches open at +25–27 CPU clocks.
+
+CONTROL-first reads report 2. Their first CURRENT openings are +61
+or +62 CPU clocks, after the dense neutral crossover. Both orders return
+zero at all 3,328 matched openings and have the same dependent read
+durations there. Neutral CURRENT reaches zero without a prior CONTROL read.
+This comparison leaves any CONTROL effect before the shared read
+aperture and the sampling point of the CURRENT read itself unresolved.
+The older RVB1 reenable-to-BANK bracket of −39…+111 Count overlaps the
+transition and was taken under a different blanking schedule.
+
+The same /5 ROM on pinned ares executable
+`bc17585def87b7f211508304ae66943bb447023efb5e757a37967670e1f984a2`
+passes all 24 stopped and running reference visits. All 2,472 reenable
+visits still return 56 at the later read, where the hardware returns
+zero. The guest reports `0xa00`. The offer phase and the observed
+CONTROL delivery pass.
+
+Forward 2047 ROM SHA-256
+`8886ae88eb61b16854991106c0496d572c75e01cf6d70229cef359d2f4dc7d2f`.
+Addressed request SHA-256
+`4f95c1ea21e61200b9797c2211833d9fc770f4442f45a2d0048a845cecbe29a4`.
+[Fixture](../cpu.md#vi-current-publication-holdout)
+[RVB1 BANK observations](#rvb1-bank-phase-across-vi-blanking)
+
 ### Wrapped DP cross-reference
 
 The #309 cold and targeted runs captured raw old DP, its ACK,
