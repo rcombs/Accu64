@@ -38,7 +38,13 @@ enum {
     RELEASE_MIN = 62, RELEASE_MAX = 86,
 };
 static const uintptr_t words[] RSA_DATA = {DATA, RCD_SAME_PRIME, RCD_OTHER_PRIME, OTHER_DEVICE};
-static const int16_t short_ages[] RSA_DATA = {-180, -76, -28, -8, 14, 28, 46, 66, 86, 104, 128, 180, 228};
+/* The compact schedule needs an interior visit when the warm BANK fit
+ * puts the +14 offer just beyond the held window. The six-clock steps
+ * move the offer earlier at the same CPU/RCP residue. Keep the original
+ * visits and grade all their independently witnessed timing windows. */
+static const int16_t short_ages[] RSA_DATA = {
+    -180, -76, -28, -8, -4, 2, 8, 14, 20, 28, 46, 66, 86, 104, 128, 180, 228,
+};
 static const int16_t sparse_ages[] RSA_DATA = {-180, -132, -96, -72, 28, 34, 40, 46, 52, 128, 144, 180, 228};
 
 struct sample { uint32_t lo, hi, word; };
