@@ -1181,23 +1181,41 @@ two source addresses are `0x1B97E0` and `0x1B9BE0`, with destinations
 The initial row crosses `0x1B9800` after 32 bytes.
 
 Both axes acquire the line 6-to-8 transition with empty horizontal and
-vertical windows, then stop VI before releasing SP. One schedules from the
-observed VI edge and the other from the next observed RI_REFRESH BANK
-0-to-1 transition. Each sweeps eight Count delays from 64 to 192 with the live
-offer and NOP in reciprocal order. RI acquisition finishes before release
-and the CPU reads only Count and Cause during the DMA observation.
+vertical windows, then stop VI before releasing SP. The beam axis schedules
+from the observed VI edge. The BANK axis uses two isolated RI_REFRESH reads
+around the first full stopped opportunity at H_SYNC 3093. The Count guards
+begin at +2942 and +2996 relative to the line bracket's upper stamp. They
+leave the narrow inhibition window free of RI accesses. A rising pair
+directly supplies the anchor. A falling pair proves the polarity of the next
+opportunity, which is bracketed one line later. The ROM checks the transition,
+the bracket and the release delay against the existing limits. Both axes
+sweep eight Count delays from 64 to 192 with the live offer and NOP in
+reciprocal order. The CPU reads only Count and Cause during the SP aperture.
 
-The MRQ5 packet keeps the line and BANK brackets, actual release and
+The MRQ5 packet keeps the initial RI word, first guarded pair, line and
+accepted BANK brackets, actual release and
 marker brackets, ordered pre- and post-offer DRAM_ADDR and FULL, terminal
 MEM/DRAM and length registers, both candidate destinations, first-transfer
 hashes, RI snapshots, and IRQ/ACK. Extract the packet with `RAW 2431`
 after `RUN 2431`, or select #2431 with the cold mailbox tool and decode
 with [check_sp_medium_latch.py](../tools/check_sp_medium_latch.py).
 
+Selectors `1` and `2` run both observer orders with opposite starting
+orders. A warmed NOP runway varies entry into the legacy RI polling loop,
+including the reciprocal delay-192 live and NOP pair. The scope records a
+timeout before SP release and samples two independently spaced confirmations
+after polling stops. Guarded controls also start one opportunity later to
+exercise the opposite first BANK direction. Separate one-shot RI_REFRESH
+and VI_CONTROL visits keep SP parked and share the same load slot, early
+BANK sample and two later confirmations. The DPC Count origin identifies the
+realized issue phase, and paired triplets retain the issue half and return
+cost. The ROM scores old-BANK RI_REFRESH returns with three extra CPU clocks
+against independent confirmation that the toggle was inhibited.
+
 The in-ROM verdict checks both cursor and FULL pairs, terminal cursors,
 destination words and guards, and the independently bracketed pre-offer
-marker. The stopped-VI phase sweep has its own reference. The original
-MRQ4 scope retains the separate visit history that exposed the slip.
+marker. The original MRQ4 scope retains the separate visit history that
+exposed the slip.
 
 ### Command fetch and raster work under the same SP DMA
 
