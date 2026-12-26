@@ -1875,6 +1875,7 @@ ID | Test | Run | Registration
 2872 | cache.gpr-zero-load | [`zero_load_allocation`](../src/dcache/cache_zero_load.inc#L110) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L303)
 2873 | ri.disable-at-bank-edge (expected hang) | [`refresh_edge_hang`](../src/rdram/ri_refresh_hang.inc#L23) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
 2875 | cpu.ip7.cached-entry | [`timer_test`](../src/vi/vi_idle_wakeup_timer.inc#L93) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L271)
+2876 | cpu.pointer-halfword-allocation (CPU clocks) | [`pointer_halfword`](../src/dcache/pointer_halfword.c#L332) | [`pointer_halfword.c`](../src/dcache/pointer_halfword.c#L382)
 
 ## 3900–3999
 

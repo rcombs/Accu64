@@ -5259,6 +5259,51 @@ python3 tools/scope_mailbox.py select accu64.z64 ipd1.z64 2445 0
 python3 tools/check_interleaved_dirty_walk.py --check --rows cold-a/mailbox.bin
 ```
 
+## Pointer-dependent halfword allocation
+
+**#2876 PHA1** walks eight generated 16-byte records. A cold LW
+at node offset 8 supplies the destination. After one spacer, the
+first store uses either SH or SW at offset 0. The next two slots
+use either independent register operations or SH at offsets 2 and
+4. A second LW reads the next node from offset 0. The store PCs
+and loop body stay fixed across the one-, two- and eight-node cuts.
+An independent one-node cut replaces the next-node LW with a
+dependent destination readback. The register-only store control
+isolates the walker cost. Resident controls quantify the loop cost
+and the cadence of the three stores without cache allocation.
+The warmed sampler invalidates the cold nodes by index after the
+code copy and captures the final tags before returning to its caller.
+
+The physical pointer and destination bases are `0x1c1400` and
+`0x1c3a00`. Prepared victims at `0x1c5a00` and `0x203a00` have
+the same destination D-cache indices. The first is in a different
+2 KiB page of the same address region and the second is across
+the 2 MiB boundary. This comparison varies victim placement
+without assuming a particular RDRAM bank mapping. Both pages
+receive an uncached primer after a measured RI BANK transition.
+The guarded DPC origin and opening triplet identify the CPU/RCP
+phase. VI scanout is stopped after an empty field and AI is idle.
+
+The cacheable store-miss path merges new bytes into an incoming
+line and can move the old dirty line into the write buffer.
+Both widths take that path. External memory service and the
+following exposed pipeline delay require separate measurements.
+The test measures the opening through the final pointer or
+readback use, then through SYNC. Tag state, all destination
+words and the outgoing victim are checked after the aperture.
+Uncached destination data is checked before and after explicit
+writeback, independently of the cached result. The cache tags
+identify residency and the backing word witnesses dirty eviction.
+[VR4300 User's Manual §§4.6.5–7, 4.9, 5.4.8 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 pha1.z64 2876 1
+python3 tools/check_pointer_halfword.py --check cold-a/raw.bin
+```
+
+Selectors 1 and 2 sweep six CPU phases and both BANK polarities
+in opposite orders. Default runs the compact phase-zero cohort.
+
 ## First dirty pair and prior RDRAM access
 
 **#2446 FDH1** keeps IPD1's resident walkers, three spill NOPs and
