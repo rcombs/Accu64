@@ -1413,6 +1413,30 @@ Earlier evidence is under
 `Accu64Validation/runs/si-rd64-posted-aperture-f8425200d682-scoped/`.
 [Fixture and decoder](../si.md#posted-si_dram_addr-predecessor)
 
+#### Fixed RDR1 guard return
+
+The original NTSC console ran #559/0x150 through direct SummerCart64
+boots and repeated warm dispatches. The fixed observer loaded the
+untouched same-row guard at +10850 CPU clocks from the RD64B offer tap.
+The conflict-first sequence was repeated under both BANK polarities
+before a diagnostic ROM reversed the primer order.
+
+At DPC/SI 5/2, direct position-76 conflict visits at BANK 0 and BANK 1
+both had a 9-clock store return, 42-clock primer response, and
++10902 dependent close. They bracketed BANK 112–149 Count before the
+pause, with the historical 356-Count pause lead shortened to 232 and
+281 Count in these visits. The earlier +10902/+10908 pair shared the
+same observed guard, offer, primer and pause timings. The historical
+capture did not stamp the RD64B return, and the exact cause of that split
+remains unresolved. The ROM grades the fixture and payload checks.
+The dependent close alternatives remain observations.
+
+The addressed request SHA-256 is
+`6aa973f74ae69a0c05571032bfab0fd5f58744ec242be64ddbd878f9b001555b`.
+The scoped archive is
+`Accu64Validation/runs/si-rd64-fixed-conflict-return-6aa973f74ae6-scoped/`.
+[Fixture and decoder](../si.md#fixed-conflict-guard-return)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
