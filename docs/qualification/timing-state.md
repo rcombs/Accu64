@@ -3186,6 +3186,74 @@ Addressed request SHA-256
 `1a3aedd20394d951b866b8e38141256947009defce8653adc49759a1a6bbcac5`.
 [Scoring and phase reference](../refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
 
+### RRG1 release under controlled dirty state
+
+#2497 `0x1a` and `0x1b` each passed 792 visits in opposite orders
+on independent direct NTSC SummerCart64 cold boots. Both used an
+Expansion Pak, a neutral four-port receiver, stopped VI with
+H_SYNC 2047 and V_SYNC 0, and the RRA1 DPC phase reference.
+The timed load at `0x80216240` always targeted physical
+`0x1b2a00`. The ROM verified the realized phase, mask controls,
+data guards and restoration on both boots.
+
+| Order | Training markers | Held out contained / overlapping / incompatible | Verified-mask load visits | Visits resolving a unique hold |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 220 | 55 / 1 / 0 | 438 | 142 |
+| Reverse | 215 | 51 / 2 / 0 | 438 | 163 |
+
+The independently fitted load intervals admitted a hold of 54 RCP
+clocks with a clean refreshed group and 56 with any dirty member in
+that group on all 876 verified-mask load visits. A fixed BANK
+premium conflicts with 228 visits. Charging two clocks for each
+dirty member of the refreshed group conflicts with 29, and using
+only the target's bit conflicts with at least 101. The post-status
+observations show that new BANK 0 clears the tested bits `0x0200`
+and `0x2000`, and new BANK 1 clears `0x1000`.
+
+With legacy trace stores at physical `0x29f000`, mask `0x0400`
+gives 54 / 56 clocks for new BANK 0 / 1. Moving the trace to
+`0x1a6800` clears the observed mask after the final primer and
+gives 54 / 54. Both orders also passed on the pre-repair build.
+At its phase-overlapping reverse late cut, the original trace
+address adds three CPU clocks to the load. The other ten
+phase-overlapping placement comparisons and all 23
+phase-overlapping status-read versus blind comparisons across
+the four captures have zero timing difference. The packets
+retain the unmatched visits.
+This supports a dirty-group release cost at the tested geometry.
+The original RRA1 and RMB1 host grades replay with the fixture's
+legacy trace mask, and RRG1 reports the active timing fits
+observationally.
+
+The initial #2497 Default control stopped in RSA1 with
+`BAD_COVERAGE`. The displaced and remote loads at +46 and +66 had
+their usual stalls, but the fitted age intervals crossed the 12-
+and 52-clock limits of the interior window. The compact schedule
+now adds +34, +40, +52 and +58 at the existing six-clock residue
+spacing. Two cold RSA1 controls passed all 442 visits. One shared
+the failing capture's load phase and reproduced the original
++46 and +66 excess times. Its added +52 and +58 visits lie
+entirely inside the graded window for both placements and BANK
+directions. The final #2497 Default control passed all 48 RCS1
+visits. The original RRA1 `0x10` passed its host check, and
+RMB1 `0x02` passed all 1,080 in-ROM visits.
+
+The pre-repair RMB1 control also passed the host slot check. The
+final replay's row 122 observed 55 skipped slots, with CPU issue
+age projected to start 0.001313 half CPU clocks after the last
+compatible boundary. An independent VI-only projection includes
+the observed slot. The original and revised host scorers produce
+identical results on the exact final packet. The archive retains
+the contradiction and the host grade.
+
+Forward ROM SHA-256
+`8faaf79960905bb64eb54bd22f73e56e5dc72220b3b54c5a37459d4a0ff6b148`.
+Reverse ROM SHA-256
+`c7c0e02f7854de76cddb57e64d3484792496ddec6cda3df570cdb76d226b81d4`.
+Addressed request SHA-256
+`7814e7e7d3809d7dc62294d9b2e889071c00516150d79d6ef171f991eebb183d`.
+[Scope and phase reference](../refresh.md#dirty-group-release-crossover)
+
 ### RRA1 RAM admission at the ROS1 opcode slot
 
 The two #2497 RRA1 profiles passed 1,106/1,106 visits each on direct
