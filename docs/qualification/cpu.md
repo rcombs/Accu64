@@ -8732,3 +8732,57 @@ The addressed request SHA-256 is
 `c68cd08733b41d9e96c07f6413d052328ff1d8d9565cac1b9876f5eb254c23af`.
 ROMs, packets and analyses are archived under
 `Accu64Validation/runs/rso2-one-row-h-end-c68cd08733b4-scoped/`.
+
+## RSO2 horizontal-end crossing witness
+
+The rebased #797 parameters `0x1d` and `0x1e` passed 104 visits
+each on independent NTSC Expansion Pak SummerCart64 direct boots.
+The four-visit `0x1f` witness and the 128-visit `0x1b` holdout
+passed. Compact Default retained its exact 5,189 Count verdict.
+
+The CPU demand and VI origin stay at physical `0x1bc1c0` and
+`0x0dea00`, with the same fixed code and cold tail as the H-end
+sweep. The full and compact scopes both open at DPC-relative phase 2
+from the fresh VI Cause compare edge at line 192 and the +272 Count
+gate. The packet retains the opening triplet, Cause bracket, checked
+H register, pre- and post-cut RI values, and the last prelaunch BANK
+edge. The BANK observation occurs before the timed CPU train.
+All odd widths were checked at their programmed readback.
+
+The matched comparisons below subtract the individual empty-V
+references. Each comparison shares realized CPU phase, overlapping VI
+and RI apertures, and the same prelaunch BANK. The arithmetic is wider
+minus narrower in Count.
+
+| Records | Widths | Issue change | Through-SYNC change |
+| ---: | --- | ---: | ---: |
+| 6 | 60 → 64 | +7…+15 | +8…+15 |
+| 6 | 61 → 62 | +9…+14 | +9…+14 |
+| 6 | 93 → 94 | +14…+18 | +13…+18 |
+| 8 | 92 → 94 | −3…+18 | −3…+18 |
+| 8 | 94 → 96 | −20…+16 | −19…+17 |
+
+Widths 60 and 61 took 403–406 Count at the six-record issue close,
+and widths 62 through 64 took 413–418. The empty-V six-record
+controls took 397 Count. The earlier qualification passes include
+matched six-record comparisons at 93 → 94 with little or no increase.
+The eight-record captures also include both near-ties and delayed
+returns. The CPU measurements locate the first reproducible timing
+step at 62 and show the later service change at 94. The exact
+order of bus grants remains unresolved. The verdict scores each
+applicable visible visit around 62 and keeps the later crossing
+observational.
+
+Both pinned native trials on the final compact ROM completed all
+four visits with their data and setup checks passing. With
+`N64_TRIAL_REFILL_HANDOFF=1` and `N64_TRIAL_VI_TAP_ORDER=1`,
+ares `48ea86ab` and Mupen `364ab456` each measured 415 Count at
+width 60, exceeding the guest's 401–408 Count band.
+
+The addressed request SHA-256 is
+`0753593a7ea5dcfa44e28eae9869439d1c162beee444819dcd87047820170ec8`.
+The unselected rebased ROM SHA-256 is
+`9da9a75db8b1cf893259d5e89d1ff46ad0fd0c55b56cd0a2d1cf33a00579699b`.
+The scopes, native packets, build records, and checksums are under
+`Accu64Validation/runs/rso2-h-end-threshold-0753593a7ea5-scoped/`.
+[Fixture and decoder](../cpu.md#one-row-refill-h-end-thresholds)

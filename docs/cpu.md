@@ -4078,6 +4078,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rso-threshold.z64 797 1d
 python3 -B tools/check_cop1_refill_overlap.py raw.bin > thresholds.json
 ```
 
+[Threshold qualification](qualification/cpu.md#rso2-horizontal-end-crossing-witness)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
