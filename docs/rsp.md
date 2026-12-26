@@ -2837,6 +2837,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bbr1.z64 2840 7
 python3 -B tools/check_rsp_beam_release.py mailbox.bin --check
 ```
 
+#### Compare-edge parked read train
+
+Run #2840 with parameter `0x13` or `0x14` for reciprocal precise
+launch sweeps. Both use the stock parked-SP worker, the two ring
+addresses, and the nominal visible and H-closed windows. The one-NOP
+series visits prefixes 1, 2, 6–7, 10–12, 27–29, and 36. The 0- and
+3-NOP controls use prefixes 10–12 in both rings and windows.
+
+The observer acknowledges VI while CURRENT is at halfline 140. It
+enables VI alone on MI and brackets the fresh halfline-142 compare
+through CP0 Cause. The saved DPC origin controls phases 0 and 3 at
+the final opening stamp. The programmed stamp ages are 365, 379,
+391, and 397 Count relative to the upper Cause bracket. The worker
+still reaches the first LW seven CPU clocks after that stamp. The
+packet retains both Cause reads, the surrounding CURRENT bracket,
+the RI and SP snapshots, and the opening and closing triplets.
+[VI compare and acknowledgement registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The ROM checks the exact closed cadence and matched opening
+apertures. It checks the quiet first read at the early and middle
+cuts, the delayed first read at +397, and the visible second-prefix
+excess at +379. At +379 it also grades the shift in the 11-load
+same-bank minus other-bank excess between 0 and 3 NOPs. The mixed
+first-read outcomes at +391 and the later prefix boundaries are
+available in the raw measurements.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr-precise.z64 2840 13
+python3 -B tools/check_rsp_beam_release.py mailbox.bin --check
+```
+
+[Compare-edge qualification](qualification/rsp-dma.md#bbr1-precise-read-train)
+
 #### Shared VI row prefixes
 
 BBR1 parameters 9 and 10 use the same parked-SP prefix and reverse
