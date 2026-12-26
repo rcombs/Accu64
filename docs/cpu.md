@@ -3979,6 +3979,41 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > launch-window.json
 
 [Launch qualification](qualification/cpu.md#rso2-one-row-launch-window)
 
+#### One-row refill prefixes at late launch
+
+Run #797 with parameter `0x19` or `0x1a` for clean prefixes of
+1 through 16 records at the scheduled +272 and +288 Count cuts.
+These selectors reuse the compare-edge observer and the other-region
+one-row origin `0x0dea00`. Both empty and visible V run twice per
+prefix and age. The reverse selector reverses the window, prefix,
+and launch orders. Neither selector adds work to Default.
+
+The timed worker keeps the same three demand instructions per
+record, same-page guard read, and fixed cold tail. Only the existing
+loop count selects the endpoint. The version 5 packet retains the
+issue, tail and SYNC durations for every visit, the Cause and RI
+brackets, the realized DPC-relative opening phase, and the data and
+tag witnesses. The first load opens two Count after the last
+opening stamp. The ROM applies the existing quiet timing checks to
+each prefix and the established late checks to prefix 16.
+[VR4300 User’s Manual, Count and data cache replacement](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.2 and Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+The decoder reports visible-minus-empty for each prefix and a
+second difference between consecutive prefixes. An eligible
+comparison shares opening phase, overlapping VI and RI brackets,
+and the same observed launch BANK. Prefixes are independently
+replayed. Their second difference localizes changes in the cost of
+the measured intervals while allowing the cold tail to move relative
+to a VI grant. These comparisons remain observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-one-row.z64 797 19
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > prefixes.json
+```
+
+[Prefix qualification](qualification/cpu.md#rso2-one-row-prefixes-at-late-launch)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
