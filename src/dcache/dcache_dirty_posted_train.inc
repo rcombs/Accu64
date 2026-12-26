@@ -16,9 +16,13 @@ struct dpx_observation {
     uint32_t prefix, age, open, close;
 };
 
+struct dpt_anchor {
+    uint32_t pending, prior_beam, prior_count, ack, clear_lo, clear_cause, clear_hi, after;
+};
 struct dpx_live {
     struct dsv_prefix_live train;
     uint32_t open, close, terminal_bytes, pad_open, pad_close;
+    struct dpt_anchor anchor;
 };
 _Static_assert(offsetof(struct dpx_live, train.gap_entry) == DPX_AFTER_POST &&
                offsetof(struct dpx_live, open) == DPX_TAP_OPEN &&
@@ -26,8 +30,10 @@ _Static_assert(offsetof(struct dpx_live, train.gap_entry) == DPX_AFTER_POST &&
                offsetof(struct dpx_live, terminal_bytes) == DPH_BYTES &&
                offsetof(struct dpx_live, pad_open) == DPH_PAD_OPEN &&
                offsetof(struct dpx_live, pad_close) == DPH_PAD_CLOSE &&
+               offsetof(struct dpx_live, anchor.pending) == DPR_PENDING &&
+               offsetof(struct dpx_live, anchor.clear_hi) == DPR_CLEAR_HI &&
                sizeof(struct dpx_live) <= ACCU_cache_triples_live_BYTES &&
-               DPX_IMAGE_BYTES * 2 <= ACCU_cache_probe_arena_BYTES,
+               DPR_IMAGE_BYTES * 2 <= ACCU_cache_probe_arena_BYTES,
                "The aligned crossing uses the DPT1 live slot and code arena");
 
 struct dpt_packet {
@@ -51,6 +57,7 @@ extern const uint32_t dpx_image[], dpx_loop[], dpx_image_post[], dpx_taps[], dpx
 extern const uint32_t dpt_hold_image[], dpt_hold_loop[], dpt_hold_image_post[], dpt_hold_taps[];
 extern const uint32_t dpt_hold_shift[], dpt_hold_pad_end[], dpt_hold_terminal[];
 extern const uint32_t dpt_hold_window_branch[], dpe_save_open[];
+extern const uint32_t dpt_hold_compare_arm[], dpt_hold_warm_limit[], dpt_hold_fresh_gate[], dpt_hold_fresh_warm[];
 
 struct dph_cut {
     uint32_t shift, post_words[3], shift_word, open_word, close_word, stop_word;
@@ -132,13 +139,19 @@ static DSV_CODE void dpe_install(uint32_t *image, unsigned prefix, struct dph_cu
 }
 
 static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_observation *cut,
-                                 struct dph_cut *hold)
+                                 struct dph_cut *hold, bool fresh)
 {
-    const unsigned size = cut ? DPX_IMAGE_BYTES : DWS_IMAGE_BYTES;
+    const unsigned size = fresh ? DPR_IMAGE_BYTES : cut ? DPX_IMAGE_BYTES : DWS_IMAGE_BYTES;
     const uint32_t *const program = hold ? dpt_hold_image : cut ? dpx_image : dpt_image;
     const uint32_t *const post = hold ? dpt_hold_image_post : cut ? dpx_image_post : dpt_post_slots;
     uint32_t *const image = code + size / sizeof *code;
     memcpy(image, program, size);
+    if (fresh) {
+        uint32_t *const entry = image + (dpt_hold_compare_arm - program);
+        entry[1] = entry[0];
+        entry[0] = dph_branch(dpt_hold_compare_arm, dpt_hold_fresh_gate);
+        image[dpt_hold_warm_limit - program] = dpt_hold_fresh_warm[0];
+    }
     if (arm & DPT_POST)
         memcpy(image + (post - program), dsv_burst_words, 3 * sizeof *code);
     if (arm & DPT_DWELL)
@@ -179,7 +192,7 @@ static DSV_CODE void dpt_install(uint32_t *code, unsigned arm, const struct dpx_
  * and publish its split and successor stamps after the terminal drain. */
 static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t scan,
                                  uint32_t vertical, uint32_t clock_origin, struct dpx_observation *cut,
-                                 struct dph_cut *hold)
+                                 struct dph_cut *hold, struct dpt_anchor *anchor)
 {
     const unsigned shift = r->placement ? DPT_SHIFT * 16 : 0;
     uint32_t *const target = (void *)(uintptr_t)(0x80000000u | (DPT_TARGET + shift));
@@ -191,7 +204,7 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     const unsigned words = DPT_LINES * 4;
     const bool admission = hold && cut->prefix < DPT_SPLIT;
     const unsigned written = hold ? cut->prefix * 4 : words;
-    dpt_install(code, r->arm, cut, hold);
+    dpt_install(code, r->arm, cut, hold, anchor != NULL);
     dws_seed(target, words, 0);
     dws_seed(victim, words, 1);
     dsv_seed_sink(sink);
@@ -217,6 +230,14 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     live->bank.sync_open = clock_origin;
     for (unsigned i = 0; i < 4; ++i)
         live->stream.tail.sink_data[i] = 0;
+    if (anchor) {
+        timed->anchor = (struct dpt_anchor){0};
+        /* The history sampler starts at 178 and leaves on 190.
+           Schedule an IRQ inside that window as a pending control. */
+        vi[3] = DWS_ANCHOR_LINE - 4;
+        vi[4] = 0;
+        fence();
+    }
 
     struct devices before, after;
     sample_devices(&before);
@@ -227,7 +248,12 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
         s->flags = BAD_DEVICE;
         return;
     }
-    if (((dws_run)code)(target, victim, &live->stream.sample)) {
+    const unsigned failed = ((dws_run)code)(target, victim, &live->stream.sample);
+    if (anchor) {
+        *anchor = timed->anchor;
+        anchor->after = C0_CAUSE();
+    }
+    if (failed) {
         s->flags = BAD_EDGE;
         return;
     }
@@ -250,6 +276,7 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
         s->flags |= BAD_DEVICE;
     r->run.vertical = vi[10];
     if (s->h_start || vi[9] || vi[1] != scan || vi[2] != 320 || vi[0] != VI_CONTROL ||
+        (anchor && vi[3] != DWS_ANCHOR_LINE) ||
         r->run.vertical != vertical)
         s->flags |= BAD_VIDEO;
     const struct dws_sample *const c = &s->sample;
@@ -260,9 +287,9 @@ static DSV_CODE void dpt_measure(struct dpt_row *r, uint32_t *code, uint32_t sca
     const uint32_t phase = (2 * ((c->open - clock_origin) % 3) + half - 1) % 6;
     const uint32_t settle = t->last_open - t->post_close;
     const uint32_t dwell = (r->arm & DPT_DWELL) ? DPT_DWELL_COUNT : 0;
-    /* In the short scope the compare can be pending before a public
-       CURRENT read observes the new line. Keep both witnesses. */
-    const uint32_t earliest_end_beam = admission ? c->previous : c->beam;
+    /* The legacy short scope permits the preceding public line after
+       a launch on the old pending IRQ. */
+    const uint32_t earliest_end_beam = admission && !anchor ? c->previous : c->beam;
     if (c->beam != DWS_ANCHOR_LINE || c->previous + 2 != c->beam ||
         c->edge_hi - c->edge_lo > 128 || c->open - c->edge_hi < c->age ||
         c->open - c->edge_hi > c->age + 128 || half < 1 || half > 2 ||
@@ -351,7 +378,7 @@ static DSV_CODE void dpt_collect(struct dpt_packet *p, uint32_t *code, uint32_t 
                     .order = order, .placement = cell / (ages * arms), .arm = cell % arms,
                     .run.store = {.visible = passing, .dense = 1, .phase = cell / arms % ages},
                 };
-                dpt_measure(r, code, p->origin, vertical, clock_origin, NULL, NULL);
+                dpt_measure(r, code, p->origin, vertical, clock_origin, NULL, NULL, NULL);
                 p->flags |= r->run.store.flags;
                 if (r->run.store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
                     return;
@@ -404,6 +431,7 @@ static DSV_CODE void dpt_score(struct dpt_packet *p)
 
 #include "dcache_dirty_train_crossing.inc"
 #include "dcache_dirty_train_mixed.inc"
+#include "dcache_dirty_train_rows.inc"
 
 static DSV_CODE void dpt_test(struct accu_result *result)
 {
@@ -412,6 +440,10 @@ static DSV_CODE void dpt_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == DPR_SCOPE) {
+        dpr_test(result);
+        return;
+    }
     if (profile == DPM_SCOPE) {
         dpm_test(result);
         return;
@@ -462,7 +494,7 @@ static DSV_CODE void dpt_test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range dpt_ranges[] = {
-    {1, DPM_SCOPE, 1, "Dirty allocation train"},
+    {1, DPR_SCOPE, 1, "Dirty allocation train"},
 };
 static const struct accu_parameters dpt_parameters = {
     .ranges = dpt_ranges, .range_count = sizeof dpt_ranges / sizeof *dpt_ranges,

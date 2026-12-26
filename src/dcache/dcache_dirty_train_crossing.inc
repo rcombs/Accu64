@@ -77,7 +77,7 @@ static DSV_CODE void dpx_collect(struct dpx_report *p, uint32_t *code)
                     row->tap.age = cell < DPX_LATE_PREFIXES * 2 ? DPX_MIDDLE_AGE - 12 : DPX_MIDDLE_AGE + 12;
                     row->train.arm = cell & DPT_POST;
                 }
-                dpt_measure(&row->train, code, p->origin, vertical, p->clock_origin, &row->tap, NULL);
+                dpt_measure(&row->train, code, p->origin, vertical, p->clock_origin, &row->tap, NULL, NULL);
                 p->flags |= row->train.run.store.flags;
                 if (row->train.run.store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
                     return;
@@ -109,7 +109,7 @@ static DSV_CODE void dpx_score(struct dpx_report *p)
                 const struct dws_sample *const ea = &a->train.run.store.sample, *const eb = &b->train.run.store.sample;
                 /* Each visit already grades the DPC phase, the Count half
                    and the RI bracket. Pair only the same order and overlap
-                   of the realized compare apertures. Both BANK states
+                   of the realized Cause apertures. Both BANK states
                    use the same timing bands at these two landmarks. */
                 if (ea->open - ea->edge_hi > eb->open - eb->edge_lo ||
                     eb->open - eb->edge_hi > ea->open - ea->edge_lo) {
@@ -135,7 +135,7 @@ static DSV_CODE void dpx_score(struct dpx_report *p)
 
 /* Measure the first allocation, a quiet prefix and the first full line
  * crossing in the original sham. Keep the later launch whole-RCP-period
- * shifted and pair every cut against the same compare aperture. */
+ * shifted and pair every cut against the legacy Cause aperture. */
 static DSV_CODE void dpe_collect(struct dpx_report *p, uint32_t *code)
 {
     for (unsigned order = 0; order < 2; ++order)
@@ -157,7 +157,7 @@ static DSV_CODE void dpe_collect(struct dpx_report *p, uint32_t *code)
                     .sample.tap = {.prefix = prefix, .age = cell < DPE_CUTS ? DPH_AGE : DPE_LATE_AGE},
                 };
                 dpt_measure(&row->sample.train, code, p->origin, vertical, p->clock_origin,
-                            &row->sample.tap, &row->cut);
+                            &row->sample.tap, &row->cut, NULL);
                 p->flags |= row->sample.train.run.store.flags;
                 if (p->flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
                     return;

@@ -23,7 +23,7 @@ static DSV_CODE void dph_collect(struct dpx_report *p, uint32_t *code)
                     .cut.shift = cell / (2 * DPH_CUTS),
                 };
                 dpt_measure(&row->sample.train, code, p->origin, vertical, p->clock_origin,
-                            &row->sample.tap, &row->cut);
+                            &row->sample.tap, &row->cut, NULL);
                 p->flags |= row->sample.train.run.store.flags;
                 if (p->flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE | DWS_PHASE_ERROR))
                     return;

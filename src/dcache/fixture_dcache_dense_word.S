@@ -60,6 +60,10 @@
     .if \crossing == 3
     addiu   $t1,$t0,DPM_IMAGE_BYTES
     .elseif \crossing
+    .if \crossing == 2
+    .globl dpt_hold_warm_limit
+dpt_hold_warm_limit:
+    .endif
     addiu   $t1,$t0,DPX_IMAGE_BYTES
     .elseif \gap
     addiu   $t1,$t0,DVP_GAP_IMAGE_BYTES
@@ -148,8 +152,15 @@ dpt_mixed_donors:
     .endif
 
     .if \crossing
-    /* BANK history ends at CURRENT 190. Arm the single enabled MI
-       interrupt and sample Cause at a six-CPU-clock cadence. */
+    /* The legacy gate starts after BANK history at CURRENT 190.
+       Its first Cause sample can still see the previous pending IRQ.
+       The 190/192 labels below are programmed, not sampled. DPR1
+       replaces this prelude and joins the same six-clock poll after
+       a witnessed low. */
+    .if \crossing == 2
+    .globl dpt_hold_compare_arm
+dpt_hold_compare_arm:
+    .endif
     move    $a0,$s0
     lw      $s0,DPX_AFTER_POST($s2)
     sw      $s7,12($s5)
@@ -996,6 +1007,48 @@ dpx_tap_words:
     .org \image + DPM_IMAGE_BYTES
     .elseif \crossing
     .org \image + DPX_IMAGE_BYTES
+    .if \crossing == 2
+    .globl dpt_hold_fresh_gate,dpt_hold_fresh_warm
+dpt_hold_fresh_gate:
+    /* The caller scheduled 188 before BANK history. Witness that
+       pending interrupt at 190, then acknowledge it well before 192.
+       Publish the low witness before waiting for the next rising edge. */
+    lw      $s0,DPX_AFTER_POST($s2)
+    mfc0    $t0,$9
+    mfc0    $t1,$13
+    lw      $t2,16($s5)
+    sw      $t0,DPR_PRIOR_COUNT($s2)
+    sw      $t1,DPR_PENDING($s2)
+    sw      $t2,DPR_PRIOR_BEAM($s2)
+    sw      $s7,12($s5)
+    mfc0    $t0,$9
+    sw      $zero,16($s5)
+    sync
+    addiu   $t4,$t0,128
+1:  mfc0    $t5,$9
+    mfc0    $t1,$13
+    mfc0    $t2,$9
+    andi    $t3,$t1,0x400
+    beqz    $t3,2f
+     subu   $t3,$t2,$t4
+    bltz    $t3,1b
+     nop
+    sw      $t0,DPR_ACK($s2)
+    sw      $t5,DPR_CLEAR_LO($s2)
+    sw      $t1,DPR_CLEAR_CAUSE($s2)
+    b       .Lfailure\@
+     sw     $t2,DPR_CLEAR_HI($s2)
+2:  sw      $t0,DPR_ACK($s2)
+    sw      $t5,DPR_CLEAR_LO($s2)
+    sw      $t1,DPR_CLEAR_CAUSE($s2)
+    sw      $t2,DPR_CLEAR_HI($s2)
+    sync
+    b       .Ldpx_cause\@
+     ori    $t4,$zero,8192
+    .org \image + DPR_IMAGE_BYTES
+dpt_hold_fresh_warm:
+    addiu   $t1,$t0,DPR_IMAGE_BYTES
+    .endif
     .else
     .org \image + DWS_IMAGE_BYTES
     .endif

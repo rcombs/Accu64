@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the allocating-store cuts from #2843 parameters 2 through 4."""
+"""Decode DPX1, DPH1, DPE1 and DPR1 allocating-store cuts from #2843."""
 
 import argparse
 from collections import defaultdict
@@ -7,14 +7,16 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from check_dirty_posted_train import edge_age, elapsed, overlaps
+from check_dirty_posted_train import edge_age, elapsed
 from scope_mailbox import decode as decode_mailbox
 
 
 HEADER = Struct(">66I")
+ROW_LAYOUT_HEADER = Struct(">178I")
 ROW = Struct(">80I")
 HOLD_ROW = Struct(">88I")
 HOLD_PHASE_ROW = Struct(">90I")
+FRESH_ROW = Struct(">98I")
 LATE = [(age, prefix, post, 0) for age in (52, 76) for prefix in range(163, 168) for post in (0, 1)]
 SCHEDULES = {
     4 * (13 * (86 - first) + len(LATE)):
@@ -25,6 +27,8 @@ HOLDS = [(42, prefix, post, step * 6)
          for step in range(5) for prefix in range(162, 173) for post in (0, 1)]
 ADMISSION = [(age, prefix, 0, 0) for age in (42, 138) for prefix in (1, 64, 81, 82, 83, 84, 85)]
 SPANS = ("prefix", "allocation", "whole", "tail")
+ROW_OFFSETS = (0, 608, 616, 640)
+ROW_LABELS = ("baseline", "unbroken", "split", "between-taps")
 
 
 def decode(raw):
@@ -34,9 +38,23 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated crossing header")
     h = HEADER.unpack_from(raw)
-    early = h[0] == 0x44504531
+    translated = h[0] == 0x44505231
+    early = h[0] == 0x44504531 or translated
     terminal = h[0] == 0x44504831 or early
-    if early:
+    header_size = HEADER.size
+    origins = [h[11]]
+    if translated:
+        magic, parameter = "DPR1", 6
+        layout = {1: HOLD_PHASE_ROW, 2: FRESH_ROW}.get(h[1])
+        cases = ADMISSION if h[4] == 4 * len(ADMISSION) * len(ROW_OFFSETS) else None
+        if len(raw) < ROW_LAYOUT_HEADER.size:
+            raise ValueError("Truncated DPR1 header")
+        header_size = ROW_LAYOUT_HEADER.size
+        h = ROW_LAYOUT_HEADER.unpack_from(raw)
+        origins = list(h[30:34])
+        if tuple(origin - h[11] for origin in origins) != ROW_OFFSETS:
+            raise ValueError("Unexpected DPR1 origins")
+    elif early:
         magic, parameter = "DPE1", 4
         layout = HOLD_PHASE_ROW if h[1] == 2 else None
         cases = ADMISSION if h[4] == 4 * len(ADMISSION) else None
@@ -54,12 +72,16 @@ def decode(raw):
         raise ValueError(f"Expected the #2843 parameter-{parameter} {magic} mailbox")
     if h[0] != int.from_bytes(magic.encode(), "big") or layout is None or h[2] != layout.size or cases is None:
         raise ValueError(f"Unexpected {magic} header")
-    if h[3] > h[4] or len(raw) != HEADER.size + h[3] * layout.size:
+    if h[3] > h[4] or len(raw) != header_size + h[3] * layout.size:
         raise ValueError(f"Unexpected {magic} row count")
-    surveys = [[h[i:i + 3] for i in range(first, first + 18, 3)] for first in (30, 48)]
+    start = 34 if translated else 30
+    surveys = [[[h[i:i + 3] for i in range(first, first + 18, 3)] for first in (start, start + 18)]
+               for start in range(start, start + 36 * len(origins), 36)]
     rows = []
-    for i, w in enumerate(layout.iter_unpack(raw[HEADER.size:])):
-        order, index = divmod(i, 2 * len(cases))
+    for i, w in enumerate(layout.iter_unpack(raw[header_size:])):
+        order, index = divmod(i, 2 * len(cases) * len(origins))
+        group, index = divmod(index, 2 * len(cases))
+        origin_index = len(origins) - 1 - group if order else group
         mode, case = divmod(index, len(cases))
         expected_age, expected_prefix, expected_post, shift = cases[len(cases) - 1 - case if order else case]
         prefix, age, open_tap, close_tap = w[76:80]
@@ -72,6 +94,13 @@ def decode(raw):
                    beam=w[32:36], final_beam=w[39:42], next_beam=w[73:76], ri_edge=w[65:68],
                    stamps=dict(open=w[36], before_fill=open_tap, after_fill=close_tap,
                                midpoint=w[58], post=w[56], midpoint_successor=w[59:61], final=w[37]))
+        if translated:
+            row.update(layout=ROW_LABELS[origin_index], source=origins[origin_index],
+                       prime_word=w[44], ri_end=w[68:71])
+        if layout is FRESH_ROW:
+            row["anchor"] = dict(zip(
+                ("pending_cause", "prior_beam", "prior_count", "ack", "clear_lo",
+                 "clear_cause", "clear_hi", "after_cause"), w[90:98]))
         if terminal:
             step, *words = w[80:88]
             if step * 6 != shift:
@@ -97,45 +126,93 @@ def decode(raw):
         row["bank_age"] = edge_age(start, w[65:67]) if w[67] else None
         row["spans"] = dict(zip(SPANS, (elapsed(open_tap, start), elapsed(close_tap, open_tap),
                                        elapsed(w[37], start), elapsed(w[37], close_tap))))
-        first, last = surveys[row["visible"]][0], surveys[row["visible"]][-1]
+        survey = surveys[origin_index][row["visible"]]
+        first, last = survey[0], survey[-1]
         steps = (last[2] - first[2]) // 2
         if steps != 5:
             raise ValueError("Missing independent VI survey")
         period = [elapsed(last[0], first[1]) // steps,
                   (elapsed(last[1], first[0]) + steps - 1) // steps]
         row["vi_period"] = period
-        row["line_edges_from_open"] = [
-            [n * period[0] - row["open_age"][1], n * period[1] - row["open_age"][0]]
-            for n in range(1, (w[75] - w[33]) // 2 + 1)
+        lines = (w[75] - w[33]) // 2
+        fast, slow = period[0] - 2, period[1] + 2
+        row["cause_from_public_192"] = [
+            lines * fast - elapsed(w[74], w[34]),
+            lines * slow - elapsed(w[73], w[35]),
         ]
-    return dict(mailbox=mailbox, complete=h[3], expected=h[4], flags=h[5], elapsed=h[6],
-                clock_origin=h[7], addresses=dict(zip(
-                    ("target", "victim", "sink", "source", "code", "loop", "post", "observer"), h[8:16])),
-                initial_vi=h[16:30], survey=surveys, rows=rows, pairs=compare(rows))
+        row["line_edges_from_open"] = [
+            [elapsed(w[73], w[36]) - n * slow, elapsed(w[74], w[36]) - n * fast]
+            for n in range(lines, -1, -1)
+        ]
+    report = dict(mailbox=mailbox, complete=h[3], expected=h[4], flags=h[5], elapsed=h[6],
+                  clock_origin=h[7], addresses=dict(zip(
+                      ("target", "victim", "sink", "source", "code", "loop", "post", "observer"), h[8:16])),
+                  initial_vi=h[16:30], survey=surveys if translated else surveys[0], rows=rows, pairs=compare(rows))
+    if translated:
+        report.update(origins=dict(zip(ROW_LABELS, origins)), contrasts=compare_origins(rows))
+    return report
+
+
+def matched(rows):
+    return (len({r["phase"] for r in rows}) == 1 and
+            max(r["open_age"][0] for r in rows) <= min(r["open_age"][1] for r in rows))
+
+
+def bank_overlap(rows):
+    return (all(r["bank_age"] is not None for r in rows) and
+            len({r["ri_edge"][2] & 0x10000 for r in rows}) == 1 and
+            max(r["bank_age"][0] for r in rows) <= min(r["bank_age"][1] for r in rows))
+
+
+def differences(a, b):
+    return {key: b["spans"][key] - a["spans"][key] for key in SPANS}
 
 
 def compare(rows):
     groups = defaultdict(list)
     for row in rows:
         if not row["flags"]:
-            groups[row["age"], row["prefix"], row.get("shift", 0)].append(row)
+            groups[row["age"], row["prefix"], row.get("shift", 0), row.get("layout", "")].append(row)
     pairs = []
-    for (age, prefix, shift), group in sorted(groups.items()):
+    for (age, prefix, shift, layout), group in sorted(groups.items()):
         for a in group:
             for b in group:
                 vertical = a["visible"] == 0 and b["visible"] == 1 and a["post"] == b["post"]
                 posted = a["post"] == 0 and b["post"] == 1 and a["visible"] == b["visible"]
-                if not (vertical or posted) or a["phase"] != b["phase"] or not overlaps(a["open_age"], b["open_age"]):
+                if not (vertical or posted) or not matched((a, b)):
                     continue
-                bank = (a["bank_age"] is not None and b["bank_age"] is not None
-                        and not ((a["ri_edge"][2] ^ b["ri_edge"][2]) & 0x10000)
-                        and overlaps(a["bank_age"], b["bank_age"]))
                 pairs.append(dict(age=age, prefix=prefix, contrast="passing-minus-empty" if vertical else "posted-minus-sham",
                                   post=b["post"], visible=b["visible"], orders=[a["order"], b["order"]],
-                                  bank_overlap=bank, delta={k: b["spans"][k] - a["spans"][k] for k in SPANS}))
+                                  bank_overlap=bank_overlap((a, b)), delta=differences(a, b)))
                 if "shift" in a:
                     pairs[-1]["shift"] = shift
+                if layout:
+                    pairs[-1]["layout"] = layout
     return pairs
+
+
+def compare_origins(rows):
+    """Subtract each empty-V sham before comparing origins in the same order."""
+    groups = defaultdict(dict)
+    for row in rows:
+        if not row["flags"]:
+            groups[row["order"], row["age"], row["prefix"]][row["layout"], row["visible"]] = row
+    result = []
+    for (order, age, prefix), group in groups.items():
+        for reference, candidate in (("baseline", "unbroken"), ("unbroken", "split"),
+                                     ("unbroken", "between-taps"), ("between-taps", "split")):
+            keys = [(layout, visible) for layout in (reference, candidate) for visible in (0, 1)]
+            if any(key not in group for key in keys):
+                continue
+            quartet = tuple(group[key] for key in keys)
+            if not matched(quartet):
+                continue
+            a, b, c, d = quartet
+            empty, passing = differences(a, c), differences(b, d)
+            result.append(dict(order=order, age=age, prefix=prefix, reference=reference, candidate=candidate,
+                               bank_overlap=bank_overlap(quartet), empty=empty, passing=passing,
+                               net={key: passing[key] - empty[key] for key in SPANS}))
+    return result
 
 
 def passes(report):
