@@ -38,6 +38,14 @@
 #define RDS_POLL rds_posted_poll
 #define RDS_SECTION .rodata.accu64.after_scopes.final.357.si_rd64_posted
 #define RDS_LIVE_BYTES RDC_LIVE_SIZE
+#elif defined(RDS_SUCCESSOR_PROBE)
+#define RDS_IMAGE rss_image
+#define RDS_END rss_end
+#define RDS_READ rss_rd
+#define RDS_LOAD rss_load
+#define RDS_POLL rss_poll
+#define RDS_SECTION .rodata.accu64.after_scopes.final.354.si_rd64_steered
+#define RDS_LIVE_BYTES RSS_LIVE_BYTES
 #else
 #define RDS_IMAGE rds_image
 #define RDS_END rds_end
@@ -56,6 +64,9 @@
     .globl RDS_IMAGE,RDS_END,RDS_READ,RDS_LOAD,RDS_POLL
 #ifdef RDS_POSTED_PROBE
     .globl rds_posted_gate,rds_posted_windows,rds_posted_long_slot,rds_posted_long_store
+#endif
+#ifdef RDS_SUCCESSOR_PROBE
+    .globl rss_slot,rss_store_rd,rss_store_wr
 #endif
 
 /* a0 = cached trace, a1 = physical destination, a2 = DPC origin,
@@ -303,6 +314,10 @@ rds_posted_gate:
 RDS_READ:
     sw      $fp,4($s0)
     sync
+#ifdef RDS_SUCCESSOR_PROBE
+    si_count_taps $t3,$t4,$t5
+    si_save_count RSS_FIRST_RETURN,$t3,$t4,$t5
+#endif
 #ifdef RDR_FIXED_RETURN
     si_count_taps $t3,$t4,$t5
     si_save_count RDR_FIXED_OFFER_RETURN,$t3,$t4,$t5
@@ -347,7 +362,7 @@ RDS_LOAD:
     si_save_count RDS_NEG,$t3,$t4,$t5
     si_save_count (RDS_NEG+12),$t6,$t7,$t8
     sw      $t2,RDS_LAST_LOAD_CLOSE($a0)
-#else
+#elif !defined(RDS_SUCCESSOR_PROBE)
     lw      $s6,RDS_ADDRESS($a0)
     beqz    $s6,.Lterminal
      lw     $fp,RDS_SENTINEL($a0)
@@ -438,11 +453,54 @@ RDS_LOAD:
      move   $a1,$s3
     sw      $v1,RDS_FIRST_POLL($a0)
 
+#ifdef RDS_SUCCESSOR_PROBE
+    /* Both terminal observers have closed. ACK and stage the same
+       second address in every treatment before the one-slot crossover. */
+    bal     .Lsuccessor_ack
+     addiu  $a2,$a0,RDS_ACK
+    sw      $t0,RDS_DRAM($a0)
+    lw      $fp,RSS_DESTINATION($a0)
+    lw      $s6,RSS_OPERATION($a0)
+    sw      $fp,0($s0)
+    sync
+    li      $fp,0x1fc007c0
+    lw      $t0,RSS_GATE($a0)
+    beqz    $t0,.Lsuccessor_issue
+     move   $t9,$zero
+    addu    $t0,$t0,$s4
+    srl     $v0,$t0,1
+    addu    $v0,$v0,$s3
+    bal     .Lgate
+     andi   $v1,$t0,1
+.Lsuccessor_issue:
+    si_count_taps $t0,$t1,$t2
+rss_slot:
+RDS_LOAD:
+    lw      $t9,0($s2)
+    or      $t9,$t9,$zero
+    sync
+    si_count_taps $t3,$t4,$t5
+    si_save_count RSS_OFFER,$t0,$t1,$t2
+    si_save_count RSS_RETURN,$t3,$t4,$t5
+    beqz    $s6,.Lsuccessor_recovery
+     sw     $t9,RSS_VALUE($a0)
+    move    $s3,$t0
+    addiu   $a2,$a0,RSS_EDGES
+    bal     .Ledges
+     move   $a1,$s3
+    sw      $v1,RSS_FIRST_POLL($a0)
+.Lsuccessor_recovery:
+    li      $a3,5
+    lw      $s5,RDS_GUARD($a0)
+    addiu   $t8,$a0,RSS_RECOVERY
+    li      $t7,RSS_RECOVERY_TAPS
+#else
     /* The short dependent recovery train runs before ACK, as in PXS1. */
     li      $a3,5
     lw      $s5,RDS_GUARD($a0)
     addiu   $t8,$a0,RDS_RECOVERY
     li      $t7,RDS_RECOVERY_TAPS
+#endif
 .Lrecovery:
     lw      $t2,0($s2)
     or      $t2,$t2,$zero
@@ -457,6 +515,29 @@ RDS_LOAD:
     bnez    $t7,.Lrecovery
      nop
 
+#ifdef RDS_SUCCESSOR_PROBE
+    beqz    $s6,.Lsuccessor_done
+     nop
+    bal     .Lsuccessor_ack
+     addiu  $a2,$a0,RSS_ACK
+    sw      $t0,RSS_DRAM($a0)
+.Lsuccessor_done:
+    b       .Lrestore
+     move   $a3,$zero
+.Lsuccessor_ack:
+    mfc0    $t0,$9
+    sw      $zero,24($s0)
+    sync
+    lw      $t1,24($s0)
+    lw      $t2,8($s1)
+    mfc0    $t3,$9
+    sw      $t0,0($a2)
+    sw      $t3,4($a2)
+    sw      $t1,8($a2)
+    sw      $t2,12($a2)
+    jr      $ra
+     lw     $t0,0($s0)
+#else
     mfc0    $t0,$9
     sw      $zero,24($s0)
     sync
@@ -471,11 +552,16 @@ RDS_LOAD:
     sw      $t0,RDS_DRAM($a0)
     b       .Lrestore
      move   $a3,$zero
+#endif
 
 .Lgate:
     si_gate_count .Lbad
 .Ledges:
+#ifdef RDS_SUCCESSOR_PROBE
+    si_completion_edges .Lbad,RSS_LIMIT,RDS_POLL
+#else
     si_completion_edges .Lbad,RDS_LIMIT,RDS_POLL
+#endif
 .Lbad:
     lw      $t0,RDS_PAUSE_START($a0)
     beqz    $t0,.Lreturn
@@ -806,6 +892,12 @@ rds_posted_long_slot:
 #endif
     .balign 32
 RDS_END:
+#ifdef RDS_SUCCESSOR_PROBE
+rss_store_rd:
+    sw      $fp,4($s0)
+rss_store_wr:
+    sw      $fp,16($s0)
+#endif
 #ifdef RDS_POSTED_PROBE
 rds_posted_long_store:
     sw      $a1,0($s0)

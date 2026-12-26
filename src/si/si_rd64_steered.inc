@@ -9,8 +9,10 @@ enum {
     RDS_CUT_ARMS = RDS_CUT_SCAN + 4, RDS_CUT_ROWS = 2 * RDS_CUT_ARMS,
     RDS_POSTED_VERSION = 13, RDS_POSTED_LONG = 1, RDS_POSTED_TREATMENTS = 4,
     RDS_POSTED_ARMS = RDS_POSTED_TREATMENTS * (RDS_CUT_LAST - RDS_CUT_FIRST + 1),
+    RSS_VERSION = 14, RSS_OPERATIONS = 3, RSS_CUTS = 4, RSS_ARMS = 2 * RSS_OPERATIONS * RSS_CUTS,
     RDS_HISTORY_ENTRY = 1, RDS_GUARD_PHASE = 4, RDS_HISTORY_MASK = 0x0fffffff,
     RDS_SAMPLE = 64, RDS_LIVE_OFFSET = 0x10000, RDS_IMAGE_OFFSET = RDS_LIVE_OFFSET + 0x200,
+    RSS_IMAGE_OFFSET = RDS_LIVE_OFFSET + 0x300,
     RDS_GUARD_POSITION = -3, RDS_RETIREMENT_WORDS = 148, RDS_RECOVERY_WORDS = 200,
     RDC_ROW_BYTES = 0x800,
     RDC_FINE_LO = 2 * 5421, RDC_FINE_HI = 2 * 5431 - 1,
@@ -59,6 +61,23 @@ struct rds_legacy_live {
     struct rdc_live base;
     uint64_t saved_frame[10];
 };
+enum rss_operation { RSS_LOAD, RSS_RD, RSS_WR };
+struct rss_trace {
+    uint32_t destination, gate, operation;
+    uint32_t first_return[3], offer[3], returned[3], value, first_poll;
+    struct puc_edges edges;
+    struct puc_ack ack;
+    uint32_t dram, recovery[RSS_RECOVERY_TAPS][3];
+};
+struct rss_live {
+    struct rds_legacy_live first;
+    struct rss_trace second;
+};
+struct rss_row {
+    struct rdc_row first;
+    struct rss_trace second;
+    uint32_t packet[ZONE_WORDS];
+};
 struct rdc_calibration {
     struct accu_refresh_edge edges[RDC_CALIBRATION_EDGES];
     uint32_t used, period_lo, period_hi;
@@ -97,6 +116,15 @@ _Static_assert(sizeof(struct rds_trace) == RDS_TRACE_SIZE &&
                RDS_LIVE_OFFSET + RDS_LEGACY_LIVE_BYTES <= RDS_IMAGE_OFFSET &&
                RDS_IMAGE_OFFSET + RDS_CODE_BYTES <= ACCU_probe_packet_BYTES,
                "RDS1 live trace and capture layout");
+_Static_assert(offsetof(struct rss_live, second) == RSS_DESTINATION &&
+               offsetof(struct rss_live, second.offer) == RSS_OFFER &&
+               offsetof(struct rss_live, second.edges) == RSS_EDGES &&
+               offsetof(struct rss_live, second.recovery) == RSS_RECOVERY &&
+               sizeof(struct rss_live) <= RSS_LIVE_BYTES &&
+               RDS_LIVE_OFFSET + RSS_LIVE_BYTES <= RSS_IMAGE_OFFSET &&
+               RSS_IMAGE_OFFSET + RDS_CODE_BYTES <= ACCU_probe_packet_BYTES &&
+               sizeof(struct rds_report) + 2 * RSS_ARMS * sizeof(struct rss_row) <= RDS_LIVE_OFFSET,
+               "RDS1 successor live workspace and packet layout");
 _Static_assert((ACCU_si_scratch_OFFSET + offsetof(struct si_scratch, right)) % RDC_ROW_BYTES +
                    (WORDS + 1) * sizeof(uint32_t) <= RDC_ROW_BYTES,
                "The collision probe and its untouched control share an RDRAM row");
@@ -107,6 +135,8 @@ extern const uint32_t rdc_image[], rdc_end[], rdc_rd[], rdc_load[], rdc_poll[];
 extern const uint32_t rds_posted_image[], rds_posted_end[], rds_posted_rd[], rds_posted_load[], rds_posted_poll[];
 extern const uint32_t rds_posted_gate[], rds_posted_long_slot[], rds_posted_long_store[];
 extern const uint32_t rds_posted_windows[][RDS_POSTED_WORDS];
+extern const uint32_t rss_image[], rss_end[], rss_rd[], rss_slot[], rss_poll[];
+extern const uint32_t rss_store_rd[], rss_store_wr[];
 typedef unsigned rds_runner(struct rds_trace *, uint32_t, uint32_t, unsigned);
 
 static inline struct rds_row *rds_row_at(struct rds_report *p, unsigned i)
@@ -203,11 +233,12 @@ static RDS_TEXT unsigned rdc_check(const struct rdc_row *visit, bool collision)
 }
 
 static RDS_TEXT unsigned rds_check(struct rds_row *r, volatile const struct si_scratch *work,
-                                   bool collision, unsigned phase, unsigned pause_min, bool posted)
+                                   bool collision, unsigned phase, unsigned pause_min, bool posted,
+                                   bool successor)
 {
     const struct rds_trace *const t = &r->trace;
     const uint32_t offer = t->offer[0], error = r->before_status & SI_ERROR;
-    const uint32_t recovery_end = t->recovery[RDS_RECOVERY_TAPS - 1][0];
+    const uint32_t recovery_end = successor ? t->rd.irq_hi : t->recovery[RDS_RECOVERY_TAPS - 1][0];
     const unsigned opening = 2 * ((t->opening[0] - r->origin) % 3) + puc_half(t->opening);
     const unsigned mask = t->mask & RDS_HISTORY_MASK;
     /* In the posted window the third stamp follows SYNC. The first
@@ -236,9 +267,10 @@ static RDS_TEXT unsigned rds_check(struct rds_row *r, volatile const struct si_s
                       (mask != t->target && mask != t->other)
                     : t->steps != 0 || mask))
         flags |= PRD_PHASE;
-    for (unsigned i = 0; i < RDS_RECOVERY_TAPS; ++i)
-        if (!puc_taps(t->recovery[i]))
-            flags |= PRD_PHASE;
+    if (!successor)
+        for (unsigned i = 0; i < RDS_RECOVERY_TAPS; ++i)
+            if (!puc_taps(t->recovery[i]))
+                flags |= PRD_PHASE;
     if (!collision && r->observe && (t->load_flags || t->value != t->payload || !t->neg[0] || !t->pos[0] ||
         t->neg[1] - offer > t->pos[0] - offer || t->pos[1] - offer <= t->pos[0] - offer ||
         t->pos[1] - offer >= t->rd.idle_lo - offer || t->pos[1] - offer >= t->rd.irq_lo - offer))
@@ -259,14 +291,15 @@ static RDS_TEXT unsigned rds_check(struct rds_row *r, volatile const struct si_s
 
 struct rds_window { int low, high; };
 
-static inline __attribute__((always_inline)) struct rds_window rds_terminal_window(const struct rds_trace *t)
+static inline __attribute__((always_inline)) struct rds_window rds_edge_window(
+    const uint32_t reference[3], const struct puc_edges *edges)
 {
-    const uint32_t anchor = t->reference[0];
-    const int half = puc_half(t->reference);
-    const uint32_t last_negative = t->rd.idle_lo - anchor > t->rd.irq_lo - anchor
-                                   ? t->rd.idle_lo : t->rd.irq_lo;
-    const uint32_t first_positive = t->rd.idle_hi - anchor < t->rd.irq_hi - anchor
-                                     ? t->rd.idle_hi : t->rd.irq_hi;
+    const uint32_t anchor = reference[0];
+    const int half = puc_half(reference);
+    const uint32_t last_negative = edges->idle_lo - anchor > edges->irq_lo - anchor
+                                   ? edges->idle_lo : edges->irq_lo;
+    const uint32_t first_positive = edges->idle_hi - anchor < edges->irq_hi - anchor
+                                     ? edges->idle_hi : edges->irq_hi;
     /* As in PRF1, align both brackets to the guard and allow for
        publication skew independently of guard displacement. */
     return (struct rds_window){
@@ -275,7 +308,12 @@ static inline __attribute__((always_inline)) struct rds_window rds_terminal_wind
     };
 }
 
-static RDS_TEXT bool rds_retirement_check(const struct rds_row *r)
+static inline __attribute__((always_inline)) struct rds_window rds_terminal_window(const struct rds_trace *t)
+{
+    return rds_edge_window(t->reference, &t->rd);
+}
+
+static RDS_TEXT bool rds_retirement_check(const struct rds_row *r, bool recovery)
 {
     const struct rds_trace *const t = &r->trace;
     const int nominal = RDS_GUARD_POSITION + (int)(r->age / SIR_PERIOD_COUNT) - 8;
@@ -289,7 +327,7 @@ static RDS_TEXT bool rds_retirement_check(const struct rds_row *r)
     /* Each read resumes from the last eligible position, including
        the first read after the RD64B handler. The unsteered
        trajectory is retained because its background word is unknown. */
-    if (r->steered) {
+    if (r->steered && recovery) {
         for (unsigned j = 0; j < RDS_RECOVERY_TAPS; ++j) {
             admitted = pxs_next(admitted + 1);
             const int expect = (RDS_RECOVERY_WORDS + 30 * (int)j + admitted - RDS_GUARD_POSITION)
@@ -310,7 +348,7 @@ static RDS_TEXT void rds_score(struct rds_report *p, bool collision)
         const struct rds_trace *const t = &r->trace;
         const int nominal = RDS_GUARD_POSITION + (int)(r->age / SIR_PERIOD_COUNT) - 8;
         const int blocked = r->steered ? pxs_next(nominal) - nominal : 0;
-        bool pass = rds_retirement_check(r);
+        bool pass = rds_retirement_check(r, true);
         if (!collision && r->observe && blocked == 2 && p->complete == p->expected) {
             /* The +432 Count prompt first-word arm runs in each
                traversal. Compare disjoint data brackets before the
@@ -438,6 +476,134 @@ static RDS_TEXT void rds_install_posted(uint32_t *image, size_t bytes, unsigned 
     accu_install_code((void *)RDS_CODE, image, bytes);
 }
 
+static RDS_TEXT void rss_prepare(struct rss_trace *t, uint32_t *image, size_t bytes,
+                                 struct rds_row *r, unsigned cell)
+{
+    /* Cross the two first-offer histories, four cuts, and three
+       successors. The nominal edge is confirmed independently by BUSY
+       and MI. At timed cuts the slot follows the Count taps by 7 CPU
+       clocks (VR4300 User's Manual §§4.6.5, 4.9 and 6.3.3). */
+    const bool delayed = cell >= RSS_CUTS * RSS_OPERATIONS;
+    const unsigned cut = cell / RSS_OPERATIONS % RSS_CUTS;
+    const unsigned operation = cell % RSS_OPERATIONS;
+    const unsigned words = delayed ? 153 : 149;
+    const unsigned age = delayed ? 11 : RDS_FIRST_AGE;
+    /* A multiple of six CPU clocks on either side preserves both
+       Count halves and the DPC/SI residues at the nominal floor. */
+    const unsigned offset = cut == 3 ? 48 * PRF_PERIOD : 32 * PRF_PERIOD + (cut == 1 ? -18 : 18);
+    r->steered = true;
+    r->age = age * SIR_PERIOD_COUNT;
+    *t = (struct rss_trace){
+        .destination = physical(visibility_packet),
+        .gate = cut ? (words - age) * PRF_PERIOD - RDS_PHASE + offset - 7 : 0,
+        .operation = operation,
+    };
+    volatile uint32_t *const buffer = UncachedAddr(visibility_packet);
+    for (unsigned i = 0; i < ZONE_WORDS; ++i)
+        buffer[i] = operation == RSS_WR && i < WORDS
+                    ? prd_word(i, 0, false, PRD_UNSKIPPED) : guard_word(1, i);
+    fence();
+    memcpy(image, rss_image, bytes);
+    if (operation != RSS_LOAD)
+        image[rss_slot - rss_image] = operation == RSS_RD ? *rss_store_rd : *rss_store_wr;
+    accu_install_code((void *)RDS_CODE, image, bytes);
+}
+
+static RDS_TEXT unsigned rss_check(struct rss_row *visit)
+{
+    const struct rds_row *const r = &visit->first.base;
+    const struct rds_trace *const first = &r->trace;
+    const struct rss_trace *const t = &visit->second;
+    const uint32_t error = r->before_status & SI_ERROR;
+    const uint32_t start = t->offer[0];
+    const uint32_t finish = t->recovery[RSS_RECOVERY_TAPS - 1][0];
+    unsigned flags = rds_retirement_check(r, false) ? 0 : PRD_TIMING;
+    if (!puc_taps(t->first_return) || !puc_taps(t->offer) || !puc_taps(t->returned) ||
+        puc_clocks(first->offer, t->first_return) <= 7 ||
+        start - first->ack.hi >= RDS_PAUSE_LIMIT ||
+        puc_clocks(t->offer, t->returned) <= 7 ||
+        (t->gate && puc_clocks(first->offer, t->offer) != (int)t->gate))
+        flags |= PRD_PHASE;
+    for (unsigned i = 0; i < RSS_RECOVERY_TAPS; ++i)
+        if (!puc_taps(t->recovery[i]) ||
+            t->recovery[i][0] - start <= (i ? t->recovery[i - 1][0] : t->returned[0]) - start)
+            flags |= PRD_PHASE;
+    if (t->operation == RSS_LOAD) {
+        if (t->value != first->guard)
+            flags |= PRD_DATA_ERROR;
+    } else {
+        if (!puc_edge_within(&t->edges, start, error, RSS_LIMIT) ||
+            !puc_pending(t->ack.status, t->ack.mi, error, false) ||
+            t->first_poll - t->returned[0] >= RSS_LIMIT ||
+            t->recovery[0][0] - start <= t->edges.irq_hi - start ||
+            t->recovery[0][0] - start <= t->edges.idle_hi - start ||
+            t->ack.lo - finish > 256 || t->ack.hi - t->ack.lo > 256)
+            flags |= PRD_STATE;
+        if (t->dram != t->destination + 56)
+            flags |= PRD_DATA_ERROR;
+    }
+    volatile const uint32_t *const buffer = UncachedAddr(visibility_packet);
+    for (unsigned i = 0; i < ZONE_WORDS; ++i) {
+        visit->packet[i] = buffer[i];
+        const uint32_t expected = i < WORDS && t->operation != RSS_LOAD
+                                  ? prd_word(i, 0, false, PRD_UNSKIPPED) : guard_word(1, i);
+        if (visit->packet[i] != expected)
+            flags |= PRD_DATA_ERROR;
+    }
+    return flags;
+}
+
+static inline unsigned rss_slot_phase(const struct rss_row *visit)
+{
+    const struct rds_row *const r = &visit->first.base;
+    const uint32_t *const offer = visit->second.offer;
+    return (2 * ((offer[0] - r->origin) % 3) + puc_half(offer) + 7) % 6;
+}
+
+static RDS_TEXT void rss_score(struct rds_report *p)
+{
+    struct rss_row *const rows = (void *)p->rows;
+    for (unsigned i = 0; i < p->complete; ++i) {
+        struct rss_row *const visit = &rows[i];
+        struct rds_row *const r = &visit->first.base;
+        const struct rss_trace *const t = &visit->second;
+        if (r->flags || t->operation == RSS_LOAD)
+            continue;
+        const unsigned cell = r->reverse ? p->expected - 1 - i : i;
+        const unsigned cut = cell / RSS_OPERATIONS % RSS_CUTS;
+        if (t->operation == RSS_RD) {
+            /* The second RD64B retires 171 words after the first
+               retirement until the 32-word floor. At the long cut
+               the 16 further words move the same terminal slot. */
+            const unsigned first = r->age == RDS_FIRST_AGE * SIR_PERIOD_COUNT ? 149 : 153;
+            const int expected = (first + 171 + (cut == RSS_CUTS - 1 ? 16 : 0)) * PRF_PERIOD;
+            const struct rds_window terminal = rds_edge_window(r->trace.reference, &t->edges);
+            if (terminal.low > terminal.high ||
+                !accu_timing_in_range(expected, terminal.low - 3, terminal.high + 3))
+                r->flags |= PRD_TIMING;
+        }
+        const unsigned control_index = r->reverse ? i + t->operation : i - t->operation;
+        if (control_index < p->complete) {
+            const struct rss_row *const control = &rows[control_index];
+            const struct rds_row *const lw = &control->first.base;
+            const struct rss_trace *const q = &control->second;
+            /* Match the realized offset and the DPC residue. The
+               common quiet SI reference then also matches SI phase. */
+            if (!lw->flags && rss_slot_phase(visit) == rss_slot_phase(control) &&
+                puc_clocks(r->trace.reference, t->offer) == puc_clocks(lw->trace.reference, q->offer)) {
+                const int expected = (t->operation == RSS_RD ? 140 : 34) * PRF_PERIOD;
+                for (unsigned j = 0; j < RSS_RECOVERY_TAPS; ++j) {
+                    const int delta = puc_clocks(r->trace.reference, t->recovery[j]) -
+                                      puc_clocks(lw->trace.reference, q->recovery[j]);
+                    if (!accu_timing_in_range(delta, expected - 8, expected + 8))
+                        r->flags |= PRD_TIMING;
+                }
+            }
+        }
+        p->flags |= r->flags;
+    }
+}
+
 static RDS_TEXT void si_rd64_steered_scope(struct accu_result *result, unsigned scope)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -457,25 +623,30 @@ static RDS_TEXT void si_rd64_steered_scope(struct accu_result *result, unsigned 
     const struct prd_case command_free = {PRD_SETTLED, 0, PRD_TRANSPORT, PRD_UNSKIPPED};
     const bool aperture = scope == RDS_APERTURE_SCOPE;
     const bool posted = scope == RDS_POSTED_SCOPE;
+    const bool successor = scope == RDS_SUCCESSOR_SCOPE;
     const bool collision = scope >= RDC_SCOPE && scope <= RDC_SCOPE_LAST;
     const unsigned cohort = collision ? (scope - RDC_SCOPE) / 4 : 0;
-    const uint32_t *const image = posted ? rds_posted_image : collision ? rdc_image : rds_image;
-    const uint32_t *const end = posted ? rds_posted_end : collision ? rdc_end : rds_end;
+    const uint32_t *const image = successor ? rss_image : posted ? rds_posted_image : collision ? rdc_image : rds_image;
+    const uint32_t *const end = successor ? rss_end : posted ? rds_posted_end : collision ? rdc_end : rds_end;
     /* Each selector runs one bounded cohort and restores the PIF before
        the next dispatch. Both orders include a terminal-only arm. */
-    unsigned arms = posted ? RDS_POSTED_ARMS : collision ? RDC_ARMS : aperture ? RDS_CUT_ARMS : RDS_ARMS;
+    unsigned arms = successor ? RSS_ARMS : posted ? RDS_POSTED_ARMS : collision ? RDC_ARMS :
+                    aperture ? RDS_CUT_ARMS : RDS_ARMS;
     if (collision && cohort == RDC_DELAYED_SCOPES - 1)
         arms = 2 * (RDC_CUTS - cohort * RDC_PER_SCOPE) + 1;
     const size_t bytes = 4 * (end - image);
     const size_t witness_bytes = 4 * (si_parser_bridge_end - si_parser_bridge_image);
     const uint32_t start = count_now();
     *p = (struct rds_report){
-        .magic = RDS_MAGIC, .version = posted ? RDS_POSTED_VERSION : collision ? 8 : aperture ? 12 : 11,
-        .stride = sizeof(struct rdc_row), .expected = 2 * arms,
+        .magic = RDS_MAGIC, .version = successor ? RSS_VERSION : posted ? RDS_POSTED_VERSION :
+                                      collision ? 8 : aperture ? 12 : 11,
+        .stride = successor ? sizeof(struct rss_row) : sizeof(struct rdc_row), .expected = 2 * arms,
         .code = RDS_CODE, .source = physical(work->left), .destination = physical(work->right),
-        .rd_pc = RDS_CODE + 4 * ((posted ? rds_posted_rd : collision ? rdc_rd : rds_rd) - image),
-        .load_pc = RDS_CODE + 4 * ((posted ? rds_posted_load : collision ? rdc_load : rds_load) - image),
-        .poll_pc = RDS_CODE + 4 * ((posted ? rds_posted_poll : collision ? rdc_poll : rds_poll) - image),
+        .rd_pc = RDS_CODE + 4 * ((successor ? rss_rd : posted ? rds_posted_rd : collision ? rdc_rd : rds_rd) - image),
+        .load_pc = RDS_CODE + 4 * ((successor ? rss_slot : posted ? rds_posted_load :
+                                                  collision ? rdc_load : rds_load) - image),
+        .poll_pc = RDS_CODE + 4 * ((successor ? rss_poll : posted ? rds_posted_poll :
+                                                  collision ? rdc_poll : rds_poll) - image),
     };
     struct rdc_calibration *const calibration = &p->calibration;
     if (bytes > RDS_CODE_BYTES || witness_bytes > PRB_CODE_BYTES ||
@@ -496,20 +667,25 @@ static RDS_TEXT void si_rd64_steered_scope(struct accu_result *result, unsigned 
         p->flags = PRD_SETUP;
         goto finish;
     }
-    if (!posted)
+    if (!posted && !successor)
         accu_install_code((void *)RDS_CODE, image, bytes);
 
     for (unsigned i = 0; i < p->expected; ++i) {
         const bool reverse = i >= arms;
         const unsigned cell = reverse ? p->expected - 1 - i : i;
         const unsigned step = cell / 2;
-        struct rdc_row *const visit = &p->rows[p->complete++];
+        struct rdc_row *const visit = (void *)((uint8_t *)p->rows + p->complete++ * p->stride);
+        struct rss_row *const recovery = (void *)visit;
+        struct rss_live *const successor_live = (void *)work_trace;
         struct rds_row *const r = &visit->base;
-        memset(visit, 0, sizeof *visit);
+        memset(visit, 0, p->stride);
         r->reverse = reverse;
         r->origin = p->bridge.origin;
         unsigned phase = RDS_PHASE;
-        if (posted) {
+        if (successor) {
+            rss_prepare(&successor_live->second, (void *)(ACCU_SCRATCH(probe_packet) + RSS_IMAGE_OFFSET),
+                        bytes, r, cell);
+        } else if (posted) {
             r->steered = true;
             r->age = (RDS_CUT_EARLY_AGE + 1) * SIR_PERIOD_COUNT;
             phase = RDS_CUT_FIRST + cell / RDS_POSTED_TREATMENTS;
@@ -576,11 +752,16 @@ static RDS_TEXT void si_rd64_steered_scope(struct accu_result *result, unsigned 
                                             2 * r->age + phase);
         live->resumed_ri = *ri;
         r->trace = *live;
+        if (successor)
+            recovery->second = successor_live->second;
         r->after_status = si[SI_STATUS];
         r->after_mi = *mi_irq;
         r->flags = (r->fault || !rdc_bank_edge(&visit->bank_after)) ?
-                   PRD_SETUP : rds_check(r, work, collision, phase, collision ? RDC_PAUSE_MIN : 94, posted) |
+                   PRD_SETUP : rds_check(r, work, collision, phase, collision ? RDC_PAUSE_MIN : 94,
+                                         posted, successor) |
                                rdc_check(visit, collision);
+        if (successor && !r->fault)
+            r->flags |= rss_check(recovery);
         if (!collision && !r->fault &&
             (!live->resume_bank || live->resume_bank - live->pause_end > RDS_RESUME_LIMIT + 64))
             r->flags |= PRD_PHASE;
@@ -600,6 +781,8 @@ finish:
         p->flags |= PRD_RESTORE;
     if (aperture || posted)
         rds_score_aperture(p);
+    else if (successor)
+        rss_score(p);
     else
         rds_score(p, collision);
     p->elapsed = count_now() - start;

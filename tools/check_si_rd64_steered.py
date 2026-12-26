@@ -16,6 +16,7 @@ ROW = Struct('>119I')
 COLLISION_ROW = Struct('>125I')
 BANK_PHASE_ROW = Struct('>127I')
 BANK_PERIOD_ROW = Struct('>129I')
+SUCCESSOR_ROW = Struct('>197I')
 BRIDGE = Struct('>26I')
 CALIBRATION = Struct('>15I')
 TEST_ID = 559
@@ -23,6 +24,10 @@ SELECTOR = 0x104
 APERTURE_SELECTOR = 0x108
 POSTED_SELECTOR = 0x14c
 POSTED_VERSION = 13
+SUCCESSOR_SELECTOR = 0x154
+SUCCESSOR_VERSION = 14
+SUCCESSORS = ('lw', 'rd64b', 'wr64b')
+SUCCESSOR_CUTS = ('prompt', 'before-floor', 'after-floor', 'long')
 POSTED_GAPS = (0, 24, 6, 1)
 COLLISION_SELECTORS = range(0x10c, 0x138, 4)
 TAP_TO_LOAD = 7
@@ -35,7 +40,7 @@ def decode(raw):
     if raw.startswith(b'ASMB'):
         mailbox, raw = decode_mailbox(raw)
         if ((mailbox['status'], mailbox['id'], mailbox['raw_magic']) != (0, TEST_ID, 'RDS1')
-                or (mailbox['parameter'] not in (SELECTOR, APERTURE_SELECTOR, POSTED_SELECTOR)
+                or (mailbox['parameter'] not in (SELECTOR, APERTURE_SELECTOR, POSTED_SELECTOR, SUCCESSOR_SELECTOR)
                     and mailbox['parameter'] not in COLLISION_SELECTORS)):
             raise ValueError('Expected a #559 RDS1 mailbox')
     if len(raw) < HEADER.size:
@@ -45,10 +50,12 @@ def decode(raw):
     # Two development captures used version 10 with different schedules.
     posted = packet['version'] == POSTED_VERSION or (packet['version'] == 10 and packet['expected'] == 64)
     aperture = packet['version'] in (4, 12) or (packet['version'] == 10 and packet['expected'] == 40)
-    calibrated = packet['version'] in (8, 9, 11, 12, POSTED_VERSION) or (packet['version'] == 10 and aperture)
+    successor = packet['version'] == SUCCESSOR_VERSION
+    calibrated = (packet['version'] in (8, 9, 11, 12, POSTED_VERSION, SUCCESSOR_VERSION)
+                  or (packet['version'] == 10 and aperture))
     collision = packet['version'] in (5, 6, 7, 8)
     bridge_count = {1: 0, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1,
-                    9: 1, 10: 1, 11: 1, 12: 1, POSTED_VERSION: 1}.get(packet['version'])
+                    9: 1, 10: 1, 11: 1, 12: 1, POSTED_VERSION: 1, SUCCESSOR_VERSION: 1}.get(packet['version'])
     if bridge_count is None:
         raise ValueError('Unknown RDS1 packet version')
     bridge_end = HEADER.size + bridge_count * BRIDGE.size
@@ -57,7 +64,7 @@ def decode(raw):
     if packet['version'] == 7:
         row_format = BANK_PHASE_ROW
     if calibrated:
-        row_format = BANK_PERIOD_ROW
+        row_format = SUCCESSOR_ROW if successor else BANK_PERIOD_ROW
         # The initial projection scout exported rows without calibration.
         if packet['version'] != 8 or len(raw) != bridge_end + packet['complete'] * row_format.size:
             row_offset += CALIBRATION.size
@@ -70,10 +77,14 @@ def decode(raw):
         raise ValueError('RDS1 mailbox selector disagrees with the capture version')
     if mailbox and posted != (mailbox['parameter'] == POSTED_SELECTOR):
         raise ValueError('RDS1 posted selector disagrees with the capture version')
+    if mailbox and successor != (mailbox['parameter'] == SUCCESSOR_SELECTOR):
+        raise ValueError('RDS1 successor selector disagrees with the capture version')
     if aperture and packet['expected'] != 40:
         raise ValueError('Unexpected RDS1 aperture schedule')
     if posted and packet['expected'] != 16 * len(POSTED_GAPS):
         raise ValueError('Unexpected RDS1 posted schedule')
+    if successor and packet['expected'] != 4 * len(SUCCESSORS) * len(SUCCESSOR_CUTS):
+        raise ValueError('Unexpected RDS1 successor schedule')
     packet.update(mailbox=mailbox, rows=[])
     packet['bridge'] = []
     for group in BRIDGE.iter_unpack(raw[HEADER.size:bridge_end]):
@@ -106,7 +117,7 @@ def decode(raw):
             row.update(bank=words[119:121], upload_ack=words[121:125])
         if calibrated:
             row.update(bank_after=words[125:127], bank_period_q16=words[127:129])
-        if packet['version'] in (3, 9, 11):
+        if packet['version'] in (3, 9, 11, SUCCESSOR_VERSION):
             row['resume_bank'] = t[91]
         row['history'] = [t[43 + (i % HISTORY_TAPS)]
                           for i in range(max(0, row['steps'] - HISTORY_TAPS + 1), row['steps'] + 1)]
@@ -137,7 +148,8 @@ def decode(raw):
                 row['store_si_residue'] = (row['offer_dpc_phase'] + 7 - slow) % 3
             row['busy_from_offer'] = tuple(delta(x, offer[0]) for x in row['busy'])
             row['irq_from_offer'] = tuple(delta(x, offer[0]) for x in row['irq'])
-            row['recovery_from_guard'] = [clocks(ref, 0, tap, 0) for tap in row['recovery']]
+            if not successor:
+                row['recovery_from_guard'] = [clocks(ref, 0, tap, 0) for tap in row['recovery']]
             if posted:
                 row['guard_interval'] = delta(ref[0], row['history'][-2]) if len(row['history']) > 1 else None
                 post = 2 * delta(row['post_sync'], offer[0]) - half(offer) - 7
@@ -153,8 +165,49 @@ def decode(raw):
             if not collision and row['observe']:
                 row['first_from_offer'] = (delta(row['negative'][0], offer[0]),
                                            delta(row['positive'][1], offer[0]))
+        if successor:
+            decode_successor(row, words, index, packet)
         packet['rows'].append(row)
     return packet
+
+
+def decode_successor(row, words, index, packet):
+    arms = packet['expected'] // 2
+    cell = min(index, packet['expected'] - 1 - index)
+    group, operation = divmod(cell, len(SUCCESSORS))
+    delayed, cut = divmod(group, len(SUCCESSOR_CUTS))
+    if (row['age'], row['reverse'], row['steered'], row['observe']) != (
+            528 if delayed else 432, index >= arms, 1, 0):
+        raise ValueError(f'Unexpected successor case at visit {index}')
+    w = words[129:165]
+    issued = bool(w[6]) and bool(w[9])
+    if issued and w[2] != operation:
+        raise ValueError(f'Unexpected successor operation at visit {index}')
+    second = dict(kind=SUCCESSORS[operation], cut=SUCCESSOR_CUTS[cut], destination=w[0],
+                  scheduled_gate=w[1], first_return=w[3:6], offer=w[6:9], returned=w[9:12], value=w[12],
+                  first_poll=w[13], busy=w[14:16], irq=w[16:18], first_status=w[18], first_mi=w[19],
+                  done_status=w[20], done_mi=w[21], ack=w[22:26], dram=w[26],
+                  recovery=[w[i:i + 3] for i in range(27, 36, 3)], packet_and_guard=words[165:])
+    row['successor'] = second
+    if not issued:
+        return
+    ref, offer = row['reference'], second['offer']
+    clock = clocks(ref, 0, offer, 0) + 7
+    retire = (153 if delayed else 149) * 96
+    guard_dpc = (2 * delta(ref[0], row['origin']) + half(ref)) % 6
+    guard_si = (guard_dpc - packet['bridge'][0]['slow']) % 3
+    second.update(issue_from_predicted_retirement=clock - retire,
+                  issue_from_busy=tuple(clock + half(ref) - 2 * delta(x, ref[0]) for x in reversed(row['busy'])),
+                  issue_from_irq=tuple(clock + half(ref) - 2 * delta(x, ref[0]) for x in reversed(row['irq'])),
+                  slot_dpc_phase=(guard_dpc + clock) % 6,
+                  slot_si_residue=(guard_si + clock) % 3,
+                  return_from_issue=clocks(offer, 0, second['returned'], 0) - 7,
+                  first_return_from_issue=clocks(row['offer'], 0, second['first_return'], 0) - 7,
+                  recovery_from_guard=[clocks(ref, 0, close, 0) if close[0] else None
+                                       for close in second['recovery']])
+    if operation and second['first_poll']:
+        second.update(busy_from_offer=tuple(delta(x, offer[0]) for x in second['busy']),
+                      irq_from_offer=tuple(delta(x, offer[0]) for x in second['irq']))
 
 
 def main():
@@ -181,6 +234,11 @@ def main():
             if 'predecessor_gap' in r:
                 path += (f", predecessor gap {r['predecessor_gap']}, "
                          f"post-SYNC {r.get('post_sync_from_store')} CPU clocks from slot")
+            if 'successor' in r:
+                s = r['successor']
+                path += (f", {s['kind']} {s['cut']} issue {s.get('issue_from_predicted_retirement')}, "
+                         f"return {s.get('return_from_issue')} CPU clocks, busy {s.get('busy_from_offer')}, "
+                         f"IRQ {s.get('irq_from_offer')} Count, recovery {s.get('recovery_from_guard')}")
             print(f"visit {r['reverse']} steer {r['steered']} observe {r['observe']} "
                   f"age {r['age']} Count, history {r['mask'] & 0xfffffff:07x}/{r['steps']}, "
                   f"offer {r.get('offer_clock')} CPU clocks (DPC phase {r.get('offer_dpc_phase')}, "

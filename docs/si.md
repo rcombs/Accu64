@@ -1803,6 +1803,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rd64-steered.z64 559 0x104
 python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
 ```
 
+#### Steered RD64B successor offers
+
+`RUN 559 00000154` selects the RDS1 version-14 successor comparison.
+The first FE-only upload, position-76 guard, phase-72 offer and terminal
+sampler come from RDS1. The first offer uses either the prompt +432 Count
+opening or the two-word deferred +528 Count opening. The quiet DPC and
+SI reference, BANK projection, guard history and first retirement
+brackets remain in each packet.
+
+After observing BUSY clear and raw MI.SI, the worker acknowledges the
+first request and stages a second physical RDRAM address. At one slot
+it executes either a dependent PIF LW, RD64B to the guarded second
+buffer, or WR64B from that same buffer with the identical FE packet.
+The first and second destinations are physical `0x20ec20` and
+`0x20e800` in the same 2 KiB page.
+The earliest slot follows address setup. The remaining slots target
+the predicted first retirement plus 32 serial words −9 Count,
+32 words +9 Count, and 48 words, at the same DPC/SI residues.
+The fresh Count triplets record the
+actual opening and return through the dependent use or SYNC
+([VR4300 User's Manual §§4.6.5, 4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)).
+
+Every DMA successor has separate raw BUSY and MI.SI brackets and an
+ACK after three dependent PIF reads. The LW arm uses the same three
+reads after its slot. The ROM checks the first retirement against the
+acquired history, the scheduled openings, transitions, payload and
+guards. The second RD64B must retire 171 words after the first
+retirement at the first three cuts and 187 words after it at the long
+cut. Where the actual opening and DPC/SI residues match, the three
+follow-up closes must move by 140 words for RD64B or 34 for WR64B
+relative to LW, with the combined uncertainty of the two visits.
+The WR64B terminal brackets remain observations. Both position-76
+history encodings are retained. The worker
+acquires history with refresh enabled, uses the existing bounded BANK
+pause and restores refresh after the exchange.
+
 #### Steered RD64B slot boundary
 
 Selector `0x108` uses the same RDS1 copied worker and

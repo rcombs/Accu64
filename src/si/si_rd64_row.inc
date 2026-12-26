@@ -93,7 +93,7 @@ static RDR_TEXT unsigned rdr_check(struct rdr_visit *visit, volatile const struc
     struct rds_row *const r = &visit->base;
     const struct rdr_probe *const s = &visit->probe;
     const struct rds_trace *const t = &r->trace;
-    unsigned flags = rds_check(r, work, false, RDS_PHASE, RDR_PAUSE_LO, false);
+    unsigned flags = rds_check(r, work, false, RDS_PHASE, RDR_PAUSE_LO, false, false);
     const uint32_t settle = t->pause_start - s->bank.upper;
     const unsigned error = r->before_status & SI_ERROR;
     if (!puc_pending(visit->upload.status, visit->upload.mi, error, false) ||
@@ -351,7 +351,7 @@ finish:
         p->flags |= PRD_RESTORE;
     for (unsigned i = 0; i < p->complete; ++i) {
         struct rds_row *const r = &rdr_visit_at(p, i)->base;
-        if (!r->flags && !rds_retirement_check(r))
+        if (!r->flags && !rds_retirement_check(r, true))
             p->flags |= r->flags = PRD_TIMING;
     }
     p->elapsed = count_now() - start;
