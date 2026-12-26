@@ -13,6 +13,7 @@ from struct import Struct
 from check_pi_read_admission import passing_result
 from check_vi_publication import difference, point, read, write
 from check_vi_reenable import valid_stamps
+from ros_slot_fit import compatible_slots
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s75I")
@@ -21,6 +22,7 @@ MARK_LINES = (38, 44, 48, 52)
 SHIFTS = range(0, 49, 7)
 BANK = 0x10000
 LINE_MASK = 0x3fe
+TIMED_PORTS = ("neutral", "bank")
 
 
 def schedule(reverse):
@@ -103,6 +105,8 @@ def decode(blob):
         row["write_age_cpu"] = [row["write_issue_cpu"] - relative(row["edge"][1], 1, origin),
                                 row["write_issue_cpu"] - relative(row["edge"][0], 0, origin)]
         row["sample_bracket_cpu"] = [row["read_issue_cpu"], row["read_close_cpu"]]
+        if arm in TIMED_PORTS:
+            row["issue_slot"], row["compatible_strobes"] = register_slots(row)
     return packet
 
 
@@ -110,6 +114,29 @@ def actual_time(sample, origin, opening):
     if opening:
         return relative(sample["stamp"][2], sample["half"], origin) + 1
     return relative(sample["stamp"][3], sample["close_half"], origin)
+
+
+def register_slots(row):
+    p, q = row["offer"]["phase"] % 3, row["current"]["phase"] % 3
+    nearest = (0, 1, -1)
+    relative_slot, remainder = divmod(2 * row["read_age_cpu"] + nearest[q] - nearest[p], 3)
+    if remainder:
+        return None, []
+    slot = relative_slot - (p == 2)
+    extra = row["current"]["clocks"] - (25 + (q == 1))
+    spans = compatible_slots(q, extra, None)
+    candidates = []
+    for strobe in (22, 23):
+        age = 3 * (slot - strobe)
+        value = row["current"]["value"]
+        if row["arm"] == "bank":
+            expected = row["bank_before"][1] ^ (BANK if slot >= strobe else 0)
+        else:
+            value &= LINE_MASK
+            expected = 56 if slot < strobe - 5 else 0
+        if value == expected and any((lo is None or lo <= age) and (hi is None or age < hi) for lo, hi in spans):
+            candidates.append(strobe)
+    return slot, candidates
 
 
 def rate_bounds(rows, horizontal):
@@ -240,8 +267,11 @@ def summarize(packet):
         epoch = project_visits(rows, packet["horizontal"])
     except ValueError as error:
         epoch = dict(error=str(error))
+    slot_counts = Counter(tuple(r.get("compatible_strobes", [])) for r in packet["rows"] if r["arm"] in TIMED_PORTS)
+    slots = dict(incompatible=slot_counts[()], only_22=slot_counts[(22,)], only_23=slot_counts[(23,)],
+                 both=slot_counts[(22, 23)])
     return dict(epoch=epoch, phase_and_age=cohorts, issue_inversions=inversions,
-                latency_excursions=latency, bank_siblings=paired)
+                latency_excursions=latency, bank_siblings=paired, register_slots=slots)
 
 
 def complete_row(row):
@@ -251,6 +281,7 @@ def complete_row(row):
         return True
     return ("read_issue_cpu" in row and row["read_age_cpu"] == row["nominal_age"] and
             row["offer"]["phase"] == (row["requested_phase"] + 9) % 6 and
+            (row["arm"] not in TIMED_PORTS or bool(row["compatible_strobes"])) and
             all(r["halves"] < 4 and r["interval"][0] <= r["interval"][1] for r in row["markers"]))
 
 
@@ -269,6 +300,7 @@ def main():
         summary = packet["summary"]
         if summary:
             print("Video compare epoch", summary["epoch"])
+            print("Register slot law", summary["register_slots"])
             print("Neutral age/residue outcomes", [s for s in summary["phase_and_age"] if 22 <= s["age"] <= 33])
             print("BANK siblings", len(summary["bank_siblings"]), "latency excursions", len(summary["latency_excursions"]))
         if args.check and (packet["flags"] or packet["count"] != packet["expected"] or

@@ -1,10 +1,13 @@
 /* Fixed VRE1 store and read PCs, with an independent VI compare epoch
    collected while the beam is still moving. */
+#include "rdram/ri_own_strobe_fit.h"
+
 enum { VRS_NEUTRAL, VRS_BANK, VRS_CONTROL, VRS_STOPPED, VRS_RUNNING };
 enum {
     VRS_MAGIC = 0x56525331, VRS_MARKS = 4, VRS_SHIFTS = 7, VRS_STRIDE = 7,
     VRS_FIRST = 22, VRS_LAST = 33, VRS_SLED_BASE = 19, VRS_GUARD_LAST = 55,
     VRS_BAD_MARKER = 1 << 12, VRS_BAD_STATE = 1 << 13, VRS_BAD_PORT = 1 << 14,
+    VRS_BAD_SLOT = 1 << 15,
     VRS_MI_MASK = 0xa430000c, VRS_IP2 = 0x400, VRS_BANK_BIT = 0x10000,
 };
 static const uint8_t vrs_controls[] = {22, 25, 28, 33};
@@ -171,11 +174,14 @@ static unsigned vrs_visit(struct vrs_row *out, const struct vrs_plan *plan, cons
     struct vrq_row *const row = &out->timing;
     if (kind >= VRS_STOPPED)
         return vrq_visit(row, &plan->timing, h, NULL);
-    if (!vrs_mark(out->marker))
-        return VRS_BAD_MARKER;
     const uintptr_t port = kind == VRS_BANK ? VRQ_RI_BASE :
                            kind == VRS_CONTROL ? VRQ_VI_BASE - 16 : VRQ_VI_BASE;
     struct vrq_aux aux = {.port = port};
+    /* Finish initializing the worker before the line-52 compare. The
+       resident sampler must start watching CURRENT in that same field. */
+    vrq_prepare(VPS_WORK, &plan->timing, h, port, 0);
+    if (!vrs_mark(out->marker))
+        return VRS_BAD_MARKER;
     unsigned flags = vrq_visit(row, &plan->timing, h, &aux);
     out->disable = aux.disable;
     memcpy(out->bank_before, aux.bank_before, sizeof out->bank_before);
@@ -203,30 +209,48 @@ static unsigned vrs_visit(struct vrs_row *out, const struct vrs_plan *plan, cons
          aux.bank_after[2] - aux.bank_after[0] > 96 ||
          (int32_t)(aux.bank_after[0] - row->current.stamp[3]) <= 0))
         flags |= VRS_BAD_PORT;
-    if (kind == VRS_NEUTRAL) {
-        const unsigned sw_half = row->offer[1] - row->offer[0] - 1;
-        const unsigned sw_phase = (2 * ((row->offer[2] - h->origin) % 3) + sw_half + 1) % 3;
-        const unsigned line_value = line(row->current.value);
-        /* Leave at least two CPU clocks between the exact cuts and
-           the nearest observed mixed outcome on this residue. */
-        const int old_limit = sw_phase ? 24 : 23;
-        const int zero_limit = sw_phase == 2 ? 30 : 29;
-        if ((opening <= old_limit && line_value != PUB_START) ||
-            (opening >= zero_limit && line_value != 0))
-            flags |= VRQ_BAD_TRANSITION;
-
-        const bool quiet_reply = opening <= 26;
-        const bool delayed_interior = opening == 31 || opening == 32;
-        if (quiet_reply || delayed_interior) {
-            const unsigned half = row->current.stamp[1] - row->current.stamp[0] - 1;
-            const unsigned phase = 2 * ((row->current.stamp[2] - h->origin) % 3) + half + 1;
-            const unsigned expected = 25 + (phase % 3 == 1) + (delayed_interior ? 3 : 0);
-            uint32_t clocks;
-            if (!accu_count_phase_cycles(row->current.stamp, &clocks) || clocks != expected)
-                flags |= VPS_BAD_SAMPLE;
-        }
-    }
     return flags;
+}
+
+static unsigned vrs_issue_residue(const uint32_t stamp[6], uint32_t origin)
+{
+    /* Count advances every two CPU clocks (VR4300 manual §6.3.3).
+       Both accesses issue one CPU clock after their opening stamp. */
+    const unsigned half = stamp[1] - stamp[0] - 1;
+    return (2 * ((stamp[2] - origin) % 3) + half + 1) % 3;
+}
+
+static bool vrs_slot_matches(const struct vrs_row *out, unsigned arm, uint32_t origin)
+{
+    const struct vrq_row *const row = &out->timing;
+    const uint32_t *const load = row->current.stamp;
+    uint32_t clocks;
+    if (!accu_count_phase_cycles(load, &clocks))
+        return false;
+
+    const unsigned p = vrs_issue_residue(row->offer, origin), q = vrs_issue_residue(load, origin);
+    const int age = vrq_age(load, false, row->offer[2]) - vrq_age(row->offer, false, row->offer[2]);
+    static const int8_t nearest[] = {0, 1, -1};
+    const int aligned = 2 * age + nearest[q] - nearest[p];
+    if (aligned % 3)
+        return false;
+    /* The load uses the nearest RCP edge. The CONTROL write crosses
+       one slot later on residue two. The ROS1 spans use half CPU clocks. */
+    const int slot = aligned / 3 - (p == 2);
+    struct ros_span spans[2];
+    const unsigned count = ros_spans(spans, q, (int)clocks - (25 + (q == 1)), false, false, false);
+    for (int strobe = 22; strobe <= 23; ++strobe) {
+        const uint32_t value = row->current.value;
+        const bool value_matches = arm == VRS_BANK
+            ? value == (out->bank_before[1] ^ (slot >= strobe ? VRS_BANK_BIT : 0))
+            : line(value) == (slot < strobe - 5 ? PUB_START : 0);
+        const int age_half = 3 * (slot - strobe);
+        for (unsigned i = 0; value_matches && i < count; ++i)
+            if ((spans[i].lo == ROS_PAST || age_half >= spans[i].lo) &&
+                (spans[i].hi == ROS_FUTURE || age_half < spans[i].hi))
+                return true;
+    }
+    return false;
 }
 
 static void vrs_experiment(struct accu_result *result, unsigned profile)
@@ -252,6 +276,14 @@ static void vrs_experiment(struct accu_result *result, unsigned profile)
                 break;
         }
         vrs_restore();
+        for (unsigned i = 0; i < h->count; ++i) {
+            const unsigned arm = vrs_plan_at(reverse ? VRS_ROWS - 1 - i : i).port;
+            struct vrs_row *const row = &p->rows[i];
+            if (arm <= VRS_BANK && !row->timing.flags && !vrs_slot_matches(row, arm, h->origin)) {
+                row->timing.flags |= VRS_BAD_SLOT;
+                h->flags |= VRS_BAD_SLOT;
+            }
+        }
     }
     snapshot(h->restored);
     p->after = accu_refresh_devices_busy();

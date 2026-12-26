@@ -107,28 +107,36 @@ struct vrq_aux {
     uint32_t bank_before[3], bank_after[3];
 };
 
+static void vrq_prepare(struct vrq_workspace *work, const struct vrq_plan *plan,
+                        const struct vps_run_header *h, uintptr_t port, uint32_t late_at)
+{
+    *work = (struct vrq_workspace){
+        .stop.first = {.origin = h->origin, .phase = plan->phase, .age = plan->age,
+                       .ports = {VPS_REG(CURRENT), 0}},
+        .timed = {.origin = h->origin, .phase = plan->phase, .target = vps_period(h) - plan->lead,
+                  .lag = plan->lag, .arm = plan->arm, .port = port, .late_at = late_at},
+    };
+}
+
 static unsigned vrq_visit(struct vrq_row *row, const struct vrq_plan *plan, const struct vps_run_header *h,
                           struct vrq_aux *aux)
 {
     const unsigned period = vps_period(h);
     const bool reference = plan->arm >= VRQ_STOPPED;
-    struct vps_live stopped = {
-        .origin = h->origin, .phase = plan->phase, .age = plan->age,
-        .ports = {VPS_REG(CURRENT), 0}, .mode = plan->arm == VRQ_RUNNING ? 2 : 0,
-        .read_at = reference ? (plan->lag ? period + VRQ_REFERENCE_PAD : period - VRQ_REFERENCE_PAD) : 0,
-    };
+    struct vps_live stopped;
     struct vrq_workspace *const work = VPS_WORK;
     struct vrq_live *const live = &work->timed;
     if (reference) {
+        stopped = (struct vps_live){
+            .origin = h->origin, .phase = plan->phase, .age = plan->age,
+            .ports = {VPS_REG(CURRENT), 0}, .mode = plan->arm == VRQ_RUNNING ? 2 : 0,
+            .read_at = plan->lag ? period + VRQ_REFERENCE_PAD : period - VRQ_REFERENCE_PAD,
+        };
         if (!vps_run(&stopped, NULL, 0, NULL))
             return RESTART_NO_START;
     } else {
-        *work = (struct vrq_workspace){
-            .stop.first = stopped,
-            .timed = {.origin = h->origin, .phase = plan->phase, .target = period - plan->lead,
-                      .lag = plan->lag, .arm = plan->arm, .port = aux ? aux->port : VRQ_VI_BASE,
-                      .late_at = aux ? 0 : period + VRQ_LATE_PAD},
-        };
+        if (!aux)
+            vrq_prepare(work, plan, h, VRQ_VI_BASE, period + VRQ_LATE_PAD);
         typedef unsigned (*worker)(struct vrq_workspace *, void *, void *);
         if (((worker)VRQ_CODE)(work, VRQ_CODE, VPS_CODE))
             return RESTART_NO_START;

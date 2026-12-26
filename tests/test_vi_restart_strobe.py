@@ -8,7 +8,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from check_vi_restart_strobe import BANK, HEADER, ROW, decode, divider_projection, observe_bank, project, rate_bounds, schedule
+from check_vi_restart_strobe import (
+    BANK, HEADER, ROW, decode, divider_projection, observe_bank, project, rate_bounds, register_slots, schedule,
+)
 
 
 class ViRestartStrobe(unittest.TestCase):
@@ -43,6 +45,29 @@ class ViRestartStrobe(unittest.TestCase):
         self.assertEqual(observe_bank(row, 0)["single_transition_bracket_cpu"], [20, 57])
         row["bank_after"] = (30, 0, 32)
         self.assertIsNone(observe_bank(row, 0)["single_transition_bracket_cpu"])
+
+    def test_bank_read_requires_one_strobe_for_the_wait_and_bit(self):
+        row = dict(arm="bank", offer=dict(phase=0), read_age_cpu=33, bank_before=(0, BANK, 1),
+                   current=dict(phase=3, clocks=30, value=0))
+        self.assertEqual(register_slots(row), (22, [22]))
+        row["current"]["value"] = BANK
+        self.assertEqual(register_slots(row), (22, []))
+        row["current"]["clocks"] = 28
+        self.assertEqual(register_slots(row), (22, [23]))
+
+    def test_current_cut_uses_the_store_crossing_and_keeps_both_outcomes(self):
+        row = dict(arm="neutral", offer=dict(phase=2), read_age_cpu=27,
+                   current=dict(phase=2, clocks=25, value=56))
+        self.assertEqual(register_slots(row), (17, [23]))
+        row["current"]["value"] = 0
+        self.assertEqual(register_slots(row), (17, [22]))
+        row["read_age_cpu"] = 30
+        row["current"]["clocks"] = 28
+        self.assertEqual(register_slots(row), (19, [22]))
+        row["read_age_cpu"] = 33
+        self.assertEqual(register_slots(row), (21, [22, 23]))
+        row["current"]["phase"] = 0
+        self.assertEqual(register_slots(row), (None, []))
 
     def test_control_sibling_precheck_stores_value_between_counts(self):
         index = next(i for i, visit in enumerate(schedule(False)) if visit[0] == "control")
