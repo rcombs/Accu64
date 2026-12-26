@@ -5173,6 +5173,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 smp1.z64 2856 5
 python3 -B tools/check_sp_release_marker_phase.py forward.bin reverse.bin --json marker.json
 ```
 
+### SMF1 fine MI read aperture
+
+#2856 parameters `0x07` and `0x08` set the SP interrupt from the RSP and
+traverse the grid in opposite orders. Parameters `0x09` and `0x0a` start
+with the SP interrupt pending and clear it from the same RSP
+instruction. Only the command operand changes between polarities.
+The SMP1 CPU release store and the warmed MI_INTR reader stay
+at the same addresses. SP is DMA-idle. The MI SP mask is enabled
+while CPU interrupt dispatch stays disabled.
+[RSP Programmer’s Guide, table 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=86)
+
+Each of the six DPC-referenced release phases uses both RI BANK
+directions and marker slots at IMEM `0x550` through `0x55c`.
+The two pairs of slots two words apart check the same pad
+parities three CPU clocks apart. Each cell has nine independent
+MI reads stepped by one CPU clock after the shared release, and
+two separate Cause trains offset by one CPU clock. The single
+MI read keeps both Count triplets and the raw MI word in
+registers through its dependent return. The settled Cause word
+is recorded after the quiet tail.
+[VR4300 User’s Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM grades the exact Cause intersection, the complete
+old-to-new MI pattern and the dependent return for each
+controlled issue phase. The decoder reports both issue
+endpoints of the change and the wider issue-to-return bracket.
+[Original-console qualification](qualification/rsp-dma.md#smf1-fine-mi-read-aperture)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smf1-rise.z64 2856 7
+python3 -B tools/scope_mailbox.py select accu64.z64 smf1-fall-reverse.z64 2856 a
+python3 -B tools/check_sp_release_marker_phase.py rise.bin fall.bin --json fine-mi.json
+```
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix

@@ -5253,6 +5253,52 @@ comparisons and cold boot receipts are in
 The addressed request SHA-256 is
 `76c3807cde7f5361ee003071b10eeb04f6cb1816216edffac69529bfccbb8781`.
 
+## SMF1 fine MI read aperture
+
+The four direct SummerCart64 NTSC Expansion Pak boots cover
+both traversal orders for both RSP marker polarities. Each
+profile grades 528 visits, comprising 48 phase, slot and BANK
+cells with two Cause parities and nine MI reads per cell. The
+observed CPU release PC remains `0x80216794`. The falling
+Cause and MI words invert their interrupt bits at the same
+phase as the rising words. Both polarities settle and ACK
+with unchanged DMA addresses, lengths and DMEM guards.
+
+All timings below use quarter Count from the release store.
+Taking the upper edge of the independent one-CPU-clock
+Cause aperture as the reference, the last old MI read issues
+at −26 and the first new read at −24 in every cell. The latest
+old dependent return stamp is at either 0 or +2, and the
+earliest new dependent return stamp is always at +4. Across
+all nine taps, the issue-to-dependent-return interval is 26
+quarter Count at DPC-relative LW issue phase 2 modulo 3 and
+28 in phases 0 and 1.
+
+| Release phase modulo 3 | First changed MI tap, even pad | First changed MI tap, odd pad |
+| --- | ---: | ---: |
+| 0 | 5 | 4 |
+| 1 | 4 | 5 |
+| 2 | 5 | 4 |
+
+Tap indices start at zero. Moving the marker two RSP words
+later moves the transition six quarter Count later with the
+same tap classification. The cut predicts all 576 matching
+active taps from the older reciprocal SMP1 captures. The
+same-build compact SOP1, absolute SOP2 and coarse SMP1
+controls are captured independently.
+
+The measurements constrain what a read reports at a known
+issue and return phase. A fixed issue-relative threshold and
+a return-relative threshold between +2 and +4 both fit this
+geometry. The interval still permits an RCP-aligned internal
+latch. The guest scores the measured pattern and return
+times directly.
+
+The exact ROMs, seed, source commit and raw packets are in
+`Accu64Validation/runs/sp-mi-fine-latch-799350d0c93f-scoped`.
+The addressed request SHA-256 is
+`799350d0c93fc8d848c990a3ee8366c7737ae6f3fec8b8bd1c5cec71226511ef`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
