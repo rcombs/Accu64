@@ -48,6 +48,13 @@
     sll     $s3,$s3,4
     .if \fine
     addiu   $s4,$zero,16*DCF_LINES
+    .elseif \audio == 2
+    /* Keep the dirty cache footprint and the store PCs fixed as only
+       the loop end changes. Match the original five setup slots. */
+    addiu   $s4,$zero,16*DWB_PREP_LINES
+    .rept 4
+    nop
+    .endr
     .else
     move    $s4,$s3
     sltiu   $t0,$s4,DWS_CACHE_BYTES
@@ -277,6 +284,14 @@ dpt_hold_compare_arm:
      nop
     .org \image + DWT_OPEN_OFFSET
 .Lwalk_open\@:
+    .elseif \audio == 2
+    /* The two Count reads are three CPU clocks apart (VR4300 UM
+       §6.3.3). The first store is five clocks after the first read.
+       Sample in the existing delay slot to preserve the launch. */
+    mfc0    $k1,$9
+    subu    $t1,$k1,$t5
+    bltz    $t1,.Lgate\@
+     mfc0   $k0,$9
     .else
     mfc0    $t0,$9
     subu    $t1,$t0,$t5
@@ -650,6 +665,10 @@ dsv_next_slots:
     sw      $a0,DWA_AFTER+4($s2)
     sw      $a2,DWA_AFTER+8($s2)
     sw      $v1,DWA_AFTER+12($s2)
+    .if \audio == 2
+    sw      $k1,DWB_GATE_FIRST($s2)
+    sw      $k0,DWB_GATE_DELAY($s2)
+    .endif
     .endif
     sw      $t8,DWS_PREVIOUS($s2)
     sw      $t9,DWS_BEAM($s2)
@@ -685,6 +704,10 @@ dsv_next_slots:
     .elseif \crossing == 2
     addiu   $a0,$a1,-16*DPX_LINES
     .else
+    .if \audio == 2
+    lw      $s4,DWS_LINES($s2)
+    sll     $s4,$s4,4
+    .endif
     subu    $a0,$a1,$s4
     .endif
     .if \crossing == 3
@@ -1200,6 +1223,14 @@ dpt_wait_branch:
     .balign 32
     .globl dwa_image, dwa_loop
     DWS_PROGRAM dwa_image,dwa_loop,1
+    .pushsection .rodata.dwb_image,"a",@progbits
+    .balign 32
+    .globl dwb_image, dwb_loop
+    DWS_PROGRAM dwb_image,dwb_loop,2
+    .if (dwb_loop - dwb_image) != (dwa_loop - dwa_image)
+    .error "DWA1 prefix must share the first store PC"
+    .endif
+    .popsection
 
     .balign 32
     .globl dwo_spaced_image, dwo_spaced_loop

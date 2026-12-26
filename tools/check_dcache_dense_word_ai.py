@@ -12,6 +12,7 @@ from check_dcache_dense_word import MODES, decode_sample, intersection
 HEADER = struct.Struct(">29I")
 ROW = struct.Struct(">58I")
 AUDIO = ("empty", "single", "full")
+PREFIXES = (2, 4, 6, 8, 12, 16, 24, 32, 64, 128, 256, 384, 512)
 
 
 def signed(value, origin):
@@ -58,15 +59,46 @@ def compare(active, empty):
                 publication=active["publication"])
 
 
+def prefix_compare(first, second):
+    common = intersection(first["opening_age"], second["opening_age"])
+    if (not common or first["edge"][:2] != second["edge"][:2]
+            or first["ri"][0] != second["ri"][0]
+            or first["opening_half"] != second["opening_half"]):
+        return None
+    fields = ("issue", "through_sync", "through_ordered_read", "readback_duration")
+    return dict(visits=[first["visit"], second["visit"]], lines=[first["lines"], second["lines"]],
+                modes=[first["mode"], second["mode"]], common_age=common, half=first["opening_half"],
+                ri_before=first["ri"][0], ri_after_equal=first["ri"][1] == second["ri"][1],
+                beam_transitions=[first["line_transitions"], second["line_transitions"]],
+                **{field + "_delta": second[field] - first[field] for field in fields})
+
+
+def prefix_comparisons(rows):
+    arms = {(r["visit"], r["cell"], r["mode"]): r for r in rows if not r["flags"]}
+    contrasts, increments = [], []
+    for (visit, cell, mode), first in arms.items():
+        for other_visit in (visit, 1 - visit):
+            if mode == "closed" and (second := arms.get((other_visit, cell, "visible"))):
+                if comparison := prefix_compare(first, second):
+                    contrasts.append(comparison)
+            if second := arms.get((other_visit, cell + 1, mode)):
+                if comparison := prefix_compare(first, second):
+                    increments.append(comparison)
+    return dict(visible_minus_closed=contrasts, prefix_increments=increments)
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated DWA1 header")
     (magic, version, complete, expected, flags, stride, sweep, target, victim, origin,
      pcm, second, code, first_pc, scan_hash, *vi) = HEADER.unpack_from(raw)
-    if magic != 0x44574131 or version not in (1, 2) or stride != ROW.size:
+    if magic != 0x44574131 or version not in (1, 2, 3) or stride != ROW.size:
         raise ValueError("Invalid DWA1 packet header")
-    valid_counts = range(88, 153, 2) if version == 2 else (80, 88) if sweep else (8,)
-    if (sweep not in (0, 1) or (version == 2 and not sweep) or expected not in valid_counts
+    prefix = version == 3
+    valid_sweep = (2,) if prefix else (1,) if version == 2 else (0, 1)
+    valid_counts = ((4 * len(PREFIXES),) if prefix else range(88, 153, 2) if version == 2
+                    else (80, 88) if sweep else (8,))
+    if (sweep not in valid_sweep or expected not in valid_counts
             or not 0 <= complete <= expected or len(raw) != HEADER.size + complete * stride):
         raise ValueError("Invalid DWA1 packet length")
     rows = []
@@ -81,6 +113,15 @@ def decode(raw):
         tap = ("lo", "len", "status", "hi")
         row["ai_before"] = dict(zip(tap, words[44:48], strict=True))
         row["ai_after"] = dict(zip(tap, words[48:52], strict=True))
+        if prefix:
+            if (visit > 1 or audio != 0 or cell >= len(PREFIXES)
+                    or (not failed and (row["lines"] != PREFIXES[cell] or phase > 1))):
+                raise ValueError("Invalid empty-AI prefix arm")
+            row.update(opening_half=phase, gate_count=words[52:54],
+                       ri_brackets=[words[54:56], words[56:58]],
+                       readback_duration=signed(row["count"][3], row["closing_beam"][2]))
+            rows.append(row)
+            continue
         edge = ("lo", "hi", "len")
         row["history"] = [dict(zip(edge, words[i:i + 3], strict=True)) for i in (52, 55)]
         first, last = row["history"]
@@ -89,6 +130,12 @@ def decode(raw):
             0 < row["ai_after"]["len"] <= row["ai_before"]["len"] <= last["len"])
         row["publication"] = classify(row)
         rows.append(row)
+
+    report = dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags,
+                  sweep=bool(sweep), target=target, victim=victim, origin=origin, pcm=pcm, second=second,
+                  code=code, first_pc=first_pc, scan_hash=scan_hash, vi=vi, rows=rows)
+    if prefix:
+        return dict(report, **prefix_comparisons(rows))
 
     pairs = {}
     for row in rows:
@@ -102,10 +149,7 @@ def decode(raw):
         other = pairs.get((1 - key[0], key[1], key[2]), {}).get(True) if key[0] < 2 else None
         if other:
             reciprocal.append(compare(active, other))
-    return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags,
-                sweep=bool(sweep), target=target, victim=victim, origin=origin, pcm=pcm, second=second,
-                code=code, first_pc=first_pc, scan_hash=scan_hash, vi=vi, rows=rows, pairs=comparisons,
-                reciprocal_pairs=reciprocal)
+    return dict(report, pairs=comparisons, reciprocal_pairs=reciprocal)
 
 
 def main():

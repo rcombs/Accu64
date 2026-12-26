@@ -3,7 +3,7 @@
 
 enum {
     DWA_MAGIC = 0x44574131, /* DWA1 */
-    DWA_SWEEP = 1, DWA_SHORT = 16, DWA_LONG = 512, DWA_AUDIO_REGION = 2,
+    DWA_SWEEP = 1, DWA_PREFIX = 2, DWA_SHORT = 16, DWA_LONG = 512, DWA_AUDIO_REGION = 2,
     DWA_PCM = 0x24000, DWA_SECOND = 0x24800, DWA_PCM_BYTES = 512,
     DWA_OPEN_AGE = 192, DWA_OFFER_LEAD = 32, DWA_MI_AI = 4,
     DWA_FIFO_ERROR = 256, DWA_APERTURE_ERROR = 512,
@@ -34,9 +34,15 @@ static const uint8_t dwa_default[2][2] DWA_DATA = {{0, 4}, {0, 6}};
 /* These offer offsets visit both sides of the observed LEN phase seam.
    Cell zero supplies the unchanged-LEN control. */
 static const uint8_t dwa_crossing_cells[] DWA_DATA = {4, 6, 5, 3};
+static const uint16_t dwa_prefixes[] DWA_DATA = {2, 4, 6, 8, 12, 16, 24, 32, 64, 128, 256, 384, 512};
+enum { DWA_PREFIXES = sizeof dwa_prefixes / sizeof *dwa_prefixes, DWA_FIRST_TAIL = 9 };
 
 struct dwa_tap { uint32_t lo, len, status, hi; };
 struct dwa_edge { uint32_t lo, hi, len; };
+struct dwa_prefix_stamps {
+    uint32_t gate_first, gate_delay;
+    uint32_t ri_before_lo, ri_before_hi, ri_after_lo, ri_after_hi;
+};
 struct dwa_live {
     struct dws_sample sample;
     struct dwa_tap before, after;
@@ -46,7 +52,10 @@ struct dwa_row {
     struct dws_row store;
     uint32_t cell, audio, offer_delay, offer_lo, offer_hi, offer_edge_lo, offer_edge_hi;
     struct dwa_tap before, after;
-    struct dwa_edge history[2];
+    union {
+        struct dwa_edge history[2];
+        struct dwa_prefix_stamps prefix;
+    };
 };
 struct dwa_report {
     uint32_t magic, version, complete, expected, flags, stride, sweep;
@@ -60,13 +69,16 @@ _Static_assert(sizeof(struct dwa_live) == DWA_WORK_BYTES &&
                offsetof(struct dwa_live, edge) == DWA_HISTORY &&
                sizeof(struct dwa_live) <= ACCU_cache_triples_live_BYTES &&
                sizeof(struct dwa_row) == 232 && offsetof(struct dwa_report, row) == 116 &&
+               DWB_GATE_FIRST == offsetof(struct dwa_live, edge) &&
+               DWB_GATE_DELAY == DWB_GATE_FIRST + sizeof(uint32_t) &&
+               4 * DWA_PREFIXES <= DWA_ROWS && DWB_PREP_LINES == DWA_LONG &&
                ACCU_probe_packet_OFFSET + sizeof(struct dwa_report) <= ACCU_cache_triples_live_OFFSET,
                "DWA1 sampler fields and packet capacity");
 _Static_assert(DWA_PCM + DWA_PCM_BYTES + 16 < DWA_SECOND - 16 &&
                DWA_SECOND + DWA_PCM_BYTES + 16 < REGION_BYTES,
                "DWA1 PCM buffers and guards are disjoint");
 
-extern const uint32_t dwa_image[], dwa_loop[];
+extern const uint32_t dwa_image[], dwa_loop[], dwb_image[], dwb_loop[];
 
 static DWA_CODE bool dwa_pcm(uint32_t *buffer, bool seed)
 {
@@ -98,7 +110,12 @@ static DWA_CODE bool dwa_offer(struct dwa_row *r, const struct dwa_report *p)
 
         if ((vi[4] & 0x3feu) == line) {
             const uint32_t hi = TICKS_READ();
+            const uint32_t ri_lo = p->sweep == DWA_PREFIX ? TICKS_READ() : 0;
             const uint32_t refresh = *wvs_ri;
+            if (p->sweep == DWA_PREFIX) {
+                r->prefix.ri_before_hi = TICKS_READ();
+                r->prefix.ri_before_lo = ri_lo;
+            }
             const uint32_t target = hi + r->offer_delay;
             while ((int32_t)(TICKS_READ() - target) < 0) {}
             ai[0] = p->pcm;
@@ -123,6 +140,26 @@ static DWA_CODE bool dwa_offer(struct dwa_row *r, const struct dwa_report *p)
     return false;
 }
 
+static DWA_CODE void dwa_prefix_payload(struct dws_row *r, uint32_t *target,
+                                        uint32_t *victim, unsigned words)
+{
+    const int capacity = 4 * DWB_PREP_LINES;
+    const volatile uint32_t *const target_ram = UncachedAddr(target);
+    const volatile uint32_t *const victim_ram = UncachedAddr(victim);
+    r->evicted_first = victim_ram[3];
+    r->evicted_last = victim_ram[words - 1];
+    r->eviction_errors = dws_words(victim_ram, -GUARDS, words, words, 1, false) +
+                         dws_words(victim_ram, capacity, capacity + GUARDS, 0, 1, false);
+    r->eviction_errors += r->sample.word != DWS_VICTIM_VALUE;
+    data_cache_hit_writeback_invalidate(target, words * sizeof *target);
+    r->data_errors = dws_words(target_ram, -GUARDS, capacity + GUARDS, words, 0, true);
+    r->data_errors += r->sample.prime != wvs_seed(0, 1);
+    if (r->eviction_errors)
+        r->flags |= DWS_EVICTION_ERROR;
+    if (r->data_errors)
+        r->flags |= BAD_DATA;
+}
+
 static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report *p, unsigned lines)
 {
     struct dws_row *const store = &r->store;
@@ -130,11 +167,13 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
     uint32_t *const victim = &regions[0].words[DWS_VICTIM_OFFSET / 4];
     volatile struct dwa_live *const live = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
     const unsigned words = 4 * lines;
+    const bool prefix = p->sweep == DWA_PREFIX;
+    const unsigned seeded = prefix ? 4 * DWB_PREP_LINES : words;
     const unsigned anchor = store->sample.anchor;
     struct devices before, after;
 
-    dws_seed(target, words, 0);
-    dws_seed(victim, words, 1);
+    dws_seed(target, seeded, 0);
+    dws_seed(victim, seeded, 1);
     *live = (struct dwa_live){.sample = {
         .lines = lines, .age = DWA_OPEN_AGE, .anchor = anchor,
         .witness = (uintptr_t)UncachedAddr(victim + words - 1),
@@ -153,11 +192,21 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
         store->sample = live->sample;
         r->before = live->before;
         r->after = live->after;
-        r->history[0] = live->edge[0];
-        r->history[1] = live->edge[1];
+        if (prefix) {
+            r->prefix.gate_first = live->edge[0].lo;
+            r->prefix.gate_delay = live->edge[0].hi;
+        } else {
+            r->history[0] = live->edge[0];
+            r->history[1] = live->edge[1];
+        }
 
         sample_devices(&after);
+        const uint32_t ri_lo = prefix ? TICKS_READ() : 0;
         store->ri_after = *wvs_ri;
+        if (prefix) {
+            r->prefix.ri_after_hi = TICKS_READ();
+            r->prefix.ri_after_lo = ri_lo;
+        }
         store->mi_after = after.mi;
         after.ai_len = after.ai_status = 0;
         if (!quiet(&after) || before.start != after.start || before.end != after.end ||
@@ -177,7 +226,17 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
             flags |= BAD_EDGE;
         if (s->pre_errors || s->post_errors)
             flags |= DWS_TAG_ERROR;
-        dws_check_payload(store, target, victim, words, words);
+        if (prefix) {
+            const uint32_t half = r->prefix.gate_delay - r->prefix.gate_first - 1;
+            store->phase = half;
+            if (half > 1 || s->open - r->prefix.gate_first != 2 ||
+                r->prefix.ri_before_hi - r->prefix.ri_before_lo > 128 ||
+                r->prefix.ri_after_hi - r->prefix.ri_after_lo > 128)
+                flags |= BAD_EDGE;
+            dwa_prefix_payload(store, target, victim, words);
+        } else {
+            dws_check_payload(store, target, victim, words, words);
+        }
     }
 
     if (!accu_overlap_ai_drain())
@@ -189,7 +248,7 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
 
 /* Silent PCM still causes AI reads. Check playback state around the probe to
  * establish whether the intended competitor was present. */
-static DWA_CODE unsigned dwa_audio_guards(const struct dwa_row *r)
+static DWA_CODE unsigned dwa_audio_guards(const struct dwa_row *r, bool prefix)
 {
     const uint32_t mask = DWA_BUSY_BIT | DWA_FULL_BIT;
     const uint32_t status = r->audio == DWA_EMPTY ? 0
@@ -197,8 +256,10 @@ static DWA_CODE unsigned dwa_audio_guards(const struct dwa_row *r)
     if ((r->before.status & mask) != status || (r->after.status & mask) != status ||
         (r->store.mi_after & DWA_MI_AI) != (r->audio == DWA_EMPTY ? 0 : DWA_MI_AI))
         return DWA_FIFO_ERROR;
-    if (r->audio == DWA_EMPTY)
-        return (r->before.len | r->after.len | r->history[0].len | r->history[1].len) ? DWA_FIFO_ERROR : 0;
+    if (r->audio == DWA_EMPTY) {
+        const uint32_t history = prefix ? 0 : r->history[0].len | r->history[1].len;
+        return (r->before.len | r->after.len | history) ? DWA_FIFO_ERROR : 0;
+    }
 
     const unsigned consumed = r->before.len - r->after.len;
     if (r->before.len >= DWA_PCM_BYTES || !r->after.len || r->after.len > r->before.len ||
@@ -297,6 +358,112 @@ static DWA_CODE bool dwa_collect_pair(struct dwa_report *p, unsigned visit,
     return true;
 }
 
+/* Each close belongs to a new launch. Keep empty AI's outer register
+   reads and DWA1's CURRENT poll and +192 Count gate. H_START changes
+   at the end of a field and the sampler enters on a later field. */
+static DWA_CODE void dwa_collect_prefixes(struct dwa_report *p)
+{
+    for (unsigned visit = 0; visit < 2; ++visit) {
+        for (unsigned slot = 0; slot < DWA_PREFIXES; ++slot) {
+            const unsigned cell = visit ? DWA_PREFIXES - 1 - slot : slot;
+            for (unsigned arm = 0; arm < 2; ++arm) {
+                const unsigned visible = arm ^ visit;
+                if (!dws_window(visible) || !wait_line(522) || !wait_line(0)) {
+                    p->flags |= BAD_VIDEO;
+                    return;
+                }
+                struct dwa_row *const r = &p->row[p->complete++];
+                r->cell = cell;
+                r->offer_delay = 64;
+                r->store.visit = visit;
+                r->store.visible = visible;
+                r->store.dense = 1;
+                r->store.sample.anchor = DWS_ANCHOR_LINE;
+                r->store.flags = dwa_measure(r, p, dwa_prefixes[cell]);
+                r->store.flags |= dwa_audio_guards(r, true);
+                p->flags |= r->store.flags;
+                if (r->store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
+                    return;
+            }
+        }
+    }
+}
+
+struct dwa_prefix_band {
+    uint16_t visible_lo, visible_hi;
+    int16_t delta_lo, delta_hi;
+};
+
+/* Grade each cut on its own. The two-, four- and six-line issue spans
+   precede the observed visible issue stall. The six-line ordered read
+   can already hit it. These windows do not put a grade on that edge. */
+static const struct dwa_prefix_band dwa_prefix_bands[DWA_PREFIXES] DWA_DATA = {
+    {57, 61, -2, 2},        {127, 132, -2, 2},      {198, 202, -2, 2},
+    {279, 302, 7, 28},      {433, 462, 22, 50},     {604, 645, 54, 84},
+    {921, 960, 88, 122},    {1251, 1297, 137, 181}, {2551, 2616, 310, 367},
+    /* Visible 256-line closes shifted by 45 Count within the same
+       observed opening class. Keep the cut for diagnosing that phase. */
+    {5016, 5085, 463, 541}, {0},
+    {15251, 15340, 1505, 1607}, {20410, 20600, 2070, 2200},
+};
+static const uint16_t dwa_prefix_quiet_tail[DWA_PREFIXES - DWA_FIRST_TAIL][2] DWA_DATA = {
+    {4538, 4564}, {9158, 9191}, {13713, 13766}, {18300, 18430},
+};
+
+static inline int32_t dwa_prefix_quiet(unsigned lines, unsigned half)
+{
+    /* Through 64 lines the quiet train gains 141 Count per four lines.
+       The two halves resolve the rounding of the intervening pairs. */
+    return (141 * lines - 46 + 2 * half) / 4;
+}
+
+static inline bool dwa_prefix_overlap(const struct dws_sample *a, const struct dws_sample *b)
+{
+    return a->beam == b->beam && a->open - a->edge_hi <= b->open - b->edge_lo &&
+           b->open - b->edge_hi <= a->open - a->edge_lo;
+}
+
+static DWA_CODE bool dwa_score_prefixes(struct accu_result *result, const struct dwa_report *p)
+{
+    bool overlap = true;
+    const struct dws_row *previous[2] = {0};
+    for (unsigned i = 0; i < p->complete; i += 2) {
+        const struct dwa_row *const first = &p->row[i];
+        const struct dwa_row *const next = &p->row[i + 1];
+        const struct dws_row *const c = first->store.visible ? &next->store : &first->store;
+        const struct dws_row *const v = first->store.visible ? &first->store : &next->store;
+        const struct dws_sample *const s = &c->sample, *const t = &v->sample;
+        const struct dwa_prefix_band *const band = &dwa_prefix_bands[first->cell];
+        const int32_t quiet = s->close - s->open, visible = t->close - t->open;
+
+        if (s->lines <= 64) {
+            const int32_t nominal = dwa_prefix_quiet(s->lines, c->phase);
+            accu_timing_check(result, quiet, nominal - 2, nominal + 2);
+            const struct dws_row *const prior = previous[c->visit];
+            if (prior && prior->sample.lines <= 64 && c->ri_before == prior->ri_before &&
+                dwa_prefix_overlap(s, &prior->sample)) {
+                const struct dws_sample *const a = &prior->sample;
+                const int32_t increment = nominal - dwa_prefix_quiet(a->lines, prior->phase);
+                accu_timing_check(result, quiet - (int32_t)(a->close - a->open), increment - 2, increment + 2);
+            }
+        } else {
+            const uint16_t *const bound = dwa_prefix_quiet_tail[first->cell - DWA_FIRST_TAIL];
+            accu_timing_check(result, quiet, bound[0], bound[1]);
+        }
+        previous[c->visit] = c;
+        if (band->visible_hi)
+            accu_timing_check(result, visible, band->visible_lo, band->visible_hi);
+        accu_timing_check(result, s->sync - s->close, 1, 1);
+        accu_timing_check(result, t->sync - t->close, 1, 1);
+        if (!dwa_prefix_overlap(s, t)) {
+            overlap = false;
+        } else if (band->visible_hi && c->phase == v->phase && c->ri_before == v->ri_before) {
+            accu_timing_check(result, visible - quiet, band->delta_lo, band->delta_hi);
+        }
+    }
+    return overlap;
+}
+
 static DWA_CODE void dwa_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() < LOW_REGION + 3 * REGION_BYTES) {
@@ -308,6 +475,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     const bool sweep = accu_test_argument() == DWA_SWEEP;
+    const bool prefix = accu_test_argument() == DWA_PREFIX;
     const unsigned visits = sweep ? 2 : 1, cells = sweep ? DWA_CELLS : sizeof dwa_default[0];
     struct dwa_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = (void *)ACCU_SCRATCH(cache_probe_arena);
@@ -317,21 +485,21 @@ static DWA_CODE void dwa_test(struct accu_result *result)
 
     memset(p, 0, sizeof *p);
     p->magic = DWA_MAGIC;
-    p->version = sweep ? 2 : 1;
-    p->expected = visits * 4 * cells;
+    p->version = prefix ? 3 : sweep ? 2 : 1;
+    p->expected = prefix ? 4 * DWA_PREFIXES : visits * 4 * cells;
     p->stride = sizeof(struct dwa_row);
-    p->sweep = sweep;
+    p->sweep = prefix ? DWA_PREFIX : sweep;
     p->target = LOW_REGION + DWS_TARGET_OFFSET;
     p->victim = LOW_REGION + DWS_VICTIM_OFFSET;
     p->origin = PhysicalAddr(screen);
     p->pcm = PhysicalAddr(pcm);
     p->second = PhysicalAddr(second);
     p->code = (uintptr_t)code;
-    p->first_pc = p->code + (dwa_loop - dwa_image) * sizeof *code;
+    p->first_pc = p->code + (prefix ? dwb_loop - dwb_image : dwa_loop - dwa_image) * sizeof *code;
     p->scan_hash = dws_fill_scanout(screen);
     dwa_pcm(pcm, true);
     dwa_pcm(second, true);
-    accu_install_code(code, dwa_image, DWS_IMAGE_BYTES);
+    accu_install_code(code, prefix ? dwb_image : dwa_image, DWS_IMAGE_BYTES);
 
     if (!drain_empty_ai() || !configure_vi_at(p->vi, p->origin)) {
         p->flags |= BAD_DEVICE;
@@ -340,6 +508,10 @@ static DWA_CODE void dwa_test(struct accu_result *result)
     ai[5] = 15;
     ai[2] = 1;
     fence();
+    if (prefix) {
+        dwa_collect_prefixes(p);
+        goto payload;
+    }
     unsigned phases[2] = {0};
     for (unsigned visit = 0; visit < visits; ++visit) {
         for (unsigned mode = 0; mode < 2; ++mode) {
@@ -377,17 +549,18 @@ static DWA_CODE void dwa_test(struct accu_result *result)
     }
     for (unsigned i = 0; i < p->complete; ++i) {
         struct dwa_row *const r = &p->row[i];
-        r->store.flags |= dwa_audio_guards(r);
+        r->store.flags |= dwa_audio_guards(r, false);
         p->flags |= r->store.flags;
     }
 
+payload:
     if (dws_scanout_hash(screen) != p->scan_hash || !dwa_pcm(pcm, false) || !dwa_pcm(second, false))
         p->flags |= BAD_DATA;
 done:
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
     accu_exact(result, p->flags, 0);
-    if (!p->flags && !dwa_score(result, p)) {
+    if (!p->flags && !(prefix ? dwa_score_prefixes(result, p) : dwa_score(result, p))) {
         p->flags = DWA_APERTURE_ERROR;
         accu_exact(result, p->flags, 0);
     }
@@ -398,7 +571,7 @@ done:
 }
 
 static const struct accu_parameter_range dwa_ranges[] = {
-    {DWA_SWEEP, DWA_SWEEP, 1, "Reciprocal silent AI phase sweep"},
+    {DWA_SWEEP, DWA_PREFIX, 1, "AI sweep or scanout cuts"},
 };
 static const struct accu_parameters dwa_parameters = {
     .ranges = dwa_ranges, .range_count = sizeof dwa_ranges / sizeof *dwa_ranges,

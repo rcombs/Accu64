@@ -1595,7 +1595,7 @@ ID | Test | Run | Registration
 2429 | rdp.dpc-idle-read-pairs (CPU clocks) | [`dpc_idle_pairs`](../src/rdp/rdp_idle_pairs.c#L271) | [`rdp_idle_pairs.c`](../src/rdp/rdp_idle_pairs.c#L368)
 2430 | cpu.object-reset-mixed-stores (CPU clocks) | [`test`](../src/memory/object_reset_store.c#L409) | [`object_reset_store.c`](../src/memory/object_reset_store.c#L497)
 2431 | rsp.dma.medium-preoffer-cursor | [`accu_rdp_medium_preoffer`](../src/rdp/rdp_medium_preoffer.inc#L157) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L5914)
-2432 | cpu.dcache-dense-word-silent-ai | [`dwa_test`](../src/dcache/dcache_dense_word_ai.inc#L300) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L27)
+2432 | cpu.dcache-dense-word-silent-ai | [`dwa_test`](../src/dcache/dcache_dense_word_ai.inc#L467) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L27)
 2433 | bus.non-rdram-pairs | [`mmio_bus`](../src/contention/mmio_bus.c#L788) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L931)
 2434 | cpu.dcache-paired-word-stores (Count) | [`paired_store_default`](../src/dcache/dcache_paired_store.inc#L349) → [`wps_run`](../src/dcache/dcache_paired_store.inc#L268) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L41)
 2435 | cpu.dcache-primed-store (Count) | [`primed_store_default`](../src/dcache/dcache_primed_store.inc#L382) → [`isp_run`](../src/dcache/dcache_primed_store.inc#L318) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L43)
