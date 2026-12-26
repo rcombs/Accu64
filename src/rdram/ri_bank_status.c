@@ -2,9 +2,10 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
+#include "rdp/rdp_vi.h"
 #include "refresh.h"
 #include "refresh_hw.h"
-#include "ri_bank_status_layout.h"
+#include "ri_bank_progressive_layout.h"
 #include "scratch_code.h"
 
 #include <rdk.h>
@@ -54,6 +55,8 @@ struct edge_row {
     uint32_t visit, address, op, start_bank, cuts, observed, flags;
     struct edge_sample s;
 };
+/* Reserve a tail after the original stopped-scanout wire packet. */
+#define RBP_TAIL_BYTES 13504
 struct packet {
     uint32_t magic, version, stride, count, complete, flags, elapsed;
     uint32_t code, start, access, status, last, port;
@@ -63,6 +66,7 @@ struct packet {
     uint32_t edge_stride, edge_complete, edge_access, topology;
     struct row rows[ROWS];
     struct edge_row edges[EDGE_ROWS];
+    _Alignas(4) uint8_t progressive[RBP_TAIL_BYTES];
 };
 
 enum {
@@ -211,6 +215,12 @@ static void observe_edges(void)
     }
 }
 
+#include "ri_bank_progressive.inc"
+
+_Static_assert(sizeof(struct rbp_packet) <= RBP_TAIL_BYTES, "RBS1 progressive packet tail");
+
+#define PROGRESSIVE (*(struct rbp_packet *)TRACE.progressive)
+
 static void restore(void)
 {
     restore_mi();
@@ -226,10 +236,15 @@ static void capture(struct accu_result *result)
         TRACE.flags |= BAD_SETUP;
     if (result->kind != ACCU_FAULT)
         accu_exact(result, TRACE.flags, 0);
-    const size_t size = TRACE.complete == ROWS ?
+    size_t size = TRACE.complete == ROWS ?
         offsetof(struct packet, edges) + TRACE.edge_complete * sizeof(struct edge_row) :
         offsetof(struct packet, rows) + TRACE.complete * sizeof(struct row);
 
+    if (TRACE.version == 3) {
+        const size_t extra = offsetof(struct rbp_packet, rows) + PROGRESSIVE.count * sizeof(struct rbp_row);
+        memmove((uint8_t *)&TRACE + size, &PROGRESSIVE, extra);
+        size += extra;
+    }
     accu_probe_capture(ID, &TRACE, size);
 }
 
@@ -237,6 +252,11 @@ static void bank_status(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const uint32_t memory = get_memory_size();
+    if (accu_test_selected_argument == 1 && memory != 0x800000) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
     const uint32_t start = TICKS_READ();
@@ -254,7 +274,7 @@ static void bank_status(struct accu_result *result)
     TRACE.edge_stride = sizeof(struct edge_row);
     TRACE.edge_access = PC(rbs_edge_access);
     TRACE.port = PHYS(RBS_PORT);
-    TRACE.memory = get_memory_size();
+    TRACE.memory = memory;
     TRACE.ri_before = refresh_read(RI);
     TRACE.busy_before = accu_refresh_devices_busy();
     TRACE.vi_before = vi[0];
@@ -351,6 +371,11 @@ static void bank_status(struct accu_result *result)
             TRACE.flags |= BAD_STATUS;
         observe_edges();
     }
+    if (TRACE.memory == 0x800000) {
+        TRACE.version = 3;
+        observe_progressive(&PROGRESSIVE, accu_test_selected_argument == 1);
+        TRACE.flags |= PROGRESSIVE.flags;
+    }
 done:
     TRACE.busy_after = accu_refresh_devices_busy();
     TRACE.ri_after = refresh_read(RI);
@@ -360,7 +385,11 @@ done:
         TRACE.flags |= BAD_SETUP;
 }
 
+static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Progressive successor read controls"}};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_ri_bank_status = {.parameters = &parameters};
+
 ACCU_TEST_TABLE(accu_ri_bank_status_tests) = {
-    {ID, "ri.bank-status-read-only", bank_status, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ID, "ri.bank-status-read-only", bank_status, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_ri_bank_status},
     {0},
 };

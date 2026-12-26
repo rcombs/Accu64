@@ -1243,7 +1243,7 @@ ID | Test | Run | Registration
 1592 | cpu.resident-word-address-overlap (CPU clocks) | [`rwo_test`](../src/memory/resident_word_overlap.inc#L226) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L434)
 1593 | cpu.horizontal-return-to-hit (CPU clocks) | [`rht_test`](../src/dcache/horizontal_return_to_hit.inc#L486) → [`rht_run`](../src/dcache/horizontal_return_to_hit.inc#L415) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L436)
 1594 | cpu.horizontal-return-to-hit-reciprocal (CPU clocks) | [`rht_full`](../src/dcache/horizontal_return_to_hit.inc#L490) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L438)
-1595 | ri.bank-status-read-only | [`bank_status`](../src/rdram/ri_bank_status.c#L236) | [`ri_bank_status.c`](../src/rdram/ri_bank_status.c#L364)
+1595 | ri.bank-status-read-only | [`bank_status`](../src/rdram/ri_bank_status.c#L251) | [`ri_bank_status.c`](../src/rdram/ri_bank_status.c#L393)
 1596 | rsp.short-packet-cpu-crossover | [`run`](../src/sp/sp_short_packet.c#L481) | [`sp_short_packet.c`](../src/sp/sp_short_packet.c#L592)
 1597 | rdp.crossed-row-cpu-pressure | [`fixture`](../src/rdp/rdp_crossed_pressure.c#L764) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L682) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L777)
 1598 | rdp.span-destination-read-ahead (Count) | [`fixture`](../src/rdp/rdp_span_read_ahead.c#L389) | [`rdp_span_read_ahead.c`](../src/rdp/rdp_span_read_ahead.c#L472)
