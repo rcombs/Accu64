@@ -8546,3 +8546,56 @@ The archives retain the scoped ROMs, raw packets, matched
 contrasts, the archived native-control replay, and build and
 host checks under `Accu64Validation/runs/rso2-mirror-tap-split-33a6635c0f13-scoped/`.
 [Fixture and decoder](../cpu.md#mirrored-visible-refill-tap-splits)
+
+## RSO2 one-row launch window
+
+The [compare-edge sweep](../cpu.md#one-row-refill-launch-sweep) passed
+all 96 visits in each order on NTSC Expansion Pak hardware booted
+directly from SummerCart64. The existing #797:0x15 passed all 120
+visits, and compact Default again returned exactly 5,189 Count.
+Both refresh BANK values were observed at the graded late cuts.
+
+The fresh halfline-192 Cause brackets span 5 Count. The first load
+at the nominal +256 cut follows the compare by +258…+265 Count
+across the other-region one-row visits. The first-load interval
+at +288 is +290…+297 Count. The old observer's brackets were about
+45 Count wide. The fixture retains the RI transition separately.
+An aggressive sweep of RI up to the compare once reached Cause
+with IP2 already asserted. The final observer stops that MMIO
+poll earlier and keeps a Count before the last clear Cause sample.
+
+| Other-region one-row cut | 8 records, excess through SYNC | 16 records, excess through SYNC |
+| ---: | ---: | ---: |
+| +256 | +26…+42 | +85…+105 |
+| +264 | +18…+56 | +78…+122 |
+| +272 | +26…+50 | +113…+116 |
+| +288 | +32…+53 | +98…+99 |
+
+Each excess subtracts the same-origin empty-V interval in Count.
+At +264, forward rows 42 and 43 share phase 2, BANK 1, and
+intersecting opening and refresh ages. Issue takes 1,178 and 1,123
+Count respectively, with another 26 and 37 Count through SYNC.
+Those earlier arms remain observational. At +272 and +288 the
+16-record interval from issue close through SYNC is 25–26 Count.
+The +288 issue takes 1,154–1,156 Count. The ROM grades those late
+witnesses along with the existing empty-window controls.
+
+The combined ares and Mupen trials reproduce their archived forward
+packets byte for byte. At +288 on the scored ROMs, the 16-record
+through-SYNC excess is 23–26 Count low in ares and 14–25 Count low in
+Mupen among quartets with a common opening and RI aperture, phase and
+BANK. Each trial fails the ROM score in both visit orders with valid
+fixture witnesses. The sweep localizes the persistent deficit to
+measured launch regimes. Individual VI request timing and order
+remain unobserved.
+
+| Order | Scoped ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `6f10916942ed1f63ba131928b85df60212b80140a0016dbcdd48c28e64356faf` | `7ee970e18c82fdb8d0fd8946161d2510734bc53011819696303618160203be89` |
+| Reverse | `1a5c21ac6e6bdab7ee61981a8c5f7a04d0cdcadfe40688e94c2d9a7272e1830f` | `57eefe1cc6031014206428fffa0f8018854d189d2713ddf6519ab317f90fdcc3` |
+
+The addressed request SHA-256 is
+`be451f8b4650e43342571d491498409356551ecbbe3a433f418c4be7e5334b5a`.
+ROMs, original-console and native packets, and matched contrast
+reports are under
+`Accu64Validation/runs/rso2-one-row-launch-window-be451f8b4650-scoped/`.
