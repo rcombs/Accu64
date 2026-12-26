@@ -309,6 +309,7 @@ static MIX_CODE void mixed(struct accu_result *result)
 #include "cop1_triple_issue.inc"
 #include "cop1_load_arithmetic.inc"
 #include "cop1_refill_overlap.inc"
+#include "cop1_refill_prefix.inc"
 #include "cop1_grouped_interlocks.inc"
 #include "cop1_refill_recurrence.inc"
 #include "cop1_integer_backedge.inc"
@@ -345,6 +346,8 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         integer_refill_backedge(result);
     else if (accu_test_argument() == COP1_TRIPLE_REPLACEMENT)
         triple_replacement(result);
+    else if (accu_test_argument() == COP1_REFILL_PREFIX || accu_test_argument() == COP1_REFILL_PREFIX_REVERSE)
+        refill_visible_prefix(result, accu_test_argument());
     else
         mixed(result);
 }

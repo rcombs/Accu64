@@ -425,6 +425,8 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_CONVERSION_OPERANDS, COP1_CONVERSION_OPERANDS, 1, "Conversion operands and FPRs"},
     {COP1_INTEGER_BACKEDGE, COP1_INTEGER_BACKEDGE, 1, "Integer refill and backedge"},
     {COP1_TRIPLE_REPLACEMENT, COP1_TRIPLE_REPLACEMENT, 1, "Triple replacement timing"},
+    {COP1_REFILL_PREFIX, COP1_REFILL_PREFIX, 1, "Visible refill prefixes"},
+    {COP1_REFILL_PREFIX_REVERSE, COP1_REFILL_PREFIX_REVERSE, 1, "Reverse visible refill prefixes"},
 };
 
 static const struct accu_parameters parameters_797 = {

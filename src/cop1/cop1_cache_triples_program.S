@@ -161,6 +161,10 @@ accu_triples_image:
     ctc1    $zero,$31
     sync
 
+#if defined DCT_REFILL_PROFILE && !defined DCT_RECURRENCE_PROFILE
+    .globl rso_beam_setup
+rso_beam_setup:
+#endif
     lui     $a3,0xa440
     mfc0    $t0,$9
     lui     $t8,0x0020
@@ -345,6 +349,8 @@ irb_close:
 #ifdef DCT_RECURRENCE_PROFILE
     lw      $t9,DCT_RECORDS*DCT_STRIDE-DCT_LINE($s1)
 #else
+    .globl rso_tail_load
+rso_tail_load:
     lw      $t9,-DCT_LINE($s4)
 #endif
     xori    $t9,$t9,0x1234
@@ -367,6 +373,10 @@ irb_close:
     lw      $t2,16($a3)
     mfc0    $t3,$9
     cfc1    $t6,$31
+#if defined DCT_REFILL_PROFILE && !defined DCT_RECURRENCE_PROFILE
+    .globl rso_save_open
+rso_save_open:
+#endif
     sw      $s5,DCT_OPEN+0($s0)
     sw      $s6,DCT_OPEN+4($s0)
     sw      $t0,DCT_OPEN+8($s0)
@@ -390,6 +400,8 @@ rrp_last_witness:
 #ifdef DCT_RECURRENCE_PROFILE
     cache   0x05,DCT_RECORDS*DCT_STRIDE-DCT_LINE($s1)
 #else
+    .globl rso_tail_tag
+rso_tail_tag:
     cache   0x05,-DCT_LINE($s4)
 #endif
     nop
@@ -419,6 +431,10 @@ rrp_last_witness:
     bnez    $t6,1b
      addiu  $s1,$s1,DCT_STRIDE
     move    $v0,$zero
+#if defined DCT_REFILL_PROFILE && !defined DCT_RECURRENCE_PROFILE
+    .globl rso_restore_registers
+rso_restore_registers:
+#endif
 .Lreturn:
     mtc0    $fp,$28
     mtc0    $gp,$29

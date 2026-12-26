@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RSO1 refill overlap and compare signed Count brackets."""
+"""Decode COP1 refill overlap and compare signed Count brackets."""
 
 import argparse
 from hashlib import sha256
@@ -11,6 +11,8 @@ from check_cop1_triple_issue import elapsed
 
 HEADER = struct.Struct(">22I")
 ROW = struct.Struct(">55I")
+PREFIX = struct.Struct(">65I")
+PREFIX_LENGTHS = (1, 2, 3, 4, 5, 6, 7, 8, 16, 32)
 ADVANCE = (0, 1, 2, 3, 4, 6, 8)
 CASES = ("warm", "all_clean", "middle_last_clean", "last_clean", "middle_dirty", "middle_last_dirty")
 MASKS = ((0, 0), (7, 0), (6, 0), (4, 0), (7, 2), (7, 6))
@@ -24,6 +26,8 @@ METRICS = ("issue", "tail", "sync", "total")
 
 
 def decode(raw):
+    if raw[:4] == b"RSO2":
+        return decode_prefix(raw)
     if len(raw) < HEADER.size:
         raise ValueError("Truncated RSO1 header")
     (magic, version, complete, flags, stride, visits, visit_rows, demand, alias, scan,
@@ -52,6 +56,47 @@ def decode(raw):
                 physical=dict(demand=demand, alias=alias, scan=scan, tail=tail),
                 cached=dict(spill=spill, live=live, code=code, loop=loop, middle=middle,
                             runway=runway, consumer=consumer))
+
+
+def decode_prefix(raw):
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated RSO2 header")
+    (_, version, complete, flags, stride, expected, argument, duration, demand, alias, scan, spill,
+     live, code, loop, middle, last, consumer, tail, record_stride, line, scan_hash) = HEADER.unpack_from(raw)
+    header_size = HEADER.size + (4 if version == 2 else 0)
+    if (version not in (1, 2) or argument not in (0, 17, 18) or stride != PREFIX.size or
+            expected != ((2 if version == 2 else 4) if not argument else 80) or complete > expected or
+            (complete < expected and not flags) or len(raw) != header_size + complete * stride or
+            (record_stride, line, consumer - last, tail - demand) != (80, 192, 4, 2544)):
+        raise ValueError("Invalid RSO2 header or packet length")
+    reverse = argument == 18
+    lengths = (8,) if not argument else PREFIX_LENGTHS
+    cases = (1,) if expected == 2 else (1, 0) if reverse else (0, 1)
+    schedule = tuple((mode, launch, case, n) for mode in (reverse, not reverse)
+                     for launch in ((256,) if not argument else ((896, 256) if reverse else (256, 896)))
+                     for case in cases
+                     for n in (lengths[::-1] if reverse else lengths))
+    rows = []
+    for i, raw_row in enumerate(PREFIX.iter_unpack(raw[header_size:])):
+        values, fields = raw_row[:55], raw_row[55:]
+        origin, open_a, open_b, ri_lo, ri_hi, ri_before, ri_after, prime, phase, records = fields
+        visible, profile, advance, aliased, invalid, dirty, error = values[1], *values[3:9]
+        if ((visible, values[49], profile, records) != schedule[i] or values[50] or advance or invalid or dirty or
+                aliased != 7 * profile or error & ~flags or phase >= 6):
+            raise ValueError(f"Invalid RSO2 visit metadata in row {i}")
+        row = observation(values, consumer, CASES[profile])
+        opening = row["count"][0]
+        actual_phase = (2 * (elapsed(origin, opening) % 3) + elapsed(open_a, open_b) - 1) % 6
+        rows.append(row | dict(records=records, phase=phase, actual_phase=actual_phase if not error else None,
+                               origin=origin, opening_samples=[open_a, open_b, opening], prime=prime,
+                               ri_edge=[ri_lo, ri_hi], launch_ri=[ri_before, ri_after],
+                               refresh_age=[elapsed(ri_hi, opening), elapsed(ri_lo, opening)]))
+    return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags, argument=argument,
+                elapsed_count=duration, record_stride=record_stride, line=line, scan_hash=scan_hash, rows=rows,
+                legacy_count=struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None,
+                physical=dict(demand=demand, alias=alias, scan=scan, tail=tail),
+                cached=dict(spill=spill, live=live, code=code, loop=loop, middle=middle, last=last,
+                            consumer=consumer))
 
 
 def observation(row, consumer, case):
@@ -83,6 +128,9 @@ def difference(name, positive, negative):
 
 
 def contrasts(packet):
+    if "argument" in packet:
+        yield from prefix_contrasts(packet)
+        return
     index = {(r["visit"], r["visible"], r["launch"], r["case"], r["independent"], r["advance"]): r
              for r in packet["rows"] if not r["flags"]}
     for (visit, visible, launch, case, independent, advance), row in index.items():
@@ -119,6 +167,19 @@ def contrasts(packet):
             control = index.get(group + (case, True, advance))
             if control:
                 yield difference("dependent_minus_independent", [row], [control])
+
+
+def prefix_contrasts(packet):
+    index = {(r["launch"], r["case"], r["records"], r["visible"]): r for r in packet["rows"] if not r["flags"]}
+    for (launch, case, records, visible), row in index.items():
+        control = index.get((launch, case, records, False))
+        if not visible or control is None:
+            continue
+        fresh = max(row["refresh_age"][0], control["refresh_age"][0])
+        stale = min(row["refresh_age"][1], control["refresh_age"][1])
+        yield difference("visible_minus_empty", [row], [control]) | dict(
+            records=records, phase=row["phase"], matched_refresh_age=[fresh, stale] if fresh <= stale else None,
+            same_bank=not ((row["launch_ri"][0] ^ control["launch_ri"][0]) & 0x10000))
 
 
 def main():
