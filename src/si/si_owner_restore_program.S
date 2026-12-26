@@ -5,9 +5,96 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.4.si_owner_restore,"a",@progbits
     .balign 32
-    .globl si_owner_restore_image,si_owner_restore_poll,si_owner_restore_end,si_owner_recent_adjacent
+    .globl si_owner_restore_lead,si_owner_restore_image,si_owner_restore_poll,si_owner_restore_end,si_owner_recent_adjacent
+/* Follow the quiet PIF program with the PXR1 k=1 or k=166 acquisition.
+   The final read excludes a two-word deferral and projects the offer
+   inside the post-refresh aperture. */
+si_owner_restore_lead:
+.Lguard_train:
+    li      $t0,ACCU_SCRATCH_BASE + ACCU_SI_STREAM_CODE_OFFSET - SOW_PREFIX
+    addiu   $t1,$t0,SOW_PREFIX
+.Lguard_warm:
+    cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,.Lguard_warm
+     nop
+    li      $s5,37                /* k=166. */
+    li      $s6,3
+    li      $t0,SOW_RECENT_DELAY
+    bne     $a1,$t0,.Lguard_first
+     nop
+    li      $s5,11                /* k=1. */
+    move    $s6,$zero
+.Lguard_first:
+    lw      $s1,4($t9)
+    or      $s1,$s1,$zero
+    mfc0    $s4,$9
+    lw      $t0,SOW_REFERENCE($a0)
+    subu    $t0,$s4,$t0
+    li      $t1,SOW_FIRST_GUARD_LIMIT
+    sltu    $t0,$t1,$t0
+    bnez    $t0,.Lguard_lost
+     nop
+    move    $t4,$zero             /* Consecutive prompt intervals. */
+    li      $t5,-PXR_LIMIT         /* No observed deferral yet. */
+    li      $t6,PXR_LIMIT
+.Lguard_step:
+    move    $s3,$s4
+    lw      $s1,4($t9)
+    or      $s1,$s1,$zero
+    mfc0    $s4,$9
+    subu    $t0,$s4,$s3
+    addiu   $t0,$t0,-(31*SIR_PERIOD_COUNT-2)
+    sltiu   $t1,$t0,5
+    bnez    $t1,.Lguard_prompt
+     addiu  $t6,$t6,-1
+    addiu   $t0,$t0,-SIR_PERIOD_COUNT
+    sltiu   $t1,$t0,5
+    bnez    $t1,.Lguard_deferred
+     addiu  $t0,$t0,-SIR_PERIOD_COUNT
+    sltiu   $t1,$t0,5
+    beqz    $t1,.Lguard_lost
+     nop
+.Lguard_deferred:
+    move    $t5,$zero
+    b       .Lguard_match
+     move   $t4,$zero
+.Lguard_prompt:
+    addiu   $t4,$t4,1
+    addiu   $t5,$t5,1
+.Lguard_match:
+    sltu    $t1,$t4,$s5
+    beqz    $t1,.Lguard_bank
+     nop
+    bne     $t5,$s6,.Lguard_next
+     nop
+.Lguard_bank:
+    subu    $t0,$s4,$s2
+    addu    $t0,$t0,$a1
+    addiu   $t0,$t0,4
+    sll     $t1,$t0,1
+    addu    $t0,$t0,$t1
+    sll     $t0,$t0,1
+    li      $t1,SOW_GUARD_BANK_PERIOD
+    divu    $zero,$t0,$t1
+    mfhi    $t0
+    addiu   $t0,$t0,-(SOW_GUARD_MIN_AGE+SOW_GUARD_MARGIN)*PXR_BANK_SCALE
+    sltu    $t1,$t0,$s7
+    bnez    $t1,.Lguard_acquired
+     nop
+.Lguard_next:
+    bnez    $t6,.Lguard_step
+     nop
+.Lguard_lost:
+    b       .Lreturn
+     move   $v0,$zero
+.Lguard_acquired:
+    b       .Lgate
+     move   $s2,$s4
+    .org si_owner_restore_lead+SOW_PREFIX
 /* a0 = output, a1 = Count delay from the dependent guard read,
-   a2 = absolute Count for the settled guard LW.
+   a2 = upper Count of the BANK bracket,
+   a3 = width of the permitted projected window, in sixths of Count.
    SI_DRAM is already set and the preceding direct write is acknowledged.
    The entire copied path is warmed again for each arm. All live state
    from the closing PIF read through ACK stays in registers. */
@@ -31,6 +118,7 @@ si_owner_restore_image:
     bne     $t0,$t1,.Lwarm
      move   $s2,$a2
 
+    move    $s7,$a3
     lui     $a2,0xa480
     lui     $a3,0xa430
     li      $t9,0xbfc007c0
@@ -39,13 +127,7 @@ si_owner_restore_image:
     lw      $t1,8($a3)
     b       .Lprepare_guard
      sw     $t0,SOW_BEFORE($a0)
-    nop                            /* Preserve the final guard and offer PCs. */
-.Lguard:
-    lw      $s1,4($t9)
-    or      $s1,$s1,$zero
-    /* VR4300 UM §6.3.3. The dependent PIF guard read closes on the
-       serial return cadence, which is the origin of both delays. */
-    mfc0    $s2,$9
+    .space  12                    /* Preserve the timed gate and offer PCs. */
 .Lgate:
     mfc0    $t0,$9
     subu    $t0,$t0,$s2
@@ -166,6 +248,7 @@ si_owner_restore_poll:
     sw      $t5,SOW_IDLE+4($a0)
     sw      $t6,SOW_IRQ($a0)
     sw      $t7,SOW_IRQ+4($a0)
+.Lreturn:
     ld      $s0,0($sp)
     ld      $s1,8($sp)
     ld      $s2,16($sp)
@@ -196,17 +279,8 @@ si_owner_restore_poll:
 
 .Lprepare_guard:
     sw      $t1,SOW_BEFORE+4($a0)
-    lw      $s0,0($t9)
-    li      $t0,SOW_RECENT_DELAY
-    beq     $a1,$t0,.Lguard
-     nop
-.Lwait_guard:
-    mfc0    $t0,$9
-    subu    $t0,$t0,$s2
-    bltz    $t0,.Lwait_guard
-     nop
-    b       .Lguard
-     nop
+    b       .Lguard_train
+     lw     $s0,0($t9)
     .balign 32
 si_owner_restore_main_end:
 
@@ -286,20 +360,8 @@ si_owner_recent_adjacent:
     sw      $t5,SOW_ADJ_FIRST($a0)
     sw      $k0,SOW_ADJ_FIRST+4($a0)
     sw      $t6,SOW_ADJ_FIRST+8($a0)
-    beqz    $v0,.Ladj_return
-     sw     $t7,SOW_ADJ_FIRST+12($a0)
-    /* The recent guard follows the ACK within this same warmed image.
-       Stage its packet without returning through the caller's code. */
-    lw      $t0,SOW_ADJ_SOURCE($a0)
-    sw      $t0,0($t8)
-    sync
-    lw      $a0,SOW_ADJ_RESTORE($a0)
-    li      $a1,SOW_RECENT_DELAY
-    b       si_owner_restore_image
-     move   $a2,$zero
-.Ladj_return:
     jr      $ra
-     nop
+     sw     $t7,SOW_ADJ_FIRST+12($a0)
 .Ladj_late:
     jr      $ra
      li     $v0,-1

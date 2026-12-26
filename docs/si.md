@@ -1103,21 +1103,32 @@ PIF serial phase. WR64B opens 144 or 8,400 Count after that
 reference, both whole multiples of the 48-Count serial period.
 The opening must fall within eight Count of the programmed delay.
 
-For the settled restore, a BANK bracket precedes the guard read.
-The copied worker waits for the BANK-relative opening of the final
-PIF read after warming the sampler and reading the first word. The
-8,400-Count guard-relative gate places WR64B after the fourth projected
-refresh opportunity and keeps retirement before the next one. The ROM checks
-the realized phase and the post-ACK BANK state. The recent adjacent
-arm also anchors its direct predecessor to BANK after the setup
-upload. Its copied worker fills the instruction and report lines before the
-next BANK-relative aperture and keeps the first status/MI sample,
-normal ACK and restore entry in the warmed path. The restore keeps the
-short guard-relative gate and checks the realized opening after the third
-refresh opportunity. The post-ACK sample follows the fourth opportunity
-and must show the same BANK as the anchor. The recent single
-and spaced arms use the short guard-relative gate alone. SOW1
-version 2 appends the BANK brackets after the trial array.
+The parked VI uses a 4,096-clock blank line with refresh still enabled
+throughout the NTSC ownership sweep. The fixture lets the new cadence
+settle before the first arm. A BANK bracket precedes each guard train.
+The warm-up poll can suppress a transition, so the guard projects from
+the subsequent witnessed edge without counting opportunities from warm-up.
+The first guard read must close within 32,768 Count of the direct
+ACK. The warmed worker then observes prompt and deferred PIF reads
+within the existing 2,048-read PXR1 acquisition limit. The recent offer
+uses the first close after a witnessed deferral or 11 uninterrupted
+prompt reads. The settled offer uses three prompt reads after a
+witnessed deferral or 37 uninterrupted prompt reads. Both apply the
+PXR1 model to exclude a two-word deferral at the respective offer.
+The selected guard projects WR64B 128–896 Count after a refresh
+opportunity for the recent restore and 128–1,024 Count after one for
+the settled restore. Both apertures leave time for retirement before
+the next opportunity.
+
+The ROM checks the realized opening and post-ACK BANK state before the
+next opportunity. The recent
+adjacent arm anchors its direct predecessor to BANK after the setup
+upload. Its copied worker fills the instruction and report lines before
+the next BANK-relative aperture and keeps the first status/MI sample
+and ACK in the warmed path. The restore then uses the same guard train
+as the other arms. The original line timing is restored before the
+follow-up sweeps. SOW1 version 2 appends the restore BANK brackets
+after the trial array.
 
 The copied sampler warms every instruction line before that read,
 including the polling line on the first restore. It keeps state

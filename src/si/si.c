@@ -2096,20 +2096,16 @@ enum { OWNER_FIRST, OWNER_SECOND, OWNER_OPERATIONS };
 enum { OWNER_START, OWNER_IO, OWNER_DMA, OWNER_IDLE, OWNER_IRQ, OWNER_ACK, OWNER_EDGES };
 enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16,
        OWNER_TIMING = 32, OWNER_RAW_STATUS = 64 };
-enum { OWNER_SETTLED_DELAY = 175 * SIR_PERIOD_COUNT };
 enum {
     OWNER_RI_BANK = 0x10000, OWNER_RI_ENABLE = 0x20000,
-    OWNER_REFRESH_PERIOD = 2979, OWNER_SETTLED_REFRESHES = 4,
-    OWNER_SETTLED_GUARD_AGE = 2720, OWNER_SETTLED_MIN_AGE = 128, OWNER_SETTLED_MAX_AGE = 384,
-    OWNER_RECENT_DIRECT_AGE = 128, OWNER_RECENT_REFRESHES = 3,
-    OWNER_RECENT_MIN_AGE = 128, OWNER_RECENT_MAX_AGE = 512,
+    OWNER_REFRESH_PERIOD = SOW_GUARD_BANK_PERIOD / PXR_BANK_SCALE,
+    OWNER_RECENT_DIRECT_AGE = 128,
 };
 
 struct owner_sample { uint32_t lo, hi, status, mi; };
 struct owner_recent {
     uint32_t lo, hi, immediate, returned, end_status;
     struct owner_sample first, ack;
-    uint32_t restore, source;
 };
 struct owner_operation {
     uint32_t lo, hi;
@@ -2149,13 +2145,13 @@ _Static_assert(offsetof(struct owner_restore, words) == SOW_WORDS &&
                offsetof(struct owner_restore, ack) == SOW_ACK &&
                sizeof(struct owner_restore) == SOW_BYTES &&
                sizeof(struct owner_packet) <= ACCU_probe_packet_BYTES, "SOW1 sampler and trace layout");
-extern const uint32_t si_owner_restore_image[], si_owner_restore_poll[], si_owner_restore_end[];
+_Static_assert(QUIET_COUNT == SOW_FIRST_GUARD_LIMIT, "SOW1 ACK to first guard limit");
+extern const uint32_t si_owner_restore_lead[], si_owner_restore_image[], si_owner_restore_poll[], si_owner_restore_end[];
 extern const uint32_t si_owner_recent_adjacent[];
 _Static_assert(offsetof(struct owner_recent, first) == SOW_ADJ_FIRST &&
                offsetof(struct owner_recent, ack) == SOW_ADJ_ACK &&
-               offsetof(struct owner_recent, restore) == SOW_ADJ_RESTORE &&
-               offsetof(struct owner_recent, source) == SOW_ADJ_SOURCE &&
                sizeof(struct owner_recent) == SOW_ADJ_BYTES &&
+               ACCU_si_scratch_OFFSET + ACCU_si_scratch_BYTES <= ACCU_SI_STREAM_CODE_OFFSET - SOW_PREFIX &&
                SOW_CODE_BYTES <= ACCU_si_stream_code_BYTES &&
                ACCU_SI_STREAM_CODE_OFFSET + SOW_CODE_BYTES + SOW_ADJ_BYTES <= ACCU_probe_packet_OFFSET,
                "SOW1 recent adjacent fixed report");
@@ -2265,35 +2261,27 @@ static bool owner_bank_edge(struct owner_bank *bank)
     }
 }
 
-static void owner_check_restore(struct owner_trial *r, struct owner_bank *bank, bool complete)
+static void owner_check_restore(struct owner_trial *r, struct owner_bank *bank,
+                                bool complete, unsigned max_offer_age)
 {
     struct owner_restore *const s = &r->restore;
-    const bool settled = r->delay == OWNER_SETTLED_DELAY;
-    if (settled) {
-        bank->after = refresh_read(0xa4700010u);
-        bank->after_count = count_now();
-        const uint32_t opportunities = OWNER_SETTLED_REFRESHES * OWNER_REFRESH_PERIOD;
-        const uint32_t min_age = s->issue[0] - bank->edge.upper - opportunities;
-        const uint32_t max_age = s->issue[1] - bank->edge.lower - opportunities;
-        if ((bank->after ^ bank->before) != ((OWNER_SETTLED_REFRESHES & 1) ? OWNER_RI_BANK : 0) ||
-            min_age < OWNER_SETTLED_MIN_AGE || max_age > OWNER_SETTLED_MAX_AGE ||
-            bank->after_count - bank->edge.lower >= opportunities + OWNER_REFRESH_PERIOD - 96)
-            r->failed |= OWNER_SETUP;
-    } else if (bank->before) {
-        /* The recent adjacent arm places the restore after three BANK
-           opportunities from the direct launch anchor. The return
-           witness catches the following BANK update. */
-        bank->after = refresh_read(0xa4700010u);
-        bank->after_count = count_now();
-        const uint32_t opportunities = OWNER_RECENT_REFRESHES * OWNER_REFRESH_PERIOD;
-        const uint32_t min_age = s->issue[0] - bank->edge.upper - opportunities;
-        const uint32_t max_age = s->issue[1] - bank->edge.lower - opportunities;
-        if (bank->after != bank->before ||
-            min_age < OWNER_RECENT_MIN_AGE || max_age > OWNER_RECENT_MAX_AGE ||
-            bank->after_count - bank->edge.upper < opportunities + OWNER_REFRESH_PERIOD ||
-            bank->after_count - bank->edge.lower >= opportunities + 2 * OWNER_REFRESH_PERIOD - 96)
-            r->failed |= OWNER_SETUP;
+    if (!s->issue[0] && !s->issue[1]) {
+        r->failed |= OWNER_SETUP;
+        return;
     }
+    bank->after = refresh_read(0xa4700010u);
+    bank->after_count = count_now();
+    const uint32_t earliest = (s->issue[0] - bank->edge.upper) * PXR_BANK_SCALE;
+    const uint32_t latest = (s->issue[1] - bank->edge.lower) * PXR_BANK_SCALE;
+    const uint32_t opportunities = earliest / SOW_GUARD_BANK_PERIOD;
+    const uint32_t min_age = earliest - opportunities * SOW_GUARD_BANK_PERIOD;
+    const uint32_t max_age = latest - opportunities * SOW_GUARD_BANK_PERIOD;
+    const uint32_t after = (bank->after_count - bank->edge.lower) * PXR_BANK_SCALE;
+    if ((bank->after ^ bank->before) != ((opportunities & 1) ? OWNER_RI_BANK : 0) ||
+        min_age < SOW_GUARD_MIN_AGE * PXR_BANK_SCALE ||
+        max_age > max_offer_age * PXR_BANK_SCALE ||
+        after >= (opportunities + 1) * SOW_GUARD_BANK_PERIOD - 96 * PXR_BANK_SCALE)
+        r->failed |= OWNER_SETUP;
     r->words[0] = s->words[0];
     r->words[1] = s->words[1];
     if (!complete || (s->before[0] & (SI_BUSY | SI_INTERRUPT)) || (s->before[1] & MI_SI) ||
@@ -2302,8 +2290,7 @@ static void owner_check_restore(struct owner_trial *r, struct owner_bank *bank, 
         r->failed |= OWNER_WR64B;
         return;
     }
-    if (s->reference - r->direct_ack > QUIET_COUNT ||
-        s->issue[0] - s->reference - r->delay > 8)
+    if (s->issue[0] - s->reference - r->delay > 8)
         r->failed |= OWNER_SETUP;
 }
 
@@ -2312,21 +2299,25 @@ static void owner_restore_packet(struct owner_trial *r, struct owner_bank *bank,
 {
     si[SI_DRAM] = physical(work->saved);
     fence();
-    /* Place the settled offer after the fourth refresh opportunity.
-       The first edge search warms the observer after a copied worker. */
-    const bool settled = r->delay == OWNER_SETTLED_DELAY;
-    if (settled) {
-        struct owner_bank warm;
-        owner_bank_edge(&warm);
-        if (!owner_bank_edge(bank)) {
-            r->failed |= OWNER_SETUP;
-            return;
-        }
+    /* The guard search projects a PIF-eligible offer from this
+       BANK bracket. The first edge search warms its observer. */
+    typedef bool owner_restore_runner(struct owner_restore *, unsigned, uint32_t, unsigned);
+    owner_restore_runner *const run = (owner_restore_runner *)ACCU_SCRATCH(si_stream_code);
+    const unsigned max_offer_age = r->delay == SOW_SETTLED_DELAY ? SOW_SETTLED_MAX_AGE : SOW_RECENT_MAX_AGE;
+    struct owner_bank warm;
+    /* The warm-up poll can suppress a BANK transition. Take the next
+       witnessed edge as the origin without counting from warm-up. */
+    owner_bank_edge(&warm);
+    if (owner_bank_edge(bank)) {
+        const unsigned uncertainty = bank->edge.upper - bank->edge.lower;
+        const unsigned window = (max_offer_age - SOW_GUARD_MIN_AGE -
+                                 2 * SOW_GUARD_MARGIN - uncertainty) * PXR_BANK_SCALE;
+        r->restore.reference = r->direct_ack;
+        const bool complete = run(&r->restore, r->delay, bank->edge.upper, window);
+        owner_check_restore(r, bank, complete, max_offer_age);
+    } else {
+        r->failed |= OWNER_SETUP;
     }
-    const uint32_t guard = settled ? bank->edge.upper + OWNER_SETTLED_GUARD_AGE : 0;
-    const bool complete = ((bool (*)(struct owner_restore *, unsigned, uint32_t))ACCU_SCRATCH(si_stream_code))
-        (&r->restore, r->delay, guard);
-    owner_check_restore(r, bank, complete);
 }
 
 static void owner_restore_legacy(struct owner_trial *r, volatile struct si_scratch *work, uint32_t origin)
@@ -2425,20 +2416,20 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
     struct owner_operation *const first = &r->op[OWNER_FIRST];
     uint32_t origin;
     bool acknowledged = false;
-    bool restored = false;
     if (ntsc && r->arm == OWNER_ADJACENT && r->delay == SOW_RECENT_DELAY) {
         /* The copied predecessor warms before the next BANK-relative
            aperture, then owns the first status/MI sample and ACK. */
         struct owner_bank warm;
         owner_bank_edge(&warm);
-        if (!owner_bank_edge(bank)) {
+        struct owner_bank direct_bank;
+        if (!owner_bank_edge(&direct_bank)) {
             r->failed = OWNER_SETUP;
             return;
         }
-        origin = bank->edge.upper + OWNER_REFRESH_PERIOD + OWNER_RECENT_DIRECT_AGE;
+        origin = direct_bank.edge.upper + OWNER_REFRESH_PERIOD + OWNER_RECENT_DIRECT_AGE;
         void *const code = ACCU_SCRATCH(si_stream_code);
         struct owner_recent *const sample = code + SOW_CODE_BYTES;
-        *sample = (struct owner_recent){.restore = (uintptr_t)&r->restore, .source = physical(work->saved)};
+        *sample = (struct owner_recent){0};
         const int status = ((int (*)(struct owner_recent *, uint32_t, uint32_t, uint32_t))
             (code + 4 * (si_owner_recent_adjacent - si_owner_restore_image)))(sample, origin, tag, ~guard);
         if (status < 0) {
@@ -2456,7 +2447,6 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
         if (sample->ack.hi) {
             first->edge[OWNER_ACK] = sample->ack;
             acknowledged = true;
-            restored = status != 0;
             if ((sample->ack.status & SI_BUSY) || (sample->ack.mi & MI_SI))
                 r->failed |= OWNER_DIRECT;
         }
@@ -2490,9 +2480,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
     if (!(r->failed & OWNER_DIRECT)) {
         const struct owner_operation *const predecessor = r->arm == OWNER_SPACED ? &r->op[OWNER_SECOND] : first;
         r->direct_ack = origin + predecessor->edge[OWNER_ACK].hi;
-        if (acknowledged)
-            owner_check_restore(r, bank, restored);
-        else if (ntsc)
+        if (ntsc)
             owner_restore_packet(r, bank, work);
         else
             owner_restore_legacy(r, work, origin);
@@ -2594,6 +2582,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     const bool ntsc = tv == TV_NTSC;
     const unsigned cells = ntsc ? OWNER_CELLS : OWNER_ARMS;
     void *const runner = ACCU_SCRATCH(si_stream_code);
+    struct refresh_vi_horizontal saved_horizontal = {0};
     if (ntsc) {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         accu_probe_save_video();
@@ -2603,7 +2592,12 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
             accu_exact(result, OWNER_SETUP, 0);
             return;
         }
-        accu_install_code(runner, si_owner_restore_image, bytes);
+        accu_install_code(runner - SOW_PREFIX, si_owner_restore_lead, SOW_PREFIX + bytes);
+        /* Keep refresh active and drain the inherited line before using
+           the longer blank-line cadence for any of the ownership arms. */
+        refresh_vi_match_ntsc(&saved_horizontal, SOW_GUARD_TOTAL);
+        const uint32_t changed = refresh_count();
+        while (refresh_count() - changed < TICKS_FROM_US(180)) {}
     }
     static struct owner_packet layout ACCU_TRACE_LAYOUT;
     struct owner_packet *const packet = accu_trace_work(&layout, sizeof layout);
@@ -2621,10 +2615,15 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         struct owner_trial *const r = &owner_trials[owner_count++];
         r->arm = cell % OWNER_ARMS;
         if (ntsc)
-            r->delay = cell < OWNER_ARMS ? SOW_RECENT_DELAY : OWNER_SETTLED_DELAY;
+            r->delay = cell < OWNER_ARMS ? SOW_RECENT_DELAY : SOW_SETTLED_DELAY;
         owner_trial(r, &packet->bank[i], ntsc);
         if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
             break;
+    }
+    if (ntsc) {
+        refresh_vi_restore_horizontal(&saved_horizontal);
+        const uint32_t changed = refresh_count();
+        while (refresh_count() - changed < TICKS_FROM_US(180)) {}
     }
 
     if (ntsc && owner_count == OWNER_TRIALS) {
