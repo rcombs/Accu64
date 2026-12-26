@@ -725,7 +725,36 @@ quiet-relative terminal and drain delay.
 The ROM scores the exact quiet matrix and the conservative early
 flank using local witnessed BANK brackets. It scores common-grid
 opening spread and the functional witnesses in every visit.
-Individual crossing delays and the host clock fit remain diagnostic.
+
+The version 15 host check also scores every terminal span. It
+uses each ROS1 marker's return time, returned BANK bit and later
+BANK confirmation to select a register-strobe interval. The
+checker finds the feasible period and epoch range for each boot
+from the common interval constraints. It tests every fifth
+scheduled marker against the training clock before using all
+markers to project the store openings. The projection retains
+the full feasible period range. The RAM timings and the drain
+stamp stay outside the reference fit.
+
+For the phase-4 opening, let `E` be the projected edge in
+half CPU clocks relative to the opening stamp. The refresh
+slot is `ceil((E - 1) / 3)`. Clean demands use slots
+`31*i` and retain the previous parcel for 12 slots. After
+the ninth demand, the mixed path puts the victim write at
+slot 27 and the next demand at slot 40 relative to the start
+of a 47-slot turn. The last demand is at slot 288 for ten
+mixed lines and 335 for eleven. Refresh can delay the
+terminal when it reaches that demand's slot. The succeeding
+slot already has the quiet terminal span.
+
+For the next victim or demand, the model adds 54 slots
+from the later of the refresh edge and the previous service
+end, then subtracts that operation's scheduled issue slot.
+It converts the resulting delay to a terminal span using
+phase-4 CPU rounding. The host check requires the observed
+terminal span to match at least one independently admitted
+slot for each visit. It reports when the edge admits more
+than one result. The separate drain span remains diagnostic.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dirty-stream-clock.z64 2467 1b
