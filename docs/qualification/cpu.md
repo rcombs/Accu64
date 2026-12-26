@@ -8670,3 +8670,65 @@ The addressed request SHA-256 is
 `a5981850fe2929ee6894b2d9dc4b69e4f530c79b4e0da99cd9880361da632fb6`.
 The ROMs, raw packets, and matched prefix analyses are under
 `Accu64Validation/runs/rso2-one-row-prefix-a5981850fe29-scoped/`.
+
+## RSO2 one-row horizontal-end sweep
+
+The [horizontal-end sweep](../cpu.md#one-row-refill-prefixes-with-shorter-horizontal-windows)
+passed 128 visits per order on two independent SummerCart64 ROM-direct
+boots of the NTSC Expansion Pak console. On the same build, #797:0x19
+passed all 128 holdout visits and the #797 Default row matched 5,189
+Count. The host suite ran 431 tests with 42 optional skips.
+
+| #797 parameter | Scoped ROM SHA-256 | Console packet SHA-256 |
+| --- | --- | --- |
+| `0x1b` | `50b718ef6edbac1bbe79738c658b6b467fd8590095349111a8da210bccd2ca9d` | `f799a37a5c61786b6f928f29a09f3b148bf44adb4548c6f140ccb2aaff7ff7f9` |
+| `0x1c` | `eca7f2a332b5430173762957c3b85e95d2f58cacf93af5484dfe5913719778f5` | `d2edb728dbe108223d79eef18ba1cc38e9067581c98bb7269956c09a3c5567a6` |
+
+Both orders retain the preceding scope's phase-2 opening relative to
+the guarded DPC origin. The first access is +274…281 or +290…297
+Count from the fresh VI compare edge. All Cause brackets span five
+Count. RI brackets span 28…79 Count, and both launch BANK values
+occur. Every empty-V visit takes `66 × records + 1` Count to issue
+close, 23 Count for the cold tail and 2 Count for SYNC.
+
+These are signed wider-minus-narrower differences at the +272
+six-record cut. Each comparison shares phase 2, overlapping
+opening and RI brackets, and the observed launch BANK.
+
+| Programmed width change | Boot and BANK | Issue close | Tail | Through SYNC |
+| --- | --- | ---: | ---: | ---: |
+| 60 → 64 | Both, 0 | +11…+12 | −1…0 | +10…+12 |
+| 92 → 96 | Both, 0 | +15…+17 | −1…0 | +15…+16 |
+| 92 → 96 | Forward, 1 | +15 | 0 | +15 |
+| 92 → 96 | Reverse, 1 | +2 | −1 | +1 |
+
+The 60 and 64 comparisons use the shared full-width empty-V
+reference, which cancels. Width 96 has its own empty-V arm. The
+80 → 96 comparison adds 17…18 Count at issue close in BANK 0,
+with the reverse BANK 1 comparison at −1 Count. At five records,
+width 48 already reduces the matched issue excess by 10…15 Count
+relative to width 80. At two records, the issue excess is zero at
+all sampled widths, with 4…9 Count already present in the cold
+tail. The signed 80 → 96 differences at five records range from
+−3 to +2 Count at issue close. This bounds where the extra delay
+appears in the CPU path. The captures leave the number and precise
+order of individual VI grants unresolved.
+
+At seven and eight records, full width adds 20…49 and 27…50 Count
+through SYNC, respectively. Up to 14 Count is in the seven-record
+tail. The +288 six-record full-width issue excess ranges from +18
+to +43 Count on each boot. The complete packet preserves the
+four- and five-record shifted controls and the separate tail and
+SYNC differences.
+
+The pinned ares `48ea86ab` and Mupen `364ab456` trials retain all
+visit guards in both orders. For the six-record +272 cut, their
+native-minus-console issue-excess residuals at width 60 are
++9…+12 and +11…+13 Count, respectively. At width 96 they are
+−14…0 and −14…+3 Count. Each comparison matches both the visible
+and empty-V arms by opening and RI aperture and launch BANK.
+
+The addressed request SHA-256 is
+`c68cd08733b41d9e96c07f6413d052328ff1d8d9565cac1b9876f5eb254c23af`.
+ROMs, packets and analyses are archived under
+`Accu64Validation/runs/rso2-one-row-h-end-c68cd08733b4-scoped/`.
