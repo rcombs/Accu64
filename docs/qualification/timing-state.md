@@ -3817,3 +3817,56 @@ disable edge. Both guarded selections rejected that comparison even
 though all rows completed. In the corrected capture the guarded
 profile records the pause edge with the jump flag clear. The enabled
 profile retains its original jump-to-sham overlap requirement.
+
+## RUT1 quiet turn from uncached RAM to RI
+
+Independent direct NTSC SummerCart64 boots passed #4002 selectors 0,
+1, and 2 on the Expansion Pak console. The compact scope completed
+144 visits and each reciprocal scope completed 1,728. All six
+DPC-relative opening phases were realized at both BANK ages. The
+latest post-close read finished within 922 Count of the earliest
+anchor endpoint under the 940 Count quiet limit. The original
+#1588 selector passed its 120 read timings, 192 edge brackets and
+84 collision cuts using the same candidate. The historical
+#1206–1211 console and native traces are retained alongside the
+new measurements.
+
+At DPC phase 0 the stock RI_REFRESH and RI_SELECT cuts took
+268, 291 and 293 clocks before the register LW, through the LW,
+and through the SRL. The resident control took 268, 269 and 271.
+Both register ports added 22 clocks relative to the resident LW.
+The phase-1 and phase-2 absolute cuts were one and two clocks
+shorter. The separated SRL used the same two clocks from the LW to
+the consumed value as the adjacent SRL with its interlock.
+
+| Schedule | RI_REFRESH and RI_SELECT | Resident |
+| --- | ---: | ---: |
+| Stock | 297 | 273 |
+| Three slots after the RI processing | 300 | 276 |
+| One or two slots before the RI LW, balance afterward | 297 | 276 |
+| Three slots before the RI LW | 300 | 276 |
+| One slot between LW and SRL, with zero to two before LW | 297 | 276 |
+
+The table gives CPU clocks per steady iteration, confirmed by
+the two-minus-one and four-minus-two prefix differences.
+Moving one or two pre-load slots absorbed one clock in the
+short register interval and shifted the full loop by three
+clocks. Inserting the separated SRL at zero pre-slots preserved
+both register-prefix times while shifting the full loop by
+three clocks. This localizes a timing sensitivity between
+completion of the register use and recurrence of the RAM train.
+
+Sealed ares matched the scored timings. Sealed Mupen64Plus held
+the phase and data witnesses and missed the quiet timings. At
+phase 0 the stock Mupen cuts before the LW, through the LW and
+through SRL took 267, 289 and 291 clocks. Its final two stock
+iterations added 588 clocks against 594 on the console and in
+ares. The difference of three clocks per recurring iteration
+matches the 384-Count gap in the historical 256-iteration native
+trace. The startup prefix differences and the stable two-clock
+load-use interval leave the recurring turn as the source of the
+sustained gap.
+
+The exact scoped ROMs, archived #1588 and #1206–1211 witnesses,
+qualified captures and native comparisons are under
+`Accu64Validation/runs/ri-uncached-register-turn-a92c5e0f07d9-scoped/`.
