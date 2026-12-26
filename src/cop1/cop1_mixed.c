@@ -346,7 +346,7 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         integer_refill_backedge(result);
     else if (accu_test_argument() == COP1_TRIPLE_REPLACEMENT)
         triple_replacement(result);
-    else if (accu_test_argument() >= COP1_REFILL_PREFIX && accu_test_argument() <= COP1_REFILL_H_END_REVERSE)
+    else if (accu_test_argument() >= COP1_REFILL_PREFIX && accu_test_argument() <= COP1_REFILL_H_WITNESS)
         refill_visible_prefix(result, accu_test_argument());
     else
         mixed(result);

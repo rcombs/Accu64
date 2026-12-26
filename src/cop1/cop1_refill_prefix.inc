@@ -15,6 +15,9 @@ static const struct rso_h_end_cut rso_h_end_core[] RSOP_DATA = {
 };
 static const struct rso_h_end_cut rso_h_end_flank[] RSOP_DATA = {{272, 2}, {272, 5}, {272, 6}};
 static const struct rso_h_end_cut rso_h_end_ladder[] RSOP_DATA = {{272, 6}};
+static const uint16_t rso_threshold_widths[] RSOP_DATA = {60, 61, 62, 63, 64, 92, 93, 94, 95, 96};
+static const uint16_t rso_witness_widths[] RSOP_DATA = {60, 64};
+static const struct rso_h_end_cut rso_threshold_late[] RSOP_DATA = {{272, 6}, {272, 8}};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
@@ -27,6 +30,9 @@ enum {
     RSO_H_END_CORE = sizeof rso_h_end_core / sizeof *rso_h_end_core,
     RSO_H_END_FLANK = sizeof rso_h_end_flank / sizeof *rso_h_end_flank,
     RSO_H_END_ROWS = RSO_BEAM_FIELDS * (3 * 2 * RSO_H_END_CORE + 4 * RSO_H_END_FLANK + 4),
+    RSO_THRESHOLD_FIELDS = 4,
+    RSO_THRESHOLD_ROWS = 2 * RSO_THRESHOLD_FIELDS * (sizeof rso_threshold_widths / sizeof *rso_threshold_widths + 3),
+    RSO_WITNESS_ROWS = 2 * sizeof rso_witness_widths / sizeof *rso_witness_widths,
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -98,7 +104,7 @@ _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &
                offsetof(struct rso_prefix_report, rows) == 88 &&
                offsetof(struct rso_prefix_row, beam) == 260 && sizeof(struct rso_prefix_row) == 276 &&
                RSO_BEAM_ROWS <= RSO_ONE_ROW_ROWS && RSO_MIRROR_ROWS <= RSO_ONE_ROW_ROWS &&
-               RSO_H_END_ROWS <= RSO_ONE_ROW_ROWS &&
+               RSO_H_END_ROWS <= RSO_ONE_ROW_ROWS && RSO_THRESHOLD_ROWS <= RSO_ONE_ROW_ROWS &&
                sizeof(struct rso_prefix_report) <= ACCU_cache_triples_live_OFFSET - ACCU_probe_packet_OFFSET &&
                RSPX_CODE == ACCU_SCRATCH_BASE + ACCU_wide_arbiter_code_OFFSET &&
                RSPX_CODE_BYTES <= ACCU_wide_arbiter_code_BYTES &&
@@ -261,6 +267,22 @@ static RSOP_CODE void rso_beam_grade(struct accu_result *result, const struct rs
     }
 }
 
+static RSOP_CODE void rso_threshold_grade(struct accu_result *result, const struct rso_prefix_report *p)
+{
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct rso_prefix_row *const r = &p->rows[i];
+        const struct dti_row *const d = &r->rso.dti;
+        const unsigned width = (d->descending & 0x3ffu) - (DCT_VI_H >> 16);
+        if (!d->visible || r->records != 6 || width > 64)
+            continue;
+        /* Both launch BANK values admit a separated issue interval
+           across 61 to 62. Grade every visit at the actual H width.
+           The later crossing can still race this CPU cut. */
+        const bool admitted = width >= 62;
+        accu_timing_check(result, dti_issue(d), admitted ? 411 : 401, admitted ? 421 : 408);
+    }
+}
+
 static RSOP_CODE bool rso_prefix_vertical(bool visible)
 {
     const uint32_t start = TICKS_READ();
@@ -311,9 +333,9 @@ static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code,
         r->records = records;
         r->phase = RSO_PREFIX_PHASE;
         rso_prefix_measure(r, code, scan, origin, p->version >= 5, horizontal);
-        /* All H-end visits run ascending. Version 6 uses this slot
+        /* H-end visits run ascending. These packets use that slot
            for the H register value checked around the worker. */
-        if (p->version == 6)
+        if (p->version >= 6)
             r->rso.dti.descending = horizontal;
         p->flags |= r->rso.dti.flags;
         if (r->rso.dti.flags & (DCT_BAD_SETUP | DCT_BAD_PHASE))
@@ -419,16 +441,24 @@ static RSOP_CODE void rso_h_end_visits(struct rso_prefix_report *p, uint32_t *co
 {
     uint32_t *const scan = (void *)(uintptr_t)(RSO_OTHER_FRAME - RSO_SCAN_SHIFT);
     const uint32_t phys = PhysicalAddr(scan);
+    const bool threshold = p->version == 7, witness = p->argument == COP1_REFILL_H_WITNESS;
+    const uint16_t *const widths = witness ? rso_witness_widths : threshold ? rso_threshold_widths : rso_h_end_widths;
+    const unsigned widths_count = witness ? sizeof rso_witness_widths / sizeof *rso_witness_widths :
+                                  threshold ? sizeof rso_threshold_widths / sizeof *rso_threshold_widths : RSO_H_END_WIDTHS;
+    const unsigned fields = witness ? 1 : threshold ? RSO_THRESHOLD_FIELDS : RSO_BEAM_FIELDS;
     p->scan_hash = rso_prefix_seed_scan(scan);
-    for (unsigned i = 0; i < RSO_H_END_WIDTHS; ++i) {
-        const unsigned width = rso_h_end_widths[reverse ? RSO_H_END_WIDTHS - 1 - i : i];
+    for (unsigned i = 0; i < widths_count; ++i) {
+        const unsigned width = widths[reverse ? widths_count - 1 - i : i];
         const unsigned start = DCT_VI_H >> 16;
         const uint32_t horizontal = (start << 16) | (start + width);
-        const bool core = width == 48 || width == 80 || width == 640;
-        const bool flank = width == 72 || width == 88 || width == 96;
-        const bool paired = core || width == 96;
-        const struct rso_h_end_cut *const cuts = core ? rso_h_end_core : flank ? rso_h_end_flank : rso_h_end_ladder;
-        const unsigned count = core ? RSO_H_END_CORE : flank ? RSO_H_END_FLANK : 1;
+        const bool core = !threshold && (width == 48 || width == 80 || width == 640);
+        const bool flank = !threshold && (width == 72 || width == 88 || width == 96);
+        const bool late = threshold && (width == 92 || width == 94 || width == 96);
+        const bool paired = threshold || core || width == 96;
+        const struct rso_h_end_cut *const cuts = late ? rso_threshold_late :
+                                              core ? rso_h_end_core : flank ? rso_h_end_flank : rso_h_end_ladder;
+        const unsigned count = late ? sizeof rso_threshold_late / sizeof *rso_threshold_late :
+                               core ? RSO_H_END_CORE : flank ? RSO_H_END_FLANK : 1;
 
         /* Settle every H range after an empty field before taking
            the fresh compare edge. Keep H start, scale and pitch fixed
@@ -446,7 +476,7 @@ static RSOP_CODE void rso_h_end_visits(struct rso_prefix_report *p, uint32_t *co
             for (unsigned cut = 0; cut < count; ++cut) {
                 const struct rso_h_end_cut *const c = &cuts[reverse ? count - 1 - cut : cut];
                 if (!rso_bank_cell(p, code, origin, phys, visible, true, c->records,
-                                   RSO_BEAM_FIELDS, c->age, horizontal))
+                                   fields, c->age, horizontal))
                     return;
             }
         }
@@ -470,14 +500,18 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     const bool precise = argument >= COP1_REFILL_BEAM;
     const bool sweep = argument >= COP1_REFILL_ONE_ROW;
     const bool h_end = argument >= COP1_REFILL_H_END;
+    const bool threshold = argument >= COP1_REFILL_H_THRESHOLD;
     const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
                          argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE ||
-                         argument == COP1_REFILL_ONE_ROW_REVERSE || argument == COP1_REFILL_H_END_REVERSE;
-    const unsigned expected = h_end ? RSO_H_END_ROWS : sweep ? RSO_ONE_ROW_ROWS : precise ? RSO_BEAM_ROWS :
+                         argument == COP1_REFILL_ONE_ROW_REVERSE || argument == COP1_REFILL_H_END_REVERSE ||
+                         argument == COP1_REFILL_H_THRESHOLD_REVERSE;
+    const unsigned expected = argument == COP1_REFILL_H_WITNESS ? RSO_WITNESS_ROWS :
+                              threshold ? RSO_THRESHOLD_ROWS : h_end ? RSO_H_END_ROWS :
+                              sweep ? RSO_ONE_ROW_ROWS : precise ? RSO_BEAM_ROWS :
                               mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
+    p->version = threshold ? 7 : h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
     p->argument = argument;
     p->expected = expected;
     p->stride = precise ? sizeof(struct rso_prefix_row) : offsetof(struct rso_prefix_row, beam);
@@ -562,6 +596,8 @@ done:
             rso_beam_grade(result, p);
         else if (mirror)
             rso_mirror_grade(result, p);
+        if (threshold)
+            rso_threshold_grade(result, p);
     }
     if (!precise) {
         /* Older selectors still publish the original 260-byte rows. */
