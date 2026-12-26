@@ -23,6 +23,9 @@ struct bbs_live {
     uint32_t beam_lo, beam_hi, offer, open[3], elapsed, loads, checksum;
     uint32_t origin, length, release, offer_hi;
 };
+struct bbr_cause {
+    uint32_t age, current_lo, current_hi, clear, rise;
+};
 struct bbs_row {
     struct bbs_live sample;
     uint32_t visit, phase, spacing, arm, flags, final_status, final_mem, final_dram, final_len;
@@ -38,6 +41,7 @@ struct bbs_packet {
 
 #define BBS_LIVE (*(struct bbs_live *)ACCU_SCRATCH(cache_pressure_live))
 #define BBS_PACKET (*(struct bbs_packet *)ACCU_SCRATCH(probe_packet))
+#define BBR_CAUSE_LIVE (*(struct bbr_cause *)(ACCU_SCRATCH(cache_pressure_live) + BBR_EDGE_AGE))
 #define bbs_worker ACCU_SCRATCH(cache_pressure_code)
 ACCU_SCRATCH_CHECK(cache_pressure_live, ACCU_cache_pressure_live_BYTES, 16);
 ACCU_SCRATCH_BEFORE(cache_pressure_live, beam_counter_source);
@@ -216,7 +220,7 @@ static bool bbs_edge_window(const struct bbs_edge *e, unsigned bank, const struc
 }
 
 static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const struct bbs_transfer *transfer,
-                      bool geometry, unsigned prefix, unsigned line, unsigned pre_age)
+                      bool geometry, unsigned prefix, unsigned line, unsigned pre_age, const struct bbr_cause *cause)
 {
     const struct bbs_live *const s = &r->sample;
     const struct bbs_edge *const a = &s->before, *const b = &s->after;
@@ -227,12 +231,18 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
     const uint32_t half = s->open[1] - s->open[0];
     const unsigned advance = ((b->vi & 0x3fe) + BEAM_VI_PERIOD - line) % BEAM_VI_PERIOD;
     const uint32_t opening_age = s->open[2] - s->beam_hi;
+    const unsigned snapshot_age = cause ? pre_age - BBR_SNAPSHOT_LEAD : pre_age;
+    const bool opening_ok = cause ?
+        opening_age - pre_age <= 2 && s->beam_hi - s->beam_lo <= 8 &&
+        !(cause->clear & 0x400) && (cause->rise & 0x400) &&
+        s->beam_lo - cause->current_lo <= 160 && cause->current_hi - s->beam_hi <= 64 :
+        !prefix || (opening_age >= pre_age + (363 - BBS_PRE_AGE) && opening_age <= pre_age + (376 - BBS_PRE_AGE));
     if ((a->vi & 0x3fe) != line || (prefix ? advance > 2 : advance < 4 || advance > 12) ||
         s->beam_hi - s->beam_lo > 128 || s->offer - s->beam_hi > 64 || s->offer_hi - s->offer > 128 ||
-        a->lo - s->beam_hi < pre_age || a->lo - s->beam_hi > pre_age + 8 ||
+        a->lo - s->beam_hi - snapshot_age > 8 ||
         a->hi - a->lo > 256 || b->hi - b->lo > 256 ||
         s->open[0] - a->hi > 128 || b->lo - (s->open[2] + s->elapsed) > 128 ||
-        (prefix && (opening_age < pre_age + (363 - BBS_PRE_AGE) || opening_age > pre_age + (376 - BBS_PRE_AGE))) ||
+        !opening_ok ||
         half < 1 || half > 2 || s->open[2] - s->open[0] != 4 ||
         2 * ((s->open[2] - s->origin) % 3) + half - 1 != r->phase)
         r->flags |= BBS_PHASE;
@@ -278,9 +288,9 @@ static void bbs_check(struct bbs_row *r, unsigned bank, bool drained, const stru
     }
 }
 
-static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *load,
-                      const struct bbs_transfer *transfer, bool geometry, unsigned prefix, unsigned line,
-                      unsigned pre_age)
+static bool bbs_visit_anchored(struct bbs_row *r, uint32_t origin, volatile const void *load,
+                               const struct bbs_transfer *transfer, bool geometry, unsigned prefix, unsigned line,
+                               unsigned pre_age, struct bbr_cause *cause)
 {
     const unsigned arm = r->arm % BBS_ARMS;
     const bool running = arm == BBS_RUNNING;
@@ -298,20 +308,31 @@ static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *l
         .origin = origin, .length = (transfer->skip << 20) | ((PROGRESS_ROWS - 1) << 12) | (PROGRESS_WIDTH - 1),
         .release = (running ? SP_RELEASE : 0) | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ,
     };
+    if (cause)
+        BBR_CAUSE_LIVE = (struct bbr_cause){.age = pre_age};
     sync_access();
     const bool captured = ((bbs_sample_fn *)bbs_worker)(&BBS_LIVE, load, bbs_worker, r->phase);
     sp_registers[STATUS] = SP_STOP;
     const bool drained = wait_for_dma();
     r->sample = BBS_LIVE;
+    if (cause)
+        *cause = BBR_CAUSE_LIVE;
     r->final_status = sp_registers[STATUS];
     r->final_mem = sp_registers[MEM_ADDR];
     r->final_dram = sp_registers[DRAM_ADDR];
     r->final_len = sp_registers[READ_LEN];
     if (captured)
-        bbs_check(r, bank, drained, transfer, geometry, prefix, line, pre_age);
+        bbs_check(r, bank, drained, transfer, geometry, prefix, line, pre_age, cause);
     else
         r->flags |= BBS_SETUP;
     return captured && drained;
+}
+
+static bool bbs_visit(struct bbs_row *r, uint32_t origin, volatile const void *load,
+                      const struct bbs_transfer *transfer, bool geometry, unsigned prefix, unsigned line,
+                      unsigned pre_age)
+{
+    return bbs_visit_anchored(r, origin, load, transfer, geometry, prefix, line, pre_age, NULL);
 }
 
 static unsigned bbs_arms(unsigned version)
@@ -577,6 +598,8 @@ enum { BVP_FORWARD = 13, BVP_REVERSE = 14 };
 static void bvp_profile(struct accu_result *result, unsigned profile);
 enum { BBF_FORWARD = 15, BBF_REVERSE = 16, BBF_SHIFT_FORWARD = 17, BBF_SHIFT_REVERSE = 18 };
 static void bbf_profile(struct accu_result *result, unsigned profile);
+enum { BBR_PRECISE_FORWARD = 19, BBR_PRECISE_REVERSE = 20 };
+static void bbr_precision_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
 {
@@ -585,6 +608,10 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == BBR_PRECISE_FORWARD || profile == BBR_PRECISE_REVERSE) {
+        bbr_precision_profile(result, profile);
+        return;
+    }
     if (profile >= BBF_FORWARD && profile <= BBF_SHIFT_REVERSE) {
         bbf_profile(result, profile);
         return;
@@ -711,6 +738,7 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {BBR_CADENCE_FORWARD, BBR_CADENCE_REVERSE, 1, "VI CPU read cadence"},
     {BVP_FORWARD, BVP_REVERSE, 1, "H-closed preload page"},
     {BBF_FORWARD, BBF_SHIFT_REVERSE, 1, "First VI fetch with live SP DMA"},
+    {BBR_PRECISE_FORWARD, BBR_PRECISE_REVERSE, 1, "Parked CPU compare-edge prefixes"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};
@@ -718,6 +746,7 @@ const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};
 #include "rsp_beam_scanout.inc"
 #include "rsp_beam_release.inc"
 
+#undef BBR_CAUSE_LIVE
 #undef bbs_worker
 #undef BBS_PACKET
 #undef BBS_LIVE

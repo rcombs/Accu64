@@ -15,12 +15,22 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">18I")
 ROWS = (Struct(">46I"), Struct(">47I"))
+PRECISE_ROW = Struct(">52I")
 MODES = ("visible", "fetch-closed")
 PLACES = ("same-bank", "other-bank")
 COMPACT = (1, 24)
+PRECISE_AGES = (365, 379, 391, 397)
+PRECISE_PREFIXES = (1, 2, 6, 7, 10, 11, 12, 27, 28, 29, 36)
+PRECISE_CUTS = tuple((n, 1) for n in PRECISE_PREFIXES) + tuple((n, gap) for gap in (0, 3) for n in range(10, 13))
 
 
 def schedule(profile, version):
+    if version == 6:
+        cells = list(product((1, 2), (0, 3), PRECISE_AGES, PRECISE_CUTS, (0, 4)))
+        reverse = profile == 20
+        yield from ((int(reverse), mode, phase, prefix, age, arm, gap)
+                    for mode, phase, age, (prefix, gap), arm in (reversed(cells) if reverse else cells))
+        return
     if version == 5:
         for mode in (1, 2):
             for prefix, arm in ((1, 0), (24, 0), (24, 4)):
@@ -39,16 +49,18 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"]) not in ((2840, 7), (2840, 8), (2869, 0)) or mailbox["status"]:
+        if (mailbox["id"], mailbox["parameter"]) not in ((2840, 7), (2840, 8), (2840, 19),
+                                                         (2840, 20), (2869, 0)) or mailbox["status"]:
             raise ValueError("expected a BBR1 mailbox")
     if len(data) < HEADER.size:
         raise ValueError("truncated BBR1 header")
     (magic, version, stride, profile, count, expected, flags, elapsed, origin, line, load_pc,
      scanout, control, vertical, horizontal, gap, same, other) = HEADER.unpack_from(data)
-    if (magic != 0x42425231 or version not in (1, 2, 5) or (line, gap) != (142, 1)
-            or profile not in (0, 7, 8) or (version == 5 and profile)):
+    profiles = (19, 20) if version == 6 else (0,) if version == 5 else (0, 7, 8)
+    if (magic != 0x42425231 or version not in (1, 2, 5, 6) or (line, gap) != (142, 1)
+            or profile not in profiles):
         raise ValueError("unexpected BBR1 layout")
-    row_format = ROWS[version != 1]
+    row_format = PRECISE_ROW if version == 6 else ROWS[version != 1]
     visits = list(schedule(profile, version))
     row_end = HEADER.size + count * stride
     if (stride != row_format.size or expected != len(visits) or count > expected
@@ -62,9 +74,14 @@ def decode(data):
         fields = (*LIVE, *RESULT, "prefix", "mode", "close0", "close1", "close2", "cycles")
         if version != 1:
             fields += ("pre_age",)
+        if version == 6:
+            fields += ("cause_age", "current_lo", "current_hi", "cause_clear", "cause_rise")
         row = dict(zip(fields, words[2 * len(EDGE):], strict=True))
         row.setdefault("pre_age", 256)
-        if tuple(row[k] for k in ("visit", "mode", "phase", "prefix", "pre_age", "arm")) != visits[index]:
+        order = ("visit", "mode", "phase", "prefix", "pre_age", "arm")
+        if version == 6:
+            order += ("spacing",)
+        if tuple(row[k] for k in order) != visits[index]:
             raise ValueError(f"unexpected BBR1 arm at row {index}")
         row.update(index=index, before=before, after=after, mode=MODES[row["mode"] - 1],
                    placement=PLACES[row["arm"] // 4])
@@ -74,6 +91,12 @@ def decode(data):
         if version != 1 and row["cycles"]:
             row["opening_half"] = count_delta(row["open1"], row["open0"]) - 1
             row["closing_half"] = count_delta(row["close1"], row["close0"]) - 1
+            if version == 6:
+                phase = 2 * (count_delta(row["open2"], origin) % 3) + row["opening_half"]
+                row["actual_phase"] = phase
+                # The first LW follows the final opening stamp by seven CPU clocks.
+                offset = (7 + row["opening_half"]) // 2
+                row["first_access_age"] = [age + offset for age in row["open_age"]]
         samples.append(row)
     preload = decode_preload(data[row_end:]) if version == 5 and len(data) > row_end else None
     if version == 5 and not flags and (preload is None or preload["profile"] != 0 or preload["flags"]
@@ -89,8 +112,9 @@ def contrasts(samples):
     groups = defaultdict(dict)
     for row in samples:
         if row["loads"] and row["cycles"]:
-            groups[row["visit"], row["phase"], row["pre_age"], row["prefix"]][row["mode"], row["placement"]] = row
-    for (visit, phase, pre_age, prefix), cells in sorted(groups.items()):
+            groups[row["visit"], row["phase"], row["pre_age"], row["prefix"],
+                   row["spacing"]][row["mode"], row["placement"]] = row
+    for (visit, phase, pre_age, prefix, spacing), cells in sorted(groups.items()):
         if len(cells) != len(MODES) * len(PLACES):
             continue
         rows = [cells[cell] for cell in product(MODES, PLACES)]
@@ -100,6 +124,7 @@ def contrasts(samples):
         visible = vs["cycles"] - vo["cycles"]
         closed = cs["cycles"] - co["cycles"]
         yield dict(visit=visit, phase=phase, pre_age=pre_age, prefix=prefix, matched=same_config and opening[0] <= opening[1],
+                   **({"spacing": spacing} if "cause_age" in vs else {}),
                    opening=opening, rows=[row["index"] for row in rows], visible=visible, closed=closed,
                    same_ri_bank=[len({row[edge]["ri"] & 0x10000 for row in rows}) == 1
                                  for edge in ("before", "after")],

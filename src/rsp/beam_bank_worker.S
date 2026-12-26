@@ -9,6 +9,7 @@
     .globl accu_bbs_limit, accu_bbs_prefix_limit
     .globl accu_bbs_previous_line, accu_bbs_edge_line
     .globl accu_bbs_warm_end, accu_bbs_pre_age, accu_bbs_exit, accu_bbr_close, accu_bbr_end, accu_bbr_register_step
+    .globl accu_bbr_edge_hook, accu_bbr_precise_edge, accu_bbr_precise_end
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -38,6 +39,7 @@ accu_bbs_warm_end:
     lui     $s0,0xa404
     lui     $s1,0xa440
     lui     $s2,0xa470
+accu_bbr_edge_hook:
     mfc0    $t5,$9
     li      $t6,2000000
     addu    $t6,$t6,$t5
@@ -202,3 +204,130 @@ accu_bbr_end:
        Keep the instruction and loop addresses used by the load arms. */
 accu_bbr_register_step:
     or      $t1,$zero,$zero
+
+    .balign 32
+accu_bbr_precise_edge:
+    /* This path uses the parked SP. The wrapper has already warmed
+       the worker and the legacy record. Warm the two extension lines
+       before acquiring the beam, then keep the ring untouched. */
+    lw      $t0,BBR_EDGE_AGE($a0)
+    lw      $t0,BBR_CAUSE_RISE($a0)
+    mfc0    $t5,$9
+    li      $t6,2000000
+    addu    $t6,$t6,$t5
+1:  lw      $t0,16($s1)
+    mfc0    $s6,$9
+    andi    $t0,$t0,0x3fe
+    xori    $t0,$t0,BBR_PRECISE_LINE-4
+    beqz    $t0,2f
+     subu   $t1,$s6,$t6
+    bltz    $t1,1b
+     nop
+    b       .Ltimeout
+     nop
+2:  lw      $t0,16($s1)
+    mfc0    $s6,$9
+    andi    $t0,$t0,0x3fe
+    xori    $t0,$t0,BBR_PRECISE_LINE-2
+    beqz    $t0,3f
+     subu   $t1,$s6,$t6
+    bltz    $t1,2b
+     nop
+    b       .Ltimeout
+     nop
+
+3:  sw      $zero,16($s1)       /* Acknowledge the previous VI compare. */
+    lui     $t8,0xa430
+    ori     $t0,$zero,0x80
+    sw      $t0,12($t8)         /* VI to IP2, with CPU dispatch disabled. */
+    /* This NTSC geometry takes about 2979 Count per scanline. */
+    addiu   $t6,$s6,2979-104
+4:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,4b
+     nop
+    mfc0    $t0,$9
+    lw      $t1,16($s1)
+    sw      $t0,BBR_CURRENT_LO($a0)
+    andi    $t1,$t1,0x3fe
+    xori    $t1,$t1,BBR_PRECISE_LINE-2
+    bnez    $t1,.Lprecise_timeout
+     addiu  $t6,$t6,256
+    mfc0    $t7,$9
+    mfc0    $t1,$13
+    andi    $t2,$t1,0x400
+    bnez    $t2,.Lprecise_timeout
+     sw     $t1,BBR_CAUSE_CLEAR($a0)
+    /* Count before the last clear read and after the first IP2 rise. */
+5:  mfc0    $t0,$9
+    mfc0    $t1,$13
+    mfc0    $s6,$9
+    andi    $t2,$t1,0x400
+    bnez    $t2,6f
+     subu   $t2,$s6,$t6
+    bltz    $t2,5b
+     move   $t7,$t0
+    b       .Lprecise_timeout
+     nop
+6:  sw      $t7,BBS_BEAM_LO($a0)
+    sw      $s6,BBS_BEAM_HI($a0)
+    sw      $t1,BBR_CAUSE_RISE($a0)
+    lw      $t1,16($s1)
+    mfc0    $t0,$9
+    sw      $t0,BBR_CURRENT_HI($a0)
+    andi    $t1,$t1,0x3fe
+    xori    $t1,$t1,BBR_PRECISE_LINE
+    bnez    $t1,.Lprecise_timeout
+     ori    $t0,$zero,0x40
+    sw      $t0,12($t8)
+    sw      $zero,16($s1)
+    mfc0    $t5,$9
+    sw      $s5,16($s0)
+    sync
+    mfc0    $t0,$9
+    sw      $t5,BBS_OFFER($a0)
+    sw      $t0,BBS_OFFER_HI($a0)
+
+    lw      $t0,BBR_EDGE_AGE($a0)
+    addu    $s6,$s6,$t0
+    addiu   $t8,$s6,-BBR_SNAPSHOT_LEAD
+7:  mfc0    $t0,$9
+    subu    $t0,$t0,$t8
+    bltz    $t0,7b
+     nop
+    snapshot BBS_PRE
+    move    $v0,$zero
+    /* The triplet stays in the original image. The poll plus the
+       redirect to it takes 16 clocks to the final opening read. */
+    addiu   $s6,$s6,-8
+    addiu   $a3,$a3,4
+    sltiu   $t0,$a3,6
+    bnez    $t0,8f
+     nop
+    addiu   $a3,$a3,-6
+8:  addiu   $t9,$s7,.Lprecise_runway-.Lrunway
+    accu_count_phase_jump $s3
+.Lprecise_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lprecise_poll
+     move   $t4,$zero
+    .balign 32
+.Lprecise_poll:
+    mfc0    $t0,$9
+    nop
+    subu    $t0,$t0,$s6
+    nop
+    bltz    $t0,.Lprecise_poll
+     nop
+    b       .Lopen
+     nop
+.Lprecise_timeout:
+    ori     $t0,$zero,0x40
+    sw      $t0,12($t8)
+    sw      $zero,16($s1)
+    b       .Ltimeout
+     nop
+    .balign 32
+accu_bbr_precise_end:

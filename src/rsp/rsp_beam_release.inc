@@ -27,9 +27,10 @@ _Static_assert(offsetof(struct bbr_live, close) == BBR_CLOSE && sizeof BBR_LIVE 
                sizeof BBR_PACKET <= ACCU_probe_packet_BYTES, "Parked ring prefix packet");
 extern const uint32_t accu_bbs_warm_end[], accu_bbs_pre_age[], accu_bbs_exit[], accu_bbr_close[], accu_bbr_end[];
 extern const uint32_t accu_bbr_register_step[];
+extern const uint32_t accu_bbr_edge_hook[], accu_bbr_precise_edge[], accu_bbr_precise_end[];
 
 static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned pre_age,
-                        unsigned line, unsigned spacing, bool dma, bool register_delay)
+                        unsigned line, unsigned spacing, bool dma, bool register_delay, bool precise)
 {
     const unsigned exit = accu_bbs_exit - accu_bbs_worker;
     const unsigned warm = accu_bbs_warm_end - accu_bbs_worker;
@@ -42,12 +43,18 @@ static void bbr_install(uint32_t *image, size_t bytes, unsigned prefix, unsigned
     image[exit] = 0x10000000 | (accu_bbr_close - accu_bbs_exit - 1);
     if (register_delay)
         image[accu_bbs_load - accu_bbs_worker] = *accu_bbr_register_step;
+    if (precise) {
+        const unsigned hook = accu_bbr_edge_hook - accu_bbs_worker;
+        image[hook] = 0x10000000 | (accu_bbr_precise_edge - accu_bbr_edge_hook - 1);
+        image[hook + 1] = 0;
+    }
     accu_install_code(bbs_worker, image, bytes);
 }
 
-static bool bbr_sample_window(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
-                              const uint32_t *ring, unsigned words, uint32_t trailing,
-                              unsigned line, uint32_t vertical, uint32_t horizontal, bool register_delay)
+static bool bbr_sample_anchored(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
+                                const uint32_t *ring, unsigned words, uint32_t trailing,
+                                unsigned line, uint32_t vertical, uint32_t horizontal, bool register_delay,
+                                struct bbr_cause *cause)
 {
     struct bbs_row *const r = &row->sample;
     if ((vi_control[9] != horizontal || vi_control[10] != vertical) &&
@@ -56,9 +63,11 @@ static bool bbr_sample_window(struct bbr_row *row, uint32_t origin, uint32_t *im
         return false;
     }
     memset(BBR_LIVE.close, 0, sizeof BBR_LIVE.close);
-    bbr_install(image, size, row->prefix, row->pre_age, line, r->spacing, r->arm % BBS_ARMS != BBS_IDLE, register_delay);
+    bbr_install(image, size, row->prefix, row->pre_age, line, r->spacing, r->arm % BBS_ARMS != BBS_IDLE,
+                register_delay, cause != NULL);
     volatile const uint32_t *const load = UncachedAddr(ring);
-    const bool complete = bbs_visit(r, origin, load, &bbs_transfer[BBS_CLIPPED], false, row->prefix, line, row->pre_age);
+    const bool complete = bbs_visit_anchored(r, origin, load, &bbs_transfer[BBS_CLIPPED], false,
+                                            row->prefix, line, row->pre_age, cause);
     memcpy(row->close, BBR_LIVE.close, sizeof row->close);
     const struct bbs_live *const s = &r->sample;
     const uint32_t stamp[6] = {s->open[0], s->open[1], s->open[2], row->close[0], row->close[1], row->close[2]};
@@ -74,6 +83,14 @@ static bool bbr_sample_window(struct bbr_row *row, uint32_t origin, uint32_t *im
     if (load[-1] != bbs_ring_guard || load[words] != trailing)
         r->flags |= BBS_RING;
     return complete;
+}
+
+static bool bbr_sample_window(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
+                              const uint32_t *ring, unsigned words, uint32_t trailing,
+                              unsigned line, uint32_t vertical, uint32_t horizontal, bool register_delay)
+{
+    return bbr_sample_anchored(row, origin, image, size, ring, words, trailing,
+                               line, vertical, horizontal, register_delay, NULL);
 }
 
 static bool bbr_sample_at(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t size,
@@ -265,3 +282,4 @@ static void bbr_default(struct accu_result *result)
 #include "rsp_beam_cadence.inc"
 #include "rsp_beam_preload.inc"
 #include "rsp_beam_first_fetch.inc"
+#include "rsp_beam_precision.inc"
