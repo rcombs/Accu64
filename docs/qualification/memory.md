@@ -6826,6 +6826,48 @@ concentrated-marker experiment are under
 `Accu64Validation/runs/dsr1-stream-continuous-clock-6244018a95f0-scoped/`.
 [Fixture and decoder](../refresh.md#independent-bank-clock-for-repeated-dirty-writes)
 
+### Bounded DSR1 launch reference
+
+On the earlier #2467/27–28 ROM, all eight native runs exceeded the
+existing ±64 Count agreement check between the scheduling grid and
+the observed BANK bracket. The first failed shots were +65…+68 Count
+off. The error accumulated across hundreds of visits because one
+nominal-period schedule spanned a whole BANK block.
+
+Version 15 reseeds the schedule for each adjacent clean/mixed pair.
+The new direct-SC64 forward and reverse boots each pass 1,094 visits
+in 511 and 516 ms of guest Count. The 364 second shots per boot
+project over 8–12 and 10–12 opportunities, respectively, and stay
+within −13…+13 Count of their observed BANK bracket across both
+boots. The independent clock fit validates all 511 withheld
+transition brackets and both read-cutoff outcomes for all six phase
+and BANK groups on each boot. It finds 208 and 216 active pairs
+within three CPU clocks of relative launch. All 350 active pairs per
+order retain a shared scheduling origin and their actual signed
+launch separation.
+
+The exact new cartridges also complete and pass on both orders of
+ares a121/a125 and Mupen64Plus m123/m125, with the original
+±64 Count guard and the same quiet and early-flank timing checks.
+The original /23 and /24 streams each pass 1,260 visits, and the
+compact /2 control passes 32. Host tests exercise the actual
+scheduling predicate through Count rollover at nominal, ±30 ppm,
+and ±500 ppm.
+
+The other DSR1 grid users already reseed before each nine-shot
+mixed cohort or 21-shot stream cohort. The archived /21 grid and
+previous /23–24 streams project at most 280 and 211 opportunities
+respectively within a cohort. At ±30 ppm those spans contribute
+less than 17 and 13 Count of rate error. Their measured grid
+displacement was at most 13 Count. These scopes keep their
+existing local scheduling and grading.
+
+Addressed request SHA-256
+`0215274335c02a31532f1fb1544e587d4ade5c2e05f2248e63b2b4ca738549b4`.
+Exact ROMs, both generations of native receipts, and the clock
+audit are under
+`Accu64Validation/runs/dsr1-bound-continuous-launch-drift-0215274335c0-scoped/`.
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
