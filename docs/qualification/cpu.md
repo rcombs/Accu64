@@ -8899,6 +8899,74 @@ orders and extends to +13 in reverse. The six-record issue excess
 is zero in both orders, 12…15 Count below the matched console
 visits. The gap persists under the width-61 first-request control.
 
+## RSO2 first horizontal request at fine launch
+
+The two #797 launch orders, `0x24` and `0x25`, each passed all
+120 visits on independent original NTSC Expansion Pak SummerCart64
+direct boots. The 128-visit `0x22` holdout passed, and compact
+Default measured exactly 5,189 Count.
+
+The H start and width were 111 and 61. The CPU demand, alias and
+cold tail remained at physical `0x1bc1c0`, `0x1be1c0` and
+`0x1bcbb0`, with the same one-row VI origin `0x0dea00` and
+fixed worker. Each visit retained the DPC origin and opening
+triplet, the fresh line-192 Cause and CURRENT brackets, and the
+launch BANK and RI edge. The H register readback and the data
+and tag witnesses passed the guest checks. The empty-V issue was
+`66 × records + 1` Count at phase 2 and one Count longer at
+the tested odd phases. The matched contrasts subtract the
+individual phase-specific empty-V controls.
+
+| Launch gate, Count | DPC phase | Two-record tail excess, Count | Three-record issue excess, Count |
+| ---: | ---: | ---: | ---: |
+| +266 | 2 | 0 | +2, +3, +5 |
+| +269 | 2 | 0 | +2 |
+| +272 | 1 | 0 or +14…+16 | +2 or +15 |
+| +272 | 2 | 0 or +14…+15 | +2 or +15 |
+| +272 | 3 | 0 or +13…+16 | +2, +14, +15 |
+| +275 | 2 | 0 or +12…+15 | +2, +13, +15 |
+| +278 | 2 | +9…+15 | +12…+13 |
+
+Each column uses matched visible and empty-V visits from the same
+boot, gate, phase and BANK with overlapping VI and RI ages.
+Two-record issue excess and both SYNC excesses were zero in all
+matched pairs. The six-record center cut produced either +1
+Count in issue and +1 in the tail, or +15 in issue and zero in
+the tail. The three-record +2 outcome appeared from +266 through
++275 on the phase-2 grid. The +278 pairs had the longer issue
+excess. The distinct outcomes within the grid leave the actual
+transition inside the measured apertures unresolved.
+
+For a common four-visit aperture in the reverse run at +272,
+phase 2 and BANK 0, rows 28, 89, 32 and 93 share VI ages
+274–277 and RI ages 256–267 Count. Three records add +2 to
+issue and zero to the tail. Two records add zero to issue and
++14 to the tail. The same reverse order at +275 has a matched
+BANK 0 set with VI ages 276–281 and RI ages 259–270. It shows
+the same +2 in three-record issue and +13 in two-record tail.
+The raw packets keep all four source rows and the decoded
+contrasts retain their indices. The visible timing alternatives
+remain observational.
+
+Native ares `99da6cd7` and Mupen `756bcded` at baseline
+settings both measured zero excess at +272 phase 2 for two and
+three records. The `ca8f4041` and `ae93320a` experiments used
+the archived first-data crossing, earlier VI edge, refill
+handoff and tap spacing settings. Both recovered the +2
+three-record excess at +269 and found the joint two-record tail
+delay and three-record +2 outcome at phase 2 at +272 and +275.
+At +278 the experiments produced +9…+15 Count of three-record
+issue excess across the two engines, with no matched +2
+case. All eight native scopes passed the fixture checks.
+
+The request SHA-256 is
+`cd03d9428c5efe43e20e8e5979a1ee5f38df98b69e0645299fca593097ce791e`.
+The unselected ROM SHA-256 is
+`86b3b8a283c1b203df972c6f2d9fa656cf97df8ccedebd564abe9c31ac0f3490`.
+All raw apertures, native settings and signed excesses are under
+`Accu64Validation/runs/rso2-first-group-launch-cd03d9428c5e-scoped/`.
+[Fixture and decoder](../cpu.md#first-horizontal-request-across-finer-cpu-launches)
+
 The addressed request SHA-256 is
 `8b84bb5c72c8d5e458ef7e6ddcec853b17cd616fe4e3dd7e545f8fed9b0b3b34`.
 The ROMs, packets, widths, and per-order signed comparisons are under
