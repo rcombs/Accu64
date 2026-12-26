@@ -6212,6 +6212,95 @@ reaches the later deadline, both predictions give one exact cycle.
 The ROM checks that cycle, or the two discrete outcomes when they
 differ. The ICL1 version 30 packet records the path and lead.
 
+### Closed-H VI and the last open RAM row
+
+**#2414 argument 26** (hexadecimal `1a`, VRW1) asks whether VI still
+changes RAM service with the horizontal window closed. The cold B
+investigation above found a repeating latency pattern on later lines.
+This companion scope isolates those lines with uncached word reads.
+It keeps automatic refresh enabled. It runs on NTSC in about five seconds.
+
+The primer opens the row at physical `0x1a0400` (A). With empty V,
+that row stays fast. With passing V, the fast row follows the VI
+source, even at H_START zero. Let `W` be twice VI_WIDTH in bytes for
+RGBA16, `n = (VI_CURRENT − 124) / 2`, and
+
+    Y = VI_ORIGIN + (42 + n) × W
+
+The predicted open 2 KiB row contains **Y + 24**. A source at offset
+2016 stays in that row. At 2024 the following row becomes fast.
+The transition is consistent with the last eight-byte beat of a
+32-byte span. Timing identifies a row and an effective footprint.
+It leaves the individual VI requests and their order unresolved.
+
+Each layout runs with both vertical windows in reciprocal order.
+The two neighbors at Y ± 2048 share Y's low address bits. Each
+is compared with Y and A, both during the hold and 192 CPU clocks
+later. The nine layouts cover widths 320, 316, 308 and 256, including
+translations of 128 and 2048 bytes and sources 32, 24 or 8 bytes short
+of a row boundary. Each of the 5,760 observations checks the beam,
+the loaded word, a direct low-to-high IP2 transition and the timing.
+
+#### Read deadlines
+
+The late check measures CPU clocks from LW issue through its dependent
+OR to the first closing Count. The guarded DPC reference determines
+the phase at LW issue. A row hit saves five RCP clocks.
+
+| CPU phase modulo three | Hit | Turn |
+| --- | ---: | ---: |
+| 0 | 35 | 42 |
+| 1 | 35 | 43 |
+| 2 | 34 | 42 |
+
+For an early read, let N be the earlier of two adjacent RCP slots
+from IP2 to one clock past that closing Count. Empty V starts at 80.
+For passing V start at 99 and apply the following measured adjustments
+with `z = Y mod 2048`.
+
+| Condition | RCP clocks added |
+| --- | ---: |
+| Previous line ended in the preceding row, z + 24 < W | 5 |
+| z + 2W + 24 reaches or exceeds 2048 | 10 |
+| A 32-byte span starting at Y straddles a row | 12 |
+| A span starting at Y + W or Y + 2W straddles a row | 7 per span |
+
+In either window subtract five for a probe hitting the predicted open
+row. The grade accepts only `floor((3s + r) / 2) − 1` CPU clocks from
+the first high IP2 sample to the closing Count, for `s = N` or `N + 1`
+and measured IRQ residue `r`. At N = 80, r = 1 the two values are
+119 and 121. A result of 120 fails. The same [independent VI clock
+phase](#why-a-held-refill-has-two-deadlines) that affects B leaves
+both slots possible. This model covers the tested scan geometry,
+filter settings and refresh regime.
+
+#### Measurement path
+
+The copied worker saves registers, warms itself and primes A three
+lines before the target. It polls Cause for the preceding line,
+rearms VI and waits on Count with no further RAM access until LW.
+The next 21 consecutive Cause samples bracket the target directly.
+A 2962-Count gate and seven NOPs position that window. At ±500 ppm
+the relative displacement over one 5958-clock line is under three
+CPU clocks. The [console controls](qualification/cpu.md#vrw1-closed-h-vi-row-probes)
+move the samples four clocks each way. The elapsed time since boot
+and the ratio measured on an earlier field do not enter the prediction.
+
+Count reads three clocks apart recover the opening half. Consecutive
+reads recover the closing half. LW issues 29 or 221 clocks from
+the first Cause read. All stores follow the closing pair.
+See the [VR4300 manual](https://hack64.net/docs/VR43XX.pdf)
+§§4.6.5, 6.3.3, 6.3.6 and 11.3.3 for load interlocks, Count, Cause
+and instruction fills. RAM service times above are empirical.
+
+`RAW 2414` retains the device snapshots, address, four Count stamps,
+word, IP2 mask and final beam for each visit. Decode a raw packet,
+terminal transcript or cold mailbox with
+
+```sh
+python3 -B tools/check_icache_vi_rows.py --check vrw1.bin
+```
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
