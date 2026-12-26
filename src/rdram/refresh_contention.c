@@ -231,6 +231,7 @@ static __attribute__((noinline)) bool sample_device(struct refresh_contention_sa
         (void *)ACCU_SCRATCH(refresh_device_code);
     const unsigned argument = group == RDP_FILL ? phys(commands) + sizeof commands :
                               group == SP_READ ? 8 : 12;
+    s->before = *ri;
     if (!sample(s, s->edge_hi + age, argument))
         return false;
     s->after = *ri;
@@ -428,6 +429,11 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 prepare(group);
                 struct refresh_contention_sample *s = &traces[group].samples[traces[group].count++];
                 *s = (struct refresh_contention_sample){.phase = phase, .automatic = automatic};
+                if (device) {
+                    const uint8_t *const code = ACCU_SCRATCH(refresh_device_code);
+                    for (unsigned offset = 0; offset < REFRESH_DEVICE_BYTES; offset += 32)
+                        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code + offset) : "memory");
+                }
                 struct accu_refresh_edge edge;
                 const bool window = device
                     ? accu_refresh_rising_window(r, automatic, &edge)

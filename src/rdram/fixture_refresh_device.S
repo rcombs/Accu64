@@ -8,19 +8,8 @@
 \name:
     /* a0 is the sample, a1 the launch gate, and a2 the SP length
        register offset or the RDP command end address. */
-    li      $t0,REFRESH_DEVICE_CODE
-    addiu   $t1,$t0,REFRESH_DEVICE_BYTES
-1:  cache   0x14,0($t0)
-    addiu   $t0,$t0,32
-    bne     $t0,$t1,1b
-     nop
-    /* Read RI shortly before launch. Keep both visits at one Count
-       gate even when the RI access itself takes different time. */
-    addiu   $a3,$a1,-64
-1:  mfc0    $t2,$9
-    subu    $t3,$t2,$a3
-    bltz    $t3,1b
-     nop
+    /* The caller warms the image before acquiring the edge and reads
+       RI before entering. Keep the waiting loop and offer in one line. */
     .if \rdp
     lui     $t9,0xa430
     lui     $t8,0xa410
@@ -30,8 +19,6 @@
     lui     $t9,0xa404
     addu    $t8,$t9,$a2
     .endif
-    lui     $t0,0xa470
-    lw      $a2,16($t0)
     .if !\rdp
     ori     $t1,$zero,65535          /* 16 wrapping 4 KiB rows. */
     .endif
@@ -39,14 +26,19 @@
     subu    $t3,$t2,$a1
     bgez    $t3,.Llate\@
      nop
-2:  mfc0    $t2,$9
+    .balign 32
+.Llaunch\@:
+    mfc0    $t2,$9
     subu    $t3,$t2,$a1
-    bltz    $t3,2b
+    bltz    $t3,.Llaunch\@
      nop
     mfc0    $t4,$9
     sw      $t1,0($t8)
     sync
     addiu   $a1,$t4,\first_poll
+    .if (. - .Llaunch\@) != 32
+    .error "Refresh launch must fit in one I-cache line"
+    .endif
 3:  mfc0    $t2,$9
     subu    $t3,$t2,$a1
     bltz    $t3,3b
@@ -84,7 +76,6 @@
     sw      $t4,REFRESH_SAMPLE_START($a0)
     sw      $t5,REFRESH_SAMPLE_LOWER($a0)
     sw      $t7,REFRESH_SAMPLE_UPPER($a0)
-    sw      $a2,REFRESH_SAMPLE_BEFORE($a0)
     jr      $ra
      ori    $v0,$zero,1
     .org \name + REFRESH_DEVICE_BYTES, 0

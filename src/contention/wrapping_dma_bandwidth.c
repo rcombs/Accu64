@@ -454,6 +454,25 @@ static void max_restore(void)
     restore();
 }
 
+extern uint32_t wrp_rd_issue[], wrp_dram_after_issue[];
+
+static __attribute__((noipa, section(".text.accu64.after_scopes.final.350.max_cursor")))
+void swap_compact_cursor_reads(void)
+{
+    uint32_t length[2], cursor[2];
+    memcpy(length, wrp_rd_issue, sizeof length);
+    memcpy(cursor, wrp_dram_after_issue, sizeof cursor);
+    accu_install_code(wrp_rd_issue, cursor, sizeof cursor);
+    accu_install_code(wrp_dram_after_issue, length, sizeof length);
+}
+
+static __attribute__((noipa, section(".text.accu64.after_scopes.final.350.max_cursor")))
+void max_restore_compact(void)
+{
+    max_restore();
+    swap_compact_cursor_reads();
+}
+
 static __attribute__((noinline, noclone)) void max_edge(struct max_edge *e, uint32_t origin)
 {
     /* Preserve the original load/store sequence and register allocation.
@@ -932,6 +951,13 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
         return;
     }
 
+    if (!profile) {
+        /* Close the compact DRAM cursor bracket immediately after the
+         * DMEM cursor read. Keep the loop and diagnostic cut PCs fixed.
+         * Swapping the two read/store pairs again restores their order. */
+        accu_on_cleanup(max_restore_compact);
+        swap_compact_cursor_reads();
+    }
     if (profile) {
         if (get_tv_type() != TV_NTSC) {
             accu_skip(result, ACCU_SKIP_TV_REGION);
