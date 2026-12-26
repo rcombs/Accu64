@@ -1,6 +1,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_pressure_vertical_layout.h"
+#include "rdp_pressure_vertical_score.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
 #include "scratch_code.h"
@@ -22,7 +23,7 @@ enum { EARLY, LATE, PHASES, VISITS = 2, ARMS = PHASES * MODES, ROWS = VISITS * A
 enum { DRAWS = 4, DRAW_WORDS = 40, DRAW_WIDTH = 96, DRAW_HEIGHT = 224, COMMAND_GUARD = 0x5fb43218 };
 enum {
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_WORK = 4, BAD_IRQ = 8, BAD_RENDER = 16, BAD_PAIR = 32,
-    BAD_TAG = 64, BAD_BACKING = 128, BAD_VIDEO = 256,
+    BAD_TAG = 64, BAD_BACKING = 128, BAD_VIDEO = 256, BAD_BRACKET = 512,
 };
 enum { LIST_WORDS = DRAWS * DRAW_WORDS + (DRAWS - 1) * 2 + 2 };
 
@@ -329,19 +330,15 @@ static void measure(struct row *r, const struct packet *p, bool short_run)
     }
 }
 
-struct count_band { int32_t lo, hi; };
-
-static struct count_band difference(struct count_band a, struct count_band b)
-{
-    return (struct count_band){a.lo - b.hi, a.hi - b.lo};
-}
-
 /* Compare pressure on either side of the vertical display edge. The draw
  * continues across the boundary while the traffic from scanout changes. */
 static PRESSURE_CODE void score_vertical(struct accu_result *result, struct packet *p)
 {
-    static const int16_t late_minus_early[MODES][2] = {
+    static const struct count_band late_minus_early[MODES] = {
         {-7950, -6900}, {-10510, -9450}, {-10770, -9710},
+    };
+    static const struct count_band pressure_interaction[MODES] = {
+        [MIXED_CLEAN] = {-3350, -1510}, [MIXED_DIRTY] = {-3350, -2030},
     };
     const bool short_run = p->arms == SHORT_ARMS;
     /* The beam gates do not align the two dirty launches to each other
@@ -349,7 +346,7 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
        early and late endpoints plus one poll for each arm. */
     const int32_t compact_dirty_min = -12050;
     for (unsigned v = 0; v < p->count / p->arms; ++v) {
-        struct count_band irq[PHASES][MODES] = {0}, delta[MODES] = {0};
+        struct count_band irq[PHASES][MODES] = {0}, delta[MODES] = {0}, feasible[MODES] = {0};
         int32_t launch_lo = INT32_MIN, launch_hi = INT32_MAX;
 
         for (unsigned i = 0; i < p->arms; ++i) {
@@ -361,13 +358,19 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
                 launch_lo = lo;
             if (hi < launch_hi)
                 launch_hi = hi;
-            if (!t->mi_edge.last_clear) {
-                r->errors |= BAD_IRQ;
-                p->errors |= BAD_IRQ;
-            }
-            irq[r->phase][r->mode] = (struct count_band){
+            const struct count_band observed = {
                 t->mi_edge.last_clear - t->offer_hi, t->mi_edge.first_close - t->offer_lo,
             };
+            irq[r->phase][r->mode] = observed;
+            /* Charge one 256-Count poll, including gate, MI read and
+               END-offer uncertainty. The original-console brackets for
+               this fixed wait path were at most 266 Count. */
+            if (!t->mi_edge.last_clear || t->mi_edge.first_open - t->mi_edge.last_clear > VP_IRQ_MAX_WIDTH ||
+                t->mi_edge.first_close - t->mi_edge.first_open > VP_IRQ_MAX_WIDTH ||
+                !vpr_irq_width_valid(observed, VP_IRQ_MAX_WIDTH)) {
+                r->errors |= BAD_BRACKET;
+                p->errors |= BAD_BRACKET;
+            }
         }
 
         if (launch_lo > launch_hi)
@@ -376,20 +379,29 @@ static PRESSURE_CODE void score_vertical(struct accu_result *result, struct pack
             accu_exact(result, p->errors, 0);
             return;
         }
+        bool independent = true;
         for (unsigned m = 0; m < MODES; ++m) {
             if (short_run && m == MIXED_CLEAN)
                 continue;
             delta[m] = difference(irq[LATE][m], irq[EARLY][m]);
-            const int32_t min = short_run && m == MIXED_DIRTY ? compact_dirty_min : late_minus_early[m][0];
-            (void)accu_timing_overlaps(delta[m].lo, delta[m].hi, min, late_minus_early[m][1]);
+            struct count_band reference = late_minus_early[m];
+            if (short_run && m == MIXED_DIRTY)
+                reference.lo = compact_dirty_min;
+            feasible[m] = intersect(delta[m], reference);
+            independent &= accu_timing_overlaps(delta[m].lo, delta[m].hi, reference.lo, reference.hi);
         }
 
-        const struct count_band dirty = difference(delta[MIXED_DIRTY], delta[RESIDENT]);
-        (void)accu_timing_overlaps(dirty.lo, dirty.hi, -3350, -2030);
-        if (!short_run) {
-            const struct count_band clean = difference(delta[MIXED_CLEAN], delta[RESIDENT]);
-            (void)accu_timing_overlaps(clean.lo, clean.hi, -3350, -1510);
+        struct count_band resident = feasible[RESIDENT];
+        for (unsigned m = short_run ? MIXED_DIRTY : MIXED_CLEAN; m <= MIXED_DIRTY; ++m) {
+            const struct count_band interaction = difference(delta[m], delta[RESIDENT]);
+            const struct count_band reference = pressure_interaction[m];
+            independent &= accu_timing_overlaps(interaction.lo, interaction.hi, reference.lo, reference.hi);
+            resident = constrain_resident(resident, feasible[m], reference);
         }
+        /* Preserve the signed miss for a disjoint named constraint. For a
+           jointly impossible set of overlaps, report its resident gap. */
+        if (independent && resident.lo > resident.hi)
+            (void)accu_timing_in_range(resident.lo - resident.hi, 0, 0);
     }
 }
 
@@ -403,7 +415,7 @@ static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run
         return;
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = short_run ? 3 : 1, .count = short_run ? SHORT_ARMS : ROWS, .stride = sizeof(struct row),
+        .magic = MAGIC, .version = short_run ? 7 : 6, .count = short_run ? SHORT_ARMS : ROWS, .stride = sizeof(struct row),
         .arms = short_run ? SHORT_ARMS : ARMS, .phases = PHASES, .modes = MODES,
         .sampler = (uintptr_t)ACCU_SCRATCH(cache_pressure_code),
         .offer = (uintptr_t)ACCU_SCRATCH(cache_pressure_code) + 4 * (accu_vp_offer - accu_vp_image),

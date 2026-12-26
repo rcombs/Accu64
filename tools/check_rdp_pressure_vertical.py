@@ -31,6 +31,9 @@ EDGE_FIELDS = "last_clear first_open first_close beam".split()
 CUT_FIELDS = "current_lo current current_hi mi_lo mi mi_hi beam status end close gate".split()
 PHASES = ("early", "late")
 MODES = ("resident", "mixed-clean", "mixed-dirty")
+DELTA_REFERENCES = ((-7950, -6900), (-10510, -9450), (-10770, -9710))
+INTERACTION_REFERENCES = {1: (-3350, -1510), 2: (-3350, -2030)}
+IRQ_MAX_WIDTH = {4: 96, 5: 96, 6: 288, 7: 288}
 
 
 def decode(raw):
@@ -43,9 +46,9 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("VPR1 truncated header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    short = p["version"] in (2, 3)
-    sample_modes = (0, 2) if p["version"] == 3 else (0, 1, 2)
-    if (p["version"] not in (1, 2, 3) or mailbox_id not in (None, 1575 if short else 1555) or
+    short = p["version"] in (2, 3, 5, 7)
+    sample_modes = (0, 2) if p["version"] in (3, 5, 7) else (0, 1, 2)
+    if (p["version"] not in (1, 2, 3, 4, 5, 6, 7) or mailbox_id not in (None, 1575 if short else 1555) or
             (p["magic"], p["stride"], p["phases"], p["modes"], p["arms"]) != (b"VPR1", ROW.size, 2, 3, 2 * len(sample_modes))):
         raise ValueError("unsupported VPR1 packet")
     if (p["count"] != (1 if short else 2) * p["arms"] or p["completed"] > p["count"] or
@@ -75,7 +78,7 @@ def check(p):
         raise ValueError(f"VPR1 {p['completed']}/{p['count']}, errors {p['errors']:#x}, failed visits {bad}")
     for r in p["rows"]:
         t = r["time"]
-        touched = 12 if p["version"] == 3 else p["draw_width"] * p["draw_height"]
+        touched = 12 if p["version"] in (3, 5, 7) else p["draw_width"] * p["draw_height"]
         if (r["errors"] or r["guards"] or r["touched"] != touched or r["after_ack"] & 0x20 or not r["final_mi"] & 0x20 or
                 t["completed"] != p["groups"] or t["data_errors"] or r["final_current"] != t["end"]):
             raise ValueError(f"VPR1 missing witness in {r['visit']} {r['phase_name']} {r['mode_name']}")
@@ -176,6 +179,68 @@ def analysis(p):
     return result
 
 
+def constraint(observed, reference):
+    lo, hi = observed
+    minimum, maximum = reference
+    return {"observed": observed, "reference": reference, "intersection": shared(observed, reference),
+            "representative": hi if hi < minimum else lo if lo > maximum else max(lo, minimum)}
+
+
+def score_audit(p):
+    """Expose raw intervals and the feasible set even when the timing grade fails."""
+    width_limit = IRQ_MAX_WIDTH.get(p["version"])
+    compact = p["version"] in (3, 5, 7)
+    result = []
+    for offset in range(0, len(p["rows"]), p["arms"]):
+        rows = p["rows"][offset:offset + p["arms"]]
+        if len(rows) < p["arms"] or any(r["errors"] & ~512 for r in rows):
+            continue
+        launch, irq, apertures, bad = [], {}, {}, []
+        for r in rows:
+            t = r["time"]
+            s = t["mi_edge"]
+            key = r["phase"], r["mode"]
+            name = f"{r['phase_name']}/{r['mode_name']}"
+            launch.append(interval(t["offer_lo"], t["offer_hi"], t["beam_lo"], t["beam_hi"]))
+            band = interval(s["last_clear"], s["first_close"], t["offer_lo"], t["offer_hi"])
+            if (not s["last_clear"] or band[0] > band[1] or width_limit is not None and (
+                    band[1] - band[0] > width_limit or
+                    not 0 <= signed(s["first_open"], s["last_clear"]) <= width_limit or
+                    not 0 <= signed(s["first_close"], s["first_open"]) <= width_limit)):
+                bad.append(name)
+            irq[key] = band
+            apertures[name] = {"age": band, "age_width": band[1] - band[0],
+                               "offer_width": signed(t["offer_hi"], t["offer_lo"]),
+                               "poll_width": signed(s["first_close"], s["last_clear"])}
+        opening = shared(*launch)
+        out = {"visit": rows[0]["visit"], "shared_launch": opening, "invalid_irq": bad,
+               "max_irq_width": width_limit,
+               "irq": apertures}
+        result.append(out)
+        if bad or opening is None:
+            out["timing_passed"] = False
+            continue
+        modes = [m for m in range(len(MODES)) if (0, m) in irq]
+        late = {m: constraint(delta(irq[1, m], irq[0, m]),
+                              (-12050, -9710) if compact and m == 2 else DELTA_REFERENCES[m]) for m in modes}
+        interactions = {m: constraint(delta(late[m]["observed"], late[0]["observed"]), INTERACTION_REFERENCES[m])
+                        for m in modes if m}
+        out["late_minus_early"] = {MODES[m]: c for m, c in late.items()}
+        out["interactions"] = {MODES[m]: c for m, c in interactions.items()}
+        independent = all(c["intersection"] is not None for c in (*late.values(), *interactions.values()))
+        resident = late[0]["intersection"]
+        if independent:
+            projections = [resident, *(delta(late[m]["intersection"], INTERACTION_REFERENCES[m])
+                                       for m in interactions)]
+            joint = [max(lo for lo, _ in projections), min(hi for _, hi in projections)]
+            out["joint_gap_count"] = max(0, joint[0] - joint[1])
+            resident = joint if joint[0] <= joint[1] else None
+        out["independent_passed"] = independent
+        out["joint_resident"] = resident if independent else None
+        out["timing_passed"] = independent and (width_limit is None or resident is not None)
+    return result
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -186,6 +251,7 @@ def main():
     if args.check:
         check(p)
     p["analysis"] = analysis(p)
+    p["score"] = score_audit(p)
     if not args.rows:
         del p["rows"]
     print(json.dumps(p, indent=2))

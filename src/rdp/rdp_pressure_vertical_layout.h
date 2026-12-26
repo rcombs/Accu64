@@ -12,6 +12,7 @@
 #define VP_FIRST_AGE        20480
 #define VP_CUTS             10
 #define VP_ENDPOINT_STEP    256
+#define VP_IRQ_MAX_WIDTH    (VP_ENDPOINT_STEP + 32)
 #define VP_FINE_GROUPS       4
 #define VP_FINE_LEAD        40
 #define VP_TIMEOUT          960000
