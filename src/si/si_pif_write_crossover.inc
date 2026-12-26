@@ -8,7 +8,7 @@ enum {
     PXR_MAGIC = 0x50585231, /* PXR1 */
     PXR_DIRECT = 0, PXR_DMA, PXR_WIDTHS,
     PXR_PHASES = 2, PXR_VISITS = 2,
-    PXR_FIRST = 144, PXR_LAST = 624, PXR_SETTLED = PXR_SETTLED_COUNT,
+    PXR_FIRST = 144, PXR_LAST = 624, PXR_SETTLED = 8400,
     PXR_GUARD_MIN = 20 * SIR_PERIOD_COUNT,
     PXR_NEAR_AGES = (PXR_LAST - PXR_FIRST) / SIR_PERIOD_COUNT + 1,
     PXR_AGES = PXR_NEAR_AGES + 1,
@@ -111,12 +111,12 @@ static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct
     const uint32_t guard_age = t->start - t->bank[1];
     if (t->bank[2] != !r->visit || t->bank[1] - t->bank[0] > 128 || guard_age > 4096)
         failed |= OWNER_SETUP;
-    if (r->age == PXR_SETTLED && t->target >= 32) {
+    if (r->width == PXR_DMA) {
         const uint32_t bank_center = t->bank[0] + (t->bank[1] - t->bank[0]) / 2;
         const uint32_t store = t->offer[0] + (t->offer[1] - t->offer[0] + 6) / 2;
-        const unsigned phase = ((store - bank_center) * PXS_BANK_SCALE) % PXS_BANK_PERIOD;
-        const unsigned margin = (PXS_BANK_MARGIN - 32) * PXS_BANK_SCALE;
-        if (phase < margin || phase > PXS_BANK_PERIOD - margin)
+        const unsigned phase = ((store - bank_center) * PXR_BANK_SCALE) % PXR_BANK_PERIOD;
+        const unsigned margin = (PXR_BANK_MARGIN - 32) * PXR_BANK_SCALE;
+        if (phase < margin || phase > PXR_BANK_PERIOD - margin)
             failed |= OWNER_SETUP;
     }
     const uint32_t opening = 2 * (t->offer[0] - t->reference[0]) +

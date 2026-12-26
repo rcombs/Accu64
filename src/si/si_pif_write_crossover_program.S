@@ -67,13 +67,13 @@ pxr_lead:
     sltiu   $t0,$t8,PXR_LIMIT
     beqz    $t0,.Llost
      sltu   $t0,$t6,$t5
-    beqz    $t0,.Llocked
+    beqz    $t0,.Lcandidate
      nop
     beq     $t8,$t6,.Lstep
      nop
     bne     $t6,$t4,.Lstep
      nop
-    b       .Llocked
+    b       .Lcandidate
      nop
 .Lsignature:
     /* PXS1. Match either incoming bit path at the end of the
@@ -84,12 +84,13 @@ pxr_lead:
     bnez    $t0,.Lstep
      sll    $t0,$t7,4
     srl     $t0,$t0,4
-    beq     $t0,$t4,.Lsignature_found
+    beq     $t0,$t4,.Lcandidate
      nop
     bne     $t0,$t5,.Lstep
      nop
-.Lsignature_found:
-    sltiu   $t0,$a1,2*PXR_SETTLED_COUNT
+.Lcandidate:
+    /* SI_WR64B is at a4800010. The direct PIF word is bfc007c4. */
+    andi    $t0,$s2,4
     beqz    $t0,.Loffer_bank
      nop
 .Llocked:
@@ -138,20 +139,20 @@ pxr_lead:
      sw     $t7,PXR_MASK($a0)
 
 .Loffer_bank:
-    /* Choose a signature whose settled store will open between
+    /* Choose a guard whose DMA store will open between
        refresh opportunities. Only acquisition can continue here.
        The guarded store and every subsequent observer stay fixed. */
     srl     $t0,$a1,1
     addu    $t0,$t0,$s4
     subu    $t0,$t0,$a2
-    addiu   $t0,$t0,4-PXS_BANK_MARGIN
+    addiu   $t0,$t0,4-PXR_BANK_MARGIN
     sll     $t1,$t0,1
     addu    $t0,$t0,$t1
     sll     $t0,$t0,1
-    li      $t1,PXS_BANK_PERIOD
+    li      $t1,PXR_BANK_PERIOD
     divu    $zero,$t0,$t1
     mfhi    $t0
-    sltiu   $t1,$t0,PXS_BANK_PERIOD-2*PXS_BANK_MARGIN*PXS_BANK_SCALE
+    sltiu   $t1,$t0,PXR_BANK_PERIOD-2*PXR_BANK_MARGIN*PXR_BANK_SCALE
     bnez    $t1,.Llocked
      nop
     b       .Lstep

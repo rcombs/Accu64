@@ -1458,12 +1458,15 @@ return times against the selected path.
 | 408 / 168 | 1 | 76, 77, 78 | 0/0, 0/2, 2/0 |
 
 The remaining 16 visits alternate positions 63 and 64 within an
-exchange and use WR64B at +8,424 Count (k=167). The guard search
-also projects the offer from its BANK bracket at 17,875 sixths
-of a Count per opportunity. It selects a guard at least 192 Count
-from the projected refresh at the store. The ROM checks the realized
-store and allows 32 Count for bracket and phase uncertainty.
-Position 63 gives a prompt write in this aperture. At position 64,
+exchange and use WR64B at +8,424 Count (k=167). For WR64B in
+both PXR1 and PXS1, the guard search projects the offer from the
+BANK bracket at 17,875 sixths of a Count per opportunity. It
+selects a guard at least 192 Count from the projected refresh at
+the store. The ROM checks the realized store and allows 32 Count
+for bracket and phase uncertainty. PXR1 can search up to 2,048
+guard reads to find both conditions before making its first offer.
+Position 63 gives a prompt
+write in this aperture. At position 64,
 `64 + 167 = 3 × 77`. If
 three further exchanges execute, the write lands on the inhibited
 test and slips one or two periods. Otherwise it arrives on a
