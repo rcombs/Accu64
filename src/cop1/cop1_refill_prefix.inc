@@ -19,6 +19,7 @@ static const uint16_t rso_threshold_widths[] RSOP_DATA = {60, 61, 62, 63, 64, 92
 static const uint16_t rso_witness_widths[] RSOP_DATA = {60, 64};
 static const struct rso_h_end_cut rso_threshold_late[] RSOP_DATA = {{272, 6}, {272, 8}};
 static const uint16_t rso_translate_widths[] RSOP_DATA = {61, 93, 94};
+static const uint8_t rso_first_group_prefixes[] RSOP_DATA = {2, 3, 6};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
@@ -36,6 +37,8 @@ enum {
     RSO_WITNESS_ROWS = 2 * sizeof rso_witness_widths / sizeof *rso_witness_widths,
     RSO_TRANSLATE_FIRST = 105, RSO_TRANSLATE_LAST = 111,
     RSO_TRANSLATE_ROWS = 2 * (7 * 2 * 3 + 3 * (2 * 2 + 2)),
+    RSO_FIRST_GROUP_START = 104, RSO_FIRST_GROUP_END = 112,
+    RSO_FIRST_GROUP_ROWS = 2 * (9 * 2 * 2 + 4 * 2 + 2 * 3 * 2 + 2 * 2 * 2),
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -52,6 +55,7 @@ enum {
 };
 
 _Static_assert(RSO_TRANSLATE_ROWS <= RSO_ONE_ROW_ROWS, "Translated window fits the RSO2 packet");
+_Static_assert(RSO_FIRST_GROUP_ROWS <= RSO_ONE_ROW_ROWS, "First-group visits fit the RSO2 packet");
 
 _Static_assert(((RSO_FRAME ^ RSO_OTHER_FRAME) & 0xffff) == 0 &&
                ((RSO_FRAME ^ RSO_OTHER_FRAME) & 0x100000) != 0 &&
@@ -529,6 +533,47 @@ static RSOP_CODE void rso_translate_visits(struct rso_prefix_report *p, uint32_t
         p->flags |= DCT_BAD_DATA;
 }
 
+static RSOP_CODE void rso_first_group_visits(struct rso_prefix_report *p, uint32_t *code, uint32_t origin, bool reverse)
+{
+    uint32_t *const scan = (void *)(uintptr_t)(RSO_OTHER_FRAME - RSO_SCAN_SHIFT);
+    const uint32_t phys = PhysicalAddr(scan);
+    p->scan_hash = rso_prefix_seed_scan(scan);
+    for (unsigned dot = RSO_FIRST_GROUP_START; dot <= RSO_FIRST_GROUP_END; ++dot) {
+        const unsigned start = reverse ? RSO_FIRST_GROUP_START + RSO_FIRST_GROUP_END - dot : dot;
+        const bool short_control = start == 105 || start == 110;
+        const unsigned widths = short_control ? 2 : 1;
+        const unsigned cuts = short_control || start == 109 || start == 111 ? 3 : 2;
+        for (unsigned i = 0; i < widths; ++i) {
+            const unsigned width = short_control && (i ^ reverse) == 0 ? 29 : 61;
+            const uint32_t horizontal = (start << 16) | (start + width);
+
+            /* Move H start and end together relative to the same line-192
+               compare edge (N64 RCP register reference, VI_H_START_REG). */
+            if (!rso_prefix_video(phys, reverse, true, horizontal)) {
+                p->flags |= DCT_BAD_SETUP;
+                return;
+            }
+            for (unsigned mode = 0; mode < 2; ++mode) {
+                const bool visible = mode ^ reverse;
+                if (mode && !rso_prefix_vertical(visible)) {
+                    p->flags |= DCT_BAD_SETUP;
+                    return;
+                }
+                for (unsigned cut = 0; cut < cuts; ++cut) {
+                    /* Two records put the cold probe after six demand loads.
+                       Three records retain load seven at the original PC. */
+                    const unsigned records = rso_first_group_prefixes[reverse ? cuts - 1 - cut : cut];
+                    const unsigned fields = width == 61 && records != 6 && (start == 109 || start == 110) ? 4 : 2;
+                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records, fields, 272, horizontal))
+                        return;
+                }
+            }
+        }
+    }
+    if (dct_scan_hash(scan) != p->scan_hash)
+        p->flags |= DCT_BAD_DATA;
+}
+
 static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned argument)
 {
     const uint32_t start = TICKS_READ();
@@ -546,17 +591,20 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     const bool h_end = argument >= COP1_REFILL_H_END;
     const bool threshold = argument >= COP1_REFILL_H_THRESHOLD;
     const bool translated = argument >= COP1_REFILL_H_TRANSLATE;
+    const bool first_group = argument >= COP1_REFILL_H_FIRST_GROUP;
     const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
                          argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE ||
                          argument == COP1_REFILL_ONE_ROW_REVERSE || argument == COP1_REFILL_H_END_REVERSE ||
-                         argument == COP1_REFILL_H_THRESHOLD_REVERSE || argument == COP1_REFILL_H_TRANSLATE_REVERSE;
-    const unsigned expected = translated ? RSO_TRANSLATE_ROWS : argument == COP1_REFILL_H_WITNESS ? RSO_WITNESS_ROWS :
+                         argument == COP1_REFILL_H_THRESHOLD_REVERSE || argument == COP1_REFILL_H_TRANSLATE_REVERSE ||
+                         argument == COP1_REFILL_H_FIRST_GROUP_REVERSE;
+    const unsigned expected = first_group ? RSO_FIRST_GROUP_ROWS : translated ? RSO_TRANSLATE_ROWS :
+                              argument == COP1_REFILL_H_WITNESS ? RSO_WITNESS_ROWS :
                               threshold ? RSO_THRESHOLD_ROWS : h_end ? RSO_H_END_ROWS :
                               sweep ? RSO_ONE_ROW_ROWS : precise ? RSO_BEAM_ROWS :
                               mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = translated ? 8 : threshold ? 7 : h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
+    p->version = first_group ? 9 : translated ? 8 : threshold ? 7 : h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
     p->argument = argument;
     p->expected = expected;
     p->stride = precise ? sizeof(struct rso_prefix_row) : offsetof(struct rso_prefix_row, beam);
@@ -588,6 +636,10 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     if (!bank)
         p->scan_hash = rso_prefix_seed_scan(scan);
     rso_prefix_install(code, precise);
+    if (first_group) {
+        rso_first_group_visits(p, code, origin, reverse);
+        goto done;
+    }
     if (translated) {
         rso_translate_visits(p, code, origin, reverse);
         goto done;

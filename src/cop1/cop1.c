@@ -442,6 +442,8 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_REFILL_H_WITNESS, COP1_REFILL_H_WITNESS, 1, "Compact VI H-end refill witness"},
     {COP1_REFILL_H_TRANSLATE, COP1_REFILL_H_TRANSLATE, 1, "VI horizontal translation"},
     {COP1_REFILL_H_TRANSLATE_REVERSE, COP1_REFILL_H_TRANSLATE_REVERSE, 1, "VI horizontal translation reverse"},
+    {COP1_REFILL_H_FIRST_GROUP, COP1_REFILL_H_FIRST_GROUP, 1, "VI first-group refill prefixes"},
+    {COP1_REFILL_H_FIRST_GROUP_REVERSE, COP1_REFILL_H_FIRST_GROUP_REVERSE, 1, "Reverse VI first-group refill prefixes"},
 };
 
 static const struct accu_parameters parameters_797 = {
