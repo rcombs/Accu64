@@ -5081,6 +5081,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch.z64 2852 1
 python3 -B tools/check_posted_refill_history.py raw.bin --check
 ```
 
+##### Resident stores and the dirty-victim tail
+
+#2852 profiles 2 and 3 keep the first precursor SW and replace
+zero, two or three of its following resident stores with
+register-only instructions at the same PCs. The near Count
+stamp stays between the second and third trailing slots. The
+dwell branch, launch jump, redirect slot and cold target use the
+original PCs. The ROM checks every stored and untouched word,
+the outgoing victim backing and the pre- and post-run tags.
+
+Both profiles cross the six opening phases, hot and dirty
+precursors, and zero or one post into the same primed sink row.
+Profile 2 covers 0, 1, 2, 3, 6 and 8 dwell slots. Profile 3 covers
+10, 12, 14, 16 and 24. Each runs its visits in both orders.
+Default adds the 0- and 12-slot cuts to its original matrix.
+The guarded DPC Count origin sets the phase of the first SW.
+The near and branch-slot stamps recover the launch half, and
+the rising RI BANK bracket checks the refresh aperture.
+
+Zero, one and three trailing stores add zero, one and two
+clocks to the prefix relative to the all-register slots. Equal
+launch times and matched BANK brackets give the same redirect
+slot and cold-fetch timing across store counts. The ROM checks
+the exact prefix, redirect slot and first target intervals,
+including the dirty-minus-hot difference at the realized launch
+phase. The one-post residual persists at a longer dwell than the
+zero-post residual. The stamps measure CPU-visible service of
+the victim and post. Individual write-buffer grants remain
+unobserved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 short-dwell.z64 2852 2
+python3 -B tools/scope_mailbox.py select accu64.z64 long-dwell.z64 2852 3
+python3 -B tools/check_posted_refill_history.py raw.bin --check
+```
+
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281)
+
 #### Posted stores before a warm-instruction allocation
 
 #2519 arguments 3 and 4 use an all-hot instruction path. A fixed

@@ -3667,6 +3667,17 @@ retains matched four-arm posting contrasts and eight-arm
 cold/resident crossovers, with signed CPU clocks and separate
 Count intervals. [Successor fixture](cpu.md#cold-and-resident-successors-after-a-posted-word)
 
+#2852 uses the same version 3 row layout. Its hot-store residual
+arms report successor kind 6 and rename the post-gap field to
+`hot_stores` in decoded rows. The field counts the trailing
+resident stores that executed after the allocating SW. The
+24-visit cohorts cross six requested phases, two precursor
+states and two post counts for each store count. Profile 2
+exports 864 visits and profile 3 exports 720. Default appends
+288 residual visits after the 672 original first-fetch visits.
+Profile 1 and archived Default packets retain the original
+matrix. [Residual fixture](cpu.md#resident-stores-and-the-dirty-victim-tail)
+
 ### DLC1 guarded dirty walk across a line
 
 #2449 profiles 2 and 3 and Default emit `DLC1` version 3.
