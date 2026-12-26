@@ -453,6 +453,7 @@ const struct accu_test_meta accu_meta_4006 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_vi_reenable_conflict_tests) = {
     {ID, "vi.reenable-followup-cache-conflict (CPU clocks)", test,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4006},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_4006},
     {0},
 };

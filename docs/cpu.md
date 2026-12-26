@@ -2203,8 +2203,11 @@ reads only distinguish a valid line and its tag. Separate uncached
 backing reads inside the worker witness whether a dirty word was written
 back. The ROM also verifies the reread value and the destination words.
 
-The complete and prefix visits run in Default across all six DPC
-phases. Parameter 1 reverses the same visits.
+At test entry the shared quiet-field guard crosses a vertically empty
+field and stops VI before the RCP phase calibration. This gives the
+timed VI_CURRENT read a known starting state after earlier display
+activity. The complete and prefix visits run in Default across all six
+DPC phases. Parameter 1 reverses the same visits.
 
 ### Spacing the final access after the offer-word reload
 
