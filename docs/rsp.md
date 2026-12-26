@@ -4954,6 +4954,35 @@ covers one side. The slot intervals identify readback order under each
 sampler. Marker shifts and disagreements at matching isolated slots
 show where observer load changes that aperture.
 
+Version 5 adds isolated late word visits to Default and both full
+profiles at the +8 setting. After collecting the original sweep, the
+CPU worker approaches the deadline, samples the two halves of Count
+with a three-clock pair, and selects the length of a warmed NOP
+lead-in to the original release stamp and store. The new visits open
+the recorded release two or three Count after the gate. Each block
+checks that its requested opening occurred,
+starts the RSP at PC zero, and uses the same offer instructions.
+The chosen tap remains in a register until after the slot-64 marker.
+
+The late check uses both BANK polarities at each source address. The
+untapped marker for each selected opening, the dry control, the
+isolated slot-24 length read, and the two word taps must have
+overlapping measured release and marker-referred offer brackets.
+The marker is 65 RSP clocks after the length write. The offer
+projection includes the common interrupt propagation delay.
+
+| Source | Release opening from gate, Count | Old destination word, slot | New destination word, slot |
+| --- | ---: | ---: | ---: |
+| `0x1e0000` | +2 and +3 | 40 | 56 |
+| `0x3e0000` | +2 and +3 | 40 | 48 |
+
+The two old/new reads in each row use separate transfers. Slots 48 and
+52 for `0x1e0000` and slot 44 for `0x3e0000` varied within a matched
+aperture and remain observational. The ROM checks the settled payload
+and surrounding guards on each visit.
+BUSY stays an independent observation. The decoder reports these
+phase-controlled taps separately from the original sweeps.
+
 ```sh
 # USB: RUN 2844 00000001 (forward) or RUN 2844 00000002 (reverse), then RAW 2844.
 python3 -B tools/scope_mailbox.py select accu64.z64 swr1.z64 2844 1
