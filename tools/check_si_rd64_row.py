@@ -14,8 +14,13 @@ from scope_mailbox import decode as decode_mailbox
 HEADER = Struct(">16I")
 BRIDGE = Struct(">26I")
 ROW = Struct(">143I")
+FIXED = Struct(">14I")
+HISTORY_BYTES = 6144
+HISTORY_BASE = 31 * 48 - 2
+FIXED_SCOPE = 0x150
 TEST_ID = 559
 CUTS = dict(zip(range(0x138, 0x149, 4), (10842, 10843, 10844, 10845, 10850)))
+CUTS[FIXED_SCOPE] = 10850
 PRIMERS = ("terminal", "sham", "destination", "conflict", "remote")
 
 
@@ -37,14 +42,21 @@ def decode(raw):
         "poll_pc source destination video remote conflict"
     )
     packet = dict(zip(names.split(), HEADER.unpack_from(raw)))
-    if ((packet["magic"], packet["version"], packet["stride"], packet["expected"]) !=
-            (0x52445231, 2, ROW.size, 18) or packet["complete"] > packet["expected"] or
-            len(raw) != header_size + packet["complete"] * ROW.size):
+    layouts = {2: (ROW.size, 18), 3: (ROW.size + FIXED.size + HISTORY_BYTES, 8)}
+    fixed = packet["version"] == 3
+    stride = packet["stride"]
+    if (packet["magic"] != 0x52445231 or
+            layouts.get(packet["version"]) != (stride, packet["expected"]) or
+            packet["complete"] > packet["expected"] or
+            len(raw) != header_size + packet["complete"] * stride):
         raise ValueError("Unrecognized RDR1 packet layout")
+    if mailbox and (mailbox["parameter"] == FIXED_SCOPE) != fixed:
+        raise ValueError("RDR1 layout disagrees with the mailbox selector")
 
     bridge = BRIDGE.unpack_from(raw, HEADER.size)
     packet.update(mailbox=mailbox, bridge=bridge, rows=[])
-    for words in ROW.iter_unpack(raw[header_size:]):
+    for offset in range(header_size, len(raw), stride):
+        words = ROW.unpack_from(raw, offset)
         names = "age reverse steered observe flags fault origin before_status before_mi after_status after_mi"
         row = dict(zip(names.split(), words[:11]))
         t = words[11:103]
@@ -77,6 +89,18 @@ def decode(raw):
             row.update(open_clock=clocks(offer, 0, row["load_open"], 0),
                        close_clock=clocks(offer, 0, row["load_close"], 0),
                        prime_latency=clocks(row["prime_open"], 0, row["prime_close"], 0) - 7)
+        if fixed:
+            start = offset + ROW.size
+            fields = FIXED.unpack_from(raw, start)
+            intervals = raw[start + FIXED.size:start + stride]
+            steps = row["expired_steps"] if row["fallback"] else row["steps"]
+            if steps > HISTORY_BYTES:
+                raise ValueError("Invalid RDR1 acquisition length")
+            row.update(bank_requested=fields[6], bank_anchor=fields[:2], bank_after=fields[2:4],
+                       bank_period_q16=fields[4:6], acquisition_first=fields[7], bank_direct=bool(fields[13]),
+                       offer_return=fields[8:11], acquisition_intervals=[HISTORY_BASE + x for x in intervals[:steps]])
+            if fields[8]:
+                row["offer_return_clock"] = clocks(offer, 0, row["offer_return"], 0)
         packet["rows"].append(row)
     return packet
 
@@ -100,7 +124,12 @@ def main():
                 observer = "guard" if r["guard"] else "target"
             if r["primer"] == "terminal":
                 observer = "none"
-            print(f"order {r['reverse']} {r['primer']}/{observer}, "
+            if p["version"] == 3:
+                method = "edge" if r["bank_direct"] else "projected"
+                order = f"{method} BANK {r['bank_requested']}, store return {r.get('offer_return_clock')}"
+            else:
+                order = f"order {r['reverse']}"
+            print(f"{order} {r['primer']}/{observer}, "
                   f"history {'ordinary' if r['fallback'] else 'steered'} "
                   f"{r['expired_steps'] or r['steps']}, "
                   f"DPC/SI {r.get('offer_dpc')}/{r.get('store_si')}, "

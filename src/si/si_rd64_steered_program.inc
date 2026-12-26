@@ -5,6 +5,15 @@
 
 #ifdef RDR_ROW_PROBE
 #include "si_rd64_row_layout.h"
+#ifdef RDR_FIXED_RETURN
+#define RDS_IMAGE rdr_fixed_image
+#define RDS_END rdr_fixed_end
+#define RDS_READ rdr_fixed_rd
+#define RDS_LOAD rdr_fixed_load
+#define RDS_POLL rdr_fixed_poll
+#define RDS_SECTION .rodata.accu64.after_scopes.final.357.si_rd64_row_fixed
+#define RDS_LIVE_BYTES RDR_FIXED_TRACE_BYTES
+#else
 #define RDS_IMAGE rdr_image
 #define RDS_END rdr_end
 #define RDS_READ rdr_rd
@@ -12,6 +21,7 @@
 #define RDS_POLL rdr_poll
 #define RDS_SECTION .rodata.accu64.after_scopes.final.356.si_rd64_row
 #define RDS_LIVE_BYTES RDR_TRACE_BYTES
+#endif
 #elif defined(RDC_COLLISION)
 #define RDS_IMAGE rdc_image
 #define RDS_END rdc_end
@@ -135,6 +145,9 @@ RDS_IMAGE:
      sw     $t3,0($a2)
     beqz    $s3,.Llocked
      nop
+#ifdef RDR_FIXED_RETURN
+    sw      $t3,RDR_FIXED_FIRST_GUARD($a0)
+#endif
 .Lstep:
     move    $s6,$t3
     lw      $t2,0($s2)
@@ -152,6 +165,13 @@ RDS_IMAGE:
        The ring retains every tap needed to reproduce the last 28 bits. */
     subu    $t0,$t3,$s6
     addiu   $t0,$t0,-(31*48-2)
+#ifdef RDR_FIXED_RETURN
+    /* One byte per interval keeps the entire acquisition in D-cache.
+       Reconstruct exact Count differences by adding 31*48-2. */
+    addiu   $t2,$t8,-1
+    addu    $t2,$t2,$a0
+    sb      $t0,RDR_FIXED_HISTORY($t2)
+#endif
     sltiu   $t1,$t0,5
     bnez    $t1,.Lmatch
      sll    $t7,$t7,1
@@ -212,8 +232,16 @@ RDS_IMAGE:
     lw      $t0,RDR_FALLBACK($a0)
     bnez    $t0,.Loffer
      lui    $s4,2
+#ifdef RDR_FIXED_RETURN
+    lw      $t0,RDR_FIXED_DIRECT($a0)
+    beqz    $t0,.Lfixed_bank
+     addiu  $t9,$v0,-RDR_FIXED_PAUSE_LEAD
+    b       .Lbank
+     addiu  $t9,$v0,-(RDR_FIXED_EDGE_AIM+RDR_PAUSE_LO)
+#else
     b       .Lbank
      addiu  $t9,$v0,-(RDR_BANK_SETTLE+66)
+#endif
 #else
     b       .Lbank_gate
      lui    $s4,2
@@ -229,6 +257,21 @@ RDS_IMAGE:
     sw      $t1,16($s7)
 #else
     xor     $t0,$t0,$s4
+#ifdef RDR_FIXED_RETURN
+    lw      $t1,RDR_FALLBACK($a0)
+    bnez    $t1,.Lpause_write
+     nop
+    move    $s6,$v0
+    move    $s3,$v1
+    move    $t6,$t0
+    addiu   $v0,$t9,-1
+    bal     .Lgate
+     move   $v1,$zero
+    move    $v0,$s6
+    move    $v1,$s3
+    move    $t0,$t6
+.Lpause_write:
+#endif
     mfc0    $t3,$9
     sw      $t0,16($s7)
 #endif
@@ -260,6 +303,10 @@ rds_posted_gate:
 RDS_READ:
     sw      $fp,4($s0)
     sync
+#ifdef RDR_FIXED_RETURN
+    si_count_taps $t3,$t4,$t5
+    si_save_count RDR_FIXED_OFFER_RETURN,$t3,$t4,$t5
+#endif
     si_save_count RDS_OFFER,$t0,$t1,$t2
     move    $s3,$t0
     subu    $s4,$t1,$t0
@@ -581,8 +628,20 @@ RDS_LOAD:
     xor     $t5,$t0,$t7
     srl     $t5,$t5,16
     andi    $t5,$t5,1
+#ifdef RDR_FIXED_RETURN
+    beqz    $t5,.Lbank_continue
+     nop
+    lw      $t5,RDR_FIXED_BANK($a0)
+    srl     $t1,$t0,16
+    andi    $t1,$t1,1
+    beq     $t5,$t1,.Lbank_found
+     nop
+    move    $t7,$t0
+.Lbank_continue:
+#else
     bnez    $t5,.Lbank_found
      nop
+#endif
     .rept 12
     nop
     .endr
@@ -591,6 +650,30 @@ RDS_LOAD:
 .Lbank_found:
     sw      $t6,RDR_BANK_LO($a0)
     sw      $t4,RDR_BANK_HI($a0)
+#ifdef RDR_FIXED_RETURN
+    lw      $t1,RDR_FALLBACK($a0)
+    bnez    $t1,.Lbank_delay
+     lw     $t1,RDR_FIXED_DIRECT($a0)
+    beqz    $t1,.Lbank_delay
+     nop
+    /* Keep the historical pause lead when possible. Otherwise wait
+       for the selected transition to settle, shortening the pause
+       without moving the offer. */
+    addiu   $t9,$t4,RDR_FIXED_EDGE_AIM
+    addiu   $t6,$v0,-RDR_FIXED_PAUSE_LEAD
+    subu    $t5,$t9,$t6
+    bgez    $t5,.Ldirect_check
+     nop
+    move    $t9,$t6
+.Ldirect_check:
+    subu    $t5,$t9,$t4
+    sltiu   $t5,$t5,RDR_FIXED_EDGE_LAST+1
+    beqz    $t5,.Lbank_late
+     nop
+    b       .Lpause
+     nop
+.Lbank_delay:
+#endif
     addiu   $t4,$t4,RDR_BANK_SETTLE
 .Lbank_settle:
     mfc0    $t3,$9
@@ -611,6 +694,7 @@ RDS_LOAD:
     lw      $t3,RDS_REFERENCE($a0)
     beqz    $t0,.Lordinary
      lw     $s4,RDS_OTHER($a0)
+#ifndef RDR_FIXED_RETURN
     /* As in the BANK-qualified first-beat control, change the
        cadence after missing the guarded window, before another
        history sample. VI fetches remain disabled. */
@@ -624,8 +708,45 @@ RDS_LOAD:
     or      $t0,$t0,$t2
     sw      $t0,0x20($t1)
     sync
+#endif
     b       .Lstep
      li     $a3,1
+#endif
+#ifdef RDR_FIXED_RETURN
+.Lfixed_bank:
+    /* The measured period and a fresh rising edge identify which
+       BANK would be live at the original 356-Count pause lead.
+       Skip the guard entirely while refresh is still enabled if
+       its projected landing is outside the safe interior. */
+    lw      $t0,RDR_FIXED_BANK_ORIGIN($a0)
+    lw      $t1,RDR_FIXED_BANK_PERIOD($a0)
+    subu    $t0,$t9,$t0
+    dsll    $t0,$t0,RDC_BANK_SHIFT
+    ddivu   $zero,$t0,$t1
+    mfhi    $t4
+    dsrl    $t4,$t4,RDC_BANK_SHIFT
+    sltiu   $t5,$t4,RDR_FIXED_BANK_FIRST
+    bnez    $t5,.Lbank_late
+     sltiu  $t5,$t4,RDR_FIXED_BANK_LAST+1
+    beqz    $t5,.Lbank_late
+     nop
+    mflo    $t5
+    andi    $t5,$t5,1
+    lw      $t1,RDR_FIXED_BANK($a0)
+    beq     $t5,$t1,.Lbank_late
+     addiu  $t6,$t9,-40
+.Lfixed_wait:
+    mfc0    $t5,$9
+    subu    $t5,$t5,$t6
+    bltz    $t5,.Lfixed_wait
+     nop
+    lw      $t0,16($s7)
+    srl     $t5,$t0,16
+    andi    $t5,$t5,1
+    bne     $t5,$t1,.Lbank_late
+     nop
+    b       .Lpause
+     nop
 #endif
 #ifndef RDR_ROW_PROBE
 /* Keep the RD64B offer at its guard-relative gate. Place the refresh
