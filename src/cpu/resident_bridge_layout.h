@@ -1,0 +1,29 @@
+#ifndef ACCU64_RESIDENT_BRIDGE_LAYOUT_H
+#define ACCU64_RESIDENT_BRIDGE_LAYOUT_H
+
+#define RBI_CODE_BYTES 0x420
+#define RBI_PORT_OFF 0x1d8
+#define RBI_STACK_TOP 0x300
+#define RBI_RESIDENT 0x801eb400
+#define RBI_PRIMER 0xa01be100
+#define RBI_DRAM 0xa01be140
+#define RBI_ALU 0x715a
+
+#define RBI_EXPECT 0
+#define RBI_USE 8
+#define RBI_BASE 12
+#define RBI_ORIGIN 16
+#define RBI_TURNS 20
+#define RBI_EPOCH 24
+#define RBI_PRIME 28
+#define RBI_D_TAGS 32
+#define RBI_I_TAGS 40
+#define RBI_STAMPS 48
+#define RBI_VALUE 80
+#define RBI_POINTER 88
+#define RBI_MISMATCH 96
+#define RBI_CONSUMED 104
+#define RBI_FINAL_BASE 108
+#define RBI_LIVE_BYTES 112
+
+#endif
