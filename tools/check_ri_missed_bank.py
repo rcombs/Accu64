@@ -10,6 +10,8 @@ from struct import Struct
 
 from check_ri_collision import BANK, difference
 from check_ri_own_strobe import project, SCALE
+from ram_service_slots import PHASE_CORRECTION, skipped_slots, successor_access
+from ros_slot_fit import Clock, compatible_slots
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s36I")
@@ -23,6 +25,7 @@ OFFSETS = (EARLY, *range(-28, 21, 4), LATE)
 ARMS = ("RI_REFRESH", "RI_SELECT", "RI_BANK_STATUS", "VI_CONTROL", "MI_VERSION", "sham")
 PORTS = (0xA4700010, 0xA470000C, 0xA470001C, 0xA4400000, 0xA4300004, 0x801A6308)
 PADS = (0, 0, 0, 12, 32, 96, 0, 0)
+RAM_BASE = 69
 TARGETS = (0xA01A6200, 0xA04A6200, 0xA05A6200, 0xA06A6200)
 BANK_OFFSETS = (EARLY, -32, -26, -22, -19, -16, -13, -10, -7, -4, -1, 2, 5, 10, 20, LATE)
 MARKER_OFFSETS = (EARLY, -27, -22, -20, -18, -16, -14, -12, -10, -8, -6, -4, -2, 0, 4, LATE)
@@ -155,6 +158,16 @@ def clip(polygon, line, cut, keep_lower):
     return out
 
 
+def register_stamp(row, base):
+    """Return the opportunity ordinal and corrected stamp relative to nominal period."""
+    nominal = 16 * PERIOD + 3
+    line = (16 * difference(row["forecast"], base) + nominal // 2) // nominal
+    phase = row["phase"] % 3
+    stamp = (4 * (difference(row["stamp"][0], base) - line * PERIOD)
+             + 2 * (row["halves"][0] + ISSUE) - PHASE_CORRECTION[phase])
+    return line, stamp
+
+
 def classify(rows):
     """Fit neighboring BANK brackets, then use VI_CONTROL to locate the six slots."""
     if not rows:
@@ -175,11 +188,8 @@ def classify(rows):
     high = 2 * (max_rate - PERIOD) + 1 / SCALE
 
     def position(row):
-        nominal = 16 * PERIOD + 3
-        n = (16 * difference(row["forecast"], base) + nominal // 2) // nominal
-        phase = row["phase"] % 3
-        return n, (2 * (difference(row["stamp"][0], base) - n * PERIOD) + row["halves"][0] + ISSUE
-                   + 0.5 * ((phase == 1) - (phase == 2)))
+        line, stamp = register_stamp(row, base)
+        return line, stamp / 2
 
     def solve(visits):
         constraints = [(*position(r), legal_intervals(r["excess"], r["phase"] % 3)) for r in visits]
@@ -226,6 +236,67 @@ def classify(rows):
         r["old_slots"] = [i for i, lo in enumerate((-4.5, -3, -1.5))
                           if any(a < lo + 1.5 and lo < b for a, b in ages)]
     return fit
+
+
+def service_clock(rows, base):
+    """Refine the VI-only phase reference with unambiguous register returns."""
+    register, vi = [], []
+    for row in rows:
+        arm = row["arm"]
+        if arm not in ARMS[:4] or "cutoff_age" not in row:
+            continue
+        next_bit = row["shot_bank"] != row["expected_old"] if arm == "RI_REFRESH" else None
+        slots = compatible_slots(row["phase"] % 3, row["excess"], next_bit)
+        lo, hi = row["cutoff_age"]
+        eligible = [(a, b) for a, b in slots if (a is None or a < 2 * hi) and (b is None or 2 * lo < b)]
+        if len(eligible) != 1:
+            continue
+        a, b = eligible[0]
+        line, stamp = register_stamp(row, base)
+        bound = (line, stamp - b if b is not None else None, stamp - a if a is not None else None)
+        register.append(bound)
+        if arm == "VI_CONTROL":
+            vi.append(bound)
+    try:
+        return Clock(register), "resolved register returns", len(register)
+    except ValueError:
+        return Clock(vi), "resolved VI_CONTROL returns", len(vi)
+
+
+def score_service(rows, read_ram):
+    if not rows:
+        return dict(error="No usable RMB1 visits")
+    base = rows[0]["pre"][0][0]
+    try:
+        clock, reference, count = service_clock(rows, base)
+    except ValueError as error:
+        return dict(error=str(error))
+
+    counts = Counter()
+    mismatches = []
+    for row in rows:
+        line, stamp = register_stamp(row, base)
+        age = clock.age(stamp, line)
+        new_bank = int(not row["expected_old"])
+        slots = skipped_slots(row["ram_clocks"], row["ram_phase"], RAM_BASE) if read_ram else None
+        reason = None
+        if read_ram and slots is None:
+            result, reason = "contradiction", "RAM return cannot encode an integer slot count"
+        else:
+            result = successor_access(age, row["arm"], new_bank, row["gap"], row["phase"],
+                                      row["ram_phase"], row["confirmed_old"], slots)
+            if result == "contradiction":
+                reason = "BANK confirmation and service are incompatible at the fitted issue age"
+        score = dict(verdict=result, skipped_slots=slots, register_age_half_cpu=list(map(float, age)))
+        row["ram_service"] = score
+        counts[result] += 1
+        if reason:
+            mismatches.append(dict(index=row["index"], arm=row["arm"], bank=new_bank,
+                                   phase=row["phase"], ram_phase=row["ram_phase"], gap=row["gap"],
+                                   clocks=row["ram_clocks"], retained=row["confirmed_old"],
+                                   reason=reason, **score))
+    return dict(reference=reference, constraints=count, clock=clock.report(),
+                counts=dict(counts), mismatches=mismatches)
 
 def late_outcome(row):
     if not row["confirmed_old"]:
@@ -346,7 +417,8 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("capture", type=Path)
     cli.add_argument("--json", type=Path, help="retain decoded timestamps and all opportunity intervals")
-    cli.add_argument("--check", action="store_true", help="require the complete ROM verdict and neighbor fit")
+    cli.add_argument("--check", action="store_true",
+                     help="require the ROM verdict, neighbor fit and individual BANK/RAM service slots")
     args = cli.parse_args()
     packet = decode(args.capture.read_bytes())
     packet["summary"] = summarize(packet)
@@ -355,14 +427,27 @@ def main():
     print(f'BANK reference {json.dumps(fit)}')
     print("VI-matched old-slot RAM contrasts", dict(Counter(
         x["ri_minus_vi"] for x in packet["summary"]["matched_old_plus_three"])))
+    service = None
+    if packet["profile"] <= 7:
+        rows = [row for row in packet["rows"] if row["complete"] and not row["errors"]]
+        service = score_service(rows, 2 <= packet["profile"] <= 5)
+        packet["summary"]["ram_service"] = service
+        print(f'RMB1 service slots {json.dumps(service.get("counts", {}))}')
     if args.json:
         args.json.write_text(json.dumps(packet, indent=2) + "\n")
     if args.check:
         result = packet["mailbox"]["result"] if packet["mailbox"] else None
         if (packet["flags"] or packet["complete"] != packet["count"] or not fit
-                or fit["holdout_mismatches"]
-                or (result and (result[0] != 8 or not result[2] <= result[1] <= result[3]))):
-            raise SystemExit(1)
+                or fit["holdout_mismatches"] or any(not r["complete"] or r["errors"] for r in packet["rows"])
+                or (result and (packet["mailbox"]["status"] or result[0] != 8 or not result[2] <= result[1] <= result[3]))):
+            cli.exit(1, "RMB1 scope or held-out BANK projection failed\n")
+        if service is not None:
+            if "error" in service:
+                cli.exit(1, f'RMB1 service cutoff unavailable: {service["error"]}\n')
+            if service["mismatches"]:
+                mismatch = service["mismatches"][0]
+                cli.exit(1, f"RMB1 service contradiction at row {mismatch['index']}"
+                         f" ({mismatch['arm']}, BANK {mismatch['bank']}, phase {mismatch['ram_phase']})\n")
 
 
 if __name__ == "__main__":

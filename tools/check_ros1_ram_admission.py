@@ -3,7 +3,6 @@
 
 import argparse
 from collections import Counter, defaultdict
-from fractions import Fraction
 import json
 from pathlib import Path
 from struct import Struct
@@ -11,7 +10,8 @@ from struct import Struct
 from check_pi_read_admission import passing_result
 from check_ri_collision import BANK, difference
 from check_ri_collision_demand import VISIT
-from ros_slot_fit import ISSUE, compatible_slots
+from ram_service_slots import PHASE_CORRECTION, single_access, skipped_slots
+from ros_slot_fit import Clock, ISSUE, compatible_slots
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s39I")
@@ -24,7 +24,10 @@ CROSS = (-36, -18, -6, 6, 18, 42, 54, 66, 78, 94)
 EARLY, LATE = -420, 220
 MARKERS = 147
 PERIOD_LABEL = 1972
-PHASE_CORRECTION = (0, -1, 1)  # half CPU clocks
+RAM_BASE = {
+    "allocate-sw": 80, "cold-lw": 74, "uncached-lw": 71,
+    "cross-sw": 80 + 15, "cross-lw": 74 + 15, "cross-uncached": 71 + 15,
+}
 PORTS = (0xa4700010, 0x801b2a00, 0x801b2a00, 0x801b2a00,
          0xa01b2a00, 0x801b2a00, 0x801b2a00, 0xa01b2a00)
 
@@ -141,74 +144,6 @@ def timeline(rows):
     return origin, anchors
 
 
-def upper_envelope(points):
-    """Build the convex maximum of affine functions, sorted by slope."""
-    distinct = {}
-    for slope, intercept in points:
-        distinct[slope] = max(distinct.get(slope, intercept), intercept)
-    hull = []
-    for slope, intercept in sorted(distinct.items()):
-        start = None
-        while hull:
-            earlier_slope, earlier_intercept, earlier_start = hull[-1]
-            start = Fraction(earlier_intercept - intercept, slope - earlier_slope)
-            if earlier_start is None or start > earlier_start:
-                break
-            hull.pop()
-        hull.append((slope, intercept, start if hull else None))
-    return hull
-
-
-def vertices(hull, rates):
-    lo, hi = rates
-    rates = [lo, *(x for _, _, x in hull if x is not None and lo < x < hi), hi]
-    out = []
-    index = 0
-    for rate in rates:
-        while index + 1 < len(hull) and hull[index + 1][2] <= rate:
-            index += 1
-        m, b, _ = hull[index]
-        out.append((rate, m * rate + b))
-    return out
-
-
-class Clock:
-    """An affine epoch and rate bounded by strict-lower, inclusive-upper intervals."""
-
-    def __init__(self, limits):
-        lower = [(n, a) for n, a, _ in limits if a is not None]
-        upper = [(n, b) for n, _, b in limits if b is not None]
-        lo, hi = None, None
-        for n, a in lower:
-            for m, b in upper:
-                span = n - m
-                if not span:
-                    if a >= b:
-                        raise ValueError("Incompatible same-line clock bounds")
-                    continue
-                if span > 0 and (lo is None or (a - b) * lo.denominator > span * lo.numerator):
-                    lo = Fraction(a - b, span)
-                elif span < 0 and (hi is None or (a - b) * hi.denominator > span * hi.numerator):
-                    hi = Fraction(a - b, span)
-        if lo is None or hi is None or lo >= hi:
-            raise ValueError("No bounded common clock fits the constraints")
-        self.rates = lo, hi
-        self.lower = vertices(upper_envelope([(-n, a) for n, a in lower]), self.rates)
-        self.upper = [(t, -x) for t, x in vertices(upper_envelope([(n, -b) for n, b in upper]), self.rates)]
-
-    def at(self, line):
-        return (min(x + line * t for t, x in self.lower), max(x + line * t for t, x in self.upper))
-
-    def age(self, issue, line):
-        lo, hi = self.at(line)
-        return issue - hi, issue - lo
-
-    def report(self):
-        return dict(period_cpu=[float(x / 2) for x in self.rates],
-                    rate_half_cpu=[(x.numerator, x.denominator) for x in self.rates],
-                    epoch_vertices=[[(str(t), str(x)) for t, x in side] for side in (self.lower, self.upper)])
-
-
 def marker_interval(row):
     residue = row["phase"] % 3
     extra = row["clocks"] - (25 + (residue == 1))
@@ -286,6 +221,47 @@ def summarize_ram(rows, clock):
     return result
 
 
+def score_ram(rows, clock):
+    counts = Counter()
+    mismatches = []
+    for row in rows:
+        if row["marker"] is not None:
+            continue
+        age = clock.age(row["corrected_issue"], row["line"])
+        arm, phase = row["arm"], row["phase"]
+        reason = None
+        if arm == "hot-lw":
+            slots = None
+            result = "contained" if row["clocks"] == 4 else "contradiction"
+            if result == "contradiction":
+                reason = "hot load must take four CPU clocks"
+        else:
+            slots = skipped_slots(row["clocks"], phase, RAM_BASE[arm])
+            if slots is None:
+                result, reason = "contradiction", "return cannot encode an integer slot count"
+            else:
+                result = single_access(age, row["bank"], slots)
+                if result == "contradiction":
+                    reason = "incompatible service slot at fitted RAM age"
+        row["service"] = dict(verdict=result, skipped_slots=slots, age_half_cpu=list(map(float, age)))
+        counts[result] += 1
+        if reason:
+            mismatches.append(dict(index=row["index"], arm=arm, bank=row["bank"], phase=phase,
+                                   clocks=row["clocks"], reason=reason, **row["service"]))
+    return dict(counts=dict(counts), mismatches=mismatches)
+
+
+def fit_ram_clock(rows, qualified):
+    # The old +3 marker that saw no toggle still measures the register
+    # aperture independently. Keep the established held-out fit above,
+    # then try the complete set of value-and-return marker constraints.
+    bounds = [(r, marker_interval(r)) for r in rows if r["marker"] is not None]
+    try:
+        return Clock([clock_bound(r, age) for r, age in bounds if age is not None]), "all register markers"
+    except ValueError:
+        return qualified, "qualified register markers"
+
+
 def analyze(packet):
     valid = [r for r in packet["rows"] if r["stage"] and r["phase_ok"] and not r["flags"]]
     if not valid:
@@ -348,6 +324,8 @@ def analyze(packet):
         report["skipped_projections"] = dict(missed)
         if report["verified"]:
             packet["memory_boundaries"] = summarize_ram(valid, full)
+            clock, reference = fit_ram_clock(valid, full)
+            packet["ram_service"] = dict(reference=reference, clock=clock.report(), **score_ram(valid, clock))
     except ValueError as error:
         report["error"] = str(error)
 
@@ -355,7 +333,7 @@ def analyze(packet):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
-    parser.add_argument("--check", action="store_true", help="check the guest verdict and held-out projections")
+    parser.add_argument("--check", action="store_true", help="check the guest verdict, held-out projections and individual RAM service slots")
     args = parser.parse_args()
     try:
         packet = decode(args.input.read_bytes())
@@ -371,6 +349,12 @@ def main():
         if args.check and (not packet.get("marker_clock", {}).get("verified")
                            or packet.get("raw_clock", {}).get("incompatible")):
             raise ValueError("RRA1 clock or held-out projection failed")
+        if args.check:
+            service = packet["ram_service"]
+            if service["mismatches"]:
+                mismatch = service["mismatches"][0]
+                raise ValueError(f"RRA1 RAM service contradiction at row {mismatch['index']}"
+                                 f" ({mismatch['arm']}, BANK {mismatch['bank']}, phase {mismatch['phase']})")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

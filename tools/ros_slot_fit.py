@@ -156,3 +156,71 @@ def model(packet, include_holdout):
     rate = (4 * period + drift) / 2
     return dict(observations=len(required), period_cpu=str(rate), epoch_cpu=str(epoch / 2),
                 period=round(float(rate), 9), epoch=round(float(epoch / 2), 6))
+
+
+def upper_envelope(points):
+    """Build the convex maximum of affine functions, sorted by slope."""
+    distinct = {}
+    for slope, intercept in points:
+        distinct[slope] = max(distinct.get(slope, intercept), intercept)
+    hull = []
+    for slope, intercept in sorted(distinct.items()):
+        start = None
+        while hull:
+            earlier_slope, earlier_intercept, earlier_start = hull[-1]
+            start = Fraction(earlier_intercept - intercept, slope - earlier_slope)
+            if earlier_start is None or start > earlier_start:
+                break
+            hull.pop()
+        hull.append((slope, intercept, start if hull else None))
+    return hull
+
+
+def vertices(hull, rates):
+    lo, hi = rates
+    rates = [lo, *(x for _, _, x in hull if x is not None and lo < x < hi), hi]
+    out = []
+    index = 0
+    for rate in rates:
+        while index + 1 < len(hull) and hull[index + 1][2] <= rate:
+            index += 1
+        m, b, _ = hull[index]
+        out.append((rate, m * rate + b))
+    return out
+
+
+class Clock:
+    """An affine epoch and rate bounded by strict-lower, inclusive-upper intervals."""
+
+    def __init__(self, limits):
+        lower = [(n, a) for n, a, _ in limits if a is not None]
+        upper = [(n, b) for n, _, b in limits if b is not None]
+        lo, hi = None, None
+        for n, a in lower:
+            for m, b in upper:
+                span = n - m
+                if not span:
+                    if a >= b:
+                        raise ValueError("Incompatible same-line clock bounds")
+                    continue
+                if span > 0 and (lo is None or (a - b) * lo.denominator > span * lo.numerator):
+                    lo = Fraction(a - b, span)
+                elif span < 0 and (hi is None or (a - b) * hi.denominator > span * hi.numerator):
+                    hi = Fraction(a - b, span)
+        if lo is None or hi is None or lo >= hi:
+            raise ValueError("No bounded common clock fits the constraints")
+        self.rates = lo, hi
+        self.lower = vertices(upper_envelope([(-n, a) for n, a in lower]), self.rates)
+        self.upper = [(t, -x) for t, x in vertices(upper_envelope([(n, -b) for n, b in upper]), self.rates)]
+
+    def at(self, line):
+        return (min(x + line * t for t, x in self.lower), max(x + line * t for t, x in self.upper))
+
+    def age(self, issue, line):
+        lo, hi = self.at(line)
+        return issue - hi, issue - lo
+
+    def report(self):
+        return dict(period_cpu=[float(x / 2) for x in self.rates],
+                    rate_half_cpu=[(x.numerator, x.denominator) for x in self.rates],
+                    epoch_vertices=[[(str(t), str(x)) for t, x in side] for side in (self.lower, self.upper)])
