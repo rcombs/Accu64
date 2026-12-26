@@ -1247,6 +1247,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vi-idle.z64 2544 0
 python3 -B tools/check_vi_idle_wakeup.py --check vi-idle.bin
 ```
 
+### Cached Count/Compare interrupt entry
+
+**#2875 IP71** delivers the CPU timer interrupt to the same warmed
+two-clock idle branch and three-clock register-counting loop. It uses
+the free-running CPU Count as its phase reference. Two three-clock
+Count pairs identify the Count half before phase selection and just
+before the loop. The worker adds zero or one clock to select the
+requested starting half, then adds an independently selected offset
+of zero through one or two clocks, respectively. The ROM checks the
+realized lead-in against both observations. Each loop runs its entire
+phase sweep in Default. Parameter 1 reverses that sweep.
+
+Compare is programmed 256 or 257 Count ticks ahead of the base sample.
+The extra tick cancels a two-clock difference when the base sample
+lands on the second Count half and the unshifted launch stamp needs
+the first. Each requested half and shift has one match distance.
+The vector stamps Count in the cached jump's delay slot. The handler
+keeps the Compare readback, Cause, EPC, BD, and register work. The
+blank NTSC VI field supplies the later recovery deadline at half-line
+300. The opening beam guard leaves at least 24 half-line units before
+that deadline. The timed arms require IP7 as their sole pending
+hardware interrupt at entry. A separate control masks IP7 delivery
+and requires VI to recover the idle loop with the timer still pending.
+The ROM grades the vector stamp three Count after Compare, then
+checks EPC, BD and work against the timer match's position in the loop.
+[VR4300 User's Manual §§6.3.3–6.3.7](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ip7-scope.z64 2875 0
+python3 -B tools/check_ip7_cached_entry.py --check mailbox.bin
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
