@@ -4013,6 +4013,52 @@ in force.
 The addressed handoff SHA-256 is
 `6047f73a1db972f8652e369cabecce214fc06fb942473d25e01ff28c160d462b`.
 
+### ADR1 blank VI geometry
+
+Parameter `2` passes all 288 visits on each of two independent direct
+SummerCart64 NTSC boots. The matched quiet apertures use the DPC response
+origin, a fresh rising RI BANK bracket and an enabled, high BANK snapshot
+after SYNC. Each scored close is at most 864 Count from the earliest
+edge bound. The independent post-window poll sees 254 falling edges on
+each boot. Its other visits retain the timeout stamps. Both boots
+deliver all 288 zero-clock video contrasts at matched openings.
+
+| Tight prefix | Clean loop return | Dirty loop return |
+| ---: | --- | --- |
+| 1 | 39 / 39 / 40 | 39 / 39 / 40 |
+| 2 | 76 / 77 / 77 | 109 / 110 / 110 |
+| 4 | 151 / 152 / 152 | 250 / 251 / 251 |
+| 16 | 601 / 602 / 602 | 1096 / 1097 / 1097 |
+
+These are CPU clocks by DPC-relative phase modulo three. Both Count
+halves follow the same pattern, with a two-clock final SYNC bracket.
+Running the blank beam with either scale setting gives the same
+pattern as stopping it. The unchanged Default scope passes 420 visits
+on the candidate, including the separate 128-line clean control at
+4,801–4,802 clocks. Parameter `2` takes about 242 ms by guest Count
+on each boot. The original parameter `1` checkpoint replay passes
+all 192 visits.
+
+The handoff's ares and Mupen builds complete all functional witnesses.
+With zero scales, both return the 16 clean loads in 818 clocks,
++216…217 above matched console visits. At normal scales and 16 dirty
+loads, the signed differences are −68…−67 clocks on ares and −23…−22
+on Mupen. With the beam stopped, the ares two-load dirty difference
+is 0…+1 clock and Mupen matches every opening. Each comparison uses
+the same prefix, phase, victim and video mode with intersecting
+RI-edge apertures. The long walk crosses refresh opportunities and
+remains an independent control. Native long clean timings are
+6,570–6,577 clocks on ares and 6,573–6,578 on Mupen.
+
+Scoped ROM SHA-256
+`685d1e17f3fbd7ffb714fad6d734e32b0bdac3d62f758de550a9acc6ea644423`.
+Cold packet SHA-256 values are
+`a0dc5e6eeb6f91634e8908db7dba1009c414fee65cb3c6dc97a7eec0c03495a2`
+and `c2db0577632b6c833eb7083abf95e90864e9d27a10194a7fd7587a88b2c59c18`.
+Addressed request SHA-256
+`bd8b31d7601b57b1d422b449f4b7926110a32b66d08d5c1ece2283ae66591067`.
+[Raw format and fixture](../cpu.md#adjacent-dirty-replacement-cadence)
+
 ### ADR1 phase-2 long-walk calibration
 
 The SBQ1 integration exposed a warm #1589 long dirty walk of 9,058
