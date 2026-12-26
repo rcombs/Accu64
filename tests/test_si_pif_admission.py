@@ -133,6 +133,20 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "common admission"):
             pif.row_data(row, 25, 40, False)
 
+    def test_early_wr64b_requires_a_deferral_for_the_new_trigger(self):
+        self.assertLess(lock_bound(0, 128), 127)
+        row = [0] * 55
+        row[1:4] = 480, 0, 1
+        row[12:18] = 0, 1, 3, 480, 481, 483
+        row[24:28] = 2788, 2829, 2800, 2836
+        row[33:38] = 0, 128, 0, 6, 1
+        self.assertEqual(pif.row_data(row, 5, 40, False)["delay"], 0)
+        row[36:38] = 11, 0
+        with self.assertRaisesRegex(ValueError, "guard history"):
+            pif.row_data(row, 5, 40, False)
+        row[34] = 11
+        self.assertEqual(pif.row_data(row, 5, 40, False)["delay"], 0)
+
     def test_settled_adjacent_control(self):
         self.assertEqual({s.index("x") for s in pif.paths(63, 167)}, {0})
         self.assertEqual({s.index("x") for s in pif.paths(64, 167)}, {0, 1, 2})

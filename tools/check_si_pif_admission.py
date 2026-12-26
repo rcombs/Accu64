@@ -103,9 +103,10 @@ def row_data(row, index, count, steered):
     result.update(steps=steps, history=f"{history:08x}", bank_to_first=delta(start, t[19]))
     if not steered:
         short, long = selector(k)
+        recent_only = other == 128 and dma and age == 480 and phase == visit
         recent = history & ((2 << short) - 1)
-        clean = steps >= long and not history & ((1 << min(32, long)) - 1)
-        if ((target, other) != (short, long) or not 0 < steps < 128 or delay > 1
+        clean = not recent_only and steps >= long and not history & ((1 << min(32, long)) - 1)
+        if (target != short or not (other == long or recent_only) or not 0 < steps < 128 or delay > 1
                 or not (clean or recent == 1 << short)):
             raise ValueError("Invalid PXR1 guard history or double deferral")
         return result

@@ -386,6 +386,11 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
             static const uint8_t near_target[] = {0, 0, 0, 2, 1, 0};
             row->trace.target = k >= 166 ? 169 - k : near_target[k];
             row->trace.other = k >= 166 ? 37 : 11;
+            /* The early +480 Count WR64B needs a witnessed deferral.
+               Eleven prompt replies alone can precede a two-period delay.
+               A run as long as the search budget cannot lock the worker. */
+            if (row->width == PXR_DMA && row->age == 480 && row->phase < SIR_PERIOD_COUNT)
+                row->trace.other = PXR_LIMIT;
         }
         row->flags = pxr_observe(row, work);
         p->flags |= row->flags;

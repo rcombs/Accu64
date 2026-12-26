@@ -1410,6 +1410,13 @@ retains all the earlier absolute and signed checks.
 | 166 | 3 | 37 |
 | 167 | 2 | 37 |
 
+The early +480 Count WR64B cut in both traversals requires the
+first guard after a witnessed deferred read. A cold Default run
+observed a two-period delay after eleven consecutive prompt replies
+with the same opening, BANK-to-guard span and first BUSY witness as a
+passing visit. The recent-deferral requirement preserves the original
+offer and terminal limits. Its search uses the existing 128-read budget.
+
 The [path tests](../tests/test_si_pif_admission.py) check both
 double blocks backwards over all possible predecessors, including
 arbitrary repetitions and independent optional skips. They also
