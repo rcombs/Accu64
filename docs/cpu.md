@@ -2205,9 +2205,58 @@ back. The ROM also verifies the reread value and the destination words.
 
 The complete and prefix visits run in Default across all six DPC
 phases. Parameter 1 reverses the same visits.
+
+### Spacing the final access after the offer-word reload
+
+Parameters 2 and 3 sweep the final access in opposite orders. Both
+use the conflicting output placement with the original clean and dirty
+initial live lines. They keep the header stores, stack store, offer-word
+reload, two RDRAM primers, and the DPC-relative opening at the compact
+fixture's PCs. The post-reload branch keeps its original slot and delay
+slot. Its target selects 0, 1, 2, 3, 4, 6, 8, 10, 12, 15, or 18 warmed
+integer instructions before the fixed successor PC. No sample stores
+or other data accesses occur in the runway.
+
+The successor either reallocates the just-evicted output line, stores
+to an independent cold line, stores to that line already resident, or
+loads the independent line cold. The alternate index is 64 bytes from
+the output base, on the same RDRAM page. The worker prepares its tag
+before the two primers and retains tags at the beginning and end of
+the cut. The timed load has a dependent use immediately after it, in
+the slot also present in the store arms. Readback and an uncached
+backing sample distinguish the loaded word, cached stores, and the
+two original dirty victim writes. The compact prefix-only visits
+independently witness tags at the stops before the final access.
+
+Parameters 4 and 5 warm the two output tags clean with the same
+initial words. They replace the four timed output header stores
+with independent instructions and keep the stack store. The reload
+therefore sees the same two destination tags as in the main spacing
+sweep and displaces a clean output line. The tags, backing words,
+and unchanged address of the successor distinguish that control.
+
+The two Count reads at the demand close identify the Count half. The
+successor issues seven CPU clocks after the first closing stamp, plus
+the selected spacing. The decoder reports that DPC residue and the
+successor cut with the spacing and the added dependent-use slot
+subtracted, so the zero-spacing store is comparable with VFC1's
+original relog cut.
+
+Let `g` be the spacing, `q0` the zero-spacing issue phase modulo
+three, and `q = (q0 + g) % 3`. Both cold stores have a normalized
+cut of `45 + (q == 1)` after a clean eviction and
+`max(45 + (q == 1), 54 + q0 - g)` after a dirty eviction.
+The cold load is three clocks shorter in each case. The resident
+store always gives eight clocks. Both compact initial-header arms
+evict a dirty output line during the reload and use the second rule
+in the spacing sweep. The ROM separately grades the prefix, issue
+phase, SYNC and VI_CURRENT brackets. These bounds describe the
+measured service of the two accesses.
+
 [VR4300 User's Manual, D-cache and cache state](https://hack64.net/docs/VR43XX.pdf#page=277)
 [Write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
 [Cache tag readback](https://hack64.net/docs/VR43XX.pdf#page=155)
+[Count register](https://hack64.net/docs/VR43XX.pdf#page=164)
 [VFC1 decoder](../tools/check_vi_reenable_conflict.py)
 
 ## Stopped VI interrupt latch
