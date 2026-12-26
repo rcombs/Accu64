@@ -16,6 +16,8 @@ ROW = struct.Struct(">99I")
 CELLS = tuple(range(13))
 DEFAULT_CELLS = (0, 5, 12)
 GUARDED_AGES = (768, 2652, 2700, 2712, 2724, 2768)
+COMPARE_CUT = 4
+COMPARE_AGES = (*GUARDED_AGES[:COMPARE_CUT], 2734, 2775)
 DEFAULT_GUARDED = (0, 1, len(GUARDED_AGES) - 1)
 ORIGIN_SHIFT = 97
 FIELDS = "magic version stride count done flags elapsed full code body close a b resident_b walk0 walk1 spill hit prime origin".split()
@@ -23,7 +25,7 @@ WINDOWS = ("passing", "empty")
 
 
 def schedule(profile, version):
-    if version == 3:
+    if version >= 3:
         cells = range(len(GUARDED_AGES)) if profile else DEFAULT_GUARDED
         phases = range(6)
     else:
@@ -69,7 +71,7 @@ def decode(raw):
     words = HEADER.unpack_from(raw)
     packet = dict(zip(FIELDS, words[:20], strict=True))
     version, profile = packet["version"], packet["full"]
-    profiles = {1: (1,), 2: (0,), 3: (0, 2, 3)}
+    profiles = {1: (1,), 2: (0,), 3: (0, 2, 3), 4: (0, 2, 3)}
     if profile not in profiles.get(version, ()) or (mailbox and profile != mailbox["parameter"]):
         raise ValueError("incorrect DLC1 profile")
     visits = list(schedule(profile, version))
@@ -83,7 +85,10 @@ def decode(raw):
         window, cell = w[:2]
         if (r["pass_index"], window, r["mode"], cell, r["phase"]) != visits[i]:
             raise ValueError(f"incorrect DLC1 schedule at row {i}")
-        age = GUARDED_AGES[cell] if version == 3 else 2604 + 12 * (cell - 1) if cell else 768
+        ages = COMPARE_AGES if version == 4 else GUARDED_AGES
+        age = ages[cell] if version >= 3 else 2604 + 12 * (cell - 1) if cell else 768
+        if version == 4 and cell == DEFAULT_GUARDED[-1] and window:
+            age = 2783
         if version == 2 and not profile and cell == CELLS[-1]:
             age = 2768
         r.update(sequence=i, window=WINDOWS[window], cell=cell, after=w[90:93],
@@ -92,7 +97,7 @@ def decode(raw):
         if not r["flags"]:
             r["target_opening"] = edge_age(r, r["stamps"][2])
             r["target_closing"] = edge_age(r, r["stamps"][3])
-        if version == 3:
+        if version >= 3:
             r.update(gate_phase=w[22], guard_origin=packet["origin"], rcp_residue=r["phase"] % 3,
                      count_half=r["phase"] & 1)
         packet["rows"].append(r)
@@ -113,12 +118,14 @@ def check(packet):
         s = r["stamps"]
         half = udelta(s[1], s[0]) - 1
         phase = 2 * (udelta(s[2], packet["origin"]) % 3) + half
-        if packet["version"] == 3:
+        if packet["version"] >= 3:
             shift = ORIGIN_SHIFT if packet["profile"] == 3 else 0
             if (udelta(r["origin"], packet["origin"]) != shift or
                     2 * (udelta(s[2], r["origin"]) % 3) + half != r["gate_phase"]):
                 raise ValueError(f"incorrect DLC1 origin shift at row {r['sequence']}")
             anchor = 192 if packet["profile"] else 80 + 12 * (6 * DEFAULT_GUARDED.index(r["cell"]) + r["phase"])
+            if packet["version"] == 4 and r["cell"] >= COMPARE_CUT and udelta(r["edge"][1], r["edge"][0]) > 8:
+                raise ValueError(f"wide DLC1 VI compare at row {r['sequence']}")
         else:
             anchor = 192 if packet["full"] else 80 + 12 * (2 * r["cell"] + r["phase"])
         if (r["flags"] or exact_clocks(s) != r["clocks"] or phase != r["phase"] or r["iterations"] != 3

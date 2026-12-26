@@ -6,18 +6,20 @@ enum {
     DLC_ID = 2449, DLC_MAGIC = 0x444c4331, /* DLC1 */
     DLC_FULL = 1, DLC_GUARDED = 2, DLC_SHIFTED = 3, DLC_ORIGIN_SHIFT = 97,
     DLC_WINDOWS = 2, DLC_CELLS = 13, DLC_ITERATIONS = 3, DLC_PHASES = 6, DLC_GATES = 6,
-    DLC_COMPACT_LATE = 2768,
+    DLC_COMPARE_CUT = 4, DLC_TRANSITION_AGE = 2734,
+    DLC_LATE_AGE = 2775, DLC_EMPTY_LATE_AGE = 2783, DLC_COMPARE_WIDTH = 8,
+    DLC_MI_VI = 1u << 3, DLC_MI_CLEAR_MASK = 0x555, DLC_MI_SET_VI = 0x80,
     DLC_ROWS = PASSES * DLC_WINDOWS * IPD_MODES * DLC_GATES * DLC_PHASES,
 };
 static const uint8_t dlc_scored_cells[] = {0, 5, 12};
-static const uint16_t dlc_guarded_ages[DLC_GATES] = {768, 2652, 2700, 2712, 2724, DLC_COMPACT_LATE};
+static const uint16_t dlc_guarded_ages[DLC_GATES] = {768, 2652, 2700, 2712, DLC_TRANSITION_AGE, DLC_LATE_AGE};
 static const uint8_t dlc_default_gates[] = {0, 1, DLC_GATES - 1};
 
 struct dlc_edge { uint32_t line, lo, hi; };
 
 struct dlc_work {
     struct ipd_work pair;
-    uint32_t age, anchor, after[3];
+    uint32_t age, anchor, after[3], compare;
 };
 
 struct dlc_row {
@@ -39,9 +41,23 @@ struct dlc_report {
 #define DLC_PC(label) (IPD_CODE + 4 * ((label) - dlc_image))
 
 extern const uint32_t dlc_image[], dlc_body[], dlc_close[], dlc_end[];
+static volatile uint32_t *const dlc_mi_mask = (void *)0xa430000cu;
+static volatile const uint32_t *const dlc_mi_interrupts = (void *)0xa4300008u;
+static uint32_t dlc_saved_mask;
+
+static void dlc_restore(void)
+{
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
+    uint32_t command = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        command |= (dlc_saved_mask & (1u << i)) ? 2u << (2 * i) : 1u << (2 * i);
+    *dlc_mi_mask = command;
+}
 
 _Static_assert(offsetof(struct dlc_work, age) == DLC_AGE && offsetof(struct dlc_work, anchor) == DLC_ANCHOR &&
-    offsetof(struct dlc_work, after) == DLC_AFTER && sizeof(struct dlc_work) == DLC_BYTES &&
+    offsetof(struct dlc_work, after) == DLC_AFTER &&
+    offsetof(struct dlc_work, compare) == DLC_COMPARE && sizeof(struct dlc_work) == DLC_BYTES &&
     sizeof(struct dlc_row) == 396 && offsetof(struct dlc_report, rows) == 192 &&
     sizeof DLC_REPORT + 64 <= ACCU_probe_packet_BYTES, "DLC1 sampler and wire layout");
 
@@ -81,7 +97,10 @@ static bool dlc_find_edge(unsigned line, struct dlc_edge *edge)
 static void dlc_measure(struct dlc_row *r, unsigned anchor)
 {
     struct ipd_row *const s = &r->store;
-    const unsigned age = dlc_age(r->cell);
+    const bool compare = dlc_guarded() && r->cell >= DLC_COMPARE_CUT;
+    /* The empty window reaches the combined-service plateau later. */
+    const unsigned age = compare && r->cell == DLC_GATES - 1 && r->window
+                       ? DLC_EMPTY_LATE_AGE : dlc_age(r->cell);
     /* Count ticks at half the CPU clock (VR4300 UM §6.3.3). The
        alternate coordinate origin rotates the gate label while
        preserving the opening relative to the guarded RCP reference. */
@@ -90,8 +109,17 @@ static void dlc_measure(struct dlc_row *r, unsigned anchor)
     DLC_WORK = (struct dlc_work){
         .pair = {.b = b, .cold = !!(s->mode & IPD_WALK), .iterations = DLC_ITERATIONS,
                  .origin = DLC_REPORT.origin + shift, .phase = accu_count_phase_relative(s->phase, shift)},
-        .age = age, .anchor = anchor,
+        .age = age, .anchor = anchor, .compare = compare,
     };
+    if (compare) {
+        vi[3] = anchor;
+        vi[4] = 0;
+        dma_barrier();
+        if (*dlc_mi_interrupts & DLC_MI_VI) {
+            s->flags |= BAD_BEAM;
+            return;
+        }
+    }
     dma_barrier();
     s->ri[0] = *ri;
 
@@ -112,7 +140,8 @@ static void dlc_measure(struct dlc_row *r, unsigned anchor)
     if (!dlc_find_edge(anchor + 4, &r->next) || w->beam[1] != anchor ||
         (after != anchor && after != anchor + 2) || r->after[2] - r->after[0] > 128 ||
         r->after[0] - w->ordered > 64 || r->next.hi - w->edge[0] > 6200 ||
-        r->next.lo - w->edge[1] < 5750)
+        r->next.lo - w->edge[1] < 5750 ||
+        (compare && w->edge[1] - w->edge[0] > DLC_COMPARE_WIDTH))
         s->flags |= BAD_BEAM;
     ipd_validate(s, age);
     const uint32_t half = w->stamp[1] - w->stamp[0] - 1;
@@ -365,7 +394,7 @@ static void dirty_walk_line(struct accu_result *result)
     /* Publish each row as collected and clear only the fixed header. */
     memset(&DLC_REPORT, 0, offsetof(struct dlc_report, rows));
     DLC_REPORT.magic = DLC_MAGIC;
-    DLC_REPORT.version = legacy ? 1 : 3;
+    DLC_REPORT.version = legacy ? 1 : 4;
     DLC_REPORT.stride = sizeof(struct dlc_row);
     DLC_REPORT.count = visits * windows * IPD_MODES * cells * phases;
     DLC_REPORT.elapsed = start;
@@ -383,6 +412,12 @@ static void dirty_walk_line(struct accu_result *result)
     DLC_REPORT.prime = IPD_PRIME;
     DLC_REPORT.origin = TICKS_READ();
     accu_after_cleanup(dlc_capture);
+    if (!legacy) {
+        dlc_saved_mask = *dlc_mi_mask;
+        accu_on_cleanup(dlc_restore);
+        *dlc_mi_mask = DLC_MI_CLEAR_MASK;
+        *dlc_mi_mask = DLC_MI_SET_VI;
+    }
 
     if ((uintptr_t)ipd_overlay_limit + sizeof *ipd_overlay_limit > IPD_WALK1 ||
         dlc_end - dlc_image > IPD_MAX_CODE / 4 || accu_refresh_devices_busy() ||

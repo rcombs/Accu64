@@ -5999,8 +5999,14 @@ allowance.
 The guarded profiles acquire the same idle DPC reference as #2438
 before VI setup. The reference distinguishes all three CPU-to-RCP
 residues at both Count halves. Profile 2 samples three primary
-openings at programmed ages 768, 2,652 and 2,768 Count, plus the
-2,700, 2,712 and 2,724 transition cuts. Profile 3 adds 97 Count
+openings at programmed ages 768, 2,652 and 2,775 Count, plus the
+2,700, 2,712 and 2,734 transition cuts. The last transition and
+the late opening measure their ages from a register-only poll of
+the VI compare interrupt. The late opening uses 2,775 Count with
+the passing window and 2,783 Count with the empty window.
+The worker checks the compare line with VI_CURRENT after closing
+the interrupt aperture. Legacy profile 1 retains its original
+CURRENT poll. Profile 3 adds 97 Count
 to the phase gate's coordinate origin and compensates its requested
 label. The actual opening stays keyed to the guarded reference.
 Both profiles run reciprocal mode and window orders with line 192 as

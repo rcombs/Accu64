@@ -188,6 +188,11 @@ ipd_image:
 #endif
     prepare_pair
 .Lbefore_edge:
+#ifdef IPD_LINE_CROSSING
+    lw      $t0,DLC_COMPARE($s0)
+    bnez    $t0,.Ldlc_compare
+     nop
+#endif
 
     lui     $t0,0xa440
     mfc0    $t3,$9
@@ -221,6 +226,30 @@ ipd_image:
 .Ltimeout:
     b       .Lleave
      ori    $v0,$zero,1
+#ifdef IPD_LINE_CROSSING
+.Ldlc_compare:
+    /* A VI_CURRENT load can complete at different points on the line.
+       Observe the already armed compare in Cause and read CURRENT only
+       after the time bracket is closed. */
+    lui     $t0,0xa440
+    lw      $v1,DLC_ANCHOR($s0)
+    li      $t4,XDS_EDGE_LIMIT
+    mfc0    $t3,$9
+    addu    $t4,$t4,$t3
+1:  mfc0    $t5,$13
+    mfc0    $t6,$9
+    andi    $t5,$t5,0x400
+    bnez    $t5,2f
+     subu   $t8,$t6,$t4
+    bltz    $t8,1b
+     move   $t3,$t6
+    b       .Ltimeout
+     nop
+2:  lw      $t5,16($t0)
+    andi    $t5,$t5,0x3fe
+    bne     $t5,$v1,.Ltimeout
+     addiu  $t2,$t5,-2
+#endif
 .Lfound:
     sw      $t3,IPD_EDGE($s0)
     sw      $t6,IPD_EDGE+4($s0)
