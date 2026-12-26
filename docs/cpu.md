@@ -5647,6 +5647,55 @@ python3 -B tools/check_adr1_epoch.py mailbox.bin --check --table adr1-epoch.tsv
 
 [Original-console qualification](qualification/cpu.md#adr1-continuous-refresh-crossover)
 
+### Admission at the active refresh shelf
+
+Cold selectors `7` and `8` visit the active and stopped treatments
+in reciprocal order. The active block keeps the 3093/525 empty
+type-2 VI running. The stopped block takes the same compare and writes
+zero to VI_CONTROL before the opening. Both treatments write control at
+the same PC and keep H_SYNC, LEAP, the page primer, warmed code, the
+victim preparation, and the LW at `0x801a62a8`. The stopped treatment
+restores type 2 after its post-terminal BANK observations so the next
+visit can use a fresh compare.
+
+The 79-load clean control and dirty prefixes of 80, 81 and 82 bracket
+the crossover. The single clean LW samples admission independently of
+a dirty predecessor. Interleaved RI_REFRESH markers have their own
+visits, with every fifth marker held out of clock fitting. The CPU
+retains both Count halves, the DPC-relative phase, the VI compare,
+the VI_CONTROL write bracket and the first three observed BANK
+transitions. A separate mask cohort samples RI_BANK_STATUS before the
+untimed primer. The blind RAM visits first read the dirty mask after
+the two post-SYNC stamps and before timing and tag logging.
+
+The host decoder tries the independently characterized RI register
+service and returned-bit constraints against the compare clock and its
+held-out markers. It retains wider BANK intervals when the register
+service constraints disagree. The stopped block uses per-visit
+Count brackets across VI restarts. For each admissible physical RCP
+slot, the decoder applies the 47-slot recurrence, +12 read tail,
++27/+37 writeback interval and +40 next-demand point. The model
+includes both 54- and 56-slot holds wherever the dirty mask at the
+refresh itself is unobserved. Both priorities survive a tie. The
+measured RAM duration is used only after the predictions are made.
+
+The ROM grades the phase-exact quiet recurrence, fixture state and
+drain. The host retains the observed terminal and SYNC stamps,
+independent slot intervals, all model predictions, and phase-matched
+prefix and active/stopped comparisons. The mask, stack address and
+both BANK polarities are recorded with the rest of the fixture.
+On the original selectors `5` and `6`, the checker also grades the
+absolute return when the entire independent interval falls at
++30…+33 RCP slots after the prior demand. The 54-slot hold yields
+76 or 77 extra CPU clocks in this interior, depending on phase.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 adr1-admission.z64 1589 7
+python3 -B tools/check_adr1_admission.py mailbox.bin --check --json admission.json
+```
+
+[Original-console qualification](qualification/cpu.md#adr1-active-admission-slots)
+
 ## Load return and resident store spacing
 
 **#1581** runs LRS1 in NTSC Default. Use `RUN 1581` and
