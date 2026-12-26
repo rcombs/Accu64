@@ -4290,3 +4290,80 @@ The addressed request is
 `cd81c662a1580308be1c7cc775fe8d8a2e43daf6776a84e2ada228bc23dc58fc`.
 Exact ROMs, raw packets, and signed native comparisons are in
 `Accu64Validation/runs/cached-refresh-control-1205-cd81c662a158-scoped/`.
+
+## VI restart strobe phases
+
+The four VRS1 selectors passed 1,368 visits each on separate
+original NTSC N64 cold boots with an Expansion Pak and direct
+SummerCart64 boot. The six DPC-relative phases, seven absolute
+store placements at seven-Count spacing, and both horizontal
+settings ran in reciprocal order. The enable and first-read
+instructions retain VRE1's PCs, `0x802129cc` and `0x80212d38`.
+The reenable CPU bracket is two clocks on every measured visit.
+Each of the 672 CONTROL siblings reads zero before reenable and
+two at the first post-enable probe slot.
+
+| CURRENT issue age in CPU clocks | Enable residue 0 | Residue 1 | Residue 2 |
+| --- | --- | --- | --- |
+| +22…+24 | 56 | 56 | 56 |
+| +25 | 0 or 56 | 56 | 56 |
+| +26 | 0 or 56 | 0 or 56 | 0 or 56 |
+| +27 | 0 | 0 | 0 or 56 |
+| +28…+55 | 0 | 0 | 0 |
+
+The table lists the observed raw CURRENT values. All neutral
+visits through +26 matched the exact phase-dependent quiet
+register service. The +31 and +32 cuts each took three
+additional CPU clocks in every measured phase. At +28, 19
+residue-zero replies take 29 CPU clocks, three above their
+normal 26. The phase-aware publication gates retain space
+around the mixed outcomes. The existing VRE1 late gate starts
+at +30 instead of +56.
+
+The decoder found 30 issue-order inversions within a matching
+absolute shift, disable age and enable phase. For example,
+selector `09` rows 64 and 76 return zero at a +26 issue and
+56 at a +27 issue. Both reach the same +51 closing witness
+relative to the enable instruction. The raw Count brackets
+separate CPU instruction issue and dependency completion.
+They leave the internal delivery and read-sampling instants
+within the transaction.
+
+A selector `05` scout exposed a delayed late witness in the
+legacy C follow-up. Row 1106 matched the archived opening,
+CURRENT and CONTROL brackets. Its late CURRENT read closed at
++1993 Count, beyond the existing first-line guard. The archived
+control closed at +1861 Count. With the late witness scheduled
+in the resident image, the matched visit closes at +1107 and
+the complete selector closes at +1103…+1109 Count. The early
+transaction and the guard are preserved.
+
+The requalified ROM also passes compact Default (72 visits),
+VPS1 selectors 01–04 (824 visits each), and all four VRE1
+holdouts (2,496 visits each).
+
+Every matched +28 RI sibling still reads its early BANK bit
+while the neutral CURRENT reply is zero. The first changed
+BANK reply in the sibling sweep is at +33. Both are separate
+transactions at the same fixed probe PC, with overlapping
+old-beam apertures. Thirteen matched +32/+33 RI pairs bound
+the BANK change from the old-bit read issue at +32 to the
+changed-bit dependent close at +62, assuming one transition
+between the matched visits.
+
+Every held-out VI compare is compatible with the independent
+pre-stop fit. Projected old-clock intervals are 1.8–16.6 CPU
+clocks wide before rate uncertainty is propagated through the
+divider calculation. The feasible subcycle phase covers a
+whole divider tick in every visit. The captures therefore
+retain the phase and duration inversions without assigning
+them to a hidden divider phase or assuming it survives a stop.
+
+The addressed request SHA-256 is
+`ba934322a16391ef6cd758f78cf30accd8087a3d4d25fab38a038505efe7cb10`.
+The unselected qualification ROM SHA-256 is
+`6d8211b44fde42c41b4a0e1ffc65d74679c764c96c21e3f5c380dba121f03302`.
+Hardware scopes, v4/VRE1 holdouts, decoded witnesses and
+the prior VRE1 reference ROMs are under
+`Accu64Validation/runs/vi-restart-strobe-phases-ba934322a163-scoped/`.
+[Fixture and decoder](../cpu.md#vi-restart-strobe-phases)
