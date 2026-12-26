@@ -5060,12 +5060,63 @@ All 9,984 arrival visits across the nominal and altered-period
 runs passed the three-clock return-to-close check. The ROM applied
 1,294 exact quiet checks and 814 direct-IRQ return-set checks with
 no misses. Empty-V crossings outside the qualified aperture
-retain their lower bound. The two-clock set for the sustained
-hold still leaves the choice of return cycle within that set
-unresolved.
+retain their lower bound. Both outcomes occurred at each qualified
+IRQ residue in all three sustained-hold configurations.
 
 The code and complete receipts are indexed under
 `Accu64Validation/runs/ea25448d309725055ed9ea2e6649df689ef6abecc459ea79fb8c403f02ab718a/`.
+
+#### ICL1 evidence for adjacent RCP slots
+
+The [two deadlines](../cpu.md#why-a-held-refill-has-two-deadlines)
+describe the interval from the observed VI interrupt to B's return.
+The split survives a refresh pause in passing V. It also occurs with
+empty V when refresh is enabled. A change in refresh duration alone
+cannot account for both observations.
+
+An independent diagnostic left the measured path intact and issued
+uncached reads on A's page after CLOSE. On the NTSC holdout boot,
+rows 476 and 436 of `boot-verify/raw-4-2414.bin` used empty V, refresh
+enabled, H_SYNC 3093, line 124, gate 2974 and launch pad 2. Both
+opened at phase 1 and matched on initial cache tags, the preceding
+compare bracket and local RI BANK samples. Both full spans measured
+60 Count ticks.
+Resolving the Count halves gives the following CPU clocks from OPEN.
+
+| Observation | Row 476 | Row 436 |
+| --- | ---: | ---: |
+| First high Cause at the target | −7 | −7 |
+| B return | 116 | 117 |
+| CLOSE | 119 | 120 |
+| First high Cause four scanlines later | 23,826 | 23,826 |
+| Uncached load issue on that line | 23,843 | 23,843 |
+| Timestamp after the dependent OR | 23,938 | 23,939 |
+
+Across 98 visits matching the target setup on three boots, all 31
+returns at IRQ + 123 paired with the earlier load completion and all
+67 at IRQ + 124 paired with the later one. The later load uses a
+different page and instruction path. The same split there supports
+a shared VI-relative RAM service phase. Neither observation dates
+the arbiter's grant directly.
+
+Four lines on this unit were close to 15,889 RCP clocks. Assuming
+that exact separation picked the wrong slot in five of 1,440 nominal
+empty-V visits in the broader sweep.
+
+On two boots, a diagnostic changed H_SYNC after the tenth line.
+We accounted for the change and projected 63 later RAM responses
+back to the target without using B's return. A constant clock ratio
+could not explain all 63 responses on one holdout visit. Allowing
+the ratio to vary within
+the [supported ±500 ppm](../development.md#bound-an-independent-clocks-phase)
+left both deadlines possible on all 1,488 directly witnessed visits
+across the two boots. This tests what the clock bound guarantees.
+It does not establish how fast either oscillator actually changed.
+
+The diagnostic ROMs, raw packets and analysis are indexed under
+`Accu64Validation/runs/ce632662b05d0d76edf97627b61dfb55ffd012a1cd2402c0e1bc2370403fc69e/`.
+See `four.txt` for the matched pair and counterexamples and
+`ratio-budget/` for the projection with variable clock rates.
 
 #### Later IRQ witness and quiet-flank limits
 
@@ -5123,6 +5174,25 @@ The integrated, paused and enabled receipts are indexed in
 `c18fd3a025b2e7900a4cfc8118302d98e7112993b61851ee613c8160c26ecb0b`,
 `ec23eebbb93bb213d44fa8e784b190416f427881bfa7cb8c6944ce24b7b3c858`,
 and `d265cd3146f42cb54545078088b1c6f78e1265fff98d915cf2138ca7ced630fb`.
+
+#### Hold exit with refresh enabled
+
+Argument 25 passed 4,608 visits across two nominal boots and a
+shifted-period boot on the original NTSC console. The shifted-period
+ROM ran H_SYNC 3091 and 3095 with matching LEAP and the same exact
+grades. All six opening phases were represented in both vertical
+modes and both request paths. Existing arguments 0 and 21–24
+passed on the fresh nominal boot.
+
+The max rule passed all 719 directly witnessed hold-exit refills.
+It gave one exact cycle on 455 visits, including 126 at the later
+deadline, and two allowed outcomes on 264. The longest lead
+converged on every directly witnessed visit in empty V (115 at
+66 clocks) and passing V (117 at 108 clocks). The shorter leads
+also exercised the two-outcome side of the transition.
+
+The executable, source and receipts are indexed under
+`Accu64Validation/runs/3537e7988fb6560c371078c6b891a8a633983c27b876056a36fab2e0541e3464/`.
 
 ## IVP1 I-cache victim and last RDRAM page
 
