@@ -1,0 +1,21 @@
+#ifndef ACCU64_IDLE_RING_PREFIX_LAYOUT_H
+#define ACCU64_IDLE_RING_PREFIX_LAYOUT_H
+
+#define IRP_CODE_BYTES 0x600
+#define IRP_LIVE_BYTES 256
+#define IRP_PHASE 2
+#define IRP_EDGE_BYTES 24
+#define IRP_EDGES 4
+#define IRP_OPEN 0
+#define IRP_CLOSE 12
+#define IRP_FINAL 24
+#define IRP_LEFT 28
+#define IRP_STAGE 32
+#define IRP_LEAD 36
+#define IRP_TRIPS 40
+#define IRP_ORIGIN 44
+#define IRP_INITIAL 48
+#define IRP_PRE 64
+#define IRP_POST 160
+
+#endif

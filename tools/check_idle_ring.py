@@ -7,6 +7,7 @@ from pathlib import Path
 import struct
 
 import scope_mailbox
+from check_idle_ring_prefix import decode as decode_prefix
 
 HEADER = struct.Struct(">33I")
 BLOCK = struct.Struct(">39I")
@@ -29,6 +30,8 @@ def elapsed(start, end):
 
 
 def decode(data):
+    if data[:8] == b"IRG1\0\0\0\2":
+        return decode_prefix(data)
     prefix = HEADER.size + BLOCKS * BLOCK.size
     if len(data) < prefix:
         raise ValueError("short IRG1 header")
@@ -93,8 +96,10 @@ def main():
             mailbox, packet = scope_mailbox.decode(packet)
         report = decode(packet)
         setup = report["setup"]
-        if mailbox and (mailbox["id"], mailbox["parameter"]) != (setup["id"], int(setup["unroll"] == 32)):
-            raise ValueError("IRG1 selection differs from mailbox")
+        if mailbox:
+            parameter = setup["profile"] if setup["version"] == 2 else int(setup["unroll"] == 32)
+            if mailbox["status"] or (mailbox["id"], mailbox["parameter"]) != (setup["id"], parameter):
+                raise ValueError("IRG1 selection differs from mailbox")
         print(json.dumps(dict(mailbox=mailbox, **report), indent=2))
         if args.check:
             if setup["flags"] or setup["attempted"] != setup["expected"]:

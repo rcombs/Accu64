@@ -59,9 +59,8 @@ static struct irr_video irr_read_video(void)
     return (struct irr_video){vi[0], vi[7], vi[9], vi[10], vi[6], vi[3], vi[8]};
 }
 
-static void irr_restore(void)
+static void irr_restore_video(const struct irr_video *v)
 {
-    const struct irr_video *const v = &IRR_PACKET.entry;
     vi[0] = 0;
     vi[3] = v->intr;
     vi[6] = v->v_sync;
@@ -72,6 +71,11 @@ static void irr_restore(void)
     sync_cpu();
     vi[0] = v->control;
     sync_cpu();
+}
+
+static void irr_restore(void)
+{
+    irr_restore_video(&IRR_PACKET.entry);
 }
 
 static void irr_capture(struct accu_result *r)
@@ -95,7 +99,8 @@ static void irr_capture(struct accu_result *r)
     accu_probe_capture(p->id, p, bytes);
 }
 
-static bool irr_park(struct irr_packet *p)
+static bool irr_park(const struct irr_video *entry, uint32_t park_line[3],
+                     uint32_t *park_before, uint32_t *park_after)
 {
     vi[0] = 0;
     /* ROM-direct entry leaves V_SYNC and LEAP zero. Use the empty-field
@@ -109,7 +114,7 @@ static bool irr_park(struct irr_packet *p)
     sync_cpu();
     vi[0] = 2;
     sync_cpu();
-    p->park_before = vi[4];
+    *park_before = vi[4];
     /* Cross a full empty field even when entry occurred just before wrap. */
     bool field = true;
     for (unsigned step = 0; step < 3; ++step) {
@@ -117,15 +122,15 @@ static bool irr_park(struct irr_packet *p)
             field = false;
             break;
         }
-        p->park_line[step] = TICKS_READ();
+        park_line[step] = TICKS_READ();
     }
     vi[0] = 0;
     sync_cpu();
-    p->park_after = vi[4];
-    vi[3] = p->entry.intr;
-    vi[6] = p->entry.v_sync;
-    vi[7] = p->entry.h_sync;
-    vi[8] = p->entry.leap;
+    *park_after = vi[4];
+    vi[3] = entry->intr;
+    vi[6] = entry->v_sync;
+    vi[7] = entry->h_sync;
+    vi[8] = entry->leap;
     sync_cpu();
     return field;
 }
@@ -287,10 +292,16 @@ static void irr_score(struct accu_result *r, const struct irr_packet *p)
     }
 }
 
+#include "idle_ring_prefix.inc"
+
 static void idle_ring_case(struct accu_result *r)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(r, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (accu_test_argument() >= IRP_FORWARD) {
+        irp_case(r, accu_test_argument());
         return;
     }
     struct irr_packet *const p = &IRR_PACKET;
@@ -312,7 +323,7 @@ static void idle_ring_case(struct accu_result *r)
     accu_after_cleanup(irr_capture);
     if (!(p->ri_entry & IRR_ENABLED) || irr_busy())
         p->flags |= IRR_BAD_DEVICE;
-    else if (!irr_park(p))
+    else if (!irr_park(&p->entry, p->park_line, &p->park_before, &p->park_after))
         p->flags |= IRR_BAD_VIDEO;
     p->setup_count = TICKS_READ() - p->elapsed;
     if (p->flags) {
@@ -366,6 +377,9 @@ static void idle_ring_case(struct accu_result *r)
 
 static const struct accu_parameter_range idle_ring_range[] = {
     {1, 1, 1, "32 dependent loads per loop"},
+    {IRP_FORWARD, IRP_REVERSE, 1, "Refresh-edge read prefixes"},
 };
-static const struct accu_parameters idle_ring_parameters = {.ranges = idle_ring_range, .range_count = 1};
+static const struct accu_parameters idle_ring_parameters = {
+    .ranges = idle_ring_range, .range_count = sizeof idle_ring_range / sizeof *idle_ring_range,
+};
 const struct accu_test_meta idle_ring_meta = {.parameters = &idle_ring_parameters};
