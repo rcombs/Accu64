@@ -2986,6 +2986,22 @@ write destination are exported for comparison.
 python3 -B tools/check_si_posted_read.py phase-a.bin --reference phase-b.bin --json decoded.json
 ```
 
+### Direct PIF load return from halted SP memory
+
+`RUN 559 164` and `RUN 559 168` sweep opposing visit orders for an
+ordinary idle PIF data-word load. The same short CPU worker runs
+from warmed cached RDRAM, halted DMEM, and halted IMEM. Control
+visits replace the load with a register move. The matrix crosses
+an adjacent dependent consumer, zero to three padding instructions,
+and six measured CPU/RCP opening phases.
+
+PFR1 scores the caller return modulo the 96-CPU-clock serial period
+and separately checks the register-only control. The raw packet
+preserves the absolute clocks, the preceding refresh edge, and
+the matched control's Count stamps. Decode it with
+`python3 -B tools/check_si_pif_fetch.py raw.bin`.
+[Qualification](qualification/si.md#pfr1-pif-load-return-from-halted-sp-memory)
+
 ## Cache refills while SI is serial busy
 
 ID 2871 runs by default on NTSC. It compares SI idle, a direct word
