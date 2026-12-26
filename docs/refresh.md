@@ -825,11 +825,50 @@ in both orders.
 
 | IDs | Workload |
 | --- | --- |
-| 1200–1205 | Resident cached dependent loads, a control without scored RDRAM reads |
+| 1200–1205 | Resident cached dependent loads with an RI observer and a cached control |
 | 1206–1211 | The same dependent load ring through the uncached alias |
 | 1212–1217 | SP DMA from RDRAM to DMEM |
 | 1218–1223 | SP DMA from DMEM to RDRAM |
 | 1224–1229 | RDP RGBA16 framebuffer fill and FullSync |
+
+### RHC1 resident ring and RI observer
+
+The original #1200–1205 cohort and Count bounds cover 256 turns of
+eight dependent cached LWs followed by an RI_REFRESH read. A second
+observer reads the first warm ring word at the same LW PC. The
+copied sampler warms all 64 ring lines and its instruction image.
+From the opening Count stamp through the closing stamp it accesses
+only the ring, the selected observer address, and CP0 Count. The
+post-body RI read and trace stores occur after the close.
+
+Default retains the legacy pairs and includes one cached control
+pair at each of the six DPC-relative phases. The two arms both take
+`25 × turns + 8` CPU clocks. The eight dependent ring LWs have seven
+load-use stalls. The cached observer has one stall before its SRL.
+The remaining instructions and the fixed bookends account for the
+rest of the measured interval. [VR4300 User's Manual §4.6.5](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=110)
+
+Select #1205 parameter `0` for the legacy full cohort. Parameters
+`1` and `2` cross the two observers and refresh states in opposite
+orders. They retain prefixes around the first expected BANK
+transition and the full 256 turns. The independent DPC origin is
+sampled before warming. Two Count reads three clocks apart recover
+the half at each end. The packet records the pre-window BANK bracket,
+in-loop RI values and transition count for the RI arm, the post-body RI
+bracket, and the cohort's VI register state. [VR4300 User's Manual §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rhc1.z64 1205 1
+python3 -B tools/check_refresh_hot.py mailbox.bin --check --json rhc1.json
+```
+
+The standard #1205 failure export includes the RHC1 packet. The host
+decoder reports phase-matched pairs, preserves the separate age
+brackets, and identifies skipped *expected* opportunities when the
+opening and post-body bracket leave only one intervening opportunity.
+[Original-console qualification](qualification/timing-state.md#rhc1-resident-ring-and-ri-observer)
+
+### Refresh contention grades
 
 Each group reports disabled minimum/maximum, enabled minimum/maximum, and
 minimum/maximum paired enabled-minus-disabled differences, all in Count.
@@ -838,9 +877,9 @@ minimum and maximum against their own bands. The SP DMA and RDP fill grades
 bracket each paired difference from the last busy and first complete polls
 in both arms. Every pair must resolve a positive cost. The grade uses the feasible
 value nearest the center of the calibrated band for each extremum. The
-retained timestamps still give the raw poll endpoints. CPU trials with refresh
-enabled must witness bank transitions during the
-scored interval. Device trials retain the before/after bank parity: a zero
+retained timestamps still give the raw poll endpoints. The full CPU
+trials with RI reads and refresh enabled must witness bank transitions
+during the scored interval. Device trials retain the before/after bank parity. A zero
 does not mean no refresh, since an even number of transitions also yields
 zero. The bank edge before launch separately verifies that refresh runs.
 For SP DMA and RDP fill both visits use a rising BANK edge and a launch gate at
