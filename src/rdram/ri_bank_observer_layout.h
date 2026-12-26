@@ -1,0 +1,37 @@
+#ifndef ACCU64_RI_BANK_OBSERVER_LAYOUT_H
+#define ACCU64_RI_BANK_OBSERVER_LAYOUT_H
+
+#define RBO_PERIOD 2979
+#define RBO_CONTROL 0x13016
+#define RBO_DATA 0xa01b2a00
+#define RBO_PRIMER 0xa01b2b00
+#define RBO_CODE_BYTES 0xc00
+#define RBO_STACK 0x300
+#define RBO_PRE 0
+#define RBO_POST 36
+#define RBO_BEFORE 60
+#define RBO_AFTER 72
+#define RBO_FRAME_BEFORE 84
+#define RBO_FRAME_AFTER 96
+#define RBO_BLANKED_VI 108
+#define RBO_PREFIX 120
+#define RBO_OPEN 144
+#define RBO_CLOSE 156
+#define RBO_WORD 168
+#define RBO_BLANK 172
+#define RBO_ENABLE 180
+#define RBO_TARGET 188
+#define RBO_GATE 192
+#define RBO_STATUS 196
+#define RBO_PHASE 200
+#define RBO_ORIGIN 204
+#define RBO_WANT_BANK 208
+#define RBO_CUT 212
+#define RBO_RESTART 216
+#define RBO_ADJACENT 220
+#define RBO_RAM_ENABLED 224
+#define RBO_OLD 228
+#define RBO_MID 248
+#define RBO_RAM 260
+
+#endif

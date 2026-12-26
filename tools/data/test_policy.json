@@ -1733,6 +1733,7 @@
     {"id": 4003, "name": "ri.low-high-anchor-service (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 4004, "name": "ri.missed-bank-ram-effect (CPU clocks)", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 4005, "name": "cpu.load.resident-to-bridge-interlock (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 4006, "name": "vi.reenable-followup-cache-conflict (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 4006, "name": "vi.reenable-followup-cache-conflict (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4007, "name": "ri.bank-observer-inhibition", "flags": 16401, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
