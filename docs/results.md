@@ -2056,6 +2056,11 @@ additional PCs for the runway branch and successor. Each row also
 records independent spacing and successor type, the effective DPC
 issue phase, the successor address and tags, its dependent value and
 uncached backing word, and the word read after cache cleanup.
+Parameters 6 and 7 use `VFH1` and export the header and demand cuts
+with the two-line dirty mask, both spacing values, and the realized
+demand issue phase. The header identifies the frame store and the
+unpadded second allocation. Independent demand visits also retain
+their address, cache tags, and backing word.
 [Decoder](../tools/check_vi_reenable_conflict.py)
 
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then

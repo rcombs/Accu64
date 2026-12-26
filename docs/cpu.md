@@ -2259,6 +2259,45 @@ measured service of the two accesses.
 [Count register](https://hack64.net/docs/VR43XX.pdf#page=164)
 [VFC1 decoder](../tools/check_vi_reenable_conflict.py)
 
+### Header-store recovery and demand spacing
+
+Parameters 6 and 7 of #4006 run `VFH1` in reciprocal orders with
+each combination of two clean or dirty victim lines. The first
+allocating SW, its following hot stack store, and its Count triplet
+stay at the compact fixture's addresses. The header sweep inserts
+0, 1, 2, 4, 8, 10, 12, 14 or 16 resident ALU slots between the
+stack store and the second allocation. The demand sweep holds all
+header stores at their original PCs and adds 0, 1, 2, 3, 4, 6 or 8
+resident slots before the dependent LW. Zero-gap alias visits use
+the compact instruction sequence through the demand close. The
+worker takes no Count samples within the header stores.
+
+The scope pauses refresh after the rising RI BANK edge and checks
+both disabled endpoints for BANK high. The independent demand uses
+a distinct index on the same page as
+the original victim load. It runs cold at every demand spacing and
+resident at gaps 0 and 8. The worker prepares and checks the index
+before the two original KSEG1 primers. It retains the tag and backing
+word after the demand close. The output and victim tags distinguish
+eviction of a just-written header line from service at the separate
+index. Independent demand visits keep the same LW dependence and
+closing stamps as the alias demand. The measured header-close Count
+pair gives the actual demand issue residue, seven clocks plus the
+selected gap after its first Count read. Results retain all six
+opening phases and grade the two cuts individually.
+
+The first header SW targets output `+8` and evicts the higher-address
+victim line. With that line dirty, the header remains at 96, 95 or
+96 clocks for the sampled gaps through 12, indexed by opening residue
+modulo three. Longer sampled gaps meet the measured clean header
+cost for the same opening and spacing. Dirtying only the lower-address
+victim leaves the header at the clean cost. The second allocation
+evicts that lower-address line. If it is dirty, a cold demand at
+zero spacing pays three more clocks than its settled phase cost.
+The independent cold LW follows the alias LW across the sweep.
+The independently resident LW takes ten clocks after subtracting
+the demand spacing at both tested gaps.
+
 ## Stopped VI interrupt latch
 
 ID 2845 begins each arm with an empty NTSC field and brackets the
