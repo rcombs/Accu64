@@ -1712,6 +1712,7 @@ ID | Test | Run | Registration
 2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L223) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L386)
 2542 | rsp.imem-mixed-tail (Count) | [`accu_rsp_imem_mixed_timing`](../src/rsp/rsp_imem_mixed.c#L286) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2093)
 2543 | cpu.posted-before-cold-or-resident-successor (CPU clocks) | [`successor_test`](../src/icache/posted_refill_history.c#L871) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L892)
+2544 | vi.compare-idle-wakeup | [`test`](../src/vi/vi_idle_wakeup.c#L168) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L236)
 
 ## 2600–2699
 

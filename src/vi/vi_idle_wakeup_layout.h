@@ -1,0 +1,42 @@
+#ifndef ACCU_VI_IDLE_WAKEUP_LAYOUT_H
+#define ACCU_VI_IDLE_WAKEUP_LAYOUT_H
+
+#define ACCU_VI_IDLE_WAKEUP 2544
+#define VIW_CODE 0x801ea000
+#define VIW_CODE_BYTES 0x400
+#define VIW_LIVE 0x801eb000
+#define VIW_VECTOR 0x80000180
+
+#define VIW_ANCHOR 208
+#define VIW_COMPARE 210
+#define VIW_EDGE_LIMIT 1600000
+#define VIW_LAUNCH_AGE 256
+#define VIW_WATCH_AGE 4096
+#define VIW_ENABLED 0x8401
+
+#define VIW_LAST_LO 0
+#define VIW_LAST_LINE 4
+#define VIW_LAST_HI 8
+#define VIW_FIRST_LO 12
+#define VIW_FIRST_LINE 16
+#define VIW_FIRST_HI 20
+#define VIW_ARM_MI 24
+#define VIW_ARM_CAUSE 28
+#define VIW_WATCH 32
+#define VIW_ENABLE 36
+#define VIW_LAUNCH 40
+#define VIW_ENTRY 44
+#define VIW_CAUSE 48
+#define VIW_EPC 52
+#define VIW_STATUS 56
+#define VIW_WORK 60
+#define VIW_MI 64
+#define VIW_BEAM 68
+#define VIW_ACK_MI 72
+#define VIW_ACK_CAUSE 76
+#define VIW_RESUME 80
+#define VIW_RESUME_STATUS 84
+#define VIW_COMPLETE 88
+#define VIW_LIVE_BYTES 92
+
+#endif
