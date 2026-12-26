@@ -159,6 +159,7 @@ static unsigned inspect(struct row *r)
         s->after.first.hi - s->edge.last.lo > 3250)
         flags |= BAD_EDGE;
     uint32_t edge = s->edge.last.lo + (s->edge.first.hi - s->edge.last.lo) / 2;
+    unsigned prime_lead = VRV_PRIME_LEAD, opening_delay = 0, opening_slack = 16;
     if (phase_row(r)) {
         /* The first two reads are three CPU clocks apart. The opening
            read is eight clocks after the first, on the same Count half. */
@@ -170,11 +171,14 @@ static unsigned inspect(struct row *r)
             half > 1 || phase != VRV_PHASE)
             flags |= BAD_TIME;
         edge = s->cause_lo + (s->cause_hi - s->cause_lo) / 2;
+        prime_lead = VRV_PHASE_PRIME_LEAD;
+        opening_delay = VRV_PHASE_SETTLE;
+        opening_slack = 2;
     }
 
-    if (s->gate != edge + r->age || s->prime_open - (s->gate - VRV_PRIME_LEAD) > 16 ||
-        s->prime_close - s->prime_open >= VRV_PRIME_LEAD || s->load[0].open - s->gate > 16 ||
-        s->load[0].open - s->prime_close > VRV_PRIME_LEAD ||
+    if (s->gate != edge + r->age || s->prime_open - (s->gate - prime_lead) > 16 ||
+        s->prime_close - s->prime_open >= prime_lead || s->load[0].open - s->gate - opening_delay > opening_slack ||
+        s->load[0].open - s->prime_close > prime_lead ||
         s->ordered - s->load[2].close > 128 || s->after.last.lo - s->ordered > 3000)
         flags |= BAD_TIME;
     if (s->prime_value != seed(PRIME_CACHED, 0))
@@ -319,7 +323,7 @@ static void run_scope(struct accu_result *result, bool compact)
     p->h_start = H_START;
     p->v_visible = V_VISIBLE;
     p->v_empty = V_EMPTY;
-    p->prime_lead = VRV_PRIME_LEAD;
+    p->prime_lead = compact ? VRV_PHASE_PRIME_LEAD : VRV_PRIME_LEAD;
     p->start = compact ? SHORT_START : START;
     p->step = compact ? SHORT_STEP : STEP;
     p->ages = compact ? SHORT_AGES : AGES;

@@ -12137,8 +12137,9 @@ line-192 and line-194 edges, along with the prime bracket and a Count
 opening and dependent-use close for each load. For the graded successor
 arms, the sampler acknowledges VI at line 190, then brackets the fresh
 line-192 compare assertion through CP0 Cause with VI as the sole enabled
-MI source. It opens the first load on a checked phase relative to the
-guarded DPC origin and matches each visible visit to the empty visit
+MI source. The graded arms prime 72 Count before the gate, then use a
+six-clock Count loop to open on the first eligible DPC phase at least
+three Count after the gate. The sampler matches each visible visit to the empty visit
 with the same state, gate and repeat index. Their first opening and
 prime return must have common apertures relative to the compare edge.
 Data stores, tag inspection and RI samples are outside the measured

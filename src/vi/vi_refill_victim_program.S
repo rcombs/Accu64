@@ -251,7 +251,7 @@ accu_vi_refill_victim_image:
     addu    $s7,$s7,$s1
     sw      $s7,VRV_GATE($s0)
     lw      $s1,VRV_ORIGIN($s0)
-    addiu   $v0,$s7,-VRV_PRIME_LEAD
+    addiu   $v0,$s7,-VRV_PHASE_PRIME_LEAD
     andi    $fp,$s2,VRV_GAP_FLAG
     li      $v1,VRV_PRIME
     wait_until $v0
@@ -260,20 +260,29 @@ accu_vi_refill_victim_image:
     xor     $a0,$a0,$zero
     mfc0    $v1,$9
 
-    addiu   $t4,$s7,-29
+    /* Enter the polling line in the required DPC phase. The last poll
+       precedes the opening by 14 clocks, so the release picks the first
+       eligible phase after the compare-relative settling interval. */
+    addiu   $s7,$s7,VRV_PHASE_SETTLE-7
     ori     $a3,$zero,VRV_PHASE
     bal     1f
      nop
 1:  addiu   $t9,$ra,.Lphase_runway+20-1b
-    wait_until $t4
     accu_count_phase_jump $s1
 .Lphase_runway:
     .rept 5
     nop
     .endr
-    b       .Lphase_stamps
+    b       .Lphase_poll
      nop
-.Lphase_stamps:
+    .balign 32
+.Lphase_poll:
+    mfc0    $t0,$9
+    nop
+    subu    $t0,$t0,$s7
+    nop
+    bltz    $t0,.Lphase_poll
+     nop
     mfc0    $k0,$9
     move    $a3,$a0
     nop
