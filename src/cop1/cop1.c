@@ -435,6 +435,8 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_REFILL_BEAM_REVERSE, COP1_REFILL_BEAM_REVERSE, 1, "Reverse compare-edge refill launch sweep"},
     {COP1_REFILL_ONE_ROW, COP1_REFILL_ONE_ROW, 1, "One-row refill prefixes"},
     {COP1_REFILL_ONE_ROW_REVERSE, COP1_REFILL_ONE_ROW_REVERSE, 1, "Reverse one-row refill prefixes"},
+    {COP1_REFILL_H_END, COP1_REFILL_H_END, 1, "One-row refill H-end sweep"},
+    {COP1_REFILL_H_END_REVERSE, COP1_REFILL_H_END_REVERSE, 1, "Reverse one-row refill H-end sweep"},
 };
 
 static const struct accu_parameters parameters_797 = {

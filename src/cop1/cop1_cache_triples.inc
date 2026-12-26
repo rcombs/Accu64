@@ -94,11 +94,16 @@ static DCT_CODE bool dct_video(bool visible, uint32_t scan)
     return accu_vi_start_scanout(DCT_VI_CONTROL, DCT_VI_H, visible ? DCT_VISIBLE_V : DCT_EMPTY_V);
 }
 
-static DCT_CODE bool dct_devices(struct mix_state *sample, uint32_t scan, bool visible)
+static DCT_CODE bool dct_devices_window(struct mix_state *sample, uint32_t scan, bool visible, uint32_t horizontal)
 {
     return snapshot(sample, true) && (sample->ri & 0x20000) && vi[1] == scan && vi[2] == 320 &&
-           vi[9] == DCT_VI_H && vi[10] == (visible ? DCT_VISIBLE_V : DCT_EMPTY_V) &&
+           vi[9] == horizontal && vi[10] == (visible ? DCT_VISIBLE_V : DCT_EMPTY_V) &&
            vi[12] == 512 && vi[13] == 1024;
+}
+
+static inline bool dct_devices(struct mix_state *sample, uint32_t scan, bool visible)
+{
+    return dct_devices_window(sample, scan, visible, DCT_VI_H);
 }
 
 static inline uint32_t dct_float(unsigned record, bool middle)

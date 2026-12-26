@@ -66,9 +66,9 @@ static RSO_CODE void rso_install(uint32_t *code, unsigned advance, bool independ
     accu_install_code(code, image, sizeof image);
 }
 
-static RSO_CODE void rso_sample_layout(struct rso_row *r, uint32_t *code, struct rso_observer *live,
+static RSO_CODE void rso_sample_window(struct rso_row *r, uint32_t *code, struct rso_observer *live,
                                        uint32_t scan, unsigned masks, unsigned records,
-                                       bool mirror_first, unsigned odd_alias)
+                                       bool mirror_first, unsigned odd_alias, uint32_t horizontal)
 {
     uint32_t *const target = (void *)(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
     uint32_t *const alias = target + DCT_ALIAS / sizeof *target;
@@ -76,7 +76,7 @@ static RSO_CODE void rso_sample_layout(struct rso_row *r, uint32_t *code, struct
     struct mix_state state;
     memset(live, 0, sizeof *live);
     dct_seed_layout(target, alias, mirror_first);
-    if (!dct_devices(&state, scan, d->visible)) {
+    if (!dct_devices_window(&state, scan, d->visible, horizontal)) {
         d->flags = DCT_BAD_SETUP;
         return;
     }
@@ -102,7 +102,7 @@ static RSO_CODE void rso_sample_layout(struct rso_row *r, uint32_t *code, struct
         r->tail_close == c->issue || r->tail_close - c->issue > 256 ||
         c->ordered - r->tail_close > 256)
         d->flags |= DCT_BAD_PHASE;
-    if (!dct_devices(&state, scan, d->visible) || (d->ri_before ^ state.ri) & ~0x10000u)
+    if (!dct_devices_window(&state, scan, d->visible, horizontal) || (d->ri_before ^ state.ri) & ~0x10000u)
         d->flags |= DCT_BAD_SETUP;
     d->mi_after = state.mi;
     d->ri_after = state.ri;
@@ -117,6 +117,13 @@ static RSO_CODE void rso_sample_layout(struct rso_row *r, uint32_t *code, struct
         d->flags |= DCT_BAD_DATA;
     if (d->tag_errors)
         d->flags |= DCT_BAD_TAG;
+}
+
+static inline void rso_sample_layout(struct rso_row *r, uint32_t *code, struct rso_observer *live,
+                                     uint32_t scan, unsigned masks, unsigned records,
+                                     bool mirror_first, unsigned odd_alias)
+{
+    rso_sample_window(r, code, live, scan, masks, records, mirror_first, odd_alias, DCT_VI_H);
 }
 
 static inline void rso_sample(struct rso_row *r, uint32_t *code, struct rso_observer *live,

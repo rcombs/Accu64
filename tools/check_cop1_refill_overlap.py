@@ -30,6 +30,11 @@ BEAM_ROWS = 4 * 2 * len(BEAM_LAUNCHES) * BEAM_FIELDS
 ONE_ROW_LENGTHS = tuple(range(1, 17))
 ONE_ROW_LAUNCHES = (272, 288)
 ONE_ROW_ROWS = 2 * len(ONE_ROW_LENGTHS) * len(ONE_ROW_LAUNCHES) * BEAM_FIELDS
+H_END_WIDTHS = (48, 56, 60, 64, 72, 80, 88, 92, 96, 640)
+H_END_CORE = (48, 80, 640)
+H_END_FLANK = (72, 88, 96)
+H_END_CUTS = ((272, 2), (272, 5), (272, 6), (272, 7), (272, 8), (288, 4), (288, 5), (288, 6))
+H_END_ROWS = 128
 SCAN_PAGE = 2048
 SCAN_PITCH = 640
 SCAN_PRELOAD = 32
@@ -85,22 +90,24 @@ def decode_prefix(raw):
     (_, version, complete, flags, stride, expected, argument, duration, demand, alias, scan, spill,
      live, code, loop, middle, last, consumer, tail, record_stride, line, scan_hash) = HEADER.unpack_from(raw)
     header_size = HEADER.size + (4 if version == 2 else 0)
-    bank = version in (3, 4, 5)
+    bank = version in (3, 4, 5, 6)
     mirror = version == 4
-    precise = version == 5
+    precise = version in (5, 6)
     sweep = precise and argument in (25, 26)
+    h_end = version == 6
     row_struct = BEAM_PREFIX if precise else PREFIX
-    valid_arguments = (23, 24, 25, 26) if precise else (21, 22) if mirror else (19, 20) if bank else (0, 17, 18)
+    valid_arguments = ((27, 28) if h_end else (23, 24, 25, 26) if precise
+                       else (21, 22) if mirror else (19, 20) if bank else (0, 17, 18))
     repeats = 2 if version == 3 and expected == 2 * BANK_CELLS else 1
-    expected_rows = (ONE_ROW_ROWS if sweep else BEAM_ROWS if precise else MIRROR_ROWS if mirror
+    expected_rows = (H_END_ROWS if h_end else ONE_ROW_ROWS if sweep else BEAM_ROWS if precise else MIRROR_ROWS if mirror
                      else repeats * BANK_CELLS if bank
                      else (2 if version == 2 else 4) if not argument else 80)
-    if (version not in (1, 2, 3, 4, 5) or argument not in valid_arguments or stride != row_struct.size or
+    if (version not in (1, 2, 3, 4, 5, 6) or argument not in valid_arguments or stride != row_struct.size or
             expected != expected_rows or complete > expected or
             (complete < expected and not flags) or len(raw) != header_size + complete * stride or
             (record_stride, line, consumer - last, tail - demand) != (80, 192, 4, 2544)):
         raise ValueError("Invalid RSO2 header or packet length")
-    reverse = argument in (18, 20, 22, 24, 26)
+    reverse = argument in (18, 20, 22, 24, 26, 28)
     lengths = (8,) if not argument else PREFIX_LENGTHS
     cases = (1,) if expected == 2 else (1, 0) if reverse else (0, 1)
     schedule = tuple((mode, launch, case, n) for mode in (reverse, not reverse)
@@ -108,7 +115,17 @@ def decode_prefix(raw):
                      for case in cases
                      for n in (lengths[::-1] if reverse else lengths))
     bank_schedule = []
-    if precise:
+    horizontal_schedule = []
+    if h_end:
+        frame = scan - FRAME_DISTANCE - BANK_SHIFT
+        for width in H_END_WIDTHS[::-1] if reverse else H_END_WIDTHS:
+            core = width in H_END_CORE
+            modes = (reverse, not reverse) if core or width == 96 else (True,)
+            cuts = H_END_CUTS if core else H_END_CUTS[:3] if width in H_END_FLANK else ((272, 6),)
+            for mode, (launch, n), sample in product(modes, cuts[::-1] if reverse else cuts, range(BEAM_FIELDS)):
+                bank_schedule.append((frame, mode, launch, 1, n, sample))
+                horizontal_schedule.append((108 << 16) | (108 + width))
+    elif precise:
         placements = ((scan - FRAME_DISTANCE - BANK_SHIFT, ONE_ROW_LENGTHS),) if sweep else (
             (scan - FRAME_DISTANCE - BANK_SHIFT, MIRROR_LENGTHS),
             (scan - FRAME_DISTANCE, (16,)),
@@ -137,7 +154,7 @@ def decode_prefix(raw):
         visible, profile, advance, aliased, invalid, dirty, error = values[1], *values[3:9]
         coordinates = (visible, values[49], profile, records)
         scheduled = (values[0], *coordinates) == bank_schedule[i][:-1] if bank else coordinates == schedule[i]
-        if (not scheduled or values[50] or advance or invalid or dirty or
+        if (not scheduled or (h_end and values[2] != horizontal_schedule[i]) or values[50] or advance or invalid or dirty or
                 aliased != 7 * profile or error & ~flags or phase >= 6):
             raise ValueError(f"Invalid RSO2 visit metadata in row {i}")
         row = observation(values, consumer, CASES[profile])
@@ -163,6 +180,10 @@ def decode_prefix(raw):
                 raw_lo, raw_hi, cause_clear, cause_rise = raw_row[65:]
                 rows[-1].update(index=i, raw_current_edge=[raw_lo, raw_hi], cause=[cause_clear, cause_rise],
                                 first_access_age=[age + 2 for age in row["opening_age"]])
+            if h_end:
+                raw_h = values[2]
+                rows[-1].update(horizontal=raw_h, h_start=raw_h >> 16, h_end=raw_h & 0x3ff,
+                                h_width=(raw_h & 0x3ff) - (raw_h >> 16))
     return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags, argument=argument,
                 elapsed_count=duration, record_stride=record_stride, line=line, scan_hash=scan_hash, rows=rows,
                 legacy_count=struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None,
@@ -256,6 +277,9 @@ def contrasts(packet):
 
 
 def prefix_contrasts(packet):
+    if packet["argument"] in (27, 28):
+        yield from h_end_contrasts(packet)
+        return
     if packet["argument"] in (19, 20, 21, 22, 23, 24, 25, 26):
         yield from bank_contrasts(packet)
         return
@@ -279,6 +303,8 @@ def bank_difference(name, positive, negative):
     banks = {r["launch_ri"][0] >> 16 & 1 for r in rows}
     first = rows[0]
     result = difference(name, positive, negative)
+    if "h_width" in first:
+        result["widths"] = [r["h_width"] for r in rows]
     return result | dict(
         records=first["records"], phase=first["actual_phase"] if len(phase) == 1 else None,
         scans=[r["scan"] for r in rows], samples=[r["sample"] for r in rows],
@@ -339,6 +365,32 @@ def bank_contrasts(packet):
             warm_quiet = index.get((scan, "warm", records, launch, False))
             if warm and warm_quiet:
                 yield from bank_pairs("cold_minus_resident_visible_excess", [rows, warm_quiet], [quiet, warm])
+
+
+def h_end_contrasts(packet):
+    index = {}
+    for row in packet["rows"]:
+        if not row["flags"]:
+            key = row["h_width"], row["records"], row["launch"], row["visible"]
+            index.setdefault(key, []).append(row)
+    for (width, records, launch, visible), rows in index.items():
+        if not visible:
+            continue
+        quiet = index.get((width, records, launch, False)) or index.get((640, records, launch, False))
+        if quiet:
+            yield from bank_pairs("visible_minus_empty", [rows], [quiet])
+        wider = [w for w in H_END_WIDTHS if w > width and (w, records, launch, True) in index]
+        references = {w for w in wider if w in (80, 96, 640)}
+        if wider:
+            references.add(wider[0])
+        for other in sorted(references):
+            wide = index[other, records, launch, True]
+            wide_quiet = index.get((other, records, launch, False)) or index.get((640, records, launch, False))
+            if wide and wide_quiet and quiet:
+                if quiet is wide_quiet:
+                    yield from bank_pairs("narrow_minus_wider_visible", [rows], [wide])
+                else:
+                    yield from bank_pairs("narrow_minus_wider_excess", [rows, wide_quiet], [quiet, wide])
 
 
 def main():
