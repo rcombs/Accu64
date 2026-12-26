@@ -1108,9 +1108,13 @@ The copied worker waits for the BANK-relative opening of the final
 PIF read after warming the sampler and reading the first word. The
 8,400-Count guard-relative gate places WR64B after the fourth projected
 refresh opportunity and keeps retirement before the next one. The ROM checks
-the realized phase and the post-ACK BANK state. SOW1 version 2 appends
-the BANK brackets after the trial array. The recent restore uses the
-short guard-relative gate alone.
+the realized phase and the post-ACK BANK state. The recent adjacent
+arm also anchors its direct predecessor to BANK, after the setup
+upload. The restore keeps the short guard-relative gate and checks
+the realized opening after the second refresh opportunity and the
+post-ACK BANK state. The recent single and spaced arms use the short
+guard-relative gate alone. SOW1 version 2 appends the BANK brackets
+after the trial array.
 
 The copied sampler warms every instruction line before that read,
 including the polling line on the first restore. It keeps state

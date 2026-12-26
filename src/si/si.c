@@ -2101,6 +2101,8 @@ enum {
     OWNER_RI_BANK = 0x10000, OWNER_RI_ENABLE = 0x20000,
     OWNER_REFRESH_PERIOD = 2979, OWNER_SETTLED_REFRESHES = 4,
     OWNER_SETTLED_GUARD_AGE = 2720, OWNER_SETTLED_MIN_AGE = 128, OWNER_SETTLED_MAX_AGE = 384,
+    OWNER_RECENT_DIRECT_AGE = 128, OWNER_RECENT_REFRESHES = 2,
+    OWNER_RECENT_MIN_AGE = 128, OWNER_RECENT_MAX_AGE = 512,
 };
 
 struct owner_sample { uint32_t lo, hi, status, mi; };
@@ -2285,6 +2287,19 @@ static void owner_restore_packet(struct owner_trial *r, struct owner_bank *bank,
             min_age < OWNER_SETTLED_MIN_AGE || max_age > OWNER_SETTLED_MAX_AGE ||
             bank->after_count - bank->edge.lower >= opportunities + OWNER_REFRESH_PERIOD - 96)
             r->failed |= OWNER_SETUP;
+    } else if (bank->before) {
+        /* The recent adjacent arm places the restore after two BANK
+           opportunities from the direct launch anchor. The return
+           witness catches the following BANK update. */
+        bank->after = refresh_read(0xa4700010u);
+        bank->after_count = count_now();
+        const uint32_t opportunities = OWNER_RECENT_REFRESHES * OWNER_REFRESH_PERIOD;
+        const uint32_t min_age = s->issue[0] - bank->edge.upper - opportunities;
+        const uint32_t max_age = s->issue[1] - bank->edge.lower - opportunities;
+        if ((bank->after ^ bank->before) != OWNER_RI_BANK ||
+            min_age < OWNER_RECENT_MIN_AGE || max_age > OWNER_RECENT_MAX_AGE ||
+            bank->after_count - bank->edge.lower >= opportunities + 2 * OWNER_REFRESH_PERIOD - 96)
+            r->failed |= OWNER_SETUP;
     }
     r->words[0] = s->words[0];
     r->words[1] = s->words[1];
@@ -2392,6 +2407,20 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
         return;
     }
 
+    if (ntsc && r->arm == OWNER_ADJACENT && r->delay == SOW_RECENT_DELAY) {
+        /* Fix the predecessor's launch phase before either direct
+           store. The two warmed PIF reads and short restore gate
+           then follow the direct ACK on their original schedule. */
+        struct owner_bank warm;
+        owner_bank_edge(&warm);
+        if (!owner_bank_edge(bank)) {
+            r->failed = OWNER_SETUP;
+            return;
+        }
+        const uint32_t target = bank->edge.upper + OWNER_RECENT_DIRECT_AGE;
+        while ((int32_t)(count_now() - target) < 0)
+            ;
+    }
     const uint32_t origin = count_now();
     struct owner_operation *const first = &r->op[OWNER_FIRST];
     first->lo = count_now() - origin;
