@@ -6790,3 +6790,44 @@ The scoped packets, ROMs, host logs and original-console transcripts
 are in `Accu64Validation/runs/visible-line-dirty-read-recovery-f1646bedb722-scoped/`.
 The cold Default and same-boot warm ALL landing gate remains with
 the merge queue. [Fixture and decoder](../memory.md#single-dirty-read-victim-during-vi-scanout)
+
+## VDR3 visible demand admission edge
+
+[#4001](../memory.md#first-visible-demand-collision) passed both
+264-visit prefix sweeps on the original NTSC Expansion Pak with a
+direct SummerCart64 boot. The sweeps covered visible and empty
+vertical windows, clean and dirty victims, and all six guarded
+Count phases at VI line 96. The fixed demand PC was `0x801d0060`.
+The reverse ordering with rotated phases exposed each visible
+phase to the opposite sampled RI BANK from the forward sweep.
+Default passed 64 visits cold and twice warm in 163.685–163.717 ms
+of guest time. The warm holdouts #2522, #2413 and #1583 passed.
+
+The final sweeps first recorded a long return at nominal +1010
+Count. +1012 and +1014 contained both short and long responses.
+In the scouts, the dirty phase-3 visit at +1012 took 37 and 79
+CPU clocks with the same `[1014, 1019]` edge-to-open bracket and
+identical RI endpoint readings. A clean phase-5 visit at +1016
+took 36 or 78 clocks with overlapping brackets and the same RI
+readings. Both response paths can occur at the same measured phase
+and BANK. The raw visits retain the phase, both edge
+stamps, the load response and the closing triplet separately.
+
+The graded early site at +1000 matched its empty-window baseline
+on every visit. The +1024 site was inside the delayed group in
+both BANK orders and all compact runs. The final hardware visits
+took 55–69 CPU clocks there. The ROM accepts 52–76 clocks at that
+site and keeps the nearer mixed openings observational. The old
+recovery profiles retain their original checks.
+
+Rebuilding ares at `fd0e0b24` and Mupen at `532ffc77` reproduced all
+four archived original-ROM packets byte for byte. On the VDR3 forward
+scope both passed the scored flanks. At +1012 ares measured 71–80
+clocks for dirty victims and 36–37 for clean victims. Mupen took
+36–37 clocks for all visible visits there. The same nominal age on
+original hardware covered both responses within the captured apertures.
+
+The request SHA-256 is
+`0c2b73c3266c34032f1acecc23d4938636bd88190efa3be1c8de2c4f2941e08b`.
+The scoped ROMs, packets and comparison records are under
+`Accu64Validation/runs/vdr2-visible-admission-edge-0c2b73c3266c-scoped/`.
