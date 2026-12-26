@@ -8399,3 +8399,42 @@ The scoped ROMs and raw packets are retained under
 `Accu64Validation/runs/sequential-refill-issue-stall-position-f873a86b/`.
 The addressed request SHA-256 is
 `452ed49e3d2b7e39c66621a484752f5f5f8bf571cf9930b20f108d3ab604a9ce`.
+
+## RSO2 visible refill prefixes
+
+The [#797 prefix scopes](../cpu.md#visible-refill-prefixes) passed
+80 visits in each cold order and again in a warm menu run on the
+original NTSC Expansion Pak console. The warm session also passed
+the original RSO1 and DTR1 scopes and both #797 Default visits.
+A separate direct boot passed the #797 Default preflight. A
+two-visit Default pilot took 305.817 ms of guest time, including
+200.901 ms for the existing Default row, so this sweep uses explicit
+parameters.
+
+At +256 Count, the opening phase was 2 for all visits. The first
+clean record took 67 Count in both windows. At two records the
+scored cold ROM took 163 Count visible and 133 empty, while the
+warm run took 133 in both windows and showed the extra wait in
+the following cold tail. The scout and scored runs show both
+two-record outcomes with overlapping beam and refresh brackets
+and the same observed BANK. The two-record cut stays
+observational. By eight records the final visible excess was
+78–94 Count, and by sixteen it was 187–244. The 32-record
+visible train took 2534–2536 Count against the empty 2116.
+At +896 the cold 32-record excess was 328–331 Count, and the
+resident series still took exactly `14 × records + 2` Count.
+The increasing delay across the clean prefixes supports repeated
+contention during visible service.
+
+The requested ares and Mupen source revisions reproduced their
+archived RSO1 packets byte for byte. On the scored RSO2 ROMs, ares
+took 2368 Count and Mupen 2372–2374 Count at the visible +256
+32-record cut. Both emitted valid fixture witnesses and failed the
+2420–2700 Count grade in both visit orders. The paired eight- and
+sixteen-record results show how the timing gap accumulates.
+
+The request SHA-256 is
+`26900fdaac5734955f32a0615f2dd5485bd1a166d1ef528b180b0f903afedc1e`.
+The ROMs, raw packets, phase and BANK comparisons, and native
+build manifests are under
+`Accu64Validation/runs/rso1-visible-clean-prefix-26900fdaac57-scoped/`.
