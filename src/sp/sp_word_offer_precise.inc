@@ -25,6 +25,7 @@ struct sop_precise_row {
 
 extern const uint32_t sbe_edge_found[], sbp_warm_end[];
 extern const uint32_t sop_exact_reference[], sop_exact_launch[], sop_exact_store[], sop_exact_end[];
+extern const uint32_t sop_exact_observer[], smp_prepare[], smp_observe[], smp_end[];
 extern bool accu_rdp_entry_phase(uint32_t *origin);
 
 _Static_assert(offsetof(struct sop_work, origin) == SOP_PHASE_ORIGIN &&
@@ -41,12 +42,12 @@ _Static_assert(offsetof(struct sop_work, origin) == SOP_PHASE_ORIGIN &&
                sizeof(struct sbe_packet) + SOP2_ROWS * sizeof(struct sop_precise_row) + 2 * sizeof(uint32_t)
                    <= ACCU_probe_packet_BYTES - 64, "SOP2 clock trace and scope placement");
 
-static bool sop2_install(void)
+static bool sop2_install(bool isolated)
 {
     /* Fill the whole worker, including the dense Cause train and both
        observer detours. Patch only the opt-in profiles' scratch image. */
     uint32_t image[ACCU_grant_release_code_BYTES / 4];
-    const unsigned bytes = (sop_exact_end - sbe_cpu) * 4;
+    const unsigned bytes = ((isolated ? smp_end : sop_exact_end) - sbe_cpu) * 4;
     if (bytes > sizeof image)
         return false;
     memcpy(image, sbe_cpu, bytes);
@@ -54,6 +55,11 @@ static bool sop2_install(void)
     image[sbe_edge_found - sbe_cpu] = scg_branch(0x10000000, sbe_edge_found, sop_exact_reference);
     image[sbe_edge_found - sbe_cpu + 1] = 0;
     image[sbp_launch - sbe_cpu] = scg_branch(0x10000000, sbp_launch, sop_exact_launch);
+    if (isolated) {
+        image[sop_exact_launch - sbe_cpu] = scg_branch(0x10000000, sop_exact_launch, smp_prepare);
+        image[sop_exact_launch - sbe_cpu + 1] = 0;
+        image[sop_exact_observer - sbe_cpu] = scg_branch(0x10000000, sop_exact_observer, smp_observe);
+    }
     accu_install_code(CODE, image, bytes);
     return true;
 }
@@ -166,8 +172,15 @@ static void sop2_score_markers(struct sbe_packet *p, struct sop_precise_row *row
     for (unsigned i = 0; i < p->count; ++i) {
         struct sop_precise_row *const r = &rows[i];
         struct sbe_row *const tap = &r->base.tap;
-        if (tap->arm == SOP2_ACTIVE)
+        if (tap->arm == SOP2_ACTIVE) {
+            /* The two original cold sweeps measured the same first
+               positive sample at each realized DPC release phase. */
+            const int32_t expected = r->clock.phase % 3 == 2 ? 1072 : 1068;
+            if (!accu_timing_in_range(sop2_marker_close(r), expected, expected))
+                tap->errors |= SWR_BAD_MARKER;
+            p->errors |= tap->errors;
             continue;
+        }
         const unsigned group = sop2_index(p->profile, i) / (2 * SOP2_ARMS);
         const unsigned reference = 2 * group * SOP2_ARMS + (tap->bank ^ (group & 1));
         const struct sop_precise_row *const active = &rows[sop2_index(p->profile, reference)];
@@ -234,7 +247,7 @@ static void sop_precise(struct accu_result *result, unsigned profile)
         goto finished;
     }
     p->initial_ri = *ri;
-    if (!(p->initial_ri & REFRESH_ENABLE) || !accu_rdp_entry_phase(&origin) || !sop2_install()) {
+    if (!(p->initial_ri & REFRESH_ENABLE) || !accu_rdp_entry_phase(&origin) || !sop2_install(false)) {
         p->errors = BAD_SETUP;
         goto finished;
     }

@@ -179,10 +179,15 @@ static void sop_score_cuts(struct sbe_packet *packet, struct sop_row *rows)
 }
 
 #include "sp_word_offer_precise.inc"
+#include "sp_release_marker_phase.inc"
 
 static void sp_word_offer_phase(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
+    if (profile == SMP_FORWARD || profile == SMP_REVERSE) {
+        smp_scope(result, profile);
+        return;
+    }
     if (profile >= 3) {
         sop_precise(result, profile);
         return;
@@ -282,7 +287,7 @@ finished:
 
 static const struct accu_parameter_range sop_ranges[] = {
     {1, 2, 1, "Full offer sweep"},
-    {3, 4, 1, "Exact phase"},
+    {3, SMP_REVERSE, 1, "Exact phase"},
 };
 static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = ARRAY_COUNT(sop_ranges)};
 const struct accu_test_meta accu_meta_2856 = {.parameters = &sop_parameters};

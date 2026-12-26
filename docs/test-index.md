@@ -1857,7 +1857,7 @@ ID | Test | Run | Registration
 2853 | pi.delay-slot-launch-cold-target (CPU clocks) | [`pi_delay_launch`](../src/pi/pi_delay_launch.c#L292) | [`pi_delay_launch.c`](../src/pi/pi_delay_launch.c#L351)
 2854 | pi.refresh-prefix-ladder (Count) | [`pdr_ladder_default`](../src/pi/pi_delivery_refresh.inc#L359) → [`pdr_ladder_run`](../src/pi/pi_delivery_refresh.inc#L306) | [`pi_serial.c`](../src/pi/pi_serial.c#L720)
 2855 | vi.ri-bank-sample-vs-cause (CPU clocks) | [`run`](../src/vi/vi_ri_cutoff.c#L429) | [`vi_ri_cutoff.c`](../src/vi/vi_ri_cutoff.c#L529)
-2856 | rsp.dma-length-offer-phase (quarter Count) | [`sp_word_offer_phase`](../src/sp/sp_word_offer_phase.inc#L183) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L391)
+2856 | rsp.dma-length-offer-phase (quarter Count) | [`sp_word_offer_phase`](../src/sp/sp_word_offer_phase.inc#L184) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L391)
 2857 | rsp.wrapping-read-poll-pressure (Count) | [`dma_pair_pressure_default`](../src/contention/dma_pair_admission.inc#L585) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2065)
 2858 | pi.ack-and-local-return (CPU clocks) | [`pi_ack_return`](../src/pi/pi_ack_return.inc#L328) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L430)
 2859 | pi.resident-store-before-register-load (CPU clocks) | [`pi_resident_store_read`](../src/pi/pi_resident_store_read.inc#L200) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L432)

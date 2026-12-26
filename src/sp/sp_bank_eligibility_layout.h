@@ -44,5 +44,7 @@
 #define SOP_CAUSE_END 160
 #define SOP_CAUSE_WORDS 164
 #define SOP_CAUSE_COUNT 12
+#define SMP_OBSERVER 212
+#define SMP_OBSERVER_MI 0x10000
 
 #endif

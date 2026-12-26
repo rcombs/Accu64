@@ -1,6 +1,7 @@
 #include "sp_dma_response.h"
 #include "sp_bank_eligibility_layout.h"
 #include "dcache/dcache_index_rsp_layout.h"
+#include "si/si_serial_phase.inc"
 
     .set push
     .set noreorder
@@ -359,6 +360,7 @@ sbp_condition_record:
 sbp_cpu_end:
 
     .globl sop_exact_reference,sop_exact_launch,sop_exact_store,sop_exact_end
+    .globl sop_exact_observer,smp_prepare,smp_observe,smp_end
 sop_exact_reference:
     /* The taken edge branch reaches its target five clocks after the
        closing Count. This detour stamps the same response at +7. */
@@ -451,6 +453,7 @@ sop_exact_store:
     nop
     nop
     mfc0    $a3,$9
+sop_exact_observer:
     addiu   $t6,$t4,258
 4:  mfc0    $t0,$9
     subu    $t0,$t0,$t6
@@ -459,6 +462,7 @@ sop_exact_store:
 
     /* Fixed two-clock Cause train around the compensated RSP marker.
        All observations remain in registers through the quiet tail. */
+.Lsop_cause_train:
     mfc0    $s2,$9
     nop
     nop
@@ -493,4 +497,80 @@ sop_exact_store:
      move   $t1,$s7
     .balign 32
 sop_exact_end:
+
+smp_prepare:
+    /* This plan read is before the precise release gate. Hold the CPU
+       observation choice in a register until after the release. */
+    lw      $v1,SMP_OBSERVER($s0)
+    sw      $t9,SOP_BANK_CHECK($s0)
+    b       sop_exact_launch+8
+     subu   $t9,$t9,$t2
+
+smp_observe:
+    /* Compute an exact Count and half from the observed release.
+       The common gate returns to a branch and delay slot, two
+       CPU clocks before the first intended Count. */
+    andi    $t0,$v1,0xffff
+    srl     $t3,$v1,16
+    subu    $t1,$a1,$a0
+    addu    $t0,$t0,$t1
+    addiu   $t0,$t0,-2
+    srl     $v0,$t0,1
+    addu    $v0,$v0,$t4
+    andi    $v1,$t0,1
+    bnez    $t3,.Lsmp_mi_gate
+     lui    $t9,0xa430
+    bal     .Lsmp_gate
+     nop
+    b       .Lsop_cause_train
+     nop
+
+.Lsmp_mi_gate:
+    bal     .Lsmp_gate
+     nop
+    b       .Lsmp_mi
+     nop
+.Lsmp_gate:
+    si_gate_count .Lreturn
+
+.Lsmp_mi:
+    /* One MI_INTR read, in its own launch. Opening stamps retain the
+       3/5 cadence and the dependent close retains the 3/3 cadence. */
+    mfc0    $s2,$9
+    nop
+    nop
+    mfc0    $s5,$9
+    .rept 4
+    nop
+    .endr
+    mfc0    $s6,$9
+    lw      $v1,8($t9)
+    or      $v1,$v1,$zero
+    si_count_taps $k0,$k1,$s7
+    nop
+    nop
+    nop
+6:  mfc0    $s4,$9
+    subu    $s4,$s4,$t5
+    sltiu   $s4,$s4,SBE_QUIET_TAIL
+    bnez    $s4,6b
+     nop
+    lui     $s4,1
+    sw      $a0,SOP_OPEN_FIRST($s0)
+    sw      $a1,SOP_OPEN_SECOND($s0)
+    sw      $a2,SOP_CLOSE_SECOND($s0)
+    sw      $a3,SOP_CLOSE_THIRD($s0)
+    sw      $s2,SOP_CAUSE_FIRST($s0)
+    sw      $s5,SOP_CAUSE_SECOND($s0)
+    sw      $s6,SOP_CAUSE_END($s0)
+    sw      $v1,SOP_CAUSE_WORDS($s0)
+    sw      $k0,SOP_CAUSE_WORDS+4($s0)
+    sw      $k1,SOP_CAUSE_WORDS+8($s0)
+    sw      $s7,SOP_CAUSE_WORDS+12($s0)
+    mfc0    $t1,$13
+    move    $t8,$zero
+    b       .Lterminal
+     move   $t2,$zero
+    .balign 32
+smp_end:
     .set pop
