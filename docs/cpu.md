@@ -3902,6 +3902,45 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > placement.json
 
 [Placement qualification](qualification/cpu.md#rso2-visible-refill-bank-placements)
 
+#### Mirrored visible refill tap splits
+
+Run #797 with parameter `0x15` or `0x16` for the reciprocal orders.
+Both keep the RSO2 demand, tags, cold tail, fixed worker, DPC-relative
+opening phase 2, and halfline-192 +256 Count launch. The matrix checks
+all-clean and resident 8- and 16-record prefixes with empty and visible V
+for each scanout origin. Each clean cell has four planned field visits
+and each resident cell has one.
+
+| Geometry | Original 1 MiB region | Other 1 MiB region | Initial pages in tap order |
+| --- | --- | --- | --- |
+| Higher tap on the next page | `0x1ced80` | `0x0ded80` | 0, 0, 1 |
+| Lower tap on the preceding page | `0x1ce780` | `0x0de780` | 0, 1, 1 |
+| All three taps on one page | `0x1cea00` | `0x0dea00` | 0, 0, 0 |
+
+The mirror shifts by −`0x600`, keeping the full framebuffer inside its
+reserved range. The three-line VI filter uses nominal source row 77 at
+halfline 192 with this vertical window and unit vertical scale. With a
+32-byte preload, the center starts at page offset `0x620` in the
+original arm and `0x020` in the mirrored arm. Both arms hold their
+respective page splits over the first 15 nominal 32-byte groups. These
+are source-address calculations. The fixture brackets CPU service from
+the VI line edge and retains both issue and SYNC closes.
+[N64 Performance Tuning Guide, video filtering](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=513)
+
+The version 4 RSO2 decoder forms low-minus-high and one-row-minus-high
+contrasts after subtracting each origin's own empty-V control. It also
+reports the other-region contrasts separately for each layout. To
+interpret a matched contrast, use the common VI and refresh aperture,
+the shared CPU phase and BANK witness, and the raw closes. The ROM
+checks through-SYNC timing in each clean arm. At 16 records, the
+same-bank high split has a higher through-SYNC band than the other
+placements. The same timed worker and Default dispatch are used.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-mirror.z64 797 15
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > mirror.json
+```
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
