@@ -5489,6 +5489,32 @@ through the closing Count triplet and SYNC. Each instrumented visit
 has a matched NOP control, with all six independently referenced
 CPU/RCP phases in both orders.
 
+Parameter `2` compares stopped VI, running type-2 VI at scales
+512/1024, and running type-2 VI at scales 0/0. All three use width
+320, H_START zero, and V_START `0x03ff0000`. Each crosses an empty
+field before the visits. The two passes reverse the video, length,
+victim and phase order. The [RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+describe the window, pixel type and scale fields.
+
+This scope keeps the original tight 16-byte-stride LW, page primer,
+closing Count triplet and SYNC. It uses a shared DPC response origin
+for the six CPU/RCP phases and observes a fresh rising RI BANK edge
+after the sampler has warmed. The short visit must finish within
+1,024 Count of that edge, inside the first programmed horizontal
+period. The guest checks refresh and other device state and requires
+a common rising-edge age within each video triplet. An additional
+read-only BANK poll runs after the saved tag and timing samples. Its
+timeout or next falling bracket is diagnostic. As in
+[#2418](refresh.md#automatic-refresh-with-zero-vertical-total),
+some opportunities can leave BANK unchanged.
+
+ADR1 version 6 records the six sets of VI configuration echoes, the
+first and last phase, the BANK observations, and the original tag and
+payload witnesses for 288 visits. The ROM grades the exact loop
+return and SYNC time at each phase. The decoder retains signed video
+contrasts by length, victim state and phase. The separate parameter
+`0` still provides the long 128-line holdout and short pacing controls.
+
 ```sh
 python3 -B tools/check_adjacent_replacement.py adr1.bin --check --rows
 ```
