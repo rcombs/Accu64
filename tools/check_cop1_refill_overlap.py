@@ -95,27 +95,30 @@ def decode_prefix(raw):
     (_, version, complete, flags, stride, expected, argument, duration, demand, alias, scan, spill,
      live, code, loop, middle, last, consumer, tail, record_stride, line, scan_hash) = HEADER.unpack_from(raw)
     header_size = HEADER.size + (4 if version == 2 else 0)
-    bank = version in (3, 4, 5, 6, 7)
+    translated = version == 8
+    bank = version in (3, 4, 5, 6, 7, 8)
     mirror = version == 4
-    precise = version in (5, 6, 7)
+    precise = version in (5, 6, 7, 8)
     sweep = precise and argument in (25, 26)
-    h_end = version in (6, 7)
+    h_end = version in (6, 7, 8)
     threshold = version == 7
     witness = threshold and argument == 31
     row_struct = BEAM_PREFIX if precise else PREFIX
-    valid_arguments = ((29, 30, 31) if threshold else (27, 28) if h_end else (23, 24, 25, 26) if precise
+    valid_arguments = ((32, 33) if translated else (29, 30, 31) if threshold
+                       else (27, 28) if h_end else (23, 24, 25, 26) if precise
                        else (21, 22) if mirror else (19, 20) if bank else (0, 17, 18))
     repeats = 2 if version == 3 and expected == 2 * BANK_CELLS else 1
-    expected_rows = (2 * len(WITNESS_WIDTHS) if witness else THRESHOLD_ROWS if threshold else H_END_ROWS if h_end
+    expected_rows = (120 if translated else 2 * len(WITNESS_WIDTHS) if witness
+                     else THRESHOLD_ROWS if threshold else H_END_ROWS if h_end
                      else ONE_ROW_ROWS if sweep else BEAM_ROWS if precise else MIRROR_ROWS if mirror
                      else repeats * BANK_CELLS if bank
                      else (2 if version == 2 else 4) if not argument else 80)
-    if (version not in (1, 2, 3, 4, 5, 6, 7) or argument not in valid_arguments or stride != row_struct.size or
+    if (version not in (1, 2, 3, 4, 5, 6, 7, 8) or argument not in valid_arguments or stride != row_struct.size or
             expected != expected_rows or complete > expected or
             (complete < expected and not flags) or len(raw) != header_size + complete * stride or
             (record_stride, line, consumer - last, tail - demand) != (80, 192, 4, 2544)):
         raise ValueError("Invalid RSO2 header or packet length")
-    reverse = argument in (18, 20, 22, 24, 26, 28, 30)
+    reverse = argument in (18, 20, 22, 24, 26, 28, 30, 33)
     lengths = (8,) if not argument else PREFIX_LENGTHS
     cases = (1,) if expected == 2 else (1, 0) if reverse else (0, 1)
     schedule = tuple((mode, launch, case, n) for mode in (reverse, not reverse)
@@ -124,7 +127,20 @@ def decode_prefix(raw):
                      for n in (lengths[::-1] if reverse else lengths))
     bank_schedule = []
     horizontal_schedule = []
-    if h_end:
+    if translated:
+        frame = scan - FRAME_DISTANCE - BANK_SHIFT
+        starts = range(105, 112)
+        for start in reversed(starts) if reverse else starts:
+            middle_start = 107 <= start <= 109
+            widths = (61, 93, 94) if middle_start else (93, 94)
+            for width in widths[::-1] if reverse else widths:
+                cuts = (6, 8) if middle_start and width != 61 else (6,)
+                for mode, n in product((reverse, not reverse), cuts[::-1] if reverse else cuts):
+                    fields = 3 if n == 6 and width != 61 else 2
+                    for sample in range(fields):
+                        bank_schedule.append((frame, mode, 272, 1, n, sample))
+                        horizontal_schedule.append((start << 16) | (start + width))
+    elif h_end:
         frame = scan - FRAME_DISTANCE - BANK_SHIFT
         widths = WITNESS_WIDTHS if witness else THRESHOLD_WIDTHS if threshold else H_END_WIDTHS
         fields = 1 if witness else THRESHOLD_FIELDS if threshold else BEAM_FIELDS
@@ -293,6 +309,14 @@ def contrasts(packet):
 
 
 def prefix_contrasts(packet):
+    if packet["argument"] in (32, 33):
+        starts = {}
+        for row in packet["rows"]:
+            starts.setdefault(row["h_start"], []).append(row)
+        for start, rows in starts.items():
+            for contrast in h_end_contrasts(packet | {"rows": rows}):
+                yield contrast | {"h_start": start}
+        return
     if packet["argument"] in (27, 28, 29, 30, 31):
         yield from h_end_contrasts(packet)
         return
@@ -384,6 +408,7 @@ def bank_contrasts(packet):
 
 
 def h_end_contrasts(packet):
+    translated = packet["argument"] in (32, 33)
     index = {}
     for row in packet["rows"]:
         if not row["flags"]:
@@ -396,7 +421,7 @@ def h_end_contrasts(packet):
         if quiet:
             yield from bank_pairs("visible_minus_empty", [rows], [quiet])
         threshold = packet["argument"] >= 29
-        widths = THRESHOLD_WIDTHS if threshold else H_END_WIDTHS
+        widths = (93, 94) if translated else THRESHOLD_WIDTHS if threshold else H_END_WIDTHS
         wider = [w for w in widths if w > width and (w, records, launch, True) in index]
         if threshold:
             # Compare within a neighborhood and keep the endpoint pair.
@@ -408,6 +433,8 @@ def h_end_contrasts(packet):
             references.add(wider[0])
         for other in sorted(references):
             wide = index[other, records, launch, True]
+            if translated and width == 93:
+                yield from bank_pairs("width_94_minus_93_visible", [wide], [rows])
             wide_quiet = index.get((other, records, launch, False)) or index.get((640, records, launch, False))
             if wide and wide_quiet and quiet:
                 if quiet is wide_quiet:

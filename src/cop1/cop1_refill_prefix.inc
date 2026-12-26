@@ -18,6 +18,7 @@ static const struct rso_h_end_cut rso_h_end_ladder[] RSOP_DATA = {{272, 6}};
 static const uint16_t rso_threshold_widths[] RSOP_DATA = {60, 61, 62, 63, 64, 92, 93, 94, 95, 96};
 static const uint16_t rso_witness_widths[] RSOP_DATA = {60, 64};
 static const struct rso_h_end_cut rso_threshold_late[] RSOP_DATA = {{272, 6}, {272, 8}};
+static const uint16_t rso_translate_widths[] RSOP_DATA = {61, 93, 94};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
@@ -33,6 +34,8 @@ enum {
     RSO_THRESHOLD_FIELDS = 4,
     RSO_THRESHOLD_ROWS = 2 * RSO_THRESHOLD_FIELDS * (sizeof rso_threshold_widths / sizeof *rso_threshold_widths + 3),
     RSO_WITNESS_ROWS = 2 * sizeof rso_witness_widths / sizeof *rso_witness_widths,
+    RSO_TRANSLATE_FIRST = 105, RSO_TRANSLATE_LAST = 111,
+    RSO_TRANSLATE_ROWS = 2 * (7 * 2 * 3 + 3 * (2 * 2 + 2)),
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -47,6 +50,8 @@ enum {
     RSO_LOW_FIRST = (RSO_HIGH_FIRST + RSO_SCAN_PAGE - RSO_MIRROR_SHIFT) % RSO_SCAN_PAGE,
     RSO_MIRROR_BYTES = RSO_SCAN_PAGE - (RSO_HIGH_FIRST + RSO_SCAN_PITCH),
 };
+
+_Static_assert(RSO_TRANSLATE_ROWS <= RSO_ONE_ROW_ROWS, "Translated window fits the RSO2 packet");
 
 _Static_assert(((RSO_FRAME ^ RSO_OTHER_FRAME) & 0xffff) == 0 &&
                ((RSO_FRAME ^ RSO_OTHER_FRAME) & 0x100000) != 0 &&
@@ -485,6 +490,45 @@ static RSOP_CODE void rso_h_end_visits(struct rso_prefix_report *p, uint32_t *co
         p->flags |= DCT_BAD_DATA;
 }
 
+static RSOP_CODE void rso_translate_visits(struct rso_prefix_report *p, uint32_t *code, uint32_t origin, bool reverse)
+{
+    uint32_t *const scan = (void *)(uintptr_t)(RSO_OTHER_FRAME - RSO_SCAN_SHIFT);
+    const uint32_t phys = PhysicalAddr(scan);
+    p->scan_hash = rso_prefix_seed_scan(scan);
+    for (unsigned dot = RSO_TRANSLATE_FIRST; dot <= RSO_TRANSLATE_LAST; ++dot) {
+        const unsigned start = reverse ? RSO_TRANSLATE_FIRST + RSO_TRANSLATE_LAST - dot : dot;
+        const bool middle = start >= 107 && start <= 109;
+        const unsigned first = middle ? 0 : 1;
+        for (unsigned i = first; i < 3; ++i) {
+            const unsigned width = rso_translate_widths[reverse ? 2 + first - i : i];
+            const uint32_t horizontal = (start << 16) | (start + width);
+            const unsigned cuts = middle && width != 61 ? 2 : 1;
+
+            /* Move the request window relative to the same fresh VI compare
+               and CPU opening. Settle each changed H range in empty V. */
+            if (!rso_prefix_video(phys, reverse, true, horizontal)) {
+                p->flags |= DCT_BAD_SETUP;
+                return;
+            }
+            for (unsigned mode = 0; mode < 2; ++mode) {
+                const bool visible = mode ^ reverse;
+                if (mode && !rso_prefix_vertical(visible)) {
+                    p->flags |= DCT_BAD_SETUP;
+                    return;
+                }
+                for (unsigned cut = 0; cut < cuts; ++cut) {
+                    const unsigned records = 6 + 2 * (reverse ? cuts - 1 - cut : cut);
+                    const unsigned fields = records == 6 && width != 61 ? 3 : 2;
+                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records, fields, 272, horizontal))
+                        return;
+                }
+            }
+        }
+    }
+    if (dct_scan_hash(scan) != p->scan_hash)
+        p->flags |= DCT_BAD_DATA;
+}
+
 static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned argument)
 {
     const uint32_t start = TICKS_READ();
@@ -501,17 +545,18 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     const bool sweep = argument >= COP1_REFILL_ONE_ROW;
     const bool h_end = argument >= COP1_REFILL_H_END;
     const bool threshold = argument >= COP1_REFILL_H_THRESHOLD;
+    const bool translated = argument >= COP1_REFILL_H_TRANSLATE;
     const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
                          argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE ||
                          argument == COP1_REFILL_ONE_ROW_REVERSE || argument == COP1_REFILL_H_END_REVERSE ||
-                         argument == COP1_REFILL_H_THRESHOLD_REVERSE;
-    const unsigned expected = argument == COP1_REFILL_H_WITNESS ? RSO_WITNESS_ROWS :
+                         argument == COP1_REFILL_H_THRESHOLD_REVERSE || argument == COP1_REFILL_H_TRANSLATE_REVERSE;
+    const unsigned expected = translated ? RSO_TRANSLATE_ROWS : argument == COP1_REFILL_H_WITNESS ? RSO_WITNESS_ROWS :
                               threshold ? RSO_THRESHOLD_ROWS : h_end ? RSO_H_END_ROWS :
                               sweep ? RSO_ONE_ROW_ROWS : precise ? RSO_BEAM_ROWS :
                               mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = threshold ? 7 : h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
+    p->version = translated ? 8 : threshold ? 7 : h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
     p->argument = argument;
     p->expected = expected;
     p->stride = precise ? sizeof(struct rso_prefix_row) : offsetof(struct rso_prefix_row, beam);
@@ -543,6 +588,10 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     if (!bank)
         p->scan_hash = rso_prefix_seed_scan(scan);
     rso_prefix_install(code, precise);
+    if (translated) {
+        rso_translate_visits(p, code, origin, reverse);
+        goto done;
+    }
     if (h_end) {
         rso_h_end_visits(p, code, origin, reverse);
         goto done;
@@ -596,7 +645,7 @@ done:
             rso_beam_grade(result, p);
         else if (mirror)
             rso_mirror_grade(result, p);
-        if (threshold)
+        if (p->version == 7)
             rso_threshold_grade(result, p);
     }
     if (!precise) {

@@ -440,6 +440,8 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_REFILL_H_THRESHOLD, COP1_REFILL_H_THRESHOLD, 1, "VI H-end refill thresholds"},
     {COP1_REFILL_H_THRESHOLD_REVERSE, COP1_REFILL_H_THRESHOLD_REVERSE, 1, "Reverse VI H-end refill thresholds"},
     {COP1_REFILL_H_WITNESS, COP1_REFILL_H_WITNESS, 1, "Compact VI H-end refill witness"},
+    {COP1_REFILL_H_TRANSLATE, COP1_REFILL_H_TRANSLATE, 1, "VI horizontal translation"},
+    {COP1_REFILL_H_TRANSLATE_REVERSE, COP1_REFILL_H_TRANSLATE_REVERSE, 1, "VI horizontal translation reverse"},
 };
 
 static const struct accu_parameters parameters_797 = {
