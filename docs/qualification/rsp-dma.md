@@ -5366,6 +5366,83 @@ and the reverse scope ROM SHA-256 is
 The addressed request SHA-256 is
 `e03eb74b99936d099b2aa1c2a23451cb7a677f5330c75e574ebd335e900d8de8`.
 
+## SPS1 SP local word and BUSY clearance
+
+The [SPS1 fixture](../rsp.md#sps1-sp-local-word-and-busy-clearance)
+passed all 744 visits in each direction at #2856 /13 and /14
+on original NTSC hardware with an Expansion Pak and SummerCart64
+direct boot. Each run included 120 independent RI strobes, 80
+controls, and 544 single DMEM or BUSY samples. The fixed active,
+dry and already-new RD_LEN controls closed their Cause apertures
+at 1,164 master ticks in DPC phase 1 and 1,168 in phase 2.
+The precise launch and the local taps retain the SRI1
+`CLEAR_HALT` PC `0x80216794`.
+
+The independent BANK clock fits all 1,060 withheld constraints
+in the forward boot and all 1,059 in reverse. The fitted ranges
+overlap at 11,916.734–11,916.751 master ticks per opportunity.
+Six isolated RI reads per run had a missed target flip. Their
+neighbors remain in the fit, and all SP visits retained the
+target BANK event. The conservative BANK intervals at the
+graded and ambiguous taps span 65–75 master ticks. The causal
+offer and tap brackets retain launch and propagation uncertainty,
+with tap widths of 115–127 ticks. The separate strobe cutoff spans
+at most 11 ticks across the two captures. The untapped-marker
+projection used for grading spans 11–18 ticks at the taps after
+including one extra Cause step for the tap's effect on the marker.
+The packets keep both projections and both Count poll endpoints.
+
+The reciprocal scouts placed the dense sweeps. They also showed
+that some late word or BUSY taps move the phase-1 fixed Cause
+marker one poll later. The grade uses the independent untapped
+marker and includes that shift across every graded aperture.
+The original source scores early up to tick 240 and late from
+274. The alternate source uses ticks 220 and 258. The complete
+tap interval must fit the applicable flank.
+
+| Scope | DMEM old / new / ambiguous | BUSY set / clear / ambiguous |
+| --- | ---: | ---: |
+| /13 forward | 29 / 35 / 208 | 34 / 33 / 205 |
+| /14 reverse | 32 / 34 / 206 | 30 / 35 / 207 |
+
+The alternate source cleared BUSY earlier at −8, DPC phase 2,
+BANK 1. The forward alternate sample was clear at 231–244 ticks
+and the original source was still busy at 249–262. In reverse
+those intervals were 232–247 and 249–264. At +8, phase 1, BANK 1,
+the alternate source's first word was visible at 227–242 ticks
+while the original still held the guard at 243–257. The reverse
+intervals were 231–243 and 245–258. Each comparison matches
+offset, BANK and CPU phase on the independent cutoff scale. These
+witnesses establish a source-dependent difference in both public
+observations. The local-word and BUSY intervals can overlap
+within a source, leaving their exact ordering and the internal
+RDRAM eligibility and arrival times unresolved.
+
+For the alternate source, the separate active-minus-dry retirement
+Cause close was 44–48 Count at −8 and 32–36 at +8. The original
+source was 48–56 and 36–40 Count. All fit the unchanged SWB1
+bands. At −8 and phase 2 with BANK 1 the two full Cause apertures
+relative to the strobe constrain the alternate-source excess to
+164–220 master ticks forward and 162–221 reverse. The earlier
+matched SWB1 receipts gave 48 Count at −8 on the alternate source.
+The retained m263 capture gives 56 Count there despite passing the
+SRI1 early-latch score. The new hardware taps give independent
+local observations for further comparison with that emulator.
+
+The unselected #2856 Default row passed in 170.212 ms from USB
+dispatch to test end. SRI1 /11 and /12 each passed all 744
+holdout visits. SWB1 #2494 /1 and /2 each passed all 960 holdout
+visits and returned 20 Count in the existing 13–25 Count band.
+
+The scope ROMs, raw packets, independent fit checks and prior
+emulator comparison are in
+`Accu64Validation/runs/sp-strobe-payload-service-288b48fbfb46-scoped`.
+The /13 and /14 ROM SHA-256 hashes are
+`c4594cdfb94d175aec77ae32365c1c806d9210a3483233f3599895329ca26f34`
+and `edaea92f7ce74d6b620d8d73be114869271fe1e54b05b9397389f1e46ff3f36f`.
+The addressed request SHA-256 is
+`288b48fbfb46488cc3bfacb5054191bdb253b749c820d54094d20288d4913e36`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
