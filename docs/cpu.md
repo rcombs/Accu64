@@ -4080,6 +4080,37 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > thresholds.json
 
 [Threshold qualification](qualification/cpu.md#rso2-horizontal-end-crossing-witness)
 
+#### One-row refill under translated horizontal windows
+
+Use #797 parameters `0x20` and `0x21` to move both VI horizontal
+endpoints together. At each start from 105 through 111 the six-record
+cut compares widths 93 and 94, with three visits per width and
+vertical window. Starts 107 through 109 also run width 61 at six
+records and widths 93 and 94 at eight records, with two visits per
+arm and window. The reverse selector reverses the starts, widths,
+vertical windows and record cuts.
+
+Both orders retain the one-row origin, AA0, pitch, scale and fixed
+CPU worker. Each H range settles across an empty field. Each visit
+checks the H register before and after the worker and opens at the
+line-192 Cause edge +272 Count gate and DPC-relative phase 2. The
+ROM checks setup, data, tags, opening phase and empty-V issue and
+through-SYNC timing.
+
+The version 8 packet keeps the raw CURRENT, Cause and RI edge
+brackets and the issue, tail and SYNC stamps. The decoder groups
+comparisons by H start and record count. It reports visible issue,
+tail and SYNC changes between widths 93 and 94, both directly and
+after subtracting the same-width empty-V controls. A matched
+comparison shares realized phase, launch BANK and overlapping VI
+and RI ages. These comparisons locate where the extra delay can
+occur within the tested range of openings.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-translate.z64 797 20
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > translated.json
+```
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
