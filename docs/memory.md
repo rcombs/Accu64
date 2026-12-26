@@ -5396,6 +5396,48 @@ python3 -B tools/check_dcache_dense_word.py 2415.bin > decoded.json
 
 [Qualification](qualification/memory.md#sustained-dense-word-stores-under-scanout)
 
+### Phase cuts in the first 512-line sweep
+
+#2415 parameters 5 and 6 collect DCF1 in reciprocal order. The
+worker keeps the DWS1 target at `0x406000`, the 512 dirty victims
+at `0x402000`, and the scanout origin at `0x418000`. The first
+store stays at `0x801d016c`. All prefixes execute the same store
+pairs and loop branch until the selected bound falls through.
+The sparse arms replace the same six stores per pair with NOPs.
+Only H_START changes between the visible and closed windows.
+
+The worker arms the normal VI compare at CURRENT 192. A shared
+DPC reference aligns a register-only Cause loop with a six-CPU-clock
+cadence. The last low and first high samples bracket delivery.
+An extra Count read identifies the closing half, and opening and
+closing Count triplets verify the actual issue aperture. The first
+store starts 44 to 192 CPU clocks after the first high sample.
+The 48-clock start keeps the original +24-Count launch setting
+with the tighter reference. An independent pre-arm RI BANK edge
+and bracketed RI words before and after the train retain refresh
+phase information. BANK parity is a diagnostic witness. The
+observed VI compare marks the line, with scanout service inferred
+from the difference between the two horizontal windows.
+
+The ROM checks the final beam and data for each visit. On the early
+flank, each density must admit the same calibrated close for its
+prefix and horizontal window within the measured Cause aperture.
+The dense cut allows its three final cache-hit clocks after the
+same service close. Later, the two- and eight-line controls check
+their phase-specific quiet durations. At sixteen lines, the stable
+flanks grade the roughly 48-clock scanout cost and the larger cost
+after crossing the next service opportunity. The +164 aperture and
+the long-tail changes retain paired sparse and dense measurements
+with their own Count, beam and BANK witnesses.
+[VR4300 manual §§4.6.7 and 12.5.3](https://hack64.net/docs/VR43XX.pdf#page=304) · [VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dcf1.z64 2415 5
+python3 -B tools/check_dcache_dense_word_fine.py --check mailbox.bin
+```
+
+[Qualification](qualification/memory.md#dcf1-phase-cuts-in-the-512-line-sweep)
+
 ### First and second dirty allocation near a VI fetch window
 
 #2415 profiles 2 and 3 collect DWT1. They use the DWS1 horizontal
