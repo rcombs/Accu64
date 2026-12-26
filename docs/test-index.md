@@ -1889,3 +1889,4 @@ ID | Test | Run | Registration
 ---:|---|---|---
 4000 | vi.clock-drift (B to stop) | [`vdr_record`](../src/vi/vi_clock_recorder.inc#L104) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L252)
 4001 | cpu.dcache-visible-dirty-read-recovery (CPU clocks) | [`vdr_test`](../src/dcache/visible_dirty_read.inc#L388) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L51)
+4002 | ri.uncached-register-turn (CPU clocks) | [`test`](../src/rdram/ri_register_turn.c#L307) | [`ri_register_turn.c`](../src/rdram/ri_register_turn.c#L403)

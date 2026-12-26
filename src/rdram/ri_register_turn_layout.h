@@ -1,0 +1,36 @@
+#ifndef ACCU64_RI_REGISTER_TURN_LAYOUT_H
+#define ACCU64_RI_REGISTER_TURN_LAYOUT_H
+
+#define RUT_CODE 0x801a6000
+#define RUT_CODE_BYTES 0x800
+#define RUT_PORT_OFF 0x400
+#define RUT_RETURN_OFF 0x4c0
+#define RUT_RESIDENT 0x801eb400
+#define RUT_PRE_EDGES 2
+#define RUT_EDGE_BYTES 24
+
+#define RUT_STAGE 0
+#define RUT_OPEN 4
+#define RUT_CLOSE 16
+#define RUT_POINTER 28
+#define RUT_WORD 32
+#define RUT_USED 36
+#define RUT_CHANGES 40
+#define RUT_LEFT 44
+#define RUT_TAG_PRE 48
+#define RUT_TAG_POST 52
+#define RUT_PRE 56
+#define RUT_INITIAL 104
+#define RUT_POST 116
+#define RUT_TRACE_BYTES 140
+#define RUT_LEAD 140
+#define RUT_PHASE 144
+#define RUT_BANK 148
+#define RUT_ORIGIN 152
+#define RUT_ENTRY 156
+#define RUT_TRIPS 160
+#define RUT_SAVED 168
+#define RUT_TAG_SAVE 240
+#define RUT_WORK_BYTES 248
+
+#endif
