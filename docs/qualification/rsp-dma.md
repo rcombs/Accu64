@@ -5443,6 +5443,70 @@ and `edaea92f7ce74d6b620d8d73be114869271fe1e54b05b9397389f1e46ff3f36f`.
 The addressed request SHA-256 is
 `288b48fbfb46488cc3bfacb5054191bdb253b749c820d54094d20288d4913e36`.
 
+## SMI1 common SP signal and interrupt marker
+
+SMI1 holds the CPU release at `0x80216794` and the MMIO LW
+at `0x80216990`. The two RSP marker slots are `0x550` and
+`0x554`. The RSP stays active until the terminal PC
+`0x614`. Each order traverses six DPC-relative release phases
+and both RI BANK directions. The guarded release brackets
+retain the BANK closing Count half and the exact CPU issue
+phase. The new selectors leave the Default path unchanged.
+
+The scout used the same initial sweep for both registers.
+MI matched SMF1, and every SP_STATUS tap already saw the new
+value. Moving the status probe ten CPU clocks earlier in the
+next scout caught both sides of the transition. The earlier
+unmasked rising and masked falling scouts agree on the
+readback cutoffs.
+
+Subtract the release phase modulo three and three master
+ticks per additional RSP word from each timestamp. The
+extrema across the interleaved issue phases give the
+following normalized thresholds. The last-old and first-new
+columns summarize matched groups with different issue
+parities.
+
+| Register | Latest old issue | Earliest new issue | Latest old dependent return | Earliest new dependent return |
+| --- | ---: | ---: | ---: | ---: |
+| MI_INTR | 1042 | 1043 | 1069 | 1071 |
+| SP_STATUS | 1027 | 1028 | 1075 | 1077 |
+
+The issue thresholds differ by 15 master ticks. At the
+individual two-tick CPU lattices, the first-new SP load
+issues 14 or 16 ticks earlier than the first-new MI load.
+Its dependent return is six ticks later in every group.
+The MI response is 26 ticks in LW issue phase 2 modulo
+three and 28 in phases 0 and 1. The SP response is 50
+ticks in phase 1 and 48 in phases 0 and 2. Active and inert
+reads have the same response times within each address and
+issue phase.
+
+The intersected normalized Cause window is 1066–1067.
+Using an inclusive sample convention identifies 1067 as the
+implied Cause edge and places the maximum lead for a new read at
+24 ticks for MI and 39 for SP, with the first old lead at
+25 and 40. Masking MI.SP preserves both readback thresholds
+while Cause.IP2 stays low. Both readback issue-to-return
+apertures still cover the Cause window. The separate
+SP_STATUS response leaves the internal MTC0 publication
+time and the additional CPU Cause synchronization delay
+unresolved.
+
+All eight final selector ROMs passed 672 of 672 visits on
+independent direct SummerCart64 NTSC Expansion Pak boots.
+Their issue times, response widths, raw read values and
+Cause intersections match the calibration packets. The
+final selectors are 0x21–0x28 so the landed SRI1 selectors
+0x0b and 0x0c keep their existing behavior. Both SRI1
+orders and the scoped SMF1, SMP1, SOP2 and compact SOP1
+holdouts passed on the same rebased build.
+
+The request SHA-256 is
+`43f8ef6883f3d609754e7330eabc6d5de2ad85aa9b4de21ace5899058cb5b316`.
+The ROMs, EEPROM seed and packets are in
+`Accu64Validation/runs/sp-signal-mi-common-source-43f8ef6883f3-scoped`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed

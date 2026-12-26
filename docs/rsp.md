@@ -5292,6 +5292,42 @@ polling. See the [original-console results](qualification/rsp-dma.md#sps1-sp-loc
 [VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [RSP Programmer's Guide, table 4-1 and DMA examples](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
 
+### SMI1 common SP signal and interrupt marker
+
+#2856 selectors 0x21–0x24 run SET and CLEAR in reciprocal
+orders. Selectors 0x25–0x28 repeat both polarities and both
+orders with MI.SP masked. One RSP `MTC0 SP_STATUS` changes
+SIG0 together with the raw SP interrupt. A fixed scalar tail
+keeps HALT clear until after all taps. The inert worker writes
+zero at that same MTC0 slot and retains the old signal level.
+[RSP Programmer's Guide, table 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=86)
+
+The warm CPU sampler uses the SMF1 release PC, guarded DPC
+origin and both RI BANK directions. MI_INTR and SP_STATUS are
+read in separate replays at the same LW PC, each with an
+immediate consumer and opening and closing Count triplets.
+The inert visits repeat the same register addresses at
+matched issue phases. The one-clock CPU sweep and the
+one-word RSP marker shift interleave observations on the
+master-clock scale. Independent Cause trains retain both
+CPU read parities. With MI.SP masked, Cause.IP2 stays low
+while the raw MI and SIG0 values can still change.
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM grades the first-new and last-old classification of
+each MMIO tap and the dependent response duration separately.
+The decoder retains the actual issue and return stamps, raw
+register values, the BANK and Count phases and the late Cause
+word. These are readback apertures. Their relation to the
+internal MTC0 retirement point depends on the sampling phase
+of each register response.
+[Original-console qualification](qualification/rsp-dma.md#smi1-common-sp-signal-and-interrupt-marker)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smi1.z64 2856 21
+python3 -B tools/check_sp_signal_mi_common.py raw.bin --json marker.json
+~~~
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix
