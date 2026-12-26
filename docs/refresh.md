@@ -1295,8 +1295,10 @@ expansion-device primes give 43 or 44 clocks. In the interior, the ROM
 requires extra wait and checks its projected end against the fitted BANK
 cutoff. Both directions and every arm must witness the early flank,
 interior, and late flank. Visits whose uncertainty reaches a knee
-remain in the capture. The fixture restores the VI registers and the
-four RAM words before returning.
+remain in the capture. The compact schedule includes six-clock steps
+from −4 through +20 around the +14 cut so a shifted BANK anchor can
+still place a visit wholly inside the held window. The fixture restores
+the VI registers and the four RAM words before returning.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rsa1.z64 2497 0x0a
