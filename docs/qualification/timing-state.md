@@ -4017,3 +4017,52 @@ The addressed request is
 `eefa419ed40f07c66a61d10d961bb9d39bab1e7b1c079ad3640eb2dd2a058031`.
 Exact ROMs, packets and pinned replay identities are in
 `Accu64Validation/runs/rmb1-successor-bank-direction-eefa419ed40f-scoped/`.
+
+## RHC1 resident ring and RI observer
+
+[Fixture and decoder](../refresh.md#rhc1-resident-ring-and-ri-observer).
+
+Three direct-SummerCart64 cold boots on NTSC with an Expansion Pak
+qualified the scope and the original −1…+6 Count #1205 bound.
+A separate direct boot of the unselected release ROM ran the six
+Default rows in order and again with #2858 interposed. The #1205
+scores were +2 and +2 Count. The corresponding
+`b0f4e2a2` runs gave +3 and +3 Count.
+#1204 passed in all four compact replays. A requested #1205
+dispatch on the candidate published the raw packet over the shared
+trace transport.
+
+| #1205 selector | Visits | RI enabled − disabled | Cached enabled − disabled |
+| --- | ---: | ---: | ---: |
+| `0` | 64 | -3…+2 | — |
+| `1` | 552 | -1…+2 | +0…+0 |
+| `2` | 552 | -1…+2 | +0…+0 |
+
+Each phase-pinned sweep checked 276 cached-observer visits, including
+six enabled and six disabled full loops. Every cached prefix measured
+`25 × turns + 8` CPU clocks. The full ring takes 6,408 CPU clocks.
+The ring starts at `0x80276000`. The first pointer LW is at
+`0x802861b8` and both observers use `0x802861d8`. The reciprocal
+scopes used all six measured DPC phases. The RI arm
+retains the first and last in-loop BANK values, transition count,
+and an independent read after the closing Count. The decoder found
+8 and 11 cases respectively with unchanged BANK across a
+single bracketed expected opportunity.
+
+The sealed ares and Mupen builds and the exact a129 executable from
+the reported +8 pass all cached timing checks. In the original
+ungated RI profile, a129 gives -1…+9 Count and fails the +6 ceiling.
+Its largest signed difference is +17 CPU clocks. Its phase-pinned
+full-ring comparison reaches +8 Count.
+In DPC phase 3, the a129 enabled and disabled opening-age brackets
+respectively intersect the matching openings on both cold consoles.
+The initial BANK agrees in 1 of the two enabled comparisons.
+The console gives -1 and +0 Count, and a129 gives +8 Count.
+The reported +8 was absent from the observed console apertures.
+The captures bound the tested openings and leave the untested
+BANK phases unresolved.
+
+The addressed request is
+`cd81c662a1580308be1c7cc775fe8d8a2e43daf6776a84e2ada228bc23dc58fc`.
+Exact ROMs, raw packets, and signed native comparisons are in
+`Accu64Validation/runs/cached-refresh-control-1205-cd81c662a158-scoped/`.
