@@ -758,8 +758,8 @@ refresh. They describe device timing. [NEC µPD488170L, §§8.2.1–2 and p. 46]
 
 ## Read-only RI bank status
 
-Default test #1595 reads physical `0x0470001c` with automatic
-refresh enabled, H_SYNC pinned and scanout stopped. The primary
+The stopped-scanout control in Default test #1595 reads physical
+`0x0470001c` with automatic refresh enabled and H_SYNC pinned. The primary
 sampler warms its fixed I-cache lines at `0x801a6000`, primes
 `0x0d7000` or `0x1d7000`, then selects a same-address access or
 an address with the `0x800`, `0x100000`, or `0x100800` bits
@@ -793,6 +793,46 @@ Figures 37F–H](https://patentimages.storage.googleapis.com/46/94/02/b2012efd9f
 `python3 -B tools/check_ri_bank_status.py bank-status.bin --rows`
 shows the raw words, branch-independent Count cuts, and raw edge
 visits. The host totals and signed reread spans are informational.
+
+### Progressive BANK restore
+
+On NTSC with 8 MiB installed, #1595 follows the stopped controls with
+16 short progressive visits. They cross both target bank parities,
+both starting BANK values and one or two subsequent observed BANK
+transitions. H_START is zero and H_SYNC is 3093 throughout. The V
+window is empty or passing. VI_ORIGIN is `0x601dc0`, on a different
+device from the two target rows. The fixture crosses an empty field
+before opening each vertical window and observes VI_CURRENT directly
+before and after the timed window.
+
+The copied, warmed worker brackets the transition into the selected
+starting BANK phase. It scrubs a different page in the selected bank,
+primes the target row and issues an unchanged store 384 Count after the
+upper starting-edge stamp. From the timed offer through the terminal
+observations the worker keeps its samples in registers. The last old
+RI read and first new RI read bracket each transition. The trace also
+keeps the largest aperture across consecutive polls. A horizontal
+line without a BANK transition does not consume a cut.
+
+The ROM scores the parity-dependent status bit on the qualified NEC
+configuration. A rising BANK clears the even bit and a falling BANK
+clears the odd bit by the first post-transition status read. Two
+observed transitions clear either bit. The physical checks still cover
+the data, geometry and aperture sequence on other 8 MiB topologies.
+The device's burst-refresh description predicts restoration of the
+currently sensed row. The sampler reads the controller's public status
+and compares separate successor reads at matched BANK apertures.
+[NEC µPD488170L, sections 8.2.1–8.2.2](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+USB `RUN 1595 00000001` adds paired same-value-store and sham visits
+with a different-page read at zero, one and two observed transitions.
+Separate visits read back the primed page after one and two transitions.
+The reads use the same instruction address and a fixed Count delay from
+the cut. On the qualified NEC profile the ROM checks 16–21 Count for a
+primed-page read, 21–27 Count for a different-page read, and a 1–9 Count
+contrast with overlapping opening apertures. The decoder also reports
+the separate same-value-store minus sham contrasts for different-page
+reads. The RBS1 packet's RBP1 trailer retains the complete observations.
 
 ### CPU/SP handoff
 
