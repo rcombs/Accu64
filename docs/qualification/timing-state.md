@@ -1220,6 +1220,35 @@ Its installed CTR1 worker matches the exact-main ROM byte for byte.
 The addressed handoff SHA-256 is
 `68cac53d3307528796694b3f268ae9c04b092c92b36a8bce144ef523dc060114`.
 
+## VIW1 idle and active VI compare wakeup
+
+[#2544](../cpu.md#vi-compare-wakeup-from-an-idle-branch) passed all
+seven arms on an original NTSC SummerCart64 direct scope and on both
+dispatches in a separate unselected boot. The unselected ROM ran #2544
+before and after #1585, #1441, #3 and #1517. The holdouts produced their
+expected verdicts. The complete #2544 dispatch took 143.368 and
+144.455 ms, including overlay load and cleanup.
+
+The launch was 263 Count after the line-208 bracket closed in every
+arm. The 30–31 Count brackets enclose the CURRENT transition. VI
+arrival was 2,995–3,001 Count after the last-old opening for idle
+and 2,990–3,000 for active. There were valid interrupts with either
+BD state. Every deliberate IP7 control arrived three Count after its
+programmed deadline. The guest verdict uses the absolute arrivals and
+the observed brackets. Field-to-field spacing is diagnostic.
+
+On the same scoped ROM, Mupen pure interpreter `2b6a6c06` missed one
+idle wakeup. The watchdog recovered it with both IP2 and IP7 set and
+MI.VI pending. The active controls passed. `61b9467f` passed every
+arm with the same paraLLEl-RSP and Angrylion builds. In the affected
+field the original core reached the handler at 4,130 Count from the
+last-old opening and the fixed core at 2,999.
+
+The request SHA-256 is
+`cfe8446523c7d3eede04607b6346c9843937e4f953cc2a404647041e749298cd`.
+The ROMs, packets and native identities are under
+`Accu64Validation/runs/vi-compare-idle-wakeup-cfe8446523c7-scoped/`.
+
 ## VSI1 stopped VI interrupt latch
 
 [VSI1](../cpu.md#stopped-vi-interrupt-latch) and
