@@ -5519,6 +5519,44 @@ contrasts by length, victim state and phase. The separate parameter
 python3 -B tools/check_adjacent_replacement.py adr1.bin --check --rows
 ```
 
+### Locating refresh in the long dirty walk
+
+Cold parameters `3` and `4` run the same clean and dirty prefix
+matrix in opposite orders. Each visit uses the Default long-control
+LW at `0x801a62a8`, the same demand and victim addresses, and the same
+empty-window 3093/525 VI setup. The phase gate uses the in-fixture
+DPC response origin and retains all six opening phases. The line-2
+compare brackets the actual launch, independently of the
+DPC-relative CPU phase. Visits cover the original gate and delays
+of 8, 16, 24 and 32 Count at prefixes 72, 77–83, 96 and 128. The
+separate 72-line quiet control launches 64 Count earlier.
+
+The original Count triplets and SYNC pair bound the timed path.
+The RI and VI observer runs after the assembly returns. Each
+observed BANK toggle carries a Count bracket and the VI line that
+identifies its position. A skipped toggle leaves a line gap in the
+packet. Projecting observed edges to the first line after the
+compare and intersecting their brackets narrows the candidate
+refresh aperture. The projection tracks a nominal opportunity.
+Its bracket can still contain more than one demand or victim phase.
+
+The ROM grades the exact rounded quiet recurrence at confirmed
+pre-refresh cuts, including the far control. The 39-clock phase-zero
+first return is followed by 37.5 clocks per clean refill or 70.5
+per dirty replacement. The DPC-relative phase fixes Count rounding.
+Transition visits retain raw terminal and SYNC timing. The decoder
+reports signed quiet-relative delays, the first sampled prefix with
+excess, and whether the previous cut matches the actual opening
+age and projected BANK bracket. The Default long-control grades
+remain in force.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 adr1-collision.z64 1589 3
+python3 -B tools/check_adr1_collision.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#adr1-refresh-collision-in-the-long-walk)
+
 ## Load return and resident store spacing
 
 **#1581** runs LRS1 in NTSC Default. Use `RUN 1581` and
