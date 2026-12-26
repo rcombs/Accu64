@@ -3008,6 +3008,51 @@ contains the exact ROMs and raw packets, including the calibration
 and pre-repair warm failure. The addressed handoff SHA-256 is
 `59b9cd13cedceebec82632351d48c4966e0e70f147d62150389646e0b43178c2`.
 
+## RSA1 all-pair BANK anchors
+
+On direct NTSC SummerCart64, both compact #2497 `0x0c` boots
+passed all 410 visits. Forward `0x0a` and reverse `0x0b` each
+passed all 1,546 visits. The same copied sampler uses the DPC
+response origin for CPU/RCP residue and local BANK samples on
+either side of the offer. Independent training and withheld BANK
+reads retain their original grades. Both runs of the compact scope
+fit 198 models.
+
+The unselected Default row passes the guest checks and all 48 RCS1
+visits in both candidate runs. The USB command-to-test-end samples
+are 202.695 and 202.286 ms against a 200 ms preflight target.
+The exact base ROM also passes the guest checks and takes
+204.450 ms with the same dispatch, seed and receiver.
+
+The first pre-sweep warm-up and first fitted widths on the two
+compact console boots were 100 → 96 and 96 → 96 CPU clocks.
+The fitted 96-clock bracket comprises a 24-clock old read,
+48-clock gap and 24-clock new read. The selected ares and Mupen
+replays each pass 410 visits with 124 models. Their first fitted
+brackets are 26 + 46 + 26 clocks. The poll widths remain diagnostic.
+
+| Retained failing packet | Raw first bracket | Old read | Gap | New read | Surviving models |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact Mupen m109 | 450 | 68 | 356 | 26 | 99 |
+| Compact ares a108 | 470 | 68 | 376 | 26 | 134 |
+| Default Mupen m109 | 532 | 70 | 436 | 26 | 134 |
+| Default ares a108 | 502 | 68 | 408 | 26 | 134 |
+
+Widths are CPU clocks measured from the raw Count stamps. The
+anchor padding adds four clocks to the interval used by the fit.
+All-pair intersection exactly matches unrestricted enumeration
+on the four retained `BAD_FIT` packets and preserves the model set
+on three ordinary pre-change console packets. The independent RAM
+and withheld BANK coverage remains present in all four retained
+packets. The long gaps locate the largest contribution to the old
+first-bracket widths.
+
+Compact ROM SHA-256
+`b9afe05c00162c76c3138c073a7522102f9ea7dce29a197656edfb64db6c1d44`.
+Addressed request SHA-256
+`deac17adf1d86829edbf7718fb6558230e859077ef8cbaf024a1146511a00748`.
+[Fixture and decoder](../refresh.md#bank-visibility-and-single-load-ram-admission)
+
 ## RCD1 cached and uncached BANK admission
 
 The two #2497 RCD1 profiles each passed 492 visits on two independent
