@@ -1,0 +1,44 @@
+#ifndef ACCU64_RI_DIRTY_SINGLE_LAYOUT_H
+#define ACCU64_RI_DIRTY_SINGLE_LAYOUT_H
+
+#include "ri_dirty_restart_layout.h"
+
+#define DSW_FORWARD 0x19
+#define DSW_REVERSE 0x1a
+#define DSW_CODE DSR_CODE
+#define DSW_CODE_BYTES DSR_CODE_BYTES
+#define DSW_STORE_OFF 0x400
+#define DSW_CLOSE_OFF 0x560
+#define DSW_VICTIM (DSR_TARGET - DSR_CACHE)
+#define DSW_PRIMER (DSR_TARGET + 0x40)
+#define DSW_SHORT_GAP 2
+#define DSW_PRIMER_LEAD 112
+#define DSW_QUIET 192
+#define DSW_QUIET_PHASES 3
+#define DSW_LATE 1856
+#define DSW_EDGES 3
+#define DSW_BRACKET_BYTES 24
+
+#define DSW_LEAD 0
+#define DSW_DIRTY 4
+#define DSW_KIND 8
+#define DSW_FALLING 12
+#define DSW_GOAL 16
+#define DSW_PRIMER_COUNT 20
+#define DSW_PRIMER_VALUE 24
+#define DSW_STAGE 28
+#define DSW_OPEN 32
+#define DSW_CLOSE 44
+#define DSW_PRE 56
+#define DSW_INITIAL 128
+#define DSW_POST 140
+#define DSW_BEFORE_TAGS 212
+#define DSW_AFTER_TAGS 220
+#define DSW_CACHED 232
+#define DSW_BACKING 240
+#define DSW_SAMPLE_BYTES 256
+#define DSW_SAVED 256
+#define DSW_TAG_SAVE 328
+#define DSW_WORK_BYTES 336
+
+#endif

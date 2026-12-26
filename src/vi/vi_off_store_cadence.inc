@@ -319,12 +319,15 @@ vsc_run(struct accu_result *result, uint32_t parameter)
 
 #include "vi_off_victim_banks.inc"
 #include "rdram/ri_dirty_restart.inc"
+#include "rdram/ri_dirty_single.inc"
 
 static void refresh_field_test(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
     if (parameter >= DSR_FORWARD && parameter <= DSR_STREAM_REVERSE)
         accu_ri_dirty_restart(result, parameter);
+    else if (parameter == DSW_FORWARD || parameter == DSW_REVERSE)
+        dsw_run(result, parameter);
     else if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
         vsb_run(result, parameter);
     else if (parameter)
@@ -339,6 +342,7 @@ static const struct accu_parameter_range vsc_parameters[] = {
     {VSB_FORWARD, VSB_REVERSE, 1, "Cold store victim bank sweep"},
     {DSR_FORWARD, DSR_GRID_REVERSE, 1, "Cold store restart"},
     {DSR_STREAM_FORWARD, DSR_STREAM_REVERSE, 1, "Cold store dirty transition"},
+    {DSW_FORWARD, DSW_REVERSE, 1, "Cold single dirty write window"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),
