@@ -1386,9 +1386,11 @@ not visible to the VR4300.
   CPU observations. The common half-period point inside the
   apertures does not establish simultaneous electrical edges.
 * The first immediate guard read after that write closes a further
-  `48 × (37.5 + e)` Count later, where e is the advance to the
-  next eligible position, starting at one. Subsequent closes add
-  `48 × (30 + e)`. At each step e is recomputed. A delay can
+  `48 × (36.5 + e)` Count after the notional half-period write edge,
+  where e is the advance to the next eligible position, starting at
+  one. A prompt first read therefore takes 1,800 Count.
+  Subsequent closes add `48 × (30 + e)`. At each step e is
+  recomputed. A delay can
   migrate from the write to the next read with no change in the
   total. Measuring just the combined interval misses that effect.
 
@@ -1726,6 +1728,51 @@ from first data to terminal publication are observations.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rd64-first-data.z64 559 0xf8
 python3 -B tools/check_si_rd64_first_data.py --check mailbox.bin
+```
+
+### Steered first RD64B admission and recovery
+
+**#559 RDS1** at `0x104` uploads an FE-only command-0 packet and
+settles the transport before reading PIF word 14. The PXS1
+history at position 76 identifies a guard three words before
+the two blocked positions. The packet retains the last 32
+guard-close taps, the history code, and the final Count triplet.
+An independent DPC/quiet SI_STATUS witness labels the shared
+Count epoch. The same pre-RD64B tap phase is used in both orders.
+[VR4300 User's Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The five offers are 9 through 13 whole words plus 72 CPU clocks
+after the final guard tap. Phase 72 stays beyond the PRF1
+transition even with guard skew. The earliest eligible dispatch
+candidate advances one word per offer, starting one word after
+the guard. History determines the extra admission delays of
+0, 0, 2, 1 and 0 words. The ROM requires BUSY clear and raw
+MI.SI to bracket the same resulting slot, 148 words plus the
+advance from the guard to admission. The ordinary unsteered
+control checks the minimum slot and permits later full slots.
+
+Paired visits use an uncached dependent load to bracket the
+first destination change, or start directly at the same terminal
+poll. The two-word case must place the first destination change
+after the prompt arm's first-data bracket at the same SI residue.
+The one-word data displacement and exact onset remain observations.
+Five consecutive dependent PIF reads precede ACK. The steered
+recovery grade follows the next eligible background position for
+every read. The first close uses a 200-word base from the guard
+plus the background advance, and subsequent closes add 30 words
+plus their own advance. Unsteered recovery stays observational.
+
+Each visit starts from the shared refresh sweep procedure.
+Automatic refresh stays enabled during history acquisition. The
+worker pauses it after the final guard and restores it after
+recovery and ACK, including on bounded failures. It checks RI at
+the endpoints and does not read RI in either observation loop.
+The long targeted search requires explicit selection. The
+unsteered control uses the existing PFD1 observation approach.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-steered.z64 559 0x104
+python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
 ```
 
 ### Settled direct PIF word latency

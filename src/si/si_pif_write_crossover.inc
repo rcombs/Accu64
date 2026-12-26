@@ -251,8 +251,8 @@ static PXR_TEXT bool pxs_grade(const volatile struct pxr_row *r, unsigned entry)
     int pos = pxs_next(guard + (int)pxr_distance(r));
     const unsigned service = r->width == PXR_DMA ? 57 : 27;
     bool passed = pxr_slot(t, service + pos - guard);
-    /* First recovery includes the write plus 37.5 periods, then
-       each dependent LW costs 30 plus the background advance.
+    /* First recovery adds 36.5 periods plus the background advance
+       to the half-period write edge. Later reads add 30 plus the advance.
        Check every close cumulatively against the original guard. */
     for (unsigned i = 0; i < 17; ++i) {
         pos = pxs_next(pos + 1);
