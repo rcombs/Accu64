@@ -1,0 +1,24 @@
+#ifndef ACCU64_RETURN_BRANCH_LAYOUT_H
+#define ACCU64_RETURN_BRANCH_LAYOUT_H
+
+#define RBB_CODE_BYTES 0x300
+#define RBB_LOAD_OFF 0x1c0
+#define RBB_BODY_WORDS 20
+#define RBB_PORT 0
+#define RBB_ORIGIN 4
+#define RBB_EXPECT 8
+#define RBB_COMPARE 12
+#define RBB_STALE 16
+#define RBB_OPEN 20
+#define RBB_CLOSE 32
+#define RBB_VALUE 44
+#define RBB_CONSUMED 48
+#define RBB_PRIME 52
+#define RBB_PATH 56
+#define RBB_TAGS 60
+#define RBB_LIVE_BYTES 76
+#define RBB_LOADED_GPR 22
+#define RBB_INDEPENDENT_GPR 20
+#define RBB_COMPARE_GPR 19
+
+#endif

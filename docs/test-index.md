@@ -1892,4 +1892,4 @@ ID | Test | Run | Registration
 4002 | ri.uncached-register-turn (CPU clocks) | [`test`](../src/rdram/ri_register_turn.c#L307) | [`ri_register_turn.c`](../src/rdram/ri_register_turn.c#L403)
 4003 | ri.low-high-anchor-service (CPU clocks) | [`anchor_service_test`](../src/rdram/ri_anchor_service.inc#L447) | [`ri_anchor_service.inc`](../src/rdram/ri_anchor_service.inc#L479)
 4004 | ri.missed-bank-ram-effect (CPU clocks) | [`rmb_test`](../src/rdram/ri_missed_bank.inc#L271) | [`ri_missed_bank.inc`](../src/rdram/ri_missed_bank.inc#L408)
-4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L289) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L351)
+4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L300) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L369)

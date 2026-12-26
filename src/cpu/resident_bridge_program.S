@@ -189,3 +189,5 @@ rbi_ops:
     ld      $a3,16($t6)
     or      $t7,$v0,$zero
     .set pop
+
+#include "return_branch_program.inc"

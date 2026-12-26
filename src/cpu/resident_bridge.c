@@ -45,7 +45,7 @@ struct row {
 struct packet {
     uint32_t magic, version, stride, parameter, count, flags, origin, entry, bridge, source,
              ri_initial, ri_final, vi_current, mi_version, busy_before, busy_after, elapsed,
-             tag_lo, tag_hi, reserved;
+             tag_lo, tag_hi, branch_count;
     struct row row[FULL_ROWS];
 };
 
@@ -259,6 +259,8 @@ static bool measure(struct accu_result *result, struct packet *p, struct row *r)
     return true;
 }
 
+#include "return_branch.inc"
+
 static void restore(void)
 {
     __asm__ volatile("mtc0 %0,$28; mtc0 %1,$29; nop; nop; nop"
@@ -271,16 +273,25 @@ static void finish(struct accu_result *result)
     struct packet *const p = PACKET;
     p->elapsed = TICKS_READ() - p->elapsed;
     if (result->kind != ACCU_FAULT && result->kind != ACCU_DIFFERENT) {
-        const unsigned expected = p->parameter ? FULL_ROWS : COMPACT_ROWS;
+        const unsigned expected = p->parameter >= RBB_FORWARD ? 0 : p->parameter ? FULL_ROWS : COMPACT_ROWS;
+        const unsigned branch_expected = p->parameter >= RBB_FORWARD ? RBB_FULL_ROWS :
+                                         !p->parameter ? RBB_COMPACT_ROWS : 0;
         if (p->flags)
             accu_exact(result, p->flags, 0);
-        else
+        else if (p->count != expected)
             accu_exact(result, p->count, expected);
-        if (result->kind == ACCU_EQUAL)
+        else
+            accu_exact(result, p->branch_count, branch_expected);
+        if (result->kind == ACCU_EQUAL) {
             for (unsigned i = 0; i < p->count; ++i)
                 score(result, &p->row[i]);
+            const struct rbb_row *const branches = rbb_rows(p);
+            for (unsigned i = 0; i < p->branch_count; ++i)
+                rbb_score(result, &branches[i]);
+        }
     }
-    accu_probe_capture(ID, p, offsetof(struct packet, row) + p->count * sizeof(struct row));
+    accu_probe_capture(ID, p, offsetof(struct packet, row) + p->count * sizeof(struct row) +
+                       p->branch_count * sizeof(struct rbb_row));
 }
 
 /* Compare the instruction before RHC1's KSEG1 LW while holding its PC
@@ -293,9 +304,10 @@ static void resident_bridge(struct accu_result *result)
         return;
     }
     struct packet *const p = PACKET;
+    const unsigned parameter = accu_test_argument();
     *p = (struct packet){
-        .magic = 0x52424931, .version = 1, .stride = sizeof(struct row),
-        .parameter = accu_test_argument(), .entry = (uintptr_t)ENTRY,
+        .magic = 0x52424931, .version = parameter == 1 || parameter == 2 ? 1 : 2, .stride = sizeof(struct row),
+        .parameter = parameter, .entry = (uintptr_t)ENTRY,
         .bridge = (uintptr_t)ENTRY + RBI_PORT_OFF, .source = RBI_RESIDENT, .elapsed = TICKS_READ(),
     };
     accu_after_cleanup(finish);
@@ -319,7 +331,7 @@ static void resident_bridge(struct accu_result *result)
     refresh_write(RBI_PRIMER, PRIMER);
     refresh_write(RBI_DRAM, PAYLOAD_HI);
     refresh_write(RBI_DRAM + 4, PAYLOAD_LO);
-    const unsigned count = p->parameter ? FULL_ROWS : COMPACT_ROWS;
+    const unsigned count = parameter >= RBB_FORWARD ? 0 : parameter ? FULL_ROWS : COMPACT_ROWS;
     for (unsigned i = 0; i < count; ++i) {
         struct row *const r = &p->row[p->count++];
         *r = (struct row){0};
@@ -333,6 +345,8 @@ static void resident_bridge(struct accu_result *result)
             break;
         }
     }
+    if (!p->flags && (!parameter || parameter >= RBB_FORWARD))
+        rbb_run(result, p);
     accu_refresh_cleanup(result);
     p->ri_final = refresh_read(ports[RI]);
     p->busy_after = accu_refresh_devices_busy();
@@ -343,8 +357,12 @@ static void resident_bridge(struct accu_result *result)
         p->flags |= BAD_SETUP;
 }
 
-static const struct accu_parameter_range ranges[] = {{1, 2, 1, "Forward or reverse full resident/bridge sweep"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {1, 2, 1, "Forward or reverse full resident/bridge sweep"},
+    {RBB_FORWARD, RBB_REVERSE, 1, "RI, MI, VI and RDRAM return branch sweep"},
+    {RBB_OTHER_FORWARD, RBB_OTHER_REVERSE, 1, "PI, SI, SP and DPC return branch sweep"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4005 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_resident_bridge_tests) = {
