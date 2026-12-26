@@ -1392,6 +1392,49 @@ python3 tools/check_ri_vi_blank.py raw.bin --json bank-vi.json
 
 [Original-console and emulator results](qualification/timing-state.md#rvb1-bank-phase-across-vi-blanking)
 
+### Isolated BANK observer
+
+ID 4007 (RBO1) uses the same running empty raster as RVB1. A
+VI_CURRENT transition anchors the 3,093/525 geometry independently of
+BANK. Three preceding and two following BANK opportunities are sampled
+with separate reads on either side of the edge. The target aperture
+has its own distant samples and a midpoint confirmation before the
+next line. The intervention runs on the uninterrupted warmed sampler.
+It records the DPC-relative issue phase and the dependent return
+through a matched opcode slot.
+
+The compact and scoped arms compare a register sham, VI alone, RI
+alone, VI then RI, and the RI/VI prefix with and without the final
+RI_REFRESH read. Two arms add a KSEG1 demand at an independent Count
+deadline with the same RI/VI prefix. The sampler records the actual
+opening and return of that demand. Stock #2493 provides the repeated
+polling control. At restart the sampler times the first opportunity
+after a long blank. The following windows follow the actual enable
+store, including when preceding loads defer it.
+
+For the running opportunity, a returned old BANK bit with exactly
+three additional RI return clocks identifies the suppressed-toggle
+case. Both following edges still use their scheduled ordinals.
+Every other visit must show the target toggle, including the
+restart visits. The ROM fits a single rational period to all
+brackets within each epoch. An inhibited visit also has to admit
+the projected opportunity within the measured transaction. The
+restart has an independent store-relative epoch and shares the
+period with the preceding train. The sham, the separated RI reads
+and the adjacent restart read have absolute timing checks. RAM
+must return at its quiet latency on the separated cuts and when
+the running toggle is suppressed. The remaining near-edge RAM
+cuts retain their measured timings and actual phase for matched
+comparisons.
+
+Parameter 1 reverses the compact order. Parameters 2 and 3 sweep
+the running edge, 4 and 5 sweep the first restart edge, and 6 and 7
+densely sweep the two running RAM-demand arms. Each pair applies
+the same arms in reciprocal order.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+[RCP Video Interface registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L476)
+[Scope decoder](../tools/check_ri_bank_observer.py)
+
 ## RI read at a BANK opportunity with a cold refill
 
 ID 2497 (RCS1) uses NTSC H_SYNC 3093 and equal LEAP with automatic
