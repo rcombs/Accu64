@@ -1362,6 +1362,57 @@ The scoped archive is
 `Accu64Validation/runs/si-rd64-row-vs-return-2657d0ea8054-scoped/`.
 [Fixture and decoder](../si.md#rd64b-row-primer-and-cpu-return)
 
+#### RDS1 posted address and refresh phase
+
+Two direct NTSC SummerCart64 cold boots and both warm dispatches
+of #559 `0x14c` passed all 64 visits each. The scoped ROM SHA-256
+was `11865cc61d0a2425d5391a4892d3262efd60b944e984a4b269620c32f6ec064f`.
+The RD64B and terminal poll PCs stayed at `0x8020f344` and
+`0x8020f54c`. All four version 13 packets had DPC/SI guard class
+2/1 and a 1,488 Count final interval. The isolated and 24-clock
+arms switched at phase 53 in both orders. All one- and six-clock
+predecessors took the later path across phases 49–56.
+
+Within each packet and order, match guard class, interval, offer
+clock, Count half and RI values. Of 30 one-clock and 35 six-clock
+pairs, 16 and 15 changed paths respectively. For those 31 pairs
+the predecessor minus isolated intervals spanned +98 to +202 Count
+for BUSY clear and +102 to +171 Count for raw MI.SI. The post-SYNC
+brackets overlapped within one CPU clock. None of the 30 matched
+24-clock pairs changed path. Earlier prototypes also captured the
+phase-54 switch in a different guard class.
+
+Version 10 stalled on cold selection and on a second warm dispatch
+after PXS1 despite the 512-edge recovery sweep. In a matched diagnostic,
+steering the refresh disable toward BANK stalled after seven completed
+visits. Steering into the interior completed 64. A separate pair kept
+the FE upload and history search, omitted the posted window, RD64B and
+recovery reads, and scheduled the same re-enable phase. The near-edge
+run stopped after two returns, with disable stamps about 2–4 Count
+after the projected edge. The interior control returned 64 times with
+stamps at +487 to +490 and a roughly 500 Count longer pause. Both
+targeted re-enable near +363. These diagnostics deliberately fail
+the exchange grade. The last returned stamps locate the challenge
+window. The stalled visit has no return stamp. This isolates a hazard
+in disabling refresh around BANK. The internal RI failure mode remains
+unknown.
+
+With the calibrated pause, the 256 posted visits cleared the preceding
+and following projected edge brackets by at least 146 and 89 Count.
+Separate cold selections passed the compact row, all 24 visits of
+`0x104` and all 40 of `0x108`. All 14 warm dispatches passed, including
+`0x14c` on either side of PXS1, `0x104`, `0x108`, `0x10c`, `0x134`,
+`0x138`, PXR1, PRF1, PFD1 and three compact rows. BUSY, MI.SI and
+five-close path bounds are unchanged.
+
+The addressed request SHA-256 is
+`f8425200d682bb15e0571f7b79abd3f1e54b1ababad4682935a16ca02cb85977`.
+The scoped archive is
+`Accu64Validation/runs/si-rd64-posted-aperture-f8425200d682-recovery/`.
+Earlier evidence is under
+`Accu64Validation/runs/si-rd64-posted-aperture-f8425200d682-scoped/`.
+[Fixture and decoder](../si.md#posted-si_dram_addr-predecessor)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
