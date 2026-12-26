@@ -41,6 +41,27 @@ static void bbr_precise_restore(void)
     bbs_restore();
 }
 
+static bool bbr_prepare_precise(struct accu_result *result, uint32_t *origin, uint32_t *ring[BBV_PLACES], bool reverse)
+{
+    uint8_t *const full = accu_expansion_workspace(BEAM_FULL_LOAD, BEAM_FULL_SOURCE - BEAM_FULL_LOAD + PROGRESS_SPAN);
+    const uint32_t rings[] = {BEAM_FULL_LOAD, BBS_OTHER_BANK};
+    if (!full || !accu_guard_rcp_origin(origin))
+        return false;
+    for (unsigned place = 0; place < BBV_PLACES; ++place) {
+        uint32_t *const guard = accu_expansion_workspace(rings[place] - 4, sizeof beam_load_words + 8);
+        if (!guard)
+            return false;
+        ring[place] = guard + 1;
+    }
+    if (!bbs_prepare_stopped(result, full, ring, BBV_PLACES, false))
+        return false;
+    bbr_precise_saved_mi = *mi_mask;
+    accu_on_cleanup(bbr_precise_restore);
+    *mi_mask = 0x555;
+    vi_control[3] = BEAM_VISIBLE;
+    return accu_vi_start_scanout(BBS_VI_CONTROL, reverse ? 0 : BBS_VI_H, BBS_VI_V);
+}
+
 static void bbr_precise_score(struct bbr_precise_packet *p)
 {
     const bool reverse = p->profile == BBR_PRECISE_REVERSE;
@@ -112,23 +133,8 @@ static void bbr_precision_profile(struct accu_result *result, unsigned profile)
         .horizontal = BBS_VI_H, .gap = BBR_GAP, .ring = {BEAM_FULL_LOAD, BBS_OTHER_BANK},
     };
 
-    uint8_t *const full = accu_expansion_workspace(BEAM_FULL_LOAD, BEAM_FULL_SOURCE - BEAM_FULL_LOAD + PROGRESS_SPAN);
     uint32_t *ring[BBV_PLACES];
-    if (!full || bytes > ACCU_cache_pressure_code_BYTES || !accu_guard_rcp_origin(&p->origin))
-        goto done;
-    for (unsigned place = 0; place < BBV_PLACES; ++place) {
-        uint32_t *const guard = accu_expansion_workspace(p->ring[place] - 4, sizeof beam_load_words + 8);
-        if (!guard)
-            goto done;
-        ring[place] = guard + 1;
-    }
-    if (!bbs_prepare_stopped(result, full, ring, BBV_PLACES, false))
-        goto done;
-    bbr_precise_saved_mi = *mi_mask;
-    accu_on_cleanup(bbr_precise_restore);
-    *mi_mask = 0x555;
-    vi_control[3] = BEAM_VISIBLE;
-    if (!accu_vi_start_scanout(BBS_VI_CONTROL, reverse ? 0 : BBS_VI_H, BBS_VI_V))
+    if (bytes > ACCU_cache_pressure_code_BYTES || !bbr_prepare_precise(result, &p->origin, ring, reverse))
         goto done;
 
     uint32_t image[ACCU_cache_pressure_code_BYTES / sizeof(uint32_t)];
@@ -162,3 +168,133 @@ done:
     accu_exact(result, p->flags, 0);
     accu_probe_capture(BBS_ID, p, offsetof(struct bbr_precise_packet, rows) + p->count * sizeof p->rows[0]);
 }
+
+/* Hold the load cadence fixed while shifting the CPU opening around
+   the first and later-read boundaries. The unrolled Cause samples
+   provide a per-visit reference in CPU clocks. */
+static const uint16_t bbr_high_ages[] = {359, 362, 365, 368, 371, 379, 385, 388, 391, 394, 397};
+static const uint8_t bbr_high_prefixes[] = {2, 27, 28, 29, 1, 2};
+enum {
+    BBR_HIGH_AGES = sizeof bbr_high_ages / sizeof *bbr_high_ages,
+    BBR_HIGH_ROWS = BBR_MODES * BBV_PLACES * (BBS_PHASES * (5 * 4 + 6 * 2) + 4 * (4 + 2)),
+    /* Extend the installed observer up to its live record. The
+       original code base and read loop keep their cache indices. */
+    BBR_HIGH_CODE_BYTES = ACCU_cache_pressure_live_OFFSET - ACCU_cache_pressure_code_OFFSET,
+};
+struct bbr_high_trace {
+    uint32_t stamp[2], previous[2], ip2[BBR_HIGH_SAMPLES];
+};
+struct bbr_high_row {
+    struct bbr_precise_row precise;
+    struct bbr_high_trace trace;
+};
+struct bbr_high_packet {
+    uint32_t magic, version, stride, profile, count, expected, flags, elapsed;
+    uint32_t origin, line, load_pc, scanout, control, vertical, horizontal, gap, ring[BBV_PLACES];
+    struct bbr_high_row rows[BBR_HIGH_ROWS];
+};
+#define BBR_HIGH_LIVE (*(struct bbr_high_trace *)(ACCU_SCRATCH(cache_pressure_live) + BBR_HIGH_STAMP))
+_Static_assert(offsetof(struct bbr_high_trace, previous) == BBR_HIGH_PREVIOUS - BBR_HIGH_STAMP &&
+               offsetof(struct bbr_high_trace, ip2) == BBR_HIGH_CAUSE - BBR_HIGH_STAMP &&
+               BBR_HIGH_STAMP + sizeof(struct bbr_high_trace) <= ACCU_cache_pressure_live_BYTES &&
+               offsetof(struct bbr_high_packet, rows) == 72 && sizeof(struct bbr_high_row) == 308 &&
+               sizeof(struct bbr_high_packet) <= ACCU_probe_packet_BYTES, "First-high trace and packet placement");
+
+static bool bbr_check_high(const struct bbr_high_row *row)
+{
+    const struct bbr_high_trace *const t = &row->trace;
+    uint32_t bits = 0;
+    for (unsigned i = 0; i < BBR_HIGH_SAMPLES; ++i)
+        bits |= ((t->ip2[i] >> 10) & 1) << i;
+    const unsigned half = t->stamp[1] - t->stamp[0] - 1;
+    const unsigned previous_half = t->previous[1] - t->previous[0] - 1;
+    if (half > 1 || previous_half > 1 || !bits || (bits & 1) || bits + (bits & -bits) != (1u << BBR_HIGH_SAMPLES))
+        return false;
+    const unsigned index = __builtin_ctz(bits);
+    const unsigned first = half + 4 + index;
+    /* The previous IRQ poll posts its first Count stamp three clocks
+       after the winning Cause read. Its interval spans six CPU clocks. */
+    const int line = 2 * (int)(t->stamp[0] - t->previous[0]) + (int)(first + 3) - (int)previous_half;
+    const struct bbs_live *const s = &row->precise.measure.sample.sample;
+    return line <= BBR_LINE_CLOCKS + BBR_LINE_SLACK && line + 5 >= BBR_LINE_CLOCKS - BBR_LINE_SLACK &&
+           s->beam_lo == t->stamp[0] + (first - 1) / 2 && s->beam_hi == t->stamp[0] + first / 2 &&
+           row->precise.cause.clear == t->ip2[index - 1] && row->precise.cause.rise == t->ip2[index];
+}
+
+static void bbr_high_profile(struct accu_result *result, unsigned profile)
+{
+    const uint32_t start = TICKS_READ();
+    const bool reverse = profile == BBR_HIGH_REVERSE;
+    const size_t bytes = (accu_bbr_high_end - accu_bbs_worker) * sizeof(uint32_t);
+    struct bbr_high_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
+    *p = (struct bbr_high_packet){.magic = 0x42425231,
+        .version = 7, .stride = sizeof p->rows[0], .profile = profile, .expected = BBR_HIGH_ROWS,
+        .line = BEAM_VISIBLE, .load_pc = (uintptr_t)bbs_worker + 4 * (accu_bbs_load - accu_bbs_worker),
+        .scanout = BEAM_FULL_SCANOUT, .control = BBS_VI_CONTROL, .vertical = BBS_VI_V,
+        .horizontal = BBS_VI_H, .gap = BBR_GAP, .ring = {BEAM_FULL_LOAD, BBS_OTHER_BANK},
+    };
+    uint32_t *ring[BBV_PLACES];
+    if (bytes > BBR_HIGH_CODE_BYTES || !bbr_prepare_precise(result, &p->origin, ring, reverse))
+        goto done;
+    uint32_t image[BBR_HIGH_CODE_BYTES / sizeof(uint32_t)];
+    for (unsigned m = 0; m < BBR_MODES; ++m) {
+        const unsigned mode = BBV_VISIBLE + (m ^ reverse);
+        const uint32_t horizontal = mode == BBV_VISIBLE ? BBS_VI_H : 0;
+        for (unsigned a = 0; a < BBR_HIGH_AGES; ++a) {
+            const unsigned age = bbr_high_ages[reverse ? BBR_HIGH_AGES - 1 - a : a];
+            const bool later = age >= 379;
+            const bool center = age == 365 || age == 391;
+            const unsigned cuts = later ? 2 : 4;
+            for (unsigned f = 0; f < 6; ++f) {
+                const unsigned phase = reverse ? 5 - f : f;
+                if (!center && phase != 0 && phase != 3)
+                    continue;
+                for (unsigned c = 0; c < cuts; ++c) {
+                    const unsigned prefix = bbr_high_prefixes[4 * later + (reverse ? cuts - 1 - c : c)];
+                    for (unsigned r = 0; r < BBV_PLACES; ++r) {
+                        const unsigned place = r ^ reverse;
+                        struct bbr_high_row *const row = &p->rows[p->count++];
+                        row->precise = (struct bbr_precise_row){.measure = {
+                            .sample = {.visit = reverse, .phase = phase, .spacing = BBR_GAP,
+                                       .arm = place * BBS_ARMS, .bytes_lo = -1, .bytes_hi = -1},
+                            .prefix = prefix, .mode = mode, .pre_age = age,
+                        }};
+                        BBR_HIGH_LIVE = (struct bbr_high_trace){0};
+                        struct bbr_row *const sample = &row->precise.measure;
+                        const bool complete = bbr_sample_with_edge(sample, p->origin, image, bytes, ring[place], 1024,
+                                                                  place ? bbs_ring_guard : 0, BEAM_VISIBLE,
+                                                                  BBS_VI_V, horizontal, false, &row->precise.cause,
+                                                                  BBR_EDGE_HIGH);
+                        row->trace = BBR_HIGH_LIVE;
+                        if (complete && !bbr_check_high(row))
+                            sample->sample.flags |= BBS_PHASE;
+                        p->flags |= sample->sample.flags;
+                        if (!complete)
+                            goto done;
+                    }
+                }
+            }
+        }
+    }
+done:
+    p->elapsed = TICKS_READ() - start;
+    if (p->count != p->expected)
+        p->flags |= BBS_SETUP;
+    if (!p->flags) {
+        for (unsigned i = 0; i < p->count; ++i) {
+            const struct bbr_row *const row = &p->rows[i].precise.measure;
+            /* DPC phases 0 and 3 share the original 50-clock first
+               return. The other phases remove one clock from its
+               opening interval and retain the 45-clock cadence. */
+            const unsigned idle = cadence_closed_cycles(row->prefix, BBR_GAP) - (row->sample.phase % 3 != 0);
+            if (row->mode == BBV_CLOSED || (row->pre_age == BBR_MIDDLE_AGE && row->prefix == 1)) {
+                accu_timing_in_range(row->cycles, idle, idle);
+            } else if (row->pre_age == BBR_LATE_AGE && row->prefix == 1) {
+                accu_timing_in_range(row->cycles, idle + 26, idle + 47);
+            }
+        }
+    }
+    accu_exact(result, p->flags, 0);
+    accu_probe_capture(BBS_ID, p, offsetof(struct bbr_high_packet, rows) + p->count * sizeof p->rows[0]);
+}
+#undef BBR_HIGH_LIVE

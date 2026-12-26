@@ -600,6 +600,8 @@ enum { BBF_FORWARD = 15, BBF_REVERSE = 16, BBF_SHIFT_FORWARD = 17, BBF_SHIFT_REV
 static void bbf_profile(struct accu_result *result, unsigned profile);
 enum { BBR_PRECISE_FORWARD = 19, BBR_PRECISE_REVERSE = 20 };
 static void bbr_precision_profile(struct accu_result *result, unsigned profile);
+enum { BBR_HIGH_FORWARD = 21, BBR_HIGH_REVERSE = 22 };
+static void bbr_high_profile(struct accu_result *result, unsigned profile);
 
 static void beam_bank_spacing(struct accu_result *result)
 {
@@ -608,6 +610,10 @@ static void beam_bank_spacing(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == BBR_HIGH_FORWARD || profile == BBR_HIGH_REVERSE) {
+        bbr_high_profile(result, profile);
+        return;
+    }
     if (profile == BBR_PRECISE_FORWARD || profile == BBR_PRECISE_REVERSE) {
         bbr_precision_profile(result, profile);
         return;
@@ -739,6 +745,7 @@ static const struct accu_parameter_range bbs_ranges[] = {
     {BVP_FORWARD, BVP_REVERSE, 1, "H-closed preload page"},
     {BBF_FORWARD, BBF_SHIFT_REVERSE, 1, "First VI fetch with live SP DMA"},
     {BBR_PRECISE_FORWARD, BBR_PRECISE_REVERSE, 1, "Parked CPU compare-edge prefixes"},
+    {BBR_HIGH_FORWARD, BBR_HIGH_REVERSE, 1, "Parked CPU first-high prefixes"},
 };
 static const struct accu_parameters bbs_parameters = {.ranges = bbs_ranges, .range_count = sizeof bbs_ranges / sizeof *bbs_ranges};
 const struct accu_test_meta accu_bbs_meta = {.parameters = &bbs_parameters};

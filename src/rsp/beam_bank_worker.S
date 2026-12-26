@@ -10,6 +10,7 @@
     .globl accu_bbs_previous_line, accu_bbs_edge_line
     .globl accu_bbs_warm_end, accu_bbs_pre_age, accu_bbs_exit, accu_bbr_close, accu_bbr_end, accu_bbr_register_step
     .globl accu_bbr_edge_hook, accu_bbr_precise_edge, accu_bbr_precise_end
+    .globl accu_bbr_high_edge, accu_bbr_high_end
 
     /* a0: live record, a1: uncached CPU ring, a2: installed PC, a3: phase. */
 accu_bbs_worker:
@@ -288,6 +289,7 @@ accu_bbr_precise_edge:
     sw      $t5,BBS_OFFER($a0)
     sw      $t0,BBS_OFFER_HI($a0)
 
+.Lprecise_schedule:
     lw      $t0,BBR_EDGE_AGE($a0)
     addu    $s6,$s6,$t0
     addiu   $t8,$s6,-BBR_SNAPSHOT_LEAD
@@ -331,3 +333,155 @@ accu_bbr_precise_edge:
      nop
     .balign 32
 accu_bbr_precise_end:
+
+    .set push
+    .set noat
+accu_bbr_high_edge:
+    /* Warm every line written by the new stamps and Cause train.
+       The ring and the warmed worker remain resident and untouched. */
+    lw      $t0,BBR_EDGE_AGE($a0)
+    lw      $t0,BBR_CAUSE_RISE($a0)
+    .irp off,160,176,192,208,224,240,256
+    lw      $t0,\off($a0)
+    .endr
+    mfc0    $t5,$9
+    li      $t6,2000000
+    addu    $t6,$t6,$t5
+.Lhigh_find:
+    lw      $t0,16($s1)
+    mfc0    $s6,$9
+    andi    $t0,$t0,0x3fe
+    xori    $t0,$t0,BBR_PRECISE_LINE-4
+    beqz    $t0,.Lhigh_arm
+     subu   $t1,$s6,$t6
+    bltz    $t1,.Lhigh_find
+     nop
+    b       .Ltimeout
+     nop
+.Lhigh_arm:
+    /* Use the preceding compare to centre the dense train. The
+       six-clock loop and Count taps match the VRW1 phase observer. */
+    ori     $t0,$zero,BBR_PRECISE_LINE-2
+    sw      $t0,12($s1)
+    sw      $zero,16($s1)
+    lui     $t8,0xa430
+    ori     $t0,$zero,0x80
+    sw      $t0,12($t8)
+    sync
+    mfc0    $t1,$13
+    andi    $t1,$t1,1024
+    bnez    $t1,.Lprecise_timeout
+     ori    $t2,$zero,4096
+.Lhigh_previous:
+    mfc0    $t1,$13
+    andi    $t1,$t1,1024
+    bnez    $t1,.Lhigh_previous_edge
+     mfc0   $v1,$9
+    bnez    $t2,.Lhigh_previous
+     addiu  $t2,$t2,-1
+    b       .Lprecise_timeout
+     nop
+.Lhigh_previous_edge:
+    nop
+    nop
+    mfc0    $v0,$9
+    sw      $v1,BBR_HIGH_PREVIOUS($a0)
+    sw      $v0,BBR_HIGH_PREVIOUS+4($a0)
+    ori     $t0,$zero,BBR_PRECISE_LINE
+    sw      $t0,12($s1)
+    sw      $zero,16($s1)
+    sync
+    addiu   $t2,$v1,2900
+.Lhigh_current:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,.Lhigh_current
+     nop
+    mfc0    $t0,$9
+    lw      $t1,16($s1)
+    sw      $t0,BBR_CURRENT_LO($a0)
+    andi    $t1,$t1,0x3fe
+    xori    $t1,$t1,BBR_PRECISE_LINE-2
+    bnez    $t1,.Lprecise_timeout
+     addiu  $v1,$v1,2962
+    mthi    $s7
+.Lhigh_gate:
+    mfc0    $v0,$9
+    subu    $v0,$v0,$v1
+    bltz    $v0,.Lhigh_gate
+     nop
+    .rept 7
+    nop
+    .endr
+    mfc0    $s6,$9
+    nop
+    nop
+    mfc0    $s7,$9
+    .irp reg,1,2,3,6,8,9,10,11,12,13,14,15,16,17,18,20,21,24,25,26,27
+    mfc0    $\reg,$13
+    .endr
+    sw      $s6,BBR_HIGH_STAMP($a0)
+    sw      $s7,BBR_HIGH_STAMP+4($a0)
+    .set off,BBR_HIGH_CAUSE
+    .irp reg,1,2,3,6,8,9,10,11,12,13,14,15,16,17,18,20,21,24,25,26,27
+    sw      $\reg,off($a0)
+    .set off,off+4
+    .endr
+    lui     $s0,0xa404
+    lui     $s1,0xa440
+    lui     $s2,0xa470
+    lui     $t8,0xa430
+    lw      $s5,BBS_RELEASE($a0)
+    lw      $t1,16($s1)
+    mfc0    $t0,$9
+    sw      $t0,BBR_CURRENT_HI($a0)
+    andi    $t1,$t1,0x3fe
+    xori    $t1,$t1,BBR_PRECISE_LINE
+    bnez    $t1,.Lprecise_timeout
+     subu   $k0,$s7,$s6
+    mfhi    $s7
+    ori     $t0,$zero,0x40
+    sw      $t0,12($t8)
+    sw      $zero,16($s1)
+    mfc0    $t5,$9
+    sw      $s5,16($s0)
+    sync
+    mfc0    $t0,$9
+    sw      $t5,BBS_OFFER($a0)
+    sw      $t0,BBS_OFFER_HI($a0)
+
+    /* Convert the adjacent last-low and first-high instruction
+       positions back to Count for the original snapshot gate. The
+       separate raw taps retain the half-Count difference. */
+    addiu   $t2,$zero,BBR_HIGH_SAMPLES
+    addiu   $t3,$a0,BBR_HIGH_CAUSE
+    addiu   $k0,$k0,2
+.Lhigh_find_ip2:
+    lw      $t1,0($t3)
+    andi    $t4,$t1,1024
+    bnez    $t4,.Lhigh_ip2
+     addiu  $k0,$k0,1
+    addiu   $t2,$t2,-1
+    bnez    $t2,.Lhigh_find_ip2
+     addiu  $t3,$t3,4
+    b       .Lprecise_timeout
+     nop
+.Lhigh_ip2:
+    addiu   $t4,$t2,-BBR_HIGH_SAMPLES
+    beqz    $t4,.Lprecise_timeout
+     nop
+    lw      $t4,-4($t3)
+    sw      $t4,BBR_CAUSE_CLEAR($a0)
+    sw      $t1,BBR_CAUSE_RISE($a0)
+    addiu   $t4,$k0,-1
+    srl     $t4,$t4,1
+    addu    $t4,$t4,$s6
+    sw      $t4,BBS_BEAM_LO($a0)
+    srl     $k0,$k0,1
+    addu    $s6,$s6,$k0
+    sw      $s6,BBS_BEAM_HI($a0)
+    b       .Lprecise_schedule
+     nop
+    .set pop
+    .balign 32
+accu_bbr_high_end:
