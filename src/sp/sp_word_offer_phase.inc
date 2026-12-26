@@ -186,7 +186,11 @@ static void sop_score_cuts(struct sbe_packet *packet, struct sop_row *rows)
 static void sp_word_offer_phase(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile >= SRI_FORWARD) {
+    if (profile >= SMI_FIRST && profile <= SMI_LAST) {
+        smp_scope(result, profile);
+        return;
+    }
+    if (profile >= SRI_FORWARD && profile <= SPS_REVERSE) {
         sri_scope(result, profile);
         return;
     }
@@ -292,8 +296,8 @@ finished:
 }
 
 static const struct accu_parameter_range sop_ranges[] = {
-    {1, 2, 1, "Full offer sweep"},
-    {3, SPS_REVERSE, 1, "Exact phase"},
+    {1, SPS_REVERSE, 1, "SP offer phase"},
+    {SMI_FIRST, SMI_LAST, 1, "Exact phase"},
 };
 static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = ARRAY_COUNT(sop_ranges)};
 const struct accu_test_meta accu_meta_2856 = {.parameters = &sop_parameters};

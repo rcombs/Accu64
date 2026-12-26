@@ -22,7 +22,7 @@ static bool sps_retirement(unsigned arm)
 
 static bool sps_install(bool retired)
 {
-    if (!sop2_install(false))
+    if (!sop2_install(SOP_CPU_LENGTH))
         return false;
     uint32_t *const code = (void *)CODE;
     uint32_t *const observe = code + (sop_exact_observer - sbe_cpu);

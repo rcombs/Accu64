@@ -53,7 +53,7 @@ static bool sri_install_bank(void)
 {
     const unsigned prefix = sop_exact_end - sbe_cpu;
     const unsigned length = sri_bank_end - sri_bank_tail;
-    if (4 * (prefix + length) > ACCU_grant_release_code_BYTES || !sop2_install(false))
+    if (4 * (prefix + length) > ACCU_grant_release_code_BYTES || !sop2_install(SOP_CPU_LENGTH))
         return false;
     uint32_t *const code = (void *)CODE;
     uint32_t *const tail = code + prefix;
@@ -504,7 +504,7 @@ static void sri_scope(struct accu_result *result, unsigned profile)
                                     service && sps_retirement(arm) ? RETIRED_IMAGE : SP_IMAGE;
         if (next_image != image) {
             if (!(next_image == BANK_IMAGE ? sri_install_bank() :
-                  service ? sps_install(next_image == RETIRED_IMAGE) : sop2_install(false))) {
+                  service ? sps_install(next_image == RETIRED_IMAGE) : sop2_install(SOP_CPU_LENGTH))) {
                 p->errors |= BAD_SETUP;
                 break;
             }

@@ -26,6 +26,7 @@ struct sop_precise_row {
 extern const uint32_t sbe_edge_found[], sbp_warm_end[];
 extern const uint32_t sop_exact_reference[], sop_exact_launch[], sop_exact_store[], sop_exact_end[];
 extern const uint32_t sop_exact_observer[], smp_prepare[], smp_observe[], smp_end[];
+extern const uint32_t smi_prepare[], smi_address[], smi_end[], smp_address[], smp_load[];
 extern bool accu_rdp_entry_phase(uint32_t *origin);
 
 _Static_assert(offsetof(struct sop_work, origin) == SOP_PHASE_ORIGIN &&
@@ -42,12 +43,16 @@ _Static_assert(offsetof(struct sop_work, origin) == SOP_PHASE_ORIGIN &&
                sizeof(struct sbe_packet) + SOP2_ROWS * sizeof(struct sop_precise_row) + 2 * sizeof(uint32_t)
                    <= ACCU_probe_packet_BYTES - 64, "SOP2 clock trace and scope placement");
 
-static bool sop2_install(bool isolated)
+enum { SOP_CPU_LENGTH, SOP_CPU_MARKER, SOP_CPU_COMMON };
+
+static bool sop2_install(unsigned observer)
 {
     /* Fill the whole worker, including the dense Cause train and both
        observer detours. Patch only the opt-in profiles' scratch image. */
     uint32_t image[ACCU_grant_release_code_BYTES / 4];
-    const unsigned bytes = ((isolated ? smp_end : sop_exact_end) - sbe_cpu) * 4;
+    const uint32_t *const end = observer == SOP_CPU_COMMON ? smi_end
+                                : observer == SOP_CPU_MARKER ? smp_end : sop_exact_end;
+    const unsigned bytes = (end - sbe_cpu) * 4;
     if (bytes > sizeof image)
         return false;
     memcpy(image, sbe_cpu, bytes);
@@ -55,11 +60,14 @@ static bool sop2_install(bool isolated)
     image[sbe_edge_found - sbe_cpu] = scg_branch(0x10000000, sbe_edge_found, sop_exact_reference);
     image[sbe_edge_found - sbe_cpu + 1] = 0;
     image[sbp_launch - sbe_cpu] = scg_branch(0x10000000, sbp_launch, sop_exact_launch);
-    if (isolated) {
-        image[sop_exact_launch - sbe_cpu] = scg_branch(0x10000000, sop_exact_launch, smp_prepare);
+    if (observer != SOP_CPU_LENGTH) {
+        const uint32_t *const prepare = observer == SOP_CPU_COMMON ? smi_prepare : smp_prepare;
+        image[sop_exact_launch - sbe_cpu] = scg_branch(0x10000000, sop_exact_launch, prepare);
         image[sop_exact_launch - sbe_cpu + 1] = 0;
         image[sop_exact_observer - sbe_cpu] = scg_branch(0x10000000, sop_exact_observer, smp_observe);
     }
+    if (observer == SOP_CPU_COMMON)
+        image[smp_address - sbe_cpu] = *smi_address;
     accu_install_code(CODE, image, bytes);
     return true;
 }
@@ -247,7 +255,7 @@ static void sop_precise(struct accu_result *result, unsigned profile)
         goto finished;
     }
     p->initial_ri = *ri;
-    if (!(p->initial_ri & REFRESH_ENABLE) || !accu_rdp_entry_phase(&origin) || !sop2_install(false)) {
+    if (!(p->initial_ri & REFRESH_ENABLE) || !accu_rdp_entry_phase(&origin) || !sop2_install(SOP_CPU_LENGTH)) {
         p->errors = BAD_SETUP;
         goto finished;
     }

@@ -20,7 +20,7 @@ enum {
 
 struct smp_work {
     struct sop_work precise;
-    uint32_t observer;
+    uint32_t observer, address;
 };
 
 struct smp_row {
@@ -29,6 +29,7 @@ struct smp_row {
 };
 
 _Static_assert(offsetof(struct smp_work, observer) == SMP_OBSERVER &&
+               offsetof(struct smp_work, address) == SMP_OBSERVER_ADDRESS &&
                sizeof(struct smp_work) <= ACCU_cache_pressure_live_BYTES &&
                sizeof(struct smp_row) == 352 &&
                sizeof(struct sbe_packet) + SMP_ROWS * sizeof(struct smp_row) + 2 * sizeof(uint32_t)
@@ -67,7 +68,8 @@ static SMP_CODE bool smp_prepare_rsp(struct smp_row *r, unsigned marker_slot, ui
     return *pc == 0 && *mi == before_mi && !(sp[4] & DMA_FLAGS);
 }
 
-static SMP_CODE unsigned smp_terminal(struct smp_row *r, unsigned end_pc, uint32_t idle_mi)
+static SMP_CODE unsigned smp_terminal(struct smp_row *r, unsigned end_pc, uint32_t idle_mi,
+                                      bool mi_high, bool cause_high)
 {
     struct sbe_row *const tap = &r->precise.base.tap;
     unsigned errors = 0;
@@ -82,8 +84,8 @@ static SMP_CODE unsigned smp_terminal(struct smp_row *r, unsigned end_pc, uint32
     if ((tap->status & (SP_STATUS_HALTED | SP_STATUS_BROKE | DMA_FLAGS)) !=
             (SP_STATUS_HALTED | SP_STATUS_BROKE) || tap->pc != end_pc)
         errors |= BAD_STOP;
-    if (tap->raw != (idle_mi | (r->marker == SMP_SET ? SWR_MI_SP : 0)) ||
-        !!(tap->trace.cause & 0x400) != (r->marker == SMP_SET))
+    if (tap->raw != (idle_mi | (mi_high ? SWR_MI_SP : 0)) ||
+        !!(tap->trace.cause & 0x400) != cause_high)
         errors |= SWR_BAD_MI;
     if (tap->mem != r->before_mem || tap->dram != r->before_dram ||
         tap->rd_len != r->before_rd || tap->wr_len != r->before_wr)
@@ -110,7 +112,7 @@ static bool smp_mi_cycles(const struct sop_clock_trace *c, uint32_t *cycles)
     return accu_count_phase_cycles(stamps, cycles);
 }
 
-static SMP_CODE bool smp_inspect(const struct sop_precise_row *r, unsigned target, uint32_t idle_mi, bool active)
+static SMP_CODE bool smp_inspect(const struct sop_precise_row *r, unsigned target)
 {
     const struct sop_clock_trace *const c = &r->clock;
     const struct sbe_row *const tap = &r->base.tap;
@@ -120,16 +122,38 @@ static SMP_CODE bool smp_inspect(const struct sop_precise_row *r, unsigned targe
         return false;
     if (tap->arm >= SMP_CAUSE_ARMS) {
         uint32_t clocks;
-        return smp_mi_cycles(c, &clocks) && clocks < 128 &&
-               (c->cause[0] & ~SWR_MI_SP) == idle_mi && (active || c->cause[0] == idle_mi);
+        return smp_mi_cycles(c, &clocks) && clocks < 128;
     }
-    if (c->train[2] - c->train[0] != 14)
-        return false;
-    if (!active)
-        for (unsigned i = 0; i < SOP_CAUSE_COUNT; ++i)
-            if (c->cause[i] & 0x400)
-                return false;
+    return c->train[2] - c->train[0] == 14;
+}
+
+static bool smp_irq_quiet(const struct sop_precise_row *r)
+{
+    for (unsigned i = 0; i < SOP_CAUSE_COUNT; ++i)
+        if (r->clock.cause[i] & 0x400)
+            return false;
     return true;
+}
+
+static SMP_CODE unsigned smp_observe_row(struct smp_row *r, const struct sbe_packet *p,
+                                           uint32_t origin, unsigned phase, uint32_t address)
+{
+    struct sop_precise_row *const sample = &r->precise;
+    struct sbe_row *const tap = &sample->base.tap;
+    const bool mmio = tap->arm >= SMP_CAUSE_ARMS;
+    volatile struct smp_work *const work = UncachedAddr(ACCU_SCRATCH(cache_pressure_live));
+    *work = (struct smp_work){.precise = {.origin = origin, .clock = {.phase = phase}},
+                              .observer = r->target | (mmio ? SMP_OBSERVER_MI : 0),
+                              .address = address};
+    ((sbe_run *)CODE)(&work->precise.base, tap->offset, tap->bank * BANK, CODE);
+    tap->trace = work->precise.base;
+    sample->clock = work->precise.clock;
+    unsigned errors = launch_checks(tap, p->initial_ri);
+    if (!sop2_launch_valid(sample, origin))
+        errors |= SOP_BAD_OPEN;
+    if (!smp_inspect(sample, r->target))
+        errors |= SOP_BAD_TRAIN;
+    return errors;
 }
 
 static SMP_CODE unsigned smp_visit(struct smp_row *r, const struct sbe_packet *p, uint32_t idle_mi,
@@ -137,21 +161,17 @@ static SMP_CODE unsigned smp_visit(struct smp_row *r, const struct sbe_packet *p
 {
     if (!smp_prepare_rsp(r, p->sample_pc / 4, idle_mi))
         return BAD_SETUP;
+    unsigned errors = smp_observe_row(r, p, origin, phase, 0);
+    const bool high = r->marker == SMP_SET;
+    errors |= smp_terminal(r, p->end_pc, idle_mi, high, high);
     struct sop_precise_row *const sample = &r->precise;
-    struct sbe_row *const tap = &sample->base.tap;
-    const bool mmio = tap->arm >= SMP_CAUSE_ARMS;
-    volatile struct smp_work *const work = UncachedAddr(ACCU_SCRATCH(cache_pressure_live));
-    *work = (struct smp_work){.precise = {.origin = origin, .clock = {.phase = phase}},
-                              .observer = r->target | (mmio ? SMP_OBSERVER_MI : 0)};
-    ((sbe_run *)CODE)(&work->precise.base, tap->offset, tap->bank * BANK, CODE);
-    tap->trace = work->precise.base;
-    sample->clock = work->precise.clock;
-    unsigned errors = smp_terminal(r, p->end_pc, idle_mi) | launch_checks(tap, p->initial_ri);
-    if (!sop2_launch_valid(sample, origin))
-        errors |= SOP_BAD_OPEN;
-    if (!smp_inspect(sample, r->target, idle_mi, r->marker != SMP_DRY) ||
-        (!mmio && r->marker != SMP_DRY && !sop2_marker(sample, r->marker == SMP_SET)))
+    if (sample->base.tap.arm >= SMP_CAUSE_ARMS) {
+        if ((sample->clock.cause[0] & ~SWR_MI_SP) != idle_mi ||
+            (r->marker == SMP_DRY && sample->clock.cause[0] != idle_mi))
+            errors |= SOP_BAD_TRAIN;
+    } else if (!(r->marker == SMP_DRY ? smp_irq_quiet(sample) : sop2_marker(sample, high))) {
         errors |= SOP_BAD_TRAIN;
+    }
     return errors;
 }
 
@@ -193,6 +213,14 @@ static SMP_CODE unsigned smf_score_read(const struct smp_row *visit, unsigned ta
     return errors;
 }
 
+static int32_t smp_expected_cause(unsigned phase, unsigned pad)
+{
+    /* One RSP slot is three master ticks. The two-tick CPU lattice
+       rounds odd offsets according to the phase at CLEAR_HALT. */
+    return 1068 + 2 * (phase % 3 == 2) + 3 * (int32_t)pad +
+           (phase % 3 == 1 ? (int32_t)(pad & 1) : -(int32_t)(pad & 1));
+}
+
 static SMP_CODE void smp_score(struct sbe_packet *p, struct smp_row *rows, bool fine)
 {
     const unsigned groups = fine ? SMF_GROUPS : SMP_GROUPS;
@@ -209,13 +237,7 @@ static SMP_CODE void smp_score(struct sbe_packet *p, struct smp_row *rows, bool 
            clock. Each individual read train has a two-clock cadence. */
         if (!accu_timing_in_range(delta < 0 ? -delta : delta, 2, 2))
             odd->base.tap.errors |= SMP_BAD_PAIR;
-        /* One RSP slot contributes three quarters of Count. On odd
-           offsets the two-clock CPU lattice rounds by one quarter
-           according to the DPC phase at CLEAR_HALT. */
-        const int phase = even->clock.phase % 3;
-        const int pad = even->base.pad;
-        const int32_t expected = 1068 + 2 * (phase == 2) + 3 * pad +
-                                 (phase == 1 ? pad & 1 : -(pad & 1));
+        const int32_t expected = smp_expected_cause(even->clock.phase, even->base.pad);
         const int32_t close = even_close < odd_close ? even_close : odd_close;
         if (!accu_timing_in_range(close, expected, expected))
             odd->base.tap.errors |= SWR_BAD_MARKER;
@@ -236,6 +258,8 @@ static SMP_CODE void smp_score(struct sbe_packet *p, struct smp_row *rows, bool 
     }
 }
 
+#include "sp_signal_mi_common.inc"
+
 static SMP_CODE void smp_scope(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -247,24 +271,29 @@ static SMP_CODE void smp_scope(struct accu_result *result, unsigned profile)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     volatile uint32_t *const mask = (void *)0xa430000cu;
     volatile const uint32_t *const ri = (void *)0xa4700010u;
-    *mask = 0x5556;
+    const bool common = profile >= SMI_FIRST;
+    const bool masked = profile >= SMI_MASKED;
+    *mask = masked ? 0x5555 : 0x5556;
 
     const bool fine = profile >= SMF_RISE;
-    const unsigned marker = profile >= SMF_FALL ? SMP_CLEAR : SMP_SET;
+    const unsigned marker = (common ? (profile - SMI_FIRST) % 4 >= 2 : profile >= SMF_FALL)
+                            ? SMP_CLEAR : SMP_SET;
     const unsigned arms = fine ? SMF_ARMS : SMP_ARMS;
     const unsigned pads = fine ? SMF_PADS : SMP_PADS;
     const unsigned active_rows = fine ? SMF_ROWS : SMP_ACTIVE_ROWS;
     struct sbe_packet *const p = &PACKET;
     struct smp_row *const rows = (void *)p->rows;
     const unsigned marker_slot = (sbe_rsp_slots - sbe_rsp) + SOP_MARKER_SLOT;
-    const unsigned break_slot = marker_slot + SMP_BREAK_TAIL;
+    const unsigned break_slot = marker_slot + (common ? SMI_BREAK_TAIL : SMP_BREAK_TAIL);
     *p = (struct sbe_packet){
-        .magic = fine ? SMF_MAGIC : SMP_MAGIC, .version = fine ? 1 : 2, .profile = profile,
-        .expected = fine ? SMF_ROWS : SMP_ROWS,
+        .magic = common ? SMI_MAGIC : fine ? SMF_MAGIC : SMP_MAGIC,
+        .version = fine ? 1 : 2, .profile = profile,
+        .expected = common ? SMI_ROWS : fine ? SMF_ROWS : SMP_ROWS,
         .stride = sizeof(*rows), .period = SBE_REFRESH_PERIOD,
         .destination = RESPONSE_DESTINATION, .sample_pc = marker_slot * 4,
         .end_pc = (break_slot + 1) * 4, .code = (uintptr_t)CODE,
         .release_pc = (uintptr_t)CODE + (sop_exact_store - sbe_cpu) * 4,
+        .offer_pc = common ? (uintptr_t)CODE + (smp_load - sbe_cpu) * 4 : 0,
     };
     uint32_t idle_mi = 0, origin = 0;
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
@@ -277,8 +306,10 @@ static SMP_CODE void smp_scope(struct accu_result *result, unsigned profile)
     sync_bus();
     idle_mi = *mi;
     p->initial_ri = *ri;
-    if ((idle_mi & (SWR_MI_SP | SWR_MI_VI)) || !(p->initial_ri & REFRESH_ENABLE) ||
-        !accu_rdp_entry_phase(&origin) || !sop2_install(true)) {
+    p->source = common ? *mask : 0;
+    if ((common && p->source != (masked ? 0 : SWR_MI_SP)) ||
+        (idle_mi & (SWR_MI_SP | SWR_MI_VI)) || !(p->initial_ri & REFRESH_ENABLE) ||
+        !accu_rdp_entry_phase(&origin) || !sop2_install(common ? SOP_CPU_COMMON : SOP_CPU_MARKER)) {
         p->errors = BAD_SETUP;
         goto finished;
     }
@@ -293,6 +324,11 @@ static SMP_CODE void smp_scope(struct accu_result *result, unsigned profile)
     imem[64] = (*sbe_rsp_marker_init & 0xffff0000u) | marker_command;
     imem[break_slot] = SMP_BREAK;
     sync_bus();
+
+    if (common) {
+        smi_collect(p, rows, idle_mi, origin, marker, masked);
+        goto finished;
+    }
 
     for (unsigned i = 0; i < p->expected; ++i) {
         const unsigned cell = smp_index(p, i);
@@ -329,8 +365,12 @@ finished:
         p->errors |= BAD_VIDEO;
     if (p->count != p->expected)
         p->errors |= BAD_SETUP;
-    if (!p->errors)
-        smp_score(p, rows, fine);
+    if (!p->errors) {
+        if (common)
+            smi_score(p, rows, masked);
+        else
+            smp_score(p, rows, fine);
+    }
     accu_exact_scored(result, p->errors, SMP_BAD_PAIR | SWR_BAD_MARKER | SMF_BAD_RETURN);
     const size_t bytes = sizeof(*p) + p->count * sizeof(*rows);
     const uint32_t footer[] = {idle_mi, origin};

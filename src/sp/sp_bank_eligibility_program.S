@@ -430,6 +430,7 @@ sbp_cpu_end:
 
     .globl sop_exact_reference,sop_exact_launch,sop_exact_store,sop_exact_end
     .globl sop_exact_observer,smp_prepare,smp_observe,smp_end
+    .globl smi_prepare,smi_address,smi_end,smp_address,smp_load
 sop_exact_reference:
     /* The taken edge branch reaches its target five clocks after the
        closing Count. This detour stamps the same response at +7. */
@@ -588,6 +589,7 @@ smp_observe:
     addu    $v0,$v0,$t4
     andi    $v1,$t0,1
     bnez    $t3,.Lsmp_mi_gate
+smp_address:
      lui    $t9,0xa430
     bal     .Lsmp_gate
      nop
@@ -613,6 +615,7 @@ smp_observe:
     nop
     .endr
     mfc0    $s6,$9
+smp_load:
     lw      $v1,8($t9)
     or      $v1,$v1,$zero
     si_count_taps $k0,$k1,$s7
@@ -642,4 +645,17 @@ smp_observe:
      move   $t2,$zero
     .balign 32
 smp_end:
+
+smi_prepare:
+    /* Same release and observer PCs. Stage the selected address in a
+       register before the launch gate so both MMIO paths issue one LW. */
+    lw      $v1,SMP_OBSERVER($s0)
+    lw      $s6,SMP_OBSERVER_ADDRESS($s0)
+    sw      $t9,SOP_BANK_CHECK($s0)
+    b       sop_exact_launch+8
+     subu   $t9,$t9,$t2
+smi_address:
+    move    $t9,$s6
+    .balign 32
+smi_end:
     .set pop
