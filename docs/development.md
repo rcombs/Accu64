@@ -391,17 +391,19 @@ flags for timing-sensitive routines.
 
 ### Test overlays
 
-The compiled catalog has 1,246 rows across 68 ROM overlays, including four
-configuration-only rows omitted from the ordinary 1,242-row catalog.
+The compiled catalog includes configuration-only rows omitted from the
+ordinary catalog.
 The ELF entry and early `main` capture launch state before the first overlay load.
 The boot overlay evaluates those snapshots. The overlays share a 256 KiB
-window at cached addresses `0x80080000–0x800BFFFF`.
+window at cached addresses `0x80084000–0x800C3FFF`.
 The linker places the window between the initialized startup image and
-the original opaque fixture. All addresses below are cached aliases.
+the original opaque fixture. Its base retains the original cache indices.
+Memtest64 loads from the idle fixture scratch at `0x801C0000` before
+starting its independent destructive sweep. All addresses below are cached aliases.
 
 | Range | Use |
 | --- | --- |
-| `0x80080000–0x800BFFFF` | One overlay at a time |
+| `0x80084000–0x800C3FFF` | One overlay at a time |
 | `0x800D6800–0x801047FF` | Original opaque RDP fixture |
 | `0x80106000–0x80157C17` | Resident BSS in the default build |
 | `0x80157C40–0x8019193F` | Retained boot probe packet |

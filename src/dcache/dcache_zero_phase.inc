@@ -32,7 +32,7 @@ enum {
 #ifdef ZERO_VICTIM
     LOW_REGION = 0x400000,
 #else
-    LOW_REGION = 0x0c0000,
+    LOW_REGION = 0x0c4000,
 #endif
 #elif defined(ZERO_FIRST_STORE)
     MAGIC = 0x5a465331, MODES = 4, PHASES = 17,

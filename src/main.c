@@ -2330,8 +2330,9 @@ static __attribute__((noinline)) void change_test_setting(void)
 
 static __attribute__((noinline)) const char *start_memtest64(void)
 {
-    _Static_assert(MEMTEST64_LOW == ACCU_OVERLAY_BASE && MEMTEST64_WORK_BYTES == ACCU_OVERLAY_BYTES,
-                   "Memtest64 starts in the vacant test overlay window");
+    _Static_assert(MEMTEST64_LOW >= ACCU_SCRATCH_BASE &&
+                   MEMTEST64_LOW + MEMTEST64_WORK_BYTES <= ACCU_SCRATCH_BASE + ACCU_SCRATCH_BYTES,
+                   "Memtest64 starts in the idle fixture scratch arena");
     struct memtest64_state state = { .ram_bytes = get_memory_size() };
     if (state.ram_bytes != 0x400000u && state.ram_bytes != 0x800000u)
         return "Unsupported RDRAM size.";
