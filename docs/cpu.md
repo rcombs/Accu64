@@ -5557,6 +5557,51 @@ python3 -B tools/check_adr1_collision.py mailbox.bin --check
 
 [Original-console qualification](qualification/cpu.md#adr1-refresh-collision-in-the-long-walk)
 
+### Continuous refresh crossover
+
+Cold parameters `5` and `6` run reciprocal ADR1 sweeps with VI
+continuously enabled and both scanout windows empty. The sampler
+retains H_SYNC 3093, V_SYNC 525, equal LEAP, and the original
+page primer, dirty victim and four-slot LW loop at `0x801a62a8`.
+It programs a nearby future VI compare after warming. A low CPU
+Cause sample after acknowledgment precedes each new high sample.
+The compare bracket and the original in-fixture DPC origin
+independently constrain beam phase and CPU/RCP phase.
+
+The 79–82 dirty prefixes and an 80-load clean control sweep 71
+programmed opening slots at one CPU clock spacing. A cached NOP
+runway targets the requested half-clock of CP0 Count relative to
+the compare poll. The original Count triplets verify the realized
+slot and time the return. The separate SYNC pair measures drain.
+Far-early dirty prefixes and 128-load holdouts also use the unchanged
+LW body. CP0 Count and Cause are described in the
+[VR4300 manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+Separate marker visits read RI_REFRESH before a nearby opportunity,
+then time one RI_REFRESH LW at the demand PC. The packet retains each
+value, issue or enclosing Count bracket, and the early marker PC.
+Post-return BANK brackets retain their actual VI labels. Count gaps
+unwrap the labels through field boundaries and identify opportunities
+where BANK did not change. The decoder fits a common rate using the
+sampled compare and BANK intervals and checks separately permuted
+held-out marker visits against the training constraints. It retains
+the register's full access aperture when using old/new outcomes to
+constrain the public BANK edge.
+
+The ROM checks fixture state, the phase-exact quiet recurrence and
+SYNC, then scores the established early and plateau apertures against
+the measured compare clock. The adjacent compare brackets select the
+plateau without using the dirty return duration. Later long holdouts
+are scored with the same independently inferred aperture. Transition
+and ramp visits retain their exact relative costs for analysis.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 adr1-epoch.z64 1589 5
+python3 -B tools/check_adr1_epoch.py mailbox.bin --check --table adr1-epoch.tsv
+```
+
+[Original-console qualification](qualification/cpu.md#adr1-continuous-refresh-crossover)
+
 ## Load return and resident store spacing
 
 **#1581** runs LRS1 in NTSC Default. Use `RUN 1581` and
