@@ -7,7 +7,9 @@
     .set push
     .set noreorder
     .set noat
-#if defined DCT_BACKEDGE_PROFILE
+#if defined DCT_REPLACEMENT_PROFILE
+    .section .rodata.accu64.after_scopes.final.131.triple_replacement,"a",@progbits
+#elif defined DCT_BACKEDGE_PROFILE
     .section .rodata.accu64.after_scopes.final.113.integer_backedge,"a",@progbits
 #elif defined DCT_RECURRENCE_PROFILE
     .section .rodata.accu64.after_scopes.final.106.refill_recurrence,"a",@progbits
@@ -37,6 +39,9 @@ accu_triples_image:
     bal     1f
      move   $s0,$a3
 1:  addiu   $t0,$ra,accu_triples_image-1b
+#ifdef DCT_REPLACEMENT_PROFILE
+    move    $k0,$t0
+#endif
     addiu   $t1,$t0,DCT_IMAGE_BYTES
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -65,7 +70,11 @@ accu_triples_image:
        invalidation, so the finish of preparation is matched in setup. */
     move    $t4,$s1
     addiu   $t5,$s0,DCT_PRE_TAGS
+#ifdef DCT_REPLACEMENT_PROFILE
+    addiu   $t6,$zero,DTR_RECORDS
+#else
     addiu   $t6,$zero,DCT_RECORDS
+#endif
 1:  move    $t0,$t4
     addiu   $t3,$zero,1
 2:  and     $t1,$a1,$t3
@@ -183,6 +192,38 @@ irb_timeout:
     sw      $t1,DCT_EDGE+4($s0)
     sw      $t9,DCT_EDGE+8($s0)
     sw      $t2,DCT_EDGE+12($s0)
+#ifdef DCT_REPLACEMENT_PROFILE
+    b       .Lrefresh
+     nop
+    .rept 5
+    nop
+    .endr
+.Llaunch:
+    /* The optional phase padding in the shared gate precedes this
+       six-instruction landing. All measured instructions use DTI1's
+       offsets and I-cache indices. */
+    move    $t4,$zero
+    move    $t5,$zero
+    move    $t7,$zero
+    move    $t8,$zero
+    lui     $a3,0xa440
+    addiu   $a1,$zero,DTR_RECORDS
+    b       .Lopen
+     nop
+    .org accu_triples_image + DTR_LOOP - 48
+.Lopen:
+    mfc0    $v0,$9
+    nop
+    nop
+    mfc0    $v1,$9
+    .rept 4
+    nop
+    .endr
+    mfc0    $s5,$9
+    nop
+    nop
+    nop
+#else
     addiu   $a0,$t2,DCT_LAUNCH
     addiu   $t4,$t2,DCT_LAUNCH-128
 #ifdef DCT_RECURRENCE_PROFILE
@@ -229,6 +270,7 @@ irb_timeout:
     nop
     nop
     .balign 32
+#endif
 #ifdef DCT_RECURRENCE_PROFILE
     /* A cold entry executes the whole runway. A taken backedge enters
        the last 0–5 slots without moving the load or consumer PCs. */
@@ -289,6 +331,14 @@ rrp_backedge:
 irb_close:
 #endif
     mfc0    $s6,$9
+#ifdef DCT_REPLACEMENT_PROFILE
+    nop
+    nop
+    mfc0    $a0,$9
+    nop
+    nop
+    mfc0    $a2,$9
+#endif
 #ifdef DCT_REFILL_PROFILE
     nop
     nop
@@ -304,6 +354,15 @@ irb_close:
 #endif
     sync
     mfc0    $t0,$9
+#ifdef DCT_REPLACEMENT_PROFILE
+    sw      $v0,DTR_OPEN+0($s0)
+    sw      $v1,DTR_OPEN+4($s0)
+    sw      $a0,DTR_CLOSE+0($s0)
+    sw      $a2,DTR_CLOSE+4($s0)
+    lui     $t9,0xa470
+    lw      $t3,16($t9)
+    sw      $t3,DTR_RI+4($s0)
+#endif
     mfc0    $t1,$9
     lw      $t2,16($a3)
     mfc0    $t3,$9
@@ -340,7 +399,11 @@ rrp_last_witness:
 #endif
 
     addiu   $t5,$s0,DCT_POST_TAGS
+#ifdef DCT_REPLACEMENT_PROFILE
+    addiu   $t6,$zero,DTR_RECORDS
+#else
     addiu   $t6,$zero,DCT_RECORDS
+#endif
 1:  move    $t0,$s1
     addiu   $t3,$zero,DCT_ACTIVE_LINES
 2:  cache   0x05,0($t0)
@@ -373,6 +436,34 @@ rrp_last_witness:
     ld      $gp,80($sp)
     jr      $ra
      addiu  $sp,$sp,96
+#ifdef DCT_REPLACEMENT_PROFILE
+.Lrefresh:
+    /* After warming and tag setup, observe a rising BANK edge. Prime
+       the guard in the demand page through KSEG1 as the final DRAM
+       request before the timed train. VR4300 UM §§4.6.5–4.6.7, 11.3.2. */
+    sru_refresh_poll
+    beqzl   $v1,.Lreturn
+     addiu  $v0,$zero,1
+    sw      $v0,DTR_RI_EDGE+0($s0)
+    sw      $t7,DTR_RI_EDGE+4($s0)
+    lw      $t0,16($t9)
+    sw      $t0,DTR_RI+0($s0)
+    lw      $t1,DTR_LEAD($s0)
+    lw      $k1,DTR_ORIGIN($s0)
+    lw      $a3,DTR_PHASE($s0)
+    addu    $t1,$t1,$t7
+    lui     $t0,0x2000
+    or      $t0,$s1,$t0
+    sync
+    lw      $t0,-4($t0)
+    sw      $t0,DTR_PRIME($s0)
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t1
+    bltz    $t0,1b
+     nop
+    addiu   $t9,$k0,.Llaunch-accu_triples_image
+    accu_count_phase_jump $k1
+#endif
 #ifdef DCT_BACKEDGE_PROFILE
     .globl irb_code_end
 irb_code_end:

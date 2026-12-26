@@ -24,6 +24,7 @@
 #define ACCU_RASTER_FOOTPRINT_CODE_OFFSET 0x8000
 #define ACCU_RASTER_FOOTPRINT_CODE_BYTES 0x280
 #define ACCU_INTEGER_BACKEDGE_CODE_BYTES 0x440
+#define ACCU_TRIPLE_REPLACEMENT_CODE_BYTES 0x4c0
 
 #ifndef __ASSEMBLER__
 #include "dcache/dcache_tlb_alias_layout.h"
@@ -153,7 +154,7 @@ enum {
     /* Live records for test paths that do not use this scratch interval. */
     ACCU_trace_work_BYTES = 0x18000,
     ACCU_trace_work_OFFSET = 0x80000,
-    ACCU_cache_triples_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000, ACCU_cache_triples_live_BYTES = 0x360,
+    ACCU_cache_triples_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000, ACCU_cache_triples_live_BYTES = 0x380,
     ACCU_wide_arbiter_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x12000,
     ACCU_wide_arbiter_code_BYTES = 0x1000,
     ACCU_wide_arbiter_sample_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x13800,
@@ -542,6 +543,8 @@ enum {
     /* Keep the refill observer's I-cache indices with room for a second body. */
     ACCU_integer_backedge_code_OFFSET = ACCU_fill_end_code_OFFSET + 0x4000,
     ACCU_integer_backedge_code_BYTES = ACCU_INTEGER_BACKEDGE_CODE_BYTES,
+    ACCU_triple_replacement_code_OFFSET = ACCU_integer_backedge_code_OFFSET,
+    ACCU_triple_replacement_code_BYTES = ACCU_TRIPLE_REPLACEMENT_CODE_BYTES,
     ACCU_fill_geometry_far_OFFSET = 0x8ed80, ACCU_fill_geometry_far_BYTES = ACCU_timed_scanout_BYTES,
 };
 ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);

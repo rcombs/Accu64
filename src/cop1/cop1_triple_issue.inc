@@ -58,10 +58,8 @@ static inline unsigned dti_lines(unsigned mask, bool descending)
     return descending ? ((mask & 1) << 2) | (mask & 2) | ((mask & 4) >> 2) : mask;
 }
 
-static DTI_CODE void dti_install(uint32_t *code, unsigned gaps)
+static inline __attribute__((always_inline)) void dti_patch(uint32_t *image, unsigned gaps)
 {
-    uint32_t image[DCT_CODE_BYTES / 4];
-    memcpy(image, dti_image, sizeof image);
     uint32_t *const early = image + (dti_loop - dti_image);
     const uint32_t store = early[1], reload = early[2];
     const unsigned before_store = !!(gaps & DTI_GAP_LW_SW);
@@ -77,18 +75,25 @@ static DTI_CODE void dti_install(uint32_t *code, unsigned gaps)
         image[dti_late_gap - dti_image] = image[dti_last - dti_image];
         image[dti_last - dti_image] = 0;
     }
+}
+
+static DTI_CODE void dti_install(uint32_t *code, unsigned gaps)
+{
+    uint32_t image[DCT_CODE_BYTES / 4];
+    memcpy(image, dti_image, sizeof image);
+    dti_patch(image, gaps);
     accu_install_code(code, image, sizeof image);
 }
 
 static DTI_CODE void dti_payload_layout(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
                                         const struct dct_clock *c, bool independent, unsigned records,
-                                        bool mirror_first, unsigned odd_alias)
+                                        unsigned tagged_records, bool mirror_first, unsigned odd_alias)
 {
     const uint32_t base = (uintptr_t)target;
     const volatile uint32_t *const ram = UncachedAddr(target);
     const volatile uint32_t *const backing = UncachedAddr(alias);
     uint32_t links = 0, middles = 0, ends = 0;
-    for (unsigned g = 0; g < DCT_RECORDS; ++g) {
+    for (unsigned g = 0; g < tagged_records; ++g) {
         if (g < records) {
             links += base + g * DCT_STRIDE + (r->descending ? 2 * DCT_LINE : 0);
             middles += dct_float(g, true);
@@ -133,7 +138,7 @@ static DTI_CODE void dti_payload_layout(struct dti_row *r, const uint32_t *targe
 static inline void dti_payload(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
                                const struct dct_clock *c, bool independent, unsigned records)
 {
-    dti_payload_layout(r, target, alias, c, independent, records, false, r->alias);
+    dti_payload_layout(r, target, alias, c, independent, records, DCT_RECORDS, false, r->alias);
 }
 
 static DTI_CODE void dti_measure(struct dti_row *r, const struct dti_report *report, uint32_t *code)

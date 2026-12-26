@@ -5,6 +5,7 @@
 #include "rdp/rdp_vi.h"
 #include "refresh.h"
 #include "scratch_code.h"
+#include "cpu/count_phase.h"
 
 #include <rdk.h>
 #include <string.h>
@@ -312,6 +313,7 @@ static MIX_CODE void mixed(struct accu_result *result)
 #include "cop1_refill_recurrence.inc"
 #include "cop1_integer_backedge.inc"
 #include "cop1_cross_bank.inc"
+#include "cop1_triple_replacement.inc"
 
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
@@ -341,6 +343,8 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         refill_recurrence_phase(result, accu_test_argument());
     else if (accu_test_argument() == COP1_INTEGER_BACKEDGE)
         integer_refill_backedge(result);
+    else if (accu_test_argument() == COP1_TRIPLE_REPLACEMENT)
+        triple_replacement(result);
     else
         mixed(result);
 }

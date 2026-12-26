@@ -106,7 +106,7 @@ static RSO_CODE void rso_sample_layout(struct rso_row *r, uint32_t *code, struct
         d->flags |= DCT_BAD_SETUP;
     d->mi_after = state.mi;
     d->ri_after = state.ri;
-    dti_payload_layout(d, target, alias, c, r->independent, records, mirror_first, odd_alias);
+    dti_payload_layout(d, target, alias, c, r->independent, records, DCT_RECORDS, mirror_first, odd_alias);
     d->data_errors += r->tail_value != dct_demand((uintptr_t)target, (DCT_BYTES - DCT_LINE) / 4);
     d->data_errors += c->reserved != dct_float(records - 1, false);
     const uint32_t tail = PhysicalAddr(target) + DCT_BYTES - DCT_LINE;
