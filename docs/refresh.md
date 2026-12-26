@@ -864,8 +864,11 @@ Test code only reads RI registers. It reports the device identity,
 raw timing, observed edges, CPU result, settled SP cursors and data
 guards. Verification reads and trace stores follow the sampled window.
 The guest grades the dirty-bit transitions on the qualified NEC
-profile. On refresh visitors it grades parity for adjacent observed
-edges and retains longer intervals with their raw observations.
+profile. Each refresh visit records the largest aperture between
+BANK polls through the transition. The guest checks that aperture
+before grading the status at the new BANK value. A horizontal line
+can pass without a BANK change. The packet retains the elapsed
+time to the change alongside the polling aperture.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rbs2.z64 2427

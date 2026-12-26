@@ -10,7 +10,7 @@ from scope_mailbox import decode as mailbox
 
 
 HEADER = struct.Struct(">4s28I")
-ROW = struct.Struct(">42I")
+ROWS = {1: struct.Struct(">42I"), 2: struct.Struct(">43I")}
 BASES = (0x235080, 0x435080)
 OFFSETS = (0, 0x800, 0x100000)
 DIRECTIONS = ("cpu-sp", "sp-cpu")
@@ -59,13 +59,14 @@ def decode(data):
         raise ValueError("Truncated RBS2 header")
     magic, *values = HEADER.unpack_from(data)
     report = fields(" ".join(FIELDS), values[:len(FIELDS)])
-    if magic != b"RBS2" or (report["version"], report["stride"], report["count"]) != (1, ROW.size, 2 * PER_VISIT):
+    row_type = ROWS.get(report["version"])
+    if magic != b"RBS2" or row_type is None or (report["stride"], report["count"]) != (row_type.size, 2 * PER_VISIT):
         raise ValueError("Unsupported RBS2 layout")
-    if report["complete"] > report["count"] or len(data) != HEADER.size + report["complete"] * ROW.size:
+    if report["complete"] > report["count"] or len(data) != HEADER.size + report["complete"] * row_type.size:
         raise ValueError("Invalid RBS2 packet length")
     report["chips"] = [fields("type id select maker", values[i:i + 4]) for i in (20, 24)]
     report["rows"] = rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(row_type.iter_unpack(data[HEADER.size:])):
         if w[:7] != expected_arm(i):
             raise ValueError(f"Unexpected or reordered RBS2 visit {i}")
         row = fields("visit anchor target bank direction arm edge_only complete flags", w[:9])
@@ -78,7 +79,9 @@ def decode(data):
         row["second"] = fields("lo ri_after hi ri_before" if row["edge_only"] else "lo first_busy hi value",
                                w[25:29])
         row["after"] = fields("lo ri status hi", w[29:33])
-        row.update(fields("sp_status sp_mem sp_dram sp_len raw_mi local0 local1 local_guard ram_guard", w[33:]))
+        row.update(fields("sp_status sp_mem sp_dram sp_len raw_mi local0 local1 local_guard ram_guard", w[33:42]))
+        if report["version"] == 2:
+            row["edge_poll_max"] = w[42]
         row["anchor_bit"] = 0x100 << (row["anchor"] >> 20)
         if row["complete"] == 1:
             row["first_count"] = delta(row["first"]["hi"], row["first"]["lo"])

@@ -19,5 +19,6 @@
 #define RBSH_AFTER 80
 #define RBSH_PLAN 96
 #define RBSH_SAVED 128
+#define RBSH_EDGE_POLL_MAX 208
 
 #endif

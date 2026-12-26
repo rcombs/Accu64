@@ -1590,7 +1590,7 @@ ID | Test | Run | Registration
 2424 | cpu.clean-return-spacing (CPU clocks) | [`crs_test`](../src/dcache/clean_return_spacing.inc#L234) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L440)
 2425 | rdp.loadblock-sp-bank-placement | [`loadblock_pressure`](../src/rdp/rdp_loadblock_pressure.inc#L1071) | [`rdp_loadblock_pressure.inc`](../src/rdp/rdp_loadblock_pressure.inc#L1235)
 2426 | rdp.loadblock-sp-length-steps | [`loadblock_pressure`](../src/rdp/rdp_loadblock_pressure.inc#L1071) | [`rdp_loadblock_pressure.inc`](../src/rdp/rdp_loadblock_pressure.inc#L1223)
-2427 | ri.bank-status-sp-handoff | [`bank_sp_handoff`](../src/rdram/ri_bank_sp_handoff.c#L328) | [`ri_bank_sp_handoff.c`](../src/rdram/ri_bank_sp_handoff.c#L389)
+2427 | ri.bank-status-sp-handoff | [`bank_sp_handoff`](../src/rdram/ri_bank_sp_handoff.c#L334) | [`ri_bank_sp_handoff.c`](../src/rdram/ri_bank_sp_handoff.c#L395)
 2428 | rdp.short-tmem-running | [`running_tmem`](../src/rdp/rdp_load_pipe_running.inc#L145) | [`rdp_load_pipe_status.c`](../src/rdp/rdp_load_pipe_status.c#L95)
 2429 | rdp.dpc-idle-read-pairs (CPU clocks) | [`dpc_idle_pairs`](../src/rdp/rdp_idle_pairs.c#L271) | [`rdp_idle_pairs.c`](../src/rdp/rdp_idle_pairs.c#L368)
 2430 | cpu.object-reset-mixed-stores (CPU clocks) | [`test`](../src/memory/object_reset_store.c#L409) | [`object_reset_store.c`](../src/memory/object_reset_store.c#L497)

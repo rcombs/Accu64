@@ -19,9 +19,8 @@ enum {
     LOCAL = 0x400, LENGTH = 8, GUARD = 0x7a42fc18, PARKED = 0x423d19b6,
     RI_BANK = 0x10000, RI_ENABLE = 0x20000, SLOT_VISITS = DEVICES * DIRECTIONS * TARGETS * ARMS,
     EDGE_VISITS = DEVICES * DIRECTIONS * 2 * 2, PER_VISIT = SLOT_VISITS + EDGE_VISITS, ROWS = PER_VISIT * VISITS,
-    OBSERVED_EDGE_MIN = 2300, OBSERVED_EDGE_MAX = 4000,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_DATA = 4, BAD_SP = 8, BAD_STATUS = 16,
-    ACCU_bank_sp_work_OFFSET = 0x7000, ACCU_bank_sp_work_BYTES = 208,
+    ACCU_bank_sp_work_OFFSET = 0x7000, ACCU_bank_sp_work_BYTES = 216,
 };
 
 struct edge { uint32_t lo, before, after, hi; };
@@ -36,12 +35,13 @@ struct sample {
     struct bracket after;
 };
 struct plan { uint32_t first, second, scrub, anchor, first_word, second_word, bank, edge; };
-struct work { struct sample sample; struct plan plan; uint64_t saved[10]; };
+struct work { struct sample sample; struct plan plan; uint64_t saved[10]; uint32_t edge_poll_max; };
 struct row {
     uint32_t visit, anchor, target, bank, direction, arm, edge_only, complete, flags;
     struct sample sample;
     uint32_t sp_status, sp_mem, sp_dram, sp_len, raw_mi;
     uint32_t local[2], local_guard, ram_guard;
+    uint32_t edge_poll_max;
 };
 struct chip { uint32_t type, id, select, maker; };
 struct packet {
@@ -79,7 +79,9 @@ _Static_assert(RBSH_CODE >= ACCU_SCRATCH_BASE &&
                offsetof(struct sample, before) == RBSH_BEFORE && offsetof(struct sample, first) == RBSH_FIRST &&
                offsetof(struct sample, between) == RBSH_BETWEEN && offsetof(struct sample, second) == RBSH_SECOND &&
                offsetof(struct sample, after) == RBSH_AFTER && offsetof(struct work, plan) == RBSH_PLAN &&
-               offsetof(struct work, saved) == RBSH_SAVED && sizeof REPORT + 64 <= ACCU_probe_packet_BYTES,
+               offsetof(struct work, saved) == RBSH_SAVED &&
+               offsetof(struct work, edge_poll_max) == RBSH_EDGE_POLL_MAX &&
+               sizeof REPORT + 64 <= ACCU_probe_packet_BYTES,
                "RBS2 sampler, packet and owned addresses");
 
 static uint32_t read_mi_mode(void)
@@ -169,9 +171,14 @@ static unsigned check_phase(const struct row *r)
         return BAD_PHASE;
 
     if (r->edge_only) {
+        /* A line can pass without a BANK change. Bound the actual gaps
+           between polls so two changes cannot hide in an unobserved span. */
         if ((s->second.value ^ s->second.observation) != RI_BANK ||
             s->second.value != s->between.ri || s->second.observation != s->after.ri ||
-            UNSIGNED_DELTA(s->second.hi, s->second.lo) > 120)
+            UNSIGNED_DELTA(s->second.hi, s->second.lo) > 120 ||
+            UNSIGNED_DELTA(s->after.lo, s->second.hi) < RBSH_SETTLE_AGE ||
+            UNSIGNED_DELTA(s->after.lo, s->second.hi) > RBSH_SETTLE_AGE + 24 ||
+            !r->edge_poll_max || r->edge_poll_max > 120)
             return BAD_PHASE;
     } else if (s->after.ri != s->edge.after ||
                UNSIGNED_DELTA(s->second.lo, s->edge.hi) < RBSH_SECOND_AGE ||
@@ -215,6 +222,7 @@ static void observe(struct row *r)
 
     if (r->complete == 1) {
         r->sample = WORK.sample;
+        r->edge_poll_max = WORK.edge_poll_max;
         r->flags = check_phase(r);
         if (r->sample.first.value != (reverse ? LENGTH - 1 : word(r->anchor)) ||
             (!r->edge_only && r->sample.second.value != (reverse ? word(r->target) : LENGTH - 1)))
@@ -295,10 +303,8 @@ static void score_status(void)
             const bool displaced = (r->arm != PARKED_SP || r->direction) && r->target == r->anchor + ROW;
             if (!!(s->after.status & bit) != (writer && !displaced))
                 r->flags |= BAD_STATUS;
-        } else if (UNSIGNED_DELTA(s->second.lo, s->edge.hi) >= OBSERVED_EDGE_MIN &&
-                   UNSIGNED_DELTA(s->second.hi, s->edge.lo) <= OBSERVED_EDGE_MAX) {
-            /* The calibrated even/odd rule is for adjacent observed
-               BANK cuts. Retain longer gaps as raw observations. */
+        } else {
+            /* The observed flip closes a continuously polled BANK span. */
             const unsigned new_bank = !!(s->after.ri & RI_BANK);
             covered |= 1u << (2 * (bank - (PRIMARY >> 20)) + new_bank);
             if (!!(s->after.status & bit) != (new_bank == (bank & 1)))
@@ -341,7 +347,7 @@ static void bank_sp_handoff(struct accu_result *result)
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     REPORT = (struct packet){
-        .magic = MAGIC, .version = 1, .stride = sizeof(struct row), .count = ROWS, .elapsed = start,
+        .magic = MAGIC, .version = 2, .stride = sizeof(struct row), .count = ROWS, .elapsed = start,
         .code = RBSH_CODE, .first_pc = WORK_PC(rbsh_first), .second_pc = WORK_PC(rbsh_second),
         .ri_before = *ri, .mi_before = read_mi_mode(), .vi_before = vi[0], .busy_before = busy,
     };

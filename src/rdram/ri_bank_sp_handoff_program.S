@@ -115,18 +115,23 @@ rbsh_second:
     rbsh_complete $t8,$t9,$gp,$s1
     rbsh_wait $v1,RBSH_CLOSE_AGE
     b       .Lafter
-     nop
+     move   $fp,$zero
 
 .Ledge:
     /* The second record is an edge bracket in this visitor.
        There is no successor memory or SP request. */
     move    $s5,$t5
     move    $t8,$s0
+    move    $fp,$zero
 1:  mfc0    $s1,$9
     lw      $t9,0($s6)
     mfc0    $gp,$9
-    xor     $k0,$s5,$t9
-    and     $k0,$k0,$a1
+    subu    $k0,$gp,$t8
+    sltu    $k1,$fp,$k0
+    beqz    $k1,3f
+     xor    $k1,$s5,$t9
+    move    $fp,$k0
+3:  and     $k0,$k1,$a1
     bnez    $k0,2f
      subu   $k0,$gp,$v1
     sltiu   $k0,$k0,RBSH_EDGE_LIMIT
@@ -137,7 +142,7 @@ rbsh_second:
 2:  rbsh_wait $gp,RBSH_SETTLE_AGE
 .Lafter:
     mfc0    $s1,$9
-    lw      $fp,0($s6)
+    lw      $a1,0($s6)
     lw      $s6,12($s6)
     mfc0    $s7,$9
 
@@ -162,9 +167,10 @@ rbsh_second:
     sw      $gp,RBSH_SECOND+8($a0)
     sw      $s5,RBSH_SECOND+12($a0)
     sw      $s1,RBSH_AFTER($a0)
-    sw      $fp,RBSH_AFTER+4($a0)
+    sw      $a1,RBSH_AFTER+4($a0)
     sw      $s6,RBSH_AFTER+8($a0)
     sw      $s7,RBSH_AFTER+12($a0)
+    sw      $fp,RBSH_EDGE_POLL_MAX($a0)
     b       .Lreturn
      addiu  $v0,$zero,1
 .Lbusy_timeout:
