@@ -5,9 +5,12 @@ enum { RSO_PREFIX_MAGIC = 0x52534f32, RSO_PREFIX_PHASE = 2 };
 static const uint8_t rso_prefix_lengths[] RSOP_DATA = {1, 2, 3, 4, 5, 6, 7, 8, 16, 32};
 enum { RSO_PREFIX_LENGTHS = sizeof rso_prefix_lengths, RSO_PREFIX_ROWS = 8 * RSO_PREFIX_LENGTHS };
 static const uint8_t rso_bank_lengths[] RSOP_DATA = {1, 2, 8, 16, 32};
+static const uint8_t rso_mirror_lengths[] RSOP_DATA = {8, 16};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
+    RSO_MIRROR_LAYOUTS = 6, RSO_MIRROR_CLEAN_FIELDS = 4,
+    RSO_MIRROR_ROWS = RSO_MIRROR_LAYOUTS * 2 * sizeof rso_mirror_lengths * (RSO_MIRROR_CLEAN_FIELDS + 1),
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -16,6 +19,11 @@ enum {
        three-line filter is described in the N64 Performance Tuning Guide. */
     RSO_TAP_FIRST = RSO_FRAME + ((DCT_BEAM - (DCT_VISIBLE_V >> 16)) / 2 - 1) * RSO_SCAN_PITCH,
     RSO_SCAN_SHIFT = RSO_TAP_FIRST % RSO_SCAN_PAGE,
+    RSO_MIRROR_SHIFT = 0x600,
+    RSO_TAP_PRELOAD = 32, RSO_GROUP_BYTES = 32,
+    RSO_HIGH_FIRST = RSO_SCAN_SHIFT + RSO_TAP_PRELOAD,
+    RSO_LOW_FIRST = (RSO_HIGH_FIRST + RSO_SCAN_PAGE - RSO_MIRROR_SHIFT) % RSO_SCAN_PAGE,
+    RSO_MIRROR_BYTES = RSO_SCAN_PAGE - (RSO_HIGH_FIRST + RSO_SCAN_PITCH),
 };
 
 _Static_assert(((RSO_FRAME ^ RSO_OTHER_FRAME) & 0xffff) == 0 &&
@@ -28,6 +36,21 @@ _Static_assert(((RSO_FRAME ^ RSO_OTHER_FRAME) & 0xffff) == 0 &&
                RSO_SCAN_SHIFT % 64 == 0 && 3 * RSO_SCAN_PITCH <= RSO_SCAN_PAGE &&
                RSO_SCAN_SHIFT + 3 * RSO_SCAN_PITCH > RSO_SCAN_PAGE,
                "Framebanks preserve address phase and one-row taps fit in their workspace");
+
+/* Compare page membership of the same 15 nominal groups after the
+   preload. The minus shift keeps writes below the next scratch region. */
+_Static_assert(RSO_MIRROR_SHIFT % 64 == 0 &&
+               RSO_OTHER_FRAME - RSO_MIRROR_SHIFT >= ACCU_ORIGINAL_OPAQUE_BASE &&
+               RSO_FRAME - RSO_MIRROR_SHIFT >= ACCU_SCRATCH_BASE + ACCU_cop1_cache_window_OFFSET +
+                                              ACCU_cop1_cache_window_BYTES &&
+               RSO_MIRROR_BYTES == 15 * RSO_GROUP_BYTES &&
+               RSO_HIGH_FIRST + 2 * RSO_SCAN_PITCH >= RSO_SCAN_PAGE &&
+               RSO_HIGH_FIRST + 2 * RSO_SCAN_PITCH + RSO_MIRROR_BYTES <= 2 * RSO_SCAN_PAGE &&
+               RSO_LOW_FIRST + RSO_MIRROR_BYTES <= RSO_SCAN_PAGE &&
+               RSO_LOW_FIRST + RSO_SCAN_PITCH >= RSO_SCAN_PAGE &&
+               RSO_LOW_FIRST + 2 * RSO_SCAN_PITCH + RSO_MIRROR_BYTES <= 2 * RSO_SCAN_PAGE &&
+               RSO_TAP_PRELOAD + 2 * RSO_SCAN_PITCH + RSO_MIRROR_BYTES <= RSO_SCAN_PAGE,
+               "The high and low outer taps exchange pages over the same prefix");
 
 struct rso_prefix_bus {
     uint32_t origin, open[2], edge[2], ri[2], prime;
@@ -45,7 +68,7 @@ struct rso_prefix_report {
     uint32_t magic, version, complete, flags, stride, expected, argument, elapsed;
     uint32_t demand, alias, scan, spill, live, code, loop, middle, last, consumer, tail;
     uint32_t record_stride, line, scan_hash;
-    struct rso_prefix_row rows[RSO_BANK_ROWS];
+    struct rso_prefix_row rows[RSO_MIRROR_ROWS];
 };
 
 _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &&
@@ -147,6 +170,36 @@ static RSOP_CODE void rso_prefix_grade(struct accu_result *result, const struct 
     }
 }
 
+static RSOP_CODE void rso_mirror_grade(struct accu_result *result, const struct rso_prefix_report *p)
+{
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct rso_prefix_row *const r = &p->rows[i];
+        const struct dti_row *const d = &r->rso.dti;
+        if (!d->alias)
+            continue;
+
+        const int32_t total = d->clock[DCT_OPEN / 4 + 2] - d->clock[DCT_OPEN / 4];
+        const int32_t quiet_issue = 66 * r->records + 1;
+        const int32_t quiet_total = quiet_issue + 25;
+        if (!d->visible) {
+            accu_timing_check(result, total, quiet_total - 4, quiet_total + 4);
+        } else if (r->records == 8) {
+            /* The other-bank one-row arm can return earlier within
+               the same opening aperture. Use the quiet floor. */
+            accu_timing_check(result, dti_issue(d), quiet_issue - 4, 668);
+            accu_timing_check(result, total, quiet_total - 4, 705);
+        } else if (d->visit == p->scan) {
+            /* Both orders leave a gap between the same-bank high split
+               and the other placements through SYNC. Grade each visit
+               without requiring it to land in a particular BANK phase. */
+            accu_timing_check(result, total, 1260, 1420);
+        } else {
+            accu_timing_check(result, dti_issue(d), quiet_issue - 4, 1244);
+            accu_timing_check(result, total, quiet_total - 4, 1258);
+        }
+    }
+}
+
 static RSOP_CODE bool rso_prefix_vertical(bool visible)
 {
     const uint32_t start = TICKS_READ();
@@ -181,11 +234,12 @@ static RSOP_CODE bool rso_prefix_video(uint32_t scan, bool visible)
 }
 
 static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code, uint32_t origin,
-                                    uint32_t scan, bool visible, bool clean, unsigned records)
+                                    uint32_t scan, bool visible, bool clean, unsigned records,
+                                    unsigned fields)
 {
     /* Consecutive fields expose both refresh BANK polarities. Each
        visit independently retains the opening and its own verdict. */
-    for (unsigned field = 0; field < RSO_BANK_REPLAYS; ++field) {
+    for (unsigned field = 0; field < fields; ++field) {
         struct rso_prefix_row *const r = &p->rows[p->complete++];
         /* Version 3 records the per-visit origin here.
            rso_sample checks its echo on both sides. */
@@ -205,13 +259,17 @@ static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code,
 }
 
 static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *code,
-                                     uint32_t origin, bool reverse)
+                                     uint32_t origin, bool reverse, bool mirror)
 {
-    for (unsigned group = 0; group < RSO_BANK_LAYOUTS; ++group) {
-        const unsigned layout = reverse ? RSO_BANK_LAYOUTS - 1 - group : group;
-        const bool one_row = layout >= RSO_BANKS;
-        const unsigned cuts = one_row ? RSO_SINGLE_CUTS : sizeof rso_bank_lengths;
-        const uintptr_t frame = (layout & 1 ? RSO_OTHER_FRAME : RSO_FRAME) - (one_row ? RSO_SCAN_SHIFT : 0);
+    const unsigned layouts = mirror ? RSO_MIRROR_LAYOUTS : RSO_BANK_LAYOUTS;
+    const unsigned shifts[] = {0, mirror ? RSO_MIRROR_SHIFT : RSO_SCAN_SHIFT, RSO_SCAN_SHIFT};
+    const uint8_t *const lengths = mirror ? rso_mirror_lengths : rso_bank_lengths;
+    for (unsigned group = 0; group < layouts; ++group) {
+        const unsigned layout = reverse ? layouts - 1 - group : group;
+        const unsigned kind = layout / RSO_BANKS;
+        const unsigned cuts = mirror ? sizeof rso_mirror_lengths
+                                    : kind ? RSO_SINGLE_CUTS : sizeof rso_bank_lengths;
+        const uintptr_t frame = (layout & 1 ? RSO_OTHER_FRAME : RSO_FRAME) - shifts[kind];
         uint32_t *const scan = (void *)frame;
         const uint32_t phys = PhysicalAddr(scan);
 
@@ -231,12 +289,15 @@ static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *cod
                 p->flags |= DCT_BAD_SETUP;
                 return;
             }
-            for (unsigned arm = 0; arm < 2; ++arm)
+            for (unsigned arm = 0; arm < 2; ++arm) {
+                const bool clean = arm ^ reverse;
+                const unsigned fields = mirror ? (clean ? RSO_MIRROR_CLEAN_FIELDS : 1) : RSO_BANK_REPLAYS;
                 for (unsigned i = 0; i < cuts; ++i) {
-                    const unsigned records = rso_bank_lengths[reverse ? cuts - 1 - i : i];
-                    if (!rso_bank_cell(p, code, origin, phys, visible, arm ^ reverse, records))
+                    const unsigned records = lengths[reverse ? cuts - 1 - i : i];
+                    if (!rso_bank_cell(p, code, origin, phys, visible, clean, records, fields))
                         return;
                 }
+            }
         }
         if (dct_scan_hash(scan) != p->scan_hash)
             p->flags |= DCT_BAD_DATA;
@@ -254,11 +315,13 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
     uint32_t *const scan = (void *)ACCU_SCRATCH(timed_scanout);
     const bool bank = argument >= COP1_REFILL_BANK;
-    const bool reverse = argument == (bank ? COP1_REFILL_BANK_REVERSE : COP1_REFILL_PREFIX_REVERSE);
-    const unsigned expected = bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
+    const bool mirror = argument >= COP1_REFILL_MIRROR;
+    const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
+                         argument == COP1_REFILL_PREFIX_REVERSE;
+    const unsigned expected = mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = bank ? 3 : 1;
+    p->version = mirror ? 4 : bank ? 3 : 1;
     p->argument = argument;
     p->expected = expected;
     p->stride = sizeof(struct rso_prefix_row);
@@ -291,7 +354,7 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
         p->scan_hash = rso_prefix_seed_scan(scan);
     rso_prefix_install(code);
     if (bank) {
-        rso_bank_visits(p, code, origin, reverse);
+        rso_bank_visits(p, code, origin, reverse, mirror);
         goto done;
     }
     if (!rso_prefix_video(p->scan, reverse)) {
@@ -325,13 +388,18 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
         p->flags |= DCT_BAD_DATA;
 
 done:
+    if (!p->flags && p->complete != expected)
+        p->flags |= DCT_BAD_SETUP;
     p->elapsed = TICKS_READ() - start;
     const size_t bytes = offsetof(struct rso_prefix_report, rows) + p->complete * sizeof(struct rso_prefix_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(COP1_EDGE_ID, p, bytes);
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (!p->flags) {
         rso_prefix_grade(result, p);
+        if (mirror)
+            rso_mirror_grade(result, p);
+    }
 }
 
 #undef RSOP_DATA

@@ -19,6 +19,14 @@ BANK_SHIFT = 0x380
 BANK_BYTES = 0x100000
 FRAME_DISTANCE = 0xf0000
 BANK_CELLS = 56
+MIRROR_LENGTHS = (8, 16)
+MIRROR_SHIFT = 0x600
+MIRROR_CLEAN_FIELDS = 4
+MIRROR_ROWS = 6 * 2 * len(MIRROR_LENGTHS) * (MIRROR_CLEAN_FIELDS + 1)
+SCAN_PAGE = 2048
+SCAN_PITCH = 640
+SCAN_PRELOAD = 32
+SCAN_GROUP = 32
 ADVANCE = (0, 1, 2, 3, 4, 6, 8)
 CASES = ("warm", "all_clean", "middle_last_clean", "last_clean", "middle_dirty", "middle_last_dirty")
 MASKS = ((0, 0), (7, 0), (6, 0), (4, 0), (7, 2), (7, 6))
@@ -70,41 +78,41 @@ def decode_prefix(raw):
     (_, version, complete, flags, stride, expected, argument, duration, demand, alias, scan, spill,
      live, code, loop, middle, last, consumer, tail, record_stride, line, scan_hash) = HEADER.unpack_from(raw)
     header_size = HEADER.size + (4 if version == 2 else 0)
-    bank = version == 3
-    valid_arguments = (19, 20) if bank else (0, 17, 18)
-    repeats = 2 if bank and expected == 2 * BANK_CELLS else 1
-    expected_rows = repeats * BANK_CELLS if bank else ((2 if version == 2 else 4) if not argument else 80)
-    if (version not in (1, 2, 3) or argument not in valid_arguments or stride != PREFIX.size or
+    bank = version in (3, 4)
+    mirror = version == 4
+    valid_arguments = (21, 22) if mirror else (19, 20) if bank else (0, 17, 18)
+    repeats = 2 if version == 3 and expected == 2 * BANK_CELLS else 1
+    expected_rows = (MIRROR_ROWS if mirror else repeats * BANK_CELLS if bank
+                     else (2 if version == 2 else 4) if not argument else 80)
+    if (version not in (1, 2, 3, 4) or argument not in valid_arguments or stride != PREFIX.size or
             expected != expected_rows or complete > expected or
             (complete < expected and not flags) or len(raw) != header_size + complete * stride or
             (record_stride, line, consumer - last, tail - demand) != (80, 192, 4, 2544)):
         raise ValueError("Invalid RSO2 header or packet length")
-    reverse = argument in (18, 20)
+    reverse = argument in (18, 20, 22)
     lengths = (8,) if not argument else PREFIX_LENGTHS
     cases = (1,) if expected == 2 else (1, 0) if reverse else (0, 1)
     schedule = tuple((mode, launch, case, n) for mode in (reverse, not reverse)
                      for launch in ((256,) if not argument else ((896, 256) if reverse else (256, 896)))
                      for case in cases
                      for n in (lengths[::-1] if reverse else lengths))
-    placements = (
-        scan - (FRAME_DISTANCE if layout & 1 else 0) - (BANK_SHIFT if layout >= 2 else 0)
-        for layout in (range(3, -1, -1) if reverse else range(4))
-    )
     bank_schedule = []
     if bank:
-        for frame in placements:
-            cuts = BANK_LENGTHS[:2] if (frame & 0x7ff) != (scan & 0x7ff) else BANK_LENGTHS
-            bank_schedule.extend((frame, mode, 256, case, n)
-                                 for mode in (reverse, not reverse)
-                                 for case in cases
-                                 for n in (cuts[::-1] if reverse else cuts))
+        shifts = (0, MIRROR_SHIFT, BANK_SHIFT) if mirror else (0, BANK_SHIFT)
+        placements = tuple((scan - shift - bank_offset, shift)
+                           for shift in shifts for bank_offset in (0, FRAME_DISTANCE))
+        for frame, shift in reversed(placements) if reverse else placements:
+            cuts = MIRROR_LENGTHS if mirror else BANK_LENGTHS[:2] if shift else BANK_LENGTHS
+            for mode, case, n in product((reverse, not reverse), cases, cuts[::-1] if reverse else cuts):
+                fields = (MIRROR_CLEAN_FIELDS if case else 1) if mirror else repeats
+                bank_schedule.extend((frame, mode, 256, case, n, sample) for sample in range(fields))
     rows = []
     for i, raw_row in enumerate(PREFIX.iter_unpack(raw[header_size:])):
         values, fields = raw_row[:55], raw_row[55:]
         origin, open_a, open_b, ri_lo, ri_hi, ri_before, ri_after, prime, phase, records = fields
         visible, profile, advance, aliased, invalid, dirty, error = values[1], *values[3:9]
         coordinates = (visible, values[49], profile, records)
-        scheduled = (values[0], *coordinates) == bank_schedule[i // repeats] if bank else coordinates == schedule[i]
+        scheduled = (values[0], *coordinates) == bank_schedule[i][:-1] if bank else coordinates == schedule[i]
         if (not scheduled or values[50] or advance or invalid or dirty or
                 aliased != 7 * profile or error & ~flags or phase >= 6):
             raise ValueError(f"Invalid RSO2 visit metadata in row {i}")
@@ -117,16 +125,36 @@ def decode_prefix(raw):
                                refresh_age=[elapsed(ri_hi, opening), elapsed(ri_lo, opening)]))
         if bank:
             frame = values[0]
-            tap = frame + ((line - 37) // 2 - 1) * 640
-            rows[-1].update(visit=0, sample=i % repeats, scan=frame, tap_lines=[tap + n * 640 for n in range(3)],
-                            one_row=tap // 2048 == (tap + 3 * 640 - 1) // 2048,
+            tap = frame + ((line - 37) // 2 - 1) * SCAN_PITCH
+            rows[-1].update(visit=0, sample=bank_schedule[i][-1], scan=frame,
+                            tap_lines=[tap + n * SCAN_PITCH for n in range(3)],
+                            one_row=tap // SCAN_PAGE == (tap + 3 * SCAN_PITCH - 1) // SCAN_PAGE,
                             other_1mib=frame // BANK_BYTES != scan // BANK_BYTES)
+            if mirror:
+                rows[-1].update(tap_geometry(tap))
+                for marker, word in (("issue_end_age", 1), ("sync_end_age", 3)):
+                    stamp = row["count"][word]
+                    rows[-1][marker] = [elapsed(row["beam_edge"][i], stamp) for i in (3, 2)]
     return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags, argument=argument,
                 elapsed_count=duration, record_stride=record_stride, line=line, scan_hash=scan_hash, rows=rows,
                 legacy_count=struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None,
                 physical=dict(demand=demand, alias=alias, scan=scan, tail=tail),
                 cached=dict(spill=spill, live=live, code=code, loop=loop, middle=middle, last=last,
                             consumer=consumer))
+
+
+def tap_geometry(tap):
+    starts = [tap + SCAN_PRELOAD + i * SCAN_PITCH for i in range(3)]
+    pages = [address // SCAN_PAGE for address in starts]
+    shape = [page - pages[0] for page in pages]
+    split = {(0, 0, 1): "high", (0, 1, 1): "low", (0, 0, 0): "one_row"}.get(tuple(shape))
+    if split is None:
+        raise ValueError("Unexpected mirrored tap page geometry")
+    # This is the nominal geometry of the address groups, not a bus trace.
+    groups = min((page + 1) * SCAN_PAGE - address
+                 for page, address in zip(pages, starts, strict=True)) // SCAN_GROUP
+    return dict(tap_split=split, first_group=starts, first_group_pages=pages,
+                groups_at_initial_pages=min(groups, (SCAN_PITCH - SCAN_PRELOAD) // SCAN_GROUP))
 
 
 def observation(row, consumer, case):
@@ -200,7 +228,7 @@ def contrasts(packet):
 
 
 def prefix_contrasts(packet):
-    if packet["argument"] in (19, 20):
+    if packet["argument"] in (19, 20, 21, 22):
         yield from bank_contrasts(packet)
         return
     index = {(r["launch"], r["case"], r["records"], r["visible"]): r for r in packet["rows"] if not r["flags"]}
@@ -246,6 +274,7 @@ def bank_contrasts(packet):
             key = row["scan"], row["case"], row["records"], row["visible"]
             index.setdefault(key, []).append(row)
     primary = packet["physical"]["scan"]
+    mirror = packet["argument"] in (21, 22)
     for (scan, case, records, visible), rows in index.items():
         if not visible:
             continue
@@ -254,10 +283,14 @@ def bank_contrasts(packet):
             continue
         yield from bank_pairs("visible_minus_empty", [rows], [quiet])
 
-        one_row = rows[0]["one_row"]
-        if one_row or rows[0]["other_1mib"]:
-            other = scan + BANK_SHIFT if one_row else primary
-            name = "one_row_minus_split_visible_excess" if one_row else "other_1mib_minus_original_visible_excess"
+        comparisons = []
+        if rows[0]["one_row"]:
+            comparisons.append(("one_row_minus_split_visible_excess", scan + BANK_SHIFT))
+        if mirror and rows[0]["tap_split"] == "low":
+            comparisons.append(("low_minus_high_visible_excess", scan + MIRROR_SHIFT))
+        if rows[0]["other_1mib"] and (mirror or not comparisons):
+            comparisons.append(("other_1mib_minus_original_visible_excess", scan + FRAME_DISTANCE if mirror else primary))
+        for name, other in comparisons:
             reference = index.get((other, case, records, True))
             reference_quiet = index.get((other, case, records, False))
             if reference and reference_quiet:
