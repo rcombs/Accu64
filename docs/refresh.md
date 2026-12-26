@@ -1643,8 +1643,11 @@ The RMB1 slot check applies to the original profiles 0–7.
 
 In half CPU clocks, the issue correction is `S = (0, -1, 1)` by
 DPC phase modulo three. Subtract `S` from the doubled RAM issue
-time before projecting its age `U`. The hold is 54 RCP slots
-when the new BANK bit is zero and 56 when it is one. Before the
+time before projecting its age `U`. The observed hold is 54 RCP
+slots with a clean refreshed group and 56 when it contains a dirty
+member. For the original RRA1 and RMB1 packets the scorer uses
+the fixed trace page's dirty mask `0x0400`. This gives the original
+54 slots for new BANK 0 and 56 for new BANK 1. Before the
 cutoff there is no wait. After it, one three-half-clock slot is
 consumed per step of `floor(U / 3)` through the hold. The CPU
 observes `ceil((B + 3n - S) / 2)` for `n` skipped slots.
@@ -1678,6 +1681,41 @@ requires each changed visit to fail with the same fitted clock.
 ~~~sh
 python3 -B tests/verify_ram_service_captures.py /path/to/rra1-run /path/to/rmb1-run \
     --output .codex-scratch/ram-service-verification
+~~~
+
+#### Dirty-group release crossover
+
+#2497 selectors `0x1a` and `0x1b` run RRG1 in reciprocal order on
+cold NTSC boots. Each order interleaves both BANK directions and
+uses the RRA1 shared DPC phase reference. VI is stopped with
+H_SYNC 2047 and V_SYNC 0. The timed uncached LW stays at
+`0x80216240` and reads physical `0x1b2a00`. The clean-row primer
+and distant, resident and RI marker controls share that sampler.
+
+After the last alignment stamp, the sampler opens two different
+2 KiB pages per 1 MiB region to clear row state left by the trace
+stores. It then reads or stores the same value at donor words
+`0x1b2a08`, `0x4a6200` and `0x5a6200` to control dirty bits
+`0x0200`, `0x1000` and `0x2000`. Each visit uses the same final
+primer. The sampler takes a pre-opportunity RI_BANK_STATUS read
+at least 64 Count before the load and a post-opportunity read
+after the first RI_REFRESH confirmation. It keeps the pre-read
+and timed stamps in registers until both confirmations finish.
+The guest checks the requested pre-mask, sample apertures, no new
+post-mask bits, quiet and resident timings, phase and data guards.
+
+The legacy arm retains the alignment stores' natural dirty state.
+The crossed arms move those stores between physical `0x29f000`
+and `0x1a6800` independently of the load address and omit both
+status reads on separate visits. The full packet retains all
+addresses, status words and Count brackets. The host fits
+training and held-out markers independently of RAM timing and
+reports the surviving hold lengths and signed control contrasts.
+Active hold-law comparisons are observational.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rrg1.z64 2497 0x1a
+python3 -B tools/check_rra_dirty_group.py mailbox.bin --check --json visits.json
 ~~~
 
 ### Paired allocating stores across a BANK transition
@@ -1867,7 +1905,8 @@ interior, and late flank. Visits whose uncertainty reaches a knee
 remain in the capture. The compact schedule includes six-clock steps
 from −4 through +20 around the +14 cut and from +28 through +82
 around the +46 cut. These offers cover shifts in the fitted BANK
-cutoff while keeping the CPU/RCP residue within each sequence.
+cutoff while preserving the CPU/RCP residue within each sequence
+and offering interior openings when an adjacent interval reaches a knee.
 The fixture restores
 the VI registers and the four RAM words before returning.
 
