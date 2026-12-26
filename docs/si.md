@@ -1775,6 +1775,35 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rd64-steered.z64 559 0x104
 python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
 ```
 
+#### Steered RD64B slot boundary
+
+Selector `0x108` uses the same RDS1 copied worker and
+position-76 history. It offers RD64B at +480 and +528 Count
+plus each CPU phase from 49 through 56, in both orders.
+The aperture sweep polls BUSY and MI.SI without early RDRAM
+loads. An additional visit at each endpoint and age captures
+first data through the same uncached load as `0x104`.
+
+At +528 Count, the earlier candidate enters two words after
+the guard. The later candidate starts at the first blocked word
+and advances two more before admission. Retirement is at word
+150 or 153 from the guard, and the first recovery close is at
+word 205 or 206. The +480 Count control retires at word 149 or
+150, with first recovery at word 202 or 205.
+
+The score requires one candidate to account for both terminal
+brackets and all five recovery closes. It reports the miss
+in CPU clocks for the closest complete path when both fail.
+Version 4 keeps a bit for each matching path in the row and
+retains the actual Count halves, guard history, independent
+DPC origin and quiet SI_STATUS witness. The transition phase
+and the endpoint first-data times remain observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-aperture.z64 559 0x108
+python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
+```
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
