@@ -590,6 +590,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 eviction-phase.z64 2467 0000
 python3 -B tools/check_ri_mixed_eviction.py mailbox.bin --check --phase-cohorts
 ```
 
+##### Repeated dirty replacements after a clean prefix
+
+Cold selectors `0x17` and `0x18` execute the same matrix in opposite
+orders. The warmed loop makes four cached stores per line. A counted
+branch advances the stream, with the fourth store in its delay slot
+even on the last line of a prefix. Separate visits cover 7, 8, 9, 10,
+12, 16 and 24 lines. All-clean, eight-clean-then-dirty and all-dirty
+histories use the same load and store addresses and instruction PCs.
+Each ring stays within one 2 KiB row. The fixture primes each row with
+an uncached guard read in victim-then-demand order after writing the
+opening reference.
+
+The guarded DPC origin resolves the CPU/RCP opening phase. The test
+samples Count halves 0, 2 and 4 of the six-half-clock grid, covering
+each phase modulo three. It uses both BANK polarities, a quiet lead
+and nine leads around the transition window. No RI polls, trace
+stores or other data accesses interrupt the store stream. Separate
+Count triplets mark the terminal cut and the return from SYNC. The
+ROM checks resident tags and the victim backing markers before its
+explicit cache flush, then checks both rings and their guards.
+
+The ROM checks the opening spread within each group and the exact
+terminal and drain times for quiet visits. It applies the quiet
+checks on the early flank when the entire projected BANK bracket
+starts at least 16 CPU clocks after the predicted quiet drain.
+Crossing outcomes remain in the packet. The decoder reports the
+first sampled prefix with a quiet-relative delay and compares
+histories at the same measured opening phase, with overlapping
+projected BANK brackets and at most four CPU clocks of grid skew.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dirty-transition.z64 2467 00000017
+python3 -B tools/check_ri_dirty_transition.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory.md#dsr1-repeated-dirty-replacements-after-a-clean-prefix)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
