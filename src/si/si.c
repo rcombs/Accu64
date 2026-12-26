@@ -19,6 +19,7 @@
 #include "si_owner_restore_layout.h"
 #include "si_read_recovery_layout.h"
 #include "si_upload_successor_layout.h"
+#include "si_settled_store_layout.h"
 #include "si_upload_read_layout.h"
 #include "si_parser_rd64_layout.h"
 #include "si_rd64_first_data_layout.h"
@@ -1985,7 +1986,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing"},
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
-    {SRT_FORWARD, DLH_REVERSE, 4, "SI serial"},
+    {SRT_FORWARD, PST_REVERSE, 4, "SI serial"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2527,6 +2528,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_read_dwell.inc"
 #include "si_repeat.inc"
 #include "si_pif_write_crossover.inc"
+#include "si_settled_store.inc"
 #include "si_rd64_steered.inc"
 #include "si_rd64_row.inc"
 #include "si_wr64_refresh.inc"
@@ -2563,6 +2565,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     if (profile == PUS_SCOPE) {
         si_upload_successor_scope(result);
+        return;
+    }
+    if (profile == PST_FORWARD || profile == PST_REVERSE) {
+        si_settled_store_admission(result, profile);
         return;
     }
     if (profile == PPC_COMPACT || profile == PPC_FULL) {

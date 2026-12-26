@@ -394,10 +394,23 @@ static void puc_emit(struct text_chunk *chunk, accu_text_line emit)
              t->post_status, t->post_mi, r->settled_status, r->settled_mi);
         if (r->gap == PUC_SETTLED)
             emit(chunk, "ACCU64/1 PUCBANK %u %u %u %08x\n", i, t->bank_lo, t->bank_hi, t->bank_word);
-        if (r->arm == PUC_WRITE_ONLY)
+        if (r->arm == PUC_WRITE_ONLY) {
             emit(chunk, "ACCU64/1 PUCWRITE %u %u %u %u %u %u %u\n", i,
                  t->upload_edges.idle_lo, t->upload_edges.irq_lo, t->store_edges.idle_lo,
                  t->store_edges.idle_hi, t->store_edges.irq_lo, t->store_edges.irq_hi);
+            if (r->gap == PUC_SETTLED && t->store_edges.idle_hi && t->store_edges.irq_hi) {
+                const uint32_t sw = t->open[0] + PUC_STORE_CLOCK / 2;
+                const struct puc_edges edges = t->store_edges;
+                const int32_t busy_lo = edges.idle_lo - sw - 1, busy_hi = edges.idle_hi - sw + 1;
+                const int32_t irq_lo = edges.irq_lo - sw - 1, irq_hi = edges.irq_hi - sw + 1;
+                const unsigned miss = (busy_lo > 20 * PUC_EPOCH || busy_hi < 16 * PUC_EPOCH) |
+                                      (irq_lo > 20 * PUC_EPOCH || irq_hi < 16 * PUC_EPOCH) << 1;
+                if (miss)
+                    emit(chunk, "ACCU64/1 PUCLATEFAIL %u %u %u %u %u %u %u %d %d %d %d\n",
+                         i, r->phase, miss, t->upload[0], puc_half(t->upload), sw, puc_half(t->open),
+                         busy_lo, busy_hi, irq_lo, irq_hi);
+            }
+        }
     }
 }
 
