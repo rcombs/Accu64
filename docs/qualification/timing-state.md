@@ -3958,3 +3958,62 @@ sustained gap.
 The exact scoped ROMs, archived #1588 and #1206–1211 witnesses,
 qualified captures and native comparisons are under
 `Accu64Validation/runs/ri-uncached-register-turn-a92c5e0f07d9-scoped/`.
+
+## RMB1 successor address and BANK direction
+
+[Scope and packet](../refresh.md#rmb1-successor-address-and-bank-direction).
+
+Each of the eight placement scopes passed 960 visits on its own
+direct SummerCart64 cold boot on NTSC with an Expansion Pak and
+four neutral receivers. The four established gap controls `2`–`5`
+passed 1,080 visits each with the same EEPROM seed and grades.
+The guarded DPC Count origin and the opening and return triplets
+identify six CPU issue phases and both Count halves. The register
+and RAM load PCs were `0x80216250` and `0x802163fc`.
+
+The dirty-bit probes find opposite BANK directions at different
+addresses. Unicast reads identified NEC type `0xb4190010` at both
+sampled devices with IDs `0x00000000` and `0x10000000`. The successor
+release is later on rising BANK at all four physical words, including
+both that clear on falling BANK. Values are CPU clocks. Each table
+cell spans the two reciprocal boots for one placement and return
+residue.
+
+| #4004 selectors | Physical word | RI dirty bit | Clears on | Rising − falling, residue 0 | Rising − falling, residue 2 |
+| --- | --- | --- | --- | ---: | ---: |
+| `8`, `9` | `0x1a6200` | `0x0200` | fall | +2.68…+3.12 | +2.89…+3.08 |
+| `a`, `b` | `0x4a6200` | `0x1000` | rise | +2.52…+3.13 | +2.68…+3.17 |
+| `c`, `d` | `0x5a6200` | `0x2000` | fall | +2.82…+3.19 | +2.92…+3.27 |
+| `e`, `f` | `0x6a6200` | `0x4000` | rise | +2.83…+3.17 | +2.64…+3.15 |
+
+In every placement boot, the independent VI_CONTROL marker train
+checks 38 withheld visits against a fit drawn from 154 training visits.
+The MI_VERSION and sham return fit uses independently bounded interior
+RAM openings.
+It admits held-out RAM returns with a common opportunity clock and
+separate release intervals for the two BANK directions at each return
+residue.
+
+At preceding slots −6, −5 and −4, RI_REFRESH and VI_CONTROL were
+both followed by a later release across the resolved visits. The
+signed intervals below use that visit's fitted release reference
+for its BANK direction and return residue. They remain diagnostic.
+
+| Preceding slot | RI_REFRESH | VI_CONTROL |
+| ---: | ---: | ---: |
+| -7 | -0.89…+0.84 | -0.77…+0.84 |
+| -6 | +0.69…+2.26 | +0.65…+2.30 |
+| -5 | +2.02…+3.83 | +2.19…+3.67 |
+| -4 | +3.58…+5.34 | +3.88…+5.34 |
+| -3 | Unresolved | -0.78…+0.83 |
+
+The exact selector `8` replay on the sealed ares and Mupen builds
+completed all 960 visits with zero visit flags. Both ROM verdicts
+failed the release relation because all 192 independent VI markers
+returned their quiet timing. These packets leave the release ordering
+unresolved on either emulator.
+
+The addressed request is
+`eefa419ed40f07c66a61d10d961bb9d39bab1e7b1c079ad3640eb2dd2a058031`.
+Exact ROMs, packets and pinned replay identities are in
+`Accu64Validation/runs/rmb1-successor-bank-direction-eefa419ed40f-scoped/`.
