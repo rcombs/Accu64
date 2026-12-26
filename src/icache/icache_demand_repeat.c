@@ -285,3 +285,4 @@ finish:
 #include "icache_far_sweep.inc"
 #include "icache_vi_compare.inc"
 #include "icache_vi_enable.inc"
+#include "icache_vi_rows.inc"

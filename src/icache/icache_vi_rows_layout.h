@@ -1,0 +1,11 @@
+#ifndef ACCU64_ICACHE_VI_ROWS_LAYOUT_H
+#define ACCU64_ICACHE_VI_ROWS_LAYOUT_H
+
+#define VRW_PROFILE 26
+#define VRW_CODE 0x801a8800
+#define VRW_BYTES 0x280
+#define VRW_PRIME 0x801a0400
+#define VRW_CAUSES 21
+#define VRW_DELAY 64
+
+#endif

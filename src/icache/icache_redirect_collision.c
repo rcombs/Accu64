@@ -4,6 +4,7 @@
 #include "icache_demand_locality_layout.h"
 #include "icache_vi_compare_layout.h"
 #include "icache_vi_enable_layout.h"
+#include "icache_vi_rows_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"
@@ -233,6 +234,7 @@ finish:
 void accu_icache_demand_repeat(struct accu_result *);
 void accu_icache_demand_locality(struct accu_result *);
 void accu_icache_closed_line(struct accu_result *);
+void accu_icache_vi_rows(struct accu_result *);
 void accu_icache_line_sweep(struct accu_result *, unsigned);
 void accu_icache_vi_compare(struct accu_result *, unsigned);
 void accu_icache_vi_enable(struct accu_result *, unsigned);
@@ -268,7 +270,9 @@ static void __attribute__((section(".text.accu64.after_scopes.final.103.icache_f
 icl_dispatch(struct accu_result *result)
 {
     const unsigned argument = accu_test_selected_argument;
-    if (argument == VFE_FORWARD || argument == VFE_REVERSE)
+    if (argument == VRW_PROFILE)
+        accu_icache_vi_rows(result);
+    else if (argument == VFE_FORWARD || argument == VFE_REVERSE)
         accu_icache_vi_enable(result, argument);
     else if (argument >= IVC_FORWARD_ARGUMENT && argument <= IVD_REVERSE_ARGUMENT)
         accu_icache_vi_compare(result, argument);
@@ -289,7 +293,7 @@ static const char icl_rdram_controls[] ICL_SCOPE_DATA = "Far refill RDRAM contro
 static const char icl_cause[] ICL_SCOPE_DATA = "Far refill vs. VI Cause";
 static const char icl_data[] ICL_SCOPE_DATA = "Data demand vs. VI Cause";
 static const char icl_enable[] ICL_SCOPE_DATA = "First VI enable";
-static const char icl_arrival[] ICL_SCOPE_DATA = "Far B arrival and refresh";
+static const char icl_arrival[] ICL_SCOPE_DATA = "VI, refill and refresh";
 static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {1, 2, 1, icl_forward},
     {3, 4, 1, icl_train},
@@ -301,7 +305,7 @@ static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {IVC_FORWARD_ARGUMENT, IVC_REVERSE_ARGUMENT, 1, icl_cause},
     {IVD_FORWARD_ARGUMENT, IVD_REVERSE_ARGUMENT, 1, icl_data},
     {VFE_FORWARD, VFE_REVERSE, 1, icl_enable},
-    {ICL_ARRIVAL_PAUSED, ICL_FILL_EXIT_ENABLED, 1, icl_arrival},
+    {ICL_ARRIVAL_PAUSED, VRW_PROFILE, 1, icl_arrival},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {
