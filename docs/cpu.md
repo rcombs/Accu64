@@ -4141,6 +4141,37 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > first-group.json
 
 [First-request qualification](qualification/cpu.md#rso2-first-horizontal-request)
 
+#### First horizontal request across finer CPU launches
+
+Use #797 parameters `0x24` and `0x25` to hold the first-group
+window at H start 111 and width 61. Both use the one-row AA0
+origin, cold refills, fixed probe and line-192 Cause compare from
+the first-request sweep. Schedule two- and three-record trains
+at +266, +269, +272, +275 and +278 Count from the upper Cause
+bracket, all at DPC-relative phase 2. The +272 gate also samples
+phases 1 and 3 with the same phase gate and a six-record train
+at phase 2. Each arm runs in four consecutive fields per V
+window. The reverse selector reverses the V windows, launch and
+phase cells, and lengths.
+
+The version 10 packet retains the checked H register, witnessed
+phase, prelaunch BANK, CURRENT, Cause and refresh brackets, and
+the issue, tail and SYNC stamps. The guest checks setup, phase,
+tags, data and empty-V timing. The decoder subtracts the empty-V
+control for each length, gate and phase. It also reports the
+two- and three-record excess tuples together when all four visits
+share a launch BANK and intersecting VI and RI age brackets.
+The timed CPU train and its separately timed cold probe put
+the delay at different places in the two prefixes. Overlap of
+the time brackets does not identify an exact grant sequence.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-first-launch.z64 797 24
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > first-launch.json
+```
+
+[Launch qualification](qualification/cpu.md#rso2-first-horizontal-request-at-fine-launch)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
