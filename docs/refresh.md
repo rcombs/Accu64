@@ -1308,7 +1308,24 @@ the dependent completion to one CPU clock. The packet retains the DPC
 origin, each scheduled and realized opening, the prime and return values,
 both BANK directions, and the untouched post-sweep anchor samples.
 
-Pre- and post-sweep BANK brackets constrain the line period. Each visit
+The pre- and post-sweep anchor polls each run through one diagnostic
+BANK transition before retaining the four fitted anchors. Version 3
+appends those two warm-up brackets after the visit records. The
+decoder splits each bracket into the old read, gap and new read.
+These widths are observations.
+
+The fitter intersects the exact integer drift bounds from every
+pair of retained anchors before checking the existing 768-rate
+capacity. For anchors at lines `i < j`, a rate is possible when
+their epoch intervals overlap. The difference between the right
+anchor's lower bound and the left anchor's upper bound gives the
+inclusive lower rate after division by `j - i` and rounding up.
+The other endpoints give the inclusive upper rate after rounding
+down. Training probes still constrain the surviving epochs per
+BANK direction and CPU/RCP residue, and the withheld probes still
+score separately.
+
+The BANK brackets constrain the line period. Each visit
 also observes BANK after warming the worker and before the row reset,
 then observes it again after the measured load. The starting state
 selects the next direction locally. If the warmed sampler reaches its
