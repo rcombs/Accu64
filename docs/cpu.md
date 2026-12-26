@@ -3859,6 +3859,49 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > prefixes.json
 
 [Prefix qualification](qualification/cpu.md#rso2-visible-refill-prefixes)
 
+#### Visible refill bank placements
+
+Use #797 parameters `0x13` and `0x14` for the reciprocal RSO2
+placement profiles. The worker, dependent loads, tags, same-page
+primer, fixed cold tail, Count phase and halfline-192 +256 launch
+are the same as in the prefix sweep. Each cell has two independent
+field visits. The horizontal window, AA0 control, scales, pitch
+and framebuffer words are common to empty and visible V.
+
+The split-page origins are physical `0x1ced80` and `0x0ded80`,
+the original origin and the first-device placement used in
+[#1594 RPB1](#vi-primer-response-across-framebuffer-placements).
+They keep the low 16 bits and place the source in opposite 1 MiB
+regions of the first 2 MiB of RDRAM. The CPU demand at
+`0x1bc1c0` stays fixed. This comparison covers 1, 2, 8, 16 and
+32 records in resident and all-clean replacement states.
+
+For the one- and two-record cuts, two companion origins
+`0x1cea00` and `0x0dea00` shift the image by −`0x380`.
+As in [BBR1](rsp.md#shared-vi-row-prefixes), the previous, center
+and following 640-byte source lines for the nominal opening then
+fit in a single 2 KiB page. The isolated cold tail is the same
+after the all-clean and resident lead-ins. The guest scores the
+deterministic prefix controls and checks the relocated geometry,
+launch, tags and data on each visit. Placement contrasts and the
+issue-versus-tail boundary remain raw observations.
+[N64 Performance Tuning Guide, video filtering](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=513)
+
+The version 3 packet records the checked physical scanout origin for
+every row. The decoder calculates visible-minus-empty and placement
+differences separately for issue, tail, SYNC and total. A matched
+contrast shares opening phase and intersecting VI and RI brackets
+and has the same observed refresh BANK before launch. Refresh BANK
+describes the sampled refresh state. The placement comparison uses
+physical addresses to vary the scanout region.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-bank.z64 797 13
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > placement.json
+```
+
+[Placement qualification](qualification/cpu.md#rso2-visible-refill-bank-placements)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
