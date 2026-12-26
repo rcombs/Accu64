@@ -1651,6 +1651,67 @@ python3 -B tests/verify_ram_service_captures.py /path/to/rra1-run /path/to/rmb1-
     --output .codex-scratch/ram-service-verification
 ~~~
 
+### Paired allocating stores across a BANK transition
+
+RPA1 extends #2497 on direct cold NTSC boots using the RRA1
+stopped VI setup (H_SYNC 2047 and V_SYNC 0). Each pair of
+selectors runs the same visits in opposite order.
+
+| Selectors | Replaced cache lines | Instruction slots from SW1 through the lead-up to SW2 |
+| --- | --- | ---: |
+| `0x12`, `0x13` | Clean | 18 |
+| `0x14`, `0x15` | Clean | 24 |
+| `0x16`, `0x17` | Clean | 36 |
+| `0x18`, `0x19` | Dirty | 18 |
+
+The 18-slot setting uses the instruction count from the DSR1
+redirect route. Every slot between the two stores in RPA1 uses
+only registers. SW2 has a fixed PC and writes to `0x801b2a10`,
+16 bytes after SW1 in the same primed page. Each visit rebuilds
+the cache state before the DPC gate. The first replacement uses
+congruent victims at `0x801b0a00` and `0x801b0a10`. The four
+arms use two cold stores, a cold SW1 followed by an omitted SW2,
+a hot SW1 followed by a cold SW2, or a cold SW2 with SW1 omitted.
+The ROM checks cache tags, target words, the surrounding guard
+words, and victim writebacks before and after the explicit flush.
+
+The ROM checks exact early and late costs for all six DPC phases.
+With a nominal gap of `G` instruction slots, the prefix, hot and
+lone arms take `G + (40, 41, 40)` CPU clocks in phase order modulo
+three. The clean pair takes `G + (78, 78, 77)`. Dirty victims add
+15 clocks to the quiet pair. Dense sweeps use phases 1 and 4,
+covering both Count halves. The witnesses retain the pre-launch
+RI_REFRESH brackets, the first post-read, both delayed confirmations,
+and the subsequent polling brackets for each visit.
+
+Unchanged RRA1 register-marker visits constrain the affine BANK
+cutoff. The decoder withholds every fifth planned marker and the
+last raw BANK bracket of each visit for independent checks.
+Markers that retain the old BANK are reported separately. The
+nominal interval schedules the local launch and labels successive
+opportunities. Their fitted rate and epoch determine the ages
+used to compare RAM costs.
+
+The decoder first checks the prefix, hot and lone arms against
+the isolated RRA1 slot law. A prefix closes two instruction
+slots after its omitted SW2, so its measured span minus three
+clocks gives the displacement from SW1 to the scheduled SW2
+instruction. The paired span minus the prefix span plus three
+gives the cost from that slot in the same convention as isolated
+RRA1, including any wait before the second request reaches RAM.
+The decoder uses this comparison when the
+prefix and pair openings lie wholly within the same predicted
+SW1 service window. It then computes SW2's phase and compares
+the inferred cost with the isolated prediction for SW2's own
+age and actual BANK direction. Cross-BANK pairs must share a
+DPC phase and fit within the same corrected RCP slot. Swept
+pair costs and unresolved boundaries remain observations.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rpa1.z64 2497 0x12
+python3 -B tools/check_ri_paired_allocation.py mailbox.bin --check --json rpa1.json
+~~~
+
 ### Low and high reads in the RI_REFRESH poll
 
 #4003 runs on a cold NTSC scope boot with an Expansion Pak. Parameter
