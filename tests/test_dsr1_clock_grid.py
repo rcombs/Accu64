@@ -3,10 +3,19 @@
 import unittest
 
 from check_dsr1_stream_clock import coordinates, GROUP, LEADS, MARKERS, PREFIXES
+from dsr1_terminal_slots import terminal_extra
 from test_run_options import run_c
 
 
 class DsrClockGrid(unittest.TestCase):
+    def test_last_allocating_store_cutoff(self):
+        for lines, mixed, last in ((10, True, 288), (11, True, 335), (11, False, 310)):
+            with self.subTest(lines=lines, mixed=mixed):
+                self.assertEqual(
+                    [52, 53, 54, 0, 0],
+                    [terminal_extra(lines, mixed, slot) for slot in range(last - 2, last + 3)],
+                )
+
     def test_reciprocal_pairs_and_markers(self):
         scheduled = [coordinates(slot, 15) for slot in range(GROUP)]
         self.assertEqual(list(range(MARKERS)), [m for m, _, _ in scheduled if m is not None])

@@ -10,6 +10,7 @@ from struct import Struct
 from check_pi_read_admission import passing_result
 from check_ri_dirty_restart import HEADER, PERIOD, STREAM_QUIET, cycles, half, relative
 from check_ri_dirty_single import Q, project, rate_bounds
+from dsr1_terminal_slots import score_terminal
 from scope_mailbox import decode as decode_mailbox
 
 ROW = Struct(">55I")
@@ -363,6 +364,11 @@ def analyze(packet):
         else:
             stamp = row["opening"]
             row["absolute_cpu"] = 2 * relative(stamp[2], origin) + half(stamp)
+    if packet["version"] == 15:
+        try:
+            packet["terminal_slot_law"] = score_terminal(rows)
+        except ValueError as error:
+            packet["terminal_slot_law"] = dict(error=str(error))
     fit, rates = envelope(rows, anchors)
     packet.update(clock_origin=origin, anchors=anchors, fit=fit)
     if rates is None:
@@ -377,7 +383,8 @@ def analyze(packet):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
-    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--check", action="store_true",
+                        help="check the fixture, guest result and v15 per-visit terminal prediction")
     args = parser.parse_args()
     try:
         packet = decode(args.input.read_bytes())
@@ -390,6 +397,16 @@ def main():
                            any(row["flags"] or not row["stage"] or not row["phase_ok"] for row in packet["rows"]) or
                            packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
             raise ValueError("DSR1 continuous-clock scope failed")
+        if args.check and packet["version"] == 15:
+            law = packet.get("terminal_slot_law", {})
+            if not law.get("holdouts"):
+                raise ValueError(law.get("error", "Missing DSR1 terminal marker fit"))
+            if law["contradictions"]:
+                index = law["contradictions"][0]
+                row = packet["rows"][index]
+                terminal = row["terminal_slots"]
+                raise ValueError(f'DSR1 row {index} terminal excess {row["excess"]} disagrees with '
+                                 f'{terminal["predicted_excess"]} in RCP slots {terminal["window"]}')
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
