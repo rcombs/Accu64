@@ -7,5 +7,12 @@
 #define VRW_PRIME 0x801a0400
 #define VRW_CAUSES 21
 #define VRW_DELAY 64
+#define VRP_PROFILE 27
+#define VRP_BYTES 0x380
+#define VRP_SHIFT 4
+#define VRP_PREVIOUS 104
+#define VRP_READ_LINE 112
+#define VRP_NEXT 116
+#define VRP_NEXT_CAUSE 124
 
 #endif

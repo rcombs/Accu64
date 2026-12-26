@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the closed-H VI row and service probes in #2414 argument 26."""
+"""Decode the closed-H VI row and service probes in #2414 arguments 26 and 27."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ from scope_mailbox import decode as decode_mailbox
 HEADER = Struct(">8I")
 DEVICE = Struct(">20I")
 ROW = Struct(">10I")
+PHASE_ROW = Struct(">16I")
 LAYOUTS = ((320, 0), (320, 128), (320, 2048), (320, 96), (320, 104), (320, 120),
            (316, 336), (308, 1008), (256, 1280))
 LINES = (*range(4, 50, 3), 85, 97, 106, 112)
@@ -42,50 +43,64 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2414, 26, 0):
+        if (mailbox["id"], mailbox["status"]) != (2414, 0):
             raise ValueError("wrong VRW1 mailbox selection")
-    if len(data) < OFFSET:
+    if len(data) < HEADER.size:
         raise ValueError("truncated VRW1 header")
     magic, version, flags, count, origin, scan, prime, code = HEADER.unpack_from(data)
-    if (magic, version) != (0x56525731, 1) or count > TOTAL or len(data) != OFFSET + count * ROW.size:
+    if magic != 0x56525731 or version not in (1, 2) or (mailbox and mailbox["parameter"] != 25 + version):
+        raise ValueError("invalid VRW1 header")
+    phase_sweep = version == 2
+    lines = (4, 5, 6) if phase_sweep else LINES
+    layouts = LAYOUTS[:1] if phase_sweep else LAYOUTS
+    row_format = PHASE_ROW if phase_sweep else ROW
+    data_offset = HEADER.size + len(layouts) * 8 * DEVICE.size
+    total = len(layouts) * 4 * 8 * len(lines)
+    if count > total or len(data) != data_offset + count * row_format.size:
         raise ValueError("invalid VRW1 packet")
-    states = [dict(zip(DEVICES, s, strict=True)) for s in DEVICE.iter_unpack(data[HEADER.size:OFFSET])]
+    states = [dict(zip(DEVICES, s, strict=True)) for s in DEVICE.iter_unpack(data[HEADER.size:data_offset])]
     if not flags:
         if (scan, prime, code) != (0x1ced80, 0x1a0400, 0x801a8800):
             raise ValueError("unexpected VRW1 placement")
         for index, state in enumerate(states):
             layout, order = divmod(index // 2, 4)
-            width, offset = LAYOUTS[layout]
+            width, offset = layouts[layout]
             vertical = 0x002501ff if order in (1, 2) else 0x03ff0000
             if (state["origin"] != scan + offset or state["width"] != width or state["h_start"]
                     or state["v_start"] != vertical or state["h_sync"] != 3093
                     or not state["ri_refresh"] & 0x20000):
                 raise ValueError(f"invalid VRW1 device snapshot at {index}")
     rows = []
-    for index, raw in enumerate(ROW.iter_unpack(data[OFFSET:])):
-        n, plan, address, t0, t1, t2, t3, word, mask, after = raw
-        block, step = divmod(index, len(LINES))
+    for index, raw in enumerate(row_format.iter_unpack(data[data_offset:])):
+        n, plan, address, t0, t1, t2, t3, word, mask, after = raw[:10]
+        block, step = divmod(index, len(lines))
         group, arm = divmod(block, 8)
         layout, order = divmod(group, 4)
         visit, passing = order // 2, order in (1, 2)
-        width, offset = LAYOUTS[layout]
+        width, offset = layouts[layout]
         y = scan + offset + (42 + n) * 2 * width
         expected_plan = 7 - arm if visit else arm
-        target = (y - 2048, y, y + 2048, prime)[expected_plan // 2]
+        a_probe = bool(expected_plan & 2) if phase_sweep else expected_plan >= 6
+        if phase_sweep:
+            target = prime if a_probe else scan + (42 + lines[0]) * 2 * width
+        else:
+            target = (y - 2048, y, y + 2048, prime)[expected_plan // 2]
+        expected_n = lines[-1 - step] if phase_sweep and visit else lines[step]
         half = elapsed(t0, t1) - 1
         last = elapsed(t2, t3)
         irq = (mask & -mask).bit_length() - 1
         row = dict(index=index, group=group, visit=visit, passing=passing, n=n, plan=plan,
                    address=address, y=y, stamp=[t0, t1, t2, t3], word=word, ip2=mask, after=after)
         rows.append(row)
-        if ((n, plan, address) != (LINES[step], expected_plan, target)
+        if ((n, plan, address) != (expected_n, expected_plan, target)
                 or after != 124 + 2 * n or half not in (0, 1) or last not in (0, 1)
                 or not 0 < irq < 21 or mask != (1 << 21) - (1 << irq)):
             if flags:
                 continue
             raise ValueError(f"invalid VRW1 schedule or stamps at {index}")
         late = bool(plan & 1)
-        start = 221 if late else irq
+        shift = 4 * (plan >> 2) if phase_sweep else 0
+        start = 221 - shift if late else irq
         cursor = 2 * elapsed(origin, t0) + half + 4
         irq_phase = (cursor + irq) % 3
         phase = (cursor + start) % 3
@@ -93,11 +108,24 @@ def decode(data):
         expected = deadlines(y, 2 * width, passing, hit, late, phase)
         clocks = 2 * elapsed(t0, t2) + last - half - 4 - start
         row.update(irq=irq, irq_phase=irq_phase, late=late, hit=hit, phase=phase, clocks=clocks, expected=expected,
-                   match=irq_phase != 2 and clocks in expected and word == (0x2d96b853 if plan >= 6 else 0x39cf39cf))
+                   match=irq_phase != 2 and clocks in expected and word == (0x2d96b853 if a_probe else 0x39cf39cf))
+        if phase_sweep:
+            p0, p1, f0, f1, following_mask, following_line = raw[10:]
+            previous_half = elapsed(p0, p1) - 1
+            following_half = elapsed(f0, f1) - 1
+            following_irq = (following_mask & -following_mask).bit_length() - 1
+            before = 2 * elapsed(p0, t0) + half - previous_half + irq + 7
+            period = 2 * elapsed(t0, f0) + following_half - half + following_irq - irq
+            valid = (previous_half in (0, 1) and following_half in (0, 1) and 0 < following_irq < 21
+                     and following_mask == (1 << 21) - (1 << following_irq) and following_line == after + 2)
+            row.update(shift=shift, normalized_irq=irq + shift, previous_stamp=[p0, p1],
+                       following_stamp=[f0, f1], following_ip2=following_mask, following_line=following_line,
+                       previous_period=[before, before + 5], following_period=period)
+            row["match"] &= valid and before <= 5966 and before + 5 >= 5950 and 5950 <= period <= 5966
     mismatches = [r["index"] for r in rows if not r.get("match")]
-    return dict(mailbox=mailbox, flags=flags, count=count, origin=origin, scan=scan, prime=prime,
+    return dict(mailbox=mailbox, version=version, flags=flags, count=count, total=total, origin=origin, scan=scan, prime=prime,
                 code=code, states=states, rows=rows, mismatches=mismatches,
-                ok=not flags and count == TOTAL and not mismatches)
+                ok=not flags and count == total and not mismatches)
 
 
 def main():
@@ -110,7 +138,8 @@ def main():
     if args.json:
         print(json.dumps(packet))
     else:
-        print(f"VRW1 {packet['count']}/{TOTAL} flags={packet['flags']:#x} mismatches={len(packet['mismatches'])}")
+        print(f"VRW1 v{packet['version']} {packet['count']}/{packet['total']} "
+              f"flags={packet['flags']:#x} mismatches={len(packet['mismatches'])}")
         for index in packet["mismatches"][:5]:
             print(packet["rows"][index])
     if args.check and not packet["ok"]:
