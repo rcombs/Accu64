@@ -2870,6 +2870,53 @@ python3 -B tools/check_rsp_beam_release.py mailbox.bin --check
 
 [Compare-edge qualification](qualification/rsp-dma.md#bbr1-precise-read-train)
 
+#### First high IP2 in the parked read train
+
+Run #2840 with parameter `0x15` or `0x16` to date the first
+high IP2 sample in CPU clocks. The stock one-NOP read loop and
+first LW address are shared with the compare-edge sweep. Both
+rings run in visible and H-closed windows with SP parked.
+
+The sampler captures the line-140 VI interrupt, then arms and
+acknowledges line 142. It uses the previous edge to center 21
+consecutive Cause reads on the fresh compare. The Count pair
+identifies the first read's CPU half. The guest checks the
+low-to-high sequence, continuity from line 140, and the
+surrounding CURRENT reads. The worker uses the Count containing
+the first high sample to schedule the same DPC-relative opening
+gate. The packet retains the raw train and both opening and
+closing Count triplets.
+
+The 2-, 27-, 28- and 29-load prefixes use +359 through +371
+Count at three-Count steps. The 1- and 2-load prefixes use +379
+and +385 through +397 at three-Count steps. Both families use
+phases 0 and 3, with all six phases at the respective +365 and
++391 centers. The reverse selector reverses the windows, launch
+ages, phases, prefixes and rings. The decoder reports first LW
+age from first sampled high in CPU clocks, and retains both
+RI BANK endpoints and the matching H-closed timings.
+
+The ROM checks every H-closed cadence and the quiet first read
+at the +379 flank. It also scores the delayed first read at
++397. At phases 0 and 3 the closed first read takes 50 CPU
+clocks, and at the other phases it takes 49. Each further
+closed read adds 45 clocks. The observed transitions between
+the scored flanks and the longer visible prefixes remain in
+the packet.
+
+Compact #2869 uses this observer at +368 Count for the two
+H-closed preload origins. Each origin settles across an empty
+field before arming vertical preload. The compact packet keeps
+the first-high witnesses alongside the exact 50- and 42-clock
+checks for offsets −32 and zero.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bbr-first-high.z64 2840 15
+python3 -B tools/check_rsp_beam_release.py mailbox.bin --check
+```
+
+[First-high qualification](qualification/rsp-dma.md#bbr1-first-high-cause-read-train)
+
 #### Shared VI row prefixes
 
 BBR1 parameters 9 and 10 use the same parked-SP prefix and reverse
