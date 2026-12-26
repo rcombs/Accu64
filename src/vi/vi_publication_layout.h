@@ -1,0 +1,24 @@
+#ifndef ACCU64_VI_PUBLICATION_LAYOUT_H
+#define ACCU64_VI_PUBLICATION_LAYOUT_H
+
+#define VPS_STACK_TOP 0x300
+#define VPS_ORIGIN 0
+#define VPS_PHASE 4
+#define VPS_AGE 8
+#define VPS_READ_AT 12
+#define VPS_PORTS 16
+#define VPS_SERIAL 24
+#define VPS_MODE 28
+#define VPS_EDGE 32
+#define VPS_WRITE 56
+#define VPS_FIRST 72
+#define VPS_SECOND 100
+#define VPS_RESUME_AT 128
+#define VPS_RESUME 132
+#define VPS_FOLLOW_WRITE 8
+#define VPS_FOLLOW_READ 24
+#define VPS_FOLLOW_DELAY 52
+#define VPS_FOLLOW_PRIOR 56
+#define VPS_FOLLOW_LEAD 96
+
+#endif

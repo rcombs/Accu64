@@ -49,6 +49,7 @@ void accu_vi_setup_emit(struct text_chunk *, void (*emit)(struct text_chunk *, c
 void accu_vi_restart_witness(struct accu_result *);
 void accu_vi_restart_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_vi_publication_witness(struct accu_result *);
+extern const struct accu_test_meta accu_meta_vi_publication;
 void accu_vi_publication_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_refresh_bank_emit(unsigned id, struct text_chunk *,
                            void (*emit)(struct text_chunk *, const char *, ...));

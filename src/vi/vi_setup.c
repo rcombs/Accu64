@@ -420,15 +420,17 @@ enum { PUB_OFF_LATCH = 64 };
 static const uint32_t pub_delays[] = {0, 64, 112, 144, 256, 1024, 1824, 2304, LONG_OFF_COUNT};
 enum { PUB_ARMS = sizeof pub_delays / sizeof pub_delays[0] };
 
+#include "vi_publication.inc"
+
 struct vi_pub_trial {
     uint32_t failed, off_write, on_write;
     struct vi_point point[PUB_POINTS];
     struct vi_transition edge[PUB_EDGES];
+    struct vps_live timing;
 };
 
 struct vi_pub_trace {
-    uint32_t saved[VI_REGS], armed[PUB_MODES][VI_REGS], restored[VI_REGS];
-    uint32_t trials, failed;
+    struct vps_run_header h;
     struct vi_pub_trial trial[PUB_MODES][PUB_REPEATS][PUB_ARMS];
 };
 
@@ -437,18 +439,29 @@ static struct vi_pub_trace *vi_pub_trace
 
 /* Bracket the moment the programmed event becomes observable. The compare
  * position and the time the CPU sees the interrupt need not coincide. */
-static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
+static void measure_publication(struct vi_pub_trial *t, uint32_t delay, uint32_t origin, unsigned phase)
 {
     const uint32_t epoch = refresh_count();
-    if (!wait_restart_line(&t->edge[PUB_START_EDGE], epoch, PUB_START)) {
+    t->timing = (struct vps_live){.origin = origin, .phase = phase, .age = VPS_EARLY_AGE,
+                                  .ports = {VPS_REG(CURRENT), 0}};
+    if (!vps_run(&t->timing, NULL, 0)) {
         t->failed = RESTART_NO_START;
         return;
     }
+    t->failed = vps_check_open(&t->timing);
+    const struct vi_transition *const beam = &t->timing.edge;
+    t->edge[PUB_START_EDGE] = (struct vi_transition){
+        {beam->before.lo - epoch, beam->before.hi - epoch, beam->before.current},
+        {beam->after.lo - epoch, beam->after.hi - epoch, beam->after.current},
+    };
 
     struct vi_transition off_zero = {0};
-    const uint32_t off_write = refresh_count() - epoch;
-    vi_write_index(CONTROL, 0);
-    const struct vi_point off = current_sample(epoch);
+    const uint32_t off_write = t->timing.write.stamp[2] - epoch;
+    const struct vi_point off = vps_point(&t->timing.read[0], epoch);
+    if (t->timing.read[0].stamp[3] - beam->before.lo >= 256)
+        t->failed |= VPS_BAD_PHASE;
+    else if (off.current != beam->after.current)
+        t->failed |= PUB_OFF_LATCH;
     struct vi_point last = off;
     while (refresh_count() - epoch < off_write + delay) {
         const struct vi_point now = current_sample(epoch);
@@ -508,79 +521,67 @@ static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
 
 void accu_vi_publication_witness(struct accu_result *result)
 {
+    vi_pub_trace = NULL;
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned profile = accu_test_argument();
+    if (profile) {
+        vps_experiment(result, profile);
+        return;
+    }
     static __typeof__(*vi_pub_trace) layout ACCU_TRACE_LAYOUT;
     vi_pub_trace = accu_trace_work(&layout, sizeof layout);
     struct vi_pub_trace *const t = vi_pub_trace;
-    memset(t, 0, sizeof *t);
-    snapshot(t->saved);
-    if (t->saved[CONTROL] & 3u) {
-        accu_exact(result, NOT_PARKED, 0);
-        return;
-    }
-
-    for (unsigned p = 0; p < PIXELS_WIDE * PIXELS_TALL; ++p)
-        scanout[p] = 0x0021;
-    data_cache_hit_writeback(scanout, PIXELS_WIDE * PIXELS_TALL * sizeof *scanout);
-    saved_mode = t->saved;
-    accu_on_cleanup(restore);
-
-    uint32_t mode[VI_REGS] = {
-        2, (uintptr_t)scanout & 0x007fffffu, PIXELS_WIDE, 1023, 0, 0x03e52239,
-        FIELD, PUB_LINE, (PUB_LINE << 16) | PUB_LINE, 0, 0, 0x000e0204, 0x100, 0x400,
+    struct vps_run_header *const h = &t->h;
+    *h = (struct vps_run_header){
+        .magic = VPD_MAGIC, .version = VPS_VERSION, .stride = sizeof(struct vi_pub_trial),
+        .elapsed = TICKS_READ(),
     };
+    if (!vps_install(h, profile)) {
+        h->flags = BAD_CONFIG;
+        goto done;
+    }
     for (unsigned win = 0; win < PUB_MODES; ++win) {
-        accu_vi_stop_scanout();
-        mode[H_START] = win ? H_WINDOW : 0;
-        mode[V_START] = win ? V_WINDOW : 0;
-        for (unsigned r = 1; r < VI_REGS; ++r)
-            if (r != CURRENT)
-                vi_write_index(r, mode[r]);
-        vi_write_index(CONTROL, mode[CONTROL]);
-        snapshot(t->armed[win]);
-
-        if (!same_mode(mode, t->armed[win]))
-            t->failed |= BAD_CONFIG;
-        bool saw_old_off = false;
+        vps_video(h, win);
         for (unsigned repeat = 0; repeat < PUB_REPEATS; ++repeat) {
             for (unsigned arm = 0; arm < PUB_ARMS; ++arm) {
                 struct vi_pub_trial *const trial = &t->trial[win][repeat][arm];
-                measure_publication(trial, pub_delays[arm]);
-                ++t->trials;
-                t->failed |= trial->failed;
-                saw_old_off |= line(trial->point[PUB_OFF].current) == PUB_START;
+                measure_publication(trial, pub_delays[arm], h->origin, h->count % 6);
+                ++h->count;
+                h->flags |= trial->failed;
                 if (trial->failed & (RESTART_NO_START | RESTART_NO_WRAP))
                     goto done;
             }
         }
-
-        if (!saw_old_off)
-            t->failed |= PUB_OFF_LATCH;
     }
 done:
     restore();
-    snapshot(t->restored);
-    if (!same_mode(t->saved, t->restored))
-        t->failed |= BAD_RESTORE;
+    snapshot(h->restored);
+    if (!same_mode(h->saved, h->restored))
+        h->flags |= BAD_RESTORE;
+    h->elapsed = TICKS_READ() - h->elapsed;
     data_cache_hit_writeback(t, sizeof *t);
-
+    accu_probe_capture(VI_PUBLICATION_WITNESS, t, sizeof *h + h->count * sizeof(struct vi_pub_trial));
     data_cache_hit_writeback(&vi_pub_trace, sizeof vi_pub_trace);
-    accu_exact(result, t->failed, 0);
+    accu_exact(result, h->flags, 0);
 }
 
 __attribute__((cold)) void accu_vi_publication_emit(struct text_chunk *chunk,
                          void (*emit)(struct text_chunk *, const char *, ...))
 {
     const struct vi_pub_trace *const t = vi_pub_trace;
-    if (!t || !t->trials)
+    if (!t || !t->h.count)
         return;
     const unsigned id = VI_PUBLICATION_WITNESS;
-    emit_regs(chunk, emit, id, 0, t->saved);
+    emit_regs(chunk, emit, id, 0, t->h.saved);
     for (unsigned win = 0; win < PUB_MODES; ++win)
-        if (t->armed[win][CONTROL])
-            emit_regs(chunk, emit, id, 1 + win, t->armed[win]);
-    emit_regs(chunk, emit, id, 3, t->restored);
+        if (t->h.armed[win][CONTROL])
+            emit_regs(chunk, emit, id, 1 + win, t->h.armed[win]);
+    emit_regs(chunk, emit, id, 3, t->h.restored);
 
-    for (unsigned i = 0; i < t->trials; ++i) {
+    for (unsigned i = 0; i < t->h.count; ++i) {
         const unsigned win = i / (PUB_REPEATS * PUB_ARMS);
         const unsigned repeat = i / PUB_ARMS % PUB_REPEATS, arm = i % PUB_ARMS;
         const struct vi_pub_trial *const s = &t->trial[win][repeat][arm];
