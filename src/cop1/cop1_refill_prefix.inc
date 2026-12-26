@@ -7,12 +7,15 @@ enum { RSO_PREFIX_LENGTHS = sizeof rso_prefix_lengths, RSO_PREFIX_ROWS = 8 * RSO
 static const uint8_t rso_bank_lengths[] RSOP_DATA = {1, 2, 8, 16, 32};
 static const uint8_t rso_mirror_lengths[] RSOP_DATA = {8, 16};
 static const int8_t rso_beam_offsets[] RSOP_DATA = {-16, -8, 0, 8, 16, 32};
+static const int8_t rso_one_row_offsets[] RSOP_DATA = {16, 32};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
     RSO_MIRROR_LAYOUTS = 6, RSO_MIRROR_CLEAN_FIELDS = 4,
     RSO_MIRROR_ROWS = RSO_MIRROR_LAYOUTS * 2 * sizeof rso_mirror_lengths * (RSO_MIRROR_CLEAN_FIELDS + 1),
     RSO_BEAM_FIELDS = 2, RSO_BEAM_ROWS = 4 * 2 * RSO_BEAM_FIELDS * sizeof rso_beam_offsets,
+    RSO_ONE_ROW_LENGTHS = 16,
+    RSO_ONE_ROW_ROWS = RSO_ONE_ROW_LENGTHS * 2 * RSO_BEAM_FIELDS * sizeof rso_one_row_offsets,
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -72,7 +75,7 @@ struct rso_prefix_report {
     uint32_t magic, version, complete, flags, stride, expected, argument, elapsed;
     uint32_t demand, alias, scan, spill, live, code, loop, middle, last, consumer, tail;
     uint32_t record_stride, line, scan_hash;
-    struct rso_prefix_row rows[RSO_MIRROR_ROWS];
+    struct rso_prefix_row rows[RSO_ONE_ROW_ROWS];
 };
 
 _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &&
@@ -83,7 +86,7 @@ _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &
                offsetof(struct rso_prefix_live, cause) == RSPX_CAUSE_CLEAR &&
                offsetof(struct rso_prefix_report, rows) == 88 &&
                offsetof(struct rso_prefix_row, beam) == 260 && sizeof(struct rso_prefix_row) == 276 &&
-               RSO_BEAM_ROWS <= RSO_MIRROR_ROWS &&
+               RSO_BEAM_ROWS <= RSO_ONE_ROW_ROWS && RSO_MIRROR_ROWS <= RSO_ONE_ROW_ROWS &&
                sizeof(struct rso_prefix_report) <= ACCU_cache_triples_live_OFFSET - ACCU_probe_packet_OFFSET &&
                RSPX_CODE == ACCU_SCRATCH_BASE + ACCU_wide_arbiter_code_OFFSET &&
                RSPX_CODE_BYTES <= ACCU_wide_arbiter_code_BYTES &&
@@ -345,17 +348,19 @@ static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *cod
 }
 
 static RSOP_CODE void rso_beam_visits(struct rso_prefix_report *p, uint32_t *code, uint32_t origin,
-                                     bool reverse)
+                                     bool reverse, bool sweep)
 {
     static const uintptr_t frames[] RSOP_DATA = {
         RSO_OTHER_FRAME - RSO_SCAN_SHIFT, RSO_OTHER_FRAME, RSO_FRAME - RSO_SCAN_SHIFT,
     };
-    const unsigned placements = sizeof frames / sizeof *frames;
+    const unsigned placements = sweep ? 1 : sizeof frames / sizeof *frames;
+    const int8_t *const offsets = sweep ? rso_one_row_offsets : rso_beam_offsets;
+    const unsigned cuts = sweep ? sizeof rso_one_row_offsets : sizeof rso_beam_offsets;
     for (unsigned group = 0; group < placements; ++group) {
         const unsigned placement = reverse ? placements - 1 - group : group;
         uint32_t *const scan = (void *)frames[placement];
         const uint32_t phys = PhysicalAddr(scan);
-        const unsigned lengths = placement ? 1 : sizeof rso_mirror_lengths;
+        const unsigned lengths = sweep ? RSO_ONE_ROW_LENGTHS : placement ? 1 : sizeof rso_mirror_lengths;
 
         accu_vi_stop_scanout();
         const uint32_t hash = rso_prefix_seed_scan(scan);
@@ -372,10 +377,13 @@ static RSOP_CODE void rso_beam_visits(struct rso_prefix_report *p, uint32_t *cod
                 return;
             }
             for (unsigned arm = 0; arm < lengths; ++arm) {
-                const unsigned records = lengths == 1 ? 16 : rso_mirror_lengths[reverse ? lengths - 1 - arm : arm];
-                for (unsigned cut = 0; cut < sizeof rso_beam_offsets; ++cut) {
-                    const unsigned cell = reverse ? sizeof rso_beam_offsets - 1 - cut : cut;
-                    const unsigned launch = DCT_LAUNCH + rso_beam_offsets[cell];
+                const unsigned length = reverse ? lengths - 1 - arm : arm;
+                /* End at the existing issue, cold-tail and SYNC taps.
+                   Only the original loop counter selects a prefix. */
+                const unsigned records = sweep ? length + 1 : placement ? 16 : rso_mirror_lengths[length];
+                for (unsigned cut = 0; cut < cuts; ++cut) {
+                    const unsigned cell = reverse ? cuts - 1 - cut : cut;
+                    const unsigned launch = DCT_LAUNCH + offsets[cell];
                     if (!rso_bank_cell(p, code, origin, phys, visible, true, records, RSO_BEAM_FIELDS, launch))
                         return;
                 }
@@ -399,9 +407,12 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     const bool bank = argument >= COP1_REFILL_BANK;
     const bool mirror = argument >= COP1_REFILL_MIRROR;
     const bool precise = argument >= COP1_REFILL_BEAM;
+    const bool sweep = argument >= COP1_REFILL_ONE_ROW;
     const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
-                         argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE;
-    const unsigned expected = precise ? RSO_BEAM_ROWS : mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
+                         argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE ||
+                         argument == COP1_REFILL_ONE_ROW_REVERSE;
+    const unsigned expected = sweep ? RSO_ONE_ROW_ROWS : precise ? RSO_BEAM_ROWS :
+                              mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
     p->version = precise ? 5 : mirror ? 4 : bank ? 3 : 1;
@@ -437,7 +448,7 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
         p->scan_hash = rso_prefix_seed_scan(scan);
     rso_prefix_install(code, precise);
     if (precise) {
-        rso_beam_visits(p, code, origin, reverse);
+        rso_beam_visits(p, code, origin, reverse, sweep);
         goto done;
     }
     if (bank) {

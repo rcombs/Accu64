@@ -27,6 +27,9 @@ MIRROR_ROWS = 6 * 2 * len(MIRROR_LENGTHS) * (MIRROR_CLEAN_FIELDS + 1)
 BEAM_LAUNCHES = (240, 248, 256, 264, 272, 288)
 BEAM_FIELDS = 2
 BEAM_ROWS = 4 * 2 * len(BEAM_LAUNCHES) * BEAM_FIELDS
+ONE_ROW_LENGTHS = tuple(range(1, 17))
+ONE_ROW_LAUNCHES = (272, 288)
+ONE_ROW_ROWS = 2 * len(ONE_ROW_LENGTHS) * len(ONE_ROW_LAUNCHES) * BEAM_FIELDS
 SCAN_PAGE = 2048
 SCAN_PITCH = 640
 SCAN_PRELOAD = 32
@@ -85,17 +88,19 @@ def decode_prefix(raw):
     bank = version in (3, 4, 5)
     mirror = version == 4
     precise = version == 5
+    sweep = precise and argument in (25, 26)
     row_struct = BEAM_PREFIX if precise else PREFIX
-    valid_arguments = (23, 24) if precise else (21, 22) if mirror else (19, 20) if bank else (0, 17, 18)
+    valid_arguments = (23, 24, 25, 26) if precise else (21, 22) if mirror else (19, 20) if bank else (0, 17, 18)
     repeats = 2 if version == 3 and expected == 2 * BANK_CELLS else 1
-    expected_rows = (BEAM_ROWS if precise else MIRROR_ROWS if mirror else repeats * BANK_CELLS if bank
+    expected_rows = (ONE_ROW_ROWS if sweep else BEAM_ROWS if precise else MIRROR_ROWS if mirror
+                     else repeats * BANK_CELLS if bank
                      else (2 if version == 2 else 4) if not argument else 80)
     if (version not in (1, 2, 3, 4, 5) or argument not in valid_arguments or stride != row_struct.size or
             expected != expected_rows or complete > expected or
             (complete < expected and not flags) or len(raw) != header_size + complete * stride or
             (record_stride, line, consumer - last, tail - demand) != (80, 192, 4, 2544)):
         raise ValueError("Invalid RSO2 header or packet length")
-    reverse = argument in (18, 20, 22, 24)
+    reverse = argument in (18, 20, 22, 24, 26)
     lengths = (8,) if not argument else PREFIX_LENGTHS
     cases = (1,) if expected == 2 else (1, 0) if reverse else (0, 1)
     schedule = tuple((mode, launch, case, n) for mode in (reverse, not reverse)
@@ -104,12 +109,14 @@ def decode_prefix(raw):
                      for n in (lengths[::-1] if reverse else lengths))
     bank_schedule = []
     if precise:
-        placements = (
+        placements = ((scan - FRAME_DISTANCE - BANK_SHIFT, ONE_ROW_LENGTHS),) if sweep else (
             (scan - FRAME_DISTANCE - BANK_SHIFT, MIRROR_LENGTHS),
             (scan - FRAME_DISTANCE, (16,)),
             (scan - BANK_SHIFT, (16,)),
         )
-        launches = BEAM_LAUNCHES[::-1] if reverse else BEAM_LAUNCHES
+        launches = ONE_ROW_LAUNCHES if sweep else BEAM_LAUNCHES
+        if reverse:
+            launches = launches[::-1]
         for frame, cuts in reversed(placements) if reverse else placements:
             for mode, n, launch, sample in product((reverse, not reverse), cuts[::-1] if reverse else cuts,
                                                    launches, range(BEAM_FIELDS)):
@@ -249,7 +256,7 @@ def contrasts(packet):
 
 
 def prefix_contrasts(packet):
-    if packet["argument"] in (19, 20, 21, 22, 23, 24):
+    if packet["argument"] in (19, 20, 21, 22, 23, 24, 25, 26):
         yield from bank_contrasts(packet)
         return
     index = {(r["launch"], r["case"], r["records"], r["visible"]): r for r in packet["rows"] if not r["flags"]}
@@ -296,6 +303,7 @@ def bank_contrasts(packet):
             index.setdefault(key, []).append(row)
     primary = packet["physical"]["scan"]
     mirror = packet["argument"] in (21, 22, 23, 24)
+    sweep = packet["argument"] in (25, 26)
     for (scan, case, records, launch, visible), rows in index.items():
         if not visible:
             continue
@@ -303,6 +311,15 @@ def bank_contrasts(packet):
         if quiet is None:
             continue
         yield from bank_pairs("visible_minus_empty", [rows], [quiet])
+        if sweep:
+            preceding = index.get((scan, case, records - 1, launch, True))
+            preceding_quiet = index.get((scan, case, records - 1, launch, False))
+            if preceding and preceding_quiet:
+                # Each prefix was measured on its own visit. Retain
+                # the difference in their excess only as a comparison
+                # of complete intervals with the same opening.
+                yield from bank_pairs("visible_excess_step", [rows, preceding_quiet], [quiet, preceding])
+            continue
 
         comparisons = []
         if rows[0]["one_row"]:
