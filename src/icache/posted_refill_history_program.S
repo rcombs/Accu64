@@ -12,7 +12,7 @@
     .globl pph_dwell_branch, pph_dwell_jump, pph_dwell_slot, pph_launch_marker
     .globl pph_warm_bound, pph_invalidate_entry, pph_invalidate_final
     .globl pph_redirect_pair, pph_finish, pph_restore, pph_admission_stamp
-    .globl pph_single_first, pph_single_slot
+    .globl pph_single_first, pph_single_slot, pph_hot_stores
 
     .macro pph_tag op, addr, offset
     li      $t9,\addr
@@ -144,6 +144,7 @@ pph_invalidate_final:
     nop
     mfc0    $t2,$9
     sw      $t8,0($s6)
+pph_hot_stores:
     sw      $t8,4($s6)
     sw      $t8,8($s6)
     /* The final two SWs share a doubleword. Stamp after its first

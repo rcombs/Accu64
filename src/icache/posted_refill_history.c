@@ -22,9 +22,11 @@ enum {
     BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16, BAD_COHORT = 32,
     BAD_BANK = 64, SINK_DIRTY = 0x100u << ((PDF_SINK >> 20) & 7),
     FIRST_CELLS = PHASES * 2 * 2,
+    RESIDUAL_MODES = 3, RESIDUAL_CELLS = RESIDUAL_MODES * FIRST_CELLS,
+    RESIDUAL_SHORT = 2, RESIDUAL_LONG = 3, RESIDUAL_SPLIT = 6,
 };
 
-enum successor { ORIGINAL, COLD, RESIDENT, ADMISSION, FIRST_COLD, FIRST_RESIDENT };
+enum successor { ORIGINAL, COLD, RESIDENT, ADMISSION, FIRST_COLD, FIRST_RESIDENT, RESIDUAL_COLD };
 
 struct pph_trace {
     uint32_t origin, counts[6], near, launch, slot, edge[2], gate, ri;
@@ -35,7 +37,8 @@ struct pph_row {
     uint32_t visit, lead, requested, replace, spacing, conflict, posts, flags;
     uint32_t cycles, prefix, phase, ri_before;
     struct pph_trace trace;
-    uint32_t gap, successor;
+    union { uint32_t gap, hot_stores; };
+    uint32_t successor;
 };
 struct pph_packet {
     uint32_t magic, version, argument, count, expected, stride, flags;
@@ -79,7 +82,7 @@ extern const uint32_t pph_dwell_branch[], pph_dwell_jump[];
 extern const uint32_t pph_dwell_slot[], pph_launch_marker[];
 extern const uint32_t pph_warm_bound[], pph_invalidate_entry[], pph_invalidate_final[];
 extern const uint32_t pph_redirect_pair[], pph_finish[], pph_restore[], pph_admission_stamp[];
-extern const uint32_t pph_single_first[], pph_single_slot[];
+extern const uint32_t pph_single_first[], pph_single_slot[], pph_hot_stores[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const refresh = (void *)0xa4700010u;
 static const unsigned leads[LEADS] = {384, 1024};
@@ -90,6 +93,15 @@ static const unsigned default_gaps[] = {0, 8, POST_GAP_MAX};
 static const struct { unsigned spacing, posts; } first_conditions[] = {
     {0, 0}, {0, 1}, {0, 2}, {12, 0}, {12, 1}, {PPH_SETTLE, 0}, {PPH_SETTLE, 1},
 };
+static const unsigned residual_dwells[] = {0, 1, 2, 3, 6, 8, 10, 12, 14, 16, 24};
+static const unsigned residual_default[] = {0, 12};
+static const unsigned residual_stores[RESIDUAL_MODES] = {0, 1, 3};
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+#define FIRST_VISIT (ARRAY_LEN(first_conditions) * 2 * FIRST_CELLS)
+_Static_assert(VISITS * (FIRST_VISIT + ARRAY_LEN(residual_default) * RESIDUAL_CELLS) <= ROWS &&
+               VISITS * RESIDUAL_SPLIT * RESIDUAL_CELLS <= ROWS &&
+               VISITS * (ARRAY_LEN(residual_dwells) - RESIDUAL_SPLIT) * RESIDUAL_CELLS <= ROWS,
+               "PPH1 residual profiles fit the retained packet");
 static const uint32_t data_lines[] = {PDF_DEMAND, PDF_VICTIM, PPH_LINE, PPH_VICTIM, PDF_SINK};
 static const uint32_t primes[] = {PDF_PRIME_FIRST, PDF_PRIME_FINAL, PDF_PRIME_POST, PPH_OTHER_PRIME};
 static const uint32_t nops[] = {0, 0};
@@ -137,7 +149,8 @@ static bool tags_valid(const struct pph_row *r)
     const uint32_t code[] = {PDF_FIRST, PDF_FIRST + 32, PDF_FINAL};
     const struct pph_trace *const t = &r->trace;
     for (unsigned i = 0; i < 3; ++i) {
-        const bool cold = r->successor < RESIDENT || (r->successor == FIRST_COLD && !i);
+        const bool cold = r->successor < RESIDENT ||
+                          ((r->successor == FIRST_COLD || r->successor == RESIDUAL_COLD) && !i);
         const bool pre_ok = cold ? (t->pre[i] & 0xc0) == 0 : (t->pre[i] & mask) == tag(code[i], 0x80);
         if (!pre_ok || (t->post[i] & mask) != tag(code[i], 0x80))
             return false;
@@ -153,6 +166,7 @@ static bool data_valid(const struct pph_row *r)
     const struct pph_trace *const t = &r->trace;
     const uint32_t precursor_old = r->replace ? PPH_OLD : seed(PPH_VICTIM);
     const uint32_t stack_backing = first_fetch(r) ? seed(PDF_VICTIM) : PDF_DIRTY;
+    const unsigned precursor_words = r->successor == RESIDUAL_COLD ? 1 + r->hot_stores : 4;
     if (t->marker != 8 || t->primes[0] != seed(primes[0]) || t->primes[1] != seed(primes[1]) ||
         t->primes[2] != seed(primes[2 + r->conflict]) || t->backing[0] != seed(PDF_DEMAND) ||
         t->backing[1] != stack_backing || t->backing[2] != seed(PPH_LINE) || t->backing[3] != precursor_old)
@@ -162,7 +176,7 @@ static bool data_valid(const struct pph_row *r)
         for (unsigned j = 0; j < 12; ++j) {
             const uintptr_t address = first + 4 * j;
             uint32_t expected = seed(address);
-            if ((i == 0 && j == 4 && !first_fetch(r)) || (i == 2 && j >= 4 && j < 8) ||
+            if ((i == 0 && j == 4 && !first_fetch(r)) || (i == 2 && j >= 4 && j < 4 + precursor_words) ||
                 (i == 4 && j >= 5 && j < 5 + r->posts))
                 expected = PDF_STORED;
             if (i == 1 && j == 4)
@@ -544,7 +558,7 @@ static void collect_successors(struct pph_packet *p, unsigned cells, bool compac
     }
 }
 
-static bool collect_first(struct pph_packet *p, unsigned cells)
+static void install_first(const struct pph_packet *p)
 {
     /* Leave the branch and both posting PCs in the original runner.
        Only the first target line is allowed to change I-cache state. */
@@ -552,6 +566,16 @@ static bool collect_first(struct pph_packet *p, unsigned cells)
     accu_install_code((void *)PDF_FIRST, pph_single_first, 64);
     accu_install_code((void *)(uintptr_t)(pc(pph_redirect_pair) + 4), pph_single_slot, sizeof(uint32_t));
     accu_install_code((void *)(uintptr_t)pc(pph_invalidate_final), nops, sizeof(uint32_t));
+}
+
+static void set_first_entry(bool resident)
+{
+    const uint32_t invalidate[] = {resident ? 0 : pph_invalidate_entry[0], 0};
+    accu_install_code((void *)(uintptr_t)pc(pph_invalidate_entry), invalidate, sizeof invalidate);
+}
+
+static bool collect_first(struct pph_packet *p, unsigned cells)
+{
     for (unsigned pass = 0; pass < VISITS; ++pass) {
         const unsigned visit = pass ^ !p->argument;
         for (unsigned i = 0; i < cells; ++i) {
@@ -561,8 +585,7 @@ static bool collect_first(struct pph_packet *p, unsigned cells)
             const bool resident = group & 1;
             if (i % FIRST_CELLS == 0) {
                 set_dwell(spacing);
-                const uint32_t invalidate[] = {resident ? 0 : pph_invalidate_entry[0], 0};
-                accu_install_code((void *)(uintptr_t)pc(pph_invalidate_entry), invalidate, sizeof invalidate);
+                set_first_entry(resident);
             }
             struct pph_row *const r = &p->rows[p->count++];
             *r = (struct pph_row){.visit = visit, .lead = leads[0], .requested = cell / 4 % PHASES,
@@ -578,16 +601,60 @@ static bool collect_first(struct pph_packet *p, unsigned cells)
     return true;
 }
 
-static void score_first(struct accu_result *result, struct pph_packet *p)
+static void set_hot_stores(unsigned stores)
 {
-    /* Phase bins use the actual launch, after any precursor stall.
-       Only bins 1/2 for immediate and 12 slots, or 0/1 for 128 slots,
-       are reachable with the dirty precursor at this fixed launch. */
+    /* The first allocating SW is outside this copy. Keep the near Count
+       read between the second and third hot-store slots at its exact PC.
+       The dirty-victim buffer is shared with uncached SWs (VR4300 UM §4.9). */
+    const uint32_t slots[] = {stores ? pph_hot_stores[0] : alu[0],
+                              stores == 3 ? pph_hot_stores[1] : alu[0],
+                              pph_hot_stores[2],
+                              stores == 3 ? pph_hot_stores[3] : alu[0]};
+    accu_install_code((void *)(uintptr_t)pc(pph_hot_stores), slots, sizeof slots);
+}
+
+static bool collect_residual(struct pph_packet *p, const unsigned dwells[], unsigned count)
+{
+    const unsigned cells = count * RESIDUAL_CELLS;
+    set_first_entry(false);
+    for (unsigned pass = 0; pass < VISITS; ++pass) {
+        const unsigned visit = pass ^ (p->argument != RESIDUAL_SHORT);
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = visit ? cells - 1 - i : i;
+            const unsigned dwell = dwells[cell / RESIDUAL_CELLS];
+            const unsigned stores = residual_stores[cell / FIRST_CELLS % RESIDUAL_MODES];
+            if (i % RESIDUAL_CELLS == 0)
+                set_dwell(dwell);
+            if (i % FIRST_CELLS == 0)
+                set_hot_stores(stores);
+            struct pph_row *const r = &p->rows[p->count++];
+            *r = (struct pph_row){.visit = visit, .lead = leads[0], .requested = cell / 4 % PHASES,
+                                  .replace = cell & 1, .spacing = dwell, .posts = cell >> 1 & 1,
+                                  .successor = RESIDUAL_COLD, .hot_stores = stores};
+            measure(r, true);
+            p->flags |= r->flags;
+            if (r->flags & BAD_ANCHOR)
+                return false;
+        }
+    }
+    return true;
+}
+
+static int first_hot_fetch(unsigned posts, unsigned conflict, unsigned phase)
+{
     static const uint8_t cold_hot[POST_COUNTS][2][3] = {
         {{58, 58, 57}, {58, 58, 57}},
         {{67, 67, 68}, {74, 75, 75}},
         {{83, 84, 84}, {91, 91, 92}},
     };
+    return cold_hot[posts][conflict][phase % 3];
+}
+
+static void score_first(struct accu_result *result, struct pph_packet *p)
+{
+    /* Phase bins use the actual launch, after any precursor stall.
+       Only bins 1/2 for immediate and 12 slots, or 0/1 for 128 slots,
+       are reachable with the dirty precursor at this fixed launch. */
     static const uint8_t dirty_excess[][2][3] = {
         {{0, 6, 8},   {0, 6, 8}},   /* immediate, no post */
         {{0, 14, 13}, {0, 13, 14}}, /* immediate, one post */
@@ -600,7 +667,7 @@ static void score_first(struct accu_result *result, struct pph_packet *p)
     const unsigned cells = sizeof first_conditions / sizeof *first_conditions * 2 * FIRST_CELLS;
     _Static_assert(sizeof dirty_excess / sizeof *dirty_excess == sizeof first_conditions / sizeof *first_conditions,
                    "one grade for each first-fetch condition");
-    for (unsigned i = 0; i < p->count; ++i) {
+    for (unsigned i = 0; i < VISITS * cells; ++i) {
         const struct pph_row *const r = &p->rows[i];
         const unsigned hot_prefix = 11 + r->spacing;
         const unsigned prefix = r->replace ? 56 - (r->requested % 3 == 1) + r->spacing : hot_prefix;
@@ -610,7 +677,7 @@ static void score_first(struct accu_result *result, struct pph_packet *p)
         const unsigned bin = r->phase % 3;
         const bool cold = r->successor == FIRST_COLD;
         const int excess = cold ? dirty_excess[condition][r->conflict][bin] : 0;
-        const int baseline = cold ? cold_hot[r->posts][r->conflict][bin] : 7;
+        const int baseline = cold ? first_hot_fetch(r->posts, r->conflict, r->phase) : 7;
         const int expected = baseline + (r->replace ? excess : 0);
         accu_timing_check(result, r->cycles, expected, expected);
         if (r->replace) {
@@ -623,6 +690,77 @@ static void score_first(struct accu_result *result, struct pph_packet *p)
                 accu_timing_check(result, (int)r->cycles - (int)hot->cycles, excess, excess);
             else
                 p->flags |= BAD_COHORT;
+        }
+    }
+}
+
+static const struct pph_row *residual_arm(const struct pph_row *visit_rows, unsigned cells, unsigned visit,
+                                          unsigned dwell, unsigned mode, unsigned requested, unsigned posts,
+                                          bool dirty)
+{
+    const unsigned cell = dwell * RESIDUAL_CELLS + mode * FIRST_CELLS + requested * 4 + posts * 2 + dirty;
+    return &visit_rows[visit ? cells - 1 - cell : cell];
+}
+
+static void score_residual(struct accu_result *result, struct pph_packet *p, unsigned start,
+                           const unsigned dwells[], unsigned count)
+{
+    const unsigned cells = count * RESIDUAL_CELLS;
+    for (unsigned pass = 0; pass < VISITS; ++pass) {
+        const struct pph_row *const visit_rows = &p->rows[start + pass * cells];
+        for (unsigned i = 0; i < cells; ++i) {
+            const struct pph_row *const r = &visit_rows[i];
+            const unsigned cell = r->visit ? cells - 1 - i : i;
+            const unsigned dwell = cell / RESIDUAL_CELLS;
+            const unsigned mode = cell / FIRST_CELLS % RESIDUAL_MODES;
+            /* The trailing SW stream costs 0, 1 or 2 clocks in the
+               prefix for 0, 1 or 3 hits, even without a victim.
+               Compare at the resulting launch time, holding the
+               phase of the allocating SW fixed. */
+            const unsigned lead = r->spacing + mode;
+            const unsigned hot_prefix = 9 + lead;
+            const unsigned prefix = r->replace ? 54 - (r->requested % 3 == 1) + lead : hot_prefix;
+            const unsigned phase = (r->requested + prefix) % PHASES;
+            const int baseline = first_hot_fetch(r->posts, r->conflict, phase);
+            const int tail = (r->posts ? 83 : 67 - (r->requested % 3 == 2)) - (int)lead;
+            const int expected = r->replace && tail > baseline ? tail : baseline;
+            /* The first target stamp follows the redirect slot by one
+               CPU clock. Grade the slot's Count separately using the
+               independently checked launch half. */
+            const int slot = (int)(((phase & 1) + expected - 1) / 2);
+            const int observed = (int)(r->trace.slot - r->trace.launch);
+            accu_timing_check(result, r->prefix, prefix, prefix);
+            accu_timing_check(result, r->cycles, expected, expected);
+            accu_timing_check(result, 2 * observed, 2 * slot, 2 * slot);
+            if (r->replace) {
+                const unsigned hot_request = (phase + PHASES - hot_prefix % PHASES) % PHASES;
+                const struct pph_row *const hot = residual_arm(visit_rows, cells, r->visit, dwell, mode,
+                                                               hot_request, r->posts, false);
+                const struct pph_row *const pair[] = {hot, r};
+                if (matched(pair, 2))
+                    accu_timing_check(result, (int)r->cycles - (int)hot->cycles,
+                                      expected - baseline, expected - baseline);
+                else
+                    p->flags |= BAD_COHORT;
+            }
+            /* Where independent dwell cuts land on the same launch,
+               compare the slots and target with each shorter SW stream. */
+            for (unsigned other = 0; other < mode; ++other) {
+                for (unsigned d = dwell + 1; d < count && dwells[d] <= lead - other; ++d) {
+                    if (dwells[d] != lead - other)
+                        continue;
+                    const struct pph_row *const control = residual_arm(visit_rows, cells, r->visit, d, other,
+                                                                       r->requested, r->posts, r->replace);
+                    const struct pph_row *const pair[] = {control, r};
+                    if (matched(pair, 2)) {
+                        accu_timing_check(result, (int)r->cycles - (int)control->cycles, 0, 0);
+                        accu_timing_check(result, 2 * (observed - (int)(control->trace.slot - control->trace.launch)),
+                                          0, 0);
+                    } else {
+                        p->flags |= BAD_COHORT;
+                    }
+                }
+            }
         }
     }
 }
@@ -781,14 +919,26 @@ static void run(struct accu_result *result, unsigned test_id)
     const unsigned sweep = first || successors ? 0 : (argument > 2 ? LEADS : argument == 0) * SPACINGS * SWEEP_CELLS;
     const unsigned gap_count = compact ? sizeof default_gaps / sizeof *default_gaps : sizeof post_gaps / sizeof *post_gaps;
     const unsigned successor_rows = successors ? PRECURSOR_CHOICES * (2 * gap_count + 1) * SUCCESSOR_CELLS : 0;
-    const unsigned first_cells = first ? sizeof first_conditions / sizeof *first_conditions * 2 * FIRST_CELLS : 0;
+    const unsigned first_cells = first && argument < RESIDUAL_SHORT ? FIRST_VISIT : 0;
+    const unsigned *dwells = !argument ? residual_default : residual_dwells;
+    unsigned dwell_count = 0;
+    if (first) {
+        if (!argument)
+            dwell_count = ARRAY_LEN(residual_default);
+        if (argument == RESIDUAL_SHORT)
+            dwell_count = RESIDUAL_SPLIT;
+        if (argument == RESIDUAL_LONG) {
+            dwells += RESIDUAL_SPLIT;
+            dwell_count = ARRAY_LEN(residual_dwells) - RESIDUAL_SPLIT;
+        }
+    }
     struct pph_packet *const p = &PACKET;
     memset(p, 0, offsetof(struct pph_packet, rows));
     p->magic = MAGIC;
     p->version = 3;
     p->argument = argument;
     p->stride = sizeof(struct pph_row);
-    p->expected = VISITS * (legacy + sweep + first_cells) + successor_rows;
+    p->expected = VISITS * (legacy + sweep + first_cells + dwell_count * RESIDUAL_CELLS) + successor_rows;
     p->test_id = test_id;
     p->runner = PDF_CODE;
     p->settle = pc(pph_settle);
@@ -840,8 +990,12 @@ static void run(struct accu_result *result, unsigned test_id)
     }
     if ((legacy && !collect_legacy(p, argument, legacy)) || (sweep && !collect_sweep(p, argument, sweep)))
         goto done;
-    if (first && !collect_first(p, first_cells))
-        goto done;
+    if (first) {
+        install_first(p);
+        if ((first_cells && !collect_first(p, first_cells)) ||
+            (dwell_count && !collect_residual(p, dwells, dwell_count)))
+            goto done;
+    }
     if (successors) {
         if (!install_successor_image(p)) {
             p->flags |= BAD_SETUP;
@@ -855,8 +1009,10 @@ done:
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
-        if (first)
+        if (first_cells)
             score_first(result, p);
+        if (dwell_count)
+            score_residual(result, p, VISITS * first_cells, dwells, dwell_count);
         if (successors)
             score_successors(result, p);
         score_legacy(result, p, VISITS * legacy);
@@ -882,8 +1038,11 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2530 = {.parameters = &parameters};
 
-static const struct accu_parameter_range first_ranges[] = {{1, 1, 1, "Forward then reverse first-fetch visits"}};
-static const struct accu_parameters first_parameters = {.ranges = first_ranges, .range_count = 1};
+static const struct accu_parameter_range first_ranges[] = {
+    {1, 1, 1, "Original matrix"},
+    {RESIDUAL_SHORT, RESIDUAL_LONG, 1, "Dwell sweep"},
+};
+static const struct accu_parameters first_parameters = {.ranges = first_ranges, .range_count = ARRAY_LEN(first_ranges)};
 const struct accu_test_meta accu_meta_2852 = {.parameters = &first_parameters};
 
 ACCU_TEST_TABLE(accu_posted_refill_history_tests) = {

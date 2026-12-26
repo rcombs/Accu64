@@ -1698,7 +1698,7 @@ ID | Test | Run | Registration
 2527 | vi.dirty-stream-first-passing-line (Count) | [`dvt_default`](../src/dcache/dcache_dirty_vertical_transition.inc#L332) → [`dvt_run`](../src/dcache/dcache_dirty_vertical_transition.inc#L275) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L35)
 2528 | vi.posted-before-redirected-refill (CPU clocks) | [`vi_posted_redirect`](../src/vi/vi_posted_ifetch.inc#L475) → [`vif_run`](../src/vi/vi_posted_ifetch.inc#L388) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L473)
 2529 | si.idle-register-return (CPU clocks) | [`sic_compact`](../src/si/si_word_clock.inc#L290) → [`sic_run`](../src/si/si_word_clock.inc#L212) | [`si.c`](../src/si/si.c#L2088)
-2530 | cpu.precursor-before-posted-refill (CPU clocks) | [`test`](../src/icache/posted_refill_history.c#L870) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L890)
+2530 | cpu.precursor-before-posted-refill (CPU clocks) | [`test`](../src/icache/posted_refill_history.c#L1026) → [`run`](../src/icache/posted_refill_history.c#L903) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L1049)
 2531 | cpu.hit-writeback-sequential-refill (CPU clocks) | [`hwf_compact`](../src/dcache/hit_writeback_fetch.inc#L376) → [`hwf_run`](../src/dcache/hit_writeback_fetch.inc#L303) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L375)
 2532 | ri.bank-phase-across-refresh-enable | [`ri_refresh_gate`](../src/rdram/ri_refresh_gate.c#L176) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L236)
 2533 | cpu.hit-writeback-before-cold-jump (CPU clocks) | [`test`](../src/icache/hit_writeback_jump.c#L293) | [`hit_writeback_jump.c`](../src/icache/hit_writeback_jump.c#L385)
@@ -1711,7 +1711,7 @@ ID | Test | Run | Registration
 2540 | sp.fixed-work-register-turn (Count) | [`fwr_test`](../src/sp/sp_fixed_work_register.inc#L311) | [`sp_fixed_work_register.inc`](../src/sp/sp_fixed_work_register.inc#L411)
 2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L223) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L386)
 2542 | rsp.imem-mixed-tail (Count) | [`accu_rsp_imem_mixed_timing`](../src/rsp/rsp_imem_mixed.c#L286) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2093)
-2543 | cpu.posted-before-cold-or-resident-successor (CPU clocks) | [`successor_test`](../src/icache/posted_refill_history.c#L871) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L892)
+2543 | cpu.posted-before-cold-or-resident-successor (CPU clocks) | [`successor_test`](../src/icache/posted_refill_history.c#L1027) → [`run`](../src/icache/posted_refill_history.c#L903) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L1051)
 2544 | vi.compare-idle-wakeup | [`test`](../src/vi/vi_idle_wakeup.c#L237) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L270)
 
 ## 2600–2699
@@ -1853,7 +1853,7 @@ ID | Test | Run | Registration
 2849 | cpu.cache.store-delay-slot-follower | [`store_slot_issue`](../src/cpu/store_slot_issue.c#L150) | [`store_slot_issue.c`](../src/cpu/store_slot_issue.c#L203)
 2850 | cpu.icache-sequential-stall-position (CPU clocks) | [`sequential_issue_stall`](../src/icache/sequential_issue_stall.c#L158) | [`sequential_issue_stall.c`](../src/icache/sequential_issue_stall.c#L233)
 2851 | cpu.posted-word-after-bank-refresh (CPU clocks) | [`posted_bank_closure`](../src/icache/posted_bank_closure.c#L287) | [`posted_bank_closure.c`](../src/icache/posted_bank_closure.c#L357)
-2852 | cpu.precursor-before-first-posted-fetch (CPU clocks) | [`first_fetch_test`](../src/icache/posted_refill_history.c#L872) → [`run`](../src/icache/posted_refill_history.c#L765) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L894)
+2852 | cpu.precursor-before-first-posted-fetch (CPU clocks) | [`first_fetch_test`](../src/icache/posted_refill_history.c#L1028) → [`run`](../src/icache/posted_refill_history.c#L903) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L1053)
 2853 | pi.delay-slot-launch-cold-target (CPU clocks) | [`pi_delay_launch`](../src/pi/pi_delay_launch.c#L292) | [`pi_delay_launch.c`](../src/pi/pi_delay_launch.c#L351)
 2854 | pi.refresh-prefix-ladder (Count) | [`pdr_ladder_default`](../src/pi/pi_delivery_refresh.inc#L359) → [`pdr_ladder_run`](../src/pi/pi_delivery_refresh.inc#L306) | [`pi_serial.c`](../src/pi/pi_serial.c#L720)
 2855 | vi.ri-bank-sample-vs-cause (CPU clocks) | [`run`](../src/vi/vi_ri_cutoff.c#L429) | [`vi_ri_cutoff.c`](../src/vi/vi_ri_cutoff.c#L529)

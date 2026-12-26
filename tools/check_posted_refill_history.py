@@ -19,13 +19,27 @@ MASK = (1 << 32) - 1
 SPACINGS = (0, 3, 6, 9, 12, 18, 128)
 LEGACY_DEFAULT = 2 * 6 * 16
 SPACING_AT_ONE_AGE = 2 * len(SPACINGS) * 6 * 2 * 3
-SUCCESSORS = ("original", "cold", "resident", "admission", "first-cold", "first-resident")
+SUCCESSORS = ("original", "cold", "resident", "admission", "first-cold", "first-resident", "residual-cold")
 PRECURSORS = (0, 12, 128)
 POST_GAPS = (0, 4, 8, 16, 32)
 DEFAULT_GAPS = (0, 8, 32)
 SUCCESSOR_CELLS = 6 * 4
 FIRST_CONDITIONS = ((0, 0), (0, 1), (0, 2), (12, 0), (12, 1), (128, 0), (128, 1))
 FIRST_VISIT = len(FIRST_CONDITIONS) * 2 * SUCCESSOR_CELLS
+RESIDUAL_STORES = (0, 1, 3)
+RESIDUAL_CELLS = len(RESIDUAL_STORES) * SUCCESSOR_CELLS
+RESIDUAL_DWELLS = {0: (0, 12), 2: (0, 1, 2, 3, 6, 8), 3: (10, 12, 14, 16, 24)}
+
+
+def residual_arm(index, argument, dwells):
+    cells = len(dwells) * RESIDUAL_CELLS
+    visit, cell = divmod(index, cells)
+    visit ^= argument != 2
+    if visit:
+        cell = cells - 1 - cell
+    dwell, cohort = divmod(cell, RESIDUAL_CELLS)
+    mode, arm = divmod(cohort, SUCCESSOR_CELLS)
+    return visit, arm // 4, arm & 1, arm >> 1 & 1, dwells[dwell], RESIDUAL_STORES[mode]
 
 
 def successor_count(gaps):
@@ -46,6 +60,8 @@ def decode(raw):
         raise ValueError("Invalid PPH1 header")
     header_size = HEADER.size
     test_id, copied_finish = ID, 0
+    first_rows = 2 * FIRST_VISIT
+    dwells = ()
     if version == 3:
         header_size += EXTENSION.size
         if len(raw) < header_size:
@@ -60,7 +76,14 @@ def decode(raw):
     if test_id == COMPANION:
         expected_counts = (successor_count(DEFAULT_GAPS),)
     elif test_id == FIRST_FETCH:
-        expected_counts = (2 * FIRST_VISIT,) * 2
+        # The initial #2852 Default packets only contained the original matrix.
+        default_rows = first_rows if argument == 0 and expected == first_rows else (
+            first_rows + 2 * len(RESIDUAL_DWELLS[0]) * RESIDUAL_CELLS)
+        expected_counts = (default_rows, first_rows, *(2 * len(RESIDUAL_DWELLS[a]) * RESIDUAL_CELLS for a in (2, 3)))
+        if argument >= 2:
+            first_rows = 0
+        if expected > first_rows:
+            dwells = RESIDUAL_DWELLS.get(argument, ())
     elif test_id != ID:
         raise ValueError("Unknown PPH1 test ID")
     if argument >= len(expected_counts):
@@ -75,6 +98,10 @@ def decode(raw):
     for index, r in enumerate(row_format.iter_unpack(raw[header_size:])):
         visit, lead, requested, replace, spacing, conflict, posted, error, cycles, prefix, phase, ri_before = r[:12]
         gap, successor = r[47:49] if version == 3 else (0, 0)
+        residual = first_run and index >= first_rows
+        hot_stores = gap if residual else None
+        if residual:
+            gap = 0
         sweep = argument in (3, 4) or (version >= 2 and argument == 0 and index >= LEGACY_DEFAULT)
         sweep = sweep and not successor_run and not first_run
         if version == 1:
@@ -82,17 +109,22 @@ def decode(raw):
                 raise ValueError("Invalid legacy PPH1 arm")
             spacing *= 128
             posted *= 2
-        valid_spacings = PRECURSORS if successor_run or first_run else SPACINGS if sweep else (0, 128)
+        valid_spacings = dwells if residual else PRECURSORS if successor_run or first_run else (
+            SPACINGS if sweep else (0, 128))
         leads = (384, 1024) if argument and not successor_run and not first_run else (384,)
         if (visit > 1 or lead not in leads or
                 requested >= 6 or phase >= 6 or replace > 1 or spacing not in valid_spacings):
             raise ValueError("Invalid PPH1 arm")
-        valid_posts = (0, 1) if successor_run else range(3) if sweep or first_run else (0, 2)
-        if conflict > (0 if sweep or successor_run else 1) or posted not in valid_posts:
+        valid_posts = (0, 1) if successor_run or residual else range(3) if sweep or first_run else (0, 2)
+        if conflict > (0 if sweep or successor_run or residual else 1) or posted not in valid_posts:
             raise ValueError("Invalid PPH1 arm")
         if successor_run:
             if visit != (argument == 6) or successor not in (1, 2, 3) or gap not in gaps or (successor == 3 and gap):
                 raise ValueError("Invalid PPH1 successor arm")
+        elif residual:
+            if successor != 6 or (visit, requested, replace, posted, spacing, hot_stores) != residual_arm(
+                    index - first_rows, argument, dwells):
+                raise ValueError("Invalid PPH1 hot-store residual arm")
         elif first_run:
             order, cell = divmod(index, FIRST_VISIT)
             order ^= argument == 0
@@ -105,7 +137,7 @@ def decode(raw):
                 raise ValueError("Invalid PPH1 first-fetch arm")
         elif successor or gap:
             raise ValueError("Unexpected PPH1 successor fields")
-        key = sweep, visit, lead, requested, replace, spacing, conflict, posted, successor, gap
+        key = sweep, visit, lead, requested, replace, spacing, conflict, posted, successor, gap, hot_stores
         if key in seen:
             raise ValueError("Duplicate PPH1 arm")
         seen.add(key)
@@ -137,6 +169,8 @@ def decode(raw):
                          tags=[r[26:31], r[31:36]], primes=r[36:39], backing=r[39:43], marker=r[43], done=r[44]))
         if first_run:
             rows[-1]["sink_status"] = r[46]
+        if residual:
+            rows[-1]["hot_stores"] = hot_stores
     return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count,
                 expected=expected, flags=flags, test_id=test_id, copied_finish=copied_finish,
                 pcs=dict(zip(("runner", "settle", "launch", "slots", "entry", "follower", "destination", "stamp"),
@@ -248,16 +282,19 @@ def first_fetch_differences(packet):
     for row in packet["rows"]:
         if not row["flags"]:
             key = tuple(row[k] for k in ("visit", "spacing", "posted", "conflict", "successor", "phase"))
-            groups[key][row["replace"]].append(row)
+            groups[(*key, row.get("hot_stores", -1))][row["replace"]].append(row)
     for key, pair in sorted(groups.items()):
         for hot, dirty in product(pair[False], pair[True]):
             aperture = opening((hot, dirty))
             if aperture is not None:
-                visit, spacing, posted, conflict, successor, phase = key
-                yield dict(visit=visit, spacing=spacing, posted=posted, conflict=conflict, successor=successor,
-                           phase=phase, requested=[hot["requested"], dirty["requested"]], aperture=aperture,
-                           hot=hot["cycles"], dirty=dirty["cycles"],
-                           dirty_minus_hot=dirty["cycles"] - hot["cycles"])
+                visit, spacing, posted, conflict, successor, phase, hot_stores = key
+                contrast = dict(visit=visit, spacing=spacing, posted=posted, conflict=conflict, successor=successor,
+                                phase=phase, requested=[hot["requested"], dirty["requested"]], aperture=aperture,
+                                hot=hot["cycles"], dirty=dirty["cycles"],
+                                dirty_minus_hot=dirty["cycles"] - hot["cycles"])
+                if hot_stores >= 0:
+                    contrast["hot_stores"] = hot_stores
+                yield contrast
 
 
 def main():
