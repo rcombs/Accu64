@@ -6744,3 +6744,49 @@ The addressed request SHA-256 is
 Exact ROMs, packets, native receipts and the phase calculation are in
 `Accu64Validation/runs/refresh-pre-eviction-phase-check-c8b54956c4e2/`.
 [Fixture and decoder](../refresh.md#matching-the-phase-before-the-first-eviction)
+
+## VDR2 dirty read recovery during visible scanout
+
+The original NTSC Expansion Pak console passed the 48-visit compact
+scope and both 320-visit sweeps from separate SummerCart64 direct
+boots. The two sweep orders used guarded CPU/RCP opening phases 1
+and 4. The fixed cached LW PCs were `0x801d0060` and `0x801d0168`.
+The ROM checked overlapping VI compare apertures across conditions.
+All retained visits preserved the RI_REFRESH endpoints and the page,
+tag, value and idle-device witnesses. Two warm compact runs had the
+same verdict, including after #2522 and after #2413 and #1583.
+Those three holdouts passed. Compact guest time was 114.528–114.560 ms.
+Warm USB command-to-test-end took 161.689 and 199.993 ms.
+
+The closed and early H-open windows both returned in 36 CPU clocks
+for either lead victim. With 12, 36 and 64 clocks between the lead
+and successor, the dirty-minus-clean successor cost was +15, +3
+and +3 clocks for the same bank and +12, 0 and 0 for the other bank.
+The resident successor always took three clocks. At the +984 Count
+opening with a 36-clock gap, the lead still took 36 clocks. The
+same-bank successor took 79–81 clocks with a clean victim and
+79–85 with a dirty victim. The other-bank successor took 66–75
+and 69–73 clocks, respectively. The quiet and active comparisons
+place the extra delay in the successor at that opening. At
++1016 Count the final cold sweeps instead recorded 72–82 clocks
+in the lead response.
+
+The initial scored compact capture and its nearest controls show
+why the ROM allows both short-gap responses at +984. A dirty
+same-bank successor returned in 58 clocks on one boot and
+100 on another. The successor offer phase matched, the Count
+apertures overlapped, and the RI_REFRESH endpoints matched. The
+initial reverse capture also recorded 36-clock lead returns at
++1016 inside apertures overlapping longer lead returns. The
+middle-gap collision and the early recovery are scored on every
+applicable arm. Each boundary visit has its own bounded check and
+the packet retains the measured interval.
+
+The addressed request SHA-256 is
+`f1646bedb722450d4df4b7e8e7cbc9ea7ba8c9a5363fef048bbc3e68072afc23`.
+The unselected ROM SHA-256 is
+`218e1b7e745ef65add773bc282d4cc8ad63de193ba2202688090bc0e3dccff1e`.
+The scoped packets, ROMs, host logs and original-console transcripts
+are in `Accu64Validation/runs/visible-line-dirty-read-recovery-f1646bedb722-scoped/`.
+The cold Default and same-boot warm ALL landing gate remains with
+the merge queue. [Fixture and decoder](../memory.md#single-dirty-read-victim-during-vi-scanout)

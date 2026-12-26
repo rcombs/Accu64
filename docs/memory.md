@@ -6583,3 +6583,5 @@ can admit a quiet or delayed return. This occurs at the short-gap
 successor opening and at the latest first-load opening. The raw packet and decoder retain the
 successor ages, offer phases, refresh witnesses and signed contrasts
 for those visits.
+
+[Original-console qualification](qualification/memory.md#vdr2-dirty-read-recovery-during-visible-scanout)
