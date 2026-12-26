@@ -1399,10 +1399,41 @@ constant bias from the physical refresh event.
 
 The ROM checks exact phase-dependent distant costs for the
 registers and exact costs for MI_VERSION, cached LW and the
-no-load control throughout the sweep. It retains individual near
-RI and VI return classes and BANK values for comparison. The
-scoped sweep takes longer than the Default budget and uses the
-existing #2497 selection. [VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+no-load control throughout the sweep. ROS1 version 4 also scores
+the return of RI_REFRESH, RI_SELECT and VI_CONTROL around the
+cutoff. Let `p` be the DPC issue phase modulo three. Subtract
+`0, −0.5, +0.5` CPU clocks respectively from the measured issue
+time. Age is that adjusted time relative to the fitted cutoff
+for the numbered opportunity. The quiet cost is `25 + (p == 1)`.
+
+| Adjusted age in CPU clocks | Extra clocks |
+| --- | ---: |
+| Below −4.5 or at least +4.5 | 0 |
+| [−4.5, 0) | 3 |
+| [0, 1.5) | `4 + (p == 0)` |
+| [1.5, 3) | 3 |
+| [3, 4.5) | `1 + (p == 0)` |
+
+The guest considers every interval consistent with the observed
+cost. The RI_REFRESH value and independent cutoff markers must use
+the old side below zero and the new side from zero onward. In
+particular a delayed old RI_REFRESH has exactly three extra clocks.
+The fit requires a common period and cutoff epoch for all
+observations in the capture. Neighboring read brackets constrain
+the period with their own sampling epoch. The period used to label
+opportunities supplies no fixed clock ratio to the verdict.
+Half-clock integer bounds and rational comparisons retain strict
+interval endpoints. Separate feasible pieces are tested for
+disjoint latency classes.
+
+Each dense cut has a training visit and a holdout in an independently
+permuted order. The ROM first checks feasibility with only the
+training visits and independent markers. It then requires a
+solution that includes the holdout with the same constraints.
+The decoder validates the resulting law with an independent
+rational fit and reports a compatible period and cutoff for each
+stage. The scoped sweep uses the existing #2497 selection.
+[VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 ~~~sh
 python3 -B tools/scope_mailbox.py select accu64.z64 ros1.z64 2497 0x0d
