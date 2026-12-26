@@ -5,6 +5,7 @@
 #include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
+#include "refresh_pause.h"
 #include "scratch_code.h"
 #include "test_policy.h"
 
@@ -166,6 +167,10 @@ static unsigned inspect(const struct row *r, bool pause)
     if (!pause && (!s->anchor_valid || s->edge_hi == s->edge_lo || s->edge_hi - s->edge_lo >= 64 ||
                    a - s->edge_hi - CTR_ANCHOR_AGE >= 32))
         errors |= BAD_REFRESH;
+    if (pause && (s->anchor_valid || s->edge_hi == s->edge_lo ||
+                  r->window_open - s->edge_hi < TICKS_FROM_US(2) ||
+                  r->pause_written - s->edge_lo >= 512))
+        errors |= BAD_REFRESH;
     const uint32_t expected = pause ? r->refresh_before & ~RI_ENABLE : r->refresh_before;
     if (!(r->refresh_before & RI_ENABLE) ||
         ((r->refresh_before ^ r->refresh_after) & ~RI_BANK) ||
@@ -205,13 +210,13 @@ static bool measure(struct row *r, bool pause)
         return false;
     }
 
-    uint32_t written = 0;
-    const uint32_t opened = TICKS_READ();
+    struct refresh_pause gate = {.opened = TICKS_READ()};
     if (pause) {
-        GUARD.armed_ri = r->refresh_before;
-        *ri = r->refresh_before & ~RI_ENABLE;
-        sync_bus();
-        written = TICKS_READ();
+        if (!refresh_pause_interior(&GUARD.armed_ri, &gate)) {
+            r->errors = BAD_REFRESH;
+            return false;
+        }
+        r->refresh_before = GUARD.armed_ri;
         settle(TICKS_FROM_US(2));
     }
 
@@ -237,13 +242,20 @@ static bool measure(struct row *r, bool pause)
 
     r->refresh_during = during;
     r->refresh_after = after;
-    r->pause_written = written;
+    r->pause_written = gate.written;
     r->probe_ready = ready;
-    r->window_open = opened;
+    r->window_open = gate.opened;
     r->window_close = closed;
     r->resume = resume;
     r->recovery = pause ? TICKS_READ() - resume : 0;
     r->time = LIVE;
+    if (pause) {
+        /* In the guarded profile the edge times the disable only.
+         * Leave anchor_valid clear. It means the jump itself was gated
+         * to live refresh and must match its sham in score_order. */
+        r->time.edge_lo = gate.lower;
+        r->time.edge_hi = gate.upper;
+    }
     r->errors = inspect(r, pause);
 
     if (!accu_count_phase_cycles(r->time.stamps, &r->cycles))

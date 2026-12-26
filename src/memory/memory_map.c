@@ -5,6 +5,7 @@
 #include "rsp/rsp_vector_issue.h"
 #include "ai/ai_setup.h"
 #include "refresh.h"
+#include "refresh_pause.h"
 #include "dcache/dcache_index_spacing.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
@@ -680,9 +681,10 @@ static void rdram_wide_sweep(struct accu_result *r, unsigned range_index)
 static void rdram_wide_read(struct accu_result *r) { rdram_wide_sweep(r, RDRAM_WIDE_READ_RANGE); }
 static void rdram_wide_write(struct accu_result *r) { rdram_wide_sweep(r, RDRAM_WIDE_WRITE_RANGE); }
 
-enum { RDRAM_DEVICE_STRIDE = 0x800, REF_ROW_TEST_BIT = 1u << 25, RI_REFRESH_ENABLE = 1u << 17 };
+enum { RDRAM_DEVICE_STRIDE = 0x800, REF_ROW_TEST_BIT = 1u << 25 };
 static volatile uint32_t *const ri_refresh = (void *)0xa4700010u;
-static uint32_t saved_refresh, broadcast_select, saved_rows[4];
+static volatile uint32_t saved_refresh;
+static uint32_t broadcast_select, saved_rows[4];
 static unsigned saved_row_count;
 
 /* A broadcast can change several devices in one operation. Restore each saved
@@ -693,7 +695,11 @@ static void restore_broadcast_rows(void)
         write_rdram_register(word_at(RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE + RDRAM_REF_ROW),
                              broadcast_select, saved_rows[i]);
     saved_row_count = 0;
-    *ri_refresh = saved_refresh;
+    if (saved_refresh) {
+        *ri_refresh = saved_refresh;
+        dma_barrier();
+        saved_refresh = 0;
+    }
     restore_rdram_mode();
 }
 
@@ -723,12 +729,18 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
 
     uint32_t address = RDRAM_BROADCAST + RDRAM_REF_ROW;
     accu_memory_map_progress(id, address);
-    saved_refresh = *ri_refresh;
+    saved_refresh = 0;
     saved_row_count = 0;
     accu_on_cleanup(restore_broadcast_rows);
     uint32_t status = mask_cpu_interrupts();
-    *ri_refresh = saved_refresh & ~RI_REFRESH_ENABLE;
-    dma_barrier();
+    struct refresh_pause pause;
+    if (!refresh_pause_interior(&saved_refresh, &pause) ||
+        pause.written - pause.lower >= 512 || (*ri_refresh & (1u << 17))) {
+        restore_broadcast_rows();
+        set_cpu_status(status);
+        accu_exact(r, 1, 0);
+        return;
+    }
     for (unsigned i = 0; i < chips; ++i) {
         saved_rows[i] = read_rdram_register(word_at(RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE + RDRAM_REF_ROW), broadcast_select);
         ++saved_row_count;
