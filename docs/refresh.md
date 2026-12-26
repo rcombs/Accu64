@@ -1636,6 +1636,59 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rsa1.z64 2497 0x0a
 python3 -B tools/check_ri_strobe_admission.py mailbox.bin --check --rows
 ```
 
+### RAM service when RI traffic suppresses a BANK change
+
+#4004 (RMB1) is a cold NTSC scope for the Expansion Pak console with
+the normal optimized RI_REFRESH word. It reuses ROS1's warmed fixed
+LW and OR sequence, H_SYNC 3093, LEAP, empty field and stopped VI.
+The guarded DPC Count origin is read before the final video park.
+The gate keeps the free-running Count epoch and recovers the CPU
+half on both sides of the register return. The six arms read
+RI_REFRESH, RI_SELECT, RI_BANK_STATUS, VI_CONTROL and MI_VERSION,
+or substitute a register-only sham. The target instruction address
+and the surrounding sequence are common to all arms.
+
+Selectors 0 and 1 take register-only observations with different
+neighbor BANK polling cadences and opposite visit orders. Selector
+6 holds the forward order and shortens just the polling loop.
+Selector 7 replaces the intervening polling with an independent
+confirmation after the next nominal opportunity. The first
+confirmation is about 192 Count after the target opportunity. The
+warmed observer then brackets subsequent changes. The decoder
+estimates the period from these outer brackets and uses the
+independent VI_CONTROL timing to constrain the cutoff. A late
+transition inside the target opportunity is retained outside the
+reference fit. Slots with conflicting phase evidence remain
+ambiguous.
+
+Selectors 2–5 place a single uncached read of the primed RAM word
+after the register return, at 0, 12, 32 and 96 extra CPU clocks
+of fixed runway. The same RAM PC and adjacent dependent
+consumer operate in every timed arm. Closing Count stamps from
+the register load establish the half at the RAM opening through
+the known intervening slots. A second triplet times the RAM
+return. The sampler keeps all timed data in registers through
+the first independent confirmation. Cache warming, row prime,
+RAM address, target and confirmation apertures travel in the raw
+packet or its header. [VR4300 manual §§5.4.4 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+
+The ROM scores the Count/phase and BANK witnesses, read values,
+quiet register and RAM costs, and the exact quiet RAM cost
+conditional on an independently witnessed retained BANK. At the
+shortest runway, a VI_CONTROL return with the same three extra
+clocks must still leave RAM blocked above its quiet phase cost.
+At the longest runway that VI_CONTROL arm must return at the
+quiet RAM cost. Intermediate near-edge costs and subslots remain
+available for diagnosis in the raw packet. The RI_BANK_STATUS
+arm records its full status word. This scope measures one
+read-only RAM successor and leaves the deliberately dirty
+two-group restoration experiment open.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rmb-short.z64 4004 2
+python3 -B tools/check_ri_missed_bank.py mailbox.bin --check --json rmb-short.json
+```
+
 ## BANK phase across the automatic refresh gate
 
 ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
