@@ -2904,7 +2904,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 snc1.z64 559 0x180
 python3 -B tools/check_si_sp_neutral_chain.py mailbox.bin --check
 ```
 
-[VR4300 User's Manual §6.3.3, BNEL and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164)
+[VR4300 User's Manual §6.3.3, BNEL and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/si.md#snc1-neutral-pif-serial-chain-through-halted-sp-memory)
 
 ### Direct PIF reply across a Count write
 

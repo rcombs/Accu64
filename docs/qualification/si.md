@@ -3809,3 +3809,73 @@ menu preflight. Its USB command-to-test-end time is 272 ms.
 The forward ROM SHA-256
 `e4732332864572b447b14163ac5d8eb5e4d0197d771540d08f9f46b7872cfd45`
 identifies the scoped archive and exact native comparisons.
+
+## SCB1 RI BANK aperture
+
+The unchanged SCB1 holdout on a direct NTSC boot recorded a
+three-clock late-reply phase excursion. The closest retained
+arm shared the old epoch and matched the first reply phase,
+pre-launch phase and bridge. The warm timer and the next read
+opened 16,395 CPU clocks after return in both arms. The dependent
+reply took 2,244 clocks in the failing arm and 2,049 in the matched
+control, a two-period delay plus three clocks.
+
+Two expanded diagnostic boots retained the original SCB1 worker,
+observations and grade for 1,728 visits each. The forward boot
+caught a 257-clock retained bridge at an opening that requires
+256. The reciprocal boot measured three 125-clock seed-to-return
+intervals where the supported interval is 122. Those cases also
+shifted the projected late phase. This isolated a distinct
+SP-bridge source of late-phase errors in the unguarded fixture.
+
+The repair schedules both dependent reads and the SP crossing
+inside a checked rising RI BANK aperture. The earliest first
+opening was 132 Count ticks after the bracket and the latest
+was 135. The worst bound on the late endpoint was 10,676 ticks
+from the bracket start. The capture retains the edge and setup
+register. Expanded verification passed 1,620 visits in each
+order with the original bridge, seed and late-phase grades.
+The standard 36-visit scopes also passed in both orders.
+
+## SNC1 neutral PIF serial chain through halted SP memory
+
+Cold #559 selectors `0x180` and `0x184` each passed 72 NOP/write
+pairs. The two independent NTSC boots held the VI quiet and
+covered both SP banks and all six guarded DPC opening phases.
+The forward scope runs the retained arm first. The reciprocal
+scope reverses the cell order and runs the written arm first.
+The CPU offers the unchanged `fe000000` at `0xbfc007c0` and
+verifies the idle pre-store state, terminal IRQ and restored data.
+
+The unchanged post costs three clocks modulo 96. Replacing both
+likely branches or replacing the resolved local JR preserves the
+phase. The full chain costs 24 clocks relative to the load-only
+arm. Both Count epochs take 45 Count ticks from the pre-JR stamp
+to landing. The seed-to-cached-return interval is two CPU clocks
+in every written arm. The late dependent read carries back to
+the first serial phase in both epochs. Some raw intervals move
+by an entire 96-clock period, already visible at the pre-JR tap
+in the diagnostic arm.
+
+The provisional reverse grader treated a three-clock opening-age
+rotation as elapsed body time. Its failing samples and their matched
+controls show the first direct PIF reply inside SP reanchors the
+stream. The old-epoch stamps intersect on the serial-reference axis,
+and the projected late phases are zero on that axis.
+
+The source-attested ares `557c46fc` and Mupen `6517cb6c` trials
+with the SCW1 retirement-overlap change match their own retained
+and write arms at the pre-JR tap within the two Count halves. In
+the written arm they take 31
+and 30 Count ticks respectively from pre-JR to the old-epoch
+landing, where original hardware takes 45. The discrepancy is
+already visible before the Count write, persists in both arm
+orders, and is distinct from the two clocks measured from the seed.
+Both models preserve the projected late residue in this synthetic
+scope. The startup game's reported late-reply displacement remains
+outside this post-boot fixture.
+
+SCW1 `0x178`, SRT1 `0x174`, both SCB1 scopes, #2871 `0x03`
+and #559 Default passed their scoped controls. The compact menu
+pass uses the unscoped release ROM. The forward SNC1 ROM SHA-256
+`72cadd6396efe86a50891f7c4e2b27e68c739fbee7d58cdd9f20f0c8e9aa0e49` identifies the archive and exact native replays.
