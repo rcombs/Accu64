@@ -3053,6 +3053,53 @@ Addressed request SHA-256
 `deac17adf1d86829edbf7718fb6558230e859077ef8cbaf024a1146511a00748`.
 [Fixture and decoder](../refresh.md#bank-visibility-and-single-load-ram-admission)
 
+## ROS1 register return at a BANK opportunity
+
+Two reciprocal direct SummerCart64 NTSC boots at H_SYNC 2047
+pass all 1,156 visits each. The 3093 cross-check passes all 470.
+All three use LW PC `0x80216240`. The stopped VI, warmed neighbor
+polls and DPC-relative Count gate are retained in each packet.
+The neighboring reference predicts all 3,892 held-out BANK
+brackets. Independent markers constrain the read cutoff for
+both BANK directions and all three CPU/RCP residues on each boot.
+`0x0d` and `0x0e` each have fully contained −12…+12-clock
+cutoff-relative apertures in all six phases and both directions
+for all six timed arms.
+
+| Slot | Quiet CPU clocks | Extra clocks observed near cutoff |
+| --- | --- | --- |
+| RI_REFRESH | 25, 26, 25 by residue | +1 through +5 |
+| RI_SELECT | 25, 26, 25 by residue | +1 through +5 |
+| VI_CONTROL | 25, 26, 25 by residue | +1 through +5 |
+| MI_VERSION | 15, 15, 14 by residue | 0 |
+| Cached alias | 4 | 0 |
+| No load | 3 | 0 |
+
+Across the three boots, 41 delayed RI_REFRESH reads return the
+old BANK bit and 46 return the new bit. RI_SELECT and VI_CONTROL
+both exhibit the delay with stable values, while MI_VERSION and
+the two resident controls retain their exact quiet costs.
+The observations associate the extra wait with selected register
+addresses near the refresh opportunity. The scope leaves the
+internal sample point and the bias between visible cutoff and
+physical refresh time unresolved. The per-phase return classes,
+raw Count halves and missed-toggle witnesses are in the archive.
+
+Both pinned native engines complete all 1,156 functional
+visits. The selected ares passes the exact timing checks.
+Mupen has 16 one-clock quiet mismatches on the two RI ports.
+Both engines return the measured near-cutoff arms at their own
+quiet phase costs. The ROM scores the stable exact controls and
+retains the near RI/VI classes as observations.
+
+The full reciprocal paths take about 660–664 ms of guest Count.
+The 3093 cross-check takes about 404 ms. The existing #2497 Default
+and RBH1 holdout pass on the candidate. Forward ROM SHA-256
+`c2db90a062355b99ae4ae6983cb159f48a1d157a3c9115a57c53bd8c0200c68e`.
+Addressed request SHA-256
+`caf1fec0a4414310f3ab7090e98c1b238622d16b2fb773ff7418811fec03430e`.
+[Fixture and decoder](../refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
+
 ## RCD1 cached and uncached BANK admission
 
 The two #2497 RCD1 profiles each passed 492 visits on two independent
