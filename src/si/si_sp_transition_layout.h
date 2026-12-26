@@ -6,6 +6,8 @@
 #define SRT_FORWARD 0x16c
 #define SRT_REVERSE 0x170
 #define SRT_COUNT_BRIDGE 0x174
+#define SCW_FORWARD 0x178
+#define SCW_REVERSE 0x17c
 #define SRT_CALLER SIL_RUNNER
 #define SRT_BODY 0xa4001200
 #define SRT_RETURN_DMEM 0xa4000280
@@ -15,6 +17,10 @@
 #define SRT_BANK_SETTLE 128
 #define SRT_BODY_WORDS 16
 #define SRT_LANDING_WORDS 8
+#define SCW_WORDS 16
+#define SCW_JUMP_WORD 12
+#define SCW_READ_WORD 3
+#define SCW_BRANCH_WORD 8
 
 #define SRT_REF 0
 #define SRT_OPEN 12

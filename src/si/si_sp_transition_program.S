@@ -231,4 +231,35 @@ srt_count_landing:
     .balign 32
 srt_count_write:
     mtc0    $zero,$9
+
+/* SCW1 enters directly in the chosen SP bank. Word zero or one of the
+   last six slots is replaced by MTC0. The optional early MFC0 is two
+   slots from the first write and has two independent successors before
+   the final six slots (VR4300 UM Ch. 19). The final JR and its filled
+   delay slot are the same in every arm. */
+    .balign 64
+    .globl scw_body, scw_read, scw_branch
+scw_body:
+    nop
+    ori     $t1,$zero,1
+    ori     $t3,$zero,2
+    or      $t2,$zero,$zero
+    ori     $t1,$zero,3
+    ori     $t3,$zero,4
+    .rept SCW_JUMP_WORD-6
+    nop
+    .endr
+    jr      $ra
+     addiu  $t0,$t0,1
+    .org scw_body + 4*SCW_WORDS
+scw_read:
+    mfc0    $t2,$9
+/* The copied branch at word 8 skips the sentinel at word 10.
+   Move the original tail one word so the same number of instructions
+   retire between the warm observations. */
+scw_branch:
+    b       1f
+     nop
+    addiu   $t0,$t0,2
+1:
     .set pop

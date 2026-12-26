@@ -13,6 +13,11 @@ enum {
     SRT_COUNT_CELLS = SRT_PHASES * SRT_BANKS * 2 * 2,
     SRT_COUNT_ROWS = 2 * SRT_COUNT_CELLS, SRT_WRITE_SLOT = 3,
     SRT_SNAPSHOTS = 6,
+    SCW_MAGIC = 0x53435731, /* SCW1 */
+    SCW_GAPS = 7, SCW_EARLY_READ = 1, SCW_LOCAL_BRANCH = 2,
+    SCW_VARIANTS = 2 * SCW_GAPS + 2,
+    SCW_PAIRS = SCW_VARIANTS * SRT_PHASES * SRT_BANKS,
+    SCW_ROWS = 2 * SCW_PAIRS,
 };
 
 struct srt_sample {
@@ -29,11 +34,12 @@ struct srt_packet {
     uint32_t magic, version, profile, expected, count, flags, stride, origin;
     uint32_t caller, load, returned, body, destination[SRT_BANKS], original, elapsed;
     uint32_t sp[2][SRT_SNAPSHOTS], refresh[2], video[2];
-    struct srt_row rows[SRT_ROWS];
+    struct srt_row rows[];
 };
 struct srt_backup {
-    uint32_t body[SRT_BODY_WORDS], landing[SRT_BANKS][SRT_LANDING_WORDS];
+    uint32_t body[SRT_BODY_WORDS], landing[SRT_BANKS][SCW_WORDS];
     uint32_t count, compare, cause;
+    unsigned landing_words;
     bool active, reset_epoch;
 };
 static const uint32_t srt_destination[SRT_BANKS] SRT_CONST = {SRT_RETURN_IMEM, SRT_RETURN_DMEM};
@@ -49,7 +55,8 @@ _Static_assert((2 * SRT_IDLE_AGE) % SRT_PERIOD == 0 &&
                offsetof(struct srt_sample, worker) == SRT_WORKER_PC &&
                sizeof(struct srt_row) == 172 && offsetof(struct srt_packet, rows) == 128 &&
                SRT_COUNT_ROWS <= SRT_ROWS &&
-               sizeof(struct srt_packet) + sizeof(struct srt_backup) <= ACCU_probe_packet_BYTES &&
+               sizeof(struct srt_packet) + SCW_ROWS * sizeof(struct srt_row) +
+                   sizeof(struct srt_backup) <= ACCU_probe_packet_BYTES &&
                (SRT_RETURN_IMEM ^ SRT_RETURN_DMEM) == 0x1000 &&
                SRT_BODY + sizeof srt_bodies[0] <= SRT_RETURN_IMEM,
                "SRT1 packet and non-overlapping SP code layout");
@@ -78,7 +85,7 @@ static SRT_CODE bool srt_restore(void)
         return true;
     bool restored = srt_write(SRT_BODY, save->body, SRT_BODY_WORDS);
     for (unsigned i = 0; i < SRT_BANKS; ++i)
-        restored &= srt_write(srt_destination[i], save->landing[i], SRT_LANDING_WORDS);
+        restored &= srt_write(srt_destination[i], save->landing[i], save->landing_words);
     save->active = !restored;
     return restored;
 }
@@ -99,21 +106,23 @@ static SRT_CODE void srt_cleanup(void)
     }
 }
 
-static SRT_CODE bool srt_save_and_install(void)
+static SRT_CODE bool srt_save_and_install(bool window)
 {
     volatile struct srt_backup *const save = srt_saved();
     volatile const uint32_t *const body = (const void *)SRT_BODY;
+    save->landing_words = window ? SCW_WORDS : SRT_LANDING_WORDS;
     for (unsigned i = 0; i < SRT_BODY_WORDS; ++i)
         save->body[i] = body[i];
     for (unsigned bank = 0; bank < SRT_BANKS; ++bank) {
         volatile const uint32_t *const dest = (const void *)(uintptr_t)srt_destination[bank];
-        for (unsigned i = 0; i < SRT_LANDING_WORDS; ++i)
+        for (unsigned i = 0; i < save->landing_words; ++i)
             save->landing[bank][i] = dest[i];
     }
     save->active = true;
-    for (unsigned bank = 0; bank < SRT_BANKS; ++bank)
-        if (!srt_write(srt_destination[bank], srt_landing, SRT_LANDING_WORDS))
-            return false;
+    if (!window)
+        for (unsigned bank = 0; bank < SRT_BANKS; ++bank)
+            if (!srt_write(srt_destination[bank], srt_landing, SRT_LANDING_WORDS))
+                return false;
     return true;
 }
 
@@ -352,9 +361,12 @@ static SRT_CODE void srt_grade_count(struct accu_result *result, volatile struct
     }
 }
 
+#include "si_sp_count_window.inc"
+
 static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profile)
 {
-    const bool count_bridge = profile == SRT_COUNT_BRIDGE;
+    const bool window = profile == SCW_FORWARD || profile == SCW_REVERSE;
+    const bool count_bridge = profile == SRT_COUNT_BRIDGE || window;
     if (count_bridge) {
         struct accu_scope_selection selection;
         if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
@@ -381,13 +393,15 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     accu_on_cleanup(srt_cleanup);
 
     volatile struct srt_packet *const p = UncachedAddr(ACCU_SCRATCH(probe_packet));
-    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof *p);
-    memset((void *)p, 0, sizeof *p);
+    const unsigned capacity = window ? SCW_ROWS : SRT_ROWS;
+    const size_t packet_bytes = sizeof *p + capacity * sizeof p->rows[0];
+    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), packet_bytes);
+    memset((void *)p, 0, packet_bytes);
     const uint32_t start = C0_COUNT();
-    p->magic = SRT_MAGIC;
+    p->magic = window ? SCW_MAGIC : SRT_MAGIC;
     p->version = 1;
     p->profile = profile;
-    p->expected = count_bridge ? SRT_COUNT_ROWS : SRT_ROWS;
+    p->expected = profile == SRT_COUNT_BRIDGE ? SRT_COUNT_ROWS : capacity;
     p->stride = sizeof(struct srt_row);
     p->caller = SRT_CALLER;
     p->load = SRT_CALLER + 4 * (srt_read - srt_caller);
@@ -405,14 +419,16 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     uint32_t origin;
     if (bytes > ACCU_si_stream_code_BYTES || !(p->refresh[0] & SIR_RI_ENABLE) ||
         (p->sp[0][0] & 0xdu) != 1u || p->sp[0][3] || p->sp[0][4] || accu_refresh_devices_busy() ||
-        !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin) || !srt_save_and_install()) {
+        !accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin) || !srt_save_and_install(window)) {
         p->flags |= SRT_BAD_SETUP;
     } else {
         p->origin = origin;
         p->video[0] = video[0];
         p->video[1] = video[9];
         accu_install_code((void *)SRT_CALLER, srt_caller, bytes);
-        if (count_bridge)
+        if (window)
+            scw_collect(p, profile == SCW_REVERSE);
+        else if (count_bridge)
             srt_collect_count(p);
         else
             srt_collect(p, profile == SRT_REVERSE);
@@ -433,7 +449,9 @@ static SRT_CODE void si_sp_transition(struct accu_result *result, unsigned profi
     p->elapsed = count_bridge ? 0 : C0_COUNT() - start;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
-        if (count_bridge)
+        if (window)
+            scw_grade(result, p);
+        else if (count_bridge)
             srt_grade_count(result, p);
         else
             srt_grade(result, p);
