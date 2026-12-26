@@ -27,6 +27,7 @@
 #include "si_wr64_refresh_layout.h"
 #include "si_write_status_layout.h"
 #include "si_pif_fetch_layout.h"
+#include "si_sp_transition_layout.h"
 #include "scope_mailbox.h"
 
 #include <rdk.h>
@@ -1976,13 +1977,14 @@ static const struct accu_parameter_range ranges_559[] = {
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     /* Includes the WR64B return, history and phase controls. */
-    {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing and status"},
-    {SIR_TRAIN_PAUSED, PPC_FULL, 4, "PIF read train and parser"},
+    {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing"},
+    {SIR_TRAIN_PAUSED, PPC_FULL, 4, "PIF train and parser"},
     {PUR_SCOPE, PFD_SCOPE, 4, "PIF upload and parser"},
     {PXS_SCOPE, RDS_APERTURE_SCOPE, 4, "PIF IRQ phase"},
-    {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing controls"},
+    {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing"},
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
+    {SRT_FORWARD, SRT_COUNT_BRIDGE, 4, "SP return"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2531,6 +2533,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_parser_padding.inc"
 #include "si_neutral_turn.inc"
 #include "si_pif_fetch.inc"
+#include "si_sp_transition.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
@@ -2543,6 +2546,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     if (profile == PFR_FORWARD || profile == PFR_REVERSE) {
         si_pif_fetch_scope(result, profile);
+        return;
+    }
+    if (profile == SRT_FORWARD || profile == SRT_REVERSE || profile == SRT_COUNT_BRIDGE) {
+        si_sp_transition(result, profile);
         return;
     }
     if (profile == PUS_SCOPE) {

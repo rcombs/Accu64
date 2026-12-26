@@ -1,0 +1,41 @@
+#ifndef ACCU64_SI_SP_TRANSITION_LAYOUT_H
+#define ACCU64_SI_SP_TRANSITION_LAYOUT_H
+
+#include "si_idle_read_layout.h"
+
+#define SRT_FORWARD 0x16c
+#define SRT_REVERSE 0x170
+#define SRT_COUNT_BRIDGE 0x174
+#define SRT_CALLER SIL_RUNNER
+#define SRT_BODY 0xa4001200
+#define SRT_RETURN_DMEM 0xa4000280
+#define SRT_RETURN_IMEM 0xa4001280
+#define SRT_PIF 0xbfc007c8
+#define SRT_IDLE_AGE 8256
+#define SRT_BANK_SETTLE 128
+#define SRT_BODY_WORDS 16
+#define SRT_LANDING_WORDS 8
+
+#define SRT_REF 0
+#define SRT_OPEN 12
+#define SRT_RETURNED 24
+#define SRT_LATE_OPEN 36
+#define SRT_LATE_CLOSE 48
+#define SRT_ENTRY 60
+#define SRT_LANDING 64
+#define SRT_VALUE 68
+#define SRT_USED 72
+#define SRT_DIRECT_STATUS 76
+#define SRT_FILTERED 80
+#define SRT_MARKER 84
+#define SRT_FIRST_WORD 88
+#define SRT_LATE_WORD 92
+#define SRT_TAGS 96
+#define SRT_EDGE 104
+#define SRT_BANK_WORD 112
+#define SRT_ORIGIN 116
+#define SRT_STATUS 120
+#define SRT_WORKER_PC 124
+#define SRT_SAMPLE_BYTES 128
+
+#endif
