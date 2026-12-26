@@ -5307,6 +5307,27 @@ The request SHA-256 is
 The ROMs, receipts, raw captures and analysis are under
 `Accu64Validation/runs/vi-closed-filter-same-field-131a598cf0a3-scoped/`.
 
+#### VRW1 independent same-field intervals
+
+[#2414 argument 32](../cpu.md#independent-irq-and-read-intervals-within-a-field)
+passed 1,944 checks on one original NTSC SummerCart64 direct boot and
+each of four warm dispatches. Compact Default passed on a separate
+boot and at both ends of the warm sequence. Arguments 25–28 passed
+between the warm argument-32 dispatches.
+
+Each path recorded 360 fields. Every field admitted a constant-period
+fit to its first-high Cause samples. All three paths exercised three-line
+gaps of 11,916 and 11,917 RCP clocks and seven-line gaps of 27,805 and
+27,806. The 3,240 early reads used the 75-slot deadline 863 times and
+the 76-slot deadline 2,377 times. The new captures did not reproduce
+the archived equal-span or successor-gap reversals. The comparison
+leaves the cause of the archived reversals unresolved.
+
+The request SHA-256 is
+`dcd1756eed96977b698291bea5d8acc3a55f516a9e5e879ec6f7ed9405e6c45a`.
+The full Count and Cause packets, ROMs, reference replay and analysis
+are under `Accu64Validation/runs/vi-closed-filter-interval-reversal-dcd1756eed96-scoped/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
