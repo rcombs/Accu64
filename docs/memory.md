@@ -6622,6 +6622,37 @@ for those visits.
 
 [Original-console qualification](qualification/memory.md#vdr2-dirty-read-recovery-during-visible-scanout)
 
+### Quiet dirty-victim successor recovery
+
+`RUN 4001 7` and `RUN 4001 8` run the QPR1 forward and reverse
+sweeps. `RUN 4001 9` runs the compact comparison. They use the
+original VDR demand at physical `0x406000`, its `0x406100` uncached
+primer, and the same load, dependent use and successor PCs. Both
+original closed-video VI ages, +240 and +984 Count from the compare,
+remain controls. The first load opens at DPC-relative phase 1 or 4,
+covering the same three-clock phase at opposite Count halves.
+Successor phase follows from its own Count taps at the fixed LW.
+
+The original victim at `0x404000` and the sibling at `0x504000`
+have one D-cache index. The sweep compares the original peers
+`0x408810` and `0x508810`, the exact original victim row at
+`0x404010`, and another row at the same peer cache index,
+`0x408010`. With the sibling victim it repeats the two original
+peers and samples the exact sibling victim row at `0x504010`.
+These coordinates describe the placement and low address bits.
+The packet retains the exact addresses for comparison.
+
+The full profiles step the original and exact-row paths from 11
+through 42 CPU clocks, then sample 48–50 and 63–65. The crossed
+placements run 11–26 with the gaps at 35–37 and 63–65. Prefix-only
+and resident visits distinguish the lead response from peer
+service. The guest grades exact lead and peer clocks, payload,
+backing words and tags. The report keeps the absolute VI and
+RI brackets and the signed clean-to-dirty difference. Decode a
+QPR1 payload with `python3 -B tools/check_quiet_peer_return.py raw.bin`.
+[Original-console qualification](qualification/memory.md#qpr1-quiet-dirty-victim-successor-recovery)
+
+
 #### First visible demand collision
 
 Parameters `3` and `4` sweep only the prefix at VI line 96. Both
