@@ -6585,3 +6585,39 @@ successor ages, offer phases, refresh witnesses and signed contrasts
 for those visits.
 
 [Original-console qualification](qualification/memory.md#vdr2-dirty-read-recovery-during-visible-scanout)
+
+#### First visible demand collision
+
+Parameters `3` and `4` sweep only the prefix at VI line 96. Both
+hold the horizontal window open. The control gives VI an entire
+field with an empty vertical window before sampling. The visible
+arm uses the original scanout plane and vertical window. Each age
+has separate clean and dirty visits at all six guarded CPU phases.
+Parameter `4` reverses the window, age and victim order and rotates
+the reversed phase order to vary its relation to field parity.
+The fixed demand load, last uncached row primer and cache indices
+are shared with the recovery profiles.
+
+The VDR3 packet keeps the VI Cause edge bracket, Count opening and
+closing triplets, and RI_REFRESH before and after the cut. The decoder
+exposes the realized opening stamp phase and the next clock's load
+issue phase, the edge-to-opening bracket, and the dependent-load
+response in CPU clocks. The RI readings describe BANK and refresh
+configuration at the endpoints of the cut.
+
+The ROM grades the empty-window response on every visit. At +1000
+Count the visible arm must match it within two CPU clocks. At +1024
+the visible load must take 52–76 CPU clocks. Openings closer to the
+collision, including +1016, can return early or stall in overlapping
+edge brackets and remain timing observations. The opening, setup
+and payload guards still apply. Default retains all 48 recovery
+visits and includes the two graded ages at phases 1 and 4 for both
+windows and victim states. The compact schedule advances the line
+within each window at the existing constant scanout row offset.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vdr-edge.z64 4001 3
+python3 -B tools/check_visible_dirty_read.py raw.bin > rows.json
+```
+
+[Admission sweep qualification](qualification/memory.md#vdr3-visible-demand-admission-edge)
