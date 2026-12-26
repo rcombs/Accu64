@@ -1440,6 +1440,68 @@ python3 -B tools/scope_mailbox.py select accu64.z64 ros1.z64 2497 0x0d
 python3 -B tools/check_ri_own_strobe.py mailbox.bin --check --json visits.json --table folded.tsv
 ~~~
 
+### Low and high reads in the RI_REFRESH poll
+
+#4003 runs on a cold NTSC scope boot with an Expansion Pak. Parameter
+`0` exports `RAH1`, the last low read and first high read from the
+#1588 anchor loop. The copied loop retains the fixed LW and branch PCs,
+the load-use gap, the AND-to-branch dependency, and the 13-Count branch
+and compensation. Its seen-low delay slot retains the raw RI word. The
+tap saves the low opening and first return from the original service
+difference, the optional low delay-slot stamp on the compensation path,
+and both high return stamps. The existing stamps cannot resolve the CPU
+half of each low/high read. The snapshot runs after the first high read
+and before the original validator. The untouched #1588 scope is the
+independent control.
+
+The two console boots kept the 17-Count issue gap on all 240 tapped
+visits. The final low read returned at 12 or 13 Count. The first high
+read returned at 12–15 Count. The original rule substitutes the second
+high stamp for a first return of 12 Count, giving the existing
+30–32 Count aperture. The tap scores the original anchor verdict,
+the exact issue gap, the aperture, and the raw low/high BANK values.
+
+Parameters `1` and `2` export `RAD1` in opposite orders. Each parks
+VI at H_SYNC 3093 and crosses an empty field before stopping scanout.
+The sampler uses the guarded DPC phase origin, measures both BANK
+directions in all six CPU-clock phases, and runs four schedules at each
+offset from the next predicted opportunity. Each schedule places either
+a real RI_REFRESH predecessor or a sham at the same scheduled issue.
+The target uses either an adjacent OR or an independent ADDIU followed by
+a dependent AND. The target LW has a fixed PC. The two arms share its
+opening and closing sites. The predecessor opening and closing triplets
+recover the target opening half through the known intervening instruction
+slots. The packet records the actual target phase and gap when the
+predecessor stretches. The uncached prime and the pre-BANK witness
+stores complete before the DPC gate. The timed segment uses warmed
+instructions and registers through the target closing triplet.
+
+The quiet and late controls score a 34-CPU-clock gap from the predecessor
+slot to the target. Target service takes 25 or 26 CPU clocks with the
+separated consumer and exactly one more with the adjacent OR, at every
+quiet and late phase with either predecessor. Near the edge, use the
+neighboring BANK brackets to project the opportunity and the read about
+192 Count later to check whether BANK changed. The decoder holds out
+the brackets from every fifth visit when fitting the clock. These
+near-edge values are observations. The guest scores the schedule,
+timestamp spacing, read metadata, and data dependencies.
+
+In 40 directed visits across the two console boots, the target issued
+after the fitted opportunity and still read old BANK. All 40 had a real
+predecessor, whose old-BANK read added three CPU clocks and moved the
+target to a 37-clock gap. BANK was still old at the later confirmation.
+These visits occurred with both consumers and in both BANK directions.
+They show that a separated consumer can still stretch near refresh, and
+that prior RI traffic can change BANK behavior beyond the target's own
+return. Treat the directed opportunity intervals as bounds, with
+sub-cycle cutoff placement unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 anchor-tap.z64 4003 0
+python3 -B tools/scope_mailbox.py select accu64.z64 anchor-directed.z64 4003 1
+python3 -B tools/check_ri_anchor_service.py mailbox.bin --check --json anchor.json
+```
+
 ### BANK visibility and single-load RAM admission
 
 Parameters `0x0a` and `0x0b` of #2497 run the RSA1 sweep in opposite
