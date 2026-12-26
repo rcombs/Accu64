@@ -1503,6 +1503,61 @@ python3 -B tools/scope_mailbox.py select accu64.z64 ros1.z64 2497 0x0d
 python3 -B tools/check_ri_own_strobe.py mailbox.bin --check --json visits.json --table folded.tsv
 ~~~
 
+### RDRAM admission relative to the register cutoff
+
+#2497 selectors `0x10` and `0x11` run the RRA1 visits in opposite
+orders on direct cold NTSC boots. RRA1 checks the inherited stopped
+VI state with H_SYNC 2047, V_SYNC 0 and unchanged LEAP. It leaves
+refresh enabled, blanks the VI window for the sweep, and checks
+restoration after the last visit. Each run spans one continuous
+oscillator epoch.
+
+The warmed `ros_ram_sampler` gates its opening against the shared
+DPC origin. The ROM verifies the realized phase and retains the
+opening, dependent close and post-SYNC Count triplets. The same
+copied opcode slot runs an allocating SW, a cold LW, a resident LW,
+an uncached RDRAM LW or a separate RI_REFRESH marker. The memory
+visits prime a clean row in the same 2 KiB page as the target.
+Cross-page controls use the adjacent page with the same prime
+sequence. The dependent use precedes the closing stamp and the
+post-operation BANK confirmations. Indexed tags, returned values,
+backing words before and after store writeback, and adjacent guard
+words are checked on the cartridge.
+
+The guest scores the resident LW throughout the sweep, exact distant
+controls and a common six-slot RI fit across the two BANK directions.
+The quiet latencies in CPU clocks are indexed by DPC phase modulo
+three.
+
+| Arm | Phase 0 | Phase 1 | Phase 2 |
+| --- | ---: | ---: | ---: |
+| Allocating SW | 40 | 41 | 40 |
+| Cold LW | 37 | 38 | 37 |
+| Resident LW | 4 | 4 | 4 |
+| Uncached LW | 36 | 36 | 35 |
+| Cross-page SW | 48 | 48 | 47 |
+| Cross-page cold LW | 45 | 45 | 44 |
+| Cross-page uncached LW | 43 | 44 | 43 |
+| RI_REFRESH | 25 | 26 | 25 |
+
+An independently confirmed missing BANK toggle stays in the raw
+packet and contributes no marker inequality. The host fits the
+remaining markers with the six-slot time-and-bit rules above.
+Ordinals come from local gaps between observed BANK changes. The
+nominal 1972-Count period labels those gaps. The fitted period and
+read cutoff are free, and the neighboring BANK reads retain their
+own epoch. The host projects the held-out markers and each memory
+issue over the entire feasible time-and-bit region. Memory issue uses
+its measured timestamp directly. The half-clock residue correction
+applies to the register marker. The near-memory onset and release
+brackets are observational and retain separate BANK directions and
+sweep orders.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 admission.z64 2497 0x10
+python3 -B tools/check_ros1_ram_admission.py mailbox.bin --check > admission.json
+~~~
+
 ### Low and high reads in the RI_REFRESH poll
 
 #4003 runs on a cold NTSC scope boot with an Expansion Pak. Parameter
