@@ -10,6 +10,8 @@
     .globl adr_image, adr_loop, adr_spacer, adr_end
     .globl adr_sync, adr_late
     .globl adr_warm_limit, adr_anchor_dispatch, adr_epoch, adr_epoch_end, adr_epoch_preload
+    .globl adr_epoch_control, adr_admission, adr_admission_end
+    .globl adr_admission_log, adr_log
 
     .macro itags first, lines, dest
     lui     $t0,ADR_CODE >> 16
@@ -115,8 +117,10 @@ adr_sync:
     nop
 .Lsync_second:
     mfc0    $v1,$9
+adr_log:
     sw      $t3,ADR_STAMP($a1)
     sw      $t4,ADR_STAMP+4($a1)
+.Llog_more:
     sw      $t5,ADR_STAMP+8($a1)
     sw      $t6,ADR_STAMP+12($a1)
     sw      $t7,ADR_STAMP+16($a1)
@@ -279,8 +283,10 @@ adr_epoch:
     sw      $t4,ADR_ARM_CAUSE+4($a1)
     compare_poll .Lepoch_ready
 .Lepoch_ready:
+adr_epoch_control:
     lui     $t0,ADR_PRIME >> 16
     ori     $t0,$t0,ADR_PRIME & 0xffff
+.Lepoch_prime:
     lw      $s3,0($t0)
     lw      $v1,ADR_LENGTH($a1)
     lw      $t0,ADR_LAUNCH_AGE($a1)
@@ -352,4 +358,47 @@ adr_epoch_preload:
 
     .org adr_image + ADR_EPOCH_BYTES
 adr_epoch_end:
+adr_admission:
+    /* Matched control writes on the same Count/VI compare. Only the
+       control data changes. This runs well ahead of the timed opening. */
+    lw      $t1,ADR_ADMISSION_MODE($a1)
+    lui     $t0,0xa440
+    mfc0    $t2,$9
+    sw      $t1,0($t0)
+    sync
+    mfc0    $t3,$9
+    sw      $t2,ADR_CONTROL_EDGE($a1)
+    sw      $t3,ADR_CONTROL_EDGE+4($a1)
+    lw      $t1,ADR_ADMISSION_MASK($a1)
+    lui     $t0,0xa470
+    beqz    $t1,1f
+     nop
+    /* RI STATUS is a separate mask companion. The blind refill and
+       isolated load never issue this pre-terminal RI access. */
+    mfc0    $t2,$9
+    lw      $t1,28($t0)
+    mfc0    $t3,$9
+    sw      $t2,ADR_MASK_BEFORE($a1)
+    sw      $t1,ADR_MASK_BEFORE+4($a1)
+    sw      $t3,ADR_MASK_BEFORE+8($a1)
+1:  lui     $t0,ADR_PRIME >> 16
+    b       .Lepoch_prime
+     ori    $t0,$t0,ADR_PRIME & 0xffff
+
+adr_admission_log:
+    /* The second SYNC Count sample has completed. Witness the dirty
+       mask before timestamp or tag logging can change it. */
+    lui     $t9,0xa470
+    mfc0    $t1,$9
+    lw      $a3,28($t9)
+    mfc0    $t2,$9
+    sw      $t1,ADR_MASK_AFTER($a1)
+    sw      $a3,ADR_MASK_AFTER+4($a1)
+    sw      $t2,ADR_MASK_AFTER+8($a1)
+    sw      $t3,ADR_STAMP($a1)
+    b       .Llog_more
+     sw     $t4,ADR_STAMP+4($a1)
+
+    .org adr_image + ADR_ADMISSION_BYTES
+adr_admission_end:
     .set pop

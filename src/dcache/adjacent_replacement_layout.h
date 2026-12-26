@@ -15,6 +15,7 @@
 #define ADR_LATE_PAD     (ADR_SPACER + 4 * ADR_GAP + 0x240)
 #define ADR_BYTES        (ADR_LATE_PAD + 4 * ADR_GAP + 0x20)
 #define ADR_EPOCH_BYTES  (ADR_BYTES + 0x500)
+#define ADR_ADMISSION_BYTES (ADR_EPOCH_BYTES + 0x100)
 #define ADR_FIRST_I      ((0x300 - ADR_PAD) / 32)
 #define ADR_I_LINES      (ADR_FIRST_I + ADR_GAP / 8)
 /* The short controls use RI BANK. VI-anchored walks use the line-2 compare. */
@@ -49,6 +50,11 @@
 #define ADR_ARM_CAUSE    0x510
 #define ADR_MARKER       0x518
 #define ADR_MARKER_PRE   0x51c
+#define ADR_ADMISSION_MODE 0x528
+#define ADR_ADMISSION_MASK 0x52c
+#define ADR_CONTROL_EDGE 0x530
+#define ADR_MASK_BEFORE  0x538
+#define ADR_MASK_AFTER   0x544
 
 /* Relative to the first positive Cause observation, in Count ticks. */
 #define ADR_EPOCH_LEAD   192

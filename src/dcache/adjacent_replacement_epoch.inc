@@ -32,10 +32,16 @@ static void epoch_plan(struct epoch_row *s, unsigned cell, bool reverse)
     }
 }
 
-static void epoch_visit(struct epoch_row *s)
+static void epoch_visit(struct epoch_row *s, struct admission_row *admission)
 {
     struct row *const r = &s->walk.walk;
     const bool marker = s->kind & EPOCH_MARKER;
+    if (admission) {
+        LIVE.admission_mode = s->kind & ADMISSION_STOPPED ? 0 : 2;
+        LIVE.admission_mask = !!(s->kind & ADMISSION_STATUS);
+        memset(LIVE.mask_before, 0, sizeof LIVE.mask_before);
+        __asm__ volatile("move %0,$sp" : "=r"(admission->sp));
+    }
     LIVE.length = r->length;
     LIVE.launch_age = s->walk.delay;
     LIVE.marker = marker;
@@ -43,6 +49,12 @@ static void epoch_visit(struct epoch_row *s)
     void (*const run)(const volatile void *, struct live *, unsigned, unsigned) = (void *)ADR_CODE;
     run(marker ? (const volatile void *)ri_refresh : (const volatile void *)ADR_DEMAND, &LIVE, LINE, 0);
 
+    if (admission) {
+        admission->control = vi[0];
+        memcpy(admission->control_edge, LIVE.control_edge, sizeof admission->control_edge);
+        memcpy(admission->mask_before, LIVE.mask_before, sizeof admission->mask_before);
+        memcpy(admission->mask_after, LIVE.mask_after, sizeof admission->mask_after);
+    }
     /* These reads come after both close brackets and the tag snapshots.
        Keep their real line labels. A poll can miss an opportunity. */
     uint32_t poll_end;
@@ -90,26 +102,32 @@ static void epoch_visit(struct epoch_row *s)
     }
 }
 
-static void measure_epoch(bool reverse)
+static bool install_epoch(bool admission)
 {
     /* Install the alternate anchor and extend the in-image I-cache warm
        pass. Neither patch changes any instruction in the timed loop. */
-    accu_install_code((void *)(ADR_CODE + ADR_BYTES), adr_epoch, ADR_EPOCH_BYTES - ADR_BYTES);
-    const uint32_t warm = (adr_warm_limit[0] & 0xffff0000u) | ADR_EPOCH_BYTES;
+    const unsigned bytes = admission ? ADR_ADMISSION_BYTES : ADR_EPOCH_BYTES;
+    accu_install_code((void *)(ADR_CODE + ADR_BYTES), adr_epoch, bytes - ADR_BYTES);
+    const uint32_t warm = (adr_warm_limit[0] & 0xffff0000u) | bytes;
     const uint32_t dispatch = 0x10000000u | (uint16_t)(adr_epoch - adr_anchor_dispatch - 1);
     accu_install_code((void *)(uintptr_t)(ADR_CODE + 4 * (adr_warm_limit - adr_image)), &warm, 4);
     accu_install_code((void *)(uintptr_t)(ADR_CODE + 4 * (adr_anchor_dispatch - adr_image)), &dispatch, 4);
     patch(LINE, 0);
 
-    if (4 * (adr_epoch_end - adr_image) != ADR_EPOCH_BYTES ||
-        !accu_vi_start_scanout(2, 0, EMPTY_WINDOW)) {
+    return 4 * (adr_epoch_end - adr_image) == ADR_EPOCH_BYTES &&
+           accu_vi_start_scanout(2, 0, EMPTY_WINDOW);
+}
+
+static void measure_epoch(bool reverse)
+{
+    if (!install_epoch(false)) {
         PACKET.flags |= BAD_SETUP;
         return;
     }
     for (unsigned i = 0; i < EPOCH_CELLS; ++i) {
         struct epoch_row row;
         epoch_plan(&row, reverse ? EPOCH_CELLS - 1 - i : i, reverse);
-        epoch_visit(&row);
+        epoch_visit(&row, NULL);
         PACKET.epoch[PACKET.complete++] = row;
         PACKET.flags |= row.walk.walk.flags;
     }

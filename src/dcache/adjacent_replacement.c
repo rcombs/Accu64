@@ -48,6 +48,15 @@ enum {
     EPOCH_CELLS = EPOCH_AGES * EPOCH_ARMS + EPOCH_QUIET + EPOCH_LONG,
     EPOCH_MARKER = 1, EPOCH_HOLDOUT = 2,
 };
+enum {
+    ADMISSION_FORWARD = 7, ADMISSION_REVERSE,
+    ADMISSION_CUTS = 60, ADMISSION_ARMS = 5, ADMISSION_QUIET = 18,
+    ADMISSION_MASKS = 12, ADMISSION_ISOLATED = 24,
+    ADMISSION_BLOCK = ADMISSION_CUTS * ADMISSION_ARMS + ADMISSION_QUIET +
+                      ADMISSION_MASKS + ADMISSION_ISOLATED,
+    ADMISSION_CELLS = 2 * ADMISSION_BLOCK,
+    ADMISSION_STOPPED = 4, ADMISSION_STATUS = 8, ADMISSION_SINGLE = 16,
+};
 
 struct live {
     uint32_t length, stamp[6], synced[2], edge[2], anchored, value, end, prime, ri[2], beam[2];
@@ -55,6 +64,7 @@ struct live {
     uint64_t saved[4];
     uint32_t launch_age, taps[2], vi_launch, ri_before[2], pad[2], d_pre[ADR_LINES], d_post[ADR_LINES];
     uint32_t compare, arm_beam, arm_count[2], arm_cause[2], marker, marker_pre[3];
+    uint32_t admission_mode, admission_mask, control_edge[2], mask_before[3], mask_after[3];
 };
 struct row {
     uint32_t pass, phase, length, stride, gap, state, clocks, drain, flags;
@@ -75,6 +85,10 @@ struct epoch_row {
     uint32_t grade;
     int32_t age[2];
 };
+struct admission_row {
+    struct epoch_row epoch;
+    uint32_t control, control_edge[2], mask_before[3], mask_after[3], sp;
+};
 struct packet {
     uint32_t magic, version, stride, expected, complete, flags, elapsed, cells;
     uint32_t code, loop, spacer, live, demand, victim, prime, vi[3], before, after;
@@ -88,10 +102,13 @@ struct packet {
 
 #define LIVE (*(struct live *)(uintptr_t)ADR_LIVE)
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
+#define ADMISSION_ROWS ((struct admission_row *)(ACCU_SCRATCH(probe_packet) + offsetof(struct packet, rows)))
 
 extern const uint32_t adr_image[], adr_loop[], adr_spacer[], adr_end[];
 extern const uint32_t adr_sync[], adr_late[];
 extern const uint32_t adr_warm_limit[], adr_anchor_dispatch[], adr_epoch[], adr_epoch_end[], adr_epoch_preload[];
+extern const uint32_t adr_epoch_control[], adr_admission[], adr_admission_end[];
+extern const uint32_t adr_admission_log[], adr_log[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
 static volatile const uint32_t *const ri_refresh = (void *)0xa4700010u;
@@ -131,6 +148,15 @@ _Static_assert(offsetof(struct live, stamp) == ADR_STAMP && offsetof(struct live
                offsetof(struct packet, rows) == 84 && sizeof(struct row) == 136 &&
                sizeof(struct collision_row) == 208 && sizeof(struct epoch_row) == 260, "ADR1 packet layout");
 _Static_assert(ADR_CODE + ADR_EPOCH_BYTES <= ADR_LIVE, "ADR1 continuous sampler placement");
+_Static_assert(ADR_CODE + ADR_ADMISSION_BYTES <= ADR_LIVE &&
+               offsetof(struct live, admission_mode) == ADR_ADMISSION_MODE &&
+               offsetof(struct live, admission_mask) == ADR_ADMISSION_MASK &&
+               offsetof(struct live, control_edge) == ADR_CONTROL_EDGE &&
+               offsetof(struct live, mask_before) == ADR_MASK_BEFORE &&
+               offsetof(struct live, mask_after) == ADR_MASK_AFTER &&
+               sizeof(struct admission_row) == 300 &&
+               offsetof(struct packet, rows) + ADMISSION_CELLS * sizeof(struct admission_row) + 64 <=
+                   ACCU_probe_packet_BYTES, "ADR1 admission sampler and packet layout");
 _Static_assert(PASSES * GEOMETRY_CELLS * sizeof(struct row) +
                PASSES * VIDEO_MODES * sizeof(struct video_record) <= sizeof PACKET.rows,
                "ADR1 geometry echoes fit after the rows");
@@ -629,6 +655,7 @@ static void score_geometry(struct accu_result *result)
 
 #include "adjacent_replacement_collision.inc"
 #include "adjacent_replacement_epoch.inc"
+#include "adjacent_replacement_admission.inc"
 
 static void capture(struct accu_result *result)
 {
@@ -649,13 +676,15 @@ static void test(struct accu_result *result)
     const bool geometry = parameter == BLANK_GEOMETRY;
     const bool collision = parameter == COLLISION_FORWARD || parameter == COLLISION_REVERSE;
     const bool epoch = parameter == EPOCH_FORWARD || parameter == EPOCH_REVERSE;
-    const unsigned cells = epoch ? EPOCH_CELLS : collision ? COLLISION_CELLS :
+    const bool admission = parameter == ADMISSION_FORWARD || parameter == ADMISSION_REVERSE;
+    const unsigned cells = admission ? ADMISSION_CELLS : epoch ? EPOCH_CELLS : collision ? COLLISION_CELLS :
                            geometry ? GEOMETRY_CELLS : checkpoints ? CHECK_CELLS : CELLS;
-    const unsigned passes = collision || epoch ? 1 : PASSES;
+    const unsigned passes = collision || epoch || admission ? 1 : PASSES;
     const unsigned start = TICKS_READ();
     PACKET = (struct packet){
-        .magic = MAGIC, .version = epoch ? 8 : collision ? 7 : geometry ? 6 : 5,
-        .stride = epoch ? sizeof(struct epoch_row) : collision ? sizeof(struct collision_row) : sizeof(struct row),
+        .magic = MAGIC, .version = admission ? 9 : epoch ? 8 : collision ? 7 : geometry ? 6 : 5,
+        .stride = admission ? sizeof(struct admission_row) : epoch ? sizeof(struct epoch_row) :
+                  collision ? sizeof(struct collision_row) : sizeof(struct row),
         .expected = passes * cells,
         .phase_origin = start,
         .elapsed = start, .cells = cells, .code = ADR_CODE, .loop = ADR_CODE + ADR_LOOP,
@@ -680,8 +709,9 @@ static void test(struct accu_result *result)
     if (!quiet || PACKET.vi[0] || PACKET.vi[1] || PACKET.vi[2] != 0x03ff0000 ||
         PACKET.before || 4 * (adr_end - adr_image) != ADR_BYTES ||
         4 * (adr_loop - adr_image) != ADR_LOOP || 4 * (adr_spacer - adr_image) != ADR_SPACER ||
-        ((collision || epoch) && (vi[6] != 525 || vi[7] != 3093 || vi[8] != 0x0c150c15)) ||
-        ((checkpoints || geometry || collision || epoch) && !accu_rdp_entry_phase(&PACKET.phase_origin))) {
+        ((collision || epoch || admission) && (vi[6] != 525 || vi[7] != 3093 || vi[8] != 0x0c150c15)) ||
+        ((checkpoints || geometry || collision || epoch || admission) &&
+         !accu_rdp_entry_phase(&PACKET.phase_origin))) {
         PACKET.flags = BAD_SETUP;
     } else {
         accu_install_code((void *)ADR_CODE, adr_image, ADR_BYTES);
@@ -689,6 +719,8 @@ static void test(struct accu_result *result)
             measure_geometry();
         } else if (epoch) {
             measure_epoch(parameter == EPOCH_REVERSE);
+        } else if (admission) {
+            measure_admission(parameter == ADMISSION_REVERSE);
         } else if (collision) {
             const bool reverse = parameter == COLLISION_REVERSE;
             patch(LINE, 0);
@@ -720,6 +752,8 @@ static void test(struct accu_result *result)
             score_collision(result);
         else if (epoch)
             score_epoch(result);
+        else if (admission)
+            score_admission(result);
         else if (geometry)
             score_geometry(result);
         else if (checkpoints)
@@ -734,6 +768,7 @@ static const struct accu_parameter_range ranges[] = {
     {BLANK_GEOMETRY, BLANK_GEOMETRY, 1, "Blank VI refill geometry"},
     {COLLISION_FORWARD, COLLISION_REVERSE, 1, "Long-walk refresh prefix sweep"},
     {EPOCH_FORWARD, EPOCH_REVERSE, 1, "Continuous blank-VI refresh epoch"},
+    {ADMISSION_FORWARD, ADMISSION_REVERSE, 1, "Active/stopped refresh admission controls"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_1589 = {.parameters = &parameters};
