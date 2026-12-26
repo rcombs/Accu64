@@ -2790,6 +2790,67 @@ python3 -B tools/check_si_sp_transition.py mailbox.bin --check
 [N64 RCP interfaces](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102) ·
 [Original-console qualification](qualification/si.md#srt1-pif-successor-and-return-through-halted-sp-banks)
 
+### Count write position before the warm SP return
+
+Cold #559 profiles `0x178` and `0x17c` run SCW1 in reciprocal
+orders. They reuse the SRT1 warm caller, dependent PIF reply,
+DPC phase gate and rising RI BANK bracket. The caller enters
+halted IMEM or DMEM at offset `0x280`. Each pair copies a
+fixed-length body to the same address and changes one NOP to
+`MTC0 Count` with seed zero. The final register jump and its
+filled delay slot stay at fixed offsets.
+
+The sweep covers a first-in-SP write and zero through five
+ordinary words between the write and the final jump. Each
+placement runs with and without an early in-SP `MFC0 Count`
+at word three, followed by two independent words. For late
+writes this read samples the old epoch. In the first-in-SP arm
+it follows the write by two words. Two additional placements
+put the write immediately before a taken local branch or
+immediately before the final jump. The local branch skips a
+sentinel, with the original tail moved one word to preserve
+the number of instructions executed in SP.
+
+The cached return triplet measures clocks from the seed.
+To obtain a physical difference, the test carries the later
+dependent PIF reply through the matched retained return and
+accounts for the measured difference in opening ages. One
+three-clock shift in reference-relative opening age can select
+the same physical SP phase. The physical write cost is the
+negative of the carried phase error modulo 96 CPU clocks.
+The two late read triplets also retain any whole serial periods
+in the read duration.
+
+On original hardware the retained return takes 434, 436 or
+435 clocks at DPC opening residues zero, one and two.
+The straight path and the early-read path give these matched
+results in both SP banks.
+
+| Ordinary words before the final jump | Physical write cost (CPU clocks) | Warm return from zero seed (CPU clocks) |
+| ---: | ---: | ---: |
+| 0 | 1 | 1 |
+| 1 | 0 | 2 |
+| 2 | 0 | 32 |
+| 3 | 0 | 62 |
+| 4 | 0 | 92 |
+| 5 | 0 | 122 |
+| First SP instruction | 0 | 302 |
+
+With the local branch, the write immediately before that
+branch retains the same physical time and reaches the warm
+stamp 92 clocks after the seed. The write immediately before
+the final jump still adds one physical clock and reaches the
+warm stamp one clock after the seed. The original SCB1 and
+SRT1 Count profiles keep their separate placements.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scw1.z64 559 0x178
+python3 -B tools/check_si_sp_count_window.py mailbox.bin --check
+```
+
+[VR4300 User's Manual §6.3.3 and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/si.md#scw1-count-write-position-before-the-cached-return)
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
