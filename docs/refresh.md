@@ -671,6 +671,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 single-dirty.z64 2467 19
 python3 -B tools/check_ri_dirty_single.py mailbox.bin --check
 ```
 
+#### Independent BANK clock for repeated dirty writes
+
+Cold #2467 selectors `0x1b` and `0x1c` measure the original
+four-SW loop at `0x801a6300` and reverse the order of the whole
+schedule. Both start from the guarded 2047/0 pre-field video state.
+The VI configuration stays fixed and CP0 Count runs through both
+BANK blocks.
+The two treatments use the same cached demand addresses and either
+clean victims or eight clean victims followed by dirty ones. The
+separate visits stop at 9, 10, 11, 12, 13, 16 or 24 lines. Each
+visit verifies the actual DPC opening phase 4 and its Count half.
+Requested leads run from 1,660 to 1,732 Count in three-Count steps,
+with a +192 Count quiet matrix.
+
+The original image retains its pre- and post-BANK reads and both
+terminal and SYNC triplets. Its timed window contains only the
+warmed store instructions and stamps. Between these visits the
+independent ROS1 image reads RI_REFRESH in its fixed load slot.
+It walks offsets from −48 to +12 CPU clocks relative to its own
+forecast. These offsets are permuted over the full sweep across
+all three CPU/RCP residues. The packet retains all seven neighboring
+transition brackets, the timed value, its raw stamps and the two
+later BANK reads. The marker trace uses uncached scratch through
+the final tag check. The store worker prepares and warms its own
+cache state after each marker.
+
+The decoder indexes candidate opportunities from signed Count gaps.
+It fits one period and epoch in each boot, withholds transition
+brackets, then checks whether the entire collection admits a common
+clock. Independent old and new reads constrain the CPU-visible cutoff
+for each BANK polarity and residue. Withheld reads test these
+cutoffs. The cutoff interval describes the register witness, and
+the raw transition projection retains wider uncertainty about
+refresh. In the clean and mixed comparisons, subtracting launches
+on a common clock cancels the epoch. The output carries the
+remaining launch difference, the matched prefix, and each signed
+quiet-relative terminal and drain delay.
+
+The ROM scores the exact quiet matrix and the conservative early
+flank using local witnessed BANK brackets. It scores common-grid
+opening spread and the functional witnesses in every visit.
+Individual crossing delays and the host clock fit remain diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dirty-stream-clock.z64 2467 1b
+python3 -B tools/check_dsr1_stream_clock.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory.md#dsr1-independent-bank-clock-for-repeated-dirty-writes)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
