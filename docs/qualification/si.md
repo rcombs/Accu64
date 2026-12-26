@@ -1205,6 +1205,51 @@ The addressed request SHA-256 is
 The scoped archive is `Accu64Validation/runs/si-rd64-first-data-slip-cdf4f0227fbb/`.
 [Fixture and decoder](../si.md#first-destination-word-and-rd64b-retirement)
 
+### RDS1 steered RD64B admission and recovery
+
+The NTSC #559 `0x104` packet used the same FE-only command-0
+upload in every arm. The target history acquired after upload
+preserved the transport. First data and terminal publication were
+observed in the same exchange with refresh paused, alongside the
+matched terminal-only observer and the unsteered control.
+
+Both orders took the same steered paths. At 432, 480, 528, 576
+and 624 Count plus the 72-clock sub-word offset, the modeled
+admission delays were zero, zero, two, one and zero words.
+BUSY clear and MI.SI both covered the predicted slot. The five
+recovery closes followed the selected background path. The
+528-Count steered data bracket excluded the earlier prompt
+bracket. The ordinary 528-Count control could use the prompt
+slot at the same CPU opening.
+
+The scout and scored captures exercised different measured
+SI residues while each reciprocal comparison held its residue
+fixed. The test retains the initial DPC/SI witness, the final
+guard triplet and its recent history, and both last-negative and
+first-positive terminal taps. First-data brackets include CPU
+load service and Count uncertainty. They do not timestamp an
+internal PIF instruction.
+
+The final cold and two warm sweeps each passed all 24 visits.
+Cold Default and the warm Default, PFD1, PRF1 bridge, PXR1 and
+PXS1 checks passed. The warm dispatches took about 2.1 and
+2.3 seconds. A single history acquisition is bounded by 12,288
+direct reads, already beyond the 200 ms Default budget at the
+maximum. A representative prompt and double-block pair needs
+two independently acquired histories.
+
+The prequalification warm attempt produced an incomplete RAW
+frame. A subsequent recovery control faulted in the RI BANK
+helper when called without a bracket destination. The final
+fixture uses an actual BANK bracket before each acquisition and
+one independent phase witness for the entire cohort. Both warm
+controls then returned complete packets. The timing bounds did
+not change.
+
+The scoped archive is
+`Accu64Validation/runs/si-rd64-steered-admission-fdb9b905a7ea-scoped/`.
+[Fixture and decoder](../si.md#steered-first-rd64b-admission-and-recovery)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
