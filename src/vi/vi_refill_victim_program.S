@@ -1,4 +1,5 @@
 #include "vi_refill_victim_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .set push
     .set noreorder
@@ -69,6 +70,9 @@ accu_vi_refill_victim_image:
     .endm
     tags VRV_PRE_TAGS
 
+    andi    $t0,$s2,VRV_PHASE_FLAG
+    bnez    $t0,.Lphase_edge
+     nop
     .macro edge from,to,offset
     ori     $a0,$zero,\from
     ori     $a1,$zero,\to
@@ -149,6 +153,12 @@ accu_vi_refill_victim_image:
     sw      $t8,VRV_VALUES+4($s0)
     sw      $t9,VRV_VALUES+8($s0)
     sw      $s1,VRV_ORDERED($s0)
+    andi    $t0,$s2,VRV_PHASE_FLAG
+    beqz    $t0,1f
+     nop
+    sw      $k0,VRV_OPEN_PAIR+0($s0)
+    sw      $k1,VRV_OPEN_PAIR+4($s0)
+1:
     edge VRV_BEAM,VRV_BEAM+2,VRV_AFTER
     tags VRV_POST_TAGS
     ori     $v0,$zero,1
@@ -195,6 +205,83 @@ accu_vi_refill_victim_image:
      move   $v0,$zero
 2:  jr      $ra
      ori    $v0,$zero,1
+
+.Lphase_edge:
+    /* From line 190, bracket a fresh VI compare at 192 via IP2. The
+       longer VI_CURRENT reads only establish the surrounding beam. */
+    edge VRV_BEAM-4,VRV_BEAM-2,VRV_EDGE
+    sw      $zero,16($s3)
+    /* A scanline takes about 2979 Count with this NTSC geometry. */
+    addiu   $t4,$t7,2979-96
+    wait_until $t4
+    mfc0    $t0,$9
+    lw      $t1,16($s3)
+    mfc0    $t2,$9
+    sw      $t0,VRV_EDGE+0($s0)
+    sw      $t1,VRV_EDGE+4($s0)
+    sw      $t2,VRV_EDGE+8($s0)
+    mfc0    $t1,$13
+    andi    $t2,$t1,0x400
+    bnez    $t2,.Lreturn
+     sw     $t1,VRV_CAUSE_CLEAR($s0)
+    addiu   $t4,$t4,256
+    mfc0    $t6,$9
+1:  mfc0    $t1,$13
+    mfc0    $t7,$9
+    andi    $t2,$t1,0x400
+    bnez    $t2,2f
+     subu   $t2,$t7,$t4
+    bltz    $t2,1b
+     move   $t6,$t7
+    b       .Lreturn
+     nop
+2:  sw      $t1,VRV_CAUSE_RISE($s0)
+    sw      $t6,VRV_CAUSE_LO($s0)
+    sw      $t7,VRV_CAUSE_HI($s0)
+    mfc0    $t0,$9
+    lw      $t1,16($s3)
+    mfc0    $t2,$9
+    sw      $t0,VRV_EDGE+12($s0)
+    sw      $t1,VRV_EDGE+16($s0)
+    sw      $t2,VRV_EDGE+20($s0)
+
+    subu    $t0,$t7,$t6
+    srl     $t0,$t0,1
+    addu    $s7,$t6,$t0
+    addu    $s7,$s7,$s1
+    sw      $s7,VRV_GATE($s0)
+    lw      $s1,VRV_ORIGIN($s0)
+    addiu   $v0,$s7,-VRV_PRIME_LEAD
+    andi    $fp,$s2,VRV_GAP_FLAG
+    li      $v1,VRV_PRIME
+    wait_until $v0
+    mfc0    $a2,$9
+    lw      $a0,0($v1)
+    xor     $a0,$a0,$zero
+    mfc0    $v1,$9
+
+    addiu   $t4,$s7,-29
+    ori     $a3,$zero,VRV_PHASE
+    bal     1f
+     nop
+1:  addiu   $t9,$ra,.Lphase_runway+20-1b
+    wait_until $t4
+    accu_count_phase_jump $s1
+.Lphase_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lphase_stamps
+     nop
+.Lphase_stamps:
+    mfc0    $k0,$9
+    move    $a3,$a0
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    b       .Ltimed
+     nop
 
     .balign 32
 .Lwarm_end:

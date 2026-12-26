@@ -15,6 +15,7 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s24I")
 ROW = Struct(">42I")
+PHASE_ROW = Struct(">49I")
 META = """version stride expected completed flags elapsed code first_pc second_pc third_pc demand victim prime
 scan beam h_start v_visible v_empty prime_lead start step ages scan_left scan_right""".split()
 META_ROW = "visit visible gap state age flags ri_before ri_after backing".split()
@@ -40,21 +41,23 @@ def decode(raw):
             raise ValueError("Unexpected VRV1 cold selector")
     magic, *header = HEADER.unpack_from(raw)
     p = dict(zip(META, header, strict=True))
-    if magic != b"VRV1" or p["version"] not in (1, 2, 3) or p["stride"] != ROW.size:
+    version = p["version"]
+    row_struct = PHASE_ROW if version in (4, 5) else ROW
+    if magic != b"VRV1" or version not in (1, 2, 3, 4, 5) or p["stride"] != row_struct.size:
         raise ValueError("Unsupported VRV1 packet")
-    compact = p["version"] == 2
+    compact = version in (2, 4)
     if selector not in (None, 1583 if compact else 1582):
         raise ValueError("VRV1 selector and schedule disagree")
-    if len(raw) != HEADER.size + p["completed"] * ROW.size or p["completed"] > p["expected"]:
+    if len(raw) != HEADER.size + p["completed"] * row_struct.size or p["completed"] > p["expected"]:
         raise ValueError("Unexpected VRV1 payload length")
     p.update(magic="VRV1", sha256=sha256(raw).hexdigest(), rows=[])
     states, gaps, passes = (2, 1, 1) if compact else (3, 2, 2)
-    repeats = 2 if p["version"] == 3 else 1
+    repeats = 2 if version in (3, 5) else 1
     mode_arms = p["ages"] * states * gaps
     arms = 2 * mode_arms
     if p["expected"] != passes * arms * repeats:
         raise ValueError("Unexpected VRV1 sweep dimensions")
-    for i, values in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, values in enumerate(row_struct.iter_unpack(raw[HEADER.size:])):
         r = dict(zip(META_ROW, values[:9], strict=True))
         visit, cell = divmod(i, arms * repeats)
         if visit:
@@ -69,6 +72,11 @@ def decode(raw):
                  value=list(values[31:34]), ordered=values[34], tags_before=list(values[35:38]),
                  tags_after=list(values[38:41]), ok=values[41])
         a, b, c, d, e, f = r["stamps"]
+        if row_struct is PHASE_ROW and r["state"] != 2 and not r["gap"] and r["age"] in (1232, 1264):
+            origin, lo, hi, clear, rise, early, middle = values[42:]
+            r.update(origin=origin, phase_edge=dict(lo=lo, hi=hi, clear=clear, rise=rise),
+                     opening_stamps=[early, middle, a],
+                     phase=(2 * (sub(a, origin) % 3) + sub(middle, early) - 1) % 6)
         r["count"] = dict(zip(FIELDS, (sub(b, a), sub(d, c), sub(f, e), sub(d, a),
                                        sub(f, b), sub(f, a), sub(c, b), sub(e, d)), strict=True))
         p["rows"].append(r)
@@ -123,10 +131,17 @@ def fit_fields(rows):
         for r, (lo, hi) in zip(group, anchors, strict=True):
             stamps = [r["stamps"][0], r["prime"][0], r["prime"][1], r["stamps"][2], r["stamps"][4]]
             r["raw_opening"] = [sub(stamps[0], r["edge"]["hi"]), sub(stamps[0], r["edge"]["lo"])]
+            phase_edge = r.get("phase_edge")
+            if phase_edge:
+                r["beam_opening"] = [sub(stamps[0], origin) - hi, sub(stamps[0], origin) - lo]
+                r["beam_prime_return"] = [sub(stamps[2], origin) - hi, sub(stamps[2], origin) - lo]
             for k, stamp in zip(("opening", "prime_open", "prime_return", "second_opening", "third_opening"),
                                 stamps, strict=True):
-                stamp = sub(stamp, origin)
-                r[k] = [stamp - hi, stamp - lo]
+                if phase_edge:
+                    r[k] = [sub(stamp, phase_edge["hi"]), sub(stamp, phase_edge["lo"])]
+                else:
+                    stamp = sub(stamp, origin)
+                    r[k] = [stamp - hi, stamp - lo]
     return fits
 
 
@@ -140,8 +155,11 @@ def compare(p):
 
     def record(name, plus, minus):
         for rows in product(*plus, *minus):
-            opening = intersection(*(r["opening"] for r in rows))
-            prime = intersection(*(r["prime_return"] for r in rows))
+            use_beam = any("phase_edge" not in r for r in rows)
+            opening = intersection(*(r.get("beam_opening", r["opening"]) if use_beam else r["opening"]
+                                     for r in rows))
+            prime = intersection(*(r.get("beam_prime_return", r["prime_return"]) if use_beam else r["prime_return"]
+                                   for r in rows))
             if not opening or not prime:
                 continue
             positive, negative = rows[:len(plus)], rows[len(plus):]

@@ -1,7 +1,7 @@
 #ifndef ACCU64_VI_REFILL_VICTIM_LAYOUT_H
 #define ACCU64_VI_REFILL_VICTIM_LAYOUT_H
 
-#define VRV_CODE_BYTES 0x400
+#define VRV_CODE_BYTES 0x600
 #define VRV_BODY 0x200
 #define VRV_CACHED 0x80422800
 #define VRV_ALIAS 0x2000
@@ -11,6 +11,8 @@
 #define VRV_PRIME_LEAD 56
 #define VRV_GAP_NOPS 16
 #define VRV_GAP_FLAG 4
+#define VRV_PHASE_FLAG 8
+#define VRV_PHASE 2
 
 #define VRV_EDGE 0
 #define VRV_AFTER 24
@@ -24,5 +26,11 @@
 #define VRV_PRE_TAGS 104
 #define VRV_POST_TAGS 116
 #define VRV_COMPLETE 128
+#define VRV_ORIGIN 132
+#define VRV_CAUSE_LO 136
+#define VRV_CAUSE_HI 140
+#define VRV_CAUSE_CLEAR 144
+#define VRV_CAUSE_RISE 148
+#define VRV_OPEN_PAIR 152
 
 #endif
