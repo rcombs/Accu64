@@ -87,17 +87,31 @@ def row_data(row, index, count, steered):
     t = row[12:]
     cell = min(index, count - index - 1)
     k = max(1, age // PERIOD - 9 + (dma and phase >= PERIOD))
-    base = 27 + 30 * dma + k
+    target, other = t[21:23] if len(t) > 21 else (None, None)
+    position = nominal = None
+    offer_age, distance = age, k
+    if steered:
+        nominal, wanted_age, width = trigger(cell)
+        if (age, dma, phase) != (wanted_age, width, 48 + visit):
+            raise ValueError("Wrong PXS1 treatment")
+        position = nominal
+        if dma and {target, other} != signatures(nominal):
+            alternate = 127 - nominal if nominal in (63, 64) else 76 if nominal == 75 else nominal - 1
+            if {target, other} == signatures(alternate):
+                position = alternate
+                distance += nominal - alternate
+                offer_age = (distance + 8) * PERIOD
+    base = 27 + 30 * dma + distance
     possible = [n for n in range(3) if all(t[i] - 2 <= (base + n) * PERIOD + 24 <= t[i+1] + 2
                                          for i in (12, 14))]
     if len(possible) != 1:
         raise ValueError("Terminal intervals do not identify a common admission")
     delay, = possible
     gap = clocks(t, 0, t[3:6], 0)
-    if gap != 2 * age + phase or visit != (index >= count // 2):
+    if gap != 2 * offer_age + phase or visit != (index >= count // 2):
         raise ValueError("Wrong opening or traversal")
     result = dict(visit=visit, age=age, phase=phase, dma=dma, flags=flags, clocks=gap,
-                  busy=t[12:14], irq=t[14:16], distance=k, delay=delay, slot=(base + delay) * PERIOD + 24)
+                  busy=t[12:14], irq=t[14:16], distance=distance, delay=delay, slot=(base + delay) * PERIOD + 24)
     if len(t) == 21:
         return result
     target, other, start, steps, history, *returns = t[21:]
@@ -112,21 +126,19 @@ def row_data(row, index, count, steered):
                 or not (clean or recent == 1 << short)):
             raise ValueError("Invalid PXR1 guard history or double deferral")
         return result
-    pos, nominal, width = trigger(cell)
-    if (age, dma, phase) != (nominal, width, 48 + visit):
-        raise ValueError("Wrong PXS1 treatment")
-    if (not 28 <= steps < 12288 or {target, other} != signatures(pos)
+    if (not 28 <= steps < 12288 or {target, other} != signatures(position)
             or (history & 0xfffffff) not in (target, other)):
         raise ValueError("Invalid PXS1 trigger")
     observations = "-" * delay + "x"
-    result.update(position=pos, returns=[delta(tap, t[0]) for tap in returns])
+    result.update(position=position, nominal_position=nominal, offer_age=offer_age,
+                  returns=[delta(tap, t[0]) for tap in returns])
     for i, dt in enumerate(result["returns"]):
         periods, residual = divmod(dt + 2, PERIOD)
         advance = periods - (base + 37 + 30 * i) - len(observations)
         if residual > 4 or advance not in range(3):
             raise ValueError(f"Off-grid recovery {i}")
         observations += "-" * advance + "x"
-    if not any(compatible(path, observations) for path in paths(pos, k)):
+    if not any(compatible(path, observations) for path in paths(position, distance)):
         raise ValueError(f"Impossible write + recovery sequence {observations}")
     result["path"] = observations
     return result

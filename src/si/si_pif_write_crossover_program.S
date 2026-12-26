@@ -8,6 +8,19 @@
     .globl pxr_image,pxr_store,pxr_poll,pxr_end
 #include "si_serial_phase.inc"
 
+    .macro pxr_offer_phase clocks
+    srl     $t0,\clocks,1
+    addu    $t0,$t0,$s4
+    subu    $t0,$t0,$a2
+    addiu   $t0,$t0,4-PXR_BANK_MARGIN
+    sll     $t1,$t0,1
+    addu    $t0,$t0,$t1
+    sll     $t0,$t0,1
+    li      $t1,PXR_BANK_PERIOD
+    divu    $zero,$t0,$t1
+    mfhi    $t0
+    .endm
+
     /* Read consecutive guard words to follow the PIF background loop.
        A 31-period reply advances it one word. A 32/33-period reply
        skips one/two extra positions where interrupt entry was blocked.
@@ -86,7 +99,7 @@ pxr_lead:
     srl     $t0,$t0,4
     beq     $t0,$t4,.Lcandidate
      nop
-    bne     $t0,$t5,.Lstep
+    bne     $t0,$t5,.Lalternate
      nop
 .Lcandidate:
     /* SI_WR64B is at a4800010. The direct PIF word is bfc007c4. */
@@ -142,16 +155,7 @@ pxr_lead:
     /* Choose a guard whose DMA store will open between
        refresh opportunities. Only acquisition can continue here.
        The guarded store and every subsequent observer stay fixed. */
-    srl     $t0,$a1,1
-    addu    $t0,$t0,$s4
-    subu    $t0,$t0,$a2
-    addiu   $t0,$t0,4-PXR_BANK_MARGIN
-    sll     $t1,$t0,1
-    addu    $t0,$t0,$t1
-    sll     $t0,$t0,1
-    li      $t1,PXR_BANK_PERIOD
-    divu    $zero,$t0,$t1
-    mfhi    $t0
+    pxr_offer_phase $a1
     sltiu   $t1,$t0,PXR_BANK_PERIOD-2*PXR_BANK_MARGIN*PXR_BANK_SCALE
     bnez    $t1,.Llocked
      nop
@@ -241,7 +245,7 @@ pxr_image:
 
     /* Keep the original store and poll PCs. The last dependent
        guard read supplies the reference for the exact Count gate. */
-    b       .Lprime
+    b       .Lprime_plan
      nop
     .org pxr_image+0x194
 .Lresolved:
@@ -365,5 +369,43 @@ pxr_poll:
     ld      $s7,64($sp)
     jr      $ra
      addiu  $sp,$sp,80
+
+    /* Preload both signatures before the reference read. No trace
+       memory accesses occur on the unmatched history path. */
+.Lprime_plan:
+    lw      $k0,PXS_ALT_TARGET($a0)
+    lw      $k1,PXS_ALT_OTHER($a0)
+    b       .Lprime
+     nop
+
+    /* Only targeted DMA visits have an alternate signature. If
+       this guard precedes the primary, retain the original plan
+       whenever its projected opening is safely inside the window. */
+.Lalternate:
+    beqz    $k0,.Lstep
+     nop
+    beq     $t0,$k0,1f
+     nop
+    bne     $t0,$k1,.Lstep
+     nop
+1:  lw      $v0,PXS_PRIMARY_TO_ALT($a0)
+    beqz    $v0,2f
+     addu   $v0,$v0,$a1
+    pxr_offer_phase $v0
+    addiu   $t0,$t0,-(8*PXR_BANK_SCALE)
+    sltiu   $t0,$t0,PXR_BANK_PERIOD-2*(PXR_BANK_MARGIN+8)*PXR_BANK_SCALE
+    bnez    $t0,.Lstep
+     nop
+2:  lw      $v0,PXS_ALT_CLOCKS($a0)
+    pxr_offer_phase $v0
+    sltiu   $t0,$t0,PXR_BANK_PERIOD-2*PXR_BANK_MARGIN*PXR_BANK_SCALE
+    beqz    $t0,.Lstep
+     nop
+    move    $t4,$k0
+    move    $t5,$k1
+    sw      $t4,PXR_TARGET($a0)
+    sw      $t5,PXR_OTHER($a0)
+    b       .Llocked
+     move   $a1,$v0
     .balign 32
 pxr_end:

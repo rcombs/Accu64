@@ -23,6 +23,7 @@
 #define PXR_TRACE_BYTES   172
 
 #define PXR_PREFIX 0x200
+#define PXR_IMAGE_BYTES 0x800
 #define PXR_OFF_GRID 2
 #define PXR_LIMIT  2048
 #define PXS_LIMIT  12288
@@ -31,5 +32,12 @@
 #define PXR_BANK_PERIOD 17875
 #define PXR_BANK_SCALE 6
 #define PXR_BANK_MARGIN 192
+
+/* Before a PXS1 offer, these recovery slots carry the alternate
+   guard plan. The dependent recovery train overwrites them. */
+#define PXS_ALT_TARGET (PXR_RECOVERY + 4)
+#define PXS_ALT_OTHER  (PXR_RECOVERY + 8)
+#define PXS_ALT_CLOCKS (PXR_RECOVERY + 12)
+#define PXS_PRIMARY_TO_ALT (PXR_RECOVERY + 16)
 
 #endif

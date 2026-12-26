@@ -59,6 +59,8 @@ _Static_assert(offsetof(struct pxr_trace, reference) == PXR_REFERENCE &&
 
 _Static_assert(ACCU_si_scratch_OFFSET + ACCU_si_scratch_BYTES <= ACCU_SI_STREAM_CODE_OFFSET - PXR_PREFIX,
                "PIF guard train overlaps the SI packet");
+_Static_assert(ACCU_SI_STREAM_CODE_OFFSET - PXR_PREFIX + PXR_IMAGE_BYTES <= ACCU_probe_packet_OFFSET,
+               "PXR1 and PXS1 copied worker do not overlap readout");
 
 static bool pxr_taps(const volatile uint32_t stamp[3])
 {
@@ -78,6 +80,8 @@ static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct
     if ((r->before_status & (SI_BUSY | SI_INTERRUPT)) || (r->before_mi & MI_SI))
         return OWNER_SETUP;
     const unsigned clocks = 2 * r->age + r->phase;
+    const uint32_t primary = r->trace.target;
+    const unsigned alternate_clocks = r->trace.recovery[3];
     const unsigned error = ((pxr_runner *)PWC_CODE)(&r->trace, clocks, r->width == PXR_DMA, r->visit);
     const volatile struct pxr_trace *const t = &r->trace;
     if (error == PXR_OFF_GRID) {
@@ -124,8 +128,9 @@ static PXR_TEXT unsigned pxr_observe(volatile struct pxr_row *r, volatile struct
     /* Time from the closing BANK tap through the posted stamps and
        dependent guard LW. The measured minimum exceeds the floor by
        more than one serial period across both BANK polarities. */
+    const unsigned expected_clocks = t->target == primary ? clocks : alternate_clocks;
     if (guard_age < PXR_GUARD_MIN ||
-        !pxr_taps(t->reference) || !pxr_taps(t->offer) || !pxr_taps(t->close) || opening != clocks ||
+        !pxr_taps(t->reference) || !pxr_taps(t->offer) || !pxr_taps(t->close) || opening != expected_clocks ||
         t->close[0] - t->offer[2] > 64 || t->first_count - t->close[0] > 64 ||
         t->idle[1] - t->idle[0] > 48 || t->irq[1] - t->irq[0] > 48)
         failed |= OWNER_TIMING;
@@ -185,14 +190,16 @@ static const char pxs_paths[][28] = {
     "xxxxx.xxxxxx.xxxx-xxxxx-xxx",
 };
 
-static PXR_TEXT bool pxs_settled(const volatile struct pxr_trace *t, unsigned entry, unsigned slot)
+static PXR_TEXT bool pxs_settled(const volatile struct pxr_trace *t, unsigned entry,
+                                 unsigned actual_entry, unsigned slot)
 {
     enum { PATHS = sizeof pxs_paths / sizeof *pxs_paths };
     unsigned paths = (1u << PATHS) - 1;
     const unsigned offset = entry - 4; /* 0 or 1 */
+    const unsigned guard_offset = actual_entry - 4;
     unsigned first = offset;
     for (unsigned i = 0; i <= 17; ++i) {
-        const unsigned base = 57 + 167 - offset + (i ? 37 + 30 * (i - 1) : 0);
+        const unsigned base = 57 + 167 - guard_offset + (i ? 37 + 30 * (i - 1) : 0);
         const uint32_t dt = i ? t->recovery[i - 1] - t->reference[0] : 0;
         const int observed = (int)(i ? (dt + 24) / 48 : slot) - (int)base;
         /* Find the nearest permitted return. Only paths admitting
@@ -238,6 +245,21 @@ static unsigned pxs_entry(unsigned cell)
     return (cell / PXR_WIDTHS) % 3 + (cell >= 6);
 }
 
+static unsigned pxs_alternate(unsigned entry)
+{
+    return entry >= 4 ? entry ^ 1 : entry ? entry - 1 : 1;
+}
+
+static unsigned pxs_alternate_age(const volatile struct pxr_row *r, unsigned entry)
+{
+    /* At phase 48/49 DMA's first eligible displacement is
+       max(1, age/48 - 8). Move the guard by one word and change
+       the dwell to preserve the absolute candidate position. */
+    const unsigned distance = pxr_distance(r);
+    const bool earlier = pxs_alternate(entry) < entry;
+    return (distance + 8 + (earlier ? 1 : -1)) * SIR_PERIOD_COUNT;
+}
+
 /* Signed positions relative to the first of two skipped jump
    words after the reset check. The next word eligible to take
    InterruptA can be zero, one or two periods later. */
@@ -253,10 +275,11 @@ static int pxs_next(int pos)
 static PXR_TEXT bool pxs_grade(const volatile struct pxr_row *r, unsigned entry)
 {
     const volatile struct pxr_trace *t = &r->trace;
+    const unsigned actual_entry = t->target == pxs_history[entry][0] ? entry : pxs_alternate(entry);
     if (r->age == PXR_SETTLED)
-        return pxs_settled(t, entry, pxr_observed_slot(t));
-    const int guard = (int)entry - 4;
-    int pos = pxs_next(guard + (int)pxr_distance(r));
+        return pxs_settled(t, entry, actual_entry, pxr_observed_slot(t));
+    const int guard = (int)actual_entry - 4;
+    int pos = pxs_next((int)entry - 4 + (int)pxr_distance(r));
     const unsigned service = r->width == PXR_DMA ? 57 : 27;
     bool passed = pxr_slot(t, service + pos - guard);
     /* First recovery adds 36.5 periods plus the background advance
@@ -351,7 +374,7 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
     p->ri_before = *ri;
     p->video = *vi;
 
-    if (bytes > PWC_CODE_BYTES + PXR_PREFIX || p->video || !(p->ri_before & SIR_RI_ENABLE)) {
+    if (bytes > PXR_IMAGE_BYTES || p->video || !(p->ri_before & SIR_RI_ENABLE)) {
         p->flags = OWNER_SETUP;
         goto done;
     }
@@ -380,6 +403,13 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
             row->phase = SIR_PERIOD_COUNT + row->visit;
             row->trace.target = pxs_history[entry][0];
             row->trace.other = pxs_history[entry][1];
+            if (row->width == PXR_DMA) {
+                const unsigned alternate = pxs_alternate(entry);
+                row->trace.recovery[1] = pxs_history[alternate][0];
+                row->trace.recovery[2] = pxs_history[alternate][1];
+                row->trace.recovery[3] = 2 * pxs_alternate_age(row, entry) + row->phase;
+                row->trace.recovery[4] = alternate < entry ? 2 * 31 * SIR_PERIOD_COUNT : 0;
+            }
         } else {
             const unsigned index = cell / (PXR_PHASES * PXR_WIDTHS);
             row->age = compact ? pxr_compact_ages[index] :
