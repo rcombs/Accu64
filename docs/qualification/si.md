@@ -1250,6 +1250,50 @@ The scoped archive is
 `Accu64Validation/runs/si-rd64-steered-admission-fdb9b905a7ea-scoped/`.
 [Fixture and decoder](../si.md#steered-first-rd64b-admission-and-recovery)
 
+#### RDS1 steered aperture
+
+Cold and warm direct-boot NTSC #559 `0x108` captures passed
+all 40 visits. They used the FE-only command-0 packet, the
+position-76 guard history, and paused refresh. RD64B still
+issued at `0x8020f344`. The endpoint data observer and
+terminal-only observer agreed on the admission path in both
+orders. Cold #559 Default and the complete warm Default,
+RDS1 `0x104`, PRF1 bridge, PFD1, PXR1 and PXS1 sequence
+passed. The aperture scope took 4.4–5.1 seconds in those runs.
+
+The cold runs and the two aperture dispatches in the complete
+warm sequence measured DPC/SI guard residues 2/1. Both ages
+and both orders selected the later path from phase 53. The
+first warm capture measured 0/2 on the normal guard returns,
+and both ages selected the later path from phase 54 there.
+One reverse +480 Count visit in that packet took the later
+path at phase 52. Its recorded guard class moved to 2/1,
+the last history interval gained one Count and all five
+recovery closes moved two CPU clocks earlier relative to the
+recorded guard. This is consistent with a two-clock guard
+observation delay. The trace retains the individual visit.
+
+The hardware transition labels agree with the measured PRF1
+bridge cuts for the ordinary guard returns, even with the
+dependent read history after upload. At +528 Count the earlier
+and later paths separate by three words at retirement and by
+one word at the first recovery close. At +480 Count they
+separate by one word at retirement and three at recovery.
+Replaying the guest predicates on the measured packets rejected
+both combinations that splice one path's terminal brackets
+to the other path's recovery, at each age.
+
+The first warm sequence saved a complete aperture packet,
+then timed out after the `0x104` test-begin message. The
+matched sequence used the same ROM and an acknowledged menu
+command between dispatches. It captured the complete holdout
+sequence. The earlier transcript and valid aperture packet
+are retained with the scoped receipts.
+
+The scoped archive is
+`Accu64Validation/runs/si-rd64-steered-aperture-e1b1a26e4f72-scoped/`.
+[Fixture and decoder](../si.md#steered-rd64b-slot-boundary)
+
 ### Settled direct PIF word latency
 
 Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
