@@ -6955,6 +6955,47 @@ The request SHA-256 is
 The scoped ROMs, packets and comparison records are under
 `Accu64Validation/runs/vdr2-visible-admission-edge-0c2b73c3266c-scoped/`.
 
+### VDR4 phase-resolved visible release
+
+Original NTSC direct boots passed #4001 parameters 5 and 6
+with 488 visits each. Every clean or dirty coordinate in both
+windows sampled both BANK values. The dense Cause samples
+bracketed the target compare to two CPU clocks. A separate
+Count triplet verified the opening clock and half, with DPC
+as the CPU/RCP phase origin. The preceding-line brackets place
+the sampler. No multi-field estimate enters the grade.
+
+The empty-window response was exactly 37, 36 and 36 CPU clocks
+by opening phase modulo three. At a programmed offset of 2048
+CPU clocks, line 96 returned in 65–68 clocks on the two scored
+boots. At the same offset the adjacent line returned in 50–53.
+Relative to the Cause bracket, the main line-96 return spans
+2113–2117 clocks, and line 98 spans 2098–2102. The scorer
+checks discrete service candidates inside those envelopes.
+
+The original reverse visit 12 returned in 41 clocks with the
+dirty victim, opening phase 0 and BANK set. The fine sweep
+reproduced a 41-clock return at 2066–2067 CPU clocks with the
+same victim, phase and BANK. The closest reciprocal controls
+both opened at 2064–2065 with phase 0, the dirty victim, BANK
+set, the same Count half and a 22-Count primer. Their load
+returns were 44 and 52 clocks. The earlier compare brackets
+overlap and the first difference in the load path is the closing
+stamp. The ROM admits the earlier service slot separately near
+the trailing edge. The capture leaves its selection condition
+unresolved.
+
+The 84-visit Default passed cold and twice warm around #4001
+profiles 1 and 2, #2522, #2413 and #1583. The original profiles
+3 and 4 passed cold with their exact phase-indexed quiet checks.
+Default took about 509 ms in guest time and 575 ms from command
+to test end in the warm replay.
+
+The forward scope ROM SHA-256
+`85ad5142dbd86ef13c6363a4117d2f6850ecbea57c4584398c168191cd54f857`
+identifies the TAS-Mini archive containing the ROMs, brackets and
+verification.
+
 ### IRG1 read prefixes across consecutive BANK opportunities
 
 The forward and reverse #2518 scopes each captured 231 prefixes
