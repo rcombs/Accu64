@@ -6,11 +6,13 @@ static const uint8_t rso_prefix_lengths[] RSOP_DATA = {1, 2, 3, 4, 5, 6, 7, 8, 1
 enum { RSO_PREFIX_LENGTHS = sizeof rso_prefix_lengths, RSO_PREFIX_ROWS = 8 * RSO_PREFIX_LENGTHS };
 static const uint8_t rso_bank_lengths[] RSOP_DATA = {1, 2, 8, 16, 32};
 static const uint8_t rso_mirror_lengths[] RSOP_DATA = {8, 16};
+static const int8_t rso_beam_offsets[] RSOP_DATA = {-16, -8, 0, 8, 16, 32};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
     RSO_MIRROR_LAYOUTS = 6, RSO_MIRROR_CLEAN_FIELDS = 4,
     RSO_MIRROR_ROWS = RSO_MIRROR_LAYOUTS * 2 * sizeof rso_mirror_lengths * (RSO_MIRROR_CLEAN_FIELDS + 1),
+    RSO_BEAM_FIELDS = 2, RSO_BEAM_ROWS = 4 * 2 * RSO_BEAM_FIELDS * sizeof rso_beam_offsets,
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -58,11 +60,13 @@ struct rso_prefix_bus {
 struct rso_prefix_live {
     struct rso_observer trace;
     uint32_t origin, phase_or_open0, records_or_open1, edge[2], before, prime, after;
+    uint32_t beam[2], cause[2];
 };
 struct rso_prefix_row {
     struct rso_row rso;
     struct rso_prefix_bus bus;
     uint32_t phase, records;
+    uint32_t beam[2], cause[2];
 };
 struct rso_prefix_report {
     uint32_t magic, version, complete, flags, stride, expected, argument, elapsed;
@@ -75,7 +79,11 @@ _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &
                offsetof(struct rso_prefix_live, origin) == RSPX_ORIGIN &&
                offsetof(struct rso_prefix_live, records_or_open1) == RSPX_RECORDS &&
                offsetof(struct rso_prefix_live, after) == RSPX_RI_AFTER &&
-               offsetof(struct rso_prefix_report, rows) == 88 && sizeof(struct rso_prefix_row) == 260 &&
+               offsetof(struct rso_prefix_live, beam) == RSPX_BEAM_LO &&
+               offsetof(struct rso_prefix_live, cause) == RSPX_CAUSE_CLEAR &&
+               offsetof(struct rso_prefix_report, rows) == 88 &&
+               offsetof(struct rso_prefix_row, beam) == 260 && sizeof(struct rso_prefix_row) == 276 &&
+               RSO_BEAM_ROWS <= RSO_MIRROR_ROWS &&
                sizeof(struct rso_prefix_report) <= ACCU_cache_triples_live_OFFSET - ACCU_probe_packet_OFFSET &&
                RSPX_CODE == ACCU_SCRATCH_BASE + ACCU_wide_arbiter_code_OFFSET &&
                RSPX_CODE_BYTES <= ACCU_wide_arbiter_code_BYTES &&
@@ -84,35 +92,36 @@ _Static_assert(sizeof(struct rso_prefix_live) <= ACCU_cache_triples_live_BYTES &
 
 extern const uint32_t rso_beam_setup[], rso_save_open[], rso_tail_load[], rso_tail_tag[], rso_restore_registers[];
 extern const uint32_t rso_prefix_image[], rso_prefix_body[], rso_prefix_save[], rso_prefix_resume[];
-extern const uint32_t rso_prefix_abort[], rso_prefix_tail[];
+extern const uint32_t rso_prefix_abort[], rso_prefix_tail[], rso_phase_body[];
 
 static inline uint32_t rso_prefix_jump(const uint32_t *address)
 {
     return 0x08000000u | ((uintptr_t)address >> 2 & 0x03ffffffu);
 }
 
-static RSOP_CODE void rso_prefix_install(uint32_t *code)
+static RSOP_CODE void rso_prefix_install(uint32_t *code, bool precise)
 {
     uint32_t support[RSPX_CODE_BYTES / 4];
     uint32_t body[DCT_CODE_BYTES / 4];
     uint32_t *const entry = (void *)RSPX_CODE;
     memcpy(support, rso_prefix_image, sizeof support);
     memcpy(body, rso_image, sizeof body);
-    support[rso_prefix_body - rso_prefix_image] = rso_prefix_jump(code + (rso_loop - rso_image));
+    const uint32_t *const launch = precise ? rso_phase_body : rso_prefix_body;
+    support[launch - rso_prefix_image] = rso_prefix_jump(code + (rso_loop - rso_image));
     support[rso_prefix_resume - rso_prefix_image] = rso_prefix_jump(code + (rso_save_open - rso_image) + 2);
     support[rso_prefix_abort - rso_prefix_image] = rso_prefix_jump(code + (rso_restore_registers - rso_image));
-    body[rso_beam_setup - rso_image] = rso_prefix_jump(entry);
+    body[rso_beam_setup - rso_image] = rso_prefix_jump(entry + (precise ? RSPX_BEAM_ENTRY / 4 : 0));
     body[rso_save_open - rso_image] = rso_prefix_jump(entry + (rso_prefix_save - rso_prefix_image));
     /* Keep the original cold witness at the same address for every
        length. Its tag is prepared by the original 32-record setup. */
     body[rso_tail_load - rso_image] = rso_prefix_tail[0];
     body[rso_tail_tag - rso_image] = rso_prefix_tail[1];
-    accu_install_code(entry, support, sizeof support);
+    accu_install_code(entry, support, precise ? sizeof support : RSPX_BEAM_ENTRY);
     accu_install_code(code, body, sizeof body);
 }
 
 static RSOP_CODE void rso_prefix_measure(struct rso_prefix_row *r, uint32_t *code, unsigned scan,
-                                         unsigned origin)
+                                         unsigned origin, bool precise)
 {
     struct rso_prefix_live *const live = (void *)ACCU_SCRATCH(cache_triples_live);
     *live = (struct rso_prefix_live){
@@ -124,6 +133,10 @@ static RSOP_CODE void rso_prefix_measure(struct rso_prefix_row *r, uint32_t *cod
         .origin = live->origin, .open = {live->phase_or_open0, live->records_or_open1},
         .edge = {live->edge[0], live->edge[1]}, .ri = {live->before, live->after}, .prime = live->prime,
     };
+    if (precise) {
+        memcpy(r->beam, live->beam, sizeof r->beam);
+        memcpy(r->cause, live->cause, sizeof r->cause);
+    }
     if (r->rso.dti.flags) {
         memcpy(r->rso.dti.clock, &live->trace.clock, sizeof r->rso.dti.clock);
         return;
@@ -137,6 +150,10 @@ static RSOP_CODE void rso_prefix_measure(struct rso_prefix_row *r, uint32_t *cod
         r->bus.edge[1] - r->bus.edge[0] > 192 || c->opening - r->bus.edge[0] > 7000 ||
         ((r->bus.ri[0] ^ r->rso.dti.ri_before) & ~0x10000u) ||
         ((r->bus.ri[1] ^ r->bus.ri[0]) & ~0x10000u))
+        r->rso.dti.flags |= DCT_BAD_PHASE;
+    if (precise && ((r->cause[0] & 0x400) || !(r->cause[1] & 0x400) ||
+        c->edge_hi - c->edge_lo > 8 || c->edge_lo - r->beam[0] > 176 ||
+        r->beam[1] - c->edge_hi > 96 || c->opening - c->edge_hi - r->rso.launch > 2))
         r->rso.dti.flags |= DCT_BAD_PHASE;
 }
 
@@ -156,7 +173,8 @@ static RSOP_CODE void rso_prefix_grade(struct accu_result *result, const struct 
                record after the primer, with one Count of setup. */
             const int32_t nominal = 66 * r->records + 1;
             accu_timing_check(result, count, nominal - 4, nominal + 4);
-        } else if (d->visible && r->rso.launch == DCT_LAUNCH && (!d->visit || d->visit == report->scan)) {
+        } else if (report->version != 5 && d->visible && r->rso.launch == DCT_LAUNCH &&
+                   (!d->visit || d->visit == report->scan)) {
             /* The nearby onset cuts and the second launch retain raw
                measurements. Grade the quiet flank and the established
                recurrent cost at cuts well inside the visible train. */
@@ -200,6 +218,29 @@ static RSOP_CODE void rso_mirror_grade(struct accu_result *result, const struct 
     }
 }
 
+static RSOP_CODE void rso_beam_grade(struct accu_result *result, const struct rso_prefix_report *p)
+{
+    const unsigned other_one_row = PhysicalAddr((void *)(RSO_OTHER_FRAME - RSO_SCAN_SHIFT));
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct rso_prefix_row *const r = &p->rows[i];
+        const struct dti_row *const d = &r->rso.dti;
+        const int32_t issue = dti_issue(d);
+        const int32_t close = d->clock[DCT_OPEN / 4 + 2] - d->clock[DCT_OPEN / 4 + 1];
+        if (!d->visible) {
+            const int32_t quiet_total = 66 * r->records + 26;
+            accu_timing_check(result, issue + close, quiet_total - 4, quiet_total + 4);
+        } else if (d->visit == other_one_row && r->records == 16) {
+            /* At the late cuts the one-row train finishes its VI wait
+               before the cold tail. Earlier cuts can move delay past
+               issue even with a common beam and refresh aperture. */
+            if (r->rso.launch >= DCT_LAUNCH + 16)
+                accu_timing_check(result, close, 24, 28);
+            if (r->rso.launch == DCT_LAUNCH + 32)
+                accu_timing_check(result, issue, 1140, 1244);
+        }
+    }
+}
+
 static RSOP_CODE bool rso_prefix_vertical(bool visible)
 {
     const uint32_t start = TICKS_READ();
@@ -222,11 +263,11 @@ static RSOP_CODE uint32_t rso_prefix_seed_scan(uint32_t *scan)
     return dct_scan_hash(scan);
 }
 
-static RSOP_CODE bool rso_prefix_video(uint32_t scan, bool visible)
+static RSOP_CODE bool rso_prefix_video(uint32_t scan, bool visible, bool precise)
 {
     vi[1] = scan;
     vi[2] = 320;
-    vi[3] = 1023;
+    vi[3] = precise ? DCT_BEAM : 1023;
     vi[11] = 0x000e0204;
     vi[12] = 0x200;
     vi[13] = 0x400;
@@ -235,22 +276,21 @@ static RSOP_CODE bool rso_prefix_video(uint32_t scan, bool visible)
 
 static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code, uint32_t origin,
                                     uint32_t scan, bool visible, bool clean, unsigned records,
-                                    unsigned fields)
+                                    unsigned fields, unsigned launch)
 {
-    /* Consecutive fields expose both refresh BANK polarities. Each
-       visit independently retains the opening and its own verdict. */
+    /* Consecutive fields vary refresh phase. Each visit independently
+       retains the opening, BANK and its own verdict. */
     for (unsigned field = 0; field < fields; ++field) {
         struct rso_prefix_row *const r = &p->rows[p->complete++];
-        /* Version 3 records the per-visit origin here.
-           rso_sample checks its echo on both sides. */
+        /* Echo the VI origin, which rso_sample checks on both sides. */
         r->rso.dti.visit = scan;
         r->rso.dti.visible = visible;
         r->rso.dti.profile = clean;
         r->rso.dti.alias = clean ? 7 : 0;
-        r->rso.launch = DCT_LAUNCH;
+        r->rso.launch = launch;
         r->records = records;
         r->phase = RSO_PREFIX_PHASE;
-        rso_prefix_measure(r, code, scan, origin);
+        rso_prefix_measure(r, code, scan, origin, p->version == 5);
         p->flags |= r->rso.dti.flags;
         if (r->rso.dti.flags & (DCT_BAD_SETUP | DCT_BAD_PHASE))
             return false;
@@ -279,7 +319,7 @@ static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *cod
         const uint32_t hash = rso_prefix_seed_scan(scan);
         if (!group)
             p->scan_hash = hash;
-        if (hash != p->scan_hash || !rso_prefix_video(phys, reverse)) {
+        if (hash != p->scan_hash || !rso_prefix_video(phys, reverse, false)) {
             p->flags |= hash != p->scan_hash ? DCT_BAD_DATA : DCT_BAD_SETUP;
             return;
         }
@@ -294,7 +334,49 @@ static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *cod
                 const unsigned fields = mirror ? (clean ? RSO_MIRROR_CLEAN_FIELDS : 1) : RSO_BANK_REPLAYS;
                 for (unsigned i = 0; i < cuts; ++i) {
                     const unsigned records = lengths[reverse ? cuts - 1 - i : i];
-                    if (!rso_bank_cell(p, code, origin, phys, visible, clean, records, fields))
+                    if (!rso_bank_cell(p, code, origin, phys, visible, clean, records, fields, DCT_LAUNCH))
+                        return;
+                }
+            }
+        }
+        if (dct_scan_hash(scan) != p->scan_hash)
+            p->flags |= DCT_BAD_DATA;
+    }
+}
+
+static RSOP_CODE void rso_beam_visits(struct rso_prefix_report *p, uint32_t *code, uint32_t origin,
+                                     bool reverse)
+{
+    static const uintptr_t frames[] RSOP_DATA = {
+        RSO_OTHER_FRAME - RSO_SCAN_SHIFT, RSO_OTHER_FRAME, RSO_FRAME - RSO_SCAN_SHIFT,
+    };
+    const unsigned placements = sizeof frames / sizeof *frames;
+    for (unsigned group = 0; group < placements; ++group) {
+        const unsigned placement = reverse ? placements - 1 - group : group;
+        uint32_t *const scan = (void *)frames[placement];
+        const uint32_t phys = PhysicalAddr(scan);
+        const unsigned lengths = placement ? 1 : sizeof rso_mirror_lengths;
+
+        accu_vi_stop_scanout();
+        const uint32_t hash = rso_prefix_seed_scan(scan);
+        if (!group)
+            p->scan_hash = hash;
+        if (hash != p->scan_hash || !rso_prefix_video(phys, reverse, true)) {
+            p->flags |= hash != p->scan_hash ? DCT_BAD_DATA : DCT_BAD_SETUP;
+            return;
+        }
+        for (unsigned mode = 0; mode < 2; ++mode) {
+            const bool visible = mode ^ reverse;
+            if (mode && !rso_prefix_vertical(visible)) {
+                p->flags |= DCT_BAD_SETUP;
+                return;
+            }
+            for (unsigned arm = 0; arm < lengths; ++arm) {
+                const unsigned records = lengths == 1 ? 16 : rso_mirror_lengths[reverse ? lengths - 1 - arm : arm];
+                for (unsigned cut = 0; cut < sizeof rso_beam_offsets; ++cut) {
+                    const unsigned cell = reverse ? sizeof rso_beam_offsets - 1 - cut : cut;
+                    const unsigned launch = DCT_LAUNCH + rso_beam_offsets[cell];
+                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records, RSO_BEAM_FIELDS, launch))
                         return;
                 }
             }
@@ -316,15 +398,16 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     uint32_t *const scan = (void *)ACCU_SCRATCH(timed_scanout);
     const bool bank = argument >= COP1_REFILL_BANK;
     const bool mirror = argument >= COP1_REFILL_MIRROR;
+    const bool precise = argument >= COP1_REFILL_BEAM;
     const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
-                         argument == COP1_REFILL_PREFIX_REVERSE;
-    const unsigned expected = mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
+                         argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE;
+    const unsigned expected = precise ? RSO_BEAM_ROWS : mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = mirror ? 4 : bank ? 3 : 1;
+    p->version = precise ? 5 : mirror ? 4 : bank ? 3 : 1;
     p->argument = argument;
     p->expected = expected;
-    p->stride = sizeof(struct rso_prefix_row);
+    p->stride = precise ? sizeof(struct rso_prefix_row) : offsetof(struct rso_prefix_row, beam);
     p->demand = PhysicalAddr(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
     p->alias = p->demand + DCT_ALIAS;
     p->scan = PhysicalAddr(scan);
@@ -352,12 +435,16 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     }
     if (!bank)
         p->scan_hash = rso_prefix_seed_scan(scan);
-    rso_prefix_install(code);
+    rso_prefix_install(code, precise);
+    if (precise) {
+        rso_beam_visits(p, code, origin, reverse);
+        goto done;
+    }
     if (bank) {
         rso_bank_visits(p, code, origin, reverse, mirror);
         goto done;
     }
-    if (!rso_prefix_video(p->scan, reverse)) {
+    if (!rso_prefix_video(p->scan, reverse, false)) {
         p->flags |= DCT_BAD_SETUP;
         goto done;
     }
@@ -378,7 +465,7 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
                     r->rso.launch = DCT_LAUNCH + RSO_LATE * (l ^ reverse);
                     r->records = rso_prefix_lengths[reverse ? RSO_PREFIX_LENGTHS - 1 - i : i];
                     r->phase = RSO_PREFIX_PHASE;
-                    rso_prefix_measure(r, code, p->scan, origin);
+                    rso_prefix_measure(r, code, p->scan, origin, false);
                     p->flags |= r->rso.dti.flags;
                     if (r->rso.dti.flags & (DCT_BAD_SETUP | DCT_BAD_PHASE))
                         goto done;
@@ -391,15 +478,23 @@ done:
     if (!p->flags && p->complete != expected)
         p->flags |= DCT_BAD_SETUP;
     p->elapsed = TICKS_READ() - start;
-    const size_t bytes = offsetof(struct rso_prefix_report, rows) + p->complete * sizeof(struct rso_prefix_row);
-    data_cache_hit_writeback(p, bytes);
-    accu_probe_capture(COP1_EDGE_ID, p, bytes);
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         rso_prefix_grade(result, p);
-        if (mirror)
+        if (precise)
+            rso_beam_grade(result, p);
+        else if (mirror)
             rso_mirror_grade(result, p);
     }
+    if (!precise) {
+        /* Older selectors still publish the original 260-byte rows. */
+        uint8_t *const rows = (void *)p->rows;
+        for (unsigned i = 1; i < p->complete; ++i)
+            memmove(rows + i * p->stride, &p->rows[i], p->stride);
+    }
+    const size_t bytes = offsetof(struct rso_prefix_report, rows) + p->complete * p->stride;
+    data_cache_hit_writeback(p, bytes);
+    accu_probe_capture(COP1_EDGE_ID, p, bytes);
 }
 
 #undef RSOP_DATA

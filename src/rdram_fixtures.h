@@ -154,7 +154,7 @@ enum {
     /* Live records for test paths that do not use this scratch interval. */
     ACCU_trace_work_BYTES = 0x18000,
     ACCU_trace_work_OFFSET = 0x80000,
-    ACCU_cache_triples_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000, ACCU_cache_triples_live_BYTES = 0x380,
+    ACCU_cache_triples_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000, ACCU_cache_triples_live_BYTES = 0x390,
     ACCU_wide_arbiter_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x12000,
     ACCU_wide_arbiter_code_BYTES = 0x1000,
     ACCU_wide_arbiter_sample_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x13800,
