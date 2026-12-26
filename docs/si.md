@@ -2907,6 +2907,37 @@ python3 -B tools/check_si_sp_neutral_chain.py mailbox.bin --check
 [VR4300 User's Manual §6.3.3, BNEL and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/si.md#snc1-neutral-pif-serial-chain-through-halted-sp-memory)
 
+### Instruction before a direct PIF read in halted SP RAM
+
+Cold #559 selectors `0x188` and `0x18c` run SPP1 in opposite
+orders. The warmed SRT1 caller uses the guarded DPC origin,
+the rising RI BANK aperture, and the same two cached dependent
+PIF reads before and after the trial. Count remains in one
+epoch. The caller enters halted IMEM or DMEM at offset
+`0x280` and checks all six DPC-relative opening phases.
+[VR4300 User’s Manual §6.3.3 and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+At offset `0x290`, a direct LW reads the scratch PIF word or
+idle SI_STATUS. The sham copies the saved PIF word at the same
+PC. The immediately preceding instruction is a NOP, an
+independent ORI or an MFC0 Count into an unused register. A
+fourth arm moves MFC0 one word earlier. The spacing control
+swaps the OR consumer and its neighboring NOP. The fixed
+post-consumer Count stamp and filled JR lead to the same
+cached return triplet in every arm.
+
+The packet retains both SP banks, the opening age and phase,
+post-consumer Count, warm return, cache tags, raw values, and
+the late PIF reply. The ROM grades the sham duration and the
+phase-matched register-read returns. The decoder reports
+whole 96-clock serial periods separately from return residues.
+[Original-console qualification](qualification/si.md#spp1-instruction-before-a-direct-pif-read)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spp1.z64 559 188
+python3 -B tools/check_si_sp_predecessor.py mailbox.bin --check
+```
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal

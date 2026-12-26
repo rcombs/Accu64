@@ -3879,3 +3879,60 @@ SCW1 `0x178`, SRT1 `0x174`, both SCB1 scopes, #2871 `0x03`
 and #559 Default passed their scoped controls. The compact menu
 pass uses the unscoped release ROM. The forward SNC1 ROM SHA-256
 `72cadd6396efe86a50891f7c4e2b27e68c739fbee7d58cdd9f20f0c8e9aa0e49` identifies the archive and exact native replays.
+
+## SPP1 instruction before a direct PIF read
+
+SPP1 changes the predecessor while keeping the direct-load PC
+`0xa4001290` or `0xa4000290` and the warm SRT1 return fixed.
+The captured DPC origin and the opening Count triplet identify
+each of the six opening phases. The rising RI BANK bracket
+precedes the first cached dependent PIF reply. The return
+and the matching late PIF reply use the same Count epoch.
+Every pair retains the measured reference slot and opening age.
+
+The register-copy sham takes 434, 436 or 435 CPU clocks at
+opening phases zero, one or two modulo three. Reading idle
+SI_STATUS costs exactly 21 clocks over that sham. Neither
+result changes with predecessor or OR spacing.
+
+The PIF return residue is 47 modulo 96 CPU clocks after the
+PFR1 reference-slot correction with an adjacent OR.
+Changing NOP to ORI or moving MFC0 Count into either
+predecessor slot preserves the residue at each matched phase.
+Whole serial periods can differ between paired visits.
+
+| Cached reference slot modulo 3 | Adjacent OR residue | OR one word later |
+| --- | ---: | ---: |
+| 0 | 47 | 47 |
+| 2 | 47 | 44 |
+
+The initial forward exact grade assumed the slot-2 spacing
+effect applied to every visit. Its valid slot-0 packet came
+back three clocks later than that prediction while keeping
+the same predecessor contrasts, data, cache tags and device
+guards. The scout and the initial reciprocal capture selected
+slot 2 and agreed. The graded spacing contrast now uses the
+observed reference slot. PFR1's independent-successor
+control shows the same conditional displacement. The spacing
+effect at slot 1 remains observational.
+[PFR1 original-console measurements](#pfr1-pif-load-return-from-halted-sp-memory)
+
+Both corrected direct-SC64 traversal orders and an independent
+forward control passed all 288 visits. All three selected slot
+2. Regrading the retained slot-0 packet with the corrected
+rule matches all 48 PIF spacing pairs. The cold SNC1 `0x180`,
+SRT1 `0x16c`, and #559 Default controls passed with their
+original grades.
+
+On the exact forward ROM, ares `557c46fc` and Mupen
+`6517cb6c` both shorten the PIF return by 29 CPU clocks
+modulo 96 when MFC0 is immediately before LW. Moving MFC0
+one word earlier restores the NOP predecessor's timing.
+The change is already visible at the first post-consumer
+Count stamp. Both trials retain the sham duration and the
+independent +21-clock SI_STATUS contrast.
+
+The archives include the addressed request
+`3f7240b79046e4719a82d5be4e29b80df3c97b0b4b347aed92e8b71b42b50997`,
+exact ROMs, EEPROM seed, raw packets and provisional failure.
+They are in `Accu64Validation/runs/sp-serial-predecessor-3f7240b79046-scoped`.
