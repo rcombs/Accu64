@@ -21,6 +21,7 @@ PLACES = ("same bank", "other bank", "other device")
 TRANSFERS = ("skip 4088", "packed", "packed +64")
 HALF_OFFSETS = (56, 64, 72)
 PREFIX_LOADS = 36
+CAUSE_TRAIN_SAMPLES = 21
 PREFIX_TRANSFERS = ("parked", "packed", "packed +64")
 FORWARD = [(phase, spacing, arm) for phase in (0, 3) for spacing in range(3) for arm in range(len(ARMS))]
 PLACEMENT = [(phase, spacing, place * len(ARMS) + arm) for phase in (0, 3) for spacing in range(3)
@@ -33,6 +34,23 @@ PREFIX = [(phase, spacing, arm, loads) for phase in (0, 3) for spacing in range(
 
 def count_delta(later, earlier):
     return (later - earlier) & 0xffffffff
+
+
+def add_first_high(row):
+    start, half_stamp = row["high_stamp"]
+    half = count_delta(half_stamp, start) - 1
+    bits = tuple((word >> 10) & 1 for word in row["cause_train"])
+    first = sum(1 for bit in bits if not bit)
+    if (len(bits) != CAUSE_TRAIN_SAMPLES or half not in (0, 1) or not 0 < first < CAUSE_TRAIN_SAMPLES or
+            bits != (0,) * first + (1,) * (CAUSE_TRAIN_SAMPLES - first)):
+        raise ValueError(f"invalid BBR1 Cause transition at row {row['index']}")
+    offset = half + 4 + first
+    if (count_delta(row["beam_hi"], start) != offset // 2 or
+            count_delta(row["beam_lo"], start) != (offset - 1) // 2 or row["actual_phase"] != row["phase"]):
+        raise ValueError(f"invalid BBR1 first-high stamp at row {row['index']}")
+    opening = 2 * count_delta(row["open2"], start) + row["opening_half"] - offset
+    row.update(first_high_index=first, first_high_count=row["beam_hi"], first_high_half=offset % 2,
+               open_after_first_high_clocks=opening, load_after_first_high_clocks=opening + 7)
 
 
 def signed(word):

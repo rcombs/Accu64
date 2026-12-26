@@ -9,7 +9,7 @@ from pathlib import Path
 from struct import Struct
 
 from check_pi_read_admission import passing_result
-from check_rsp_beam_bank import EDGE, LIVE, RESULT, count_delta
+from check_rsp_beam_bank import EDGE, LIVE, RESULT, add_first_high, count_delta
 from check_rsp_beam_preload import decode as decode_preload
 from scope_mailbox import decode as decode_mailbox
 
@@ -24,7 +24,6 @@ PRECISE_AGES = (365, 379, 391, 397)
 PRECISE_PREFIXES = (1, 2, 6, 7, 10, 11, 12, 27, 28, 29, 36)
 PRECISE_CUTS = tuple((n, 1) for n in PRECISE_PREFIXES) + tuple((n, gap) for gap in (0, 3) for n in range(10, 13))
 HIGH_AGES = (359, 362, 365, 368, 371, 379, 385, 388, 391, 394, 397)
-HIGH_CAUSE_SAMPLES = 21
 
 
 def schedule(profile, version):
@@ -120,23 +119,6 @@ def decode(data):
                 origin=origin, line=line, load_pc=load_pc, scanout=scanout, control=control, vertical=vertical,
                 horizontal=dict(zip(MODES, (horizontal, 0), strict=True)), gap=gap,
                 rings=dict(zip(PLACES, (same, other), strict=True)), mailbox=mailbox, samples=samples, preload=preload)
-
-
-def add_first_high(row):
-    start, half_stamp = row["high_stamp"]
-    half = count_delta(half_stamp, start) - 1
-    bits = tuple((word >> 10) & 1 for word in row["cause_train"])
-    first = sum(1 for bit in bits if not bit)
-    if (half not in (0, 1) or not 0 < first < HIGH_CAUSE_SAMPLES or
-            bits != (0,) * first + (1,) * (HIGH_CAUSE_SAMPLES - first)):
-        raise ValueError(f"invalid BBR1 Cause transition at row {row['index']}")
-    offset = half + 4 + first
-    if (count_delta(row["beam_hi"], start) != offset // 2 or
-            count_delta(row["beam_lo"], start) != (offset - 1) // 2 or row["actual_phase"] != row["phase"]):
-        raise ValueError(f"invalid BBR1 first-high stamp at row {row['index']}")
-    opening = 2 * count_delta(row["open2"], start) + row["opening_half"] - offset
-    row.update(first_high_index=first, first_high_count=row["beam_hi"], first_high_half=offset % 2,
-               open_after_first_high_clocks=opening, load_after_first_high_clocks=opening + 7)
 
 
 def contrasts(samples):

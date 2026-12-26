@@ -7,7 +7,7 @@ enum { BBR_MODES = 2, BBR_DEFAULT_PER_MODE = 3, BBR_DEFAULT_ROWS = BBR_MODES * B
        BBR_CASES = BBR_PREFIXES + sizeof bbr_shift * BBR_SHIFT_PREFIXES,
        BBR_MAX_ROWS = BBS_VISITS * BBS_PHASES * BBR_MODES * BBV_PLACES * BBR_CASES };
 enum { BBR_CLOSE_PHASE = 512 };
-static size_t bvp_compact(void *packet, uint32_t origin, uint32_t *image, size_t bytes, uint32_t *flags);
+static size_t bvp_compact(void *packet, uint32_t origin, uint32_t *flags);
 
 struct bbr_live { struct bbs_live sample; uint32_t close[3]; };
 struct bbr_row {
@@ -256,7 +256,7 @@ static void bbr_profile(struct accu_result *result, unsigned profile)
         }
     }
     if (!profile && !p->flags)
-        preload_bytes = bvp_compact(&p->row[cohort], p->origin, image, bytes, &p->flags);
+        preload_bytes = bvp_compact(&p->row[cohort], p->origin, &p->flags);
 done:
     p->elapsed = TICKS_READ() - start;
     if (p->count != p->expected)
@@ -292,6 +292,6 @@ static void bbr_default(struct accu_result *result)
 
 #include "rsp_beam_row_reuse.inc"
 #include "rsp_beam_cadence.inc"
+#include "rsp_beam_precision.inc"
 #include "rsp_beam_preload.inc"
 #include "rsp_beam_first_fetch.inc"
-#include "rsp_beam_precision.inc"

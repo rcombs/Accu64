@@ -5,6 +5,7 @@ enum {
     BVP_CENTER = BRR_ROW + BRR_PAGE - 16, BVP_ADJACENT = BRR_ROW - 256,
     BVP_MIN_ORIGIN = BVP_BASE_ORIGIN - BRR_PITCH - BVP_EXTENT,
     BVP_COHORT = BVP_LINES * BVP_OFFSETS * BVP_MODES * BBS_PHASES * BVP_PLACES,
+    BVP_COMPACT_AGE = 368,
 };
 
 struct bvp_row {
@@ -17,10 +18,17 @@ struct bvp_packet {
     uint32_t load[BVP_PLACES], park[2], windows[BVP_MODES];
     struct bvp_row row[BBS_VISITS * BVP_COHORT];
 };
+struct bvp_first_edge {
+    struct bbr_cause cause;
+    struct bbr_high_trace trace;
+};
 #define BVP_PACKET (*(struct bvp_packet *)ACCU_SCRATCH(probe_packet))
 
 _Static_assert(offsetof(struct bvp_packet, row) == 88 && sizeof(struct bvp_row) == 200 &&
-               sizeof BVP_PACKET <= ACCU_probe_packet_BYTES, "BBR1 preload capture");
+               sizeof BVP_PACKET <= ACCU_probe_packet_BYTES && sizeof(struct bvp_first_edge) == 120 &&
+               offsetof(struct bbr_packet, row) + BBR_DEFAULT_ROWS * sizeof(struct bbr_row) +
+               offsetof(struct bvp_packet, row) + 2 * (sizeof(struct bvp_row) + sizeof(struct bvp_first_edge)) <=
+               ACCU_probe_packet_BYTES, "BBR1 preload capture");
 _Static_assert((unsigned)BVP_MIN_ORIGIN >= BEAM_FULL_LOAD &&
                BRR_ROW + BVP_EXTENT + 3 * BRR_PITCH <= BVP_CENTER - 4 &&
                BVP_ADJACENT + 8 <= BRR_ROW - BVP_EXTENT &&
@@ -43,8 +51,17 @@ static void bvp_seed(uint32_t *load)
     word[1] = bbs_ring_guard;
 }
 
+static bool bvp_set_origin(const struct bvp_row *row)
+{
+    /* Use the same empty-field setup for each origin in the compact
+       pair and the full sweep before arming the active preload. */
+    accu_vi_stop_scanout();
+    vi_control[1] = row->scanout;
+    return accu_vi_start_scanout(BBS_VI_CONTROL, 0, row->vertical);
+}
+
 static bool bvp_sample(struct bvp_row *row, const struct bvp_packet *p, uint32_t *image, size_t bytes,
-                       const uint32_t *load)
+                       const uint32_t *load, struct bvp_first_edge *edge)
 {
     volatile const uint32_t *const park_scanout = (const void *)(uintptr_t)(0xa0000000u | p->park[0]);
     volatile const uint32_t *const park_other = (const void *)(uintptr_t)(0xa0000000u | p->park[1]);
@@ -52,8 +69,9 @@ static bool bvp_sample(struct bvp_row *row, const struct bvp_packet *p, uint32_t
     const uint32_t parked_other = *park_other;
     if (parked_scanout || parked_other != bbs_ring_guard)
         row->measure.sample.flags |= BBS_RING;
-    const bool complete = bbr_sample_at(&row->measure, p->origin, image, bytes, load, 1, bbs_ring_guard,
-                                       row->line, row->vertical);
+    const bool complete = edge ?
+        bbr_sample_high(&row->measure, p->origin, image, bytes, load, 1, bbs_ring_guard, 0, &edge->cause, &edge->trace) :
+        bbr_sample_at(&row->measure, p->origin, image, bytes, load, 1, bbs_ring_guard, row->line, row->vertical);
     if (vi_control[1] != row->scanout || vi_control[2] != BBS_VI_WIDTH ||
         vi_control[12] != BBS_VI_X || vi_control[13] != BBS_VI_Y)
         row->measure.sample.flags |= BBS_DEVICE;
@@ -119,30 +137,37 @@ static void bvp_header(struct bvp_packet *p, unsigned profile, unsigned expected
     p->windows[1] = BVP_EMPTY;
 }
 
-static size_t bvp_compact(void *packet, uint32_t origin, uint32_t *image, size_t bytes, uint32_t *flags)
+static size_t bvp_compact(void *packet, uint32_t origin, uint32_t *flags)
 {
     const uint32_t start = TICKS_READ();
     struct bvp_packet *const p = packet;
     bvp_header(p, 0, 2);
+    p->version = 7;
     p->origin = origin;
+    struct bvp_first_edge *const edges = (void *)&p->row[p->expected];
+    const size_t bytes = (accu_bbr_high_end - accu_bbs_worker) * sizeof(uint32_t);
+    uint32_t image[BBR_HIGH_CODE_BYTES / sizeof(uint32_t)];
     uint32_t *const guard = accu_expansion_workspace(BVP_CENTER - 4, 12);
-    if (!guard) {
+    if (!guard || bytes > sizeof image) {
         p->flags = BBS_SETUP;
     } else {
         uint32_t *const load = guard + 1;
         bvp_seed(load);
+        bbr_mask_precise();
         for (unsigned i = 0; i < p->expected; ++i) {
             struct bvp_row *const row = &p->row[p->count++];
+            edges[i] = (struct bvp_first_edge){0};
             *row = (struct bvp_row){
                 .measure = {.sample = {.spacing = BBR_GAP, .bytes_lo = -1, .bytes_hi = -1},
-                            .prefix = 1, .mode = BBV_CLOSED, .pre_age = BBS_PRE_AGE},
+                            .prefix = 1, .mode = BBV_CLOSED, .pre_age = BVP_COMPACT_AGE},
                 .scanout = bvp_scanout(0, i + 1), .vertical = BBS_VI_V, .line = BEAM_VISIBLE,
             };
-            /* H closed and V active carry over from the preceding
-               prefix. Change origin and visit the next 140→142 edge. */
-            vi_control[1] = row->scanout;
-            sync_access();
-            const bool complete = bvp_sample(row, p, image, bytes, load);
+            if (!bvp_set_origin(row)) {
+                row->measure.sample.flags |= BBS_SETUP;
+                p->flags |= BBS_SETUP;
+                break;
+            }
+            const bool complete = bvp_sample(row, p, image, bytes, load, &edges[i]);
             p->flags |= row->measure.sample.flags;
             if (!complete)
                 break;
@@ -151,15 +176,20 @@ static size_t bvp_compact(void *packet, uint32_t origin, uint32_t *image, size_t
     p->elapsed = TICKS_READ() - start;
     if (p->count != p->expected)
         p->flags |= BBS_SETUP;
+    /* Each first-high gate is checked independently within the flat
+       preload interval. The two openings can fall on adjacent Count
+       residues within that interval. */
     if (!p->flags) {
-        const struct bbr_row *const pair[] = {&p->row[0].measure, &p->row[1].measure};
-        if (!bbr_same_opening(pair, 2))
+        const struct bbs_live *const a = &p->row[0].measure.sample.sample;
+        const struct bbs_live *const b = &p->row[1].measure.sample.sample;
+        if (((a->before.ri ^ b->before.ri) | (a->after.ri ^ b->after.ri)) & ~0x10000u)
             p->flags |= BBS_MATCH;
         else
             bvp_grade_rows(p);
     }
     *flags |= p->flags;
-    return offsetof(struct bvp_packet, row) + p->count * sizeof *p->row;
+    const size_t edge_bytes = p->count == p->expected ? p->count * sizeof *edges : 0;
+    return offsetof(struct bvp_packet, row) + p->count * sizeof *p->row + edge_bytes;
 }
 
 static void bvp_profile(struct accu_result *result, unsigned profile)
@@ -215,16 +245,13 @@ static void bvp_profile(struct accu_result *result, unsigned profile)
                             .prefix = 1, .mode = BBV_CLOSED, .pre_age = BBS_PRE_AGE},
                 .scanout = bvp_scanout(line, offset), .vertical = p->windows[mode], .line = BEAM_VISIBLE + 2 * line,
             };
-            if (!i || vi_control[1] != row->scanout || vi_control[10] != row->vertical) {
-                accu_vi_stop_scanout();
-                vi_control[1] = row->scanout;
-                if (!accu_vi_start_scanout(BBS_VI_CONTROL, 0, row->vertical)) {
-                    row->measure.sample.flags |= BBS_SETUP;
-                    p->flags |= BBS_SETUP;
-                    goto done;
-                }
+            if ((!i || vi_control[1] != row->scanout || vi_control[10] != row->vertical) &&
+                !bvp_set_origin(row)) {
+                row->measure.sample.flags |= BBS_SETUP;
+                p->flags |= BBS_SETUP;
+                goto done;
             }
-            const bool complete = bvp_sample(row, p, image, bytes, ring[place]);
+            const bool complete = bvp_sample(row, p, image, bytes, ring[place], NULL);
             p->flags |= row->measure.sample.flags;
             if (!complete)
                 goto done;

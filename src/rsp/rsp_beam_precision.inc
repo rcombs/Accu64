@@ -41,6 +41,13 @@ static void bbr_precise_restore(void)
     bbs_restore();
 }
 
+static void bbr_mask_precise(void)
+{
+    bbr_precise_saved_mi = *mi_mask;
+    accu_on_cleanup(bbr_precise_restore);
+    *mi_mask = 0x555;
+}
+
 static bool bbr_prepare_precise(struct accu_result *result, uint32_t *origin, uint32_t *ring[BBV_PLACES], bool reverse)
 {
     uint8_t *const full = accu_expansion_workspace(BEAM_FULL_LOAD, BEAM_FULL_SOURCE - BEAM_FULL_LOAD + PROGRESS_SPAN);
@@ -55,9 +62,7 @@ static bool bbr_prepare_precise(struct accu_result *result, uint32_t *origin, ui
     }
     if (!bbs_prepare_stopped(result, full, ring, BBV_PLACES, false))
         return false;
-    bbr_precise_saved_mi = *mi_mask;
-    accu_on_cleanup(bbr_precise_restore);
-    *mi_mask = 0x555;
+    bbr_mask_precise();
     vi_control[3] = BEAM_VISIBLE;
     return accu_vi_start_scanout(BBS_VI_CONTROL, reverse ? 0 : BBS_VI_H, BBS_VI_V);
 }
@@ -200,9 +205,8 @@ _Static_assert(offsetof(struct bbr_high_trace, previous) == BBR_HIGH_PREVIOUS - 
                offsetof(struct bbr_high_packet, rows) == 72 && sizeof(struct bbr_high_row) == 308 &&
                sizeof(struct bbr_high_packet) <= ACCU_probe_packet_BYTES, "First-high trace and packet placement");
 
-static bool bbr_check_high(const struct bbr_high_row *row)
+static bool bbr_check_high(const struct bbr_row *row, const struct bbr_cause *cause, const struct bbr_high_trace *t)
 {
-    const struct bbr_high_trace *const t = &row->trace;
     uint32_t bits = 0;
     for (unsigned i = 0; i < BBR_HIGH_SAMPLES; ++i)
         bits |= ((t->ip2[i] >> 10) & 1) << i;
@@ -215,10 +219,23 @@ static bool bbr_check_high(const struct bbr_high_row *row)
     /* The previous IRQ poll posts its first Count stamp three clocks
        after the winning Cause read. Its interval spans six CPU clocks. */
     const int line = 2 * (int)(t->stamp[0] - t->previous[0]) + (int)(first + 3) - (int)previous_half;
-    const struct bbs_live *const s = &row->precise.measure.sample.sample;
+    const struct bbs_live *const s = &row->sample.sample;
     return line <= BBR_LINE_CLOCKS + BBR_LINE_SLACK && line + 5 >= BBR_LINE_CLOCKS - BBR_LINE_SLACK &&
            s->beam_lo == t->stamp[0] + (first - 1) / 2 && s->beam_hi == t->stamp[0] + first / 2 &&
-           row->precise.cause.clear == t->ip2[index - 1] && row->precise.cause.rise == t->ip2[index];
+           cause->clear == t->ip2[index - 1] && cause->rise == t->ip2[index];
+}
+
+static bool bbr_sample_high(struct bbr_row *row, uint32_t origin, uint32_t *image, size_t bytes,
+                            const uint32_t *ring, unsigned words, uint32_t trailing, uint32_t horizontal,
+                            struct bbr_cause *cause, struct bbr_high_trace *trace)
+{
+    BBR_HIGH_LIVE = (struct bbr_high_trace){0};
+    const bool complete = bbr_sample_with_edge(row, origin, image, bytes, ring, words, trailing,
+                                               BEAM_VISIBLE, BBS_VI_V, horizontal, false, cause, BBR_EDGE_HIGH);
+    *trace = BBR_HIGH_LIVE;
+    if (complete && !bbr_check_high(row, cause, trace))
+        row->sample.flags |= BBS_PHASE;
+    return complete;
 }
 
 static void bbr_high_profile(struct accu_result *result, unsigned profile)
@@ -259,15 +276,10 @@ static void bbr_high_profile(struct accu_result *result, unsigned profile)
                                        .arm = place * BBS_ARMS, .bytes_lo = -1, .bytes_hi = -1},
                             .prefix = prefix, .mode = mode, .pre_age = age,
                         }};
-                        BBR_HIGH_LIVE = (struct bbr_high_trace){0};
                         struct bbr_row *const sample = &row->precise.measure;
-                        const bool complete = bbr_sample_with_edge(sample, p->origin, image, bytes, ring[place], 1024,
-                                                                  place ? bbs_ring_guard : 0, BEAM_VISIBLE,
-                                                                  BBS_VI_V, horizontal, false, &row->precise.cause,
-                                                                  BBR_EDGE_HIGH);
-                        row->trace = BBR_HIGH_LIVE;
-                        if (complete && !bbr_check_high(row))
-                            sample->sample.flags |= BBS_PHASE;
+                        const bool complete = bbr_sample_high(sample, p->origin, image, bytes, ring[place], 1024,
+                                                             place ? bbs_ring_guard : 0, horizontal,
+                                                             &row->precise.cause, &row->trace);
                         p->flags |= sample->sample.flags;
                         if (!complete)
                             goto done;

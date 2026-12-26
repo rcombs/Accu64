@@ -9,10 +9,11 @@ from pathlib import Path
 from struct import Struct
 
 from check_pi_read_admission import passing_result
-from check_rsp_beam_bank import EDGE, LIVE, RESULT, count_delta
+from check_rsp_beam_bank import EDGE, LIVE, RESULT, add_first_high, count_delta
 from scope_mailbox import decode as decode_mailbox
 
 HEADER, ROW = Struct(">22I"), Struct(">50I")
+FIRST_EDGE = Struct(">30I")
 OFFSETS = (-64, -32, 0, 32, 64)
 PLACES = ("center-page", "adjacent-page")
 MODES = ("vertical-on", "vertical-empty")
@@ -27,7 +28,8 @@ def decode(data):
         raise ValueError("truncated BBR1 preload header")
     (magic, version, stride, profile, count, expected, flags, elapsed, origin, load_pc, control, pitch,
      scale_x, scale_y, center_page, base_origin, center, adjacent, park1, park2, active, empty) = HEADER.unpack_from(data)
-    if (magic, version, stride, load_pc, pitch, base_origin) != (0x42425231, 6, ROW.size, 0x801ea27c, 640, 0x628080):
+    if ((magic, stride, load_pc, pitch, base_origin) != (0x42425231, ROW.size, 0x801ea27c, 640, 0x628080)
+            or version not in (6, 7) or (version == 7 and profile != 0)):
         raise ValueError("unexpected BBR1 preload layout")
     if profile not in (0, 13, 14) or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2840, profile, 0):
         raise ValueError("wrong BBR1 preload selection")
@@ -36,12 +38,14 @@ def decode(data):
               for cell in (reversed(cells) if visit else cells)]
     if profile == 0:
         visits = [(0, LINES[0], offset, active, 0, 0) for offset in (-32, 0)]
-    if expected != len(visits) or count > expected or len(data) != HEADER.size + count * stride:
+    row_end = HEADER.size + count * stride
+    edge_bytes = count * FIRST_EDGE.size if version == 7 and count == expected else 0
+    if expected != len(visits) or count > expected or len(data) != row_end + edge_bytes:
         raise ValueError("incorrect BBR1 preload packet size")
     rows = []
     fields = (*LIVE, *RESULT, "prefix", "mode", "close0", "close1", "close2", "cycles", "pre_age",
               "scanout", "vertical", "line")
-    for index, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for index, words in enumerate(ROW.iter_unpack(data[HEADER.size:row_end])):
         row = dict(zip(fields, words[16:], strict=True))
         offset = row["scanout"] - base_origin + pitch * ((row["line"] - LINES[0]) // 2)
         if (row["visit"], row["line"], offset, row["vertical"], row["phase"], row["arm"]) != visits[index]:
@@ -51,6 +55,15 @@ def decode(data):
                    previous=center_page + offset, mode=MODES[row["vertical"] == empty],
                    before=dict(zip(EDGE, words[:8], strict=True)), after=dict(zip(EDGE, words[8:16], strict=True)),
                    opening=[count_delta(row["open2"], row[k]) for k in ("beam_hi", "beam_lo")])
+        if edge_bytes:
+            edge = FIRST_EDGE.unpack_from(data, row_end + index * FIRST_EDGE.size)
+            age, current_lo, current_hi, clear, rise = edge[:5]
+            row.update(cause_age=age, current_lo=current_lo, current_hi=current_hi, cause_clear=clear, cause_rise=rise,
+                       high_stamp=edge[5:7], previous_stamp=edge[7:9], cause_train=edge[9:])
+            if not row["flags"]:
+                row["opening_half"] = count_delta(row["open1"], row["open0"]) - 1
+                row["actual_phase"] = 2 * (count_delta(row["open2"], origin) % 3) + row["opening_half"]
+                add_first_high(row)
         rows.append(row)
     return dict(id=2840, version=version, profile=profile, count=count, expected=expected, flags=flags,
                 elapsed=elapsed, origin=origin, load_pc=load_pc, control=control, pitch=pitch,
