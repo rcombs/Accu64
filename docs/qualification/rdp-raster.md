@@ -7936,6 +7936,42 @@ candidate's reordered batch reports zero issues.
 The addressed handoff SHA-256 is
 `93d1c9c3441c540cbc1f18010bf0f9aec0a67cf212dd8b966121c977a53da6e9`.
 
+### VRV1 successor return qualification
+
+An original-console sweep with the successor checks and the old
+VI_CURRENT midpoint moved the clean +1232 excess to the second
+demand in row 312 (+24 Count). Row 313 put it on the third (+12 Count).
+The visible rows had overlapping opening and prime apertures under the
+old reference, leaving both placements possible at the programmed gate.
+
+The revised fixture uses the fresh line-192 VI compare seen in CP0 Cause
+and phase 2 relative to the guarded DPC origin at the first load. The
+Cause brackets span 3–4 Count across the qualified cold and warm samples.
+In both visit orders, the full sweep exercises both observed RI BANK
+values. All 816 cold sweep visits, eight cold compact visits, and both
+warm compact dispatches pass. The intervening #1585 and #4001 dispatches
+also pass. The cold compact fixture takes 181.33 ms in the guest.
+
+| Gate | First victim | First return | Second demand | Third demand | Tail |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1232 | Clean | 0 | 0 | +13 | +13 |
+| 1232 | Dirty | 0 | +21…+22 | −1…0 | +21…+23 |
+| 1264 | Clean | +18…+20 | −1…0 | −1…0 | −1…0 |
+| 1264 | Dirty | +18…+20 | −1…0 | −1…0 | −1…0 |
+
+The Mupen `m80` trial with `N64_TRIAL_REFILL_HANDOFF=1` reproduces the
+archived wrong successor placement with the historical compact ROM.
+With both revised ROMs it matches the dirty placement and still charges
++21 Count on the clean third demand, outside the ROM's +10…+17 band.
+The first and combined-tail bands are preserved.
+
+Cold compact ROM SHA-256
+`66f474bbd246c210325b2aa9ee6726e45c693948f504984ae9a102d16dbcfb83`.
+Cold full ROM SHA-256
+`0d76e4661a27ada7ffc34458f32277f8bcc82e55eae68db97f12d9c773e9cae9`.
+The addressed handoff SHA-256 is
+`6e60a600e9503d57517efe4e9d9ab932434585e44324dfe7fbc02cac5f9975b8`.
+
 ## MWF1 mixed CPU walk with frozen and live graphics service
 
 The [MWF1 scope](../rdp.md#mwf1-mixed-cpu-walk-with-drained-frozen-and-live-graphics)
