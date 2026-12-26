@@ -5246,6 +5246,52 @@ dry Cause markers, BUSY, DMEM, terminal payload, and acknowledgments
 are checked separately in the ROM. See the
 [original-console results](qualification/rsp-dma.md#sri1-projected-bank-edge).
 
+### SPS1 SP local word and BUSY clearance
+
+#2856 parameters 13 and 14 extend the SRI1 clock to SP DMA
+retirement at the SWB1 release settings of −8 and +8 Count.
+The same drained primer precedes each eight-byte offer, and the
+payload and DMEM destination `0x380` stay fixed. The only source
+choices are the original SWB1 addresses `0x1e0000` and `0x3e0000`.
+Both ordered scopes use CPU issue phases 1 and 2 from the shared
+DPC origin and alternate BANK direction within each tap pair.
+The scratch worker keeps the fixed `CLEAR_HALT` PC and takes no
+RI reads between release and terminal HALT with DMA idle.
+
+The fixed marker is at RSP slot 96, measured from the first
+slot after the offer. An isolated `RD_LEN` at slot 60 must
+already show the new length. The first DMEM word and DMA_BUSY
+are sampled independently, one instruction per launch. Their
+main sweep advances one RSP slot at a time and includes
+separated taps on either side. Active and dry fixed markers
+check the scalar timing path. A separate active/dry pair uses
+the SWB1 BUSY loop and measures the resulting Cause contrast
+on the same CPU release phase. The dry members replace the
+length offer with a NOP. Terminal checks include the payload,
+guards, DMA cursors and interrupt acknowledgement.
+
+The ROM uses the same RI-only fit, withheld BANK observations,
+and strobe cutoff as SRI1. The untapped marker anchors the
+graded tap coordinate. Each tap interval includes the marker's
+four-master-tick Cause aperture and allows one additional
+four-tick step for the tap's effect on marker visibility.
+The ROM scores a definite early or late tap only when its
+complete interval clears the applicable source-specific
+threshold. Every source, setting, phase, BANK direction and
+tap type must exercise both flanks. The raw packet also
+retains the local read at each uncertain point. Physical BANK
+and retirement Cause bounds are reported independently of
+the tap verdicts.
+
+The DMEM read observes local word visibility, and the COP0
+read observes the DMA_BUSY bit. Neither gives a timestamp
+for RDRAM eligibility or the first data beat on the bus.
+The retirement Cause arm separately captures the work after
+the RSP sees BUSY clear, including marker publication and CPU
+polling. See the [original-console results](qualification/rsp-dma.md#sps1-sp-local-word-and-busy-clearance).
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RSP Programmer's Guide, table 4-1 and DMA examples](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix
