@@ -7726,3 +7726,69 @@ bridge slot phases within each turn.
 python3 -B tools/scope_mailbox.py select accu64.z64 rbi1.z64 4005 1
 python3 -B tools/check_resident_bridge.py mailbox.bin --check --json phases.json
 ```
+
+### Branch consumers of uncached register returns
+
+The #4005 Default path adds 126 branch visits to the 96
+resident-to-bridge visits. It runs the SRL, dependent branch,
+independent branch and destination-zero controls on RI_REFRESH,
+MI_VERSION, VI_CONTROL and open-page KSEG1 RDRAM. RI_REFRESH
+also covers the other SRL controls, the spacer, and an untaken
+BEQ with the loaded operand on the right and a target in the
+following line.
+
+Selectors 3 and 4 sweep all four ports in forward and reverse
+order. Selectors 5 and 6 do the same for PI_STATUS, SI_STATUS,
+SP_STATUS and DPC_STATUS. Each sweep covers all six DPC phases.
+In this idle fixture, VI_CONTROL, PI_STATUS and SI_STATUS return
+zero, SP_STATUS returns `1`, and DPC_STATUS returns `0x80`.
+
+The return sampler fixes the LW PC at `0x802861c0`. It primes
+the RDRAM row and uses the guarded DPC origin to place the third
+opening Count tap. The opening taps are three and five clocks
+apart. The third is immediately followed by the LW. The
+closing taps are three clocks apart at the branch target or
+the fall-through path. The ROM measures from the third opening
+tap to the first closing tap, and checks both halves of Count.
+RI refresh is paused for each visit. The port value and BANK
+word are verified through the closing observation.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The LW feeds a real BEQ or BNE with a NOP delay slot. The
+sampler rotates the loaded operand, condition, branch direction
+and resident target line. Its controls use an independent
+compare operand, a NOP spacer, or a load to `$zero`. The
+branch input starts with the opposite compare outcome whenever
+the load should supply it. The packet records the loaded word
+and closing path. The original fixture's I-cache preload
+covers both possible landing lines, with their tags checked
+before and after the measurement.
+[VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[BEQ](https://hack64.net/docs/VR43XX.pdf#page=385) ·
+[BNE](https://hack64.net/docs/VR43XX.pdf#page=399)
+
+The ROM grades exact absolute costs by return port and phase.
+An independent SRL takes one clock less than a dependent SRL.
+Inserting a NOP or SYNC after the dependent SRL adds one
+clock. An adjacent dependent branch takes one clock more
+than its path-matched independent branch. Inserting a spacer
+uses the interlock clock without increasing the total span.
+The branch after a load to `$zero` matches the independent
+control. The taken and untaken timings follow the same rule
+for both preloaded target lines.
+
+| Return port | Dependent SRL at LW phase 0 / 1 / 2 | Dependent branch at LW phase 0 / 1 / 2 |
+| --- | --- | --- |
+| RI_REFRESH, VI_CONTROL, PI_STATUS, SI_STATUS, SP_STATUS, DPC_STATUS | 25 / 26 / 25 | 26 / 27 / 26 |
+| MI_VERSION | 15 / 15 / 14 | 16 / 16 / 15 |
+| Open RDRAM | 36 / 36 / 35 | 37 / 37 / 36 |
+
+The other Count half repeats these three residues. The independent
+branch includes the same delay slot and target geometry as the
+dependent variant. Comparing the SRL plus SYNC to the SRL plus
+NOP isolates SYNC at the same instruction position.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rbi-branches.z64 4005 3
+python3 -B tools/check_resident_bridge.py mailbox.bin --check --json branches.json
+```
