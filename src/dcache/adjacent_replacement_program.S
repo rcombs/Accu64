@@ -9,6 +9,7 @@
     .balign 32
     .globl adr_image, adr_loop, adr_spacer, adr_end
     .globl adr_sync, adr_late
+    .globl adr_warm_limit, adr_anchor_dispatch, adr_epoch, adr_epoch_end, adr_epoch_preload
 
     .macro itags first, lines, dest
     lui     $t0,ADR_CODE >> 16
@@ -48,6 +49,7 @@ adr_image:
     sw      $t1,ADR_TAG_SAVE+4($a1)
     lui     $t0,ADR_CODE >> 16
     ori     $t0,$t0,ADR_CODE & 0xffff
+adr_warm_limit:
     addiu   $t1,$t0,ADR_BYTES
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -67,6 +69,7 @@ adr_image:
     sw      $t4,ADR_RI_BEFORE($a1)
     sw      $t5,ADR_RI_BEFORE+4($a1)
     sync
+adr_anchor_dispatch:
     b       .Lanchor_gate
      nop
 
@@ -191,11 +194,13 @@ adr_spacer:
     sync
     lw      $t1,16($t0)
     sw      $t1,ADR_BEAM($a1)
-    /* Read only Cause and Count while waiting for the compare. */
+    /* The epoch visitor also uses this Cause-only poll with its own
+       compare selection and return path. Keep the original slots. */
+    .macro compare_poll ready
     li      $t9,200000
     mfc0    $s0,$9
     mfc0    $t4,$9
-.Lvi_poll:
+.Lvi_poll\@:
     .macro vi_sample
     mfc0    $t1,$13
     mfc0    $t7,$9
@@ -204,24 +209,26 @@ adr_spacer:
     or      $t1,$t1,$t9
     .endm
     vi_sample
-    bltz    $t1,.Lvi_ready
+    bltz    $t1,.Lvi_ready\@
      mfc0   $t8,$9
     vi_sample
-    bltz    $t1,.Lvi_from_t4
+    bltz    $t1,.Lvi_from_t4\@
      mfc0   $s0,$9
     vi_sample
-    bgez    $t1,.Lvi_poll
+    bgez    $t1,.Lvi_poll\@
      mfc0   $t4,$9
-    b       .Lvi_ready
+    b       .Lvi_ready\@
      move   $s0,$t8
-.Lvi_from_t4:
+.Lvi_from_t4\@:
     move    $s0,$t4
-.Lvi_ready:
+.Lvi_ready\@:
     slt     $s2,$t9,$zero
     xori    $s2,$s2,1
-    b       .Lanchor_ready
+    b       \ready
      move   $s1,$t7
     .purgem vi_sample
+    .endm
+    compare_poll .Lanchor_ready
 
     .org adr_image + ADR_LATE_PAD
 adr_late:
@@ -235,4 +242,114 @@ adr_late:
 
     .org adr_image + ADR_BYTES
 adr_end:
+
+/* The continuous path is installed only for the new selectors. The
+   existing sampler, Count triplets and LW stay at their original PCs. */
+adr_epoch:
+    lui     $t0,0xa440
+    lw      $t1,16($t0)
+    nop
+    andi    $t2,$t1,0x3fe
+    sltiu   $t3,$t2,516
+    addiu   $t2,$t2,6
+    bnez    $t3,1f
+     nop
+    ori     $t2,$zero,4
+1:  mfc0   $t4,$9
+    sw      $t2,12($t0)
+    sync
+    sw      $zero,16($t0)
+    sync
+    mfc0    $t5,$9
+    sw      $t1,ADR_ARM_BEAM($a1)
+    sw      $t2,ADR_COMPARE($a1)
+    sw      $t4,ADR_ARM_COUNT($a1)
+    sw      $t5,ADR_ARM_COUNT+4($a1)
+    /* MI acknowledgment can precede CPU Cause deassertion. Establish a
+       low sample before admitting the next positive compare. */
+    ori     $t6,$zero,128
+1:  mfc0    $t1,$13
+    mfc0    $t4,$9
+    sll     $t7,$t1,21
+    bgez    $t7,2f
+     addiu  $t6,$t6,-1
+    bnez    $t6,1b
+     nop
+2:  sw      $t1,ADR_ARM_CAUSE($a1)
+    sw      $t4,ADR_ARM_CAUSE+4($a1)
+    compare_poll .Lepoch_ready
+.Lepoch_ready:
+    lui     $t0,ADR_PRIME >> 16
+    ori     $t0,$t0,ADR_PRIME & 0xffff
+    lw      $s3,0($t0)
+    lw      $v1,ADR_LENGTH($a1)
+    lw      $t0,ADR_LAUNCH_AGE($a1)
+    lw      $t1,ADR_MARKER($a1)
+    sll     $t8,$s1,1
+    addiu   $t8,$t8,2 * ADR_EPOCH_LEAD
+    addu    $t8,$t8,$t0
+    beqz    $t1,.Lepoch_gate
+     nop
+    /* A separate marker visitor samples old BANK far enough ahead of
+       the slot for the register transaction to settle. Dirty walks
+       never execute this access. */
+    addiu   $t0,$s1,2700
+1:  mfc0    $t4,$9
+    nop
+    subu    $t7,$t4,$t0
+    bltz    $t7,1b
+     nop
+adr_epoch_preload:
+    lw      $t1,0($a0)
+    mfc0    $t5,$9
+    sw      $t4,ADR_MARKER_PRE($a1)
+    sw      $t1,ADR_MARKER_PRE+4($a1)
+    sw      $t5,ADR_MARKER_PRE+8($a1)
+.Lepoch_gate:
+    srl     $t0,$t8,1
+    addiu   $t0,$t0,-32
+    move    $k0,$zero
+    move    $k1,$zero
+    /* Compare modulo the low 31 Count bits, like the doubled target. */
+1:  mfc0   $t6,$9
+    nop
+    subu    $t6,$t6,$t0
+    sll     $t6,$t6,1
+    bltz    $t6,1b
+     nop
+    /* This Count pair is three CPU clocks apart. Jump into cached NOPs
+       so the opening's third MFC0 is exactly at the doubled target.
+       The fixed second-MFC0-to-third-MFC0 path is 27 CPU clocks. */
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    subu    $t6,$t7,$t6
+    ori     $t3,$zero,2
+    subu    $t6,$t3,$t6
+    sll     $t7,$t7,1
+    addu    $t7,$t7,$t6
+    subu    $t7,$t8,$t7
+    addiu   $t7,$t7,-27
+    sltiu   $t3,$t7,129
+    beqz    $t3,.Lepoch_missed
+     sll    $t7,$t7,2
+    lui     $t9,ADR_CODE >> 16
+    ori     $t9,$t9,(ADR_CODE + (.Lepoch_ladder_end - adr_image)) & 0xffff
+    subu    $t9,$t9,$t7
+    jr      $t9
+     nop
+    .rept 128
+    nop
+    .endr
+.Lepoch_ladder_end:
+    b       .Lopen
+     nop
+.Lepoch_missed:
+    b       .Lopen
+     move   $s2,$zero
+
+    .org adr_image + ADR_EPOCH_BYTES
+adr_epoch_end:
     .set pop

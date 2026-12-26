@@ -13,6 +13,7 @@ HEADER = struct.Struct(">20I")
 ROW = struct.Struct(">31I")
 CHECK_ROW = struct.Struct(">34I")
 COLLISION_ROW = struct.Struct(">34Ii17I")
+EPOCH_ROW = struct.Struct(">34Ii28I2i")
 CELLS = 210
 CHECK_CELLS = 96
 GEOMETRY_CELLS = 144
@@ -23,6 +24,13 @@ COLLISION_PREFIXES = (72, 77, 78, 79, 80, 81, 82, 83, 96, 128)
 COLLISION_DELAYS = (0, 8, 16, 24, 32)
 COLLISION_PLANS = tuple((n, d) for d in COLLISION_DELAYS for n in COLLISION_PREFIXES) + ((72, -64),)
 COLLISION_CELLS = 12 * len(COLLISION_PLANS)
+EPOCH_PLANS = (
+    tuple((79 + arm if arm < 4 else 80, int(arm < 4), age, 0)
+          if arm != 5 else (1, 2, 5958 - 384 + (31 * age % 71) - 36, 1 | (2 if age % 5 == 0 else 0))
+          for age in range(71) for arm in range(6))
+    + tuple((79 + cell // 6, 1, -216 + cell % 6, 0) for cell in range(24))
+    + tuple((128, 1, 32 * (cell // 6) + cell % 6, 2) for cell in range(18))
+)
 MASK = 0xffffffff
 FIELDS = ("clocks", "residual", "drain", "count", "sync_count")
 PREFIX = {2: 1, 4: 2, 16: 4}
@@ -44,13 +52,15 @@ def coordinates(position):
 
 def decode(data):
     magic, version, stride, expected, complete, flags, duration, cells, *setup = HEADER.unpack_from(data)
-    collision = version == 7
-    layout = COLLISION_ROW if collision else CHECK_ROW if version >= 4 else ROW
+    epoch = version == 8
+    collision = version in (7, 8)
+    layout = EPOCH_ROW if epoch else COLLISION_ROW if collision else CHECK_ROW if version >= 4 else ROW
     checking = cells == CHECK_CELLS
     geometry = version == 6
-    supported_cells = (COLLISION_CELLS,) if collision else (GEOMETRY_CELLS,) if geometry else (CELLS, CHECK_CELLS) if version >= 4 else (CELLS,)
+    supported_cells = ((len(EPOCH_PLANS),) if epoch else (COLLISION_CELLS,) if collision
+                       else (GEOMETRY_CELLS,) if geometry else (CELLS, CHECK_CELLS) if version >= 4 else (CELLS,))
     if (magic != 0x41445231 or stride != layout.size or expected != (1 if collision else 2) * cells
-            or cells not in supported_cells or version not in (1, 2, 3, 4, 5, 6, 7)):
+            or cells not in supported_cells or version not in (1, 2, 3, 4, 5, 6, 7, 8)):
         raise ValueError("unsupported ADR1 header")
     header_size = HEADER.size + (4 if version >= 2 else 0)
     rows_end = header_size + complete * layout.size
@@ -64,8 +74,15 @@ def decode(data):
             visit = w[0]
             if visit not in (0, 1) or (i and visit != rows[0]["visit"]):
                 raise ValueError(f"invalid ADR1 order at row {i}")
-        arm, phase = divmod(cells - 1 - cell if visit else cell, 6)
-        if collision:
+        position = cells - 1 - cell if visit else cell
+        arm, phase = divmod(position, 6)
+        if epoch:
+            length, state, delay, kind = EPOCH_PLANS[position]
+            phase = (2 * (elapsed(origin, w[18]) % 3) + 384 + delay) % 6
+            key = (visit, phase, length, 16, 0, state)
+            if w[34] != delay or w[39] > 3 or w[56] != kind:
+                raise ValueError(f"invalid ADR1 continuous plan at row {i}")
+        elif collision:
             prefix, delay = COLLISION_PLANS[arm // 2]
             key = (visit, phase, prefix, 16, 0, arm & 1)
             if w[34] != delay or w[39] > 3:
@@ -114,6 +131,12 @@ def decode(data):
             taps.update(delay=delay, actual_phase=observed, ri_before=w[35:37],
                         poll_start=w[37], poll_ri=w[38],
                         bank=[w[40 + 4 * j:44 + 4 * j] for j in range(w[39])])
+        if epoch:
+            phase_ok = phase_ok and 2 * elapsed(edge[1], stamp[2]) + opening_half == 384 + delay
+            taps.update(compare=w[52], compare_arm_beam=w[53], compare_arm=w[54:56],
+                        marker=bool(kind & 1), holdout=bool(kind & 2), arm_cause=w[57:59],
+                        marker_pre=w[59:62], grade=w[62], guest_age_cpu=[x / 4096 for x in w[63:65]],
+                        release=2 * elapsed(edge[1], stamp[2]) + opening_half)
         rows.append(dict(visit=visit, phase=phase, issue_phase=(phase + 2) % 6, length=length,
                          stride=step, gap=gap, state=state, clocks=clocks, drain=drain,
                          residual=clocks - 2 - 4 * length - (length - 1) * gap, flags=errors,
@@ -135,7 +158,7 @@ def decode(data):
                                        before=dict(zip(VIDEO_REGS, registers[offset:offset + 6])),
                                        after=dict(zip(VIDEO_REGS, registers[offset + 6:offset + 12]))))
     return dict(magic="ADR1", expected=expected, complete=complete, flags=flags, elapsed=duration,
-                version=version, phase_origin=origin, checkpoints=checking, collision=collision,
+                version=version, phase_origin=origin, checkpoints=checking, collision=collision, epoch=epoch,
                 sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)), **video)
 
 
@@ -271,6 +294,8 @@ def main():
     if data.startswith(b"ASMB"):
         _, data = decode_mailbox(data)
     packet = decode(data)
+    if packet["epoch"]:
+        parser.exit(1, "Use check_adr1_epoch.py for the continuous refresh epoch\n")
     if packet["collision"]:
         parser.exit(1, "Use check_adr1_collision.py for the ADR1 long-walk refresh sweep\n")
     summary = summarize(packet)

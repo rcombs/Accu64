@@ -1237,7 +1237,7 @@ ID | Test | Run | Registration
 1586 | rdp.mixed-walk-frozen-drain | [`full`](../src/rdp/rdp_mixed_walk.c#L834) → [`run`](../src/rdp/rdp_mixed_walk.c#L734) | [`rdp_mixed_walk.c`](../src/rdp/rdp_mixed_walk.c#L838)
 1587 | rdp.mixed-walk-service (Count) | [`compact`](../src/rdp/rdp_mixed_walk.c#L835) → [`run`](../src/rdp/rdp_mixed_walk.c#L734) | [`rdp_mixed_walk.c`](../src/rdp/rdp_mixed_walk.c#L840)
 1588 | ri.refresh-read-and-bank-edge (CPU clocks) | [`test`](../src/rdram/ri_read_edge.c#L306) | [`ri_read_edge.c`](../src/rdram/ri_read_edge.c#L398)
-1589 | cpu.adjacent-dirty-replacement (CPU clocks) | [`test`](../src/dcache/adjacent_replacement.c#L607) | [`adjacent_replacement.c`](../src/dcache/adjacent_replacement.c#L699)
+1589 | cpu.adjacent-dirty-replacement (CPU clocks) | [`test`](../src/dcache/adjacent_replacement.c#L641) | [`adjacent_replacement.c`](../src/dcache/adjacent_replacement.c#L741)
 1590 | cpu.jr-sc-retained-bd-ip2 | [`paired_test`](../src/cpu/jr_sc_ip2.c#L548) → [`run_test`](../src/cpu/jr_sc_ip2.c#L455) | [`jr_sc_ip2.c`](../src/cpu/jr_sc_ip2.c#L555)
 1591 | cpu.nested-likely-lld-frame | [`nll_test`](../src/cpu/nested_likely_lld.inc#L190) | [`jr_sc_ip2.c`](../src/cpu/jr_sc_ip2.c#L557)
 1592 | cpu.resident-word-address-overlap (CPU clocks) | [`rwo_test`](../src/memory/resident_word_overlap.inc#L226) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L434)

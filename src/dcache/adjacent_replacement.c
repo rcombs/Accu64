@@ -42,12 +42,19 @@ enum {
     COLLISION_CELLS = (COLLISION_PREFIX_COUNT * COLLISION_DELAY_COUNT + 1) * 2 * PHASES,
     BANK_EDGES = 3,
 };
+enum {
+    EPOCH_FORWARD = 5, EPOCH_REVERSE,
+    EPOCH_AGES = 71, EPOCH_ARMS = 6, EPOCH_QUIET = 24, EPOCH_LONG = 18,
+    EPOCH_CELLS = EPOCH_AGES * EPOCH_ARMS + EPOCH_QUIET + EPOCH_LONG,
+    EPOCH_MARKER = 1, EPOCH_HOLDOUT = 2,
+};
 
 struct live {
     uint32_t length, stamp[6], synced[2], edge[2], anchored, value, end, prime, ri[2], beam[2];
     uint32_t i_pre[ADR_I_LINES], i_post[ADR_I_LINES], saved_tag[2];
     uint64_t saved[4];
     uint32_t launch_age, taps[2], vi_launch, ri_before[2], pad[2], d_pre[ADR_LINES], d_post[ADR_LINES];
+    uint32_t compare, arm_beam, arm_count[2], arm_cause[2], marker, marker_pre[3];
 };
 struct row {
     uint32_t pass, phase, length, stride, gap, state, clocks, drain, flags;
@@ -62,6 +69,12 @@ struct collision_row {
     uint32_t ri_before[2], poll_start, poll_ri, edge_count;
     struct bank_edge bank[BANK_EDGES];
 };
+struct epoch_row {
+    struct collision_row walk;
+    uint32_t compare, arm_beam, arm_count[2], kind, arm_cause[2], marker_pre[3];
+    uint32_t grade;
+    int32_t age[2];
+};
 struct packet {
     uint32_t magic, version, stride, expected, complete, flags, elapsed, cells;
     uint32_t code, loop, spacer, live, demand, victim, prime, vi[3], before, after;
@@ -69,6 +82,7 @@ struct packet {
     union {
         struct row rows[ROWS];
         struct collision_row collision[COLLISION_CELLS];
+        struct epoch_row epoch[EPOCH_CELLS];
     };
 };
 
@@ -77,6 +91,7 @@ struct packet {
 
 extern const uint32_t adr_image[], adr_loop[], adr_spacer[], adr_end[];
 extern const uint32_t adr_sync[], adr_late[];
+extern const uint32_t adr_warm_limit[], adr_anchor_dispatch[], adr_epoch[], adr_epoch_end[], adr_epoch_preload[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
 static volatile const uint32_t *const ri_refresh = (void *)0xa4700010u;
@@ -107,9 +122,15 @@ _Static_assert(offsetof(struct live, stamp) == ADR_STAMP && offsetof(struct live
                offsetof(struct live, vi_launch) == ADR_VI_LAUNCH &&
                offsetof(struct live, ri_before) == ADR_RI_BEFORE &&
                offsetof(struct live, d_pre) == ADR_DPRE && offsetof(struct live, d_post) == ADR_DPOST &&
+               offsetof(struct live, compare) == ADR_COMPARE &&
+               offsetof(struct live, arm_beam) == ADR_ARM_BEAM &&
+               offsetof(struct live, arm_count) == ADR_ARM_COUNT &&
+               offsetof(struct live, arm_cause) == ADR_ARM_CAUSE &&
+               offsetof(struct live, marker) == ADR_MARKER && offsetof(struct live, marker_pre) == ADR_MARKER_PRE &&
                offsetof(struct live, taps) == ADR_TAPS &&
                offsetof(struct packet, rows) == 84 && sizeof(struct row) == 136 &&
-               sizeof(struct collision_row) == 208, "ADR1 packet layout");
+               sizeof(struct collision_row) == 208 && sizeof(struct epoch_row) == 260, "ADR1 packet layout");
+_Static_assert(ADR_CODE + ADR_EPOCH_BYTES <= ADR_LIVE, "ADR1 continuous sampler placement");
 _Static_assert(PASSES * GEOMETRY_CELLS * sizeof(struct row) +
                PASSES * VIDEO_MODES * sizeof(struct video_record) <= sizeof PACKET.rows,
                "ADR1 geometry echoes fit after the rows");
@@ -201,7 +222,7 @@ static bool data_is(uintptr_t address, bool uncached, bool changed)
 }
 
 static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal, bool geometry,
-                        const struct collision_row *collision)
+                        const struct collision_row *collision, bool epoch, bool marker)
 {
     unsigned flags = 0;
     const unsigned last = r->length - 1;
@@ -220,8 +241,10 @@ static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal, boo
         if (!data_is(demand, false, false) || !data_is(victim, true, r->state == DIRTY))
             flags |= BAD_DATA;
     }
-    if (LIVE.value != seed(ADR_DEMAND + last * r->stride) ||
-        LIVE.end != ADR_DEMAND + r->length * r->stride ||
+    const bool value_ok = marker ? !((LIVE.value ^ LIVE.ri[0]) & ~RI_BANK)
+                                 : LIVE.value == seed(ADR_DEMAND + last * r->stride);
+    const uintptr_t address = marker ? (uintptr_t)ri_refresh : ADR_DEMAND;
+    if (!value_ok || LIVE.end != address + r->length * r->stride ||
         LIVE.prime != seed(ADR_PRIME & ~0x20000000u) ||
         !data_is(ADR_DEMAND - LINE, true, false) || !data_is(ADR_DEMAND + PAGE, true, false) ||
         !data_is(ADR_VICTIM - LINE, true, false) || !data_is(ADR_VICTIM + PAGE, true, false))
@@ -229,7 +252,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal, boo
 
     const bool long_walk = collision || r->length == ADR_LINES;
     const unsigned last_line = LIVE.beam[1] & 0x3fe;
-    const bool beam_ok = collision ? !(LIVE.beam[0] & 0x3fe) && last_line >= 2 && last_line <= 6 :
+    const bool beam_ok = epoch ? true : collision ? !(LIVE.beam[0] & 0x3fe) && last_line >= 2 && last_line <= 6 :
         geometry || (long_walk
         ? (LIVE.beam[0] & 0x3fe) == 0 && (LIVE.beam[1] & 0x3fe) == 4
         : LIVE.beam[0] == LIVE.beam[1]);
@@ -237,7 +260,10 @@ static unsigned inspect(struct row *r, uint32_t phase_origin, unsigned goal, boo
         flags |= BAD_DEVICE;
     const unsigned lower = LIVE.stamp[2] - LIVE.edge[1], upper = LIVE.stamp[2] - LIVE.edge[0];
     const int delay = collision ? collision->delay : 0;
-    const bool opening_ok = collision
+    const bool opening_ok = epoch
+        ? 2 * lower + LIVE.stamp[1] - LIVE.stamp[0] - 1 == 2 * ADR_EPOCH_LEAD + LIVE.launch_age &&
+          upper - lower <= 5
+        : collision
         ? lower >= ADR_LONG_FIRST + delay - 3 && upper <= ADR_LONG_LAST + delay + 3 && upper - lower <= 5
         : long_walk
         ? lower >= ADR_LONG_FIRST && upper <= ADR_LONG_LAST && upper - lower <= 5
@@ -284,11 +310,13 @@ static bool following_fall(uint32_t taps[2])
     return false;
 }
 
-static void observe_bank(struct collision_row *s)
+static void observe_bank(struct collision_row *s, uint32_t *poll_end)
 {
     const uint32_t timeout = 5 * 3100;
     uint32_t before = TICKS_READ();
     uint32_t prev = *ri_refresh;
+    if (poll_end)
+        *poll_end = TICKS_READ();
     s->poll_start = before;
     s->poll_ri = prev;
     do {
@@ -303,6 +331,18 @@ static void observe_bank(struct collision_row *s)
             break;
         before = lower;
     } while (s->edge_count < BANK_EDGES);
+}
+
+static void retain_row(struct row *r, bool geometry)
+{
+    memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
+    memcpy(r->synced, LIVE.synced, sizeof r->synced);
+    memcpy(r->edge, LIVE.edge, sizeof r->edge);
+    memcpy(r->ri, LIVE.ri, sizeof r->ri);
+    memcpy(r->beam, LIVE.beam, sizeof r->beam);
+    if (!geometry)
+        memcpy(r->taps, LIVE.taps, sizeof r->taps);
+    r->anchored = LIVE.anchored;
 }
 
 static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal,
@@ -326,7 +366,7 @@ static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal
     }
     run((void *)ADR_DEMAND, &LIVE, r->stride, goal);
     if (collision) {
-        observe_bank(collision);
+        observe_bank(collision, NULL);
         memcpy(collision->ri_before, LIVE.ri_before, sizeof collision->ri_before);
     }
     if (long_walk) {
@@ -336,7 +376,7 @@ static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal
     }
     if (geometry)
         r->witnessed = following_fall(r->taps);
-    r->flags = inspect(r, phase_origin, goal, geometry, collision);
+    r->flags = inspect(r, phase_origin, goal, geometry, collision, false, false);
     if (geometry) {
         /* #1230 and #2418 measure BANK changes on the programmed H line
            clock. This short window closes well inside its first line
@@ -348,18 +388,11 @@ static void measure_prepared(struct row *r, uint32_t phase_origin, unsigned goal
             r->flags |= BAD_EDGE;
     }
 
-    memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
-    memcpy(r->synced, LIVE.synced, sizeof r->synced);
-    memcpy(r->edge, LIVE.edge, sizeof r->edge);
-    memcpy(r->ri, LIVE.ri, sizeof r->ri);
-    memcpy(r->beam, LIVE.beam, sizeof r->beam);
-    if (!geometry)
-        memcpy(r->taps, LIVE.taps, sizeof r->taps);
+    retain_row(r, geometry);
     if (!geometry && r->witnessed &&
         (r->taps[0] - r->stamp[2] >= r->stamp[3] - r->stamp[2] ||
          r->taps[1] - r->taps[0] >= r->stamp[3] - r->taps[0]))
         r->flags |= BAD_CLOCK;
-    r->anchored = LIVE.anchored;
 }
 
 static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_origin, bool checkpoints)
@@ -595,6 +628,7 @@ static void score_geometry(struct accu_result *result)
 }
 
 #include "adjacent_replacement_collision.inc"
+#include "adjacent_replacement_epoch.inc"
 
 static void capture(struct accu_result *result)
 {
@@ -614,12 +648,15 @@ static void test(struct accu_result *result)
     const bool checkpoints = parameter == CHECKPOINTS;
     const bool geometry = parameter == BLANK_GEOMETRY;
     const bool collision = parameter == COLLISION_FORWARD || parameter == COLLISION_REVERSE;
-    const unsigned cells = collision ? COLLISION_CELLS : geometry ? GEOMETRY_CELLS : checkpoints ? CHECK_CELLS : CELLS;
-    const unsigned passes = collision ? 1 : PASSES;
+    const bool epoch = parameter == EPOCH_FORWARD || parameter == EPOCH_REVERSE;
+    const unsigned cells = epoch ? EPOCH_CELLS : collision ? COLLISION_CELLS :
+                           geometry ? GEOMETRY_CELLS : checkpoints ? CHECK_CELLS : CELLS;
+    const unsigned passes = collision || epoch ? 1 : PASSES;
     const unsigned start = TICKS_READ();
     PACKET = (struct packet){
-        .magic = MAGIC, .version = collision ? 7 : geometry ? 6 : 5,
-        .stride = collision ? sizeof(struct collision_row) : sizeof(struct row), .expected = passes * cells,
+        .magic = MAGIC, .version = epoch ? 8 : collision ? 7 : geometry ? 6 : 5,
+        .stride = epoch ? sizeof(struct epoch_row) : collision ? sizeof(struct collision_row) : sizeof(struct row),
+        .expected = passes * cells,
         .phase_origin = start,
         .elapsed = start, .cells = cells, .code = ADR_CODE, .loop = ADR_CODE + ADR_LOOP,
         .spacer = ADR_CODE + ADR_SPACER, .live = ADR_LIVE, .demand = ADR_DEMAND,
@@ -643,13 +680,15 @@ static void test(struct accu_result *result)
     if (!quiet || PACKET.vi[0] || PACKET.vi[1] || PACKET.vi[2] != 0x03ff0000 ||
         PACKET.before || 4 * (adr_end - adr_image) != ADR_BYTES ||
         4 * (adr_loop - adr_image) != ADR_LOOP || 4 * (adr_spacer - adr_image) != ADR_SPACER ||
-        (collision && (vi[6] != 525 || vi[7] != 3093 || vi[8] != 0x0c150c15)) ||
-        ((checkpoints || geometry || collision) && !accu_rdp_entry_phase(&PACKET.phase_origin))) {
+        ((collision || epoch) && (vi[6] != 525 || vi[7] != 3093 || vi[8] != 0x0c150c15)) ||
+        ((checkpoints || geometry || collision || epoch) && !accu_rdp_entry_phase(&PACKET.phase_origin))) {
         PACKET.flags = BAD_SETUP;
     } else {
         accu_install_code((void *)ADR_CODE, adr_image, ADR_BYTES);
         if (geometry) {
             measure_geometry();
+        } else if (epoch) {
+            measure_epoch(parameter == EPOCH_REVERSE);
         } else if (collision) {
             const bool reverse = parameter == COLLISION_REVERSE;
             patch(LINE, 0);
@@ -679,6 +718,8 @@ static void test(struct accu_result *result)
     if (!PACKET.flags) {
         if (collision)
             score_collision(result);
+        else if (epoch)
+            score_epoch(result);
         else if (geometry)
             score_geometry(result);
         else if (checkpoints)
@@ -692,6 +733,7 @@ static const struct accu_parameter_range ranges[] = {
     {CHECKPOINTS, CHECKPOINTS, 1, "Two-load spacing checkpoints"},
     {BLANK_GEOMETRY, BLANK_GEOMETRY, 1, "Blank VI refill geometry"},
     {COLLISION_FORWARD, COLLISION_REVERSE, 1, "Long-walk refresh prefix sweep"},
+    {EPOCH_FORWARD, EPOCH_REVERSE, 1, "Continuous blank-VI refresh epoch"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_1589 = {.parameters = &parameters};
