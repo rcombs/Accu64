@@ -8786,3 +8786,61 @@ The unselected rebased ROM SHA-256 is
 The scopes, native packets, build records, and checksums are under
 `Accu64Validation/runs/rso2-h-end-threshold-0753593a7ea5-scoped/`.
 [Fixture and decoder](../cpu.md#one-row-refill-h-end-thresholds)
+
+## RSO2 translated horizontal windows
+
+The rebased #797 parameters `0x20` and `0x21` each passed 120
+visits on a cold NTSC Expansion Pak SummerCart64 direct boot.
+The four-visit `0x1f` threshold holdout passed. Compact Default
+measured exactly 5,189 Count.
+
+The translated sweeps retain the previous CPU demand address
+`0x1bc1c0`, VI origin `0x0dea00` and fixed worker and tail addresses.
+The worker opens at DPC-relative phase 2 after the +272 Count gate
+from the fresh line-192 Cause compare edge. All visits passed the
+register readback, phase, data and tag checks. The raw packets
+hold the CURRENT and Cause brackets, the prelaunch RI edge and
+BANK, and the issue, tail and SYNC stamps.
+
+The table pools the two rebased original-console orders. Each pair
+shares realized phase, launch BANK and overlapping VI and RI ages.
+The values are width 94 minus width 93 in Count for the visible visits.
+
+| H start | Records | Issue | Tail | Through SYNC |
+| ---: | ---: | ---: | ---: | ---: |
+| 105 | 6 | +6…+32 | −1…+1 | +6…+31 |
+| 106 | 6 | −1…+16 | −1…+1 | −1…+17 |
+| 107 | 6 | −2…+17 | −1…0 | −3…+16 |
+| 108 | 6 | +14…+19 | −1…+1 | +13…+18 |
+| 109 | 6 | +12…+17 | −1…+1 | +12…+17 |
+| 110 | 6 | −6…+32 | −1…0 | −6…+32 |
+| 111 | 6 | +7…+14 | −1…+1 | +8…+13 |
+| 107 | 8 | +15…+17 | −1…+1 | +15…+17 |
+| 108 | 8 | −1…+14 | −1…+1 | −2…+13 |
+| 109 | 8 | −3…+18 | 0 | −3…+18 |
+
+The SYNC interval was two Count in all visits. The width-61 visible
+control took 401 Count at H start 107, 403–404 at 108 and 404–406 at
+109. Even the single-group control's issue varies with translation.
+The earlier translated scouts include six-record near ties at 108
+and 109 and an eight-record tie at 107. The guest scores the fixture
+and empty-V controls. The measured apertures and boots leave the
+visible timing observations without a deterministic bound.
+
+Native runs with the pinned ares `593928e0` and Mupen `d27c018d`
+source revisions used both exact rebased scope ROMs and default
+runtime timing. All four scopes passed the guest checks. At H
+start 108 with six records, the matched width step was −2…0 Count
+in ares and −2…+16 in Mupen. At 111 both native ranges overlapped
+the console's. The rebuilt ares executable has a different hash
+from the earlier archive. It reproduced the earlier threshold
+packets byte for byte. The rebuilt Mupen core and plugins matched
+the earlier component hashes and also reproduced those packets.
+
+The addressed request SHA-256 is
+`e4b0471b4df9a56a07b701093b2be83643199a2665e95760734c12372e0ec85e`.
+The unselected rebased ROM SHA-256 is
+`bd4e3c97d71997b8daa0655463020cc665075691b05d133f759f6e5849f008da`.
+Scopes, scout packets, native manifests and decoded edge brackets
+are under `Accu64Validation/runs/rso2-third-group-phase-e4b0471b4df9-scoped/`.
+[Fixture and decoder](../cpu.md#one-row-refill-under-translated-horizontal-windows)
