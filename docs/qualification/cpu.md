@@ -4217,6 +4217,10 @@ Exact ROMs, captures and signed comparisons are under
 
 ### ADR1 active admission slots
 
+The table below records the original slot conversion. The
+[edge-slot replay](#adr1-refresh-edge-slot-convention) uses the same
+packets, clock fits and schedules with the corrected convention.
+
 The original forward and reverse ROMs were replayed with the
 existing RI register service and returned-bit constraints. Their
 independently fitted clock admits +30…+33 RCP slots after the prior
@@ -4278,6 +4282,72 @@ The unselected ROM SHA-256 is
 Both original ROMs, the new scopes, raw observations, decoded matches
 and native comparisons are under
 `Accu64Validation/runs/adr1-active-admission-slots-b5699927cdcd-scoped/`.
+[Fixture and decoder](../cpu.md#admission-at-the-active-refresh-shelf)
+
+### ADR1 refresh edge slot convention
+
+The independently fitted RI marker clock is unchanged. Map the exact
+rational edge to the first RCP slot on or after it, relative to the
+phase-aligned LW issue. The earlier subtraction of one half CPU
+clock shifted the slot boundary after phase alignment. Both
+priorities at a common slot and both possible holds remain enumerated.
+
+| Physical scope | Visits | Contradictions, earlier → corrected | Single predicted return, earlier → corrected |
+| --- | ---: | ---: | ---: |
+| Qualified 5 active | 302 | 9 → 0 | 76 → 76 |
+| Qualified 6 active | 302 | 22 → 0 | 78 → 78 |
+| Qualified 7 active | 198 | 1 → 0 | 10 → 10 |
+| Qualified 8 active | 198 | 0 → 0 | 10 → 12 |
+| Qualified 7 stopped | 198 | 0 → 0 | 1 → 1 |
+| Qualified 8 stopped | 198 | 0 → 0 | 2 → 2 |
+| Earlier forward active | 302 | 0 → 0 | 77 → 78 |
+| Earlier reverse active | 302 | 13 → 0 | 78 → 79 |
+
+All 336 resolved returns and all 66 established high-shelf host checks
+pass on six archived direct boots. The 72 near-edge isolated LW visits
+at physical `0x1bc000` remain compatible, and 11 have a single
+prediction. In reverse selector 8 row 368, the corrected slots 1–3
+resolve a 39-clock first LW. The earlier bracket admitted slot zero
+and its held alternatives. In forward selector 7 row 107, allowing
+slot 3692 reproduces the observed 5,759 clocks in the prior-read stage
+with the 54-slot hold. The 45 removed contradictions include
+prior-read and prior-write contacts at demand `0x1bc4e0` and
+prior-read contacts at `0x1bc4f0`, across all six LW issue phases.
+The archived comparison preserves every candidate stage and row.
+
+The independent RRG1 mask crossover associates 56 slots with a
+dirty member of the refreshed group. In ADR1 the 48 mask-control
+visits read zero before the primer and `0x0200` after SYNC. The 72
+isolated visits read zero in the post-SYNC mask. Those endpoints do
+not identify the mask at the edge. Of 36 active isolated observations,
+25 agree only with the 54-slot alternative and 11 allow either hold.
+All 36 stopped isolated observations allow both. The checker keeps
+those alternatives independent of the measured duration.
+[RRA1 RAM admission calibration](timing-state.md#rra1-ram-admission-at-the-ros1-opcode-slot)
+
+The DSR1 terminal model measures relative to its stream's opening
+Count stamp. Its fixed phase-4 stream recurrence already uses a
+one-half-clock offset in that coordinate. Removing it without moving
+the origin introduces 64 and 108 contradictions in the fresh
+forward and reverse DSR1 boots, versus zero with its calibrated
+conversion. The shared single-access service decoder uses the
+opposite coordinate, age from refresh to the aligned RAM issue.
+Its half-open age windows agree with an admissible ADR1 priority
+for both holds. The ADR1 clock-fit and tie logic stay local to ADR1.
+
+The exact native archives retain discrepancies. On selector 7,
+ares a151 has 0 active and 52 stopped contradictions with the
+corrected convention. Mupen m150 has 74 active and 57 stopped,
+including 14 active isolated LW contradictions. Both active native
+fits use the returned-bit fallback. The archive groups the misses
+by candidate stage, issue phase and demand and victim addresses.
+
+This decoder-only qualification uses the exact archived ROMs and
+packets. The compact Default and both continuous holdouts retain
+their prior guest verdicts. Addressed request SHA-256
+`2407b063f2fa18d6478978a1cb3416a8bdfb30196ffb180f4bb22e004a2b3709`.
+Replay inputs and comparisons are under
+`Accu64Validation/runs/adr1-edge-slot-convention-2407b063f2fa-scoped/`.
 [Fixture and decoder](../cpu.md#admission-at-the-active-refresh-shelf)
 
 ## JSI2 JR/SC retained BD and rising IP2
