@@ -4047,6 +4047,37 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > h-ends.json
 
 [H-end qualification](qualification/cpu.md#rso2-one-row-horizontal-end-sweep)
 
+#### One-row refill H-end thresholds
+
+Use #797 parameters `0x1d` and `0x1e` for the forward and reverse
+threshold sweeps. Both use the same one-row AA0 origin, H start 108,
+fresh VI compare at line 192, +272 Count launch and DPC-relative
+phase 2 as the H-end sweep. Each width has its own empty-V control.
+The six-record cut covers widths 60–64 and 92–96. The eight-record
+cut also covers 92, 94 and 96 to observe service that can occur
+after the shorter issue close.
+
+With integral alignment, RGBA16 AA0 and X step 512, the
+[line-buffer model](vi-line-buffer.md#horizontal-selection)
+puts the next two candidate crossings at widths 62 and 94. The
+version 7 packet retains the checked H register and both bus-phase
+apertures. The decoder compares consecutive widths within each
+window and the outer pair, using each width's own empty-V reference.
+
+The ROM scores every six-record visible visit from width 60 through
+64. Widths 60–61 have an issue band of 401–408 Count. Widths 62–64
+have an issue band of 411–421 Count. The compact witness is
+parameter `0x1f`. It runs the width 60 and 64 endpoints with both
+vertical windows using the same grader and phase witnesses. Default
+dispatch is unchanged. The later crossing remains observable in the
+raw issues and closes. It can race the CPU, so the verdict requires
+neither a grant ordering nor an occurrence count there.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-threshold.z64 797 1d
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > thresholds.json
+```
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
