@@ -1977,6 +1977,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SIR_TRAIN_PAUSED, PPC_FULL, 4, "PIF read train and parser"},
     {PUR_SCOPE, PFD_SCOPE, 4, "PIF upload and parser"},
     {PXS_SCOPE, RDS_APERTURE_SCOPE, 4, "PIF IRQ phase"},
+    {RDC_SCOPE, RDC_SCOPE_LAST, 4, "First RD64B beat collision"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2478,8 +2479,9 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         wrf_scope(result, profile);
         return;
     }
-    if (profile == RDS_SCOPE || profile == RDS_APERTURE_SCOPE) {
-        si_rd64_steered_scope(result, profile == RDS_APERTURE_SCOPE);
+    if (profile == RDS_SCOPE || profile == RDS_APERTURE_SCOPE ||
+        (profile >= RDC_SCOPE && profile <= RDC_SCOPE_LAST && (profile - RDC_SCOPE) % 4 == 0)) {
+        si_rd64_steered_scope(result, profile);
         return;
     }
     if (profile == PXR_SCOPE || profile == PXS_SCOPE) {

@@ -13,10 +13,16 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct('>14I')
 ROW = Struct('>119I')
+COLLISION_ROW = Struct('>125I')
+BANK_PHASE_ROW = Struct('>127I')
+BANK_PERIOD_ROW = Struct('>129I')
 BRIDGE = Struct('>26I')
+CALIBRATION = Struct('>15I')
 TEST_ID = 559
 SELECTOR = 0x104
 APERTURE_SELECTOR = 0x108
+COLLISION_SELECTORS = range(0x10c, 0x138, 4)
+TAP_TO_LOAD = 7
 HISTORY_TAPS = 32
 
 
@@ -25,34 +31,52 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b'ASMB'):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox['status'], mailbox['id'], mailbox['raw_magic']) != (0, TEST_ID, 'RDS1'):
+        if ((mailbox['status'], mailbox['id'], mailbox['raw_magic']) != (0, TEST_ID, 'RDS1')
+                or (mailbox['parameter'] not in (SELECTOR, APERTURE_SELECTOR)
+                    and mailbox['parameter'] not in COLLISION_SELECTORS)):
             raise ValueError('Expected a #559 RDS1 mailbox')
     if len(raw) < HEADER.size:
         raise ValueError('Truncated RDS1 header')
     fields = 'magic version stride expected complete flags elapsed code rd_pc load_pc poll_pc source destination video'
     packet = dict(zip(fields.split(), HEADER.unpack_from(raw)))
-    bridge_count = {1: 0, 2: 2, 3: 1, 4: 1}.get(packet['version'])
+    aperture = packet['version'] == 4
+    collision = packet['version'] in (5, 6, 7, 8)
+    bridge_count = {1: 0, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1}.get(packet['version'])
     if bridge_count is None:
         raise ValueError('Unknown RDS1 packet version')
-    row_offset = HEADER.size + bridge_count * BRIDGE.size
-    if ((packet['magic'], packet['stride']) != (0x52445331, ROW.size) or
+    bridge_end = HEADER.size + bridge_count * BRIDGE.size
+    row_offset = bridge_end
+    row_format = COLLISION_ROW if collision else ROW
+    if packet['version'] == 7:
+        row_format = BANK_PHASE_ROW
+    if packet['version'] == 8:
+        row_format = BANK_PERIOD_ROW
+        # The initial projection scout exported rows without calibration.
+        if len(raw) != bridge_end + packet['complete'] * row_format.size:
+            row_offset += CALIBRATION.size
+    if ((packet['magic'], packet['stride']) != (0x52445331, row_format.size) or
             packet['complete'] > packet['expected'] or
-            len(raw) != row_offset + packet['complete'] * ROW.size):
+            len(raw) != row_offset + packet['complete'] * row_format.size or
+            (mailbox and collision != (mailbox['parameter'] in COLLISION_SELECTORS))):
         raise ValueError('Unrecognized RDS1 packet layout')
-    aperture = packet['version'] == 4
-    if mailbox and mailbox['parameter'] != (APERTURE_SELECTOR if aperture else SELECTOR):
+    if mailbox and aperture != (mailbox['parameter'] == APERTURE_SELECTOR):
         raise ValueError('RDS1 mailbox selector disagrees with the capture version')
     if aperture and packet['expected'] != 40:
         raise ValueError('Unexpected RDS1 aperture schedule')
     packet.update(mailbox=mailbox, rows=[])
     packet['bridge'] = []
-    for group in BRIDGE.iter_unpack(raw[HEADER.size:row_offset]):
+    for group in BRIDGE.iter_unpack(raw[HEADER.size:bridge_end]):
         origin, flags, status, mi, slow = group[:5]
         samples = [dict(opening=group[i:i + 3], close=group[i + 3:i + 6], status=group[i + 6])
                    for i in range(5, 26, 7)]
         packet['bridge'].append(dict(origin=origin, flags=flags, status=status, mi=mi, slow=slow, samples=samples))
+    if row_offset > bridge_end:
+        values = CALIBRATION.unpack_from(raw, bridge_end)
+        used, lower, upper = values[-3:]
+        packet['bank_calibration'] = dict(edges=list(zip(values[:2 * used:2], values[1:2 * used:2])),
+                                          period_q16=(lower, upper))
     names = 'age reverse steered observe flags fault origin before_status before_mi after_status after_mi'
-    for index, words in enumerate(ROW.iter_unpack(raw[row_offset:])):
+    for index, words in enumerate(row_format.iter_unpack(raw[row_offset:])):
         row = dict(zip(names.split(), words[:11]))
         t = words[11:103]
         row.update(target=t[0], other=t[1], address=t[2], sentinel=t[3], payload=t[4], guard=t[5],
@@ -60,7 +84,16 @@ def decode(raw):
                    ri=t[17:20], pause=t[20:22], busy=t[22:24], irq=t[24:26],
                    first_status=t[26], first_mi=t[27], done_status=t[28], done_mi=t[29],
                    ack=t[30:34], first_poll=t[34], dram=t[35], negative=t[36:38], positive=t[38:40],
-                   value=t[40], load_flags=t[41], last_close=t[42], resumed_ri=t[90], packet=words[103:])
+                   resumed_ri=t[90], packet=words[103:119])
+        if collision:
+            row.update(load_open=t[36:39], load_close=t[39:42], load_value=t[42], load_at=t[91],
+                       bank=words[119:121], upload_ack=words[121:125])
+            if packet['version'] == 7:
+                row.update(horizontal_total=words[125], rephases=words[126])
+            if packet['version'] == 8:
+                row.update(bank_after=words[125:127], bank_period_q16=words[127:129])
+        else:
+            row.update(negative=t[36:38], positive=t[38:40], value=t[40], load_flags=t[41], last_close=t[42])
         row['history'] = [t[43 + (i % HISTORY_TAPS)]
                           for i in range(max(0, row['steps'] - HISTORY_TAPS + 1), row['steps'] + 1)]
         row['recovery'] = [t[i:i + 3] for i in range(75, 90, 3)]
@@ -78,12 +111,18 @@ def decode(raw):
             row['offer_dpc_phase'] = (row['guard_dpc_phase'] + row['offer_clock']) % 6
             if packet['bridge']:
                 slow = packet['bridge'][row['reverse'] if bridge_count == 2 else 0]['slow']
-                row['guard_si_residue'] = (row['guard_dpc_phase'] - slow) % 3
                 row['store_si_residue'] = (row['offer_dpc_phase'] + 7 - slow) % 3
             row['busy_from_offer'] = tuple(delta(x, offer[0]) for x in row['busy'])
             row['irq_from_offer'] = tuple(delta(x, offer[0]) for x in row['irq'])
             row['recovery_from_guard'] = [clocks(ref, 0, tap, 0) for tap in row['recovery']]
-            if row['observe']:
+            if collision and row['observe']:
+                opening, close = row['load_open'], row['load_close']
+                row['load_from_offer'] = clocks(offer, 0, opening, 0)
+                row['close_from_offer'] = clocks(offer, 0, close, 0)
+                row['load_dpc_phase'] = (row['offer_dpc_phase'] + row['load_from_offer'] + TAP_TO_LOAD) % 6
+                row['load_latency'] = clocks(opening, 0, close, 0) - TAP_TO_LOAD
+                row['payload_seen'] = row['load_value'] == row['payload']
+            if not collision and row['observe']:
                 row['first_from_offer'] = (delta(row['negative'][0], offer[0]),
                                            delta(row['positive'][1], offer[0]))
         packet['rows'].append(row)
@@ -103,6 +142,13 @@ def main():
         print(f"RDS1 {p['complete']}/{p['expected']} flags {p['flags']:#x}, "
               f"RD {p['rd_pc']:#010x}, LW {p['load_pc']:#010x}, poll {p['poll_pc']:#010x}")
         for r in p['rows']:
+            if p['version'] in (5, 6, 7, 8):
+                print(f"visit {r['reverse']} arm {r['observe']} age {r['age']} Count, "
+                      f"store SI residue {r.get('store_si_residue')}, open {r.get('load_from_offer')} "
+                      f"close {r.get('close_from_offer')} latency {r.get('load_latency')} CPU clocks, "
+                      f"value {r['load_value']:#010x}, busy {r.get('busy_from_offer')}, "
+                      f"IRQ {r.get('irq_from_offer')} Count, flags {r['flags']:#x}, worker status {r['fault']}")
+                continue
             path = f", phase {r['phase']} path {r['admission']:#x}" if 'phase' in r else ""
             print(f"visit {r['reverse']} steer {r['steered']} observe {r['observe']} "
                   f"age {r['age']} Count, history {r['mask'] & 0xfffffff:07x}/{r['steps']}, "

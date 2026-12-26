@@ -19,6 +19,8 @@ enum accu_refresh_timeout accu_refresh_timeout_reason(void);
 bool accu_refresh_quiet_begin(struct accu_result *);
 bool accu_refresh_quiet_pause(struct accu_result *);
 struct accu_refresh_edge { uint32_t lower, upper; };
+/* Observe the live cadence with refresh enabled and no window open. */
+bool accu_refresh_bank_edge(struct accu_refresh_edge *);
 /* Matched contention windows retain refresh in the treatment. Both modes
  * use the same edge witness and settling delay; ending restores refresh. */
 bool accu_refresh_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);

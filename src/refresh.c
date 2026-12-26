@@ -173,7 +173,7 @@ bool accu_refresh_quiet_begin(struct accu_result *r)
  * Start with previous=1 so a high initial sample cannot count as an edge.
  * Leave 32 CPU clocks free of RI traffic between polls. Back-to-back
  * reads can miss BANK changes at the longest horizontal period. */
-static bool rising_edge(struct accu_refresh_edge *edge, uint32_t limit)
+static inline __attribute__((always_inline)) bool rising_edge(struct accu_refresh_edge *edge, uint32_t limit)
 {
     uint32_t start, previous, before, next, lo, hi, valid;
     asm volatile(
@@ -214,7 +214,15 @@ static bool rising_edge(struct accu_refresh_edge *edge, uint32_t limit)
         *edge = (struct accu_refresh_edge){lo, hi};
     return valid;
 }
+__attribute__((noipa, section(".text.accu64.after_scopes.final.355.ri_bank_edge")))
 #endif
+
+bool accu_refresh_bank_edge(struct accu_refresh_edge *edge)
+{
+    return active && !window_open && (refresh_read(RI_REFRESH) & ENABLE) &&
+           rising_edge(edge, TICKS_FROM_US(200));
+}
+
 enum window_edge { EITHER_EDGE, RISING_EDGE, BRACKETED_RISING_EDGE };
 
 static bool open_window(struct accu_result *r, bool automatic,
