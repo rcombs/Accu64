@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SOP1 isolated SP reads against release and projected BANK phase."""
+"""Decode SOP1 and SOP2 isolated SP reads against release and BANK phase."""
 
 import argparse
 from collections import defaultdict
@@ -27,43 +27,98 @@ SLOTS = (None, None, 8, 20, 24, 32, 16, 24, 24)
 MARKER_SLOT = 64
 EXTRA = Struct(">II")
 IDLE = Struct(">I")
+PRECISE_CLOCK = Struct(">22I")
+PRECISE_SHARED_ORIGIN = Struct(">21I")
+PRECISE_TRIALS = ((8, 0), (8, 1), (8, 2), (8, 3), (10, 0), (10, 1))
+PRECISE_ARMS = ("marker", "dry", "len-16", "len-20", "len-22", "len-23", "len-24", "len-25", "len-28", "busy-24")
+PRECISE_SLOTS = (None, None, 16, 20, 22, 23, 24, 25, 28, 24)
+PHASES = 6
+
+
+def precise_clocks(row, proof):
+    origin, phase, bank_check, op0, op1, cl1, cl2, tr0, tr1, end, *cause = proof
+    release, close = row["release"]
+    bank_hi = row["pre"][-1][1]
+    bank_half = count_delta(bank_check, bank_hi) - 3
+    half = count_delta(op1, op0) - 1
+    close_half = count_delta(cl1, close) - 1
+    train_half = count_delta(tr1, tr0) - 1
+    actual = (2 * (((release - origin) & 0xffffffff) % 3) + half + 1) % PHASES
+    advance = 2 * (count_delta(release, row["gate"]) - 2) + half - bank_half
+    positive = [i for i, value in enumerate(cause) if value & 0x400]
+    first = positive[0] if positive else None
+    valid = (all(h in (0, 1) for h in (bank_half, half, close_half, train_half))
+             and count_delta(release, op0) == 4 and count_delta(cl2, close) == 3
+             and 2 * count_delta(close, release) + close_half - half > 0
+             and actual == phase and 0 <= advance < PHASES and count_delta(end, tr0) == 14
+             and first is not None and first > 0 and positive == list(range(first, len(cause))))
+    lo, hi = row["edge_from_release"]
+    issue = 2 * (half + 1)
+    result = dict(origin=origin, phase=phase, actual_phase=actual, bank_half=bank_half, release_half=half,
+                  close_half=close_half, advance_cpu=advance, bank_check=bank_check,
+                  release_stamps=(op0, op1, release, close, cl1, cl2),
+                  train=(tr0, tr1, end), cause_samples=cause, precise_valid=valid,
+                  exact_release_from_edge_qcount=[issue - 4 * hi, issue - 4 * lo])
+    if valid:
+        mark = 2 * (count_delta(tr0, release) * 2 + train_half + 4 + 2 * first)
+        result["marker_from_issue_qcount"] = [mark - issue - 4, mark - issue]
+        marker_from_edge = [mark - 4 - 4 * hi, mark - 4 * lo]
+        result["offer_from_edge_qcount"] = [t + 3 * (row["pad"] - MARKER_SLOT - 1) for t in marker_from_edge]
+        if "slot" in row:
+            result["probe_from_edge_qcount"] = [t + 3 * (row["pad"] + row["slot"] - MARKER_SLOT)
+                                                for t in marker_from_edge]
+    return result
 
 
 def decode(raw):
     mailbox = None
     if raw.startswith(MAILBOX_MAGIC):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (ID, 0, "SOP1"):
-            raise ValueError("expected an SOP1 mailbox")
+        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["raw_magic"] not in ("SOP1", "SOP2"):
+            raise ValueError("expected an SOP1 or SOP2 mailbox")
     if len(raw) < HEADER.size + IDLE.size:
         raise ValueError("truncated SOP1 header")
     (magic, version, profile, count, expected, stride, errors, period, source, destination,
      dram_pc, offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri,
      *video) = HEADER.unpack_from(raw)
-    arms = len(ARMS) if profile else 7
+    precise = magic == b"SOP2"
+    shared_origin = precise and version == 2
+    names = PRECISE_ARMS if precise else ARMS
+    slots = PRECISE_SLOTS if precise else SLOTS
+    if shared_origin:
+        names += ("len-12",)
+        slots += (12,)
+    clock = PRECISE_SHARED_ORIGIN if shared_origin else PRECISE_CLOCK
+    footer_size = IDLE.size * (2 if shared_origin else 1)
+    arms = len(names) if profile else 7
     pads = FULL_PADS if profile else COMPACT_PADS
-    if (magic != b"SOP1" or version != 3 or profile not in (0, 1, 2) or count > expected
-            or stride != ROW.size + EXTRA.size or expected != len(RELEASES) * len(pads) * 2 * arms
-            or len(raw) != HEADER.size + count * stride + IDLE.size
+    groups = len(PRECISE_TRIALS) * PHASES if precise else len(RELEASES) * len(pads)
+    if ((magic, version) not in ((b"SOP2", 1), (b"SOP2", 2), (b"SOP1", 3))
+            or profile not in ((3, 4) if precise else (0, 1, 2)) or count > expected
+            or stride != ROW.size + EXTRA.size + (clock.size if precise else 0)
+            or expected != groups * 2 * arms
+            or len(raw) != HEADER.size + count * stride + footer_size
             or (mailbox is not None and mailbox["parameter"] != profile)):
-        raise ValueError("invalid SOP1 header")
+        raise ValueError("invalid SOP1 or SOP2 header")
     if (period, source, destination, dram_pc, offer_pc, sample_pc, end_pc) != (
             2979, 0x1e0000, 0x380, 0x448, 0x44c, 0x450, 0x55c):
         raise ValueError("unexpected SP worker or refresh period")
     rows = []
+    origin = IDLE.unpack_from(raw, len(raw) - IDLE.size)[0] if shared_origin else None
     for i in range(count):
         start = HEADER.size + i * stride
         words = ROW.unpack_from(raw, start)
         pad, slot = EXTRA.unpack_from(raw, start + ROW.size)
-        cell = expected - 1 - i if profile == 2 else i
+        cell = expected - 1 - i if profile in (2, 4) else i
         group, arm = cell // (2 * arms), cell // 2 % arms
-        offset = RELEASES[group // len(pads)]
+        offset, expected_pad = PRECISE_TRIALS[group // PHASES] if precise else (
+            RELEASES[group // len(pads)], pads[group % len(pads)])
         bank = (cell ^ group ^ arm) & 1
-        if (*words[:3], pad) != (arm, bank, offset, pads[group % len(pads)]):
+        if (*words[:3], pad) != (arm, bank, offset, expected_pad):
             raise ValueError(f"unexpected visit order at row {i}")
-        if SLOTS[arm] != (slot if arm >= 2 else None) and not words[5]:
+        if slots[arm] != (slot if arm >= 2 else None) and not words[5]:
             raise ValueError(f"unexpected probe slot at row {i}")
-        row = decode_visit(words, ARMS[arm])
+        row = decode_visit(words, names[arm])
         lo, hi = row["edge_from_release"]
         release_lo, release_hi = row["release"]
         row.update(index=i, pad=pad, release_from_edge=[-hi, count_delta(release_hi, release_lo) - lo],
@@ -80,12 +135,18 @@ def decode(raw):
             row["offer_from_edge_qcount"] = [4 * b + offer_delta for b in cause_cut]
             if arm >= 2:
                 row["probe_from_edge_qcount"] = [4 * b + 3 * (pad + slot - MARKER_SLOT) for b in cause_cut]
+        if precise:
+            proof = clock.unpack_from(raw, start + ROW.size + EXTRA.size)
+            if shared_origin:
+                proof = (origin, *proof)
+            row.update(precise_clocks(row, proof))
+            row["precise_valid"] &= proof[1] == group % PHASES
         rows.append(row)
-    return dict(mailbox=mailbox, version=version, profile=profile, count=count, expected=expected,
+    return dict(mailbox=mailbox, precise=precise, version=version, profile=profile, count=count, expected=expected,
                 errors=errors, period=period,
                 source=source, code=code, release_pc=release_pc, dram_pc=dram_pc, offer_pc=offer_pc,
                 initial_ri=initial_ri, final_ri=final_ri, vi_before=video[:14], vi_after=video[14:],
-                idle_mi=IDLE.unpack_from(raw, len(raw) - IDLE.size)[0], rows=rows)
+                idle_mi=IDLE.unpack_from(raw, len(raw) - footer_size)[0], rows=rows)
 
 
 def valid(row):
@@ -169,6 +230,15 @@ def matched_probes(packet):
 
 
 def summarize(packet):
+    if packet["precise"]:
+        print(f"SOP2 /{packet['profile']} {packet['count']}/{packet['expected']} visits, guest mask {packet['errors']:#x}")
+        groups = defaultdict(set)
+        for r in packet["rows"]:
+            if "slot" in r:
+                groups[r["offset"], r["pad"], r["arm"]].add(r["sample"])
+        for (offset, pad, arm), values in sorted(groups.items()):
+            print(offset, pad, arm, sorted(values))
+        return
     rows = {(r["offset"], r["pad"], r["bank"], r["arm"]): r for r in packet["rows"]}
     print(f"{packet['count']}/{packet['expected']} visits, guest mask {packet['errors']:#x}")
     print("release pad BANK | RD_LEN slot 8/16/20/24/32 (0 = old, 1 = new) | busy/word at 24")
@@ -198,13 +268,14 @@ def main():
         parser.error(str(exc))
     summarize(packet)
     if args.json:
-        packet["controls"] = release_controls(packet)
-        packet["cuts"] = cuts(packet)
-        packet["runway_frontiers"] = list(runway_frontiers(packet))
-        packet["matched_probes"] = list(matched_probes(packet))
+        if not packet["precise"]:
+            packet["controls"] = release_controls(packet)
+            packet["cuts"] = cuts(packet)
+            packet["runway_frontiers"] = list(runway_frontiers(packet))
+            packet["matched_probes"] = list(matched_probes(packet))
         args.json.write_text(json.dumps(packet, indent=2) + "\n")
     if args.check and (packet["errors"] or packet["count"] != packet["expected"]
-                       or any(r["errors"] for r in packet["rows"])):
+                       or any(r["errors"] or not r.get("precise_valid", True) for r in packet["rows"])):
         raise SystemExit(1)
 
 

@@ -2,6 +2,7 @@
 #include "sp_bank_eligibility_layout.h"
 #include "scratch_code.h"
 #include "test_policy.h"
+#include "cpu/count_phase.h"
 
 enum {
     SBE_ID = 2489, SBE_MAGIC = 0x53424531,

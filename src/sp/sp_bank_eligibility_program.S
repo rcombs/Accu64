@@ -32,7 +32,7 @@ sbe_rsp_wait_end:
     .balign 32
     .globl sbe_cpu, sbe_cpu_end, sbe_release_pc
     .globl sbe_cause_setup, sbe_cause_open, sbe_cause_branch, sbe_grid_runway_end, sbe_grid_positive
-    .globl sbp_warm_end, sbp_launch, sbp_release_word, sbp_tail, sbp_terminal
+    .globl sbp_warm_end, sbp_launch, sbp_release_word, sbp_tail, sbp_terminal, sbe_edge_found
 sbe_cpu:
     /* a0 capture, a1 target offset, a2 new BANK bit, a3 installed image. */
     addiu   $sp,$sp,-80
@@ -194,6 +194,7 @@ sbp_terminal:
     b       .Lreturn
      nop
 .Lfound:
+sbe_edge_found:
     move    $s5,$t1
     jr      $ra
      move   $s6,$t3
@@ -356,4 +357,140 @@ sbp_condition_record:
      sw     $a1,SBP_CONDITION_VALUE($s0)
     .org sbe_cpu+SBP_CPU_BYTES
 sbp_cpu_end:
+
+    .globl sop_exact_reference,sop_exact_launch,sop_exact_store,sop_exact_end
+sop_exact_reference:
+    /* The taken edge branch reaches its target five clocks after the
+       closing Count. This detour stamps the same response at +7. */
+    mfc0    $t9,$9
+    move    $s5,$t1
+    jr      $ra
+     move   $s6,$t3
+
+sop_exact_launch:
+    /* Run the DPC-residue selection before the launch deadline. Use
+       the measured half of the last RI close, then move at most five
+       CPU clocks to the requested DPC store phase. */
+    sw      $t9,SOP_BANK_CHECK($s0)
+    subu    $t9,$t9,$t2
+    addiu   $t9,$t9,-3
+    lw      $a1,SOP_PHASE_ORIGIN($s0)
+    lw      $a2,SOP_PHASE_REQUEST($s0)
+    addiu   $t6,$s1,2
+    subu    $t0,$t6,$a1
+    ori     $t1,$zero,3
+    divu    $zero,$t0,$t1
+    mfhi    $t0
+    sll     $t0,$t0,1
+    addu    $t0,$t0,$t9
+    addiu   $t0,$t0,1          /* Store issues after the final opening Count. */
+    subu    $t0,$a2,$t0
+    addiu   $t0,$t0,6
+    sltiu   $t1,$t0,6
+    bnez    $t1,1f
+     nop
+    addiu   $t0,$t0,-6
+1:  addu    $t9,$t9,$t0
+    srl     $t0,$t9,1
+    addu    $t6,$t6,$t0
+    andi    $a3,$t9,1
+    addiu   $t6,$t6,-4         /* First Count is eight clocks before the last. */
+    addiu   $t5,$t6,-16
+    ori     $t8,$zero,1
+    sync
+    bal     2f
+     nop
+2:  addiu   $t9,$ra,.Lsop_pad_end-2b
+3:  mfc0    $t0,$9
+    nop
+    subu    $t0,$t0,$t5
+    bltz    $t0,3b
+     nop
+
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    subu    $t2,$t1,$t0
+    subu    $t3,$t6,$t1
+    andi    $t2,$t2,1
+    sll     $t3,$t3,1
+    subu    $t3,$t3,$t2
+    addu    $t3,$t3,$a3
+    addiu   $t3,$t3,-18
+    sltiu   $t1,$t3,32
+    beqz    $t1,.Lreturn
+     sll    $t3,$t3,2
+    subu    $t9,$t9,$t3
+    jr      $t9
+     nop
+    .rept 32
+    nop
+    .endr
+.Lsop_pad_end:
+    b       .Lsop_open
+     nop
+.Lsop_open:
+    mfc0    $a0,$9
+    nop
+    nop
+    mfc0    $a1,$9
+    .rept 4
+    nop
+    .endr
+    mfc0    $t4,$9
+sop_exact_store:
+    sw      $t8,16($t7)
+    sync
+    mfc0    $t5,$9
+    nop
+    nop
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $a3,$9
+    addiu   $t6,$t4,258
+4:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,4b
+     nop
+
+    /* Fixed two-clock Cause train around the compensated RSP marker.
+       All observations remain in registers through the quiet tail. */
+    mfc0    $s2,$9
+    nop
+    nop
+    mfc0    $s5,$9
+    .irp sample,$v0,$v1,$t0,$t1,$t2,$t3,$t6,$t8,$t9,$k0,$k1,$s7
+    mfc0    \sample,$13
+    nop
+    .endr
+    mfc0    $s6,$9
+5:  mfc0    $s4,$9
+    subu    $s4,$s4,$t5
+    sltiu   $s4,$s4,SBE_QUIET_TAIL
+    bnez    $s4,5b
+     nop
+    lui     $s4,1
+
+    sw      $a0,SOP_OPEN_FIRST($s0)
+    sw      $a1,SOP_OPEN_SECOND($s0)
+    sw      $a2,SOP_CLOSE_SECOND($s0)
+    sw      $a3,SOP_CLOSE_THIRD($s0)
+    sw      $s2,SOP_CAUSE_FIRST($s0)
+    sw      $s5,SOP_CAUSE_SECOND($s0)
+    sw      $s6,SOP_CAUSE_END($s0)
+    .set sop_sample_offset,SOP_CAUSE_WORDS
+    .irp sample,$v0,$v1,$t0,$t1,$t2,$t3,$t6,$t8,$t9,$k0,$k1,$s7
+    sw      \sample,sop_sample_offset($s0)
+    .set sop_sample_offset,sop_sample_offset+4
+    .endr
+    move    $t8,$s2
+    move    $t2,$s6
+    b       .Lterminal
+     move   $t1,$s7
+    .balign 32
+sop_exact_end:
     .set pop

@@ -178,8 +178,15 @@ static void sop_score_cuts(struct sbe_packet *packet, struct sop_row *rows)
     }
 }
 
+#include "sp_word_offer_precise.inc"
+
 static void sp_word_offer_phase(struct accu_result *result)
 {
+    const unsigned profile = accu_test_argument();
+    if (profile >= 3) {
+        sop_precise(result, profile);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
@@ -191,7 +198,6 @@ static void sp_word_offer_phase(struct accu_result *result)
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     *mask = 0x5556;
 
-    const unsigned profile = accu_test_argument();
     const unsigned arms = profile ? SOP_ARMS : SOP_COMPACT;
     const unsigned pads = profile ? SOP_MAX_PAD + 1 : ARRAY_COUNT(sop_compact_pads);
     const unsigned expected = 2 * arms * pads * ARRAY_COUNT(sop_releases);
@@ -275,7 +281,8 @@ finished:
 }
 
 static const struct accu_parameter_range sop_ranges[] = {
-    {1, 2, 1, "Full offer sweep, forward or reverse"},
+    {1, 2, 1, "Full offer sweep"},
+    {3, 4, 1, "Exact phase"},
 };
-static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = 1};
+static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = ARRAY_COUNT(sop_ranges)};
 const struct accu_test_meta accu_meta_2856 = {.parameters = &sop_parameters};
