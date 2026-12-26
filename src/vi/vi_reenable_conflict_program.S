@@ -7,6 +7,9 @@
     .set noreorder
     .set noat
     .globl vrc_image,vrc_end,vrc_first_store,vrc_reload,vrc_drain
+    .globl vrc_before_prime,vrc_reuse_pre,vrc_after_reload,vrc_reuse_entry
+    .globl vrc_successor,vrc_successor_read,vrc_reuse_drain
+    .globl vrc_header_tail
 vrc_image:
     move    $t0,$sp
     addiu   $sp,$a0,VRC_FRAME
@@ -69,8 +72,10 @@ vrc_image:
     tags VRC_PRE
     /* Make the victim page and then the output page the last two
        demand reads. KSEG1 keeps the prepared D-cache tags intact. */
+vrc_before_prime:
     lui     $t0,0x2000
     or      $t1,$s1,$t0
+.Lvrc_prime:
     or      $t0,$s2,$t0
     lw      $t1,12($t1)
     or      $t1,$t1,$zero
@@ -102,6 +107,7 @@ vrc_first_store:
        then writes the other three header words. */
     sw      $s5,8($s2)
     sw      $s5,64($sp)
+vrc_header_tail:
     sw      $s5,0($s2)
     sw      $s5,4($s2)
     sw      $s5,12($s2)
@@ -116,6 +122,7 @@ vrc_reload:
     or      $v0,$v0,$zero
     pair $t0,$t1
     addiu   $v1,$zero,2
+vrc_after_reload:
     beq     $s4,$v1,.Lrecord
      nop
     sw      $v0,16($s2)
@@ -173,6 +180,76 @@ vrc_drain:
     ld      $s5,48($sp)
     jr      $ra
      move   $sp,$t0
+    .balign 32
+
+vrc_reuse_entry:
+    lw      $k0,VRC_NEXT($a0)
+    b       vrc_image
+     move   $k1,$zero
+
+vrc_reuse_pre:
+    /* a2 selects the successor before the opening stamps reuse it.
+       For the clean-displaced control, reacquire both output tags
+       without writing them. Preserve the frame store in every arm. */
+    andi    $t2,$a2,VRC_CLEAN_DISPLACED
+    beqz    $t2,1f
+     andi   $a2,$a2,15
+    lw      $t0,0($s2)
+    lw      $t0,8($s2)
+    or      $t0,$t0,$zero
+    tags VRC_PRE
+1:
+    /* Touch the independent index before the original KSEG1 primers. */
+    beqz    $a2,1f
+     addiu  $t1,$zero,VRC_RESIDENT
+    lw      $t0,0($k0)
+    or      $t0,$t0,$zero
+    beq     $a2,$t1,1f
+     nop
+    cache   0x11,0($k0)
+    sync
+1:  cache   0x05,0($k0)
+    nop
+    nop
+    mfc0    $t2,$28
+    sw      $t2,VRC_NEXT_PRE($s0)
+    lui     $t0,0x2000
+    b       .Lvrc_prime
+     or     $t1,$s1,$t0
+
+    /* Patch the original post-reload branch to enter this span.
+       Its existing delay slot and the prefix PCs are unchanged. */
+    .balign 32
+    .rept VRC_RUNWAY
+    or      $zero,$zero,$zero
+    .endr
+vrc_successor:
+    sw      $v0,0($k0)
+    or      $k1,$k1,$zero
+    pair $t2,$t3
+vrc_reuse_drain:
+    sync
+    pair $t4,$t5
+    lui     $v1,0xa440
+    lw      $v1,16($v1)
+    or      $v1,$v1,$zero
+    pair $t6,$t7
+
+    sw      $k1,VRC_NEXT_VALUE($s0)
+    cache   0x05,0($k0)
+    nop
+    nop
+    mfc0    $t9,$28
+    sw      $t9,VRC_NEXT_POST($s0)
+    lui     $t9,0x2000
+    or      $t9,$k0,$t9
+    lw      $k1,0($t9)
+    sw      $k1,VRC_NEXT_BACKING($s0)
+    b       .Lrecord
+     nop
+
+vrc_successor_read:
+    lw      $k1,0($k0)
     .balign 32
 vrc_end:
     .set pop
