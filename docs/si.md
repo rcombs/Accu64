@@ -2739,6 +2739,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wrm1.z64 559 0x9c
 python3 -B tools/check_si_wr64_modified_row.py mailbox.bin --check --rows
 ```
 
+### Direct PIF load and an SP return to cache
+
+#559 profiles `0x16c` and `0x170` run SRT1 in opposite
+orders. A settled, dependent cached LW of `0xbfc007c8`
+establishes the serial reference after the rising RI BANK
+bracket. The guarded DPC origin and half-rate Count triplets
+select all six opening phases. The worker executes in halted
+IMEM at `0xa4001200`. Its second PIF read has an adjacent
+dependent ANDI or OR. The no-read control copies the saved
+word at the same PC.
+
+The successor paths compare an ALU delay, a not-taken BNEL
+with an annulled sentinel, and an independent SI_STATUS read
+with an adjacent ANDI and the same BNEL. The ALU control
+uses a filled skip to retire the same number of instructions
+and reach the same register jump. The jump and filled delay
+slot land at offset `0x280` in IMEM or DMEM. Both landings
+use the same Count stamp, two ALUs and filled return slot.
+The sham can enter one instruction earlier to add exactly
+one SP fetch while keeping the remaining instruction PCs.
+
+The ROM checks the entry stamp, landing stamp, warm cached
+return, PIF data, annulment and delay-slot witnesses, idle
+SI_STATUS, terminal IRQ and halted SP state. The later cached
+PIF read uses the original reference load and dependent OR
+after recovery. The packet retains the reference, opening,
+return and late-read Count triplets, so an extra 96-clock serial period
+can be distinguished from a different SP return slot. The
+sham grades exact elapsed clocks. The serial-load paths
+grade the response position within the 96-clock period.
+
+Cold selector `0x174` keeps the annulled branch and SI_STATUS
+paths and adds one matched landing slot after the two ALUs.
+One arm executes NOP and the other writes Count zero. Each
+pair uses the same SP and cached instruction addresses. The
+worker retains the old-epoch landing and the first new-epoch
+return triplet. The ROM reacquires the guarded DPC origin
+for each arm and compares landing stamps on the serial axis.
+The paired NOP supplies the bridge to carry the later cached
+PIF reply back to the original epoch. The original Count epoch
+is restored on scope exit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srt1.z64 559 0x16c
+python3 -B tools/check_si_sp_transition.py mailbox.bin --check
+```
+
+[VR4300 User's Manual §§4.6.5, 6.3.3 and BNEL](https://hack64.net/docs/VR43XX.pdf) ·
+[N64 RCP interfaces](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102)
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
