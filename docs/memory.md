@@ -6641,8 +6641,9 @@ issue phase, the edge-to-opening bracket, and the dependent-load
 response in CPU clocks. The RI readings describe BANK and refresh
 configuration at the endpoints of the cut.
 
-The ROM grades the empty-window response on every visit. At +1000
-Count the visible arm must match it within two CPU clocks. At +1024
+The ROM grades the empty-window and +1000 Count visible responses
+by the opening phase modulo three. The exact times are 37, 36 and
+36 CPU clocks. At +1024
 the visible load must take 52–76 CPU clocks. Openings closer to the
 collision, including +1016, can return early or stall in overlapping
 edge brackets and remain timing observations. The opening, setup
@@ -6650,6 +6651,49 @@ and payload guards still apply. Default retains all 48 recovery
 visits and includes the two graded ages at phases 1 and 4 for both
 windows and victim states. The compact schedule advances the line
 within each window at the existing constant scanout row offset.
+
+##### First visible release
+
+Parameters `5` and `6` sweep the original load and uncached primer
+on VI line 96 in opposite orders. They include one-clock cuts
+through the onset and from 2056 through 2080 CPU clocks from the
+observed Cause rise. Each coordinate visits consecutive fields
+for both clean and dirty victims and retains the sampled RI BANK
+at both ends of the load. The continuous empty and visible windows
+also exercise selected cuts on adjacent line 98. Default adds
+four visible cuts and the empty flank on line 96.
+
+The two preceding VI compare lines give a local period estimate
+for placing the dense Cause sampler. The warm sampler reads
+Cause every two CPU clocks through the target compare and checks
+its own cadence with Count triplets. Its last-low and first-high
+reads leave two possible CPU clocks for the rise. This phase
+reference precedes the primer and demand, and uses neither a
+measured load time nor a per-console field period. The selected
+offset is relative to the first high read. The exact launch gate
+checks its Count and half at the original load PC. The guarded DPC
+origin identifies the CPU/RCP phase of that launch.
+
+For each possible rise clock, the ROM evaluates the issuing RCP
+slot, the exact quiet response, and the applicable delayed
+response candidates on the three-clock service lattice. Line 96
+has a second, earlier candidate in its trailing transition.
+The adjacent line has an earlier main release and its own quiet
+flank. The grade accepts an exact candidate compatible with the
+independent edge bracket. VDR4 keeps the VDR3 row layout and appends
+a witness for each release visit, after the ordinary rows. The
+decoder retains the two preceding
+brackets, the raw Cause reads and Count cadence, the response
+phase and the inferred service slots. The RDRAM grant itself is
+outside the observation path.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 release.z64 4001 5
+python3 -B tools/check_visible_dirty_read.py raw.bin > rows.json
+```
+
+[VR4300 User's Manual §§6.3.3 and 6.4.9](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vdr-edge.z64 4001 3
