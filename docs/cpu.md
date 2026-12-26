@@ -6372,6 +6372,39 @@ python3 -B tools/check_icache_vi_rows.py --check vrw-train.bin
 python3 -B tools/analyze_icache_vi_release.py vrw-train.bin
 ```
 
+#### Independent IRQ and read intervals within a field
+
+`RUN 2414 00000020` selects VRW1 version 4. The fixture keeps H closed,
+V empty, H_SYNC at 3093 and automatic refresh enabled. Each field
+starts with n = 4, 13 or 19. It samples n, n + 81 and n + 162, plus
+the lines three and seven later at each position. The preceding compares
+and all nine targets stay clear of LEAP.
+
+Three arms use this schedule with an early fixed-A LW, a register-only
+control, or the original late LW. The arms run in both orders. The
+register worker uses the same warmup, A primer, compare, Count gate and
+Cause train. An OR occupies the early LW's instruction slot. The closing
+Count pair follows the same dependent instruction in both workers.
+
+Every row retains the four original Count words, the 21 complete Cause
+words, the returned word and the final VI_CURRENT. The ROM checks the
+direct IP2 transitions, same-field spacing, beam and worker deadlines.
+The fixed-A early read retains its two qualified release slots. The
+register-only close takes 31 CPU clocks from the first Cause sample.
+The late read still checks the exact row-hit cost using the DPC origin.
+
+The host analyzes first-high IP2 ticks in each of the three paths and
+the dependent release ticks in the early path. It reports differences
+between equal spans and cases where the shorter successor gap precedes
+the later release. The seven-line successors also constrain the
+constant-period fit. These observations do not affect the ROM verdict.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vrw-intervals.z64 2414 20
+python3 -B tools/check_icache_vi_rows.py --check vrw-intervals.bin
+python3 -B tools/analyze_icache_vi_release.py vrw-intervals.bin
+```
+
 ## I-cache victim identity and last RDRAM read
 
 **#2420** runs IVP1 in NTSC Default. Each visit measures one cached
