@@ -798,6 +798,14 @@ first SP_STATUS, DMEM marker word, and second SP_STATUS in hexadecimal.
 The samples belong to the last execution of that row. An unrelated USB
 rerun republishes the same samples.
 
+ID 2856 parameters 3 and 4 export `SOP2`. The packet retains the
+last pre-release BANK read's closing-half witness, the release Count
+triplets, and twelve raw Cause samples with their train stamps. Each
+visit identifies the requested DPC residue, BANK direction, RSP
+runway and tap slot. The packet footer records the shared DPC Count
+origin and idle MI word.
+[Decoder](../tools/check_sp_word_offer_phase.py)
+
 The CPU-to-RSP cache tests emit `SPCACHE` lines after the result. Each
 line has a decimal test ID and a phase. The `before` and `after` phases
 give the KSEG0 word, first KSEG1 word, DMA payload word and second

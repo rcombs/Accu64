@@ -5112,6 +5112,32 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sop1.z64 2856 1
 python3 -B tools/check_sp_word_offer_phase.py raw.bin --check --json offer-phase.json
 ```
 
+### SOP2 exact CPU release phase
+
+Parameters 3 and 4 cover the +8 gate with runway pads 0–3 and the
++10 gate with pads 0 and 1, in reciprocal order. Each cell covers
+all six CPU issue phases relative to the shared DPC origin. Both
+BANK directions use the original four pre-release and three
+post-halt brackets. An extra Count read seven CPU clocks after a
+new-BANK read close identifies that closing Count half. The release
+selects its DPC residue within the next six CPU clocks of the
+unshifted launch target. The opening and closing Count triplets
+check the realized release half and issue phase.
+
+The RSP keeps the offer and tap runway at the SOP1 addresses. The
+new scopes take individual RD_LEN samples at slots 12, 16, 20, 22, 23,
+24, 25 and 28, with BUSY at slot 24. Dry and active marker controls
+retain the same compensated RSP marker slot. Twelve CPU Cause
+samples two clocks apart stay in registers until the quiet tail.
+The first high and preceding low bound marker delivery in two
+CPU clocks. The BANK brackets retain their independent uncertainty.
+The ROM checks overlap of the release-to-BANK and marker apertures
+for each tap and its same-phase active control. It checks old
+RD_LEN at slot 12, new RD_LEN at slots 25 and 28, and BUSY still
+asserted at slot 24. The later +10 gate with one runway instruction
+also checks new RD_LEN at slot 24. The earlier slot-24 samples and
+the other inner length taps retain their crossover observations.
+
 ## SPD1 in-page SP visibility across refresh
 
 ID 2541 compares an aligned 256-byte read with its 128-byte prefix
