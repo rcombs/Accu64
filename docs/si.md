@@ -1476,6 +1476,12 @@ selects a guard at least 192 Count from the projected refresh at
 the store. The ROM checks the realized store and allows 32 Count
 for bracket and phase uncertainty. PXR1 can search up to 2,048
 guard reads to find both conditions before making its first offer.
+PXS1 DMA may take an adjacent guard with the corresponding
+changed dwell when the primary guard would put the upload near
+refresh. The alternate projects the same candidate PIF word.
+Its distance to the terminal and every recovery close is
+measured from the actual guard. The RAW fields retain the
+nominal treatment and the actual signature and Count opening.
 Position 63 gives a prompt
 write in this aperture. At position 64,
 `64 + 167 = 3 × 77`. If
@@ -1560,6 +1566,68 @@ Count half, upload and store edges, and read close.
 python3 tools/scope_mailbox.py select accu64.z64 pif-upload-store.z64 559 00000044
 python3 tools/check_si_upload_store.py --check mailbox.bin
 ```
+
+### PST1 settled PIF store admission
+
+NTSC #559 parameters `0x198` and `0x19c` run the PST1
+visits in opposite orders. The staged packet ends before the
+first Joybus channel, and the measured upload writes it with
+the control byte clear. Each operation uses a cached, warmed
+worker. A PXS1 history identifies one of four successive guards
+at the end of the last exchange, positions 75–78. The Count
+triplet at the dependent guard return fixes the serial phase.
+The gate shifts one whole word for each change in guard position,
+keeping the planned PIF offer position fixed. The reciprocal
+order shifts the first opening by one CPU clock.
+
+The isolated SW and isolated WR64B each target positions 78,
+79 and 80. Position 78 accepts the request. Positions 79 and
+80 defer it to position 81 by two and one words, respectively.
+The upload's direct-store successors include PUC1's settled
+dwell at phase 0 and phase 24. Additional phase-0 controls
+step the settled SW through positions 151, 152 and 153, with
+the same three upload treatments. Position 152 is blocked
+and advances admission by one word. Each chained store remains
+at least 4,000 Count past the two upload completion witnesses.
+
+The timed worker brackets two independently observed BANK changes before
+the history search. With scanout parked, it programs H_SYNC
+2335 and checks the resulting period of about 2,249 Count.
+The raw brackets distinguish the ordinal when polling misses a flip.
+Consecutive guard positions shift the absolute offer by 1,440
+Count while preserving its PIF word. The first three guards
+leave a largest nominal BANK-phase gap of about 810 Count.
+The chained store uses a 920-Count acquisition window within
+which the preceding upload also clears the refresh margin.
+The direct-only control keeps the
+same history and stamps and has no timed RDRAM transfer. The
+worker reads only the SI status and raw MI witnesses between
+the settled SW and completion. It then takes four consecutive
+dependent guard closes before ACK. It retains both Count
+halves and the separate upload, upload ACK, direct SW, terminal
+and final ACK stamps. Payload, sticky error and interrupt
+ownership are checked with the existing #559 rules.
+
+After WR64B, the store prediction removes 64 occupied serial
+words from the elapsed time and advances the same background
+path to the first eligible word. The 64-word occupation follows
+from the PXS1 upload terminal and immediate dependent guard
+close relative to an ordinary direct read. A path is admissible
+only if it accounts for both completion brackets of each
+operation and all four recovery closes in order. The ROM
+retains the admissible paths and reports an acquisition miss
+separately from a measured timing disagreement.
+
+The compact PUC1 grade retains its existing range. Its
+`PUCLATEFAIL` text record identifies the failed settled row,
+the failing witness bits (idle in bit zero, IRQ in bit one),
+upload and SW stamps with Count halves, and both exact
+SW-relative brackets. The existing SOW1 RAW packet format is
+unchanged.
+
+See the [original-console results](qualification/si.md#pst1-settled-pif-store-admission).
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Nintendo SI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 ### Successors to a quiet WR64B
 
