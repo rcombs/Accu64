@@ -7694,6 +7694,58 @@ The exact forward ROM SHA-256
 names the TAS-Mini archive with both scoped ROMs, raw
 console and native packets, and matched signed comparisons.
 
+### PPH1 trailing stores and the first cold fetch
+
+The #2852 short and long dwell scopes ran 864 and 720 visits
+on separate neutral NTSC direct boots with an Expansion Pak.
+Both scopes visit all six phases in both orders. Default ran
+960 visits, including the complete original first-fetch matrix.
+Profile 1 passed all 672 original visits on its own cold boot.
+The precursor, launch, redirect and target measurements use
+the original worker and scratch addresses.
+
+With zero, one and three trailing cached SWs, the hot precursor
+prefix is 9, 10 and 11 CPU clocks before dwell. A dirty replacement
+adds 45 clocks, or 44 for opening phases 1 and 4. Define the
+effective dwell as the programmed dwell plus the observed
+0, 1 or 2 clocks contributed by the trailing store sequence.
+The dirty first-fetch interval is the larger of the hot baseline
+for the realized launch phase and the deadline below, in CPU
+clocks from launch.
+
+| Posts | Hot baseline at launch phase modulo three | Dirty deadline |
+| ---: | --- | --- |
+| 0 | 58 / 58 / 57 | 67 minus effective dwell, one clock earlier at opening phases 2 and 5 |
+| 1 | 67 / 67 / 68 | 83 minus effective dwell |
+
+The original 0-slot, three-store, dirty control reaches 65
+clocks without a post and 81 clocks with one in launch bin 2.
+Its one-post interval is 69 clocks at 12 slots. A cold fetch
+at the same precursor opening and effective dwell agrees
+across all matched store counts. The redirect delay-slot
+and target stamps agree in the same comparisons. The residual
+is present even with zero trailing stores.
+
+The ROM checks the full prefix and first target in CPU clocks,
+the redirect slot at Count resolution, and the phase-matched
+hot and dirty contrast. The guarded DPC opening and the
+independently observed BANK aperture admit those comparisons
+in both Default and the scopes. Payload and tag checks
+verify the actual store stream and untouched words. The
+measurements support the deadline above without identifying
+individual write-buffer or RDRAM grants.
+
+The scored short and long scopes contain 432 and 144 matched
+store-count comparisons. All 1,584 scope visits reproduce the
+corresponding scout stamps. Warm USB Default passed before and
+after #2530 profiles 3 and 5, #2543 Default, #2519 profiles 8
+and 9, #4006 profiles 6 and 7, and the original #2852 profile 1.
+Both Default dispatches took 201–224 ms from command to test end.
+The short-scope ROM SHA-256
+`54bf3b8ff6e2ed89347ddbb03746bb486921ffdf0906ae2fa0767cd3df0839eb`
+identifies the TAS-Mini archive with the scoped ROMs and raw
+packets.
+
 ## PDF1 posted pair before two refills
 
 [PDF1 (#2519)](../cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)

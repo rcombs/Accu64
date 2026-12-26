@@ -5120,6 +5120,8 @@ python3 -B tools/check_posted_refill_history.py raw.bin --check
 [VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281)
 
+[Original-console qualification](qualification/cpu.md#pph1-trailing-stores-and-the-first-cold-fetch)
+
 #### Posted stores before a warm-instruction allocation
 
 #2519 arguments 3 and 4 use an all-hot instruction path. A fixed
