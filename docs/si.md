@@ -2851,6 +2851,61 @@ python3 -B tools/check_si_sp_count_window.py mailbox.bin --check
 [VR4300 User's Manual §6.3.3 and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/si.md#scw1-count-write-position-before-the-cached-return)
 
+### A neutral serial chain through halted SP memory
+
+Cold #559 selectors `0x180` and `0x184` run SNC1 through
+all six DPC-relative opening phases in DMEM and IMEM. SRT1's
+fixed cached caller uses a rising RI BANK bracket and a
+settled dependent PIF read before entering the SP stream.
+The first SP load reads the same word and immediately
+feeds OR and the first likely branch. Three independent
+ALUs lead into SI_STATUS and its ANDI consumer. The second
+likely branch checks the filtered idle state.
+
+The posted SW writes the saved value of the first PIF data
+word at `0xbfc007c0`, as in the SFE1 fixture. Two independent
+words lead into a resolved JR and its filled delay slot.
+The target has the same alignment as the fall-through block.
+Distinct tail witnesses verify the path. The retained arm
+stamps Count on landing and executes a NOP. The other arm
+replaces that NOP with a zero-seed Count write. Both execute
+one independent ALU before the cached return jump. The warm
+triplet measures return time and the caller waits another
+8,192 Count ticks before using the original cached load and
+dependency again.
+
+The controls replace both likely branches by ordinary words,
+the store by a register copy, and the local JR by linear
+fall-through. The straight entry starts two words later so
+both branch forms retire the same number of words and share
+the SW and exit PCs. The load-only control keeps the dependent
+PIF read and removes the SI_STATUS read, post, and local jump.
+An extra chain arm replaces the second ALU after the store with
+an old-epoch Count tap immediately before the local JR. The
+reverse scope changes the order of cells and of the two epochs
+in each cell.
+
+The ROM checks the PIF values, idle pre-store status, completed
+post and IRQ where applicable, unchanged packet and halted SP
+state. It restores both SP banks and acknowledges the completed
+SI operation. The scoring separates the exact phase of the
+return and of the later reply from whole 96-clock serial periods.
+Both categories remain visible in the raw old and new epochs.
+
+On original hardware, the unchanged store adds three CPU
+clocks, and the complete chain adds 24 clocks over the load-only
+control. Replacing the likely branches or the local JR preserves
+the phase. The pre-JR and landing taps are 45 Count ticks apart
+in both epochs. The zero-seed return takes two CPU clocks, and
+the later dependent reply retains the original 96-clock phase.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 snc1.z64 559 0x180
+python3 -B tools/check_si_sp_neutral_chain.py mailbox.bin --check
+```
+
+[VR4300 User's Manual §6.3.3, BNEL and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
@@ -2863,6 +2918,11 @@ MTC0 Count with seed zero or `0x40001234`. The other instructions
 and their addresses are shared. The warmed return records the
 first triplet after the call. After at least 8,192 Count of
 recovery, the same guarded LW and OR run at the same PCs.
+Before the first read, the caller waits for quiet and brackets a
+rising RI BANK edge. The capture retains both edge stamps and
+checks that both replies and the SP crossing fit in the same
+BANK aperture. The old-epoch aperture check also uses the
+matched bridge to bound the end of the write arm.
 
 The first reply anchors the six gaps. The DPC sampler checks
 the physical CPU/RCP residue in the old epoch. The two DPC
