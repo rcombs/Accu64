@@ -904,6 +904,32 @@ The raw packets, ROMs, reproducer and control experiments are in
 `Accu64Validation/runs/c45b695456acd3898955d6850ebd6be3f3a9ef3d`.
 [Timing model and fixture](../si.md#interrupt-phase-and-recovery)
 
+#### PXS1 adjacent guard acquisition
+
+While qualifying PST1, a PXS1 `0x100` holdout stopped at row 36
+after the 12,288-read search. The recorded BANK opening and
+first guard were valid. The trace ends before a matched guard
+or an upload offer. Both earlier cold controls for the same
+row reached the planned signature and opened the 144-Count
+upload at phase 49 CPU clocks after the whole-Count offset.
+
+The fixed worker can use an adjacent guard for DMA. The
+corresponding dwell reaches the same candidate PIF word and
+keeps the grade on the same terminal and recovery path. The
+first repaired cold run used five alternate guards. Each
+actual launch cleared the BANK margin, and the projected
+primary openings were within about 119 Count of a BANK
+opportunity. For example, row 21 moved from guard 64 at +8,400
+Count to guard 63 at +8,448 and kept candidate word 231.
+Both terminal brackets and 17 recovery closes followed its
+two-word deferral. In the same run, row 36 also completed at
+its original guard. The independent repeat used seven alternate
+guards, including a 144-Count treatment. In that row, guard 75
+and the 480-Count alternate retained candidate word 77. The
+original failure and both repaired cold
+captures are in
+`Accu64Validation/runs/settled-upload-store-admission-5afb49d6adcb-scoped`.
+
 ### PUR1 command-free write-to-read recovery
 
 The current-main SIPR v2 `#559/0x08` control passed all 110
@@ -1204,6 +1230,76 @@ The addressed request SHA-256 is
 `cdf4f0227fbbcb5ce60d79e2610ada6fab9516735088b49d8679aac4538e7194`.
 The scoped archive is `Accu64Validation/runs/si-rd64-first-data-slip-cdf4f0227fbb/`.
 [Fixture and decoder](../si.md#first-destination-word-and-rd64b-retirement)
+
+### PST1 settled PIF store admission
+
+Two direct SummerCart64 NTSC boots with an Expansion Pak passed
+all 21 [PST1 visits](../si.md#pst1-settled-pif-store-admission)
+at #559 `0x198` and `0x19c` in opposite orders. The dependent
+guard Count triplet and PXS1 local history locked the first gate.
+The proof retains the guarded DPC origin, BANK brackets, realized
+upload and SW openings, and all four dependent recovery closes.
+The fixed WR64B, SW and recovery LW PCs were `0x8020f288`,
+`0x8020f390` and `0x8020f3dc`.
+
+The direct SW and standalone WR64B independently gave delays
+of 0, 2 and 1 48-Count words at candidate positions 78, 79 and
+80 in both traversals. With a preceding upload, each of those
+three upload paths also worked with all three targeted store
+positions. The phase-0 stores at 151 and 153 admitted promptly.
+Position 152 advanced to 153 for every prior upload lane. Each
+observation had a common path for the two terminal witnesses of
+each operation and all four recovery closes.
+
+| Settled SW candidate | Eligible word | Busy clear from SW, Count | MI.SI from SW, Count |
+| --- | ---: | ---: | ---: |
+| 151 | 151 | 854–893 | 865–899 |
+| 152 | 153 | 908–947 | 919–953 |
+| 153 | 153 | 854–893 | 865–899 |
+
+For the prompt-upload reverse lanes at positions 152 and 153,
+the same guard at position 76 gave identical four-close vectors
+of 19,776, 22,752, 25,728 and 28,704 CPU clocks. The SW at position
+152 issued one word earlier, while both stores were admitted at
+position 153. Thus the added store delay is visible independently
+of upload deferral and can leave the later recovery vector unchanged.
+The PUC1-style phase-0 arm reproduced the one-word store delay
+with a post-ACK age of 4,228–4,229 Count. The corresponding phase-24
+arms were prompt in both boots.
+
+The parked VI H_SYNC was 2335. The first three eligible guard
+positions cover the joint safe BANK aperture for both actors.
+The forward and reverse boots retained 19 and 18 BANK observations
+separated by one opportunity and two and three separated by two.
+In the preceding
+matched scouts, the earliest failed evidence was the BANK window
+or its assumed adjacency. The checked path admits only the
+measured BANK ordinal, then grades the same terminal and
+recovery expectations. The default PUC1 range is unchanged.
+
+The retained m263 compact row bounds are 961–1,001 Count to
+busy clear and 972–1,007 to MI.SI at phase 0. The prior m190
+packet gave 906–947 and 918–953. The new console captures
+demonstrate one separate settled word. The specific m263 path
+remains unresolved. Its original compact trace has no local
+eligibility history identifying the store's first possible
+PIF word after the upload. The `PUCLATEFAIL` report now makes
+the individual failing compact row identifiable while preserving
+the SOW1 RAW packet.
+
+The unselected #559 Default row passed in 266.426 ms from
+USB dispatch to test end. PUC1 `0x44` and `0x48` each passed
+240 visits. PXR1 `0x38` passed all 96 visits, and both
+PXS1 `0x100` boots passed all 52 visits.
+
+The raw scopes, holdouts, failed acquisitions and independent
+path audit are in
+`Accu64Validation/runs/settled-upload-store-admission-5afb49d6adcb-scoped`.
+The `0x198` and `0x19c` ROM SHA-256 hashes are
+`1f5b1196cb23d052cc01419ab98cecc57d2ff7f7a2bbc61282e0536c44f7944b`
+and `ffdf7e27825309bd025d9f287ff05fb89223f593ca9a8d5503bf3c32c68d812a`.
+The addressed handoff SHA-256 is
+`5afb49d6adcb70aaa957345c09afbf5baacc04b96d7766117dbe41255d5aed8d`.
 
 ### PUS1 quiet upload successors
 
