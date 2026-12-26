@@ -564,6 +564,16 @@ class ReportTest(unittest.TestCase):
         rows[1300] = ("SKIPPED", (1, 0, 0), "SP unavailable")
         self.assertEqual([r[0] for r in check_text.issues(rows)], sorted([*required, 1251, 1258, 1300]))
 
+    def test_cold_restart_skip_uses_the_registered_policy(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            2873: ("SKIPPED", (0x40000, 0, 0), "RI disable at BANK edge"),
+            2872: ("SKIPPED", (0x40000, 0, 0), "required probe"),
+        }
+        self.assertEqual([row[0] for row in check_text.issues(rows)], [2872])
+        rows[2873] = ("SKIPPED", (1, 0, 0), "setup failed")
+        self.assertEqual({row[0] for row in check_text.issues(rows)}, {2872, 2873})
+
     def test_only_declared_on_demand_skips_are_expected(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),

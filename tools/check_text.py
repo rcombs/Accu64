@@ -21,6 +21,7 @@ TEST_POLICY = json.loads((Path(__file__).resolve().parent / "data/test_policy.js
 ON_DEMAND_IDS |= frozenset(row["id"] for row in TEST_POLICY if row["on_demand"])
 EXPANSION_IDS |= frozenset(row["id"] for row in TEST_POLICY if row["expansion"])
 FAST_SKIP_IDS = frozenset(row["id"] for row in TEST_POLICY if row["flags"] & 2)
+COLD_RESTART_IDS = frozenset(row["id"] for row in TEST_POLICY if row["flags"] & 4)
 HISTORICAL_FAST_SKIP_IDS = frozenset(range(412, 416)) | frozenset(range(824, 836))
 
 
@@ -83,7 +84,7 @@ def issues(rows, allowed_boot=(), allow_fast=False, require_reset_vi=False):
                   or id in (1251, 1294, 1295) or 1298 <= id <= 1300
                   or 1268 <= id <= 1275 or 1289 <= id <= 1290
                   or 1320 <= id <= 1338 or id == 1109)
-        if manual and kind == "SKIPPED" and values == (0x40000, 0, 0):
+        if (manual or id in COLD_RESTART_IDS) and kind == "SKIPPED" and values == (0x40000, 0, 0):
             continue
         if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue  # Targeted free-running Count rollover can take a full lap.
