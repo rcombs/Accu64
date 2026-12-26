@@ -5299,6 +5299,73 @@ The exact ROMs, seed, source commit and raw packets are in
 The addressed request SHA-256 is
 `799350d0c93fc8d848c990a3ee8366c7737ae6f3fec8b8bd1c5cec71226511ef`.
 
+## SRI1 projected BANK edge
+
+Both direct SummerCart64 NTSC Expansion Pak boots passed all 744
+visits in opposite orders. The submitted ROMs used #2856 parameters
+7 and 8. The integrated SRI1 scopes use `0x0b` and `0x0c`.
+The [SRI1 fixture](../rsp.md#sri1-sp-word-return-at-a-projected-bank-edge)
+uses the shared DPC origin, Count triplets at the fixed release PC
+`0x80216794`, and terminal Cause polling. The compact path retains
+SOP1's existing relative grade. Each active SRI1 marker closed at
+1,068 quarter Count for phases 1 and 4, or 1,072 for phase 2.
+
+The conservative BANK projection spans 68–74 master ticks at
+forward RD_LEN visits and 69–73 in reverse. The full sweeps have
+maximum bounds of 78 and 75 ticks, respectively. A single
+oscillator fit per boot accounts for all 1,059 withheld BANK
+constraints in each capture. The two fitted rate ranges overlap
+at 11,916.739–11,916.756 master ticks per opportunity. A first
+scout stopped when a timed RI load missed the target flip. The
+neighbors showed that the first observed flip could arrive two
+or three periods after the last pre-read flip. The final fit
+unwraps those actual ordinals and retains the neighbors. Six
+strobe visits per boot omit the missed target edge. Every SP
+visit retained a target BANK change.
+
+The independent RI-only reads also fit the
+[RI own-return strobe model](../refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
+at the same clock rate. Five forward and four reverse rate
+candidates passed both the training and withheld strobe checks.
+The visible cutoff spans at most 11 master ticks. With the Cause
+aperture and known slot offsets, each RD_LEN tap spans 8–14 ticks
+on the marker-relative cutoff scale. The causal bounds relative
+to the raw BANK projection still span 116–126 ticks. Those bounds
+retain the uncertainty in release and marker propagation. The
+internal refresh grant and instantaneous latch time remain
+unresolved.
+
+The forward ROM graded 32 old and 99 new RD_LEN observations.
+The reverse ROM graded 35 old and 94 new. Each check passed in
+both BANK directions. The 205 forward and 207 reverse observations
+between the flanks remain in the packets with their full bounds.
+For pad zero, CPU phase 1 and BANK 1, slot 25 read `0` at +6
+and `0xff8` at +8, +10 and +14 in both boots. The +6 and +14
+marker-relative tap intervals were 160–168 and 195–207 ticks
+in the forward boot, and 160–174 and 199–209 in reverse.
+Changing the release setting with the offer-to-tap distance
+fixed changes visibility. With +8, pad zero, phase 2 and BANK 1,
+slot 20 was old and slot 22 was new in both boots. All 192
+matched BUSY reads were asserted and all 192 intermediate DMEM
+reads still held the guard at slots 20 and 28. The active
+transfer nevertheless reached the expected terminal payload.
+
+The unselected #2856 Default row passed in 157.638 ms from USB
+dispatch to test end. The #2856 /0, /3 and /4 holdouts passed 168,
+792 and 792 visits. The #2494 /0, /1 and /2 holdouts passed 180,
+960 and 960 visits and each returned 20 Count in the existing
+13–25 Count band.
+
+The raw packets, exact ROMs, seed, receipts and independent fit
+checks are in
+`Accu64Validation/runs/sp-return-refresh-intersection-e03eb74b9993-scoped`.
+The forward scope ROM SHA-256 is
+`c3e4bdf9e5a30c790acdee8215a71580512134de929a9b6090856960e2a89170`
+and the reverse scope ROM SHA-256 is
+`288e837167172c2b74f4e440d74622a3e25f0fe3c8b84092756f7d3c8ac8f803`.
+The addressed request SHA-256 is
+`e03eb74b99936d099b2aa1c2a23451cb7a677f5330c75e574ebd335e900d8de8`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
