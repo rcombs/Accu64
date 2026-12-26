@@ -12,10 +12,12 @@ from scope_mailbox import MAILBOX_MAGIC, decode
 HEADER = Struct(">71I")
 ROW = Struct(">IIIi12I")
 ROW_V2 = Struct(">IIIi18I")
+WARMUP = Struct(">6I")
 WITNESS_LEAD, WITNESS_LAG, WITNESS_WIDTH = 1120, 640, 96
 PERIOD = 3944
 BANK = 0x10000
 SCALE = 4096
+FIT_CAPACITY = 768
 ANCHOR_PAD = 2
 TRAIN_PAD = 3
 HOLDOUT_PAD = 2
@@ -105,20 +107,24 @@ class Visit:
         return self.offset * SCALE - self.line * drift
 
 
-def read(path):
+def read(path, *, include_warmups=False):
     data = path.read_bytes()
     if data[:4] == MAILBOX_MAGIC:
         _, data = decode(data)
     if len(data) < HEADER.size:
         raise ValueError("truncated RSA1 packet")
     header = HEADER.unpack_from(data)
-    row = {1: ROW, 2: ROW_V2}.get(header[1])
+    row = {1: ROW, 2: ROW_V2, 3: ROW_V2}.get(header[1])
+    rows_end = HEADER.size + header[5] * header[2]
+    footer_size = 2 * WARMUP.size if header[1] == 3 else 0
     if (header[0] != 0x52534131 or row is None or header[2] != row.size
-            or len(data) != HEADER.size + header[5] * row.size):
+            or len(data) != rows_end + footer_size):
         raise ValueError("invalid RSA1 packet header")
     visits = [Visit(i, *r[:6], r[6:12], *r[12:16], header[10], r[16:])
-              for i, r in enumerate(row.iter_unpack(data[HEADER.size:]))]
+              for i, r in enumerate(row.iter_unpack(data[HEADER.size:rows_end]))]
     anchors = [header[i:i + 6] for i in range(23, len(header), 6)]
+    if include_warmups:
+        return header, anchors, visits, tuple(WARMUP.iter_unpack(data[rows_end:]))
     return header, anchors, visits
 
 
@@ -146,21 +152,38 @@ def clock_anchors(anchors, last_line, version=1):
     return limits
 
 
+def drift_bounds(limits):
+    """Intersect every constraint on drift arising from a pair of epochs."""
+    if len(limits) < 2:
+        return None
+    low, high = None, None
+    for i, (left_line, left_lo, left_hi) in enumerate(limits):
+        for right_line, right_lo, right_hi in limits[i + 1:]:
+            span = right_line - left_line
+            if span <= 0:
+                return None
+            lower = -((left_hi - right_lo) // span)
+            upper = (right_hi - left_lo) // span
+            low = lower if low is None else max(low, lower)
+            high = upper if high is None else min(high, upper)
+    if low < -SCALE or high > SCALE or low > high or high - low >= FIT_CAPACITY:
+        return None
+    return low, high
+
+
 def fit(limits, visits):
     """Use only pre/post anchors and the training probes."""
-    first_line, first_lo, first_hi = limits[0]
-    last_line, last_lo, last_hi = limits[-1]
-    span = last_line - first_line
-    low = signed_divide(last_lo - first_hi, span) - 1
-    high = signed_divide(last_hi - first_lo, span) + 1
-    if low < -SCALE or high > SCALE or low > high or high - low >= 768:
-        return []
+    bounds = drift_bounds(limits)
+    return fit_models(limits, visits, range(bounds[0], bounds[1] + 1)) if bounds else []
+
+
+def fit_models(limits, visits, drifts):
     groups = {(bank, residue): [] for bank in range(2) for residue in range(3)}
     for visit in visits:
         if visit.arm == TRAIN and visit.edge:
             groups[visit.bank, visit.residue].append(visit)
     models = []
-    for drift in range(low, high + 1):
+    for drift in drifts:
         epoch_lo = max(lo - line * drift for line, lo, _ in limits)
         epoch_hi = min(hi - line * drift for line, _, hi in limits)
         if epoch_lo > epoch_hi:
@@ -208,7 +231,14 @@ def classify(visit, lo, hi):
     return "observed"
 
 
-def summarize(header, anchors, visits, show_rows):
+def anchor_width(anchor):
+    """Return old-to-new, old read, inter-read gap and new read in CPU clocks."""
+    old_lo, old_hi, _, new_lo, new_hi, _ = anchor
+    return tuple(2 * delta(end, start) for end, start in
+                 ((new_hi, old_lo), (old_hi, old_lo), (new_lo, old_hi), (new_hi, new_lo)))
+
+
+def summarize(header, anchors, visits, show_rows, warmups=()):
     print(f"RSA1 /{header[3]:02x} {header[5]}/{header[4]} flags={header[6]:#x} "
           f"Count={header[7]} issue={header[9]:#010x} DPC origin={header[10]:#010x}")
     if header[6] & 31 or not visits or header[5] != header[4]:
@@ -219,8 +249,13 @@ def summarize(header, anchors, visits, show_rows):
     for visit in visits:
         visit.check_witnesses(header[11])
     limits = clock_anchors(anchors, visits[-1].line, header[1])
-    for line, lo, hi in limits:
-        print(f"Anchor {line:4d} {lo / SCALE:+.2f} to {hi / SCALE:+.2f} CPU clocks")
+    for side, anchor in zip(("pre", "post"), warmups):
+        total, old, gap, new = anchor_width(anchor)
+        print(f"{side} warm-up: {total} clocks = old read {old} + gap {gap} + new read {new}")
+    for (line, lo, hi), anchor in zip(limits, anchors):
+        total, old, gap, new = anchor_width(anchor)
+        print(f"Anchor {line:4d} {lo / SCALE:+.2f} to {hi / SCALE:+.2f} CPU clocks"
+              f" ({total} = old read {old} + gap {gap} + new read {new})")
     models = fit(limits, visits)
     if not models:
         print("No BANK cutoff fit")
@@ -285,7 +320,7 @@ def summarize(header, anchors, visits, show_rows):
     covered = (all(heldout[b]["old"] and heldout[b]["new"] for b in range(2))
                and all({"before", "held", "after"} <= marked[b, arm]
                        for b in range(2) for arm in range(SHAM, REMOTE + 1)))
-    if header[1] == 2:
+    if header[1] >= 2:
         print("Visits without a witnessed BANK transition:", sum(not visit.edge for visit in visits))
     if failures:
         print("Contradictory rows", *failures)
@@ -301,7 +336,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="require a passing packet")
     args = parser.parse_args()
     try:
-        passed = summarize(*read(args.capture), args.rows)
+        header, anchors, visits, warmups = read(args.capture, include_warmups=True)
+        passed = summarize(header, anchors, visits, args.rows, warmups)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     return int(args.check and not passed)

@@ -9,6 +9,7 @@
 #include "refresh_hw.h"
 #include "ri_collision_layout.h"
 #include "ri_strobe_admission_layout.h"
+#include "ri_strobe_drift.h"
 #include "scratch_code.h"
 
 #include <stddef.h>
@@ -32,7 +33,7 @@ enum {
     DATA_WORD = 0x3119ac47, PRIME_WORD = RSA_PRIME_WORD,
     BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_OPENING = 4, BAD_DATA = 8, BAD_RESTORE = 16,
     BAD_FIT = 32, BAD_PREDICTION = 64, BAD_LATENCY = 128, BAD_COVERAGE = 256,
-    SCALE = 4096, FIT_CAPACITY = 768, RESIDUES = 3,
+    SCALE = RSA_DRIFT_SCALE, RESIDUES = 3,
     ANCHOR_PAD = 2, TRAIN_PAD = 3, HOLDOUT_PAD = 2,
     QUIET_EARLY = -24, HELD_START = 12, HELD_END = 52, QUIET_LATE = 94,
     RELEASE_MIN = 62, RELEASE_MAX = 86,
@@ -61,9 +62,9 @@ struct packet {
     uint32_t before_data[4], data_live;
     struct anchor before[ANCHORS], after[ANCHORS];
     struct row rows[ROWS];
+    struct anchor warmup[EDGES];
 };
 struct interval { int32_t lo, hi; };
-struct clock_anchor { int line; struct interval subticks; };
 struct model { int32_t drift; struct interval bank[EDGES][RESIDUES]; };
 struct calibration {
     int32_t offer;
@@ -74,7 +75,7 @@ struct calibration {
 struct cursor { unsigned lower, upper; };
 struct workspace {
     struct packet capture;
-    struct model models[FIT_CAPACITY];
+    struct model models[RSA_FIT_CAPACITY];
     struct calibration training[EDGES * BANK_SHOTS];
 };
 
@@ -128,11 +129,13 @@ static RSA_TEXT bool beam(volatile struct packet *p)
            vi[8] == (H_TOTAL << 16 | H_TOTAL) && !vi[9] && p->window == EMPTY;
 }
 
-static RSA_TEXT bool anchors(volatile struct anchor *out, uint32_t ri)
+static RSA_TEXT bool anchors(volatile struct anchor *out, volatile struct anchor *warmup, uint32_t ri)
 {
     struct sample previous = {0};
-    const uint32_t start = TICKS_READ();
-    for (unsigned i = 0; i < ANCHORS;) {
+    uint32_t start = TICKS_READ();
+    /* Run the same poll through one full transition before using an edge
+       in the fit. Keep its timestamps as a cold-to-primed comparison. */
+    for (unsigned i = 0; i <= ANCHORS;) {
         struct sample s;
         s.lo = TICKS_READ();
         s.word = refresh_read(RI);
@@ -140,8 +143,11 @@ static RSA_TEXT bool anchors(volatile struct anchor *out, uint32_t ri)
         if (config(s.word) != config(ri) || s.hi - start > 20000)
             return false;
         if (previous.word && ((previous.word ^ s.word) & BANK)) {
-            out[i].old = previous;
-            out[i].next = s;
+            volatile struct anchor *const edge = i ? out + i - 1 : warmup;
+            edge->old = previous;
+            edge->next = s;
+            if (!i)
+                start = s.hi;
             ++i;
         }
         previous = s;
@@ -209,7 +215,7 @@ static RSA_TEXT void collect(volatile struct packet *p, bool compact, bool rever
     const unsigned pairs = BANK_SHOTS + ages * RAM_ARMS;
     const unsigned count = EDGES * pairs;
     p->expected = count;
-    if (!anchors(p->before, p->ri)) {
+    if (!anchors(p->before, &p->warmup[0], p->ri)) {
         p->flags |= BAD_ANCHOR;
         return;
     }
@@ -256,16 +262,8 @@ static RSA_TEXT void collect(volatile struct packet *p, bool compact, bool rever
             break;
         }
     }
-    if (!anchors(p->after, p->ri))
+    if (!anchors(p->after, &p->warmup[1], p->ri))
         p->flags |= BAD_ANCHOR;
-}
-
-static inline void narrow(struct interval *into, struct interval limit)
-{
-    if (limit.lo > into->lo)
-        into->lo = limit.lo;
-    if (limit.hi < into->hi)
-        into->hi = limit.hi;
 }
 
 static unsigned residue(const struct packet *p, const struct row *r)
@@ -287,25 +285,24 @@ static RSA_TEXT unsigned fit(const struct packet *p)
 {
     const uint32_t center = p->before[ANCHORS - 1].old.lo +
         (p->before[ANCHORS - 1].next.hi - p->before[ANCHORS - 1].old.lo) / 2;
-    struct clock_anchor a[2 * ANCHORS];
+    struct rsa_clock_anchor a[2 * ANCHORS];
     for (unsigned i = 0; i < 2 * ANCHORS; ++i) {
         const struct anchor *const sample = i < ANCHORS ? &p->before[i] : &p->after[i - ANCHORS];
-        const int since = (int32_t)(sample->next.hi - center);
-        const int line = (2 * since + (since < 0 ? -PERIOD / 2 : PERIOD / 2)) / PERIOD;
+        const int64_t since = (int32_t)(sample->next.hi - center);
+        const int32_t line = (2 * since + (since < 0 ? -PERIOD / 2 : PERIOD / 2)) / PERIOD;
         if ((i && line <= a[i - 1].line) ||
             (i == ANCHORS && line <= (int)p->rows[p->count - 1].line) ||
             !((sample->old.word ^ sample->next.word) & BANK))
             return 0;
-        a[i] = (struct clock_anchor){line, {
-            SCALE * (2 * (int32_t)(sample->old.lo - center) - PERIOD * line - ANCHOR_PAD),
-            SCALE * (2 * since - PERIOD * line + ANCHOR_PAD),
-        }};
+        const int64_t nominal = (int64_t)PERIOD * line;
+        const int64_t lo = SCALE * (2LL * (int32_t)(sample->old.lo - center) - nominal - ANCHOR_PAD);
+        const int64_t hi = SCALE * (2 * since - nominal + ANCHOR_PAD);
+        if (lo < INT32_MIN || hi > INT32_MAX || lo > hi)
+            return 0;
+        a[i] = (struct rsa_clock_anchor){line, lo, hi};
     }
-    const struct clock_anchor first = a[0], last = a[2 * ANCHORS - 1];
-    const int span = last.line - first.line;
-    const int low = (last.subticks.lo - first.subticks.hi) / span - 1;
-    const int high = (last.subticks.hi - first.subticks.lo) / span + 1;
-    if (low < -SCALE || high > SCALE || low > high || high - low >= FIT_CAPACITY)
+    int32_t low, high;
+    if (!rsa_drift_bounds(a, ARRAY_COUNT(a), &low, &high))
         return 0;
 
     unsigned training = 0;
@@ -319,12 +316,15 @@ static RSA_TEXT unsigned fit(const struct packet *p)
 
     unsigned complete = 0;
     for (int drift = low; drift <= high; ++drift) {
-        struct interval epoch = {INT32_MIN, INT32_MAX};
+        int64_t epoch_lo = INT64_MIN, epoch_hi = INT64_MAX;
         for (unsigned i = 0; i < 2 * ANCHORS; ++i) {
-            const int32_t shift = a[i].line * drift;
-            narrow(&epoch, (struct interval){a[i].subticks.lo - shift, a[i].subticks.hi - shift});
+            const int64_t shift = (int64_t)a[i].line * drift;
+            if (a[i].lo - shift > epoch_lo)
+                epoch_lo = a[i].lo - shift;
+            if (a[i].hi - shift < epoch_hi)
+                epoch_hi = a[i].hi - shift;
         }
-        if (epoch.lo > epoch.hi)
+        if (epoch_lo > epoch_hi)
             continue;
         struct model *const m = &WORK.models[complete];
         m->drift = drift;
@@ -349,7 +349,15 @@ static RSA_TEXT unsigned fit(const struct packet *p)
                 valid &= cut->lo != INT32_MIN && cut->hi != INT32_MAX;
                 /* A lone RI load samples after its issue slot. The anchor
                    timestamps bracket the external change at a different PC. */
-                narrow(cut, (struct interval){epoch.lo - 24 * SCALE, epoch.hi + 24 * SCALE});
+                const int64_t lo = epoch_lo - 24 * SCALE, hi = epoch_hi + 24 * SCALE;
+                if (lo > cut->hi || hi < cut->lo) {
+                    valid = false;
+                    continue;
+                }
+                if (lo > cut->lo)
+                    cut->lo = lo;
+                if (hi < cut->hi)
+                    cut->hi = hi;
                 valid &= cut->lo <= cut->hi;
             }
         complete += valid;
@@ -464,7 +472,7 @@ RSA_TEXT bool accu_ri_strobe_admission(struct accu_result *result, unsigned prof
     volatile struct packet *const p = UncachedAddr(&PACKET);
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
     p->magic = MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->stride = sizeof p->rows[0];
     p->profile = profile;
     p->code = (uintptr_t)CODE;
@@ -508,8 +516,15 @@ done:
     if (!p->flags)
         p->flags = score(&PACKET);
     p->elapsed = TICKS_READ() - start;
-    if (profile || p->flags)
-        accu_probe_capture(ID, (const void *)p, offsetof(struct packet, rows) + p->count * sizeof p->rows[0]);
+    if (profile || p->flags) {
+        /* Append both diagnostic edges after the last live row. The
+           captured row offsets and the installed sampler stay fixed. */
+        const size_t body = offsetof(struct packet, rows) + p->count * sizeof p->rows[0];
+        volatile struct anchor *const footer = (volatile void *)((volatile char *)p + body);
+        for (unsigned i = 0; i < EDGES; ++i)
+            footer[i] = p->warmup[i];
+        accu_probe_capture(ID, (const void *)p, body + sizeof p->warmup);
+    }
     accu_exact(result, p->flags, 0);
     return !p->flags;
 }
