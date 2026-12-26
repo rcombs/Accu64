@@ -3628,3 +3628,87 @@ at one word early and accepts the corrected ares `c58d0b77`
 and trial Mupen `2c26abdf` packets. All settled visits still pass.
 The scoped archive is
 `Accu64Validation/runs/si-pif-parser-early-edge-ecc6061cbf20-scoped/`.
+
+## PFR1 PIF load return from halted SP memory
+
+`RUN 559 164` and `RUN 559 168` run 288 post-boot visits in opposite
+orders. The one-line CPU worker executes at `0x8020f380` in warm
+cached RDRAM, `0xa4000200` in halted SP DMEM, or `0xa4001200` in
+halted SP IMEM. Each location crosses an adjacent dependent or
+independent ALU instruction, zero through three extra independent
+instructions, six CPU/RCP opening phases, and a matched register-only
+replacement for the ordinary `LW` from `0xbfc007c8`. The test uses
+the original data word and keeps SI idle. It restores both SP memory
+lines after the sweep and checks the original PIF words.
+
+The copied caller keeps the serial reference, the realized opening,
+the worker entry and the closing Count samples in registers through
+return. Three Count reads with three CPU clocks between each pair
+resolve the opening and closing halves. The shared DPC sampler
+establishes CPU/RCP phase before the cache preparation. The caller
+warms the nonsequential return at `0x8020f180` and records its valid
+I-cache tag before and after. The cached worker line is also explicitly
+warmed. The branch delay instruction and return target are fixed
+across placements. The processor manual describes the load interlock,
+Count and uncached accesses in §§4.6.5, 6.3.3 and 12.5.4.
+[VR4300 user manual](https://hack64.net/docs/VR43XX.pdf)
+
+After warming, the fixture brackets a rising RI BANK edge with all
+clients idle, allows a 128-Count settle, then anchors on the warm
+PIF read. It keeps the 8,256-Count reference-to-opening dwell
+plus the small CPU/RCP phase adjustment. The resulting aperture
+starts after the third subsequent line refresh and closes before
+the fourth in the stopped NTSC geometry.
+
+The in-ROM active grades use the measured opening age from the
+first warm dependent-use reference tap. They check the following
+reference-to-close residues modulo 96 CPU clocks, with `n` denoting
+the number of added instructions. The reference slot is the
+CPU/RCP phase reduced modulo three. For an SP-memory worker, the
+reference slot selects the three-clock return slot in the
+`57–59` independent and `59–61` dependent zero-padding apertures.
+
+| Worker | Reference slot | Independent | Dependent |
+| --- | ---: | ---: | ---: |
+| Cached RDRAM | any | 1 + n | 2 + n |
+| Halted DMEM or IMEM | 0 | 59 + 30n | 59 + 30n |
+| Halted DMEM or IMEM | 1 | 58 + 30n | 61 + 30n |
+| Halted DMEM or IMEM | 2 | 57 + 30n | 60 + 30n |
+
+The cached sham takes exactly `21 + n` CPU clocks from the opening.
+The SP shams take `63–64 + 30n` CPU clocks from the coarse
+worker-entry Count, with the two admissible values accounting
+for the unobserved Count half. Absolute active reads sometimes
+differ by one full serial period. The decoder retains that
+difference, the signed active-minus-sham intervals at identical
+opening phase, and both RI and SI/MI endpoints. The experiment
+covers idle ordinary data reads. The existing SI scopes cover
+reads with an outstanding posted write.
+
+Both reciprocal NTSC direct-SC64 qualification boots passed 288/288.
+The forward boot selected reference phase 0 and the reverse selected
+phase 5. Earlier BANK-aligned captures exercised phase 2 and
+returned the same SP residues as phase 5. Reference slot 1 is
+a prediction of the measured three-clock slot law. No original-console
+capture selected it.
+
+The earlier free-running schedule had one DMEM read land six
+CPU clocks after its matched return slot, with an unchanged
+worker-entry Count and a BANK transition between the outer
+observations. The final visits opened 9,369–9,466 Count after the
+BANK bracket's upper endpoint and all closed by 10,639 Count from
+its lower endpoint. The six-clock displacement was absent at the
+matched reference slot. The outer snapshots alone cannot identify
+the precise cause of the earlier displacement.
+
+The ares rebuild of `5669c4a1` returns the two cached load-use arms
+at residue 2 and the two SP arms at 60 in its reference phase 0.
+The retained Mupen components from `c9d60c6b` also return 2 and 60,
+with reference phase 4 and a one-clock SP sham displacement on
+some openings. Both produce the expected payload and idle state.
+The ares executable differs from the earlier build at the same
+source revision. Its independent replay of SNW1 reproduces the
+archived raw packet byte for byte.
+
+The scoped archive is
+`Accu64Validation/runs/si-pif-load-from-sp-memory-299256e6e115-scoped/`.
