@@ -3943,6 +3943,42 @@ python3 -B tools/check_cop1_refill_overlap.py raw.bin > mirror.json
 
 [Mirror qualification](qualification/cpu.md#rso2-mirrored-visible-refill-tap-splits)
 
+#### One-row refill launch sweep
+
+Run #797 with parameter `0x17` or `0x18` to sweep the other-region
+one-row placement at 8 and 16 clean records. The 16-record controls
+are the other-region high split and the same-region one-row placement.
+Each placement uses its own empty-V control, and the two selectors
+reverse the placement, window, prefix and launch orders. They retain
+the mirrored worker's AA0 geometry, scan contents, same-page guard
+read, and cold tail address.
+
+With CPU interrupt dispatch disabled, the observer acknowledges VI
+at halfline 190 and enables VI alone on MI. It brackets the fresh
+halfline-192 compare through CP0 Cause and masks the source again
+before the row prime. It retains the surrounding CURRENT samples,
+latest RI BANK bracket, and the DPC origin. The first timing stamp
+opens in phase 2, within two Count of the scheduled age relative to
+the upper Cause bracket. The first load follows two Count later.
+The scheduled ages are 240, 248, 256, 264, 272 and 288 Count.
+The +256 cut preserves the older nominal delay. The +288 cut
+also samples within the older observer's realized opening window.
+[VI interrupt and CURRENT registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The ROM checks setup, phase, data, tags, and empty-V issue and total
+timings. The 16-record other-region one-row arm checks the interval
+from issue close through SYNC at +272 and +288, and the issue band at
++288. Earlier observed placements stay available in the raw packet.
+The version 5 decoder matches each cut separately and retains the
+underlying launch and refresh brackets for cross-machine comparisons.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rso-beam.z64 797 17
+python3 -B tools/check_cop1_refill_overlap.py raw.bin > launch-window.json
+```
+
+[Launch qualification](qualification/cpu.md#rso2-one-row-launch-window)
+
 ## Grouped conversion interlocks
 
 Select **Grouped conversion interlocks** under #797, or send
