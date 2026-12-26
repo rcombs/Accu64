@@ -8599,3 +8599,74 @@ The addressed request SHA-256 is
 ROMs, original-console and native packets, and matched contrast
 reports are under
 `Accu64Validation/runs/rso2-one-row-launch-window-be451f8b4650-scoped/`.
+
+## RSO2 one-row prefixes at late launch
+
+The [one-row prefix sweep](../cpu.md#one-row-refill-prefixes-at-late-launch)
+passed 128 visits per order on two independent direct SummerCart64
+boots of the NTSC Expansion Pak console. The previous #797:0x17
+launch-window holdout passed all 96 visits and the compact #797
+Default preflight passed at 5,189 Count. The host suite ran 431
+tests with 42 optional skips.
+
+| #797 parameter | Scoped ROM SHA-256 | Console packet SHA-256 |
+| --- | --- | --- |
+| `0x19` | `6de87f26b289f619b229141d852bdb51e16a428ab2644d3c8b30305dc2d8c0b5` | `e43ee46157539e0b1888b1f902bcd035ca1decebc842b9051e0471a726e40363` |
+| `0x1a` | `bd972a2cdff7e36ba9b525b9db528ca0776f2e63952ed3cc065c7751bdb96997` | `178b6c4457274c7788acc9f257f72d6b69433d78f382e9ef0f7b5839c02e3035` |
+
+The origin, demand, alias and fixed tail are physical `0x0dea00`,
+`0x1bc1c0`, `0x1be1c0` and `0x1bcbb0`. The body PCs are
+`0x801ab820`, `0x801ab83c`, `0x801ab878` and `0x801ab87c`.
+The observer brackets the same VI compare in five Count, and
+the independent RI BANK brackets span 28…79 Count. Both observed
+BANK values occur, and every first access uses DPC-relative phase 2
+with age brackets of +274…281 or +290…297 Count. Empty V takes
+`66 × records + 1` Count to issue close on both boots. Its cold
+tail and SYNC intervals are 23 and 2 Count, respectively.
+
+| Scheduled age and prefix | Visible issue excess | Visible tail excess | Visible excess through SYNC |
+| --- | ---: | ---: | ---: |
+| +272, 8 records | +48…+49 | 0…+1 | +48…+50 |
+| +272, 9 records | +27…+61 | 0…+12 | +39…+62 |
+| +272, 16 records | +91…+116 | 0…+1 | +92…+116 |
+| +288, 8 records | +31…+33 | 0…+1 | +32…+33 |
+| +288, 9 records | +42…+45 | 0 | +42…+45 |
+| +288, 16 records | +98…+100 | 0…+1 | +98…+101 |
+
+These contrasts subtract the same-length empty-V arm and share
+DPC phase, beam and RI aperture, and launch BANK within each
+comparison. At +272, the ninth-prefix delay can move between the
+issue and tail intervals. The +288 terminal difference is already
+present at issue close. Neither comparison requires reading an
+intermediate point in the timed train.
+
+The pinned ares `48ea86ab` and Mupen `364ab456` trials used
+`N64_TRIAL_REFILL_HANDOFF=1` and `N64_TRIAL_VI_TAP_ORDER=1`.
+Both reproduced their archived forward launch-window packets byte
+for byte, then completed all 128 visits in both new orders with
+valid witnesses and failed the established late timing checks.
+The following residuals subtract the console's visible excess
+from each trial's visible excess in matched four-way comparisons.
+
+| Scheduled age and prefix | ares issue | ares tail | Mupen issue | Mupen tail |
+| --- | ---: | ---: | ---: | ---: |
+| +272, 6 records | −17…−1 | 0…+1 | −17…−2 | −1…+1 |
+| +272, 16 records | −61…−34 | +12…+14 | −26…+1 | −1…0 |
+| +288, 9 records | −4…0 | 0 | −2…0 | 0…+1 |
+| +288, 16 records | −28…−24 | 0…+1 | −27…−14 | 0…+1 |
+
+At +272, both trials are already early at the sixth issue close
+in both orders. At the ninth cut in the forward order, ares is
+36…37 Count early at issue close and spends 14 extra Count in
+the tail. At +288, prefix 9 is close on both trials, while prefix
+10 admits shortfalls through SYNC of up to 40 Count for ares and
+39 for Mupen. The +288 16-record deficits through SYNC are
+24…27 and 13…27 Count respectively. The matched SYNC residual
+is zero through the sweep. The changes between consecutive
+prefixes include gains and losses. The packets preserve where
+those changes move between the issue and tail intervals.
+
+The addressed request SHA-256 is
+`a5981850fe2929ee6894b2d9dc4b69e4f530c79b4e0da99cd9880361da632fb6`.
+The ROMs, raw packets, and matched prefix analyses are under
+`Accu64Validation/runs/rso2-one-row-prefix-a5981850fe29-scoped/`.
