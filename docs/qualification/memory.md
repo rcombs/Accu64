@@ -6745,6 +6745,44 @@ Exact ROMs, packets, native receipts and the phase calculation are in
 `Accu64Validation/runs/refresh-pre-eviction-phase-check-c8b54956c4e2/`.
 [Fixture and decoder](../refresh.md#matching-the-phase-before-the-first-eviction)
 
+## DSR1 repeated dirty replacements after a clean prefix
+
+Separate direct NTSC Expansion Pak boots of #2467/`0x17` and
+/`0x18` passed 1,260 visits each. Both checked 126 quiet visits.
+The independent BANK brackets placed another 41 forward and 38
+reverse visits on the scored early flank. Every group opened within
+four CPU clocks on its common grid. The first SW was at
+`0x801a6300`. Every observed SYNC return stamp was eight CPU clocks
+after the terminal stamp.
+
+At the +1,696 Count lead and measured opening phase 4, both BANK
+directions and both visit orders first showed a refresh delay at
+12 lines for the all-clean and eight-clean-then-dirty histories.
+The mixed history incurred 13–21 fewer CPU clocks of delay than
+all-clean at that cut, and 9–20 fewer at both 16 and 24 lines.
+The matched earlier prefixes were exact quiet controls in these
+groups. Elsewhere, overlapping BANK brackets admitted different wait
+outcomes even at seven lines, before either history evicts a dirty
+victim. The first 12-line difference localizes the measured effect
+within brackets that leave the exact allocation opportunity unresolved.
+
+The previous phase-matched #2467/`0x15` scope passed all 1,728
+visits, and the #2467/`0x02` compact priority-length scope passed
+all 32. These are cold on-demand scopes.
+
+Pinned ares `46423a92` passed both exact ROMs. Pinned Mupen64Plus
+`7556378d` finished both matrices with clean fixture witnesses and
+missed the exact quiet reference by one CPU clock in 78 visits per
+order. In the matched +1,696 Count case the native mixed-minus-clean
+delays ranged from −33 to +16 clocks on ares and −2 to +22 on
+Mupen64Plus.
+
+The addressed request SHA-256 is
+`7271df0d4398bb60a996f1fd4d70bf69cacf410aa34db9a832d49935f7e291de`.
+Exact ROMs, packets, matching calculations and native receipts are
+in `Accu64Validation/runs/bss-dirty-transition-stream-7271df0d4398-scoped/`.
+[Fixture and decoder](../refresh.md#repeated-dirty-replacements-after-a-clean-prefix)
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
