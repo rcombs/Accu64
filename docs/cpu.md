@@ -7871,17 +7871,35 @@ phase and retains the feasible divider phases at the CONTROL issue.
 This projection describes the old clock. Its coverage and the
 held-out comparisons remain in the report.
 
-The VRE1 late zero gate begins at +30. The VRS1 neutral gate
-preserves two CPU clocks of headroom from the mixed aperture. It
-requires old through +23 at enable residue zero and through +24
-at residues one and two. It requires zero from +29 at residues
-zero and one and from +30 at residue two. The ROM checks the exact
-quiet register reply through +26 and the observed three-clock
-extension at the interior +31 and +32 cuts. Issue ages +25 to +27
-and the first elongated replies remain visible in the raw packet.
-The final zero witness runs in the warmed sampler at an absolute
-Count deadline, within its first new line and beyond the independent
-stopped-only cutoff.
+For VRS1, let `p` and `q` be the DPC-relative residues modulo three
+of the CONTROL store and the timed read, respectively. Let `d` be
+their CPU issue gap and `c = (0, 1, -1)`. The read uses the nearest
+RCP edge and the store crosses one slot later at residue two. The
+relative issue slot `s = (2*d + c[q] - c[p])/3 - (p == 2)` must be
+integral before the store adjustment. The ROM requires one strobe
+slot `j` in `{22, 23}` to account for the complete timed response.
+
+| Issue slot `s - j` | Added CPU clocks above `25 + (q == 1)` |
+| --- | ---: |
+| −3 to −1 | 3 |
+| 0 | `4 + (q == 0)` |
+| 1 | 3 |
+| 2 | `1 + (q == 0)` |
+| All other slots | 0 |
+
+The holds are the [ROS1 register return pattern](qualification/timing-state.md#ros1-exact-six-slot-return-and-independently-permuted-holdout).
+For the same `j`, neutral CURRENT must retain line 56 exactly when
+`s < j - 5`, and a timed RI_REFRESH read must flip BANK relative to
+its early sample exactly when `s >= j`. Both outcomes are allowed
+where different `j` give different valid responses. The ROM applies
+these checks after collecting the visits. The old-clock compares do
+not establish whether the independent video phase selects `j`.
+
+The VRE1 late zero gate begins at +30. The final zero witness runs
+in the warmed sampler at an absolute Count deadline, within its
+first new line and beyond the independent stopped-only cutoff.
+
+[VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 vi-restart-strobe.z64 1234 0b

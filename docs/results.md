@@ -3714,6 +3714,9 @@ Selectors `09`–`0c` export `VRS1` with explicit disable and
 reenable timings, the first dependent read, separate early and late
 RI BANK witnesses and the pre-stop VI compare brackets. The header
 identifies the fixed issue PCs, selected H_TOTAL and saved and restored
-MI masks. Each row preserves the realized phases and separate fixture,
-register-value and timing flags.
+MI masks. Each row preserves the realized phases and separate fixture
+and port checks. Flag `0x8000` marks a valid timed visit whose latency
+and sampled value cannot be explained by the same strobe slot. The
+decoder reports the relative issue slot and all compatible strobe
+slots per visit. The onboard grade uses the existing packet layout.
 [Strobe decoder](../tools/check_vi_restart_strobe.py)
