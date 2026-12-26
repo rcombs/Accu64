@@ -814,6 +814,71 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rut1.z64 4002 1
 python3 -B tools/check_ri_register_turn.py mailbox.bin --check
 ```
 
+### One refresh opportunity in the uncached ring
+
+Cold #1211 selectors `1` and `2` sweep RWR1 in reciprocal
+orders on NTSC consoles with an Expansion Pak. They use the
+legacy 64-pointer ring at physical `0x276000`, with one
+pointer at the start of each 16-byte
+line. The one-, two-, three-, and eight-word prefixes use the
+same first LW and dependent address register. The pair has
+variants with one, three, and six independent instruction
+slots after its first LW. The two- and eight-word prefixes
+also have arms with an RI_REFRESH read or a resident cached
+sham after the last word and its dependent consumer.
+
+The fixture inherits stopped NTSC video with H_SYNC 2047 and
+V_SYNC 0, and primes a word in the same RDRAM page. Every
+launch uses the guarded DPC origin and retains the realized CP0
+Count half. The sweeps exercise both halves. The code warms the
+installed sampler before clearing the eight congruent D-cache
+indices. It records their tag
+states before and after the chain. The packet stores the final
+ring pointer, observer's returned word, raw Count triplets,
+previous BANK brackets, and two later BANK confirmations.
+The pure chain executes only the warmed loads and register
+instructions between the opening and closing taps.
+[VR4300 User's Manual §§4.6.5, 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+Separate RRA1 register-marker visits determine the feasible
+rate and epoch. Every fifth planned marker is withheld during
+the training fit. The decoder also checks the final raw BANK
+bracket from each visit against the sparse polling reference.
+The nominal period schedules the local opening and labels
+opportunities. The marker bounds project the active aperture.
+The ROM scores exact quiet spans at all six DPC phases and
+checks the pure chain's crossing spans at phases 1 and 4
+against the physically admissible RCP slots. The RI observer
+comparisons and unresolved BANK transitions remain diagnostic.
+
+Successive quiet words on the legacy page admit requests
+22 RCP slots apart. Before an affected word, the previous
+word holds refresh through slot 12 from its admission. The
+next request's delay is the 54-slot refresh service plus
+the later of the edge and that release, minus the next
+request's nominal issue. In the last word the terminal
+span rounds the delay to CPU clocks. An immediately
+dependent successor rounds the delay up to a pair of RCP
+slots. The eight-word control uses the same law as the pair,
+with a single refresh delay propagated through the suffix.
+
+Selectors `3` and `4` compare the legacy first word with
+physical `0x1b2800` and `0x1b2a00` in the same warmed
+sampler. Those two lower addresses have a 54-slot falling
+hold and a 56-slot rising hold, including the two primer
+offsets tested at `0x1b2a00`. The legacy ring has a
+54-slot hold under either BANK direction. These selectors
+also sweep the last eligible slot of the pure pair and
+eight-word prefix. Both BANK directions measured an 81-CPU-clock
+delay at slots 22 and 154 respectively, followed by the exact
+quiet cost at slots 23 and 155.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rwr1.z64 1211 0x01
+python3 -B tools/check_refresh_word_handoff.py mailbox.bin --check --json rwr1.json
+```
+
 ### Test 1025 control
 
 The 1025 RSP program and CPU polling implementation from source
