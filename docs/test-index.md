@@ -157,11 +157,11 @@ ID | Test | Run | Registration
 192 | boot.entry.pi-idle | [`check_entry_pi_status`](../src/boot/boot.c#L171) → [`check_entry_register`](../src/boot/boot.c#L157) | [`boot.c`](../src/boot/boot.c#L415)
 193 | boot.entry.si-idle | [`check_entry_si_status`](../src/boot/boot.c#L171) → [`check_entry_register`](../src/boot/boot.c#L157) | [`boot.c`](../src/boot/boot.c#L416)
 194 | boot.entry.ri-refresh-enabled | [`check_entry_ri_refresh`](../src/boot/boot.c#L171) → [`check_entry_register`](../src/boot/boot.c#L157) | [`boot.c`](../src/boot/boot.c#L417)
-195 | boot.flashcart.signature | [`observe_signature`](../src/flashcart.c#L129) | [`flashcart.c`](../src/flashcart.c#L161)
-196 | boot.flashcart.usb-status | [`observe_usb_status`](../src/flashcart.c#L134) | [`flashcart.c`](../src/flashcart.c#L162)
-197 | boot.flashcart.hardware-revision | [`observe_hardware_revision`](../src/flashcart.c#L139) | [`flashcart.c`](../src/flashcart.c#L163)
-198 | boot.flashcart.firmware-version | [`observe_firmware_version`](../src/flashcart.c#L144) | [`flashcart.c`](../src/flashcart.c#L164)
-199 | boot.flashcart.firmware-revision | [`observe_firmware_revision`](../src/flashcart.c#L149) | [`flashcart.c`](../src/flashcart.c#L165)
+195 | boot.flashcart.signature | [`observe_signature`](../src/flashcart.c#L142) | [`flashcart.c`](../src/flashcart.c#L174)
+196 | boot.flashcart.usb-status | [`observe_usb_status`](../src/flashcart.c#L147) | [`flashcart.c`](../src/flashcart.c#L175)
+197 | boot.flashcart.hardware-revision | [`observe_hardware_revision`](../src/flashcart.c#L152) | [`flashcart.c`](../src/flashcart.c#L176)
+198 | boot.flashcart.firmware-version | [`observe_firmware_version`](../src/flashcart.c#L157) | [`flashcart.c`](../src/flashcart.c#L177)
+199 | boot.flashcart.firmware-revision | [`observe_firmware_revision`](../src/flashcart.c#L162) | [`flashcart.c`](../src/flashcart.c#L178)
 
 ## 200–299
 

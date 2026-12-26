@@ -864,6 +864,78 @@ For thermal comparisons, record the preceding power-off interval and
 ambient conditions alongside #175. A warm restart can begin at a
 different temperature even at the same elapsed time.
 
+### On-demand clock recorder
+
+Select **#4000** in the controller UI or send `RUN 4000` over USB.
+Hold **B** briefly on controller port 1 or send **`STOP`** to finish and retain
+the capture. The cap is two hours of console Count time. The row's
+Options menu also offers 3, 10 and 30 seconds and five minutes. USB RUN
+parameters are eight-digit hexadecimal seconds (`00000003`, `0000000a`,
+`0000001e` and `0000012c`).
+The Default, ALL and FAST suites exclude this on-demand row.
+
+For a capture from the standard early-boot startup path, select the row
+in a copy of the ROM. The packet gives the actual Count age at acquisition.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 recorder.z64 4000 12c
+```
+
+While H is closed the console keeps the VI programmed in the same
+progressive geometry as #19 and #3999. The best-effort serial progress line shows
+elapsed console seconds, cap, completed samples, and the latest signed
+CPU/VI estimate in ppb. The optical display shows the first-window ratio
+after the capture, including when the console has no attached debugger.
+The recorder samples every half second and
+uses the same 128 matched beam positions seven fields apart as the
+snapshot rows. Polling and the timing-out return use the copied
+`VI_CURRENT` worker. It warms its code before sampling and stores each
+edge after its closing Count read. Controller, USB and fitting work
+take place outside those windows. Endpoints use modular Count
+differences and the scheduler extends Count between windows.
+
+The full cap uses 14,400 sixteen-byte records and a 308-byte header.
+Each record carries the actual opening Count relative to the capture
+start, the observed opening aperture and the seven-field lower and
+upper Count spans. Slot indices and the retained extended timestamps
+preserve wrap and gap information. A missed window or missing edge has
+an explicit record. A disjoint within-window intersection retains the
+outer envelope and its flag. The temporary per-line edge brackets are
+reused after each window. Only acquisition, geometry, timing sequence
+and restoration determine the pass result.
+
+After stopping, use **R** on the row for its last capture. A toggles
+page playback, D-pad Left/Right moves a page, and C-right changes Hue,
+Mono or Data Matrix. USB `RAW 4000` and `TRACE 4000 last` replay the same
+retained VDR1 packet. The cold view accepts `RAW` to replay its mailbox
+and `TRACE NEXT` / `TRACE VIEW` for optical capture. The same transport
+CRC protects the time series and fit on USB, ISViewer and every
+optical path. A newer recording replaces the retained packet.
+
+```sh
+python3 -B tools/check_vi_clock_recorder.py --check --csv samples.csv \
+  --baseline-csv baselines.csv recorder.bin > fit.json
+python3 -B tools/decode_video.py recording.mp4 --trace-dir decoded --recover > video.json
+```
+
+The ROM and host fit up to 96 time bins and compare a constant with
+one or two warm-up terms of the form `A(1−exp(−t/τ))`. The amplitudes
+may have either sign. Reports give the initial and extrapolated settled
+values, time constants and RMS residual. The host also reports the
+change across the observed window. Model selection penalizes extra free
+parameters and flags short, flat or poorly extended captures.
+The host also fits longer, nonoverlapping intervals using the opening
+brackets about five seconds apart. It infers each adjacent whole-field
+separation only when there is a unique answer after expanding the
+observed local period envelope by 1%. This adds a clock-continuity
+assumption between sampled windows. The longer spans improve ratio
+resolution while leaving ambiguous separations as gaps.
+The fit describes the CPU/video ratio and its uncertainty cannot identify
+which oscillator changed. For a VI/CPU emulator profile, convert a
+reported signed ratio offset `q` in ppb using the multiplier
+`1 / (1 + q / 1e9)` relative to nominal. Invert each time point before
+fitting a reciprocal profile.
+
 ## Self-scoring scanouts
 
 Tests **2711–2719** run in Default on NTSC. Select a row from the

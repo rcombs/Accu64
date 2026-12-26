@@ -29,8 +29,8 @@ corrupt the running image or state can interrupt the soak.
 
 Two copies of a freestanding code overlay live in the ROM. They have
 independent link addresses and use the same implementation. The first
-runs in the ordinary Accu64 overlay window at physical
-`0x00080000–0x000BFFFF` and tests the memory on both sides of that window,
+runs in the idle fixture scratch window at physical
+`0x001C0000–0x001FFFFF` and tests the memory on both sides of that window,
 up through the final word of installed RAM. The second runs at
 `0x00380000–0x003BFFFF` and tests the entire first window, including the
 space used by its code, stack and framebuffer. That completes one pass.
