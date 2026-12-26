@@ -1575,6 +1575,56 @@ qualification transcript.
 The addressed handoff SHA-256 is
 `7c02eb264173653d73d8663b277f35e940dc17c22c9957fa83aa4f7f511fa823`.
 
+### Progressive BANK restore in RBS1
+
+Two independent NTSC SummerCart64 direct boots of the extended ROM
+`bb1711968be9dd8e8bfe5fe48c02bb040ca8dd0b49d2a33c2c36255e5e601424`
+passed all 80 progressive visits and retained all 96 stopped primary
+visits and 48 stopped BANK-edge visits per boot. Both reported
+8 MiB and the NEC TYPE `0xb4190010`, maker `0x500`, device ID zero
+and AddressSelect zero. The compact cold and warm rows each passed all
+16 progressive visits alongside the stopped controls. The warm
+#2427, #2455, #1470, #1471 and #1473 holdouts also passed.
+
+The actual timing reference was the last old and first new RI BANK read.
+Direct VI_CURRENT reads placed both ends of the timed window inside the
+programmed field. H_START stayed closed and VI_ORIGIN stayed at
+`0x601dc0`. The restored bank's bit cleared by the first sample after
+BANK changed. Its status-read aperture began 4–7 Count and closed
+16–19 Count after the upper edge stamp. The parity effect was the same
+with V empty and passing. Two confirmed flips cleared either bit.
+The extended packets recorded one- to three-line intervals between
+BANK transitions, with at most 34 Count between consecutive polling
+observations. The initial scout retained seven longer intervals that
+its one-line trial check rejected. The final scorer checks continuous
+polling and parity through those intervals.
+
+| Successor comparison across both extended boots | Matched pairs | Observed Count |
+| --- | ---: | ---: |
+| Primed-page read duration | 32 | 18–19 |
+| Different-page read duration after the matched store | 32 | 22–25 |
+| Different page minus primed page | 32 | +3…+6 |
+| Different-page store minus sham, dirty bit still set | 24 | +1…+3 |
+| Different-page store minus sham, dirty bit clear | 24 | −1…+1 |
+
+The primed-page read remained faster after a matching first transition
+and after two transitions in both vertical modes. That timing is
+consistent with the primed row remaining available after restoration.
+The small different-page contrasts are reported separately from
+the scored primed-page contrast. They include the CPU read and the
+aperture's Count rounding.
+
+Pinned ares at `f83379592069eb54fecc2df6b775b9c52273051f`
+also passed all 80 visits on the exact scored extended ROM.
+
+[Fixture and decoder](../refresh.md#progressive-bank-restore)
+
+The addressed request SHA-256 is
+`c44090a961392242cd6d8d256f67b9b5c18e1b566454d92d6baf9dabde47abd1`.
+The exact ROMs, raw packets, relay timing, phase and address evidence,
+and emulator comparison are retained in the TAS-Mini validation archive
+at `Accu64Validation/runs/ri-progressive-bank-restore-c44090a96139-scoped/`.
+
 ## RBS2 RI bank status across CPU and SP
 
 [RBS2](../refresh.md#cpusp-handoff) passes all 104 visits on both
