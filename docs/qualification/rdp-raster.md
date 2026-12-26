@@ -7913,6 +7913,27 @@ The addressed request SHA-256 is
 The checksummed packets, ROMs, and interval analysis are under
 `Accu64Validation/runs/vpr1-overlap-audit-861c894f5c02-scoped/`.
 
+#### RSA1 coverage exposed by warm ALL
+
+The first full-suite replay passed VPR1 in both generations. Warm
+ALL failed #2497 with `BAD_COVERAGE` (`0x100`). In the retained RSA1
+packet, both remote-prime +14-clock visits fit +35.178…+52.187
+clocks. Their upper endpoint extends just beyond the established
++12…+52 held interval. The next scheduled cut at +28 fits
++44.660…+66.918. All functional and applicable timing checks pass.
+The earlier RSA1 warm receipt in
+`Accu64Validation/runs/refresh-bank-strobe-admission-30a1807fef4c/optimized-warm/`
+has fully contained falling and rising BANK witnesses at +28.
+
+The repair adds compact cuts at −4, +2, +8 and +20 clocks around the
+existing +14 cut. Projecting the failed +14 visits six clocks earlier
+at the same residue gives +29.178…+46.187, inside the established
+interval. The ROM preserves the previous cuts, sampler and timing
+bounds. Both repaired compact boots pass all 410 visits, and the
+unchanged full RSA1 forward holdout passes 1,546 visits. VPR1 passes
+both scoped paths on the repaired build. The pinned ares VPR1 scope
+packets are byte-identical before and after the RSA1 schedule repair.
+
 ## VRV1 same-page refill and dirty victim under scanout
 
 [VRV1](../rdp.md#vrv1-same-page-refill-and-dirty-victim-under-scanout)
