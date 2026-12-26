@@ -1763,14 +1763,29 @@ plus the background advance, and subsequent closes add 30 words
 plus their own advance. Unsteered recovery stays observational.
 
 Each visit starts from the shared refresh sweep procedure.
-Automatic refresh stays enabled during history acquisition. The
-worker pauses it after the final guard and restores it after
-recovery and ACK, including on bounded failures. Before reading the
-retained trace and destination on the successful path, it observes
-a BANK transition and gives the resumed refresh command two
-microseconds to drain. This happens after the timed window.
-It checks RI at the endpoints and does not read RI in either observation
-loop.
+Automatic refresh stays enabled throughout history acquisition.
+The final guard can fall anywhere in a horizontal period. Disabling
+refresh immediately can coincide with a BANK transition and stall
+the console even when the RD64B is omitted.
+
+Selectors `0x104`, `0x108` and `0x14c` use the collision sweep's
+six-edge BANK calibration and take a fresh edge before each search.
+The cached worker projects the refresh phase of guard +62 Count.
+It starts the RI read-modify-write in the 158–854 Count interior,
+waiting for the next interior if necessary. Only the refresh pause
+moves. The offer stays relative to the PIF guard. The ROM checks
+that the disable stamp clears the preceding and following projected
+edges by at least 94 and 40 Count respectively, with at least 94
+Count left to the offer. It checks the RI echo, verifies the period
+against a post-visit edge and makes no RI reads during the exchange.
+
+After recovery and ACK, or on a bounded exit from the pause,
+the worker restores its stack frame, enables refresh and waits in
+registers for 512 BANK changes plus a two-microsecond drain. RDS1
+versions 11, 12 and 13 respectively include the calibration, both
+edge brackets, period bounds and upload ACK in the version 8 layout.
+The decoder also accepts archived packets with shorter rows.
+
 The long targeted search requires explicit selection. The
 unsteered control uses the existing PFD1 observation approach.
 
@@ -1798,8 +1813,8 @@ word 205 or 206. The +480 Count control retires at word 149 or
 The score requires one candidate to account for both terminal
 brackets and all five recovery closes. It reports the miss
 in CPU clocks for the closest complete path when both fail.
-Version 4 keeps a bit for each matching path in the row and
-retains the actual Count halves, guard history, independent
+Versions 4 and 12 keep a bit for each matching path in the row and
+retain the actual Count halves, guard history, independent
 DPC origin and quiet SI_STATUS witness. The transition phase
 and the endpoint first-data times remain observations.
 
@@ -1895,6 +1910,44 @@ phases and observer addresses. The collision outcomes are observations.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rdr1.z64 559 0x13c
 python3 -B tools/check_si_rd64_row.py --check mailbox.bin
+```
+
+#### Posted SI_DRAM_ADDR predecessor
+
+Selector `0x14c` repeats the +528 Count terminal-only schedule at
+phases 49–56 in both orders. Every visit starts with the same valid
+SI_DRAM_ADDR, idle SI and the same FE-only upload. The shared copied
+worker uses four equal-length instruction windows. These issue an
+isolated RD64B or repeat the existing SI_DRAM_ADDR store 24, 6 or 1
+CPU clocks before the RD64B store slot. The RD64B store and terminal
+poll keep their original scratch PCs. The launch gate compensates
+for the added runway in all four treatments.
+[VR4300 User's Manual §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The independent DPC and SI_STATUS witness labels the Count epoch.
+The paused-refresh packet retains the preceding guard interval, the
+opening Count half, the first post-SYNC Count, the first SI_STATUS
+and MI values at the terminal poll, both retirement brackets, all
+five recovery closes and the packet and ACK checks. The pre-offer
+taps identify the scheduled instruction slots. The post-SYNC tap
+bounds CPU return through the sequence. Delivery of each write to
+SI remains unresolved inside that sequence.
+
+The copied worker reloads its saved registers after ACK, then
+re-enables refresh and waits through the shared 512-edge BANK
+sweep and a two-microsecond drain before returning to the caller.
+The timed exchange ends before the sweep. The posted scope retains
+the enable and sweep-completion stamps and checks the recovery deadlines.
+
+The ROM uses the `0x108` legal-path grade. It requires the BUSY and
+MI.SI brackets and all five closes to fit one path. The occurrence
+of either path and the predecessor's effect on the switch remain
+observations. The multi-visit position-76 acquisition stays on
+demand. One acquisition can exceed the 200 ms Default budget.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-posted.z64 559 0x14c
+python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
 ```
 
 ### Settled direct PIF word latency
