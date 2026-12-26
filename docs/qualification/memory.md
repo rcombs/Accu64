@@ -6914,6 +6914,73 @@ are in `Accu64Validation/runs/visible-line-dirty-read-recovery-f1646bedb722-scop
 The cold Default and same-boot warm ALL landing gate remains with
 the merge queue. [Fixture and decoder](../memory.md#single-dirty-read-victim-during-vi-scanout)
 
+## QPR1 quiet dirty-victim successor recovery
+
+Independent original NTSC Expansion Pak direct SummerCart64
+boots passed all 828 visits each in #4001 selectors 7 and 8. All
+matched reciprocal coordinates returned identical lead and peer
+clocks. The unchanged LW PCs were `0x801d0060` and `0x801d0168`.
+The guarded DPC reference placed the first opening at phases 1
+and 4, covering opposite Count halves. The two profiles used
+both original closed-video VI compare ages, +240 and +984 Count.
+The prefix agreed with the inferred leading time of 36 CPU clocks
+on every visit. The warmed successor took 3 clocks.
+
+The independent idle BANK observations bracketed successive
+BANK changes within 2,925–3,063 Count. The guarded per-visit
+interval lasted 253–312 Count and had identical BANK endpoints
+on every visit, with 414 visits in each BANK state per order.
+A BANK read precedes the last deliberate demand-page primer.
+The second read follows the closing Count triplet and its
+64-Count margin. The observer keeps all intermediate stamps
+in registers. The initial scout's RI wait calculation depended
+on the final Count tap too soon and stretched that triplet in
+302 visits. Restoring the legacy closing barrier and a short
+independent separation resolved the cadence on both cold orders.
+
+The ROM grades the following exact idle responses, indexed by
+realized peer issue phase modulo three.
+
+| Path | Phase 0 | Phase 1 | Phase 2 |
+| --- | ---: | ---: | ---: |
+| Fast | 36 | 37 | 36 |
+| Row switch | 44 | 44 | 43 |
+| Different row in the victim region after a dirty replacement | 47 | 47 | 46 |
+
+For a dirty replacement the exact peer response is the greater
+of the idle response for that path and the early completion
+constant minus the programmed gap. The constants were 70 CPU
+clocks for a different row in the original victim region and
+60 for the other region or the exact original victim row. With
+the sibling victim they were 60 toward the demand region, 63
+for a different row in the sibling region, and 52 for the
+exact sibling victim row. The measured quantity is CPU-visible
+return time. Individual RDRAM grants remain unobserved. The
+VR4300 manual describes dirty-line replacement and deferred
+writeback in §§4.9 and 11.3.2.
+[VR4300 user manual](https://hack64.net/docs/VR43XX.pdf)
+
+Across the original gaps 12, 36 and 64, the original same-bank
+dirty-minus-clean differences remain +15, +3 and +3 CPU clocks.
+The exact original victim row gives +5, −7 and −8, while a
+different row with the same peer index gives +15, +3 and +3.
+The different-row cost persists after the fixed early completion
+point. Both placements use the same leading demand and preserve
+the written-back victim and read payload.
+
+The compact selector passed 52/52. The exact compact cartridge
+retained all functional guards in the source-pinned ares rebuild
+and the retained Mupen components. Ares matched 46/52 timings and
+Mupen matched 45/52. Both matched all of the original same-bank
+timings. At gap 12 the three dirty sibling coordinates took 48,
+51 and 40 CPU clocks on hardware and 52, 55 and 45 on each
+engine. Mupen also measured 50 CPU clocks for the +240 Count
+clean other-bank peer at gap 12, versus 36 on hardware.
+
+The scoped archive is
+`Accu64Validation/runs/quiet-same-bank-peer-return-78f8782033eb-scoped/`.
+[Fixture and decoder](../memory.md#quiet-dirty-victim-successor-recovery)
+
 ## VDR3 visible demand admission edge
 
 [#4001](../memory.md#first-visible-demand-collision) passed both
