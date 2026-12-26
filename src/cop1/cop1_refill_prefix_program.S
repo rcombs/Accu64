@@ -278,7 +278,7 @@ rso_prefix_abort:
     .balign 32
 .Lphase_poll:
     /* Six clocks per iteration. The final poll is 14 clocks before
-       the opening stamp, which preserves phase 2 at the first LW. */
+       the opening stamp, which preserves the selected phase at the first LW. */
     mfc0    $t0,$9
     nop
     subu    $t0,$t0,$a0

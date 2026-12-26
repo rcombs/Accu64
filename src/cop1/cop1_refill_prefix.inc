@@ -20,6 +20,11 @@ static const uint16_t rso_witness_widths[] RSOP_DATA = {60, 64};
 static const struct rso_h_end_cut rso_threshold_late[] RSOP_DATA = {{272, 6}, {272, 8}};
 static const uint16_t rso_translate_widths[] RSOP_DATA = {61, 93, 94};
 static const uint8_t rso_first_group_prefixes[] RSOP_DATA = {2, 3, 6};
+struct rso_first_launch { uint16_t age; uint8_t phase, cuts; };
+static const struct rso_first_launch rso_first_launches[] RSOP_DATA = {
+    {266, 2, 2}, {269, 2, 2}, {272, 1, 2}, {272, 2, 3},
+    {272, 3, 2}, {275, 2, 2}, {278, 2, 2},
+};
 enum {
     RSO_BANKS = 2, RSO_BANK_LAYOUTS = 4, RSO_SINGLE_CUTS = 2, RSO_BANK_REPLAYS = 2,
     RSO_BANK_ROWS = 4 * RSO_BANKS * RSO_BANK_REPLAYS * (sizeof rso_bank_lengths + RSO_SINGLE_CUTS),
@@ -39,6 +44,9 @@ enum {
     RSO_TRANSLATE_ROWS = 2 * (7 * 2 * 3 + 3 * (2 * 2 + 2)),
     RSO_FIRST_GROUP_START = 104, RSO_FIRST_GROUP_END = 112,
     RSO_FIRST_GROUP_ROWS = 2 * (9 * 2 * 2 + 4 * 2 + 2 * 3 * 2 + 2 * 2 * 2),
+    RSO_FIRST_LAUNCHES = sizeof rso_first_launches / sizeof *rso_first_launches,
+    RSO_FIRST_LAUNCH_FIELDS = 4,
+    RSO_FIRST_LAUNCH_ROWS = 2 * RSO_FIRST_LAUNCH_FIELDS * (2 * RSO_FIRST_LAUNCHES + 1),
     RSO_FRAME = ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET,
     RSO_OTHER_FRAME = 0x800ded80, /* Original opaque fixture used by RPB1. */
     RSO_SCAN_PAGE = 2048, RSO_SCAN_PITCH = 320 * sizeof(uint16_t),
@@ -56,6 +64,7 @@ enum {
 
 _Static_assert(RSO_TRANSLATE_ROWS <= RSO_ONE_ROW_ROWS, "Translated window fits the RSO2 packet");
 _Static_assert(RSO_FIRST_GROUP_ROWS <= RSO_ONE_ROW_ROWS, "First-group visits fit the RSO2 packet");
+_Static_assert(RSO_FIRST_LAUNCH_ROWS <= RSO_ONE_ROW_ROWS, "First-group launch visits fit the RSO2 packet");
 
 _Static_assert(((RSO_FRAME ^ RSO_OTHER_FRAME) & 0xffff) == 0 &&
                ((RSO_FRAME ^ RSO_OTHER_FRAME) & 0x100000) != 0 &&
@@ -327,7 +336,7 @@ static RSOP_CODE bool rso_prefix_video(uint32_t scan, bool visible, bool precise
 
 static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code, uint32_t origin,
                                     uint32_t scan, bool visible, bool clean, unsigned records,
-                                    unsigned fields, unsigned launch, uint32_t horizontal)
+                                    unsigned fields, unsigned launch, unsigned phase, uint32_t horizontal)
 {
     /* Consecutive fields vary refresh phase. Each visit independently
        retains the opening, BANK and its own verdict. */
@@ -340,7 +349,7 @@ static RSOP_CODE bool rso_bank_cell(struct rso_prefix_report *p, uint32_t *code,
         r->rso.dti.alias = clean ? 7 : 0;
         r->rso.launch = launch;
         r->records = records;
-        r->phase = RSO_PREFIX_PHASE;
+        r->phase = phase;
         rso_prefix_measure(r, code, scan, origin, p->version >= 5, horizontal);
         /* H-end visits run ascending. These packets use that slot
            for the H register value checked around the worker. */
@@ -389,7 +398,8 @@ static RSOP_CODE void rso_bank_visits(struct rso_prefix_report *p, uint32_t *cod
                 const unsigned fields = mirror ? (clean ? RSO_MIRROR_CLEAN_FIELDS : 1) : RSO_BANK_REPLAYS;
                 for (unsigned i = 0; i < cuts; ++i) {
                     const unsigned records = lengths[reverse ? cuts - 1 - i : i];
-                    if (!rso_bank_cell(p, code, origin, phys, visible, clean, records, fields, DCT_LAUNCH, DCT_VI_H))
+                    if (!rso_bank_cell(p, code, origin, phys, visible, clean, records,
+                                       fields, DCT_LAUNCH, RSO_PREFIX_PHASE, DCT_VI_H))
                         return;
                 }
             }
@@ -436,7 +446,8 @@ static RSOP_CODE void rso_beam_visits(struct rso_prefix_report *p, uint32_t *cod
                 for (unsigned cut = 0; cut < cuts; ++cut) {
                     const unsigned cell = reverse ? cuts - 1 - cut : cut;
                     const unsigned launch = DCT_LAUNCH + offsets[cell];
-                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records, RSO_BEAM_FIELDS, launch, DCT_VI_H))
+                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records,
+                                       RSO_BEAM_FIELDS, launch, RSO_PREFIX_PHASE, DCT_VI_H))
                         return;
                 }
             }
@@ -485,7 +496,7 @@ static RSOP_CODE void rso_h_end_visits(struct rso_prefix_report *p, uint32_t *co
             for (unsigned cut = 0; cut < count; ++cut) {
                 const struct rso_h_end_cut *const c = &cuts[reverse ? count - 1 - cut : cut];
                 if (!rso_bank_cell(p, code, origin, phys, visible, true, c->records,
-                                   fields, c->age, horizontal))
+                                   fields, c->age, RSO_PREFIX_PHASE, horizontal))
                     return;
             }
         }
@@ -523,7 +534,8 @@ static RSOP_CODE void rso_translate_visits(struct rso_prefix_report *p, uint32_t
                 for (unsigned cut = 0; cut < cuts; ++cut) {
                     const unsigned records = 6 + 2 * (reverse ? cuts - 1 - cut : cut);
                     const unsigned fields = records == 6 && width != 61 ? 3 : 2;
-                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records, fields, 272, horizontal))
+                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records,
+                                       fields, 272, RSO_PREFIX_PHASE, horizontal))
                         return;
                 }
             }
@@ -564,9 +576,42 @@ static RSOP_CODE void rso_first_group_visits(struct rso_prefix_report *p, uint32
                        Three records retain load seven at the original PC. */
                     const unsigned records = rso_first_group_prefixes[reverse ? cuts - 1 - cut : cut];
                     const unsigned fields = width == 61 && records != 6 && (start == 109 || start == 110) ? 4 : 2;
-                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records, fields, 272, horizontal))
+                    if (!rso_bank_cell(p, code, origin, phys, visible, true, records,
+                                       fields, 272, RSO_PREFIX_PHASE, horizontal))
                         return;
                 }
+            }
+        }
+    }
+    if (dct_scan_hash(scan) != p->scan_hash)
+        p->flags |= DCT_BAD_DATA;
+}
+
+static RSOP_CODE void rso_first_launch_visits(struct rso_prefix_report *p, uint32_t *code, uint32_t origin, bool reverse)
+{
+    uint32_t *const scan = (void *)(uintptr_t)(RSO_OTHER_FRAME - RSO_SCAN_SHIFT);
+    const uint32_t phys = PhysicalAddr(scan);
+    const uint32_t horizontal = (111u << 16) | (111u + 61);
+    p->scan_hash = rso_prefix_seed_scan(scan);
+    if (!rso_prefix_video(phys, reverse, true, horizontal)) {
+        p->flags |= DCT_BAD_SETUP;
+        return;
+    }
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        const bool visible = mode ^ reverse;
+        if (mode && !rso_prefix_vertical(visible)) {
+            p->flags |= DCT_BAD_SETUP;
+            return;
+        }
+        for (unsigned i = 0; i < RSO_FIRST_LAUNCHES; ++i) {
+            const struct rso_first_launch *const launch = &rso_first_launches[reverse ? RSO_FIRST_LAUNCHES - 1 - i : i];
+            for (unsigned cut = 0; cut < launch->cuts; ++cut) {
+                const unsigned records = rso_first_group_prefixes[reverse ? launch->cuts - 1 - cut : cut];
+                /* The phase gate shifts the opening alone. The seventh
+                   demand and the cold probe retain their original PCs. */
+                if (!rso_bank_cell(p, code, origin, phys, visible, true, records,
+                                   RSO_FIRST_LAUNCH_FIELDS, launch->age, launch->phase, horizontal))
+                    return;
             }
         }
     }
@@ -592,19 +637,22 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     const bool threshold = argument >= COP1_REFILL_H_THRESHOLD;
     const bool translated = argument >= COP1_REFILL_H_TRANSLATE;
     const bool first_group = argument >= COP1_REFILL_H_FIRST_GROUP;
+    const bool first_launch = argument >= COP1_REFILL_H_FIRST_LAUNCH;
     const bool reverse = argument == COP1_REFILL_MIRROR_REVERSE || argument == COP1_REFILL_BANK_REVERSE ||
                          argument == COP1_REFILL_PREFIX_REVERSE || argument == COP1_REFILL_BEAM_REVERSE ||
                          argument == COP1_REFILL_ONE_ROW_REVERSE || argument == COP1_REFILL_H_END_REVERSE ||
                          argument == COP1_REFILL_H_THRESHOLD_REVERSE || argument == COP1_REFILL_H_TRANSLATE_REVERSE ||
-                         argument == COP1_REFILL_H_FIRST_GROUP_REVERSE;
-    const unsigned expected = first_group ? RSO_FIRST_GROUP_ROWS : translated ? RSO_TRANSLATE_ROWS :
+                         argument == COP1_REFILL_H_FIRST_GROUP_REVERSE || argument == COP1_REFILL_H_FIRST_LAUNCH_REVERSE;
+    const unsigned expected = first_launch ? RSO_FIRST_LAUNCH_ROWS :
+                              first_group ? RSO_FIRST_GROUP_ROWS : translated ? RSO_TRANSLATE_ROWS :
                               argument == COP1_REFILL_H_WITNESS ? RSO_WITNESS_ROWS :
                               threshold ? RSO_THRESHOLD_ROWS : h_end ? RSO_H_END_ROWS :
                               sweep ? RSO_ONE_ROW_ROWS : precise ? RSO_BEAM_ROWS :
                               mirror ? RSO_MIRROR_ROWS : bank ? RSO_BANK_ROWS : RSO_PREFIX_ROWS;
     memset(p, 0, offsetof(struct rso_prefix_report, rows) + expected * sizeof(struct rso_prefix_row));
     p->magic = RSO_PREFIX_MAGIC;
-    p->version = first_group ? 9 : translated ? 8 : threshold ? 7 : h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
+    p->version = first_launch ? 10 : first_group ? 9 : translated ? 8 : threshold ? 7 :
+                 h_end ? 6 : precise ? 5 : mirror ? 4 : bank ? 3 : 1;
     p->argument = argument;
     p->expected = expected;
     p->stride = precise ? sizeof(struct rso_prefix_row) : offsetof(struct rso_prefix_row, beam);
@@ -636,6 +684,10 @@ static RSOP_CODE void refill_visible_prefix(struct accu_result *result, unsigned
     if (!bank)
         p->scan_hash = rso_prefix_seed_scan(scan);
     rso_prefix_install(code, precise);
+    if (first_launch) {
+        rso_first_launch_visits(p, code, origin, reverse);
+        goto done;
+    }
     if (first_group) {
         rso_first_group_visits(p, code, origin, reverse);
         goto done;

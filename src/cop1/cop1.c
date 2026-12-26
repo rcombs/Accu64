@@ -444,6 +444,8 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_REFILL_H_TRANSLATE_REVERSE, COP1_REFILL_H_TRANSLATE_REVERSE, 1, "VI horizontal translation reverse"},
     {COP1_REFILL_H_FIRST_GROUP, COP1_REFILL_H_FIRST_GROUP, 1, "VI first-group refill prefixes"},
     {COP1_REFILL_H_FIRST_GROUP_REVERSE, COP1_REFILL_H_FIRST_GROUP_REVERSE, 1, "Reverse VI first-group refill prefixes"},
+    {COP1_REFILL_H_FIRST_LAUNCH, COP1_REFILL_H_FIRST_LAUNCH, 1, "VI first-group launch sweep"},
+    {COP1_REFILL_H_FIRST_LAUNCH_REVERSE, COP1_REFILL_H_FIRST_LAUNCH_REVERSE, 1, "Reverse VI first-group launch sweep"},
 };
 
 static const struct accu_parameters parameters_797 = {
