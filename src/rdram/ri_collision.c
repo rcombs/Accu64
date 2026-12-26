@@ -172,6 +172,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
 #include "ri_own_strobe_ram.inc"
 #include "ri_paired_allocation.inc"
 #include "ri_dirty_group.inc"
+#include "refresh_word_handoff.inc"
 
 static void ri_collision(struct accu_result *result)
 {

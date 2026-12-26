@@ -1,3 +1,29 @@
+    /* Pack each ring line's actual two tag-state bits into the witness.
+       Invalidating a congruent line can write back, so do that before
+       the pre-BANK polls. The live trace is uncached throughout. */
+    .macro rwr_tags field,prepare=0
+    li      $t7,0x20000000
+    xor     $t7,$s2,$t7
+    li      $t9,2*(RWR_WORDS-1)
+    move    $t8,$zero
+1:
+    .if \prepare
+    cache   0x01,0($t7)
+    .endif
+    cache   0x05,0($t7)
+    nop
+    nop
+    mfc0    $t0,$28
+    srl     $t0,$t0,6
+    andi    $t0,$t0,3
+    sllv    $t0,$t0,$t9
+    or      $t8,$t8,$t0
+    addiu   $t9,$t9,-2
+    bgez    $t9,1b
+     addiu  $t7,$t7,16
+    sw      $t8,\field($s0)
+    .endm
+
     .macro rrg_prime address,bit
     li      $t6,\address
     lw      $t7,0($t6)
@@ -11,7 +37,7 @@
 2:
     .endm
 
-    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0,pair=0,dirty=0
+    .macro rcd_body sampler,load,with_slots,data=RCS_DATA,own_strobe=0,ram_after=0,admission=0,pair=0,dirty=0,word_chain=0
     .balign 32
     .globl \sampler, \load
 \sampler:
@@ -25,7 +51,7 @@
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     sd      $s7,64($sp)
-    .if \ram_after || \pair
+    .if \ram_after || \pair || \word_chain
     sd      $gp,80($sp)
     .endif
     mfc0    $t0,$28
@@ -48,6 +74,8 @@
     lw      $gp,RMB_MEM_ENTRY($s0)
     .elseif \pair
     lw      $gp,RPA_ENTRY($s0)
+    .elseif \word_chain
+    lw      $gp,RWR_OBSERVER($s0)
     .endif
     .if \ram_after
     addiu   $t9,$a1,RMB_CODE_BYTES
@@ -55,6 +83,8 @@
     addiu   $t9,$a1,RPA_CODE_BYTES
     .elseif \dirty
     addiu   $t9,$a1,RRG_CODE_BYTES
+    .elseif \word_chain
+    addiu   $t9,$a1,RWR_CODE_BYTES
     .else
     addiu   $t9,$a1,RCD_BYTES
     .endif
@@ -62,6 +92,12 @@
     addiu   $a1,$a1,32
     bne     $a1,$t9,1b
      nop
+    .if \word_chain
+    rwr_tags RWR_PRE_TAGS,1
+    li      $t7,RWR_SHAM
+    lw      $t0,0($t7)
+    or      $t0,$t0,$zero
+    .else
     .if \pair
     /* Build the clean/dirty congruent states after saving the stack
        and warming the I-cache. Later data accesses are uncached or
@@ -107,6 +143,7 @@
     nop
     mfc0    $t0,$28
     sw      $t0,RCD_TAG_BEFORE($s0)
+    .endif
     .if \dirty
     bal     .Lrrg_save\@
      nop
@@ -157,7 +194,11 @@
     nop
     .else
     sw      $s6,RCD_EDGE($s0)
+    .if \word_chain
+    addiu   $s6,$s6,RWR_CONFIRM_AGE
+    .else
     addiu   $s6,$s6,RCS_CONFIRM_AGE
+    .endif
     .if \own_strobe
     addu    $s7,$s6,$a2
     .else
@@ -184,7 +225,11 @@
     addiu   $s4,$s4,-9
     sra     $t8,$s4,1
     .endif
+    .if \word_chain
+    addiu   $t0,$s6,-RWR_CONFIRM_AGE
+    .else
     addiu   $t0,$s6,-RCS_CONFIRM_AGE
+    .endif
     addu    $t8,$t8,$t0
     andi    $v1,$s4,1
     subu    $t7,$t8,$a0
@@ -285,7 +330,16 @@ rpa_second:
     or      $t3,$t3,$zero
     .else
     lw      $t3,0($s2)
-    .if \own_strobe
+    .if \word_chain
+    /* The filled runway contains the same back-to-back dependent LW
+       instructions as the #1211 ring, with optional register-only
+       spacing after the first LW and an observer after the last. */
+    .globl rwr_runway
+rwr_runway:
+    .space 4*RWR_RUNWAY,0
+    .globl rwr_close
+rwr_close:
+    .elseif \own_strobe
     or      $t3,$t3,$zero
     .elseif \with_slots
     .globl rdb_branch
@@ -419,6 +473,10 @@ rmb_next_store:
     ori     $a0,$zero,1
 .Lrmb_skip_store\@:
     .endif
+    .if \word_chain
+    sw      $a0,RWR_RETURNED($s0)
+    rwr_tags RWR_POST_TAGS
+    .else
     li      $t7,\data
     cache   0x05,0($t7)
     nop
@@ -431,6 +489,7 @@ rmb_next_store:
     nop
     mfc0    $t0,$28
     sw      $t0,RPA_TAG2_AFTER($s0)
+    .endif
     .endif
 
     .if \ram_after
@@ -467,7 +526,7 @@ rmb_next_store:
     ld      $s5,48($sp)
     ld      $s6,56($sp)
     ld      $s7,64($sp)
-    .if \ram_after || \pair || \dirty
+    .if \ram_after || \pair || \dirty || \word_chain
     ld      $gp,80($sp)
     .endif
     .if \dirty
@@ -558,6 +617,8 @@ rmb_next_store:
     .org \sampler+RPA_CODE_BYTES
     .elseif \dirty
     .org \sampler+RRG_CODE_BYTES
+    .elseif \word_chain
+    .org \sampler+RWR_CODE_BYTES
     .else
     .org \sampler+RCD_BYTES
     .endif
@@ -588,7 +649,10 @@ rdb_slots:
     rcd_body rbh_sampler,rbh_load,0,RBH_DATA
     rcd_body ros_sampler,ros_load,0,RBH_DATA,1
 
+    /* Both the RI collision and refresh contention overlays copy this image. */
+    .pushsection .rodata.ri_collision_ram_marker,"a",@progbits
     rcd_body ros_ram_sampler,ros_ram_op,0,RCS_DATA,1,0,1
+    .popsection
     rcd_body rrg_sampler,rrg_load,0,RCS_DATA,1,0,1,0,1
     .globl ros_ram_store
 ros_ram_store:
@@ -618,3 +682,14 @@ rmb_short_poll:
     .globl rpa_sham
 rpa_sham:
     nop
+
+    /* Keep the word-train image with refresh contention. */
+    .pushsection .rodata.refresh_word_handoff,"a",@progbits
+    rcd_body rwr_sampler,rwr_first,0,RWR_RING,1,0,1,0,0,1
+    .globl rwr_instructions
+rwr_instructions:
+    lw      $t3,0($t3)
+    or      $t3,$t3,$zero
+    lw      $a0,0($gp)
+    or      $a0,$a0,$zero
+    .popsection

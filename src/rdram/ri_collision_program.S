@@ -1,4 +1,5 @@
 #include "ri_collision_layout.h"
+#include "refresh_word_layout.h"
 #include "cpu/count_phase_gate.inc"
 
     .set push

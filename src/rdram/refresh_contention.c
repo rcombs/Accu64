@@ -2,6 +2,7 @@
 #include "probe_capture.h"
 #include "rdp/rdp_test.h"
 #include "refresh_contention.h"
+#include "refresh_word_layout.h"
 #include "refresh.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
@@ -765,6 +766,25 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     }
 GROUPS(DEFINE)
 #undef DEFINE
+
+extern void accu_refresh_word_handoff(struct accu_result *, unsigned);
+static void refresh_1211(struct accu_result *r)
+{
+    const unsigned parameter = accu_test_argument();
+    if (parameter)
+        accu_refresh_word_handoff(r, parameter);
+    else
+        refresh_1206_5(r);
+}
+
+static const struct accu_parameter_range uncached_ranges[] = {
+    {RWR_FORWARD, RWR_REVERSE, 1, "Cold uncached word handoff, reciprocal sweep"},
+    {RWR_CONTROL_FORWARD, RWR_CONTROL_REVERSE, 1, "Cold uncached word address controls"},
+};
+static const struct accu_parameters uncached_parameters = {
+    .ranges = uncached_ranges, .range_count = sizeof uncached_ranges / sizeof *uncached_ranges,
+};
+const struct accu_test_meta accu_meta_1211 = {.parameters = &uncached_parameters};
 #define ROWS(id, g, label)                                                                         \
     ACCU_OBSERVATION(id, "refresh." label ".off.min", refresh_##id##_0, .emit = accu_refresh_contention_report),                           \
         ACCU_OBSERVATION(id + 1, "refresh." label ".off.max", refresh_##id##_1, .emit = accu_refresh_contention_report),                   \
@@ -803,7 +823,7 @@ ACCU_TEST_TABLE(accu_refresh_contention_tests) = {
     {1206 + 2, "refresh." "uncached-load" ".on.min", refresh_1206_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 3, "refresh." "uncached-load" ".on.max", refresh_1206_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 4, "refresh." "uncached-load" ".delta.min", refresh_1206_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
-    {1206 + 5, "refresh." "uncached-load" ".delta.max", refresh_1206_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {RWR_ID, "refresh." "uncached-load" ".delta.max", refresh_1211, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1211},
     {1212, "refresh." "sp-read" ".off.min", refresh_1212_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1212 + 1, "refresh." "sp-read" ".off.max", refresh_1212_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1212 + 2, "refresh." "sp-read" ".on.min", refresh_1212_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
