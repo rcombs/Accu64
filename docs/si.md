@@ -1804,6 +1804,54 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rd64-aperture.z64 559 0x108
 python3 -B tools/check_si_rd64_steered.py --check mailbox.bin
 ```
 
+#### First-beat collision sweep
+
+**#559 RDS1** at `0x10c` through `0x134` in steps of four keeps the
+FE-only upload, position-76 history, paused refresh, DPC and SI_STATUS
+references, and five recovery reads. The main offer is +528 Count +72
+CPU clocks from the last PIF guard. The copied worker waits for one
+load-opening tap, then reads either the guarded first destination word or an
+untouched word in the same RDRAM row at the same PC. A third arm
+waits for the terminal poll without a load. Each selector runs
+up to three openings with their paired controls, then repeats
+them in reciprocal order. The last two selectors use the +432
+Count prompt transfer and measure both words at six CPU/RCP
+phases after its first beat. The dispatcher restores SI between
+selectors so the complete sweep can run in bounded scopes.
+
+The delayed offer sweeps +5412 through +5448 Count from the
+offer tap with one-CPU-clock steps from +5421 through +5430.5
+Count. Both CPU halves are recoverable from the Count triplets
+before and after the dependent load. The WR64B ACK keeps the
+existing MI readback and uses the settled SI_STATUS snapshot.
+The trace keeps the returned word, both ACKs, SI and MI state
+before the guard train, the RI BANK brackets and pause endpoints, and
+the terminal and recovery witnesses. With the VI stopped, the fixture
+bounds the horizontal period using progressively longer BANK baselines.
+A fresh bracket before each guard train projects a quiet refresh window
+from position 76. The worker pauses in that window and keeps RD64B at its
+original guard-relative opening. The ROM checks the projected clearance
+on both sides of the pause store and checks the projection against a
+fresh bracket after refresh resumes. The packet retains both brackets
+and the horizontal-period bounds in Q16 Count. The timed load, terminal
+and recovery paths contain no RI reads.
+The SI_STATUS probe labels the bridge
+independently of the transfer. [VR4300 User's Manual §§4.6.5 and
+6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The ROM checks the realized openings, disjoint load and terminal
+windows, legal data, unchanged neighbor, both ACKs, packet and
+guard integrity, and the existing RDS1 terminal and recovery
+trajectories. The exact onset of CPU contention, the result of
+the race, and its relation to the proposed +5436 Count grant
+remain observations. A dependent CPU load measures delivery of
+its own data. It bounds visibility of the SI write in that visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rd64-collision.z64 559 0x110
+python3 -B tools/check_si_rd64_steered.py --json --check mailbox.bin
+```
+
 ### Settled direct PIF word latency
 
 `RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
