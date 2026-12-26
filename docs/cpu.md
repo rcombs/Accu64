@@ -7570,3 +7570,57 @@ and reverse orders explicitly.
 python3 -B tools/scope_mailbox.py select accu64.z64 hal1.z64 2863 1
 python3 -B tools/check_hot_annul_load.py mailbox.bin --check --json phases.json
 ```
+
+## Resident load before an uncached bridge load
+
+**#4005 (RBI1)** reuses RHC1's `lw $a3,16($t6)` at
+`0x802861d8`. The preceding slot holds an independent ALU instruction,
+a resident LW with an independent destination, a resident LW supplying
+the bridge base, or a resident LW targeting the bridge destination.
+The same two slots can place a NOP between the producer and bridge load
+without moving the bridge instruction or the timing bracket. The bridge
+load is followed by RHC1's `srl $t7,$a3,16` or a matched independent ALU
+instruction. RI_REFRESH, MI_VERSION and VI_CURRENT are word reads.
+The open RDRAM row also admits the aligned LD/LW, LW/LD and LD/LD pairs.
+
+The fixture crosses an empty VI field, stops scanout and uses a bounded
+RI refresh-off window. It fills the sampler's I-cache lines and warms
+the operand's D-cache line. A KSEG1 read in the payload row completes
+before the phase gate. The timed path holds operands, snapshots and
+inter-turn bookkeeping in registers. The first turn gates against
+the guarded DPC Count origin. Three-clock Count pairs identify both
+opening and closing halves around the instruction pair, consumer and
+draining SYNC. The ring makes successive returns to the same PCs
+without using another gate.
+
+For the independent ALU and resident-LW predecessors, the original NTSC
+console has the following absolute drained spans with SRL. Phases are
+relative to the first Count read in each turn. The six phases repeat
+with a period of three clocks.
+
+| Bridge load | Phase 0 | 1 | 2 | 3 | 4 | 5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RI_REFRESH LW | 31 | 32 | 31 | 31 | 32 | 31 |
+| MI_VERSION LW | 21 | 21 | 20 | 21 | 21 | 20 |
+| VI_CURRENT LW | 31 | 32 | 31 | 31 | 32 | 31 |
+| Open RDRAM LW | 42 | 42 | 41 | 42 | 42 | 41 |
+| Open RDRAM LD | 43 | 44 | 43 | 43 | 44 | 43 |
+
+An adjacent true base use or same-destination write adds one clock
+before the bridge issue. The delayed issue uses the next column's
+service time, so the total change can be zero, one or two clocks.
+The spacer removes the interlock and the independent ALU consumer
+reduces the span by one clock. Each ring transfer takes 30 clocks.
+The ROM grades each turn, transfer, and total ring span and checks the
+operands, cache tags, refresh endpoints and both Count halves.
+
+Default covers the four word-read shapes at every phase with an adjacent
+predecessor and the SRL consumer. Parameters 1 and 2 cover the complete
+one-, two- and four-turn matrix in forward and reverse order. The decoder
+retains the previous turn's measured phase and the nominal predecessor and
+bridge slot phases within each turn.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rbi1.z64 4005 1
+python3 -B tools/check_resident_bridge.py mailbox.bin --check --json phases.json
+```
