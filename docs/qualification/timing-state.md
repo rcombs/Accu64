@@ -4367,3 +4367,41 @@ Hardware scopes, v4/VRE1 holdouts, decoded witnesses and
 the prior VRE1 reference ROMs are under
 `Accu64Validation/runs/vi-restart-strobe-phases-ba934322a163-scoped/`.
 [Fixture and decoder](../cpu.md#vi-restart-strobe-phases)
+
+### VRS1 register slot law and reciprocal holdouts
+
+The per-visit grade matches the sampled value and dependent-read
+latency to one strobe slot in `{22, 23}`. All 4,704 timed neutral and
+RI_REFRESH visits in the earlier packets fit the same law. Four fresh
+original NTSC Expansion Pak direct boots use the same grade with both
+scan orders and both H_SYNC settings. All 1,368 visits on each boot
+passed, including the independent CONTROL and stopped/running sides.
+
+| Selector | H_SYNC | Slot 22 only | Slot 23 only | Both slots |
+| --- | ---: | ---: | ---: | ---: |
+| 09 | 2047 | 115 | 197 | 864 |
+| 0a | 2047 | 96 | 216 | 864 |
+| 0b | 3093 | 103 | 209 | 864 |
+| 0c | 3093 | 91 | 221 | 864 |
+
+All held-out line-52 compares agree with the pre-stop clock fit.
+Those marks leave the relationship between the strobe slot and the
+independent launch phase unresolved across the restart.
+The same ROM passed 72 compact Default visits and 2,496 visits on
+each VRE1 selector 05–08.
+
+The first fresh selector 09 scout missed the intended old line-56
+edge by one field on row 12. The line-52 to line-56 gap was 522,591
+Count versus 3,960 in the archived visit. Relative to line 56, the
+disable and offer stamps then matched, as did the register response
+and late confirmation. Moving workspace initialization ahead of the
+compares put the matched visit at 3,959 Count and preserved the
+original gate. The failed packet and matched comparisons are retained.
+
+The addressed request SHA-256 is
+`1ca9fd003e5e646098bfc960f71af1373594fcdb3f8741e7285a75448799dce3`.
+The unselected qualification ROM SHA-256 is
+`09d059d63e7720f5fc02ee807cde3bedeac05fcb76210d89c106c4b8682e29b9`.
+The scope ROMs, USB packets, and decoded receipts are under
+`Accu64Validation/runs/vrs1-register-slot-law-1ca9fd003e5e-scoped/`.
+[Fixture and decoder](../cpu.md#vi-restart-strobe-phases)
