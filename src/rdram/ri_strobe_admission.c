@@ -39,9 +39,9 @@ enum {
     RELEASE_MIN = 62, RELEASE_MAX = 86,
 };
 static const uintptr_t words[] RSA_DATA = {DATA, RCD_SAME_PRIME, RCD_OTHER_PRIME, OTHER_DEVICE};
-/* Cover the held window across changes in the fitted BANK cutoff. Fill
- * the gaps around +46 at its original CPU/RCP residue so a projection
- * landing just before the held window has a later interior offer. */
+/* Six-clock steps preserve the CPU/RCP residue while filling the gaps
+ * around +46. The cold and warm controls place the original +46 and +66
+ * offers near opposite edges of the fitted held window. */
 static const int16_t short_ages[] RSA_DATA = {
     -180, -76, -28, -8, -4, 2, 8, 14, 20, 28, 34, 40, 46, 52, 58, 64, 66, 70, 76, 82, 86,
     104, 128, 180, 228,
