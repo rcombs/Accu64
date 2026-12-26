@@ -42,4 +42,16 @@
 #define VDR_PAD_CLOCKS 53
 #define VDR_GAP_OVERHEAD 11
 
+/* The Cause samples stay in cached scratch at a distinct D-cache index.
+   These offsets start at VDR_FINE_OFFSET, outside the legacy sample. */
+#define VDR_FINE_OFFSET 0x1100
+#define VDR_FINE_PRIOR 0
+#define VDR_FINE_STAMPS 16
+#define VDR_FINE_FIRST 40
+#define VDR_FINE_TARGET 44
+#define VDR_FINE_HALF 48
+#define VDR_FINE_CAUSE 52
+#define VDR_FINE_SAMPLES 48
+#define VDR_FINE_BYTES (VDR_FINE_CAUSE + 4 * VDR_FINE_SAMPLES)
+
 #endif

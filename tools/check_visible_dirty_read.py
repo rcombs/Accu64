@@ -2,6 +2,8 @@
 """Decode the original-console visible dirty-read packet and retain per-coordinate contrasts."""
 
 import argparse
+from collections import defaultdict
+from itertools import product
 import json
 from pathlib import Path
 import struct
@@ -11,10 +13,12 @@ DEVICES = struct.Struct(">28I")
 DEVICE_FIELDS = ("sp", "dpc", "start", "end", "current", "clock", "cmd_busy", "pipe_busy",
                  "ai_len", "ai_status", "pi", "si", "mi")
 ROW = struct.Struct(">41I")
+FINE = struct.Struct(">61I")
 BANK = 0x10000
 ROUTES = ("prefix", "same-bank", "other-bank", "resident")
-VERSIONS = (0x56445231, 0x56445232, 0x56445233)
+VERSIONS = (0x56445231, 0x56445232, 0x56445233, 0x56445234)
 COMPACT_LEGACY_ROWS = 48
+COMPACT_RELEASE_START = 64
 
 
 def delta(end, start):
@@ -31,7 +35,12 @@ def decode(raw):
     (magic, count, expected, flags, stride, argument, origin, scan, scan_hash, code,
      demand_pc, peer_pc, refresh, opening_phase, elapsed, *vi) = HEADER.unpack_from(raw)
     row_offset = HEADER.size + (DEVICES.size if magic in VERSIONS[1:] else 0)
-    if magic not in VERSIONS or stride != ROW.size or len(raw) != row_offset + count * stride:
+    fine_offset = row_offset + count * stride
+    release_packet = magic == VERSIONS[3]
+    release_start = COMPACT_RELEASE_START if argument == 0 else 0
+    fine_rows = max(0, count - release_start) if release_packet else 0
+    if (magic not in VERSIONS or stride != ROW.size or count > expected or
+            len(raw) != fine_offset + fine_rows * FINE.size):
         raise ValueError("Invalid VDR packet or row extent")
     devices = None
     if magic in VERSIONS[1:]:
@@ -40,7 +49,7 @@ def decode(raw):
                        after=dict(zip(DEVICE_FIELDS, markers[13:], strict=True)),
                        ai_control=[ai_before, ai_after])
     rows = []
-    for index, values in enumerate(ROW.iter_unpack(raw[row_offset:])):
+    for index, values in enumerate(ROW.iter_unpack(raw[row_offset:fine_offset])):
         (visible, age, line, dirty, route, gap, desired_phase, bad,
          first_or_pair, peer_clocks, prefix_to_peer, victim_word,
          pre_tag, peer_pre_tag, edge_lo, edge_hi, beam, refresh_before, prime_open, prime_close,
@@ -49,7 +58,8 @@ def decode(raw):
          clear_cause, rise_cause, *demand_tail) = values
         opening = (open_a, open_b, open_c)
         successor = (peer_a, peer_b, peer_c)
-        admission = magic == VERSIONS[2] and (argument != 0 or index >= COMPACT_LEGACY_ROWS)
+        release = release_packet and index >= release_start
+        admission = magic in VERSIONS[2:] and (argument != 0 or index >= COMPACT_LEGACY_ROWS)
         realized_phase = phase(opening, origin) if not bad else None
         closing_phase = None
         if not bad:
@@ -58,7 +68,8 @@ def decode(raw):
             visible=bool(visible), age=age, line=line, dirty=bool(dirty), route=ROUTES[route],
             gap=gap, phase=desired_phase, opening_phase=realized_phase, closing_phase=closing_phase,
             demand_issue_phase=(realized_phase + 1) % 6 if realized_phase is not None else None,
-            section="admission" if admission else "recovery", flags=bad, first_or_pair=first_or_pair,
+            section="release" if release else "admission" if admission else "recovery",
+            flags=bad, first_or_pair=first_or_pair,
             demand_response=first_or_pair - 2 if route == 0 else prefix_to_peer - gap,
             successor_response=peer_clocks, prefix_to_peer=prefix_to_peer,
             successor_offer_phase=(phase(successor, origin) + 1) % 6 if route and not bad else None,
@@ -72,6 +83,27 @@ def decode(raw):
             refresh_after=refresh_after, clear_cause=clear_cause, rise_cause=rise_cause,
             demand_tail=demand_tail,
         ))
+        if release:
+            witness = FINE.unpack_from(raw, fine_offset + (index - release_start) * FINE.size)
+            prior, stamps = witness[:4], witness[4:10]
+            first, target, half = witness[10:13]
+            cause = witness[13:]
+            reference_half = delta(stamps[1], stamps[0]) - 1
+            issue_age = 2 * delta(open_c, edge_hi) + half - reference_half
+            response = rows[-1]["demand_response"]
+            response_phase = (realized_phase + response) % 6 if not bad else None
+            rows[-1].update(
+                fine=dict(prior=(prior[:2], prior[2:]), stamps=stamps, first_high=first,
+                          target=(target, half), cause=cause),
+                age_units="CPU clocks", demand_age=(issue_age, issue_age + 1) if not bad else None,
+                response_age=(issue_age + response, issue_age + response + 1) if not bad else None,
+                response_phase=response_phase,
+            )
+            if not bad:
+                offer = issue_age + 1 + (-(realized_phase + 1)) % 3
+                service = issue_age + response - response_phase % 3
+                rows[-1]["possible_offer_slot"] = (offer, offer + 1)
+                rows[-1]["possible_service_slot"] = (service, service + 1)
     return dict(version=VERSIONS.index(magic) + 1, count=count, expected=expected, flags=flags,
                 argument=argument, origin=origin,
                 scan=scan, scan_hash=scan_hash, code=code, demand_pc=demand_pc, peer_pc=peer_pc,
@@ -85,7 +117,7 @@ def overlap(a, b):
 
 def contrasts(data):
     rows = {(r["section"], r["phase"], r["visible"], r["age"], r["dirty"], r["route"], r["gap"]): r
-            for r in data["rows"] if not r["flags"]}
+            for r in data["rows"] if not r["flags"] and r["section"] != "release"}
     result = []
     for (section, selected_phase, visible, age, dirty, route, gap), d in rows.items():
         if not dirty:
@@ -111,12 +143,28 @@ def contrasts(data):
     return result
 
 
+def release_contrasts(data):
+    matched = defaultdict(lambda: ([], []))
+    for r in data["rows"]:
+        if r["section"] == "release" and not r["flags"]:
+            key = (r["line"], r["phase"], r["visible"], r["age"], bool(r["refresh_before"] & BANK))
+            matched[key][r["dirty"]].append(r)
+    for (line, phase, visible, age, bank), (clean, dirty) in sorted(matched.items()):
+        for c, d in product(clean, dirty):
+            yield dict(line=line, phase=phase, visible=visible, age=age, bank=bank,
+                       openings=(c["opening"], d["opening"]),
+                       first_dirty_minus_clean=d["demand_response"] - c["demand_response"],
+                       same_refresh_after=((d["refresh_after"] ^ c["refresh_after"]) & BANK) == 0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path)
     args = parser.parse_args()
     data = decode(args.raw.read_bytes())
     data["contrasts"] = contrasts(data)
+    if data["version"] == 4:
+        data["release_contrasts"] = list(release_contrasts(data))
     print(json.dumps(data, indent=2))
     return int(data["flags"] != 0 or data["count"] != data["expected"])
 

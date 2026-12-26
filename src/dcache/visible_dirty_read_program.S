@@ -5,6 +5,7 @@
     .section .rodata.visible_dirty_read,"a",@progbits
     .balign 32
     .globl vdr_image,vdr_end,vdr_pad,vdr_close,vdr_load,vdr_peer
+    .globl vdr_warm_bound,vdr_edge_gate,vdr_launch_gate,vdr_fine_end,vdr_fine_patches
 vdr_image:
     b       .Lprepare
      nop
@@ -156,12 +157,14 @@ vdr_close:
     /* The image fits in one I-cache footprint. All plan and stack
        reads above precede warming; the poll and both cuts stay here. */
     li      $t0,VDR_CODE
+vdr_warm_bound:
     addiu   $t1,$t0,vdr_end-vdr_image
 3:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,3b
      nop
 
+vdr_edge_gate:
     lui     $a0,0xa440
     mfc0    $t0,$9
     li      $a1,2000000
@@ -186,6 +189,7 @@ vdr_close:
 6:  lw      $fp,16($a0)
     sw      $t1,VDR_RISE_CAUSE($s0)
     addu    $s5,$s5,$s7
+.Lprime_window:
     addiu   $t0,$s5,-135
 7:  mfc0    $t1,$9
     subu    $t2,$t1,$t0
@@ -210,6 +214,7 @@ vdr_close:
     lw      $v1,0($t2)
     or      $v1,$v1,$zero
     mfc0    $a0,$9
+vdr_launch_gate:
     addiu   $t0,$s5,-33
 8:  mfc0    $t1,$9
     subu    $t1,$t1,$t0
@@ -245,3 +250,194 @@ vdr_close:
 
     .balign 32
 vdr_end:
+
+/* Coarse Cause bracket for each of the two preceding VI compare lines.
+   The bound is shared by both waits. The dense target-line sampler
+   needs only their local period estimate to find the line. */
+.Lprior:
+    mfc0    $t1,$13
+    andi    $t2,$t1,0x400
+    bnez    $t2,.Lprior_fail
+     mfc0   $s6,$9
+1:  mfc0    $t1,$13
+    mfc0    $s7,$9
+    andi    $t2,$t1,0x400
+    bnez    $t2,2f
+     subu   $t2,$s7,$t8
+    bltz    $t2,1b
+     move   $s6,$s7
+.Lprior_fail:
+    b       .Lfailed
+     nop
+2:  jr      $t9
+     nop
+
+.Lfine_edge:
+    lui     $a0,0xa440
+    addiu   $a2,$s0,VDR_FINE_OFFSET-0x1000
+    /* Own every sample line before polling. The demand and victim
+       index is zero, the peer uses 0x810, and this trace uses 0x1100. */
+    addiu   $t0,$a2,VDR_FINE_BYTES
+    move    $t1,$a2
+1:  lw      $t2,0($t1)
+    addiu   $t1,$t1,16
+    sltu    $t2,$t1,$t0
+    bnez    $t2,1b
+     nop
+    mfc0    $t0,$9
+    li      $t8,2000000
+    addu    $t8,$t8,$t0
+    li      $t9,VDR_CODE
+    addiu   $t9,$t9,.Lprior_a-vdr_image
+    b       .Lprior
+     nop
+.Lprior_a:
+    sw      $s6,VDR_FINE_PRIOR($a2)
+    sw      $s7,VDR_FINE_PRIOR+4($a2)
+    lw      $t0,16($a0)
+    andi    $t0,$t0,0x3fe
+    addiu   $t0,$t0,2
+    sw      $t0,12($a0)
+    sw      $zero,16($a0)
+    sync
+    /* Allow the MI acknowledgement to reach IP2 before the next poll. */
+    lw      $t0,16($a0)
+    li      $t9,VDR_CODE
+    addiu   $t9,$t9,.Lprior_b-vdr_image
+    b       .Lprior
+     nop
+.Lprior_b:
+    sw      $s6,VDR_FINE_PRIOR+8($a2)
+    sw      $s7,VDR_FINE_PRIOR+12($a2)
+    lw      $t0,16($a0)
+    andi    $t0,$t0,0x3fe
+    addiu   $t0,$t0,2
+    sw      $t0,12($a0)
+    sw      $zero,16($a0)
+    sync
+    lw      $t0,VDR_FINE_PRIOR+4($a2)
+    subu    $t0,$s7,$t0
+    addu    $t0,$t0,$s7
+    addiu   $t0,$t0,-22
+3:  mfc0    $t1,$9
+    subu    $t2,$t1,$t0
+    bltz    $t2,3b
+     nop
+
+    /* Check the sample cadence with Count triplets. Alternate Cause
+       reads and cached stores of the previous read (VR4300 UM
+       §§6.3.3, 6.4.9). There is no load or MMIO between the stamps. */
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    nop
+    mfc0    $t0,$13
+    nop
+    .set index,0
+    .rept VDR_FINE_SAMPLES/2-1
+    mfc0    $t1,$13
+    sw      $t0,VDR_FINE_CAUSE+4*index($a2)
+    mfc0    $t0,$13
+    sw      $t1,VDR_FINE_CAUSE+4*index+4($a2)
+    .set index,index+2
+    .endr
+    mfc0    $t1,$13
+    sw      $t0,VDR_FINE_CAUSE+4*index($a2)
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    sw      $t1,VDR_FINE_CAUSE+4*index+4($a2)
+    sw      $t3,VDR_FINE_STAMPS($a2)
+    sw      $t4,VDR_FINE_STAMPS+4($a2)
+    sw      $t5,VDR_FINE_STAMPS+8($a2)
+    sw      $t6,VDR_FINE_STAMPS+12($a2)
+    sw      $t7,VDR_FINE_STAMPS+16($a2)
+    sw      $t8,VDR_FINE_STAMPS+20($a2)
+
+    addiu   $t0,$a2,VDR_FINE_CAUSE
+    addiu   $t8,$a2,VDR_FINE_BYTES
+    ori     $t2,$zero,0
+4:  lw      $t1,0($t0)
+    addiu   $t0,$t0,4
+    andi    $t6,$t1,0x400
+    bnez    $t6,5f
+     nop
+    bne     $t0,$t8,4b
+     addiu  $t2,$t2,1
+    b       .Lfailed
+     nop
+5:  beqz    $t2,.Lfailed
+     sw     $t2,VDR_FINE_FIRST($a2)
+    lw      $t0,VDR_FINE_CAUSE($a2)
+    sw      $t0,VDR_CLEAR_CAUSE($s0)
+    sw      $t1,VDR_RISE_CAUSE($s0)
+    lw      $fp,16($a0)
+    /* The first Cause read is two CPU clocks after the third Count.
+       All reads have that half and increment Count by one. */
+    subu    $t4,$t4,$t3
+    addiu   $t4,$t4,-1
+    addu    $s7,$t5,$t2
+    addiu   $s7,$s7,1
+    addiu   $s6,$s7,-1
+    addu    $s5,$s5,$t4
+    andi    $s4,$s5,1
+    srl     $s5,$s5,1
+    addu    $s5,$s5,$s7
+    sw      $s5,VDR_FINE_TARGET($a2)
+    b       .Lprime_window
+     sw     $s4,VDR_FINE_HALF($a2)
+
+.Lfine_launch:
+    addiu   $t0,$s5,-24
+1:  mfc0    $t1,$9
+    subu    $t1,$t1,$t0
+    bltz    $t1,1b
+     nop
+    li      $t9,VDR_CODE
+    addiu   $t9,$t9,.Lfine_pad_end-vdr_image
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    ori     $t3,$zero,2
+    subu    $t6,$t7,$t6
+    subu    $t6,$t3,$t6
+    subu    $t7,$s5,$t7
+    sll     $t7,$t7,1
+    addu    $t7,$t7,$s4
+    subu    $t7,$t7,$t6
+    /* From the second Count to the opening stamp, the branch and
+       delay slots and the opening triplet take 26 clocks sans pad. */
+    addiu   $t7,$t7,-26
+    sltiu   $t3,$t7,33
+    beqz    $t3,.Lfailed
+     sll    $t7,$t7,2
+    subu    $t9,$t9,$t7
+    jr      $t9
+     nop
+    .rept 32
+    nop
+    .endr
+.Lfine_pad_end:
+    b       .Lopen
+     nop
+
+    .balign 32
+vdr_fine_end:
+vdr_fine_patches:
+    addiu   $t1,$t0,vdr_fine_end-vdr_image
+    .word   0x08000000 | (((VDR_CODE+.Lfine_edge-vdr_image) >> 2) & 0x03ffffff)
+    nop
+    .word   0x08000000 | (((VDR_CODE+.Lfine_launch-vdr_image) >> 2) & 0x03ffffff)
+    nop
