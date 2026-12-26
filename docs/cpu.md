@@ -2168,10 +2168,47 @@ read comes after it, within the first new line. At neutral openings through
 at +56 CPU clocks and later must return zero. The intervening reads retain
 their full apertures because a single monotone cutoff in CPU issue time
 does not fit all observed replies. The CONTROL readback must report pixel
-type 2 and is checked in its actual position relative to CURRENT.
+type 2 and is checked in its actual position relative to CURRENT. The
+same warmed worker waits for the late CURRENT read at +256 Count past
+the predicted old-line edge. The ROM checks the late opening against
+that deadline. Copying the visit into the report begins after all
+three reads. The stopped-only reference and the original headroom
+guards still grade the old and new line observations.
 [SGI `rcp.h`, Video Interface registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L476)
 [VR4300 User's Manual, Count register](https://hack64.net/docs/VR43XX.pdf#page=164)
 [VRE1 decoder](../tools/check_vi_reenable.py)
+
+### VRE1 follow-up cache conflict
+
+#4006 runs a copy of the old VRE1 report store order with fixed
+addresses. Physical visit 1106 in the original `VRE1` sweep placed
+its 100-byte record at `0x8027b128`. Its first two destination lines
+share D-cache indices with the live parameters and offer stamps at
+`0x801eb120` and `0x801eb130`. The test uses the original address
+and the aligned placement of visit 1110 in the same RDRAM page.
+Each placement runs with clean and dirty live lines containing the
+same cached data. It uses the original order of the four header stores
+and the intervening stack store, then reloads and logs the first offer
+word. The stack slot is fixed and uses a separate cache index.
+
+The worker warms its complete instruction range. With refresh paused,
+it reads the victim page and then the output page through KSEG1 before
+the DPC-relative gate, with no data access between the final primer and
+the first store. Paired Count cuts bracket the header stores, the
+dependent offer-word read, the store of that word, SYNC, and the
+following dependent VI_CURRENT return. The reported clocks include the
+fixed instruction spacing of each cut. Prefix visits expose tags
+after the header stores and after the offer-word load. Indexed tag
+reads only distinguish a valid line and its tag. Separate uncached
+backing reads inside the worker witness whether a dirty word was written
+back. The ROM also verifies the reread value and the destination words.
+
+The complete and prefix visits run in Default across all six DPC
+phases. Parameter 1 reverses the same visits.
+[VR4300 User's Manual, D-cache and cache state](https://hack64.net/docs/VR43XX.pdf#page=277)
+[Write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+[Cache tag readback](https://hack64.net/docs/VR43XX.pdf#page=155)
+[VFC1 decoder](../tools/check_vi_reenable_conflict.py)
 
 ## Stopped VI interrupt latch
 

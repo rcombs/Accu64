@@ -2040,6 +2040,18 @@ resolved early or late issue cut. Bit 10 also covers insufficient headroom
 relative to the stopped-only reference.
 [Decoder](../tools/check_vi_reenable.py)
 
+ID 4006 uses `VFC1`. Its header identifies the fixed sampler,
+first store, reload, SYNC and cached addresses. Each visit records
+the selected output placement and dirtiness, prefix or complete
+path, physical phase, refresh bracket and endpoints, interval
+clocks, and logged words. The live record retains the initial and
+final cache tags, opening Count triplet, paired Count cuts,
+reloaded word, and the final CURRENT return on the complete path.
+The timed worker's epilogue reads backing words before the report
+copy. The prefix paths retain their
+available cuts and the tags at the stopping point.
+[Decoder](../tools/check_vi_reenable_conflict.py)
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal
