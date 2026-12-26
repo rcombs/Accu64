@@ -1744,6 +1744,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rmb-short.z64 4004 2
 python3 -B tools/check_ri_missed_bank.py mailbox.bin --check --json rmb-short.json
 ```
 
+#### RMB1 successor address and BANK direction
+
+Selectors `8`–`f` run forward and reverse at physical `0x1a6200`,
+`0x4a6200`, `0x5a6200` and `0x6a6200` respectively. The
+successor and its uncached primer share an address. All four
+placements use the same low address bits, store pattern, instruction
+PCs, opening triplets and shortest issue gap. The original
+successor-gap selectors `2`–`5` retain their own address and timing.
+
+Outside the timed sweep, an RBS1-style same-value store identifies
+the dirty-status bit. An uncached read of the row displaced by
+`0x800` clears that bit, and a read of the target primes it clean.
+Separate spot samples cross each BANK direction with the target
+dirty. They retain the phase that clears the measured bit without
+polling during that refresh opportunity. Read-only MI unicast
+observations record the base and expansion device identifiers.
+
+The timed sweep crosses RI_REFRESH, VI_CONTROL, MI_VERSION and a
+register-only sham with both BANK directions and all six guarded
+DPC phases. The VI marker visits retain the preceding instruction
+and replace the RAM successor with the existing sham. Marker
+training bounds the continuous opportunity clock, and withheld
+markers check the cutoff slots. Only samples with independently
+resolved interior RAM issue ages enter the MI and sham release fit.
+The three earlier register slots and adjacent slots keep their
+raw Count and return timing. CP0 Count increments every two CPU
+clocks. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM fits one shared clock for both directions and two
+returning CPU residues for each direction. Each release constraint
+allows one RCP slot of sub-slot uncertainty. Withheld RAM returns
+must admit that same model, and the two directional release
+intervals must be ordered for both residues. The decoder preserves
+per-address fits and signed RI/VI preceding-slot estimates.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rmb-bank.z64 4004 8
+python3 -B tools/check_ri_missed_bank.py mailbox.bin --check --json rmb-bank.json
+```
+
+[Original-console qualification](qualification/timing-state.md#rmb1-successor-address-and-bank-direction)
+
 ## BANK phase across the automatic refresh gate
 
 ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
