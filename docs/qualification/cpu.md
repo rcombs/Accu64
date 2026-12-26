@@ -8844,3 +8844,62 @@ The unselected rebased ROM SHA-256 is
 Scopes, scout packets, native manifests and decoded edge brackets
 are under `Accu64Validation/runs/rso2-third-group-phase-e4b0471b4df9-scoped/`.
 [Fixture and decoder](../cpu.md#one-row-refill-under-translated-horizontal-windows)
+
+## RSO2 first horizontal request
+
+The [early prefix sweep](../cpu.md#first-horizontal-request-across-early-refill-prefixes)
+passed 128 visits per order on two independent SummerCart64 ROM-direct
+boots of the NTSC Expansion Pak console. The previous #797:0x20
+translation passed all 120 visits on the same build. Compact Default
+matched 5,189 Count. The host suite ran 431 tests with 42 optional skips.
+
+| #797 parameter | Scoped ROM SHA-256 | Console packet SHA-256 |
+| --- | --- | --- |
+| `0x22` | `53df92c37a0a978829b8530dd46329fad5d1aac5a2a7230ed537887b215f2771` | `12da51cf569ba80c1a17b75524ddf35eac1a6cac5f0e2815282029d21612d8a9` |
+| `0x23` | `9e306528ecb44bc1316af6082a696f0ff24835d4d2925666b0abb00f92249238` | `fe2246ad70047db9646e201dde7dc1187094351cc8a2ba54b251e8982b8f0188` |
+
+The same generated worker, CPU demand `0x1bc1c0`, alias `0x1be1c0`,
+cold probe `0x1bcbb0` and VI origin `0x0dea00` are used across the
+H ranges. Every first access opens at DPC-relative phase 2 and
++274…281 Count from the line-192 Cause edge. The edge brackets
+span five Count and the launch RI brackets span 42…79 Count. Both
+launch BANK values occur. Empty V takes `66 × records + 1` Count
+to issue close, followed by 23 Count in the tail and two in SYNC.
+The full scopes use roughly 2.3 seconds in the guest and are on demand.
+
+The rows below pool signed visible-minus-empty differences for width
+61. Each pair comes from one boot with overlapping opening and RI
+apertures, equal launch BANK and equal DPC-relative phase.
+
+| H start | Two-record issue | Two-record tail | Three-record issue | Three-record tail | Six-record issue |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 105 | +15 | 0 | +4…+15 | 0…+1 | +4…+15 |
+| 109 | 0 | +7…+9 | +7…+12 | 0…+1 | +9…+12 |
+| 110 | 0 | +11…+15 | +2…+13 | 0…+1 | +12…+15 |
+| 111 | 0 | 0 | +2 | 0 | +1 |
+
+Width 29 matches empty V in issue, tail and SYNC at starts 105
+and 110 at all three cuts. In matched four-way comparisons at the
+two-record cut, moving start 109 → 110 adds 2…7 Count to the
+cold tail. Moving 110 → 111 then removes 11…15 Count from it.
+The three-record path keeps the seventh demand and places the
+extra time before issue close at 110. It still contains three
+demand loads after the two-record cut, so the data cannot locate
+a particular grant among them. The differing six-record delays at
+the same start in the width-93 holdout retain the additional
+request as a separate source of delay. Visible arms are observational.
+
+The ares rebuild of `99da6cd7` uses no trial flags and reproduced
+the archived width-93/94 forward packet byte for byte. Both new
+native packets passed all visit guards and matched 28/28 timing
+cells per order. At width 61 and H start 110, ares has 0…14 and
+12…15 Count of two-record tail excess in forward and reverse
+order, respectively. Three-record issue excess reaches 0 in both
+orders and extends to +13 in reverse. The six-record issue excess
+is zero in both orders, 12…15 Count below the matched console
+visits. The gap persists under the width-61 first-request control.
+
+The addressed request SHA-256 is
+`8b84bb5c72c8d5e458ef7e6ddcec853b17cd616fe4e3dd7e545f8fed9b0b3b34`.
+The ROMs, packets, widths, and per-order signed comparisons are under
+`Accu64Validation/runs/rso2-first-group-phase-8b84bb5c72c8-scoped/`.
