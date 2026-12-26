@@ -2105,6 +2105,9 @@ first field wrap, raw parity and signed Count bounds are retained.
 
 The existing first changes into a fresh field, the first wrap and
 mode restoration remain scored. The compact mailbox packet is `VPD1`.
+Each compact window also runs one guarded restart. Its independent
+cutoff bracket comes from the original 4096-Count hold, whose old-to-zero
+transition is observed entirely before the enable write.
 
 Selectors 1 and 2 sweep H_TOTAL 2047 in opposite orders. Selectors 3
 and 4 repeat the controls at 3093. Each window uses four disable
@@ -2120,8 +2123,27 @@ Running controls observe the corresponding increments without
 disabling the beam. Reenable arms place the CONTROL store on both
 sides of each opportunity and sample CURRENT either immediately or
 after a delay. A sample's full read bracket and the uncertainty in
-the beam reference select its expected value. The raw packet retains
-samples whose brackets span the edge.
+the beam reference select its expected value. The ROM obtains the original
+line cutoff from stopped-only controls at the first horizontal boundary.
+It fits each window separately and holds out the 1456-Count stop placement.
+Every resolved resume read must return line 56 before that cutoff or zero
+after it. Samples whose brackets span the cutoff remain diagnostic.
+
+A guarded restart adds reciprocal CURRENT-first and CONTROL-first visits
+for each stop placement and window. CONTROL enable targets 352 Count before
+the original horizontal boundary at H_TOTAL 2047 and 416 Count before it
+at H_TOTAL 3093. The independent stopped read and the immediate CURRENT
+visitor see 56. The reciprocal immediate CONTROL visitor reads back 2
+from the same opcode slot. The visits exchange ports 64 Count after the
+store's closing stamp. The middle CURRENT read further brackets the
+restart's effect. At +160 CURRENT has already cleared,
+while the stopped-only cutoff still lies ahead. The last CURRENT is
+zero beyond that cutoff and within the first full line measured from
+enable. This distinguishes restart clearing from the stopped line's
+expiry. Version 4 retains both additional read brackets and the original
+phase witnesses. The compact CURRENT-first representatives use stop
+placements 64 and 960.
+[SGI `rcp.h`, Video Interface registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L476)
 [Decoder](../tools/check_vi_publication.py)
 [Raw result format](results.md#text)
 [Qualification](qualification/timing-state.md#vi-current-publication-holdout)

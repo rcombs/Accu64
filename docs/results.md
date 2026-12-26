@@ -2014,11 +2014,17 @@ an edge gives the same Count bounds and raw CURRENT as a point.
 Absent edges are omitted. Result bits 0–5 follow #1233. Bit 6
 means an immediate read in the certified aperture lost the old
 CURRENT value. Bits 7–9 cover opening phase, sample validity and
-publication-cutoff mismatches. `VPD1` adds absolute Count triplets
+publication-cutoff mismatches. Bit 10 marks an absent cutoff reference
+or a guarded sample too close to it. `VPD1` adds absolute Count triplets
 for the fixed CONTROL store and first CURRENT read to the compact
 trace. Parameterized `VPS1` scopes add the read order, beam-relative
 cut, both window modes, earlier and later samples, and the posted
-reenable write. [Decoder](../tools/check_vi_publication.py)
+reenable write. Versions 3 and 4 append the guarded restart's middle
+and later CURRENT brackets. In `VPD1` the trailer also holds the two
+compact restart visits. In `VPS1` the rapid visits are in the main
+row array, with their extra brackets in visit order. Version 4 adds the
+reciprocal CONTROL-first scoped visits, whose middle read is CURRENT.
+[Decoder](../tools/check_vi_publication.py)
 
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
