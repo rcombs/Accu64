@@ -1,0 +1,25 @@
+#ifndef ACCU64_SI_UPLOAD_SUCCESSOR_LAYOUT_H
+#define ACCU64_SI_UPLOAD_SUCCESSOR_LAYOUT_H
+
+#include "si_upload_store_layout.h"
+
+#define PUS_SCOPE 0x158
+#define PUS_REFERENCE 0
+#define PUS_GUARD 12
+#define PUS_PRE_STATUS 16
+#define PUS_PRE_MI 20
+#define PUS_FIRST_OFFER 24
+#define PUS_FIRST_RETURN 36
+#define PUS_FIRST_EDGES 48
+#define PUS_FIRST_ACK 80
+#define PUS_SECOND_OFFER 96
+#define PUS_SECOND_RETURN 108
+#define PUS_SECOND_EDGES 120
+#define PUS_SECOND_ACK 152
+#define PUS_READS 168
+#define PUS_READ_COUNT 3
+#define PUS_SOURCE 216
+#define PUS_ANCHOR 220
+#define PUS_TRACE_BYTES 224
+
+#endif

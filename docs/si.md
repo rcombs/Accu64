@@ -1539,6 +1539,39 @@ python3 tools/scope_mailbox.py select accu64.z64 pif-upload-store.z64 559 000000
 python3 tools/check_si_upload_store.py --check mailbox.bin
 ```
 
+### Successors to a quiet WR64B
+
+`RUN 559 00000158` selects PUS1 on NTSC. A settled quiet PIF
+guard supplies the serial phase, as in PUC1. The first WR64B uploads a
+guarded FE-only packet with command byte zero. Both successors ACK
+that transfer, stage the same second RDRAM address, and issue at the
+same store PC. WR64B uploads the second guarded packet. The reference
+SW makes the identical change to one inert PIF word.
+
+Each reciprocal visit runs the first reachable offer after ACK and
+address setup, 16 and 17 serial words from the projected first
+half-period, and a 4,128 Count settled control. The two middle cuts
+straddle the proposed 16.5-word recovery floor. The quiet guard and
+earliest joint terminal bracket select the projected half-period
+for scheduling. The raw upper bracket, Count halves and guarded
+DPC origin retain the actual phase and its uncertainty.
+
+The copied worker records both offers, post-SYNC returns,
+independent BUSY and raw MI.SI brackets, and both ACKs. Three
+dependent PIF loads follow the second terminal observation.
+The ROM checks their returned words, the final PIF packet and both
+source buffers, including the untouched guards.
+It checks the dependent-read recovery bounds and requires both early
+terminal brackets to be at least eight serial words later from offer
+than the corresponding settled brackets in each traversal.
+The measured terminal intervals leave the internal acceptance
+clock open. [VR4300 User's Manual §§4.6.5, 4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 upload-successor.z64 559 158
+python3 -B tools/check_si_upload_successor.py --check upload-successor.bin
+```
+
 ### Direct PIF load after a command-free write
 
 **#559 PUR1** at `0xe0` compares a fresh WR64B upload, a direct
