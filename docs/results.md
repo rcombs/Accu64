@@ -3660,3 +3660,12 @@ Setup flags 0–5 indicate device busy, VI setup, BANK capture or RI
 state, launch or 64-load phase, loop or ring, and restoration failure.
 The timing row reports the worst absolute, cadence or contrast check
 in Count units.
+
+Parameters 2 and 3 export IRG1 version 2. Each prefix records two
+Count triplets, the shared DPC origin, the loop variant, the terminal
+ring pointer, the initial post-close RI read and two chains of BANK
+transition brackets. Each transition includes the preceding and
+following raw RI reads with their read brackets. The decoder
+reports CPU clocks and projects compatible opportunity windows
+using the runs of brackets on both sides.
+[Prefix fixture and selectors](memory.md#read-prefixes-across-successive-bank-opportunities)

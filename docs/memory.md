@@ -158,6 +158,42 @@ and has a 24–48 Count band for both unrolls. The 64-load endpoint
 also distinguishes the short-period windows that pass the first
 opportunity from the windows that finish before it.
 
+#### Read prefixes across successive BANK opportunities
+
+Run #2518 with parameter `2` or `3` for the precision scopes in
+reciprocal order. They use the same uncached page, circular ring
+and three-slot loop control. Each launch finishes one designated
+prefix. The full groups preserve the original branch cadence.
+The last group falls through to a straight tail that closes directly
+after the designated dependent load. The 32-load padded arm puts
+three register-only slots after the first 16 loads of each group
+so its spacing matches the 16-load branch arm.
+
+The sampler warms its copied code and live record before polling RI.
+Four transition brackets precede the train and four follow it. Each
+bracket retains both RI reads and their Count stamps. The opening
+uses the midpoint of the last rising BANK bracket and phase 2
+relative to the in-fixture DPC origin. The opening and dependent-use
+close have Count triplets. Only the scheduled loads and register
+instructions execute between them. H_SYNC 2047 is the main arm,
+with H_SYNC 3093 as the period control. VI fetch and DMA stay idle,
+and refresh remains enabled.
+
+The +192 Count schedule covers the first five expected opportunities.
+The 175 and 209 Count leads move the second collision relative to the
+225-load cut. The 109 Count lead targets the 16-only branch after
+112 loads, with an equal-spacing register-pad comparison. The ROM
+checks the quiet cadence and timing flanks while the decoder retains
+the mixed boundaries. Projected opportunity windows provide timing
+comparisons across prefixes. A BANK sample records the bit at the
+read and a projected window places a possible opportunity between
+the observations.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 irg-prefix.z64 2518 2
+python3 tools/check_idle_ring.py mailbox.bin --check
+```
+
 `SYNC` is a NOP on the VR4300; it does not establish write-buffer or RDRAM
 completion. The historical `mem.store-drain` names identify CPU store
 instruction windows, with data checks afterward. They must not be read as
