@@ -1205,6 +1205,49 @@ The addressed request SHA-256 is
 The scoped archive is `Accu64Validation/runs/si-rd64-first-data-slip-cdf4f0227fbb/`.
 [Fixture and decoder](../si.md#first-destination-word-and-rd64b-retirement)
 
+### PUS1 quiet upload successors
+
+NTSC #559 selector `0x158` follows a guarded FE-only command-zero
+WR64B with either another WR64B or a direct SW that changes the same
+inert word. Both actors stage the second source after the first ACK
+and use the same offer PC `0x8020f200`. The first source is
+physical `0x20eba0` and the second is `0x20ec20`. A guarded DPC
+origin labels the CPU/RCP residue. The quiet PIF guard supplies the
+serial phase and the first terminal brackets identify the half-period
+used to schedule the second offer.
+
+The first reachable second offer is separated from the settled offer
+by more than eight serial periods in both independent offer-to-BUSY
+and offer-to-MI.SI comparisons for each treatment and traversal.
+Both actors return through SYNC two CPU clocks after the store. The
+16- and 17-word gates issue at 1,537 and 1,633 CPU clocks from the
+projected first terminal. The settled gate issues at 8,257. The
+three dependent PIF loads and all payload and ACK checks pass.
+These brackets establish delayed completion after an early offer.
+The exact internal PIF acceptance time remains unresolved.
+
+All 16 visits passed on the cold scope and on both warm
+dispatches. Across the phase-matched pairs, the earliest WR64B's
+additional offer-to-BUSY interval was +580 to +713 Count, and
+offer-to-MI.SI was +585 to +708. SW gave +635.5 to +823.5 and
++640.5 to +844.5 Count, respectively.
+
+The original warm capture exposed a layout-sensitive SOW1
+predecessor before the recent restore. The warmed path now owns
+the first status and MI reads, normal ACK and restore entry.
+Both compact rows pass with their existing timing limits.
+PXR1 and PXS1 also exposed refresh-adjacent WR64B deferrals
+with initial SI_STATUS 0x469. They now qualify at the same
+guard-relative openings between projected BANK opportunities.
+Their existing timing grades are unchanged. The scoped archive
+retains the original failures, setup scouts and final captures.
+
+The addressed request SHA-256 is
+`dc7b2ffed5a8f4983b644f0108adb68cef087d3d3de859c216b5d660c893e58f`.
+The scoped archive is
+`Accu64Validation/runs/si-quiet-upload-successor-dc7b2ffed5a8-scoped/`.
+[Fixture and decoder](../si.md#successors-to-a-quiet-wr64b)
+
 ### RDS1 steered RD64B admission and recovery
 
 The NTSC #559 `0x104` packet used the same FE-only command-0
