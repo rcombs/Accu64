@@ -1888,7 +1888,7 @@ ID | Test | Run | Registration
 ID | Test | Run | Registration
 ---:|---|---|---
 4000 | vi.clock-drift (B to stop) | [`vdr_record`](../src/vi/vi_clock_recorder.inc#L104) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L252)
-4001 | cpu.dcache-visible-dirty-read-recovery (CPU clocks) | [`vdr_test`](../src/dcache/visible_dirty_read.inc#L581) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L51)
+4001 | cpu.dcache-visible-dirty-read-recovery (CPU clocks) | [`vdr_test`](../src/dcache/visible_dirty_read.inc#L583) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L51)
 4002 | ri.uncached-register-turn (CPU clocks) | [`test`](../src/rdram/ri_register_turn.c#L307) | [`ri_register_turn.c`](../src/rdram/ri_register_turn.c#L403)
 4003 | ri.low-high-anchor-service (CPU clocks) | [`anchor_service_test`](../src/rdram/ri_anchor_service.inc#L447) | [`ri_anchor_service.inc`](../src/rdram/ri_anchor_service.inc#L479)
 4004 | ri.missed-bank-ram-effect (CPU clocks) | [`rmb_test`](../src/rdram/ri_missed_bank.inc#L271) | [`ri_missed_bank.inc`](../src/rdram/ri_missed_bank.inc#L408)

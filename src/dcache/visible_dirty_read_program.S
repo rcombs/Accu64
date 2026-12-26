@@ -1,5 +1,6 @@
 #include "visible_dirty_read_layout.h"
 #include "cpu/count_phase_gate.inc"
+#include "visible_dirty_read_apertures.inc"
 
     .set noreorder
     .section .rodata.visible_dirty_read,"a",@progbits
@@ -10,54 +11,7 @@ vdr_image:
     b       .Lprepare
      nop
 
-    .balign 32
-.Lrunway:
-    .rept 5
-    nop
-    .endr
-    b       .Lopen
-     nop
-
-.Lopen:
-    mfc0    $t0,$9
-    nop
-    nop
-    mfc0    $t1,$9
-    nop
-    nop
-    nop
-    nop
-    mfc0    $t2,$9
-vdr_load:
-    lw      $a2,0($s1)
-    or      $a2,$a2,$zero
-    jr      $s3
-     nop
-
-vdr_pad:
-    .rept VDR_PAD_CLOCKS
-    nop
-    .endr
-    mfc0    $t3,$9
-    nop
-    nop
-    mfc0    $t4,$9
-    nop
-    nop
-    nop
-    nop
-    mfc0    $t5,$9
-vdr_peer:
-    lw      $v0,0($s2)
-    or      $v0,$v0,$zero
-vdr_close:
-    mfc0    $t6,$9
-    nop
-    nop
-    mfc0    $t7,$9
-    nop
-    nop
-    mfc0    $t8,$9
+    vdr_apertures .Lrunway,.Lopen,vdr_load,vdr_pad,vdr_peer,vdr_close
 
     /* Observe the refill's tags before the untimed reads that verify all
        16 demand bytes. Scratch stores cannot evict either tested index. */

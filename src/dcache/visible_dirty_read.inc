@@ -578,10 +578,17 @@ static void vdr_score_release(struct accu_result *result, const struct vdr_repor
     }
 }
 
+#include "quiet_peer_return.inc"
+
 static void vdr_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned profile = accu_test_argument();
+    if (profile >= QPR_FORWARD && profile <= QPR_COMPACT) {
+        qpr_scope(result, profile);
         return;
     }
     if (!accu_probe_claim_ai_video(result))
@@ -711,6 +718,7 @@ static const struct accu_parameter_range vdr_ranges[] = {
     {3, 3, 1, "Admission"},
     {4, 4, 1, "Reverse admission"},
     {VDR_RELEASE_FORWARD, VDR_RELEASE_REVERSE, 1, "VI release"},
+    {QPR_FORWARD, QPR_COMPACT, 1, "Quiet peer"},
 };
 static const struct accu_parameters vdr_parameters = {
     .ranges = vdr_ranges, .range_count = sizeof vdr_ranges / sizeof *vdr_ranges,
