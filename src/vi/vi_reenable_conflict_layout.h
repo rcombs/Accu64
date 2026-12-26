@@ -1,0 +1,21 @@
+#ifndef ACCU64_VI_REENABLE_CONFLICT_LAYOUT_H
+#define ACCU64_VI_REENABLE_CONFLICT_LAYOUT_H
+
+#define VRC_DEST 0
+#define VRC_ORIGIN 4
+#define VRC_PHASE 8
+#define VRC_STOP 12
+#define VRC_DIRTY 16
+#define VRC_SEED 20
+#define VRC_PRE 24
+#define VRC_POST 40
+#define VRC_OPEN 56
+#define VRC_CUTS 68
+#define VRC_WORD 108
+#define VRC_CURRENT 112
+#define VRC_BACKING 116
+#define VRC_WORK_BYTES 124
+#define VRC_FRAME 0x300
+#define VRC_VICTIM 0x120
+
+#endif
