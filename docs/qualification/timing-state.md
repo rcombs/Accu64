@@ -3100,6 +3100,42 @@ Addressed request SHA-256
 `caf1fec0a4414310f3ab7090e98c1b238622d16b2fb773ff7418811fec03430e`.
 [Fixture and decoder](../refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
 
+### ROS1 exact six-slot return and independently permuted holdout
+
+The scored follow-up passes 1,156/1,156 visits on both new
+direct SummerCart64 boots at H_SYNC 2047 and 868/868 at 3093.
+Each 2047 boot adds 246 held-out register observations after
+the 382 training-side timing or marker constraints. The 3093
+boot adds 174 after 310. The common fit accommodates both
+BANK directions, every DPC issue phase, and exact quiet
+controls. The read cutoff and neighboring BANK polling epoch
+have independent origins with a shared period.
+
+| Capture | One compatible period from the host fit, CPU clocks per line | Scoped time |
+| --- | ---: | ---: |
+| 2047 forward | 3944.002782638 | 919 ms |
+| 2047 reverse | 3944.002938314 | 918 ms |
+| 3093 | 5958.371773629 | 908 ms |
+
+These are feasible witnesses after the holdout, with the
+period left free in the cartridge verdict. The independent
+rational checker also reproduces feasibility on all three
+prior console captures. Both pinned emulators return all
+1,156 functional visits and fail the cartridge's training
+fit. Ares matches the exact quiet controls, which isolates
+its discrepancy to the fitted near-edge response. The original
+#2497 Default and RBH1 scopes pass on the same source.
+
+The measurements use enabled refresh. The separate enable
+crossover remains open because [RHE1](../refresh.md#refresh-disable-at-the-bank-edge)
+shows that a disable near BANK can stall the bus.
+
+Forward ROM SHA-256
+`fc5f97f84aaf1b6f3758557f42006b603e7a00c36ef742e3c30a45bd7ca2c1dc`.
+Addressed request SHA-256
+`1a3aedd20394d951b866b8e38141256947009defce8653adc49759a1a6bbcac5`.
+[Scoring and phase reference](../refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
+
 ## RCD1 cached and uncached BANK admission
 
 The two #2497 RCD1 profiles each passed 492 visits on two independent
