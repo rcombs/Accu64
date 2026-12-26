@@ -321,7 +321,7 @@ static void score(void)
             const unsigned b_lo = b->open[0] - b->edge[1], b_hi = b->open[0] - b->edge[0];
             if (a_hi < b_lo || b_hi < a_lo)
                 r->flags |= BAD_PHASE;
-            pass &= accu_timing_in_range((int32_t)r->clocks - w->clocks, 0, 0);
+            pass &= accu_timing_in_range((int64_t)r->clocks - w->clocks, 0, 0);
         }
         if (!pass)
             r->flags |= BAD_TIMING;
