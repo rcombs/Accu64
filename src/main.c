@@ -270,10 +270,22 @@ static __attribute__((noinline)) void read_usb(void *data, int bytes)
         clear_idle_pi_interrupt();
 }
 
+static bool startup_usb_pending;
+
 static __attribute__((noinline)) unsigned long poll_usb(void)
 {
     const bool owned = usb_owns_pi_completion();
-    const unsigned long header = usb_poll();
+    const bool sc64 = usb_getcart() == CART_SC64;
+    /* The SDK can retain a bogus header after a failed SC64 read. Check
+     * for a complete packet before starting a transfer. A command handed
+     * off by the startup menu is already buffered in the SDK. */
+    unsigned long header = 0;
+    if (!sc64 || startup_usb_pending || accu_sc64_usb_read_pending()) {
+        header = usb_poll();
+        if (sc64 && !header)
+            usb_purge();
+    }
+    startup_usb_pending = false;
     if (owned)
         clear_idle_pi_interrupt();
     return header;
@@ -2011,8 +2023,13 @@ static bool startup_progress_command(unsigned long header)
 {
     char command[24];
     unsigned length = USBHEADER_GETSIZE(header);
-    if (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || length < sizeof "PROGRESS ON" - 1 ||
-            length >= sizeof command)
+    /* The menu also discards non-command packets. They must leave a
+     * preselected cold capture's countdown running. */
+    if (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || !length || length >= USB_COMMAND_BYTES) {
+        usb_purge();
+        return true;
+    }
+    if (length < sizeof "PROGRESS ON" - 1 || length >= sizeof command)
         return false;
     read_usb(command, length);
     if (!terminate_usb_command(command, length) || !progress_command(command)) {
@@ -2367,8 +2384,10 @@ static bool startup_countdown(void)
     for (;;) {
         (void)get_ticks(); /* The startup menu can stay open across Count wraps. */
         unsigned long header = usb_available ? poll_usb() : 0;
-        if (header && !startup_progress_command(header))
+        if (header && !startup_progress_command(header)) {
+            startup_usb_pending = true;
             return false;
+        }
         joypad_poll();
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         if (memtest) {

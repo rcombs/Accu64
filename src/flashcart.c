@@ -26,7 +26,9 @@ enum {
     SC64_BUSY = 1u << 31,
     SC64_ERROR = 1u << 30,
     SC64_VERSION_GET = 'V',
+    SC64_USB_READ_STATUS = 'u',
     SC64_USB_WRITE_STATUS = 'U',
+    SC64_USB_READ_BUSY = 1u << 31,
     SC64_USB_WRITE_BUSY = 1u << 31,
 };
 
@@ -83,6 +85,17 @@ bool accu_sc64_wait_usb_write(void)
             return true;
     } while ((uint32_t)(TICKS_READ() - start) < timeout);
     return false;
+}
+
+bool accu_sc64_usb_read_pending(void)
+{
+    if (!sc64_command(SC64_USB_READ_STATUS, TICKS_READ(), TICKS_FROM_MS(10)))
+        return false;
+
+    const uint32_t status = io_read(SC64_DATA0);
+    const unsigned type = status & 0xff;
+    const uint32_t size = io_read(SC64_DATA1) & 0x00ffffffu;
+    return !(status & SC64_USB_READ_BUSY) && type >= DATATYPE_TEXT && type <= DATATYPE_RDBPACKET && size;
 }
 
 static void capture_sc64_firmware(void)
