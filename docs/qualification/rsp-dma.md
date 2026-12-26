@@ -5347,6 +5347,56 @@ keeps the exact ROMs, phase-matched comparisons and warm holdouts.
 Addressed request SHA-256
 `731ef90663fd5f3aed2d440ae649a3f80b3f03fccb06a8d11a7178ca0420ed67`.
 
+## BBR1 precise read train
+
+The [compare-edge profiles](../rsp.md#compare-edge-parked-read-train)
+passed 544 visits each with an NTSC Expansion Pak and direct
+SummerCart64 boot. The halfline-142 compare was bracketed in 5 Count
+and every opening retained its requested DPC phase, 0 or 3. The
+timed uncached LW stayed at `0x801ea27c`. The packet retains the
+RI BANK samples on both sides of each train and the paired H-closed
+controls. Compact #2869, the older #2840:7 profile, and the
+#2840:0xB cadence scope all passed.
+
+| Scheduled opening age (Count) | Qualified timing on original hardware |
+| ---: | --- |
+| 365 | First read takes 50 CPU clocks in both rings |
+| 379 | First read takes 50. Through two reads, visible excess is +19…+25 clocks in the other ring and +27…+30 in the same ring |
+| 397 | The visible first read takes 81–90 clocks against 50 with H closed |
+
+At +391 the first forward scout contained valid 50- and 93–96-clock
+first reads, which failed its provisional exact first-read grade.
+The reciprocal scouts showed both outcomes. The +397 cut delays the
+opening enough to exercise the first-read stall. The +391 visits keep
+the mixed timing as observations.
+
+At +379 the 0-to-3-NOP increase in the 11-load same-bank minus
+other-bank excess is +51…+60 clocks in the scored captures. The
+3-NOP other-bank excess is +36…+40 there. At +391 the equivalent
+other-bank excess is +75…+81 and the bank contrast can fall to zero
+or reverse. Prefixes 10 and 12 retain the neighboring measurements.
+
+At +365 in the scored forward order and phase 0, both pinned
+emulators match the two-load other-bank result. At 27 loads, ares is
+57 clocks later than the console and Mupen matches. At 28 and 29
+loads both are 37 clocks earlier. These comparisons share a beam
+aperture, refresh configuration and the visible RI BANK endpoints.
+The empty controls have exact timing. The changing residual leaves
+the affected later boundaries observable without assigning
+individual VI grants. Both trials passed both precision profiles.
+Their rebuilt forward control packets also matched the supplied
+older BBR1 packets byte for byte.
+
+| Order | Scoped ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `94520f5335863e6e6b9cb3b08330af1f9f668a960f34ca6aec8b46b4820b2ebb` | `9f85ee0fc4a591057ba1dd55119cca588bca224624ae0752ab191d442f870740` |
+| Reverse | `2e79dcb14f612b7016259aa4da073585841e0bc8b36014e8bdd27585655dd52a` | `5fee6b37eb3d3b03012bee0ee5257a862f66da4ed73656c3203699d23e0944d5` |
+
+The addressed request SHA-256 is
+`dfce0064020a9aad782fc6d70e2de36c458409f49e8cee0e042cc60a8f3d3cb0`.
+The full measurements and replay manifests are under
+`Accu64Validation/runs/bbr1-precise-read-train-dfce0064020a-scoped/`.
+
 ## BBR1 vertical preload with H closed
 
 Two independent NTSC direct SummerCart64 boots passed all 160 visits
