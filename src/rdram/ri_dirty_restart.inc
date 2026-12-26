@@ -1,6 +1,7 @@
 #include "ri_dirty_restart_layout.h"
 #include "fault.h"
 #include "rdp/rdp_test.h"
+#include "ri_collision_layout.h"
 #include "scope_mailbox.h"
 
 enum {
@@ -45,6 +46,17 @@ static const uint16_t dsr_mix_leads[] __attribute__((section(".rodata.dsr_mix_le
 static const uint16_t dsr_stream_leads[] = {DSR_STREAM_QUIET, 1696, 1728, 1752, 1776, 1784, 1792, 1800, 1816, 1832};
 static const uint8_t dsr_stream_prefixes[] = {7, 8, 9, 10, 12, 16, DSR_STREAM_LINES};
 static const uint8_t dsr_stream_dirty_starts[] = {DSR_STREAM_LINES, DSR_STREAM_CLEAN_PREFIX, 0};
+static const uint8_t dsr_clock_prefixes[] = {9, 10, 11, 12, 13, 16, DSR_STREAM_LINES};
+enum {
+    DSR_CLOCK_FIRST = 1660, DSR_CLOCK_STEP = 3, DSR_CLOCK_LEADS = 25, DSR_CLOCK_PHASE = 4,
+    DSR_CLOCK_ARMS = 2 * ARRAY_COUNT(dsr_clock_prefixes),
+    DSR_CLOCK_STREAMS = (1 + DSR_CLOCK_LEADS) * DSR_CLOCK_ARMS,
+    DSR_CLOCK_MARK_FIRST = -48, DSR_CLOCK_MARK_OFFSETS = 61,
+    DSR_CLOCK_MARKERS = 3 * DSR_CLOCK_MARK_OFFSETS,
+    DSR_CLOCK_GROUP = DSR_CLOCK_STREAMS + DSR_CLOCK_MARKERS,
+    DSR_CLOCK_ROWS = 2 * DSR_CLOCK_GROUP,
+    DSR_CLOCK_LOAD_CYCLES = 9,
+};
 enum { DSR_PEN_LOCAL, DSR_PEN_OTHER, DSR_PEN_RESIDENT, DSR_PEN_PLACEMENTS };
 enum { DSR_MIX_BEFORE, DSR_MIX_PEN, DSR_MIX_FINAL, DSR_MIX_CUTS };
 static const uint8_t dsr_pair_geometries[] = {DSR_BEFORE, DSR_ALLOC, DSR_ALLOC_DWELL};
@@ -109,6 +121,24 @@ struct dsr_pen_row {
     struct dsr_space_row shot;
     uint32_t prime_tag;
 };
+/* The independent ROS1 image consumes this input and returns its full
+   register trace. It runs in separate visits from the SW image. */
+struct dsr_clock_read { uint32_t lo, ri, hi; };
+struct dsr_clock_marker {
+    struct dsr_clock_read pre[RCS_PRE_COUNT], post[RCS_POST_COUNT], confirm[2];
+    uint32_t stamp[6];
+    struct dsr_clock_read prime;
+    uint32_t value, tag_before, tag_after, forecast, stage, origin, phase, port, bank;
+    int32_t offset;
+    uint32_t kind, prime_port, sampler, load, reserved[2], period;
+};
+struct dsr_clock_row {
+    uint32_t is_marker, flags;
+    union {
+        struct dsr_space_row stream;
+        struct dsr_clock_marker marker;
+    };
+};
 struct dsr_packet {
     uint32_t magic, version, parameter, flags, complete, expected, stride, elapsed;
     uint32_t code, store, restart, target, victim, origin, boot_stamp, boot_vertical, boot_horizontal;
@@ -120,6 +150,7 @@ struct dsr_packet {
         struct dsr_pen_row pen[DSR_PEN_ROWS];
         struct dsr_row mix[DSR_MIX_ROWS];
         struct dsr_space_row stream[DSR_STREAM_ROWS];
+        struct dsr_clock_row clock[DSR_CLOCK_ROWS];
     };
 };
 
@@ -140,9 +171,17 @@ extern const uint32_t dsr_mix_image[], dsr_mix_store[], dsr_mix_restart[], dsr_m
 extern const uint32_t dsr_stream_image[], dsr_stream_store[], dsr_stream_restart[], dsr_stream_fall_image[];
 extern const uint32_t dsr_grid_load_slot[], dsr_grid_branch_slot[], dsr_grid_save_slot[], dsr_grid_gate[];
 extern const uint32_t dsr_grid_load[], dsr_grid_save[];
+extern const uint32_t ros_sampler[], ros_load[];
 
 ACCU_SCRATCH_CHECK(dsr_code, DSR_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(dsr_live, DSR_WORK_BYTES, 8);
+ACCU_SCRATCH_BEFORE(dsr_live, grant_release_code);
+_Static_assert(RCD_BYTES <= ACCU_grant_release_code_BYTES && !(ACCU_grant_release_code_OFFSET & 31) &&
+               sizeof(struct dsr_clock_marker) <= DSR_WORK_BYTES &&
+               offsetof(struct dsr_clock_marker, stamp) == RCD_STAMP &&
+               offsetof(struct dsr_clock_marker, forecast) == RCD_EDGE &&
+               offsetof(struct dsr_clock_marker, period) == RCD_SLOT_VALUE &&
+               sizeof(struct dsr_clock_row) == 220, "DSR1 independent marker and packet layout");
 ACCU_SCRATCH_BEFORE(dsr_code, dsr_live);
 _Static_assert(sizeof(struct dsr_trace) == DSR_TRACE_BYTES && sizeof(struct dsr_live) == DSR_WORK_BYTES &&
                offsetof(struct dsr_trace, pre) == DSR_PRE && offsetof(struct dsr_trace, open) == DSR_OPEN &&
@@ -838,6 +877,25 @@ static void dsr_stream_sweep(struct dsr_packet *p, unsigned parameter, uint32_t 
     }
 }
 
+static void dsr_score_stream_visit(struct accu_result *result, const struct dsr_row *row)
+{
+    const struct dsr_trace *const s = &row->trace;
+    /* Quiet cadence in half-clocks: 93 per allocation and another 48
+       for the preceding dirty replacement. The last replacement
+       adds nothing at the terminal tap. The opening phase fixes
+       the rounding. */
+    const int lines = s->tail;
+    const int dirty_returns = lines > s->dirty ? lines - s->dirty - 1 : 0;
+    const int quiet = (93 * lines + 48 * dirty_returns + 1 - row->phase / 2) / 2;
+    const int quiet_drain = quiet + 8;
+    int age_lo, age_hi;
+    if (s->lead == DSR_STREAM_QUIET ||
+        (dsr_bank_offer_age(s, quiet_drain, &age_lo, &age_hi) && age_hi <= -16)) {
+        accu_timing_check(result, dsr_clocks(s->open, s->close) - quiet, 0, 0);
+        accu_timing_check(result, dsr_clocks(s->open, s->cut) - quiet_drain, 0, 0);
+    }
+}
+
 static void dsr_score_stream(struct accu_result *result, const struct dsr_packet *p)
 {
     for (unsigned i = 0; i < p->complete; i += DSR_STREAM_ARMS) {
@@ -849,24 +907,13 @@ static void dsr_score_stream(struct accu_result *result, const struct dsr_packet
             lo = opening < lo ? opening : lo;
             hi = opening > hi ? opening : hi;
 
-            /* Quiet cadence in half-clocks: 93 per allocation and
-               another 48 for the preceding dirty replacement. The last
-               replacement in the prefix adds nothing at the terminal
-               tap. The DPC-derived opening phase fixes the rounding. */
-            const int lines = s->tail;
-            const int dirty_returns = lines > s->dirty ? lines - s->dirty - 1 : 0;
-            const int quiet = (93 * lines + 48 * dirty_returns + 1 - entry->row.phase / 2) / 2;
-            const int quiet_drain = quiet + 8;
-            int age_lo, age_hi;
-            if (s->lead == DSR_STREAM_QUIET ||
-                (dsr_bank_offer_age(s, quiet_drain, &age_lo, &age_hi) && age_hi <= -16)) {
-                accu_timing_check(result, dsr_clocks(s->open, s->close) - quiet, 0, 0);
-                accu_timing_check(result, dsr_clocks(s->open, s->cut) - quiet_drain, 0, 0);
-            }
+            dsr_score_stream_visit(result, &entry->row);
         }
         accu_timing_check(result, hi - lo, 0, 4);
     }
 }
+
+#include "ri_dirty_stream_clock.inc"
 
 static void dsr_score_mix(struct accu_result *result, const struct dsr_packet *p, bool grid)
 {
@@ -1162,7 +1209,8 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     const bool late = parameter == DSR_LATE_FORWARD || parameter == DSR_LATE_REVERSE;
     const bool spacing = parameter == DSR_SPACE_FORWARD || parameter == DSR_SPACE_REVERSE;
     const bool pen = parameter == DSR_PEN_FORWARD || parameter == DSR_PEN_REVERSE;
-    const bool stream = parameter == DSR_STREAM_FORWARD || parameter == DSR_STREAM_REVERSE;
+    const bool clock = parameter == DSR_CLOCK_FORWARD || parameter == DSR_CLOCK_REVERSE;
+    const bool stream = clock || parameter == DSR_STREAM_FORWARD || parameter == DSR_STREAM_REVERSE;
     const bool grid = parameter == DSR_GRID_FORWARD || parameter == DSR_GRID_REVERSE;
     const bool mixed = grid || parameter == DSR_MIX_FORWARD || parameter == DSR_MIX_REVERSE;
     const bool paired = late || parameter == DSR_PAIR_FORWARD || parameter == DSR_PAIR_REVERSE;
@@ -1173,12 +1221,14 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
     memset(p, 0, offsetof(struct dsr_packet, rows));
     p->magic = DSR_MAGIC;
-    p->version = stream ? 11 : grid ? 10 : mixed ? 9 : pen ? 8 : spacing ? 7 : late ? 6 : paired ? 5 :
+    p->version = clock ? 13 : stream ? 11 : grid ? 10 : mixed ? 9 : pen ? 8 : spacing ? 7 : late ? 6 : paired ? 5 :
                  admission ? 4 : ladder ? 3 : 2;
     p->parameter = parameter;
-    p->expected = stream ? DSR_STREAM_ROWS : mixed ? DSR_MIX_ROWS : pen ? DSR_PEN_ROWS : spacing ? DSR_SPACE_ROWS : late ? DSR_LATE_ROWS :
+    p->expected = clock ? DSR_CLOCK_ROWS : stream ? DSR_STREAM_ROWS :
+                  mixed ? DSR_MIX_ROWS : pen ? DSR_PEN_ROWS : spacing ? DSR_SPACE_ROWS : late ? DSR_LATE_ROWS :
                   paired ? DSR_PAIR_ROWS : admission ? DSR_ADMIT_ROWS : ladder ? DSR_LADDER_ROWS : DSR_ROWS;
-    p->stride = pen ? sizeof(struct dsr_pen_row) : spacing || stream ? sizeof(struct dsr_space_row) : sizeof(struct dsr_row);
+    p->stride = clock ? sizeof(struct dsr_clock_row) : pen ? sizeof(struct dsr_pen_row) :
+                spacing || stream ? sizeof(struct dsr_space_row) : sizeof(struct dsr_row);
     p->elapsed = refresh_count();
     p->code = DSR_CODE;
     const uint32_t *const source = stream ? dsr_stream_image : mixed ? dsr_mix_image : pen ? dsr_pen_image : spacing ? dsr_space_image :
@@ -1228,7 +1278,9 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
         dsr_mix_install(image, false, true);
     else
         dsr_install(image, source, installed_words);
-    if (stream)
+    if (clock)
+        dsr_clock_sweep(p, parameter, image);
+    else if (stream)
         dsr_stream_sweep(p, parameter, image);
     else if (mixed)
         dsr_mix_sweep(p, parameter, grid, image);
@@ -1276,7 +1328,9 @@ void accu_ri_dirty_restart(struct accu_result *result, unsigned parameter)
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
-    if (stream)
+    if (clock)
+        dsr_score_clock(result, p);
+    else if (stream)
         dsr_score_stream(result, p);
     else if (mixed)
         dsr_score_mix(result, p, grid);

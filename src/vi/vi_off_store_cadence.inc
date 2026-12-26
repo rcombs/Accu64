@@ -324,7 +324,8 @@ vsc_run(struct accu_result *result, uint32_t parameter)
 static void refresh_field_test(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
-    if (parameter >= DSR_FORWARD && parameter <= DSR_STREAM_REVERSE)
+    if ((parameter >= DSR_FORWARD && parameter <= DSR_STREAM_REVERSE) ||
+        parameter == DSR_CLOCK_FORWARD || parameter == DSR_CLOCK_REVERSE)
         accu_ri_dirty_restart(result, parameter);
     else if (parameter == DSW_FORWARD || parameter == DSW_REVERSE)
         dsw_run(result, parameter);
@@ -343,6 +344,7 @@ static const struct accu_parameter_range vsc_parameters[] = {
     {DSR_FORWARD, DSR_GRID_REVERSE, 1, "Cold store restart"},
     {DSR_STREAM_FORWARD, DSR_STREAM_REVERSE, 1, "Cold store dirty transition"},
     {DSW_FORWARD, DSW_REVERSE, 1, "Cold single dirty write window"},
+    {DSR_CLOCK_FORWARD, DSR_CLOCK_REVERSE, 1, "Cold dirty stream with independent BANK clock"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),
