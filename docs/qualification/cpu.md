@@ -5277,6 +5277,36 @@ The request SHA-256 is
 The scoped evidence is under
 `Accu64Validation/runs/vi-closed-filter-release-phase-d4903ccee32a-scoped/`.
 
+#### VRW1 same-field release phase
+
+#2414 argument 28 passed 2,880 checks on a direct NTSC SummerCart64
+boot and on each of two warm dispatches. Compact Default passed on a
+separate cold boot and at both ends of the warm sequence. Arguments
+25–27 also passed in that sequence. Native ares and Mupen builds from
+the pinned release-phase research sources each passed 2,880 checks
+on the cold scoped ROM.
+[Fixture and phase reconstruction](../cpu.md#fractional-release-within-one-field)
+
+The new hardware captures reconstruct 288 feasible interrupt trains.
+The video-clock boundary model decides 5,062 early-read slots and agrees
+with all of them. The other 1,418 early reads are ambiguous. Under the
+constant-period assumption, the necessary interval for a fixed empty-V
+cutoff is [0.712, 0.760] RCP clocks. No arm gives opposite definite
+predictions at 0.729 and 0.740. The passing-V control gives a necessary
+interval of about [0.841, 0.876] RCP clocks.
+
+The same inference on five archived argument-26 packets decides 11,790
+reads and agrees with all of them. The earlier, longer edge, stride and
+track trains include 15 contradictions among 121,295 decidable reads.
+The largest difference from the model is 0.010838 RCP clocks. The phase
+fit and its sensitivity analysis remain host diagnostics. Each
+in-ROM early read is graded against its two qualified slots.
+
+The request SHA-256 is
+`131a598cf0a3bda695ce842fc402cb73acdd945916aa86a2d50358ec5dc9aecd`.
+The ROMs, receipts, raw captures and analysis are under
+`Accu64Validation/runs/vi-closed-filter-same-field-131a598cf0a3-scoped/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
