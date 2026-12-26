@@ -10,9 +10,9 @@ enum {
     VRS_BAD_SLOT = 1 << 15,
     VRS_MI_MASK = 0xa430000c, VRS_IP2 = 0x400, VRS_BANK_BIT = 0x10000,
 };
-static const uint8_t vrs_controls[] = {22, 25, 28, 33};
-static const uint8_t vrs_second_age[] = {22, 24, 25, 26, 28, 33};
-static const uint8_t vrs_lines[VRS_MARKS] = {38, 44, 48, 52};
+static const uint8_t vrs_controls[] __attribute__((section(".rodata.vrs_controls"))) = {22, 25, 28, 33};
+static const uint8_t vrs_second_age[] __attribute__((section(".rodata.vrs_second_age"))) = {22, 24, 25, 26, 28, 33};
+static const uint8_t vrs_lines[VRS_MARKS] __attribute__((section(".rodata.vrs_lines"))) = {38, 44, 48, 52};
 enum {
     VRS_DENSE = VRS_SHIFTS * (VRS_LAST - VRS_FIRST + 1) * VRQ_PHASES * 2,
     VRS_CONTROLS = VRS_SHIFTS * sizeof vrs_controls * VRQ_PHASES,
@@ -230,7 +230,7 @@ static bool vrs_slot_matches(const struct vrs_row *out, unsigned arm, uint32_t o
 
     const unsigned p = vrs_issue_residue(row->offer, origin), q = vrs_issue_residue(load, origin);
     const int age = vrq_age(load, false, row->offer[2]) - vrq_age(row->offer, false, row->offer[2]);
-    static const int8_t nearest[] = {0, 1, -1};
+    static const int8_t nearest[] __attribute__((section(".rodata.nearest"))) = {0, 1, -1};
     const int aligned = 2 * age + nearest[q] - nearest[p];
     if (aligned % 3)
         return false;

@@ -2,7 +2,7 @@
 
 import unittest
 
-from tools.check_vi_reenable_conflict import HEADER, REUSE_PCS, REUSE_ROW, decode
+from tools.check_vi_reenable_conflict import HEADER, HEADER_ROW, REUSE_PCS, REUSE_ROW, decode
 
 
 class RefillSpacing(unittest.TestCase):
@@ -30,3 +30,21 @@ class RefillSpacing(unittest.TestCase):
         words[54] = 1
         with self.assertRaisesRegex(ValueError, "spacing visit"):
             decode(header + REUSE_ROW.pack(*words))
+
+    def test_header_spacing_uses_the_header_close_for_demand_phase(self):
+        origin = 0xffffffd0
+        header = HEADER.pack(b"VFH1", 1, HEADER_ROW.size, 6, 1, 0, 0, origin,
+                             0x801ea000, 0x801ea204, 0x801ea234, 0x801ea270, 0x801eb120,
+                             0x8027b2b8, 0x8027b128)
+        header += REUSE_PCS.pack(0x801ea208, 0x801ea20c)
+        words = [0] * 59
+        words[:4] = [2, 2, 0, 0]
+        words[8:10] = [86, 43]
+        words[18:24] = [0x8027b128, origin, 0, 2, 0, 0x491eac16]
+        words[32:39] = [0xfffffffc, 0xfffffffd, 0, 43, 44, 64, 66]
+        words[58] = 3
+        packet = decode(header + HEADER_ROW.pack(*words))
+        self.assertTrue(packet['rows'][0]['valid'])
+        self.assertEqual(packet['rows'][0]['demand_clocks'], 43)
+        words[58] = 2
+        self.assertFalse(decode(header + HEADER_ROW.pack(*words))['rows'][0]['valid'])

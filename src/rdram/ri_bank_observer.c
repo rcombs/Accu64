@@ -176,7 +176,7 @@ static bool returned(unsigned kind, uint32_t value, uint32_t initial)
 
 static unsigned quiet_ri(unsigned phase)
 {
-    static const uint8_t clocks[] = {26, 25, 25};
+    static const uint8_t clocks[] __attribute__((section(".rodata.rbo_quiet_clocks"))) = {26, 25, 25};
     return clocks[phase % 3];
 }
 
@@ -259,7 +259,7 @@ static void score(struct accu_result *result, const struct row *r)
     if (!arms[r->arm].shot) {
         accu_timing_check(result, r->clocks, 3, 3);
     } else if (t->restart || far) {
-        static const uint8_t adjacent[] = {30, 29, 30};
+        static const uint8_t adjacent[] __attribute__((section(".rodata.rbo_adjacent"))) = {30, 29, 30};
         const unsigned expected = t->adjacent ? adjacent[t->phase % 3] : quiet_ri(t->phase);
         accu_timing_check(result, r->clocks, expected, expected);
     }
@@ -269,7 +269,7 @@ static void score(struct accu_result *result, const struct row *r)
         if (!accu_count_phase_cycles(s, &clocks))
             return;
         const unsigned residue = (2 * ((s[2] - t->origin) % 3) + s[1] - s[0] - 1) % 3;
-        static const uint8_t ram[] = {36, 35, 36};
+        static const uint8_t ram[] __attribute__((section(".rodata.rbo_ram_clocks"))) = {36, 35, 36};
         accu_timing_check(result, clocks, ram[residue], ram[residue]);
     }
 }

@@ -18,7 +18,7 @@ enum {
     PHASES = 6, ARMS = 4, STAGES = 3, CUTS = 5, ROWS = PHASES * ARMS * STAGES,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_REFRESH = 16,
     RECORDED = 1106, CONTROL = 1110, VRE_ROWS_OFFSET = 288, VRE_ROW_BYTES = 100,
-    MASK = 0x1fff, SEED = 0x491eac16, UNWRITTEN = 0x829cb7a4, ENABLE = 0x20000,
+    MASK = 0x1fff, SEED = 0x491eac16, UNWRITTEN = 0x829cb7a4, BANK = 0x10000, ENABLE = 0x20000,
     REUSE_MAGIC = 0x56465331, REUSE_OFFSET = 0x1c000, ALTERNATE = 0x40, ALT_WORD = 0x674ac281,
 };
 enum { COMPLETE, AFTER_LOG, AFTER_DEMAND };
@@ -166,17 +166,40 @@ static bool check_clock_cuts(struct vrc_row *row)
     return true;
 }
 
-static void reset_lines(uint32_t *victim, uint32_t *output, bool dirty, bool clean_displaced)
+static void reset_lines(uint32_t *victim, uint32_t *output, unsigned dirty, bool clean_displaced)
 {
     data_cache_hit_writeback_invalidate(victim, 32);
     data_cache_hit_writeback_invalidate(output - 2, 32);
     volatile uint32_t *const a = UncachedAddr(victim);
     volatile uint32_t *const b = UncachedAddr(output);
     for (unsigned i = 0; i < 8; ++i)
-        a[i] = dirty && (i == 0 || i == 5) ? UNWRITTEN : SEED;
+        a[i] = ((i == 0 && (dirty & 1)) || (i == 5 && (dirty & 2))) ? UNWRITTEN : SEED;
     for (unsigned i = 0; i < 6; ++i)
         b[i] = clean_displaced && i < 4 ? SEED : UNWRITTEN;
     __asm__ volatile("sync" ::: "memory");
+}
+
+static bool capture_visit(struct accu_result *result, struct vrc_row *r, uintptr_t entry, unsigned parameter,
+                          bool rising_bank)
+{
+    struct accu_refresh_edge edge;
+    const bool paused = rising_bank ? accu_refresh_rising_window(result, false, &edge)
+                                    : accu_refresh_window(result, false, &edge);
+    if (!paused)
+        return false;
+    const uint32_t before = refresh_read(RI_REFRESH);
+    ((vrc_worker *)entry)(WORK, CODE, parameter);
+    const uint32_t after = refresh_read(RI_REFRESH);
+    if (!accu_refresh_resume(result))
+        return false;
+    r->work = *WORK;
+    r->edge[0] = edge.lower;
+    r->edge[1] = edge.upper;
+    r->ri[0] = before;
+    r->ri[1] = after;
+    if (before != after || (before & ENABLE) || (rising_bank && !(before & BANK)) || edge.upper - edge.lower >= 160)
+        r->flags |= BAD_REFRESH;
+    return true;
 }
 
 static void check_successor(struct vrc_reuse_row *reuse, bool clean_displaced)
@@ -217,7 +240,7 @@ static bool measure(struct accu_result *result, const struct vrc_header *p, stru
     const bool clean_displaced = p->selector >= 4;
     uint32_t *const victim = (void *)p->victim;
     uint32_t *const output = (void *)p->dest[conflict];
-    reset_lines(victim, output, dirty, clean_displaced);
+    reset_lines(victim, output, dirty ? 3 : 0, clean_displaced);
     uintptr_t entry = p->code;
     if (reuse) {
         uint32_t *const next = (void *)((uintptr_t)output + (relog ? 16 : ALTERNATE));
@@ -234,21 +257,11 @@ static bool measure(struct accu_result *result, const struct vrc_header *p, stru
     *WORK = (struct vrc_work){.dest = (uintptr_t)output, .origin = p->origin,
                              .phase = r->phase, .stop = r->stage, .dirty = dirty, .seed = SEED};
 
-    struct accu_refresh_edge edge;
-    if (!accu_refresh_window(result, false, &edge))
+    const unsigned parameter = reuse ? reuse->kind | (clean_displaced ? VRC_CLEAN_DISPLACED : 0) : 0;
+    if (!capture_visit(result, r, entry, parameter, false))
         return false;
-    const uint32_t before = refresh_read(RI_REFRESH);
-    ((vrc_worker *)entry)(WORK, CODE, reuse ? reuse->kind | (clean_displaced ? VRC_CLEAN_DISPLACED : 0) : 0);
-    const uint32_t after = refresh_read(RI_REFRESH);
-    if (!accu_refresh_resume(result))
-        return false;
-    r->work = *WORK;
     if (reuse)
         reuse->next = *NEXT;
-    r->edge[0] = edge.lower;
-    r->edge[1] = edge.upper;
-    r->ri[0] = before;
-    r->ri[1] = after;
 
     data_cache_hit_writeback_invalidate(victim, 32);
     data_cache_hit_writeback_invalidate(output - 2, 32);
@@ -256,8 +269,6 @@ static bool measure(struct accu_result *result, const struct vrc_header *p, stru
     for (unsigned i = 0; i < 5; ++i)
         r->output[i] = logged[i];
 
-    if (before != after || (before & ENABLE) || edge.upper - edge.lower >= 160)
-        r->flags |= BAD_REFRESH;
     if (!check_tags(r, conflict, relog, clean_displaced))
         r->flags |= BAD_TAG;
     if (!check_clock_cuts(r))
@@ -341,7 +352,7 @@ static bool prepare(struct accu_result *result, struct vrc_header *p, unsigned s
     accu_install_code(CODE, vrc_image, bytes);
     if (reuse)
         patch_branch(vrc_before_prime, vrc_reuse_pre);
-    if (selector >= 4) {
+    if (reuse && selector >= 4) {
         const uint32_t nops[3] = {0};
         accu_install_code((void *)code_at(vrc_first_store), nops, 4);
         accu_install_code((void *)code_at(vrc_header_tail), nops, sizeof nops);
@@ -389,9 +400,15 @@ static void reuse_test(struct accu_result *result, unsigned selector)
     accu_probe_capture(ID, p, offsetof(struct vrc_reuse_packet, row) + h->count * sizeof p->row[0]);
 }
 
+#include "vi_reenable_header.inc"
+
 static void test(struct accu_result *result)
 {
     const unsigned selector = accu_test_argument();
+    if (selector >= 6) {
+        header_test(result, selector);
+        return;
+    }
     if (selector >= 2) {
         reuse_test(result, selector);
         return;
@@ -427,6 +444,7 @@ static const struct accu_parameter_range ranges[] = {
     {1, 1, 1, "Reverse compact order"}, {2, 2, 1, "Refill reuse spacing"},
     {3, 3, 1, "Reverse refill reuse spacing"},
     {4, 4, 1, "Clean displaced-line spacing"}, {5, 5, 1, "Reverse clean displaced-line spacing"},
+    {6, 6, 1, "Header-store and demand spacing"}, {7, 7, 1, "Reverse header-store and demand spacing"},
 };
 static const struct accu_parameters parameters = {
     .ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0],

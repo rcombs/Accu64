@@ -10,6 +10,9 @@
     .globl vrc_before_prime,vrc_reuse_pre,vrc_after_reload,vrc_reuse_entry
     .globl vrc_successor,vrc_successor_read,vrc_reuse_drain
     .globl vrc_header_tail
+    .globl vrc_warm_limit,vrc_prime,vrc_after_header,vrc_record,vrc_record_demand,vrc_tags
+    .globl vrc_header_pre,vrc_header_prime,vrc_header_post,vrc_header_post_return
+    .globl vrc_header_load,vrc_header_end
 vrc_image:
     move    $t0,$sp
     addiu   $sp,$a0,VRC_FRAME
@@ -34,6 +37,7 @@ vrc_image:
     lw      $a3,VRC_PHASE($s0)
     lw      $v1,VRC_DIRTY($s0)
     addiu   $t9,$a1,.Lgate_end-vrc_image
+vrc_warm_limit:
     addiu   $t1,$a1,vrc_end-vrc_image
     move    $t0,$a1
 1:  cache   0x14,0($t0)
@@ -76,6 +80,7 @@ vrc_before_prime:
     lui     $t0,0x2000
     or      $t1,$s1,$t0
 .Lvrc_prime:
+vrc_prime:
     or      $t0,$s2,$t0
     lw      $t1,12($t1)
     or      $t1,$t1,$zero
@@ -113,6 +118,7 @@ vrc_header_tail:
     sw      $s5,12($s2)
     pair $a2,$a3
     addiu   $v1,$zero,1
+vrc_after_header:
     beq     $s4,$v1,.Lrecord
      move   $v0,$zero
 vrc_reload:
@@ -136,6 +142,7 @@ vrc_drain:
     pair $t6,$t7
 
 .Lrecord:
+vrc_record:
     sw      $a0,VRC_OPEN($s0)
     sw      $a1,VRC_OPEN+4($s0)
     sw      $t8,VRC_OPEN+8($s0)
@@ -148,6 +155,7 @@ vrc_drain:
      nop
     sw      $t0,VRC_CUTS+8($s0)
     sw      $t1,VRC_CUTS+12($s0)
+vrc_record_demand:
     bnez    $s4,.Ltags
      nop
     sw      $t2,VRC_CUTS+16($s0)
@@ -157,6 +165,7 @@ vrc_drain:
     sw      $t6,VRC_CUTS+32($s0)
     sw      $t7,VRC_CUTS+36($s0)
 .Ltags:
+vrc_tags:
     sync
     tags VRC_POST
     /* Inspect backing memory before any report stores or C stack
@@ -252,4 +261,47 @@ vrc_successor_read:
     lw      $k1,0($k0)
     .balign 32
 vrc_end:
+
+    /* The header sweep copies only the compact worker and these helpers.
+       Mixed arms prepare one dirty word before either page primer. t9
+       still holds the phase-gate target and a3 the requested residue. */
+vrc_header_pre:
+    lw      $t1,VRC_HEADER_MASK($s0)
+    addiu   $t2,$zero,1
+    bne     $t1,$t2,1f
+     addiu  $t2,$zero,2
+    sw      $s5,0($s1)
+1:  bne     $t1,$t2,2f
+     lw     $t1,VRC_HEADER_KIND($s0)
+    sw      $s5,20($s1)
+2:  beqz    $t1,4f
+     lw     $k0,VRC_NEXT($s0)
+    lw      $t0,0($k0)
+    or      $t0,$t0,$zero
+    addiu   $t2,$zero,VRC_HEADER_RESIDENT
+    beq     $t1,$t2,3f
+     nop
+    cache   0x11,0($k0)
+3:  tag 0,$k0,VRC_NEXT_PRE
+4:  sync
+    lui     $t0,0x2000
+vrc_header_prime:
+    b       .
+     or     $t1,$s1,$t0
+
+vrc_header_post:
+    sync
+    tag 0,$k0,VRC_NEXT_POST
+    lui     $t0,0x2000
+    or      $t0,$k0,$t0
+    lw      $t2,0($t0)
+    sw      $t2,VRC_NEXT_BACKING($s0)
+vrc_header_post_return:
+    b       .
+     nop
+
+vrc_header_load:
+    lw      $v0,0($k0)
+    .balign 32
+vrc_header_end:
     .set pop

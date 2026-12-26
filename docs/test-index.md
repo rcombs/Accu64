@@ -1893,5 +1893,5 @@ ID | Test | Run | Registration
 4003 | ri.low-high-anchor-service (CPU clocks) | [`anchor_service_test`](../src/rdram/ri_anchor_service.inc#L447) | [`ri_anchor_service.inc`](../src/rdram/ri_anchor_service.inc#L479)
 4004 | ri.missed-bank-ram-effect (CPU clocks) | [`rmb_test`](../src/rdram/ri_missed_bank.inc#L271) | [`ri_missed_bank.inc`](../src/rdram/ri_missed_bank.inc#L408)
 4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L300) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L369)
-4006 | vi.reenable-followup-cache-conflict (CPU clocks) | [`test`](../src/vi/vi_reenable_conflict.c#L392) | [`vi_reenable_conflict.c`](../src/vi/vi_reenable_conflict.c#L437)
+4006 | vi.reenable-followup-cache-conflict (CPU clocks) | [`test`](../src/vi/vi_reenable_conflict.c#L405) | [`vi_reenable_conflict.c`](../src/vi/vi_reenable_conflict.c#L455)
 4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L304) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L389)
