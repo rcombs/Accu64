@@ -4118,6 +4118,56 @@ with the established long-walk timing grade.
 The first failure packet and both scoped verification boots are
 retained in `runs/7916145d3ec87bdb0cda078013d844a8ece29f8777cc03ec64f80d9580a8ff9c`.
 
+### ADR1 refresh collision in the long walk
+
+Original NTSC Expansion Pak direct boots of #1589/`3` and /`4`
+passed all 612 visits per order. The quiet scorer applied to 379
+visits in each order, including both far-control streams at all six
+DPC-relative phases. The full sweep takes 738–739 ms by guest
+Count. Default retains the compact clean and dirty cadence
+comparisons and the unchanged 128-line timing grades.
+
+At the original launch age the dirty walk follows the quiet
+recurrence through 80 loads. The first delay at 81 loads is 58–59
+CPU clocks in both visit orders, and remains 58–59 through the 128
+load cut. At +16, +24 and +32 Count the first delayed return is
+at prefix 80 for every phase. At +8 Count the boundary includes
+both 80 and 81. The clean walk follows the quiet recurrence
+throughout. The drain adds the same two clocks after the closing
+triplet on every visit, with no additional refresh excess at SYNC.
+
+The three post-walk BANK observations produce a 20–38 Count
+projection width across the two orders. Intersections are narrower
+than the best single projected bracket in 536 forward and 558
+reverse visits. The initial scout exposed a gap of two VI lines
+between BANK toggles. Its next observed polarity had changed once,
+and the 79-load duration still matched the quiet recurrence. The
+final calculation labels each observation by its actual VI line
+and retains any skipped toggle as a gap. The refresh brackets
+leave the ordering within a dirty replacement unresolved.
+
+The integrated Default control passed all 420 visits. Its 128-load
+clean walk returned in 4,801–4,802 clocks and the dirty walk in
+9,051–9,052. The spacing and blank-geometry holdouts passed all
+192 and 288 visits respectively.
+
+The rebuilt ares `d1e095b7` and Mupen64Plus `d9def020` candidates
+passed the scored quiet portions of both new scopes. At matched
+opening phases and overlapping BANK brackets, both follow the
+original hardware through 80 dirty loads at the original age.
+The first native timing difference from hardware is at 81 loads,
+where ares adds 6–12 clocks and Mupen64Plus adds 8–14. That excess
+persists at the 128-load cut. The ares executable was rebuilt
+from the named source tree and has a different binary hash from
+the archived a108 executable.
+
+The addressed request SHA-256 is
+`418ad7a608a9232a2a555852789f9b759c64177fff9ff41b169d0e04c075c990`.
+Exact ROMs, the raw packets, the reconstructed launch brackets and the
+source receipts are under
+`Accu64Validation/runs/adr1-first-dirty-read-collision-418ad7a608a9-scoped/`.
+[Fixture and decoder](../cpu.md#locating-refresh-in-the-long-dirty-walk)
+
 ## JSI2 JR/SC retained BD and rising IP2
 
 The direct NTSC SummerCart64 scope
