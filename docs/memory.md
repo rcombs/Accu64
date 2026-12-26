@@ -5880,6 +5880,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dpt-crossing.z64 2843 2
 python3 -B tools/check_dirty_train_crossing.py --check mailbox.bin
 ```
 
+#### Allocating acceptance and the following dirty miss
+
+Parameter `7` (DPB1) runs the DPX1 early window at the same warmed
+allocating-store PCs. It separately terminates just before tap 79,
+just after tap 79, before the following allocating store at tap 80,
+and just after tap 80. The two tap-80 endpoints are measured with
+zero and 24 additional CPU clocks of resident work. The branch to
+the 24-clock pad retains the final store in its original delay slot.
+Both gap arms reach the following allocating store at the same PC.
+The quiet control uses the same window at taps 63 and 64.
+
+Each patched prefix takes one terminal Count reading. Two further
+taps resolve the Count half after the cut. The epilogue completes
+any remaining words in the allocated line, brackets public VI
+CURRENT and drains the last victim. The ROM retains the original
+readback and tag checks for the completed prefix and the untouched
+suffix. The clean-victim control loads the same physical donor
+line from preseeded backing, while the immediate neighbors use
+the usual dirty preparation. It retains the cached word and all
+three D-cache tags. Index Load Tag reports the same valid state
+for a clean or dirty line, so the load-only preparation establishes
+the clean condition.
+[VR4300 User’s Manual §5.4.8](https://hack64.net/docs/VR43XX.pdf#page=155)
+
+The base DPX1 no-dwell image supplies the age-49 controls for empty
+and passing V. The legacy terminal cuts span ages 46, 49 and 52.
+The fresh-Cause arms witness an old pending interrupt at CURRENT
+190, acknowledge it, witness a low, and then wait for the compare
+at 192. Both modes keep H closed, preserve the DPC-relative opening
+phase and Count half, and retain the preceding RI BANK edge.
+The raw packet also retains the public line bracket reconstructed
+from the next observed VI edge and the independent six-line survey.
+
+In the fresh empty-V arms, age 49 is early. At age 172 the first
+allocating return still matches that control, and the extra time is
+first visible at the second allocating return. Adding 24 CPU clocks
+before that miss consumes most of the remaining wait. At age 214
+the first allocating store itself takes the extra time. Individual
+cut bands and matched signed deltas grade these cases. The legacy
+boundary and the delayed age-148 successor retain their ordered
+observations through the crossing aperture. Pairs use the same
+DPC phase and overlapping Cause and public-line brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpt-allocation-cuts.z64 2843 7
+```
+
+[VR4300 User’s Manual §§4.9, 6.3.3 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Original-console qualification](qualification/memory.md#dpb1-allocating-acceptance-and-the-following-dirty-miss)
+
 #### Terminal cuts at the next VI edge
 
 Select #2843 parameter 3 for the aligned short-age train. DPH1 uses
