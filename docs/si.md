@@ -2787,7 +2787,8 @@ python3 -B tools/check_si_sp_transition.py mailbox.bin --check
 ```
 
 [VR4300 User's Manual §§4.6.5, 6.3.3 and BNEL](https://hack64.net/docs/VR43XX.pdf) ·
-[N64 RCP interfaces](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102)
+[N64 RCP interfaces](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102) ·
+[Original-console qualification](qualification/si.md#srt1-pif-successor-and-return-through-halted-sp-banks)
 
 ### Direct PIF reply across a Count write
 

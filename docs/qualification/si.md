@@ -3712,3 +3712,62 @@ archived raw packet byte for byte.
 
 The scoped archive is
 `Accu64Validation/runs/si-pif-load-from-sp-memory-299256e6e115-scoped/`.
+
+## SRT1 PIF successor and return through halted SP banks
+
+The neutral NTSC direct-boot scopes for #559 `0x16c` and
+`0x170` each collect 144 visits across the six opening
+phases in reciprocal orders. The initial dependent cached
+PIF reply is the serial reference. The guarded DPC Count
+origin defines the CPU/RCP opening phase. The rising RI
+BANK bracket qualifies the complete SP interval. The
+original-console scouts exercised serial-reference slots
+zero and two modulo three. Slot one follows the PFR1 slot
+law with the same fixed SP instruction count.
+
+| Matched change | Return difference in CPU clocks |
+| --- | ---: |
+| Landing in DMEM versus IMEM | 0 within the serial period |
+| Annulled likely branch versus the equal-length ALU control | 0 within the serial period |
+| Independent SI_STATUS read and adjacent ANDI | +21 within the serial period |
+| One extra SP fetch in the sham | +30 elapsed |
+
+The cross-bank sham agrees in exact elapsed time. The
+dependent ANDI and OR agree within the serial period. Some
+direct PIF LW visits take a whole extra 96-clock period. Their
+extra time is visible at the landing stamp, and their landing
+to warm return interval still admits the fixed 63-clock tail.
+The subsequent cached reply returns to the first reply's
+serial position in the retained Count epoch.
+
+The cold `0x174` fixture inserts one matched NOP or Count
+write after the landing ALUs and checks 48 pairs. The first
+warm stamp observes one CPU clock from the zero seed, and
+the late cached reply projects to one clock earlier using
+the matched retained bridge. A scout pair rotated the
+pre-write reference label by three clocks after reacquiring
+the DPC origin. Its old-epoch landing brackets still
+intersect on the serial axis. The scorer checks both clocks
+in each single-Count landing bracket and separately grades
+the exact phase carried into the late cached reply.
+
+On the exact forward ROM, the source-pinned ares
+`5669c4a1` and Mupen `c9d60c6b` replays preserve
+payload, status and all cross-bank return phases. Both
+measure a one-clock difference between the equal-length
+branch controls where the console measures zero. Both
+measure the 21-clock SI_STATUS increment. In the cold
+Count scope both observe one clock from the seed to the
+return and project the late reply to phase zero. Original
+hardware projects it to phase minus one. The 32-clock
+displacement reported in the game remains unresolved.
+
+SCB1 `0x30` and #559 Default pass on independent cold
+boots. On the unscoped ROM, #559 Default and PWC1 `0x2c`
+pass in one session. A second session passes #559 Default,
+SAL1 #2500, #559 Default again and SPT1 #2871 `0x03`.
+
+The forward ROM SHA-256
+`811dfc4adff99d3378bd2ee20b1a4ed2311adb2cd37156966ca8f23a20b88e88`
+identifies the original-console archive, which also contains
+the native replay receipts and the pinned rebuild.
