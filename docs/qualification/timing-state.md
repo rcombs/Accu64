@@ -1249,6 +1249,62 @@ The request SHA-256 is
 The ROMs, packets and native identities are under
 `Accu64Validation/runs/vi-compare-idle-wakeup-cfe8446523c7-scoped/`.
 
+## IP71 cached CPU timer entry
+
+[#2875](../cpu.md#cached-countcompare-interrupt-entry) passed 44 arms
+on the original NTSC Expansion Pak console across one direct cold
+scope and three dispatches in a separate unselected boot. The warm
+boot included a reverse-order sweep. The two Default dispatches took
+46.577 and 44.824 ms, and the reverse sweep took 44.501 ms, including
+overlay load and cleanup. Both #2544 runs and the #1585, #1441, #3
+and #1517 holdouts produced their expected outcomes.
+
+The physical phase reference is free-running CPU Count. The copied
+worker takes two three-clock Count pairs and arms Compare 256 or 257
+Count ticks after its first pair. It verifies the selected launch
+half and a 26-clock lead-in between the second readings of the pairs,
+plus the selected pad. The initial scout measured a fixed 24-clock
+lead-in plus pad against the draft 22-clock check. It also exposed a
+two-clock change in the match distance when the initial Count half
+varied and the unshifted launch stamp was on the first half.
+The qualified worker adds a Count tick to the Compare deadline in
+that case. Each requested half and shift now selects a fixed match
+distance in the range 480–483 CPU clocks from loop entry.
+
+Each measured CPU timer entry reached the vector stamp exactly three
+Count ticks after Compare, with only IP7 pending. Each requested
+starting half covered every slot of its loop. The match slot is the
+CPU-clock distance from loop entry to Compare modulo the loop period.
+
+| Loop | Match slot | Saved EPC | BD | Register work |
+| --- | ---: | --- | ---: | --- |
+| Idle | 0 | Branch | 1 | 0 |
+| Idle | 1 | Branch | 0 | 0 |
+| Active | 0 | Branch | 0 | 161 or 162, from the programmed match distance |
+| Active | 1 | Branch | 1 | 161 |
+| Active | 2 | Increment | 0 | 161 |
+
+The active work grade is the integer quotient of the CPU-clock match
+distance divided by three, plus one. The four deliberate recovery
+arms entered at public CURRENT 300 with both IP2 and IP7 pending
+and cleared both before returning. No recovery was used for any of the
+40 IP7 timing arms.
+
+On the same scored ROM the pinned ares `f8337959` and Mupen pure
+interpreter `10d7810d` completed the sweep and the recovery. They
+matched the requested Compare coordinates and both reported saved
+frame mismatches. Ares stamped every timer entry four Count after
+Compare and inverted the original hardware's two idle BD outcomes.
+Mupen stamped entries four or five Count after Compare, reported BD
+clear throughout, and saved the increment PC in every active arm.
+
+The selected ROM SHA-256 is
+`ff965d0e2122fab05defa67ad4b4e82e62e3c174931882140cac308b95568bb8`.
+The addressed request SHA-256 is
+`ba31a873335169110cb56dd2f3dbe70309922cbba9104dfda47b70cc23b34eb2`.
+The packets and reproducible ROMs are under
+`Accu64Validation/runs/cpu-ip7-cached-entry-ba31a8733351-scoped/`.
+
 ## VSI1 stopped VI interrupt latch
 
 [VSI1](../cpu.md#stopped-vi-interrupt-latch) and

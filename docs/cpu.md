@@ -1272,7 +1272,8 @@ hardware interrupt at entry. A separate control masks IP7 delivery
 and requires VI to recover the idle loop with the timer still pending.
 The ROM grades the vector stamp three Count after Compare, then
 checks EPC, BD and work against the timer match's position in the loop.
-[VR4300 User's Manual §§6.3.3–6.3.7](https://hack64.net/docs/VR43XX.pdf#page=164).
+[VR4300 User's Manual §§6.3.3–6.3.7](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/timing-state.md#ip71-cached-cpu-timer-entry).
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 ip7-scope.z64 2875 0
