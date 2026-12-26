@@ -3136,6 +3136,58 @@ Addressed request SHA-256
 `1a3aedd20394d951b866b8e38141256947009defce8653adc49759a1a6bbcac5`.
 [Scoring and phase reference](../refresh.md#return-timing-of-one-register-load-at-a-bank-opportunity)
 
+### RRA1 RAM admission at the ROS1 opcode slot
+
+The two #2497 RRA1 profiles passed 1,106/1,106 visits each on direct
+SummerCart64 cold boots with the Expansion Pak and neutral controller
+fixture. The stopped startup VI retained H_SYNC 2047, V_SYNC 0 and
+its inherited LEAP. Refresh stayed enabled. The test verified the
+shared DPC origin, opening phase and cache tags. Both ROMs executed
+the timed operation from `0x80216240`. The resident control took
+four CPU clocks in every visit, and the post-close SYNC interval
+was two clocks throughout both captures. The #2497 Default, ROS1
+`0x0d` and RBH1 `0x08` scopes also passed.
+
+| Order | Scope time | Marker constraints used for training | Held-out markers contained / overlapping / incompatible | Cutoff projection width at memory visits, CPU clocks |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 617.5 ms | 216 | 53 / 2 / 0 | 0.074–0.370 |
+| Reverse | 616.8 ms | 216 | 49 / 3 / 0 | 0.092–0.349 |
+
+The withheld projections use all fits from the training set.
+The cutoff widths use the full fit after verifying the holdout.
+The 23 forward and 26 reverse excluded markers all returned the
+old BANK value with three extra clocks and independently showed
+an unchanged BANK at the target opportunity. Of these, 23 forward
+and 24 reverse had projections entirely within the old +3 window.
+The remaining two projections overlap that window. All 49 markers
+remain excluded from both fits.
+
+The clean same-page SW, cold LW and uncached LW onset brackets fall
+within −3.28 to +3.73 CPU clocks of the read cutoff across both
+orders and BANK directions. The paired arm brackets leave a shared
+onset possible and exclude a six-clock onset separation for the
+same BANK and phase residue in these captures. Release falls within
+77.39–83.42 for BANK 0 and 81.00–89.21 for BANK 1. In 17 of the
+18 comparisons at matching arm, sweep order and phase residue,
+the BANK 1 release bracket lies entirely after BANK 0. The range
+of widths comes from the two adjacent observed timing classes and
+the remaining cutoff uncertainty.
+
+| Order | Onset width, CPU clocks | Onset brackets ≤2 clocks | Release width, CPU clocks | Release brackets ≤2 clocks |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 0.57–4.68 | 8/18 | 0.36–7.04 | 10/18 |
+| Reverse | 0.45–3.97 | 10/18 | 0.39–3.91 | 10/18 |
+
+The sparse cross-page arms also show delayed accesses and give
+wider onset and release brackets. The near RAM timings and
+boundary comparisons remain observational.
+
+Forward ROM SHA-256
+`30a1ee94c2b4e62e28885a20a2853ee430bf073e06a86f71c324d9ff75920299`.
+Addressed request SHA-256
+`177dc78db7575526b771471110e6f0e66947de51c21c2348cdcd10d229797914`.
+[Fixture and decoder](../refresh.md#rdram-admission-relative-to-the-register-cutoff)
+
 ## RCD1 cached and uncached BANK admission
 
 The two #2497 RCD1 profiles each passed 492 visits on two independent
