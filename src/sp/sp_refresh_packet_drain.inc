@@ -309,6 +309,6 @@ finished:
     accu_probe_capture(SPD_ID, p, sizeof(*p) + p->count * sizeof(*p->rows));
 }
 
-static const struct accu_parameter_range spd_ranges[] = {{1, 2, 1, "BANK phase sweep, forward or reverse"}};
+static const struct accu_parameter_range spd_ranges[] = {{1, 2, 1, "BANK phase sweep"}};
 static const struct accu_parameters spd_parameters = {.ranges = spd_ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_2541 = {.parameters = &spd_parameters};

@@ -16,6 +16,45 @@
 #define sp_response_address_end sbe_rsp_end
 #include "sp_dma_response_address_image.inc"
 
+    .section .rodata.sri_bank_tail,"a",@progbits
+    .balign 32
+    .globl sri_bank_tail, sri_bank_return, sri_bank_end, sri_bank_base, sri_bank_load
+sri_bank_tail:
+    /* The BANK-only image replaces CLEAR_HALT with a branch whose
+       delay slot reads RI_REFRESH. Take the closing Count after the
+       dependent instruction (VR4300 UM §§4.6.5 and 6.3.3). */
+    or      $v1,$v1,$zero
+    mfc0    $t5,$9
+    nop
+    nop
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $a3,$9
+    sw      $a0,SOP_OPEN_FIRST($s0)
+    sw      $a1,SOP_OPEN_SECOND($s0)
+    sw      $a2,SOP_CLOSE_SECOND($s0)
+    sw      $a3,SOP_CLOSE_THIRD($s0)
+    sw      $v1,SOP_CAUSE_WORDS($s0)
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t5
+    sltiu   $t0,$t0,SBE_QUIET_TAIL
+    bnez    $t0,1b
+     nop
+    move    $t8,$zero
+    move    $t2,$zero
+    move    $t1,$zero
+    lui     $t7,0xa404
+sri_bank_return:
+    b       sri_bank_return     /* Copy-time branch to sbp_terminal. */
+     nop
+    .balign 32
+sri_bank_end:
+sri_bank_base:
+    lui     $t7,0xa470
+sri_bank_load:
+    lw      $v1,16($t7)
+
     .section .rodata.sp_bank_eligibility,"a",@progbits
     .balign 16
     .globl sbe_rsp_marker, sbe_rsp_marker_init, sbe_rsp_wait, sbe_rsp_wait_end

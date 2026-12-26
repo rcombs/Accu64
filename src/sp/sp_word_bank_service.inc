@@ -262,6 +262,6 @@ finished:
     accu_probe_capture(SWB_ID, p, sizeof(*p) + p->count * sizeof(*rows));
 }
 
-static const struct accu_parameter_range swb_ranges[] = {{1, 2, 1, "Full BANK sweep, forward or reverse"}};
+static const struct accu_parameter_range swb_ranges[] = {{1, 2, 1, "BANK sweep"}};
 static const struct accu_parameters swb_parameters = {.ranges = swb_ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_2494 = {.parameters = &swb_parameters};

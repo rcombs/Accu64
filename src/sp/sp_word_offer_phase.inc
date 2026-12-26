@@ -4,6 +4,8 @@ enum {
     SOP_PEER_GRADED_PAD = 16,
     SOP_BAD_CUT = 1 << 23,
 };
+enum { SRI_FORWARD = 11, SRI_REVERSE = 12 };
+static void sri_scope(struct accu_result *, unsigned);
 enum {
     SOP_MARKER, SOP_DRY, SOP_LEN_8, SOP_LEN_20, SOP_LEN_24, SOP_LEN_32,
     SOP_LEN_16, SOP_BUSY_24, SOP_DATA_24, SOP_ARMS,
@@ -184,6 +186,10 @@ static void sop_score_cuts(struct sbe_packet *packet, struct sop_row *rows)
 static void sp_word_offer_phase(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
+    if (profile >= SRI_FORWARD && profile <= SRI_REVERSE) {
+        sri_scope(result, profile);
+        return;
+    }
     if (profile >= SMP_FORWARD) {
         smp_scope(result, profile);
         return;
@@ -287,7 +293,9 @@ finished:
 
 static const struct accu_parameter_range sop_ranges[] = {
     {1, 2, 1, "Full offer sweep"},
-    {3, SMF_FALL_REVERSE, 1, "Exact phase"},
+    {3, SRI_REVERSE, 1, "Exact phase"},
 };
 static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = ARRAY_COUNT(sop_ranges)};
 const struct accu_test_meta accu_meta_2856 = {.parameters = &sop_parameters};
+
+#include "sp_return_refresh_intersection.inc"

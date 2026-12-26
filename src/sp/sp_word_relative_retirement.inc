@@ -428,6 +428,6 @@ finished:
     accu_probe_capture(SWR_ID, packet, bytes + sizeof idle_mi);
 }
 
-static const struct accu_parameter_range swr_ranges[] = {{1, 2, 1, "Full paired and isolated taps, forward or reverse"}};
+static const struct accu_parameter_range swr_ranges[] = {{1, 2, 1, "Paired and isolated taps"}};
 static const struct accu_parameters swr_parameters = {.ranges = swr_ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_2844 = {.parameters = &swr_parameters};
