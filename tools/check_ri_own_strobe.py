@@ -10,33 +10,38 @@ from struct import Struct
 
 from check_ri_collision import BANK, difference
 from check_ri_collision_demand import VISIT as DEMAND_VISIT
+from ros_slot_fit import ISSUE, model
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s19I")
 ROW = Struct(DEMAND_VISIT.format + "2I")
+SIX_SLOT_ROW = Struct(DEMAND_VISIT.format + "3I")
 ARMS = ("RI_REFRESH", "RI_SELECT", "VI_CONTROL", "MI_VERSION", "resident", "no-load", "cutoff-marker")
 PORTS = (0xA4700010, 0xA470000C, 0xA4400000, 0xA4300004, 0x801A6308, 0x801A6308, 0xA4700010)
-ISSUE = 9
 SCALE = 4096
 
 
 def plan(profile, version):
-    yield from ((-480, phase, bank, arm) for phase in range(6) for bank in range(2) for arm in range(6))
-    offsets, repeats = (range(-16, 13), 1) if profile == 15 else (range(-24, 17), 2)
+    yield from ((-480, phase, bank, arm, False) for phase in range(6) for bank in range(2) for arm in range(6))
+    offsets = range(-16, 13) if profile == 15 else range(-24, 17)
+    repeats = 1 if profile == 15 and version < 4 else 2
     groups = len(offsets) * repeats * 2
     marker_groups = 25 * repeats * 2
     for g in range(groups):
         cut, bank = divmod(g, 2)
         age, repeat = divmod(cut, repeats)
-        yield from ((offsets[age], (age + 3 * repeat) % 6, bank, arm) for arm in range(6))
+        holdout = version >= 4 and repeat == 1
+        if holdout:
+            age = (17 * age + 7) % len(offsets)
+        yield from ((offsets[age], (age + 3 * repeat) % 6, bank, arm, holdout) for arm in range(6))
         previous = g * marker_groups // groups
-        if version == 3 and (g + 1) * marker_groups // groups != previous:
+        if version >= 3 and (g + 1) * marker_groups // groups != previous:
             marker, bank = divmod(previous, 2)
             age, repeat = divmod(marker, repeats)
             age = 7 * age % 25
-            yield (-20 if profile == 15 else -24) + age, (age + 3 * repeat) % 6, bank, 6
+            yield (-20 if profile == 15 else -24) + age, (age + 3 * repeat) % 6, bank, 6, False
     if version == 2:
-        yield from ((offset, (i + 3 * repeat) % 6, bank, 6)
+        yield from ((offset, (i + 3 * repeat) % 6, bank, 6, False)
                     for i, offset in enumerate(range(-24, 1)) for repeat in range(repeats)
                     for bank in range(2))
 
@@ -55,20 +60,22 @@ def decode(data):
     if profile == 14:
         schedule.reverse()
     period = 2979 if profile == 15 else 1972
-    if (magic != b"ROS1" or version not in (1, 2, 3) or profile not in (13, 14, 15)
+    record = SIX_SLOT_ROW if version == 4 else ROW
+    if (magic != b"ROS1" or version not in (1, 2, 3, 4) or profile not in (13, 14, 15)
             or expected != len(schedule) or complete > expected
-            or len(data) != HEADER.size + complete * ROW.size
+            or len(data) != HEADER.size + complete * record.size
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Unexpected ROS1 layout or selection")
     rows = []
-    for index, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        offset, phase, bank, arm = schedule[index]
+    for index, w in enumerate(record.iter_unpack(data[HEADER.size:])):
+        offset, phase, bank, arm, holdout = schedule[index]
         samples = [w[i:i + 3] for i in range(0, 27, 3)]
         stamp, prime = w[27:33], w[33:36]
         (value, tag_before, tag_after, forecast, stage, row_origin, row_phase, port, row_bank,
-         planned, kind, prime_port, edge_lo, edge_hi, clocks, errors, row_period, row_arm) = w[36:]
+         planned, kind, prime_port, edge_lo, edge_hi, clocks, errors, row_period, row_arm) = w[36:54]
         if (planned, row_phase, row_bank, row_arm, port, row_origin, kind, prime_port, row_period) != (
-                offset, phase, bank * BANK, arm, PORTS[arm], origin, 2, 0xa01a6200, period):
+                offset, phase, bank * BANK, arm, PORTS[arm], origin, 2, 0xa01a6200, period) or (
+                version == 4 and w[54] != holdout):
             raise ValueError(f"Invalid visit coordinates at row {index}")
         half = difference(stamp[1], stamp[0]) - 1
         close_half = difference(stamp[4], stamp[3]) - 1
@@ -88,7 +95,7 @@ def decode(data):
                          missed_toggle=confirm[0] == old, confirmed_bank=confirm,
                          local_age=[issue - 2 * edge_hi - 1, issue - 2 * edge_lo],
                          port=port, value=value, tags=[tag_before, tag_after],
-                         clocks=clocks, errors=errors, complete=bool(stage)))
+                         clocks=clocks, errors=errors, complete=bool(stage), holdout=holdout))
     return dict(version=version, profile=profile, expected=expected, complete=complete, flags=flags, elapsed=elapsed,
                 origin=origin, code=code, pc=pc, ri=[ri, ri_after], select=select, mi=mi, period=period,
                 video=[control, horizontal, vertical, leap, h_start, v_start], mailbox=mailbox, rows=rows)
@@ -229,12 +236,18 @@ def main():
         cli.exit(1, f"{exc}\n")
     summary = summarize(packet)
     summary["timing_mismatches"] = timing_mismatches(packet["rows"]) if packet["version"] >= 2 else []
+    if packet["version"] >= 4:
+        summary["six_slot_training"] = model(packet, include_holdout=False)
+        summary["six_slot_holdout"] = model(packet, include_holdout=True)
     print(f"ROS1 /{packet['profile']:02x}: {packet['complete']}/{packet['expected']} visits, "
           f"flags {packet['flags']:#x}")
     print("Visit masks", dict(Counter(r["errors"] for r in packet["rows"])))
     print("Independent BANK fit", summary["fit"])
     print("Missed toggles", summary["missed_toggles"])
     print("Exact timing mismatches", len(summary["timing_mismatches"]))
+    if packet["version"] >= 4:
+        print("Six-slot training fit", summary["six_slot_training"])
+        print("Six-slot fit with holdout", summary["six_slot_holdout"])
     for arm in ARMS:
         quiet = [r["clocks"] for r in summary["quiet"] if r["arm"] == arm]
         values = Counter((r["clocks"], r["shot_bank"] == r["expected_old"] if arm in ("RI_REFRESH", "cutoff-marker") else None)
@@ -244,7 +257,7 @@ def main():
         args.json.write_text(json.dumps(dict(packet, summary=summary), indent=2) + "\n")
     if args.table:
         with args.table.open("w", newline="") as file:
-            names = ("index", "arm", "bank", "phase", "offset", "issue", "reference", "age_lo", "age_hi",
+            names = ("index", "arm", "bank", "phase", "offset", "issue", "holdout", "reference", "age_lo", "age_hi",
                      "opening_half", "closing_half", "clocks", "extra", "previous", "shot", "confirmed",
                      "missed_toggle")
             writer = csv.writer(file, delimiter="\t")
@@ -253,11 +266,12 @@ def main():
                 if "age" not in r:
                     continue
                 reference = "cutoff_age" if "cutoff_age" in r else "age"
-                writer.writerow([r[k] for k in names[:6]] +
+                writer.writerow([r[k] for k in names[:7]] +
                                 [reference, *r[reference], *r["halves"], r["clocks"], r.get("extra"),
                                  int(r["expected_old"]), hex(r["value"]), int(r["confirmed_bank"][0]),
                                  int(r["missed_toggle"])])
     if args.check and (packet["flags"] or packet["complete"] != packet["expected"] or summary["timing_mismatches"]
+                       or packet["version"] >= 4 and summary["six_slot_holdout"] is None
                        or any(not r["complete"] or r["errors"] or not r["timing_valid"] for r in packet["rows"])):
         return 1
     return 0
