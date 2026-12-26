@@ -3969,6 +3969,46 @@ failures, unexpected skips or verdict changes against the main
 baseline. Both batches pass strict #1157 fetch timing, #1158
 visible-resume ordering and #1163 ownership checks.
 
+### MRQ5 BANK acquisition after VI stop
+
+The unchanged #2431 scope passed 64 visits on the original NTSC N64.
+At visit 33, the first delay-192 arm in the reciprocal order, the
+rise was acquired at +5971 Count from the line-8 closing stamp.
+The other 31 BANK-anchored visits acquired it at +2983–2985 Count.
+In both supplied emulator packets, visits 33 and 34 instead reached
+the polling deadline with old BANK and no SP release stamp.
+
+The guarded Default passed all 64 visits on a direct SummerCart64
+cold boot with the Expansion Pak. All 32 BANK arms observed a fall
+in the first guarded pair and a rise in the second. The accepted
+BANK brackets were 64–67 Count wide. The eight guarded controls in
+each observer scope exercised both acquisition paths. Five controls
+across the two scopes used the first pair, and eleven used the
+second after a fall. Release stayed at `0x801db044`. The live and
+NOP arms retained their cursor, FULL, payload and terminal register
+checks, and the marker brackets were 55–62 or 55–63 Count.
+
+| Observer order | Passing visits | Repeated RI polls that timed out before release | Single RI reads with old BANK and +3 clocks | Matched VI_CONTROL reads that advanced BANK |
+| --- | ---: | ---: | ---: | ---: |
+| Forward first | 280/280 | 16 | 19 | 7 |
+| Reverse first | 280/280 | 21 | 12 | 2 |
+
+Every timed-out visit had advancing BANK in its independent
+confirmations once repeated polling stopped. Both observer orders
+covered all six DPC phases. The single-shot RI and VI reads used
+the same fixed load at `0x801db4c4`. The matched VI observations
+shared BANK direction, DPC issue phase, issue age from the beam
+bracket and register return cost. All 176 VI_CONTROL observations
+advanced BANK. Each inhibited RI read was followed by two
+independent confirmations showing a retained bit and then a toggle.
+The #1156 selector 6 MRQ3 holdout passed all 296 visits.
+
+Default scope ROM SHA-256
+`b5f6d22f3ad33199e2815a35f0936d2a667793174cfba4a1e7e108983addc887`.
+Addressed request SHA-256
+`0fbdc9f1672144bf2d7c0cf327f9a8ee204c218e6b3790fc5e870aca2ec5a253`.
+[Bracket and observer protocol](../rdp.md#pre-offer-cursor-phase-sweep)
+
 ## Queued IMEM backing visibility and BUSY
 
 IWA1 passed all 368 visits on each of two direct SummerCart64 cold
