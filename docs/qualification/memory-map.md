@@ -2442,3 +2442,33 @@ The addressed request SHA-256 is
 The raw packets, matching ROMs, earlier scouts and native replays are
 under
 `Accu64Validation/runs/600afaae6e0e242ea07d72d71e104fa5215e01e1d5a629ca7d1a3e1d7df2ca0b/`.
+
+## SCA1 IMEM loop prefixes and the BANK boundary
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots passed
+all 1,176 [#1457 SCA1 visits](../memory-map.md#imem-loop-prefixes-across-refresh-cadences)
+per order. All reciprocal age brackets overlap. DPC-relative phase
+was resolved by the original outer Count taps, and every local BANK
+period fit accounted for its held-out edge. The retained period
+intersections over both boots are 2,976.2–2,982.7 Count at horizontal
+total 3,093 and 3,937.8–3,948.4 Count at total 4,095.
+
+| Refresh geometry | First tested ALU excess | Where the additional clocks appear |
+|---|---:|---|
+| 3,093 | 24 iterations | The terminal Count advances by 1–2 and the post-padding interval stays at 150 Count |
+| 4,095 | 31 iterations | The terminal Count matches and the post-padding interval takes 151–152 Count |
+| 4,095 | 32 iterations | The terminal Count advances by 1–2 and the post-padding interval stays at 150 Count |
+
+Each excess is three CPU clocks in the enclosing measurement. The
+31-iteration terminal occurs 3,871–3,874 Count from the lower launch
+BANK bracket, before the next fitted opportunity. The padding spans
+that opportunity. At the first excess length, forward and reverse
+orders observe different sets of DPC-relative phases. The excess
+persists at both Count halves. The 64-store holdout reaches +9 CPU
+clocks at horizontal total 3,093 and +6 at total 4,095. The 16-iteration
+ALU and store controls retain their exact timing.
+
+Both pinned native builds pass the scored checks on the exact
+forward cartridge and report zero extra clocks at every prefix and
+store cut. The original SCS1 selectors pass all 480 visits per
+order, and the original #1457 parameter-zero dispatch passes the preflight.

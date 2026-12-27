@@ -1478,6 +1478,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-copy-reverse.z64 1457 48
 python3 -B tools/check_ifetch_sp_copy.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
 ```
 
+#### IMEM loop prefixes across refresh cadences
+
+Cold #1457 selectors `0x4c` and `0x50` run SCA1 in reciprocal order.
+The experiment reuses the SCS1 seven-instruction body at
+`0xa4001800`, with the original entry, terminal and post-padding
+Count taps. The ALU series uses 16, 17, 20, 24, 28, 31, 32, 48, 56,
+60, 63 and 64 iterations. The independent SW control uses 16 and
+64 iterations with the same nominal source and destination as SCS1.
+
+The same warmed caller chooses six DPC-relative opening phases.
+A second runway enters the original opening from up to 18 additional
+NOPs in three-CPU-clock steps. Three clocks preserve the RCP phase
+and alternate the Count half. The recorded Count triplets identify the
+realized opening and closing halves. The original SCS1 selectors
+continue to use the original runway.
+
+Both cadences use automatic refresh, halted SP, quiet DMA and stopped
+VI. The original 3,093 horizontal total is paired with 4,095 and the
+same value in both leap fields. Each visit brackets three BANK
+transitions before the warmed caller's own rising edge. Those four
+brackets fit a local period. A separate BANK transition after the
+timing window tests the fit through the body. Elapsed Count identifies
+opportunity positions. The packet preserves the raw BANK bits and gaps
+in the observed transitions. BANK reads stay outside the timed body. The runner records raw MI, Cause,
+SP and PI state and checks restoration of the inherited VI timing.
+
+The ROM grades the exact SCS1 entry interval at every length and the
+exact 16-iteration timing at each phase. It also grades the exact
+post-padding interval when the local fit rules out a BANK opportunity
+between the terminal and post-padding taps. Padding that intersects
+a fitted opportunity stays observational, along with the longer loop
+residuals. The guest checks the body, source, destination and guards
+throughout. The decoder pairs reciprocal visits by arm, length,
+cadence and phase within overlapping BANK-relative opening brackets.
+Prefix contrasts show the earliest tested length with an excess and
+its closest measured shorter control.
+
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[RCP VI horizontal timing registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L531) ·
+[BANK observer control](refresh.md#isolated-bank-observer)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sca1-forward.z64 1457 4c
+python3 -B tools/scope_mailbox.py select accu64.z64 sca1-reverse.z64 1457 50
+python3 -B tools/check_ifetch_sp_strobe.py forward/raw.bin reverse/raw.bin --check --json
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
