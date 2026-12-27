@@ -5977,3 +5977,41 @@ passed. The unselected ROM's compact Default USB dispatch took
 The first, middle and final service intervals and the measured
 third-offer-to-idle drain are retained separately under
 `Accu64Validation/runs/rdk-sp-write-service-a92e730f8fbf-scoped/`.
+
+## RWB1 outgoing SP write destination boundaries
+
+Both direct SummerCart64 NTSC Expansion Pak boots of
+[#2536 RWB1](../rsp.md#outgoing-sp-write-destination-boundaries)
+passed 288 visits. Every first offer began 219–226 Count after
+the upper BANK sample. The first destination, width, SKIP and source
+bank are crossed at six DPC-relative phases in both observer
+schedules. Every phase retained both offer and retirement brackets.
+
+The signed first-service differences below use same-phase visits
+with overlapping BANK-to-offer intervals. Values are in Count
+ticks and cover both orders.
+
+| Geometry and offset subtraction | Late single poll | First tight-queue retirement |
+| --- | ---: | ---: |
+| 2048-byte rows, `0x080 − 0x078` | −655 to −559 | −679 to −599 |
+| 2048-byte rows, `0x088 − 0x080` | +979 to +1081 | +977 to +1064 |
+| 2048-byte rows, `0x400 − 0x3f8` | −622 to −527 | −644 to −576 |
+| 2048-byte rows, `0x408 − 0x400` | +938 to +1033 | +1064 to +1131 |
+| 1024-byte alternating offsets, `0x408 − 0x008` | −51 to +48 | −32 to +41 |
+| 1024-byte fixed offset with SKIP, `0x408 − 0x008` | +781 to +887 | +1129 to +1205 |
+| 4096-byte rows, `0x408 − 0x008` | +231 to +329 | +309 to +379 |
+
+The aligned starts at `0x000` and `0x080` were within uncertainty of
+each other. The unaligned `0x008`, `0x088` and `0x408` share the same
+128-byte residue and have different first-service times. Holding the
+2 KiB placement fixed with SKIP restored the offset contrast for 1 KiB
+rows. It also made `0x088` faster than its own alternating control.
+The observations constrain row recurrence as well as short packet
+boundaries. They leave the exact per-row rearm mechanism open.
+
+At both 2 KiB source controls the signed DMEM-minus-IMEM
+first-service intervals included zero. The earlier RSW1 remains a
+separate placement and observer check. The RWB1 cartridge, exact
+request revision, raw packets and separate first, middle and final
+service brackets are in
+`Accu64Validation/runs/rdk-sp-write-boundary-a630e46fc962-scoped/`.
