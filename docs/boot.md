@@ -323,12 +323,39 @@ after the timed return. The raw packet also retains the PI state and
 the opening and return bracket of the last LW.
 
 The unchanged ROS1 register sampler visits separate refresh
-opportunities between jump trials. The host fits its time and BANK
-values with held-out visits, then projects the timed apertures on that
-clock. The guest checks the positional witnesses, warm-RAM landing
-and exact phase-conditioned far controls. Near-edge spans are
-retained with their measured phase and signed differences from the
-same-bank, same-phase quiet controls.
+opportunities between jump trials. The guest and decoder fit a
+common period and cutoff from the marker return times and BANK values,
+with separate marker visits held out. The warm-RAM landing and
+phase-conditioned quiet controls remain exact checks.
+
+The version 2 sweep on Expansion Pak systems adds two RAM-only arms
+around both hinges, with warm and cold instruction-cache controls.
+Systems with 4 MiB run the version 1 sweep. Before the last dependent LW,
+the sampler evicts dirty RDRAM rows and reads RI's dirty mask. The mask
+must be clear. The two arms exchange the first SW with a NOP three CPU
+clocks later in the same warm line. They keep the target, all Count
+taps and the rest of the code at the same addresses.
+
+The grade uses the settled DPC origin to put the jump on the CPU/RCP
+lattice. It rounds the DPC-aligned jump age down to a slot of 1.5 CPU
+clocks. Negative age precedes the independently fitted cutoff. At slot
+−2 the four-beat instruction refill begins losing admission to refresh.
+The first
+Count then slips by a phase-dependent whole-slot wait, and its actual
+predicted residue sets the quiet store cost. In the winning I-fill arm,
+the store wait stops shortening as the strobe approaches the jump. Its
+hinge is at slot −14, 12 RCP slots from the admission hinge. This is
+consistent with a 12-slot precharge exclusion that includes the four
+beats. The first Count bracket provides the measured witness for
+which path won admission.
+
+Each visit accepts only a complete first-Count and store-duration
+pair predicted at one slot allowed by the independent marker fit.
+In the interior, the store bracket is 88 CPU clocks at the original
+SW location and 85 when the SW is moved three clocks later. The
+decoder lists each compatible slot at a boundary and retains
+signed contrasts and all raw observations. It also decodes the
+version 1 packet for comparison.
 [VR4300 Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [D-cache and I-cache line replacement](https://hack64.net/docs/VR43XX.pdf#page=280)
 
