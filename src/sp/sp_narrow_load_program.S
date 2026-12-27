@@ -103,3 +103,4 @@
     loop snl_loop_sb,lbu,1
 
 #include "sp_narrow_store_fetch_program.inc"
+#include "sp_posted_store_distance_program.inc"

@@ -8,10 +8,11 @@ from struct import Struct
 
 from check_pi_read_admission import passing_result
 from check_sp_cpu_timing import MASK, exact_cycles
+from check_sp_posted_store_distance import check as check_distance, decode as decode_distance
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s21I")
-ROWS = {1: Struct(">12I"), 2: Struct(">13I")}
+ROWS = {1: Struct(">12I"), 2: Struct(">13I"), 3: Struct(">13I")}
 OPS = ("register", "lb", "lbu", "lh", "lhu", "lw")
 CASES = tuple(f"{shape}-{op}" for shape in ("single", "burst") for op in OPS) + (
     "single-sb-lbu", "loop-register", "loop-lbu", "loop-sb-lbu",
@@ -32,13 +33,16 @@ def decode(data):
     layout = ROWS.get(version)
     schedule = [(case, location, phase) for case in CASES for location in LOCATIONS for phase in range(6)]
     if (magic != b"SNL1" or not layout or profile not in (0, 1, 2, 3)
-            or count > len(schedule) or len(data) != HEADER.size + count * layout.size
+            or count > len(schedule) or version == 3 and profile != 0
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect SNL1 layout or selector")
+    end = HEADER.size + count * layout.size
+    if len(data) < end or version != 3 and len(data) != end:
+        raise ValueError("Incorrect SNL1 packet length")
     if profile == 2:
         schedule.reverse()
     rows = []
-    for i, w in enumerate(layout.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(layout.iter_unpack(data[HEADER.size:end])):
         case, location, planned = schedule[i]
         stamps, edge = w[:6], w[6:8]
         value, clocks, word_after, errors = w[8:12]
@@ -51,7 +55,7 @@ def decode(data):
         rows.append(dict(index=i, case=case, location=location, planned=planned, phase=observed, phase_ok=phase_ok,
                          stamps=stamps, edge=edge, ri_age=age, clocks=clocks, value=value,
                          word_after=word_after, flags=errors))
-        if version == 2:
+        if version >= 2:
             rows[-1].update(expected_clocks=w[12], residual_clocks=clocks - w[12] if w[12] else None)
     lookup = {(r["case"], r["location"], r["phase"]): r["clocks"] for r in rows if r["phase_ok"]}
     for row in rows:
@@ -64,10 +68,16 @@ def decode(data):
             no_store = lookup.get((f"{shape}-lbu", row["location"], row["phase"]))
             if no_store is not None:
                 row["store_contrast"] = row["clocks"] - no_store
-    return dict(version=version, profile=profile, count=count, expected=len(schedule), flags=flags,
-                origin=origin, elapsed=elapsed,
-                code=code, before=dict(zip(STATE, state[:7], strict=True)),
-                after=dict(zip(STATE, state[7:], strict=True)), mailbox=mailbox, rows=rows)
+    distance = decode_distance(data[end:]) if version == 3 else None
+    if distance and distance["profile"] != profile:
+        raise ValueError("SNL1 and SPD1 selectors differ")
+    report = dict(version=version, profile=profile, count=count, expected=len(schedule), flags=flags,
+                  origin=origin, elapsed=elapsed,
+                  code=code, before=dict(zip(STATE, state[:7], strict=True)),
+                  after=dict(zip(STATE, state[7:], strict=True)), mailbox=mailbox, rows=rows)
+    if distance:
+        report["store_distance"] = distance
+    return report
 
 
 def check(report):
@@ -77,8 +87,10 @@ def check(report):
     for row in report["rows"]:
         stored = 0xe5000000 if "-sb-" in row["case"] else 0x91c3a5fe
         if (row["flags"] or not row["phase_ok"] or row["word_after"] != stored
-                or report["version"] == 2 and row["residual_clocks"] != 0):
+                or report["version"] >= 2 and row["residual_clocks"] != 0):
             raise ValueError(f"SNL1 row {row['index']} failed")
+    if report.get("store_distance") and not check_distance(report["store_distance"]):
+        raise ValueError("Appended SPD1 scope failed")
 
 
 def main():

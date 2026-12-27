@@ -265,6 +265,7 @@ static void grade(bool reverse)
 }
 
 #include "sp_narrow_store_fetch.inc"
+#include "sp_posted_store_distance.inc"
 
 static void test(struct accu_result *result)
 {
@@ -278,6 +279,10 @@ static void test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     if (profile == SNF_FORWARD || profile == SNF_REVERSE) {
         snf_run(result, profile);
+        return;
+    }
+    if (profile == SPD_FORWARD || profile == SPD_REVERSE) {
+        spd_run(result, profile);
         return;
     }
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
@@ -304,14 +309,22 @@ static void test(struct accu_result *result)
         PACKET.flags |= BAD_DEVICE;
     if (!PACKET.flags)
         grade(PACKET.profile == ACCU_RECIPROCAL_REVERSE);
+    size_t bytes = offsetof(struct snl_packet, rows) + PACKET.count * sizeof(struct snl_row);
+    if (!profile && !(PACKET.flags & ~BAD_TIMING)) {
+        struct spd_packet *const appended = (void *)((uint8_t *)&PACKET + bytes);
+        bytes += spd_collect(appended, profile);
+        PACKET.version = 3;
+        PACKET.flags |= appended->flags;
+    }
     PACKET.elapsed = TICKS_READ() - PACKET.elapsed;
-    accu_probe_capture(ID, &PACKET, offsetof(struct snl_packet, rows) + PACKET.count * sizeof(struct snl_row));
+    accu_probe_capture(ID, &PACKET, bytes);
     accu_exact_scored(result, PACKET.flags, BAD_TIMING);
 }
 
 static const struct accu_parameter_range ranges[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Narrow loads in forward, reverse or compact order"},
     {SNF_FORWARD, SNF_REVERSE, 1, "Posted store and likely branch cuts in forward or reverse order"},
+    {SPD_FORWARD, SPD_REVERSE, 1, "Posted store distance in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};
