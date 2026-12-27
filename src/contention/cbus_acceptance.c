@@ -140,20 +140,23 @@ static bool triplet(const uint32_t s[3])
     return half(s) <= 1 && s[2] - s[0] == 4;
 }
 
+static bool valid_clock(const struct clock *s, unsigned phase, uint32_t final_ri, uint32_t origin)
+{
+    uint32_t clocks;
+    return triplet(s->release) && triplet(s->offer) && accu_count_phase_cycles(s->reply, &clocks) &&
+        2 * ((s->release[2] - origin) % 3u) + half(s->release) == phase &&
+        s->released - s->release[2] <= 64 && s->offer[2] - s->released <= 200 &&
+        s->reply[5] - s->offer[2] <= 128 && s->irq[1] - s->release[2] <= 768 && s->irq[1] - s->irq[0] <= 32 &&
+        s->bank[1] - s->bank[0] <= 96 && s->release[2] - s->bank[1] >= 384 &&
+        s->irq[1] - s->bank[0] <= 2304 && (s->ri & (BANK | REFRESH)) == (BANK | REFRESH) &&
+        !((s->ri ^ final_ri) & ~BANK);
+}
+
 static unsigned inspect(const struct row *r, uint32_t origin)
 {
     const struct clock *s = &r->clock;
     const struct visit *v = &r->visit;
-    unsigned flags = 0;
-    uint32_t clocks;
-    if (!triplet(s->release) || !triplet(s->offer) || !accu_count_phase_cycles(s->reply, &clocks) ||
-        2 * ((s->release[2] - origin) % 3u) + half(s->release) != v->phase ||
-        s->released - s->release[2] > 64 || s->offer[2] - s->released > 200 ||
-        s->reply[5] - s->offer[2] > 128 || s->irq[1] - s->release[2] > 768 || s->irq[1] - s->irq[0] > 32 ||
-        s->bank[1] - s->bank[0] > 96 || s->release[2] - s->bank[1] < 384 ||
-        s->irq[1] - s->bank[0] > 2304 || (s->ri & (BANK | REFRESH)) != (BANK | REFRESH) ||
-        ((s->ri ^ r->final_ri) & ~BANK))
-        flags |= BAD_CLOCK;
+    unsigned flags = valid_clock(s, v->phase, r->final_ri, origin) ? 0 : BAD_CLOCK;
 
     const bool cpu = v->clients & CPU, rsp = v->clients & RSP;
     const bool end = (cpu && cpu_dp(v)) || (rsp && rsp_dp(v));
@@ -359,6 +362,30 @@ static void score(struct packet *p)
     }
 }
 
+static unsigned install_fixture(uint32_t *origin, uint32_t *video)
+{
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    if (!accu_probe_quiet_ntsc_video() || !accu_guard_rcp_origin(origin) || accu_refresh_devices_busy())
+        return BAD_SETUP;
+    *video = vi[0];
+    *mi_mask = 0x556;
+    *sp_status = STAGE_SP;
+    data_cache_hit_writeback_invalidate((void *)(0x80000000u + OLD - 16), 48);
+    empty[-1] = GUARD;
+    empty[0] = empty[1] = empty[2] = empty[3] = 0;
+    empty[4] = ~GUARD;
+    for (unsigned i = 0; i < (unsigned)(cba_rsp_end - cba_rsp); ++i)
+        imem[i] = cba_rsp[i];
+    const unsigned bytes = 4 * (cba_cpu_end - cba_cpu);
+    if (bytes > ACCU_cba_code_BYTES)
+        return BAD_CODE;
+    accu_install_code((void *)CBA_CODE, cba_cpu, bytes);
+    dma_barrier();
+    return 0;
+}
+
+#include "cbus_command_order.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -368,6 +395,10 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
+    if (accu_test_argument() == ORDER_FORWARD || accu_test_argument() == ORDER_REVERSE) {
+        run_command_order(result, start);
+        return;
+    }
     struct packet *const p = &REPORT;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
@@ -382,30 +413,9 @@ static void test(struct accu_result *result)
     p->rsp_offer = CBA_IMEM + 4 * CBA_RSP_OFFER;
     p->old = OLD;
     p->next = NEXT;
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    if (!accu_probe_quiet_ntsc_video() || !accu_guard_rcp_origin(&p->origin) || accu_refresh_devices_busy()) {
-        p->flags = BAD_SETUP;
-        goto finish;
-    }
-    p->vi = vi[0];
-    *mi_mask = 0x556;
-    *sp_status = STAGE_SP;
-    data_cache_hit_writeback_invalidate((void *)(0x80000000u + OLD - 16), 48);
-    empty[-1] = GUARD;
-    empty[0] = empty[1] = empty[2] = empty[3] = 0;
-    empty[4] = ~GUARD;
-    for (unsigned i = 0; i < (unsigned)(cba_rsp_end - cba_rsp); ++i)
-        imem[i] = cba_rsp[i];
-    const unsigned bytes = 4 * (cba_cpu_end - cba_cpu);
-    if (bytes > ACCU_cba_code_BYTES) {
-        p->flags = BAD_CODE;
-        goto finish;
-    }
-    accu_install_code((void *)CBA_CODE, cba_cpu, bytes);
-    dma_barrier();
-    sweep(p);
-
-finish:
+    p->flags = install_fixture(&p->origin, &p->vi);
+    if (!p->flags)
+        sweep(p);
     p->elapsed = TICKS_READ() - start;
     if (!p->flags)
         score(p);
@@ -413,8 +423,11 @@ finish:
     accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->complete * sizeof *p->rows);
 }
 
-static const struct accu_parameter_range range = {FORWARD, REVERSE, 1, "C-bus sweep in reciprocal order"};
-static const struct accu_parameters parameters = {.ranges = &range, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {FORWARD, REVERSE, 1, "C-bus sweep in reciprocal order"},
+    {ORDER_FORWARD, ORDER_REVERSE, 1, "Register command order in reciprocal order"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4022 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_cbus_acceptance_tests) = {

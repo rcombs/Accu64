@@ -156,7 +156,7 @@ cba_reply:
     .balign 32
 cba_cpu_end:
 
-    .globl cba_rsp, cba_rsp_end, cba_break, cba_commands, cba_taps
+    .globl cba_rsp, cba_rsp_end, cba_break, cba_commands, cba_taps, cba_address_commands
 cba_rsp:
     sw      $8,CBA_RSP_SAVE($zero)
     sw      $9,CBA_RSP_SAVE+4($zero)
@@ -186,4 +186,7 @@ cba_commands:
 cba_taps:
     mfc0    $9,$4               /* SP_STATUS. */
     mfc0    $9,$9               /* DPC_END. */
+cba_address_commands:
+    mtc0    $8,$0               /* Stage SP_MEM_ADDR without a length. */
+    mtc0    $8,$1               /* Stage SP_DRAM_ADDR without a length. */
     .set pop

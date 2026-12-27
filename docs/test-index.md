@@ -1908,7 +1908,7 @@ ID | Test | Run | Registration
 4019 | sp.store-clock-progression (half CPU clocks) | [`store_progression`](../src/rdp/rdp_fetch_sources.c#L479) → [`run_fetch_sources`](../src/rdp/rdp_fetch_sources.c#L393) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L497)
 4020 | sp.store-external-word-turn (half CPU clocks) | [`test`](../src/rdp/rdp_sp_external_word.c#L234) | [`rdp_sp_external_word.c`](../src/rdp/rdp_sp_external_word.c#L305)
 4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L352) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L427)
-4022 | rcp.cbus-command-acceptance (half CPU clocks) | [`test`](../src/contention/cbus_acceptance.c#L362) | [`cbus_acceptance.c`](../src/contention/cbus_acceptance.c#L421)
+4022 | rcp.cbus-command-acceptance (half CPU clocks) | [`test`](../src/contention/cbus_acceptance.c#L389) | [`cbus_acceptance.c`](../src/contention/cbus_acceptance.c#L434)
 4023 | rdram.cpu-sp-pending | [`cpu_sp_pending`](../src/rdram/rdram_cpu_sp_pending.c#L393) | [`rdram_cpu_sp_pending.c`](../src/rdram/rdram_cpu_sp_pending.c#L468)
 4024 | rdram.parcel-yield | [`parcel_yield`](../src/rdram/rdram_parcel_yield.c#L624) | [`rdram_parcel_yield.c`](../src/rdram/rdram_parcel_yield.c#L700)
 4025 | rdram.cpu-request-class-grants | [`crc_run`](../src/sp/sp_cpu_request_class.inc#L460) | [`sp_short_packet.c`](../src/sp/sp_short_packet.c#L596)
