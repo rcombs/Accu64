@@ -679,6 +679,56 @@ and conditional edge intervals are in
 `Accu64Validation/runs/pif-zero-timer-progress-49c9fede9ea4-scoped/`.
 [Fixture and decoder](../memory-map.md#timer-epc-before-the-pif-ram-return)
 
+## PZT1 data read to instruction fetch
+
+Both #1286 selectors `0x13` and `0x14` passed 661 visits
+on direct NTSC console boots. Each captured 108 adjacent
+Compare brackets across both Count halves. The four data
+and register edges are at zero-based EPC words 2→3, 3→4,
+4→5 and 9→10. The PIF RAM read anchors each six-phase sweep.
+At the late edge the first handler stamp stays inside the
+same blank line as the late RI read. The launch and handler
+observe the same BANK state.
+
+The cached JR is at `0x8020f3d8`. The LW can use either
+of the two preceding instruction slots or its delay slot.
+Every data arm returned zero. The marked RAM return, the
+guarded SP targets, PIF RAM state, and original CPU state
+passed their checks.
+
+| Placement of LW | Phase 0 | Phase 1 | Phase 2 | Phase 3 | Phase 4 | Phase 5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two instructions before JR | 348 | 354 | 354 | 354 | 348 | 348 |
+| Immediately before JR | 354 | 354 | 354 | 354 | 348 | 348 |
+| JR delay slot | 354 | 354 | 354 | 354 | 354 | 354 |
+
+The table gives the paired EPC displacement in CPU clocks
+from the register-only arm. Every row holds at all four
+edges. The delay-slot LW costs one complete serial word
+turn across all six openings. Earlier slots recover one
+six-clock service step at the listed openings. The SP
+store control shifts the middle crossing by six clocks.
+The two cold orders both measured the first Count half at
+phase zero and the other half at phases 1, 3, and 5.
+
+The pinned Ares observer completed the same ROM and
+reproduced the relative LW and SP-store shifts. Its
+absolute EPC was one or two words farther into the suffix
+at the matching deadline cuts. Pinned Mupen reached the
+RAM-only marked return one CPU clock late at the opening
+and stopped at the exact phase check, before the EPC sweep.
+The relative shifts constrain the data-to-fetch turnaround
+independently of the absolute exception delivery discrepancy.
+
+The original PZT1 selectors `0x07` and `0x08` also
+passed all 661 visits per order. The #1286 compact Default
+dispatch passed in 35.057 ms.
+
+The source ROMs, raw packets, archive audits and observer
+records are in
+`Accu64Validation/runs/pif-data-to-fetch-4f498b6a7b1d-scoped/`.
+[Fixture and decoder](../memory-map.md#locked-window-data-read-before-instruction-fetch)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM

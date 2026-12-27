@@ -525,6 +525,35 @@ python3 -B tools/check_pif_zero_timer.py forward.bin reverse.bin --check
 [VR4300 User's Manual, Count and Compare, §§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory-map.md#pzt1-timer-epc-before-the-pif-ram-return)
 
+### Locked-window data read before instruction fetch
+
+#1286 selectors `0x13` and `0x14` extend PZT1 in reciprocal
+orders. The cached JR and the guarded post-boot zero suffix
+are fixed for all arms. One ordinary locked-window LW occupies
+either of the two cached slots before JR or its delay slot.
+Matching register operations fill the remaining slots. The
+packet retains a zero/nonzero data witness, the marked RAM
+return, and the guarded SP words and PIF RAM state.
+
+The last PIF RAM read again anchors the six precise launch
+cuts. The late RI tap moves earlier by sixteen SI periods
+to leave room for the word 9→10 transition. Read-only RI
+and blank-line brackets protect the timer observations.
+The cached launch taps resolve both Count halves across the
+six cuts. Six consecutive Compare offsets cover each data
+and register transition at zero-based words 2→3, 3→4,
+4→5 and 9→10. The guarded IMEM and DMEM stores keep the middle
+transition control, and the cached and halted-SP streams
+check exception delivery separately.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pzt-data-forward.z64 1286 0x13
+python3 -B tools/scope_mailbox.py select accu64.z64 pzt-data-reverse.z64 1286 0x14
+python3 -B tools/check_pif_zero_timer.py forward.bin reverse.bin --check
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pzt1-data-read-to-instruction-fetch)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 ID 1491 runs after the RDK loader
