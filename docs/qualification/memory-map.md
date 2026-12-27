@@ -276,6 +276,55 @@ The version 2 packets, exact ROMs, old-packet comparisons and
 PRR1 and compact Default holdouts are under
 `Accu64Validation/runs/pif-fetch-close-phase-57b1fe3db49a-scoped/`.
 
+## PWS1 posted SP stores between PIF ROM reads
+
+Direct SummerCart64 NTSC Expansion Pak boots passed all 180 visits
+in both #1286 orders. The sampler uses the
+closing Count triplet of a settled PIF RAM read to set the SI
+reference. All anchor closes stayed on the same 96-CPU-clock grid.
+The six opening cuts extend from 1152 to 1157 CPU clocks after the
+anchor close. Both VI windows are empty. The RI bracket opened
+259–261 Count after the upper horizontal-edge tap and closed
+within 2,334 Count of the lower tap, with the same BANK and refresh
+enabled throughout.
+
+| Independent slots before second LW | NOP at opening phase 0 | Early IMEM or DMEM SW extra | Late IMEM or DMEM SW extra |
+| ---: | ---: | ---: | ---: |
+| 0 | 719 | 6 | 0 |
+| 1 | 718 | 6 | 0 |
+| 2 | 723 | 0 | 0 |
+| 3 | 722 | 0 | 0 |
+| 4 | 721 | 0 | 0 |
+| 5 | 721 | 0 | 0 |
+
+Totals and differences are CPU clocks. Subtract the opening
+phase from the NOP total. The same-phase store contrast stays
+constant across all six openings. Two independent slots recover
+the six-clock turn in both banks. The late controls still
+complete their stores and leave both guard words intact.
+These are data-read observations from the post-boot zero
+window. The pre-reset BCD1 instruction-fetch ordering remains
+an independent question. Both pinned ares candidates,
+`8ad5203be697875f96a92457557bae63d579caa8` and
+`d79efa2dc0577f4ca480d90eaa662cb6aed92074`, matched all
+180 cells in both orders with `N64_TRIAL_SP_FETCH_RI=1`.
+
+The optional JR delay-slot prototype ran one verified zero
+instruction before the marked PIF RAM return. The NOP and
+both store arms completed all 96 phase cuts in each order.
+The NOP return itself sometimes took an extra 96-clock
+period, and the same-phase store differences agreed across
+orders at 64 of 96 IMEM phases and 68 of 96 DMEM phases.
+The prototype's staircase remains observational. Its ROMs,
+patch, raw taps and phase differences are in the same archive.
+
+The compact Default row passed at 31.351 ms. The addressed
+request SHA-256 is
+`bf9108c309ac9e53f757c0c745ddd83dc737422c16c6855fc8665a83c9d0b4a1`.
+The ROMs, raw phase observations, and holdout receipts are in
+`Accu64Validation/runs/pif-word-sp-store-turn-f962381bdd29-scoped/`.
+[Fixture and decoder](../memory-map.md#posted-sp-stores-between-pif-rom-reads)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM

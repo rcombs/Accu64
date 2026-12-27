@@ -230,6 +230,36 @@ python3 -B tools/check_pif_zero_fetch.py forward/mailbox.bin reverse/mailbox.bin
 
 [Original-console qualification](qualification/memory-map.md#pzf1-post-boot-pif-zero-window-fetch)
 
+### Posted SP stores between PIF ROM reads
+
+#1286 selectors `0x05` and `0x06` run PWS1 in opposite
+orders. A warmed cached body reads two adjacent words in the
+ordinary post-boot zero window. An optional SW to guarded halted
+SP IMEM or DMEM occupies the same instruction slot as the NOP
+control. The first result remains live through the second load.
+The second load moves across six slots while the dependent
+witness and closing taps stay at fixed PCs. The drain controls
+put the SW after both reads and their witness.
+
+The fixture opens both VI windows empty, waits after a sampled
+horizontal edge, and brackets the interval with matching RI BANK
+reads. It leaves automatic refresh enabled. A settled read of
+the final PIF RAM word supplies the SI reference. Count triplets
+check six one-clock opening offsets from that reference, covering
+both Count halves. The ROM checks the paired clock differences,
+the exact closing times, idle SI and halted SP, and both scratch
+words and guards through restoration. The ROM word observations
+are recorded as zero/nonzero witnesses.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-forward.z64 1286 5
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-reverse.z64 1286 6
+python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[VR4300 User's Manual, Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/memory-map.md#pws1-posted-sp-stores-between-pif-rom-reads)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 ID 1491 runs after the RDK loader
