@@ -376,6 +376,59 @@ The exact ROMs, raw packets, and native comparisons are in
 `Accu64Validation/runs/sp-imem-store-stream-845614147767-scoped/`.
 [Fixture and decoder](../memory-map.md#cross-bank-sp-store-timing)
 
+## SP load consumer spacing
+
+Both scored SPU1 directions passed all 864 visits on direct
+SummerCart64 NTSC Expansion Pak boots. The two scouts and both
+scored directions agree at all six guarded DPC phases, for both
+instruction banks and both LW banks. Each comparison retains an
+overlapping RI BANK aperture. The guard, data and accumulating
+XOR checks pass through the identical closing drain.
+
+These are CPU clocks added by SW over its same-phase NOP
+control, per trip. The two eight-trip forms have the same
+totals, with the back edge landing either on SW or on its
+immediately preceding NOP.
+
+| SW bank | Register follower | Immediate LW consumer | LW consumer after SLL |
+| --- | ---: | ---: | ---: |
+| DMEM | 3 | 6 | 6 |
+| IMEM | 9 | 12 | 9 |
+
+At phase zero the single IMEM SW/LW call takes 614 clocks
+with the adjacent XOR and 611 with the SLL first. The
+respective NOP calls both take 602 clocks. The eight-trip
+SW/LW calls take 2,777 and 2,753 clocks, with matching
+2,681-clock NOP calls. The 24-clock loop difference follows
+the consumer swap at fixed SW and LW PCs. It is the same
+with either branch landing.
+
+Native ares `5a384030` and Mupen `497d7c04` preserve every
+word, guard and result signature. Both still add three
+clocks to all 24 delayed IMEM SW/LW single shots and 24
+clocks to all 48 delayed IMEM SW/LW loop shots in each
+order. Ares adds a further clock to some loop shots and
+has a few other one-clock differences. The archive retains
+the individual residuals, including all branch-landing
+pairs, for both engines.
+
+The compact #4008 path passed with all 288 SNL1, 456 PSDT
+and 96 SPU1 rows. The cold and post-#1491 warm packets
+matched each timed value and result signature. USB
+command-to-test-end took 182.709 ms cold and 175.011 ms
+warm, both below the 200 ms budget. The raw compact
+capture uses the same guarded DPC origin and checks the
+opening at both Count halves in the selected residue.
+The SP and VI claims restore device state after the test.
+Both existing STT1 holdouts matched all 1,104 archived
+timing and value tuples in their respective orders.
+
+The addressed request SHA-256 is
+`221c267697b9800d77143f02e0b0b76256edee9c8d8a46199aea804be6b1f836`.
+The exact ROMs, original-console packets and native comparisons
+are in `Accu64Validation/runs/sp-consumer-spacing-221c267697b9-scoped/`.
+[Fixture and decoder](../memory-map.md#sp-load-consumer-spacing)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
