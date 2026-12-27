@@ -596,10 +596,19 @@ stream row. The guard read is the last data access before the entry
 and store stream. The fixture records the prior BANK bracket and
 gates the opening against the settled DPC origin, using phases 1
 and 4 to cover both Count halves at the same CPU/RCP residue.
-Independent ROS1 visits outside the timed interval train the strobe
-clock, with every fifth marker withheld. The stream's BANK anchors
-label its first opportunity and identify its polarity. The fit
-retains an interval for that opportunity relative to the opening.
+The first of each adjacent warm/cold pair uses its fresh BANK
+anchor. The second projects from that anchor for at most 768
+opportunities within the 64-Count grid guard. A projection outside
+either bound uses the second visit's fresh anchor. The launcher
+rounds the resulting opening to its requested DPC residue.
+
+Independent ROS1 visits outside the timed interval train a strobe
+clock for each BANK group, with every fifth marker withheld.
+The stream's BANK anchors label its first opportunity and identify
+its polarity. Each fit retains an interval for that opportunity
+relative to the opening. The shifted lead repeats both entry
+treatments at 511, 512, 513 and 8,192 lines with independent
+setup and launch, for 144 total visits per order.
 
 The ROM checks cold and warm entry times, terminal-to-drain time,
 and the exact 32-line quiet duration when the entire projected
@@ -607,9 +616,10 @@ strobe interval follows the drain. The shifted opening places an
 opportunity inside the 32-line control. The long-prefix durations
 and their projected opportunity counts are observations. The host
 compares forward and reverse visits with matching Count half, DPC
-residue, BANK polarity, entry treatment and cut. It reports the
-first-strobe apertures for both visits and identifies overlapping
-intervals and common RCP slots.
+residue, BANK polarity, entry treatment and cut. It also compares
+adjacent warm/cold visits and independent same-entry repeats in
+each boot. It reports first-strobe apertures, their maximum
+separation, and any common RCP slots.
 [VR4300 data cache, §§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=280)
 
 ```sh
@@ -618,7 +628,7 @@ python3 -B tools/scope_mailbox.py select accu64.z64 full-reverse.z64 2467 20
 python3 -B tools/check_ri_dirty_full.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
 ```
 
-[Original-console qualification](qualification/memory.md#dfs1-cold-full-line-store-stream)
+[Original-console qualification](qualification/memory.md#dfs1-local-launch-grid-and-independent-repeats)
 
 #### First dirty eviction in a mixed train
 
