@@ -7271,6 +7271,54 @@ The ROM, both cold captures, compact and reordered controls, exact native
 receipts and signed comparisons are in
 `Accu64Validation/runs/c19ef8a4520517be8db36f557ff9510f5fd53c8ef4085157bd1a384b7dd50d6a/`.
 
+### Four-operation CST1 trains with PI active
+
+Selectors 1 and 2 each passed 96 visits on independent direct NTSC
+SummerCart64 Expansion Pak boots. Both tested every cached launch phase
+in reciprocal order. All 96 paired visits repeated the launch phase, and
+86 repeated the measured cached return phase. The return phase was either
+2 or 5 relative to the DPC reference. The DMEM opening tap retains the
+two possible adjacent CPU phases in each visit. On both boots, PI was
+busy at the first post-return read for every active arm. All payload,
+boundary, tag and cursor checks passed. PI domain 1 was `40/12/07/03`,
+matching the BCD1 loader settings. [Fixture](../cpu.md#four-operation-trains-during-pi-reads)
+
+| Cache | Tags | Idle store minus sham | PI-active store minus sham | Active minus idle excess |
+| --- | ---: | ---: | ---: | ---: |
+| D | 32 | +72 | +72 | 0 |
+| I | 32 | +96 | +96 | 0 |
+| D | 128 | +288 | +286…+290 | −2…+2 |
+| I | 128 | +382…+386 | +382…+384 | −3…+1 |
+
+The table gives signed differences of raw DMEM stamps in CP0 Count.
+The 32-tag shams measured 870 Count on both boots. The cached return
+resolves the complete D-call excess exactly to +144 CPU clocks at 32
+tags and +576 clocks at 128 tags with PI idle. The 32-tag active excess
+also measured +144 clocks. With PI active, the 128-tag D-call excess was
++573, +576 or +579 clocks. The 128-minus-32 growth in the D interaction
+was −3, 0 or +3 CPU clocks. The cached setup window measured seven clocks
+in every arm, and the later launch-to-first-DMEM-tap interval increased
+by 11–17 CPU clocks with PI active for both lengths. The decoder reports
+the individual signed intervals and Count-half uncertainty before
+combining them.
+
+The D train's idle growth gives 18 CPU clocks per four-tag group.
+Extending three extra CPU clocks per tag from the older single-operation
+DMEM result gives 12 clocks per group. That six-clock difference would
+accumulate to 384 Count over 512 tags. This is close to the 384–393 Count
+D discrepancy in the reported BCD1 v9 replay pins. The CST1 measurements
+isolate a train-length effect under this instruction layout, with little
+change in the matched contrast during PI service. The extrapolation
+leaves the full loader layout and refresh phase unmatched.
+[BCD1 cache-clear captures](boot.md#cache-work-during-the-loader-pi-transfers)
+
+Selector 0 passed all 72 original CST1 visits. The compact Default dispatch
+passed in 69.768 ms. The addressed request SHA-256 is
+`bf7ad1d9d6d430ada1d3613ca08cc43efbee3f41a0ba4f596dc5b61dd88bcd13`.
+The scoped ROMs, reciprocal and Default captures, signed measurements
+and BCD1 comparison are in
+`Accu64Validation/runs/sp-cache-index-train-pi-bf7ad1d9d6d4-scoped/`.
+
 ## IRP1 sequential I-cache index restart and page history
 
 [IRP1](../cpu.md#sequential-restart-after-index-invalidate-i) separates
