@@ -5931,3 +5931,49 @@ tight-poll offer sum was 108,165–108,183 Count early on ares and
 103,801–103,817 Count late on Mupen. The benchmark issues each clear
 group from idle at its own BANK reference. The original loader's
 combined interval includes cross-group history and cartridge execution.
+
+## RSW1 outgoing SP write service
+
+The [#2536 RSW1 selectors](../rsp.md#outgoing-sp-write-service) crossed
+four physical placements, seven row geometries, and six realized
+DPC-relative launch phases on direct SummerCart64 NTSC Expansion Pak
+boots. Both scored orders passed all 552 visits. The first offer opened
+219–226 Count after the upper BANK sample. The long trains use a common
+IMEM pattern, three contiguous offers from idle, and a primer at the first destination minus eight
+bytes. Each placement gets a fresh DPC reference, and each visit uses
+its own rising RI BANK bracket with refresh enabled. A register-only
+park makes the quiet control start polling near expected retirement.
+
+The table gives the signed `0x408` minus `0x008` first-retirement
+envelopes for matched tight queues. All intervals are Count ticks.
+
+| Bytes per descriptor and row width | Offset contrast |
+| --- | ---: |
+| 1 MiB, 4,096 bytes | 1,321–1,410 |
+| 256 KiB, 4,096 bytes | 309–378 |
+| 256 KiB, 2,048 bytes | 671–752 |
+| 256 KiB, 1,024 bytes | −55 to +38 |
+
+The 1 MiB gap follows the offset at both physical bases and persists
+with quiet single transfers. The shorter transfers separate the effect
+of width from the amount transferred. The 2 KiB row contrast at
+256 KiB exceeds the 4 KiB row contrast. The 1 KiB row contrast is
+within the poll brackets. The short controls place the 1 KiB write
+within or across a 2 KiB boundary at the same transfer size. Its
+observed interval is 101–150 Count at either offset and with one or
+two rows. The 512-byte controls span 66–114 Count. These visits grade
+the short transfer lengths and leave individual short page and row
+costs observational.
+
+The Mupen `c06a3eb1` build matched each payload, guard witness,
+primer, and settled cursor in both orders. Each order had 504 visits
+with timing mismatches. The long transfers gave nearly equal service
+at the two offsets.
+
+The existing RSC1 compact selector and the original #2536 Default both
+passed. The unselected ROM's compact Default USB dispatch took
+113.473 ms.
+
+The first, middle and final service intervals and the measured
+third-offer-to-idle drain are retained separately under
+`Accu64Validation/runs/rdk-sp-write-service-a92e730f8fbf-scoped/`.

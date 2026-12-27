@@ -3770,6 +3770,59 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rsc1-forward.z64 2536 10
 python3 -B tools/scope_mailbox.py select accu64.z64 rsc1-reverse.z64 2536 11
 ```
 
+### Outgoing SP write service
+
+RSW1 uses #2536 parameters `13` and `14` for reciprocal sweeps.
+Each visit starts from idle and writes from the same patterned, halted
+IMEM bank into guarded Expansion Pak fixture storage. The destination
+starts at offset `0x008` or `0x408` in the 2 KiB interval based at
+`0x400000` or `0x3e7000`. This includes the earlier `0x400408` and
+`0x3e7008` placements. Each descriptor uses zero SKIP. The 1 MiB arm
+uses 256 rows of 4,096 bytes. The three 256 KiB arms use 4,096,
+2,048, and 1,024 bytes per row.
+
+Short single-descriptor controls use 512 bytes in one row, 1,024
+bytes in one row, and 1,024 bytes in two rows. The 512-byte write fits
+inside the first 2 KiB interval at either offset. The 1,024-byte write
+crosses into the next interval at `0x408` and stays within it at
+`0x008`. These controls vary the byte count, destination boundary,
+and row count independently.
+
+The cached sampler issues two identical descriptors back to back at
+contiguous addresses. It times the third offer after the first clear
+FULL read and brackets the next FULL fall and final BUSY fall
+separately. The single-descriptor controls isolate the CPU observation
+schedule. One polls FULL and BUSY continuously, one adds a 48-iteration
+register delay after each busy observation, and one starts polling
+near expected retirement. The two queue schedules apply the same
+tight or spaced delay to the FULL and BUSY loops.
+
+Before each offer train, the sampler waits for a rising RI BANK bracket
+with refresh enabled, selects one of six Count phases relative to the
+guarded DPC origin, and primes RDRAM with an uncached read eight bytes
+before the first destination. The proof retains the launch and primer
+brackets, its observed value, each length offer, the first poll, poll
+counts, and the last set and first clear reads. RI reads are confined
+to the launch bracket and endpoint snapshots. The guest checks the
+complete payload, both guards, the source pattern and terminal SP
+cursors with VI stopped.
+
+The guest scores first service, the middle service between FULL falls,
+and the final service between the second FULL fall and BUSY clear.
+The admission grade keeps the third offer tied to the CPU's first clear
+FULL read. The tight queue grade also checks the same-phase signed
+`0x408` minus `0x008` contrast within each physical region. It propagates
+the complete observation brackets through each difference. Each
+single-descriptor control has its own first-service grade.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rsw1-forward.z64 2536 13
+python3 -B tools/scope_mailbox.py select accu64.z64 rsw1-reverse.z64 2536 14
+python3 -B tools/check_sp_write_service.py forward.bin reverse.bin --reciprocal --check
+```
+
+[Original-console qualification](qualification/rsp-dma.md#rsw1-outgoing-sp-write-service)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
