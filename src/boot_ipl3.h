@@ -24,6 +24,7 @@
 #define ACCU_IPL3_AUTO_CODE 0xa4001800
 #define ACCU_IPL3_AUTO_BOUNDARY_IMEM 0xa4001660
 #define ACCU_IPL3_BUDGET_ADDRESS 0xa03e1000
+#define ACCU_IPL3_CACHE_DRAIN_ADDRESS 0xa03e1c00
 #define ACCU_IPL3_BUDGET_CODE 0x803e3000
 #define ACCU_IPL3_PRECLEAR_CODE 0x803e3400
 #define ACCU_IPL3_BUDGET_WAIT_CODE 0x803e3800
@@ -102,6 +103,7 @@ enum {
     ACCU_IPL3_AUTO_EARLY = 0x0b, ACCU_IPL3_AUTO_LATE = 0x0c,
     ACCU_IPL3_BUDGET_NOW = 0x20, ACCU_IPL3_BUDGET_WAIT = 0x21,
     ACCU_IPL3_PRECLEAR_NOW = 0x22, ACCU_IPL3_PRECLEAR_WAIT = 0x23,
+    ACCU_IPL3_CACHE_DRAIN_NOW = 0x24, ACCU_IPL3_CACHE_DRAIN_WAIT = 0x25,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
     ACCU_IPL3_AUTO_UNTAPPED = 0x0d, ACCU_IPL3_AUTO_SHAM = 0x0e,
@@ -113,17 +115,35 @@ enum {
 
 static inline int accu_ipl3_budget_profile(uint32_t profile)
 {
-    return profile >= ACCU_IPL3_BUDGET_NOW && profile <= ACCU_IPL3_PRECLEAR_WAIT;
+#ifdef ACCU64_BOOT_LEGACY_BUDGET_PROFILES
+    const unsigned last = ACCU_IPL3_PRECLEAR_WAIT;
+#else
+    const unsigned last = ACCU_IPL3_CACHE_DRAIN_WAIT;
+#endif
+    return profile >= ACCU_IPL3_BUDGET_NOW && profile <= last;
 }
 
 static inline int accu_ipl3_preclear_profile(uint32_t profile)
 {
+#ifdef ACCU64_BOOT_LEGACY_BUDGET_PROFILES
     return profile == ACCU_IPL3_PRECLEAR_NOW || profile == ACCU_IPL3_PRECLEAR_WAIT;
+#else
+    return profile >= ACCU_IPL3_PRECLEAR_NOW && profile <= ACCU_IPL3_CACHE_DRAIN_WAIT;
+#endif
+}
+
+static inline int accu_ipl3_cache_drain_profile(uint32_t profile)
+{
+    return profile == ACCU_IPL3_CACHE_DRAIN_NOW || profile == ACCU_IPL3_CACHE_DRAIN_WAIT;
 }
 
 static inline unsigned accu_ipl3_budget_delay(uint32_t profile)
 {
-    return (profile == ACCU_IPL3_BUDGET_WAIT || profile == ACCU_IPL3_PRECLEAR_WAIT) ? ACCU_IPL3_BUDGET_DELAY : 0;
+    return (profile == ACCU_IPL3_BUDGET_WAIT || profile == ACCU_IPL3_PRECLEAR_WAIT
+#ifndef ACCU64_BOOT_LEGACY_BUDGET_PROFILES
+            || profile == ACCU_IPL3_CACHE_DRAIN_WAIT
+#endif
+            ) ? ACCU_IPL3_BUDGET_DELAY : 0;
 }
 
 static inline int accu_ipl3_auto_boundary_profile(uint32_t profile)
@@ -254,6 +274,14 @@ struct accu_ipl3_preclear {
     struct accu_ipl3_divider_marker markers[ACCU_IPL3_PRECLEAR_ROWS];
 };
 
+enum { ACCU_IPL3_CACHE_DRAIN_MAGIC = 0x42434331 }; /* BCC1 */
+
+struct accu_ipl3_cache_drain {
+    uint32_t magic;
+    uint32_t d_clear, i_clear, stage2_wait, stage2_status;
+    uint32_t segment, output, output_bytes, cache_done, segment_wait, segment_status;
+};
+
 static inline uint32_t accu_ipl3_read_compare(void)
 {
     uint32_t value;
@@ -261,7 +289,8 @@ static inline uint32_t accu_ipl3_read_compare(void)
     return value;
 }
 
-_Static_assert(ACCU_IPL3_BUDGET_ADDRESS + sizeof(struct accu_ipl3_budget) <= ACCU_IPL3_PRECLEAR_ADDRESS &&
+_Static_assert(ACCU_IPL3_BUDGET_ADDRESS + sizeof(struct accu_ipl3_budget) <= ACCU_IPL3_CACHE_DRAIN_ADDRESS &&
+               ACCU_IPL3_CACHE_DRAIN_ADDRESS + sizeof(struct accu_ipl3_cache_drain) <= ACCU_IPL3_PRECLEAR_ADDRESS &&
                ACCU_IPL3_PRECLEAR_ADDRESS + sizeof(struct accu_ipl3_preclear) <= ACCU_IPL3_BUDGET_CODE + 0x20000000u &&
                sizeof(struct accu_ipl3_preclear) <= ACCU_IPL3_DIVIDER_CURRENT_IMEM - ACCU_IPL3_DIVIDER_IMEM &&
                ACCU_IPL3_BUDGET_MANUAL_IMEM + sizeof(((struct accu_ipl3_budget *)0)->manual) ==

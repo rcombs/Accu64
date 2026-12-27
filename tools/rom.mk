@@ -68,7 +68,9 @@ batch_config_rom_offset := 8126464
 memtest64_rom_offset := 8257536
 memtest64_objects := build/memtest64/entry.o build/memtest64/soak.o build/memtest64/screen.o
 rom_batch_config := $(if $(strip $(ACCU64_SKIP_TESTS)),build/batch_config.bin)
-boot_refresh_origin := $(if $(filter 1,$(ACCU64_BOOT_REFRESH_ORIGIN)),1,0)
+boot_refresh_origin := $(or $(filter 1 2,$(ACCU64_BOOT_REFRESH_ORIGIN)),0)
+boot_refresh_flags := $(if $(filter 1 2,$(boot_refresh_origin)),-DACCU64_BOOT_REFRESH_ORIGIN -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes))
+boot_refresh_flags += $(if $(filter 2,$(boot_refresh_origin)),-DACCU64_BOOT_CACHE_DRAIN,-DACCU64_BOOT_LEGACY_BUDGET_PROFILES)
 
 ifeq ($(N64_ROM_ELFCOMPRESS),0)
 # The uncompressed ELF would overlap the fixed PI fixture at the front.
@@ -185,7 +187,7 @@ build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.
 	cp src/boot/boot_refresh_divider_program.inc $(ipl3_boot)/boot_refresh_divider.S
 	rm $(ipl3_image)
 	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0 \
-	    ACCU64_BOOT_CFLAGS="$(if $(filter 1,$(boot_refresh_origin)),-DACCU64_BOOT_REFRESH_ORIGIN -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes))"
+	    ACCU64_BOOT_CFLAGS="$(strip $(boot_refresh_flags))"
 	@python3 -c 'import hashlib, pathlib, sys; sys.exit(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()[64:4096]).hexdigest() != sys.argv[2])' $(ipl3_image) $(ipl3_trampoline_sha256) \
 	    || { echo "IPL3 does not contain the pinned signed RDK development trampoline" >&2; exit 1; }
 	cp $(ipl3_image) $@

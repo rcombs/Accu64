@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Forecast #1355 BCD1 v8 landing phase from two pre-clear BANK groups."""
+"""Forecast #1355 BCD1 v8/v9 landing phase from two pre-clear BANK groups."""
 
 import argparse
 from dataclasses import dataclass
@@ -159,7 +159,7 @@ def analyze(data):
     packet = decode(data)
     early = packet.get("preclear")
     if early is None:
-        raise ValueError("Expected BCD1 v8")
+        raise ValueError("Expected a BCD1 pre-clear packet")
     forecast = freeze_prediction(early, packet["wait"][:2], wait_delay(packet["profile"]))
     packet["forward"] = compare_landing(forecast, packet["divider"], packet["landing"])
     packet["clear_dma"] = clear_dma(packet)

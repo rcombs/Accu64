@@ -17,9 +17,11 @@ from scope_mailbox import decode as decode_mailbox
 
 PROFILES = (0x20, 0x21)
 PRECLEAR_PROFILES = (0x22, 0x23)
+CACHE_DRAIN_PROFILES = (0x24, 0x25)
 PRECLEAR_HEADER = Struct(">4s28I")
 PRECLEAR_MARKS = 2 * GROUP_MARKS
 PRECLEAR_FIT = Struct(">4i5I")
+CACHE_DRAIN = Struct(">4s10I")
 DIVIDER_START = 96
 MARKERS_START = DIVIDER_START + HEADERS[2].size
 CURRENT_START = MARKERS_START + 3 * GROUP_MARKS * MARKER.size
@@ -31,7 +33,41 @@ COUNT_MASK = (1 << 32) - 1
 
 
 def wait_delay(profile):
-    return 900 if profile in (PROFILES[1], PRECLEAR_PROFILES[1]) else 0
+    return 900 if profile in (PROFILES[1], PRECLEAR_PROFILES[1], CACHE_DRAIN_PROFILES[1]) else 0
+
+
+def decode_cache_drain(data, packet):
+    (magic, d_clear, i_clear, stage2_wait, stage2_status, index, output, output_bytes,
+     cache_done, segment_wait, segment_status) = CACHE_DRAIN.unpack(data)
+    if magic != b"BCC1" or index + 1 != len(packet["pi"]):
+        raise ValueError("Invalid BCD1 cache drain appendix")
+    stage2, segment = packet["stage2"], packet["pi"][index]
+    early = (stage2["after"], d_clear, i_clear, stage2_wait, stage2["drained"])
+    late = (segment["after"], segment["decoded"], cache_done, segment_wait, segment["drained"])
+    if (stage2["bytes"] != 0x968 or stage2["device"] != 0x10001e38
+            or stage2["dram"] + stage2["bytes"] not in (0x80400000, 0x80800000)
+            or not segment["decoded"] or not 0x80000000 <= output < 0x80800000
+            or not 0 < output_bytes <= 0x80800000 - output or
+            early != tuple(sorted(early)) or late != tuple(sorted(late))):
+        raise ValueError("Invalid BCD1 cache drain layout or chronology")
+    first_line = output & ~15
+    lines = (output + output_bytes - first_line + 15) // 16
+    return dict(
+        stage2=dict(d_clear=d_clear, i_clear=i_clear, wait=stage2_wait, first_status=stage2_status,
+                    first_dma_busy=bool(stage2_status & 1),
+                    idx_base=0x80000000,
+                    dcache=dict(bytes=8192, lines=512, line_bytes=16),
+                    icache=dict(bytes=16384, lines=512, line_bytes=32),
+                    intervals=dict(after_to_d=d_clear - stage2["after"], d_to_i=i_clear - d_clear,
+                                   i_to_wait=stage2_wait - i_clear, wait_to_drain=stage2["drained"] - stage2_wait)),
+        segment=dict(index=index, output=output, output_bytes=output_bytes, first_line=first_line,
+                     line_bytes=16, lines=lines, cache_done=cache_done, wait=segment_wait,
+                     first_status=segment_status, first_dma_busy=bool(segment_status & 1),
+                     intervals=dict(after_to_decode=segment["decoded"] - segment["after"],
+                                    decode_to_cache=cache_done - segment["decoded"],
+                                    cache_to_wait=segment_wait - cache_done,
+                                    wait_to_drain=segment["drained"] - segment_wait)),
+    )
 
 
 def decode(data):
@@ -43,13 +79,14 @@ def decode(data):
     budget_size = BUDGET_HEADER.size + 24 * DMA.size + AUTO_HEADER.size + 4 * (AUTO_SLOT.size + MANUAL.size)
     record_end = BUDGET_START + budget_size
     version = int.from_bytes(data[4:8], "big")
-    appendix = PRECLEAR_HEADER.size + PRECLEAR_MARKS * MARKER.size if version == 8 else 0
-    sizes = (record_end + appendix, record_end + appendix + PRECLEAR_FIT.size) if version == 8 else (record_end,)
-    if data[:4] != b"BCD1" or version not in (7, 8) or len(data) not in sizes:
+    appendix = PRECLEAR_HEADER.size + PRECLEAR_MARKS * MARKER.size
+    fit_end = record_end + appendix + PRECLEAR_FIT.size
+    sizes = {7: (record_end,), 8: (record_end + appendix, fit_end), 9: (fit_end + CACHE_DRAIN.size,)}
+    if data[:4] != b"BCD1" or len(data) not in sizes.get(version, ()):
         raise ValueError("Invalid BCD1 application budget layout")
     h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
     magic, profile, flags, sp_count, pi_count = h[:5]
-    profiles = PRECLEAR_PROFILES if version == 8 else PROFILES
+    profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES}[version]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid BCD1 application budget header")
@@ -81,7 +118,7 @@ def decode(data):
                 compare_after_reset=h[31:35],
                 sp=transfers[:sp_count], pi=transfers[12:12 + pi_count],
                 stage2=transfers[20], phdr=transfers[21], cleanup=transfers[22:24])
-    if version == 8:
+    if version >= 8:
         early = PRECLEAR_HEADER.unpack_from(data, record_end)
         if early[0] != b"BPC1" or early[1] > PRECLEAR_MARKS:
             raise ValueError("Invalid BCD1 pre-clear header")
@@ -90,10 +127,12 @@ def decode(data):
                                   ri=early[5:8], compare=early[8:11], vi=(early[11:17], early[17:23]),
                                   wait_landing=early[23:25], anchor=early[25:28], marker_end=early[28],
                                   markers=[decode_marker(i, w) for i, w in enumerate(rows) if i < early[1]])
-        if len(data) == record_end + appendix + PRECLEAR_FIT.size:
+        if len(data) >= fit_end:
             lo, ld, hi, hd, target, first, last, matches, parity = PRECLEAR_FIT.unpack_from(data, record_end + appendix)
             packet["guest_forecast"] = dict(period_ratios=((lo, ld), (hi, hd)), landing=target,
                                             first=first, last=last, matches=matches, parity=parity)
+    if version == 9:
+        packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
     return packet
 
 

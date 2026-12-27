@@ -15,11 +15,18 @@ struct count_preclear_report {
     struct count_preclear_fit fit;
 };
 
+struct count_cache_drain_report {
+    struct count_preclear_report base;
+    struct accu_ipl3_cache_drain cache;
+};
+
 enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072,
-       BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288 };
-_Static_assert(sizeof(struct count_preclear_report) <= ACCU_probe_packet_BYTES &&
-               offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report),
-               "BCD1 v8 appends pre-clear taps to the v7 layout");
+       BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288,
+       BAD_BUDGET_CACHE_DRAIN = 1048576 };
+_Static_assert(sizeof(struct count_cache_drain_report) <= ACCU_probe_packet_BYTES &&
+               offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
+               offsetof(struct count_cache_drain_report, cache) == sizeof(struct count_preclear_report),
+               "Each BCD1 diagnostic extends its predecessor's layout");
 
 static bool budget_ordered(const uint32_t *times, unsigned count)
 {
@@ -114,6 +121,22 @@ static bool budget_preclear_valid(const struct count_preclear_report *packet)
     return true;
 }
 
+static bool budget_cache_drain_valid(const struct accu_ipl3_budget *b, const struct accu_ipl3_cache_drain *c)
+{
+    if (c->magic != ACCU_IPL3_CACHE_DRAIN_MAGIC || c->segment >= ACCU_IPL3_BUDGET_PI_MAX ||
+        c->segment + 1 != b->pi_count || !c->output_bytes ||
+        c->output < 0x80000000u || c->output >= 0x80800000u ||
+        c->output_bytes > 0x80800000u - c->output)
+        return false;
+    const struct accu_ipl3_budget_dma *const last = &b->pi[c->segment];
+    const uint32_t early[] = {b->stage2.after, c->d_clear, c->i_clear, c->stage2_wait, b->stage2.drained};
+    const uint32_t late[] = {last->after, last->decoded, c->cache_done, c->segment_wait, last->drained};
+    return last->decoded && b->stage2.bytes == 0x968 && b->stage2.device == 0x10001e38 &&
+           b->stage2.dram == 0x80000000u + get_memory_size() - b->stage2.bytes &&
+           budget_ordered(early, sizeof early / sizeof *early) &&
+           budget_ordered(late, sizeof late / sizeof *late);
+}
+
 static void count_budget_result(struct accu_result *result, unsigned profile)
 {
     const volatile struct accu_ipl3_budget *const saved = (void *)ACCU_IPL3_BUDGET_ADDRESS;
@@ -122,11 +145,13 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
-    struct count_preclear_report *const full = (void *)ACCU_SCRATCH(probe_packet);
+    struct count_cache_drain_report *const extended = (void *)ACCU_SCRATCH(probe_packet);
+    struct count_preclear_report *const full = &extended->base;
     struct count_budget_report *const packet = &full->base;
     const bool preclear = accu_ipl3_preclear_profile(profile);
+    const bool cache_drain = accu_ipl3_cache_drain_profile(profile);
     packet->base.magic = 0x42434431;
-    packet->base.version = preclear ? 8 : 7;
+    packet->base.version = cache_drain ? 9 : preclear ? 8 : 7;
     packet->base.count = report;
     packet->base.divider = *divider;
     packet->budget = *saved;
@@ -239,8 +264,14 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
                   !bpc_holdout(&full->fit, &full->preclear, p)))
             failed |= BAD_BUDGET_FORECAST;
     }
+    if (cache_drain) {
+        const volatile struct accu_ipl3_cache_drain *const saved_cache = (void *)ACCU_IPL3_CACHE_DRAIN_ADDRESS;
+        extended->cache = *saved_cache;
+        if (!budget_cache_drain_valid(b, &extended->cache))
+            failed |= BAD_BUDGET_CACHE_DRAIN;
+    }
     packet->base.failed = failed;
-    const size_t size = preclear ? sizeof *full : sizeof *packet;
+    const size_t size = cache_drain ? sizeof *extended : preclear ? sizeof *full : sizeof *packet;
     data_cache_hit_writeback(packet, size);
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, size);
     accu_exact(result, failed, 0);

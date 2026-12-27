@@ -173,7 +173,7 @@ diff --git a/boot/entropy.c b/boot/entropy.c
  {
      // NOTE: in the true MurmurHash3, we should xor the length of the
 diff --git a/boot/ipl3.c b/boot/ipl3.c
-index 41e4d977..0e152d32 100644
+index 41e4d977..b9a5ab15 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -232,7 +232,7 @@ index 41e4d977..0e152d32 100644
          size -= sz;
          rdram += sz;
      }
-@@ -254,105 +278,213 @@ void stage1pre(void)
+@@ -254,110 +278,227 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -495,10 +495,12 @@ index 41e4d977..0e152d32 100644
      int stage2_size = io_read(stage2_start);
      stage2_start += 8;
 -    debugf("stage2 ", stage2_start, stage2_size);
++#ifndef ACCU64_BOOT_CACHE_DRAIN
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    if (!accu_ipl3_budget_profile(diagnostic))
 +#endif
 +        debugf("stage2 ", stage2_start, stage2_size);
++#endif
  
      void *rdram_stage2 = LOADER_BASE(memsize, stage2_size);
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
@@ -513,10 +515,31 @@ index 41e4d977..0e152d32 100644
  
      // Clear D/I-cache, useful after warm boot. Maybe not useful for cold
      // boots, but the manual says that the cache state is invalid at boot,
-@@ -382,6 +514,17 @@ void stage1(void)
-     // Wait until stage 2 is fully loaded into RDRAM
-     while (*PI_STATUS & 1) {}
+     // so a reset won't hurt.
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++    cop0_clear_dcache();
++    const uint32_t d_clear = boot_budget_count();
++    cop0_clear_icache();
++    const uint32_t i_clear = boot_budget_count();
++#else
+     cop0_clear_cache();
++#endif
  
+     // Fill boot information at beginning of DMEM. The rest of IMEM has been
+     // cleared by now anyway. Notice that we also store BSS in IMEM, so the
+@@ -380,8 +521,31 @@ void stage1(void)
+ #endif
+ 
+     // Wait until stage 2 is fully loaded into RDRAM
+-    while (*PI_STATUS & 1) {}
+-
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++    const uint32_t stage2_wait = boot_budget_count();
++    const uint32_t stage2_status = *PI_STATUS;
++    if (stage2_status & PI_STATUS_DMA_BUSY)
++#endif
++        while (*PI_STATUS & PI_STATUS_DMA_BUSY) {}
++
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    if (accu_ipl3_budget_profile(diagnostic)) {
 +        const uint32_t drained = boot_budget_count();
@@ -526,13 +549,20 @@ index 41e4d977..0e152d32 100644
 +        BOOT_BUDGET->stage2.before = count->stage2_offer;
 +        BOOT_BUDGET->stage2_drained = drained;
 +        BOOT_BUDGET->stage2.drained = drained;
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++        BOOT_CACHE_DRAIN->magic = ACCU_IPL3_CACHE_DRAIN_MAGIC;
++        BOOT_CACHE_DRAIN->d_clear = d_clear;
++        BOOT_CACHE_DRAIN->i_clear = i_clear;
++        BOOT_CACHE_DRAIN->stage2_wait = stage2_wait;
++        BOOT_CACHE_DRAIN->stage2_status = stage2_status;
++#endif
 +    }
 +#endif
      // Jump to stage 2 in RDRAM.
      MEMORY_BARRIER();
      asm("move $sp, %0"::"r"(STACK2_TOP(memsize, stage2_size)));
 diff --git a/boot/ipl3_dev.ld b/boot/ipl3_dev.ld
-index 355fc94a..d0afcbd8 100644
+index 355fc94a..0ab91076 100644
 --- a/boot/ipl3_dev.ld
 +++ b/boot/ipl3_dev.ld
 @@ -7,6 +7,7 @@ MEMORY
@@ -552,9 +582,13 @@ index 355fc94a..d0afcbd8 100644
          KEEP(*(.stage1.pre))
          KEEP(*(.stage1))
          . = ALIGN(16);
-@@ -32,6 +33,11 @@ SECTIONS {
+@@ -30,8 +31,15 @@ SECTIONS {
+         build/entropy.o    (.text .text.* .data)
+         *(.bss)
          . = ALIGN(8);
 +        KEEP(*(.text.accu_auto_wait))
++        /* Keep the diagnostic Stage 2 cart address at 0x10001e38. */
++        . = DEFINED(accu_loader_stage2_bytes) ? 0xdf0 : .;
      } > dmem
  
 +    /* Reserve 0x1B0 bytes below Stage 1's 0xA4000FF0 stack for the MODE path. */
@@ -564,9 +598,13 @@ index 355fc94a..d0afcbd8 100644
      .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
          __stage2_start = .;
          LONG(__stage2_end - __stage2_start);
-@@ -42,8 +48,23 @@ SECTIONS {
+@@ -40,10 +48,27 @@ SECTIONS {
+         KEEP(build/loader.o(.text .text.*))
+         KEEP(build/loader.o(.data .data.*))
          . = ALIGN(8);
++        . = DEFINED(accu_loader_stage2_bytes) ? __stage2_start + accu_loader_stage2_bytes : .;
          __stage2_end = .;
++        KEEP(*(.accu_loader_cold))
          KEEP(build/cleanup.o(.text .text.* .data .rodata .rodata.*))
 +        build/ipl3.o (.accu_rdram_capture .accu_boot_refresh)
 +        build/rdram.o (.accu_boot_refresh)
@@ -589,7 +627,7 @@ index 355fc94a..d0afcbd8 100644
 +    accu_auto_load = LOADADDR(.text.auto_mode);
  }
 diff --git a/boot/loader.c b/boot/loader.c
-index bfd43423..fb6d05fe 100644
+index bfd43423..df391ffb 100644
 --- a/boot/loader.c
 +++ b/boot/loader.c
 @@ -1,3 +1,4 @@
@@ -612,7 +650,44 @@ index bfd43423..fb6d05fe 100644
  
  static void pi_read_async(void *dram_addr, uint32_t cart_addr, uint32_t len)
  {
-@@ -238,7 +243,16 @@ static void fatal(const char *str)
+@@ -58,13 +63,24 @@ static void pi_read_async(void *dram_addr, uint32_t cart_addr, uint32_t len)
+     *PI_WR_LEN = len-1;
+ }
+ 
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++static uint32_t pi_wait(void)
++#else
+ static void pi_wait(void)
++#endif
+ {
+-    while (*PI_STATUS & (PI_STATUS_DMA_BUSY | PI_STATUS_IO_BUSY)) {}
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++    const uint32_t status = *PI_STATUS;
++    if (status & (PI_STATUS_DMA_BUSY | PI_STATUS_IO_BUSY))
++#endif
++        while (*PI_STATUS & (PI_STATUS_DMA_BUSY | PI_STATUS_IO_BUSY)) {}
+     // PI timings are subject to small oscillations. We consider those as
+     // entropy, so fetching C0_COUNT after a PI DMA is finished is a good
+     // way to add more entropy.
+     entropy_add(C0_COUNT());
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++    return status;
++#endif
+ }
+ 
+ static uint32_t io_read32(uint32_t vaddrx)
+@@ -171,6 +187,10 @@ static const char MSG_ELF_SEGMENT_TOO_LARGE[] = {
+ #undef _
+ 
+ __attribute__((noreturn))
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++/* Move the error path to ROM to make room within the fixed Stage 2 DMA. */
++__attribute__((section(".accu_loader_cold"), noinline, noipa, far))
++#endif
+ static void fatal(const char *str)
+ {
+ #if 1
+@@ -238,7 +258,16 @@ static void fatal(const char *str)
  __attribute__((used))
  void stage2(void)
  {
@@ -630,7 +705,7 @@ index bfd43423..fb6d05fe 100644
  
      // Search for the ELF header. We search for a 256-byte aligned header
      // starting at offset 0x1000 in the ROM area (after the IPL3).
-@@ -280,8 +294,22 @@ void stage2(void)
+@@ -280,8 +309,22 @@ void stage2(void)
      data_cache_hit_writeback_invalidate(phdr, PHDR_SIZE * phnum);
  
      // Load all the program headers
@@ -653,7 +728,7 @@ index bfd43423..fb6d05fe 100644
  
      // Decompression function (if any)
      int (*decomp)(void *inbuf, int size, void *outbuf) = 0;
-@@ -311,7 +339,10 @@ void stage2(void)
+@@ -311,7 +354,10 @@ void stage2(void)
  
          if (!size) continue;
  
@@ -665,7 +740,7 @@ index bfd43423..fb6d05fe 100644
  
          // Make sure we can do PI DMA
          if ((vaddr % 8) != 0) {
-@@ -334,7 +365,14 @@ void stage2(void)
+@@ -334,7 +380,17 @@ void stage2(void)
          // compressed segments, where sometimes padding cannot be added 
          // without corrupting the decompression.
          int dma_size = size & 1 ? size+1 : size;
@@ -677,10 +752,13 @@ index bfd43423..fb6d05fe 100644
 +        const uint32_t accepted = budget ? boot_budget_count() : 0;
 +        uint32_t decoded = 0;
 +#endif
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++        uint32_t cache_done = 0, output_bytes = 0;
++#endif
  
          if (flags & PF_N64_COMPRESSED) {
              // Decompress the segment. paddr contains the output pointer, where
-@@ -342,6 +380,10 @@ void stage2(void)
+@@ -342,9 +398,17 @@ void stage2(void)
              // the DMA is running because decompression functions are supposed to
              // do DMA racing (either that, or just wait for the DMA to finish themselves).
              int dec_size = decomp((void*)vaddr, size, (void*)paddr);
@@ -691,10 +769,23 @@ index bfd43423..fb6d05fe 100644
  
              // Flush the cache for the decompressed data.
              data_cache_hit_writeback_invalidate((void*)paddr, dec_size);
-@@ -364,6 +406,19 @@ void stage2(void)
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++            cache_done = boot_budget_count();
++            output_bytes = dec_size;
++#endif
+ 
+             // Clear the range of memory [vaddr, vaddr+size] which lies outside
+             // of the range [paddr, paddr+dec_size]. That is, any compressed
+@@ -363,7 +427,35 @@ void stage2(void)
+         }
  
          // Wait for the DMA to finish.
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++        const uint32_t segment_wait = boot_budget_count();
++        const uint32_t segment_status = pi_wait();
++#else
          pi_wait();
++#endif
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +        if (budget) {
 +            const uint32_t drained = boot_budget_count();
@@ -704,6 +795,16 @@ index bfd43423..fb6d05fe 100644
 +                boot_budget_dma(trace, vaddr, elf_header + offset, dma_size, offer, accepted);
 +                trace->decoded = decoded;
 +                trace->drained = drained;
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++                if (cache_done) {
++                    BOOT_CACHE_DRAIN->segment = index;
++                    BOOT_CACHE_DRAIN->output = paddr;
++                    BOOT_CACHE_DRAIN->output_bytes = output_bytes;
++                    BOOT_CACHE_DRAIN->cache_done = cache_done;
++                    BOOT_CACHE_DRAIN->segment_wait = segment_wait;
++                    BOOT_CACHE_DRAIN->segment_status = segment_status;
++                }
++#endif
 +            } else
 +                BOOT_BUDGET->flags |= 4;
 +        }
@@ -711,7 +812,7 @@ index bfd43423..fb6d05fe 100644
      }
  
      // Reset the RCP hardware
-@@ -373,8 +428,25 @@ void stage2(void)
+@@ -373,8 +465,30 @@ void stage2(void)
      uint32_t entropy = entropy_get();
      *(uint32_t*)0xA4000004 = entropy;
      *RDRAM_ENTROPY_STATE = entropy;
@@ -737,6 +838,11 @@ index bfd43423..fb6d05fe 100644
      stage3(entrypoint);
 +#endif
  }
++
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++/* Includes the two descriptor words, as in the v8 Stage 2 transfer. */
++asm(".globl accu_loader_stage2_bytes\naccu_loader_stage2_bytes = 0x968");
++#endif
 diff --git a/boot/rdram.c b/boot/rdram.c
 index 8a30852a..5759e439 100644
 --- a/boot/rdram.c
@@ -1261,3 +1367,35 @@ index 87606fcf..816e4588 100644
 +               volatile struct accu_ipl3_current_trial *trials);
  
  #endif
+diff --git a/boot/minidragon.h b/boot/minidragon.h
+index d0d5a75c..49e55b21 100644
+--- a/boot/minidragon.h
++++ b/boot/minidragon.h
+@@ -206,14 +206,26 @@ static inline void data_cache_writeback_invalidate_all(void)
+     cache_op((void*)0x80000000, INDEX_WRITEBACK_INVALIDATE_D, 0x10, 0x2000);
+ }
+ 
+-static inline void cop0_clear_cache(void)
++/* VR4300 user manual §11.2 and Chapter 16 CACHE. Index Store Tag
++ * resets all 512 tags per cache without writing victim data back. */
++static inline void cop0_clear_dcache(void)
+ {
+     asm("mtc0 $0, $28");  // TagLo
+     asm("mtc0 $0, $29");  // TagHi
+     cache_op4((void*)0x80000000, INDEX_STORE_TAG_D, 0x10, 0x2000);
++}
++
++static inline void cop0_clear_icache(void)
++{
+     cache_op4((void*)0x80000000, INDEX_STORE_TAG_I, 0x20, 0x4000);
+ }
+ 
++static inline void cop0_clear_cache(void)
++{
++    cop0_clear_dcache();
++    cop0_clear_icache();
++}
++
+ __attribute__((noreturn))
+ static inline void abort(void)
+ {
