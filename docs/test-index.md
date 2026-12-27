@@ -1133,7 +1133,7 @@ ID | Test | Run | Registration
 1474 | cpu.dcache-zero-crossing | [`crossing_select`](../src/dcache/dcache_zero_crossing.c#L12) | [`dcache_zero_crossing.c`](../src/dcache/dcache_zero_crossing.c#L29)
 1475 | rdp.second-yield | [`test`](../src/rdp/rdp_second_yield.inc#L979) | [`rdp_second_yield_ordinary.c`](../src/rdp/rdp_second_yield_ordinary.c#L14)
 1476 | rdp.second-yield-origin | [`test`](../src/rdp/rdp_second_yield.inc#L979) | [`rdp_second_yield_origin.c`](../src/rdp/rdp_second_yield_origin.c#L14)
-1477 | rdp.second-yield-textured | [`accu_rdp_second_yield_textured_scopes`](../src/rdp/rdp_read_width.c#L253) | [`rdp_second_yield_textured.c`](../src/rdp/rdp_second_yield_textured.c#L30)
+1477 | rdp.second-yield-textured | [`accu_rdp_second_yield_textured_scopes`](../src/rdp/rdp_read_width.c#L343) | [`rdp_second_yield_textured.c`](../src/rdp/rdp_second_yield_textured.c#L30)
 1478 | rdp.vi-fetch [ppm] | [`test`](../src/rdp/rdp_vi_fetch.inc#L1931) | [`rdp_vi_fetch.c`](../src/rdp/rdp_vi_fetch.c#L5)
 1479 | rdp.vi-visits [ppm] | [`test`](../src/rdp/rdp_vi_fetch.inc#L1931) | [`rdp_vi_visits.c`](../src/rdp/rdp_vi_visits.c#L6)
 1480 | rdp.vi-retained [ppm] | [`test`](../src/rdp/rdp_vi_fetch.inc#L1931) | [`rdp_vi_retained.c`](../src/rdp/rdp_vi_retained.c#L6)

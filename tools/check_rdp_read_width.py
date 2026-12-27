@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1477 RWL1 one-line cached issuer KSEG1 load timing."""
+"""Decode #1477 RWL1 and RWL2 one-line KSEG1 load timing."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,8 @@ import struct
 
 HEADER = struct.Struct(">16I")
 ROW = struct.Struct(">45I")
+PHASE_HEADER = struct.Struct(">17I")
+PHASE_ROW = struct.Struct(">62I")
 DEADLINES = (1152, 1156, 1408, 1412)
 OPS = ("sham", "lhu", "lw")
 ARMS = [(op, draw, visible, due) for due in DEADLINES for draw in range(2)
@@ -26,22 +28,31 @@ def read_state(words, epoch):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + len(ARMS) * 2 * ROW.size:
-        raise ValueError("Invalid RWL1 length")
-    w = HEADER.unpack_from(raw)
+    if len(raw) < HEADER.size:
+        raise ValueError("Missing read-width header")
+    magic, version = struct.unpack_from(">2I", raw)
+    if (magic, version) == (0x52574c32, 2):
+        header, row, shift = PHASE_HEADER, PHASE_ROW, 3
+    elif (magic, version) == (0x52574c31, 1):
+        header, row, shift = HEADER, ROW, 0
+    else:
+        raise ValueError("Invalid read-width version")
+    if len(raw) != header.size + len(ARMS) * 2 * row.size:
+        raise ValueError(f"Invalid RWL{version} length")
+    w = header.unpack_from(raw)
     magic, version, completed, count, errors, stride, start, end, target, pattern, mode = w[:11]
-    gate, *pcs, list_hash = w[11:]
-    if (magic != 0x52574c31 or version != 1 or count != len(ARMS) * 2
-            or completed > count or stride != ROW.size or target & 3):
-        raise ValueError("Invalid RWL1 header")
-    if gate >> 29 != 4 or gate & 31 or pcs != [gate + i * 32 for i in (2, 3, 4)]:
-        raise ValueError("RWL1 warm gate and load bodies are no longer in consecutive I-cache lines")
+    gate, *pcs, list_hash = w[11:16]
+    origin = w[16] if shift else None
+    if count != len(ARMS) * 2 or completed > count or stride != row.size or target & 3:
+        raise ValueError(f"Invalid RWL{version} header")
+    if gate >> 29 != 4 or gate & 31 or pcs[0] & 31 or pcs != [pcs[0] + i * 32 for i in range(3)]:
+        raise ValueError("Read-width gate and bodies have invalid alignment")
     rows = []
     for i in range(completed):
-        r = ROW.unpack_from(raw, HEADER.size + i * ROW.size)
+        r = row.unpack_from(raw, header.size + i * row.size)
         visit, op, draw, visible, deadline, flags, epoch = r[:7]
         if (op, draw, visible, deadline) != ARMS[min(i, count - 1 - i)] or visit != i // len(ARMS):
-            raise ValueError(f"Invalid RWL1 visit {i}")
+            raise ValueError(f"Invalid RWL{version} visit {i}")
         prior, edge, scan, h_start = r[7:11]
         beam = list(r[11:13])
         before = read_state(r[15:20], epoch)
@@ -51,18 +62,37 @@ def decode(raw):
         open_age = [since(r[27], beam[1]), since(r[27], beam[0])]
         busy = bool(before["status"] & after["status"] & PIPE and not (before["mi"] | after["mi"]) & DP)
         idle = not (before["status"] | after["status"]) & PIPE and not (before["mi"] | after["mi"]) & DP
-        rows.append(dict(visit=visit, op=OPS[op], draw=bool(draw), visible=bool(visible), deadline=deadline,
+        terminal = 30 + shift
+        observed = dict(visit=visit, op=OPS[op], draw=bool(draw), visible=bool(visible), deadline=deadline,
                          flags=flags, epoch=epoch, beam=beam, prior=prior, edge=edge, scan=scan, h_start=h_start,
                          sample_line=list(r[25:27]), issue=[since(x, epoch) for x in r[13:15]],
                          before=before, after=after, busy=busy, idle=idle,
                          count_absolute=list(r[27:29]), count=[cpu_start, cpu_end], open_age=open_age, span=span,
                          result=r[29] ^ 0x1357,
                          final=dict(zip(("start", "end", "current", "status", "mi", "ack_mi", "sp"),
-                                        r[30:37], strict=True)),
-                         irq=[since(x, epoch) for x in r[37:39]] if r[38] else None,
-                         ack=[since(x, epoch) for x in r[39:41]],
-                         backing=r[41], guard=r[42], color=r[43], depth=r[44]))
-    return dict(sha256=hashlib.sha256(raw).hexdigest(), completed=completed, planned=count, flags=errors,
+                                        r[terminal:terminal + 7], strict=True)),
+                         irq=[since(x, epoch) for x in r[terminal + 7:terminal + 9]] if r[terminal + 8] else None,
+                         ack=[since(x, epoch) for x in r[terminal + 9:terminal + 11]],
+                         backing=r[terminal + 11], guard=r[terminal + 12],
+                         color=r[terminal + 13], depth=r[terminal + 14])
+        if shift:
+            (edge_lo, edge_hi, prime_lo, prime_hi, bank_edge, bank_pre, bank_post,
+             prime_word, phase, vertical, close_a, close_b, prior_lo, prior_hi) = r[terminal + 15:]
+            open_half = since(r[31], r[30]) - 1
+            close_half = since(close_a, r[28]) - 1
+            valid_taps = (open_half in (0, 1) and close_half in (0, 1)
+                          and since(r[32], r[30]) == 4 and since(r[27], r[32]) == (3 + open_half) // 2
+                          and since(close_b, r[28]) == 3)
+            observed.update(phase=phase, phase_taps=list(r[30:33]),
+                            close_taps=[close_a, close_b],
+                            clocks=2 * span + close_half - (open_half ^ 1) if valid_taps else None,
+                            bank_edge=[edge_lo, edge_hi], prior_bank=[prior_lo, prior_hi],
+                            bank=[bank_edge, bank_pre, bank_post],
+                            prime=[since(prime_lo, epoch), since(prime_hi, epoch)],
+                            prime_word=prime_word, v_start=vertical)
+        rows.append(observed)
+    return dict(sha256=hashlib.sha256(raw).hexdigest(), version=version, count_origin=origin,
+                completed=completed, planned=count, flags=errors,
                 start=start, end=end, target=target, pattern=pattern, mode=mode, gate_pc=gate,
                 pcs=dict(zip(OPS, pcs, strict=True)), list_hash=list_hash, rows=rows)
 
@@ -142,7 +172,7 @@ def main():
     report["bands"] = bands = timing_bands(report, refs) if refs else []
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"RWL1 {report['completed']}/{report['planned']} visits, flags {report['flags']:#x}")
+    print(f"RWL{report['version']} {report['completed']}/{report['planned']} visits, flags {report['flags']:#x}")
     for draw in (False, True):
         for visible in (False, True):
             for op in OPS:

@@ -1,0 +1,36 @@
+#ifndef ACCU64_RDP_READ_WIDTH_LAYOUT_H
+#define ACCU64_RDP_READ_WIDTH_LAYOUT_H
+
+#define RWL_EPOCH 24
+#define RWL_PREVIOUS_LINE 28
+#define RWL_EDGE_LINE 32
+#define RWL_BEAM 44
+#define RWL_ISSUE 52
+#define RWL_BEFORE 60
+#define RWL_AFTER 80
+#define RWL_SAMPLE_LINE 100
+#define RWL_TIMED 108
+#define RWL_BANK_EDGE 192
+#define RWL_PRIME 200
+#define RWL_BANK_AT_EDGE 208
+#define RWL_BANK_BEFORE 212
+#define RWL_PRIME_WORD 220
+#define RWL_PHASE 224
+#define RWL_CLOSE_TAPS 232
+#define RWL_PRIOR_BANK 240
+#define RWL_REPORT_BYTES 248
+
+#define RWL_RUN_TARGET 0
+#define RWL_RUN_BODY 4
+#define RWL_RUN_ORIGIN 8
+#define RWL_RUN_START 12
+#define RWL_RUN_END 16
+#define RWL_RUN_DUE 20
+
+#define RWL_LINE 192
+#define RWL_VI_CURRENT 16
+#define RWL_SUBMIT 384
+#define RWL_PRIME_AT 256
+#define RWL_GATE_LEAD 36
+
+#endif
