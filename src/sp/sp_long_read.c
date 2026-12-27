@@ -448,6 +448,10 @@ static void lrp_test(struct accu_result *r)
         accu_rdk_sp_tail_rearm(r, argument);
         return;
     }
+    if (argument == LRP_RDK_STRIDE_FORWARD || argument == LRP_RDK_STRIDE_REVERSE) {
+        accu_rdk_sp_rearm_stride(r, argument);
+        return;
+    }
     if (argument == LRP_RDK_WRITE_FORWARD || argument == LRP_RDK_WRITE_REVERSE) {
         accu_rdk_sp_write_service(r, argument);
         return;
@@ -541,6 +545,7 @@ static const struct accu_parameter_range lrp_ranges[] = {
     {LRP_RDK_WRITE_FORWARD, LRP_RDK_WRITE_REVERSE, 1, "RSW1 outgoing SP write service"},
     {LRP_RDK_BOUNDARY_FORWARD, LRP_RDK_BOUNDARY_REVERSE, 1, "RWB1"},
     {LRP_RDK_REARM_FORWARD, LRP_RDK_REARM_REVERSE, 1, "RWB1 tail rearm"},
+    {LRP_RDK_STRIDE_FORWARD, LRP_RDK_STRIDE_REVERSE, 1, "RWB1 contained SP row rearm by stride"},
 };
 static const struct accu_parameters lrp_parameters = {
     .ranges = lrp_ranges, .range_count = sizeof lrp_ranges / sizeof *lrp_ranges,

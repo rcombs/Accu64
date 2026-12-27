@@ -14,6 +14,7 @@ BASE = 0x400000
 SIZE = 256 * 1024
 PROFILES = (0x15, 0x16)
 REARM_PROFILES = (0x17, 0x18)
+STRIDE_PROFILES = (0x19, 0x1A)
 GEOMETRIES = (
     *((offset, 2048, 0, 0x1000) for offset in (
         0, 8, 0x78, 0x80, 0x88, 0x3F8, 0x400, 0x408, 0x478, 0x7F8)),
@@ -35,6 +36,13 @@ REARM_SCOUT_GEOMETRIES = (
 REARM_GEOMETRIES = REARM_SCOUT_GEOMETRIES + tuple(
     (base + offset, 2048, 28000) for offset in (72, 80, 88) for base in (0, 128))
 REARM_TIGHT = (0, 1, 2, 3, 4, 5, 18, 19, 20)
+STRIDES = (256, 1024, 2048)
+STRIDE_WIDTHS = (120, 128, 136, 152, 168, 192, 200)
+STRIDE_PLAN = tuple((pitch, width, queued) for queued, widths in ((False, STRIDE_WIDTHS), (True, (128, 136)))
+                    for pitch in STRIDES for width in widths)
+STRIDE_COUNT = len(STRIDE_PLAN) * PHASES
+# Six late width deltas and one queued delta, each with three stride pairs.
+STRIDE_CONTRASTS = len(STRIDE_WIDTHS) * len(STRIDES) * PHASES
 COMPARISONS = (
     *((f"2048-offset-{GEOMETRIES[i][0]:03x}-minus-008", i, 1) for i in range(10) if i != 1),
     ("2048-aligned-080-minus-000", 3, 0),
@@ -101,7 +109,10 @@ def decode(data):
         raise ValueError("Truncated RWB1 header")
     version = int.from_bytes(data[4:8], "big")
     rearm = version in (2, 3)
-    if rearm:
+    stride_sweep = version == 4
+    if stride_sweep:
+        header, profiles, total = Struct(f">4s{10 + len(STRIDE_PLAN)}I"), STRIDE_PROFILES, STRIDE_COUNT
+    elif rearm:
         geometries, total = rearm_plan(version)
         header, profiles = Struct(f">4s{10 + total // PHASES}I"), REARM_PROFILES
     else:
@@ -110,7 +121,7 @@ def decode(data):
         raise ValueError("Truncated RWB1 header")
     magic, version, profile, stride, count, flags, duration, primer_address, *state = header.unpack_from(data)
     origins, video = state[:-3], state[-3:]
-    if (magic != b"RWB1" or version not in (1, 2, 3) or profile not in profiles or stride != ROW.size
+    if (magic != b"RWB1" or version not in (1, 2, 3, 4) or profile not in profiles or stride != ROW.size
             or count > total or len(data) != header.size + count * ROW.size
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect RWB1 layout or selector")
@@ -120,7 +131,11 @@ def decode(data):
         cell, schedule, errors, digest, dest, command, advance, dwell, delay, count_offers, phase, primer_word = w[:12]
         if cell >= total:
             raise ValueError("RWB1 cell outside plan")
-        if rearm:
+        if stride_sweep:
+            group, requested = divmod(cell, PHASES)
+            pitch, width, queued = STRIDE_PLAN[group]
+            geometry, offset, skip, local, height, quiet_delay = group, 0, pitch - width, 0x1000, REARM_HEIGHT, 1024
+        elif rearm:
             group, requested = divmod(cell, PHASES)
             queued = group >= len(geometries)
             geometry = REARM_TIGHT[group - len(geometries)] if queued else group
@@ -167,15 +182,18 @@ def decode(data):
             before=dict(zip(STATE, w[43:51], strict=True)), after=dict(zip(STATE, w[51:59], strict=True)),
             mem_addr=w[59], dram_addr=w[60], bad_address=w[61], bad_value=w[62],
         ))
-        if rearm:
+        if rearm or stride_sweep:
             rows[-1]["packing_model"] = packetize(offset, width)
+        if stride_sweep:
+            rows[-1]["row_stride"] = pitch
+            rows[-1]["page_turns"] = (height - 1) * pitch // 2048
 
     return dict(version=version, profile=profile, count=count, flags=flags, duration=duration, origins=origins,
                 vi=video, primer_address=primer_address, mailbox=mailbox, rows=rows)
 
 
 def passed(packet):
-    total = rearm_plan(packet["version"])[1] if packet["version"] >= 2 else COUNT
+    total = expected_count(packet["version"])
     return (packet["count"] == total and not packet["flags"] and packet["primer_address"] == BASE
             and packet["vi"] == [0, 0, 0x03FF0000]
             and (not packet["mailbox"] or passing_result(packet["mailbox"]["result"]))
@@ -185,7 +203,66 @@ def passed(packet):
                     for row in packet["rows"]))
 
 
+def expected_count(version):
+    if version == 4:
+        return STRIDE_COUNT
+    return rearm_plan(version)[1] if version in (2, 3) else COUNT
+
+
+def signed_difference(a, b):
+    return [a[0] - b[1], a[1] - b[0]]
+
+
+def stride_contrasts(packet):
+    # Timing-failure flags still leave valid raw intervals for diagnosis.
+    rows = {(r["schedule"], r["row_stride"], r["width"], r["phase"]): r
+            for r in packet["rows"] if not r["flags"] & ~32 and r["plan_ok"] and r["phase_ok"]}
+
+    def matched(keys):
+        points = [rows.get(key) for key in keys]
+        if (any(p is None for p in points)
+                or max(p["bank_age"][0] for p in points) > min(p["bank_age"][1] for p in points)):
+            return None
+        return points
+
+    results = []
+    for schedule, widths in (("late-poll", STRIDE_WIDTHS), ("tight-queue", (136,))):
+        for phase in range(PHASES):
+            for width in widths:
+                if width == 128:
+                    continue
+                keys = {pitch: [(schedule, pitch, w, phase) for w in (width, 128)] for pitch in STRIDES}
+                for i, pitch in enumerate(STRIDES):
+                    arms = matched(keys[pitch])
+                    if arms is not None:
+                        high, low = arms
+                        bands = {k: signed_difference(a, low["timing"][k]) for k, a in high["timing"].items()
+                                 if a is not None and low["timing"][k] is not None}
+                        results.append(dict(kind="width", schedule=schedule, phase=phase, width=width,
+                                            stride=pitch, cells=[r["cell"] for r in arms], bands=bands))
+                    for baseline in STRIDES[:i]:
+                        points = matched(keys[pitch] + keys[baseline])
+                        if points is None:
+                            continue
+                        high, full, earlier, earlier_full = points
+                        bands = {
+                            k: signed_difference(signed_difference(a, full["timing"][k]),
+                                                 signed_difference(earlier["timing"][k], earlier_full["timing"][k]))
+                            for k, a in high["timing"].items()
+                            if all(r["timing"][k] is not None for r in points)
+                        }
+                        turns = high["page_turns"] - earlier["page_turns"]
+                        results.append(dict(kind="interaction", schedule=schedule, phase=phase, width=width,
+                                            stride=pitch, compared_to=baseline, extra_page_turns=turns,
+                                            cells=[r["cell"] for r in points], bands=bands,
+                                            first_rcp_clocks_per_extra_turn=[4 * t / (3 * turns)
+                                                                            for t in bands["first_service"]]))
+    return results
+
+
 def contrasts(packet):
+    if packet["version"] == 4:
+        return stride_contrasts(packet)
     rearm = packet["version"] >= 2
     by_cell = {(r["geometry"], r["schedule"], r["phase"]): r for r in packet["rows"] if not r["flags"]}
     results = []
@@ -234,11 +311,16 @@ def main():
             for packet in packets:
                 if not passed(packet):
                     bad = [(row["cell"], row["flags"]) for row in packet["rows"] if row["flags"]]
-                    total = rearm_plan(packet["version"])[1] if packet["version"] >= 2 else COUNT
+                    total = expected_count(packet["version"])
                     raise ValueError(f"RWB1 selector {packet['profile']:#04x} failed with flags "
                                      f"{packet['flags']:#04x}, {packet['count']}/{total} visits, {bad}")
+                if packet["version"] == 4:
+                    comparisons = stride_contrasts(packet)
+                    if any(sum(c["kind"] == kind for c in comparisons) != STRIDE_CONTRASTS
+                           for kind in ("width", "interaction")):
+                        raise ValueError("Missing same-phase RWB1 stride contrast")
         if args.reciprocal:
-            profiles = REARM_PROFILES if packets[0]["version"] >= 2 else PROFILES
+            profiles = {2: REARM_PROFILES, 3: REARM_PROFILES, 4: STRIDE_PROFILES}.get(packets[0]["version"], PROFILES)
             if (len(packets) != 2 or {p["profile"] for p in packets} != set(profiles)
                     or len({p["version"] for p in packets}) != 1):
                 raise ValueError("Expected two opposite profiles")
