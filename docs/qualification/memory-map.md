@@ -1386,6 +1386,69 @@ reference evidence are in
 `Accu64Validation/runs/sp-count-two-stores-6d9594ebc66c-scoped/`.
 [Fixture and decoder](../memory-map.md#two-stores-before-a-free-running-sp-count-read)
 
+### Load and store slopes with instruction issue from halted SP
+
+Original NTSC Expansion Pak direct boots passed all 480 SCS1
+visits each in #1457 selectors `0x44` and `0x48`. The two
+orders have intersecting BANK apertures for all 480 reciprocal
+pairs. The 1-, 4-, and 16-iteration tuples agree at every
+phase and placement, including all three interior Count
+offsets and the enclosing CPU-clock duration. The caller gates
+the opening against the DPC origin and records the realized
+Count half and the preceding rising BANK bracket.
+
+The short durations have an enclosing intercept of 632 CPU
+clocks at phase zero. Phases 1 and 4 add two clocks to the
+intercept and phases 2 and 5 add one. The measured slopes below
+are CPU clocks per iteration from the 4- and 16-iteration
+cuts. Each also describes the one-iteration duration with that
+intercept and phase.
+
+| Input | ALU | LW | SW | LW and independent SW | Dependent copy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DMEM | 210 | 237 | 213 | 240 | 240 |
+| Cartridge | 210 | 423 | 213 | 426 | 426 |
+
+An independent SW adds three clocks per iteration in either
+data region and at either instruction bank. The load/store
+interaction is zero in the short enclosing durations, and
+the dependent SW matches the independent SW. The inner Count
+can round its odd-clock deltas to different ticks depending
+on the half at publication. Every visit measures 150 Count
+ticks from the terminal tap to the post-padding tap.
+
+The 64-iteration bodies can exceed their shorter-cut
+projection by 0, 3, 6, or 9 CPU clocks. The two scored
+orders differ by up to six clocks in the complete bracket
+at that length. In the closest changed ALU scout pair, both
+visits use IMEM, phase 3, and an identical 417–447 Count
+BANK aperture. The interior body measures 6,841 and 6,840
+Count ticks, with identical entry and drain intervals and
+enclosing durations of 14,075 and 14,072 CPU clocks. The
+first difference appears in the interval before the terminal
+tap even without a load or store. The two scored cartridge
+read/write arms follow the short projection at 64 words in
+both orders. The long body durations remain observational.
+
+The 256-byte cartridge span begins at `0xb02eb200` in the
+scored ROM and has no PI page crossing. The original console
+reported SummerCart64 firmware 2.20.2 and enabled the exact
+short cartridge timing grade with the fixture's `0x40/0x12/7/3`
+Domain 1 settings. The fixture restores the original settings
+after the measured visits.
+
+Both C2S1 holdouts, #1457/0x3c and #1457/0x40, matched
+their 288 archived timing tuples. The compact #1457 preflight
+passed. The #2842 Count-destination holdout passed all 288
+visits after its move into the Count-write overlay, retaining
+the second MFC0 at `0x801a415c`.
+
+The addressed request SHA-256 is
+`53c56aea09d3b5fb79a01c11ff2d6a80289546e11c957c69f99202614f78101e`.
+Exact ROMs, raw packets, reciprocal comparisons and holdouts
+are in `Accu64Validation/runs/sp-copy-stream-slope-53c56aea09d3-scoped/`.
+[Fixture and decoder](../memory-map.md#load-and-store-slopes-with-instruction-issue-from-halted-sp)
+
 
 ## Reciprocal VI origin during uncached RDRAM fetch
 
