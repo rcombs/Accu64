@@ -7067,3 +7067,66 @@ python3 -B tools/check_visible_dirty_read.py raw.bin > rows.json
 ```
 
 [Admission sweep qualification](qualification/memory.md#vdr3-visible-demand-admission-edge)
+
+## CPU request classes at the short SP read crossover
+
+CRC1 (#4025) compares one uncached LW, a clean D-cache miss, and an
+I-cache refill reached by a fixed cached jump. The resident D-cache
+load and I-cache jump use the same instructions for their hot controls.
+The write visits issue one uncached SW, a hit writeback, or a D-cache
+miss with a dirty victim. The clean miss uses the same victim index as
+the dirty miss, and the clean hit writeback uses the same CACHE opcode
+as the dirty hit writeback. TagLo reports D-cache validity in both
+states. The dirty setup writes distinct tags to both 64-bit halves of
+the 16-byte line and checks the old backing word after preparation.
+The cold I-cache visit invalidates the destination index and checks the
+invalid tag before the launch. [VR4300 User's Manual §§5.4.8, 11.3 and CACHE](https://hack64.net/docs/VR43XX.pdf#page=402)
+
+The two clean-row placements toggle A21 for both requesters. The CPU
+target starts at physical `0x422800` and the eight-byte SP source at
+`0x722840`. The swapped placement uses `0x622800` and `0x522840`.
+The RSP worker uses the SRC1 entry at IMEM `0x500` and its length offer
+at `0x5d8`. A release-only CPU visit runs the worker with the same
+descriptor setup and annuls its RD_LEN write. The SP-only control
+executes a CPU NOP at the tested slot. A separate donor uses the
+RD_LEN slot for SET_INTR and brackets its observation at CPU Cause.IP2.
+The donor bracket includes interrupt propagation. The incumbent
+visits place a single 128-byte SP read before the same eight-byte offer
+and check both guarded DMEM destinations. [SRC1 fixture](rdp.md#src1-fixed-device-clean-row-crossover)
+
+The sampler copies its complete path to `0x801ea000` and fills it into
+I-cache by line. The I-cache candidate has index `0x2800` and lies
+beyond the copied span. The target and victim share D-cache index
+`0x0800`, which is disjoint from the live record at `0x801eb000`.
+The entry saves registers and prepares candidate tags before the RI
+edge. The last SP and CPU primers target 96 and 52 Count before the
+release gate. Cached trace writes use the live record's dedicated
+indices. The fixed operation and its dependent return stay in registers
+through the close triplet. The I-cache target executes a first-word
+marker and returns directly to that close. Terminal polling reads CP0
+Cause. Tags and the copied results are read after the timed interval.
+
+The guarded DPC Count origin selects release phases 0 and 2, measured
+at the first release stamp. The CPU operation follows the HALT-clear
+store by 81 or 105 CPU clocks. The guest verifies these openings and
+the preceding BANK and primer brackets with stock refresh and stopped
+VI after an empty field. CPU timing grades use clocks, including the
+fixed stamp and dependent-use instructions. The separate SP-local
+word visits disable the BUSY loop and sample at programmed SP slots
+16, 20 and 22 after the offer. BUSY poll counts and local words are
+scored independently.
+
+The first-visible visits direct the eight-byte SP read to the writer's
+backing location. The dirty victim's backing lies in a different row
+from the refill. The early and late known-order controls bracket OLD
+and NEW in separate visits. Same-address CPU readback uses two
+dependent loads in a separate CPU-only visit. The first load can drain
+a posted write, and the two new values provide an upper bound for
+observation of both dirty halves in that path. SYNC contributes a
+timestamped instruction slot on the VR4300. The final backing line
+and adjacent guards are checked after BREAK. [VR4300 User's Manual, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+Selectors 1 and 2 cover the reciprocal orders. The Default row
+uses 52 visits at the original placement, with both release phases,
+the isolated and joint checks for every operation, and the writer
+observations. [Console and emulator qualification](qualification/memory.md#crc1-cpu-request-classes-at-the-short-sp-crossover)

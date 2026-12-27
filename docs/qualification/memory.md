@@ -7696,3 +7696,97 @@ times across the ramp. Both references reproduced the archived
 
 The scoped ROMs, raw packets, decoder, and exact-build proof
 are under `Accu64Validation/runs/dirty-single-write-window-39eb3357c7cd-scoped/`.
+
+## CRC1 CPU request classes at the short SP crossover
+
+The two independent SummerCart64 direct NTSC Expansion Pak cold
+boots ran #4025 selectors `01` and `02` in opposite order. Both
+passed 208 visits. The CPU return, SP BUSY count, local samples and
+backing observations match visit for visit across the two captures.
+The forward and reverse ROM SHA-256 hashes are
+`ade48564935d7e576d43a358c1d1f3e0d05fcbeabf9aa0d7b191f1e05b46607b`
+and `663aef5868a631577f814b827127e849db1380291e6970e3755c4d4c4bbd759b`.
+Their raw packet SHA-256 hashes are
+`dd06e6ae03c577c81498915cd7566b5dd12ebe77b577b044478335d66c7c836b`
+and `559fac9f901e87e402137b1b822b0ce0469d3de3db18467a7a36ce91917418fc`.
+
+The installed CPU release, operation and close PCs are
+`0x801ea314`, `0x801ea510` and `0x801ea518`. The phase marker
+uses the existing `0x5d8` short SP offer slot and its Cause.IP2
+observation spans +102 to +117 CPU clocks from the release store,
+including Count quantization and interrupt propagation. The CPU
+instruction slots are +81 and +105 clocks. The CPU and SP accesses
+start from the same primed row geometry and these results repeat
+after swapping A21. The captures retain the rising BANK bracket,
+SP and CPU prime apertures, stopped VI with an empty vertical window,
+RI configuration, and the terminal DMA cursor.
+[Fixture and measurement path](../memory.md#cpu-request-classes-at-the-short-sp-read-crossover)
+
+| CPU operation | Early solo clocks | Early joint Δ CPU clocks / SP polls | Late solo clocks | Late joint Δ CPU clocks / SP polls |
+| --- | ---: | ---: | ---: | ---: |
+| Uncached LW | 45 | 0 / +1 | 45 | +10 / 0 |
+| Clean D-cache miss | 47 | 0 / +1 | 46 | +11 / 0 |
+| Hot D-cache load | 13 | 0 / 0 | 13 | 0 / 0 |
+| I-cache refill | 59 | 0 / +1 | 60 | +9 / 0 |
+| Hot I-cache jump | 16 | 0 / 0 | 16 | 0 / 0 |
+| Posted uncached SW | 13 | 0 / 0 | 13 | 0 / 0 |
+| Dirty hit writeback | 23 | 0 / +1 | 23 | 0 / 0 |
+| Dirty victim and fill | 47 | 0 / +1 | 46 | +11 / 0 |
+| Clean hit writeback | 17 | 0 / 0 | 17 | 0 / 0 |
+
+Without CPU traffic, each SP BUSY loop takes two polls. At both
+openings, the SP-local visits still see the guard at slot 16 and the
+transferred first word by slot 20. These local samples leave the
+publication difference inside the intervening four SP slots even
+when the BUSY loop distinguishes the contenders. With the late
+128-byte incumbent and LW, the CPU delay disappears and the short
+packet takes four polls. The late incumbent with SW takes three
+polls and preserves the SW's fixed return. The incumbent timings are
+retained as observations of those two reference operations.
+
+The separate same-address SP read sees NEW for the early posted
+store and explicit writeback, and OLD for both at the late opening.
+The dirty victim gives OLD at both openings, even though the fill
+matches the clean D-cache miss against the common short SP read.
+Known-order controls see NEW with the writer at +20 and OLD with
+the writer at +127 CPU clocks. The dirty victim's observer accesses
+the victim's different backing row. Its OLD result establishes
+a visibility difference under that observation workload.
+
+In the CPU-only readback visits the first dependent new word closes
+by +141, +149 and +177 CPU clocks at the early gate for SW,
+writeback and dirty victim, respectively. Both tagged halves have
+been observed by +185 for explicit writeback and +213 for dirty
+victim. The corresponding late two-half bounds are +211 and +237.
+Those bounds include the observing loads, which can drain a pending
+write. The independent SP and CPU observations distinguish refill
+return from write visibility. The external admission clock, first
+RDRAM service and exact write completion within the raw intervals
+remain unresolved.
+
+The ROM scores the CPU solo bands, the signed joint contrasts, the
+SP poll and payload controls, and the known first-visible and
+settled-backing values. The late read and refill contrasts are
+graded from +7 through +13 CPU clocks and the early contrasts
+from −1 through +1. Hot reads, stores and the writeback instructions
+require an unchanged joint CPU return at the tested gates. The
+compact Default row passed all 52 visits on its own cold boot.
+It matched the same visits after warm SRC1 and took 62.861 ms from
+the USB run command to the guest's test-end marker.
+
+The maintained SRC1 `1596/02`, MST6 `2433/0B`, cached PGA1
+`1507/30` and RWL2 `1477/08` scopes passed 164, 624, 600 and 96
+visits respectively. All RWL2 visits had a phase-matched reference
+band. The first two open active returns exceeded the archived
+sample bands by one and two Count and stayed inside the qualified
+guest bands.
+
+The sealed ares `a487` and Mupen64Plus `m487` replays used these same
+two ROMs, with the same EEPROM and neutral controller inputs. Both
+completed all 208 visits in both orders. Each gave zero late CPU
+delay for the cold reads and dirty fill. Ares differed in 26
+slot-16 local samples per order. Mupen differed in 36 local samples
+per order, and its early SP observation saw the dirty victim's new
+word in both layouts. The raw packets and exact build identities,
+scoped ROMs, and signed aperture export are retained in
+`Accu64Validation/runs/rdram-cpu-request-class-grants-scoped/`.
