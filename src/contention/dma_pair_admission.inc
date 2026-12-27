@@ -111,6 +111,14 @@ static __attribute__((noinline)) void pair_gap(struct pressure_gap *gap, uint32_
 #define WRAPPING_OBSERVER __attribute__((noipa, section(".text.accu64.after_scopes.final.303.wrapping_observer")))
 
 extern const uint32_t wpp_spacing_image[], wpp_spacing_end[];
+extern const char accu_wrapping_observer_start[], accu_wrapping_observer_end[];
+
+static inline __attribute__((always_inline)) void warm_wrapping_observer(void)
+{
+    for (uintptr_t line = (uintptr_t)accu_wrapping_observer_start;
+        line < (uintptr_t)accu_wrapping_observer_end; line += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(line) : "memory");
+}
 
 static inline __attribute__((always_inline)) void warm_spacing(void)
 {
@@ -212,41 +220,76 @@ static inline __attribute__((always_inline)) void pair_observe_gap(struct pressu
         pair_gap(&pressure->gaps[leg], start, age);
 }
 
-/* Keep the launch on the observer's cache indices. The parked case changes
- * only the command's HALT bit. */
-static inline __attribute__((always_inline)) void pair_spacing_launch(bool halted)
+static inline __attribute__((always_inline)) void pair_spacing_setup(void)
 {
     volatile uint32_t *const dmem = (void *)0xa4000000;
     dmem[RSP_GFX_OBSERVATION / 4] = 0;
     *sp_pc = RSP_GFX_ENTRY;
     dma_barrier();
-    *sp_status = (halted ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT) |
-                 SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
-                 SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SIG0 |
-                 SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+}
+
+/* Keep the launch on the observer's cache indices. The parked case changes
+ * only the command's HALT bit. */
+static inline __attribute__((always_inline)) uint32_t pair_spacing_status(bool halted)
+{
+    return (halted ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT) |
+           SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
+           SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SIG0 |
+           SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+}
+
+static inline __attribute__((always_inline)) void pair_spacing_command(bool halted)
+{
+    *sp_status = pair_spacing_status(halted);
     dma_barrier();
 }
 
 static inline __attribute__((always_inline)) bool pair_admission_run_body(
     const struct dma_pair_geometry *g, struct dma_pair_admission_trial *t, bool autonomous,
-    struct pressure_visit *pressure, struct spacing_live *spacing)
+    struct pressure_visit *pressure, struct spacing_live *spacing, bool compact)
 {
     const uint32_t initial_dp = dpc[DPC_CURRENT];
     accu_dma_pair_admission_stage(g, autonomous);
     /* Staging calls resident IMEM writers that may evict the copied gap
      * sampler. Refill after staging and before acquiring the RI anchor. */
+    if (compact)
+        warm_wrapping_observer();
     if (spacing)
         warm_spacing();
+    else if (compact && pressure->arm != PRESSURE_SP) {
+        const void *const wait = (void *)ACCU_SCRATCH(cache_probe_code);
+        __asm__ volatile("cache 0x14,0(%0); cache 0x14,32(%0)" :: "r"(wait) : "memory");
+    }
     if (pressure && !pair_phase(&pressure->phase)) {
         t->failed = 128;
         return false;
     }
-    uint32_t start = TICKS_READ();
-    if (spacing)
-        pair_spacing_launch(false);
-    else
-        accu_rsp_yield_start(RSP_GFX_ENTRY, false);
-    t->release_hi = TICKS_READ() - start;
+    /* The compact arms share a release bracket around the SP STATUS
+     * store. Preparing DMEM and the PC does not release the RSP. */
+    uint32_t start, end;
+    if (compact) {
+        pair_spacing_setup();
+        __asm__ volatile(
+            ".set push\n.set noreorder\n.balign 32\n"
+            "mfc0 %[start],$9\n"
+            "sw %[command],0(%[status])\n"
+            "sync\n"
+            "mfc0 %[end],$9\n"
+            ".set pop\n"
+            : [start] "=&r"(start), [end] "=r"(end)
+            : [status] "r"(sp_status), [command] "r"(pair_spacing_status(false))
+            : "memory");
+    } else {
+        start = TICKS_READ();
+        if (spacing) {
+            pair_spacing_setup();
+            pair_spacing_command(false);
+        } else {
+            accu_rsp_yield_start(RSP_GFX_ENTRY, false);
+        }
+        end = TICKS_READ();
+    }
+    t->release_hi = end - start;
     const bool suppress = pressure && pressure->arm != PRESSURE_SP;
     if (suppress)
         pair_observe_gap(pressure, spacing, start, 0);
@@ -368,13 +411,14 @@ static inline __attribute__((always_inline)) bool pair_admission_run_body(
 static __attribute__((noipa)) bool pair_admission_run(const struct dma_pair_geometry *g,
     struct dma_pair_admission_trial *t, bool autonomous, struct pressure_visit *pressure)
 {
-    return pair_admission_run_body(g, t, autonomous, pressure, NULL);
+    return pair_admission_run_body(g, t, autonomous, pressure, NULL, false);
 }
 
 static WRAPPING_OBSERVER bool pair_spacing_run(const struct dma_pair_geometry *g,
-    struct dma_pair_admission_trial *t, struct pressure_visit *pressure, struct spacing_live *spacing)
+    struct dma_pair_admission_trial *t, struct pressure_visit *pressure, struct spacing_live *spacing,
+    bool compact)
 {
-    return pair_admission_run_body(g, t, true, pressure, spacing);
+    return pair_admission_run_body(g, t, true, pressure, spacing, compact);
 }
 
 /* Compare the wrapping read against the sequential case. The admission question

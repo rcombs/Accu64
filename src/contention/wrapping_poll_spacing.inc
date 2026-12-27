@@ -156,7 +156,7 @@ static __attribute__((cold, noinline)) void dma_pair_spacing(
                         pair_gap(&v->gaps[0], TICKS_READ(), 512);
                         memset(v->gaps, 0, sizeof v->gaps);
                     }
-                    complete = pair_spacing_run(&capture->geometry, t, v, NULL);
+                    complete = pair_spacing_run(&capture->geometry, t, v, NULL, true);
                 } else {
                     complete = pair_admission_run(&capture->geometry, t, true, v);
                 }
@@ -172,7 +172,7 @@ static __attribute__((cold, noinline)) void dma_pair_spacing(
                 pair_spacing_gap(&v->gaps[1], TICKS_READ(), 512, live, 1);
                 memset(v->gaps, 0, sizeof v->gaps);
                 memset(live->stamps, 0, sizeof live->stamps);
-                complete = pair_spacing_run(&capture->geometry, t, v, live);
+                complete = pair_spacing_run(&capture->geometry, t, v, live, compact);
                 memcpy(r->stamps, live->stamps, sizeof r->stamps);
             }
             v->trial = *t;

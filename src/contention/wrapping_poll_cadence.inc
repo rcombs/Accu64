@@ -52,7 +52,8 @@ static WRAPPING_OBSERVER unsigned cadence_parked(struct pressure_visit *v, struc
     if (!pair_phase(&v->phase))
         return 16u;
     const uint32_t start = TICKS_READ();
-    pair_spacing_launch(halted);
+    pair_spacing_setup();
+    pair_spacing_command(halted);
     v->trial.release_hi = TICKS_READ() - start;
 
     /* Replay the same two deadlines from the RI-bracketed release.
@@ -121,7 +122,7 @@ static CADENCE_CODE bool cadence_visit(struct cadence_row *r, struct dma_pair_ad
 
     bool complete = true;
     if (state == CADENCE_DMA) {
-        complete = pair_spacing_run(&capture->geometry, t, v, live);
+        complete = pair_spacing_run(&capture->geometry, t, v, live, false);
         v->trial = *t;
         r->errors = spacing_visit_errors(v);
     } else {
