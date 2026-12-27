@@ -4577,3 +4577,99 @@ The unselected qualification ROM SHA-256 is
 The scope ROMs, USB packets, and decoded receipts are under
 `Accu64Validation/runs/vrs1-register-slot-law-1ca9fd003e5e-scoped/`.
 [Fixture and decoder](../cpu.md#vi-restart-strobe-phases)
+
+## RPN1 stock refresh near a queued SP read
+
+#4031 projects a falling BANK boundary with automatic refresh enabled.
+The fixture observes a rising, falling and rising bracket with SP halted
+and VI stopped after an empty field. It checks that each adjacent bracket
+has the stock cadence before it arms either requester. The fit adds the
+first rising-to-falling interval to the final rising bracket. Independent
+idle cuts sample BANK at chosen ages. The status bit supplies a phase
+reference, and the corresponding physical refresh service remains hidden.
+
+The trace retains the guarded DPC Count origin, the three stamps at each
+CPU opening, the primer result and the beam and RI configuration. The
+cold and warm compact selectors keep both flank witnesses and the early
+queued-state check. All active paths use the fixed warmed CPU image at
+`0x801ea000` and cached trace at `0x801eb000`. The owner store, release
+store and CPU load are at `0x801ea3c4`, `0x801ea504` and `0x801ea64c`.
+The RSP command and sample use IMEM `0x5c0` and `0xb4c`. A matched
+offer donor marks the command slot. A matched tap donor keeps the
+DMA schedule and replaces the selected observation with a register
+operation. The CPU uses a Cause.IP2 interval to bound publication.
+The reported aperture allows for RSP stalls and the signal path
+after the tap. Its lower bound uses the release and scheduled IMEM
+instruction count.
+
+Addresses `0x422f00` and `0x422fc0` hold the CPU demand and primer.
+The long SP source moves from `0x422800` to `0x422000` and the short
+source from `0x422f40` to `0x422740` for the crossed placement. The
+owner and follower use the same SP DMA registers. The score checks the
+physical phase, initial queued state, payload and guards, terminal
+cursors, IRQ and ACK, and original RI configuration. Intermediate word
+timings and the CPU stall near the boundary remain observations.
+
+Both reciprocal cold boots completed all 555 visits on the original
+NTSC Expansion Pak console with zero flags. The midpoint differences
+between adjacent anchors were 2,965–2,993 Count ticks. The independent
+parked cuts saw BANK high at age −32 and low at age 0 in both sweeps.
+Age −16 saw either value. Both far witnesses agreed with the projected
+side. The parked CPU load took 35 CPU clocks on the flanks and up to
+112 near the forecast. The corresponding register shams took 2 clocks.
+The launch and release instruction stamps lay 316–308 and 232–224 CPU
+clocks before the forecast, respectively.
+
+The signed intervals below are in CPU clocks from each visit's forecast.
+The lower endpoint uses the earliest possible time of the last OLD
+cut and the upper endpoint uses the marker after the first NEW cut.
+Each pair bounds the transition across independent visits at a matched
+schedule. The envelope covers both reciprocal captures.
+
+| Observation | Same row | Crossed row |
+| --- | ---: | ---: |
+| Isolated short word publication | (−119, −49] | (−117, −49] |
+| Owner tail publication with a queued follower | (+41, +223] | (+43, +209] |
+| Queued short word publication | (+47, +221] | (+43, +213] |
+| Queued short word relative to the BANK interval | (−44, +311] | (−48, +303] |
+
+The queued short word appears 92–340 clocks later than the isolated
+word in the forecast-relative comparison. That range includes the
+service of the incumbent DMA. It puts no positive lower bound on the
+delay due to refresh itself. The old tail and new midpoint words at
+intermediate cuts show a partly published owner. DMA_FULL can clear
+while the tail and follower are still old at the nominal cut. Those
+reads occur in separate visits and their apertures overlap. The
+crossed, near-zero arrival arm sees the old follower word with the CPU
+load and the new word in the matched sham on both boots. The joint
+and sham marker apertures leave the exact order of CPU use and SP
+publication open. These effects admit both refresh between owner
+bursts and refresh after the final external owner burst, while its
+data is still being published. The BANK and data observations leave
+the internal refresh start, its delay, and the exact restart slot
+unresolved.
+
+The sealed ares `a487` executable SHA-256 is
+`1e374f868219c0596d64b518b4ca020989e73090deb598e37bd80ec97e8d8ebf`.
+The Mupen64Plus `m487` manifest SHA-256 is
+`eaf4e6a16e7e6ab271d967f33157ca888515f9358fef5f35937ed0c48d6bb3b3`.
+Both engines exported all 555 visits in each direction. Ares passed.
+Mupen64Plus reported the owner terminal cursor on queued transfers
+even when the follower tag arrived in DMEM. Its early DMA_FULL and
+follower taps differ from the original console. The raw emulator
+packets are retained alongside the original console captures.
+
+Compact Default passed all 44 visits on cold boot and again after
+RFD1. Warm USB dispatch to test end took 68.366 ms. RFD1 `2409/01`
+passed all 60 stock-reference visits. PDR1 `1443/C5` checked PI
+delivery across the stock BANK edge and passed its 248 visits within
+the established timing bounds. That holdout checks the PI path at the
+same kind of boundary while leaving joint SP–PI arbitration open.
+
+The addressed request SHA-256 is
+`0ef2b0221d2c89c2c5598221bc764bd1c9b29b73d4c0ae7b2891e8bb37deb399`.
+The unselected qualification ROM SHA-256 is
+`111ede937716fcee470b95c2d0d2342ddfbfa57c641644627809ada2148fa235`.
+ROMs, reciprocal captures and signed apertures are under
+`Accu64Validation/runs/rdram-refresh-pending-boundary-scoped/`.
+[Fixture](../refresh.md#stock-refresh-near-a-queued-sp-read)

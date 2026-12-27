@@ -2368,3 +2368,50 @@ control, returned count, errors). Each of 65 rows contains the requested
 age, both anchor stamps, origin, the five **absolute** Count stamps and
 the three RI words in the order above. Subtract modulo 2³². Only the
 returned prefix contains measured rows.
+
+## Stock refresh near a queued SP read
+
+#4031 RPN1 samples one uncached CPU demand and one tagged short SP
+read around the expected falling BANK boundary. Stock automatic
+refresh stays enabled. Each SP source has two placements that differ
+only in A11. The owner and short read use either the CPU's row or
+the adjacent row. A CPU command can launch a guarded 1,536-byte SP DMA
+before the RSP leaves HALT. The short read can then arrive near the
+candidate boundary or queue before it. The owner-only and empty
+arms use the same command slots with the unused operation annulled.
+
+The sampler copies its complete CPU image to `0x801ea000` and
+preloads its instruction lines. It touches the fixed cached live
+record at `0x801eb000` before acquiring the timing reference.
+After crossing an empty vertical window the fixture stops VI.
+Three parked observations bracket rising, falling, then rising
+BANK. The sampler acquires fresh anchors before arming devices if
+the earlier brackets span more than the calibrated adjacent-edge
+interval. It projects the next falling boundary using the first
+rise-to-fall interval and the final rising bracket. Separate
+one-read idle visits retain the timing and observed BANK level
+on both sides of that projection. The guarded DPC Count origin
+and triplets establish the CPU phase at each actual command and
+load slot.
+[Programmed-delay and stock BANK controls](#programmed-ri-refresh-delays)
+
+The last priming load opens the CPU and owner row before the
+long command. From the first offer through the timed interval
+the CPU uses its warmed instruction image, cached live state,
+and the chosen demand instruction. The register-only demand sham
+uses the same sampled slot. The RSP offers the short read at a
+fixed IMEM instruction and takes one local sample per visit.
+Sample selections include the follower, the incumbent tail,
+two words around an intermediate line boundary, and DMA_FULL.
+The RSP marker follows the selected sample. An offer donor
+replaces the follower command with a signal. A tap donor replaces
+the observation with a register operation and keeps the DMA
+commands in place. Both visits poll Cause.IP2 immediately after
+releasing the RSP, before the scheduled tap, with no CPU demand.
+
+The terminal DMA, payload, raw interrupt and ACK checks follow
+the timed observations. RI configuration and BANK are retained
+outside the live observations. BANK endpoint parity gives only the
+two observed levels. Quiet edge projections and old/new data cuts
+give bounds on the externally visible effects of refresh.
+[Original-console qualification](qualification/timing-state.md#rpn1-stock-refresh-near-a-queued-sp-read)
