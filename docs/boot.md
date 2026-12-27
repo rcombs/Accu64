@@ -897,6 +897,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sbp-entry.z64 559 2a
 python3 -B tools/check_si_boot_phase.py mailbox.bin --check
 ```
 
+#### Continuous clock across the Stage 1 Count reset
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=3` and select cold NTSC #559
+`0x2b` for the DPC CLOCK sampler or `0x2c` for its register-only
+control. Both use the same fixed CPU leaf in halted SP IMEM at
+`0xa4001c00`. The requested path performs the real Stage 1 Count
+reset there. The adjacent old Count read and DMEM store, Count write,
+and new Count read and store are identical across treatments. The
+clock arm has two DPC CLOCK reads in each Count epoch, each bracketed
+by Count reads. The control patches only the four DPC reads to
+register moves. The signed development trampoline, original first
+Count stamp and Stage 3 SI boot-end operation are shared.
+
+Both scopes retain the ELF-entry PIF read and the settled SBP1 phase
+sweep. The decoder intersects the four cross-reset DPC intervals,
+allowing for one DPC tick of endpoint quantization and both Count
+halves. It reports CPU clocks from the old Count actually stored to
+the effective zero epoch and from the initial IPL3 stamp to the first
+PIF close. The two DPC reads in each epoch must show that the clock is
+running. The absolute interval is diagnostic. The preceding Count to
+following Count brackets include the uncached instruction path and
+the DPC bus reply, which leave uncertainty about when each CLOCK read
+sampled the counter.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp-clock.z64 559 2b
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp-control.z64 559 2c
+python3 -B tools/check_si_boot_phase.py mailbox.bin --check
+```
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot/boot_entry.S)

@@ -3145,6 +3145,10 @@ uncertainty. The scope grades the
 causal checks and leaves the width and absolute phase of the reset
 interval diagnostic. The synthetic worker gives a matched bound
 for its own launch phases and does not establish a boot residue.
+For each visit, gap and new-store condition, the ROM also checks the
+reset-minus-NOP DPC span at the same launch phase. The reset adds
+exactly two DPC ticks with the old DMEM store and zero with the ALU
+control. The two contrasts have independent exact checks.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dmem-count-bridge.z64 559 31
