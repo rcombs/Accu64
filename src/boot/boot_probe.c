@@ -116,11 +116,12 @@ const struct accu_test_meta boot_capture_meta = {
     .capture = accu_boot_probe_data
 };
 
-static const uint32_t count_refresh_profiles[] = {
+static const uint32_t count_profiles[] = {
     ACCU_IPL3_REFRESH_IMMEDIATE, ACCU_IPL3_REFRESH_DELAYED,
+    ACCU_IPL3_TRANSPORT_PRINT, ACCU_IPL3_TRANSPORT_SHAM,
 };
 static const struct accu_parameters count_parameters = {
-    .values = count_refresh_profiles, .value_count = sizeof count_refresh_profiles / sizeof *count_refresh_profiles,
+    .values = count_profiles, .value_count = sizeof count_profiles / sizeof *count_profiles,
 };
 const struct accu_test_meta accu_meta_1355 = {
     .capture = accu_boot_probe_data, .parameters = &count_parameters,

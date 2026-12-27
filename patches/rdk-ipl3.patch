@@ -36,8 +36,51 @@ index 4f37c726..e24454eb 100644
  
      // Wait until the PIF is done. This will also clear the interrupt, so that
      // we don't leave the interrupt pending when we go to the entrypoint.
+diff --git a/boot/debug.c b/boot/debug.c
+index 6d047255..8703a444 100644
+--- a/boot/debug.c
++++ b/boot/debug.c
+@@ -260,7 +260,11 @@ static int usb_detect(void)
+     return 0;
+ }
+ 
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++unsigned usb_init(void)
++#else
+ void usb_init(void)
++#endif
+ {
+     debug_pipe = usb_detect();
+ 
+@@ -293,6 +297,9 @@ void usb_init(void)
+             ique_addr |= 0xA0000000;
+     }   break;
+     }
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    return debug_pipe;
++#endif
+ }
+ 
+ #endif /* NDEBUG */
+\ No newline at end of file
+diff --git a/boot/debug.h b/boot/debug.h
+index 147ed434..31088641 100644
+--- a/boot/debug.h
++++ b/boot/debug.h
+@@ -10,7 +10,11 @@
+ #include "pputils.h"
+ 
+ __attribute__((far))
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++unsigned usb_init(void);
++#else
+ void usb_init(void);
++#endif
+ 
+ __attribute__((far))
+ void _usb_print(int ssize, const char *string, int nargs, ...);
 diff --git a/boot/ipl3.c b/boot/ipl3.c
-index 41e4d977..0a5ca1ca 100644
+index 41e4d977..307b796c 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -54,7 +97,7 @@ index 41e4d977..0a5ca1ca 100644
  {
      // Use RSP DMA which is fast, but only allows for 8-byte alignment.
      // Data outside of the 8-byte alignment is cleared using the CPU,
-@@ -254,92 +255,133 @@ void stage1pre(void)
+@@ -254,92 +255,140 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -74,6 +117,7 @@ index 41e4d977..0a5ca1ca 100644
 +#include "boot_capture.inc"
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +#include "boot_refresh_reset.inc"
++#include "boot_debug_transport.inc"
 +#endif
 +
 +/* Warm discovery and the post-calibration clear run from cartridge space.
@@ -157,8 +201,12 @@ index 41e4d977..0a5ca1ca 100644
 +    const uint32_t entry_flags = (ipl2_romType << 24) | (ipl2_tvType << 16) |
 +                                 (ipl2_resetType << 8);
      entropy_init();
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const unsigned diagnostic = boot_debug_transport(ri_in);
++#else
      usb_init();
      debugf("Libdragon IPL3");
++#endif
  
      entropy_add(C0_COUNT());
 -    entropy_add(*DP_CLOCK);    
@@ -169,7 +217,9 @@ index 41e4d977..0a5ca1ca 100644
 +    count->magic = 0;
 +    mode->magic = 0;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
-+    boot_refresh_wait(count, boot_refresh_delay(count, ri_in));
++    count->magic = diagnostic;
++    if (diagnostic <= ACCU_IPL3_REFRESH_DELAYED)
++        boot_refresh_wait(count, diagnostic == ACCU_IPL3_REFRESH_DELAYED ? ACCU_IPL3_REFRESH_DELAY : 0);
 +#endif
 +    count->before_reset = C0_COUNT();
      C0_WRITE_COUNT(0);
@@ -208,10 +258,7 @@ index 41e4d977..0a5ca1ca 100644
 -                // reporting the true size of the memory.
 -                memsize = 0x800000;
 -            }
-+    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
-+    if (ipl2_resetType == 1 && (bbplayer || ri_in != 0))
-+        entropy_add(*RDRAM_ENTROPY_STATE);
- 
+-
 -            // iQue has a hardware RNG. Use that to fetch 32 bits of entropy
 -            uint32_t rng = 0;
 -            for (int i=0;i<32;i++)
@@ -229,7 +276,10 @@ index 41e4d977..0a5ca1ca 100644
 -                memsize += 2*1024*1024;
 -            }
 -        }
--
++    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
++    if (ipl2_resetType == 1 && (bbplayer || ri_in != 0))
++        entropy_add(*RDRAM_ENTROPY_STATE);
+ 
 -        // If this is a warm boot, try to add entropy stored by the previous IPL3
 -        // run. This is just a best-effort; if it was destroyed, we'll just fetch
 -        // whatever is there.
@@ -253,7 +303,7 @@ index 41e4d977..0a5ca1ca 100644
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
      extern uint32_t __stage2_start[];
-@@ -352,6 +394,7 @@ void stage1(void)
+@@ -352,6 +401,7 @@ void stage1(void)
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
      *PI_CART_ADDR = (uint32_t)stage2_start - 0xA0000000;
      while (*SP_DMA_BUSY) {}         // Make sure RDRAM clearing is finished before reading data

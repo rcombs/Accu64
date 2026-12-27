@@ -42,6 +42,24 @@ struct accu_ipl3_refresh {
 };
 
 enum {
+    ACCU_IPL3_TRANSPORT_MAGIC = 0x42555431, /* BUT1 */
+    ACCU_IPL3_TRANSPORT_PRINT = 3,
+    ACCU_IPL3_TRANSPORT_SHAM = 4,
+    ACCU_IPL3_PI_DOMAIN_WORDS = 8,
+};
+
+/* Uses the refresh ledger slot on a disjoint cold selector. */
+struct accu_ipl3_transport {
+    uint32_t magic, profile;
+    uint32_t select_before, select_after, stamp_before, stamp_after;
+    uint32_t pi_before, pi_after, before_init, after_init, before_print, after_print, finished;
+    uint32_t pipe, init_pc, wrapper_pc, print_target, sham_target;
+    uint32_t pi[ACCU_IPL3_PI_DOMAIN_WORDS];
+};
+_Static_assert(sizeof(struct accu_ipl3_transport) <= sizeof(struct accu_ipl3_refresh),
+               "Transport record must fit the preserved boot ledger slot");
+
+enum {
     ACCU_IPL3_CURRENT_MAGIC = 0x43525431, /* CRT1 */
     ACCU_IPL3_CURRENT_SLOTS = 4,
     ACCU_IPL3_CURRENT_MISSING = 0xff,

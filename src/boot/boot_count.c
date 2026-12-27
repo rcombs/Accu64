@@ -10,6 +10,7 @@ enum {
     DEADLINE = 4096, SEED = 8192, RESET_LIMIT = 1024, TIMER_IRQ = 1u << 15,
     BAD_RESET = 1, BAD_RETAIN = 2, BAD_RELEASE = 4, BAD_IPL3_RESET = 8,
     BAD_REFRESH_LEDGER = 16, BAD_REFRESH_ORDER = 32, BAD_REFRESH_CONFIG = 64,
+    BAD_TRANSPORT_LEDGER = 128, BAD_TRANSPORT_ORDER = 256,
 };
 
 struct count_arm {
@@ -27,6 +28,12 @@ struct count_refresh_report {
     uint32_t magic, version, failed;
     struct count_report count;
     struct accu_ipl3_refresh refresh;
+};
+
+struct count_transport_report {
+    uint32_t magic, version, failed;
+    struct count_report count;
+    struct accu_ipl3_transport transport;
 };
 
 extern volatile uint32_t accu_boot_entry_words[];
@@ -68,13 +75,17 @@ static void run_arm(struct count_arm *arm, bool reset)
     arm->released = now;
 }
 
-static void count_refresh_result(struct accu_result *result, unsigned profile)
+static bool selected_cold_profile(unsigned profile)
 {
     struct accu_scope_selection selection;
-    if (get_tv_type() != TV_NTSC || sys_reset_type() != RESET_COLD ||
-        !accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
-        selection.id != ACCU_BOOT_COUNT ||
-        selection.parameter != profile) {
+    return get_tv_type() == TV_NTSC && sys_reset_type() == RESET_COLD &&
+           accu_scope_read_selection(&selection) && selection.version == ACCU_SCOPE_CONFIG_VERSION &&
+           selection.id == ACCU_BOOT_COUNT && selection.parameter == profile;
+}
+
+static void count_refresh_result(struct accu_result *result, unsigned profile)
+{
+    if (!selected_cold_profile(profile)) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
@@ -112,6 +123,43 @@ static void count_refresh_result(struct accu_result *result, unsigned profile)
     packet->version = 1;
     packet->failed = failed;
     packet->count = report;
+    data_cache_hit_writeback(packet, sizeof *packet);
+    accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, sizeof *packet);
+    accu_exact(result, failed, 0);
+}
+
+static void count_transport_result(struct accu_result *result, unsigned profile)
+{
+    const volatile struct accu_ipl3_transport *const saved = (void *)ACCU_IPL3_REFRESH_ADDRESS;
+    if (!selected_cold_profile(profile) || saved->magic != ACCU_IPL3_TRANSPORT_MAGIC ||
+        saved->profile != profile) {
+        accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
+        return;
+    }
+
+    struct count_transport_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
+    packet->magic = ACCU_IPL3_TRANSPORT_MAGIC;
+    packet->version = 1;
+    packet->count = report;
+    packet->transport = *saved;
+    const struct accu_ipl3_transport *const raw = &packet->transport;
+    uint32_t failed = report.failed;
+    if (report.ipl3.magic != ACCU_IPL3_COUNT_MAGIC || raw->pipe > 4 ||
+        (raw->print_target == raw->sham_target) != (profile == ACCU_IPL3_TRANSPORT_SHAM))
+        failed |= BAD_TRANSPORT_LEDGER;
+
+    /* All Stage 1 stamps precede the existing Count write. Check their
+       ordering across rollover without grading any transport duration. */
+    const uint32_t timeline[] = {
+        report.ipl3.first, raw->select_before, raw->select_after, raw->stamp_before, raw->stamp_after,
+        raw->pi_before, raw->pi_after, raw->before_init, raw->after_init, raw->before_print,
+        raw->after_print, raw->finished, report.ipl3.before_reset,
+    };
+    for (unsigned i = 1; i < sizeof timeline / sizeof *timeline; ++i) {
+        if ((int32_t)(timeline[i] - timeline[i - 1]) < 0)
+            failed |= BAD_TRANSPORT_ORDER;
+    }
+    packet->failed = failed;
     data_cache_hit_writeback(packet, sizeof *packet);
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, sizeof *packet);
     accu_exact(result, failed, 0);
@@ -163,7 +211,9 @@ void accu_boot_count_test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, &report, sizeof report);
     const unsigned profile = accu_test_argument();
-    if (profile)
+    if (profile == ACCU_IPL3_TRANSPORT_PRINT || profile == ACCU_IPL3_TRANSPORT_SHAM)
+        count_transport_result(result, profile);
+    else if (profile)
         count_refresh_result(result, profile);
     else
         accu_exact(result, failed, 0);

@@ -2,7 +2,7 @@
 #include "scope_mailbox.h"
 
 __attribute__((noinline, far, section(".accu_boot_refresh")))
-static uint32_t boot_refresh_delay(volatile struct accu_ipl3_count *count, uint32_t ri_in)
+static uint32_t boot_diagnostic_profile(uint32_t ri_in)
 {
     /* The scoped record is the last 16 bytes of the fixed 8 MiB ROM
        payload, which follows the 4 KiB cartridge header. */
@@ -11,18 +11,19 @@ static uint32_t boot_refresh_delay(volatile struct accu_ipl3_count *count, uint3
     if (ri_in || ipl2_romType || ipl2_tvType != 1 || ipl2_resetType ||
         (*MI_VERSION & 0xf0) == 0xb0)
         return 0;
-    while (*PI_STATUS & (PI_STATUS_DMA_BUSY | PI_STATUS_IO_BUSY)) {}
+    const uint32_t start = C0_COUNT();
+    while (*PI_STATUS & (PI_STATUS_DMA_BUSY | PI_STATUS_IO_BUSY)) {
+        if (C0_COUNT() - start >= 65536)
+            return 0;
+    }
     if (config[0] != ACCU_SCOPE_CONFIG_MAGIC || config[1] != ACCU_SCOPE_CONFIG_VERSION ||
         config[2] != 1355)
         return 0;
 
     const uint32_t profile = config[3];
-    if (profile != ACCU_IPL3_REFRESH_IMMEDIATE && profile != ACCU_IPL3_REFRESH_DELAYED)
+    if (profile < ACCU_IPL3_REFRESH_IMMEDIATE || profile > ACCU_IPL3_TRANSPORT_SHAM)
         return 0;
-
-    /* These two fields are replaced by the ordinary Stage 2 handoff. */
-    count->magic = profile;
-    return profile == ACCU_IPL3_REFRESH_DELAYED ? ACCU_IPL3_REFRESH_DELAY : 0;
+    return profile;
 }
 
 /* Keep the wait and the following Count write on Stage 1's SP DMEM path.

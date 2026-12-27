@@ -1,14 +1,17 @@
 /* Staged next to RDK's rdram.c for the opt-in loader. */
 enum { REFRESH_SAMPLE_GAP = 197 };
+extern __attribute__((far)) void boot_debug_publish(void);
 
 __attribute__((noinline, far, section(".accu_boot_refresh")))
 static void boot_refresh_enable(uint32_t enable, unsigned memory_size)
 {
     const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
     const uint32_t profile = count->magic;
-    if (!profile || memory_size < 0x400000) {
+    if (!profile || profile >= ACCU_IPL3_TRANSPORT_PRINT || memory_size < 0x400000) {
         *RI_REFRESH = enable;
         (void)*RI_REFRESH;
+        if (profile >= ACCU_IPL3_TRANSPORT_PRINT && memory_size >= 0x400000)
+            boot_debug_publish();
         return;
     }
 
