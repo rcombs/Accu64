@@ -284,6 +284,30 @@ The ROMs, exact packets and analysis are in
 `Accu64Validation/runs/halted-sp-narrow-loads-e1207b9a30f7-scoped/`.
 [Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
 
+### Halted SP store and following fetch
+
+Both original-console #4008 cold orders (`4` and `5`) passed 132 visits
+with identical timing and data at each of the six launch phases. Their
+opening taps were 96–99 Count after the upper rising RI BANK bracket.
+
+| Same-phase contrast, CPU clocks | NTSC console | ares 31e8b11f | Mupen 9d170df1 |
+| --- | ---: | ---: | ---: |
+| SB or SW over NOP with a register follower | 3 | 2 | 3 |
+| Additional cost for immediate LBU to either word | 3 | 0 | 0 |
+| Additional cost for LBU after two intervening slots | 0 | 0 | 0 |
+| Same-word minus neighboring-word cost | 0 | 0 | 0 |
+| Taken minus annulled for eight NOP delay slots | 240 | 240 | 240 |
+| ADD.S over NOP for eight taken delay slots | 0 | 15 | 15 |
+| ADD.S over NOP for eight annulled delay slots | 0 | 0 | 0 |
+
+The original console and the two pinned native builds agree on the
+returned values, full data words and branch-slot witnesses. The original
+console takes 27 clocks for an isolated LBU over its matched register
+control. The two native builds match that baseline in this fixture.
+
+The scoped ROMs, raw packets and decoder output are in
+`Accu64Validation/runs/halted-sp-store-fetch-7b67846b1739-scoped/`.
+[Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
 
 ## Dependent SP-local CPU accesses by instruction issuer
 

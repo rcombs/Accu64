@@ -277,6 +277,28 @@ python3 -B tools/check_sp_narrow_loads.py mailbox.bin --check
 [SGI RSP Programmer's Guide, CPU mapping](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=95)
 [Original-console qualification](qualification/memory-map.md#halted-sp-narrow-load-timing)
 
+Selectors `4` and `5` use the same sampler and halted DMEM entry to
+separate the #4008 posted store from the following fetch and load. At
+the first instruction, NOP, SB and SW are paired with a register-only
+control, an LBU to the written word, or an LBU to the untouched next
+word. The second gap moves two NOPs from after the LBU and its consumer
+to before the pair. The ROM checks the full stored word, neighboring
+data and unchanged instruction images.
+
+The same selectors compare a short LBU/ANDI/BNEL loop with ADD.S or NOP
+in the likely branch delay slot. The input byte selects an always-taken
+or always-annulled path, both to the same following instruction. The
+result includes the independent integer count and exact FP sum. Both
+selectors check each duration and its signed, same-phase control
+contrast in CPU clocks. Selector `5` reverses the case and phase order.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-stores.z64 4008 4
+python3 -B tools/check_sp_narrow_store_fetch.py forward.bin --reciprocal reverse.bin --check
+~~~
+
+[Store and branch qualification](qualification/memory-map.md#halted-sp-store-and-following-fetch)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
