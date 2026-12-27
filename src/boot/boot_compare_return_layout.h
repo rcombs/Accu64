@@ -1,0 +1,16 @@
+#ifndef ACCU64_BOOT_COMPARE_RETURN_LAYOUT_H
+#define ACCU64_BOOT_COMPARE_RETURN_LAYOUT_H
+
+#define BCT_FORWARD 7
+#define BCT_REVERSE 8
+#define BCT_PHASES 6
+#define BCT_ARMS 3
+#define BCT_OPEN 0
+#define BCT_CLOSE 12
+#define BCT_EDGE 88
+#define BCT_RI 80
+#define BCT_BANK_LEAD 512
+#define BCT_ISSUE 9
+#define BCT_GATE_ADJUST 2
+
+#endif

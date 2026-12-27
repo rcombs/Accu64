@@ -2,6 +2,7 @@
 #include "accu64.h"
 #include "boot_ipl3.h"
 #include "boot_probe.h"
+#include "boot_compare_return_layout.h"
 #include "probe_capture.h"
 #include "vi/vi_clock_ratio.h"
 
@@ -120,6 +121,7 @@ static const uint32_t count_profiles[] = {
     ACCU_IPL3_REFRESH_IMMEDIATE, ACCU_IPL3_REFRESH_DELAYED,
     ACCU_IPL3_TRANSPORT_PRINT, ACCU_IPL3_TRANSPORT_SHAM,
     ACCU_IPL3_DIVIDER_IMMEDIATE, ACCU_IPL3_DIVIDER_DELAYED,
+    BCT_FORWARD, BCT_REVERSE,
 };
 static const struct accu_parameters count_parameters = {
     .values = count_profiles, .value_count = sizeof count_profiles / sizeof *count_profiles,

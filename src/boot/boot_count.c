@@ -326,12 +326,19 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
     accu_exact(result, failed, 0);
 }
 
+#include "boot_compare_return.inc"
+
 /* Both arms start above the deadline. Writing zero must force the wait, while
  * retaining Count must pass straight through. Check the release value as well as
  * which branch ran, then account for both intervals when restoring the caller's
  * clock. */
 void accu_boot_count_test(struct accu_result *result)
 {
+    const unsigned profile = accu_test_argument();
+    if (profile == BCT_FORWARD || profile == BCT_REVERSE) {
+        count_compare_return_result(result, profile);
+        return;
+    }
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     const uint32_t compare = C0_COMPARE();
@@ -361,7 +368,6 @@ void accu_boot_count_test(struct accu_result *result)
     /* The instrumented cold NTSC IPL3 uses adjacent MTC0, MFC0 and
        SW in uncached SP DMEM. That saved ledger is independent of
        the runtime C arm and the first SI transaction. */
-    const unsigned profile = accu_test_argument();
     if (!accu_ipl3_divider_profile(profile) && report.ipl3.magic == ACCU_IPL3_COUNT_MAGIC && get_tv_type() == TV_NTSC &&
         sys_reset_type() == RESET_COLD && report.ipl3.after_reset != 0)
         failed |= BAD_IPL3_RESET;
