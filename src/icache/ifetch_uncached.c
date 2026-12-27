@@ -484,7 +484,8 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
-    if (parameter == SFI_FORWARD || parameter == SFI_REVERSE) {
+    if (parameter == SFI_FORWARD || parameter == SFI_REVERSE ||
+        parameter == SFI_FOCUS_FORWARD || parameter == SFI_FOCUS_REVERSE) {
         sfi_run(result, parameter);
         return;
     }
@@ -610,6 +611,7 @@ static void test(struct accu_result *result)
 static const struct accu_parameter_range ranges_1457[] = {
     {ACCU_IFETCH_VERTICAL_SCOPE, LOCAL_REVERSE, 4, "Scope"},
     {SFI_FORWARD, SFI_REVERSE, 4, "SFI1 single SP store"},
+    {SFI_FOCUS_FORWARD, SFI_FOCUS_REVERSE, 4, "SFI1 slot 166"},
 };
 
 static const struct accu_parameters parameters_1457 = {

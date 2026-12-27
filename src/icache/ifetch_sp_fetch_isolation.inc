@@ -1,12 +1,17 @@
 enum {
     SFI_MAGIC = 0x53464931, /* SFI1 */
     SFI_FORWARD = 0x5c, SFI_REVERSE = 0x60,
+    SFI_FOCUS_FORWARD = 0x64, SFI_FOCUS_REVERSE = 0x68,
     SFI_DMEM = SCS_DEST, SFI_IMEM = SCS_DEST + 0x1000, SFI_QUIET_AGE = 48,
 };
 static const uint8_t sfi_slots[] = {8, 162, 163, 164, 165, 166, 167, 168, 171};
 enum {
     SFI_SLOTS = sizeof sfi_slots, SFI_ARMS = 1 + 2 * SFI_SLOTS,
     SFI_CROSSING_VISITS = LOCAL_STEPS * SFI_ARMS, SFI_VISITS = SFI_CROSSING_VISITS + 2 * SFI_ARMS,
+    SFI_FOCUS_SLOT = 166, SFI_FOCUS_STEPS = 8,
+    SFI_FOCUS_ROUNDS = 11, SFI_FOCUS_ARMS = 3,
+    SFI_FOCUS_CROSSING = SFI_FOCUS_ROUNDS * SFI_FOCUS_STEPS * SFI_FOCUS_ARMS,
+    SFI_FOCUS_VISITS = SFI_FOCUS_CROSSING + 2 * SFI_FOCUS_ARMS,
     SFI_PERIOD = ((REFRESH_NTSC_TOTAL + 1) * 963 + 500) / 1000,
 };
 
@@ -30,6 +35,7 @@ extern const uint32_t sfi_body[];
 
 _Static_assert(SFI_IMEM + 8 < SCR_IMEM && SCR_IMEM + 4 * SFI_WORDS <= 0xa4002000 &&
                SFI_DMEM + 8 < SCR_LEDGER && SFI_TERMINAL_SLOT > 171 &&
+               SFI_FOCUS_VISITS <= SFI_VISITS &&
                sizeof SFI_PACKET + sizeof(struct local_fit) <= ACCU_probe_packet_BYTES &&
                sizeof(struct sfi_visit) == 148 && offsetof(struct sfi_packet, rows) == 84,
                "SFI1 disjoint code, destinations, ledger and packet");
@@ -116,24 +122,24 @@ static bool sfi_project(struct local_bound *edge, const struct local_fit *fit,
     return true;
 }
 
-static bool sfi_fit(struct sfi_packet *p)
+static bool sfi_fit(struct sfi_packet *p, unsigned visits)
 {
     struct local_fit *const fit = (void *)(p + 1);
     p->fit_base = p->rows[0].s.edge[1];
     struct local_clock_cursor c = {.base = p->fit_base, .prior = p->fit_base, .period = p->period};
-    for (unsigned i = 0; i < SFI_VISITS; ++i) {
+    for (unsigned i = 0; i < visits; ++i) {
         struct sfi_visit *const r = &p->rows[i];
         if (!local_label(r->s.edge[1], &c.prior, &c.line, c.period))
             return false;
         r->line = c.line + 1;
         if (!local_label(r->after.hi, &c.prior, &c.line, c.period) ||
-            !local_label_markers(fit, &c, p->shot, (i + 1) * LOCAL_MARKERS / SFI_VISITS))
+            !local_label_markers(fit, &c, p->shot, (i + 1) * LOCAL_MARKERS / visits))
             return false;
     }
     if (!local_fit_training(fit))
         return false;
 
-    for (unsigned i = 0; i < SFI_VISITS; ++i) {
+    for (unsigned i = 0; i < visits; ++i) {
         struct sfi_visit *const r = &p->rows[i];
         const struct scr_sample *const s = &r->s;
         struct local_bound before, edge;
@@ -186,6 +192,29 @@ static void sfi_capture(struct accu_result *result)
     accu_probe_capture(PROBE_ID, p, sizeof *p);
 }
 
+static void sfi_plan(struct sfi_visit *r, unsigned index, bool focused)
+{
+    if (focused) {
+        const bool quiet = index >= SFI_FOCUS_CROSSING;
+        const unsigned arm = index % SFI_FOCUS_ARMS;
+        const unsigned block = index / SFI_FOCUS_ARMS;
+        /* Rotate the leads each round relative to the interleaved markers. */
+        const unsigned step = quiet ? block - SFI_FOCUS_CROSSING / SFI_FOCUS_ARMS :
+            (block + block / SFI_FOCUS_STEPS) % SFI_FOCUS_STEPS;
+        r->lead = SCR_STROBE_STEP * step;
+        r->age = quiet ? SFI_QUIET_AGE : SCR_AGE;
+        r->dest = (quiet ? arm == 2 : arm != 1) ? SFI_IMEM : SFI_DMEM;
+        r->slot = quiet && arm == 0 ? 0 : SFI_FOCUS_SLOT;
+        return;
+    }
+    const bool quiet = index >= SFI_CROSSING_VISITS;
+    const unsigned treatment = index % SFI_ARMS;
+    r->lead = SCR_STROBE_STEP * ((quiet ? index - SFI_CROSSING_VISITS : index) / SFI_ARMS);
+    r->age = quiet ? SFI_QUIET_AGE : SCR_AGE;
+    r->dest = treatment > SFI_SLOTS ? SFI_IMEM : SFI_DMEM;
+    r->slot = treatment ? sfi_slots[(treatment - 1) % SFI_SLOTS] : 0;
+}
+
 static void sfi_run(struct accu_result *result, unsigned profile)
 {
     struct accu_scope_selection selection;
@@ -195,10 +224,13 @@ static void sfi_run(struct accu_result *result, unsigned profile)
         return;
     }
 
+    const bool focused = profile == SFI_FOCUS_FORWARD || profile == SFI_FOCUS_REVERSE;
+    const bool reverse = profile == SFI_REVERSE || profile == SFI_FOCUS_REVERSE;
+    const unsigned visits = focused ? SFI_FOCUS_VISITS : SFI_VISITS;
     struct sfi_packet *const p = &SFI_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
     p->magic = SFI_MAGIC;
-    p->version = 1;
+    p->version = focused ? 2 : 1;
     p->profile = profile;
     p->elapsed = TICKS_READ();
     p->period = SFI_PERIOD;
@@ -231,22 +263,15 @@ static void sfi_run(struct accu_result *result, unsigned profile)
     refresh_write(RBH_PRIME, SCR_PRIME_WORD);
     accu_install_code(LOCAL_CODE, ros_sampler, RCD_BYTES);
     accu_install_code((void *)SCR_RUNNER, scr_runner, SCR_RUN_BYTES);
-    for (unsigned i = 0; i < SFI_VISITS; ++i) {
-        const unsigned index = profile == SFI_REVERSE ? SFI_VISITS - 1 - i : i;
-        const bool quiet = index >= SFI_CROSSING_VISITS;
-        const unsigned treatment = index % SFI_ARMS;
+    for (unsigned i = 0; i < visits; ++i) {
+        const unsigned index = reverse ? visits - 1 - i : i;
         struct sfi_visit *const r = &p->rows[p->visits++];
-        *r = (struct sfi_visit){
-            .lead = SCR_STROBE_STEP * (quiet ? (index - SFI_CROSSING_VISITS) / SFI_ARMS : index / SFI_ARMS),
-            .age = quiet ? SFI_QUIET_AGE : SCR_AGE,
-            .dest = treatment > SFI_SLOTS ? SFI_IMEM : SFI_DMEM,
-            .slot = treatment ? sfi_slots[(treatment - 1) % SFI_SLOTS] : 0,
-        };
+        sfi_plan(r, index, focused);
         sfi_measure(r, p->origin, p->ri);
         p->flags |= r->flags;
         if (r->flags)
             break;
-        const unsigned end = (i + 1) * LOCAL_MARKERS / SFI_VISITS;
+        const unsigned end = (i + 1) * LOCAL_MARKERS / visits;
         while (p->markers < end) {
             const unsigned marker = p->markers++;
             if (!local_mark(&p->shot[marker], marker, p->origin, p->period, p->ri)) {
@@ -257,7 +282,7 @@ static void sfi_run(struct accu_result *result, unsigned profile)
         if (p->flags)
             break;
     }
-    if (!p->flags && !sfi_fit(p))
+    if (!p->flags && !sfi_fit(p, visits))
         p->flags |= LOCAL_BAD_FIT;
     if (!accu_refresh_devices_busy()) {
         accu_exact_scored(result, p->flags, CBI_BAD_TIMING);
