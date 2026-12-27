@@ -406,7 +406,7 @@ PRR_TEXT void accu_pif_rom_read_test(struct accu_result *result)
         pzf_scope(result, profile);
     else if ((profile >= PWS_FORWARD && profile <= PWS_REVERSE) ||
              (profile >= PWS_RESIDUE_FORWARD && profile <= PWS_POSITION_REVERSE))
-        pws_scope(result, profile);
+        pws_run(result, profile, false);
     else if (profile == PZT_FORWARD || profile == PZT_REVERSE)
         pzt_scope(result, profile);
     else if (profile)

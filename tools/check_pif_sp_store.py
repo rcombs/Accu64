@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1286 PWS1 and compare posted-store turns near two locked-window loads."""
+"""Decode #1286 and #4010 PWS1 posted-store turns near two locked-window loads."""
 
 import argparse
 import json
@@ -40,6 +40,10 @@ RESIDUE_CASES = (
     *((arm, slot, phase, delay, False) for delay in range(1, 6) for arm, slot, phase in REHEARSAL_BLOCK),
 )
 RESIDUE_TOTAL = len(RESIDUE_CASES)
+DEFAULT_PROFILES = (0, 1, 2)
+DEFAULT_ARMS = (("nop", None), *((bank, slot) for bank in ("dmem", "imem") for slot in (1, 3)),
+                ("rdram", 0), ("rdram", 3))
+DEFAULT_TOTAL = len(DEFAULT_ARMS) * PHASES
 POSITION_HEADER = Struct(">9I")
 RCP_ORIGIN = Struct(">I")
 POSITION_WORDS = Struct(">3I")
@@ -84,21 +88,24 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (1286, 0, "PWS1"):
-            raise ValueError("Expected a #1286 PWS1 mailbox")
+        if mailbox["status"] != 0 or mailbox["raw_magic"] != "PWS1":
+            raise ValueError("Expected a completed PWS1 mailbox")
     if len(data) < HEADER.size:
         raise ValueError("Truncated PWS1 header")
     magic, version, profile, count, flags, elapsed, code, first, store, slots, drain, *state = HEADER.unpack_from(data)
     position = version >= 3
     residue = version == 5
-    total = RESIDUE_TOTAL if residue else POSITION_TOTAL if position else TOTAL
-    profiles = RESIDUE_PROFILES if residue else position_profiles(profile) if position else PROFILES
+    compact = version == 6
+    rehearsed = residue or compact
+    total = DEFAULT_TOTAL if compact else RESIDUE_TOTAL if residue else POSITION_TOTAL if position else TOTAL
+    profiles = DEFAULT_PROFILES if compact else RESIDUE_PROFILES if residue else position_profiles(profile) if position else PROFILES
     rows_end = HEADER.size + count * ROW.size
     words_start = rows_end + (POSITION_HEADER.size if position else 0) + (RCP_ORIGIN.size if version >= 4 else 0)
     words_end = words_start + (count * POSITION_WORDS.size if position else 0)
-    packet_size = words_end + (RCP_ORIGIN.size + count * POSITION_WORDS.size if residue else 0)
-    if (magic != b"PWS1" or version not in (1, 2, 3, 4, 5) or profile not in profiles or count > total
-            or len(data) != packet_size or mailbox and mailbox["parameter"] != profile):
+    packet_size = words_end + (RCP_ORIGIN.size + count * POSITION_WORDS.size if rehearsed else 0)
+    if (magic != b"PWS1" or version not in (1, 2, 3, 4, 5, 6) or profile not in profiles or count > total
+            or len(data) != packet_size or mailbox and (
+                mailbox["id"], mailbox["parameter"]) != (4010 if compact else 1286, profile)):
         raise ValueError("Incorrect PWS1 layout or selector")
     layout = None
     if position:
@@ -107,19 +114,19 @@ def decode(data):
                       original=saved[:3], restored=saved[3:])
         if version >= 4:
             layout["rcp_origin"], = RCP_ORIGIN.unpack_from(data, rows_end + POSITION_HEADER.size)
-        if residue:
+        if rehearsed:
             layout["rcp_origin_after"], = RCP_ORIGIN.unpack_from(data, words_end)
     rows = []
     for i, raw in enumerate(ROW.iter_unpack(data[HEADER.size:rows_end])):
         cell, errors, clocks, contrast = raw[:4]
-        if cell != (total - 1 - i if profile == profiles[1] else i):
+        if cell != (total - 1 - i if profile == profiles[-1] else i):
             raise ValueError(f"Unexpected PWS1 cell {cell} at row {i}")
         phase, delay, late = cell % PHASES, 0, False
         if residue:
             arm, slot, phase, delay, late = RESIDUE_CASES[cell]
             gap = GAPS
         elif position:
-            arm, slot = POSITION_ARMS[cell // PHASES]
+            arm, slot = (DEFAULT_ARMS if compact else POSITION_ARMS)[cell // PHASES]
             gap = GAPS
         else:
             gap, arm = cell // (len(ARMS) * PHASES), ARMS[cell // PHASES % len(ARMS)]
@@ -158,7 +165,10 @@ def decode(data):
                                                + half(anchor_close)) % 6
                 rows[-1]["timing_scored"] = arm not in ("dmem", "imem") or (
                     slot != 2 and (slot != -1 or phase != 0))
-            if residue:
+            if compact:
+                excess = (12 if slot == 0 else 18) if arm == "rdram" else 6 if slot == 3 else 0
+                rows[-1].update(expected_clocks=722 - phase + excess, expected_contrast=excess)
+            if rehearsed:
                 stamp = POSITION_WORDS.unpack_from(data, words_end + RCP_ORIGIN.size + i * POSITION_WORDS.size)
                 stamps_ok = valid(stamp) and between(stamp, 2, anchor_open, 0) == 10 + delay
                 rows[-1].update(
@@ -189,7 +199,8 @@ def decode(data):
 def check(packet):
     layout = packet["position"]
     residue = packet["version"] == 5
-    total = RESIDUE_TOTAL if residue else POSITION_TOTAL if layout else TOTAL
+    compact = packet["version"] == 6
+    total = DEFAULT_TOTAL if compact else RESIDUE_TOTAL if residue else POSITION_TOTAL if layout else TOTAL
     if (packet["count"] != total or packet["flags"]
             or packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
         bad = [(r["cell"], r["flags"]) for r in packet["rows"] if r["flags"]]
@@ -197,11 +208,14 @@ def check(packet):
     if (packet["window"] != [3093, 0, 0x03FF0000] or packet["before"] != packet["after"]
             or packet["ram"][0] != packet["ram"][1] or packet["original"] != packet["restored"]):
         raise ValueError("PWS1 device or scratch state changed")
+    si_status, mi_interrupts = packet["before"][:2]
+    if compact and (si_status & 0x1003 or mi_interrupts):
+        raise ValueError("PWS1 SI or SP was active before the Default check")
     if layout and (layout["original"] != layout["restored"] or layout["rdram_address"] != 0xA020EBA4
                    or layout["before_pc"] != packet["first"] - 4
                    or layout["second_pc"] != packet["slots"] + 4 * (GAPS - 1)):
         raise ValueError("PWS1 fixed-pair layout or RDRAM restoration changed")
-    if residue and ((layout["rcp_origin_after"] - layout["rcp_origin"]) & MASK) % 3:
+    if (residue or compact) and ((layout["rcp_origin_after"] - layout["rcp_origin"]) & MASK) % 3:
         raise ValueError("PWS1 DPC reference moved across the crossover")
     anchor = packet["rows"][0]["anchor_close"]
     for r in packet["rows"]:
@@ -212,12 +226,17 @@ def check(packet):
                 or r["anchor_value"] != packet["ram"][0] or r["banks"] != tuple(words[0] + words[1])
                 or (not residue and between(anchor, 0, r["anchor_close"], 0) % 96)):
             raise ValueError(f"PWS1 cell {r['cell']} failed its fixture check")
+        if compact and (r["si"] != (si_status, si_status)
+                        or any(value & 3 != mi_interrupts for value in r["mi"])):
+            raise ValueError(f"PWS1 cell {r['cell']} changed the inherited SI or SP state")
         if layout:
             expected = (RDRAM[0], MARK if r["arm"] == "rdram" else RDRAM[1], RDRAM[2])
             if r["rdram"] != expected:
                 raise ValueError(f"PWS1 cell {r['cell']} changed the RDRAM guards or missed the store")
         if packet["version"] >= 2 and r["guest_contrast"] != r["contrast"]:
             raise ValueError(f"PWS1 cell {r['cell']} failed its timing contrast")
+        if compact and (r["clocks"] != r["expected_clocks"] or r["contrast"] != r["expected_contrast"]):
+            raise ValueError(f"PWS1 cell {r['cell']} failed its absolute timing or same-phase contrast")
 
 
 def outcomes(packet):
@@ -243,7 +262,10 @@ def main():
             if len(packets) != 2:
                 raise ValueError("Two reciprocal PWS1 captures are required")
             first = packets[0]
-            if first["version"] == 5:
+            if first["version"] == 6:
+                profiles = (next((p["profile"] for p in packets if p["profile"] in (0, 1)), -1), 2)
+                total = DEFAULT_TOTAL
+            elif first["version"] == 5:
                 profiles, total = RESIDUE_PROFILES, RESIDUE_TOTAL
             else:
                 profiles, total = (position_profiles(first["profile"]), POSITION_TOTAL) if first["position"] else (PROFILES, TOTAL)

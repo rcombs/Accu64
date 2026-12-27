@@ -1735,6 +1735,7 @@
     {"id": 4005, "name": "cpu.load.resident-to-bridge-interlock (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4006, "name": "vi.reenable-followup-cache-conflict (CPU clocks)", "flags": 20481, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4007, "name": "ri.bank-observer-inhibition", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 4008, "name": "sp.narrow-loads", "flags": 16401, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 4008, "name": "sp.narrow-loads", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4010, "name": "si.pif-posted-store-turn", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

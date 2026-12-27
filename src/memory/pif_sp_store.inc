@@ -5,6 +5,7 @@
 
 enum {
     PWS_MAGIC = 0x50575331, /* PWS1 */
+    PWS_DEFAULT_ID = 4010, PWS_DEFAULT_VERSION = 6,
     PWS_FORWARD = 5, PWS_REVERSE = 6, PWS_POSITION_FORWARD = 0x0b, PWS_POSITION_REVERSE = 0x0c,
     PWS_RESIDUE_FORWARD = 9, PWS_RESIDUE_REVERSE = 10,
     PWS_PHASES = 6,
@@ -24,12 +25,19 @@ static const uint8_t pws_rehearse_arms[] PWS_DATA = {
     PWS_SP_ARM(PWS_BANK_DMEM, -1), PWS_SP_ARM(PWS_BANK_DMEM, 2), PWS_SP_ARM(PWS_BANK_DMEM, 3),
     PWS_SP_ARM(PWS_BANK_IMEM, -1), PWS_SP_ARM(PWS_BANK_IMEM, 2), PWS_SP_ARM(PWS_BANK_IMEM, 3),
 };
+static const uint8_t pws_default_arms[] PWS_DATA = {
+    0,
+    PWS_SP_ARM(PWS_BANK_DMEM, 1), PWS_SP_ARM(PWS_BANK_DMEM, 3),
+    PWS_SP_ARM(PWS_BANK_IMEM, 1), PWS_SP_ARM(PWS_BANK_IMEM, 3),
+    2 + 2 * PWS_POSITIONS, 3 + 2 * PWS_POSITIONS, /* RDRAM slots 0 and 3 */
+};
 enum {
     PWS_ROWS = PWS_ARMS * PWS_GAP_SLOTS * PWS_PHASES,
     PWS_POSITION_ROWS = (1 + 2 * PWS_POSITIONS + sizeof pws_rdram_slots) * PWS_PHASES,
     PWS_RESIDUE_BLOCK = sizeof pws_residue_arms * PWS_PHASES + 2,
     PWS_REHEARSE_BLOCK = PWS_PHASES + sizeof pws_rehearse_arms,
     PWS_RESIDUE_ROWS = 2 * PWS_RESIDUE_BLOCK + PWS_REHEARSAL_SLOTS * PWS_REHEARSE_BLOCK,
+    PWS_DEFAULT_ROWS = sizeof pws_default_arms * PWS_PHASES,
     PWS_BANKS = 2, PWS_WORDS = 3, PWS_WORD = 1,
     PWS_DEPTH_GUARD = 128, PWS_BANK_BIT = PRR_RI_BANK, PWS_BAD_RESTORE = 64,
     PWS_SP_MASK = 1, PWS_MI_MASK = PWS_SP_MASK | PRR_MI_SI,
@@ -83,6 +91,7 @@ extern const uint32_t pws_image[], pws_end[], pws_first[], pws_store[], pws_slot
 extern const uint32_t pws_open_pad[], pws_position_open[], pws_position_open_end[];
 extern const uint32_t pws_warm_limit[], pws_line_age[], pws_ri_log[];
 extern const uint32_t pws_rehearse[], pws_delay_jump[], pws_delay[], pws_rehearse_end[], pws_rehearse_ops[];
+extern const uint32_t pws_si_mask[], pws_default_si_mask[];
 static const uint32_t pws_values[PWS_BANKS][PWS_WORDS] = {
     {0x37eab552, 0x79318f26, 0xc94a174e}, {0xa9c54163, 0xd60259c8, 0x27b193de},
 };
@@ -144,9 +153,17 @@ static struct pws_visit pws_residue_visit(unsigned ordinal)
     return (struct pws_visit){pws_rehearse_arms[within - PWS_PHASES] * PWS_PHASES, delay, ordinal - within, false};
 }
 
-static bool pws_reverse(unsigned profile)
+static struct pws_visit pws_default_visit(unsigned ordinal)
 {
-    return profile == PWS_REVERSE || profile == PWS_POSITION_REVERSE || profile == PWS_RESIDUE_REVERSE;
+    const unsigned phase = ordinal % PWS_PHASES;
+    return (struct pws_visit){.cell = pws_default_arms[ordinal / PWS_PHASES] * PWS_PHASES + phase,
+                              .baseline = phase};
+}
+
+static bool pws_reverse(unsigned profile, bool compact)
+{
+    return compact ? profile == ACCU_RECIPROCAL_REVERSE :
+        profile == PWS_REVERSE || profile == PWS_POSITION_REVERSE || profile == PWS_RESIDUE_REVERSE;
 }
 
 static struct pws_device pws_devices(void)
@@ -158,7 +175,7 @@ static struct pws_device pws_devices(void)
 
 static bool pws_idle(struct pws_device d)
 {
-    return prr_idle(d.si, d.mi) && !(d.si & PRR_SI_ERROR) && !(d.mi & PWS_SP_MASK) &&
+    return prr_idle(d.si, d.mi) && !(d.mi & PWS_SP_MASK) &&
            (d.sp & 0xd) == 1 && !d.full && !d.busy && !accu_refresh_devices_busy();
 }
 
@@ -195,7 +212,7 @@ PWS_TEXT static void pws_capture(struct accu_result *result)
         memmove((char *)p + bytes, pos, more);
         bytes += more;
     }
-    if (p->version == 5) {
+    if (p->version >= 5) {
         const size_t more = offsetof(struct pws_residue_packet, visit) + p->complete * sizeof p->residue.visit[0];
         memmove((char *)p + bytes, &p->residue, more);
         bytes += more;
@@ -203,7 +220,7 @@ PWS_TEXT static void pws_capture(struct accu_result *result)
     if (result->kind != ACCU_FAULT)
         accu_exact_scored(result, p->flags, PRR_TIMING);
     p->elapsed = C0_COUNT() - p->elapsed;
-    accu_probe_capture(MAP_PIF_BOOT_ROM, p, bytes);
+    accu_probe_capture(p->version == PWS_DEFAULT_VERSION ? PWS_DEFAULT_ID : MAP_PIF_BOOT_ROM, p, bytes);
 }
 
 static uint32_t pws_jump(const uint32_t *target)
@@ -232,7 +249,7 @@ PWS_TEXT static void pws_install(struct pws_visit visit, unsigned version, size_
         if (short_pair.arm)
             image[(short_pair.arm >= PWS_AFTER_IMEM ? pws_drain : pws_store) - pws_image] = pws_ops[1];
     }
-    if (version == 5) {
+    if (version >= 5) {
         image[pws_warm_limit - pws_image] = pws_rehearse_ops[0];
         if (visit.late)
             image[pws_line_age - pws_image] = pws_rehearse_ops[1];
@@ -240,6 +257,8 @@ PWS_TEXT static void pws_install(struct pws_visit visit, unsigned version, size_
         image[pws_ri_log - pws_image + 1] = 0;
         image[pws_delay_jump - pws_image] = pws_jump(pws_delay + PWS_REHEARSAL_SLOTS - visit.delay);
     }
+    if (version == PWS_DEFAULT_VERSION)
+        image[pws_si_mask - pws_image] = pws_default_si_mask[0];
     accu_install_code(ACCU_SCRATCH(si_stream_code), image, bytes);
 }
 
@@ -270,7 +289,7 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
         !(s->ri_before & PRR_RI_ENABLE) || s->ri_before != s->ri_after ||
         s->ri_end - t->close[2] > PWS_DEPTH_GUARD)
         flags |= PRR_REFRESH;
-    if (p->version == 5) {
+    if (p->version >= 5) {
         const uint32_t *const stamp = p->residue.visit[r - p->rows].stamp;
         if (!prr_taps(stamp) || prr_clocks(stamp, 2, t->anchor_open, 0) != PWS_REHEARSAL_CLOCKS + (int)visit.delay ||
             t->second_use < 64 || t->second_use > 480)
@@ -301,14 +320,14 @@ PWS_TEXT static void pws_measure(struct pws_packet *p, struct pws_row *r, unsign
             rdram[word] = pws_rdram_values[word];
     __asm__ volatile("sync" ::: "memory");
     PWS_WORK = (struct pws_trace){.odd = phase % 2};
-    if (p->version == 5)
+    if (p->version >= 5)
         PWS_REHEARSAL = (struct pws_rehearsal){0};
     r->cell = i;
     volatile uint32_t *const address = target == PWS_BANK_RDRAM ? rdram : pws_bank(target == PWS_BANK_IMEM);
     ((prr_runner *)ACCU_SCRATCH(si_stream_code))(&PWS_WORK.taps, PRR_ROM_LAST, (uintptr_t)&address[PWS_WORD],
         PWS_BASE_GAP / 2 + phase / 2 - PZF_GAP_OVERHEAD);
     r->trace = PWS_WORK;
-    if (p->version == 5)
+    if (p->version >= 5)
         p->residue.visit[r - p->rows] = PWS_REHEARSAL;
     r->flags = pws_check(p, r, visit);
     for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
@@ -334,14 +353,17 @@ PWS_TEXT static void pws_grade(struct pws_packet *p)
 {
     static const uint16_t nop[PWS_GAP_SLOTS] = {719, 718, 723, 722, 721, 721};
     const uint32_t *const anchor = p->rows[0].trace.taps.anchor_close;
+    const bool compact = p->version == PWS_DEFAULT_VERSION;
+    const bool reverse = pws_reverse(p->profile, compact);
     for (unsigned i = 0; i < p->complete; ++i) {
         struct pws_row *const r = &p->rows[i];
         if (p->version >= 4) {
-            const struct pws_visit visit = p->version == 5 ? pws_residue_visit(r->cell) :
+            const struct pws_visit visit = compact ? pws_default_visit(r->cell) :
+                p->version == 5 ? pws_residue_visit(r->cell) :
                 (struct pws_visit){.cell = r->cell, .baseline = r->cell % PWS_PHASES};
             const struct pws_treatment treatment = pws_position(visit.cell);
             const unsigned phase = visit.cell % PWS_PHASES;
-            const unsigned index = pws_reverse(p->profile) ? p->complete - 1 - visit.baseline : visit.baseline;
+            const unsigned index = reverse ? p->complete - 1 - visit.baseline : visit.baseline;
             int expected = 0;
             if (treatment.bank == PWS_BANK_RDRAM && treatment.slot != PWS_AFTER_SECOND) {
                 /* Before either return, the earlier KSEG1 store costs
@@ -362,10 +384,11 @@ PWS_TEXT static void pws_grade(struct pws_packet *p)
                across cold boots even with the same SI opening.
                Keep their exact clocks and the independent RCP
                reference while leaving those edges observational. */
-            const bool timing = treatment.bank >= PWS_BANKS ||
+            const bool timing = compact || treatment.bank >= PWS_BANKS ||
                 (treatment.slot != 2 && (treatment.slot != PWS_BEFORE_FIRST || phase != 0));
             if ((timing && (r->clocks != 722 - (int)phase + expected || r->contrast != expected)) ||
-                (p->version == 4 && prr_clocks(anchor, 0, r->trace.taps.anchor_close, 0) % PRR_PIF_CLOCKS))
+                ((compact || p->version == 4) &&
+                 prr_clocks(anchor, 0, r->trace.taps.anchor_close, 0) % PRR_PIF_CLOCKS))
                 r->flags |= PRR_TIMING;
             p->flags |= r->flags;
             continue;
@@ -386,7 +409,7 @@ PWS_TEXT static void pws_grade(struct pws_packet *p)
     }
 }
 
-PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
+PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool compact)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -395,13 +418,15 @@ PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
     if (!accu_probe_claim_sp_video(result))
         return;
     struct pws_packet *const p = &PWS_PACKET;
-    const bool residue = profile == PWS_RESIDUE_FORWARD || profile == PWS_RESIDUE_REVERSE;
-    const bool position = residue || profile == PWS_POSITION_FORWARD || profile == PWS_POSITION_REVERSE;
-    const bool reverse = pws_reverse(profile);
-    const size_t bytes = sizeof(uint32_t) * ((residue ? pws_rehearse_end : pws_end) - pws_image);
-    const unsigned rows = residue ? PWS_RESIDUE_ROWS : position ? PWS_POSITION_ROWS : PWS_ROWS;
+    const bool residue = !compact && (profile == PWS_RESIDUE_FORWARD || profile == PWS_RESIDUE_REVERSE);
+    const bool position = compact || residue || profile == PWS_POSITION_FORWARD || profile == PWS_POSITION_REVERSE;
+    const bool reverse = pws_reverse(profile, compact);
+    const size_t bytes = sizeof(uint32_t) * ((compact || residue ? pws_rehearse_end : pws_end) - pws_image);
+    const unsigned rows = compact ? PWS_DEFAULT_ROWS : residue ? PWS_RESIDUE_ROWS :
+        position ? PWS_POSITION_ROWS : PWS_ROWS;
     *p = (struct pws_packet){
-        .magic = PWS_MAGIC, .version = residue ? 5 : position ? 4 : 2, .profile = profile, .elapsed = C0_COUNT(),
+        .magic = PWS_MAGIC, .version = compact ? PWS_DEFAULT_VERSION : residue ? 5 : position ? 4 : 2,
+        .profile = profile, .elapsed = C0_COUNT(),
         .code = PRR_CODE, .first_pc = PRR_CODE + 4 * (pws_first - pws_image),
         .store_pc = PRR_CODE + 4 * (pws_store - pws_image),
         .slots_pc = PRR_CODE + 4 * (pws_slots - pws_image), .drain_pc = PRR_CODE + 4 * (pws_drain - pws_image),
@@ -421,7 +446,10 @@ PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
     p->window[1] = video[9];
     p->window[2] = video[10];
     p->before = pws_devices();
-    if (p->window[0] != 3093 || p->window[1] != 0 || p->window[2] != 0x03ff0000 || !pws_idle(p->before)) {
+    /* Earlier SI tests can leave DMA_ERROR latched. Default checks that
+       each visit and the final snapshot preserve the inherited status. */
+    if (p->window[0] != 3093 || p->window[1] != 0 || p->window[2] != 0x03ff0000 ||
+        !pws_idle(p->before) || (!compact && (p->before.si & PRR_SI_ERROR))) {
         p->flags |= PRR_SETUP;
         return;
     }
@@ -440,7 +468,8 @@ PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
     }
     for (unsigned i = 0; i < rows; ++i) {
         const unsigned cell = reverse ? rows - 1 - i : i;
-        const struct pws_visit visit = residue ? pws_residue_visit(cell) : (struct pws_visit){.cell = cell};
+        const struct pws_visit visit = compact ? pws_default_visit(cell) :
+            residue ? pws_residue_visit(cell) : (struct pws_visit){.cell = cell};
         if (residue || i % PWS_PHASES == 0)
             pws_install(visit, p->version, bytes);
         pws_measure(p, &p->rows[p->complete++], cell, visit);
@@ -454,9 +483,25 @@ PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
         p->ram_after = pzf_ram[PZF_RAM_WORDS - 1];
     if (p->ram_after != p->ram_before)
         p->flags |= PRR_VALUE;
-    if (residue && (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->residue.rcp_origin_after) ||
+    if ((compact || residue) && (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->residue.rcp_origin_after) ||
         (p->residue.rcp_origin_after - p->position.rcp_origin) % 3 != 0))
         p->flags |= PRR_SETUP;
     if (!p->flags)
         pws_grade(p);
 }
+
+PWS_TEXT static void pws_default(struct accu_result *result)
+{
+    pws_run(result, accu_test_argument(), true);
+}
+
+static const struct accu_parameter_range pws_default_range PWS_DATA = {
+    ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_REVERSE, 1, "PIF posted-store controls in forward or reverse order",
+};
+static const struct accu_parameters pws_default_parameters = {.ranges = &pws_default_range, .range_count = 1};
+const struct accu_test_meta accu_pif_posted_store_meta = {.parameters = &pws_default_parameters};
+
+ACCU_TEST_TABLE(accu_pif_posted_store_tests) = {
+    {PWS_DEFAULT_ID, "si.pif-posted-store-turn", pws_default, .flags = ACCU_TEST_QUIET, .meta = &accu_pif_posted_store_meta},
+    {0},
+};

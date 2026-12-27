@@ -6,6 +6,7 @@
     .globl pws_open_pad, pws_position_open, pws_position_open_end
     .globl pws_warm_limit, pws_line_age, pws_ri_log, pws_anchor
     .globl pws_rehearse, pws_delay_jump, pws_delay, pws_rehearse_end, pws_rehearse_ops
+    .globl pws_si_mask, pws_default_si_mask
 
 pws_image:
     /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
@@ -35,6 +36,7 @@ pws_warm_limit:
     lw      $s0,24($s3)
     lw      $s1,8($s4)
     mfc0    $s2,$9
+pws_si_mask:
     andi    $t0,$s0,0x100b
     andi    $t1,$s1,2
     or      $t0,$t0,$t1
@@ -191,3 +193,5 @@ pws_rehearse_end:
 pws_rehearse_ops:
     addiu   $t1,$t0,pws_rehearse_end-pws_image
     addiu   $t6,$t6,PWS_LATE_LINE_AGE
+pws_default_si_mask:
+    andi    $t0,$s0,0x1003
