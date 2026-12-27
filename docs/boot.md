@@ -686,6 +686,39 @@ python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/boot.md#forward-prediction-across-the-loader-clear)
 
+### Cache work during the loader PI transfers
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold NTSC #1355
+`24` or `25` for BCD1 v9. The selectors use the same image and retain the
+zero and 900-Count application waits and forward BANK check from v8.
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=1` and use `22` or `23` for the
+original v8 loader.
+
+The Stage 2 DMA starts at cartridge address `0x10001e38` and has 2,408
+bytes on both IPL3 builds. The diagnostic keeps that transfer size and
+RDRAM address by placing the loader's error path in cartridge ROM
+after the Stage 2 image. Count separates the D-cache tag clear, the
+I-cache tag clear, boot information stores, and the PI wait. Both tag
+sweeps start at `0x80000000` and visit 512 tags. The D-cache covers 8 KiB
+at 16 bytes per line and the I-cache covers 16 KiB at 32 bytes per line.
+[VR4300 cache sizes and organization, §11.2](https://hack64.net/docs/VR43XX.pdf#page=275)
+
+For the final compressed segment, the appendix keeps the output
+address and decompressed byte count. It separates decode return, hit
+writeback/invalidate, leftover compressed-range clearing, and the
+existing PI wait. Both waits save the first PI_STATUS word from the
+normal poll. A clear DMA_BUSY at that read bounds completion to before
+the read. The remaining wall interval still includes the poll return
+and any ordinary service around it. The ROM checks the transfer
+geometry, timestamp order and existing phase witnesses. It exports
+the intervals for comparison across independent boots.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cache-a.z64 1355 24
+python3 -B tools/scope_mailbox.py select accu64.z64 cache-b.z64 1355 25
+python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
+~~~
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single

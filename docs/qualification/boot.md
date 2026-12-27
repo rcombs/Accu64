@@ -807,6 +807,47 @@ loader map are in
 `Accu64Validation/runs/boot-preclear-forward-phase-a6d370faecde-scoped/`.
 [Fixture and decoder](../boot.md#forward-prediction-across-the-loader-clear)
 
+#### Cache work during the loader PI transfers
+
+BCD1 v9 passed four direct cold NTSC Expansion Pak boots in
+`24/25/25/24` order. Both v8 controls passed with the original loader
+bytes and the exact v9 application payload at the same cartridge
+address. The stock #1355 compact row passed. The early and held-out
+BANK groups and blank VI controls passed on each diagnostic boot.
+
+Both loader revisions transferred 2,408 bytes from `0x10001e38` to
+`0x807ff698`. The final compressed DMA transferred 294,574 bytes from
+`0x10007570` to `0x8003bad0`. It produced 536,784 bytes at
+`0x80000400`, covering 33,549 data-cache lines. This application
+image is 126 compressed DMA bytes larger than the historical v8 image.
+
+| Interval in CP0 Count | Console | Pinned ares | Pinned Mupen |
+| --- | ---: | ---: | ---: |
+| Stage 2 post-offer to D-cache clear | 14,708–14,710 | 10,256 | 14,322 |
+| Stage 2 D-cache clear to I-cache clear | 15,022–15,026 | 10,976 | 15,021 |
+| Stage 2 wait entry to drain stamp | 130 | 737 | 125 |
+| Final post-offer to decode return | 2,795,581–2,795,946 | 2,851,856 | 2,735,187 |
+| Final decode return to cache completion | 170,227–170,262 | 109,571 | 100,654 |
+| Final cache completion to wait entry | 5,116 | 4,906 | 4,876 |
+| Final wait entry to drain stamp | 371–373 | 376 | 375 |
+
+The first PI_STATUS read was `0x8` at both waits on all console and
+Mupen runs. Ares saw `0x1` at Stage 2 and `0x8` on the final segment.
+The two console DMAs had finished by their first polls. Those reads
+give upper bounds for DMA completion, and the cache work is measured
+as elapsed CPU time with PI service concurrent.
+
+Within selector, the v9 Stage 2 post-offer-to-drain interval was 57–60
+Count longer than the matched v8 control. The final post-offer-to-drain
+interval moved by +46 to +545 Count across the four independent boots.
+The receipt retains signed changes at the other cuts and the raw BANK
+phase brackets for each boot.
+
+The exact ROMs, raw packets, toolchain, layout and native component
+receipts are in
+`Accu64Validation/runs/boot-loader-cache-drain-f50742cf8946-scoped/`.
+[Fixture and decoder](../boot.md#cache-work-during-the-loader-pi-transfers)
+
 #### IPL3 Count power history
 
 Among 39 distinct receipt-verified #1355 startup packets from before
