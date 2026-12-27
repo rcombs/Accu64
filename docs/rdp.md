@@ -7292,6 +7292,46 @@ python3 -B tools/check_dma_pair_admission.py console.txt --generation 2 \
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rdp-commands.md#autonomous-second-read-in-the-wrapping-dma-pair)
 
+#### Short prelude and wrapping read with prior bulk draw
+
+#4013 runs the same RSP program with an unread #1135 bulk draw and after
+that exact list has drained and its DP interrupt has been acknowledged.
+The RSP first copies 1,280 bytes from RDRAM `3fe000` to DMEM `f00` and
+keeps a word from that transfer in a register. It then offers `ffffffff`
+from `400000` to DMEM `0000`. The long read has 256 rows of 4 KiB and
+effective source skip `ff8`. The final row, short prelude witness, SP
+cursor and LEN, two rendered surface hashes and the surface guards
+all have independent checks.
+
+A cached fixed-address caller warms its instruction image before
+observing the transition from VI halfline 190 to 192. It offers the
+live list at about +96 Count and releases the RSP at about +240 Count
+from the upper beam-edge stamp. Both arms verify the realized beam.
+H_START stays zero and AI is disabled. The edge visitor brackets
+the RSP's short issue, short return, and the two signals around
+the long `RD_LEN` write. Coherent long BUSY and subsequent idle
+publication retain their own raw samples. Terminal DPC CURRENT,
+raw MI.DP and acknowledgement use separate brackets.
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The quiet visitor takes independent full snapshots at programmed ages
++192, +4,096 and +12,288 Count after release. It uses a register-only
+wait between cuts. Both DRAM reads, the local address and both STATUS
+reads must describe the same active DMA before either cursor is used.
+The host retains transitions and missing live BUSY alongside the raw
+cuts. It computes signed live-minus-drained Count, payload and rate
+intervals by visit. The rate check applies the same physical band to
+both conditions and permits either sign of the paired contrast.
+
+Use selector `1` for forward then reverse order or `2` for the opposite
+order. The Default case uses one four-arm pass when an Expansion Pak
+and NTSC timing are available.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swd2.z64 4013 1
+python3 -B tools/check_rdp_short_wrap.py mailbox.bin --check
+```
+
 #### Wrapping read poll pressure
 
 `RUN 1576 1` and `RUN 1576 2` select WPP1 on NTSC with an Expansion Pak.
