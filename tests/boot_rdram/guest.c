@@ -97,13 +97,17 @@ static _Alignas(16) struct boot_rdram_probe saved_probe ACCU_BOOT_PACKET;
 void accu_boot_preclear_capture(void)
 {
     volatile struct boot_rdram_probe *const report = PROBE_PACKET;
-    if (get_memory_size() < PROBE_MIN_RDRAM ||
-        report->magic != PROBE_MAGIC || report->version != PROBE_VERSION) {
+    if (get_memory_size() < PROBE_MIN_RDRAM) {
         accu_boot_probe_unavailable(ACCU_BOOT_RDRAM);
         return;
     }
 
+    /* Calibration is published independently of the optional page snapshot. */
     memcpy(&saved_current, (const void *)BOOT_CURRENT_PACKET, sizeof saved_current);
+    if (report->magic != PROBE_MAGIC || report->version != PROBE_VERSION) {
+        accu_boot_probe_unavailable(ACCU_BOOT_RDRAM);
+        return;
+    }
 
     report->runtime_memory_size = get_memory_size();
     report->runtime_flags = *(volatile const uint32_t *)0xa4000008;

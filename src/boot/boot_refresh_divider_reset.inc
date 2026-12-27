@@ -12,6 +12,14 @@ static void boot_divider_prepare(uint32_t profile, uint32_t first)
         header[i] = 0;
     BDL_IMEM->profile = profile;
     BDL_IMEM->first = first;
+    if (accu_ipl3_budget_profile(profile)) {
+        const volatile uint32_t *const vi = (void *)0xa4400000;
+        volatile uint32_t *const saved = (void *)ACCU_IPL3_BUDGET_VI_IMEM;
+        saved[0] = vi[0];
+        saved[1] = vi[6];
+        saved[2] = vi[7];
+        saved[3] = vi[8];
+    }
     volatile uint32_t *const code = (void *)ACCU_IPL3_DIVIDER_RESET;
     for (unsigned i = 0; i < (unsigned)(bdl_reset_end - bdl_reset_image); ++i)
         code[i] = bdl_reset_image[i];
@@ -37,6 +45,8 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
     boot_divider_timer_cut(BDL_IMEM->reset, *bdl_count_opcode);
     count->before_reset = BDL_IMEM->reset[1];
     count->after_reset = BDL_IMEM->reset[2];
-    if (accu_ipl3_auto_profile(count->magic))
+    if (accu_ipl3_budget_profile(count->magic))
+        boot_divider_timer_cut((void *)(ACCU_IPL3_BUDGET_VI_IMEM + 16), *bdl_reset_write);
+    if (accu_ipl3_auto_profile(count->magic) || accu_ipl3_budget_profile(count->magic))
         boot_auto_prepare(count->magic, count->before_reset, count->after_reset);
 }

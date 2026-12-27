@@ -399,6 +399,7 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
 
 #include "boot_compare_return.inc"
 #include "boot_auto_mode_result.inc"
+#include "boot_application_budget_result.inc"
 
 /* Both arms start above the deadline. Writing zero must force the wait, while
  * retaining Count must pass straight through. Check the release value as well as
@@ -457,6 +458,8 @@ void accu_boot_count_test(struct accu_result *result)
         count_divider_result(result, profile);
     else if (accu_ipl3_auto_profile(profile))
         count_auto_result(result, profile);
+    else if (accu_ipl3_budget_profile(profile))
+        count_budget_result(result, profile);
     else if (profile)
         count_refresh_result(result, profile);
     else

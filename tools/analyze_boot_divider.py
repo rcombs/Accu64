@@ -58,7 +58,10 @@ def decode_manual(raw, chip, current):
 
 
 def decode(packet):
-    raw = packet.read_bytes()
+    return decode_bytes(packet.read_bytes(), str(packet))
+
+
+def decode_bytes(raw, path=None, profiles=(5, 6)):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
@@ -78,7 +81,7 @@ def decode(packet):
     tail_bytes = CURRENT_BYTES + CURRENT_PATH.size if version >= 3 else 0
     if version == 4:
         tail_bytes += 4 * MANUAL_SLOT.size
-    if (magic != int.from_bytes(b"BRD2", "big") or profile not in (5, 6) or count > 3 * GROUP_MARKS
+    if (magic != int.from_bytes(b"BRD2", "big") or profile not in profiles or count > 3 * GROUP_MARKS
             or len(raw) != markers_end + tail_bytes
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("invalid early divider ledger layout")
@@ -97,7 +100,7 @@ def decode(packet):
     span = SPAN
     if version == 1 and count > GROUP_MARKS:
         span = round((marks[GROUP_MARKS]["before"] - marks[0]["before"]) / NOMINAL)
-    ledger = dict(path=str(packet), mailbox=mailbox, failed=int.from_bytes(raw[8:12], "big"),
+    ledger = dict(path=path, mailbox=mailbox, failed=int.from_bytes(raw[8:12], "big"),
                 profile=profile, count=count, flags=flags, kernel_count=count_report(raw[12:96]),
                 version=version, span=span, first=h[4], wait=h[5], calibration=h[6:8],
                 compare_first=compare_first, compare=h[8:12], reset=h[12:16],

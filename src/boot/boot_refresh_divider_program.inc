@@ -216,3 +216,26 @@ bdl_marker_image:
      nop
     .balign 32
 bdl_marker_end:
+
+    .globl boot_budget_wait_image, boot_budget_wait_end
+boot_budget_wait_image:
+    /* Same fixed count/half taps in both arms. Each extra loop trip is
+       two CPU clocks (VR4300 UM §6.3.3). No loads or stores in the gap. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+1:  bnez    $a1,1b
+     addiu  $a1,$a1,-1
+    mfc0    $t2,$9
+    nop
+    nop
+    mfc0    $t3,$9
+    sw      $t0,0($a0)
+    sw      $t1,4($a0)
+    sw      $t2,8($a0)
+    sw      $t3,12($a0)
+    jr      $ra
+     nop
+    .balign 32
+boot_budget_wait_end:

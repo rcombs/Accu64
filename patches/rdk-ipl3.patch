@@ -28,7 +28,7 @@ index b6b97867..8326ae45 100644
  
  build/%.o: %.c
 diff --git a/boot/cleanup.c b/boot/cleanup.c
-index 4f37c726..e24454eb 100644
+index 4f37c726..1401bbbb 100644
 --- a/boot/cleanup.c
 +++ b/boot/cleanup.c
 @@ -1,3 +1,4 @@
@@ -36,17 +36,85 @@ index 4f37c726..e24454eb 100644
  /**
   * @file cleanup.c
   * @author thekovic <https://github.com/thekovic>
-@@ -67,8 +68,8 @@ void stage3(uint32_t entrypoint)
+@@ -23,6 +24,9 @@
+ 
+ #include "minidragon.h"
+ #include "loader.h"
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++#include "boot_application_budget_finish.inc"
++#endif
+ 
+ // Inform PIF that the boot process is finished. If this is not written,
+ // the PIF will halt the CPU after 5 seconds. This is not done by official
+@@ -36,8 +40,16 @@ static inline void pif_terminate_boot(void)
+ // This is the last stage of IPL3. It runs directly from ROM so that we are
+ // free of cleaning up our breadcrumbs in both DMEM and RDRAM.
+ __attribute__((far, noreturn))
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++void stage3(uint32_t entrypoint, bool budget)
++#else
+ void stage3(uint32_t entrypoint)
++#endif
+ {
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget)
++        BOOT_BUDGET->stage3_enter = boot_budget_count();
++#endif
+ #ifndef COMPAT
+     // Notify the PIF that the boot process is finished. This will take a while
+     // so start it in background.
+@@ -59,7 +71,17 @@ void stage3(uint32_t entrypoint)
+     *SP_RSP_ADDR = 0xA4001000;
+     *SP_DRAM_ADDR = memsize - TOTAL_RESERVED_SIZE;
+     _Static_assert((TOTAL_RESERVED_SIZE % 1024) == 0, "TOTAL_RESERVED_SIZE must be multiple of 1024");
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const uint32_t sp_clear = budget ? boot_budget_count() : 0;
++#endif
+     *SP_WR_LEN = (((TOTAL_RESERVED_SIZE >> 10) - 1) << 12) | (1024-1);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget) {
++        const uint32_t after = boot_budget_count();
++        boot_budget_dma(&BOOT_BUDGET->cleanup[0], memsize - TOTAL_RESERVED_SIZE,
++                        0x1000, TOTAL_RESERVED_SIZE, sp_clear, after);
++    }
++#endif
+ 
+     // Clear DMEM (leave only the boot flags area intact). Notice that we can't
+     // call debugf anymore after this, because a small piece of debugging code
+@@ -67,8 +89,18 @@ void stage3(uint32_t entrypoint)
      while (*SP_DMA_FULL) {}
      *SP_DRAM_ADDR = 0x00802000;  // Area > 8 MiB which is guaranteed to be empty
  #ifndef COMPAT
 -    *SP_RSP_ADDR = 0xA4000010;
 -    *SP_RD_LEN = 4096-16-1;
 +    *SP_RSP_ADDR = 0xA4000000 + ACCU_IPL3_CLEAR_FROM;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const uint32_t dmem_clear = budget ? boot_budget_count() : 0;
++#endif
 +    *SP_RD_LEN = 4096-ACCU_IPL3_CLEAR_FROM-1;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget) {
++        const uint32_t after = boot_budget_count();
++        boot_budget_dma(&BOOT_BUDGET->cleanup[1], 0x00802000,
++                        ACCU_IPL3_CLEAR_FROM, 4096 - ACCU_IPL3_CLEAR_FROM, dmem_clear, after);
++    }
++#endif
  
      // Wait until the PIF is done. This will also clear the interrupt, so that
      // we don't leave the interrupt pending when we go to the entrypoint.
+@@ -82,6 +114,12 @@ void stage3(uint32_t entrypoint)
+     // ROM and it's very slow. Anyway, let's just wait to avoid bugs in the future,
+     // because we don't want to begin using the stack (at the end of RDRAM) before it's finished.
+     while (*SP_DMA_BUSY) {}
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget) {
++        BOOT_BUDGET->stage3_drained = boot_budget_count();
++        boot_budget_landing();
++    }
++#endif
+ 
+ #ifndef COMPAT
+     // Configure SP at the end of RDRAM. This is a good default in general,
 diff --git a/boot/debug.c b/boot/debug.c
 index 6d047255..8703a444 100644
 --- a/boot/debug.c
@@ -91,7 +159,7 @@ index 147ed434..31088641 100644
  __attribute__((far))
  void _usb_print(int ssize, const char *string, int nargs, ...);
 diff --git a/boot/ipl3.c b/boot/ipl3.c
-index 41e4d977..db9c6b75 100644
+index 41e4d977..0e152d32 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -99,7 +167,17 @@ index 41e4d977..db9c6b75 100644
  /**
   * @file ipl3.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -194,7 +195,10 @@ static void rsp_bzero_init(bool bbplayer)
+@@ -77,6 +78,9 @@
+ #include "rdram.h"
+ #include "entropy.h"
+ #include "loader.h"
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++#include "boot_application_budget_io.inc"
++#endif
+ 
+ __attribute__((section(".banner"), used))
+ const char banner[32] = " Libdragon IPL3 " " Coded by Rasky ";
+@@ -194,11 +198,18 @@ static void rsp_bzero_init(bool bbplayer)
  // Clear memory using RSP DMA. We use IMEM as source address, which
  // was cleared in mem_bank_init(). The size can be anything up to 1 MiB,
  // since the DMA would just wrap around in IMEM.
@@ -111,7 +189,36 @@ index 41e4d977..db9c6b75 100644
  {
      // Use RSP DMA which is fast, but only allows for 8-byte alignment.
      // Data outside of the 8-byte alignment is cleared using the CPU,
-@@ -254,92 +258,169 @@ void stage1pre(void)
+     // using uncached writes so that they behave exactly the same as RSP DMA would.
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
++    const bool budget = accu_ipl3_budget_profile(count->magic);
++#endif
+     rdram |= 0xA0000000;
+     bzero8((void*)rdram);
+     if (size <= 8)
+@@ -215,7 +226,20 @@ void rsp_bzero_async(uint32_t rdram, int size)
+         while (*SP_DMA_FULL) {}
+         *SP_RSP_ADDR = 0x1000;
+         *SP_DRAM_ADDR = rdram; // this is automatically rounded down
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        const uint32_t mark = budget ? boot_budget_count() : 0;
++#endif
+         *SP_WR_LEN = sz-1;     // this is automatically rounded up
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        if (budget) {
++            const uint32_t after = boot_budget_count();
++            const unsigned index = BOOT_BUDGET->sp_count++;
++            if (index < ACCU_IPL3_BUDGET_SP_MAX)
++                boot_budget_dma(&BOOT_BUDGET->sp[index], rdram, 0x1000, sz, mark, after);
++            else
++                BOOT_BUDGET->flags |= 2;
++        }
++#endif
+         size -= sz;
+         rdram += sz;
+     }
+@@ -254,105 +278,213 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -196,11 +303,21 @@ index 41e4d977..db9c6b75 100644
 +    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
 +    const uint32_t profile = count->magic;
 +    const bool divider = accu_ipl3_divider_profile(profile);
-+    if (accu_ipl3_calibration_profile(profile))
-+        usb_init();
++    const bool budget = capture && accu_ipl3_budget_profile(profile);
++    if (budget) {
++        PROBE_PACKET->magic = 0;
++        BOOT_TLB_PACKET->tag = 0;
++        capture_boot_current(memsize, ri_in, trials);
++        BDL_SAVED->clear_entry = boot_budget_count();
++    } else {
++        if (accu_ipl3_calibration_profile(profile))
++            usb_init();
 +#endif
-+    if (capture)
-+        capture_boot_rdram(memsize, ri_in, entry_count, entry_flags, trials);
++        if (capture)
++            capture_boot_rdram(memsize, ri_in, entry_count, entry_flags, trials);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    }
++#endif
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    const bool ledger = divider && capture && BDL_SAVED->magic == ACCU_IPL3_DIVIDER_MAGIC;
 +    if (ledger)
@@ -209,6 +326,10 @@ index 41e4d977..db9c6b75 100644
 +
 +    // Preserve the usual low boot words and keep just the snapshot out of the clear.
 +    rsp_bzero_init(bbplayer);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget)
++        BOOT_BUDGET->clear_init = boot_budget_count();
++#endif
 +    if (capture) {
 +        rsp_bzero_async(0xA0000400, PROBE_BASE - 0x400);
 +        rsp_bzero_async(0xA0000000 + PROBE_BASE + PROBE_RESERVED,
@@ -218,13 +339,16 @@ index 41e4d977..db9c6b75 100644
 +    }
 +
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
-+    if (ledger) {
++    if (ledger || budget) {
 +        BDL_SAVED->clear_offer_end = C0_COUNT();
 +        while (*SP_DMA_BUSY) {}
 +        BDL_SAVED->clear_drained = C0_COUNT();
 +    }
 +#endif
-+    debugf("Total memory: ", memsize);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (!budget)
++#endif
++        debugf("Total memory: ", memsize);
 +}
 +
  __attribute__((noreturn, section(".stage1")))
@@ -268,7 +392,13 @@ index 41e4d977..db9c6b75 100644
 +        C0_WRITE_COUNT(0);
 +        count->after_reset = C0_COUNT();
 +    }
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (!accu_ipl3_budget_profile(diagnostic)) {
++        C0_WRITE_COMPARE(0);
++    }
++#else
      C0_WRITE_COMPARE(0);
++#endif
  	C0_WRITE_WATCHLO(0);
  
 +    struct accu_ipl3_current_trial trials[ACCU_IPL3_CURRENT_SLOTS];
@@ -347,23 +477,55 @@ index 41e4d977..db9c6b75 100644
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
      extern uint32_t __stage2_start[];
-@@ -352,6 +433,7 @@ void stage1(void)
+     uint32_t stage2_start = (uint32_t)__stage2_start;
+     int stage2_size = io_read(stage2_start);
+     stage2_start += 8;
+-    debugf("stage2 ", stage2_start, stage2_size);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (!accu_ipl3_budget_profile(diagnostic))
++#endif
++        debugf("stage2 ", stage2_start, stage2_size);
+ 
+     void *rdram_stage2 = LOADER_BASE(memsize, stage2_size);
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
      *PI_CART_ADDR = (uint32_t)stage2_start - 0xA0000000;
      while (*SP_DMA_BUSY) {}         // Make sure RDRAM clearing is finished before reading data
 +    count->stage2_offer = C0_COUNT();
      *PI_WR_LEN = stage2_size-1;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (accu_ipl3_budget_profile(diagnostic))
++        BOOT_BUDGET->stage2.after = boot_budget_count();
++#endif
  
      // Clear D/I-cache, useful after warm boot. Maybe not useful for cold
+     // boots, but the manual says that the cache state is invalid at boot,
+@@ -382,6 +514,17 @@ void stage1(void)
+     // Wait until stage 2 is fully loaded into RDRAM
+     while (*PI_STATUS & 1) {}
+ 
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (accu_ipl3_budget_profile(diagnostic)) {
++        const uint32_t drained = boot_budget_count();
++        BOOT_BUDGET->stage2.dram = (uintptr_t)rdram_stage2;
++        BOOT_BUDGET->stage2.device = stage2_start - 0xA0000000;
++        BOOT_BUDGET->stage2.bytes = stage2_size;
++        BOOT_BUDGET->stage2.before = count->stage2_offer;
++        BOOT_BUDGET->stage2_drained = drained;
++        BOOT_BUDGET->stage2.drained = drained;
++    }
++#endif
+     // Jump to stage 2 in RDRAM.
+     MEMORY_BARRIER();
+     asm("move $sp, %0"::"r"(STACK2_TOP(memsize, stage2_size)));
 diff --git a/boot/ipl3_dev.ld b/boot/ipl3_dev.ld
-index 355fc94a..d0afcbd8 100644
+index 355fc94a..321fb286 100644
 --- a/boot/ipl3_dev.ld
 +++ b/boot/ipl3_dev.ld
 @@ -7,6 +7,7 @@ MEMORY
  {
      rom  : ORIGIN = 0xB0000000, LENGTH = 65536
      dmem : ORIGIN = 0xA4000000, LENGTH = 4096
-+    imem : ORIGIN = 0xA4001800, LENGTH = 2048
++    imem : ORIGIN = 0xA4001800, LENGTH = 1024
  }
  
  SECTIONS {
@@ -408,7 +570,7 @@ index 355fc94a..d0afcbd8 100644
 +    accu_auto_load = LOADADDR(.text.auto_mode);
  }
 diff --git a/boot/loader.c b/boot/loader.c
-index bfd43423..f0b77e51 100644
+index bfd43423..fb6d05fe 100644
 --- a/boot/loader.c
 +++ b/boot/loader.c
 @@ -1,3 +1,4 @@
@@ -416,18 +578,148 @@ index bfd43423..f0b77e51 100644
  /**
   * @file loader.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -238,6 +239,9 @@ static void fatal(const char *str)
+@@ -47,8 +48,12 @@
+ __attribute__((far))
+ extern void rsp_bzero_async(uint32_t rdram, int size);
+ 
+-__attribute__((far, noreturn))
+-void stage3(uint32_t entrypoint);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++#include "boot_application_budget_io.inc"
++__attribute__((far, noreturn)) void stage3(uint32_t entrypoint, bool budget);
++#else
++__attribute__((far, noreturn)) void stage3(uint32_t entrypoint);
++#endif
+ 
+ static void pi_read_async(void *dram_addr, uint32_t cart_addr, uint32_t len)
+ {
+@@ -238,7 +243,16 @@ static void fatal(const char *str)
  __attribute__((used))
  void stage2(void)
  {
+-    debugf("Hello from RDRAM ", __builtin_frame_address(0));
 +    volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
 +    count->stage2_entry = C0_COUNT();
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const bool budget = accu_ipl3_budget_profile(count->magic) && BOOT_BUDGET->magic == ACCU_IPL3_BUDGET_MAGIC;
++#endif
 +    count->magic = ACCU_IPL3_COUNT_MAGIC;
-     debugf("Hello from RDRAM ", __builtin_frame_address(0));
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (!budget)
++#endif
++        debugf("Hello from RDRAM ", __builtin_frame_address(0));
  
      // Search for the ELF header. We search for a 256-byte aligned header
+     // starting at offset 0x1000 in the ROM area (after the IPL3).
+@@ -280,8 +294,22 @@ void stage2(void)
+     data_cache_hit_writeback_invalidate(phdr, PHDR_SIZE * phnum);
+ 
+     // Load all the program headers
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const uint32_t phdr_before = budget ? boot_budget_count() : 0;
++#endif
+     pi_read_async((void*)phdr, elf_header + phoff, PHDR_SIZE * phnum);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const uint32_t phdr_after = budget ? boot_budget_count() : 0;
++#endif
+     pi_wait();
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget) {
++        const uint32_t drained = boot_budget_count();
++        boot_budget_dma(&BOOT_BUDGET->phdr, (uintptr_t)phdr, elf_header + phoff,
++                        PHDR_SIZE * phnum, phdr_before, phdr_after);
++        BOOT_BUDGET->phdr.drained = drained;
++    }
++#endif
+ 
+     // Decompression function (if any)
+     int (*decomp)(void *inbuf, int size, void *outbuf) = 0;
+@@ -311,7 +339,10 @@ void stage2(void)
+ 
+         if (!size) continue;
+ 
+-        debugf("Segment ", i, phdr[0], offset, vaddr, paddr, size, memsize, flags);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        if (!budget)
++#endif
++            debugf("Segment ", i, phdr[0], offset, vaddr, paddr, size, memsize, flags);
+ 
+         // Make sure we can do PI DMA
+         if ((vaddr % 8) != 0) {
+@@ -334,7 +365,14 @@ void stage2(void)
+         // compressed segments, where sometimes padding cannot be added 
+         // without corrupting the decompression.
+         int dma_size = size & 1 ? size+1 : size;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        const uint32_t offer = budget ? boot_budget_count() : 0;
++#endif
+         pi_read_async((void*)vaddr, elf_header + offset, dma_size);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        const uint32_t accepted = budget ? boot_budget_count() : 0;
++        uint32_t decoded = 0;
++#endif
+ 
+         if (flags & PF_N64_COMPRESSED) {
+             // Decompress the segment. paddr contains the output pointer, where
+@@ -342,6 +380,10 @@ void stage2(void)
+             // the DMA is running because decompression functions are supposed to
+             // do DMA racing (either that, or just wait for the DMA to finish themselves).
+             int dec_size = decomp((void*)vaddr, size, (void*)paddr);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++            if (budget)
++                decoded = boot_budget_count();
++#endif
+ 
+             // Flush the cache for the decompressed data.
+             data_cache_hit_writeback_invalidate((void*)paddr, dec_size);
+@@ -364,6 +406,19 @@ void stage2(void)
+ 
+         // Wait for the DMA to finish.
+         pi_wait();
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        if (budget) {
++            const uint32_t drained = boot_budget_count();
++            const unsigned index = BOOT_BUDGET->pi_count++;
++            if (index < ACCU_IPL3_BUDGET_PI_MAX) {
++                volatile struct accu_ipl3_budget_dma *const trace = &BOOT_BUDGET->pi[index];
++                boot_budget_dma(trace, vaddr, elf_header + offset, dma_size, offer, accepted);
++                trace->decoded = decoded;
++                trace->drained = drained;
++            } else
++                BOOT_BUDGET->flags |= 4;
++        }
++#endif
+     }
+ 
+     // Reset the RCP hardware
+@@ -373,8 +428,25 @@ void stage2(void)
+     uint32_t entropy = entropy_get();
+     *(uint32_t*)0xA4000004 = entropy;
+     *RDRAM_ENTROPY_STATE = entropy;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (budget) {
++        /* Emit the one boot identity line required for direct captures
++           after all payload PI work and keep its cost separate. */
++        BOOT_BUDGET->transport[0] = boot_budget_count();
++        usb_init();
++        BOOT_BUDGET->transport[1] = boot_budget_count();
++        debugf("Boot flags: ", *(uint32_t*)0xA4000000, *(uint32_t*)0xA4000004,
++               *(uint32_t*)0xA4000008, *(uint32_t*)0xA400000C);
++        BOOT_BUDGET->transport[2] = boot_budget_count();
++        stage3(entrypoint, true);
++    }
++#endif
+     debugf("Boot flags: ", *(uint32_t*)0xA4000000, *(uint32_t*)0xA4000004, *(uint32_t*)0xA4000008, *(uint32_t*)0xA400000C);
+ 
+     // Jump to the ROM finish function
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    stage3(entrypoint, false);
++#else
+     stage3(entrypoint);
++#endif
+ }
 diff --git a/boot/rdram.c b/boot/rdram.c
-index 8a30852a..a5a03787 100644
+index 8a30852a..5759e439 100644
 --- a/boot/rdram.c
 +++ b/boot/rdram.c
 @@ -1,3 +1,4 @@
@@ -497,7 +789,7 @@ index 8a30852a..a5a03787 100644
  }
  
  static rdram_reg_manufacturer_t rdram_reg_r_manufacturer(int nchip)
-@@ -251,23 +261,57 @@ static rdram_reg_devicetype_t rdram_reg_r_devicetype(int nchip)
+@@ -251,23 +261,59 @@ static rdram_reg_devicetype_t rdram_reg_r_devicetype(int nchip)
      };
  }
  
@@ -512,6 +804,8 @@ index 8a30852a..a5a03787 100644
 +    return result;
 +}
 +#include "boot_auto_mode_ipl3.inc"
++static __attribute__((noipa, far, section(".accu_boot_refresh")))
++void boot_budget_manual(unsigned slot, unsigned code, unsigned population);
 +#endif
 +
 +static float memory_test(volatile uint32_t *vaddr
@@ -556,7 +850,7 @@ index 8a30852a..a5a03787 100644
      // In case of non-zero accuracy, some bits were decayed and others might not.
      // This random pattern is a good source of entropy.
      if (accuracy > 0)
-@@ -276,40 +320,99 @@ static float memory_test(volatile uint32_t *vaddr) {
+@@ -276,40 +322,109 @@ static float memory_test(volatile uint32_t *vaddr) {
      return accuracy * (1.0f / (NUM_TESTS * 8));
  }
  
@@ -584,6 +878,10 @@ index 8a30852a..a5a03787 100644
      volatile uint32_t *vaddr = RDRAM + chip_id * 1024 * 1024;
  
 -    for (int cc=0; cc<64; cc++) {
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    const unsigned profile = ((const volatile struct accu_ipl3_count *)ACCU_IPL3_COUNT_ADDRESS)->magic;
++    const bool budget = accu_ipl3_budget_profile(profile);
++#endif
 +    unsigned cc = 0;
 +    for (;; ++cc) {
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
@@ -599,6 +897,8 @@ index 8a30852a..a5a03787 100644
 +             * apertures, including blocks whose bytes are discarded. */
 +            samples = block < ACCU_IPL3_MANUAL_BLOCKS ? trace[chip_id >> 1].bytes[block] : work->discard;
 +            cut->cut.before_mode = manual_stamp();
++        } else if (budget) {
++            samples = (void *)ACCU_IPL3_BUDGET_SAMPLES_IMEM;
 +        }
 +#endif
          // Go through all possible current values, in ascending order, in "manual" mode.
@@ -613,6 +913,10 @@ index 8a30852a..a5a03787 100644
 +#endif
 +                );
          // debugf("rdram_calibrate_current: accuracy ", cc, (uint32_t)(accuracy * 255));
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        if (budget)
++            boot_budget_manual(chip_id >> 1, cc, survival_bits(accuracy));
++#endif
          weighted_sum += (accuracy - prev_accuracy) * cc;
  
          // Stop once we reach full accuracy.
@@ -634,7 +938,7 @@ index 8a30852a..a5a03787 100644
      if (!target_cc)
          return 0;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
-+    if (accu_ipl3_auto_profile(((const volatile struct accu_ipl3_count *)ACCU_IPL3_COUNT_ADDRESS)->magic))
++    if (accu_ipl3_auto_profile(profile) || budget)
 +        return boot_auto_search(chip_id >> 1, trial, target_cc, flags);
 +#endif
      // debugf("rdram_calibrate_current: target_cc ", target_cc);
@@ -663,7 +967,7 @@ index 8a30852a..a5a03787 100644
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,16 +420,108 @@ static int rdram_calibrate_current(uint16_t chip_id)
+@@ -317,15 +432,116 @@ static int rdram_calibrate_current(uint16_t chip_id)
              minerr = err;
              autocc = cc;
          }
@@ -684,6 +988,7 @@ index 8a30852a..a5a03787 100644
 -int rdram_init(void (*bank_found)(int chip_id, bool last))
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +#include "boot_refresh_divider_bank.inc"
++#include "boot_application_budget_bank.inc"
 +#include "boot_refresh_bank.inc"
 +
 +__attribute__((noinline, far, section(".accu_boot_refresh")))
@@ -707,8 +1012,8 @@ index 8a30852a..a5a03787 100644
 +/* The post-restoration geometry and bank warmup have no live timing taps. */
 +__attribute__((noinline, far, section(".accu_boot_refresh")))
 +static bool boot_finish_chip(int chip_id, int target_cc, unsigned profile)
- {
-+    const bool auto_mode = accu_ipl3_auto_profile(profile);
++{
++    const bool auto_mode = accu_ipl3_auto_profile(profile) || accu_ipl3_budget_profile(profile);
 +    const bool divider = accu_ipl3_divider_profile(profile);
 +    // Now that we have calibrated the output current of the chip, we are able
 +    // to actually read data from it. Read the manufacturer code and the device type.
@@ -760,6 +1065,61 @@ index 8a30852a..a5a03787 100644
 +}
 +#endif
 +
++/* Keep initial RI setup separate from the live calibration loop in DMEM. */
++enum { 
++        INITIAL_ID = RDRAM_MAX_DEVICE_ID,
++        INVALID_ID = RDRAM_MAX_DEVICE_ID - 2,
++    };
++
++static inline __attribute__((always_inline)) void boot_initial_wait(void)
++{
++    for (unsigned n = 0x100; n; --n)
++        asm volatile ("");
++}
++
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++__attribute__((noipa, far, section(".accu_boot_refresh")))
++#else
++static inline __attribute__((always_inline))
++#endif
++void rdram_initial_mode(void (*bank_found)(int chip_id, bool last))
+ {
+     // Configure RI/RAC output current (towards RDRAM). This is necessary to
+     // allow communication with the chips. 
+@@ -334,7 +550,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+     // on the bus), so we instead use the manual mode, with a current value
+     // at the middle of the range.
+     *RI_CONFIG = 0x20;
+-    wait(0x100);                               // Seems like this wait is necessary(?)
++    boot_initial_wait();                               // Seems like this wait is necessary(?)
+     *RI_CURRENT_LOAD = 0;                      // Apply the current value
+     
+     // Activate communication with RDRAM chips. We can't do this before current calibration
+@@ -343,8 +559,8 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+ 
+     // Reset chips. After the reset, all chips are turned off (DE=0 in MODE), and
+     // mapped to device ID 0.
+-    *RI_MODE = RI_MODE_RESET;    wait(0x100);
+-    *RI_MODE = RI_MODE_STANDARD; wait(0x100);
++    *RI_MODE = RI_MODE_RESET;    boot_initial_wait();
++    *RI_MODE = RI_MODE_STANDARD; boot_initial_wait();
+ 
+     // Initialize RDRAM register access
+     rdram_reg_init();
+@@ -354,15 +570,30 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+ 
+     // Follow the init procedure specified in the datasheet.
+     // First, put all of them to a fixed high ID (we use RDRAM_MAX_DEVICE_ID).
+-    enum { 
+-        INITIAL_ID = RDRAM_MAX_DEVICE_ID,
+-        INVALID_ID = RDRAM_MAX_DEVICE_ID - 2,
+-    };
+     rdram_reg_w_deviceid(RDRAM_BROADCAST, INITIAL_ID);
+     rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_MODE, (1<<6)|(1<<2));
+     rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
+ 
++}
++
 +int rdram_init(void (*bank_found)(int chip_id, bool last),
 +               volatile struct accu_ipl3_current_trial *trials)
 +{
@@ -767,16 +1127,13 @@ index 8a30852a..a5a03787 100644
 +    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
 +    const uint32_t profile = count->magic;
 +    const bool divider = accu_ipl3_divider_profile(profile);
-+    const bool auto_mode = accu_ipl3_auto_profile(profile);
-+    if (divider)
++    const bool budget = accu_ipl3_budget_profile(profile);
++    const bool auto_mode = accu_ipl3_auto_profile(profile) || budget;
++    if (divider || budget)
 +        BDL_IMEM->calibration_enter = C0_COUNT();
 +#endif
-     // Configure RI/RAC output current (towards RDRAM). This is necessary to
-     // allow communication with the chips. 
-     // The automatic current calibration has a hardware bug (it might cause
-@@ -363,6 +558,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
-     rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
- 
++    rdram_initial_mode(bank_found);
++
      // Initialization loop
 +    volatile uint32_t *const saved = (void *)ACCU_IPL3_MODE_ADDRESS;
 +    saved[0] = ACCU_IPL3_MODE_MAGIC;
@@ -784,7 +1141,7 @@ index 8a30852a..a5a03787 100644
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -393,8 +591,12 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -393,8 +624,12 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // tracking logic and cause all sorts of problems that would eventually
          // lead to a crash. We tried that.
          if (chip_id >= 8) {
@@ -797,7 +1154,7 @@ index 8a30852a..a5a03787 100644
              break;
          }
  
-@@ -402,9 +604,22 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -402,9 +637,22 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -806,7 +1163,7 @@ index 8a30852a..a5a03787 100644
          for (int i=0; i<NUM_CALIBRATION_ATTEMPTS; i++) {
 -            int cc = rdram_calibrate_current(chip_id);
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
-+            if (divider)
++            if (divider || budget)
 +                boot_divider_calibration(chip_id >> 1, 0);
 +#endif
 +            int cc = rdram_calibrate_current(chip_id, trial
@@ -815,13 +1172,13 @@ index 8a30852a..a5a03787 100644
 +#endif
 +                    );
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
-+            if (divider)
++            if (divider || budget)
 +                boot_divider_calibration(chip_id >> 1, trial);
 +#endif
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -414,8 +629,18 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -414,8 +662,18 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
@@ -841,7 +1198,7 @@ index 8a30852a..a5a03787 100644
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
          rdram_reg_devicetype_t t = rdram_reg_r_devicetype(chip_id);
-@@ -465,9 +690,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -465,9 +723,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          debugf("\tCurrent: ", target_cc);
          debugf("\tRAS: ", ras_interval);
  
@@ -856,7 +1213,7 @@ index 8a30852a..a5a03787 100644
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
-@@ -480,8 +710,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -480,8 +743,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      // Since we only support 2 MiB chips anyway, we fill the bitmask with 1s
      // corresponding to the number of chips that were found.
      int refresh_multibanks = (1 << (chip_id >> 1)) - 1;

@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Decode #1355 BCD1 v6 and project application-edge timing from withheld BANK observations."""
+
+import argparse
+from fractions import Fraction
+import json
+from pathlib import Path
+from struct import Struct, pack
+
+from analyze_boot_divider import (
+    GROUP_MARKS, HEADERS, MARKER, as_phase, box, constrain, count_offset, decode_bytes,
+    interval, ordinals, raw_bounds, runway_parity, shaped_bounds,
+)
+from check_boot_auto_mode import HEADER as AUTO_HEADER, SLOT as AUTO_SLOT, decode as decode_auto
+from check_pi_read_admission import passing_result
+from scope_mailbox import decode as decode_mailbox
+
+PROFILES = (0x0D, 0x0E)
+DIVIDER_START = 96
+MARKERS_START = DIVIDER_START + HEADERS[2].size
+CURRENT_START = MARKERS_START + 3 * GROUP_MARKS * MARKER.size
+BUDGET_START = CURRENT_START + 96
+BUDGET_HEADER = Struct(">4s34I")
+DMA = Struct(">7I")
+MANUAL = Struct(">64H")
+COUNT_MASK = (1 << 32) - 1
+
+
+def decode(data):
+    mailbox = None
+    if data.startswith(b"ASMB"):
+        mailbox, data = decode_mailbox(data)
+        if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 1355, "BCD1"):
+            raise ValueError("Expected a #1355 BCD1 mailbox")
+    budget_size = BUDGET_HEADER.size + 24 * DMA.size + AUTO_HEADER.size + 4 * (AUTO_SLOT.size + MANUAL.size)
+    if data[:8] != b"BCD1\0\0\0\6" or len(data) != BUDGET_START + budget_size:
+        raise ValueError("Invalid BCD1 application budget layout")
+    h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
+    magic, profile, flags, sp_count, pi_count = h[:5]
+    if (magic != b"BAP1" or profile not in PROFILES or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
+            or mailbox and mailbox["parameter"] != profile):
+        raise ValueError("Invalid BCD1 application budget header")
+
+    # The v6 prefix and automatic slot encoding are the original v2/v5 layouts.
+    marks = HEADERS[2].unpack_from(data, DIVIDER_START)[2]
+    prefix = data[:4] + pack(">I", 2) + data[8:MARKERS_START + marks * MARKER.size]
+    divider = decode_bytes(prefix, profiles=PROFILES)
+    offset = BUDGET_START + BUDGET_HEADER.size
+    transfers = [dict(zip(("dram", "device", "bytes", "before", "after", "decoded", "drained"), row, strict=True))
+                 for row in DMA.iter_unpack(data[offset:offset + 24 * DMA.size])]
+    offset += 24 * DMA.size
+    auto_end = offset + AUTO_HEADER.size + 4 * AUTO_SLOT.size
+    auto = decode_auto(data[:4] + pack(">I", 5) + data[8:96] +
+                       data[CURRENT_START:BUDGET_START] + data[offset:auto_end])
+    manuals = list(MANUAL.iter_unpack(data[auto_end:]))
+    for slot in auto["slots"]:
+        i = slot["chip_id"] // 2
+        count = slot["trial"]["manual_trials"]
+        chip = divider["chips"][i]
+        slot["manual_steps"] = [dict(population=w >> 8, shifts=w & 255) for w in manuals[i][:count]]
+        slot["manual_path_count"] = slot["start"] - chip["before"]
+        slot["automatic_path_count"] = chip["after"] - slot["start"]
+        slot["restoration_end"] = slot["restore"]["stamps"]["readback"]
+    return dict(divider=divider, auto=auto, profile=profile, flags=flags, mailbox=mailbox,
+                vi=dict(early=h[5:9], enable=h[9:13], landing=h[13:17]),
+                clear_init=h[17], stage2_drained=h[18], stage3_enter=h[19], stage3_drained=h[20],
+                landing=h[21], observed_end=h[22], handoff=h[23], wait=h[24:28], transport=h[28:31],
+                compare_after_reset=h[31:35],
+                sp=transfers[:sp_count], pi=transfers[12:12 + pi_count],
+                stage2=transfers[20], phdr=transfers[21], cleanup=transfers[22:24])
+
+
+def compatible_parity(previous, following, gap):
+    if previous["suppressed"] or following["suppressed"]:
+        return True
+    return runway_parity(previous, following, gap)
+
+
+def constrain_markers(regions, rows, origin, first, rotation):
+    for row in rows:
+        if row["suppressed"]:
+            continue
+        # The reused bounds are dyadic Count values. Convert them to
+        # rationals before clipping successive rate/phase regions.
+        bounds = (raw_bounds(row, origin) if rotation is None else shaped_bounds(row, origin, rotation))
+        regions = [
+            trimmed for region in regions for lo, hi in bounds
+            if (trimmed := constrain(region, first + row["index"],
+                                     None if lo is None else Fraction(lo),
+                                     None if hi is None else Fraction(hi)))
+        ]
+    return regions
+
+
+def fit_budget(packet, period, shaped):
+    divider = packet["divider"]
+    groups = [[r for r in divider["markers"] if r["group"] == g] for g in range(3)]
+    if any(len(group) != GROUP_MARKS for group in groups):
+        return []
+    left, right, _ = divider["anchor"]
+    origin = Fraction(left + right, 2)
+    seed = box(tuple(map(Fraction, period)), left - origin - 32, right - origin + 32)
+    span = divider["span"]
+    training = [[r for r in group if (r["index"] + g) % 5 != 4] for g, group in enumerate(groups)]
+    withheld = [[r for r in group if (r["index"] + g) % 5 == 4] for g, group in enumerate(groups)]
+    regions = []
+    for rotation in range(3) if shaped else (None,):
+        first = constrain_markers([seed], training[0], origin, 1, rotation)
+        for middle in ordinals(span, period):
+            if not compatible_parity(groups[0][-1], groups[1][0], middle - GROUP_MARKS):
+                continue
+            second = constrain_markers(first, training[1], origin, middle + 1, rotation)
+            if not second:
+                continue
+            for last in ordinals(2 * span, period):
+                if not compatible_parity(groups[1][-1], groups[2][0], last - middle - GROUP_MARKS):
+                    continue
+                for fitted in constrain_markers(second, training[2], origin, last + 1, rotation):
+                    confirmed = [fitted]
+                    for ordinal, markers in zip((1, middle + 1, last + 1), withheld, strict=True):
+                        confirmed = constrain_markers(confirmed, markers, origin, ordinal, rotation)
+                    regions.append((rotation, (1, middle + 1, last + 1), fitted, confirmed))
+    return regions
+
+
+def intervals(packet):
+    d = packet["divider"]
+    cpu = d["kernel_count"]
+    last_old = d["reset"][1]
+
+    def unwrap_before_reset(stamp):
+        return last_old - ((last_old - stamp) & COUNT_MASK)
+
+    normalized = dict(d, compare_first=tuple(map(unwrap_before_reset, d["compare_first"])),
+                      compare=tuple(map(unwrap_before_reset, d["compare"])),
+                      reset=(unwrap_before_reset(d["reset"][0]), *d["reset"][1:]))
+    offset = count_offset(normalized)["count"]
+    pre = [
+        ("first", d["first"]), ("prepare_done", d["wait"]), ("compare_1", d["compare_first"][0]),
+        ("compare_2", d["compare"][0]), ("reset_before", last_old),
+    ]
+    return dict(
+        pre_reset=pre,
+        pre_reset_unwrapped=[(label, unwrap_before_reset(stamp)) for label, stamp in pre],
+        post_reset=[
+            ("reset_after", d["reset"][2]), ("compare_after_reset", packet["compare_after_reset"][0]),
+            ("calibration_begin", d["calibration"][0]),
+            ("calibration_end", d["calibration"][1]), ("refresh_enable", d["enable_store"]),
+            ("copy_begin", d["install"][0]), ("copy_end", d["install"][1]), ("clear_entry", d["clear"][0]),
+            ("clear_init", packet["clear_init"]), ("clear_first_offer", packet["sp"][0]["before"]),
+            ("clear_last_offer", packet["sp"][-1]["after"]), ("clear_drained", d["clear"][2]),
+            ("stage2_offer", cpu["stage2_offer"]), ("stage2_drained", packet["stage2_drained"]),
+            ("stage2_entry", cpu["stage2_entry"]), ("transport_start", packet["transport"][0]),
+            ("transport_ready", packet["transport"][1]), ("transport_end", packet["transport"][2]),
+            ("stage3_enter", packet["stage3_enter"]),
+            ("stage3_drained", packet["stage3_drained"]), ("wait_open", packet["wait"][0]),
+            ("wait_close", packet["wait"][2]), ("landing", packet["landing"]),
+            ("observer_done", packet["observed_end"]), ("handoff", packet["handoff"]),
+            ("elf_entry", cpu["elf_count"]),
+        ],
+        count_write_offset=offset,
+        first_to_landing=[packet["landing"] - unwrap_before_reset(d["first"]) + n for n in offset],
+        observer_to_elf=cpu["elf_count"] - packet["landing"],
+    )
+
+
+def project(packet, period):
+    timeline = intervals(packet)
+    d = packet["divider"]
+    origin = Fraction(d["anchor"][0] + d["anchor"][1], 2)
+    count_offset_range = timeline["count_write_offset"]
+    packet["timeline"] = timeline
+    result = {}
+    for name, shaped in (("raw", False), ("ros1", True)):
+        regions = fit_budget(packet, period, shaped)
+        # Keep the complete train-only fit and every surviving subregion, rather
+        # than collapsing an ordinal or a wrapping phase to its midpoint.
+        result[name] = [
+            dict(rotation=rotation, ordinals=ordinals_, period_count=interval([p for p, _ in training]),
+                 train_polygon=training, exact_train_polygon=[tuple(map(str, pt)) for pt in training],
+                 withheld_compatible=bool(held),
+                 feasible=[
+                     dict(polygon=region, exact_polygon=[tuple(map(str, pt)) for pt in region],
+                          period_count=interval([p for p, _ in region]),
+                          projections={
+                              label: as_phase(region, origin - stamp, offset)
+                              for samples, offset in ((timeline["pre_reset_unwrapped"], count_offset_range),
+                                                      (timeline["post_reset"], (Fraction(-1, 2), 0)))
+                              for label, stamp in samples
+                          },
+                          zero_wait_landing=as_phase(region, origin - packet["landing"] +
+                              (900 if packet["profile"] == PROFILES[1] else 0), (Fraction(-1, 2), 0)))
+                     for region in held
+                 ])
+            for rotation, ordinals_, training, held in regions
+        ]
+    packet["clock_fits"] = result
+
+
+def check(packet):
+    d, auto = packet["divider"], packet["auto"]
+    if (d["failed"] or d["flags"] or packet["flags"] or d["count"] != 60
+            or not auto["slots"] or any(not slot["sequence_ok"] or not slot["order_ok"] for slot in auto["slots"])
+            or packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
+        raise ValueError("BCD1 application budget verdict failed")
+    for fit in ("raw", "ros1"):
+        if not any(region["withheld_compatible"] for region in packet["clock_fits"][fit]):
+            raise ValueError(f"No {fit} clock fits all withheld BANK observations")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", type=Path, nargs="+")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    try:
+        packets = []
+        for path in args.packets:
+            packet = decode(path.read_bytes())
+            packet["path"] = str(path)
+            project(packet, (1960, 1984))
+            if args.check:
+                check(packet)
+            packets.append(packet)
+        print(json.dumps(packets, indent=2, default=float))
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
+
+
+if __name__ == "__main__":
+    main()

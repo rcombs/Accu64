@@ -9,6 +9,9 @@ _Static_assert((0xa0000000u | (PROBE_BASE + BOOT_CURRENT_OFFSET)) +
                "Refresh ledger must fit between the current calibration and TLB ledgers");
 _Static_assert(sizeof(struct accu_ipl3_auto) <= sizeof(struct accu_ipl3_refresh),
                "Automatic calibration scope shares the preserved refresh ledger slot");
+_Static_assert(ACCU_IPL3_BUDGET_ADDRESS >= (0xa0000000u | PROBE_BASE) &&
+               ACCU_IPL3_BUDGET_WAIT_CODE + 64 - 0x20000000u <= ACCU_IPL3_DIVIDER_CURRENT_ADDRESS,
+               "The diagnostic budget reuses the page snapshot area");
 _Static_assert((0xa0000000u | PROBE_BASE) + sizeof(struct boot_rdram_probe) <=
                    ACCU_IPL3_DIVIDER_CURRENT_ADDRESS &&
                ACCU_IPL3_DIVIDER_CURRENT_ADDRESS + sizeof(struct accu_ipl3_divider_current) <=
@@ -43,6 +46,26 @@ static inline __attribute__((always_inline)) void capture_page(
     for (unsigned i = 0; i < PAGE_WORDS; ++i)
         page->words[i] = source[i];
     page->count_after = probe_count();
+}
+
+static inline __attribute__((always_inline)) void capture_boot_current(
+    unsigned size, uint32_t ri_in, const volatile struct accu_ipl3_current_trial *trials)
+{
+    const volatile struct accu_ipl3_mode *const mode = (void *)ACCU_IPL3_MODE_ADDRESS;
+    volatile struct accu_ipl3_current *const current = BOOT_CURRENT_PACKET;
+    const uint32_t installed = ri_in == 0 && mode->magic == ACCU_IPL3_MODE_MAGIC ? mode->installed : 0;
+    current->initial_ri_select = ri_in;
+    current->memory_size = size;
+    current->installed = installed;
+    for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
+        const bool mapped = installed & (1u << slot);
+        current->trials[slot].manual = mapped ? trials[slot].manual : 0;
+        current->trials[slot].target = mapped ? trials[slot].target : 0;
+        current->trials[slot].automatic = mapped ? trials[slot].automatic : 0;
+        current->trials[slot].result = mapped ? trials[slot].result : 0;
+        current->command[slot] = mapped ? mode->command[slot] : 0;
+    }
+    current->magic = ACCU_IPL3_CURRENT_MAGIC;
 }
 
 __attribute__((noinline, far, section(".accu_rdram_capture")))
@@ -119,19 +142,5 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
     capture_boot_tlb(ri_in, flags);
 
     /* Collect from the Stage 1 stack after calibration and memory mapping. */
-    const volatile struct accu_ipl3_mode *const mode = (void *)ACCU_IPL3_MODE_ADDRESS;
-    volatile struct accu_ipl3_current *const current = BOOT_CURRENT_PACKET;
-    const uint32_t installed = ri_in == 0 && mode->magic == ACCU_IPL3_MODE_MAGIC ? mode->installed : 0;
-    current->initial_ri_select = ri_in;
-    current->memory_size = size;
-    current->installed = installed;
-    for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
-        const bool mapped = installed & (1u << slot);
-        current->trials[slot].manual = mapped ? trials[slot].manual : 0;
-        current->trials[slot].target = mapped ? trials[slot].target : 0;
-        current->trials[slot].automatic = mapped ? trials[slot].automatic : 0;
-        current->trials[slot].result = mapped ? trials[slot].result : 0;
-        current->command[slot] = mapped ? mode->command[slot] : 0;
-    }
-    current->magic = ACCU_IPL3_CURRENT_MAGIC;
+    capture_boot_current(size, ri_in, trials);
 }

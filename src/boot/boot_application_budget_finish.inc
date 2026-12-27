@@ -1,0 +1,49 @@
+/* Only included in the diagnostic Stage 3 loader. */
+#include "boot_application_budget_io.inc"
+
+__attribute__((noinline, noipa))
+static void boot_budget_landing(void)
+{
+    volatile struct accu_ipl3_budget *const budget = BOOT_BUDGET;
+    volatile struct accu_ipl3_divider *const divider = (void *)ACCU_IPL3_REFRESH_ADDRESS;
+    volatile struct accu_ipl3_divider *const marks = (void *)ACCU_IPL3_DIVIDER_IMEM;
+    const volatile uint32_t *const vi = (void *)0xa4400000;
+    budget->vi_landing[0] = vi[0];
+    budget->vi_landing[1] = vi[6];
+    budget->vi_landing[2] = vi[7];
+    budget->vi_landing[3] = vi[8];
+    if ((budget->vi_landing[0] & 3) || !divider->code || !(*SP_STATUS & 1)) {
+        budget->flags |= ACCU_IPL3_DIVIDER_SETUP;
+        return;
+    }
+
+    /* The copied images are in the reserved snapshot, beyond any
+       payload DMA. Warm the full register sampler before the handoff. */
+    extern const uint32_t bdl_marker_image[], bdl_marker_end[];
+    for (unsigned offset = 0; offset < (bdl_marker_end - bdl_marker_image) * sizeof(uint32_t); offset += 32)
+        asm volatile ("cache 0x14,0(%0)" :: "r"(ACCU_IPL3_BUDGET_CODE + offset) : "memory");
+    for (unsigned offset = 0; offset < 64; offset += 32)
+        asm volatile ("cache 0x14,0(%0)" :: "r"(ACCU_IPL3_BUDGET_WAIT_CODE + offset) : "memory");
+    void (*const wait)(volatile uint32_t *, unsigned) = (void *)ACCU_IPL3_BUDGET_WAIT_CODE;
+    wait(budget->wait, budget->profile == ACCU_IPL3_BUDGET_WAIT ? ACCU_IPL3_BUDGET_DELAY : 0);
+
+    /* This is the diagnostic application handoff, before the first RI
+       observer. The unchanged ELF entry records its own later stamp. */
+    budget->landing = boot_budget_count();
+    unsigned (*const sample)(volatile struct accu_ipl3_divider_marker *, volatile uint32_t *) =
+        (void *)ACCU_IPL3_BUDGET_CODE;
+    const unsigned count = sample(marks->markers, marks->anchor);
+    budget->observed_end = boot_budget_count();
+    divider->count = count;
+    divider->anchor[0] = marks->anchor[0];
+    divider->anchor[1] = marks->anchor[1];
+    divider->anchor[2] = marks->anchor[2];
+    divider->marker_end = marks->marker_end;
+    for (unsigned i = 0; i < count; ++i) {
+        const volatile uint32_t *const from = (const void *)&marks->markers[i];
+        volatile uint32_t *const to = (void *)&divider->markers[i];
+        for (unsigned word = 0; word < ACCU_IPL3_DIVIDER_STRIDE / sizeof *to; ++word)
+            to[word] = from[word];
+    }
+    budget->handoff = boot_budget_count();
+}

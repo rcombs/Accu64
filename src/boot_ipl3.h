@@ -22,6 +22,12 @@
 #define ACCU_IPL3_DIVIDER_NOMINAL 1972
 #define ACCU_IPL3_AUTO_IMEM 0xa4001100
 #define ACCU_IPL3_AUTO_CODE 0xa4001800
+#define ACCU_IPL3_BUDGET_ADDRESS 0xa03e1000
+#define ACCU_IPL3_BUDGET_CODE 0x803e3000
+#define ACCU_IPL3_BUDGET_WAIT_CODE 0x803e3800
+#define ACCU_IPL3_BUDGET_MANUAL_IMEM 0xa4001d00
+#define ACCU_IPL3_BUDGET_SAMPLES_IMEM 0xa4001f00
+#define ACCU_IPL3_BUDGET_VI_IMEM 0xa4001f40
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -88,18 +94,24 @@ static inline int accu_ipl3_divider_profile(uint32_t profile)
 
 enum {
     ACCU_IPL3_AUTO_EARLY = 0x0b, ACCU_IPL3_AUTO_LATE = 0x0c,
+    ACCU_IPL3_BUDGET_NOW = 0x0d, ACCU_IPL3_BUDGET_WAIT = 0x0e,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
 };
+
+static inline int accu_ipl3_budget_profile(uint32_t profile)
+{
+    return profile == ACCU_IPL3_BUDGET_NOW || profile == ACCU_IPL3_BUDGET_WAIT;
+}
 
 static inline int accu_ipl3_auto_profile(uint32_t profile)
 {
     return profile == ACCU_IPL3_AUTO_EARLY || profile == ACCU_IPL3_AUTO_LATE;
 }
 
-static inline int accu_ipl3_calibration_profile(uint32_t profile)
+static inline __attribute__((always_inline)) int accu_ipl3_calibration_profile(uint32_t profile)
 {
-    return accu_ipl3_divider_profile(profile) || accu_ipl3_auto_profile(profile);
+    return accu_ipl3_divider_profile(profile) || accu_ipl3_auto_profile(profile) || accu_ipl3_budget_profile(profile);
 }
 
 struct accu_ipl3_divider_marker {
@@ -179,6 +191,38 @@ struct accu_ipl3_auto {
     struct accu_ipl3_auto_header header;
     struct accu_ipl3_auto_slot slot[ACCU_IPL3_CURRENT_SLOTS];
 };
+
+enum {
+    ACCU_IPL3_BUDGET_MAGIC = 0x42415031, /* BAP1 */
+    ACCU_IPL3_BUDGET_DELAY = 900,
+    ACCU_IPL3_BUDGET_SP_MAX = 12,
+    ACCU_IPL3_BUDGET_PI_MAX = 8,
+};
+
+struct accu_ipl3_budget_dma {
+    uint32_t dram, device, bytes, before, after, decoded, drained;
+};
+
+/* Lives in the cold snapshot reservation on the budget selectors.
+   Those selectors use the space for timing rather than page/TLB capture. */
+struct accu_ipl3_budget {
+    uint32_t magic, profile, flags, sp_count, pi_count;
+    uint32_t vi_before[4], vi_enable[4], vi_landing[4];
+    uint32_t clear_init, stage2_drained, stage3_enter, stage3_drained;
+    uint32_t landing, observed_end, handoff;
+    uint32_t wait[4];
+    uint32_t transport[3];
+    uint32_t compare_after_reset[4];
+    struct accu_ipl3_budget_dma sp[ACCU_IPL3_BUDGET_SP_MAX], pi[ACCU_IPL3_BUDGET_PI_MAX];
+    struct accu_ipl3_budget_dma stage2, phdr, cleanup[2];
+    struct accu_ipl3_auto auto_path;
+    uint16_t manual[ACCU_IPL3_CURRENT_SLOTS][ACCU_IPL3_AUTO_CODES];
+};
+
+_Static_assert(sizeof(struct accu_ipl3_budget) < ACCU_IPL3_BUDGET_CODE - 0x20000000u - ACCU_IPL3_BUDGET_ADDRESS &&
+               ACCU_IPL3_BUDGET_MANUAL_IMEM + sizeof(((struct accu_ipl3_budget *)0)->manual) ==
+                   ACCU_IPL3_BUDGET_SAMPLES_IMEM,
+               "Budget trace fits before the copied code and preserves the IMEM samples");
 
 _Static_assert(ACCU_IPL3_AUTO_IMEM + sizeof(struct accu_ipl3_auto_stage) <= ACCU_IPL3_AUTO_CODE &&
                sizeof(struct accu_ipl3_auto) == 572,

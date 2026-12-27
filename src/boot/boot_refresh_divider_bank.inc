@@ -39,7 +39,8 @@ static void boot_divider_calibration(unsigned slot, const volatile struct accu_i
         BDL_IMEM->chip[slot].after = C0_COUNT();
         const uint32_t automatic = trial->target ? 0x100u | (trial->automatic >> 24) : 0;
         BDL_IMEM->chip[slot].counts = (trial->manual & 0xff000000u) | automatic;
-        boot_divider_finish_manual(slot, trial->manual >> 24);
+        if (!accu_ipl3_budget_profile(BDL_IMEM->profile))
+            boot_divider_finish_manual(slot, trial->manual >> 24);
     } else {
         BDL_IMEM->chip[slot].before = C0_COUNT();
     }

@@ -22,7 +22,7 @@ static uint32_t boot_diagnostic_profile(uint32_t ri_in)
 
     const uint32_t profile = config[3];
     if ((profile < ACCU_IPL3_REFRESH_IMMEDIATE || profile > ACCU_IPL3_DIVIDER_DELAYED) &&
-        !accu_ipl3_auto_profile(profile))
+        !accu_ipl3_auto_profile(profile) && !accu_ipl3_budget_profile(profile))
         return 0;
     return profile;
 }

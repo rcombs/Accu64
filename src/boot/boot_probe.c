@@ -124,6 +124,7 @@ static const uint32_t count_profiles[] = {
     BCT_FORWARD, BCT_REVERSE,
     BCT_STORES_FORWARD, BCT_STORES_REVERSE,
     ACCU_IPL3_AUTO_EARLY, ACCU_IPL3_AUTO_LATE,
+    ACCU_IPL3_BUDGET_NOW, ACCU_IPL3_BUDGET_WAIT,
 };
 static const struct accu_parameters count_parameters = {
     .values = count_profiles, .value_count = sizeof count_profiles / sizeof *count_profiles,

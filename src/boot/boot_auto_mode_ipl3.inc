@@ -118,7 +118,9 @@ static void boot_auto_identity(unsigned chip_id, rdram_reg_manufacturer_t m, rdr
 AUTO_ROM
 static void boot_auto_publish(const volatile struct accu_ipl3_current_trial *trials, unsigned slots, uint32_t enable)
 {
-    volatile struct accu_ipl3_auto *const saved = (void *)ACCU_IPL3_REFRESH_ADDRESS;
+    volatile struct accu_ipl3_budget *const budget = (void *)ACCU_IPL3_BUDGET_ADDRESS;
+    volatile struct accu_ipl3_auto *const saved = accu_ipl3_budget_profile(AUTO_STAGE->header.profile)
+        ? &budget->auto_path : (void *)ACCU_IPL3_REFRESH_ADDRESS;
     AUTO_STAGE->header.enable = enable;
     const volatile uint32_t *const header = (const void *)&AUTO_STAGE->header;
     volatile uint32_t *const out = (void *)&saved->header;
