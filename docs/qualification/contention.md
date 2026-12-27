@@ -2356,6 +2356,69 @@ phase comparisons and native receipts accompany the integrated ROM
 `04f78cc9bfdb3fc02c740c8f0a08a2a2a8f99afea52ee0b8604c8713f9d687e1`.
 [INC2 setup and decoder](../contention.md#reciprocal-readiness-at-the-last-mapped-incumbent-parcel)
 
+## RPY1 RDRAM parcel yield and follower readiness
+
+Both reciprocal direct SummerCart64 NTSC Expansion Pak boots passed
+900/900 #4024 visits. The compact cold scope passed 12/12 visits and
+the USB Default preflight completed in 131.165 ms. The unchanged INC2
+selector on the candidate passed 976/976 visits. Its matched page
+signature identifies the DPC page as last with either public offer
+order. [RPY1 fixture and commands](../contention.md#rdram-parcel-yield-and-follower-readiness)
+
+The empty-incumbent SP-page-minus-DPC-page contrast flips from
+−4…−3 Count at programmed gate 194 to +3…+4 at gate 195. The actual
+END brackets are +197…199 and +200…202 Count on the worker epoch.
+Both sides of this narrow crossover have unresolved RSP-side
+readiness. The 896-byte mapped incumbent gives +3…+5 Count in both
+identified readiness orders across the matched reciprocal page probes.
+The independent RHG1 controls identify the sign for each last page.
+
+The 768- and 2,048-byte SP reads have the same initial 512 bytes.
+At the early seam cut the last word below the seam is new with
+BUSY and FULL set. The first word above it is new in the within-page
+visits and old in the crossing visits. Both placements show the new
+word at the later cut. This is an observed split in local publication
+while the SP follower is queued and DPC has accepted its END.
+
+The 768-byte geometry reaches the new SP follower tag and terminal
+DPC CURRENT by the +175 Count marker in the later-END order.
+For 2,048 bytes, both readiness orders still show the old SP follower
+tag and the DPC follower's start cursor at the marker ending between
++265 and +270. By the next measured marker, ending at +295 Count,
+both witnesses have advanced. At the preceding tail cut in the
+SP-first readiness order, crossing visits still have the old
+incumbent tail word while within-page visits have the new tail.
+The long owner starts at +4…7 Count. The positive next-service
+witnesses therefore put an upper bound of 291 Count from the
+owner's offer opening to those publications in the observed
+geometry. The precise internal grant times and maximum
+nonpreemptible interval remain unresolved.
+
+The outgoing 2,048-byte crossing incumbent advances its public
+SP_DRAM_ADDR by 896, 1,152 and 1,408 bytes at the three selected
+cuts, with the SP follower still queued. Outgoing follower visits
+retain the separate DPC cursor and final backing tag. The independent
+128-byte PI read shows its last word old at the +1,145…1,167 Count
+CPU bracket, then new at +1,252…1,270. Early raw MI.PI is bracketed
+within +1,190…1,208. The matched predecessor and elapsed-sham visits
+have identical DPC cursor samples and −1…+1 Count in the dependent
+CPU read. These are bounds on public publication. The PI data-grant
+slot relative to the followers remains open.
+
+The exact-ROM ares replay passes the ROM checks in both orders.
+It differs at all 48 mapped-incumbent cursor samples per sweep.
+Mupen captures the start of both sweeps and fails on the first
+SP-incumbent terminal cursor. It leaves the incumbent's terminal
+address visible after the tagged follower data and settled guards
+pass. The raw packets preserve that early abort.
+
+The scope ROM SHA-256 values are
+`f6e2f54735f4637ed3ae3ba88090ca9d9bd75bd0ccea06011c472819c06c2940`
+and `ae6a97437a10ebfe1cc53a90a8a5995b77728613b5784f22aa926dec5c59d240`.
+The raw packets, phase-filtered pair tables, PI calibration and
+exact native component identities are under
+`Accu64Validation/runs/rdram-parcel-yield-and-incumbent-577ac78e6618-scoped/`.
+
 ## RSP retirement and SP interrupt publication
 
 Two direct SummerCart64 NTSC Expansion Pak cold boots each pass
