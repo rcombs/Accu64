@@ -162,7 +162,7 @@ static void prg_grade(struct prg_packet *p)
     }
 }
 
-static void pgw_compact(struct accu_result *result, const struct prd_header *parent, uint32_t origin);
+static bool pgw_compact(struct accu_result *result, const struct prd_header *parent, uint32_t origin);
 
 static void prg_run(struct accu_result *result, unsigned profile)
 {
@@ -214,11 +214,11 @@ static void prg_run(struct accu_result *result, unsigned profile)
     if (!p->header.flags)
         prg_grade(p);
     accu_exact_scored(result, p->header.flags, PRD_BAD_TIMING);
-    if (!profile && !p->header.flags)
-        pgw_compact(result, &p->header, p->origin);
+    const bool captured = !profile && !p->header.flags && pgw_compact(result, &p->header, p->origin);
     p->header.elapsed = TICKS_READ() - start;
-    accu_probe_capture(profile ? PRD_ID : PRG_ID, p,
-                       offsetof(struct prg_packet, rows) + p->header.complete * sizeof p->rows[0]);
+    if (!captured)
+        accu_probe_capture(profile ? PRD_ID : PRG_ID, p,
+                           offsetof(struct prg_packet, rows) + p->header.complete * sizeof p->rows[0]);
 }
 
 static void prg_default(struct accu_result *result)

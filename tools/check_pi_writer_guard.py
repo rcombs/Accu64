@@ -71,7 +71,7 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if mailbox["id"] != 2513 or mailbox["status"] or mailbox["raw_magic"] != "PGW1":
+        if mailbox["id"] not in (2513, 2865) or mailbox["status"] or mailbox["raw_magic"] != "PGW1":
             raise ValueError("expected a PGW1 mailbox")
     if len(data) < HEADER.size:
         raise ValueError("truncated PGW1 header")
@@ -83,7 +83,8 @@ def decode(data):
     plan = list(schedule(p["profile"]))
     if (p["expected"] != len(plan) or p["complete"] > p["expected"]
             or len(data) != HEADER.size + p["complete"] * ROW.size
-            or (mailbox and mailbox["parameter"] != p["profile"])):
+            or (mailbox and mailbox["parameter"] != (0 if mailbox["id"] == 2865 else p["profile"]))
+            or (mailbox and mailbox["id"] == 2865 and p["profile"] != COMPACT)):
         raise ValueError("incorrect PGW1 packet size or selector")
     rows = []
     for i, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):

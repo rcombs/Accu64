@@ -14,7 +14,7 @@ enum {
     PGK_FAR = LEN(pgk_ages) + LEN(pgk_far_tails) * PGK_PER_TAIL,
     PGK_PER_BANK = PGK_NEAR + PGK_FAR, PGK_PER_VISIT = PGK_PER_BANK * PRD_BANKS,
     PGK_ROWS = PGK_PER_VISIT * PRD_VISITS,
-    PGK_SCALE = 4096, PGK_HELD_TAPS = 2,
+    PGK_HELD_TAPS = 2,
 };
 
 struct pgk_live {
@@ -101,86 +101,15 @@ static const struct pgw_row *pgk_at(const struct pgk_packet *p, unsigned visit, 
     return &p->rows[visit * PGK_PER_VISIT + (reverse ? PGK_PER_VISIT - 1 - slot : slot)].writer;
 }
 
-static bool pgk_fit_period(struct pgk_packet *p)
-{
-    const struct prd_read first = p->rows[0].writer.guard.sample.clock.prior;
-    const struct prd_read last = p->rows[PGK_ROWS - 1].writer.guard.sample.clock.follow;
-    const uint32_t base = first.lo;
-    const int32_t lines = prd_ordinal(last.hi, base);
-    if (lines < 32 || lines > 15000)
-        return false;
-    const int32_t start = ((int32_t)(last.lo - first.hi) - lines * PRD_BANK_COUNT - 4) * PGK_SCALE / lines - 1;
-    const int32_t end = ((int32_t)(last.hi - base) - lines * PRD_BANK_COUNT + 4) * PGK_SCALE / lines + 1;
-    if (end - start > 512 || start < -PGK_SCALE || end > PGK_SCALE)
-        return false;
-
-    p->period = (struct band){INT32_MAX, INT32_MIN};
-    for (int32_t fraction = start; fraction <= end; ++fraction) {
-        struct band epoch = {INT32_MIN, INT32_MAX};
-        for (unsigned i = 0; i < PGK_ROWS && epoch.lo <= epoch.hi; ++i) {
-            const struct prg_row *const g = &p->rows[i].writer.guard;
-            const struct prd_clock *const c = &g->sample.clock;
-            const struct prd_read edges[] = {c->prior, g->stamps.extra[0], g->stamps.extra[1],
-                                             c->anchor, c->follow};
-            for (unsigned e = 0; e < LEN(edges); ++e) {
-                /* Number the opportunities by Count. BANK direction is
-                   observed separately and can skip invisible toggles. */
-                const int32_t line = prd_ordinal(edges[e].hi, base);
-                const int32_t whole = line * PRD_BANK_COUNT;
-                const int32_t lo = ((int32_t)(edges[e].lo - base) - whole - 1) * PGK_SCALE - line * fraction;
-                const int32_t hi = ((int32_t)(edges[e].hi - base) - whole + 1) * PGK_SCALE - line * fraction;
-                epoch = pgw_intersect(epoch, (struct band){lo, hi});
-            }
-        }
-        if (epoch.lo <= epoch.hi) {
-            if (p->period.lo > fraction)
-                p->period.lo = fraction;
-            p->period.hi = fraction;
-        }
-    }
-    return p->period.lo <= p->period.hi;
-}
-
-struct pgk_stamp { uint32_t count, anchor; int32_t half; };
-
-static struct pgk_stamp pgk_return(const struct pgw_row *r)
+static struct pgw_stamp pgk_irq(const struct pgw_row *r, bool latest)
 {
     const struct prd_clock *const c = &r->guard.sample.clock;
-    return (struct pgk_stamp){c->tap.hi, c->anchor.hi, r->guard.stamps.close1 - c->tap.hi - 1};
-}
-
-static struct pgk_stamp pgk_open(const struct pgw_row *r)
-{
-    const struct prd_clock *const c = &r->guard.sample.clock;
-    const struct prg_stamps *const s = &r->guard.stamps;
-    return (struct pgk_stamp){c->tap.lo, c->anchor.hi, s->open1 - s->open0 - 1};
-}
-
-static struct pgk_stamp pgk_irq(const struct pgw_row *r, bool latest)
-{
-    const struct prd_clock *const c = &r->guard.sample.clock;
-    return (struct pgk_stamp){latest ? c->irq.hi : c->irq.lo, c->anchor.hi, latest};
-}
-
-/* Both observations share an epoch, so only the period uncertainty
-   over their intervening opportunities contributes to this contrast. */
-static struct band pgk_delta(const struct pgk_packet *p, struct pgk_stamp a, struct pgk_stamp b)
-{
-    const int32_t lines = prd_ordinal(a.anchor, b.anchor);
-    const int32_t clocks = 2 * ((int32_t)(a.count - b.count) - lines * PRD_BANK_COUNT) + a.half - b.half;
-    const int32_t x = clocks * PGK_SCALE - 2 * lines * p->period.lo;
-    const int32_t y = clocks * PGK_SCALE - 2 * lines * p->period.hi;
-    return x < y ? (struct band){x, y} : (struct band){y, x};
-}
-
-static int32_t pgk_floor(int32_t clocks)
-{
-    return clocks < 0 ? (clocks - PGK_SCALE + 1) / PGK_SCALE : clocks / PGK_SCALE;
+    return (struct pgw_stamp){latest ? c->irq.hi : c->irq.lo, c->anchor.hi, latest};
 }
 
 static void pgk_check(struct band measured, int32_t min, int32_t max)
 {
-    accu_timing_overlaps(pgk_floor(measured.lo), -pgk_floor(-measured.hi), min, max);
+    accu_timing_overlaps(pgw_floor(measured.lo), -pgw_floor(-measured.hi), min, max);
 }
 
 static void pgk_check_knee(const struct band charges[2][LEN(pgk_near_tails)][PGK_HELD_TAPS])
@@ -203,7 +132,7 @@ static void pgk_grade(struct accu_result *result, struct pgk_packet *p)
 {
     static const uint8_t near[][2] = {{9, 12}, {9, 12}, {9, 12}, {9, 12}, {10, 15}, {12, 16}, {13, 17}, {25, 29}};
     static const uint8_t far[][2] = {{7, 13}, {7, 13}, {25, 30}};
-    if (!pgk_fit_period(p)) {
+    if (!pgw_fit_period(&p->rows, PGK_ROWS, sizeof p->rows[0], &p->period)) {
         p->header.flags |= BAD_PHASE;
         accu_exact(result, p->header.flags, 0);
         return;
@@ -238,15 +167,15 @@ static void pgk_grade(struct accu_result *result, struct pgk_packet *p)
                                pending at the independent load opening. */
                             if (!(short_read->guard.stamps.cause & IP2) || (tail_read->guard.stamps.cause & IP2))
                                 p->header.flags |= BAD_IRQ;
-                            const struct band before = pgk_delta(p, pgk_irq(short_cause, true), pgk_open(short_read));
-                            const struct band after = pgk_delta(p, pgk_irq(tail_cause, false), pgk_open(tail_read));
-                            accu_timing_at_most(-pgk_floor(-before.hi), -8);
-                            accu_timing_at_least(pgk_floor(after.lo), 12);
+                            const struct band before = pgw_delta(p->period, pgk_irq(short_cause, true), pgw_open_stamp(short_read));
+                            const struct band after = pgw_delta(p->period, pgk_irq(tail_cause, false), pgw_open_stamp(tail_read));
+                            accu_timing_at_most(-pgw_floor(-before.hi), -8);
+                            accu_timing_at_least(pgw_floor(after.lo), 12);
                             accu_timing_in_range(pgw_duration(short_read), 50, 112);
                             accu_timing_in_range(pgw_duration(tail_read), 58, 132);
                             accu_timing_in_range(pgw_duration(parked), 50, 112);
                             const uint8_t *const limit = device ? far[k] : near[k];
-                            charges[device][k][age] = pgk_delta(p, pgk_return(tail_read), pgk_return(short_read));
+                            charges[device][k][age] = pgw_delta(p->period, pgw_return(tail_read), pgw_return(short_read));
                             pgk_check(charges[device][k][age], limit[0], limit[1]);
                         }
                     }

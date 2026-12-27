@@ -3570,11 +3570,14 @@ BANK, launch and opening cohort.
 
 The ROM scores the settled reads, the full-tail penalty in the
 held refresh window, its decay on the later launch, and the
-independent Cause delay relative to the early launch. PGW1 uses
-CPU clocks for its score, including under #2513's shared label. Compact
+independent Cause delay relative to the early launch. The zero-skew
+held check fits a common BANK period and requires the entire projected
+guard-return contrast to fall within 10–50 CPU clocks. The absolute
+load-duration checks still apply. Compact
 **#2865 Default** keeps the 24 PRA1 visits and adds 72 PGW1 visits
 covering 8 and 128 byte tails. **#2513/0x13** exports the same
-compact PGW1 cohort on its own. The Default raw report stays PRA1.
+compact PGW1 cohort on its own. Default exports the PRA1 packet on
+success and the corresponding subtest packet on failure.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pgw1.z64 2513 f

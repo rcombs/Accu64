@@ -5,7 +5,7 @@ enum {
     PGW_GUARD_OFFSET = 2 * BOUNDARY + 8,
     PGW_SPAN = 2 * BOUNDARY + 2 * GUARD_BYTES,
     PGW_FULL_LEAD = PRG_LEAD - 1035, PGW_CAUSE_AGE = 5360,
-    PGW_HELD = 5968, PGW_SETTLED = 6080,
+    PGW_HELD = 5968, PGW_SETTLED = 6080, PGW_PERIOD_SCALE = 4096,
 };
 static const struct {
     uint8_t tails[5];
@@ -144,6 +144,113 @@ static struct band pgw_intersect(struct band a, struct band b)
     return (struct band){a.lo > b.lo ? a.lo : b.lo, a.hi < b.hi ? a.hi : b.hi};
 }
 
+static int pgw_period_direction(const uint8_t *rows, unsigned count, size_t stride,
+                                uint32_t base, int32_t fraction)
+{
+    struct band epoch = {INT32_MIN, INT32_MAX};
+    int32_t lower_line = 0, upper_line = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const struct pgw_row *const row = (const void *)(rows + i * stride);
+        const struct prg_row *const g = &row->guard;
+        const struct prd_clock *const c = &g->sample.clock;
+        const struct prd_read edges[] = {c->prior, g->stamps.extra[0], g->stamps.extra[1],
+                                         c->anchor, c->follow};
+        for (unsigned e = 0; e < LEN(edges); ++e) {
+            /* Number the opportunities by Count. BANK direction is
+               observed separately and can skip invisible toggles. */
+            const int32_t line = prd_ordinal(edges[e].hi, base);
+            const int32_t whole = line * PRD_BANK_COUNT;
+            const int32_t lo = ((int32_t)(edges[e].lo - base) - whole - 1) * PGW_PERIOD_SCALE - line * fraction;
+            const int32_t hi = ((int32_t)(edges[e].hi - base) - whole + 1) * PGW_PERIOD_SCALE - line * fraction;
+            if (lo > epoch.lo) {
+                epoch.lo = lo;
+                lower_line = line;
+            }
+            if (hi < epoch.hi) {
+                epoch.hi = hi;
+                upper_line = line;
+            }
+            /* These two constraints can only meet in the direction
+               where the lower bound moves toward the upper bound. */
+            if (epoch.lo > epoch.hi)
+                return lower_line >= upper_line ? 1 : -1;
+        }
+    }
+    return 0;
+}
+
+static bool pgw_fit_period(const void *records, unsigned count, size_t stride, struct band *period)
+{
+    const uint8_t *const rows = records;
+    const struct pgw_row *const first_row = records;
+    const struct pgw_row *const last_row = (const void *)(rows + (count - 1) * stride);
+    const struct prd_read first = first_row->guard.sample.clock.prior;
+    const struct prd_read last = last_row->guard.sample.clock.follow;
+    const uint32_t base = first.lo;
+    const int32_t lines = prd_ordinal(last.hi, base);
+    if (lines < 32 || lines > 15000)
+        return false;
+    const int32_t start = ((int32_t)(last.lo - first.hi) - lines * PRD_BANK_COUNT - 4) * PGW_PERIOD_SCALE / lines - 1;
+    const int32_t end = ((int32_t)(last.hi - base) - lines * PRD_BANK_COUNT + 4) * PGW_PERIOD_SCALE / lines + 1;
+    if (end - start > 512 || start < -PGW_PERIOD_SCALE || end > PGW_PERIOD_SCALE)
+        return false;
+
+    /* The feasible fractions form an interval because every pair of
+       epoch constraints gives a linear inequality in the period. */
+    int32_t lo = start, hi = end;
+    while (lo < hi) {
+        const int32_t mid = lo + (hi - lo) / 2;
+        if (pgw_period_direction(rows, count, stride, base, mid) > 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (pgw_period_direction(rows, count, stride, base, lo))
+        return false;
+    period->lo = lo;
+    hi = end;
+    while (lo < hi) {
+        const int32_t mid = lo + (hi - lo + 1) / 2;
+        if (pgw_period_direction(rows, count, stride, base, mid) < 0)
+            hi = mid - 1;
+        else
+            lo = mid;
+    }
+    period->hi = lo;
+    return true;
+}
+
+struct pgw_stamp { uint32_t count, anchor; int32_t half; };
+
+static struct pgw_stamp pgw_return(const struct pgw_row *r)
+{
+    const struct prd_clock *const c = &r->guard.sample.clock;
+    return (struct pgw_stamp){c->tap.hi, c->anchor.hi, r->guard.stamps.close1 - c->tap.hi - 1};
+}
+
+static struct pgw_stamp pgw_open_stamp(const struct pgw_row *r)
+{
+    const struct prd_clock *const c = &r->guard.sample.clock;
+    const struct prg_stamps *const s = &r->guard.stamps;
+    return (struct pgw_stamp){c->tap.lo, c->anchor.hi, s->open1 - s->open0 - 1};
+}
+
+/* Both observations share an epoch, so only the period uncertainty
+   over their intervening opportunities contributes to this contrast. */
+static struct band pgw_delta(struct band period, struct pgw_stamp a, struct pgw_stamp b)
+{
+    const int32_t lines = prd_ordinal(a.anchor, b.anchor);
+    const int32_t clocks = 2 * ((int32_t)(a.count - b.count) - lines * PRD_BANK_COUNT) + a.half - b.half;
+    const int32_t x = clocks * PGW_PERIOD_SCALE - 2 * lines * period.lo;
+    const int32_t y = clocks * PGW_PERIOD_SCALE - 2 * lines * period.hi;
+    return x < y ? (struct band){x, y} : (struct band){y, x};
+}
+
+static int32_t pgw_floor(int32_t clocks)
+{
+    return clocks < 0 ? (clocks - PGW_PERIOD_SCALE + 1) / PGW_PERIOD_SCALE : clocks / PGW_PERIOD_SCALE;
+}
+
 static struct band pgw_cause_age(const struct pgw_row *row)
 {
     /* Count's first stamp before WR_LEN has a fixed CPU half. Use
@@ -154,7 +261,7 @@ static struct band pgw_cause_age(const struct pgw_row *row)
 
 static void pgw_grade_group(struct pgw_packet *p, const struct pgw_row *tail,
                              const struct pgw_row *shorter, const struct pgw_row *parked,
-                             const struct pgw_row *cause)
+                             const struct pgw_row *cause, struct band period)
 {
     const struct band opening = pgw_intersect(pgw_opening(tail),
                                                pgw_intersect(pgw_opening(shorter), pgw_opening(parked)));
@@ -183,7 +290,12 @@ static void pgw_grade_group(struct pgw_packet *p, const struct pgw_row *tail,
         if (!tail->skew) {
             accu_timing_in_range(read, 78, 120);
             accu_timing_in_range(park, 60, 95);
-            accu_timing_in_range(read - control, 10, 50);
+            /* The actual openings can differ within the BANK brackets.
+               Compare the completed load stamps on their shared clock
+               so that an opening shift cannot cancel the tail delay. */
+            const struct band delay = pgw_delta(period, pgw_return(tail), pgw_return(shorter));
+            accu_timing_in_range(pgw_floor(delay.lo), 10, 50);
+            accu_timing_in_range(-pgw_floor(-delay.hi), 10, 50);
         } else if (tail->skew == 24) {
             accu_timing_in_range(park, 56, 95);
             accu_timing_in_range(read - control, -24, 22);
@@ -196,9 +308,25 @@ static void pgw_grade(struct pgw_packet *p, unsigned skews, unsigned per_skew,
 {
     const unsigned tails = compact ? PGW_SHORT_TAILS : LEN(pgw_plan.tails);
     const unsigned ages = compact ? PGW_SHORT_AGES : LEN(pgw_plan.ages);
+    struct band compact_period = {0, 0};
+    if (compact && !pgw_fit_period(&p->rows, p->header.complete, sizeof p->rows[0], &compact_period)) {
+        p->header.flags |= BAD_PHASE;
+        return;
+    }
     for (unsigned visit = 0; visit < (compact ? 1 : PRD_VISITS); ++visit)
         for (unsigned bank = 0; bank < PRD_BANKS; ++bank) {
-            const unsigned first = bank * skews * per_skew;
+            const unsigned bank_rows = skews * per_skew;
+            const unsigned first = bank * bank_rows;
+            struct band period = compact_period;
+            if (!compact) {
+                const struct pgw_row *const a = pgw_at(p, visit, per_visit, first);
+                const struct pgw_row *const b = pgw_at(p, visit, per_visit, first + bank_rows - 1);
+                /* Keep ordinal inference local to one contiguous BANK sweep. */
+                if (!pgw_fit_period(a < b ? a : b, bank_rows, sizeof p->rows[0], &period)) {
+                    p->header.flags |= BAD_PHASE;
+                    return;
+                }
+            }
             for (unsigned skew = 0; skew < skews; ++skew) {
                 const unsigned base = first + skew * per_skew;
                 for (unsigned n = 0; n < tails; ++n) {
@@ -215,7 +343,7 @@ static void pgw_grade(struct pgw_packet *p, unsigned skews, unsigned per_skew,
                         const struct pgw_row *const parked = pgw_at(p, visit, per_visit, slot);
                         const struct pgw_row *const shorter = pgw_at(p, visit, per_visit, slot + 1 + 2 * n);
                         const struct pgw_row *const tail = pgw_at(p, visit, per_visit, slot + 2 + 2 * n);
-                        pgw_grade_group(p, tail, shorter, parked, cause);
+                        pgw_grade_group(p, tail, shorter, parked, cause, period);
                     }
                 }
             }
@@ -296,11 +424,15 @@ static void pgw_run(struct accu_result *result, unsigned profile)
     accu_probe_capture(PRD_ID, p, offsetof(struct pgw_packet, rows) + p->header.complete * sizeof p->rows[0]);
 }
 
-static void pgw_compact(struct accu_result *result, const struct prd_header *parent, uint32_t origin)
+static bool pgw_compact(struct accu_result *result, const struct prd_header *parent, uint32_t origin)
 {
     struct pgw_packet *const p = (void *)(ACCU_SCRATCH(probe_packet) + PGW_COMPACT_OFFSET);
     p->header = *parent;
     pgw_header(p, PGW_COMPACT);
     p->origin = origin;
     pgw_collect(p, result, TICKS_READ());
+    if (!p->header.flags && !accu_outside(result))
+        return false;
+    accu_probe_capture(PRG_ID, p, offsetof(struct pgw_packet, rows) + p->header.complete * sizeof p->rows[0]);
+    return true;
 }
