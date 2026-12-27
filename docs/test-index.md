@@ -1902,3 +1902,4 @@ ID | Test | Run | Registration
 4013 | rsp.short-wrap-prior-rdp | [`test`](../src/rdp/rdp_short_wrap.c#L543) | [`rdp_short_wrap.c`](../src/rdp/rdp_short_wrap.c#L597)
 4014 | rdp.short-wrap-overlap (Count) | [`swr_test`](../src/rdp/rdp_wrap_overlap.inc#L219) | [`rdp_short_wrap.c`](../src/rdp/rdp_short_wrap.c#L598)
 4015 | rdp.fullsync-during-cached-work (Count) | [`fullsync_work`](../src/rdp/rdp_fullsync_work.c#L333) | [`rdp_fullsync_work.c`](../src/rdp/rdp_fullsync_work.c#L437)
+4016 | rdp.dpc-clock-fetch-sources (half CPU clocks) | [`fetch_sources`](../src/rdp/rdp_fetch_sources.c#L371) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L444)

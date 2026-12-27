@@ -22,13 +22,6 @@ static const uint8_t registers[ARMS][2] = {
     {ALU, ALU}, {CLOCK, ALU}, {ALU, CLOCK}, {CLOCK, CLOCK}, {STATUS, ALU}, {ALU, STATUS},
 };
 
-struct dce_ref {
-    uint32_t open[3], close[3], value;
-};
-struct dce_sample {
-    struct dce_ref ref[2];
-    uint32_t open[3], close[3], count[4], value[2], edge[2], ri[2], marker, done;
-};
 struct dce_row {
     uint32_t visit, path, store, phase, arm, flags, clocks, data, guard, sp, status;
     struct dce_sample trace;

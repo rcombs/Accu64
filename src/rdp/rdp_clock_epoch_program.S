@@ -8,6 +8,7 @@
     .section .rodata.dpc_clock_epoch_image,"a",@progbits
     .balign 32
     .globl dce_image, dce_body, dce_store_old, dce_clock0, dce_clock1, dce_status0, dce_status1
+    .globl dce_call_slot
 
     .macro dce_open first,middle,last
     mfc0   \first,$9
@@ -96,6 +97,7 @@ dce_image:
 .Lcall:
     dce_open $s5,$s6,$k0
     jalr   $s1
+dce_call_slot:
      nop
     dce_close $t6,$t7,$t8
     /* The body retains all Count and register witnesses in registers

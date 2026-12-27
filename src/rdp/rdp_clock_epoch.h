@@ -23,6 +23,17 @@
 #define DCE_SAMPLE_BYTES  128
 
 #ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct dce_ref {
+    uint32_t open[3], close[3], value;
+};
+
+struct dce_sample {
+    struct dce_ref ref[2];
+    uint32_t open[3], close[3], count[4], value[2], edge[2], ri[2], marker, done;
+};
+
 struct accu_result;
 void accu_dpc_clock_epoch(struct accu_result *, unsigned id, unsigned argument);
 #endif
