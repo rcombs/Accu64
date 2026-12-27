@@ -294,15 +294,22 @@ static bool cpw_rom_matches(uint32_t offset)
     return true;
 }
 
+#include "cart_data_store.inc"
+
 static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    const unsigned profile = accu_test_argument();
+    if (profile == CDS_FORWARD || profile == CDS_REVERSE) {
+        cds_run(result, profile);
+        return;
+    }
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct cpw_packet *const p = &CPW_REPORT;
-    const bool full = accu_test_argument() == CPW_FULL;
+    const bool full = profile == CPW_FULL;
 
     const unsigned phases = full ? CPW_PHASES : CPW_DEFAULT_PHASES;
     const uint32_t cart = accu_overlay_rom_span(cpw_blocks, 4 * (cpw_blocks_end - cpw_blocks));
@@ -375,8 +382,13 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
         p->flags |= BAD_SETUP;
 }
 
-static const struct accu_parameter_range cpw_ranges[] = {{CPW_FULL, CPW_FULL, 1, "All six CPU launch phases"}};
-static const struct accu_parameters cpw_parameters = {.ranges = cpw_ranges, .range_count = 1};
+static const struct accu_parameter_range cpw_ranges[] = {
+    {CPW_FULL, CPW_FULL, 1, "All six CPU launch phases"},
+    {CDS_FORWARD, CDS_REVERSE, 1, "Cartridge data and local store in forward or reverse order"},
+};
+static const struct accu_parameters cpw_parameters = {
+    .ranges = cpw_ranges, .range_count = sizeof cpw_ranges / sizeof *cpw_ranges,
+};
 const struct accu_test_meta accu_meta_2471 = {.parameters = &cpw_parameters};
 
 #undef CPW_TEXT

@@ -524,3 +524,4 @@ mim_opcodes:
 #include "pi/cart_issuer_posting_program.inc"
 
 #include "pi/cart_fetch_cursor_program.inc"
+#include "pi/cart_data_store_program.inc"

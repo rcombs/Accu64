@@ -1634,7 +1634,7 @@ ID | Test | Run | Registration
 2468 | rcp.mixed-register-posting (CPU clocks) | [`mixed_posting`](../src/contention/rcp_mixed_posting.inc#L437) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L459)
 2469 | vi.posted-before-icache-refill (CPU clocks) | [`vi_posted_ifetch`](../src/vi/vi_posted_ifetch.inc#L474) → [`vif_run`](../src/vi/vi_posted_ifetch.inc#L388) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L461)
 2470 | cpu.posted-store-widths (CPU clocks) | [`posted_store_widths`](../src/icache/posted_store_widths.inc#L361) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L463)
-2471 | cpu.cart-issuer-posted-words (Count) | [`cart_issuer_posting`](../src/pi/cart_issuer_posting.inc#L297) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L465)
+2471 | cpu.cart-issuer-posted-words (Count) | [`cart_issuer_posting`](../src/pi/cart_issuer_posting.inc#L299) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L465)
 2472 | cpu.posted-word-successor-page (CPU clocks) | [`dpp_test`](../src/dcache/dcache_posted_page.inc#L154) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L47)
 2473 | cpu.icache-index-restart-page (CPU clocks) | [`irp_test`](../src/icache/icache_index_restart.inc#L238) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L319)
 2474 | sp.read-victims-refresh-phase (Count) | [`bvr_test`](../src/sp/sp_read_victims_refresh.inc#L403) | [`sp_cache_refill_victims.c`](../src/sp/sp_cache_refill_victims.c#L42)
