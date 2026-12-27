@@ -1,5 +1,6 @@
 /* Staged on the diagnostic Stage 1 path before RDRAM is mapped. */
 extern const uint32_t bdl_reset_image[], bdl_reset_end[], bdl_reset_write[], bdl_count_opcode[];
+extern __attribute__((far)) void boot_auto_prepare(uint32_t profile, uint32_t pre_reset, uint32_t reset);
 #define BDL_IMEM ((volatile struct accu_ipl3_divider *)ACCU_IPL3_DIVIDER_IMEM)
 #define BDL_SAVED ((volatile struct accu_ipl3_divider *)ACCU_IPL3_REFRESH_ADDRESS)
 
@@ -36,4 +37,6 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
     boot_divider_timer_cut(BDL_IMEM->reset, *bdl_count_opcode);
     count->before_reset = BDL_IMEM->reset[1];
     count->after_reset = BDL_IMEM->reset[2];
+    if (accu_ipl3_auto_profile(count->magic))
+        boot_auto_prepare(count->magic, count->before_reset, count->after_reset);
 }

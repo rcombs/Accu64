@@ -166,7 +166,7 @@ build/boot-refresh-origin: force-boot-refresh-origin
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/boot/boot_refresh_divider_program.inc src/rdram/sru_refresh_poll.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
+build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/boot/boot_refresh_divider_program.inc src/boot/boot_auto_mode_ipl3.inc src/rdram/sru_refresh_poll.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)
 	git -C rdk archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/rdk-revision)" boot
@@ -180,6 +180,7 @@ build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.
 	cp src/boot_ipl3.h $(ipl3_boot)/accu64_boot_ipl3.h
 	cp src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc $(ipl3_boot)/
 	cp src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/rdram/sru_refresh_poll.inc $(ipl3_boot)/
+	cp src/boot/boot_auto_mode_ipl3.inc $(ipl3_boot)/
 	cp src/boot/boot_refresh_divider_program.inc $(ipl3_boot)/boot_refresh_divider.S
 	rm $(ipl3_image)
 	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0 \

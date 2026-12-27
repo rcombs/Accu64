@@ -31,14 +31,14 @@ static unsigned boot_debug_transport(uint32_t ri_in)
     const uint32_t select_before = boot_debug_count();
     const unsigned profile = boot_diagnostic_profile(ri_in);
     const uint32_t select_after = boot_debug_count();
-    if (accu_ipl3_divider_profile(profile) && (*SP_STATUS & 1) && !*SP_DMA_BUSY && !*SP_DMA_FULL)
+    if (accu_ipl3_calibration_profile(profile) && (*SP_STATUS & 1) && !*SP_DMA_BUSY && !*SP_DMA_FULL)
         return profile;
     const bool transport = profile == ACCU_IPL3_TRANSPORT_PRINT || profile == ACCU_IPL3_TRANSPORT_SHAM;
     const bool imem_idle = transport && (*SP_STATUS & 1) && !*SP_DMA_BUSY && !*SP_DMA_FULL;
     if (!imem_idle) {
         usb_init();
         debugf("Libdragon IPL3");
-        return transport || accu_ipl3_divider_profile(profile) ? 0 : profile;
+        return transport || accu_ipl3_calibration_profile(profile) ? 0 : profile;
     }
 
     /* Keep the ledger off the Stage 1 DMEM stack while RDRAM is unmapped.

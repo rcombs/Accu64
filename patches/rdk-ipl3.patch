@@ -91,7 +91,7 @@ index 147ed434..31088641 100644
  __attribute__((far))
  void _usb_print(int ssize, const char *string, int nargs, ...);
 diff --git a/boot/ipl3.c b/boot/ipl3.c
-index 41e4d977..e75ed693 100644
+index 41e4d977..db9c6b75 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -111,7 +111,7 @@ index 41e4d977..e75ed693 100644
  {
      // Use RSP DMA which is fast, but only allows for 8-byte alignment.
      // Data outside of the 8-byte alignment is cleared using the CPU,
-@@ -254,92 +258,168 @@ void stage1pre(void)
+@@ -254,92 +258,169 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -194,8 +194,9 @@ index 41e4d977..e75ed693 100644
 +    const bool capture = !bbplayer && memsize >= PROBE_MIN_RDRAM;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
-+    const bool divider = accu_ipl3_divider_profile(count->magic);
-+    if (divider)
++    const uint32_t profile = count->magic;
++    const bool divider = accu_ipl3_divider_profile(profile);
++    if (accu_ipl3_calibration_profile(profile))
 +        usb_init();
 +#endif
 +    if (capture)
@@ -252,13 +253,13 @@ index 41e4d977..e75ed693 100644
 +    mode->magic = 0;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    count->magic = diagnostic;
-+    const bool divider = accu_ipl3_divider_profile(diagnostic);
-+    if (divider)
++    const bool calibration = accu_ipl3_calibration_profile(diagnostic);
++    if (calibration)
 +        boot_divider_prepare(diagnostic, count->first);
-+    if (divider || diagnostic <= ACCU_IPL3_REFRESH_DELAYED)
++    if (calibration || diagnostic <= ACCU_IPL3_REFRESH_DELAYED)
 +        boot_refresh_wait(count, diagnostic == ACCU_IPL3_REFRESH_DELAYED || diagnostic == ACCU_IPL3_DIVIDER_DELAYED
 +            ? ACCU_IPL3_REFRESH_DELAY : 0);
-+    if (divider) {
++    if (calibration) {
 +        boot_divider_reset(count);
 +    } else
 +#endif
@@ -346,7 +347,7 @@ index 41e4d977..e75ed693 100644
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
      extern uint32_t __stage2_start[];
-@@ -352,6 +432,7 @@ void stage1(void)
+@@ -352,6 +433,7 @@ void stage1(void)
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
      *PI_CART_ADDR = (uint32_t)stage2_start - 0xA0000000;
      while (*SP_DMA_BUSY) {}         // Make sure RDRAM clearing is finished before reading data
@@ -355,10 +356,18 @@ index 41e4d977..e75ed693 100644
  
      // Clear D/I-cache, useful after warm boot. Maybe not useful for cold
 diff --git a/boot/ipl3_dev.ld b/boot/ipl3_dev.ld
-index 355fc94a..883809e8 100644
+index 355fc94a..d0afcbd8 100644
 --- a/boot/ipl3_dev.ld
 +++ b/boot/ipl3_dev.ld
-@@ -19,7 +19,7 @@ SECTIONS {
+@@ -7,6 +7,7 @@ MEMORY
+ {
+     rom  : ORIGIN = 0xB0000000, LENGTH = 65536
+     dmem : ORIGIN = 0xA4000000, LENGTH = 4096
++    imem : ORIGIN = 0xA4001800, LENGTH = 2048
+ }
+ 
+ SECTIONS {
+@@ -19,7 +20,7 @@ SECTIONS {
      } > rom
  
      .text.dmem 0xA4000040 : AT ( 0xB0001040 ) {
@@ -367,7 +376,7 @@ index 355fc94a..883809e8 100644
          KEEP(*(.stage1.pre))
          KEEP(*(.stage1))
          . = ALIGN(16);
-@@ -32,6 +32,10 @@ SECTIONS {
+@@ -32,6 +33,10 @@ SECTIONS {
          . = ALIGN(8);
      } > dmem
  
@@ -378,7 +387,7 @@ index 355fc94a..883809e8 100644
      .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
          __stage2_start = .;
          LONG(__stage2_end - __stage2_start);
-@@ -42,6 +46,8 @@ SECTIONS {
+@@ -42,8 +47,19 @@ SECTIONS {
          . = ALIGN(8);
          __stage2_end = .;
          KEEP(build/cleanup.o(.text .text.* .data .rodata .rodata.*))
@@ -387,6 +396,17 @@ index 355fc94a..883809e8 100644
          build/debug.o      (.text .text.* .data)
          *(.rodata)
          *(.rodata.*)
+     } > rom
++
++    /* The automatic MODE leaves are installed after the IMEM timer cut. */
++    .text.auto_mode ORIGIN(imem) : AT (ALIGN(LOADADDR(.text.rom) + SIZEOF(.text.rom), 4)) {
++        accu_auto_start = .;
++        KEEP(build/rdram.o(.accu_auto_mode))
++        . = ALIGN(4);
++        accu_auto_end = .;
++    } > imem
++    accu_auto_load = LOADADDR(.text.auto_mode);
+ }
 diff --git a/boot/loader.c b/boot/loader.c
 index bfd43423..f0b77e51 100644
 --- a/boot/loader.c
@@ -407,6 +427,7 @@ index bfd43423..f0b77e51 100644
  
      // Search for the ELF header. We search for a 256-byte aligned header
 diff --git a/boot/rdram.c b/boot/rdram.c
+index 8a30852a..a5a03787 100644
 --- a/boot/rdram.c
 +++ b/boot/rdram.c
 @@ -1,3 +1,4 @@
@@ -414,7 +435,69 @@ diff --git a/boot/rdram.c b/boot/rdram.c
  /**
   * @file rdram.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -251,23 +252,56 @@
+@@ -105,6 +106,9 @@ static uint32_t mi_version_io(void)  { return (*MI_VERSION >>  0) & 0xFF; }
+ 
+ register uint32_t rdram_reg_stride_shift asm("k0");
+ 
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++__attribute__((far))
++#endif
+ static inline void rdram_reg_w(int chip_id, rdram_reg_t reg, uint32_t value)
+ {
+     // RDRAM registers are physically little-endian. Swap them on write, so that
+@@ -120,6 +124,9 @@ static inline void rdram_reg_w(int chip_id, rdram_reg_t reg, uint32_t value)
+     }
+ }
+ 
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++__attribute__((far))
++#endif
+ static inline uint32_t rdram_reg_r(int chip_id, rdram_reg_t reg)
+ {
+     MEMORY_BARRIER();
+@@ -167,7 +174,7 @@ static void rdram_reg_w_deviceid(int chip_id, uint16_t new_chip_id)
+     rdram_reg_w(chip_id, RDRAM_REG_DEVICE_ID, value);
+ }
+ 
+-static void rdram_reg_r_mode(int nchip, int *cci)
++static inline __attribute__((always_inline)) void rdram_reg_r_mode(int nchip, int *cci)
+ {
+     uint32_t value = rdram_reg_r(nchip, RDRAM_REG_MODE);
+ 
+@@ -196,7 +203,7 @@ static void rdram_reg_r_mode(int nchip, int *cci)
+ 
+ #define CCVALUE(cc) ((BIT(cc,0)<<30) | (BIT(cc,1)<<22) | (BIT(cc,2)<<14) | (BIT(cc,3)<<31) | (BIT(cc,4)<<23) | (BIT(cc,5)<<15))
+ 
+-static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
++static inline __attribute__((always_inline)) uint32_t rdram_mode_command(bool auto_current, uint8_t cci)
+ {
+     uint8_t cc = cci ^ 0x3F;   // invert bits to non inverted value
+     enum { 
+@@ -208,9 +215,12 @@ static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
+ 
+     uint32_t value = DEVICE_EN | AUTO_SKIP | X2;
+     if (auto_current) value |= CURRENT_CONTROL_AUTO;
+-    value |= CCVALUE(cc);
++    return value | CCVALUE(cc);
++}
+ 
+-    rdram_reg_w(nchip, RDRAM_REG_MODE, value);
++static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
++{
++    rdram_reg_w(nchip, RDRAM_REG_MODE, rdram_mode_command(auto_current, cci));
+ 
+     if (auto_current) {
+         // After setting auto mode, it is necessary to wait a little bit and then
+@@ -225,7 +235,7 @@ static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
+         return cc_read;
+     }
+ 
+-    return cc;
++    return cci ^ 0x3f;
+ }
+ 
+ static rdram_reg_manufacturer_t rdram_reg_r_manufacturer(int nchip)
+@@ -251,23 +261,57 @@ static rdram_reg_devicetype_t rdram_reg_r_devicetype(int nchip)
      };
  }
  
@@ -428,6 +511,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 +    asm volatile ("mfc0 %0,$9" : "=r"(result) : : "memory");
 +    return result;
 +}
++#include "boot_auto_mode_ipl3.inc"
 +#endif
 +
 +static float memory_test(volatile uint32_t *vaddr
@@ -472,7 +556,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
      // In case of non-zero accuracy, some bits were decayed and others might not.
      // This random pattern is a good source of entropy.
      if (accuracy > 0)
-@@ -276,29 +310,72 @@
+@@ -276,40 +320,99 @@ static float memory_test(volatile uint32_t *vaddr) {
      return accuracy * (1.0f / (NUM_TESTS * 8));
  }
  
@@ -549,8 +633,13 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 +    trial->target = target_cc;
      if (!target_cc)
          return 0;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (accu_ipl3_auto_profile(((const volatile struct accu_ipl3_count *)ACCU_IPL3_COUNT_ADDRESS)->magic))
++        return boot_auto_search(chip_id >> 1, trial, target_cc, flags);
++#endif
      // debugf("rdram_calibrate_current: target_cc ", target_cc);
-@@ -307,9 +384,21 @@
+ 
+     // Now we want to configure the automatic mode. Unfortunately, the cc values
      // written in automatic mode have a different scale compared to manual mode.
      int minerr = 0;
      int autocc = 0;
@@ -574,18 +663,16 @@ diff --git a/boot/rdram.c b/boot/rdram.c
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,16 +406,51 @@
+@@ -317,16 +420,108 @@ static int rdram_calibrate_current(uint16_t chip_id)
              minerr = err;
              autocc = cc;
          }
 -        if (cc_readback > target_cc)
 +        if (cc_readback > target_cc || cc == 63)
              break;
--    }
--
 +        prior_readback = cc_readback;
-+    }
-+
+     }
+ 
 +    if (cc_readback > target_cc)
 +        flags |= ACCU_IPL3_AUTO_CROSSED;
 +    trial->automatic = ((cc + 1) << 24) | (prior_readback << 16) | ((unsigned)cc_readback << 8) | autocc;
@@ -595,7 +682,6 @@ diff --git a/boot/rdram.c b/boot/rdram.c
  }
  
 -int rdram_init(void (*bank_found)(int chip_id, bool last))
--{
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +#include "boot_refresh_divider_bank.inc"
 +#include "boot_refresh_bank.inc"
@@ -617,6 +703,61 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 +    debugf("\nWARNING: more than 4 2-MiB RDRAM chips connected");
 +    debugf("RI does not support more than 4, skipping remaining\n");
 +}
++
++/* The post-restoration geometry and bank warmup have no live timing taps. */
++__attribute__((noinline, far, section(".accu_boot_refresh")))
++static bool boot_finish_chip(int chip_id, int target_cc, unsigned profile)
+ {
++    const bool auto_mode = accu_ipl3_auto_profile(profile);
++    const bool divider = accu_ipl3_divider_profile(profile);
++    // Now that we have calibrated the output current of the chip, we are able
++    // to actually read data from it. Read the manufacturer code and the device type.
++    rdram_reg_devicetype_t t = rdram_reg_r_devicetype(chip_id);
++
++    // Check that the chip matches the expected geometry. Notice that we only
++    // support 2 MiB chips at this point, as there are no known commercial units
++    // with 1 MiB chips (also Nintendo IPL3 is broken for 1 MiB chips anyway).
++    // Notice also that "4 MiB chips" are actually two different 2 MiB chips
++    // in the same package, so we actually see them as two different chips.
++    if (t.bank_bits != 1 || t.row_bits != 9 || t.col_bits != 0xB || t.ninth_bit != 1) {
++        debugf("error: invalid geometry: ", t.version, t.type, t.row_bits, t.bank_bits, t.col_bits, t.ninth_bit, t.low_latency);
++        return false;
++    }
++
++    // Read the manufacturer to configure the timing
++    rdram_reg_manufacturer_t m = rdram_reg_r_manufacturer(chip_id);
++
++    uint32_t ras_interval;
++    switch (m.manu) {
++        case MANUFACTURER_NEC:
++            // From NEC datasheet
++            ras_interval = RDRAM_REG_RASINTERVAL_MAKE(1, 7, 10, 4);
++            break;
++        default:
++            // For anything else, use the low latency bit to try to configure
++            // the correct RAS intervals
++            if (t.low_latency)
++                ras_interval = RDRAM_REG_RASINTERVAL_MAKE(1, 7, 10, 4);
++            else
++                ras_interval = RDRAM_REG_RASINTERVAL_MAKE(2, 6,  9, 4);            
++            break;
++    }
++    rdram_reg_w(chip_id, RDRAM_REG_RAS_INTERVAL, ras_interval);
++
++    // Touch each bank of RDRAM to "settle timing circuits". We need to touch
++    // memory every 512 KiB, so it's 4 iterations for 2 MiB chips.
++    for (int bank=0; bank<4; bank++) {
++        volatile uint32_t *ptr = RDRAM + chip_id * 1024 * 1024 + bank * 512 * 1024;
++        // ptr[2]=0; ptr[3]=0;
++        (void)ptr[0]; (void)ptr[1];
++    }
++
++    if (auto_mode)
++        boot_auto_identity(chip_id, m, t);
++    else if (!divider)
++        boot_report_chip(chip_id, m, t, target_cc, ras_interval);
++    return true;
++}
 +#endif
 +
 +int rdram_init(void (*bank_found)(int chip_id, bool last),
@@ -624,14 +765,16 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 +{
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
-+    const bool divider = accu_ipl3_divider_profile(count->magic);
++    const uint32_t profile = count->magic;
++    const bool divider = accu_ipl3_divider_profile(profile);
++    const bool auto_mode = accu_ipl3_auto_profile(profile);
 +    if (divider)
 +        BDL_IMEM->calibration_enter = C0_COUNT();
 +#endif
      // Configure RI/RAC output current (towards RDRAM). This is necessary to
      // allow communication with the chips. 
      // The automatic current calibration has a hardware bug (it might cause
-@@ -363,6 +487,9 @@
+@@ -363,6 +558,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
  
      // Initialization loop
@@ -641,7 +784,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -393,8 +520,12 @@
+@@ -393,8 +591,12 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // tracking logic and cause all sorts of problems that would eventually
          // lead to a crash. We tried that.
          if (chip_id >= 8) {
@@ -654,7 +797,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
              break;
          }
  
-@@ -402,9 +533,22 @@
+@@ -402,9 +604,22 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -678,30 +821,32 @@ diff --git a/boot/rdram.c b/boot/rdram.c
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -414,7 +558,7 @@
+@@ -414,8 +629,18 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
 -        rdram_reg_w_mode(chip_id, true, target_cc);
-+        int restored = rdram_reg_w_mode(chip_id, true, target_cc);
++        int restored =
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++            auto_mode ? boot_auto_restore(chip_id >> 1, target_cc) :
++#endif
++            rdram_reg_w_mode(chip_id, true, target_cc);
     
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        if (!boot_finish_chip(chip_id, target_cc, profile)) {
++            rdram_reg_w_deviceid(chip_id, INVALID_ID);
++            break;
++        }
++#else
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
-@@ -459,15 +603,23 @@
-             (void)ptr[0]; (void)ptr[1];
-         }
- 
-+#ifdef ACCU64_BOOT_REFRESH_ORIGIN
-+        if (!divider)
-+            boot_report_chip(chip_id, m, t, target_cc, ras_interval);
-+#else
-         debugf("Chip: ", chip_id);
-         debugf("\tManufacturer: ", m.manu);
-         debugf("\tGeometry: ", t.bank_bits, t.row_bits, t.col_bits);
+         rdram_reg_devicetype_t t = rdram_reg_r_devicetype(chip_id);
+@@ -465,9 +690,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          debugf("\tCurrent: ", target_cc);
          debugf("\tRAS: ", ras_interval);
-+#endif
  
++#endif
++
          // The chip has been configured and mapped. Now go to the next chip.
          // 2 MiB chips must be mapped at even addresses (as they cover two
          // 1-MiB areas), so increase chip-id by 2
@@ -711,14 +856,14 @@ diff --git a/boot/rdram.c b/boot/rdram.c
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
-@@ -480,8 +632,14 @@
+@@ -480,8 +710,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      // Since we only support 2 MiB chips anyway, we fill the bitmask with 1s
      // corresponding to the number of chips that were found.
      int refresh_multibanks = (1 << (chip_id >> 1)) - 1;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    boot_refresh_enable(RI_REFRESH_AUTO | RI_REFRESH_OPTIMIZE | RI_REFRESH_CLEANDELAY(52) |
 +                        RI_REFRESH_DIRTYDELAY(54) | RI_REFRESH_MULTIBANK(refresh_multibanks),
-+                        total_memory);
++                        total_memory, trials);
 +#else
      *RI_REFRESH = RI_REFRESH_AUTO | RI_REFRESH_OPTIMIZE | RI_REFRESH_CLEANDELAY(52) | RI_REFRESH_DIRTYDELAY(54) | RI_REFRESH_MULTIBANK(refresh_multibanks);
      (void)*RI_REFRESH; // A dummy read seems necessary

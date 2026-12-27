@@ -7,6 +7,8 @@ _Static_assert((0xa0000000u | (PROBE_BASE + BOOT_CURRENT_OFFSET)) +
                ACCU_IPL3_REFRESH_ADDRESS + sizeof(struct accu_ipl3_refresh) <=
                    (0xa0000000u | (PROBE_BASE + BOOT_TLB_OFFSET)),
                "Refresh ledger must fit between the current calibration and TLB ledgers");
+_Static_assert(sizeof(struct accu_ipl3_auto) <= sizeof(struct accu_ipl3_refresh),
+               "Automatic calibration scope shares the preserved refresh ledger slot");
 _Static_assert((0xa0000000u | PROBE_BASE) + sizeof(struct boot_rdram_probe) <=
                    ACCU_IPL3_DIVIDER_CURRENT_ADDRESS &&
                ACCU_IPL3_DIVIDER_CURRENT_ADDRESS + sizeof(struct accu_ipl3_divider_current) <=

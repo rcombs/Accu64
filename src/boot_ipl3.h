@@ -20,6 +20,8 @@
 #define ACCU_IPL3_DIVIDER_STRIDE 36
 #define ACCU_IPL3_DIVIDER_SPAN 512
 #define ACCU_IPL3_DIVIDER_NOMINAL 1972
+#define ACCU_IPL3_AUTO_IMEM 0xa4001100
+#define ACCU_IPL3_AUTO_CODE 0xa4001800
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -84,6 +86,22 @@ static inline int accu_ipl3_divider_profile(uint32_t profile)
     return profile == ACCU_IPL3_DIVIDER_IMMEDIATE || profile == ACCU_IPL3_DIVIDER_DELAYED;
 }
 
+enum {
+    ACCU_IPL3_AUTO_EARLY = 0x0b, ACCU_IPL3_AUTO_LATE = 0x0c,
+    ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
+    ACCU_IPL3_AUTO_CODES = 64,
+};
+
+static inline int accu_ipl3_auto_profile(uint32_t profile)
+{
+    return profile == ACCU_IPL3_AUTO_EARLY || profile == ACCU_IPL3_AUTO_LATE;
+}
+
+static inline int accu_ipl3_calibration_profile(uint32_t profile)
+{
+    return accu_ipl3_divider_profile(profile) || accu_ipl3_auto_profile(profile);
+}
+
 struct accu_ipl3_divider_marker {
     uint32_t before, old, open[2], value, close[2], after, confirm;
 };
@@ -129,6 +147,42 @@ struct accu_ipl3_current {
     struct accu_ipl3_current_trial trials[ACCU_IPL3_CURRENT_SLOTS];
     uint32_t command[ACCU_IPL3_CURRENT_SLOTS];
 };
+
+struct accu_ipl3_auto_cut {
+    uint32_t entry, issue, spin_begin, spin_end, readback;
+};
+
+struct accu_ipl3_auto_stage_slot {
+    struct accu_ipl3_auto_cut interior, restore;
+    uint32_t chip_id, manufacturer, device_type;
+    uint32_t launch, next, stop_read, stop_decision, restored;
+    uint32_t readback[ACCU_IPL3_AUTO_CODES];
+};
+
+struct accu_ipl3_auto_header {
+    uint32_t magic, profile, interior_code, code, pre_reset, reset, enable;
+};
+
+struct accu_ipl3_auto_stage {
+    struct accu_ipl3_auto_header header;
+    struct accu_ipl3_auto_stage_slot slot[ACCU_IPL3_CURRENT_SLOTS];
+};
+
+struct accu_ipl3_auto_slot {
+    struct accu_ipl3_auto_cut interior, restore;
+    uint32_t chip_id, manufacturer, device_type;
+    uint32_t launch, next, stop_read, stop_decision, restored;
+    uint8_t readback[ACCU_IPL3_AUTO_CODES];
+};
+
+struct accu_ipl3_auto {
+    struct accu_ipl3_auto_header header;
+    struct accu_ipl3_auto_slot slot[ACCU_IPL3_CURRENT_SLOTS];
+};
+
+_Static_assert(ACCU_IPL3_AUTO_IMEM + sizeof(struct accu_ipl3_auto_stage) <= ACCU_IPL3_AUTO_CODE &&
+               sizeof(struct accu_ipl3_auto) == 572,
+               "Automatic calibration staging fits before the copied IMEM code");
 
 enum {
     ACCU_IPL3_DIVIDER_CURRENT_MAGIC = 0x42435431, /* BCT1 */
