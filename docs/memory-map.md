@@ -321,8 +321,8 @@ store-minus-NOP call contrast.
 The exact phase grade applies to the complete call and its paired
 contrast. Default runs the same sweep after the SNL1 load checks
 while SP, video, and the Count phase reference remain under the
-same claim. The SNL1 version 3 packet appends the PSDT captures to
-the original load rows.
+same claim. Its SNL1 packet retains the PSDT captures after the
+original load rows.
 
 ~~~sh
 python3 -B tools/scope_mailbox.py select accu64.z64 sp-distance-a.z64 4008 6
@@ -359,6 +359,47 @@ python3 -B tools/check_sp_imem_store_stream.py forward.bin reverse.bin --recipro
 ~~~
 
 [Original-console qualification](qualification/memory-map.md#cross-bank-sp-store-timing)
+
+#### SP load consumer spacing
+
+#4008 selectors `0x0a` and `0x0b` run SPU1 in opposite orders
+from halted DMEM and IMEM. Each 96-byte body puts the store slot
+at bank offset `0x810` and the follower at `0x814`. The first
+slot selects SW or NOP. The follower selects a register copy
+or an aligned LW from the same or opposite data bank.
+
+The next two slots contain a dependent XOR and an independent
+SLL on different registers. Swapping those two words puts the
+XOR immediately after the follower or one instruction later.
+The final XOR accumulates both results. The straight-line body
+runs the pair once. Two eight-trip bodies land their back edges
+on the SW slot or on the NOP immediately before it. The latter
+moves the back edge one instruction earlier and retains the
+same number of executed instructions between successive offers.
+All forms use the same closing drain and guarded data windows.
+
+The existing #1491 sampler warms the cached caller before polling
+the rising BANK edge. Its DPC-derived phase gate and Count triplets
+verify all six opening phases. The ROM checks intersecting BANK
+apertures within each comparison, the loaded-value signature,
+all data words and guards, the exact enclosing CPU clocks, and the
+signed store-minus-NOP contrast. The decoder also reports the
+load/store interaction and the effect of moving the back edge.
+
+Default includes 96 visits from IMEM covering both store banks,
+register and same-bank LW followers, all three bodies, both
+consumer distances, and opening phases 0 and 3. The SNL1
+version 4 packet appends these SPU1 rows after PSDT.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-use-forward.z64 4008 a
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-use-reverse.z64 4008 b
+python3 -B tools/check_sp_consumer_spacing.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/memory-map.md#sp-load-consumer-spacing)
 
 ## Dependent SP-local CPU accesses by instruction issuer
 
