@@ -104,6 +104,52 @@ accu_pi_stage_tap:
     .balign 32
 accu_pi_stage_end:
 
+    .globl accu_pi_stage_rise, accu_pi_stage_rise_end
+accu_pi_stage_rise:
+    /* a0 = output bracket, a1 = copied entry, a2 = timeout in Count.
+       Warm both the ordinary poll and the edge path before sampling.
+       Keep the preceding low sample in registers through the next read. */
+    addiu $t0,$a1,accu_pi_stage_rise_end-accu_pi_stage_rise
+.Lpib_warm:
+    cache 0x14,0($a1)
+    addiu $a1,$a1,32
+    bne   $a1,$t0,.Lpib_warm
+     nop
+    lui   $t0,0xa470
+    lui   $t1,3                  /* RI refresh enable and BANK mask */
+    lui   $t2,2                  /* refresh enabled, BANK low */
+    move  $t3,$zero              /* no prior sample */
+    move  $t4,$zero
+    mfc0  $t5,$9
+    addu  $a2,$a2,$t5
+    .balign 32
+.Lpib_bank_poll:
+    mfc0  $t5,$9
+    lw    $t6,16($t0)
+    mfc0  $t7,$9
+    and   $t6,$t6,$t1
+    sltu  $t8,$t6,$t2
+    bnez  $t8,.Lpib_no_rise
+     subu $t8,$t7,$a2
+    bne   $t6,$t1,.Lpib_next_poll
+     nop
+    beq   $t3,$t2,.Lpib_rise_found
+     nop
+.Lpib_next_poll:
+    move  $t3,$t6
+    bltz  $t8,.Lpib_bank_poll
+     move $t4,$t5
+.Lpib_no_rise:
+    jr    $ra
+     move $v0,$zero
+.Lpib_rise_found:
+    sw    $t4,0($a0)
+    sw    $t7,4($a0)
+    jr    $ra
+     ori  $v0,$zero,1
+    .balign 32
+accu_pi_stage_rise_end:
+
 #include "pi_drain_layout.h"
 #include "cpu/count_phase_gate.inc"
 

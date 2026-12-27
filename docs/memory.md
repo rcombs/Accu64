@@ -3400,9 +3400,11 @@ schedule begins. The fixed, warmed worker retains three adjacent
 Count stamps at the WR_LEN store and uses #1443's one-line raw
 MI.PI polling loop. Each visit brackets a rising RI BANK edge
 and schedules WR_LEN about 1024 Count later, leaving time for the
-read to finish before the next refresh. PIB1 version 2 records that
-edge per visit. The guest records PI_STATUS and both cursors
-before issue, at the raw interrupt, and after the SDK callback's
+read to finish before the next refresh. A warmed scratch poll keeps
+the preceding low BANK sample in registers. PIB1 version 2 records
+the resulting bracket per visit and requires it to be at most 96
+Count wide before issuing WR_LEN. The guest records PI_STATUS and
+both cursors before issue, at the raw interrupt, and after the SDK callback's
 ACK. Callback, posted token, and foreground receipt remain
 separate from that raw interrupt. The entire payload and both
 guards are checked after the transfer.

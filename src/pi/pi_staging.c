@@ -101,6 +101,7 @@ ACCU_SCRATCH_BEFORE(isolated_fill_live, probe_packet);
 
 extern const uint32_t accu_pi_stage_code[], accu_pi_stage_end[], accu_pi_stage_issue[],
     accu_pi_stage_raw[], accu_pi_stage_tap[];
+extern const uint32_t accu_pi_stage_rise[], accu_pi_stage_rise_end[];
 static volatile uint32_t *const pi = (void *)0xa4600000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
@@ -262,23 +263,9 @@ static void check_payload(struct row *r, unsigned source_index)
 
 static bool refresh_rise(struct interval *edge)
 {
-    const uint32_t start = TICKS_READ();
-    uint32_t prior_open = start, prior = *ri;
-    do {
-        const uint32_t open = TICKS_READ();
-        const uint32_t word = *ri;
-        const uint32_t close = TICKS_READ();
-        if (!(word & RI_ENABLE))
-            return false;
-
-        if (!(prior & RI_BANK) && (word & RI_BANK)) {
-            *edge = (struct interval){prior_open, close};
-            return close - prior_open <= EDGE_BRACKET;
-        }
-        prior_open = open;
-        prior = word;
-    } while (TICKS_READ() - start < EDGE_TIMEOUT);
-    return false;
+    const uintptr_t code = CODE_PC(accu_pi_stage_rise);
+    const unsigned found = ((unsigned (*)(struct interval *, uintptr_t, unsigned))code)(edge, code, EDGE_TIMEOUT);
+    return found && edge->hi - edge->lo <= EDGE_BRACKET;
 }
 
 static void sample(struct row *r, uint32_t epoch, unsigned age)
@@ -491,11 +478,12 @@ static void fixture(struct accu_result *result)
     WORKSPACE.active = NULL;
     WORKSPACE.unexpected = 0;
 
-    if (p->bytes > ACCU_cache_pressure_code_BYTES || !configure(p)) {
+    const size_t image_bytes = sizeof(uint32_t) * (accu_pi_stage_rise_end - accu_pi_stage_code);
+    if (image_bytes > ACCU_cache_pressure_code_BYTES || !configure(p)) {
         p->flags |= BAD_SETUP;
         goto done;
     }
-    accu_install_code(CODE, accu_pi_stage_code, p->bytes);
+    accu_install_code(CODE, accu_pi_stage_code, image_bytes);
     p->epoch = TICKS_READ();
     for (unsigned i = 0; i < p->count; ++i) {
         const unsigned slot = i < PER_VISIT ? i : p->count - i - 1;
