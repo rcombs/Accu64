@@ -2266,6 +2266,55 @@ request SHA-256
 and are archived at
 `Accu64Validation/runs/2db44be51e5548a85b963d784bdd1fc1b79328655bfeab85e00906cf89b86f7f/`.
 
+## CDS1 cartridge opcode fetch, data read and IMEM store
+
+CDS1 #2471/0x02 and /0x03 each passed 432 visits on original
+NTSC Expansion Pak direct SummerCart64 2.20.2 boots. Both orders
+reproduce the exact enclosing clocks and all interior Count
+intervals with intersecting BANK opening brackets. The caller
+opens 544–547 Count after the upper rising BANK bracket. It
+closes and samples RI inside the first quiet interval.
+
+| Body | ALU | LW only | SW only | LW and SW |
+| --- | ---: | ---: | ---: | ---: |
+| Single shared group | 1,730 | 1,943 | 1,733 | 1,946 |
+| Three unrolled groups | 3,674 | 4,313 | 3,683 | 4,322 |
+| Two trips with a taken BNEZ | 3,890 | 4,316 | 3,896 | 4,322 |
+
+The table gives CPU clocks for direct and prewarmed mapped
+entry at phases 0 and 3. Phases 1 and 4 subtract one clock.
+Phases 2 and 5 add one. The elapsed LW cost is 213 CPU clocks
+per group, and the SW cost is three. The signed interaction
+is zero for both SW placements and both lengths, and for the
+adjacent taken loop. The load-dependent store matches the
+independent store at both spacings. The three-group run adds
+1,944 clocks from nine extra fetch slots, plus twice the
+individual operation costs. This length difference leaves the
+final group's Count interval unchanged at a matched opening.
+
+In the initial reciprocal pair, the first mapped call after
+each TLB write took three additional clocks. Reversing the
+phase order moved that excess from phase 0 to phase 5. Its
+earliest difference was already present at the first in-body
+Count tap. A prewarmed mapping now reproduces the direct
+intervals. A TLB write before every cold mapped call reproduces
+the additional three clocks at all six openings. The guest
+grades the flipped Count half and its resulting interior tap
+quantization in the cold route.
+
+Both passive emulator ledgers attribute 243 cartridge data
+reads and 583 IMEM stores to the 3,100-instruction cartridge
+interval. Their archived Ares and Mupen #1355/0x24 captures
+reach calibration 178–187 and 175–184 Count later respectively
+than the two original-console controls. The measured CDS1
+interaction is zero and the calibration discrepancy remains
+open. The first pre-reset Count is a separate comparison.
+
+The scoped ROMs, raw packets, reciprocal comparisons and CPW1
+holdouts are in
+`Accu64Validation/runs/cart-code-data-local-store-b2173f9fd711-scoped/`.
+[Fixture and decoder](../memory-map.md#cartridge-opcode-fetch-with-a-cartridge-data-read-and-imem-store)
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each

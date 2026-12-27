@@ -1198,6 +1198,51 @@ python3 -B tools/check_cart_issuer_posting.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#cpw1-posting-from-cartridge-opcode-fetches)
 
+### Cartridge opcode fetch with a cartridge data read and IMEM store
+
+**#2471 CDS1** runs at selectors `0x02` and `0x03` in reciprocal
+order. Each treatment uses a 512-byte-aligned cartridge image
+at the same offset within its physical 4 KiB page. An uncached
+TLB alias puts the substituted LW, SW and ALU instructions at
+the same CPU PCs in each layout. Direct KSEG1 entry to the same
+physical bytes controls for translation. A two-instruction stub
+either primes the same alias or runs through KSEG1 after a TLB
+write, giving separate warm and cold instruction translations.
+The original TLB entry and PI domain registers are restored.
+
+The LW reads a guarded word from a separate cartridge page.
+The SW writes that word to halted IMEM from either the load
+register or an equal independent operand. There are controls
+for each operation alone and for both ALU substitutions. SW
+can immediately follow LW or follow one intervening slot. The
+single and three-group unrolled runs share their final group
+at the same PCs. A two-trip loop uses a taken BNEZ with an
+executed delay slot and the adjacent independent arms. An
+accumulator makes the load result live on every trip. The
+ROM checks its value, an execution marker, the store words
+and both guards.
+
+The warm caller gates six DPC-referenced Count openings just
+after a rising RI BANK bracket. Both Count triplets recover
+enclosing CPU clocks. Three in-body registers retain entry,
+last-group and terminal Count stamps. The short entry doubles
+as its last-group tap. The post-close BANK sample checks that
+the complete window fit the quiet interval. Timing grades
+use the actual `40/12/07/03` PI Domain 1 tuple and the identified
+SummerCart64 2.20.2 firmware. They cover the absolute spans,
+signed interaction, dependency contrast, length growth and
+cold entry cost at each phase. Other cartridges retain the
+functional and fixture checks and report the raw timing.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cds-forward.z64 2471 2
+python3 -B tools/scope_mailbox.py select accu64.z64 cds-reverse.z64 2471 3
+python3 -B tools/check_cart_data_store.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
+```
+
+[VR4300 User's Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ### FST1 store width and cartridge fetch handoff
 
 **#2511 FST1** uses CPW1's warmed cached caller and RI opening.
