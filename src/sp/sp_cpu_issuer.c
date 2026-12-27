@@ -4,6 +4,7 @@
 #include "memory/memory_map.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
+#include "sp_read_residue_layout.h"
 
 #include <rdk.h>
 #include <stdint.h>
@@ -257,6 +258,7 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
 }
 
 void accu_sp_read_phase(struct accu_result *);
+void accu_sp_read_residue(struct accu_result *, unsigned);
 void accu_sp_store_burst(struct accu_result *);
 
 static void test(struct accu_result *result)
@@ -267,6 +269,10 @@ static void test(struct accu_result *result)
     }
     if (accu_test_argument() == ACCU_SP_READ_PHASE_MODE) {
         accu_sp_read_phase(result);
+        return;
+    }
+    if (accu_test_argument() == SPRR_FORWARD || accu_test_argument() == SPRR_REVERSE) {
+        accu_sp_read_residue(result, accu_test_argument());
         return;
     }
 
@@ -318,7 +324,7 @@ static void test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1492[] = {
-    {0x1, 0x2, 1, "SP issuer"},
+    {0x1, SPRR_REVERSE, 1, "SP issuer"},
 };
 
 static const struct accu_parameters parameters_1492 = {

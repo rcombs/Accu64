@@ -1148,7 +1148,7 @@ ID | Test | Run | Registration
 1489 | cpu.cached-word-pair-mixed | [`test`](../src/dcache/cached_word_pair_mixed.c#L252) | [`cached_word_pair_mixed.c`](../src/dcache/cached_word_pair_mixed.c#L340)
 1490 | cpu.cached-byte-pair | [`test`](../src/dcache/cached_byte_pair.c#L286) | [`cached_byte_pair.c`](../src/dcache/cached_byte_pair.c#L350)
 1491 | sp.cpu-timing | [`test`](../src/sp/sp_cpu_timing.c#L331) | [`sp_cpu_timing.c`](../src/sp/sp_cpu_timing.c#L406)
-1492 | sp.cpu-issuer | [`test`](../src/sp/sp_cpu_issuer.c#L262) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L336)
+1492 | sp.cpu-issuer | [`test`](../src/sp/sp_cpu_issuer.c#L264) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L342)
 1493 | sp.rdram-absent | [`test`](../src/sp/sp_rdram_absent.inc#L126) | [`sp_rdram_absent.c`](../src/sp/sp_rdram_absent.c#L9)
 1494 | sp.rdram-absent-spacing | [`accu_sp_absent_spacing_profile`](../src/sp/sp_absent_mix.c#L801) | [`sp_rdram_absent_spacing.c`](../src/sp/sp_rdram_absent_spacing.c#L33)
 1495 | sp.cache-conflict | [`test`](../src/sp/sp_cache_conflict.c#L100) | [`sp_cache_conflict.c`](../src/sp/sp_cache_conflict.c#L180)
@@ -1668,7 +1668,7 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-2500 | cpu.sp-issuer-annulled-slot (Count) | [`sal_test`](../src/sp/sp_issuer_annulled_slot.inc#L179) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L337)
+2500 | cpu.sp-issuer-annulled-slot (Count) | [`sal_test`](../src/sp/sp_issuer_annulled_slot.inc#L179) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L343)
 2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L167)
 2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L216) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L284)
 2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L299) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L393)

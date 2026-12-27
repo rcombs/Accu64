@@ -2,6 +2,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"
+#include "sp_read_residue_layout.h"
 
 #include <rdk.h>
 
@@ -9,7 +10,8 @@ enum {
     MAGIC = 0x53505231, VISITS = 4, PHASES = 6, CASES = 10,
     TABLE = 0x100, STEPS = 32, FULL = 5, BUSY = 6,
     BAD_SETUP = 1, BAD_DATA = 2, BAD_PHASE = 4, BAD_DEVICE = 8, BAD_TIMING = 16,
-    RESIDUES = 3, HALVES = 2, DMA_BUSY_ARM = 1, PAIR_SHAM = 4, TRAIN_SHAM = 7, FIRST_TRAIN = 8,
+    RESIDUES = 3, PAIR_SHAM = 4, TRAIN_SHAM = 7, FIRST_TRAIN = 8,
+    BAD_REFRESH = 32, RI_BANK = 0x10000, RI_ENABLE = 0x20000,
 };
 
 #define DMEM_WORD UINT32_C(0x13572468)
@@ -27,6 +29,7 @@ extern const uint32_t accu_sp_read_phase_pair_sham[], accu_sp_read_phase_train_s
 
 struct stamps {
     uint32_t early, open, close, tail, first, last, selector;
+    uint32_t origin, age, warm, close_tail, edge[2], ri[2], done;
 };
 extern void accu_sp_read_phase_measure(uint32_t, unsigned, const uint32_t *, struct stamps *);
 
@@ -44,7 +47,9 @@ struct phase_report {
     struct row rows[VISITS * CASES * PHASES];
 };
 #define report (*(struct phase_report *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof(struct row) == 44 && offsetof(struct phase_report, rows) == 156 &&
+_Static_assert(offsetof(struct stamps, origin) == SPRL_ORIGIN && offsetof(struct stamps, edge) == SPRL_EDGE &&
+               offsetof(struct stamps, done) == SPRL_DONE && sizeof(struct row) == 80 &&
+               offsetof(struct phase_report, rows) == 156 &&
                sizeof report <= ACCU_probe_packet_BYTES, "SP read phase packet layout");
 
 static const struct {
@@ -70,24 +75,24 @@ static struct device_state snapshot(void)
                                  ai[1], ai[3], *pi, *si, *ri};
 }
 
-static bool quiet(struct device_state s)
+static bool quiet(struct device_state s, uint32_t prime_end)
 {
     return (s.sp & 13) == 1 && !s.full && !s.busy && !(s.dp_status & (DPC_BUSY | 0x20 | 7)) &&
-           s.dp_end == report.prime_end && s.dp_current == s.dp_end && !(s.mi & 0x37) &&
+           s.dp_end == prime_end && s.dp_current == s.dp_end && !(s.mi & 0x37) &&
            !(s.vi_control & 3) && !s.h_start && s.v_start == 0x03ff0000 &&
            !s.ai_len && !(s.ai_status & 0xc0000000u) && !((s.pi | s.si) & 3);
 }
 
-static bool prime(void)
+static bool prime(uint32_t *end)
 {
     uint32_t *const cmd = accu_copy_commands;
     cmd[0] = 0xe9000000;
     cmd[1] = 0;
     data_cache_hit_writeback(cmd, 8);
     const uint32_t start = PhysicalAddr(cmd);
-    report.prime_end = start + 8;
+    *end = start + 8;
     dpc[DPC_START] = start;
-    dpc[DPC_END] = report.prime_end;
+    dpc[DPC_END] = *end;
     if (!accu_rdp_wait_dp())
         return false;
     *mi_mode = 0x800;
@@ -122,14 +127,14 @@ static bool intact(void)
     return true;
 }
 
-static void measure(void)
+static void measure(uint32_t origin)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         for (unsigned i = 0; i < CASES * PHASES; ++i) {
             const unsigned slot = visit & 1 ? CASES * PHASES - 1 - i : i;
             const unsigned arm = slot / PHASES, phase = slot % PHASES;
             struct row *const r = &report.rows[report.complete++];
-            *r = (struct row){visit, arm, phase, cases[arm].address, {0}};
+            *r = (struct row){visit, arm, phase, cases[arm].address, {.origin = origin, .age = SPRR_BANK_AGE}};
             accu_sp_read_phase_measure(r->address, phase, cases[arm].body, &r->sample);
             const uint32_t first = arm == 0 ? report.before.sp : cases[arm].first;
             const uint32_t last = arm == 0 ? report.before.sp : cases[arm].last;
@@ -137,17 +142,19 @@ static void measure(void)
                 report.failed |= BAD_DATA;
             const struct stamps *s = &r->sample;
             const uint32_t pre = s->open - s->early;
-            if (s->selector != ((phase & 1) << 8 | phase / 2) ||
-                pre < 2 || pre > 3 || s->tail - s->close > 1 ||
+            const uint32_t close_half = s->tail - s->close;
+            if (!s->done || s->selector != ((phase & 1) << 8 | phase / 2) ||
+                pre < 2 || pre > 3 || s->open - s->warm != 4 || close_half > 1 ||
+                s->close_tail - s->close != 1 + close_half ||
+                2 * ((s->open - origin) % RESIDUES) + 3 - pre != phase ||
                 !((uint32_t)(s->close - s->open)) || s->close - s->open > 2048)
                 report.failed |= BAD_PHASE;
+            if (s->edge[1] - s->edge[0] > 96 || s->open - s->edge[1] < s->age ||
+                s->open - s->edge[0] > s->age + 128 || (s->ri[0] & (RI_BANK | RI_ENABLE)) != (RI_BANK | RI_ENABLE) ||
+                s->ri[0] != s->ri[1])
+                report.failed |= BAD_REFRESH;
         }
     }
-}
-
-static unsigned opening_residue(const struct stamps *s, unsigned half)
-{
-    return (2u * (s->open % RESIDUES) + half) % RESIDUES;
 }
 
 static unsigned elapsed_cpu(const struct stamps *s, unsigned half)
@@ -155,66 +162,22 @@ static unsigned elapsed_cpu(const struct stamps *s, unsigned half)
     return 2 * (s->close - s->open) + (s->tail - s->close) - half;
 }
 
-static unsigned slow_residue(void)
-{
-    /* CP0 Count can be reset or written independently of the RCP.
-     * Anchor the residue to the idle DMA_BUSY control on this boot. */
-    for (unsigned i = 0; i < report.complete; ++i) {
-        const struct row *const r = &report.rows[i];
-        if (r->arm != DMA_BUSY_ARM)
-            continue;
-        const struct stamps *const s = &r->sample;
-        const unsigned half = 3 - (s->open - s->early);
-        if (elapsed_cpu(s, half) == 27)
-            return opening_residue(s, half);
-    }
-    return RESIDUES;
-}
-
-/* Separate the two halves of Count and the opening clock residue. Each
- * visit must cover each combination once per arm. Short probes have an
- * exact cycle cost. Trains may take longer, but cannot beat their floor
- * and must reach it in every phase bin across the sweep. */
+/* Short probes keep their exact cycle cost at the DPC-relative phase.
+ * Score the train floor on each visit and retain every slower sample. */
 __attribute__((cold, noinline)) static bool timing_matches(void)
 {
     static const uint16_t short_cycles[CASES] = {26, 26, 32, 32, 8, 62, 62, 98, 962, 962};
-    const unsigned slow = slow_residue();
-    if (slow == RESIDUES) {
-        report.failed |= BAD_PHASE;
-        return false;
+    bool matches = true;
+    for (unsigned i = 0; i < report.complete; ++i) {
+        const struct row *const r = &report.rows[i];
+        const struct stamps *const s = &r->sample;
+        const bool variable = r->arm != PAIR_SHAM && r->arm != TRAIN_SHAM;
+        const unsigned expected = short_cycles[r->arm] + (r->requested % RESIDUES == 2 && variable);
+        const unsigned clocks = elapsed_cpu(s, 3 - (s->open - s->early));
+        matches &= r->arm < FIRST_TRAIN ? accu_timing_in_range(clocks, expected, expected) :
+                                        accu_timing_at_least(clocks, expected);
     }
-    uint16_t minimum[CASES][HALVES][RESIDUES] = {0};
-    for (unsigned visit = 0; visit < VISITS; ++visit) {
-        uint8_t seen[CASES] = {0};
-        for (unsigned i = 0; i < CASES * PHASES; ++i) {
-            const struct row *const r = &report.rows[visit * CASES * PHASES + i];
-            const struct stamps *const s = &r->sample;
-            const unsigned half = 3 - (s->open - s->early);
-            const unsigned residue = opening_residue(s, half);
-            const unsigned bit = 1u << (half * RESIDUES + residue);
-            const bool variable = r->arm != PAIR_SHAM && r->arm != TRAIN_SHAM;
-            const unsigned expected = short_cycles[r->arm] + (residue == slow && variable);
-            const unsigned clocks = elapsed_cpu(s, half);
-            if (seen[r->arm] & bit) {
-                report.failed |= BAD_PHASE;
-                return false;
-            }
-            if (!accu_timing_at_least(clocks, expected) ||
-                (r->arm < FIRST_TRAIN && !accu_timing_in_range(clocks, expected, expected)))
-                return false;
-            seen[r->arm] |= bit;
-            uint16_t *const min = &minimum[r->arm][half][residue];
-            if (!*min || clocks < *min)
-                *min = clocks;
-        }
-    }
-    for (unsigned arm = FIRST_TRAIN; arm < CASES; ++arm)
-        for (unsigned half = 0; half < HALVES; ++half)
-            for (unsigned residue = 0; residue < RESIDUES; ++residue)
-                if (!accu_timing_in_range(minimum[arm][half][residue], short_cycles[arm] + (residue == slow),
-                                          short_cycles[arm] + (residue == slow)))
-                    return false;
-    return true;
+    return matches;
 }
 
 void accu_sp_read_phase(struct accu_result *result)
@@ -227,20 +190,21 @@ void accu_sp_read_phase(struct accu_result *result)
         return;
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
-    if (!accu_probe_quiet_ntsc_video() || !prime())
+    uint32_t origin;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    if (!accu_probe_quiet_ntsc_video() || !prime(&report.prime_end) || !accu_rdp_entry_phase(&origin))
         report.failed = BAD_SETUP;
     else {
         seed();
         report.before = snapshot();
-        if (!quiet(report.before))
+        if (!quiet(report.before, report.prime_end))
             report.failed = BAD_DEVICE;
         else {
-            C0_WRITE_STATUS(C0_STATUS() & ~1u);
-            measure();
+            measure(origin);
             report.after = snapshot();
-            if (!quiet(report.after) || report.before.pc != report.after.pc ||
+            if (!quiet(report.after, report.prime_end) || report.before.pc != report.after.pc ||
                 (report.before.refresh ^ report.after.refresh) & ~0x10000u)
                 report.failed |= BAD_DEVICE;
             if (!intact())
@@ -254,3 +218,5 @@ void accu_sp_read_phase(struct accu_result *result)
     accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);
     accu_exact_scored(result, report.failed, BAD_TIMING);
 }
+
+#include "sp_read_residue.inc"

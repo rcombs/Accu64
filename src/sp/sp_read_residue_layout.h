@@ -1,0 +1,32 @@
+#ifndef ACCU64_SP_READ_RESIDUE_LAYOUT_H
+#define ACCU64_SP_READ_RESIDUE_LAYOUT_H
+
+#define SPRR_IMAGE_BYTES 0x400
+#define SPRR_BANK_AGE 96
+#define SPRR_XOR 0x52d3
+#define SPRR_FORWARD 3
+#define SPRR_REVERSE 4
+
+#define SPRR_ADDRESS 0
+#define SPRR_ORIGIN 4
+#define SPRR_PHASE 8
+#define SPRR_EXPECT_FIRST 12
+#define SPRR_EXPECT_SECOND 16
+#define SPRR_SAMPLE 20
+
+#define SPRR_EDGE 24
+#define SPRR_RI 32
+#define SPRR_FIRST 40
+#define SPRR_SECOND 44
+#define SPRR_USE 48
+#define SPRR_DONE 52
+
+#define SPRL_ORIGIN 28
+#define SPRL_AGE 32
+#define SPRL_WARM 36
+#define SPRL_CLOSE_TAIL 40
+#define SPRL_EDGE 44
+#define SPRL_RI 52
+#define SPRL_DONE 60
+
+#endif
