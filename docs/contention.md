@@ -2053,3 +2053,57 @@ each configuration's own controls. [DMA encoding and setup, pp. 84 and 96](https
 # RUN 2433 0000000B, then RAW 2433
 python3 -B tools/check_mmio_sp_train.py report.bin --check
 ```
+
+## CPU demand behind a tagged SP DMA
+
+CSP1 (#4023) puts a dependent KSEG1 load and an RSP-origin qword read
+behind a tagged, CPU-started 2 KiB SP read. The CPU and follower use
+disjoint words on one RDRAM row or the RHG1 pair at physical
+`0x1d0000` and `0x1d0800`, with reciprocal page assignments. The
+incumbent is at `0x1d1000` and the last CPU prime is at `0x1d2040`.
+The ROM scores payload and guard words, the terminal SP state, both
+forced-order controls, an early checkpoint with an occupied follower
+slot and both old local words, and a late checkpoint with the new tail
+and follower words. The compact Default case runs both checkpoints and
+both forced orders for each geometry and page assignment.
+
+The CPU worker warms all of its copied I-cache lines and preloads all plan fields before the
+uncached prime. It opens at a checked phase from the guarded DPC Count
+origin with VI stopped after an empty field. Three Count reads spaced
+three and five CPU clocks apart identify the realized opening half
+(VR4300 User's Manual §6.3.3). It brackets the incumbent command and
+RSP release and uses the same Count gate, LW instruction and dependent
+consume when the owner is absent, already complete, or active, and
+when the follower is suppressed. A register move at the LW site
+supplies the local issue-to-consume floor. RI is read before entry and
+after the worker returns. Refresh stays enabled.
+[Worker assembly](../src/rdram/rdram_cpu_sp_pending_program.S)
+
+The RSP reaches fixed offer and sample PCs via IMEM NOP slides. A
+single visit reads DMA_FULL, the incumbent tail, the follower's first
+word and SP_STATUS in that order. Separate donor visits run the same
+offer with the four local reads replaced by register moves. Separate
+marker visits replace the CPU LW with a one-shot SP_STATUS read to
+bracket SIG0 ahead of RD_LEN and SIG1/SIG2 around the RSP's local
+sample. This preserves the distinction between a bracket measured in
+the same visit and a calibration transferred from a different one.
+
+The CPU-first control checks SIG0 clear after consuming the CPU value.
+The SP-first control checks the RSP halted, its completion signal set,
+and both DMA bits clear before permitting the CPU load. Both controls
+schedule the later request near the same release-relative age and try
+the RHG1 probe at +430 and +470 Count. Each probe uses the exact CPU or
+SP word for its arm, after checking SP halted and idle and after
+consuming the CPU result. The range of possible last-service ages is
+retained with the probe latency. The tagged auxiliary arm makes the SP
+follower write the CPU's qword, checks the old and new CPU values in the
+forced orders, and records visibility separately for the unforced
+write direction.
+
+Parameters 1 and 2 traverse the same full matrix in reciprocal order.
+Parameter 3 exports the compact Default path. The decoder retains
+signed CPU timestamps, RSP publication bounds, marker calibrations,
+probe ages, and observed service order. A queued descriptor and a CPU
+return timestamp leave the RDRAM service edge open.
+[Packet decoder](../tools/check_rdram_cpu_sp_pending.py),
+[original-console qualification](qualification/contention.md#csp1-cpu-demand-and-queued-sp-follower).

@@ -3949,3 +3949,68 @@ The archive is indexed by the parameter 7 ROM SHA-256
 in `Accu64Validation/runs/`. It retains the two scored cold packets,
 calibration packets, and warm and compact receipts for request SHA-256
 `fcda037f3cf9a8a1bf223f84297558b9d08f00f6d2cdc8325af52024cf20a8b1`.
+
+## CSP1 CPU demand and queued SP follower
+
+Two independent NTSC Expansion Pak cold boots in SummerCart64 direct mode
+passed all 1,296 #4023 visits. Parameters 1 and 2 had identical schedule
+sets, with reciprocal case order. Each pass includes 48 early checkpoints
+with FULL asserted and both local words old, and 48 late checkpoints
+with FULL clear and both tagged words visible. The compact mailbox
+passed its 36 visits, and the unselected ROM's Default preflight
+returned MATCH in 67.2 ms from USB RUN to test end. The stock RI
+refresh configuration, with BANK
+masked out, was `0x007e3634` in both captures. VI was stopped with
+`H_START=0` and `V_START=0x03ff0000`. The CPU access was installed at
+`0x80216208`, with RSP RD_LEN at IMEM `0x634` and the local tap at
+`0xac4`.
+
+| #4023 scope | ROM SHA-256 | Packet SHA-256 |
+| --- | --- | --- |
+| Forward | `b7be036267c27648fb80c786ad98eb165b0d493e37306ddcfa6b2375b3cacbec` | `e565d5548bafc707ab47fe83a48f757db14c9ac4ec4da0c3155e3195ff732f59` |
+| Reverse | `bb68aba72bff0fb4b9d133719f0f55728856e1a0a0571a3ebec9454081499288` | `913a25345675c91ac66d7095246094eac6d9cd7fb7107e85a4588ccb373e6d3e` |
+| Compact | `670e78700df1065cb3e974daae4b0203189be871e150cb80861f111a66326691` | `de1c31c54422a24d7e91deb045e0b530161fbf1187b58748df0664d2ec2f0190` |
+
+The dry issue-to-consume floor was 1–2 Count. The live read/read
+visits used 27–40 Count forward and 28–40 Count reverse. There were 50
+forward and 52 reverse visits with an old follower word whose earliest
+possible sample was already 6–64 Count after the CPU close. For
+example, at CPU age 155 and RSP offer wait 74 on the first same-row
+placement and opening phase 0, both boots bracketed the CPU operation
+with issue and dependent close stamps at +159 and +197 Count. The
+tap at wait 7 saw FULL and both old words, with a FULL sample bounded
+by +191 to +557 Count. At wait 19, FULL had cleared while both words
+were old. Even the earliest possible follower observation at that
+cut was +219 Count. The separate status-marker visits leave the
+upper bound at the queued cut open across the CPU close, so simultaneous
+eligibility for first service remains unclassified.
+
+The conflicting-row CPU-first controls put the CPU-word probe at
+21–22 Count and the SP-word probe at 17–18. The SP-first controls
+put the SP-word probe at 22 Count. The CPU-word probe was 18 in the
+forward controls and reached 36 in reverse. The active probes could
+match a known-order signature, but their service-to-probe ages were
+intervals and the calibrated bands overlapped in the captures. The
+tagged write returned the old word in all 24 active comparisons
+per boot. The forced CPU-first and SP-first write controls returned
+old and new respectively. That result establishes visibility in the
+write direction. First RDRAM service in the read/read competition
+remains unclassified. The mapped-DPC extension was conditional on
+resolving that order.
+
+The #2433/B MST6 and #1507/50 RHG1 holdouts passed 624 and 1,152
+visits. The pinned ares executable
+`56d0453e5839ee0d87f7e00b50f76f6812b56c87735f595f70ed95d38d5e1c36`
+passed both scopes. Its matched schedule CPU intervals differ by
+−10 to +37 Count and 68 forward and 69 reverse local tuples differ
+among 288 active read/read visits. The pinned Mupen64Plus core
+`049853d102da00754caf6e3ba1946d01a5f3d740177250b37fa2eded3178cdce`
+returned the incumbent's final cursor `0x1d1800` instead of the
+follower's terminal `0x1d02c8` in the first donor visit, even though
+the follower data was present. The host suite ran 478 tests with
+42 optional skips.
+
+The exact ROMs, original packets, signed apertures, holdout receipts
+and emulator identities are in
+`Accu64Validation/runs/rdram-cpu-sp-both-pending-b4e73094ed25-scoped/`.
+[Fixture and scope selectors](../contention.md#cpu-demand-behind-a-tagged-sp-dma).
