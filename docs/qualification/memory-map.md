@@ -342,6 +342,63 @@ interaction bands are −205…−185 and +79…+100 Count.
 
 [Fixture and decoder](../memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
+### SP read residue and the adjacent consumer
+
+The original NTSC Expansion Pak console passed all 600 rows in
+each #1492 SPR2 scope, `0x3` and `0x4`. Both boots used direct
+SummerCart64 launch and the same neutral four-port fixture and
+EEPROM seed as the #1491 cadence qualification. A fresh DPC
+origin selected the six phases on each boot. The opening
+triplet verified each launch and the closing triplet resolved
+the elapsed CPU clocks. RI BANK bracketing verified the
+opening and the post-return RI sample verified the window.
+
+The table gives CPU clocks above the corresponding nine-clock
+sham. Each pair of columns uses the same phase labels for both
+Count halves.
+
+| Target | Arm | Phase 0 or 3 | Phase 1 or 4 | Phase 2 or 5 |
+| --- | --- | ---: | ---: | ---: |
+| DMEM and IMEM | Immediate XOR | 28 | 28 | 29 |
+| DMEM and IMEM | Delayed or independent XOR | 27 | 27 | 28 |
+| DMEM and IMEM | Chained or independent pair | 54 | 55 | 55 |
+| STATUS, DMA_BUSY and DMA_FULL | Immediate XOR | 22 | 22 | 23 |
+| STATUS, DMA_BUSY and DMA_FULL | Delayed or independent XOR | 21 | 21 | 22 |
+| STATUS, DMA_BUSY and DMA_FULL | Chained or independent pair | 42 | 43 | 43 |
+
+Moving the consumer one slot later removes one CPU clock at
+every opening. For a pair starting in phase 1 or 4, the first
+LW has the fast single-read timing and the pair still pays the
+extra clock. Four fixed issue slots and the first read's stall
+give a second opening in the slow residue. At phase 2 or 5 the
+first read is slow and advances the second opening out of
+that residue. Both second-address dependencies give the same
+total. The ROM scores every visit using this timing model.
+
+The raw triplets, RI brackets, original-console results and
+replayed emulator comparison are in
+`Accu64Validation/runs/sp-halted-load-residue-6023baf86e22-scoped/`.
+[Fixture and decoder](../memory-map.md#sp-read-residue-and-the-adjacent-consumer)
+
+The legacy #1492 `0x1` holdout first returned 35 clocks for an
+isolated DMEM read whose matched visits took 32. It also
+returned a 965-clock DMEM train where the matched visits
+took 962. The opening phase and returned words agreed. A
+matched diagnostic with identical timed instructions
+reproduced the 965-clock train on an unpaced start. All
+360 guarded observations matched their predicted timings.
+A separate late-BANK control crossed the transition with
+matching read timings.
+
+SPR1 version 2 qualifies the warmed interval against a fresh
+RI BANK bracket and the independent DPC origin. Every short
+arm uses its established timing limits. The ROM checks the
+applicable train floor per visit and the packet retains each
+individual observation, including the 965-clock train in the
+diagnostic. The comparison identifies the unpaced start as
+the condition that exposed the miss. The packet gives the
+total measured delay across the read sequence.
+
 ## CPU branch-likely annulment in SP memory
 
 [SAL1 (#2500)](../memory-map.md#cpu-branch-likely-annulment-in-sp-memory)
