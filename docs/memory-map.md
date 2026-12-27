@@ -1602,6 +1602,46 @@ python3 -B tools/check_ifetch_sp_local_strobe.py forward/mailbox.bin reverse/mai
 
 [Original-console qualification](qualification/memory-map.md#scl1-local-refresh-clock-at-sp-fetch)
 
+#### One SP-local store across the fitted refresh edge
+
+Cold #1457 selectors `0x5c` and `0x60` run SFI1 in reciprocal order
+at horizontal total 3093. The original SCL1 BANK-relative opening,
+guarded DPC reference, 0–36 CPU-clock grid and separate ROS1 markers
+carry over. VI crosses an empty field and stays stopped. Refresh is
+enabled throughout.
+
+The CPU runs one unrolled body at `0xa4001800` in halted SP IMEM.
+Its terminal Count tap is at `0xa4001ab4`, followed by the original
+ten-instruction interval to the post-padding tap. The ALU-only arm
+and every store arm have the same length and addresses. Store arms
+substitute one `SW` for an independent ALU instruction at slot 8,
+162–168 or 171, counting the landing tap as slot zero. The destination
+is either `0xa4000400` (DMEM) or `0xa4001400` (IMEM). Both have the
+same bank-relative offset and checked guards. Both no-crossing
+opening halves use the identical body and slots, with the BANK dwell
+shortened to put the next fitted edge after the close.
+
+The in-ROM grade checks landing, padding and return, the no-crossing
+timing, the body and both guarded destinations. The host decoder
+projects the complete edge interval from the opening triplet.
+It retains the single Count taps and their CPU half candidates. For
+the landing and quiet suffix it infers a single half when consistent
+with the measured stamp and the qualified instruction interval.
+Window overlaps and normalized refresh residuals remain observations.
+The slot's predicted time follows the quiet 30-clock instruction
+cadence. The raw data do not timestamp SW issue inside that slot.
+
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[RCP VI horizontal timing registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L531)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sfi1-forward.z64 1457 5c
+python3 -B tools/scope_mailbox.py select accu64.z64 sfi1-reverse.z64 1457 60
+python3 -B tools/check_ifetch_sp_fetch_isolation.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#sfi1-one-sp-local-store-across-refresh)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
