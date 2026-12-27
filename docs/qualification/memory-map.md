@@ -2607,3 +2607,46 @@ The complete edge bounds, raw Count taps, individual residuals,
 destination and guard words, reciprocal ROMs and original SCL1
 holdouts are under
 `Accu64Validation/runs/sp-fetch-strobe-isolation-7b797249e1c7-scoped/`.
+
+### SFI1 focused slot 166
+
+Cold selectors `0x64` and `0x68` each passed all 270 visits on the
+original NTSC console with an Expansion Pak and direct SummerCart64
+boot. Both orders used horizontal total 3093, the guarded DPC origin,
+and opening phases 0 and 3, corresponding to Count halves 0 and 1 at
+the same RCP phase. Each order used 183 separate ROS1 markers, including
+36 holdouts. Both Count halves reproduced quiet totals of 5582 clocks
+for ALU, 5585 for DMEM and 5591 for IMEM. The ROM also checked landing
+and terminal timing, the padding and return, and the payload and
+destination guard words.
+
+The table gives the quiet-subtracted excess in CPU clocks at the
+requested RCP slots. The bounds are CPU clocks from the opening
+triplet. Counts include only visits whose complete fitted interval
+fell within the listed half-open slot.
+
+| Destination | Slot | Bounds | Excess | Forward visits | Reverse visits |
+| --- | ---: | --- | ---: | ---: | ---: |
+| IMEM | −2 | `[5067, 5068.5)` | +3 | 10 | 8 |
+| IMEM | −1 | `[5068.5, 5070)` | +3 | 5 | 10 |
+| IMEM | 0 | `[5070, 5071.5)` | 0 | 11 | 9 |
+| IMEM | 2 | `[5073, 5074.5)` | 0 | 7 | 8 |
+| IMEM | 3 | `[5074.5, 5076)` | 0 | 8 | 8 |
+| IMEM | 5 | `[5077.5, 5079)` | 0 | 4 | 9 |
+| IMEM | 6 | `[5079, 5080.5)` | 0 | 3 | 5 |
+| DMEM | −1 | `[5068.5, 5070)` | +6 | 1 | 8 |
+| DMEM | 3 | `[5074.5, 5076)` | +6 | 2 | 1 |
+
+Every resolved slot had one observed excess per destination across
+both orders. Across slots −3 through 4, the observed DMEM excesses
+were `3, 3, 6, 3, 3, 3, 6, 0`, consistent with the earlier
+inference. IMEM gave `0, 3, 3, 0, 0, 0, 0, 0` in the same range.
+The 49 forward and 33 reverse visits whose intervals straddled a
+boundary are retained as diagnostics. Slot coverage and excess are
+observations. The older Ares and Mupen receipts cover selectors
+`0x5c` and `0x60`, where both engines passed the deterministic
+checks and showed zero excess.
+
+The raw packets, exact rational bounds, quiet-control indices,
+residuals, ROMs and holdouts are archived under
+`Accu64Validation/runs/sp-fetch-imem-slots-0a5133711750-scoped/`.
