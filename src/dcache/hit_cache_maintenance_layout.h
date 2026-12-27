@@ -37,6 +37,8 @@
 #define HCM_NEXT_HI     48
 #define HCM_NEXT_VALUE  52
 #define HCM_NEXT_TAG    56
+#define HCM_OPEN_PREV   HCM_NEXT_LO
+#define HCM_ORDERED_NEXT HCM_NEXT_HI
 #define HCM_PRE         60
 #define HCM_POST        (HCM_PRE + 4 * HCM_D_LINES)
 #define HCM_TRACE_BYTES (HCM_POST + 4 * HCM_D_LINES)

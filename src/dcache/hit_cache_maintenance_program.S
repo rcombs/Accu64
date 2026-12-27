@@ -5,9 +5,10 @@
     .set noreorder
     .section .rodata.hit_cache_maintenance,"a",@progbits
     .balign 32
-    .globl hcm_image,hcm_end,hcm_ops,hcm_text,hcm_alt
+    .globl hcm_image,hcm_end,hwi_image,hwi_end,hcm_ops,hcm_text,hcm_alt
 
-hcm_image:
+    .macro hit_cache_worker image,end,with_halves=0
+\image:
     daddiu  $sp,$sp,-96
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -36,43 +37,43 @@ hcm_image:
     move    $t0,$s1
     move    $t1,$s2
     move    $t2,$s3
-    bnez    $s6,.Lprepare_i
+    bnez    $s6,.Lprepare_i\@
      nop
     li      $t3,HCM_DIRTY_WORD
     move    $t8,$s5
-.Lprepare_d:
+.Lprepare_d\@:
     cache   0x01,0($t0)
-    beqz    $s2,.Ld_next
+    beqz    $s2,.Ld_next\@
      andi   $t4,$t8,1
     lw      $t5,0($t1)
-    beqz    $t4,.Ld_next
+    beqz    $t4,.Ld_next\@
      nop
     sw      $t3,0($t1)
-.Ld_next:
+.Ld_next\@:
     addiu   $t2,$t2,-1
     srl     $t8,$t8,1
     addu    $t1,$t1,$s4
-    bnez    $t2,.Lprepare_d
+    bnez    $t2,.Lprepare_d\@
      addu   $t0,$t0,$s4
-    b       .Lprepared
+    b       .Lprepared\@
      nop
 
-.Lprepare_i:
+.Lprepare_i\@:
     cache   0x00,0($t0)
-    beqz    $s2,.Li_next
+    beqz    $s2,.Li_next\@
      nop
     cache   0x14,0($t1)
-.Li_next:
+.Li_next\@:
     addiu   $t2,$t2,-1
     addu    $t1,$t1,$s4
-    bnez    $t2,.Lprepare_i
+    bnez    $t2,.Lprepare_i\@
      addu   $t0,$t0,$s4
-.Lprepared:
-    bal     .Ltags
+.Lprepared\@:
+    bal     .Ltags\@
      addiu  $t6,$s0,HCM_PRE
 
     li      $t0,HCM_CODE
-    addiu   $t1,$t0,hcm_end-hcm_image
+    addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -92,43 +93,59 @@ hcm_image:
     mfc0    $t0,$9
     lw      $t1,0($a3)
     addiu   $t7,$t0,20000
-.Ledge:
+.Ledge\@:
     mfc0    $t4,$9
     lw      $t3,0($a3)
     mfc0    $t2,$9
     xor     $t5,$t1,$t3
     and     $t5,$t5,$t3
     and     $t5,$t5,$t6
-    bnez    $t5,.Lgate
+    bnez    $t5,.Lgate\@
      subu   $t5,$t2,$t7
     move    $t0,$t4
-    bltz    $t5,.Ledge
+    bltz    $t5,.Ledge\@
      move   $t1,$t3
     /* A model without a BANK edge still produces an unanchored trace. */
     move    $t3,$zero
-.Lgate:
+.Lgate\@:
     addu    $t4,$t2,$s7
 2:  mfc0    $t5,$9
     subu    $t5,$t5,$t4
     bltz    $t5,2b
      nop
-    b       .Lopen
+    b       .Lopen\@
      move   $t7,$s3
 
-    .org hcm_image+HCM_SLOT-4
-.Lopen:
+    .if \with_halves
+    .org \image+HCM_SLOT-16
+.Lopen\@:
+    mfc0    $s2,$9
+    nop
+    nop
+    .else
+    .org \image+HCM_SLOT-4
+.Lopen\@:
+    .endif
     mfc0    $t5,$9
-.Lslot:
-    nop                           /* NOP, CACHE 0x19 D or CACHE 0x10 I. */
+.Lslot\@:
+    nop                           /* Patched with the selected CACHE or NOP. */
     addiu   $t7,$t7,-1
-    bnez    $t7,.Lslot
+    bnez    $t7,.Lslot\@
      addu   $a0,$a0,$s4
     mfc0    $t8,$9
     sync
+    .if \with_halves
+    nop                           /* Three clocks from issue to pre-read. */
+    .endif
     mfc0    $t9,$9
     lw      $v0,0($a1)
     or      $v0,$v0,$zero
     mfc0    $v1,$9
+    .if \with_halves
+    nop
+    nop
+    mfc0    $s5,$9
+    .endif
     lw      $t6,0($a3)
 
     sw      $t0,HCM_EDGE+0($s0)
@@ -142,10 +159,15 @@ hcm_image:
     sw      $t9,HCM_SYNC($s0)
     sw      $v1,HCM_ORDERED($s0)
     sw      $v0,HCM_VALUE($s0)
-    bal     .Ltags
+    .if \with_halves
+    /* HWI1 is D-cache only. Use the two unused successor stamps. */
+    sw      $s2,HCM_OPEN_PREV($s0)
+    sw      $s5,HCM_ORDERED_NEXT($s0)
+    .endif
+    bal     .Ltags\@
      addiu  $t6,$s0,HCM_POST
 
-    bnez    $s6,.Lsuccessor
+    bnez    $s6,.Lsuccessor\@
      nop
     /* These are scratch lines. Discard any unpublished dirty sham or
        mismatched victim before the caller can evict it with its stack. */
@@ -157,10 +179,10 @@ hcm_image:
     addiu   $t1,$t1,-1
     bnez    $t1,3b
      addu   $t0,$t0,$s4
-    b       .Lreturn
+    b       .Lreturn\@
      nop
 
-.Lsuccessor:
+.Lsuccessor\@:
     /* Order the tag-record stores and prime the same backing page in
        both arms before opening the independent fetch bracket. */
     lw      $t0,0($a1)
@@ -178,7 +200,7 @@ hcm_image:
     sw      $t8,HCM_NEXT_HI($s0)
     sw      $v0,HCM_NEXT_VALUE($s0)
     sw      $t9,HCM_NEXT_TAG($s0)
-.Lreturn:
+.Lreturn\@:
     lw      $t0,72($sp)
     lw      $t1,76($sp)
     mtc0    $t0,$28
@@ -195,7 +217,7 @@ hcm_image:
     jr      $ra
      daddiu $sp,$sp,96
 
-.Ltags:
+.Ltags\@:
     move    $t0,$s1
     move    $t1,$s3
 4:  bnez    $s6,5f
@@ -215,12 +237,18 @@ hcm_image:
     jr      $ra
      nop
     .balign 32
-hcm_end:
+\end:
+    .endm
+
+    hit_cache_worker hcm_image,hcm_end
+    hit_cache_worker hwi_image,hwi_end,1
 
 hcm_ops:
     nop
     cache   0x19,0($a0)
     cache   0x10,0($a0)
+    /* VR4300 User's Manual ch. 16, CACHE (op4..2 = 5, D-cache). */
+    cache   0x15,0($a0)
 
     .balign 32
 hcm_text:

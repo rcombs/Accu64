@@ -14,6 +14,8 @@
 
 enum {
     ID = 2508, MAGIC = 0x48434d31, /* HCM1 */
+    HWI_MAGIC = 0x48574931, /* HWI1 */
+    HWI_FORWARD = 6, HWI_REVERSE = 7, HWI_SHORT = 5, HWI_OPS = 3,
     VISITS = 2, PROFILES = 2, FULL = 1,
     INVALID = 0, MATCHED, MISMATCHED,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_TAG = 4, BAD_BACKING = 8, BAD_FETCH = 16, BAD_TIMING = 32,
@@ -23,9 +25,10 @@ enum {
     D_INVALID_ONE, D_CLEAN_ONE, D_MISS_ONE, D_DIRTY_ONE,
     D_INVALID_TRAIN, D_CLEAN_TRAIN, D_MISS_TRAIN, D_ONE_LATE, D_ADJACENT, D_SPACED,
     I_INVALID, I_MISMATCHED, I_MATCHED, SHAPES,
+    D_INVALID_SHORT = SHAPES, D_CLEAN_SHORT, D_MISS_SHORT, ALL_SHAPES,
 };
 struct shape { uint32_t instruction, state, lines, dirty; };
-static const struct shape shapes[SHAPES] = {
+static const struct shape shapes[ALL_SHAPES] = {
     [D_INVALID_ONE] = {0, INVALID, 1, 0},
     [D_CLEAN_ONE]   = {0, MATCHED, 1, 0},
     [D_MISS_ONE]    = {0, MISMATCHED, 1, 1},
@@ -39,8 +42,16 @@ static const struct shape shapes[SHAPES] = {
     [I_INVALID]    = {1, INVALID, HCM_I_LINES, 0},
     [I_MISMATCHED] = {1, MISMATCHED, HCM_I_LINES, 0},
     [I_MATCHED]    = {1, MATCHED, HCM_I_LINES, 0},
+    [D_INVALID_SHORT] = {0, INVALID, HWI_SHORT, 0},
+    [D_CLEAN_SHORT]   = {0, MATCHED, HWI_SHORT, 0},
+    [D_MISS_SHORT]    = {0, MISMATCHED, HWI_SHORT, 0xf},
 };
 static const uint8_t compact[] = {D_INVALID_ONE, D_MISS_ONE, D_DIRTY_ONE, D_ADJACENT, D_SPACED, I_MISMATCHED, I_MATCHED};
+static const uint8_t hwi_shapes[] = {
+    D_INVALID_ONE, D_CLEAN_ONE, D_MISS_ONE, D_DIRTY_ONE,
+    D_INVALID_SHORT, D_CLEAN_SHORT, D_MISS_SHORT,
+    D_INVALID_TRAIN, D_CLEAN_TRAIN, D_MISS_TRAIN, D_ONE_LATE, D_ADJACENT, D_SPACED,
+};
 static const uint16_t leads[PROFILES] = {384, 1536};
 enum { ROWS = VISITS * PROFILES * SHAPES * 2, GUARD_WORDS = 4 };
 
@@ -91,10 +102,12 @@ _Static_assert(sizeof(struct plan) == 28 && offsetof(struct plan, age) == HCM_PL
                sizeof(struct trace) == HCM_TRACE_BYTES && offsetof(struct trace, pre) == HCM_PRE &&
                offsetof(struct trace, next_lo) == HCM_NEXT_LO &&
                sizeof(struct row) == 284 && offsetof(struct packet, rows) == 184 &&
+               sizeof hwi_shapes * PROFILES * HWI_OPS <= ROWS &&
                sizeof(struct packet) <= ACCU_probe_packet_BYTES, "HCM1 sampler and packet layout");
 
 #define PACKET (*(volatile struct packet *)UncachedAddr(ACCU_SCRATCH(probe_packet)))
 extern const uint32_t hcm_image[], hcm_end[], hcm_ops[], hcm_text[], hcm_alt[];
+extern const uint32_t hwi_image[], hwi_end[];
 typedef void hcm_worker(volatile struct trace *, const struct plan *);
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
@@ -140,7 +153,17 @@ static uint32_t tag(uint32_t addr, unsigned state)
     return ((addr & 0x1ffff000u) >> 4) | state;
 }
 
-static void measure(volatile struct row *r)
+static bool hwi_profile(unsigned profile)
+{
+    return profile == HWI_FORWARD || profile == HWI_REVERSE;
+}
+
+static bool count_pair(uint32_t diff)
+{
+    return diff == 1 || diff == 2;
+}
+
+static void measure(volatile struct row *r, bool halves)
 {
     const struct shape *const s = &shapes[r->shape];
     const uint32_t primary = ACCU_SCRATCH_BASE + (s->instruction ? HCM_TEXT_OFFSET : HCM_DATA_OFFSET);
@@ -152,7 +175,7 @@ static void measure(volatile struct row *r)
         s->lines, s->instruction ? 32 : 16, s->dirty, s->instruction, r->lead,
     };
 
-    const unsigned opcode = !r->active ? 0 : s->instruction ? 2 : 1;
+    const unsigned opcode = r->active == 2 ? 3 : !r->active ? 0 : s->instruction ? 2 : 1;
     if (!s->instruction) {
         fill(data);
         fill(peer);
@@ -167,11 +190,14 @@ static void measure(volatile struct row *r)
         t->gate != t->edge_hi + plan.age || t->open - t->gate > 12 ||
         t->issue - t->open > 512 || t->sync - t->issue > 8 || t->ordered - t->sync > 160)
         r->flags |= BAD_PHASE;
+    if (halves && (!count_pair(t->open - t->next_lo) || !count_pair(t->sync - t->issue) ||
+                   !count_pair(t->next_hi - t->ordered)))
+        r->flags |= BAD_PHASE;
 
     for (unsigned i = 0; i < s->lines; ++i) {
         const uint32_t pre = t->pre[i] & TAG_MASK, post = t->post[i] & TAG_MASK;
         const unsigned valid = s->instruction ? I_VALID : D_VALID;
-        const bool invalidated = s->instruction && r->active && s->state == MATCHED;
+        const bool invalidated = (s->instruction || r->active == 2) && r->active && s->state == MATCHED;
         if (s->state == INVALID ? (pre & D_VALID) || pre != post :
             pre != tag(plan.resident + plan.stride * i, valid) || post != (invalidated ? pre & ~valid : pre))
             r->flags |= BAD_TAG;
@@ -188,6 +214,30 @@ static void measure(volatile struct row *r)
         const uint32_t expected = (written & (1u << (s->lines - 1))) ? HCM_DIRTY_WORD : seed(last);
         if (r->backing_errors || t->value != expected)
             r->flags |= BAD_BACKING;
+    }
+}
+
+static void hwi_score(struct accu_result *result, const volatile struct packet *p)
+{
+    for (unsigned i = 0; i < p->count; ++i) {
+        const volatile struct row *const row = &p->rows[i];
+        const volatile struct trace *const t = &row->trace;
+        const struct shape *const s = &shapes[row->shape];
+        const int open_half = 2 - (int)(t->open - t->next_lo);
+        const int issue_half = (int)(t->sync - t->issue) - 1;
+        const int ordered_half = (int)(t->next_hi - t->ordered) - 1;
+        const int issue = 2 * (int)(t->issue - t->open) + issue_half - open_half;
+        const int read = 2 * (int)(t->ordered - t->sync) + ordered_half - (1 - issue_half);
+        const int dirty = row->active && s->state == MATCHED ? __builtin_popcount(s->dirty) : 0;
+        const int clean_invalidate = row->active == 2 && s->state == MATCHED ? (int)s->lines - dirty : 0;
+        /* CACHE adds a four-clock lookup to each trip. Dirty hits pay
+           six more clocks. A clean 0x15 hit adds two clocks for invalidation. */
+        const int clocks = 1 + (int)s->lines * (row->active ? 8 : 4) + 6 * dirty + 2 * clean_invalidate;
+        accu_timing_check(result, issue, clocks, clocks);
+        if (row->active && row->shape == D_ADJACENT)
+            accu_timing_check(result, read, 60, 80);
+        else
+            accu_timing_check(result, read, 34, 56);
     }
 }
 
@@ -274,7 +324,10 @@ static void capture(struct accu_result *result)
     if (p->flags && result->kind != ACCU_FAULT)
         accu_exact(result, p->flags, 0);
     if (!p->flags && result->kind != ACCU_FAULT) {
-        score(result, p);
+        if (hwi_profile(p->profile))
+            hwi_score(result, p);
+        else
+            score(result, p);
         if (accu_has_timing(result) && accu_outside(result))
             p->flags |= BAD_TIMING;
     }
@@ -311,12 +364,16 @@ static void run(struct accu_result *result)
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool full = profile == FULL;
-    const unsigned shape_count = full ? SHAPES : sizeof compact / sizeof *compact;
-    const unsigned cells = shape_count * (full ? PROFILES : 1) * 2;
+    const bool halves = hwi_profile(profile);
+    const unsigned shape_count = halves ? sizeof hwi_shapes : full ? SHAPES : sizeof compact;
+    const unsigned modes = halves ? HWI_OPS : 2;
+    const unsigned cells = shape_count * (full || halves ? PROFILES : 1) * modes;
+    const unsigned visits = halves ? 1 : VISITS;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof PACKET);
     volatile struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .profile = full, .expected = VISITS * cells, .stride = sizeof(struct row),
+        .magic = halves ? HWI_MAGIC : MAGIC, .version = 1, .profile = halves ? profile : full,
+        .expected = visits * cells, .stride = sizeof(struct row),
         .elapsed = TICKS_READ(), .code = HCM_CODE, .slot = HCM_CODE + HCM_SLOT,
         .data = ACCU_SCRATCH_BASE + HCM_DATA_OFFSET, .peer = ACCU_SCRATCH_BASE + HCM_PEER_OFFSET,
         .text = ACCU_SCRATCH_BASE + HCM_TEXT_OFFSET, .alt = ACCU_SCRATCH_BASE + HCM_ALT_OFFSET,
@@ -326,7 +383,9 @@ static void run(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(capture);
-    const unsigned bytes = (hcm_end - hcm_image) * sizeof(uint32_t);
+    const uint32_t *const image = halves ? hwi_image : hcm_image;
+    const uint32_t *const end = halves ? hwi_end : hcm_end;
+    const unsigned bytes = (end - image) * sizeof(uint32_t);
     if (p->saved.busy || bytes > HCM_CODE_BYTES || !accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
         return;
@@ -340,20 +399,25 @@ static void run(struct accu_result *result)
 
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(hcm_data), ACCU_hcm_data_BYTES);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(hcm_peer), ACCU_hcm_peer_BYTES);
-    accu_install_code(ACCU_SCRATCH(hcm_text), hcm_text, ACCU_hcm_text_BYTES);
-    accu_install_code(ACCU_SCRATCH(hcm_alt), hcm_alt, ACCU_hcm_alt_BYTES);
-    accu_install_code(ACCU_SCRATCH(hcm_code), hcm_image, bytes);
+    if (!halves) {
+        accu_install_code(ACCU_SCRATCH(hcm_text), hcm_text, ACCU_hcm_text_BYTES);
+        accu_install_code(ACCU_SCRATCH(hcm_alt), hcm_alt, ACCU_hcm_alt_BYTES);
+    }
+    accu_install_code(ACCU_SCRATCH(hcm_code), image, bytes);
 
-    for (unsigned visit = 0; visit < VISITS; ++visit)
+    for (unsigned pass = 0; pass < visits; ++pass) {
+        const unsigned visit = pass ^ (profile == HWI_REVERSE);
         for (unsigned slot = 0; slot < cells; ++slot) {
             const unsigned n = visit ? cells - 1 - slot : slot;
-            const unsigned index = n / 2 % shape_count;
+            const unsigned index = n / modes % shape_count;
             volatile struct row *const r = &p->rows[p->count++];
-            *r = (struct row){.visit = visit, .lead = leads[n / (2 * shape_count)],
-                              .shape = full ? index : compact[index], .active = n & 1};
-            measure(r);
+            *r = (struct row){.visit = visit, .lead = leads[n / (modes * shape_count)],
+                              .shape = halves ? hwi_shapes[index] : full ? index : compact[index],
+                              .active = n % modes};
+            measure(r, halves);
             p->flags |= r->flags;
         }
+    }
     p->after = snapshot();
 
     if (!quiet(&p->after) || ((p->after.ri ^ p->before.ri) & ~BANK))
@@ -365,6 +429,7 @@ static const struct accu_parameter_range ranges[] = {
     {FULL, FULL, 1, "Full hit-cache cadence"},
     {HWP_SCOPE, HWP_SCOPE, 1, "Prior-page writeback and read timing"},
     {HWF_SCOPE, HCL_REVERSE, 1, "Hit writeback and sequential I-cache refill"},
+    {HWI_FORWARD, HWI_REVERSE, 1, "Hit writeback-invalidate lookup and cadence"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_hcm_meta = {.parameters = &parameters};
