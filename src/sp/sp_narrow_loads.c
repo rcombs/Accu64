@@ -169,6 +169,21 @@ static bool check_image(uintptr_t target, const uint32_t *source)
     return true;
 }
 
+static unsigned snl_check_phase(const struct snl_plan *plan, uint32_t *clocks)
+{
+    const struct snl_observation *const m = plan->sample;
+    const uint32_t age = m->stamp[2] - m->edge[1];
+    const unsigned half = m->stamp[1] - m->stamp[0] - 1u;
+    /* A timed-out runner leaves the Count triplets empty. A real
+       BANK bracket may end at zero when free-running Count wraps. */
+    if (!accu_count_phase_cycles(m->stamp, clocks) || *clocks > 5000 ||
+        m->edge[1] - m->edge[0] > 128 ||
+        age < SCT_RI_AGE || age > SCT_RI_AGE + 64 ||
+        2 * ((m->stamp[2] - plan->origin) % 3u) + half != plan->phase)
+        return BAD_PHASE;
+    return 0;
+}
+
 static void visit(uintptr_t target, unsigned which, unsigned phase)
 {
     struct snl_row *const row = &PACKET.rows[PACKET.count++];
@@ -184,17 +199,8 @@ static void visit(uintptr_t target, unsigned which, unsigned phase)
     };
     ((snl_runner *)(uintptr_t)PACKET.code)(&plan, 0, PACKET.code);
     row->word_after = data[0];
-    const struct snl_observation *const m = &row->sample;
-    const uint32_t age = m->stamp[2] - m->edge[1];
-    const unsigned half = m->stamp[1] - m->stamp[0] - 1u;
-    /* A timed-out runner leaves the Count triplets empty. A real
-       BANK bracket may end at zero when free-running Count wraps. */
-    if (!accu_count_phase_cycles(m->stamp, &row->clocks) || row->clocks > 5000 ||
-        m->edge[1] - m->edge[0] > 128 ||
-        age < SCT_RI_AGE || age > SCT_RI_AGE + 64 ||
-        2 * ((m->stamp[2] - PACKET.origin) % 3u) + half != phase)
-        row->flags |= BAD_PHASE;
-    if (m->value != expected_value(which))
+    row->flags |= snl_check_phase(&plan, &row->clocks);
+    if (row->sample.value != expected_value(which))
         row->flags |= BAD_RESULT;
     if (!check_data(expected_word(which)))
         row->flags |= BAD_DATA;
@@ -258,6 +264,8 @@ static void grade(bool reverse)
     }
 }
 
+#include "sp_narrow_store_fetch.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -267,10 +275,15 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
 
+    const unsigned profile = accu_test_argument();
+    if (profile == SNF_FORWARD || profile == SNF_REVERSE) {
+        snf_run(result, profile);
+        return;
+    }
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
     PACKET.magic = MAGIC;
     PACKET.version = 2;
-    PACKET.profile = accu_test_argument();
+    PACKET.profile = profile;
     PACKET.code = (uintptr_t)(accu_scratch + SCT_CODE_OFFSET);
     PACKET.elapsed = TICKS_READ();
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -296,9 +309,16 @@ static void test(struct accu_result *result)
     accu_exact_scored(result, PACKET.flags, BAD_TIMING);
 }
 
+static const struct accu_parameter_range ranges[] = {
+    {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Narrow loads in forward, reverse or compact order"},
+    {SNF_FORWARD, SNF_REVERSE, 1, "Posted store and likely branch cuts in forward or reverse order"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
+const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};
+
 ACCU_TEST_TABLE(accu_sp_narrow_load_tests) = {
     {ID, "sp.narrow-loads", test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
-     .meta = &accu_meta_reciprocal_scope},
+     .meta = &accu_meta_4008},
     {0},
 };

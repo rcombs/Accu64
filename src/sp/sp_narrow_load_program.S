@@ -101,3 +101,5 @@
     loop snl_loop_reg,reg
     loop snl_loop_lbu,lbu
     loop snl_loop_sb,lbu,1
+
+#include "sp_narrow_store_fetch_program.inc"
