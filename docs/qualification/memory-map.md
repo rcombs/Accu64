@@ -168,6 +168,83 @@ captures are under
 `Accu64Validation/runs/pif-rom-read-service-a440ae3dc5ff-scoped/`.
 [Fixture and decoder](../memory-map.md#pif-boot-rom-read-timing-after-startup)
 
+### PRR1 horizontal phase guard
+
+During PZF1 qualification, ordinary PRR1 returned at 2,405 CPU clocks
+in the residue-47 reverse ROM-to-RAM visit. Its established serial
+grid has an edge at 2,402 clocks. The physical packet retained clean
+read values, idle SI, and the expected anchor and CPU opening.
+
+A fixed-body crossover measured 18,000 such visits at two horizontal
+periods with pixel output stopped. The anchor and return displacements
+were one or three CPU clocks. Their fitted recurrence moved from
+5,958.377 to 1,972.003 CPU clocks when H_SYNC and both LEAP halves
+moved from 3,093 to 1,023. This matches the independent
+[PXR1 VI observation](si.md#pxr1-v3-and-pxs1-interrupt-admission).
+The matched RI-window and free-running controls did not reproduce the
+off-grid return in 1,248 visits.
+
+The ordinary selector now opens from a fresh VI_CURRENT edge with
+both windows empty. Two cold boots passed every one of their 312
+visits with the existing grade and sampler PCs. Every measured
+endpoint was at least 460 Count from its nominal horizontal
+boundary. The original failure, crossover, and repaired exact ROMs
+are in the PZF1 archive below.
+
+## PZF1 post-boot PIF zero-window fetch
+
+Both [#1286 PZF1 orders](../memory-map.md#instruction-fetch-through-the-post-boot-pif-zero-window)
+passed all 1,056 visits on independent direct SummerCart64 NTSC
+Expansion Pak boots. Each took about 1.95 seconds in the guest.
+Every arm covered all 96 realized CPU-clock residues from the
+settled PIF RAM anchor. Both boot captures retain the preceding
+rising RI BANK bracket, the four Count triplets and the initial
+and final SI and MI state. All zero-window checks, marked returns
+and RAM and control restoration checks passed.
+
+| Additional zero-window words | Earliest forward return | Earliest reverse return |
+| ---: | ---: | ---: |
+| 0 | 4,935 | 4,934 |
+| 1 | 5,288 | 5,289 |
+| 2 | 5,642 | 5,642 |
+| 4 | 6,350 | 6,350 |
+| 8 | 7,767 | 7,766 |
+| 16 | 10,598 | 10,598 |
+| 24 | 13,430 | 13,430 |
+| 32 | 16,262 | 16,262 |
+
+All values are CPU clocks through the call and common RAM return.
+The earliest observed 16-to-32 difference is 5,664 clocks, or
+59 serial periods, on both boots. The 0-to-16 difference is
+5,663–5,664 clocks. These differences support 354 clocks per added
+instruction for the post-boot zero window.
+
+The first eligible modeled return for opening residue `p` and
+length `n` is the 96-clock ceiling of `p + 4934 + 354*n` relative
+to the anchor. The 0-, 16- and 32-word reverse arms reach the
+earliest modeled returns at residues 58 and 59, where the closing
+edge advances by one full period. Across both orders every fetch
+return lies on the grid. Later visits can take up to two additional
+periods in these captures, including in the RAM-only control.
+Every signed same-phase contrast is retained separately from the
+earliest-return analysis.
+
+Cached ALU calls take nine CPU clocks. Cached calls with one
+dependent zero-window LW add 352–358 clocks. The two-LW arm adds
+704–715 clocks, with the same 352-clock minimum per LW/use slot
+as PRR1. The fetch result supports the 354-clock post-boot rate
+in the cited native probes. The pre-boot fetch rate and source of
+the BCD1 timing difference remain open.
+
+The initial scout and instrumented setup did not return raw
+packets. The instrumented attempt stopped before entering the
+warm caller. Draining and acknowledging each direct PIF RAM
+store before a subsequent access restored the RAM-only rehearsal
+and complete sweep. The old ROMs and transcripts, the corrected
+rehearsal, the reciprocal ROMs and packets, raw phase comparisons,
+and the legacy holdouts are under
+`Accu64Validation/runs/pif-zero-window-fetch-b895c735430a-scoped/`.
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM

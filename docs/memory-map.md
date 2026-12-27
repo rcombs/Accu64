@@ -128,7 +128,8 @@ aligned canonical KSEG1 address with the RSP halted and DMA idle.
 ## PIF boot ROM read timing after startup
 
 Select #1286 parameter 1 for PRR1 on NTSC. The fixture drains SI, masks
-interrupts, crosses a blank VI field and stops scanout for the measurement.
+interrupts, and crosses a blank VI field. It runs the horizontal clock
+with both VI windows empty for the measurement.
 It compares aligned uncached `LW` from `0xbfc00000` and `0xbfc007bc`
 with ALU slots, SI_STATUS and the final PIF RAM word. The ordinary #1286
 row still requires two zero reads at each address. PRR1 also checks the
@@ -148,8 +149,12 @@ blocks a later RAM service opportunity.
 Parameter 1 scores phase-specific ROM-only and SI_STATUS timings, the
 RAM service cadence and the first eligible return. The first three
 SI_STATUS single reads independently identify its slower RCP residue
-for the boot. Extra whole serial periods in RAM-containing arms remain
-visible in the raw brackets.
+for the boot. A fresh VI_CURRENT transition places each visit away
+from the horizontal boundary, where a PIF return can shift by one
+or three CPU clocks. The packet records the line bracket and the ROM
+checks the realized aperture before applying the exact grid score.
+Extra whole serial periods in RAM-containing arms remain visible in
+the raw brackets.
 
 Parameter 2 repeats the sequence in matched rising RI BANK windows
 with refresh enabled, paused, paused and enabled. Both refresh modes
@@ -171,6 +176,52 @@ Use `--json` to retain each bracket, issue residue, SI/MI snapshots
 and the return's offset from the RAM reference grid. ROM values in
 the scoped packet are zero/nonzero witnesses.
 [Original-console qualification](qualification/memory-map.md#post-boot-pif-rom-read-service)
+
+### Instruction fetch through the post-boot PIF zero window
+
+Cold #1286 selectors `3` and `4` run PZF1 in opposite orders.
+They use the ordinary post-boot state. The fixture first checks that
+SI is idle and the PIF control byte is zero. It saves all sixteen
+RAM words, writes a two-instruction marked return at `0xbfc007c0`,
+and drains and acknowledges each posted store. The verified
+RAM-only rehearsal must return before the first zero-window call.
+Before each timed visit the fixture reads all 32 words preceding
+the RAM boundary and checks the stub, guard words and control byte.
+The packet retains a zero/nonzero mask for those ROM reads. Cleanup
+restores the two touched RAM words and verifies the complete saved
+image and SI state. The boot and lock state stay in the ordinary
+post-startup configuration.
+
+The warmed caller uses the same indirect call and RAM stub for
+suffixes of 0, 1, 2, 4, 8, 16, 24 and 32 zero words. A rising RI
+BANK bracket precedes the quiet interval and the PIF RAM
+reference read. Both Count halves are measured at all 48 Count
+positions within the 96-CPU-clock serial grid. The caller records
+triplets around the reference and the call, with all intervening
+stamps in registers. VI crosses an empty field and stays stopped.
+The cached controls use the same caller with register-only,
+single-`LW/use`, and paired-`LW/use` bodies.
+
+The ROM grades the acquired phase, state, guard and exact ALU
+controls. The PIF returns must reach the modeled minimum and
+land on the 96-clock grid within three CPU clocks of endpoint
+displacement. A horizontal transition can cause that displacement
+even with pixel output disabled. The raw samples retain every
+such displacement and extra period. The host decoder reports every same-phase
+length contrast, the direct data-read controls and the measured
+opening and closing residues. The result characterizes post-boot
+fetch throughput. Pre-boot fetch timing remains open.
+
+[VR4300 User's Manual §§4.6.7 and 6.3.3](https://hack64.net/docs/VR43XX.pdf) ·
+[RCP PIF address map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pzf1-forward.z64 1286 3
+python3 -B tools/scope_mailbox.py select accu64.z64 pzf1-reverse.z64 1286 4
+python3 -B tools/check_pif_zero_fetch.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#pzf1-post-boot-pif-zero-window-fetch)
 
 ## CPU opcode fetches and dependent loads in idle SP memory
 
