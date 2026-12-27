@@ -30,4 +30,13 @@
 #define LRP_DONE         68
 #define LRP_BYTES        72
 
+#define LRP_RDK_CLEAR_FORWARD 0x10
+#define LRP_RDK_CLEAR_REVERSE 0x11
+#define LRP_RDK_CLEAR_COMPACT 0x12
+
+#ifndef __ASSEMBLER__
+struct accu_result;
+void accu_rdk_sp_clear(struct accu_result *, unsigned argument);
+#endif
+
 #endif
