@@ -16,6 +16,50 @@ The next two have measurable boundaries and counterexamples below.
 They remain observations. [Tests 2711–2719](#self-scoring-scanouts)
 score the predicted stopped state with ample time between requests.
 
+## First fetch selection with another RDRAM requester
+
+VFP1 (4027) uses one RGBA32 replicate scanline with pitch 320, X
+increment 512, Y increment and both offsets zero, and V [161,163).
+H [96,196) selects the ordinary window. H [128,228) shifts it by 32
+dots at the same width. The matched empty-window visit uses V
+[161,161). The first block starts at the VI origin and occupies
+diagnostic slots 64–127. The continuation starts 128 bytes later
+and occupies slots 0–63.
+
+The CPU replaces the first eight bytes of one block with a single
+uncached SD at an observed Count interval. Separate early and late
+stores establish the possible tag values. The diagnostic selector
+stays at slot 127 during capture. The sampler stops VI at CURRENT
+164, then checks two reads of the stopped banks and the payload
+guards. The empty window must leave the seeded bank contents intact.
+The port and prior bank data are restored alongside the VI registers.
+The stopped diagnostic data lanes follow the established [VI bank
+tests](vi-output-banks.md#reading-frozen-banks).
+
+The timed image runs at `0x801a8000`. Its schedule and result area
+are warmed at `0x801fc000`. Both the compact and on-demand paths
+bracket the same adjacent CURRENT 158→160 edge and sample
+RI_REFRESH before and after the edge with refresh running. The
+packet retains the actual CPU and SP offer brackets rather than
+inferring them from the programmed ages. Count increments every
+other processor clock. [VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The two physical origins are `0x1b4000` and `0x5b4000`. Relative
+to each origin, the short SP transfer starts at `+0x3c0`, the
+uncached word at `+0x540`, and the longer SP read used to queue
+the short descriptor at `+0x800`. The short read writes eight
+bytes to DMEM `0x100`. The longer read writes 1,024 bytes to DMEM
+`0x400`. Moving all three sources preserves their low address
+bits and page offsets. The fixture makes no assumption about the
+device or bank decode for those addresses.
+
+The offered short transfer, its local word, its settled payload,
+and the queued-and-busy status have separate observations. A
+CPU delay measures return of an unrelated word. A tag gives the
+value selected for a VI block relative to the CPU donor write.
+Those observations expose no internal VI ready bit, FIFO
+occupancy, or grant clock.
+
 ## Inspect one scanline
 
 ```sh
