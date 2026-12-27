@@ -45,6 +45,15 @@ static void patch_sampler(const uint32_t *slot, uint32_t word)
     accu_install_code(address, &word, sizeof word);
 }
 
+static void install_boundary_sampler(size_t bytes, unsigned local)
+{
+    accu_install_code(CODE, rsw_image, bytes);
+    patch_sampler(rsw_primer_base, *rsw_prepared_primer);
+    patch_sampler(rsw_first_local, (*rsw_first_local & 0xffff0000u) | local);
+    patch_sampler(rsw_second_local, (*rsw_second_local & 0xffff0000u) | local);
+    patch_sampler(rsw_third_local, (*rsw_third_local & 0xffff0000u) | local);
+}
+
 static void boundary_capture(struct accu_result *result)
 {
     (void)result;
@@ -193,11 +202,7 @@ void accu_rdk_sp_write_boundary(struct accu_result *result, unsigned arg)
         if (i % RWB_PER_GEOMETRY == 0) {
             if (!accu_rdp_entry_phase(&BOUNDARY.origin[geometry]))
                 break;
-            accu_install_code(CODE, rsw_image, code_bytes);
-            patch_sampler(rsw_primer_base, *rsw_prepared_primer);
-            patch_sampler(rsw_first_local, (*rsw_first_local & 0xffff0000u) | g.local);
-            patch_sampler(rsw_second_local, (*rsw_second_local & 0xffff0000u) | g.local);
-            patch_sampler(rsw_third_local, (*rsw_third_local & 0xffff0000u) | g.local);
+            install_boundary_sampler(code_bytes, g.local);
         }
         struct row *const r = &BOUNDARY.rows[BOUNDARY.count++];
         r->cell = cell;

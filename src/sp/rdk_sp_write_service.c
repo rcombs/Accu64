@@ -440,3 +440,4 @@ finished:
 }
 
 #include "rdk_sp_write_boundary.inc"
+#include "rdk_sp_tail_rearm.inc"

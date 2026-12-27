@@ -37,12 +37,15 @@
 #define LRP_RDK_WRITE_REVERSE 0x14
 #define LRP_RDK_BOUNDARY_FORWARD 0x15
 #define LRP_RDK_BOUNDARY_REVERSE 0x16
+#define LRP_RDK_REARM_FORWARD 0x17
+#define LRP_RDK_REARM_REVERSE 0x18
 
 #ifndef __ASSEMBLER__
 struct accu_result;
 void accu_rdk_sp_clear(struct accu_result *, unsigned argument);
 void accu_rdk_sp_write_service(struct accu_result *, unsigned argument);
 void accu_rdk_sp_write_boundary(struct accu_result *, unsigned argument);
+void accu_rdk_sp_tail_rearm(struct accu_result *, unsigned argument);
 #endif
 
 #endif

@@ -13,6 +13,7 @@ from scope_mailbox import decode as decode_mailbox
 BASE = 0x400000
 SIZE = 256 * 1024
 PROFILES = (0x15, 0x16)
+REARM_PROFILES = (0x17, 0x18)
 GEOMETRIES = (
     *((offset, 2048, 0, 0x1000) for offset in (
         0, 8, 0x78, 0x80, 0x88, 0x3F8, 0x400, 0x408, 0x478, 0x7F8)),
@@ -23,6 +24,17 @@ GEOMETRIES = (
 HEADER = Struct(f">4s{10 + len(GEOMETRIES)}I")
 ROW = ROWS[3]
 COUNT = len(GEOMETRIES) * 2 * PHASES
+REARM_HEIGHT = 128
+REARM_SCOUT_GEOMETRIES = (
+    *((base + offset, 2048, 28000) for offset in (0, 8, 16, 24, 32, 48, 64, 96, 112, 120)
+      for base in (0, 128)),
+    (0x408, 2048, 28000),
+    *((offset, 1024, 13000) for offset in (0, 8, 0x408)),
+    *((0, width, 1024) for width in (120, 128, 136)),
+)
+REARM_GEOMETRIES = REARM_SCOUT_GEOMETRIES + tuple(
+    (base + offset, 2048, 28000) for offset in (72, 80, 88) for base in (0, 128))
+REARM_TIGHT = (0, 1, 2, 3, 4, 5, 18, 19, 20)
 COMPARISONS = (
     *((f"2048-offset-{GEOMETRIES[i][0]:03x}-minus-008", i, 1) for i in range(10) if i != 1),
     ("2048-aligned-080-minus-000", 3, 0),
@@ -41,6 +53,43 @@ COMPARISONS = (
     ("dmem-minus-imem-408", 23, 7),
 )
 
+REARM_COMPARISONS = (
+    *((f"2048-offset-{REARM_GEOMETRIES[i][0]:03x}-minus-{REARM_GEOMETRIES[i - 1][0]:03x}", i, i - 1)
+      for i in range(1, 20, 2)),
+    *((f"2048-offset-{REARM_GEOMETRIES[i][0]:03x}-minus-{REARM_GEOMETRIES[i - 2][0]:03x}", i, i - 2)
+      for i in range(2, 20)),
+    ("2048-holdout-408-minus-088", 20, 3),
+    ("1024-contained-008-minus-000", 22, 21),
+    ("1024-seam-408-minus-contained-008", 23, 22),
+    ("contained-width-128-minus-120", 25, 24),
+    ("contained-width-136-minus-128", 26, 25),
+)
+REARM_EXTRA_COMPARISONS = (
+    *((f"2048-offset-{REARM_GEOMETRIES[i][0]:03x}-minus-{REARM_GEOMETRIES[i - 1][0]:03x}", i, i - 1)
+      for i in (28, 30, 32)),
+    *((f"2048-offset-{REARM_GEOMETRIES[a][0]:03x}-minus-{REARM_GEOMETRIES[b][0]:03x}", a, b)
+      for a, b in ((27, 12), (29, 27), (31, 29), (14, 31), (28, 13), (30, 28), (32, 30), (15, 32))),
+)
+
+
+def rearm_plan(version):
+    geometries = REARM_SCOUT_GEOMETRIES if version == 2 else REARM_GEOMETRIES
+    return geometries, (len(geometries) + len(REARM_TIGHT)) * PHASES
+
+
+def packetize(offset, width):
+    """Describe the proposed 128-byte cap with a forced split at the page seam."""
+    first = min(width, 2048 - offset)
+    second = width - first
+    sizes = []
+    for span in (first, second):
+        full, tail = divmod(span, 128)
+        sizes.extend([128] * full)
+        if tail:
+            sizes.append(tail)
+    return dict(pages=[first, second] if second else [first], packets=len(sizes), tail=sizes[-1],
+                new_page_starts_with_row_tail=0 < second <= 128)
+
 
 def decode(data):
     mailbox = None
@@ -48,25 +97,40 @@ def decode(data):
         mailbox, data = decode_mailbox(data)
         if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 2536, "RWB1"):
             raise ValueError("Expected a completed #2536 RWB1 mailbox")
-    if len(data) < HEADER.size:
+    if len(data) < 8:
         raise ValueError("Truncated RWB1 header")
-    magic, version, profile, stride, count, flags, duration, primer_address, *state = HEADER.unpack_from(data)
+    version = int.from_bytes(data[4:8], "big")
+    rearm = version in (2, 3)
+    if rearm:
+        geometries, total = rearm_plan(version)
+        header, profiles = Struct(f">4s{10 + total // PHASES}I"), REARM_PROFILES
+    else:
+        header, profiles, total = HEADER, PROFILES, COUNT
+    if len(data) < header.size:
+        raise ValueError("Truncated RWB1 header")
+    magic, version, profile, stride, count, flags, duration, primer_address, *state = header.unpack_from(data)
     origins, video = state[:-3], state[-3:]
-    if (magic != b"RWB1" or version != 1 or profile not in PROFILES or stride != ROW.size
-            or count > COUNT or len(data) != HEADER.size + count * ROW.size
+    if (magic != b"RWB1" or version not in (1, 2, 3) or profile not in profiles or stride != ROW.size
+            or count > total or len(data) != header.size + count * ROW.size
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect RWB1 layout or selector")
 
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(ROW.iter_unpack(data[header.size:])):
         cell, schedule, errors, digest, dest, command, advance, dwell, delay, count_offers, phase, primer_word = w[:12]
-        if cell >= COUNT:
+        if cell >= total:
             raise ValueError("RWB1 cell outside plan")
-        geometry, observer_phase = divmod(cell, 2 * PHASES)
-        observer, requested = divmod(observer_phase, PHASES)
-        offset, width, skip, local = GEOMETRIES[geometry]
-        height = SIZE // width
-        queued = observer == 0
+        if rearm:
+            group, requested = divmod(cell, PHASES)
+            queued = group >= len(geometries)
+            geometry = REARM_TIGHT[group - len(geometries)] if queued else group
+            offset, width, quiet_delay = geometries[geometry]
+            skip, local, height = 2048 - width, 0x1000, REARM_HEIGHT
+        else:
+            geometry, observer_phase = divmod(cell, 2 * PHASES)
+            observer, requested = divmod(observer_phase, PHASES)
+            offset, width, skip, local = GEOMETRIES[geometry]
+            height, group, queued, quiet_delay = SIZE // width, geometry, observer == 0, 28000
         spans = list(zip(w[12:38:2], w[13:38:2], strict=True))
         bank, opening, primer, offer0, offer1, offer2, first_poll, *polls = spans
         last_full0, last_full1, free_full0, free_full1, last_busy, free_busy = polls
@@ -75,23 +139,24 @@ def decode(data):
         idle = span_event(last_busy, free_busy)
         half = delta(*opening)
         stamp = w[42]
-        relative = delta(origins[geometry], stamp)
+        relative = delta(origins[group], stamp)
         realized = 2 * (relative % 3) + half - 1
         bank_age = elapsed(bank, offer0)
         timing = dict(first_service=elapsed(offer0, retire0 if queued else idle),
                       middle_service=elapsed(retire0, retire1), final_service=elapsed(retire1, idle),
                       total_service=elapsed(offer0, idle))
-        plan_ok = (cell == (COUNT - 1 - i if profile == PROFILES[1] else i) and requested == phase
+        plan_ok = (cell == (total - 1 - i if profile == profiles[1] else i) and requested == phase
                    and schedule == (0 if queued else 4) and dest == BASE + offset
                    and command == (skip << 20 | (height - 1) << 12 | (width - 1))
                    and advance == height * (width + skip) and count_offers == (3 if queued else 1)
-                   and dwell == 0 and delay == (0 if queued else 28000))
+                   and dwell == 0 and delay == (0 if queued else quiet_delay))
         phase_ok = (half in (1, 2) and delta(opening[0], stamp) == 4 and phase == realized
                     and relative < 0x80000000 and 0 < delta(*bank) <= 128 and 190 <= bank_age[0] <= 330)
         rows.append(dict(
-            cell=cell, geometry=geometry, schedule="tight-queue" if queued else "late-poll",
+            cell=cell, geometry=geometry, group=group, schedule="tight-queue" if queued else "late-poll",
             flags=errors, signature=digest, destination=dest, offset=offset, width=width, rows=height,
-            skip=skip, bytes=SIZE, source=local, source_wraps=SIZE // 4096, command=command, advance=advance,
+            skip=skip, bytes=height * width, source=local, source_wraps=(height * width) // 4096,
+            command=command, advance=advance, delay=delay,
             phase=phase, realized=realized, plan_ok=plan_ok, phase_ok=phase_ok,
             bank=bank, bank_age=bank_age, opening=opening, phase_stamp=stamp, primer=primer,
             primer_word=primer_word, offer_destinations=[dest + advance * n for n in range(count_offers)],
@@ -102,36 +167,58 @@ def decode(data):
             before=dict(zip(STATE, w[43:51], strict=True)), after=dict(zip(STATE, w[51:59], strict=True)),
             mem_addr=w[59], dram_addr=w[60], bad_address=w[61], bad_value=w[62],
         ))
+        if rearm:
+            rows[-1]["packing_model"] = packetize(offset, width)
 
-    return dict(profile=profile, count=count, flags=flags, duration=duration, origins=origins,
+    return dict(version=version, profile=profile, count=count, flags=flags, duration=duration, origins=origins,
                 vi=video, primer_address=primer_address, mailbox=mailbox, rows=rows)
 
 
 def passed(packet):
-    return (packet["count"] == COUNT and not packet["flags"] and packet["primer_address"] == BASE
+    total = rearm_plan(packet["version"])[1] if packet["version"] >= 2 else COUNT
+    return (packet["count"] == total and not packet["flags"] and packet["primer_address"] == BASE
             and packet["vi"] == [0, 0, 0x03FF0000]
             and (not packet["mailbox"] or passing_result(packet["mailbox"]["result"]))
             and all(row["plan_ok"] and row["phase_ok"] and row["done"] and not row["flags"]
-                    and row["mem_addr"] == row["source"]
+                    and row["mem_addr"] == (row["source"] | (row["bytes"] % 4096))
                     and row["dram_addr"] == row["offer_destinations"][-1] + row["advance"] - row["skip"]
                     for row in packet["rows"]))
 
 
 def contrasts(packet):
-    by_cell = {r["cell"]: r for r in packet["rows"] if not r["flags"]}
+    rearm = packet["version"] >= 2
+    by_cell = {(r["geometry"], r["schedule"], r["phase"]): r for r in packet["rows"] if not r["flags"]}
     results = []
-    for name, high, low in COMPARISONS:
-        for observer in range(2):
+    comparisons = REARM_COMPARISONS if rearm else COMPARISONS
+    if packet["version"] == 3:
+        comparisons += REARM_EXTRA_COMPARISONS
+    for name, high, low in comparisons:
+        for schedule in ("tight-queue", "late-poll"):
             for phase in range(PHASES):
-                slot = observer * PHASES + phase
-                a, b = (by_cell.get(g * 2 * PHASES + slot) for g in (high, low))
+                a, b = (by_cell.get((g, schedule, phase)) for g in (high, low))
                 if a is None or b is None or max(a["bank_age"][0], b["bank_age"][0]) > min(
                         a["bank_age"][1], b["bank_age"][1]):
                     continue
                 bands = {field: [span[0] - b["timing"][field][1], span[1] - b["timing"][field][0]]
                          for field, span in a["timing"].items() if span and b["timing"][field]}
-                results.append(dict(name=name, phase=phase, schedule=a["schedule"],
-                                    cells=[a["cell"], b["cell"]], bands=bands))
+                record = dict(name=name, phase=phase, schedule=schedule, cells=[a["cell"], b["cell"]], bands=bands)
+                if rearm:
+                    record["first_master_ticks_per_row"] = [4 * t / REARM_HEIGHT for t in bands["first_service"]]
+                    record["first_rcp_clocks_per_row"] = [t / 3 for t in record["first_master_ticks_per_row"]]
+                results.append(record)
+    if rearm:
+        for phase in range(PHASES):
+            rows = [by_cell.get((g, "late-poll", phase)) for g in (24, 25, 26)]
+            if (any(r is None for r in rows)
+                    or max(r["bank_age"][0] for r in rows) > min(r["bank_age"][1] for r in rows)):
+                continue
+            short, full, extra = [r["timing"]["first_service"] for r in rows]
+            band = [extra[0] - 2 * full[1] + short[0], extra[1] - 2 * full[0] + short[1]]
+            master = [4 * t / REARM_HEIGHT for t in band]
+            results.append(dict(name="contained-extra-packet-one-beat-difference", phase=phase,
+                                schedule="late-poll", cells=[r["cell"] for r in rows],
+                                bands={"first_service": band}, first_master_ticks_per_row=master,
+                                first_rcp_clocks_per_row=[t / 3 for t in master]))
     return results
 
 
@@ -147,10 +234,13 @@ def main():
             for packet in packets:
                 if not passed(packet):
                     bad = [(row["cell"], row["flags"]) for row in packet["rows"] if row["flags"]]
+                    total = rearm_plan(packet["version"])[1] if packet["version"] >= 2 else COUNT
                     raise ValueError(f"RWB1 selector {packet['profile']:#04x} failed with flags "
-                                     f"{packet['flags']:#04x}, {packet['count']}/{COUNT} visits, {bad}")
+                                     f"{packet['flags']:#04x}, {packet['count']}/{total} visits, {bad}")
         if args.reciprocal:
-            if len(packets) != 2 or {p["profile"] for p in packets} != set(PROFILES):
+            profiles = REARM_PROFILES if packets[0]["version"] >= 2 else PROFILES
+            if (len(packets) != 2 or {p["profile"] for p in packets} != set(profiles)
+                    or len({p["version"] for p in packets}) != 1):
                 raise ValueError("Expected two opposite profiles")
             witnesses = [{row["cell"]: (row["signature"], row["mem_addr"], row["dram_addr"])
                           for row in packet["rows"]} for packet in packets]
