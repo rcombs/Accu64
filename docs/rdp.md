@@ -7386,6 +7386,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swd2.z64 4013 1
 python3 -B tools/check_rdp_short_wrap.py mailbox.bin --check
 ```
 
+#### RDP completion with the wrapping read overlapped or deferred
+
+#4014 SWR1 uses the #4013 draw list, guarded surfaces, short RSP
+prelude and wrapping DMA descriptor. Both arms submit the same
+#1135 bulk list at the matched VI halfline-192 edge. The RSP holds
+the short result in a register and waits for SIG4 before offering
+the long read. The overlap release sets SIG4. In the deferred arm
+SIG4 stays clear until the observer has sampled raw MI.DP. Both
+arms receive the same post-MI.DP SIG4 store and both devices finish
+before acknowledgement.
+
+The fixed cached observer warms its full instruction span and
+trace ledger before waiting for the beam. H_START is zero and AI
+is disabled. END and RSP release are enclosed by individual Count
+brackets. Subsequent cuts are paced from release in 512-Count
+steps. They preserve short and long RSP markers, the coherent
+BUSY cuts and both DRAM cursor reads, and separate terminal CURRENT,
+raw MI.DP and SIG4-store brackets. The overlap BUSY cut must have
+unread DPC bytes and clear MI.DP. The deferred raw-MI.DP cut must
+still show all three long-gate signals clear.
+
+The guest checks the surfaces, guards, short result and final DMA
+witnesses in both arms. It scores both endpoints of the signed
+overlap-minus-deferred END-to-CURRENT and END-to-MI.DP intervals
+against 121,000–126,500 Count. The signed CURRENT-to-MI.DP difference
+is retained as an observation at its actual uncertainty. Selectors
+`1` and `2` run both pair orders, starting with opposite arms.
+Default runs one pair.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swr1.z64 4014 1
+python3 -B tools/check_rdp_wrap_overlap.py mailbox.bin --check
+```
+
+[VR4300 User's Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console qualification](qualification/rdp-commands.md#rdp-completion-with-the-wrapping-read-overlapped-or-deferred)
+
 #### Wrapping read poll pressure
 
 `RUN 1576 1` and `RUN 1576 2` select WPP1 on NTSC with an Expansion Pak.

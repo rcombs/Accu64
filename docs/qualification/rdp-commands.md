@@ -2924,6 +2924,46 @@ the repeated #1137 controls.
 [Fixture and decoder](../rdp.md#autonomous-second-read-timing)
 
 
+## RDP completion with the wrapping read overlapped or deferred
+
+#4014 SWR1 passed all four visits in each independent direct
+SummerCart64 cold boot on the original NTSC console with an
+Expansion Pak. Selector 1 starts with overlap and selector 2
+starts with deferral. Every active arm observed coherent SP
+BUSY before both terminal CURRENT and raw MI.DP. Published
+CURRENT was `2701E0` at both the first and last retained long
+BUSY cuts. The deferred arms held the long gate closed at the
+first raw MI.DP observation. Final cursor, LEN, short result,
+wrapped final row, surface hashes, guards and ACK all passed.
+[Fixture and decoder](../rdp.md#rdp-completion-with-the-wrapping-read-overlapped-or-deferred)
+
+Each interval below is overlap minus deferred in CPU Count.
+The measured release skew relative to the beam-edge upper stamp
+was zero or one Count.
+
+| Boot and pair | END to terminal CURRENT | END to raw MI.DP | Terminal CURRENT to raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 1, first | +123,280…+124,529 | +123,284…+124,525 | −1,243…+1,243 |
+| 1, reversed | +123,279…+124,530 | +123,284…+124,524 | −1,244…+1,243 |
+| 2, first | +123,283…+124,526 | +123,284…+124,525 | −1,240…+1,240 |
+| 2, reversed | +123,282…+124,533 | +123,283…+124,525 | −1,248…+1,241 |
+
+Both END-relative intervals fit 121,000–126,500 Count on both
+boots. The absolute post-CURRENT tail was about 7,050–8,300
+Count in both schedules. Their signed difference spans zero at
+the sampler's resolution. The earlier standalone physical
+receipts give comparable END-relative delays. Its pinned ares
+and Mupen receipts enclose zero for both END-relative contrasts.
+
+The unselected Default dispatch passed its one pair in 165.606 ms
+from USB command to test completion. The independent #4013 SP
+scope passed all eight visits, and the #1050 and #1135 compact
+holdouts passed. Host checks ran 478 tests with 42 optional skips.
+
+The exact ROMs, raw timing apertures and independent holdouts
+are preserved under
+`Accu64Validation/runs/github-issue-12-1741e83a05ea-scoped/`.
+
 ## Wrapping SP DMA poll spacing
 
 WPP2 crosses 42, 43, 44 and 105 NOPs with three first-access phases in
