@@ -92,6 +92,51 @@ python3 -B tools/check_ri_refresh_field.py capture.bin
 
 [Original-console qualification](qualification/timing-state.md#rfh1-cache-refills-before-the-first-vi-field)
 
+### Clean cached load cadence before the first VI field
+
+Cold #2467 selectors `0x21` and `0x22` run CFR1 in reciprocal
+order. The fixture inherits H_SYNC 2047, V_TOTAL zero and the
+startup LEAP and RI_REFRESH, and keeps scanout and DMA idle.
+Each line contributes four aligned LW to consecutive words.
+Each word takes 22 issued instructions, including its share
+of pointer and loop control. An independent integer gap
+separates each LW from its checksum consumer. The short
+same-row and crossing arms start in the same 2 KiB row. The
+crossing arm enters the next row after its fourth line.
+
+The sampler flushes the exact target indices before warming
+the instruction image. The warm arm touches every required
+line at the same addresses. The cached train does no stores.
+The ROM verifies tags, a last same-row primer, every backing
+word and guard, the load checksum, and the final word. A
+guarded DPC origin and three pre-launch BANK edges select the
+opening. Both Count triplets recover elapsed CPU clocks, and
+three post-train BANK edges test the local period through the
+unobserved interval. BANK polling and sample stores stay
+outside the timed train.
+
+The sweep advances three Count ticks over a full inter-refill
+spacing and includes both BANK directions. Short and later
+cuts end at the same instruction PC. There are 96-line and
+uninterrupted 256-line holdouts. A companion 256-line pass
+replaces some ALU fillers with in-register witnesses of the
+first LW return on lines 1, 2, 3, 32, 33 and 34. Each witness
+resolves the Count half. The companion keeps the same demand
+PCs and issued instruction counts. The warm and separated
+quiet controls check its timing at all six openings. The
+scope grades exact warm and verified pre-edge costs. The
+active return shifts are retained with the physical phase
+aperture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cfr-forward.z64 2467 21
+python3 -B tools/scope_mailbox.py select accu64.z64 cfr-reverse.z64 2467 22
+python3 -B tools/check_ri_clean_refill.py forward/mailbox.bin --check --clock
+```
+
+[VR4300 User's Manual §§11.3.2–3, cache refills](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ### Word-store cadence before the first VI field
 
 Select #2467 with parameter 1 for VSC1. This cold scope inherits

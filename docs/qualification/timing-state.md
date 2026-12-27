@@ -2116,6 +2116,47 @@ qualified main run. The reordered `2418 2414 2466 1556` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+## CFR1 clean data refills before the first VI field
+
+Two direct NTSC SummerCart64 cold boots with an Expansion Pak passed
+all 1,196 visits per #2467 selector (`0x21` forward and `0x22`
+reverse). At H_SYNC 2047 with V_TOTAL zero, both boots verified the
+same exact warm and separated quiet results for 406 reciprocal
+visits. Each warm total was 88 CPU clocks per line plus one closing
+clock. At DPC phase 5 the quiet one-line cold cut took 122 clocks.
+The quiet same-row and crossing cuts both took 487 clocks after
+four lines. On the fifth cut they took 608 and 616 clocks,
+respectively, as the second train entered the next 2 KiB row.
+[Fixture and decoder](../refresh.md#clean-cached-load-cadence-before-the-first-vi-field)
+
+The companion 256-line train observed individual first-word returns
+at the same demand PCs and instruction cadence as the main train.
+At a falling BANK anchor, both schedule coordinates below used DPC
+phase 5 and the same Count half. Each cell reports CPU clocks in
+forward / reverse order.
+
+| Programmed Count offset from anchor | First LW return from launch | Return gap 32 to 33 | Return gap 33 to 34 | Enclosing 256 lines |
+| ---: | ---: | ---: | ---: | ---: |
+| 1954 | 35 / 35 | 122 / 122 | 144 / 142 | 31471 / 31469 |
+| 1972 | 92 / 94 | 170 / 169 | 121 / 122 | 31553 / 31555 |
+
+The first return shifted by 57 and 59 CPU clocks. The later excess
+moved from line 34 to line 33, with the preceding gap growing by 48
+and 47 clocks. The enclosing train grew by 82 and 86 clocks.
+Across each boot all 1,196 BANK brackets withheld from the clock fit
+intersected the fitted projection. Near the transition, actual launch
+apertures can overlap multiple outcomes. Their clocks and phase
+coordinates are retained as observations. Warm and verified quiet
+timings and structural checks contribute to the ROM verdict.
+
+The inherited #2467 parameter-zero RFH1 holdout passed 1,728 visits.
+All visit identities, values and statuses matched the archived cold
+control, and the final quiet timing values were within its recorded
+ranges. The #2418 RVZ1 compact Default holdout passed all eight arms.
+The scoped ROMs, receipts, raw packets, reciprocal comparison, and
+the phase468 reproducer verification are preserved in
+`Accu64Validation/runs/prefield-clean-refill-cadence-df99c5f51cc9-scoped/`.
+
 ## VSC1 word-store cadence with VI off
 
 Two independent direct NTSC SummerCart64 cold boots with an Expansion
