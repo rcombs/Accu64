@@ -1,14 +1,16 @@
-#include "ri_dirty_full_layout.h"
+#include "ri_dirty_full_grid.h"
 
 enum { DFS_MAGIC = 0x44465331, DFS_BAD_CLOCK = 0x1000, DFS_BAD_MASK = 0x2000, DFS_BAD_TIMING = 0x4000 };
 enum { DFS_QUIET = 768, DFS_SHIFTED = 1536, DFS_SHORT = 32 };
 static const uint16_t dfs_cuts[] = {DFS_SHORT, 511, 512, 513, 1024, 4096, DFS_LINES};
-static const uint16_t dfs_leads[] = {DFS_QUIET, DFS_SHIFTED};
+static const uint16_t dfs_shifted_cuts[] = {
+    DFS_SHORT, 511, 511, 512, 512, 513, 513, 1024, 4096, DFS_LINES, DFS_LINES,
+};
 static const uint8_t dfs_phases[] = {1, 4};
 enum {
-    DFS_CUTS = ARRAY_COUNT(dfs_cuts), DFS_BODIES = 2 * DFS_CUTS,
-    DFS_PLANS = ARRAY_COUNT(dfs_leads) * ARRAY_COUNT(dfs_phases),
-    DFS_GROUP = DFS_PLANS * DFS_BODIES, DFS_ROWS = 2 * DFS_GROUP,
+    DFS_QUIET_ROWS = 2 * ARRAY_COUNT(dfs_cuts),
+    DFS_PHASE_ROWS = DFS_QUIET_ROWS + 2 * ARRAY_COUNT(dfs_shifted_cuts),
+    DFS_GROUP = ARRAY_COUNT(dfs_phases) * DFS_PHASE_ROWS, DFS_ROWS = 2 * DFS_GROUP,
 };
 
 struct dfs_sample {
@@ -35,7 +37,8 @@ extern const uint32_t dfs_image[];
 #define DFS_PACKET (*(struct dfs_packet *)ACCU_SCRATCH(probe_packet))
 #define DFS_WORK ((volatile struct dfs_sample *)UncachedAddr(ACCU_SCRATCH(dsr_live)))
 #define DFS_RAM ((volatile uint32_t *)UncachedAddr((void *)DFS_TARGET))
-_Static_assert(offsetof(struct dfs_sample, anchor) == DFS_ANCHOR &&
+_Static_assert(offsetof(struct dfs_sample, options) == DFS_OPTIONS &&
+               offsetof(struct dfs_sample, anchor) == DFS_ANCHOR &&
                offsetof(struct dfs_sample, open) == DFS_OPEN &&
                offsetof(struct dfs_sample, post) == DFS_POST &&
                offsetof(struct dfs_sample, done) == DFS_DONE && sizeof(struct dfs_sample) <= DFS_SAVED &&
@@ -53,7 +56,7 @@ _Static_assert(DFS_TARGET - 16 >= ACCU_SCRATCH_BASE + ACCU_dsr_live_OFFSET + DSR
 static unsigned dfs_check(const struct dfs_row *r, const struct dfs_packet *p)
 {
     const struct dfs_sample *const s = &r->sample;
-    const bool cold = s->options & 1;
+    const bool cold = s->options & DFS_COLD_ENTRY;
     const unsigned resident = r->lines < DSR_CACHE / 16 ? r->lines : DSR_CACHE / 16;
     const uint32_t planned = s->grid + s->lead;
     const uint32_t opening = planned + ((r->phase >> 1) + 3 - (planned - p->origin) % 3) % 3;
@@ -61,8 +64,7 @@ static unsigned dfs_check(const struct dfs_row *r, const struct dfs_packet *p)
     if (!s->done || !dsr_taps(s->open, 4) || !dsr_taps(s->entry, 4) ||
         !dsr_taps(s->terminal, 3) || !dsr_taps(s->drain, 3) ||
         s->open[2] != opening || 2 * ((opening - p->origin) % 3) + dsr_count_half(s->open) != r->phase ||
-        !dsr_grid_near(s->grid, s->anchor.count.hi) ||
-        (s->options & 2 && (s->grid - s->epoch) % (3 * DSR_BANK_PERIOD)) ||
+        !dfs_grid_valid(s->epoch, s->grid, s->anchor.count.hi, s->options) ||
         !rfh_ri(s->anchor.ri, p->ri) || !!(s->anchor.ri & BANK) != r->bank ||
         s->anchor.count.hi - s->anchor.count.lo > 96 ||
         s->prime[1] - s->prime[0] > 64 || s->prime[1] - s->anchor.count.hi >= s->lead ||
@@ -102,66 +104,65 @@ static void dfs_visit(struct dfs_packet *p, struct dfs_row *r)
     p->flags |= r->flags;
 }
 
-static void dfs_project(struct dfs_packet *p)
+static bool dfs_project_group(struct dfs_packet *p, unsigned group)
 {
     /* Only the separate register shots contribute cutoff bounds.
        A raw stream anchor labels an opportunity without training
-       the oscillator or assigning phase from elapsed stream time. */
+       the oscillator. Give each BANK group its own time origin
+       and held-out edges to keep its clock span local. */
     struct dsh_fit *const fit = (void *)(p + 1);
-    const uint32_t zero = p->rows[0].sample.anchor.count.hi;
+    struct dfs_row *const rows = p->rows + group * DFS_GROUP;
+    const struct dsh_marker *const markers = p->markers + group * DSR_CLOCK_MARKERS;
+    const uint32_t zero = rows[0].sample.anchor.count.hi;
     uint32_t prior = zero;
     unsigned line = 0, marker = 0;
-    for (unsigned i = 0; i < p->count; ++i) {
-        if (!dsh_label(p->rows[i].sample.anchor.count.hi, &prior, &line))
-            goto bad_clock;
+    for (unsigned i = 0; i < DFS_GROUP; ++i) {
+        if (!dsh_label(rows[i].sample.anchor.count.hi, &prior, &line))
+            return false;
         fit->line[i] = line + 1;
-        const unsigned emitted = (i / DFS_GROUP) * DSR_CLOCK_MARKERS +
-            (i % DFS_GROUP + 1) * DSR_CLOCK_MARKERS / DFS_GROUP;
+        const unsigned emitted = (i + 1) * DSR_CLOCK_MARKERS / DFS_GROUP;
         for (; marker < emitted; ++marker) {
-            const struct dsr_clock_marker *const m = &p->markers[marker].sample;
+            const struct dsr_clock_marker *const m = &markers[marker].sample;
             for (unsigned j = 0; j < RCS_PRE_COUNT; ++j)
                 if (!dsh_label(m->pre[j].hi, &prior, &line))
-                    goto bad_clock;
-            if (!dsh_marker_bound(&fit->strobe[marker], m, zero, line + 1,
-                                  marker % DSR_CLOCK_MARKERS % 5 == 4))
-                goto bad_clock;
+                    return false;
+            if (!dsh_marker_bound(&fit->strobe[marker], m, zero, line + 1, marker % 5 == 4))
+                return false;
             for (unsigned j = 0; j < RCS_POST_COUNT; ++j)
                 if (!dsh_label(m->post[j].hi, &prior, &line))
-                    goto bad_clock;
+                    return false;
         }
     }
-    if (marker != DSH_MARKERS || p->marker_count != marker || !dsh_fit_projections(fit))
-        goto bad_clock;
-    for (unsigned i = 0; i < p->count; ++i) {
-        struct dfs_row *const r = &p->rows[i];
+    if (marker != DSR_CLOCK_MARKERS || !dsh_fit_projections(fit, marker))
+        return false;
+    for (unsigned i = 0; i < DFS_GROUP; ++i) {
+        struct dfs_row *const r = &rows[i];
         const unsigned first = fit->line[i];
-        const struct dsh_window edge = dsh_project(fit, first);
+        const struct dsh_window edge = dsh_project(fit, marker, first);
         if (edge.lo == INT32_MIN || edge.hi == INT32_MAX || edge.lo > edge.hi)
-            goto bad_clock;
+            return false;
         const int shifted = (int)first * DSH_PERIOD_HALF -
             4 * (int32_t)(r->sample.open[2] - zero) - 2 * (int)dsr_count_half(r->sample.open);
         r->first_lo = edge.lo + shifted;
         r->first_hi = edge.hi + shifted;
         if (r->first_lo <= 0)
-            goto bad_clock;
+            return false;
         if (r->sample.lead == DFS_QUIET && r->lines == DFS_SHORT) {
             /* The independently projected first strobe must fall
                beyond the quiet prefix and its drain. */
             const struct dfs_sample *const s = &r->sample;
-            const unsigned terminal = 1598 + 51 * (s->options & 1);
+            const unsigned terminal = 1598 + 51 * !!(s->options & DFS_COLD_ENTRY);
             if (r->first_lo <= (int)(2 * (terminal + 8)))
-                goto bad_clock;
+                return false;
             if (dsr_clocks(s->open, s->terminal) != terminal)
                 r->flags |= DFS_BAD_TIMING;
         }
-        if (dsr_clocks(r->sample.open, r->sample.entry) != (r->sample.options & 1 ? 55 : 5) ||
+        if (dsr_clocks(r->sample.open, r->sample.entry) != (r->sample.options & DFS_COLD_ENTRY ? 55 : 5) ||
             dsr_clocks(r->sample.terminal, r->sample.drain) != 2)
             r->flags |= DFS_BAD_TIMING;
         p->flags |= r->flags;
     }
-    return;
-bad_clock:
-    p->flags |= DFS_BAD_CLOCK;
+    return true;
 }
 
 static void dfs_restore(void)
@@ -201,7 +202,7 @@ static void dfs_run(struct accu_result *result, unsigned parameter)
     struct dfs_packet *const p = &DFS_PACKET;
     memset(p, 0, sizeof *p);
     p->magic = DFS_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->parameter = parameter;
     p->expected = DFS_ROWS;
     p->elapsed = refresh_count();
@@ -235,26 +236,28 @@ static void dfs_run(struct accu_result *result, unsigned parameter)
     accu_install_code(ACCU_SCRATCH(dsr_code), dfs_image, DSR_CODE_BYTES);
     accu_install_code(ACCU_SCRATCH(grant_release_code), ros_sampler, RCD_BYTES);
     const bool reverse = parameter == DFS_REVERSE;
-    uint32_t epoch = 0;
     unsigned mark = 0;
     for (unsigned i = 0; i < DFS_ROWS; ++i) {
         if (i % DFS_GROUP == 0)
             mark = 0;
         const unsigned cell = reverse ? DFS_ROWS - 1 - i : i;
         const unsigned slot = cell % DFS_GROUP;
-        const unsigned plan = slot / DFS_BODIES;
-        const bool first = i % DFS_BODIES == 0;
+        const unsigned phase_slot = slot % DFS_PHASE_ROWS;
+        const bool shifted = phase_slot >= DFS_QUIET_ROWS;
+        const unsigned cut = (phase_slot - (shifted ? DFS_QUIET_ROWS : 0)) / 2;
+        const bool second = i & 1;
+        const uint16_t *const cuts = shifted ? dfs_shifted_cuts : dfs_cuts;
+        const bool repeat = shifted && cut && cuts[cut] == cuts[cut - 1];
         struct dfs_row *const r = &p->rows[p->count++];
         r->bank = cell / DFS_GROUP;
-        r->phase = dfs_phases[plan / ARRAY_COUNT(dfs_leads)];
-        r->lines = dfs_cuts[slot / 2 % DFS_CUTS];
-        r->sample.lead = dfs_leads[plan % ARRAY_COUNT(dfs_leads)];
+        r->phase = dfs_phases[slot / DFS_PHASE_ROWS];
+        r->lines = cuts[cut];
+        r->sample.lead = shifted ? DFS_SHIFTED : DFS_QUIET;
         r->sample.end = DFS_TARGET + 16 * r->lines;
-        r->sample.epoch = first ? 0 : epoch;
-        r->sample.options = (slot & 1) | (!first ? 2 : 0);
+        r->sample.epoch = second ? p->rows[i - 1].sample.anchor.count.hi : 0;
+        r->sample.options = (slot & 1 ? DFS_COLD_ENTRY : 0) |
+            (second ? DFS_PAIR_SECOND : 0) | (repeat ? DFS_REPEAT : 0);
         dfs_visit(p, r);
-        if (first)
-            epoch = r->sample.anchor.count.hi;
 
         const unsigned emitted = (i % DFS_GROUP + 1) * DSR_CLOCK_MARKERS / DFS_GROUP;
         for (; mark < emitted; ++mark) {
@@ -263,7 +266,8 @@ static void dfs_run(struct accu_result *result, unsigned parameter)
             p->flags |= m->flags;
         }
     }
-    if (!p->flags)
-        dfs_project(p);
+    if (!p->flags && (p->count != DFS_ROWS || p->marker_count != DSH_MARKERS ||
+                      !dfs_project_group(p, 0) || !dfs_project_group(p, 1)))
+        p->flags |= DFS_BAD_CLOCK;
     accu_exact(result, p->flags, 0);
 }

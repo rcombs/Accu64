@@ -10,10 +10,16 @@
 #define DFS_LINES 8192
 #define DFS_ENTRY_OFF 0x400
 #define DFS_STORE_OFF 0x440
+#define DFS_LOCAL_PERIODS 768
+#define DFS_LOCAL_WINDOW 64
+#define DFS_COLD_ENTRY 1
+#define DFS_PAIR_SECOND 2
+#define DFS_PAIR_GRID 4
+#define DFS_REPEAT 8
 #define DFS_LEAD 0
 #define DFS_END 4
 #define DFS_EPOCH 8
-#define DFS_COLD 12
+#define DFS_OPTIONS 12
 #define DFS_ANCHOR 16
 #define DFS_GRID 28
 #define DFS_OPEN 32

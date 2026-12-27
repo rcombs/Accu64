@@ -3,6 +3,7 @@
 
 import argparse
 from collections import defaultdict
+from itertools import product
 import json
 from math import ceil, floor
 from pathlib import Path
@@ -16,9 +17,18 @@ from scope_mailbox import decode as decode_mailbox
 ROW = Struct(">4I2i33I")
 SHORT, QUIET, SHIFTED = 32, 768, 1536
 CUTS = (SHORT, 511, 512, 513, 1024, 4096, 8192)
-LEADS = {1: (512, SHIFTED), 2: (QUIET, SHIFTED)}
+SHIFTED_CUTS = (SHORT, 511, 511, 512, 512, 513, 513, 1024, 4096, 8192, 8192)
 PHASES = (1, 4)
-ROWS = 2 * len(PHASES) * 2 * len(CUTS) * 2
+LOCAL_PERIODS = 768
+
+
+def schedule(version, profile):
+    quiet = 512 if version == 1 else QUIET
+    cuts = ((quiet, CUTS), (SHIFTED, SHIFTED_CUTS if version == 3 else CUTS))
+    plan = [(bank, phase, lead, lines, cold, int(i > 0 and series[i - 1] == lines))
+            for bank in range(2) for phase in PHASES for lead, series in cuts
+            for i, lines in enumerate(series) for cold in (0, 1)]
+    return plan[::-1] if profile == 32 else plan
 
 
 def decode(data):
@@ -32,28 +42,27 @@ def decode(data):
     h = HEADER.unpack_from(data)
     magic, version, profile, flags, complete, expected, marker_count, elapsed = h[:8]
     code, entry, store, target, origin, initial_ri, final_ri, busy_before, busy_after = h[8:17]
-    marker_offset = HEADER.size + ROWS * ROW.size
-    if (magic != b"DFS1" or version not in LEADS or profile not in (31, 32) or expected != ROWS
+    plan = schedule(version, profile)
+    marker_offset = HEADER.size + len(plan) * ROW.size
+    if (magic != b"DFS1" or version not in (1, 2, 3) or profile not in (31, 32) or expected != len(plan)
             or complete > expected or marker_count > 2 * MARKERS_PER_BANK
             or len(data) != marker_offset + marker_count * MARKER.size
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid DFS1 packet layout or selector")
-    plan = tuple((bank, phase, lead, lines, cold) for bank in range(2) for phase in PHASES
-                 for lead in LEADS[version] for lines in CUTS for cold in (0, 1))
-    if profile == 32:
-        plan = plan[::-1]
     rows = []
     for index, w in enumerate(ROW.iter_unpack(data[HEADER.size:HEADER.size + complete * ROW.size])):
         bank, phase, lines, bad, first_lo, first_hi = w[:6]
         s = w[6:]
         lead, limit, epoch, options = s[:4]
-        if ((bank, phase, lead, lines, options & 1) != plan[index] or limit != target + 16 * lines
-                or bool(options & 2) != (index % (2 * len(CUTS)) != 0)):
+        second = bool(index % 2 if version == 3 else index % (2 * len(CUTS)))
+        if ((bank, phase, lead, lines, options & 1, int(bool(options & 8))) != plan[index]
+                or limit != target + 16 * lines or bool(options & 2) != second):
             raise ValueError(f"Unexpected DFS1 plan at row {index}")
         opening, landing, terminal, drain = s[8:11], s[11:14], s[14:17], s[17:20]
         rows.append(dict(index=index, bank=bank, first_bank=bank ^ 1, phase=phase,
                          count_half=half(opening), rcp_residue=phase % 3,
-                         lines=lines, lead=lead, cold=bool(options & 1),
+                         lines=lines, lead=lead, cold=bool(options & 1), repeat=bool(options & 8),
+                         pair_second=second, pair_grid=bool(options & 4),
                          flags=bad, first_half_clocks=[first_lo, first_hi], epoch=epoch, grid=s[7],
                          anchor=s[4:7], open=opening, entry=landing, terminal=terminal, drain=drain,
                          post=s[20:23], prime=s[23:26], dirty_mask=s[26] & 0xff00,
@@ -82,10 +91,9 @@ def decode(data):
                 video=dict(saved=h[17:25], before=h[25:33], restored=h[33:41]), rows=rows, markers=marks)
 
 
-def project(report):
-    report["clock"] = clock_bounds(report)
-    period_lo, period_hi = [4 * period for period in report["clock"]["strobe_period"]]
-    for row in report["rows"]:
+def project_counts(rows, clock):
+    period_lo, period_hi = [4 * period for period in clock["strobe_period"]]
+    for row in rows:
         if "strobes" not in row:
             continue
         first_lo, first_hi = row["strobes"][0]
@@ -103,32 +111,76 @@ def project(report):
         }
 
 
+def project(report):
+    if report["version"] < 3:
+        report["clock"] = clock_bounds(report)
+        project_counts(report["rows"], report["clock"])
+        return
+
+    fits = []
+    for bank in range(2):
+        rows = [r for r in report["rows"] if r["bank"] == bank]
+        markers = [m for m in report["markers"] if m["bank"] == bank]
+        clock = clock_bounds(dict(rows=rows, markers=markers))
+        project_counts(rows, clock)
+        fits.append(clock)
+
+    report["clock"] = dict(banks=fits)
+    for key in ("period", "strobe_period"):
+        report["clock"][key] = [min(fit[key][0] for fit in fits), max(fit[key][1] for fit in fits)]
+    for key in ("training", "withheld", "strobe_withheld"):
+        report["clock"][key] = sum(fit[key] for fit in fits)
+    for key in ("contradictions", "strobe_contradictions"):
+        report["clock"][key] = [(bank, value) for bank, fit in enumerate(fits) for value in fit[key]]
+
+
+def coordinates(row):
+    return tuple(row[field] for field in ("bank", "phase", "lead", "lines", "cold"))
+
+
+def compare(key, left, right):
+    a, b = (r["strobes"][0] for r in (left, right))
+    rom_a, rom_b = (r["first_half_clocks"] for r in (left, right))
+    slots = [[ceil((age - 1) / 3) for age in bounds] for bounds in (a, b)]
+    separation = max(abs(a[0] - b[1]), abs(a[1] - b[0]))
+    return dict(plan=key, indices=[left["index"], right["index"]], repeats=[left["repeat"], right["repeat"]],
+                first_half_clocks=[a, b], rom_first_half_clocks=[rom_a, rom_b],
+                fractional_overlap=max(a[0], b[0]) <= min(a[1], b[1]),
+                rom_overlap=max(rom_a[0], rom_b[0]) <= min(rom_a[1], rom_b[1]),
+                slots=slots, same_first_slot=slots[0][0] == slots[0][1] == slots[1][0] == slots[1][1],
+                maximum_separation_half_clocks=separation, within_one_rcp_clock=separation <= 3,
+                terminal_clocks=[left["terminal_clocks"], right["terminal_clocks"]],
+                terminal_delta=right["terminal_clocks"] - left["terminal_clocks"])
+
+
 def paired(forward, reverse):
-    """Compare the same plan in both orders and retain its realized edge apertures."""
+    """Compare all reciprocal visits with the same plan, including independent repeats."""
     if (forward["profile"], reverse["profile"]) != (31, 32) or forward["version"] != reverse["version"]:
         raise ValueError("Expected matching DFS1 forward and reverse packet versions")
-    rows = defaultdict(dict)
-    for report in (forward, reverse):
+    rows = defaultdict(lambda: ([], []))
+    for order, report in enumerate((forward, reverse)):
         for row in report["rows"]:
-            key = tuple(row[field] for field in ("bank", "phase", "lead", "lines", "cold"))
             if "strobes" in row:
-                rows[key][report["profile"]] = row
-    pairs = []
-    for key, cohort in rows.items():
-        if 31 not in cohort or 32 not in cohort:
-            continue
-        fwd, rev = cohort[31], cohort[32]
-        a, b = (r["strobes"][0] for r in (fwd, rev))
-        rom_a, rom_b = (r["first_half_clocks"] for r in (fwd, rev))
-        slots = [[ceil((age - 1) / 3) for age in bounds] for bounds in (a, b)]
-        pairs.append(dict(plan=key, indices=[fwd["index"], rev["index"]],
-                          first_half_clocks=[a, b], rom_first_half_clocks=[rom_a, rom_b],
-                          fractional_overlap=max(a[0], b[0]) <= min(a[1], b[1]),
-                          rom_overlap=max(rom_a[0], rom_b[0]) <= min(rom_a[1], rom_b[1]),
-                          slots=slots, same_first_slot=slots[0][0] == slots[0][1] == slots[1][0] == slots[1][1],
-                          terminal_clocks=[fwd["terminal_clocks"], rev["terminal_clocks"]],
-                          terminal_delta=rev["terminal_clocks"] - fwd["terminal_clocks"]))
-    return pairs
+                rows[coordinates(row)][order].append(row)
+    return [compare(key, a, b) for key, cohort in rows.items() for a, b in product(*cohort)]
+
+
+def local_comparisons(report):
+    rows = report["rows"]
+    warm_cold = []
+    visits = defaultdict(dict)
+    for first, second in zip(rows[::2], rows[1::2]):
+        if "strobes" in first and "strobes" in second:
+            warm, cold = (second, first) if first["cold"] else (first, second)
+            comparison = compare(coordinates(warm)[:-1], warm, cold)
+            comparison["anchor_distance_count"] = (second["anchor"][1] - first["anchor"][1]) % (1 << 32)
+            comparison["projected"] = second["pair_grid"]
+            warm_cold.append(comparison)
+    for row in rows:
+        if "strobes" in row:
+            visits[coordinates(row)][row["repeat"]] = row
+    repeats = [compare(key, cohort[False], cohort[True]) for key, cohort in visits.items() if len(cohort) == 2]
+    return dict(warm_cold=warm_cold, repeats=repeats)
 
 
 def check(report):
@@ -141,7 +193,7 @@ def check(report):
     if (report["clock"]["contradictions"] or report["clock"]["strobe_contradictions"]
             or not report["clock"]["strobe_withheld"]):
         raise ValueError("DFS1 marker or BANK-bracket holdout failed")
-    for row in report["rows"]:
+    for i, row in enumerate(report["rows"]):
         resident = min(row["lines"], 512)
         lo, hi = row["first_half_clocks"]
         fine_lo, fine_hi = row["strobes"][0]
@@ -151,7 +203,15 @@ def check(report):
                 or (row["evicted"], row["retained"], row["tags"]) != (row["lines"] - resident, resident, resident)
                 or not 0 < lo <= hi or lo > fine_hi or hi < fine_lo):
             raise ValueError(f"DFS1 row {row['index']} failed")
-        if report["version"] == 2:
+        if report["version"] == 3:
+            epoch = report["rows"][i - 1]["anchor"][1] if row["pair_second"] else 0
+            gap = (row["grid"] - epoch) % (1 << 32)
+            anchor = row["anchor"][1]
+            valid = (row["pair_second"] and 0 < gap <= LOCAL_PERIODS * PERIOD and gap % PERIOD == 0
+                     and abs(relative(row["grid"], anchor)) <= 64) if row["pair_grid"] else row["grid"] == anchor
+            if row["epoch"] != epoch or not valid:
+                raise ValueError(f"DFS1 row {row['index']} has an invalid local grid")
+        if report["version"] >= 2:
             quiet = row["lead"] == QUIET and row["lines"] == SHORT
             shifted = row["lead"] == SHIFTED and row["lines"] == SHORT
             if (row["entry_clocks"] != (55 if row["cold"] else 5) or row["drain_clocks"] != 2
@@ -171,6 +231,8 @@ def main():
         report = decode(args.packet.read_bytes())
         try:
             project(report)
+            if report["version"] == 3:
+                report["local_comparisons"] = local_comparisons(report)
         except ValueError as error:
             report["clock_error"] = str(error)
         if args.reverse:

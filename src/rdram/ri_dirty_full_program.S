@@ -59,8 +59,8 @@ dfs_image:
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
-    lw      $s8,DFS_COLD($s0)
-    andi    $t0,$s8,1
+    lw      $s8,DFS_OPTIONS($s0)
+    andi    $t0,$s8,DFS_COLD_ENTRY
     li      $t1,DSR_CODE+DFS_ENTRY_OFF
     beqz    $t0,1f
      nop
@@ -72,8 +72,6 @@ dfs_image:
     sw      $t0,DFS_I_BEFORE($s0)
     sync
 
-    ori     $k0,$zero,16
-.Lseek:
     beqz    $a3,.Lfall
      nop
     sru_refresh_poll 1024
@@ -86,31 +84,15 @@ dfs_image:
      lw     $a1,16($t9)
     move    $s5,$v0
     move    $s6,$t7
-    andi    $t0,$s8,2
+    andi    $t0,$s8,DFS_PAIR_SECOND
     beqz    $t0,.Laligned
      move   $s7,$s6
-    /* Resume a cohort on its first Count grid, as in DSR1. */
-    subu    $t2,$s6,$a2
-    addiu   $t2,$t2,DSR_BANK_PERIOD/2
-    ori     $t3,$zero,DSR_BANK_PERIOD
-    divu    $zero,$t2,$t3
-    mflo    $t2
-    ori     $t4,$zero,3
-    nop
-    divu    $zero,$t2,$t4
-    mfhi    $t4
-    beqz    $t4,1f
-     addiu  $k0,$k0,-1
-    bnez    $k0,.Lseek
+    b       .Lproject
      nop
-    b       .Lreturn
-     nop
-1:  multu   $t2,$t3
-    mflo    $t2
-    addu    $s7,$a2,$t2
 .Laligned:
     record  DFS_ANCHOR,$s5,$s6,$a1
     sw      $s7,DFS_GRID($s0)
+    sw      $s8,DFS_OPTIONS($s0)
     lw      $t3,DFS_LEAD($s0)
 
     /* Evict inherited RDRAM rows in every bank and witness the
@@ -289,6 +271,35 @@ dfs_image:
     ld      $s7,DFS_SAVED+64($t0)
     ld      $s8,DFS_SAVED+72($t0)
     jr      $ra
+     nop
+
+    .org dfs_image+0x700
+.Lproject:
+    /* Resume only the immediately preceding warm/cold partner's
+       grid. A local edge always supplies a usable launch if the
+       projection exceeds its period cap or original Count guard. */
+    subu    $t2,$s6,$a2
+    addiu   $t2,$t2,DSR_BANK_PERIOD/2
+    ori     $t3,$zero,DSR_BANK_PERIOD
+    divu    $zero,$t2,$t3
+    mflo    $t2
+    beqz    $t2,.Laligned
+     sltiu  $t4,$t2,DFS_LOCAL_PERIODS+1
+    beqz    $t4,.Laligned
+     nop
+    multu   $t2,$t3
+    mflo    $t0
+    addu    $t0,$a2,$t0
+    subu    $t4,$t0,$s6
+    addiu   $t4,$t4,DFS_LOCAL_WINDOW
+    sltiu   $t4,$t4,2*DFS_LOCAL_WINDOW+1
+    beqz    $t4,.Laligned
+     nop
+    /* The guarded DPC gate rounds the resulting opening to the
+       requested residue. No further BANK opportunity is needed. */
+    move    $s7,$t0
+    ori     $s8,$s8,DFS_PAIR_GRID
+    b       .Laligned
      nop
     .org dfs_image+DSR_CODE_BYTES
     .set pop

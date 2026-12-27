@@ -63,10 +63,10 @@ static int dsh_round_rate(struct ros_fraction rate, int steps, bool up)
            (numerator % rate.denominator < 0 && !up);
 }
 
-static struct dsh_window dsh_project(const struct dsh_fit *fit, unsigned line)
+static struct dsh_window dsh_project(const struct dsh_fit *fit, unsigned count, unsigned line)
 {
     struct dsh_window out = {INT32_MIN, INT32_MAX};
-    for (unsigned i = 0; i < DSH_MARKERS; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const struct dsh_strobe *const s = &fit->strobe[i];
         if (s->withheld)
             continue;
@@ -85,10 +85,10 @@ static struct dsh_window dsh_project(const struct dsh_fit *fit, unsigned line)
     return out;
 }
 
-static bool dsh_fit_projections(struct dsh_fit *fit)
+static bool dsh_fit_projections(struct dsh_fit *fit, unsigned count)
 {
     fit->drift = (struct ros_rates){0};
-    for (unsigned i = 0; i < DSH_MARKERS; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const struct dsh_strobe *const a = &fit->strobe[i];
         if (a->withheld)
             continue;
@@ -105,10 +105,10 @@ static bool dsh_fit_projections(struct dsh_fit *fit)
     }
     if (!fit->drift.low.denominator || !fit->drift.high.denominator)
         return false;
-    for (unsigned i = 0; i < DSH_MARKERS; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const struct dsh_strobe *const s = &fit->strobe[i];
         if (s->withheld) {
-            const struct dsh_window predicted = dsh_project(fit, s->line);
+            const struct dsh_window predicted = dsh_project(fit, count, s->line);
             if (predicted.lo > s->at.hi || predicted.hi < s->at.lo)
                 return false;
         }
@@ -138,7 +138,7 @@ static bool dsh_fit_clock(const struct dsh_packet *p, struct dsh_fit *fit, uint3
                 return false;
         ++marker;
     }
-    return marker == DSH_MARKERS && dsh_fit_projections(fit);
+    return marker == DSH_MARKERS && dsh_fit_projections(fit, DSH_MARKERS);
 }
 
 static unsigned dsh_quiet_half(unsigned lines)
@@ -183,7 +183,8 @@ static unsigned dsh_grade_row(const struct dsh_fit *fit, uint32_t zero, unsigned
         return clocks == dsh_quiet_half(r->lines) / 2 ? DSH_UNIQUE : DSH_CONTRADICTION;
     const unsigned line = fit->line[i];
     const int open = 4 * (int32_t)(r->sample.open[2] - zero) + 2 * dsr_count_half(r->sample.open);
-    const struct dsh_window first = dsh_project(fit, line), second = dsh_project(fit, line + 1);
+    const struct dsh_window first = dsh_project(fit, DSH_MARKERS, line);
+    const struct dsh_window second = dsh_project(fit, DSH_MARKERS, line + 1);
     if (first.lo == INT32_MIN || first.hi == INT32_MAX || second.lo == INT32_MIN || second.hi == INT32_MAX ||
         first.lo > first.hi || second.lo > second.hi || first.hi - first.lo > 160 || second.hi - second.lo > 160)
         return DSH_NO_CLOCK;
