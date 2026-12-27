@@ -3705,6 +3705,71 @@ These checks test for a resolvable local extremum with the declared
 polling resolution. [RSP Programmer’s Guide, DMA Wait](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
 · [VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+#### CPU-issued IMEM clear offers and drain
+
+RSC1 uses #2536 parameters `10` and `11` for the forward and reverse
+clear matrix. Parameter `12` samples the two four-offer short controls.
+All parameters are hexadecimal.
+
+The CPU issues SP_WR_LEN from a fixed, warm instruction image while
+the RSP is halted and IMEM holds zeros. The offer order follows
+[`rsp_bzero_async`, `boot/ipl3.c`](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/ipl3.c).
+It waits on DMA_FULL before each MEM_ADDR, DRAM_ADDR and WR_LEN
+sequence, then waits on DMA_BUSY after the last offer. The register-only
+control writes the same DRAM address in the final store slot to omit
+the transfer. The tight poll has no programmed dwell. The spaced arm
+adds a 48-iteration register delay only after a busy poll. The loader
+fetches its polling instructions from cartridge ROM. The fixture
+preserves the MMIO order with a bounded cached polling path. The
+measurements cover the offer train and drain, with the boot's edge
+stores, cartridge fetches and later stage-2 setup outside the interval.
+
+The short train issues one, two, four or eight 192-byte one-row
+descriptors. The first starts at `0x4d6108` or `0x4d67c8`, in
+physical RDRAM. All eight descriptors fit in the initial 2 KiB
+address interval at the first location. At the second the first
+descriptor crosses the next 2 KiB boundary.
+
+The long arms replay the independent descriptor groups from the
+8 MiB boot clear with zero skip. The first group starts at
+`0x400408` and issues three `0xfffff` words followed by
+`0xdefff` and `0xbf7`. The second starts at `0x3e7008` with
+four `0xfffff` words. It moves the two tail descriptors to
+`0x3c7008` and `0x3d7008`, with length words `0xffff` and
+`0xff7`. The address changes keep the writes in reserved RDRAM and
+preserve the offsets within each 2 KiB interval. They change physical
+placement. A length word of `0xfffff` requests 256 rows of 4,096
+bytes, replaying all of zeroed IMEM for each row.
+
+The sampler acquires a DPC phase reference with VI stopped and gates
+each visit after a fresh rising RI BANK bracket with refresh enabled.
+It records each CPU issue bracket, the last busy read and the first idle
+read in registers. It retains raw DPC and MI before and after the
+train, settled SP registers, a payload hash and the first unexpected
+word outside the measurement. The guest checks every word in the
+affected regions and both guards on each contiguous region. The
+[VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+defines the free-running Count used for the brackets.
+
+The realized DPC-relative opening residues are zero and five CPU clocks.
+The first CPU offer opens 205–221 Count after the upper BANK sample.
+For each valid visit, the guest checks interval overlap against its
+assigned timing bands. The final offer to first idle read is 4–29 Count
+for the register-only control, 48–71 for short tight polling, and
+75–103 for short spaced polling. The two long groups independently
+check first to final offer against 349,000–352,000 and 461,500–465,000
+Count. They also check final offer to first idle read against
+101,200–103,200 and 7,350–8,050 Count, respectively. Raw BUSY fall
+and the signed matched contrasts are retained separately. A parked
+address write can leave the previously settled public DMA cursor
+visible. The active visits additionally check their own terminal
+cursors and require a BUSY sample before idle.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rsc1-forward.z64 2536 10
+python3 -B tools/scope_mailbox.py select accu64.z64 rsc1-reverse.z64 2536 11
+```
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the

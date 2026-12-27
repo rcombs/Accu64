@@ -5908,3 +5908,26 @@ retains the scoped ROMs, guarded DPC and VI edge brackets, both Count
 halves, raw RI snapshots, and a scout with the CPU probe in the following
 page. Addressed request SHA-256
 `01bfa777f199d6c34ea2092740dde3aa90301d486e81d78316308d208344c451`.
+
+## RSC1 CPU-issued IPL3 clear offers and drain
+
+The [#2536 RSC1 selectors](../rsp.md#cpu-issued-imem-clear-offers-and-drain)
+passed all 56 visits on each of two independent ROM-direct NTSC
+Expansion Pak boots. The compact selector passed eight visits. The
+guest retained rising BANK brackets and DPC-relative residues zero
+and five with VI stopped, and checked the entire destination and both
+guards of each contiguous range.
+
+| Tight-poll hardware interval | First clear group | Second clear group |
+|---|---:|---:|
+| First to final offer, Count | 350,677–350,687 | 463,071–463,077 |
+| Final offer to BUSY fall, Count | 102,245–102,283 | 7,664–7,699 |
+
+The matched spaced poll shortened the sum of both first-to-final offer
+intervals by 570–599 Count. The ares and Mupen replays of the exact
+forward cartridge passed all functional guards. Each engine missed the
+long timed groups. At matching placement and measured phase, the
+tight-poll offer sum was 108,165–108,183 Count early on ares and
+103,801–103,817 Count late on Mupen. The benchmark issues each clear
+group from idle at its own BANK reference. The original loader's
+combined interval includes cross-group history and cartridge execution.
