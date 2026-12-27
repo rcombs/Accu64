@@ -299,6 +299,41 @@ python3 -B tools/check_sp_narrow_store_fetch.py forward.bin --reciprocal reverse
 
 [Store and branch qualification](qualification/memory-map.md#halted-sp-store-and-following-fetch)
 
+Selectors `6` and `7` keep the same #1491 sampler and DMEM entry.
+For a DMEM SW, they move an LBU, LW, or register follower and its
+immediate consumer across zero, one, or two intervening NOPs. The
+load reads the stored word, the neighboring word, or the corresponding
+word in the other SP bank. The zero-gap group repeats with an IMEM
+SW. Each store has a corresponding NOP at the same instruction
+address, with the same follower and return.
+
+The return group places one SW directly before JR, one or two slots
+earlier, or in the JR delay slot. The JR targets the warmed cached
+caller or an uncached DMEM stub that jumps back to the same caller.
+The body and stub start at `0xa4000800` and `0xa4000840`.
+The store targets `0xa4000a00` or `0xa4001a00`, disjoint from
+both instruction ranges. The ROM verifies the two words and guards
+in both banks after the closing triplet. The check measures the call
+and post-return contents. The public packet retains both Count
+halves, the guarded DPC phase, the raw BANK bracket, and the signed
+store-minus-NOP call contrast.
+
+The exact phase grade applies to the complete call and its paired
+contrast. Default runs the same sweep after the SNL1 load checks
+while SP, video, and the Count phase reference remain under the
+same claim. The SNL1 version 3 packet appends the SPD1 captures to
+the original load rows.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-distance-a.z64 4008 6
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-distance-b.z64 4008 7
+python3 -B tools/check_sp_posted_store_distance.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[VR4300 Count and JR delay slot](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[JR](https://hack64.net/docs/VR43XX.pdf#page=438) ·
+[Original-console qualification](qualification/memory-map.md#halted-sp-posted-store-distance)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
