@@ -554,6 +554,55 @@ python3 -B tools/check_boot_auto_mode.py mailbox.bin --check
 
 [Original-console qualification](qualification/boot.md#automatic-mode-search-cuts)
 
+### Application-side refresh budget
+
+On the diagnostic loader, cold NTSC #1355 selectors `20` and `21`
+export BCD1 v7. They retain the first loader Count, the paired
+Compare controls, the Count reset and the post-reset Compare
+write. The same boot contributes each chip's manual start,
+automatic launch, stop and restored readback. Each manual code
+records its original population and the number of shifts implied
+by the ten bytes actually read. The automatic trace retains the
+full v5 response stream and the weighted target. The guest checks
+the path arithmetic using those inputs.
+
+The timeline brackets refresh enable, scratch installation, bulk
+clear initialization, each SP clear offer and the final drain.
+Separate PI cuts mark the Stage 2 copy, program header read,
+segment offers, decompressor returns and DMA waits. Decompression
+may overlap the PI transfer. Stage 3 records the two cleanup
+offers and the exit from the shared SP/SI drain. Optional page and
+TLB snapshots are omitted in these selectors. The one boot-flags
+line required by the capture runner has its own USB initialization
+and print cuts after the ELF transfers.
+
+Both selectors keep the inherited blank VI geometry and record
+CONTROL, V_SYNC, H_SYNC and LEAP before reset, at refresh enable
+and at the diagnostic application landing. The last wait uses
+the same cached register loop in both arms, with zero or 900
+additional Count ticks. The landing cut precedes the first BANK
+poll. The unchanged ELF entry records a second Count after the
+diagnostic landing has sampled and published the independent
+ROS1 sequence. This separates the measured startup budget from
+the observer cost.
+
+The host fits fractional divider period and phase in the
+application clock. It retains feasible relative ordinals between
+the sparse groups and checks interleaved withheld markers against
+each candidate region. The console-visible BANK fit and the
+ROS1 read-return fit are reported separately. Back-projection
+carries the Count-reset bounds and all feasible period boundaries,
+including a wrap between adjacent opportunities.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 budget-a.z64 1355 20
+python3 -B tools/scope_mailbox.py select accu64.z64 budget-b.z64 1355 21
+python3 -B tools/check_boot_application_budget.py a1.bin b1.bin b2.bin a2.bin --check
+```
+
+[Original-console qualification](qualification/boot.md#application-side-refresh-budget)
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single

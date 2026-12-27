@@ -671,6 +671,33 @@ The scoped ROMs, linked IPL3, raw packets and per-chip comparisons are
 in `Accu64Validation/runs/boot-auto-mode-cuts-a274d52670e0-scoped/`.
 [Fixture and decoder](../boot.md#ipl3-automatic-mode-search-cuts)
 
+#### Application-side refresh budget
+
+BCD1 v7 passed four direct cold NTSC Expansion Pak boots in A/B/B/A
+order. The two selectors differ only in the selection byte. Both
+delayed boots added exactly 900 Count in the final register-only path.
+The reset bridge and elapsed segments account for the complete
+first-tap-to-ELF interval on each boot.
+
+| Boot | First IPL3 Count | First tap to diagnostic landing (Count) | Next divider opportunity after landing, ROS1 fit (Count, approximate) |
+| --- | ---: | ---: | ---: |
+| A1 | 7,771,633 | 8,948,984–8,948,986 | 1,950.47–1,951.73 |
+| B1 | 7,771,682 | 8,949,040–8,949,042 | 1,845.96–1,847.98 |
+| B2 | 7,771,567 | 9,000,055–9,000,057 | 243.93–246.97 |
+| A2 | 7,771,583 | 9,016,316–9,016,318 | 1,712.68–1,716.24 |
+
+The post-landing observer provides the independent phase witnesses.
+The BANK-only fit on A1 retains two ordinal sequences. The ROS1
+read-return model resolves them and fits a period near 1,972 Count
+on all four boots. The earlier phase bounds are projections under
+the continuous divider assumption. The actual ELF entry follows
+the observer and has its own timestamp.
+
+The exact ROMs, independent packets, legacy controls, phase regions
+and full time budgets are in
+`Accu64Validation/runs/boot-application-divider-budget-a3137a649c7d-scoped/`.
+[Fixture and decoder](../boot.md#application-side-refresh-budget)
+
 #### IPL3 Count power history
 
 Among 39 distinct receipt-verified #1355 startup packets from before
