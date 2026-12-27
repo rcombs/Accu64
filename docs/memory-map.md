@@ -1398,6 +1398,60 @@ python3 -B tools/check_ifetch_count_two_stores.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory-map.md#two-stores-before-a-free-running-sp-count-read)
 
+#### Load and store slopes with instruction issue from halted SP
+
+Cold #1457 selectors `0x44` and `0x48` run SCS1 in opposite
+visit orders. The fixed SCR1 caller at `0x801ea000` gates the
+opening against the independently measured DPC origin. The
+caller checks all six CPU Count half and RCP phase combinations,
+and the RI read bracket records the preceding rising BANK edge.
+VI output is stopped and SP is halted and DMA-idle.
+
+The same image runs at `0xa4000800` in DMEM and `0xa4001800`
+in IMEM. A seven-instruction loop at entry + `0x20` makes
+1, 4, 16 or 64 visits. Two slots choose ALU-only, LW, independent
+SW, LW plus independent SW, or LW followed by a copy of the
+loaded word. The source increment immediately after LW is
+independent, and the destination increment occupies the counted
+branch's delay slot. Every arm accumulates the load slot result
+and uses the same address and control-flow instructions.
+
+The DMEM source begins at `0xa4000200` and the destination at
+`0xa4000400`. The cartridge treatment reads generated constants
+from a 512-byte aligned read-only span, with Domain 1 programmed
+to LAT/PWD/PGS/RLS `0x40/0x12/7/3`. Even the 64-word read stays
+in the same PI page. The destination remains in DMEM. The ROM
+checks the checksum, each destination and source word, the
+guards, installed code, and restored PI timing.
+
+The caller retains outer Count triplets with exact CPU-clock
+resolution. The body supplies single Count taps at entry
+and at offsets `0x3c` and `0x64`, respectively after the loop
+and after identical padding for every arm. The post-pad tap
+observes the same delayed return path in controls and stores.
+The decoder reports Count ticks for the inner differences and
+CPU clocks for the complete interval. It retains launch
+apertures with all trip-count increments, slopes and intercepts
+for the 4–16 and 16–64 intervals, and the 64-word residual from
+the shorter fit. It reports the signed load/store interaction
+at every cut.
+
+The ROM scores entry and post-pad timing at all lengths. At
+1, 4 and 16 words it checks the measured enclosing CPU clocks
+and interior Count differences at each phase. The cartridge
+load timings are graded on SummerCart64 firmware 2.20.2 with
+the programmed PI tuple. The 64-word loop timing remains an
+observation because it can acquire additional clocks even in
+the ALU control.
+[VR4300 User's Manual §§3.1, 3.2.1, 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-copy-forward.z64 1457 44
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-copy-reverse.z64 1457 48
+python3 -B tools/check_ifetch_sp_copy.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
