@@ -468,6 +468,24 @@ runways use only registers. The packet also brackets the later memory
 clear and keeps the Stage 2 and ELF entry stamps. The guest checks
 ledger order, Count half, device state and register values.
 
+BCD1 version 3 appends the original CRT1 calibration record from the
+same power-on. The four physical chip slots retain the manual probe
+count and final bit counts, weighted target, automatic probe count and
+terminal results, winning seed, and restored current command and
+readback. Each attempted chip has a Count stamp after manual target
+selection and before the automatic search. The stamp splits the
+existing per-chip bracket into manual and automatic portions, including
+their surrounding setup and restore work.
+
+For automatic commands 29 through stop, the diagnostic saves the six
+current bits already returned to the search by each MODE read. It uses
+halted SP IMEM for the trial log and packs the record after the divider
+markers and before startup clear. The guest checks the saved suffix
+against CRT1 and the per-chip Count brackets. Observed trial counts,
+currents and elapsed Count are free to vary. Compare timings within
+the same physical slot and at equal trial counts, and inspect the
+recorded paths before treating those measurements as equal work.
+
 The host fits a rate per boot from the first two groups. The last group
 checks the prediction. Raw visibility, the ROS1 read-return aperture,
 and BANK parity constrain the integer ordinals separately. Suppressed
