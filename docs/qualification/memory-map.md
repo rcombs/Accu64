@@ -429,6 +429,58 @@ The exact ROMs, original-console packets and native comparisons
 are in `Accu64Validation/runs/sp-consumer-spacing-221c267697b9-scoped/`.
 [Fixture and decoder](../memory-map.md#sp-load-consumer-spacing)
 
+## SP store timing after MULTU
+
+Both #4008 STP1 selectors `0x0c` and `0x0d` passed all 480
+visits on direct SummerCart64 NTSC Expansion Pak boots. The
+independent MULTU, two-MULTU and dependent MFLO/MFHI arms agreed
+with the multiply-free group at each store mask, in both orders
+and on both Count halves. The in-group multiply-only contrast was
+zero in the single group and the eight-group train. The HI/LO
+readback verified the product `0x0282174a_83248e38` in every
+multiply arm.
+
+Each SW added 3 CPU clocks to DMEM or 9 to IMEM. In a pair,
+the second store added the same cost as it did alone. Eight
+copies gave a store cost of 24 clocks per DMEM position or
+72 per IMEM position. The matched control with MULTU in the
+JR delay slot added four clocks once at the end of either length
+for every store mask and bank.
+
+| Groups | Destination | Both NOP | First SW | Second SW | Both SW |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | DMEM | 605 | 608 | 608 | 611 |
+| 1 | IMEM | 605 | 614 | 614 | 623 |
+| 8 | DMEM | 1865 | 1889 | 1889 | 1913 |
+| 8 | IMEM | 1865 | 1937 | 1937 | 2009 |
+
+The table gives complete call durations in CPU clocks at RCP
+phase 0, covering opening phases 0 and 3. Subtract one clock
+at opening phases 1 and 4 and two at phases 2 and 5. Add four
+clocks for the return-delay MULTU control. The #1491 sampler
+uses the guarded DPC origin and brackets a BANK rise before
+opening. Across the two orders, the opening bracket spanned
+96–131 Count from that rise. The post-close RI read was within
+1,255 Count of the rise, in the same refresh interval at
+horizontal total 3093.
+
+The enclosing triplets show where a four-clock contrast becomes
+visible at the return boundary. The individual in-group fetch
+intervals and SW issue phases remain unresolved. The
+original-console totals provide a direct comparison for the
+same-length cuts when investigating the earlier emulator trace
+disagreement.
+
+The compact Default #4008 row passed in 181.787 ms from
+command to test end, below the 200 ms budget. Its SNL1, PSDT
+and SPU1 capture passed. Both legacy STT1 and both SPU1 orders
+passed and reproduced their archived timing and value tuples.
+
+The addressed request and both scout matrices, exact ROMs,
+raw packets and per-visit timings are archived under
+`Accu64Validation/runs/sp-imem-store-phase-9b383a8dab23-scoped/`.
+[Fixture and decoder](../memory-map.md#sp-store-timing-after-multu)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
