@@ -125,6 +125,7 @@ static const uint32_t count_profiles[] = {
     BCT_STORES_FORWARD, BCT_STORES_REVERSE,
     ACCU_IPL3_AUTO_EARLY, ACCU_IPL3_AUTO_LATE,
     ACCU_IPL3_BUDGET_NOW, ACCU_IPL3_BUDGET_WAIT,
+    ACCU_IPL3_PRECLEAR_NOW, ACCU_IPL3_PRECLEAR_WAIT,
 };
 static const struct accu_parameter_range count_boundary_range = {
     ACCU_IPL3_AUTO_UNTAPPED, ACCU_IPL3_AUTO_CONSUMED, 1, "IPL3 automatic MODE publication cuts",

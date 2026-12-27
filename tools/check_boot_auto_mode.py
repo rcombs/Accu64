@@ -20,7 +20,7 @@ CURRENT_AT = 96
 TRACE_AT = CURRENT_AT + 96
 CUT_FIELDS = ("entry", "issue", "spin_begin", "spin_end", "readback")
 # BCD1 v5 packets from the submitted scoped ROM used selectors 09 and 0a.
-INTERIOR_CODES = {0x09: 8, 0x0a: 24, 0x0b: 8, 0x0c: 24, 0x20: 24, 0x21: 24}
+INTERIOR_CODES = {0x09: 8, 0x0a: 24, 0x0b: 8, 0x0c: 24, 0x20: 24, 0x21: 24, 0x22: 24, 0x23: 24}
 BOUNDARIES = dict(enumerate((
     "untapped", "register-sham", "store-minus-2", "store-minus-1", "store-plus-1", "store-plus-2",
     "wait-delay", "wait-return", "read1-return", "read1-consumed", "read2-return",

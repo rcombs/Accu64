@@ -12,6 +12,16 @@ static void boot_budget_landing(void)
     budget->vi_landing[1] = vi[6];
     budget->vi_landing[2] = vi[7];
     budget->vi_landing[3] = vi[8];
+    const bool preclear = accu_ipl3_preclear_profile(budget->profile);
+    volatile struct accu_ipl3_preclear *const saved = (void *)ACCU_IPL3_PRECLEAR_ADDRESS;
+    if (preclear) {
+        for (unsigned i = 0; i < 4; ++i)
+            saved->vi[1][i] = budget->vi_landing[i];
+        saved->vi[1][4] = vi[9];
+        saved->vi[1][5] = vi[10];
+        saved->compare[2] = accu_ipl3_read_compare();
+        saved->ri[2] = *(const volatile uint32_t *)0xa4700010;
+    }
     if ((budget->vi_landing[0] & 3) || !divider->code || !(*SP_STATUS & 1)) {
         budget->flags |= ACCU_IPL3_DIVIDER_SETUP;
         return;
@@ -22,10 +32,10 @@ static void boot_budget_landing(void)
     extern const uint32_t bdl_marker_image[], bdl_marker_end[];
     for (unsigned offset = 0; offset < (bdl_marker_end - bdl_marker_image) * sizeof(uint32_t); offset += 32)
         asm volatile ("cache 0x14,0(%0)" :: "r"(ACCU_IPL3_BUDGET_CODE + offset) : "memory");
-    for (unsigned offset = 0; offset < 64; offset += 32)
+    for (unsigned offset = 0; offset < (preclear ? 96u : 64u); offset += 32)
         asm volatile ("cache 0x14,0(%0)" :: "r"(ACCU_IPL3_BUDGET_WAIT_CODE + offset) : "memory");
-    void (*const wait)(volatile uint32_t *, unsigned) = (void *)ACCU_IPL3_BUDGET_WAIT_CODE;
-    wait(budget->wait, budget->profile == ACCU_IPL3_BUDGET_WAIT ? ACCU_IPL3_BUDGET_DELAY : 0);
+    void (*const wait)(volatile uint32_t *, unsigned, volatile uint32_t *) = (void *)ACCU_IPL3_BUDGET_WAIT_CODE;
+    wait(budget->wait, accu_ipl3_budget_delay(budget->profile), saved->wait_landing);
 
     /* This is the diagnostic application handoff, before the first RI
        observer. The unchanged ELF entry records its own later stamp. */

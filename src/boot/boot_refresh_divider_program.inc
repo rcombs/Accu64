@@ -68,9 +68,10 @@ bdl_reset_end:
      nop
     .endm
 
+    .macro marker_image image, end, groups
     .balign 32
-    .globl bdl_marker_image, bdl_marker_end
-bdl_marker_image:
+    .globl \image, \end
+\image:
     addiu   $sp,$sp,-48
     sw      $ra,0($sp)
     sw      $s0,4($sp)
@@ -86,7 +87,7 @@ bdl_marker_image:
     move    $s1,$a1                    /* Anchor and terminal stamp. */
     move    $s2,$zero                  /* Completed marker count. */
     sru_refresh_poll 2048,0
-    beqz    $v1,.Lbdl_return
+    beqz    $v1,.Lbdl_return\@
      move   $s7,$t9
     sw      $v0,0($s1)
     sw      $t7,4($s1)
@@ -97,7 +98,7 @@ bdl_marker_image:
     addiu   $s3,$s3,ACCU_IPL3_DIVIDER_NOMINAL
     move    $s4,$zero
 
-.Lbdl_marker:
+.Lbdl_marker\@:
     /* Three far quiet shots identify all raw Count residues. The dense
        shots advance in four-Count increments across the RI aperture. */
     sltiu   $t0,$s4,3
@@ -124,7 +125,7 @@ bdl_marker_image:
     gate    $t8,$t0
     /* Use the same one-clock delay calculation as the ROS1 sampler.
        Count half zero names the first opening stamp. */
-    bal     .Lbdl_exact
+    bal     .Lbdl_exact\@
      nop
 
     mfc0    $t0,$9
@@ -162,21 +163,21 @@ bdl_marker_image:
     addiu   $s2,$s2,1
     addiu   $s0,$s0,ACCU_IPL3_DIVIDER_STRIDE
     addiu   $s4,$s4,1
-    ori     $t0,$zero,ACCU_IPL3_DIVIDER_GROUPS*ACCU_IPL3_DIVIDER_MARKS
-    beq     $s2,$t0,.Lbdl_finish
+    ori     $t0,$zero,\groups*ACCU_IPL3_DIVIDER_MARKS
+    beq     $s2,$t0,.Lbdl_finish\@
      addiu  $s3,$s3,ACCU_IPL3_DIVIDER_NOMINAL
     ori     $t0,$zero,ACCU_IPL3_DIVIDER_MARKS
-    bne     $s4,$t0,.Lbdl_marker
+    bne     $s4,$t0,.Lbdl_marker\@
      nop
     li      $t0,(ACCU_IPL3_DIVIDER_SPAN-ACCU_IPL3_DIVIDER_MARKS)*ACCU_IPL3_DIVIDER_NOMINAL
     addu    $s3,$s3,$t0
-    b       .Lbdl_marker
+    b       .Lbdl_marker\@
      move   $s4,$zero
 
-.Lbdl_finish:
+.Lbdl_finish\@:
     mfc0    $t0,$9
     sw      $t0,12($s1)
-.Lbdl_return:
+.Lbdl_return\@:
     move    $v0,$s2
     lw      $ra,0($sp)
     lw      $s0,4($sp)
@@ -193,7 +194,7 @@ bdl_marker_image:
 
     /* The first tap to the instruction after return takes 21 clocks
        plus the selected delay. The caller enters at least 50 Count early. */
-.Lbdl_exact:
+.Lbdl_exact\@:
     mfc0    $t0,$9
     nop
     nop
@@ -205,7 +206,7 @@ bdl_marker_image:
     nop                                /* The desired opening half is zero. */
     subu    $t0,$t0,$t1
     addiu   $t0,$t0,-21
-    bltz    $t0,.Lbdl_finish
+    bltz    $t0,.Lbdl_finish\@
      andi   $t1,$t0,1
     srl     $t0,$t0,1
     beqz    $t1,1f
@@ -216,10 +217,14 @@ bdl_marker_image:
     jr      $ra
      nop
     .balign 32
-bdl_marker_end:
+\end:
+    .endm
 
-    .globl boot_budget_wait_image, boot_budget_wait_end
-boot_budget_wait_image:
+    marker_image bdl_marker_image,bdl_marker_end,ACCU_IPL3_DIVIDER_GROUPS
+
+    .macro budget_wait_image image, end, preclear
+    .globl \image, \end
+\image:
     /* Same fixed count/half taps in both arms. Each extra loop trip is
        two CPU clocks (VR4300 UM §6.3.3). No loads or stores in the gap. */
     mfc0    $t0,$9
@@ -232,6 +237,16 @@ boot_budget_wait_image:
     nop
     nop
     mfc0    $t3,$9
+    .if \preclear
+    nop
+    nop
+    mfc0    $t4,$9             /* Fixed landing tap, before any access. */
+    nop
+    nop
+    mfc0    $t5,$9
+    sw      $t4,0($a2)
+    sw      $t5,4($a2)
+    .endif
     sw      $t0,0($a0)
     sw      $t1,4($a0)
     sw      $t2,8($a0)
@@ -239,4 +254,11 @@ boot_budget_wait_image:
     jr      $ra
      nop
     .balign 32
-boot_budget_wait_end:
+\end:
+    .endm
+
+    budget_wait_image boot_budget_wait_image,boot_budget_wait_end,0
+    budget_wait_image boot_preclear_wait_image,boot_preclear_wait_end,1
+
+    marker_image boot_preclear_image,boot_preclear_end,ACCU_IPL3_PRECLEAR_GROUPS
+    .org boot_preclear_image + ACCU_IPL3_BUDGET_WAIT_CODE - ACCU_IPL3_PRECLEAR_CODE

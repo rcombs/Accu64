@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1355 BCD1 v6 and project application-edge timing from withheld BANK observations."""
+"""Decode the #1355 BCD1 application budget and fit its landing BANK observations."""
 
 import argparse
 from fractions import Fraction
@@ -8,7 +8,7 @@ from pathlib import Path
 from struct import Struct, pack
 
 from analyze_boot_divider import (
-    GROUP_MARKS, HEADERS, MARKER, as_phase, box, constrain, count_offset, decode_bytes,
+    GROUP_MARKS, HEADERS, MARKER, as_phase, box, constrain, count_offset, decode_bytes, decode_marker,
     interval, ordinals, raw_bounds, runway_parity, shaped_bounds,
 )
 from check_boot_auto_mode import HEADER as AUTO_HEADER, SLOT as AUTO_SLOT, decode as decode_auto
@@ -16,6 +16,10 @@ from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
 PROFILES = (0x20, 0x21)
+PRECLEAR_PROFILES = (0x22, 0x23)
+PRECLEAR_HEADER = Struct(">4s28I")
+PRECLEAR_MARKS = 2 * GROUP_MARKS
+PRECLEAR_FIT = Struct(">4i5I")
 DIVIDER_START = 96
 MARKERS_START = DIVIDER_START + HEADERS[2].size
 CURRENT_START = MARKERS_START + 3 * GROUP_MARKS * MARKER.size
@@ -26,6 +30,10 @@ MANUAL = Struct(">64H")
 COUNT_MASK = (1 << 32) - 1
 
 
+def wait_delay(profile):
+    return 900 if profile in (PROFILES[1], PRECLEAR_PROFILES[1]) else 0
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -33,18 +41,23 @@ def decode(data):
         if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 1355, "BCD1"):
             raise ValueError("Expected a #1355 BCD1 mailbox")
     budget_size = BUDGET_HEADER.size + 24 * DMA.size + AUTO_HEADER.size + 4 * (AUTO_SLOT.size + MANUAL.size)
-    if data[:8] != b"BCD1\0\0\0\7" or len(data) != BUDGET_START + budget_size:
+    record_end = BUDGET_START + budget_size
+    version = int.from_bytes(data[4:8], "big")
+    appendix = PRECLEAR_HEADER.size + PRECLEAR_MARKS * MARKER.size if version == 8 else 0
+    sizes = (record_end + appendix, record_end + appendix + PRECLEAR_FIT.size) if version == 8 else (record_end,)
+    if data[:4] != b"BCD1" or version not in (7, 8) or len(data) not in sizes:
         raise ValueError("Invalid BCD1 application budget layout")
     h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
     magic, profile, flags, sp_count, pi_count = h[:5]
-    if (magic != b"BAP1" or profile not in PROFILES or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
+    profiles = PRECLEAR_PROFILES if version == 8 else PROFILES
+    if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid BCD1 application budget header")
 
     # The v7 prefix and automatic slot encoding are the original v2/v5 layouts.
     marks = HEADERS[2].unpack_from(data, DIVIDER_START)[2]
     prefix = data[:4] + pack(">I", 2) + data[8:MARKERS_START + marks * MARKER.size]
-    divider = decode_bytes(prefix, profiles=PROFILES)
+    divider = decode_bytes(prefix, profiles=profiles)
     offset = BUDGET_START + BUDGET_HEADER.size
     transfers = [dict(zip(("dram", "device", "bytes", "before", "after", "decoded", "drained"), row, strict=True))
                  for row in DMA.iter_unpack(data[offset:offset + 24 * DMA.size])]
@@ -52,7 +65,7 @@ def decode(data):
     auto_end = offset + AUTO_HEADER.size + 4 * AUTO_SLOT.size
     auto = decode_auto(data[:4] + pack(">I", 5) + data[8:96] +
                        data[CURRENT_START:BUDGET_START] + data[offset:auto_end])
-    manuals = list(MANUAL.iter_unpack(data[auto_end:]))
+    manuals = list(MANUAL.iter_unpack(data[auto_end:record_end]))
     for slot in auto["slots"]:
         i = slot["chip_id"] // 2
         count = slot["trial"]["manual_trials"]
@@ -61,13 +74,27 @@ def decode(data):
         slot["manual_path_count"] = slot["start"] - chip["before"]
         slot["automatic_path_count"] = chip["after"] - slot["start"]
         slot["restoration_end"] = slot["restore"]["stamps"]["readback"]
-    return dict(divider=divider, auto=auto, profile=profile, flags=flags, mailbox=mailbox,
+    packet = dict(divider=divider, auto=auto, profile=profile, flags=flags, mailbox=mailbox,
                 vi=dict(early=h[5:9], enable=h[9:13], landing=h[13:17]),
                 clear_init=h[17], stage2_drained=h[18], stage3_enter=h[19], stage3_drained=h[20],
                 landing=h[21], observed_end=h[22], handoff=h[23], wait=h[24:28], transport=h[28:31],
                 compare_after_reset=h[31:35],
                 sp=transfers[:sp_count], pi=transfers[12:12 + pi_count],
                 stage2=transfers[20], phdr=transfers[21], cleanup=transfers[22:24])
+    if version == 8:
+        early = PRECLEAR_HEADER.unpack_from(data, record_end)
+        if early[0] != b"BPC1" or early[1] > PRECLEAR_MARKS:
+            raise ValueError("Invalid BCD1 pre-clear header")
+        rows = MARKER.iter_unpack(data[record_end + PRECLEAR_HEADER.size:record_end + appendix])
+        packet["preclear"] = dict(count=early[1], span=early[2], enter=early[3], exit=early[4],
+                                  ri=early[5:8], compare=early[8:11], vi=(early[11:17], early[17:23]),
+                                  wait_landing=early[23:25], anchor=early[25:28], marker_end=early[28],
+                                  markers=[decode_marker(i, w) for i, w in enumerate(rows) if i < early[1]])
+        if len(data) == record_end + appendix + PRECLEAR_FIT.size:
+            lo, ld, hi, hd, target, first, last, matches, parity = PRECLEAR_FIT.unpack_from(data, record_end + appendix)
+            packet["guest_forecast"] = dict(period_ratios=((lo, ld), (hi, hd)), landing=target,
+                                            first=first, last=last, matches=matches, parity=parity)
+    return packet
 
 
 def compatible_parity(previous, following, gap):
@@ -221,7 +248,7 @@ def project(packet, period):
                               for label, stamp in samples
                           },
                           zero_wait_landing=as_phase(region, origin - packet["landing"] +
-                              (900 if packet["profile"] == PROFILES[1] else 0), (Fraction(-1, 2), 0)))
+                              wait_delay(packet["profile"]), (Fraction(-1, 2), 0)))
                      for region in held
                  ])
             for rotation, ordinals_, training, held in regions
@@ -238,7 +265,7 @@ def check(packet):
     marks = packet["wait"]
     half_before = marks[1] - marks[0] - 1
     half_after = marks[3] - marks[2] - 1
-    extra = 900 if packet["profile"] == PROFILES[1] else 0
+    extra = wait_delay(packet["profile"])
     if (half_before not in (0, 1) or half_after not in (0, 1) or
             2 * (marks[2] - marks[0]) + half_after - half_before != 6 + 2 * extra):
         raise ValueError("BCD1 wait path length disagrees with the Count halves")

@@ -25,7 +25,12 @@
 #define ACCU_IPL3_AUTO_BOUNDARY_IMEM 0xa4001660
 #define ACCU_IPL3_BUDGET_ADDRESS 0xa03e1000
 #define ACCU_IPL3_BUDGET_CODE 0x803e3000
+#define ACCU_IPL3_PRECLEAR_CODE 0x803e3400
 #define ACCU_IPL3_BUDGET_WAIT_CODE 0x803e3800
+#define ACCU_IPL3_BUDGET_DELAY 900
+#define ACCU_IPL3_PRECLEAR_LANDING_TICKS 3
+#define ACCU_IPL3_PRECLEAR_ADDRESS 0xa03e2800
+#define ACCU_IPL3_PRECLEAR_GROUPS 2
 #define ACCU_IPL3_BUDGET_MANUAL_IMEM 0xa4001d00
 #define ACCU_IPL3_BUDGET_SAMPLES_IMEM 0xa4001f00
 #define ACCU_IPL3_BUDGET_VI_IMEM 0xa4001f40
@@ -96,6 +101,7 @@ static inline int accu_ipl3_divider_profile(uint32_t profile)
 enum {
     ACCU_IPL3_AUTO_EARLY = 0x0b, ACCU_IPL3_AUTO_LATE = 0x0c,
     ACCU_IPL3_BUDGET_NOW = 0x20, ACCU_IPL3_BUDGET_WAIT = 0x21,
+    ACCU_IPL3_PRECLEAR_NOW = 0x22, ACCU_IPL3_PRECLEAR_WAIT = 0x23,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
     ACCU_IPL3_AUTO_UNTAPPED = 0x0d, ACCU_IPL3_AUTO_SHAM = 0x0e,
@@ -107,7 +113,17 @@ enum {
 
 static inline int accu_ipl3_budget_profile(uint32_t profile)
 {
-    return profile == ACCU_IPL3_BUDGET_NOW || profile == ACCU_IPL3_BUDGET_WAIT;
+    return profile >= ACCU_IPL3_BUDGET_NOW && profile <= ACCU_IPL3_PRECLEAR_WAIT;
+}
+
+static inline int accu_ipl3_preclear_profile(uint32_t profile)
+{
+    return profile == ACCU_IPL3_PRECLEAR_NOW || profile == ACCU_IPL3_PRECLEAR_WAIT;
+}
+
+static inline unsigned accu_ipl3_budget_delay(uint32_t profile)
+{
+    return (profile == ACCU_IPL3_BUDGET_WAIT || profile == ACCU_IPL3_PRECLEAR_WAIT) ? ACCU_IPL3_BUDGET_DELAY : 0;
 }
 
 static inline int accu_ipl3_auto_boundary_profile(uint32_t profile)
@@ -205,9 +221,10 @@ struct accu_ipl3_auto {
 
 enum {
     ACCU_IPL3_BUDGET_MAGIC = 0x42415031, /* BAP1 */
-    ACCU_IPL3_BUDGET_DELAY = 900,
     ACCU_IPL3_BUDGET_SP_MAX = 12,
     ACCU_IPL3_BUDGET_PI_MAX = 8,
+    ACCU_IPL3_PRECLEAR_MAGIC = 0x42504331, /* BPC1 */
+    ACCU_IPL3_PRECLEAR_ROWS = ACCU_IPL3_PRECLEAR_GROUPS * ACCU_IPL3_DIVIDER_MARKS,
 };
 
 struct accu_ipl3_budget_dma {
@@ -230,10 +247,26 @@ struct accu_ipl3_budget {
     uint16_t manual[ACCU_IPL3_CURRENT_SLOTS][ACCU_IPL3_AUTO_CODES];
 };
 
-_Static_assert(sizeof(struct accu_ipl3_budget) < ACCU_IPL3_BUDGET_CODE - 0x20000000u - ACCU_IPL3_BUDGET_ADDRESS &&
+struct accu_ipl3_preclear {
+    uint32_t magic, count, span, enter, exit;
+    uint32_t ri[3], compare[3], vi[2][6];
+    uint32_t wait_landing[2], anchor[3], marker_end;
+    struct accu_ipl3_divider_marker markers[ACCU_IPL3_PRECLEAR_ROWS];
+};
+
+static inline uint32_t accu_ipl3_read_compare(void)
+{
+    uint32_t value;
+    asm volatile ("mfc0 %0,$11" : "=r"(value) : : "memory");
+    return value;
+}
+
+_Static_assert(ACCU_IPL3_BUDGET_ADDRESS + sizeof(struct accu_ipl3_budget) <= ACCU_IPL3_PRECLEAR_ADDRESS &&
+               ACCU_IPL3_PRECLEAR_ADDRESS + sizeof(struct accu_ipl3_preclear) <= ACCU_IPL3_BUDGET_CODE + 0x20000000u &&
+               sizeof(struct accu_ipl3_preclear) <= ACCU_IPL3_DIVIDER_CURRENT_IMEM - ACCU_IPL3_DIVIDER_IMEM &&
                ACCU_IPL3_BUDGET_MANUAL_IMEM + sizeof(((struct accu_ipl3_budget *)0)->manual) ==
                    ACCU_IPL3_BUDGET_SAMPLES_IMEM,
-               "Budget trace fits before the copied code and preserves the IMEM samples");
+               "Both boot ledgers fit before the copied code and below the surviving IMEM state");
 
 struct accu_ipl3_auto_boundary_sample {
     uint32_t tap, first, second;

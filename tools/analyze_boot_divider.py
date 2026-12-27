@@ -61,6 +61,19 @@ def decode(packet):
     return decode_bytes(packet.read_bytes(), str(packet))
 
 
+def decode_marker(i, words):
+    before, old, start, start_pair, value, end, end_pair, after, confirmed = words
+    opening_half = start_pair - start - 1
+    closing_half = end_pair - end - 1
+    group, index = divmod(i, GROUP_MARKS)
+    return dict(group=group, index=index, before=before, after=after,
+                old=old, value=value, confirmed=confirmed, opening=(start, start_pair),
+                closing=(end, end_pair), halves=(opening_half, closing_half),
+                residue=(2 * start + opening_half + ISSUE) % 3,
+                clocks=2 * (end - start) + closing_half - opening_half,
+                new=bool((old ^ value) & BANK), suppressed=not bool((old ^ confirmed) & BANK))
+
+
 def decode_bytes(raw, path=None, profiles=(5, 6)):
     mailbox = None
     if raw.startswith(b"ASMB"):
@@ -85,18 +98,7 @@ def decode_bytes(raw, path=None, profiles=(5, 6)):
             or len(raw) != markers_end + tail_bytes
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("invalid early divider ledger layout")
-    marks = []
-    for i, w in enumerate(MARKER.iter_unpack(raw[96 + header.size:markers_end])):
-        before, old, start, start_pair, value, end, end_pair, after, confirmed = w
-        opening_half = start_pair - start - 1
-        closing_half = end_pair - end - 1
-        group, index = divmod(i, GROUP_MARKS)
-        marks.append(dict(group=group, index=index, before=before, after=after,
-                          old=old, value=value, confirmed=confirmed, opening=(start, start_pair),
-                          closing=(end, end_pair), halves=(opening_half, closing_half),
-                          residue=(2 * start + opening_half + ISSUE) % 3,
-                          clocks=2 * (end - start) + closing_half - opening_half,
-                          new=bool((old ^ value) & BANK), suppressed=not bool((old ^ confirmed) & BANK)))
+    marks = [decode_marker(i, w) for i, w in enumerate(MARKER.iter_unpack(raw[96 + header.size:markers_end]))]
     span = SPAN
     if version == 1 and count > GROUP_MARKS:
         span = round((marks[GROUP_MARKS]["before"] - marks[0]["before"]) / NOMINAL)

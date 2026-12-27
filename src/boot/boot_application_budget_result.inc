@@ -1,14 +1,25 @@
 /* BCD1 v7 puts the original divider and CRT1 prefixes before the
    application-side trace. Device durations and training choices are
    measurements. Grade chronology and the decisions made from this boot. */
+#include "boot_preclear_forecast.inc"
+
 struct count_budget_report {
     struct count_divider_report base;
     struct accu_ipl3_current current;
     struct accu_ipl3_budget budget;
 };
 
-enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072 };
-_Static_assert(sizeof(struct count_budget_report) <= ACCU_probe_packet_BYTES, "BCD1 budget report");
+struct count_preclear_report {
+    struct count_budget_report base;
+    struct accu_ipl3_preclear preclear;
+    struct count_preclear_fit fit;
+};
+
+enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072,
+       BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288 };
+_Static_assert(sizeof(struct count_preclear_report) <= ACCU_probe_packet_BYTES &&
+               offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report),
+               "BCD1 v8 appends pre-clear taps to the v7 layout");
 
 static bool budget_ordered(const uint32_t *times, unsigned count)
 {
@@ -57,6 +68,52 @@ static bool budget_dma_valid(const struct accu_ipl3_budget_dma *dma, uint32_t lo
            (!dma->decoded || (dma->after <= dma->decoded && dma->decoded <= dma->drained));
 }
 
+static bool budget_preclear_valid(const struct count_preclear_report *packet)
+{
+    const struct accu_ipl3_preclear *const early = &packet->preclear;
+    const struct accu_ipl3_budget *const b = &packet->base.budget;
+    const struct accu_ipl3_divider *const p = &packet->base.base.divider;
+    const uint32_t times[] = {p->install_after, early->enter, early->anchor[0], early->anchor[1],
+                              early->marker_end, early->exit, p->clear_entry, b->sp[0].before,
+                              p->clear_drained, b->wait[0], b->wait[2], early->wait_landing[0],
+                              early->wait_landing[1], b->landing};
+    const uint32_t mask = ~ACCU_IPL3_REFRESH_BANK;
+    if (early->magic != ACCU_IPL3_PRECLEAR_MAGIC || early->count != ACCU_IPL3_PRECLEAR_ROWS ||
+        early->span != ACCU_IPL3_DIVIDER_SPAN || early->anchor[2] != ACCU_IPL3_REFRESH_BANK ||
+        early->anchor[0] < BPC_ANCHOR_MARGIN || p->marker_end > (INT32_MAX - 2 * BPC_ANCHOR_MARGIN) / 2 ||
+        early->anchor[1] - early->anchor[0] > 128 || !b->sp_count ||
+        early->wait_landing[0] - b->wait[2] != ACCU_IPL3_PRECLEAR_LANDING_TICKS ||
+        early->wait_landing[1] - early->wait_landing[0] != b->wait[3] - b->wait[2] ||
+        b->sp[0].before - early->exit < 2 * (ACCU_IPL3_DIVIDER_NOMINAL + 1) ||
+        !budget_ordered(times, sizeof times / sizeof *times) ||
+        memcmp(early->vi[0], b->vi_enable, sizeof b->vi_enable) ||
+        memcmp(early->vi[0], early->vi[1], sizeof early->vi[0]))
+        return false;
+    for (unsigned i = 0; i < 3; ++i)
+        if (early->compare[i] || (early->ri[i] & mask) != p->enable)
+            return false;
+
+    uint32_t previous = early->anchor[1];
+    for (unsigned g = 0; g < ACCU_IPL3_PRECLEAR_GROUPS; ++g) {
+        bool observed = false;
+        for (unsigned j = 0; j < ACCU_IPL3_DIVIDER_MARKS; ++j) {
+            const struct accu_ipl3_divider_marker *const row = &early->markers[g * ACCU_IPL3_DIVIDER_MARKS + j];
+            const uint32_t stamps[] = {previous, row->before, row->open[0], row->open[1],
+                                       row->close[0], row->close[1], row->after, early->marker_end};
+            if (!budget_ordered(stamps, sizeof stamps / sizeof *stamps) ||
+                row->open[1] - row->open[0] != 1 || row->close[1] - row->close[0] - 1 > 1 ||
+                (row->old & mask) != p->enable || (row->value & mask) != p->enable ||
+                (row->confirm & mask) != p->enable)
+                return false;
+            observed |= ((row->old ^ row->confirm) & ACCU_IPL3_REFRESH_BANK) != 0;
+            previous = row->after;
+        }
+        if (!observed)
+            return false;
+    }
+    return true;
+}
+
 static void count_budget_result(struct accu_result *result, unsigned profile)
 {
     const volatile struct accu_ipl3_budget *const saved = (void *)ACCU_IPL3_BUDGET_ADDRESS;
@@ -65,9 +122,11 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
-    struct count_budget_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
+    struct count_preclear_report *const full = (void *)ACCU_SCRATCH(probe_packet);
+    struct count_budget_report *const packet = &full->base;
+    const bool preclear = accu_ipl3_preclear_profile(profile);
     packet->base.magic = 0x42434431;
-    packet->base.version = 7;
+    packet->base.version = preclear ? 8 : 7;
     packet->base.count = report;
     packet->base.divider = *divider;
     packet->budget = *saved;
@@ -122,7 +181,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
 
     const unsigned half_a = b->wait[1] - b->wait[0] - 1, half_b = b->wait[3] - b->wait[2] - 1;
-    const unsigned delay = profile == ACCU_IPL3_BUDGET_WAIT ? ACCU_IPL3_BUDGET_DELAY : 0;
+    const unsigned delay = accu_ipl3_budget_delay(profile);
     if (half_a > 1 || half_b > 1 || 2 * (b->wait[2] - b->wait[0]) + half_b - half_a != 6 + 2 * delay)
         failed |= BAD_BUDGET_WAIT;
 
@@ -169,8 +228,20 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
             failed |= BAD_BUDGET_PATH;
         previous = slot->restore.readback;
     }
+    if (preclear) {
+        const volatile struct accu_ipl3_preclear *const before = (void *)ACCU_IPL3_PRECLEAR_ADDRESS;
+        full->preclear = *before;
+        memset(&full->fit, 0, sizeof full->fit);
+        if (!budget_preclear_valid(full))
+            failed |= BAD_BUDGET_PRECLEAR;
+        else if (!failed &&
+                 (!bpc_forecast(&full->fit, &full->preclear, b->wait, delay) ||
+                  !bpc_holdout(&full->fit, &full->preclear, p)))
+            failed |= BAD_BUDGET_FORECAST;
+    }
     packet->base.failed = failed;
-    data_cache_hit_writeback(packet, sizeof *packet);
-    accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, sizeof *packet);
+    const size_t size = preclear ? sizeof *full : sizeof *packet;
+    data_cache_hit_writeback(packet, size);
+    accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, size);
     accu_exact(result, failed, 0);
 }
