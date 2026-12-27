@@ -378,6 +378,56 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 
 [Original-console qualification](qualification/memory-map.md#pws1-default-posted-store-turn)
 
+#### Moving a store across cached instructions
+
+#1286 selectors `0x0d` and `0x0e` run 84 PWS1 v7 visits in
+reciprocal order. In the three slots between the locked-window loads,
+the same two independent ALU instructions move across the store.
+Each schedule has its own NOP control. DMEM and IMEM use slots 1–3
+and KSEG1 RDRAM uses slots 0–3. Slot zero shares the dry schedule
+with slot three. These schedules cross all six SI openings.
+A phase-zero prelude swaps a single ALU instruction and store across
+two slots just before the first load. Its first LW keeps the same PC
+and is nominally one clock later relative to the SI anchor than the
+regular phase-zero schedule. Both prelude orders have their own
+anchored NOP.
+
+The two locked-window LW PCs and closing triplet serve every
+schedule. Count triplets locate each opening from the PIF RAM close
+on a 96-clock grid. The guarded DPC_STATUS and separate PI_STATUS
+sweeps bracket the experiment outside the blank-line aperture.
+Each sweep resolves six Count-half openings. The distinct longer
+PI reply identifies the same rotation modulo three as the DPC
+reference. The ROM checks both references before scoring.
+[VR4300 User's Manual, write buffer and Count](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[RCP register map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+For opening index `p` the NOP interval is `722 - p` CPU clocks.
+The ROM checks the absolute interval and the signed contrast with
+that schedule's same-opening NOP.
+
+| Store | SI close class 0 | SI close class 2 |
+| --- | ---: | ---: |
+| SP slot 1 | 0 | 0 |
+| SP slot 2 | 0 | +6 |
+| SP slot 3 | +6 | +6 |
+| SP phase-zero prelude, earlier store | 0 | +6 |
+| SP phase-zero prelude, later store | +6 | +6 |
+| KSEG1 RDRAM slot 0 | +12 | +12 |
+| KSEG1 RDRAM slots 1–3 | +18 | +18 |
+
+Class 1 retains the new cuts as observations. Both prelude orders
+and all slot changes check the returned zeros, destination guards,
+VI, BANK, and restored state in every class.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-cut-forward.z64 1286 0x0d
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-cut-reverse.z64 1286 0x0e
+python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pws1-independent-store-cuts)
+
 ### Timer EPC before the PIF RAM return
 
 #1286 selectors `0x07` and `0x08` run PZT1 on direct cold
