@@ -1135,6 +1135,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-count-consumer.z64 1457 0
 python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
 ```
 
+#### Free-running Count branch interval
+
+Cold #1457 selectors `0x2c` and `0x30` run CBI1 in forward and
+reverse order. The measured path is the short CPU sequence from
+the #1355 DMEM wait. It runs after ordinary initialization with
+Count free-running. The opening MFC0 precedes an independent BEQZ
+with ADDU in its delay slot. A positive target falls through into
+the MFC0, SUBU, BLTZ and NOP loop. An opening SW, the final MFC0,
+and a final SW follow the join.
+
+The body runs from halted, DMA-idle DMEM and IMEM. Both fetch
+mappings write the same two DMEM words. For either mapping, the
+opening MFC0 sits at offset `0x14` or `0x04` within a 32-byte line.
+One control tests both initial branch outcomes with a common
+successor and four straight-line NOPs. The first SW can use the
+opening Count value, use an independent fixed operand, or be
+replaced with an ALU instruction. The second SW still consumes
+the final MFC0. The guest checks the first word and the DMEM
+guards, then scores the second SW and the late GPR individually.
+
+The fixed SCR1 runner primes the RAM row and brackets the SP
+call with independent warm Count triplets. It observes RI BANK
+before and after the call, with VI stopped after an empty field.
+The last spin's Count is recovered from the live subtraction
+result after both stores. The packet records both stamps, the raw
+loop witness, the bracket, and the SP status and placement.
+Each further trip advances the spin read by 120 CPU clocks.
+The ROM computes the first read at or beyond the requested
+target and checks the exit read, both final intervals and the
+enclosing clocks against that same trip count. At 930 and 931
+Count the six launch phases distinguish the inclusive exit
+boundary. Runs also sample 899, 900 and 901 in the cold
+handoff's neighborhood.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-count-branch.z64 1457 2c
+python3 -B tools/check_ifetch_count_branch.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#free-running-count-branch-interval)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
