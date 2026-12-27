@@ -19,6 +19,8 @@ RETURNS = ("cached", "dmem")
 BANKS = ("dmem", "imem")
 FETCH_GROUPS = (("dmem", 0), ("dmem", 1), ("dmem", 2), ("imem", 0))
 TAILS = ("nop", "before", "one-earlier", "two-earlier", "delay-slot")
+# The earlier #4008 scouts used SPD1 before assigning a distinct tag.
+MAGICS = (b"PSDT", b"SPD1")
 FETCH_CASES = len(FETCH_GROUPS) * len(FOLLOWERS) * 2
 CASES = FETCH_CASES + len(BANKS) * len(RETURNS) * len(TAILS)
 
@@ -42,16 +44,16 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 4008, "SPD1"):
-            raise ValueError("Expected a completed #4008 SPD1 mailbox")
+        if (mailbox["status"], mailbox["id"]) != (0, 4008) or mailbox["raw_magic"].encode() not in MAGICS:
+            raise ValueError("Expected a completed #4008 PSDT mailbox")
     if len(data) < HEADER.size:
-        raise ValueError("Truncated SPD1 header")
+        raise ValueError("Truncated PSDT header")
     magic, version, profile, count, flags, origin, elapsed, runner, *state = HEADER.unpack_from(data)
     expected = CASES * PHASES
-    if (magic != b"SPD1" or version != 1 or profile not in (0, 6, 7)
+    if (magic not in MAGICS or version != 1 or profile not in (0, 6, 7)
             or count > expected or len(data) != HEADER.size + count * ROW.size
             or mailbox and mailbox["parameter"] != profile):
-        raise ValueError("Incorrect SPD1 layout or selector")
+        raise ValueError("Incorrect PSDT layout or selector")
 
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
@@ -59,7 +61,7 @@ def decode(data):
         value, cell = w[8:10]
         index = expected - 1 - i if profile == 7 else i
         if cell != index:
-            raise ValueError(f"Unexpected SPD1 cell at row {i}")
+            raise ValueError(f"Unexpected PSDT cell at row {i}")
         which, phase = divmod(cell, PHASES)
         half = ((stamps[1] - stamps[0]) & MASK) - 1
         close_half = ((stamps[4] - stamps[3]) & MASK) - 1
@@ -113,7 +115,7 @@ def main():
     print(json.dumps(packets, indent=2))
     if args.reciprocal and (len(packets) != 2 or packets[0]["profile"] == packets[1]["profile"]
                             or outcomes(packets[0]) != outcomes(packets[1])):
-        parser.exit(1, "Reciprocal SPD1 outcomes differ\n")
+        parser.exit(1, "Reciprocal PSDT outcomes differ\n")
     return int(args.check and not all(map(check, packets)))
 
 

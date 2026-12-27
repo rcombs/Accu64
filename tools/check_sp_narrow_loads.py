@@ -70,7 +70,7 @@ def decode(data):
                 row["store_contrast"] = row["clocks"] - no_store
     distance = decode_distance(data[end:]) if version == 3 else None
     if distance and distance["profile"] != profile:
-        raise ValueError("SNL1 and SPD1 selectors differ")
+        raise ValueError("SNL1 and PSDT selectors differ")
     report = dict(version=version, profile=profile, count=count, expected=len(schedule), flags=flags,
                   origin=origin, elapsed=elapsed,
                   code=code, before=dict(zip(STATE, state[:7], strict=True)),
@@ -90,7 +90,7 @@ def check(report):
                 or report["version"] >= 2 and row["residual_clocks"] != 0):
             raise ValueError(f"SNL1 row {row['index']} failed")
     if report.get("store_distance") and not check_distance(report["store_distance"]):
-        raise ValueError("Appended SPD1 scope failed")
+        raise ValueError("Appended PSDT scope failed")
 
 
 def main():

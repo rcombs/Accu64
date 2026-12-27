@@ -1,5 +1,5 @@
 enum {
-    SPD_FORWARD = 6, SPD_REVERSE = 7, SPD_MAGIC = 0x53504431, /* SPD1 */
+    SPD_FORWARD = 6, SPD_REVERSE = 7, SPD_MAGIC = 0x50534454, /* PSDT */
 };
 enum {
     SPD_REGISTER, SPD_LBU_SAME, SPD_LBU_NEIGHBOR, SPD_LBU_OTHER,
@@ -34,7 +34,7 @@ extern const uint32_t spd_store[], spd_register[], spd_lbu[], spd_lw[], spd_cons
 
 _Static_assert(offsetof(struct spd_packet, rows) == 88 && sizeof(struct spd_row) == 88 &&
                sizeof(struct spd_packet) + sizeof(struct snl_packet) <= ACCU_probe_packet_BYTES,
-               "SPD1 trace fits in the fixed probe workspace");
+               "Posted-store distance trace fits in the fixed probe workspace");
 
 static const uint32_t spd_initial[2][2] = {
     {0x91c3a5feu, 0x957a604du},
