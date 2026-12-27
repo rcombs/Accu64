@@ -1495,6 +1495,60 @@ python3 -B tools/check_dbus_reply.py capture.bin --check
 `RUN 4021` selects the compact Default matrix. Parameters 1 and 2
 run the full sweep in reciprocal starting orders.
 
+### RDRAM parcel yield and follower readiness
+
+**#4024 RPY1** keeps the INC2 dependent LW and the RSP length-write
+site in fixed scratch. The driver installs the same CPU and RSP
+assembly templates as INC2, with explicit patches for incumbent
+length, tap and instrumentation. The CPU records Count around the
+mapped END and both terminal conditions. The RSP makes one selected
+data or cursor observation per visit and sets a sticky MI.SP marker.
+The CPU masks delivery, polls Cause for this marker, then polls the
+two terminal conditions separately. A marker already high at the
+first Cause read gives a bound on the latest arrival. The later
+FullSync and raw MI.DP IRQ have their own bracket.
+[VR4300 User's Manual §6.3.3 and §6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The SP incumbents are single-row 768- and 2,048-byte requests into
+DMEM. Their sources begin at `0x1d2800` within a page or at
+`0x1d2e00` with both transferring the first 512 bytes before the
+2 KiB seam at `0x1d3000`. The two lengths share identical initial
+tags. The mapped incumbent is the original 896-byte NOP range at
+`0x1d1080`. The candidate followers are an eight-byte SP qword
+and an eight-byte mapped RDP NOP. Their two RDRAM pages are
+`0x1d0000` and `0x1d0800`, and reciprocal visits swap those
+pages and interleave the two dependent CPU read targets.
+The SP-RSP register contract defines eight-byte units and
+zero-based length. [SGI RSP Programmer's Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The empty-incumbent sweep steps the DPC END around the RSP
+offer, with independent SP-only and DPC-only known-page
+controls. Earlier and later RSP snapshots retain old and new
+words on each side of the seam, the long tail and the follower.
+Separate samples retain mapped CURRENT, SP busy/full and the
+outgoing SP cursor. An independent 128-byte cartridge-to-RDRAM
+PI calibration at `0x1d4080` brackets the last word and raw
+MI.PI. The later PI predecessor and elapsed sham use matched
+CPU/RSP launch code. A CPU backing read is a memory requester
+in its own calibration visit.
+
+The physical anchor is a fresh VI half-line 190-to-192
+transition. The stopped aperture follows an empty vertical
+window and closed H_START, with RI refresh enabled. Raw
+BANK and actual offer intervals accompany each armed comparison.
+Publication through local data, a public cursor or an interrupt
+can bound service. These markers leave the exact internal
+RDRAM grant and equal-readiness tie unresolved.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 rpy1.z64 4024 1
+python3 tools/check_rdram_parcel_yield.py capture.bin --check
+```
+
+`RUN 4024` checks the compact Default controls. Parameters 1 and 2
+use reciprocal full-sweep orders and parameter 3 runs the compact
+case explicitly.
+
 ### CPU registers across SP DMA return
 
 PSR1 uses the PSP1 release and Count sampler with a fixed cached LW,
