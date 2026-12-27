@@ -2274,11 +2274,16 @@ static void cold_screenshot_command(void)
     if (USBHEADER_GETTYPE(header) == DATATYPE_TEXT && length && length < sizeof command) {
         read_usb(command, length);
         if (terminate_usb_command(command, length)) {
-            if (!strcmp(command, "SCREENSHOT"))
+            if (!memcmp(command, "C", 2)) {
+                /* Host brackets this read with command send and reply receipt. */
+                const uint32_t count = TICKS_READ();
+                memcpy(command, &count, sizeof count);
+                write_usb(DATATYPE_RAWBINARY, command, sizeof count);
+            } else if (!strcmp(command, "SCREENSHOT")) {
                 screenshot_pending = true;
-            else if (!strcmp(command, "RAW") || !strcmp(command, "TRACE"))
+            } else if (!strcmp(command, "RAW") || !strcmp(command, "TRACE")) {
                 write_open_trace();
-            else if (!strcmp(command, "TRACE NEXT")) {
+            } else if (!strcmp(command, "TRACE NEXT")) {
                 trace_move(true);
                 trace_view.playing = false;
             } else if (!strcmp(command, "TRACE VIEW"))

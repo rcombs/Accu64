@@ -242,7 +242,7 @@ def runway_parity(previous, following, between):
     return changed == bool(between % 2)
 
 
-def fit(packet, period, shaped):
+def fit(packet, period, shaped, epochs=None):
     if packet["count"] != 3 * GROUP_MARKS:
         return []
     anchor = packet["anchor"]
@@ -278,7 +278,7 @@ def fit(packet, period, shaped):
                                                   intersects=bool(fit_group([region], groups[2], origin, last + 1, rotation))))
                 middle_parity = runway_parity(groups[0][-1], groups[1][0], middle - GROUP_MARKS)
                 predicted_last = any(h["runway_bank_parity"] and h["intersects"] for h in possible_last)
-                results.append(dict(rotation=rotation, middle_first_line=middle + 1, period=rate,
+                result = dict(rotation=rotation, middle_first_line=middle + 1, period=rate,
                                     middle_bank_parity=middle_parity, predicts_held_out_block=middle_parity and predicted_last,
                                     anchor_strobe=epoch, local_width=epoch[1] - epoch[0],
                                     original_count_at_anchor=[epoch[0] + offset[0], epoch[1] + offset[1]],
@@ -289,7 +289,18 @@ def fit(packet, period, shaped):
                                     clear_drained_phase=as_phase(region, origin - packet["clear"][2], (0, 0)),
                                     rate_only_reset_width=(rate[1] - rate[0]) * origin / NOMINAL,
                                     rate_only_original_width=(rate[1] - rate[0]) * (origin + offset[1]) / NOMINAL,
-                                    holdout=possible_last))
+                                    holdout=possible_last)
+                if epochs and result["predicts_held_out_block"]:
+                    result["epochs"] = {
+                        name: dict(offset_count=bounds,
+                                   phase=as_phase(region, origin, bounds) if bounds[1] - bounds[0] < rate[1] else None,
+                                   oscillator_width_count=(rate[1] - rate[0]) *
+                                   (origin + bounds[1] + rate[1]) / rate[0],
+                                   independent_oscillator_width_count=(period[1] - period[0]) *
+                                   (origin + bounds[1] + period[1]) / period[0])
+                        for name, bounds in epochs.items()
+                    }
+                results.append(result)
     return results
 
 
