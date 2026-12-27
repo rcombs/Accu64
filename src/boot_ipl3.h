@@ -94,7 +94,7 @@ static inline int accu_ipl3_divider_profile(uint32_t profile)
 
 enum {
     ACCU_IPL3_AUTO_EARLY = 0x0b, ACCU_IPL3_AUTO_LATE = 0x0c,
-    ACCU_IPL3_BUDGET_NOW = 0x0d, ACCU_IPL3_BUDGET_WAIT = 0x0e,
+    ACCU_IPL3_BUDGET_NOW = 0x20, ACCU_IPL3_BUDGET_WAIT = 0x21,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
 };

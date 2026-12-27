@@ -1,4 +1,4 @@
-/* BCD1 v6 puts the original divider and CRT1 prefixes before the
+/* BCD1 v7 puts the original divider and CRT1 prefixes before the
    application-side trace. Device durations and training choices are
    measurements. Grade chronology and the decisions made from this boot. */
 struct count_budget_report {
@@ -67,7 +67,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
     struct count_budget_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
     packet->base.magic = 0x42434431;
-    packet->base.version = 6;
+    packet->base.version = 7;
     packet->base.count = report;
     packet->base.divider = *divider;
     packet->budget = *saved;

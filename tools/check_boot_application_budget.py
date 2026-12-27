@@ -15,7 +15,7 @@ from check_boot_auto_mode import HEADER as AUTO_HEADER, SLOT as AUTO_SLOT, decod
 from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
-PROFILES = (0x0D, 0x0E)
+PROFILES = (0x20, 0x21)
 DIVIDER_START = 96
 MARKERS_START = DIVIDER_START + HEADERS[2].size
 CURRENT_START = MARKERS_START + 3 * GROUP_MARKS * MARKER.size
@@ -33,7 +33,7 @@ def decode(data):
         if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 1355, "BCD1"):
             raise ValueError("Expected a #1355 BCD1 mailbox")
     budget_size = BUDGET_HEADER.size + 24 * DMA.size + AUTO_HEADER.size + 4 * (AUTO_SLOT.size + MANUAL.size)
-    if data[:8] != b"BCD1\0\0\0\6" or len(data) != BUDGET_START + budget_size:
+    if data[:8] != b"BCD1\0\0\0\7" or len(data) != BUDGET_START + budget_size:
         raise ValueError("Invalid BCD1 application budget layout")
     h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
     magic, profile, flags, sp_count, pi_count = h[:5]
@@ -41,7 +41,7 @@ def decode(data):
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid BCD1 application budget header")
 
-    # The v6 prefix and automatic slot encoding are the original v2/v5 layouts.
+    # The v7 prefix and automatic slot encoding are the original v2/v5 layouts.
     marks = HEADERS[2].unpack_from(data, DIVIDER_START)[2]
     prefix = data[:4] + pack(">I", 2) + data[8:MARKERS_START + marks * MARKER.size]
     divider = decode_bytes(prefix, profiles=PROFILES)
@@ -139,10 +139,22 @@ def intervals(packet):
         ("first", d["first"]), ("prepare_done", d["wait"]), ("compare_1", d["compare_first"][0]),
         ("compare_2", d["compare"][0]), ("reset_before", last_old),
     ]
-    return dict(
-        pre_reset=pre,
-        pre_reset_unwrapped=[(label, unwrap_before_reset(stamp)) for label, stamp in pre],
-        post_reset=[
+    pre_unwrapped = [(label, unwrap_before_reset(stamp)) for label, stamp in pre]
+    detail = []
+    for slot in packet["auto"]["slots"]:
+        i = slot["chip_id"] // 2
+        detail.extend(((f"chip_{i}_manual", d["chips"][i]["before"]),
+                       (f"chip_{i}_automatic", slot["start"]),
+                       (f"chip_{i}_last_response", slot["stop_read"]),
+                       (f"chip_{i}_decision", slot["stop"]),
+                       (f"chip_{i}_restored", slot["restoration_end"])))
+    for name in ("sp", "pi", "phdr", "stage2", "cleanup"):
+        transfers = packet[name]
+        for i, transfer in enumerate(transfers if isinstance(transfers, list) else [transfers]):
+            for point in ("before", "after", "decoded", "drained"):
+                if transfer[point]:
+                    detail.append((f"{name}_{i}_{point}", transfer[point]))
+    post = [
             ("reset_after", d["reset"][2]), ("compare_after_reset", packet["compare_after_reset"][0]),
             ("calibration_begin", d["calibration"][0]),
             ("calibration_end", d["calibration"][1]), ("refresh_enable", d["enable_store"]),
@@ -157,9 +169,22 @@ def intervals(packet):
             ("wait_close", packet["wait"][2]), ("landing", packet["landing"]),
             ("observer_done", packet["observed_end"]), ("handoff", packet["handoff"]),
             ("elf_entry", cpu["elf_count"]),
-        ],
+    ]
+
+    def segments(stamps):
+        return [dict(start=earlier, end=later, count=close - opening)
+                for (earlier, opening), (later, close) in zip(stamps, stamps[1:])]
+
+    bridge = [n + post[0][1] - last_old for n in offset]
+    return dict(
+        pre_reset=pre,
+        pre_reset_unwrapped=pre_unwrapped,
+        post_reset=post,
+        pre_segments=segments(pre_unwrapped), reset_bridge_count=bridge, post_segments=segments(post),
+        post_reset_detail=sorted(detail, key=lambda stamp: stamp[1]),
         count_write_offset=offset,
         first_to_landing=[packet["landing"] - unwrap_before_reset(d["first"]) + n for n in offset],
+        first_to_elf=[cpu["elf_count"] - unwrap_before_reset(d["first"]) + n for n in offset],
         observer_to_elf=cpu["elf_count"] - packet["landing"],
     )
 
@@ -185,7 +210,8 @@ def project(packet, period):
                           projections={
                               label: as_phase(region, origin - stamp, offset)
                               for samples, offset in ((timeline["pre_reset_unwrapped"], count_offset_range),
-                                                      (timeline["post_reset"], (Fraction(-1, 2), 0)))
+                                                      (timeline["post_reset"] + timeline["post_reset_detail"],
+                                                       (Fraction(-1, 2), 0)))
                               for label, stamp in samples
                           },
                           zero_wait_landing=as_phase(region, origin - packet["landing"] +
@@ -203,6 +229,19 @@ def check(packet):
             or not auto["slots"] or any(not slot["sequence_ok"] or not slot["order_ok"] for slot in auto["slots"])
             or packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
         raise ValueError("BCD1 application budget verdict failed")
+    marks = packet["wait"]
+    half_before = marks[1] - marks[0] - 1
+    half_after = marks[3] - marks[2] - 1
+    extra = 900 if packet["profile"] == PROFILES[1] else 0
+    if (half_before not in (0, 1) or half_after not in (0, 1) or
+            2 * (marks[2] - marks[0]) + half_after - half_before != 6 + 2 * extra):
+        raise ValueError("BCD1 wait path length disagrees with the Count halves")
+    timeline = packet["timeline"]
+    segments = timeline["pre_segments"] + timeline["post_segments"]
+    whole = sum(segment["count"] for segment in segments)
+    if (any(segment["count"] < 0 for segment in segments) or
+            [whole + bridge for bridge in timeline["reset_bridge_count"]] != timeline["first_to_elf"]):
+        raise ValueError("BCD1 elapsed segments do not close the first-tap-to-ELF budget")
     for fit in ("raw", "ros1"):
         if not any(region["withheld_compatible"] for region in packet["clock_fits"][fit]):
             raise ValueError(f"No {fit} clock fits all withheld BANK observations")

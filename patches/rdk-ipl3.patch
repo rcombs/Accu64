@@ -518,14 +518,14 @@ index 41e4d977..0e152d32 100644
      MEMORY_BARRIER();
      asm("move $sp, %0"::"r"(STACK2_TOP(memsize, stage2_size)));
 diff --git a/boot/ipl3_dev.ld b/boot/ipl3_dev.ld
-index 355fc94a..321fb286 100644
+index 355fc94a..d0afcbd8 100644
 --- a/boot/ipl3_dev.ld
 +++ b/boot/ipl3_dev.ld
 @@ -7,6 +7,7 @@ MEMORY
  {
      rom  : ORIGIN = 0xB0000000, LENGTH = 65536
      dmem : ORIGIN = 0xA4000000, LENGTH = 4096
-+    imem : ORIGIN = 0xA4001800, LENGTH = 1024
++    imem : ORIGIN = 0xA4001800, LENGTH = 2048
  }
  
  SECTIONS {
