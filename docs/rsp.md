@@ -3823,6 +3823,46 @@ python3 -B tools/check_sp_write_service.py forward.bin reverse.bin --reciprocal 
 
 [Original-console qualification](qualification/rsp-dma.md#rsw1-outgoing-sp-write-service)
 
+#### Outgoing SP write destination boundaries
+
+RWB1 uses #2536 parameters `15` and `16`. Each descriptor
+transfers 256 KiB to the region based at physical `0x400000`. The
+same register-only delay precedes every single-descriptor first poll.
+The tight control brackets both queue promotions and final BUSY
+retirement. Each geometry gets its own DPC origin, and every offer
+train has a fresh rising BANK bracket with refresh enabled. The
+cached sampler reads a fixed uncached primer at `0x400000`.
+
+| Row bytes | SKIP bytes | Source | First destination offsets |
+| ---: | ---: | --- | --- |
+| 2048 | 0 | IMEM | `000 008 078 080 088 3f8 400 408 478 7f8` |
+| 1024 | 0 or 1024 | IMEM | `008 088 408 7f8` |
+| 4096 | 0 | IMEM | `008 3f8 400 408` |
+| 2048 | 0 | DMEM | `008 408` |
+
+The [RSP Programmer’s Guide, pp. 83–84](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+defines the width, row count, SKIP and local memory selection. Each
+descriptor wraps the 4 KiB source 64 times. At 1024 bytes with SKIP
+zero, the low 11 destination bits alternate between successive rows.
+SKIP 1024 holds those bits fixed, with a 512 KiB stride between
+descriptor starts. The settled DRAM cursor ends before the final
+skip gap. The guest checks every copied word, each inter-row gap,
+the final gap and both outside guards.
+
+The guest scores the realized BANK and Count openings and the
+retirement intervals. The signed grades compare individual timings
+only at the same DPC phase and overlapping BANK-relative offer ages.
+The decoder retains the three service stages and full signed
+intervals. Read counts are diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rwb1-forward.z64 2536 15
+python3 -B tools/scope_mailbox.py select accu64.z64 rwb1-reverse.z64 2536 16
+python3 -B tools/check_sp_write_boundary.py forward.bin reverse.bin --reciprocal --check
+```
+
+[Original-console qualification](qualification/rsp-dma.md#rwb1-outgoing-sp-write-destination-boundaries)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
