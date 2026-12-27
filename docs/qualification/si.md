@@ -4126,3 +4126,91 @@ The SPP1 `0x188`, PXS1 `0x100` and compact #559 Default holdouts passed.
 The original forward ROM SHA-256
 `27e417a7225e72f1d27ad3010dbb7813f15a084168d7e7f1caaf8afbb28339ef`
 identifies the scoped archive and exact native replays.
+
+## SPG1 command-free packet service and a short SP request
+
+Test 4030 parameters `01` and `02` passed 304/304 visits on
+independent direct SummerCart64 NTSC Expansion Pak cold boots.
+Each packet contains both visit orders. The compact Default
+row returned MATCH in 55.863 ms from USB dispatch to test end.
+The independent #1041 publication row matched, #559 PFD1
+`0xf8` passed 384/384 and #559 WRF1 `0x54` passed 28/28.
+[Fixture and address layout](../si.md#command-free-si-packet-service-against-one-sp-qword)
+
+The installed worker at `0x801a8000` uses the guarded DPC
+origin at its precursor offer. The RI rising BANK bracket is
+50–53 Count wide with refresh enabled. The main SI offer brackets
+span +3,059…+3,205 Count from that RI bracket and +2,837…+2,930
+from the precursor's offer. The stopped beam and RCP register
+snapshots are included in the packet. The same assembly controls
+both directions and the compact row. The precursor WR64B, main
+SI and SP offers, word and qword observations, and terminal load
+are installed at `0x801a8294`, `0x801a836c`, `0x801a8384`,
+`0x801a8398`, `0x801a83a8` and `0x801a8418`.
+
+### Inbound packet
+
+The independently sampled CPU destination changed in order
+across the three observed qwords. The table pools both cold boots
+at each cut. Each actual interval is relative to the timed SI
+offer and includes the dependent CPU read. Crossover rows report
+both settled SP words in DMEM and the actual SP RD_LEN bracket.
+
+| Qword | CPU stable old cut (Count) | CPU stable new cut (Count) | SP old offer (Count) | SP new offer (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | +5,564…5,585 | +5,604…5,625 | +5,570…5,575 | +5,588…5,592 |
+| 3 | +6,149…6,170 | +6,189…6,210 | +6,148…6,152 | +6,163…6,167 |
+| 7 | +6,909…6,932 | +6,959…6,983 | +6,918…6,922 | +6,933…6,937 |
+
+The intervening parked CPU cuts included both old and new data.
+The independent +6,880 Count cursor cut already returned +56
+bytes while the later qword-7 data tap could still see old data.
+The Count-only parked terminal visits separately bracket
+BUSY clear at +6,924…6,954 and raw MI.SI at +6,927…6,955 Count.
+The adjacent-page SP arm always reads its independent tag.
+These measurements constrain external visibility and sampling
+order. The precise SI grant and the instant the last beat becomes
+visible within a narrow observation remain unresolved.
+
+### Outbound packet
+
+The source cursor steps in the quiet outbound control. At
+programmed +106 and +800 Count it reads +8 bytes. The +1,160,
++1,400, +1,580, +1,820 and +2,140 cuts read +16, +24, +32,
++40 and +56 bytes respectively. The complete drained PIF
+packet matches the tagged source in both orders and all placements.
+Parked Count-only visits put BUSY clear at +2,574…2,615 and
+raw MI.SI at +2,588…2,655 Count. The public cursor and both
+terminal observations have distinct apertures.
+
+For both directions, comparisons require intersecting SI-to-SP
+offer and RI brackets and the same measured Count residue. In
+the available same-placement live-minus-SP-only cohorts, the
+local observer returned +1…+2 Count later inbound (two
+comparisons) and −1…+1 outbound (six). Most matched
+same-qword-minus-adjacent-page terminal intervals include zero.
+The signed intervals extend from −77 to +56 Count inbound and
+−66 to +87 outbound, with raw cohorts retained separately.
+The observed cursor steps and publication gaps are compatible
+with SI service at separated opportunities. Contested grant
+order for the two outbound readers and any RDRAM reservation
+between transitions remain unresolved.
+
+Both selected native references passed all 304 in-ROM visits
+per ROM. Both match 32/32 quiet inbound cursor taps across the
+two ROMs. At the outbound +800, +1,160, +1,400, +1,580 and
++1,820 cuts, both engines report +24, +32, +40, +48 and +56
+bytes, ahead of the physical +8, +16, +24, +32 and +40.
+The native reports preserve the individual signed timing and
+value differences. In-ROM grading covers the stable controls.
+
+| Scope ROM | SHA-256 |
+| --- | --- |
+| SPG1 `01` | `377b73fa28e005b33858fb723176903206c289da1c2bf609c050f7a1b1767f10` |
+| SPG1 `02` | `e6e23a9d00b9fd9647ea44c48d39209e931e0422b5e88d88161423434db90f95` |
+| Compact preflight | `c79519c8d4cbb7e3e548c8c0d7c5eef79838c41ac3b13ef3a918aec6c1730a54` |
+
+The exact addressed request SHA-256 is
+`bfcf3cc32cad4fb898c1f7fed04a655f75a1adc291b0e14d931eefad229623b6`.
+The qualification archive is
+`Accu64Validation/runs/rdram-si-packet-service-grants-0955a3f34504-scoped/`.
