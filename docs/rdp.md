@@ -852,6 +852,41 @@ two matching single reads.
 python3 -B tools/check_dpc_idle_pairs.py --check report.bin
 ```
 
+#### DPC CLOCK around a dependent Count store
+
+The #2429 `0x01` and `0x02` scopes run the same instruction sequence
+from warmed RDRAM and halted SP DMEM. Each has the SBP1 cadence
+`MFC0 Count`, `LW CLOCK`, `MFC0 Count`, `LW CLOCK`, `MFC0 Count`.
+The two load slots can independently use ALU operations, and each
+slot also has a DPC_STATUS control. A prefix `MFC0 Count` feeds a
+DMEM store or an ALU operation at an identical program counter.
+The independent data word and its neighbor are checked. The scope
+preserves the CPU Count epoch.
+
+The warmed caller selects six phases relative to the guarded DPC
+origin after a checked rising BANK edge. Three Count reads at
+each outer edge resolve the Count half. Cached CLOCK references
+use the same PC and phase before and after the call. The raw
+reference and body values locate the CLOCK sampling tick relative
+to the launch and return. Comparing matched arms cancels the
+unknown latch offset of the shared reference read. The raw interior
+Count taps retain one CPU clock of uncertainty.
+
+The ROM grades the matched read and two-read costs, the separation
+of the two CLOCK samples in DPC ticks, and the relative sample
+positions of the store and ALU prefixes in DMEM. It checks the
+first sample against the independent single-read arm. The paired
+results localize the sample shift relative to the warmed return
+without using an absolute boot Count or reset time.
+
+```sh
+# RUN 2429 00000001
+# RAW 2429
+python3 -B tools/check_dpc_clock_epoch.py report.bin --check --json epoch.json
+```
+
+[Original-console qualification](qualification/rdp-commands.md#dce1-clock-reads-across-a-dependent-dmem-store)
+
 ### Idle END and uncached RAM return phase
 
 **#2482 ERA1** compares an idle DPC_END read and a reserved KSEG1 word

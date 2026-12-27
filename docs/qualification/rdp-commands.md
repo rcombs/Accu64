@@ -3423,6 +3423,36 @@ and USB/optical parity pass. Validation archive `runs/f48f4230e4fd921fee4083bcc1
 retains the linked ELF, raw packets, signed outcomes and handoff
 SHA-256 `fafbd5e6453397211a297fced3b1e318de18cfc0d13db0e8702d8a46c1a3f112`.
 
+## DCE1 CLOCK reads across a dependent DMEM store
+
+Both #2429 `0x01` and `0x02` passed all 288 visits on original hardware.
+The matched DMEM CLOCK and STATUS slots each added 21 CPU clocks over
+their ALU controls. Two CLOCK loads added 42 clocks. In cached code,
+the single CLOCK or STATUS loads added 21–22 clocks without the prefix
+store and 23–26 with it. The warmed caller checked both Count halves at
+each of the six launch openings and carried the DPC reference across
+the unchanged Count epoch.
+
+The DMEM pair samples were 54 DPC ticks apart with the ALU prefix
+and 53 with the store. Relative to launch, the dependent store moved
+the first observed sample 4.5 CPU clocks later and the second 3 clocks
+later. Relative to the warmed return, the first sample moved 1.5
+clocks later and the second held its position. The interior MFC0
+taps bracket those samples at Count resolution.
+
+On the same forward ROM, Mupen `09d48133` charged 11 CPU clocks for
+one DMEM CLOCK read and 21 for two. Mupen `3c5fa5ae` charged 22 CPU
+clocks for one CLOCK read and 43 for two. Its STATUS read still
+added 11 clocks, and its CLOCK pair stayed 54 ticks apart after the
+prefix store. The ares `b8fe4a59` rebuild charged 20 CPU clocks for a
+DMEM CLOCK or STATUS read and 40 for two CLOCK reads. Each emulator
+reported a scoped mismatch.
+
+The compact #2429 DRP2 row passed all 300 visits and completed in
+94.57 ms from USB RUN to test end. The forward scoped ROM SHA-256
+`89aadc6ecebc4adee34796401e91405dd23444e7a401804cdf4e5b6a35feeb1b`
+identifies the archive. [Fixture and decoder](../rdp.md#dpc-clock-around-a-dependent-count-store)
+
 ## ERA1 idle END and RAM returns
 
 The result in each cell gives the independent and immediate-use

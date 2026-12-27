@@ -1,6 +1,7 @@
 #include "cpu/count_phase.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp_clock_epoch.h"
 #include "rdp_current_response.h"
 #include "rdp_idle_pairs_layout.h"
 #include "rdp_vi.h"
@@ -270,6 +271,11 @@ static void drp_score(struct accu_result *result, const struct drp_row *rows)
 
 static void dpc_idle_pairs(struct accu_result *result)
 {
+    const unsigned argument = accu_test_argument();
+    if (argument) {
+        accu_dpc_clock_epoch(result, DRP_ID, argument);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
@@ -364,9 +370,13 @@ export:
 #include "rdp_end_ram.inc"
 #include "rdp_end_ram_scanout.inc"
 
+static const struct accu_parameter_range dce_ranges[] = {{1, 2, 1, "DMEM clock epoch"}};
+static const struct accu_parameters dce_parameters = {.ranges = dce_ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_2429 = {.parameters = &dce_parameters};
+
 ACCU_TEST_TABLE(accu_dpc_idle_pairs_tests) = {
     {DRP_ID, "rdp.dpc-idle-read-pairs (CPU clocks)", dpc_idle_pairs,
-     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI},
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2429},
     {ERA_ID, "rdp.end-ram-phase-anchor (CPU clocks)", era_run,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_2482},
