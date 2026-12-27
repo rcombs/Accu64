@@ -3430,6 +3430,44 @@ and [US6239810B1 Fig. 44](https://patents.google.com/patent/US6239810B1/en)
 python3 tools/check_pi_staging.py --check --rows report.bin
 ```
 
+#### PBC1 CPU cartridge reads during PI DMA
+
+**#4034** crosses a single uncached CPU cartridge `LW` with a 136-byte
+cart-to-RDRAM DMA. The generated, read-only PI asset supplies distinct
+CPU and DMA words. One source stays within a configured 512-byte cart
+page and one crosses a page at byte 64. Both use the domain-1 tuple
+`40/12/07/03` and the guarded RDRAM destination at `0x1b6800`.
+
+The fixed, warmed worker at `0x801a8000` gates the DMA offer against
+the guarded DPC origin after a rising RI BANK observation. Before
+the gate, an uncached load reads one of two disjoint, guarded cartridge
+words. Both primers differ from the requested word and the DMA source.
+The alternate primer repeats the timed load at the same PC. VI crosses
+an empty vertical field and stops. The worker records the Count and
+half-phase of the offer, CPU load and dependent use. Independent visits
+use a register-only sham, read MI_VERSION, read PI_STATUS or
+PI_CART_ADDR, or sample the first or last RDRAM word. A separate
+visit pairs a CPU cart read with a following PI_STATUS tap. The status
+reports IO_BUSY, DMA_BUSY and ERROR as they appeared after the load.
+An unprobed visit witnesses raw MI.PI. The decoder keeps one-sided
+interrupt observations when the first MI read already sees the latch.
+
+A parked PI, a pre-offer cart read and a post-drain cart read provide
+known-order controls. The +64 probe checks DMA_BUSY and PI_ERROR
+in the following status sample. The guest also checks raw interrupt
+and ACK, all DMA words, the RDRAM guards and PI/VI restoration. The extended
+selectors cross both orders with two guarded offer phases. The compact
+Default path runs a reduced crossover with the same installed worker.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pbc1-forward.z64 4034 1
+python3 -B tools/scope_mailbox.py select accu64.z64 pbc1-reverse.z64 4034 2
+python3 -B tools/check_pi_pbus_collision.py --check mailbox.bin
+```
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 #### PRD1 PI short final drain across a refresh edge
 
 **#2513** reuses [PIB1](#pib1-pi-staging-boundary-at-fixed-cartridge-page-count)'s
