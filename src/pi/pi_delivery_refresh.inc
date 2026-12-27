@@ -12,9 +12,10 @@ enum {
     PDR_LADDER_ID = 2854, PDR_LADDER = 0xc7, PDR_LADDER_REVERSE = 0xc8,
     PDR_BUFFER_BYTES = 128, PDR_BUFFERS = PDR_BYTES / PDR_BUFFER_BYTES,
     PDR_AGES = 2, PDR_WINDOWS = 2, PDR_LADDER_CELLS = PDR_BUFFERS * PDR_AGES * PDR_WINDOWS,
-    /* Separate the quiet prefix from the refresh crossover. At 2158
-       Count the old quiet arm could already collide at the final buffer. */
-    PDR_QUIET_AGE = 2144, PDR_LATE_AGE = 2174, PDR_LADDER_SOURCE = 0x1006c980,
+    /* The old quiet offer at 2158 could already collide. At 2174 the
+       transfer could enter the refresh busy interval too late to observe
+       its full delay. Use the earlier part of the collision window. */
+    PDR_QUIET_AGE = 2144, PDR_LATE_AGE = 2170, PDR_LADDER_SOURCE = 0x1006c980,
     PDR_FINAL_DELAY_MIN = 40, PDR_FINAL_DELAY_NOMINAL = 60,
 };
 struct pdr_clock {
@@ -325,7 +326,7 @@ static PDT_CODE void pdr_ladder_run(struct accu_result *result, bool compact, bo
     const unsigned cells = compact ? PDR_AGES * 2 : PDR_LADDER_CELLS;
     const unsigned lengths = compact ? 2 : PDR_BUFFERS;
     p->magic = PDR_MAGIC;
-    p->version = 3;
+    p->version = 4;
     p->stride = sizeof(struct pdr_row);
     p->expected = compact ? cells : PDR_VISITS * cells;
     p->order = reverse;
