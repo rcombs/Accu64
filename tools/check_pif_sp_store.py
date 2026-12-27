@@ -18,6 +18,7 @@ PROFILES = (5, 6)
 LEGACY_POSITION_PROFILES = (7, 8)
 POSITION_PROFILES = (0x0B, 0x0C)
 RESIDUE_PROFILES = (9, 10)
+CUT_PROFILES = (0x0D, 0x0E)
 POSITIONS = range(-1, GAPS + 1)
 POSITION_ARMS = (
     ("nop", None),
@@ -44,9 +45,18 @@ DEFAULT_PROFILES = (0, 1, 2)
 DEFAULT_ARMS = (("nop", None), *((bank, slot) for bank in ("dmem", "imem") for slot in (1, 3)),
                 ("rdram", 0), ("rdram", 3))
 DEFAULT_TOTAL = len(DEFAULT_ARMS) * PHASES
+CUT_CASES = (
+    *((arm, slot, phase) for arm, slots in (("nop", (1, 2, 3)), ("dmem", (1, 2, 3)),
+                                           ("imem", (1, 2, 3)), ("rdram", (0, 1, 2, 3)))
+      for slot in slots for phase in range(PHASES)),
+    *((arm, slot, 0) for arm in ("nop", "dmem", "imem") for slot in (-2, -1)),
+)
+CUT_TOTAL = len(CUT_CASES)
 POSITION_HEADER = Struct(">9I")
 RCP_ORIGIN = Struct(">I")
 POSITION_WORDS = Struct(">3I")
+PI_SAMPLE = Struct(">15I")
+PI_SWEEP_BYTES = RCP_ORIGIN.size + PHASES * PI_SAMPLE.size
 MASK = 0xFFFFFFFF
 BANKS = ((0x37EAB552, 0x79318F26, 0xC94A174E), (0xA9C54163, 0xD60259C8, 0x27B193DE))
 RDRAM = (0xB8F0DB13, 0x426F5E9B, 0xF9436005)
@@ -84,6 +94,44 @@ def position_profiles(profile):
     return LEGACY_POSITION_PROFILES if profile in LEGACY_POSITION_PROFILES else POSITION_PROFILES
 
 
+def pi_sweep(data, origin):
+    status, = RCP_ORIGIN.unpack_from(data)
+    rows = []
+    for phase, sample in enumerate(PI_SAMPLE.iter_unpack(data[RCP_ORIGIN.size:])):
+        a, b, c, d = ((sample[i + 1] - sample[i]) & MASK for i in (0, 1, 3, 4))
+        measured = 2 * ((sample[3] - sample[2]) & MASK) + c - a
+        relative = (2 * ((sample[2] - origin) & MASK) + a - 1) % PHASES
+        ok = (not status & 3 and a in (1, 2) and a + b == 4 and b in (2, 3)
+              and c in (1, 2) and c + d == 3
+              and sample[7] and (sample[7] - sample[6]) & MASK <= 96
+              and (sample[8] ^ sample[9]) == 0x10000 and sample[8] & 0x20000
+              and sample[11] == 0x624EA18B and sample[12] == sample[13] == status
+              and 2 * (sample[2] % 3) + a - 1 == phase
+              and measured == 27 + (relative % 3 == 0))
+        rows.append(dict(phase=phase, relative=relative, clocks=measured, ok=bool(ok), sample=sample))
+    slow = [r for r in rows if r["clocks"] == 28]
+    origin_count = None
+    if len(slow) == 2 and slow[1]["phase"] - slow[0]["phase"] == 3:
+        origin_count = next(r["sample"][2] for r in slow if not r["phase"] % 2)
+    return dict(status=status, origin_count=origin_count, rows=rows)
+
+
+def cut_contrast(arm, slot, residue):
+    if arm == "nop":
+        return 0
+    if slot == 3:
+        return 18 if arm == "rdram" else 6
+    if (arm, slot) == ("rdram", 0):
+        return 12
+    if arm != "rdram" and slot == 1:
+        return 0
+    if residue == 1:
+        return None
+    if arm == "rdram":
+        return 18
+    return 6 if slot == -1 or residue == 2 else 0
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -96,14 +144,18 @@ def decode(data):
     position = version >= 3
     residue = version == 5
     compact = version == 6
-    rehearsed = residue or compact
-    total = DEFAULT_TOTAL if compact else RESIDUE_TOTAL if residue else POSITION_TOTAL if position else TOTAL
-    profiles = DEFAULT_PROFILES if compact else RESIDUE_PROFILES if residue else position_profiles(profile) if position else PROFILES
+    cuts = version == 7
+    rehearsed = residue or compact or cuts
+    total = (CUT_TOTAL if cuts else DEFAULT_TOTAL if compact else RESIDUE_TOTAL if residue
+             else POSITION_TOTAL if position else TOTAL)
+    profiles = (CUT_PROFILES if cuts else DEFAULT_PROFILES if compact else RESIDUE_PROFILES if residue
+                else position_profiles(profile) if position else PROFILES)
     rows_end = HEADER.size + count * ROW.size
     words_start = rows_end + (POSITION_HEADER.size if position else 0) + (RCP_ORIGIN.size if version >= 4 else 0)
     words_end = words_start + (count * POSITION_WORDS.size if position else 0)
-    packet_size = words_end + (RCP_ORIGIN.size + count * POSITION_WORDS.size if rehearsed else 0)
-    if (magic != b"PWS1" or version not in (1, 2, 3, 4, 5, 6) or profile not in profiles or count > total
+    pi_start = words_end + (RCP_ORIGIN.size + count * POSITION_WORDS.size if rehearsed else 0)
+    packet_size = pi_start + (2 * PI_SWEEP_BYTES if cuts else 0)
+    if (magic != b"PWS1" or version not in (1, 2, 3, 4, 5, 6, 7) or profile not in profiles or count > total
             or len(data) != packet_size or mailbox and (
                 mailbox["id"], mailbox["parameter"]) != (4010 if compact else 1286, profile)):
         raise ValueError("Incorrect PWS1 layout or selector")
@@ -116,13 +168,19 @@ def decode(data):
             layout["rcp_origin"], = RCP_ORIGIN.unpack_from(data, rows_end + POSITION_HEADER.size)
         if rehearsed:
             layout["rcp_origin_after"], = RCP_ORIGIN.unpack_from(data, words_end)
+        if cuts:
+            layout["pi"] = [pi_sweep(data[pi_start:pi_start + PI_SWEEP_BYTES], layout["rcp_origin"]),
+                            pi_sweep(data[pi_start + PI_SWEEP_BYTES:], layout["rcp_origin_after"])]
     rows = []
     for i, raw in enumerate(ROW.iter_unpack(data[HEADER.size:rows_end])):
         cell, errors, clocks, contrast = raw[:4]
         if cell != (total - 1 - i if profile == profiles[-1] else i):
             raise ValueError(f"Unexpected PWS1 cell {cell} at row {i}")
         phase, delay, late = cell % PHASES, 0, False
-        if residue:
+        if cuts:
+            arm, slot, phase = CUT_CASES[cell]
+            gap = GAPS
+        elif residue:
             arm, slot, phase, delay, late = RESIDUE_CASES[cell]
             gap = GAPS
         elif position:
@@ -136,6 +194,7 @@ def decode(data):
         witness, beam, first_nonzero, second_nonzero, post, post_mi, end = raw[26:33]
         line0, line1, ri_before, ri_start, ri_after, ri_end, odd = raw[33:]
         offset = between(anchor_close, 0, opening, 2)
+        pre_cut = cuts and slot < 0
         phase_ok = (all(valid(t) for t in (anchor_open, anchor_close, opening, closing))
                     and offset + position == 1152 + phase and odd == phase % 2
                     and ((anchor_open[2] - quiet) & MASK) >= 8192
@@ -155,10 +214,10 @@ def decode(data):
                          quiet=quiet, end=end, si=(pre, post), mi=(pre_mi, post_mi)))
         if position:
             destination = {"dmem": 0xA4000A00, "imem": 0xA4001A00, "rdram": layout["rdram_address"]}
-            rows[-1].update(slot=slot, nominal_first_offset=offset + 2,
+            rows[-1].update(slot=slot, nominal_first_offset=offset + 2 + pre_cut,
                             store_address=destination.get(arm),
-                            store_pc=({-1: before, GAPS: drain}.get(slot, store + 4 * slot)
-                                      if slot is not None else None),
+                            store_pc=({-2: first - 8, -1: before, GAPS: drain}.get(slot, store + 4 * slot)
+                                      if arm != "nop" else None),
                             rdram=POSITION_WORDS.unpack_from(data, words_start + i * POSITION_WORDS.size))
             if version >= 4:
                 rows[-1]["anchor_rcp_phase"] = (2 * ((anchor_close[0] - layout["rcp_origin"]) & MASK)
@@ -168,6 +227,15 @@ def decode(data):
             if compact:
                 excess = (12 if slot == 0 else 18) if arm == "rdram" else 6 if slot == 3 else 0
                 rows[-1].update(expected_clocks=722 - phase + excess, expected_contrast=excess)
+            if cuts:
+                excess = cut_contrast(arm, slot, rows[-1]["anchor_rcp_phase"] % 3)
+                pi_origin = layout["pi"][0]["origin_count"]
+                pi_phase = ((2 * ((anchor_close[0] - pi_origin) & MASK) + half(anchor_close)) % 6
+                            if pi_origin is not None else None)
+                rows[-1].update(timing_scored=excess is not None,
+                                anchor_pi_phase=pi_phase,
+                                expected_clocks=722 - phase + excess if excess is not None else None,
+                                expected_contrast=excess)
             if rehearsed:
                 stamp = POSITION_WORDS.unpack_from(data, words_end + RCP_ORIGIN.size + i * POSITION_WORDS.size)
                 stamps_ok = valid(stamp) and between(stamp, 2, anchor_open, 0) == 10 + delay
@@ -182,6 +250,8 @@ def decode(data):
                 )
 
     def baseline_key(row):
+        if cuts:
+            return row["phase"], 3 if row["slot"] == 0 else row["slot"]
         return row["gap"], row["phase"], row.get("delay", 0), row.get("late", False)
 
     baseline = {baseline_key(r): r["clocks"] for r in rows if r["arm"] == "nop" and r["phase_ok"]}
@@ -200,7 +270,9 @@ def check(packet):
     layout = packet["position"]
     residue = packet["version"] == 5
     compact = packet["version"] == 6
-    total = DEFAULT_TOTAL if compact else RESIDUE_TOTAL if residue else POSITION_TOTAL if layout else TOTAL
+    cuts = packet["version"] == 7
+    total = (CUT_TOTAL if cuts else DEFAULT_TOTAL if compact else RESIDUE_TOTAL if residue
+             else POSITION_TOTAL if layout else TOTAL)
     if (packet["count"] != total or packet["flags"]
             or packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
         bad = [(r["cell"], r["flags"]) for r in packet["rows"] if r["flags"]]
@@ -209,14 +281,17 @@ def check(packet):
             or packet["ram"][0] != packet["ram"][1] or packet["original"] != packet["restored"]):
         raise ValueError("PWS1 device or scratch state changed")
     si_status, mi_interrupts = packet["before"][:2]
-    if compact and (si_status & 0x1003 or mi_interrupts):
-        raise ValueError("PWS1 SI or SP was active before the Default check")
+    if (compact or cuts) and (si_status & 0x1003 or mi_interrupts):
+        raise ValueError("PWS1 SI or SP was active before the check")
     if layout and (layout["original"] != layout["restored"] or layout["rdram_address"] != 0xA020EBA4
                    or layout["before_pc"] != packet["first"] - 4
                    or layout["second_pc"] != packet["slots"] + 4 * (GAPS - 1)):
         raise ValueError("PWS1 fixed-pair layout or RDRAM restoration changed")
-    if (residue or compact) and ((layout["rcp_origin_after"] - layout["rcp_origin"]) & MASK) % 3:
+    if (residue or compact or cuts) and ((layout["rcp_origin_after"] - layout["rcp_origin"]) & MASK) % 3:
         raise ValueError("PWS1 DPC reference moved across the crossover")
+    if cuts and any(sweep["origin_count"] is None or not all(r["ok"] for r in sweep["rows"])
+                    for sweep in layout["pi"]):
+        raise ValueError("PWS1 PI clock witness failed its fixture check")
     anchor = packet["rows"][0]["anchor_close"]
     for r in packet["rows"]:
         words = [list(bank) for bank in BANKS]
@@ -226,24 +301,33 @@ def check(packet):
                 or r["anchor_value"] != packet["ram"][0] or r["banks"] != tuple(words[0] + words[1])
                 or (not residue and between(anchor, 0, r["anchor_close"], 0) % 96)):
             raise ValueError(f"PWS1 cell {r['cell']} failed its fixture check")
-        if compact and (r["si"] != (si_status, si_status)
+        if (compact or cuts) and (r["si"] != (si_status, si_status)
                         or any(value & 3 != mi_interrupts for value in r["mi"])):
             raise ValueError(f"PWS1 cell {r['cell']} changed the inherited SI or SP state")
+        if cuts and r["anchor_pi_phase"] != r["anchor_rcp_phase"]:
+            raise ValueError(f"PWS1 cell {r['cell']} has different SI close labels from PI and DPC")
         if layout:
             expected = (RDRAM[0], MARK if r["arm"] == "rdram" else RDRAM[1], RDRAM[2])
             if r["rdram"] != expected:
                 raise ValueError(f"PWS1 cell {r['cell']} changed the RDRAM guards or missed the store")
         if packet["version"] >= 2 and r["guest_contrast"] != r["contrast"]:
             raise ValueError(f"PWS1 cell {r['cell']} failed its timing contrast")
-        if compact and (r["clocks"] != r["expected_clocks"] or r["contrast"] != r["expected_contrast"]):
+        if (compact or cuts) and r["timing_scored"] and (
+                r["clocks"] != r["expected_clocks"] or r["contrast"] != r["expected_contrast"]):
             raise ValueError(f"PWS1 cell {r['cell']} failed its absolute timing or same-phase contrast")
 
 
 def outcomes(packet):
-    return {r["cell"]: (
-        r["clocks"] if r.get("timing_scored", True) else None,
-        r["witness"], r["banks"], r.get("rdram")
-    ) for r in packet["rows"]}
+    outcomes = {}
+    for r in packet["rows"]:
+        timing = r["clocks"] if r.get("timing_scored", True) else None
+        if packet["version"] == 7:
+            # Reciprocal cold boots can legitimately select different SI
+            # close classes. Each scored arm must match its own prediction.
+            timing = ((r["clocks"] - r["expected_clocks"], r["contrast"] - r["expected_contrast"])
+                      if r["timing_scored"] else (0, 0))
+        outcomes[r["cell"]] = timing, r["witness"], r["banks"], r.get("rdram")
+    return outcomes
 
 
 def main():
@@ -267,6 +351,8 @@ def main():
                 total = DEFAULT_TOTAL
             elif first["version"] == 5:
                 profiles, total = RESIDUE_PROFILES, RESIDUE_TOTAL
+            elif first["version"] == 7:
+                profiles, total = CUT_PROFILES, CUT_TOTAL
             else:
                 profiles, total = (position_profiles(first["profile"]), POSITION_TOTAL) if first["position"] else (PROFILES, TOTAL)
             if ({p["profile"] for p in packets} != set(profiles) or any(p["count"] != total for p in packets)

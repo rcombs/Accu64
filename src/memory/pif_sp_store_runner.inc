@@ -7,6 +7,7 @@
     .globl pws_warm_limit, pws_line_age, pws_ri_log, pws_anchor
     .globl pws_rehearse, pws_delay_jump, pws_delay, pws_rehearse_end, pws_rehearse_ops
     .globl pws_si_mask, pws_default_si_mask
+    .globl pws_gap_select, pws_pre_store, pws_pre_store_end, pws_cut_ops
 
 pws_image:
     /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
@@ -97,6 +98,7 @@ pws_anchor:
     lw      $t3,0($s5)
     or      $t3,$t3,$zero
     prr_taps $t4,$t5,$t6
+pws_gap_select:
     beqz    $s6,.Lpws_gap
      nop
     nop
@@ -195,3 +197,18 @@ pws_rehearse_ops:
     addiu   $t6,$t6,PWS_LATE_LINE_AGE
 pws_default_si_mask:
     andi    $t0,$s0,0x1003
+
+    /* This phase-zero path keeps two slots between the opening
+       triplet and first LW. Its branch stays within the copied loop. */
+pws_pre_store:
+    nop
+    nop
+1:  bnez    $a3,1b
+     addiu  $a3,$a3,-1
+    prr_taps $t7,$t8,$t9
+    nop
+    nop
+pws_pre_store_end:
+pws_cut_ops:
+    ori     $s6,$zero,0x21
+    ori     $a3,$zero,0x22
