@@ -122,6 +122,52 @@ DMEM evidence.
 
 [Fixture and result fields](../memory-map.md#canonical-sp-dmem-doubleword-load)
 
+## Post-boot PIF ROM read service
+
+PRR1 on #1286 passed two direct cold SummerCart64 boots per selector
+on an NTSC console with an Expansion Pak. Each parameter 1 boot
+completed 312 rows. Each parameter 2 boot completed 624 rows,
+covering both traversal orders with refresh enabled and paused.
+Compact Default #1286 reported `MATCH 0`.
+
+| Parameter 1 arm | CPU clocks through the dependent-use bracket |
+| --- | ---: |
+| Two ALU slots | 5 |
+| SI_STATUS alone | 27–28 |
+| Either ROM address alone | 358–362 |
+| Two loads from either ROM address | 710–714 |
+| Settled PIF RAM alone | 1,960–2,150 |
+| Back-to-back PIF RAM | 4,934–5,114 |
+| ROM followed by PIF RAM | 2,318–2,498 |
+| PIF RAM followed by ROM | 2,312–2,466 |
+
+The two ROM addresses had the same issue-residue response. Their
+single and consecutive closes moved relative to the RAM grid. The
+RAM close following ROM stayed on the 48-Count grid and arrived well
+before the second RAM close in the RAM/RAM control. The reverse order
+closed 354 CPU clocks after the corresponding RAM service edge, a
+residue of 66 CPU clocks modulo the 96-clock grid. This distinguishes
+the post-boot ROM response from the full PIF RAM transfer and its
+31-period successor recovery.
+
+Some matched RAM-containing visits elapsed an additional entire
+48-Count period, including visits with refresh paused. The matched
+RI windows also exposed occasional small shifts in the observed
+PIF anchor. The ordinary ROM grades carry the per-boot SI_STATUS
+reference. The RI-window return timings remain observations.
+
+The pinned PIF-boot Mupen reference measured 15 and 25 CPU clocks
+for single and paired ROM loads and returned nonzero at both
+addresses. Pinned ares returned zero and measured 25 and 45 CPU
+clocks. Both comparisons used the same scoped ROM as the console.
+These post-startup timings leave the earlier IPL3 Count discrepancy
+open.
+
+The final ROMs, raw packets, launcher receipts and calibration
+captures are under
+`Accu64Validation/runs/pif-rom-read-service-a440ae3dc5ff-scoped/`.
+[Fixture and decoder](../memory-map.md#pif-boot-rom-read-timing-after-startup)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM

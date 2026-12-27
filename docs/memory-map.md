@@ -125,6 +125,53 @@ DMEM LD is a difference. The eight-second observation covers the
 aligned canonical KSEG1 address with the RSP halted and DMA idle.
 [Console qualification](qualification/memory-map.md#canonical-sp-dmem-doubleword-load)
 
+## PIF boot ROM read timing after startup
+
+Select #1286 parameter 1 for PRR1 on NTSC. The fixture drains SI, masks
+interrupts, crosses a blank VI field and stops scanout for the measurement.
+It compares aligned uncached `LW` from `0xbfc00000` and `0xbfc007bc`
+with ALU slots, SI_STATUS and the final PIF RAM word. The ordinary #1286
+row still requires two zero reads at each address. PRR1 also checks the
+zero return after each scoped read, SI idle and stable raw MI state.
+
+The relocated, warmed RDRAM sampler leaves 8,192 Count after its
+SI_STATUS preflight before reading the PIF RAM reference. That return
+defines the 48-Count service grid. A register-only delay then places the
+opening at each of twelve Count residues over one grid period. Both
+traversals interleave every arm at each residue. Three Count stamps on
+each side recover the CPU half tick. Single loads leave an ALU second
+slot. The pair arms place the second `LW` immediately after the first
+dependent consumer, with no timestamp or intervening store. The mixed
+ROM/RAM orders distinguish how long the ROM read takes from whether it
+blocks a later RAM service opportunity.
+
+Parameter 1 scores phase-specific ROM-only and SI_STATUS timings, the
+RAM service cadence and the first eligible return. The first three
+SI_STATUS single reads independently identify its slower RCP residue
+for the boot. Extra whole serial periods in RAM-containing arms remain
+visible in the raw brackets.
+
+Parameter 2 repeats the sequence in matched rising RI BANK windows
+with refresh enabled, paused, paused and enabled. Both refresh modes
+cover both traversal orders. The fixture restores refresh and VI at
+exit. The same data, idle-state and realized-issue checks apply in
+these windows. The return timings remain observations because the
+PIF reference can shift by a few CPU clocks under this launch setup.
+The measurement constrains normal post-startup behavior.
+[VR4300 User's Manual §§4.6.7, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf) ·
+[#559 RAM recovery reference](si.md#direct-pif-read-recovery-edge-sweep)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-rom-timing.z64 1286 1
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-rom-refresh.z64 1286 2
+python3 -B tools/check_pif_rom_read.py mailbox.bin
+```
+
+Use `--json` to retain each bracket, issue residue, SI/MI snapshots
+and the return's offset from the RAM reference grid. ROM values in
+the scoped packet are zero/nonzero witnesses.
+[Original-console qualification](qualification/memory-map.md#post-boot-pif-rom-read-service)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 ID 1491 runs after the RDK loader
