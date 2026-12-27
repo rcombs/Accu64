@@ -1495,6 +1495,54 @@ python3 -B tools/check_dbus_reply.py capture.bin --check
 `RUN 4021` selects the compact Default matrix. Parameters 1 and 2
 run the full sweep in reciprocal starting orders.
 
+### Cartridge reply and SP data direction
+
+DRT1 (#4040) uses the DBR1 Count sampler and a resident RSP runway to
+move a single tagged eight-byte DMA across a dependent cartridge
+return. The CPU issues one header LW and its dependent OR. The
+RSP offers RD_LEN or WR_LEN from one IMEM PC after a configurable
+number of NOPs. A separate donor ends at that PC to bracket when
+the same prefix reaches the offer slot. The donor reports the
+slot and the actual DMA visits report acceptance and payload
+observations separately.
+
+The CPU keeps its issue PC and moves the cartridge return with
+small PI Domain 1 LAT changes. A reciprocal set keeps stock LAT
+and moves only the RSP offer. The CPU warms the installed worker
+and live trace, brackets a rising RI BANK edge, and primes an
+uncached word on the same row as the DMA payload. The guarded
+DPC origin sets the realized release and read phases. VI stays
+stopped after crossing an empty field. The timed worker reads
+Count and Cause while it observes the independent RSP marker.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The RSP samples the incoming local tag or DMA_BUSY on separate
+visits. An uncached CPU backing read replaces the cartridge LW
+in the outbound publication control. Fixed-work visits balance
+the RSP runway lengths and compare the marker with and without
+the optional observer. The quiet MI_VERSION LW and same-value
+DMEM store exercise the CPU bridge paths. The empty-command
+control compares a private RSP DPC_END with a sham and a separately
+timed CPU DPC_END. All three retain an empty frozen range.
+[RSP Programmer's Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The guest records the distinct offer, BUSY, word publication,
+dependent return, and BREAK apertures. Payload tags, read results,
+device retirement, route state and phase witnesses contribute
+to its verdict. The sample intervals bound points visible to
+software. A precise PI data-ready time or an internal data-bus
+grant would require a separate witness. Parameters 1 and 2 run
+both orders with opposite starting order. Default and selector
+3 run the same compact matrix across both release phases.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 drt1.z64 4040 1
+python3 -B tools/check_dbus_ready_turn.py capture.bin --check
+```
+
+[DRT1 packet decoder](../tools/check_dbus_ready_turn.py),
+[original-console qualification](qualification/contention.md#drt1-a-phase-dependent-cartridge-reply-and-sp-transfer).
+
 ### Early command visibility and a pending cartridge reply
 
 CBS1 (4032) separates an empty DPC command from three data paths.

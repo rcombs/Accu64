@@ -3067,6 +3067,100 @@ Exact ROMs, raw packets, signed contrast tables, native identities
 and compact controls are archived under
 `Accu64Validation/runs/dbus-reply-write-turn-c0ca1bc5d735-scoped/`.
 
+## DRT1 a phase-dependent cartridge reply and SP transfer
+
+Two direct SummerCart64 NTSC Expansion Pak cold boots passed
+all 868 #4040 visits. Each boot includes both visit orders. The
+60-visit compact packet passed, and the unselected ROM's Default
+dispatch took 65.250 ms from USB RUN to test end.
+
+| Scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `37b3be83c5f64fb1c31cb931966d27fe238a9714cd8f04d5f5ad464fc18eddbd` | `2751e36372a55c6b5006b84970ccad4be01ca9991765bac1e7c0aebe140ccab3` |
+| Reverse | `f00a4199a27cc6291d5e953201680263ed32c6c670cc5210ae22ef9ddbc38d4b` | `55575cb0a713561dcd7d806972e6dfb7b56d734a81c38b2d601b40e4d24bdbc2` |
+| Compact | `0fd13beefb2a093dde108899a9e656848faea369c4188af7a6733822eb5ac49e` | `b7b014afd3c17468010771f809b32febcb7e05d75687eac208c58563cf3451d2` |
+
+For the calibrated SummerCart64 Domain 1 settings `40/12/07/03`,
+the quiet cartridge header LW and its dependent OR take 218,
+224, 230, and 236 CPU clocks at LAT increments 0, 4, 8, and 12.
+Both the incoming and outgoing transfers change that cost at two
+tested alignments. The table gives the signed dependent-return
+contrast to the phase-matched quiet visit, in CPU clocks.
+An empty cell indicates an exchange the matrix leaves open.
+
+| Resident pre-offer NOP slots | Stock LAT | LAT +4 | LAT +8 | LAT +12 |
+| --- | ---: | ---: | ---: | ---: |
+| 300 | 0 | 0 | | |
+| 320 | +1 | 0 | | |
+| 324 | 0 | +1 | 0 | 0 |
+| 328 | 0 | 0 | | |
+| 348 | 0 | 0 | | |
+
+At the same CPU opening, LAT +4 moves the quiet return three Count
+later. Four additional RSP slots move the SP offer three nominal
+Count later. The one-clock result follows that matched movement
+in both directions. The MI_VERSION control is 15 CPU clocks.
+The same-value DMEM store retains the one-clock contrast in the
+active LAT +4 cell. No-DMA shams and empty commands retain their
+quiet cartridge return. The RSP reads the staged END through its
+private route and posts BREAK by the post-read Cause sample in
+all four LAT +4 and all four LAT +12 visits per boot. CPU END
+writes use the separately bracketed pre-load slot, and CBS1
+supplies the independent autonomous PI command holdout.
+
+The CPU worker starts at `0x801a8000`, with the near SW at
+`0x801a83c0` and the dependent read opening at `0x801a83f0`.
+The RSP starts at IMEM `0x680`, offers at `0xc18`, samples at
+`0xca4` and breaks at `0xe34`. The SP qword is at RDRAM
+`0x1bb338`, with the uncached same-row primer at `0xa01bb3b8`.
+Checked Count triplets tie SP release to phases 0 and 3 of
+the guarded DPC origin and the CPU issue to the complementary
+phases. After the prime the worker uses cached instructions and
+trace slots around the SP release and the selected reads or
+posted-store control. The rising RI BANK
+bracket spans 30–33 Count in the full scopes and the release opens
+187–190 Count after its upper stamp. RI readback is `0x007f3634`
+at launch. The compact path retains the same origin and triplets.
+
+At the shortest cuts the incoming DMEM tag is old. It is new at
+cut 24. The independent early inbound BUSY visit sees asserted;
+cut 24 sees clear. Outbound BUSY stays asserted at cuts 0 and 4,
+and is clear at 12 and 24. In the outbound backing arm the CPU
+substitutes a single RDRAM read for the cartridge load. The
+intermediate backing accesses can perturb the read duration. At
+pre-offer 324 and backing delay 204, the late probe returns the
+new word with 14 extra CPU clocks over the parked backing read.
+Each cartridge visit retains its own Count and Cause endpoints,
+and the fixed-work RSP marker compares the optional observers.
+Across 88 phase-matched observer pairs per boot, the dependent CPU
+return is unchanged. The signed BREAK apertures admit −8 to +12
+Count across the pairs.
+
+In the positive stock/LAT +4 settings, donors bracket the offer
+slot at +242…259 and +245…263 Count after release. The corresponding
+dependent returns are +262…264 and +265…267 Count. The transfer's
+BUSY and data-visible intervals overlap the return neighborhood.
+The one-clock shift
+therefore bounds the tested interaction to the translated
+reply/payload window. It leaves the internal ready time,
+the precise grant slot, and the source of that one clock
+unresolved.
+
+The DBR1 #4021/1 and CBS1 #4032/1 holdouts reproduce all 968
+and 584 normalized timing and data observations. The pinned ares
+and Mupen64Plus replay all 868 visits in either starting order
+and miss the same 72 one-clock cartridge effects. The ROM applies
+the exact cartridge timing table on the calibrated SummerCart64
+identity. The archived Mupen replay passes the device and data
+checks. Ares reports outbound BUSY clear at 140 short cuts where
+hardware reports asserted, and differs in six early backing cases
+per sweep. The host suite ran 480 tests with 42 optional skips.
+
+The exact ROMs, request revision, raw scopes, signed apertures and
+native component receipts are in
+`Accu64Validation/runs/dbr1-ready-reply-direction-turn-dae3fb0d9583-scoped/`.
+[Fixture and scope selectors](../contention.md#cartridge-reply-and-sp-data-direction)
+
 ## PSR1 CPU register access across SP DMA return
 
 The tested source is `b1d1814119812949e560497ede69b4cad233f440` with
