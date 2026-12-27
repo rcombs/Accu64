@@ -268,6 +268,7 @@ static void grade(bool reverse)
 #include "sp_posted_store_distance.inc"
 #include "sp_imem_store_stream.inc"
 #include "sp_consumer_spacing.inc"
+#include "sp_store_phase.inc"
 
 static void test(struct accu_result *result)
 {
@@ -293,6 +294,10 @@ static void test(struct accu_result *result)
     }
     if (profile == SPU_FORWARD || profile == SPU_REVERSE) {
         spu_run(result, profile);
+        return;
+    }
+    if (profile == STP_FORWARD || profile == STP_REVERSE) {
+        stp_run(result, profile);
         return;
     }
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
@@ -343,6 +348,7 @@ static const struct accu_parameter_range ranges[] = {
     {SPD_FORWARD, SPD_REVERSE, 1, "Posted store distance in forward or reverse order"},
     {STT_FORWARD, STT_REVERSE, 1, "Cross-bank stores and store trains in forward or reverse order"},
     {SPU_FORWARD, SPU_REVERSE, 1, "Post-load consumer spacing in forward or reverse order"},
+    {STP_FORWARD, STP_REVERSE, 1, "SP store phase in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};
