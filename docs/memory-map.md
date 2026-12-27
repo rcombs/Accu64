@@ -462,6 +462,29 @@ python3 -B tools/check_pif_store_row.py forward.bin reverse.bin --check --recipr
 
 [Original-console qualification](qualification/memory-map.md#pwr1-rdram-row-priming)
 
+#### Anchor spacing and short store gaps
+
+Selectors `0x11` and `0x12` run the 1,320-visit PWR1 v6
+matrix in reciprocal order. A slot-3 store and its dry control
+use six NOP spacings between the ordered row prime and the PIF
+RAM anchor. The decoder records both the actual anchor opening
+phase and the close residue relative to the DPC reference. The
+six timed openings are measured from each visit's own anchor
+return. Each boot is scored using the close residues it observes.
+
+Independent visits give the slot-zero store 1, 3 or 5 extra CPU
+clocks before the second load, with a matched dry schedule. The
+follower also covers gaps 4, 10 and 14 in both measured close
+classes. The locked PIF loads, RAM follower and Count close
+retain their original addresses. Both treatments collect the
+same word guards and VI, RI and SI observations.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pwr-dense-forward.z64 1286 0x11
+python3 -B tools/scope_mailbox.py select accu64.z64 pwr-dense-reverse.z64 1286 0x12
+python3 -B tools/check_pif_store_row.py forward.bin reverse.bin --check --reciprocal
+~~~
+
 ### Timer EPC before the PIF RAM return
 
 #1286 selectors `0x07` and `0x08` run PZT1 on direct cold

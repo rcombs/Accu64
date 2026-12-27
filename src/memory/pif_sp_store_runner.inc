@@ -10,6 +10,7 @@
     .globl pws_gap_select, pws_pre_store, pws_pre_store_end, pws_cut_ops
     .globl pwr_prepare, pwr_restore, pwr_close, pwr_save_first, pwr_save_second
     .globl pwr_load_plan, pwr_prime, pwr_prime_op, pwr_wait, pwr_save, pwr_end, pwr_ops
+    .globl pwr_prime_jump, pwr_anchor_delay_end, pwr_short_delay_end, pwr_dense_end
 
 pws_image:
     /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
@@ -239,6 +240,7 @@ pwr_prime_op:
     lw      $k0,0($v0)
     or      $k0,$k0,$zero
     sync
+pwr_prime_jump:
     pwr_jump pws_anchor
      nop
 pwr_wait:
@@ -255,6 +257,18 @@ pwr_save:
      sw     $k0,PWR_PRIME_WORD($a0)
     .balign 32
 pwr_end:
+    /* Enter these NOP runs at the selected slot. The timed loads
+       and the RI observation retain their original addresses. */
+    .space 4*5,0
+pwr_anchor_delay_end:
+    pwr_jump pws_anchor
+     nop
+    .space 4*6,0
+pwr_short_delay_end:
+    pwr_jump pws_slots+4*(PWS_GAP_SLOTS-1)
+     nop
+    .org pws_image + PRR_CODE_BYTES
+pwr_dense_end:
 pwr_ops:
     sw      $s7,0($v0)
     lw      $v0,0($a2)

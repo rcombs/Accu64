@@ -3,6 +3,7 @@
 enum {
     PWR_MAGIC = 0x50575231, /* PWR1 */
     PWR_FORWARD = 0x0f, PWR_REVERSE = 0x10,
+    PWR_DENSE_FORWARD = 0x11, PWR_DENSE_REVERSE = 0x12,
     PWR_TARGET = 0x420100, PWR_SAME = PWR_TARGET + 0x40,
     PWR_CONFLICT = PWR_TARGET + 0x800, PWR_OTHER = PWR_TARGET + 0x100000,
     PWR_WORDSETS = 4,
@@ -16,14 +17,23 @@ static const struct pwr_cut pwr_cuts[] = {
     {0, 2}, {0, 4}, {0, 6}, {0, 8}, {0, 10}, {0, 12}, {0, 14}, {0, 16}, {0, 32}, {0, 64}, {0, 128},
 };
 static const uint8_t pwr_follower_gaps[] = {0, 4, 8, 10, 14, 16, 64};
+static const struct pwr_cut pwr_dense_cuts[] = {
+    {-1, 0}, {0, 0}, {2, 0}, {3, 0},
+    {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}, {0, 32},
+};
+static const uint8_t pwr_dense_gaps[] = {0, 1, 3, 4, 5, 8, 10, 14, 16, 64};
 enum {
-    PWR_CUTS = sizeof pwr_cuts / sizeof *pwr_cuts,
-    PWR_PAIRS = PWR_CUTS * 2 * PWS_PHASES,
-    PWR_PER_PRIME = PWR_PAIRS + PWS_PHASES + sizeof pwr_follower_gaps * 2 * PWS_PHASES,
-    PWR_VISITS = PWR_PRIMES * PWR_PER_PRIME,
+    PWR_DENSE_DELAYS = 6,
+    PWR_MAX_VISITS = PWR_PRIMES * (1 + 2 * (sizeof pwr_dense_cuts / sizeof *pwr_dense_cuts +
+                                 sizeof pwr_dense_gaps + PWR_DENSE_DELAYS)) * PWS_PHASES,
 };
 enum { PWR_PIF_PAIR, PWR_ROW_READ, PWR_RAM_FOLLOWER };
-struct pwr_case { unsigned prime, phase, read; bool store; struct pwr_cut cut; };
+struct pwr_case {
+    unsigned prime, phase, read;
+    bool store;
+    struct pwr_cut cut;
+    unsigned spacing; /* Zero uses the original direct jump. Otherwise, delay = spacing - 1. */
+};
 struct pwr_work {
     struct pws_trace trace;
     uint32_t prime_addr, base_word, prime_word;
@@ -41,7 +51,7 @@ struct pwr_packet {
     uint32_t address[PWR_WORDSETS];
     uint32_t original[PWR_WORDSETS][PWS_WORDS], restored[PWR_WORDSETS][PWS_WORDS];
     struct pws_pi_phase pi[2];
-    struct pwr_row rows[PWR_VISITS];
+    struct pwr_row rows[PWR_MAX_VISITS];
 };
 #define PWR_WORK (*(struct pwr_work *)(void *)ACCU_SCRATCH(cop1_zero_live))
 #define PWR_PACKET (*(struct pwr_packet *)(void *)ACCU_SCRATCH(probe_packet))
@@ -53,19 +63,38 @@ _Static_assert(offsetof(struct pwr_work, prime_addr) == PWR_PRIME_ADDRESS &&
 
 extern const uint32_t pwr_prepare[], pwr_restore[], pwr_close[], pwr_save_first[], pwr_save_second[];
 extern const uint32_t pwr_load_plan[], pwr_prime[], pwr_prime_op[], pwr_wait[], pwr_save[], pwr_end[], pwr_ops[];
+extern const uint32_t pwr_prime_jump[], pwr_anchor_delay_end[], pwr_short_delay_end[], pwr_dense_end[];
 
-static struct pwr_case pwr_plan(unsigned cell)
+static unsigned pwr_pair_count(bool dense)
 {
-    const unsigned within = cell % PWR_PER_PRIME;
-    const unsigned prime = cell / PWR_PER_PRIME;
+    return 2 * PWS_PHASES * (dense ? sizeof pwr_dense_cuts / sizeof *pwr_dense_cuts
+                                  : sizeof pwr_cuts / sizeof *pwr_cuts);
+}
+
+static unsigned pwr_per_prime(bool dense)
+{
+    return pwr_pair_count(dense) + PWS_PHASES +
+           2 * PWS_PHASES * (dense ? sizeof pwr_dense_gaps + PWR_DENSE_DELAYS : sizeof pwr_follower_gaps);
+}
+
+static struct pwr_case pwr_plan(unsigned cell, bool dense)
+{
+    const unsigned per_prime = pwr_per_prime(dense), pairs = pwr_pair_count(dense);
+    const unsigned within = cell % per_prime;
+    const unsigned prime = cell / per_prime;
     const unsigned phase = within % PWS_PHASES;
-    if (within < PWR_PAIRS)
+    if (within < pairs)
         return (struct pwr_case){prime, phase, PWR_PIF_PAIR, within / PWS_PHASES & 1,
-                                 pwr_cuts[within / (2 * PWS_PHASES)]};
-    if (within < PWR_PAIRS + PWS_PHASES)
-        return (struct pwr_case){prime, phase, PWR_ROW_READ, false, {0, 0}};
-    const unsigned follower = (within - PWR_PAIRS - PWS_PHASES) / PWS_PHASES;
-    return (struct pwr_case){prime, phase, PWR_RAM_FOLLOWER, follower & 1, {0, pwr_follower_gaps[follower / 2]}};
+                                 (dense ? pwr_dense_cuts : pwr_cuts)[within / (2 * PWS_PHASES)], 0};
+    if (within < pairs + PWS_PHASES)
+        return (struct pwr_case){prime, phase, PWR_ROW_READ, false, {0, 0}, 0};
+    const unsigned arm = (within - pairs - PWS_PHASES) / PWS_PHASES;
+    const unsigned cut = arm / 2;
+    if (dense && cut >= sizeof pwr_dense_gaps)
+        return (struct pwr_case){prime, phase, PWR_PIF_PAIR, arm & 1, {3, 0},
+                                 1 + cut - sizeof pwr_dense_gaps};
+    return (struct pwr_case){prime, phase, PWR_RAM_FOLLOWER, arm & 1,
+                             {0, (dense ? pwr_dense_gaps : pwr_follower_gaps)[cut]}, 0};
 }
 
 static volatile uint32_t *pwr_words(unsigned area)
@@ -90,6 +119,8 @@ PWS_TEXT static void pwr_install(struct pwr_case visit, size_t bytes)
     image[pws_ri_log - pws_image + 1] = 0;
     image[pwr_restore - pws_image] = pws_jump(pwr_save);
     image[pwr_restore - pws_image + 1] = 0;
+    if (visit.spacing)
+        image[pwr_prime_jump - pws_image] = pws_jump(pwr_anchor_delay_end - (visit.spacing - 1));
     if (visit.prime == PWR_CONFLICT_WRITE) {
         image[pwr_prime_op - pws_image] = pwr_ops[0];
         image[pwr_prime_op - pws_image + 1] = pwr_ops[4];
@@ -111,7 +142,12 @@ PWS_TEXT static void pwr_install(struct pwr_case visit, size_t bytes)
         image[second - pws_image] = pwr_ops[5];
         image[pwr_save_second - pws_image] = 0;
     }
-    if (visit.cut.gap) {
+    if (visit.cut.gap & 1) {
+        /* Two jumps with their delay slots consume four clocks.
+           Keep the same follower PC and insert the remaining NOPs. */
+        image[pws_store - pws_image + 1] = pws_jump(pwr_short_delay_end - (visit.cut.gap + 1));
+        image[pws_store - pws_image + 2] = 0;
+    } else if (visit.cut.gap) {
         /* Jump after the slot-zero issue and land on the same second
            LW. Two redirects, one NOP and the loop replace five slots. */
         image[pws_store - pws_image + 1] = pws_jump(pwr_wait);
@@ -132,9 +168,8 @@ PWS_TEXT static void pwr_install(struct pwr_case visit, size_t bytes)
     accu_install_code(ACCU_SCRATCH(si_stream_code), image, bytes);
 }
 
-PWS_TEXT static void pwr_measure(struct pwr_packet *p, struct pwr_row *row, unsigned cell)
+PWS_TEXT static void pwr_measure(struct pwr_packet *p, struct pwr_row *row, unsigned cell, struct pwr_case visit)
 {
-    const struct pwr_case visit = pwr_plan(cell);
     const unsigned prime = pwr_prime_area[visit.prime];
     const bool dirty = visit.prime == PWR_CONFLICT_WRITE;
     const uint32_t target = p->address[0] + 4;
@@ -191,7 +226,12 @@ PWS_TEXT static void pwr_measure(struct pwr_packet *p, struct pwr_row *row, unsi
 
 static const struct pwr_row *pwr_cell(const struct pwr_packet *p, unsigned cell, bool reverse)
 {
-    return &p->rows[reverse ? PWR_VISITS - 1 - cell : cell];
+    return &p->rows[reverse ? p->count - 1 - cell : cell];
+}
+
+static int pwr_pif_wait(unsigned gap)
+{
+    return 6 * ((gap + 3) / 6);
 }
 
 static int pwr_pif_excess(struct pwr_case visit, unsigned residue)
@@ -201,11 +241,11 @@ static int pwr_pif_excess(struct pwr_case visit, unsigned residue)
     if (!visit.store)
         return 0;
     if (!visit.cut.slot) {
-        /* Slot zero loses successive six-clock SI turns. Each
-           controlled row state moves the last lost turn by six. */
-        const int recovery = same ? 4 : dirty ? 16 : 10;
-        const int remaining = recovery - (int)visit.cut.gap;
-        return remaining > 0 ? 6 * ((remaining + 5) / 6) : 0;
+        /* The absolute store return stays on its initial SI turn
+           until the dry return reaches it. The +3 cut distinguishes
+           this boundary from one at +4 with the same even cuts. */
+        const int excess = (same ? 6 : dirty ? 18 : 12) - pwr_pif_wait(visit.cut.gap);
+        return excess > 0 ? excess : 0;
     }
     if (visit.cut.slot == -1) {
         if (same)
@@ -218,10 +258,10 @@ static int pwr_pif_excess(struct pwr_case visit, unsigned residue)
 }
 
 static bool pwr_read_timing(const struct pwr_packet *p, const struct pwr_row *row,
-                            struct pwr_case visit, bool reverse)
+                            struct pwr_case visit, bool reverse, bool dense)
 {
-    const struct pwr_row *const same = pwr_cell(p, PWR_PAIRS + visit.phase, reverse);
-    const struct pwr_row *const conflict = pwr_cell(p, PWR_PER_PRIME + PWR_PAIRS + visit.phase, reverse);
+    const struct pwr_row *const same = pwr_cell(p, pwr_pair_count(dense) + visit.phase, reverse);
+    const struct pwr_row *const conflict = pwr_cell(p, pwr_per_prime(dense) + pwr_pair_count(dense) + visit.phase, reverse);
     const int clocks = row->clocks;
     switch (visit.prime) {
     case PWR_SAME_READ:
@@ -239,9 +279,9 @@ static bool pwr_read_timing(const struct pwr_packet *p, const struct pwr_row *ro
 static bool pwr_ram_timing(const struct pwr_row *row, struct pwr_case visit, unsigned residue)
 {
     const unsigned gap = visit.cut.gap;
-    /* The dense follower cuts were qualified in SI close class two.
-       Class zero has measured controls at 0, 8, 16 and 64 clocks. */
-    if (residue == 1 || (residue == 0 && (gap == 4 || gap == 10 || gap == 14)))
+    /* The RAM return depends on the close class. Class one still
+       has no original-console calibration. */
+    if (residue == 1)
         return true;
     const bool class_two = residue == 2;
     const unsigned step = gap % 3;
@@ -260,28 +300,31 @@ static bool pwr_ram_timing(const struct pwr_row *row, struct pwr_case visit, uns
            row->contrast == (visit.store ? active - dry : 0);
 }
 
-PWS_TEXT static void pwr_grade(struct pwr_packet *p, bool reverse)
+PWS_TEXT static void pwr_grade(struct pwr_packet *p, bool reverse, bool dense)
 {
-    const uint32_t *const anchor = p->rows[0].work.trace.taps.anchor_close;
+    const unsigned first_standard = dense && reverse ? 2 * PWS_PHASES * PWR_DENSE_DELAYS : 0;
+    const uint32_t *const anchor = p->rows[first_standard].work.trace.taps.anchor_close;
     for (unsigned i = 0; i < p->count; ++i) {
         struct pwr_row *const row = &p->rows[i];
-        const struct pwr_case visit = pwr_plan(row->cell);
+        const struct pwr_case visit = pwr_plan(row->cell, dense);
         const unsigned control = row->cell - (visit.store ? PWS_PHASES : 0);
         const uint32_t *const close = row->work.trace.taps.anchor_close;
         const unsigned residue = (2 * ((close[0] - p->origin[0]) % 3) + prr_half(close)) % 3;
         row->contrast = row->clocks - pwr_cell(p, control, reverse)->clocks;
         bool timing = true;
         if (visit.read == PWR_ROW_READ)
-            timing = pwr_read_timing(p, row, visit, reverse);
+            timing = pwr_read_timing(p, row, visit, reverse, dense);
         else if (visit.read == PWR_RAM_FOLLOWER)
             timing = pwr_ram_timing(row, visit, residue);
-        else if (visit.read == PWR_PIF_PAIR &&
-                 (!visit.store || residue != 1 || visit.cut.gap >= 32)) {
-            const int base = 722 - (int)visit.phase + 6 * ((visit.cut.gap + 2) / 6);
+        else if (residue != 1 || pwr_pif_excess(visit, 0) == pwr_pif_excess(visit, 2)) {
+            /* In an unwitnessed class, retain the checks that agree
+               on both calibrated phases. Leave the two phase-sensitive
+               store cuts observational there. */
+            const int base = 722 - (int)visit.phase + pwr_pif_wait(visit.cut.gap);
             const int excess = pwr_pif_excess(visit, residue);
             timing = row->clocks == base + excess && row->contrast == excess;
         }
-        if (!timing || prr_clocks(anchor, 0, close, 0) % PRR_PIF_CLOCKS)
+        if (!timing || (!visit.spacing && prr_clocks(anchor, 0, close, 0) % PRR_PIF_CLOCKS))
             row->flags |= PRR_TIMING;
         p->flags |= row->flags;
     }
@@ -320,10 +363,13 @@ PWS_TEXT static void pwr_run(struct accu_result *result, unsigned profile)
     if (!accu_probe_claim_sp_video(result))
         return;
     struct pwr_packet *const p = &PWR_PACKET;
-    const bool reverse = profile == PWR_REVERSE;
-    const size_t bytes = sizeof(uint32_t) * (pwr_end - pws_image);
+    const bool dense = profile >= PWR_DENSE_FORWARD;
+    const bool reverse = profile == PWR_REVERSE || profile == PWR_DENSE_REVERSE;
+    const unsigned visits = PWR_PRIMES * pwr_per_prime(dense);
+    const size_t bytes = sizeof(uint32_t) * ((dense ? pwr_dense_end : pwr_end) - pws_image);
     *p = (struct pwr_packet){
-        .magic = PWR_MAGIC, .version = 3, .profile = profile, .stride = sizeof *p->rows, .elapsed = C0_COUNT(),
+        .magic = PWR_MAGIC, .version = 6, .profile = profile,
+        .stride = sizeof *p->rows, .elapsed = C0_COUNT(),
         .code = PRR_CODE, .first = PRR_CODE + 4 * (pws_first - pws_image),
         .second = PRR_CODE + 4 * (pws_slots - pws_image + PWS_GAP_SLOTS - 1),
         .close = PRR_CODE + 4 * (pwr_close - pws_image),
@@ -352,11 +398,12 @@ PWS_TEXT static void pwr_run(struct accu_result *result, unsigned profile)
     for (unsigned area = 0; area < PWR_WORDSETS; ++area)
         p->address[area] = (uintptr_t)pwr_words(area);
     p->ram[0] = pzf_ram[PZF_RAM_WORDS - 1];
-    for (unsigned i = 0; i < PWR_VISITS; ++i) {
-        const unsigned cell = reverse ? PWR_VISITS - 1 - i : i;
+    for (unsigned i = 0; i < visits; ++i) {
+        const unsigned cell = reverse ? visits - 1 - i : i;
+        const struct pwr_case visit = pwr_plan(cell, dense);
         if (i % PWS_PHASES == 0)
-            pwr_install(pwr_plan(cell), bytes);
-        pwr_measure(p, &p->rows[p->count++], cell);
+            pwr_install(visit, bytes);
+        pwr_measure(p, &p->rows[p->count++], cell, visit);
         if (p->flags & (PRR_STATE | PRR_VALUE))
             break;
     }
@@ -370,8 +417,8 @@ PWS_TEXT static void pwr_run(struct accu_result *result, unsigned profile)
     if (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->origin[1]) ||
         (p->origin[1] - p->origin[0]) % 3 != 0 || !pws_sample_pi(&p->pi[1], p->origin[1]))
         goto setup_error;
-    if (p->count == PWR_VISITS)
-        pwr_grade(p, reverse);
+    if (p->count == visits)
+        pwr_grade(p, reverse, dense);
     return;
 
 setup_error:
