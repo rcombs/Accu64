@@ -307,6 +307,41 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 
 [Original-console qualification](qualification/memory-map.md#pws1-fixed-distance-store-positions)
 
+#### SI-to-DPC residue crossover
+
+#1286 selectors `0x09` and `0x0a` run the PWS1 v5 crossover in
+reciprocal order. They reuse the fixed PIF RAM anchor, both
+locked-window LW PCs and the closing triplet from v4. The DPC
+read-return sampler runs independently before and after the
+block with quiet video. The RI bracket for each visit retains the
+beam half-line, BANK and time since the horizontal edge.
+
+At each of two ages in a blank line, the scope takes all six SI
+openings for the NOPs, SP slots 1–3 in both banks and the KSEG1
+RDRAM controls at slots 0 and 3. It also takes the phase-zero
+pre-first cut in each SP bank. The later age is 344 Count after
+the early age. Both keep the full aperture between the observed
+line bounds with refresh enabled and matching BANK samples.
+
+Five short blocks vary the SI anchor's issue by 1–5 CPU clocks
+from a separate rehearsal stamp. Count halves independently
+identify the end of the rehearsal, the issue and close of the SI
+anchor and the first opening. Moving the rehearsal changes an
+instruction schedule. The closing residue and retained DPC origin
+are the observations of the SI-to-RCP relationship. The decoder
+exports the entire 14-cell vector for each full block and the
+boundary subset for each rehearsal block. The ROM preserves
+the v4 absolute and signed timing checks on the matched controls.
+[VR4300 User's Manual, Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-residue-a.z64 1286 9
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-residue-b.z64 1286 a
+python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pws1-si-to-dpc-residue-crossover)
+
 ### Timer EPC before the PIF RAM return
 
 #1286 selectors `0x07` and `0x08` run PZT1 on direct cold

@@ -372,6 +372,40 @@ The exact ROMs, raw receipts and per-cell table are in
 `Accu64Validation/runs/pif-word-store-position-80bf76b419c0-scoped/`.
 [Fixture and decoder](../memory-map.md#fixed-distance-store-position-sweep)
 
+### PWS1 SI-to-DPC residue crossover
+
+Eight direct SummerCart64 cold boots each passed 172 fixture
+visits and 124 timing-control visits. The first A/B/B/A boots
+measured SI anchor close residues 5, 2, 2 and 5 relative to the
+DPC reference. Each added six CPU clocks to all 14 boundary
+cells at both line ages. The four independent held-out boots
+measured 3, 0, 0 and 3 and recovered the turn in all 14 cells.
+Those later boots did not sample the displaced state again,
+and neither group reached residue 1 modulo three. The ROM
+retains the vectors as observations.
+
+The SI anchor issue moved by the selected one to five clocks
+from the independent rehearsal stamps. Across the full matrix
+each boot saw all six issue residues on its unchanged 96-clock
+closing grid. The independent DPC witnesses before and after
+the block agreed in phase. The RI aperture opened 259–261
+Count after the line tap in the early block and 603–604 in
+the late block. Both ages sampled both BANK levels while
+keeping each measured interval inside one line with a matching
+BANK at its ends. The vector followed the measured closing
+residue across these controls. A live transition inside the
+aperture and other boot state remain outside this comparison.
+
+Both exact native replays retained all 172 visits. Both add
+six extra CPU clocks at SP slot 1 and miss six clocks at RDRAM
+slot 3. Ares also adds a turn to the complete boundary vector
+at residue 3, where hardware recovers. Mupen's boundary vector
+falls at residue 1, without a matching physical sample.
+
+The packets and per-cell data are in
+`Accu64Validation/runs/pif-word-store-residue-cf0328a025e1-scoped/`.
+[Fixture and decoder](../memory-map.md#si-to-dpc-residue-crossover)
+
 ## PZT1 timer EPC before the PIF RAM return
 
 #1286 PZT1 targets a verified 16-word zero suffix and the
