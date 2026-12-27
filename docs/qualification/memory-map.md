@@ -561,6 +561,55 @@ The ROMs, packets, and native comparisons are archived in
 `Accu64Validation/runs/pif-store-row-drain-7e6098710102-scoped/`.
 [Fixture and decoder](../memory-map.md#rdram-row-priming-before-a-pif-rom-read)
 
+### PWR1 anchor spacing and short store gaps
+
+The `0x11` and `0x12` scopes cover 1,320 visits apiece.
+For each of six spacings before the independent PIF RAM read,
+the reciprocal calibration captures saw all six
+DPC-referenced opening phases. In the same-row dry control the
+RI-to-anchor stamp separation moved by the programmed five clocks
+across the sweep, within the half-Count uncertainty of the RI stamp.
+The anchor closed in class 0 or 2 on each boot and stayed in
+that class through all six spacings. Class 1 remains unwitnessed
+on original hardware.
+
+At slot zero, the same-row and other-bank primes added six
+CPU clocks to the PIF reply at +1 and +2. The contrast was zero
+at +3, where the dry return moved one SI turn later. The
+conflicting read and write still added six and twelve clocks at
++3. The independent RAM follower was three clocks later than
+its matched dry control at +3 for all four primes. In class 0,
+the conflicting follower contrasts at +4, +10 and +14 were
++3, −3 and −7 CPU clocks for both the read and write primes.
+These compare to the same prime's no-store arm. The console
+agreed with the existing separate RAM-return prediction at all
+three cuts. The new +1, +3 and +5 follower cuts were also
+checked in classes 0 and 2.
+
+The v6 ROM checks the phase-invariant PIF return contrasts
+in every class, including +12 clocks at slot 3 for both
+row-hit primes. It keeps the RAM follower timing and the
+two phase-sensitive row-hit PIF boundaries observational
+in class 1. The decoder reports actual per-class timing
+coverage and the phases and close classes at each anchor
+spacing. All visits continue to check the same physical
+aperture, SI state and payload guards.
+
+The archived Ares and Mupen class-1 packets passed the
+previous grade with a +6-clock slot-3 contrast for both
+row-hit primes. The invariant check rejects 12 visits
+from each packet, with both conflicting primes agreeing.
+Both scored v6 orders passed 1,320 visits in class 0.
+The class-2 calibration uses the same timed layout and
+confirms every short-gap prediction before that class was
+enabled for the new cuts. The existing `0x0f` and `0x10`
+layouts and PWS1 `0x0d` and `0x0e` holdouts are retained.
+
+Exact ROMs, the class-2 calibration and native packets are in
+`Accu64Validation/runs/pif-store-anchor-grades-ce4e6dfafb39-scoped/`.
+
+[Fixture and decoder](../memory-map.md#anchor-spacing-and-short-store-gaps)
+
 ## PZT1 timer EPC before the PIF RAM return
 
 #1286 PZT1 targets a verified 16-word zero suffix and the
