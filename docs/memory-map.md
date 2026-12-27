@@ -236,6 +236,46 @@ each phase. The ramp measures dependent load-use and fetch cadence
 through a straight-line stream.
 [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+### Halted SP byte, halfword and word load timing
+
+ID 4008 runs identical VR4300 bodies from uncached DMEM, uncached IMEM
+and warmed cached RDRAM. The CPU code starts at offset `0x800` within
+each bank or cached image. The data stays in DMEM at `0xa00`. The fixture
+claims SP and video, empties a field and stops scanout, and checks the
+halted SP state and idle DMA before and after the sweep.
+
+The isolated arm compares LB, LBU, LH, LHU and LW to a register move.
+The four-load arm issues pairs with a register consumer and a gap
+between them. It walks all four byte lanes, both aligned halfword
+lanes in each of two words, or four aligned words. The signatures
+distinguish signed and unsigned results. Two more comparisons replace
+a NOP with SB to the following LBUs' address. One uses an isolated LBU.
+The other runs eight iterations of three LBUs with the two dependent
+branches, an AND and a shift in a branch delay slot. A register-only
+loop keeps the branch outcomes and instruction positions matched.
+The ROM checks the full shifted store word, as in #1262, along with
+the adjacent words and unchanged instruction images.
+
+The shared #1491 wrapper fills its own cache lines and the cached body
+before acquiring a read-only BANK bracket. It waits into the quiet
+part of the interval and gates the opening using the guarded DPC
+origin. The two Count triplets measure the full call and return in
+CPU clocks, resolving each Count half. The sample stays in registers
+until the closing tap. All six phases are included in Default.
+Selector `2` reverses the body, code location and phase order.
+The ROM grades each absolute duration at its observed phase, so a
+matching difference cannot hide errors in both the register control
+and the memory arm. The decoder reports load and store contrasts
+from the same launch phase as well as the absolute timings.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-loads.z64 4008 1
+python3 -B tools/check_sp_narrow_loads.py mailbox.bin --check
+~~~
+
+[VR4300 load formats and alignment](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=289) ·
+[SGI RSP Programmer's Guide, CPU mapping](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=95)
+[Original-console qualification](qualification/memory-map.md#halted-sp-narrow-load-timing)
 
 ## Dependent SP-local CPU accesses by instruction issuer
 
