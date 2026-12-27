@@ -32,16 +32,11 @@ enum {
 #define CART_HEADER UINT32_C(0x80371240)
 
 struct plan { uint32_t kind, endpoint, store, equal, direction, other, pre, post; };
-struct sample {
-    uint32_t target, origin, phase, release, pointer, tag, delay, cal;
-    uint32_t edge[2], bank, prime[3], launch[2], gate[3], early_hi, near[2];
-    uint32_t open[3], close[3], post[2], cause[2], value, irq[2], done, release_taps[3];
-};
 struct row {
     uint32_t order, flags, outer, pi_before, pi_after, domain, ri_after;
     uint32_t local, marked, ram[2], sp_status, sp_local, sp_dram, mi, errors;
     struct plan plan;
-    struct sample sample;
+    struct dbr_sample sample;
 };
 struct state {
     uint32_t mask, domain[4], cart, status, dram, vi[3], busy;
@@ -55,7 +50,7 @@ struct packet {
 };
 
 #define CODE ACCU_SCRATCH(paced_wrap_code)
-#define LIVE (*(struct sample *)ACCU_SCRATCH(paced_wrap_work))
+#define LIVE (*(struct dbr_sample *)ACCU_SCRATCH(paced_wrap_work))
 #define RAM ((volatile uint32_t *)UncachedAddr(ACCU_SCRATCH(dcr_source) + 8))
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 static volatile uint32_t *const sp = (void *)0xa4040000u;
@@ -67,12 +62,12 @@ static volatile uint32_t *const mi = (void *)0xa4300000u;
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 
-extern const uint32_t dbr_code[], dbr_end[], dbr_access[], dbr_read[], dbr_early[], dbr_near[], dbr_post[], dbr_write[];
+extern const uint32_t dbr_early[], dbr_post[];
 extern const uint32_t dbr_rsp[], dbr_rsp_end[], dbr_offer[], dbr_observe[], dbr_in[], dbr_out[];
 extern const uint32_t dbr_local_sample[], dbr_busy_sample[];
 
-_Static_assert(sizeof(struct sample) == DBR_BYTES && offsetof(struct sample, open) == DBR_OPEN &&
-               offsetof(struct sample, irq) == DBR_IRQ && offsetof(struct sample, launch) == DBR_LAUNCH &&
+_Static_assert(sizeof(struct dbr_sample) == DBR_BYTES && offsetof(struct dbr_sample, open) == DBR_OPEN &&
+               offsetof(struct dbr_sample, irq) == DBR_IRQ && offsetof(struct dbr_sample, launch) == DBR_LAUNCH &&
                sizeof(struct row) == 252 && sizeof PACKET <= ACCU_probe_packet_BYTES &&
                sizeof LIVE <= ACCU_paced_wrap_work_BYTES, "DBR1 sampler and packet layout");
 _Static_assert((ACCU_dcr_source_OFFSET & 0x7ff) + 8 + 0x80 < 2048 &&
@@ -186,7 +181,7 @@ static unsigned guards(void)
 static unsigned check(struct row *r, const struct packet *p)
 {
     const struct plan *const test = &r->plan;
-    const struct sample *const s = &r->sample;
+    const struct dbr_sample *const s = &r->sample;
     const bool cart = test->endpoint == CART || test->endpoint == LONG_CART;
     const bool running = test->kind != QUIET;
     unsigned flags = 0;
@@ -251,7 +246,7 @@ static bool measure(struct row *r, const struct packet *p, unsigned phase)
         accu_install_code(CODE + 4 * (slots[i] - dbr_code), test->store == i + 1 ? dbr_write : &nop, 4);
     accu_install_code(CODE + 4 * (dbr_access - dbr_code), test->endpoint == DRY ? dbr_access : dbr_read, 4);
 
-    LIVE = (struct sample){
+    LIVE = (struct dbr_sample){
         .target = test->endpoint == BACKING ? (uintptr_t)RAM : targets[test->endpoint],
         .origin = p->origin, .phase = phase, .release = test->kind == QUIET ? 0 : SP_WSTATUS_CLEAR_HALT,
         .pointer = p->primers[test->other], .tag = test->equal ? OLD : NEW,
@@ -260,7 +255,7 @@ static bool measure(struct row *r, const struct packet *p, unsigned phase)
     };
     dma_barrier();
     r->pi_before = pi[1];
-    ((void (*)(struct sample *))CODE)(&LIVE);
+    ((void (*)(struct dbr_sample *))CODE)(&LIVE);
     r->sample = LIVE;
 
     /* Timed RSP tap and Cause observation already closed. Allow

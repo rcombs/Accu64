@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.dbus_reply_cpu,"a",@progbits
     .balign 32
-    .globl dbr_code, dbr_end, dbr_access, dbr_read, dbr_early, dbr_near, dbr_post, dbr_write
+    .globl dbr_code, dbr_end, dbr_access, dbr_read, dbr_early, dbr_near, dbr_post, dbr_write, dbr_target_base
 
     /* Three cached MFC0s resolve the Count half at each endpoint.
        VR4300 UM §6.3.3 defines Count at half PClock. */
@@ -109,6 +109,7 @@ dbr_code:
     subu    $t0,$t0,$t2
     bltz    $t0,4b
      nop
+dbr_target_base:
     lui     $a1,0xa400
     lw      $a3,DBR_PHASE($s0)
     addiu   $t9,$s5,.Lrunway-dbr_code+20

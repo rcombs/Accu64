@@ -1907,7 +1907,7 @@ ID | Test | Run | Registration
 4018 | rdp.fetch-resume-register-turn (half CPU clocks) | [`fetch_resume`](../src/rdp/rdp_fetch_resume.c#L255) | [`rdp_fetch_resume.c`](../src/rdp/rdp_fetch_resume.c#L329)
 4019 | sp.store-clock-progression (half CPU clocks) | [`store_progression`](../src/rdp/rdp_fetch_sources.c#L479) → [`run_fetch_sources`](../src/rdp/rdp_fetch_sources.c#L393) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L497)
 4020 | sp.store-external-word-turn (half CPU clocks) | [`test`](../src/rdp/rdp_sp_external_word.c#L234) | [`rdp_sp_external_word.c`](../src/rdp/rdp_sp_external_word.c#L305)
-4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L357) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L432)
+4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L352) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L427)
 4022 | rcp.cbus-command-acceptance (half CPU clocks) | [`test`](../src/contention/cbus_acceptance.c#L362) | [`cbus_acceptance.c`](../src/contention/cbus_acceptance.c#L421)
 4023 | rdram.cpu-sp-pending | [`cpu_sp_pending`](../src/rdram/rdram_cpu_sp_pending.c#L393) | [`rdram_cpu_sp_pending.c`](../src/rdram/rdram_cpu_sp_pending.c#L468)
 4024 | rdram.parcel-yield | [`parcel_yield`](../src/rdram/rdram_parcel_yield.c#L624) | [`rdram_parcel_yield.c`](../src/rdram/rdram_parcel_yield.c#L700)
@@ -1925,3 +1925,4 @@ ID | Test | Run | Registration
 4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L487) | [`rdram_three.c`](../src/rdram/rdram_three.c#L561)
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L220) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L300)
 4038 | cpu.sp-store-hot-return-tail | [`srt_test`](../src/icache/ifetch_sp_store_return.inc#L242) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L638)
+4040 | rcp.dbus-ready-reply-turn (CPU clocks) | [`ready_turn`](../src/contention/dbus_ready_turn.c#L410) | [`dbus_ready_turn.c`](../src/contention/dbus_ready_turn.c#L502)

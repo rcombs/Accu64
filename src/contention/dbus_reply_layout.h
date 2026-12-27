@@ -37,4 +37,17 @@
 #define DBR_RELEASE_TAPS      144
 #define DBR_BYTES             156
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct dbr_sample {
+    uint32_t target, origin, phase, release, pointer, tag, delay, cal;
+    uint32_t edge[2], bank, prime[3], launch[2], gate[3], early_hi, near[2];
+    uint32_t open[3], close[3], post[2], cause[2], value, irq[2], done, release_taps[3];
+};
+
+extern const uint32_t dbr_code[], dbr_end[], dbr_access[], dbr_read[], dbr_near[], dbr_write[];
+extern const uint32_t dbr_target_base[];
+#endif
+
 #endif
