@@ -1917,3 +1917,4 @@ ID | Test | Run | Registration
 4028 | ai.rdram-refill-arbitration | [`refill_arbiter`](../src/ai/ai_refill_arbiter.c#L421) | [`ai_refill_arbiter.c`](../src/ai/ai_refill_arbiter.c#L480)
 4029 | rdram.pi-buffer-sp-service | [`psb_run`](../src/pi/pi_sp_buffer.inc#L536) | [`pi_staging.c`](../src/pi/pi_staging.c#L589)
 4030 | si.packet-service-grants | [`si_packet_grants`](../src/si/si_packet_grants.c#L430) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L520)
+4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)

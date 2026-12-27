@@ -1,0 +1,45 @@
+#ifndef ACCU64_CROSS_BUS_SERVICE_LAYOUT_H
+#define ACCU64_CROSS_BUS_SERVICE_LAYOUT_H
+
+#define CBS_CODE 0x801a8000
+#define CBS_STEPS 3
+#define CBS_STEP_SIZE 40
+#define CBS_AGE 0
+#define CBS_OP 4
+#define CBS_ADDR 8
+#define CBS_DATA 12
+#define CBS_OPEN 16
+#define CBS_CLOSE 20
+#define CBS_VALUE 24
+#define CBS_CAUSE_BEFORE 28
+#define CBS_CAUSE_AFTER 32
+
+#define CBS_ORIGIN 120
+#define CBS_PHASE 124
+#define CBS_COUNT 128
+#define CBS_PRIME 132
+#define CBS_EDGE_LO 136
+#define CBS_EDGE_HI 140
+#define CBS_RI 144
+#define CBS_PRIME_LO 148
+#define CBS_PRIME_HI 152
+#define CBS_PRIME_VALUE 156
+#define CBS_RELEASE 160
+#define CBS_RELEASE_CLOSE 172
+#define CBS_IRQ_LO 176
+#define CBS_IRQ_HI 180
+#define CBS_DONE 184
+#define CBS_SIZE 188
+
+#define CBS_SW 0
+#define CBS_LW 1
+#define CBS_NOP 2
+
+#define CBS_RSP_ENTRY 0x680
+#define CBS_LOCAL 0x180
+#define CBS_RSP_PRE 0x300
+#define CBS_RSP_POST 0x304
+#define CBS_RSP_ARG 0x308
+#define CBS_RSP_VALUE 0x30c
+
+#endif
