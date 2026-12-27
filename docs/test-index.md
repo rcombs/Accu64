@@ -1147,7 +1147,7 @@ ID | Test | Run | Registration
 1488 | cpu.cached-word-pair | [`test`](../src/dcache/cached_word_pair.c#L121) | [`cached_word_pair.c`](../src/dcache/cached_word_pair.c#L196)
 1489 | cpu.cached-word-pair-mixed | [`test`](../src/dcache/cached_word_pair_mixed.c#L252) | [`cached_word_pair_mixed.c`](../src/dcache/cached_word_pair_mixed.c#L340)
 1490 | cpu.cached-byte-pair | [`test`](../src/dcache/cached_byte_pair.c#L286) | [`cached_byte_pair.c`](../src/dcache/cached_byte_pair.c#L350)
-1491 | sp.cpu-timing | [`test`](../src/sp/sp_cpu_timing.c#L207) | [`sp_cpu_timing.c`](../src/sp/sp_cpu_timing.c#L268)
+1491 | sp.cpu-timing | [`test`](../src/sp/sp_cpu_timing.c#L331) | [`sp_cpu_timing.c`](../src/sp/sp_cpu_timing.c#L406)
 1492 | sp.cpu-issuer | [`test`](../src/sp/sp_cpu_issuer.c#L262) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L336)
 1493 | sp.rdram-absent | [`test`](../src/sp/sp_rdram_absent.inc#L126) | [`sp_rdram_absent.c`](../src/sp/sp_rdram_absent.c#L9)
 1494 | sp.rdram-absent-spacing | [`accu_sp_absent_spacing_profile`](../src/sp/sp_absent_mix.c#L801) | [`sp_rdram_absent_spacing.c`](../src/sp/sp_rdram_absent_spacing.c#L33)
