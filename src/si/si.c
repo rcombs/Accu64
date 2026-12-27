@@ -1,6 +1,7 @@
 #include "test_policy.h"
 #include "si_sp_publication.h"
 #include "accu64.h"
+#include "boot_ipl3.h"
 #include "memory/memory_map.h"
 #include "contention/device_overlap.h"
 #include "eeprom_timing.h"
@@ -1977,6 +1978,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SIR_PAUSED_SCOPE, SIR_ENABLED_SCOPE, 4, "PIF recovery"},
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {SBP_ENTRY_CONTROL_SCOPE, SBP_ENTRY_READ_SCOPE, 1, "ELF-entry PIF anchor"},
+    {ACCU_IPL3_EPOCH_CLOCK, ACCU_IPL3_EPOCH_CONTROL, 1, "IPL3 Count epochs"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     {SCB_STORE_FORWARD, SCB_STORE_REVERSE, 4, "Cold DMEM Count bridge"},
@@ -2603,7 +2605,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         accu_si_count_bridge(result, profile);
         return;
     }
-    if (profile == SI_BOOT_PHASE_SCOPE || profile == SBP_ENTRY_CONTROL_SCOPE || profile == SBP_ENTRY_READ_SCOPE) {
+    if (profile == SI_BOOT_PHASE_SCOPE || profile == SBP_ENTRY_CONTROL_SCOPE ||
+        profile == SBP_ENTRY_READ_SCOPE || accu_ipl3_epoch_profile(profile)) {
         accu_si_boot_phase_result(result);
         return;
     }

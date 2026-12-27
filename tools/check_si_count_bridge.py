@@ -154,6 +154,10 @@ def compare_dmem(p):
             lower, upper = r["aperture"]
             lo, hi = control["aperture"]
             r[name] = [lower - hi, upper - lo]
+            if bit == RESET:
+                span = (r["dpc_after"]["value"] - r["dpc_before"]["value"]) & 0xFFFFFF
+                nop_span = (control["dpc_after"]["value"] - control["dpc_before"]["value"]) & 0xFFFFFF
+                r["dpc_reset_minus_nop"] = span - nop_span
 
 
 def main():

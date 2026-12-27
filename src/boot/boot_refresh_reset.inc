@@ -16,15 +16,24 @@ static uint32_t boot_diagnostic_profile(uint32_t ri_in)
         if (C0_COUNT() - start >= 65536)
             return 0;
     }
-    if (config[0] != ACCU_SCOPE_CONFIG_MAGIC || config[1] != ACCU_SCOPE_CONFIG_VERSION ||
-        config[2] != 1355)
+    if (config[0] != ACCU_SCOPE_CONFIG_MAGIC || config[1] != ACCU_SCOPE_CONFIG_VERSION)
         return 0;
 
+    const uint32_t id = config[2];
+#ifdef ACCU64_BOOT_EPOCH
+    if (id != 559)
+        return 0;
+    const uint32_t requested = config[3];
+    return accu_ipl3_epoch_profile(requested) ? requested : 0;
+#else
+    if (id != 1355)
+        return 0;
     const uint32_t profile = config[3];
     if ((profile < ACCU_IPL3_REFRESH_IMMEDIATE || profile > ACCU_IPL3_DIVIDER_DELAYED) &&
         !accu_ipl3_auto_profile(profile) && !accu_ipl3_budget_profile(profile))
         return 0;
     return profile;
+#endif
 }
 
 /* Keep the wait and the following Count write on Stage 1's SP DMEM path.

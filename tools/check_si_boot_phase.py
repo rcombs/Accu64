@@ -12,11 +12,14 @@ from scope_mailbox import decode as mailbox_decode
 HEADER = Struct(">34I")
 ROW = Struct(">14I")
 ENTRY = Struct(">14I")
+EPOCH = Struct(">13I")
 POSITIONS = 6
 READS = 1 + 2 * POSITIONS
 RECOVERED = 8192
 SCOPE = 0x28
 ENTRY_CONTROL, ENTRY_READ = 0x29, 0x2A
+EPOCH_CLOCK, EPOCH_CONTROL = 0x2B, 0x2C
+ENTRY_SCOPES = (ENTRY_CONTROL, ENTRY_READ, EPOCH_CLOCK, EPOCH_CONTROL)
 MIN_READ_CLOCKS = 1957
 CLOCKS = 2 * PERIOD
 CLOSE_SKEW = 3
@@ -70,12 +73,51 @@ def link_count_ledger(row, ipl3):
                after_reset_tap_to_close_clocks=[since_after - 1, since_after])
 
 
+def epoch_bridge(old, new, stamp):
+    """Intersect the four cross-reset brackets in CPU clocks."""
+    bounds = []
+    for left in (1, 3):
+        for right in (1, 3):
+            ticks = (new[right] - old[left]) & 0xFFFFFF
+            if not 0 < ticks <= 1024:
+                return None
+            # Either Count tap has an unknown half. The DPC tick is
+            # 3/2 CPU clocks, with one tick of endpoint quantization.
+            lead_low = 2 * (stamp - old[left + 1]) - 1
+            lead_high = 2 * (stamp - old[left - 1]) + 1
+            tail_low, tail_high = 2 * new[right - 1], 2 * new[right + 1] + 1
+            bounds.append((3 * ticks // 2 - 2 - lead_high - tail_high,
+                           (3 * ticks + 1) // 2 + 2 - lead_low - tail_low))
+    lower, upper = max(x[0] for x in bounds), min(x[1] for x in bounds)
+    return [lower, upper] if lower <= upper else None
+
+
+def link_epoch(p, words):
+    magic, profile, code, *samples = words
+    old, new = samples[:5], samples[5:]
+    p["epoch"] = dict(magic=magic, profile=profile, code=code, old=old, new=new)
+    if (magic != 0x42454331 or profile != EPOCH_CLOCK or
+            not all(0 < ((taps[3] - taps[1]) & 0xFFFFFF) <= 1024 for taps in (old, new))):
+        return
+    ipl3 = p["ipl3"]
+    p["epoch"]["stored_old_to_zero_clocks"] = epoch_bridge(old, new, ipl3["before_reset"])
+    # Bridge from the first stamp directly so the unknown half of the
+    # stored old stamp does not widen the first-to-close interval.
+    first = epoch_bridge(old, new, ipl3["first"])
+    if first is None:
+        return
+    for row in (p["entry"], *p["rows"][:1]):
+        if "close_half" in row:
+            close = 2 * row["close"][0] + row["close_half"]
+            row["continuous_first_to_close_clocks"] = [first[0] + close, first[1] + close]
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = mailbox_decode(raw)
         if ((mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, TEST_ID, "SBP1")
-                or mailbox["parameter"] not in (SCOPE, ENTRY_CONTROL, ENTRY_READ)):
+                or mailbox["parameter"] not in (SCOPE, *ENTRY_SCOPES)):
             raise ValueError("Expected a #559 SBP1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated SBP1 header")
@@ -86,9 +128,11 @@ def decode(raw):
     p = dict(zip(fields, words[:28], strict=True))
     end = HEADER.size + p["complete"] * ROW.size
     entry_offset = HEADER.size + READS * ROW.size
-    expected_size = entry_offset + ENTRY.size if p["version"] == 3 else end
+    expected_size = entry_offset + ENTRY.size if p["version"] >= 3 else end
+    if p["version"] == 4:
+        expected_size += EPOCH.size
     if ((p["magic"], p["expected"], p["stride"]) != (0x53425031, READS, ROW.size)
-            or p["version"] not in (1, 2, 3) or p["complete"] > READS or len(raw) != expected_size):
+            or p["version"] not in (1, 2, 3, 4) or p["complete"] > READS or len(raw) != expected_size):
         raise ValueError("Invalid SBP1 layout or size")
     p["ipl3"] = dict(zip(("magic", "first", "before_reset", "after_reset", "stage2_offer", "stage2_entry"),
                          words[28:], strict=True))
@@ -133,12 +177,13 @@ def decode(raw):
     if rows:
         link_count_ledger(rows[0], p["ipl3"])
     parameter = SCOPE
-    if p["version"] == 3:
+    if p["version"] >= 3:
         parameter, flags, *words = ENTRY.unpack_from(raw, entry_offset)
-        if parameter not in (ENTRY_CONTROL, ENTRY_READ):
+        expected = (EPOCH_CLOCK, EPOCH_CONTROL) if p["version"] == 4 else (ENTRY_CONTROL, ENTRY_READ)
+        if parameter not in expected:
             raise ValueError("Invalid SBP1 ELF-entry selection")
         entry = p["entry"] = trace(words)
-        entry.update(read=parameter == ENTRY_READ, flags=flags)
+        entry.update(read=parameter != ENTRY_CONTROL, flags=flags)
         if "clocks" in entry:
             from_elf = 2 * delta(entry["issue"][2], p["elf_count"]) + entry["open_half"]
             entry["elf_entry_to_open_clocks"] = [from_elf - 1, from_elf]
@@ -153,6 +198,8 @@ def decode(raw):
                 entry["shared_phase_candidates"] = [phase for phase in phases if fits_phase(entry, phase)]
     if mailbox and mailbox["parameter"] != parameter:
         raise ValueError("SBP1 packet differs from the selected parameter")
+    if p["version"] == 4:
+        link_epoch(p, EPOCH.unpack_from(raw, entry_offset + ENTRY.size))
     return p
 
 
@@ -167,7 +214,7 @@ def main():
         parser.exit(1, f"{error}\n")
     print(json.dumps(p, indent=2))
     return bool(args.check and (p["flags"] or p["complete"] != READS or not p["phase_candidates"]
-                                or (p["version"] == 3 and "clocks" not in p["entry"])
+                                or (p["version"] >= 3 and "clocks" not in p["entry"])
                                 or any(row["flags"] for row in p["rows"])))
 
 

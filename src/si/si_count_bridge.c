@@ -292,6 +292,11 @@ static void grade(struct accu_result *result, struct scb_packet *p)
     }
 }
 
+static unsigned dpc_span(const struct scb_dmem_row *d)
+{
+    return (d->sample.dpc[1].value - d->sample.dpc[0].value) & DPC_CLOCK_MASK;
+}
+
 static void grade_dmem_row(struct accu_result *result, struct scb_row *r, struct scb_dmem_row *d)
 {
     const struct scb_sample *const s = &r->sample;
@@ -312,7 +317,7 @@ static void grade_dmem_row(struct accu_result *result, struct scb_row *r, struct
     /* VR4300 UM §6.3.3. Each free-running DPC tick is 3/2 CPU clocks.
        The MMIO sample falls within its Count bracket, with an additional
        tick of quantization across the pair. This bounds whole periods. */
-    const uint32_t ticks = (after->value - before->value) & DPC_CLOCK_MASK;
+    const uint32_t ticks = dpc_span(d);
     if (!taps(before->open) || !taps(before->close) || !taps(after->open) || !taps(after->close) ||
         !ticks || ticks > MAX_DMEM_BRIDGE || d->sample.old - s->pre[0] > MAX_DMEM_BRIDGE / 2 ||
         (reset && (s->post[0] > MAX_DMEM_BRIDGE / 2 || d->sample.new > s->post[0])) ||
@@ -364,6 +369,17 @@ static void grade_dmem(struct accu_result *result, struct scb_packet *p)
         const unsigned phase = (base + r->gap) % 3;
         accu_timing_check(result, r->phase % 3, phase, phase);
         p->flags |= r->flags;
+    }
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const unsigned mode = p->rows[i].mode;
+        if (!(mode & SCB_RESET))
+            continue;
+        /* Each visit is in binary mode order or its exact reverse.
+           Reversing both indices preserves this single-bit difference. */
+        const unsigned nop = i ^ SCB_RESET;
+        const int contrast = (int)dpc_span(&p->dmem[i]) - (int)dpc_span(&p->dmem[nop]);
+        const int expected = mode & SCB_STORE_OLD ? 2 : 0;
+        accu_timing_check(result, contrast, expected, expected);
     }
 }
 

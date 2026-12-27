@@ -19,7 +19,8 @@ enum {
     MAX_BOOT_SPAN = 1 << 20,
     RI_ENABLE = 0x20000, RI_BANK = 0x10000,
     BAD_BOOT = 1, BAD_STATE = 2, BAD_STAMPS = 4, BAD_WORD = 8, BAD_TIMING = 16,
-    BAD_ENTRY = 32,
+    BAD_ENTRY = 32, BAD_EPOCH = 64,
+    DPC_CLOCK_MASK = 0xffffff, MAX_EPOCH_CUT = 1024,
 };
 
 enum {
@@ -46,6 +47,7 @@ static struct sbp_packet {
     struct sbp_row rows[READS];
     uint32_t entry_scope, entry_flags;
     struct sbp_trace entry;
+    struct accu_ipl3_epoch epoch;
 } packet ACCU_BOOT_PACKET;
 
 extern const uint32_t sbp_image[], sbp_end[];
@@ -57,7 +59,8 @@ _Static_assert(sizeof(struct sbp_trace) == SBP_TRACE_BYTES &&
                offsetof(struct sbp_trace, done) == SBP_DONE &&
                offsetof(struct sbp_packet, rows) == 136 &&
                sizeof(struct sbp_row) == 56 && offsetof(struct sbp_packet, entry_scope) == 864 &&
-               sizeof(struct sbp_packet) == 920, "SBP1 sampler and packet layout");
+               offsetof(struct sbp_packet, epoch) == 920 &&
+               sizeof(struct sbp_packet) == 972, "SBP1 sampler and packet layout");
 ACCU_SCRATCH_CHECK(si_stream_code, SIL_CODE_BYTES, 32);
 
 static const volatile uint32_t *const mi = (void *)0xa4300008u;
@@ -95,8 +98,9 @@ static bool idle(const struct sbp_trace *trace)
 /* The initialized ELF record survives startup's BSS scan and clear. */
 static void capture_entry(uint32_t id, uint32_t parameter)
 {
-    if (id == SI_COMPLETION_OWNER && (parameter == SBP_ENTRY_CONTROL_SCOPE || parameter == SBP_ENTRY_READ_SCOPE))
-        sbp_entry_sample(UncachedAddr(&entry_trace), parameter == SBP_ENTRY_READ_SCOPE);
+    if (id == SI_COMPLETION_OWNER && (parameter == SBP_ENTRY_CONTROL_SCOPE ||
+        parameter == SBP_ENTRY_READ_SCOPE || accu_ipl3_epoch_profile(parameter)))
+        sbp_entry_sample(UncachedAddr(&entry_trace), parameter != SBP_ENTRY_CONTROL_SCOPE);
 }
 
 static unsigned check_entry(void)
@@ -112,6 +116,30 @@ static unsigned check_entry(void)
     const int clocks = elapsed(trace);
     return (packet.entry_scope == SBP_ENTRY_CONTROL_SCOPE ? clocks != SBP_CONTROL_CLOCKS :
             clocks <= SBP_CONTROL_CLOCKS) ? BAD_TIMING : 0;
+}
+
+static bool clock_running(const uint32_t taps[5])
+{
+    const unsigned ticks = (taps[3] - taps[1]) & DPC_CLOCK_MASK;
+    /* A bracket contains both device samples, allowing the fractional
+       edge of one DPC tick and the unknown Count half at either end. */
+    return ticks && ticks <= MAX_EPOCH_CUT &&
+           3 * ticks / 2 <= 2 * (taps[4] - taps[0]) + 3;
+}
+
+static bool valid_epoch(void)
+{
+    const struct accu_ipl3_epoch *const e = &packet.epoch;
+    const uint32_t *const old = e->old, *const new = e->new;
+    if (e->magic != ACCU_IPL3_EPOCH_MAGIC || e->profile != packet.entry_scope ||
+        e->code != ACCU_IPL3_EPOCH_CODE || packet.ipl3.before_reset - old[0] > MAX_EPOCH_CUT ||
+        old[2] - old[0] > old[4] - old[0] || old[4] - old[0] > MAX_EPOCH_CUT ||
+        new[0] < packet.ipl3.after_reset || new[2] < new[0] || new[4] < new[2] || new[4] > MAX_EPOCH_CUT)
+        return false;
+    if (e->profile == ACCU_IPL3_EPOCH_CONTROL)
+        return !(old[1] | old[3] | new[1] | new[3]);
+    const unsigned ticks = (new[1] - old[3]) & DPC_CLOCK_MASK;
+    return clock_running(old) && clock_running(new) && ticks && ticks <= MAX_EPOCH_CUT;
 }
 
 static uint32_t next_gate(unsigned arm, uint32_t previous)
@@ -170,7 +198,8 @@ static void capture(void)
     struct accu_scope_selection selection;
     if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
         selection.id != SI_COMPLETION_OWNER || (selection.parameter != SI_BOOT_PHASE_SCOPE &&
-        selection.parameter != SBP_ENTRY_CONTROL_SCOPE && selection.parameter != SBP_ENTRY_READ_SCOPE))
+        selection.parameter != SBP_ENTRY_CONTROL_SCOPE && selection.parameter != SBP_ENTRY_READ_SCOPE &&
+        !accu_ipl3_epoch_profile(selection.parameter)))
         return;
 
     const volatile uint32_t *const elf = UncachedAddr(accu_boot_entry_words);
@@ -179,7 +208,8 @@ static void capture(void)
     /* This early service runs once, with the retained packet zeroed by
        startup. Fill the header without clearing the rows a second time. */
     packet.magic = SBP_MAGIC;
-    packet.version = selection.parameter == SI_BOOT_PHASE_SCOPE ? 2 : 3;
+    packet.version = accu_ipl3_epoch_profile(selection.parameter) ? 4 :
+                     selection.parameter == SI_BOOT_PHASE_SCOPE ? 2 : 3;
     packet.expected = READS;
     packet.stride = sizeof(struct sbp_row);
     packet.code = SIL_RUNNER;
@@ -200,13 +230,18 @@ static void capture(void)
     packet.ipl3.after_reset = ipl3->after_reset;
     packet.ipl3.stage2_offer = ipl3->stage2_offer;
     packet.ipl3.stage2_entry = ipl3->stage2_entry;
-    if (packet.version == 3)
+    if (packet.version >= 3)
         packet.entry_scope = selection.parameter;
     if (packet.region != TV_NTSC || packet.reset != RESET_COLD)
         return;
-    if (packet.version == 3) {
+    if (packet.version >= 3) {
         packet.entry = *(const volatile struct sbp_trace *)UncachedAddr(&entry_trace);
         packet.entry_flags = check_entry();
+    }
+    if (packet.version == 4) {
+        packet.epoch = *(const volatile struct accu_ipl3_epoch *)ACCU_IPL3_REFRESH_ADDRESS;
+        if (!valid_epoch())
+            packet.entry_flags |= BAD_EPOCH;
     }
     if (packet.elf_stamp != ACCU_BOOT_ENTRY_STAMP || packet.ipl3.magic != ACCU_IPL3_COUNT_MAGIC ||
         packet.ipl3.after_reset >= 1024 || packet.elf_count < packet.ipl3.after_reset ||
@@ -288,7 +323,8 @@ void accu_si_boot_phase_result(struct accu_result *result)
             packet.flags |= BAD_ENTRY;
         }
     }
-    const size_t bytes = packet.version == 3 ? sizeof packet :
+    const size_t bytes = packet.version == 4 ? sizeof packet :
+                         packet.version == 3 ? offsetof(struct sbp_packet, epoch) :
                          offsetof(struct sbp_packet, rows) + packet.complete * sizeof(struct sbp_row);
     accu_probe_capture(SI_COMPLETION_OWNER, &packet, bytes);
 }

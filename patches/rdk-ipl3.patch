@@ -232,7 +232,7 @@ index 41e4d977..b9a5ab15 100644
          size -= sz;
          rdram += sz;
      }
-@@ -254,110 +278,227 @@ void stage1pre(void)
+@@ -254,110 +278,240 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -254,6 +254,9 @@ index 41e4d977..b9a5ab15 100644
 +#include "boot_refresh_reset.inc"
 +#include "boot_debug_transport.inc"
 +#include "boot_refresh_divider_reset.inc"
++#ifdef ACCU64_BOOT_EPOCH
++#include "boot_continuous_epoch.inc"
++#endif
 +#endif
 +
 +/* Warm discovery and the post-calibration clear run from cartridge space.
@@ -338,6 +341,10 @@ index 41e4d977..b9a5ab15 100644
 +        BDL_SAVED->clear_entry = C0_COUNT();
 +#endif
 +
++#ifdef ACCU64_BOOT_EPOCH
++    if (capture && accu_ipl3_epoch_profile(profile))
++        boot_epoch_publish();
++#endif
 +    // Preserve the usual low boot words and keep just the snapshot out of the clear.
 +    rsp_bzero_init(bbplayer);
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
@@ -391,6 +398,9 @@ index 41e4d977..b9a5ab15 100644
 +    mode->magic = 0;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    count->magic = diagnostic;
++#ifdef ACCU64_BOOT_EPOCH
++    boot_epoch_reset(count);
++#else
 +    const bool calibration = accu_ipl3_calibration_profile(diagnostic);
 +    if (calibration)
 +        boot_divider_prepare(diagnostic, count->first);
@@ -401,11 +411,14 @@ index 41e4d977..b9a5ab15 100644
 +        boot_divider_reset(count);
 +    } else
 +#endif
++#endif
++#ifndef ACCU64_BOOT_EPOCH
 +    {
 +        count->before_reset = C0_COUNT();
 +        C0_WRITE_COUNT(0);
 +        count->after_reset = C0_COUNT();
 +    }
++#endif
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    if (!accu_ipl3_budget_profile(diagnostic)) {
 +        C0_WRITE_COMPARE(0);
@@ -527,7 +540,7 @@ index 41e4d977..b9a5ab15 100644
  
      // Fill boot information at beginning of DMEM. The rest of IMEM has been
      // cleared by now anyway. Notice that we also store BSS in IMEM, so the
-@@ -380,8 +521,31 @@ void stage1(void)
+@@ -380,8 +534,31 @@ void stage1(void)
  #endif
  
      // Wait until stage 2 is fully loaded into RDRAM
