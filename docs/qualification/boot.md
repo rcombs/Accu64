@@ -430,6 +430,40 @@ are in
 `Accu64Validation/runs/boot-cold-fetch-phase-f9abcb135a2a-scoped/`.
 [Fixture and decoder](../boot.md#pre-field-jump-into-cold-ram)
 
+### Store recovery after a cold instruction fill
+
+BCF1 version 2 passed 924 visits in each order on direct cold boots
+of the original NTSC Expansion Pak console. Each scope includes
+156 independent ROS1 witnesses and 168 graded near-edge cold RAM
+visits. The forward and reverse fits give 136 and 153 exact duration
+pairs and leave 32 and 15 visits with multiple feasible pairs. Every
+measured pair agrees with a feasible slot. The independent marker
+holdouts have no contradictions.
+
+In forward BANK 0, phase 0, both store positions at slot −17 give
+48 clocks to the first Count and 93/90 clocks in the store bracket.
+At slot −7 the two store brackets are 88/85 with the same 48-clock
+first Count. At slot −2, BANK 1 and phase 0, refresh delays the
+first Count to 129 clocks and both stores take 42 clocks. One
+boundary visit spans slots −3 and −2. Its two permitted outcomes
+are 49/85 and 130/43 clocks. The measured pair was 49/85.
+
+The pre-prime scrub leaves the dirty mask clear in both BANK directions.
+The store plateau begins at slot −14 and the I-fill admission hinge
+is at −2. Widths of 10, 11, 13 and 14 RCP slots, with the other
+terms fixed, each contradict measured pairs in both orders. These
+timings support a 12-slot exclusion that includes the four data
+beats. The brackets bound the first Count and store completion.
+
+The pinned ares and Mupen baselines complete all visits and fit
+the independent clock. They fail the new recovery grade on 101
+and 69 visits respectively. A 4 MiB Mupen control passes the
+540-visit version 1 sweep. The existing RRA1 `0x10`, cold Count
+#1355 and the #2497 compact Default row all passed on the
+original console. The packets, fitted slots, experimental captures
+and native receipts are in
+`Accu64Validation/runs/boot-cold-fetch-recovery-f3e777ab05e4-scoped/`.
+
 ## Cold IPL3 automatic refresh origin
 
 The #1355 diagnostic IPL3 passed four SummerCart64 direct cold boots
