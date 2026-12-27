@@ -26,10 +26,13 @@ struct scs_row {
     struct scr_sample s;
     uint32_t terminal, sp[2], pi[2];
 };
+struct scs_cart_timing {
+    uint32_t cart, first, page, set, saved[4], live[4], restored[4];
+};
 struct scs_packet {
     uint32_t magic, version, profile, expected, complete, flags, stride;
-    uint32_t runner, origin, source, dest, cart, cart_first, page;
-    uint32_t pi_set, pi_saved[4], pi_live[4], pi_restored[4];
+    uint32_t runner, origin, source, dest;
+    struct scs_cart_timing pi;
     uint32_t busy[2], compare[2];
     struct accu_cart_identity identity;
     uint32_t cart_scored;
@@ -60,7 +63,7 @@ static bool scs_stores(unsigned arm)
     return arm & SCS_STORE || arm == SCS_COPY;
 }
 
-static bool scs_prepare_cart(struct scs_packet *p)
+static bool scs_prepare_cart(struct scs_cart_timing *p)
 {
     const unsigned bytes = SCS_CART_WORDS * sizeof scs_cart_words[0];
     const unsigned phys = accu_overlay_rom_span(scs_cart_words, bytes);
@@ -70,40 +73,29 @@ static bool scs_prepare_cart(struct scs_packet *p)
     /* N64 Programming Manual §27.1: fix Domain 1 latency, pulse,
        page and release timing and preserve the loader's settings. */
     for (unsigned i = 0; i < 4; ++i) {
-        p->pi_saved[i] = scs_pi[i];
+        p->saved[i] = scs_pi[i];
         scs_pi[i] = scs_dom1[i];
     }
-    p->pi_set = 1;
+    p->set = 1;
     __asm__ volatile("sync" ::: "memory");
     for (unsigned i = 0; i < 4; ++i) {
-        p->pi_live[i] = scs_pi[i];
-        if (p->pi_live[i] != scs_dom1[i])
+        p->live[i] = scs_pi[i];
+        if (p->live[i] != scs_dom1[i])
             return false;
     }
 
     const unsigned aligned = (phys + SCS_PI_PAGE - 1) & ~(SCS_PI_PAGE - 1);
     p->cart = aligned | 0xa0000000u;
-    p->cart_first = (aligned - phys) / sizeof scs_cart_words[0];
+    p->first = (aligned - phys) / sizeof scs_cart_words[0];
     const volatile uint32_t *const rom = (void *)(uintptr_t)p->cart;
     for (unsigned i = 0; i < SCS_WORDS; ++i)
-        if (rom[i] != SCS_CART_FIRST + (p->cart_first + i) * SCS_CART_STEP)
+        if (rom[i] != SCS_CART_FIRST + (p->first + i) * SCS_CART_STEP)
             return false;
     return !(*PI_STATUS & 15);
 }
 
-static bool scs_prepare(struct scs_row *r, uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
+static bool scs_stage(struct scs_row *r, const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
 {
-    memcpy(code, scs_body, SCR_BODY_BYTES);
-    if (r->source != SCS_SOURCE) {
-        code[1] = (code[1] & 0xffff0000u) | (r->source >> 16);
-        code[2] = (code[2] & 0xffff0000u) | (r->source & 0xffffu);
-    }
-    const bool load = scs_loads(r->arm), store = scs_stores(r->arm);
-    const bool copy = r->arm == SCS_COPY;
-    if (load)
-        code[SCS_LOAD_OFF / 4] = scs_slots[0];
-    if (store)
-        code[SCS_STORE_OFF / 4] = scs_slots[copy ? 2 : 1];
     volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
     for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
         target[i] = code[i];
@@ -124,6 +116,24 @@ static bool scs_prepare(struct scs_row *r, uint32_t code[SCR_BODY_BYTES / sizeof
     return true;
 }
 
+static void scs_source_address(uint32_t code[], unsigned address)
+{
+    code[1] = (code[1] & 0xffff0000u) | (address >> 16);
+    code[2] = (code[2] & 0xffff0000u) | (address & 0xffffu);
+}
+
+static bool scs_prepare(struct scs_row *r, uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
+{
+    memcpy(code, scs_body, SCR_BODY_BYTES);
+    if (r->source != SCS_SOURCE)
+        scs_source_address(code, r->source);
+    if (scs_loads(r->arm))
+        code[SCS_LOAD_OFF / 4] = scs_slots[0];
+    if (scs_stores(r->arm))
+        code[SCS_STORE_OFF / 4] = scs_slots[r->arm == SCS_COPY ? 2 : 1];
+    return scs_stage(r, code);
+}
+
 static void scs_launch(uint32_t pc, uint32_t origin, unsigned phase)
 {
     /* The warm caller acquires the rising BANK bracket and last RAM
@@ -133,8 +143,7 @@ static void scs_launch(uint32_t pc, uint32_t origin, unsigned phase)
         (&SCR_LIVE, pc, origin, phase);
 }
 
-static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
-                        const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)], unsigned bank_age)
+static bool scs_collect_timing(struct scs_row *r, uint32_t origin, unsigned bank_age)
 {
     r->s = SCR_LIVE.sample;
     r->terminal = SCR_LIVE.early_copy;
@@ -143,7 +152,7 @@ static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
     const struct scr_sample *const s = &r->s;
     if (!s->done) {
         r->flags = SCR_BAD_EDGE;
-        return;
+        return false;
     }
     const uint32_t stamps[] = {s->open[0], s->open[1], s->open[2], s->close[0], s->close[1], s->close[2]};
     const unsigned half = s->open[1] - s->open[0] - 1;
@@ -157,7 +166,12 @@ static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
         r->flags |= SCR_BAD_EDGE;
     if (r->sp[0] != r->sp[1] || r->pi[0] != r->pi[1])
         r->flags |= SCR_BAD_SETUP;
+    return true;
+}
 
+static void scs_verify(struct scs_row *r, uint32_t cart_first,
+                       const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
+{
     const bool load = scs_loads(r->arm), store = scs_stores(r->arm), copy = r->arm == SCS_COPY;
     uint32_t sum = 0;
     for (int i = -1; i <= SCS_WORDS; ++i) {
@@ -172,7 +186,7 @@ static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
         if (scs_source[i] != seed || scs_dest[i] != dest)
             r->flags |= SCR_BAD_WORD;
     }
-    if (s->marker != sum || s->early != SCR_SENTINEL)
+    if (r->s.marker != sum)
         r->flags |= SCR_BAD_WORD;
     const volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
     for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
@@ -180,12 +194,22 @@ static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
             r->flags |= SCR_BAD_CODE;
 }
 
+static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
+                        const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)], unsigned bank_age)
+{
+    if (scs_collect_timing(r, origin, bank_age)) {
+        scs_verify(r, cart_first, code);
+        if (r->s.early != SCR_SENTINEL)
+            r->flags |= SCR_BAD_WORD;
+    }
+}
+
 static void scs_measure(const struct scs_packet *p, struct scs_row *r)
 {
     uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
     if (scs_prepare(r, code)) {
         scs_launch(r->pc, p->origin, r->phase);
-        scs_collect(r, p->origin, p->cart_first, code, SCR_AGE);
+        scs_collect(r, p->origin, p->pi.first, code, SCR_AGE);
     }
 }
 
@@ -236,12 +260,33 @@ static bool scs_timing(const struct scs_row *r, bool cart, bool cart_scored, uns
            s->close[0] - s->gpr == 1u + (high ^ (excess & 1u));
 }
 
+static void scs_restore_pi(const struct scs_cart_timing *pi)
+{
+    if (pi->set)
+        for (unsigned i = 0; i < 4; ++i)
+            scs_pi[i] = pi->saved[i];
+}
+
+static bool scs_check_pi_restore(struct scs_cart_timing *pi)
+{
+    bool restored = true;
+    if (pi->set)
+        for (unsigned i = 0; i < 4; ++i) {
+            pi->restored[i] = scs_pi[i];
+            restored &= pi->restored[i] == pi->saved[i];
+        }
+    return restored;
+}
+
+static bool scs_known_cart(struct accu_cart_identity identity)
+{
+    return identity.signature == 0x53437632u && identity.firmware_version == 0x00020014u &&
+           identity.firmware_revision == 2;
+}
+
 static void scs_restore(void)
 {
-    struct scs_packet *const p = &SCS_PACKET;
-    if (p->pi_set)
-        for (unsigned i = 0; i < 4; ++i)
-            scs_pi[i] = p->pi_saved[i];
+    scs_restore_pi(&SCS_PACKET.pi);
     accu_probe_restore_rdp_sp_video();
 }
 
@@ -251,12 +296,8 @@ static void scs_capture(struct accu_result *result)
     p->compare[1] = C0_COMPARE();
     if (p->compare[0] != p->compare[1])
         p->flags |= SCR_BAD_RESTORE;
-    if (p->pi_set)
-        for (unsigned i = 0; i < 4; ++i) {
-            p->pi_restored[i] = scs_pi[i];
-            if (p->pi_restored[i] != p->pi_saved[i])
-                p->flags |= SCR_BAD_RESTORE;
-        }
+    if (!scs_check_pi_restore(&p->pi))
+        p->flags |= SCR_BAD_RESTORE;
     if (p->flags && result->kind != ACCU_FAULT)
         accu_exact(result, p->flags, 0);
     accu_probe_capture(PROBE_ID, p, offsetof(struct scs_packet, rows) + p->complete * sizeof p->rows[0]);
@@ -280,7 +321,7 @@ static void scs_run(struct accu_result *result, unsigned profile)
     p->runner = SCR_RUNNER;
     p->source = SCS_SOURCE;
     p->dest = SCS_DEST;
-    p->page = SCS_PI_PAGE;
+    p->pi.page = SCS_PI_PAGE;
     p->compare[0] = C0_COMPARE();
     accu_after_cleanup(scs_capture);
     if (!accu_probe_claim_rdp_sp_video(result)) {
@@ -289,14 +330,13 @@ static void scs_run(struct accu_result *result, unsigned profile)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_on_cleanup(scs_restore);
-    if (!accu_probe_quiet_ntsc_video() || !scs_prepare_cart(p) ||
+    if (!accu_probe_quiet_ntsc_video() || !scs_prepare_cart(&p->pi) ||
         (p->busy[0] = accu_refresh_devices_busy()) || !accu_rdp_entry_phase(&p->origin)) {
         p->flags = SCR_BAD_SETUP;
         return;
     }
     p->identity = *accu_boot_cart_identity();
-    p->cart_scored = p->identity.signature == 0x53437632u &&
-        p->identity.firmware_version == 0x00020014u && p->identity.firmware_revision == 2;
+    p->cart_scored = scs_known_cart(p->identity);
     accu_install_code((void *)SCR_RUNNER, scr_runner, SCR_RUN_BYTES);
     for (unsigned i = 0; i < SCS_ROWS; ++i) {
         const unsigned k = profile == SCS_REVERSE ? SCS_ROWS - 1 - i : i;
@@ -304,7 +344,7 @@ static void scs_run(struct accu_result *result, unsigned profile)
         *r = (struct scs_row){
             .pc = k / (SCS_SOURCES * SCR_PHASES * SCS_CELL) ? SCR_IMEM : SCR_DMEM,
             .phase = k / SCS_CELL % SCR_PHASES,
-            .source = k / (SCR_PHASES * SCS_CELL) % SCS_SOURCES ? p->cart : SCS_SOURCE,
+            .source = k / (SCR_PHASES * SCS_CELL) % SCS_SOURCES ? p->pi.cart : SCS_SOURCE,
             .count = scs_counts[k / SCS_ARMS % SCS_COUNTS],
             .arm = k % SCS_ARMS,
         };
@@ -317,7 +357,7 @@ static void scs_run(struct accu_result *result, unsigned profile)
     for (unsigned i = 0; i < p->complete; ++i) {
         struct scs_row *const row = &p->rows[i];
         const unsigned k = profile == SCS_REVERSE ? SCS_ROWS - 1 - i : i;
-        if (!row->flags && !scs_timing(row, row->source == p->cart, p->cart_scored, k / SCS_ARMS % SCS_COUNTS, true)) {
+        if (!row->flags && !scs_timing(row, row->source == p->pi.cart, p->cart_scored, k / SCS_ARMS % SCS_COUNTS, true)) {
             row->flags |= CBI_BAD_TIMING;
             p->flags |= CBI_BAD_TIMING;
         }

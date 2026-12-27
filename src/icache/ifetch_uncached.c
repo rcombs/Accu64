@@ -469,6 +469,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_count_two_stores.inc"
 #include "ifetch_sp_copy.inc"
 #include "ifetch_sp_strobe.inc"
+#include "ifetch_sp_adjacent_cart.inc"
 #include "ifetch_sp_local_strobe.inc"
 #include "ifetch_sp_fetch_isolation.inc"
 
@@ -484,6 +485,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter == SAC_FORWARD || parameter == SAC_REVERSE) {
+        sac_run(result, parameter);
+        return;
+    }
     if (parameter == SFI_FORWARD || parameter == SFI_REVERSE ||
         parameter == SFI_FOCUS_FORWARD || parameter == SFI_FOCUS_REVERSE) {
         sfi_run(result, parameter);
@@ -614,6 +619,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SFI_FORWARD, SFI_REVERSE, 4, "SFI1 single SP store"},
     {SFI_FOCUS_FORWARD, SFI_FOCUS_REVERSE, 4, "SFI1 slot 166"},
     {LOOP_FORWARD, LOOP_REVERSE, 4, "SLE1 IMEM loop edge"},
+    {SAC_FORWARD, SAC_REVERSE, 4, "SAC1 adjacent SP store and PI read"},
 };
 
 static const struct accu_parameters parameters_1457 = {

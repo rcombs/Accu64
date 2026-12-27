@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.uncached_count_reset,"a",@progbits
     .balign 32
-    .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age
+    .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age, scr_ledger_capture
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -106,6 +106,7 @@ scr_phase_target:
     lui     $t0,0xa440
     lw      $t1,0($t0)
     sw      $t1,SCR_VI($s0)
+scr_ledger_capture:
     lw      $t1,0($s1)
     sw      $t1,SCR_EARLY($s0)
     /* The register-only consumer preserves its bypass value until

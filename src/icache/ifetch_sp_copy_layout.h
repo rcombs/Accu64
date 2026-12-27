@@ -13,6 +13,13 @@
 #define SCS_TERMINAL_OFF 0x3c
 #define SCS_DRAIN_OFF 0x64
 
+#define SAC_BEFORE_2_OFF 0x24
+#define SAC_BEFORE_1_OFF 0x28
+#define SAC_BEFORE_0_OFF 0x2c
+#define SAC_LOAD_OFF     0x30
+#define SAC_AFTER_0_OFF  0x34
+#define SAC_AFTER_1_OFF  0x38
+
 #define SFI_TERMINAL_SLOT 173
 #define SFI_WORDS (SFI_TERMINAL_SLOT + 13)
 

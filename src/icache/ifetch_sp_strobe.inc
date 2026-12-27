@@ -87,16 +87,17 @@ static bool strobe_fit(const struct strobe_edge *edge, const unsigned *slots, un
     return *pmin <= *pmax;
 }
 
-static bool strobe_cadence(struct strobe_row *r, unsigned total, uint32_t initial)
+static bool strobe_fit_window(const struct scr_sample *s, const struct strobe_edge before[3],
+                              struct strobe_edge held, unsigned total, uint32_t initial,
+                              uint32_t *ordinals, uint32_t period[2])
 {
-    const struct scr_sample *s = &r->run.s;
     const unsigned nominal = ((total + 1) * 963 + 500) / 1000;
     if (!s->done)
         return false;
 
     struct strobe_edge edges[] = {
-        r->before[0], r->before[1], r->before[2],
-        {s->edge[0], s->edge[1], s->ri[0]}, r->held,
+        before[0], before[1], before[2],
+        {s->edge[0], s->edge[1], s->ri[0]}, held,
     };
     /* A read at the refresh opportunity can suppress the public BANK
        toggle (RBO1). Recover opportunity ordinals from elapsed Count,
@@ -108,17 +109,22 @@ static bool strobe_cadence(struct strobe_row *r, unsigned total, uint32_t initia
         if (!gap || gap > 6)
             return false;
         slots[i] = slots[i - 1] + gap;
-        r->ordinals = (r->ordinals << 8) | slots[i];
+        *ordinals = (*ordinals << 8) | slots[i];
     }
     int32_t pmin = (nominal - 16) * STROBE_Q, pmax = (nominal + 16) * STROBE_Q;
     if (!strobe_fit(edges, slots, 4, initial, &pmin, &pmax))
         return false;
-    r->period[0] = pmin;
-    r->period[1] = pmax;
+    period[0] = pmin;
+    period[1] = pmax;
 
     /* The post-body edge is excluded from the retained fit. Test that
        the same epoch and period can account for it separately. */
     return strobe_fit(edges, slots, 5, initial, &pmin, &pmax);
+}
+
+static bool strobe_cadence(struct strobe_row *r, unsigned total, uint32_t initial)
+{
+    return strobe_fit_window(&r->run.s, r->before, r->held, total, initial, &r->ordinals, r->period);
 }
 
 static bool strobe_padding_quiet(const struct strobe_row *r)

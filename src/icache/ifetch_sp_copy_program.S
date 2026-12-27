@@ -75,4 +75,51 @@ sfi_body:
     jr      $ra
      nop
     .org sfi_body+4*SFI_WORDS
+
+    .balign 32
+    .globl sac_body, sac_branch, sac_taps
+sac_body:
+    /* Keep source initialization at the same offsets as SCS1.
+       The internal taps delimit the final trip's data requests. */
+    mfc0    $v1,$9
+    lui     $t1,SCS_SOURCE>>16
+    ori     $t1,$t1,SCS_SOURCE&0xffff
+    lui     $t2,SCS_DEST>>16
+    ori     $t2,$t2,SCS_DEST&0xffff
+    move    $t6,$s3
+    move    $a1,$zero
+    nop
+.Lsac_loop:
+    mfc0    $t9,$9
+    .org sac_body+SAC_BEFORE_2_OFF
+    or      $t8,$s6,$zero       /* SW with two slots remaining. */
+    or      $t8,$s6,$zero       /* SW with one, or taken branch. */
+    or      $t8,$s6,$zero       /* Straight SW adjacent to LW. */
+    .org sac_body+SAC_LOAD_OFF
+    or      $t0,$s6,$zero       /* Replaced by the PI LW. */
+    or      $t8,$s6,$zero       /* Adjacent SW after LW. */
+    or      $t8,$s6,$zero       /* SW after one independent slot. */
+    addu    $a1,$a1,$t0
+    mfc0    $a2,$9
+    addiu   $t1,$t1,4
+    addiu   $t6,$t6,-1
+    bnez    $t6,.Lsac_loop
+     addiu  $t2,$t2,4
+    mfc0    $a3,$9
+    sync
+    .rept 4
+    nop
+    .endr
+    mfc0    $v0,$9
+    jr      $ra
+     nop
+    .org sac_body+SCR_BODY_BYTES
+sac_branch:
+    beq     $zero,$zero,2f     /* Branch over the straight slot. */
+     nop
+    nop
+2:
+sac_taps:
+    sw      $t9,SCR_SEED($s0)
+    sw      $a2,SCR_EARLY($s0)
     .set pop
