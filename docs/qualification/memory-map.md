@@ -748,6 +748,75 @@ and pinned native comparisons are in
 `Accu64Validation/runs/sp-local-read-pairs-f033f7fc87ea-scoped/`.
 [Fixture and decoder](../memory-map.md#paired-cpu-reads-from-halted-sp-memory)
 
+## SP store turnaround across a CPU branch
+
+The two scouting boots and two scored boots of #4008 SRTD
+matched across all 2,496 visits per boot. Each of the four
+branch routes has the same exact total for the matched
+store position, bank, follower and opening.
+
+| Groups | Register-only sham | LW sham |
+| ---: | ---: | ---: |
+| 1 | 785 | 812 |
+| 3 | 1745 | 1826 |
+
+These are enclosing CPU clocks at phases 0 and 3. Subtract
+one clock at phases 1 and 4 and two at phases 2 and 5. The
+six openings were 96–99 Count after the late side of the
+fresh BANK bracket. The latest scored post-close BANK
+read was within 1,243 Count of its early side, below the
+2,048-Count guard at H_SYNC 3093.
+
+The SW-minus-sham increment per group is normally +3 clocks
+for DMEM and +9 for IMEM. The later SW slot adds another
+three clocks for these load followers, for either read bank.
+
+| Store bank | Gap from later SW to LW | Gap from LW to consumer with extra cost |
+| --- | ---: | --- |
+| DMEM | 0 | 0 or 1 |
+| DMEM | 1 | 0 |
+| IMEM | 0 | 0 |
+
+The signed interaction after subtracting the straight-line
+store increment is zero in every cell. The three-group
+holdout reproduces both the base slope and each tested
+store increment, including +18 clocks for later DMEM SW
+with immediate LW consumption and +36 for the matched IMEM
+store. This isolates the exercised redirect and first
+follower shapes in halted SP memory.
+
+Pinned native ares a395 and Mupen m393 reproduced all
+functional witnesses, the six phase openings, and the
+zero branch interaction in both orders. Each ROM flagged
+72 timing failures per order. For later DMEM SW with one
+gap before LW and one before its consumer, both engines
+charged +6 clocks per group where the console charged +3.
+The error appears in both single-group read banks and
+increases by nine clocks in the three-group other-bank
+train. All remaining absolute totals matched original
+hardware, including every IMEM-store case.
+
+The phase392 passive BCD1 trace showed 15,205 delay-slot
+and 34,373 other IMEM stores issued from IMEM, each with a
+39-clock interval to the next instruction in ares. Its
+instrumented packet matched the parent byte for byte.
+SRTD establishes no redirect contribution in these controlled
+sequences and a separate DMEM follower-gap discrepancy.
+The elapsed-time gap in the BCD1 boot remains open.
+
+The compact #4008 guest row and six existing selectors
+reproduced their archived outcomes. The first compact
+USB measurement took 200.545 ms and the exact source-base
+control took 202.308 ms. Both returned the same guest
+verdict and capture tuples. Guest elapsed Count measured
+145.244 ms and 147.661 ms respectively.
+
+The addressed request, exact ROMs, original-console
+packets and native runtime attestations are in
+`Accu64Validation/runs/sp-redirect-store-turn-a24b0e4a202f-scoped/`.
+
+[Fixture and decoder](../memory-map.md#sp-store-turnaround-across-a-cpu-branch)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM

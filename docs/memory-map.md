@@ -604,6 +604,44 @@ python3 -B tools/check_sp_read_pairs.py forward.bin reverse.bin --check --recipr
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory-map.md#paired-cpu-reads-from-halted-sp-memory)
 
+#### SP store turnaround across a CPU branch
+
+#4008 selectors `0x10` and `0x11` run SRTD in opposite orders.
+An IMEM-resident VR4300 body executes a straight line, a BEQ
+taken to the next instruction after the delay slot, an ordinary
+not-taken BEQ, or a BEQ taken 72 bytes forward from the branch.
+The target blocks start on 32-byte boundaries. Both paths
+execute the same number of instructions and contribute distinct
+target markers to the returned value.
+
+Two fixed slots hold register shams, with one optionally
+replaced by SW to a guarded word in DMEM or IMEM. One slot
+immediately precedes the branch and the other occupies its
+delay-slot position. The first follower is register-only or an
+aligned LW from the same offset in either bank. The fixture
+places zero or one NOP before that follower. A load's consumer
+follows immediately or after one independent NOP. A three-group
+train repeats representative paths to check the timing slope.
+
+The #1491 sampler warms its cached instructions before the RI
+BANK bracket. The guarded DPC origin selects six measured
+openings, with triplets resolving both Count halves. The closing
+triplet precedes the final BANK read. The ROM scores absolute
+CPU clocks, the SW-minus-sham contrast, its signed difference
+from the straight-line contrast, and the train slope. It also
+checks the path and value witness, the written word and untouched
+neighbors, and restoration of the modified SP memory.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-redirect-a.z64 4008 10
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-redirect-b.z64 4008 11
+python3 -B tools/check_sp_redirect_store.py --check forward.bin reverse.bin
+~~~
+
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/memory-map.md#sp-store-turnaround-across-a-cpu-branch)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
