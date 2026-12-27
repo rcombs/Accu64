@@ -2990,9 +2990,15 @@ python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
 #### PI refresh prefix ladder
 
 #1443 profiles `0xC7` and `0xC8` measure all 32 successive
-128-byte prefixes at +2158 and +2171 Count from the rising RI
+128-byte prefixes at +2144 and +2174 Count from the rising RI
 BANK sample. The source is cartridge `0x1006c980`, the destination
 is physical `0x1e8800` and Domain 1 uses `40/12/07/03`.
+The quiet offer precedes the final-buffer refresh crossover and the
+late offer samples its delay. The time spent waiting for refresh
+depends on where the final buffer reaches the busy interval. The
+configured final-buffer pair requires at least 40 Count of added
+delay even at the lower endpoint of its measured difference. Its
+upper limit and the shorter-prefix checks use the original limits.
 The ladder crosses an empty field and stops VI before preparing V_SYNC
 and the vertical window. A warmed instruction-cache line waits 184
 Count from the closing falling-BANK stamp and enables VI. The original

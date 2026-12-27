@@ -7318,7 +7318,10 @@ period or phase effect can be compared through the retained intervals.
 
 The full WPP2 scopes warm both observers before the measured groups.
 Default #2857 uses the spaced observer for its warm-up, its three WPP1
-controls and one representative 43-NOP SP arm. The SP arm uses phase
+controls and one representative 43-NOP SP arm. After staging, Default
+warms the observer and the selected gap code before sampling RI. Each
+arm brackets its SP_STATUS release store on one instruction-cache line
+after preparing DMEM and SP_PC. The SP arm uses phase
 2 after a phase 0 warm-up. The full reciprocal sweep is available
 through #1576.
 
