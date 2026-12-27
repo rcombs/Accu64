@@ -171,4 +171,6 @@ accu_sis_mtc0:
     mtc0    $s1,$5
 accu_sis_mul:
     mul.s   $f12,$f8,$f10
+
+#include "fetch_execution_overlap_runner.inc"
     .set pop

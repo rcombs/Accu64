@@ -1851,7 +1851,7 @@ ID | Test | Run | Registration
 2847 | cpu.cp0.move-first-consumer | [`cp0_read_consumer`](../src/cpu/cp0_read_consumer.c#L121) | [`cp0_read_consumer.c`](../src/cpu/cp0_read_consumer.c#L177)
 2848 | cpu.resident-load-transfer (CPU clocks) | [`resident_load_transfer`](../src/memory/resident_load_transfer.c#L203) | [`resident_load_transfer.c`](../src/memory/resident_load_transfer.c#L277)
 2849 | cpu.cache.store-delay-slot-follower | [`store_slot_issue`](../src/cpu/store_slot_issue.c#L150) | [`store_slot_issue.c`](../src/cpu/store_slot_issue.c#L203)
-2850 | cpu.icache-sequential-stall-position (CPU clocks) | [`sequential_issue_stall`](../src/icache/sequential_issue_stall.c#L158) | [`sequential_issue_stall.c`](../src/icache/sequential_issue_stall.c#L233)
+2850 | cpu.icache-sequential-stall-position (CPU clocks) | [`sequential_issue_stall`](../src/icache/sequential_issue_stall.c#L165) | [`sequential_issue_stall.c`](../src/icache/sequential_issue_stall.c#L248)
 2851 | cpu.posted-word-after-bank-refresh (CPU clocks) | [`posted_bank_closure`](../src/icache/posted_bank_closure.c#L287) | [`posted_bank_closure.c`](../src/icache/posted_bank_closure.c#L357)
 2852 | cpu.precursor-before-first-posted-fetch (CPU clocks) | [`first_fetch_test`](../src/icache/posted_refill_history.c#L1028) → [`run`](../src/icache/posted_refill_history.c#L903) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L1053)
 2853 | pi.delay-slot-launch-cold-target (CPU clocks) | [`pi_delay_launch`](../src/pi/pi_delay_launch.c#L292) | [`pi_delay_launch.c`](../src/pi/pi_delay_launch.c#L351)

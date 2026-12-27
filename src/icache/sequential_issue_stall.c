@@ -69,20 +69,25 @@ static struct state snapshot(void)
     return value;
 }
 
+static bool restore_registers(struct state original)
+{
+    __asm__ volatile("dmtc1 %0,$f8; dmtc1 %1,$f10; dmtc1 %2,$f12; ctc1 %3,$31;"
+                     "mtc0 %4,$5; mtc0 %5,$28; mtc0 %6,$29; nop; nop; nop"
+                     :: "r"(original.f8), "r"(original.f10), "r"(original.f12), "r"(original.fcsr),
+                        "r"(original.pagemask), "r"(original.taglo), "r"(original.taghi) : "memory");
+    const struct state actual = snapshot();
+    return actual.f8 == original.f8 && actual.f10 == original.f10 && actual.f12 == original.f12 &&
+           actual.fcsr == original.fcsr && actual.pagemask == original.pagemask &&
+           actual.taglo == original.taglo && actual.taghi == original.taghi;
+}
+
 static void restore(void)
 {
     if (!owned)
         return;
     owned = false;
     accu_probe_restore_video();
-    __asm__ volatile("dmtc1 %0,$f8; dmtc1 %1,$f10; dmtc1 %2,$f12; ctc1 %3,$31;"
-                     "mtc0 %4,$5; mtc0 %5,$28; mtc0 %6,$29; nop; nop; nop"
-                     :: "r"(saved.f8), "r"(saved.f10), "r"(saved.f12), "r"(saved.fcsr),
-                        "r"(saved.pagemask), "r"(saved.taglo), "r"(saved.taghi) : "memory");
-    const struct state actual = snapshot();
-    REPORT.restored = actual.f8 == saved.f8 && actual.f10 == saved.f10 && actual.f12 == saved.f12 &&
-                      actual.fcsr == saved.fcsr && actual.pagemask == saved.pagemask &&
-                      actual.taglo == saved.taglo && actual.taghi == saved.taghi;
+    REPORT.restored = restore_registers(saved);
     if (!REPORT.restored)
         REPORT.flags |= BAD_RESTORE;
 }
@@ -155,10 +160,17 @@ static void score(struct accu_result *result, const struct row *warm, const stru
     accu_timing_check(result, (int)cold->clocks - (int)warm->clocks, refill, refill);
 }
 
+#include "fetch_execution_overlap.inc"
+
 static void sequential_issue_stall(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned parameter = accu_test_argument();
+    if (parameter == FXO_FORWARD || parameter == FXO_REVERSE) {
+        fxo_run(result, parameter);
         return;
     }
     const uint32_t started = TICKS_READ();
@@ -225,8 +237,11 @@ done:
         }
 }
 
-static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Reverse the complete sequential stall matrix"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {1, 1, 1, "Reverse the complete sequential stall matrix"},
+    {FXO_FORWARD, FXO_REVERSE, 1, "Instruction fetch and execution overlap in forward or reverse order"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2850 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sequential_issue_stall_tests) = {
