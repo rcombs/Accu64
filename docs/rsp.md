@@ -3863,6 +3863,46 @@ python3 -B tools/check_sp_write_boundary.py forward.bin reverse.bin --reciprocal
 
 [Original-console qualification](qualification/rsp-dma.md#rwb1-outgoing-sp-write-destination-boundaries)
 
+##### Outgoing SP tail rearm
+
+RWB1 selectors `17` and `18` use the fixed primer and guarded
+opening from `15` and `16`. The IMEM pattern, 128-row descriptors,
+and 2 KiB destination-row stride are shared across the new
+matrix. The 2048-byte rows have zero SKIP. Each of the offsets
+`0, 8, 16, 24, 32, 48, 64, 72, 80, 88, 96, 112, 120` is paired
+with the same offset plus 128 bytes. Offset `0x408` remains a
+separate control. The 72-, 80-, and 88-byte pairs bracket the
+recovery seen near the end of the offset contrast.
+
+Three 1024-byte controls start at `0x000`, `0x008`, and `0x408`
+with SKIP 1024. The first two stay inside one external page.
+The last crosses by eight bytes. The contained 120-, 128-,
+and 136-byte controls use SKIP to keep their destination-row
+stride at 2048 bytes. Both width steps add one eight-byte beat.
+Only the latter step adds a packet under the candidate packing
+rule. The decoder exposes that packing as a hypothesis alongside
+the measured offer and retirement spans.
+
+The register-only late poll keeps a BUSY sample before retirement
+in each geometry. The tight subset uses three queued descriptors
+and reports the first and second FULL falls and the final BUSY
+fall independently. The guest checks the phase, data, guards,
+and qualified timing bounds per visit. Poll frequency is diagnostic.
+Count advances every other CPU clock. At the normal 3:2 CPU-to-RCP
+ratio, each Count is four common master ticks and an RCP clock is
+three. The decoder carries signed interval uncertainty into the
+per-row clock conversion.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RSP Programmer’s Guide, p. 26](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rwb-tail-forward.z64 2536 17
+python3 -B tools/scope_mailbox.py select accu64.z64 rwb-tail-reverse.z64 2536 18
+python3 -B tools/check_sp_write_boundary.py forward.bin reverse.bin --reciprocal --check
+```
+
+[Original-console qualification](qualification/rsp-dma.md#rwb1-outgoing-sp-tail-rearm)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the

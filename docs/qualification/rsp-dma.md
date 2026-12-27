@@ -6015,3 +6015,38 @@ separate placement and observer check. The RWB1 cartridge, exact
 request revision, raw packets and separate first, middle and final
 service brackets are in
 `Accu64Validation/runs/rdk-sp-write-boundary-a630e46fc962-scoped/`.
+
+## RWB1 outgoing SP tail rearm
+
+The direct cold reciprocal scopes each check 252 visits. The
+same-phase late single-poll comparison for 2048-byte rows
+adds about 630 Count at `0x088` relative to `0x008`.
+The candidate 128-byte packing gives both rows 17 packets.
+At `0x008` the short fragment also opens the new page. At
+`0x088` a full packet opens the page before the same final
+fragment. The offset contrast is still positive at 64 bytes
+and includes zero at 72, 80, 88, and 96 bytes. This varies the
+observed cost while keeping the modeled packet count fixed.
+
+At the fixed 2 KiB stride, a contained 120-to-128-byte increment
+adds roughly 95 Count over 128 rows. The 128-to-136 increment
+adds roughly 700 Count. Subtracting the first one-beat increment
+leaves an excess close to the `0x088 − 0x008` contrast, without
+a page crossing inside the short rows. The contained 1024-byte
+offsets at `0x000` and `0x008` agree within the brackets. Starting
+the same row at `0x408` crosses the page and adds about 400 Count.
+These are service and retirement intervals of complete descriptors.
+The experiment leaves the internal split between activation and
+local rearm unresolved.
+
+The preserved RSC1 tight-poll control places the first and second
+boot groups at 452,926–452,967 and 470,738–470,774 Count on the
+console. The archived packet-service trials give 447,154–447,215
+and 469,406–469,444 in ares, and 446,881–446,918 and 469,507–469,540
+in Mupen. This larger residual in the first group persists under
+the shared packet-service change.
+
+The scoped ROMs, matched per-phase signed intervals, raw first and
+second FULL and final BUSY brackets, and separate RSC1 comparisons
+are in `Accu64Validation/runs/rdk-sp-tail-rearm-6cb35add62f8-scoped/`.
+[Fixture and decoder](../rsp.md#outgoing-sp-tail-rearm)
