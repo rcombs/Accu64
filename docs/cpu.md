@@ -737,6 +737,47 @@ issuers.
 python3 -B tools/check_cache_index_tag.py --summary 2502.bin
 ```
 
+#### Four-operation trains during PI reads
+
+Selectors `1` and `2` run the same 96-visit matrix in opposite orders.
+Selector `3` selects the compact Default case. In both train orders, the
+four instruction slots at `0xa4000220` hold adjacent Index Store Tags or
+four matched ALU instructions. Each group ends with the address increment,
+branch and NOP used by BCD1 Stage 2. The arms cover 32 and 128 tags in
+each cache, with PI idle and during an asynchronous PI read. The scoped
+case requires halted SP, quiet DP, SI and AI, stopped blank VI and enabled
+refresh. It seeds invalid tags and checks each tag, both neighboring
+guards, the final cursor and the copied DMEM code.
+
+The PI arm offers a 2,408-byte read from cartridge address `0x10001e38`.
+The disjoint scratch destination `0x801ff698` preserves the loader
+destination's low 16 bits. The packet records the current domain timing
+registers. The first PI status read follows the cached return timestamp.
+The ROM checks that DMA is still busy at that read and verifies the drained
+addresses, payload and destination guards.
+
+The shared DPC sampler supplies an RCP phase origin. Each visit brackets
+a rising RI BANK transition and gates the cached offer opening to one of
+six CPU phases. The wrapper saves Count triplets for the beginning and end
+of PI setup, the DMEM entry and exit, and the cached return. The cached
+triplets identify both halves of Count and yield exact CPU-clock intervals.
+The DMEM triplets include uncached fetch stalls. The decoder retains the
+possible half-phase and reports signed store-minus-sham, active-minus-idle
+and 32-to-128 differences. The cached return phase and DMEM opening
+candidates accompany each comparison.
+
+The 32-tag arms must return within 1,600 Count of the earliest BANK
+bracket endpoint. With the NTSC line timing programmed by this fixture,
+that leaves margin before the next refresh opportunity. The short bodies
+score 870 Count for the sham, 942 for D Store Tag and 966 for I Store Tag.
+The same-phase store-minus-sham checks score +72 and +96 Count. Each
+absolute and signed check allows one Count for endpoint uncertainty.
+The 128-tag timings span refresh opportunities and remain observations.
+The tag, launch, guard and PI checks apply to every visit.
+
+Use `RUN 2502 00000001` or `RUN 2502 00000002`, then `RAW 2502`.
+The decoder accepts both the existing CST1 packet and the train packet.
+
 ### Sequential restart after Index Invalidate I
 
 **#2473 IRP1** times a single Index Invalidate I in a warmed helper at
