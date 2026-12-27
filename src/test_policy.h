@@ -38,6 +38,8 @@ struct accu_test_service {
     bool (*available)(void);
     void (*fault)(void), (*cleanup)(struct accu_result *);
     void (*after_usb_init)(void);
+    /* Runs at ELF entry on a selected cold boot, before BSS and the SDK. */
+    void (*boot_scope)(uint32_t id, uint32_t parameter);
 };
 
 enum accu_detail_format { ACCU_DETAIL_DECIMAL, ACCU_DETAIL_HEX_TEXT, ACCU_DETAIL_HEX_CHAR, ACCU_DETAIL_SIGNED_MILLI };
@@ -124,6 +126,7 @@ void accu_test_init_stack(void *);
 bool accu_test_workspaces_available(void);
 
 void accu_services_early(void);
+void accu_services_boot_scope(uint32_t id, uint32_t parameter);
 void accu_services_after_rows(void);
 void accu_services_after_usb_init(void);
 void accu_services_before_park(void);

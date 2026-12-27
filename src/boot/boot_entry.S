@@ -1,4 +1,6 @@
 /* Accu64's ELF entry observer. RDK's entry point still starts the C runtime. */
+#include "scope_mailbox.h"
+
     .set noreorder
     .set noat
     .section .text.accu64_boot_entry,"ax",@progbits
@@ -6,6 +8,10 @@
     .globl accu64_boot_entry
     .type accu64_boot_entry,@function
     .ent accu64_boot_entry
+
+#define BOOT_WORD(slot, name, operation, address) .equ entry_ ## name, (4 * slot)
+#include "boot_fields.inc"
+#undef BOOT_WORD
 
     .macro read_first_count slot, unused
         sw $k1, (4 * \slot)($k0)
@@ -42,6 +48,40 @@ accu64_boot_entry:
     sw $k1, (4 * ACCU_BOOT_ENTRY_WORDS)($k0)
     sync
 
+    /* Stage 3 has drained PI, SP and the normal SI boot-end operation.
+       Admit the cold NTSC startup scopes before the BSS scan or SDK. */
+    lui $t1, 0x00ff
+    ori $t1, $t1, 0xff00
+    lw $t0, entry_flags_metadata($k0)
+    lui $t2, 1            /* TV_NTSC == 1, RESET_COLD == 0 */
+    and $t0, $t0, $t1
+    bne $t0, $t2, .Lbss
+     lw $t0, entry_cp0_status($k0)
+    andi $t0, $t0, 0x1f   /* kernel, IE/EXL/ERL clear */
+    bnez $t0, .Lbss
+     lw $t0, entry_pi_status($k0)
+    andi $t0, $t0, 3      /* PI DMA_BUSY or IO_BUSY */
+    bnez $t0, .Lbss
+     nop
+    li $t0, 0xb0001000 + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES
+    lw $a0, 8($t0)
+    beqz $a0, .Lbss
+     nop
+    lw $t1, 0($t0)
+    li $t2, ACCU_SCOPE_CONFIG_MAGIC
+    bne $t1, $t2, .Lbss
+     lw $t1, 4($t0)
+    addiu $t2, $zero, ACCU_SCOPE_CONFIG_VERSION
+    bne $t1, $t2, .Lbss
+     lw $a1, 12($t0)
+    addiu $sp, $sp, -48
+    sd $ra, 40($sp)
+    jal accu_services_boot_scope
+     nop
+    ld $ra, 40($sp)
+    addiu $sp, $sp, 48
+
+.Lbss:
     /* Record what IPL3 left in BSS before making it safe for constructors. */
     la $t0, __bss_start + 0x20000000
     la $t1, __bss_end + 0x20000000

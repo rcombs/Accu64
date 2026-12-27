@@ -255,6 +255,7 @@ build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(ove
 build/main.o build/test_overlay.o: linker/test_overlays.def
 build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset) -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
 build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes) -DMEMTEST64_ROM_OFFSET=$(memtest64_rom_offset)
+build/boot_entry.o: ASFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
 build/main.o: CFLAGS += -DACCU_BATCH_CONFIG_ROM_OFFSET=$(batch_config_rom_offset)
 
 build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)

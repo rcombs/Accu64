@@ -864,6 +864,39 @@ python3 -B tools/check_si_boot_phase.py mailbox.bin --check
 
 [Original-console qualification](qualification/boot.md#sbp1-first-direct-pif-return-phase)
 
+#### ELF-entry control and direct read
+
+The stock RDK path resets Count in Stage 1 and finishes normal SI boot-end
+handling in Stage 3. Cold NTSC `0x29` and `0x2a` add a bracket at ELF entry,
+after the inherited register snapshot and before the BSS scan and SDK
+initialization. Both arms warm the complete instruction path and check
+SI_STATUS and MI before and after the bracket. `0x29` takes a three-CPU-clock
+control bracket with a register move. `0x2a` loads the ordinary PIF RAM word
+at `0xbfc007fc` and uses the result before taking the closing stamps. The
+word must be zero, SI must stay idle, and the reply must take longer than
+the register operation. Neither arm writes SI or starts Joybus. Both run
+the original late exact-gate check after SDK startup.
+
+The v3 packet retains the first IPL3 Count and the single taps on either
+side of Count reset. The old tap feeds a DMEM store before the reset
+instruction. Its missing half and the interval through that store leave
+the physical reset bridge unresolved. From ELF entry onward, the triplets
+resolve both Count halves. The decoder reports full opening and closing
+intervals to the first late read and the range from the single post-reset
+tap. The raw first-stamp-relative close is
+`(2 * (before_reset - first) + 2 * close_count + close_half) mod 96`.
+That projection omits the unmeasured reset segment. Compare it between
+original hardware and emulators using the exact same selected ROM. The
+early-to-late phase overlap and differences between cold boots are
+diagnostic. The ROM grades the guarded reads and the late cadence within
+each boot.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp-control.z64 559 29
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp-entry.z64 559 2a
+python3 -B tools/check_si_boot_phase.py mailbox.bin --check
+```
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot/boot_entry.S)

@@ -1976,6 +1976,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SIC_SCOPE, SIC_SCOPE, 1, "SI/PIF clocks"},
     {SIR_PAUSED_SCOPE, SIR_ENABLED_SCOPE, 4, "PIF recovery"},
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
+    {SBP_ENTRY_CONTROL_SCOPE, SBP_ENTRY_READ_SCOPE, 1, "ELF-entry PIF anchor"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     /* Includes the WR64B return, history and phase controls. */
@@ -2600,7 +2601,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         accu_si_count_bridge(result, profile);
         return;
     }
-    if (profile == SI_BOOT_PHASE_SCOPE) {
+    if (profile == SI_BOOT_PHASE_SCOPE || profile == SBP_ENTRY_CONTROL_SCOPE || profile == SBP_ENTRY_READ_SCOPE) {
         accu_si_boot_phase_result(result);
         return;
     }

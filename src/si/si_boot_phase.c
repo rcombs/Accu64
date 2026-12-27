@@ -17,8 +17,9 @@ enum {
     PERIOD = SIR_PERIOD_COUNT, CLOCKS = 2 * PERIOD, CLOSE_SKEW = 3,
     POSITIONS = 6, READS = 1 + 2 * POSITIONS, RECOVERED = SIR_QUIET_COUNT,
     MAX_BOOT_SPAN = 1 << 20,
-    SI_ACTIVE = 0x100b, MI_SI = 2, RI_ENABLE = 0x20000, RI_BANK = 0x10000,
+    RI_ENABLE = 0x20000, RI_BANK = 0x10000,
     BAD_BOOT = 1, BAD_STATE = 2, BAD_STAMPS = 4, BAD_WORD = 8, BAD_TIMING = 16,
+    BAD_ENTRY = 32,
 };
 
 enum {
@@ -34,6 +35,8 @@ struct sbp_row {
     uint32_t gate, flags;
     struct sbp_trace trace;
 };
+static struct sbp_trace entry_trace __attribute__((section(".data.sbp_entry"), aligned(8)));
+
 static struct sbp_packet {
     uint32_t magic, version, flags, complete, expected, stride, code, load;
     uint32_t region, reset, elf_stamp, elf_count, elf_si, elf_mi, count_begin, count_end;
@@ -41,16 +44,20 @@ static struct sbp_packet {
     uint32_t busy_before, busy_after, ri_before, ri_after, vi_before, vi_after;
     struct accu_ipl3_count ipl3;
     struct sbp_row rows[READS];
+    uint32_t entry_scope, entry_flags;
+    struct sbp_trace entry;
 } packet ACCU_BOOT_PACKET;
 
 extern const uint32_t sbp_image[], sbp_end[];
+extern void sbp_entry_sample(volatile struct sbp_trace *, bool read);
 extern volatile uint32_t accu_boot_entry_words[];
 _Static_assert(sizeof(struct sbp_trace) == SBP_TRACE_BYTES &&
                offsetof(struct sbp_trace, open) == SBP_OPEN &&
                offsetof(struct sbp_trace, close) == SBP_CLOSE &&
                offsetof(struct sbp_trace, done) == SBP_DONE &&
                offsetof(struct sbp_packet, rows) == 136 &&
-               sizeof(struct sbp_row) == 56, "SBP1 sampler and packet layout");
+               sizeof(struct sbp_row) == 56 && offsetof(struct sbp_packet, entry_scope) == 864 &&
+               sizeof(struct sbp_packet) == 920, "SBP1 sampler and packet layout");
 ACCU_SCRATCH_CHECK(si_stream_code, SIL_CODE_BYTES, 32);
 
 static const volatile uint32_t *const mi = (void *)0xa4300008u;
@@ -70,6 +77,41 @@ static bool taps(const uint32_t stamps[3])
 static unsigned residue(const uint32_t taps[3], unsigned index)
 {
     return 2 * (taps[index] % PERIOD) + half(taps);
+}
+
+static int elapsed(const struct sbp_trace *trace)
+{
+    return (int)(2 * (trace->close[0] - trace->open[2])) +
+           (int)half(trace->close) - (int)half(trace->open);
+}
+
+static bool idle(const struct sbp_trace *trace)
+{
+    return trace->done && !(trace->before_si & SBP_SI_ACTIVE) &&
+           trace->before_si == trace->after_si && !(trace->before_mi & SBP_MI_SI) &&
+           trace->before_mi == trace->after_mi;
+}
+
+/* The initialized ELF record survives startup's BSS scan and clear. */
+static void capture_entry(uint32_t id, uint32_t parameter)
+{
+    if (id == SI_COMPLETION_OWNER && (parameter == SBP_ENTRY_CONTROL_SCOPE || parameter == SBP_ENTRY_READ_SCOPE))
+        sbp_entry_sample(UncachedAddr(&entry_trace), parameter == SBP_ENTRY_READ_SCOPE);
+}
+
+static unsigned check_entry(void)
+{
+    const struct sbp_trace *const trace = &packet.entry;
+    if (!idle(trace))
+        return BAD_STATE;
+    if (!taps(trace->open) || !taps(trace->close) || trace->open[0] < packet.elf_count ||
+        trace->close[0] < trace->open[2] || trace->close[2] >= packet.count_begin)
+        return BAD_STAMPS;
+    if (trace->value)
+        return BAD_WORD;
+    const int clocks = elapsed(trace);
+    return (packet.entry_scope == SBP_ENTRY_CONTROL_SCOPE ? clocks != SBP_CONTROL_CLOCKS :
+            clocks <= SBP_CONTROL_CLOCKS) ? BAD_TIMING : 0;
 }
 
 static uint32_t next_gate(unsigned arm, uint32_t previous)
@@ -106,14 +148,13 @@ static void score(struct accu_result *result)
     unsigned phases = (1u << (CLOSE_SKEW + 1)) - 1;
     for (unsigned i = 0; i < packet.complete; ++i) {
         const struct sbp_trace *const t = &packet.rows[i].trace;
-        const int elapsed = (int)(2 * (t->close[0] - t->open[2])) +
-                            (int)half(t->close) - (int)half(t->open);
+        const int clocks = elapsed(t);
         const unsigned ready = (residue(t->open, 2) + SIR_MIN_READ_CLOCKS) % CLOCKS;
-        accu_timing_check(result, elapsed < SIR_MIN_READ_CLOCKS ? elapsed - SIR_MIN_READ_CLOCKS : 0, 0, 0);
+        accu_timing_check(result, clocks < SIR_MIN_READ_CLOCKS ? clocks - SIR_MIN_READ_CLOCKS : 0, 0, 0);
         for (unsigned delay = 0; delay <= CLOSE_SKEW; ++delay) {
             const unsigned phase = (first + CLOCKS - delay) % CLOCKS;
             const int earliest = SIR_MIN_READ_CLOCKS + (phase + CLOCKS - ready) % CLOCKS;
-            const int excess = elapsed - earliest;
+            const int excess = clocks - earliest;
             if (excess < 0 || excess % CLOCKS > CLOSE_SKEW)
                 phases &= ~(1u << delay);
         }
@@ -128,7 +169,8 @@ static void capture(void)
 {
     struct accu_scope_selection selection;
     if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
-        selection.id != SI_COMPLETION_OWNER || selection.parameter != SI_BOOT_PHASE_SCOPE)
+        selection.id != SI_COMPLETION_OWNER || (selection.parameter != SI_BOOT_PHASE_SCOPE &&
+        selection.parameter != SBP_ENTRY_CONTROL_SCOPE && selection.parameter != SBP_ENTRY_READ_SCOPE))
         return;
 
     const volatile uint32_t *const elf = UncachedAddr(accu_boot_entry_words);
@@ -137,7 +179,7 @@ static void capture(void)
     /* This early service runs once, with the retained packet zeroed by
        startup. Fill the header without clearing the rows a second time. */
     packet.magic = SBP_MAGIC;
-    packet.version = 2;
+    packet.version = selection.parameter == SI_BOOT_PHASE_SCOPE ? 2 : 3;
     packet.expected = READS;
     packet.stride = sizeof(struct sbp_row);
     packet.code = SIL_RUNNER;
@@ -158,8 +200,14 @@ static void capture(void)
     packet.ipl3.after_reset = ipl3->after_reset;
     packet.ipl3.stage2_offer = ipl3->stage2_offer;
     packet.ipl3.stage2_entry = ipl3->stage2_entry;
+    if (packet.version == 3)
+        packet.entry_scope = selection.parameter;
     if (packet.region != TV_NTSC || packet.reset != RESET_COLD)
         return;
+    if (packet.version == 3) {
+        packet.entry = *(const volatile struct sbp_trace *)UncachedAddr(&entry_trace);
+        packet.entry_flags = check_entry();
+    }
     if (packet.elf_stamp != ACCU_BOOT_ENTRY_STAMP || packet.ipl3.magic != ACCU_IPL3_COUNT_MAGIC ||
         packet.ipl3.after_reset >= 1024 || packet.elf_count < packet.ipl3.after_reset ||
         packet.count_begin < packet.elf_count || packet.count_begin > UINT32_MAX / 2 - MAX_BOOT_SPAN ||
@@ -186,9 +234,7 @@ static void capture(void)
                 r->gate = next_gate(i, packet.rows[i - 1].trace.close[0]);
             read_pif(&r->trace, r->gate);
             const struct sbp_trace *const t = &r->trace;
-            if (!t->done || ((t->before_si | t->after_si) & SI_ACTIVE) ||
-                t->before_si != t->after_si || (t->before_mi & MI_SI) || t->before_mi != t->after_mi ||
-                t->before_mi != packet.rows[0].trace.before_mi) {
+            if (!idle(t) || t->before_mi != packet.rows[0].trace.before_mi) {
                 r->flags = BAD_STATE;
                 packet.flags |= BAD_STATE;
                 break;
@@ -214,7 +260,7 @@ static void capture(void)
         packet.flags |= BAD_STATE;
 }
 
-const struct accu_test_service service_559 = {.order = 2, .early = capture};
+const struct accu_test_service service_559 = {.order = 2, .early = capture, .boot_scope = capture_entry};
 
 void accu_si_boot_phase_result(struct accu_result *result)
 {
@@ -230,13 +276,19 @@ void accu_si_boot_phase_result(struct accu_result *result)
         accu_skip(result, packet.region != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_BOOT_FIXTURE);
     } else {
         /* A warm rerun regrades the retained cold packet. */
-        accu_exact(result, (packet.flags & ~BAD_TIMING) | (packet.complete != READS ? BAD_STATE : 0), 0);
-        if (!(packet.flags & ~BAD_TIMING) && packet.complete == READS) {
+        const unsigned faults = packet.flags & ~(BAD_TIMING | BAD_ENTRY);
+        accu_exact(result, faults | (packet.complete != READS ? BAD_STATE : 0), 0);
+        if (!faults && packet.complete == READS) {
             score(result);
             if (accu_outside(result))
                 packet.flags |= BAD_TIMING;
         }
+        if (packet.entry_flags) {
+            accu_exact(result, packet.entry_flags, 0);
+            packet.flags |= BAD_ENTRY;
+        }
     }
-    accu_probe_capture(SI_COMPLETION_OWNER, &packet,
-                       offsetof(struct sbp_packet, rows) + packet.complete * sizeof(struct sbp_row));
+    const size_t bytes = packet.version == 3 ? sizeof packet :
+                         offsetof(struct sbp_packet, rows) + packet.complete * sizeof(struct sbp_row);
+    accu_probe_capture(SI_COMPLETION_OWNER, &packet, bytes);
 }

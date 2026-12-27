@@ -181,6 +181,12 @@ SERVICE_PHASE(accu_services_reset, reset)
 SERVICE_PHASE(accu_services_fault, fault)
 #undef SERVICE_PHASE
 
+void accu_services_boot_scope(uint32_t id, uint32_t parameter)
+{
+    for (const struct accu_test_service *const *p = accu_test_services; *p; ++p)
+        if ((*p)->boot_scope) (*p)->boot_scope(id, parameter);
+}
+
 void accu_services_batch(bool batch)
 {
     for (const struct accu_test_service *const *p = accu_test_services; *p; ++p)
