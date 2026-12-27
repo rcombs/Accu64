@@ -990,6 +990,56 @@ packets and native runtime attestations are in
 
 [Fixture and decoder](../memory-map.md#sp-store-turnaround-across-a-cpu-branch)
 
+## Paired halted-IMEM stores followed by paired reads
+
+Both #4008 SRI1 selectors `0x12` and `0x13` passed 384 visits on
+independent direct NTSC SummerCart64 Expansion Pak boots. Both orders
+reproduced the initial scouts' absolute clocks, measured Count halves,
+final load words and memory values cell for cell. The scored ROM's
+per-group accumulator confirmed both load values throughout each visit.
+[Fixture and decoder](../memory-map.md#paired-cpu-stores-followed-by-paired-reads-in-halted-imem)
+
+| Groups | Consumer | Both shams | Stores only | Loads only | Stores and loads |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | XOR | 1,145 | 1,163 | 1,199 | 1,217 |
+| 4 | XOR | 2,765 | 2,837 | 2,981 | 3,053 |
+| 1 | MULTU and product stores | 1,163 | 1,181 | 1,217 | 1,235 |
+| 4 | MULTU and product stores | 2,837 | 2,909 | 3,053 | 3,125 |
+
+Totals are CPU clocks at opening phases 0 and 3. Subtract one clock
+at phases 1 and 4 and two at phases 2 and 5. The #1491 sampler opened
+96–99 Count after the upper endpoint of the rising RI BANK bracket
+using the guarded DPC origin. The latest post-close RI read occurred
+1,812 Count after the lower endpoint, below the 2,048-Count limit
+at H_SYNC 3093.
+
+The store pair added +18 clocks per group and the load pair added
++54. The combined excess was +72 clocks for one group and +288 for
+four, giving zero store-by-read interaction at each opening. The
+just-written and unchanged addresses produced the same timing.
+Immediate load use and equivalent independent work also timed
+identically for XOR and MULTU. The product-store sequence added
++18 clocks per group across all four masks.
+
+The archived BCD1 audit identified 11,121 groups with the store and
+read pattern. Its ares and Mupen pins reached the first timestamp
+13,355–13,373 and 14,795–14,813 Count earlier than the matching
+original-console packets. The tested fixed-slot composition reproduces
+the sum of the isolated instruction costs. The BCD1 first-timestamp
+discrepancy remains open. [BCD1 scope](boot.md#cache-work-during-the-loader-pi-transfers)
+
+The 480-visit STP1, 384-visit SRP1 and 2,496-visit SRTD holdouts
+matched the archived timing and value tuples. The cold and compact
+Default runs each reproduced all 288 SNL1, 456 PSDT and 96 SPU1
+visits. The compact dispatch took 202.745 ms over USB and the guest
+scope recorded 6,855,904 Count.
+
+The request SHA-256 is
+`d0afc303863dc611df726c8f1b79a4977b87093f267be5409087423993ba0151`.
+The scored ROMs, per-phase contrasts, BCD1 audit and comparison with the
+archived #4008 holdouts are in
+`Accu64Validation/runs/sp-paired-store-read-interaction-d0afc303863d-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
