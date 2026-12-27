@@ -464,6 +464,41 @@ original console. The packets, fitted slots, experimental captures
 and native receipts are in
 `Accu64Validation/runs/boot-cold-fetch-recovery-f3e777ab05e4-scoped/`.
 
+### Cold instruction return during an SP write
+
+BSR1 uses 30 one-clock-spaced launch offsets in three groups, with
+five treatments at each offset. The original NTSC Expansion Pak
+console matched the scored landing and SP polling outcomes for 150
+visits in each order. The table gives the first landing Count in CPU
+clocks from the SP launch store's issue slot. Offsets count NOPs in the
+sled. `BUSY` is the first SP status read after the landing triplet.
+
+| Offset | Cold, 320 bytes | Cold, 176 bytes | Cold, idle SP | First BUSY with 320 / 176 bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 17 | 87 | 87 | 74 | 1 / 0 |
+| 18 | 114 | 99 | 75 | 0 / 0 |
+| 42 | 114 | 99 | 99 | 0 / 0 |
+| 44 | 114 | 101 | 101 | 0 / 0 |
+| 45 | 129 | 102 | 102 | 0 / 0 |
+| 71 | 129 | 128 | 128 | 0 / 0 |
+| 72 | 129 | 129 | 129 | 0 / 0 |
+
+At offset 17 the two transfer sizes give identical landing clocks and
+different busy states. With warm landings, the first busy result turns
+idle between offsets 20 and 21 for 176 bytes and between 50 and 51
+for 320 bytes. The short cold arm returns to its idle-control clock
+by offset 42. The long arm still has a later step from 114 to 129
+clocks at offset 45. This distinguishes the long transfer's later
+interference from the trailing edge in the short transfer. The samples
+bracket CPU progress and SP completion. An internal RI grant time
+cannot be recovered from those brackets alone.
+
+Both existing BCF1 `0x1c` and `0x1d` sweeps and the compact #2497
+Default row served as holdouts. The archived ROMs, raw packets and
+scoped receipt are in
+`Accu64Validation/runs/boot-cold-fetch-sp-return-50111dcb48e4-scoped/`.
+[Fixture and decoder](../boot.md#cold-instruction-return-during-an-sp-write)
+
 ## Cold IPL3 automatic refresh origin
 
 The #1355 diagnostic IPL3 passed four SummerCart64 direct cold boots

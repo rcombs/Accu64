@@ -366,6 +366,44 @@ python3 -B tools/check_boot_fetch_phase.py mailbox.bin --check
 
 [Original-console qualification](qualification/boot.md#pre-field-jump-into-cold-ram)
 
+### Cold instruction return during an SP write
+
+BSR1 adds #2497 selectors `0x1e` and `0x1f` for direct cold NTSC
+Expansion Pak boots. The sampler primes the SP destination at physical
+`0x532c80` and then the landing page at `0x432c00`. The two addresses
+are in separate 1 MiB banks on the same device. The two transfer sizes
+exercise 128+128+64 and 128+48 byte parcels at the same destination.
+Each size has a warm and cold landing. The cold idle control replaces
+the SP `WR_LEN` store with a NOP. Only the first target line changes
+residency, and the neighboring instruction tag is checked in both cases.
+
+The sampler uses the guarded DPC origin and a fresh rising RI BANK
+bracket. It crosses an empty VI field before stopping scanout and
+checks the unchanged DPC cursor. The primer gate opens 256 Count
+after the upper BANK stamp. The launch gate opens after 512 Count
+and aligns the launch triplet. A jump into the warmed NOP sled sets the
+launch-to-`JALR` spacing one CPU clock at a time. Each window covers all
+three jump residues. The first instruction at the target reads Count.
+The launch store is the only data access from the opening triplet
+through that first target read.
+
+The guest scores the landing time and the following SP busy and
+completion brackets together. The first status read follows the target
+triplet and return. The sampler keeps the last busy and first idle
+brackets and reads the cursor after the first idle response. The packet
+also keeps the three Count triplets and their halves, the two RI
+observations, and the initial cursor for the no-DMA control. Source,
+destination, untouched suffix and guard checks run after the window.
+The landing and SP brackets constrain the order of observable events.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 forward.z64 2497 0x1e
+python3 -B tools/scope_mailbox.py select accu64.z64 reverse.z64 2497 0x1f
+python3 -B tools/check_boot_fetch_sp_return.py forward.bin --reciprocal reverse.bin --check
+```
+
+[Console qualification](qualification/boot.md#cold-instruction-return-during-an-sp-write)
+
 ### First automatic refresh after the IPL3 Count reset
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=1` for the diagnostic IPL3.
