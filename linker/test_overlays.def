@@ -218,3 +218,4 @@ ai_refill_arbiter accu_ai_refill_arbiter_tests
 cross_bus_service accu_cross_bus_service_tests
 sp_local_port accu_sp_local_port_tests
 pi_pbus_collision accu_pi_pbus_collision_tests
+rdram_three accu_rdram_three_tests

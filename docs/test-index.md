@@ -1921,3 +1921,4 @@ ID | Test | Run | Registration
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)
 4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L525) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L583)
 4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L360) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L458)
+4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L487) | [`rdram_three.c`](../src/rdram/rdram_three.c#L561)
