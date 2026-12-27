@@ -6414,6 +6414,51 @@ repair uses a common 384-Count lead before the timing setup and retains
 the original scoring bands. The BANK bracket and CPU phase are checked
 on every scored visit.
 
+## PST1 Domain 1 word access from cached and SP IMEM
+
+Two direct cold NTSC Expansion Pak boots with SummerCart64 firmware
+2.20.2 passed all 432 visits in reciprocal order. Both restored the
+saved PI configuration and IMEM words exactly.
+
+The same fixed-width load and dependent consumer run from warm
+cached RDRAM and halted SP IMEM. The table gives the loaded visit
+minus its same-site, same-phase NOP in CPU clocks. Refresh stays
+enabled. Each pair shares the guarded DPC phase and intersecting
+RI BANK opening intervals with VI stopped, SP halted and all DMA
+idle. Raw Count taps bracket the body and keep the entry and return
+visible independently of the exact enclosing cycle count.
+[Fixture and decoder](../memory.md#pst1-domain-1-word-reads-from-rdram-and-halted-sp-imem)
+
+| Domain 1 LAT/PWD/PGS/RLS (hex) | Cached added clocks | Halted IMEM added clocks |
+| --- | ---: | ---: |
+| `40/12/7/3` | 214–215 | 213 |
+| `41/12/7/3` | 215–216 | 216 |
+| `40/13/7/3` | 217–218 | 216 |
+| `ff/12/7/3` | 500–501 | 501 |
+| `40/ff/7/3` | 925–926 | 924 |
+| `ff/ff/7/3` | 1,211–1,212 | 1,212 |
+| `ff/ff/f/3` | 1,211–1,212 | 1,212 |
+
+Holding the phase fixed, adding one PWD tick adds three CPU clocks
+at both sites. Adding one LAT tick adds one or two clocks from
+cached RDRAM and three from halted IMEM. PGS 7 and 15 give the
+same timing at the slow setting for this aligned word. The RLS
+rewrite adds 4–6 clocks to the cached stock load-minus-NOP contrast,
+5–6 to the cached slow contrast, and three to both IMEM contrasts.
+The IMEM NOP visit itself takes three more clocks with the RLS
+rewrite. The cached NOP takes ten clocks in either treatment.
+The extra time at the slow tuple remains visible through the CPU
+consumer at either code site.
+
+Selected ares and Mupen give 270 and 10 added CPU clocks,
+respectively, for the drained slow tuple at both sites. All data,
+PI readbacks and IMEM restoration checks pass on both engines.
+Their packets retain the inactive SC64 qualification flag and
+the independent sham timing verdict.
+
+Exact ROMs and raw captures are in
+`Accu64Validation/runs/pi-slow-tuple-sp-word-7fbce264efcc-scoped/`.
+
 ## DCF1 phase cuts in the 512-line sweep
 
 The [#2415 DCF1 scopes](../memory.md#phase-cuts-in-the-first-512-line-sweep)

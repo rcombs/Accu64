@@ -4304,6 +4304,47 @@ python3 -B tools/check_pi_rom_word.py --rom prw1.z64 mailbox.bin
 
 [Original-console qualification](qualification/memory.md#prw1-idle-cartridge-rom-data-loads).
 
+#### PST1 Domain 1 word reads from RDRAM and halted SP IMEM
+
+**#2509 parameters 2 and 3** run reciprocal orders of a one-word
+CPU read from `0xb0000000`. A shared warm cached gate calls the same
+32-byte body at `0x801ea300` or `0xa4001800`. The latter address
+holds CPU instructions in halted SP IMEM. The load occupies offset
+`+8` and its dependent XOR occupies `+0xc`. A matched NOP replaces
+only the load. One cached I-cache line holds the entire body.
+
+The programmed tuples hold RLS at 3 and sweep LAT and PWD separately
+from `40/12` to `ff/ff`, including `41/12` and `40/13`.
+The combined slow tuple runs at PGS 7 and 15. Stock and the slow PGS 15
+tuple also get an unchanged RLS store in the instruction immediately
+before the load or NOP. All other programming happens before warming
+and drains through a timing-register readback.
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+The gate uses the DPC-calibrated origin and brackets a rising RI BANK
+edge after warming. It checks six realized CPU phases and matches
+the BANK aperture within each pair. The Count triplets in cached
+code give exact CPU clocks around the call. The body records raw
+Count before its two patchable slots and after the consumer. The
+load-minus-NOP contrast includes the CPU-visible stall through the
+dependent successor. Both sites keep SP DMA idle and VI stopped.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[VR4300 User's Manual §12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+The ROM keeps the payload, restored Domain 1 and Domain 2 settings,
+restored IMEM, internal Count taps and exact enclosing intervals.
+The load contrast is scored against the specified tuple on the
+qualified SC64 firmware. The original PRW1 Default matrix remains
+the independent inherited-timing control.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pst-forward.z64 2509 2
+python3 -B tools/scope_mailbox.py select accu64.z64 pst-reverse.z64 2509 3
+python3 -B tools/check_pi_slow_tuple.py --check --rom pst-forward.z64 mailbox.bin
+```
+
+[Original-console qualification](qualification/memory.md#pst1-domain-1-word-access-from-cached-and-sp-imem).
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
