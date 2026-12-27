@@ -4,6 +4,7 @@
 enum {
     ICL_MAGIC = 0x49434c31, /* ICL1 */
     ICL_MODES = 2, ICL_FIRST_LINE = 64, ICL_LINE_STRIDE = 6, ICL_PHASE_GAP = 8,
+    ICL_POST_EDGE_LIMIT = 7,
     ICL_RI_ENABLE = 1u << 17, ICL_RI_BANK = 1u << 16,
     ICL_BAD_TAG = 16,
 };
@@ -129,6 +130,8 @@ static ICL_CODE unsigned icl_visit(struct icl_row *r, unsigned index, icl_run ru
         s->gate_lo - c->beam_hi < s->age || s->gate_lo - c->beam_hi > s->age + 12 ||
         c->open - s->gate_hi > 16 || c->after_count - c->close > 128 || c->open == c->close ||
         (c->after != s->anchor && c->after != r->line))
+        failed |= BAD_PHASE;
+    if (r->phase == ICL_EDGE_POST && c->open - c->beam_hi > ICL_POST_EDGE_LIMIT)
         failed |= BAD_PHASE;
     if (!gate->lead) {
         r->edge = (struct icl_edge){c->previous, c->beam, c->beam_lo, c->beam_hi};

@@ -2,6 +2,7 @@
 #include "icache_demand_locality_layout.h"
 #define IDR_LOCALITY_PROFILE
 #define IDR_CLOSED_PROFILE
+#define IDR_CLOSED_LINE_DEFAULT
 #define idr_runner icl_runner
 #define idr_open icl_open
 #define idr_pair icl_pair

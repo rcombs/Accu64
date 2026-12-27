@@ -6766,6 +6766,9 @@ The two visits exchange the colliding and relocated order and
 the V-window order. A longer gap between phase groups leaves
 time to reinstall the helpers before the next anchor. Single-pair
 cuts cover early and late openings near a measured line transition.
+The immediate post-edge pair takes a short cached path from the
+VI_CURRENT bracket to the unchanged measuring loop. The ROM checks
+that it opens within seven Count ticks of the bracket's upper tap.
 The late comparison enters the same helper line at byte 0 or 24. The sixteen-pair
 comparison uses an opening before the transition and a late
 opening that leaves the entire train in one line.

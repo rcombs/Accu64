@@ -131,6 +131,11 @@ idr_runner:
      lui  $t8,0xa440
 #endif
 #ifndef IDR_COMPARE_PROFILE
+#ifdef IDR_CLOSED_LINE_DEFAULT
+    /* Set up the pair counters before polling the immediate-edge arm. */
+    or    $v0,$zero,$zero
+    or    $v1,$zero,$zero
+#endif
     mfc0  $t1,$9
     lw    $t4,16($t8)
     mfc0  $t3,$9
@@ -167,6 +172,13 @@ idr_runner:
 
 .Lgate:
     or    $t1,$t6,$zero
+#ifdef IDR_CLOSED_LINE_DEFAULT
+    /* A zero-age gate starts at the observed edge. Skip the delayed
+       gate and the prime sham so the pair enters the active aperture
+       before the closed-H service tails can meet. */
+    beqz  $s0,.Lclosed_line_edge
+     andi $t6,$a2,0xff
+#endif
 #ifdef IDR_LOCALITY_PROFILE
     addu  $t5,$t3,$s0
 #ifdef IDR_ARRIVAL_PROFILE
@@ -178,9 +190,11 @@ idr_runner:
 #else
     addiu $t5,$t3,IDR_LAUNCH
 #endif
+#ifndef IDR_CLOSED_LINE_DEFAULT
     or    $v0,$zero,$zero
     or    $v1,$zero,$zero
     andi  $t6,$a2,0xff
+#endif
 #ifdef IDR_ARRIVAL_PROFILE
     srl   $t2,$a2,13
     sll   $t2,$t2,2
@@ -388,6 +402,12 @@ idr_runner:
 .Lfailure:
     jr    $t9
      addiu $v0,$zero,1
+#endif
+#ifdef IDR_CLOSED_LINE_DEFAULT
+.Lclosed_line_edge:
+    mfc0  $s0,$9
+    b     idr_open
+     mfc0 $a2,$9
 #endif
 #ifdef IDR_GUARDED_PROFILE
     .org idr_runner + 0x200
