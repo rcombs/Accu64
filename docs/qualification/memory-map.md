@@ -346,6 +346,36 @@ The raw packets, exact ROMs, and signed comparisons are under
 `Accu64Validation/runs/sp-posted-store-distance-475a21e08da2-scoped/`.
 [Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
 
+## Cross-bank SP store timing
+
+Both scored #4008 STT1 orders passed all 1,104 visits on direct SC64
+NTSC Expansion Pak boots. Both scouts agreed across all six phases.
+The realized RI BANK ages covered 96 through 99 Count ticks. DMEM and
+IMEM instruction issue gave the same durations and contrasts for each
+matched store and follower. All four LW addresses agreed at each gap.
+
+The single-store results are additional CPU clocks over the matching
+NOP call. Gaps count intervening instructions before the follower.
+
+| Store bank | Register follower, all gaps | LW gap 0 | LW gap 1 | LW gap 2 |
+| --- | ---: | ---: | ---: | ---: |
+| DMEM | 3 | 6 | 6 | 3 |
+| IMEM | 9 | 12 | 9 | 9 |
+
+One, two, and four consecutive IMEM stores added 9, 18, and 36 clocks
+with a register follower and 12, 21, and 39 clocks with a final LW.
+The eight-trip IMEM loop added 72 clocks in both follower arms
+relative to their own NOP controls.
+
+Pinned ares `eb7ba95c` and Mupen `ab12e638` matched all consumed values,
+words, and guards. Both charged twelve clocks for the gap-one IMEM SW
+and LW combination and 96 for the store effect in the IMEM loop with
+LW. They matched the register loop's 72-clock contrast.
+
+The exact ROMs, raw packets, and native comparisons are in
+`Accu64Validation/runs/sp-imem-store-stream-845614147767-scoped/`.
+[Fixture and decoder](../memory-map.md#cross-bank-sp-store-timing)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM

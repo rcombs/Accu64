@@ -334,6 +334,32 @@ python3 -B tools/check_sp_posted_store_distance.py forward.bin reverse.bin --rec
 [JR](https://hack64.net/docs/VR43XX.pdf#page=438) ·
 [Original-console qualification](qualification/memory-map.md#halted-sp-posted-store-distance)
 
+### Cross-bank SP store timing
+
+Selectors `8` and `9` use the same #1491 sampler and run identical
+instruction images from offset `0x800` in halted DMEM and IMEM.
+The single-store group moves SW or its matching NOP while the register
+or LW follower, its consumer, and the closing drain stay fixed. The LW
+targets the touched word or its unchanged neighbor in either bank.
+The train group ends one, two, or four consecutive IMEM stores at the
+same instruction slot. The loop group executes eight trips from IMEM,
+with a store or NOP and a register or LW follower that reads from IMEM.
+
+Each selector checks all 184 cases at six realized phases. Selector
+`9` reverses the case and phase order. The ROM checks the exact call
+duration and its signed contrast with the same-phase NOP control, the
+value consumed by the body, and both data windows and their guards.
+STT1 retains both Count triplets, the DPC phase and the RI BANK bracket.
+Run these selectors explicitly for the cross-bank sweep.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-trains-a.z64 4008 8
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-trains-b.z64 4008 9
+python3 -B tools/check_sp_imem_store_stream.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[Original-console qualification](qualification/memory-map.md#cross-bank-sp-store-timing)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
