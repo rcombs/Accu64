@@ -1602,6 +1602,39 @@ python3 -B tools/check_ifetch_sp_local_strobe.py forward/mailbox.bin reverse/mai
 
 [Original-console qualification](qualification/memory-map.md#scl1-local-refresh-clock-at-sp-fetch)
 
+#### Fitted refresh slots near the end of the IMEM loop
+
+Cold #1457 selectors `0x6c` and `0x70` run SLE1 in reciprocal order.
+Horizontal total 4095, the halted IMEM entry at `0xa4001800`, the
+SCS1 ALU body, and all Count taps are the same as in SCL1. The two
+loop lengths are 31 and 32 repeats. Ten programmed BANK dwells from
+372 to 399 Count in steps of three sweep the fitted edge across the
+original terminal region. Every dwell runs both DPC-relative phases
+0 and 3, which select the two Count halves at the same RCP residue.
+The fixed schedule traverses the matrix ten times. The quiet arms
+include the original 16-repeat control and both longer bodies with
+an earlier opening. VI crosses an empty field and stays stopped.
+
+Separate ROS1 visits fit the local refresh clock. The decoder assigns
+slot `k` only if both endpoints of the closed fitted interval in half
+CPU clocks lie inside `[3k, 3(k+1))` relative to the opening triplet.
+It retains the complete interval and the raw and normalized entry,
+body, padding and return stamps. Straddles and slots left unsampled
+are diagnostic. The ROM scores the launch, fit and guarded state,
+the exact no-crossing controls, and the unaffected return interval.
+For crossings, the terminal and padding split remains observational.
+
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RCP VI horizontal timing registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L531)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sle1-forward.z64 1457 6c
+python3 -B tools/scope_mailbox.py select accu64.z64 sle1-reverse.z64 1457 70
+python3 -B tools/check_ifetch_sp_loop_edge.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#sle1-fitted-refresh-slots-at-the-imem-loop-edge)
+
 #### One SP-local store across the fitted refresh edge
 
 Cold #1457 selectors `0x5c` and `0x60` run SFI1 in reciprocal order
