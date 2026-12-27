@@ -1909,3 +1909,4 @@ ID | Test | Run | Registration
 4020 | sp.store-external-word-turn (half CPU clocks) | [`test`](../src/rdp/rdp_sp_external_word.c#L234) | [`rdp_sp_external_word.c`](../src/rdp/rdp_sp_external_word.c#L305)
 4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L357) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L432)
 4022 | rcp.cbus-command-acceptance (half CPU clocks) | [`test`](../src/contention/cbus_acceptance.c#L362) | [`cbus_acceptance.c`](../src/contention/cbus_acceptance.c#L421)
+4023 | rdram.cpu-sp-pending | [`cpu_sp_pending`](../src/rdram/rdram_cpu_sp_pending.c#L393) | [`rdram_cpu_sp_pending.c`](../src/rdram/rdram_cpu_sp_pending.c#L468)

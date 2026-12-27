@@ -209,3 +209,4 @@ rdp_fullsync_work accu_rdp_fullsync_work_tests
 si_first_return accu_si_first_return_tests
 rdp_fetch_resume accu_rdp_fetch_resume_tests
 dbus_reply accu_dbus_reply_tests
+rdram_cpu_sp_pending accu_rdram_cpu_sp_pending_tests
