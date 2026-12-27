@@ -1910,3 +1910,4 @@ ID | Test | Run | Registration
 4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L357) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L432)
 4022 | rcp.cbus-command-acceptance (half CPU clocks) | [`test`](../src/contention/cbus_acceptance.c#L362) | [`cbus_acceptance.c`](../src/contention/cbus_acceptance.c#L421)
 4023 | rdram.cpu-sp-pending | [`cpu_sp_pending`](../src/rdram/rdram_cpu_sp_pending.c#L393) | [`rdram_cpu_sp_pending.c`](../src/rdram/rdram_cpu_sp_pending.c#L468)
+4024 | rdram.parcel-yield | [`parcel_yield`](../src/rdram/rdram_parcel_yield.c#L624) | [`rdram_parcel_yield.c`](../src/rdram/rdram_parcel_yield.c#L700)
