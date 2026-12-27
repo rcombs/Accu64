@@ -6140,3 +6140,66 @@ full-length RWB1 tail-rearm selectors `0x17` and `0x18` passed
 Packets, exact ROMs, endpoint reports and holdouts are in
 `Accu64Validation/runs/rdk-sp-full-cadence-11059b8bca64-scoped/`.
 [Fixture and decoder](../rsp.md#bounded-sp-register-polls)
+
+## RPL1 SP setup writes and first FULL reply
+
+The reciprocal #2536 selectors `0x1d` and `0x1e` each cover 864
+visits. The 24 width and gap combinations include six setup
+patterns at each of six DPC-relative phases. Each pair also has
+overlapping rising-BANK-to-first-offer intervals. In every visit,
+the two SP_WR_LEN position brackets were one Count each, with
+six Count between them. The FULL read opened four Count plus
+half the selected CPU-clock gap after the second offer closed.
+
+At zero added clocks the FULL brackets were as follows. All
+numbers are Count.
+
+| Setup | 2048-byte rows | 16- and 32-byte rows |
+| --- | ---: | ---: |
+| Idle | 11–12 | 11–12 |
+| First launch only | 13–14 | 13–14 |
+| First launch and second SP_MEM_ADDR | 18–19 | 18–19 |
+| First launch and both second address writes | 25–26 | 25–26 |
+| Both launches | 29–30 | 31–32 |
+| All setup except first SP_WR_LEN | 23–24 | 23–24 |
+
+The local address was the first second-setup write whose
+addition delayed the bracket. Each address write contributed
+before the second WR_LEN. The two-launch bracket was longer
+for contained short rows even though all three widths had the
+same launch spacing. The CPU timestamps include setup and
+the register reply in the same bracket and establish the
+effect of each matched instruction change.
+
+With 2048-byte rows, the first-only reply matched idle at
++8 CPU clocks, the local-address arm matched first-only at
++16, and both address writes matched the local-only arm at
++24. Both launches took 13–14 Count at +32, and all six
+patterns matched the idle reply at +64. Some later active
+cuts showed a smaller excess again. The 131,072-clock
+control reached 11–12 Count for all widths and modes with
+both DMA flags clear. Omitting the second WR_LEN preserved
+the first DMA's retirement cursors and the entire second
+destination.
+
+The ROM checks each calibrated early bracket and the drained
+control against adjacent Count readings that account for the
+two CPU halves. The later active reply values are recorded
+individually. Every visit still checks the opening schedule,
+DMA state and data.
+
+The pinned Mupen replay kept the offer and opening gaps.
+At zero added clocks and 2048-byte rows it measured 20–21
+Count after the second local address, 33–34 after both
+addresses, and 47–48 after the second WR_LEN. At +64 clocks
+the two-launch bracket still took 15–16 Count. The 16- and
+32-byte two-launch brackets at zero gap were 24–25 and
+25–26 Count, respectively.
+
+The two RPF1 holdouts passed all 336 visits per order and
+reproduced the earlier first-reply widths in every cell.
+The compact #2536 Default dispatch passed in 116.859 ms.
+
+Packets, exact ROMs and host reports are in
+`Accu64Validation/runs/rdk-sp-launch-drain-f3ac4400912e-scoped/`.
+[Fixture and decoder](../rsp.md#sp-setup-writes-and-the-first-full-reply)

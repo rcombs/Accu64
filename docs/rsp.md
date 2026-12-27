@@ -3982,6 +3982,46 @@ python3 -B tools/check_sp_full_cadence.py forward.bin reverse.bin --reciprocal -
 
 [Original-console qualification](qualification/rsp-dma.md#rpf1-bounded-sp-register-polls)
 
+#### SP setup writes and the first FULL reply
+
+RPL1 uses #2536 parameters `0x1d` and `0x1e`. It runs one
+fixed-trip FULL read from the RPF1 sampler at offset zero. A
+matched NOP occupies each omitted SP setup instruction. The
+six arms are no setup, first DMA only, first DMA plus the
+second SP_MEM_ADDR write, first DMA plus both second address
+writes, both launches, and both setups with just the first
+SP_WR_LEN omitted.
+
+The sampler keeps both SP_WR_LEN position brackets and the
+first FULL bracket. It adds a register-only delay of 0 to
+96 CPU clocks between the second bracket and the same FULL
+instruction. The 131,072-clock control lets both transfers
+drain before the read. Every arm uses the same warmed code,
+fixed RDRAM primer, blanked and stopped VI, DPC-relative
+opening and fresh RI BANK bracket. The contained 16- and
+32-byte rows keep the 2048-byte stride, 128 rows and physical
+starting addresses of the 2048-byte control.
+
+The ROM verifies the data, the skipped bytes and guards,
+the IMEM source, the final SP cursors, the FULL reply and
+live DMA state. It scores the offer and opening intervals,
+early and drained reply bands, and the signed zero-gap
+setup increments across overlapping BANK-relative openings
+at each DPC phase. For later active cuts it retains the
+individual FULL reply brackets, which can include later DMA
+beats. The decoder also reports the elapsed interval from
+the first offer position through the close of the read.
+[VR4300 User's Manual, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[RSP Programmer's Guide, DMA registers](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rpl1-forward.z64 2536 0x1d
+python3 -B tools/scope_mailbox.py select accu64.z64 rpl1-reverse.z64 2536 0x1e
+python3 -B tools/check_sp_launch_reply.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[Original-console qualification](qualification/rsp-dma.md#rpl1-sp-setup-writes-and-first-full-reply)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
