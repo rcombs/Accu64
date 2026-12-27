@@ -1955,6 +1955,53 @@ python3 -B tools/check_cbus_acceptance.py raw.bin --check --json cbus.json
 
 [Original-console qualification](qualification/contention.md#cba1-reciprocal-commands-with-idle-dma)
 
+##### Conflicting and disjoint command order
+
+**#4022 CBO1** uses the same warmed CPU and resident RSP slots under
+parameters 3 and 4. The two writers set or clear the same scratch
+SP_STATUS signal, and each word sets an independent issuer tag.
+The terminal snapshot reads the conflict bit alongside both tags.
+The scope tests both initial bit values, swaps set and clear,
+and checks solo operations and forced early and late orders.
+The decoder pairs the initial states before classifying a winner.
+A surviving initial value or a missing tag has its own outcome.
+
+The offer moves one CPU clock at a time around both CBA1 boundaries
+at all six release phases. The DPC-derived origin and saved Count
+triplets identify those phases. The BANK bracket and stopped VI
+keep the same quiet fixture. A local BREAK marker and a CPU
+post-return SYNC bracket mark the terminal paths. Independent
+observer visits record SP_STATUS and empty DPC_END at programmed RSP
+slots, or record CPU read service near the opening. The donor visit
+replaces the RSP command with a local DMEM publication.
+
+The disjoint arms exchange which issuer stages SP_MEM_ADDR and
+SP_DRAM_ADDR. Both DMA cursors start at the same drained addresses.
+The commands only write address registers. After the collision,
+the CPU checks both visible cursors and launches one isolated
+8-byte read that consumes the staged operands. The destination,
+source tag, guard words and final cursors identify the accepted
+addresses. A Count tap after the length write and SYNC bounds
+the latest acceptance of those operands. Separate CPU MMIO reads test the address-register
+replies against an idle RSP and preserve the fast MI control.
+The empty END arms retain the DPC route as an independent comparison.
+[RSP Programmer's Guide, §4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The guest grades the controlled orders, issuer tags, parked device
+state and staged-address acceptance. At the qualified collision
+phase, both SP_STATUS tags appear while the conflict bit retains its
+initial value. When the two writes target the separate staged
+addresses, only the CPU's new operand reaches the deferred DMA at
+the same openings. The qualified cuts use the actual DPC-relative
+release phase and CPU offer timestamp. Observer visits also retain
+the separately sampled publication windows and their perturbation.
+The result leaves sub-slot separation and order on other routes open.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cbus-order.z64 4022 3
+python3 -B tools/check_cbus_command_order.py raw.bin --check --json cbus-order.json
+~~~
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
