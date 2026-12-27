@@ -1677,7 +1677,7 @@ ID | Test | Run | Registration
 2506 | pi.buffer-visible-prefix (Count) | [`pvp_test`](../src/pi/pi_buffer_visible_prefix.inc#L114) | [`pi_staging.c`](../src/pi/pi_staging.c#L571)
 2507 | pi.mi-equal-period (Count) | [`pep_test`](../src/pi/pi_mi_equal_period.inc#L157) | [`pi_staging.c`](../src/pi/pi_staging.c#L573)
 2508 | cpu.hit-cache-maintenance-cadence | [`run`](../src/dcache/hit_cache_maintenance.c#L345) | [`hit_cache_maintenance.c`](../src/dcache/hit_cache_maintenance.c#L438)
-2509 | pi.idle-rom-word (Count) | [`prw_test`](../src/pi/pi_rom_word.inc#L152) | [`pi_staging.c`](../src/pi/pi_staging.c#L575)
+2509 | pi.idle-rom-word (Count) | [`prw_test`](../src/pi/pi_rom_word.inc#L154) | [`pi_staging.c`](../src/pi/pi_staging.c#L575)
 2510 | pi.cart-word-sp-overlap (Count) | [`run`](../src/pi/pi_rom_sp.c#L355) | [`pi_rom_sp.c`](../src/pi/pi_rom_sp.c#L438)
 2511 | cpu.cart-fetch-store-turnaround (Count) | [`fst_test`](../src/pi/cart_fetch_turnaround.inc#L625) → [`fst_run`](../src/pi/cart_fetch_turnaround.inc#L525) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L467)
 2512 | memory.uncached-primer-after-posted-train (Count) | [`run`](../src/memory/uncached_train_primer.c#L247) | [`uncached_train_primer.c`](../src/memory/uncached_train_primer.c#L314)

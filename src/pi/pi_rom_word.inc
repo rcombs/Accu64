@@ -149,10 +149,17 @@ static void prw_grade(const struct prw_packet *p)
     }
 }
 
+#include "pi_slow_tuple.inc"
+
 static void prw_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned profile = accu_test_argument();
+    if (pst_profile(profile)) {
+        pst_test(result, profile);
         return;
     }
     struct prw_packet *const p = &PRW_PACKET;
@@ -214,6 +221,9 @@ done:
         prw_grade(p);
 }
 
-static const struct accu_parameter_range prw_ranges[] = {{1, 1, 1, "Reverse-first reciprocal phase sweep"}};
-static const struct accu_parameters prw_parameters = {.ranges = prw_ranges, .range_count = 1};
+static const struct accu_parameter_range prw_ranges[] = {
+    {1, 1, 1, "Reverse-first reciprocal phase sweep"},
+    {PST_FORWARD, PST_REVERSE, 1, "Domain 1 timing from cached RDRAM and halted SP IMEM"},
+};
+static const struct accu_parameters prw_parameters = {.ranges = prw_ranges, .range_count = LEN(prw_ranges)};
 const struct accu_test_meta accu_meta_2509 = {.parameters = &prw_parameters};
