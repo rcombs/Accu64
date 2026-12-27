@@ -14,6 +14,7 @@ ROW = Struct(">24I")
 STORE_ROW = Struct(">32I")
 ARMS = ("compare-first", "compare-second", "count")
 STORE_MASKS = (15, 14, 13, 11, 7, 0)
+STORE_CLOCKS = ((10, 7, 7, 6, 10, 0), (27, 18, 18, 18, 27, 0))
 PHASES = 6
 ISSUE = 9
 BANK_LEAD = 512
@@ -82,6 +83,9 @@ def decode(data):
             result.update(bank=("dmem", "imem")[bank], address=address, mask=mask, stored=readback[:4],
                           guards=readback[4:], store_plan_ok=(mask == STORE_MASKS[variant]
                           and address == (0xa4000020 | (bank << 12))))
+            if phase_ok:
+                reference = 453 + STORE_CLOCKS[bank][variant] - actual % 3
+                result.update(reference_call_clocks=reference, call_delta=call_clocks - reference)
         rows.append(result)
     if stores:
         full = {(r["phase"], r["bank"]): r["call_clocks"] for r in rows if r["mask"] == 15 and r["phase_ok"]}

@@ -14,7 +14,7 @@ enum {
     BCT_ROWS = BCT_PHASES * BCT_ARMS,
     BCT_STORE_VARIANTS = 6, BCT_STORE_ARMS = 2 * BCT_STORE_VARIANTS,
     BCT_STORE_ROWS = BCT_PHASES * BCT_STORE_ARMS,
-    BCT_RETURN_RESIDUE_ZERO = 480,
+    BCT_RETURN_RESIDUE_ZERO = 480, BCT_REGISTER_RESIDUE_ZERO = 453,
     BCT_GUARD_BEFORE = 0x37184af2, BCT_GUARD_AFTER = 0x924de763,
 };
 
@@ -70,7 +70,7 @@ static unsigned bct_half(const uint32_t stamp[3])
     return stamp[1] - stamp[0] - 1;
 }
 
-static unsigned bct_score(const struct bct_row *r, bool reset, bool score_return)
+static unsigned bct_score(const struct bct_row *r, bool reset, bool stores)
 {
     const unsigned half = bct_half(r->open);
     const unsigned close_half = bct_half(r->close);
@@ -93,9 +93,18 @@ static unsigned bct_score(const struct bct_row *r, bool reset, bool score_return
     /* VR4300 UM §6.3.3. The independent cached stamps share one
        Count epoch on Compare, including the halves of the two taps.
        The measured interval starts at the last tap before JALR. */
-    if (score_return && !reset && !(flags & BCT_GATE)) {
+    if (!reset && !(flags & BCT_GATE)) {
+        /* Same-phase clocks beyond the register-only arm. Omitting the
+           last SW leaves the observed return unchanged in either bank. */
+        static const uint8_t store_clocks[2][BCT_STORE_VARIANTS] = {
+            {10, 7, 7, 6, 10, 0}, /* DMEM */
+            {27, 18, 18, 18, 27, 0}, /* IMEM */
+        };
+        const unsigned at_zero = stores ? BCT_REGISTER_RESIDUE_ZERO +
+            store_clocks[r->arm / BCT_STORE_VARIANTS][r->arm % BCT_STORE_VARIANTS] :
+            BCT_RETURN_RESIDUE_ZERO;
         const unsigned elapsed = 2 * (r->close[0] - r->open[2]) + close_half - half;
-        if (elapsed != BCT_RETURN_RESIDUE_ZERO - actual_phase % 3)
+        if (elapsed != at_zero - actual_phase % 3)
             flags |= BCT_RETURN;
     }
     return flags;
@@ -175,7 +184,7 @@ static unsigned bct_visit(struct bct_row *r, struct bct_store_row *stores)
     }
     r->ri[1] = *ri;
     bct_read_sp(r->sp_after);
-    flags |= bct_score(r, reset, !stores);
+    flags |= bct_score(r, reset, stores != NULL);
     if (!bct_sp_quiet(r->sp_after) || r->sp_before[0] != r->sp_after[0] || r->ri[0] != r->ri[1])
         flags |= BCT_STATE;
     for (unsigned i = 0; i < 4; ++i)
