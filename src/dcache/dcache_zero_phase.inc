@@ -32,7 +32,9 @@ enum {
 #ifdef ZERO_VICTIM
     LOW_REGION = 0x400000,
 #else
-    LOW_REGION = (ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES) & 0x1fffffffu,
+    /* Keep the qualified physical addresses. The first accessed
+     * address is at VICTIM_OFFSET. */
+    LOW_REGION = 0x0c8000,
 #endif
 #elif defined(ZERO_FIRST_STORE)
     MAGIC = 0x5a465331, MODES = 4, PHASES = 17,
@@ -81,7 +83,7 @@ _Static_assert(LOW_REGION >= ACCU_EXPANSION_FIXTURE_BASE &&
                LOW_REGION + (2 * REGION_PAIRS - 1) * REGION_BYTES + SCREEN_OFFSET + 320 * 240 * 2
                    <= ACCU_EXPANSION_FIXTURE_END, "Victim placements fit in expansion RAM");
 #else
-_Static_assert((0x80000000u | LOW_REGION) >= ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES &&
+_Static_assert((0x80000000u | LOW_REGION) + VICTIM_OFFSET >= ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES &&
                (0x80000000u | LOW_REGION) + SCREEN_OFFSET + 320 * 240 * 2
                    <= ACCU_RESIDENT_BASE,
                "The first placement fits below resident state");

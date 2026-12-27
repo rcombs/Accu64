@@ -1,9 +1,9 @@
 #ifndef ACCU64_TEST_OVERLAY_H
 #define ACCU64_TEST_OVERLAY_H
 
-/* Leave one I-cache span for the resident catalog while keeping every
-   overlay address on its previous cache index. */
-#define ACCU_OVERLAY_BASE 0x80088000
+/* Leave room for the resident catalog using a whole I-cache span,
+   so the overlays retain their cache indices. */
+#define ACCU_OVERLAY_BASE 0x8008c000
 #define ACCU_OVERLAY_BYTES 0x40000
 #ifndef __ASSEMBLER__
 #include "accu64.h"
