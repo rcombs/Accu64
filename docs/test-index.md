@@ -1043,7 +1043,7 @@ ID | Test | Run | Registration
 1352 | boot.dpc-start.nop | [`dpc_nop`](../src/boot/boot_probe.c#L89) → [`result`](../src/boot/boot_probe.c#L76) | [`boot_probe.c`](../src/boot/boot_probe.c#L161)
 1353 | boot.phase-drift | [`phase`](../src/boot/boot_probe.c#L90) → [`result`](../src/boot/boot_probe.c#L76) | [`boot_probe.c`](../src/boot/boot_probe.c#L162)
 1354 | boot.first-retrace-si | [`retrace`](../src/boot/boot_probe.c#L91) → [`result`](../src/boot/boot_probe.c#L76) | [`boot_probe.c`](../src/boot/boot_probe.c#L163)
-1355 | cpu.count-write-and-deadline | [`accu_boot_count_test`](../src/boot/boot_count.c#L335) | [`boot_probe.c`](../src/boot/boot_probe.c#L164)
+1355 | cpu.count-write-and-deadline | [`accu_boot_count_test`](../src/boot/boot_count.c#L406) | [`boot_probe.c`](../src/boot/boot_probe.c#L164)
 1356 | boot.preclear-rdram | [`rdram`](../src/boot/boot_probe.c#L92) → [`result`](../src/boot/boot_probe.c#L76) | [`boot_probe.c`](../src/boot/boot_probe.c#L165)
 1357 | memory.rdram-mode-auto | [`mode_auto`](../src/boot/boot_probe.c#L93) → [`result`](../src/boot/boot_probe.c#L76) | [`boot_probe.c`](../src/boot/boot_probe.c#L166)
 1358 | memory.rdram-mode-settle | [`mode_settle`](../src/boot/boot_probe.c#L94) → [`result`](../src/boot/boot_probe.c#L76) | [`boot_probe.c`](../src/boot/boot_probe.c#L167)

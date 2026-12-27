@@ -7,11 +7,16 @@ _Static_assert((0xa0000000u | (PROBE_BASE + BOOT_CURRENT_OFFSET)) +
                ACCU_IPL3_REFRESH_ADDRESS + sizeof(struct accu_ipl3_refresh) <=
                    (0xa0000000u | (PROBE_BASE + BOOT_TLB_OFFSET)),
                "Refresh ledger must fit between the current calibration and TLB ledgers");
-_Static_assert((0xa0000000u | (PROBE_BASE + BOOT_TLB_OFFSET)) + sizeof(struct boot_tlb_probe) <=
+_Static_assert((0xa0000000u | PROBE_BASE) + sizeof(struct boot_rdram_probe) <=
                    ACCU_IPL3_DIVIDER_CURRENT_ADDRESS &&
                ACCU_IPL3_DIVIDER_CURRENT_ADDRESS + sizeof(struct accu_ipl3_divider_current) <=
+                   (0xa0000000u | (PROBE_BASE + BOOT_CURRENT_OFFSET)),
+               "Automatic paths fit between the RDRAM and CRT1 records");
+_Static_assert((0xa0000000u | (PROBE_BASE + BOOT_TLB_OFFSET)) + sizeof(struct boot_tlb_probe) <=
+                   ACCU_IPL3_DIVIDER_MANUAL_ADDRESS &&
+               ACCU_IPL3_DIVIDER_MANUAL_ADDRESS + sizeof(struct accu_ipl3_divider_manual) <=
                    (0xa0000000u | (PROBE_BASE + PROBE_RESERVED)),
-               "Current paths fit after the TLB ledger in the existing preserved snapshot");
+               "Manual paths fit after the TLB ledger in the existing preserved snapshot");
 
 static void postpone_bank_clear(int chip_id, bool last)
 {

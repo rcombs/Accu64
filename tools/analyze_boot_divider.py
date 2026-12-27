@@ -13,16 +13,48 @@ from check_pi_read_admission import passing_result
 from ros_slot_fit import ISSUE, compatible_slots
 from scope_mailbox import decode as decode_mailbox
 
-HEADERS = {1: Struct(">54I"), 2: Struct(">58I"), 3: Struct(">58I")}
+HEADERS = {1: Struct(">54I"), 2: Struct(">58I"), 3: Struct(">58I"), 4: Struct(">58I")}
 MARKER = Struct(">9I")
 CURRENT_BYTES = 96
 CURRENT_PATH = Struct(">4s5I140B")
 AUTO_TAIL_FIRST = 29
 AUTO_TAIL_COUNT = 35
+MANUAL_SLOT = Struct(">9I36B")
+MANUAL_CODES = range(11, 14)
+MANUAL_SAMPLES = 10
 GROUP_MARKS = 20
 SPAN = 512
 NOMINAL = 1972
 COUNT_MASK = (1 << 32) - 1
+
+
+def decode_manual(raw, chip, current):
+    stamps = raw[:9]
+    samples = raw[9:39]
+    hits, first_zero, first_nonzero, present = raw[39:42], raw[42], raw[43], raw[44]
+    first_zero, first_nonzero = (None if code == 255 else code for code in (first_zero, first_nonzero))
+    terminal = chip["manual"] - 1 if present else None
+    blocks = []
+    for i, code in enumerate(MANUAL_CODES):
+        if not present or code > terminal:
+            break
+        values = list(samples[i * MANUAL_SAMPLES:(i + 1) * MANUAL_SAMPLES])
+        blocks.append(dict(code=code, bytes=values, hits=hits[i],
+                           shift_iterations=sum(value.bit_length() for value in values),
+                           increment_iterations=sum(value.bit_count() for value in values)))
+    cuts = {}
+    for i, (label, code) in enumerate(zip(("zero", "first_nonzero", "terminal"),
+                                          (first_zero, first_nonzero, terminal), strict=True)):
+        if code is None:
+            continue
+        start, access, stop = stamps[3 * i:3 * i + 3]
+        cuts[label] = dict(code=code, before_mode=start, before_block=access, after_block=stop,
+                           mode_count_ticks=access - start, block_count_ticks=stop - access)
+        if label == "terminal":
+            cuts[label]["full"] = current["manual_full"] if current["valid"] else None
+    return dict(present=bool(present), first_zero=first_zero, first_nonzero=first_nonzero,
+                codes_0_through_10_zero=terminal is not None and terminal >= 10
+                and (first_nonzero is None or first_nonzero >= 11), blocks=blocks, cuts=cuts)
 
 
 def decode(packet):
@@ -43,7 +75,9 @@ def decode(packet):
         h = h[:8] + h[12:]
     magic, profile, count, flags = h[:4]
     markers_end = 96 + header.size + count * MARKER.size
-    tail_bytes = CURRENT_BYTES + CURRENT_PATH.size if version == 3 else 0
+    tail_bytes = CURRENT_BYTES + CURRENT_PATH.size if version >= 3 else 0
+    if version == 4:
+        tail_bytes += 4 * MANUAL_SLOT.size
     if (magic != int.from_bytes(b"BRD2", "big") or profile not in (5, 6) or count > 3 * GROUP_MARKS
             or len(raw) != markers_end + tail_bytes
             or mailbox and mailbox["parameter"] != profile):
@@ -72,7 +106,7 @@ def decode(packet):
                 vi=h[28:31], sp=h[31:34], ri_select=h[34], dpc=(h[35], h[46]),
                 enable=h[36], enable_store=h[37], readback=h[38:41], install=h[41:43], pi=h[43:45],
                 code=h[45], anchor=h[47:50], marker_end=h[50], clear=h[51:54], markers=marks)
-    if version == 3:
+    if version >= 3:
         path_start = markers_end + CURRENT_BYTES
         current = decode_current(raw[markers_end:path_start])
         tag, selection, *fields = CURRENT_PATH.unpack_from(raw, path_start)
@@ -89,6 +123,10 @@ def decode(packet):
                         mode_readbacks=[dict(code=code, readback=readback)
                                         for code, readback in enumerate(tail, AUTO_TAIL_FIRST)
                                         if code < chip["automatic"]])
+        if version == 4:
+            slots = MANUAL_SLOT.iter_unpack(raw[path_start + CURRENT_PATH.size:])
+            for values, chip, trial in zip(slots, ledger["chips"], current["slots"], strict=True):
+                chip["manual_bytes"] = decode_manual(values, chip, trial)
     return ledger
 
 

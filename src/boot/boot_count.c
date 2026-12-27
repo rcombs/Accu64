@@ -13,7 +13,7 @@ enum {
     BAD_REFRESH_LEDGER = 16, BAD_REFRESH_ORDER = 32, BAD_REFRESH_CONFIG = 64,
     BAD_TRANSPORT_LEDGER = 128, BAD_TRANSPORT_ORDER = 256,
     BAD_DIVIDER_LEDGER = 512, BAD_DIVIDER_PHASE = 1024,
-    BAD_DIVIDER_CURRENT = 2048,
+    BAD_DIVIDER_CURRENT = 2048, BAD_DIVIDER_MANUAL = 4096,
 };
 
 struct count_arm {
@@ -48,10 +48,11 @@ struct count_divider_report {
 struct count_divider_current {
     struct accu_ipl3_current current;
     struct accu_ipl3_divider_current path;
+    struct accu_ipl3_divider_manual manual;
 };
 
 _Static_assert(sizeof(struct count_divider_report) + sizeof(struct count_divider_current) <= ACCU_probe_packet_BYTES &&
-               sizeof(struct count_divider_current) == 260, "BCD1 and CRT1 joint export");
+               sizeof(struct count_divider_current) == 548, "BCD1, CRT1 and manual byte export");
 
 extern volatile uint32_t accu_boot_entry_words[];
 
@@ -237,6 +238,73 @@ static bool divider_current_valid(const struct accu_ipl3_divider *p, const struc
     return true;
 }
 
+static bool divider_manual_valid(const struct accu_ipl3_divider *p, const struct count_divider_current *tail)
+{
+    for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
+        const struct accu_ipl3_divider_trial *const chip = &p->chip[slot];
+        const struct accu_ipl3_current_trial *const trial = &tail->current.trials[slot];
+        const struct accu_ipl3_manual_slot *const trace = &tail->manual.slot[slot];
+        const unsigned count = chip->counts >> 24;
+        const bool mapped = tail->current.installed & (1u << slot);
+        const unsigned marks[] = {trace->first_zero, trace->first_nonzero,
+                                  count ? count - 1 : ACCU_IPL3_CURRENT_MISSING};
+        const uint32_t end = (chip->counts & 255) ? tail->path.automatic_begin[slot] : chip->after;
+        if (count > ACCU_IPL3_MANUAL_CODES || trace->present != (count > 0) ||
+            (mapped && trace->first_nonzero == ACCU_IPL3_CURRENT_MISSING) ||
+            (count && marks[ACCU_IPL3_MANUAL_ZERO] != 0 && marks[ACCU_IPL3_MANUAL_NONZERO] != 0))
+            return false;
+        if (trace->first_zero != ACCU_IPL3_CURRENT_MISSING && trace->first_nonzero != ACCU_IPL3_CURRENT_MISSING) {
+            const unsigned earlier = trace->first_zero < trace->first_nonzero ? ACCU_IPL3_MANUAL_ZERO :
+                                     ACCU_IPL3_MANUAL_NONZERO;
+            const unsigned later = earlier ^ 1;
+            if (trace->cut[earlier].after_block >= trace->cut[later].before_mode)
+                return false;
+        }
+
+        for (unsigned block = 0; block < ACCU_IPL3_MANUAL_BLOCKS; ++block) {
+            const struct accu_ipl3_manual_cut *const cut = &trace->cut[block];
+            if (marks[block] == ACCU_IPL3_CURRENT_MISSING) {
+                if (cut->before_mode || cut->before_block || cut->after_block)
+                    return false;
+            } else {
+                if (marks[block] >= count || cut->before_mode <= chip->before ||
+                    cut->before_block <= cut->before_mode || cut->after_block <= cut->before_block ||
+                    cut->after_block >= end)
+                    return false;
+                const struct accu_ipl3_manual_cut *const terminal = &trace->cut[ACCU_IPL3_MANUAL_TERMINAL];
+                if (marks[block] == count - 1) {
+                    if (cut->before_mode != terminal->before_mode || cut->before_block != terminal->before_block ||
+                        cut->after_block != terminal->after_block)
+                        return false;
+                } else if (cut->after_block >= terminal->before_mode) {
+                    return false;
+                }
+            }
+
+            unsigned hits = 0;
+            for (unsigned i = 0; i < ACCU_IPL3_MANUAL_SAMPLES; ++i)
+                hits += __builtin_popcount(trace->bytes[block][i]);
+            const unsigned code = ACCU_IPL3_MANUAL_FIRST + block;
+            if (code >= count) {
+                if (hits || trace->hits[block] != ACCU_IPL3_CURRENT_MISSING)
+                    return false;
+                continue;
+            }
+            /* The untouched float accumulator counts each surviving bit
+               exactly. Match it against the data prior to the shift loop. */
+            if (hits != trace->hits[block] ||
+                (hits ? code < trace->first_nonzero || code == trace->first_zero :
+                        code < trace->first_zero || code == trace->first_nonzero) ||
+                (code + 1 < count && hits == 8 * ACCU_IPL3_MANUAL_SAMPLES))
+                return false;
+            if (mapped && count - code <= 3 &&
+                hits != ((trial->manual >> (8 * (count - code - 1))) & 255))
+                return false;
+        }
+    }
+    return true;
+}
+
 static void count_divider_result(struct accu_result *result, unsigned profile)
 {
     const volatile struct accu_ipl3_divider *const saved = (void *)ACCU_IPL3_REFRESH_ADDRESS;
@@ -314,11 +382,14 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
     if (current && current_bytes == sizeof tail->current)
         memcpy(&tail->current, current, sizeof tail->current);
     tail->path = *path;
+    tail->manual = *(const volatile struct accu_ipl3_divider_manual *)ACCU_IPL3_DIVIDER_MANUAL_ADDRESS;
     if (!divider_current_valid(p, tail))
         failed |= BAD_DIVIDER_CURRENT;
+    if (!divider_manual_valid(p, tail))
+        failed |= BAD_DIVIDER_MANUAL;
 
     packet->magic = 0x42434431; /* BCD1 */
-    packet->version = 3;
+    packet->version = 4;
     packet->failed = failed;
     packet->count = report;
     data_cache_hit_writeback(packet, bytes + sizeof *tail);

@@ -57,6 +57,8 @@ bdl_copy_image:
     jr      $ra
      nop
 bdl_reset_end:
+    /* A dedicated image extent leaves the adjacent IMEM trace untouched. */
+    .org bdl_reset_image + ACCU_IPL3_DIVIDER_MANUAL_IMEM - ACCU_IPL3_DIVIDER_RESET
 
     .macro gate deadline, temp
 1:  mfc0    \temp,$9

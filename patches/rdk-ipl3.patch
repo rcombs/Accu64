@@ -414,13 +414,71 @@ diff --git a/boot/rdram.c b/boot/rdram.c
  /**
   * @file rdram.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -276,29 +277,53 @@
+@@ -251,23 +252,56 @@
+     };
+ }
+ 
+-static float memory_test(volatile uint32_t *vaddr) {
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++/* VR4300 UM §6.3.3: Count advances once per two CPU clocks. The
++ * compiler barrier keeps these stamps on the named sides of volatile I/O. */
++static inline __attribute__((always_inline)) uint32_t manual_stamp(void)
++{
++    uint32_t result;
++    asm volatile ("mfc0 %0,$9" : "=r"(result) : : "memory");
++    return result;
++}
++#endif
++
++static float memory_test(volatile uint32_t *vaddr
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        , volatile struct accu_ipl3_manual_work *cut, volatile uint32_t *samples
++#endif
++        ) {
+     enum { NUM_TESTS = 10 };
+ 
+     float accuracy = 0.0f;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    if (cut)
++        cut->cut.before_block = manual_stamp();
++#endif
+     for (int t=0; t<NUM_TESTS; t++) {
+         // Write test words
+         vaddr[0] = 0xFFFFFFFF;
+         vaddr[1] = 0xFFFFFFFF;
+ 
+         // Read back one byte and count number of set bits
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        const uint8_t original = ((volatile uint8_t*)vaddr)[5];
++        if (samples)
++            *samples++ = original;
++        volatile uint8_t b0 = original;
++#else
+         volatile uint8_t b0 = ((volatile uint8_t*)vaddr)[5];
++#endif
+         while (b0) {
+             if (b0 & 1) accuracy += 1.0f;
+             b0 >>= 1;
+         }
+     }
+ 
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    /* Close before the original conditional entropy load. */
++    if (cut) {
++        cut->cut.after_block = manual_stamp();
++        cut->hits = accuracy;
++    }
++#endif
+     // In case of non-zero accuracy, some bits were decayed and others might not.
+     // This random pattern is a good source of entropy.
+     if (accuracy > 0)
+@@ -276,29 +310,72 @@
      return accuracy * (1.0f / (NUM_TESTS * 8));
  }
  
 -static int rdram_calibrate_current(uint16_t chip_id)
 +static unsigned survival_bits(float accuracy)
- {
++{
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    /* The survival sample is in [0, 1]. The signed conversion avoids
 +     * the unsigned overflow path, keeping the extra ledger in DMEM. */
@@ -435,7 +493,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 +        , volatile struct accu_ipl3_divider_current_trial *path
 +#endif
 +        )
-+{
+ {
      float weighted_sum = 0.0f;
 -    float prev_accuracy = 0.0f;
 +    float prev_accuracy = 0.0f, older_accuracy = 0.0f, accuracy;
@@ -444,13 +502,32 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 -    for (int cc=0; cc<64; cc++) {
 +    unsigned cc = 0;
 +    for (;; ++cc) {
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        volatile struct accu_ipl3_manual_work *cut = 0;
++        volatile uint32_t *samples = 0;
++        if (path) {
++            volatile struct accu_ipl3_divider *const ledger = (void *)ACCU_IPL3_DIVIDER_IMEM;
++            volatile struct accu_ipl3_manual_workspace *const work = (void *)ledger->markers;
++            volatile struct accu_ipl3_manual_staging *const trace = (void *)ACCU_IPL3_DIVIDER_MANUAL_IMEM;
++            cut = &work->code[cc];
++            const unsigned block = cc - ACCU_IPL3_MANUAL_FIRST;
++            /* Keep the same byte-store work in zero, nonzero and full
++             * apertures, including blocks whose bytes are discarded. */
++            samples = block < ACCU_IPL3_MANUAL_BLOCKS ? trace[chip_id >> 1].bytes[block] : work->discard;
++            cut->cut.before_mode = manual_stamp();
++        }
++#endif
          // Go through all possible current values, in ascending order, in "manual" mode.
          rdram_reg_w_mode(chip_id, false, cc);
  
          // Perform a memory test to check how stable the RDRAM is at this current level.
          // Calculate a weighted sum between the different current levels.
 -        float accuracy = memory_test(vaddr);
-+        accuracy = memory_test(vaddr);
++        accuracy = memory_test(vaddr
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++                , cut, samples
++#endif
++                );
          // debugf("rdram_calibrate_current: accuracy ", cc, (uint32_t)(accuracy * 255));
          weighted_sum += (accuracy - prev_accuracy) * cc;
  
@@ -473,7 +550,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
      if (!target_cc)
          return 0;
      // debugf("rdram_calibrate_current: target_cc ", target_cc);
-@@ -307,9 +332,21 @@
+@@ -307,9 +384,21 @@
      // written in automatic mode have a different scale compared to manual mode.
      int minerr = 0;
      int autocc = 0;
@@ -497,16 +574,18 @@ diff --git a/boot/rdram.c b/boot/rdram.c
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,16 +354,44 @@
+@@ -317,16 +406,51 @@
              minerr = err;
              autocc = cc;
          }
 -        if (cc_readback > target_cc)
 +        if (cc_readback > target_cc || cc == 63)
              break;
+-    }
+-
 +        prior_readback = cc_readback;
-     }
- 
++    }
++
 +    if (cc_readback > target_cc)
 +        flags |= ACCU_IPL3_AUTO_CROSSED;
 +    trial->automatic = ((cc + 1) << 24) | (prior_readback << 16) | ((unsigned)cc_readback << 8) | autocc;
@@ -516,6 +595,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
  }
  
 -int rdram_init(void (*bank_found)(int chip_id, bool last))
+-{
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +#include "boot_refresh_divider_bank.inc"
 +#include "boot_refresh_bank.inc"
@@ -523,12 +603,19 @@ diff --git a/boot/rdram.c b/boot/rdram.c
 +__attribute__((noinline, far, section(".accu_boot_refresh")))
 +static void boot_report_chip(int chip, rdram_reg_manufacturer_t manufacturer, rdram_reg_devicetype_t type,
 +                             int current, uint32_t ras)
- {
++{
 +    debugf("Chip: ", chip);
 +    debugf("\tManufacturer: ", manufacturer.manu);
 +    debugf("\tGeometry: ", type.bank_bits, type.row_bits, type.col_bits);
 +    debugf("\tCurrent: ", current);
 +    debugf("\tRAS: ", ras);
++}
++/* A rejected fifth device is outside the measured calibration path. */
++__attribute__((noinline, far, section(".accu_boot_refresh")))
++static void boot_warn_chip_limit(void)
++{
++    debugf("\nWARNING: more than 4 2-MiB RDRAM chips connected");
++    debugf("RI does not support more than 4, skipping remaining\n");
 +}
 +#endif
 +
@@ -544,7 +631,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
      // Configure RI/RAC output current (towards RDRAM). This is necessary to
      // allow communication with the chips. 
      // The automatic current calibration has a hardware bug (it might cause
-@@ -363,6 +428,9 @@
+@@ -363,6 +487,9 @@
      rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
  
      // Initialization loop
@@ -554,7 +641,20 @@ diff --git a/boot/rdram.c b/boot/rdram.c
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -402,9 +470,22 @@
+@@ -393,8 +520,12 @@
+         // tracking logic and cause all sorts of problems that would eventually
+         // lead to a crash. We tried that.
+         if (chip_id >= 8) {
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++            boot_warn_chip_limit();
++#else
+             debugf("\nWARNING: more than 4 2-MiB RDRAM chips connected");
+             debugf("RI does not support more than 4, skipping remaining\n");
++#endif
+             break;
+         }
+ 
+@@ -402,9 +533,22 @@
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -578,7 +678,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -414,7 +495,7 @@
+@@ -414,7 +558,7 @@
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
@@ -587,7 +687,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
     
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
-@@ -459,15 +540,23 @@
+@@ -459,15 +603,23 @@
              (void)ptr[0]; (void)ptr[1];
          }
  
@@ -611,7 +711,7 @@ diff --git a/boot/rdram.c b/boot/rdram.c
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
-@@ -480,8 +569,14 @@
+@@ -480,8 +632,14 @@
      // Since we only support 2 MiB chips anyway, we fill the bitmask with 1s
      // corresponding to the number of chips that were found.
      int refresh_multibanks = (1 << (chip_id >> 1)) - 1;

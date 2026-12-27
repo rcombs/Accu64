@@ -11,7 +11,9 @@
 #define ACCU_IPL3_DIVIDER_IMEM 0xa4001000
 #define ACCU_IPL3_DIVIDER_CURRENT_IMEM 0xa4001980
 #define ACCU_IPL3_DIVIDER_RESET 0xa4001c00
-#define ACCU_IPL3_DIVIDER_CURRENT_ADDRESS 0xa03e6f00
+#define ACCU_IPL3_DIVIDER_MANUAL_IMEM 0xa4001ca0
+#define ACCU_IPL3_DIVIDER_CURRENT_ADDRESS 0xa03e6100
+#define ACCU_IPL3_DIVIDER_MANUAL_ADDRESS 0xa03e6ee0
 #define ACCU_IPL3_DIVIDER_CODE 0x8036d400
 #define ACCU_IPL3_DIVIDER_GROUPS 3
 #define ACCU_IPL3_DIVIDER_MARKS 20
@@ -151,6 +153,54 @@ _Static_assert(ACCU_IPL3_DIVIDER_CURRENT_IMEM +
                ACCU_IPL3_CURRENT_SLOTS * sizeof(struct accu_ipl3_divider_current_trial) <=
                ACCU_IPL3_DIVIDER_RESET && sizeof(struct accu_ipl3_divider_current) == 164,
                "Current-path IMEM staging and packed console record");
+
+enum {
+    ACCU_IPL3_MANUAL_FIRST = 11,
+    ACCU_IPL3_MANUAL_BLOCKS = 3,
+    ACCU_IPL3_MANUAL_SAMPLES = 10,
+    ACCU_IPL3_MANUAL_CODES = 64,
+    ACCU_IPL3_MANUAL_ZERO = 0,
+    ACCU_IPL3_MANUAL_NONZERO = 1,
+    ACCU_IPL3_MANUAL_TERMINAL = 2,
+};
+
+struct accu_ipl3_manual_cut {
+    uint32_t before_mode, before_block, after_block;
+};
+
+struct accu_ipl3_manual_work {
+    struct accu_ipl3_manual_cut cut;
+    float hits; /* Exact count before the original normalization. */
+};
+
+struct accu_ipl3_manual_workspace {
+    struct accu_ipl3_manual_work code[ACCU_IPL3_MANUAL_CODES];
+    uint32_t discard[ACCU_IPL3_MANUAL_SAMPLES];
+};
+
+struct accu_ipl3_manual_staging {
+    uint32_t bytes[ACCU_IPL3_MANUAL_BLOCKS][ACCU_IPL3_MANUAL_SAMPLES];
+    struct accu_ipl3_manual_cut cut[ACCU_IPL3_MANUAL_BLOCKS];
+    uint32_t hits[ACCU_IPL3_MANUAL_BLOCKS], first_zero, first_nonzero;
+};
+
+struct accu_ipl3_manual_slot {
+    struct accu_ipl3_manual_cut cut[ACCU_IPL3_MANUAL_BLOCKS];
+    uint8_t bytes[ACCU_IPL3_MANUAL_BLOCKS][ACCU_IPL3_MANUAL_SAMPLES];
+    uint8_t hits[ACCU_IPL3_MANUAL_BLOCKS], first_zero, first_nonzero, present;
+};
+
+struct accu_ipl3_divider_manual {
+    struct accu_ipl3_manual_slot slot[ACCU_IPL3_CURRENT_SLOTS];
+};
+
+_Static_assert(sizeof(struct accu_ipl3_manual_workspace) <=
+               sizeof(((struct accu_ipl3_divider *)0)->markers),
+               "Manual calibration scratch is released before divider markers");
+_Static_assert(ACCU_IPL3_DIVIDER_MANUAL_IMEM +
+               ACCU_IPL3_CURRENT_SLOTS * sizeof(struct accu_ipl3_manual_staging) <= 0xa4002000u &&
+               sizeof(struct accu_ipl3_divider_manual) == 288,
+               "Manual stage capture fits in halted IMEM and the saved packet");
 
 _Static_assert(ACCU_IPL3_COUNT_ADDRESS + sizeof(struct accu_ipl3_count) == ACCU_IPL3_MODE_ADDRESS,
                "IPL3 Count record must end before MODE ledger");
