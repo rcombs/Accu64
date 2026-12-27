@@ -1906,3 +1906,4 @@ ID | Test | Run | Registration
 4017 | si.serial-first-return (CPU clocks) | [`siq_test`](../src/si/si_serial_first_return.inc#L243) | [`si_serial_first_return.inc`](../src/si/si_serial_first_return.inc#L314)
 4018 | rdp.fetch-resume-register-turn (half CPU clocks) | [`fetch_resume`](../src/rdp/rdp_fetch_resume.c#L267) | [`rdp_fetch_resume.c`](../src/rdp/rdp_fetch_resume.c#L341)
 4019 | sp.store-clock-progression (half CPU clocks) | [`store_progression`](../src/rdp/rdp_fetch_sources.c#L479) → [`run_fetch_sources`](../src/rdp/rdp_fetch_sources.c#L393) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L497)
+4020 | sp.store-external-word-turn (half CPU clocks) | [`test`](../src/rdp/rdp_sp_external_word.c#L234) | [`rdp_sp_external_word.c`](../src/rdp/rdp_sp_external_word.c#L305)
