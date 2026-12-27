@@ -3933,6 +3933,28 @@ register. Expanded verification passed 1,620 visits in each
 order with the original bridge, seed and late-phase grades.
 The standard 36-visit scopes also passed in both orders.
 
+## SCB1 dependent DMEM store before Count reset
+
+Two original-console direct NTSC boots of #559 `0x31` and `0x35` passed
+96 visits each. Both starting orders covered six launch gaps with
+reciprocal sweeps. An immediate store of the old Count saw a value
+14–15 Count earlier than the eventual register value. The immediate
+store after reset agreed with the eventual new Count in all tested
+visits. In the arm with both stores, the independent DPC and PIF
+brackets placed the effective zero epoch 122–130 CPU clocks after the
+old stored observation and 93–101 clocks after the eventual old
+register observation. The retained-new arm put the interval from the
+stored observation at 123–130 clocks. Relative to their matched NOP
+controls, both reset arms admitted a 0–6 CPU-clock difference over the
+full pre-call to warm-return interval. These envelopes describe the
+synthetic worker and its covered phases.
+
+On the same forward ROM, source-pinned ares and Mupen 445 passed the
+causal checks. Their bounds from the old stored observation with both
+stores were 120–128 and 119–127 CPU clocks. The forward ROM SHA-256
+`1863efc55d1516045beff305c13b85c896fed1b549e48276128b5611c74cc247`
+identifies the scoped archive.
+
 ## SNC1 neutral PIF serial chain through halted SP memory
 
 Cold #559 selectors `0x180` and `0x184` each passed 72 NOP/write

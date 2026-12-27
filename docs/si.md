@@ -3114,6 +3114,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pif-count-bridge.z64 559 000
 python3 -B tools/check_si_count_bridge.py mailbox.bin --check
 ```
 
+#### Dependent DMEM store before Count reset
+
+Cold #559 selectors `0x31` and `0x35` run the SCB1 version 5
+control in opposite orders. The warmed caller crosses the same six
+launch gaps and executes the four consecutive boot instructions in
+halted SP DMEM. The first `MFC0 Count` feeds a store into a disjoint
+DMEM word. The next two instructions write zero to Count and read
+Count again. Fixed-PC controls replace the write with NOP and each
+store with an ALU operation that leaves the value live. The second
+store measures the optional immediate consumer of the new Count.
+An immediate store can receive an earlier Count through forwarding.
+The ROM checks both destinations against their Count epochs and checks
+the adjacent canaries and saved SP data after restore. The decoder
+preserves the stored and eventual register values independently.
+
+The warmed caller brackets a DPC CLOCK read in each Count epoch.
+Both DPC reads occur outside the DMEM block. The free-running DPC
+counter advances twice every three CPU clocks, so its two
+samples bound the elapsed time independently of the Count write.
+Each guarded PIF reply gives a serial phase. The ROM intersects
+the DPC interval with that 96-clock lattice, allowing the qualified
+three-clock reply witness displacement. The NOP arm also supplies
+an exact interval from an uninterrupted Count. The raw packet
+retains all endpoint taps, both interior values, and the remaining
+interval to the effective zero epoch from both the stored Count and
+the eventual register Count. The stored Count corresponds to the IPL3
+ledger's old tap. Each interior tap has one clock of half-Count
+uncertainty. The scope grades the
+causal checks and leaves the width and absolute phase of the reset
+interval diagnostic. The synthetic worker gives a matched bound
+for its own launch phases and does not establish a boot residue.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dmem-count-bridge.z64 559 31
+python3 -B tools/check_si_count_bridge.py mailbox.bin --check --json bridge.json
+```
+
+[Original-console qualification](qualification/si.md#scb1-dependent-dmem-store-before-count-reset)
+
 ### Idle SI register return in CPU clocks
 
 Compact #2529 compares KSEG1 reads of SI_STATUS, SI_DRAM_ADDR and

@@ -1979,6 +1979,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SBP_ENTRY_CONTROL_SCOPE, SBP_ENTRY_READ_SCOPE, 1, "ELF-entry PIF anchor"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
+    {SCB_STORE_FORWARD, SCB_STORE_REVERSE, 4, "Cold DMEM Count bridge"},
     /* Includes the WR64B return, history and phase controls. */
     {PXR_SCOPE, WRM_COMPACT, 4, "PIF write timing"},
     {SIR_TRAIN_PAUSED, PPC_FULL, 4, "PIF train and parser"},
@@ -2597,7 +2598,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         si_pif_write_crossover_scope(result);
         return;
     }
-    if (profile == SCB_FORWARD || profile == SCB_REVERSE) {
+    if (profile == SCB_FORWARD || profile == SCB_REVERSE ||
+        profile == SCB_STORE_FORWARD || profile == SCB_STORE_REVERSE) {
         accu_si_count_bridge(result, profile);
         return;
     }
