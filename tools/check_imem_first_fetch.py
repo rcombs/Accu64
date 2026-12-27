@@ -78,12 +78,25 @@ def decode(raw):
                 layout=dict(driver=driver, call=call, split=split, same_qword=same), rows=rows)
 
 
-def expected_pairs(mode, lane, nops):
-    if mode == "resident" or mode == "active" and nops <= 56:
+def expected_pairs(row, layout):
+    mode = row["mode"]
+    if mode == "resident" or mode == "active" and row["nops"] <= 56:
         return (RESIDENT,)
-    if mode == "active" and lane == "same_qword" and nops in (64, 72):
-        return (RESIDENT, COPIED)
-    return (COPIED,)
+    if mode == "drained" or row["fetch_payload_window"] is None:
+        return (COPIED,)
+
+    # Bracket both instruction qwords with the RSP-side DMA cursor.
+    # The VI opening and the NOP count do not determine whether that
+    # aperture crosses the tagged parcel.
+    pc = layout[row["lane"]]
+    first_qword = pc & ~7
+    end = (pc + 15) & ~7
+    first, last = row["fetch_payload_window"]
+    if last < first_qword:
+        return (RESIDENT,)
+    if first >= end:
+        return (COPIED,)
+    return (RESIDENT, COPIED)
 
 
 def check(report):
@@ -112,7 +125,8 @@ def check(report):
                 or any(hi == 0 or not 0 <= difference(hi, lo) < 3000000 for lo, hi in row["edges"].values())):
             failures["setup"].append(f"{label}: beam, bracket, BREAK or ACK")
         operands, mode = row["operands"], row["mode"]
-        if operands not in expected_pairs(mode, row["lane"], row["nops"]):
+        row["expected_producers"] = expected_pairs(row, report["layout"])
+        if operands not in row["expected_producers"]:
             failures["operands"].append(f"{label}: unexpected producer tags {operands}")
         if final["imem_errors"] or final["status"] & 0xf != 3:
             failures["dma"].append(f"{label}: final IMEM or SP status")
