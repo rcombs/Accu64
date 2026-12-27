@@ -277,10 +277,13 @@ static bool verify_word(struct row *r, uint32_t address, uint32_t actual, uint32
     return false;
 }
 
-static void verify(struct row *r, const uint32_t *ram)
+static void verify(struct row *r, const uint32_t *ram, unsigned local)
 {
     const struct work *w = &r->clock;
     const unsigned total = w->bytes * w->descriptors;
+    const unsigned width = (w->command & 0xfffu) + 1;
+    const unsigned skip = w->command >> 20;
+    const unsigned rows = ((w->command >> 12) & 0xffu) + 1;
     const uint32_t *const payload = ram + GUARD_BYTES / 4;
     const uint32_t *const end = payload + total / 4;
     for (unsigned i = 0; i < GUARD_BYTES; i += 4) {
@@ -290,24 +293,33 @@ static void verify(struct row *r, const uint32_t *ram)
             !verify_word(r, right, end[i / 4], seed_word(right)))
             return;
     }
+
     uint32_t signature = 0x216146b3u;
-    for (unsigned i = 0; i < total; i += 4) {
-        const uint32_t actual = payload[i / 4];
-        if (!verify_word(r, w->dest + i, actual, source_word(i)))
-            return;
-        signature = (signature >> 1 | signature << 31) ^ actual;
+    unsigned offset = 0;
+    for (unsigned descriptor = 0; descriptor < w->descriptors; ++descriptor) {
+        for (unsigned row = 0; row < rows; ++row) {
+            for (unsigned i = 0; i < width; i += 4, offset += 4) {
+                const uint32_t actual = payload[offset / 4];
+                if (!verify_word(r, w->dest + offset, actual, source_word(row * width + i)))
+                    return;
+                signature = (signature >> 1 | signature << 31) ^ actual;
+            }
+            for (unsigned i = 0; i < skip; i += 4, offset += 4) {
+                const uint32_t address = w->dest + offset;
+                if (!verify_word(r, address, payload[offset / 4], seed_word(address)))
+                    return;
+            }
+        }
     }
     r->hash = signature;
+    const volatile uint32_t *const bank = (void *)(uintptr_t)(0xa4000000u | local);
     for (unsigned i = 0; i < LOCAL; i += 4)
-        if (!verify_word(r, (uintptr_t)&imem[i / 4], imem[i / 4], source_word(i)))
+        if (!verify_word(r, (uintptr_t)&bank[i / 4], bank[i / 4], source_word(i)))
             return;
 }
 
-static void measure(struct row *r)
+static void measure_plan(struct row *r, uint32_t origin, unsigned local, uint32_t primer)
 {
-    const unsigned which = r->cell / PHASES;
-    const uint32_t origin = RAW.origin[which / ARMS];
-    WORK = plan(which, r->cell % PHASES, &r->schedule);
     const uint32_t seed_start = WORK.dest - GUARD_BYTES;
     const uint32_t seed_bytes = WORK.bytes * WORK.descriptors + 2 * GUARD_BYTES;
     uint32_t *const ram = accu_expansion_workspace(seed_start, seed_bytes);
@@ -319,6 +331,8 @@ static void measure(struct row *r)
     for (unsigned i = 0; i < seed_bytes; i += 4)
         ram[i / 4] = seed_word(seed_start + i);
     data_cache_hit_writeback_invalidate(ram, seed_bytes);
+    if (primer < seed_start || primer - seed_start >= seed_bytes)
+        *(volatile uint32_t *)(uintptr_t)(0xa0000000u | primer) = seed_word(primer);
 
     ((void (*)(struct work *, uint32_t))CODE)(&WORK, origin);
     r->after = snapshot();
@@ -332,14 +346,26 @@ static void measure(struct row *r)
     }
     grade_opening(r, w, origin);
     grade_sequence(r, w);
-    const unsigned final_local = LOCAL | (w->bytes & 0xfff);
+    /* RSP Programmer's Guide pp. 83–84 supplies the width, repeat
+       count and DRAM skip fields. Local addresses wrap within their
+       bank, and the settled DRAM address excludes the last skip. */
+    const unsigned skip = w->command >> 20;
+    const unsigned rows = ((w->command >> 12) & 0xffu) + 1;
+    const unsigned final_local = local | ((w->bytes - rows * skip) & 0xfff);
     if (r->after.current != r->before.current || r->after.status != r->before.status ||
         ((r->after.mi ^ r->before.mi) & ~MI_INTERRUPT_VI) || (r->mem_addr & 0x1ff8) != final_local ||
-        r->dram_addr != w->dest + w->bytes * w->descriptors)
+        r->dram_addr != w->dest + w->bytes * w->descriptors - skip)
         r->flags |= BAD_STATE;
-    if (w->primer_word != seed_word(w->dest - 8))
+    if (w->primer_word != seed_word(primer))
         r->flags |= BAD_DATA;
-    verify(r, ram);
+    verify(r, ram, local);
+}
+
+static void measure(struct row *r)
+{
+    const unsigned which = r->cell / PHASES;
+    WORK = plan(which, r->cell % PHASES, &r->schedule);
+    measure_plan(r, RAW.origin[which / ARMS], LOCAL, WORK.dest - 8);
 }
 
 static void capture(struct accu_result *result)
@@ -412,3 +438,5 @@ finished:
         grade_timings(reverse);
     accu_exact_scored(result, RAW.flags, BAD_TIMING);
 }
+
+#include "rdk_sp_write_boundary.inc"

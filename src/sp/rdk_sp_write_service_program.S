@@ -8,6 +8,8 @@
     .set noat
     .balign 32
     .globl rsw_image,rsw_image_end
+    .globl rsw_first_local,rsw_second_local,rsw_third_local
+    .globl rsw_primer_base,rsw_prepared_primer
 
     .macro rsw_span result,lower,upper
     dsll32  \result,\lower,0
@@ -25,7 +27,8 @@
 .Lwait_done\@:
     .endm
 
-    .macro rsw_issue result
+    .macro rsw_issue result,local_slot
+\local_slot:
     addiu   $t0,$zero,0x1000
     sw      $t0,0($s7)
     sw      $s1,4($s7)
@@ -95,6 +98,7 @@ rsw_image:
     lw      $a3,RSW_PHASE($s0)
     lui     $s7,0xa404
     lui     $k0,0xa000
+rsw_primer_base:
     or      $k0,$s1,$k0
     sru_refresh_poll 4096
     addiu   $t8,$t7,RSW_BANK_AGE
@@ -136,7 +140,7 @@ rsw_image:
     move    $t5,$zero
     move    $t6,$zero
     move    $t8,$zero               /* BUSY clear */
-    rsw_issue $a1
+    rsw_issue $a1,rsw_first_local
     addiu   $s6,$s6,-1
     bnez    $s6,.Ltrain
      nop
@@ -156,9 +160,9 @@ rsw_image:
 .Ltrain:
     /* Fill the queue with the second offer before any active status
        read. Observe each FULL fall independently, then the final drain. */
-    rsw_issue $a2
+    rsw_issue $a2,rsw_second_local
     rsw_poll 20,$s5,$s6,$t4,1
-    rsw_issue $a3
+    rsw_issue $a3,rsw_third_local
     rsw_poll 20,$s1,$s2,$t5
 
 .Lbusy:
@@ -224,4 +228,6 @@ rsw_image:
      addiu  $sp,$sp,96
     .balign 32
 rsw_image_end:
+rsw_prepared_primer:
+    lw      $k0,RSW_PRIMER_WORD($s0)
     .set pop

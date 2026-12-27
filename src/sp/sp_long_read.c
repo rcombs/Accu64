@@ -440,6 +440,10 @@ static void lrp_test(struct accu_result *r)
         accu_rdk_sp_clear(r, argument);
         return;
     }
+    if (argument == LRP_RDK_BOUNDARY_FORWARD || argument == LRP_RDK_BOUNDARY_REVERSE) {
+        accu_rdk_sp_write_boundary(r, argument);
+        return;
+    }
     if (argument == LRP_RDK_WRITE_FORWARD || argument == LRP_RDK_WRITE_REVERSE) {
         accu_rdk_sp_write_service(r, argument);
         return;
@@ -531,6 +535,7 @@ static const struct accu_parameter_range lrp_ranges[] = {
     {LRP_HALF_PACKET, LRP_HALF_PACKET, 1, "Packed SP read around a half packet"},
     {LRP_RDK_CLEAR_FORWARD, LRP_RDK_CLEAR_COMPACT, 1, "RSC1"},
     {LRP_RDK_WRITE_FORWARD, LRP_RDK_WRITE_REVERSE, 1, "RSW1 outgoing SP write service"},
+    {LRP_RDK_BOUNDARY_FORWARD, LRP_RDK_BOUNDARY_REVERSE, 1, "RWB1"},
 };
 static const struct accu_parameters lrp_parameters = {
     .ranges = lrp_ranges, .range_count = sizeof lrp_ranges / sizeof *lrp_ranges,
