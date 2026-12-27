@@ -3274,6 +3274,55 @@ native-model and holdout receipts are in the archive under
 `cbus-reciprocal-command-acceptance-scoped`.
 [Fixture](../contention.md#reciprocal-register-commands-with-idle-dma)
 
+### CBO1 conflicting writes and shared address staging
+
+Both reciprocal direct SummerCart64 NTSC Expansion Pak boots passed
+all 1,410 visits of [#4022 parameters 3 and 4](../contention.md#conflicting-and-disjoint-command-order).
+They scanned six release phases using the guarded DPC origin and
+actual CPU store stamps. Both initial SIG2 states and both set/clear
+assignments gave the following boundaries. Times are CPU clocks
+from the pre-release witness.
+
+| Release phases | Last RSP-last offer | SIG2 retained its initial value | First CPU-last offer |
+| --- | ---: | ---: | ---: |
+| 0 and 3 | 102 | 103 | 104 |
+| 1 and 4 | 101 | 102 | 103 |
+| 2 and 5 | 101 | 102–103 | 104 |
+
+Both issuer tags appeared at every opening, including the 16
+matched phase and set/clear comparisons with initial-state
+retention. In the two disjoint SP address arms, the deferred
+8-byte DMA verified both new operands in 152 visits and only the
+CPU's in 16. In the paired visits, each CPU-only outcome shared
+the release phase and opening that retained SIG2 in the conflicting
+test. Exchanging the two destinations retained that result. Both cursors stayed
+parked during the collision, and the later tagged transfer
+identified the staged operands independently.
+
+The SP and empty DPC publication windows overlap or touch at the
+boundary taps. With the CPU offer at +104 clocks in release phase 0,
+the two visibility bounds meet at RSP slot 65. A positive publication
+gap remains unresolved.
+The deferred DMA establishes stage acceptance on the shared SP
+path, with the upper bound from its length offer and SYNC. The
+measurements leave the exact sub-slot interval and the C-bus tie
+rule for other endpoints open. Local taps shifted the terminal
+bracket by up to ten CPU clocks without changing the observed
+effects. The 36 independent address-register and MI_VERSION
+reads had identical durations with the RSP command present and
+absent in each reciprocal run.
+
+The two pinned native engines both missed initial-state retention
+and retained both address writes at the 16 CPU-only cuts. Across
+each exact ROM, ares 487 missed 104 SP_STATUS grades and Mupen
+487 missed 88. Both missed 16 staged-operand grades.
+
+Exact ROMs, raw captures, model identities and the phase comparison
+are archived in
+`Accu64Validation/runs/cba1-same-target-command-order-scoped/`.
+The request SHA-256 is
+`f1993b64be8f1f72d5e22c09a713f7db10b18958f0e338fbaae91c3d103d907a`.
+
 ### PSC1 single CPU MMIO probes at SP launch
 
 The forward and reverse #2433 captures each execute 1,713
