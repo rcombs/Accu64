@@ -13,4 +13,7 @@
 #define SCS_TERMINAL_OFF 0x3c
 #define SCS_DRAIN_OFF 0x64
 
+#define SFI_TERMINAL_SLOT 173
+#define SFI_WORDS (SFI_TERMINAL_SLOT + 13)
+
 #endif

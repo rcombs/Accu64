@@ -80,9 +80,9 @@ def constraint(marker, line, base, period):
     return line, None if hi is None else stamp - hi, None if lo is None else stamp - lo
 
 
-def fit_group(group):
+def fit_group(group, expected_visits=VISITS):
     visits, markers = group["visits"], group["markers"]
-    if len(visits) != VISITS or len(markers) != MARKERS:
+    if len(visits) != expected_visits or len(markers) != MARKERS:
         raise ValueError(f"Incomplete group with {len(visits)} visits and {len(markers)} markers")
     base, period = group["fit_base"], group["period"]
     previous, line = base, 0
@@ -102,7 +102,7 @@ def fit_group(group):
     for i, row in enumerate(visits):
         lines.append(label(row["bank"][1]) + 1)
         label(row["after"][1])
-        end = (i + 1) * MARKERS // VISITS
+        end = (i + 1) * MARKERS // expected_visits
         for n in range(index, end):
             mark = markers[n]
             if not mark["stage"]:

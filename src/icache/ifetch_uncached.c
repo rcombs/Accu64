@@ -470,6 +470,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_copy.inc"
 #include "ifetch_sp_strobe.inc"
 #include "ifetch_sp_local_strobe.inc"
+#include "ifetch_sp_fetch_isolation.inc"
 
 static void test(struct accu_result *result)
 {
@@ -483,6 +484,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter == SFI_FORWARD || parameter == SFI_REVERSE) {
+        sfi_run(result, parameter);
+        return;
+    }
     if (parameter == LOCAL_FORWARD || parameter == LOCAL_REVERSE) {
         local_strobe_run(result, parameter);
         return;
@@ -604,6 +609,7 @@ static void test(struct accu_result *result)
 
 static const struct accu_parameter_range ranges_1457[] = {
     {ACCU_IFETCH_VERTICAL_SCOPE, LOCAL_REVERSE, 4, "Scope"},
+    {SFI_FORWARD, SFI_REVERSE, 4, "SFI1 single SP store"},
 };
 
 static const struct accu_parameters parameters_1457 = {
