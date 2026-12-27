@@ -1,10 +1,10 @@
 Accu64 startup instrumentation for RDK db6698d2dcf744353053bdfde152761b6e0e3275.
 
 diff --git a/boot/Makefile b/boot/Makefile
-index b6b9786..fba0b98 100644
+index b6b97867..c8b80ba4 100644
 --- a/boot/Makefile
 +++ b/boot/Makefile
-@@ -25,7 +25,7 @@ N64_ROOTDIR = $(N64_INST)
+@@ -25,9 +25,10 @@ N64_ROOTDIR = $(N64_INST)
  N64_INCLUDEDIR = $(N64_ROOTDIR)/$(N64_TARGET)/include
  N64_LIBDIR = $(N64_ROOTDIR)/$(N64_TARGET)/lib
  
@@ -12,9 +12,12 @@ index b6b9786..fba0b98 100644
 +N64_CFLAGS =  -march=vr4300 -mtune=vr4300 -MMD -isystem "$(N64_INCLUDEDIR)"
  N64_CFLAGS += -DN64 -Os -Wall -Werror -Wno-error=deprecated-declarations -fdiagnostics-color=always
  N64_CFLAGS += -Wno-error=unused-function -ffreestanding -nostdlib -ffunction-sections
++N64_CFLAGS += $(ACCU64_BOOT_CFLAGS)
  N64_CFLAGS += -G0 # gp is not initialized (don't use it)
+ N64_CFLAGS += -mabi=32 -mgp32 -mfp32 -msingle-float # Can't compile for 64bit ABI because DMEM/IMEM don't support 64-bit access
+ #N64_CFLAGS += -flto
 diff --git a/boot/cleanup.c b/boot/cleanup.c
-index 4f37c72..e24454e 100644
+index 4f37c726..e24454eb 100644
 --- a/boot/cleanup.c
 +++ b/boot/cleanup.c
 @@ -1,3 +1,4 @@
@@ -34,7 +37,7 @@ index 4f37c72..e24454e 100644
      // Wait until the PIF is done. This will also clear the interrupt, so that
      // we don't leave the interrupt pending when we go to the entrypoint.
 diff --git a/boot/ipl3.c b/boot/ipl3.c
-index 41e4d97..f4ce674 100644
+index 41e4d977..0a5ca1ca 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -51,7 +54,7 @@ index 41e4d97..f4ce674 100644
  {
      // Use RSP DMA which is fast, but only allows for 8-byte alignment.
      // Data outside of the 8-byte alignment is cleared using the CPU,
-@@ -254,92 +255,127 @@ void stage1pre(void)
+@@ -254,92 +255,133 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -69,6 +72,9 @@ index 41e4d97..f4ce674 100644
  }
  
 +#include "boot_capture.inc"
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++#include "boot_refresh_reset.inc"
++#endif
 +
 +/* Warm discovery and the post-calibration clear run from cartridge space.
 + * Keep both off the Stage 1 DMEM stack's code reservation. */
@@ -162,6 +168,9 @@ index 41e4d97..f4ce674 100644
 +    volatile struct accu_ipl3_mode *const mode = (void *)ACCU_IPL3_MODE_ADDRESS;
 +    count->magic = 0;
 +    mode->magic = 0;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    boot_refresh_wait(count, boot_refresh_delay(count, ri_in));
++#endif
 +    count->before_reset = C0_COUNT();
      C0_WRITE_COUNT(0);
 +    count->after_reset = C0_COUNT();
@@ -199,7 +208,10 @@ index 41e4d97..f4ce674 100644
 -                // reporting the true size of the memory.
 -                memsize = 0x800000;
 -            }
--
++    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
++    if (ipl2_resetType == 1 && (bbplayer || ri_in != 0))
++        entropy_add(*RDRAM_ENTROPY_STATE);
+ 
 -            // iQue has a hardware RNG. Use that to fetch 32 bits of entropy
 -            uint32_t rng = 0;
 -            for (int i=0;i<32;i++)
@@ -235,16 +247,13 @@ index 41e4d97..f4ce674 100644
 -        rsp_bzero_init(bbplayer);
 -        rsp_bzero_async(0xA0000400, memsize-0x400-TOTAL_RESERVED_SIZE);
 -    }
-+    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
-+    if (ipl2_resetType == 1 && (bbplayer || ri_in != 0))
-+        entropy_add(*RDRAM_ENTROPY_STATE);
- 
+-
 -    debugf("Total memory: ", memsize);
 +    clear_mapped_memory(bbplayer, memsize, ri_in, entry_count, entry_flags, trials);
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
      extern uint32_t __stage2_start[];
-@@ -352,6 +388,7 @@ void stage1(void)
+@@ -352,6 +394,7 @@ void stage1(void)
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
      *PI_CART_ADDR = (uint32_t)stage2_start - 0xA0000000;
      while (*SP_DMA_BUSY) {}         // Make sure RDRAM clearing is finished before reading data
@@ -253,7 +262,7 @@ index 41e4d97..f4ce674 100644
  
      // Clear D/I-cache, useful after warm boot. Maybe not useful for cold
 diff --git a/boot/ipl3_dev.ld b/boot/ipl3_dev.ld
-index 355fc94..efc78d5 100644
+index 355fc94a..883809e8 100644
 --- a/boot/ipl3_dev.ld
 +++ b/boot/ipl3_dev.ld
 @@ -19,7 +19,7 @@ SECTIONS {
@@ -276,16 +285,17 @@ index 355fc94..efc78d5 100644
      .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
          __stage2_start = .;
          LONG(__stage2_end - __stage2_start);
-@@ -42,6 +46,7 @@ SECTIONS {
+@@ -42,6 +46,8 @@ SECTIONS {
          . = ALIGN(8);
          __stage2_end = .;
          KEEP(build/cleanup.o(.text .text.* .data .rodata .rodata.*))
-+        build/ipl3.o (.accu_rdram_capture)
++        build/ipl3.o (.accu_rdram_capture .accu_boot_refresh)
++        build/rdram.o (.accu_boot_refresh)
          build/debug.o      (.text .text.* .data)
          *(.rodata)
          *(.rodata.*)
 diff --git a/boot/loader.c b/boot/loader.c
-index bfd4342..f0b77e5 100644
+index bfd43423..f0b77e51 100644
 --- a/boot/loader.c
 +++ b/boot/loader.c
 @@ -1,3 +1,4 @@
@@ -304,7 +314,7 @@ index bfd4342..f0b77e5 100644
  
      // Search for the ELF header. We search for a 256-byte aligned header
 diff --git a/boot/rdram.c b/boot/rdram.c
-index 8a30852..2fa0862 100644
+index 8a30852a..910aba65 100644
 --- a/boot/rdram.c
 +++ b/boot/rdram.c
 @@ -1,3 +1,4 @@
@@ -375,7 +385,7 @@ index 8a30852..2fa0862 100644
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,15 +334,21 @@ static int rdram_calibrate_current(uint16_t chip_id)
+@@ -317,15 +334,25 @@ static int rdram_calibrate_current(uint16_t chip_id)
              minerr = err;
              autocc = cc;
          }
@@ -394,12 +404,16 @@ index 8a30852..2fa0862 100644
  }
  
 -int rdram_init(void (*bank_found)(int chip_id, bool last))
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++#include "boot_refresh_bank.inc"
++#endif
++
 +int rdram_init(void (*bank_found)(int chip_id, bool last),
 +               volatile struct accu_ipl3_current_trial *trials)
  {
      // Configure RI/RAC output current (towards RDRAM). This is necessary to
      // allow communication with the chips. 
-@@ -363,6 +386,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -363,6 +390,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
  
      // Initialization loop
@@ -409,7 +423,7 @@ index 8a30852..2fa0862 100644
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -402,9 +428,10 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -402,9 +432,10 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -421,7 +435,7 @@ index 8a30852..2fa0862 100644
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -414,7 +441,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -414,7 +445,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
@@ -430,7 +444,7 @@ index 8a30852..2fa0862 100644
     
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
-@@ -468,6 +495,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -468,6 +499,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // The chip has been configured and mapped. Now go to the next chip.
          // 2 MiB chips must be mapped at even addresses (as they cover two
          // 1-MiB areas), so increase chip-id by 2
@@ -440,8 +454,23 @@ index 8a30852..2fa0862 100644
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
+@@ -480,8 +514,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+     // Since we only support 2 MiB chips anyway, we fill the bitmask with 1s
+     // corresponding to the number of chips that were found.
+     int refresh_multibanks = (1 << (chip_id >> 1)) - 1;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    boot_refresh_enable(RI_REFRESH_AUTO | RI_REFRESH_OPTIMIZE | RI_REFRESH_CLEANDELAY(52) |
++                        RI_REFRESH_DIRTYDELAY(54) | RI_REFRESH_MULTIBANK(refresh_multibanks),
++                        total_memory);
++#else
+     *RI_REFRESH = RI_REFRESH_AUTO | RI_REFRESH_OPTIMIZE | RI_REFRESH_CLEANDELAY(52) | RI_REFRESH_DIRTYDELAY(54) | RI_REFRESH_MULTIBANK(refresh_multibanks);
+     (void)*RI_REFRESH; // A dummy read seems necessary
++#endif
+ 
+     return total_memory;
+ }
 diff --git a/boot/rdram.h b/boot/rdram.h
-index 87606fc..816e458 100644
+index 87606fcf..816e4588 100644
 --- a/boot/rdram.h
 +++ b/boot/rdram.h
 @@ -5,6 +5,8 @@

@@ -68,6 +68,7 @@ batch_config_rom_offset := 8126464
 memtest64_rom_offset := 8257536
 memtest64_objects := build/memtest64/entry.o build/memtest64/soak.o build/memtest64/screen.o
 rom_batch_config := $(if $(strip $(ACCU64_SKIP_TESTS)),build/batch_config.bin)
+boot_refresh_origin := $(if $(filter 1,$(ACCU64_BOOT_REFRESH_ORIGIN)),1,0)
 
 ifeq ($(N64_ROM_ELFCOMPRESS),0)
 # The uncompressed ELF would overlap the fixed PI fixture at the front.
@@ -79,7 +80,7 @@ else
 rom_first_file = --align 256 $<.stripped
 endif
 
-.PHONY: all force-batch-config force-build-id force-rdk-revision force-test-registry
+.PHONY: all force-batch-config force-boot-refresh-origin force-build-id force-rdk-revision force-test-registry
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
@@ -159,7 +160,13 @@ build/rdk-revision: force-rdk-revision
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config
+build/boot-refresh-origin: force-boot-refresh-origin
+	@mkdir -p $(@D)
+	@printf '%s\n' "$(boot_refresh_origin)" > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+
+build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)
 	git -C rdk archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/rdk-revision)" boot
@@ -171,8 +178,10 @@ build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h tests/boot_rdram/b
 	cp tests/boot_rdram/tlb_capture.inc $(ipl3_boot)/
 	cp tests/boot_rdram/tlb_packet.h $(ipl3_boot)/boot_tlb_packet.h
 	cp src/boot_ipl3.h $(ipl3_boot)/accu64_boot_ipl3.h
+	cp src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc $(ipl3_boot)/
 	rm $(ipl3_image)
-	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0
+	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0 \
+	    ACCU64_BOOT_CFLAGS="$(if $(filter 1,$(boot_refresh_origin)),-DACCU64_BOOT_REFRESH_ORIGIN -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes))"
 	@python3 -c 'import hashlib, pathlib, sys; sys.exit(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()[64:4096]).hexdigest() != sys.argv[2])' $(ipl3_image) $(ipl3_trampoline_sha256) \
 	    || { echo "IPL3 does not contain the pinned signed RDK development trampoline" >&2; exit 1; }
 	cp $(ipl3_image) $@

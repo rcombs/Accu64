@@ -2,6 +2,12 @@
 #include "boot_rdram_packet.h"
 #include "tlb_capture.inc"
 
+_Static_assert((0xa0000000u | (PROBE_BASE + BOOT_CURRENT_OFFSET)) +
+                   sizeof(struct accu_ipl3_current) <= ACCU_IPL3_REFRESH_ADDRESS &&
+               ACCU_IPL3_REFRESH_ADDRESS + sizeof(struct accu_ipl3_refresh) <=
+                   (0xa0000000u | (PROBE_BASE + BOOT_TLB_OFFSET)),
+               "Refresh ledger must fit between the current calibration and TLB ledgers");
+
 static void postpone_bank_clear(int chip_id, bool last)
 {
     (void)chip_id;

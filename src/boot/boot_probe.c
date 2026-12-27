@@ -112,36 +112,18 @@ const struct accu_test_meta accu_meta_1351 = {
     .service = &service_1351
 };
 
-const struct accu_test_meta accu_meta_1352 = {
+const struct accu_test_meta boot_capture_meta = {
     .capture = accu_boot_probe_data
 };
 
-const struct accu_test_meta accu_meta_1353 = {
-    .capture = accu_boot_probe_data
+static const uint32_t count_refresh_profiles[] = {
+    ACCU_IPL3_REFRESH_IMMEDIATE, ACCU_IPL3_REFRESH_DELAYED,
 };
-
-const struct accu_test_meta accu_meta_1354 = {
-    .capture = accu_boot_probe_data
+static const struct accu_parameters count_parameters = {
+    .values = count_refresh_profiles, .value_count = sizeof count_refresh_profiles / sizeof *count_refresh_profiles,
 };
-
 const struct accu_test_meta accu_meta_1355 = {
-    .capture = accu_boot_probe_data
-};
-
-const struct accu_test_meta accu_meta_1356 = {
-    .capture = accu_boot_probe_data
-};
-
-const struct accu_test_meta accu_meta_1357 = {
-    .capture = accu_boot_probe_data
-};
-
-const struct accu_test_meta accu_meta_1358 = {
-    .capture = accu_boot_probe_data
-};
-
-const struct accu_test_meta accu_meta_1359 = {
-    .capture = accu_boot_probe_data
+    .capture = accu_boot_probe_data, .parameters = &count_parameters,
 };
 
 const struct accu_test_meta accu_meta_2501 = {
@@ -172,14 +154,14 @@ ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     ACCU_OBSERVATION(175, "boot.to-suite-start (ms)", elapsed_since_boot, .meta = &accu_meta_175),
     {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start, .meta = &accu_meta_1350},
     {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias, .meta = &accu_meta_1351},
-    {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop, .meta = &accu_meta_1352},
-    {ACCU_BOOT_PHASE, "boot.phase-drift", phase, .meta = &accu_meta_1353},
-    {ACCU_BOOT_RETRACE_SI, "boot.first-retrace-si", retrace, .meta = &accu_meta_1354},
+    {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop, .meta = &boot_capture_meta},
+    {ACCU_BOOT_PHASE, "boot.phase-drift", phase, .meta = &boot_capture_meta},
+    {ACCU_BOOT_RETRACE_SI, "boot.first-retrace-si", retrace, .meta = &boot_capture_meta},
     {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test, .meta = &accu_meta_1355},
-    {ACCU_BOOT_RDRAM, "boot.preclear-rdram", rdram, .meta = &accu_meta_1356},
-    {ACCU_BOOT_MODE_AUTO, "memory.rdram-mode-auto", mode_auto, .meta = &accu_meta_1357},
-    {ACCU_BOOT_MODE_SETTLE, "memory.rdram-mode-settle", mode_settle, .meta = &accu_meta_1358},
-    {ACCU_BOOT_MODE_ACCESS, "memory.rdram-mode-access", mode_access, .meta = &accu_meta_1359},
+    {ACCU_BOOT_RDRAM, "boot.preclear-rdram", rdram, .meta = &boot_capture_meta},
+    {ACCU_BOOT_MODE_AUTO, "memory.rdram-mode-auto", mode_auto, .meta = &boot_capture_meta},
+    {ACCU_BOOT_MODE_SETTLE, "memory.rdram-mode-settle", mode_settle, .meta = &boot_capture_meta},
+    {ACCU_BOOT_MODE_ACCESS, "memory.rdram-mode-access", mode_access, .meta = &boot_capture_meta},
     ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full, .flags = ACCU_TEST_QUIET | ACCU_TEST_REOPEN_DISPLAY),
     {2501, "boot.rdram-current-trials", accu_boot_current_test, .meta = &accu_meta_2501},
     {0},

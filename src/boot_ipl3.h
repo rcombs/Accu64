@@ -7,6 +7,7 @@
 #define ACCU_IPL3_MODE_ADDRESS 0xa4000028
 #define ACCU_IPL3_MODE_MAGIC 0x41554d31
 #define ACCU_IPL3_CLEAR_FROM 0x40
+#define ACCU_IPL3_REFRESH_ADDRESS 0xa03e6280
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -17,6 +18,27 @@ struct accu_ipl3_count {
 
 struct accu_ipl3_mode {
     uint32_t magic, installed, command[4];
+};
+
+enum {
+    ACCU_IPL3_REFRESH_MAGIC = 0x42524631, /* BRF1 */
+    ACCU_IPL3_REFRESH_IMMEDIATE = 1,
+    ACCU_IPL3_REFRESH_DELAYED = 2,
+    ACCU_IPL3_REFRESH_DELAY = 900,
+    ACCU_IPL3_REFRESH_READS = 192,
+    ACCU_IPL3_REFRESH_BANK = 1u << 16,
+    ACCU_IPL3_REFRESH_AUTO = 1u << 17,
+};
+
+struct accu_ipl3_refresh_read {
+    uint32_t before, value, after;
+};
+
+struct accu_ipl3_refresh {
+    uint32_t magic, profile, nreads, first, before_wait, before_reset, after_reset;
+    uint32_t vi_control, vi_h_sync, vi_v_sync, sp_status, sp_dma_full, sp_dma_busy;
+    uint32_t enable_before, enable_value;
+    struct accu_ipl3_refresh_read reads[ACCU_IPL3_REFRESH_READS];
 };
 
 enum {
