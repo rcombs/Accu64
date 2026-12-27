@@ -90,10 +90,9 @@ static bool scs_prepare_cart(struct scs_packet *p)
     return !(*PI_STATUS & 15);
 }
 
-static void scs_measure(const struct scs_packet *p, struct scs_row *r)
+static bool scs_prepare(struct scs_row *r, uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
 {
-    uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
-    memcpy(code, scs_body, sizeof code);
+    memcpy(code, scs_body, SCR_BODY_BYTES);
     if (r->source != SCS_SOURCE) {
         code[1] = (code[1] & 0xffff0000u) | (r->source >> 16);
         code[2] = (code[2] & 0xffff0000u) | (r->source & 0xffffu);
@@ -105,7 +104,7 @@ static void scs_measure(const struct scs_packet *p, struct scs_row *r)
     if (store)
         code[SCS_STORE_OFF / 4] = scs_slots[copy ? 2 : 1];
     volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
-    for (unsigned i = 0; i < sizeof code / sizeof *code; ++i)
+    for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
         target[i] = code[i];
     for (int i = -1; i <= SCS_WORDS; ++i) {
         scs_source[i] = scs_word(i + 1);
@@ -119,13 +118,23 @@ static void scs_measure(const struct scs_packet *p, struct scs_row *r)
     r->pi[0] = *PI_STATUS;
     if (!cbi_halted(r->sp[0]) || (r->pi[0] & 15)) {
         r->flags = SCR_BAD_SETUP;
-        return;
+        return false;
     }
+    return true;
+}
+
+static void scs_launch(uint32_t pc, uint32_t origin, unsigned phase)
+{
     /* The warm caller acquires the rising BANK bracket and last RAM
        primer after setup. The SP image uses registers
        alone except for the uncached data operations in the loop. */
     ((void (*)(struct scr_live *, uintptr_t, uint32_t, unsigned))SCR_RUNNER)
-        (&SCR_LIVE, r->pc, p->origin, r->phase);
+        (&SCR_LIVE, pc, origin, phase);
+}
+
+static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
+                        const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
+{
     r->s = SCR_LIVE.sample;
     r->terminal = SCR_LIVE.early_copy;
     r->sp[1] = *cbi_sp_status;
@@ -138,7 +147,7 @@ static void scs_measure(const struct scs_packet *p, struct scs_row *r)
     const uint32_t stamps[] = {s->open[0], s->open[1], s->open[2], s->close[0], s->close[1], s->close[2]};
     const unsigned half = s->open[1] - s->open[0] - 1;
     if (!accu_count_phase_cycles(stamps, &r->clocks) ||
-        2 * ((s->open[2] - p->origin) % 3) + half != r->phase)
+        2 * ((s->open[2] - origin) % 3) + half != r->phase)
         r->flags |= SCR_BAD_PHASE;
     if (s->edge[1] - s->edge[0] > 96 || s->open[2] - s->edge[1] < SCR_AGE ||
         s->open[2] - s->edge[0] > SCR_AGE + 128 ||
@@ -148,12 +157,13 @@ static void scs_measure(const struct scs_packet *p, struct scs_row *r)
     if (r->sp[0] != r->sp[1] || r->pi[0] != r->pi[1])
         r->flags |= SCR_BAD_SETUP;
 
+    const bool load = scs_loads(r->arm), store = scs_stores(r->arm), copy = r->arm == SCS_COPY;
     uint32_t sum = 0;
     for (int i = -1; i <= SCS_WORDS; ++i) {
         const uint32_t seed = scs_word(i + 1);
         uint32_t dest = ~seed;
         if (i >= 0 && i < (int)r->count) {
-            const uint32_t word = r->source == SCS_SOURCE ? seed : SCS_CART_FIRST + (p->cart_first + i) * SCS_CART_STEP;
+            const uint32_t word = r->source == SCS_SOURCE ? seed : SCS_CART_FIRST + (cart_first + i) * SCS_CART_STEP;
             sum += load ? word : SCR_PRIME_WORD;
             if (store)
                 dest = copy ? word : SCR_PRIME_WORD;
@@ -163,9 +173,19 @@ static void scs_measure(const struct scs_packet *p, struct scs_row *r)
     }
     if (s->marker != sum || s->early != SCR_SENTINEL)
         r->flags |= SCR_BAD_WORD;
-    for (unsigned i = 0; i < sizeof code / sizeof *code; ++i)
+    const volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
+    for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
         if (target[i] != code[i])
             r->flags |= SCR_BAD_CODE;
+}
+
+static void scs_measure(const struct scs_packet *p, struct scs_row *r)
+{
+    uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
+    if (scs_prepare(r, code)) {
+        scs_launch(r->pc, p->origin, r->phase);
+        scs_collect(r, p->origin, p->cart_first, code);
+    }
 }
 
 static bool scs_matched(const struct scs_row *rows)
@@ -184,7 +204,7 @@ static bool scs_matched(const struct scs_row *rows)
     return lower <= upper;
 }
 
-static bool scs_timing(const struct scs_packet *p, const struct scs_row *r, unsigned cut)
+static bool scs_timing(const struct scs_row *r, bool cart, bool cart_scored, unsigned cut)
 {
     /* Direct NTSC calibration at all six guarded phases. Count runs
        at half PClock (VR4300 UM §6.3.3). The 64-word body can acquire
@@ -193,8 +213,7 @@ static bool scs_timing(const struct scs_packet *p, const struct scs_row *r, unsi
     const struct scr_sample *const s = &r->s;
     if (s->late - s->open[2] != entry[r->phase] || s->gpr - r->terminal != 150)
         return false;
-    const bool cart = r->source == p->cart;
-    if (r->count == SCS_WORDS || (cart && scs_loads(r->arm) && !p->cart_scored))
+    if (r->count == SCS_WORDS || (cart && scs_loads(r->arm) && !cart_scored))
         return true;
 
     /* Measured totals at 1, 4 and 16, normalized to phase zero.
@@ -297,7 +316,7 @@ static void scs_run(struct accu_result *result, unsigned profile)
     for (unsigned i = 0; i < p->complete; ++i) {
         struct scs_row *const row = &p->rows[i];
         const unsigned k = profile == SCS_REVERSE ? SCS_ROWS - 1 - i : i;
-        if (!row->flags && !scs_timing(p, row, k / SCS_ARMS % SCS_COUNTS)) {
+        if (!row->flags && !scs_timing(row, row->source == p->cart, p->cart_scored, k / SCS_ARMS % SCS_COUNTS)) {
             row->flags |= CBI_BAD_TIMING;
             p->flags |= CBI_BAD_TIMING;
         }

@@ -13,6 +13,8 @@
 #define SCR_MAX_GAP     8
 #define SCR_TAG         0x54bc
 #define SCR_AGE         384
+#define SCR_STROBE_STEPS 7
+#define SCR_STROBE_STEP  3
 
 #define SCR_OPEN        0
 #define SCR_CLOSE       12

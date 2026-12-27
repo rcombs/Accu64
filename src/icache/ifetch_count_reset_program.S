@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.uncached_count_reset,"a",@progbits
     .balign 32
-    .globl scr_runner
+    .globl scr_runner, scr_phase_target, scr_strobe_gate
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -53,6 +53,7 @@ scr_runner:
     bltz    $t0,3b
      nop
     lui     $t9,SCR_RUNNER>>16
+scr_phase_target:
     ori     $t9,$t9,(SCR_RUNNER & 0xffff)+(.Lgate-scr_runner)+20
     accu_count_phase_jump $a2
 
@@ -122,6 +123,16 @@ scr_runner:
     ld      $s5,SCR_SAVED+48($t0)
     ld      $s6,SCR_SAVED+56($t0)
     jr      $ra
+     nop
+    /* The strobe scope substitutes the phase target only. Additional
+       NOPs sit in the existing warm image padding and enter .Lopen
+       through the same branch and delay slot as the original runway. */
+    .balign 32
+    .rept 5 + (SCR_STROBE_STEPS - 1) * SCR_STROBE_STEP
+    nop
+    .endr
+scr_strobe_gate:
+    b       .Lopen
      nop
     .org scr_runner+SCR_RUN_BYTES
 
