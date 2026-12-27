@@ -3944,6 +3944,44 @@ python3 -B tools/check_sp_write_boundary.py forward.bin reverse.bin --reciprocal
 
 [Original-console qualification](qualification/rsp-dma.md#rwb1-contained-sp-row-rearm-by-stride)
 
+#### Bounded SP register polls
+
+RPF1 uses #2536 parameters `0x1b` and `0x1c`. Each outbound
+descriptor transfers 128 rows of 2048 bytes with SKIP zero
+from IMEM. It starts at one of four offsets from physical
+`0x400000` (`0x000`, `0x008`, `0x088`, `0x408`).
+The original RSW1 cache address, prepared `0x400000` primer,
+blank VI state, DPC-relative opening and rising BANK bracket
+set the launch context.
+
+The natural arm gives the first FULL loop a budget of 1, 2, 4,
+16 or 256 polls. Its original FULL branch must see the queue
+occupied through the final read. The bounded path returns after
+two offers. The fixed-trip FULL controls use budgets of 1 and
+256 with zero, one or two real offers and the same instruction
+positions. BUSY and equal-length NOP controls take 256 trips
+at the two endpoint placements. The iteration counter controls
+all forced visits.
+
+The packet keeps both WR_LEN brackets and the first and final
+poll brackets. Opening-to-opening and closing-to-closing intervals
+separate the first reply from later cadence. The first load
+bracket includes outstanding posted setup, the register request
+and its reply. The corresponding NOP work and the suppressed
+offer controls vary those contributions in matched layouts.
+Payload, inactive destination, guard and terminal cursor checks
+run after drain, outside the recorded interval.
+[VR4300 User's Manual, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[RSP Programmer's Guide, DMA registers](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rpf1-forward.z64 2536 0x1b
+python3 -B tools/scope_mailbox.py select accu64.z64 rpf1-reverse.z64 2536 0x1c
+python3 -B tools/check_sp_full_cadence.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[Original-console qualification](qualification/rsp-dma.md#rpf1-bounded-sp-register-polls)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
