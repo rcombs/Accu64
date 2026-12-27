@@ -1,0 +1,42 @@
+#ifndef ACCU64_VI_FETCH_PRIORITY_LAYOUT_H
+#define ACCU64_VI_FETCH_PRIORITY_LAYOUT_H
+
+#define VFP_MAX_STEPS 4
+#define VFP_STEP_AGE 0
+#define VFP_STEP_OP 4
+#define VFP_STEP_ADDR 8
+#define VFP_STEP_HI 12
+#define VFP_STEP_LO 16
+#define VFP_STEP_OPEN 20
+#define VFP_STEP_CLOSE 24
+#define VFP_STEP_VALUE 28
+#define VFP_STEP_BYTES 32
+
+#define VFP_COUNT 128
+#define VFP_BEAM_LO 132
+#define VFP_BEAM_HI 136
+#define VFP_BEAM_BEFORE 140
+#define VFP_BEAM_AT 144
+#define VFP_RI_LO 148
+#define VFP_RI_HI 152
+#define VFP_RI_BEFORE 156
+#define VFP_RI_AT 160
+#define VFP_STOP_LO 164
+#define VFP_STOP_HI 168
+#define VFP_STOP_LINE 172
+#define VFP_DONE 176
+#define VFP_CLOCK_BYTES 180
+
+#define VFP_OPEN_LINE 160
+#define VFP_STOP_AT 164
+
+#define VFP_SHAM 0
+#define VFP_DONOR 1
+#define VFP_INCUMBENT 2
+#define VFP_FOLLOW 3
+#define VFP_CPU 4
+#define VFP_LOCAL 5
+#define VFP_STATUS 6
+#define VFP_XOR 0x4a5d
+
+#endif

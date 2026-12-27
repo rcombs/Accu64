@@ -212,3 +212,4 @@ dbus_reply accu_dbus_reply_tests
 rdram_cpu_sp_pending accu_rdram_cpu_sp_pending_tests
 rdram_parcel_yield accu_rdram_parcel_yield_tests
 rdp_request_class accu_rdp_request_class_tests
+vi_fetch_priority accu_vi_fetch_priority_tests

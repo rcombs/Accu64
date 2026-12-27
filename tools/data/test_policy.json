@@ -1752,6 +1752,7 @@
     {"id": 4023, "name": "rdram.cpu-sp-pending", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4024, "name": "rdram.parcel-yield", "flags": 16, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4025, "name": "rdram.cpu-request-class-grants", "flags": 24593, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 4026, "name": "rdp.rdram-request-classes", "flags": 16400, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 4026, "name": "rdp.rdram-request-classes", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 4027, "name": "vi.fetch-priority", "flags": 16384, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
