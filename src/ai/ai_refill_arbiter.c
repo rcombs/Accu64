@@ -13,19 +13,19 @@ enum {
     ID = 4028, MAGIC = 0x41465231, /* AFR1 */
     PAGE = 0x1d0000, PAGE_BYTES = 0x800, PRIMARY = 0x680, SUCCESSOR = 0x720,
     CPU_OFFSET = 0x280, SP_OFFSET = 0x2c0, PRIME = 0x1d3040, DMEM = 0xd00,
-    RATE = 1520, PRECISION = 22, GUARD = 0x69784219, CPU_TAG = 0xab421cd3,
+    RATE = 1520, PRECISION = 15, GUARD = 0x69784219, CPU_TAG = 0xab421cd3,
     SP_TAG = 0xb921af64, SP_SECOND = 0x392ed5c8, PRIME_TAG = 0x37fd549b,
     RI = 0xa4700010, BANK = 0x10000, REFRESH = 0x20000, MI_AI = 4,
-    LIMIT = 45000, ROWS = 966,
+    LIMIT = 45000, ROWS = 978,
 };
 enum { EMPTY, DELAY, PREFILL, STEADY_SAME, STEADY_SEAM, LOW_SINGLE, PROMOTE, STATES };
-enum { DONOR, LEN, STATUS, IRQ, ROW, SOFT_CPU, LOCAL, CPU_HISTORY, SP_HISTORY };
+enum { DONOR, LEN, STATUS, IRQ, ROW, SOFT_CPU, LOCAL, CPU_HISTORY, SP_HISTORY, FOCUSED_ROW, FOCUSED_DONOR };
 enum { BAD_SETUP = 1, BAD_CLOCK = 2, BAD_AI = 4, BAD_SP = 8, BAD_TAG = 16 };
 #define FIFO UINT32_C(0xc0000000)
 
 struct plan {
     int32_t sp_age;
-    uint32_t tap_addr, tap_age, length, next, origin, phase, prime;
+    uint32_t tap_addr, tap_age, length, next, origin, phase, prime, dac_gate;
 };
 struct clock {
     uint32_t bank_lo, bank_hi, bank_ok, open[3], offer_lo, offer_hi, sp_lo, sp_hi;
@@ -44,6 +44,7 @@ struct row {
     uint32_t drained, last_status, last_len, raw_mi, ack;
     uint32_t sp_status, sp_cursor, sample0, sample1;
     uint32_t delay_lo, delay_hi, flags;
+    uint32_t first_drain_status, first_drain_len, first_drain_mi;
 };
 struct packet {
     uint32_t magic, version, profile, count, flags, stride, origin, h, v, vi_status;
@@ -56,8 +57,8 @@ struct packet {
 #define CODE ACCU_SCRATCH_ARRAY(grant_inc_code, uint32_t)
 #define COUNT(x) (sizeof (x) / sizeof *(x))
 
-_Static_assert(offsetof(struct clock, dac_hi) == AFR_DAC_HI && offsetof(struct plan, prime) == AFR_PRIME &&
-               sizeof(struct row) == 208 && sizeof PACKET <= ACCU_probe_packet_BYTES,
+_Static_assert(offsetof(struct clock, dac_hi) == AFR_DAC_HI && offsetof(struct plan, dac_gate) == AFR_DAC_GATE &&
+               sizeof(struct row) == 220 && sizeof PACKET <= ACCU_probe_packet_BYTES,
                "AFR1 worker and packet layout");
 
 extern const uint32_t accu_afr_image[], accu_afr_end[], accu_afr_open[], accu_afr_offer[];
@@ -128,20 +129,42 @@ static void seed_endpoints(const struct row *r, uint32_t first, uint32_t last)
 
 static bool drain_ai(struct row *r, bool expected)
 {
-    const uint32_t start = TICKS_READ();
-    do {
+    static const uint16_t cuts[] = {24000, 32000, 50000};
+    const uint32_t anchor = r->key.state == DELAY ? r->delay_hi : r->clock.offer_hi;
+    /* Leave the final fetches and serialization undisturbed before the
+       first poll. Take separate checkpoints if the FIFO is still busy. */
+    for (unsigned i = 0; i < COUNT(cuts); ++i) {
+        if (expected)
+            while (TICKS_READ() - anchor < cuts[i]) {}
         r->last_status = ai[3];
         r->last_len = ai[1];
         r->raw_mi = *mi;
         r->drained = TICKS_READ();
-        if (!(r->last_status & FIFO) && !r->last_len)
+        if (!i) {
+            r->first_drain_status = r->last_status;
+            r->first_drain_len = r->last_len;
+            r->first_drain_mi = r->raw_mi;
+        }
+        if (!expected || (!(r->last_status & FIFO) && !r->last_len))
             break;
-    } while (r->drained - start < LIMIT);
+    }
     ai[3] = 0;
     fence();
     r->ack = *mi;
     return !(r->last_status & FIFO) && !r->last_len &&
            !!(r->raw_mi & MI_AI) == expected && !(r->ack & MI_AI);
+}
+
+static unsigned divider_target(const struct packet *p, const struct schedule *k)
+{
+    if (k->mode != FOCUSED_ROW && k->mode != FOCUSED_DONOR)
+        return p->profile == ACCU_RECIPROCAL_FORWARD || p->profile == ACCU_RECIPROCAL_REVERSE
+            ? (k->pair ? 0x80380 : 0x002a0) : 0;
+    if (k->state == STEADY_SAME)
+        return 0x802d4;
+    if (k->state == STEADY_SEAM)
+        return 0x8019c;
+    return k->pair ? 0x00258 : 0x90418;
 }
 
 static unsigned score(struct row *r, uint32_t origin)
@@ -152,7 +175,7 @@ static unsigned score(struct row *r, uint32_t origin)
     const uint32_t val = c->value ^ AFR_XOR;
     const bool active = k->state >= PREFILL;
     const bool use_sp = k->sp_age != AFR_SP_OFF;
-    const bool history_prime = k->mode >= CPU_HISTORY;
+    const bool history_prime = k->mode == CPU_HISTORY || k->mode == SP_HISTORY;
     const bool early_sp_tap = k->mode == LOCAL && k->sp_age >= 0 && (uint32_t)k->sp_age == k->age;
     const uint32_t tap_delay = early_sp_tap ? c->tap_lo - c->sp_hi : c->tap_lo - c->offer_hi - k->age;
     unsigned error = 0;
@@ -178,9 +201,9 @@ static unsigned score(struct row *r, uint32_t origin)
         !intact_pcm(r->pcm, AFR_PRIMARY_BYTES, k->state) ||
         !intact_pcm(r->next, AFR_NEXT_BYTES, k->state + 3))
         error |= BAD_TAG;
-    if ((k->mode == ROW || k->mode == SOFT_CPU || k->mode >= CPU_HISTORY) && val != CPU_TAG)
+    if ((k->mode == ROW || k->mode == SOFT_CPU || k->mode == FOCUSED_ROW || history_prime) && val != CPU_TAG)
         error |= BAD_TAG;
-    if ((k->mode == DONOR && val) || (k->mode == LOCAL && val != GUARD && val != SP_TAG))
+    if (((k->mode == DONOR || k->mode == FOCUSED_DONOR) && val) || (k->mode == LOCAL && val != GUARD && val != SP_TAG))
         error |= BAD_TAG;
     if ((r->sp_status & 0xd) != 1 || r->sp_cursor != (use_sp ? r->sp + 8 : r->sp_before) ||
         r->sample0 != (use_sp ? SP_TAG : GUARD) || r->sample1 != (use_sp ? SP_SECOND : GUARD) ||
@@ -199,6 +222,11 @@ static void visit(struct packet *p, struct schedule k)
     struct row *const r = &p->rows[p->count++];
     memset(r, 0, sizeof *r);
     r->key = k;
+    /* Match the idle separation of the sequential address-carry fixture. */
+    if (p->count > 1) {
+        const uint32_t idle = r[-1].drained;
+        while (TICKS_READ() - idle < TICKS_FROM_MS(1)) {}
+    }
     /* Each pair adjoins a 2 KiB boundary. The seam arm starts exactly
        two qwords before it, whereas the same-page control stays below
        it. The short successor is wholly on the other page. */
@@ -216,7 +244,7 @@ static void visit(struct packet *p, struct schedule k)
        calibrated row. Its tagged transfer is the last external access
        before the probe. */
     const bool prime_upper = k.mode == SP_HISTORY ? !k.last : k.last;
-    r->prime = k.mode >= CPU_HISTORY ? (prime_upper ? last : first) + CPU_OFFSET : PRIME;
+    r->prime = k.mode == CPU_HISTORY || k.mode == SP_HISTORY ? (prime_upper ? last : first) + CPU_OFFSET : PRIME;
     seed_endpoints(r, first, last);
     r->idle_status = ai[3];
     r->idle_len = ai[1];
@@ -224,7 +252,7 @@ static void visit(struct packet *p, struct schedule k)
     r->sp_before = sp[1];
 
     uint32_t *const slot = CODE + (accu_afr_tap - accu_afr_image);
-    *(volatile uint32_t *)UncachedAddr(slot) = k.mode == DONOR ? 0x0000c825u : *accu_afr_tap; /* OR t9,zero,zero. */
+    *(volatile uint32_t *)UncachedAddr(slot) = (k.mode == DONOR || k.mode == FOCUSED_DONOR) ? 0x0000c825u : *accu_afr_tap; /* OR t9,zero,zero. */
     fence();
     inst_cache_hit_invalidate(slot, sizeof *slot);
     const uint32_t addr = k.mode == LEN ? 0xa4500004 : k.mode == STATUS ? 0xa450000c :
@@ -235,6 +263,7 @@ static void visit(struct packet *p, struct schedule k)
         .length = k.state >= PREFILL ? AFR_PRIMARY_BYTES : 0,
         .next = k.state == PROMOTE ? r->next : 0,
         .origin = p->origin, .phase = k.pair * 2, .prime = KSEG1(r->prime),
+        .dac_gate = divider_target(p, &k),
     };
     r->beam = vi[4];
     r->ri_before = REG(RI);
@@ -243,7 +272,6 @@ static void visit(struct packet *p, struct schedule k)
 
     const uint32_t start = TICKS_READ();
     while (sp[6] && TICKS_READ() - start < LIMIT) {}
-    r->ri_after = REG(RI);
     r->sp_status = sp[4];
     r->sp_cursor = sp[1];
     r->sample0 = dmem[DMEM / 4];
@@ -258,6 +286,9 @@ static void visit(struct packet *p, struct schedule k)
     }
     if (!drain_ai(r, k.state != EMPTY))
         r->flags |= BAD_AI;
+    /* A read of RI shares an interface with the outstanding DMA. Keep
+       the endpoint read after the descriptor, as well as after SP. */
+    r->ri_after = REG(RI);
     r->flags |= score(r, p->origin);
     p->flags |= r->flags;
 }
@@ -354,7 +385,7 @@ static void sweep(struct packet *p, bool compact)
     /* The mirrored AI-only prefill calibrates the row witness on both
        sides even when the main reciprocal schedule uses just one of
        those sides for its live SP comparison. */
-    if (!compact)
+    if (!compact) {
         for (unsigned n = 0; n < 2; ++n)
             for (unsigned a = 0; a < 2; ++a)
                 for (unsigned r = 0; r < 2; ++r) {
@@ -365,6 +396,26 @@ static void sweep(struct packet *p, bool compact)
                         .age = order(a, 2, reverse) ? 180 : 112, .sp_age = AFR_SP_OFF,
                     });
                 }
+    }
+}
+
+static void focused_tails(struct packet *p)
+{
+    static const struct schedule cases[] = {
+        {.state = PROMOTE, .pair = 0, .last = 0, .age = 11600, .sp_age = 11536},
+        {.state = PROMOTE, .pair = 1, .last = 1, .age = 4800, .sp_age = AFR_SP_OFF},
+        {.state = STEADY_SAME, .pair = 1, .last = 1, .age = 2200, .sp_age = 2136},
+        {.state = STEADY_SEAM, .pair = 1, .last = 1, .age = 2780, .sp_age = 2716},
+    };
+    const bool reverse = p->profile == ACCU_RECIPROCAL_REVERSE;
+    for (unsigned n = 0; n < COUNT(cases); ++n)
+        for (unsigned r = 0; r < 3; ++r) {
+            struct schedule k = cases[order(n, COUNT(cases), reverse)];
+            const unsigned i = order(r, 3, reverse);
+            k.mode = i ? FOCUSED_ROW : FOCUSED_DONOR;
+            k.probe = i == 2;
+            visit(p, k);
+        }
 }
 
 static void refill_arbiter(struct accu_result *result)
@@ -381,7 +432,7 @@ static void refill_arbiter(struct accu_result *result)
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
-    p->version = 1;
+    p->version = 3;
     p->profile = accu_test_argument();
     p->stride = sizeof *p->rows;
     p->rate = RATE;
@@ -409,8 +460,10 @@ static void refill_arbiter(struct accu_result *result)
         accu_install_code(CODE, accu_afr_image, bytes);
         const bool compact = !p->profile || p->profile == ACCU_RECIPROCAL_COMPACT;
         histories(p, compact);
+        if (!compact)
+            focused_tails(p);
         sweep(p, compact);
-        if (!p->flags && p->count != (compact ? 85u : 966u))
+        if (!p->flags && p->count != (compact ? 85u : ROWS))
             p->flags |= BAD_SETUP;
     }
     p->elapsed = TICKS_READ() - start;

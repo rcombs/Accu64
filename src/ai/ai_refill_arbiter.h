@@ -9,6 +9,7 @@
 #define AFR_ORIGIN 20
 #define AFR_PHASE 24
 #define AFR_PRIME 28
+#define AFR_DAC_GATE 32
 
 #define AFR_BANK_LO 0
 #define AFR_BANK_HI 4

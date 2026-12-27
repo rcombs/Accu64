@@ -28,6 +28,7 @@ accu_afr_image:
     lw      $s6,AFR_NEXT($a0)
     lw      $s7,AFR_ORIGIN($a0)
     lw      $a3,AFR_PHASE($a0)
+    lw      $fp,AFR_DAC_GATE($a0)
     lw      $a0,AFR_PRIME($a0)
     lui     $s0,0xa450
     lui     $s1,0xa404
@@ -42,14 +43,40 @@ accu_afr_image:
     /* The read-only rising BANK bracket precedes all AI and SP work.
        This prime is the last intentional RDRAM reference before the
        phase-selected opening (VR4300 User's Manual §6.3.3). */
+    ori     $ra,$zero,512
+.Lbank:
     sru_refresh_poll 2048
     move    $k0,$v0
     move    $k1,$t7
-    lw      $a0,0($a0)
-    mfc0    $ra,$9
+    lw      $t0,0($a0)
+    mfc0    $t1,$9
     lw      $at,12($s0)
-    mfc0    $fp,$9
-    xori    $a0,$a0,AFR_XOR
+    mfc0    $t2,$9
+    beqz    $fp,.Lbank_ready
+     nop
+
+    /* Acquire the divider slice before offering either descriptor.
+       Waiting occurs with both requesters idle and before any sampled
+       trial starts. The export records the divider actually observed. */
+    andi    $t3,$at,0xffff
+    andi    $t4,$fp,0xffff
+    subu    $t3,$t3,$t4
+    addiu   $t3,$t3,20
+    sltiu   $t3,$t3,41
+    beqz    $t3,.Lbank_next
+     lui    $t4,0xf
+    xor     $t5,$at,$fp
+    and     $t5,$t5,$t4
+    beqz    $t5,.Lbank_ready
+     nop
+.Lbank_next:
+    addiu   $ra,$ra,-1
+    bnez    $ra,.Lbank
+     nop
+.Lbank_ready:
+    move    $ra,$t1
+    move    $fp,$t2
+    xori    $a0,$t0,AFR_XOR
     addiu   $t9,$a2,.Lslide-accu_afr_image+20
     move    $a2,$v1
     accu_count_phase_jump $s7
