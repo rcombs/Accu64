@@ -4221,6 +4221,76 @@ and emulator identities are in
 `Accu64Validation/runs/rdram-cpu-sp-both-pending-b4e73094ed25-scoped/`.
 [Fixture and scope selectors](../contention.md#cpu-demand-behind-a-tagged-sp-dma).
 
+## CSC1 calibrated CPU and SP read visibility
+
+#4039 passes all 1,296 visits on each of two reciprocal direct
+SummerCart64 NTSC Expansion Pak cold boots. The compact
+scope passes all 144 visits. The unselected cartridge reports
+compact Default MATCH in 93.659 ms from USB dispatch to test
+end. The unchanged #4023/1 holdout passes all 1,296 visits.
+
+#4039 runs a separate 1,024-byte tagged owner at `0x1d1000`
+and retains #4023's CPU and follower words on pages `0x1d0000`
+and `0x1d0800`. The CPU worker is copied to `0x80216000`.
+Its release, dependent LW and independent probe are at
+`0x80216234`, `0x80216264` and `0x80216334`. The RSP's
+RD_LEN is at `0x5f8`, the three local samples at
+`0x998` through `0x9a0`, and its retirement marker at
+`0x9c0`. The guarded DPC origin sets opening phase 0 or 2.
+The reciprocal boot exchanges the phase assignment for each
+page placement. Both use stock refresh, a rising BANK bracket,
+and stopped VI with V_CURRENT zero.
+
+With programmed CPU age +36 and RSP wait 22, the CPU observes
+new data at +68 Count. The later FULL sample still sees the
+follower queued in a +85 to +111 aperture. The lower endpoint
+comes from the minimum scalar instruction path and the upper
+endpoint from the sticky Cause marker. The minimum separation
+from CPU use is 17 Count. With CPU age +87 and RSP wait 14,
+a FULL sample has already returned one and its sticky marker
+is visible before the +92 LW. This second order does not expose
+whether the follower stays queued through CPU ingress.
+
+The after-marker bounds for the independent live taps are 21–60
+Count wide. Two-sided Cause edges within those visits are 5–36
+Count wide. Both clocks are retained. Parked and owner-only
+visits before and after each sample calibrate how much the
+adjacent marker moves the observed latch edge. Across 336
+matched marker-free pairs per boot, neither the dependent CPU
+time nor the sampled local word changes. A BUSY-clear observer
+reads the completed follower tag before setting its separate
+retirement marker. Phase, early occupied and late published
+witnesses are scored in Default as well as in the extended runs.
+
+Of 128 live page-probe visits per boot, 96 have controls of
+both known orders at overlapping absolute and conservative
+post-retirement probe ages. The other 32 use a marker-free
+probe path and leave retirement age open in that visit. On
+the conflicting pages the CPU-first CPU-word probe takes
+21–22 Count and its SP-word probe takes 17–18 Count. SP-first
+reverses those bands. The same-page controls both span
+17–18 Count. At the matched cuts 54 probe comparisons have
+disjoint control bands, and 48 match one of those bands.
+These are row-history signatures. CPU ingress and next service
+remain unresolved.
+The mapped-DPC extension remains conditional on a witness
+that can establish that order.
+
+Pinned Ares passes both CSC1 scopes. Its sampled FULL, tail and
+tag values differ in 16 of 672 live local visits per boot. It
+assigns the same page signature in 41 of the 48 console-classified
+cuts per boot. Pinned Mupen64Plus completes every visit and fails the
+cursor or early queue/tag checks in 496 visits per selector.
+It differs in 144 of 672 live local values per boot. The exact
+same-ROM comparisons and component hashes are retained.
+
+The archive
+`Accu64Validation/runs/csp1-calibrated-read-order-ef91b6776b37-scoped/`
+contains the ROMs, both raw packets, compact and parent holdouts,
+signed comparisons and native lock. The addressed request
+SHA-256 is `a3e62c39e6dc86f7d7e0106d70df36db097832a2d080008f8c9fcde62017a0e7`.
+[Fixture, scope selectors and decoder](../contention.md#calibrated-cpu-and-sp-read-visibility).
+
 ## CBS1 early DPC command and a pending cartridge reply
 
 #4032 parameters `01` and `02` passed 584/584 visits on two
