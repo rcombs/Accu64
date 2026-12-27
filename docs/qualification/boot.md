@@ -671,6 +671,68 @@ The scoped ROMs, linked IPL3, raw packets and per-chip comparisons are
 in `Accu64Validation/runs/boot-auto-mode-cuts-a274d52670e0-scoped/`.
 [Fixture and decoder](../boot.md#ipl3-automatic-mode-search-cuts)
 
+#### Automatic MODE publication boundaries
+
+The v6 #1355 cut kept the original command, 256-iteration DMEM
+wait, two calls to the Stage 1 gated MODE reader and the automatic
+stop and restore checks. All 28 console boots passed, with four
+chips reaching code 8 on each. The ascending and descending selector sweeps used
+separate direct cold NTSC Expansion Pak boots. Each active profile
+enabled a single tap at a fixed IMEM instruction address. The enclosing
+Count stamps shared the early IPL3 reset epoch. Count is the
+measurement resolution for these cuts.
+
+The pre-store taps were 15 and 30 Count from the fixed opening
+on the console and both native engines. The console's post-store
+taps were 65 and 80 Count from the opening. The second post-store
+tap preceded the fixed wait-opening stamp by 15 Count on the
+console, 0–1 on ares and 0 on Mupen. The guest flagged native
+visits where those two stamps coincided. The missing interval
+appears between the second post-store tap and the wait-opening
+stamp. The shortfall is already present in the untapped and
+register-sham controls' store brackets. The longer native wait
+bracket nearly cancels it by the return from the wait.
+
+Across the moving-tap arms in both orders, the console's fixed
+enclosing bracket covered 13,084–13,089 Count and the whole trip
+covered 14,000–14,005 Count. The untapped bracket covered
+13,084–13,088 Count and the register sham covered 13,085–13,088.
+Matching by sweep order, chip, training target and the sampled
+six-bit response gave enclosing differences of −4 to +4 Count
+from the untapped control across 87 comparable visits.
+
+A separate discrepancy begins with the first gated read. The
+first and second return taps give these intervals from the fixed
+wait-return stamp, in Count.
+
+| Tap | Original console | ares | Mupen |
+| --- | ---: | ---: | ---: |
+| First gated return | 510 | 506 | 500 |
+| After saving the first word | 540 | 536 | 530 |
+| Second gated return | 1035 | 1026–1027 | 1015 |
+| One slot after the second return | 1050 | 1041–1042 | 1030 |
+| Two slots after the second return | 1065–1066 | 1056–1057 | 1045 |
+| After saving the second word | 1095 | 1086–1087 | 1075 |
+
+The first return is 4 Count early in ares and 10 early in Mupen.
+At the second return the deficit is 8–9 Count and 20 Count,
+respectively. Both gated reads contribute to the difference.
+Their individual load, gate-clear and return timings remain
+unresolved within each call. The raw words and decoded response
+from each cut are retained for comparison.
+
+The scoped record includes the exact linked Stage 1 disassembly,
+the movable tap addresses, all console and native packets and
+separate whole-boot stage and per-chip trial tables. The native
+runs used ares `d79efa2d` and Mupen `a707d6a9` with
+`N64_TRIAL_SP_FETCH_RI=1`. The archived original v5 ROM and current
+v5 selectors `0b` and `0c` passed. The stock compact Default
+#1355 row returned exact zero in 22.009 ms from the run command.
+The archive is
+`Accu64Validation/runs/boot-mode-publish-boundaries-8c791a69492a-scoped/`.
+
+[Fixture and decoder](../boot.md#ipl3-mode-publication-boundaries)
+
 #### Application-side refresh budget
 
 BCD1 v7 passed four direct cold NTSC Expansion Pak boots in A/B/B/A
