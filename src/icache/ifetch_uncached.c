@@ -467,6 +467,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_count_branch.inc"
 #include "ifetch_count_store.inc"
 #include "ifetch_count_two_stores.inc"
+#include "ifetch_sp_copy.inc"
 
 static void test(struct accu_result *result)
 {
@@ -480,6 +481,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter == SCS_FORWARD || parameter == SCS_REVERSE) {
+        scs_run(result, parameter);
+        return;
+    }
     if (parameter == CTS_FORWARD || parameter == CTS_REVERSE) {
         cts_run(result, parameter);
         return;
@@ -588,7 +593,7 @@ static void test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1457[] = {
-    {ACCU_IFETCH_VERTICAL_SCOPE, CTS_REVERSE, 4, "Scope"},
+    {ACCU_IFETCH_VERTICAL_SCOPE, SCS_REVERSE, 4, "Scope"},
 };
 
 static const struct accu_parameters parameters_1457 = {

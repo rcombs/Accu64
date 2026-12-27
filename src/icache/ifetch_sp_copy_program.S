@@ -1,0 +1,57 @@
+#include "ifetch_count_reset_layout.h"
+#include "ifetch_sp_copy_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.ifetch_sp_copy,"a",@progbits
+    .balign 32
+    .globl scs_body, scs_slots, scs_cart_words
+scs_body:
+    /* SCR1 supplies the iteration count and independent store value.
+       Only the source immediates and the two treatment words change. */
+    mfc0    $v1,$9
+    lui     $t1,SCS_SOURCE>>16
+    ori     $t1,$t1,SCS_SOURCE&0xffff
+    lui     $t2,SCS_DEST>>16
+    ori     $t2,$t2,SCS_DEST&0xffff
+    move    $t6,$s3
+    move    $a1,$zero
+    nop
+    .org scs_body+SCS_LOAD_OFF
+.Lloop:
+    or      $t0,$s6,$zero
+    addiu   $t1,$t1,4            /* Independent load-delay instruction (VR4300 UM §4.3). */
+    .org scs_body+SCS_STORE_OFF
+    or      $t8,$s6,$t2
+    addu    $a1,$a1,$t0
+    addiu   $t6,$t6,-1
+    bnez    $t6,.Lloop
+     addiu  $t2,$t2,4
+
+    .org scs_body+SCS_TERMINAL_OFF
+    mfc0    $a3,$9
+    sync                         /* VR4300 UM §3.1: load/store ordering, SYNC is a NOP. */
+    .rept 8
+    nop
+    .endr
+    .org scs_body+SCS_DRAIN_OFF
+    mfc0    $v0,$9
+    jr      $ra
+     nop
+    .org scs_body+SCR_BODY_BYTES
+scs_slots:
+    lw      $t0,0($t1)
+    sw      $s6,0($t2)
+    sw      $t0,0($t2)
+
+    /* Pick a full page-aligned read span at runtime, anywhere within
+       these immutable overlay bytes. No cartridge write is needed. */
+    .balign 16
+scs_cart_words:
+    .set scs_word, SCS_CART_FIRST
+    .rept SCS_CART_WORDS
+    .word scs_word
+    .set scs_word, scs_word+SCS_CART_STEP
+    .endr
+    .set pop
