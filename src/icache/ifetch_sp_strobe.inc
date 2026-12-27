@@ -123,18 +123,11 @@ static bool strobe_cadence(struct strobe_row *r, unsigned total, uint32_t initia
 
 static bool strobe_padding_quiet(const struct strobe_row *r)
 {
-    const struct scr_sample *s = &r->run.s;
-    const uint32_t terminal = r->run.terminal - s->edge[0];
-    const uint32_t drain = s->gpr - s->edge[0];
-    const unsigned gaps = (r->ordinals & 255) - ((r->ordinals >> 8) & 255);
-    const unsigned edge_width = s->edge[1] - s->edge[0];
-    for (unsigned k = 1; k <= gaps; ++k) {
-        const unsigned earliest = k * r->period[0] / STROBE_Q - 1;
-        const unsigned latest = (k * r->period[1] + STROBE_Q - 1) / STROBE_Q + edge_width + 1;
-        if (earliest <= drain && terminal <= latest)
-            return false;
-    }
-    return true;
+    const struct scr_sample *const s = &r->run.s;
+    /* This is relative to the lower launch BANK stamp. A fitted
+       opportunity anywhere before the padding tap can affect it. */
+    const int32_t earliest = (int32_t)(r->period[0] / STROBE_Q) - 1;
+    return scs_prefix_quiet(4 * earliest, s->gpr - s->edge[0]);
 }
 
 static void strobe_patch(unsigned clocks)
@@ -170,8 +163,8 @@ static void strobe_measure(struct strobe_packet *p, struct strobe_row *r)
         s->flags |= STROBE_CONTEXT_BAD;
     if (!s->flags) {
         /* Exact entry and 16-iteration predictions come from SCS1.
-           A BANK opportunity can intersect the padding at additional
-           lengths. Retain that interval separately when it can cross. */
+           Grade the padding split only when the entire prefix has
+           completed before a possible opportunity. */
         r->padding_scored = strobe_padding_quiet(r);
         struct scs_row check = *s;
         const unsigned cut = s->count == 16 ? 2 : 0;

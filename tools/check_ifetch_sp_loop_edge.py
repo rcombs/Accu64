@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 
 from check_ifetch_sp_fetch_isolation import interaction_slot
-from check_ifetch_sp_local_strobe import (GROUP, HEADER, MARK, MARKERS, VISIT, delta, fit_group,
-                                        read_group, triplets)
+from check_ifetch_sp_local_strobe import (GROUP, HEADER, LOOP_EDGE_SLOT, MARK, MARKERS, VISIT, delta,
+                                        fit_group, loop_edge_grade, read_group, triplets)
 from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
@@ -30,7 +30,7 @@ def plan(index):
     return phase, 31 + index // 2 % 2, 372 + 3 * (index // 4 % DWELLS), quiet
 
 
-def project(row, index, group, clock, line, check):
+def project(row, index, group, clock, line, check, version=1):
     phase, length, age, quiet = plan(index)
     total, opening_half, closing_half = triplets(row["opening"] + row["closing"])
     opening = row["opening"][2]
@@ -47,13 +47,17 @@ def project(row, index, group, clock, line, check):
 
     intervals = (delta(row["entry"], opening), delta(row["terminal"], row["entry"]),
                  delta(row["padding"], row["terminal"]), delta(row["closing"][0], row["padding"]))
+    grade = loop_edge_grade(edge, phase, length, row["arm"], row["pc"], group["horizontal"], total, intervals)
+    if check and version >= 2 and grade is False:
+        raise ValueError(f"SLE1 visit {row['index']} missed the slot {LOOP_EDGE_SLOT} timing")
     expected = (44 if phase == 0 else 45, 120 + 105 * length, 150, 2 if phase == 0 else 1)
     return dict(**row, quiet=quiet, programmed_bank_age=age, opening_half=opening_half, closing_half=closing_half,
                 entry_body_padding_return_count=intervals,
                 entry_body_padding_return_residual=[x - y for x, y in zip(intervals, expected, strict=True)],
                 excess_cpu=total - (632 + 210 * length),
                 strobe_interval_half_cpu=[str(x) for x in edge], edge_cpu=[float(x / 2) for x in edge],
-                rcpslot=interaction_slot(*edge), candidate_slots=list(range(edge[0] // 3, edge[1] // 3 + 1)))
+                rcpslot=interaction_slot(*edge), candidate_slots=list(range(edge[0] // 3, edge[1] // 3 + 1)),
+                slot_4678_grade=grade)
 
 
 def decode(data, check):
@@ -65,10 +69,10 @@ def decode(data, check):
     if len(data) != HEADER.size + GROUP.size + VISIT.size * VISITS + MARK.size * MARKERS:
         raise ValueError("Unexpected SLE1 packet length")
     _, version, profile, flags, elapsed, groups, *state = HEADER.unpack_from(data)
-    if data[:4] != b"SLE1" or version != 1 or profile not in PROFILES or groups > 1 or (
+    if data[:4] != b"SLE1" or version not in (1, 2) or profile not in PROFILES or groups > 1 or (
             mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid SLE1 packet header")
-    packet = dict(profile=profile, flags=flags, elapsed=elapsed, state=state, mailbox=mailbox)
+    packet = dict(version=version, profile=profile, flags=flags, elapsed=elapsed, state=state, mailbox=mailbox)
     if check and (groups != 1 or flags or state[4:6] != state[6:8] or state[8:] != [0, 0x03FF0000]
                   or mailbox and not passing_result(mailbox["result"])):
         raise ValueError(f"SLE1 selector {profile:#x} failed with {flags:#x}")
@@ -89,7 +93,7 @@ def decode(data, check):
             raise ValueError(f"SLE1 visit {row['index']} lost its setup witness")
     try:
         clock, lines = fit_group(group, VISITS)
-        group["fitted"] = [project(row, VISITS - 1 - i if profile == PROFILES[1] else i, group, clock, line, check)
+        group["fitted"] = [project(row, VISITS - 1 - i if profile == PROFILES[1] else i, group, clock, line, check, version)
                            for i, (row, line) in enumerate(zip(group["visits"], lines, strict=True))]
         group["clock"] = clock.report()
     except ValueError as exc:

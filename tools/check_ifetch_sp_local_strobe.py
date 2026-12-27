@@ -22,6 +22,7 @@ MARKERS = 183
 GROUP_SIZE = GROUP.size + VISITS * VISIT.size + MARKERS * MARK.size
 PROFILE = (0x54, 0x58)
 BANK = 0x10000
+LOOP_EDGE_SLOT = 4678
 
 
 def signed(n):
@@ -124,7 +125,17 @@ def fit_group(group, expected_visits=VISITS):
     return clock, lines
 
 
-def fit_visit(row, index, horizontal, base, origin, period, line, clock, check):
+def loop_edge_grade(edge, phase, length, arm, pc, horizontal, total, intervals):
+    """Grade only a fully resolved copy of the physical 32-trip arm."""
+    if (horizontal, pc, arm, length) != (4095, 0xA4001800, 0, 32) or phase not in (0, 3):
+        return None
+    if edge[0] // 3 != LOOP_EDGE_SLOT or edge[1] // 3 != LOOP_EDGE_SLOT:
+        return None
+    expected = (44, 3481, 149, 2) if phase == 0 else (45, 3480, 150, 1)
+    return total == 7352 and intervals == expected
+
+
+def fit_visit(row, index, horizontal, base, origin, period, line, clock, check, version=1):
     phase, length, arm = row["phase"], row["length"], row["arm"]
     lead, treatment = divmod(index, len(ARMS))
     expected_length = 16 if treatment == 0 else (31 if horizontal == 4095 else 24) + (treatment == 2)
@@ -143,6 +154,10 @@ def fit_visit(row, index, horizontal, base, origin, period, line, clock, check):
     body = delta(row["terminal"], row["entry"])
     pad = delta(row["padding"], row["terminal"])
     tail = delta(row["closing"][0], row["padding"])
+    intervals = entry, body, pad, tail
+    grade = loop_edge_grade(edge, phase, length, arm, row["pc"], horizontal, total, intervals)
+    if check and version >= 2 and grade is False:
+        raise ValueError(f"SCL1 visit {row['index']} missed the slot {LOOP_EDGE_SLOT} timing")
     landing_start = 4 * entry - 2 * opening_half
     # The landing has one raw Count tap. Keep both possible CPU halves.
     landing_age = edge[0] - landing_start - 2, edge[1] - landing_start
@@ -161,7 +176,7 @@ def fit_visit(row, index, horizontal, base, origin, period, line, clock, check):
                 landing_age_cpu=[float(x / 2) for x in landing_age], fitted_fetch_slots=modulo_slots,
                 landing_age_mod30_cpu=modulo,
                 edge_width_cpu=float((edge[1] - edge[0]) / 2),
-                entry_body_padding_return_count=(entry, body, pad, tail),
+                entry_body_padding_return_count=intervals, slot_4678_grade=grade,
                 entry_body_padding_return_residual=residual,
                 excess_cpu=total - (632 + 210 * length + store + (0, 2, 1)[phase % 3]))
 
@@ -176,7 +191,7 @@ def decode(data, check):
         raise ValueError("Invalid SCL1 packet length")
     h = HEADER.unpack_from(data)
     _, version, profile, flags, elapsed, count = h[:6]
-    if data[:4] != b"SCL1" or version != 1 or profile not in PROFILE or count > 2 or mailbox and mailbox["parameter"] != profile:
+    if data[:4] != b"SCL1" or version not in (1, 2) or profile not in PROFILE or count > 2 or mailbox and mailbox["parameter"] != profile:
         raise ValueError("Invalid SCL1 packet header")
     if check and (count != 2 or flags or h[10:12] != h[12:14] or h[14:] != (0, 0x03FF0000) or
                   mailbox and not passing_result(mailbox["result"])):
@@ -192,7 +207,7 @@ def decode(data, check):
         try:
             clock, lines = fit_group(group)
             group["fitted"] = [fit_visit(row, VISITS - 1 - i if reversed_order else i, group["horizontal"],
-                                         group["fit_base"], group["origin"], group["period"], line, clock, check)
+                                         group["fit_base"], group["origin"], group["period"], line, clock, check, version)
                                for i, (row, line) in enumerate(zip(group["visits"], lines, strict=True))]
             group["clock"] = {**clock.report(), "training": 147, "withheld": 36,
                               "period_cpu": [float(2 * group["period"] + x / 2) for x in clock.rates]}
@@ -201,7 +216,7 @@ def decode(data, check):
                 raise
             group["fit_error"] = str(exc)
         groups.append(group)
-    return dict(profile=profile, flags=flags, elapsed=elapsed, groups=groups, mailbox=mailbox)
+    return dict(version=version, profile=profile, flags=flags, elapsed=elapsed, groups=groups, mailbox=mailbox)
 
 
 def by_slot(packets):

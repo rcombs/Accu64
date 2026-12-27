@@ -1,4 +1,3 @@
-#include "rdram/ri_own_strobe_fit.h"
 #include "rdram/ri_strobe_marker.h"
 
 enum {
@@ -40,11 +39,6 @@ struct local_packet {
         struct local_group group[LOCAL_GROUPS];
         struct loop_group loop;
     };
-};
-struct local_bound {
-    int32_t lo, hi;
-    uint16_t line;
-    bool withheld;
 };
 struct local_fit {
     struct local_bound marker[LOCAL_MARKERS];
@@ -267,7 +261,8 @@ static bool local_fit_visits(struct local_visit *visits, unsigned count, const s
     return true;
 }
 
-static bool local_grade_visit(struct local_visit *v, unsigned period, bool quiet, bool score_split)
+static bool local_grade_visit(struct local_visit *v, unsigned horizontal, uint32_t base,
+                              unsigned period, bool quiet)
 {
     struct scs_row *const r = &v->run;
     const struct scr_sample *const s = &r->s;
@@ -276,22 +271,30 @@ static bool local_grade_visit(struct local_visit *v, unsigned period, bool quiet
         (quiet && v->edge_lo <= end))
         return false;
 
-    /* Taps inside the SP image carry only Count. One Count beyond
-       each limit covers its unresolved half. */
-    const int32_t terminal = 4 * (int32_t)(r->terminal - s->open[2]);
-    const int32_t padding = 4 * (int32_t)(s->gpr - s->open[2]);
-    const bool quiet_pad = v->edge_hi < terminal - 4 || padding + 4 < v->edge_lo;
+    const bool quiet_pad = scs_prefix_quiet(v->edge_lo, s->gpr - s->open[2]);
     struct scs_row check = *r;
     if (r->count != 16)
         check.count = SCS_WORDS;
-    if (!scs_timing(&check, false, false, r->count == 16 ? 2 : 0, score_split && quiet_pad))
+    if (!scs_timing(&check, false, false, r->count == 16 ? 2 : 0, quiet_pad))
         r->flags |= CBI_BAD_TIMING;
-    if (score_split && v->edge_lo > terminal + 4) {
+    if (scs_prefix_quiet(v->edge_lo, r->terminal - s->open[2])) {
         /* SCS1's seven-instruction body advances by 210 clocks a
            trip. The independent SW adds three clocks per trip. */
         const unsigned store = r->arm == SCS_STORE ? 3 * r->count : 0;
         const unsigned high = r->phase == 0 || r->phase >= 4;
         if (r->terminal - s->late != 120 + 105 * r->count + (store + high) / 2)
+            r->flags |= CBI_BAD_TIMING;
+    }
+    const int32_t slot_lo = SCS_LOOP_EDGE_SLOT * SCS_RCP_SLOT_HALF;
+    const int32_t slot_hi = slot_lo + SCS_RCP_SLOT_HALF;
+    if (horizontal == 4095 && r->pc == SCR_IMEM && r->arm == SCS_ALU && r->count == 32 &&
+        (r->phase == 0 || r->phase == 3) && v->edge_lo < slot_hi && v->edge_hi >= slot_lo) {
+        const struct local_fit *const fit = (void *)(&LOCAL_PACKET + 1);
+        const int32_t q = 4 * ((int32_t)(s->open[2] - base) - (int32_t)(v->line * period)) +
+                          2 * (int32_t)(s->open[1] - s->open[0] - 1u);
+        if (scs_fit_inside_slot(fit->marker, LOCAL_MARKERS, fit->rates, v->line, slot_lo + q, slot_hi + q) &&
+            !scs_slot_4678_timing(r->phase, r->clocks, s->late - s->open[2], r->terminal - s->late,
+                                  s->gpr - r->terminal, s->close[0] - s->gpr))
             r->flags |= CBI_BAD_TIMING;
     }
     return true;
@@ -348,7 +351,7 @@ static void local_sweep(struct local_group *g, bool reverse)
     }
     for (unsigned i = 0; i < LOCAL_VISITS; ++i) {
         struct local_visit *const v = &g->visits[i];
-        if (!local_grade_visit(v, g->period, v->run.count == 16, true))
+        if (!local_grade_visit(v, g->horizontal, g->fit_base, g->period, v->run.count == 16))
             g->flags |= LOCAL_BAD_FIT;
         g->flags |= v->run.flags;
     }
@@ -395,7 +398,7 @@ static void loop_sweep(struct loop_group *g, bool reverse)
         struct local_visit *const v = &g->visits[i];
         /* At early dwells a phase-dependent terminal sample can trade
            one Count with padding without moving the enclosing return. */
-        if (!local_grade_visit(v, g->period, quiet, quiet))
+        if (!local_grade_visit(v, g->horizontal, g->fit_base, g->period, quiet))
             g->flags |= LOCAL_BAD_FIT;
         if (quiet && (v->run.clocks != 632 + 210 * v->run.count ||
                       v->run.s.close[0] - v->run.s.gpr != 1u + (v->run.phase == 0)))
@@ -458,7 +461,7 @@ static void local_strobe_run(struct accu_result *result, unsigned profile)
     accu_probe_clear_buffers(p, sizeof *p);
     const bool loop = profile == LOOP_FORWARD || profile == LOOP_REVERSE;
     p->magic = loop ? LOOP_MAGIC : LOCAL_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->profile = profile;
     p->elapsed = TICKS_READ();
     p->status[0] = C0_STATUS();

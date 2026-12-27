@@ -1,4 +1,5 @@
 #include "ifetch_sp_copy_layout.h"
+#include "ifetch_sp_loop_timing.h"
 #include "report.h"
 #include "test_overlay.h"
 
