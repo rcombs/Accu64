@@ -1,0 +1,13 @@
+#ifndef ACCU64_ABSENT_LOAD_PAUSE_LAYOUT_H
+#define ACCU64_ABSENT_LOAD_PAUSE_LAYOUT_H
+
+#define ALP_CODE 0xa4000a00
+#define ALP_ABSENT 0xa0be0804
+#define ALP_RUNNER_BYTES 0x200
+#define ALP_OPEN 0
+#define ALP_CLOSE 12
+#define ALP_WORDS 24
+#define ALP_CHECKSUM 32
+#define ALP_GATE 36
+
+#endif
