@@ -1083,6 +1083,43 @@ The forward ROM SHA-256 is
 The captures, pinned emulator receipts and signed comparisons are in
 `Accu64Validation/runs/sp-count-consumer-return-727c27179ba1/`.
 
+### Free-running Count branch interval
+
+The original NTSC Expansion Pak console passed all 2,160 CBI1
+rows in each of the #1457 scopes `0x2c` and `0x30`. Every
+normalized timing value agreed between the reciprocal runs.
+The four placements at `0xa4000800`, `0xa4000810`,
+`0xa4001800` and `0xa4001810` shared the same timing at each
+of the six phases. The independent DPC origin sets the launch
+phase of the warm opening triplet. The RI BANK edge bracket,
+blanked and stopped VI, and halted DMA-idle SP status checked
+the setup in every row.
+
+| Arm | Final SW from opening MFC0 (Count) | Late GPR from opening MFC0 (Count) |
+| --- | ---: | ---: |
+| Immediate, first SW present | 45–46 | 62 |
+| Target 899, 900 or 901, first SW present | 1,005–1,006 | 1,022 |
+| Immediate, first SW replaced by ALU | 45–46 | 60 |
+| Target 899, 900 or 901, first SW replaced by ALU | 1,005–1,006 | 1,020 |
+
+The final SW agrees with the cold DMEM measurements at zero
+and 900 Count. Replacing the first SW with an ALU instruction
+moved the outer close three CPU clocks earlier. Exchanging the
+two first-store operands left the measurements equal. With a
+common successor and the same four NOPs, taking the initial
+branch added one 30-clock SP fetch slot relative to falling
+through. CBI1 scores the final SW and the late GPR independently.
+
+The loop read advances by 60 Count each trip. Target 930 exits
+on a read at 930 or 931 depending on phase. Target 931 takes
+another trip in the three phases that read 930. Target 932 takes
+another trip in all six phases. The ROM applies the same
+first-exit rule to the full sweep.
+
+The ROMs, original-console packets and archived cold comparison are
+in `Accu64Validation/runs/sp-count-branch-interval-a9d4c9fdb732-scoped/`.
+[Fixture and decoder](../memory-map.md#free-running-count-branch-interval)
+
 
 ## Reciprocal VI origin during uncached RDRAM fetch
 
