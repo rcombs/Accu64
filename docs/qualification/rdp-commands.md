@@ -3556,6 +3556,52 @@ The forward scoped ROM SHA-256
 identifies the capture and native replays.
 [Fixture](../rdp.md#clock-and-status-by-cpu-instruction-source)
 
+## SPC1 CLOCK and Count after an independent store
+
+Two direct SummerCart64 NTSC Expansion Pak boots passed all 1,056
+scored visits each, starting in opposite orders. They reproduced the
+same phase-indexed values as the two characterization boots. The
+forward ROM SHA-256 is
+`b8ef33088039bf550eff4ddf3590d8466a6f7d1c55dabd4643619099c54bff5d`.
+The two halted SP fetch sources agree at every measured opening.
+The preceding `MFC0 Count` and its independent ALU control give
+the same results in both memories.
+The BANK brackets span 30–33 Count, and the measured openings follow
+the positive BANK stamps by 216–221 Count.
+
+| Position after SW | CLOCK latch shift, half CPU clocks | CLOCK adds to store-only sham, CPU clocks | Early Count shift | Late Count shift |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | +12 | +24 | 0 | +2 |
+| 2 | +9 | +21 | +2 | +2 |
+| 3–5 | +6 | +21 | +1 or +2 by phase | +2 or +1 by phase |
+
+The latch and Count shifts compare the SW and OR prefixes at the
+same position and phase. In the OR controls, CLOCK adds 21 CPU clocks
+at every position. The store adds three clocks to the no-probe sham.
+For the delayed Count taps at positions 3–5, the early/late shifts
+are `1/2, 1/2, 2/1, 2/1, 2/1, 1/2` in opening phase order. An additional
+SP instruction slot advances the CLOCK projection by 60 half CPU
+clocks in the OR control and advances both Count values by 15 Count.
+The guest uses the exact phase-indexed absolute intervals, the
+matched sham costs and the CLOCK projection independently. The
+extra service at position 1 and the distinct latch at position 2
+make different parts of the store's effect visible.
+
+The 672-visit Default selection passed the compact hardware preflight
+in 155.257 ms from USB RUN to test end and in 141.867 ms after a warm
+DFS1 run. DFS1 and CSS1 passed their own cold holdouts and matched
+768 and 480 archived timing tuples, respectively.
+
+The sealed ares `b711b90e0d` and Mupen `09852c1959` both finish all
+1,056 full visits and fail timing in 576. Both also fail the Default
+case. At position 2 both give +6 half
+CPU clocks where the console gives +9. The first position has a
+phase-varying result on both emulators. At positions 3–5 both reproduce
+the +6 CLOCK shift. The original-console measurements, emulator
+receipts, exact ROMs and DFS1 and CSS1 holdouts are retained in the
+validation archive under `sp-store-clock-progression-scoped`.
+[Fixture](../rdp.md#clock-and-count-after-an-independent-dmem-store)
+
 ## ERA1 idle END and RAM returns
 
 The result in each cell gives the independent and immediate-use

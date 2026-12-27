@@ -1002,6 +1002,44 @@ SP, before the same spacing comparison. The ROM grades the
 phase-matched differences individually.
 [Original-console qualification](qualification/rdp-commands.md#dfs1-clock-and-status-by-cpu-fetch-source)
 
+#### CLOCK and Count after an independent DMEM store
+
+**#4019 SPC1** uses DFS1's warmed caller to move a single independent
+`LW DPC_CLOCK` through the five instruction slots after an independent
+DMEM `SW`. The paired control uses an OR at the store slot. Each prefix
+runs with a preceding `MFC0 Count` or an independent ALU instruction.
+The eleven-word bodies keep the same entry, return and alignment at
+`0xa4000a00` in halted DMEM and `0xa4001a00` in halted IMEM. Both delay
+slots are NOP. The store writes `0xa4000a40`, and the ROM checks the
+stored word, guard, body readback and final SP and DPC state.
+
+The shared caller warms its instruction and live-data lines before
+bracketing a rising RI BANK edge. DMA remains idle and VI is stopped
+after crossing an empty field. Each tested opening verifies its phase
+against the guarded DPC Count origin. Two cached CLOCK references at
+the same PC and phase bracket the call. Their samples normalize the
+absolute latch projection to the opening, in half CPU clocks. The
+enclosing Count triplets recover exact CPU-clock durations. A no-load
+sham at each phase and prefix gives the added duration of the probe.
+
+A separate set of bodies moves `MFC0 Count` and its immediate register
+copy through the same five positions. The warmed caller saves that
+copy and the eventual MFC0 destination separately after return. The
+ROM checks both against the opening Count at each realized phase.
+
+Default runs positions 1, 2 and 5 to cover both early effects and the
+settled result. `RUN 4019 00000001` selects all five positions in forward
+order first, and `00000002` starts with the reverse sweep. Every selection
+completes both orders in both SP memories and all six phases.
+Use `RAW 4019` after a single run, or extract the cold mailbox packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-store-clock.z64 4019 00000001
+python3 -B tools/check_sp_store_progression.py report.bin --check --json progression.json
+```
+
+[Original-console qualification](qualification/rdp-commands.md#spc1-clock-and-count-after-an-independent-store)
+
 ### Idle END and uncached RAM return phase
 
 **#2482 ERA1** compares an idle DPC_END read and a reserved KSEG1 word
