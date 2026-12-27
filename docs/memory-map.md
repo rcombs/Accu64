@@ -1642,6 +1642,27 @@ python3 -B tools/check_ifetch_sp_fetch_isolation.py forward/mailbox.bin reverse/
 
 [Original-console qualification](qualification/memory-map.md#sfi1-one-sp-local-store-across-refresh)
 
+Cold selectors `0x64` and `0x68` run the focused SFI1 version 2 in
+reciprocal order. Each uses one store at slot 166 on 176 IMEM and 88
+DMEM crossing visits, plus six no-crossing visits for the ALU, DMEM and
+IMEM arms on both halves. The crossing plan rotates leads of 0–21 CPU
+clocks in increments of three. It keeps the same launch phase, measured
+endpoints, VI geometry and interleaved ROS1 clock.
+
+For a fitted edge interval in CPU clocks from the opening triplet,
+subtract `90 + 30 × slot` from both bounds. The origin includes one
+CPU clock after the nominal landing. The decoder resolves an interval to
+RCP slot `k` only if it lies wholly in `[1.5 × k, 1.5 × (k + 1))`.
+It retains the exact bounds, straddles and the duration minus the
+measured quiet control on the same opening half. The slot summary
+lists all observed excesses, including disagreements between visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sfi1-focus-forward.z64 1457 64
+python3 -B tools/scope_mailbox.py select accu64.z64 sfi1-focus-reverse.z64 1457 68
+python3 -B tools/check_ifetch_sp_fetch_isolation.py focused-forward/mailbox.bin focused-reverse/mailbox.bin --check
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
