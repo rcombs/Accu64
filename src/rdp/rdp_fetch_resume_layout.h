@@ -27,4 +27,25 @@
 #define FRT_POINTER       124
 #define FRT_SAMPLE_BYTES  128
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct frt_reference {
+    uint32_t open[3], close[3], value;
+};
+
+struct frt_sample {
+    struct frt_reference ref[2];
+    uint32_t open[3], close[3], edge[2], ri[2], prime_lo, prime_hi, prime_value;
+    uint32_t count, clock, marker, done, pointer;
+};
+
+extern const uint32_t frt_image[], frt_image_end[], frt_body[], frt_call[], frt_resume[];
+
+static inline void frt_run(struct frt_sample *live, uintptr_t body, uint32_t origin, unsigned phase)
+{
+    ((void (*)(struct frt_sample *, uintptr_t, uint32_t, unsigned))FRT_CODE)(live, body, origin, phase);
+}
+#endif
+
 #endif

@@ -1904,7 +1904,7 @@ ID | Test | Run | Registration
 4015 | rdp.fullsync-during-cached-work (Count) | [`fullsync_work`](../src/rdp/rdp_fullsync_work.c#L333) | [`rdp_fullsync_work.c`](../src/rdp/rdp_fullsync_work.c#L437)
 4016 | rdp.dpc-clock-fetch-sources (half CPU clocks) | [`fetch_sources`](../src/rdp/rdp_fetch_sources.c#L474) → [`run_fetch_sources`](../src/rdp/rdp_fetch_sources.c#L393) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L495)
 4017 | si.serial-first-return (CPU clocks) | [`siq_test`](../src/si/si_serial_first_return.inc#L243) | [`si_serial_first_return.inc`](../src/si/si_serial_first_return.inc#L314)
-4018 | rdp.fetch-resume-register-turn (half CPU clocks) | [`fetch_resume`](../src/rdp/rdp_fetch_resume.c#L267) | [`rdp_fetch_resume.c`](../src/rdp/rdp_fetch_resume.c#L341)
+4018 | rdp.fetch-resume-register-turn (half CPU clocks) | [`fetch_resume`](../src/rdp/rdp_fetch_resume.c#L255) | [`rdp_fetch_resume.c`](../src/rdp/rdp_fetch_resume.c#L329)
 4019 | sp.store-clock-progression (half CPU clocks) | [`store_progression`](../src/rdp/rdp_fetch_sources.c#L479) → [`run_fetch_sources`](../src/rdp/rdp_fetch_sources.c#L393) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L497)
 4020 | sp.store-external-word-turn (half CPU clocks) | [`test`](../src/rdp/rdp_sp_external_word.c#L234) | [`rdp_sp_external_word.c`](../src/rdp/rdp_sp_external_word.c#L305)
 4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L357) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L432)
@@ -1923,3 +1923,4 @@ ID | Test | Run | Registration
 4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L360) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L458)
 4035 | si.pif-direct-dma-priority | [`pda_test`](../src/si/si_pif_dma_priority.inc#L520) | [`si.c`](../src/si/si.c#L2106)
 4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L487) | [`rdram_three.c`](../src/rdram/rdram_three.c#L561)
+4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L220) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L300)
