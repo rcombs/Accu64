@@ -633,6 +633,44 @@ disassembly are in
 `Accu64Validation/runs/boot-manual-byte-timing-b57daebc1a8b-scoped/`.
 [Fixture and analyzer](../boot.md#early-refresh-divider-ledger)
 
+#### Automatic MODE search cuts
+
+BCD1 v5 uses the actual IPL3 training inputs on each cold boot. The
+image records every MODE response consumed by the automatic loop and
+the first command above the actual manual target. An equal response
+sets or retains the winning seed and the loop continues searching.
+The four chip identities, terminal and restored settings, and the
+per-boot off and capture times are in the scoped evidence.
+
+All four direct NTSC Expansion Pak boots passed in A/B/B/A order,
+including the 35-second B power-off dwell. Early MODE responses varied
+within each physical slot. The 34-trial searches took 471,998–472,031
+Count, and the 35-trial searches took 485,926–485,936 Count.
+
+The Count cuts use the same instructions under selectors `09` and
+`0a`. The compiled path records the store before the 256-iteration
+settling loop and reads MODE twice when the loop completes. The stop
+cut and the separate restore cut distinguish the loop's exit and
+restoration from an additional search trial. The guest grades the
+sequence and ordering using the actual responses and target.
+
+On the console, the return-to-next-iteration interval was 477 Count
+when the current response kept the previous best. A response that
+improved the best took 507 Count through the two extra register moves.
+At command 24, chip ID 2 followed both paths across the two B boots.
+The MODE store bracket and the read-and-decode interval stayed steady
+across that change. Both pinned native builds kept the previous best
+at the same cut. At command 8, both native builds matched the sampled
+MODE response and kept the best seed, as the console did. The complete
+local round trip was 11–13 Count shorter in ares and 23–25 Count shorter
+in Mupen. Their shorter MODE store and read intervals outweighed a
+slightly longer settling interval. The models stopped at commands
+32–33, while the console stopped at commands 33–34.
+
+The scoped ROMs, linked IPL3, raw packets and per-chip comparisons are
+in `Accu64Validation/runs/boot-auto-mode-cuts-a274d52670e0-scoped/`.
+[Fixture and decoder](../boot.md#ipl3-automatic-mode-search-cuts)
+
 ## Cold IPL3 debug transport
 
 All four direct SummerCart64 boots pass #1355 with its original reset

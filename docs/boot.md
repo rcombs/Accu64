@@ -521,6 +521,39 @@ python3 -B tools/analyze_boot_divider.py a1.bin b1.bin b2.bin a2.bin --check
 
 [Original-console and emulator qualification](qualification/boot.md#early-refresh-divider-ledger)
 
+### IPL3 automatic MODE search cuts
+
+On the same opt-in diagnostic loader, #1355 selectors `09` and `0a`
+produce a compact BCD1 v5 record. The ROM trains each chip using its
+actual manual calibration target. It retains CRT1's manual counts,
+chosen seed and restored MODE word, and the automatic search's full
+sequence of six-bit decisions. Each retained sample is the second of
+the two original reads. The other read still runs as settling work.
+The v4 manual-byte and BANK captures remain on selectors `5` and `6`.
+
+The automatic search and restoration use a fixed halted-IMEM image.
+The selectors retain an interior cut at command 8 or 24, respectively,
+at the same PCs. Count brackets cover command preparation, the MODE
+store, the programmed spin, the two original reads and decode, and the
+path from that return to the next iteration. Separate stamps cover
+search launch, the terminal read, the decision and restoration. The
+packet includes chip IDs, manufacturer and device codes, and the Count
+write boundary from the original IPL3 timer cut.
+
+The ROM checks the ordered response sequence against the actual target,
+including a strict greater-than stop or exhaustion at code 63. Equal
+error keeps the earliest command. The check also matches the terminal,
+previous and restored readbacks against CRT1. Count stamps are checked
+for order. The durations include the observer and remain measurements.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 auto-a.z64 1355 9
+python3 -B tools/scope_mailbox.py select accu64.z64 auto-b.z64 1355 0a
+python3 -B tools/check_boot_auto_mode.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/boot.md#automatic-mode-search-cuts)
+
 ### IPL3 debug transport before the Count reset
 
 The same diagnostic loader supports #1355 selectors 3 and 4 on direct
