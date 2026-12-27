@@ -395,19 +395,24 @@ finish:
 }
 
 #include "pif_zero_fetch.inc"
+#include "pif_sp_store.inc"
 
 PRR_TEXT void accu_pif_rom_read_test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
     if (profile == PZF_FORWARD || profile == PZF_REVERSE)
         pzf_scope(result, profile);
+    else if (profile == PWS_FORWARD || profile == PWS_REVERSE)
+        pws_scope(result, profile);
     else if (profile)
         prr_scope(result, profile);
     else
         accu_map_pif_boot_rom(result);
 }
 
-static const uint32_t prr_profiles[] = {PRR_SCOPE, PRR_REFRESH_CONTROL, PZF_FORWARD, PZF_REVERSE};
+static const uint32_t prr_profiles[] = {
+    PRR_SCOPE, PRR_REFRESH_CONTROL, PZF_FORWARD, PZF_REVERSE, PWS_FORWARD, PWS_REVERSE,
+};
 static const struct accu_parameters prr_parameters = {
     .values = prr_profiles, .value_count = sizeof prr_profiles / sizeof *prr_profiles,
 };

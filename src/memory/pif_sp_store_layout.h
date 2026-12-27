@@ -1,0 +1,20 @@
+#ifndef ACCU64_PIF_SP_STORE_LAYOUT_H
+#define ACCU64_PIF_SP_STORE_LAYOUT_H
+
+#include "pif_rom_read_layout.h"
+
+#define PWS_GAP_SLOTS 6
+#define PWS_BASE_GAP 1152
+#define PWS_LINE_AGE 256
+#define PWS_LINE_TRIES 262144
+#define PWS_LINE_BRACKET 48
+#define PWS_STORE_VALUE 0x5a91d3c7
+#define PWS_LINE PRR_TRACE_BYTES
+#define PWS_RI_BEFORE (PWS_LINE + 8)
+#define PWS_RI_START (PWS_RI_BEFORE + 4)
+#define PWS_RI_AFTER (PWS_RI_START + 4)
+#define PWS_RI_END (PWS_RI_AFTER + 4)
+#define PWS_ODD (PWS_RI_END + 4)
+#define PWS_TRACE_BYTES (PWS_ODD + 4)
+
+#endif

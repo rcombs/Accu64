@@ -112,4 +112,6 @@ prr_end:
 prr_opcodes:
     lw      $v0,0($a1)
     lw      $v1,0($a2)
+
+#include "pif_sp_store_runner.inc"
     .set pop

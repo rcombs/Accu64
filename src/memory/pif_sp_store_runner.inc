@@ -1,0 +1,152 @@
+#include "pif_sp_store_layout.h"
+
+    .section .rodata.accu64.after_scopes.final.182.pif_sp_store,"a",@progbits
+    .balign 32
+    .globl pws_image, pws_end, pws_first, pws_store, pws_slots, pws_drain, pws_ops
+
+pws_image:
+    /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
+       a3: two-clock delay iterations. Warm before acquiring either
+       physical reference. All slots through the close are pinned. */
+    daddiu  $sp,$sp,-64
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    lw      $s6,PWS_ODD($a0)
+    li      $s7,PWS_STORE_VALUE
+    li      $t0,PRR_CODE
+    addiu   $t1,$t0,pws_end-pws_image
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    lui     $s3,0xa480
+    lui     $s4,0xa430
+    li      $s5,PRR_PIF_RAM
+    lw      $s0,24($s3)
+    lw      $s1,8($s4)
+    mfc0    $s2,$9
+    andi    $t0,$s0,0x100b
+    andi    $t1,$s1,2
+    or      $t0,$t0,$t1
+    bnez    $t0,.Lpws_restore
+     ori    $t2,$zero,PRR_QUIET
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$s2
+    sltu    $t0,$t0,$t2
+    bnez    $t0,1b
+     nop
+
+    /* Follow an actual horizontal edge with both VI windows empty.
+       Start sufficiently far from it to exclude its service effect.
+       RI stays enabled; bracket both RI reads inside one line period. */
+    lui     $t0,0xa440
+    li      $t1,PWS_LINE_TRIES
+    mfc0    $t2,$9
+    lw      $t3,16($t0)
+.Lpws_line:
+    mfc0    $t4,$9
+    lw      $t5,16($t0)
+    mfc0    $t6,$9
+    addiu   $t1,$t1,-1
+    beqz    $t1,.Lpws_restore
+     addiu  $t7,$t3,2
+    bne     $t5,$t7,.Lpws_next
+     addiu  $t7,$t5,-64
+    sltiu   $t7,$t7,417
+    beqz    $t7,.Lpws_next
+     subu   $t7,$t6,$t2
+    sltiu   $t7,$t7,PWS_LINE_BRACKET+1
+    bnez    $t7,.Lpws_edge
+     nop
+.Lpws_next:
+    move    $t3,$t5
+    b       .Lpws_line
+     move   $t2,$t4
+.Lpws_edge:
+    sw      $t2,PWS_LINE($a0)
+    sw      $t6,PWS_LINE+4($a0)
+    addiu   $t6,$t6,PWS_LINE_AGE
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,1b
+     nop
+    lui     $t0,0xa470
+    mfc0    $t1,$9
+    lw      $t2,16($t0)
+    sw      $t1,PWS_RI_START($a0)
+    sw      $t2,PWS_RI_BEFORE($a0)
+
+    /* As in PRR1, the final PIF RAM word is a read-only service
+       anchor. VR4300 UM §§4.6.7, 6.3.3 and 12.5.4. */
+    prr_taps $t0,$t1,$t2
+    lw      $t3,0($s5)
+    or      $t3,$t3,$zero
+    prr_taps $t4,$t5,$t6
+    beqz    $s6,.Lpws_gap
+     nop
+    nop
+.Lpws_gap:
+    bnez    $a3,.Lpws_gap
+     addiu  $a3,$a3,-1
+    nop
+    prr_taps $t7,$t8,$t9
+pws_first:
+    lw      $v0,-4($a1)
+pws_store:
+    nop
+pws_slots:
+    .space  4*PWS_GAP_SLOTS,0
+    or      $s5,$v0,$v1
+pws_drain:
+    nop
+    prr_taps $a1,$a2,$at
+
+    /* Save only zero/nonzero witnesses for the locked ROM. Observers
+       start after the close and cannot supply the dependent result. */
+    lui     $s6,0xa470
+    lw      $a3,16($s6)
+    mfc0    $s6,$9
+    sw      $a3,PWS_RI_AFTER($a0)
+    sw      $s6,PWS_RI_END($a0)
+    prr_save PRR_ANCHOR_OPEN,$t0,$t1,$t2
+    prr_save PRR_ANCHOR_CLOSE,$t4,$t5,$t6
+    prr_save PRR_OPEN,$t7,$t8,$t9
+    prr_save PRR_CLOSE,$a1,$a2,$at
+    sw      $t3,PRR_ANCHOR_VALUE($a0)
+    sltu    $v0,$zero,$v0
+    sltu    $v1,$zero,$v1
+    sltu    $s5,$zero,$s5
+    sw      $s5,PRR_FIRST_USE($a0)
+    sw      $v0,PRR_FIRST_VALUE($a0)
+    sw      $v1,PRR_SECOND_VALUE($a0)
+    lw      $t0,24($s3)
+    lw      $t1,8($s4)
+    mfc0    $t2,$9
+    sw      $t0,PRR_POST_STATUS($a0)
+    sw      $t1,PRR_POST_MI($a0)
+    sw      $t2,PRR_POST_COUNT($a0)
+.Lpws_restore:
+    sw      $s0,PRR_PRE_STATUS($a0)
+    sw      $s1,PRR_PRE_MI($a0)
+    sw      $s2,PRR_QUIET_START($a0)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    jr      $ra
+     daddiu $sp,$sp,64
+    .balign 32
+pws_end:
+pws_ops:
+    lw      $v1,0($a1)
+    sw      $s7,0($a2)

@@ -1,0 +1,241 @@
+#include "pif_sp_store_layout.h"
+
+#define PWS_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.182.pif_sp_store")))
+
+enum {
+    PWS_MAGIC = 0x50575331, /* PWS1 */
+    PWS_FORWARD = 5, PWS_REVERSE = 6, PWS_PHASES = 6,
+};
+enum { PWS_NONE, PWS_IMEM, PWS_DMEM, PWS_AFTER_IMEM, PWS_AFTER_DMEM, PWS_ARMS };
+enum {
+    PWS_ROWS = PWS_ARMS * PWS_GAP_SLOTS * PWS_PHASES,
+    PWS_BANKS = 2, PWS_WORDS = 3, PWS_WORD = 1,
+    PWS_DEPTH_GUARD = 128, PWS_BANK_BIT = PRR_RI_BANK, PWS_BAD_RESTORE = 64,
+    PWS_SP_MASK = 1, PWS_MI_MASK = PWS_SP_MASK | PRR_MI_SI,
+};
+
+struct pws_trace {
+    struct prr_trace taps;
+    struct accu_refresh_edge line;
+    uint32_t ri_before, ri_start, ri_after, ri_end, odd;
+};
+struct pws_row {
+    uint32_t cell, flags;
+    int32_t clocks, contrast;
+    uint32_t banks[PWS_BANKS][PWS_WORDS];
+    struct pws_trace trace;
+};
+struct pws_device {
+    uint32_t si, mi, dram, mask, sp, pc, full, busy;
+};
+struct pws_packet {
+    uint32_t magic, version, profile, complete, flags, elapsed, code, first_pc, store_pc, slots_pc, drain_pc;
+    uint32_t window[3], ram_before, ram_after;
+    struct pws_device before, after;
+    uint32_t original[PWS_BANKS][PWS_WORDS], restored[PWS_BANKS][PWS_WORDS];
+    struct pws_row rows[PWS_ROWS];
+};
+struct pws_cell { unsigned arm, gap, phase; };
+
+#define PWS_WORK (*(struct pws_trace *)(void *)ACCU_SCRATCH(cop1_zero_live))
+#define PWS_PACKET (*(struct pws_packet *)(void *)ACCU_SCRATCH(probe_packet))
+extern const uint32_t pws_image[], pws_end[], pws_first[], pws_store[], pws_slots[], pws_drain[], pws_ops[];
+static const uint32_t pws_values[PWS_BANKS][PWS_WORDS] = {
+    {0x37eab552, 0x79318f26, 0xc94a174e}, {0xa9c54163, 0xd60259c8, 0x27b193de},
+};
+
+_Static_assert(offsetof(struct pws_trace, line) == PWS_LINE &&
+               offsetof(struct pws_trace, ri_before) == PWS_RI_BEFORE &&
+               offsetof(struct pws_trace, ri_end) == PWS_RI_END &&
+               offsetof(struct pws_trace, odd) == PWS_ODD && sizeof PWS_WORK == PWS_TRACE_BYTES &&
+               sizeof PWS_WORK <= ACCU_cop1_zero_live_BYTES &&
+               offsetof(struct pws_packet, rows) == 176 && sizeof(struct pws_row) == 160 &&
+               sizeof PWS_PACKET <= ACCU_probe_packet_BYTES, "PWS1 capture layout");
+
+static struct pws_cell pws_describe(unsigned cell)
+{
+    return (struct pws_cell){cell / PWS_PHASES % PWS_ARMS, cell / (PWS_PHASES * PWS_ARMS), cell % PWS_PHASES};
+}
+
+static volatile uint32_t *pws_bank(unsigned i)
+{
+    return (void *)(0xa40009fcu + i * 0x1000);
+}
+
+static struct pws_device pws_devices(void)
+{
+    const volatile uint32_t *const sp = (void *)0xa4040000u;
+    return (struct pws_device){pzf_si[6], pzf_mi[2] & PWS_MI_MASK, pzf_si[0], pzf_mi[3], sp[4],
+                               *(volatile uint32_t *)0xa4080000u, sp[5], sp[6]};
+}
+
+static bool pws_idle(struct pws_device d)
+{
+    return prr_idle(d.si, d.mi) && !(d.si & PRR_SI_ERROR) && !(d.mi & PWS_SP_MASK) &&
+           (d.sp & 0xd) == 1 && !d.full && !d.busy && !accu_refresh_devices_busy();
+}
+
+PWS_TEXT static void pws_capture(struct accu_result *result)
+{
+    struct pws_packet *const p = &PWS_PACKET;
+    /* The shared SP/video cleanup has restored both complete banks.
+       Confirm the words around each posted-store target. */
+    if (!(p->flags & PRR_SETUP)) {
+        for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
+            for (unsigned word = 0; word < PWS_WORDS; ++word) {
+                p->restored[bank][word] = pws_bank(bank)[word];
+                if (p->restored[bank][word] != p->original[bank][word])
+                    p->flags |= PWS_BAD_RESTORE;
+            }
+    }
+    if (result->kind == ACCU_FAULT)
+        p->flags |= PRR_SETUP;
+    else
+        accu_exact_scored(result, p->flags, PRR_TIMING);
+    p->elapsed = C0_COUNT() - p->elapsed;
+    accu_probe_capture(MAP_PIF_BOOT_ROM, p, offsetof(struct pws_packet, rows) + p->complete * sizeof p->rows[0]);
+}
+
+PWS_TEXT static void pws_install(struct pws_cell cell, size_t bytes)
+{
+    uint32_t image[PRR_CODE_BYTES / sizeof(uint32_t)];
+    memcpy(image, pws_image, bytes);
+    image[pws_slots - pws_image + cell.gap] = pws_ops[0];
+    if (cell.arm)
+        image[(cell.arm >= PWS_AFTER_IMEM ? pws_drain : pws_store) - pws_image] = pws_ops[1];
+    accu_install_code(ACCU_SCRATCH(si_stream_code), image, bytes);
+}
+
+PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r, unsigned phase)
+{
+    const struct pws_trace *const s = &r->trace;
+    const struct prr_trace *const t = &s->taps;
+    unsigned flags = 0;
+    if (t->pre_status != p->before.si || t->post_status != p->before.si ||
+        (t->pre_mi & PWS_MI_MASK) != p->before.mi || (t->post_mi & PWS_MI_MASK) != p->before.mi)
+        flags |= PRR_STATE;
+    if (!prr_taps(t->anchor_open) || !prr_taps(t->anchor_close) ||
+        !prr_taps(t->open) || !prr_taps(t->close) ||
+        t->anchor_open[2] - t->quiet < PRR_QUIET ||
+        prr_clocks(t->anchor_open, 2, t->anchor_close, 0) < PRR_PIF_MIN ||
+        t->anchor_close[0] - t->anchor_open[2] > 2048 ||
+        t->close[0] - t->open[2] > 1024 || t->post_count - t->close[2] > 512 ||
+        prr_clocks(t->anchor_close, 0, t->open, 2) != PWS_BASE_GAP + (int)phase)
+        flags |= PRR_STAMPS;
+    /* The entire bracket fits one blank scan line with clearance
+       at both ends. Equal BANK reads less than one line apart
+       exclude a transition during the measured work. */
+    if (s->line.upper - s->line.lower > PWS_LINE_BRACKET || s->line.upper == s->line.lower ||
+        s->ri_start - s->line.upper < PWS_LINE_AGE ||
+        s->ri_end - s->line.lower > PRR_LINE_COUNT - PWS_DEPTH_GUARD ||
+        !(s->ri_before & PRR_RI_ENABLE) || s->ri_before != s->ri_after ||
+        s->ri_end - t->close[2] > PWS_DEPTH_GUARD)
+        flags |= PRR_REFRESH;
+    if (t->first_value || t->second_value || t->first_use || t->anchor_value != p->ram_before)
+        flags |= PRR_VALUE;
+    if (!(flags & PRR_STAMPS))
+        r->clocks = prr_clocks(t->open, 2, t->close, 0);
+    return flags;
+}
+
+PWS_TEXT static void pws_measure(struct pws_packet *p, struct pws_row *r, unsigned i)
+{
+    const struct pws_cell cell = pws_describe(i);
+    const unsigned target = cell.arm == PWS_IMEM || cell.arm == PWS_AFTER_IMEM;
+    for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
+        for (unsigned word = 0; word < PWS_WORDS; ++word)
+            pws_bank(bank)[word] = pws_values[bank][word];
+    __asm__ volatile("sync" ::: "memory");
+    PWS_WORK = (struct pws_trace){.odd = cell.phase % 2};
+    r->cell = i;
+    ((prr_runner *)ACCU_SCRATCH(si_stream_code))(&PWS_WORK.taps, PRR_ROM_LAST, (uintptr_t)&pws_bank(target)[PWS_WORD],
+        PWS_BASE_GAP / 2 + cell.phase / 2 - PZF_GAP_OVERHEAD);
+    r->trace = PWS_WORK;
+    r->flags = pws_check(p, r, cell.phase);
+    for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
+        for (unsigned word = 0; word < PWS_WORDS; ++word) {
+            const uint32_t expected = cell.arm && bank == target && word == PWS_WORD ? PWS_STORE_VALUE :
+                                                                                  pws_values[bank][word];
+            r->banks[bank][word] = pws_bank(bank)[word];
+            if (r->banks[bank][word] != expected)
+                r->flags |= PRR_VALUE;
+        }
+    p->flags |= r->flags;
+}
+
+PWS_TEXT static void pws_grade(struct pws_packet *p)
+{
+    static const uint16_t nop[PWS_GAP_SLOTS] = {719, 718, 723, 722, 721, 721};
+    const uint32_t *const anchor = p->rows[0].trace.taps.anchor_close;
+    for (unsigned i = 0; i < p->complete; ++i) {
+        struct pws_row *const r = &p->rows[i];
+        const struct pws_cell c = pws_describe(r->cell);
+        const unsigned control = r->cell - c.arm * PWS_PHASES;
+        const unsigned index = p->profile == PWS_REVERSE ? PWS_ROWS - 1 - control : control;
+        /* The store between demands loses one six-clock turn
+           with zero or one independent slot before the next LW.
+           Either bank recovers that turn at two slots. The store
+           after both LWs gives the drain control. */
+        const int expected = c.gap < 2 && (c.arm == PWS_IMEM || c.arm == PWS_DMEM) ? 6 : 0;
+        r->contrast = r->clocks - p->rows[index].clocks;
+        if (r->clocks != (int)nop[c.gap] - (int)c.phase + expected || r->contrast != expected ||
+            prr_clocks(anchor, 0, r->trace.taps.anchor_close, 0) % PRR_PIF_CLOCKS)
+            r->flags |= PRR_TIMING;
+        p->flags |= r->flags;
+    }
+}
+
+PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    struct pws_packet *const p = &PWS_PACKET;
+    const size_t bytes = sizeof(uint32_t) * (pws_end - pws_image);
+    *p = (struct pws_packet){
+        .magic = PWS_MAGIC, .version = 2, .profile = profile, .elapsed = C0_COUNT(),
+        .code = PRR_CODE, .first_pc = PRR_CODE + 4 * (pws_first - pws_image),
+        .store_pc = PRR_CODE + 4 * (pws_store - pws_image),
+        .slots_pc = PRR_CODE + 4 * (pws_slots - pws_image), .drain_pc = PRR_CODE + 4 * (pws_drain - pws_image),
+    };
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    accu_after_cleanup(pws_capture);
+    if (bytes > PRR_CODE_BYTES || !accu_probe_quiet_ntsc_video() ||
+        !accu_vi_start_scanout(0x13016, 0, 0x03ff0000)) {
+        p->flags |= PRR_SETUP;
+        return;
+    }
+    const volatile uint32_t *const video = (void *)0xa4400000u;
+    p->window[0] = video[7];
+    p->window[1] = video[9];
+    p->window[2] = video[10];
+    p->before = pws_devices();
+    if (p->window[0] != 3093 || p->window[1] != 0 || p->window[2] != 0x03ff0000 || !pws_idle(p->before)) {
+        p->flags |= PRR_SETUP;
+        return;
+    }
+    p->ram_before = pzf_ram[PZF_RAM_WORDS - 1];
+    for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
+        for (unsigned word = 0; word < PWS_WORDS; ++word)
+            p->original[bank][word] = pws_bank(bank)[word];
+    for (unsigned i = 0; i < PWS_ROWS; ++i) {
+        const unsigned cell = profile == PWS_REVERSE ? PWS_ROWS - 1 - i : i;
+        if (i % PWS_PHASES == 0)
+            pws_install(pws_describe(cell), bytes);
+        pws_measure(p, &p->rows[p->complete++], cell);
+        if (p->flags & (PRR_STATE | PRR_VALUE))
+            break;
+    }
+    p->after = pws_devices();
+    if (!pws_idle(p->after) || memcmp(&p->before, &p->after, sizeof p->before))
+        p->flags |= PRR_STATE;
+    if (!(p->flags & PRR_STATE))
+        p->ram_after = pzf_ram[PZF_RAM_WORDS - 1];
+    if (p->ram_after != p->ram_before)
+        p->flags |= PRR_VALUE;
+    if (!p->flags)
+        pws_grade(p);
+}
