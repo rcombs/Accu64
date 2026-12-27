@@ -601,6 +601,38 @@ ROMs, raw captures, source identities, readback sequences, and
 per-chip matched comparisons are archived under
 `Accu64Validation/runs/boot-divider-current-path-9aa4caa6fb97-scoped/`.
 
+#### Manual calibration bytes and block timing
+
+BCD1 version 4 passed the deterministic byte and Count checks on
+four independent SummerCart64 NTSC Expansion Pak cold boots in
+A/B/B/A order. Both selector images passed on the same pinned ares
+and Mupen references. All eight runs retained 60 divider markers and
+both fits admitted predictions consistent with the withheld group.
+Legacy selector `01` and the stock compact #1355 control passed.
+The stock IPL3 matched the parent byte for byte.
+
+All 16 physical chip visits recorded zero through code 10. At code
+11, all ten bytes had their high bit set in each visit, so the loop
+shifted 80 times while the number of floating-point increments
+ranged from 30 to 71. The terminal blocks contained ten `0xff`
+bytes at code 12 or 13. The console spent 2,530–2,534 Count in
+the zero block and 19,206–19,210 in the terminal block.
+
+In exact ROM, selector, physical slot, command code and byte
+matches, the zero block was 51–55 Count early on ares and 110–114
+early on Mupen. The full block was 946–951 early on ares and
+2,207–2,211 early on Mupen. MODE path intervals differed by at most
+2 Count in those pairs. Subtracting the matched zero-block error
+leaves 893–899 Count early on ares and 2,095–2,100 early on Mupen.
+The measured block includes uncached SP instruction and stack traffic
+as well as the CPU loop and its RDRAM accesses. Those individual
+costs remain unresolved.
+
+The captures, per-slot signed contrasts, and linked Stage 1
+disassembly are in
+`Accu64Validation/runs/boot-manual-byte-timing-b57daebc1a8b-scoped/`.
+[Fixture and analyzer](../boot.md#early-refresh-divider-ledger)
+
 ## Cold IPL3 debug transport
 
 All four direct SummerCart64 boots pass #1355 with its original reset
