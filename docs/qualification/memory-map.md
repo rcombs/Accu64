@@ -2607,6 +2607,43 @@ The exact ROMs, raw markers and Count taps, per-phase coverage, and
 straddling intervals are retained under
 `Accu64Validation/runs/sp-fetch-loop-edge-aef3f69d20a9-scoped/`.
 
+### Slot 4678 and the terminal-to-padding split
+
+The later SCL1 and SLE1 grade uses the refresh history through each
+tap. A fitted opportunity during the body can move the terminal tap
+even when the padding starts after the opportunity. SCA1 uses the
+same whole-prefix rule for its padding check, with its own BANK-based
+period brackets. Quiet controls retain their exact grades.
+
+For the 32-trip IMEM ALU body at horizontal total 4,095, slot 4678
+requires an exact total of 7,352 CPU clocks and the phase-specific
+Count tuple. The original-console phase-zero split is
+`(44, 3481, 149, 2)`. The phase-three split is `(45, 3480, 150, 1)`.
+The guest proves containment in the half-open slot from the training
+constraints. Rounded projections can reach a slot boundary even
+when the exact fit lies inside it. Visits that straddle a boundary
+retain their observed durations separately.
+
+The production fitter and timing predicate were replayed against
+the archived SCL1 and SLE1 marker packets. At the same fitted edge
+of 7,017.607–7,018.067 CPU clocks from opening, Mupen `49f11c8b`
+reported 7,355 clocks and `(44, 3482, 150, 1)`, which fails the
+corrected grade. Mupen `4e7ab158` reported 7,352 clocks and
+`(44, 3481, 149, 2)`, which matches the original-console SLE1
+passes. A boundary-straddling SLE1 reference remains unclassified
+by the slot grade.
+
+Both corrected SCL1 orders passed all 130 visits. The two focused SLE1
+orders passed all 406 visits each and exercised two resolved slot-4678
+visits per phase per order. Their phase-zero tuples matched the 149-Count
+padding split. On the same corrected SLE1 reverse ROM, `49f11c8b`
+failed three resolved visits. One had the right enclosing total and
+nominal padding split. Two had an enclosing total of 7,355 clocks.
+`4e7ab158` passed all three at the identical fitted apertures.
+
+The corrected runs and replay checks are under
+`Accu64Validation/runs/sp-loop-quiet-pad-798169a20a96-scoped/`.
+
 ## SFI1 one SP-local store across refresh
 
 Both [#1457 SFI1 orders](../memory-map.md#one-sp-local-store-across-the-fitted-refresh-edge)

@@ -1547,12 +1547,12 @@ SP and PI state and checks restoration of the inherited VI timing.
 
 The ROM grades the exact SCS1 entry interval at every length and the
 exact 16-iteration timing at each phase. It also grades the exact
-post-padding interval when the local fit rules out a BANK opportunity
-between the terminal and post-padding taps. Padding that intersects
-a fitted opportunity stays observational, along with the longer loop
-residuals. The guest checks the body, source, destination and guards
-throughout. The decoder pairs reciprocal visits by arm, length,
-cadence and phase within overlapping BANK-relative opening brackets.
+post-padding interval when the entire live prefix through that tap
+precedes the earliest fitted opportunity. A refresh during the body
+can shift the terminal and padding split. Crossing splits and longer
+loop residuals stay observational. The guest checks the body, source,
+destination and guards throughout. The decoder pairs reciprocal visits
+by arm, length, cadence and phase within overlapping opening brackets.
 Prefix contrasts show the earliest tested length with an excess and
 its closest measured shorter control.
 
@@ -1589,10 +1589,11 @@ dates the next opportunity relative to the realized opening. The
 decoder also places it modulo 30 CPU clocks from the landing Count,
 retaining both possible landing halves and each intersected RCP slot.
 
-The ROM scores the quiet prefix, the entry interval, and terminal and
-padding intervals whose fitted opportunity falls outside those parts
-of the path. It retains the remaining durations and overlapping
-reciprocal outcomes as observations.
+The ROM scores the quiet prefix and entry interval. The exact terminal
+or padding split applies when its entire prefix precedes the earliest
+fitted opportunity. The 32-trip IMEM ALU arm at horizontal total 4,095
+also shares SLE1's exact slot-4678 grade. Other crossing durations and
+overlapping reciprocal outcomes remain observations.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 scl1-forward.z64 1457 54
@@ -1622,7 +1623,12 @@ It retains the complete interval and the raw and normalized entry,
 body, padding and return stamps. Straddles and slots left unsampled
 are diagnostic. The ROM scores the launch, fit and guarded state,
 the exact no-crossing controls, and the unaffected return interval.
-For crossings, the terminal and padding split remains observational.
+For the 32-repeat ALU loop, a fit wholly inside slot 4678 requires
+7,352 CPU clocks with the exact phase-specific Count split. Phase zero
+requires `(44, 3481, 149, 2)` from entry through return. Phase three
+requires `(45, 3480, 150, 1)`. The guest tests the slot boundaries
+against the training constraints before rounding the edge for export.
+It retains straddles and the other crossing splits as observations.
 
 [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [RCP VI horizontal timing registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L531)
