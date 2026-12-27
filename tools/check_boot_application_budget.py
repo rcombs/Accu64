@@ -103,6 +103,8 @@ def fit_budget(packet, period, shaped):
     span = divider["span"]
     training = [[r for r in group if (r["index"] + g) % 5 != 4] for g, group in enumerate(groups)]
     withheld = [[r for r in group if (r["index"] + g) % 5 == 4] for g, group in enumerate(groups)]
+    if any(all(r["suppressed"] for r in group) for group in withheld):
+        return []
     regions = []
     for rotation in range(3) if shaped else (None,):
         first = constrain_markers([seed], training[0], origin, 1, rotation)
@@ -195,6 +197,10 @@ def project(packet, period):
     origin = Fraction(d["anchor"][0] + d["anchor"][1], 2)
     count_offset_range = timeline["count_write_offset"]
     packet["timeline"] = timeline
+    packet["suppressed_markers"] = [
+        dict(group=r["group"], index=r["index"], withheld=(r["group"] + r["index"]) % 5 == 4)
+        for r in d["markers"] if r["suppressed"]
+    ]
     result = {}
     for name, shaped in (("raw", False), ("ros1", True)):
         regions = fit_budget(packet, period, shaped)
