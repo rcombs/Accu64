@@ -2941,6 +2941,69 @@ Source revisions, exact ROMs, console and emulator captures, and the
 compact and CPW1 holdouts are archived under
 `Accu64Validation/runs/f060f14d0cbb8921f519833483f7e9129c2366d4376590b5b7ef181b0e8f82a8/`.
 
+## DBR1 cartridge reply and posted SP write
+
+Two independent NTSC Expansion Pak direct SummerCart64 boots passed
+all 968 #4021 visits in reciprocal starting orders. The 24-visit
+compact cold cartridge passed and the compact USB Default dispatch
+took 50.814 ms. The console used firmware 2.20.2 and inherited PI
+Domain 1 LAT/PWD/PGS/RLS `40/12/07/03`. The release bracket was
+187–190 Count after the upper rising RI BANK stamp. Both boots
+retained raw BANK `0x007f3634` at launch with automatic refresh
+enabled. VI_CONTROL and H_START were zero during the measured
+interval. The CPU opens at release +153…155 Count in both programmed
+half-cycle placements. [Fixture and commands](../contention.md#cartridge-reply-and-posted-sp-write)
+
+| CPU endpoint | Open to dependent return, CPU clocks | Return from release, Count |
+| --- | ---: | ---: |
+| MI_VERSION | 15 | 160…162 |
+| Cartridge, stock LAT | 218 | 262…264 |
+| Cartridge, LAT +0x20 | 266 | 286…288 |
+
+Every one of the 308 matched LAT contrasts per boot is +48 CPU clocks.
+The 272 matched posted-write contrasts and 288 DMA-versus-parked
+cart contrasts per boot are zero. The early SW issue bracket is
++136…139 Count and the near bracket is +147…150. Both precede the CPU
+read. At the RSP's cut with 47 pre-loop iterations the early store is
+visible and the near store is still old. At 51 both are visible.
+The matched no-store BREAK brackets for those cuts are +157…164
+and +166…173 Count. The post-return store leaves the old word at
+the 85-iteration cut with stock LAT and first shows the new word at
+89. With LAT +0x20 it is old at 93 and new at 97. Equal-data controls
+read the original word. BREAK follows the local tap and supplies
+an upper bound on that tap.
+
+The solo one-qword DMA calibration with 80 pre-loop iterations puts
+the short tap's BREAK at +256…263 Count, before the slow CPU return.
+At that launch position and at 86 iterations, the outbound RSP
+tap sees BUSY at post-loop cut 1 and idle at 4. The inbound tap
+sees the old DMEM tag at both cuts and the new tag at 10. Normal
+and next-row primers show the same cart response and local samples
+as the matched controls. The independent CPU backing-word visit
+sees the new outbound word through launch 80 and the old word
+at launches 86 and 92. At those two later launches, the additional
+RDRAM load costs +8 CPU clocks with the next-row primer. The backing
+read is itself a memory request.
+
+The calibrated solo offer bounds and the live RSP witnesses show
+that DMA can progress during a pending cartridge LW. The actual
+PI data-ready and DMA bus-grant apertures remain unresolved. The
+zero CPU timing contrasts leave the order of two simultaneous ready
+data transfers open. The CPU SW positions only exercise the two
+sides of dependent return that the issuing CPU can reach.
+
+The same-ROM ares and Mupen replays match the CPU durations and pass
+the scored rows. At the 47-iteration store cut ares sees the near
+tag early and Mupen still sees the old early tag. Cart and DMA solo
+arms reproduce the ares early clear BUSY tap and the later Mupen BUSY
+tap in one primer stratum. These are sample differences at the
+programmed apertures. The emulator packets do not establish physical
+bus-grant times.
+
+Exact ROMs, raw packets, signed contrast tables, native identities
+and compact controls are archived under
+`Accu64Validation/runs/dbus-reply-write-turn-c0ca1bc5d735-scoped/`.
+
 ## PSR1 CPU register access across SP DMA return
 
 The tested source is `b1d1814119812949e560497ede69b4cad233f440` with
