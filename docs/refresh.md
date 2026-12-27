@@ -569,6 +569,57 @@ python3 -B tools/check_dsr1_two_refresh.py mailbox.bin --check --json visits.jso
 
 [Original-console qualification](qualification/memory.md#dsr1-clean-store-prefixes-across-two-refreshes)
 
+#### Cold full-line store stream through dirty replacement
+
+Cold #2467 selectors `0x1f` and `0x20` run DFS1 in opposite
+visit orders. The direct-boot quiet VI fixture keeps automatic refresh
+enabled. The fixed image starts at `0x801a6000`, with the entry at
+`0x801a6400` and the loop at `0x801a6440`. The launcher fills the
+instruction cache for both entry variants and invalidates only the
+entry line for the cold variant. The loop remains warm in both.
+
+The loop starts with an empty data cache and stores four words at
+offsets 0, 4, 8 and 12 of each 16-byte line, beginning at physical
+`0x220580`. The last store is in the counted branch's delay slot.
+Each visit uses the same code and stops at 32, 511, 512, 513, 1,024,
+4,096 or 8,192 lines. The first row boundary follows line 40, the
+first dirty replacement is line 513, and the uninterrupted 128 KiB
+holdout ends in the 65th 2 KiB row. The terminal timestamp follows
+the final SW. A second triplet follows SYNC. The final 512 dirty
+lines may still reside in cache after SYNC, so the fixture checks
+their tags and backing values before explicitly writing them back.
+After writeback it checks every word and the untouched guards.
+
+The sampler scrubs two rows in each bank and records the clean mask
+before reading the seeded guard at physical `0x220570` in the first
+stream row. The guard read is the last data access before the entry
+and store stream. The fixture records the prior BANK bracket and
+gates the opening against the settled DPC origin, using phases 1
+and 4 to cover both Count halves at the same CPU/RCP residue.
+Independent ROS1 visits outside the timed interval train the strobe
+clock, with every fifth marker withheld. The stream's BANK anchors
+label its first opportunity and identify its polarity. The fit
+retains an interval for that opportunity relative to the opening.
+
+The ROM checks cold and warm entry times, terminal-to-drain time,
+and the exact 32-line quiet duration when the entire projected
+strobe interval follows the drain. The shifted opening places an
+opportunity inside the 32-line control. The long-prefix durations
+and their projected opportunity counts are observations. The host
+compares forward and reverse visits with matching Count half, DPC
+residue, BANK polarity, entry treatment and cut. It reports the
+first-strobe apertures for both visits and identifies overlapping
+intervals and common RCP slots.
+[VR4300 data cache, §§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 full-forward.z64 2467 1f
+python3 -B tools/scope_mailbox.py select accu64.z64 full-reverse.z64 2467 20
+python3 -B tools/check_ri_dirty_full.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory.md#dfs1-cold-full-line-store-stream)
+
 #### First dirty eviction in a mixed train
 
 Cold #2467 selectors `0x13` and `0x14` sweep the first dirty
