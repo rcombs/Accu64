@@ -3463,6 +3463,41 @@ and USB/optical parity pass. Validation archive `runs/f48f4230e4fd921fee4083bcc1
 retains the linked ELF, raw packets, signed outcomes and handoff
 SHA-256 `fafbd5e6453397211a297fced3b1e318de18cfc0d13db0e8702d8a46c1a3f112`.
 
+## FRT1 CPU fetch resumption after DPC_CLOCK
+
+Two direct SC64 cold boots passed 444/444 visits each, including
+both sweep orders. The cartridge checks all six phases against
+the guarded DPC origin. The RI BANK samples bracket the rising
+edge by 30–32 Count and the measured openings follow its last
+stamp by 320–324 Count. The final prime closes 45–53 Count
+before the opening and each prime read bracket spans 21 Count.
+Both cold boots produced the same timing tuples for each phase
+and order.
+
+| Instruction source | Tap-free sham at residues 0/1/2 (CPU clocks) | CLOCK service after ALU, next word / one word later / JR delay (CPU clocks) |
+| --- | --- | --- |
+| KSEG0 | 11/11/11 | 22/21/22 at residue 0, 21/21/21 at 1, 21/22/21 at 2 |
+| KSEG1, code row primed | 267/269/268 | 24/24/21 |
+| KSEG1, next row primed | 276/275/277 | Sham only |
+| Halted IMEM | 242/241/243 | 21/21/22 |
+
+The compiled runner places JALR at `0x801db248` and the first
+return MFC0 at `0x801db250`. Neither the optional Count tap nor
+the loaded CLOCK word feeds the closing stamps. The ROM grades
+outer CPU clocks, the quantized Count witness and the independent
+CLOCK projection by phase. The original DFS1 and SIQ1 captured
+verdicts were rechecked against their exact ROMs and raw packets.
+
+On the exact forward ROM SHA-256
+`6664c1e2c9934ce268f26ab1b5e700e28004fe43c29a21c46c5bf6c4f6c536f5`,
+a480 and m480 show no difference when the next-row primer replaces
+the code-row primer. With the inert prefix, both project the
+KSEG1 CLOCK latch 66 half CPU clocks early at the two interior
+slots and match it in the JR delay slot. The IMEM interior
+projections are 57 half CPU clocks early with that prefix. Both
+match its delay-slot projection.
+[Fixture](../rdp.md#cpu-fetch-resumption-after-dpc_clock)
+
 ## DCE1 CLOCK reads across a dependent DMEM store
 
 Both #2429 `0x01` and `0x02` passed all 288 visits on original hardware.

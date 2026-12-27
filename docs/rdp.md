@@ -852,6 +852,62 @@ two matching single reads.
 python3 -B tools/check_dpc_idle_pairs.py --check report.bin
 ```
 
+#### CPU fetch resumption after DPC_CLOCK
+
+ID 4018 (FRT1) calls an eight-word body at `0x801db3c0`,
+its uncached alias `0xa01db3c0`, or halted IMEM at
+`0xa4001a00`. The cached caller and its return address stay fixed.
+The uncached row control executes an identical tap-free body
+after one clean uncached LW from physical `0x001db3e0` or
+`0x001dbbe0`. The latter is one 2 KiB row away at the same
+offset within the same base-memory bank.
+
+The matrix uses the code-row primer for all three instruction
+sources. It crosses an opening MFC0 Count with an inert integer
+operation, then exchanges a DPC_CLOCK LW with an independent
+integer operation. The affected slot can immediately follow the
+prefix, move one word later, or occupy JR's delay slot with a
+cached return target. The loaded GPR is published after the
+cached closing Count triplet. The three close reads are
+independent of that GPR, and the body contains no dependent
+consumer of CLOCK. The optional Count result uses a distinct
+GPR and is exported separately.
+
+After VI crosses an empty field and stops, the warmed caller
+brackets a rising RI BANK edge. A cached CLOCK reference precedes
+the prime, which is the last external memory access before
+execution. The register-only wait and guarded DPC phase gate
+admit all six timed openings inside the same BANK interval.
+A second cached CLOCK reference uses the same instruction
+address and phase as the first. The outer Count triplets
+resolve both CPU halves. Each CLOCK latch is projected relative
+to the opening from those references without using the boot
+epoch. Parameters 1 and 2 select opposite starting orders
+for the same on-demand NTSC sweep.
+[VR4300 User's Manual §§5.2.4, 6.3.3 and JR](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 frt1.z64 4018 1
+```
+
+In both cold starting orders, the tap-free uncached sham took
+267, 269 and 268 CPU clocks after priming the code row at residues
+0, 1 and 2. Priming the next row adds 9, 6 and 9 CPU clocks. The
+Count prefix leaves every resolved duration and CLOCK projection
+unchanged on the console.
+
+KSEG1 adds 24 CPU clocks for a CLOCK read with a subsequent
+uncached instruction and 21 when the read occupies JR's delay
+slot. Halted IMEM adds 21 at the first two slots and 22 in the
+delay slot. Moving the first read one word later changes the
+latch by 66 half CPU clocks in KSEG1 and 60 in IMEM with the
+same outer duration. Both native research builds match the
+same-row KSEG1 sham and the delay-slot service. They miss the
+next-row penalty and price the preceding KSEG1 reads at 21
+CPU clocks with the inert prefix. The original DFS1 and SIQ1
+ROMs remain independent holdouts.
+[Original-console qualification](qualification/rdp-commands.md#frt1-cpu-fetch-resumption-after-dpc_clock)
+
 #### DPC CLOCK around a dependent Count store
 
 The #2429 `0x01` and `0x02` scopes run the same instruction sequence
