@@ -469,6 +469,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_count_two_stores.inc"
 #include "ifetch_sp_copy.inc"
 #include "ifetch_sp_strobe.inc"
+#include "ifetch_sp_local_strobe.inc"
 
 static void test(struct accu_result *result)
 {
@@ -482,6 +483,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter == LOCAL_FORWARD || parameter == LOCAL_REVERSE) {
+        local_strobe_run(result, parameter);
+        return;
+    }
     if (parameter == STROBE_FORWARD || parameter == STROBE_REVERSE) {
         strobe_run(result, parameter);
         return;
@@ -598,7 +603,7 @@ static void test(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1457[] = {
-    {ACCU_IFETCH_VERTICAL_SCOPE, STROBE_REVERSE, 4, "Scope"},
+    {ACCU_IFETCH_VERTICAL_SCOPE, LOCAL_REVERSE, 4, "Scope"},
 };
 
 static const struct accu_parameters parameters_1457 = {

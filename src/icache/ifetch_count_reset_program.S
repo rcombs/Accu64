@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.uncached_count_reset,"a",@progbits
     .balign 32
-    .globl scr_runner, scr_phase_target, scr_strobe_gate
+    .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -47,6 +47,7 @@ scr_runner:
     li      $t0,SCR_PRIME | 0x20000000
     lw      $s6,0($t0)
     or      $s6,$s6,$zero
+scr_bank_age:
     addiu   $t2,$s5,SCR_AGE
 3:  mfc0    $t0,$9
     subu    $t0,$t0,$t2

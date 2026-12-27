@@ -124,17 +124,7 @@ struct dsr_pen_row {
     struct dsr_space_row shot;
     uint32_t prime_tag;
 };
-/* The independent ROS1 image consumes this input and returns its full
-   register trace. It runs in separate visits from the SW image. */
-struct dsr_clock_read { uint32_t lo, ri, hi; };
-struct dsr_clock_marker {
-    struct dsr_clock_read pre[RCS_PRE_COUNT], post[RCS_POST_COUNT], confirm[2];
-    uint32_t stamp[6];
-    struct dsr_clock_read prime;
-    uint32_t value, tag_before, tag_after, forecast, stage, origin, phase, port, bank;
-    int32_t offset;
-    uint32_t kind, prime_port, sampler, load, reserved[2], period;
-};
+#include "ri_strobe_marker.h"
 struct dsr_clock_row {
     uint32_t is_marker, flags;
     union {
@@ -177,7 +167,6 @@ extern const uint32_t dsr_mix_image[], dsr_mix_store[], dsr_mix_restart[], dsr_m
 extern const uint32_t dsr_stream_image[], dsr_stream_store[], dsr_stream_restart[], dsr_stream_fall_image[];
 extern const uint32_t dsr_grid_load_slot[], dsr_grid_branch_slot[], dsr_grid_save_slot[], dsr_grid_gate[];
 extern const uint32_t dsr_grid_load[], dsr_grid_save[];
-extern const uint32_t ros_sampler[], ros_load[];
 
 ACCU_SCRATCH_CHECK(dsr_code, DSR_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(dsr_live, DSR_WORK_BYTES, 8);
