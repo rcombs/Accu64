@@ -452,6 +452,52 @@ comparison are in
 
 [Fixture and decoder](../memory-map.md#default-posted-store-turn)
 
+### PWS1 independent store cuts
+
+The forward and reverse #1286 scopes each passed 84 visits on
+original NTSC hardware. Both cold packets measured SI close class
+2. The two demands stayed at `0x8020f188` and `0x8020f1a4`.
+The regular phase-zero first demand is nominally 1,153 CPU clocks
+after the SI anchor. The two prelude schedules share a nominal
+1,154-clock first demand and move the store between its two
+preceding slots.
+
+The class-0 scout recorded 722 CPU clocks for both dry preludes,
+722 for an earlier SP store and 728 for a later one. Its guest
+flagged the draft's expected opening, which was one clock early.
+The preserved Count triplets, store readbacks and guards establish
+the actual aperture. Both original-console close classes measured
+a six-clock step between SP slot 1 and slot 3. Moving the
+independent instructions placed slot 2 on the zero side in class 0
+and on the six-clock side in class 2. The RDRAM slot-1 and slot-2
+cuts both measured +18 at each opening in both classes.
+
+PI_STATUS took 28 CPU clocks at one pair of Count-half openings
+and 27 at the other four. The two PI sweeps and both DPC witnesses
+identified the same RCP residue before and after each block. The
+gate measured all three CPU/RCP classes in each sweep. The physical
+SI anchor closed in classes 0 and 2. Both witnesses use CPU Count
+and a register-return path through the RCP, leaving the physical
+class-1 close unresolved.
+
+The same-boot comparison passed both 84-visit orders in class 2
+and gave identical per-cell intervals and signed contrasts. #4010
+passed its 42-visit compact control in 118.021 ms from USB RUN to
+test end. The existing #1286 selectors `0x09`–`0x0c` passed
+their reciprocal holdouts.
+
+The manifest-pinned Ares and Mupen replays each completed all 84
+visits in both orders with timing failures. Ares measured class 0
+and returned SP slot 2 and the earlier SP prelude six clocks late.
+Its RDRAM slots 1–3 were six clocks early. Mupen measured class 1.
+The ROM retained its new cut timings as observations and caught
+the established SP slot-1 and RDRAM slot-3 errors. Both engines
+reproduced those independent errors in the #4010 control orders.
+
+The ROM, raw packets, and archived prediction check are in
+`Accu64Validation/runs/pif-store-boundary-clock-5a1d2aca910c-scoped/`.
+[Fixture and decoder](../memory-map.md#moving-a-store-across-cached-instructions)
+
 ## PZT1 timer EPC before the PIF RAM return
 
 #1286 PZT1 targets a verified 16-word zero suffix and the
