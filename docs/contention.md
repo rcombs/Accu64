@@ -2316,6 +2316,61 @@ return timestamp leave the RDRAM service edge open.
 [Packet decoder](../tools/check_rdram_cpu_sp_pending.py),
 [original-console qualification](qualification/contention.md#csp1-cpu-demand-and-queued-sp-follower).
 
+### Calibrated CPU and SP read visibility
+
+CSC1 (#4039) keeps CSP1's CPU word, follower qword, and two physical
+pages. The incumbent reads 1,024 tagged bytes from `0x1d1000`.
+The CPU either reads on the follower's page or on the other page,
+with both page assignments retained. The two live launch orders
+cross the same guarded RCP opening and use the same CPU LW and
+RSP RD_LEN PCs. The warmed CPU sampler brackets a rising RI BANK
+edge, waits until its quiet region, and reads the disjoint primer
+before the shared Count phase gate. VI stops after an empty field.
+
+Independent visits insert one RSP sample at one of three adjacent
+slots for DMA_FULL, the owner's last word, and the follower's first
+word. The annotated sample can set a sticky SP interrupt in the
+next slot. Parked and owner-only visits place the same marker on
+either side of each sample and repeat with the marker absent.
+Separate live marker-free visits retain the same local sample
+and CPU workload. CPU exception delivery is masked. MI enables
+only SP, so cached Count/Cause polling can bracket the latch without
+reading SP registers or RDRAM.
+
+The CPU stamps Cause immediately before the LW and after the
+dependent result. A post-sample sticky marker bounds the sample
+from above. The minimum number of issued scalar slots since
+release bounds it from below. Quiet calibration carries its
+measured uncertainty into later comparisons. Independent RD_LEN
+markers and a BUSY-retirement loop give separate observations of
+offer and retirement. Final payload, guards, raw MI and ACK are
+checked after the timed interval.
+
+The forced CPU-first control finishes the load before the earliest
+possible execution of the follower's RD_LEN. The forced SP-first
+control checks the sticky BUSY-retirement marker before the CPU
+load. Both run behind the same incumbent. The later probe reads
+the exact CPU or SP word on its own visit. The decoder retains
+absolute and retirement-relative probe windows and compares
+signatures only when both forced orders have matched ages.
+CPU result visibility and an old follower tag can bound which
+results were available. CPU admission and next grant remain
+independent events.
+
+Parameters 1 and 2 exchange visit order and guarded phase for
+each page assignment. Parameter 3 retains the compact Default
+path. The ROM scores the early occupied slot and old local words,
+the late published words, and both measured visibility relations.
+The page classifier remains diagnostic.
+[SGI RSP Programmer's Guide, Chapters 2 and 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf) ·
+[VR4300 User's Manual, §6.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 csc1-forward.z64 4039 1
+python3 -B tools/scope_mailbox.py select accu64.z64 csc1-reverse.z64 4039 2
+python3 -B tools/check_rdram_cpu_sp_calibrated.py --check mailbox.bin
+```
+
 ## Three-client readiness and mapped-train deferral
 
 RTC1 (#4036) retains the INC2 mapped incumbent at `0x1d1080`,
