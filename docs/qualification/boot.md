@@ -387,6 +387,49 @@ manifest, signed intervals and startup transcripts are in
 [Count test in the suite](../boot.md#cp0-count-writes-and-deadlines)
 
 
+## Pre-field jump into cold RAM
+
+Both original-console BCF1 boots passed 540 rows each, including
+384 timed jumps and 156 independent ROS1 register markers. The cold
+reciprocal scopes are #2497 selectors `0x1c` and `0x1d`. The forward
+scout exposed a valid dirty line at the demand index from cold startup.
+Explicit index writeback-invalidate before the BANK observations
+cleared it on every scored visit. The original rejected packet is
+retained.
+
+| Departure and target | Far opening to first Count, CPU clocks | Far last Count to SW return, CPU clocks | Largest near-edge excess, same-phase entry / store |
+| --- | ---: | ---: | ---: |
+| Cached RAM, warm target | 5 | 39–40 | 0 / +78 |
+| Cached RAM, cold target | 48–49 | 39–40 | +84 / +84 |
+| SP DMEM, warm target | 61–63 | 39 | +6 / +72 |
+| SP DMEM, cold target | 105–107 | 40 | +82 / +60 |
+
+The two excess columns use separate pairs and their extrema need
+not occur on the same visit. Each near-edge visit is compared with
+the same departure, cache treatment, BANK direction and realized
+CPU/RCP phase far from the edge. The register-marker fit and held-out
+checks resolve the opportunity independently of target execution. The
+guest scores exact far stage costs and the warm cached-RAM landing;
+the fitted near-edge curves remain diagnostic.
+
+The native reference builds pass the same quiet grade. For the
+overlapping projected jump-age pairs, native minus console entry
+and store spans respectively range from −3…0 and −15…+5 CPU
+clocks in ares, and −3…+2 and −8…+3 in Mupen. Moving the
+fetch in a cold arm can also move the store's issue phase.
+The comparison matches the launch aperture and keeps both stage
+spans. No oscillator correction was applied.
+
+The test uses the stock RDK loader and the inherited pre-field
+divider configuration. It measures a controlled jump after a known
+last RDRAM read, and carries the actual ELF entry Count and PI
+status as context. The stock loader interval and the game's
+observed seven-Count difference retain their separate uncertainty.
+The exact ROMs, original and corrected packets, fits and holdouts
+are in
+`Accu64Validation/runs/boot-cold-fetch-phase-f9abcb135a2a-scoped/`.
+[Fixture and decoder](../boot.md#pre-field-jump-into-cold-ram)
+
 ## Cold IPL3 automatic refresh origin
 
 The #1355 diagnostic IPL3 passed four SummerCart64 direct cold boots
