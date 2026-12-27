@@ -4077,3 +4077,99 @@ The exact ROMs, original packets, signed apertures, holdout receipts
 and emulator identities are in
 `Accu64Validation/runs/rdram-cpu-sp-both-pending-b4e73094ed25-scoped/`.
 [Fixture and scope selectors](../contention.md#cpu-demand-behind-a-tagged-sp-dma).
+
+## CBS1 early DPC command and a pending cartridge reply
+
+#4032 parameters `01` and `02` passed 584/584 visits on two
+independent direct SummerCart64 NTSC Expansion Pak cold boots.
+Each boot contains both visit orders. Reversing the starting order
+crosses the two guarded release phases with the same case sequence.
+The compact Default row returned MATCH in 56.637 ms from USB
+dispatch to test end. The DBR1 #4021 and CBA1 #4022 Default
+holdouts matched on the same candidate.
+[Fixture and address layout](../contention.md#early-command-visibility-and-a-pending-cartridge-reply)
+
+The CPU worker at `0x801a8000` brackets a rising RI BANK edge in
+30–33 Count. Automatic refresh stays enabled. Its clear-HALT
+bracket spans +250…+287 Count relative to that edge bracket.
+The release, posted store and dependent read instructions are at
+`0x801a8214`, `0x801a8298` and `0x801a82a4`. The RSP's fixed
+offer, tap and BREAK are at IMEM offsets `0x698`, `0x6a8` and
+`0x6b4`. Both full orders and the compact row use those paths.
+
+### CPU END during autonomous PI service
+
+The PI offer at release +68…71 Count starts an eight-byte read.
+PI_STATUS returns DMA_BUSY at the independent +96…111 aperture,
+and the destination still has its old tag in the +96…116 Count
+data visits. At the graded early cut the CPU issues empty DPC_END
+at +133…135. The independent RSP tap sees the changed END
+and BREAK is visible before the CPU's +164…179 PI_STATUS read.
+That read still shows DMA_BUSY. These observations repeat in all
+eight active early cases across the two boots and both LAT settings.
+The eight shams keep the old END and still see DMA_BUSY. The
++168…170 CPU command also precedes the busy read at +201…216
+in all eight later active visits. Those later cuts are diagnostic.
+
+The subsequent PI observations separate destination data,
+BUSY and raw MI.PI. Ages are from SP release, and each endpoint
+has an independent CPU read.
+
+| Parked tap | CPU aperture (Count) | Stock LAT | LAT +32 |
+| --- | ---: | --- | --- |
+| PI_STATUS | +203…217 | 2 busy, 2 clear | 4 busy |
+| Destination last word | +203…225 | 2 old, 2 new | 4 old |
+| Destination last word | +223…242 | 4 new | 4 old |
+| PI_STATUS | +223…238 | 4 clear | 4 busy |
+| Raw MI.PI | +223…231 | 4 set | 4 clear |
+| Destination last word | +246…264 | 4 new | 4 new |
+
+The matched CPU-END-minus-sham return differences are
+−1…+1 Count at both LAT settings. The empty command can become
+visible before the autonomous read retires. The observed ages
+bound the independent command and PI data paths. The exact
+data-ready phase, bridge queue occupancy and whether a ready
+reply can pass a command that is already queued remain unresolved.
+
+### Scalar return and SP direction
+
+The MI_VERSION control takes 7–8 Count. Stock cartridge reads
+take 108–109 Count, and LAT +32 takes 132–133. The RSP-issued END
+can become visible during the scalar load. In 12 stock and 16
+slow visits, the earliest possible RSP offer lies after the
+CPU opening and the END marker is visible by the post-load
+Cause cut. This private RSP route supplies a control for the
+shared-bus comparison. The matching cart read durations differ
+by zero between visits with the RSP END offer and their shams.
+
+At the fixed SP offer the incoming DMEM marker is old at the
+one-loop tap and new at the ten-loop tap. The separate
+three-loop BUSY tap reports busy for all 32 incoming and idle
+for all 32 outgoing arms across the two boots. The CPU backing
+read in the outgoing arm sees the new word. The two primer
+placements retain the same local values. Adjacent-minus-same
+primer changes the dependent backing read by 0…+4 Count.
+The scalar cart return changes by zero at the matched openings.
+These observations distinguish the two data directions without
+assigning an internal parcel clock.
+
+### Native replay
+
+The pinned ares passes both 584-row cartridges. Pinned Mupen
+completes all visits and returns the early END flag in four
+active rows of each order. Its RSP reads the old END in those
+visits even though the final DPC registers show the accepted
+command. It also reports busy in all 32 outgoing SP three-loop
+taps. Both engines reproduce the late LAT-dependent PI data
+and IRQ separation in the table.
+
+| Scope ROM | SHA-256 |
+| --- | --- |
+| CBS1 `01` | `a96826e9e4aa936484108b12e060b7e2dd38384c792ea6d9324b9b594e870135` |
+| CBS1 `02` | `42c5896f2669888eb28217bc7a98f4f157de6a03a57e2cf68243b40337d3e2c4` |
+| Compact preflight | `f55fba6c887e09291e11abf9acc353e48b9f3627efb8ff1b8429e8b8099b129e` |
+
+The addressed request SHA-256 is
+`8553b5faff802ff7f711280fc776aedf5216292c2d46e014f48fc04527195f13`.
+The evidence is in
+`Accu64Validation/runs/rcp-cbus-dbus-independent-service-3925ad2777dc-scoped/`.
