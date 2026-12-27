@@ -14,6 +14,8 @@
     .globl rsw_first_local_offer,rsw_second_local_offer,rsw_choose_train
     .globl rsw_full_budget,rsw_full_load,rsw_full_clear_gate,rsw_save,rsw_save_done
     .globl rsw_poll_result
+    .globl rsw_warm_extent,rsw_full_prepare,rsw_full_open
+    .globl rsw_launch_short_end,rsw_launch_idle,rsw_launch_end
 
     .macro rsw_span result,lower,upper
     dsll32  \result,\lower,0
@@ -48,12 +50,18 @@
     /* Every taken poll path reads only SP registers. Count bounds the
        read, and the last set and first clear timestamps stay in GPRs. */
     .macro rsw_poll offset,last,clear,remaining,first=0
+    .if \first
+rsw_full_prepare:
+    .endif
     move    \last,$zero
     .if \first
 rsw_full_budget:
     .endif
     lui     \remaining,RSW_BUDGET >> 16
 .Lfull_read\@:
+    .if \first
+rsw_full_open:
+    .endif
     mfc0    $t0,$9
     .if \first
 rsw_full_load:
@@ -98,6 +106,7 @@ rsw_image:
     move    $s8,$a1
 
     li      $t9,RSW_CODE
+rsw_warm_extent:
     addiu   $t1,$t9,rsw_image_end-rsw_image
 1:  cache   0x14,0($t9)
     addiu   $t9,$t9,32
@@ -250,4 +259,25 @@ rsw_prepared_primer:
     lw      $k0,RSW_PRIMER_WORD($s0)
 rsw_poll_result:
     sw      $v0,RSW_DONE($s0)
+
+    /* Only the one-trip launch fixture includes this appendix in its
+       warmed image. Its outgoing branch replaces the original last
+       sample initialization and keeps the budget in the delay slot.
+       Return to the same opening mfc0 for every positive gap. */
+    .balign 32
+    .rept RSW_LAUNCH_SHORT_CYCLES-2
+    nop
+    .endr
+rsw_launch_short_end:
+    b       rsw_full_open
+     nop
+rsw_launch_idle:
+    ori     $s5,$zero,(RSW_LAUNCH_IDLE_CYCLES-4)/2-1
+    nop
+1:  bnez    $s5,1b
+     addiu  $s5,$s5,-1
+    b       rsw_full_open
+     nop
+    .balign 32
+rsw_launch_end:
     .set pop

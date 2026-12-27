@@ -443,3 +443,4 @@ finished:
 #include "rdk_sp_tail_rearm.inc"
 #include "rdk_sp_rearm_stride.inc"
 #include "rdk_sp_full_cadence.inc"
+#include "rdk_sp_launch_reply.inc"
