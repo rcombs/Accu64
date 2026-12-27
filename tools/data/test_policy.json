@@ -1747,6 +1747,7 @@
     {"id": 4018, "name": "rdp.fetch-resume-register-turn (half CPU clocks)", "flags": 16400, "on_demand": true, "expansion": false, "observation": false},
     {"id": 4019, "name": "sp.store-clock-progression (half CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4020, "name": "sp.store-external-word-turn (half CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 4021, "name": "rcp.dbus-reply-write-turn (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 4021, "name": "rcp.dbus-reply-write-turn (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4022, "name": "rcp.cbus-command-acceptance (half CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

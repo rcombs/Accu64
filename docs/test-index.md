@@ -1908,3 +1908,4 @@ ID | Test | Run | Registration
 4019 | sp.store-clock-progression (half CPU clocks) | [`store_progression`](../src/rdp/rdp_fetch_sources.c#L479) → [`run_fetch_sources`](../src/rdp/rdp_fetch_sources.c#L393) | [`rdp_fetch_sources.c`](../src/rdp/rdp_fetch_sources.c#L497)
 4020 | sp.store-external-word-turn (half CPU clocks) | [`test`](../src/rdp/rdp_sp_external_word.c#L234) | [`rdp_sp_external_word.c`](../src/rdp/rdp_sp_external_word.c#L305)
 4021 | rcp.dbus-reply-write-turn (CPU clocks) | [`dbus_reply`](../src/contention/dbus_reply.c#L357) | [`dbus_reply.c`](../src/contention/dbus_reply.c#L432)
+4022 | rcp.cbus-command-acceptance (half CPU clocks) | [`test`](../src/contention/cbus_acceptance.c#L362) | [`cbus_acceptance.c`](../src/contention/cbus_acceptance.c#L421)
