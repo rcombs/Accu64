@@ -486,6 +486,25 @@ currents and elapsed Count are free to vary. Compare timings within
 the same physical slot and at equal trial counts, and inspect the
 recorded paths before treating those measurements as equal work.
 
+BCD1 version 4 saves the ten bytes that the manual loop already read
+at each attempted code from 11 through 13. All codes execute the same
+extra word stores to halted SP IMEM. Codes outside that range use a
+discard slot. The boot ROM compares the retained popcount with the
+original accumulator and with any overlapping CRT1 totals. It records
+the first zero, first nonzero, and terminal code. A first nonzero code
+above 10 confirms that codes 0–10 were zero, when all eleven ran.
+
+The three retained cuts start before the MODE path, immediately before
+the ten-sample burst, and just after its final shift loop. The last cut
+excludes the conditional entropy load. These are CPU Count intervals
+around the programmed path and the complete read-and-shift block,
+including the diagnostic stores. The fixed observer permits comparisons
+on the exact same diagnostic loader. Report each raw pattern, its bit
+count and its shift iterations. The original Count reset, automatic
+path, and refresh observations remain separate. The ROM grades
+internal consistency and leaves the elapsed time observational.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 The host fits a rate per boot from the first two groups. The last group
 checks the prediction. Raw visibility, the ROS1 read-return aperture,
 and BANK parity constrain the integer ordinals separately. Suppressed
