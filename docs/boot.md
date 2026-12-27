@@ -295,6 +295,50 @@ Retrieve the packet with `RAW 1355` and decode it with
 `python3 tools/check_boot_count.py report.bin`.
 [Earlier half-second guard measurements](qualification/boot.md#ntsc-boot-count-and-the-half-second-guard)
 
+### Pre-field jump into cold RAM
+
+The BCF1 follow-up uses cold #2497 selectors `0x1c` and `0x1d`.
+It retains the ordinary RDK entry Count and PI status, then exercises a
+controlled last read and jump before the first video field. The stock
+loader, its SC64 or ISViewer initialization, and its console output run
+outside the timed window. The test uses the inherited stopped VI and
+pre-field refresh geometry. It leaves the oscillator and Count running.
+
+The last dependent uncached LW reads `0xa01b2b00`. The warmed caller
+waits in registers, then jumps through either cached RAM at `0x801b2c80`
+or halted SP DMEM at `0xa4000800`. Both paths execute the same two
+departure instructions. Their target at `0x801b2c00` stamps Count at
+its first instruction and issues a cached SW to `0x801b2a00`, in the
+same 2 KiB page as the primer and target. In the cold instruction arm
+only the target's first 32-byte I-cache line is invalidated. The
+second and third target lines and the cached caller are prefilled
+in every arm. The D-cache index starts empty in every visit.
+
+Three Count triplets retain the opening phase and Count halves,
+the first target sample, and the close immediately after the allocating
+store. The first sample bounds execution after the jump and initial
+fetch. It gives no separate internal grant timestamp. The uncached
+backing word, dirty cache tag, and unchanged adjacent words are checked
+after the timed return. The raw packet also retains the PI state and
+the opening and return bracket of the last LW.
+
+The unchanged ROS1 register sampler visits separate refresh
+opportunities between jump trials. The host fits its time and BANK
+values with held-out visits, then projects the timed apertures on that
+clock. The guest checks the positional witnesses, warm-RAM landing
+and exact phase-conditioned far controls. Near-edge spans are
+retained with their measured phase and signed differences from the
+same-bank, same-phase quiet controls.
+[VR4300 Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[D-cache and I-cache line replacement](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 boot-fetch.z64 2497 1c
+python3 -B tools/check_boot_fetch_phase.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/boot.md#pre-field-jump-into-cold-ram)
+
 ### First automatic refresh after the IPL3 Count reset
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=1` for the diagnostic IPL3.
