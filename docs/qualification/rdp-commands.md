@@ -3493,6 +3493,34 @@ The compact #2429 DRP2 row passed all 300 visits and completed in
 `89aadc6ecebc4adee34796401e91405dd23444e7a401804cdf4e5b6a35feeb1b`
 identifies the archive. [Fixture and decoder](../rdp.md#dpc-clock-around-a-dependent-count-store)
 
+## DFS1 CLOCK and STATUS by CPU fetch source
+
+Both starting orders passed all 768 visits on original NTSC hardware,
+with all six checked openings after each rising RI BANK anchor. On
+both cold boots, prefix dependencies and the added NOP contribute
+the same signed differences in forward and reverse order. Cached
+slot costs for residues 0, 1 and 2 are 21/21/42, 22/21/44 and
+21/22/43 CPU clocks for the first read, second read and pair. The
+KSEG1 costs are 24/24/48. Both SP instruction sources give 21/21/42.
+The first and second STATUS controls match the corresponding
+single CLOCK costs at every opening.
+
+The archived m473 Mupen build matches all independent SP ALU
+controls. The dependent OR and SW each add one CPU clock on that
+build and zero on the physical SP paths, with or without the leading
+NOP. Its SP CLOCK and STATUS costs match the console, while its
+dependent SW moves the pair's two latch projections by 9 and 9
+half CPU clocks (console 9 and 6). The archived a451 ares build
+also adds one CPU clock for the dependent SP OR. It adds zero for
+the dependent SW and charges 20 CPU clocks for one DPC read
+(console 21). KSEG1 single reads cost 12 CPU clocks on m473 and 20
+on a451, compared with 24 on the console.
+
+The forward scoped ROM SHA-256
+`7a84bd5ef4d7d46447b606085a942eb347e7b62b03c377e881a32a252bb57119`
+identifies the capture and native replays.
+[Fixture](../rdp.md#clock-and-status-by-cpu-instruction-source)
+
 ## ERA1 idle END and RAM returns
 
 The result in each cell gives the independent and immediate-use

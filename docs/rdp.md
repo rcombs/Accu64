@@ -887,6 +887,65 @@ python3 -B tools/check_dpc_clock_epoch.py report.bin --check --json epoch.json
 
 [Original-console qualification](qualification/rdp-commands.md#dce1-clock-reads-across-a-dependent-dmem-store)
 
+#### CLOCK and STATUS by CPU instruction source
+
+ID 4016 (DFS1) reuses the warmed DCE1 caller and the same cached
+CLOCK apertures on either side of the measured call. The body
+runs from KSEG0 at `0x801db3c0`, the KSEG1 alias `0xa01db3c0`,
+halted DMEM at `0xa4000a00`, or halted IMEM at `0xa4001a00`.
+The RDRAM entries share physical bytes at `0x001db3c0`. All
+four entries use the same alignment, length, return slot, DPC
+addresses and DMEM store destination `0xa4000a40`. The copied
+caller seeds the first MFC0 destination with a known prior GPR
+value. The packet retains that seed, the four MFC0 taps and the
+actual stored word independently.
+
+The ALU-only cases exchange a dependent OR for an independent
+OR, and a dependent SW for an independent SW to the same
+destination. Each pair also runs with one NOP moved from the
+tail to the first word. The DPC cases exchange ALU, CLOCK and
+STATUS in each of two fixed slots. CLOCK pairs run with the
+independent OR or dependent SW prefix, and with one tail NOP
+moved between the reads. The moved NOP keeps the return and
+total body length fixed.
+
+The test closes VI after an empty field, then takes a fresh
+rising RI BANK bracket for each visit with refresh enabled.
+The wrapper gates the final opening stamp against the guarded
+DPC origin at all six CPU phases. Count keeps running throughout.
+The fixed references and unsigned differences carry the epoch
+across the call. The two cached Count triplets resolve the outer
+CPU clocks. Each internal tap remains at Count resolution.
+CLOCK latch projections refer to the first cached LW and retain
+the second cached LW and the word-to-word tick separation so
+the two sampled positions can be interpreted independently of
+the total call time. Each starting order is followed by its
+reverse. Parameter `0x01` starts forward and `0x02` starts
+in reverse. DFS1 runs on demand on NTSC.
+[VR4300 User's Manual §§4.3, 5.2.4, 6.3.3 and MFC0](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dfs1.z64 4016 00000001
+```
+
+On direct SC64, the immediate dependency adds 1 CPU clock in
+KSEG0, 3 through its KSEG1 alias, and 0 from halted DMEM or IMEM.
+This holds for both consumers and both first-word placements.
+Moving one NOP ahead of the first MFC0 shifts that first tap
+without changing the outer return. The dependent SW's value
+precedes the first Count GPR readback by exactly 17 Count in
+KSEG1. The six SP phases give 14/14/15/15/15/14 Count.
+
+In the independent-prefix pair, KSEG1 adds 24 CPU clocks per DPC
+read and SP adds 21. Adding a NOP between the reads leaves the
+outer call duration and first latch unchanged on both uncached
+paths. The second latch moves 66 half CPU clocks in KSEG1 and
+60 in SP. The dependent prefix store moves the first and second
+latches by 15 and 12 half CPU clocks in KSEG1 and by 9 and 6 in
+SP, before the same spacing comparison. The ROM grades the
+phase-matched differences individually.
+[Original-console qualification](qualification/rdp-commands.md#dfs1-clock-and-status-by-cpu-fetch-source)
+
 ### Idle END and uncached RAM return phase
 
 **#2482 ERA1** compares an idle DPC_END read and a reserved KSEG1 word
@@ -937,6 +996,7 @@ Count and load-interlock definitions in the VR4300 manual.
 Use `python3 -B tools/check_rdp_end_ram.py packet.bin` for the phase
 cells or add `--json` for the raw samples.
 [Console qualification](qualification/rdp-commands.md#era1-idle-end-and-ram-returns)
+
 
 #### ERA1 with programmed scanout
 
