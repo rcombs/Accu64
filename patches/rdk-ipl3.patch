@@ -158,6 +158,20 @@ index 147ed434..31088641 100644
  
  __attribute__((far))
  void _usb_print(int ssize, const char *string, int nargs, ...);
+diff --git a/boot/entropy.c b/boot/entropy.c
+--- a/boot/entropy.c
++++ b/boot/entropy.c
+@@ -40,6 +40,10 @@ void entropy_add(uint32_t k)
+     #undef h
+ }
+ 
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++/* Only Stage 2 finalizes the accumulated entropy. */
++__attribute__((section(".accu_boot_refresh")))
++#endif
+ uint32_t entropy_get(void)
+ {
+     // NOTE: in the true MurmurHash3, we should xor the length of the
 diff --git a/boot/ipl3.c b/boot/ipl3.c
 index 41e4d977..0e152d32 100644
 --- a/boot/ipl3.c
@@ -538,23 +552,25 @@ index 355fc94a..d0afcbd8 100644
          KEEP(*(.stage1.pre))
          KEEP(*(.stage1))
          . = ALIGN(16);
-@@ -32,6 +33,10 @@ SECTIONS {
+@@ -32,6 +33,11 @@ SECTIONS {
          . = ALIGN(8);
++        KEEP(*(.text.accu_auto_wait))
      } > dmem
  
-+    /* Stage 1's stack starts at 0xA4000FF0 and holds the cold trial ledger. */
-+    ASSERT(ADDR(.text.dmem) + SIZEOF(.text.dmem) <= 0xA4000E70,
++    /* Reserve 0x1B0 bytes below Stage 1's 0xA4000FF0 stack for the MODE path. */
++    ASSERT(ADDR(.text.dmem) + SIZEOF(.text.dmem) <= 0xA4000E40,
 +           "Stage 1 DMEM image overlaps the calibration stack reservation")
 +
      .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
          __stage2_start = .;
          LONG(__stage2_end - __stage2_start);
-@@ -42,8 +47,19 @@ SECTIONS {
+@@ -42,8 +48,23 @@ SECTIONS {
          . = ALIGN(8);
          __stage2_end = .;
          KEEP(build/cleanup.o(.text .text.* .data .rodata .rodata.*))
 +        build/ipl3.o (.accu_rdram_capture .accu_boot_refresh)
 +        build/rdram.o (.accu_boot_refresh)
++        build/entropy.o (.accu_boot_refresh)
          build/debug.o      (.text .text.* .data)
          *(.rodata)
          *(.rodata.*)
@@ -564,6 +580,9 @@ index 355fc94a..d0afcbd8 100644
 +    .text.auto_mode ORIGIN(imem) : AT (ALIGN(LOADADDR(.text.rom) + SIZEOF(.text.rom), 4)) {
 +        accu_auto_start = .;
 +        KEEP(build/rdram.o(.accu_auto_mode))
++        accu_auto_legacy_end = .;
++        KEEP(build/rdram.o(.accu_auto_boundary))
++        KEEP(*boot_refresh_divider.o(.accu_auto_boundary))
 +        . = ALIGN(4);
 +        accu_auto_end = .;
 +    } > imem
@@ -939,7 +958,7 @@ index 8a30852a..5759e439 100644
          return 0;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    if (accu_ipl3_auto_profile(profile) || budget)
-+        return boot_auto_search(chip_id >> 1, trial, target_cc, flags);
++        return boot_auto_run(chip_id >> 1, trial, target_cc, flags);
 +#endif
      // debugf("rdram_calibrate_current: target_cc ", target_cc);
  

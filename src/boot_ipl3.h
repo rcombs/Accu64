@@ -22,6 +22,7 @@
 #define ACCU_IPL3_DIVIDER_NOMINAL 1972
 #define ACCU_IPL3_AUTO_IMEM 0xa4001100
 #define ACCU_IPL3_AUTO_CODE 0xa4001800
+#define ACCU_IPL3_AUTO_BOUNDARY_IMEM 0xa4001660
 #define ACCU_IPL3_BUDGET_ADDRESS 0xa03e1000
 #define ACCU_IPL3_BUDGET_CODE 0x803e3000
 #define ACCU_IPL3_BUDGET_WAIT_CODE 0x803e3800
@@ -97,6 +98,11 @@ enum {
     ACCU_IPL3_BUDGET_NOW = 0x20, ACCU_IPL3_BUDGET_WAIT = 0x21,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
+    ACCU_IPL3_AUTO_UNTAPPED = 0x0d, ACCU_IPL3_AUTO_SHAM = 0x0e,
+    ACCU_IPL3_AUTO_STORE_MINUS_2 = 0x0f, ACCU_IPL3_AUTO_STORE_PLUS_2 = 0x12,
+    ACCU_IPL3_AUTO_WAIT_DELAY = 0x13, ACCU_IPL3_AUTO_WAIT_RETURN = 0x14,
+    ACCU_IPL3_AUTO_CONSUMED = 0x1a,
+    ACCU_IPL3_AUTO_BOUNDARY_MAGIC = 0x41554231, /* AUB1 */
 };
 
 static inline int accu_ipl3_budget_profile(uint32_t profile)
@@ -104,9 +110,14 @@ static inline int accu_ipl3_budget_profile(uint32_t profile)
     return profile == ACCU_IPL3_BUDGET_NOW || profile == ACCU_IPL3_BUDGET_WAIT;
 }
 
+static inline int accu_ipl3_auto_boundary_profile(uint32_t profile)
+{
+    return profile >= ACCU_IPL3_AUTO_UNTAPPED && profile <= ACCU_IPL3_AUTO_CONSUMED;
+}
+
 static inline int accu_ipl3_auto_profile(uint32_t profile)
 {
-    return profile == ACCU_IPL3_AUTO_EARLY || profile == ACCU_IPL3_AUTO_LATE;
+    return profile >= ACCU_IPL3_AUTO_EARLY && profile <= ACCU_IPL3_AUTO_CONSUMED;
 }
 
 static inline __attribute__((always_inline)) int accu_ipl3_calibration_profile(uint32_t profile)
@@ -224,8 +235,19 @@ _Static_assert(sizeof(struct accu_ipl3_budget) < ACCU_IPL3_BUDGET_CODE - 0x20000
                    ACCU_IPL3_BUDGET_SAMPLES_IMEM,
                "Budget trace fits before the copied code and preserves the IMEM samples");
 
-_Static_assert(ACCU_IPL3_AUTO_IMEM + sizeof(struct accu_ipl3_auto_stage) <= ACCU_IPL3_AUTO_CODE &&
-               sizeof(struct accu_ipl3_auto) == 572,
+struct accu_ipl3_auto_boundary_sample {
+    uint32_t tap, first, second;
+};
+
+struct accu_ipl3_auto_boundary {
+    uint32_t magic, profile, tap_pc, wait_pc, read_pc;
+    uint32_t sp_status, sp_full, sp_busy, ri_before;
+    struct accu_ipl3_auto_boundary_sample sample[ACCU_IPL3_CURRENT_SLOTS];
+};
+
+_Static_assert(ACCU_IPL3_AUTO_IMEM + sizeof(struct accu_ipl3_auto_stage) <= ACCU_IPL3_AUTO_BOUNDARY_IMEM &&
+               ACCU_IPL3_AUTO_BOUNDARY_IMEM + sizeof(struct accu_ipl3_auto_boundary) <= ACCU_IPL3_AUTO_CODE &&
+               sizeof(struct accu_ipl3_auto) == 572 && sizeof(struct accu_ipl3_auto_boundary) == 84,
                "Automatic calibration staging fits before the copied IMEM code");
 
 enum {

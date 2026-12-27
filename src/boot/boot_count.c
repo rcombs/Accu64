@@ -5,6 +5,7 @@
 #include "scope_mailbox.h"
 
 #include <rdk.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 enum {

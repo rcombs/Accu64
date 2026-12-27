@@ -3,6 +3,7 @@
 
     .set noreorder
     .set noat
+#include "boot_auto_boundary_program.inc"
     .section .rodata.accu_boot_divider,"a",@progbits
     .balign 32
     .globl bdl_reset_image, bdl_reset_end, bdl_reset_write, bdl_count_opcode, bdl_enable_image, bdl_copy_image

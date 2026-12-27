@@ -126,8 +126,12 @@ static const uint32_t count_profiles[] = {
     ACCU_IPL3_AUTO_EARLY, ACCU_IPL3_AUTO_LATE,
     ACCU_IPL3_BUDGET_NOW, ACCU_IPL3_BUDGET_WAIT,
 };
+static const struct accu_parameter_range count_boundary_range = {
+    ACCU_IPL3_AUTO_UNTAPPED, ACCU_IPL3_AUTO_CONSUMED, 1, "IPL3 automatic MODE publication cuts",
+};
 static const struct accu_parameters count_parameters = {
     .values = count_profiles, .value_count = sizeof count_profiles / sizeof *count_profiles,
+    .ranges = &count_boundary_range, .range_count = 1,
 };
 const struct accu_test_meta accu_meta_1355 = {
     .capture = accu_boot_probe_data, .parameters = &count_parameters,
