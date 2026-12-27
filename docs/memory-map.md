@@ -810,6 +810,49 @@ python3 -B tools/check_sp_redirect_store.py --check forward.bin reverse.bin
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory-map.md#sp-store-turnaround-across-a-cpu-branch)
 
+#### Paired CPU stores followed by paired reads in halted IMEM
+
+#4008 selectors `0x12` and `0x13` run SRI1 in opposite orders.
+The VR4300 issues from `0xa4001800` with the SP halted, DMA idle,
+and scanout stopped. At fixed PCs, SW or NOP occupies two slots
+separated by one integer slot. Two independent slots follow the
+second store, then two adjacent slots hold LW or NOP. Both accesses
+target aligned guarded IMEM words outside the executable image.
+The loads read either the pair at the store destination or a distinct
+pair that keeps its original values.
+
+The next slot consumes the second load with XOR or uses an independent
+register already seeded to the expected word. The multiply arms use
+MULTU in that slot, with both operands coming from either the two load
+registers or the equivalent independent seeds. They put MFLO and MFHI
+in separate slots, with each result followed by an SW to its own
+guarded word. The body compares both load registers with their
+independent seeds on every group, and also compares the scalar
+consumer result in the XOR arms. An OR accumulator retains every
+mismatch. HI and LO expose both final load words after the timed call.
+The ROM checks that accumulator, the store destinations, the product
+words, the old cells and all guards.
+
+The #1491 sampler brackets one group and four unrolled groups at all six
+DPC-referenced opening phases. Both Count halves are resolved by the
+cached opening and closing triplets. The sampler warms before acquiring
+the rising RI BANK bracket. Its post-close BANK and Count readback
+places the whole call within the first quiet interval. The ROM scores
+absolute clocks, the store-by-read interaction and the matched consumer
+contrast at each phase. The isolated STP1 and SRP1 costs predict 18
+extra clocks for the store pair, 54 for the load pair and 72 for both
+per group. The decoder retains each signed difference from that model.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-store-read-a.z64 4008 12
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-store-read-b.z64 4008 13
+python3 -B tools/check_sp_store_read.py --check forward.bin reverse.bin
+~~~
+
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
