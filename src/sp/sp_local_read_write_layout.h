@@ -1,0 +1,17 @@
+#ifndef ACCU64_SP_LOCAL_READ_WRITE_LAYOUT_H
+#define ACCU64_SP_LOCAL_READ_WRITE_LAYOUT_H
+
+#define LRW_BODY_BYTES 0x100
+#define LRW_GROUP_WORDS 11
+#define LRW_TRAIN_GROUPS 4
+#define LRW_PRIMARY 4
+#define LRW_DEST 12
+#define LRW_PREFIX 20
+#define LRW_DATA_BYTES 28
+#define LRW_OLD 0xc27b4a91
+#define LRW_NEW 0x5ea6d317
+#define LRW_PREFIX_OLD 0x8d613ace
+#define LRW_SEED 0x78b3
+#define LRW_PREFIX_SEED 0x2f61
+
+#endif
