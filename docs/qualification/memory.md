@@ -6508,6 +6508,51 @@ The addressed request SHA-256 is
 The scope ROMs, raw packets and signed per-phase comparisons are in
 `Accu64Validation/runs/pi-domain-write-release-44840b91676c-scoped/`.
 
+### PDR1 PI write-to-IMEM fetch horizon
+
+On independent direct NTSC SC64 boots, #2509 selectors 6 and 7
+passed all 504 visits apiece. Both orders used all six DPC phases.
+Their RI BANK opening brackets fell within 418–437 Count of the
+rising edge. The last close stamp was at most 933 Count after the
+earliest BANK endpoint. The dependent drain read returned RLS 3
+in every visit. Both timing domains and the original IMEM bytes
+restored exactly.
+
+The table gives rewrite-minus-sham in CPU clocks. The enclosing
+interval carries the dependent RLS readback, while the first post
+tap and the pre-read tap bracket the earlier fetch behavior.
+
+| Path | Gap 0 first post | Gap 0 enclosing | Gap 1 first post | Gap 1 enclosing |
+| --- | ---: | ---: | ---: | ---: |
+| Cached target, delay-slot tap | 0 | 0 | +4 | +5 |
+| Cached target, first-target tap | 0 | +1 | +4 | +4 |
+| Redirect within IMEM, either tap | +3 | +3 | +3 | +3 |
+| Straight through IMEM, later tap | +3 | +3 | +3 | +3 |
+| Straight through IMEM, immediate tap | +4 | +3 | +3 | +3 |
+
+All paths add three clocks at gaps 2, 3, 4, 6 and 8. At
+gap zero both cached paths have zero contrast through the
+pre-read tap. The cached target-first path picks up its one
+clock in the readback bracket. At gap one the cached
+delay-slot path similarly adds a clock during readback.
+The immediate straight-through tap sees four clocks at gap
+zero, with three remaining at the pre-read cut. The early
+contrast follows the path out of IMEM with either MFC0
+placement. The cached-return cuts leave the individual
+JR and delay-slot fetch contributions unresolved.
+
+The final grade checks both the enclosing clocks and six
+internal Count stamps at each realized phase. Independent
+register-only scouts reproduced the zero gap-zero cached
+contrast before the readback was added. The separate
+Domain 2 rewrite and cartridge transfer remain covered by
+the original selectors 4 and 5.
+
+The exact ROMs, decoded phase records, calibration packets,
+native comparisons and validation receipts are in
+`Accu64Validation/runs/pi-write-fetch-horizon-b14dc17def64-scoped/`.
+[Fixture and decoder](../memory.md#pdr1-pi-write-to-imem-fetch-horizon)
+
 ## DCF1 phase cuts in the 512-line sweep
 
 The [#2415 DCF1 scopes](../memory.md#phase-cuts-in-the-first-512-line-sweep)
