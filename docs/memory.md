@@ -3570,10 +3570,11 @@ BANK, launch and opening cohort.
 
 The ROM scores the settled reads, the full-tail penalty in the
 held refresh window, its decay on the later launch, and the
-independent Cause delay relative to the early launch. The zero-skew
-held check fits a common BANK period and requires the entire projected
-guard-return contrast to fall within 10–50 CPU clocks. The absolute
-load-duration checks still apply. Compact
+independent Cause delay relative to the early launch. PGW1 fits a
+common BANK period for the guard-return contrasts. Each projected
+interval must fit inside the applicable bound, 10–50 CPU clocks at
+zero launch skew and −24…+22 CPU clocks at +24 Count launch skew.
+The absolute load-duration checks still apply. Compact
 **#2865 Default** keeps the 24 PRA1 visits and adds 72 PGW1 visits
 covering 8 and 128 byte tails. **#2513/0x13** exports the same
 compact PGW1 cohort on its own. Default exports the PRA1 packet on

@@ -287,18 +287,18 @@ static void pgw_grade_group(struct pgw_packet *p, const struct pgw_row *tail,
         const bool pending = !(tail->guard.stamps.cause & IP2);
         if (tail->skew <= 24 && pending != (tail->skew >= 0))
             p->header.flags |= BAD_IRQ;
-        if (!tail->skew) {
-            accu_timing_in_range(read, 78, 120);
-            accu_timing_in_range(park, 60, 95);
+        const bool held_launch = tail->skew == 0;
+        if (held_launch || tail->skew == 24) {
+            if (held_launch)
+                accu_timing_in_range(read, 78, 120);
+            accu_timing_in_range(park, held_launch ? 60 : 56, 95);
             /* The actual openings can differ within the BANK brackets.
-               Compare the completed load stamps on their shared clock
-               so that an opening shift cannot cancel the tail delay. */
+               Compare completed load stamps on their shared clock for
+               both the held launch and the later launch. */
             const struct band delay = pgw_delta(period, pgw_return(tail), pgw_return(shorter));
-            accu_timing_in_range(pgw_floor(delay.lo), 10, 50);
-            accu_timing_in_range(-pgw_floor(-delay.hi), 10, 50);
-        } else if (tail->skew == 24) {
-            accu_timing_in_range(park, 56, 95);
-            accu_timing_in_range(read - control, -24, 22);
+            const struct band bounds = held_launch ? (struct band){10, 50} : (struct band){-24, 22};
+            accu_timing_in_range(pgw_floor(delay.lo), bounds.lo, bounds.hi);
+            accu_timing_in_range(-pgw_floor(-delay.hi), bounds.lo, bounds.hi);
         }
     }
 }
@@ -431,7 +431,9 @@ static bool pgw_compact(struct accu_result *result, const struct prd_header *par
     pgw_header(p, PGW_COMPACT);
     p->origin = origin;
     pgw_collect(p, result, TICKS_READ());
-    if (!p->header.flags && !accu_outside(result))
+    /* The runner publishes the collected timing after this capture. */
+    const struct accu_result timing = accu_timing_checkpoint();
+    if (!p->header.flags && !accu_outside(&timing))
         return false;
     accu_probe_capture(PRG_ID, p, offsetof(struct pgw_packet, rows) + p->header.complete * sizeof p->rows[0]);
     return true;
