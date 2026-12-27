@@ -4345,6 +4345,47 @@ python3 -B tools/check_pi_slow_tuple.py --check --rom pst-forward.z64 mailbox.bi
 
 [Original-console qualification](qualification/memory.md#pst1-domain-1-word-access-from-cached-and-sp-imem).
 
+#### PDR1 PI timing-register rewrite before an idle word read
+
+**#2509 parameters 4 and 5** run the release sweep in reciprocal
+orders on PST1's direct SC64 setup. The same CPU body runs from warmed
+cached RDRAM or halted SP IMEM. The aligned word at `0xb0000000` and its
+immediate XOR consumer stay at fixed instruction addresses. A NOP
+replaces the load in the word sham. The register write replaces one of
+the earlier independent integer slots. The cached gaps comprise
+0–6, 8 and 12 slots, and the IMEM gaps comprise 0–2 slots.
+
+Each gap has a no-write control, a rewrite of the current Domain 1
+RLS value, and a rewrite of the saved Domain 2 RLS value. The timing
+programmer drains the stock `40/12/7/3`, one-tick LAT `41/12/7/3` and
+slow `ff/ff/f/3` settings before warming. The return-only IMEM body
+places the same write or NOP before its return, without a cartridge
+access. Setup checks and cleanup cover both PI domains, SP IMEM and
+the idle devices.
+
+The copied sampler warms the entire runnable image before bracketing
+the rising RI BANK edge. It gates the six cached openings from the
+calibrated DPC origin, requires the BANK apertures for each matched
+group to intersect, and checks that the saved BANK word survives the
+closing tap. Triplets around the call resolve both Count halves. The
+cached body's triplets resolve its subintervals in CPU clocks. The
+IMEM triplets retain raw Count because they include uncached
+instruction fetches. The ROM checks both the enclosing interval
+and the internal taps at the measured phase. The cartridge read
+timings use the qualified SC64 firmware. The shams and return-only
+checks apply independently of cartridge timing. The decoder reports
+the load-minus-sham, rewrite-minus-no-write and their signed
+interaction separately.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdr-forward.z64 2509 4
+python3 -B tools/scope_mailbox.py select accu64.z64 pdr-reverse.z64 2509 5
+python3 -B tools/check_pi_domain_release.py --check forward.bin reverse.bin
+~~~
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
