@@ -203,3 +203,4 @@ vi_idle_wakeup accu_vi_idle_wakeup_tests
 ri_register_turn accu_ri_register_turn_tests
 resident_bridge accu_resident_bridge_tests
 absent_load_pause accu_absent_load_pause_tests
+rdp_short_wrap accu_rdp_short_wrap_tests
