@@ -309,6 +309,43 @@ The scoped ROMs, raw packets and decoder output are in
 `Accu64Validation/runs/halted-sp-store-fetch-7b67846b1739-scoped/`.
 [Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
 
+## Halted SP posted-store distance
+
+Both scored #4008 PSDT orders passed all 456 visits on direct SC64
+NTSC Expansion Pak boots. The DMEM SW adds three CPU clocks to the
+register follower. An LBU or LW adds three more at gaps zero and
+one. That extra load cost disappears at gap two. The IMEM SW adds
+nine clocks to the register follower and twelve to the zero-gap
+load arm. The written word, unchanged neighboring word, and
+other-bank operand give the same contrast for each width and gap.
+
+The table gives the extra return clocks of a single SW over its
+matching NOP path for each realized phase.
+
+| Store bank and continuation | Two slots earlier | One slot earlier | Directly before JR | JR delay slot |
+| --- | ---: | ---: | ---: | ---: |
+| DMEM, cached | 3 | 4 | 0 | 0 |
+| IMEM, cached | 9 | 9 | 0 | 0 |
+| DMEM, DMEM stub | 3 | 3 | 3 | 0 |
+| IMEM, DMEM stub | 9 | 9 | 9 | 0 |
+
+The stored word and adjacent guards agree after the closing stamps.
+Exact ares `69d6bd36` and Mupen `9d170df1` packets match the
+functional data. Both miss the three-clock load interaction at gap
+one. Both still charge the store directly before the cached JR and
+the delay-slot store when the continuation is in DMEM. The full
+guest grades count 252 and 138 timing mismatches per order.
+
+Stock #4008 Default passes the original 288 SNL1 rows and all
+456 posted-store rows. The initial USB dispatch took 166.644 ms.
+A same-boot dispatch after #1491 took 154.955 ms and retained
+the same timing and data outcomes. Earlier SNL1, SNF1 and both
+SCT1 holdouts passed their established grades.
+
+The raw packets, exact ROMs, and signed comparisons are under
+`Accu64Validation/runs/sp-posted-store-distance-475a21e08da2-scoped/`.
+[Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
