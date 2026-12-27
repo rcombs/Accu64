@@ -977,6 +977,41 @@ python3 -B tools/check_sp_external_word.py report.bin --check --json external-wo
 
 [Original-console qualification](qualification/rdp-commands.md#swe1-external-word-returns-after-an-sp-store)
 
+#### MI response in a regular slot and in the JR delay slot
+
+MIO1 (#4037) uses FRT1's eight-word body and warmed caller. It
+executes the same words in hot KSEG0 at `0x801db3c0`, its uncached
+DRAM alias at `0xa01db3c0`, and halted IMEM at `0xa4001a00`.
+A single LW reads MI_VERSION, quiescent MI_INTR, or DPC_CLOCK.
+The LW occupies either word 5 immediately before JR or word 7 in
+its delay slot. The sham uses an OR at the same PC. The body
+prepares the port address in both visits. A separate MI_VERSION
+case places LW in word 4 and an XOR in word 5, with either a
+dependent XOR or an independent XOR. The saved marker verifies
+the value used at that consumer.
+
+The caller's warm return begins with independent Count reads.
+The first opening and closing Count triplets resolve CPU clocks
+across the selected sequence. Quiet CLOCK reference reads sit
+outside that interval. The projected CLOCK latch is reported in
+half CPU clocks. For the static MI values, the comparison measures
+the end-to-end effect of the load and return sequence. The bodies
+expose no internal MI latch timestamp. Even the delay-slot case
+still fetches that slot's instruction before returning to hot code.
+[VR4300 User's Manual, Count §6.3.3 and JR](https://hack64.net/docs/VR43XX.pdf)
+
+The guard-derived DPC Count origin supplies the six actual
+opening phases. A rising RI BANK bracket and a fixed uncached
+same-row prime precede each opening. Refresh stays enabled. VI
+crosses an empty field and stops, SP is halted with no DMA, and
+MI_INTR is clear. Both reciprocal sweeps retain the actual
+opening stamps, BANK interval and tested word. Default and
+selector 3 run the MI_VERSION regular and delay controls with
+both fetch sources, phases and orders. Selectors 1 and 2 also
+include the DRAM alias, other registers, and adjacent use controls.
+[Packet decoder](../tools/check_mi_overlap.py),
+[original-console qualification](qualification/rdp-commands.md#mio1-mi-load-timing-around-jr).
+
 #### CLOCK and STATUS by CPU instruction source
 
 ID 4016 (DFS1) reuses the warmed DCE1 caller and the same cached

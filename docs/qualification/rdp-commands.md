@@ -3570,6 +3570,71 @@ control are in the validation archive under
 `sp-store-external-word-turn-scoped`.
 [Fixture](../rdp.md#external-word-reads-after-an-sp-store)
 
+## MIO1 MI load timing around JR
+
+Both direct SummerCart64 NTSC Expansion Pak cold boots passed all
+576 visits. The 96-visit compact scope matched every corresponding
+full-scope observation. The unselected ROM's Default dispatch
+passed in 68.814 ms from USB RUN to test end.
+
+| Scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `4442cc632c5dcaee67beb4b85f5fe88a0a3bc24df3b3e1dca9006af9523a2b56` | `403e5cf540a77baea1872df2fbe556fe57f1aefd206e58f0e140ef807b0390f9` |
+| Reverse | `13743828c7e1901d9658173cc79408ee7fc7ea1b110ea1b3a4d85814fbbbe7fa` | `558e196434d67cf83d5b4863a18f7d1bd99269c929d46eca224b44b826efbba6` |
+| Compact | `4b55ffca6451a5ecc8d21efec4cd86adeafe34b4a8cb9ff7a0170e8ced053927` | `700de158cd50177d46978669c4588278d4855add43ace9bb0d7a98f1bc85f5bd` |
+
+The phases use the guarded DPC Count origin and the checked opening
+triplet. Both full scopes bracketed the rising BANK edge to 30–33
+Count. The compact brackets were 30–32 Count. In all three captures
+the opening followed the upper BANK stamp by 320–324 Count, and
+the same-row uncached prime ended 45–53 Count before that opening.
+RI read back `0x007f3634` at both BANK endpoints. The absolute
+sham duration and each column below are CPU
+clocks at opening residues 0, 1, and 2. Phases 3–5 repeat the three
+residues with the opposite Count half. Each listed increment is
+relative to the sham at the corresponding instruction site.
+
+| Instruction source | Absolute sham | MI regular | MI delay | MI adjacent independent | MI adjacent dependent | DPC regular | DPC delay |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Hot KSEG0 | 11 / 11 / 11 | 10 / 11 / 11 | 11 / 10 / 11 | 11 / 10 / 11 | 12 / 11 / 12 | 21 / 21 / 22 | 22 / 21 / 21 |
+| Halted IMEM | 242 / 241 / 243 | 10 / 10 / 10 | 11 / 11 / 11 | 9 / 9 / 9 | 12 / 12 / 12 | 21 / 21 / 21 | 22 / 22 / 22 |
+| Primed KSEG1 | 267 / 269 / 268 | 12 / 12 / 12 | 10 / 10 / 10 | 12 / 12 / 12 | 12 / 12 / 12 | 23 / 23 / 23 | 21 / 21 / 21 |
+
+MI_VERSION and quiescent MI_INTR have identical regular and
+delay-slot costs. The adjacent arms read MI_VERSION. Moving the
+load into JR's delay slot adds one clock in IMEM and saves two
+in primed KSEG1. Under IMEM, allowing an independent ALU
+instruction to follow the load exposes the nine-clock cost from
+SWE1. Requiring that instruction to use the returned word adds
+three clocks in IMEM, one in hot KSEG0, and zero in primed
+KSEG1. The load and XOR results both pass
+the guest data check. These observations establish that the
+nine-clock increment depends on the following instruction and
+fetch path. The static MI words leave the internal bridge return
+and the exact onset of the successor fetch unresolved.
+
+The independent DPC_CLOCK projections relative to the first
+cached reference are in half CPU clocks. The absolute durations,
+matched contrasts, and these projections are checked in the ROM.
+
+| Instruction source | Regular projection | Delay projection |
+| --- | --- | --- |
+| Hot KSEG0 | 12 / 13 / 14 | 18 / 16 / 17 |
+| Halted IMEM | 417 / 415 / 419 | 480 / 478 / 482 |
+| Primed KSEG1 | 462 / 466 / 464 | 528 / 532 / 530 |
+
+SWE1 #4020/1 and FRT1 #4018/1 matched all 576 and 444 archived
+timing and guard tuples. The host suite ran 478 tests with 42
+optional skips. In both sweep orders, the pinned ares
+`1d8eca66be` and Mupen64Plus `755a4cf98b` completed 576 visits
+with the same 60 timing mismatches. Both models charged 11 clocks
+for the regular IMEM MI_VERSION and MI_INTR loads and for both
+adjacent-use arms. The primed KSEG1 regular DPC_CLOCK cost was one clock
+high in both models, with the original CLOCK projection intact.
+The scope, holds, and same-ROM native packets are in
+`Accu64Validation/runs/mi-register-opcode-overlap-bd001eb9642f-scoped/`.
+[Fixture](../rdp.md#mi-response-in-a-regular-slot-and-in-the-jr-delay-slot)
+
 ## DFS1 CLOCK and STATUS by CPU fetch source
 
 Both starting orders passed all 768 visits on original NTSC hardware,
