@@ -647,8 +647,8 @@ including the 35-second B power-off dwell. Early MODE responses varied
 within each physical slot. The 34-trial searches took 471,998–472,031
 Count, and the 35-trial searches took 485,926–485,936 Count.
 
-The Count cuts use the same instructions under selectors `09` and
-`0a`. The compiled path records the store before the 256-iteration
+The submitted scoped ROM used selectors `09` and `0a` for the same
+Count cuts. The integrated ROM uses `0b` and `0c`. The compiled path records the store before the 256-iteration
 settling loop and reads MODE twice when the loop completes. The stop
 cut and the separate restore cut distinguish the loop's exit and
 restoration from an additional search trial. The guest grades the
@@ -670,6 +670,54 @@ slightly longer settling interval. The models stopped at commands
 The scoped ROMs, linked IPL3, raw packets and per-chip comparisons are
 in `Accu64Validation/runs/boot-auto-mode-cuts-a274d52670e0-scoped/`.
 [Fixture and decoder](../boot.md#ipl3-automatic-mode-search-cuts)
+
+#### IPL3 Count power history
+
+Among 39 distinct receipt-verified #1355 startup packets from before
+the handoff, 37 put the first IPL3 Count between 7,771,541 and
+7,771,747. The two outliers are 403,598,032 and 336,071,325. The
+early ledger and ACCT copies agree in both. The historical A1 and A2
+packets have the same exact ROM, authenticated neutral receiver and
+approximately five-second off intervals. First tap to reset took
+76,872 and 76,871 Count, respectively.
+
+For A2, even the enclosing host interval of about 7.44 seconds
+is shorter than 403,598,032 ticks at the nominal Count rate. The
+legacy outlier fits inside that coarse bound and has no historical
+first-heartbeat timestamp. The archival receipts establish separate
+boot leases, so they provide no directly measured predecessor Count.
+The pinned native same-image A/B receipts have identical first taps
+within each engine.
+
+The independent #174 blank VI measurement limits the 2,048-clock
+horizontal period to 1,971.96879–1,972.02418 Count. For historical A2,
+the accepted marker fit contributes about 1,905 Count of period
+uncertainty back to original Count zero and about 13 Count back to
+the first tap. A1 and A2 admit overlapping first-tap phases and
+line-period intervals under the same ROM. The phase projection
+leaves the physical origin of the larger raw value open.
+
+The same BCD1 `05` ROM passed six times in three uninterrupted
+pairs. The departing Count increased from about 392 million to 697
+million with the longer idle. Off intervals covered 5.028–5.033
+seconds and 30.024 seconds. All six first taps were 7,771,564–7,771,675.
+The arriving taps fit the wall-time bounds for a fresh startup. Both
+carry-over models, with the clock held or advancing while off, were
+inconsistent with the measured departing and arriving Counts.
+
+The first guest USB line followed the on request by about 1.60–1.63
+seconds on five boots and 2.25 seconds on the long-off arrival. The
+longer heartbeat delay still accompanied an ordinary first Count.
+All six BANK fits choose middle and withheld-group lines 513 and
+1025 within the independent blank VI period limits. A shared phase
+is feasible at 1,956.20–1,970.95 Count on the original-zero projection.
+The first-tap intervals have empty joint overlap in these six boots.
+The wall-only brackets admit a full line of phase. The original
+outliers were absent from the controlled pairs.
+
+The paired receipts, raw replies, historical inventory and exact ROMs
+are in `Accu64Validation/runs/boot-count-power-history-0319a3ce34ee-scoped/`.
+[Fixture and analyzer](../boot.md#ipl3-count-across-power-cycles)
 
 ## Cold IPL3 debug transport
 

@@ -523,7 +523,7 @@ python3 -B tools/analyze_boot_divider.py a1.bin b1.bin b2.bin a2.bin --check
 
 ### IPL3 automatic MODE search cuts
 
-On the same opt-in diagnostic loader, #1355 selectors `09` and `0a`
+On the same opt-in diagnostic loader, #1355 selectors `0b` and `0c`
 produce a compact BCD1 v5 record. The ROM trains each chip using its
 actual manual calibration target. It retains CRT1's manual counts,
 chosen seed and restored MODE word, and the automatic search's full
@@ -547,12 +547,41 @@ previous and restored readbacks against CRT1. Count stamps are checked
 for order. The durations include the observer and remain measurements.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 auto-a.z64 1355 9
-python3 -B tools/scope_mailbox.py select accu64.z64 auto-b.z64 1355 0a
+python3 -B tools/scope_mailbox.py select accu64.z64 auto-a.z64 1355 0b
+python3 -B tools/scope_mailbox.py select accu64.z64 auto-b.z64 1355 0c
 python3 -B tools/check_boot_auto_mode.py mailbox.bin --check
 ```
 
 [Original-console qualification](qualification/boot.md#automatic-mode-search-cuts)
+
+### IPL3 Count across power cycles
+
+A parked cold scope accepts USB command `C` and replies with a single
+big-endian CP0 Count word. The host brackets that read with its request
+and reply timestamps. The command runs after the cold packet has been
+saved and samples the running counter without changing it.
+
+For #1355 power-history captures, use the same BCD1 selector and
+ROM on both sides of the power cycle. Keep both boots under one
+bounded console lease. The runner records the departing Count just
+before the off request and brackets the power commands with the
+controller board's ordered reply. It timestamps the first guest USB
+line on the arriving boot. The board reply establishes command
+processing, while the relay voltage remains unmeasured.
+
+The analysis compares zero-at-power-on, a retained Count and a
+continuously advancing Count against those transport brackets. It also
+projects the BANK phase back to original Count zero and to the first
+IPL3 tap. Supply independent blank VI line-period bounds so the first
+two marker groups must fit an admissible line spacing before the
+withheld third group is checked. USB timestamps and late live Count
+samples stay separate from the early marker fit.
+
+```sh
+python3 -B tools/analyze_boot_count_power.py --period 1971.96879 1972.02418 pair-a pair-b pair-c
+```
+
+[Original-console qualification](qualification/boot.md#ipl3-count-power-history)
 
 ### IPL3 debug transport before the Count reset
 
