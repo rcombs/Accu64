@@ -321,7 +321,7 @@ store-minus-NOP call contrast.
 The exact phase grade applies to the complete call and its paired
 contrast. Default runs the same sweep after the SNL1 load checks
 while SP, video, and the Count phase reference remain under the
-same claim. The SNL1 version 3 packet appends the SPD1 captures to
+same claim. The SNL1 version 3 packet appends the PSDT captures to
 the original load rows.
 
 ~~~sh
