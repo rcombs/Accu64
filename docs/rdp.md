@@ -1961,6 +1961,60 @@ both signals and verifies color and depth hashes and untouched
 guards. The edge brackets retain the observed timing at the guest's
 polling resolution.
 
+### FullSync interrupt service during cached CPU work
+
+ID 4015 (FSW1) uses one mapped list with a fixed RGBA16 fill and
+FullSync. The same foreground runs after the list drains and is
+acknowledged, while the list overlaps with CPU delivery enabled, or while
+the same overlap holds CPU delivery off with Status.IE. A fourth visit
+keeps delivery off and polls raw MI.DP between foreground rounds until
+the first assertion. Use the three visits without interior MI polling
+for elapsed-time contrasts.
+
+The fixture waits for the transition from half-line 126 to 128 with
+H_START closed and an empty vertical window. SP is halted and AI, PI and
+SI are idle. The fixed sampler brackets the END write and opens the
+foreground at a shared Count deadline from the VI edge. The reciprocal
+sweep changes the overlapping END age while holding the foreground
+deadline fixed. Each quartet checks the realized beam and opening and
+START/END/CURRENT, the final painted and untouched RGBA16 words,
+the cached input lines and their checksum, and the pending and
+acknowledged DP states.
+
+The sampler warms the vector, handler and foreground code plus the
+eight input lines and their disjoint trace lines before the VI edge.
+The CPU foreground runs 2,048 rounds of eight adjacent LW/ADDU pairs.
+The exception vector stamps CP0 Count, and the handler saves Cause,
+Status, EPC and the round counter before reading raw MI.DP and
+bracketing its ACK. ERET uses the interrupted EPC. The foreground
+stamps the first completed round it observes after ERET and separately
+records each quarter and the final completion. The last-clear and
+first-set MI apertures in the polling visit bound raw publication
+under that observer. The delivered visit bounds its own publication
+from the opening raw-clear observation to the handler's first
+raw-positive read. It retains the handler entry, ACK bounds, pre-ERET
+stamp and first resumed round separately.
+
+Count runs at half the processor clock. The eight dependent cached
+loads each add the one-clock load interlock. Together with seven loop
+instructions, the repeated part takes 31 processor clocks per round.
+The in-ROM checks include the resulting quiet cadence, the signed
+elapsed-time contrasts within each quartet, the service interval
+inside the handler and the independently observed raw FullSync window.
+Parameter 0 runs one quartet in Default. Parameter 1 runs two END
+ages in both orders. The supported console mode is NTSC.
+[VR4300 User's Manual §§4.2, 4.6.5, 6.3.3, 6.3.5–7, 6.4.18 and ERET](https://hack64.net/docs/VR43XX.pdf)
+
+Two direct SummerCart64 cold boots passed all 16 visits each at the
+same half-line with the two observed RI bank states. Both measured
+31,761 Count in the drained and held arms. Delivery added 39–41 Count
+within the matched quartets, including 31–32 Count from entry to the
+pre-ERET stamp. The first completed foreground round followed that
+stamp by 5–13 Count. The independent observer bracketed raw DP at
+26,672–26,736 Count after END across the two boots. Its polling added
+11,345–11,676 Count to foreground completion. The compact USB
+command-to-test-end preflight took 109.589 ms on NTSC.
+
 ### Leading PipeSync at the first END extension
 
 ID 1137 reuses ID 1135's literal five-qword prologue and first
