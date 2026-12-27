@@ -1925,4 +1925,5 @@ ID | Test | Run | Registration
 4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L487) | [`rdram_three.c`](../src/rdram/rdram_three.c#L561)
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L220) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L300)
 4038 | cpu.sp-store-hot-return-tail | [`srt_test`](../src/icache/ifetch_sp_store_return.inc#L242) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L638)
+4039 | rdram.cpu-sp-calibrated | [`cpu_sp_calibrated`](../src/rdram/rdram_cpu_sp_calibrated.c#L389) | [`rdram_cpu_sp_calibrated.c`](../src/rdram/rdram_cpu_sp_calibrated.c#L459)
 4040 | rcp.dbus-ready-reply-turn (CPU clocks) | [`ready_turn`](../src/contention/dbus_ready_turn.c#L410) | [`dbus_ready_turn.c`](../src/contention/dbus_ready_turn.c#L502)
