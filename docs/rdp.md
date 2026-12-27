@@ -943,6 +943,40 @@ python3 -B tools/check_dpc_clock_epoch.py report.bin --check --json epoch.json
 
 [Original-console qualification](qualification/rdp-commands.md#dce1-clock-reads-across-a-dependent-dmem-store)
 
+#### External word reads after an SP store
+
+**#4020 SWE1** holds CPU instruction fetch in halted IMEM at
+`0xa4001a00`. The eleven-word body exchanges an independent OR for
+one SW to guarded DMEM `0xa4000a40` or IMEM `0xa4001a40`. It moves a
+single independent LW through the first three instruction slots
+after the OR or SW. Each port's no-load sham uses the same leading
+address setup, prefix and return slots. Both delay slots are NOP.
+
+The warmed DCE1 caller used by SPC1 gates the opening against the
+guarded DPC Count origin. It records a rising RI BANK bracket and
+fixed cached CLOCK samples around the body. The opening path verifies
+all six CPU/RCP residues. The
+closing triplet resolves the enclosing duration in CPU clocks. The
+test stops VI after an empty field and leaves refresh enabled. SI,
+PI, AI and SP DMA stay idle. The trial touches the target register
+only with the selected LW. The guest verifies both SP destinations
+and their guards, IMEM body readback, SP and DPC state, and the
+captured SI_STATUS, PI_STATUS or MI_VERSION value.
+
+The ROM grades the absolute duration and matched-sham load cost
+for DPC_CLOCK, SI_STATUS, PI_STATUS and MI_VERSION. Only DPC_CLOCK
+supplies an internal sample projection in half CPU clocks. The
+readbacks from the static registers establish data and idle state.
+Default runs both reciprocal passes. `RUN 4020 00000001` starts
+forward and `RUN 4020 00000002` starts in reverse.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 external-word.z64 4020 00000001
+python3 -B tools/check_sp_external_word.py report.bin --check --json external-word.json
+```
+
+[Original-console qualification](qualification/rdp-commands.md#swe1-external-word-returns-after-an-sp-store)
+
 #### CLOCK and STATUS by CPU instruction source
 
 ID 4016 (DFS1) reuses the warmed DCE1 caller and the same cached

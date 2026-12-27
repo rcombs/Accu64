@@ -3528,6 +3528,48 @@ The compact #2429 DRP2 row passed all 300 visits and completed in
 `89aadc6ecebc4adee34796401e91405dd23444e7a401804cdf4e5b6a35feeb1b`
 identifies the archive. [Fixture and decoder](../rdp.md#dpc-clock-around-a-dependent-count-store)
 
+## SWE1 external word returns after an SP store
+
+The scoped SWE1 ROM with forward order first has SHA-256
+`14593af4390f71b6fc0af7fcaf9a7edf6797f129bc5ae5f7692c23d235001690`.
+Both starting orders passed all 576 visits on direct SummerCart64
+NTSC Expansion Pak boots. The rising BANK brackets span 30–33 Count.
+The verified openings occur 216–221 Count after the upper BANK stamp,
+with all six DPC-derived phases represented. Every body runs from the
+same halted IMEM address. The original SPC1 control provides the
+matched IMEM DPC observations with no leading Count.
+
+| Prefix | Sham, CPU clocks at residues 0/1/2 | DPC, SI and PI cost over sham at positions 1/2/3 | MI_VERSION cost over sham at positions 1/2/3 | DPC latch shift from OR at positions 1/2/3, half CPU clocks |
+| --- | --- | --- | --- | --- |
+| OR | 332 / 331 / 333 | 21 / 21 / 21 | 9 / 9 / 9 | 0 / 0 / 0 |
+| DMEM SW | 335 / 334 / 336 | 24 / 21 / 21 | 15 / 12 / 9 | +12 / +9 / +6 |
+| IMEM SW | 341 / 340 / 342 | 18 / 21 / 21 | 9 / 9 / 9 | +12 / +18 / +18 |
+
+Residues repeat at phases 3–5. DPC, SI and PI show the same change
+in matched cost after the DMEM store. MI_VERSION retains an extra
+cost through position 2 in that arm. The first DPC read gives the
+same absolute duration and projection after either store. Its net
+cost differs because the IMEM sham already takes six more CPU
+clocks than the DMEM sham. The status and version values verify the
+loaded word. Only DPC_CLOCK locates a sample inside the interval.
+
+The 576-visit Default selection passed compact dispatch in 138.357 ms
+and a warm repeat after DFS1 in 120.300 ms. The replayed SPC1 holdout
+matched all 1,056 archived visits, including the 96 CLOCK and sham
+visits shared with SWE1. The candidate DFS1 holdout matched all 768
+archived visits.
+
+Sealed ares `1d8eca66be` and Mupen `755a4cf98b` completed all 576
+visits and failed the same 192 timing rows. Both models add 21 CPU
+clocks over the sham at every position for DPC, SI and PI, and 11 for
+MI_VERSION. Both report a +6 half-clock DPC projection shift at all
+three DMEM store positions and +18 at all IMEM store positions.
+
+The cold, warm and model packets, ROMs and matching original SPC1
+control are in the validation archive under
+`sp-store-external-word-turn-scoped`.
+[Fixture](../rdp.md#external-word-reads-after-an-sp-store)
+
 ## DFS1 CLOCK and STATUS by CPU fetch source
 
 Both starting orders passed all 768 visits on original NTSC hardware,
