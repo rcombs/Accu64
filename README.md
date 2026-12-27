@@ -66,6 +66,33 @@ Expected. Total counts each test once.
   [controller communication and serial DMA](docs/si.md), and
   [peripheral contention during video scanout](docs/contention.md).
 
+## Test ROM references
+
+These projects have informed Accu64's coverage and presentation:
+
+- [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) — inspiration for
+  a standalone accuracy-test ROM and its results display.
+- [nemu64-test](https://github.com/thelemmy/nemu64-test) — CPU, COP0, COP1,
+  and RSP instruction semantics and corner cases.
+- [Dillonb/n64-tests](https://github.com/Dillonb/n64-tests) — integer
+  instruction families and operand boundaries.
+- [PeterLemon/N64](https://github.com/PeterLemon/N64) — graphics and video
+  test examples, including RDP textures, coverage, palettes, and VI output.
+- [Thar0/N64-IntegerMulDiv-Test](https://github.com/Thar0/N64-IntegerMulDiv-Test) —
+  integer multiply/divide behavior and stress workloads.
+- [Thar0/N64-CPU-Tests](https://github.com/Thar0/N64-CPU-Tests) —
+  hardware-generated integer reference corpora.
+- [N64-Cache-Emulation-Tests](https://github.com/Mr-Wiseguy/N64-Cache-Emulation-Tests) —
+  cache coherence and instruction publication checks.
+- [N64-Revision-Test](https://github.com/meauxdal/N64-Revision-Test) —
+  CPU revision differences and the early-stepping multiplication bug.
+- [PureMetal N64 Demo Cartridges](https://github.com/ajtaji/PureMetal-N64-Demo-Cartridges) —
+  hardware findings and the exact early-stepping multiplier model.
+
+Individual test documentation records specific cases, pinned source revisions,
+and adapted reference algorithms. See the [coverage guide](docs/coverage.md)
+and [third-party notices](LICENSES).
+
 ## More documentation
 
 - [Read, export, and decode results](docs/results.md)
@@ -74,6 +101,5 @@ Expected. Total counts each test once.
 - [Test coverage and hardware references](docs/coverage.md)
 - [Original-console qualification](docs/qualification.md)
 
-Accu64 uses [Reality Development Kit (RDK)](https://github.com/n64brew/realitydevkit), was inspired
-by [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin), and is distributed
+Accu64 uses [Reality Development Kit (RDK)](https://github.com/n64brew/realitydevkit) and is distributed
 under the [MIT License](LICENSE).
