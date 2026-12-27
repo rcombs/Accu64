@@ -3,6 +3,7 @@
     .section .rodata.accu64.after_scopes.final.182.pif_sp_store,"a",@progbits
     .balign 32
     .globl pws_image, pws_end, pws_first, pws_store, pws_slots, pws_drain, pws_ops
+    .globl pws_open_pad, pws_position_open, pws_position_open_end
 
 pws_image:
     /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
@@ -94,6 +95,7 @@ pws_image:
 .Lpws_gap:
     bnez    $a3,.Lpws_gap
      addiu  $a3,$a3,-1
+pws_open_pad:
     nop
     prr_taps $t7,$t8,$t9
 pws_first:
@@ -150,3 +152,12 @@ pws_end:
 pws_ops:
     lw      $v1,0($a1)
     sw      $s7,0($a2)
+
+    /* Fixed-pair visits move the opening stamps one opcode earlier.
+       The vacated slot holds NOP or SW immediately before the first
+       LW. Both demand PCs and the close stay fixed. VR4300 UM §4.9
+       permits a posted uncached store to outlive its issue slot. */
+pws_position_open:
+    prr_taps $t7,$t8,$t9
+    nop
+pws_position_open_end:
