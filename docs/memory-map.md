@@ -197,20 +197,27 @@ suffixes of 0, 1, 2, 4, 8, 16, 24 and 32 zero words. A rising RI
 BANK bracket precedes the quiet interval and the PIF RAM
 reference read. Both Count halves are measured at all 48 Count
 positions within the 96-CPU-clock serial grid. The caller records
-triplets around the reference and the call, with all intervening
-stamps in registers. VI crosses an empty field and stays stopped.
+triplets around the reference and the call, with live timing
+stamps in registers. Both VI windows are empty and the VI line
+clock runs. After the quiet interval, the warmed caller brackets
+a full-line VI_CURRENT transition. It places the PIF anchor 640
+Count later for the 8- and 24-word arms and 1,152 Count later for
+the other arms. The two leads move the measurement clear of
+horizontal transitions while retaining every PIF opening residue.
 The cached controls use the same caller with register-only,
 single-`LW/use`, and paired-`LW/use` bodies.
 
-The ROM grades the acquired phase, state, guard and exact ALU
-controls. The PIF returns must reach the modeled minimum and
-land on the 96-clock grid within three CPU clocks of endpoint
-displacement. A horizontal transition can cause that displacement
-even with pixel output disabled. The raw samples retain every
-such displacement and extra period. The host decoder reports every same-phase
-length contrast, the direct data-read controls and the measured
-opening and closing residues. The result characterizes post-boot
-fetch throughput. Pre-boot fetch timing remains open.
+The ROM checks that the anchor and call brackets each stay at
+least 96 Count from a nominal horizontal boundary. PRR1 measured
+one- and three-clock displacements near those boundaries, even
+with pixel output disabled. In the verified apertures, every
+fetch must meet its modeled minimum and close exactly on the
+96-CPU-clock grid. Additional whole periods satisfy the grade.
+The version 2 packet records the line bracket and selected lead.
+The host decoder reports both timing references, the signed
+same-phase length contrasts and the direct data-read controls.
+The result characterizes post-boot fetch throughput. Pre-boot
+fetch timing remains open.
 
 [VR4300 User's Manual §§4.6.7 and 6.3.3](https://hack64.net/docs/VR43XX.pdf) ·
 [RCP PIF address map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L120)

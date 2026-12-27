@@ -245,6 +245,37 @@ rehearsal, the reciprocal ROMs and packets, raw phase comparisons,
 and the legacy holdouts are under
 `Accu64Validation/runs/pif-zero-window-fetch-b895c735430a-scoped/`.
 
+### PZF1 exact closing phase
+
+The original two console packets closed on the PIF RAM reference
+grid for all 768 fetches per order. Ares `9978296ecc9b` with
+`N64_TRIAL_SP_FETCH_RI=1` passed the old grade with all 768 fetches
+per order one CPU clock early relative to the grid. The stricter
+host decoder passes both original console packets and rejects both
+retained ares packets. A host mutation also moves every fetch in a
+valid packet one clock early while leaving its return above the
+latency floor.
+
+The fixture now acquires a blank VI line after the quiet interval
+and checks horizontal clearance for all four Count triplets.
+PRR1's matched horizontal-period experiment measured both one-
+and three-clock displacement with the pixel type off, so moving
+both endpoints away from the horizontal edge makes an exact
+serial grade possible without folding those displacements into it.
+
+Both direct SC64 cold boots passed all 1,056 visits with the exact
+grade. Both retained all 96 realized phase residues per arm. The
+smallest horizontal clearance was 644 Count across all brackets,
+697 Count for the anchor close and 742 Count for the call close.
+Forward recorded 666, 96 and 6 fetches with zero, one and two
+additional serial periods. Reverse recorded 670, 94 and 4.
+The earliest 16-to-32-word difference remained 5,664 CPU clocks
+on both boots. Each order took about 2.4 seconds in the guest.
+
+The version 2 packets, exact ROMs, old-packet comparisons and
+PRR1 and compact Default holdouts are under
+`Accu64Validation/runs/pif-fetch-close-phase-57b1fe3db49a-scoped/`.
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM
