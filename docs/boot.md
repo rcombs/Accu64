@@ -927,6 +927,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sbp-control.z64 559 2c
 python3 -B tools/check_si_boot_phase.py mailbox.bin --check
 ```
 
+#### Matched cold Count reset and uninterrupted control
+
+With the same opt-in loader, select #559 `0x2d` for the reset arm
+and `0x2e` for the uninterrupted arm. Both keep the first IPL3 tap
+and copy the same leaf to `0xa4001c00` while the RSP and its DMA are
+idle. Both stage register operations in the DPC read slots, load
+both candidate reset instructions from cartridge, and store one at
+the fixed Count write address. The reset arm executes `mtc0 $zero,$9`.
+The uninterrupted arm executes `or $zero,$zero,$zero`. The surrounding
+Count reads and DMEM stores share their addresses and operands.
+
+Both defer boot USB setup until the Stage 2 identity line, after
+loading the ELF segments. Stage 3 still issues and drains the normal
+SI boot-end acknowledgement. The ELF-entry hook checks SI_STATUS
+and MI before the same safe PIF read as the other SBP1 scopes. A
+second anchor is the first settled PIF reply after runtime startup,
+with a Count triplet at each end. The paired scopes run this one
+ungated late read, so it works through Count rollover. Use the
+ordinary SBP1 phase sweep for scheduled openings.
+
+The opt-in loader's PI selector timeout uses a Count difference.
+The remaining loader waits poll device state. Compare is written
+with zero in both arms and its interrupt is masked through the late
+anchor. On rollover it can pend without dispatching. Stage 2, Stage 3,
+the ELF entry hook, and the SDK path to the late anchor leave Count
+free-running after the selected slot. See the [VR4300 User's Manual,
+§§6.3.3–6.3.5](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+The decoder shows the raw Count and resolved close half at both SI
+anchors. It reports circular residues in `[-48, 47]` CPU clocks.
+The uninterrupted first-to-close interval uses unsigned Count
+subtraction before doubling and shows both possible first-tap
+halves. The reset arm's raw first-relative projection adds twice
+the old Count difference to the close in the new epoch. The two
+projections use the observed values directly. Absolute residues,
+first-relative residues and ELF-to-late phase differences are
+diagnostic. The guest grades the selected slot's ledger, ordered
+stamps, safe device state, returned word and minimum late read time.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp-reset.z64 559 2d
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp-unbroken.z64 559 2e
+python3 -B tools/check_si_boot_phase.py mailbox.bin --check
+```
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot/boot_entry.S)
