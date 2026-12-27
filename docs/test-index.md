@@ -1915,3 +1915,4 @@ ID | Test | Run | Registration
 4026 | rdp.rdram-request-classes | [`request_classes`](../src/rdp/rdp_request_class.c#L548) | [`rdp_request_class.c`](../src/rdp/rdp_request_class.c#L607)
 4027 | vi.fetch-priority | [`priority`](../src/vi/vi_fetch_priority.c#L478) | [`vi_fetch_priority.c`](../src/vi/vi_fetch_priority.c#L555)
 4029 | rdram.pi-buffer-sp-service | [`psb_run`](../src/pi/pi_sp_buffer.inc#L536) | [`pi_staging.c`](../src/pi/pi_staging.c#L589)
+4030 | si.packet-service-grants | [`si_packet_grants`](../src/si/si_packet_grants.c#L430) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L520)

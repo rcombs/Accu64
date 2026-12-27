@@ -1,0 +1,48 @@
+#ifndef ACCU64_SI_PACKET_GRANTS_LAYOUT_H
+#define ACCU64_SI_PACKET_GRANTS_LAYOUT_H
+
+#define SPG_CODE 0x801a8000
+#define SPG_PIF 0x1fc007c0
+#define SPG_MAX_STEPS 3
+#define SPG_STEP_BYTES 32
+#define SPG_STEP_AGE 0
+#define SPG_STEP_OP 4
+#define SPG_STEP_ADDR 8
+#define SPG_STEP_OPEN 12
+#define SPG_STEP_CLOSE 16
+#define SPG_STEP_HI 20
+#define SPG_STEP_LO 24
+
+#define SPG_ORIGIN 96
+#define SPG_SEED 100
+#define SPG_PACKET 104
+#define SPG_COUNT 108
+#define SPG_TAIL_AGE 112
+#define SPG_TAIL_BUSY 116
+#define SPG_RI_LO 120
+#define SPG_RI_HI 124
+#define SPG_RI_VALUE 128
+#define SPG_BEAM 132
+#define SPG_SEED_OPEN 136
+#define SPG_SEED_CLOSE 140
+#define SPG_PRE_IRQ_LO 144
+#define SPG_PRE_IRQ_HI 148
+#define SPG_PRE_MISS_LO 152
+#define SPG_PRE_MISS_HI 156
+#define SPG_ANCHOR 160
+#define SPG_TAIL_MISS_LO 164
+#define SPG_TAIL_MISS_HI 168
+#define SPG_TAIL_OPEN 172
+#define SPG_TAIL_CLOSE 176
+#define SPG_TAIL_VALUE 180
+#define SPG_DONE 184
+#define SPG_CLOCK_BYTES 188
+
+#define SPG_SI 0
+#define SPG_SP 1
+#define SPG_WORD 2
+#define SPG_QWORD 3
+#define SPG_SHAM 4
+#define SPG_SI_SHAM 5
+
+#endif
