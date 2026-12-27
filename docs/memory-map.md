@@ -1011,12 +1011,12 @@ clocks, the MULTU-minus-ALU excess and its signed change from the
 matched straight-line arm.
 
 ~~~sh
-python3 -B tools/scope_mailbox.py select accu64.z64 srm-forward.z64 4008 14
-python3 -B tools/scope_mailbox.py select accu64.z64 srm-reverse.z64 4008 15
+python3 -B tools/scope_mailbox.py select accu64.z64 srm-forward.z64 4008 16
+python3 -B tools/scope_mailbox.py select accu64.z64 srm-reverse.z64 4008 17
 python3 -B tools/check_sp_redirect_multiply.py --check forward.bin reverse.bin
 ~~~
 
-[VR4300 BEQ and delay slots](https://hack64.net/docs/VR43XX.pdf#page=420) ·
+[VR4300 BEQ and delay slots](https://hack64.net/docs/VR43XX.pdf#page=385) ·
 [MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 

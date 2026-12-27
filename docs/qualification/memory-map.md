@@ -1243,6 +1243,55 @@ are included in
 `Accu64Validation/runs/sp-local-read-write-turn-c6f375662c23-scoped/`.
 [Fixture and decoder](../memory-map.md#local-cpu-load-followed-by-a-store-in-halted-imem)
 
+## SRM1 multiply overlap after halted-SP branches
+
+#4008 SRM1 used selectors `0x14` and `0x15` in the submitted ROM.
+Each passed 384 visits on direct NTSC SummerCart64 Expansion Pak boots.
+The integrated ROM uses selectors `0x16` and `0x17`. The reciprocal scouts and
+scored runs retained the same clocks, Count halves, data words and
+route witnesses at each phase. Both scored runs restored the
+original IMEM image and guarded data.
+[Fixture and decoder](../memory-map.md#integer-multiply-on-the-first-sp-fetch-after-a-branch)
+
+| Groups | ALU or MULTU, no SW | ALU or MULTU, with SW | SW minus sham |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,415 | 1,424 | +9 |
+| 2 | 2,135 | 2,153 | +18 |
+
+The table gives CPU clocks for phases 0 and 3. Phases 1 and 4 take
+one fewer clock, and phases 2 and 5 take two fewer. MULTU minus
+the matched ALU block was zero for the straight line, the branch
+to the sequential successor, the untaken branch and the distinct
+taken target. All routes also showed zero change in that contrast
+with a pre-branch IMEM store or an immediate dependent consumer.
+
+The #1491 sampler used the guarded DPC origin and opened
+96–131 Count after the rising RI BANK bracket. The latest
+post-close RI read was 1,364 Count after its early endpoint,
+within the 2,048-Count guard at H_SYNC 3093.
+
+The archived BCD1 audit reproduced 11,121 arithmetic-class
+instructions immediately after a branch delay slot before the
+first timestamp, compared with 11,606 in both game controls.
+The passive observer retained its parent BCD1 packet byte for byte.
+The requested Mupen revision reached the first Count read
+12,683–12,701 Count before the matching console. The controlled
+multiply sequence preserves the SP fetch overlap under all four
+routes. The BCD1 timestamp gap remains open.
+[FXO1 instruction fetch and execution overlap](cpu.md#instruction-fetch-and-execution-overlap)
+
+All 2,496 SRTD, 384 SRI1, and 462 FXO1 holdout visits matched their
+archived timing and value tuples. The cold and compact #4008
+Default each reproduced 288 SNL1, 456 PSDT, and 96 SPU1 visits.
+The compact dispatch took 202.462 ms over USB and 6,832,017 Count
+in the guest.
+
+The addressed request SHA-256 is
+`09fdf4864a1965736e1bc1406e2cdd53a3c420cc42ade6a2739842c0b55b1c10`.
+The scored ROMs, holdouts, raw packets and signed
+comparisons are in
+`Accu64Validation/runs/sp-redirect-multiply-09fdf4864a19-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
