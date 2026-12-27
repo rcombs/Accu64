@@ -8,6 +8,7 @@
     .balign 32
     .globl pdr_gate,pdr_body,pdr_short,pdr_writes,pdr_load
     .globl pdh_body,pdh_imem_target,pdh_tap
+    .globl pqc_body,pqc_loads,pqc_independent,pqc_keep_seed
 
     pi_word_window pdr_gate,PDR_BODY_BYTES,1
 
@@ -97,3 +98,42 @@ pdh_imem_target:
     ori     $t9,$t9,(PST_IMEM+PDH_TARGET)&0xffff
 pdh_tap:
     mfc0    $v0,$9
+
+    .balign 32
+pqc_body:
+    /* $v0 starts with the saved PI value. Both XOR sources receive
+       it in the dry arm. The real LW starts with a distinct seed. */
+    mfc0    $v1,$9
+    move    $t0,$v0
+    move    $t9,$v0
+    mfc0    $a3,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t8,$9
+    .org pqc_body+PQC_EARLY
+    nop
+    nop
+    nop
+    mfc0    $v0,$9
+    .org pqc_body+PQC_LOAD
+    nop
+    xori    $t1,$t0,PST_SALT    /* VR4300 UM §4.3, immediate load interlock. */
+    nop
+    mfc0    $a1,$9
+    nop
+    nop
+    mfc0    $a2,$9
+    jr      $ra
+     nop
+    .org pqc_body+PDR_BODY_BYTES
+
+pqc_loads:
+    lw      $t0,32($a2)        /* PI BSD DOM1 RLS. */
+    lw      $t0,20($a2)        /* PI BSD DOM1 LAT. */
+    lw      $t0,48($a2)        /* PI BSD DOM2 RLS. */
+pqc_independent:
+    xori    $t1,$t9,PST_SALT
+pqc_keep_seed:
+    move    $t0,$t0

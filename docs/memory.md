@@ -4426,6 +4426,41 @@ python3 -B tools/check_pi_domain_release.py --check forward.bin reverse.bin
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory.md#pdr1-pi-write-to-imem-fetch-horizon)
 
+#### PDR1 PI timing-register return and immediate use
+
+**#2509 parameters 8 and 9** run 432 visits each in reciprocal
+orders. The CPU reads DOM1_RLS, DOM1_LAT or DOM2_RLS from halted
+SP IMEM or warmed cached RDRAM. Both sites use the same body.
+The LW stays at `0xa400186c` or `0x801ea36c`. Each LW has a NOP
+control with the saved register value already in the destination.
+The real load starts with a different seed so the captured word
+witnesses the register read even when the XOR is independent.
+
+The XOR uses the result immediately, uses an equivalent operand
+in an independent register at the same PC, or uses the result
+after one intervening NOP. Each sequence runs with a Count tap
+in the slot immediately before the LW or with three instructions
+between the tap and LW. The opening triplet, load and closing
+stamps stay at fixed PCs. The copied PDR1 gate retains its six
+DPC-relative openings and quiet RI BANK apertures. The scope
+reads the programmed timing registers and verifies their values
+and the XOR with PI idle throughout.
+
+The ROM checks all six inner stamps and the enclosing CPU-clock
+interval at the realized phase. The decoder reports the LW
+minus its own NOP control, the immediate dependency contrast
+and the tap-placement comparisons.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdr-consumer-forward.z64 2509 8
+python3 -B tools/scope_mailbox.py select accu64.z64 pdr-consumer-reverse.z64 2509 9
+python3 -B tools/check_pi_domain_release.py --check forward.bin reverse.bin
+~~~
+
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[VR4300 uncached accesses, §12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305) ·
+[Original-console qualification](qualification/memory.md#pdr1-pi-timing-register-return-and-immediate-use)
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus

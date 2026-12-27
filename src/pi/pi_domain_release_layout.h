@@ -16,6 +16,10 @@
 #define PDH_STRAIGHT 0x60
 #define PDH_TARGET 0x80
 
+#define PQC_LOAD (PDH_STRAIGHT + 12)
+#define PQC_EARLY (PQC_LOAD - 16)
+#define PQC_NEAR (PQC_LOAD - 4)
+
 #define PDR_INNER 44
 #define PDR_WORD 68
 #define PDR_USED 72

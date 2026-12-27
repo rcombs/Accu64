@@ -231,6 +231,7 @@ static const struct accu_parameter_range prw_ranges[] = {
     {PST_FORWARD, PST_REVERSE, 1, "Domain 1 timing from cached RDRAM and halted SP IMEM"},
     {PDR_FORWARD, PDR_REVERSE, 1, "PI timing register release sweep in reciprocal order"},
     {PDH_FORWARD, PDH_REVERSE, 1, "PI write to IMEM fetch horizon in reciprocal order"},
+    {PQC_FORWARD, PQC_REVERSE, 1, "PI timing register read and first consumer in reciprocal order"},
 };
 static const struct accu_parameters prw_parameters = {.ranges = prw_ranges, .range_count = LEN(prw_ranges)};
 const struct accu_test_meta accu_meta_2509 = {.parameters = &prw_parameters};
