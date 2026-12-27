@@ -8,12 +8,17 @@ from pathlib import Path
 from struct import Struct
 
 from analyze_boot_refresh import BANK, clip, count_report
+from check_boot_current import decode as decode_current
 from check_pi_read_admission import passing_result
 from ros_slot_fit import ISSUE, compatible_slots
 from scope_mailbox import decode as decode_mailbox
 
-HEADERS = {1: Struct(">54I"), 2: Struct(">58I")}
+HEADERS = {1: Struct(">54I"), 2: Struct(">58I"), 3: Struct(">58I")}
 MARKER = Struct(">9I")
+CURRENT_BYTES = 96
+CURRENT_PATH = Struct(">4s5I140B")
+AUTO_TAIL_FIRST = 29
+AUTO_TAIL_COUNT = 35
 GROUP_MARKS = 20
 SPAN = 512
 NOMINAL = 1972
@@ -33,16 +38,18 @@ def decode(packet):
         raise ValueError("expected a BCD1 ledger")
     h = header.unpack_from(raw, 96)
     compare_first = None
-    if version == 2:
+    if version >= 2:
         compare_first = h[8:12]
         h = h[:8] + h[12:]
     magic, profile, count, flags = h[:4]
+    markers_end = 96 + header.size + count * MARKER.size
+    tail_bytes = CURRENT_BYTES + CURRENT_PATH.size if version == 3 else 0
     if (magic != int.from_bytes(b"BRD2", "big") or profile not in (5, 6) or count > 3 * GROUP_MARKS
-            or len(raw) != 96 + header.size + count * MARKER.size
+            or len(raw) != markers_end + tail_bytes
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("invalid early divider ledger layout")
     marks = []
-    for i, w in enumerate(MARKER.iter_unpack(raw[96 + header.size:])):
+    for i, w in enumerate(MARKER.iter_unpack(raw[96 + header.size:markers_end])):
         before, old, start, start_pair, value, end, end_pair, after, confirmed = w
         opening_half = start_pair - start - 1
         closing_half = end_pair - end - 1
@@ -56,7 +63,7 @@ def decode(packet):
     span = SPAN
     if version == 1 and count > GROUP_MARKS:
         span = round((marks[GROUP_MARKS]["before"] - marks[0]["before"]) / NOMINAL)
-    return dict(path=str(packet), mailbox=mailbox, failed=int.from_bytes(raw[8:12], "big"),
+    ledger = dict(path=str(packet), mailbox=mailbox, failed=int.from_bytes(raw[8:12], "big"),
                 profile=profile, count=count, flags=flags, kernel_count=count_report(raw[12:96]),
                 version=version, span=span, first=h[4], wait=h[5], calibration=h[6:8],
                 compare_first=compare_first, compare=h[8:12], reset=h[12:16],
@@ -65,6 +72,24 @@ def decode(packet):
                 vi=h[28:31], sp=h[31:34], ri_select=h[34], dpc=(h[35], h[46]),
                 enable=h[36], enable_store=h[37], readback=h[38:41], install=h[41:43], pi=h[43:45],
                 code=h[45], anchor=h[47:50], marker_end=h[50], clear=h[51:54], markers=marks)
+    if version == 3:
+        path_start = markers_end + CURRENT_BYTES
+        current = decode_current(raw[markers_end:path_start])
+        tag, selection, *fields = CURRENT_PATH.unpack_from(raw, path_start)
+        if (tag, selection) != (b"BCT1", profile):
+            raise ValueError("invalid BCD1 current-path record")
+        begins, readbacks = fields[:4], fields[4:]
+        ledger["current"] = current
+        for index, chip in enumerate(ledger["chips"]):
+            begin = begins[index]
+            tail = readbacks[index * AUTO_TAIL_COUNT:(index + 1) * AUTO_TAIL_COUNT]
+            chip.update(automatic_begin=begin if chip["automatic"] else None,
+                        manual_count_ticks=(begin - chip["before"]) & COUNT_MASK if chip["automatic"] else None,
+                        automatic_count_ticks=(chip["after"] - begin) & COUNT_MASK if chip["automatic"] else None,
+                        mode_readbacks=[dict(code=code, readback=readback)
+                                        for code, readback in enumerate(tail, AUTO_TAIL_FIRST)
+                                        if code < chip["automatic"]])
+    return ledger
 
 
 def interval(values):

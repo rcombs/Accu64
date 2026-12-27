@@ -5,6 +5,7 @@
 #include "scope_mailbox.h"
 
 #include <rdk.h>
+#include <stdlib.h>
 
 enum {
     DEADLINE = 4096, SEED = 8192, RESET_LIMIT = 1024, TIMER_IRQ = 1u << 15,
@@ -12,6 +13,7 @@ enum {
     BAD_REFRESH_LEDGER = 16, BAD_REFRESH_ORDER = 32, BAD_REFRESH_CONFIG = 64,
     BAD_TRANSPORT_LEDGER = 128, BAD_TRANSPORT_ORDER = 256,
     BAD_DIVIDER_LEDGER = 512, BAD_DIVIDER_PHASE = 1024,
+    BAD_DIVIDER_CURRENT = 2048,
 };
 
 struct count_arm {
@@ -42,6 +44,14 @@ struct count_divider_report {
     struct count_report count;
     struct accu_ipl3_divider divider;
 };
+
+struct count_divider_current {
+    struct accu_ipl3_current current;
+    struct accu_ipl3_divider_current path;
+};
+
+_Static_assert(sizeof(struct count_divider_report) + sizeof(struct count_divider_current) <= ACCU_probe_packet_BYTES &&
+               sizeof(struct count_divider_current) == 260, "BCD1 and CRT1 joint export");
 
 extern volatile uint32_t accu_boot_entry_words[];
 
@@ -172,6 +182,61 @@ static void count_transport_result(struct accu_result *result, unsigned profile)
     accu_exact(result, failed, 0);
 }
 
+static bool divider_current_valid(const struct accu_ipl3_divider *p, const struct count_divider_current *tail)
+{
+    const struct accu_ipl3_current *const current = &tail->current;
+    const struct accu_ipl3_divider_current *const path = &tail->path;
+    struct accu_result current_result;
+    accu_boot_current_test(&current_result);
+    if (current_result.kind != ACCU_EQUAL || path->magic != ACCU_IPL3_DIVIDER_CURRENT_MAGIC ||
+        path->profile != p->profile)
+        return false;
+
+    for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
+        const struct accu_ipl3_divider_trial *const chip = &p->chip[slot];
+        const struct accu_ipl3_current_trial *const trial = &current->trials[slot];
+        const unsigned count = chip->counts & 255;
+        const uint32_t begin = path->automatic_begin[slot];
+        if (count ? !chip->before || begin <= chip->before || begin >= chip->after : begin != 0)
+            return false;
+        const bool mapped = current->installed & (1u << slot);
+        if (mapped && (count != (trial->automatic >> 24) || !(chip->counts & 0x100u) ||
+                       (chip->counts >> 24) != (trial->manual >> 24)))
+            return false;
+
+        /* Reuse the same terminal, previous and winner fields that
+           #2501 saw. Only compare winner order inside the saved suffix. */
+        const uint8_t *const values = path->readback[slot];
+        const unsigned winner = trial->automatic & 255;
+        for (unsigned i = 0; i < ACCU_IPL3_AUTO_TAIL_COUNT; ++i) {
+            const unsigned code = ACCU_IPL3_AUTO_TAIL_FIRST + i;
+            const unsigned sample = values[i];
+            if (code >= count) {
+                if (sample != ACCU_IPL3_CURRENT_MISSING)
+                    return false;
+                continue;
+            }
+            if (sample > 63)
+                return false;
+            if (!mapped)
+                continue;
+            const bool terminal = code + 1 == count;
+            if (terminal ? sample != ((trial->automatic >> 8) & 255) : (int)sample > trial->target)
+                return false;
+            if (code + 2 == count && sample != ((trial->automatic >> 16) & 255))
+                return false;
+            if (winner >= ACCU_IPL3_AUTO_TAIL_FIRST) {
+                const unsigned selected = values[winner - ACCU_IPL3_AUTO_TAIL_FIRST];
+                const unsigned error = abs((int)sample - trial->target);
+                const unsigned best = abs((int)selected - trial->target);
+                if (error < best || (error == best && code < winner))
+                    return false;
+            }
+        }
+    }
+    return true;
+}
+
 static void count_divider_result(struct accu_result *result, unsigned profile)
 {
     const volatile struct accu_ipl3_divider *const saved = (void *)ACCU_IPL3_REFRESH_ADDRESS;
@@ -241,12 +306,23 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
             failed |= BAD_DIVIDER_LEDGER;
         previous = r->after;
     }
+    const volatile struct accu_ipl3_divider_current *const path = (void *)ACCU_IPL3_DIVIDER_CURRENT_ADDRESS;
+    struct count_divider_current *const tail = (void *)((uint8_t *)packet + bytes);
+    size_t current_bytes = 0;
+    const void *const current = accu_boot_current_data(2501, &current_bytes);
+    memset(tail, 0, sizeof *tail);
+    if (current && current_bytes == sizeof tail->current)
+        memcpy(&tail->current, current, sizeof tail->current);
+    tail->path = *path;
+    if (!divider_current_valid(p, tail))
+        failed |= BAD_DIVIDER_CURRENT;
+
     packet->magic = 0x42434431; /* BCD1 */
-    packet->version = 2;
+    packet->version = 3;
     packet->failed = failed;
     packet->count = report;
-    data_cache_hit_writeback(packet, bytes);
-    accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, bytes);
+    data_cache_hit_writeback(packet, bytes + sizeof *tail);
+    accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, bytes + sizeof *tail);
     accu_exact(result, failed, 0);
 }
 

@@ -9,7 +9,9 @@
 #define ACCU_IPL3_CLEAR_FROM 0x40
 #define ACCU_IPL3_REFRESH_ADDRESS 0xa03e6280
 #define ACCU_IPL3_DIVIDER_IMEM 0xa4001000
+#define ACCU_IPL3_DIVIDER_CURRENT_IMEM 0xa4001980
 #define ACCU_IPL3_DIVIDER_RESET 0xa4001c00
+#define ACCU_IPL3_DIVIDER_CURRENT_ADDRESS 0xa03e6f00
 #define ACCU_IPL3_DIVIDER_CODE 0x8036d400
 #define ACCU_IPL3_DIVIDER_GROUPS 3
 #define ACCU_IPL3_DIVIDER_MARKS 20
@@ -102,8 +104,8 @@ struct accu_ipl3_divider {
 
 _Static_assert(sizeof(struct accu_ipl3_divider_marker) == ACCU_IPL3_DIVIDER_STRIDE &&
                sizeof(struct accu_ipl3_divider) <= 0x980 &&
-               ACCU_IPL3_DIVIDER_IMEM + sizeof(struct accu_ipl3_divider) <= ACCU_IPL3_DIVIDER_RESET,
-               "Divider ledger must fit before the TLB report and the IMEM reset helper");
+               ACCU_IPL3_DIVIDER_IMEM + sizeof(struct accu_ipl3_divider) <= ACCU_IPL3_DIVIDER_CURRENT_IMEM,
+               "Divider ledger must fit before the TLB report and the current-path staging");
 
 enum {
     ACCU_IPL3_CURRENT_MAGIC = 0x43525431, /* CRT1 */
@@ -125,6 +127,30 @@ struct accu_ipl3_current {
     struct accu_ipl3_current_trial trials[ACCU_IPL3_CURRENT_SLOTS];
     uint32_t command[ACCU_IPL3_CURRENT_SLOTS];
 };
+
+enum {
+    ACCU_IPL3_DIVIDER_CURRENT_MAGIC = 0x42435431, /* BCT1 */
+    ACCU_IPL3_AUTO_TAIL_FIRST = 29,
+    ACCU_IPL3_AUTO_TAIL_COUNT = 64 - ACCU_IPL3_AUTO_TAIL_FIRST,
+};
+
+/* IMEM takes word stores. Keep the actual six-bit return used by the
+   algorithm, in program order, and pack it only after the last marker. */
+struct accu_ipl3_divider_current_trial {
+    uint32_t automatic_begin;
+    uint32_t readback[ACCU_IPL3_AUTO_TAIL_COUNT];
+};
+
+struct accu_ipl3_divider_current {
+    uint32_t magic, profile;
+    uint32_t automatic_begin[ACCU_IPL3_CURRENT_SLOTS];
+    uint8_t readback[ACCU_IPL3_CURRENT_SLOTS][ACCU_IPL3_AUTO_TAIL_COUNT];
+};
+
+_Static_assert(ACCU_IPL3_DIVIDER_CURRENT_IMEM +
+               ACCU_IPL3_CURRENT_SLOTS * sizeof(struct accu_ipl3_divider_current_trial) <=
+               ACCU_IPL3_DIVIDER_RESET && sizeof(struct accu_ipl3_divider_current) == 164,
+               "Current-path IMEM staging and packed console record");
 
 _Static_assert(ACCU_IPL3_COUNT_ADDRESS + sizeof(struct accu_ipl3_count) == ACCU_IPL3_MODE_ADDRESS,
                "IPL3 Count record must end before MODE ledger");

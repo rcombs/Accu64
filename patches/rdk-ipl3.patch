@@ -407,7 +407,6 @@ index bfd43423..f0b77e51 100644
  
      // Search for the ELF header. We search for a 256-byte aligned header
 diff --git a/boot/rdram.c b/boot/rdram.c
-index 8a30852a..b7a7ce07 100644
 --- a/boot/rdram.c
 +++ b/boot/rdram.c
 @@ -1,3 +1,4 @@
@@ -415,18 +414,28 @@ index 8a30852a..b7a7ce07 100644
  /**
   * @file rdram.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -276,29 +277,43 @@ static float memory_test(volatile uint32_t *vaddr) {
+@@ -276,29 +277,53 @@
      return accuracy * (1.0f / (NUM_TESTS * 8));
  }
  
 -static int rdram_calibrate_current(uint16_t chip_id)
 +static unsigned survival_bits(float accuracy)
-+{
+ {
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    /* The survival sample is in [0, 1]. The signed conversion avoids
++     * the unsigned overflow path, keeping the extra ledger in DMEM. */
++    return (int)(accuracy * 80.0f + 0.5f);
++#else
 +    return (unsigned)(accuracy * 80.0f + 0.5f);
++#endif
 +}
 +
-+static int rdram_calibrate_current(uint16_t chip_id, volatile struct accu_ipl3_current_trial *trial)
- {
++static int rdram_calibrate_current(uint16_t chip_id, volatile struct accu_ipl3_current_trial *trial
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        , volatile struct accu_ipl3_divider_current_trial *path
++#endif
++        )
++{
      float weighted_sum = 0.0f;
 -    float prev_accuracy = 0.0f;
 +    float prev_accuracy = 0.0f, older_accuracy = 0.0f, accuracy;
@@ -464,21 +473,31 @@ index 8a30852a..b7a7ce07 100644
      if (!target_cc)
          return 0;
      // debugf("rdram_calibrate_current: target_cc ", target_cc);
-@@ -307,9 +322,11 @@ static int rdram_calibrate_current(uint16_t chip_id)
+@@ -307,9 +332,21 @@
      // written in automatic mode have a different scale compared to manual mode.
      int minerr = 0;
      int autocc = 0;
 -    for (int cc=0; cc<64; cc++) {
 +    unsigned prior_readback = ACCU_IPL3_CURRENT_MISSING;
 +    int cc_readback;
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++    /* Use the same operations and return value as the original search.
++     * Count ticks at half the CPU clock (VR4300 UM 6.3.3). */
++    if (path)
++        path->automatic_begin = C0_COUNT();
++#endif
 +    for (cc = 0;; ++cc) {
          // Write the CC value in automatic mode.
 -        int cc_readback = rdram_reg_w_mode(chip_id, true, cc);
 +        cc_readback = rdram_reg_w_mode(chip_id, true, cc);
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++        if (path && cc >= ACCU_IPL3_AUTO_TAIL_FIRST)
++            path->readback[cc - ACCU_IPL3_AUTO_TAIL_FIRST] = cc_readback;
++#endif
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,16 +334,44 @@ static int rdram_calibrate_current(uint16_t chip_id)
+@@ -317,16 +354,44 @@
              minerr = err;
              autocc = cc;
          }
@@ -504,7 +523,7 @@ index 8a30852a..b7a7ce07 100644
 +__attribute__((noinline, far, section(".accu_boot_refresh")))
 +static void boot_report_chip(int chip, rdram_reg_manufacturer_t manufacturer, rdram_reg_devicetype_t type,
 +                             int current, uint32_t ras)
-+{
+ {
 +    debugf("Chip: ", chip);
 +    debugf("\tManufacturer: ", manufacturer.manu);
 +    debugf("\tGeometry: ", type.bank_bits, type.row_bits, type.col_bits);
@@ -515,7 +534,7 @@ index 8a30852a..b7a7ce07 100644
 +
 +int rdram_init(void (*bank_found)(int chip_id, bool last),
 +               volatile struct accu_ipl3_current_trial *trials)
- {
++{
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
 +    const bool divider = accu_ipl3_divider_profile(count->magic);
@@ -525,7 +544,7 @@ index 8a30852a..b7a7ce07 100644
      // Configure RI/RAC output current (towards RDRAM). This is necessary to
      // allow communication with the chips. 
      // The automatic current calibration has a hardware bug (it might cause
-@@ -363,6 +408,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -363,6 +428,9 @@
      rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
  
      // Initialization loop
@@ -535,7 +554,7 @@ index 8a30852a..b7a7ce07 100644
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -402,9 +450,18 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -402,9 +470,22 @@
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -547,7 +566,11 @@ index 8a30852a..b7a7ce07 100644
 +            if (divider)
 +                boot_divider_calibration(chip_id >> 1, 0);
 +#endif
-+            int cc = rdram_calibrate_current(chip_id, trial);
++            int cc = rdram_calibrate_current(chip_id, trial
++#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++                    , divider ? &BDL_CURRENT_IMEM[chip_id >> 1] : 0
++#endif
++                    );
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +            if (divider)
 +                boot_divider_calibration(chip_id >> 1, trial);
@@ -555,7 +578,7 @@ index 8a30852a..b7a7ce07 100644
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -414,7 +471,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -414,7 +495,7 @@
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
@@ -564,7 +587,7 @@ index 8a30852a..b7a7ce07 100644
     
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
-@@ -459,15 +516,23 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -459,15 +540,23 @@
              (void)ptr[0]; (void)ptr[1];
          }
  
@@ -588,7 +611,7 @@ index 8a30852a..b7a7ce07 100644
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
-@@ -480,8 +545,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -480,8 +569,14 @@
      // Since we only support 2 MiB chips anyway, we fill the bitmask with 1s
      // corresponding to the number of chips that were found.
      int refresh_multibanks = (1 << (chip_id >> 1)) - 1;

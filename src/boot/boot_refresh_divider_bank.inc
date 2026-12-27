@@ -1,6 +1,7 @@
 /* Staged with rdram.c. Only the new diagnostic selectors use this path. */
 #define BDL_IMEM ((volatile struct accu_ipl3_divider *)ACCU_IPL3_DIVIDER_IMEM)
 #define BDL_SAVED ((volatile struct accu_ipl3_divider *)ACCU_IPL3_REFRESH_ADDRESS)
+#define BDL_CURRENT_IMEM ((volatile struct accu_ipl3_divider_current_trial *)ACCU_IPL3_DIVIDER_CURRENT_IMEM)
 extern const uint32_t bdl_reset_image[], bdl_enable_image[], bdl_copy_image[];
 extern const uint32_t bdl_marker_image[], bdl_marker_end[];
 
@@ -14,6 +15,24 @@ static void boot_divider_calibration(unsigned slot, const volatile struct accu_i
     } else {
         BDL_IMEM->chip[slot].before = C0_COUNT();
     }
+}
+
+__attribute__((noinline, far, section(".accu_boot_refresh")))
+static void boot_divider_publish_current(void)
+{
+    volatile struct accu_ipl3_divider_current *const saved = (void *)ACCU_IPL3_DIVIDER_CURRENT_ADDRESS;
+    saved->magic = 0;
+    saved->profile = BDL_IMEM->profile;
+    for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
+        const unsigned count = BDL_IMEM->chip[slot].counts & 0xffu;
+        const volatile struct accu_ipl3_divider_current_trial *const path = &BDL_CURRENT_IMEM[slot];
+        saved->automatic_begin[slot] = count ? path->automatic_begin : 0;
+        for (unsigned i = 0; i < ACCU_IPL3_AUTO_TAIL_COUNT; ++i)
+            saved->readback[slot][i] = ACCU_IPL3_AUTO_TAIL_FIRST + i < count ?
+                path->readback[i] : ACCU_IPL3_CURRENT_MISSING;
+    }
+    asm volatile ("sync" ::: "memory");
+    saved->magic = ACCU_IPL3_DIVIDER_CURRENT_MAGIC;
 }
 
 __attribute__((noinline, far, section(".accu_boot_refresh")))
@@ -77,5 +96,6 @@ static void boot_divider_enable(uint32_t enable, unsigned memory_size)
             dest[i] = source[i];
         asm volatile ("sync" ::: "memory");
         BDL_SAVED->magic = ACCU_IPL3_DIVIDER_MAGIC;
+        boot_divider_publish_current();
     }
 }
