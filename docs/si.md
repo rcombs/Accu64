@@ -3554,6 +3554,43 @@ python3 -B tools/check_si_serial_sp_fetch.py CAPTURE --poll-turn --check
 
 [Original-console qualification](qualification/si.md#si_status-consumer-timing-and-posted-word-retirement)
 
+### Fixed-slot first and successive SI_STATUS returns
+
+On-demand #4017 SIQ1 runs the original idle SPT1 caller with
+same-length control bodies at its original cached and halted IMEM
+addresses. It also executes the cached body through the KSEG1 alias
+of the same physical RDRAM instructions. Zero, one, two and four
+SI_STATUS reads use the same four independent issue slots. The
+one-read comparison moves the read from slot one to slot four.
+Skipped loads execute the original integer sham. The returned words,
+original integer count, idle SI_STATUS, raw MI and PIF packet are checked.
+
+The fixed cached caller warms the complete code span. A fresh rising
+RI BANK bracket selects the quiet window. The uncached arm uses the
+unused SPT1 store slot for a read of the instruction row, and the
+preloaded sample ledger stays in that row. The DPC origin selects the
+same six phase openings in both traversal orders. The guest checks
+that phase-matched openings have intersecting BANK-age bounds and
+recovers the full elapsed clocks from the opening and closing Count
+triplets. Scanout is stopped and the SP stays halted.
+
+The cached perturbation moves the same DDIVU and MFLO from after
+the SI slot to before it. A separate no-SI witness puts a Count tap
+at the exact SI issue site. Complementary Count halves resolve the
+68-clock displacement at that site, which rotates the opening
+residue by two. The retained PI timing-register control has matched
+integer and read arms at each issuer. All timing bands are exact at
+the selected phase. The raw packet and decoder report absolute
+clocks, successive differences and the first-versus-last comparison.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 siq1.z64 4017
+python3 -B tools/check_si_first_return.py mailbox.bin --check
+```
+
+[VR4300 Count and load interlocks](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/si.md#fixed-slot-first-and-successive-si_status-returns)
+
 ### Single-shot SI_STATUS and MI.SI apertures
 
 SSA1 follows SPT1 in the #2871/3 capture. Each visit uses the same

@@ -3546,6 +3546,53 @@ scoped ROMs, matched failed captures, final receipts and native
 comparisons.
 [Fixture and decoder](../si.md#si_status-consumer-timing-and-posted-word-retirement)
 
+## Fixed-slot first and successive SI_STATUS returns
+
+On-demand #4017 SIQ1 passed all 324 visits on each of two direct NTSC
+SummerCart64 cold boots. Each boot sweeps the same six DPC openings in
+reciprocal order. At every phase and issuer the measured BANK-age
+brackets intersect across the visit orders. The KSEG1 alias runs in
+the primed instruction row at physical `1a8800`. The Count triplets
+give exact CPU clocks, and the idle SI_STATUS, MI interrupt word,
+PIF packet and halted SP state remain stable throughout each run.
+[Fixture and decoder](../si.md#fixed-slot-first-and-successive-si_status-returns)
+
+The sham and the successive differences below use CPU clocks. The
+sham tuples are in order of opening phase modulo three.
+
+| Issuer | Sham | 0 to 1 read | 1 to 2 reads | 2 to 4 reads |
+| --- | ---: | ---: | ---: | ---: |
+| Warm KSEG0 | 17 / 17 / 17 | +21 / +22 / +21 | +21 | +42 |
+| Halted IMEM | 422 / 421 / 423 | +21 | +21 | +42 |
+| Primed KSEG1 | 465 / 467 / 466 | +24 | +24 | +48 |
+
+Moving the sole read from the first to the last slot changes none of
+the measured totals. In the cached phase 2 arm, moving the divide
+ahead of the unchanged SI slot shifts that slot by 68 CPU clocks and
+raises its read increment from 21 to 22 clocks. The scout's issue
+witnesses measured whole multiples of three for the corresponding
+IMEM and KSEG1 moves, so those perturbations were omitted from the
+scored matrix. The independent PI register read adds 22 / 21 / 21
+clocks in KSEG0, 21 in IMEM and 24 in KSEG1.
+
+Both pinned engines from phase479 fail the scored ROM with every
+functional witness intact. Their IMEM one-read arms are one clock
+longer than hardware at every phase, and their successive IMEM
+increments match hardware. Their uncached RDRAM SI increments are
+three clocks short per read with the same integer control totals.
+The stored phase476 comparison reproduces with its original
+SPT1 and SFE1 evidence and verified ROM hashes.
+
+The independent #2871/3 holdout passed its 108 SFE1, 228 SPT1
+and 896 SSA1 visits. All 228 SPT1 timing and poll-count tuples
+agree with the archived physical control. The #2871 Default
+holdout passed with its 36 SFE1 visits in 148.435 ms of guest
+time. Host checks ran 478 tests with 42 optional skips.
+
+The scoped ROMs, native and console packets, and original-ROM
+holdouts are preserved under
+`Accu64Validation/runs/si-serial-first-return-phase-4b32c7c72116-scoped/`.
+
 ## Single-shot SI_STATUS and MI.SI apertures
 
 SSA1 uses the original SPT1 guard and PIF store at `0x801a81f8`.
