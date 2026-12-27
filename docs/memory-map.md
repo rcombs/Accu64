@@ -401,6 +401,47 @@ python3 -B tools/check_sp_consumer_spacing.py forward.bin reverse.bin --reciproc
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory-map.md#sp-load-consumer-spacing)
 
+#### SP store timing after MULTU
+
+#4008 selectors `0x0c` and `0x0d` run STP1 in opposite orders.
+The VR4300 executes from SP IMEM at `0xa4001800` with the RSP
+halted. A six-instruction group contains two multiply slots,
+then an independent integer operation, a store slot, another
+independent integer operation, and a second store slot. NOPs
+replace zero, one or both multiply or store instructions at
+their original addresses. The one-MULTU arm uses the later
+multiply slot. The dependent control uses that MULTU and puts
+MFLO and MFHI in the integer slots so each store receives the
+same product word as in the independent arm.
+
+The two SWs target distinct words at offsets `0xa00` and
+`0xa04` in the selected bank. Each bank has guarded data
+separate from the instructions. The group runs once or eight
+times unrolled, with the same register drain and return. A
+separate arm moves the lone MULTU into the JR delay slot after
+the drain to test the boundary from IMEM to the cached sampler. The
+copied #1491 sampler gates all six openings from the guarded
+DPC origin and encloses the call in Count triplets. The
+post-close readback checks HI, LO and the BANK interval. There
+are no timing taps or peripheral observers inside the train.
+
+For each realized phase, compare the store-free multiply arm
+with its all-NOP control. Compare each SW and the pair with
+the store-free arm for the same multiply placement, and the
+pair with the first SW alone to isolate the second store's
+marginal cost. The ROM checks the absolute call totals along
+with the same-phase store contrasts, body image, both data
+windows and guards.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-phase-a.z64 4008 c
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-phase-b.z64 4008 d
+python3 -B tools/check_sp_store_phase.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[VR4300 MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
+[Original-console qualification](qualification/memory-map.md#sp-store-timing-after-multu)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
