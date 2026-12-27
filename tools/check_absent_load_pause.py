@@ -89,8 +89,9 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(p, indent=2))
+    verdict = p["mailbox"]["result"] if p["mailbox"] else None
     return bool(args.check and (p["complete"] != ROWS or p["flags"] or any(r["flags"] for r in p["rows"])
-                                or (p["mailbox"] and p["mailbox"]["result"][0] != 8)))
+                                or (verdict and (verdict[0] != 8 or not verdict[2] <= verdict[1] <= verdict[3]))))
 
 
 if __name__ == "__main__":

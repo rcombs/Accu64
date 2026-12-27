@@ -1897,3 +1897,4 @@ ID | Test | Run | Registration
 4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L304) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L389)
 4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L278) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L387)
 4010 | si.pif-posted-store-turn | [`pws_default`](../src/memory/pif_sp_store.inc#L629) → [`pws_run`](../src/memory/pif_sp_store.inc#L543) | [`pif_sp_store.inc`](../src/memory/pif_sp_store.inc#L641)
+4011 | sp.absent-load-refresh-pause | [`test`](../src/sp/absent_load_pause.c#L191) | [`absent_load_pause.c`](../src/sp/absent_load_pause.c#L247)

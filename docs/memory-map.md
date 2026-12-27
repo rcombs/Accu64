@@ -1567,6 +1567,54 @@ own paired and signed timing comparison.
 
 [Console qualification](qualification/memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
 
+### Cold absent-load spacing with refresh paused
+
+#4011 runs a standalone matrix from the same halted-SP DMEM entry at
+`0xa4000a00`. An uncached word load addresses `0xa0be0804`. The three
+arms use zero, one, or two loads at fixed PCs, replacing unused turn
+slots with register-only zero producers. The ALU routes move the
+first use from the next instruction to the fourth and keep the same
+not-taken branch and delay slot. A separate branch pair uses the
+immediate loaded register or register zero at the same branch PC.
+Both LW results and the checksum survive to the cached caller. The
+nearby installed data and its two canaries use the same offset in
+base RDRAM. The absent target is read-only. The manual describes a
+one-clock load-use interlock on a cache hit and a longer interlock
+when data is still being fetched. The absent uncached service and the
+overlap with SP instruction fetch are hardware measurements.
+[VR4300 User's Manual §§4.6.5–4.6.7](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+The original #1494 branch-spacing fixture remains the refresh-enabled
+holdout. #4011 crosses each arm with refresh enabled and briefly
+paused. It uses the shared refresh recovery and waits for the same
+rising RI BANK edge before each window. An independently acquired
+DPC reference gates the actual pre-call Count triplet to one of six
+CPU/RCP phases. The launcher warms its cache lines before the gate
+and leaves all timed samples in registers until after the DMEM
+worker returns. Readback of RI and MI, the edge and pause brackets,
+the full Count taps, the installed canaries and the checksum are
+retained. Cleanup restores refresh and the installed words before
+publishing the packet.
+
+The scored sham takes 368, 367, or 369 CPU clocks by opening phase
+modulo three. Each absent read adds 30 CPU clocks, and a real first
+read adds a further three when its result feeds the immediately
+following ALU operation or branch. The second read adds 30 in either
+route. The model predicts every individual arm in both refresh states.
+These are complete fixed-body interval differences. The scope does
+not locate a separate absolute load-return edge inside the SP fetch
+sequence.
+
+Select `1` for forward order or `2` for reverse order on separate
+direct cold NTSC boots with the Expansion Pak. The pause scope
+requires a cartridge selection. It stays out of automatic and warm
+runs. The decoder retains CPU-clock intervals and signed adjacent
+and fourth-slot contrasts at each phase.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 alp1.z64 4011 1
+python3 -B tools/check_absent_load_pause.py mailbox.bin --check
+```
 
 ### Absent RDRAM load and MODE timing from SP DMEM
 
