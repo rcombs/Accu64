@@ -7037,6 +7037,51 @@ Exact ROMs, both generations of native receipts, and the clock
 audit are under
 `Accu64Validation/runs/dsr1-bound-continuous-launch-drift-0215274335c0-scoped/`.
 
+## DSR1 clean store prefixes across two refreshes
+
+Direct cold boots of #2467 `0x1d` and `0x1e` passed all 1,402
+visits and 366 independent ROS1 markers each on the original
+NTSC Expansion Pak console. Both BANK directions and DPC phases
+1 and 4 were checked. Mask controls showed the even donor
+clearing at the rising edge and the odd donor at the falling
+edge. The marker fit passed all 72 withheld strobe witnesses
+per boot. The fitted periods from the two boots spanned
+1,972.00492–1,972.00510 Count per opportunity.
+
+In a matched forward case with a rising first strobe, both
+arms first collide at allocation 53. Prefix 56 takes 2,848 CPU
+clocks with a clean donor and 2,851 with the even bank dirty.
+That first wait shifts the predicted second collision from
+allocation 132 to 131. At prefix 131 the clean and dirty
+arms take 6,560 and 6,644 CPU clocks. In a separate matched
+pair at the held-out prefix 144, the same collision migration
+predicts the observed 7,261 and 7,294 clocks. The reverse order
+also captures the 132-to-131 migration, including the opposite
+first BANK direction. The decoder keeps each cut tied to its
+own measured opening and strobe slots.
+
+The forward and reverse scopes produced 961 and 1,043 unique
+duration predictions, and 435 and 353 unresolved ones at the
+scored half-clock resolution. Each observed duration is one
+of the discrete predictions for its visit. The finer fractional
+fit projects five reverse strobe windows just past a slot
+boundary. These are recorded separately with the observed
+duration and the neighboring feasible slots in the half-clock
+projection.
+
+The existing cold selector zero passed all 1,728 RFH1 visits.
+The VSC1 `0x02` and ROS1 clock `0x1b` holdouts passed all 32 and
+1,094 visits respectively on the same build. Selector zero
+requires the pre-field boot state. A launch from the menu
+returned its entry guard before gathering timing samples.
+
+The [fixture and decoder](../refresh.md#clean-store-prefixes-across-consecutive-refreshes)
+use a clean-room store loop. The reference game's archived
+write/read controls reproduce 3,353/3,310 Count at allocation
+131 and 3,377/3,361 at 132. The hardware packets, matched
+prefixes, both clock projections and reference replay are in
+`Accu64Validation/runs/dsr1-two-refresh-bank-history-8f8dc1373299-scoped/`.
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
