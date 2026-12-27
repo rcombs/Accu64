@@ -519,6 +519,56 @@ python3 -B tools/check_ri_penultimate_bank.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory.md#dsr1-preceding-refill-placement)
 
+#### Clean store prefixes across consecutive refreshes
+
+Cold #2467 selectors `0x1d` and `0x1e` run the DSR1 two-refresh
+sweep in opposite orders. It uses the inherited stopped VI with
+`V_SYNC=0` and `H_SYNC=2047`. A fixed warm loop issues four SWs
+per 16-byte cache line starting at physical `0x1b8580`. The
+first forty lines occupy one 2 KiB row and the rest occupy the
+next row. The sampler clears the tested D-cache indices
+before warming and checks the installed target tags and original
+backing values before flushing. Independent prefixes stop at
+the same closing PC, near each collision and at line 144.
+
+After anchoring a rising or falling BANK edge, the sampler opens
+two rows in every physical bank as in RRG1. It primes the first
+stream row and the two donor rows at `0x4a6200` and `0x5a6200`.
+Matched uncached reads or a same-word write select clean history,
+an even dirty bank, or an odd dirty bank. Separate setup visits
+verify the dirty mask and its clearing after each of the next two
+edges. The measured stream has register-only preparation after
+the donor access and writes its timestamps after the closing tap.
+
+A settled DPC response defines the two opening phases, covering both
+Count halves at one CPU/RCP residue. Local grids spaced in multiples
+of three opportunities align the planned openings at each stepped
+launch age. Independent
+ROS1 marker visits provide the strobe intervals and the measured
+divider bounds. Held-out marker reads check that fit. Active
+prefix timings do not enter either clock fit.
+
+The ROM checks each exact quiet duration. For an active prefix,
+the predicted first refresh wait shifts the subsequent load offers
+before the second strobe is applied. The model uses 54 RCP slots
+for a clean group and 56 for a group with a dirty donor. It tests
+each feasible pair of strobe slots against the common divider
+interval and accepts the individual durations that pair predicts.
+The ROM rounds the clock intervals outward to half CPU clocks. The
+decoder also retains the fractional cutoff fit and reports differences
+between its predictions and those at the scored resolution. Later cuts
+are compared with independently stopped first-edge prefixes at
+compatible slots.
+[VR4300 data cache, §§4.6.6–7](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 two-refresh.z64 2467 1d
+python3 -B tools/check_dsr1_two_refresh.py mailbox.bin --check --json visits.json
+~~~
+
+[Original-console qualification](qualification/memory.md#dsr1-clean-store-prefixes-across-two-refreshes)
+
 #### First dirty eviction in a mixed train
 
 Cold #2467 selectors `0x13` and `0x14` sweep the first dirty
