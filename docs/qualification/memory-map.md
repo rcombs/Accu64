@@ -2525,3 +2525,42 @@ Both pinned native builds pass the scored checks on the exact
 forward cartridge and report zero extra clocks at every prefix and
 store cut. The original SCS1 selectors pass all 480 visits per
 order, and the original #1457 parameter-zero dispatch passes the preflight.
+
+## SCL1 local refresh clock at SP fetch
+
+Both [#1457 SCL1 orders](../memory-map.md#sp-copy-against-an-independent-local-refresh-clock)
+passed all 130 visits on direct SummerCart64 NTSC Expansion Pak
+boots. Each fixed horizontal total trained on 147 separate ROS1
+markers and checked 36 withheld markers. The independent fits put
+each opening-relative refresh opportunity in an interval 0.155–1.198
+CPU clocks wide. The fits resolve the opportunity to less than one
+RCP clock. Allowing either half of the single landing Count stamp,
+25 visits select one modulo-30 fetch slot, 229 select two, and six
+select three. The archived slot table retains the complete interval
+and duration of every visit.
+
+At horizontal total 4,095, the 31-trip ALU, parked DMEM, and IMEM SW
+arms keep the exact terminal tap. Their three-clock excess first
+appears in the post-padding tap. The 32-trip holdout carries
+the three clocks before the terminal tap. At 3,093, the 24-trip ALU
+and parked DMEM excess also occurs before the terminal tap. The
+24-trip SW arm reaches six extra CPU clocks in both orders. All
+16-trip controls retain the exact entry, terminal, padding and
+closing timing.
+
+An IMEM ALU pair at 4,095 and realized phase zero placed the edge
+6,899.115–6,900.722 and 6,899.697–6,900.892 clocks from landing.
+The enclosing durations were 7,142 and 7,145 CPU clocks. The same
+SP-local delay in the parked DMEM copy covers the instruction-fetch
+path in both banks. Individual fetch attribution stays unresolved
+where the landing-relative apertures overlap. In the 3,093 SW arm,
+two reverse-order visits share a modulo-30 slot while their excess
+differs by three CPU clocks. The exact guest
+grades cover the qualified quiet portions of the path.
+
+Pinned ares `5a384030` and Mupen `497d7c04` passed all 130 guest
+checks on the scored forward ROM. Each matched the guarded outcomes
+and reported zero extra clocks at every visit.
+
+The exact ROMs, raw packets, fitted slot tables and holdouts are
+under `Accu64Validation/runs/sp-copy-local-strobe-e4da1e480c91-scoped/`.

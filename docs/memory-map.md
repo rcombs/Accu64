@@ -1566,6 +1566,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sca1-reverse.z64 1457 50
 python3 -B tools/check_ifetch_sp_strobe.py forward/raw.bin reverse/raw.bin --check --json
 ```
 
+#### SP copy against an independent local refresh clock
+
+Cold #1457 selectors `0x54` and `0x58` run SCL1 in reciprocal order.
+Each fixed horizontal total gets an independent local clock. The
+sampler sweeps 0–36 CPU clocks in steps of three, keeping the DPC-relative
+RCP phase fixed and alternating the Count half. It retains the original
+SCS1 landing, terminal, post-padding and closing taps.
+
+At horizontal total 4,095 the primary body runs for 31 trips, with 32
+as a holdout. At 3,093 the corresponding controls use 24 and 25 trips.
+Both groups include a 16-trip quiet prefix, the main body at the same
+offset in parked DMEM, and the independent SW substitution in IMEM.
+The same guard checks cover the body and both data buffers.
+
+Separate ROS1 register visits train the refresh clock at each horizontal
+total. Every fifth marker is held out and checked against the fit.
+Elapsed Count labels the opportunities across missing visible BANK
+toggles. The timed body uses the original BANK-relative launch and
+retains its original RI-free measurement interval. The projection
+dates the next opportunity relative to the realized opening. The
+decoder also places it modulo 30 CPU clocks from the landing Count,
+retaining both possible landing halves and each intersected RCP slot.
+
+The ROM scores the quiet prefix, the entry interval, and terminal and
+padding intervals whose fitted opportunity falls outside those parts
+of the path. It retains the remaining durations and overlapping
+reciprocal outcomes as observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scl1-forward.z64 1457 54
+python3 -B tools/scope_mailbox.py select accu64.z64 scl1-reverse.z64 1457 58
+python3 -B tools/check_ifetch_sp_local_strobe.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#scl1-local-refresh-clock-at-sp-fetch)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
