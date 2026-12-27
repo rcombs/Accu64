@@ -2564,3 +2564,46 @@ and reported zero extra clocks at every visit.
 
 The exact ROMs, raw packets, fitted slot tables and holdouts are
 under `Accu64Validation/runs/sp-copy-local-strobe-e4da1e480c91-scoped/`.
+
+## SFI1 one SP-local store across refresh
+
+Both [#1457 SFI1 orders](../memory-map.md#one-sp-local-store-across-the-fitted-refresh-edge)
+passed 285 visits and 183 independent ROS1 markers apiece on
+direct SummerCart64 NTSC Expansion Pak boots. The same 173-slot
+landing-to-terminal path and Count taps run with VI stopped at
+horizontal total 3093. The locally fitted edge falls 5030.068–5092.926
+CPU clocks after the opening triplet in the crossing visits and
+5740.467–5768.890 clocks after opening in the no-crossing controls.
+The 38 no-crossing visits per boot cover every slot and both Count
+halves. Their exact totals are 5582 CPU clocks for ALU, 5585 with
+one DMEM store and 5591 with one IMEM store.
+
+After subtracting the corresponding no-crossing total, the
+DMEM slot-166 arm retains six extra clocks on both boots. The
+full edge bounds and opening halves for those visits follow. The
+nominal slot-166 timestamp is 5069 CPU clocks from opening.
+
+| Order | Lead in CPU clocks | Opening half | Edge from opening in CPU clocks |
+| --- | ---: | ---: | ---: |
+| Forward | 0 | 0 | 5074.760–5075.719 |
+| Reverse | 27 | 1 | 5068.673–5069.169 |
+| Reverse | 9 | 1 | 5069.427–5070.008 |
+| Reverse | 0 | 0 | 5069.265–5070.124 |
+
+Compare the original modulo-30 candidate windows
+`[-1.5, 1.5)` and `[10.5, 12)` with either window shifted by
+the measured store cost. For stores more than 60 nominal CPU
+clocks before the edge, shifting both windows by 3 for DMEM or
+9 for IMEM is consistent with every resolved visit. Both
+hypotheses that shift only one window have resolved contradictions.
+For the ALU and the stores placed more than 60 nominal clocks
+after the edge, the original windows are consistent with all
+resolved visits. Bounds crossing a window endpoint remain
+ambiguous. Visits near the SW slot include outcomes outside
+each of the four simple shift hypotheses. They leave the exact
+request ordering and physical ownership unresolved.
+
+The complete edge bounds, raw Count taps, individual residuals,
+destination and guard words, reciprocal ROMs and original SCL1
+holdouts are under
+`Accu64Validation/runs/sp-fetch-strobe-isolation-7b797249e1c7-scoped/`.
