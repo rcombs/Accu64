@@ -1895,5 +1895,5 @@ ID | Test | Run | Registration
 4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L300) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L369)
 4006 | vi.reenable-followup-cache-conflict (CPU clocks) | [`test`](../src/vi/vi_reenable_conflict.c#L405) | [`vi_reenable_conflict.c`](../src/vi/vi_reenable_conflict.c#L463)
 4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L304) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L389)
-4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L275) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L369)
+4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L276) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L375)
 4010 | si.pif-posted-store-turn | [`pws_default`](../src/memory/pif_sp_store.inc#L629) → [`pws_run`](../src/memory/pif_sp_store.inc#L543) | [`pif_sp_store.inc`](../src/memory/pif_sp_store.inc#L641)
