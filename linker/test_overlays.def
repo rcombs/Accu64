@@ -206,3 +206,4 @@ absent_load_pause accu_absent_load_pause_tests
 rdp_short_wrap accu_rdp_short_wrap_tests
 rdp_fullsync_work accu_rdp_fullsync_work_tests
 si_first_return accu_si_first_return_tests
+rdp_fetch_resume accu_rdp_fetch_resume_tests
