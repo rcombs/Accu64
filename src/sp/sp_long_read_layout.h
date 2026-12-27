@@ -41,6 +41,8 @@
 #define LRP_RDK_REARM_REVERSE 0x18
 #define LRP_RDK_STRIDE_FORWARD 0x19
 #define LRP_RDK_STRIDE_REVERSE 0x1a
+#define LRP_RDK_CADENCE_FORWARD 0x1b
+#define LRP_RDK_CADENCE_REVERSE 0x1c
 
 #ifndef __ASSEMBLER__
 struct accu_result;
@@ -49,6 +51,7 @@ void accu_rdk_sp_write_service(struct accu_result *, unsigned argument);
 void accu_rdk_sp_write_boundary(struct accu_result *, unsigned argument);
 void accu_rdk_sp_tail_rearm(struct accu_result *, unsigned argument);
 void accu_rdk_sp_rearm_stride(struct accu_result *, unsigned argument);
+void accu_rdk_sp_full_cadence(struct accu_result *, unsigned argument);
 #endif
 
 #endif

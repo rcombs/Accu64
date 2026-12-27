@@ -10,6 +10,10 @@
     .globl rsw_image,rsw_image_end
     .globl rsw_first_local,rsw_second_local,rsw_third_local
     .globl rsw_primer_base,rsw_prepared_primer
+    .globl rsw_first_local_setup,rsw_second_local_setup
+    .globl rsw_first_local_offer,rsw_second_local_offer,rsw_choose_train
+    .globl rsw_full_budget,rsw_full_load,rsw_full_clear_gate,rsw_save,rsw_save_done
+    .globl rsw_poll_result
 
     .macro rsw_span result,lower,upper
     dsll32  \result,\lower,0
@@ -30,9 +34,11 @@
     .macro rsw_issue result,local_slot
 \local_slot:
     addiu   $t0,$zero,0x1000
+\local_slot\()_setup:
     sw      $t0,0($s7)
     sw      $s1,4($s7)
     mfc0    $t0,$9
+\local_slot\()_offer:
     sw      $s2,12($s7)
     mfc0    $t1,$9
     rsw_span \result,$t0,$t1
@@ -43,9 +49,15 @@
        read, and the last set and first clear timestamps stay in GPRs. */
     .macro rsw_poll offset,last,clear,remaining,first=0
     move    \last,$zero
+    .if \first
+rsw_full_budget:
+    .endif
     lui     \remaining,RSW_BUDGET >> 16
 .Lfull_read\@:
     mfc0    $t0,$9
+    .if \first
+rsw_full_load:
+    .endif
     lw      $v0,\offset($s7)
     mfc0    $t1,$9
     rsw_span \clear,$t0,$t1
@@ -56,6 +68,9 @@
 .Lfull_sampled\@:
     .endif
     addiu   \remaining,\remaining,-1
+    .if \first
+rsw_full_clear_gate:
+    .endif
     beqz    $v0,.Lfull_clear\@
      nop
     beqz    \remaining,.Lsave
@@ -142,6 +157,7 @@ rsw_primer_base:
     move    $t8,$zero               /* BUSY clear */
     rsw_issue $a1,rsw_first_local
     addiu   $s6,$s6,-1
+rsw_choose_train:
     bnez    $s6,.Ltrain
      nop
 
@@ -193,6 +209,7 @@ rsw_primer_base:
      nop
 
 .Lsave:
+rsw_save:
     sw      $a0,RSW_PRIMER_WORD($s0)
     sd      $gp,RSW_BANK($s0)
     sd      $k1,RSW_OPEN($s0)
@@ -210,6 +227,7 @@ rsw_primer_base:
     sw      $t4,RSW_POLLS+0($s0)
     sw      $t5,RSW_POLLS+4($s0)
     sw      $t6,RSW_POLLS+8($s0)
+rsw_save_done:
     sw      $v1,RSW_DONE($s0)
     sw      $s8,RSW_PHASE_STAMP($s0)
 .Lno_edge:
@@ -230,4 +248,6 @@ rsw_primer_base:
 rsw_image_end:
 rsw_prepared_primer:
     lw      $k0,RSW_PRIMER_WORD($s0)
+rsw_poll_result:
+    sw      $v0,RSW_DONE($s0)
     .set pop
