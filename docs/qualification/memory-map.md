@@ -2305,6 +2305,46 @@ Exact ROMs, raw packets, reciprocal comparisons and holdouts
 are in `Accu64Validation/runs/sp-copy-stream-slope-53c56aea09d3-scoped/`.
 [Fixture and decoder](../memory-map.md#load-and-store-slopes-with-instruction-issue-from-halted-sp)
 
+### Adjacent SP store and cartridge word read
+
+Original NTSC Expansion Pak direct SummerCart64 boots passed all
+312 SAC1 visits per order in #1457 selectors `0x74` and `0x78`.
+Every reciprocal pair agrees on the enclosing CPU clocks and all
+six relative Count intervals, with intersecting BANK launch
+brackets. The full closing triplet clears the earliest fitted
+refresh opportunity by at least 1,040 Count ticks. The cartridge
+words start at `0xb02fee00` and stay in one 512-byte page at the
+SCS1 Domain 1 tuple.
+
+| SP issuer and data slots | Extra CPU clocks at 1 trip | Extra CPU clocks at 4 trips |
+| --- | ---: | ---: |
+| IMEM, SW immediately before LW | 3 | 12 |
+| IMEM, SW in a taken branch delay slot before target LW | 3 | 12 |
+| IMEM, one or two ALU instructions between SW and LW | 0 | 0 |
+| DMEM, LW before an independent SW, with zero or one ALU instruction between | 0 | 0 |
+
+The extra is the combined arm minus the separate LW and SW
+arms plus the ALU baseline, calculated at each DPC/Count opening.
+The dependent DMEM SW has the same timing as its independent
+control at both spacings. The IMEM adjacent excess is already
+visible inside the final trip. Its Count difference depends on
+the opening half and the length. A whole-tick difference of
+one can also appear in the zero-excess controls due to each
+arm's Count rounding. The ROM grades the projected offsets
+of both taps for each visit and the exact enclosing duration.
+
+Both archived passive ledgers contain 1,007 IMEM-order
+adjacencies and 1,008 opposite DMEM-order adjacencies. The
+archived `a432Cfinal-24` and `m432Cfinal-24` diagnostic captures
+both place the first pre-reset Count 14,171–14,189 ticks ahead
+of the two original-console #1355/0x24 captures. The game
+ledger and the diagnostic use distinct boot layouts. SAC1
+isolates an adjacency cost and leaves the #1355 residual
+unattributed.
+
+ROMs, raw packets and matched comparisons are in
+`Accu64Validation/runs/sp-adjacent-cart-word-d7cb50439803-scoped/`.
+[Fixture and decoder](../memory-map.md#adjacent-sp-store-and-cartridge-word-read)
 
 ## Reciprocal VI origin during uncached RDRAM fetch
 

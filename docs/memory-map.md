@@ -2057,6 +2057,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-copy-reverse.z64 1457 48
 python3 -B tools/check_ifetch_sp_copy.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
 ```
 
+#### Adjacent SP store and cartridge word read
+
+Cold #1457 selectors `0x74` and `0x78` run SAC1 in reciprocal
+order. A halted IMEM issuer places an independent DMEM SW zero,
+one or two instructions before an aligned cartridge LW. The taken
+branch arm places the SW in the delay slot and the LW at the
+nonsequential target, with no intervening executed instruction.
+Each layout uses four controls at fixed instruction PCs, with ALU
+substitutes for each of the data slots. The cartridge LW stays at
+offset `0x30`. The reverse-order DMEM issuer places an independent
+or dependent SW zero or one instruction after the LW.
+
+Each visit runs one or four trips with the SCS1 read-only cartridge
+page, PI Domain 1 tuple and guarded DMEM destination. The warm
+caller gates all six openings against a measured DPC phase origin.
+Three preceding BANK brackets and the caller's rising BANK bracket
+fit the local refresh cadence. A withheld edge after the close tests
+the fit. The ROM requires the complete closing triplet before the
+earliest next opportunity. Diagnostic device-state reads and memory
+verification take place outside the timed bracket.
+
+The opening and closing triplets give enclosing CPU clocks.
+Two Count taps bracket the data slots and checksum addition in the
+final iteration. The ROM grades their offsets with the correct
+Count half for that trip. It checks every destination word and
+guard, uses every LW value in the checksum, and verifies the
+installed SP instruction image. Exact load timing applies to the
+verified SummerCart64 2.20.2 identity. Other cartridges still
+exercise the data and aperture checks and the exact ALU and SW
+controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sac1-forward.z64 1457 74
+python3 -B tools/scope_mailbox.py select accu64.z64 sac1-reverse.z64 1457 78
+python3 -B tools/check_ifetch_sp_adjacent_cart.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
+```
+
 #### IMEM loop prefixes across refresh cadences
 
 Cold #1457 selectors `0x4c` and `0x50` run SCA1 in reciprocal order.
