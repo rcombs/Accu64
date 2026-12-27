@@ -1,0 +1,43 @@
+#ifndef ACCU64_RI_CLEAN_REFILL_LAYOUT_H
+#define ACCU64_RI_CLEAN_REFILL_LAYOUT_H
+
+#include "ri_dirty_restart_layout.h"
+
+#define CFR_FORWARD 33
+#define CFR_REVERSE 34
+#define CFR_CODE DSR_CODE
+#define CFR_CODE_BYTES DSR_CODE_BYTES
+#define CFR_PRIMER 0xa01b8020
+#define CFR_ROW 0x801b8040
+#define CFR_CROSS 0x801b87c0
+#define CFR_LINES 256
+#define CFR_PERIOD DSR_BANK_PERIOD
+#define CFR_QUIET 640
+#define CFR_PRIME_LEAD 112
+
+#define CFR_DATA 0
+#define CFR_END 4
+#define CFR_LEAD 8
+#define CFR_WARM 12
+#define CFR_BANK 16
+#define CFR_PHASE 20
+#define CFR_ORIGIN 24
+#define CFR_PRE 28
+#define CFR_POST 64
+#define CFR_OPEN 100
+#define CFR_CLOSE 112
+#define CFR_PRIME_COUNT 124
+#define CFR_PRIME_WORD 128
+#define CFR_BEFORE_TAG 132
+#define CFR_AFTER_TAG 136
+#define CFR_BEFORE_ERRORS 140
+#define CFR_AFTER_ERRORS 144
+#define CFR_SUM 148
+#define CFR_LAST 152
+#define CFR_GOAL 156
+#define CFR_DONE 160
+#define CFR_TAPS 164
+#define CFR_SAVED 192
+#define CFR_WORK_BYTES 272
+
+#endif

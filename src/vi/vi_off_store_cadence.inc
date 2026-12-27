@@ -322,6 +322,7 @@ vsc_run(struct accu_result *result, uint32_t parameter)
 #include "rdram/ri_dirty_single.inc"
 #include "rdram/ri_dirty_history.inc"
 #include "rdram/ri_dirty_full.inc"
+#include "rdram/ri_clean_refill.inc"
 
 static void refresh_field_test(struct accu_result *result)
 {
@@ -335,6 +336,8 @@ static void refresh_field_test(struct accu_result *result)
         dsh_run(result, parameter);
     else if (parameter == DFS_FORWARD || parameter == DFS_REVERSE)
         dfs_run(result, parameter);
+    else if (parameter == CFR_FORWARD || parameter == CFR_REVERSE)
+        cfr_run(result, parameter);
     else if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
         vsb_run(result, parameter);
     else if (parameter)
@@ -353,6 +356,7 @@ static const struct accu_parameter_range vsc_parameters[] = {
     {DSR_CLOCK_FORWARD, DSR_CLOCK_REVERSE, 1, "Cold dirty stream with independent BANK clock"},
     {DSH_FORWARD, DSH_REVERSE, 1, "Cold clean stream across two refresh opportunities"},
     {DFS_FORWARD, DFS_REVERSE, 1, "Cold full store stream"},
+    {CFR_FORWARD, CFR_REVERSE, 1, "Pre-field clean load refill cadence"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),
