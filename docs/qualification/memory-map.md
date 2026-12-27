@@ -406,6 +406,52 @@ The packets and per-cell data are in
 `Accu64Validation/runs/pif-word-store-residue-cf0328a025e1-scoped/`.
 [Fixture and decoder](../memory-map.md#si-to-dpc-residue-crossover)
 
+### PWS1 Default posted-store turn
+
+Original NTSC hardware passed all 42 #4010 visits in each of the
+two reciprocal cold orders through the common test trampoline.
+Both captured the six opening offsets on the same 96-clock SI
+grid. The DPC-relative SI anchor close reached residue 0 in the
+forward run and residue 5 in reverse. Both sampled both BANK
+levels, with each refresh bracket opening 259–261 Count after the
+line tap. The absolute and signed intervals, returned values,
+guards and restoration all matched. The unselected release ROM
+passed the compact USB dispatch in 103.313 ms.
+
+The first full Default run exposed an inherited SI DMA error latch
+from earlier busy-rejection tests. The draft rejected status `0x08`
+before any timing visit. A matched run of #4010, #501, then #4010
+isolated the cached sampler's admission check after the fixture's
+entry check was repaired. The final ROM passed all 42 visits on both
+sides of #501. Each visit preserved the inherited SI status and
+gave the same timing and guard results.
+
+The full cold Default report matched all 1,731 prior verdicts by
+ID against the passing `4d175c7c` receipt and added a passing
+#4010 row. The suite had 265 expected skips. A same-boot warm
+dispatch captured all 42 passing visits with SI_STATUS `0x08`
+and DPC-relative anchor close residue 3.
+
+The #1286 holdouts passed 180 visits per selector at `0x05` and
+`0x06`, 138 at `0x07` and `0x08`, and 172 at `0x09` and
+`0x0a`. The outcomes agreed in reciprocal order for every pair. In these
+archived captures, the position pair used `0x07` and `0x08`.
+The landed position pair uses `0x0b` and `0x0c`.
+
+Diagnostic replays of #4010 at startup settings 0–3 completed all
+42 visits with timing failures only. At every setting, both
+emulators add six CPU clocks to SP slot 1 in DMEM and IMEM and
+miss six clocks at RDRAM slot 3. Both the absolute readings and
+same-offset NOP contrasts show the errors. Mupen also misses six
+clocks at RDRAM slot 0 at settings 1 and 2. The replay used the
+archived Mupen core and plugin hashes and a rebuild from the
+archived Ares source revision. The Ares executable hash differs
+from the archived binary. The ROM, packets, and per-visit
+comparison are in
+`Accu64Validation/runs/pif-posted-store-default-4eea2d3ae02c-scoped/`.
+
+[Fixture and decoder](../memory-map.md#default-posted-store-turn)
+
 ## PZT1 timer EPC before the PIF RAM return
 
 #1286 PZT1 targets a verified 16-word zero suffix and the
