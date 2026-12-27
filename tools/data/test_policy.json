@@ -1763,6 +1763,7 @@
     {"id": 4034, "name": "pi.pbus-pio-dma", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4035, "name": "si.pif-direct-dma-priority", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4036, "name": "rdram.three-client-deferral", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 4037, "name": "mi.register-opcode-overlap (half CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 4037, "name": "mi.register-opcode-overlap (half CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4038, "name": "cpu.sp-store-hot-return-tail", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
