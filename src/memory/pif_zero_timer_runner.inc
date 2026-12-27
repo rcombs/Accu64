@@ -4,6 +4,8 @@
     .balign 32
     .globl pzt_image,pzt_end,pzt_slot,pzt_return,pzt_after,pzt_store,pzt_sham
     .globl pzt_irq,pzt_fallback,pzt_stream
+    .globl pzt_warm_limit,pzt_open_route,pzt_mark
+    .globl pzt_turn,pzt_turn_early2,pzt_turn_early1,pzt_turn_slot,pzt_turn_save,pzt_turn_end,pzt_turn_lw
 
 pzt_image:
     /* Same scratch footprint and entry convention as PZF1. Warm
@@ -25,7 +27,7 @@ pzt_image:
     sltu    $t2,$t0,$t1
     bnez    $t2,1b
      nop
-    pzf_begin pzt_end-pzt_image,.Lpzt_restore
+    pzf_begin pzt_end-pzt_image,.Lpzt_restore,pzt_warm_limit
 
     /* Follow the same settled PIF RAM anchor. Read RI close to
        launch and place the six fixed opening cuts after that read.
@@ -53,6 +55,7 @@ pzt_image:
     li      $v1,0xffff7ffe
     and     $v1,$a3,$v1
     pzf_taps $t7,$t8,$t9
+pzt_open_route:
     nop
     nop
     nop
@@ -87,6 +90,7 @@ pzt_after:
     pzf_save PZF_OPEN,$t7,$t8,$t9
     pzf_save PZF_CLOSE,$a1,$a2,$at
     sw      $t3,PZF_ANCHOR_VALUE($a0)
+pzt_mark:
     sw      $v0,PZF_WITNESS($a0)
     lw      $t0,24($s3)
     lw      $t1,8($s4)
@@ -114,6 +118,40 @@ pzt_after:
      daddiu $sp,$sp,80
     .balign 32
 pzt_end:
+pzt_turn:
+    /* The redirect and this NOP replace the original three-clock
+       separation from the final opening stamp to Compare setup.
+       The two independent cached slots follow both launch taps. */
+    nop
+    addu    $v0,$v0,$t9
+    mtc0    $v0,$11
+    sw      $v0,PZT_COMPARE($a0)
+    mtc0    $a3,$12
+    nop
+    nop
+    nop
+    mfc0    $s6,$9
+    nop
+    nop
+    mfc0    $a3,$9
+pzt_turn_early2:
+    or      $v1,$v1,$zero
+pzt_turn_early1:
+    or      $v1,$v1,$zero
+    jr      $a1
+pzt_turn_slot:
+     or     $v1,$v1,$zero
+
+pzt_turn_save:
+    sw      $v0,PZF_WITNESS($a0)
+    sltu    $s5,$zero,$s5
+    sw      $s5,PZF_WITNESS+4($a0)
+    .word   0x08000000 | (((PRR_CODE + pzt_mark + 8 - pzt_image) >> 2) & 0x03ffffff)
+     nop
+    .balign 32
+pzt_turn_end:
+pzt_turn_lw:
+    lw      $s5,0($a2)
 pzt_store:
     sw      $s5,0($a2)
 pzt_sham:

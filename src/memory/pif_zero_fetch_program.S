@@ -24,7 +24,7 @@
     sw      \last,\offset+8($a0)
     .endm
 
-    .macro pzf_begin bytes,restore
+    .macro pzf_begin bytes,restore,warm_limit=
     daddiu  $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -38,6 +38,9 @@
     sd      $fp,72($sp)
     lw      $s6,PZF_EXTRA_CLOCK($a0)
     li      $t0,PRR_CODE
+    .ifnb \warm_limit
+\warm_limit:
+    .endif
     addiu   $t1,$t0,\bytes
 .Lwarm\@:
     cache   0x14,0($t0)

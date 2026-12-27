@@ -4,16 +4,31 @@
 
 enum {
     PZT_FORWARD = 7, PZT_REVERSE = 8, PZT_MAGIC = 0x505a5431, /* PZT1 */
+    PZT_TURN_FORWARD = 0x13, PZT_TURN_REVERSE = 0x14, PZT_TURN_VERSION = 4,
     PZT_IP7 = 0x8000, PZT_MASK = 0xff01, PZT_STATUS_REJECT = 0x0040001e,
     PZT_ZERO_WORDS = 16, PZT_PHASES = 6,
     PZT_TIMER_BUDGET = 150000000, PZT_EXPIRED = 256, PZT_GRADE = PRR_TIMING,
 };
-enum { PZT_NOP, PZT_IMEM, PZT_DMEM, PZT_SHAM, PZT_AFTER, PZT_CACHED_CONTROL, PZT_SP_CONTROL, PZT_REHEARSAL };
+enum {
+    PZT_NOP, PZT_IMEM, PZT_DMEM, PZT_SHAM, PZT_AFTER, PZT_CACHED_CONTROL, PZT_SP_CONTROL, PZT_REHEARSAL,
+    PZT_LW_EARLY2, PZT_LW_EARLY1, PZT_LW_DELAY,
+};
 enum { PZT_MISS, PZT_INTERIOR, PZT_EDGE, PZT_RETURNED, PZT_CONTROL };
 enum {
     PZT_EDGES = 3, PZT_STEPS = 8, PZT_ZERO_CELLS = (4 * PZT_EDGES + 1) * PZT_STEPS,
     PZT_MID_EDGE = 1,
     PZT_ROWS = 1 + (PZT_ZERO_CELLS + 6) * PZT_PHASES,
+};
+static const uint8_t pzt_turn_edges[] = {0, 1, 2, 7};
+static const uint8_t pzt_turn_arms[] = {PZT_NOP, PZT_LW_EARLY2, PZT_LW_EARLY1, PZT_LW_DELAY, PZT_IMEM, PZT_DMEM};
+enum {
+    PZT_TURN_CUTS = 6, PZT_TURN_SW_CUTS = 4,
+    PZT_TURN_PAIRS = (sizeof pzt_turn_arms - 2) * sizeof pzt_turn_edges * PZT_TURN_CUTS,
+    PZT_TURN_STORES = 2 * PZT_TURN_SW_CUTS,
+    PZT_TURN_ROWS = 1 + (PZT_TURN_PAIRS + PZT_TURN_STORES + 6) * PZT_PHASES,
+    /* Move the late samples away from the next scan line by whole
+       SI periods, keeping the late RI read on the same bus phase. */
+    PZT_TURN_SLIDE = 16 * PRR_PERIOD,
 };
 
 struct pzt_trace {
@@ -42,6 +57,9 @@ struct pzt_packet {
 static bool pzt_installed;
 extern const uint32_t pzt_image[], pzt_end[], pzt_slot[], pzt_return[], pzt_after[], pzt_store[], pzt_sham[];
 extern const uint32_t pzt_irq[], pzt_fallback[], pzt_stream[];
+extern const uint32_t pzt_warm_limit[], pzt_open_route[], pzt_mark[];
+extern const uint32_t pzt_turn[], pzt_turn_early2[], pzt_turn_early1[], pzt_turn_slot[];
+extern const uint32_t pzt_turn_save[], pzt_turn_end[], pzt_turn_lw[];
 static const uint32_t pzt_data[2][3] = {
     {0x37eab552, 0x79318f26, 0xc94a174e}, {0xa9c54163, 0xd60259c8, 0x27b193de},
 };
@@ -55,7 +73,8 @@ _Static_assert(PZT_LIVE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_live_OFFSET &&
 _Static_assert(offsetof(struct pzt_trace, status) == PZT_STATUS && offsetof(struct pzt_trace, ri) == PZT_RI &&
                offsetof(struct pzt_trace, entry) == PZT_ENTRY && offsetof(struct pzt_trace, ack) == PZT_ACK &&
                sizeof(struct pzt_row) == 224 && offsetof(struct pzt_packet, rehearsal) == 464 &&
-               sizeof PZT_PACKET < sizeof PZF_PACKET, "PZT1 capture fits before saved PIF RAM");
+               sizeof PZT_PACKET < sizeof PZF_PACKET && (unsigned)PZT_TURN_ROWS == PZT_ROWS,
+               "PZT1 capture fits before saved PIF RAM");
 
 static volatile uint32_t *pzt_scratch(unsigned bank)
 {
@@ -190,12 +209,28 @@ PZT_TEXT static bool pzt_prepare(struct pzt_packet *p)
     return true;
 }
 
-PZT_TEXT static void pzt_install(unsigned arm, size_t bytes)
+static bool pzt_data_arm(unsigned arm)
+{
+    return arm >= PZT_LW_EARLY2 && arm <= PZT_LW_DELAY;
+}
+
+PZT_TEXT static void pzt_install(unsigned arm, size_t bytes, bool turn)
 {
     uint32_t image[PRR_CODE_BYTES / 4];
     memcpy(image, pzt_image, bytes);
-    if (arm == PZT_IMEM || arm == PZT_DMEM)
-        image[pzt_slot - pzt_image] = *pzt_store;
+    if (turn) {
+        image[pzt_warm_limit - pzt_image] = (*pzt_warm_limit & 0xffff0000u) | bytes;
+        image[pzt_open_route - pzt_image] = 0x08000000u | ((PRR_CODE + 4 * (pzt_turn - pzt_image)) >> 2 & 0x03ffffff);
+        image[pzt_mark - pzt_image] = 0x08000000u | ((PRR_CODE + 4 * (pzt_turn_save - pzt_image)) >> 2 & 0x03ffffff);
+        if (pzt_data_arm(arm)) {
+            const uint32_t *const slots[] = {pzt_turn_early2, pzt_turn_early1, pzt_turn_slot};
+            image[slots[arm - PZT_LW_EARLY2] - pzt_image] = *pzt_turn_lw;
+        }
+    }
+    if (arm == PZT_IMEM || arm == PZT_DMEM) {
+        const uint32_t *const delay = turn ? pzt_turn_slot : pzt_slot;
+        image[delay - pzt_image] = *pzt_store;
+    }
     if (arm == PZT_SHAM)
         image[pzt_slot - pzt_image] = *pzt_sham;
     if (arm == PZT_AFTER)
@@ -208,15 +243,17 @@ PZT_TEXT static unsigned pzt_validate(const struct pzt_packet *p, struct pzt_row
     const struct pzt_trace *const s = &r->trace;
     const struct pzf_trace *const t = &s->base;
     const unsigned enabled = (p->before.status & ~PZT_MASK) | 0x8001;
+    const int opening = p->version == 2 ? 16825 : 16825 - 2 * PZT_TURN_SLIDE;
     unsigned flags = 0;
     if (t->pre_status != p->si[0] || t->post_status != p->si[0] ||
         ((t->pre_mi | t->post_mi) & (PRR_MI_SI | 1)) || pzf_si[0] != p->dram[0] || pzf_mi[3])
         flags |= PRR_STATE;
-    if (t->anchor_value != p->control[0] || t->witness[0] != PZF_TAG || pzf_ram_diff(true))
+    if (t->anchor_value != p->control[0] || t->witness[0] != PZF_TAG || pzf_ram_diff(true) ||
+        (p->version != 2 && t->witness[1] != !pzt_data_arm(r->source)))
         flags |= PRR_VALUE;
     if (!prr_taps(t->anchor_open) || !prr_taps(t->anchor_close) || !prr_taps(t->open) || !prr_taps(t->close) ||
         s->launch[1] - s->launch[0] - 1 > 1 || s->compare - t->open[2] != r->deadline ||
-        prr_clocks(t->anchor_close, 0, t->open, 2) != 16825 + (int)r->phase ||
+        prr_clocks(t->anchor_close, 0, t->open, 2) != opening + (int)r->phase ||
         t->anchor_open[2] - t->quiet < PRR_QUIET || t->close[0] - t->open[2] > 8192 ||
         t->post_count - t->close[2] > 512)
         flags |= PRR_STAMPS;
@@ -261,6 +298,7 @@ PZT_TEXT static void pzt_measure(struct pzt_packet *p, struct pzt_row *r, unsign
 {
     const unsigned bank = source == PZT_IMEM || source == PZT_AFTER;
     const unsigned masked = p->before.status & ~PZT_MASK;
+    const bool turn = p->version != 2;
     *r = (struct pzt_row){.source = rehearsal ? PZT_REHEARSAL : source, .phase = phase, .deadline = deadline,
         .target = rehearsal ? PZF_RAM : source == PZT_CACHED_CONTROL ? PZT_CACHED : source == PZT_SP_CONTROL ? PZT_SP :
                                                                                      PZF_RAM - 4 * PZT_ZERO_WORDS};
@@ -282,9 +320,10 @@ PZT_TEXT static void pzt_measure(struct pzt_packet *p, struct pzt_row *r, unsign
     __asm__ volatile("sync" ::: "memory");
     PZT_WORK = (struct pzt_trace){.base.extra_clock = phase, .base.line_lead = PZF_EARLY_LINE_LEAD,
                                  .status = rehearsal ? masked : masked | 0x8001, .offset = deadline};
-    pzt_install(source, bytes);
-    ((pzf_runner *)ACCU_SCRATCH(si_stream_code))(&PZT_WORK.base, r->target, (uintptr_t)&pzt_scratch(bank)[1],
-                                               PRR_BASE_GAP - 64);
+    pzt_install(source, bytes, turn);
+    const uintptr_t operand = pzt_data_arm(source) ? PRR_ROM_LAST : (uintptr_t)&pzt_scratch(bank)[1];
+    ((pzf_runner *)ACCU_SCRATCH(si_stream_code))(&PZT_WORK.base, r->target, operand,
+                                               PRR_BASE_GAP - 64 - (turn ? PZT_TURN_SLIDE : 0));
     r->trace = PZT_WORK;
     r->flags = pzt_validate(p, r, rehearsal);
     for (unsigned n = 0; n < 2; ++n)
@@ -361,6 +400,138 @@ PZT_TEXT static void pzt_grade(struct pzt_packet *p)
             }
 }
 
+struct pzt_turn_visit {
+    unsigned arm, phase, edge, ticks;
+};
+
+static unsigned pzt_turn_shift(unsigned source, unsigned phase)
+{
+    /* The delay-slot LW shifts a complete serial word. Earlier
+       placements recover one six-clock turn at these openings. */
+    switch (source) {
+    case PZT_LW_EARLY2:
+        return phase == 0 || phase >= 4 ? 174 : 177;
+    case PZT_LW_EARLY1:
+        return phase >= 4 ? 174 : 177;
+    case PZT_LW_DELAY:
+        return 177;
+    case PZT_IMEM:
+    case PZT_DMEM:
+        return 3;
+    default:
+        return 0;
+    }
+}
+
+static unsigned pzt_turn_entry(unsigned source, unsigned phase, unsigned edge, unsigned half)
+{
+    static const uint16_t dry[] = {721, 721, 720, 720, 722, 722};
+    return dry[phase] + (!(phase & 1) && half) + pzt_turn_shift(source, phase) + 177 * pzt_turn_edges[edge];
+}
+
+static struct pzt_turn_visit pzt_turn_plan(unsigned cell, unsigned anchor_half)
+{
+    const unsigned phase = cell % PZT_PHASES;
+    const unsigned which = cell / PZT_PHASES;
+    const unsigned half = anchor_half ^ (phase & 1);
+    unsigned arm, edge, slot;
+    if (which < PZT_TURN_PAIRS) {
+        const unsigned group = which / PZT_TURN_CUTS;
+        arm = group / sizeof pzt_turn_edges;
+        edge = group % sizeof pzt_turn_edges;
+        slot = which % PZT_TURN_CUTS;
+    } else if (which < PZT_TURN_PAIRS + PZT_TURN_STORES) {
+        const unsigned store = which - PZT_TURN_PAIRS;
+        arm = sizeof pzt_turn_arms - 2 + store / PZT_TURN_SW_CUTS;
+        edge = 1;
+        slot = store % PZT_TURN_SW_CUTS;
+    } else {
+        const unsigned control = which - PZT_TURN_PAIRS - PZT_TURN_STORES;
+        return (struct pzt_turn_visit){sizeof pzt_turn_arms + control / 3, phase, 0,
+                                        (control < 3 ? 25 : 181) + control % 3};
+    }
+    const unsigned entry = pzt_turn_entry(pzt_turn_arms[arm], phase, edge, half);
+    return (struct pzt_turn_visit){arm, phase, edge, entry - 4 - anchor_half + slot};
+}
+
+static unsigned pzt_turn_arm(unsigned arm)
+{
+    return arm < sizeof pzt_turn_arms ? pzt_turn_arms[arm] :
+                                       PZT_CACHED_CONTROL + arm - sizeof pzt_turn_arms;
+}
+
+static unsigned pzt_launch_half(const struct pzt_row *row)
+{
+    return (row->trace.launch[1] - row->trace.launch[0]) & 1;
+}
+
+PZT_TEXT static void pzt_turn_visits(struct pzt_packet *p, bool reverse, size_t bytes)
+{
+    const unsigned count = PZT_TURN_ROWS - 1;
+    const unsigned anchor_half = pzt_launch_half(&p->rehearsal);
+    for (unsigned i = 0; i < count && !p->flags; ++i) {
+        const unsigned cell = reverse ? count - 1 - i : i;
+        const struct pzt_turn_visit visit = pzt_turn_plan(cell, anchor_half);
+        pzt_measure(p, &p->rows[p->count++], pzt_turn_arm(visit.arm), visit.phase, visit.ticks, false, bytes);
+    }
+}
+
+PZT_TEXT static void pzt_turn_grade(struct pzt_packet *p, bool reverse)
+{
+    unsigned low[sizeof pzt_turn_arms][PZT_PHASES][sizeof pzt_turn_edges] = {{{0}}};
+    unsigned high[sizeof pzt_turn_arms][PZT_PHASES][sizeof pzt_turn_edges] = {{{0}}};
+    const unsigned anchor_half = pzt_launch_half(&p->rehearsal);
+    const uint32_t *anchor = p->rehearsal.trace.base.anchor_close;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const unsigned ordinal = i ? i - 1 : 0;
+        const unsigned cell = reverse ? PZT_TURN_ROWS - 2 - ordinal : ordinal;
+        const struct pzt_turn_visit visit = i == 0 ? (struct pzt_turn_visit){sizeof pzt_turn_arms, 0, 0, 25} :
+                                                       pzt_turn_plan(cell, anchor_half);
+        struct pzt_row *const r = &p->rows[i];
+        const struct pzt_trace *const s = &r->trace;
+        const unsigned half = pzt_launch_half(r);
+        bool exact = r->aperture && !(s->cause >> 31) && half == (anchor_half ^ (visit.phase & 1)) &&
+                     prr_clocks(anchor, 0, s->base.anchor_close, 0) % PRR_PIF_CLOCKS == 0;
+        if (r->source == PZT_CACHED_CONTROL) {
+            exact &= r->kind == PZT_CONTROL && r->word == 30 + 2 * (r->deadline - 25) - half &&
+                     s->entry - s->compare == 3;
+        } else if (r->source == PZT_SP_CONTROL) {
+            exact &= r->kind == PZT_CONTROL && r->word == 10;
+        } else {
+            const unsigned word = pzt_turn_edges[visit.edge] + 2;
+            const unsigned entry = pzt_turn_entry(r->source, visit.phase, visit.edge, half);
+            const bool next = r->deadline >= entry - 2 - anchor_half;
+            exact &= r->kind == PZT_INTERIOR && r->word == word + next &&
+                     s->entry - s->base.open[2] == entry + 177 * next;
+            if (r->word == word) {
+                unsigned *const last = &low[visit.arm][visit.phase][visit.edge];
+                if (r->deadline > *last)
+                    *last = r->deadline;
+            } else if (r->word == word + 1) {
+                unsigned *const first = &high[visit.arm][visit.phase][visit.edge];
+                if (!*first || r->deadline < *first)
+                    *first = r->deadline;
+            }
+        }
+        if (!exact)
+            r->flags |= PZT_GRADE;
+        p->flags |= r->flags;
+    }
+    for (unsigned arm = 0; arm < sizeof pzt_turn_arms; ++arm) {
+        for (unsigned phase = 0; phase < PZT_PHASES; ++phase) {
+            for (unsigned edge = 0; edge < sizeof pzt_turn_edges; ++edge) {
+                if (arm >= sizeof pzt_turn_arms - 2 && edge != 1)
+                    continue;
+                const unsigned last = low[arm][phase][edge];
+                const unsigned shift = pzt_turn_shift(pzt_turn_arms[arm], phase);
+                if (!last || high[arm][phase][edge] != last + 1 ||
+                    last != low[0][phase][edge] + shift)
+                    p->flags |= PZT_GRADE;
+            }
+        }
+    }
+}
+
 PZT_TEXT static void pzt_scope(struct accu_result *result, unsigned profile)
 {
     struct accu_scope_selection selection;
@@ -383,7 +554,8 @@ PZT_TEXT static void pzt_scope(struct accu_result *result, unsigned profile)
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
-    const size_t bytes = 4 * (pzt_end - pzt_image);
+    const bool turn = profile == PZT_TURN_FORWARD || profile == PZT_TURN_REVERSE;
+    const size_t bytes = 4 * ((turn ? pzt_turn_end : pzt_end) - pzt_image);
     if (bytes > PRR_CODE_BYTES) {
         accu_exact(result, PRR_SETUP, 0);
         return;
@@ -391,7 +563,8 @@ PZT_TEXT static void pzt_scope(struct accu_result *result, unsigned profile)
     if (!accu_probe_claim_sp_video(result))
         return;
     struct pzt_packet *const p = &PZT_PACKET;
-    *p = (struct pzt_packet){.magic = PZT_MAGIC, .version = 2, .profile = profile, .before = saved,
+    *p = (struct pzt_packet){.magic = PZT_MAGIC, .version = turn ? PZT_TURN_VERSION : 2,
+        .profile = profile, .before = saved,
         .entry_pc = PRR_CODE, .return_pc = PRR_CODE + 4 * (pzt_return - pzt_image)};
     C0_WRITE_STATUS(saved.status & ~PZT_MASK);
     PZF_SAVED.staged = 0;
@@ -402,12 +575,21 @@ PZT_TEXT static void pzt_scope(struct accu_result *result, unsigned profile)
         p->flags |= PRR_SETUP;
         return;
     }
+    if (turn)
+        p->image = PRR_CODE + 4 * (pzt_turn_slot - pzt_image) - 4;
     pzt_measure(p, &p->rehearsal, PZT_NOP, 0, 16384, true, bytes);
     if (!p->flags) {
         struct pzt_row *const control = &p->rows[p->count++];
-        pzt_measure(p, control, PZT_CACHED_CONTROL, 0, 24, false, bytes);
+        pzt_measure(p, control, PZT_CACHED_CONTROL, 0, turn ? 25 : 24, false, bytes);
         if (control->kind != PZT_CONTROL)
             p->flags |= PRR_STATE;
+    }
+    if (turn) {
+        const bool reverse = profile == PZT_TURN_REVERSE;
+        pzt_turn_visits(p, reverse, bytes);
+        if (!p->flags)
+            pzt_turn_grade(p, reverse);
+        return;
     }
     const unsigned count = PZT_ROWS - 1;
     for (unsigned i = 0; i < count && !p->flags; ++i) {
