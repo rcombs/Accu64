@@ -237,4 +237,5 @@ rcs_no_shot:
 rcs_no_refill:
     move    $t6,$zero
 #include "ri_collision_demand_program.inc"
+#include "boot_fetch_program.inc"
     .set pop

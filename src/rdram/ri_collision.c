@@ -173,6 +173,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
 #include "ri_paired_allocation.inc"
 #include "ri_dirty_group.inc"
 #include "refresh_word_handoff.inc"
+#include "boot_fetch_phase.inc"
 
 static void ri_collision(struct accu_result *result)
 {
@@ -185,6 +186,10 @@ static void ri_collision(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == BCF_FORWARD || profile == BCF_REVERSE) {
+        bcf_run(result, profile);
+        return;
+    }
     if (profile >= RPA_FIRST_PROFILE && profile <= RPA_LAST_PROFILE) {
         rpa_run(result, profile);
         return;
@@ -294,6 +299,7 @@ static const struct accu_parameter_range ranges[] = {
     {ROS_RAM_FORWARD, ROS_RAM_REVERSE, 1, "Cold RAM and register admission"},
     {RPA_FIRST_PROFILE, RPA_LAST_PROFILE, 1, "Paired allocating SWs, reciprocal order and recovery spacing"},
     {RRG_FORWARD, RRG_REVERSE, 1, "Cold RAM release under controlled dirty state"},
+    {BCF_FORWARD, BCF_REVERSE, 1, "Pre-field jump, cold fetch and first store"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2497 = {.parameters = &parameters};
