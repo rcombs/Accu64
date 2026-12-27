@@ -4173,3 +4173,68 @@ The addressed request SHA-256 is
 `8553b5faff802ff7f711280fc776aedf5216292c2d46e014f48fc04527195f13`.
 The evidence is in
 `Accu64Validation/runs/rcp-cbus-dbus-independent-service-3925ad2777dc-scoped/`.
+
+## PBC1 PI cartridge readback during DMA
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots pass
+all 696 visits each with selectors 1 and 2. Both cross the guarded
+DPC offer phases 0 and 3 with opposite visit orders. Every offer
+follows the rising RI BANK bracket with refresh enabled
+(`RI_REFRESH=0x007f3634` at the guard). VI is stopped and both beam
+samples read zero. The compact Default row passes in 55.682 ms
+from USB dispatch to completion. Independent MBC1 #2433 and PRS1
+#2510 compact rows also pass on the unselected cartridge.
+
+The DMA sources are `0x1006c900` and `0x1006c9c0`. The latter
+crosses `0x1006ca00` at byte 64. Both write 136 bytes at
+`0x1b6800`. The CPU requests `0x1006d84c` (`0x60a28779`).
+The preceding reads at `0x1006d850` and `0x1006d854` return
+`0x253fbb08` and `0xd9d17f9a`. All 340 rejected loads return
+their own preceding word and leave PI_ERROR set. All 172 other
+loads return the requested word. The same-PC primer swap isolates
+the retained PIO value from the words being transferred by DMA.
+MBC1 primes its DMA source with a direct read before offering it,
+which can account for that case returning the source word.
+
+Rejected loads take 32–35 CPU clocks from the last opening stamp
+through the first dependent return stamp. Normal loads take
+221–225. Against same-phase Count controls the signed excess is
++25 to +28 CPU clocks. Against parked PIO it is −189 to −186 CPU
+clocks. The latest rejected and first serviced openings are
++1264 and +1271/+1272 Count within a page and +1319/+1321 and +1329
+across pages. PI_STATUS after a rejected read is `0x5` during
+DMA or `0xc` if DMA drained before the status sample. IO_BUSY
+is clear at both observations.
+
+Independent cursor reads still see the source at openings through
++71/+72. At +649 the crossing source sits at byte 64 while the
+single-page source has advanced to byte 68. Both adjacent PIO
+visits reject the load. This resolves the tested page-seam cuts.
+The public cursor and CPU response leave the first driven beat
+and any shorter bus gaps unobserved.
+
+| Source | First RDRAM word | Last RDRAM word | Unprobed raw MI.PI |
+| --- | ---: | ---: | ---: |
+| Within one page | 1,159–1,221 | 1,256–1,287 | 1,261–1,277 |
+| Across two pages | 1,224–1,266 | 1,311–1,349 | 1,319–1,336 |
+
+These are Count envelopes across the separate visits. The archived
+decoder retains the matched phase and order brackets. All 292
+two-sided rejected-read IRQ comparisons overlap their Count-only
+controls. Their signed PIO-minus-sham intervals span −23 to +25
+Count. All transfers preserve the payload and guards.
+
+Pinned Ares and Mupen both pass the guest grade and reproduce the
+primer dependence. Each stays on the rejected path for 16 of 512
+PIO visits in which the console has recovered, at programmed ages
++1264 and +1320 with identical actual openings. In those visits
+the CPU-return error is −94 Count on Ares and −90 on Mupen.
+Their unprobed raw MI.PI and independent destination publication
+brackets overlap the hardware intervals. The changed PIO response
+is measurable even when the DMA completion witnesses agree.
+
+The [scope selectors and decoder](../memory.md#pbc1-cpu-cartridge-reads-during-pi-dma)
+and the archive `Accu64Validation/runs/pi-pbus-pio-versus-dma-priority-ec611d5e3500-scoped/`
+retain the exact cartridges, scout, two console packets, holdouts and
+reference lock. The addressed request SHA-256 is
+`1d854cb53f27c04a825f4eeae6cef5766c97be6d52c908f7c970fd24b31f45f6`.
