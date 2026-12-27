@@ -1,6 +1,8 @@
 #include "cache_index_tag_layout.h"
+#include "cpu/count_phase.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp/rdp_test.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -213,10 +215,16 @@ void grade_cached(volatile struct packet *p, struct accu_result *result)
                 }
 }
 
+#include "cache_index_train.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (accu_test_argument() == ACCU_RECIPROCAL_FORWARD || accu_test_argument() == ACCU_RECIPROCAL_REVERSE) {
+        cst_train_test(result, accu_test_argument());
         return;
     }
     volatile struct packet *const p = REPORT;
@@ -281,6 +289,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_cache_index_tag_tests) = {
-    {CST_ID, "cpu.cache-index-tag-by-issuer", test, .flags = ACCU_TEST_QUIET},
+    {CST_ID, "cpu.cache-index-tag-by-issuer", test, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
