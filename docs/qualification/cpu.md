@@ -1713,6 +1713,48 @@ and `90d3ce38db9d74b9b61fcd37c3e6aa9355ac715266f564ea0a76b28c64f01588`. The arch
 `9d787224e5e25b0bfa2d8003c25a2bbf0d6016fddc135a41b7a27f7c403bcf64`
 retains the ROMs, raw packets, native manifests and holdouts.
 
+## HWI1 hit writeback invalidate D
+
+Two direct cold NTSC Expansion Pak boots of #2508 parameters 6 and 7
+passed 78 visits each. Both launch ages and both Count halves were
+observed in each boot. Opening came 389–391 and 1,541 Count after the
+right endpoint of the rising BANK bracket. Refresh stayed enabled
+and the BANK word stayed unchanged from the edge through the read.
+The original HCM1 grades stay in effect.
+[Fixture and decoder](../memory.md#hit-writeback-invalidate-d-lookup-and-cadence)
+
+| Operand stream | NOP | CACHE 0x19 | CACHE 0x15 |
+| --- | ---: | ---: | ---: |
+| One invalid or mismatched dirty | 5 | 9 | 9 |
+| One matching clean | 5 | 9 | 11 |
+| One matching dirty | 5 | 15 | 15 |
+| Five invalid or mismatched dirty | 21 | 41 | 41 |
+| Five matching clean | 21 | 41 | 51 |
+| 25 invalid or mismatched dirty | 101 | 201 | 201 |
+| 25 matching clean | 101 | 201 | 251 |
+| 25 matching with the last line dirty | 101 | 207 | 255 |
+| 25 matching with four adjacent or spaced dirty lines | 101 | 225 | 267 |
+
+These are CPU clocks from the opening stamp to the loop-exit stamp.
+Matching dirty lines have the same extra issue cost in both opcodes.
+With 25 clean hits, `0x15` adds 50 clocks over `0x19`. The paired
+post-SYNC read differs by −1 to +1 clock between opcodes. Both
+opcodes retain the longer drain after four adjacent dirty lines.
+Those reads take 69–70 clocks, versus 41 for four spaced dirty lines.
+All backing and tag checks pass. Only matching `0x15` lines lose
+validity.
+
+Both selected native engines reproduce the `0x19` issue timings and
+pass every phase, backing and tag check. With `0x15`, ares and Mupen
+both finish the 25 invalid and clean lookups in 101 clocks. Ares uses
+45 clocks for one dirty hit and 261 for four dirty hits in the long
+train, with 35–36 clocks after SYNC. Mupen uses the NOP issue times
+for those arms. The host comparison retains both independent visit
+orders and the signed per-cohort differences.
+
+The exact ROMs, raw captures and native receipts are in
+`Accu64Validation/runs/hit-wbinv-lookup-c8feae7bff95-scoped/`.
+
 ## DVR1 SP lead, dirty eviction and isolated writeback
 
 Four independent NTSC SummerCart64 direct boots of #2680 parameters 3,

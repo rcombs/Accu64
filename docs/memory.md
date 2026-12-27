@@ -521,6 +521,49 @@ python3 -B tools/check_hit_cache_maintenance.py capture.bin --check
 
 [Console qualification](qualification/cpu.md#hcm1-hit-d-cache-writeback-and-i-cache-invalidate)
 
+### Hit Writeback Invalidate D lookup and cadence
+
+**#2508 HWI1** uses the HCM1 instruction slot at `0x801a6280` for
+NOP, Hit Writeback D (`CACHE 0x19`) and Hit Writeback Invalidate D
+(`CACHE 0x15`). It uses the same four-instruction loop with a 16-byte
+stride and visits each operand once. It uses disjoint data indices at
+`0x801aa000`, with congruent mismatched tags at `0x801ac000`.
+A matching `0x15` writes dirty data back and clears validity.
+[VR4300 User's Manual, Chapter 16 CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+Single, five-line and 25-line streams cover invalid, clean and
+dirty-mismatched tags. Matching dirty arms use one line by itself,
+one at the end of the long train, four adjacent lines, and four
+spaced lines. The guest checks pre/post tags, the final ordered word
+and all backing words and guards after recording the timing cuts.
+#1662 independently checks hidden dirty state across tag revalidation.
+
+The worker warms the copied image, drains setup traffic before the
+aperture and brackets a rising RI BANK transition with VI stopped and
+DMA idle. It opens after +384 or +1,536 Count and checks that the BANK
+word holds through the timed read. The measured loop fits inside one
+I-cache line. The open and ordered-read stamps use pairs spaced three
+CPU clocks apart. The loop-exit and pre-read stamps straddle SYNC and
+one NOP at the same spacing. These pairs resolve the Count halves
+with timing state held in registers until after the read.
+
+The ROM scores exact issue time. Each CACHE adds four CPU clocks per
+lookup. Matching dirty lines add six clocks per writeback for either
+opcode. Matching clean lines add two more clocks for `0x15`. The
+post-SYNC uncached read has its own timing check and preserves the
+longer tail after adjacent dirty hits.
+
+Parameters 6 and 7 select reciprocal visit orders. HCM1's Default
+row and full parameter 1 retain their original arms and grades.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hwi-forward.z64 2508 6
+python3 -B tools/scope_mailbox.py select accu64.z64 hwi-reverse.z64 2508 7
+python3 -B tools/check_hit_cache_maintenance.py capture.bin --check
+```
+
+[Console qualification](qualification/cpu.md#hwi1-hit-writeback-invalidate-d)
+
 ### Prior-page writeback and ordered read
 
 **#2508 HWP1** fixes the final dirty Hit Writeback D in slot 24 of a
