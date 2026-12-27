@@ -8730,6 +8730,67 @@ The scoped ROMs and raw packets are retained under
 The addressed request SHA-256 is
 `452ed49e3d2b7e39c66621a484752f5f5f8bf571cf9930b20f108d3ab604a9ce`.
 
+## Instruction fetch and execution overlap
+
+The #2850 FXO1 scope measures 462 cells in each order on the
+original NTSC Expansion Pak console with a direct SummerCart64
+boot. The same-row RDRAM image starts at `0x801d0e60`, with
+the test instruction in the next line and its successor at
+`0x801d0ea0`. The SP images start at `0xa4000800` and
+`0xa4001800`. The six checked DPC-relative openings give
+the following NOP baselines in CPU clocks.
+
+| Source | Phases 0 and 3 | Phases 1 and 4 | Phases 2 and 5 |
+| --- | ---: | ---: | ---: |
+| Warm KSEG0 RDRAM | 35 | 35 | 35 |
+| KSEG0 RDRAM with cold successor | 78 | 79 | 78 |
+| KSEG1 RDRAM | 1059 | 1061 | 1060 |
+| Halted SP DMEM or IMEM | 962 | 961 | 963 |
+
+| Operation | Resident extra | Cold successor word 6 | Cold successor word 7 | Uncached RDRAM | Halted SP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MULTU, MUL.S, or MULT | 4 | 4 | 0 | 0 | 0 |
+| DMULTU | 7 | 7 | 0 | 0 | 0 |
+| DIVU | 36 | 36 | 0 | 6 | 6 |
+| ADD.S | 2 | 2 | 0 | 0 | 0 |
+| MTC0 PageMask | 1 | 1 | 1 | 3 | 0 |
+
+The table gives visible extra CPU clocks. At word 6,
+each arithmetic operation moves the cold successor response
+by its resident cost modulo three, so the comparison uses
+the shifted NOP baseline. PageMask writes at both positions
+and arithmetic at word 7 use the unshifted baseline.
+The uncached columns apply to both words 6 and 7. Moving
+MULTU to the return delay slot adds four clocks to both SP
+banks. The six-clock DIVU residual corresponds to 30 clocks
+hidden in each uncached path, while the cold KSEG0 successor
+at word 7 hides all 36. These are costs measured at the
+common resident return boundary.
+
+Both scored orders and both resident-opening scouts agree
+cell for cell. Moving the opening triplet before the jump
+corrected a launch artifact in the initial scouts, where
+the KSEG1 target fetch delayed a Count read in the jump delay
+slot. In the scored runs, the opening bracket was 561–601
+Count from the rising BANK edge and the post-close RI tap
+was within 1,152 Count. Both remain in the same quiet BANK
+interval. Default #2850 passed in 100.22 ms against its
+200 ms preflight budget.
+
+Pinned ares and Mupen64Plus with `N64_TRIAL_SP_FETCH_RI=1`
+preserve the zero cost of in-stream MULTU on halted SP and
+the four-clock cost when returning to resident code. Both
+retain a cost for word-7 MULTU before the cold RDRAM
+successor and charge the full 36-clock DIVU cost in the
+uncached arms. Both complete the device, phase, and
+arithmetic checks and fail the hardware timing grade.
+
+The addressed request SHA-256 is
+`57414a62a6f9715e97ce89f9a7c05974a4e0099641d53a3c7669033d31e9470c`.
+The exact ROMs, raw taps, legacy holdouts, and native packets
+are in `Accu64Validation/runs/cpu-fetch-execution-overlap-e17a115be9b1-scoped/`.
+[Fixture and decoder](../cpu.md#instruction-fetch-and-execution-overlap)
+
 ## RSO2 visible refill prefixes
 
 The [#797 prefix scopes](../cpu.md#visible-refill-prefixes) passed

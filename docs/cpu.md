@@ -1086,6 +1086,46 @@ python3 -B tools/check_sequential_issue_stall.py mailbox.bin --check --json sis1
 
 [Original-console qualification](qualification/cpu.md#sis1-sequential-refill-across-a-register-only-stall)
 
+### Instruction fetch and execution overlap
+
+#2850 selectors `0x02` and `0x03` run FXO1 in opposite
+orders. They execute the same aligned SIS1 body with a NOP
+control or an independent operation in word 6 or 7. The
+operation is MULTU, full-latency MUL.S, signed MULT, DMULTU,
+DIVU, ADD.S, or a write to an alternate legal PageMask.
+The warm RDRAM arm measures the operation's resident cost.
+The cold RDRAM arm invalidates exactly the sequential successor
+in the same row. KSEG1 RDRAM and halted SP IMEM and DMEM
+serve the same instruction stream through their uncached ports.
+An extra MULTU arm in each SP bank puts the instruction in the
+JR delay slot leading to the resident observer.
+
+The copied sampler warms the relevant code, brackets a rising
+RI BANK edge, and primes the tested RDRAM row. The opening
+Count triplet stays in resident code before the jump, and the
+closing triplet runs after the worker returns to resident code.
+The guarded DPC origin selects all six openings. Scanout is
+closed and DMA is idle. The ROM checks the BANK bracket,
+instruction tags, code and guards, and the HI/LO, COP1 and
+PageMask witnesses. Operand setup and result reads stay
+outside the timing interval.
+
+Compare each arm with its source's NOP control. For an
+arithmetic operation in word 6 followed by a cold refill,
+the ROM uses the NOP response at the phase shifted by the
+resident execution cost. It retains the same-opening difference
+and scores the remaining visible cost against the warm arm.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 fxo-forward.z64 2850 2
+python3 -B tools/scope_mailbox.py select accu64.z64 fxo-reverse.z64 2850 3
+python3 -B tools/check_fetch_execution_overlap.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[VR4300 User's Manual, Table 3-12](https://hack64.net/docs/VR43XX.pdf#page=76) ·
+[Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=233) ·
+[Original-console qualification](qualification/cpu.md#instruction-fetch-and-execution-overlap)
+
 ### First consumer after a CP0 read
 
 #2847 uses MFC0 to read Status, PRId, Cause or Count, then issues a
