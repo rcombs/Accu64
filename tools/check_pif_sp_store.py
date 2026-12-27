@@ -17,6 +17,7 @@ TOTAL = GAPS * len(ARMS) * PHASES
 PROFILES = (5, 6)
 LEGACY_POSITION_PROFILES = (7, 8)
 POSITION_PROFILES = (0x0B, 0x0C)
+RESIDUE_PROFILES = (9, 10)
 POSITIONS = range(-1, GAPS + 1)
 POSITION_ARMS = (
     ("nop", None),
@@ -24,6 +25,21 @@ POSITION_ARMS = (
     *(("rdram", slot) for slot in (-1, 0, 3, 4, 5, GAPS)),
 )
 POSITION_TOTAL = len(POSITION_ARMS) * PHASES
+RESIDUE_ARMS = (("nop", None), *((bank, slot) for bank in ("dmem", "imem") for slot in (1, 2, 3)),
+                ("rdram", 0), ("rdram", 3))
+RESIDUE_BLOCK = (
+    *((arm, slot, phase) for arm, slot in RESIDUE_ARMS for phase in range(PHASES)),
+    *((bank, -1, 0) for bank in ("dmem", "imem")),
+)
+REHEARSAL_BLOCK = (
+    *(("nop", None, phase) for phase in range(PHASES)),
+    *((bank, slot, 0) for bank in ("dmem", "imem") for slot in (-1, 2, 3)),
+)
+RESIDUE_CASES = (
+    *((arm, slot, phase, 0, late) for late in (False, True) for arm, slot, phase in RESIDUE_BLOCK),
+    *((arm, slot, phase, delay, False) for delay in range(1, 6) for arm, slot, phase in REHEARSAL_BLOCK),
+)
+RESIDUE_TOTAL = len(RESIDUE_CASES)
 POSITION_HEADER = Struct(">9I")
 RCP_ORIGIN = Struct(">I")
 POSITION_WORDS = Struct(">3I")
@@ -31,6 +47,21 @@ MASK = 0xFFFFFFFF
 BANKS = ((0x37EAB552, 0x79318F26, 0xC94A174E), (0xA9C54163, 0xD60259C8, 0x27B193DE))
 RDRAM = (0xB8F0DB13, 0x426F5E9B, 0xF9436005)
 MARK = 0x5A91D3C7
+
+
+def residue_blocks(rows):
+    blocks = []
+    for late, delay in ((False, 0), (True, 0), *((False, clocks) for clocks in range(1, 6))):
+        visits = [row for row in rows if row["late"] == late and row["delay"] == delay]
+        boundary = sorted((row for row in visits if not row["timing_scored"]),
+                          key=lambda row: (row["arm"], row["slot"], row["phase"]))
+        blocks.append(dict(late=late, delay=delay, visits=len(visits),
+                           anchor_issue_phases=sorted({r["anchor_issue_phase"] for r in visits}),
+                           anchor_close_phases=sorted({r["anchor_rcp_phase"] for r in visits}),
+                           anchor_grid=sorted({r["anchor_grid"] for r in visits}),
+                           ri_banks=sorted({(r["ri"][0] >> 16) & 1 for r in visits}),
+                           boundary_vector=[(r["arm"], r["slot"], r["phase"], r.get("contrast")) for r in boundary]))
+    return blocks
 
 
 def half(taps):
@@ -59,12 +90,14 @@ def decode(data):
         raise ValueError("Truncated PWS1 header")
     magic, version, profile, count, flags, elapsed, code, first, store, slots, drain, *state = HEADER.unpack_from(data)
     position = version >= 3
-    total = POSITION_TOTAL if position else TOTAL
-    profiles = position_profiles(profile) if position else PROFILES
+    residue = version == 5
+    total = RESIDUE_TOTAL if residue else POSITION_TOTAL if position else TOTAL
+    profiles = RESIDUE_PROFILES if residue else position_profiles(profile) if position else PROFILES
     rows_end = HEADER.size + count * ROW.size
-    words_start = rows_end + (POSITION_HEADER.size if position else 0) + (RCP_ORIGIN.size if version == 4 else 0)
-    packet_size = words_start + (count * POSITION_WORDS.size if position else 0)
-    if (magic != b"PWS1" or version not in (1, 2, 3, 4) or profile not in profiles or count > total
+    words_start = rows_end + (POSITION_HEADER.size if position else 0) + (RCP_ORIGIN.size if version >= 4 else 0)
+    words_end = words_start + (count * POSITION_WORDS.size if position else 0)
+    packet_size = words_end + (RCP_ORIGIN.size + count * POSITION_WORDS.size if residue else 0)
+    if (magic != b"PWS1" or version not in (1, 2, 3, 4, 5) or profile not in profiles or count > total
             or len(data) != packet_size or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect PWS1 layout or selector")
     layout = None
@@ -72,15 +105,20 @@ def decode(data):
         before, second, rdram, *saved = POSITION_HEADER.unpack_from(data, rows_end)
         layout = dict(before_pc=before, second_pc=second, rdram_address=rdram,
                       original=saved[:3], restored=saved[3:])
-        if version == 4:
+        if version >= 4:
             layout["rcp_origin"], = RCP_ORIGIN.unpack_from(data, rows_end + POSITION_HEADER.size)
+        if residue:
+            layout["rcp_origin_after"], = RCP_ORIGIN.unpack_from(data, words_end)
     rows = []
     for i, raw in enumerate(ROW.iter_unpack(data[HEADER.size:rows_end])):
         cell, errors, clocks, contrast = raw[:4]
         if cell != (total - 1 - i if profile == profiles[1] else i):
             raise ValueError(f"Unexpected PWS1 cell {cell} at row {i}")
-        phase = cell % PHASES
-        if position:
+        phase, delay, late = cell % PHASES, 0, False
+        if residue:
+            arm, slot, phase, delay, late = RESIDUE_CASES[cell]
+            gap = GAPS
+        elif position:
             arm, slot = POSITION_ARMS[cell // PHASES]
             gap = GAPS
         else:
@@ -88,7 +126,7 @@ def decode(data):
         pre, pre_mi, quiet = raw[10:13]
         anchor_open, anchor_close, anchor_value = raw[13:16], raw[16:19], raw[19]
         opening, closing = raw[20:23], raw[23:26]
-        witness, _, first_nonzero, second_nonzero, post, post_mi, end = raw[26:33]
+        witness, beam, first_nonzero, second_nonzero, post, post_mi, end = raw[26:33]
         line0, line1, ri_before, ri_start, ri_after, ri_end, odd = raw[33:]
         offset = between(anchor_close, 0, opening, 2)
         phase_ok = (all(valid(t) for t in (anchor_open, anchor_close, opening, closing))
@@ -97,7 +135,8 @@ def decode(data):
                     and ((anchor_close[0] - anchor_open[2]) & MASK) <= 2048
                     and ((closing[0] - opening[2]) & MASK) <= 1024
                     and ((end - closing[2]) & MASK) <= 512 and between(opening, 2, closing, 0) == clocks)
-        clear = (((line1 - line0) & MASK) <= 48 and ((ri_start - line1) & MASK) >= 256
+        age = 600 if late else 256
+        clear = (0 < ((line1 - line0) & MASK) <= 48 and ((ri_start - line1) & MASK) >= age
                  and ((ri_end - line0) & MASK) <= 2979 - 128 and ((ri_end - closing[2]) & MASK) <= 128
                  and ri_before == ri_after and ri_before & 0x20000)
         rows.append(dict(cell=cell, gap=gap, arm=arm, phase=phase, offset=offset, half=half(opening),
@@ -114,25 +153,44 @@ def decode(data):
                             store_pc=({-1: before, GAPS: drain}.get(slot, store + 4 * slot)
                                       if slot is not None else None),
                             rdram=POSITION_WORDS.unpack_from(data, words_start + i * POSITION_WORDS.size))
-            if version == 4:
+            if version >= 4:
                 rows[-1]["anchor_rcp_phase"] = (2 * ((anchor_close[0] - layout["rcp_origin"]) & MASK)
                                                + half(anchor_close)) % 6
                 rows[-1]["timing_scored"] = arm not in ("dmem", "imem") or (
                     slot != 2 and (slot != -1 or phase != 0))
-    baseline = {(r["gap"], r["phase"]): r["clocks"] for r in rows if r["arm"] == "nop" and r["phase_ok"]}
+            if residue:
+                stamp = POSITION_WORDS.unpack_from(data, words_end + RCP_ORIGIN.size + i * POSITION_WORDS.size)
+                stamps_ok = valid(stamp) and between(stamp, 2, anchor_open, 0) == 10 + delay
+                rows[-1].update(
+                    delay=delay, late=late, beam=beam, rehearsal=stamp, anchor_runway=between(stamp, 2, anchor_open, 0),
+                    measured_clocks=between(opening, 2, closing, 0),
+                    anchor_issue_phase=(2 * ((anchor_open[0] - layout["rcp_origin"]) & MASK)
+                                        + half(anchor_open)) % 6,
+                    anchor_grid=between(rows[0]["anchor_close"], 0, anchor_close, 0) % 96,
+                    phase_ok=bool(phase_ok and stamps_ok and 64 <= beam <= 480),
+                    clear=bool(clear and ((ri_start - line1) & MASK) <= age + 16),
+                )
+
+    def baseline_key(row):
+        return row["gap"], row["phase"], row.get("delay", 0), row.get("late", False)
+
+    baseline = {baseline_key(r): r["clocks"] for r in rows if r["arm"] == "nop" and r["phase_ok"]}
     for r in rows:
-        key = (r["gap"], r["phase"])
+        key = baseline_key(r)
         if r["phase_ok"] and key in baseline:
             r["contrast"] = r["clocks"] - baseline[key]
     return dict(version=version, profile=profile, count=count, flags=flags, elapsed=elapsed,
                 code=code, first=first, store=store, slots=slots, drain=drain, window=state[:3],
                 ram=state[3:5], before=state[5:13], after=state[13:21], original=state[21:27],
-                restored=state[27:33], mailbox=mailbox, position=layout, rows=rows)
+                restored=state[27:33], mailbox=mailbox, position=layout, rows=rows,
+                residue_blocks=residue_blocks(rows) if residue else None)
 
 
 def check(packet):
     layout = packet["position"]
-    if (packet["count"] != (POSITION_TOTAL if layout else TOTAL) or packet["flags"]
+    residue = packet["version"] == 5
+    total = RESIDUE_TOTAL if residue else POSITION_TOTAL if layout else TOTAL
+    if (packet["count"] != total or packet["flags"]
             or packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
         bad = [(r["cell"], r["flags"]) for r in packet["rows"] if r["flags"]]
         raise ValueError(f"PWS1 selector {packet['profile']} flags {packet['flags']:#x}, failing cells {bad[:8]}")
@@ -143,6 +201,8 @@ def check(packet):
                    or layout["before_pc"] != packet["first"] - 4
                    or layout["second_pc"] != packet["slots"] + 4 * (GAPS - 1)):
         raise ValueError("PWS1 fixed-pair layout or RDRAM restoration changed")
+    if residue and ((layout["rcp_origin_after"] - layout["rcp_origin"]) & MASK) % 3:
+        raise ValueError("PWS1 DPC reference moved across the crossover")
     anchor = packet["rows"][0]["anchor_close"]
     for r in packet["rows"]:
         words = [list(bank) for bank in BANKS]
@@ -150,7 +210,7 @@ def check(packet):
             words[int(r["arm"].endswith("imem"))][1] = MARK
         if (r["flags"] or not r["phase_ok"] or not r["clear"] or any(r["witness"])
                 or r["anchor_value"] != packet["ram"][0] or r["banks"] != tuple(words[0] + words[1])
-                or between(anchor, 0, r["anchor_close"], 0) % 96):
+                or (not residue and between(anchor, 0, r["anchor_close"], 0) % 96)):
             raise ValueError(f"PWS1 cell {r['cell']} failed its fixture check")
         if layout:
             expected = (RDRAM[0], MARK if r["arm"] == "rdram" else RDRAM[1], RDRAM[2])
@@ -182,8 +242,11 @@ def main():
         if args.reciprocal:
             if len(packets) != 2:
                 raise ValueError("Two reciprocal PWS1 captures are required")
-            profiles = position_profiles(packets[0]["profile"]) if packets[0]["position"] else PROFILES
-            total = POSITION_TOTAL if packets[0]["position"] else TOTAL
+            first = packets[0]
+            if first["version"] == 5:
+                profiles, total = RESIDUE_PROFILES, RESIDUE_TOTAL
+            else:
+                profiles, total = (position_profiles(first["profile"]), POSITION_TOTAL) if first["position"] else (PROFILES, TOTAL)
             if ({p["profile"] for p in packets} != set(profiles) or any(p["count"] != total for p in packets)
                     or outcomes(packets[0]) != outcomes(packets[1])):
                 raise ValueError("Reciprocal PWS1 outcomes differ")

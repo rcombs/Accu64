@@ -4,6 +4,8 @@
     .balign 32
     .globl pws_image, pws_end, pws_first, pws_store, pws_slots, pws_drain, pws_ops
     .globl pws_open_pad, pws_position_open, pws_position_open_end
+    .globl pws_warm_limit, pws_line_age, pws_ri_log, pws_anchor
+    .globl pws_rehearse, pws_delay_jump, pws_delay, pws_rehearse_end, pws_rehearse_ops
 
 pws_image:
     /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
@@ -21,6 +23,7 @@ pws_image:
     lw      $s6,PWS_ODD($a0)
     li      $s7,PWS_STORE_VALUE
     li      $t0,PRR_CODE
+pws_warm_limit:
     addiu   $t1,$t0,pws_end-pws_image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -72,6 +75,7 @@ pws_image:
 .Lpws_edge:
     sw      $t2,PWS_LINE($a0)
     sw      $t6,PWS_LINE+4($a0)
+pws_line_age:
     addiu   $t6,$t6,PWS_LINE_AGE
 1:  mfc0    $t0,$9
     subu    $t0,$t0,$t6
@@ -80,11 +84,13 @@ pws_image:
     lui     $t0,0xa470
     mfc0    $t1,$9
     lw      $t2,16($t0)
+pws_ri_log:
     sw      $t1,PWS_RI_START($a0)
     sw      $t2,PWS_RI_BEFORE($a0)
 
     /* As in PRR1, the final PIF RAM word is a read-only service
        anchor. VR4300 UM §§4.6.7, 6.3.3 and 12.5.4. */
+pws_anchor:
     prr_taps $t0,$t1,$t2
     lw      $t3,0($s5)
     or      $t3,$t3,$zero
@@ -161,3 +167,27 @@ pws_position_open:
     prr_taps $t7,$t8,$t9
     nop
 pws_position_open_end:
+
+    /* The residue scope replaces the two RI log stores with a jump
+       here and moves those stores with it. The scanline value and
+       rehearsal Count halves are saved before the original SI anchor.
+       Enter a suffix of the NOPs, then return to the same anchor PC.
+       Console stamps include both jump redirects in the fixed runway. */
+pws_rehearse:
+    sw      $t1,PWS_RI_START($a0)
+    sw      $t2,PWS_RI_BEFORE($a0)
+    sw      $t5,PRR_SECOND_USE($a0)
+    prr_taps $t4,$t7,$t8
+    prr_save PWS_REHEARSAL_OPEN,$t4,$t7,$t8
+pws_delay_jump:
+    nop
+    nop
+pws_delay:
+    .space 4*PWS_REHEARSAL_SLOTS,0
+    .word   0x08000000 | (((PRR_CODE + pws_anchor - pws_image) >> 2) & 0x03ffffff)
+     nop
+    .balign 32
+pws_rehearse_end:
+pws_rehearse_ops:
+    addiu   $t1,$t0,pws_rehearse_end-pws_image
+    addiu   $t6,$t6,PWS_LATE_LINE_AGE
