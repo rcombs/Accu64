@@ -570,6 +570,37 @@ group residuals, raw packets and transport receipts are in
 `Accu64Validation/runs/boot-count-divider-ledger-2f970db45ba2-scoped/`.
 [Fixture and analyzer](../boot.md#early-refresh-divider-ledger)
 
+#### Same-boot current calibration
+
+BCD1 version 3 passed all 60 marker visits on each of four independent
+direct SummerCart64 NTSC Expansion Pak boots in A/B/B/A order. The
+same two images passed on ares `6fbba6dc` and Mupen `13fe4025`.
+Both fit models retained a solution that predicted the withheld
+marker block on every boot.
+
+The two selector 6 boots took 35 and 36 automatic trials at physical
+address `0x000000`. Both took 14 manual trials, selected target 26
+and restored seed 33. The 36-trial boot returned an additional 26
+at automatic command 34 before crossing to 27 at command 35. Its
+automatic interval was 14,280 Count longer and its manual interval
+was 50 Count longer. The hardware targets at `0x000000`, `0x200000`,
+`0x400000`, and `0x600000` were 26, 26, 25, and 25 on all four boots.
+Both emulators produced targets 25, 25, 24, and 25. At `0x600000`
+the target and automatic trial count aligned, but the returned MODE
+sequence, selected seed and manual trial count differed.
+
+Every console-to-emulator pair at the same physical slot differed in
+at least one of the two trial counts. The same-slot matching probe
+counts and recorded paths did align between the emulators. Across
+those four matched slots Mupen's manual intervals were 3,178–4,436
+Count shorter and its automatic intervals were 372–384 Count shorter
+than ares. The packet identifies where these intervals differ and
+leaves the source of the per-probe timing differences open.
+
+ROMs, raw captures, source identities, readback sequences, and
+per-chip matched comparisons are archived under
+`Accu64Validation/runs/boot-divider-current-path-9aa4caa6fb97-scoped/`.
+
 ## Cold IPL3 debug transport
 
 All four direct SummerCart64 boots pass #1355 with its original reset
