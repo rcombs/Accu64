@@ -406,7 +406,8 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
 void accu_boot_count_test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile == BCT_FORWARD || profile == BCT_REVERSE) {
+    if (profile == BCT_FORWARD || profile == BCT_REVERSE ||
+        profile == BCT_STORES_FORWARD || profile == BCT_STORES_REVERSE) {
         count_compare_return_result(result, profile);
         return;
     }
