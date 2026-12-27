@@ -6812,30 +6812,44 @@ packet. See the [cold console results](qualification/graphics-scheduling.md#with
 
 #### Uncached halfword and word return during raster work
 
-`RUN 1477 00000008` runs the RWL1 CPU load-width scope. Each visit
+`RUN 1477 00000008` runs the RWL2 CPU load-width scope. Each visit
 executes one aligned uncached `LHU`, a same-address `LW`, or the
 matching register-only instruction. The target is a tagged word outside
 the triangle on the depth image's row 22. The two halves of the word
 differ, and the halfword's high bit is set. The code checks the full
 word, the zero-extended halfword and the untouched backing word.
 
-Each body uses the same instruction offsets for the opening Count,
-load or sham, dependent XORI and closing Count. The gate is prewarmed
-before beam alignment and fills the selected body before the timed
-launch. Each body is exactly one aligned 32-byte I-cache line,
-including the return and its delay slot.
+The assembly warms its entire launch path and the sample's cache
+lines before acquiring the RI BANK and VI anchors. It sets up the
+target row with a witnessed uncached read. The DPC END offer uses a
+fixed CPU/RCP phase from the shared DPC-derived Count origin. The
+guest records that offer independently of the requested read deadline
+and the DPC CURRENT and PIPE_BUSY observations. Idle visits annul START
+and END at the same instruction slots as active visits. RI refresh stays
+enabled. The sampler constrains END and the read to the interior between
+projected BANK opportunities and samples RI again after FullSync. The quiet
+scanout control crosses an empty field and keeps both display windows
+closed while the beam runs. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The three aligned 32-byte bodies use identical offsets for the opening
+Count, load or sham, dependent XORI and closing Count. Opening and
+closing triplets recover both halves of Count and verify the interval
+in CPU clocks. The warmed sample and the pause before the selected
+load run without a stack access. The two reciprocal passes cover all
+six CPU/RCP opening residues across the four requested beam deadlines.
 
 The 96 reciprocal visits cross four measured launch ages on halfline
-192, visible or closed H_START, and an idle DPC or RWP1's isolated
+192, visible or stopped scanout fetch, and an idle DPC or RWP1's isolated
 second 0F draw. SP stays halted. The busy rows keep the original parked
 list, texture, mode and FullSync. Count, CURRENT, STATUS and raw MI are
 recorded on both sides of the single access, with separate final render,
-guard, IRQ and ACK witnesses. The decoder identifies rows where paint
-remained active across the access and keeps their timing distinct from
-idle return latency. The guest checks the register-control bracket
-and requires a separate read-return interval. The decoder preserves
-signed Count deviations against intersecting measured apertures.
-`--check-timing` grades against the supplied console packets.
+guard, IRQ and ACK witnesses. The guest grades absolute access times
+and the matched draw-minus-idle difference after subtracting each
+visit's register control. Matches require the same read phase, an
+intersecting beam-age bracket and END-relative read ages within four
+Count. Both width comparisons keep the closed and visible regimes
+separate. The decoder also accepts historical RWL1 packets and can
+compare repeated packets of the same layout.
 
 ```sh
 # USB commands on accu64.z64: RUN 1477 00000008, then RAW 1477
@@ -6844,6 +6858,7 @@ python3 -B tools/check_rdp_read_width.py report.bin --check --json decoded.json
 python3 -B tools/check_rdp_read_width.py native.bin --reference cold-a.bin --reference cold-b.bin --json compare.json
 ```
 
+[Original-console and native qualification](qualification/graphics-scheduling.md#phase-conditioned-rwl2-scoring)
 
 ### Incremental RSP END offers under scanout
 

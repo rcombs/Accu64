@@ -4700,6 +4700,61 @@ The ROMs, ELF, raw packets, source bundle and signed native
 comparisons are in the validation archive under
 `6ec223115c6894b6f75096b3a6b41d344239a05cd10f3accff55483f64e0ceac`.
 
+### Phase-conditioned RWL2 scoring
+
+RWL2 keeps the same tagged address, parked list and 96-visit forward
+and reverse order. The scoped ROM SHA-256 is
+`32784af59363bd244622b151514767f70559b663550c98e48049d6932029d850`.
+The sampler primes the target row after warming its instruction and
+sample cache lines. It brackets the VI edge and uses the shared
+DPC-derived Count origin to place the END offer and read. It recovers
+the CPU-clock parity at both ends of each timed bracket. The closed
+arm crosses an empty field and closes both display windows while
+leaving the VI beam running. Active visits require CURRENT at
+START + `0x280`, PIPE_BUSY and no DP interrupt on both sides of the
+load. FullSync, the drawn pixels and the untouched guards are separate
+checks.
+
+A fresh RI BANK change anchors the refresh projection. NTSC video
+timing and the preceding change, when observed, constrain the
+projection. The END bracket through the load's closing Count must fit
+inside the same line, from 224 to 2304 Count after the projected
+opportunity with a 20 Count allowance per elapsed line. Refresh stays
+enabled and the sampler leaves RI alone from the END offer through
+the drain. Each load is matched within its pass to the corresponding
+register sham, and each live load to its idle load at the same deadline,
+CPU/RCP residue and VI setting. The measured beam-age brackets must
+intersect and END-relative ages must agree within four Count.
+
+| Scanout fetch | Idle LHU or LW, CPU clocks | Active LHU or LW, CPU clocks | Sham-adjusted active minus idle, CPU clocks |
+| --- | ---: | ---: | ---: |
+| Closed | Exactly 35 or 36 by phase | 44–54 | +6 to +20 |
+| Open | Phase-specific idle minimum to 64 | 44–86 | +4 to +44 |
+
+The sham is exactly three CPU clocks in both arms. The closed idle
+values in opening phase order are `36, 35, 36, 36, 35, 36`. The active
+bands allow for the raster request's remaining placement uncertainty
+within the bracketed offer. The visible arm allows additional VI delay.
+The guest scores every absolute return and each signed matched effect.
+
+Two direct SummerCart64 NTSC Expansion Pak boots and a warm run after
+`1477/04` passed all 96 visits each. Closed active loads took 46–50 CPU
+clocks, with a matched increase of 10–15 clocks for both widths. Open
+active loads took 46–74 clocks, with matched increases of 6–27 for LHU
+and 6–23 for LW. An independent cold control delayed the END offer by
+three Count at the same RCP phase and kept the same beam deadlines. It
+passed all visits, including closed active returns up to 53 CPU clocks
+and matched increases up to 18. Both plain `1477` and `1477/04` passed
+their hardware holdouts.
+
+The sealed ares `9b33553a91` and Mupen `994ec1b81f` replays used the
+same scoped ROM and EEPROM seed. Both completed 96 visits. Both took
+35–36 CPU clocks for the closed active loads with zero matched raster
+cost, tripping the absolute and paired timing checks. Mupen also
+reported CURRENT at START + `0x268`. The raw packets, native build
+identities, ROMs and receipts are in the validation archive under
+`rdp-read-width-active-grade-scoped`.
+
 ## Queued AI and wide IMEM DMA at one cached refill
 
 Two independent cold direct SummerCart64 boots of WIA1 completed
