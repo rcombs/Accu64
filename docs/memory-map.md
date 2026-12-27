@@ -980,6 +980,46 @@ python3 -B tools/check_sp_local_read_write.py forward/mailbox.bin --reverse reve
 [VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+#### Integer multiply on the first SP fetch after a branch
+
+#4008 selectors `0x16` and `0x17` run SRM1 in opposite orders.
+The VR4300 issues from `0xa4001800` with the RSP halted, DMA idle,
+and scanout stopped. The fixed slots take a straight line, a BEQ
+taken to the sequential successor, an ordinary untaken BEQ, or a
+BEQ taken across two IMEM lines. Each route executes the same
+number of instructions. The independent delay-slot instruction
+updates a route marker before the first instruction of the selected
+successor leg.
+
+An aligned IMEM SW or ALU sham occupies the slot immediately before
+the branch. The successor starts with MULTU and MFLO or the
+matched ALU instructions. The immediate XOR reads either the MFLO
+destination or an independent register with the same low product.
+The high product is checked after MFHI. The two legs use matching
+instruction offsets, and each route runs both the arithmetic and
+ALU arms. Both multiply operands are retained in HI and LO on
+return. Each group accumulates product and consumer
+mismatches and the branch marker. The ROM checks the written word,
+both guards, and restoration of the original IMEM contents.
+
+The shared #1491 sampler warms its cached code before bracketing
+a rising RI BANK edge. The guarded DPC origin gates all six
+openings, and the cached Count triplets resolve both CPU halves.
+The post-close RI tap checks that the call stayed inside the quiet
+BANK interval. A single group and a two-group repeat score absolute
+clocks, the MULTU-minus-ALU excess and its signed change from the
+matched straight-line arm.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srm-forward.z64 4008 14
+python3 -B tools/scope_mailbox.py select accu64.z64 srm-reverse.z64 4008 15
+python3 -B tools/check_sp_redirect_multiply.py --check forward.bin reverse.bin
+~~~
+
+[VR4300 BEQ and delay slots](https://hack64.net/docs/VR43XX.pdf#page=420) ·
+[MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
