@@ -530,6 +530,38 @@ The guest checks the original Count behavior, the selected call target,
 and timestamp ordering. USB service and arrival times remain diagnostic.
 [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+### Uncached IMEM Compare return
+
+BCT1 uses #1355 selectors 7 and 8 on direct cold NTSC boots with the
+stock IPL3. It runs the BCD1 timer cut at `0xa4001c00`. Four NOPs
+precede the first MFC0 Count. The MTC0 occupies offset `0x18`, and the
+four uncached Count taps are stored after the timed instructions. The
+two Compare cuts use the original IMEM trace slots. The independent
+Count cut changes the destination CP0 register at the same write slot.
+
+The fixture halts SP with both DMA slots idle, parks DPC and crosses an
+empty VI field before stopping scanout. A fresh guarded DPC origin and a
+rising RI BANK bracket locate the warm caller's JALR. The gate covers
+all six launch residues, including both Count halves. Each visit
+retains the achieved phase, BANK bracket, SP state and all four IMEM
+Count readings. Selector 8 reverses phase and treatment order.
+
+Both Compare cuts grade the adjacent Count deltas together as
+`[15, 30, 15]`. The Count cut checks a 15-Count pre-write span, zero
+in the first post-write tap and 14 Count between its post-write taps.
+The focused cut has its own verdict. Its Count control is relative to
+the recurring quiet runtime setup, with the early BCD1 taps retained
+in their boot ledger. The unchanged 60-Count outer Compare span alone
+would also admit the original emulator's misplaced pre-write tap.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 compare-a.z64 1355 7
+python3 -B tools/scope_mailbox.py select accu64.z64 compare-b.z64 1355 8
+python3 -B tools/check_boot_compare_return.py forward.bin reverse.bin --check
+```
+
+[Original-console and emulator qualification](qualification/boot.md#uncached-imem-compare-return)
+
 ### First direct PIF read after the IPL3 Count reset
 
 A cold selection of #559 parameter `0x28` captures an idle

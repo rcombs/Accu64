@@ -638,6 +638,36 @@ before the original first timestamp unmeasured.
 
 [Fixture and packet](../boot.md#ipl3-debug-transport-before-the-count-reset)
 
+## Uncached IMEM Compare return
+
+The original NTSC Expansion Pak console passed both BCT1 orders.
+All 24 Compare cuts gave `[15, 30, 15]` across six JALR residues.
+All 12 independent Count cuts gave `[15, 0, 14]`, with the middle
+value denoting the first post-write Count. The original BCD1 ledger
+has eight matching Compare cuts and shows both 14 and 16 Count in
+the early Count reset's post-write interval. The focused fixture uses
+the same IMEM instruction offsets in a controlled runtime window.
+
+| Engine | Compare tuples | Count control |
+| --- | --- | --- |
+| Original NTSC console | `[15, 30, 15]` | `[15, 0, 14]` |
+| Original ares | `[0, 45, 15]` or `[1, 44, 15]` | `[15, 0, 14]` |
+| Original Mupen | `[0, 45, 15]` | `[15, 0, 15]` |
+| First ares correction | `[15, 30, 15]` or `[15, 31, 15]` | `[15, 0, 14]` |
+| ares `3ae9d517` | `[15, 30, 15]` | `[15, 0, 14]` |
+| Mupen `c00d38e1` | `[15, 30, 15]` | `[15, 0, 15]` |
+
+The exact Compare grade rejects the 31-Count intermediate on six of
+12 first-correction ares rows. Both latest Compare fixes pass every
+Compare row. Corrected Mupen retains a one-Count difference in the
+independent Count cut. The two existing BCD1 scopes and stock compact
+#1355 passed. Their stock and diagnostic loaders match the earlier
+BCD1 qualification byte for byte.
+
+Raw captures, ROMs and transport identities are archived in
+`Accu64Validation/runs/boot-compare-return-timing-8d578319c6dc-scoped/`.
+[Fixture and decoder](../boot.md#uncached-imem-compare-return)
+
 ## SBP1 first direct PIF return phase
 
 [#559 parameter 0x28](../boot.md#first-direct-pif-read-after-the-ipl3-count-reset)
