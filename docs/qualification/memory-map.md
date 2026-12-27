@@ -242,6 +242,48 @@ revision are in
 
 [Fixture and decoder](../memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
+### Halted SP narrow-load timing
+
+The original NTSC Expansion Pak console passed all 288 SNL1 visits
+in each #4008 cold order. The guarded DPC origin and both Count halves
+reproduce every measured duration from the forward scout. The opening
+taps are 96–99 Count after the upper BANK bracket. The two uncached
+instruction locations give identical timings at the same phase.
+
+| Contrast, CPU clocks | DMEM or IMEM instruction fetch | Warm cached instruction fetch |
+| --- | ---: | ---: |
+| One load minus register move | 27 | 27 / 28 / 27 |
+| Four loads minus register moves | 108 | 111 / 110 / 109 |
+| Eight three-load iterations minus register loop | 648 | 679 / 680 / 680 |
+| SB before one LBU minus LBU alone | 6 | 6 / 4 / 6 |
+| SB in the eight-iteration loop minus the no-store loop | 48 | 47 / 48 / 47 |
+
+The cached entries are listed in DPC residue order 0, 1 and 2, with identical
+results in the other Count half. LB, LBU, LH, LHU and LW agree in
+each of the first two comparisons. The SB writes the shifted word
+`0xe5000000` and leaves adjacent words intact. The initial scout
+retains the failed lane-preservation assertion and the observed word.
+The revised grade checks the full shifted word as in #1262.
+
+The pinned a352 and m353 baselines both match the register controls,
+LW timing and returned data. Each fails 198 of the exact timing
+checks. The uncached-code LBU costs 20 clocks in ares and 10 in
+Mupen above the register control. With the preceding SB the native
+contrast adds two and three clocks respectively, versus six on the
+console. The eight-iteration DMEM-code SB/LBU loop is 193 and 432
+CPU clocks shorter in the respective native runs. This uses the
+post-loader fixture with the archived BCD1 block measurements as
+separate evidence.
+
+The Default row passed from the initialized menu in 93.797 ms from USB
+dispatch to test end, including overlay loading and cleanup. The #1491
+shared sampler holdout passed all 192 visits. The #2842 Count-destination
+holdout also passed after its wrapper moved into the Count overlay.
+
+The ROMs, exact packets and analysis are in
+`Accu64Validation/runs/halted-sp-narrow-loads-e1207b9a30f7-scoped/`.
+[Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
+
 
 ## Dependent SP-local CPU accesses by instruction issuer
 
