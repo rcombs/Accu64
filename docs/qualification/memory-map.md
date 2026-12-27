@@ -211,11 +211,34 @@ The exact cartridge, two raw console wires, both pinned native
 packets, signed comparisons and default startup batches are in
 `Accu64Validation/runs/60eb02658da73a953d36193ab8f839713cc0b0a520e33d9f828f58931cd50b0e/`.
 
-The integrated ROM compares the range of matched visits to the
-reference band for each long-minus-short contrast. One integrated
-DMEM opcode visit measured 1,890 Count while other visits reached
-1,920 Count. The range overlapped the original console captures,
-while a per-visit check would have rejected that packet.
+The original integrated ROM accepted any overlap between its visit
+range and the reference band. One integrated DMEM opcode visit took
+1,890 Count while other visits reached 1,920 Count. The packet passed.
+
+The phase-scored successor checks each visit in the ROM. It uses the
+same Count bands, a guarded DPC origin, and the measured refresh BANK
+rise before each call. The cold Default capture retained 192 calls per
+boot and sampled all six CPU/RCP phases. Both SP banks took 1,792 CPU
+clocks for 64 additional dependent loads after subtracting the ALU
+control. The cached and uncached RDRAM controls stayed in their
+original bands.
+
+The reciprocal mixed-code captures each passed 128 timed arms. The
+same 64-load contrast took 1,725–1,731 CPU clocks with the code in SP
+memory, approximately 27 clocks per added load against 28 with
+cached RDRAM code. Opposite-bank minus same-bank comparisons ranged
+from −6 to +3 clocks with DMEM code and −3 to +6 with IMEM code. Both
+orders include zero. This bounds the bank-placement effect over the
+whole measured ramp.
+
+Both pinned native reference builds pass the forward mixed-code scope
+at 1,728 CPU clocks in every placement. Their cached-code SP loads also
+give 1,728 clocks, exactly 64 clocks below both physical Default boots.
+Both builds complete the 192 Default calls and fail the timing grade.
+
+The scored ROMs, original grade control, raw captures and request
+revision are in
+`Accu64Validation/runs/sp-halted-cpu-cadence-8229d7f02190-scoped/`.
 
 [Fixture and decoder](../memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 

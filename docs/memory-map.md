@@ -182,10 +182,9 @@ and records SP status, PC, DMA BUSY/FULL and raw MI around each call.
 The same authored VR4300 opcodes run from cached and uncached aliases
 of one RDRAM image and from canonical KSEG1 DMEM and IMEM. Each
 location gets identical 67- and 195-opcode bodies, including the
-entry, return and delay slot. The aligned entries and warm cached
-Count/JALR wrapper keep the call overhead matched. Long minus short
-gives the cost of 128 added opcodes. Each call returns a computed
-signature.
+entry, return and delay slot. A fixed cached Count/JALR wrapper keeps
+the call overhead matched. Long minus short gives the cost of 128
+added opcodes. Each call returns a computed signature.
 
 The separate load arm keeps all CPU instruction fetches in warm
 cached RDRAM. It follows 32 or 96 dependent word loads from the
@@ -195,9 +194,12 @@ the load-minus-arithmetic bracket and its slope independently of
 the opcode samples. Both arms check the endpoint. The fixture also
 hashes the authored code, data chain and guards in all three banks
 before and after execution. Eight visits alternate measurement order.
-The ROM checks the execution signature on each visit. For each region
-it grades whether the observed long-minus-short contrast ranges overlap
-the calibrated bands.
+Each opening follows a sampled RI BANK rise with refresh enabled.
+The shared guarded DPC origin and Count triplets verify the CPU/RCP
+phase at the last opening stamp. The visits exercise all six start
+phases and repeat two in the opposite order. The guest grades the
+long-minus-short contrast on each visit. It also checks the execution
+signature and matching halted SP state.
 
 ```sh
 # USB commands on accu64.z64: RUN 1491, then RAW 1491
@@ -206,12 +208,33 @@ python3 -B tools/check_sp_cpu_timing.py report.bin \
 ```
 
 The reference comparison retains signed Count differences and
-observed spread. Add `--check-timing` to require overlapping ranges
-between the supplied captures. This fixture measures the idle CPU
-apertures. The retail
+observed spread. Add `--check-timing` to check each visit against
+reference measurements at the same phase on version 2 packets.
+This fixture measures the idle CPU apertures. The retail
 IPL3 calibration pass and any active RSP or DMA arbitration
 have separate timing boundaries.
 [Console qualification](qualification/memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
+
+### Halted SP mixed instruction and data cadence
+
+`RUN 1491 1` and `RUN 1491 2` select the reciprocal local-code sweep.
+Parameter 1 stages the ALU bodies first and parameter 2 stages the
+dependent LW bodies first. Parameter 3 selects the Default comparison.
+For the local sweep, both bodies run from the same offsets in DMEM or
+IMEM, with the data chain at `0xa00` either in that bank or in the other
+bank. Long and short entries stay at `0x200` and `0x600`. Each body is
+installed and checked with the data and guards before the next cohort.
+
+The warmed Count wrapper is at `0x801a1000`. A fixed prime reads both
+SP banks before the read-only RI rising-edge gate. No RI sample or
+trace store runs inside the body. Three Count reads on each side of
+the JALR resolve CPU clocks, and the packet retains the actual edge,
+opening phase and close for every launch. The guest checks the short
+and long spans and the additional LW cost over the matching ALU ramp.
+The host also reports opposite-bank minus same-bank timing within
+each phase. The ramp measures dependent load-use and fetch cadence
+through a straight-line stream.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 
 ## Dependent SP-local CPU accesses by instruction issuer
