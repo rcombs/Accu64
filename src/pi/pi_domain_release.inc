@@ -1,0 +1,318 @@
+#include "pi_domain_release_layout.h"
+
+enum {
+    PDR_FORWARD = 4, PDR_REVERSE = 5, PDR_MAGIC = 0x50445231, /* PDR1 */
+    PDR_DOM2_RLS = DOM1_RLS + 4, PDR_BAD_TIMING = 64, PDR_GUARD = 0x76d8ae31,
+};
+enum { PDR_NONE, PDR_DOM1, PDR_DOM2, PDR_WRITES };
+enum { PDR_CACHED, PDR_IMEM, PDR_RETURN };
+static const uint8_t pdr_tuples[] = {PST_STOCK, PST_LAT_ODD, PST_SLOW};
+static const uint8_t pdr_gaps[] = {0, 1, 2, 3, 4, 5, 6, 8, 12, 0, 1, 2};
+enum {
+    PDR_CACHED_GAPS = 9, PDR_CELLS_PER_GAP = PRW_PHASES * PDR_WRITES * 2,
+    PDR_LONG_CELLS = LEN(pdr_gaps) * PDR_CELLS_PER_GAP,
+    PDR_CELLS_PER_TUPLE = PDR_LONG_CELLS + PRW_PHASES * PDR_WRITES,
+    PDR_ROWS = LEN(pdr_tuples) * PDR_CELLS_PER_TUPLE,
+};
+
+struct pdr_case { unsigned tuple, site, gap, phase, write; bool load; };
+struct pdr_sample {
+    uint32_t stamps[6], edge[2], bank[3], inner[6], word, used, write_value;
+};
+struct pdr_live { uint32_t before; struct pdr_sample sample; uint32_t after; };
+struct pdr_row {
+    uint32_t cell, flags, clocks, cached_body_clocks, domain_after, pi, sp, expected;
+    struct pdr_sample sample;
+};
+struct pdr_packet {
+    uint32_t magic, version, profile, stride, expected, complete, flags, origin;
+    uint32_t gate, cached, imem, cart, word, qualified, restore_armed;
+    struct accu_cart_identity identity;
+    uint32_t saved[8], restored[8];
+    uint32_t imem_saved[PDR_BODY_BYTES / 4], imem_restored[PDR_BODY_BYTES / 4];
+    struct prw_state before, after;
+    uint32_t observed[LEN(pdr_tuples)][4];
+    struct pdr_row rows[PDR_ROWS];
+};
+
+#define PDR_PACKET (*(struct pdr_packet *)ACCU_SCRATCH(probe_packet))
+#define PDR_LIVE (*(struct pdr_live *)ACCU_SCRATCH(isolated_fill_live))
+extern const uint32_t pdr_gate[], pdr_body[], pdr_short[], pdr_writes[], pdr_load[];
+typedef void pdr_worker(struct pdr_sample *, uintptr_t, uint32_t, unsigned);
+
+_Static_assert(PST_CODE == ACCU_SCRATCH_BASE + ACCU_cache_pressure_code_OFFSET &&
+               PST_BODY_OFFSET + PDR_BODY_BYTES <= ACCU_cache_pressure_code_BYTES &&
+               !(PDR_BODY_BYTES & 31) && sizeof PDR_LIVE <= ACCU_isolated_fill_live_BYTES &&
+               offsetof(struct pdr_sample, stamps[3]) == PST_CLOSE &&
+               offsetof(struct pdr_sample, edge) == PST_EDGE && offsetof(struct pdr_sample, bank) == PST_BANK &&
+               offsetof(struct pdr_sample, inner) == PDR_INNER && offsetof(struct pdr_sample, word) == PDR_WORD &&
+               offsetof(struct pdr_sample, used) == PDR_USED &&
+               offsetof(struct pdr_sample, write_value) == PDR_WRITE_VALUE &&
+               sizeof(struct pdr_row) == 112 && offsetof(struct pdr_packet, rows) == 600 &&
+               sizeof PDR_PACKET <= ACCU_probe_packet_BYTES, "PDR1 scratch and capture layout");
+
+static struct pdr_case pdr_describe(unsigned cell)
+{
+    const unsigned tuple = cell / PDR_CELLS_PER_TUPLE;
+    const unsigned within = cell % PDR_CELLS_PER_TUPLE;
+    if (within >= PDR_LONG_CELLS) {
+        const unsigned short_cell = within - PDR_LONG_CELLS;
+        return (struct pdr_case){tuple, PDR_RETURN, 0, short_cell / PDR_WRITES, short_cell % PDR_WRITES, false};
+    }
+    const unsigned gap_index = within / PDR_CELLS_PER_GAP;
+    return (struct pdr_case){
+        tuple, gap_index < PDR_CACHED_GAPS ? PDR_CACHED : PDR_IMEM, pdr_gaps[gap_index],
+        within / (PDR_WRITES * 2) % PRW_PHASES, within / 2 % PDR_WRITES, within & 1,
+    };
+}
+
+static bool pdr_profile(unsigned profile)
+{
+    return profile == PDR_FORWARD || profile == PDR_REVERSE;
+}
+
+static void pdr_restore(void)
+{
+    struct pdr_packet *const p = &PDR_PACKET;
+    for (unsigned i = 0; i < LEN(p->saved); ++i)
+        pi[DOM1_LAT + i] = p->saved[i];
+    prw_timing(p->restored);
+    accu_probe_restore_sp_video();
+}
+
+static void pdr_capture(struct accu_result *result)
+{
+    struct pdr_packet *const p = &PDR_PACKET;
+    if (p->restore_armed) {
+        const volatile uint32_t *const imem = (void *)PST_IMEM;
+        for (unsigned i = 0; i < LEN(p->imem_restored); ++i)
+            p->imem_restored[i] = imem[i];
+        if (memcmp(p->saved, p->restored, sizeof p->saved) || (pi[REG_STATUS] & 15) ||
+            memcmp(p->imem_saved, p->imem_restored, sizeof p->imem_saved))
+            p->flags |= BAD_SETUP;
+    }
+    if (p->flags && result->kind != ACCU_FAULT)
+        accu_exact_scored(result, p->flags, PDR_BAD_TIMING);
+    accu_probe_capture(PRW_ID, p, offsetof(struct pdr_packet, rows) + p->complete * sizeof p->rows[0]);
+}
+
+static void pdr_visit(const struct pdr_packet *p, struct pdr_row *r, struct pdr_case c)
+{
+    const uintptr_t entry = c.site == PDR_CACHED ? p->cached : p->imem;
+    const unsigned reg = c.write == PDR_DOM2 ? PDR_DOM2_RLS : DOM1_RLS;
+    const uint32_t release = c.write == PDR_DOM2 ? p->saved[7] : pst_tuple[pdr_tuples[c.tuple]][3];
+    uint32_t body[PDR_BODY_BYTES / 4];
+    memcpy(body, c.site == PDR_RETURN ? pdr_short : pdr_body, sizeof body);
+    if (c.write) {
+        const unsigned slot = c.site == PDR_RETURN ? PDR_SHORT_OFFER / 4 : PDR_LOAD_SLOT / 4 - c.gap - 1;
+        body[slot] = pdr_writes[c.write - 1];
+    }
+    if (c.load)
+        body[PDR_LOAD_SLOT / 4] = *pdr_load;
+    if (c.site == PDR_CACHED) {
+        accu_install_code((void *)entry, body, sizeof body);
+    } else {
+        volatile uint32_t *const target = (void *)entry;
+        for (unsigned i = 0; i < LEN(body); ++i)
+            target[i] = body[i];
+        __asm__ volatile("sync" ::: "memory");
+    }
+    struct pdr_live *const live = &PDR_LIVE;
+    live->before = PDR_GUARD;
+    live->after = ~PDR_GUARD;
+    live->sample.write_value = release;
+    ((pdr_worker *)CODE)(&live->sample, entry, p->origin, c.phase);
+    r->sample = live->sample;
+    r->pi = pi[REG_STATUS];
+    r->sp = *sp;
+    r->domain_after = pi[reg];
+    if (c.site == PDR_RETURN) {
+        r->sample.inner[4] = r->sample.inner[5] = 0;
+        r->sample.used = 0;
+    }
+
+    const struct pdr_sample *const s = &r->sample;
+    const unsigned half = s->stamps[1] - s->stamps[0] - 1;
+    const uint32_t age = s->stamps[2] - s->edge[1];
+    const uint32_t window = s->stamps[3] - s->stamps[2];
+    const unsigned last = c.site == PDR_RETURN ? 3 : 5;
+    if (!accu_count_phase_cycles(s->stamps, &r->clocks) ||
+        2 * ((s->stamps[2] - p->origin) % 3) + half != c.phase ||
+        (s->bank[0] ^ s->bank[1]) != RI_BANK || s->bank[1] != s->bank[2] ||
+        (s->bank[1] & (RI_BANK | RI_ENABLE)) != (RI_BANK | RI_ENABLE) ||
+        ((s->bank[1] ^ p->before.ri) & ~RI_BANK) ||
+        !((s->edge[1] - s->edge[0]) && s->edge[1] - s->edge[0] <= 80) ||
+        age < PST_LEAD || age > PST_LEAD + 64 || s->stamps[5] - s->edge[0] > PDR_BANK_LIMIT ||
+        s->inner[last] - s->stamps[2] > window)
+        r->flags |= BAD_PHASE;
+    for (unsigned i = 1; i <= last; ++i)
+        if (s->inner[i - 1] - s->stamps[2] > s->inner[i] - s->stamps[2])
+            r->flags |= BAD_PHASE;
+    if (c.site == PDR_CACHED && !accu_count_phase_cycles(s->inner, &r->cached_body_clocks))
+        r->flags |= BAD_PHASE;
+
+    const uint32_t word = c.load ? p->word : PST_SEED;
+    if (s->word != word || (c.site != PDR_RETURN && s->used != (word ^ PST_SALT)) ||
+        live->before != PDR_GUARD || live->after != ~PDR_GUARD || s->write_value != release)
+        r->flags |= BAD_DATA;
+    const volatile uint32_t *const checked = (void *)(entry | 0x20000000u);
+    for (unsigned i = 0; i < LEN(body); ++i)
+        if (checked[i] != body[i])
+            r->flags |= BAD_DATA;
+    if ((r->pi & 15) || r->sp != p->before.sp || (*mi & MI_PI) || r->domain_after != release)
+        r->flags |= BAD_SETUP;
+}
+
+static struct pdr_row *pdr_cell(struct pdr_packet *p, unsigned cell)
+{
+    return &p->rows[p->profile == PDR_REVERSE ? PDR_ROWS - 1 - cell : cell];
+}
+
+struct pdr_window { unsigned entry, before, body, after, tail; };
+
+static struct pdr_window pdr_reference(struct pdr_case c)
+{
+    /* These are the six-phase direct SC64 results after keeping the LW
+       and consumer PCs fixed. Phase modulo three determines the RCP
+       residue. The separate Count half determines raw tap rounding. */
+    static const uint8_t cached_release[2][6][3] = {
+        {{4, 6, 6}, {4, 4, 5}, {3, 4, 3}, {1, 3, 3}, {1, 1, 2}, {0, 1, 0}},
+        {{5, 6, 6}, {5, 5, 4}, {3, 5, 3}, {2, 3, 3}, {2, 2, 1}, {0, 2, 0}},
+    };
+    static const uint16_t cached_read[][3] = {{215, 214, 214}, {216, 215, 216}, {1212, 1211, 1212}};
+    static const uint16_t imem_read[] = {213, 216, 1212};
+    static const uint8_t imem_entry[] = {89, 88, 90};
+    const unsigned phase = c.phase % 3;
+    const bool stock = pdr_tuples[c.tuple] == PST_STOCK;
+    if (c.site == PDR_CACHED) {
+        unsigned middle = 16;
+        if (c.load) {
+            middle += cached_read[c.tuple][phase];
+            if (c.write && c.gap < 6)
+                middle += cached_release[!stock][c.gap][phase];
+        }
+        return (struct pdr_window){3, 8, middle, 6, 3};
+    }
+    if (c.site == PDR_RETURN)
+        return (struct pdr_window){imem_entry[phase], 240, 32, 0, 1};
+
+    unsigned middle = 480;
+    if (c.write)
+        middle += 3;
+    if (c.load) {
+        middle += imem_read[c.tuple];
+        if (c.write && (c.gap == 0 || (c.gap == 1 && stock)))
+            middle += 3;
+    }
+    return (struct pdr_window){imem_entry[phase], 240, middle, 180, 3};
+}
+
+static void pdr_grade_row(struct pdr_row *r, struct pdr_case c, bool qualified)
+{
+    const struct pdr_window w = pdr_reference(c);
+    const unsigned early = w.entry + w.before, late = early + w.body;
+    const unsigned offsets[] = {
+        w.entry, w.entry + (c.site == PDR_CACHED ? 3 : 90), early,
+        late, late + (c.site == PDR_CACHED ? 3 : 90), late + w.after,
+    };
+    const bool score_body = !c.load || qualified;
+    const unsigned taps = score_body ? (c.site == PDR_RETURN ? 4 : 6) : 3;
+    r->expected = late + w.after + w.tail;
+    if (score_body && !accu_timing_in_range(r->clocks, r->expected, r->expected))
+        r->flags |= PDR_BAD_TIMING;
+    if (score_body && c.site == PDR_CACHED &&
+        !accu_timing_in_range(r->cached_body_clocks, w.body, w.body))
+        r->flags |= PDR_BAD_TIMING;
+    for (unsigned i = 0; i < taps; ++i) {
+        const uint32_t observed = r->sample.inner[i] - r->sample.stamps[2];
+        const unsigned expected = (offsets[i] + (c.phase & 1)) / 2;
+        if (!accu_timing_in_range(observed, expected, expected))
+            r->flags |= PDR_BAD_TIMING;
+    }
+}
+
+static void pdr_grade(struct pdr_packet *p)
+{
+    for (unsigned cell = 0; cell < PDR_ROWS;) {
+        const struct pdr_case c = pdr_describe(cell);
+        const unsigned members = c.site == PDR_RETURN ? PDR_WRITES : PDR_WRITES * 2;
+        uint32_t lo = 0, hi = UINT32_MAX;
+        for (unsigned j = 0; j < members; ++j) {
+            struct pdr_row *const r = pdr_cell(p, cell + j);
+            const struct pdr_sample *const s = &r->sample;
+            const uint32_t a = s->stamps[2] - s->edge[1], b = s->stamps[2] - s->edge[0];
+            if (a > lo)
+                lo = a;
+            if (b < hi)
+                hi = b;
+            pdr_grade_row(r, pdr_describe(cell + j), p->qualified);
+            p->flags |= r->flags;
+        }
+        if (lo > hi)
+            p->flags |= BAD_PHASE;
+        cell += members;
+    }
+}
+
+static void pdr_test(struct accu_result *result, unsigned profile)
+{
+    struct pdr_packet *const p = &PDR_PACKET;
+    accu_probe_clear_buffers(p, sizeof *p);
+    p->magic = PDR_MAGIC;
+    p->version = 2;
+    p->profile = profile;
+    p->stride = sizeof p->rows[0];
+    p->expected = PDR_ROWS;
+    p->gate = PST_CODE;
+    p->cached = PST_CODE + PST_BODY_OFFSET;
+    p->imem = PST_IMEM;
+    p->cart = PRW_ROM;
+    p->word = PST_ROM_WORD;
+    p->identity = *accu_boot_cart_identity();
+    p->qualified = p->identity.signature == 0x53437632u && p->identity.firmware_version == 0x00020014u &&
+                   p->identity.firmware_revision == 2;
+    status_write(C0_STATUS() & ~0xff01u);
+    accu_after_cleanup(pdr_capture);
+    if (!accu_probe_claim_sp_video(result) || !accu_probe_quiet_ntsc_video()) {
+        p->flags |= BAD_SETUP;
+        goto done;
+    }
+    p->before = prw_state();
+    if (!prw_quiet(&p->before) || !accu_rdp_entry_phase(&p->origin)) {
+        p->flags |= BAD_SETUP;
+        goto done;
+    }
+    prw_timing(p->saved);
+    const volatile uint32_t *const imem = (void *)PST_IMEM;
+    for (unsigned i = 0; i < LEN(p->imem_saved); ++i)
+        p->imem_saved[i] = imem[i];
+    p->restore_armed = 1;
+    accu_on_cleanup(pdr_restore);
+    if (*(const volatile uint32_t *)(uintptr_t)p->cart != p->word) {
+        p->flags |= BAD_DATA;
+        goto done;
+    }
+    accu_install_code(CODE, pdr_gate, PST_BODY_OFFSET);
+    accu_install_code(CODE + PST_BODY_OFFSET, pdr_body, PDR_BODY_BYTES);
+    unsigned current = LEN(pdr_tuples);
+    for (unsigned i = 0; i < PDR_ROWS; ++i) {
+        const unsigned cell = profile == PDR_REVERSE ? PDR_ROWS - 1 - i : i;
+        const struct pdr_case c = pdr_describe(cell);
+        if (current != c.tuple && !pst_apply_tuple(pdr_tuples[c.tuple], p->observed[c.tuple])) {
+            p->flags |= BAD_SETUP;
+            goto done;
+        }
+        current = c.tuple;
+        struct pdr_row *const r = &p->rows[p->complete++];
+        r->cell = cell;
+        pdr_visit(p, r, c);
+        p->flags |= r->flags;
+    }
+    p->after = prw_state();
+    if (!prw_quiet(&p->after) || p->before.sp != p->after.sp || (p->before.ri ^ p->after.ri) & ~RI_BANK)
+        p->flags |= BAD_SETUP;
+done:
+    if (!p->flags && p->complete == p->expected)
+        pdr_grade(p);
+    accu_exact_scored(result, p->flags, PDR_BAD_TIMING);
+}

@@ -81,7 +81,7 @@ static void pst_capture(struct accu_result *result)
     accu_probe_capture(PRW_ID, p, offsetof(struct pst_packet, rows) + p->complete * sizeof p->rows[0]);
 }
 
-static bool pst_program(struct pst_packet *p, unsigned tuple)
+static bool pst_apply_tuple(unsigned tuple, uint32_t observed[4])
 {
     if (pi[REG_STATUS] & 15)
         return false;
@@ -89,8 +89,8 @@ static bool pst_program(struct pst_packet *p, unsigned tuple)
         pi[DOM1_LAT + i] = pst_tuple[tuple][i];
     bool valid = true;
     for (unsigned i = 0; i < 4; ++i) {
-        p->observed[tuple][i] = pi[DOM1_LAT + i];
-        valid &= p->observed[tuple][i] == pst_tuple[tuple][i];
+        observed[i] = pi[DOM1_LAT + i];
+        valid &= observed[i] == pst_tuple[tuple][i];
     }
     return valid && !(pi[REG_STATUS] & 15);
 }
@@ -225,7 +225,7 @@ static void pst_test(struct accu_result *result, unsigned profile)
         const unsigned k = profile == PST_REVERSE ? PST_ROWS - 1 - i : i;
         const unsigned visit = k / (2 * PRW_PHASES * PST_SITES);
         const unsigned tuple = pst_visits[visit];
-        if (current != tuple && !pst_program(p, tuple)) {
+        if (current != tuple && !pst_apply_tuple(tuple, p->observed[tuple])) {
             p->flags |= BAD_SETUP;
             goto done;
         }

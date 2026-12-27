@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Decode #2509 PDR1 and compare the PI timing-register rewrite arms."""
+
+import argparse
+from itertools import product
+import json
+from pathlib import Path
+from struct import Struct
+
+from check_pi_read_admission import passing_result
+from check_pi_rom_word import STATE, elapsed
+from check_pi_slow_tuple import TUPLES
+from check_sp_cpu_timing import exact_cycles
+from scope_mailbox import decode as decode_mailbox
+
+HEADER = Struct(">150I")
+ROW = Struct(">28I")
+PROFILES = (4, 5)
+WRITES = ("none", "domain1", "domain2")
+TUPLE_IDS = (0, 1, 6)
+GAPS = {"cached": (0, 1, 2, 3, 4, 5, 6, 8, 12), "imem": (0, 1, 2)}
+PLAN = [(t, site, gap, phase, write, load)
+        for t in TUPLE_IDS
+        for site, gaps in (*GAPS.items(), ("return", (0,)))
+        for gap in gaps
+        for phase, write, load in product(range(6), WRITES, (False,) if site == "return" else (False, True))]
+
+
+def halves(stamps):
+    return elapsed(stamps[1], stamps[0]) - 1, elapsed(stamps[4], stamps[3]) - 1
+
+
+def decode(raw):
+    mailbox = None
+    if raw.startswith(b"ASMB"):
+        mailbox, raw = decode_mailbox(raw)
+        if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 2509, "PDR1"):
+            raise ValueError("expected a #2509 PDR1 mailbox")
+    if len(raw) < HEADER.size:
+        raise ValueError("truncated PDR1 header")
+    w = HEADER.unpack_from(raw)
+    p = dict(zip(("magic version profile stride expected complete flags origin gate cached imem cart word "
+                  "qualified restore_armed").split(), w))
+    if (p["magic"] != 0x50445231 or p["version"] not in (1, 2) or p["profile"] not in PROFILES
+            or p["stride"] != ROW.size or p["expected"] != len(PLAN) or p["complete"] > len(PLAN)
+            or len(raw) != HEADER.size + p["complete"] * ROW.size
+            or (mailbox and mailbox["parameter"] != p["profile"])):
+        raise ValueError("invalid PDR1 header or selector")
+    p.update(identity=w[15:20], saved=w[20:28], restored=w[28:36],
+             imem_saved=w[36:76], imem_restored=w[76:116],
+             before=dict(zip(STATE, w[116:127])), after=dict(zip(STATE, w[127:138])),
+             observed=[w[i:i + 4] for i in range(138, len(w), 4)], mailbox=mailbox, rows=[])
+    for index, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+        cell, flags, clocks, body_clocks, domain, pi, sp, predicted = r[:8]
+        if cell != (len(PLAN) - 1 - index if p["profile"] == 5 else index):
+            raise ValueError(f"unexpected PDR1 cell {cell} at row {index}")
+        tuple_, site, gap, phase, write, load = PLAN[cell]
+        stamps, edge, bank, inner = r[8:14], r[14:16], r[16:19], r[19:25]
+        phase_halves = halves(stamps)
+        realized = 2 * (elapsed(stamps[2], p["origin"]) % 3) + phase_halves[0]
+        entry = elapsed(inner[0], stamps[2])
+        body = elapsed(inner[3], inner[2])
+        cut = elapsed(inner[5], inner[3]) if site != "return" else 0
+        returned = elapsed(stamps[3], inner[5 if site != "return" else 3])
+        age = (elapsed(stamps[2], edge[1]), elapsed(stamps[2], edge[0]))
+        phase_ok = (phase == realized and exact_cycles(stamps) == clocks
+                    and 0 < elapsed(edge[1], edge[0]) <= 80 and 384 <= age[0] <= 448
+                    and elapsed(stamps[5], edge[0]) <= 2048
+                    and (bank[0] ^ bank[1]) == 0x10000 and bank[1] == bank[2]
+                    and (bank[1] & 0x30000) == 0x30000 and not ((bank[1] ^ p["before"]["ri"]) & ~0x10000))
+        entry_cpu = return_cpu = None
+        if site == "cached":
+            inner_halves = halves(inner)
+            phase_ok &= exact_cycles(inner) == body_clocks
+            entry_cpu = 2 * entry + inner_halves[0] - phase_halves[0]
+            return_cpu = 2 * returned + phase_halves[1] - inner_halves[1]
+        p["rows"].append(dict(
+            cell=cell, tuple=tuple_, site=site, gap=gap, phase=phase, write=write, load=load,
+            clocks=clocks, cached_body_clocks=body_clocks if site == "cached" else None, expected=predicted,
+            entry_count=entry, body_count=body, close_count=cut, return_count=returned,
+            entry_clocks=entry_cpu, return_clocks=return_cpu, stamps=stamps, halves=phase_halves,
+            edge=edge, bank=bank, inner=inner, bank_age=age, bank_end=elapsed(stamps[5], edge[0]),
+            phase_ok=bool(phase_ok), flags=flags, domain_after=domain, pi=pi, sp=sp,
+            word=r[25], used=r[26], write_value=r[27],
+        ))
+    return p
+
+
+TIMINGS = ("clocks", "entry_count", "body_count", "close_count", "return_count",
+           "entry_clocks", "cached_body_clocks", "return_clocks")
+
+
+def difference(a, b):
+    return {k: a[k] - b[k] for k in TIMINGS if a.get(k) is not None and b.get(k) is not None}
+
+
+def compare(p):
+    by_cell = {(r["tuple"], r["site"], r["gap"], r["phase"], r["write"], r["load"]): r for r in p["rows"]}
+    result = []
+    for t, site, gap, phase, write, load in PLAN:
+        if load:
+            continue
+        key = (t, site, gap, phase)
+        sham, none = (by_cell.get((*key, treatment, False)) for treatment in (write, "none"))
+        if sham is None or none is None:
+            continue
+        out = dict(tuple=t, site=site, gap=gap, phase=phase, write=write,
+                   no_load_minus_no_write=difference(sham, none))
+        active, base_load = (by_cell.get((*key, treatment, True)) for treatment in (write, "none"))
+        if active is not None and base_load is not None:
+            out["load_minus_sham"] = difference(active, sham)
+            out["load_minus_no_write"] = difference(active, base_load)
+            out["interaction"] = difference(out["load_minus_no_write"], out["no_load_minus_no_write"])
+        result.append(out)
+    return result
+
+
+def check(p):
+    if p["flags"] or p["complete"] != len(PLAN) or (p["mailbox"] and not passing_result(p["mailbox"])):
+        raise ValueError(f"PDR1 failed or incomplete, flags {p['flags']:#x}, {p['complete']} rows")
+    if not p["restore_armed"] or p["saved"] != p["restored"] or p["imem_saved"] != p["imem_restored"]:
+        raise ValueError("PDR1 device restoration failed")
+    if [tuple(v) for v in p["observed"]] != [TUPLES[i] for i in TUPLE_IDS]:
+        raise ValueError("PDR1 Domain 1 tuple readback failed")
+    for r in p["rows"]:
+        if r["flags"] or not r["phase_ok"] or r["pi"] & 15 or r["sp"] != p["before"]["sp"]:
+            raise ValueError(f"PDR1 visit {r['cell']} failed")
+        release = p["saved"][7] if r["write"] == "domain2" else TUPLES[r["tuple"]][3]
+        word = p["word"] if r["load"] else 0x2d7e
+        if (r["domain_after"] != release or r["write_value"] != release or r["word"] != word
+                or r["site"] != "return" and r["used"] != (word ^ 0x41a5)):
+            raise ValueError(f"PDR1 visit {r['cell']} has incorrect readback")
+        if p["version"] == 2 and (p["qualified"] or not r["load"]) and r["clocks"] != r["expected"]:
+            raise ValueError(f"PDR1 visit {r['cell']} missed its enclosing clock count")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", type=Path, nargs="+")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    reports = {}
+    for path in args.packets:
+        p = decode(path.read_bytes())
+        if args.check:
+            check(p)
+        p["comparisons"] = compare(p)
+        reports[str(path)] = p
+    print(json.dumps(reports, indent=2))
+
+
+if __name__ == "__main__":
+    main()

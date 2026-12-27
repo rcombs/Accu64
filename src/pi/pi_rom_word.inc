@@ -150,6 +150,7 @@ static void prw_grade(const struct prw_packet *p)
 }
 
 #include "pi_slow_tuple.inc"
+#include "pi_domain_release.inc"
 
 static void prw_test(struct accu_result *result)
 {
@@ -160,6 +161,10 @@ static void prw_test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     if (pst_profile(profile)) {
         pst_test(result, profile);
+        return;
+    }
+    if (pdr_profile(profile)) {
+        pdr_test(result, profile);
         return;
     }
     struct prw_packet *const p = &PRW_PACKET;
@@ -224,6 +229,7 @@ done:
 static const struct accu_parameter_range prw_ranges[] = {
     {1, 1, 1, "Reverse-first reciprocal phase sweep"},
     {PST_FORWARD, PST_REVERSE, 1, "Domain 1 timing from cached RDRAM and halted SP IMEM"},
+    {PDR_FORWARD, PDR_REVERSE, 1, "PI timing register release sweep in reciprocal order"},
 };
 static const struct accu_parameters prw_parameters = {.ranges = prw_ranges, .range_count = LEN(prw_ranges)};
 const struct accu_test_meta accu_meta_2509 = {.parameters = &prw_parameters};
