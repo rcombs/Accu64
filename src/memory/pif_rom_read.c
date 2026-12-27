@@ -2,6 +2,7 @@
 #include "pif_rom_read_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp/rdp_vi.h"
 #include "refresh.h"
 #include "report.h"
 #include "scratch_code.h"
@@ -21,6 +22,7 @@ enum {
     PRR_RI_BANK = 0x10000, PRR_RI_ENABLE = 0x20000,
     PRR_SETUP = 1, PRR_STATE = 2, PRR_STAMPS = 4, PRR_VALUE = 8, PRR_TIMING = 16, PRR_REFRESH = 32,
     PRR_PIF_CLOCKS = 2 * PRR_PERIOD, PRR_PIF_MIN = 1957, PRR_PIF_RECOVERY = 31 * PRR_PIF_CLOCKS,
+    PRR_LINE_COUNT = 2979, PRR_LINE_LEAD = 800, PRR_LINE_MARGIN = 96, PRR_LINE_BRACKET = 48,
 };
 
 static const unsigned prr_residues[] PRR_DATA = {0, 1, 2, 5, 11, 17, 23, 29, 30, 35, 41, 47};
@@ -133,6 +135,34 @@ static bool prr_automatic(unsigned profile, unsigned visit)
     return profile != PRR_REFRESH_CONTROL || visit == 0 || visit == 3;
 }
 
+PRR_TEXT static bool prr_wait_line(struct accu_refresh_edge *edge)
+{
+    const volatile uint32_t *const current = (void *)0xa4400010u;
+    const uint32_t start = C0_COUNT();
+    uint32_t lower = start, prior = *current;
+    do {
+        const uint32_t next_lower = C0_COUNT();
+        const uint32_t next = *current;
+        const uint32_t upper = C0_COUNT();
+        if (next == prior + 2 && next >= 64 && next <= 480 && upper - lower <= PRR_LINE_BRACKET) {
+            *edge = (struct accu_refresh_edge){lower, upper};
+            while (C0_COUNT() - upper < PRR_LINE_LEAD) {}
+            return true;
+        }
+        prior = next;
+        lower = next_lower;
+    } while (lower - start < 1200000);
+    return false;
+}
+
+PRR_TEXT static bool prr_clear_of_line(const struct accu_refresh_edge *edge, const uint32_t stamp[3])
+{
+    /* The 3094-clock blank line is about 2979.19 Count. Allow for
+       MMIO sampling phase, edge bracket, and accumulated rounding. */
+    const unsigned phase = (stamp[0] - edge->upper) % PRR_LINE_COUNT;
+    return phase >= PRR_LINE_MARGIN && phase + PRR_LINE_MARGIN <= PRR_LINE_COUNT;
+}
+
 static unsigned prr_check(const struct prr_packet *p, const struct prr_row *r)
 {
     const struct prr_trace *const t = &r->trace;
@@ -155,6 +185,10 @@ static unsigned prr_check(const struct prr_packet *p, const struct prr_row *r)
         t->anchor_close[0] - t->anchor_open[2] > 4096 ||
         t->close[0] - t->open[2] > 8192 || t->post_count - t->close[2] > 512 ||
         prr_clocks(t->anchor_close, 0, t->open, 2) != 2 * (int)(PRR_BASE_GAP + r->residue))
+        flags |= PRR_STAMPS;
+    if (p->profile == PRR_SCOPE &&
+        (!prr_clear_of_line(&r->edge, t->anchor_open) || !prr_clear_of_line(&r->edge, t->anchor_close) ||
+         !prr_clear_of_line(&r->edge, t->open) || !prr_clear_of_line(&r->edge, t->close)))
         flags |= PRR_STAMPS;
     if (t->anchor_value != p->ram_before ||
         t->first_value != prr_expected(p, t, r->pair.first) ||
@@ -276,7 +310,7 @@ PRR_TEXT static void prr_scope(struct accu_result *result, unsigned profile)
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     if (bytes > PRR_CODE_BYTES || !accu_probe_quiet_ntsc_video() ||
-        (controlled && !accu_refresh_begin(result))) {
+        (controlled ? !accu_refresh_begin(result) : !accu_vi_start_scanout(0x13016, 0, 0x03ff0000))) {
         p->flags = PRR_SETUP;
         goto finish;
     }
@@ -300,6 +334,13 @@ PRR_TEXT static void prr_scope(struct accu_result *result, unsigned profile)
             prr_install(pair, bytes);
             if (controlled && !accu_refresh_rising_window(result, prr_automatic(profile, visit), &row->edge)) {
                 p->flags |= PRR_REFRESH;
+                goto finish;
+            }
+            /* The empty windows suppress scanout reads while VI_CURRENT
+               provides a fresh horizontal reference for the exact grade.
+               The paused-refresh control keeps its independent RI gate. */
+            if (!controlled && !prr_wait_line(&row->edge)) {
+                p->flags |= PRR_SETUP;
                 goto finish;
             }
             row->ri_before = *ri;

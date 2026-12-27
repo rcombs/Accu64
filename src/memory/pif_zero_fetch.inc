@@ -12,6 +12,7 @@ enum {
     PZF_ZERO_TAIL = 64, PZF_RESTORE = 128, PZF_STORE_LIMIT = 131072,
     PZF_ALU_CLOCKS = 9, PZF_LW_CLOCKS = 352,
     PZF_RAM_MIN = 4934, PZF_WORD_CLOCKS = 354,
+    PZF_VI_DISPLACEMENT = 3,
 };
 
 static const uint8_t pzf_lengths[] PZF_DATA = {0, 1, 2, 4, 8, 16, 24, PZF_TAIL_WORDS};
@@ -223,6 +224,12 @@ PZF_TEXT static void pzf_measure(const struct pzf_packet *p, struct pzf_row *r,
     r->flags = pzf_check(p, r);
 }
 
+static bool pzf_serial_phase(int delta)
+{
+    const int residue = delta % PZF_PHASES;
+    return residue <= PZF_VI_DISPLACEMENT || residue >= PZF_PHASES - PZF_VI_DISPLACEMENT;
+}
+
 PZF_TEXT static void pzf_grade(struct pzf_packet *p)
 {
     const uint32_t *const origin = p->rehearsal.trace.anchor_close;
@@ -230,14 +237,15 @@ PZF_TEXT static void pzf_grade(struct pzf_packet *p)
         struct pzf_row *const r = &p->rows[i];
         const struct pzf_trace *const t = &r->trace;
         const int elapsed = prr_clocks(t->open, 2, t->close, 0);
-        bool timing = prr_clocks(origin, 0, t->anchor_close, 0) % PZF_PHASES == 0;
+        bool timing = pzf_serial_phase(prr_clocks(origin, 0, t->anchor_close, 0));
         if (r->arm < PZF_FETCH_ARMS) {
-            /* The verified 96-clock serial grid rounds up the first
-               eligible return from the measured opening. A later
-               whole grid period also satisfies the grade. */
+            /* The relative phase can move three clocks when either
+               endpoint encounters a VI horizontal edge, even with
+               pixel output stopped. Keep the raw phase and score the
+               first eligible return within that endpoint allowance. */
             const int close = elapsed + (int)r->phase;
             const int minimum = PZF_RAM_MIN + PZF_WORD_CLOCKS * pzf_lengths[r->arm];
-            timing &= close % PZF_PHASES == 0 && elapsed >= minimum;
+            timing &= pzf_serial_phase(close) && elapsed >= minimum - PZF_VI_DISPLACEMENT;
         } else if (r->arm == PZF_ALU)
             timing &= elapsed == PZF_ALU_CLOCKS;
         else
