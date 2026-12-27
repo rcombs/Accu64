@@ -397,6 +397,7 @@ finish:
 
 #include "pif_zero_fetch.inc"
 #include "pif_sp_store.inc"
+#include "pif_store_row.inc"
 #include "pif_zero_timer.inc"
 
 PRR_TEXT void accu_pif_rom_read_test(struct accu_result *result)
@@ -407,6 +408,8 @@ PRR_TEXT void accu_pif_rom_read_test(struct accu_result *result)
     else if ((profile >= PWS_FORWARD && profile <= PWS_REVERSE) ||
              (profile >= PWS_RESIDUE_FORWARD && profile <= PWS_CUT_REVERSE))
         pws_run(result, profile, false);
+    else if (profile == PWR_FORWARD || profile == PWR_REVERSE)
+        pwr_run(result, profile);
     else if (profile == PZT_FORWARD || profile == PZT_REVERSE)
         pzt_scope(result, profile);
     else if (profile)
@@ -421,6 +424,7 @@ static const uint32_t prr_profiles[] = {
     PWS_RESIDUE_FORWARD, PWS_RESIDUE_REVERSE,
     PWS_POSITION_FORWARD, PWS_POSITION_REVERSE,
     PWS_CUT_FORWARD, PWS_CUT_REVERSE,
+    PWR_FORWARD, PWR_REVERSE,
 };
 static const struct accu_parameters prr_parameters = {
     .values = prr_profiles, .value_count = sizeof prr_profiles / sizeof *prr_profiles,

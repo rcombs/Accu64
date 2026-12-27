@@ -8,6 +8,8 @@
     .globl pws_rehearse, pws_delay_jump, pws_delay, pws_rehearse_end, pws_rehearse_ops
     .globl pws_si_mask, pws_default_si_mask
     .globl pws_gap_select, pws_pre_store, pws_pre_store_end, pws_cut_ops
+    .globl pwr_prepare, pwr_restore, pwr_close, pwr_save_first, pwr_save_second
+    .globl pwr_load_plan, pwr_prime, pwr_prime_op, pwr_wait, pwr_save, pwr_end, pwr_ops
 
 pws_image:
     /* a0: live trace, a1: final locked ROM word, a2: SP scratch,
@@ -22,6 +24,7 @@ pws_image:
     sd      $s5,40($sp)
     sd      $s6,48($sp)
     sd      $s7,56($sp)
+pwr_prepare:
     lw      $s6,PWS_ODD($a0)
     li      $s7,PWS_STORE_VALUE
     li      $t0,PRR_CODE
@@ -117,6 +120,7 @@ pws_slots:
     or      $s5,$v0,$v1
 pws_drain:
     nop
+pwr_close:
     prr_taps $a1,$a2,$at
 
     /* Save only zero/nonzero witnesses for the locked ROM. Observers
@@ -131,7 +135,9 @@ pws_drain:
     prr_save PRR_OPEN,$t7,$t8,$t9
     prr_save PRR_CLOSE,$a1,$a2,$at
     sw      $t3,PRR_ANCHOR_VALUE($a0)
+pwr_save_first:
     sltu    $v0,$zero,$v0
+pwr_save_second:
     sltu    $v1,$zero,$v1
     sltu    $s5,$zero,$s5
     sw      $s5,PRR_FIRST_USE($a0)
@@ -144,6 +150,7 @@ pws_drain:
     sw      $t1,PRR_POST_MI($a0)
     sw      $t2,PRR_POST_COUNT($a0)
 .Lpws_restore:
+pwr_restore:
     sw      $s0,PRR_PRE_STATUS($a0)
     sw      $s1,PRR_PRE_MI($a0)
     sw      $s2,PRR_QUIET_START($a0)
@@ -212,3 +219,46 @@ pws_pre_store_end:
 pws_cut_ops:
     ori     $s6,$zero,0x21
     ori     $a3,$zero,0x22
+
+    /* The extra code is copied and warmed only for the row scopes.
+       Absolute jumps use the original copied image's address. */
+    .macro pwr_jump target
+    .word   0x08000000 | (((PRR_CODE + \target - pws_image) >> 2) & 0x03ffffff)
+    .endm
+pwr_load_plan:
+    lw      $s6,PWS_ODD($a0)
+    pwr_jump pwr_prepare+8
+     lw     $v0,PWR_PRIME_ADDRESS($a0)
+pwr_prime:
+    sw      $t1,PWS_RI_START($a0)
+    sw      $t2,PWS_RI_BEFORE($a0)
+    sw      $t5,PRR_SECOND_USE($a0)
+    lw      $k1,-4($a2)
+    or      $k1,$k1,$zero
+pwr_prime_op:
+    lw      $k0,0($v0)
+    or      $k0,$k0,$zero
+    sync
+    pwr_jump pws_anchor
+     nop
+pwr_wait:
+1:  bnez    $a3,1b
+     addiu  $a3,$a3,-1
+    nop
+    pwr_jump pws_slots+4*(PWS_GAP_SLOTS-1)
+     nop
+pwr_save:
+    sw      $s0,PRR_PRE_STATUS($a0)
+    sw      $s1,PRR_PRE_MI($a0)
+    sw      $k1,PWR_BASE_WORD($a0)
+    pwr_jump pwr_restore+8
+     sw     $k0,PWR_PRIME_WORD($a0)
+    .balign 32
+pwr_end:
+pwr_ops:
+    sw      $s7,0($v0)
+    lw      $v0,0($a2)
+    move    $v1,$zero
+    ori     $a3,$zero,0
+    move    $k0,$s7
+    lw      $v1,4($a2)
