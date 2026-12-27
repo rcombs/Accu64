@@ -8,7 +8,7 @@ from pathlib import Path
 
 MAGIC = b"SCA1"
 HEADER = struct.Struct(">29I")
-ROW = struct.Struct(">52I")
+ROWS = {1: struct.Struct(">52I"), 2: struct.Struct(">53I")}
 
 
 def delta(later, earlier):
@@ -22,13 +22,14 @@ def overlap(a, b):
 def decode(path):
     data = path.read_bytes()
     header = HEADER.unpack_from(data)
-    if data[:4] != MAGIC or header[1] != 1 or header[3] != ROW.size:
-        raise ValueError(f"{path}: not an SCA1 v1 packet")
+    row_layout = ROWS.get(header[1])
+    if data[:4] != MAGIC or row_layout is None or header[3] != row_layout.size:
+        raise ValueError(f"{path}: not a supported SCA1 packet")
     profile, expected, completed, flags, origin = header[2:3] + header[4:8]
-    if len(data) != HEADER.size + completed * ROW.size:
+    if len(data) != HEADER.size + completed * row_layout.size:
         raise ValueError(f"{path}: bad packet size")
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(row_layout.iter_unpack(data[HEADER.size:])):
         phase = w[1]
         count, arm, errors, clocks = w[3:7]
         cadence, base_phase, lead, ordinals = w[42:46]
@@ -51,6 +52,7 @@ def decode(path):
             "pre_edges": [list(w[k:k + 3]) for k in (30, 33, 36)],
             "held_edge": list(w[39:42]), "ordinals": slots, "period_q8": list(w[46:48]),
             "cause": list(w[48:50]), "mi": list(w[50:52]),
+            "padding_scored": bool(w[52]) if header[1] >= 2 else None,
             "residual_cpu_clocks": clocks - estimate if w[24] else None,
             "body_residual_count": delta(w[25], w[20]) - body_expected if w[24] else None,
         })

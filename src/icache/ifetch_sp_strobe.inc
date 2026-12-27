@@ -18,7 +18,7 @@ struct strobe_row {
     struct scs_row run;
     struct strobe_edge before[3], held;
     uint32_t cadence, base_phase, lead, ordinals, period[2];
-    uint32_t cause[2], mi[2];
+    uint32_t cause[2], mi[2], padding_scored;
 };
 struct strobe_packet {
     uint32_t magic, version, profile, stride, expected, completed, flags, origin;
@@ -29,7 +29,7 @@ struct strobe_packet {
 };
 #define STROBE_PACKET (*(struct strobe_packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof STROBE_PACKET <= ACCU_probe_packet_BYTES &&
-               sizeof(struct strobe_row) == 208 && offsetof(struct strobe_packet, rows) == 116,
+               sizeof(struct strobe_row) == 212 && offsetof(struct strobe_packet, rows) == 116,
                "SCA1 packet layout");
 extern const uint32_t scr_phase_target[], scr_strobe_gate[];
 
@@ -121,6 +121,22 @@ static bool strobe_cadence(struct strobe_row *r, unsigned total, uint32_t initia
     return strobe_fit(edges, slots, 5, initial, &pmin, &pmax);
 }
 
+static bool strobe_padding_quiet(const struct strobe_row *r)
+{
+    const struct scr_sample *s = &r->run.s;
+    const uint32_t terminal = r->run.terminal - s->edge[0];
+    const uint32_t drain = s->gpr - s->edge[0];
+    const unsigned gaps = (r->ordinals & 255) - ((r->ordinals >> 8) & 255);
+    const unsigned edge_width = s->edge[1] - s->edge[0];
+    for (unsigned k = 1; k <= gaps; ++k) {
+        const unsigned earliest = k * r->period[0] / STROBE_Q - 1;
+        const unsigned latest = (k * r->period[1] + STROBE_Q - 1) / STROBE_Q + edge_width + 1;
+        if (earliest <= drain && terminal <= latest)
+            return false;
+    }
+    return true;
+}
+
 static void strobe_patch(unsigned clocks)
 {
     const uintptr_t target = SCR_RUNNER + (scr_strobe_gate - scr_runner - clocks) * sizeof(uint32_t);
@@ -153,13 +169,15 @@ static void strobe_measure(struct strobe_packet *p, struct strobe_row *r)
     if (((r->mi[0] ^ r->mi[1]) & ~8u) || ((r->cause[0] ^ r->cause[1]) & ~0x400u))
         s->flags |= STROBE_CONTEXT_BAD;
     if (!s->flags) {
-        /* Check the original entry and post-padding at every length.
-           Only the existing 16-iteration body has an exact prediction. */
+        /* Exact entry and 16-iteration predictions come from SCS1.
+           A BANK opportunity can intersect the padding at additional
+           lengths. Retain that interval separately when it can cross. */
+        r->padding_scored = strobe_padding_quiet(r);
         struct scs_row check = *s;
         const unsigned cut = s->count == 16 ? 2 : 0;
         if (s->count != 16)
             check.count = SCS_WORDS;
-        if (!scs_timing(&check, false, false, cut))
+        if (!scs_timing(&check, false, false, cut, r->padding_scored))
             s->flags |= CBI_BAD_TIMING;
     }
 }
@@ -192,7 +210,7 @@ static void strobe_run(struct accu_result *result, unsigned profile)
     struct strobe_packet *const p = &STROBE_PACKET;
     memset(p, 0, offsetof(struct strobe_packet, rows));
     p->magic = STROBE_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->profile = profile;
     p->stride = sizeof *p->rows;
     p->expected = STROBE_ROWS;

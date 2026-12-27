@@ -204,14 +204,14 @@ static bool scs_matched(const struct scs_row *rows)
     return lower <= upper;
 }
 
-static bool scs_timing(const struct scs_row *r, bool cart, bool cart_scored, unsigned cut)
+static bool scs_timing(const struct scs_row *r, bool cart, bool cart_scored, unsigned cut, bool grade_padding)
 {
     /* Direct NTSC calibration at all six guarded phases. Count runs
        at half PClock (VR4300 UM §6.3.3). The 64-word body can acquire
        additional clocks even with both data slots in their ALU mode. */
     static const uint8_t entry[] = {44, 46, 45, 45, 45, 45};
     const struct scr_sample *const s = &r->s;
-    if (s->late - s->open[2] != entry[r->phase] || s->gpr - r->terminal != 150)
+    if (s->late - s->open[2] != entry[r->phase] || (grade_padding && s->gpr - r->terminal != 150))
         return false;
     if (r->count == SCS_WORDS || (cart && scs_loads(r->arm) && !cart_scored))
         return true;
@@ -316,7 +316,7 @@ static void scs_run(struct accu_result *result, unsigned profile)
     for (unsigned i = 0; i < p->complete; ++i) {
         struct scs_row *const row = &p->rows[i];
         const unsigned k = profile == SCS_REVERSE ? SCS_ROWS - 1 - i : i;
-        if (!row->flags && !scs_timing(row, row->source == p->cart, p->cart_scored, k / SCS_ARMS % SCS_COUNTS)) {
+        if (!row->flags && !scs_timing(row, row->source == p->cart, p->cart_scored, k / SCS_ARMS % SCS_COUNTS, true)) {
             row->flags |= CBI_BAD_TIMING;
             p->flags |= CBI_BAD_TIMING;
         }
