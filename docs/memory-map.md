@@ -1271,6 +1271,36 @@ python3 -B tools/check_ifetch_count_store.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory-map.md#store-spacing-after-a-free-running-sp-count-read)
 
+#### Two stores before a free-running SP Count read
+
+Cold #1457 selectors `0x3c` and `0x40` run C2S1 in reciprocal orders.
+The CSS1 no-spin opening and fixed warmed SCR1 caller feed the same six
+DPC-relative phases into halted, DMA-idle SP DMEM and IMEM. At each
+placement and phase, two independent slots select ALU/ALU, SW/ALU,
+ALU/SW or SW/SW. The stores use preloaded values and write distinct
+guarded DMEM words. The schedule inserts zero, one or two slots between
+the treatments and zero or two between the second treatment and the
+final MFC0. Spare slots follow the immediate register consumer, which
+keeps the return PC and the executed instruction count fixed.
+
+The unchanged caller retains the opening and closing triplets, the
+pre-treatment Count, the immediate register copy and the late GPR
+value. The ROM checks the six realized phases, overlapping RI BANK
+brackets within each four-arm group, the stores, guards, installed
+instructions, and SP state. Each row scores the joint opening, immediate
+and late Count stamps and the enclosing CPU-clock interval. The decoder
+reports both minus first minus second plus neither at each observed edge
+for each bank, phase and spacing.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[MFC0](https://hack64.net/docs/VR43XX.pdf#page=469)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-count-two-stores.z64 1457 0x3c
+python3 -B tools/check_ifetch_count_two_stores.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#two-stores-before-a-free-running-sp-count-read)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the

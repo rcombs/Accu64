@@ -1243,6 +1243,46 @@ The evidence is in
 `Accu64Validation/runs/sp-count-store-spacing-fcf8ae5cc395-scoped/`.
 [Fixture and decoder](../memory-map.md#store-spacing-after-a-free-running-sp-count-read)
 
+### Two stores before a free-running SP Count read
+
+Two direct SummerCart64 NTSC cold boots with Expansion Pak passed all
+288 C2S1 rows each. Both scout orders agreed with every scored tuple.
+The CSS1 forward and reverse controls each matched all 480 archived
+rows. The CBI1 control matched all 2,160 archived rows. Compact
+Default #1457 passed.
+
+Each store adds three CPU clocks to the enclosing interval, so both
+stores add six at all tested spacings, phases, and instruction banks.
+The opening Count has zero interaction in every cell. Below,
+interaction is both minus first minus second plus neither. The Count
+columns use Count ticks and the closing column uses CPU clocks.
+
+| Slots between stores | Slots before MFC0 | Realized phases | Immediate interaction | Late interaction | Closing interaction |
+| --- | --- | --- | ---: | ---: | ---: |
+| 0 | 0 | 0, 4, 5 | 0 | 0 | 0 |
+| 0 | 0 | 1, 2, 3 | 0 | −1 | 0 |
+| 1 or 2 | 0 | All | 0 | 0 | 0 |
+| 0, 1 or 2 | 2 | 0, 4, 5 | +1 | −1 | 0 |
+| 0, 1 or 2 | 2 | 1, 2, 3 | −1 | +1 | 0 |
+
+The adjacent stores have additive closing cost even when the
+Count copies differ by a tick from the additive prediction.
+The observed stamps constrain that cost and those publication
+edges. The depth of the instruction-response queue remains unmeasured.
+
+Mupen core `eede4613` matched 276 of 288 rows in each order.
+The runtime components and packet driver matched the historical
+bundle hashes. The rebuilt bundle has a new source-build manifest.
+Every mismatch was in the SW/SW arm with no gap at either position.
+Mupen added one closing CPU clock at all six phases in both banks.
+It also added one late Count tick at phases 1–3 in both banks.
+The opening and immediate copy agreed throughout.
+
+The ROMs, original-console packets, signed interactions and
+reference evidence are in
+`Accu64Validation/runs/sp-count-two-stores-6d9594ebc66c-scoped/`.
+[Fixture and decoder](../memory-map.md#two-stores-before-a-free-running-sp-count-read)
+
 
 ## Reciprocal VI origin during uncached RDRAM fetch
 
