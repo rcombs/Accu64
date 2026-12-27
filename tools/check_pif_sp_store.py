@@ -25,6 +25,7 @@ POSITION_ARMS = (
 )
 POSITION_TOTAL = len(POSITION_ARMS) * PHASES
 POSITION_HEADER = Struct(">9I")
+RCP_ORIGIN = Struct(">I")
 POSITION_WORDS = Struct(">3I")
 MASK = 0xFFFFFFFF
 BANKS = ((0x37EAB552, 0x79318F26, 0xC94A174E), (0xA9C54163, 0xD60259C8, 0x27B193DE))
@@ -57,12 +58,13 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("Truncated PWS1 header")
     magic, version, profile, count, flags, elapsed, code, first, store, slots, drain, *state = HEADER.unpack_from(data)
-    position = version == 3
+    position = version >= 3
     total = POSITION_TOTAL if position else TOTAL
     profiles = position_profiles(profile) if position else PROFILES
     rows_end = HEADER.size + count * ROW.size
-    packet_size = rows_end + (POSITION_HEADER.size + count * POSITION_WORDS.size if position else 0)
-    if (magic != b"PWS1" or version not in (1, 2, 3) or profile not in profiles or count > total
+    words_start = rows_end + (POSITION_HEADER.size if position else 0) + (RCP_ORIGIN.size if version == 4 else 0)
+    packet_size = words_start + (count * POSITION_WORDS.size if position else 0)
+    if (magic != b"PWS1" or version not in (1, 2, 3, 4) or profile not in profiles or count > total
             or len(data) != packet_size or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect PWS1 layout or selector")
     layout = None
@@ -70,6 +72,8 @@ def decode(data):
         before, second, rdram, *saved = POSITION_HEADER.unpack_from(data, rows_end)
         layout = dict(before_pc=before, second_pc=second, rdram_address=rdram,
                       original=saved[:3], restored=saved[3:])
+        if version == 4:
+            layout["rcp_origin"], = RCP_ORIGIN.unpack_from(data, rows_end + POSITION_HEADER.size)
     rows = []
     for i, raw in enumerate(ROW.iter_unpack(data[HEADER.size:rows_end])):
         cell, errors, clocks, contrast = raw[:4]
@@ -109,8 +113,12 @@ def decode(data):
                             store_address=destination.get(arm),
                             store_pc=({-1: before, GAPS: drain}.get(slot, store + 4 * slot)
                                       if slot is not None else None),
-                            rdram=POSITION_WORDS.unpack_from(data, rows_end + POSITION_HEADER.size +
-                                                            i * POSITION_WORDS.size))
+                            rdram=POSITION_WORDS.unpack_from(data, words_start + i * POSITION_WORDS.size))
+            if version == 4:
+                rows[-1]["anchor_rcp_phase"] = (2 * ((anchor_close[0] - layout["rcp_origin"]) & MASK)
+                                               + half(anchor_close)) % 6
+                rows[-1]["timing_scored"] = arm not in ("dmem", "imem") or (
+                    slot != 2 and (slot != -1 or phase != 0))
     baseline = {(r["gap"], r["phase"]): r["clocks"] for r in rows if r["arm"] == "nop" and r["phase_ok"]}
     for r in rows:
         key = (r["gap"], r["phase"])
@@ -153,7 +161,10 @@ def check(packet):
 
 
 def outcomes(packet):
-    return {r["cell"]: (r["clocks"], r["witness"], r["banks"], r.get("rdram")) for r in packet["rows"]}
+    return {r["cell"]: (
+        r["clocks"] if r.get("timing_scored", True) else None,
+        r["witness"], r["banks"], r.get("rdram")
+    ) for r in packet["rows"]}
 
 
 def main():

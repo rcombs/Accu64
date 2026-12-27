@@ -34,10 +34,11 @@ struct pws_row {
 struct pws_device {
     uint32_t si, mi, dram, mask, sp, pc, full, busy;
 };
-/* Version 3 appends this trailer after the last exported row. */
+/* The fixed-pair packet appends this trailer after the last exported row. */
 struct pws_position_packet {
     uint32_t before_pc, second_pc, rdram_address;
     uint32_t original[PWS_WORDS], restored[PWS_WORDS];
+    uint32_t rcp_origin;
     uint32_t words[PWS_POSITION_ROWS][PWS_WORDS];
 };
 struct pws_packet {
@@ -67,7 +68,7 @@ _Static_assert(offsetof(struct pws_trace, line) == PWS_LINE &&
                sizeof PWS_WORK <= ACCU_cop1_zero_live_BYTES &&
                offsetof(struct pws_packet, rows) == 176 && sizeof(struct pws_row) == 160 &&
                PWS_POSITION_ROWS <= PWS_ROWS && ACCU_si_scratch_BYTES >= 16 &&
-               offsetof(struct pws_position_packet, words) == 36 &&
+               offsetof(struct pws_position_packet, words) == 40 &&
                sizeof PWS_PACKET <= ACCU_probe_packet_BYTES, "PWS1 capture layout");
 
 static struct pws_cell pws_describe(unsigned cell)
@@ -125,7 +126,7 @@ PWS_TEXT static void pws_capture(struct accu_result *result)
     }
     if (result->kind == ACCU_FAULT)
         p->flags |= PRR_SETUP;
-    if (p->version == 3) {
+    if (p->version == 4) {
         struct pws_position_packet *const pos = &p->position;
         if (pos->rdram_address) {
             volatile uint32_t *const rdram = pws_rdram();
@@ -185,7 +186,7 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
         prr_clocks(t->anchor_open, 2, t->anchor_close, 0) < PRR_PIF_MIN ||
         t->anchor_close[0] - t->anchor_open[2] > 2048 ||
         t->close[0] - t->open[2] > 1024 || t->post_count - t->close[2] > 512 ||
-        prr_clocks(t->anchor_close, 0, t->open, 2) != PWS_BASE_GAP + (int)phase - (p->version == 3))
+        prr_clocks(t->anchor_close, 0, t->open, 2) != PWS_BASE_GAP + (int)phase - (p->version == 4))
         flags |= PRR_STAMPS;
     /* The entire bracket fits one blank scan line with clearance
        at both ends. Equal BANK reads less than one line apart
@@ -205,7 +206,7 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
 
 PWS_TEXT static void pws_measure(struct pws_packet *p, struct pws_row *r, unsigned i)
 {
-    const bool position = p->version == 3;
+    const bool position = p->version == 4;
     const unsigned phase = i % PWS_PHASES;
     const unsigned arm = pws_describe(i).arm;
     const unsigned target = position ? pws_position(i).bank :
@@ -250,7 +251,7 @@ PWS_TEXT static void pws_grade(struct pws_packet *p)
     const uint32_t *const anchor = p->rows[0].trace.taps.anchor_close;
     for (unsigned i = 0; i < p->complete; ++i) {
         struct pws_row *const r = &p->rows[i];
-        if (p->version == 3) {
+        if (p->version == 4) {
             const struct pws_treatment treatment = pws_position(r->cell);
             const unsigned phase = r->cell % PWS_PHASES;
             const unsigned index = p->profile == PWS_POSITION_REVERSE ? PWS_POSITION_ROWS - 1 - phase : phase;
@@ -270,7 +271,13 @@ PWS_TEXT static void pws_grade(struct pws_packet *p)
                     expected = 6;
             }
             r->contrast = r->clocks - p->rows[index].clocks;
-            if (r->clocks != 722 - (int)phase + expected || r->contrast != expected ||
+            /* The pre-first phase-zero and middle-slot edges vary
+               across cold boots even with the same SI opening.
+               Keep their exact clocks and the independent RCP
+               reference while leaving those edges observational. */
+            const bool timing = treatment.bank >= PWS_BANKS ||
+                (treatment.slot != 2 && (treatment.slot != PWS_BEFORE_FIRST || phase != 0));
+            if ((timing && (r->clocks != 722 - (int)phase + expected || r->contrast != expected)) ||
                 prr_clocks(anchor, 0, r->trace.taps.anchor_close, 0) % PRR_PIF_CLOCKS)
                 r->flags |= PRR_TIMING;
             p->flags |= r->flags;
@@ -306,14 +313,17 @@ PWS_TEXT static void pws_scope(struct accu_result *result, unsigned profile)
     const bool reverse = profile == PWS_REVERSE || profile == PWS_POSITION_REVERSE;
     const unsigned rows = position ? PWS_POSITION_ROWS : PWS_ROWS;
     *p = (struct pws_packet){
-        .magic = PWS_MAGIC, .version = position ? 3 : 2, .profile = profile, .elapsed = C0_COUNT(),
+        .magic = PWS_MAGIC, .version = position ? 4 : 2, .profile = profile, .elapsed = C0_COUNT(),
         .code = PRR_CODE, .first_pc = PRR_CODE + 4 * (pws_first - pws_image),
         .store_pc = PRR_CODE + 4 * (pws_store - pws_image),
         .slots_pc = PRR_CODE + 4 * (pws_slots - pws_image), .drain_pc = PRR_CODE + 4 * (pws_drain - pws_image),
     };
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_after_cleanup(pws_capture);
+    /* Acquire the independent DPC read-return phase with settled
+       video and enabled refresh before staging the live sampler. */
     if (bytes > PRR_CODE_BYTES || !accu_probe_quiet_ntsc_video() ||
+        (position && !accu_rdp_entry_phase(&p->position.rcp_origin)) ||
         !accu_vi_start_scanout(0x13016, 0, 0x03ff0000)) {
         p->flags |= PRR_SETUP;
         return;

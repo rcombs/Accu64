@@ -2,6 +2,7 @@
 #include "pif_rom_read_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp/rdp_test.h"
 #include "rdp/rdp_vi.h"
 #include "refresh.h"
 #include "report.h"
