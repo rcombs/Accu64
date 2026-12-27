@@ -325,6 +325,53 @@ The ROMs, raw phase observations, and holdout receipts are in
 `Accu64Validation/runs/pif-word-sp-store-turn-f962381bdd29-scoped/`.
 [Fixture and decoder](../memory-map.md#posted-sp-stores-between-pif-rom-reads)
 
+### PWS1 fixed-distance store positions
+
+The archived reciprocal scopes used `0x07` and `0x08`. On main,
+use `0x0b` and `0x0c` for the same PWS1 visits. The scopes keep the two LW PCs at
+`0x8020f188` and `0x8020f1a4` and the closing triplet at
+`0x8020f1b0`. Both loads return zero. The SP bank guards, the
+RDRAM guards and the original words pass in both orders. The two
+blank VI windows and the PIF RAM close retain the same physical
+references as the short sweep. The bracket stays inside one line
+with automatic refresh enabled and matching RI BANK reads.
+
+| Store position | Either SP bank, extra CPU clocks | KSEG1 RDRAM, extra CPU clocks |
+| --- | ---: | ---: |
+| Before first LW | 0 or 6 at phase 0, 6 at phases 1–5 | 18 at phases 0–4, 24 at phase 5 |
+| Slot 0 | 0 | 12 |
+| Slot 1 | 0 | |
+| Slot 2 | 0 or 6 | |
+| Slots 3–5 | 6 | 18 |
+| After both reads and their dependent OR | 0 | 0 |
+
+The NOP interval is `722 − phase` CPU clocks. Add the matching
+column to get each absolute interval. The SP recovery boundary
+is around slot 2. Both state variants occur with the same timed
+PCs and with the same SI opening in each order. When slot 2 costs
+a turn, the pre-first phase-zero cut also costs a turn in both
+banks. Those 14 timing cells are observational. The ROM scores
+the other 124 timing cells and checks data, phase and restoration
+throughout. The DPC read-return reference is acquired separately
+with quiet video, before the fixture's scanline and SI anchors.
+The four qualified boots saw SI anchor residues 0, 3, 3 and 2
+relative to the DPC reference in A/B/B/A order. Only the last
+boot took the extra turn in all 14 boundary cells. The observed
+split is consistent with a relative phase modulo three.
+
+A store immediately after the first LW recovers while a later
+store loses a turn at the same second PC. With two slots left
+after the store, the short sweep recovers and the fixed-distance
+late store loses a turn. The RDRAM control already costs two
+turns at the first interposed slot. These intervals constrain
+the store-to-demand schedule. They contain no direct observation
+of store acceptance or either read-return edge.
+
+Both original short-sweep selectors remain independent holdouts.
+The exact ROMs, raw receipts and per-cell table are in
+`Accu64Validation/runs/pif-word-store-position-80bf76b419c0-scoped/`.
+[Fixture and decoder](../memory-map.md#fixed-distance-store-position-sweep)
+
 ## PZT1 timer EPC before the PIF RAM return
 
 #1286 PZT1 targets a verified 16-word zero suffix and the

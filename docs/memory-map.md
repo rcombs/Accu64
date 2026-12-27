@@ -260,6 +260,53 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 [VR4300 User's Manual, Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory-map.md#pws1-posted-sp-stores-between-pif-rom-reads)
 
+#### Fixed-distance store-position sweep
+
+#1286 selectors `0x0b` and `0x0c` use PWS1 v4 in reciprocal order.
+Both locked-window LWs, their final dependent OR and the closing
+Count taps stay at fixed scratch PCs. The first LW's result register
+feeds only the final OR. The second LW uses its own address and
+result register. Six single-instruction slots between the LWs
+take NOPs or one SW, with additional slots immediately before
+the first LW and after both loads and the OR. The latter bracket
+includes the posted store instruction and subsequent Count taps.
+Separate visits keep the whole body filled with NOPs at the
+store positions.
+
+The two SP targets are KSEG1 `0xa4000a00` in DMEM and `0xa4001a00`
+in IMEM. The KSEG1 RDRAM word at `0xa020eba4` is exercised before
+the first LW, at slots 0, 3, 4 and 5, and in the after control.
+All three addresses have adjacent guards, with the values checked
+after the timed aperture and the original words checked on exit.
+The PIF ROM loads must both return zero in the ordinary post-boot
+zero window. SI and SP stay idle with the same register state.
+
+The assembly puts the opening triplet one instruction earlier
+than in the short sweep to make room for the pre-first slot. The
+last opening tap is 1151–1156 CPU clocks from the first anchor-close
+tap. The NOP control reaches the original nominal first-LW opening
+at all six phases. A live pre-first store may move the actual LW
+issue and is part of that arm's measured interval. The uncached
+write buffer can keep a store in flight after the issue slot.
+The measurement retains the signed store-minus-NOP interval at
+every matched opening, including the return and OR after the second
+load. It estimates a lost service turn from the complete bracket.
+The ROM checks the exact absolute interval and signed difference
+for each qualified position and phase after the capture. It records
+the phase-zero pre-first SP cut and the entire slot-2 SP row
+alongside an independent DPC read-return reference acquired before
+the timed setup. Those SP timing cells vary across cold boots with
+the same SI opening and stay observational.
+[VR4300 User's Manual, write buffer, §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-fixed-forward.z64 1286 b
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-fixed-reverse.z64 1286 c
+python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pws1-fixed-distance-store-positions)
+
 ### Timer EPC before the PIF RAM return
 
 #1286 selectors `0x07` and `0x08` run PZT1 on direct cold
