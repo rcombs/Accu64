@@ -26,6 +26,15 @@ enum {
     BAD_SETUP = 1, BAD_TAPS = 2, BAD_BANK = 4, BAD_DATA = 8, BAD_CLOCK = 16, BAD_CODE = 32, BAD_TIMING = 64,
     OLD_GPR = 0x6def, DATA_WORD = 0x4f03168a, GUARD_WORD = 0xb22645d7,
 };
+enum {
+    PROGRESS_ID = 4019, PROGRESS_MAGIC = 0x53504331, /* SPC1 */
+    PROGRESS_FORWARD = 1, PROGRESS_REVERSE = 2,
+    POSITIONS = 5, PROGRESS_PROBES = 1 + 2 * POSITIONS,
+    PROGRESS_ARMS = 4 * PROGRESS_PROBES,
+    PROGRESS_CELLS = 2 * PHASES * PROGRESS_ARMS,
+    PROGRESS_ROWS = VISITS * PROGRESS_CELLS,
+    COMPACT_PROBES = 7, COMPACT_ROWS = VISITS * 2 * PHASES * 4 * COMPACT_PROBES,
+};
 
 struct plan {
     uint8_t prefix, lead, gap, first, second;
@@ -58,7 +67,7 @@ struct row {
 struct packet {
     uint32_t magic, version, argument, expected, complete, flags, stride, origin;
     uint32_t code, entry[PATHS], data, sp, status, vi, ri, old_gpr, seed, words, elapsed;
-    struct row rows[ROWS];
+    struct row rows[PROGRESS_ROWS];
 };
 
 #define REPORT (*(struct packet *)ACCU_SCRATCH(probe_packet))
@@ -67,6 +76,7 @@ struct packet {
 _Static_assert(sizeof LIVE == DCE_SAMPLE_BYTES && sizeof REPORT <= ACCU_probe_packet_BYTES &&
                offsetof(struct packet, rows) == 88 && sizeof(struct row) == 168,
                "DFS1 follows the DCE1 caller layout and fits the mailbox");
+_Static_assert(sizeof REPORT.rows >= ROWS * sizeof(struct row), "Both fetch-source scopes fit");
 _Static_assert(DCE_BODY + BODY_WORDS * 4 <= DCE_IMAGE_BYTES && DCE_DMEM + BODY_WORDS * 4 < DCE_STORE &&
                !(DCE_BODY & 31) && !(DCE_DMEM & 31), "Same cache-line position and disjoint SP destination");
 
@@ -131,9 +141,8 @@ static void body_words(uint32_t words[BODY_WORDS], const struct plan *p)
     words[BODY_WORDS - 1] = dce_body[DCE_OPERATIONS + 1];
 }
 
-static unsigned clock_check(const struct row *r, const struct plan *p, uint32_t origin)
+static unsigned clock_references(const struct dce_sample *s, uint32_t origin)
 {
-    const struct dce_sample *const s = &r->trace;
     const struct dce_ref *const before = &s->ref[0], *const after = &s->ref[1];
     for (unsigned i = 0; i < 2; ++i)
         if (!valid_taps(s->ref[i].open, 4) || !valid_taps(s->ref[i].close, 3) ||
@@ -144,9 +153,16 @@ static unsigned clock_check(const struct row *r, const struct plan *p, uint32_t 
        the absolute CLOCK counter nor the Count epoch enters the grade. */
     const int ref_clocks = clocks_between(before->open, 2, after->open, 2);
     const int residual = 3 * ticks_between(before->value, after->value) - 2 * ref_clocks;
-    if (residual < -6 || residual > 6)
-        return BAD_CLOCK;
+    return residual < -6 || residual > 6 ? BAD_CLOCK : 0;
+}
 
+static unsigned clock_check(const struct row *r, const struct plan *p, uint32_t origin)
+{
+    const struct dce_sample *const s = &r->trace;
+    const unsigned errors = clock_references(s, origin);
+    if (errors)
+        return errors;
+    const struct dce_ref *const before = &s->ref[0];
     const unsigned ops[] = {p->first, p->second};
     const int ref_window = 2 * clocks_between(before->open, 2, before->close, 0);
     for (unsigned i = 0; i < 2; ++i) {
@@ -164,7 +180,7 @@ static unsigned clock_check(const struct row *r, const struct plan *p, uint32_t 
     return 0;
 }
 
-static unsigned check(struct row *r, const struct packet *p)
+static unsigned check_bracket(struct row *r, const struct packet *p)
 {
     const struct dce_sample *const s = &r->trace;
     if (!s->done)
@@ -176,17 +192,25 @@ static unsigned check(struct row *r, const struct packet *p)
     r->clocks = clocks_between(s->open, 2, s->close, 0);
     if (r->clocks > 1024)
         return BAD_TAPS;
+    if ((s->ri[0] & (RI_ON | RI_BANK)) != (RI_ON | RI_BANK) || s->ri[0] != s->ri[1] ||
+        s->edge[1] - s->edge[0] > 96 || s->open[2] - s->edge[1] < DCE_BANK_SETTLE ||
+        s->ref[1].close[2] - s->edge[0] > 2048)
+        return BAD_BANK;
+    return 0;
+}
+
+static unsigned check(struct row *r, const struct packet *p)
+{
+    const unsigned errors = check_bracket(r, p);
+    if (errors)
+        return errors;
+    const struct dce_sample *const s = &r->trace;
     uint32_t prior = s->open[2];
     for (unsigned i = 0; i < 4; ++i) {
         if (s->count[i] - prior > s->close[0] - prior)
             return BAD_TAPS;
         prior = s->count[i];
     }
-
-    if ((s->ri[0] & (RI_ON | RI_BANK)) != (RI_ON | RI_BANK) || s->ri[0] != s->ri[1] ||
-        s->edge[1] - s->edge[0] > 96 || s->open[2] - s->edge[1] < DCE_BANK_SETTLE ||
-        s->ref[1].close[2] - s->edge[0] > 2048)
-        return BAD_BANK;
 
     const struct plan *const plan = &plans[r->arm];
     const unsigned ops[] = {plan->first, plan->second};
@@ -207,14 +231,11 @@ static unsigned check(struct row *r, const struct packet *p)
     return clock_check(r, plan, p->origin);
 }
 
-static void measure(struct row *r, const struct packet *p)
+static void measure(struct row *r, const struct packet *p, const uint32_t body[BODY_WORDS])
 {
-    uint32_t body[BODY_WORDS];
-    body_words(body, &plans[r->arm]);
-
     /* Set the same backing bytes before warming every visit, including
        SP visits. The uncached DRAM call aliases the warmed RDRAM body. */
-    accu_install_code((void *)(uintptr_t)p->entry[HOT], body, sizeof body);
+    accu_install_code((void *)(uintptr_t)p->entry[HOT], body, BODY_WORDS * sizeof *body);
     for (unsigned path = DMEM; path < PATHS; ++path) {
         volatile uint32_t *const local = (void *)(uintptr_t)p->entry[path];
         for (unsigned i = 0; i < BODY_WORDS; ++i)
@@ -235,7 +256,6 @@ static void measure(struct row *r, const struct packet *p)
     r->guard = destination[1];
     r->sp = *sp_status;
     r->status = dpc[DPC_STATUS];
-    r->flags = check(r, p);
     const uintptr_t pc = p->entry[r->path == HOT ? UNCACHED : r->path];
     const volatile uint32_t *const observed = (void *)pc;
     for (unsigned i = 0; i < BODY_WORDS; ++i)
@@ -368,7 +388,9 @@ static void score(struct accu_result *result, struct packet *p)
     }
 }
 
-static void fetch_sources(struct accu_result *result)
+#include "rdp_fetch_progression.inc"
+
+static void run_fetch_sources(struct accu_result *result, bool progression)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -381,10 +403,10 @@ static void fetch_sources(struct accu_result *result)
     const unsigned argument = accu_test_argument();
     const uint32_t start = TICKS_READ();
     memset(p, 0, offsetof(struct packet, rows));
-    p->magic = MAGIC;
+    p->magic = progression ? PROGRESS_MAGIC : MAGIC;
     p->version = 1;
     p->argument = argument;
-    p->expected = ROWS;
+    p->expected = progression ? (argument ? PROGRESS_ROWS : COMPACT_ROWS) : ROWS;
     p->stride = sizeof *p->rows;
     p->code = DCE_CODE;
     p->entry[HOT] = DCE_CODE + DCE_BODY;
@@ -392,7 +414,7 @@ static void fetch_sources(struct accu_result *result)
     p->entry[DMEM] = DCE_DMEM;
     p->entry[IMEM] = IMEM_BODY;
     p->data = DCE_STORE;
-    p->old_gpr = OLD_GPR;
+    p->old_gpr = progression ? 0 : OLD_GPR;
     p->seed = DATA_WORD;
     p->words = BODY_WORDS;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -411,18 +433,27 @@ static void fetch_sources(struct accu_result *result)
     accu_install_code((void *)DCE_CODE, dce_image, DCE_IMAGE_BYTES);
     /* Patch the new scope's copy in place. The original DCE1 delay slot
        remains a NOP. The same prior GPR value reaches every new visit. */
-    const uint32_t call_slot = DCE_CODE + 4 * (dce_call_slot - dce_image);
-    accu_install_code((void *)(uintptr_t)call_slot, dfs_seed_old, sizeof *dfs_seed_old);
+    if (!progression) {
+        const uint32_t call_slot = DCE_CODE + 4 * (dce_call_slot - dce_image);
+        accu_install_code((void *)(uintptr_t)call_slot, dfs_seed_old, sizeof *dfs_seed_old);
+    }
 
-    for (unsigned visit = 0; visit < VISITS; ++visit) {
-        const bool reverse = (visit != 0) != (argument == 2);
-        for (unsigned i = 0; i < CELLS; ++i) {
-            const unsigned cell = reverse ? CELLS - i - 1 : i;
-            struct row *const r = &p->rows[p->complete++];
-            *r = (struct row){.visit = visit, .path = cell / (PHASES * ARMS),
-                              .phase = cell / ARMS % PHASES, .arm = cell % ARMS};
-            measure(r, p);
-            p->flags |= r->flags;
+    if (progression) {
+        collect_progression(p);
+    } else {
+        for (unsigned visit = 0; visit < VISITS; ++visit) {
+            const bool reverse = (visit != 0) != (argument == 2);
+            for (unsigned i = 0; i < CELLS; ++i) {
+                const unsigned cell = reverse ? CELLS - i - 1 : i;
+                struct row *const r = &p->rows[p->complete++];
+                *r = (struct row){.visit = visit, .path = cell / (PHASES * ARMS),
+                                  .phase = cell / ARMS % PHASES, .arm = cell % ARMS};
+                uint32_t body[BODY_WORDS];
+                body_words(body, &plans[r->arm]);
+                measure(r, p, body);
+                r->flags |= check(r, p);
+                p->flags |= r->flags;
+            }
         }
     }
     if (accu_refresh_devices_busy() || vi[0])
@@ -431,17 +462,39 @@ static void fetch_sources(struct accu_result *result)
 finish:
     p->elapsed = TICKS_READ() - start;
     accu_exact(result, p->flags, 0);
-    if (!p->flags && p->complete == p->expected)
-        score(result, p);
-    accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->complete * sizeof *p->rows);
+    if (!p->flags && p->complete == p->expected) {
+        if (progression)
+            score_progression(result, p);
+        else
+            score(result, p);
+    }
+    accu_probe_capture(progression ? PROGRESS_ID : ID, p, offsetof(struct packet, rows) + p->complete * sizeof *p->rows);
+}
+
+static void fetch_sources(struct accu_result *result)
+{
+    run_fetch_sources(result, false);
+}
+
+static void store_progression(struct accu_result *result)
+{
+    run_fetch_sources(result, true);
 }
 
 static const struct accu_parameter_range ranges[] = {{1, 2, 1, "Fetch sources in reciprocal order"}};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_4016 = {.parameters = &parameters};
 
+static const struct accu_parameter_range progress_range = {
+    PROGRESS_FORWARD, PROGRESS_REVERSE, 1, "SP store progression in reciprocal order",
+};
+static const struct accu_parameters progress_parameters = {.ranges = &progress_range, .range_count = 1};
+const struct accu_test_meta accu_meta_4019 = {.parameters = &progress_parameters};
+
 ACCU_TEST_TABLE(accu_rdp_fetch_sources_tests) = {
     ACCU_ON_DEMAND(ID, "rdp.dpc-clock-fetch-sources (half CPU clocks)", fetch_sources,
                    .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4016),
+    {PROGRESS_ID, "sp.store-clock-progression (half CPU clocks)", store_progression,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4019},
     {0},
 };
