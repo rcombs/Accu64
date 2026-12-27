@@ -1143,6 +1143,49 @@ The ROMs, original-console packets and archived cold comparison are
 in `Accu64Validation/runs/sp-count-branch-interval-a9d4c9fdb732-scoped/`.
 [Fixture and decoder](../memory-map.md#free-running-count-branch-interval)
 
+### Store spacing after a free-running SP Count read
+
+Both scored direct SC64 cold boots passed all 480 CSS1 rows.
+Their phase-normalized observations match each other and the two
+reciprocal scouts at all six SCR1 launch phases in both halted SP
+banks. The enclosing bracket advances 30 CPU
+clocks per added instruction. The final Count observations advance
+15 Count per added instruction when that instruction precedes MFC0.
+The results below subtract those position changes before pairing
+each store with its ALU or register-copy control.
+
+| Gap | First SW minus ALU, CPU clocks | Final SW minus copy, CPU clocks | Early consumer minus late GPR, Count |
+| --- | ---: | ---: | ---: |
+| Zero | +3 | +4 | −17…−14 |
+| First SW to MFC0, 1–3 slots | +3 | +4 | −15…−14 |
+| MFC0 to final consumer, 1–3 slots | +3 | +4 | 0 |
+| Final consumer to return, 1–3 extra slots | +3 | +3 | −17…−14 |
+
+No gap in the tested range removes the first SW cost. Moving
+the MFC0 by one slot changes its early aperture by +2 Count
+relative to the first-ALU control after position adjustment.
+With two or three such slots the early aperture differs by
++1…+2 Count, and the late GPR differs by +1…+2 Count. The
+same effects appear in the register-copy arms. One slot after
+MFC0 aligns both kinds of consumer with the late GPR. A slot
+after the consumer changes the enclosing cost of the second SW
+by one clock while leaving both Count observations fixed.
+
+The ROM checks the joint opening, consumer stamp, late GPR and
+enclosing CPU clocks at each realized phase. Both pinned native
+references complete the forward scope and fail its timing grade.
+They also show agreement between the consumer and late GPR with
+a post-MFC0 slot. Ares gives +2 or +3 clocks for the first SW,
+and Mupen gives +3 on every matched pair. These reference builds
+have a different opening Count interval from the physical console.
+
+The retained traces cover the original CBI1 characterization and
+the scored successor under request SHA-256
+`fcf8ae5cc3953284761af6cb58f868ea8b748cef142ebd532c1516158628d4b3`.
+The evidence is in
+`Accu64Validation/runs/sp-count-store-spacing-fcf8ae5cc395-scoped/`.
+[Fixture and decoder](../memory-map.md#store-spacing-after-a-free-running-sp-count-read)
+
 
 ## Reciprocal VI origin during uncached RDRAM fetch
 
