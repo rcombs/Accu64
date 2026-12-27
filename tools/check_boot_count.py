@@ -70,7 +70,7 @@ def check_transport(raw):
         ("usb_init", stamps["before_init"], stamps["after_init"]),
         ("init_to_print", stamps["after_init"], stamps["before_print"]),
         ("banner_call", stamps["before_print"], stamps["after_print"]),
-        ("publish_on_stack", stamps["after_print"], stamps["finished"]),
+        ("record_after_banner", stamps["after_print"], stamps["finished"]),
         ("return_to_reset", stamps["finished"], report["ipl3"]["before_reset"]),
     )
     intervals = {name: (end - begin) & 0xffffffff for name, begin, end in spans}

@@ -332,6 +332,34 @@ toggle, and the first read by itself gives no transition bracket.
 [RI polling controls](refresh.md#isolated-bank-observer) ·
 [Original-console qualification](qualification/boot.md#cold-ipl3-automatic-refresh-origin)
 
+### IPL3 debug transport before the Count reset
+
+The same diagnostic loader supports #1355 selectors 3 and 4 on direct
+cold NTSC boots. Both run the original USB detection. Selector 3 emits
+the first `Libdragon IPL3` banner. Selector 4 calls a no-op in the same
+indirect call slot. Later loader messages and the usual Accu64 reports
+still use the detected pipe. Select the profiles from one built ROM so
+only the final selector word differs.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 boot-print.z64 1355 3
+python3 -B tools/scope_mailbox.py select accu64.z64 boot-sham.z64 1355 4
+python3 -B tools/check_boot_count.py raw.bin
+```
+
+The BUT1 packet embeds the ordinary Count report. The original first
+and pre-reset stamps enclose the selector read, raw PI domain registers,
+USB initialization, and the banner or sham call. Adjacent Count reads
+in the cartridge wrapper expose stamp overhead. The no-print arm
+measures the dispatch and return overhead at the banner call site. It
+does not disable the USB pipe. The pipe value is the result of
+initialization before the banner runs. The report keeps each interval
+and the residual after removing the two call brackets. These use the
+free-running pre-reset Count anchor rather than a runtime phase origin.
+The guest checks the original Count behavior, the selected call target,
+and timestamp ordering. USB service and arrival times remain diagnostic.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ### First direct PIF read after the IPL3 Count reset
 
 A cold selection of #559 parameter `0x28` captures an idle

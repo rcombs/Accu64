@@ -425,6 +425,43 @@ The ROMs, raw packets, launcher receipts, joint fits and independent
 clock control are archived under
 `Accu64Validation/runs/boot-count-refresh-origin-93627fdc4747-scoped/`.
 
+## Cold IPL3 debug transport
+
+All four direct SummerCart64 boots pass #1355 with its original reset
+checks. The boot order was print, sham, sham, print. The two ROMs differ
+only in the final selector byte. All boots select SummerCart64, report
+the same PI domain settings, and emit the later Stage 2 messages and
+Accu64 reports. The no-print arm omits the first banner.
+
+| Arm | First to reset (Count) | USB init (Count) | Banner or sham (Count) | Outside both calls (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| Print A | 78599 | 8825 | 47074 | 22700 |
+| Sham A | 32285 | 8825 | 975 | 22485 |
+| Sham B | 32284 | 8825 | 975 | 22484 |
+| Print B | 77189 | 8825 | 45664 | 22700 |
+
+The extra first-banner service is 44689–46099 Count. The remaining
+same-console difference is 215–216 Count. The measured interval from
+the PI snapshot to the USB init opening accounts for 216–217 Count of
+that difference. The residual includes the wrapper's observation work.
+Adjacent Count reads measure 107–108 Count on the cartridge path.
+
+Pinned ares and Mupen PIF boots pass the same two ROMs and select
+ISViewer. Their banner intervals are 13177 and 13143 Count. The
+matched sham intervals are 976 and 975. The console's measured time
+outside both call brackets is only 95–160 Count greater across
+the corresponding arms. PI domain 1 is `40/12/07/03` everywhere.
+Domain 2 is `ff/ff/00/03` on the console and zero in both references.
+The post-first difference in these captures is localized to the debug
+calls, principally the first banner through the different pipes.
+
+Both original refresh selectors pass with 192 samples and zero in the
+Count-reset ledger. The ordinary loader rebuilds byte for byte and the
+compact Default row passes. The diagnostic result leaves the interval
+before the original first timestamp unmeasured.
+
+[Fixture and packet](../boot.md#ipl3-debug-transport-before-the-count-reset)
+
 ## SBP1 first direct PIF return phase
 
 [#559 parameter 0x28](../boot.md#first-direct-pif-read-after-the-ipl3-count-reset)
