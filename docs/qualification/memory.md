@@ -7149,6 +7149,74 @@ Exact ROMs, the scout and final packets, console receipts and
 reciprocal comparisons are in
 `Accu64Validation/runs/bss-cold-full-stream-27c6fcab8926-scoped/`.
 
+## DFS1 local launch grid and independent repeats
+
+Both direct cold #2467 orders passed 144 visits on the original
+NTSC Expansion Pak console. All 72 warm/cold pairs in each
+boot used the preceding visit's fresh BANK anchor for the
+second launch. The largest projections were 664 and 665
+opportunities. Grid displacements were −13 to +11 Count with
+the original 64-Count guard. Each BANK group trained its strobe
+clock from 183 separate ROS1 visits and tested all 36 held-out
+constraints. The exact quiet, entry, cache, backing-memory and
+drain checks passed in both orders.
+
+The earlier cohort could span 5,928 opportunities. The
+nominal 1,971.989-Count period alone can displace the old
+grid by 65 Count. The host regression exercises periods
+from 1,971.948 to 1,972.045 Count with independent poll
+offsets through 96 Count and across Count rollover. At the
+new cap, divider error contributes at most 40 Count in
+that envelope. An over-cap or out-of-guard projection uses
+the newly observed BANK anchor.
+
+The table counts forward/reverse visits whose first-strobe
+apertures fit within one RCP clock of each other, keeping the
+BANK bit, lead, Count half, DPC residue, cut and entry treatment
+fixed. The difference is reverse minus forward in CPU clocks
+through the terminal tap.
+
+| Lines | Near-phase pairs | Terminal difference |
+| ---: | ---: | ---: |
+| 511 | 2 | 0 |
+| 512 | 2 | 0 |
+| 513 | 3 | 0 or +1 |
+| 8,192 | 1 | +1 |
+
+Two independent cold repeats within the forward boot at
+8,192 lines also have first-strobe separations under one RCP
+clock. Their paired terminal times are 576,532 and 576,544
+CPU clocks, respectively for first BANK rising and falling.
+Both visits in each pair report the same terminal time.
+The reciprocal 8,192-line pair takes 576,544 and 576,545
+clocks. Every full holdout in both orders has 146 projected
+opportunities through drain. Active-body durations remain
+observations.
+
+The first pair-local scout preserved every stream trace and
+data check. Its larger sample matrix exceeded the 16-bit
+clock ordinal range when fit as a single span. Reanalysis
+of the same packets verified the two individual BANK fits
+and their withheld markers. The scored build uses those
+separate fits.
+
+Nominal ares `774be8e1` and Mupen `c06a3eb1` replays
+passed both scored selectors at the rates that exposed the
+old cohort guard. Mupen also passed both orders with
+measured periods of 1,971.94565–1,971.94567 and
+1,972.04623–1,972.04626 Count. These replays retain the exact
+scope ROMs, EEPROM seed and neutral input wire.
+
+On the same build, compact #2467/0 passed all 1,728 RFH1
+visits, VSC1 #2467/0x02 passed all 32 visits, and DSR1
+#2467/0x1d passed 1,402 visits and 366 ROS1 markers.
+
+The addressed request SHA-256 is
+`7e9f7574a2d4fc018f1578d8a81d570fe52441a03e0f714c1cd7fe187350a450`.
+Exact ROMs, scouts, raw packets and pair comparisons are in
+`Accu64Validation/runs/dfs-grid-local-anchor-7e9f7574a2d4-scoped/`.
+[Fixture and decoder](../refresh.md#cold-full-line-store-stream-through-dirty-replacement)
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
