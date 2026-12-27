@@ -4,12 +4,12 @@
     .set noreorder
     .set nomacro
     .balign 32
-    .globl swd_image, swd_sample
-swd_image:
+    .macro swd_launch name, size, gated=0
+\name:
     /* a0=launch ledger, a1=unread/quiet bits, a2=installed image. Prime
        the caller and observers before entering the physical beam gate. */
     move    $t0,$a2
-    addiu   $t1,$a2,SWD_CODE_BYTES
+    addiu   $t1,$a2,\size
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -77,7 +77,11 @@ swd_image:
     bnez    $t2,8b
      nop
     lw      $t5,16($a2)
+    .if \gated
+    move    $t2,$s1
+    .else
     ori     $t2,$zero,5
+    .endif
     mfc0    $t6,$9
     sw      $t2,16($t9)
     sync
@@ -85,6 +89,10 @@ swd_image:
     sw      $t6,SWD_LAUNCH_RELEASE($a0)
     sw      $t7,SWD_LAUNCH_RELEASE+4($a0)
     sw      $t5,SWD_LAUNCH_BEAM($a0)
+    .if \gated
+    b       .Lswr_observe
+     nop
+    .else
     andi    $t0,$a1,2
     bnez    $t0,9f
      addiu  $a0,$a0,SWD_LAUNCH_MARKERS
@@ -114,11 +122,20 @@ swd_image:
     sltiu   $t5,$t5,8192
     bnez    $t5,1b
      move   $t3,$t0
-9:  jr      $ra
+    .endif
+9:
+    .if \gated
+    b       .Lswr_return
      nop
+    .else
+    jr      $ra
+     nop
+    .endif
+    .endm
 
+    .macro swd_read name
     .balign 32
-swd_sample:
+\name:
     /* a0=sample output, a1=absolute programmed cut. Read the
        complete observation into registers before publishing it. */
     lui     $t0,0xa404
@@ -154,4 +171,11 @@ swd_sample:
     sw      $a1,40($a0)
     jr      $ra
      sw     $a2,44($a0)
+    .endm
+
+    .globl swd_image, swd_sample
+    swd_launch swd_image, SWD_CODE_BYTES
+    swd_read swd_sample
     .org swd_image+SWD_CODE_BYTES
+
+#include "rdp_wrap_overlap_program.inc"

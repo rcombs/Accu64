@@ -46,11 +46,12 @@ _Static_assert(sizeof MIX_REPORT <= ACCU_probe_packet_BYTES && sizeof(struct mix
                offsetof(struct mix_sample, done) == MIX_DONE && sizeof(struct mix_row) == 248 &&
                offsetof(struct mix_report, rows) == 88, "MIX1 local sampler and packet layout");
 
+/* Reuse reserved trace storage for the backup checked after cleanup. */
 static struct {
     uint32_t ram[MIX_WORDS], code[MIX_CODE_CAPACITY], local[MIX_SP_WORDS], sample[MIX_BYTES / 4 + 2];
     unsigned id;
     bool saved;
-} mix_saved;
+} mix_saved __attribute__((section(".accu64_trace_state.mi_init_consume")));
 
 static uint32_t mix_pattern(unsigned i)
 {

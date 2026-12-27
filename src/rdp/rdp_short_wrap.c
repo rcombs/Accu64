@@ -408,7 +408,7 @@ static uint32_t surface_hash(volatile const uint32_t *surface)
     return hash;
 }
 
-static void witnesses(struct visit *r)
+static void witnesses(struct visit *r, unsigned terminal_pc, bool dpc_edges_seen)
 {
     r->pc = *SP_PC;
     r->wr_len = sp[3];
@@ -416,7 +416,7 @@ static void witnesses(struct visit *r)
     r->dma_busy = sp[6];
     const struct sample *const s = &r->terminal;
     if ((s->status_after & 0x78f) != 0x783 || s->dram1 != LONG_END || s->local ||
-        s->len != 0xff800ff8u || r->wr_len != s->len || r->pc != 0x37c ||
+        s->len != 0xff800ff8u || r->wr_len != s->len || r->pc != terminal_pc ||
         r->dma_full || r->dma_busy) {
         r->flags |= BAD_SP;
     } else {
@@ -433,7 +433,7 @@ static void witnesses(struct visit *r)
     }
     const uint32_t irq = r->mode & LIVE ? MI_DP : 0;
     if ((r->final_mi & (SP_IRQ | MI_DP)) != irq || r->final_echo & (SP_IRQ | MI_DP) ||
-        s->current != DRAW_END || !r->dpc_terminal.hi || !r->dp_irq.hi)
+        s->current != DRAW_END || !dpc_edges_seen)
         r->flags |= BAD_DP;
     if (r->flags & BAD_DP)
         return;
@@ -474,7 +474,7 @@ static bool measure(struct visit *r)
     r->ri_after = refresh_read(0xa4700010u);
     if (vi[9] || ai[2] || ((r->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_SETUP;
-    witnesses(r);
+    witnesses(r, 0x37c, r->dpc_terminal.hi && r->dp_irq.hi);
     return true;
 }
 
@@ -516,27 +516,34 @@ static void score(struct accu_result *result, struct visit *r)
     }
 }
 
-static void test(struct accu_result *result)
+static bool begin(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
-        return;
+        return false;
     }
     if (get_memory_size() != 0x800000u) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
-        return;
+        return false;
     }
     if (ai[1] || (ai[3] & 0xc0000000u) ||
         ((refresh_read(0xa4600010u) | refresh_read(0xa4800018u)) & 3u)) {
         accu_skip(result, ACCU_SKIP_TARGETED);
-        return;
+        return false;
     }
     if (!accu_probe_claim_rdp_sp_video(result))
-        return;
+        return false;
     saved_ai = ai[2];
     rdp_live = false;
     accu_on_cleanup(restore);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    return true;
+}
+
+static void test(struct accu_result *result)
+{
+    if (!begin(result))
+        return;
     const unsigned profile = accu_test_argument();
     const uint32_t start = count();
     memset(&PACKET, 0, sizeof PACKET);
@@ -583,7 +590,12 @@ static void test(struct accu_result *result)
 static const uint32_t parameters[] = {0, 1, 2};
 static const struct accu_parameters options = {.values = parameters, .value_count = 3};
 const struct accu_test_meta accu_meta_4013 = {.parameters = &options};
+
+#include "rdp_wrap_overlap.inc"
+
 ACCU_TEST_TABLE(accu_rdp_short_wrap_tests) = {
     ACCU_EXPANSION_TEST(ID, "rsp.short-wrap-prior-rdp", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4013),
+    ACCU_EXPANSION_TEST(SWR_ID, "rdp.short-wrap-overlap (Count)", swr_test,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4014),
     {0},
 };
