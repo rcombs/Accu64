@@ -1919,4 +1919,4 @@ ID | Test | Run | Registration
 4030 | si.packet-service-grants | [`si_packet_grants`](../src/si/si_packet_grants.c#L430) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L520)
 4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L440) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)
-4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L506) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L564)
+4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L525) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L583)

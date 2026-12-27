@@ -20,7 +20,7 @@ enum {
     IRA = 0xa4700010, RI_BANK = 0x10000, RI_ENABLE = 0x20000,
     DP_START_PENDING = 0x400, DP_END_PENDING = 0x200, DP_BUSY_MASK = 0x740,
     SP_IRQ = 1, DP_IRQ = 0x20, LIMIT = 20000,
-    BAD_SETUP = 1, BAD_CLOCK = 2, BAD_SP = 4, BAD_WORD = 8, BAD_DP = 16,
+    BAD_SETUP = 1, BAD_CLOCK = 2, BAD_SP = 4, BAD_WORD = 8, BAD_DP = 16, BAD_BRIDGE = 32,
 };
 enum { DRY, IN, OUT, IN_QUEUE, OUT_QUEUE, XBUS, MAPPED, FETCH_DRY, FETCH_SAME, FETCH_OTHER, MODES };
 enum { CPU_DONOR, CPU_READ, CPU_WRITE, CPU_CURSOR, CPU_STATUS, CPU_DISJOINT, CPU_OPPOSITE,
@@ -375,6 +375,24 @@ static uint32_t check_clock(const struct row *r, uint32_t origin)
            ? BAD_CLOCK : 0;
 }
 
+static uint32_t check_bridge(const struct row *r)
+{
+    /* These two apertures have one CPU LW and a neutral RSP slot.
+       They score the bridge reply, independent of the local data tag. */
+    static const struct { uint8_t first, last; } early[] = {
+        [DRY] = {15, 18}, [IN] = {74, 88}, [OUT] = {65, 78},
+        [IN_QUEUE] = {70, 85}, [OUT_QUEUE] = {62, 76},
+    };
+    if (r->mode > OUT_QUEUE || r->cpu != CPU_READ || r->rsp != RSP_DONOR)
+        return 0;
+    const uint32_t width = r->trace.tap.hi - r->trace.tap.lo;
+    if (r->cut == CPU_FIRST_CUT)
+        return width < early[r->mode].first || width > early[r->mode].last ? BAD_BRIDGE : 0;
+    if (r->cut == CPU_LAST_CUT || r->cut == RSP_LAST_CUT)
+        return width < 15 || width > 18 ? BAD_BRIDGE : 0;
+    return 0;
+}
+
 static void observe(struct packet *p, unsigned mode, unsigned placement, unsigned cut, struct actor actor)
 {
     if (p->flags & (BAD_SETUP | BAD_SP | BAD_DP))
@@ -463,7 +481,7 @@ static void observe(struct packet *p, unsigned mode, unsigned placement, unsigne
     if (r->mi_after_ack & (SP_IRQ | DP_IRQ))
         r->flags |= BAD_SP;
     r->ri_after = REG(IRA);
-    r->flags |= check_clock(r, p->origin) | check_observation(r);
+    r->flags |= check_clock(r, p->origin) | check_observation(r) | check_bridge(r);
     p->flags |= r->flags;
 }
 
@@ -487,7 +505,8 @@ static void sweep(struct packet *p, bool compact)
                 for (unsigned k = 0; k < n; ++k) {
                     const struct actor actor = actors[order(k, n, reverse)];
                     if (compact && (actor.cpu > CPU_WRITE || actor.rsp == RSP_CURSOR ||
-                        (!is_fetch(mode) && !is_dp(mode) && actor.cpu != CPU_WRITE && actor.rsp != RSP_WRITE)))
+                        (!is_fetch(mode) && !is_dp(mode) && actor.cpu != CPU_WRITE &&
+                         actor.cpu != CPU_READ && actor.rsp != RSP_WRITE)))
                         continue;
                     if (!is_fetch(mode) && !is_dp(mode) && actor.cpu >= CPU_STATUS &&
                         cut != 3 && cut != 6)
@@ -518,7 +537,7 @@ static void local_port(struct accu_result *result)
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
-    p->version = 3;
+    p->version = 4;
     p->profile = accu_test_argument();
     p->stride = sizeof *p->rows;
     p->cpu_entry = pc(accu_slp_cpu);
@@ -547,7 +566,7 @@ static void local_port(struct accu_result *result)
         accu_install_code(CODE, accu_slp_cpu, bytes);
         const bool compact = !p->profile || p->profile == ACCU_RECIPROCAL_COMPACT;
         sweep(p, compact);
-        if (!p->flags && p->count != (compact ? 102u : ROWS))
+        if (!p->flags && p->count != (compact ? 117u : ROWS))
             p->flags |= BAD_SETUP;
     }
     p->elapsed = TICKS_READ() - start;
