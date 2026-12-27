@@ -1,0 +1,24 @@
+#ifndef ACCU64_SP_LOCAL_PORT_LAYOUT_H
+#define ACCU64_SP_LOCAL_PORT_LAYOUT_H
+
+#define SLP_RSP_ENTRY 0x700
+#define SLP_RSP_SLOT 0xd80
+#define SLP_RSP_REPLY 0xe00
+#define SLP_FETCH 0x200
+#define SLP_COOKIE 0x6b3c
+#define SLP_RSP_DONE 0x7251
+
+#define SLP_TARGET 0
+#define SLP_AGE 4
+#define SLP_ORIGIN 8
+#define SLP_PHASE 12
+#define SLP_RELEASE 16
+#define SLP_OFFER_REG 20
+#define SLP_OFFER_WORD 24
+#define SLP_NEXT_MEMORY 28
+#define SLP_NEXT_DRAM 32
+#define SLP_NEXT_LENGTH 36
+#define SLP_CPU_TAG 40
+#define SLP_OFFER_LEAD 44
+
+#endif
