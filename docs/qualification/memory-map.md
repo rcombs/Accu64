@@ -481,6 +481,47 @@ raw packets and per-visit timings are archived under
 `Accu64Validation/runs/sp-imem-store-phase-9b383a8dab23-scoped/`.
 [Fixture and decoder](../memory-map.md#sp-store-timing-after-multu)
 
+## Paired CPU reads from halted SP memory
+
+The two #4008 SRP1 orders cover 384 visits each on direct
+SummerCart64 NTSC Expansion Pak cold boots. The same absolute
+timing table applies to adjacent loads and loads with one
+intervening NOP, to the same word and the adjacent word,
+and to data in either DMEM or IMEM.
+
+| Groups | Both NOP | First LW | Second LW | Both LW |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 455 | 482 | 482 | 509 |
+| 8 | 2135 | 2351 | 2351 | 2567 |
+
+These are enclosing CPU-clock totals at opening phases 0 and 3.
+Subtract one clock at phases 1 and 4 and two clocks at phases
+2 and 5. The second load adds 27 CPU clocks per group,
+the same cost as its slot-matched isolated load. The
+interaction is zero in all cells. The eight-group holdout
+also reproduces the 30-clock slope per added instruction in
+the NOP control. The BCD1 response-spacing pairs motivated this
+fixture. The timed calls establish the cost of these specific
+LW sequences, while identifying the instructions that produced
+the BCD1 trace would require opcode evidence.
+
+Both scout orders and both scored orders agreed on every
+clock and value witness. The #1491 sampler's opening bracket
+spanned 96–131 Count from the rising BANK edge. The latest
+post-close RI sample was within 1,572 Count of that rise,
+before the next transition at H_SYNC 3093. The compact
+Default row passed in 185.513 ms against its 200 ms
+preflight budget. Its selected cold scope reproduced all
+288 SNL1, 456 PSDT and 96 SPU1 visits. Both STP1 orders
+reproduced all 480 archived timing and value tuples apiece.
+
+The request SHA-256 is
+`99224341320baed1163e962afe005bb91e781388dac2b5efe78d8db7d54a8dca`.
+The ROMs, raw phase observations, original-console receipts,
+and pinned native comparisons are in
+`Accu64Validation/runs/sp-local-read-pairs-f033f7fc87ea-scoped/`.
+[Fixture and decoder](../memory-map.md#paired-cpu-reads-from-halted-sp-memory)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM

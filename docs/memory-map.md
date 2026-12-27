@@ -442,6 +442,40 @@ python3 -B tools/check_sp_store_phase.py forward.bin reverse.bin --reciprocal --
 [VR4300 MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
 [Original-console qualification](qualification/memory-map.md#sp-store-timing-after-multu)
 
+#### Paired CPU reads from halted SP memory
+
+#4008 selectors `0x0e` and `0x0f` run SRP1 in opposite orders.
+The CPU issues instructions from SP IMEM at `0xa4001800`
+with the RSP halted, DMA idle, and scanout closed. Each group
+has a first LW slot and two possible second LW slots. NOP
+fills every unused slot. The two loads have independent
+destination registers and read either the same word or adjacent
+words at bank-relative offsets `0xa00` and `0xa04`. The
+destination registers feed a running witness after a fixed
+sequence of non-consuming slots. HI and LO retain the last
+two values, including seed values for omitted loads.
+
+The copied #1491 sampler brackets the call with Count triplets
+and gates all six openings using the guarded DPC origin. It
+waits for an RI BANK rise before opening, and the post-close
+BANK and Count readback checks that the call stayed inside the
+same refresh interval. Each cell uses a single group or eight
+unrolled groups with the same operations per group. The ROM
+checks exact clocks, the returned values, and both banks'
+data and guards. It also checks the interaction between the
+reads at each measured phase, using both loads minus each
+single load plus the NOP control.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-read-pairs-a.z64 4008 e
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-read-pairs-b.z64 4008 f
+python3 -B tools/check_sp_read_pairs.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/memory-map.md#paired-cpu-reads-from-halted-sp-memory)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
