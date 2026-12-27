@@ -1495,6 +1495,65 @@ python3 -B tools/check_dbus_reply.py capture.bin --check
 `RUN 4021` selects the compact Default matrix. Parameters 1 and 2
 run the full sweep in reciprocal starting orders.
 
+### Early command visibility and a pending cartridge reply
+
+CBS1 (4032) separates an empty DPC command from three data paths.
+A scalar cartridge-header LW uses the stock Domain 1 LAT or
+LAT +32. The same slot can read MI_VERSION or run a register-only
+sham. The CPU records its actual opening, dependent return and
+Cause around the access. A posted CPU DPC_END, an unchanged
+FREEZE command and an MI mask write have separate control cases.
+
+The independent PI case uses an 8-byte ROM-to-RDRAM transfer.
+It stages guarded old data at `0x1b6480` and records PI_STATUS,
+the last destination word and raw MI.PI at separate openings.
+CPU DPC_END offers span the accepted transfer and the late
+reply window. In these visits the RSP observes the DPC's END
+register, then publishes the observation before BREAK. The
+marker and the settled START, END and CURRENT verify the route.
+The MTC0 DPC_END arm supplies a different producer during the
+scalar LW. The RSP-to-DPC route is a private-path control.
+[RCP interconnect, Figure 6A](https://patents.google.com/patent/US6593929B2/en)
+
+The DPC starts with CURRENT at `0x1b6300` and a distinct staged
+START at `0x1b6308`. The active END equals that staged START.
+FREEZE remains active so the test has no mapped command fetch or
+FullSync side effect. The CPU write aperture measures issue.
+The RSP readback and sticky interrupt give independent bounds
+on visible acceptance. PI acceptance, data publication, raw
+MI.PI and CPU dependent return remain distinct observations.
+
+The data-conflict arm uses the same RSP offer PC for an incoming
+or outgoing qword at `0x1b6400`, with DMEM `0x180`. Primers at
+`0x1b6500` and `0x1b6d00` change the physical page while keeping
+the offset and payload fixed. Separate visits observe incoming
+local data, SP BUSY, or outgoing RDRAM data. The fixture keeps
+the solo launch and the command-sham visits.
+[RSP Programmer's Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The copied CPU worker at `0x801a8000` warms itself and its trace
+before the rising RI BANK bracket. The guarded DPC reference
+gates SP release and a Count triplet retains its phase. The
+worker records the CPU offers and observations relative to that
+release. VI is stopped after an empty field, and automatic RI
+refresh stays enabled. Count increments at half the CPU clock.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Run parameters 1 and 2 for the reciprocal sweep. Default uses
+the same worker and a small set of stable controls. Exact bytes,
+route state, settled IRQ, ACK and guards are scored in the ROM.
+With initial Domain 1 `40/12/07/03`, the graded early command
+and sham require an RSP observation before a PI_STATUS read
+that still shows DMA_BUSY. The command must show the changed
+END and the sham must show the original. The decoder retains
+signed contrasts and the observation apertures close to the
+reply boundary.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cbs1.z64 4032 1
+python3 -B tools/check_cross_bus_service.py capture.bin --check
+```
+
 ### RDRAM parcel yield and follower readiness
 
 **#4024 RPY1** keeps the INC2 dependent LW and the RSP length-write
