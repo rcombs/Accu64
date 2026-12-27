@@ -895,15 +895,52 @@ Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
 cover both Count halves and all three RCP-clock residues. The ROM
 checks isolated reads of SP_STATUS, SP_DMA_BUSY, DMEM and IMEM,
 dependent two-load and 32-load sequences in both memory banks, and
-matched register-only shams. It anchors the slow residue to the
-27-clock DMA_BUSY return in the same run because writes to CP0
-Count can relabel the physical RCP phase. Both Count halves in
-each visit must agree on this residue. The ROM checks the timing
-minimum per phase and retains slower train returns in the packet.
+matched register-only shams. SPR1 version 2 measures the opening
+relative to the independent DPC origin and a fresh rising RI BANK
+bracket. The original short-arm timing limits apply to every visit.
+The ROM checks the train floor per visit and retains each elapsed
+sample in the packet.
 
 `tools/check_sp_read_phase.py` decodes the opening and closing
-witnesses, returned values and matched pairs. Plain `RUN 1492`
-continues to select the repeated LW and SW issuer test.
+witnesses, returned values and matched pairs from both SPR1
+packet versions. Plain `RUN 1492` selects the repeated LW and SW
+issuer test.
+
+#### SP read residue and the adjacent consumer
+
+The #1492 SPR2 selectors `0x3` and `0x4` sweep the six
+CPU/RCP opening phases in reciprocal visit orders. A settled
+DPC read reference defines the phase independently of the
+tested SP addresses. The cached sampler fills its whole
+instruction image before bracketing a rising RI BANK edge.
+The phase gate runs after a short dwell with refresh enabled,
+halted and DMA-idle SP, and VI stopped after an empty field.
+
+The opening and closing Count triplets surround the same
+instruction addresses in every arm. The first LW reads DMEM,
+IMEM, SP_STATUS, SP_DMA_BUSY or SP_DMA_FULL. Its XOR uses the
+result immediately or after a NOP, or uses a preloaded value.
+The pair arms put a NOP and two address operations between
+the LWs. Bit 2 from the first word selects either the same
+address or the preceding word. The independent pair derives
+the same address from a preloaded copy. Each sham replaces
+the corresponding LW with a register copy at the same slot.
+
+The ROM uses both Count halves to score the exact elapsed
+CPU clocks for every visit. It checks the measured phase,
+RI bracket, both returned words, the XOR result, and the
+prepared SP memory and guards. It preserves the raw stamps
+and values in the SPR2 packet. The Count rate and adjacent
+load-use interlock are described in the VR4300 manual.
+[Load interlock, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-read-residue.z64 1492 3
+python3 -B tools/check_sp_read_residue.py mailbox.bin --check
+```
+
+[Console qualification](qualification/memory-map.md#sp-read-residue-and-the-adjacent-consumer)
 
 ## Uncached RDRAM opcode timing within a VI line
 
