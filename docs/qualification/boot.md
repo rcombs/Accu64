@@ -387,6 +387,44 @@ manifest, signed intervals and startup transcripts are in
 [Count test in the suite](../boot.md#cp0-count-writes-and-deadlines)
 
 
+## Cold IPL3 automatic refresh origin
+
+The #1355 diagnostic IPL3 passed four SummerCart64 direct cold boots
+on the NTSC Expansion Pak console in 1, 2, 2, 1 selector order.
+Each packet kept the normal runtime Count arms, the original IPL3
+Count reset, and 192 RI reads. VI_CONTROL and V_SYNC were zero,
+H_SYNC was 2047 and the enable word was `0x007e3634`. The two ROMs
+differed only in the last selector byte. With the option off, the
+stock loader rebuilt byte for byte and the compact #1355 row passed.
+
+The pre-reset register loop ran from SP DMEM. From the start of the
+wait through the pre-reset stamp the hardware captured 45–46 Count
+in selector 1 and 1,005–1,006 in selector 2. The attested PIF-boot
+Mupen reference passed both exact ROMs and measured 62 and 962 Count.
+The earlier cartridge-fetch loop quantized the delay to 1,296 added
+Count on both platforms.
+
+The independent #174 CPU/VI measurement translates to a 2048-clock
+horizontal period of 1971.96879–1972.02418 Count on the console.
+With that interval, all four boots share a feasible BANK phase after
+restoring the actual pre-reset Count. There is no joint fit in the
+post-reset clock, after restoring only the measured wait, or relative
+to refresh enable even after allowing the full enable/readback
+uncertainty. Three boots each show one intervening whole-period hole.
+The earliest aperture of the fourth permits either zero or one hole.
+The archived brackets retain both possibilities. Mupen also admits
+a shared phase with the pre-reset Count restored.
+
+The unmodified #1355 scope first read 7,771,675 Count on the console
+and 7,372,339 in PIF-boot Mupen. The 399,336 Count difference is
+already present at IPL3 entry. Both saved zero after the Count write.
+The initial absolute difference locates the discrepancy in the
+observed boot timeline without identifying its cause.
+
+The ROMs, raw packets, launcher receipts, joint fits and independent
+clock control are archived under
+`Accu64Validation/runs/boot-count-refresh-origin-93627fdc4747-scoped/`.
+
 ## SBP1 first direct PIF return phase
 
 [#559 parameter 0x28](../boot.md#first-direct-pif-read-after-the-ipl3-count-reset)

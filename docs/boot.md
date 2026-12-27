@@ -295,6 +295,43 @@ Retrieve the packet with `RAW 1355` and decode it with
 `python3 tools/check_boot_count.py report.bin`.
 [Earlier half-second guard measurements](qualification/boot.md#ntsc-boot-count-and-the-half-second-guard)
 
+### First automatic refresh after the IPL3 Count reset
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=1` for the diagnostic IPL3.
+Use a direct cold NTSC boot with the scoped ROM selection set to #1355
+parameter 1 or 2. Parameter 1 adds no wait. Parameter 2 waits for
+900 Count in a register-only loop before the existing Count reset.
+The exact wait through the pre-reset stamp is in the packet. The
+selector is in the final ROM word, outside the loader.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 refresh-a.z64 1355 1
+python3 -B tools/scope_mailbox.py select accu64.z64 refresh-b.z64 1355 2
+```
+
+Stage 1 records the original automatic refresh enable store and its
+posted-write readback, then reads RI_REFRESH 191 more times. It uses
+the inherited H_SYNC and V_SYNC and requires stopped VI, halted SP
+and idle SP DMA. It buffers the short sequence in IMEM before copying
+it to the reserved loader snapshot in RDRAM. RDRAM calibration and the
+refresh control word use the ordinary loader settings. The cold scope
+includes the standard Count report and scores its existing reset and
+deadline checks, the loader ledger, timestamp order and register
+readbacks. Absolute boot times, BANK phase and the observed number of
+transitions are diagnostic.
+
+Extract the BCR1 payload from each boot and pass them in capture order
+to `tools/analyze_boot_refresh.py --period LOWER UPPER`, with period
+bounds in Count taken from a separate line-rate measurement. The
+decoder keeps both read brackets and complete RI words. It tests for a
+common period and phase on the post-reset clock, with the measured wait
+restored, and with the full pre-reset Count restored. The enable-relative
+comparison also allows the full enable-store/readback uncertainty.
+Gaps may span multiple opportunities. A read can suppress a BANK
+toggle, and the first read by itself gives no transition bracket.
+[RI polling controls](refresh.md#isolated-bank-observer) ·
+[Original-console qualification](qualification/boot.md#cold-ipl3-automatic-refresh-origin)
+
 ### First direct PIF read after the IPL3 Count reset
 
 A cold selection of #559 parameter `0x28` captures an idle
