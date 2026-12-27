@@ -1291,6 +1291,46 @@ python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json de
 
 [Console qualification](qualification/si.md#direct-pif-reads-during-a-posted-write)
 
+### Direct PIF access versus SI DMA
+
+**#4035 PDA1** uses terminated, command-free 64-byte packets. A PIF
+guard word has the same value in both packets. WR64B changes one
+ordinary focus word and leaves its neighbor intact. RD64B copies
+all words into a private destination with leading and trailing
+guards. A direct SW targets either ordinary word. A separate
+posted-write arm pairs that SW with a later LW or state probe.
+
+The copied CPU worker warms its complete code and live record
+before the dependent PIF guard read. The guard's close triplet
+supplies both Count halves and a serial reference. The worker
+gates the subsequent operations from that close. If a blocking LW
+consumes the delay to a second offer, the worker advances the
+second slot by whole serial periods and records its realized
+opening. The guarded DPC origin in the packet supplies the CPU/RCP
+residue. The fixture stages both packets before the guard, stops VI
+after an empty field, and keeps stock refresh enabled.
+[VR4300 User's Manual §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The two reciprocal scopes reverse the visit list. DMA-first
+visits test a PIF LW, a direct SW, or an independent one-shot
+observation of SI_STATUS, raw MI.SI, the cursor or RDRAM data.
+Different visits sample PIF return and RDRAM visibility. An SI_STATUS
+check withholds DMA during a preceding posted write. When SI error
+starts clear, it also withholds the direct SW during an already active
+DMA. This preserves the sticky latch. The same SW collision remains
+available when the latch is already set by an earlier test. The SW
+close brackets CPU issue. Terminal idle, PIF word visibility and the IRQ
+each have their own observations.
+
+The ROM checks the phase, the entire guarded packet, the final SI
+cursor and interrupt state, and the restoration of the saved PIF words
+and SI state. An early dependent LW in each DMA arm must exceed its
+same-phase idle control by 1,024 CPU clocks. Later timings remain in
+the packet. A single IRQ sampled while a direct SW and DMA are both
+outstanding allows either access as its source.
+
+[Console qualification](qualification/si.md#pda1-direct-pif-access-versus-si-dma)
+
 ### Posted PIF data-read return aperture
 
 Use `RUN 559 00000014` followed by `RAW 559` for version 5 of the

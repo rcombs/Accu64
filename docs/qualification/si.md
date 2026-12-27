@@ -4214,3 +4214,108 @@ The exact addressed request SHA-256 is
 `bfcf3cc32cad4fb898c1f7fed04a655f75a1adc291b0e14d931eefad229623b6`.
 The qualification archive is
 `Accu64Validation/runs/rdram-si-packet-service-grants-0955a3f34504-scoped/`.
+
+## PDA1 direct PIF access versus SI DMA
+
+#4035 uses an aligned 64-byte SI destination at physical `0x20ec40`
+and a separate guarded WR64B source at `0x20ebc0`. The two packets
+terminate before the first Joybus channel. Their control byte stays
+zero throughout the measured operations. The word-1 tags are
+`b8972df1` for the old packet, `3e85ca67` for the WR64B upload and
+`7d4b2a69` for the direct store. The neighboring PIF word keeps
+its separate tag unless selected as the ordinary store target.
+
+The dependent word-6 read of PIF RAM supplies the serial reference.
+Count triplets record the three actual issue and dependent-use
+brackets as applicable. The worker is installed at `0x801ea000`,
+with the warmed live record at `0x801eb000`. The operations issue
+at `0x801ea0f4`, `0x801ea1fc` and `0x801ea2a4`. The guarded DPC
+origin labels the CPU/RCP phase of the compact and full paths.
+The worker acquires the serial reference after all dynamic
+instruction patching and staging. On the original console VI was
+stopped with H_START zero, V_START `03ff0000` and H_SYNC `c15`.
+RI kept stock REFRESH `7e3634` apart from BANK, MODE `e`,
+CONFIG `20` and SELECT `14`.
+
+The first cold collision scout entered with SI error clear. At
++96 CPU clocks from RD64B issue, a direct SW retired at the CPU
+without changing the PIF word. The RD64B destination retained the
+old tagged word and the complete guarded packet. A separate
+one-shot SI_STATUS aperture in the same schedule reported
+`0x149`. Raw MI.SI was still clear at the corresponding early
+cut. ACK cleared MI.SI after DMA completion, and SI error
+remained set after restoration of the PIF data. The scout packet
+retains this clear-to-set transition. The final test protects a
+clear latch with a one-shot busy interlock before the second
+offer. An independently inherited error latch makes the
+DMA-first collision eligible without changing the saved state.
+
+Both protected reciprocal cold boots passed all 607 visits. Each
+withheld 36 direct SW offers behind a busy DMA and 12 DMA offers
+behind a busy direct SW. The early matched dependent load took
+16,224–16,416 CPU clocks more than its quiet control after RD64B
+and 6,048–6,336 more after WR64B. In the read-first visits whose
+original deadline fell within the load, the DMA issued 248–296
+CPU clocks after the load's dependent-use stamp.
+
+These per-visit bounds use CPU clocks from the issue instruction
+for the first DMA, at SI guard phase 0 and the matched RCP phase.
+The lower limits come from a negative one-shot observation and
+the upper limits from a positive one on an independently staged
+visit. The first RD64B destination word bounds publication of
+the block containing it.
+
+| Observable | Forward | Reverse |
+| --- | ---: | ---: |
+| RD64B first tagged RDRAM word | (10,560, 10,691] | (10,656, 10,787] |
+| RD64B first idle SI_STATUS | (13,056, 13,465] | (13,056, 13,465] |
+| RD64B first raw MI.SI | (13,056, 13,454] | (13,056, 13,454] |
+| WR64B first idle SI_STATUS | (4,608, 5,305] | (4,608, 5,305] |
+| WR64B first raw MI.SI | (4,608, 5,294] | (4,608, 5,294] |
+
+The first RD64B word was visible at least 2,269 clocks before a
+matched cut that still saw MI.SI clear. The WR64B cursor already
+read source +56 at the 4,608-clock cut, while the separate status
+and MI reads still saw busy and no IRQ. The early focus-word LW
+returned the upload tag only after the endpoint released the CPU
+access. The cursor and data changes leave room between RDRAM
+service, terminal SI state, and the CPU reply. The packet cannot
+place the exact wire sample or the moment the PIF word changed
+inside the blocked LW. Idle and raw MI.SI brackets overlap for
+both DMA directions.
+
+Two supplemental powered-off boots each ran #502 before dispatching
+one reciprocal schedule. Both finished 607 visits with SI error
+set at entry and still set at exit. The offered direct store left
+the old RD64B word in both PIF RAM and the destination at +12,864
+CPU clocks and earlier sampled cuts. At +18,432 clocks the PIF
+word changed to the direct-store tag and the earlier RD64B result
+stayed old. The WR64B focus word kept the upload tag at +4,608
+clocks and admitted the direct-store tag at +5,472. In the reverse
+order, the busy interlock withheld DMA behind the posted write.
+Once idle, RD64B copied the posted store tag and WR64B replaced
+the ordinary PIF words with its upload packet.
+
+Both cold and warm compact runs passed all 40 visits. After #1041
+and SIPR, USB dispatch to PDA1 test end took 94.007 ms. SIPR
+`559/14` passed its 42 visits. PSP1 `2433/06` passed its 512 visits,
+and 74 cohorts retained an interior RSP progress witness.
+
+The ares `a487` executable SHA-256 is
+`1e374f868219c0596d64b518b4ca020989e73090deb598e37bd80ec97e8d8ebf`.
+The Mupen64Plus `m487` manifest SHA-256 is
+`eaf4e6a16e7e6ab271d967f33157ca888515f9358fef5f35937ed0c48d6bb3b3`.
+Both replays of each direction returned all 607 visits. Both
+engines failed the eight early read-delay checks. They returned
+tagged PIF reads during active SI DMA in about a dozen CPU clocks
+on those cuts. The original console held the dependent LW until
+after DMA service. The emulator timings remain reference
+diagnostics.
+
+The addressed request SHA-256 is
+`5bc96c4aa046ef82c937e0c84ca1e645caf3c8535dd6ff0f3d29111fe8891a15`.
+The unselected qualification ROM SHA-256 is
+`4f4bf4938f28f0e23e70d8a05ef8665ce392fa3ba5cec4e58bb66f50d8ffae6f`.
+ROMs, reciprocal captures and signed apertures are under
+`Accu64Validation/runs/si-pif-direct-versus-dma-priority-scoped/`.
+[Fixture](../si.md#direct-pif-access-versus-si-dma)
