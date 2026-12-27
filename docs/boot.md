@@ -554,6 +554,49 @@ python3 -B tools/check_boot_auto_mode.py mailbox.bin --check
 
 [Original-console qualification](qualification/boot.md#automatic-mode-search-cuts)
 
+#### IPL3 MODE publication boundaries
+
+#1355 selectors `0d` through `1a` append the AUB1 boundary record to
+BCD1 v6. The existing opt-in loader computes the same per-chip
+training targets and searches and restores the same AUTO commands.
+The bracketed leaf runs from halted IMEM. It uses the original
+`wait(0x100)` instruction loop in DMEM and calls the original
+MI-gated MODE read routine twice. It saves both returned words
+after the closing Count tap. The second word supplies the six-bit
+decision, just as it does in v5.
+
+Every selector runs the same linked leaf. Before calibration the
+loader selects at most one matched slot to hold a Count read. No
+slot moves the store, the wait, either read, or a consumer. The fixed
+brackets mark the opening before the store, the end of the store
+region, the return from the wait and the close after the second
+read's decode. Only code 8 is retained for each installed chip
+that reaches it.
+
+| Selectors | Slot |
+| --- | --- |
+| `0d`, `0e` | Untapped and register sham before the MODE store |
+| `0f`, `10`, `11`, `12` | Two and one instructions before, then one and two after the store |
+| `13`, `14` | Wait call delay slot and first optional slot after the wait return |
+| `15`, `16` | Before and after saving the first gated read's return |
+| `17`, `18`, `19`, `1a` | Three adjacent slots at the second gated read's return, then after saving its word |
+
+The ROM checks the halted SP setup, the selected tap's enclosing
+interval, the original ordered search, the second raw word's
+six-bit decision and the restoration. The marks share the early
+IPL3 Count reset epoch. They retain Count resolution and the
+elapsed durations remain observations. Part of each elapsed
+interval includes the fixed instructions reserved for the tap sweep.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 auto-untapped.z64 1355 0d
+python3 -B tools/scope_mailbox.py select accu64.z64 auto-return.z64 1355 17
+python3 -B tools/check_boot_auto_mode.py mailbox.bin --check
+```
+
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/boot.md#automatic-mode-publication-boundaries)
+
 ### Application-side refresh budget
 
 On the diagnostic loader, cold NTSC #1355 selectors `20` and `21`
