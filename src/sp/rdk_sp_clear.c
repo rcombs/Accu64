@@ -319,4 +319,3 @@ void accu_rdk_sp_clear(struct accu_result *result, unsigned arg)
 finished:
     accu_exact_scored(result, RAW.flags, BAD_TIMING);
 }
-
