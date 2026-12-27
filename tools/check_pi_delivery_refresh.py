@@ -16,7 +16,7 @@ HEADER = Struct(">37I")
 ROW = Struct(">27I")
 BUFFER = 128
 FULL_LENGTHS = 32
-QUIET, LATE = 4316, 4342
+LADDER_AGES = {2: (4316, 4342), 3: (4288, 4348)}
 LADDER_CELLS = 2 * FULL_LENGTHS * 2
 COMPACT_CELLS = 4
 ROW_FIELDS = """
@@ -31,14 +31,16 @@ def decode(data):
     words = HEADER.unpack_from(data)
     fields = ["magic", "version", "stride", "expected", "complete", "flags", "order", "elapsed", *HEADER_FIELDS[8:]]
     header = dict(zip(fields, words[:19], strict=True))
-    if header["magic"] != MAGIC or header["version"] not in (1, 2) or header["stride"] != ROW.size:
+    version = header["version"]
+    if header["magic"] != MAGIC or (version != 1 and version not in LADDER_AGES) or header["stride"] != ROW.size:
         raise ValueError("invalid PDR1 header")
     if (header["order"] not in (0, 1) or header["complete"] > header["expected"]
             or len(data) != HEADER.size + header["complete"] * ROW.size):
         raise ValueError("invalid PDR1 size or order")
     header["domain"] = words[19:23]
     header["vi"] = words[23:37]
-    ladder = header["version"] == 2
+    ages = LADDER_AGES.get(version)
+    ladder = ages is not None
     compact = ladder and header["expected"] == COMPACT_CELLS
     if ladder and (header["expected"] not in (COMPACT_CELLS, 2 * LADDER_CELLS)
                    or (compact and header["order"])):
@@ -53,7 +55,7 @@ def decode(data):
             if visit ^ header["order"]:
                 slot = cells - 1 - slot
             length = (slot // 2 % lengths + (FULL_LENGTHS - 1 if compact else 1)) * BUFFER
-            age = LATE if slot & 1 else QUIET
+            age = ages[slot & 1]
             if (row["visit"], row["bytes"], row["delay"], row["length"]) != (visit, length, age, length - 1):
                 raise ValueError(f"invalid PDR1 ladder arm {i}")
             row["window"] = "empty" if slot >= FULL_LENGTHS * 2 else "configured"
@@ -78,8 +80,10 @@ def matching_opening(first, second):
 
 
 def ladder_differences(packet):
-    if packet["header"]["version"] != 2:
+    ages = LADDER_AGES.get(packet["header"]["version"])
+    if ages is None:
         return {}
+    quiet_age, late_age = ages
     rows = {(r["visit"], r["window"], r["bytes"], r["delay"]): r
             for r in packet["rows"] if not r["flags"]}
     age_differences, increments, windows = [], [], []
@@ -87,7 +91,7 @@ def ladder_differences(packet):
     for (visit, window, length, delay), row in sorted(rows.items()):
         beams[window, length, row["beam"]][delay].append(row)
         arrival = row["raw_cause_from_offer"]
-        if delay == LATE and (quiet := rows.get((visit, window, length, QUIET))):
+        if delay == late_age and (quiet := rows.get((visit, window, length, quiet_age))):
             age_differences.append(dict(visit=visit, window=window, bytes=length, beam=row["beam"],
                                         opening=matching_opening(quiet, row),
                                         delta=subtract(arrival, quiet["raw_cause_from_offer"])))
@@ -101,8 +105,8 @@ def ladder_differences(packet):
                                 opening=matching_opening(configured, row),
                                 delta=subtract(arrival, configured["raw_cause_from_offer"])))
     matched = []
-    for (window, length, beam), ages in sorted(beams.items()):
-        for quiet, late in product(ages[QUIET], ages[LATE]):
+    for (window, length, beam), by_age in sorted(beams.items()):
+        for quiet, late in product(by_age[quiet_age], by_age[late_age]):
             opening = matching_opening(quiet, late)
             if opening is not None:
                 matched.append(dict(window=window, bytes=length, beam=beam,

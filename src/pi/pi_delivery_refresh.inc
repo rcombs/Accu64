@@ -12,7 +12,10 @@ enum {
     PDR_LADDER_ID = 2854, PDR_LADDER = 0xc7, PDR_LADDER_REVERSE = 0xc8,
     PDR_BUFFER_BYTES = 128, PDR_BUFFERS = PDR_BYTES / PDR_BUFFER_BYTES,
     PDR_AGES = 2, PDR_WINDOWS = 2, PDR_LADDER_CELLS = PDR_BUFFERS * PDR_AGES * PDR_WINDOWS,
-    PDR_QUIET_AGE = 2158, PDR_LATE_AGE = 2171, PDR_LADDER_SOURCE = 0x1006c980,
+    /* Separate the quiet prefix from the refresh crossover. At 2158
+       Count the old quiet arm could already collide at the final buffer. */
+    PDR_QUIET_AGE = 2144, PDR_LATE_AGE = 2174, PDR_LADDER_SOURCE = 0x1006c980,
+    PDR_FINAL_DELAY_MIN = 40, PDR_FINAL_DELAY_NOMINAL = 60,
 };
 struct pdr_clock {
     uint32_t delay, length, beam, ri_old, ri_new;
@@ -278,15 +281,22 @@ static PDT_CODE void pdr_score_ladder(struct pdr_packet *p, unsigned cells, unsi
                 const unsigned slot = i * PDR_AGES + age;
                 const struct pdr_row *const r = &p->rows[base + (descending ? cells - 1 - slot : slot)];
                 final = r->bytes == PDR_BYTES;
-                const int32_t reference = pdr_prefix_reference(r->bytes) + (final && age ? 60 : 0);
+                const int32_t prefix = pdr_prefix_reference(r->bytes);
+                const bool collision = final && age;
+                const int32_t reference = prefix + (collision ? PDR_FINAL_DELAY_NOMINAL : 0);
+                /* The final refresh wait depends on where the PI reaches
+                   the busy interval. Its fixed upper limit and the
+                   witnessed quiet-to-late minimum are both scored. */
+                const int32_t lower = collision ? prefix + PDR_FINAL_DELAY_MIN : reference - 4;
                 measured[age] = pdr_arrival(r);
-                ACCU_TIMING_WINDOW(measured[age], (struct pdt_band){reference - 4, reference + 6});
+                ACCU_TIMING_WINDOW(measured[age], (struct pdt_band){lower, reference + 6});
                 if (i) {
                     const int32_t step = reference - previous_reference[age];
                     const struct pdt_band increment = {
                         measured[age].lo - previous[age].hi, measured[age].hi - previous[age].lo,
                     };
-                    ACCU_TIMING_WINDOW(increment, (struct pdt_band){step - 6, step + 6});
+                    const int32_t relief = collision ? PDR_FINAL_DELAY_NOMINAL - PDR_FINAL_DELAY_MIN : 0;
+                    ACCU_TIMING_WINDOW(increment, (struct pdt_band){step - relief - 6, step + 6});
                 }
                 previous[age] = measured[age];
                 previous_reference[age] = reference;
@@ -294,8 +304,8 @@ static PDT_CODE void pdr_score_ladder(struct pdr_packet *p, unsigned cells, unsi
             const struct pdt_band late_minus_quiet = {measured[1].lo - measured[0].hi,
                                                      measured[1].hi - measured[0].lo};
             if (final) {
-                accu_timing_at_least(late_minus_quiet.lo, 40);
-                ACCU_TIMING_WINDOW(late_minus_quiet, (struct pdt_band){52, 70});
+                accu_timing_at_least(late_minus_quiet.lo, PDR_FINAL_DELAY_MIN);
+                ACCU_TIMING_WINDOW(late_minus_quiet, (struct pdt_band){PDR_FINAL_DELAY_MIN, 70});
             } else {
                 ACCU_TIMING_WINDOW(late_minus_quiet, (struct pdt_band){-3, 3});
             }
@@ -315,7 +325,7 @@ static PDT_CODE void pdr_ladder_run(struct accu_result *result, bool compact, bo
     const unsigned cells = compact ? PDR_AGES * 2 : PDR_LADDER_CELLS;
     const unsigned lengths = compact ? 2 : PDR_BUFFERS;
     p->magic = PDR_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->stride = sizeof(struct pdr_row);
     p->expected = compact ? cells : PDR_VISITS * cells;
     p->order = reverse;
