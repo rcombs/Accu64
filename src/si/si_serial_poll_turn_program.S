@@ -342,10 +342,29 @@ spt_idle:
      nop
 spt_independent:
     spt_train 0
+
+/* These copied bodies are used only by the SPT1 overlay. */
+    .section .rodata.si_serial_poll_turn_private,"a",@progbits
+    .balign 4
 spt_adjacent:
     spt_train 1
 spt_separated:
     spt_train 2
+
+/* SIQ1 uses the SPT1 wrapper and body PCs. This table supplies the
+   auxiliary read, the issue-slot witness and the uncached row primer. */
+    .pushsection .rodata.si_serial_first_return_ops,"a",@progbits
+    .balign 4
+    .globl siq_opcodes
+siq_opcodes:
+    lui     $t8,0xa460
+    lw      $t2,20($t8)
+    ddivu   $zero,$s2,$s2
+    mflo    $t2
+    mfc0    $t0,$9
+    mfc0    $t1,$9
+    lw      $zero,0($s7)
+    .popsection
 
 /* Unroll the four-instruction poll into a finite chain in IMEM.
    An idle branch goes directly to its two-instruction return stub.

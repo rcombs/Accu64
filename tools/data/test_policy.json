@@ -1742,6 +1742,7 @@
     {"id": 4013, "name": "rsp.short-wrap-prior-rdp", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4014, "name": "rdp.short-wrap-overlap (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4015, "name": "rdp.fullsync-during-cached-work (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 4016, "name": "rdp.dpc-clock-fetch-sources (half CPU clocks)", "flags": 16400, "on_demand": true, "expansion": false, "observation": false}
+    {"id": 4016, "name": "rdp.dpc-clock-fetch-sources (half CPU clocks)", "flags": 16400, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 4017, "name": "si.serial-first-return (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false}
   ]
 }

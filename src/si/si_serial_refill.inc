@@ -288,6 +288,7 @@ static void ssf_capture(struct accu_result *result)
 #include "si_serial_sp_fetch.inc"
 #include "si_serial_poll_turn.inc"
 #include "si_sample_aperture.inc"
+#include "si_serial_first_return.inc"
 
 /* Does an accepted direct PIF word change unrelated cache refill after
    the CPU's posted store has drained? Offer real SI block DMA separately
