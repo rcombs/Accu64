@@ -33,10 +33,13 @@
 #define LRP_RDK_CLEAR_FORWARD 0x10
 #define LRP_RDK_CLEAR_REVERSE 0x11
 #define LRP_RDK_CLEAR_COMPACT 0x12
+#define LRP_RDK_WRITE_FORWARD 0x13
+#define LRP_RDK_WRITE_REVERSE 0x14
 
 #ifndef __ASSEMBLER__
 struct accu_result;
 void accu_rdk_sp_clear(struct accu_result *, unsigned argument);
+void accu_rdk_sp_write_service(struct accu_result *, unsigned argument);
 #endif
 
 #endif
