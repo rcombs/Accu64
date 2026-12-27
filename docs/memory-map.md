@@ -1199,6 +1199,41 @@ python3 -B tools/check_ifetch_count_branch.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory-map.md#free-running-count-branch-interval)
 
+#### Store spacing after a free-running SP Count read
+
+Cold #1457 selectors `0x34` and `0x38` run CSS1 in reciprocal order.
+Both use CBI1's no-spin prefix, fixed SCR1 caller and ledger, and the
+aligned DMEM and IMEM placements. Each of six DPC-relative opening
+phases crosses the first SW with independent ALU, and the final SW
+with a dependent register copy. The zero-gap block is shared across
+the three sweeps. Each nonzero arm inserts one to three independent
+instructions after the first SW slot, after the final MFC0, or after
+the final consumer. The two DMEM word addresses remain `0xa4000c00`
+and `0xa4000bf8`.
+
+The timed path keeps the closing triplet, late GPR and register-only
+consumer in registers. After the close, the wrapper synchronizes and
+reads the ledger. The guest checks both words, the guards, the
+installed instructions and identical halted DMA-idle SP status.
+RI refresh stays enabled, and the rising BANK bracket constrains
+the pre-launch history. The raw packet keeps the consumer word,
+register copy, late GPR and six triplet reads separately.
+
+The decoder subtracts 30 CPU clocks per inserted instruction from
+the outer span. It subtracts 15 Count per inserted instruction from
+the two observation intervals only when the final MFC0 moves.
+The signed first-SW effect uses the ALU arm from the same bank,
+launch phase, gap and final consumer.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[MFC0](https://hack64.net/docs/VR43XX.pdf#page=469)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-count-store.z64 1457 34
+python3 -B tools/check_ifetch_count_store.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#store-spacing-after-a-free-running-sp-count-read)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
