@@ -432,8 +432,13 @@ static const struct accu_parameter_range parameters[] = {{1, 1, 1, "RI control s
 static const struct accu_parameters parameter_schema = {.ranges = parameters, .range_count = 1};
 const struct accu_test_meta accu_meta_ri_control = {.parameters = &parameter_schema};
 
+#include "ri_pending_boundary.inc"
+
 ACCU_TEST_TABLE(accu_ri_refresh_delay_tests) = {
     ACCU_ON_DEMAND(ID, "ri.refresh-programmed-delay", run, .expansion = 1,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_ri_control),
+    {RPN_ID, "ri.refresh-pending-boundary", rpn_run, .expansion = true,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_reciprocal_scope},
     {0},
 };
