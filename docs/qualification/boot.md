@@ -690,15 +690,55 @@ the same IMEM instruction offsets in a controlled runtime window.
 | Mupen `c00d38e1` | `[15, 30, 15]` | `[15, 0, 15]` |
 
 The exact Compare grade rejects the 31-Count intermediate on six of
-12 first-correction ares rows. Both latest Compare fixes pass every
-Compare row. Corrected Mupen retains a one-Count difference in the
-independent Count cut. The two existing BCD1 scopes and stock compact
-#1355 passed. Their stock and diagnostic loaders match the earlier
+12 first-correction ares rows. Both candidates in that archive match the
+three adjacent Compare deltas. Corrected Mupen retains a one-Count
+difference in the independent Count cut. The two existing BCD1
+scopes and stock compact #1355 passed. Their loaders match the earlier
 BCD1 qualification byte for byte.
 
 Raw captures, ROMs and transport identities are archived in
 `Accu64Validation/runs/boot-compare-return-timing-8d578319c6dc-scoped/`.
 [Fixture and decoder](../boot.md#uncached-imem-compare-return)
+
+### Complete Compare return and store slots
+
+Independent direct SC64 boots passed the tightened selectors 7 and 8
+with all 24 Compare calls at 480, 479, or 478 CPU clocks for realized
+launch residues 0, 1, or 2 modulo three. All 12 Count reset cuts
+retained the original tap tuple, closing on half 1 at 179 CPU clocks
+from the new zero seed.
+
+Selectors `0x09` and `0x0a` passed all 144 visits across both launch
+orders. At every matched phase, DMEM and IMEM have the same
+register-only call time. The table shows the extra CPU clocks from
+adding stores to that call. SW1 through SW4 follow the fourth Count
+tap in program order.
+
+| Store slots | DMEM | IMEM |
+| --- | ---: | ---: |
+| All four | 10 | 27 |
+| Omit SW1 | 7 | 18 |
+| Omit SW2 | 7 | 18 |
+| Omit SW3 | 6 | 18 |
+| Omit SW4 | 10 | 27 |
+
+Omitting SW4 leaves the measured return unchanged in either bank.
+Removing any one of the first three IMEM stores from the four-store
+sequence saves nine CPU clocks at return. Destination words and
+adjacent guards are read after the closing triplet.
+
+The exact forward images reject ares `3ae9d517` and Mupen `c00d38e1`
+on call time. Opening-to-entry Count and Compare taps match.
+Both engines return nine clocks late with all four IMEM stores. Their
+register-only calls match the console. With SW4 omitted, Mupen matches
+the console in all six IMEM phases and ares is 0–1 clocks late. This
+isolates the extra return time to the post-tap store sequence. The
+separate Count-reset tuples and new-epoch closing clocks remain in
+the receipts. BCD1 selectors 5/6 and stock compact #1355 passed.
+
+Exact ROMs, packets, launch receipts and signed native comparisons
+are archived in
+`Accu64Validation/runs/boot-compare-return-tail-fef519ca2060-scoped/`.
 
 ## SBP1 first direct PIF return phase
 
