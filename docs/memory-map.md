@@ -342,6 +342,42 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 
 [Original-console qualification](qualification/memory-map.md#pws1-si-to-dpc-residue-crossover)
 
+#### Default posted-store turn
+
+#4010 runs 42 PWS1 v6 visits in Default on NTSC. It uses the early
+blank-line window and ten-clock rehearsal from #1286's v5 crossover.
+The settled PIF RAM close sets the 96-CPU-clock SI grid and each
+arm covers all six opening offsets from that reference. The two
+locked-window reads and closing Count triplet stay at fixed PCs.
+The DPC read-return witnesses bracket the block and verify a stable
+reference. The SI-to-DPC startup residue is recorded.
+
+For opening index `p` from 0 through 5, the NOP interval is
+`722 - p` CPU clocks.
+Each store must match both its absolute interval and its signed
+contrast with the same-offset NOP.
+
+| Store target | Slot | Required contrast, CPU clocks |
+| --- | ---: | ---: |
+| SP DMEM and IMEM | 1 | 0 |
+| SP DMEM and IMEM | 3 | +6 |
+| KSEG1 RDRAM | 0 | +12 |
+| KSEG1 RDRAM | 3 | +18 |
+
+The ROM checks the returned zeros, store readback, guards, VI
+window, BANK bracket and restored state. SI must be idle and
+preserve its inherited DMA error latch throughout the check.
+The 48 variable timing visits remain observations in #1286
+selectors `0x09` and `0x0a`.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-default-forward.z64 4010 0
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-default-reverse.z64 4010 2
+python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pws1-default-posted-store-turn)
+
 ### Timer EPC before the PIF RAM return
 
 #1286 selectors `0x07` and `0x08` run PZT1 on direct cold
