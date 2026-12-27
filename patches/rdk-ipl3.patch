@@ -700,7 +700,7 @@ index bfd43423..df391ffb 100644
  static void fatal(const char *str)
  {
  #if 1
-@@ -238,7 +258,16 @@ static void fatal(const char *str)
+@@ -238,7 +258,19 @@ static void fatal(const char *str)
  __attribute__((used))
  void stage2(void)
  {
@@ -710,6 +710,9 @@ index bfd43423..df391ffb 100644
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    const bool budget = accu_ipl3_budget_profile(count->magic) && BOOT_BUDGET->magic == ACCU_IPL3_BUDGET_MAGIC;
 +#endif
++#ifdef ACCU64_BOOT_EPOCH
++    const bool epoch_pair = accu_ipl3_epoch_pair(count->magic);
++#endif
 +    count->magic = ACCU_IPL3_COUNT_MAGIC;
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    if (!budget)
@@ -718,7 +721,7 @@ index bfd43423..df391ffb 100644
  
      // Search for the ELF header. We search for a 256-byte aligned header
      // starting at offset 0x1000 in the ROM area (after the IPL3).
-@@ -280,8 +309,22 @@ void stage2(void)
+@@ -280,8 +312,22 @@ void stage2(void)
      data_cache_hit_writeback_invalidate(phdr, PHDR_SIZE * phnum);
  
      // Load all the program headers
@@ -741,7 +744,7 @@ index bfd43423..df391ffb 100644
  
      // Decompression function (if any)
      int (*decomp)(void *inbuf, int size, void *outbuf) = 0;
-@@ -311,7 +354,10 @@ void stage2(void)
+@@ -311,7 +357,10 @@ void stage2(void)
  
          if (!size) continue;
  
@@ -753,7 +756,7 @@ index bfd43423..df391ffb 100644
  
          // Make sure we can do PI DMA
          if ((vaddr % 8) != 0) {
-@@ -334,7 +380,17 @@ void stage2(void)
+@@ -334,7 +383,17 @@ void stage2(void)
          // compressed segments, where sometimes padding cannot be added 
          // without corrupting the decompression.
          int dma_size = size & 1 ? size+1 : size;
@@ -771,7 +774,7 @@ index bfd43423..df391ffb 100644
  
          if (flags & PF_N64_COMPRESSED) {
              // Decompress the segment. paddr contains the output pointer, where
-@@ -342,9 +398,17 @@ void stage2(void)
+@@ -342,9 +401,17 @@ void stage2(void)
              // the DMA is running because decompression functions are supposed to
              // do DMA racing (either that, or just wait for the DMA to finish themselves).
              int dec_size = decomp((void*)vaddr, size, (void*)paddr);
@@ -789,7 +792,7 @@ index bfd43423..df391ffb 100644
  
              // Clear the range of memory [vaddr, vaddr+size] which lies outside
              // of the range [paddr, paddr+dec_size]. That is, any compressed
-@@ -363,7 +427,35 @@ void stage2(void)
+@@ -363,7 +430,35 @@ void stage2(void)
          }
  
          // Wait for the DMA to finish.
@@ -825,7 +828,7 @@ index bfd43423..df391ffb 100644
      }
  
      // Reset the RCP hardware
-@@ -373,8 +465,30 @@ void stage2(void)
+@@ -373,8 +468,35 @@ void stage2(void)
      uint32_t entropy = entropy_get();
      *(uint32_t*)0xA4000004 = entropy;
      *RDRAM_ENTROPY_STATE = entropy;
@@ -841,6 +844,11 @@ index bfd43423..df391ffb 100644
 +        BOOT_BUDGET->transport[2] = boot_budget_count();
 +        stage3(entrypoint, true);
 +    }
++#endif
++#ifdef ACCU64_BOOT_EPOCH
++    /* Both paired scopes defer boot USB setup until the identity line. */
++    if (epoch_pair)
++        usb_init();
 +#endif
      debugf("Boot flags: ", *(uint32_t*)0xA4000000, *(uint32_t*)0xA4000004, *(uint32_t*)0xA4000008, *(uint32_t*)0xA400000C);
  

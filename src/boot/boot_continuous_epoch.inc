@@ -1,5 +1,5 @@
 /* Staged with the opt-in RDK loader. The short SP IMEM leaf has no
-   stack traffic and executes the boot reset once, before RDRAM setup. */
+   stack traffic. Only the uninterrupted arm replaces the Count write. */
 __asm__(
     ".pushsection .accu_boot_refresh,\"ax\",@progbits\n"
     ".balign 4\n"
@@ -18,7 +18,7 @@ __asm__(
        Count write, new Count read and dependent new store. */
     "mfc0 $t5,$9\n"
     "sw $t5,8($a0)\n"
-    "mtc0 $zero,$9\n"
+    "boot_epoch_write: mtc0 $zero,$9\n"
     "mfc0 $t5,$9\n"
     "sw $t5,12($a0)\n"
     "mfc0 $t5,$9\n"
@@ -47,6 +47,9 @@ __asm__(
     "move $t3,$zero\n"
     "move $t6,$zero\n"
     "move $t8,$zero\n"
+    "boot_epoch_write_ops:\n"
+    "mtc0 $zero,$9\n"
+    "or $zero,$zero,$zero\n"
     ".purgem clock_read\n"
     ".set pop\n"
     ".popsection\n"
@@ -54,6 +57,8 @@ __asm__(
 
 extern const uint32_t boot_epoch_image[], boot_epoch_end[], boot_epoch_ops[][4];
 extern const uint32_t boot_epoch_old_a[], boot_epoch_old_b[], boot_epoch_new_a[], boot_epoch_new_b[];
+extern const uint32_t boot_epoch_write[];
+extern const volatile uint32_t boot_epoch_write_ops[];
 
 __attribute__((noipa, far, section(".accu_boot_refresh")))
 static void boot_epoch_reset(volatile struct accu_ipl3_count *count)
@@ -75,11 +80,19 @@ static void boot_epoch_reset(volatile struct accu_ipl3_count *count)
         code[i] = boot_epoch_image[i];
     /* Stage the same four words in both arms, including the writes.
        Keep the read and sham preparation lengths equal. */
-    const uint32_t *const ops = boot_epoch_ops[profile - ACCU_IPL3_EPOCH_CLOCK];
+    const uint32_t *const ops = boot_epoch_ops[profile != ACCU_IPL3_EPOCH_CLOCK];
     code[boot_epoch_old_a - boot_epoch_image] = ops[0];
     code[boot_epoch_old_b - boot_epoch_image] = ops[1];
     code[boot_epoch_new_a - boot_epoch_image] = ops[2];
     code[boot_epoch_new_b - boot_epoch_image] = ops[3];
+    if (accu_ipl3_epoch_pair(profile)) {
+        /* Read both instruction words in both arms. Selection adds no
+           profile-dependent branch or cartridge address before the leaf. */
+        const uint32_t reset = boot_epoch_write_ops[0];
+        const uint32_t keep = boot_epoch_write_ops[1];
+        const uint32_t mask = -(uint32_t)(profile == ACCU_IPL3_EPOCH_UNBROKEN);
+        code[boot_epoch_write - boot_epoch_image] = reset ^ ((reset ^ keep) & mask);
+    }
     asm volatile ("sync" ::: "memory");
     ((void (*)(volatile struct accu_ipl3_count *, volatile uint32_t *, uintptr_t))ACCU_IPL3_EPOCH_CODE)(
         count, trace->old, 0xa4100000u);

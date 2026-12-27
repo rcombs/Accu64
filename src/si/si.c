@@ -1979,6 +1979,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SI_BOOT_PHASE_SCOPE, SI_BOOT_PHASE_SCOPE, 1, "Cold PIF phase"},
     {SBP_ENTRY_CONTROL_SCOPE, SBP_ENTRY_READ_SCOPE, 1, "ELF-entry PIF anchor"},
     {ACCU_IPL3_EPOCH_CLOCK, ACCU_IPL3_EPOCH_CONTROL, 1, "IPL3 Count epochs"},
+    {ACCU_IPL3_EPOCH_RESET, ACCU_IPL3_EPOCH_UNBROKEN, 1, "IPL3 Count reset pair"},
     {PWC_SCOPE, PWC_SCOPE, 1, "PIF store clock"},
     {SCB_FORWARD, SCB_REVERSE, 4, "Cold Count bridge"},
     {SCB_STORE_FORWARD, SCB_STORE_REVERSE, 4, "Cold DMEM Count bridge"},

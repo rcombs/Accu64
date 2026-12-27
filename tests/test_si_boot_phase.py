@@ -57,3 +57,26 @@ class SIBootPhaseTests(unittest.TestCase):
         incompatible = dict(open_residue=59, close_residue=4, clocks=1961)
         self.assertEqual(sbp.phase_bracket([displaced, earliest, too_early]), [])
         self.assertEqual(sbp.phase_bracket([displaced, earliest, incompatible]), [])
+
+    def test_count_pair_uses_the_selected_epoch(self):
+        header = [0] * 34
+        header[:6] = [0x53425031, 4, 0, 1, 1, sbp.ROW.size]
+        # In the uninterrupted arm Count rolls over during boot.
+        entry = (0, 0, 50, 51, 53, 1050, 1052, 1053, 0, 0, 0, 1)
+        late = (0, 0, 1100, 1101, 1103, 2100, 2102, 2103, 0, 0, 0, 1)
+
+        def arm(parameter, after):
+            header[28:] = [0x41434331, 0xffffffe0, 0xfffffff0, after, 10, 11]
+            return sbp.decode(sbp.HEADER.pack(*header) + sbp.ROW.pack(0, 0, *late) +
+                              bytes((sbp.READS - 1) * sbp.ROW.size) +
+                              sbp.ENTRY.pack(parameter, 0, *entry) +
+                              sbp.EPOCH.pack(0x42454331, parameter, 0xa4001c00, *([0] * 10)))
+
+        continuous = arm(sbp.EPOCH_UNBROKEN, 0xfffffff5)
+        self.assertEqual(continuous["entry"]["continuous_first_to_close_clocks"], [2164, 2165])
+        self.assertEqual(continuous["entry"]["continuous_first_to_close_signed_residues"], [-44, -43])
+        self.assertEqual(continuous["rows"][0]["continuous_first_to_close_clocks"], [4264, 4265])
+        self.assertEqual(continuous["entry"]["close_to_late_close_signed_residue"], -12)
+        reset = arm(sbp.EPOCH_RESET, 1)
+        self.assertEqual(reset["entry"]["absolute_close_signed_residue"], -11)
+        self.assertEqual(reset["entry"]["raw_first_to_close_signed_residue"], 21)

@@ -19,7 +19,10 @@ RECOVERED = 8192
 SCOPE = 0x28
 ENTRY_CONTROL, ENTRY_READ = 0x29, 0x2A
 EPOCH_CLOCK, EPOCH_CONTROL = 0x2B, 0x2C
-ENTRY_SCOPES = (ENTRY_CONTROL, ENTRY_READ, EPOCH_CLOCK, EPOCH_CONTROL)
+EPOCH_RESET, EPOCH_UNBROKEN = 0x2D, 0x2E
+EPOCH_PAIR = (EPOCH_RESET, EPOCH_UNBROKEN)
+EPOCH_SCOPES = (EPOCH_CLOCK, EPOCH_CONTROL, *EPOCH_PAIR)
+ENTRY_SCOPES = (ENTRY_CONTROL, ENTRY_READ, *EPOCH_SCOPES)
 MIN_READ_CLOCKS = 1957
 CLOCKS = 2 * PERIOD
 CLOSE_SKEW = 3
@@ -71,6 +74,26 @@ def link_count_ledger(row, ipl3):
     since_after = close_clocks - 2 * ipl3["after_reset"]
     row.update(raw_first_to_close_clocks=raw, raw_first_to_close_residue=raw % CLOCKS,
                after_reset_tap_to_close_clocks=[since_after - 1, since_after])
+
+
+def signed_residue(clocks):
+    return (clocks + PERIOD) % CLOCKS - PERIOD
+
+
+def link_epoch_pair(row, ipl3, parameter):
+    if "clocks" not in row or ipl3["magic"] != 0x41434331:
+        return
+    close = row["close"][0]
+    row["absolute_close_signed_residue"] = signed_residue(2 * close + row["close_half"])
+    if parameter == EPOCH_UNBROKEN:
+        since_first = 2 * delta(close, ipl3["first"]) + row["close_half"]
+        # The single early Count read leaves its half unresolved.
+        elapsed = [since_first - 1, since_first]
+        row["continuous_first_to_close_clocks"] = elapsed
+        row["continuous_first_to_close_signed_residues"] = [signed_residue(n) for n in elapsed]
+    else:
+        link_count_ledger(row, ipl3)
+        row["raw_first_to_close_signed_residue"] = signed_residue(row["raw_first_to_close_clocks"])
 
 
 def epoch_bridge(old, new, stamp):
@@ -131,9 +154,18 @@ def decode(raw):
     expected_size = entry_offset + ENTRY.size if p["version"] >= 3 else end
     if p["version"] == 4:
         expected_size += EPOCH.size
-    if ((p["magic"], p["expected"], p["stride"]) != (0x53425031, READS, ROW.size)
+    if ((p["magic"], p["stride"]) != (0x53425031, ROW.size)
             or p["version"] not in (1, 2, 3, 4) or p["complete"] > READS or len(raw) != expected_size):
         raise ValueError("Invalid SBP1 layout or size")
+    parameter = SCOPE
+    if p["version"] >= 3:
+        parameter, flags, *entry_words = ENTRY.unpack_from(raw, entry_offset)
+        expected = EPOCH_SCOPES if p["version"] == 4 else (ENTRY_CONTROL, ENTRY_READ)
+        if parameter not in expected:
+            raise ValueError("Invalid SBP1 ELF-entry selection")
+    pair = parameter in EPOCH_PAIR
+    if p["expected"] != (1 if pair else READS) or p["complete"] > p["expected"]:
+        raise ValueError("Invalid SBP1 row count")
     p["ipl3"] = dict(zip(("magic", "first", "before_reset", "after_reset", "stage2_offer", "stage2_entry"),
                          words[28:], strict=True))
     if p["ipl3"]["magic"] == 0x41434331:
@@ -167,35 +199,35 @@ def decode(raw):
         elif not flags and not p["flags"]:
             raise ValueError(f"Malformed SBP1 stamps at row {i}")
         rows.append(r)
-    phases = phase_bracket(rows)
+    phases = [] if pair else phase_bracket(rows)
     p["phase_candidates"] = phases
     if phases:
         for row in rows:
             row["earliest_clocks"] = min(earliest(row, phase) for phase in phases)
             row["clocks_after_earliest"] = row["clocks"] - row["earliest_clocks"]
     p["rows"] = rows
-    if rows:
+    if rows and not pair:
         link_count_ledger(rows[0], p["ipl3"])
-    parameter = SCOPE
     if p["version"] >= 3:
-        parameter, flags, *words = ENTRY.unpack_from(raw, entry_offset)
-        expected = (EPOCH_CLOCK, EPOCH_CONTROL) if p["version"] == 4 else (ENTRY_CONTROL, ENTRY_READ)
-        if parameter not in expected:
-            raise ValueError("Invalid SBP1 ELF-entry selection")
-        entry = p["entry"] = trace(words)
+        entry = p["entry"] = trace(entry_words)
         entry.update(read=parameter != ENTRY_CONTROL, flags=flags)
         if "clocks" in entry:
             from_elf = 2 * delta(entry["issue"][2], p["elf_count"]) + entry["open_half"]
             entry["elf_entry_to_open_clocks"] = [from_elf - 1, from_elf]
-            if entry["read"]:
+            if entry["read"] and not pair:
                 link_count_ledger(entry, p["ipl3"])
         if "clocks" in entry and rows and "clocks" in rows[0]:
             late = rows[0]
             entry.update(open_to_late_open_clocks=clocks(entry["issue"], 2, late["issue"], 2),
                          close_to_late_open_clocks=clocks(entry["close"], 0, late["issue"], 2),
                          close_to_late_close_clocks=clocks(entry["close"], 0, late["close"], 0))
-            if entry["read"]:
+            if pair:
+                entry["close_to_late_close_signed_residue"] = signed_residue(entry["close_to_late_close_clocks"])
+            elif entry["read"]:
                 entry["shared_phase_candidates"] = [phase for phase in phases if fits_phase(entry, phase)]
+        if pair:
+            for row in (entry, *rows):
+                link_epoch_pair(row, p["ipl3"], parameter)
     if mailbox and mailbox["parameter"] != parameter:
         raise ValueError("SBP1 packet differs from the selected parameter")
     if p["version"] == 4:
@@ -213,7 +245,9 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(p, indent=2))
-    return bool(args.check and (p["flags"] or p["complete"] != READS or not p["phase_candidates"]
+    valid_timing = (all(row.get("clocks", 0) >= MIN_READ_CLOCKS for row in p["rows"])
+                    if p["expected"] == 1 else p["phase_candidates"])
+    return bool(args.check and (p["flags"] or p["complete"] != p["expected"] or not valid_timing
                                 or (p["version"] >= 3 and "clocks" not in p["entry"])
                                 or any(row["flags"] for row in p["rows"])))
 

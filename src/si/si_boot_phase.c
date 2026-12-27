@@ -95,6 +95,12 @@ static bool idle(const struct sbp_trace *trace)
            trace->before_mi == trace->after_mi;
 }
 
+/* Boot is well within half of the 32-bit Count range. */
+static bool ordered(uint32_t first, uint32_t second)
+{
+    return second - first <= INT32_MAX;
+}
+
 /* The initialized ELF record survives startup's BSS scan and clear. */
 static void capture_entry(uint32_t id, uint32_t parameter)
 {
@@ -108,8 +114,9 @@ static unsigned check_entry(void)
     const struct sbp_trace *const trace = &packet.entry;
     if (!idle(trace))
         return BAD_STATE;
-    if (!taps(trace->open) || !taps(trace->close) || trace->open[0] < packet.elf_count ||
-        trace->close[0] < trace->open[2] || trace->close[2] >= packet.count_begin)
+    if (!taps(trace->open) || !taps(trace->close) || !ordered(packet.elf_count, trace->open[0]) ||
+        !ordered(trace->open[2], trace->close[0]) ||
+        !ordered(trace->close[2], packet.count_begin) || trace->close[2] == packet.count_begin)
         return BAD_STAMPS;
     if (trace->value)
         return BAD_WORD;
@@ -134,9 +141,17 @@ static bool valid_epoch(void)
     if (e->magic != ACCU_IPL3_EPOCH_MAGIC || e->profile != packet.entry_scope ||
         e->code != ACCU_IPL3_EPOCH_CODE || packet.ipl3.before_reset - old[0] > MAX_EPOCH_CUT ||
         old[2] - old[0] > old[4] - old[0] || old[4] - old[0] > MAX_EPOCH_CUT ||
-        new[0] < packet.ipl3.after_reset || new[2] < new[0] || new[4] < new[2] || new[4] > MAX_EPOCH_CUT)
+        new[0] - packet.ipl3.after_reset > new[4] - packet.ipl3.after_reset ||
+        new[2] - new[0] > new[4] - new[0] || new[4] - packet.ipl3.after_reset > MAX_EPOCH_CUT)
         return false;
-    if (e->profile == ACCU_IPL3_EPOCH_CONTROL)
+    if (e->profile == ACCU_IPL3_EPOCH_UNBROKEN) {
+        if (packet.ipl3.after_reset - packet.ipl3.before_reset > MAX_EPOCH_CUT ||
+            !ordered(packet.ipl3.first, packet.ipl3.before_reset))
+            return false;
+    } else if (new[4] > MAX_EPOCH_CUT) {
+        return false;
+    }
+    if (e->profile != ACCU_IPL3_EPOCH_CLOCK)
         return !(old[1] | old[3] | new[1] | new[3]);
     const unsigned ticks = (new[1] - old[3]) & DPC_CLOCK_MASK;
     return clock_running(old) && clock_running(new) && ticks && ticks <= MAX_EPOCH_CUT;
@@ -168,6 +183,13 @@ static void check(struct sbp_row *r)
 
 static void score(struct accu_result *result)
 {
+    if (accu_ipl3_epoch_pair(packet.entry_scope)) {
+        /* The late anchor uses the same ungated PIF read as the first
+           row of the phase sweep. Its absolute phase is observed. */
+        const int clocks = elapsed(&packet.rows[0].trace);
+        accu_timing_check(result, clocks < SIR_MIN_READ_CLOCKS ? clocks - SIR_MIN_READ_CLOCKS : 0, 0, 0);
+        return;
+    }
     /* A PIF reply can reach the CPU use witness up to one bridge
        quantum after its serial edge. Intersect the phase brackets
        from all closes, including the first, on the same 96-clock
@@ -210,7 +232,8 @@ static void capture(void)
     packet.magic = SBP_MAGIC;
     packet.version = accu_ipl3_epoch_profile(selection.parameter) ? 4 :
                      selection.parameter == SI_BOOT_PHASE_SCOPE ? 2 : 3;
-    packet.expected = READS;
+    const bool pair = accu_ipl3_epoch_pair(selection.parameter);
+    packet.expected = pair ? 1 : READS;
     packet.stride = sizeof(struct sbp_row);
     packet.code = SIL_RUNNER;
     packet.load = SIL_RUNNER + SBP_LOAD_OFF;
@@ -243,9 +266,12 @@ static void capture(void)
         if (!valid_epoch())
             packet.entry_flags |= BAD_EPOCH;
     }
+    const bool origin = selection.parameter == ACCU_IPL3_EPOCH_UNBROKEN ||
+                        packet.ipl3.after_reset < MAX_EPOCH_CUT;
     if (packet.elf_stamp != ACCU_BOOT_ENTRY_STAMP || packet.ipl3.magic != ACCU_IPL3_COUNT_MAGIC ||
-        packet.ipl3.after_reset >= 1024 || packet.elf_count < packet.ipl3.after_reset ||
-        packet.count_begin < packet.elf_count || packet.count_begin > UINT32_MAX / 2 - MAX_BOOT_SPAN ||
+        !origin || !ordered(packet.ipl3.after_reset, packet.elf_count) ||
+        !ordered(packet.elf_count, packet.count_begin) ||
+        (!pair && packet.count_begin > UINT32_MAX / 2 - MAX_BOOT_SPAN) ||
         bytes > SIL_CODE_BYTES) {
         packet.flags = BAD_BOOT;
         return;
@@ -263,7 +289,7 @@ static void capture(void)
         accu_install_code(ACCU_SCRATCH(si_stream_code), sbp_image, bytes);
         typedef void worker(struct sbp_trace *, uint32_t);
         worker *const read_pif = (worker *)ACCU_SCRATCH(si_stream_code);
-        for (unsigned i = 0; i < READS; ++i) {
+        for (unsigned i = 0; i < packet.expected; ++i) {
             struct sbp_row *const r = &packet.rows[packet.complete++];
             if (i)
                 r->gate = next_gate(i, packet.rows[i - 1].trace.close[0]);
@@ -312,8 +338,8 @@ void accu_si_boot_phase_result(struct accu_result *result)
     } else {
         /* A warm rerun regrades the retained cold packet. */
         const unsigned faults = packet.flags & ~(BAD_TIMING | BAD_ENTRY);
-        accu_exact(result, faults | (packet.complete != READS ? BAD_STATE : 0), 0);
-        if (!faults && packet.complete == READS) {
+        accu_exact(result, faults | (packet.complete != packet.expected ? BAD_STATE : 0), 0);
+        if (!faults && packet.complete == packet.expected) {
             score(result);
             if (accu_outside(result))
                 packet.flags |= BAD_TIMING;

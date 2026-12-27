@@ -12,6 +12,8 @@
 #define ACCU_IPL3_EPOCH_IMEM 0xa4001000
 #define ACCU_IPL3_EPOCH_CLOCK 0x2b
 #define ACCU_IPL3_EPOCH_CONTROL 0x2c
+#define ACCU_IPL3_EPOCH_RESET 0x2d
+#define ACCU_IPL3_EPOCH_UNBROKEN 0x2e
 #define ACCU_IPL3_EPOCH_MAGIC 0x42454331 /* BEC1 */
 #define ACCU_IPL3_DIVIDER_IMEM 0xa4001000
 #define ACCU_IPL3_DIVIDER_CURRENT_IMEM 0xa4001980
@@ -48,16 +50,21 @@ struct accu_ipl3_count {
     uint32_t magic, first, before_reset, after_reset, stage2_offer, stage2_entry;
 };
 
-/* The samples alternate Count and DPC CLOCK in each Count epoch.
-   Both DPC reads are replaced by register-only operations in the control. */
+/* The samples alternate Count and DPC CLOCK in each epoch. The
+   controls and the reset pair use register-only slots for DPC reads. */
 struct accu_ipl3_epoch {
     uint32_t magic, profile, code;
     uint32_t old[5], new[5];
 };
 
+static inline int accu_ipl3_epoch_pair(uint32_t profile)
+{
+    return profile - ACCU_IPL3_EPOCH_RESET <= ACCU_IPL3_EPOCH_UNBROKEN - ACCU_IPL3_EPOCH_RESET;
+}
+
 static inline int accu_ipl3_epoch_profile(uint32_t profile)
 {
-    return profile == ACCU_IPL3_EPOCH_CLOCK || profile == ACCU_IPL3_EPOCH_CONTROL;
+    return profile - ACCU_IPL3_EPOCH_CLOCK <= ACCU_IPL3_EPOCH_UNBROKEN - ACCU_IPL3_EPOCH_CLOCK;
 }
 
 struct accu_ipl3_mode {
