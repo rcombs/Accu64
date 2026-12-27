@@ -204,6 +204,8 @@ void accu_map_device_test_registers(struct accu_result *);
 void accu_map_sp_hole_write(struct accu_result *);
 void accu_map_external_sysad_write(struct accu_result *);
 void accu_map_pif_boot_rom(struct accu_result *);
+void accu_pif_rom_read_test(struct accu_result *);
+extern const struct accu_test_meta accu_pif_rom_read_meta;
 void accu_si_unmapped_destination(struct accu_result *);
 void accu_pi_dma_mmio_read(struct accu_result *);
 void accu_pi_dma_mmio_write(struct accu_result *);

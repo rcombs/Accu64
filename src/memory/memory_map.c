@@ -1046,10 +1046,6 @@ const struct accu_test_meta accu_meta_1285 = {
     .begin = accu_memory_map_begin
 };
 
-const struct accu_test_meta accu_meta_1286 = {
-    .begin = accu_memory_map_begin
-};
-
 const struct accu_test_meta accu_meta_1287 = {
     .begin = accu_memory_map_begin
 };
@@ -1157,7 +1153,7 @@ ACCU_TEST_TABLE(accu_memory_map_tests) = {
     {MAP_EXTERNAL_SYSAD_WRITE, "map.sysad.unmapped-write", accu_map_external_sysad_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1283},
     {MAP_PI_WRITE_WIDTHS, "map.pi.posted-write-widths", accu_pi_write_widths, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1284},
     ACCU_OBSERVATION(MAP_PI_SAVE_OPEN_BUS, "map.pi.save-window-read", accu_pi_save_open_bus, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1285),
-    {MAP_PIF_BOOT_ROM, "map.si.pif-boot-rom-read", accu_map_pif_boot_rom, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1286},
+    {MAP_PIF_BOOT_ROM, "map.si.pif-boot-rom-read", accu_pif_rom_read_test, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_pif_rom_read_meta},
     {MAP_PI_DMA_MMIO_READ, "map.pi.dma-rcp-address-read", accu_pi_dma_mmio_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1287},
     {MAP_PI_DMA_MMIO_WRITE, "map.pi.dma-rcp-address-write", accu_pi_dma_mmio_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1288},
     ACCU_OBSERVATION(MAP_SI_DMA_ROM_READ, "map.si.dma-rom-read", accu_si_dma_rom_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1289),
