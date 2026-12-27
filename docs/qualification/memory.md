@@ -7082,6 +7082,73 @@ write/read controls reproduce 3,353/3,310 Count at allocation
 prefixes, both clock projections and reference replay are in
 `Accu64Validation/runs/dsr1-two-refresh-bank-history-8f8dc1373299-scoped/`.
 
+## DFS1 cold full-line store stream
+
+Separate original NTSC Expansion Pak direct boots passed all 112
+visits each in #2467 selectors `0x1f` and `0x20`. Every entry
+returned in 5 CPU clocks when warm and 55 when cold. The interval
+from the first terminal tap to the first post-SYNC tap was eight
+clocks. The exact 32-line quiet openings reached the terminal tap
+in 1,598 and 1,649 clocks respectively. The shifted controls saw
+one independently projected opportunity before the terminal tap.
+
+| Lines | Written back before the explicit flush | Dirty lines still resident | Projected opportunities through drain |
+| ---: | ---: | ---: | ---: |
+| 32 | 0 | 32 | 0 or 1 |
+| 511 | 0 | 511 | 6 or 7 |
+| 512 | 0 | 512 | 6 or 7 |
+| 513 | 1 | 512 | 6 or 7 |
+| 1,024 | 512 | 512 | 16 |
+| 4,096 | 3,584 | 512 | 72 |
+| 8,192 | 7,680 | 512 | 146 |
+
+The full holdouts open at the same guarded phases and take
+576,425–576,589 CPU clocks to the terminal tap across both
+orders. The clock fit used 366 separate ROS1 visits per boot,
+with 72 strobe constraints withheld and all 72 compatible in
+both orders. The projected first strobe intervals in the ROM
+were at most two half clocks wide. In the host's fractional fit
+the short quiet control's first opportunity was 2,307–2,382 CPU
+clocks after the first SW. The shifted control moved it to
+754–851 clocks after the first SW.
+
+The aperture for the cold 511-line quiet-lead pair with first
+BANK rising and phase 1 overlaps at 2,379.39 CPU clocks from the
+opening. Both visits took 25,744 clocks to the terminal tap.
+The cold 511-line shifted pair with first BANK falling and phase 4
+puts the first opportunity in RCP slot 563 in both boots and
+took 25,826 clocks in both orders. Three further pairs overlap
+at the ROM's outward-rounded resolution. The 513-line pair
+took 25,934 clocks in both orders, the 4,096-line pair differed
+by one clock, and the 512-line pair reached adjacent slots
+and differed by two clocks. The full holdouts have distinct
+first-strobe apertures between the two boots. The decoder
+retains each interval and the recorded durations independently.
+Its `first_bank` field gives the projected BANK bit after the
+strobe. The DSR1 dirty-mask controls identify rising as service
+of the even group and falling as service of the odd group.
+
+The first scout used a +512 Count lead for the quiet run.
+The scrub and gate setup opened 18–57 Count late on 52 of
+those 56 visits. All 56 shifted visits and all stream memory
+checks passed. The scored fixture opens at +768 Count for the
+quiet run and checks that the strobe interval follows the drain.
+
+The compact #2467/0 cold scope passed 1,728 RFH1 visits. The
+#2467/0x02 VSC1 holdout passed 32 visits, #2467/0x17 passed
+1,260 dirty-stream visits, and #2467/0x1d passed 1,402 visits
+and all 366 ROS1 markers. The cold-fetch #2497/0x1c holdout
+passed 924 BCF1 visits. Moving #2842 into the Count-write
+overlay preserved all 288 CDI1 visits with the second MFC0
+at `0x801a415c`.
+
+The [fixture and decoder](../refresh.md#cold-full-line-store-stream-through-dirty-replacement)
+use synthetic stores, seeds and guards. The addressed request
+SHA-256 is `27c6fcab8926a43c91821338e651001d8ca404fa8919556d8b2784874d42b267`.
+Exact ROMs, the scout and final packets, console receipts and
+reciprocal comparisons are in
+`Accu64Validation/runs/bss-cold-full-stream-27c6fcab8926-scoped/`.
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
