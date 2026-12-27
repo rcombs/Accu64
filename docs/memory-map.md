@@ -260,6 +260,46 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 [VR4300 User's Manual, Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/memory-map.md#pws1-posted-sp-stores-between-pif-rom-reads)
 
+### Timer EPC before the PIF RAM return
+
+#1286 selectors `0x07` and `0x08` run PZT1 on direct cold
+boots in opposite orders. The scope borrows the timer only
+when IP7 is clear and the saved Compare is outside its run
+budget. It verifies the locked zero suffix and rehearses
+the marked RAM return before executing a suffix with IP7
+enabled. The vector and its handler are cached. The vector's
+first Count tap precedes the handler's Cause and EPC reads.
+The handler acknowledges Compare and resumes with the
+interrupted EPC. A resident return or absent interrupt is
+recorded separately from an interior EPC.
+
+The timed launch uses JR with a fixed delay slot for NOP,
+a guarded SP store, or a register-only sham. A separate
+IMEM store follows the resident return and checks the
+middle transition. The settled PIF RAM anchor sets six
+one-clock launch cuts, and two cached Count taps retain the
+actual half before the redirect. At each cut, eight Compare
+deadlines bracket each of three adjacent interior EPC
+transitions. The scored observations require a clear BD
+bit and equal RI BANK samples, with the launch and handler
+entry inside the same blank line. Warm cached and halted
+SP streams check the timer-to-EPC convention.
+
+Cleanup restores the original vector, timer and interrupt
+mask, the PIF RAM stub words and controls, and the SP
+contents. The NOP suffix is observed only through its
+zero witness and the architectural EPC. Instruction
+positions and time intervals describe exception delivery.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pzt-forward.z64 1286 7
+python3 -B tools/scope_mailbox.py select accu64.z64 pzt-reverse.z64 1286 8
+python3 -B tools/check_pif_zero_timer.py forward.bin reverse.bin --check
+~~~
+
+[VR4300 User's Manual, Count and Compare, §§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/memory-map.md#pzt1-timer-epc-before-the-pif-ram-return)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 ID 1491 runs after the RDK loader

@@ -325,6 +325,75 @@ The ROMs, raw phase observations, and holdout receipts are in
 `Accu64Validation/runs/pif-word-sp-store-turn-f962381bdd29-scoped/`.
 [Fixture and decoder](../memory-map.md#posted-sp-stores-between-pif-rom-reads)
 
+## PZT1 timer EPC before the PIF RAM return
+
+#1286 PZT1 targets a verified 16-word zero suffix and the
+existing two-word RAM marker. Both orders use the settled
+last-word PIF RAM read as their SI reference. The timer
+deadlines refer to the last cached opening triplet, and
+another pair of cached taps identifies the Count half just
+before JR. The first handler Count comes from the general
+vector's delay slot. RI samples just before launch and
+after that first handler tap agree, and the observed
+launch and first handler tap fit the same blank line.
+
+Both scored orders passed all 661 visits. They opened
+on opposite Count halves at phase 0, and all observed
+timer exceptions arrived before the resident return.
+The minimum clearances from a VI line boundary for the
+opening RI tap and the handler Count were 1,078 and 541
+Count respectively.
+Both RI BANK values occur in the scored visits.
+
+The coarse captures locate the timer EPC changes within
+the suffix. The final schedule brackets word 2→3, 3→4,
+and 4→5 with adjacent Compare values over all six opening
+cuts. The table gives the first Compare offset that
+selects word 3 in the NOP arm, in Count ticks after the
+last opening stamp. The orientation is the measured
+launch half for opening 0. The halves alternate within
+each six-cut group.
+
+| Orientation | Opening 0 | Opening 1 | Opening 2 | Opening 3 | Opening 4 | Opening 5 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 719 | 719 | 718 | 718 | 717 | 717 |
+| 1 | 719 | 718 | 718 | 717 | 717 | 716 |
+
+Both IMEM and DMEM stores in the JR delay slot shift each
+transition by three Count ticks, or six CPU clocks. In
+each arm consecutive transitions are 177 Count ticks
+apart, or 354 CPU clocks. The register sham and the
+mid-edge store after returning to resident code match the
+NOP threshold. The intermediate scout that used only one
+orientation's formula failed at the other orientation's
+threshold. The final ROM grades the two cases separately.
+
+The cached NOP stream moves forward two EPC words per
+Count tick with a one-word difference between launch halves.
+Its first handler Count is three Count ticks after Compare.
+The uncached halted-SP control holds EPC at word 10 across
+three adjoining deadlines. No interior EPC sets BD. The
+handler clears IP7 and resumes the saved EPC. These timings
+constrain instruction progress at exception entry in the
+post-boot stream.
+
+Pinned ares `8ad5203be697875f96a92457557bae63d579caa8`
+and `d79efa2dc0577f4ca480d90eaa662cb6aed92074`
+complete all cases with the timer and return witnesses.
+Their EPC transitions fall outside the hardware's exact
+brackets. Pinned Mupen
+`a707d6a90ecf72160b4f23b7a2058a734dda179c` reaches
+the marked RAM rehearsal return with an opening one CPU
+clock later than the required anchor offset. The ROM
+stops the sweep at that phase guard.
+
+The addressed request SHA-256 is
+`4ebcfbe4a90507ff7c9b0dfac845feeee039386eb0de1b6865aefed6364d3eb7`.
+The reciprocal ROMs, all raw samples, restoration state,
+and conditional edge intervals are in
+`Accu64Validation/runs/pif-zero-timer-progress-49c9fede9ea4-scoped/`.
+[Fixture and decoder](../memory-map.md#timer-epc-before-the-pif-ram-return)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM
