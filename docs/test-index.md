@@ -1900,3 +1900,4 @@ ID | Test | Run | Registration
 4011 | sp.absent-load-refresh-pause | [`test`](../src/sp/absent_load_pause.c#L191) | [`absent_load_pause.c`](../src/sp/absent_load_pause.c#L247)
 4012 | sp.cpu-word-read-train (CPU clocks) | [`test`](../src/sp/sp_word_read_train.c#L300) | [`sp_word_read_train.c`](../src/sp/sp_word_read_train.c#L357)
 4013 | rsp.short-wrap-prior-rdp | [`test`](../src/rdp/rdp_short_wrap.c#L519) | [`rdp_short_wrap.c`](../src/rdp/rdp_short_wrap.c#L587)
+4015 | rdp.fullsync-during-cached-work (Count) | [`fullsync_work`](../src/rdp/rdp_fullsync_work.c#L333) | [`rdp_fullsync_work.c`](../src/rdp/rdp_fullsync_work.c#L437)
