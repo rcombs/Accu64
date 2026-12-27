@@ -6553,6 +6553,46 @@ native comparisons and validation receipts are in
 `Accu64Validation/runs/pi-write-fetch-horizon-b14dc17def64-scoped/`.
 [Fixture and decoder](../memory.md#pdr1-pi-write-to-imem-fetch-horizon)
 
+### PDR1 PI timing-register return and immediate use
+
+Selectors 8 and 9 each passed 432 visits on independent direct
+NTSC SC64 boots. All six DPC-relative openings were present.
+The RI BANK opening brackets spanned 418–437 Count from the
+rising edge, and the last close was within 991 Count of its
+earliest BANK endpoint. All saved timing registers stayed
+unchanged and the overwritten IMEM words restored exactly.
+
+The table gives LW minus its own NOP control in CPU clocks
+for phase residues 0, 1 and 2. Phases 3–5 repeat the timing.
+DOM1_RLS, DOM1_LAT and the DOM2_RLS holdout agree throughout.
+
+| CPU execution site | Immediate independent XOR | Immediate dependent XOR | Dependent XOR after one slot |
+| --- | --- | --- | --- |
+| Warm cached RDRAM | 21, 22, 21 | 22, 23, 22 | 21, 22, 21 |
+| Straight SP IMEM | 21, 21, 21 | 21, 21, 21 | 21, 21, 21 |
+
+The cached NOP bodies take 39 enclosing CPU clocks. The
+straight IMEM controls take 1082, 1081 and 1083 clocks at
+residues 0, 1 and 2. Moving the pre-read MFC0 three slots
+earlier shifts that sample by three CPU clocks in cached code
+or 90 from IMEM. All other cuts retain their timing. The
+one-clock immediate-use effect in cached code disappears
+with one intervening instruction. Both IMEM tap placements
+give zero dependent-minus-independent contrast.
+
+On the exact scored forward ROM, both selected native engines
+complete every visit and reproduce cached DOM1_LAT. Ares
+charges 20 clocks for both RLS registers and for all three
+IMEM registers. Mupen charges 10 for cached RLS and for the
+near-tap IMEM visits, and 12 for the early-tap IMEM visits.
+Both show zero immediate-use interaction on their cached RLS
+arms. The archive retains the pinned engines, the earlier
+PDR1 native trials, and the signed contrasts for every phase.
+
+The final ROMs and raw captures are in
+`Accu64Validation/runs/pi-rls-consumer-0ae52bd2f299-scoped/`.
+[Fixture and decoder](../memory.md#pdr1-pi-timing-register-return-and-immediate-use)
+
 ## DCF1 phase cuts in the 512-line sweep
 
 The [#2415 DCF1 scopes](../memory.md#phase-cuts-in-the-first-512-line-sweep)
