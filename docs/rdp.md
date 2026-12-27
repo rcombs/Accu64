@@ -12724,3 +12724,56 @@ and guards for TLUT-enabled CI8 COPY and per-byte alpha-threshold masks.
 [Rows 2830–2837](rdp-alpha-depth.md) check fragment admission and storage
 with active depth compare/update, including unchanged-color depth writes,
 hidden coverage and later occlusion.
+
+### RDRAM service witnesses for RDP request classes
+
+RRC1 (#4026) compares mapped command intake, a single 128-byte RGBA16
+LoadBlock, framebuffer traffic, and depth traffic. Every measured
+range ends at its one NOP, one LoadBlock, or one shade/Z triangle.
+All raster arms use the same triangle words and geometry. The texture
+mask preserves the texture primer and replaces LoadBlock with a NOP.
+The framebuffer read arm blends from destination memory, while the
+opaque draw supplies a plain write control. The three depth modes
+preserve the framebuffer path and toggle Z compare or Z update
+independently against the disabled control.
+
+The fixture quiets VI across an empty field and stops the beam. The
+copied CPU worker warms each I-cache line, loads all plan operands,
+primes a separate RDRAM word and opens at a checked phase from the
+guarded DPC Count origin. The opening uses the VR4300 Count half-rate
+relationship. The worker brackets the END write, fixed dependent LW,
+RD_LEN store or tag store, and optional local or DPC sample. It stays
+in cached code through the quiet close. The caller reads RI outside
+the timed window and appends FullSync after that close.
+[Installed worker](../src/rdp/rdp_request_class_program.S)
+
+The CPU and SP offer one request each in separate visits. Their
+guarded common targets are on the RHG1 page pair at `0x1d0000` and
+`0x1d0800`, with exchanged page assignments. The tested texture or
+surface occupies one page. Its early and later witnesses are texels
+0 and 32 or the words at the start of raster rows 1 and 6. The SP's
+second word and neighboring DMEM guards also establish its payload.
+The physical addresses describe the placement in this fixture.
+
+For texture, the copy from TMEM after drain distinguishes the old and
+new source words from the preloaded green mask. For framebuffer reads,
+the blend output exposes the destination tag. For Z reads, the color
+shows whether the near tag rejected the fragment. Known-before and
+known-after CPU tag stores calibrate the read inputs. For color and Z
+writes, separate CPU and SP reads of the destination have forced
+old and new controls. The started-raster visits read CURRENT and
+STATUS before issuing the contender, with END already limited to the
+single triangle. These retain the intake bound independently of
+status and useful pixel or depth data. Separate donor and local SP
+tap visits share the same timed offer.
+
+Parameters 1 and 2 exercise the same placements and Count openings in
+reciprocal order. Parameter 3 exports the compact Default case. The
+ROM scores the guarded outputs, old and new controls, legal tag
+states and timed fixture integrity. The packet retains Count windows,
+DPC status and progress, TMEM and pipe counters, CPU and SP results,
+and the eventual framebuffer, texture and depth tags. Output and
+cursor visibility bound progress. A first RDRAM grant needs a direct
+witness within that bound.
+[Packet decoder](../tools/check_rdp_request_class.py),
+[original-console qualification](qualification/rdp-raster.md#rrc1-rdp-request-class-witnesses).

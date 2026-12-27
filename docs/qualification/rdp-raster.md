@@ -8694,3 +8694,85 @@ The five-visit Default row passed on a cold mailbox boot. The
 normal warm `RUN 2484` path reported `TIMING_MATCH` in 176.617 ms
 against the 200 ms USB budget. The seven-visit pilot took 211.041
 ms. The full scope keeps both list lengths and all depth cases.
+
+## RRC1 RDP request-class witnesses
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots passed
+all 1,176 visits in each #4026 reciprocal scope. The decoders find the
+same schedules in both packets. The #4026/3 compact capture passed
+52 visits, and the unselected ROM's Default preflight returned MATCH
+in 105.1 ms from USB RUN to test end. The guarded Count opening is at `0x80216160`, DPC END at
+`0x80216188`, the CPU/SP access slot at `0x802161d8`, and the
+one-shot observer at `0x80216214`. The fixture's physical reference is
+the guard's DPC origin. Both scopes used stock refresh with BANK
+masked, `0x007e3634`, and stopped VI with `H_START=0` and
+`V_START=0x03ff0000`.
+
+| #4026 scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `ee190746d087b32c16f4b518c646187bc15956b1aa5fe97baf90aa29e1ee776a` | `6142aab247eb9a25d9e505876231a41ea0064b1035b0fd8def6f7b55caad90af` |
+| Reverse | `1d66798a28a1ab4c235134a501791a3cbac6a5eff77ed341bae5fa6549cc14aa` | `7e415e3b2ad1f61c3c6fae78e869b7d9758adb6036f14b7e4399a91fa26e5a7a` |
+| Compact | `fa24c55d407e23e4d2f5887e8104ce31b01e785a72cca645ea1558916937788a` | `a6f5e81f3a01b1c0915a6c839e75d1c6bb2e6f288fc688385a5e24356b07a19c` |
+
+The early CURRENT samples at +14…27 Count had reached the mapped NOP
+and LoadBlock END in all eight reciprocal samples per client. The same
+cut remained within the triangle on every color and Z arm. At the
++67…79 Count cursor cut, 39 of 40 raster samples had reached END. The
+started-raster controls sampled the whole triangle at CURRENT with
+PIPE_BUSY set in 79 forward and 80 reverse visits. The corresponding
+writer probes could still read the old surface words. The two
+observations give independent evidence for command intake and useful
+memory visibility.
+
+The texture mask accumulated zero timed TMEM counter ticks in the
+quiet, CPU, and SP cohorts. The isolated LoadBlock usually took 52 TMEM
+ticks. One reverse quiet visit measured 96 against a matching forward
+52, while the BANK endpoints differed on reverse and matched on
+forward. A reverse SP visit measured 110 against a forward 52 with
+identical recorded BANK endpoints in both visits. Those endpoints
+leave the time of an individual refresh transition unresolved. The
+counter deltas stay observational.
+
+The live tag store accepted at +7…9 Count supplied the new first
+texture word. The +59…61 Count store left the old word in the loaded
+tile. The same two cuts both supplied the new input to the first
+framebuffer blend and Z compare. For the later raster parcel, the
++407…409 Count tag store still affected the blend and the depth
+comparison. At +857…859 Count the Z test used the old depth and the
+framebuffer preserved the raw CPU red store. The late framebuffer
+sample classifies the final writer at that word and leaves the
+framebuffer read edge open.
+
+Both boots observed the old framebuffer and Z destination words in
+the +112 Count CPU and SP arms. At the later +400 Count cut, the CPU
+result windows were +407…425 for color and +407…449 for Z, and the
+separate SP first-local-word sample was +432…447 for both. The color
+word was new and the Z word was old in every placement. Both targets
+were new in the +850 Count CPU and SP arms. The pairs used the same
+target addresses and raster geometry, with the color plane preserved
+between the three Z modes. This distinguishes client publication
+windows under the tested modes. The individual first RDRAM service
+edges and a shared physical-bank mapping remain unresolved.
+
+The pinned ares and Mupen64Plus stacks passed the deterministic
+checks on both exact scope ROMs. Ares differed in 44 data-witness
+visits per scope. The +52 Count texture store still supplied the new
+word and the +400 CPU probe in the color-write arm still fetched the
+old color on ares. Mupen differed in 117 data-witness visits per
+scope, including the +400 CPU probe in the Z-write arm, which
+fetched written depth on both replays.
+Ares executable SHA-256
+`56d0453e5839ee0d87f7e00b50f76f6812b56c87735f595f70ed95d38d5e1c36`
+and Mupen core SHA-256
+`049853d102da00754caf6e3ba1946d01a5f3d740177250b37fa2eded3178cdce`
+identify the engines. The packets and reference lock retain the
+firmware, frontend and plugin hashes.
+
+The #2425/1 LCP4, #1487/4 JRA1 and #1507/50 RHG1 holdouts passed
+384, 160 and 1,152 visits respectively. The host suite ran 478 tests
+with 42 optional skips.
+
+The exact ROMs, request SHA, signed apertures, and host and holdout
+receipts are in
+`Accu64Validation/runs/rdram-rdp-request-class-grants-e33cd672a3e4-scoped/`.
+[Fixture and scope selectors](../rdp.md#rdram-service-witnesses-for-rdp-request-classes).
