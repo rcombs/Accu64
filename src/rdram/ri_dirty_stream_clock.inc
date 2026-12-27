@@ -2,13 +2,13 @@
    RBH_PRIME here read the installed DSR1 image. Neither address is
    written by the marker. Each subsequent stream visit warms its own
    code, prepares its victim tags, and primes the original RAM rows. */
-static unsigned dsr_clock_mark(struct dsr_clock_marker *m, const struct dsr_packet *p,
+static unsigned dsr_clock_mark(struct dsr_clock_marker *m, uint32_t origin, uint32_t ri,
                                unsigned index, bool falling)
 {
     const unsigned step = index / 3;
     void *const code = ACCU_SCRATCH(grant_release_code);
     *m = (struct dsr_clock_marker){
-        .origin = p->origin, .phase = index % 3 + 3 * (step & 1), .port = RI_REFRESH,
+        .origin = origin, .phase = index % 3 + 3 * (step & 1), .port = RI_REFRESH,
         .bank = falling ? BANK : 0, .offset = DSR_CLOCK_MARK_FIRST + (int)(17 * step % DSR_CLOCK_MARK_OFFSETS),
         .kind = 2, .prime_port = RBH_PRIME, .period = DSR_BANK_PERIOD,
         .sampler = (uintptr_t)code, .load = (uintptr_t)code + 4 * (ros_load - ros_sampler),
@@ -29,15 +29,15 @@ static unsigned dsr_clock_mark(struct dsr_clock_marker *m, const struct dsr_pack
     for (unsigned group = 0; group < ARRAY_COUNT(groups); ++group)
         for (unsigned i = 0; i < counts[group]; ++i) {
             const struct dsr_clock_read *const e = &groups[group][i];
-            if (!rfh_ri(e->ri, p->initial_ri) || !((e->hi - e->lo) > 0 && e->hi - e->lo < 160) ||
+            if (!rfh_ri(e->ri, ri) || !((e->hi - e->lo) > 0 && e->hi - e->lo < 160) ||
                 (group != 2 && i && (e->ri ^ groups[group][i - 1].ri) != BANK))
                 flags |= BAD_TRACE;
         }
 
     const unsigned half = dsr_count_half(m->stamp);
-    const unsigned phase = (2 * ((m->stamp[0] - p->origin) % 3) + half + DSR_CLOCK_LOAD_CYCLES) % 6;
+    const unsigned phase = (2 * ((m->stamp[0] - origin) % 3) + half + DSR_CLOCK_LOAD_CYCLES) % 6;
     const int age = 2 * (int32_t)(m->stamp[0] - m->forecast) + (int)half + DSR_CLOCK_LOAD_CYCLES;
-    if ((m->pre[0].ri & BANK) != m->bank || !rfh_ri(m->value, p->initial_ri) ||
+    if ((m->pre[0].ri & BANK) != m->bank || !rfh_ri(m->value, ri) ||
         m->prime.ri != primer || !dsr_taps(m->stamp, 4) || !dsr_taps(m->stamp + 3, 3) ||
         phase != m->phase || (unsigned)(age - m->offset) > 5)
         flags |= BAD_TRACE;
@@ -68,7 +68,7 @@ static void dsr_clock_sweep(struct dsr_packet *p, unsigned parameter, uint32_t i
         struct dsr_clock_row *const entry = &p->clock[p->complete++];
         *entry = (struct dsr_clock_row){.is_marker = marker};
         if (entry->is_marker) {
-            entry->flags = dsr_clock_mark(&entry->marker, p, pair, falling);
+            entry->flags = dsr_clock_mark(&entry->marker, p->origin, p->initial_ri, pair, falling);
         } else {
             const unsigned plan = pair / prefix_count, prefix = pair % prefix_count;
             const unsigned arm = prefix + position * prefix_count;

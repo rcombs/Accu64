@@ -320,6 +320,7 @@ vsc_run(struct accu_result *result, uint32_t parameter)
 #include "vi_off_victim_banks.inc"
 #include "rdram/ri_dirty_restart.inc"
 #include "rdram/ri_dirty_single.inc"
+#include "rdram/ri_dirty_history.inc"
 
 static void refresh_field_test(struct accu_result *result)
 {
@@ -329,6 +330,8 @@ static void refresh_field_test(struct accu_result *result)
         accu_ri_dirty_restart(result, parameter);
     else if (parameter == DSW_FORWARD || parameter == DSW_REVERSE)
         dsw_run(result, parameter);
+    else if (parameter == DSH_FORWARD || parameter == DSH_REVERSE)
+        dsh_run(result, parameter);
     else if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
         vsb_run(result, parameter);
     else if (parameter)
@@ -345,6 +348,7 @@ static const struct accu_parameter_range vsc_parameters[] = {
     {DSR_STREAM_FORWARD, DSR_STREAM_REVERSE, 1, "Cold store dirty transition"},
     {DSW_FORWARD, DSW_REVERSE, 1, "Cold single dirty write window"},
     {DSR_CLOCK_FORWARD, DSR_CLOCK_REVERSE, 1, "Cold dirty stream with independent BANK clock"},
+    {DSH_FORWARD, DSH_REVERSE, 1, "Cold clean stream across two refresh opportunities"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),
