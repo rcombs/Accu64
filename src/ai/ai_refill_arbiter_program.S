@@ -1,0 +1,198 @@
+#include "ai_refill_arbiter.h"
+#include "cpu/count_phase_gate.inc"
+#include "rdram/sru_refresh_poll.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.afr_image,"a",@progbits
+    .balign 32
+    .globl accu_afr_image, accu_afr_end, accu_afr_open, accu_afr_offer, accu_afr_sp_early
+    .globl accu_afr_sp_late, accu_afr_tap
+accu_afr_image:
+    addiu   $sp,$sp,-80
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    sd      $fp,64($sp)
+    sd      $ra,72($sp)
+    lw      $s2,AFR_SP_AGE($a0)
+    lw      $s3,AFR_TAP_ADDRESS($a0)
+    lw      $s4,AFR_TAP_AGE($a0)
+    lw      $s5,AFR_LENGTH($a0)
+    lw      $s6,AFR_NEXT($a0)
+    lw      $s7,AFR_ORIGIN($a0)
+    lw      $a3,AFR_PHASE($a0)
+    lw      $a0,AFR_PRIME($a0)
+    lui     $s0,0xa450
+    lui     $s1,0xa404
+    move    $t1,$a2
+    addiu   $t0,$a2,accu_afr_end-accu_afr_image
+1:
+    cache   0x14,0($t1)
+    addiu   $t1,$t1,32
+    bne     $t1,$t0,1b
+     nop
+
+    /* The read-only rising BANK bracket precedes all AI and SP work.
+       This prime is the last intentional RDRAM reference before the
+       phase-selected opening (VR4300 User's Manual §6.3.3). */
+    sru_refresh_poll 2048
+    move    $k0,$v0
+    move    $k1,$t7
+    lw      $a0,0($a0)
+    mfc0    $ra,$9
+    lw      $at,12($s0)
+    mfc0    $fp,$9
+    xori    $a0,$a0,AFR_XOR
+    addiu   $t9,$a2,.Lslide-accu_afr_image+20
+    move    $a2,$v1
+    accu_count_phase_jump $s7
+.Lslide:
+    .rept 5
+    nop
+    .endr
+    b       accu_afr_open
+     nop
+
+    .balign 32
+accu_afr_open:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+    move    $a3,$fp
+
+    move    $t5,$zero
+    bgez    $s2,.Lai
+     move   $t6,$zero
+    ori     $v0,$zero,7
+    mfc0    $t5,$9
+accu_afr_sp_early:
+    sw      $v0,8($s1)
+    sync
+    mfc0    $t6,$9
+    subu    $v1,$t6,$s2
+.Learly_wait:
+    mfc0    $v0,$9
+    nop
+    subu    $v0,$v0,$v1
+    bltz    $v0,.Learly_wait
+     nop
+
+.Lai:
+    beqz    $s5,.Lno_ai
+     mfc0   $t3,$9
+accu_afr_offer:
+    sw      $s5,4($s0)
+    sync
+.Lno_ai:
+    mfc0    $t4,$9
+    move    $fp,$zero
+    move    $s5,$zero
+    beqz    $s6,.Lsp
+     move   $s7,$zero
+
+    /* The successor is already in the FIFO before the later contender.
+       Read and acknowledge the first admission separately from the
+       one-shot observation at the possible promotion. */
+    addiu   $v1,$t4,AFR_QUEUE_AGE
+.Lqueue_wait:
+    mfc0    $v0,$9
+    nop
+    subu    $v0,$v0,$v1
+    bltz    $v0,.Lqueue_wait
+     nop
+    sw      $s6,0($s0)
+    sync
+    ori     $v0,$zero,AFR_NEXT_BYTES
+    mfc0    $s6,$9
+    sw      $v0,4($s0)
+    sync
+    mfc0    $fp,$9
+    lw      $s5,12($s0)
+    lui     $v0,0xa430
+    lw      $s7,8($v0)
+    sw      $zero,12($s0)
+    sync
+
+.Lsp:
+    lui     $v0,0x7fff
+    ori     $v0,$v0,0xffff
+    beq     $s2,$v0,.Ltap_gate
+     addu   $v1,$t4,$s2
+    bltz    $s2,.Ltap_gate
+     nop
+.Lsp_wait:
+    mfc0    $v0,$9
+    nop
+    subu    $v0,$v0,$v1
+    bltz    $v0,.Lsp_wait
+     nop
+    ori     $v0,$zero,7
+    mfc0    $t5,$9
+accu_afr_sp_late:
+    sw      $v0,8($s1)
+    sync
+    mfc0    $t6,$9
+
+.Ltap_gate:
+    addu    $s4,$t4,$s4
+.Ltap_wait:
+    mfc0    $v0,$9
+    nop
+    subu    $v0,$v0,$s4
+    bltz    $v0,.Ltap_wait
+     nop
+    mfc0    $t7,$9
+accu_afr_tap:
+    lw      $t9,0($s3)           /* Separate dependent row/data or MMIO visit. */
+    xori    $t9,$t9,AFR_XOR
+    mfc0    $t8,$9
+
+    sw      $k0,AFR_BANK_LO($a1)
+    sw      $k1,AFR_BANK_HI($a1)
+    sw      $a2,AFR_BANK_OK($a1)
+    sw      $t0,AFR_OPEN($a1)
+    sw      $t1,AFR_OPEN+4($a1)
+    sw      $t2,AFR_OPEN+8($a1)
+    sw      $t3,AFR_OFFER_LO($a1)
+    sw      $t4,AFR_OFFER_HI($a1)
+    sw      $t5,AFR_SP_LO($a1)
+    sw      $t6,AFR_SP_HI($a1)
+    sw      $t7,AFR_TAP_LO($a1)
+    sw      $t8,AFR_TAP_HI($a1)
+    sw      $t9,AFR_VALUE($a1)
+    sw      $at,AFR_DAC($a1)
+    sw      $a0,AFR_PRIMED($a1)
+    sw      $s6,AFR_QUEUE_LO($a1)
+    sw      $fp,AFR_QUEUE_HI($a1)
+    sw      $s5,AFR_QUEUE_STATUS($a1)
+    sw      $s7,AFR_QUEUE_MI($a1)
+    sw      $ra,AFR_DAC_LO($a1)
+    sw      $a3,AFR_DAC_HI($a1)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    ld      $fp,64($sp)
+    ld      $ra,72($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .balign 32
+accu_afr_end:
+    .set pop
