@@ -2045,8 +2045,9 @@ python3 -B tools/check_dcache_zero_crossing.py report.bin \
 ID 1471 uses the same timed
 store body as the H_START translation fixture. It fixes the
 VI windows and sweeps VI origin and the CPU target/victim
-pair independently across physical regions `200000` and
-`300000`. The offsets `18000`, `6000` and `4000`
+pair independently across two physical regions separated by
+1 MiB. The first region starts at the end of the overlay window,
+currently physical `0c8000`. The offsets `18000`, `6000` and `4000`
 are held for origin, target and victim. The address region
 does not specify an internal RDRAM bank.
 
