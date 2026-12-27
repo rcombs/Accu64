@@ -797,3 +797,92 @@ A host replay of the C grader accepted every anchored burst.
 Adding a stall to a quiet sample or removing the last of eight
 caused an exact failure. Moving the last stall into the preceding
 slot while preserving the count caused a timing failure.
+
+## VFP1 stopped tag selection with competing reads
+
+Test 4027 parameters `01` and `02` each completed 320/320 visits
+on independent direct SummerCart64 NTSC Expansion Pak cold boots.
+Each boot ran both orders and both physical placements. The compact
+Default row completed with MATCH in 71.803 ms from USB dispatch to
+test end. ZVB3 (#1509 `03`) passed 306/306 visits and the full VFT1
+holdout (#2717 `05`) passed 108/108 on the same candidate.
+[Fixture and address layout](../vi-fetch-timing.md#first-fetch-selection-with-another-rdram-requester)
+
+The worker at `0x801a8000` brackets CURRENT 158→160 in 35–38
+Count and stops VI on CURRENT 164. Its two RI_REFRESH reads
+straddle one BANK change with refresh enabled. The first opens
+257–259 Count before the upper beam stamp. The second returns
+142–143 Count after that stamp. Both BANK parities were observed.
+The CPU donor, incumbent RD_LEN, successor RD_LEN, uncached CPU
+load, local SP load and SP_STATUS instructions are at `0x801a81cc`,
+`0x801a81e0`, `0x801a81fc`, `0x801a8210`, `0x801a8224` and
+`0x801a8234`, respectively.
+
+The table pools both placements and reciprocal orders at each
+programmed donor cut across the two boots. Ages are relative to
+the upper beam stamp. Each interval covers the SD and SYNC.
+It bounds the CPU observation window around an old/new selection.
+
+| VI window and block | Donor aperture (Count) | New / old pairs |
+| --- | ---: | ---: |
+| Ordinary head | +2950…2952 | 8 / 0 |
+| Ordinary head | +2958…2962 | 1 / 7 |
+| Shifted head | +2950…2952 | 8 / 0 |
+| Shifted head | +2958…2962 | 1 / 7 |
+| Ordinary continuation | +3306…3310 | 8 / 0 |
+| Ordinary continuation | +3315…3317 | 0 / 8 |
+| Shifted continuation | +3315…3317 | 8 / 0 |
+| Shifted continuation | +3430…3433 | 6 / 2 |
+| Shifted continuation | +3437…3440 | 1 / 7 |
+| Shifted continuation | +3445…3447 | 0 / 8 |
+
+The head retained the same transition cuts across the horizontal
+translation. The later window shifted with H_START. The empty
+vertical window left both banks at their seeds. Near the head,
+7 of 16 SP-plus-donor comparisons with intersecting beam and RI
+openings and the same sampled BANK changed a quiet new tag to old.
+One of 27 continuation comparisons changed old to new. Some tag
+changes occurred with the short offer bracket after the donor
+bracket. The exact selection edge and posted-store visibility
+within these overlapping cohorts remain open.
+
+At the ordinary head, the uncached load opening at +2988…2989
+took +9…+15 Count relative to its matched blank visits. The
+independent SP local read at +2984…2985 took +8…+15 Count extra.
+It returned the new word, as did every solo short-SP tap. These are
+signed elapsed times from matched openings within each boot.
+They include the observer's return path.
+
+The 1 KiB incumbent RD_LEN bracket was +3407…3411 and the
+queued short RD_LEN bracket was +3424…3428. All 24 independent
+STATUS taps at +3442…3457 saw `0x0d` (HALT, BUSY and FULL).
+All 24 independent local taps still saw the old word at
++3489…3573. Both transfers and their guards were complete at
+settled readback. This establishes the queued SP side near the
+shifted continuation. Every queued-donor visit with visible VI
+retained the old continuation tag. The fixture cannot observe
+VI readiness behind the incumbent directly. The two blocks
+therefore have different measured apertures, while an exact
+shared priority rule and FIFO occupancy remain unresolved.
+
+Both pinned native engines completed the exact 320-visit ROMs in
+both orders. Every native row returned the bank-check flag and
+the native packets provide no old/new VI selection comparison.
+The signed CPU and SP return measurements are retained alongside
+those verdicts. At the ordinary head the matched CPU ranges were
+−3…+4 Count in ares and +7…+18 Count in Mupen. The matched local
+SP read ranges were −1…+1 and +18…+32 Count, respectively.
+These are each engine's own visible-minus-blank comparisons.
+
+| Scope ROM | SHA-256 |
+| --- | --- |
+| VFP1 `01` | `09af5afb41da6258b9a6df06a0e02afe824973d22a135f21257ae3fe4ce7ecc4` |
+| VFP1 `02` | `3f588d7a050bae5ecd7921e683e749b09649cfd5b5fcb767d6fae569a45c66f2` |
+| Compact preflight | `72f62e1df1abd9f29f59552c4ce1e30170571d84278d982df7e15137d0288c3a` |
+
+The exact addressed request SHA-256 is
+`202d351983d598c1366444160dd0360066905fdaaa36ca1785c24b2e5205c996`.
+The evidence is indexed in
+`Accu64Validation/runs/rdram-vi-fetch-eligibility-priority-37d4b990d954-scoped/`.
+The earlier ZVB3, SPW2 and AQR1 evidence remains indexed under
+[arbitration controls](contention.md#cpu-sp-dpc-ai-and-vi-arbitration-controls).
