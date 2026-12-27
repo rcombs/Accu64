@@ -8,6 +8,14 @@
 #define ACCU_IPL3_MODE_MAGIC 0x41554d31
 #define ACCU_IPL3_CLEAR_FROM 0x40
 #define ACCU_IPL3_REFRESH_ADDRESS 0xa03e6280
+#define ACCU_IPL3_DIVIDER_IMEM 0xa4001000
+#define ACCU_IPL3_DIVIDER_RESET 0xa4001c00
+#define ACCU_IPL3_DIVIDER_CODE 0x8036d400
+#define ACCU_IPL3_DIVIDER_GROUPS 3
+#define ACCU_IPL3_DIVIDER_MARKS 20
+#define ACCU_IPL3_DIVIDER_STRIDE 36
+#define ACCU_IPL3_DIVIDER_SPAN 512
+#define ACCU_IPL3_DIVIDER_NOMINAL 1972
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -58,6 +66,44 @@ struct accu_ipl3_transport {
 };
 _Static_assert(sizeof(struct accu_ipl3_transport) <= sizeof(struct accu_ipl3_refresh),
                "Transport record must fit the preserved boot ledger slot");
+
+enum {
+    ACCU_IPL3_DIVIDER_MAGIC = 0x42524432, /* BRD2 */
+    ACCU_IPL3_DIVIDER_IMMEDIATE = 5,
+    ACCU_IPL3_DIVIDER_DELAYED = 6,
+    ACCU_IPL3_DIVIDER_ROWS = ACCU_IPL3_DIVIDER_GROUPS * ACCU_IPL3_DIVIDER_MARKS,
+    ACCU_IPL3_DIVIDER_SETUP = 1, ACCU_IPL3_DIVIDER_PI = 2,
+};
+
+static inline int accu_ipl3_divider_profile(uint32_t profile)
+{
+    return profile == ACCU_IPL3_DIVIDER_IMMEDIATE || profile == ACCU_IPL3_DIVIDER_DELAYED;
+}
+
+struct accu_ipl3_divider_marker {
+    uint32_t before, old, open[2], value, close[2], after, confirm;
+};
+
+struct accu_ipl3_divider_trial {
+    uint32_t before, after, counts;
+};
+
+struct accu_ipl3_divider {
+    uint32_t magic, profile, count, flags;
+    uint32_t first, wait, calibration_enter, calibration_exit;
+    uint32_t compare_first[4], compare[4], reset[4];
+    struct accu_ipl3_divider_trial chip[4];
+    uint32_t vi[3], sp[3], ri_select, dpc_before;
+    uint32_t enable, enable_store, readback[3];
+    uint32_t install_before, install_after, pi[2], code, dpc_after;
+    uint32_t anchor[3], marker_end, clear_entry, clear_offer_end, clear_drained;
+    struct accu_ipl3_divider_marker markers[ACCU_IPL3_DIVIDER_ROWS];
+};
+
+_Static_assert(sizeof(struct accu_ipl3_divider_marker) == ACCU_IPL3_DIVIDER_STRIDE &&
+               sizeof(struct accu_ipl3_divider) <= 0x980 &&
+               ACCU_IPL3_DIVIDER_IMEM + sizeof(struct accu_ipl3_divider) <= ACCU_IPL3_DIVIDER_RESET,
+               "Divider ledger must fit before the TLB report and the IMEM reset helper");
 
 enum {
     ACCU_IPL3_CURRENT_MAGIC = 0x43525431, /* CRT1 */

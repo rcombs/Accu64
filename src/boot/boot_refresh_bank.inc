@@ -7,6 +7,10 @@ static void boot_refresh_enable(uint32_t enable, unsigned memory_size)
 {
     const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
     const uint32_t profile = count->magic;
+    if (accu_ipl3_divider_profile(profile)) {
+        boot_divider_enable(enable, memory_size);
+        return;
+    }
     if (!profile || profile >= ACCU_IPL3_TRANSPORT_PRINT || memory_size < 0x400000) {
         *RI_REFRESH = enable;
         (void)*RI_REFRESH;

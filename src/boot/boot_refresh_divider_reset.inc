@@ -1,0 +1,39 @@
+/* Staged on the diagnostic Stage 1 path before RDRAM is mapped. */
+extern const uint32_t bdl_reset_image[], bdl_reset_end[], bdl_reset_write[], bdl_count_opcode[];
+#define BDL_IMEM ((volatile struct accu_ipl3_divider *)ACCU_IPL3_DIVIDER_IMEM)
+#define BDL_SAVED ((volatile struct accu_ipl3_divider *)ACCU_IPL3_REFRESH_ADDRESS)
+
+__attribute__((noinline, far, section(".accu_boot_refresh")))
+static void boot_divider_prepare(uint32_t profile, uint32_t first)
+{
+    volatile uint32_t *const header = (void *)BDL_IMEM;
+    for (unsigned i = 0; i < sizeof *BDL_IMEM / 4 - ACCU_IPL3_DIVIDER_ROWS * ACCU_IPL3_DIVIDER_STRIDE / 4; ++i)
+        header[i] = 0;
+    BDL_IMEM->profile = profile;
+    BDL_IMEM->first = first;
+    volatile uint32_t *const code = (void *)ACCU_IPL3_DIVIDER_RESET;
+    for (unsigned i = 0; i < (unsigned)(bdl_reset_end - bdl_reset_image); ++i)
+        code[i] = bdl_reset_image[i];
+    asm volatile ("sync" ::: "memory");
+}
+
+__attribute__((noinline, far, section(".accu_boot_refresh")))
+static void boot_divider_timer_cut(volatile uint32_t stamp[4], uint32_t opcode)
+{
+    void (*const cut)(volatile uint32_t *) = (void *)ACCU_IPL3_DIVIDER_RESET;
+    volatile uint32_t *const code = (void *)ACCU_IPL3_DIVIDER_RESET;
+    code[bdl_reset_write - bdl_reset_image] = opcode;
+    asm volatile ("sync" ::: "memory");
+    cut(stamp);
+}
+
+__attribute__((noinline, far, section(".accu_boot_refresh")))
+static void boot_divider_reset(volatile struct accu_ipl3_count *count)
+{
+    BDL_IMEM->wait = count->stage2_offer;
+    boot_divider_timer_cut(BDL_IMEM->compare_first, *bdl_reset_write);
+    boot_divider_timer_cut(BDL_IMEM->compare, *bdl_reset_write);
+    boot_divider_timer_cut(BDL_IMEM->reset, *bdl_count_opcode);
+    count->before_reset = BDL_IMEM->reset[1];
+    count->after_reset = BDL_IMEM->reset[2];
+}

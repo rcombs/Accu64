@@ -11,6 +11,7 @@ enum {
     BAD_RESET = 1, BAD_RETAIN = 2, BAD_RELEASE = 4, BAD_IPL3_RESET = 8,
     BAD_REFRESH_LEDGER = 16, BAD_REFRESH_ORDER = 32, BAD_REFRESH_CONFIG = 64,
     BAD_TRANSPORT_LEDGER = 128, BAD_TRANSPORT_ORDER = 256,
+    BAD_DIVIDER_LEDGER = 512, BAD_DIVIDER_PHASE = 1024,
 };
 
 struct count_arm {
@@ -34,6 +35,12 @@ struct count_transport_report {
     uint32_t magic, version, failed;
     struct count_report count;
     struct accu_ipl3_transport transport;
+};
+
+struct count_divider_report {
+    uint32_t magic, version, failed;
+    struct count_report count;
+    struct accu_ipl3_divider divider;
 };
 
 extern volatile uint32_t accu_boot_entry_words[];
@@ -165,6 +172,84 @@ static void count_transport_result(struct accu_result *result, unsigned profile)
     accu_exact(result, failed, 0);
 }
 
+static void count_divider_result(struct accu_result *result, unsigned profile)
+{
+    const volatile struct accu_ipl3_divider *const saved = (void *)ACCU_IPL3_REFRESH_ADDRESS;
+    if (!selected_cold_profile(profile) || saved->magic != ACCU_IPL3_DIVIDER_MAGIC || saved->profile != profile) {
+        accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
+        return;
+    }
+    struct count_divider_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
+    const unsigned rows = saved->count <= ACCU_IPL3_DIVIDER_ROWS ? saved->count : 0;
+    const size_t bytes = offsetof(struct count_divider_report, divider.markers) + rows * sizeof saved->markers[0];
+    const volatile uint32_t *const source = (const volatile void *)saved;
+    uint32_t *const dest = (void *)&packet->divider;
+    for (unsigned i = 0; i < (bytes - offsetof(struct count_divider_report, divider)) / 4; ++i)
+        dest[i] = source[i];
+
+    const struct accu_ipl3_divider *const p = &packet->divider;
+    uint32_t failed = report.failed;
+    if (report.ipl3.magic != ACCU_IPL3_COUNT_MAGIC || report.ipl3.first != p->first ||
+        report.ipl3.before_reset != p->reset[1] || report.ipl3.after_reset != p->reset[2] ||
+        rows != ACCU_IPL3_DIVIDER_ROWS || p->flags ||
+        (p->vi[0] & 3) || !(p->sp[0] & 1) || p->sp[1] || p->sp[2] ||
+        p->dpc_before != p->dpc_after || p->code != ACCU_IPL3_DIVIDER_CODE ||
+        !(p->enable & ACCU_IPL3_REFRESH_AUTO) || p->anchor[2] != ACCU_IPL3_REFRESH_BANK)
+        failed |= BAD_DIVIDER_LEDGER;
+
+    const uint32_t pre[] = {p->first, p->wait, p->compare_first[0], p->compare_first[1],
+                            p->compare_first[2], p->compare_first[3], p->compare[0], p->compare[1],
+                            p->compare[2], p->compare[3], p->reset[0], p->reset[1]};
+    const uint32_t post[] = {p->reset[2], p->reset[3], p->calibration_enter, p->calibration_exit,
+                             p->enable_store, p->readback[0], p->readback[2], p->install_before,
+                             p->install_after, p->anchor[0], p->anchor[1], p->marker_end,
+                             p->clear_entry, p->clear_offer_end, p->clear_drained,
+                             report.ipl3.stage2_offer, report.ipl3.stage2_entry, report.elf_count};
+    for (unsigned i = 1; i < sizeof pre / sizeof *pre; ++i)
+        if ((int32_t)(pre[i] - pre[i - 1]) < 0)
+            failed |= BAD_DIVIDER_LEDGER;
+    for (unsigned i = 1; i < sizeof post / sizeof *post; ++i)
+        if ((int32_t)(post[i] - post[i - 1]) < 0)
+            failed |= BAD_DIVIDER_LEDGER;
+    const unsigned wait = profile == ACCU_IPL3_DIVIDER_DELAYED ? ACCU_IPL3_REFRESH_DELAY : 0;
+    if ((int32_t)(p->compare_first[0] - p->wait) < (int32_t)wait || p->reset[2] >= RESET_LIMIT)
+        failed |= BAD_DIVIDER_LEDGER;
+
+    uint32_t previous = p->calibration_enter;
+    for (unsigned i = 0; i < sizeof p->chip / sizeof *p->chip; ++i) {
+        const struct accu_ipl3_divider_trial *const chip = &p->chip[i];
+        if (!chip->before)
+            continue;
+        if (chip->before < previous || chip->after < chip->before || chip->after > p->calibration_exit ||
+            !(chip->counts >> 24) || (chip->counts >> 24) > 64 || (chip->counts & 0xff) > 64)
+            failed |= BAD_DIVIDER_LEDGER;
+        previous = chip->after;
+    }
+
+    const uint32_t metadata = p->enable & ~ACCU_IPL3_REFRESH_BANK;
+    if ((p->readback[1] & ~ACCU_IPL3_REFRESH_BANK) != metadata)
+        failed |= BAD_DIVIDER_LEDGER;
+    previous = p->anchor[1];
+    for (unsigned i = 0; i < rows; ++i) {
+        const struct accu_ipl3_divider_marker *const r = &p->markers[i];
+        if (r->before < previous || r->open[0] <= r->before || r->close[0] <= r->open[1] ||
+            r->after <= r->close[1] || r->after > p->marker_end ||
+            r->open[1] - r->open[0] != 1 || r->close[1] - r->close[0] - 1 > 1)
+            failed |= BAD_DIVIDER_PHASE;
+        if ((r->old & ~ACCU_IPL3_REFRESH_BANK) != metadata ||
+            (r->value & ~ACCU_IPL3_REFRESH_BANK) != metadata || (r->confirm & ~ACCU_IPL3_REFRESH_BANK) != metadata)
+            failed |= BAD_DIVIDER_LEDGER;
+        previous = r->after;
+    }
+    packet->magic = 0x42434431; /* BCD1 */
+    packet->version = 2;
+    packet->failed = failed;
+    packet->count = report;
+    data_cache_hit_writeback(packet, bytes);
+    accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, bytes);
+    accu_exact(result, failed, 0);
+}
+
 /* Both arms start above the deadline. Writing zero must force the wait, while
  * retaining Count must pass straight through. Check the release value as well as
  * which branch ran, then account for both intervals when restoring the caller's
@@ -200,7 +285,8 @@ void accu_boot_count_test(struct accu_result *result)
     /* The instrumented cold NTSC IPL3 uses adjacent MTC0, MFC0 and
        SW in uncached SP DMEM. That saved ledger is independent of
        the runtime C arm and the first SI transaction. */
-    if (report.ipl3.magic == ACCU_IPL3_COUNT_MAGIC && get_tv_type() == TV_NTSC &&
+    const unsigned profile = accu_test_argument();
+    if (!accu_ipl3_divider_profile(profile) && report.ipl3.magic == ACCU_IPL3_COUNT_MAGIC && get_tv_type() == TV_NTSC &&
         sys_reset_type() == RESET_COLD && report.ipl3.after_reset != 0)
         failed |= BAD_IPL3_RESET;
     report.magic = 0x41434354;
@@ -210,9 +296,10 @@ void accu_boot_count_test(struct accu_result *result)
 
     data_cache_hit_writeback(&report, sizeof report);
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, &report, sizeof report);
-    const unsigned profile = accu_test_argument();
     if (profile == ACCU_IPL3_TRANSPORT_PRINT || profile == ACCU_IPL3_TRANSPORT_SHAM)
         count_transport_result(result, profile);
+    else if (accu_ipl3_divider_profile(profile))
+        count_divider_result(result, profile);
     else if (profile)
         count_refresh_result(result, profile);
     else
