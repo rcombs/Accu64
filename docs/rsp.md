@@ -5782,3 +5782,50 @@ actual Count residues and BANK release apertures match.
 python3 -B tools/scope_mailbox.py select accu64.z64 smc1.z64 2496 1
 python3 -B tools/check_sp_address_marker_cause_phase.py raw.bin --json marker.json
 ```
+
+## SP local-port ordering and XBUS command data
+
+SLP1 (#4033) compares fixed CPU and RSP slots around a 128-byte
+parcel seam. The primary SP descriptor is 512 bytes and one optional
+256-byte successor reuses the same local address. Guarded tags
+distinguish the initial word, the incoming primary and successor,
+and the reciprocal CPU and RSP stores. For outgoing DMA the tagged
+RDRAM destinations retain which word each descriptor consumed.
+Independent visits sample the DMA cursor and status. The same local
+indices also have dry, disjoint DMEM and opposite IMEM controls.
+
+A short, guarded fill list consumes a tag in its SetFillColor word.
+The XBUS route reads the DMEM list while the mapped route reads its
+identical RDRAM copy. The first END excludes FullSync. The guest
+records command fetch and raw MI before extending END to include
+FullSync and checking the guarded framebuffer. The resulting pixel
+gives a command-data witness independent of DPC_CURRENT. CPU and
+RSP producer visits use separate tags, and the early RSP control
+has a fixed lead before END.
+
+The instruction arm changes only a benign immediate in a target
+routine at IMEM `0x200`. The RSP worker at `0x700` calls the
+target and records the returned tag before its own BREAK. Direct
+IMEM readback is a separate CPU visitor. The opposite-bank DMA
+writes the same low address in DMEM. The active IMEM worker and
+return code lie outside both DMA ranges.
+
+The copied CPU worker uses the guarded DPC Count origin, an explicit
+Count-half gate, and a read-only rising RI BANK bracket. Count is
+half-rate. The RSP sled uses fixed instructions and puts its result
+and BREAK marker after the observed slot. The CPU waits for BREAK
+through Cause.IP2. It reads RI and the terminal DMA state after the
+active timing interval. See the [VR4300 Count and Cause reference
+(§§6.3.3 and 6.3.6)](https://hack64.net/docs/VR43XX.pdf#page=164).
+The RSP slot estimate uses consecutive scalar instructions, with the
+RSP BREAK bracket bounding their completion. [RSP Programmer's Guide,
+RSP Architecture and SU/VU interaction](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=39)
+
+Selectors 1 and 2 export the two reciprocal schedules. Selector 3
+exports the compact Default schedule. The decoder presents CPU
+bridge brackets, independent RSP slot bounds, raw MI, cursor, local
+word, and command color. For outgoing DMA, the final sink tag
+places a source read before or after the local producer. The CPU
+bridge reply alone does not identify when its write became visible
+on the local port.
+[Signed packet decoder](../tools/check_sp_local_port.py)

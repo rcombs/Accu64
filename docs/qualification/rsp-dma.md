@@ -6203,3 +6203,107 @@ The compact #2536 Default dispatch passed in 116.859 ms.
 Packets, exact ROMs and host reports are in
 `Accu64Validation/runs/rdk-sp-launch-drain-f3ac4400912e-scoped/`.
 [Fixture and decoder](../rsp.md#sp-setup-writes-and-the-first-full-reply)
+
+## SLP1 reciprocal local-port and XBUS order
+
+The scoped ROM at `e803fed5` passed 1,402 visits on each of two independent
+direct SummerCart64 NTSC Expansion Pak cold boots. Selector 3 passed 117
+compact visits. The unselected Default dispatch passed in 84.563 ms from
+USB command to test end. DLG1 #1040/1 and MBC1 #2433/4 passed 644 and
+2,120 visits. The #1460 holdout completed 152 visits on the candidate
+and the unchanged base.
+[Fixture](../rsp.md#sp-local-port-ordering-and-xbus-command-data)
+
+### Openings and CPU bridge reply
+
+The CPU image at `0x80216000` opens at `0x802161c0`, releases the RSP
+at `0x802161e8`, offers the primary at `0x80216218`, queues the
+successor at `0x80216240`, and takes the single tap at `0x8021626c`.
+The RSP uses IMEM `0x700`, a candidate slot at `0xd80`, and the
+separate fetch target at `0x200`. With the primary offer's end as
+zero, BANK lies within −139…−38 Count, the offer within −1…0, and
+the successor offer within +4…+5. The marked early-RSP control opens
+the competing DMA or XBUS request after a 64-Count lead. The two
+placements use DPC-relative phases 0 and 2. VI is parked at beam
+zero with refresh enabled.
+
+| CPU probe at the first cut | Observed Count | Guest band |
+| --- | ---: | ---: |
+| Dry | 16 | 15–18 |
+| Incoming | 80 | 74–88 |
+| Outgoing | 71 | 65–78 |
+| Incoming with successor | 77 | 70–85 |
+| Outgoing with successor | 68 | 62–76 |
+| Each settled late control | 16–17 | 15–18 |
+
+At the +24 cut, the matching DMEM, disjoint DMEM and opposite IMEM
+reads take 58 Count with incoming DMA and 48–49 with outgoing DMA.
+Independent SP_STATUS reads take 13–15 Count. Queuing a successor
+gives 59 and 50 Count for the data reads and 13 for SP_STATUS. This
+is evidence of a bridge stall shared by several addresses. The
+reciprocal single-word visits identify value ordering in the local
+word itself. At the +40 cut, the CPU store brackets are +43…+45
+Count and the RSP gets the CPU tag in placement 0 and the resident
+tag in placement 1 on both boots. Phase and placement vary together
+at this cut. The guest grades the explicitly separated producer-first
+and reader-first controls.
+
+### Independent data witnesses
+
+The solo RSP read controls bound first incoming visibility to
++22…+64 Count across both placements adjacent to the first 128-byte
+seam. The outgoing RSP store controls bound the last source read
+of the sampled word to +16…+45. These are conservative bounds
+from instruction issue and BREAK around independent tagged visits.
+The CPU bridge can still return at a later time than those local
+observations.
+
+With a successor queued, the initial CPU load returns the primary
+tag at +9…+86. The distinct STATUS visitor reports BUSY and FULL
+at +27…+40. The queued successor becomes visible between the RSP
+bounds of +82 and +143. The final outgoing destination instead
+places the successor's sampling at +64…+104. Thus the two queued
+descriptors can produce different tags. The retained intervals
+leave individual parcel grants and arbitration inside their
+overlap unresolved.
+
+The pre-offer RSP store selects its new SetFillColor tag through
+XBUS and the mapped copy retains red. The delayed RSP store leaves
+the original red visible through either route. At the +12 cut
+the XBUS cursor has reached its 40-byte END during
++16…+29 Count while the mapped cursor still shows START.
+Color observes the accepted command word and DPC_CURRENT observes
+fetch progress. The separate FullSync asserts MI.DP after those
+observations. In the instruction arm, the early call returns the
+resident tag and the late same-bank call returns the copied tag.
+The opposite-bank copy leaves the resident opcode even though
+the DMA reaches DMEM and the common BREAK witness fires.
+
+### #1460 holdout phase correction
+
+The original host decoder predicted the split active visit from
+72 NOPs alone. The candidate and the unchanged `395e2d12` base
+both returned resident operands `10 40` on visit 3 at that cut,
+while the other three visits returned copied operands `20 80`.
+The failing visit's call aperture spanned DMA payload offsets
+1,904…2,544, versus 2,416…3,056 for the closest passing control.
+The earlier cursor diverges before the producer call and the
+failing aperture overlaps the tagged qwords at IMEM `0x7f8` and
+`0x800`. The lag coincides with a later beam-relative opening.
+The revised decoder checks against that DMA aperture, retains
+both complete pairs when the aperture crosses the tagged qwords,
+and checks the unambiguous early and late visits. Both original
+packets pass the repaired decoder. The original console verdict
+and settled DMA, BREAK, ACK and final IMEM checks pass on both
+ROMs.
+[RSP COP0 and DMA register descriptions](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+### Pinned emulator replays
+
+Both pinned emulators finished both 1,402-visit scopes and raised
+only the early bridge timing flag. The ares dry load took 12 Count
+and its queued outgoing load took 101. Mupen took 67–68 Count for
+isolated incoming and 98–99 for queued incoming and outgoing.
+Mupen also returned the successor tag at the earliest queued
+incoming load where hardware returned the primary. The exact
+replay packets retain the different data and timing outcomes.
