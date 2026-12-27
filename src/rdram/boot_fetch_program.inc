@@ -35,6 +35,7 @@ bcf_sampler:
     sd      $s6,56($sp)
     sd      $s7,64($sp)
     sd      $gp,80($sp)
+    sd      $s8,88($sp)
     mfc0    $t0,$28
     mfc0    $t1,$29
     sw      $t0,72($sp)
@@ -102,6 +103,24 @@ bcf_sampler:
     sw      $s6,RCD_EDGE($s0)
     addu    $s7,$s7,$s6
     addiu   $s7,$s7,RCS_CONFIRM_AGE
+    move    $s8,$zero
+    lw      $t0,BCF_RECOVERY($s0)
+    beqz    $t0,.Lbcf_prime
+     nop
+
+    /* Evict dirty RDRAM rows as in RRG1, then witness the clean
+       mask before the same-page prime. Keep the witness in $s8. */
+    li      $t0,0xa0004000
+    li      $t1,0xa0804000
+    lui     $t2,0x0010
+1:  lw      $zero,0($t0)
+    lw      $zero,0x800($t0)
+    addu    $t0,$t0,$t2
+    bne     $t0,$t1,1b
+     nop
+    li      $t0,RRG_STATUS
+    lw      $s8,0($t0)
+.Lbcf_prime:
     sync
 
     /* Last data request before the jump. Its dependent OR makes the
@@ -160,6 +179,7 @@ bcf_sampler:
     sw      $v0,BCF_LAND($s0)
     sw      $v1,BCF_LAND+4($s0)
     sw      $a3,BCF_LAND+8($s0)
+    sw      $s8,BCF_MASK($s0)
     sw      $s3,RCD_PRIME($s0)
     sw      $a1,RCD_PRIME+4($s0)
     sw      $s5,RCD_PRIME+8($s0)
@@ -203,6 +223,7 @@ bcf_sampler:
     ld      $s6,56($sp)
     ld      $s7,64($sp)
     ld      $gp,80($sp)
+    ld      $s8,88($sp)
     jr      $ra
      addiu  $sp,$sp,96
 
@@ -233,13 +254,18 @@ bcf_sampler:
     .org bcf_sampler+BCF_BYTES
 
     .balign 32
-    .globl bcf_target, bcf_depart
-bcf_target:
+    .macro bcf_landing name, tail
+    .globl \name
+\name:
     /* First instruction at the landing PC. Only this 32-byte line is
        cold in the miss control. The second and third stay resident.
        VR4300 User's Manual §§6.3.3, 11.3.2–3. */
     bcf_open $v0,$v1,$a3
+    .org \name+4*BCF_SW_WORD
     sw      $a1,0($a2)
+    .rept \tail
+    nop
+    .endr
     mfc0    $t4,$9
     nop
     nop
@@ -249,7 +275,11 @@ bcf_target:
     mfc0    $t6,$9
     jr      $ra
      nop
-    .org bcf_target+BCF_TARGET_BYTES
+    .org \name+BCF_TARGET_BYTES
+    .endm
+    bcf_landing bcf_target,0
+    bcf_landing bcf_recovery_target,BCF_SW_SHIFT
+    .globl bcf_depart
 bcf_depart:
     jr      $gp
      nop

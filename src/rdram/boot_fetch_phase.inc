@@ -4,14 +4,19 @@
 
 enum {
     BCF_FORWARD = 28, BCF_REVERSE = 29, BCF_MAGIC = 0x42434631, /* BCF1 */
-    BCF_BAD_RESTORE = 32, BCF_BAD_BOOT = 64, BCF_BAD_MARKERS = 128,
+    BCF_BAD_RESTORE = 32, BCF_BAD_BOOT = 64, BCF_BAD_MARKERS = 128, BCF_BAD_MASK = 256,
+    BCF_BAD_CLOCK = 512, BCF_BAD_RECOVERY = 1024,
     BCF_EARLY = -420, BCF_LATE = 220,
     BCF_MARKS = 26 * 3, BCF_QUIET = 2 * 6, BCF_PHASES = 3, BCF_ARMS = 4,
 };
 static const int16_t bcf_offsets[] = {-128, -96, -64, -40, -24, -12, -4, 4, 16, 32, 64, 108};
 enum {
     BCF_BANK_ROWS = BCF_MARKS + (BCF_QUIET + ARRAY_COUNT(bcf_offsets) * BCF_PHASES) * BCF_ARMS,
-    BCF_ROWS = 2 * BCF_BANK_ROWS,
+    BCF_LEGACY_ROWS = BCF_BANK_ROWS - BCF_MARKS,
+    BCF_RECOVERY_EARLIEST = -32, BCF_RECOVERY_STEPS = 14,
+    BCF_RECOVERY_ROWS = (6 + BCF_RECOVERY_STEPS * BCF_PHASES) * BCF_ARMS,
+    BCF_SWEEP_ROWS = BCF_BANK_ROWS + BCF_RECOVERY_ROWS,
+    BCF_ROWS = 2 * BCF_SWEEP_ROWS,
 };
 enum {
 #define BOOT_WORD(slot, name, operation, address) bcf_boot_##name = slot,
@@ -30,12 +35,15 @@ struct bcf_packet {
     struct bcf_row rows[BCF_ROWS];
 };
 #define BCF_PACKET ((struct bcf_packet *)ACCU_SCRATCH(probe_packet))
-extern const uint32_t bcf_sampler[], bcf_target[], bcf_depart[];
+extern const uint32_t bcf_sampler[], bcf_target[], bcf_recovery_target[], bcf_depart[];
 
 _Static_assert(offsetof(struct bcf_packet, rows) == 184 && sizeof(struct bcf_row) == 280 &&
                offsetof(struct bcf_row, depart) == BCF_DEPART &&
                offsetof(struct bcf_row, cold) == BCF_COLD && offsetof(struct bcf_row, land) == BCF_LAND &&
                offsetof(struct bcf_row, i_tag) == BCF_I_BEFORE &&
+               offsetof(struct bcf_row, measure.synced[0]) == BCF_MASK &&
+               offsetof(struct bcf_row, measure.synced[1]) == BCF_RECOVERY &&
+               BCF_SW_WORD / 8 == (BCF_SW_WORD + BCF_SW_SHIFT) / 8 &&
                sizeof(struct bcf_packet) <= ACCU_probe_packet_BYTES &&
                BCF_BYTES <= ACCU_grant_release_code_BYTES,
                "BCF1 trace and copied sampler layout");
@@ -84,11 +92,13 @@ static unsigned bcf_check(volatile struct bcf_row *row, uint32_t ri, unsigned ph
         flags |= BAD_TAG;
     if ((row->pi[0] | row->pi[1]) & 3)
         flags |= BAD_SETUP;
+    if (row->measure.synced[1] && (row->measure.synced[0] & RRG_BITS))
+        flags |= BCF_BAD_MASK;
 
     /* The launch gate names JALR in the warmed caller. The landing
-       triplet starts at the target's first opcode. The SW issues one
-       instruction after its third stamp. The close is inside the same
-       body, before return, SYNC, tags, logging or further MMIO. */
+       triplet starts at the target's first opcode. The early SW issues
+       one instruction after its third stamp. The close is inside the
+       same body, before return, SYNC, tags, logging or further MMIO. */
     const unsigned half = s->stamp[1] - s->stamp[0] - 1;
     const unsigned land_half = row->land[1] - row->land[0] - 1;
     const unsigned close_half = s->stamp[4] - s->stamp[3] - 1;
@@ -140,20 +150,48 @@ static void bcf_score(struct accu_result *result, const volatile struct bcf_pack
             continue;
         }
         const unsigned arm = 2 * (r->depart == BCF_SP_DEPART) + r->cold;
+        const unsigned padding = r->measure.synced[1] ? BCF_SW_SHIFT : 0;
         const bool far = s->offset == BCF_EARLY || s->offset == BCF_LATE;
         if (!arm || far)
             accu_timing_check(result, r->entry_clocks, entry[arm][phase], entry[arm][phase]);
         if (far)
-            accu_timing_check(result, r->store_clocks, store[arm][phase], store[arm][phase]);
+            accu_timing_check(result, r->store_clocks, store[arm][phase] + padding, store[arm][phase] + padding);
+    }
+}
+
+#include "boot_fetch_recovery.inc"
+
+static void bcf_install_target(volatile struct bcf_packet *p, unsigned image)
+{
+    const uint32_t *const source = image ? bcf_recovery_target : bcf_target;
+    accu_install_code((void *)BCF_TARGET, source, BCF_TARGET_BYTES);
+    volatile uint32_t *const target = UncachedAddr((void *)BCF_TARGET);
+    if (image > 1) {
+        target[BCF_SW_WORD] = 0;
+        target[BCF_SW_WORD + BCF_SW_SHIFT] = source[BCF_SW_WORD];
+        __asm__ volatile("sync" ::: "memory");
+    }
+    for (unsigned i = 0; i < BCF_TARGET_BYTES / 4; ++i) {
+        uint32_t word = source[i];
+        if (image > 1 && i == BCF_SW_WORD)
+            word = 0;
+        if (image > 1 && i == BCF_SW_WORD + BCF_SW_SHIFT)
+            word = source[BCF_SW_WORD];
+        if (target[i] != word)
+            p->flags |= BAD_VALUE;
     }
 }
 
 static void bcf_visit(volatile struct bcf_packet *p, unsigned bank, int offset, unsigned phase,
-                      unsigned arm, bool marker, bool *marker_image)
+                      unsigned arm, bool marker, unsigned image, bool *marker_image, unsigned *target_image)
 {
     if (marker != *marker_image || !p->count) {
         accu_install_code(CODE, marker ? ros_ram_sampler : bcf_sampler, marker ? RCD_BYTES : BCF_BYTES);
         *marker_image = marker;
+    }
+    if (!marker && image != *target_image) {
+        bcf_install_target(p, image);
+        *target_image = image;
     }
     volatile struct bcf_row *const row = &p->rows[p->count++];
     volatile struct demand_trace *const s = &row->measure.visit.trace;
@@ -163,6 +201,7 @@ static void bcf_visit(volatile struct bcf_packet *p, unsigned bank, int offset, 
     row->measure.period = RRA_PERIOD;
     row->depart = marker ? 0 : (arm & 2 ? BCF_SP_DEPART : BCF_RAM_DEPART);
     row->cold = !marker && (arm & 1);
+    row->measure.synced[1] = image;
     volatile uint32_t *const ram = UncachedAddr((void *)RCS_DATA);
     data_cache_hit_writeback_invalidate((void *)RCS_DATA, 16);
     ram[0] = rra_word(0);
@@ -186,21 +225,32 @@ static void bcf_visit(volatile struct bcf_packet *p, unsigned bank, int offset, 
     p->flags |= flags;
 }
 
-static void bcf_cell(volatile struct bcf_packet *p, unsigned cell, bool *marker_image)
+static void bcf_cell(volatile struct bcf_packet *p, unsigned cell, bool *marker_image, unsigned *target_image)
 {
-    const unsigned bank = cell / BCF_BANK_ROWS;
-    const unsigned slot = cell % BCF_BANK_ROWS;
-    const unsigned marks = slot * BCF_MARKS / BCF_BANK_ROWS;
-    if ((slot + 1) * BCF_MARKS / BCF_BANK_ROWS != marks) {
+    const unsigned group = p->expected / 2;
+    const unsigned bank = cell / group;
+    const unsigned slot = cell % group;
+    const unsigned marks = slot * BCF_MARKS / group;
+    const unsigned memory = slot - marks;
+    if ((slot + 1) * BCF_MARKS / group != marks) {
         const unsigned step = marks / 3;
         const int age = step == 0 ? -480 : step == 1 ? BCF_LATE : (int)(13 * (step - 2) % 47) - 34;
-        bcf_visit(p, bank, age, marks % 3 + 3 * (step & 1), 0, true, marker_image);
-    } else {
-        const unsigned plan = (slot - marks) / BCF_ARMS;
+        bcf_visit(p, bank, age, marks % 3 + 3 * (step & 1), 0, true, 0, marker_image, target_image);
+    } else if (memory < BCF_LEGACY_ROWS) {
+        const unsigned plan = memory / BCF_ARMS;
         const unsigned near = plan < BCF_QUIET ? 0 : plan - BCF_QUIET;
         const unsigned phase = plan < BCF_QUIET ? plan % 6 : near % 3 + 3 * ((near / 3 + bank) & 1);
         const int age = plan < 6 ? BCF_EARLY : plan < BCF_QUIET ? BCF_LATE : bcf_offsets[near / 3];
-        bcf_visit(p, bank, age, phase, (slot - marks) % BCF_ARMS, false, marker_image);
+        bcf_visit(p, bank, age, phase, memory % BCF_ARMS, false, 0, marker_image, target_image);
+    } else {
+        const unsigned visit = memory - BCF_LEGACY_ROWS;
+        const unsigned plan = visit / BCF_ARMS;
+        const unsigned near = plan < 6 ? 0 : plan - 6;
+        const unsigned phase = plan < 6 ? plan : near % 3 + 3 * ((near / 3 + bank) & 1);
+        const int age = plan < 6 ? BCF_EARLY : BCF_RECOVERY_EARLIEST + 3 * (int)(near / 3);
+        /* Both stores use the same four warm instruction slots, Count
+           taps and RAM departure. Exchange the SW with one NOP. */
+        bcf_visit(p, bank, age, phase, (visit / 2) % 2, false, 1 + visit % 2, marker_image, target_image);
     }
 }
 
@@ -214,10 +264,14 @@ static void bcf_run(struct accu_result *result, unsigned profile)
     }
     accu_probe_clear_buffers(BCF_PACKET, sizeof *BCF_PACKET);
     volatile struct bcf_packet *const p = UncachedAddr(BCF_PACKET);
+    /* The recovery sweep scrubs eight physical banks and is qualified
+       on an Expansion Pak. Keep the original scope in 4 MiB. */
+    const bool recovery = is_memory_expanded();
     p->magic = BCF_MAGIC;
-    p->version = 1;
+    p->version = recovery ? 2 : 1;
     p->profile = profile;
-    p->expected = BCF_ROWS;
+    const unsigned visits = recovery ? BCF_ROWS : 2 * BCF_BANK_ROWS;
+    p->expected = visits;
     p->elapsed = TICKS_READ();
     p->code = (uintptr_t)CODE;
     p->target = BCF_TARGET;
@@ -258,20 +312,16 @@ static void bcf_run(struct accu_result *result, unsigned profile)
             for (int i = -4; i < 8; ++i)
                 ram[i] = rra_word(i);
             refresh_write(RCD_SAME_PRIME, RCD_PRIME_WORD);
-            accu_install_code((void *)BCF_TARGET, bcf_target, BCF_TARGET_BYTES);
             accu_install_code((void *)BCF_RAM_DEPART, bcf_depart, BCF_DEPART_BYTES);
             volatile uint32_t *const sp = (void *)BCF_SP_DEPART;
             for (unsigned i = 0; i < BCF_DEPART_BYTES / 4; ++i)
                 sp[i] = bcf_depart[i];
             __asm__ volatile("sync" ::: "memory");
             bool marker_image = false;
-            for (unsigned i = 0; i < BCF_ROWS; ++i)
-                bcf_cell(p, profile == BCF_REVERSE ? BCF_ROWS - 1 - i : i, &marker_image);
-            const volatile uint32_t *const target = UncachedAddr((void *)BCF_TARGET);
+            unsigned target_image = UINT32_MAX;
+            for (unsigned i = 0; i < visits; ++i)
+                bcf_cell(p, profile == BCF_REVERSE ? visits - 1 - i : i, &marker_image, &target_image);
             const volatile uint32_t *const ram_depart = UncachedAddr((void *)BCF_RAM_DEPART);
-            for (unsigned i = 0; i < BCF_TARGET_BYTES / 4; ++i)
-                if (target[i] != bcf_target[i])
-                    p->flags |= BAD_VALUE;
             for (unsigned i = 0; i < BCF_DEPART_BYTES / 4; ++i)
                 if (ram_depart[i] != bcf_depart[i] || sp[i] != bcf_depart[i])
                     p->flags |= BAD_VALUE;
@@ -281,6 +331,8 @@ static void bcf_run(struct accu_result *result, unsigned profile)
     }
     if (!p->flags && !bcf_markers(p))
         p->flags = BCF_BAD_MARKERS;
+    if (!p->flags && recovery)
+        bcf_score_recovery(p);
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         bcf_score(result, p);

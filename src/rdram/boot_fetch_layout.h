@@ -13,5 +13,9 @@
 #define BCF_I_BEFORE 256
 #define BCF_I_AFTER 260
 #define BCF_PRIME_LEAD 600
+#define BCF_MASK ROS_RAM_SYNC
+#define BCF_RECOVERY (ROS_RAM_SYNC+4)
+#define BCF_SW_WORD 9
+#define BCF_SW_SHIFT 3
 
 #endif
