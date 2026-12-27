@@ -566,16 +566,32 @@ retains the achieved phase, BANK bracket, SP state and all four IMEM
 Count readings. Selector 8 reverses phase and treatment order.
 
 Both Compare cuts grade the adjacent Count deltas together as
-`[15, 30, 15]`. The Count cut checks a 15-Count pre-write span, zero
-in the first post-write tap and 14 Count between its post-write taps.
-The focused cut has its own verdict. Its Count control is relative to
-the recurring quiet runtime setup, with the early BCD1 taps retained
-in their boot ledger. The unchanged 60-Count outer Compare span alone
-would also admit the original emulator's misplaced pre-write tap.
+`[15, 30, 15]` and independently check the complete return. From the
+last cached opening tap to the first cached closing tap, the expected
+interval is 480, 479, or 478 CPU clocks for launch residue 0, 1, or 2
+modulo three. The two surrounding triplets decode the Count halves
+without using the inline Compare taps. Count has its own epoch after
+the timer write. That arm checks a 15-Count pre-write span, a first
+post-write value of zero, and 14 Count between the post-write taps.
+The decoder reports its closing half and elapsed clocks since the
+zero seed.
+
+Selectors `0x09` and `0x0a` cross the four original SW slots, each
+single omission, and four register-only slots, at matched low SP
+addresses in DMEM and IMEM. They use the same warmed caller address
+and uncached entry. The caller reads the closing triplet into spare
+registers before saving the four original timer samples. Both orders
+grade the realized phase, adjacent taps, full call, and exact written
+and untouched words. The zero-store controls take `453 - phase % 3`
+CPU clocks in either bank. The decoder reports each variant relative
+to the four-store visit at the same phase and destination.
+[VR4300 User's Manual §§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 compare-a.z64 1355 7
 python3 -B tools/scope_mailbox.py select accu64.z64 compare-b.z64 1355 8
+python3 -B tools/scope_mailbox.py select accu64.z64 stores-a.z64 1355 9
+python3 -B tools/scope_mailbox.py select accu64.z64 stores-b.z64 1355 a
 python3 -B tools/check_boot_compare_return.py forward.bin reverse.bin --check
 ```
 
