@@ -537,6 +537,39 @@ The ROMs, raw packets, launcher receipts, joint fits and independent
 clock control are archived under
 `Accu64Validation/runs/boot-count-refresh-origin-93627fdc4747-scoped/`.
 
+### Early refresh-divider ledger
+
+#1355 selectors 5 and 6 passed 60 markers in each of four independent
+SummerCart64 direct cold boots in A/B/B/A order. The same two images
+passed in the pinned ares and Mupen PIF-boot references. Both images
+share Stage 1 and differ only in the final selector byte. The previous
+#1355 selector 1 passed all 192 reads. Compact Default passed in the
+stock image, and the stock IPL3 rebuilt byte for byte against the base.
+
+The first two marker groups constrain the local strobe to 0.57–4.07
+Count on hardware and 0.82–4.12 Count in the emulators. Each boot has
+one ROS1-shaped rate and ordinal region consistent with the withheld
+group and observed BANK parity. The hardware periods span 1971.9980
+to 1972.0098 Count. The local rate interval alone contributes about
+10–12 Count when projected back to reset and 41–49 when projected back
+to original Count zero on the console. Wrapped intervals and alternate
+integer ordinals remain in the host output.
+
+The two Compare cuts have an outer span of 45 Count on all eight
+boots. Hardware places 30 Count between the inner taps. The emulators
+place 44 or 45 there and advance only 0 or 1 at the preceding tap. The
+pre-reset projection preserves both offsets and the endpoint halves.
+Reset-relative and clear-entry phases are reported independently. On
+hardware the clear-entry projection places the next opportunity about
+1,665–1,732 Count after the stamp. The ares runs give about 881–1,593
+Count across their two waits, and the Mupen runs about 390–445. These
+are constant-rate projections from the earlier marker window.
+
+Per-boot rates, phase bounds, observed calibration variability, last
+group residuals, raw packets and transport receipts are in
+`Accu64Validation/runs/boot-count-divider-ledger-2f970db45ba2-scoped/`.
+[Fixture and analyzer](../boot.md#early-refresh-divider-ledger)
+
 ## Cold IPL3 debug transport
 
 All four direct SummerCart64 boots pass #1355 with its original reset

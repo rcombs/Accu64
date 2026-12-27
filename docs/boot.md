@@ -441,6 +441,49 @@ toggle, and the first read by itself gives no transition bracket.
 [RI polling controls](refresh.md#isolated-bank-observer) ·
 [Original-console qualification](qualification/boot.md#cold-ipl3-automatic-refresh-origin)
 
+### Early refresh-divider ledger
+
+The diagnostic IPL3 also accepts #1355 selectors 5 and 6 on direct
+cold NTSC boots. They share a Stage 1 binary and use the immediate and
+900-Count DMEM wait, respectively. The first Count stamp precedes
+transport setup. This path omits the first banner and per-chip prints.
+USB initialization follows the early measurement.
+Ordinary boot uses the stock loader.
+
+Before RDRAM is mapped, two Compare controls and the Count reset
+execute at the same halted SP IMEM address. Each cut keeps two raw
+Count taps on either side of the timer write. Stage 1 writes Compare
+again after reset and records overall and per-chip calibration
+boundaries and trial counts. The next SP IMEM leaf brackets the AUTO
+write and initial readback. It preserves the inherited VI timing and
+the configured RI word.
+
+After AUTO is live, the IMEM copy leaf stages the marker code at
+`0x8036d400`. The first rising BANK bracket anchors 60 visits across
+three groups separated by 512 nominal horizontal periods. The warmed
+marker uses fixed Count taps around a dependent RI_REFRESH read.
+Each row retains the old BANK, the read result and the later BANK
+confirmation. Trace stores go to halted SP IMEM, and the intervening
+runways use only registers. The packet also brackets the later memory
+clear and keeps the Stage 2 and ELF entry stamps. The guest checks
+ledger order, Count half, device state and register values.
+
+The host fits a rate per boot from the first two groups. The last group
+checks the prediction. Raw visibility, the ROS1 read-return aperture,
+and BANK parity constrain the integer ordinals separately. Suppressed
+toggles remain in the record. The analysis keeps both timer-tap offsets
+when their pacing differs. Projections to reset, the original Count
+clock and clear entry assume a constant local rate over those spans.
+The ROM's guest verdict does not depend on these projections.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 divider-a.z64 1355 5
+python3 -B tools/scope_mailbox.py select accu64.z64 divider-b.z64 1355 6
+python3 -B tools/analyze_boot_divider.py a1.bin b1.bin b2.bin a2.bin --check
+```
+
+[Original-console and emulator qualification](qualification/boot.md#early-refresh-divider-ledger)
+
 ### IPL3 debug transport before the Count reset
 
 The same diagnostic loader supports #1355 selectors 3 and 4 on direct
