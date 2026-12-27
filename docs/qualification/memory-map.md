@@ -2565,6 +2565,48 @@ and reported zero extra clocks at every visit.
 The exact ROMs, raw packets, fitted slot tables and holdouts are
 under `Accu64Validation/runs/sp-copy-local-strobe-e4da1e480c91-scoped/`.
 
+## SLE1 fitted refresh slots at the IMEM loop edge
+
+Both [#1457 SLE1 orders](../memory-map.md#fitted-refresh-slots-near-the-end-of-the-imem-loop)
+passed 406 visits and 183 separate ROS1 markers on direct
+SummerCart64 NTSC Expansion Pak boots. The scoped guest runtime was
+about 558 ms per order. The 16-, 31- and 32-repeat no-crossing controls
+took exactly 3992, 7142 and 7352 CPU clocks on both Count halves.
+The fit uses 147 markers and checks 36 held-out markers. The measured
+opening triplets confirm phase 0 and phase 3 in the original SCL1
+4095-horizontal IMEM geometry.
+
+Every resolved 32-repeat sample at slot 4678 had zero excess on both
+boots and both Count halves. The adjacent slots establish the following
+pattern. Both halves of the 31-repeat control also show zero at 4678.
+Every observed 31-repeat cell in the table agrees with the 32-repeat
+result. Across both lengths, the observed intervals at 4658, one
+fetch earlier at the same residue, have zero excess.
+
+| Fitted slot | CPU clocks from opening | 32-repeat excess, phases 0 and 3 |
+| ---: | --- | ---: |
+| 4677 | `[7015.5, 7017)` | 0 |
+| 4678 | `[7017, 7018.5)` | 0 |
+| 4679 | `[7018.5, 7020)` | +3 |
+| 4680 | `[7020, 7021.5)` | +3 |
+| 4681 | `[7021.5, 7023)` | 0 |
+
+At slot 4678, the 32-repeat phase-0 body tap is one Count later and
+its padding interval one Count shorter. The enclosing duration and
+return remain exact. The corresponding phase-3 split matches the
+quiet control. The new scope retains the interior split and the slot
+outcome as observations. The original SCL1 grades still apply to
+its own launch plan.
+
+In the archived native trials, Mupen phase 0 and ares phase 3 each
+produce +3 at 4678. Their fitted intervals overlap same-phase SLE1
+hardware visits with zero excess. The overlap preserves the fitted
+uncertainty about the exact strobe and fetch request times.
+
+The exact ROMs, raw markers and Count taps, per-phase coverage, and
+straddling intervals are retained under
+`Accu64Validation/runs/sp-fetch-loop-edge-aef3f69d20a9-scoped/`.
+
 ## SFI1 one SP-local store across refresh
 
 Both [#1457 SFI1 orders](../memory-map.md#one-sp-local-store-across-the-fitted-refresh-edge)
