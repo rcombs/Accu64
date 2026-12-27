@@ -72,6 +72,47 @@ pzf_image:
     bnez    $t0,.Lsettle
      nop
 
+    /* VI remains blank with its line clock enabled. Bracket a fresh
+       full-line transition away from field wrap, then use Count only
+       through the anchor and measured return. */
+    lui     $t2,0xa440
+    mfc0    $t0,$9
+    move    $t7,$t0
+    lw      $t1,16($t2)
+.Lline:
+    mfc0    $t3,$9
+    lw      $t4,16($t2)
+    mfc0    $t5,$9
+    addiu   $v0,$t1,2
+    bne     $v0,$t4,.Lnext_line
+     addiu  $v0,$t4,-64
+    sltiu   $v0,$v0,417
+    beqz    $v0,.Lnext_line
+     subu   $v0,$t5,$t0
+    sltiu   $v0,$v0,PZF_LINE_BRACKET+1
+    bnez    $v0,.Lline_ready
+     nop
+.Lnext_line:
+    move    $t0,$t3
+    move    $t1,$t4
+    subu    $v0,$t5,$t7
+    li      $v1,PZF_LINE_SEARCH
+    sltu    $v0,$v0,$v1
+    bnez    $v0,.Lline
+     nop
+    b       .Lrestore
+     nop
+.Lline_ready:
+    sw      $t0,PZF_LINE($a0)
+    sw      $t5,PZF_LINE+4($a0)
+    lw      $t8,PZF_LINE_LEAD($a0)
+.Lline_wait:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$t5
+    sltu    $t0,$t0,$t8
+    bnez    $t0,.Lline_wait
+     nop
+
     move    $v0,$zero
     move    $v1,$zero
     /* VR4300 UM §§4.6.7, 6.3.3 and 12.5.4. Count runs at half

@@ -20,7 +20,11 @@
 #define PZF_POST_MI      84
 #define PZF_POST_COUNT   88
 #define PZF_EXTRA_CLOCK  92
-#define PZF_TRACE_BYTES  96
+#define PZF_LINE         96
+#define PZF_LINE_LEAD    104
+#define PZF_TRACE_BYTES  108
 #define PZF_GAP_OVERHEAD 9
+#define PZF_LINE_SEARCH  0x00120000
+#define PZF_LINE_BRACKET 64
 
 #endif

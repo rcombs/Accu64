@@ -12,7 +12,7 @@ enum {
     PZF_ZERO_TAIL = 64, PZF_RESTORE = 128, PZF_STORE_LIMIT = 131072,
     PZF_ALU_CLOCKS = 9, PZF_LW_CLOCKS = 352,
     PZF_RAM_MIN = 4934, PZF_WORD_CLOCKS = 354,
-    PZF_VI_DISPLACEMENT = 3,
+    PZF_EARLY_LINE_LEAD = 640, PZF_LATE_LINE_LEAD = 1152, PZF_LINE_WINDOW = 16,
 };
 
 static const uint8_t pzf_lengths[] PZF_DATA = {0, 1, 2, 4, 8, 16, 24, PZF_TAIL_WORDS};
@@ -26,6 +26,8 @@ struct pzf_trace {
     uint32_t pre_status, pre_mi, quiet, bank[2];
     uint32_t anchor_open[3], anchor_close[3], anchor_value;
     uint32_t open[3], close[3], witness[2], post_status, post_mi, post_count, extra_clock;
+    struct accu_refresh_edge line;
+    uint32_t line_lead;
 };
 
 struct pzf_row {
@@ -58,7 +60,9 @@ _Static_assert(sizeof PZF_WORK == PZF_TRACE_BYTES && sizeof PZF_WORK <= ACCU_cop
                offsetof(struct pzf_trace, open) == PZF_OPEN &&
                offsetof(struct pzf_trace, witness) == PZF_WITNESS &&
                offsetof(struct pzf_trace, extra_clock) == PZF_EXTRA_CLOCK &&
-               sizeof(struct pzf_row) == 132 && offsetof(struct pzf_packet, rows) == 224 &&
+               offsetof(struct pzf_trace, line) == PZF_LINE &&
+               offsetof(struct pzf_trace, line_lead) == PZF_LINE_LEAD &&
+               sizeof(struct pzf_row) == 144 && offsetof(struct pzf_packet, rows) == 236 &&
                sizeof PZF_PACKET + sizeof PZF_SAVED <= ACCU_probe_packet_BYTES,
                "PZF1 sampler and packet layout");
 _Static_assert(PZF_STUB_WORDS * 4 < PRR_PIF_RAM - PZF_RAM && PZF_TAIL_WORDS <= 32,
@@ -171,10 +175,18 @@ PZF_TEXT static unsigned pzf_check(const struct pzf_packet *p, const struct pzf_
         t->bank[1] == t->bank[0] || t->bank[1] - t->bank[0] > 128 ||
         t->quiet - t->bank[1] > 256)
         flags |= PRR_REFRESH;
+    /* A horizontal turn can displace a PIF reply even when pixel
+       output is blank. Check both endpoints against the VI_CURRENT
+       bracket independently of the PIF serial grid. */
+    if (t->line.upper == t->line.lower || t->line.upper - t->line.lower > PZF_LINE_BRACKET ||
+        t->line.lower - t->quiet < PRR_QUIET || t->line.lower - t->quiet > PRR_QUIET + PZF_LINE_SEARCH ||
+        t->anchor_open[2] - t->line.upper < t->line_lead ||
+        t->anchor_open[2] - t->line.upper > t->line_lead + PZF_LINE_WINDOW ||
+        !prr_clear_of_line(&t->line, t->anchor_open) || !prr_clear_of_line(&t->line, t->anchor_close) ||
+        !prr_clear_of_line(&t->line, t->open) || !prr_clear_of_line(&t->line, t->close))
+        flags |= PRR_SETUP;
     if (!prr_taps(t->anchor_open) || !prr_taps(t->anchor_close) ||
         !prr_taps(t->open) || !prr_taps(t->close) ||
-        t->anchor_open[2] - t->quiet < PRR_QUIET ||
-        t->anchor_open[2] - t->quiet > PRR_QUIET + 12 ||
         prr_clocks(t->anchor_close, 0, t->open, 2) != 2 * PRR_BASE_GAP + (int)r->phase ||
         t->close[0] - t->open[2] > 24576 || t->post_count - t->close[2] > 512)
         flags |= PRR_STAMPS;
@@ -213,7 +225,13 @@ PZF_TEXT static void pzf_measure(const struct pzf_packet *p, struct pzf_row *r,
         return;
     }
 
-    PZF_WORK = (struct pzf_trace){.extra_clock = phase % 2};
+    /* The two leads keep all 96 PIF openings available. The 8- and
+       24-word arms approach a horizontal turn with the later lead.
+       See the original-console aperture receipts. */
+    const bool early = arm < PZF_FETCH_ARMS && (pzf_lengths[arm] == 8 || pzf_lengths[arm] == 24);
+    PZF_WORK = (struct pzf_trace){
+        .extra_clock = phase % 2, .line_lead = early ? PZF_EARLY_LINE_LEAD : PZF_LATE_LINE_LEAD,
+    };
     pzf_install(arm, bytes);
     r->ri_before = *pzf_ri;
     ((pzf_runner *)ACCU_SCRATCH(si_stream_code))(&PZF_WORK, r->address, PRR_ROM_LAST,
@@ -224,12 +242,6 @@ PZF_TEXT static void pzf_measure(const struct pzf_packet *p, struct pzf_row *r,
     r->flags = pzf_check(p, r);
 }
 
-static bool pzf_serial_phase(int delta)
-{
-    const int residue = delta % PZF_PHASES;
-    return residue <= PZF_VI_DISPLACEMENT || residue >= PZF_PHASES - PZF_VI_DISPLACEMENT;
-}
-
 PZF_TEXT static void pzf_grade(struct pzf_packet *p)
 {
     const uint32_t *const origin = p->rehearsal.trace.anchor_close;
@@ -237,15 +249,14 @@ PZF_TEXT static void pzf_grade(struct pzf_packet *p)
         struct pzf_row *const r = &p->rows[i];
         const struct pzf_trace *const t = &r->trace;
         const int elapsed = prr_clocks(t->open, 2, t->close, 0);
-        bool timing = pzf_serial_phase(prr_clocks(origin, 0, t->anchor_close, 0));
+        bool timing = prr_clocks(origin, 0, t->anchor_close, 0) % PZF_PHASES == 0;
         if (r->arm < PZF_FETCH_ARMS) {
-            /* The relative phase can move three clocks when either
-               endpoint encounters a VI horizontal edge, even with
-               pixel output stopped. Keep the raw phase and score the
-               first eligible return within that endpoint allowance. */
+            /* A later whole serial period is legal at a qualified
+               horizontal aperture. A fractional period is observable
+               even when the minimum latency still agrees. */
             const int close = elapsed + (int)r->phase;
             const int minimum = PZF_RAM_MIN + PZF_WORD_CLOCKS * pzf_lengths[r->arm];
-            timing &= pzf_serial_phase(close) && elapsed >= minimum - PZF_VI_DISPLACEMENT;
+            timing &= close % PZF_PHASES == 0 && elapsed >= minimum;
         } else if (r->arm == PZF_ALU)
             timing &= elapsed == PZF_ALU_CLOCKS;
         else
@@ -271,7 +282,7 @@ PZF_TEXT static void pzf_scope(struct accu_result *result, unsigned profile)
     const size_t bytes = sizeof(uint32_t) * (pzf_end - pzf_image);
     struct pzf_packet *const p = &PZF_PACKET;
     *p = (struct pzf_packet){
-        .magic = PZF_MAGIC, .version = 1, .profile = profile, .stride = sizeof p->rows[0], .elapsed = C0_COUNT(),
+        .magic = PZF_MAGIC, .version = 2, .profile = profile, .stride = sizeof p->rows[0], .elapsed = C0_COUNT(),
         .code = PRR_CODE, .return_address = PZF_RAM, .control_pc = PRR_CODE + 4 * (pzf_control - pzf_image),
         .stub = {pzf_stub[0], pzf_stub[1]},
     };
@@ -291,7 +302,8 @@ PZF_TEXT static void pzf_scope(struct accu_result *result, unsigned profile)
     accu_probe_save_video();
     PZF_SAVED.staged = 0;
     accu_on_cleanup(pzf_restore);
-    if (!accu_probe_quiet_ntsc_video() || !(*pzf_ri & PRR_RI_ENABLE))
+    if (!accu_probe_quiet_ntsc_video() || !accu_vi_start_scanout(0x13016, 0, 0x03ff0000) ||
+        !(*pzf_ri & PRR_RI_ENABLE))
         goto bad_setup;
     for (unsigned i = 0; i < PZF_RAM_WORDS; ++i)
         PZF_SAVED.ram[i] = pzf_ram[i];
