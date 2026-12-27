@@ -118,10 +118,10 @@ static void stt_image(struct stt_case c, uint32_t image[SNL_BODY_BYTES / 4])
     image[follow] = c.follower == STT_REG ? *stt_register : *spd_lw | (uint16_t)(read - write);
 }
 
-static void stt_visit(struct stt_packet *p, unsigned which, unsigned phase, uintptr_t target, struct stt_case c)
+static void stt_sample(struct stt_row *row, unsigned cell, uintptr_t target, struct stt_case c,
+                       uint32_t origin, uintptr_t code, uint32_t expected)
 {
-    struct stt_row *const row = &p->rows[p->count++];
-    row->cell = which * PHASES + phase;
+    row->cell = cell;
     for (unsigned bank = 0; bank < STT_BANKS; ++bank) {
         volatile struct stt_bank *const memory = stt_bank(bank);
         memory->before = memory->after = GUARD;
@@ -131,9 +131,9 @@ static void stt_visit(struct stt_packet *p, unsigned which, unsigned phase, uint
     __asm__ volatile("sync" ::: "memory");
     const struct snl_plan plan = {
         .target = target, .data = (uintptr_t)stt_bank(c.bank)->words,
-        .seed = SNF_STORE_WORD, .origin = p->origin, .phase = phase, .sample = &row->sample,
+        .seed = SNF_STORE_WORD, .origin = origin, .phase = cell % PHASES, .sample = &row->sample,
     };
-    ((snl_runner *)(uintptr_t)p->code)(&plan, 0, p->code);
+    ((snl_runner *)code)(&plan, 0, code);
     row->flags = snl_check_phase(&plan, &row->clocks);
     for (unsigned bank = 0; bank < STT_BANKS; ++bank) {
         const volatile struct stt_bank *const memory = stt_bank(bank);
@@ -147,9 +147,8 @@ static void stt_visit(struct stt_packet *p, unsigned which, unsigned phase, uint
                 row->flags |= BAD_DATA;
         }
     }
-    if (row->sample.value != stt_value(c))
+    if (row->sample.value != expected)
         row->flags |= BAD_RESULT;
-    p->flags |= row->flags;
 }
 
 static void stt_measure(struct stt_packet *p, bool reverse)
@@ -165,8 +164,12 @@ static void stt_measure(struct stt_packet *p, bool reverse)
             p->flags |= BAD_IMAGE;
             return;
         }
-        for (unsigned k = 0; k < PHASES; ++k)
-            stt_visit(p, which, reverse ? PHASES - 1 - k : k, target, c);
+        for (unsigned k = 0; k < PHASES; ++k) {
+            const unsigned phase = reverse ? PHASES - 1 - k : k;
+            struct stt_row *const row = &p->rows[p->count++];
+            stt_sample(row, which * PHASES + phase, target, c, p->origin, p->code, stt_value(c));
+            p->flags |= row->flags;
+        }
         if (!check_image(target, image)) {
             p->flags |= BAD_IMAGE;
             return;
