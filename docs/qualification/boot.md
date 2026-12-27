@@ -1045,6 +1045,39 @@ The addressed request SHA-256 is
 The ROMs, raw packets, and per-boot absolute and relative timing are in
 `Accu64Validation/runs/direct-pif-boot-count-phase-6de8bfa3/`.
 
+## SBP1 uninterrupted Count at the ELF-entry SI reply
+
+On the direct SummerCart64 NTSC Expansion Pak console, two cold
+boots each of [#559 `0x2d` and `0x2e`](../boot.md#matched-cold-count-reset-and-uninterrupted-control)
+passed the safe ELF-entry read and the settled runtime read. The
+paired ROMs differed only at the scope selector. Both uninterrupted
+boots advanced Count by 47 ticks across the reset slot. The
+paired reset controls read zero at the first post-write tap.
+
+| Witness | First Count | ELF reply close Count + half | Absolute signed residue | First-relative signed residues |
+| --- | ---: | ---: | ---: | ---: |
+| N64 2e-a | 7771678 | 24069196 + 0/2 | −40 | −37, −36 |
+| N64 2e-b | 7771571 | 24040053 + 0/2 | +42 | −29, −28 |
+| ares 88c80235 | 7759016 | 24047137 + 1/2 | +3 | −14, −13 |
+| Mupen 07791f65 | 7758959 | 23911873 + 1/2 | +3 | +4, +5 |
+
+Residues are in CPU clocks modulo 96. The two first-relative values
+come from the unresolved half of the first tap. The late reply
+shares its ELF reply's residue in each of the eight console and
+native reset-pair captures. The first Count is already 12,555–12,719
+ticks earlier in the two emulators than in the two uninterrupted
+console boots. The continuous residues place the console and
+emulator closes at different phases even with the reset gap removed.
+These observations leave the origin of the earlier difference open.
+
+The archive includes both arms' absolute Count stamps, half clocks,
+reset-arm raw projections, late anchors, original console receipts,
+and a byte-matched replay of the twelve archived native packets
+from the prior investigation. The ordinary loader rebuilt byte
+for byte against the pre-change loader. The addressed request
+SHA-256 is `acbbb4c6ea9d6da305c18f8ec36874695cfb4678ebd4f84979ebc0a2f6917542`.
+The evidence is in `Accu64Validation/runs/si-boot-unbroken-count-scoped/`.
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
