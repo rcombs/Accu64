@@ -760,6 +760,53 @@ and full time budgets are in
 `Accu64Validation/runs/boot-application-divider-budget-a3137a649c7d-scoped/`.
 [Fixture and decoder](../boot.md#application-side-refresh-budget)
 
+#### Forward prediction across the loader clear
+
+BCD1 v8 passed direct cold NTSC Expansion Pak boots in A/B/B/A
+order. The forecast used only the two pre-clear groups, the
+independent #174 period interval, and the final wait opening and
+its programmed length. Both the raw BANK forecast and the ROS1
+read-return model remained compatible with all three held-out
+landing groups in every boot. The early groups placed their first
+opportunities at relative ordinals 1 and 513. The three late
+groups kept the same spacing and agreed with the toggle parity
+across each quiet runway.
+
+| Boot | Forecast at fixed landing (Count) | Held-out fit (Count) | Observed minus forecast (Count) | Late rising anchor ordinal |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 84.213–106.615 | 91.702–94.740 | −14.912…10.527 | 2864 |
+| B1 | 732.355–752.677 | 740.424–742.473 | −12.253…10.118 | 2865 |
+| B2 | 878.772–915.941 | 905.449–906.215 | −10.491…27.443 | 2865 |
+| A2 | 1224.642–1232.245 | 1229.957–1230.729 | −2.288…6.086 | 2864 |
+
+These intervals refer to the same next divider edge in each
+boot's ROS1 fit. The scored A boots had even rising-to-rising
+spacing across the active loader interval. Both scored B boots
+and both scouts, including the zero-wait scout, had odd spacing.
+The clock prediction therefore held in the presence of either
+BANK parity relationship. The taps bracket the intervening
+loader activity and leave the timing of any parity change open.
+The stage-landing cut followed the fixed landing by 273–274
+Count on original hardware.
+
+The bulk clear issued eleven SP writes and took
+934,239–934,346 Count from the first offer through the final
+drain on console. The pinned ares a400 and Mupen m400 builds
+also retained raw and ROS1 forward compatibility. Their clear
+durations were 815,209 and 1,045,010 Count respectively.
+These measurements cover the Accu64 loader clear. The linked
+layout and raw packet record the address sequence, requested
+lengths, effective row counts, and queue-full polling order.
+
+Both uninterrupted v7 selectors passed on the candidate
+diagnostic loader. The stock #1355 compact row also passed with
+the byte-identical stock IPL3.
+
+The exact ROMs, phase regions, raw taps, receipts, and linked
+loader map are in
+`Accu64Validation/runs/boot-preclear-forward-phase-a6d370faecde-scoped/`.
+[Fixture and decoder](../boot.md#forward-prediction-across-the-loader-clear)
+
 #### IPL3 Count power history
 
 Among 39 distinct receipt-verified #1355 startup packets from before

@@ -646,6 +646,46 @@ python3 -B tools/check_boot_application_budget.py a1.bin b1.bin b2.bin a2.bin --
 
 [Original-console qualification](qualification/boot.md#application-side-refresh-budget)
 
+### Forward prediction across the loader clear
+
+Cold NTSC #1355 selectors `22` and `23` append two pre-clear BANK
+groups to the application-budget ledger as BCD1 v8. Selectors `20`
+and `21` retain the uninterrupted v7 path. The loader installs the
+pre-clear ROS1-shaped sampler after refresh enable and after
+publishing the calibration state. It runs from warmed RDRAM and
+writes 20 markers per group into the dead SP IMEM ledger. The
+groups are 512 nominal 2,048-video-clock periods apart. The loader
+copies the taps into the preserved snapshot before its standard
+IMEM zero fill. The forward scope requires at least two complete
+periods of recovery before the first clear offer.
+
+The reset bridge and offer, drain, PI, and USB cuts stay in the
+packet. The early and late samples record the same blank VI
+geometry, refresh configuration and Compare value. The loader
+marks its last timer write after the reset and before refresh
+enable.
+
+The ROM freezes the phase and rate constraints from the early
+taps and the independent #174 horizontal-period interval. It
+projects from the exact half at the wait opening, the zero or
+900-Count delay, and a fixed three-Count tail to the cached
+landing tap. The existing stage-landing timestamp measures the
+additional loader tail. The three late BANK groups are held out
+of the forecast. The ROM checks joint raw BANK compatibility and
+parity between the quiet groups. The parity relationship across
+the active loader interval is recorded for each feasible anchor
+ordinal. The decoder also exports the ROS1 return-shape
+polygons, residuals, and effective SP DMA row configuration.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 preclear-a.z64 1355 22
+python3 -B tools/scope_mailbox.py select accu64.z64 preclear-b.z64 1355 23
+python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
+~~~
+
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/boot.md#forward-prediction-across-the-loader-clear)
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
