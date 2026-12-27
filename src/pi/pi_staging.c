@@ -556,6 +556,8 @@ done:
 #include "pi_rom_word.inc"
 #include "pi_refresh_drain.inc"
 
+#include "pi_sp_buffer.inc"
+
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {PBD_ID, "pi.buffer-drain-slopes (Count)", pbd_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
@@ -584,5 +586,8 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(PDS_ID, "pi.first-drain-single-register (CPU clocks)", pds_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2683),
+    {PSB_ID, "rdram.pi-buffer-sp-service", psb_run, .expansion = true,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_reciprocal_scope},
     {0},
 };
