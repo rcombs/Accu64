@@ -2716,6 +2716,30 @@ displayed revision and CIC checksum of the default ROM.
 [Fixture and decoder](../memory-map.md#mi-init_mode-command-readback)
 
 
+## MIX1 INIT consumption and RI BANK controls
+
+Both direct SummerCart64 NTSC Expansion Pak boots of #1438 `0x01`
+and `0x02` passed all 14 arms. The aligned KSEG1 RDRAM store
+consumed INIT and wrote all four words in each visit. The explicit
+clear and ordinary store wrote one word. The SP-local store and
+both RDRAM load controls retained INIT until cleanup. The ROM
+independently graded each word and the set, armed, observed and
+restored MI states.
+
+The read-only edge control witnessed a BANK transition in all four
+visits while retaining `08F` and preserving the guarded memory.
+The equal-cadence RI load, CONFIG load and INIT-consuming SW also
+observed changes across the two boots. In every case the XOR of
+the two RI_REFRESH samples was either `00000000` or `00010000`.
+The raw configuration and all non-BANK fields remain checked.
+
+Compact #1438 passed all 32 legacy command-readback arms in
+45.224 ms from USB RUN to the test-end marker. The #2678 `0x30`
+repeat map and #2679 `0x01` command-contention holdouts passed.
+The forward ROM SHA-256
+`002da0aa626546e6613c84b285e09cc77aa18171112d21f4a7919caef814eafd`
+identifies the scoped archive.
+
 ## Automatic RDRAM MODE readback
 
 Standalone ROM

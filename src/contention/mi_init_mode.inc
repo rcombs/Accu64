@@ -62,24 +62,24 @@ static bool idle(struct quiet q)
            !q.ai_len && !(q.ai_status & 0x80000000u) && !((q.pi | q.si) & 3);
 }
 
-static bool drain_dp(void)
+static bool drain_dp(uint32_t *list, uint32_t *pending, uint32_t *acked)
 {
-    report.list = PhysicalAddr(fullsync);
+    *list = PhysicalAddr(fullsync);
     data_cache_hit_writeback(fullsync, sizeof fullsync);
     dp[3] = 0x15;
-    dp[0] = report.list;
+    dp[0] = *list;
     fence();
-    dp[1] = report.list + sizeof fullsync;
+    dp[1] = *list + sizeof fullsync;
     fence();
 
     uint32_t start = TICKS_READ();
     while (!(mi[2] & 0x20u) && TICKS_READ() - start < TICKS_FROM_MS(20)) {}
-    report.dp_pending = mi[2];
+    *pending = mi[2];
     mi[0] = MI_ACK_DP | LENGTH;
     fence();
-    report.dp_acked = mi[2];
-    return (report.dp_pending & 0x20) && !(report.dp_acked & 0x20) &&
-           dp[1] == report.list + sizeof fullsync && dp[2] == dp[1] && mi[0] == LENGTH;
+    *acked = mi[2];
+    return (*pending & 0x20) && !(*acked & 0x20) &&
+           dp[1] == *list + sizeof fullsync && dp[2] == dp[1] && mi[0] == LENGTH;
 }
 
 static void check_code(void)
@@ -169,7 +169,7 @@ static void test(struct accu_result *result)
     if (report.tv != TV_NTSC || (report.ram != 0x400000 && report.ram != 0x800000) ||
         prepared != LENGTH || !idle(report.before)) {
         report.failed = BAD_SETUP;
-    } else if (!drain_dp()) {
+    } else if (!drain_dp(&report.list, &report.dp_pending, &report.dp_acked)) {
         report.failed = BAD_DP;
     } else if (!report.code_words || report.code_words > 0x1000 / 4) {
         report.failed = BAD_KERNEL;

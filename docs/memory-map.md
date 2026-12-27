@@ -2700,6 +2700,38 @@ to the qualified cold matrix separately from parked-state checks.
 Supply two `--reference` packets to compare a new console matrix.
 [Console qualification](qualification/memory-map.md#mi-init_mode-command-readback)
 
+### INIT-consuming uncached word store
+
+#1438 selectors `0x01` and `0x02` run MIX1 in opposite orders. The
+CPU runs the command, transfer and restoration from halted SP IMEM
+after a drained and acknowledged FullSync. Each visit explicitly sets
+INIT with `010F` and requires readback `08F`. An aligned KSEG1 SW to
+installed RDRAM writes four consecutive words and leaves mode `00F`.
+The SP DMEM store and the RDRAM data and CONFIG loads retain `08F`.
+The explicit `008F` clear before an ordinary RDRAM SW leaves `00F` and
+changes only the addressed word. The CONFIG load is compared with the
+same register read in ordinary mode. The ROM checks every guarded word
+and both local canaries before restoring the private RDRAM window and
+the saved SP contents.
+
+A read-only RI_REFRESH load uses the same instruction slot. A second
+read-only arm waits for a BANK transition between the outer samples.
+Both controls retain INIT and leave the guarded words intact. Bit 16
+is qualified as BANK status. All other RI_REFRESH bits must match the
+original configuration in every arm, and the edge control must witness
+bit 16 changing. The packet retains both raw RI values, the MI readbacks,
+and the independently graded footprints. All samples occur with idle DMA
+and ordinary RDRAM I/O resumes after the local INIT-clear confirmation.
+The local readbacks establish completion of the MI mode commands. The
+VR4300 executes `SYNC` as a compatibility NOP.
+[VR4300 User's Manual, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mi-init-consume.z64 1438 1
+python3 -B tools/check_mi_init_consume.py mailbox.bin --check --json mix.json
+```
+
+[Console qualification](qualification/memory-map.md#mix1-init-consumption-and-ri-bank-controls)
 
 ## MI repeat and RDRAM device selection
 
