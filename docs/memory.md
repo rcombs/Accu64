@@ -7130,3 +7130,60 @@ Selectors 1 and 2 cover the reciprocal orders. The Default row
 uses 52 visits at the original placement, with both release phases,
 the isolated and joint checks for every operation, and the writer
 observations. [Console and emulator qualification](qualification/memory.md#crc1-cpu-request-classes-at-the-short-sp-crossover)
+
+## PI buffer publication against short SP DMA
+
+#4029 PSB1 crosses one short RSP read with the first and second
+128-byte PI deliveries. The inbound visits use the generated
+`/payload.bin` bytes and Domain 1 tuple `40/12/07/03`. The
+128-byte and 256-byte transfers use the same page-aligned source,
+destination `0x422800` and WR_LEN opening phase. Separate PI-only
+calibration visits start 64 bytes before the cartridge page boundary.
+Their independent CART_ADDR samples bracket cartridge progress.
+The destination remains at the same RDRAM address during calibration.
+[PI cartridge page and buffer controls](qualification/contention.md#ptm1-cartridge-page-and-buffer-coincidence)
+
+The RSP short read runs from IMEM `0x500` with RD_LEN at `0x5d8`.
+It reads eight tagged bytes from `0x422940` or `0x422140`. The
+two addresses differ only in A11. The first shares the PI destination
+row. The second gives the SP a different row in the same placement.
+The preparation primes the PI row. PI-only and SP-only shams use the
+same CPU slots as their joint counterparts, with a NOP at the unused
+offer. Each destination word and its neighboring guards are checked
+after settlement.
+
+The sampler preloads the whole CPU image at `0x801ea000` and
+touches its cached live record at `0x801eb000` before taking a
+fresh rising BANK bracket. It primes the PI row and gates WR_LEN
+and HALT clear using the guarded DPC Count origin. Count triplets
+retain the actual instruction openings. Between offers and samples,
+the sampler uses the warmed image, registers and the pinned cached
+record. VI crosses an empty field and stops before the bracket.
+The RI configuration remains at stock refresh through the run.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+An observation visit executes one CPU read of the first word, the
+second buffer's first word, PI_STATUS, CART_ADDR, DRAM_ADDR or raw
+MI. The timing-slot sham keeps the same Count gates and omits the
+read. Separate Cause-only visits select PI or SP delivery through
+the MI mask. When the first observation is already high, the raw
+packet leaves the lower endpoint open. The SP-local word visits
+replace the BUSY loop with a fixed DMEM tap and a subsequent
+SET_INTR marker. Matching donor visits give the marker's timing
+with no SP DMA. The word-only arm's CPU Cause bracket gives an
+upper bound for its committed SP sample.
+
+The two far controls put a new SP qword ahead of an old PI word, or
+a new PI word ahead of SP release. The late control executes the
+same CPU data tap before HALT clear and then checks an old SP
+local word in the same visit. The early control also uses the
+matched SP marker path, with the CPU data tap after the upper
+marker bound. Near the handoff, independently sampled data,
+cursor and interrupt bounds preserve any overlap. Outbound
+behavior uses the maintained safe-sink source fixture as a
+holdout. The paired experiment grades cart-to-RDRAM traffic.
+
+Selectors `01` and `02` walk the same matrix in opposite order.
+Default retains isolated staging and the ordered PI/SP controls for
+both PI lengths, including the first handoff of the 256-byte transfer.
+[Console qualification](qualification/memory.md#psb1-pi-buffer-service-against-short-sp-dma)

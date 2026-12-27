@@ -7790,3 +7790,82 @@ per order, and its early SP observation saw the dirty victim's new
 word in both layouts. The raw packets and exact build identities,
 scoped ROMs, and signed aperture export are retained in
 `Accu64Validation/runs/rdram-cpu-request-class-grants-scoped/`.
+
+## PSB1 PI buffer service against short SP DMA
+
+#4029 selectors `01` and `02` passed all 644 visits in independent
+NTSC Expansion Pak cold captures using SummerCart64 direct boot.
+Both power-off intervals were 5.030 seconds. The forward and reverse
+ROM SHA-256 hashes are
+`2bfb93c2317d1ad425e56283224a83e83f7f23b470912ac3bf82938471cf1a3b`
+and `e1bb00e362bf92699d039ee32a0852dd4fe3dced54ccefff2ca8e56a36c33f31`.
+The raw packet SHA-256 hashes are
+`e4157ec6b993a1e4e4eb9d1c306d19c168b02c4e4c5e798522a1a52705eb69d9`
+and `bba0d6f8c22a85248ad27e1e248faf28b5d3bfc3c59d107b42cf1ab8755621cc`.
+
+The fixed CPU WR_LEN, HALT clear and tap instruction PCs are
+`0x801ea234`, `0x801ea398` and `0x801ea4e4`. RD_LEN remains at
+RSP IMEM `0x5d8`. The matched visits use phase zero relative to
+the guarded DPC Count origin. The isolated late PI tap also
+retains a phase-two control. Stock refresh remains enabled and
+VI is stopped after an empty field. Each visit records its
+actual rising BANK bracket and final destination-row primer.
+[Fixture and compact path](../memory.md#pi-buffer-publication-against-short-sp-dma)
+
+All time offsets below are CPU clocks from the WR_LEN instruction.
+In the PI-only calibration, CART_ADDR reports 126 bytes of aligned
+progress and 120 bytes of page-crossed progress at +2323. The first
+destination word still contains its guard in the matching data
+visit, for both 128 and 256 bytes. At +4585 the 256-byte transfer
+reports 256 and 248 bytes for the aligned and page-crossed source,
+respectively. The aligned destination's second-buffer word is
+still old at the read's opening. Separate aligned visits observe
+the new first word by the +2401 dependent close stamp, and the new
+second-buffer word by +4648. The first delivery controls therefore
+retain the same visible cut for either programmed length. CART_ADDR
+describes the observed cartridge cursor, with separate data, status,
+raw interrupt and acknowledgement samples.
+
+| Ordered control | SP marker upper edge | Old PI word tap | New PI word close | Later SP release |
+| --- | ---: | ---: | ---: | ---: |
+| First buffer, SP first | +2317 | +2329 | | |
+| First buffer, PI first | | | +2401 | +2526 |
+| Second buffer, SP first | +4573 | +4585 | | |
+| Second buffer, PI first | | | +4655 | +4806 |
+
+Both row geometries and both cold traversal orders give these
+signed gaps. The first-buffer result holds for both programmed
+PI lengths. In the SP-first visits, the committed SP-local NEW
+sample precedes the old PI word's opening by at least 12 CPU
+clocks, using the matched upper Cause bound from the identical
+RSP marker path. The CPU data tap begins after that bound. At the
+other flank, the PI data is available 125 or 151 clocks before
+SP release. The later SP sample still sees its guard.
+
+Near the first-buffer handoff at +2262 CPU clocks, the same-row
+SP-only visit sees NEW at local slot 20 and the paired visit
+sees OLD. The later slot 28 sees the new qword. The ROM grades
+the slot-20 contrast alongside the PI-only staging cuts and
+ordered data controls. Near the second buffer at +4482, the
+signed PI Cause completion interval versus its isolated sham
+is +5…+31 clocks for the same row and +23…+49 for the crossed
+row. A later SP release at +4542 gives intervals that overlap
+zero in both geometries. The raw data, cursor and Cause bounds
+leave the internal grant and first external service order unresolved
+at these near cuts.
+
+Cold and warm Default pass 96 visits each. Warm Default follows
+the existing compact PTM1 and completes in 82.717 ms from USB
+RUN to the guest's test-end marker, against the 200 ms budget.
+The existing PIB1, PTM1 `2513/0B`, PDR1 `1443/C5` and outbound
+source `2867` holdouts pass 304, 648, 248 and 504 visits, respectively.
+
+The sealed ares `a487` and Mupen64Plus `m487` replays used the
+same reciprocal ROMs, EEPROM and neutral controller stream.
+Both engines complete all 644 visits in each order. Ares observes
+a new PI word at four early paired OLD cuts and fails the
+ordered-data grade. Mupen64Plus passes the guest checks and its
+raw sparse samples retain differences outside the graded cuts.
+The exact native identities, ROMs, console and emulator packets,
+and signed observation bounds are retained in
+`Accu64Validation/runs/rdram-pi-buffer-service-grants-scoped/`.
