@@ -104,3 +104,4 @@
 
 #include "sp_narrow_store_fetch_program.inc"
 #include "sp_posted_store_distance_program.inc"
+#include "sp_imem_store_stream_program.inc"

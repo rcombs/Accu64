@@ -266,6 +266,7 @@ static void grade(bool reverse)
 
 #include "sp_narrow_store_fetch.inc"
 #include "sp_posted_store_distance.inc"
+#include "sp_imem_store_stream.inc"
 
 static void test(struct accu_result *result)
 {
@@ -283,6 +284,10 @@ static void test(struct accu_result *result)
     }
     if (profile == SPD_FORWARD || profile == SPD_REVERSE) {
         spd_run(result, profile);
+        return;
+    }
+    if (profile == STT_FORWARD || profile == STT_REVERSE) {
+        stt_run(result, profile);
         return;
     }
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
@@ -325,6 +330,7 @@ static const struct accu_parameter_range ranges[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Narrow loads in forward, reverse or compact order"},
     {SNF_FORWARD, SNF_REVERSE, 1, "Posted store and likely branch cuts in forward or reverse order"},
     {SPD_FORWARD, SPD_REVERSE, 1, "Posted store distance in forward or reverse order"},
+    {STT_FORWARD, STT_REVERSE, 1, "Cross-bank stores and store trains in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};

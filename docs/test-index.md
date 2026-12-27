@@ -1895,4 +1895,4 @@ ID | Test | Run | Registration
 4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L300) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L369)
 4006 | vi.reenable-followup-cache-conflict (CPU clocks) | [`test`](../src/vi/vi_reenable_conflict.c#L405) | [`vi_reenable_conflict.c`](../src/vi/vi_reenable_conflict.c#L463)
 4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L304) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L389)
-4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L270) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L333)
+4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L271) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L339)
