@@ -6050,3 +6050,48 @@ The scoped ROMs, matched per-phase signed intervals, raw first and
 second FULL and final BUSY brackets, and separate RSC1 comparisons
 are in `Accu64Validation/runs/rdk-sp-tail-rearm-6cb35add62f8-scoped/`.
 [Fixture and decoder](../rsp.md#outgoing-sp-tail-rearm)
+
+## RWB1 contained SP row rearm by stride
+
+Both scored original-console orders passed all 162 visits. These
+are the unions of the matched first-BUSY signed Count brackets
+across all six phases and both orders. The first status poll
+opened 1034–1050 Count after the offer bracket. It preceded
+the last observed BUSY by at least 651 Count.
+
+| Width minus 128 bytes | 256-byte stride | 1024-byte stride | 2048-byte stride | Interaction, 2048 minus 256 |
+| ---: | ---: | ---: | ---: | ---: |
+| 120 | −143…−48 | −112…−13 | −142…−47 | −94…96 |
+| 136 | 1028…1129 | 898…1000 | 649…746 | −480…−282 |
+| 152 | 1028…1129 | 898…1000 | 649…746 | −480…−282 |
+| 168 | 1028…1129 | 898…1000 | 649…746 | −479…−282 |
+| 192 | 1079…1176 | 1031…1132 | 952…1046 | −224…−33 |
+| 200 | 1094…1191 | 1073…1174 | 1043…1139 | −148…45 |
+
+At 136 bytes the extreme-stride interaction is about −380
+Count over 112 additional page turns, or −4.5 RCP clocks per
+additional turn. The full bracket converts to −5.71…−3.36 RCP
+clocks per additional turn. All comparisons pair the same
+realized DPC phase and carry the BANK-opening and retirement
+brackets.
+
+The 136-, 152- and 168-byte widths share a plateau at each stride.
+The interaction shrinks for the 192- and 200-byte widths and
+includes zero at 200 bytes. The 120-minus-128 control also includes
+zero in the interaction between the two extreme strides. The
+tight 128/136 pairs reproduce the negative interaction at the
+first FULL fall, −424…−272 Count, and across the three-descriptor
+queue, −1179…−980 Count.
+
+The pinned ares a409 and Mupen m409 runs each flag 90 timing
+visits per order with matching payload and terminal address
+witnesses. The 136-byte late interaction spans −80…113 Count
+in ares and −146…86 in Mupen across the two orders. The equivalent
+tight-queue first retirement also spans zero in both engines.
+
+The earlier RWB1 and RSW1 scopes and cold #2536 Default row
+passed. The compact Default check passed in 115.803 ms. The
+ROMs, exact raw brackets and per-phase contrasts are in
+`Accu64Validation/runs/rdk-sp-rearm-stride-6b1d21519350-scoped/`.
+
+[Fixture and decoder](../rsp.md#contained-sp-row-rearm-by-stride)

@@ -3903,6 +3903,47 @@ python3 -B tools/check_sp_write_boundary.py forward.bin reverse.bin --reciprocal
 
 [Original-console qualification](qualification/rsp-dma.md#rwb1-outgoing-sp-tail-rearm)
 
+##### Contained SP row rearm by stride
+
+RWB1 selectors `19` and `1a` run the same contained-row
+matrix in opposite orders. A descriptor writes 128 rows at
+a 2 KiB-aligned RDRAM destination from the same wrapping
+IMEM pattern. Widths are 120, 128, 136, 152, 168, 192 and
+200 bytes. SKIP sets the physical stride to 256, 1024 or
+2048 bytes. Every row stays within a page. Of the 127
+successors, 15, 63 or 127 begin on a new page, respectively.
+The aligned 120-, 128- and 136-byte arms at the 2048-byte
+stride reuse the earlier tail-rearm geometry and late
+observer. The 128/136 pair also runs at each stride in the
+three-descriptor tight queue.
+
+The fixed cached sampler aligns each offer to one of six
+openings from an independent DPC read and the fresh rising
+RI BANK bracket. The single arm waits 1024 Count before
+polling the first BUSY fall. The tight arm samples the two
+FULL retirements and final BUSY fall independently. Both
+retain the raw offer and retirement brackets. After the
+measurement the ROM checks the payload, skipped words,
+guards, source contents, and terminal SP addresses.
+
+The signed width contrast subtracts the same-stride
+128-byte control. The interaction subtracts two such
+contrasts with a common CPU/RCP phase and an overlapping
+BANK-relative opening across all four arms. The decoder
+reports the interaction in Count and in RCP clocks per
+additional page turn. These measurements bracket complete
+descriptor service.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RSP Programmer’s Guide](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rwb-stride-forward.z64 2536 19
+python3 -B tools/scope_mailbox.py select accu64.z64 rwb-stride-reverse.z64 2536 1a
+python3 -B tools/check_sp_write_boundary.py forward.bin reverse.bin --reciprocal --check
+~~~
+
+[Original-console qualification](qualification/rsp-dma.md#rwb1-contained-sp-row-rearm-by-stride)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
