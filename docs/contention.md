@@ -1447,6 +1447,54 @@ python3 -B tools/check_pi_rom_sp.py capture.bin --check
 `RUN 2510 00000001` selects the full sweep.
 [Console qualification](qualification/contention.md#prs1-cartridge-word-return-and-sp-dma)
 
+### Cartridge reply and posted SP write
+
+**#4021 DBR1** measures a single cartridge-header LW at `0xb0000000`
+and its dependent OR. The PI control changes Domain 1 LAT from `0x40`
+to `0x60` on the calibrated direct SummerCart64 setup. The fast
+control reads MI_VERSION from the same CPU instruction. The CPU can
+post a tagged DMEM SW before the load or after its dependent result.
+An otherwise identical visit omits the store or writes the existing
+value. The store bracket bounds CPU issue. A resident RSP worker makes
+one local observation per visit and publishes it before BREAK. The
+CPU samples sticky Cause.IP2 with CPU interrupts masked.
+[VR4300 User's Manual, §6.3.3 and write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+Separate visitors launch a tagged 8-byte RSP DMA into or out of DMEM
+at one fixed IMEM instruction. A release-only CPU control brackets
+the offer using the earliest scalar issue and the latest BREAK after
+a short RSP tap. The load and DMA visitors sample incoming DMEM or
+the RSP's local DMA_BUSY. Another visit makes one uncached CPU read
+of the outgoing backing word. The primers are at the same offset in
+the DMA word's 2 KiB row and in the next row. The probe records these
+addresses without inferring a memory device or bank map.
+
+The leaf at `0x801a8000` warms its complete code and live sample lines
+before the rising RI BANK bracket. It primes the selected row after
+the bank settle, then gates SP release and CPU access separately
+against the guarded DPC phase reference. VI is stopped after the
+quiet-video preparation and automatic refresh stays enabled. There
+are no RI reads between the primer and the end of the timed visits.
+The packet retains both triplets, launch and return brackets, PI cart
+address and timing settings, the raw observer data, guard results
+and the restored state.
+
+The ROM checks phase, read data, retired DMA, tag ordering where
+physically bracketed and settled guards. It checks the quiet and
+posted-write CPU read durations on the calibrated flashcart
+configuration and the independent fast-register path. The isolated
+DMA competition timings and intermediate publication samples are
+retained for comparison. The exact PI data-ready edge and downstream
+write acceptance are outside the observed brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dbr1.z64 4021 1
+python3 -B tools/check_dbus_reply.py capture.bin --check
+```
+
+`RUN 4021` selects the compact Default matrix. Parameters 1 and 2
+run the full sweep in reciprocal starting orders.
+
 ### CPU registers across SP DMA return
 
 PSR1 uses the PSP1 release and Count sampler with a fixed cached LW,
