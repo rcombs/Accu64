@@ -53,12 +53,12 @@ def read_marker(words, index):
                 phase=words[42], bank=words[44], offset=signed(words[45]), period=words[52], withheld=index % 5 == 4)
 
 
-def read_group(data):
+def read_group(data, expected_visits=VISITS):
     horizontal, period, origin, fit_base, ri, count, num_markers, flags = GROUP.unpack_from(data)
-    if count > VISITS or num_markers > MARKERS:
+    if count > expected_visits or num_markers > MARKERS:
         raise ValueError("Invalid SCL1 count")
     visit_start = GROUP.size
-    marker_start = visit_start + VISITS * VISIT.size
+    marker_start = visit_start + expected_visits * VISIT.size
     visits = [read_visit(VISIT.unpack_from(data, visit_start + i * VISIT.size), i) for i in range(count)]
     markers = [read_marker(MARK.unpack_from(data, marker_start + i * MARK.size), i) for i in range(num_markers)]
     return dict(horizontal=horizontal, period=period, origin=origin, fit_base=fit_base, ri=ri, count=count,

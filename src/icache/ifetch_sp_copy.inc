@@ -133,7 +133,7 @@ static void scs_launch(uint32_t pc, uint32_t origin, unsigned phase)
 }
 
 static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
-                        const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
+                        const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)], unsigned bank_age)
 {
     r->s = SCR_LIVE.sample;
     r->terminal = SCR_LIVE.early_copy;
@@ -149,8 +149,8 @@ static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
     if (!accu_count_phase_cycles(stamps, &r->clocks) ||
         2 * ((s->open[2] - origin) % 3) + half != r->phase)
         r->flags |= SCR_BAD_PHASE;
-    if (s->edge[1] - s->edge[0] > 96 || s->open[2] - s->edge[1] < SCR_AGE ||
-        s->open[2] - s->edge[0] > SCR_AGE + 128 ||
+    if (s->edge[1] - s->edge[0] > 96 || s->open[2] - s->edge[1] < bank_age ||
+        s->open[2] - s->edge[0] > bank_age + 128 ||
         (s->ri[0] & (RI_ENABLE | RI_BANK)) != (RI_ENABLE | RI_BANK) ||
         ((s->ri[1] ^ s->ri[0]) & ~RI_BANK) || s->vi || s->prime != SCR_PRIME_WORD)
         r->flags |= SCR_BAD_EDGE;
@@ -184,7 +184,7 @@ static void scs_measure(const struct scs_packet *p, struct scs_row *r)
     uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
     if (scs_prepare(r, code)) {
         scs_launch(r->pc, p->origin, r->phase);
-        scs_collect(r, p->origin, p->cart_first, code);
+        scs_collect(r, p->origin, p->cart_first, code, SCR_AGE);
     }
 }
 

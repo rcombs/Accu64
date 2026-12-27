@@ -489,7 +489,8 @@ static void test(struct accu_result *result)
         sfi_run(result, parameter);
         return;
     }
-    if (parameter == LOCAL_FORWARD || parameter == LOCAL_REVERSE) {
+    if (parameter == LOCAL_FORWARD || parameter == LOCAL_REVERSE ||
+        parameter == LOOP_FORWARD || parameter == LOOP_REVERSE) {
         local_strobe_run(result, parameter);
         return;
     }
@@ -612,6 +613,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {ACCU_IFETCH_VERTICAL_SCOPE, LOCAL_REVERSE, 4, "Scope"},
     {SFI_FORWARD, SFI_REVERSE, 4, "SFI1 single SP store"},
     {SFI_FOCUS_FORWARD, SFI_FOCUS_REVERSE, 4, "SFI1 slot 166"},
+    {LOOP_FORWARD, LOOP_REVERSE, 4, "SLE1 IMEM loop edge"},
 };
 
 static const struct accu_parameters parameters_1457 = {

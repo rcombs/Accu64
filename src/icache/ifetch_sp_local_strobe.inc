@@ -9,6 +9,11 @@ enum {
     LOCAL_MARK_STEPS = 61, LOCAL_MARKERS = 3 * LOCAL_MARK_STEPS,
     LOCAL_BLOCK = 18, LOCAL_LOAD_CLOCKS = 9,
     LOCAL_BAD_MARKER = 0x1000, LOCAL_BAD_FIT = 0x2000,
+    LOOP_MAGIC = 0x534c4531, /* SLE1 */
+    LOOP_FORWARD = 0x6c, LOOP_REVERSE = 0x70,
+    LOOP_DWELLS = 10, LOOP_REPEATS = 10, LOOP_MIN_AGE = SCR_AGE - 12, LOOP_QUIET_AGE = 144,
+    LOOP_SWEEP = 4 * LOOP_DWELLS * LOOP_REPEATS,
+    LOOP_VISITS = LOOP_SWEEP + 6,
 };
 enum { LOCAL_PREFIX, LOCAL_ALU, LOCAL_LONG, LOCAL_DMEM, LOCAL_STORE };
 
@@ -23,10 +28,18 @@ struct local_group {
     struct local_visit visits[LOCAL_VISITS];
     struct dsr_clock_marker shot[LOCAL_MARKERS];
 };
+struct loop_group {
+    uint32_t horizontal, period, origin, fit_base, ri, complete, markers, flags;
+    struct local_visit visits[LOOP_VISITS];
+    struct dsr_clock_marker shot[LOCAL_MARKERS];
+};
 struct local_packet {
     uint32_t magic, version, profile, flags, elapsed, groups;
     uint32_t status[2], compare[2], horizontal_before[2], horizontal_after[2], vi, v_start;
-    struct local_group group[LOCAL_GROUPS];
+    union {
+        struct local_group group[LOCAL_GROUPS];
+        struct loop_group loop;
+    };
 };
 struct local_bound {
     int32_t lo, hi;
@@ -46,6 +59,7 @@ extern const uint32_t scr_bank_age[];
 
 _Static_assert(sizeof(struct local_packet) + sizeof(struct local_fit) <= ACCU_probe_packet_BYTES &&
                sizeof(struct local_visit) == 148 && sizeof(struct dsr_clock_marker) == 212 &&
+               offsetof(struct local_packet, group) == 64 && offsetof(struct loop_group, visits) == 32 &&
                sizeof(struct dsr_clock_marker) <= ACCU_local_marker_BYTES &&
                offsetof(struct dsr_clock_marker, stamp) == RCD_STAMP &&
                offsetof(struct dsr_clock_marker, period) == RCD_SLOT_VALUE &&
@@ -221,61 +235,82 @@ static bool local_fit_training(struct local_fit *fit)
     return true;
 }
 
-static bool local_fit_group(struct local_group *g)
+static bool local_fit_visits(struct local_visit *visits, unsigned count, const struct dsr_clock_marker *shots,
+                             uint32_t base, unsigned period)
 {
     struct local_fit *const fit = (void *)(&LOCAL_PACKET + 1);
-    g->fit_base = g->visits[0].run.s.edge[1];
-    struct local_clock_cursor c = {.base = g->fit_base, .prior = g->fit_base, .period = g->period};
-    for (unsigned i = 0; i < LOCAL_VISITS; ++i) {
-        struct local_visit *const v = &g->visits[i];
+    struct local_clock_cursor c = {.base = base, .prior = base, .period = period};
+    for (unsigned i = 0; i < count; ++i) {
+        struct local_visit *const v = &visits[i];
         if (!local_label(v->run.s.edge[1], &c.prior, &c.line, c.period))
             return false;
         v->line = c.line + 1;
         if (!local_label(v->after.hi, &c.prior, &c.line, c.period) ||
-            !local_label_markers(fit, &c, g->shot, (i + 1) * LOCAL_MARKERS / LOCAL_VISITS))
+            !local_label_markers(fit, &c, shots, (i + 1) * LOCAL_MARKERS / count))
             return false;
     }
     if (!local_fit_training(fit))
         return false;
 
-    for (unsigned i = 0; i < LOCAL_VISITS; ++i) {
-        struct local_visit *const v = &g->visits[i];
-        struct scs_row *const r = &v->run;
-        const struct scr_sample *const s = &r->s;
+    for (unsigned i = 0; i < count; ++i) {
+        struct local_visit *const v = &visits[i];
+        const struct scr_sample *const s = &v->run.s;
         const struct local_bound edge = local_project(fit, v->line);
-        const int32_t opening = 4 * (int32_t)(s->open[2] - g->fit_base) +
+        const int32_t opening = 4 * (int32_t)(s->open[2] - base) +
                                 2 * (int32_t)(s->open[1] - s->open[0] - 1u);
-        const int32_t shift = (int32_t)(4 * v->line * g->period) - opening;
+        const int32_t shift = (int32_t)(4 * v->line * period) - opening;
         if (edge.lo == INT32_MIN || edge.hi == INT32_MAX || edge.lo > edge.hi)
             return false;
         v->edge_lo = edge.lo + shift;
         v->edge_hi = edge.hi + shift;
-        const int32_t end = 2 * (int32_t)r->clocks;
-        if (v->edge_lo <= 0 || v->edge_lo + (int32_t)(4 * (g->period - 16)) <= end ||
-            (r->count == 16 && v->edge_lo <= end))
-            return false;
-
-        /* Taps inside the SP image carry only Count. One Count beyond
-           each limit covers its unresolved half. */
-        const int32_t terminal = 4 * (int32_t)(r->terminal - s->open[2]);
-        const int32_t padding = 4 * (int32_t)(s->gpr - s->open[2]);
-        const bool quiet_pad = v->edge_hi < terminal - 4 || padding + 4 < v->edge_lo;
-        struct scs_row check = *r;
-        if (r->count != 16)
-            check.count = SCS_WORDS;
-        if (!scs_timing(&check, false, false, r->count == 16 ? 2 : 0, quiet_pad))
-            r->flags |= CBI_BAD_TIMING;
-        if (v->edge_lo > terminal + 4) {
-            /* SCS1's seven-instruction body advances by 210 clocks a
-               trip. The independent SW adds three clocks per trip. */
-            const unsigned store = r->arm == SCS_STORE ? 3 * r->count : 0;
-            const unsigned high = r->phase == 0 || r->phase >= 4;
-            if (r->terminal - s->late != 120 + 105 * r->count + (store + high) / 2)
-                r->flags |= CBI_BAD_TIMING;
-        }
-        g->flags |= r->flags;
     }
     return true;
+}
+
+static bool local_grade_visit(struct local_visit *v, unsigned period, bool quiet, bool score_split)
+{
+    struct scs_row *const r = &v->run;
+    const struct scr_sample *const s = &r->s;
+    const int32_t end = 2 * (int32_t)r->clocks;
+    if (v->edge_lo <= 0 || v->edge_lo + (int32_t)(4 * (period - 16)) <= end ||
+        (quiet && v->edge_lo <= end))
+        return false;
+
+    /* Taps inside the SP image carry only Count. One Count beyond
+       each limit covers its unresolved half. */
+    const int32_t terminal = 4 * (int32_t)(r->terminal - s->open[2]);
+    const int32_t padding = 4 * (int32_t)(s->gpr - s->open[2]);
+    const bool quiet_pad = v->edge_hi < terminal - 4 || padding + 4 < v->edge_lo;
+    struct scs_row check = *r;
+    if (r->count != 16)
+        check.count = SCS_WORDS;
+    if (!scs_timing(&check, false, false, r->count == 16 ? 2 : 0, score_split && quiet_pad))
+        r->flags |= CBI_BAD_TIMING;
+    if (score_split && v->edge_lo > terminal + 4) {
+        /* SCS1's seven-instruction body advances by 210 clocks a
+           trip. The independent SW adds three clocks per trip. */
+        const unsigned store = r->arm == SCS_STORE ? 3 * r->count : 0;
+        const unsigned high = r->phase == 0 || r->phase >= 4;
+        if (r->terminal - s->late != 120 + 105 * r->count + (store + high) / 2)
+            r->flags |= CBI_BAD_TIMING;
+    }
+    return true;
+}
+
+static void local_measure(struct local_visit *v, unsigned bank_age, uint32_t origin, uint32_t ri)
+{
+    struct scs_row *const r = &v->run;
+    uint32_t code[SCR_BODY_BYTES / 4];
+    local_patch(v->lead, bank_age);
+    if (!scs_prepare(r, code))
+        return;
+    const uint32_t cause = C0_CAUSE(), mi = refresh_read(0xa4300008u);
+    scs_launch(r->pc, origin, 0);
+    const bool edge = strobe_edge(&v->after, false);
+    scs_collect(r, origin, 0, code, bank_age);
+    if (!edge || v->after.hi - v->after.lo > 112 || ((v->after.value ^ ri) & ~RI_BANK) ||
+        ((C0_CAUSE() ^ cause) & ~0x400u) || ((refresh_read(0xa4300008u) ^ mi) & ~8u))
+        r->flags |= STROBE_CONTEXT_BAD;
 }
 
 static void local_sweep(struct local_group *g, bool reverse)
@@ -294,21 +329,8 @@ static void local_sweep(struct local_group *g, bool reverse)
                     .phase = lead % SCR_PHASES, .count = arm == LOCAL_PREFIX ? 16 : trips + (arm == LOCAL_LONG),
                     .arm = arm == LOCAL_STORE ? SCS_STORE : SCS_ALU},
         };
-        struct scs_row *const r = &v->run;
-        uint32_t code[SCR_BODY_BYTES / 4];
-        local_patch(lead, SCR_AGE);
-        if (!scs_prepare(r, code)) {
-            g->flags |= r->flags;
-            return;
-        }
-        const uint32_t cause = C0_CAUSE(), mi = refresh_read(0xa4300008u);
-        scs_launch(r->pc, g->origin, 0);
-        const bool edge = strobe_edge(&v->after, false);
-        scs_collect(r, g->origin, 0, code);
-        if (!edge || v->after.hi - v->after.lo > 112 || ((v->after.value ^ g->ri) & ~RI_BANK) ||
-            ((C0_CAUSE() ^ cause) & ~0x400u) || ((refresh_read(0xa4300008u) ^ mi) & ~8u))
-            r->flags |= STROBE_CONTEXT_BAD;
-        g->flags |= r->flags;
+        local_measure(v, SCR_AGE, g->origin, g->ri);
+        g->flags |= v->run.flags;
         if (g->flags)
             return;
 
@@ -319,8 +341,91 @@ static void local_sweep(struct local_group *g, bool reverse)
                 return;
             }
     }
-    if (!local_fit_group(g))
+    g->fit_base = g->visits[0].run.s.edge[1];
+    if (!local_fit_visits(g->visits, LOCAL_VISITS, g->shot, g->fit_base, g->period)) {
         g->flags |= LOCAL_BAD_FIT;
+        return;
+    }
+    for (unsigned i = 0; i < LOCAL_VISITS; ++i) {
+        struct local_visit *const v = &g->visits[i];
+        if (!local_grade_visit(v, g->period, v->run.count == 16, true))
+            g->flags |= LOCAL_BAD_FIT;
+        g->flags |= v->run.flags;
+    }
+}
+
+static void loop_sweep(struct loop_group *g, bool reverse)
+{
+    for (unsigned i = 0; i < LOOP_VISITS; ++i) {
+        const unsigned visit = reverse ? LOOP_VISITS - 1 - i : i;
+        const unsigned lead = SCR_STROBE_STEP * (visit % 2);
+        const bool quiet = visit >= LOOP_SWEEP;
+        const unsigned control = quiet ? (visit - LOOP_SWEEP) / 2 : 0;
+        const unsigned repeats = quiet ? (control == 0 ? 16 : 30 + control) : 31 + (visit / 2 % 2);
+        const unsigned age = quiet ? (control == 0 ? SCR_AGE : LOOP_QUIET_AGE) :
+                             LOOP_MIN_AGE + 3 * (visit / 4 % LOOP_DWELLS);
+        struct local_visit *const v = &g->visits[g->complete++];
+        *v = (struct local_visit){
+            .lead = lead,
+            .run = {.pc = SCR_IMEM, .source = SCS_SOURCE, .phase = lead, .count = repeats, .arm = SCS_ALU},
+        };
+        local_measure(v, age, g->origin, g->ri);
+        g->flags |= v->run.flags;
+        if (g->flags)
+            return;
+
+        const unsigned end = (i + 1) * LOCAL_MARKERS / LOOP_VISITS;
+        while (g->markers < end) {
+            const unsigned marker = g->markers++;
+            if (!local_mark(&g->shot[marker], marker, g->origin, g->period, g->ri)) {
+                g->flags |= LOCAL_BAD_MARKER;
+                return;
+            }
+        }
+    }
+
+    g->fit_base = g->visits[0].run.s.edge[1];
+    if (!local_fit_visits(g->visits, LOOP_VISITS, g->shot, g->fit_base, g->period)) {
+        g->flags |= LOCAL_BAD_FIT;
+        return;
+    }
+    for (unsigned i = 0; i < LOOP_VISITS; ++i) {
+        const unsigned visit = reverse ? LOOP_VISITS - 1 - i : i;
+        const bool quiet = visit >= LOOP_SWEEP;
+        struct local_visit *const v = &g->visits[i];
+        /* At early dwells a phase-dependent terminal sample can trade
+           one Count with padding without moving the enclosing return. */
+        if (!local_grade_visit(v, g->period, quiet, quiet))
+            g->flags |= LOCAL_BAD_FIT;
+        if (quiet && (v->run.clocks != 632 + 210 * v->run.count ||
+                      v->run.s.close[0] - v->run.s.gpr != 1u + (v->run.phase == 0)))
+            v->run.flags |= CBI_BAD_TIMING;
+        const struct scr_sample *const s = &v->run.s;
+        const uint32_t pad = 2 * (s->gpr - s->open[2]);
+        const uint32_t return_age = v->run.clocks - 3;
+        const uint32_t half = s->open[1] - s->open[0] - 1;
+        if ((v->edge_hi + 8 < 2 * (int32_t)return_age || v->edge_lo > 2 * (int32_t)v->run.clocks + 8) &&
+            return_age + half - pad > 1)
+            v->run.flags |= CBI_BAD_TIMING;
+        g->flags |= v->run.flags;
+    }
+}
+
+static bool local_prepare_clock(unsigned horizontal, uint32_t *ri, uint32_t *origin)
+{
+    struct refresh_vi_horizontal saved;
+    refresh_vi_match_ntsc(&saved, horizontal);
+    const uint32_t changed = TICKS_READ();
+    while (TICKS_READ() - changed < TICKS_FROM_US(400)) {}
+    *ri = refresh_read(0xa4700010u);
+    if (!(*ri & RI_ENABLE) || refresh_read(0xa440001cu) != horizontal ||
+        refresh_read(0xa4400020u) != (horizontal << 16 | horizontal) || !accu_rdp_entry_phase(origin))
+        return false;
+
+    refresh_write(RBH_PRIME, SCR_PRIME_WORD);
+    accu_install_code(LOCAL_CODE, ros_sampler, RCD_BYTES);
+    accu_install_code((void *)SCR_RUNNER, scr_runner, SCR_RUN_BYTES);
+    return true;
 }
 
 static void local_capture(struct accu_result *result)
@@ -336,7 +441,8 @@ static void local_capture(struct accu_result *result)
         p->flags |= SCR_BAD_RESTORE;
     if (p->flags && result->kind != ACCU_FAULT)
         accu_exact_scored(result, p->flags, CBI_BAD_TIMING);
-    accu_probe_capture(PROBE_ID, p, sizeof *p);
+    accu_probe_capture(PROBE_ID, p, offsetof(struct local_packet, group) +
+                      (p->magic == LOOP_MAGIC ? sizeof p->loop : sizeof p->group));
 }
 
 static void local_strobe_run(struct accu_result *result, unsigned profile)
@@ -350,7 +456,8 @@ static void local_strobe_run(struct accu_result *result, unsigned profile)
 
     struct local_packet *const p = &LOCAL_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
-    p->magic = LOCAL_MAGIC;
+    const bool loop = profile == LOOP_FORWARD || profile == LOOP_REVERSE;
+    p->magic = loop ? LOOP_MAGIC : LOCAL_MAGIC;
     p->version = 1;
     p->profile = profile;
     p->elapsed = TICKS_READ();
@@ -375,25 +482,31 @@ static void local_strobe_run(struct accu_result *result, unsigned profile)
         goto finished;
     }
 
+    if (loop) {
+        struct loop_group *const g = &p->loop;
+        p->groups = 1;
+        g->horizontal = 4095;
+        g->period = ((g->horizontal + 1) * 963 + 500) / 1000;
+        if (!local_prepare_clock(g->horizontal, &g->ri, &g->origin))
+            p->flags |= SCR_BAD_SETUP;
+        else {
+            loop_sweep(g, profile == LOOP_REVERSE);
+            p->flags |= g->flags;
+        }
+        if (accu_refresh_devices_busy())
+            p->flags |= SCR_BAD_SETUP;
+        goto finished;
+    }
     const bool reverse = profile == LOCAL_REVERSE;
     for (unsigned index = 0; index < LOCAL_GROUPS; ++index) {
         struct local_group *const g = &p->group[p->groups++];
         g->horizontal = (index ^ reverse) ? REFRESH_NTSC_TOTAL : 4095;
         g->period = ((g->horizontal + 1) * 963 + 500) / 1000;
-        struct refresh_vi_horizontal saved;
-        refresh_vi_match_ntsc(&saved, g->horizontal);
-        const uint32_t changed = TICKS_READ();
-        while (TICKS_READ() - changed < TICKS_FROM_US(400)) {}
-        g->ri = refresh_read(0xa4700010u);
-        if (!(g->ri & RI_ENABLE) || refresh_read(0xa440001cu) != g->horizontal ||
-            refresh_read(0xa4400020u) != (g->horizontal << 16 | g->horizontal) || !accu_rdp_entry_phase(&g->origin)) {
+        if (!local_prepare_clock(g->horizontal, &g->ri, &g->origin)) {
             p->flags |= SCR_BAD_SETUP;
             break;
         }
 
-        refresh_write(RBH_PRIME, SCR_PRIME_WORD);
-        accu_install_code(LOCAL_CODE, ros_sampler, RCD_BYTES);
-        accu_install_code((void *)SCR_RUNNER, scr_runner, SCR_RUN_BYTES);
         local_sweep(g, reverse);
         p->flags |= g->flags;
         if (p->flags)

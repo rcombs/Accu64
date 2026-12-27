@@ -163,7 +163,7 @@ static void strobe_measure(struct strobe_packet *p, struct strobe_row *r)
     const bool held = strobe_edge(&r->held, false);
     r->cause[1] = C0_CAUSE();
     r->mi[1] = refresh_read(0xa4300008u);
-    scs_collect(s, p->origin, 0, code);
+    scs_collect(s, p->origin, 0, code, SCR_AGE);
     if (!held || !strobe_cadence(r, p->h_sync[r->cadence], p->ri[0]))
         s->flags |= STROBE_BANK_BAD;
     if (((r->mi[0] ^ r->mi[1]) & ~8u) || ((r->cause[0] ^ r->cause[1]) & ~0x400u))
