@@ -1818,6 +1818,53 @@ python3 -B tools/check_sp_read_residue.py mailbox.bin --check
 
 [Console qualification](qualification/memory-map.md#sp-read-residue-and-the-adjacent-consumer)
 
+### First and sustained SP-local CPU word reads
+
+#4012 WRT1 compares one, 16 and 96 aligned reads of guarded DMEM
+from fixed warm cached RDRAM and canonical uncached IMEM. The fixed
+address arm reads the first word throughout. The dependent arm uses
+bit 2 of each returned word as the next byte offset in a two-word
+chain. Both arms check a rolling full-word signature and the two
+backing words and guards. A register-only arm produces the same
+values from the same instruction slots. Two and three intervening
+slots separate each LW from the address consumer.
+
+The halted RSP has an empty DMA queue. The fixture crosses an empty
+VI field and stops scanout, checks that the other devices are quiet,
+and verifies that the SP and DPC state is preserved. The cached
+sampler warms its fixed span and the selected cached body before
+waiting on a rising RI BANK edge. A guarded DPC origin and the outer
+Count triplets select and check both halves of all three CPU/RCP
+residues. No RI sampling or data writes take place inside the train.
+The instruction spans stay fixed through the return.
+
+The first-return arm brackets the first word with in-register Count
+stamps before the address and after the selected consumer. It also
+taps Count after the final checksum. The matched control uses
+ordinary instructions at those slots. The enclosing triplets resolve
+full CPU clocks, including closing half and residue. The packet
+retains signed differences in Count and CPU clocks against the
+corresponding register arm. Subtracting the one-word difference
+from each longer difference isolates the sustained contribution.
+
+Selectors `0x1` and `0x2` exercise the matrix in reciprocal order.
+Selector `0x3` changes VI H_SYNC from 3093 to 2047 with scanout
+still stopped, so earlier refresh opportunities cross the IMEM
+train. Each opportunity admitted by the opening BANK bracket can
+add a three-CPU-clock increment to this path. The ROM grades the
+discrete outcomes and the signed contrast using the maximum number
+of opportunities in each measured window. First-return grades
+remain exact in both geometries.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 wrt-forward.z64 4012 1
+python3 -B tools/check_sp_word_read_train.py mailbox.bin --check
+```
+
+[VR4300 load interlock, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console qualification](qualification/memory-map.md#first-and-sustained-sp-local-cpu-word-reads)
+
 ## Uncached RDRAM opcode timing within a VI line
 
 ID 1457 executes a generated

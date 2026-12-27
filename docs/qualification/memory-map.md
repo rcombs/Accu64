@@ -1448,6 +1448,58 @@ diagnostic. The comparison identifies the unpaced start as
 the condition that exposed the miss. The packet gives the
 total measured delay across the read sequence.
 
+## First and sustained SP-local CPU word reads
+
+#4012 WRT1 passed all 576 visits in each of three direct
+SummerCart64 cold starts on the original NTSC console with an
+Expansion Pak and the neutral four-port fixture. Selectors
+`0x1` and `0x2` ran in reciprocal order at H_SYNC 3093.
+The test pairs warm cached RDRAM and canonical IMEM issuers at the
+same six DPC-referenced openings. The first-return observer adds
+13 or 14 Count over its register control for both issuers. Replacing
+the observer stamps with ordinary instructions leaves the single-read
+and quiet 16-read enclosing timings unchanged. The two- and
+three-slot schedules and the fixed and dependent forms agree.
+[Fixture and decoder](../memory-map.md#first-and-sustained-sp-local-cpu-word-reads)
+
+The forward normal-geometry boot measured these signed CPU-clock
+differences against the corresponding register arm. The sustained
+columns also subtract the one-read difference.
+
+| Reads | Cached difference | IMEM difference | Cached sustained | IMEM sustained |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | +27…28 | +27 | 0 | 0 |
+| 16 | +432…433 | +432 | +405 | +405 |
+| 96 | +2592…2593 | +2589…2595 | +2565 | +2562…2568 |
+
+With H_SYNC 3093, the 16-read IMEM path finishes before the first
+following refresh opportunity. The 2047 control moves an opportunity
+inside that path and gives a three-clock increment in affected arms.
+At phase 1 in the observed two-slot fixed-address arm, the enclosing
+time grew from 5,056 to 5,059 CPU clocks. The first bracket remained
+118 Count and the terminal tap moved from 2,527 to 2,528 Count
+from the opening.
+Across the scouts the 96-read IMEM path showed 0 and +3 clocks at
+3093, and 0, +3 and +6 at 2047. The same increment appears with
+the data loads replaced by register operations. The terminal
+stamp already includes the extra time. The first-return interval
+stays fixed at its matched phase in both geometries. The guest
+checks absolute timing and the signed contrasts, allowing one
+three-clock increment per opportunity that can reach an IMEM arm.
+
+The independent #1492 repeated and single-read holdouts passed all
+144 and 240 visits. All 240 single-read timing tuples matched the
+archived physical observations at the same opening phase. #1457
+passed its 544 within-line, 48 crossing and 144 origin visits.
+#4008 passed its 288 narrow-load, 456 posted-store and 96
+consumer-spacing visits. The unselected #4012 Default dispatch
+passed the full 576-visit matrix in 174.911 ms from USB command to
+test completion. The host suite passed with 42 optional skips
+across 478 tests.
+
+Exact ROMs, raw WRT1 packets, holdouts and receipt checks are under
+`Accu64Validation/runs/github-issue-8-0ef7f4e71e1e-scoped/`.
+
 ## CPU branch-likely annulment in SP memory
 
 [SAL1 (#2500)](../memory-map.md#cpu-branch-likely-annulment-in-sp-memory)
