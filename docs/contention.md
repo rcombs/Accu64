@@ -1749,6 +1749,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pss1.z64 2688 1
 python3 -B tools/decode_mmio_sp_sample.py raw.bin
 ```
 
+#### Reciprocal register commands with idle DMA
+
+**#4022 CBA1** uses one warmed CPU store and one resident RSP CP0
+operation at fixed instruction addresses. A gated `CLEAR_HALT` starts
+the RSP at IMEM `0x180`. Its command slot is `0x280`, and a warmed CPU
+runway moves the CPU store through the RSP opening without changing
+the store PC. The guarded DPC Count origin labels the release and the
+opening. Refresh stays enabled. The worker brackets one rising BANK
+edge and leaves RI alone until the RSP reaches BREAK. VI crosses an
+empty field, then stops. There are no DMA offers in the observation
+window. The DPC operates in mapped mode with a frozen empty range.
+Its pending START is consumed by an END at the same address.
+
+The primary pair uses CPU SP_STATUS `SET_SIG0` and RSP DPC_END. Two
+comparisons use CPU DPC_END with RSP `SET_SIG1`, and CPU `SET_SIG0`
+with RSP `SET_SIG1` at the same destination. A fourth route uses an
+RSP DPC_END read with the CPU signal store. It retains the RSP read
+result independently. The published architecture includes a shared
+C-bus and a private SP-to-DP path. These measurements identify
+visibility at the tested endpoints.
+[RCP bus architecture, Fig. 6A](https://patents.google.com/patent/US6593929B2/en)
+
+Each local latch visit takes one RSP sample with the CPU reply
+annulled. Separate CPU reply visits omit the RSP sample and use
+SP_STATUS, DPC_END, MI_VERSION, or a register-only sham. Solo visits
+select each command independently. Donor visits put one local DMEM
+publication at the RSP command PC and omit the CPU store. Their CPU
+loads bracket publication with the last old opening and first new
+close. Those brackets measure local publication together with CPU
+load service.
+
+The guest scores the absolute offer and reply apertures, the reply
+duration by phase, and qualified early, late and adjacent latch
+observations. The decoder retains touching and overlapping brackets
+and reports them in programmed RSP slots. Default runs the reduced
+cut set with both CPU Count halves. Parameters 1 and 2 use the same
+full matrix in opposite traversal orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cbus-acceptance.z64 4022 1
+python3 -B tools/check_cbus_acceptance.py raw.bin --check --json cbus.json
+```
+
+[Original-console qualification](qualification/contention.md#cba1-reciprocal-commands-with-idle-dma)
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the

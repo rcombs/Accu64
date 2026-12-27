@@ -3065,6 +3065,58 @@ ALL rows, each with zero failures and 257 expected skips. Both verdict
 tables agree with the archived main by test ID. The host suite ran 178
 checks with nine optional skips.
 
+### CBA1 reciprocal commands with idle DMA
+
+The forward scoped ROM SHA-256 is
+`d9903e0e266c6d3fbe3b37a322303d134a54968e51870d85f09d9aef68191ad8`.
+The two reciprocal cold direct SummerCart64 NTSC Expansion Pak boots
+each cover 1,854 visits. The fixture keeps the mapped DPC frozen with
+an old empty range at `0x1b6400` and a pending START at `0x1b6408`.
+Only an END equal to the pending START can change the latch. DMA_BUSY
+is clear, the range remains empty, and the guard words and terminal
+IRQ agree in the solo and paired visits. The frozen empty setup can
+retain PIPE_BUSY while those fetch and cursor witnesses are idle.
+
+The RSP issues from slot 64 at IMEM `0x280`. In the earliest and latest
+matched arms the CPU offer is at 78 and 144 CPU clocks after the
+pre-release timestamp, respectively. The separate donor publication
+limits are after 92 and by 130–131 CPU clocks. The donor limits include
+the local write and CPU load path. The same-register SP_STATUS pair
+shows only the CPU's SIG0 at RSP tap 63 in the early arm and only the
+RSP's SIG1 at tap 65 in the late arm. Each isolated command leaves its
+own terminal marker.
+
+For the primary pair at release phase 0, the CPU's last visible offer
+at tap 63 is at 100 CPU clocks from the pre-release stamp. Moving the
+offer to 101 clocks places the CPU signal and DPC END transition in the
+same programmed tap interval, after slot 63 and by slot 65. At an offer
+of 104 clocks the DPC observation is new at slot 65, while the CPU
+signal is old at 65 and new at 66. The intervals meet at slot 65. At
+the later cut of 108 clocks they have a one-slot gap on the programmed
+tap grid. The corresponding CPU timing thresholds at release phases
+1 and 4 occur one CPU clock earlier. These visibility intervals
+leave the sub-slot acceptance times and the C-bus tie order unresolved.
+
+Across the sampled solo and paired reply openings, SP_STATUS and
+DPC_END take 27 or 28 CPU clocks by release-relative opening phase.
+MI_VERSION takes 16 or 17 and the register sham takes five. The 135
+matched CPU-only/paired reply comparisons agree exactly. The reversed
+endpoint assignment, same-register pair, and read-only RSP DPC_END
+route all retain their independent markers. The result characterizes
+the observed routes and apertures, including the possible private DP
+path.
+
+The 468-visit Default selection passed compact dispatch in 128.737 ms
+and a warm repeat after PSC1 in 122.002 ms. PSC1, PSS1, and MIS1 all
+passed their scoped holdouts. Both sealed reference models completed
+both ROM selections and disagreed with the visibility and timing
+grades.
+
+The exact ROMs, CPU and RSP stamps, reciprocal signed apertures, and
+native-model and holdout receipts are in the archive under
+`cbus-reciprocal-command-acceptance-scoped`.
+[Fixture](../contention.md#reciprocal-register-commands-with-idle-dma)
+
 ### PSC1 single CPU MMIO probes at SP launch
 
 The forward and reverse #2433 captures each execute 1,713
