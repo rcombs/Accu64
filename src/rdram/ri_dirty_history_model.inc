@@ -85,31 +85,8 @@ static struct dsh_window dsh_project(const struct dsh_fit *fit, unsigned line)
     return out;
 }
 
-static bool dsh_fit_clock(const struct dsh_packet *p, struct dsh_fit *fit, uint32_t zero)
+static bool dsh_fit_projections(struct dsh_fit *fit)
 {
-    uint32_t prior = zero;
-    unsigned line = 0, marker = 0;
-    for (unsigned i = 0; i < p->complete; ++i) {
-        if (!dsh_label(p->rows[i].sample.anchor.count.hi, &prior, &line))
-            return false;
-        fit->line[i] = line + 1;
-        const unsigned emitted = (i / DSH_GROUP) * DSR_CLOCK_MARKERS + dsh_marks_after(i);
-        if (emitted == marker)
-            continue;
-        const struct dsr_clock_marker *const m = &p->markers[marker].sample;
-        for (unsigned j = 0; j < RCS_PRE_COUNT; ++j)
-            if (!dsh_label(m->pre[j].hi, &prior, &line))
-                return false;
-        if (!dsh_marker_bound(&fit->strobe[marker], m, zero, line + 1, marker % DSR_CLOCK_MARKERS % 5 == 4))
-            return false;
-        for (unsigned j = 0; j < RCS_POST_COUNT; ++j)
-            if (!dsh_label(m->post[j].hi, &prior, &line))
-                return false;
-        ++marker;
-    }
-    if (marker != DSH_MARKERS)
-        return false;
-
     fit->drift = (struct ros_rates){0};
     for (unsigned i = 0; i < DSH_MARKERS; ++i) {
         const struct dsh_strobe *const a = &fit->strobe[i];
@@ -137,6 +114,31 @@ static bool dsh_fit_clock(const struct dsh_packet *p, struct dsh_fit *fit, uint3
         }
     }
     return true;
+}
+
+static bool dsh_fit_clock(const struct dsh_packet *p, struct dsh_fit *fit, uint32_t zero)
+{
+    uint32_t prior = zero;
+    unsigned line = 0, marker = 0;
+    for (unsigned i = 0; i < p->complete; ++i) {
+        if (!dsh_label(p->rows[i].sample.anchor.count.hi, &prior, &line))
+            return false;
+        fit->line[i] = line + 1;
+        const unsigned emitted = (i / DSH_GROUP) * DSR_CLOCK_MARKERS + dsh_marks_after(i);
+        if (emitted == marker)
+            continue;
+        const struct dsr_clock_marker *const m = &p->markers[marker].sample;
+        for (unsigned j = 0; j < RCS_PRE_COUNT; ++j)
+            if (!dsh_label(m->pre[j].hi, &prior, &line))
+                return false;
+        if (!dsh_marker_bound(&fit->strobe[marker], m, zero, line + 1, marker % DSR_CLOCK_MARKERS % 5 == 4))
+            return false;
+        for (unsigned j = 0; j < RCS_POST_COUNT; ++j)
+            if (!dsh_label(m->post[j].hi, &prior, &line))
+                return false;
+        ++marker;
+    }
+    return marker == DSH_MARKERS && dsh_fit_projections(fit);
 }
 
 static unsigned dsh_quiet_half(unsigned lines)
