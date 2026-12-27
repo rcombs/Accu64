@@ -1203,3 +1203,65 @@ delay localized after the first MI read without establishing its trigger.
 The [VWT1 qualification](timing-state.md#vwt1-vi-posted-write-train-across-one-cached-load)
 archive retains the initial warm failure, closest passing packet, exact
 diagnostic and repaired ROMs, both cold captures and final landing run.
+
+## AFR1 AI refill and a short SP contender
+
+The scoped ROMs built from `cb723d85` passed 978 visits on each of two
+independent direct SummerCart64 NTSC Expansion Pak cold boots. The order
+reverses the placements and cuts. Selector 3 passed all 85 compact visits.
+The unselected Default dispatch passed in 188.088 ms from the USB command
+to the test-end marker. The compact guest packet measured 6,946,989 Count.
+AQR1 #1434/0x3c, AIF1 #1402/0x2, and RHG1 #1507/0x50 passed with
+252, 216, and 1,152 visits.
+[Fixture and selectors](../ai.md#ai-refill-and-a-short-sp-contender)
+
+The worker at `0x80216000` opens at `0x80216220`, offers AI
+at `0x80216288`, offers SP at `0x8021625c` or `0x80216320`, and
+samples at `0x80216348`. The packet gives the DPC Count origin, Count
+half, rising RI BANK bracket and actual DAC status before each visit.
+Using the end of the AI offer as zero, the BANK brackets lie within
+−193…−90 Count and the AI store bracket within −2…0 Count. SP offer
+brackets extend from −70 to +11,542 Count. The fixed VI window is empty
+at beam zero and RI refresh stays enabled. The phase gate acquired the
+requested DAC slice in 953 forward and 967 reverse visits. Phase-matched
+comparisons require acquisition.
+
+CPU and isolated tagged SP controls agree that the upper-minus-lower
+load time is +3…+4 Count after a lower-page access and −4…−3 Count
+after an upper-page access. Both boots reproduce the appropriate
+signature on the mirrored AI-only prefill visits. At +2,570 the
+same-page solo geometry favors the lower row and its seam control
+favors the upper row. In the corresponding SP-contended visits that
+classification follows the SP source row. This comparison uses schedules
+whose signed BANK, tap and projected-DAC brackets overlap in both boots.
+Both geometries read eight bytes from AI_LEN at +2,573…+2,586.
+
+For placement 0, the solo queued visits still favor the primary row
+at the +5,300 and +6,860 cuts. The independent MI.AI visit already sees
+the successor's promotion at +5,302…+5,310. The row contrast reaches
+the successor at +7,400. With the SP qword present, the same placement
+favors the SP source row at +6,280 and +9,000, and follows the successor
+at +7,400. The SP local marker is already visible in the first dependent
+DMEM reads, whose brackets sit within +3…+35 Count of the SP offer.
+These visits bound row retention and local publication. The individual
+AI fetch and serializer phases remain unresolved. The available capture
+setup yielded silence. VI was parked throughout the measurement.
+
+Earlier scouts returned BUSY with a stable 8- or 16-byte remainder,
+including a queued donor with no external contender and a single-buffer
+seam visit. The control with a 64-byte primary returned a 24-byte
+remainder. The investigation separately varied the poll cadence, bit
+rate, inter-visit idle interval and primary length.
+The in-flight RI endpoint was moved after DMA completion. Matched
+before/after variants both passed an entire sweep, so the experiment
+does not isolate the original stall's cause. The final sweeps acquired
+all eight targeted upper-row probes. In both sweeps each active visit
+retired by the first sparse drain observation. The archived scouts
+retain the actual failed packets and their closest controls.
+
+Both pinned ares and Mupen builds completed all 978 visits in each
+reciprocal ROM. The forward replay sometimes returns 24 bytes at an
+early prefill sample where hardware already reports 16. The guest
+scores the later settled prefill, FIFO and payload guard checks. The
+raw emulator packets preserve the individual length and status
+differences.

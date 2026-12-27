@@ -786,3 +786,61 @@ python3 -B tools/check_ai_address_carry.py raw.bin --wav capture.wav --require-p
 The [Nintendo AI reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osAiSetNextBuffer.html)
 describes an address workaround for a previous end at `0x2000` modulo
 16 KiB. This fixture programs the requested address directly.
+
+## AI refill and a short SP contender
+
+AFR1 (#4028) submits guarded, non-musical 32-byte PCM descriptors at
+DACRATE 1,520 and BITRATE 15. The low-reserve pair uses the same primary
+with either an empty successor slot or a queued 16-byte successor. The
+first descriptor offers 16 bytes across the 2 KiB boundary in the seam
+arm. Its same-page shadow preserves the rate and length and keeps all
+four qwords on the earlier page. The initial-prefill comparison also
+places the whole descriptor on either side of the boundary. The
+same-rate empty arm keeps AI enabled and the delayed-offer control
+offers its descriptor after the witness.
+
+The CPU runs a copied I-cache worker. A read-only rising RI BANK
+bracket and the guard's DPC Count origin identify the opening. The
+worker checks the Count half around the actual opening and brackets
+the AI LEN offer, SP RD_LEN offer, and dependent observation. VI
+crosses an empty field before the fixture stops it. Stock refresh stays
+enabled. All plan operands are loaded ahead of warming, and the only
+deliberate RDRAM access before launch is the fixed prime. During the
+timed window RI is left alone. The second RI read follows AI and SP
+completion. FIFO retirement is read at independent sparse checkpoints
+with a one-millisecond idle separation before the next visit. The
+queue arm observes the first raw admission before clearing it, so
+its promotion visit can sample a separate raw interrupt.
+[Installed worker](../src/ai/ai_refill_arbiter_program.S)
+
+The SP contender is one CPU-started, tagged qword. Its offer moves
+across the AI prefill, later refill and low-reserve cuts. A donor visit
+and a one-shot DMEM read use the same offer. Independent visits read
+public AI_LEN, AI_STATUS, raw MI or a dependent CPU word. Cache code,
+guard words, source addresses, local destination and rate stay fixed
+within those comparisons.
+
+The row-history observer reads a separate word on either candidate
+page. Known CPU primes and isolated SP qwords deliberately train both
+rows, including a calibration near the later aperture. The mirrored
+AI-only prefills and the same-page/seam controls provide independent
+tests of that proxy. The decoder exports both probe brackets and
+signed upper-minus-lower durations. An eligible row-history comparison
+requires matching observations at the two physical addresses and
+agreement with the relevant known orders. The data are retained for
+incompatible and overlapping apertures. A row witness concerns
+retention after service. AI_LEN, MI.AI, the serializer and SP local
+publication have their own observations.
+
+Selectors 1 and 2 traverse the same schedules in reciprocal order.
+The read-only pre-offer divider gate targets the same slice across
+the observer and donor visits for each placement. It also exercises
+four targeted sets from the original-console stall investigation.
+The packet records the actual divider and excludes phase mismatches
+from phase-matched comparisons. Selector 3 emits the compact Default
+path. The ROM checks the guarded
+PCM and SP payloads, FIFO admission and drain, raw interrupt
+acknowledgement and opening. The packet keeps the individual timings
+for analysis.
+[Packet decoder](../tools/check_ai_refill_arbiter.py),
+[original-console qualification](qualification/ai.md#afr1-ai-refill-and-a-short-sp-contender).
