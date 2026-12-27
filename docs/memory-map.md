@@ -428,6 +428,40 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 
 [Original-console qualification](qualification/memory-map.md#pws1-independent-store-cuts)
 
+### RDRAM row priming before a PIF ROM read
+
+#1286 selectors `0x0f` and `0x10` run PWR1 in reciprocal order.
+The locked-window loads stay at `0x8020f188` and `0x8020f1a4`.
+The sampler retains PWS1's PIF RAM anchor, six openings, quiet
+VI windows, RI BANK exclusion, and PI_STATUS and DPC references.
+
+It reads a guard in the target row, then issues the selected
+uncached prime. The final operation reads within the target
+row, reads or writes the next 2 KiB row of the same bank, or
+reads in the adjacent 1 MiB bank. The sampler uses an ordered
+register-only path through the PIF RAM anchor and the timed
+loads after the prime. Separate visits issue a single RDRAM
+read at the first LW PC to measure the target row's latency.
+
+Each lock-window pair has a matched NOP with the same prime
+and schedule. A single posted store can issue before the first
+LW or at any of the six intervening positions. The slot-zero
+sweep adds 2 to 16 CPU clocks in two-clock steps, then 32,
+64 or 128 clocks. Separate visits replace the second locked
+LW with a distinct RDRAM guard read at the same PC to measure
+an independent RAM reply. The guest verifies both
+locked-window zero witnesses, SI state, the prime and target
+words and their guards, and restoration of scratch memory.
+[VR4300 User's Manual, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pwr-forward.z64 1286 0x0f
+python3 -B tools/scope_mailbox.py select accu64.z64 pwr-reverse.z64 1286 0x10
+python3 -B tools/check_pif_store_row.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pwr1-rdram-row-priming)
+
 ### Timer EPC before the PIF RAM return
 
 #1286 selectors `0x07` and `0x08` run PZT1 on direct cold

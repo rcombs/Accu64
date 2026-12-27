@@ -498,6 +498,69 @@ The ROM, raw packets, and archived prediction check are in
 `Accu64Validation/runs/pif-store-boundary-clock-5a1d2aca910c-scoped/`.
 [Fixture and decoder](../memory-map.md#moving-a-store-across-cached-instructions)
 
+## PWR1 RDRAM row priming
+
+Selectors `0x0f` and `0x10` exercise 1,224 visits per order on
+the NTSC direct-boot fixture. The guarded DPC and independent
+PI_STATUS references identify the SI anchor close class. Every
+comparison uses the same one of six openings relative to the
+PIF RAM close. The cached sampler prepares the target row and
+runs the selected prime after acquiring the blank scan-line
+bracket. From the prime through the closing stamps there is
+no stack traffic. Equal RI BANK observations exclude a
+transition within the aperture.
+
+The direct target read measured 43–44 CPU clocks after a
+same-row or other-bank read. The same-bank conflicting
+read measured 51–52. A write to that conflicting row added
+three more clocks. These controls use the first LW PC and
+independently witness the row state.
+
+The slot-zero posted-store excess and the first added delay
+where it disappeared were as follows, in CPU clocks.
+
+| Prime | Excess with zero added delay | First cut at zero excess |
+| --- | ---: | ---: |
+| Same-row read | 6 | +4 |
+| Same-bank conflicting read | 12 | +10 |
+| Same-bank conflicting write | 18 | +16 |
+| Other-bank read | 6 | +4 |
+
+The PIF reply recovered before the independent RAM follower
+reached its settled row-hit timing. In SI close class 2, the
+conflicting-read PIF contrast was zero at +10 clocks. The
+RDRAM follower still took three more clocks than the matched
+settled row-hit control. With the conflicting write in SI
+close class 0, PIF recovered at +16 and the RDRAM follower
+still took two extra clocks. The two reply brackets establish
+separate recovery edges. They leave the internal write
+retirement instant unresolved.
+
+The ROM checks the absolute dry apertures, the signed
+PIF contrasts in measured classes 0 and 2, and the fully
+drained PIF controls. It also scores the direct row witness
+and the RAM follower in class 2 and at the 0, 8, 16 and 64
+clock cuts in class 0. Early PIF and RAM follower timing
+in class 1, and the finer follower cuts in class 0, remain
+observational. All visits retain the same device, refresh,
+opening, and guarded word checks.
+
+Both original-console orders passed all 1,224 visits. The forward
+order measured close class 2 and the reverse order measured class 0.
+Both PWS1 holdouts `0x0d` and `0x0e` passed 84 visits. Compact
+Default passed in 38.096 ms for #1286 and 122.536 ms for #4010.
+
+The pinned Ares and Mupen observers both completed the scope with
+timing mismatches. Ares measured a +12-clock slot-zero excess for
+all four primes. Mupen measured +6 for all four. With the later
+ordering trial, Mupen measured +12 for the two row-hit primes and
++24 for both conflicting primes. The console distinguishes the
+read and write conflicts at +12 and +18.
+
+The ROMs, packets, and native comparisons are archived in
+`Accu64Validation/runs/pif-store-row-drain-7e6098710102-scoped/`.
+[Fixture and decoder](../memory-map.md#rdram-row-priming-before-a-pif-rom-read)
+
 ## PZT1 timer EPC before the PIF RAM return
 
 #1286 PZT1 targets a verified 16-word zero suffix and the
