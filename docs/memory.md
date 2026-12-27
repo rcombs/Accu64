@@ -4386,6 +4386,46 @@ python3 -B tools/check_pi_domain_release.py --check forward.bin reverse.bin
 [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+#### PDR1 PI write-to-IMEM fetch horizon
+
+**#2509 parameters 6 and 7** run 504 visits each in reciprocal
+orders. The CPU issues one unchanged Domain 1 RLS rewrite, or
+the matching integer sham, from halted SP IMEM. The rewrite
+moves across gaps of 0, 1, 2, 3, 4, 6 and 8 independent slots
+before the fixed JR at `0xa4001858`. The body uses the stock
+timing tuple and makes no cartridge data read.
+
+The JR targets warmed cached RDRAM at `0x801ea380` or aligned
+IMEM at `0xa4001880`. Each target has two layouts. One samples
+Count in the delay slot. The other uses a NOP there and samples
+Count in the target's first slot. A straight-through control
+replaces the JR with a NOP and uses the equivalent first tap at
+`0xa4001860`. A second straight-through visit puts MFC0 at
+`0xa4001858` itself and can observe the instruction immediately
+after the rewrite. The remaining target cuts bracket the uncached
+RLS readback and its dependent XOR before returning to the shared
+cached close. The drain witness is the returned register value.
+The raw packet retains those
+stamps, the entry and pre-offer taps, the phase-checked enclosing
+CPU clocks and the RI BANK brackets.
+
+The shared PDR1 gate warms the cached path before acquiring its
+RI edge. The packet uses the same DPC origin, six real openings
+and restoration checks as parameters 4 and 5. The latter preserve
+the separate Domain 2 rewrite and cartridge-LW controls. The
+ROM checks every retained timing cut using the realized phase
+and its own route's no-write baseline.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pdr-horizon-forward.z64 2509 6
+python3 -B tools/scope_mailbox.py select accu64.z64 pdr-horizon-reverse.z64 2509 7
+python3 -B tools/check_pi_domain_release.py --check forward.bin reverse.bin
+~~~
+
+[VR4300 branch delay, §4.2](https://hack64.net/docs/VR43XX.pdf#page=94) ·
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/memory.md#pdr1-pi-write-to-imem-fetch-horizon)
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus

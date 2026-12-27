@@ -2,17 +2,22 @@
 
 enum {
     PDR_FORWARD = 4, PDR_REVERSE = 5, PDR_MAGIC = 0x50445231, /* PDR1 */
+    PDH_FORWARD = 6, PDH_REVERSE = 7,
     PDR_DOM2_RLS = DOM1_RLS + 4, PDR_BAD_TIMING = 64, PDR_GUARD = 0x76d8ae31,
 };
 enum { PDR_NONE, PDR_DOM1, PDR_DOM2, PDR_WRITES };
-enum { PDR_CACHED, PDR_IMEM, PDR_RETURN };
+enum { PDR_CACHED, PDR_IMEM, PDR_RETURN, PDH_STRAIGHT_ARM, PDH_CACHED_SLOT, PDH_CACHED_TARGET,
+       PDH_IMEM_SLOT, PDH_IMEM_TARGET, PDH_STRAIGHT_NEAR, PDH_END };
 static const uint8_t pdr_tuples[] = {PST_STOCK, PST_LAT_ODD, PST_SLOW};
 static const uint8_t pdr_gaps[] = {0, 1, 2, 3, 4, 5, 6, 8, 12, 0, 1, 2};
+static const unsigned pdh_gaps[] = {0, 1, 2, 3, 4, 6, 8};
 enum {
     PDR_CACHED_GAPS = 9, PDR_CELLS_PER_GAP = PRW_PHASES * PDR_WRITES * 2,
     PDR_LONG_CELLS = LEN(pdr_gaps) * PDR_CELLS_PER_GAP,
     PDR_CELLS_PER_TUPLE = PDR_LONG_CELLS + PRW_PHASES * PDR_WRITES,
     PDR_ROWS = LEN(pdr_tuples) * PDR_CELLS_PER_TUPLE,
+    PDH_WRITES = 2, PDH_ARM_ROWS = LEN(pdh_gaps) * PRW_PHASES * PDH_WRITES,
+    PDH_ROWS = (PDH_END - PDH_STRAIGHT_ARM) * PDH_ARM_ROWS,
 };
 
 struct pdr_case { unsigned tuple, site, gap, phase, write; bool load; };
@@ -38,6 +43,7 @@ struct pdr_packet {
 #define PDR_PACKET (*(struct pdr_packet *)ACCU_SCRATCH(probe_packet))
 #define PDR_LIVE (*(struct pdr_live *)ACCU_SCRATCH(isolated_fill_live))
 extern const uint32_t pdr_gate[], pdr_body[], pdr_short[], pdr_writes[], pdr_load[];
+extern const uint32_t pdh_body[], pdh_imem_target[], pdh_tap[];
 typedef void pdr_worker(struct pdr_sample *, uintptr_t, uint32_t, unsigned);
 
 _Static_assert(PST_CODE == ACCU_SCRATCH_BASE + ACCU_cache_pressure_code_OFFSET &&
@@ -49,10 +55,17 @@ _Static_assert(PST_CODE == ACCU_SCRATCH_BASE + ACCU_cache_pressure_code_OFFSET &
                offsetof(struct pdr_sample, used) == PDR_USED &&
                offsetof(struct pdr_sample, write_value) == PDR_WRITE_VALUE &&
                sizeof(struct pdr_row) == 112 && offsetof(struct pdr_packet, rows) == 600 &&
-               sizeof PDR_PACKET <= ACCU_probe_packet_BYTES, "PDR1 scratch and capture layout");
+               PDH_ROWS <= PDR_ROWS && sizeof PDR_PACKET <= ACCU_probe_packet_BYTES, "PDR1 scratch and capture layout");
 
-static struct pdr_case pdr_describe(unsigned cell)
+static struct pdr_case pdr_describe(unsigned cell, bool horizon)
 {
+    if (horizon) {
+        const unsigned within = cell % PDH_ARM_ROWS;
+        return (struct pdr_case){
+            0, PDH_STRAIGHT_ARM + cell / PDH_ARM_ROWS, pdh_gaps[within / (PRW_PHASES * PDH_WRITES)],
+            within / PDH_WRITES % PRW_PHASES, within % PDH_WRITES, false,
+        };
+    }
     const unsigned tuple = cell / PDR_CELLS_PER_TUPLE;
     const unsigned within = cell % PDR_CELLS_PER_TUPLE;
     if (within >= PDR_LONG_CELLS) {
@@ -68,7 +81,7 @@ static struct pdr_case pdr_describe(unsigned cell)
 
 static bool pdr_profile(unsigned profile)
 {
-    return profile == PDR_FORWARD || profile == PDR_REVERSE;
+    return profile >= PDR_FORWARD && profile <= PDH_REVERSE;
 }
 
 static void pdr_restore(void)
@@ -96,19 +109,44 @@ static void pdr_capture(struct accu_result *result)
     accu_probe_capture(PRW_ID, p, offsetof(struct pdr_packet, rows) + p->complete * sizeof p->rows[0]);
 }
 
+static void pdh_program(uint32_t body[PDR_BODY_BYTES / 4], struct pdr_case c)
+{
+    memcpy(body, pdh_body, PDR_BODY_BYTES);
+    if (c.site == PDH_STRAIGHT_ARM || c.site >= PDH_IMEM_SLOT) {
+        body[1] = pdh_imem_target[0];
+        body[2] = pdh_imem_target[1];
+    }
+    if (c.site == PDH_STRAIGHT_ARM)
+        body[PDH_JUMP / 4] = 0;
+    if (c.site == PDH_STRAIGHT_NEAR) {
+        body[PDH_JUMP / 4] = *pdh_tap;
+        body[PDH_STRAIGHT / 4] = 0;
+    }
+    if (c.site == PDH_CACHED_SLOT || c.site == PDH_IMEM_SLOT) {
+        body[PDH_JUMP / 4 + 1] = *pdh_tap;
+        body[PDH_TARGET / 4] = 0;
+    }
+    if (c.write)
+        body[PDH_JUMP / 4 - 1 - c.gap] = pdr_writes[PDR_DOM1 - 1];
+}
+
 static void pdr_visit(const struct pdr_packet *p, struct pdr_row *r, struct pdr_case c)
 {
     const uintptr_t entry = c.site == PDR_CACHED ? p->cached : p->imem;
     const unsigned reg = c.write == PDR_DOM2 ? PDR_DOM2_RLS : DOM1_RLS;
     const uint32_t release = c.write == PDR_DOM2 ? p->saved[7] : pst_tuple[pdr_tuples[c.tuple]][3];
     uint32_t body[PDR_BODY_BYTES / 4];
-    memcpy(body, c.site == PDR_RETURN ? pdr_short : pdr_body, sizeof body);
-    if (c.write) {
-        const unsigned slot = c.site == PDR_RETURN ? PDR_SHORT_OFFER / 4 : PDR_LOAD_SLOT / 4 - c.gap - 1;
-        body[slot] = pdr_writes[c.write - 1];
+    if (c.site >= PDH_STRAIGHT_ARM)
+        pdh_program(body, c);
+    else {
+        memcpy(body, c.site == PDR_RETURN ? pdr_short : pdr_body, sizeof body);
+        if (c.write) {
+            const unsigned slot = c.site == PDR_RETURN ? PDR_SHORT_OFFER / 4 : PDR_LOAD_SLOT / 4 - c.gap - 1;
+            body[slot] = pdr_writes[c.write - 1];
+        }
+        if (c.load)
+            body[PDR_LOAD_SLOT / 4] = *pdr_load;
     }
-    if (c.load)
-        body[PDR_LOAD_SLOT / 4] = *pdr_load;
     if (c.site == PDR_CACHED) {
         accu_install_code((void *)entry, body, sizeof body);
     } else {
@@ -152,7 +190,8 @@ static void pdr_visit(const struct pdr_packet *p, struct pdr_row *r, struct pdr_
         r->flags |= BAD_PHASE;
 
     const uint32_t word = c.load ? p->word : PST_SEED;
-    if (s->word != word || (c.site != PDR_RETURN && s->used != (word ^ PST_SALT)) ||
+    const uint32_t used = word ^ PST_SALT ^ (c.site >= PDH_STRAIGHT_ARM ? release : 0);
+    if (s->word != word || (c.site != PDR_RETURN && s->used != used) ||
         live->before != PDR_GUARD || live->after != ~PDR_GUARD || s->write_value != release)
         r->flags |= BAD_DATA;
     const volatile uint32_t *const checked = (void *)(entry | 0x20000000u);
@@ -165,10 +204,17 @@ static void pdr_visit(const struct pdr_packet *p, struct pdr_row *r, struct pdr_
 
 static struct pdr_row *pdr_cell(struct pdr_packet *p, unsigned cell)
 {
-    return &p->rows[p->profile == PDR_REVERSE ? PDR_ROWS - 1 - cell : cell];
+    const bool reverse = p->profile == PDR_REVERSE || p->profile == PDH_REVERSE;
+    return &p->rows[reverse ? p->expected - 1 - cell : cell];
 }
 
 struct pdr_window { unsigned entry, before, body, after, tail; };
+
+static unsigned pdr_imem_entry(unsigned phase)
+{
+    static const unsigned clocks[] = {89, 88, 90};
+    return clocks[phase % LEN(clocks)];
+}
 
 static struct pdr_window pdr_reference(struct pdr_case c)
 {
@@ -181,7 +227,6 @@ static struct pdr_window pdr_reference(struct pdr_case c)
     };
     static const uint16_t cached_read[][3] = {{215, 214, 214}, {216, 215, 216}, {1212, 1211, 1212}};
     static const uint16_t imem_read[] = {213, 216, 1212};
-    static const uint8_t imem_entry[] = {89, 88, 90};
     const unsigned phase = c.phase % 3;
     const bool stock = pdr_tuples[c.tuple] == PST_STOCK;
     if (c.site == PDR_CACHED) {
@@ -194,7 +239,7 @@ static struct pdr_window pdr_reference(struct pdr_case c)
         return (struct pdr_window){3, 8, middle, 6, 3};
     }
     if (c.site == PDR_RETURN)
-        return (struct pdr_window){imem_entry[phase], 240, 32, 0, 1};
+        return (struct pdr_window){pdr_imem_entry(c.phase), 240, 32, 0, 1};
 
     unsigned middle = 480;
     if (c.write)
@@ -204,7 +249,7 @@ static struct pdr_window pdr_reference(struct pdr_case c)
         if (c.write && (c.gap == 0 || (c.gap == 1 && stock)))
             middle += 3;
     }
-    return (struct pdr_window){imem_entry[phase], 240, middle, 180, 3};
+    return (struct pdr_window){pdr_imem_entry(c.phase), 240, middle, 180, 3};
 }
 
 static void pdr_grade_row(struct pdr_row *r, struct pdr_case c, bool qualified)
@@ -231,11 +276,49 @@ static void pdr_grade_row(struct pdr_row *r, struct pdr_case c, bool qualified)
     }
 }
 
-static void pdr_grade(struct pdr_packet *p)
+static void pdh_grade_row(struct pdr_row *r, struct pdr_case c)
 {
-    for (unsigned cell = 0; cell < PDR_ROWS;) {
-        const struct pdr_case c = pdr_describe(cell);
-        const unsigned members = c.site == PDR_RETURN ? PDR_WRITES : PDR_WRITES * 2;
+    /* Direct SC64 CPU-clock distances from the first IMEM tap.
+       Keep the fetch horizon separate from the RLS readback cost. */
+    static const struct { uint16_t first, before_read, after_read; } dry[] = {
+        [PDH_STRAIGHT_ARM - PDH_STRAIGHT_ARM]  = {720, 780, 891},
+        [PDH_CACHED_SLOT - PDH_STRAIGHT_ARM]   = {634, 636, 661},
+        [PDH_CACHED_TARGET - PDH_STRAIGHT_ARM] = {633, 635, 660},
+        [PDH_IMEM_SLOT - PDH_STRAIGHT_ARM]     = {690, 780, 891},
+        [PDH_IMEM_TARGET - PDH_STRAIGHT_ARM]   = {720, 780, 891},
+        [PDH_STRAIGHT_NEAR - PDH_STRAIGHT_ARM] = {660, 780, 891},
+    };
+    const bool cached = c.site == PDH_CACHED_SLOT || c.site == PDH_CACHED_TARGET;
+    unsigned fetch = 0, first_extra = 0, read_extra = 0;
+    if (c.write) {
+        fetch = cached && c.gap <= 1 ? 4 * c.gap : 3;
+        first_extra = c.site == PDH_STRAIGHT_NEAR && c.gap == 0;
+        read_extra = (c.site == PDH_CACHED_TARGET && c.gap == 0) ||
+                     (c.site == PDH_CACHED_SLOT && c.gap == 1);
+    }
+    const unsigned entry = pdr_imem_entry(c.phase);
+    const unsigned site = c.site - PDH_STRAIGHT_ARM;
+    const unsigned after_read = entry + fetch + read_extra + dry[site].after_read;
+    const unsigned offsets[] = {
+        entry, entry + 90, entry + 240,
+        entry + fetch + first_extra + dry[site].first,
+        entry + fetch + dry[site].before_read, after_read,
+    };
+    r->expected = after_read + 3;
+    if (!accu_timing_in_range(r->clocks, r->expected, r->expected))
+        r->flags |= PDR_BAD_TIMING;
+    for (unsigned i = 0; i < LEN(offsets); ++i) {
+        const unsigned count = (offsets[i] + (c.phase & 1)) / 2;
+        if (!accu_timing_in_range(r->sample.inner[i] - r->sample.stamps[2], count, count))
+            r->flags |= PDR_BAD_TIMING;
+    }
+}
+
+static void pdr_grade(struct pdr_packet *p, bool horizon)
+{
+    for (unsigned cell = 0; cell < p->expected;) {
+        const struct pdr_case c = pdr_describe(cell, horizon);
+        const unsigned members = horizon ? PDH_WRITES : c.site == PDR_RETURN ? PDR_WRITES : PDR_WRITES * 2;
         uint32_t lo = 0, hi = UINT32_MAX;
         for (unsigned j = 0; j < members; ++j) {
             struct pdr_row *const r = pdr_cell(p, cell + j);
@@ -245,7 +328,11 @@ static void pdr_grade(struct pdr_packet *p)
                 lo = a;
             if (b < hi)
                 hi = b;
-            pdr_grade_row(r, pdr_describe(cell + j), p->qualified);
+            const struct pdr_case visit = pdr_describe(cell + j, horizon);
+            if (horizon)
+                pdh_grade_row(r, visit);
+            else
+                pdr_grade_row(r, visit, p->qualified);
             p->flags |= r->flags;
         }
         if (lo > hi)
@@ -256,18 +343,20 @@ static void pdr_grade(struct pdr_packet *p)
 
 static void pdr_test(struct accu_result *result, unsigned profile)
 {
+    const bool horizon = profile >= PDH_FORWARD;
+    const bool reverse = profile == PDR_REVERSE || profile == PDH_REVERSE;
     struct pdr_packet *const p = &PDR_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
     p->magic = PDR_MAGIC;
-    p->version = 2;
+    p->version = horizon ? 6 : 2;
     p->profile = profile;
     p->stride = sizeof p->rows[0];
-    p->expected = PDR_ROWS;
+    p->expected = horizon ? PDH_ROWS : PDR_ROWS;
     p->gate = PST_CODE;
     p->cached = PST_CODE + PST_BODY_OFFSET;
     p->imem = PST_IMEM;
-    p->cart = PRW_ROM;
-    p->word = PST_ROM_WORD;
+    p->cart = horizon ? 0 : PRW_ROM;
+    p->word = horizon ? 0 : PST_ROM_WORD;
     p->identity = *accu_boot_cart_identity();
     p->qualified = p->identity.signature == 0x53437632u && p->identity.firmware_version == 0x00020014u &&
                    p->identity.firmware_revision == 2;
@@ -288,16 +377,16 @@ static void pdr_test(struct accu_result *result, unsigned profile)
         p->imem_saved[i] = imem[i];
     p->restore_armed = 1;
     accu_on_cleanup(pdr_restore);
-    if (*(const volatile uint32_t *)(uintptr_t)p->cart != p->word) {
+    if (!horizon && *(const volatile uint32_t *)(uintptr_t)p->cart != p->word) {
         p->flags |= BAD_DATA;
         goto done;
     }
     accu_install_code(CODE, pdr_gate, PST_BODY_OFFSET);
-    accu_install_code(CODE + PST_BODY_OFFSET, pdr_body, PDR_BODY_BYTES);
+    accu_install_code(CODE + PST_BODY_OFFSET, horizon ? pdh_body : pdr_body, PDR_BODY_BYTES);
     unsigned current = LEN(pdr_tuples);
-    for (unsigned i = 0; i < PDR_ROWS; ++i) {
-        const unsigned cell = profile == PDR_REVERSE ? PDR_ROWS - 1 - i : i;
-        const struct pdr_case c = pdr_describe(cell);
+    for (unsigned i = 0; i < p->expected; ++i) {
+        const unsigned cell = reverse ? p->expected - 1 - i : i;
+        const struct pdr_case c = pdr_describe(cell, horizon);
         if (current != c.tuple && !pst_apply_tuple(pdr_tuples[c.tuple], p->observed[c.tuple])) {
             p->flags |= BAD_SETUP;
             goto done;
@@ -313,6 +402,6 @@ static void pdr_test(struct accu_result *result, unsigned profile)
         p->flags |= BAD_SETUP;
 done:
     if (!p->flags && p->complete == p->expected)
-        pdr_grade(p);
+        pdr_grade(p, horizon);
     accu_exact_scored(result, p->flags, PDR_BAD_TIMING);
 }

@@ -10,6 +10,12 @@
 #define PDR_SHORT_OFFER (4 * PDR_PREFIX_WORDS)
 #define PDR_BANK_LIMIT 2048
 
+/* All five horizon arms share the offer runway and the JR PC. The
+   redirect lands one aligned block beyond the fall-through block. */
+#define PDH_JUMP 0x58
+#define PDH_STRAIGHT 0x60
+#define PDH_TARGET 0x80
+
 #define PDR_INNER 44
 #define PDR_WORD 68
 #define PDR_USED 72
