@@ -32,7 +32,7 @@ enum {
 #ifdef ZERO_VICTIM
     LOW_REGION = 0x400000,
 #else
-    LOW_REGION = 0x0c4000,
+    LOW_REGION = (ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES) & 0x1fffffffu,
 #endif
 #elif defined(ZERO_FIRST_STORE)
     MAGIC = 0x5a465331, MODES = 4, PHASES = 17,
@@ -83,7 +83,7 @@ _Static_assert(LOW_REGION >= ACCU_EXPANSION_FIXTURE_BASE &&
 #else
 _Static_assert((0x80000000u | LOW_REGION) >= ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES &&
                (0x80000000u | LOW_REGION) + SCREEN_OFFSET + 320 * 240 * 2
-                   <= ACCU_ORIGINAL_OPAQUE_BASE + ACCU_ORIGINAL_OPAQUE_BYTES,
+                   <= ACCU_RESIDENT_BASE,
                "The first placement fits below resident state");
 _Static_assert((0x80000000u | LOW_REGION) + REGION_BYTES >= ACCU_SCRATCH_BASE &&
                (0x80000000u | LOW_REGION) + REGION_BYTES + SCREEN_OFFSET + 320 * 240 * 2

@@ -16,6 +16,7 @@ ROW = struct.Struct(">25I")
 GATES = LAYOUTS[b"ZPV1"]
 DELAYS = (192, 512, 1632)
 REGIONS = (0x200000, 0x300000)
+LOW_REGIONS = (0x0c0000, 0x0c4000, 0x0c8000)
 PLACEMENTS = tuple(product(range(2), repeat=2))
 CASES = tuple(product(range(2), PLACEMENTS, GATES, STATES, DELAYS))
 TARGET, VICTIM, SCREEN = 0x6000, 0x4000, 0x18000
@@ -27,7 +28,7 @@ def decode(raw):
     _, version, ready, failed, tv, completed, target, alias, origin, line, *vi = HEADER.unpack_from(raw)
     low = target - TARGET
     regions = (low, low + 0x100000)
-    if regions not in (REGIONS, (0x0c0000, 0x1c0000)):
+    if regions != REGIONS and low not in LOW_REGIONS:
         raise ValueError("Unexpected origin placement")
     if ((version, ready, failed, tv, completed) != (1, 1, 0, 1, len(CASES))
             or (target, alias, origin, line) != (low + TARGET, low + VICTIM, low + SCREEN, 384)

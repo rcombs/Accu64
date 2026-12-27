@@ -35,7 +35,7 @@ SECTIONS {
         accu_original_opaque = .;
         . += ACCU_ORIGINAL_OPAQUE_BYTES;
     } :main
-    .accu64_resident ALIGN(0x2000) (NOLOAD) : {
+    .accu64_resident ACCU_RESIDENT_BASE (NOLOAD) : {
         *(.bss .bss.* .gnu.linkonce.b.* COMMON)
     } :main
     .accu64_boot_probe ALIGN(64) (NOLOAD) : {
