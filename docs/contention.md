@@ -2220,3 +2220,55 @@ probe ages, and observed service order. A queued descriptor and a CPU
 return timestamp leave the RDRAM service edge open.
 [Packet decoder](../tools/check_rdram_cpu_sp_pending.py),
 [original-console qualification](qualification/contention.md#csp1-cpu-demand-and-queued-sp-follower).
+
+## Three-client readiness and mapped-train deferral
+
+RTC1 (#4036) retains the INC2 mapped incumbent at `0x1d1080`,
+its 896-byte prefix, the calibrated RSP delay loop and the
+eight-byte SP and DPC follower geometry. The CPU offers the
+mapped follower at gate 198 or 218 with RSP delay 40. A fixed-site
+dependent CPU load follows at a separate Count slot. The parked
+owner and the 896-byte mapped owner each use the full set of
+single and paired controls. Both page assignments are interleaved
+so repeated probes at one assignment land two VI edges apart.
+The CPU demand can use a separate page or the incumbent's page.
+
+The CPU warms its copied instruction image and retains the DPC
+Count origin and the actual opening triplet. A fresh 190-to-192
+beam transition precedes the opening. VI crosses an empty field
+and stops at that transition, with stock refresh enabled. The
+CPU observes the sticky RSP marker through Cause.IP2 and brackets
+SP and DPC retirement in separate reads. The final dependent
+page load follows retirement. Its three-address contrast uses
+the independent parked solo visits to calibrate the last-page
+signature. [VR4300 User's Manual, Count and Cause §§6.3.3 and
+6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The primary RSP visitor reads the SP destination word, DPC_CURRENT
+or SP_STATUS. The paired data visitors also retain a later read
+from the other endpoint at a fixed RSP instruction distance. A
+DPC cursor at the follower END followed by an old SP word gives
+one public ordering. A new SP word followed by the incumbent's
+cursor gives the reciprocal ordering. The donor retains the
+offer and retirement observations with both data sites dry.
+The SP payload guard, DPC completion, raw interrupts and separate
+post-measurement FullSync check each device independently.
+[SGI RSP Programmer's Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The sustained arm starts with the same 896-byte mapped prefix.
+The replenished arm writes two later ENDs to extend the contiguous
+NOP train to 4096 bytes. The finite-prefix arm holds its original
+END. A single tagged SP qword is offered at an early or late
+delay. Independent no-SP cursor visits cover the same gates.
+The decoder collects distinct cursor positions, marks 128-byte
+milestones, and retains the latest local tag bracket. These
+observations bound the tested deferral interval. Internal grant
+order inside that interval remains unresolved.
+
+Selectors 1 and 2 export reciprocal scopes. Selector 3 exports
+the eight-visit Default fixture. The guest scores the separated
+SP-first and DPC-first readiness controls, the tagged SP qword
+and bounded late train behavior, and the guarded setup, CPU
+control, cursor and acknowledgement checks.
+[RTC1 decoder](../tools/check_rdram_three.py),
+[original-console qualification](qualification/contention.md#rtc1-reciprocal-three-client-and-sustained-holdout).

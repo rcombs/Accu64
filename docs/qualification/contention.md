@@ -4238,3 +4238,79 @@ and the archive `Accu64Validation/runs/pi-pbus-pio-versus-dma-priority-ec611d5e3
 retain the exact cartridges, scout, two console packets, holdouts and
 reference lock. The addressed request SHA-256 is
 `1d854cb53f27c04a825f4eeae6cef5766c97be6d52c908f7c970fd24b31f45f6`.
+
+## RTC1 reciprocal three-client and sustained holdout
+
+Two independent direct SummerCart64 NTSC Expansion Pak cold boots
+passed all 1,128 RTC1 (#4036) visits with reciprocal schedule order.
+Selector 3 passed all eight compact visits. The unselected ROM's
+Default #4036 dispatch returned MATCH in 104.6 ms from USB RUN.
+
+| #4036 scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward | `4fe62ad28cc9cd817e73b9a60e340894596ea991ae8cd38cd45fa0a32f730165` | `fc48c1c72a423799eb75072289ea609215904aa2972f4a5c4aadbfeb1430c6cc` |
+| Reverse | `48ca453a2d73e6ac22ef63c8d48627fcaf9ce572c2387c994868d997383b7729` | `560b895ec0c8faecd4ffabdc753108244f32c17029dcd6c405bc1e71ae5ce2ba` |
+| Compact | `3b2528eac1c34b05dae4d71170c4acdb78f5338f9f334ee040e1e54805dfee09` | `7b8174e933084fc6b6de7239e389170724ae9085f0abc63b3ba68fe2709f0566` |
+
+The installed image starts at `0x80216000`. The Count opening,
+incumbent END, RSP release, follower END, train extension, CPU demand
+and post-retirement probe are at `0x80216160`, `0x802161a0`,
+`0x802161b0`, `0x802161e8`, `0x80216208`, `0x8021627c` and
+`0x80216360`. The RSP offer and primary tap are at IMEM offsets
+`0x1b4` and `0x650`. VI was stopped at half-line 192 with
+`H_START=0` and `V_START=0x03ff0000`. Both RI BANK states were
+represented with stock refresh `0x007e3634` after masking BANK.
+Relative to the opening, the last VI anchor was −1405 to −900 Count,
+incumbent END was +3 to +5 and RSP release was +5 to +7. The follower
+END was +202 to +204 or +222 to +224 Count, and the CPU-demand
+brackets across both schedules covered +213 to +266 Count.
+
+Both boots confirmed DPC-first readiness at gate 198 and SP-first at
+218 in all 120 pair and triad latch visits per gate and owner state.
+Behind the mapped owner, the cursor, latched follower END, SP busy
+and still-old word witnessed both followers pending in 18 visits per
+boot. Paired reads saw the new SP word before the terminal DPC
+cursor in both readiness orders behind the mapped owner. In the
+parked early schedule the cursor reached END before the SP word
+appeared. The parked late schedule showed the reciprocal public
+order. In the early mapped triad the CPU load consumed 27 Count
+on the separate page and 23 on the incumbent page. It consumed
+22 Count in both late placements. These four timings repeated at
+both page swaps and in both boots. The corresponding parked triads
+took 32 and 33 Count at the early and late gates.
+
+All mapped pair and triad row-probe vectors favored the DPC page
+with `[22,18,22]` or `[21,18,21]` Count. Eight forward and nine
+reverse cases also passed the bank, beam and solo-calibration match.
+The other vectors remain individually recorded. The public ordering
+depends on the incumbent and readiness phase. The CPU reply, SP-word
+and DPC-END intervals overlap across the triad, leaving the first and
+subsequent internal grants unresolved. The CPU row effect establishes
+a latency difference rather than a grant order.
+
+The replenished arm posted its two END extensions at +52 to +54
+and +115 to +118 Count. Its finite-prefix counterpart held END at
+`0x1d1400`. In the best-populated matched aperture for each page swap
+and boot, the span from the earliest possible SP offer to the first
+proven new word was at most 70 Count (early prefix), 72 (early train),
+108 (late prefix), or 110 (late train). Every matched late aperture
+bounded the train at 115 Count or less. The report retains the wider
+or incomplete early apertures. In every late train boot and page
+swap, paired reads witnessed one or two distinct public cursor
+advances while SP was busy and its tag was absent. The sampled
+positions were `0x1d1598`, `0x1d15b0` and `0x1d15d0` in the same
+128-byte milestone. No full parcel crossing was isolated inside a
+waiting bracket. The two-parcel waiting-age threshold and a global
+deferral bound remain unresolved.
+
+The INC2 #1507/0x9c, RHG1 #1507/0x50, SPW2 #1596/4 and RPY1 #4024/1
+holdouts passed on the same candidate. Both exact-ROM ares replays
+measured 26 Count in the parked CPU-only control, above the original
+16–23 Count interval. Both Mupen64Plus replays missed the early
+DPC-first latch check and returned no mapped both-pending witness.
+The host suite ran 478 tests with 42 optional skips.
+
+The sealed predictions, subsequent calibration record, exact ROMs,
+raw packets, phase-conditioned apertures and emulator identities
+are in `Accu64Validation/runs/rdram-three-client-and-sustained-holdout-fe13a321f2c9-scoped/`.
+[Fixture and scope selectors](../contention.md#three-client-readiness-and-mapped-train-deferral).
