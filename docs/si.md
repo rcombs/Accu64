@@ -618,6 +618,54 @@ guards, terminal SP cursors, and raw SI and SP ACK.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/si.md#si-publication-at-a-later-sp-source-row)
 
+## Command-free SI packet service against one SP qword
+
+SPG1 (4030) transfers a 64-byte PIF packet whose first byte
+terminates the command list and whose final control byte is zero.
+Distinct old and new qword tags fill the ignored byte positions.
+The packet has a guarded RDRAM destination or source at
+`0x1b57c0`. The adjacent-page comparator at `0x1b5fc0` keeps the
+same low eleven address bits and uses an independent tag. The
+SP reads qwords 0, 3 or 7 into DMEM `0x180` with the RSP halted.
+The installed sampler runs at `0x801a8000`, with its schedule and
+trace warmed at `0x801fc000`.
+
+The fixture closes the vertical window across a field and then
+stops VI. PI, AI and DP activity are checked before launch.
+The sampler brackets a fresh rising RI BANK edge with refresh
+enabled. The guarded DPC origin aligns the command-free precursor
+WR64B. Its last negative and first positive MI.SI reads bracket the
+precursor IRQ. The target transaction's schedule is relative to
+the positive read, with actual SI and SP write apertures retained.
+Count increments every other CPU clock. The dependent load closes
+after using the value. [VR4300 User's Manual §§4.6.5, 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+In the PIF-to-RDRAM direction, a CPU qword read witnesses external
+publication in its own visit. Early and late SP visits separately
+check which version of a qword reached DMEM. In the RDRAM-to-PIF
+direction, the CPU sees SI's public source cursor and status in
+separate visits. The final PIF contents are checked using a
+completed, separately acknowledged RD64B. An SP-only visit uses
+the same source, timing scaffold and DMEM read with a sham at the
+target offer slot. The two readers in the outbound race share the
+same source bytes. Ordering evidence comes from their independent
+service witnesses.
+[RCP SI registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Status, cursor, qword, local SP data and register-only visits
+retain individual apertures. The terminal poll observes either
+BUSY clear or raw MI.SI. A terminal poll that starts after the
+event retains only its positive read. The in-ROM grade includes
+both known-order data controls, full payloads, guards, legal
+cursor values, settled interrupts, ACK and restoration. The
+short apertures remain observations. All PIF accesses, including
+backup and restoration verification, go through SI DMA.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spg1.z64 4030 1
+python3 -B tools/check_si_packet_grants.py --check mailbox.bin
+```
+
 ## SI publication after RSP BREAK
 
 ID 1042 reuses #1041's 120-row incoming IMEM transfer and neutral
