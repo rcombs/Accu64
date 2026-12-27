@@ -2780,6 +2780,53 @@ python3 -B tools/check_mi_init_consume.py mailbox.bin --check --json mix.json
 
 [Console qualification](qualification/memory-map.md#mix1-init-consumption-and-ri-bank-controls)
 
+### MI INIT and broadcast DELAY
+
+`1438` parameter `03` compares one `SW` of `18082838` to `A3F80008`
+against an annulled store at the same instruction slot. Both visits
+require MI `08F` after command `010F`. The first sampled MI readback
+must retain length `0F` in each visit and retain INIT only in the sham.
+There is no intervening RDRAM register access before that MI sample.
+The sham keeps the loader's DELAY profile and reads all four slots
+before the same MI prime.
+
+Parameter `04` visits the same offer and a read-only selector control
+in a separate experiment.
+It checks the unicast `LW` of `A3F00008` during `00F → 20F → 00F`
+selection. The expected raw word after the store is `2B3B1A0B`.
+The independently scored projection under `38381838` is `28381808`.
+The read-only control samples the loader's DELAY word at the same
+selector boundary. The active visit retains the staged words as a
+witness that its starting DELAY differs from the final readback.
+The packet retains the MI samples around the store, the three selector
+states and the Count stamps around those observations and the DELAY load.
+Count runs at half the CPU clock. These apertures give ordering and
+diagnostic intervals. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The supported setup is the direct-boot NTSC 8 MiB fixture with four
+addressed chips, active refresh and the RDK DELAY profile. The CPU runs
+in halted SP DMEM while VI and the other DMA clients are parked and
+interrupts are disabled. A read-only census checks all four unicast
+profiles before a write. The active visit changes the write delay to 4 as
+in the stock offer and preserves the other boot delay fields. At write
+delay 4 the 16-byte repeat permits the RI write data to reach the chip
+with the halfword order exchanged. The stock offer's wire word then
+restores write delay 1 and the original timing fields. The fixture checks
+all four chips together in SP and can recover a staged bus with a repeated
+broadcast. The first ordinary data write then targets a guarded scratch
+window. [NEC µPD488170L §§4, 7.1–7.2](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+These DELAY visits are on demand because they temporarily reprogram
+live RDRAM timing and require a cold recovery if restoration fails.
+The scope covers this single aligned broadcast word and selector
+aperture. Choose `1438` without an argument for the bare command matrix.
+
+```sh
+python3 -B tools/check_mi_init_delay.py report.bin --check
+```
+
+[Console qualification](qualification/memory-map.md#mi-init-and-broadcast-delay)
+
 ## MI repeat and RDRAM device selection
 
 #2678 is on demand. Use one direct-boot mailbox selection per high-address

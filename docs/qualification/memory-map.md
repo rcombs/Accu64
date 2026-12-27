@@ -2,6 +2,30 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../memory-map.md)
 
+## MI INIT and broadcast DELAY
+
+The [scoped #1438 DELAY checks](../memory-map.md#mi-init-and-broadcast-delay)
+were qualified on a direct SummerCart64 NTSC console with an 8 MiB Expansion
+Pak configuration and four addressed RDRAM chips. Two independent cold
+boots per scope retained all four reciprocal pairs. The store changed
+MI from `08F` to `00F` immediately after the aligned broadcast `SW`.
+The annulled slot left `08F`. Both kept the low field at `0F`.
+
+Both visits to the value aperture read `2B3B1A0B` and independently
+matched `28381808` under mask `38381838`. The store visit first saw
+`2B3B1A23` in all four slots with write delay 4, then observed the original
+profile after the exact wire word `18082838`. The read-only visit began
+with the original loader profile. Each value bracket was `00F → 20F → 00F`.
+Count stamps accompany the MI and DELAY accesses. Their intervals include
+SP instruction fetch and MMIO observation overhead.
+
+The 32-arm bare command matrix passed the unchanged compact path in
+45.639 ms from USB command to the test-complete marker. Earlier attempts
+that staged DELAY in their comparison visits sometimes stopped publishing.
+The final comparison visits keep the loader's DELAY profile throughout.
+The earlier transcripts and the complete checksummed final packets are
+retained in `Accu64Validation/runs/github-issue-11-98923642-scoped/`.
+
 ## Topology-qualified RDRAM TYPE
 
 The opt-in [TYPE checker](../memory-map.md#topology-qualified-rdram-type)
