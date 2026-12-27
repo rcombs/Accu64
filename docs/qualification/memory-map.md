@@ -3732,3 +3732,82 @@ checks and showed zero excess.
 The raw packets, exact rational bounds, quiet-control indices,
 residuals, ROMs and holdouts are archived under
 `Accu64Validation/runs/sp-fetch-imem-slots-0a5133711750-scoped/`.
+
+## SHR1 SP store before a warmed return target
+
+#4038 uses the unchanged CSS1 wrapper at `0x801ea000`, the
+guarded DMEM ledger at `0xa4000c00`, and a cached suffix at
+`0x801ea800`. The two SP entry PCs are `0xa4000800` and
+`0xa4001800`, with resident suffixes 64 bytes after each entry.
+The two target choices execute the same suffix instructions.
+The final candidate store slot is +`0x18` and the primary JR is
++`0x1c` in either SP bank. Its delay slot contains a NOP. The
+first Count tap at the suffix and the final cached close give
+separate timing evidence. The original NTSC Expansion Pak
+fixture stops VI after an empty field and samples a rising
+RI BANK bracket with stock refresh enabled and SP halted.
+
+Both reciprocal direct SummerCart64 cold boots passed all 576
+scored visits and agreed on every normalized timing tuple. Their
+384-Count launch gate gave a combined BANK-to-opening aperture of
+416–453 Count, with intersecting brackets for all 288 store and
+sham pairs per boot. The cached ALU controls took 280, 282 and
+281 CPU clocks at phases 0, 1 and 2, repeating at phases 3, 4 and
+5. The resident SP ALU control took 232 more clocks. The SP
+suffix's first Count tap has a one-clock-wide aperture. The
+cached suffix's first tap resolves the exact CPU half and leads
+the closing triplet by eight clocks in every original visit.
+
+| Independent slots between SW and JR | Cached SW minus ALU | Resident SP SW minus ALU |
+| ---: | ---: | ---: |
+| 0 | 0 | +3 |
+| 1 | +4 | +3 |
+| 2 | +3 | +3 |
+| 3 | +3 | +3 |
+
+The cached first-tap shift equals the enclosing contrast for
+every gap and both instruction banks. The additional clock when
+one slot separates SW and JR is already present at the first
+cached instruction. The resident continuation retains the same
+three-clock cost at each position. The post-close ledger checks
+the written value separately from the instruction-stream timing.
+
+Moving the store onto the first slot after MFC0 lets its dependent
+consumer see a Count value 14 ticks earlier than the later copy
+at phases 0, 4 and 5 and 15 earlier at phases 1–3. At the other
+three positions the dependent store and later copy agree. Keeping
+the preceding MFC0 and changing the SW data dependency leaves
+the enclosing SW-minus-ALU contrast unchanged.
+
+PSDT #4008 previously measured three of these store positions in
+a DMEM-issued body. The phase-zero cached tuples 56–59 have
+275, 275, 279 and 278 clocks. The DMEM-stub tuples 61–64 have
+335, 338, 338 and 338. SHR1 extends that comparison to a third
+intervening slot, IMEM execution, matched suffix instruction
+counts, and a first-suffix observation. The original PSDT tuples
+for all six phases are retained with the new evidence.
+
+Compact Default passed its 240 visits cold and after PSDT `4008/06`.
+Warm USB dispatch to test end took 85.653 ms. The independent CSS1
+`1457/34` boot passed and matched all 480 archived hardware tuples.
+
+The a491 executable SHA-256 is
+`9c47f913f569859584555d3f3bb44189121591f4fb39bfcb2513c46de12be5f7`.
+The m491 manifest SHA-256 is
+`0d307d6ba5c0fc8a98d6f7ee320c8916fcd32115f1b4de2cb8bf762b7673b45a`.
+Both exact-ROM reference engines completed all 576 visits in each
+direction. Each disagreed on 72 visits. The cached zero-gap and
+one-gap cases both cost three CPU clocks in the reference runs.
+Their first-suffix taps already show those differences and their
+cached suffix costs remain eight clocks. The resident SP runs
+agree with the three-clock hardware contrast. On the archived
+CSS1 ROM, each reference matches the early and late Count tuples
+and closes 168 outer brackets one clock early.
+
+The request SHA-256 is
+`d71b59077be5b5b7fd1defbf312916f93459ef9e45dc00dee3973ce69e092e2e`.
+The unselected qualification ROM SHA-256 is
+`a4b5154274f7b573acc5db824fa29c4b747f7f1493fabfd44343d4e612329739`.
+The ROMs, captures and signed comparisons are under
+`Accu64Validation/runs/sp-store-hot-return-tail-scoped/`.
+[Fixture](../memory-map.md#sp-store-before-a-warmed-return-target)

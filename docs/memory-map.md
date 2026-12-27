@@ -2194,6 +2194,43 @@ python3 -B tools/check_ifetch_count_store.py mailbox.bin --check
 
 [Original-console qualification](qualification/memory-map.md#store-spacing-after-a-free-running-sp-count-read)
 
+#### SP store before a warmed return target
+
+#4038 SHR1 replaces one ALU slot with SW in a fixed window of
+four slots before `JR`. The empty delay slot stays fixed. The
+SW writes the preloaded word to guarded DMEM at `0xa4000c00`.
+Each schedule runs from halted DMEM and halted IMEM at all six
+SCR1 launch phases. The same eight-instruction suffix runs in
+warmed cached RDRAM or in the same SP bank as the body. Each
+route and store position has its own ALU control.
+
+The unchanged CSS1 wrapper warms its own image and the cached
+suffix before the rising BANK bracket. It then loads the store
+operand, waits for the guarded age, and uses the measured DPC
+origin to gate JALR. VI is stopped and SP is halted with DMA
+idle. The suffix samples Count at its first instruction and
+three slots later. The cached taps recover the first Count half.
+The SP taps bound arrival to two CPU clocks, and the closing
+triplet gives an exact enclosing duration in either route.
+
+The Count control puts MFC0 immediately before the movable
+window and crosses independent and dependent SW with their
+matching ALU slots. The returned register copy and stored word
+distinguish the early Count aperture from the later GPR value.
+The ROM checks the absolute durations, paired differences,
+returned path marker, words and guards, and saved SP and RI
+state. The final SP word check follows the closing stamps and
+does not timestamp retirement of the store.
+[VR4300 User's Manual §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[JR delay slot](https://hack64.net/docs/VR43XX.pdf#page=438)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-hot-return-forward.z64 4038 1
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-hot-return-reverse.z64 4038 2
+```
+
+[Original-console qualification](qualification/memory-map.md#shr1-sp-store-before-a-warmed-return-target)
+
 #### Two stores before a free-running SP Count read
 
 Cold #1457 selectors `0x3c` and `0x40` run C2S1 in reciprocal orders.
