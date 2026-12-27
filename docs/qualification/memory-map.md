@@ -1202,6 +1202,47 @@ The scored ROMs, per-phase contrasts, BCD1 audit and comparison with the
 archived #4008 holdouts are in
 `Accu64Validation/runs/sp-paired-store-read-interaction-d0afc303863d-scoped/`.
 
+## Local load followed by a store in halted IMEM
+
+Original NTSC Expansion Pak direct SummerCart64 boots passed
+all 576 LRW1 visits per order in #4008 selectors `0x14` and
+`0x15`. Both orders agree on the exact clocks and both Count
+halves with overlapping BANK brackets. Each pair of sites
+was tested at all six DPC-referenced openings. The opening
+lands 96–99 Count after the upper rising BANK bracket. The
+latest post-close RI read lands 1,255 Count after the lower
+endpoint, within the 2,048-Count limit.
+
+| Groups | Preceding LW | ALU | SW only | Primary LW only | Primary LW and SW |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Off | 695 | 704 | 722 | 731 |
+| 1 | On | 722 | 731 | 749 | 758 |
+| 4 | Off | 1,685 | 1,721 | 1,793 | 1,829 |
+| 4 | On | 1,793 | 1,829 | 1,901 | 1,937 |
+
+Totals are CPU clocks at phases 0 and 3. Phases 1 and 4 subtract
+one clock and phases 2 and 5 subtract two. The primary LW adds
+27 CPU clocks and the SW adds 9 per group. The signed interaction
+is zero at both gaps, whether the words alias or occupy separate
+addresses. The preceding adjacent LW adds 27 clocks without
+changing this interaction. The dependent SW and the equal-value
+independent SW have the same duration. The same-address factorial
+checks the old LW result and the distinct new SW value on every
+group.
+
+The passive ares and Mupen ledgers each attribute 96 CPU clocks
+including instruction fetch to 3,022 adjacent local LW/SW pairs,
+with 1,007 immediately preceded by a second LW. The controlled
+totals support that local cost. In the distinct #1355/0x24
+diagnostic, archived ares and Mupen pins still reach the first
+pre-reset Count 12,635–12,701 ticks early across the two
+original-console controls. The remaining boot residual is open.
+
+Both SRI1 orders and the original #4008 compact Default check
+are included in
+`Accu64Validation/runs/sp-local-read-write-turn-c6f375662c23-scoped/`.
+[Fixture and decoder](../memory-map.md#local-cpu-load-followed-by-a-store-in-halted-imem)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM

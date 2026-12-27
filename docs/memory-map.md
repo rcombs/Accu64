@@ -939,6 +939,47 @@ python3 -B tools/check_sp_store_read.py --check forward.bin reverse.bin
 [MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+#### Local CPU load followed by a store in halted IMEM
+
+#4008 selectors `0x14` and `0x15` run LRW1 in opposite orders.
+The VR4300 issues from `0xa4001800` with SP halted, DMA idle,
+and scanout stopped. At fixed PCs within each layout, the
+primary LW and the SW have zero or one intervening instruction.
+Both target aligned IMEM words outside the code. The SW writes
+either a separate destination word or the word the LW just read.
+The main LW/SW factorial compares ALU, LW-only, SW-only and both.
+An optional preceding LW targets a third guarded word and issues
+immediately before the primary LW.
+
+The store in the factorial writes a distinct new word, so the
+same-address arm verifies that the LW returned the old word and
+that the SW published the new word. Two further combined arms
+store the LW's old word, one from the actual LW register and
+one from an independent register containing the same word.
+The dependent SW uses the returned word at the selected gap.
+Each unrolled group starts with its own guarded operands. An
+OR accumulator checks both load registers on every group,
+and the final register values are exposed through HI and LO.
+The ROM checks the code, all guards, and every data word.
+
+The warmed #1491 sampler measures one or four groups against
+the guarded DPC origin and rising BANK bracket. Both Count
+triplets resolve the realized halves and enclosing CPU clocks.
+A post-close RI sample must land within 2,048 Count of the
+lower launch bracket with BANK still high at the standard
+horizontal total. Matched arms must share a BANK age interval.
+The ROM grades each absolute duration, the signed LW/SW
+interaction, and the matched dependency cost.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-local-forward.z64 4008 14
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-local-reverse.z64 4008 15
+python3 -B tools/check_sp_local_read_write.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
+~~~
+
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
