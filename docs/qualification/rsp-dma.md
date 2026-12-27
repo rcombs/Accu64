@@ -6095,3 +6095,48 @@ ROMs, exact raw brackets and per-phase contrasts are in
 `Accu64Validation/runs/rdk-sp-rearm-stride-6b1d21519350-scoped/`.
 
 [Fixture and decoder](../rsp.md#contained-sp-row-rearm-by-stride)
+
+## RPF1 bounded SP register polls
+
+The two direct NTSC orders of #2536 each contain 336 visits. They
+use the cached RSW1 image at `0x801a6000`. A fresh rising BANK
+bracket and the realized DPC-relative Count opening accompany
+every visit. Each signed comparison uses the same one of the six
+DPC phases and overlapping BANK-to-opening intervals.
+
+The first and second WR_LEN brackets were one Count each, with
+six Count between them and four more to the first read opening.
+The first FULL or BUSY bracket was 11–12 Count while idle,
+13–14 with one descriptor and 29–30 with two. In the equal-length
+NOP control the bracket was one Count at every descriptor depth.
+The native Ares and Mupen replays reproduced the offer and opening
+gaps and took 47–48 Count in the first two-descriptor FULL
+bracket. This puts the additional delay inside the first load
+bracket, after the measured opening.
+
+At 256 polls the natural and fixed-trip two-descriptor FULL loops
+reached the same later cadence. The measured ranges below are
+from the first poll opening to the last, in Count.
+
+| Offset | Fixed trip, one descriptor | Natural FULL, two descriptors |
+| ---: | ---: | ---: |
+| 0 | 5131–5132 | 5149–5150 |
+| 8 | 5182–5183 | 5200–5201 |
+| 136 | 5141–5142 | 5161–5162 |
+| 1032 | 5092–5093 | 5111–5112 |
+
+The fixed-trip idle FULL control took 4973–4975 Count. The
+same-layout NOP control took 2295–2296. FULL and BUSY at offsets
+0 and 1032 produced the same endpoint ranges to within one Count.
+The ROM scores individual opening and closing intervals and
+the signed placement and depth contrasts. The longest windows
+allow roughly one poll of variation, with the uncertainty from
+each endpoint carried into its signed contrast.
+
+The compact #2536 Default dispatch passed in 116.261 ms. The
+full-length RWB1 tail-rearm selectors `0x17` and `0x18` passed
+252 visits per order on the same release build.
+
+Packets, exact ROMs, endpoint reports and holdouts are in
+`Accu64Validation/runs/rdk-sp-full-cadence-11059b8bca64-scoped/`.
+[Fixture and decoder](../rsp.md#bounded-sp-register-polls)
