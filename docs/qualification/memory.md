@@ -6459,6 +6459,55 @@ the independent sham timing verdict.
 Exact ROMs and raw captures are in
 `Accu64Validation/runs/pi-slow-tuple-sp-word-7fbce264efcc-scoped/`.
 
+## PDR1 PI timing-register release
+
+#2509 selectors 4 and 5 each passed 1,350 visits on independent
+direct NTSC Expansion Pak boots with SummerCart64 firmware 2.20.2.
+The exact enclosing clocks and internal taps matched both scouts
+cell for cell. The DPC-referenced openings fell 418–437 Count
+after the rising RI BANK bracket. The final cached tap was at
+most 1,543 Count after its early endpoint. Both domains' timing
+words and the overwritten IMEM image restored exactly.
+[Fixture and decoder](../memory.md#pdr1-pi-timing-register-rewrite-before-an-idle-word-read)
+
+| Independent slots | Cached stock | Cached LAT +1 or slow | IMEM stock | IMEM LAT +1 or slow |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | +4, +6 | +5, +6 | +3 | +3 |
+| 1 | +4, +5 | +4, +5 | +3 | 0 |
+| 2 | +3, +4 | +3, +5 | 0 | 0 |
+| 3 | +1, +3 | +2, +3 | | |
+| 4 | +1, +2 | +1, +2 | | |
+| 5 | 0, +1 | 0, +2 | | |
+| 6, 8, 12 | 0 | 0 | | |
+
+Each value is the rewrite's effect on load-minus-sham, in CPU
+clocks. Domain 1 and Domain 2 RLS gave the same timing in every
+phase and tuple. The cached shams all took 36 clocks. The long
+IMEM shams added three clocks for the write at each gap. In the
+IMEM return-only control, both write targets and the no-write
+arm took 362, 361 and 363 clocks at respective phase residues.
+The internal taps place the long-body excess before the
+post-consumer triplet. These controls support a shared release
+interval and measure how much of it is visible from each issuer.
+
+The PST1 archive at the request's two native revisions reproduces
+all 168 drained absolute times. Its ares posted cached loads
+remain +2 clocks in two stock phases and +1 in two slow phases.
+The Mupen posted slow IMEM loads remain −3 clocks in all six
+phases. The exact native receipts establish the existing PST1
+discrepancy. The new PDR1 evidence comes from original hardware.
+
+Both PST1 holdouts matched all 216 archived timing and value
+tuples per selector. The reciprocal PRW1 scope and compact
+Default each retained all 72 archived value checks and passed
+their timing grades. Compact Default reached test end in
+68.862 ms over USB.
+
+The addressed request SHA-256 is
+`44840b91676c6585afa95176f3fa94e0b2ec1b881e523e9cbd46aaa116b004a3`.
+The scope ROMs, raw packets and signed per-phase comparisons are in
+`Accu64Validation/runs/pi-domain-write-release-44840b91676c-scoped/`.
+
 ## DCF1 phase cuts in the 512-line sweep
 
 The [#2415 DCF1 scopes](../memory.md#phase-cuts-in-the-first-512-line-sweep)
