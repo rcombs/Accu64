@@ -1,5 +1,21 @@
 #include "boot_sp_data_turns.h"
 
+static bool bst_alias_data_ok(const struct bst_row *row, unsigned profile, unsigned arm)
+{
+    const unsigned read = bst_alias_read_word(profile);
+    const unsigned write = bst_alias_write_word(read, arm);
+    const unsigned description = bst_alias_description(arm);
+    const uint32_t value = ~bst_alias_seed(read);
+    for (unsigned i = 0; i < 4; ++i) {
+        const uint32_t seed = bst_alias_seed(i);
+        const uint32_t after = (description & BST_STORE) && i == write ? value : seed;
+        if (row->before[i] != seed || row->after[i] != after)
+            return false;
+    }
+    return row->stamp.loaded == bst_alias_loaded(value, arm) &&
+           row->stamp.drained == BST_GUARD_HIGH && !row->stamp.mismatch;
+}
+
 static void boot_sp_data_turns_result(struct accu_result *result, unsigned profile)
 {
     if (!selected_cold_profile(profile)) {
@@ -8,9 +24,10 @@ static void boot_sp_data_turns_result(struct accu_result *result, unsigned profi
     }
 
     const struct bst_packet *const packet = (void *)ACCU_IPL3_REFRESH_ADDRESS;
-    const bool factor = bst_factor_profile(profile);
+    const bool factor = bst_has_release(profile);
+    const bool alias = bst_alias_profile(profile);
     const unsigned expected_visits = bst_visits(profile);
-    const unsigned version = factor ? BST_FACTOR_VERSION : BST_VERSION;
+    const unsigned version = bst_version(profile);
     if (packet->magic != BST_MAGIC || packet->version != version || packet->profile != profile ||
         packet->visits > expected_visits) {
         accu_exact(result, BST_BAD_CAPTURE, 0);
@@ -19,6 +36,7 @@ static void boot_sp_data_turns_result(struct accu_result *result, unsigned profi
 
     unsigned failed = packet->flags;
     if (packet->visits != expected_visits || packet->code_bytes != BST_CODE_BYTES ||
+        (alias && packet->code_pc != 0xa4000428) ||
         packet->code_pc < 0xa4000040 || packet->code_pc > 0xa4000e40 - BST_CODE_BYTES - 16 ||
         packet->installed != packet->installed_after ||
         ((packet->before.ri_refresh | packet->after.ri_refresh) & ACCU_IPL3_REFRESH_AUTO) ||
@@ -50,11 +68,13 @@ static void boot_sp_data_turns_result(struct accu_result *result, unsigned profi
         const uint32_t final_store = description & BST_TAIL ? value : ~value;
         const uint32_t final_load = description & BST_STORE ? value : load_seed;
         const uint32_t drain = description & BST_MEMORY ? final_store : value;
-        if (row->arm != arm || s->loaded != value || s->drained != drain || s->mismatch ||
-            row->before[0] != BST_GUARD_LOW || row->before[1] != ~value ||
-            row->before[2] != load_seed || row->before[3] != BST_GUARD_HIGH ||
-            row->after[0] != BST_GUARD_LOW || row->after[1] != final_store ||
-            row->after[2] != final_load || row->after[3] != BST_GUARD_HIGH)
+        if (row->arm != arm ||
+            (alias ? !bst_alias_data_ok(row, profile, arm)
+                   : s->loaded != value || s->drained != drain || s->mismatch ||
+                     row->before[0] != BST_GUARD_LOW || row->before[1] != ~value ||
+                     row->before[2] != load_seed || row->before[3] != BST_GUARD_HIGH ||
+                     row->after[0] != BST_GUARD_LOW || row->after[1] != final_store ||
+                     row->after[2] != final_load || row->after[3] != BST_GUARD_HIGH))
             failed |= BST_BAD_DATA;
         if ((row->ri_before | row->ri_after) & ACCU_IPL3_REFRESH_AUTO)
             failed |= BST_BAD_CONTEXT;

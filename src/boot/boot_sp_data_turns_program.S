@@ -94,4 +94,22 @@ bst_factor_templates:
     or      $t4,$a1,$zero
     or      $t5,$a1,$zero
     or      $t6,$t6,$t9
+
+    # Copy these into the buffered factorial image. The value seed and
+    # the issue slots are independent of the opening Count result.
+    .globl bst_alias_stores, bst_alias_loads, bst_alias_templates
+bst_alias_stores:
+    sw      $a1,0($a0)
+    sw      $a1,4($a0)
+    sw      $a1,8($a0)
+    sw      $a1,12($a0)
+bst_alias_loads:
+    lw      $t4,8($a0)
+    lw      $t4,12($a0)
+bst_alias_templates:
+    nor     $t7,$a1,$zero
+    or      $t7,$a1,$zero
+    or      $t4,$t7,$zero
+    xor     $t9,$t4,$t7
+    lw      $t5,16($a0)
     .set pop

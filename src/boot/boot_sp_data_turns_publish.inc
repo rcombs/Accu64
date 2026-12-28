@@ -43,7 +43,7 @@ static void boot_sp_data_turns_publish(unsigned profile)
                             trace->visits * sizeof(struct bst_row)) / 4;
     for (unsigned i = 1; i < words; ++i)
         saved[i] = raw[i];
-    if (bst_factor_profile(profile))
+    if (bst_has_release(profile))
         for (unsigned i = 0; i < trace->visits; ++i)
             saved[words + i] = live->release[i];
     asm volatile ("sync" ::: "memory");
