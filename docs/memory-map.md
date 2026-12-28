@@ -2616,6 +2616,60 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sor-reverse.z64 4055 2
 python3 -B tools/check_sp_cart_odd_return.py forward/mailbox.bin --check --compare reverse/mailbox.bin
 ```
 
+#### Cartridge-issued SP loads and the redirect to SP memory
+
+CSJ1 uses #4055 selectors `0x04` and `0x05` for the six-phase
+forward and reverse sweeps, and `0x06` for a two-phase compact
+crosscheck. After ordinary RDRAM training it programs PI Domain 1
+to `40/12/07/03` and executes a 12-word body from cartridge ROM.
+An uncached 4 KiB TLB mapping places the sham, one-LW and
+four-LW bodies at the same CPU PCs and within one 512-byte PI
+page. Four load slots use the same registers and independent
+operands. Each visit uses the same staged words at
+`0xa4000f6c…0xa4000f60` in halted DMEM and
+`0xa4001f6c…0xa4001f60` in halted IMEM. A separate control adds an
+IMEM store at `0xa4001a00` in the preceding slot.
+
+The primary body takes a Count sample after its load slots
+and jumps to identical return code at offset `0x40` in the
+cartridge page or CPU address `0xa4000140` in DMEM. The first
+instruction there independently stamps the arrival. A direct
+cartridge holdout replaces its middle stamp with a stamp before
+four IMEM stores so that the four descending stack-word loads
+flow directly into the JR. The first restored word supplies the
+jump target in the holdout. The immediate-use pair puts a
+single DMEM LW directly before JR, with only the JR operand
+changing across the independent and dependent cases.
+
+All visits retain the DPC-referenced opening phase, rising
+RI BANK bracket, and Count triplets on either side of the call.
+The triplets recover CPU clocks for the enclosing span.
+The interior windows retain Count precision, and no tap
+elapses between the immediate LW and JR. The quiet fixture
+stops VI after an empty field and keeps refresh enabled. It
+checks the SP words, store guards, JR delay-slot marker,
+quiet device state and restoration of the TLB, PI and SP
+state.
+
+The in-ROM timing grade uses the verified SummerCart64 2.20.2
+identity and Domain 1 tuple. It scores absolute PClocks and
+Count taps, plus signed load, leading-store and redirect
+differences. A single load costs 27 CPU clocks above its
+sham. The store-only cost is three clocks, and preceding a
+load adds a further six clocks once. The holdout and
+immediate-use pair have separate reference intervals.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 csj-forward.z64 4055 4
+python3 -B tools/scope_mailbox.py select accu64.z64 csj-reverse.z64 4055 5
+python3 -B tools/check_cart_sp_stack_reload.py forward/mailbox.bin --reverse reverse/mailbox.bin
+```
+
+[VR4300 User's Manual §§4.2–4.3](https://hack64.net/docs/VR43XX.pdf#page=94) ·
+[§6.3.3, Count and §6.3.8, EntryLo](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[Console and native qualification](qualification/memory-map.md#cartridge-issued-sp-loads-and-the-redirect-to-sp-memory)
+
 #### IMEM loop prefixes across refresh cadences
 
 Cold #1457 selectors `0x4c` and `0x50` run SCA1 in reciprocal order.
