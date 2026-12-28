@@ -2415,3 +2415,39 @@ outside the live observations. BANK endpoint parity gives only the
 two observed levels. Quiet edge projections and old/new data cuts
 give bounds on the externally visible effects of refresh.
 [Original-console qualification](qualification/timing-state.md#rpn1-stock-refresh-near-a-queued-sp-read)
+
+### Guarded refresh pause at the RPN1 handoff
+
+#4031 selectors `04` and `05` run reciprocal cold-only visits.
+They compare a short solo read, a solo incumbent, and an incumbent
+with a queued short read. Stock, elapsed-sham and paused visits
+use RPN1's fixed CPU launch, RSP command and local tap slots.
+The same-row and crossed-row visits keep the original source
+placements, CPU priming read and guarded DPC Count origin.
+
+The stock visit projects the fall from three live BANK brackets.
+The other two visits use six stock cadence pilots and a fresh
+rising BANK bracket at the unmodified horizontal period. The
+shared interior guard allows the possible preceding refresh to
+settle, then bounds the disable store from the last old sample.
+The elapsed sham leaves refresh enabled and uses the same admission
+and forecast. An invalid opening fails before SP launch. The fixture
+restores and verifies RI configuration before device cleanup or
+guard reads. Exception recovery restores refresh before delegating
+to the enclosing handler.
+
+Coarse and denser one-shot cuts sample the incumbent midpoint,
+tail and follower word in separate visits. An early queue-full
+sample checks follower admission, and the terminal checks cover data,
+DMA cursors, guards and ACKs. Marker donors record the matched
+command and sample apertures. The CPU uses only Count and Cause
+during the scored interval, then gives the device a Count-only
+drain before sampling terminal SP state. BANK is a phase reference.
+External burst order and the time of physical refresh service
+remain unresolved by these taps.
+[RI_REFRESH register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rpn-pause.z64 4031 4
+python3 -B tools/check_rpn_refresh_pause.py mailbox.bin --check --json rpn-pause.json
+```
