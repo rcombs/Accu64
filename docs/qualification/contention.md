@@ -4527,3 +4527,49 @@ The sealed predictions, subsequent calibration record, exact ROMs,
 raw packets, phase-conditioned apertures and emulator identities
 are in `Accu64Validation/runs/rdram-three-client-and-sustained-holdout-fe13a321f2c9-scoped/`.
 [Fixture and scope selectors](../contention.md#three-client-readiness-and-mapped-train-deferral).
+
+## RTC1 finite SP deferral with mapped parcel tags
+
+Two reciprocal original NTSC Expansion Pak boots passed all
+1,124 visits of [#4036 parameters 4 and 5](../contention.md#full-parcel-markers-in-the-rtc1-train).
+The eight original readiness controls also passed in each boot.
+Both page swaps, both replenished lengths and all three SP
+offer schedules qualified the two solo fill tags, a cursor past
+the second tag and the final FullSync audit.
+
+| SP offer schedule | Lower endpoints of old and busy samples (Count) | Earliest upper endpoint for a new SP word (Count) | DPC advance upper bound in a single visit |
+| --- | ---: | ---: | ---: |
+| Early | 146–152 | 208 | 104 bytes |
+| Late | 263–269 | 368 | 104 bytes |
+| Shifted late | 281–284 | 388 | 80 bytes |
+
+The time bounds are relative to the CPU opening. The byte bound
+uses an RSP cursor read before the SP offer and a later cursor
+read after the new SP word. The tightest such bounds repeated
+with one or two END extensions and both source placements.
+With the shifted late offer, the recorded cursor moved from
+48 bytes before the aligned marker to 32 bytes after it.
+Separate visits still saw the old word at the latter cursor.
+This witnesses one aligned milestone within a shorter-than-parcel
+interval. The crossing time relative to the SP offer remains
+unresolved. The independent color samples qualified the stream
+endpoints and left a full parcel while SP waited unproved.
+
+The 194 forward and 179 reverse phase-matched extension
+comparisons agreed on the sampled SP word. The archive retains
+15 forward and 12 reverse old-word cuts without a matching new
+endpoint. The independent CPU demand took 28 Count on the
+incumbent row and 31 on the third row in the early replenished
+arms. At the one strictly matched color-load contrast the
+observed cursor was 16 bytes behind the dry visit and the
+marker bracket and SP word agreed. Other probe contrasts retain
+their raw results and unmatched status.
+
+Both exact ares replays passed the final color audit and missed
+16 timely solo color grades. Both Mupen64Plus replays passed the
+parcel rows and missed four of the original RTC1 readiness
+controls. Raw packets, exact ROMs, emulator identities and
+scope receipts are archived in
+`Accu64Validation/runs/rtc1-full-parcel-deferral-holdout-scoped/`.
+The request SHA-256 is
+`e7fd7b84799be81a3f015e6b01c679debf0661865f84df65d10a140be38020c8`.
