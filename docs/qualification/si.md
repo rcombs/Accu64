@@ -4319,3 +4319,104 @@ The unselected qualification ROM SHA-256 is
 ROMs, reciprocal captures and signed apertures are under
 `Accu64Validation/runs/si-pif-direct-versus-dma-priority-scoped/`.
 [Fixture](../si.md#direct-pif-access-versus-si-dma)
+
+## SPX1 outbound source sampling with one SP write
+
+SPX1 (#4047) separates the public SI_DRAM_ADDR cursor from outbound
+source selection. Every precursor qword has a tag distinct from either
+target version. The final ordinary RD64B reads the complete retained
+PIF packet after the tested transaction drains. Only the selected
+RDRAM qword can change. Both of its words, the rest of the packet,
+the local and external sentinels, and the restored PIF packet are checked.
+[Fixture and selectors](../si.md#tagged-outbound-si-source-sampling)
+
+Both reciprocal direct SummerCart64 NTSC Expansion Pak boots passed
+141 visits. CP0 Count is relative to the target SI offer. The guarded
+precursor used the DPC origin and a rising RI BANK bracket 50–52 Count
+wide. The target offer followed that edge by +3059…3214 Count with
+VI stopped and beam zero. The installed SP WR_LEN PC was `0x801a8384`.
+
+The directed visits at qwords 3 and 7 obtain a dependent cursor
+read before offering the eight-byte SP write. The cursor already
+identifies the target qword when the later write supplies two fresh
+words to the drained packet. The no-observer data visits retain the
+same fresh tags at those directed cuts. This establishes source
+selection after public cursor arrival at the target qword under
+the tested write. It leaves the quiet load's exact sampling clock
+and outbound read/read priority open.
+
+| Outbound qword | Cursor value | Directed cursor read | Directed SP write offer |
+| --- | ---: | ---: | ---: |
+| 3 | +24 bytes | +1423…1439 | +1473…1478 |
+| 7 | +56 bytes | +2201…2216 | +2243…2248 |
+
+| Outbound qword | Last quiet new-tag offer | First quiet old-tag offer |
+| --- | ---: | ---: |
+| 0 | −16…−12 | +16…21 |
+| 3 | +1504…1509 | +1534…1539 |
+| 7 | +2291…2299 | +2301…2309 |
+
+The table uses cuts where both boots selected the same pair of words.
+Measured offers near zero collapsed onto either side of qword 0 when
+the SP and SI stores shared the issue path. The qword-0 cursor commonly
+showed +8 at the first measured tap, leaving that cursor-to-sample
+ordering unresolved. No split qword occurred on either final boot.
+
+The shortest SP_STATUS visitors use the same WR_LEN PC and issue
+one local status read before logging. The later read uses an
+independent visit. The backing LD and the directed cursor are
+also isolated. The detected old/new transitions therefore retain
+separate offer, CPU response and data selection apertures.
+Direct SP_STATUS was `0x05` at +0…18 Count from the write and
+`0x01` at +46…64 in the late visits. Separate outbound polls
+bracket BUSY clear at +2572…2616 and raw MI.SI at +2594…2651 across
+the two boots.
+
+Matched backing visits saw the new external words after an old PIF
+selection. Comparison with unobserved writes in the same Count
+residue and overlapping SI-to-RI apertures bounds a qword-3 to
+qword-7 sampling interval at +618…1003 Count in a forward cohort
+and +678…973 in a reverse cohort. These are signed intervals for
+the tested read and write. No matching three-qword cohort bounded
+the qword-0 to qword-3 sample gap. The offer brackets above remain
+available independently.
+
+Inbound qword 0 changed between an old SP offer at +5580…5584
+and a new offer at +5585…5590. For qword 7 the corresponding
+repeatable cuts were +6918…6922 and +6928…6935, with both outcomes
+at intervening cuts. In the reverse boot a local DMEM tap in that
+region changed the final SP selection even with matching Count
+residue and intersecting offer and SI-to-RI apertures. An outbound
+qword-3 backing tap likewise changed a matched PIF result. The
+paired comparison retains such visits independently.
+
+The compact calibration exposed the physical +1160 Count cursor
+boundary. Its dependent +1161…1177 bracket still returned +8 bytes
+while the reciprocal sweep observed +16 there. The +1160 cut remains
+observational. In a separate calibration the +2140 qword-7 cursor
+tap still saw +48 once, with fresh data from the later write. SPX1
+keeps that visit observational and checks the qword-7 cursor after
+the transition. The final compact scorer checks the +800 plateau
+with the original #4030 test and bound intact.
+
+Both pinned native engines advanced the +800 cursor to +24 bytes.
+In the directed qword-3 visit the cursor had advanced beyond +24,
+and in the qword-7 visit it agreed at +56. Both native stacks preserve old
+words at the directed late-new offers for qwords 3 and 7. Each exact
+native replay completes all 141 visits and fails five graded visits.
+
+| Scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| #4047/1 | `70e3ad0fa854a317fb5f826268e1dd9c8ae2147e7b3b8c3f9b28037205bf1db5` | `ac17b753a0e77eb2a7fdafdc63c710357a7ebc34fb04445b6025d4db7864b92b` |
+| #4047/2 | `618f154f70e5ead1385c7fd77cfd7523835b6b5dbe2c4d05b31f6774ba43fe37` | `fefcd5e038c21565614b8029c8f8882bc692a892da1a5c2844656a758e8af26d` |
+| #4047/3 | `72289059a05356a3a8327814b193d7ac9c13df385c2da4e8eecee73668b601b8` | `ed990b2e862f532406aeae853c69c1688224957472dc3d42cb749447fec3046e` |
+| #4030/1 | `9e99b383572b989e180260fbc49b178972418632fb800e09db72df21e8cd9a0d` | `77abba01400cef9f47d0df929b7582167d64cd77c59a6e062c6441df2a2f0f4b` |
+
+The #4047/3 compact scope passed 14 visits and the parent #4030/1
+passed all 304. The warm Default row returned MATCH in 63.829 ms
+from USB RUN to test end. The original grade is unchanged. The
+host suite ran 481 tests with 42 optional skips. The exact addressed
+request SHA-256 is
+`dc832a602481c61116184648b39807f036f3eef4c76a88c9dcdff9d7ab67acee`.
+The scoped receipt is in
+`Accu64Validation/runs/spg1-outbound-source-sample-crossover-1144261cc98e-scoped/`.
