@@ -4050,3 +4050,39 @@ The archive
 contains the exact ROM, raw packets, signed comparisons, and
 addressed request SHA-256
 `f2b686a2f6373f0197761ceb639b121ec38893e25850e608548e922717df958b`.
+
+### DRO2 independent CURRENT publication
+
+[Fixture and decoder](../rdp.md#dro2-independent-current-publication)
+
+Two independent direct-SC64 NTSC cold boots per selector passed all
+704 visits each. The realized pre-store stamp fell 193–197 Count after
+the closing BANK stamp and 221–227 after the opening stamp. In the ordered
+visits the real and empty ranges returned at +46 and +37 Count from the
+pre-store stamp respectively. All 704 real-minus-empty comparisons across
+both ordered boots were +9 Count. The matched RSP probe and running sham
+had identical CPU cuts, as did the running sham and the halted control.
+The real-minus-empty contrast was zero in all 704 cached-tail comparisons.
+
+On both cached-tail boots, the RSP read the primed CURRENT `0x1f7028`
+at slot 248 and START `0x1f7000` at slots 256 and 264. It read terminal
+CURRENT `0x1f7008` in 20 of 32 real-offer visits at slot 272 and
+all 32 at slot 284 per boot. In all 104 fresh observations the CPU
+already saw RSP BREAK via Cause.IP2 by +45 Count at gap 0 or +43 Count
+at gap 32. The paired ordered CPU reads returned at +46 Count.
+The real range can publish with the CPU's ordered read deferred. The
+Cause bracket bounds RSP completion after the sample. The test leaves
+the exact first-fetch and FREEZE commitment clocks unresolved.
+
+The pinned ares a576 and Mupen m576 matched the functional checks and
+recorded −2 Count for real minus empty in the ordered visits and zero
+in the cached tail. Mupen exposed the terminal cursor at slot 256 in
+25 of 32 real ordered visits and in zero real cached-tail visits.
+The hardware saw START at that slot in both arms.
+
+The original full DRO1 and RFC1 scopes retained their timing grades.
+Stock #2492 passed the compact check in 63.778 ms from USB RUN through
+test END. The addressed request SHA-256 is
+`0346b4857e8556321fbc47355eef29b4318848be09bc92fba71352ee93a880f4`.
+The exact ROMs, raw packets, joint apertures and signed comparisons
+are under `Accu64Validation/runs/dro-independent-publication-0346b4857e85-scoped/`.
