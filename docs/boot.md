@@ -890,6 +890,40 @@ deployer and explicit console port.
 
 [Original-console qualification](qualification/boot.md#pi-header-slope-before-the-first-tap)
 
+### PI LAT displacement with continuous Count
+
+Use `--continuous` with the PI header capture tool and the unselected
+counterpart of the archived #1355 selector `31` ROM. The baseline
+retains PI domain 1 LAT `0x40` and the treatment uses `0x50`. The
+remaining ROM bytes match within each capture mode. Read ELF-entry
+PI domain 1 in separate unselected boots to verify these settings.
+Run baseline, LAT, LAT, baseline as independent direct cold visits.
+
+The SBP1 train resolves the serial residue before the first IPL3
+Count stamp enters the analysis. The two Compare controls verify the
+unchanged Count epoch. The decoder carries both first-tap halves
+through the grid index, independently fits the early and late BANK
+geometry, and retains the raw rate interval alongside the fit that
+uses the ROS1 response shape. It also records the response rotation
+relative to Count and the projected BANK epoch. The observed slot
+is relative to the settled serial grid.
+
+The 16-step LAT change adds a modeled 24 CPU clocks per cartridge
+word. Both `0xfc0`-byte copies precede the first IPL3 stamp. The
+trampoline's second copy follows the early serial transactions under
+study, so the report removes its 12,096-Count contribution first.
+It reports a separate residual after also removing the first copy.
+These are modeled adjustments to the first stamp. The in-ROM
+verdict continues to grade the original BCD1 checks.
+
+~~~sh
+python3 -B tools/capture_boot_pi_header_slope.py prepare --continuous diagnostic.z64 arms
+python3 -B tools/analyze_boot_serial_lat.py diagnostic.z64 request.md seed.eep \
+    01-base 02-lat 03-lat 04-base --entry entry-base entry-lat
+~~~
+
+[Original-console qualification](qualification/boot.md#continuous-count-pi-lat-displacement)
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355
