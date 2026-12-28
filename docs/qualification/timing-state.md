@@ -2418,6 +2418,50 @@ The addressed request SHA-256 is
 `a4bf5bc3c87fbe2d37407c0d6b078d912c58aa7d1714e1eb2c543f0dfa79275c`.
 [Fixture and decoder](../memory-map.md#cartridge-issued-vi-read-followed-by-a-local-store)
 
+## CWM1 cartridge-issued store position
+
+Two direct NTSC SummerCart64 cold boots completed all 312 visits in
+forward and reverse order at #2471 selectors `0x06` and `0x07`.
+Every reciprocal pair intersects in RI BANK age and agrees in exact
+enclosing CPU clocks and all three Count intervals. All measurements
+opened 545–548 Count after the upper BANK stamp with beam reads at zero.
+
+The signed store-minus-no-store intervals below use cartridge code and
+halted IMEM. Each value is in CPU clocks and holds at all six phases
+in both orders.
+
+| Enabled store slots | Four VI loads | Four register moves |
+| --- | ---: | ---: |
+| First | +6 | +3 |
+| Second | +6 | +3 |
+| Last | +4 | +4 |
+| First two | +12 | +6 |
+| First three | +18 | +9 |
+| All four | +22 | +13 |
+| Last two | +10 | +7 |
+| First and third | +12 | +6 |
+
+Removing only the LW after the first store reduces its incremental
+cost from 6 to 3 clocks. The first and four-store contrasts repeat
+with a DMEM destination and, separately, idle PI_STATUS loads. A
+final-slot store has no following data load and adds 4 clocks against
+either baseline. That interval still includes the following cartridge
+fetch and the closing Count stamp.
+
+The pinned ares and Mupen replays reproduce all functional witnesses
+on both ROMs. Both give zero for the first-store interaction with the
+following VI load, compared with +3 clocks on the console. The
+four-load, four-store contrast is +12 in ares and +13–14 in Mupen.
+The ROM grades the inherited CVS1 timing controls and the realized
+aperture. The additional mask contrasts are retained without fitted
+thresholds.
+
+The exact ROMs, packets, decoders and phase-by-phase comparisons are in
+`Accu64Validation/runs/cart-word-store-following-demand-61834e1da8d5-scoped/`.
+The addressed request SHA-256 is
+`61834e1da8d522dff5e856efef9cb2d724d3f8cefcfa2979513c890ef9d3dac8`.
+[Fixture and decoder](../memory-map.md#cartridge-issued-local-store-position-and-following-demand)
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each
