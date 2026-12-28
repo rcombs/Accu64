@@ -260,6 +260,7 @@ static bool measure(struct accu_result *result, struct packet *p, struct row *r)
 }
 
 #include "return_branch.inc"
+#include "rcp_read_class.inc"
 
 static void restore(void)
 {
@@ -303,8 +304,12 @@ static void resident_bridge(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    struct packet *const p = PACKET;
     const unsigned parameter = accu_test_argument();
+    if (parameter >= RCR_FORWARD) {
+        rcr_run(result, parameter);
+        return;
+    }
+    struct packet *const p = PACKET;
     *p = (struct packet){
         .magic = 0x52424931, .version = parameter == 1 || parameter == 2 ? 1 : 2, .stride = sizeof(struct row),
         .parameter = parameter, .entry = (uintptr_t)ENTRY,
@@ -361,6 +366,7 @@ static const struct accu_parameter_range ranges[] = {
     {1, 2, 1, "Forward or reverse full resident/bridge sweep"},
     {RBB_FORWARD, RBB_REVERSE, 1, "RI, MI, VI and RDRAM return branch sweep"},
     {RBB_OTHER_FORWARD, RBB_OTHER_REVERSE, 1, "PI, SI, SP and DPC return branch sweep"},
+    {RCR_FORWARD, RCR_COMPACT, 1, "RCP read classes, forward, reverse or compact"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4005 = {.parameters = &parameters};
