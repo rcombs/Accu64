@@ -4673,3 +4673,78 @@ The unselected qualification ROM SHA-256 is
 ROMs, reciprocal captures and signed apertures are under
 `Accu64Validation/runs/rdram-refresh-pending-boundary-scoped/`.
 [Fixture](../refresh.md#stock-refresh-near-a-queued-sp-read)
+
+## RPR1 guarded refresh pause at the RPN1 handoff
+
+#4031 selectors `04` and `05` pass 738 visits each on independent
+ROM-direct NTSC Expansion Pak cold boots. Stock, elapsed-sham and
+pause visits use the same owner launch, RSP release, RD_LEN and
+local-sample instructions at `0x801ea3c4`, `0x801ea504`,
+IMEM `0x5c0` and IMEM `0xb4c`. The guest checks the guarded
+DPC Count origin, row-primer tag, opening triplets, early queued
+state, late payloads, terminal DMA cursors, data guards, IRQ
+and ACK. The compact path retains the parent RPN1 phase reference
+and its two independent BANK flank witnesses. The stock scope
+passes 555 visits, the compact raw scope passes 44, and the compact
+menu result finishes in 92.980 ms against its 200 ms budget.
+
+The horizontal registers remain at H_SYNC `0c15` and LEAP
+`0c150c15` with VI stopped after the empty field. Six preflight
+visits fit the rising-to-falling interval to 2,955–3,012
+Count ticks in both boots. For each sham or pause, a fresh rising
+BANK bracket projects the next fall and the fixture checks that
+the timing path is ready before the fixed primer and offers.
+The guarded brackets span 32–34 Count ticks. The post-store
+stamps are 149–251 ticks after the last old BANK sample.
+The longest admitted pause takes 3,662 Count ticks, about 78 µs
+including restoration. Rejected windows stop before launching
+SP, and recoverable exits restore RI configuration.
+
+The owner slot precedes the SP release by 84 CPU clocks.
+The guest finds DMA_FULL set at slot 4 in all queued arms. The
+matched offer donor marks the RD_LEN slot with SET_INTR. The
+instruction count bounds the earliest offer, and the early
+DMA_FULL tap bounds follower acceptance from above by its
+Cause delivery. An independent tap donor replaces the local
+read with a register operation. In both runs the measured
+sample-minus-donor Cause interval ranges from −15 to +25 CPU
+clocks across matched visits. The actual read path supplies the
+publication upper bound. The CPU polls only Count and Cause in
+the timing path, then waits to +512 Count from the forecast and
+records terminal SP state as a separate retirement upper bound.
+
+At tap 128, both placements and both traversals capture an old
+queued follower word with refresh enabled in the stock and
+elapsed-sham visits, and a new word in the paused visit. At the
+same measured request spacing, the following intervals bound
+publication in CPU clocks from SP release. Each lower endpoint
+uses the latest instruction-count floor of a last OLD sample.
+Each upper endpoint uses the earliest Cause upper bound of a
+NEW sample. The listed bounds hold for both reciprocal sets of
+phase-matched visits.
+
+| Follower | Row | Stock | Elapsed sham | Pause | Enabled minus paused |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Solo short | Same | (123, 169] | (123, 169] | (123, 169] | [−46, +46] |
+| Solo short | Crossed | (131, 179] | (131, 179] | (131, 179] | [−48, +48] |
+| Queued | Same | (321, 399] | (321, 399] | (249, 319] | [+2, +150] |
+| Queued | Crossed | (345, 419] | (345, 419] | (252, 329] | [+16, +167] |
+
+The positive queued contrasts bound the observed release-relative
+increment in this fixture. Carrying the independently projected
+BANK uncertainty into those contrasts makes them include zero.
+The owner midpoint and tail samples reveal partial publication.
+Some stock tail cuts differ across visits, and the exact tail
+crossing remains open where those apertures disagree. Refresh
+between owner bursts and refresh after the last external owner
+burst both fit the observations. The in-ROM grade uses the
+checked phase, refresh state and restoration, queue admission,
+data and retirement witnesses. The near-cut timing contrasts
+remain observational.
+
+Ares `a487` completes and passes both 738-visit grids. Mupen64Plus
+`m487` completes both grids and fails 438 queued cases in each
+order with the parent's SP terminal cursor mismatch. The exact
+scoped ROMs, original-console and native packets, neutral input and
+component manifest are retained in
+`Accu64Validation/runs/rpn1-guarded-quiet-versus-refresh-yield-scoped/`.
