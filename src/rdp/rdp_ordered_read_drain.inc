@@ -1,6 +1,7 @@
 enum {
     DRO_ID = 2492, DRO_MAGIC = 0x44524f31, /* DRO1 */
     DRO_RI = 1, DRO_DISJOINT = 2, DRO_EMPTY = 4, DRO_BASELINE = 8,
+    DRO_CACHED = 16, DRO_INDEPENDENT = 32,
     DRO_TRAIN_ROUTES = 8, DRO_DRY_ROUTES = 2, DRO_STORE_OFFSET = 64,
 };
 /* Whole 32-byte I-cache lines preserve each relocated store's alignment. */
@@ -27,9 +28,8 @@ _Static_assert(sizeof(struct dro_row) == 304 && sizeof(struct dro_report) == 56 
 
 extern const uint32_t rfc_end_value[], rfc_bank_age[], rfc_ri_first[];
 
-static void dro_install(unsigned route, unsigned gap, size_t bytes)
+static void dro_image(uint32_t *image, unsigned route, unsigned gap, size_t bytes)
 {
-    uint32_t image[RFC_CODE_BYTES / 4];
     memcpy(image, rfc_cpu, bytes);
     uint32_t *const start = image + (rfc_start - rfc_cpu);
     uint32_t *const first_read = image + (rfc_current - rfc_cpu) + 1;
@@ -52,7 +52,6 @@ static void dro_install(unsigned route, unsigned gap, size_t bytes)
         memcpy(start - 1 - gap, start - 1, 5 * sizeof *start);
         memset(start - 1, 0, 5 * sizeof *start);
     }
-    accu_install_code((void *)(uintptr_t)RFC_CODE, image, bytes);
 }
 
 static void dro_scratch_read(uint32_t words[3])
@@ -75,10 +74,13 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
 
     if (!clocks(q, phase))
         errors |= BAD_CLOCK;
-    if (route & DRO_RI) {
+    if (route & DRO_CACHED) {
+        if (w->early.current || w->early.status || w->early.mi)
+            errors |= BAD_SNAPSHOT;
+    } else if (route & DRO_RI) {
         if ((w->early.current ^ w->anchor[3]) & ~(uint32_t)RFC_BANK)
             errors |= BAD_SNAPSHOT;
-    } else if (w->early.current != end) {
+    } else if (w->early.current != end && (!(route & DRO_INDEPENDENT) || w->early.current != start)) {
         errors |= BAD_SNAPSHOT;
     }
     if (w->held.current != end || (w->held.status & 7) != (baseline ? 0 : FREEZE))
@@ -100,20 +102,30 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     return errors;
 }
 
-static unsigned dro_visit(struct dro_row *r, size_t bytes)
+static bool dro_prepare(struct dro_row *r)
 {
     struct row *const q = &r->trial;
-    const unsigned route = q->route;
-    const bool baseline = route & DRO_BASELINE;
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | (RFC_WORD_PHYS + DRO_STORE_OFFSET - 16)), 32);
     if (!prepare_backing(q, 0))
-        return BAD_SETUP;
+        return false;
     DRO_SCRATCH[-1] = GUARD;
     DRO_SCRATCH[0] = 0;
     DRO_SCRATCH[1] = ~GUARD;
     sync_bus();
     dro_scratch_read(r->scratch_before);
-    dro_install(route, r->gap, bytes);
+    return true;
+}
+
+static unsigned dro_visit(struct dro_row *r, size_t bytes)
+{
+    if (!dro_prepare(r))
+        return BAD_SETUP;
+    struct row *const q = &r->trial;
+    const unsigned route = q->route;
+    const bool baseline = route & DRO_BASELINE;
+    uint32_t image[RFC_CODE_BYTES / 4];
+    dro_image(image, route, r->gap, bytes);
+    accu_install_code((void *)(uintptr_t)RFC_CODE, image, bytes);
     /* The earlier store quartet would shift CPU/RCP phase by -gap.
        Select the compensating phase in the original Count runway. */
     const unsigned phase = (q->phase + r->gap) % PHASES;
@@ -141,10 +153,17 @@ static void dro_score(struct accu_result *result, const struct dro_report *p)
     }
 }
 
+#include "rdp_independent_publication.inc"
+
 static void ordered_read_drain(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const unsigned parameter = accu_test_argument();
+    if (parameter >= 2) {
+        dro_independent_publication(result, parameter);
         return;
     }
     if (!accu_probe_claim_rdp_video(result))
@@ -153,7 +172,7 @@ static void ordered_read_drain(struct accu_result *result)
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
-    const bool full = accu_test_argument() != 0;
+    const bool full = parameter != 0;
     const unsigned gap_count = full ? sizeof dro_gaps : sizeof dro_default_gaps;
     const uint8_t *const gaps = full ? dro_gaps : dro_default_gaps;
     const unsigned cases = DRO_TRAIN_ROUTES * gap_count + DRO_DRY_ROUTES;
@@ -198,6 +217,10 @@ done:
     accu_probe_capture(DRO_ID, p, sizeof(*p) + p->count * sizeof(struct dro_row));
 }
 
-static const struct accu_parameter_range dro_ranges[] = {{1, 1, 1, "Full read, BANK and gap sweep"}};
-static const struct accu_parameters dro_parameters = {.ranges = dro_ranges, .range_count = 1};
+static const struct accu_parameter_range dro_ranges[] = {
+    {1, 1, 1, "Full read, BANK and gap sweep"},
+    {2, 2, 1, "Independent RSP tap with first CPU read"},
+    {3, 3, 1, "Independent RSP tap with cached CPU tail"},
+};
+static const struct accu_parameters dro_parameters = {.ranges = dro_ranges, .range_count = sizeof dro_ranges / sizeof *dro_ranges};
 const struct accu_test_meta accu_meta_2492 = {.parameters = &dro_parameters};

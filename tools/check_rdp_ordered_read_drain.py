@@ -23,6 +23,30 @@ GAPS = ((0, 32), (0, 8, 16, 32))
 SCOUT_GAPS = ((0, 36), (0, 6, 18, 36))
 
 
+def cpu_row(w, gap, guards):
+    visit, phase, bank, route, errors = w[:5]
+    baseline = route & DRAINED
+    origin = w[32]
+    first = snapshot(w[33:40], origin)
+    first["value"] = first.pop("current")
+    first["read_close"] = first.pop("current_close")
+    first["read_age"] = first.pop("current_age")
+    return dict(
+        visit=visit, phase=phase, bank=bank, route=route, gap=gap, flags=errors,
+        range="drained" if baseline else "empty" if route & EMPTY else "real",
+        store="none" if baseline else "disjoint" if route & DISJOINT else "edit",
+        observer="RI" if route & RI else "CURRENT",
+        before=dict(zip(DEVICES, w[5:15], strict=True)), after=dict(zip(DEVICES, w[15:25], strict=True)),
+        anchor=w[25:29], stamps=w[29:33], issued=delta(first["open"], origin),
+        bank_age=[delta(origin,w[26]),delta(origin,w[25])],
+        first=first, duration=delta(first["read_close"], first["open"]),
+        through_read=delta(first["read_close"], origin), held=snapshot(w[40:47], origin),
+        thaw=w[47:49], irq=w[49:53], done=w[53], entry=w[54:58], backing=w[58:62],
+        terminal=dict(zip(("open", "current", "status", "start", "end", "close"), w[62:68], strict=True)),
+        ack=w[68], scratch_before=guards[:3], scratch_after=guards[3:],
+    )
+
+
 def decode(raw):
     mailbox = None
     if raw[:4] == b"ASMB":
@@ -56,25 +80,7 @@ def decode(raw):
                 0 if baseline else gaps[arm // 8])
         if (visit, phase, bank, route, gap) != want:
             raise ValueError(f"Unexpected DRO1 visit {i}")
-        origin = w[32]
-        first = snapshot(w[33:40], origin)
-        first["value"] = first.pop("current")
-        first["read_close"] = first.pop("current_close")
-        first["read_age"] = first.pop("current_age")
-        rows.append(dict(
-            visit=visit, phase=phase, bank=bank, route=route, gap=gap, flags=errors,
-            range="drained" if baseline else "empty" if route & EMPTY else "real",
-            store="none" if baseline else "disjoint" if route & DISJOINT else "edit",
-            observer="RI" if route & RI else "CURRENT",
-            before=dict(zip(DEVICES, w[5:15], strict=True)), after=dict(zip(DEVICES, w[15:25], strict=True)),
-            anchor=w[25:29], stamps=w[29:33], issued=delta(first["open"], origin),
-            bank_age=[delta(origin,w[26]),delta(origin,w[25])],
-            first=first, duration=delta(first["read_close"], first["open"]),
-            through_read=delta(first["read_close"], origin), held=snapshot(w[40:47], origin),
-            thaw=w[47:49], irq=w[49:53], done=w[53], entry=w[54:58], backing=w[58:62],
-            terminal=dict(zip(("open", "current", "status", "start", "end", "close"), w[62:68], strict=True)),
-            ack=w[68], scratch_before=guards[:3], scratch_after=guards[3:],
-        ))
+        rows.append(cpu_row(w, gap, guards))
     return dict(mailbox=mailbox, sha256=sha256(raw).hexdigest(), version=version, full=full, count=count, expected=expected,
                 flags=flags, command=command, scratch=scratch, code=code, start_pc=start_pc, edit_pc=edit_pc,
                 freeze_pc=freeze_pc, read_pc=read_pc, rows=rows)

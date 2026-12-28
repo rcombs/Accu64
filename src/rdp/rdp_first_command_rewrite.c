@@ -93,7 +93,7 @@ static bool drain(uint32_t end)
     return false;
 }
 
-static void restore(void)
+static void recover_dpc(void)
 {
     const unsigned status = dpc[DPC_STATUS];
     if (status & FREEZE) {
@@ -104,6 +104,11 @@ static void restore(void)
         dpc[DPC_STATUS] = 0x20; /* Flush only on bounded recovery of a test-owned range. */
         sync_bus();
     }
+}
+
+static void restore(void)
+{
+    recover_dpc();
     accu_rdp_restore();
     accu_probe_restore_video();
 }

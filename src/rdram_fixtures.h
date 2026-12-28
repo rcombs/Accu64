@@ -138,7 +138,7 @@ enum {
     ACCU_rdp_entry_list_OFFSET = 0x1a400, ACCU_rdp_entry_list_BYTES = 16,
     ACCU_dcr_source_OFFSET = 0x1b330, ACCU_dcr_source_BYTES = DCR_SP_BYTES + 4,
     ACCU_dcr_code_OFFSET = 0x3b000, ACCU_dcr_code_BYTES = DCR_CODE_BYTES,
-    ACCU_dcr_work_OFFSET = 0x3c000, ACCU_dcr_work_BYTES = 0x80,
+    ACCU_dcr_work_OFFSET = 0x3c000, ACCU_dcr_work_BYTES = 0xa0,
     ACCU_sp_absent_mix_code_OFFSET = 0xa000, ACCU_sp_absent_mix_code_BYTES = 0x100,
     ACCU_sp_absent_mix_saved_OFFSET = 0xa100, ACCU_sp_absent_mix_saved_BYTES = 0x180,
     ACCU_dmem_grant_code_OFFSET = 0x6000, ACCU_dmem_grant_code_BYTES = 0x200,
@@ -337,7 +337,7 @@ ACCU_SCRATCH_CHECK(dcr_commands, 0x400, 0x800);
 ACCU_SCRATCH_CHECK(rdp_entry_list, 16, 16);
 ACCU_SCRATCH_CHECK(dcr_source, DCR_SP_BYTES + 4, 8);
 ACCU_SCRATCH_CHECK(dcr_code, DCR_CODE_BYTES, 32);
-ACCU_SCRATCH_CHECK(dcr_work, 0x80, 16);
+ACCU_SCRATCH_CHECK(dcr_work, 0xa0, 16);
 ACCU_SCRATCH_BEFORE(dcr_commands, rdp_entry_list);
 ACCU_SCRATCH_BEFORE(rdp_entry_list, dcr_source);
 ACCU_SCRATCH_BEFORE(dcr_source, dcr_code);
