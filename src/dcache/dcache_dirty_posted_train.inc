@@ -482,6 +482,10 @@ static DSV_CODE void dpt_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == DPM_ACTIVE_SCOPE) {
+        dpm_active_test(result);
+        return;
+    }
     if (profile == DPB_SCOPE) {
         dpb_test(result);
         return;
@@ -541,6 +545,7 @@ static DSV_CODE void dpt_test(struct accu_result *result)
 
 static const struct accu_parameter_range dpt_ranges[] = {
     {1, DPB_SCOPE, 1, "Dirty allocation train"},
+    {DPM_ACTIVE_SCOPE, DPM_ACTIVE_SCOPE, 1, "Dirty donor transitions during active scanout"},
 };
 static const struct accu_parameters dpt_parameters = {
     .ranges = dpt_ranges, .range_count = sizeof dpt_ranges / sizeof *dpt_ranges,

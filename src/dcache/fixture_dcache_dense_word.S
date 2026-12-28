@@ -68,7 +68,9 @@
     bal     1f
      nop
 1:  addiu   $t0,$ra,\image-1b
-    .if \crossing == 3
+    .if \crossing == 4
+    addiu   $t1,$t0,DPM_ACTIVE_IMAGE_BYTES
+    .elseif \crossing == 3
     addiu   $t1,$t0,DPM_IMAGE_BYTES
     .elseif \crossing
     .if \crossing == 2
@@ -98,14 +100,14 @@ dpx_warm_limit:
     move    $t0,$s1
     addu    $t1,$s1,$s4
     li      $t3,0x6f51a2d3
-    .if \crossing == 3
+    .if \crossing >= 3
     /* Load identical donor addresses in every arm before changing the
        state of lines zero and one. Line two is the fixed clean witness. */
     lw      $zero,0($t0)
     lw      $zero,16($t0)
     lw      $zero,32($t0)
-    .globl dpt_mixed_donors
-dpt_mixed_donors:
+    .globl \image\()_donors
+\image\()_donors:
     sw      $t3,12($t0)
     sw      $t3,28($t0)
     addiu   $t0,$t0,48
@@ -121,7 +123,7 @@ dpx_prepare:
      nop
     sync
     move    $a0,$s1
-    .if \crossing == 3
+    .if \crossing >= 3
     DPM_TAGS DPM_PRE_TAG
     addiu   $a0,$a0,48
     bal     .Ltags\@
@@ -196,9 +198,40 @@ dpx_compare_arm:
     .endif
     move    $a0,$s0
     lw      $s0,DPX_AFTER_POST($s2)
+    .if \crossing == 4
+    /* The companion saw CURRENT 190 after a pending compare at 188.
+       Prove that Cause goes low before accepting the new 192 compare. */
+    mfc0    $t0,$9
+    mfc0    $t1,$13
+    lw      $t2,16($s5)
+    sw      $t0,DPM_FRESH+0($s2)
+    sw      $t1,DPM_FRESH+4($s2)
+    sw      $t2,DPM_FRESH+8($s2)
+    sw      $s7,12($s5)
+    mfc0    $t0,$9
+    sw      $zero,16($s5)
+    sync
+    addiu   $t4,$t0,128
+1:  mfc0    $t5,$9
+    mfc0    $t1,$13
+    mfc0    $t2,$9
+    andi    $t3,$t1,0x400
+    beqz    $t3,2f
+     subu   $t3,$t2,$t4
+    bltz    $t3,1b
+     nop
+    b       .Lfailure\@
+     nop
+2:  sw      $t0,DPM_FRESH+12($s2)
+    sw      $t5,DPM_FRESH+16($s2)
+    sw      $t2,DPM_FRESH+20($s2)
+    sw      $t1,DPM_FRESH+24($s2)
+    sync
+    .else
     sw      $s7,12($s5)
     sw      $zero,16($s5)
     sync
+    .endif
     ori     $t4,$zero,8192
 .Ldpx_cause\@:
     .if \crossing == 1
@@ -346,24 +379,24 @@ dpx_cause:
     .endif
     .endif
     mfc0    $t0,$9
-    .if \crossing == 3
+    .if \crossing >= 3
     /* The first three allocating returns stay in registers through
        the 64-line train. The first pair retains all eight stores.
        Both gap arms join at the same second-issue PC. */
-    .globl dpt_mixed_first
-dpt_mixed_first:
+    .globl \image\()_first
+\image\()_first:
     sw      $a2,0($a0)
     mfc0    $s4,$9
     sw      $a2,4($a0)
     sw      $a2,8($a0)
-    .globl dpt_mixed_gap,dpt_mixed_resume
-dpt_mixed_gap:
-    b       dpt_mixed_resume
+    .globl \image\()_gap,\image\()_resume
+\image\()_gap:
+    b       \image\()_resume
      sw     $a2,12($a0)
     .rept 2 * DPM_GAP_COUNT
     nop
     .endr
-dpt_mixed_resume:
+\image\()_resume:
     mfc0    $k0,$9
     sw      $a2,16($a0)
     mfc0    $k1,$9
@@ -378,7 +411,13 @@ dpt_mixed_resume:
     sw      $a2,4($a0)
     sw      $a2,8($a0)
     sw      $a2,12($a0)
+    .if \crossing == 4
+    mfc0    $a3,$9
+    .endif
     sw      $a2,16($a0)
+    .if \crossing == 4
+    mfc0    $t9,$9
+    .endif
     sw      $a2,20($a0)
     sw      $a2,24($a0)
     addiu   $a0,$a0,32
@@ -454,7 +493,7 @@ dsm_second_slots:
     mfc0    $v0,$9
     .endif
     .if \midpoint
-    .if \crossing != 3
+    .if \crossing < 3
     .if \crossing
     /* At either observation window, the loop bound is inside a
        page. The original midpoint and terminal bounds are aligned. */
@@ -526,7 +565,7 @@ dpx_drain:
     sw      $k1,DSV_LAST_CLOSE($s2)
     sw      $t6,DSV_PRE_STAMP($s2)
     sw      $t7,DSV_PRE_STAMP+4($s2)
-    .if \crossing == 3
+    .if \crossing >= 3
     sw      $s4,DPM_RETURN($s2)
     sw      $k0,DPM_RETURN+4($s2)
     sw      $k1,DPM_RETURN+8($s2)
@@ -744,7 +783,7 @@ dpx_tag_base:
     .endif
     subu    $a0,$a1,$s4
     .endif
-    .if \crossing == 3
+    .if \crossing >= 3
     DPM_TAGS DPM_POST_TAG
     .endif
     bal     .Ltags\@
@@ -1053,7 +1092,7 @@ dwt_pad_end:
      move   $v1,$zero
     .endif
     .endif
-    .if \crossing && \crossing != 3
+    .if \crossing && \crossing < 3
 .Ldpx_window\@:
     /* Rejoin at the midpoint after the early window, or finish the
        train after the later window. Each eight-line window uses the
@@ -1173,6 +1212,8 @@ dpx_tap_words:
     b       .Lprefix_tail\@
      move   $v1,$zero
     .org \image + DVP_GAP_IMAGE_BYTES
+    .elseif \crossing == 4
+    .org \image + DPM_ACTIVE_IMAGE_BYTES
     .elseif \crossing == 3
     .org \image + DPM_IMAGE_BYTES
     .elseif \crossing
@@ -1350,6 +1391,9 @@ dpe_save_open:
     .balign 32
     .globl dpt_mixed_image
     DWS_PROGRAM dpt_mixed_image,.Ldpt_mixed_loop,0,0,1,0,0,0,0,0,0,1,3
+    .balign 32
+    .globl dpt_active_image
+    DWS_PROGRAM dpt_active_image,.Ldpt_active_loop,0,0,1,0,0,0,0,0,0,1,4
     .popsection
     .set pop
 
