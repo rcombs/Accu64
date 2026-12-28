@@ -1175,7 +1175,7 @@ boot call or the IMEM copy. [IPL1 and IPL2 sequencing and arithmetic ABI](https:
 
 ### IPL2 progress cuts
 
-Selectors `0x07` through `0x0b` use the same first-instruction Count
+Selectors `0x07` through `0x0f` use the same first-instruction Count
 tap and the same no-call exception tail. Arm one selector per physical
 Reset. The observed data Watch provides the stage reference. The guest
 publishes the cold IPL3 Count ledger before readiness, then retains the
@@ -1191,6 +1191,10 @@ data.
 | `0x09` | `0x04000ff8` | First read of the loaded DMEM tail granule |
 | `0x0a` | `0x04000800` | First read of this interior DMEM granule |
 | `0x0b` | `0x04000ff8` | First store into the tail granule during the copy |
+| `0x0c` | `0x10001040` | First cartridge read of the second copy |
+| `0x0d` | `0x10001ff8` | First read of the second copy's final cartridge granule |
+| `0x0e` | `0x10001820` | First read of the second copy's midpoint granule |
+| `0x0f` | `0x04000000` | First relocation store at trampoline entry |
 
 The tail store is in a branch delay slot. The guest checks Cause.BD
 and the branch EPC, then records the actual instruction PC as EPC plus
@@ -1204,6 +1208,26 @@ that launch anchor. The handler-body Count excludes the last record
 store, ERET and reissue. Elapsed Count remains observational.
 [VR4300 User's Manual §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
 
+The second-copy reads hit the same load at `0xa4000000`, executing
+from SP DMEM. The loop copies 1,008 words in five instructions per
+word. The three watched granules start at copy ordinals 0, 504 and
+1,006 because the tail granule contains the last two words. Use
+the ordinal separation for slopes. The decoder reports the remaining
+interval to first IPL3 Count both from vector entry and from the
+handler-body closing stamp. The latter removes only the measured
+part of the handler.
+
+Selector `0x10` records the old IPL2 tail Watch, then arms a read-only
+Watch on SI_STATUS at `0x04800018` before reissuing the tail load.
+Selector `0x11` runs the same first handler with the second Watch
+disabled. The active packet keeps both Watch records and both
+handler-body timestamps. The first SI record precedes reissue
+of the SI_STATUS load. The independent relocation-store visitor
+supplies the boundary after the SI phase. The second exception can
+change the subsequent polling schedule, so neither the time to
+relocation nor the difference against the sham is a direct busy
+duration. No SI data or transaction contents are recorded.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
@@ -1216,6 +1240,12 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rit-head-read.z64 4057 8
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-tail-read.z64 4057 9
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-middle-read.z64 4057 a
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-tail-write.z64 4057 b
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-cart-head.z64 4057 c
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-cart-tail.z64 4057 d
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-cart-middle.z64 4057 e
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-trampoline-entry.z64 4057 f
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-post-tail-si.z64 4057 10
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-post-tail-sham.z64 4057 11
 python3 -B tools/check_reset_timing.py mailbox.bin
 ```
 
