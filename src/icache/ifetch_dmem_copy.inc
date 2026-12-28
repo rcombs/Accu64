@@ -6,6 +6,8 @@ enum {
     DCC_FORWARD = 0x84, DCC_REVERSE = 0x88,
     DCC_FIRST_MAGIC = 0x44434332, /* DCC2 */
     DCC_FIRST_FORWARD = 0x8c, DCC_FIRST_REVERSE = 0x90,
+    DCC_ODD_MAGIC = 0x44434333, /* DCC3 */
+    DCC_ODD_FORWARD = 0x94, DCC_ODD_REVERSE = 0x98,
     DCC_TOTAL = 4095, DCC_PERIOD = ((DCC_TOTAL + 1) * 963 + 500) / 1000,
     DCC_WINDOWS = 2, DCC_LOCAL = 5 * 4,
     DCC_GUARD = 0x731cc453,
@@ -40,6 +42,8 @@ enum {
     DCC_FIRST_TAPS = 3, DCC_FIRST_LATS = 2, DCC_LAT_STEP = 2,
     DCC_FIRST_LAT_CELLS = DCC_FIRST_PHASE_CELLS * DCC_FIRST_TAPS,
     DCC_FIRST_VISITS = DCC_FIRST_LAT_CELLS * DCC_FIRST_LATS,
+    DCC_ODD_TAPS = 2, DCC_ODD_LATS = 4,
+    DCC_ODD_VISITS = DCC_FIRST_PHASE_CELLS * DCC_ODD_TAPS * DCC_ODD_LATS,
     DCC_ROM_WORDS = SCS_PI_PAGE / 4 + DCC_FIRST_OFFSET / 4 + DCC_WALK_WORDS,
 };
 
@@ -56,14 +60,14 @@ struct dcc_packet {
     uint32_t pc, source, dest, origin, horizontal, leap, vi, h_start, v_start, ri;
     uint32_t first, old_count, new_count, compare[2], pi_page;
     struct scs_cart_timing cart;
-    struct dcc_row rows[DCC_VISITS];
+    struct dcc_row rows[DCC_ODD_VISITS];
 };
 #define DCC_PACKET (*(struct dcc_packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(DCC_SOURCE + 4 * DCC_CHUNK + 4 <= SCR_DMEM &&
                SCR_DMEM + DCC_CONFIG_OFF + 12 <= DCC_DEST - 4 &&
                DCC_DEST + 4 * DCC_CHUNK + 4 <= 0xa4001000u &&
                sizeof DCC_PACKET <= ACCU_probe_packet_BYTES &&
-               DCC_FIRST_VISITS <= DCC_VISITS &&
+               DCC_FIRST_VISITS <= DCC_ODD_VISITS && DCC_VISITS <= DCC_ODD_VISITS &&
                sizeof(struct dcc_row) == 180 && offsetof(struct dcc_packet, rows) == 156,
                "DCC1 code, source, destination and wire layout");
 
@@ -237,7 +241,8 @@ static void dcc_measure(struct dcc_packet *p, struct dcc_row *r, unsigned lead)
 
 static unsigned dcc_order(const struct dcc_packet *p, unsigned index)
 {
-    return p->profile == DCC_REVERSE || p->profile == DCC_FIRST_REVERSE ? p->expected - 1 - index : index;
+    const bool reverse = p->profile == DCC_REVERSE || p->profile == DCC_FIRST_REVERSE || p->profile == DCC_ODD_REVERSE;
+    return reverse ? p->expected - 1 - index : index;
 }
 
 static bool dcc_before_turn(const struct dcc_row *r)
@@ -288,28 +293,41 @@ static void dcc_grade_quiet(struct dcc_packet *p)
     }
 }
 
+struct dcc_supply {
+    unsigned lead, latency;
+};
+
+static struct dcc_supply dcc_supply_at(const struct dcc_packet *p, unsigned index)
+{
+    const bool odds = p->magic == DCC_ODD_MAGIC;
+    const unsigned taps = odds ? DCC_ODD_TAPS : DCC_FIRST_TAPS;
+    const unsigned slot = index / DCC_FIRST_PHASE_CELLS;
+    return (struct dcc_supply){
+        .lead = slot % taps,
+        .latency = scs_dom1[0] + (odds ? 1 : DCC_LAT_STEP) * (slot / taps),
+    };
+}
+
 static void dcc_first_visit(struct dcc_packet *p, struct dcc_row *r, unsigned index)
 {
     const unsigned cell = index % DCC_FIRST_CELLS;
     const unsigned arm = dcc_first_arms[cell % DCC_FIRST_ARMS];
-    const unsigned lead = index / DCC_FIRST_PHASE_CELLS % DCC_FIRST_TAPS;
-    const unsigned latency = scs_dom1[0] + DCC_LAT_STEP * (index / DCC_FIRST_LAT_CELLS);
+    const struct dcc_supply timing = dcc_supply_at(p, index);
     *r = (struct dcc_row){
         .arm = arm, .count = dcc_first_counts[cell / DCC_FIRST_ARMS],
         .phase = index / DCC_FIRST_CELLS % SCR_PHASES, .age = SCR_AGE,
         .source = dcc_cart_arm(arm) ? p->cart.cart : DCC_SOURCE,
     };
-    /* Keep the ordinary PI tuple and change only LAT, with its parity
-       fixed (N64 Programming Manual §27.1). */
-    if (scs_pi[0] != latency) {
-        scs_pi[0] = latency;
+    /* Change only LAT in the ordinary PI tuple (N64 Programming Manual §27.1). */
+    if (scs_pi[0] != timing.latency) {
+        scs_pi[0] = timing.latency;
         __asm__ volatile("sync" ::: "memory");
-        if (scs_pi[0] != latency) {
+        if (scs_pi[0] != timing.latency) {
             r->flags = DCC_SETUP;
             return;
         }
     }
-    dcc_measure(p, r, lead);
+    dcc_measure(p, r, timing.lead);
     if (!r->flags && !dcc_before_turn(r))
         r->flags |= DCC_BANK;
 }
@@ -324,14 +342,19 @@ static void dcc_grade_first(struct dcc_packet *p)
     static const unsigned entry[] = {310, 311, 310, 310, 311, 311};
     for (unsigned index = 0; index < p->expected; ++index) {
         struct dcc_row *const r = &p->rows[dcc_order(p, index)];
-        const unsigned lead = index / DCC_FIRST_PHASE_CELLS % DCC_FIRST_TAPS;
+        const struct dcc_supply timing = dcc_supply_at(p, index);
         unsigned per_trip = r->arm == DCC_WALK_ALU ? 150 : 180;
-        if (dcc_cart_arm(r->arm))
-            per_trip = 366 + 3 * (index / DCC_FIRST_LAT_CELLS);
+        if (dcc_cart_arm(r->arm)) {
+            const unsigned pairs = (timing.latency - scs_dom1[0]) / DCC_LAT_STEP;
+            /* The odd step costs three CPU clocks with a dependent SW,
+               including on the first trip and at the adjacent tap. */
+            const bool dependent_odd = (timing.latency & 1) && r->arm == DCC_CART_WALK;
+            per_trip = 366 + 3 * (pairs + dependent_odd);
+        }
         const unsigned enclosing = 713 + bias[r->phase % 3] + per_trip * r->count;
         uint32_t elapsed;
         if (!dcc_elapsed(r, &elapsed) || elapsed != enclosing ||
-            r->entry - r->open[2] != entry[r->phase] - 15 * lead ||
+            r->entry - r->open[2] != entry[r->phase] - 15 * timing.lead ||
             r->drain - r->terminal != 30) {
             r->flags |= DCC_SLOPE;
             p->flags |= DCC_SLOPE;
@@ -366,11 +389,12 @@ static void dcc_run(struct accu_result *result, unsigned profile)
     }
     struct dcc_packet *const p = &DCC_PACKET;
     memset(p, 0, offsetof(struct dcc_packet, rows));
-    const bool first = profile == DCC_FIRST_FORWARD || profile == DCC_FIRST_REVERSE;
-    p->magic = first ? DCC_FIRST_MAGIC : DCC_MAGIC;
+    const bool odds = profile == DCC_ODD_FORWARD || profile == DCC_ODD_REVERSE;
+    const bool first = odds || profile == DCC_FIRST_FORWARD || profile == DCC_FIRST_REVERSE;
+    p->magic = odds ? DCC_ODD_MAGIC : first ? DCC_FIRST_MAGIC : DCC_MAGIC;
     p->version = 1;
     p->profile = profile;
-    p->expected = first ? DCC_FIRST_VISITS : DCC_VISITS;
+    p->expected = odds ? DCC_ODD_VISITS : first ? DCC_FIRST_VISITS : DCC_VISITS;
     p->stride = sizeof p->rows[0];
     p->pc = SCR_DMEM;
     p->source = DCC_SOURCE;

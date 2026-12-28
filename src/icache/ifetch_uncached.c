@@ -489,7 +489,8 @@ static void test(struct accu_result *result)
 
     const unsigned parameter = accu_test_argument();
     if (parameter == DCC_FORWARD || parameter == DCC_REVERSE ||
-        parameter == DCC_FIRST_FORWARD || parameter == DCC_FIRST_REVERSE) {
+        parameter == DCC_FIRST_FORWARD || parameter == DCC_FIRST_REVERSE ||
+        parameter == DCC_ODD_FORWARD || parameter == DCC_ODD_REVERSE) {
         dcc_run(result, parameter);
         return;
     }
@@ -635,6 +636,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SPA_FORWARD, SPA_REVERSE, 4, "SPA1 horizontal edge with refresh paused"},
     {DCC_FORWARD, DCC_REVERSE, 4, "DCC1 boot-shaped DMEM copy"},
     {DCC_FIRST_FORWARD, DCC_FIRST_REVERSE, 4, "DCC2 first cartridge word supply"},
+    {DCC_ODD_FORWARD, DCC_ODD_REVERSE, 4, "DCC3 odd LAT and queued store"},
 };
 
 static const struct accu_parameters parameters_1457 = {
