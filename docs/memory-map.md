@@ -1020,6 +1020,47 @@ python3 -B tools/check_sp_redirect_multiply.py --check forward.bin reverse.bin
 [MULTU and HI/LO hazards](https://hack64.net/docs/VR43XX.pdf#page=481) ·
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+#### Sustained mixed groups from halted IMEM
+
+#4008 selectors `0x18` and `0x19` run SMX1 on independent
+cold boots. A hot CPU launcher dispatches to fixed IMEM code
+while SP is halted and DMA and VI are idle. The base group
+uses ALU operations. The mixed group substitutes two local
+word loads and two independent stores. The product group
+adds MULTU and consumes and checks both results. All three
+keep the same slot count and operand addresses. Guarded data
+at `0xa4001f00` is separate from the instruction image.
+
+The repeated back edge runs 1, 4, 16, 64 and 128 groups.
+The 1-, 4- and 16-group unrolled arms use the same slots
+and a branch to the sequential successor. Each branch has
+an ordinary NOP or a trip-counter increment in its delay
+slot. The guest checks the trip count, both product halves,
+every group's input and product checks, the data footprint
+and restoration of the original IMEM words.
+
+Both refresh arms use the same fixed sampler and stock
+horizontal timing. The shared interior guard admits a brief
+pause in one arm and keeps refresh enabled in the other.
+Independent idle BANK cuts bound the next falling edge.
+The guarded DPC origin selects all six opening residues, and
+the two hot Count triplets give CPU clocks and both halves.
+The guest checks that the window spans the projected BANK
+edge and restores RI before ordinary I/O. The IMEM body
+records landing, terminal and drain Count in registers.
+The ROM grades the exact launch-to-IMEM-entry Count at each phase.
+It records the nominal body timing as a diagnostic. The decoder
+fits the slope from the 4-to-16 difference and retains exact signed
+departures at the other lengths.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smx-forward.z64 4008 18
+python3 -B tools/check_sp_sustained_mixed.py --check --json smx.json mailbox.bin
+~~~
+
+[VR4300 MULTU and HI/LO](https://hack64.net/docs/VR43XX.pdf#page=481) ·
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 ID 1492 runs the same VR4300 body
