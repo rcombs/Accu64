@@ -2577,6 +2577,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sfi1-focus-reverse.z64 1457 
 python3 -B tools/check_ifetch_sp_fetch_isolation.py focused-forward/mailbox.bin focused-reverse/mailbox.bin --check
 ```
 
+### SP opcode service with automatic refresh paused
+
+Cold #1457 selectors `0x7c` and `0x80` run SPA1 in reciprocal visit
+and arm order. Each runs the SFI1 horizontal settings `3093` and
+`0x0c150c15`, followed by `0x7ff` with matching LEAP `0x07ff07ff`.
+SP stays halted, scanout stays stopped, and DMA engines stay idle.
+
+The fixed SCL1/SFI1 caller takes both opening and closing Count
+triplets around a short register-only IMEM image. The image stamps
+entry, instruction slots 8 and 16, terminal slot 28, and the separate
+drain. The two arms execute the same image at the same DPC-relative
+CPU phase and Count half. The opening moves one CPU clock at a time
+across 30 requested offsets from a predicted edge. Six quiet pairs
+use the same six CPU phases with the opening advanced by 900 clocks.
+
+An enabled ROS1 sweep fits the period and checks withheld markers.
+Further enabled RI return cuts before and after each visit tighten
+the projected edge interval. The caller waits with refresh enabled
+until the selected opportunity approaches. A fresh rising BANK
+bracket controls the shared refresh guard in both arms. The paused arm
+clears RI_REFRESH bit 17 inside the guarded window, restores the saved
+configuration after the closing triplet, and allows 45 ms for refresh
+recovery. The packet retains the guard timestamps, RI readbacks,
+projected phase bounds and independent witness stamps.
+
+The ROM checks the phase, guard and restoration, the exact quiet
+schedule, and the exact entry and drain intervals that lie clear of
+the crossing. Crossing excess remains observational. The decoder
+reports both arms' individual edge intervals and durations. It only
+assigns a common RCP slot when both intervals fit wholly in the same
+1.5-CPU-clock slot modulo 30. The only inputs to the phase projection
+are the DPC origin and enabled RI observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spa1-forward.z64 1457 7c
+python3 -B tools/scope_mailbox.py select accu64.z64 spa1-reverse.z64 1457 80
+python3 -B tools/check_ifetch_sp_pause_aperture.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
