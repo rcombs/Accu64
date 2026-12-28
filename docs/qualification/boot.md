@@ -2035,3 +2035,53 @@ request SHA-256 is
 The `reset-trampoline-progress` scoped archive retains both ROM families,
 all twelve physical visits, the matched raw native packets and the
 component provenance.
+
+### Final PIF reply window
+
+[Reply selectors and timing convention](../boot.md#pif-reply-timing)
+
+The TAS-Mini NTSC visits used independent direct-SC64 cold boots,
+one physical Reset per visit, a neutral four-port receiver and the
+predecessor EEPROM seed. All selectors share one ROM up to the late
+footer and the stock IPL3 binary is byte-identical to its predecessor.
+The native-PIF m513 replays use the exact same selectors and all five
+runtime component digests match the published fixture.
+
+The write Watch reported EPC `0xa40015ec` and the following read
+Watch reported EPC `0xa4001600`, both with BD clear. Each handler
+left the EPC and original boot transaction intact. The warm packet
+records each hit and handler exit, Watch disarm, the matched readiness
+token and the Count-continuity check. The store-only arm leaves
+200,586 Count after handler close in the zero-target case versus
+188,631 on m513. The tail-only sham leaves 243,658 versus 231,604.
+The tail-to-store contrast after handler bodies is 43,072 versus
+42,973 Count, placing the measured excess after the observed store.
+
+| Wait location and target | Console actual wait (Count) | Console Watch to IPL3 (Count) | Console after handler (Count) | m513 after handler (Count) | Console minus m513 (Count) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before store, 0 | 318 | 202,541 | 200,586 | 188,631 | +11,955 |
+| Before store, 16k | 16,135 | 218,324 | 200,553 | 188,611 | +11,942 |
+| After store, 0 | 318 on both visits | 198,467–198,479 | 196,795–196,846 | 186,947 | +9,848–+9,899 |
+| After store, 4k | 4,154 | 198,463 | 192,995 | 186,909 | +6,086 |
+| After store, 9k | 9,138 | 198,475 | 188,023 | 186,961 | +1,062 |
+| After store, 16k | 16,142–16,174 | 204,380–204,421 | 186,891–186,932 | 186,889 | +2–+43 |
+
+The post-store waits up through 9k complete within the existing
+physical interval. Their raw Watch-to-IPL3 times differ by at most
+16 Count. At 16k, the residual agrees with m513 within 43 Count
+in both visit orders. Moving the wait before the store keeps about
+11,950 Count of excess after handler exit. The reverse visits bound
+run-to-run variation at the sampled endpoints. These data leave
+individual polling periods unresolved.
+
+The independent relocation control reaches IPL3 185,434 Count after
+handler close on the console and 185,429 on m513. The store-to-relocation
+contrast after handler bodies is 15,152 versus 3,202 Count, placing the
+excess between the store and relocation. The experiment preserves the
+stock boot transactions and grades the Watch and warm-boot guards.
+
+All ten physical and nine matched native visits passed. The
+`reset-pif-reply-window-077fe92fddc5-scoped` archive retains the exact
+ROMs, physical and native packets, selector order and comparison. The
+addressed request SHA-256 is
+`ed60d0774e893f5c28796109525bccfbe9c03083b7b21840c8460acc645dc50a`.
