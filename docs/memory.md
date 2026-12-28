@@ -6320,8 +6320,44 @@ second-to-third cost persists. RI BANK and CURRENT witnesses
 are sampled outside the timed interval.
 [VR4300 User's Manual §§4.9, 5.4.8 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120)
 
+The donor differences are exact when both members of a pair
+realize the opening Count half and their prefixes clear refresh.
+The ROM projects the saved BANK bracket forward using stock
+NTSC horizontal timing and includes the entire donor prefix in
+the clearance check. The original one-Count allowance applies
+when that bracket leaves refresh unresolved.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dpm1.z64 2843 5
+python3 -B tools/check_dirty_train_mixed.py --check mailbox.bin
+```
+
+#### Donor transitions during 320-wide scanout
+
+Select #2843 parameter 8 for DPM2. It runs the same four donor
+preparations with the target and victim backing guards intact.
+A fourth stamped allocation observes what remains after the
+third return. The third donor is clean and the fourth donor has
+the same preparation in every visit.
+
+The scanout surface moves between the target's 1 MiB bank and
+the adjacent bank. The fixture uses a 320-wide NTSC AA0 line
+with visible H, closed H with a passing V window, and empty V
+with H open. Both banks and all three VI modes are tested at
+768 and 1,500 Count from a fresh VI compare. The actor observes
+Cause.IP2 pending at the preceding line, acknowledges it, and
+checks for low before gating from the fresh compare and the DPC
+phase-4 origin. RI BANK clearance covers all four allocations.
+
+The empty-V and closed-H controls score each of the four returns
+and the enclosure from the third issue through the fourth return.
+The fully visible line retains the same data and fixture guards
+and reports its return timings as observations. The per-allocation
+intervals show whether a change first affects the opening return or
+appears after a dirty donor.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpm2.z64 2843 8
 python3 -B tools/check_dirty_train_mixed.py --check mailbox.bin
 ```
 
