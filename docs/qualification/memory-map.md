@@ -3916,6 +3916,36 @@ The exact ROMs, raw packets, phase-resolved contrasts, and controls
 are under `Accu64Validation/runs/boot-dmem-copy-cadence-2bc2e4f0-scoped/`.
 [Fixture and decoder](../memory-map.md#boot-shaped-cpu-copy-loops-in-halted-dmem)
 
+## DCC2 first cartridge word supply
+
+Both #1457 DCC2 orders passed all 432 visits on independent direct
+SummerCart64 NTSC Expansion Pak boots. The DCC1 holdouts passed with
+the new exact 366-clock grade for all 60 short quiet prefix contrasts.
+Every DCC2 matched hardware row agreed exactly across the two boots.
+
+Moving the tap by one or two instructions advanced its own Count reading
+by 15 or 30 Count and left the enclosing duration fixed. Both cartridge
+store arms measured 366 CPU clocks per added word at LAT `0x40` and 369
+at LAT `0x42`. The LAT change added 3, 6 or 12 clocks to the enclosing
+interval for 1, 2 or 4 trips. The local-copy and register-only controls
+kept their 180- and 150-clock slopes. The terminal-to-post-SYNC bracket
+was 30 Count throughout.
+
+At the adjacent tap, the pinned ares and Mupen builds had signed
+native-minus-console residuals of +2 and −1 CPU clocks on the first
+1→2 cartridge step. Their absolute residuals at 1, 2 and 4 trips
+were +1/+3/+3 and +1/0/0 respectively at all six phases, both LATs
+and both store dependencies. Either earlier tap cleared every
+cartridge residual. The native local-copy residual persists across
+tap positions. The five loop PCs and DMEM buffers match DCC1. The
+repacked cartridge asset moved from `0x10311440` to `0x10311a40`,
+with the same source contents and page offset.
+
+The ROMs, raw packets, matched controls and signed per-phase
+comparisons are under
+`Accu64Validation/runs/boot-cart-first-word-supply-a48c70379515-scoped/`.
+[Fixture and decoder](../memory-map.md#first-cartridge-word-and-the-preceding-count-read)
+
 ## SLE1 fitted refresh slots at the IMEM loop edge
 
 Both [#1457 SLE1 orders](../memory-map.md#fitted-refresh-slots-near-the-end-of-the-imem-loop)
