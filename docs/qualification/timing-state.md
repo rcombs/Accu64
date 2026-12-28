@@ -2356,6 +2356,68 @@ holdouts are in
 `Accu64Validation/runs/cart-code-data-local-store-b2173f9fd711-scoped/`.
 [Fixture and decoder](../memory-map.md#cartridge-opcode-fetch-with-a-cartridge-data-read-and-imem-store)
 
+## CVS1 VI read and immediate IMEM store
+
+Selectors `0x04` and `0x05` passed 624 visits each on independent direct
+NTSC SummerCart64 2.20.2 boots. All 624 reciprocal openings share a BANK
+aperture. Both orders reproduce the enclosing clock counts and all
+entry, body and return Count intervals. Opening ages were 545–548
+Count from the upper BANK stamp. VI_CURRENT was zero at both reads
+throughout, with an empty vertical window and the pixel type stopped.
+Both original PI domain tuples and the IMEM words were restored.
+
+All six targets have identical phase-specific timings within each
+length and issuer, including the mixed CONTROL, V_SYNC, H_SYNC, LEAP
+sequence for four pairs. The following are signed CPU clocks. Entries
+with three values give phases 0/3, 1/4 and 2/5 respectively.
+
+| Issuer | Pairs | Sham | LW minus sham | Independent SW minus LW | Dependent minus independent SW |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cartridge | 1 | 2594/2593/2595 | +21 | +3 | 0 |
+| Cartridge | 4 | 2594/2593/2595 | +84 | +22 | 0 |
+| Warm I-cache | 1 | 15 | +22/+21/+21 | 0 | +1 |
+| Warm I-cache | 4 | 15 | +88/+87/+86 | +13/+13/+15 | +6/+6/+5 |
+
+The first body entry is physical `0x10546800`, with variants stepping
+by `0x600`. Each of the twelve opcodes stays within its 512-byte PI
+page. The warmed copy is at `0x801a6400`. Domain 1 uses `40/12/07/03`.
+The grade uses exact phase-specific values for the full call, entry,
+return and the three signed increments. The firmware gate only applies
+to cartridge timing. The initial scout reproduced these values at
+physical `0x10546400`. Its preceding failed run reached startup, then
+stalled on a truncated scratch jump in the new phase gate. The corrected
+runner loads both halves of the scratch address.
+
+Both requested native builds retain all functional and aperture checks
+in both orders and fail the in-ROM cached timing grade. Their four-pair
+mixed dependent arms are early by the following CPU clock amounts at
+matched openings, reported as native minus console.
+
+| Engine | Cartridge | Warm I-cache |
+| --- | ---: | ---: |
+| Ares `19eafc595f96231a295c315aaa8a1d03d5e59baf` | −16 | −10…−9 |
+| Mupen `5428b35472342318b54b5de877f54009b27acb28` | −32…−31 | −37…−36 |
+
+Both engines price the V_SYNC, H_SYNC and LEAP LW below VI_CONTROL
+in the warmed control, where there is no cartridge fetch to restart.
+The console shows equal cost there. The cartridge measurements also
+expose a separate store-train cost. Replacing the independent store
+operand with the preceding LW result adds zero time in the post-training
+cartridge fixture. The individual service and publication times in
+the earlier BCD1 boot aperture remain unresolved.
+
+The #2471 compact and full CPW1 controls repeat all 96 and 288 replay
+intervals and readback witnesses at the packed offset `0x52c7c0`.
+The 432 forward CDS1 visits retain the exact clocks, all interior
+Count intervals, and guards from the archived forward packet.
+
+The exact ROMs, portable decoder, two direct packets, all four native
+packets and phase-matched comparisons are in
+`Accu64Validation/runs/cart-vi-immediate-store-a4bf5bc3c87f-scoped/`.
+The addressed request SHA-256 is
+`a4bf5bc3c87fbe2d37407c0d6b078d912c58aa7d1714e1eb2c543f0dfa79275c`.
+[Fixture and decoder](../memory-map.md#cartridge-issued-vi-read-followed-by-a-local-store)
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each
