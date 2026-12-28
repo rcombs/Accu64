@@ -1932,7 +1932,7 @@ ID | Test | Run | Registration
 4043 | vi.fetch-donor-race | [`race`](../src/vi/vi_fetch_priority.c#L733) → [`run_priority`](../src/vi/vi_fetch_priority.c#L642) | [`vi_fetch_priority.c`](../src/vi/vi_fetch_priority.c#L741)
 4044 | ai.refill-page-transition | [`ai_refill_seam`](../src/ai/ai_refill_seam.inc#L259) | [`ai_refill_seam.inc`](../src/ai/ai_refill_seam.inc#L315)
 4047 | si.packet-source-sample | [`si_packet_source`](../src/si/si_packet_grants.c#L691) → [`run_grants`](../src/si/si_packet_grants.c#L589) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L699)
-4050 | sp.fixed-phase-local-race | [`local_race`](../src/sp/sp_local_race.inc#L240) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_race.inc`](../src/sp/sp_local_race.inc#L246)
+4050 | sp.fixed-phase-local-race | [`local_race`](../src/sp/sp_local_race.inc#L243) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_race.inc`](../src/sp/sp_local_race.inc#L249)
 4052 | si.pif-turnaround-release | [`ptr_test`](../src/si/si_pif_dma_priority.inc#L753) → [`pda_run`](../src/si/si_pif_dma_priority.inc#L681) | [`si.c`](../src/si/si.c#L2109)
 4053 | mi.return-edge-separation (half CPU clocks) | [`mi_return`](../src/rdp/rdp_mi_overlap.c#L431) → [`run_overlap`](../src/rdp/rdp_mi_overlap.c#L335) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L439)
 4054 | pi.runtime-word-slopes (CPU clocks) | [`pi_word_slopes`](../src/icache/ifetch_pi_word_slopes.inc#L218) | [`ifetch_pi_word_slopes.inc`](../src/icache/ifetch_pi_word_slopes.inc#L281)

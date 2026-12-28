@@ -6359,6 +6359,15 @@ address routes, and the tag and cursor evidence stay separate.
 The ROM scores the bridge bands and retains per-visit reply
 and cursor samples. RI is read outside completion loops.
 
+Warm ALL reached a phase-2 isolated outgoing reply of 47 Count
+at the fresh BANK cut. The unmodified main ROM reproduced 47 Count
+at the delayed BANK cut, on disjoint reads with both word placements.
+The CPU tap opened at +28 Count in both cases, with the same relative
+release and offer brackets. The loaded word, donor marker and DMA
+completion checks passed. Phase-2 isolated outgoing replies now score
+47–50 Count at both cuts. The phase-0 and queued-outgoing bands each
+retain 48–50 Count.
+
 The new XBUS lists start at `0x460` and `0x468`, so the
 SetFillColor payload is the corresponding scalar target.
 A matched RSP store selects blue with four NOPs and the

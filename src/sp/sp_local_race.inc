@@ -96,8 +96,11 @@ static unsigned slr_check_bridge(const struct row *r)
        and the tags give an independent check of the device state. */
     if (r->mode == DRY)
         return width < 15 || width > 18 ? BAD_BRIDGE : 0;
+    /* Isolated outgoing phase-2 replies can close at 47 Count at
+       both BANK ages. Keep the queued-outgoing floor independent. */
     const unsigned minimum = is_out(r->mode) ? 48 : r->mode == IN_QUEUE ? 59 : 58;
-    return width < minimum || width > minimum + 2 ? BAD_BRIDGE : 0;
+    const unsigned lower = r->mode == OUT && r->phase == 2 ? 47 : minimum;
+    return width < lower || width > minimum + 2 ? BAD_BRIDGE : 0;
 }
 
 static unsigned slr_check_witness(const struct row *r)
