@@ -2434,6 +2434,71 @@ control, cursor and acknowledgement checks.
 [RTC1 decoder](../tools/check_rdram_three.py),
 [original-console qualification](qualification/contention.md#rtc1-reciprocal-three-client-and-sustained-holdout).
 
+#### SP, DPC and PI through an idle crossover
+
+**#4036 RTX1** uses selectors 6 and 7 for reciprocal traversals.
+The SP/DPC sweep includes both RPY1 launch windows, at 190–192
+and 193–195 Count after the translated SP release.
+Selector 8 runs the solo and deliberately separated pair controls
+with a dense DPC Count-half calibration. Selectors 9 and 10 hold the
+SP release and DPC END on both sides of that crossover and move the
+PI lead through the possible insertion window.
+The RSP offers a single local RD_LEN qword at the RTC1 PC.
+The cached CPU publishes one mapped DPC NOP qword at a fixed END
+store. A 128-byte PI cartridge-to-RDRAM transfer uses the page-aligned
+generated PSB1 payload and a guarded destination on a third page.
+Vary the lead of its WR_LEN store while the SP release and each DPC
+schedule remain fixed. The CPU checks all destination words and the
+unwritten guards. Independent PI-only taps bracket the first buffer's
+publication with old and new data. [PSB1 calibration](qualification/memory.md#psb1-pi-buffer-service-against-short-sp-dma)
+
+VI crosses an empty field and stops. A rising RI BANK bracket and
+the guarded DPC Count origin identify the launch opening. The
+installed caller fills its instruction lines and warms the fixed
+trace allocation before taking BANK. It reads a separate primer
+word before opening. The packet retains the Count half witnesses
+for each offer and the CPU observer. The measured schedule has no
+RI reads between the opening and the post-retirement page probe.
+[VR4300 User's Manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Each active observer gets a separate visit. The RSP reads either
+the local SP tag or DPC_CURRENT at the same instruction PC. A CPU
+load samples the first PI destination word at its own gate. Dry
+visits preserve the schedule with these instructions suppressed.
+The Cause bracket follows the RSP data tap and is recorded
+separately from device settlement. The calibrated post-retirement
+dependent read checks the last-page signature on matched known-order
+pairs, including each pair containing PI. Page assignments are
+exchanged for SP and DPC. A mapped predecessor has a separate
+pre-RD_LEN cursor witness and remains outside the idle fit.
+[SGI RSP Programmer's Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The insertion scope repeats each SP/DPC schedule with PI omitted,
+then pairs each contender with PI. The same early CPU tap PC samples
+the first PI word immediately after the DPC offer, with a later
+observation in a separate visit. The RSP records SP STATUS or DPC
+STATUS at matched local slots in their own visits. This preserves
+independent evidence about progress at the initial decision and the
+subsequent handoff. The two clocks straddling a Count increment are
+checked separately when shifting the DPC opening by one CPU clock.
+
+The guest grades the separated arrival controls, forced-page
+signatures, Count apertures, terminal data and cursor state, and
+IRQ acknowledgements. The decoder retains open publication ranges
+and flags observers whose launch or post-settlement comparisons
+diverge from the dry visits. Its pairwise threshold fit tests a
+fixed-delay explanation under the last-page proxy and carries the
+launch brackets through the triad predictions. Different publication
+paths and internal opportunities can still produce the same public
+witnesses.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rtx-forward.z64 4036 06
+python3 -B tools/scope_mailbox.py select accu64.z64 rtx-reverse.z64 4036 07
+python3 -B tools/scope_mailbox.py select accu64.z64 rtx-insertion.z64 4036 09
+python3 -B tools/check_rdram_three_crossover.py forward/mailbox.bin reverse/mailbox.bin --json
+```
+
 #### Full-parcel markers in the RTC1 train
 
 **#4036 RTP1** uses parameters 4 and 5 for reciprocal traversals.

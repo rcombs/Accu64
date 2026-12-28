@@ -485,11 +485,17 @@ static uint32_t pc(const uint32_t *label)
 }
 
 #include "rdram_three_parcel.inc"
+#include "rdram_three_crossover.inc"
 
 static void three_clients(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    const unsigned profile = accu_test_argument();
+    if (profile >= TC_FORWARD && profile <= TC_INSERT_REVERSE) {
+        tc_scope(result, profile);
         return;
     }
     if (!accu_probe_claim_rdp_sp_video(result))
@@ -503,7 +509,7 @@ static void three_clients(struct accu_result *result)
     p->magic = MAGIC;
     p->version = 2;
     p->stride = sizeof *p->rows;
-    p->profile = accu_test_argument();
+    p->profile = profile;
     p->phase = 0;
     p->line = LINE;
     p->code = pc(accu_rtc_cpu);
@@ -570,6 +576,9 @@ static void three_clients(struct accu_result *result)
 static const struct accu_parameter_range rtc_ranges[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "RTC1 reciprocal and compact scopes"},
     {PARCEL_FORWARD, PARCEL_REVERSE, 1, "Mapped parcel witnesses in reciprocal order"},
+    {TC_FORWARD, TC_REVERSE, 1, "Idle SP, DPC and PI crossover in reciprocal order"},
+    {TC_SCOUT, TC_SCOUT, 1, "Isolated and forced-order crossover calibration"},
+    {TC_INSERT_FORWARD, TC_INSERT_REVERSE, 1, "PI insertion at matched SP and DPC launches"},
 };
 static const struct accu_parameters rtc_parameters = {.ranges = rtc_ranges, .range_count = COUNT(rtc_ranges)};
 const struct accu_test_meta accu_meta_4036 = {.parameters = &rtc_parameters};

@@ -1922,7 +1922,7 @@ ID | Test | Run | Registration
 4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L607) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L613)
 4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L416) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L517)
 4035 | si.pif-direct-dma-priority | [`pda_test`](../src/si/si_pif_dma_priority.inc#L748) → [`pda_run`](../src/si/si_pif_dma_priority.inc#L681) | [`si.c`](../src/si/si.c#L2107)
-4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L489) | [`rdram_three.c`](../src/rdram/rdram_three.c#L578)
+4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L490) | [`rdram_three.c`](../src/rdram/rdram_three.c#L587)
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L426) → [`run_overlap`](../src/rdp/rdp_mi_overlap.c#L335) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L437)
 4038 | cpu.sp-store-hot-return-tail | [`srt_test`](../src/icache/ifetch_sp_store_return.inc#L242) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L664)
 4039 | rdram.cpu-sp-calibrated | [`cpu_sp_calibrated`](../src/rdram/rdram_cpu_sp_calibrated.c#L389) | [`rdram_cpu_sp_calibrated.c`](../src/rdram/rdram_cpu_sp_calibrated.c#L459)
