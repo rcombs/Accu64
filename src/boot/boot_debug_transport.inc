@@ -32,11 +32,15 @@ __attribute__((noipa, far, section(".accu_boot_refresh")))
 static unsigned boot_debug_transport(uint32_t ri_in)
 {
     const uint32_t select_before = boot_debug_count();
-    const unsigned profile = boot_diagnostic_profile(ri_in);
+    unsigned profile = boot_diagnostic_profile(ri_in);
     const uint32_t select_after = boot_debug_count();
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     if (boot_cart_word_profile(profile))
         boot_cart_word_before(profile);
+#endif
+#ifdef ACCU64_BOOT_IMEM
+    if (boot_imem_profile(profile) && !boot_imem_early(profile, select_before))
+        profile |= EIT_REJECTED;
 #endif
 #ifdef ACCU64_BOOT_EPOCH
     if (accu_ipl3_epoch_pair(profile))

@@ -2,9 +2,10 @@ diff --git a/src/boot/boot_count.c b/src/boot/boot_count.c
 index 982e4cb1..f598440c 100644
 --- a/src/boot/boot_count.c
 +++ b/src/boot/boot_count.c
-@@ -402,4 +402,7 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
+@@ -402,5 +402,8 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
  #include "boot_auto_mode_result.inc"
  #include "boot_application_budget_result.inc"
+ #include "boot_imem_throughput_result.inc"
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
 +#include "boot_cart_word_result.inc"
 +#endif
@@ -32,11 +33,12 @@ index ab621ebc..2f4e3d64 100644
 +#endif
  
  #include <n64sys.h>
-@@ -128,4 +131,7 @@ static const uint32_t count_profiles[] = {
+@@ -128,5 +131,8 @@ static const uint32_t count_profiles[] = {
      ACCU_IPL3_PRECLEAR_NOW, ACCU_IPL3_PRECLEAR_WAIT,
      ACCU_IPL3_CACHE_DRAIN_NOW, ACCU_IPL3_CACHE_DRAIN_WAIT,
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
 +    BCW_FORWARD, BCW_REVERSE,
 +#endif
+     EIT_FORWARD, EIT_REVERSE,
  };
  static const struct accu_parameter_range count_boundary_range = {

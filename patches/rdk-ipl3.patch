@@ -1,10 +1,9 @@
 Accu64 startup instrumentation for RDK db6698d2dcf744353053bdfde152761b6e0e3275.
 
 diff --git a/boot/Makefile b/boot/Makefile
-index b6b97867..8326ae45 100644
 --- a/boot/Makefile
 +++ b/boot/Makefile
-@@ -25,9 +25,10 @@ N64_ROOTDIR = $(N64_INST)
+@@ -25,9 +25,10 @@
  N64_INCLUDEDIR = $(N64_ROOTDIR)/$(N64_TARGET)/include
  N64_LIBDIR = $(N64_ROOTDIR)/$(N64_TARGET)/lib
  
@@ -16,17 +15,20 @@ index b6b97867..8326ae45 100644
  N64_CFLAGS += -G0 # gp is not initialized (don't use it)
  N64_CFLAGS += -mabi=32 -mgp32 -mfp32 -msingle-float # Can't compile for 64bit ABI because DMEM/IMEM don't support 64-bit access
  #N64_CFLAGS += -flto
-@@ -55,6 +56,10 @@ IPL3_ROM=bin/ipl3_dev.z64
+@@ -53,6 +54,13 @@
+ OBJS += build/loader.o build/debug.o build/boot_trampoline.o 
+ IPL3_ROM=bin/ipl3_dev.z64
  IPL3_LDSCRIPT=ipl3_dev.ld
- endif
- 
++endif
++
 +ifneq ($(filter -DACCU64_BOOT_REFRESH_ORIGIN,$(ACCU64_BOOT_CFLAGS)),)
 +OBJS += build/boot_refresh_divider.o
 +endif
-+
- all: $(IPL3_ROM)
++ifneq ($(filter -DACCU64_BOOT_IMEM,$(ACCU64_BOOT_CFLAGS)),)
++OBJS += build/boot_imem_throughput_program.o
+ endif
  
- build/%.o: %.c
+ all: $(IPL3_ROM)
 diff --git a/boot/cleanup.c b/boot/cleanup.c
 index 4f37c726..1401bbbb 100644
 --- a/boot/cleanup.c
@@ -173,7 +175,6 @@ diff --git a/boot/entropy.c b/boot/entropy.c
  {
      // NOTE: in the true MurmurHash3, we should xor the length of the
 diff --git a/boot/ipl3.c b/boot/ipl3.c
-index 41e4d977..b9a5ab15 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -191,7 +192,7 @@ index 41e4d977..b9a5ab15 100644
  
  __attribute__((section(".banner"), used))
  const char banner[32] = " Libdragon IPL3 " " Coded by Rasky ";
-@@ -194,11 +198,18 @@ static void rsp_bzero_init(bool bbplayer)
+@@ -194,11 +198,18 @@
  // Clear memory using RSP DMA. We use IMEM as source address, which
  // was cleared in mem_bank_init(). The size can be anything up to 1 MiB,
  // since the DMA would just wrap around in IMEM.
@@ -211,7 +212,7 @@ index 41e4d977..b9a5ab15 100644
      rdram |= 0xA0000000;
      bzero8((void*)rdram);
      if (size <= 8)
-@@ -215,7 +226,20 @@ void rsp_bzero_async(uint32_t rdram, int size)
+@@ -215,7 +226,20 @@
          while (*SP_DMA_FULL) {}
          *SP_RSP_ADDR = 0x1000;
          *SP_DRAM_ADDR = rdram; // this is automatically rounded down
@@ -232,7 +233,7 @@ index 41e4d977..b9a5ab15 100644
          size -= sz;
          rdram += sz;
      }
-@@ -254,110 +278,244 @@ void stage1pre(void)
+@@ -254,110 +278,251 @@
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -251,6 +252,9 @@ index 41e4d977..b9a5ab15 100644
  
 +#include "boot_capture.inc"
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
++#ifdef ACCU64_BOOT_IMEM
++#include "boot_imem_throughput_ipl3.inc"
++#endif
 +#include "boot_refresh_reset.inc"
 +#include "boot_debug_transport.inc"
 +#include "boot_refresh_divider_reset.inc"
@@ -348,6 +352,10 @@ index 41e4d977..b9a5ab15 100644
 +#ifdef ACCU64_BOOT_EPOCH
 +    if (capture && accu_ipl3_epoch_profile(profile))
 +        boot_epoch_publish();
++#endif
++#ifdef ACCU64_BOOT_IMEM
++    if (capture && boot_imem_profile(profile & ~EIT_REJECTED))
++        boot_imem_publish(profile);
 +#endif
 +    // Preserve the usual low boot words and keep just the snapshot out of the clear.
 +    rsp_bzero_init(bbplayer);
@@ -499,11 +507,12 @@ index 41e4d977..b9a5ab15 100644
 -        rsp_bzero_init(bbplayer);
 -        rsp_bzero_async(0xA0000400, memsize-0x400-TOTAL_RESERVED_SIZE);
 -    }
+-
+-    debugf("Total memory: ", memsize);
 +    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
 +    if (ipl2_resetType == 1 && (bbplayer || ri_in != 0))
 +        entropy_add(*RDRAM_ENTROPY_STATE);
- 
--    debugf("Total memory: ", memsize);
++
 +    clear_mapped_memory(bbplayer, memsize, ri_in, entry_count, entry_flags, trials);
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
@@ -544,7 +553,7 @@ index 41e4d977..b9a5ab15 100644
  
      // Fill boot information at beginning of DMEM. The rest of IMEM has been
      // cleared by now anyway. Notice that we also store BSS in IMEM, so the
-@@ -380,8 +538,31 @@ void stage1(void)
+@@ -380,8 +545,31 @@
  #endif
  
      // Wait until stage 2 is fully loaded into RDRAM

@@ -401,6 +401,7 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
 #include "boot_compare_return.inc"
 #include "boot_auto_mode_result.inc"
 #include "boot_application_budget_result.inc"
+#include "boot_imem_throughput_result.inc"
 
 /* Both arms start above the deadline. Writing zero must force the wait, while
  * retaining Count must pass straight through. Check the release value as well as
@@ -409,6 +410,10 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
 void accu_boot_count_test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
+    if (boot_imem_profile(profile)) {
+        boot_imem_result(result, profile);
+        return;
+    }
     if (profile == BCT_FORWARD || profile == BCT_REVERSE ||
         profile == BCT_STORES_FORWARD || profile == BCT_STORES_REVERSE) {
         count_compare_return_result(result, profile);
