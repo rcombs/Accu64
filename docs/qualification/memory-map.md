@@ -3915,17 +3915,16 @@ CPU clocks wide at H_SYNC 3093 and three at 2047.
 
 Pairs whose bounds lie wholly in the same RCP slot at the same CPU
 phase give +3 in both arms at phase 1, slot 0 in both waveforms. At
-2047, phase 4, slot 1 also gives +3 in both arms. Two resolved slots
-at 2047 give +3 enabled and zero paused. Phase 1, slot 8 has bounds
-of 432.000–432.923 CPU clocks enabled and 432.077–433.152 paused
+2047, phase 4, slot 1 also gives +3 in both arms. Two pairs in the
+same nominal RCP slot at 2047 give +3 enabled and zero paused. Phase 1,
+slot 8 has bounds of 432.000–432.923 CPU clocks enabled and 432.077–433.152 paused
 on the reverse boot. Phase 4, slot 2 has bounds of 423.408–424.050
 enabled on the forward boot and 423.581–423.647 paused on the reverse
 boot. All values are relative to the opening, with slot numbers
 taken modulo the 30-clock fetch period. The archive keeps the exact
 rational bounds and all boundary-straddling and unpaired intervals.
-The scope grades the quiet runs and the exact crossing endpoints.
-The specific crossing excess and equality between arms remain
-observational.
+Version 1 graded the quiet runs and the exact crossing endpoints,
+with crossing excess recorded as an observation.
 
 The a496 and m496 native replay bundles both complete the same two
 ROMs. Each gives zero excess in all 120 paused crossing visits,
@@ -3939,3 +3938,49 @@ The addressed request SHA-256 is
 The ROMs, replay manifests, Count and RI records, and exact per-slot
 comparisons are under
 `Accu64Validation/runs/sp-pause-horizontal-aperture-scoped/`.
+
+### SPA1 exact opening-relative grades
+
+The [version 2 scorer](../memory-map.md#sp-opcode-service-with-automatic-refresh-paused)
+passed both new direct cold boots at H_SYNC 3093 and 2047. The ROM
+resolved 202 of 240 crossings and the host decoder resolved 214,
+with no contradictions. All 48 quiet controls passed. Each resolved
+crossing checks the total and the individual Count taps. A three-clock
+excess first appears after tap 8 and is present at tap 16, terminal,
+drain and close. The projection takes its phase from the guarded DPC
+opening and enabled ROS1 witnesses.
+
+The aligned bounds explain the earlier H_SYNC 2047 phase 1, nominal
+RCP slot 8 contrast. The enabled interval lies at 21.43–21.83 half
+clocks within the `(21, 24]` return window. The paused interval lies
+at 20.22–20.59, before the window. The old phase 4 nominal slot 2
+comparison still has a boundary ambiguity. The scorer uses closed
+enclosures for both projections and leaves a visit ambiguous whenever
+a boundary tie admits both timings.
+
+On the final ROMs, a497 and m497 give zero excess on all paused arms
+and fail the guest aperture grade in both orders. The full packets
+show only aperture failures. The host resolves nine mismatches on
+a497 and eight on m497. The experimental a498 and m498 builds pass
+both ROMs and have no resolved host mismatches. Applying the stricter
+boundary convention to the earlier phase-500 packets yields seven
+and nine mismatches on the two parent builds. The all-suppressed
+unit mutation preserves the entry, first tap and terminal-to-drain
+bookends and fails the resolved grade.
+
+During qualification, SFI1 forward visit 256 failed on its post-body
+BANK bracket. The archived passing control and the failing packet
+have the same opening-relative entry, terminal, drain and closing
+stamps, at 44, 2641, 2791 and 2795 Count ticks. The earliest
+divergence is the after bracket. Its width increased from 33 to
+115 Count ticks. The old poll loaded its SDK timeout input between
+RI reads. The repaired poll preloads the timeout and warms the fixed
+scratch routine before the first Count stamp. The same SFI1 visit
+passes with its original body stamps and a 32-Count bracket. Both
+SFI1 orders complete all 285 visits, with no bracket wider than
+35 Count ticks. The original 112-Count limit applies.
+
+The addressed request SHA-256 is
+`34bd2a26382d476bbf0de6fe8cb47239e776cfe76acf27b5df758e3592123e54`.
+The exact ROMs, raw packets and per-visit grades are under
+`Accu64Validation/runs/sp-pause-edge-grade-scoped/`.
