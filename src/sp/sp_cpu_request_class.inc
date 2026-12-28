@@ -22,15 +22,6 @@ enum {
 
 static const uint8_t crc_taps[] = {16, 20, 22};
 
-struct crc_trace {
-    uint32_t edge[2], ri, prime[2][3], release[3], released, open[3], close[3], value;
-    uint32_t before[2], after[2], fence[3], fenced_word, irq[2], tail_word, tail_close, prep_backing, reserved;
-};
-struct crc_live {
-    uint32_t address, target, seed, prep, delay, origin, phase, prime[4], fence_address;
-    struct crc_trace trace;
-    uint64_t saved[8];
-};
 struct crc_row {
     uint32_t operation, role, layout, delay, phase, tap, flags, target, victim, source;
     uint32_t ri_before, ri_after, status, mem, dram, pc, pending, ack, sample, payload[2], polls;
@@ -46,8 +37,6 @@ struct crc_packet {
 
 #define CRC_REPORT (*(struct crc_packet *)ACCU_SCRATCH(probe_packet))
 #define CRC_LIVE (*(struct crc_live *)ACCU_SCRATCH(cache_pressure_live))
-
-extern const uint32_t crc_image[], crc_end[], crc_operation[], crc_release[], crc_close[];
 
 _Static_assert(CRC_CODE == ACCU_SCRATCH_BASE + ACCU_cache_pressure_code_OFFSET &&
     sizeof CRC_LIVE <= ACCU_cache_pressure_live_BYTES && sizeof CRC_REPORT <= ACCU_probe_packet_BYTES &&

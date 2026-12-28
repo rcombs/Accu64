@@ -7,7 +7,8 @@
     .set noat
     .section .rodata.sp_cpu_request_class_image,"a",@progbits
     .balign 32
-    .globl crc_image, crc_end, crc_operation, crc_release, crc_close
+    .globl crc_image, crc_end, crc_operation, crc_release, crc_close, crc_prep_read, crc_no_backing
+    .globl crc_finish, crc_capture_backing, crc_capture_backing_end
 
     .macro stamp first,middle,last
     mfc0    \first,$9
@@ -73,6 +74,7 @@ crc_image:
     sw      $t1,12($t8)
     lui     $t1,0x2000
     or      $t1,$t8,$t1
+crc_prep_read:
     lw      $t2,0($t1)
     sw      $t2,CRC_PREP_BACKING($a0)
 2:  andi    $t1,$t0,CRC_PREP_I_HOT
@@ -215,6 +217,7 @@ crc_close:
     lw      $t0,CRC_TARGET($a0)
     tags CRC_TAG_AFTER,$t0
     mtc0    $zero,$28
+crc_finish:
     b       .Lreturn
      move   $v0,$zero
 .Lbad:
@@ -232,4 +235,21 @@ crc_close:
      nop
     .balign 32
 crc_end:
+crc_no_backing:
+    or      $t2,$zero,$zero
+
+    /* Only DVP1 installs this continuation. The SP BREAK and tag
+       observation have closed the aperture. Sample the uncached
+       backing before any caller storage can displace the private line. */
+crc_capture_backing:
+    lw      $t0,CRC_SEED($a0)
+    lui     $t1,0x2000
+    or      $t0,$t0,$t1
+    .irp offset,0,4,8,12
+    lw      $t1,\offset($t0)
+    sw      $t1,CRC_VICTIM_BACKING+\offset($a0)
+    .endr
+    b       .Lreturn
+     nop
+crc_capture_backing_end:
     .set pop

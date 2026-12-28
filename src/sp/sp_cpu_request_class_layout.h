@@ -37,10 +37,30 @@
 #define CRC_TAIL_CLOSE 172
 #define CRC_PREP_BACKING 176
 #define CRC_SAVE 184
+#define CRC_VICTIM_BACKING 248
 
 /* Preparation flags. The two targets share an index for the D-cache miss. */
 #define CRC_PREP_D 1
 #define CRC_PREP_DIRTY 2
 #define CRC_PREP_I_HOT 4
+
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct crc_trace {
+    uint32_t edge[2], ri, prime[2][3], release[3], released, open[3], close[3], value;
+    uint32_t before[2], after[2], fence[3], fenced_word, irq[2], tail_word, tail_close, prep_backing, reserved;
+};
+
+struct crc_live {
+    uint32_t address, target, seed, prep, delay, origin, phase, prime[4], fence_address;
+    struct crc_trace trace;
+    uint64_t saved[8];
+};
+
+extern const uint32_t crc_image[], crc_end[], crc_operation[], crc_release[], crc_close[];
+extern const uint32_t crc_prep_read[], crc_no_backing[];
+extern const uint32_t crc_finish[], crc_capture_backing[], crc_capture_backing_end[];
+#endif
 
 #endif
