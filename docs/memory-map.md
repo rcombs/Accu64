@@ -1456,6 +1456,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cwm1.z64 2471 6
 python3 -B tools/check_cart_word_store_masks.py cold-a/raw.bin cold-b/raw.bin --json
 ```
 
+### Cartridge-issued SP store with a following load
+
+**#2471 CGT1** uses reciprocal selectors `0x08` and `0x09`. It runs
+a twelve-instruction cartridge image from offset zero of a 512-byte
+PI page. One optional independent SW to halted IMEM at `0xa4001a00`
+stays at the same instruction offset. A following LW or equivalent
+register move occupies either the next instruction or the slot after
+one NOP. The LW selects VI_CONTROL, disjoint halted DMEM at
+`0xa4000f6c`, or MI_VERSION. The store value and destination stay
+fixed across all three sources. A separate tail pair moves the SW
+between the two slots immediately before the closing MFC0 and
+uses matching NOP visits.
+[VR4300 User’s Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The warmed CWM1 caller uses the DPC Count origin and a bracketed
+rising RI BANK edge to cover all six opening phases with VI stopped.
+The two outer Count triplets give exact enclosure in CPU clocks.
+The entry, body and return taps retain raw Count resolution. Domain 1
+LAT changes between `0x40`, `0x41`, and `0x42` from the cached
+overlay. Pulse width, page size, release and Domain 2 stay fixed.
+The ROM checks both domains before and after every block and after
+restoration. It also scores the readback, guarded store, aperture
+and settled state. Timing contrasts are diagnostic.
+
+For each source, LAT and opening phase, subtract the standalone SW
+and LW costs from their joint timing. Repeat with the intervening NOP
+at the same opening. The matched sham retains its cartridge opcode
+fetches in both cases. The tail contrast compares SW-to-MFC0 with
+SW-to-NOP-to-MFC0 without another data request.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cgt1.z64 2471 8
+python3 -B tools/check_cart_sp_turn_gap.py cold-a/mailbox.bin cold-b/mailbox.bin --json
+```
+
 ### FST1 store width and cartridge fetch handoff
 
 **#2511 FST1** uses CPW1's warmed cached caller and RI opening.
