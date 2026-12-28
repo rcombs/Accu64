@@ -719,6 +719,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cache-b.z64 1355 25
 python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
 ~~~
 
+### Cartridge word service on both sides of RDRAM training
+
+BCW1 uses cold NTSC #1355 selectors `26` and `27` with the
+existing `ACCU64_BOOT_REFRESH_ORIGIN=2` diagnostic build. The
+first IPL3 Count has already been saved when Stage 1 reads the
+selector. The early visit runs before USB setup, Count reset,
+or RI programming. The late visit follows RDRAM training and
+refresh enable, before the loader's first SP clear. The loader
+publishes the trace to the preserved refresh slot.
+
+Both epochs install the same CPU loop at `0xa4001800`. Its
+seven instruction body, source and destination increments,
+and delay slot follow SCS1. It runs ALU, cartridge LW,
+independent local SW, and cartridge LW with dependent local
+SW arms. The writes land within guarded SP IMEM at `0xa4001c10`.
+The initial spans read 4, 16, or 64 words from one 512-byte
+page. A second start is 128 bytes before a page boundary.
+Its 64- and 192-word runs cross one and two boundaries.
+The visits match source, layout and trip count within each
+comparison. Both epochs record the SCS1 Domain 1 tuple
+and the PI and SP idle guards before scoring the stored words,
+checksum, intact instruction image, and drain.
+
+The paired Count taps retain both sides of the terminal and
+drain stamps without requiring an RDRAM-resident phase sampler.
+Report a one-CPU-clock uncertainty on each elapsed interval
+from the two unknown Count halves. Form per-word slopes and
+page-boundary contrasts separately within each boot epoch.
+The diagnostic observes elapsed loop service under this tuple.
+The first Count occurs after the development trampoline,
+whose original copy schedule is outside these apertures.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cart-early-a.z64 1355 26
+python3 -B tools/scope_mailbox.py select accu64.z64 cart-early-b.z64 1355 27
+python3 -B tools/check_boot_cart_word.py --check a/raw.bin --compare b/raw.bin
+~~~
+
+[Original-console qualification](qualification/boot.md#bcw1-cartridge-word-service-before-and-after-rdram-training)
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
