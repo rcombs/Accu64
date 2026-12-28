@@ -1927,3 +1927,4 @@ ID | Test | Run | Registration
 4038 | cpu.sp-store-hot-return-tail | [`srt_test`](../src/icache/ifetch_sp_store_return.inc#L242) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L638)
 4039 | rdram.cpu-sp-calibrated | [`cpu_sp_calibrated`](../src/rdram/rdram_cpu_sp_calibrated.c#L389) | [`rdram_cpu_sp_calibrated.c`](../src/rdram/rdram_cpu_sp_calibrated.c#L459)
 4040 | rcp.dbus-ready-reply-turn (CPU clocks) | [`ready_turn`](../src/contention/dbus_ready_turn.c#L410) | [`dbus_ready_turn.c`](../src/contention/dbus_ready_turn.c#L502)
+4042 | rdp.tagged-input-cut | [`tagged_inputs`](../src/rdp/rdp_tagged_input.c#L558) | [`rdp_tagged_input.c`](../src/rdp/rdp_tagged_input.c#L620)
