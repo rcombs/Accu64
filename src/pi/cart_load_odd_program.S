@@ -63,4 +63,45 @@ clo_blocks:
     clo_gap 1
     clo_gap 2
     .balign CDS_PAGE
+
+    .macro clo_edge load,cut
+    .balign CDS_PAGE
+9:
+    mfc0    $t2,$9
+    or      $v0,$s8,$zero
+    .if \cut == 0
+    jr      $s1
+    .else
+    nop
+    .endif
+    /* The observed opcode stays at word 3, including in the JR slot.
+       The independent consumer was initialized by the cached caller. */
+    .if \load
+    lw      $v1,0($s2)
+    .else
+    or      $v1,$gp,$zero
+    .endif
+    .if \cut
+    .rept \cut-1
+    nop
+    .endr
+    jr      $s1
+     nop
+    .endif
+    .org 9b+CLO_RESUME_OFFSET
+    /* Only the slot-to-cartridge arm executes this same-page redirect
+       target, then continues to the already warmed cached pad. */
+    jr      $s4
+     nop
+    .org 9b+CVS_COPY
+    .endm
+
+    .org clo_blocks+CLO_BASE_PAGES*CDS_PAGE
+    cvs_call clo_edge_runner,1,1
+    .org clo_edge_runner+CLO_EDGE_ROM_OFF
+    .irp cut,0,1,2,0
+    clo_edge 0,\cut
+    clo_edge 1,\cut
+    .endr
+    .balign CDS_PAGE
     .set pop

@@ -20,6 +20,9 @@ ROW_BYTES = ROW.size + REFERENCE.size
 TARGETS = {**SOURCES, "clock": (0xa4100010, 0x4b6d8971)}
 MASK = 0xffffff
 PHASES = range(6)
+EDGE_PROFILES = (16, 17)
+RETURNS = ("stream", "slot", "before-jr", "before-gap", "resumed")
+EDGE_CACHED = CACHED + 0xa0
 
 
 def visit_plan(stores):
@@ -33,6 +36,16 @@ def visit_plan(stores):
                    load=load, store=store, phase=phase, variant=variant)
 
 
+def edge_plan():
+    groups = [("cartridge", lat) for lat in range(0x40, 0x44)] + [("cached", 0x40)]
+    for route, lat in groups:
+        forms = RETURNS if route == "cartridge" else RETURNS[:-1]
+        for source, form, load, phase in product(TARGETS, forms, range(2), PHASES):
+            variant = load if form == "stream" else 21 + 2 * (RETURNS.index(form) - 1) + load
+            yield dict(route=route, lat=lat, source=source, form=form, gap=0, dependent=0,
+                       load=load, store=0, phase=phase, variant=variant)
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -43,14 +56,14 @@ def decode(data):
         raise ValueError("Truncated CLO1 header")
     magic, version, profile, expected, complete, flags, stride, rom, origin, *extra = HEADER.unpack_from(data)
     stores = profile in (14, 15)
-    plan = list(visit_plan(stores))
-    if (magic != b"CLO1" or version != 1 or profile not in (12, 13, 14, 15) or expected != len(plan)
+    plan = list(edge_plan() if profile in EDGE_PROFILES else visit_plan(stores))
+    if (magic != b"CLO1" or version != 1 or profile not in range(12, 18) or expected != len(plan)
             or complete > expected or stride != ROW_BYTES or len(data) != HEADER.size + complete * ROW_BYTES
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid CLO1 layout or selector")
     body = data[HEADER.size:]
     payloads = [body[offset:offset + ROW_BYTES] for offset in range(0, len(body), ROW_BYTES)]
-    rows = decode_rows(b"".join(row[:ROW.size] for row in payloads), plan, profile in (13, 15), "CLO1")
+    rows = decode_rows(b"".join(row[:ROW.size] for row in payloads), plan, profile in (13, 15, 17), "CLO1")
     for r, payload in zip(rows, payloads, strict=True):
         lo, first, hi, half, lo2, last, hi2, half2 = REFERENCE.unpack_from(payload, ROW.size)
         r["clock_reference"] = ((lo, first, hi, half), (lo2, last, hi2, half2))
@@ -102,13 +115,14 @@ def check(packet):
             or packet["dmem"][0] != packet["dmem"][1] or packet["rom"] % 512
             or not 0x10000000 <= packet["rom"] < 0x14000000):
         raise ValueError(f"CLO1 incomplete or rejected by ROM, flags {packet['flags']:#x}")
-    active = 2 if packet["profile"] >= 14 else 4
+    active = 2 if packet["profile"] in (14, 15) else 4
     for i, timing in enumerate(packet["active"]):
         if timing != ((0x40 + i, *DOM1[1:], *packet["original"][4:]) if i < active else (0,) * 8):
             raise ValueError(f"CLO1 incorrect LAT state at index {i}")
     for r in packet["rows"]:
         address, value = TARGETS[r["source"]]
-        entry = CACHED if r["route"] == "cached" else packet["rom"] + 0xa0000000 + r["variant"] * 512
+        cached_entry = CACHED if r.get("form", "stream") == "stream" else EDGE_CACHED
+        entry = cached_entry if r["route"] == "cached" else packet["rom"] + 0xa0000000 + r["variant"] * 512
         settled = tuple(STORE_VALUE if r["store"] and i == 2 else 0xd04a1e83 ^ (0x231 * i) for i in range(8))
         word = r["reads"][1]
         sample = r.get("clock_sample")
@@ -124,9 +138,12 @@ def check(packet):
 
 
 def contrasts(packet):
+    if packet["profile"] in EDGE_PROFILES:
+        yield from edge_contrasts(packet)
+        return
     index = {}
     fields = ("route", "lat", "source", "phase")
-    stores = packet["profile"] >= 14
+    stores = packet["profile"] in (14, 15)
     for r in packet["rows"]:
         key = tuple(r[field] for field in fields)
         index.setdefault(key, {})[r["gap"], r["store"] if stores else r["dependent"], r["load"]] = r
@@ -147,6 +164,38 @@ def contrasts(packet):
             result["gaps"].append(pair)
         if not stores:
             result["shifted_load"] = signed(result["gaps"][1]["load"], result["gaps"][0]["load"])
+        yield result
+
+
+def edge_contrasts(packet):
+    fields = ("route", "lat", "source", "phase")
+    groups = {}
+    for row in packet["rows"]:
+        key = tuple(row[field] for field in fields)
+        groups.setdefault(key, {}).setdefault(row["form"], {})[row["load"]] = row
+    for key, forms in groups.items():
+        cohort = [row for pair in forms.values() for row in pair.values()]
+        age = aperture(cohort)
+        result = dict(zip(fields, key), bank_age=age, forms={})
+        for form, pair in forms.items():
+            if set(pair) != {0, 1}:
+                continue
+            sham, load = pair[0], pair[1]
+            guarded = bool(age and all(valid_row(r, packet["origin"]) and clock_ok(r, packet["origin"])
+                                       for r in pair.values()))
+            sample = load.get("clock_sample")
+            guarded &= sample is None or sample["aperture"] is not None
+            result["forms"][form] = dict(valid=guarded, load=signed(load, sham) if guarded else None,
+                                         sham_clocks=sham["clocks"], clock_sample=sample)
+        baseline = result["forms"].get("stream")
+        if baseline and baseline["valid"]:
+            for form in result["forms"].values():
+                if form["valid"]:
+                    form["sham_minus_stream"] = form["sham_clocks"] - baseline["sham_clocks"]
+                    form["load_minus_stream"] = {k: v - baseline["load"][k] for k, v in form["load"].items()}
+                    if baseline["clock_sample"] is not None:
+                        form["projection_minus_stream"] = (form["clock_sample"]["projections"][0]
+                                                           - baseline["clock_sample"]["projections"][0])
         yield result
 
 

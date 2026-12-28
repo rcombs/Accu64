@@ -318,7 +318,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
         cgt_run(result, profile);
         return;
     }
-    if (profile >= CLO_FORWARD && profile <= CLO_STORE_REVERSE) {
+    if (profile >= CLO_FORWARD && profile <= CLO_EDGE_REVERSE) {
         clo_run(result, profile);
         return;
     }
@@ -406,6 +406,7 @@ static const struct accu_parameter_range cpw_ranges[] = {
     {CTP_FORWARD, CTP_REVERSE, 1, "SP store with zero to four NOPs before a cartridge-issued load"},
     {CLO_FORWARD, CLO_REVERSE, 1, "Odd PI LAT load return, opcode position and integer dependency"},
     {CLO_STORE_FORWARD, CLO_STORE_REVERSE, 1, "Odd PI LAT load return with a preceding IMEM store"},
+    {CLO_EDGE_FORWARD, CLO_EDGE_REVERSE, 1, "Cartridge load at a return or PI resumption edge"},
 };
 static const struct accu_parameters cpw_parameters = {
     .ranges = cpw_ranges, .range_count = sizeof cpw_ranges / sizeof *cpw_ranges,

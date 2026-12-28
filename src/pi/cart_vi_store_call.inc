@@ -1,4 +1,4 @@
-    .macro cvs_call runner,anchor=0
+    .macro cvs_call runner,anchor=0,landing=0
     .globl \runner,\runner\()_end
 \runner:
     addiu   $sp,$sp,-96
@@ -32,6 +32,10 @@
     lw      $t8,CVS_VALUES+12($s0)
     .endif
     lw      $a1,CVS_ENTRY($s0)
+    .if \landing
+    lw      $s1,CLO_REDIRECT($s0)
+    lw      $s4,CLO_HOT_PAD($s0)
+    .endif
     nop
 
     /* Warm the same code lines for both issuers. No stack access falls
@@ -41,8 +45,13 @@
     lw      $t0,CVS_WORK_BYTES+16($s0)
     .endif
     li      $t0,CPW_CODE
+    .if \landing
+    cache   0x14,CLO_EDGE_COPY_OFF($t0)
+    cache   0x14,CLO_EDGE_COPY_OFF+32($t0)
+    .else
     cache   0x14,CPW_COPY_OFF($t0)
     cache   0x14,CPW_COPY_OFF+32($t0)
+    .endif
     addiu   $t1,$t0,\runner\()_end-\runner
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -88,7 +97,11 @@
     nop
     mfc0    $t3,$9
     jalr    $a1
+    .if \landing
+     move   $a2,$gp
+    .else
      nop
+    .endif
     mfc0    $t5,$9
     nop
     nop
@@ -161,6 +174,21 @@
     sw      $t3,12($a0)
     jr      $ra
      sw     $t2,8($a0)
+    .endif
+    .if \landing
+    /* Twelve executed words from the body entry through the pad's JR
+       slot in every form. Stamp the first warm instruction before
+       the compensating NOPs. The runner warms all three pad lines. */
+    .org \runner+CLO_PAD_OFFSET
+    .irp padding,5,3,2
+    mfc0    $t4,$9
+    .rept \padding
+    nop
+    .endr
+    jr      $ra
+     nop
+    .balign CLO_PAD_STRIDE
+    .endr
     .endif
     .balign 32
 \runner\()_end:
