@@ -689,7 +689,7 @@ python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
 ### Cache work during the loader PI transfers
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold NTSC #1355
-`24` or `25` for BCD1 v9. The selectors use the same image and retain the
+`24` or `25` for the cache drain ledger. Both selectors retain the
 zero and 900-Count application waits and forward BANK check from v8.
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=1` and use `22` or `23` for the
 original v8 loader.
@@ -717,6 +717,31 @@ the intervals for comparison across independent boots.
 python3 -B tools/scope_mailbox.py select accu64.z64 cache-a.z64 1355 24
 python3 -B tools/scope_mailbox.py select accu64.z64 cache-b.z64 1355 25
 python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
+~~~
+
+#### BANK rate and PIF return phase on one boot
+
+The current diagnostic selector `24` exports BCD1 v10, with the v9 cache
+drain ledger followed by the settled SBP1 read train. Selector `25` still
+exports v9. The loader records both BANK groups before the application's
+startup services run. After the ELF register snapshot and the SDK's SI
+acknowledgement, the warmed SBP1 sampler reads `0xbfc007fc` on 13 visits
+before the boot probes or controller initialization. The normal Stage 3
+boot-end operation precedes the train. Its age is bounded by Stage 3 entry
+and the post-drain Count witness. The train uses read-only PIF and SI
+accesses.
+
+Use the same selected ROM on independent direct cold boots. The decoder
+projects every later serial return residue through the interval from the
+same-PC Compare controls. It preserves both old Count halves and reports
+the first IPL3 Count only after computing those constraints. The video
+rate is inferred from BANK markers in both groups. Expressing the rate in
+Hz assumes the nominal master oscillator. The serial phase and signed
+whole-period comparisons are observations. The guest checks the sampler
+chronology, exact opening gates, idle SI and returned word.
+
+~~~sh
+python3 -B tools/analyze_boot_joint_phase.py a.bin b.bin c.bin d.bin
 ~~~
 
 ### Cartridge word service on both sides of RDRAM training
