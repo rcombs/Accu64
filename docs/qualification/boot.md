@@ -869,6 +869,34 @@ signed aliases, and exact request revision are in
 `Accu64Validation/runs/boot-joint-serial-divider-7f8a674fefeb-scoped/`.
 [Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
 
+#### Same-boot serial phase with continuous Count
+
+Four independent direct SummerCart64 NTSC Expansion Pak cold boots
+passed #1355 selector `31` on the same ROM with a four-port neutral
+seed. Each boot measured a 30-Count interval across the checked NOP
+in the original Count-write slot. Each complete SBP1 train fixes one
+reply residue in the original Count epoch. The first IPL3 Count does
+not enter either the serial phase estimate or the BANK fit.
+
+| Boot | First IPL3 Count | Serial residue (CPU clocks mod 96) | First tap after grid edge (CPU clocks) | BANK-only rate (Hz) |
+| --- | ---: | ---: | ---: | ---: |
+| A | 7,771,665 | 38 | 28–29 | 48,681,365.559–48,681,632.318 |
+| B | 7,771,660 | 30 | 26–27 | 48,681,375.923–48,681,613.527 |
+| C | 7,771,651 | 12 | 26–27 | 48,681,376.007–48,681,622.870 |
+| D | 7,771,651 | 12 | 26–27 | 48,681,372.840–48,681,610.364 |
+
+The selector `24` reset control passed with late residue 84 and
+original-epoch candidates 78–82 across a 29–31 Count bridge. Stock
+compact #1355 reported MATCH. The diagnostic loader matches the
+preceding BCD1 build through the first Count tap. The stock loader
+matches byte for byte. The phase estimates apply to the settled
+read train and leave any earlier serial-grid shift unobserved.
+
+The exact ROMs, raw captures, per-boot rate and phase constraints,
+request revision, and decoder are in
+`Accu64Validation/runs/boot-serial-single-epoch-99164e1b0b55-scoped/`.
+[Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
+
 #### BCW1 cartridge word service before and after RDRAM training
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots
