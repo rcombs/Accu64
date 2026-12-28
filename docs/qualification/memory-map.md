@@ -2659,6 +2659,45 @@ ROMs, raw packets and matched comparisons are in
 `Accu64Validation/runs/sp-adjacent-cart-word-d7cb50439803-scoped/`.
 [Fixture and decoder](../memory-map.md#adjacent-sp-store-and-cartridge-word-read)
 
+### Odd PI latency and the next SP-resident instruction
+
+The direct SC64 SOR1 scope at #4055 uses the stock-header ROM
+and writes the four Domain 1 LAT settings at runtime. The
+same load PC and cart word are used for each geometry. The
+intended SP instruction bank runs all six DPC-origin phases.
+The other bank repeats the geometry in both Count halves
+at a common RCP residue. Both direct boots passed all 1,408
+visits with identical durations and intersecting BANK brackets.
+The complete closing triplets clear the lower bound of the
+next fitted opportunity by at least 1,033 Count. All 88
+compact packet aperture and timing pairs match the full sweep.
+The compact Default dispatch passed in 110.600 ms from USB
+command to guest test end. The SAC1 holdout reproduces all 312
+timing tuples from its published reciprocal control.
+
+On the calibrated SummerCart64, an immediate dependent store
+or integer use adds three CPU clocks per trip for both
+`41−40` and `43−42`. The preceding straight and delay-slot
+stores, immediately following independent store, and one-slot
+gapped dependent consumers add zero for either odd step. All
+cart-load arms add three for `42−40`. The one-trip pair tap
+sees the immediate-dependent increase as one or two Count
+ticks, with the exact value determined by phase.
+
+Pinned ares a498 and Mupen m502 add three clocks per trip for
+both odd steps in all cart-load arms. Both also have an
+internal one-Count mismatch in the gapped store-only control
+while keeping its enclosing clocks. The hardware's immediate
+dependent-use cost would add 1,512 Count to a 1,008-word copy,
+consistent with the independent BCD1 LAT +1 observation of
+1,491–1,603 Count across the early startup path.
+
+The addressed request SHA-256 is
+`a9a140bc27d78883c7966db9e57e2326bab1700150679ed87061529e1ed98e70`.
+ROMs, raw packets, aperture comparisons and controls are in
+`Accu64Validation/runs/sp-cart-odd-return-a52dec4b-scoped/`.
+[Fixture and decoder](../memory-map.md#odd-pi-latency-and-the-next-sp-resident-instruction)
+
 ## Reciprocal VI origin during uncached RDRAM fetch
 
 Two independent direct SummerCart64 cold boots ran ROM
