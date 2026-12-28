@@ -1292,6 +1292,39 @@ same relay with the next Watch disabled, isolating the additional
 next-store exception. The handler adds no SI transactions. The
 timing curves are observational.
 
+#### Early reply phase reference
+
+Selectors `0x40`–`0x5b` add two Watches between the DMEM tail and
+the original PIF store. The first catches the ordinary read at
+`0xa40015c8`. It rearms the write Watch on physical granule
+`0x1fc007f0` for the store at `0xa40015d0`, two instructions after
+the read. That store then rearms the original `0xa40015ec` store
+and `0xa4001600` read sequence. The first-vector Count at
+`0xa40015d0` is the candidate reply anchor. The separate
+`0x60`–`0x7b` controls omit the two early Watches and use the
+same store and read handler.
+
+Each range is ordered by read-handler Count target
+(896, 960, 992, 1,024, 1,056, 1,088, 1,152). Within a row, the
+store-handler targets are 2,460, 2,472, 2,484 and 2,496 Count.
+Both deadlines are relative to the first-vector stamp of that
+handler. The captured body includes the fixed exit work. The
+closing `MFC0 Count` precedes four instructions and then ERET.
+The vector and handler are warm after the initial DMEM-tail Watch.
+The chain retains raw Count, Cause, EPC and Status below the IPL3
+clear. The handler touches only the fixture's scratch and CP0.
+The stock access at every watched EPC reissues.
+[VR4300 Watch registers §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
+
+Compare the candidate anchor with the actual store and read
+exit ages. Match on measured store-handler duration before
+interpreting differences near the transition. A Watch before
+the anchor can move the original read, so use the unanchored
+visitors and prior short and long guards to check that effect.
+The ROM scores the precise Watch chain, bounded handler waits,
+clean disarm and the existing warm Count witness. Phase and
+elapsed-time contrasts remain observational.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
