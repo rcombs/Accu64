@@ -1,0 +1,38 @@
+#ifndef ACCU64_SP_SUSTAINED_MIXED_LAYOUT_H
+#define ACCU64_SP_SUSTAINED_MIXED_LAYOUT_H
+
+#include "sp_cpu_timing_layout.h"
+#include "rdram_fixtures.h"
+
+#define SMX_RUNNER (ACCU_SCRATCH_BASE + SCT_CODE_OFFSET)
+#define SMX_LIVE_OFFSET (SCT_CODE_OFFSET + SCT_RUNNER_BYTES)
+#define SMX_TARGET 0xa4001100
+#define SMX_DATA 0xa4001f00
+#define SMX_PREFIX 64
+#define SMX_GROUP 96
+#define SMX_TAIL 64
+#define SMX_UNROLLED_MAX 16
+#define SMX_IMAGE_BYTES (SMX_PREFIX + SMX_UNROLLED_MAX * SMX_GROUP + SMX_TAIL)
+#define SMX_A 0x13579bdf
+#define SMX_B 0x2468ace1
+#define SMX_LO 0x8b51d2ff
+#define SMX_HI 0x02c03a92
+
+#define SMX_SAVE 0
+#define SMX_ORIGIN 72
+#define SMX_PHASE 76
+#define SMX_GATE 80
+#define SMX_GROUPS 84
+#define SMX_OPEN 88
+#define SMX_CLOSE 100
+#define SMX_LAND 112
+#define SMX_TERMINAL 116
+#define SMX_DRAIN 120
+#define SMX_TRIPS 124
+#define SMX_MISMATCH 128
+#define SMX_RESULT_LO 132
+#define SMX_RESULT_HI 136
+#define SMX_DONE 140
+#define SMX_LIVE_BYTES 144
+
+#endif

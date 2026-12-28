@@ -274,6 +274,7 @@ static void grade(bool reverse)
 #include "sp_store_read.inc"
 #include "sp_local_read_write.inc"
 #include "sp_redirect_multiply.inc"
+#include "sp_sustained_mixed.inc"
 
 static void test(struct accu_result *result)
 {
@@ -323,6 +324,10 @@ static void test(struct accu_result *result)
     }
     if (profile == SRM_FORWARD || profile == SRM_REVERSE) {
         srm_run(result, profile);
+        return;
+    }
+    if (profile == SMX_FORWARD || profile == SMX_REVERSE) {
+        smx_run(result, profile);
         return;
     }
     accu_probe_clear_buffers(&PACKET, sizeof PACKET);
@@ -379,6 +384,7 @@ static const struct accu_parameter_range ranges[] = {
     {SRI_FORWARD, SRI_REVERSE, 1, "SP paired store and read composition in forward or reverse order"},
     {LRW_FORWARD, LRW_REVERSE, 1, "SP local load and store in forward or reverse order"},
     {SRM_FORWARD, SRM_REVERSE, 1, "SP redirect and multiply overlap in forward or reverse order"},
+    {SMX_FORWARD, SMX_REVERSE, 1, "Cold sustained IMEM groups in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};
