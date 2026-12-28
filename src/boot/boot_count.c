@@ -404,6 +404,7 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
 #include "boot_imem_throughput_result.inc"
 #if ACCU64_BOOT_IMEM_ENABLED
 #include "boot_sp_data_turns_result.inc"
+#include "boot_sp_absent_read_result.inc"
 #endif
 
 /* Both arms start above the deadline. Writing zero must force the wait, while
@@ -414,6 +415,10 @@ void accu_boot_count_test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
 #if ACCU64_BOOT_IMEM_ENABLED
+    if (car_profile(profile)) {
+        boot_sp_absent_read_result(result, profile);
+        return;
+    }
     if (boot_sp_data_turns_profile(profile)) {
         boot_sp_data_turns_result(result, profile);
         return;

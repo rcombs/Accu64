@@ -4,6 +4,7 @@
 #endif
 #ifdef ACCU64_BOOT_IMEM
 #include "boot_sp_data_turns_bank.inc"
+#include "boot_sp_absent_read_bank.inc"
 #endif
 enum { REFRESH_SAMPLE_GAP = 197 };
 extern __attribute__((far)) void boot_debug_publish(void);
@@ -15,6 +16,10 @@ static void boot_refresh_enable(uint32_t enable, unsigned memory_size,
     const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
     const uint32_t profile = count->magic;
 #ifdef ACCU64_BOOT_IMEM
+    if (car_profile(profile)) {
+        boot_sp_absent_read_enable(profile, memory_size, enable);
+        return;
+    }
     if (boot_sp_data_turns_profile(profile)) {
         boot_sp_data_turns_enable(profile, memory_size, enable);
         return;

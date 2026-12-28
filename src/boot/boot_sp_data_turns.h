@@ -8,6 +8,8 @@
 #define BST_FACTOR_RAM_REVERSE 0x38
 #define BST_FACTOR_DMEM_FORWARD 0x39
 #define BST_FACTOR_DMEM_REVERSE 0x3a
+#define CAR_FORWARD 0x3b
+#define CAR_REVERSE 0x3c
 
 /* The assembler image, and four local guard/data words immediately after it. */
 #define BST_CODE_BYTES 0x90
@@ -72,12 +74,12 @@ struct bst_factor_trace {
 
 static inline bool boot_sp_data_turns_profile(unsigned profile)
 {
-    return profile - BST_FORWARD <= BST_FACTOR_DMEM_REVERSE - BST_FORWARD;
+    return profile - BST_FORWARD <= CAR_REVERSE - BST_FORWARD;
 }
 
 static inline bool bst_factor_profile(unsigned profile)
 {
-    return profile >= BST_FACTOR_RAM_FORWARD;
+    return profile - BST_FACTOR_RAM_FORWARD <= BST_FACTOR_DMEM_REVERSE - BST_FACTOR_RAM_FORWARD;
 }
 
 static inline unsigned bst_visits(unsigned profile)

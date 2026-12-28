@@ -25,7 +25,7 @@ diff --git a/boot/Makefile b/boot/Makefile
 +OBJS += build/boot_refresh_divider.o
 +endif
 +ifneq ($(filter -DACCU64_BOOT_IMEM,$(ACCU64_BOOT_CFLAGS)),)
-+OBJS += build/boot_imem_throughput_program.o build/boot_sp_data_turns_program.o
++OBJS += build/boot_imem_throughput_program.o build/boot_sp_data_turns_program.o build/boot_sp_absent_read_program.o
  endif
  
  all: $(IPL3_ROM)
