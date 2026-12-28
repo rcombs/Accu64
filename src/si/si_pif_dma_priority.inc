@@ -2,12 +2,14 @@
 #include "si_pif_dma_priority_layout.h"
 
 #define PDA_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.470.si_pif_dma_priority")))
+#define PTR_DATA __attribute__((section(".rodata.accu64.after_scopes.final.470.si_pif_dma_priority")))
 
 /* PDA1. Keep the PIF command byte idle and change ordinary data only.
    Each visit measures a single choice of device state, CPU use or RAM
    visibility. The raw SI interrupt is shared by the two access types. */
 enum {
     PDA_ID = 4035, PDA_MAGIC = 0x50444131, PDA_REVERSE = 2, PDA_LIMIT = 736,
+    PTR_ID = 4052, PTR_MAGIC = 0x50545231,
     PDA_EARLY = 48, PDA_LATE = 12288,
 };
 enum {
@@ -452,6 +454,120 @@ static PDA_TEXT unsigned pda_plan(struct pda_plan *plan, bool compact)
     return n;
 }
 
+static PDA_TEXT void ptr_reads(struct pda_plan *plan, unsigned *n, unsigned dma,
+                              const uint16_t *ages, unsigned count, unsigned phase)
+{
+    for (unsigned i = 0; i < count; ++i)
+        for (unsigned geometry = 0; geometry < 2; ++geometry) {
+            pda_add(plan, n, PDA_IDLE, PDA_LW, ages[i], geometry, phase);
+            pda_add(plan, n, dma, PDA_LW, ages[i], geometry, phase);
+        }
+}
+
+static PDA_TEXT void ptr_terminal(struct pda_plan *plan, unsigned *n, unsigned dma,
+                                 const uint16_t *ages, unsigned count, unsigned phase)
+{
+    for (unsigned i = 0; i < count; ++i) {
+        pda_add(plan, n, dma, PDA_STATUS, ages[i], 0, phase);
+        pda_add(plan, n, dma, PDA_MI, ages[i], 0, phase);
+    }
+}
+
+static PDA_TEXT void ptr_collisions(struct pda_plan *plan, unsigned *n, unsigned dma,
+                                   const uint16_t *ages, unsigned count, unsigned phase)
+{
+    for (unsigned i = 0; i < count; ++i)
+        for (unsigned geometry = 0; geometry < 2; ++geometry)
+            pda_add(plan, n, dma, PDA_SW, ages[i], geometry, phase);
+}
+
+static PDA_TEXT void ptr_write_probe(struct pda_plan *plan, unsigned *n, unsigned first,
+                                    unsigned second, unsigned age, unsigned geometry,
+                                    unsigned phase, unsigned probe)
+{
+    plan[(*n)++] = (struct pda_plan){.first = first, .second = second, .age = age,
+        .geometry = geometry, .phase = phase, .after = probe, .after_age = 192,
+        .after_geometry = geometry};
+}
+
+/* Count ages select the same installed worker at two serial phases.
+   The primary sweeps never add a second in-flight observer. DMA-first
+   stores in the release window run only with an inherited sticky bit. */
+static PDA_TEXT unsigned ptr_plan(struct pda_plan *plan, bool compact, bool inherited)
+{
+    static const uint16_t rd_idle[] PTR_DATA = {6384, 6432, 6480, 6528, 6576, 6624, 6672, 6720, 6768, 6816, 7680};
+    static const uint16_t wr_idle[] PTR_DATA = {2304, 2352, 2400, 2448, 2496, 2544, 2592, 2640, 2688, 2736};
+    static const uint16_t rd_read[] PTR_DATA = {
+        6528, 6720, 6912, 7296, 7680, 7872, 7968, 8016, 8064, 8112, 8160, 8208, 8256, 8304, 8352, 8448,
+    };
+    static const uint16_t wr_read[] PTR_DATA = {
+        2304, 2496, 2592, 2688, 2736, 2784, 2832, 2880, 2928, 2976, 3024, 3072, 3120, 3168, 3264,
+    };
+    static const uint16_t rd_publish[] PTR_DATA = {5088, 5184, 5232, 5280, 5328, 5376, 5424, 5472, 5520};
+    static const uint16_t rd_write[] PTR_DATA = {
+        6432, 6528, 6624, 6720, 6768, 6816, 6912, 7008, 7200, 7488, 7680, 7872, 8064, 8256,
+    };
+    static const uint16_t wr_write[] PTR_DATA = {2304, 2400, 2448, 2496, 2544, 2592, 2640, 2688, 2736, 2784};
+    static const uint16_t protected_write[] PTR_DATA = {PDA_EARLY, PDA_LATE};
+    static const uint16_t reversal[] PTR_DATA = {96, 1536, 1824, 2016, 2208, 3072};
+    _Static_assert(2 * (4 * (PDA_COUNT(rd_read) + PDA_COUNT(wr_read)) +
+                       2 * (PDA_COUNT(rd_idle) + PDA_COUNT(wr_idle) + PDA_COUNT(rd_publish) +
+                            PDA_COUNT(rd_write) + PDA_COUNT(wr_write)) +
+                       4 * PDA_COUNT(reversal) + 48) < PDA_LIMIT,
+                   "PTR1 schedule fits the PDA trace workspace");
+
+    unsigned n = 0;
+    pda_dma_first(plan, &n, PDA_EARLY, 0, true, false);
+    pda_dma_first(plan, &n, PDA_LATE, 0, true, false);
+    if (compact) {
+        const uint16_t rd = 7680, wr = 2736;
+        ptr_reads(plan, &n, PDA_RD, &rd, 1, 24);
+        ptr_reads(plan, &n, PDA_WR, &wr, 1, 24);
+        ptr_terminal(plan, &n, PDA_RD, &rd, 1, 24);
+        ptr_terminal(plan, &n, PDA_WR, &wr, 1, 24);
+        pda_add(plan, &n, PDA_RD, PDA_RAM, rd, 0, 24);
+        pda_add(plan, &n, PDA_SW, PDA_RD, 96, 0, 0);
+        pda_add(plan, &n, PDA_SW, PDA_WR, 3072, 1, 0);
+        pda_add(plan, &n, PDA_LW, PDA_RD, 96, 0, 24);
+        pda_add(plan, &n, PDA_LW, PDA_WR, 96, 0, 24);
+        return n;
+    }
+
+    /* Protected clear-latch controls stay at the parent's early and
+       settled openings. No new ambiguous write can create an error. */
+    for (unsigned phase = 0; phase <= 24; phase += 24) {
+        ptr_reads(plan, &n, PDA_RD, rd_read, PDA_COUNT(rd_read), phase);
+        ptr_reads(plan, &n, PDA_WR, wr_read, PDA_COUNT(wr_read), phase);
+        ptr_terminal(plan, &n, PDA_RD, rd_idle, PDA_COUNT(rd_idle), phase);
+        ptr_terminal(plan, &n, PDA_WR, wr_idle, PDA_COUNT(wr_idle), phase);
+        for (unsigned i = 0; i < PDA_COUNT(rd_publish); ++i)
+            pda_add(plan, &n, PDA_RD, PDA_RAM, rd_publish[i], 0, phase);
+        for (unsigned dma = PDA_RD; dma <= PDA_WR; ++dma) {
+            ptr_collisions(plan, &n, dma, protected_write, PDA_COUNT(protected_write), phase);
+            for (unsigned i = 0; i < PDA_COUNT(reversal); ++i)
+                for (unsigned geometry = 0; geometry < 2; ++geometry)
+                    pda_add(plan, &n, PDA_SW, dma, reversal[i], geometry, phase);
+            ptr_write_probe(plan, &n, PDA_SW, dma, 96, 0, phase, PDA_LW);
+            ptr_write_probe(plan, &n, PDA_SW, dma, 3072, 1, phase, PDA_LW);
+            pda_add(plan, &n, PDA_LW, dma, 96, 0, phase);
+            pda_add(plan, &n, PDA_LW, dma, 1536, 1, phase);
+        }
+        if (!inherited)
+            continue;
+        ptr_collisions(plan, &n, PDA_RD, rd_write, PDA_COUNT(rd_write), phase);
+        ptr_collisions(plan, &n, PDA_WR, wr_write, PDA_COUNT(wr_write), phase);
+        for (unsigned geometry = 0; geometry < 2; ++geometry) {
+            ptr_write_probe(plan, &n, PDA_RD, PDA_SW, 6624, geometry, phase, PDA_LW);
+            ptr_write_probe(plan, &n, PDA_WR, PDA_SW, 2544, geometry, phase, PDA_LW);
+        }
+        ptr_write_probe(plan, &n, PDA_RD, PDA_SW, 6624, 0, phase, PDA_STATUS);
+        ptr_write_probe(plan, &n, PDA_RD, PDA_SW, 6624, 0, phase, PDA_RAM);
+        ptr_write_probe(plan, &n, PDA_WR, PDA_SW, 2544, 0, phase, PDA_STATUS);
+        ptr_write_probe(plan, &n, PDA_WR, PDA_SW, 2544, 0, phase, PDA_MI);
+    }
+    return n;
+}
+
 static unsigned pda_rcp_phase(const uint32_t open[3])
 {
     return (2 * ((open[0] - PDA_REPORT.origin) % 3) + pda_half(open)) % 6;
@@ -489,6 +605,50 @@ static PDA_TEXT void pda_check_early_reads(void)
     }
 }
 
+static PDA_TEXT void ptr_check_release(void)
+{
+    const struct pda_row *quiet[2][2][2] = {0};
+    for (unsigned i = 0; i < PDA_REPORT.count; ++i) {
+        const struct pda_row *const r = &PDA_REPORT.rows[i];
+        if (r->first == PDA_IDLE && r->second == PDA_LW && (r->age == 7680 || r->age == 2736))
+            quiet[r->age == 2736][r->phase != 0][r->geometry] = r;
+    }
+    for (unsigned i = 0; i < PDA_REPORT.count; ++i) {
+        struct pda_row *const r = &PDA_REPORT.rows[i];
+        const bool read = r->first == PDA_RD && r->age == 7680;
+        const bool write = r->first == PDA_WR && r->age == 2736;
+        if (read || write) {
+            /* These cuts lie after SI completion and before the CPU
+               reply reaches its isolated duration in either phase. */
+            const struct pda_row *const control = quiet[write][r->phase != 0][r->geometry];
+            const uint32_t value = r->slot[1].value;
+            if ((r->second == PDA_STATUS && (value & (SI_BUSY | SI_INTERRUPT)) != SI_INTERRUPT) ||
+                (r->second == PDA_MI && !(value & MI_SI))) {
+                r->flags |= PDA_CONTROL;
+            } else if (r->second == PDA_LW) {
+                if (!control || control->flags || r->flags ||
+                    pda_rcp_phase(control->slot[1].open) != pda_rcp_phase(r->slot[1].open)) {
+                    r->flags |= PDA_CONTROL;
+                } else if (pda_use_clocks(&r->slot[1]) - pda_use_clocks(&control->slot[1]) < 512) {
+                    r->flags |= PDA_CPU_DELAY;
+                }
+                if (write && value != pda_word(PDA_TARGET + r->geometry, true))
+                    r->flags |= PDA_DATA_ERROR;
+            }
+        }
+        if (r->second == PDA_SW && pda_dma(r->first)) {
+            const unsigned word = pda_target(r, 1);
+            if ((r->age == PDA_LATE && (r->held || r->pif[word] != PDA_TAG)) ||
+                (r->age == PDA_EARLY && !(PDA_REPORT.saved_si & SI_ERROR) && !r->held))
+                r->flags |= PDA_CONTROL;
+        }
+        if (r->first == PDA_SW && pda_dma(r->second) &&
+            ((r->age == 96 && !r->held) || (r->age == 3072 && r->held)))
+            r->flags |= PDA_CONTROL;
+        PDA_REPORT.flags |= r->flags;
+    }
+}
+
 static PDA_TEXT void pda_capture(struct accu_result *result)
 {
     PDA_REPORT.elapsed = count_now() - PDA_REPORT.elapsed;
@@ -513,11 +673,12 @@ static PDA_TEXT void pda_capture(struct accu_result *result)
     }
     if (PDA_REPORT.flags)
         accu_exact(result, PDA_REPORT.flags, 0);
-    accu_probe_capture(PDA_ID, &PDA_REPORT, offsetof(struct pda_packet, rows) +
+    accu_probe_capture(PDA_REPORT.magic == PTR_MAGIC ? PTR_ID : PDA_ID,
+                       &PDA_REPORT, offsetof(struct pda_packet, rows) +
                        PDA_REPORT.count * sizeof(struct pda_row));
 }
 
-static PDA_TEXT void pda_test(struct accu_result *result)
+static PDA_TEXT void pda_run(struct accu_result *result, bool turnaround)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -532,14 +693,16 @@ static PDA_TEXT void pda_test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     struct pda_plan plan[PDA_LIMIT];
-    const unsigned n = pda_plan(plan, !profile);
-    PDA_REPORT = (struct pda_packet){.magic = PDA_MAGIC, .version = 2, .profile = profile,
+    const uint32_t initial_si = si[SI_STATUS];
+    const unsigned n = turnaround ? ptr_plan(plan, !profile, initial_si & SI_ERROR) :
+                                    pda_plan(plan, !profile);
+    PDA_REPORT = (struct pda_packet){.magic = turnaround ? PTR_MAGIC : PDA_MAGIC, .version = 2, .profile = profile,
         .stride = sizeof(struct pda_row), .expected = n, .elapsed = entry, .code = PDA_CODE,
         .first_pc = pda_pc(pda_first), .second_pc = pda_pc(pda_second), .after_pc = pda_pc(pda_observe),
         .live = (uintptr_t)&PDA_LIVE,
         .ram_read = physical(&work->right[PDA_DEST]), .ram_write = physical(&work->left[PDA_DEST]),
         .ri = pda_ri[4], .ri_mode = pda_ri[0], .ri_select = pda_ri[3], .ri_config = pda_ri[1],
-        .saved_dram = saved_dram, .saved_mask = saved_mask ? MI_SI : 0, .saved_si = si[SI_STATUS]};
+        .saved_dram = saved_dram, .saved_mask = saved_mask ? MI_SI : 0, .saved_si = initial_si};
     for (unsigned i = 0; i < WORDS; ++i)
         PDA_REPORT.saved_pif[i] = work->saved[i];
     accu_after_cleanup(pda_capture);
@@ -573,9 +736,21 @@ static PDA_TEXT void pda_test(struct accu_result *result)
             break;
     }
     pda_check_early_reads();
+    if (turnaround)
+        ptr_check_release();
 
 done:
     if (PDA_REPORT.count != PDA_REPORT.expected && !PDA_REPORT.flags)
         PDA_REPORT.flags = PDA_SETUP;
     accu_exact(result, PDA_REPORT.flags, 0);
+}
+
+static PDA_TEXT void pda_test(struct accu_result *result)
+{
+    pda_run(result, false);
+}
+
+static PDA_TEXT void ptr_test(struct accu_result *result)
+{
+    pda_run(result, true);
 }

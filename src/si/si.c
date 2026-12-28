@@ -2106,6 +2106,8 @@ ACCU_TEST_TABLE(accu_si_tests) = {
 ACCU_TEST_TABLE(accu_si_pif_dma_priority_tests) = {
     {PDA_ID, "si.pif-direct-dma-priority", pda_test, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_reciprocal_scope},
+    {PTR_ID, "si.pif-turnaround-release", ptr_test, .expansion = true,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
 
