@@ -1,4 +1,5 @@
 #include "pif_sp_store_layout.h"
+#include "rdram/sru_refresh_poll.inc"
 
     .section .rodata.accu64.after_scopes.final.182.pif_sp_store,"a",@progbits
     .balign 32
@@ -8,6 +9,8 @@
     .globl pws_rehearse, pws_delay_jump, pws_delay, pws_rehearse_end, pws_rehearse_ops
     .globl pws_si_mask, pws_default_si_mask
     .globl pws_gap_select, pws_pre_store, pws_pre_store_end, pws_cut_ops
+    .globl pws_store_value, pws_reg_ops
+    .globl pws_line_start, pws_reg_edge, pws_reg_edge_end, pws_reg_warm
     .globl pwr_prepare, pwr_restore, pwr_close, pwr_save_first, pwr_save_second
     .globl pwr_load_plan, pwr_prime, pwr_prime_op, pwr_wait, pwr_save, pwr_end, pwr_ops
     .globl pwr_prime_jump, pwr_anchor_delay_end, pwr_short_delay_end, pwr_dense_end
@@ -27,6 +30,7 @@ pws_image:
     sd      $s7,56($sp)
 pwr_prepare:
     lw      $s6,PWS_ODD($a0)
+pws_store_value:
     li      $s7,PWS_STORE_VALUE
     li      $t0,PRR_CODE
 pws_warm_limit:
@@ -56,6 +60,7 @@ pws_si_mask:
     /* Follow an actual horizontal edge with both VI windows empty.
        Start sufficiently far from it to exclude its service effect.
        RI stays enabled; bracket both RI reads inside one line period. */
+pws_line_start:
     lui     $t0,0xa440
     li      $t1,PWS_LINE_TRIES
     mfc0    $t2,$9
@@ -80,6 +85,7 @@ pws_si_mask:
     b       .Lpws_line
      move   $t2,$t4
 .Lpws_edge:
+pws_line_edge:
     sw      $t2,PWS_LINE($a0)
     sw      $t6,PWS_LINE+4($a0)
 pws_line_age:
@@ -220,6 +226,9 @@ pws_pre_store_end:
 pws_cut_ops:
     ori     $s6,$zero,0x21
     ori     $a3,$zero,0x22
+pws_reg_ops:
+    lw      $s7,PWS_REG_STORE_VALUE($a0)
+    nop
 
     /* The extra code is copied and warmed only for the row scopes.
        Absolute jumps use the original copied image's address. */
@@ -276,3 +285,18 @@ pwr_ops:
     ori     $a3,$zero,0
     move    $k0,$s7
     lw      $v1,4($a2)
+
+    /* The stopped-VI image appends this after the rehearsal and
+       redirects the VI_CURRENT poll. BANK is read outside the aperture. */
+pws_reg_edge:
+    sru_refresh_poll 2048
+    bnez    $v1,1f
+     move   $t2,$v0
+    pwr_jump pwr_restore
+     nop
+1:  move    $t6,$t7
+    pwr_jump pws_line_edge
+     lui    $t5,1
+pws_reg_edge_end:
+pws_reg_warm:
+    addiu   $t1,$t0,((pws_rehearse_end-pws_image+pws_reg_edge_end-pws_reg_edge+31)&~31)

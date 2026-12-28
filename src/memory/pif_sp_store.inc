@@ -11,6 +11,7 @@ enum {
     PWS_FORWARD = 5, PWS_REVERSE = 6, PWS_POSITION_FORWARD = 0x0b, PWS_POSITION_REVERSE = 0x0c,
     PWS_RESIDUE_FORWARD = 9, PWS_RESIDUE_REVERSE = 10,
     PWS_CUT_FORWARD = 0x0d, PWS_CUT_REVERSE = 0x0e, PWS_CUT_VERSION = 7,
+    PWS_REGISTER_FORWARD = 0x15, PWS_REGISTER_REVERSE = 0x16, PWS_REGISTER_VERSION = 8,
     PWS_PHASES = 6,
 };
 enum { PWS_NONE, PWS_IMEM, PWS_DMEM, PWS_AFTER_IMEM, PWS_AFTER_DMEM, PWS_ARMS };
@@ -46,6 +47,15 @@ static const struct pws_cut pws_pre_cuts[] PWS_DATA = {
     {PWS_BANK_DMEM, -2, 0}, {PWS_BANK_DMEM, -1, 1},
     {PWS_BANK_IMEM, -2, 0}, {PWS_BANK_IMEM, -1, 1},
 };
+enum { PWS_REG_DMEM, PWS_REG_VI_INTR, PWS_REG_SP_PC, PWS_REG_ARMS };
+static const int8_t pws_reg_slots[] PWS_DATA = {PWS_BEFORE_FIRST, 1, 2, 3, 4, 5, PWS_AFTER_SECOND};
+enum { PWS_REG_SLOT_COUNT = sizeof pws_reg_slots / sizeof *pws_reg_slots };
+static const struct pws_reg_target {
+    uint32_t address, marker_bit;
+} pws_reg_targets[] PWS_DATA = {
+    [PWS_REG_VI_INTR] = {0xa440000cu, 2},
+    [PWS_REG_SP_PC] = {0xa4080000u, 4},
+};
 enum {
     PWS_ROWS = PWS_ARMS * PWS_GAP_SLOTS * PWS_PHASES,
     PWS_POSITION_ROWS = (1 + 2 * PWS_POSITIONS + sizeof pws_rdram_slots) * PWS_PHASES,
@@ -55,8 +65,12 @@ enum {
     PWS_DEFAULT_ROWS = sizeof pws_default_arms * PWS_PHASES,
     PWS_CUT_BLOCK = sizeof pws_cuts / sizeof *pws_cuts * PWS_PHASES,
     PWS_CUT_ROWS = PWS_CUT_BLOCK + sizeof pws_pre_cuts / sizeof *pws_pre_cuts,
+    PWS_REG_MARKERS = (PWS_REG_ARMS - 1) * PWS_REG_SLOT_COUNT,
+    PWS_REG_SWEEP = (1 + PWS_REG_ARMS * PWS_REG_SLOT_COUNT) * PWS_PHASES,
+    PWS_REG_ROWS = PWS_REG_SWEEP + PWS_REG_MARKERS,
+    PWS_REG_VI_LINE = 0x3fe,
     PWS_BANKS = 2, PWS_WORDS = 3, PWS_WORD = 1,
-    PWS_DEPTH_GUARD = 128, PWS_BANK_BIT = PRR_RI_BANK, PWS_BAD_RESTORE = 64,
+    PWS_DEPTH_GUARD = 128, PWS_BANK_BIT = PRR_RI_BANK, PWS_BAD_RESTORE = 64, PWS_REG_EDGE_BRACKET = 96,
     PWS_SP_MASK = 1, PWS_MI_MASK = PWS_SP_MASK | PRR_MI_SI,
 };
 
@@ -92,6 +106,16 @@ struct pws_pi_phase {
     uint32_t status;
     struct era_sample sample[PWS_PHASES];
 };
+struct pws_reg_state {
+    uint32_t control, intr, horizontal, sp_pc, mi, busy;
+};
+struct pws_reg_sample {
+    struct pws_reg_state before, after;
+};
+struct pws_reg_packet {
+    struct pws_reg_state original, restored;
+    struct pws_reg_sample sample[PWS_REG_ROWS];
+};
 struct pws_packet {
     uint32_t magic, version, profile, complete, flags, elapsed, code, first_pc, store_pc, slots_pc, drain_pc;
     uint32_t window[3], ram_before, ram_after;
@@ -101,13 +125,16 @@ struct pws_packet {
     struct pws_position_packet position;
     struct pws_residue_packet residue;
     struct pws_pi_phase pi[2];
+    struct pws_reg_packet reg;
 };
 struct pws_cell { unsigned arm, gap, phase; };
 struct pws_treatment { unsigned bank; int slot; };
 struct pws_visit { unsigned cell, delay, baseline; bool late; const struct pws_cut *cut; };
+struct pws_reg_visit { unsigned arm, phase; int slot; bool marker; };
 
 #define PWS_WORK (*(struct pws_trace *)(void *)ACCU_SCRATCH(cop1_zero_live))
 #define PWS_REHEARSAL (*(struct pws_rehearsal *)(void *)(ACCU_SCRATCH(cop1_zero_live) + PWS_REHEARSAL_OPEN))
+#define PWS_REG_VALUE (*(uint32_t *)(void *)(ACCU_SCRATCH(cop1_zero_live) + PWS_REG_STORE_VALUE))
 #define PWS_PACKET (*(struct pws_packet *)(void *)ACCU_SCRATCH(probe_packet))
 extern const uint32_t pws_image[], pws_end[], pws_first[], pws_store[], pws_slots[], pws_drain[], pws_ops[];
 extern const uint32_t pws_open_pad[], pws_position_open[], pws_position_open_end[];
@@ -115,6 +142,8 @@ extern const uint32_t pws_warm_limit[], pws_line_age[], pws_ri_log[];
 extern const uint32_t pws_rehearse[], pws_delay_jump[], pws_delay[], pws_rehearse_end[], pws_rehearse_ops[];
 extern const uint32_t pws_si_mask[], pws_default_si_mask[];
 extern const uint32_t pws_gap_select[], pws_pre_store[], pws_pre_store_end[], pws_cut_ops[];
+extern const uint32_t pws_store_value[], pws_reg_ops[];
+extern const uint32_t pws_line_start[], pws_reg_edge[], pws_reg_edge_end[], pws_reg_warm[];
 static const uint32_t pws_values[PWS_BANKS][PWS_WORDS] = {
     {0x37eab552, 0x79318f26, 0xc94a174e}, {0xa9c54163, 0xd60259c8, 0x27b193de},
 };
@@ -126,6 +155,9 @@ _Static_assert(offsetof(struct pws_trace, line) == PWS_LINE &&
                offsetof(struct pws_trace, odd) == PWS_ODD && sizeof PWS_WORK == PWS_TRACE_BYTES &&
                PWS_RESIDUE_ROWS <= PWS_ROWS && PWS_CUT_ROWS <= PWS_RESIDUE_ROWS &&
                PWS_REHEARSAL_OPEN + sizeof PWS_REHEARSAL <= ACCU_cop1_zero_live_BYTES &&
+               PWS_REG_STORE_VALUE == PWS_REHEARSAL_OPEN + sizeof PWS_REHEARSAL &&
+               PWS_REG_STORE_VALUE + sizeof PWS_REG_VALUE <= ACCU_cop1_zero_live_BYTES &&
+               PWS_REG_ROWS <= PWS_RESIDUE_ROWS &&
                offsetof(struct pws_packet, rows) == 176 && sizeof(struct pws_row) == 160 &&
                PWS_POSITION_ROWS <= PWS_ROWS && ACCU_si_scratch_BYTES >= 16 &&
                offsetof(struct pws_position_packet, words) == 40 &&
@@ -195,11 +227,32 @@ static struct pws_visit pws_cut_visit(unsigned ordinal)
     return (struct pws_visit){.cell = phase, .baseline = cut->nop * PWS_PHASES + phase, .cut = cut};
 }
 
+static struct pws_reg_visit pws_register_visit(unsigned cell)
+{
+    if (cell < PWS_PHASES)
+        return (struct pws_reg_visit){.arm = PWS_REG_ARMS, .phase = cell};
+    const bool marker = cell >= PWS_REG_SWEEP;
+    const unsigned placement = marker ? cell - PWS_REG_SWEEP : cell / PWS_PHASES - 1;
+    return (struct pws_reg_visit){
+        .arm = placement / PWS_REG_SLOT_COUNT + (marker ? 1 : 0),
+        .phase = marker ? 0 : cell % PWS_PHASES,
+        .slot = pws_reg_slots[placement % PWS_REG_SLOT_COUNT], .marker = marker,
+    };
+}
+
 static bool pws_reverse(unsigned profile, bool compact)
 {
     return compact ? profile == ACCU_RECIPROCAL_REVERSE :
         profile == PWS_REVERSE || profile == PWS_POSITION_REVERSE || profile == PWS_RESIDUE_REVERSE ||
-        profile == PWS_CUT_REVERSE;
+        profile == PWS_CUT_REVERSE || profile == PWS_REGISTER_REVERSE;
+}
+
+static struct pws_reg_state pws_register_state(void)
+{
+    const volatile uint32_t *const vi = (void *)0xa4400000u;
+    return (struct pws_reg_state){
+        vi[0], vi[3], vi[9], *(volatile uint32_t *)0xa4080000u, pzf_mi[2], accu_refresh_devices_busy(),
+    };
 }
 
 static struct pws_device pws_devices(void)
@@ -292,9 +345,18 @@ PWS_TEXT static void pws_capture(struct accu_result *result)
         memmove((char *)p + bytes, &p->residue, more);
         bytes += more;
     }
-    if (p->version == PWS_CUT_VERSION) {
+    if (p->version >= PWS_CUT_VERSION) {
         memmove((char *)p + bytes, p->pi, sizeof p->pi);
         bytes += sizeof p->pi;
+    }
+    if (p->version == PWS_REGISTER_VERSION) {
+        struct pws_reg_packet *const reg = &p->reg;
+        reg->restored = pws_register_state();
+        if (memcmp(&reg->restored, &reg->original, sizeof reg->original))
+            p->flags |= PWS_BAD_RESTORE;
+        const size_t more = offsetof(struct pws_reg_packet, sample) + p->complete * sizeof reg->sample[0];
+        memmove((char *)p + bytes, reg, more);
+        bytes += more;
     }
     if (result->kind != ACCU_FAULT)
         accu_exact_scored(result, p->flags, PRR_TIMING);
@@ -311,9 +373,14 @@ PWS_TEXT static void pws_install(struct pws_visit visit, unsigned version, size_
 {
     const unsigned cell = visit.cell;
     uint32_t image[PRR_CODE_BYTES / sizeof(uint32_t)];
-    memcpy(image, pws_image, bytes);
+    const size_t linked = version == PWS_REGISTER_VERSION ?
+        sizeof(uint32_t) * (pws_rehearse_end - pws_image) : bytes;
+    memcpy(image, pws_image, linked);
     if (version >= 4) {
-        const struct pws_treatment treatment = visit.cut ?
+        const bool registers = version == PWS_REGISTER_VERSION;
+        const struct pws_reg_visit reg = registers ? pws_register_visit(cell) : (struct pws_reg_visit){0};
+        const struct pws_treatment treatment = registers ?
+            (struct pws_treatment){reg.arm == PWS_REG_ARMS ? PWS_NO_STORE : PWS_BANK_DMEM, reg.slot} : visit.cut ?
             (struct pws_treatment){visit.cut->bank, visit.cut->slot} : pws_position(cell);
         const int slot = treatment.slot;
         memcpy(image + (pws_open_pad - pws_image), pws_position_open,
@@ -352,7 +419,16 @@ PWS_TEXT static void pws_install(struct pws_visit visit, unsigned version, size_
         image[pws_ri_log - pws_image + 1] = 0;
         image[pws_delay_jump - pws_image] = pws_jump(pws_delay + PWS_REHEARSAL_SLOTS - visit.delay);
     }
-    if (version == PWS_DEFAULT_VERSION || version == PWS_CUT_VERSION)
+    if (version == PWS_REGISTER_VERSION) {
+        memcpy(image + (pws_store_value - pws_image), pws_reg_ops, 2 * sizeof *pws_reg_ops);
+        const size_t edge = sizeof(uint32_t) * (pws_reg_edge_end - pws_reg_edge);
+        memcpy((char *)image + linked, pws_reg_edge, edge);
+        memset((char *)image + linked + edge, 0, bytes - linked - edge);
+        image[pws_line_start - pws_image] = pws_jump(pws_rehearse_end);
+        image[pws_line_start - pws_image + 1] = 0;
+        image[pws_warm_limit - pws_image] = *pws_reg_warm;
+    }
+    if (version == PWS_DEFAULT_VERSION || version >= PWS_CUT_VERSION)
         image[pws_si_mask - pws_image] = pws_default_si_mask[0];
     accu_install_code(ACCU_SCRATCH(si_stream_code), image, bytes);
 }
@@ -361,7 +437,8 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
 {
     const struct pws_trace *const s = &r->trace;
     const struct prr_trace *const t = &s->taps;
-    const unsigned phase = visit.cell % PWS_PHASES;
+    const bool registers = p->version == PWS_REGISTER_VERSION;
+    const unsigned phase = registers ? pws_register_visit(visit.cell).phase : visit.cell % PWS_PHASES;
     const unsigned line_age = visit.late ? PWS_LATE_LINE_AGE : PWS_LINE_AGE;
     unsigned flags = 0;
     if (t->pre_status != p->before.si || t->post_status != p->before.si ||
@@ -378,7 +455,8 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
     /* The entire bracket fits one blank scan line with clearance
        at both ends. Equal BANK reads less than one line apart
        exclude a transition during the measured work. */
-    if (s->line.upper - s->line.lower > PWS_LINE_BRACKET || s->line.upper == s->line.lower ||
+    if (s->line.upper - s->line.lower > (registers ? PWS_REG_EDGE_BRACKET : PWS_LINE_BRACKET) ||
+        s->line.upper == s->line.lower || (registers && !(s->ri_before & PWS_BANK_BIT)) ||
         s->ri_start - s->line.upper < line_age ||
         s->ri_end - s->line.lower > PRR_LINE_COUNT - PWS_DEPTH_GUARD ||
         !(s->ri_before & PRR_RI_ENABLE) || s->ri_before != s->ri_after ||
@@ -387,7 +465,7 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
     if (p->version >= 5) {
         const uint32_t *const stamp = p->residue.visit[r - p->rows].stamp;
         if (!prr_taps(stamp) || prr_clocks(stamp, 2, t->anchor_open, 0) != PWS_REHEARSAL_CLOCKS + (int)visit.delay ||
-            t->second_use < 64 || t->second_use > 480)
+            (registers ? t->second_use != PWS_BANK_BIT : t->second_use < 64 || t->second_use > 480))
             flags |= PRR_STAMPS;
         if (s->ri_start - s->line.upper > line_age + 16)
             flags |= PRR_REFRESH;
@@ -402,9 +480,12 @@ PWS_TEXT static unsigned pws_check(const struct pws_packet *p, struct pws_row *r
 PWS_TEXT static void pws_measure(struct pws_packet *p, struct pws_row *r, unsigned i, struct pws_visit visit)
 {
     const bool position = p->version >= 4;
-    const unsigned phase = visit.cell % PWS_PHASES;
+    const bool registers = p->version == PWS_REGISTER_VERSION;
+    const struct pws_reg_visit reg = registers ? pws_register_visit(i) : (struct pws_reg_visit){0};
+    const unsigned phase = registers ? reg.phase : visit.cell % PWS_PHASES;
     const unsigned arm = pws_describe(visit.cell).arm;
-    const unsigned target = visit.cut ? visit.cut->bank : position ? pws_position(visit.cell).bank :
+    const unsigned target = registers ? (reg.arm == PWS_REG_DMEM ? PWS_BANK_DMEM : PWS_NO_STORE) :
+        visit.cut ? visit.cut->bank : position ? pws_position(visit.cell).bank :
         arm == PWS_NONE ? PWS_NO_STORE : arm == PWS_IMEM || arm == PWS_AFTER_IMEM;
     volatile uint32_t *const rdram = pws_rdram();
     for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
@@ -418,13 +499,43 @@ PWS_TEXT static void pws_measure(struct pws_packet *p, struct pws_row *r, unsign
     if (p->version >= 5)
         PWS_REHEARSAL = (struct pws_rehearsal){0};
     r->cell = i;
-    volatile uint32_t *const address = target == PWS_BANK_RDRAM ? rdram : pws_bank(target == PWS_BANK_IMEM);
-    ((prr_runner *)ACCU_SCRATCH(si_stream_code))(&PWS_WORK.taps, PRR_ROM_LAST, (uintptr_t)&address[PWS_WORD],
+    volatile uint32_t *address = &(target == PWS_BANK_RDRAM ? rdram : pws_bank(target == PWS_BANK_IMEM))[PWS_WORD];
+    const struct pws_reg_target *const device = registers && reg.arm > PWS_REG_DMEM && reg.arm < PWS_REG_ARMS ?
+        &pws_reg_targets[reg.arm] : NULL;
+    struct pws_reg_sample *const sample = registers ? &p->reg.sample[r - p->rows] : NULL;
+    const uint32_t idle = reg.arm == PWS_REG_SP_PC ? p->before.pc : PWS_REG_VI_LINE;
+    const uint32_t marker = device ? idle ^ device->marker_bit : 0;
+    if (registers) {
+        if (device)
+            address = (void *)(uintptr_t)device->address;
+        PWS_REG_VALUE = device ? (reg.marker ? marker : idle) : PWS_STORE_VALUE;
+        sample->before = pws_register_state();
+    }
+    ((prr_runner *)ACCU_SCRATCH(si_stream_code))(&PWS_WORK.taps, PRR_ROM_LAST, (uintptr_t)address,
         PWS_BASE_GAP / 2 + phase / 2 - PZF_GAP_OVERHEAD);
+    if (registers) {
+        sample->after = pws_register_state();
+        if (reg.marker) {
+            *address = idle;
+            __asm__ volatile("sync" ::: "memory");
+        }
+    }
     r->trace = PWS_WORK;
     if (p->version >= 5)
         p->residue.visit[r - p->rows] = PWS_REHEARSAL;
     r->flags = pws_check(p, r, visit);
+    if (registers) {
+        const struct pws_reg_state *const before = &sample->before, *const after = &sample->after;
+        const uint32_t intr = PWS_REG_VI_LINE;
+        if (before->control || after->control ||
+            before->mi != after->mi || before->mi != r->trace.taps.pre_mi || before->mi != r->trace.taps.post_mi ||
+            before->busy || after->busy)
+            r->flags |= PRR_STATE;
+        if (before->horizontal || after->horizontal || before->intr != intr || before->sp_pc != p->before.pc ||
+            after->intr != (reg.marker && reg.arm == PWS_REG_VI_INTR ? marker : intr) ||
+            after->sp_pc != (reg.marker && reg.arm == PWS_REG_SP_PC ? marker : p->before.pc))
+            r->flags |= PRR_VALUE;
+    }
     for (unsigned bank = 0; bank < PWS_BANKS; ++bank)
         for (unsigned word = 0; word < PWS_WORDS; ++word) {
             const uint32_t expected = bank == target && word == PWS_WORD ? PWS_STORE_VALUE : pws_values[bank][word];
@@ -465,6 +576,19 @@ static int pws_cut_contrast(const struct pws_cut *cut, unsigned residue)
     return cut->slot == -1 || residue == 2 ? 6 : 0;
 }
 
+static int pws_register_contrast(struct pws_reg_visit reg, unsigned residue)
+{
+    if (reg.arm == PWS_REG_ARMS || reg.slot == 1 || reg.slot == PWS_AFTER_SECOND)
+        return 0;
+    if (reg.slot == 2 || (reg.slot == PWS_BEFORE_FIRST && reg.phase == 0)) {
+        /* The SI close can select either side of the issue boundary.
+           The independent PI and DPC references identify that phase.
+           Retain class 1 at the unresolved edges without a timing grade. */
+        return residue == 1 ? -1 : residue == 2 ? 6 : 0;
+    }
+    return 6;
+}
+
 PWS_TEXT static void pws_grade(struct pws_packet *p)
 {
     static const uint16_t nop[PWS_GAP_SLOTS] = {719, 718, 723, 722, 721, 721};
@@ -473,6 +597,19 @@ PWS_TEXT static void pws_grade(struct pws_packet *p)
     const bool reverse = pws_reverse(p->profile, compact);
     for (unsigned i = 0; i < p->complete; ++i) {
         struct pws_row *const r = &p->rows[i];
+        if (p->version == PWS_REGISTER_VERSION) {
+            const struct pws_reg_visit reg = pws_register_visit(r->cell);
+            const unsigned index = reverse ? p->complete - 1 - reg.phase : reg.phase;
+            const uint32_t *const close = r->trace.taps.anchor_close;
+            const unsigned residue = (2 * ((close[0] - p->position.rcp_origin) % 3) + prr_half(close)) % 3;
+            const int expected = pws_register_contrast(reg, residue);
+            r->contrast = r->clocks - p->rows[index].clocks;
+            if ((expected >= 0 && (r->clocks != 722 - (int)reg.phase + expected || r->contrast != expected)) ||
+                prr_clocks(anchor, 0, close, 0) % PRR_PIF_CLOCKS)
+                r->flags |= PRR_TIMING;
+            p->flags |= r->flags;
+            continue;
+        }
         if (p->version == PWS_CUT_VERSION) {
             const struct pws_visit visit = pws_cut_visit(r->cell);
             const struct pws_cut *const cut = visit.cut;
@@ -551,14 +688,19 @@ PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool 
     struct pws_packet *const p = &PWS_PACKET;
     const bool residue = !compact && (profile == PWS_RESIDUE_FORWARD || profile == PWS_RESIDUE_REVERSE);
     const bool cuts = !compact && (profile == PWS_CUT_FORWARD || profile == PWS_CUT_REVERSE);
-    const bool position = compact || residue || cuts || profile == PWS_POSITION_FORWARD || profile == PWS_POSITION_REVERSE;
-    const bool rehearse = compact || residue || cuts;
+    const bool registers = !compact && (profile == PWS_REGISTER_FORWARD || profile == PWS_REGISTER_REVERSE);
+    const bool position = compact || residue || cuts || registers ||
+        profile == PWS_POSITION_FORWARD || profile == PWS_POSITION_REVERSE;
+    const bool rehearse = compact || residue || cuts || registers;
     const bool reverse = pws_reverse(profile, compact);
-    const size_t bytes = sizeof(uint32_t) * ((rehearse ? pws_rehearse_end : pws_end) - pws_image);
-    const unsigned rows = compact ? PWS_DEFAULT_ROWS : cuts ? PWS_CUT_ROWS : residue ? PWS_RESIDUE_ROWS :
+    size_t bytes = sizeof(uint32_t) * ((rehearse ? pws_rehearse_end : pws_end) - pws_image);
+    if (registers)
+        bytes = (bytes + sizeof(uint32_t) * (pws_reg_edge_end - pws_reg_edge) + 31) & ~(size_t)31;
+    const unsigned rows = registers ? PWS_REG_ROWS : compact ? PWS_DEFAULT_ROWS :
+        cuts ? PWS_CUT_ROWS : residue ? PWS_RESIDUE_ROWS :
         position ? PWS_POSITION_ROWS : PWS_ROWS;
     *p = (struct pws_packet){
-        .magic = PWS_MAGIC, .version = compact ? PWS_DEFAULT_VERSION : cuts ? PWS_CUT_VERSION :
+        .magic = PWS_MAGIC, .version = registers ? PWS_REGISTER_VERSION : compact ? PWS_DEFAULT_VERSION : cuts ? PWS_CUT_VERSION :
             residue ? 5 : position ? 4 : 2,
         .profile = profile, .elapsed = C0_COUNT(),
         .code = PRR_CODE, .first_pc = PRR_CODE + 4 * (pws_first - pws_image),
@@ -566,13 +708,20 @@ PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool 
         .slots_pc = PRR_CODE + 4 * (pws_slots - pws_image), .drain_pc = PRR_CODE + 4 * (pws_drain - pws_image),
     };
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    if (registers) {
+        p->reg.original = pws_register_state();
+        /* Park the compare outside the NTSC field before crossing the
+           empty field. Stopping scanout also halts CURRENT. The
+           register visits qualify their aperture against RI BANK. */
+        *(volatile uint32_t *)0xa440000cu = PWS_REG_VI_LINE;
+    }
     accu_after_cleanup(pws_capture);
     /* Acquire the independent DPC read-return phase with settled
        video and enabled refresh before staging the live sampler. */
     if (bytes > PRR_CODE_BYTES || !accu_probe_quiet_ntsc_video() ||
         (position && !accu_rdp_entry_phase(&p->position.rcp_origin)) ||
-        (cuts && !pws_sample_pi(&p->pi[0], p->position.rcp_origin)) ||
-        !accu_vi_start_scanout(0x13016, 0, 0x03ff0000)) {
+        ((cuts || registers) && !pws_sample_pi(&p->pi[0], p->position.rcp_origin)) ||
+        (!registers && !accu_vi_start_scanout(0x13016, 0, 0x03ff0000))) {
         p->flags |= PRR_SETUP;
         return;
     }
@@ -584,7 +733,7 @@ PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool 
     /* Earlier SI tests can leave DMA_ERROR latched. Default checks that
        each visit and the final snapshot preserve the inherited status. */
     if (p->window[0] != 3093 || p->window[1] != 0 || p->window[2] != 0x03ff0000 ||
-        !pws_idle(p->before) || (!compact && !cuts && (p->before.si & PRR_SI_ERROR))) {
+        !pws_idle(p->before) || (!compact && !cuts && !registers && (p->before.si & PRR_SI_ERROR))) {
         p->flags |= PRR_SETUP;
         return;
     }
@@ -605,7 +754,10 @@ PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool 
         const unsigned cell = reverse ? rows - 1 - i : i;
         const struct pws_visit visit = compact ? pws_default_visit(cell) : cuts ? pws_cut_visit(cell) :
             residue ? pws_residue_visit(cell) : (struct pws_visit){.cell = cell};
-        if (residue || (cuts && cell >= PWS_CUT_BLOCK) || i % PWS_PHASES == 0)
+        const bool new_image = registers ?
+            cell >= PWS_REG_SWEEP || cell % PWS_PHASES == (reverse ? PWS_PHASES - 1u : 0u) :
+            residue || (cuts && cell >= PWS_CUT_BLOCK) || i % PWS_PHASES == 0;
+        if (new_image)
             pws_install(visit, p->version, bytes);
         pws_measure(p, &p->rows[p->complete++], cell, visit);
         if (p->flags & (PRR_STATE | PRR_VALUE))
@@ -620,7 +772,7 @@ PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool 
         p->flags |= PRR_VALUE;
     if (rehearse && (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->residue.rcp_origin_after) ||
         (p->residue.rcp_origin_after - p->position.rcp_origin) % 3 != 0 ||
-        (cuts && !pws_sample_pi(&p->pi[1], p->residue.rcp_origin_after))))
+        ((cuts || registers) && !pws_sample_pi(&p->pi[1], p->residue.rcp_origin_after))))
         p->flags |= PRR_SETUP;
     if (!p->flags)
         pws_grade(p);
@@ -631,7 +783,7 @@ PWS_TEXT static void pws_default(struct accu_result *result)
     pws_run(result, accu_test_argument(), true);
 }
 
-static const struct accu_parameter_range pws_default_range PWS_DATA = {
+static const struct accu_parameter_range pws_default_range = {
     ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_REVERSE, 1, "PIF posted-store controls in forward or reverse order",
 };
 static const struct accu_parameters pws_default_parameters = {.ranges = &pws_default_range, .range_count = 1};

@@ -406,7 +406,8 @@ PRR_TEXT void accu_pif_rom_read_test(struct accu_result *result)
     if (profile == PZF_FORWARD || profile == PZF_REVERSE)
         pzf_scope(result, profile);
     else if ((profile >= PWS_FORWARD && profile <= PWS_REVERSE) ||
-             (profile >= PWS_RESIDUE_FORWARD && profile <= PWS_CUT_REVERSE))
+             (profile >= PWS_RESIDUE_FORWARD && profile <= PWS_CUT_REVERSE) ||
+             profile == PWS_REGISTER_FORWARD || profile == PWS_REGISTER_REVERSE)
         pws_run(result, profile, false);
     else if (profile >= PWR_FORWARD && profile <= PWR_DENSE_REVERSE)
         pwr_run(result, profile);
@@ -428,6 +429,7 @@ static const uint32_t prr_profiles[] = {
     PWR_FORWARD, PWR_REVERSE,
     PWR_DENSE_FORWARD, PWR_DENSE_REVERSE,
     PZT_TURN_FORWARD, PZT_TURN_REVERSE,
+    PWS_REGISTER_FORWARD, PWS_REGISTER_REVERSE,
 };
 static const struct accu_parameters prr_parameters = {
     .values = prr_profiles, .value_count = sizeof prr_profiles / sizeof *prr_profiles,
