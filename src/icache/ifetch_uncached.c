@@ -664,7 +664,7 @@ ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
     {SRT_ID, "cpu.sp-store-hot-return-tail", srt_test, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {SOR_ID, "pi.odd-latency-sp-return (CPU clocks)", sor_test,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4055},
     {SCP_ID, "cpu.sp-store-count-publication (CPU clocks)", scp_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},

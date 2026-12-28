@@ -1936,7 +1936,7 @@ ID | Test | Run | Registration
 4052 | si.pif-turnaround-release | [`ptr_test`](../src/si/si_pif_dma_priority.inc#L753) → [`pda_run`](../src/si/si_pif_dma_priority.inc#L681) | [`si.c`](../src/si/si.c#L2109)
 4053 | mi.return-edge-separation (half CPU clocks) | [`mi_return`](../src/rdp/rdp_mi_overlap.c#L431) → [`run_overlap`](../src/rdp/rdp_mi_overlap.c#L335) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L439)
 4054 | pi.runtime-word-slopes (CPU clocks) | [`pi_word_slopes`](../src/icache/ifetch_pi_word_slopes.inc#L218) | [`ifetch_pi_word_slopes.inc`](../src/icache/ifetch_pi_word_slopes.inc#L281)
-4055 | pi.odd-latency-sp-return (CPU clocks) | [`sor_test`](../src/icache/ifetch_sp_odd_return.inc#L188) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L666)
+4055 | pi.odd-latency-sp-return (CPU clocks) | [`sor_test`](../src/icache/ifetch_sp_odd_return.inc#L192) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L666)
 4056 | cpu.sp-store-count-publication (CPU clocks) | [`scp_test`](../src/icache/ifetch_sp_count_publication.inc#L204) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L668)
 4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L974) | [`reset_timing.c`](../src/boot/reset_timing.c#L1063)
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)

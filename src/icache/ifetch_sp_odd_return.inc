@@ -1,8 +1,10 @@
+#include "pi/cart_sp_stack_reload_layout.h"
+
 /* SOR1 holds the cart LW at site + 0x30 while moving the nearest
    DMEM store or integer consumer. Odd LAT steps can land on
    opposite sides of the SP instruction-fetch service boundary. */
 enum {
-    SOR_ID = 4055, SOR_MAGIC = 0x534f5231, /* SOR1 */
+    SOR_ID = CSJ_ID, SOR_MAGIC = 0x534f5231, /* SOR1 */
     SOR_USE_NOW = SAC_DMEM_1 + 1, SOR_USE_GAP,
     SOR_TUPLES = 4, SOR_ARMS = 2 * 4 + 2 * 5 + 2 * 2,
     SOR_OTHER_PHASES = 2, SOR_TRIPS = 2,
@@ -185,8 +187,15 @@ static void sor_grade(struct sor_packet *p, struct accu_result *result)
     }
 }
 
+void accu_cart_sp_stack_reload(struct accu_result *result);
+
 static void sor_test(struct accu_result *result)
 {
+    const unsigned profile = accu_test_argument();
+    if (profile >= CSJ_FORWARD && profile <= CSJ_COMPACT) {
+        accu_cart_sp_stack_reload(result);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
@@ -195,7 +204,7 @@ static void sor_test(struct accu_result *result)
     memset(p, 0, offsetof(struct sor_packet, rows));
     p->magic = SOR_MAGIC;
     p->version = 1;
-    p->profile = accu_test_argument();
+    p->profile = profile;
     p->expected = SOR_TUPLES * sor_block(p->profile);
     p->stride = sizeof *p->rows;
     p->runner = SCR_RUNNER;
@@ -248,3 +257,12 @@ static void sor_test(struct accu_result *result)
     if (!p->flags)
         sor_grade(p, result);
 }
+
+static const struct accu_parameter_range sor_ranges[] = {
+    {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Forward, reverse, compact"},
+    {CSJ_FORWARD, CSJ_COMPACT, 1, "Cartridge SP reload and redirect, forward, reverse, compact"},
+};
+static const struct accu_parameters sor_parameters = {
+    .ranges = sor_ranges, .range_count = sizeof sor_ranges / sizeof *sor_ranges,
+};
+const struct accu_test_meta accu_meta_4055 = {.parameters = &sor_parameters};
