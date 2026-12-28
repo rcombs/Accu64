@@ -897,6 +897,27 @@ request revision, and decoder are in
 `Accu64Validation/runs/boot-serial-single-epoch-99164e1b0b55-scoped/`.
 [Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
 
+#### Held-out BCD1 serial grid transition
+
+Seven independent direct SummerCart64 cold boots passed #1355 on the
+archived selector `31` ROM and neutral four-port seed. Collection
+stopped on the second resolved residue above 56. The prediction pinned
+48,681,494 Hz and put residues 0–56 at grid index 161909 and 57–95 at
+161908. The five lower-side visits agreed for both first Count halves.
+The upper-side visits measured residue 57 at index 161909 (first Count
+7,771,675) and residue 84 at index 161908 (first Count 7,771,639).
+
+The frozen split missed at 57. The raw BANK bounds admit the pinned
+rate in each visit and overlap at 48,681,335.290–48,681,557.222 Hz. The
+response-shaped bounds exclude the pinned rate in every new visit,
+leaving the fixed-rate scheduler hypothesis unresolved under that fit.
+The existing in-ROM checks grade the capture and the model comparison
+is observational.
+
+The frozen prediction, both Count halves, per-boot BANK bounds and raw
+packets are in `Accu64Validation/runs/boot-serial-grid-holdout-5a52d74489c3-scoped/`.
+[Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
+
 #### BCW1 cartridge word service before and after RDRAM training
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots
