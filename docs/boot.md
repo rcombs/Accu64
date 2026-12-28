@@ -1165,6 +1165,37 @@ fetch and publication stores. Its elapsed Count is an observation
 under the fixture's documented setup. It does not time the original
 boot call or the IMEM copy. [IPL1 and IPL2 sequencing and arithmetic ABI](https://github.com/decompals/N64-IPL/blob/main/src/pifrom.s)
 
+### IPL2 progress cuts
+
+Selectors `0x07` through `0x0b` use the same first-instruction Count
+tap and the same no-call exception tail. Arm one selector per physical
+Reset. The observed data Watch provides the stage reference. The guest
+publishes the cold IPL3 Count ledger before readiness, then retains the
+warm ledger, both checkpoint slots and ErrorEPC. The Watch record
+includes the programmed WatchLo readback, Cause, EPC, Status, Config
+and a second Count tap near handler exit. It records no transferred
+data.
+
+| Selector | Physical granule | Access |
+| --- | --- | --- |
+| `0x07` | `0x04100008` | First DPC_STATUS read |
+| `0x08` | `0x04000040` | First read of the loaded DMEM head |
+| `0x09` | `0x04000ff8` | First read of the loaded DMEM tail granule |
+| `0x0a` | `0x04000800` | First read of this interior DMEM granule |
+| `0x0b` | `0x04000ff8` | First store into the tail granule during the copy |
+
+The tail store is in a branch delay slot. The guest checks Cause.BD
+and the branch EPC, then records the actual instruction PC as EPC plus
+four in the host decode. The handler uses the kernel temporaries and
+clears WatchLo before ERET, preserving EPC and the branch's registers
+for reissue. Normal warm completion and the retained readiness token
+are required. The two raw checkpoint slots allow the latest verified
+Count to be selected without assuming the age of the checkpoint at
+NMI. Compare Watch-to-IPL3 intervals for stage deltas that do not use
+that launch anchor. The handler-body Count excludes the last record
+store, ERET and reissue. Elapsed Count remains observational.
+[VR4300 User's Manual §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
@@ -1172,6 +1203,11 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rit-watch.z64 4057 3
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-reset-watch.z64 4057 4
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-return.z64 4057 5
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-mult.z64 4057 6
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-dpc.z64 4057 7
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-head-read.z64 4057 8
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-tail-read.z64 4057 9
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-middle-read.z64 4057 a
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-tail-write.z64 4057 b
 python3 -B tools/check_reset_timing.py mailbox.bin
 ```
 
