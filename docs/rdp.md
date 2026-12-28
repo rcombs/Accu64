@@ -1012,6 +1012,40 @@ include the DRAM alias, other registers, and adjacent use controls.
 [Packet decoder](../tools/check_mi_overlap.py),
 [original-console qualification](qualification/rdp-commands.md#mio1-mi-load-timing-around-jr).
 
+#### MI response before a fixed-site redirect
+
+MIR1 (#4053) fixes the CPU LW in halted SP IMEM at
+`0xa4001a10`. The following JR can issue immediately or after
+one or two independent XORs. The displaced XORs execute in a
+warmed KSEG0 suffix at `0x801db3e8` or a halted IMEM suffix at
+`0xa4001a40`. Each measured path executes eleven instructions
+before it reaches the original hot FRT1 caller. For each path
+the LW and OR sham differ in just one instruction. The port
+address, redirect destination and the delay slot are identical.
+The same-site consumer pair instead lets the first XOR after LW
+use the result. Its independent control XORs against zero.
+
+The in-line control keeps the next two fetched words and the
+continuation address `0xa4001a1c` fixed. It compares a sequential
+NOP with a JR whose destination is the instruction following
+the delay slot. That isolates taking a redirect from changing
+the eventual destination. The comparison measures clocks to
+the caller's closing stamp. DPC_CLOCK has a separate projection
+of the latched value against the quiet reference read. Treat
+that projection and the total return time as separate witnesses.
+[VR4300 User's Manual, Count §6.3.3 and JR](https://hack64.net/docs/VR43XX.pdf#page=438)
+
+The MIO1 BANK poll, same-row uncached primer, opening gate, and
+closing Count triplet are reused. MI_VERSION, quiet MI_INTR and
+DPC_CLOCK share the phase gate, redirect paths and matched shams.
+Default runs the full pair of sweeps. Selectors 1 and 2 begin
+with opposite orders. Selector 3 limits
+the run to MI_VERSION across both destinations, both consumer
+controls and the in-line pair. The report retains every raw
+Count triplet, returned value and signed load-minus-sham duration.
+[Packet decoder](../tools/check_mi_overlap.py) ·
+[Original-console qualification](qualification/rdp-commands.md#mir1-mi-response-before-a-fixed-site-redirect)
+
 #### CLOCK and STATUS by CPU instruction source
 
 ID 4016 (DFS1) reuses the warmed DCE1 caller and the same cached
