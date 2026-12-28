@@ -9519,6 +9519,78 @@ The ROMs, packets, phase tables and RHC1 replay output are under
 `Accu64Validation/runs/resident-to-bridge-interlock-2d7b31f608cd-scoped/`.
 [Fixture and decoder](../cpu.md#resident-load-before-an-uncached-bridge-load)
 
+## RCR1 DPC-phased RCP register read classes
+
+RCR1 uses the fixed #4005 LW site at `0x802861c0` and its
+adjacent slot at `0x802861c4`. The calibrated DPC origin,
+exterior Count halves, rising BANK edge, and disabled RI
+echoes are retained independently of the tested register.
+The opening and closing Count triples sit within the
+measured refresh-off bracket on every scored visit.
+Two independent direct-SC64 NTSC boots passed 300 visits
+each and reproduced all reciprocal clocks. Compact selector
+`0x09` reproduced all 100 visits at phases 0 and 3. The
+enclosing worker windows were 694–913 Count on the full
+captures, including the untimed worker entry and return.
+
+The console results below are signed CPU clocks for
+phases 0, 1 and 2 of the opening tap. The pattern repeats
+at phases 3, 4 and 5. The three-NOP sham is four clocks.
+
+| Register class | First LW minus sham | Second LW minus sham | Dependent SRL minus NOP at either slot |
+| --- | --- | --- | --- |
+| MI_VERSION | +11 / +10 / +11 | +10 / +11 / +11 | +1 |
+| VI_CONTROL, WIDTH, CURRENT | +22 / +21 / +21 | +21 / +21 / +22 | +1 |
+| AI_LEN, AI_STATUS, SP_PC, both semaphore states, PI_STATUS | +22 / +21 / +21 | +21 / +21 / +22 | +1 |
+
+Moving LW by one opcode slot rotates its vector by one CPU
+clock. The two semaphore values give the same timing and
+the after-read latch verifies the side effect in both cases.
+All phase-by-phase timing expectations are independent of
+the observed values.
+
+The initial fast-period scout passed all functional and
+window guards and showed eight timings above these vectors.
+The same warmed body passes all 300 timings after the shared
+guard settles the NTSC horizontal period before acquiring
+BANK. This control changes both the period and its settling
+sequence. The first scout remains in the archive.
+
+The unchanged neutral `a564`, `m564`, `a575`, and `m575`
+receipts each match all 1,632 timings in the older RBI1 branch
+control. In the archived VCP1 compact control, the same builds
+give 21 clocks in all 72 matched first-slot VI read contrasts
+against 22 on the console. The independently anchored RCR1
+VI vectors match across both baseline and trial builds. The
+one-clock VCP1 difference is consistent with a different
+opening phase. The earlier VCP1 packet does not independently
+identify the DPC phase, so the cause within that aperture
+remains unresolved.
+
+The baseline builds diverge in the additional AI and SP reads.
+Their constant arrival or consumer costs cannot be recovered
+by a common phase rotation. The two trial builds reproduce
+the console vectors across both slots and all six openings.
+The baseline Ares and Mupen match 180 and 204 of 300 clocks
+respectively in each traversal. Both pass the value, semaphore
+and aperture checks. Ares's AI and SP windows are one to
+three clocks early. Mupen's AI windows differ by −1…+1 and its
+SP windows are one to three clocks late. Both trial builds
+pass the complete 300-visit timing grade in each order.
+
+The same candidate reproduces the original 222-visit RBI1
+Default path, all 1,632 timings in its forward return-branch
+scope, and all 72 first-slot contrasts in the 312-visit VCP1
+Default control.
+
+The exact scoped ROMs, raw packets, decoder, line-period
+control, and pinned native evidence are in
+`Accu64Validation/runs/rcp-read-class-phase-e26ea8110543-scoped/`.
+The addressed request SHA-256 is
+`e26ea8110543af32edb6802b3ff8c939728bbbfbed32c87026430e792764393a`.
+
+[Fixture and decoder](../cpu.md#rcp-register-read-classes)
+
 ## IWR1 Watch entry and return from SP IMEM
 
 Two independent NTSC direct-SC64 boots passed the complete 38-visit matrix
