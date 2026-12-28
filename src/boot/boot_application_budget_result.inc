@@ -25,7 +25,24 @@ struct count_cache_drain_report {
 
 enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072,
        BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288,
-       BAD_BUDGET_CACHE_DRAIN = 1048576, BAD_BUDGET_SI = 2097152 };
+       BAD_BUDGET_CACHE_DRAIN = 1048576, BAD_BUDGET_SI = 2097152,
+       BAD_BUDGET_PREPARE = 4194304 };
+
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+static bool budget_prepare_valid(const struct accu_ipl3_prepare *trace,
+                                 const struct accu_ipl3_divider *divider, unsigned selector)
+{
+    const uint32_t *const t = trace->stamp;
+    if (trace->selector != selector || trace->entry < 0xb0001000 || trace->entry >= 0xb0010000 ||
+        (trace->entry & 511) || trace->header_words != offsetof(struct accu_ipl3_divider, markers) / 4 ||
+        !trace->image_words || trace->image_words > (ACCU_IPL3_DIVIDER_MANUAL_IMEM - ACCU_IPL3_DIVIDER_RESET) / 4 ||
+        t[0] <= divider->first || t[3] <= t[0] || t[3] >= divider->wait)
+        return false;
+    if (selector == ACCU_IPL3_PREPARE_SHAM)
+        return !t[1] && !t[2];
+    return t[0] < t[1] && t[1] < t[2] && t[2] < t[3];
+}
+#endif
 _Static_assert(sizeof(struct count_cache_drain_report) + 864 <= ACCU_probe_packet_BYTES &&
                offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
                offsetof(struct count_cache_drain_report, cache) == sizeof(struct count_preclear_report),
@@ -293,6 +310,14 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         size += accu_si_boot_phase_copy(extended + 1, b->handoff, &serial_faults);
         if (serial_faults)
             failed |= BAD_BUDGET_SI;
+    }
+    if (accu_ipl3_prepare_profile(profile)) {
+        const struct accu_ipl3_prepare trace = *(const volatile struct accu_ipl3_prepare *)ACCU_IPL3_PREPARE_ADDRESS;
+        if (!budget_prepare_valid(&trace, p, profile))
+            failed |= BAD_BUDGET_PREPARE;
+        packet->base.version = 12;
+        memcpy((uint8_t *)packet + size, &trace, sizeof trace);
+        size += sizeof trace;
     }
 #endif
     packet->base.failed = failed;

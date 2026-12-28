@@ -262,3 +262,69 @@ bdl_reset_end:
 
     marker_image boot_preclear_image,boot_preclear_end,ACCU_IPL3_PRECLEAR_GROUPS
     .org boot_preclear_image + ACCU_IPL3_BUDGET_WAIT_CODE - ACCU_IPL3_PRECLEAR_CODE
+
+    /* Both leaves execute directly from uncached cartridge ROM. Match
+       the PI page offset and every slot except the two inner reads.
+       The Count halves are unknown (VR4300 User's Manual §6.3.3).
+       Hold all four stamps in registers until after the final tap. */
+    .macro prepare_image name, taps
+    .balign 512
+    .globl \name
+    .type \name, @function
+\name:
+    mfc0    $t3,$9
+    li      $t0,ACCU_IPL3_DIVIDER_IMEM
+    addu    $t1,$t0,$a2
+1:  sw      $zero,0($t0)
+    addiu   $t0,$t0,4
+    bne     $t0,$t1,1b
+     nop
+    li      $t0,ACCU_IPL3_DIVIDER_IMEM
+    sw      $a0,4($t0)
+    sw      $a1,16($t0)
+    .if \taps
+    mfc0    $t4,$9
+    .else
+    or      $t4,$zero,$zero
+    .endif
+    lui     $t0,0xa440
+    li      $t1,ACCU_IPL3_BUDGET_VI_IMEM
+    lw      $t2,0($t0)
+    sw      $t2,0($t1)
+    lw      $t2,24($t0)
+    sw      $t2,4($t1)
+    lw      $t2,28($t0)
+    sw      $t2,8($t1)
+    lw      $t2,32($t0)
+    sw      $t2,12($t1)
+    .if \taps
+    mfc0    $t5,$9
+    .else
+    or      $t5,$zero,$zero
+    .endif
+    lui     $t0,%hi(bdl_reset_image)
+    addiu   $t0,$t0,%lo(bdl_reset_image)
+    li      $t1,ACCU_IPL3_DIVIDER_RESET
+    or      $a2,$zero,$zero
+2:  beq     $a2,$a3,3f
+     addu   $t2,$t0,$a2
+    lw      $t2,0($t2)
+    addu    $a1,$t1,$a2
+    sw      $t2,0($a1)
+    b       2b
+     addiu  $a2,$a2,4
+3:
+    sync
+    mfc0    $t6,$9
+    li      $t1,ACCU_IPL3_PREPARE_IMEM + ACCU_IPL3_PREPARE_STAMPS
+    sw      $t3,0($t1)
+    sw      $t4,4($t1)
+    sw      $t5,8($t1)
+    jr      $ra
+     sw     $t6,12($t1)
+    .size \name, .-\name
+    .endm
+
+    .section .rodata.accu_boot_prepare,"a",@progbits
+    prepare_image boot_prepare_taps,1
+    prepare_image boot_prepare_sham,0

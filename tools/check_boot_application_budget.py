@@ -19,6 +19,8 @@ PROFILES = (0x20, 0x21)
 PRECLEAR_PROFILES = (0x22, 0x23)
 CACHE_DRAIN_PROFILES = (0x24, 0x25)
 CONTINUOUS_PROFILE = 0x31
+PREPARE_PROFILES = (0x32, 0x33)
+PREPARE_TRACE = Struct(">8I")
 PRECLEAR_HEADER = Struct(">4s28I")
 PRECLEAR_MARKS = 2 * GROUP_MARKS
 PRECLEAR_FIT = Struct(">4i5I")
@@ -84,9 +86,17 @@ def decode(data):
     fit_end = record_end + appendix + PRECLEAR_FIT.size
     cache_end = fit_end + CACHE_DRAIN.size
     sizes = {7: (record_end,), 8: (record_end + appendix, fit_end), 9: (cache_end,)}
-    if version in (10, 11) and len(data) >= cache_end:
+    if version == 12:
+        if len(data) < cache_end + PREPARE_TRACE.size:
+            raise ValueError("Missing BCD1 prepare trace")
+        arm, entry, header_words, image_words, *stamps = PREPARE_TRACE.unpack(data[-PREPARE_TRACE.size:])
+        trace = dict(selector=arm, entry=entry, header_words=header_words, image_words=image_words, stamps=stamps)
+        data = data[:-PREPARE_TRACE.size]
+        if arm not in PREPARE_PROFILES:
+            raise ValueError("Invalid BCD1 prepare selector")
+    if version in (10, 11, 12) and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
-        serial = decode_serial(data[cache_end:], continuous_count=version == 11) if len(data) > cache_end else None
+        serial = decode_serial(data[cache_end:], continuous_count=version >= 11) if len(data) > cache_end else None
         data = data[:cache_end]
     elif len(data) not in sizes.get(version, ()):
         raise ValueError("Invalid BCD1 application budget layout")
@@ -95,8 +105,9 @@ def decode(data):
     h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
     magic, profile, flags, sp_count, pi_count = h[:5]
     profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES,
-                10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1]}[version]
-    selector = CONTINUOUS_PROFILE if version == 11 else profile
+                10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1],
+                12: CACHE_DRAIN_PROFILES[:1]}[version]
+    selector = trace["selector"] if version == 12 else CONTINUOUS_PROFILE if version == 11 else profile
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
@@ -143,10 +154,12 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version in (10, 11):
+    if version in (10, 11, 12):
         packet["serial"] = serial
-    if version == 11:
+    if version >= 11:
         packet["continuous_count"] = True
+    if version == 12:
+        packet["prepare"] = trace
     return packet
 
 
@@ -335,6 +348,13 @@ def check(packet):
         comparisons = (d["compare_first"], d["compare"])
         if not 0 < after - before < 1024 or any(abs(after - before - (v[2] - v[1])) > 1 for v in comparisons):
             raise ValueError("BCD1 continuous Count sham does not match the Compare cuts")
+    if trace := packet.get("prepare"):
+        start, header, vi, end = trace["stamps"]
+        internal = not header and not vi if trace["selector"] == PREPARE_PROFILES[1] else start < header < vi < end
+        if (not internal or not d["first"] < start < end < d["wait"]
+                or not 0xb0001000 <= trace["entry"] < 0xb0010000 or trace["entry"] & 511
+                or trace["header_words"] != HEADERS[2].size // 4 or not 0 < trace["image_words"] <= 40):
+            raise ValueError("Invalid BCD1 prepare trace")
     for fit in ("raw", "ros1"):
         if not any(region["withheld_compatible"] for region in packet["clock_fits"][fit]):
             raise ValueError(f"No {fit} clock fits all withheld BANK observations")

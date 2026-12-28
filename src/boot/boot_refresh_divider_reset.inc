@@ -4,9 +4,43 @@ extern __attribute__((far)) void boot_auto_prepare(uint32_t profile, uint32_t pr
 #define BDL_IMEM ((volatile struct accu_ipl3_divider *)ACCU_IPL3_DIVIDER_IMEM)
 #define BDL_SAVED ((volatile struct accu_ipl3_divider *)ACCU_IPL3_REFRESH_ADDRESS)
 
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+typedef void boot_prepare_fn(uint32_t profile, uint32_t first, uint32_t header_bytes, uint32_t image_bytes);
+extern boot_prepare_fn boot_prepare_taps, boot_prepare_sham;
+
+_Static_assert(__builtin_offsetof(struct accu_ipl3_divider, profile) == 4 &&
+               __builtin_offsetof(struct accu_ipl3_divider, first) == 16,
+               "The two prepare images use the original divider header offsets");
+#endif
+
 __attribute__((noinline, far, section(".accu_boot_refresh")))
 static void boot_divider_prepare(uint32_t profile, uint32_t first)
 {
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (profile == ACCU_IPL3_CACHE_DRAIN_NOW) {
+        const volatile uint32_t *const selection =
+            (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
+        const uint32_t selector = selection[3];
+        volatile struct accu_ipl3_prepare *const trace = (void *)ACCU_IPL3_PREPARE_IMEM;
+        trace->selector = 0;
+        if (accu_ipl3_prepare_profile(selector)) {
+            const uintptr_t taps = (uintptr_t)boot_prepare_taps;
+            const uintptr_t sham = (uintptr_t)boot_prepare_sham;
+            const uintptr_t mask = -(uintptr_t)(selector - ACCU_IPL3_PREPARE_TAPS);
+            boot_prepare_fn *body = (void *)(taps ^ ((taps ^ sham) & mask));
+            const uint32_t header_bytes = __builtin_offsetof(struct accu_ipl3_divider, markers);
+            const uint32_t image_bytes = (bdl_reset_end - bdl_reset_image) * sizeof(uint32_t);
+            /* Share the call site and keep the selection ahead of the opening tap. */
+            asm volatile ("" : "+r"(body));
+            body(profile, first, header_bytes, image_bytes);
+            trace->entry = (uintptr_t)body;
+            trace->header_words = header_bytes / sizeof(uint32_t);
+            trace->image_words = image_bytes / sizeof(uint32_t);
+            trace->selector = selector;
+            return;
+        }
+    }
+#endif
     volatile uint32_t *const header = (void *)BDL_IMEM;
     for (unsigned i = 0; i < sizeof *BDL_IMEM / 4 - ACCU_IPL3_DIVIDER_ROWS * ACCU_IPL3_DIVIDER_STRIDE / 4; ++i)
         header[i] = 0;

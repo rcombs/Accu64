@@ -42,6 +42,17 @@ def clock_intersection(left, right):
                    if max(a, c) <= min(b, d)})
 
 
+def prepare_intervals(trace, divider):
+    start, header, vi, end = trace["stamps"]
+    cuts = [("first", divider["first"]), ("entry", start)]
+    if header:
+        cuts.extend((("header", header), ("vi", vi)))
+    cuts.extend((("staged", end), ("wait", divider["wait"]), ("compare", divider["compare_first"][0])))
+    return dict(trace, cuts=[dict(start=a, end=b, count=last - first,
+                                  cpu_clocks=[2 * (last - first) - 1, 2 * (last - first) + 1])
+                             for (a, first), (b, last) in zip(cuts, cuts[1:])])
+
+
 def compare(path):
     packet = analyze(path.read_bytes())
     check(packet)
@@ -80,6 +91,8 @@ def compare(path):
     first_open = 2 * serial["rows"][0]["issue"][2] + serial["rows"][0]["open_half"]
     entered, drained = packet["stage3_enter"], packet["stage3_drained"]
     epoch = dict(continuous_count=True) if packet.get("continuous_count") else {}
+    if trace := packet.get("prepare"):
+        epoch["prepare"] = prepare_intervals(trace, divider)
     return dict(path=str(path), **epoch, bank_only_effective_video_hz=raw_rates,
                 bank_response_shaped_effective_video_hz=rates,
                 reset_taps=divider["reset"], reset_bridge_count=timeline["reset_bridge_count"],

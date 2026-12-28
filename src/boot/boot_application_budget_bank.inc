@@ -110,6 +110,18 @@ static void boot_budget_enable(uint32_t enable, unsigned memory_size,
         BOOT_BUDGET->vi_before[i] = early_vi[i];
         BOOT_BUDGET->compare_after_reset[i] = early_vi[i + 4];
     }
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (p->profile == ACCU_IPL3_CACHE_DRAIN_NOW) {
+        const volatile struct accu_ipl3_prepare *const trace = (void *)ACCU_IPL3_PREPARE_IMEM;
+        if (accu_ipl3_prepare_profile(trace->selector)) {
+            /* SP IMEM only serves word accesses. Publish before its clear. */
+            volatile uint32_t *const saved = (void *)ACCU_IPL3_PREPARE_ADDRESS;
+            const volatile uint32_t *const live = (const void *)trace;
+            for (unsigned i = 0; i < sizeof *trace / sizeof *live; ++i)
+                saved[i] = live[i];
+        }
+    }
+#endif
     BOOT_BUDGET->vi_enable[0] = vi[0];
     BOOT_BUDGET->vi_enable[1] = vi[6];
     BOOT_BUDGET->vi_enable[2] = vi[7];

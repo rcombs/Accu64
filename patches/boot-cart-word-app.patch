@@ -33,12 +33,13 @@ index ab621ebc..2f4e3d64 100644
 +#endif
  
  #include <n64sys.h>
-@@ -128,5 +131,9 @@ static const uint32_t count_profiles[] = {
+@@ -128,5 +131,10 @@ static const uint32_t count_profiles[] = {
      ACCU_IPL3_PRECLEAR_NOW, ACCU_IPL3_PRECLEAR_WAIT,
      ACCU_IPL3_CACHE_DRAIN_NOW, ACCU_IPL3_CACHE_DRAIN_WAIT,
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
 +    BCW_FORWARD, BCW_REVERSE,
 +    ACCU_IPL3_BUDGET_CONTINUOUS,
++    ACCU_IPL3_PREPARE_TAPS, ACCU_IPL3_PREPARE_SHAM,
 +#endif
      EIT_FORWARD, EIT_REVERSE,
  };
