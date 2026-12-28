@@ -3946,7 +3946,35 @@ comparisons are under
 `Accu64Validation/runs/boot-cart-first-word-supply-a48c70379515-scoped/`.
 [Fixture and decoder](../memory-map.md#first-cartridge-word-and-the-preceding-count-read)
 
-## SLE1 fitted refresh slots at the IMEM loop edge
+## DCC3 odd LAT and queued store
+
+Both #1457 DCC3 orders passed all 576 visits on direct SummerCart64
+NTSC Expansion Pak cold boots. Both even-only DCC2 selectors passed
+their 432-visit holdouts. DMEM geometry, the physical cartridge
+source at `0x10311a40`, the PI tuple apart from LAT, and the early
+BANK window match DCC2.
+
+Hardware's adjacent odd-minus-even contrast was 0 CPU clocks at
+1, 2 and 4 trips with an independent store. The dependent store
+added +3, +6 and +12 respectively. Those contrasts held for both
+odd LATs, both Count-tap positions and all six opening phases.
+The cartridge slopes were 366/366/369/369 clocks per word for
+the independent arm and 366/369/369/372 for the dependent arm.
+The local shams, Count halves and terminal-to-post-SYNC intervals
+retained their exact DCC2 grades.
+
+The pinned native engines each added a fixed three CPU clocks
+only to the independent-store arm with an odd LAT and the
+adjacent Count tap. The residual was present on the first trip
+and stayed at +3 for the longer prefixes. Moving Count one slot
+earlier cleared it. All other enclosing durations matched the
+paired console visits.
+
+The packets, ROMs and signed comparisons are under
+`Accu64Validation/runs/boot-cart-queued-odd-lat-0caa4c4c9352-scoped/`.
+[Fixture and decoder](../memory-map.md#odd-lat-with-a-queued-store)
+
+## SLE1 fitted refresh slots near the end of the IMEM loop
 
 Both [#1457 SLE1 orders](../memory-map.md#fitted-refresh-slots-near-the-end-of-the-imem-loop)
 passed 406 visits and 183 separate ROS1 markers on direct
