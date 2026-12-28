@@ -139,6 +139,54 @@ scr_ledger_capture:
 scr_strobe_gate:
     b       .Lopen
      nop
+
+    /* Post-body and control BANK brackets. Warm the whole poll before
+       sampling. Between samples only the RI load can touch the bus. */
+    .balign 32
+    .globl scr_strobe_poll
+scr_strobe_poll:
+    lui     $t0,SCR_RUNNER>>16
+    ori     $t0,$t0,(SCR_RUNNER & 0xffff)+(scr_strobe_poll-scr_runner)
+    addiu   $t1,$t0,.Lpoll_end-scr_strobe_poll
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    sync
+    lui     $t0,0xa470
+    lui     $t1,1
+    mfc0    $t2,$9
+    lw      $t4,16($t0)
+    andi    $t5,$t4,1
+    mfc0    $t5,$9
+    move    $t3,$t2
+2:  mfc0    $t6,$9
+    lw      $t7,16($t0)
+    andi    $t8,$t7,1
+    mfc0    $t8,$9
+    subu    $v1,$t8,$t2
+    sltu    $v1,$v1,$a2
+    beqz    $v1,5f
+     xor    $v1,$t4,$t7
+    and     $v1,$v1,$t1
+    beqz    $v1,4f
+     and    $v1,$t7,$t1
+    beqz    $a1,3f
+     nop
+    bnez    $v1,4f
+     nop
+3:  sw      $t3,0($a0)
+    sw      $t8,4($a0)
+    sw      $t7,8($a0)
+    jr      $ra
+     ori    $v0,$zero,1
+4:  move    $t3,$t6
+    b       2b
+     move   $t4,$t7
+5:  jr      $ra
+     move   $v0,$zero
+    .balign 32
+.Lpoll_end:
     .org scr_runner+SCR_RUN_BYTES
 
     /* SPA1 enters after warming the shared image. s3 is the absolute

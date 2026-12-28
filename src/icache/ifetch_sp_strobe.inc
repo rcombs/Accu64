@@ -31,38 +31,14 @@ struct strobe_packet {
 _Static_assert(sizeof STROBE_PACKET <= ACCU_probe_packet_BYTES &&
                sizeof(struct strobe_row) == 212 && offsetof(struct strobe_packet, rows) == 116,
                "SCA1 packet layout");
-extern const uint32_t scr_phase_target[], scr_strobe_gate[];
-
-static uint32_t strobe_ri(uint32_t *lo, uint32_t *hi)
-{
-    uint32_t low, high, value, dependent;
-    /* The dependent ANDI keeps the trailing Count on the far side of
-       the returned BANK sample. VR4300 UM §§4.3 and 6.3.3. */
-    __asm__ volatile(
-        ".set push\n\t.set noreorder\n\t"
-        "mfc0 %0,$9\n\t lw %2,0(%4)\n\t andi %3,%2,1\n\t mfc0 %1,$9\n\t.set pop"
-        : "=&r"(low), "=&r"(high), "=&r"(value), "=&r"(dependent)
-        : "r"(0xa4700010u) : "memory");
-    *lo = low;
-    *hi = high;
-    return value;
-}
+extern const uint32_t scr_phase_target[], scr_strobe_gate[], scr_strobe_poll[];
 
 static bool strobe_edge(struct strobe_edge *edge, bool falling_only)
 {
-    uint32_t lo, hi;
-    uint32_t prev = strobe_ri(&lo, &hi);
-    const uint32_t start = lo;
-    while (hi - start < TICKS_FROM_US(360)) {
-        const uint32_t prev_lo = lo;
-        const uint32_t next = strobe_ri(&lo, &hi);
-        if (((prev ^ next) & RI_BANK) && (!falling_only || !(next & RI_BANK))) {
-            *edge = (struct strobe_edge){prev_lo, hi, next};
-            return true;
-        }
-        prev = next;
-    }
-    return false;
+    typedef unsigned (*poll_fn)(struct strobe_edge *, unsigned, uint32_t);
+    const uintptr_t pc = SCR_RUNNER + 4 * (scr_strobe_poll - scr_runner);
+    /* Read the SDK's region-dependent timeout before warming and sampling. */
+    return ((poll_fn)pc)(edge, falling_only, TICKS_FROM_US(360));
 }
 
 /* Comparing each lower edge with every upper edge eliminates the
