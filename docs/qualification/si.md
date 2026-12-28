@@ -4420,3 +4420,64 @@ request SHA-256 is
 `dc832a602481c61116184648b39807f036f3eef4c76a88c9dcdff9d7ab67acee`.
 The scoped receipt is in
 `Accu64Validation/runs/spg1-outbound-source-sample-crossover-1144261cc98e-scoped/`.
+
+## PTR1 PIF endpoint release at SI turnaround
+
+PTR1 `4052/01` and `4052/02` passed all 447 visits per boot on
+two independent direct SummerCart64 NTSC Expansion Pak cold boots.
+Two more direct cold boots ran #502, then the corresponding PTR1
+schedule. Each passed 559 visits and preserved SI error bit 3
+from entry through restore. The compact `4052/00` passed all 34
+cold visits and its warm Default dispatch reported MATCH in
+96.7 ms from USB dispatch to test end. The unchanged PDA1 grade
+passed all 607 visits of the `4035/01` control.
+
+The guarded DPC origin and dependent ordinary PIF read set the
+opening. The two schedules shift serial phase by 24 CP0 Count
+with the same installed worker and data placement. The report
+retains the realized Count brackets, RCP phase and RI bank sample.
+The in-ROM check requires idle SI and a set raw MI.SI latch on
+independent visits at the +7,680 Count RD64B and +2,736 Count
+WR64B cuts. At those openings the matched dependent PIF load must
+take at least 512 CPU clocks more than the quiet load. The
+phase-matched clear-latch pairs add 960–1,152 CPU clocks for
+RD64B and 768–864 for WR64B. The first tagged RD64B destination
+word precedes raw MI.SI. The idle and raw MI.SI apertures
+still overlap for both directions.
+
+The inherited-error runs resolve a separate store outcome. The
+table uses CPU clocks from the DMA offer. In each row a store
+to the neighboring ordinary PIF word leaves its tag, and the
+independent load at that opening still exceeds its quiet control.
+The joins match the actual opening, serial and RCP phases and
+RI bank sample within each boot.
+
+| DMA | Serial offset, Count | Opening | SW close | LW excess, forward / reverse |
+| --- | ---: | ---: | ---: | ---: |
+| RD64B | 0 | +13,824 | +13,826 | +2,592 / +2,592 |
+| RD64B | 24 | +16,128 | +16,130 | +288 / +288 |
+| WR64B | 0 | +5,568 | +5,570 | +576 / +672 |
+| WR64B | 24 | +5,472 | +5,474 | +864 / +864 |
+
+Across the sampled phases, the last delayed and first
+quiet-duration loads vary by placement and RI cohort. In some
+cohorts there is no quiet-duration cut within the dense sweep.
+A retained store tag proves visibility by the later observation.
+The CPU close stamp cannot date the PIF write. An earlier WR64B
+visit that retains the upload word also leaves overwrite as a
+possible explanation. The early posted-store-first interlock
+withheld the DMA at +96 Count and admitted it at +3,072 Count.
+The load-first visits record the actual DMA offer after the
+dependent CPU return when the scheduled second slot has passed.
+
+Both reciprocal ares and Mupen64Plus replays returned all 447
+visits. Each replay failed four early dependent-load delay
+checks inherited from PDA1. Exact components are in the receipts
+pinned by reference lock SHA-256
+`54e651edc0cf9c971eb3f29062b8928a17a0d104f2bca1e643d5e719b79c7e6e`.
+
+The addressed request SHA-256 is
+`a8070d63f4ca48377e23e664aef444fcad384424120e73b5b8a7be3a79ab9f32`.
+The unselected qualification ROM SHA-256 is
+`956e6211eeb47e64dfe3308542c8a08982be36273bb8596a14a86db922c0664f`.
+[Fixture](../si.md#pif-endpoint-release-around-si-dma)
