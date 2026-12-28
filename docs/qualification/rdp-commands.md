@@ -3635,6 +3635,69 @@ The scope, holds, and same-ROM native packets are in
 `Accu64Validation/runs/mi-register-opcode-overlap-bd001eb9642f-scoped/`.
 [Fixture](../rdp.md#mi-response-in-a-regular-slot-and-in-the-jr-delay-slot)
 
+## MIR1 MI response before a fixed-site redirect
+
+Both direct SummerCart64 NTSC Expansion Pak cold boots passed
+528 visits. Every normalized tuple matched between starting
+orders. Selector 3 passed 240 visits and matched their full-sweep
+counterparts. The unselected ROM's warm Default dispatch ran the
+full sweep and reported timing MATCH in 134.92 ms from USB RUN to
+test end. The original MIO1 selector 1 retained all 576 archived
+timing and guard tuples.
+
+All paths use the original MIO1 guarded DPC origin at the actual
+opening, capture both Count halves, and bracket the rising RI BANK
+edge by 30–33 Count. The opening follows the upper BANK stamp by
+320–324 Count. Only the halt-safe CPU view of SP IMEM is used for
+the load instruction at `0xa4001a10`. The load PC, resolved
+destination and executed word count are fixed within each
+load/sham pair.
+
+The table gives absolute sham clocks by opening residue 0/1/2 and
+the load increment. Both Count halves give the same result at a
+given residue. Gap counts the independent XORs before JR.
+
+| Path | Sham CPU clocks | MI_VERSION and quiet MI_INTR increment | DPC_CLOCK increment |
+| --- | ---: | ---: | ---: |
+| Warm KSEG0, gap 0 | 216 / 215 / 217 | +10 | +21 |
+| Warm KSEG0, gap 1 | 245 / 244 / 246 | +9 | +21 |
+| Warm KSEG0, gap 2 | 274 / 273 / 275 | +9 | +21 |
+| Halted IMEM suffix, gaps 0–2 | 332 / 331 / 333 | +9 | +21 |
+| IMEM sequential / JR to next | 332 / 331 / 333 | +9 each for MI_VERSION | |
+| Warm KSEG0 / IMEM suffix, adjacent consumer and gap 2 | 274 / 273 / 275 or 332 / 331 / 333 | +12 each for MI_VERSION | |
+
+An immediate non-consuming redirect adds the tenth clock when it
+launches the warmed KSEG0 suffix. The same immediate redirect to
+local IMEM and the redirect to the sequential continuation both
+retain nine clocks. Inserting one independent XOR before JR to
+KSEG0 also retains nine. The adjacent consumer adds three clocks
+over the independent gap-2 control in both destinations. These
+are end-to-end differences at a fixed load site. The static MI
+words leave the internal reply latch unobserved.
+
+The separately scored DPC_CLOCK latch projections against the
+first cached reference are 357 / 355 / 359 half CPU clocks for
+every destination and gap. The guest scores absolute duration,
+signed load-minus-sham duration, and the CLOCK latch projection
+at the admitted phase after collecting all visits.
+
+The pinned ares
+`efba6008bc2d4b21ab0e07c57943621f8674a4f7fdd7788d8912249b176bab6d`
+and Mupen64Plus manifest
+`5aa16227f50f1c91a15761f1a956b38037b50e779c6440820cd44e568f799442`
+match 504/528 normalized rows in each order. The 24 residual
+rows are the immediate warm KSEG0 MI_VERSION and MI_INTR loads.
+Each is one CPU clock early. All values and CLOCK projections
+match. The host suite ran 487 tests with 42 optional skips.
+
+Addressed request SHA-256
+`c1ab0ec8d342815d231c4127a8331d6e48d5b5286e216c1c45e10591221f3e65`.
+Unselected ROM SHA-256
+`05b4d53ab019375f33d55fb4bcd50f93127ce159f694464f7aeb4f593a833717`.
+The ROMs, both reciprocal captures, and native comparisons are
+in `Accu64Validation/runs/mi-return-edge-separation-4dcf78f0-scoped/`.
+[Fixture](../rdp.md#mi-response-before-a-fixed-site-redirect)
+
 ## DFS1 CLOCK and STATUS by CPU fetch source
 
 Both starting orders passed all 768 visits on original NTSC hardware,
