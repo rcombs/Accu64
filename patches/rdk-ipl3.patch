@@ -232,7 +232,7 @@ index 41e4d977..b9a5ab15 100644
          size -= sz;
          rdram += sz;
      }
-@@ -254,110 +278,240 @@ void stage1pre(void)
+@@ -254,110 +278,244 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -319,6 +319,10 @@ index 41e4d977..b9a5ab15 100644
 +#ifdef ACCU64_BOOT_REFRESH_ORIGIN
 +    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
 +    const uint32_t profile = count->magic;
++#ifdef ACCU64_BOOT_CACHE_DRAIN
++    if (capture && boot_cart_word_profile(profile))
++        boot_cart_word_after(profile, memsize);
++#endif
 +    const bool divider = accu_ipl3_divider_profile(profile);
 +    const bool budget = capture && accu_ipl3_budget_profile(profile);
 +    if (budget) {
@@ -540,7 +544,7 @@ index 41e4d977..b9a5ab15 100644
  
      // Fill boot information at beginning of DMEM. The rest of IMEM has been
      // cleared by now anyway. Notice that we also store BSS in IMEM, so the
-@@ -380,8 +534,31 @@ void stage1(void)
+@@ -380,8 +538,31 @@ void stage1(void)
  #endif
  
      // Wait until stage 2 is fully loaded into RDRAM

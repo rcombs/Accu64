@@ -1,4 +1,7 @@
 /* Staged next to RDK's rdram.c for the opt-in loader. */
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "boot_cart_word.h"
+#endif
 enum { REFRESH_SAMPLE_GAP = 197 };
 extern __attribute__((far)) void boot_debug_publish(void);
 
@@ -26,7 +29,11 @@ static void boot_refresh_enable(uint32_t enable, unsigned memory_size,
     if (!profile || profile >= ACCU_IPL3_TRANSPORT_PRINT || memory_size < 0x400000) {
         *RI_REFRESH = enable;
         (void)*RI_REFRESH;
-        if (profile >= ACCU_IPL3_TRANSPORT_PRINT && memory_size >= 0x400000)
+        if (profile >= ACCU_IPL3_TRANSPORT_PRINT && memory_size >= 0x400000
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+            && !boot_cart_word_profile(profile)
+#endif
+        )
             boot_debug_publish();
         return;
     }

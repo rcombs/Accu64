@@ -1,5 +1,8 @@
 /* Staged next to RDK's ipl3.c for the opt-in loader. */
 #include "scope_mailbox.h"
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "boot_cart_word.h"
+#endif
 
 __attribute__((noinline, far, section(".accu_boot_refresh")))
 static uint32_t boot_diagnostic_profile(uint32_t ri_in)
@@ -29,6 +32,10 @@ static uint32_t boot_diagnostic_profile(uint32_t ri_in)
     if (id != 1355)
         return 0;
     const uint32_t profile = config[3];
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (boot_cart_word_profile(profile))
+        return profile;
+#endif
     if ((profile < ACCU_IPL3_REFRESH_IMMEDIATE || profile > ACCU_IPL3_DIVIDER_DELAYED) &&
         !accu_ipl3_auto_profile(profile) && !accu_ipl3_budget_profile(profile))
         return 0;

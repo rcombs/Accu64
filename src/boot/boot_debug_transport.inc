@@ -1,4 +1,7 @@
 /* Staged next to RDK's ipl3.c for the opt-in loader. */
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "boot_cart_word_ipl3.inc"
+#endif
 #define BOOT_TRANSPORT_IMEM 0xa4001000u
 
 union boot_transport_ledger {
@@ -31,6 +34,10 @@ static unsigned boot_debug_transport(uint32_t ri_in)
     const uint32_t select_before = boot_debug_count();
     const unsigned profile = boot_diagnostic_profile(ri_in);
     const uint32_t select_after = boot_debug_count();
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (boot_cart_word_profile(profile))
+        boot_cart_word_before(profile);
+#endif
 #ifdef ACCU64_BOOT_EPOCH
     if (accu_ipl3_epoch_pair(profile))
         return profile;

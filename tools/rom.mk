@@ -73,6 +73,20 @@ boot_refresh_flags := $(if $(filter 1 2 3,$(boot_refresh_origin)),-DACCU64_BOOT_
 boot_refresh_flags += $(if $(filter 2,$(boot_refresh_origin)),-DACCU64_BOOT_CACHE_DRAIN,-DACCU64_BOOT_LEGACY_BUDGET_PROFILES)
 boot_refresh_flags += $(if $(filter 3,$(boot_refresh_origin)),-DACCU64_BOOT_EPOCH)
 
+# Keep the stock source and symbol table byte-identical. Stage the two
+# existing #1355 application files only in the Mode 2 diagnostic.
+build/boot_count.o build/boot_probe.o: build/boot-refresh-origin
+ifeq ($(boot_refresh_origin),2)
+boot_cart_app := build/boot-cart-word-app
+$(boot_cart_app)/boot_count.c $(boot_cart_app)/boot_probe.c &: src/boot/boot_count.c src/boot/boot_probe.c patches/boot-cart-word-app.patch
+	@mkdir -p $(boot_cart_app)
+	cp src/boot/boot_count.c src/boot/boot_probe.c $(boot_cart_app)/
+	patch -f -F 0 -p3 -d $(boot_cart_app) < patches/boot-cart-word-app.patch
+
+build/boot_count.o build/boot_probe.o: build/%.o: $(boot_cart_app)/%.c
+	$(N64_CC) $(CPPFLAGS) $(CFLAGS) -DACCU64_BOOT_CACHE_DRAIN -iquote src/boot -c -o $@ $(boot_cart_app)/$*.c
+endif
+
 ifeq ($(N64_ROM_ELFCOMPRESS),0)
 # The uncompressed ELF would overlap the fixed PI fixture at the front.
 # n64tool needs a first file before an explicit offset.
@@ -169,7 +183,7 @@ build/boot-refresh-origin: force-boot-refresh-origin
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc src/boot/boot_continuous_epoch.inc src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/boot/boot_refresh_divider_program.inc src/boot/boot_auto_mode_ipl3.inc src/boot/boot_auto_boundary_program.inc src/boot/boot_application_budget_bank.inc src/boot/boot_application_budget_io.inc src/boot/boot_application_budget_finish.inc src/rdram/sru_refresh_poll.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
+build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc src/boot/boot_continuous_epoch.inc src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/boot/boot_refresh_divider_program.inc src/boot/boot_auto_mode_ipl3.inc src/boot/boot_auto_boundary_program.inc src/boot/boot_application_budget_bank.inc src/boot/boot_application_budget_io.inc src/boot/boot_application_budget_finish.inc src/boot/boot_cart_word.h src/boot/boot_cart_word_ipl3.inc src/rdram/sru_refresh_poll.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)
 	git -C rdk archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/rdk-revision)" boot
@@ -185,6 +199,7 @@ build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.
 	cp src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/rdram/sru_refresh_poll.inc $(ipl3_boot)/
 	cp src/boot/boot_auto_mode_ipl3.inc src/boot/boot_auto_boundary_program.inc $(ipl3_boot)/
 	cp src/boot/boot_application_budget_bank.inc src/boot/boot_application_budget_io.inc src/boot/boot_application_budget_finish.inc $(ipl3_boot)/
+	cp src/boot/boot_cart_word.h src/boot/boot_cart_word_ipl3.inc $(ipl3_boot)/
 	cp src/boot/boot_refresh_divider_program.inc $(ipl3_boot)/boot_refresh_divider.S
 	rm $(ipl3_image)
 	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0 \
