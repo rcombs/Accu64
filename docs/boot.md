@@ -744,6 +744,30 @@ chronology, exact opening gates, idle SI and returned word.
 python3 -B tools/analyze_boot_joint_phase.py a.bin b.bin c.bin d.bin
 ~~~
 
+Selector `31` exports the same ledger and SBP1 train as BCD1 v11. It
+uses the selector `24` loader path and replaces the write to CP0 Count
+with a NOP at the same SP IMEM address. The loader reads back the opcode
+and retains both preceding Compare controls and the following Compare
+cut. The guest checks the elapsed Count across the NOP against both
+preceding Compare cuts. The first IPL3 tap precedes selector dispatch.
+See the [VR4300 User’s Manual, §§6.3.3–6.3.5](https://hack64.net/docs/VR43XX.pdf#page=164)
+for the Count, Compare and Status registers.
+
+Run `31` on independent cold boots with the same cartridge image and
+EEPROM seed. Run `24` from the same diagnostic build as the Count-reset
+control. For `31`, the decoder reports the late SBP1 residue directly in
+the original IPL3 Count epoch. It computes that residue and both BANK
+rate intervals before comparing the first Count tap. That tap still has
+two possible Count halves. The measured residue locates the late reply
+grid relative to Count. Relating that grid to an earlier reply depends
+on the grid persisting across the intervening boot operations.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 continuous.z64 1355 31
+python3 -B tools/scope_mailbox.py select accu64.z64 reset-control.z64 1355 24
+python3 -B tools/analyze_boot_joint_phase.py a.bin b.bin c.bin d.bin
+~~~
+
 ### Cartridge word service on both sides of RDRAM training
 
 BCW1 uses cold NTSC #1355 selectors `26` and `27` with the
