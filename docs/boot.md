@@ -1020,6 +1020,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bst-factor-local.z64 1355 39
 python3 -B tools/check_boot_sp_data_turns.py ram/mailbox.bin local/mailbox.bin
 ~~~
 
+#### Read-only absent-memory control
+
+CAR1 uses cold NTSC #1355 `3b` or `3c` on an 8 MiB retail
+configuration. It measures after ordinary population detection and
+calibration and before AUTO refresh. The loader checks the RCP
+revision, the four calibrated MODE command witnesses and the
+read-only TYPE registers of four installed and three absent
+selectors. It then verifies zero data at the unmapped SAM1 address
+and its neighbors with a nonzero guard in the installed alias.
+It restores the original installed words before the ordinary
+refresh enable.
+
+The fixed CPU stream at `0xa4000428` uses the halted SP DMEM
+workspace. The LW at `0xa400044c` reads KSEG1 `0xa0be0804`,
+installed `0xa03e0804`, local `0xa40004c0`, or runs a register
+sham. These stages issue only reads to the absent region. The
+predecessor slot selects a register instruction or an SW to the
+separate DMEM word at `0xa40004bc`. Two inert instructions follow
+the opening Count read, and three separate slots precede use of
+the load result. The independent drain reads the DMEM store word
+in all cases. The selectors reverse the visit order of the
+one-group and ten-group cases.
+
+The ROM grades the population, payload, guard, restore and Count
+ordering witnesses. The raw pre-call, opening, body-close and drain
+cuts carry the fixed-PC and pre-AUTO references. The decoder reports
+signed load and predecessor interactions per boot. The CPU/RCP
+subphase remains unresolved in this pre-refresh state, so timing is
+diagnostic. The ordinary loader and BST1 state-only selector `36`
+retain their independent paths.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cold-absent.z64 1355 3b
+python3 -B tools/check_boot_sp_absent_read.py forward/mailbox.bin reverse/mailbox.bin
+~~~
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
