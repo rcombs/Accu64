@@ -224,3 +224,4 @@ rdram_three accu_rdram_three_tests
 si_pif_dma_priority accu_si_pif_dma_priority_tests
 rdram_cpu_sp_calibrated accu_rdram_cpu_sp_calibrated_tests
 rdp_tagged_input accu_rdp_tagged_input_tests
+cart_issuer accu_cart_issuer_tests

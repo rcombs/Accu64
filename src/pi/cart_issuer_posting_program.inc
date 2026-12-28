@@ -5,7 +5,7 @@
     .set push
     .set noreorder
     .set noat
-    .section .rodata,"a",@progbits
+    .section .rodata.cart_issuer_posting,"a",@progbits
     .balign 32
     .globl cpw_runner, cpw_runner_end
 

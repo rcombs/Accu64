@@ -4,7 +4,7 @@
     .set push
     .set noreorder
     .set noat
-    .section .rodata,"a",@progbits
+    .section .rodata.cart_data_store,"a",@progbits
     .balign 32
     .globl cds_runner,cds_runner_end
 cds_runner:

@@ -462,6 +462,14 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2469},
     {PSW_ID, "cpu.posted-store-widths (CPU clocks)", posted_store_widths,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2470},
+    {VIR_ID, "vi.posted-before-redirected-refill (CPU clocks)", vi_posted_redirect,
+     .flags = ACCU_TEST_QUIET},
+    {VSI_ID, "vi.stopped-interrupt", vsi_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2845},
+    {0},
+};
+
+ACCU_TEST_TABLE(accu_cart_issuer_tests) = {
     {CPW_ID, "cpu.cart-issuer-posted-words (Count)", cart_issuer_posting,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2471},
     {FST_ID, "cpu.cart-fetch-store-turnaround (Count)", fst_test,
@@ -470,9 +478,5 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2514},
     {PFC_ID, "pi.cart-opcode-fetch-cursor (bytes)", pfc_test,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2515},
-    {VIR_ID, "vi.posted-before-redirected-refill (CPU clocks)", vi_posted_redirect,
-     .flags = ACCU_TEST_QUIET},
-    {VSI_ID, "vi.stopped-interrupt", vsi_test,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2845},
     {0},
 };

@@ -27,29 +27,28 @@ CACHED = 0x801a6400
 DOM1 = (0x40, 0x12, 7, 3)
 
 
-def decode(data):
+def decode_packet(data, tag, profiles, plan):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 2471, "CVS1"):
-            raise ValueError("Expected a #2471 CVS1 mailbox")
+        if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 2471, tag):
+            raise ValueError(f"Expected a #2471 {tag} mailbox")
     if len(data) < HEADER.size:
-        raise ValueError("Truncated CVS1 header")
+        raise ValueError(f"Truncated {tag} header")
     (magic, version, profile, expected, complete, flags, stride,
      rom, bias, origin, qualified, *extra) = HEADER.unpack_from(data)
-    if (magic != b"CVS1" or version != 1 or profile not in (4, 5) or expected != len(PLAN)
+    if (magic != tag.encode("ascii") or version != 1 or profile not in profiles or expected != len(plan)
             or complete > expected or stride != ROW.size or len(data) != HEADER.size + complete * stride
             or mailbox and mailbox["parameter"] != profile):
-        raise ValueError("Invalid CVS1 layout or selector")
+        raise ValueError(f"Invalid {tag} layout or selector")
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         cell, errors, clocks = w[:3]
-        if cell != (i if profile == 4 else expected - 1 - i):
-            raise ValueError(f"Unexpected CVS1 visit {i}")
-        route, reg, pairs, arm, phase = PLAN[cell]
+        if cell != (i if profile == profiles[0] else expected - 1 - i):
+            raise ValueError(f"Unexpected {tag} visit {i}")
         stamps, taps, edge, ri = w[30:36], w[36:38], w[38:40], w[40:42]
         rows.append(dict(
-            cell=cell, flags=errors, clocks=clocks, route=route, reg=reg, pairs=pairs, arm=arm, phase=phase,
+            cell=cell, flags=errors, clocks=clocks, **plan[cell],
             beam=w[3:5], mi=w[5:7], pi=w[7:9], sp=w[9:11], settled=w[11:19],
             entry=w[19], origin=w[20], phase_input=w[21], addresses=w[22:26], expected=w[26:30],
             stamps=stamps, taps=taps, edge=edge, ri=ri, after=w[42], reads=w[43:47],
@@ -63,13 +62,18 @@ def decode(data):
                 saved_imem=tuple(extra[34:42]), domain_set=extra[42], mailbox=mailbox, rows=rows)
 
 
+def decode(data):
+    labels = ("route", "reg", "pairs", "arm", "phase")
+    return decode_packet(data, "CVS1", (4, 5), [dict(zip(labels, case)) for case in PLAN])
+
+
 def aperture(rows):
     lo = max(r["bank_age"][0] for r in rows)
     hi = min(r["bank_age"][1] for r in rows)
     return (lo, hi) if lo <= hi and len({r["ri"] for r in rows}) == 1 else None
 
 
-def check(packet):
+def check_state(packet, tag):
     saved, live, restored = packet["timing"]
     sig, _, _, fw, revision = packet["identity"]
     if (packet["flags"] or packet["complete"] != packet["expected"] or not passing_result(packet["mailbox"])
@@ -78,7 +82,23 @@ def check(packet):
             or packet["qualified"] != ((sig, fw, revision) == (0x53437632, 0x00020014, 2))
             or packet["rom"] % 512 or not 0x10000000 <= packet["rom"] < 0x14000000
             or packet["bias"] % 48 or not 0 <= packet["bias"] < STRIDE):
-        raise ValueError(f"CVS1 incomplete or rejected by ROM, flags {packet['flags']:#x}")
+        raise ValueError(f"{tag} incomplete or rejected by ROM, flags {packet['flags']:#x}")
+
+
+def valid_row(r, origin):
+    return (
+        not r["flags"] and r["origin"] == origin and r["phase_input"] == r["phase"]
+        and r["pi"][0] == r["pi"][1] and not r["pi"][0] & 15 and r["mi"][0] == r["mi"][1]
+        and r["sp"][0] == r["sp"][1] and r["sp"][0] & 13 == 1
+        and r["ri"][0] == r["ri"][1] and r["ri"][0] & 0x30000 == 0x30000
+        and 512 <= r["bank_age"][0] <= 640 and 0 <= r["bank_age"][1] - r["bank_age"][0] <= 128
+        and 0 <= r["end_age"] < 2910 and r["clocks"] == cycles(r["stamps"])
+        and r["phase"] == launch_phase(r["stamps"], origin)
+    )
+
+
+def check(packet):
+    check_state(packet, "CVS1")
     for r in packet["rows"]:
         reg, pairs, arm = r["reg"], r["pairs"], r["arm"]
         regs = tuple(REGS)[:4] if reg == "mixed" else (reg,) * 4
@@ -88,16 +108,10 @@ def check(packet):
                         else 0xd04a1e83 ^ (0x231 * i) for i in range(8))
         variant = ARMS.index(arm) + len(ARMS) * (pairs == 4)
         cart = packet["rom"] + 0xa0000000 + variant * STRIDE
-        if (r["flags"] or r["origin"] != packet["origin"] or r["phase_input"] != r["phase"]
+        if (not valid_row(r, packet["origin"])
                 or r["entry"] != (cart if r["route"] == "cartridge" else CACHED)
                 or r["addresses"] != tuple(REGS[k] for k in regs)
-                or r["expected"] != expected or r["reads"] != expected or r["settled"] != settled
-                or r["pi"][0] != r["pi"][1] or r["pi"][0] & 15 or r["mi"][0] != r["mi"][1]
-                or r["sp"][0] != r["sp"][1] or r["sp"][0] & 13 != 1
-                or r["ri"][0] != r["ri"][1] or r["ri"][0] & 0x30000 != 0x30000
-                or not 512 <= r["bank_age"][0] <= 640 or r["bank_age"][1] - r["bank_age"][0] > 128
-                or not 0 <= r["end_age"] < 2910 or r["clocks"] != cycles(r["stamps"])
-                or r["phase"] != launch_phase(r["stamps"], packet["origin"])):
+                or r["expected"] != expected or r["reads"] != expected or r["settled"] != settled):
             raise ValueError(f"CVS1 row {r['cell']} failed")
     if any(x["bank_age"] is None for x in contrasts(packet)):
         raise ValueError("CVS1 arm apertures do not intersect")

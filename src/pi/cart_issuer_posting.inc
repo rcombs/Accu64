@@ -308,7 +308,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
         cds_run(result, profile);
         return;
     }
-    if (profile == CVS_FORWARD || profile == CVS_REVERSE) {
+    if (profile == CVS_FORWARD || profile == CVS_REVERSE || profile == CWM_FORWARD || profile == CWM_REVERSE) {
         cvs_run(result, profile);
         return;
     }
@@ -391,6 +391,7 @@ static const struct accu_parameter_range cpw_ranges[] = {
     {CPW_FULL, CPW_FULL, 1, "All six CPU launch phases"},
     {CDS_FORWARD, CDS_REVERSE, 1, "Cartridge data and local store in forward or reverse order"},
     {CVS_FORWARD, CVS_REVERSE, 1, "VI read and immediate local store in forward or reverse order"},
+    {CWM_FORWARD, CWM_REVERSE, 1, "VI read and independent store masks in forward or reverse order"},
 };
 static const struct accu_parameters cpw_parameters = {
     .ranges = cpw_ranges, .range_count = sizeof cpw_ranges / sizeof *cpw_ranges,
