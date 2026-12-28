@@ -1492,6 +1492,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cgt1.z64 2471 8
 python3 -B tools/check_cart_sp_turn_gap.py cold-a/mailbox.bin cold-b/mailbox.bin --json
 ```
 
+### Persistence of the cartridge-issued SP store interaction
+
+**#2471 CTP1** uses reciprocal selectors `0x0a` and `0x0b`. The
+CGT1 caller runs a twelve-instruction page-local body with zero
+through four intervening NOPs between a fixed, independent IMEM SW
+and a LW or matched register move. The body keeps the entry and
+closing Count stamps, JR and its delay slot at the same offsets. An
+independent integer operation remains after every LW, including
+the four-NOP case. The store target and value and the VI_CONTROL,
+MI_VERSION and disjoint DMEM sources are the same as in CGT1.
+[VR4300 User’s Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The main SW occupies word 2 of the cartridge body and the LW or
+move occupies word 3 through 7. The MI_VERSION gap-one crossover
+moves both instructions one word later. Its no-store visitors
+reuse the main gap-two bodies at the corresponding read or move
+offset within the page. Each variant starts at offset zero of a
+512-byte PI page.
+
+The scope crosses LAT `0x40` and `0x41` with the same six actual
+DPC-referenced phase openings and quiet rising RI BANK bracket.
+The guest scores each read, store and guard, PI tuple and
+restoration, stopped VI, and matched aperture. The host decoder
+retains the four raw arms and their joint-minus-singles contrast
+in enclosing CPU clocks and the entry, body and return Count
+intervals.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ctp1.z64 2471 10
+python3 -B tools/check_cart_sp_turn_gap.py cold-a/mailbox.bin cold-b/mailbox.bin --json
+```
+
 ### FST1 store width and cartridge fetch handoff
 
 **#2511 FST1** uses CPW1's warmed cached caller and RI opening.
