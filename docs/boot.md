@@ -1325,6 +1325,30 @@ The ROM scores the precise Watch chain, bounded handler waits,
 clean disarm and the existing warm Count witness. Phase and
 elapsed-time contrasts remain observational.
 
+#### Independent early handler holdoffs
+
+Use selector `0x4c` as the five-hit baseline. Selectors `0x80`–`0x83`
+change the Count deadline at the early `LW` Watch (`0xa40015c8`). The
+deadlines are 397, 541, 733 and 1,261 Count from that handler's entry.
+Selectors `0x88` and `0x89` sample the intervening early deadlines
+of 445 and 493 Count.
+Selectors `0x84`–`0x87` instead change the proxy `SW` Watch
+(`0xa40015d0`) with deadlines of 349, 397, 493 and 685 Count. Those
+deadlines precede the fixed exit work. Compare actual handler bodies
+from the packet against the baseline's approximately 324 Count.
+
+The same copied handler serves all selectors. Only the named early
+deadline changes. The `0xa40015ec` store and `0xa4001600` read keep
+the `0x4c` deadlines, and the original accesses reissue. Run each
+visit with a cold direct-SC64 boot, one attended physical Reset and
+four neutral ports. Decode the resulting `RIT1` mailbox with
+`tools/check_reset_timing.py --check`. The decoder reports every adjacent
+entry-to-entry and leave-to-entry interval. Comparing those two
+intervals distinguishes a delayed instruction reissue from a moved
+next Watch entry. The raw Count residues relative to the tail and
+preceding Watch are retained. The existing single-instruction stamps
+leave the individual Count halves and the physical SI phase unresolved.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
