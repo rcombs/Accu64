@@ -17,9 +17,14 @@ enum { VERSION, INTR, CLOCK, PORTS };
 enum { REGULAR, DELAY, CLOCK_REGULAR, CLOCK_DELAY, ADJACENT, DEPENDENT, LOAD_CASES };
 enum {
     ID = 4037, MAGIC = 0x4d494f31, /* MIO1 */
+    RETURN_ID = 4053, RETURN_MAGIC = 0x4d495231, /* MIR1 */
     PHASES = 6, ORDERS = 2, PER_PORT = 4, PUBLICATION = PORTS * PER_PORT,
     ARMS = PUBLICATION + 4, ROWS = ORDERS * PHASES * PATHS * ARMS,
     COMPACT_PATHS = 2, COMPACT_ARMS = PER_PORT,
+    GAPS = 3, ROUTES = 2, PORT_CASES = GAPS * ROUTES,
+    CONSUMERS = PORTS * PORT_CASES, NEXT_CASES = CONSUMERS + ROUTES,
+    RETURN_ARMS = 2 * (NEXT_CASES + 2), RETURN_COMPACT_ARMS = 2 * (PORT_CASES + ROUTES + 2),
+    PREFIX_WORDS = 4, SUFFIX_WORDS = 4, LOCAL_WORDS = 16 + SUFFIX_WORDS,
     RI_BANK = 0x10000, RI_ON = 0x20000, CLOCK_MASK = 0xffffff,
     MI_VERSION_WORD = 0x02020102, GUARD = 0x91cd306f,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_BANK = 4, BAD_BODY = 8, BAD_DATA = 16,
@@ -48,8 +53,15 @@ _Static_assert(sizeof LIVE == FRT_SAMPLE_BYTES && sizeof REPORT <= ACCU_probe_pa
 _Static_assert((FRT_CODE + FRT_BODY_OFFSET) % 32 == 0 && FRT_IMEM % 32 == 0 &&
                FRT_BODY_WORDS == 8 && FRT_CODE + FRT_BODY_OFFSET + 32 == (FRT_PRIMER & ~0x20000000u),
                "Fixed single-line body with same-row uncached primer");
+_Static_assert(RETURN_ARMS <= PATHS * ARMS &&
+               MIR_HOT_SUFFIX >= (FRT_PRIMER & ~0x20000000u) + 8 &&
+               MIR_HOT_SUFFIX + 4 * SUFFIX_WORDS <= FRT_CODE + FRT_IMAGE_BYTES &&
+               MIR_LOCAL_SUFFIX == FRT_IMEM + 4 * (LOCAL_WORDS - SUFFIX_WORDS),
+               "MIR1 fits the existing packet and caller without replacing the primer");
 
 extern const uint32_t mio_body[FRT_BODY_WORDS], mio_port[PORTS][2], mio_use[2];
+extern const uint32_t mir_prefix[PREFIX_WORDS], mir_redirect[1], mir_return[2];
+extern const uint32_t mir_hot[2], mir_local[2], mir_next[2];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const mi = (void *)0xa4300000u;
 
@@ -155,6 +167,77 @@ static void measure(struct row *r, const struct report *p)
         r->flags |= BAD_SETUP;
 }
 
+static unsigned return_port(unsigned variant)
+{
+    return variant < CONSUMERS ? variant / PORT_CASES : VERSION;
+}
+
+static void measure_return(struct row *r, const struct report *p)
+{
+    /* Cross the six redirect paths with three ports. The last four
+       pairs isolate an adjacent consumer and a JR to the fallthrough. */
+    const unsigned variant = r->arm / 2;
+    const bool load = r->arm & 1;
+    const bool dependent = variant >= CONSUMERS && variant < NEXT_CASES;
+    const bool inline_tail = variant >= NEXT_CASES;
+    const bool hot = dependent ? variant == CONSUMERS : !inline_tail && variant % PORT_CASES < GAPS;
+    const unsigned gap = dependent ? GAPS - 1 : variant % GAPS;
+    const unsigned port = return_port(variant);
+    const uint32_t *const address = inline_tail ? mir_next : hot ? mir_hot : mir_local;
+    uint32_t body[LOCAL_WORDS] = {0};
+    uint32_t suffix[SUFFIX_WORDS] = {0};
+    memcpy(body, mir_prefix, sizeof mir_prefix);
+    body[0] = address[0];
+    body[1] = mio_port[port][0];
+    body[3] = address[1];
+    body[4] = load ? mio_port[port][1] : mio_body[3];
+
+    /* Keep the executed word count constant. Move two independent XORs
+       between the pre-redirect slots and the suffix. JR's delay slot
+       also holds an independent XOR (VR4300 UM, p. 438). */
+    if (inline_tail) {
+        body[5] = variant == NEXT_CASES ? 0 : *mir_redirect;
+        body[6] = body[7] = body[8] = mio_use[0];
+        memcpy(body + 9, mir_return, sizeof mir_return);
+    } else {
+        for (unsigned i = 0; i < gap; ++i)
+            body[5 + i] = mio_use[dependent && i == 0];
+        body[5 + gap] = *mir_redirect;
+        body[6 + gap] = mio_use[0];
+        const unsigned trailing = GAPS - 1 - gap;
+        for (unsigned i = 0; i < trailing; ++i)
+            suffix[i] = mio_use[0];
+        memcpy(suffix + trailing, mir_return, sizeof mir_return);
+        memcpy(body + LOCAL_WORDS - SUFFIX_WORDS, suffix, sizeof suffix);
+    }
+
+    /* All installation precedes the original FRT1 warm, BANK gate and
+       final RDRAM prime. Its 1 KiB I-cache warm covers the hot suffix. */
+    accu_install_code((void *)MIR_HOT_SUFFIX, suffix, sizeof suffix);
+    volatile uint32_t *const imem = (void *)FRT_IMEM;
+    for (unsigned i = 0; i < LOCAL_WORDS; ++i)
+        imem[i] = body[i];
+    LIVE = (struct frt_sample){.pointer = FRT_PRIMER};
+    dma_barrier();
+    frt_run(&LIVE, FRT_IMEM, p->origin, r->phase);
+
+    r->sample = LIVE;
+    r->intr = mi[2];
+    r->flags = check_sample(r, p, port, load, dependent);
+    for (unsigned i = 0; i < LOCAL_WORDS; ++i)
+        if (imem[i] != body[i])
+            r->flags |= BAD_BODY;
+    const volatile uint32_t *const installed = UncachedAddr((void *)MIR_HOT_SUFFIX);
+    for (unsigned i = 0; i < SUFFIX_WORDS; ++i)
+        if (installed[i] != suffix[i])
+            r->flags |= BAD_BODY;
+    if (*(volatile const uint32_t *)(FRT_PRIMER + 4) != GUARD)
+        r->flags |= BAD_BODY;
+    if (r->intr != p->intr || mi[3] != p->mask || dpc[DPC_STATUS] != p->dp ||
+        dpc[DPC_CURRENT] != p->cursor || *sp_status != p->sp)
+        r->flags |= BAD_SETUP;
+}
+
 static bool matched_bank(const struct report *p)
 {
     uint32_t low[PHASES] = {0};
@@ -217,7 +300,39 @@ static void score(struct accu_result *result, struct report *p)
     }
 }
 
-static void mi_overlap(struct accu_result *result)
+static void score_return(struct accu_result *result, struct report *p)
+{
+    /* The opening residues select the absolute sham and CLOCK latch.
+       The matched durations repeat on both Count halves. Layout changes
+       the number of uncached IMEM fetches before the hot destination. */
+    static const uint16_t sham[4][3] = {
+        {216, 215, 217}, {245, 244, 246}, {274, 273, 275}, {332, 331, 333},
+    };
+    static const uint16_t projection[3] = {357, 355, 359};
+    for (unsigned i = 0; i < p->complete; ++i) {
+        struct row *const r = &p->rows[i];
+        const unsigned variant = r->arm / 2;
+        const unsigned residue = r->phase % 3;
+        const bool load = r->arm & 1;
+        const bool clock = return_port(variant) == CLOCK;
+        const bool dependent = variant >= CONSUMERS && variant < NEXT_CASES;
+        const unsigned route = variant < CONSUMERS ? variant % PORT_CASES :
+                               variant == CONSUMERS ? GAPS - 1 : GAPS;
+        const unsigned setup = route < GAPS ? route : GAPS;
+        const int added = clock ? 21 : dependent ? 12 : route == 0 ? 10 : 9;
+        exact_time(result, r, 2 * (int)r->clocks, 2 * (sham[setup][residue] + (load ? added : 0)));
+        if (load) {
+            const bool reverse = (r->order != 0) != (p->profile == ACCU_RECIPROCAL_REVERSE);
+            const struct row *const control = reverse ? r + 1 : r - 1;
+            exact_time(result, r, 2 * ((int)r->clocks - (int)control->clocks), 2 * added);
+            if (clock)
+                exact_time(result, r, r->projection, projection[residue]);
+        }
+        p->flags |= r->flags;
+    }
+}
+
+static void run_overlap(struct accu_result *result, bool returning)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -228,18 +343,19 @@ static void mi_overlap(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     struct report *const p = &REPORT;
     memset(p, 0, offsetof(struct report, rows));
-    p->magic = MAGIC;
+    p->magic = returning ? RETURN_MAGIC : MAGIC;
     p->version = 1;
     p->profile = accu_test_argument();
-    const bool compact = p->profile == 0 || p->profile == 3;
-    const unsigned paths = compact ? COMPACT_PATHS : PATHS;
-    const unsigned arms = compact ? COMPACT_ARMS : ARMS;
+    const bool compact = p->profile == ACCU_RECIPROCAL_COMPACT || (!returning && p->profile == 0);
+    const unsigned paths = returning ? 1 : compact ? COMPACT_PATHS : PATHS;
+    const unsigned arms = returning ? (compact ? RETURN_COMPACT_ARMS : RETURN_ARMS) :
+                                     (compact ? COMPACT_ARMS : ARMS);
     const unsigned cells = PHASES * paths * arms;
     p->expected = ORDERS * cells;
     p->stride = sizeof *p->rows;
-    p->body[HOT] = FRT_CODE + FRT_BODY_OFFSET;
+    p->body[HOT] = returning ? MIR_HOT_SUFFIX : FRT_CODE + FRT_BODY_OFFSET;
     p->body[IMEM] = FRT_IMEM;
-    p->body[DRAM] = p->body[HOT] | 0x20000000u;
+    p->body[DRAM] = returning ? MIR_LOCAL_SUFFIX : p->body[HOT] | 0x20000000u;
     p->call = FRT_CODE + 4 * (frt_call - frt_image);
     p->resume = FRT_CODE + 4 * (frt_resume - frt_image);
 
@@ -276,7 +392,14 @@ static void mi_overlap(struct accu_result *result)
             struct row *const r = &p->rows[p->complete++];
             *r = (struct row){.order = order, .phase = cell / (paths * arms),
                               .path = cell / arms % paths, .arm = cell % arms};
-            measure(r, p);
+            if (returning) {
+                r->path = IMEM;
+                if (compact && r->arm >= 2 * PORT_CASES)
+                    r->arm += 2 * (CONSUMERS - PORT_CASES);
+                measure_return(r, p);
+            } else {
+                measure(r, p);
+            }
             p->flags |= r->flags;
         }
     }
@@ -291,13 +414,29 @@ finish:
         p->flags |= BAD_MATCH;
     p->elapsed = TICKS_READ() - start;
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
-        score(result, p);
-    accu_probe_capture(ID, p, offsetof(struct report, rows) + p->complete * sizeof *p->rows);
+    if (!p->flags) {
+        if (returning)
+            score_return(result, p);
+        else
+            score(result, p);
+    }
+    accu_probe_capture(returning ? RETURN_ID : ID, p, offsetof(struct report, rows) + p->complete * sizeof *p->rows);
+}
+
+static void mi_overlap(struct accu_result *result)
+{
+    run_overlap(result, false);
+}
+
+static void mi_return(struct accu_result *result)
+{
+    run_overlap(result, true);
 }
 
 ACCU_TEST_TABLE(accu_rdp_mi_overlap_tests) = {
     {ID, "mi.register-opcode-overlap (half CPU clocks)", mi_overlap,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+    {RETURN_ID, "mi.return-edge-separation (half CPU clocks)", mi_return,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},
 };

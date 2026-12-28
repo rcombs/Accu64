@@ -10,6 +10,9 @@
 #define FRT_OTHER         0xa01dbbe0
 #define FRT_PRIME_WORD    0x42d5706b
 #define FRT_MARK          0x2360
+#define MIR_HOT_SUFFIX    (FRT_CODE + FRT_BODY_OFFSET + 40)
+#define MIR_LOCAL_SUFFIX  (FRT_IMEM + 64)
+#define MIR_NEXT          (FRT_IMEM + 28)
 
 #define FRT_SETTLE        192
 #define FRT_LAUNCH        288
