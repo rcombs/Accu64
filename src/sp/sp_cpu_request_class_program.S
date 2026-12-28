@@ -238,7 +238,7 @@ crc_end:
 crc_no_backing:
     or      $t2,$zero,$zero
 
-    /* Only DVP1 installs this continuation. The SP BREAK and tag
+    /* Only DVP1 installs this continuation. The SP interrupt and tag
        observation have closed the aperture. Sample the uncached
        backing before any caller storage can displace the private line. */
 crc_capture_backing:

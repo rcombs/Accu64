@@ -7791,6 +7791,95 @@ word in both layouts. The raw packets and exact build identities,
 scoped ROMs, and signed aperture export are retained in
 `Accu64Validation/runs/rdram-cpu-request-class-grants-scoped/`.
 
+## DVP1 dirty-victim qword visibility
+
+The row controls read disjoint words at the timed CPU site. A
+primed word takes 45 CPU clocks. With the two rows on one device,
+the first-selected row takes 53 clocks at release phase 0 or
+52 at phase 2, and the row primed last takes 45. Reversing
+the primers reverses those roles. All four corresponding reads
+take 45 on the separate devices. Thus the same D-cache index has
+both a calibrated row conflict and independent warm rows.
+
+Both qwords give the following sampler-visible transitions, in
+CPU issue clocks from the release store. Each cell gives the last
+visit that saw the new word and the first that saw the old word.
+The clean and annulled controls see the old word at every tested cut.
+
+| CPU writer | Release phase 0 | Release phase 2 |
+| --- | --- | --- |
+| Dirty victim and refill | 58 to 59 | 57 to 58 |
+| Dirty hit writeback | 87 to 88 | 87 to 88 |
+| Posted uncached SW to the selected half | 98 to 99 | 97 to 98 |
+
+The tested one-clock cuts give the same classification for each
+half under both row placements. These are separate DMA visits.
+The agreement bounds the split visible at this aperture and leaves
+atomic publication of the internal writeback unresolved. The
+guest checks the phase-conditioned transitions and confirms both
+dirty words in backing RAM after the packet retires.
+
+With the CPU writer idle, the offer-slot interrupt donor falls
+at +102…117 CPU clocks. That bracket includes propagation. Both
+halves retain the guard at slot 16. The first local word appears
+by slot 18 on separate devices and by slot 22 on the conflicting
+rows. The solo BUSY cuts give asserted at slots 4 and 10 in both
+placements. At slot 18 BUSY has cleared on the separate devices
+and remains asserted in the conflict. Slot 24 gives clear in
+both placements.
+
+| Solo observation | Independent rows | Conflicting rows |
+| --- | ---: | ---: |
+| Nominal offer floor | +81 | +81 |
+| Acceptance observed by | +125 | +125 |
+| First local return bracket | +105…143 | +111…151 |
+| BUSY deassertion bracket | +96…143 | +108…151 |
+
+At CPU issue +60, the clean and dirty dependent fills both close
+at +96 or +97 CPU clocks. At the dirty fill, the independently
+timed slot-16 read still sees the guard at an earliest possible
++105 clocks. The slot-22 read returns the old tag from either
+half, and final backing contains both dirty words. Therefore the
+dependent fill returns before the old word appears locally in
+the SP. The conservative source-offer floor is +81, which leaves
+the order of the RDRAM read grant and the CPU closure unresolved.
+The +54 controls distinguish the observer path. Slot 22 already
+sees the new word on independent rows and still sees the guard
+on conflicting rows. Both terminal packets carry the new word.
+The optional one-shot taps preserve the observed CPU return and
+terminal data in the matched visits.
+
+The copied CPU release, operation and close PCs are
+`0x801ea314`, `0x801ea510`, and `0x801ea518`. The RSP entry
+and length offer are `0x500` and `0x5d8`. The guarded DPC Count
+origin and checked release triplet are the same in full and
+compact scope, with stopped VI and enabled refresh.
+
+The first compact qualification exposed an incidental D-cache alias.
+Writing report row 135 could evict the annulled private victim after
+SP BREAK, publishing the dirty words before the final backing sample.
+The same visit in the forward and reverse lists used different
+report indices and retained the old backing. The repaired sampler
+takes the backing snapshot at its fixed live address before returning
+to C, after the existing Count, SP BREAK and cache-tag observations.
+The timing bounds and all grades were retained.
+
+Both reciprocal cold selectors pass all 688 visits on the
+SummerCart64 NTSC Expansion Pak console. The repaired compact
+selector passes 144 visits. The CRC1 `4025/01` holdout passes
+all 208 visits and retains the +11 CPU-clock cost at the +105
+issue for clean and dirty fills on both parent placements.
+
+Sealed ares `a487` and Mupen64Plus `m487` replays use the exact
+reciprocal ROMs and matched EEPROM and neutral controller state.
+Each replay completes 688 visits. In each order, both cores fail
+152 visibility or marker checks. Ares also fails 18 CPU timing
+checks and Mupen64Plus fails 16. The captures, exact inputs,
+emulator component identities and original compact failure are in
+`Accu64Validation/runs/crc1-dirty-victim-half-publication-eb001ffc023f-scoped/`.
+
+[Fixture and selectors](../memory.md#dirty-victim-qwords-observed-by-independent-sp-reads)
+
 ## PSB1 PI buffer service against short SP DMA
 
 #4029 selectors `01` and `02` passed all 644 visits in independent

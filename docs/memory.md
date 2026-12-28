@@ -7171,6 +7171,54 @@ uses 52 visits at the original placement, with both release phases,
 the isolated and joint checks for every operation, and the writer
 observations. [Console and emulator qualification](qualification/memory.md#crc1-cpu-request-classes-at-the-short-sp-crossover)
 
+## Dirty-victim qwords observed by independent SP reads
+
+DVP1 (#4041) prepares a private 16-byte line with distinct words
+in backing RAM and in both dirty halves. A resident RSP issues
+one eight-byte read per visit, with its source set to the first
+half, second half, or disjoint qword. The CPU runs a cached
+same-index fill, a CACHE Hit Writeback, or an uncached SW.
+Clean miss, clean writeback, and annulled dirty controls keep the
+relevant cache state and instruction path. A posted SW writes the
+tagged word in the selected half. The fixed CPU worker snapshots
+backing RAM after the SP interrupt and final cache-tag observation,
+before returning to the result buffer. The data visits interrupt
+on BREAK. The idle donor interrupts from the offer slot.
+[VR4300 User's Manual, §§5.4.8 and 11.3](https://hack64.net/docs/VR43XX.pdf#page=402)
+
+The refill address is physical `0x422800`. The victim is at
+`0x622800` when each device can retain its own open row, or
+`0x424800` when the two rows share a device. Both aliases
+retain the original D-cache index. Separate CPU reads of disjoint
+words reverse the victim and demand primer order to verify that
+these placements act independently or displace one another.
+The main path primes nearby words and leaves the victim untouched
+by uncached CPU reads until final backing verification.
+
+The copied CRC1 worker holds a fresh rising RI BANK bracket with
+refresh enabled. The guarded DPC-derived Count origin selects
+release phases 0 and 2, and triplets record the first dependent
+fill return. VI stays stopped after crossing an empty field.
+A donor uses the same RSP length slot for an interrupt marker.
+Separate no-write visits sample DMA_BUSY or first local data once.
+The active local taps preserve the same CPU path and show when
+the payload appears in SP memory. Their observation brackets
+include the local read and marker propagation. The CPU return
+stamp and the SP-local sample bound different stages of service.
+[RSP Programmer's Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The in-ROM checks cover the exact calibrated CPU timing, the
+phase-specific old/new transitions, guarded backing and SP
+retirement. Parameters 1 and 2 reverse the full visit order.
+Default and parameter 3 use the same compact witness suite.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvp1.z64 4041 1
+python3 -B tools/check_sp_victim_halves.py capture.bin --check
+```
+
+[Original-console qualification](qualification/memory.md#dvp1-dirty-victim-qword-visibility)
+
 ## PI buffer publication against short SP DMA
 
 #4029 PSB1 crosses one short RSP read with the first and second
