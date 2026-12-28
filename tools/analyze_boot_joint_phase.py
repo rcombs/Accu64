@@ -3,20 +3,30 @@
 
 import argparse
 from fractions import Fraction
+from functools import reduce
 from itertools import combinations, product
 import json
 from pathlib import Path
 
-from check_boot_preclear import analyze, check
+from check_boot_preclear import Forecast, analyze, check, compare_landing, fit_clock, group_rows
 from check_si_boot_phase import CLOCKS, READS
 
 
-def bank_rates(packet, shaped):
+def bank_period_bounds(group):
+    first, *_, last = [row for row in group if not row["suppressed"]]
+    ticks = last["index"] - first["index"]
+    # Each edge lies between the old BANK read and the confirmation.
+    # The outer Count stamps include both reads and their unknown halves.
+    return (Fraction(last["before"] - first["after"] - 1, ticks),
+            Fraction(last["after"] - first["before"] + 1, ticks))
+
+
+def bank_rates(fits, shaped):
     # RDRAM refresh is driven by the video clock in this boot mode. The Hz
     # conversion uses the nominal master rate. BANK measures the ratio.
     scale = 96_000_000_000
     rates = []
-    for fit in packet["forward"]["comparisons"]:
+    for fit in fits:
         if (fit["rotation"] is not None) != shaped:
             continue
         for polygon in fit["joint_polygons"]:
@@ -35,8 +45,14 @@ def clock_intersection(left, right):
 def compare(path):
     packet = analyze(path.read_bytes())
     check(packet)
-    raw_rates = bank_rates(packet, shaped=False)
-    rates = bank_rates(packet, shaped=True)
+    early = packet["preclear"]
+    # The existing guest verdict uses the independent #174 prior. Use
+    # the first BANK group itself to bound the analysis reported here.
+    bounds = bank_period_bounds(group_rows(early["markers"])[0])
+    origin, fits = fit_clock(early, bounds)
+    joint = compare_landing(Forecast(origin, origin, bounds, fits), packet["divider"], packet["landing"])
+    raw_rates = bank_rates(joint["comparisons"], shaped=False)
+    rates = bank_rates(joint["comparisons"], shaped=True)
     serial = packet.get("serial")
     if (serial is None or serial["version"] != 2 or serial["flags"] or serial["complete"] != READS
             or any(row["flags"] or not row["done"] or row["value"] for row in serial["rows"])):
@@ -95,10 +111,12 @@ def contrast(a, b):
         if remainder >= CLOCKS // 2:
             split.add((lower + 1, remainder - CLOCKS))
     return dict(boots=[a["path"], b["path"]], signed_first_cpu_clocks=shift,
+                common_bank_only_effective_video_hz=clock_intersection(a["bank_only_effective_video_hz"],
+                                                                      b["bank_only_effective_video_hz"]),
                 common_effective_video_hz=clock_intersection(a["bank_response_shaped_effective_video_hz"],
                                                             b["bank_response_shaped_effective_video_hz"]),
                 common_serial_grid_cpu_residues=same_grid, common_first_relative_cpu_residues=normalized,
-                exact_grid_index_differences=sorted({q for q, residual in split if not residual}),
+                exact_nearest_whole_periods=sorted({q for q, residual in split if not residual}),
                 nearest_whole_periods_and_residual_cpu_clocks=sorted(split))
 
 
@@ -108,13 +126,19 @@ def main():
     args = parser.parse_args()
     try:
         boots = [compare(path) for path in args.packets]
-        common = boots[0]["bank_response_shaped_effective_video_hz"]
-        for boot in boots[1:]:
-            common = clock_intersection(common, boot["bank_response_shaped_effective_video_hz"])
     except ValueError as exc:
         parser.error(str(exc))
-    print(json.dumps(dict(period_cpu_clocks=CLOCKS, boots=boots, common_effective_video_hz=common,
-                          contrasts=[contrast(a, b) for a, b in combinations(boots, 2)]), default=str, indent=2))
+    print(json.dumps(dict(
+        period_cpu_clocks=CLOCKS, boots=boots,
+        common_bank_only_effective_video_hz=reduce(clock_intersection, (
+            boot["bank_only_effective_video_hz"] for boot in boots)),
+        common_effective_video_hz=reduce(clock_intersection, (
+            boot["bank_response_shaped_effective_video_hz"] for boot in boots)),
+        common_serial_grid_cpu_residues=sorted(set.intersection(
+            *(set(boot["serial_old_cpu_residues"]) for boot in boots))),
+        common_first_relative_cpu_residues=sorted(set.intersection(
+            *(set(boot["first_relative_cpu_residues"]) for boot in boots))),
+        contrasts=[contrast(a, b) for a, b in combinations(boots, 2)]), default=str, indent=2))
 
 
 if __name__ == "__main__":
