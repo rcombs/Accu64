@@ -11,6 +11,7 @@
     .globl rit_reset_vector, rit_reset_vector_end
     .globl rit_reset_runner, rit_reset_runner_end
     .globl rit_progress_runner, rit_progress_runner_end
+    .globl rit_si_runner, rit_si_runner_end
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -283,4 +284,76 @@ rit_progress_runner:
     eret
      nop
 rit_progress_runner_end:
+
+    .balign 16
+rit_si_runner:
+    /* Match the first tail handler in the sham and rearm visits.
+       The next vector entry, if any, uses the same Count tap and
+       clears WatchLo before returning. Only k0/k1 are scratch. */
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_HITS)($k0)
+    nop
+    bnez    $k1,2f
+     nop
+    lw      $k1,(RIT_EARLY_RECORD&0xffff)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_TAIL_TRAP)($k0)
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+4)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_TAIL_TRAP+4)($k0)
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_TAIL_TRAP+8)($k0)
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+12)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_TAIL_TRAP+12)($k0)
+
+    /* Rearm only on the expected tail read. The sham issues the
+       same WatchLo write with both enable bits clear. */
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    lui     $k0,RIT_PROGRESS_TAIL_EPC>>16
+    ori     $k0,$k0,RIT_PROGRESS_TAIL_EPC&0xffff
+    bne     $k1,$k0,2f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_RETAIN&0xffff)+16)($k0)
+    nop
+    xori    $k1,$k1,RIT_SI_ACTIVE_PROFILE
+    sltiu   $k1,$k1,1
+    subu    $k1,$zero,$k1
+    lui     $k0,RIT_SI_STATUS_WATCH>>16
+    ori     $k0,$k0,RIT_SI_STATUS_WATCH&0xffff
+    and     $k1,$k1,$k0
+    mtc0    $k1,$18
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    nop
+    mfc0    $k1,$18
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_ARMED_WATCHLO)($k0)
+
+2:
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_HITS)($k0)
+    nop
+    addiu   $k1,$k1,1
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_HITS)($k0)
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_PROGRESS_LEAVE)($k0)
+    lw      $k0,((RIT_EARLY_RECORD&0xffff)+RIT_SI_HITS)($k0)
+    nop
+    xori    $k0,$k0,1
+    bnez    $k0,3f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_SI_TAIL_LEAVE)($k0)
+3:
+    sync
+    eret
+     nop
+rit_si_runner_end:
     .set pop

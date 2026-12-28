@@ -22,6 +22,8 @@ enum {
     RIT_RESET = 1, RIT_SDK_PRENMI, RIT_APPLICATION_WATCH, RIT_RESET_WATCH,
     RIT_PROGRESS_DPC = RIT_MULT_PROFILE + 1,
     RIT_PROGRESS_HEAD, RIT_PROGRESS_TAIL, RIT_PROGRESS_MIDDLE, RIT_PROGRESS_STORE,
+    RIT_TRAMPOLINE_HEAD, RIT_TRAMPOLINE_TAIL, RIT_TRAMPOLINE_MIDDLE, RIT_TRAMPOLINE_ENTRY,
+    RIT_PROGRESS_SI = RIT_SI_ACTIVE_PROFILE, RIT_PROGRESS_SI_SHAM,
     RIT_ARMED = 1,
     RIT_TIMEOUT = 0, RIT_PRESS_SEEN, RIT_WARM_ENTRY, RIT_WATCH_RETURN,
     RIT_BAD_SETUP = 1, RIT_BAD_COOKIE = 2, RIT_BAD_STAGE = 4, RIT_BAD_WATCH = 8,
@@ -31,6 +33,7 @@ enum {
     RIT_EXCEPTION_MODE = 0x0040001e, RIT_WATCH_CODE = 23 << 2,
     RIT_SP_STATUS_WATCH = 0x04040012u,
     RIT_DPC_STATUS_WATCH = 0x0410000au,
+    RIT_TAIL_WATCH = 0x04000ffau,
     RIT_VECTOR_BYTES = 0x80,
 };
 
@@ -44,13 +47,21 @@ struct rit_progress_cut {
 static const struct rit_progress_cut progress_cuts[] = {
     {RIT_DPC_STATUS_WATCH, RIT_DPC_WATCH_EPC, 0},
     {0x04000042u, 0xa40011acu, 0}, /* First source load after the copy */
-    {0x04000ffau, 0xa40011f8u, 0}, /* Read ahead into the final granule */
-    {0x04000802u, 0xa40011f8u, 0}, /* Same read, interior granule */
+    {RIT_TAIL_WATCH, RIT_PROGRESS_TAIL_EPC, 0}, /* Read ahead into the final granule */
+    {0x04000802u, RIT_PROGRESS_TAIL_EPC, 0}, /* Same read, interior granule */
     {0x04000ff9u, 0xa4001110u, 0x80000000u}, /* Initial copy, actual store at EPC + 4 */
+    /* The stock loader's DMEM trampoline reads one cartridge word per
+       trip from 0x10001040. All three cuts hit the loop's same LW. */
+    {0x10001042u, 0xa4000000u, 0},
+    {0x10001ffau, 0xa4000000u, 0},
+    {0x10001822u, 0xa4000000u, 0},
+    {0x04000001u, 0xa4000048u, 0}, /* First store of the relocated copy loop */
+    {RIT_TAIL_WATCH, RIT_SI_STATUS_EPC, 0}, /* First tail Watch rearms for SI_STATUS */
+    {RIT_TAIL_WATCH, RIT_PROGRESS_TAIL_EPC, 0}, /* Same tail handler, disabled rearm */
 };
 
 _Static_assert(sizeof(progress_cuts) / sizeof(progress_cuts[0]) ==
-               RIT_PROGRESS_STORE - RIT_PROGRESS_DPC + 1, "RIT1 progress profiles");
+               RIT_PROGRESS_SI_SHAM - RIT_PROGRESS_DPC + 1, "RIT1 progress profiles");
 
 struct rit_checkpoint {
     uint32_t count, inverse;
@@ -68,6 +79,11 @@ struct rit_call_record {
     uint32_t input_a, input_b, open, close, target, returned;
 };
 
+struct rit_si_record {
+    uint32_t tail[4];
+    uint32_t tail_leave, si_watchlo, hits, tail_watchlo;
+};
+
 struct rit_packet {
     uint32_t magic, version, profile, reset, stage, failed, flags;
     uint32_t sp, busy, vi, ri, cpu_status, error_epc, watch_lo, watch_hi;
@@ -76,13 +92,19 @@ struct rit_packet {
     uint32_t watch_start, watch_end, watch_site, watch_read, watch_vector, watch_restored;
     uint32_t trap[4];
     struct rit_record retained;
-    struct rit_call_record call;
+    union {
+        struct rit_call_record call;
+        struct rit_si_record si;
+    };
 };
 
 struct rit_early_record {
     uint32_t trap[4];
     uint32_t arm, config, disarmed, receipt;
-    struct rit_call_record call;
+    union {
+        struct rit_call_record call;
+        struct rit_si_record si;
+    };
     uint32_t progress_watchlo, progress_leave;
 };
 
@@ -105,6 +127,10 @@ _Static_assert(offsetof(struct rit_record, nonce) == RIT_NONCE &&
                offsetof(struct rit_early_record, receipt) == RIT_EARLY_RECEIPT &&
                offsetof(struct rit_early_record, call.open) == RIT_CALL_OPEN &&
                offsetof(struct rit_early_record, call.returned) == RIT_CALL_RETURN &&
+               offsetof(struct rit_early_record, si.tail) == RIT_SI_TAIL_TRAP &&
+               offsetof(struct rit_early_record, si.tail_leave) == RIT_SI_TAIL_LEAVE &&
+               offsetof(struct rit_early_record, si.si_watchlo) == RIT_SI_ARMED_WATCHLO &&
+               offsetof(struct rit_early_record, si.hits) == RIT_SI_HITS &&
                offsetof(struct rit_early_record, progress_watchlo) == RIT_PROGRESS_WATCHLO &&
                offsetof(struct rit_early_record, progress_leave) == RIT_PROGRESS_LEAVE &&
                RIT_EARLY_RECORD + sizeof(struct rit_early_record) <= 0xa0000400u,
@@ -120,6 +146,7 @@ extern const uint32_t rit_watch_epc[], rit_watch_load_end[], rit_watch_handler[]
 extern const uint32_t rit_reset_vector[], rit_reset_vector_end[];
 extern const uint32_t rit_reset_runner[], rit_reset_runner_end[];
 extern const uint32_t rit_progress_runner[], rit_progress_runner_end[];
+extern const uint32_t rit_si_runner[], rit_si_runner_end[];
 extern void rit_prenmi_callback(void);
 extern volatile uint32_t accu_boot_entry_words[];
 
@@ -134,9 +161,14 @@ static bool rit_call_profile(unsigned profile)
 
 static const struct rit_progress_cut *rit_progress(unsigned profile)
 {
-    if (profile < RIT_PROGRESS_DPC || profile > RIT_PROGRESS_STORE)
+    if (profile < RIT_PROGRESS_DPC || profile > RIT_PROGRESS_SI_SHAM)
         return NULL;
     return &progress_cuts[profile - RIT_PROGRESS_DPC];
+}
+
+static bool rit_si_profile(unsigned profile)
+{
+    return profile == RIT_PROGRESS_SI || profile == RIT_PROGRESS_SI_SHAM;
 }
 
 static uint32_t rit_watch_hi(void)
@@ -216,7 +248,7 @@ static bool rit_cookie(const struct rit_record *record)
            record->nonce && record->inverse == ~record->nonce &&
            record->guard == (RIT_TAIL ^ record->nonce) &&
            (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI ||
-            (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_STORE));
+            (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_SI_SHAM));
 }
 
 static void rit_check_call(struct rit_packet *p)
@@ -236,11 +268,27 @@ static void rit_check_call(struct rit_packet *p)
         p->failed |= RIT_BAD_WATCH;
 }
 
+static void rit_check_si(struct rit_packet *p)
+{
+    const struct rit_si_record *const si = &p->si;
+    const bool active = p->profile == RIT_PROGRESS_SI;
+    const uint32_t tail_body = si->tail_leave - si->tail[0];
+    const uint32_t tail_to_ipl3 = p->ipl3_first - si->tail[0];
+    if (si->tail_watchlo != RIT_TAIL_WATCH || si->hits != (active ? 2u : 1u) ||
+        si->si_watchlo != (active ? RIT_SI_STATUS_WATCH : 0u) ||
+        (si->tail[1] & 0x8000007cu) != RIT_WATCH_CODE || si->tail[2] != RIT_PROGRESS_TAIL_EPC ||
+        (si->tail[3] & 0x00400006u) != 2 || !tail_body || tail_body >= tail_to_ipl3 ||
+        (active ? p->trap[0] - si->tail[0] <= tail_body || p->trap[0] - si->tail[0] >= tail_to_ipl3 :
+                  p->trap[0] != si->tail[0] || p->watch_end != si->tail_leave))
+        p->failed |= RIT_BAD_WATCH;
+}
+
 static void rit_read_reset_watch(struct rit_packet *p)
 {
     const struct rit_early_record early = RIT_EARLY;
     const bool call = rit_call_profile(p->profile);
     const struct rit_progress_cut *const progress = rit_progress(p->profile);
+    const bool si_active = p->profile == RIT_PROGRESS_SI;
     const uint32_t expected_epc = progress ? progress->epc : call ? RIT_DPC_WATCH_EPC : RIT_SP_WATCH_EPC;
     const uint32_t expected_bd = progress ? progress->bd : 0;
     RIT_EARLY.receipt = 0;
@@ -248,6 +296,8 @@ static void rit_read_reset_watch(struct rit_packet *p)
         p->trap[i] = early.trap[i];
     p->watch_vector = RIT_VECTOR;
     p->watch_site = progress ? early.progress_watchlo : (call ? RIT_DPC_STATUS_WATCH : RIT_SP_STATUS_WATCH) & ~7u;
+    if (si_active)
+        p->watch_site = early.si.si_watchlo;
     p->watch_start = early.arm;
     p->watch_end = progress ? early.progress_leave : p->ipl3_first;
     p->watch_read = early.config;
@@ -267,6 +317,11 @@ static void rit_read_reset_watch(struct rit_packet *p)
     if (call) {
         p->call = early.call;
         rit_check_call(p);
+    }
+    if (rit_si_profile(p->profile)) {
+        p->si = early.si;
+        p->si.tail_watchlo = early.progress_watchlo;
+        rit_check_si(p);
     }
 }
 
@@ -314,8 +369,9 @@ static void rit_consume(struct rit_packet *p)
 static void rit_wait_reset_watch(struct rit_packet *p)
 {
     const struct rit_progress_cut *const progress = rit_progress(p->profile);
-    const uint32_t *const runner = progress ? rit_progress_runner : rit_reset_runner;
-    const uint32_t *const runner_end = progress ? rit_progress_runner_end : rit_reset_runner_end;
+    const bool si = rit_si_profile(p->profile);
+    const uint32_t *const runner = si ? rit_si_runner : progress ? rit_progress_runner : rit_reset_runner;
+    const uint32_t *const runner_end = si ? rit_si_runner_end : progress ? rit_progress_runner_end : rit_reset_runner_end;
     const size_t bytes = (rit_reset_vector_end - rit_reset_vector) * sizeof(uint32_t);
     const size_t runner_bytes = (runner_end - runner) * sizeof(uint32_t);
     if (bytes > RIT_VECTOR_BYTES || runner_bytes > RIT_RESET_SAVE - RIT_RESET_RUNNER ||
@@ -331,6 +387,8 @@ static void rit_wait_reset_watch(struct rit_packet *p)
         .call = {.guard_low = RIT_PRODUCT_GUARD_LOW, .guard_high = RIT_PRODUCT_GUARD_HIGH,
                  .product_high = RIT_PRODUCT_SENTINEL, .product_low = RIT_PRODUCT_SENTINEL},
     };
+    if (si)
+        RIT_EARLY.si = (struct rit_si_record){0};
     accu_install_code((void *)(RIT_RESET_RUNNER - 0x20000000u), runner, runner_bytes);
     accu_install_code((void *)RIT_VECTOR, rit_reset_vector, bytes);
 
@@ -466,13 +524,19 @@ static void reset_timing(struct accu_result *result)
         accu_observe(result, p->stage);
     else
         accu_exact(result, p->failed, 0);
-    const size_t bytes = rit_call_profile(p->profile) ? sizeof *p : offsetof(struct rit_packet, call);
+    size_t bytes = offsetof(struct rit_packet, call);
+    if (rit_call_profile(p->profile))
+        bytes += sizeof p->call;
+    else if (rit_si_profile(p->profile))
+        bytes += sizeof p->si;
     accu_probe_capture(RIT_ID, p, bytes);
 }
 
 static const struct accu_parameter_range reset_ranges[] = {
     {1, 6, 1, "Reset poll, reset IRQ, application Watch, reset Watch, return-only, multiply"},
     {RIT_PROGRESS_DPC, RIT_PROGRESS_STORE, 1, "DPC read, DMEM head/tail/interior reads, DMEM tail store"},
+    {RIT_TRAMPOLINE_HEAD, RIT_TRAMPOLINE_ENTRY, 1, "Second copy head/tail/interior reads, trampoline entry store"},
+    {RIT_PROGRESS_SI, RIT_PROGRESS_SI_SHAM, 1, "Post-tail SI_STATUS read and matched tail-only control"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
