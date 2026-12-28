@@ -1173,6 +1173,49 @@ fetch and publication stores. Its elapsed Count is an observation
 under the fixture's documented setup. It does not time the original
 boot call or the IMEM copy. [IPL1 and IPL2 sequencing and arithmetic ABI](https://github.com/decompals/N64-IPL/blob/main/src/pifrom.s)
 
+### Reset entry and early IPL1 MMIO
+
+#4057 selectors `0x90`–`0x93` keep the original Count loop at
+`0x801a0000`, including its 128-Count minimum spacing between
+alternating value/complement checkpoints. The first instruction of the
+regular Watch vector still reads Count. The handler captures the live
+`t2` sample, the `t6` checkpoint stamp and ErrorEPC before the stock
+SP_STATUS load is reissued. The packet retains the linked sample,
+checkpoint-update, store and exit PCs.
+
+The register-only path has ten instruction slots per sample. A restart
+site past the Count hazard slots, with a matching retained checkpoint
+and a sample outside the checkpoint-update transition, supports a
+conservative seven-Count age allowance. At a transition the packet
+retains the interval from the last corroborated stamp through the
+Watch. ErrorEPC identifies the restart region. A branch restart can
+include its delay slot, so it gives no exact interruption timestamp.
+The resulting interval includes CPU NMI entry, early uncached IPL1
+fetches, and Watch entry. The fixture has no independent observation
+of the NMI pin.
+
+All four selectors use the same first handler and exit instructions.
+Selector `0x90` disarms Watch for the rest of boot. The other selectors
+arm one further Watch, clear it on entry, and reissue the stock
+instruction. Each hit records Cause, EPC, Status and a Count stamp
+before the final store and ERET.
+
+| Selector | Second Watch | Expected EPC |
+| --- | --- | --- |
+| `0x91` | First SP_STATUS store | `0xbfc00030` |
+| `0x92` | First SP_DMA_BUSY read | `0xbfc00038` |
+| `0x93` | First DPC_STATUS read in IPL2 | `0xa40010c0` |
+
+Compare the second vector Count from the first handler's leave stamp.
+This interval is independent of pre-reset sample age and still
+includes handler exit, the reissued SP_STATUS read, intervening
+instructions and the next Watch entry. The ROM verifies warm
+completion, Watch cause and EPC, rearm and disarm, generation and
+chronology. The entry and exit intervals remain observational.
+Selectors `0x04` and `0x07` retain the original independent cuts.
+[VR4300 User's Manual §§6.3.3, 6.3.12, 6.4.6 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=179)
+· [IPL1 SP accesses](https://github.com/decompals/N64-IPL/blob/main/src/pifrom.s#L47-L65)
+
 ### IPL2 progress cuts
 
 Selectors `0x07` through `0x0f` use the same first-instruction Count
