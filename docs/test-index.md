@@ -1655,7 +1655,7 @@ ID | Test | Run | Registration
 2489 | rsp.dma-read-bank-eligibility | [`sp_bank_eligibility`](../src/sp/sp_bank_eligibility.c#L291) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L377)
 2490 | rsp.dma-read-cause-grid (Count) | [`sp_word_cause_grid`](../src/sp/sp_word_cause_grid.inc#L218) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L379)
 2491 | rdp.first-command-rewrite-freeze (Count) | [`test`](../src/rdp/rdp_first_command_rewrite.c#L311) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L368)
-2492 | rdp.posted-command-first-read (Count) | [`ordered_read_drain`](../src/rdp/rdp_ordered_read_drain.inc#L167) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L370)
+2492 | rdp.posted-command-first-read (Count) | [`ordered_read_drain`](../src/rdp/rdp_ordered_read_drain.inc#L168) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L370)
 2493 | ri.bank-phase-through-vi-blank | [`ri_vi_blank`](../src/rdram/ri_vi_blank.c#L159) | [`ri_vi_blank.c`](../src/rdram/ri_vi_blank.c#L245)
 2494 | rsp.dma-read-bank-service (Count) | [`sp_word_bank_service`](../src/sp/sp_word_bank_service.inc#L164) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L381)
 2495 | rsp.dma-address-bank-publication | [`sp_address_bank_publication`](../src/sp/sp_1508_bank_publication.inc#L169) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L383)

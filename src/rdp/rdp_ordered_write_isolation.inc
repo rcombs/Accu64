@@ -58,13 +58,12 @@ static void dro_iso_install(const struct dro_row *r, size_t bytes)
     accu_install_code((void *)(uintptr_t)RFC_CODE, image, bytes);
 }
 
-static unsigned dro_iso_visit(struct dro_iso_row *isolation, size_t bytes)
+static bool dro_iso_prepare(struct dro_iso_row *isolation)
 {
     struct dro_row *const r = &isolation->cpu;
     struct row *const q = &r->trial;
-    const unsigned route = q->route;
     if (!dro_prepare(r))
-        return BAD_SETUP;
+        return false;
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | RFC_WORD_PHYS), DRO_ISO_PAGE_BYTES);
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | (RFC_WORD_PHYS + DRO_ALT_OFFSET - 16)), 32);
     /* The previously drained primer and every command in the containment
@@ -83,19 +82,25 @@ static unsigned dro_iso_visit(struct dro_iso_row *isolation, size_t bytes)
     isolation->command_guard_before = SOURCE[3];
     dro_scratch_read(r->scratch_before);
     dro_iso_read(isolation->alt_before);
-    dro_iso_install(r, bytes);
+    return true;
+}
 
+static bool dro_iso_open(struct dro_iso_row *isolation)
+{
     /* An initial FREEZE makes the timed store/sham pair safe in both
        arms. Independently preserve the original initially idle offer. */
-    const bool pre_frozen = route & DRO_PRE_FROZEN;
+    const bool pre_frozen = isolation->cpu.trial.route & DRO_PRE_FROZEN;
     dpc[DPC_STATUS] = pre_frozen ? 8 : 4;
     sync_bus();
     isolation->initial_status = dpc[DPC_STATUS];
-    if ((isolation->initial_status & (DPC_BUSY | 7)) != (pre_frozen ? FREEZE : 0))
-        return BAD_SETUP;
-    const unsigned phase = (q->phase + r->gap) % PHASES;
-    if (!measure(q, DRO_NOP_DATA, phase))
-        return BAD_SETUP;
+    return (isolation->initial_status & (DPC_BUSY | 7)) == (pre_frozen ? FREEZE : 0);
+}
+
+static unsigned dro_iso_finish(struct dro_iso_row *isolation, unsigned phase)
+{
+    struct dro_row *const r = &isolation->cpu;
+    struct row *const q = &r->trial;
+    const unsigned route = q->route;
     const uint32_t end = RFC_WORD_PHYS + (route & DRO_EMPTY ? 0 : 8);
     const bool drained = finish_range(q, RFC_WORD_PHYS, end);
     if (!drained) {
@@ -115,6 +120,18 @@ static unsigned dro_iso_visit(struct dro_iso_row *isolation, size_t bytes)
     if (q->w.early.open - q->w.stamp[3] != 2 + r->gap / 2)
         flags |= BAD_CLOCK;
     return flags;
+}
+
+static unsigned dro_iso_visit(struct dro_iso_row *r, size_t bytes)
+{
+    if (!dro_iso_prepare(r))
+        return BAD_SETUP;
+    dro_iso_install(&r->cpu, bytes);
+    struct row *const q = &r->cpu.trial;
+    const unsigned phase = (q->phase + r->cpu.gap) % PHASES;
+    if (!dro_iso_open(r) || !measure(q, DRO_NOP_DATA, phase))
+        return BAD_SETUP;
+    return dro_iso_finish(r, phase);
 }
 
 static void dro_iso_score(struct accu_result *result, const struct dro_iso_report *p)

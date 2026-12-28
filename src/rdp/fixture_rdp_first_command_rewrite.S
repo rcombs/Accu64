@@ -12,6 +12,8 @@
     .globl dro_warm_limit, dro_before_settle, dro_release_worker, dro_release_store, dro_release_age
     .globl dro_after_tail, dro_cpu_end, dro_rsp_sample, dro_rsp_done
     .globl dro_tail_templates
+    .globl dro_order_base, dro_order_prime, dro_order_bank_age, dro_order_cpu_end
+    .globl dro_order_irq_wait
 
     .macro triplet first,second,third
     mfc0    \first,$9
@@ -55,7 +57,9 @@ rfc_cpu:
     move    $s0,$a0
     move    $s5,$a2
     lui     $s1,0xa410
-    li      $s2,RFC_WORD_BUS
+dro_order_base:
+    lui     $s2,(RFC_WORD_BUS >> 16)
+    ori     $s2,$s2,(RFC_WORD_BUS & 0xffff)
     li      $s3,RFC_WORD_PHYS
 rfc_end_value:
     addiu   $s4,$s3,8
@@ -152,6 +156,7 @@ dro_before_settle:
     mfc0    $t0,$9
     sw      $a1,12($s1)
     mfc0    $t1,$9
+dro_order_irq_wait:
     addiu   $a0,$t1,RFC_IRQ_WAIT
     move    $t2,$t0
 .Lirq:
@@ -229,6 +234,23 @@ dro_after_tail:
      addiu  $a0,$t9,RFC_SETTLE
     .balign 32
 dro_cpu_end:
+    /* DRO4 primes the two physical pages in a fixed order before the
+       BANK-relative gate, outside the timed store train. */
+dro_order_prime:
+    li      $t4,RFC_WORD_BUS
+    mfc0    $t0,$9
+    lw      $t1,0($t4)
+    lw      $t2,0($s2)
+    mfc0    $t5,$9
+    sw      $t0,DRO_ORDER_PRIME_OPEN($s0)
+    sw      $t1,DRO_ORDER_PRIME_COMMAND($s0)
+    sw      $t2,DRO_ORDER_PRIME_EDIT($s0)
+    sw      $t5,DRO_ORDER_PRIME_CLOSE($s0)
+    b       rfc_bank_age+4
+dro_order_bank_age:
+     addiu  $t3,$t3,RFC_BANK_AGE
+    .balign 32
+dro_order_cpu_end:
 rfc_ri_first:
     lw      $t4,0($s7)          /* RI_REFRESH alternate at the fixed first LW PC. */
 dro_tail_templates:

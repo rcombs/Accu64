@@ -3,7 +3,7 @@ enum {
     DRO_RI = 1, DRO_DISJOINT = 2, DRO_EMPTY = 4, DRO_BASELINE = 8,
     DRO_CACHED = 16, DRO_INDEPENDENT = 32,
     DRO_NO_EDIT = 64, DRO_NO_FREEZE = 128, DRO_ALT_EDIT = 256, DRO_SHIFT_EDIT = 512,
-    DRO_SAFE_NOP = 1024, DRO_PRE_FROZEN = 2048, DRO_NOP_DATA = 0x0056a7c8,
+    DRO_SAFE_NOP = 1024, DRO_PRE_FROZEN = 2048, DRO_REMOTE_EDIT = 4096, DRO_NOP_DATA = 0x0056a7c8,
     DRO_TRAIN_ROUTES = 8, DRO_DRY_ROUTES = 2, DRO_STORE_OFFSET = 64,
 };
 /* Whole 32-byte I-cache lines preserve each relocated store's alignment. */
@@ -99,7 +99,7 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     const bool edit = !(route & (DRO_BASELINE | DRO_NO_EDIT));
     const uint32_t command = edit && !(route & DRO_DISJOINT) ? FULLSYNC : 0;
     const bool contained = route & DRO_SAFE_NOP;
-    const uint32_t scratch = edit && (route & DRO_DISJOINT) && !(route & DRO_ALT_EDIT)
+    const uint32_t scratch = edit && (route & DRO_DISJOINT) && !(route & (DRO_ALT_EDIT | DRO_REMOTE_EDIT))
         ? (contained ? DRO_NOP_DATA : FULLSYNC) : 0;
     const uint32_t high = contained ? 0 : ~GUARD;
     if (q->entry[0] != GUARD || q->entry[1] || q->entry[2] || q->entry[3] != high ||
@@ -163,6 +163,7 @@ static void dro_score(struct accu_result *result, const struct dro_report *p)
 
 #include "rdp_independent_publication.inc"
 #include "rdp_ordered_write_isolation.inc"
+#include "rdp_ordered_write_bank.inc"
 
 static void ordered_read_drain(struct accu_result *result)
 {
@@ -171,6 +172,10 @@ static void ordered_read_drain(struct accu_result *result)
         return;
     }
     const unsigned parameter = accu_test_argument();
+    if (parameter == 5) {
+        dro_ordered_write_bank(result);
+        return;
+    }
     if (parameter == 4) {
         dro_ordered_write_isolation(result);
         return;
@@ -235,6 +240,7 @@ static const struct accu_parameter_range dro_ranges[] = {
     {2, 2, 1, "Independent RSP tap with first CPU read"},
     {3, 3, 1, "Independent RSP tap with cached CPU tail"},
     {4, 4, 1, "Ordered RI read with RAM write and FREEZE controls"},
+    {5, 5, 1, "Ordered RI read with write placement and FREEZE order"},
 };
 static const struct accu_parameters dro_parameters = {.ranges = dro_ranges, .range_count = sizeof dro_ranges / sizeof *dro_ranges};
 const struct accu_test_meta accu_meta_2492 = {.parameters = &dro_parameters};
