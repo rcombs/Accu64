@@ -9518,3 +9518,41 @@ The unselected scoped ROM SHA-256 is
 The ROMs, packets, phase tables and RHC1 replay output are under
 `Accu64Validation/runs/resident-to-bridge-interlock-2d7b31f608cd-scoped/`.
 [Fixture and decoder](../cpu.md#resident-load-before-an-uncached-bridge-load)
+
+## IWR1 Watch entry and return from SP IMEM
+
+Two independent NTSC direct-SC64 boots passed the complete 38-visit matrix
+in #4058, selector `0` in forward order and selector `1` in reciprocal
+order with a one-opcode stagger. A byte-matched rebuild of Mupen m529
+passed both exact cartridges. Each ROM reported a passing result and all
+Watch, data, publication, and restoration guards passed. Timing is in CP0
+Count.
+
+| Matched arm and segment | Console | Mupen m529 | Console minus Mupen |
+| --- | ---: | ---: | ---: |
+| IMEM `LW`, register closing slot, pre to Watch entry | 3 | 1 | +2 |
+| IMEM `LW`, register closing slot, leave to marker | 47 | 47 | 0 |
+| IMEM `SW`, register closing slot, leave through reissue to marker | 62 | 62 | 0 |
+| IMEM, uncached closing slot, leave to marker | 51–52 | 50 | +1 to +2 |
+| IMEM, uncached closing slot, leave through reissue to marker | 66–67 | 65 | +1 to +2 |
+| IMEM two-hit, 8 spacings, first leave to second entry | 159 | 141 | +18 |
+| IMEM two-hit, 34 spacings, first leave to second entry | 549–550 | 531 | +18 to +19 |
+| Cached two-hit, 8 and 34 spacings, first leave to second entry | 10 / 23 | 8 / 21 | +2 / +2 |
+
+The two-hit IMEM gap changes by at most one Count when the train grows by
+26 instructions. The same-residue DPC comparisons include both
+34-spacing IMEM visits and the single-hit register-slot rows shown above.
+The absolute RI brackets and DPC Count residues are retained per visit.
+The opening samples leave the two CPU-clock halves of Count unresolved.
+The isolated return bracket includes the closing store and `SYNC`, and
+its backing guard is read after the resumed marker. This leaves the exact
+store visibility edge unresolved. No PIF or SI transactions execute inside
+this fixture.
+
+The initial scout passed the private row guards on both boots and failed
+the outer ROM verdict in refresh cleanup. Ending the shared refresh
+guard before restoring the saved VI timing removed the sweep timeout.
+The original packets and outer failures are archived. The decoder now
+requires the outer ROM verdict for `--check`.
+
+[Fixture and result interpretation](../cpu.md#watch-entry-and-eret-return-from-sp-imem) · [Validation archive](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-return-brackets-f30f0b9b100d-scoped/README.md>)
