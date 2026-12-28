@@ -1730,3 +1730,59 @@ The addressed request SHA-256 is
 The exact scope ROM, two hardware packets, boot controls and both native
 replays are in
 `Accu64Validation/runs/540484f9bd3d0fe279fb5500b314828b5e7c177476ffa4f1de80df70d48856d1/`.
+
+## EIT1 pre-training IMEM throughput
+
+Both [#1355 EIT1 selectors](../boot.md#imem-instruction-service-before-rdram-training)
+passed on independent NTSC Expansion Pak SummerCart64 direct cold
+boots. Each captured nine visits before RDRAM training, nine late
+visits with automatic refresh enabled, and nine late visits with it
+paused. The pinned a498 and m502 builds passed both exact ROMs.
+Stock compact #1355 and the BCD1 `0x24` holdout passed. The stock
+and BCD1 loaders match their pre-change images byte for byte.
+
+The early loader first Counts were 7,771,637 and 7,771,657. All
+early traces were acquired with RI_SELECT zero and the SP halted.
+RI_REFRESH was `0x6d0d` and `0x6d09`, respectively. H_SYNC was
+`0x7ff`, with LEAP zero. The late arms used the same H_SYNC with
+matching LEAP `0x07ff07ff`. They retained the DPC origin and actual
+opening Count halves. They used fresh rising BANK guard brackets
+independently of the measured duration. The projected 192-trip
+bodies covered 23 opportunities in the ALU form and 27 in the
+local-data and multiply forms. The longest pause including
+restoration took 53,788 Count ticks.
+
+The table gives the across-boot envelope of the early 8-to-192-trip
+slope minus the late slope, in CPU clocks per 3,072 fetched
+instructions. Entry and terminal Count uncertainty is included.
+Endpoints are rounded outward to one decimal place.
+
+| IMEM body | Early minus late enabled | Early minus late paused |
+| --- | ---: | ---: |
+| ALU | `[-10.5, 8.4]` | `[-10.5, 16.7]` |
+| Two loads and two stores | `[-10.5, 18.8]` | `[-23.0, 23.0]` |
+| Same local operations with MULTU | `[-20.9, 12.6]` | `[-8.4, 8.4]` |
+
+The largest upper bound across the shorter slope comparisons was
+84 clocks per 3,072 instructions. The 182-clock sustained-cost
+forecast falls outside the measured envelopes for these loops.
+This leaves elapsed time elsewhere in the pre-IPL3 path and joint
+clock-epoch effects as open possibilities.
+
+The first cached-cartridge caller timed out before the hardware boot
+report. The uncached IMEM caller boots and gives valid entry and
+terminal Count cuts, with its early halves unresolved. The first
+uncached scout found the 128-trip packed cartridge entry read as 192
+before entering the body on hardware and a498. The qualified ROM
+constructs each requested length in registers and verifies the
+early schedule after publishing it. It also retains the raw SP
+IO_FULL bit in the state snapshots. Idle DMA, a stationary SP PC
+and HALT are separate invariants. The late witness takes SP status
+before writing the trace, since CPU IMEM writes can transiently set
+IO_FULL.
+
+The addressed request SHA-256 is
+`91dc69d30e70a560c3cf0d79de90546d45ad042ce0314dc13f3a2c7dc8212c8b`.
+The ROMs, independent receipts, native manifests, exploratory packets
+and exact slope intervals are under
+`Accu64Validation/runs/boot-early-imem-throughput-scoped/`.
