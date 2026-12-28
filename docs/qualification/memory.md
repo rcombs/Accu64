@@ -7958,3 +7958,79 @@ raw sparse samples retain differences outside the graded cuts.
 The exact native identities, ROMs, console and emulator packets,
 and signed observation bounds are retained in
 `Accu64Validation/runs/rdram-pi-buffer-service-grants-scoped/`.
+
+## PSH1 SP payloads at the two PI buffer handoffs
+
+#4029 selectors `04` and `05` complete 518 visits each from
+independent ROM-direct NTSC Expansion Pak cold boots. The guest
+passes the transfer lengths and cursors, old and new qwords,
+untouched guards, interrupt acknowledgements, and separated
+SP-first and PI-first controls. The 128-byte transfer leaves the
+second buffer old. The 256-byte transfer publishes the first
+buffer while the second buffer can still return its old qword:
+at two matched settings per cartridge alignment in both boot
+orders, separate visits capture first NEW and second OLD.
+Matched same-row and different-row disjoint controls see only
+their own old qwords.
+
+The fixed CPU WR_LEN, SP release and optional tap PCs are
+`0x801ea234`, `0x801ea398` and `0x801ea4e4`. The guarded
+DPC Count origin and the rising RI BANK and primer brackets
+identify the opening, with SP released at +318 CPU clocks
+relative to WR_LEN. The resident scalar loop offers RD_LEN at
+IMEM `0x5d8`. Separate donors run the same PI transfer and
+substitute SET_INTR at that PC. The original-console scout
+measured four RSP clocks per taken loop iteration. That cadence
+sets the schedule used below.
+
+| PI bytes | Buffer | Cart page | Last OLD donor | First NEW donor |
+| ---: | --- | --- | ---: | ---: |
+| 128 | First | Aligned | +2340…+2353 | +2376…+2389 |
+| 128 | First | Crossed | +2376…+2389 | +2492…+2505 |
+| 256 | First | Aligned | +2340…+2353 | +2492…+2505 |
+| 256 | First | Crossed | +2340…+2353 | +2492…+2505 |
+| 256 | Second | Aligned | +4572…+4585 | +4598…+4611 |
+| 256 | Second | Crossed | +4572…+4585 | +4814…+4827 |
+
+The table includes only dry paired visits whose donor matches
+in both boot orders. Each interval brackets CPU Cause delivery
+in the donor, in CPU clocks after WR_LEN. The measured SP
+qwords agree between reciprocal boots. An instruction-count floor
+bounds how early the SP can offer RD_LEN. When the separate
+local tap sees a transferred tag, the upper SP Cause bound
+also bounds acceptance and DMEM publication from above for
+that visit. The exact RD_LEN acceptance, RDRAM read and PI
+write times remain open at the overlapping cuts, as does the
+internal service order.
+
+The independent CART_ADDR taps at +2323 see 126 aligned and
+120 crossed bytes of 256. At +4585 they see 256 and 248 bytes.
+The paired and isolated PI values agree at those matched taps,
+with BUSY set in separate visits. The aligned second-buffer
+cut at +4598…+4611 gives a new terminal qword. Its slot-20
+local observation still sees the DMEM guard and delivers the
+SP marker in +4634…+4647. The dry paired PI Cause interval
+there is +4626…+4639. The local tap observes a distinct
+visit, and the completed cart cursor cannot establish RDRAM
+publication or SP acceptance. No physically matched optional
+observer changes the terminal payload. The early aligned
+CART_ADDR and BUSY visits at +2323 give a matched PI Cause
+shift of −5…+21 CPU clocks against their respective PI-only
+controls. The late aligned CART_ADDR and BUSY visits leave the IRQ lower
+bound open and retain the observed upper bound.
+
+The sealed ares `a487` and Mupen64Plus `m487` each pass both
+518-visit reciprocal ROMs. Ares differs from the console on
+two near-cut qwords in each order. Mupen64Plus differs on four.
+Both models differ from the console on 21 CART_ADDR or
+PI_STATUS samples per order. All differences are outside the
+guest's ordered-data controls. The exact ROMs, component
+identities, neutral input, EEPROM, raw packets, and decoded
+apertures are retained in
+`Accu64Validation/runs/psb1-two-buffer-handoff-tag-order-scoped/`.
+
+The original PSB1 `4029/01` scope passes all 644 visits, the
+compact Default result passes in 109.749 ms, and the maintained
+outbound PRC3 `2867/00` passes all 504 visits through its safe
+sink. The reciprocal handoff observations cover the inbound
+direction.
