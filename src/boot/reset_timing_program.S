@@ -8,6 +8,8 @@
     .globl rit_wait, rit_wait_end, rit_watch_vector, rit_watch_load, rit_watch_epc
     .globl rit_watch_load_end, rit_watch_handler, rit_watch_handler_end
     .globl rit_prenmi_callback
+    .globl rit_reset_vector, rit_reset_vector_end
+    .globl rit_reset_runner, rit_reset_runner_end
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -129,4 +131,136 @@ rit_watch_handler:
     eret
      nop
 rit_watch_handler_end:
+
+    .balign 16
+rit_reset_vector:
+    /* VR4300 §6.4.17. IPL1 restores the regular exception vector
+       before polling SP_STATUS. Use only the kernel temporaries. */
+    mfc0    $k1,$9
+    lui     $k0,RIT_EARLY_RECORD>>16
+    sw      $k1,(RIT_EARLY_RECORD&0xffff)($k0)
+    mfc0    $k1,$13
+    mtc0    $zero,$18
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+4)($k0)
+    mfc0    $k1,$14
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    mfc0    $k1,$12
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+12)($k0)
+    mfc0    $k1,$16
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_CONFIG)($k0)
+    mfc0    $k1,$18
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_DISARMED)($k0)
+    lui     $k1,RIT_RESET_RUNNER>>16
+    ori     $k1,$k1,RIT_RESET_RUNNER&0xffff
+    jr      $k1
+     nop
+rit_reset_vector_end:
+
+    .balign 16
+rit_reset_runner:
+    /* The retained trap establishes where IPL2 got to. Only the
+       expected DPC_STATUS read admits the call into the completed
+       IMEM copy. IPL2 has already issued its normal ROM lock write. */
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    nop
+    lui     $k0,RIT_DPC_WATCH_EPC>>16
+    ori     $k0,$k0,RIT_DPC_WATCH_EPC&0xffff
+    bne     $k0,$k1,9f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+4)($k0)
+    nop
+    andi    $k1,$k1,0x7c
+    ori     $k0,$zero,0x5c
+    bne     $k0,$k1,9f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_RETAIN&0xffff)+16)($k0)
+    ori     $k0,$zero,RIT_EMPTY_PROFILE
+    beq     $k1,$k0,1f
+     ori    $k0,$zero,RIT_MULT_PROFILE
+    bne     $k1,$k0,9f
+     lui    $k0,RIT_EARLY_RECORD>>16
+
+1:
+    /* The leaf's documented ABI has a0/a1 inputs, a2/a3 output
+       pointers, and uses t6/t7 and HI/LO. Keep the interrupted
+       state in separate scratch, outside the timed aperture. */
+    lui     $k1,RIT_RESET_SAVE>>16
+    ori     $k1,$k1,RIT_RESET_SAVE&0xffff
+    sd      $ra,0($k1)
+    sd      $a0,8($k1)
+    sd      $a1,16($k1)
+    sd      $a2,24($k1)
+    sd      $a3,32($k1)
+    sd      $t6,40($k1)
+    sd      $t7,48($k1)
+    mfhi    $t6
+    mflo    $t7
+    sd      $t6,56($k1)
+    sd      $t7,64($k1)
+
+    lui     $k0,RIT_EARLY_RECORD>>16
+    lui     $a0,RIT_INPUT_A>>16
+    ori     $a0,$a0,RIT_INPUT_A&0xffff
+    lui     $a1,RIT_INPUT_B>>16
+    ori     $a1,$a1,RIT_INPUT_B&0xffff
+    ori     $a2,$k0,(RIT_EARLY_RECORD&0xffff)+RIT_CALL_PRODUCT_HIGH
+    ori     $a3,$k0,(RIT_EARLY_RECORD&0xffff)+RIT_CALL_PRODUCT_LOW
+    sw      $a0,((RIT_EARLY_RECORD&0xffff)+RIT_CALL_INPUT_A)($k0)
+    sw      $a1,((RIT_EARLY_RECORD&0xffff)+RIT_CALL_INPUT_B)($k0)
+    lw      $t6,((RIT_RETAIN&0xffff)+16)($k0)
+    ori     $t7,$zero,RIT_EMPTY_PROFILE
+    lui     $k1,RIT_MULT_TARGET>>16
+    bne     $t6,$t7,2f
+     ori    $t6,$k1,RIT_MULT_TARGET&0xffff
+    ori     $t6,$k1,RIT_EMPTY_TARGET&0xffff
+2:
+    move    $k1,$t6
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CALL_TARGET)($k0)
+    sync
+
+    /* Same caller, uncached IMEM and return instruction for both
+       visits. Count brackets the call through the first return slot. */
+    mfc0    $k0,$9
+    jalr    $k1
+     nop
+    mfc0    $k1,$9
+    lui     $t6,RIT_EARLY_RECORD>>16
+    sw      $k0,((RIT_EARLY_RECORD&0xffff)+RIT_CALL_OPEN)($t6)
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CALL_CLOSE)($t6)
+    ori     $t7,$zero,RIT_CALL_RETURNED
+    sw      $t7,((RIT_EARLY_RECORD&0xffff)+RIT_CALL_RETURN)($t6)
+
+    lui     $k1,RIT_RESET_SAVE>>16
+    ori     $k1,$k1,RIT_RESET_SAVE&0xffff
+    ld      $t6,56($k1)
+    ld      $t7,64($k1)
+    mthi    $t6
+    mtlo    $t7
+    ld      $t6,40($k1)
+    ld      $t7,48($k1)
+    ld      $ra,0($k1)
+    ld      $a0,8($k1)
+    ld      $a1,16($k1)
+    ld      $a2,24($k1)
+    ld      $a3,32($k1)
+
+9:
+    lui     $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    sync
+    eret
+     nop
+rit_reset_runner_end:
     .set pop

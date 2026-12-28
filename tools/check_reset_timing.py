@@ -9,6 +9,7 @@ from struct import Struct
 from scope_mailbox import decode as decode_mailbox
 
 PACKET = Struct(">4s49I")
+CALL = Struct(">10I")
 MASK = 0xffffffff
 STAGES = ("wait-timeout", "pre-nmi-only", "warm-entry", "application-watch")
 
@@ -24,8 +25,11 @@ def decode(raw):
     (magic, version, profile, reset, stage, failed, flags, sp, busy, vi, ri, status,
      error_epc, watch_lo, watch_hi, poll_start, poll_end, period, budget, ipl3_magic,
      first, before, after, elf, watch_start, watch_end, watch_site, watch_read,
-     watch_vector, watch_restored, *tail) = PACKET.unpack(raw)
-    if (magic != b"RIT1" or version != 1 or profile not in (1, 2, 3) or stage >= len(STAGES)
+     watch_vector, watch_restored, *tail) = PACKET.unpack_from(raw)
+    call = profile in (5, 6)
+    early_watch = profile in (4, 5, 6)
+    if (magic != b"RIT1" or version != 1 or profile not in range(1, 7) or stage >= len(STAGES)
+            or len(raw) != PACKET.size + (CALL.size if call else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -36,6 +40,13 @@ def decode(raw):
     checkpoints = [c for c, inv in ((a, inv_a), (b, inv_b))
                    if inv == (c ^ MASK) and elapsed(c, positive) < budget]
     latest = max(checkpoints, key=lambda c: elapsed(c, positive)) if checkpoints else None
+    timed_call = None
+    if call:
+        guard_low, hi, lo, guard_high, operand_a, operand_b, opening, close, target, returned = (
+            CALL.unpack_from(raw, PACKET.size))
+        timed_call = dict(input_a=operand_a, input_b=operand_b, guards=[guard_low, guard_high],
+                          result_words=[hi, lo], opening=opening, close=close,
+                          ticks=elapsed(close, opening), target=target, returned=returned)
     return dict(profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -45,7 +56,15 @@ def decode(raw):
                           from_latest_checkpoint=elapsed(first, latest) if latest is not None else None),
                 application_watch=dict(start=watch_start, end=watch_end, target=watch_site,
                                        read=watch_read, vector=watch_vector, restored=watch_restored,
-                                       trap=trap, handler_from_open=elapsed(trap["first_count"], watch_start)),
+                                       trap=trap, handler_from_open=elapsed(trap["first_count"], watch_start))
+                if not early_watch else None,
+                reset_watch=dict(armed=watch_start, target=watch_site, config=watch_read,
+                                 vector=watch_vector, disarmed=bool(watch_restored), trap=trap,
+                                 from_latest_checkpoint=elapsed(trap["first_count"], latest)
+                                 if latest is not None and trap["epc"] else None,
+                                 to_first_ipl3=elapsed(first, trap["first_count"]) if trap["epc"] else None)
+                if early_watch else None,
+                timed_call=timed_call,
                 retained=dict(cookie=cookie, valid_cookie=valid, nonce=nonce, entered=begin, state=state,
                               negative=negative, positive=positive, cause=cause,
                          pre_nmi_bracket=elapsed(positive, negative) if state == 2 else None,
@@ -75,8 +94,28 @@ def check(packet, nonce):
             or not sdk and (not retained["pre_nmi_bracket"] or retained["pre_nmi_bracket"] > 32)
             or nonce is not None and retained["nonce"] != nonce):
         raise ValueError("RIT1 did not confirm the guarded PRE-NMI generation")
-    if packet["profile"] == 1 and (packet["stage"] != "warm-entry" or packet["reset"] != 1):
+    if packet["profile"] != 2 and (packet["stage"] != "warm-entry" or packet["reset"] != 1):
         raise ValueError("RIT1 did not confirm a warm application entry")
+    if packet["profile"] >= 4:
+        call = packet["timed_call"]
+        watch = packet["reset_watch"]
+        trap = watch["trap"]
+        if (watch["vector"] != 0x80000180 or watch["target"] != (0x04100008 if call else 0x04040010)
+                or not watch["disarmed"]
+                or trap["cause"] & 0x8000007c != 0x5c or trap["status"] & 0x00400006 != 2
+                or trap["epc"] != (0xa40010c0 if call else 0xbfc00018)):
+            raise ValueError("RIT1 early Watch failed a guard")
+        if call:
+            multiply = packet["profile"] == 6
+            product = 0x12345678 * 0x9abcdef0
+            expected = [product >> 32, product & MASK] if multiply else [0x2ad569be] * 2
+            open_age = elapsed(call["opening"], trap["first_count"])
+            close_age = elapsed(call["close"], trap["first_count"])
+            if (call["target"] != (0xa4001550 if multiply else 0xa4001564) or call["returned"] != 0x2413
+                    or (call["input_a"], call["input_b"]) != (0x12345678, 0x9abcdef0)
+                    or call["result_words"] != expected or call["guards"] != [0x416c12ab, 0xdfc32750]
+                    or not open_age < close_age < watch["to_first_ipl3"]):
+                raise ValueError("RIT1 timed call failed a guard")
 
 
 def main():
