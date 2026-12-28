@@ -324,7 +324,7 @@ def project(packet, period):
     packet["clock_fits"] = result
 
 
-def check(packet):
+def check(packet, require_shaped=True):
     d, auto = packet["divider"], packet["auto"]
     if (d["failed"] or d["flags"] or packet["flags"] or d["count"] != 60
             or not auto["slots"] or any(not slot["sequence_ok"] or not slot["order_ok"] for slot in auto["slots"])
@@ -355,7 +355,7 @@ def check(packet):
                 or not 0xb0001000 <= trace["entry"] < 0xb0010000 or trace["entry"] & 511
                 or trace["header_words"] != HEADERS[2].size // 4 or not 0 < trace["image_words"] <= 40):
             raise ValueError("Invalid BCD1 prepare trace")
-    for fit in ("raw", "ros1"):
+    for fit in ("raw", "ros1") if require_shaped else ("raw",):
         if not any(region["withheld_compatible"] for region in packet["clock_fits"][fit]):
             raise ValueError(f"No {fit} clock fits all withheld BANK observations")
 

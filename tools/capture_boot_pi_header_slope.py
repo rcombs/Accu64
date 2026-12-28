@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and capture the header-only #1355/0x24 PI timing comparison."""
+"""Prepare and capture header-only #1355 PI timing comparisons."""
 
 import argparse
 from hashlib import sha256
@@ -21,14 +21,15 @@ ARMS = {
     "odd": bytes.fromhex("80371241"),
 }
 SCOPE = (1355, 0x24)
+CONTINUOUS_SCOPE = (1355, 0x31)
 DOMAIN_ROWS = {130: "lat", 131: "pwd", 132: "pgs", 133: "rls"}
 
 
-def image(template, arm, selected):
+def image(template, arm, selected, scope=SCOPE):
     if selection(template) != (0, 0):
         raise ValueError("The reference ROM must have an unselected Accu64 footer")
     if selected:
-        template = configure(template, *SCOPE)
+        template = configure(template, *scope)
     return ARMS[arm] + template[4:]
 
 
@@ -65,7 +66,7 @@ def capture(args, template):
         raise ValueError("The capture timeout must be positive")
     selected = args.mode == "cold"
     rom = args.rom.read_bytes()
-    if rom != image(template, args.arm, selected):
+    if rom != image(template, args.arm, selected, args.selection):
         raise ValueError("ROM differs from the exact big-endian header arm and reference body or footer")
     if len(args.eeprom.read_bytes()) != 512:
         raise ValueError("Use an isolated 4 Kbit EEPROM seed")
@@ -105,7 +106,7 @@ def capture(args, template):
     with patch.dict(os.environ, environment), patch.object(scope, "upload", verified_upload):
         with scope.capture_timing(args.output) as seconds, scope.boot(args, seconds) as (session, off_seconds):
             with scope.stage(seconds, "snapshot"):
-                result = (scope.cold_scope(args, session, SCOPE) if selected
+                result = (scope.cold_scope(args, session, args.selection) if selected
                           else entry_readbacks(scope, session, args.timeout, rom[:4]))
             flags = scope.BOOT.search(session.text)
             if flags is None or int(flags[1], 16) != 0x800000 or int(flags[3], 16) & 0xffff00 != 0x10000:
@@ -134,7 +135,10 @@ def main():
     run.add_argument("--request-sha256", required=True)
     run.add_argument("--port", required=True)
     run.add_argument("--timeout", type=int, default=120)
+    for command in (prepare, run):
+        command.add_argument("--continuous", action="store_true", help="select the continuous Count #1355/0x31 scope")
     args = parser.parse_args()
+    args.selection = CONTINUOUS_SCOPE if args.continuous else SCOPE
     try:
         template = args.template.read_bytes()
         if args.command == "prepare":
@@ -143,7 +147,8 @@ def main():
             args.output.mkdir()
             for arm in ARMS:
                 for mode in ("cold", "entry"):
-                    (args.output / f"{mode}-{arm}.z64").write_bytes(image(template, arm, mode == "cold"))
+                    (args.output / f"{mode}-{arm}.z64").write_bytes(
+                        image(template, arm, mode == "cold", args.selection))
         else:
             for path in ("template", "rom", "output", "eeprom", "request", "scope_runner", "deployer"):
                 setattr(args, path, getattr(args, path).resolve(strict=path != "output"))

@@ -48,7 +48,7 @@ def group_parity(previous, following, previous_ordinal, next_ordinal):
     return compatible_parity(before, after, between)
 
 
-def fit_clock(source, period):
+def fit_clock(source, period, fixed_group_ordinals=False):
     left, right, bank = source["anchor"]
     if bank != BANK or not 0 < right - left <= 128:
         raise ValueError("Missing rising BANK anchor")
@@ -62,10 +62,15 @@ def fit_clock(source, period):
         first = constrain_markers([seed], groups[0], origin, 1, rotation)
         branches = [Fit(rotation, (1,), tuple(poly)) for poly in first]
         for g, rows in enumerate(groups[1:], 1):
+            span = g * source["span"]
+            # The long companion's in-ROM fit validates its programmed
+            # group ordinals. The raw first-group rate seed alone would
+            # permit many ordinal aliases over the longer runway.
+            offsets = (span,) if fixed_group_ordinals else ordinals(span, period)
             branches = [
                 Fit(rotation, (*branch.groups, offset + 1), tuple(poly))
                 for branch in branches
-                for offset in ordinals(g * source["span"], period)
+                for offset in offsets
                 if group_parity(groups[g - 1], rows, branch.groups[-1], offset + 1)
                 for poly in constrain_markers([branch.polygon], rows, origin, offset + 1, rotation)
             ]
@@ -94,12 +99,12 @@ def describe(fit, origin, target, uncertainty=(0, 0)):
                 next_edge=as_phase(fit.polygon, origin - target, uncertainty))
 
 
-def compare_landing(forecast, late, loader_landing):
+def compare_landing(forecast, late, loader_landing, fixed_group_ordinals=False):
     # Refit the held-out sampler on its own clock, then put its possible
     # anchor ordinals on the frozen early clock. A rising-to-rising
     # change of parity remains a different outcome from phase overlap.
     origin = forecast.origin
-    held_origin, observed = fit_clock(late, forecast.period)
+    held_origin, observed = fit_clock(late, forecast.period, fixed_group_ordinals)
     left, right, _ = late["anchor"]
     held_groups = group_rows(late["markers"])
     comparisons = []
@@ -155,21 +160,26 @@ def clear_dma(packet):
                 first_offer_to_drain=packet["divider"]["clear"][2] - transfers[0]["before"])
 
 
-def analyze(data):
+def analyze(data, held_bank_span=None):
     packet = decode(data)
     early = packet.get("preclear")
     if early is None:
         raise ValueError("Expected a BCD1 pre-clear packet")
+    if held_bank_span is not None:
+        # The archived long-run companion changes only the late sampler's
+        # spacing. The old divider prefix does not encode that spacing.
+        packet["divider"]["span"] = held_bank_span
     forecast = freeze_prediction(early, packet["wait"][:2], wait_delay(packet["profile"]))
-    packet["forward"] = compare_landing(forecast, packet["divider"], packet["landing"])
+    packet["forward"] = compare_landing(forecast, packet["divider"], packet["landing"],
+                                        fixed_group_ordinals=held_bank_span is not None)
     packet["clear_dma"] = clear_dma(packet)
     packet["landed"] = Fraction(early["wait_landing"][0]) + Fraction(early["wait_landing"][1] - early["wait_landing"][0] - 1, 2)
     project(packet, PERIOD)
     return packet
 
 
-def check(packet):
-    check_budget(packet)
+def check(packet, require_shaped=True):
+    check_budget(packet, require_shaped=require_shaped)
     early, forward = packet["preclear"], packet["forward"]
     if (early["count"] != 2 * GROUP_MARKS or packet["landed"] != forward["fixed_landing"]
             or early["vi"][0] != early["vi"][1] or any(early["compare"])

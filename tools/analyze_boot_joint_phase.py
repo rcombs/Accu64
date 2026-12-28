@@ -21,7 +21,7 @@ def bank_period_bounds(group):
             Fraction(last["after"] - first["before"] + 1, ticks))
 
 
-def bank_rates(fits, shaped):
+def bank_rates(fits, shaped, required=True):
     # RDRAM refresh is driven by the video clock in this boot mode. The Hz
     # conversion uses the nominal master rate. BANK measures the ratio.
     scale = 96_000_000_000
@@ -32,7 +32,7 @@ def bank_rates(fits, shaped):
         for polygon in fit["joint_polygons"]:
             periods = [Fraction(period) for period, _ in polygon]
             rates.append((scale / max(periods), scale / min(periods)))
-    if not rates:
+    if not rates and required:
         raise ValueError("No joint early/late BANK rate")
     return sorted(set(rates))
 
@@ -53,17 +53,24 @@ def prepare_intervals(trace, divider):
                              for (a, first), (b, last) in zip(cuts, cuts[1:])])
 
 
-def compare(path):
-    packet = analyze(path.read_bytes())
-    check(packet)
+def independent_bank_fit(packet):
     early = packet["preclear"]
     # The existing guest verdict uses the independent #174 prior. Use
     # the first BANK group itself to bound the analysis reported here.
     bounds = bank_period_bounds(group_rows(early["markers"])[0])
     origin, fits = fit_clock(early, bounds)
-    joint = compare_landing(Forecast(origin, origin, bounds, fits), packet["divider"], packet["landing"])
-    raw_rates = bank_rates(joint["comparisons"], shaped=False)
-    rates = bank_rates(joint["comparisons"], shaped=True)
+    joint = compare_landing(Forecast(origin, origin, bounds, fits), packet["divider"], packet["landing"],
+                            fixed_group_ordinals=packet["divider"]["span"] != early["span"])
+    return origin, joint["comparisons"]
+
+
+def compare(path, packet=None, require_shaped=True):
+    if packet is None:
+        packet = analyze(path.read_bytes())
+    check(packet, require_shaped=require_shaped)
+    _, fits = independent_bank_fit(packet)
+    raw_rates = bank_rates(fits, shaped=False)
+    rates = bank_rates(fits, shaped=True, required=require_shaped)
     serial = packet.get("serial")
     if (serial is None or serial["version"] != 2 or serial["flags"] or serial["complete"] != READS
             or any(row["flags"] or not row["done"] or row["value"] for row in serial["rows"])):
