@@ -39,12 +39,8 @@ static uint32_t bus(const void *p)
     return (uintptr_t)p & 0x1fffffffu;
 }
 
-static void capture(struct state *s, uint32_t start, uint32_t lo)
+static void capture_tail(struct state *s, uint32_t start)
 {
-    s->lo = lo;
-    s->mi = *mi_interrupt;
-    s->status = *sp_status;
-    s->dram_lo = sp[SP_DRAM];
     s->mem = sp[SP_MEM];
     s->dram_hi = sp[SP_DRAM];
     s->pc = *pc;
@@ -56,6 +52,15 @@ static void capture(struct state *s, uint32_t start, uint32_t lo)
     s->hi = TICKS_READ() - start;
 }
 
+static void capture(struct state *s, uint32_t start, uint32_t lo)
+{
+    s->lo = lo;
+    s->mi = *mi_interrupt;
+    s->status = *sp_status;
+    s->dram_lo = sp[SP_DRAM];
+    capture_tail(s, start);
+}
+
 static bool with_graphics(const struct state *s, const struct state *ref)
 {
     return s->dpc_start == ref->dpc_start && s->dpc_end == ref->dpc_end &&
@@ -64,11 +69,22 @@ static bool with_graphics(const struct state *s, const struct state *ref)
 
 static void observe_dma(struct halt_run *r, uint32_t start, uint32_t before)
 {
-    const uint32_t flags = *sp_status & (BUSY | FULL);
-    r->seen |= *mi_interrupt & MI_SP;
-    if (flags == BUSY && !r->edge[PROMOTED].hi &&
-        sp[SP_DRAM] - r->successor <= r->successor_end - r->successor)
-        capture(&r->edge[PROMOTED], start, before);
+    const uint32_t status = *sp_status, flags = status & (BUSY | FULL);
+    const uint32_t mi = *mi_interrupt;
+    r->seen |= mi & MI_SP;
+    if (flags == BUSY && !r->edge[PROMOTED].hi) {
+        const uint32_t dram = sp[SP_DRAM];
+        if (dram - r->successor <= r->successor_end - r->successor) {
+            /* Preserve the poll that witnessed promotion. The successor
+             * can drain while the rest of the bracket is being read. */
+            struct state *const s = &r->edge[PROMOTED];
+            s->lo = before;
+            s->mi = mi;
+            s->status = status;
+            s->dram_lo = dram;
+            capture_tail(s, start);
+        }
+    }
     if (!flags && !r->edge[DRAINED].hi)
         capture(&r->edge[DRAINED], start, before);
 }

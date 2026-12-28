@@ -4053,6 +4053,9 @@ the successor payload and the RDRAM guards. A second SI reply
 follows drain. Both transactions support the detected controller
 configuration. Each stop, SI, promotion and drain checkpoint
 retains the DPC tuple and its own raw MI bits.
+The promotion checkpoint retains the BUSY/FULL state and first DRAM
+cursor from the poll that finds the successor. Later reads in that
+bracket can see the transfer reach its terminal address.
 
 The early rows preserve an adjacent scalar instruction with a
 resident immediate. Later rows copy a different immediate into the
