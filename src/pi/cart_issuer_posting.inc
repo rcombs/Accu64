@@ -313,7 +313,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
         cvs_run(result, profile);
         return;
     }
-    if (profile == CGT_FORWARD || profile == CGT_REVERSE) {
+    if (profile == CGT_FORWARD || profile == CGT_REVERSE || profile == CTP_FORWARD || profile == CTP_REVERSE) {
         cgt_run(result, profile);
         return;
     }
@@ -398,6 +398,7 @@ static const struct accu_parameter_range cpw_ranges[] = {
     {CVS_FORWARD, CVS_REVERSE, 1, "VI read and immediate local store in forward or reverse order"},
     {CWM_FORWARD, CWM_REVERSE, 1, "VI read and independent store masks in forward or reverse order"},
     {CGT_FORWARD, CGT_REVERSE, 1, "SP store and PI LAT with following read in forward or reverse order"},
+    {CTP_FORWARD, CTP_REVERSE, 1, "SP store with zero to four NOPs before a cartridge-issued load"},
 };
 static const struct accu_parameters cpw_parameters = {
     .ranges = cpw_ranges, .range_count = sizeof cpw_ranges / sizeof *cpw_ranges,
