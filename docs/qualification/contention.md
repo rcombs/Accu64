@@ -4452,6 +4452,86 @@ retain the exact cartridges, scout, two console packets, holdouts and
 reference lock. The addressed request SHA-256 is
 `1d854cb53f27c04a825f4eeae6cef5766c97be6d52c908f7c970fd24b31f45f6`.
 
+## PBC1 single-clock PIO recovery qualification
+
+#4034 selectors `04` and `05` pass all 740 visits on independent
+ROM-direct SummerCart64 NTSC Expansion Pak cold boots. The
+reciprocal runs agree on every scheduled opening and PIO tag
+and error classification. Compact Default passes all eight
+visits in the scoped packet and finishes in 60.679 ms from
+USB dispatch to test end.
+
+The warmed worker at `0x801a8000` retains WR_LEN at
+`0x801a8234` and the visitor LW at `0x801a82b4`. The guarded
+DPC Count origin and a fresh rising BANK bracket define a
+phase-zero epoch at the programmed lead. The CPU triplets
+verify the actual Count and half at both openings. The DMA
+issues at +3 or +6 CPU clocks from that same epoch. For each
+phase the visitor issues at the same requested CPU clock.
+The packet retains both BANK bounds, stopped VI, the domain
+readback `40/12/07/03`, and the terminal DMA payload and guards.
+The compact path retains the parent worker's guarded DPC
+origin and rising BANK stamps.
+
+The sources at `0x1006c900` and `0x1006c9c0` supply 136 bytes
+to `0x1b6800`. The cross-page arm reaches the 512-byte seam
+at byte 64. The mid-transfer PIO at +1283 rejects both
+primers in both offer phases. Its matched cursor peer sees
+66 bytes in the aligned arm and 64 in the crossing arm.
+The independent idle and post-drain arms service both PIO
+requests. The 156 phase-matched pairs include all parked
+and active primer visits that share the same opening. Parked
+return apertures agree exactly when the offer phase moves.
+
+| Source | Offer phase | Last rejected / first serviced PIO | Final cart cursor | Last RDRAM word | DMA_BUSY clear | Raw MI.PI set |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Within one page | 0 | 2531 / 2532 | 2511…2543 | 2523…2573 | 2523…2557 | 2535…2554 |
+| Within one page | 3 | 2534 / 2535 | 2511…2543 | 2526…2576 | 2526…2560 | 2538…2557 |
+| Across two pages | 0 | 2649 / 2650 | 2629…2662 | 2641…2692 | 2641…2675 | 2653…2672 |
+| Across two pages | 3 | 2652 / 2653 | 2629…2662 | 2644…2695 | 2644…2678 | 2656…2675 |
+
+The PIO columns are exact CPU issue clocks relative to epoch.
+The observer columns span the last old sample's issue through
+the first new sample's dependent close in separate visits.
+MI_VERSION peers share each observer opening. The tested 3-clock
+offer change shifts the PIO cut by exactly 3 clocks in each
+geometry while the parked aperture stays fixed. At +2532 and
++2650, phase 0 returns the requested word `0x60a28779` with
+terminal PI_STATUS `0x8`. Phase 3 at the same opening returns
+the preceding word, `0x253fbb08` or `0xd9d17f9a`, with
+PI_STATUS `0xc`. Both primers keep that classification over
+three consecutive openings in each geometry. Each reciprocal
+run grades eight rejected and eight serviced near-window
+flank visits nine clocks from the measured cut, in addition to
+the page-seam and idle controls. The exactly adjoining cuts
+retain their observed reply and timing.
+
+At the first serviced opening, the independent visitors see
+the terminal cart cursor, the new last RDRAM word, and clear
+DMA_BUSY and IO_BUSY with the PI-local IRQ bit set. The raw
+MI.PI visitor still reads clear at that same opening. The
+cart, publication and BUSY brackets overlap the PIO cut.
+The measured CPU replies distinguish recovery from the raw
+MI.PI state at the same opening. The relative order of the
+internal transfer and idle edges remains unresolved. The
+post-visitor raw MI comparison with the matching MI_VERSION
+control has two-sided shifts of −43 to +45 CPU clocks.
+One-sided observations retain their open lower endpoints.
+Unprobed MI.PI spans +2522…+2555 and +2524…+2557 clocks
+for the two aligned offer phases. The crossing arms span
++2638…+2671 and +2642…+2675.
+
+The pinned Ares and Mupen64Plus stacks from the parent
+qualification both complete 740 visits per ROM and fail the
+eight graded recovered flanks in each order. Ares recovers
+18 opening clocks later than the console in both geometries.
+Mupen64Plus still rejects through the last dense opening in
+each geometry and services the separate post-drain control.
+Ares rejects 144 console-serviced PIO visits per order and
+Mupen64Plus rejects 172. The native timings, exact ROMs,
+component identities and original-console packets are in
+`Accu64Validation/runs/pbc1-pio-recovery-dense-phase-scoped/`.
+
 ## RTC1 reciprocal three-client and sustained holdout
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots
