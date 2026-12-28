@@ -2462,6 +2462,50 @@ The addressed request SHA-256 is
 `61834e1da8d522dff5e856efef9cb2d724d3f8cefcfa2979513c890ef9d3dac8`.
 [Fixture and decoder](../memory-map.md#cartridge-issued-local-store-position-and-following-demand)
 
+## CGT1 PI LAT and the load after an SP store
+
+Both direct NTSC SummerCart64 cold boots completed 504/504 visits
+at #2471 selectors `0x08` and `0x09`. Every reciprocal BANK aperture
+intersects, with all entry, body and return Count intervals and
+exact enclosing CPU clocks equal. The DPC-referenced openings were
+545–548 Count after the upper BANK stamp. Both beam reads were zero.
+
+The table gives the joint SW/LW cost minus the isolated SW and LW
+costs, in CPU clocks. Each pair shows the immediate load and the
+load after one NOP. The signed values hold at all six opening phases.
+
+| Following LW | LAT `0x40` | LAT `0x41` | LAT `0x42` |
+| --- | ---: | ---: | ---: |
+| VI_CONTROL | +3 / 0 | −3 / −3 | +3 / 0 |
+| Disjoint DMEM | +6 / 0 | +3 / −3 | +6 / 0 |
+| MI_VERSION | +6 / +3 | +3 / 0 | +6 / +3 |
+
+The isolated early SW adds 3, 6 and 3 clocks at the three LAT
+settings. The isolated LW adds three extra clocks at `0x41` for
+all three sources. Increasing LAT from `0x40` to `0x42` adds 36
+clocks to the phase-matched sham while preserving every interaction
+in the table. Moving the LW by one slot removes 6 clocks of the
+DMEM interaction and 3 of the MI_VERSION interaction at every
+LAT. For VI_CONTROL it removes 3 clocks at `0x40` and `0x42`
+and zero at `0x41`.
+
+The tail SW adds 4 clocks immediately before the closing MFC0
+and 3 with one NOP at `0x40` and `0x42`. At `0x41` it adds 5
+and 6 respectively. The store drain and the individual PI
+acquisition edges remain unresolved inside the measured enclosure.
+
+Both pinned native builds pass the functional and phase checks.
+Ares gives zero interaction throughout. Mupen ranges from −1
+to +1 across the tested sources, gaps and LAT settings. The
+new timing contrasts remain observations. The existing CWM1
+and CVS1 grades retain their own bounds.
+
+The exact ROMs, packets and phase-matched comparisons are in
+`Accu64Validation/runs/cart-sp-turn-gap-lat-3e09ea52ec62-scoped/`.
+The addressed request SHA-256 is
+`3e09ea52ec628f7159574b8e32cff78248b98ed5fbfb8690af3a76f06b4827b9`.
+[Fixture and decoder](../memory-map.md#cartridge-issued-sp-store-with-a-following-load)
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each
