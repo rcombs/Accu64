@@ -1968,3 +1968,70 @@ The addressed request SHA-256 is
 `e5882643b8304df756158ef74ffd7d21b123b156e7743fb710c9d3e912b469e6`.
 The scoped `reset-ipl2-progress` archive retains the ROMs, raw packets,
 cold and warm Count ledgers, and phase502 ordinal reconstruction.
+
+### Trampoline copy and post-tail SI
+
+[Stage selectors](../boot.md#ipl2-progress-cuts)
+
+Eight direct-SC64 visits measured the primary series on NTSC with the
+same Expansion Pak, seed and neutral four-port receiver. Every visit
+used a new cold boot and one physical Reset. The old IPL2 tail and
+no-Watch poll passed, and the cartridge endpoints were repeated in
+reverse order. The second-copy reads all trapped at `0xa4000000` with
+BD clear. The first relocation store trapped at `0xa4000048`. Each
+visit resumed the stock warm loader with a matching token.
+
+The comparison uses the same selector ROMs on the native-PIF m513
+fixture. All five rebuilt runtime components and the packet driver
+matched the published hashes. Below, the adjusted interval removes
+only the measured handler body from the Watch-to-first-IPL3 interval.
+
+| Cut | Console raw Count | m513 raw Count | Console adjusted Count | m513 adjusted Count |
+| --- | ---: | ---: | ---: | ---: |
+| Final IPL2 DMEM read | 243,756 | 231,692 | 243,496 | 231,423 |
+| First trampoline relocation store | 185,687 | 185,705 | 185,427 | 185,435 |
+| First cartridge read | 184,912–184,915 | 184,923 | 184,651–184,654 | 184,654 |
+| Midpoint cartridge read | 92,670 | 92,687 | 92,410 | 92,417 |
+| Tail-granule cartridge read | 800 on both boots | 813 | 539 on both boots | 544 |
+
+Across 1,006 copy-word intervals, the reciprocal endpoint differences
+are 184,112 and 184,115 Count on console versus 184,110 on m513. That is
+about 183.01 Count per five-instruction loop iteration. The larger
+difference is before the trampoline. The adjusted last-DMEM-read to
+relocation contrast is 58,069 Count on console versus 45,988 on m513.
+
+The follow-up image added the staged SI Watch and matched tail-only
+sham. The active visitor trapped at the IPL2 tail, rearmed for a read
+of SI_STATUS, then trapped at `0xa400158c` with BD clear. The sham
+ran the same tail handler with the Watch disabled on return and kept
+one hit. These and the independent relocation and cart-head controls
+all passed in separate warm visits.
+
+| Interval or measurement | Console Count | m513 Count | Console minus m513 |
+| --- | ---: | ---: | ---: |
+| First tail Watch to SI Watch | 39,857 | 39,843 | +14 |
+| Tail handler close to SI Watch | 38,751 | 38,718 | +33 |
+| SI Watch to first IPL3, raw | 205,248 | 193,071 | +12,177 |
+| SI handler close to first IPL3 | 204,874 | 192,694 | +12,180 |
+| Relocation handler close to first IPL3 | 185,429 | 185,429 | 0 |
+| Cart-head handler close to first IPL3 | 184,650 | 184,648 | +2 |
+| Tail-only sham handler close to first IPL3 | 243,624 | 231,555 | +12,069 |
+
+Differencing the two remaining intervals gives 19,445 versus 7,265
+Count between the first SI_STATUS Watch and trampoline entry after
+removing the measured handler bodies. The extra 12,180 Count lands
+within this interval. It includes multiple ordinary SI/PIF operations
+and the two independently sampled boundaries, so it cannot identify a
+particular busy loop. Removing the measured body does not undo a
+change in the polling schedule. The second Watch shifted the raw
+tail-to-IPL3 total by +348 Count on console and +234 on m513
+relative to the sham. The sham preserves the larger discrepancy
+without that second exception.
+
+Both image families retain an identical stock loader. Within each
+family only the late footer differs between selectors. The addressed
+request SHA-256 is
+`3e7bee3b297c3e299059cb8956b3bd34201ccef34aea25498492e99ae0084e2d`.
+The `reset-trampoline-progress` scoped archive retains both ROM families,
+all twelve physical visits, the matched raw native packets and the
+component provenance.
