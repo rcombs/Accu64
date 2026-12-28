@@ -2781,6 +2781,35 @@ python3 -B tools/check_ifetch_dmem_copy.py forward/mailbox.bin reverse/mailbox.b
 python3 -B tools/check_ifetch_dmem_copy.py native.bin --reference forward/mailbox.bin --reference reverse/mailbox.bin
 ```
 
+#### Odd LAT with a queued store
+
+#1457 selectors `0x94` and `0x98` run DCC3 in reciprocal order.
+The DCC2 caller and five-slot body cross the adjacent Count tap and
+the tap one instruction earlier with LAT `0x40`–`0x43`. Both
+controls and both cartridge store dependencies run 1, 2 and 4 trips
+at all six DPC phases. PWD, PGS and RLS stay fixed. The quiet BANK
+window, Count halves, installed instructions, source, canaries
+and terminal-to-post-SYNC bracket use the same checks as DCC2.
+
+In CPU clocks per trip, the cartridge steps at the four LATs are
+366, 366, 369 and 369 with the independent SW, and 366, 369, 369
+and 372 with the dependent SW. The first trip follows the same
+increment as subsequent trips. For either tap, switching from the
+preceding even LAT to the odd LAT adds zero with the independent
+store and 3, 6 or 12 enclosing clocks with the dependent store.
+The ROM grades exact phase-specific enclosing durations and inner
+tap offsets. The decoder reports signed odd-minus-even contrasts
+at each length and for each additional prefix.
+
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dcc3-forward.z64 1457 94
+python3 -B tools/scope_mailbox.py select accu64.z64 dcc3-reverse.z64 1457 98
+python3 -B tools/check_ifetch_dmem_copy.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### Fitted refresh slots near the end of the IMEM loop
 
 Cold #1457 selectors `0x6c` and `0x70` run SLE1 in reciprocal order.
