@@ -60,6 +60,54 @@ value selected for a VI block relative to the CPU donor write.
 Those observations expose no internal VI ready bit, FIFO
 occupancy, or grant clock.
 
+### Tagged SP writes across the first two fetches
+
+VFR1 (#4043) keeps the two VFP1 horizontal windows and the same single
+RGBA32 replicate line. The head and continuation each have their own
+old and new word pairs. A visit changes the first eight bytes of one
+block. The original uncached CPU SD remains a control for the CPU-issued
+SP write. The RSP stays halted and the outgoing word is preloaded at
+DMEM `0x200`. With length 7, count zero and skip zero, the SP descriptor
+sends one aligned eight-byte unit when the CPU writes WR_LEN.
+[RSP Programmer’s Guide, DMA Interface Registers, pp. 82–84](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+
+The VI sources are at `0x1b4000` and `0x5b4000`. The companion sends
+the same write to the live word, to the live word with its original
+value, or to a disjoint word at offset `0x640` from one of those
+origins. The two disjoint cases choose the VI source's own page and
+the corresponding location 4 MiB away. Moving that address changes
+physical placement and preserves the low address bits. The no-write
+control runs a scheduled sham. All visits retain the actual beam and
+RI brackets. The diagnostic selector stays parked at 127 through the
+single active line. CURRENT 164 stops VI before either bank is read.
+The two identical stopped reads, the empty-window control and the
+unchanged words identify the retained result before another visible
+line can reuse the bank.
+
+Each backing-publication visit uses one uncached dependent LW to the
+first donor word. The quiet donor visit supplies the selection result.
+Comparing the same donor, placement and opening with the backing tap
+shows when the tap changes selection. A separate 1 KiB SP reader queues
+an eight-byte successor ahead of the shifted continuation. Independent
+SP_STATUS and DMEM taps witness pending and delivered data. The queued
+CPU-donor arm has no outgoing SP descriptor. The observed Count
+intervals include CPU access response. The fixture does not expose VI
+request readiness at a joint grant.
+
+Parameters 1 and 2 reverse the schedule and order of the two placements.
+The Default path and parameter 3 run the compact controls. The ROM
+scores the early and late tagged reads, the central continuation
+crossover for both donors, the empty and disjoint controls, and the
+queued SP status/data landmarks. The narrow sweep near selection
+remains available as raw observations. See the
+[console qualification](qualification/vi-output.md#vfr1-sp-donor-publication-and-vi-fetch-selection).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vfr1-forward.z64 4043 1
+python3 -B tools/scope_mailbox.py select accu64.z64 vfr1-reverse.z64 4043 2
+python3 -B tools/check_vi_fetch_race.py --check mailbox.bin
+```
+
 ## Inspect one scanline
 
 ```sh
