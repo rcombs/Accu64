@@ -935,6 +935,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 imem-reverse.z64 1355 30
 python3 -B tools/check_boot_imem_throughput.py --check forward/mailbox.bin reverse/mailbox.bin
 ~~~
 
+### DMEM data turns before automatic refresh
+
+BST1 uses the existing `ACCU64_BOOT_REFRESH_ORIGIN=4` loader and the cold
+NTSC #1355 scope. Select `34` for forward order, `35` for reverse order,
+or `36` for the state-only control. The loader measures after calibrating
+and checking the mapped chips and before its ordinary AUTO enable.
+The SP stays halted. The sampler occupies the DMEM workspace released
+by the loader's last MODE call, with the stack and ledger in disjoint
+SP memory. All timed RDRAM data addresses are within the first verified
+chip, in the four-word block starting at physical `0x001ff800`.
+The block can be initialized and cleared as ordinary cold scratch.
+
+One visit at a time stages the same five operation slots at the same PC.
+The access order is SW +4, LW +4, SW +0, SW +0. Moving one independent
+slot from the tail to the SW-to-LW gap keeps the loop work fixed.
+The sweep crosses the two schedules with one or ten groups, all-zero or
+all-one data, and installed RDRAM, local DMEM or register operands.
+The branch delay slot checks the loaded word, and the independent slot
+accumulates the preceding check. Two untouched guard words surround
+the operands. The state-only selector takes the same device snapshots
+and enables refresh without installing or running the sampler.
+
+The opening Count precedes the first SW. Completion follows the last
+iteration's branch and delay slot. Separate taps bound SYNC and a
+dependent use of the explicit LW +0. This separates group timing from
+the ordered drain of the final store. Count's two-CPU-clock resolution
+leaves the sub-Count opening unresolved. The matched reference is the
+same linked DMEM PC and pre-AUTO RI state, with raw configuration and
+BANK carried in the packet. The parked DPC check retains START, END,
+CURRENT, command status and the buffer, TMEM and pipe counters. Cold
+boot can leave PIPE_BUSY set and its counter advancing with no valid
+command range. The ROM grades the device guards, preserved
+configuration, loaded words, guard words and tap ordering. Absolute
+durations and signed differences are observations. The VR4300 manual
+describes the write buffer and half-rate Count. SYNC occupies a matched
+compatibility slot and the dependent read establishes ordered completion.
+[§4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Chapter 16, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-forward.z64 1355 34
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-reverse.z64 1355 35
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-idle.z64 1355 36
+python3 -B tools/check_boot_sp_data_turns.py forward/mailbox.bin reverse/mailbox.bin idle/mailbox.bin
+~~~
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
