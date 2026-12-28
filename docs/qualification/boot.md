@@ -2166,3 +2166,69 @@ The `reset-pif-early-read-349c1279e64e-scoped` archive contains both
 exact ROM families, raw witnesses, and both rejected console
 scouts. The addressed request SHA-256 is
 `3da0487c46c51dbea9cceb498975a883362622520764afbcde2c0e3d82a138f5`.
+
+### Early reply phase probe
+
+[Phase visitor selectors](../boot.md#early-reply-phase-reference)
+
+Each NTSC direct-SC64 visit used a fresh cold boot, the same neutral
+four-port receiver and EEPROM seed, and one physical Reset. The
+candidate reply reference is the first-vector Count at the existing
+`0xa40015d0` write. It follows an independent Watch on the preceding
+read at `0xa40015c8`. The five-hit chain finishes at `0xa40015ec`
+and `0xa4001600` after the earlier DMEM-tail Watch. All hits preserve
+the original access, EPC and BD-clear state. The unanchored controls
+use the same handler with the two earlier Watches omitted. The closing
+Count has four instructions between its stamp and ERET. A store and
+SYNC occur in that tail, so the instruction count does not supply a
+sub-Count issue timestamp.
+
+The 1,024-target console pair with and without the anchor had the
+same 2,483-Count store handler and +1,602 read exit from store close.
+They reached IPL3 at +198,987 and +200,338 respectively. The
+anchoring exceptions can change the reply timing even with those
+later CPU intervals matched.
+
+In the first anchored visit and its reverse, the 2,483-Count store
+handler closed at +3,800 from the anchor. Read close moved from
++5,402 to +5,405 relative to that anchor, and store-close-to-IPL3
+rose from +198,987 to +200,273. The 12-Count pre-store setting
+measured 2,495 Count in both directions. It stayed on the longer
+path at +200,261 and +200,259. Thus the store-handler duration
+alone cannot explain the change in the zero-offset pair.
+
+The independent confirmation used the original zero-offset selector.
+It again measured a 2,483-Count store handler, a 1,046-Count read
+handler, and anchor-to-store and anchor-to-read closing ages of
++3,800 and +5,402. This time IPL3 followed at +200,272 from store
+close, 1,285 Count later than the first visit. The two anchors were
+905,451,947 and 902,695,085 in raw Count, with residues 11 and 29
+modulo 48. The relative read-close residue was 26 on both boots.
+The first-vector marker supplies a repeatable CPU-side reference
+for this comparison. The relative phase does not establish a
+transferable 48-Count clock reference or a deterministic plateau.
+
+At the 960 and 1,056 read targets with zero programmed store
+offset, the read closes were exactly 96 Count apart from the
+anchor. Both visits took the longer path. Their measured store
+handlers differed by 39 Count even though the store-close age
+was +3,839 in both. The unanchored 960 and 1,088 visits held the
+store body at 2,483 and gave +200,293 and +200,340, respectively.
+
+The exact rebuilt m529 timing trial measures 1,401 Count from
+the early read's closing stamp to the candidate anchor, versus
+1,276–1,277 on the console before the later store-delay sweep.
+In the two m529 anchor replays at the zero-offset selector, the
+store body is 2,484 Count and the read closes at +1,585 after
+store close, versus +1,602 in the two matching physical samples.
+The native phase settings of 0 and 12 give +200,306 and +200,288.
+Both remain in the longer range. These differences in realized
+timing leave the emulator's request-recognition phase unresolved.
+
+All 17 console visits and 14 exact-ROM native visits passed the
+Watch and warm-reset guards. The retained short and long controls
+reached IPL3 at +200,575 and +199,281 from store close. The scoped
+archive `reset-pif-poll-phase-140ce12b006a-scoped` retains the
+selected ROMs, packet and Count data, and the component identities.
+The addressed request SHA-256 is
+`8062bf71f455d883d2876bad7f646830aee77a5cf45bf5152a555ab9bc47e4aa`.
