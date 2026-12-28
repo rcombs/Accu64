@@ -442,18 +442,29 @@ and a load separated by 8 or 34 instruction issue spacings.
 
 The ROM checks CP0 Cause, EPC and Status, pre-access data and destination,
 the reissued result, guard words, cached and backing publication, and fixture
-restoration. Timing remains observational. The raw record preserves a fresh RI
-BANK bracket and the DPC Count origin for each run. Count ticks span two CPU
-clocks and the samples leave the individual Count halves unresolved. The
-backing read follows the resumed marker and the handler `SYNC`, so it verifies
-the published word by the read's return and leaves its exact visibility edge
-unresolved.
+restoration. After the functional checks it grades the Watch entry and the
+original two-hit brackets in Count. The debug packet keeps the functional
+flags, timing masks and all raw endpoints even on a timing failure.
 
-Selectors `0` and `1` visit the matrix in forward and reverse order with a
-one-opcode stagger in `1`. Use `tools/check_ipl_watch_return.py --table` for
-signed timing contrasts, or `--check` with the USB mailbox for verification.
-The fixture runs after boot, with the RSP halted, VI stopped and automatic
-refresh enabled.
+Selectors `0` and `1` visit the original matrix in forward and reverse order.
+Selectors `2` through `7` walk six launch staggers. They move the foreground
+Count read 0 through 3 NOPs away from the same watched `LW` and grade the
+result for cached code and IMEM. The closing-slot sweep records the 8- and
+34-spacing trains and the direct-return sibling at 0, 2, 4 and 8 NOPs between
+the first closing slot and its `SYNC`/`ERET` pair. Each closing-slot variant
+uses the same `ERET` PC and the second handler has a fixed uncached closing
+store. A register holds the first leave stamp until the second handler has
+sampled entry. The padded closing and return timings remain observational.
+
+The packet keeps the fresh RI BANK bracket, the guarded DPC Count origin and
+two launch samples with three CPU clocks between them. Those samples resolve
+the Count half at launch. The timed endpoints themselves are in whole Count
+ticks. The backing read follows the resumed marker and the handler `SYNC`, so
+it verifies publication by its return. The exact visibility edge is unresolved.
+
+Use `tools/check_ipl_watch_return.py --table` for the timing segments or
+`--check` with the USB mailbox for verification. The fixture runs after boot,
+with the RSP halted, VI stopped and automatic refresh enabled.
 
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) · [Watch exception, §6.4.17](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=198) · [Timed instructions](../src/boot/ipl_watch_return_program.S)
 
