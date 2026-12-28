@@ -6,6 +6,7 @@
     .set noat
     .section .rodata.ifetch_dmem_copy,"a",@progbits
     .globl dcc_four, dcc_five, dcc_lw, dcc_sw, dcc_shams, dcc_taps, dcc_cart_words
+    .globl dcc_five_lw, dcc_independent_sw
 
     /* Both variants are installed at SCR_DMEM. Only prelude loads
        touch configuration. The timed load is immediately consumed
@@ -24,6 +25,7 @@
     mfc0    $v1,$9
 1:
     .if \five
+dcc_five_lw:
     lw      $t0,0($t2)
     sw      $t0,0($t6)
     addiu   $t2,$t2,4
@@ -64,4 +66,6 @@ dcc_cart_words:
     .word value
     .set value,value+DCC_ROM_STEP
     .endr
+dcc_independent_sw:
+    sw      $zero,0($t6)
     .set pop

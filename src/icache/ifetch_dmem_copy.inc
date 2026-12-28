@@ -4,14 +4,18 @@
 enum {
     DCC_MAGIC = 0x44434331, /* DCC1 */
     DCC_FORWARD = 0x84, DCC_REVERSE = 0x88,
+    DCC_FIRST_MAGIC = 0x44434332, /* DCC2 */
+    DCC_FIRST_FORWARD = 0x8c, DCC_FIRST_REVERSE = 0x90,
     DCC_TOTAL = 4095, DCC_PERIOD = ((DCC_TOTAL + 1) * 963 + 500) / 1000,
     DCC_WINDOWS = 2, DCC_LOCAL = 5 * 4,
     DCC_GUARD = 0x731cc453,
     DCC_SETUP = 1, DCC_DATA = 2, DCC_BANK = 4, DCC_TIMELINE = 8, DCC_IDLE = 16, DCC_SLOPE = 32,
 };
-enum { DCC_ALU, DCC_LOAD, DCC_STORE, DCC_COPY, DCC_LOCAL_WALK, DCC_CART_WALK };
+enum { DCC_ALU, DCC_LOAD, DCC_STORE, DCC_COPY, DCC_LOCAL_WALK, DCC_CART_WALK, DCC_WALK_ALU, DCC_CART_INDEPENDENT };
 
 static const uint16_t dcc_local_counts[] = {1, 2, 4, 8, 10};
+static const uint8_t dcc_first_arms[] = {DCC_WALK_ALU, DCC_LOCAL_WALK, DCC_CART_INDEPENDENT, DCC_CART_WALK};
+static const uint8_t dcc_first_counts[] = {1, 2, 4};
 /* Cartridge offsets are measured from the first word at page +0x40.
    112 trips reach the seam. The three long visits form the guarded walk. */
 static const struct dcc_arm {
@@ -29,6 +33,13 @@ static const struct dcc_arm {
 enum {
     DCC_CELLS = DCC_LOCAL + sizeof dcc_walk / sizeof dcc_walk[0],
     DCC_VISITS = DCC_WINDOWS * SCR_PHASES * DCC_CELLS,
+    DCC_FIRST_ARMS = sizeof dcc_first_arms / sizeof dcc_first_arms[0],
+    DCC_FIRST_COUNTS = sizeof dcc_first_counts / sizeof dcc_first_counts[0],
+    DCC_FIRST_CELLS = DCC_FIRST_ARMS * DCC_FIRST_COUNTS,
+    DCC_FIRST_PHASE_CELLS = DCC_FIRST_CELLS * SCR_PHASES,
+    DCC_FIRST_TAPS = 3, DCC_FIRST_LATS = 2, DCC_LAT_STEP = 2,
+    DCC_FIRST_LAT_CELLS = DCC_FIRST_PHASE_CELLS * DCC_FIRST_TAPS,
+    DCC_FIRST_VISITS = DCC_FIRST_LAT_CELLS * DCC_FIRST_LATS,
     DCC_ROM_WORDS = SCS_PI_PAGE / 4 + DCC_FIRST_OFFSET / 4 + DCC_WALK_WORDS,
 };
 
@@ -52,10 +63,12 @@ _Static_assert(DCC_SOURCE + 4 * DCC_CHUNK + 4 <= SCR_DMEM &&
                SCR_DMEM + DCC_CONFIG_OFF + 12 <= DCC_DEST - 4 &&
                DCC_DEST + 4 * DCC_CHUNK + 4 <= 0xa4001000u &&
                sizeof DCC_PACKET <= ACCU_probe_packet_BYTES &&
+               DCC_FIRST_VISITS <= DCC_VISITS &&
                sizeof(struct dcc_row) == 180 && offsetof(struct dcc_packet, rows) == 156,
                "DCC1 code, source, destination and wire layout");
 
 extern const uint32_t dcc_four[], dcc_five[], dcc_lw[], dcc_sw[], dcc_shams[], dcc_taps[], dcc_cart_words[];
+extern const uint32_t dcc_five_lw[], dcc_independent_sw[];
 static volatile uint32_t *const dcc_source = (void *)DCC_SOURCE;
 static volatile uint32_t *const dcc_dest = (void *)DCC_DEST;
 static volatile uint32_t *const dcc_code = (void *)SCR_DMEM;
@@ -88,9 +101,14 @@ static bool dcc_cart_setup(struct scs_cart_timing *p)
     return !(*PI_STATUS & 15);
 }
 
+static bool dcc_cart_arm(unsigned arm)
+{
+    return arm == DCC_CART_WALK || arm == DCC_CART_INDEPENDENT;
+}
+
 static uint32_t dcc_value(const struct dcc_packet *p, const struct dcc_row *r, unsigned index)
 {
-    if (r->arm == DCC_CART_WALK)
+    if (dcc_cart_arm(r->arm))
         return DCC_ROM_FIRST + (p->cart.first + (r->source - p->cart.cart) / 4 + index) * DCC_ROM_STEP;
     if (r->arm == DCC_LOAD || r->arm == DCC_COPY || r->arm == DCC_LOCAL_WALK)
         return scs_word(index + 1);
@@ -121,16 +139,31 @@ static bool dcc_elapsed(const struct dcc_row *r, uint32_t *elapsed)
     return accu_count_phase_cycles(taps, elapsed);
 }
 
-static void dcc_measure(struct dcc_packet *p, struct dcc_row *r)
+static void dcc_measure(struct dcc_packet *p, struct dcc_row *r, unsigned lead)
 {
     const bool five = r->arm >= DCC_LOCAL_WALK;
-    const bool writes = r->arm >= DCC_STORE;
+    const bool writes = r->arm >= DCC_STORE && r->arm != DCC_WALK_ALU;
     uint32_t image[DCC_BODY_BYTES / 4];
     memcpy(image, five ? dcc_five : dcc_four, sizeof image);
     if (r->arm == DCC_ALU || r->arm == DCC_STORE)
         image[dcc_lw - dcc_four] = dcc_shams[0];
     if (r->arm == DCC_ALU || r->arm == DCC_LOAD)
         image[dcc_sw - dcc_four] = dcc_shams[1];
+    if (five) {
+        const size_t load = dcc_five_lw - dcc_five;
+        /* Swap the MFC0 and an earlier NOP without moving either data
+           instruction, the backedge, or the terminal and SYNC taps. */
+        if (lead) {
+            image[load - 1 - lead] = image[load - 1];
+            image[load - 1] = 0;
+        }
+        if (r->arm == DCC_CART_INDEPENDENT)
+            image[load + 1] = *dcc_independent_sw;
+        if (r->arm == DCC_WALK_ALU) {
+            image[load] = dcc_shams[0];
+            image[load + 1] = dcc_shams[1];
+        }
+    }
 
     for (unsigned i = 0; i < DCC_BODY_BYTES / 4; ++i)
         dcc_code[i] = image[i];
@@ -191,7 +224,9 @@ static void dcc_measure(struct dcc_packet *p, struct dcc_row *r)
     if (r->value != r->expected || dcc_dest[-1] != (DCC_GUARD ^ UINT32_MAX) || dcc_source[-1] != scs_word(0))
         r->flags |= DCC_DATA;
     for (unsigned i = 0; i <= DCC_CHUNK; ++i) {
-        const uint32_t expected = writes && i < r->count ? dcc_value(p, r, i) : DCC_GUARD ^ i;
+        uint32_t expected = DCC_GUARD ^ i;
+        if (writes && i < r->count)
+            expected = r->arm == DCC_CART_INDEPENDENT ? 0 : dcc_value(p, r, i);
         if (dcc_dest[i] != expected || dcc_source[i] != scs_word(i + 1))
             r->flags |= DCC_DATA;
     }
@@ -200,9 +235,26 @@ static void dcc_measure(struct dcc_packet *p, struct dcc_row *r)
             r->flags |= DCC_DATA;
 }
 
-static unsigned dcc_order(unsigned index, unsigned profile)
+static unsigned dcc_order(const struct dcc_packet *p, unsigned index)
 {
-    return profile == DCC_REVERSE ? DCC_VISITS - 1 - index : index;
+    return p->profile == DCC_REVERSE || p->profile == DCC_FIRST_REVERSE ? p->expected - 1 - index : index;
+}
+
+static bool dcc_before_turn(const struct dcc_row *r)
+{
+    return r->close[2] < r->bank[3].lo + r->period[0] / STROBE_Q - 1;
+}
+
+static void dcc_grade_slope(struct dcc_packet *p, const struct dcc_row *baseline,
+                            struct dcc_row *r, unsigned per_trip)
+{
+    uint32_t a, b;
+    if (!dcc_before_turn(baseline) || !dcc_before_turn(r) ||
+        !dcc_elapsed(baseline, &a) || !dcc_elapsed(r, &b) ||
+        b != a + per_trip * (r->count - baseline->count)) {
+        r->flags |= DCC_SLOPE;
+        p->flags |= DCC_SLOPE;
+    }
 }
 
 static void dcc_grade_quiet(struct dcc_packet *p)
@@ -215,18 +267,74 @@ static void dcc_grade_quiet(struct dcc_packet *p)
     for (unsigned phase = 0; phase < SCR_PHASES; ++phase) {
         for (unsigned arm = 0; arm < 4; ++arm) {
             const unsigned first = phase * DCC_CELLS + arm;
-            uint32_t reference = 0;
-            dcc_elapsed(&p->rows[dcc_order(first, p->profile)], &reference);
+            const struct dcc_row *const reference = &p->rows[dcc_order(p, first)];
             for (unsigned n = 0; n < sizeof dcc_local_counts / sizeof dcc_local_counts[0]; ++n) {
-                struct dcc_row *const r = &p->rows[dcc_order(first + 4 * n, p->profile)];
-                const uint32_t next = r->bank[3].lo + r->period[0] / STROBE_Q - 1;
-                uint32_t elapsed;
-                if (!(r->close[2] < next) || !dcc_elapsed(r, &elapsed) ||
-                    elapsed != reference + slope[arm] * (r->count - 1)) {
-                    r->flags |= DCC_SLOPE;
-                    p->flags |= DCC_SLOPE;
-                }
+                struct dcc_row *const r = &p->rows[dcc_order(p, first + 4 * n)];
+                dcc_grade_slope(p, reference, r, slope[arm]);
             }
+        }
+
+        /* Original matched LAT 0x40 console prefixes qualify all five
+           adjacent steps, including the first PI command and the seam. */
+        const struct dcc_row *previous = NULL;
+        for (unsigned cell = DCC_LOCAL; cell < DCC_CELLS; ++cell) {
+            struct dcc_row *const r = &p->rows[dcc_order(p, phase * DCC_CELLS + cell)];
+            if (r->arm != DCC_CART_WALK || r->count > 8)
+                continue;
+            if (previous && previous->source == r->source)
+                dcc_grade_slope(p, previous, r, 366);
+            previous = r;
+        }
+    }
+}
+
+static void dcc_first_visit(struct dcc_packet *p, struct dcc_row *r, unsigned index)
+{
+    const unsigned cell = index % DCC_FIRST_CELLS;
+    const unsigned arm = dcc_first_arms[cell % DCC_FIRST_ARMS];
+    const unsigned lead = index / DCC_FIRST_PHASE_CELLS % DCC_FIRST_TAPS;
+    const unsigned latency = scs_dom1[0] + DCC_LAT_STEP * (index / DCC_FIRST_LAT_CELLS);
+    *r = (struct dcc_row){
+        .arm = arm, .count = dcc_first_counts[cell / DCC_FIRST_ARMS],
+        .phase = index / DCC_FIRST_CELLS % SCR_PHASES, .age = SCR_AGE,
+        .source = dcc_cart_arm(arm) ? p->cart.cart : DCC_SOURCE,
+    };
+    /* Keep the ordinary PI tuple and change only LAT, with its parity
+       fixed (N64 Programming Manual §27.1). */
+    if (scs_pi[0] != latency) {
+        scs_pi[0] = latency;
+        __asm__ volatile("sync" ::: "memory");
+        if (scs_pi[0] != latency) {
+            r->flags = DCC_SETUP;
+            return;
+        }
+    }
+    dcc_measure(p, r, lead);
+    if (!r->flags && !dcc_before_turn(r))
+        r->flags |= DCC_BANK;
+}
+
+static void dcc_grade_first(struct dcc_packet *p)
+{
+    /* Reciprocal calibration resolves the startup and every increment
+       at both LATs. Fixed addresses give the same enclosing clocks for
+       all three taps. Only the inner Count stamp advances by 15 Count
+       for each preceding 30-clock uncached SP instruction fetch. */
+    static const unsigned bias[] = {0, 2, 1};
+    static const unsigned entry[] = {310, 311, 310, 310, 311, 311};
+    for (unsigned index = 0; index < p->expected; ++index) {
+        struct dcc_row *const r = &p->rows[dcc_order(p, index)];
+        const unsigned lead = index / DCC_FIRST_PHASE_CELLS % DCC_FIRST_TAPS;
+        unsigned per_trip = r->arm == DCC_WALK_ALU ? 150 : 180;
+        if (dcc_cart_arm(r->arm))
+            per_trip = 366 + 3 * (index / DCC_FIRST_LAT_CELLS);
+        const unsigned enclosing = 713 + bias[r->phase % 3] + per_trip * r->count;
+        uint32_t elapsed;
+        if (!dcc_elapsed(r, &elapsed) || elapsed != enclosing ||
+            r->entry - r->open[2] != entry[r->phase] - 15 * lead ||
+            r->drain - r->terminal != 30) {
+            r->flags |= DCC_SLOPE;
+            p->flags |= DCC_SLOPE;
         }
     }
 }
@@ -258,10 +366,11 @@ static void dcc_run(struct accu_result *result, unsigned profile)
     }
     struct dcc_packet *const p = &DCC_PACKET;
     memset(p, 0, offsetof(struct dcc_packet, rows));
-    p->magic = DCC_MAGIC;
+    const bool first = profile == DCC_FIRST_FORWARD || profile == DCC_FIRST_REVERSE;
+    p->magic = first ? DCC_FIRST_MAGIC : DCC_MAGIC;
     p->version = 1;
     p->profile = profile;
-    p->expected = DCC_VISITS;
+    p->expected = first ? DCC_FIRST_VISITS : DCC_VISITS;
     p->stride = sizeof p->rows[0];
     p->pc = SCR_DMEM;
     p->source = DCC_SOURCE;
@@ -301,20 +410,29 @@ static void dcc_run(struct accu_result *result, unsigned profile)
     const uintptr_t taps = SCR_RUNNER + 4 * (scr_ledger_capture - scr_runner);
     accu_install_code((void *)taps, dcc_taps, 8);
     refresh_write(SCR_PRIME | 0x20000000u, SCR_PRIME_WORD);
-    for (unsigned step = 0; step < DCC_VISITS; ++step) {
-        const unsigned index = dcc_order(step, profile);
+    for (unsigned step = 0; step < p->expected; ++step) {
+        const unsigned index = dcc_order(p, step);
+        struct dcc_row *const r = &p->rows[p->complete++];
+        if (first) {
+            dcc_first_visit(p, r, index);
+            p->flags |= r->flags;
+            continue;
+        }
         const unsigned cell = index % DCC_CELLS, aperture = index / (DCC_CELLS * SCR_PHASES);
         const struct dcc_arm arm = cell < DCC_LOCAL
             ? (struct dcc_arm){dcc_local_counts[cell / 4], 0, cell % 4} : dcc_walk[cell - DCC_LOCAL];
-        struct dcc_row *const r = &p->rows[p->complete++];
         *r = (struct dcc_row){
             .arm = arm.arm, .count = arm.count, .phase = index / DCC_CELLS % SCR_PHASES,
             .age = aperture ? DCC_PERIOD - 500 : SCR_AGE,
             .source = arm.arm == DCC_CART_WALK ? p->cart.cart + 4 * arm.cart_offset : DCC_SOURCE,
         };
-        dcc_measure(p, r);
+        dcc_measure(p, r, 0);
         p->flags |= r->flags;
     }
-    if (!p->flags)
-        dcc_grade_quiet(p);
+    if (!p->flags) {
+        if (first)
+            dcc_grade_first(p);
+        else
+            dcc_grade_quiet(p);
+    }
 }

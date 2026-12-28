@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode DCC1 and compare incremental DMEM copy costs at matched phases."""
+"""Decode DCC1 and DCC2 and compare DMEM copy costs at matched phases."""
 
 import argparse
 from fractions import Fraction
@@ -12,11 +12,20 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">39I")
 ROW = Struct(">45I")
-ARMS = ("alu", "lw", "sw", "copy", "local-walk", "cart-walk")
+ARMS = ("alu", "lw", "sw", "copy", "local-walk", "cart-walk", "walk-alu", "cart-independent")
 PROFILES = (0x84, 0x88)
+FIRST_PROFILES = (0x8C, 0x90)
 CHUNK = 336
 ROWS = 456
+FIRST_ARMS = ("walk-alu", "local-walk", "cart-independent", "cart-walk")
+FIRST_COUNTS = (1, 2, 4)
+FIRST_LATS = (0x40, 0x42)
+FIRST_TAPS = 3
+PHASES = 6
+FIRST_CELLS = len(FIRST_ARMS) * len(FIRST_COUNTS)
+FIRST_ROWS = FIRST_CELLS * PHASES * FIRST_TAPS * len(FIRST_LATS)
 QUIET_AGE = 384
+SLOPE = 32
 
 
 def half(taps, last):
@@ -37,7 +46,7 @@ def decode_row(words, origin):
                   open=opened, close=closed, entry=entry, terminal=terminal, drain=drain, value=value,
                   expected=expected, sp=sp, pi=pi, mi=mi, ri=ri, cause=cause, bank=bank,
                   period_q8_count=[period_low, period_high], last_bank_ordinal=ordinal)
-    if flags:
+    if flags & ~SLOPE:
         return result
     open_half, close_half = half(opened, 4), half(closed, 3)
     if (2 * ((opened[2] - origin) % 3) + open_half != phase or value != expected
@@ -63,8 +72,8 @@ def decode(data, strict):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 1457, "DCC1"):
-            raise ValueError("Expected #1457 DCC1 mailbox")
+        if (mailbox["status"], mailbox["id"]) != (0, 1457) or mailbox["raw_magic"] not in ("DCC1", "DCC2"):
+            raise ValueError("Expected a #1457 DCC mailbox")
     if len(data) < HEADER.size:
         raise ValueError("Truncated DCC1 header")
     names = ("magic version profile flags complete expected stride pc source dest origin h_sync leap vi h_start v_start "
@@ -72,16 +81,32 @@ def decode(data, strict):
              "pi_save0 pi_save1 pi_save2 pi_save3 pi_live0 pi_live1 pi_live2 pi_live3 "
              "pi_restore0 pi_restore1 pi_restore2 pi_restore3").split()
     info = dict(zip(names, HEADER.unpack_from(data), strict=True))
-    if (info["magic"] != 0x44434331 or info["version"] != 1 or info["profile"] not in PROFILES
-            or info["stride"] != ROW.size or info["expected"] != ROWS or info["complete"] > ROWS
+    first = info["magic"] == 0x44434332
+    expected = FIRST_ROWS if first else ROWS
+    profiles = FIRST_PROFILES if first else PROFILES
+    if (info["magic"] not in (0x44434331, 0x44434332) or info["version"] != 1 or info["profile"] not in profiles
+            or info["stride"] != ROW.size or info["expected"] != expected or info["complete"] > expected
             or len(data) != HEADER.size + ROW.size * info["complete"]):
-        raise ValueError("Invalid DCC1 packet layout")
+        raise ValueError("Invalid DCC packet layout")
     if mailbox and mailbox["parameter"] != info["profile"]:
         raise ValueError("Invalid DCC1 selector")
     rows = [decode_row(words, info["origin"]) for words in ROW.iter_unpack(data[HEADER.size:])]
-    if strict and (info["flags"] or info["complete"] != ROWS or any(row["flags"] for row in rows)
+    if first:
+        for step, row in enumerate(rows):
+            index = expected - 1 - step if info["profile"] == FIRST_PROFILES[1] else step
+            cell = index % FIRST_CELLS
+            arm = FIRST_ARMS[cell % len(FIRST_ARMS)]
+            count = FIRST_COUNTS[cell // len(FIRST_ARMS)]
+            phase = index // FIRST_CELLS % PHASES
+            source = info["cart"] if arm.startswith("cart-") else info["source"]
+            if (row["arm"], row["count"], row["phase"], row["source"], row["launch_age"]) != (
+                    arm, count, phase, source, QUIET_AGE):
+                raise ValueError("Invalid DCC2 schedule")
+            row["tap_lead"] = index // (FIRST_CELLS * PHASES) % FIRST_TAPS
+            row["lat"] = FIRST_LATS[index // (FIRST_CELLS * PHASES * FIRST_TAPS)]
+    if strict and (info["flags"] or info["complete"] != expected or any(row["flags"] for row in rows)
                    or mailbox and not passing_result(mailbox["result"])):
-        raise ValueError("DCC1 guest checks failed")
+        raise ValueError("DCC guest checks failed")
     return dict(info, mailbox=mailbox, rows=rows)
 
 
@@ -98,11 +123,71 @@ def contrast(start, end):
                 loop_clocks_per_trip=[str(Fraction(lo, trips)), str(Fraction(hi, trips))])
 
 
+def summarize_first(packet):
+    rows = {(r["lat"], r["tap_lead"], r["phase"], r["arm"], r["count"]): r
+            for r in packet["rows"] if "enclosing_clocks" in r}
+    packet["slopes"] = []
+    packet["tap_minus_adjacent"] = []
+    packet["lat_minus_primary"] = []
+    packet["dependent_minus_independent"] = []
+    for (lat, lead, phase, arm, count), row in rows.items():
+        clocks = row["enclosing_clocks"]
+        other = rows.get((lat, lead, phase, arm, count // 2))
+        if other is not None:
+            packet["slopes"].append(dict(lat=lat, tap_lead=lead, **contrast(other, row)))
+        if lead and (other := rows.get((lat, 0, phase, arm, count))) is not None:
+            packet["tap_minus_adjacent"].append(dict(lat=lat, tap_lead=lead, phase=phase, arm=arm, count=count,
+                                                      enclosing_clocks=clocks - other["enclosing_clocks"]))
+        if lat != FIRST_LATS[0] and (other := rows.get((FIRST_LATS[0], lead, phase, arm, count))) is not None:
+            packet["lat_minus_primary"].append(dict(lat=lat, tap_lead=lead, phase=phase, arm=arm, count=count,
+                                                     enclosing_clocks=clocks - other["enclosing_clocks"]))
+        if arm == "cart-walk" and (other := rows.get((lat, lead, phase, "cart-independent", count))) is not None:
+            packet["dependent_minus_independent"].append(dict(lat=lat, tap_lead=lead, phase=phase, count=count,
+                                                               enclosing_clocks=clocks - other["enclosing_clocks"]))
+
+
+def compare_first(packet, references):
+    def row_key(row):
+        return tuple(row[field] for field in ("lat", "tap_lead", "phase", "arm", "count"))
+
+    def slope_key(row):
+        return tuple(row[field] for field in ("lat", "tap_lead", "phase", "arm")) + tuple(row["prefix"])
+
+    def bounds(packet, refs, key, field):
+        by_phase = {}
+        for reference in refs:
+            for row in reference:
+                if field in row:
+                    by_phase.setdefault(key(row), []).append(row[field])
+        for row in packet:
+            if field not in row or key(row) not in by_phase:
+                continue
+            result = row[field]
+            control = by_phase[key(row)]
+            if isinstance(result, list):
+                residual = [result[0] - max(x[1] for x in control), result[1] - min(x[0] for x in control)]
+            else:
+                residual = [result - max(control), result - min(control)]
+            row[f"{field}_minus_reference"] = residual
+
+    geometry = ("pc", "source", "dest", "cart", "h_sync", "leap", "pi_page")
+    if packet["profile"] not in FIRST_PROFILES or any(
+            ref["profile"] not in FIRST_PROFILES or any(ref[k] != packet[k] for k in geometry)
+            for ref in references):
+        raise ValueError("Expected DCC2 packets with identical measurement geometry")
+    for field in ("enclosing_clocks", "enter_clocks", "loop_clocks", "drain_clocks", "return_clocks"):
+        bounds(packet["rows"], [ref["rows"] for ref in references], row_key, field)
+    bounds(packet["slopes"], [ref["slopes"] for ref in references], slope_key, "enclosing_clocks")
+
+
 def summarize(packet):
+    if packet["profile"] in FIRST_PROFILES:
+        summarize_first(packet)
+        return
     groups = {}
     apertures = {}
     for r in packet["rows"]:
-        if not r["flags"]:
+        if "enclosing_clocks" in r:
             key = r["arm"], r["phase"], r["launch_age"], r["source"]
             groups.setdefault(key, []).append(r)
             key = r["arm"], r["phase"], r["source"], r["count"]
@@ -125,7 +210,7 @@ def summarize(packet):
         ))
     walks = {}
     for r in packet["rows"]:
-        if r["arm"] == "cart-walk" and r["count"] == CHUNK and not r["flags"]:
+        if r["arm"] == "cart-walk" and r["count"] == CHUNK and "enclosing_clocks" in r:
             walks.setdefault((r["phase"], r["launch_age"]), []).append(r)
     packet["walk_chunks"] = [
         dict(phase=phase, age=age, word_count=sum(r["count"] for r in rows),
@@ -139,12 +224,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--reference", action="append", default=[], type=Path,
+                        help="Reference DCC2 packet for signed per-phase absolute and prefix residuals")
     args = parser.parse_args()
     outputs = []
     try:
+        references = [decode(path.read_bytes(), True) for path in args.reference]
+        for reference in references:
+            summarize(reference)
         for path in args.packets:
             packet = decode(path.read_bytes(), args.check)
             summarize(packet)
+            if references:
+                compare_first(packet, references)
             outputs.append(dict(path=str(path), **packet))
     except ValueError as error:
         parser.error(str(error))
