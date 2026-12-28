@@ -7275,3 +7275,39 @@ Selectors `01` and `02` walk the same matrix in opposite order.
 Default retains isolated staging and the ordered PI/SP controls for
 both PI lengths, including the first handoff of the 256-byte transfer.
 [Console qualification](qualification/memory.md#psb1-pi-buffer-service-against-short-sp-dma)
+
+### PSH1 SP payloads at the two PI buffer handoffs
+
+#4029 selectors \`04\` and \`05\` use the PSB1 PI, SP release and
+CPU observer PCs. The CPU gates WR_LEN from the guarded DPC
+Count origin and brackets the rising RI BANK edge. The fixed early
+SP release starts a resident scalar delay loop so the SP can
+issue one eight-byte RD_LEN at the same PC near either handoff.
+The donor substitutes SET_INTR at that PC and records the CPU
+Cause bracket. This calibrates the autonomous schedule while
+leaving acceptance time inside its measured aperture.
+
+The 128-byte and 256-byte inbound transfers reuse the generated
+cartridge bytes. Distinct qwords at offsets 0 and 128 replace the
+independent old tags. The SP reads one of those addresses, an
+untouched qword on the same RDRAM row, or the corresponding offset
+on a different row. The 128-byte transfer keeps the second buffer
+old. Across the first and second handoffs, the paired controls
+sample the other buffer in a separate launch at the same delay.
+The guest checks both DMA lengths, addresses, qwords, guards and
+interrupt acknowledgements. The early and late ordered flanks
+grade the SP's actual source data.
+
+The primary visits leave CPU destination reads out of the
+competition. Separate one-shot CART_ADDR and PI_STATUS visits
+retain cartridge cursor and BUSY observations. They use the
+same timed slot as a no-read comparison. A separate fixed RSP
+local tap records when the captured data becomes visible in
+DMEM. The decoder keeps offer donor, PI progress and IRQ, local
+publication, and terminal SP qword evidence distinct.
+[PI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pi-handoff.z64 4029 4
+python3 -B tools/check_pi_sp_handoff.py mailbox.bin --check --json psb-handoff.json
+~~~
