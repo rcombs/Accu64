@@ -1379,6 +1379,46 @@ outstanding allows either access as its source.
 
 [Console qualification](qualification/si.md#pda1-direct-pif-access-versus-si-dma)
 
+#### PIF endpoint release around SI DMA
+
+PTR1 (#4052) uses the installed PDA1 worker, terminated packets
+and protected store interlock. The dependent PIF word-6 read
+establishes the serial phase. A second schedule moves the first
+offer 24 CP0 Count later, half the serial period, with the same
+tagged words, addresses, and timing instructions. Both schedules
+record the guarded DPC origin, the realized Count halves, and
+the RI and stopped-VI state outside the timed path.
+
+Separate visits read SI_STATUS, raw MI.SI, the first tagged RD64B
+destination word, or the ordinary PIF word through dependent use.
+The same and neighboring PIF words take the same fixed LW path
+in the DMA and quiet cohorts. The trace retains the actual opening
+and dependent return, plus the full guarded data after drain. Count
+increments at half PClock. An uncached SW can close at the CPU
+while the request is still buffered. A CPU LW that blocks must
+finish before the next instruction can issue.
+[VR4300 User’s Manual, §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf) ·
+[Nintendo 64 Programming Manual, Ch. 8, SI](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102)
+
+A clear SI error latch keeps the original interlock at its guarded
+early and settled store cuts. The wide DMA-first store sweep
+requires an already-set latch at entry. The ROM checks the same
+error state, unchanged lock and control bytes, and full PIF
+restoration afterward. Independent later PIF reads and the
+settled packet distinguish a store that leaves a retained tag.
+With no retained tag, WR64B leaves an alternate explanation
+because its upload can overwrite the same ordinary word.
+The posted-store-first path keeps the original bus interlock.
+
+Parameters 1 and 2 run reciprocal full schedules. Parameter zero
+uses the compact controls and is also the Default row.
+[Console qualification](qualification/si.md#ptr1-pif-endpoint-release-at-si-turnaround)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ptr1.z64 4052 1
+python3 -B tools/check_si_pif_turnaround.py --check mailbox.bin
+```
+
 ### Posted PIF data-read return aperture
 
 Use `RUN 559 00000014` followed by `RAW 559` for version 5 of the
