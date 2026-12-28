@@ -8,15 +8,31 @@
     # Each image runs at the same DMEM PC. Only the five group slots and the
     # independent drain operand vary. VR4300 User's Manual §6.3.3 defines
     # half-rate Count. §4.9 covers the write buffer and Ch. 16 covers SYNC.
-    .macro bst_group name, spaced, memory
+    .macro bst_group name, spaced, memory, factor=0, adjacent=0
     .balign 4
     .globl bst_\name
 bst_\name:
+    .if \factor
+    or      $t6,$zero,$zero
+    or      $t9,$zero,$zero
+    /* Move Count across the two inert fetches. The operation and
+       branch PCs remain identical to BST1. */
+    .if \adjacent
+    nop
+    nop
+    mfc0    $t0,$9
+    .else
+    mfc0    $t0,$9
+    nop
+    nop
+    .endif
+    .else
     nor     $t7,$a1,$zero
     or      $t6,$zero,$zero
     or      $t9,$zero,$zero
     or      $t5,$t7,$zero
     mfc0    $t0,$9
+    .endif
     .org bst_\name + BST_GROUP_FIRST
 1:
     .if \memory
@@ -69,4 +85,13 @@ bst_\name:
     bst_group memory_gap,   1, 1
     bst_group reg_tight,    0, 0
     bst_group reg_gap,      1, 0
+    bst_group factor,      0, 1, 1, 0
+    bst_group adjacent,    0, 1, 1, 1
+
+    .globl bst_factor_templates
+bst_factor_templates:
+    or      $t8,$a1,$zero
+    or      $t4,$a1,$zero
+    or      $t5,$a1,$zero
+    or      $t6,$t6,$t9
     .set pop

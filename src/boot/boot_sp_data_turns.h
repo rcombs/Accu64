@@ -4,6 +4,10 @@
 #define BST_FORWARD 0x34
 #define BST_REVERSE 0x35
 #define BST_NO_PROBE 0x36
+#define BST_FACTOR_RAM_FORWARD 0x37
+#define BST_FACTOR_RAM_REVERSE 0x38
+#define BST_FACTOR_DMEM_FORWARD 0x39
+#define BST_FACTOR_DMEM_REVERSE 0x3a
 
 /* The assembler image, and four local guard/data words immediately after it. */
 #define BST_CODE_BYTES 0x90
@@ -14,7 +18,10 @@
 #define BST_RAM 0xa01ff800
 #define BST_MAGIC 0x42535431 /* BST1 */
 #define BST_VERSION 3
+#define BST_FACTOR_VERSION 4
 #define BST_VISITS 24
+#define BST_FACTOR_VISITS 26
+#define BST_FACTOR_VALUE 0x3956a7c8
 #define BST_GUARD_LOW 0x936d8a4b
 #define BST_GUARD_HIGH 0x2ca712e5
 
@@ -28,6 +35,10 @@
 enum {
     BST_RAM_ROUTE, BST_DMEM_ROUTE, BST_REG_ROUTE, BST_ROUTES,
     BST_BAD_CONTEXT = 1, BST_BAD_DATA = 2, BST_BAD_TIME = 4, BST_BAD_CAPTURE = 8
+};
+enum {
+    BST_STORE = 1, BST_LOAD = 2, BST_TAIL = 4, BST_GAP = 8,
+    BST_TEN = 16, BST_ADJACENT = 32, BST_ONES = 64, BST_MEMORY = 7,
 };
 
 struct bst_stamp {
@@ -51,12 +62,62 @@ struct bst_packet {
     uint32_t installed, mode[4], installed_after, mode_after[4];
     uint32_t enable_before, enable_value, enable_after;
     struct bst_state before, after;
-    struct bst_row rows[BST_VISITS];
+    struct bst_row rows[BST_FACTOR_VISITS];
+};
+
+struct bst_factor_trace {
+    struct bst_packet packet;
+    uint32_t release[BST_FACTOR_VISITS];
 };
 
 static inline bool boot_sp_data_turns_profile(unsigned profile)
 {
-    return profile - BST_FORWARD <= BST_NO_PROBE - BST_FORWARD;
+    return profile - BST_FORWARD <= BST_FACTOR_DMEM_REVERSE - BST_FORWARD;
+}
+
+static inline bool bst_factor_profile(unsigned profile)
+{
+    return profile >= BST_FACTOR_RAM_FORWARD;
+}
+
+static inline unsigned bst_visits(unsigned profile)
+{
+    if (profile == BST_NO_PROBE)
+        return 0;
+    return bst_factor_profile(profile) ? BST_FACTOR_VISITS : BST_VISITS;
+}
+
+static inline unsigned bst_arm(unsigned profile, unsigned visit)
+{
+    const bool reverse = profile == BST_REVERSE || profile == BST_FACTOR_RAM_REVERSE ||
+                         profile == BST_FACTOR_DMEM_REVERSE;
+    return reverse ? bst_visits(profile) - 1 - visit : visit;
+}
+
+static inline unsigned bst_description(unsigned profile, unsigned arm)
+{
+    if (!bst_factor_profile(profile)) {
+        return BST_ADJACENT | (arm % BST_ROUTES == BST_REG_ROUTE ? 0 : BST_MEMORY) |
+               ((arm / BST_ROUTES) & 1 ? BST_GAP : 0) |
+               ((arm / (2 * BST_ROUTES)) & 1 ? BST_TEN : 0) |
+               (arm >= 4 * BST_ROUTES ? BST_ONES : 0);
+    }
+    if (arm < 16)
+        return (arm & BST_MEMORY) | (arm >= 8 ? BST_TEN : 0);
+    const unsigned length = arm & 1 ? BST_TEN : 0;
+    if (arm < 20)
+        return length | BST_GAP | (arm < 18 ? BST_STORE | BST_LOAD : BST_MEMORY);
+    return length | BST_ADJACENT | (arm < 22 ? 0 : arm < 24 ? BST_STORE : BST_MEMORY);
+}
+
+static inline uint32_t bst_value(unsigned profile, unsigned description)
+{
+    return bst_factor_profile(profile) ? BST_FACTOR_VALUE : description & BST_ONES ? UINT32_MAX : 0;
+}
+
+static inline uint32_t bst_seed_load(uint32_t value, unsigned description)
+{
+    return (description & (BST_STORE | BST_LOAD)) == BST_LOAD ? value : ~value;
 }
 #endif
 #endif

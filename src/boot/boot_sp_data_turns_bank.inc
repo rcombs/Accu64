@@ -4,9 +4,12 @@
 #define BST_LOADER __attribute__((noipa, section(".accu_boot_refresh")))
 extern uint32_t bst_dmem_workspace[];
 extern const uint32_t bst_memory_tight[], bst_memory_gap[], bst_reg_tight[], bst_reg_gap[];
+extern const uint32_t bst_factor[], bst_adjacent[], bst_factor_templates[];
 
-_Static_assert(BST_TRACE + sizeof(struct bst_packet) <= 0xa4001800,
-               "BST1 fits the profile-exclusive IMEM ledger");
+/* The factorial selectors finish ordinary manual calibration. The IMEM
+   automatic-mode leaves and other diagnostic ledgers are idle here. */
+_Static_assert(BST_TRACE + sizeof(struct bst_factor_trace) <= 0xa4002000,
+               "BST1 and its successor fit the profile-exclusive IMEM ledger");
 _Static_assert(BST_RAM + 16 <= 0xa0200000, "BST1 uses only the first calibrated chip");
 
 static inline __attribute__((always_inline)) uint32_t bst_read(uintptr_t address)
@@ -55,33 +58,55 @@ static BST_LOADER bool bst_quiet(const volatile struct bst_state *s)
            !(s->dp & 0x750);
 }
 
-static BST_LOADER unsigned bst_visit(volatile struct bst_row *row, unsigned arm)
+static BST_LOADER void bst_factor_slots(volatile uint32_t *code, unsigned description)
+{
+    enum { STORE_SHAM, LOAD_SHAM, TAIL_SHAM, ACCUMULATE };
+    const unsigned start = BST_GROUP_FIRST / 4;
+    const unsigned gap = (description & BST_GAP) != 0;
+    const uint32_t *const prefix = description & BST_ADJACENT ? bst_adjacent : bst_factor;
+    code[2] = prefix[2];
+    code[4] = prefix[4];
+    code[start] = description & BST_STORE ? bst_factor[start] : bst_factor_templates[STORE_SHAM];
+    code[start + 1 + gap] = description & BST_LOAD ? bst_factor[start + 1] : bst_factor_templates[LOAD_SHAM];
+    const uint32_t store = description & BST_TAIL ? bst_factor[start + 2] : bst_factor_templates[TAIL_SHAM];
+    code[start + 2 + gap] = store;
+    code[start + 3 + gap] = store;
+    code[start + (gap ? 1 : 4)] = bst_factor_templates[ACCUMULATE];
+    code[BST_DRAIN_LOAD / 4] = description & BST_MEMORY ? bst_factor[BST_DRAIN_LOAD / 4]
+                                                       : bst_reg_tight[BST_DRAIN_LOAD / 4];
+}
+
+static BST_LOADER unsigned bst_visit(volatile struct bst_row *row, unsigned profile, unsigned arm,
+                                    volatile uint32_t *opening)
 {
     typedef void (*bst_call)(volatile uint32_t *, uint32_t, unsigned,
                              volatile struct bst_stamp *);
-    const unsigned route = arm % BST_ROUTES;
-    const bool gap = (arm / BST_ROUTES) & 1;
-    const unsigned groups = (arm / (2 * BST_ROUTES)) & 1 ? 10 : 1;
-    const uint32_t value = (arm / (4 * BST_ROUTES)) ? UINT32_MAX : 0;
-    const uint32_t *const image = route == BST_REG_ROUTE
-        ? (gap ? bst_reg_gap : bst_reg_tight)
-        : (gap ? bst_memory_gap : bst_memory_tight);
+    const unsigned description = bst_description(profile, arm);
+    const bool factor = bst_factor_profile(profile);
+    const bool use_ram = factor ? profile <= BST_FACTOR_RAM_REVERSE : arm % BST_ROUTES == BST_RAM_ROUTE;
+    const uint32_t value = bst_value(profile, description);
+    const uint32_t load_seed = bst_seed_load(value, description);
     volatile uint32_t *const code = bst_dmem_workspace;
-    volatile uint32_t *const data = route == BST_RAM_ROUTE
+    volatile uint32_t *const data = use_ram
         ? (void *)BST_RAM : (void *)((uintptr_t)code + BST_CODE_BYTES);
     row->arm = arm;
-    /* The setup and loop edges share one installed image. Patch only
-       the five group slots and the single drain operand between calls. */
-    #pragma GCC unroll 5
-    for (unsigned i = BST_GROUP_FIRST / 4; i < BST_GROUP_FIRST / 4 + BST_GROUP_SLOTS; ++i)
-        code[i] = image[i];
-    code[BST_DRAIN_LOAD / 4] = image[BST_DRAIN_LOAD / 4];
+    if (factor) {
+        bst_factor_slots(code, description);
+    } else {
+        const bool gap = (description & BST_GAP) != 0;
+        const uint32_t *const image = description & BST_MEMORY
+            ? (gap ? bst_memory_gap : bst_memory_tight) : (gap ? bst_reg_gap : bst_reg_tight);
+        #pragma GCC unroll 5
+        for (unsigned i = BST_GROUP_FIRST / 4; i < BST_GROUP_FIRST / 4 + BST_GROUP_SLOTS; ++i)
+            code[i] = image[i];
+        code[BST_DRAIN_LOAD / 4] = image[BST_DRAIN_LOAD / 4];
+    }
 
     /* Seed a word on each side. The scratch is never read by the loader
        and the normal post-training clear still covers it. */
     data[0] = BST_GUARD_LOW;
     data[1] = ~value;
-    data[2] = ~value;
+    data[2] = load_seed;
     data[3] = BST_GUARD_HIGH;
     asm volatile ("sync" ::: "memory");
     #pragma GCC unroll 4
@@ -89,17 +114,22 @@ static BST_LOADER unsigned bst_visit(volatile struct bst_row *row, unsigned arm)
         row->before[i] = data[i];
     row->ri_before = *RI_REFRESH;
     if ((row->ri_before & RI_REFRESH_AUTO) || row->before[0] != BST_GUARD_LOW ||
-        row->before[1] != ~value || row->before[2] != ~value || row->before[3] != BST_GUARD_HIGH) {
+        row->before[1] != ~value || row->before[2] != load_seed || row->before[3] != BST_GUARD_HIGH) {
         row->stamp = (struct bst_stamp){0};
         row->ri_after = row->ri_before;
         for (unsigned i = 0; i < 4; ++i)
             row->after[i] = row->before[i];
+        if (opening)
+            *opening = 0;
         return row->ri_before & RI_REFRESH_AUTO ? BST_BAD_CONTEXT : BST_BAD_DATA;
     }
     bst_call call = (bst_call)code;
     asm volatile ("" : "+r"(call));
-    call(data + 1, value, groups, &row->stamp);
+    const uint32_t release = C0_COUNT();
+    call(data + 1, value, description & BST_TEN ? 10 : 1, &row->stamp);
     row->ri_after = *RI_REFRESH;
+    if (opening)
+        *opening = release;
     #pragma GCC unroll 4
     for (unsigned i = 0; i < 4; ++i)
         row->after[i] = data[i];
@@ -111,10 +141,12 @@ static BST_LOADER void boot_sp_data_turns_enable(uint32_t profile, unsigned memo
     /* Calibration and final per-chip geometry checks have returned.
        Stage 1 will never call its MODE writer again on this boot. The
        linker reserves that writer's DMEM workspace for the sampler. */
-    volatile struct bst_packet *const trace = (void *)BST_TRACE;
+    volatile struct bst_factor_trace *const live = (void *)BST_TRACE;
+    volatile struct bst_packet *const trace = &live->packet;
     const volatile struct accu_ipl3_mode *const mode = (void *)ACCU_IPL3_MODE_ADDRESS;
+    const bool factor = bst_factor_profile(profile);
     trace->magic = 0;
-    trace->version = BST_VERSION;
+    trace->version = factor ? BST_FACTOR_VERSION : BST_VERSION;
     trace->profile = profile;
     trace->flags = 0;
     trace->visits = 0;
@@ -133,15 +165,17 @@ static BST_LOADER void boot_sp_data_turns_enable(uint32_t profile, unsigned memo
         trace->flags = BST_BAD_CONTEXT;
     } else if (profile != BST_NO_PROBE) {
         volatile uint32_t *const code = bst_dmem_workspace;
+        const uint32_t *const image = factor ? bst_factor : bst_memory_tight;
         for (unsigned i = 0; i < BST_CODE_BYTES / 4; ++i)
-            code[i] = bst_memory_tight[i];
-        for (unsigned i = 0; i < BST_VISITS; ++i) {
+            code[i] = image[i];
+        const unsigned total = bst_visits(profile);
+        for (unsigned i = 0; i < total; ++i) {
             if (C0_COUNT() - trace->before.count >= BST_MAX_COUNT) {
                 trace->flags = BST_BAD_TIME;
                 break;
             }
-            const unsigned arm = profile == BST_REVERSE ? BST_VISITS - 1 - i : i;
-            trace->flags = bst_visit(&trace->rows[i], arm);
+            trace->flags = bst_visit(&trace->rows[i], profile, bst_arm(profile, i),
+                                     factor ? &live->release[i] : 0);
             ++trace->visits;
             if (trace->flags)
                 break;

@@ -132,6 +132,7 @@ static const uint32_t count_profiles[] = {
     EIT_FORWARD, EIT_REVERSE,
 #if ACCU64_BOOT_IMEM_ENABLED
     BST_FORWARD, BST_REVERSE, BST_NO_PROBE,
+    BST_FACTOR_RAM_FORWARD, BST_FACTOR_RAM_REVERSE, BST_FACTOR_DMEM_FORWARD, BST_FACTOR_DMEM_REVERSE,
 #endif
 };
 static const struct accu_parameter_range count_boundary_range = {

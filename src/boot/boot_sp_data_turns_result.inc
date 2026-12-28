@@ -8,14 +8,16 @@ static void boot_sp_data_turns_result(struct accu_result *result, unsigned profi
     }
 
     const struct bst_packet *const packet = (void *)ACCU_IPL3_REFRESH_ADDRESS;
-    if (packet->magic != BST_MAGIC || packet->version != BST_VERSION || packet->profile != profile ||
-        packet->visits > BST_VISITS) {
+    const bool factor = bst_factor_profile(profile);
+    const unsigned expected_visits = bst_visits(profile);
+    const unsigned version = factor ? BST_FACTOR_VERSION : BST_VERSION;
+    if (packet->magic != BST_MAGIC || packet->version != version || packet->profile != profile ||
+        packet->visits > expected_visits) {
         accu_exact(result, BST_BAD_CAPTURE, 0);
         return;
     }
 
     unsigned failed = packet->flags;
-    const unsigned expected_visits = profile == BST_NO_PROBE ? 0 : BST_VISITS;
     if (packet->visits != expected_visits || packet->code_bytes != BST_CODE_BYTES ||
         packet->code_pc < 0xa4000040 || packet->code_pc > 0xa4000e40 - BST_CODE_BYTES - 16 ||
         packet->installed != packet->installed_after ||
@@ -34,29 +36,37 @@ static void boot_sp_data_turns_result(struct accu_result *result, unsigned profi
        training and the data/dependency witnesses. */
     const uint32_t start = packet->before.count;
     const uint32_t end = packet->after.count - start;
+    const uint32_t *const release = (const void *)&packet->rows[packet->visits];
     if (end > BST_MAX_COUNT || end > packet->enable_before - start ||
         packet->enable_before - start >= packet->enable_after - start)
         failed |= BST_BAD_TIME;
     for (unsigned i = 0; i < packet->visits; ++i) {
         const struct bst_row *const row = &packet->rows[i];
         const struct bst_stamp *const s = &row->stamp;
-        const unsigned arm = profile == BST_REVERSE ? BST_VISITS - 1 - i : i;
-        const uint32_t value = (arm / (4 * BST_ROUTES)) ? UINT32_MAX : 0;
-        const uint32_t backing = arm % BST_ROUTES == BST_REG_ROUTE ? ~value : value;
-        if (row->arm != arm || s->loaded != value || s->drained != value || s->mismatch ||
+        const unsigned arm = bst_arm(profile, i);
+        const unsigned description = bst_description(profile, arm);
+        const uint32_t value = bst_value(profile, description);
+        const uint32_t load_seed = bst_seed_load(value, description);
+        const uint32_t final_store = description & BST_TAIL ? value : ~value;
+        const uint32_t final_load = description & BST_STORE ? value : load_seed;
+        const uint32_t drain = description & BST_MEMORY ? final_store : value;
+        if (row->arm != arm || s->loaded != value || s->drained != drain || s->mismatch ||
             row->before[0] != BST_GUARD_LOW || row->before[1] != ~value ||
-            row->before[2] != ~value || row->before[3] != BST_GUARD_HIGH ||
-            row->after[0] != BST_GUARD_LOW || row->after[1] != backing ||
-            row->after[2] != backing || row->after[3] != BST_GUARD_HIGH)
+            row->before[2] != load_seed || row->before[3] != BST_GUARD_HIGH ||
+            row->after[0] != BST_GUARD_LOW || row->after[1] != final_store ||
+            row->after[2] != final_load || row->after[3] != BST_GUARD_HIGH)
             failed |= BST_BAD_DATA;
         if ((row->ri_before | row->ri_after) & ACCU_IPL3_REFRESH_AUTO)
             failed |= BST_BAD_CONTEXT;
         if (s->open - start >= s->complete - start || s->complete - start > s->drain_open - start ||
             s->drain_open - start >= s->drain_close - start || s->drain_close - start >= end)
             failed |= BST_BAD_TIME;
+        if (factor && release[i] - start >= s->open - start)
+            failed |= BST_BAD_TIME;
     }
 
-    const size_t bytes = offsetof(struct bst_packet, rows) + packet->visits * sizeof(struct bst_row);
+    const size_t bytes = offsetof(struct bst_packet, rows) + packet->visits *
+                         (sizeof(struct bst_row) + (factor ? sizeof(uint32_t) : 0));
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, bytes);
     accu_exact(result, failed, 0);
 }
