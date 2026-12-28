@@ -4481,3 +4481,57 @@ The addressed request SHA-256 is
 The unselected qualification ROM SHA-256 is
 `956e6211eeb47e64dfe3308542c8a08982be36273bb8596a14a86db922c0664f`.
 [Fixture](../si.md#pif-endpoint-release-around-si-dma)
+
+## SI four-instruction loop release and direct-word recovery
+
+SLR1 #4059 passed both 96-visit selectors on independent NTSC direct-SC64
+boots. Mupen m534 passed the same functional checks and the ROM's cadence
+grade for both exact cartridges. The grade includes the four-versus-one
+idle-poll contrast and the live loop's elapsed time relative to its
+phase-matched single-poll control. The absolute busy and reply edges remain
+observational.
+
+The warmed reference is a dependent LW from `0xbfc007c8` after a fresh
+rising RI BANK bracket. Its Count triplet resolves the phase relative to
+the guarded DPC origin. The store, polling LW and reply LW PCs are at
+offsets `0x004`, `0x020` and `0x140` from `0xa4001800` for IMEM and
+`0x80278400` for cached RDRAM. Polling tests IO_BUSY even when DMA_BUSY
+also appears in the raw first status. No SI DMA is offered during the
+visit. A separate post-drain MI.SI observation verifies a fresh interrupt
+before acknowledgement.
+
+Both console boots give the same marker-relative Count endpoints below
+with 22 NOPs before the reply. The opening is the Count sample immediately
+before the SW. The status marker follows the last status read.
+
+| Requested history | First poll issue distance | Polls | Store opening | Last status marker | Reply opening | Reply close |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 156 | 3 | 18 | 148 | 1479 | 1854 | 3211 |
+| 156 | 7 | 17 | 148 | 1468 | 1843 | 3211 |
+| 384 | 3 | 15 | 376 | 1495 | 1870 | 3211 |
+| 384 | 7 | 14 | 376 | 1485 | 1861 | 3211 |
+| 8400 | 3 | 13 | 8392 | 9370 | 9745 | 11131 |
+| 8400 | 7 | 13 | 8392 | 9430 | 9805 | 11131 |
+
+The extra four launch slots move the settled status observation by +60
+Count with the same poll count. With the recent reads they move the
+status observation by −10 or −11 Count and save one poll. The reply
+still closes at the same absolute Count in these pairs. Removing all
+polls moves the reply opening earlier by hundreds of Count. Its close
+either stays fixed or arrives one 48-Count period later. The adjacent
+21- and 23-NOP comparison also exposes one-period alternate outcomes.
+The exact electrical BUSY edge and the first idle sample's individual
+Count half are unresolved.
+
+The phase-matched reciprocal m534 replay agrees on all six IMEM
+22-NOP poll counts and status-return markers. Only the settled
+seven-slot reply differs, closing 48 Count later in m534. The forward
+replay has a different recorded reference phase. Its short-history
+three-slot arm uses one extra poll and reaches the status marker 70 Count
+later. The post-boot data isolate a poll-count change from a later
+reply slot. The calibrated bounds apply to the post-boot fixture.
+
+The independent #559 PXR1 selector `0x38` passed its existing ROM and
+host checks on the same candidate build.
+
+[Exact ROMs, two console packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-si-loop-release-634f63cad2c0-scoped/README.md>)
