@@ -848,6 +848,69 @@ receipts are in
 `Accu64Validation/runs/boot-loader-cache-drain-f50742cf8946-scoped/`.
 [Fixture and decoder](../boot.md#cache-work-during-the-loader-pi-transfers)
 
+#### BCW1 cartridge word service before and after RDRAM training
+
+Two independent direct SummerCart64 NTSC Expansion Pak cold boots
+passed #1355 selectors `26` and `27`, with 20 visits before training
+and 20 after training on each boot. BCD1 selector `24` on the same
+diagnostic image passed its original transfer and BANK checks.
+With the displayed build ID fixed, the stock loader and full stock
+ROM matched the baseline byte for byte. Its warm #1355 Default
+dispatch reported MATCH in 38.739 ms after USB RUN.
+
+The first IPL3 taps were 7,771,633 and 7,771,666 Count. The
+pre-training visits began at 7,998,334 and 7,998,363 Count with RI
+SELECT zero, before the loader initialized USB, reset Count or
+programmed RI. The post-training visits began at 4,090,533 and
+4,075,456 Count in the new epoch, with RI SELECT `0x14` and
+RI REFRESH `0x007f3634`. Both epochs used the fixed IMEM body at
+`0xa4001800`, data destination `0xa4001c10`, and cartridge
+source `0xb0006800` or `0xb0006980`. The measured PI tuple was
+`40/12/07/03` in register order. The original tuple was restored.
+All samples retained halted SP, idle PI, payload, guard and code
+checks. The ordinary Count reset check passed on the same boots.
+
+These times are CPU clocks per word over 16 to 64 in-page
+iterations. Each interval conservatively carries the unknown
+Count halves through the subtraction and slope fit.
+
+| Boot and epoch | Cartridge LW minus ALU | Dependent copy minus local SW |
+| --- | ---: | ---: |
+| Forward before training | 212.916–213.084 | 212.958–213.125 |
+| Forward after training | 212.791–212.959 | 212.958–213.125 |
+| Reverse before training | 212.875–213.042 | 212.958–213.125 |
+| Reverse after training | 212.916–213.084 | 212.916–213.084 |
+
+The short 4-to-16 dependent-copy slope added approximately
+213 CPU clocks per word over the matched local store in both
+epochs. The local store itself added approximately nine clocks
+per iteration to the IMEM ALU path. The 64-word page crossing
+changed the cartridge LW minus ALU time by 0…+8 and −2…+6
+CPU clocks before training, then by −2…+6 and −10…−2 after
+training. Those signed contrasts are retained by boot. The
+192-word walk from the same unaligned start adds a second
+crossing and still gives approximately 213 clocks per word
+after subtracting the matched register-only or local-store
+control.
+
+Both orders replayed on ares a498 and Mupen64Plus m502, with
+the requested manifests and all functional checks passing.
+The console-minus-native in-page slope is within one CPU
+clock per word for the short fits and 0.30 for the long fits.
+The diagnostic therefore bounds the proposed almost 12-clock
+per-word gap for this deliberately repeated cartridge load.
+The original trampoline's service pattern and the first Count
+offset remain outside this measured aperture. Variations at the
+page crossing and long-loop endpoints are observational.
+
+The addressed request SHA-256 is
+`5504d533d8d462ff99f204a580c26c3abc48da3f6c9535985370045807ef16a9`.
+The unselected diagnostic ROM SHA-256 is
+`ffb55246bda3a80328c66e6d30258875d2e027277ffcb99074708e4980b43d9f`.
+The raw packets, native comparisons and build receipts are in
+`Accu64Validation/runs/boot-cart-word-intercept-93953a6e-scoped/`.
+[Fixture and decoder](../boot.md#cartridge-word-service-on-both-sides-of-rdram-training)
+
 #### IPL3 Count power history
 
 Among 39 distinct receipt-verified #1355 startup packets from before
