@@ -27,8 +27,10 @@ stop_lo stop_hi stop_line done
 STEP = "age op address data_hi data_lo open close value".split()
 HEADER = Struct(f">{len(NAMES)}I")
 RECORD = Struct(f">{len(BASE) + 4 * len(STEP) + len(CLOCK) + 128}I")
-PATHS = ("cal", "sp-with-donor", "sp-local", "cpu", "queued-donor", "queued-status", "queued-local")
-OPS = ("sham", "donor", "incumbent", "follow", "cpu", "local", "status")
+PATHS = ("cal", "sp-with-donor", "sp-local", "cpu", "queued-donor", "queued-status", "queued-local",
+         "cpu-donor", "sp-donor", "same-value", "disjoint", "sp-backing", "cpu-backing",
+         "parked", "queued", "queue-status", "queue-local", "remote")
+OPS = ("sham", "donor", "incumbent", "follow", "cpu", "local", "status", "write")
 VIDEOS = ("ordinary", "shifted", "empty")
 RAM = 0x4A1200E0
 DONOR = 0xB7A600E0
@@ -57,10 +59,11 @@ def bank_choice(block, values):
                  if seen == pair), "mixed")
 
 
-def decode(raw):
+def decode(raw, *, race=False):
     header = dict(zip(NAMES, HEADER.unpack_from(raw), strict=True))
-    if (header["magic"], header["version"], header["stride"]) != (0x56465031, 1, RECORD.size):
-        raise ValueError("Invalid VFP1 header")
+    magic = 0x56465231 if race else 0x56465031
+    if (header["magic"], header["version"], header["stride"]) != (magic, 1, RECORD.size):
+        raise ValueError("Invalid VI fetch header")
     if len(raw) != HEADER.size + header["count"] * RECORD.size:
         raise ValueError("Unexpected VFP1 packet length")
     rows = []

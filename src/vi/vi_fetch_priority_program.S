@@ -1,9 +1,21 @@
 #include "vi_fetch_priority_layout.h"
 
+#ifdef VFR_IMAGE
+#define vfp_start vfr_start
+#define vfp_end vfr_end
+#define vfp_donor vfr_donor
+#define vfp_own vfr_own
+#define vfp_follow vfr_follow
+#define vfp_cpu vfr_cpu
+#define vfp_local vfr_local
+#define vfp_status vfr_status
+    .section .rodata.vi_fetch_race_image,"a",@progbits
+#else
+    .section .rodata.vi_fetch_priority_image,"a",@progbits
+#endif
     .set push
     .set noreorder
     .set noat
-    .section .rodata.vi_fetch_priority_image,"a",@progbits
     .balign 32
     .globl vfp_start,vfp_end,vfp_donor,vfp_own,vfp_follow,vfp_cpu,vfp_local,vfp_status
 vfp_start:
@@ -128,8 +140,25 @@ vfp_start:
      addiu  $t7,$t5,-VFP_STATUS
     beqz    $t7,.Lstatus
      mfc0   $t0,$9
+#ifdef VFR_IMAGE
+    addiu   $t7,$t5,-VFP_WRITE
+    beqz    $t7,.Lwrite
+     nop
+#endif
     b       .Lsave
      mfc0   $t1,$9
+#ifdef VFR_IMAGE
+.Lwrite:
+    /* RSP Programmer's Guide, DMA Length Registers. MEM_ADDR and
+       DRAM_ADDR are preloaded. WR_LEN opens the outgoing descriptor. */
+    mfc0    $t0,$9
+    .globl vfr_write
+vfr_write:
+    sw      $t4,12($s2)
+    sync
+    b       .Lsave
+     mfc0   $t1,$9
+#endif
 .Ldonor:
     dsll32  $t3,$t3,0
     dsll32  $t4,$t4,0

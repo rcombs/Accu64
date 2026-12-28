@@ -37,6 +37,7 @@
 #define VFP_CPU 4
 #define VFP_LOCAL 5
 #define VFP_STATUS 6
+#define VFP_WRITE 7
 #define VFP_XOR 0x4a5d
 
 #endif
