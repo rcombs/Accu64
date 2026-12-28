@@ -1256,6 +1256,42 @@ first IPL3 Count within each store or read treatment. That interval
 includes reissue and the remaining stock boot work. There is no
 fixed numeric timing grade. [VR4300 User's Manual §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
 
+#### Short read handler and next-write cut
+
+Selectors `0x19`–`0x35` use the same watched DMEM tail and first PIF
+store as the earlier selectors. They also share an indirect vector
+dispatch. Inside the first store handler, each visitor fills the same
+short-handler I-cache lines and installs the final vector target
+before the first store reissues. The stock IPL2 runs uncached between
+the exceptions. The short handler records Count, EPC, Cause, Status
+and WatchLo, waits only on Count and returns with Watch disarmed.
+The ROM checks the actual final Watch EPC and the preserved earlier
+records after normal warm entry. The handler leaves the stock
+instructions, transaction values and EPC intact.
+[VR4300 CACHE instruction, chapter 16](https://hack64.net/docs/VR43XX.pdf#page=402)
+
+| Selector | Final watched access | Programmed dwell |
+| --- | --- | ---: |
+| `0x19` | First store only | None, matching the store handler of the read visitors |
+| `0x1a` | First read at `0xa4001600`, original long handler | 0 Count before the read reissues |
+| `0x1b` | Next store at `0xa400162c`, armed by the post-read SI_STATUS Watch | None |
+| `0x1c`–`0x34` | First read at `0xa4001600`, short handler | 0 to 1,536 Count in steps of 64 |
+| `0x35` | Post-read SI_STATUS load at `0xa400161c`, reissued with Watch disabled | None |
+
+Use the first store handler's closing Count as the common origin.
+Compare the elapsed time to first IPL3 and report each later handler
+body separately. Subtracting the measured bodies leaves the rest of
+the CPU-visible interval. The device can run during those handlers,
+so the difference alone does not measure device service.
+
+Programming the same write Watch in the first store handler catches
+the reissued first store. The next-store visitor instead leaves the
+first PIF read untrapped and rearms at the existing SI_STATUS load.
+It records that relay's entry and exit. Selector `0x35` runs the
+same relay with the next Watch disabled, isolating the additional
+next-store exception. The handler adds no SI transactions. The
+timing curves are observational.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
