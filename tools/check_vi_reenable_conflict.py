@@ -97,7 +97,11 @@ def decode(blob):
             clocks.append(edge - previous)
             previous = edge
         valid &= tuple(clocks) == w[8:8 + len(clocks)]
+        # Keep execution order. A cold worker can open later than its
+        # reciprocal control even at the same CPU/RCP residue.
+        open_age = [(opening[2] - stamp) & MASK for stamp in (w[5], w[4])]
         row = dict(arm=arm, stage=stage, phase=phase, flags=row_flags, actual_phase=actual, valid=valid,
+                   sequence=index, opening_from_ri_count=open_age,
                    edge=w[4:6], ri=w[6:8], timings=dict(zip(CUTS[:len(clocks)], clocks, strict=True)),
                    backing=backing, output=output, pre=live[6:10], post=live[10:14],
                    opening=opening, cuts=pairs[:len(clocks)], word=live[27], current=None if stage else live[28])

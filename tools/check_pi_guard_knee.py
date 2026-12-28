@@ -10,7 +10,7 @@ from struct import Struct
 
 from check_pi_refresh_drain import HEAD, FIELDS, POISON, signed
 from check_pi_refresh_guard import EXTRA
-from check_pi_writer_guard import CAUSE, PARKED, SHORT, TAIL, decode_timing
+from check_pi_writer_guard import CAUSE, PARKED, SHORT, TAIL, decode_timing, lattice
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s33I2i")
@@ -18,9 +18,6 @@ ROW = Struct(">39I2i19Ii6I")
 AGES = (5956, 5968, 5984, 6080)
 TAILS = ((8, 24, 32, 40, 48, 56, 64, 128), (8, 40, 128))
 SHORT_CAUSE = 4
-LINE = 2979
-SCALE = 4096
-EDGES = ("prior", "extra0", "extra1", "anchor", "follow")
 
 
 def schedule(profile):
@@ -60,42 +57,6 @@ def decode(data):
         decode_timing(r, p)
         rows.append(r)
     return p | {"magic": "PGK1", "mailbox": mailbox, "rows": rows}
-
-
-def lattice(rows):
-    """Fit the independent BANK witnesses before comparing any CPU timings."""
-    origin = rows[0]["prior_lo"]
-    edges = []
-    for row in rows:
-        for edge in EDGES:
-            a, b = (signed(row[f"{edge}_{end}"], origin) for end in ("lo", "hi"))
-            ordinal = round(b / LINE)
-            edges.append((ordinal, a - ordinal * LINE, b - ordinal * LINE))
-    n, a, b = edges[-1]
-    start = (a - edges[0][2] - 4) * SCALE // n - 1
-    end = (b + 4) * SCALE // n + 1
-    fits = []
-    for period in range(start, end + 1):
-        lo = max((a - 1) * SCALE - n * period for n, a, _ in edges)
-        hi = min((b + 1) * SCALE - n * period for n, _, b in edges)
-        if lo <= hi:
-            fits.append((period, lo, hi))
-    if not fits:
-        raise ValueError("No common fractional BANK period")
-
-    def age(row, stamp, half=0):
-        line = round(signed(row["anchor_hi"], origin) / LINE) + 1
-        relative = (signed(row[stamp], origin) - line * LINE) * SCALE
-        return [2 * min(relative - line * f - hi for f, _, hi in fits) / SCALE + half,
-                2 * max(relative - line * f - lo for f, lo, _ in fits) / SCALE + half + 1]
-
-    def paired(row, control, stamp, half=0):
-        line = round(signed(row["anchor_hi"], control["anchor_hi"]) / LINE)
-        value = signed(row[stamp], control[stamp]) - line * LINE
-        ends = [2 * (value - line * f / SCALE) + half for f in (fits[0][0], fits[-1][0])]
-        return sorted(ends)
-
-    return [fits[0][0], fits[-1][0]], age, paired
 
 
 def contrasts(packet):

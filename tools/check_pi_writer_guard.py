@@ -2,11 +2,12 @@
 """Decode PGW1's PI tail guard, parked and independent Cause cuts."""
 
 from argparse import ArgumentParser
+from itertools import groupby
 import json
 from pathlib import Path
 from struct import Struct
 
-from check_pi_refresh_drain import HEAD, FIELDS, POISON, signed
+from check_pi_refresh_drain import BANK_COUNT, HEAD, FIELDS, POISON, signed
 from check_pi_refresh_guard import EXTRA, project
 from scope_mailbox import decode as decode_mailbox
 
@@ -20,6 +21,8 @@ FULL_LEAD = 629
 OFFSET = 264
 CAUSE, PARKED, SHORT, TAIL = range(4)
 COMPACT = 19
+SCALE = 4096
+EDGES = ("prior", "extra0", "extra1", "anchor", "follow")
 
 
 def schedule(profile):
@@ -59,7 +62,7 @@ def decode_timing(r, p):
                                    opening - 2 * (launch + edge_low)],
                  return_bank_cpu=[closing - 2 * (launch + edge_high) - 1,
                                   closing - 2 * (launch + edge_low)],
-                 extended_edge=project(r, ("prior", "extra0", "extra1", "anchor", "follow")))
+                 extended_edge=project(r, EDGES))
         if r["irq_mi"] & 0x10:
             r.update(cause_at_open=bool(r["cause_at_tap"] & 0x400),
                      cause_anchor=[signed(r[key], r["anchor_hi"]) for key in ("irq_lo", "irq_hi")],
@@ -97,7 +100,66 @@ def decode(data):
     return p | {"magic": "PGW1", "mailbox": mailbox, "rows": rows}
 
 
+def lattice(rows):
+    """Fit the independent BANK witnesses before comparing any CPU timings."""
+    origin = rows[0]["prior_lo"]
+    edges = []
+    for row in rows:
+        for edge in EDGES:
+            a, b = (signed(row[f"{edge}_{end}"], origin) for end in ("lo", "hi"))
+            ordinal = round(b / BANK_COUNT)
+            edges.append((ordinal, a - ordinal * BANK_COUNT, b - ordinal * BANK_COUNT))
+    n, a, b = edges[-1]
+    if not 32 <= n <= 15000:
+        raise ValueError("Invalid BANK observation span")
+    # Match pgw_fit_period, including C division toward zero.
+    start = int((a - edges[0][2] - 4) * SCALE / n) - 1
+    end = int((b + 4) * SCALE / n) + 1
+    if end - start > 512 or start < -SCALE or end > SCALE:
+        raise ValueError("Unbounded BANK period")
+    fits = []
+    for period in range(start, end + 1):
+        lo = max((a - 1) * SCALE - n * period for n, a, _ in edges)
+        hi = min((b + 1) * SCALE - n * period for n, _, b in edges)
+        if lo <= hi:
+            fits.append((period, lo, hi))
+    if not fits:
+        raise ValueError("No common fractional BANK period")
+
+    def age(row, stamp, half=0):
+        line = round(signed(row["anchor_hi"], origin) / BANK_COUNT) + 1
+        relative = (signed(row[stamp], origin) - line * BANK_COUNT) * SCALE
+        return [2 * min(relative - line * f - hi for f, _, hi in fits) / SCALE + half,
+                2 * max(relative - line * f - lo for f, lo, _ in fits) / SCALE + half + 1]
+
+    def paired(row, control, stamp, half=0):
+        line = round(signed(row["anchor_hi"], control["anchor_hi"]) / BANK_COUNT)
+        value = signed(row[stamp], control[stamp]) - line * BANK_COUNT
+        ends = [2 * (value - line * f / SCALE) + half for f in (fits[0][0], fits[-1][0])]
+        return sorted(ends)
+
+    return [fits[0][0], fits[-1][0]], age, paired
+
+
+def bank_fits(packet):
+    """Keep each full reciprocal sweep local. Compact fits both banks together."""
+    compact = packet["profile"] == COMPACT
+    fits = {}
+    for key, group in groupby(packet["rows"], lambda r: None if compact else (r["visit"], r["bank"])):
+        sweep = list(group)
+        if any(not r["done"] or r["flags"] for r in sweep):
+            continue
+        try:
+            period, _, paired = lattice(sweep)
+        except ValueError:
+            # Preserve raw contrasts when a failed capture has no shared clock.
+            continue
+        fits[key] = period, paired
+    return fits
+
+
 def contrasts(packet):
+    fits = bank_fits(packet)
     rows = {(r["visit"], r["bank"], r["skew"], r["tap_age"], r["tail"], r["arm"]): r
             for r in packet["rows"] if r["done"] and not r["flags"]}
     for key, active in rows.items():
@@ -113,7 +175,16 @@ def contrasts(packet):
         hi = min(r["opening_bank_cpu"][1] for r in (active, short, parked))
         launch_lo = max(r["normalized_launch_bank"][0] for r in (active, short, cause))
         launch_hi = min(r["normalized_launch_bank"][1] for r in (active, short, cause))
+        fit = fits.get(None if packet["profile"] == COMPACT else (visit, bank))
+        period = opening_shift = return_shift = None
+        if fit:
+            period, paired = fit
+            open_half = signed(active["open1"], active["open0"]) - signed(short["open1"], short["open0"])
+            close_half = signed(active["close1"], active["tap_hi"]) - signed(short["close1"], short["tap_hi"])
+            opening_shift = paired(active, short, "tap_lo", open_half)
+            return_shift = paired(active, short, "tap_hi", close_half)
         yield dict(visit=visit, bank=bank, skew=skew, tail=tail, age=age,
+                   period_fraction=period, opening_shift=opening_shift, return_shift=return_shift,
                    sequences=[r["sequence"] for r in (active, short, parked, cause)],
                    opening_bank_cpu=[lo, hi], launch_bank_count=[launch_lo, launch_hi],
                    matched=lo <= hi and launch_lo <= launch_hi,

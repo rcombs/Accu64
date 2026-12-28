@@ -14,6 +14,7 @@ class RefillSpacing(unittest.TestCase):
         header += REUSE_PCS.pack(0x80200040, 0x80200080)
         words = [0] * 58
         words[0] = 2
+        words[4:6] = [0xfffff860, 0xfffff880]
         words[8:13] = [86, 43, 56, 5, 29]
         words[18:24] = [0x8027b128, origin, 0, 0, 0, 0x491eac16]
         words[32:35] = [0xfffffffc, 0xfffffffd, 0]
@@ -22,6 +23,8 @@ class RefillSpacing(unittest.TestCase):
         words[56] = 4
         row = decode(header + REUSE_ROW.pack(*words))["rows"][0]
         self.assertTrue(row["valid"])
+        self.assertEqual(row["sequence"], 0)
+        self.assertEqual(row["opening_from_ri_count"], [1920, 1952])
         self.assertEqual(row["successor_clocks"], 55)
 
         words[56] = 3
