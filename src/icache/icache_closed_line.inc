@@ -22,7 +22,9 @@ struct icl_gate {
    also retains the read brackets and the actual Count opening. */
 static const struct icl_gate icl_gates[ICL_PHASES] ICL_DATA = {
     [ICL_NEAR_PRE]    = {2856, 2, 1, 0},
-    [ICL_EDGE_PRE]    = {2936, 2, 1, 0},
+    /* Keep the demand pair close to the service window even when the
+       preceding CURRENT observation places the launch early. */
+    [ICL_EDGE_PRE]    = {2948, 2, 1, 0},
     [ICL_EDGE_POST]   = {   0, 0, 1, 0},
     [ICL_POST]        = {  48, 0, 1, 0},
     [ICL_LATE]        = { 768, 0, 1, 0},

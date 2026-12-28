@@ -6852,6 +6852,9 @@ The two visits exchange the colliding and relocated order and
 the V-window order. A longer gap between phase groups leaves
 time to reinstall the helpers before the next anchor. Single-pair
 cuts cover early and late openings near a measured line transition.
+The edge-before cut programs 2,948 Count from the preceding line's
+upper stamp to bring the pair into the closed-H service window.
+Its reconstructed opening bracket can straddle the line edge.
 The immediate post-edge pair takes a short cached path from the
 VI_CURRENT bracket to the unchanged measuring loop. The ROM checks
 that it opens within seven Count ticks of the bracket's upper tap.
