@@ -5829,3 +5829,46 @@ places a source read before or after the local producer. The CPU
 bridge reply alone does not identify when its write became visible
 on the local port.
 [Signed packet decoder](../tools/check_sp_local_port.py)
+
+## Fixed-phase SP local-word ordering
+
+SLR1 (#4050) runs the SLP1 CPU and resident RSP workers with a
+separate address and phase selection. The DMEM words are
+`0x47c` and `0x484`, on either side of the first 128-byte
+parcel boundary. Both words run at DPC-relative phases 0 and 2.
+The same-offset IMEM controls use `0x147c` and `0x1484`.
+The disjoint DMEM word is `0x650`. Both agents keep their own
+tag when the address changes.
+
+The copied CPU image warms its instructions, brackets a rising
+RI BANK edge and opens from the guarded DPC Count origin. Its
+triplet identifies the attained phase. The RSP executes a sled
+into a fixed scalar slot. A writer-first or reader-first test
+moves the writer relative to that slot without moving either
+instruction. The local tag and the dependent CPU reply use
+separate checks. The +24 Count bridge controls read the selected
+word, disjoint DMEM, opposite-bank IMEM and SP_STATUS in
+independent visits. Incoming and outgoing transfers use the same
+parcel seam. Separate CPU and RSP COP0 visits record DMA progress.
+
+For XBUS the mutable SetFillColor word is at the same DMEM
+location. A resident RSP store can leave its tag in that word
+before or after the command fetch. A mapped RDRAM copy provides
+the otherwise identical command stream. The observed color
+records the selected command word. A separate cursor visit
+records fetch progress. Each list reaches its initial END
+before a later FullSync is offered and checked independently.
+The instruction control calls an unused, guarded IMEM pair and
+checks which tag that call returned and whether BREAK reached
+its execution marker.
+
+Selectors 1 and 2 traverse reciprocal orders. Selector 3 emits
+the compact Default visits. The clock and tag samples stay
+independent in the packet and in the console verdict.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 slr1.z64 4050 1
+python3 -B tools/check_sp_local_race.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/rsp-dma.md#slr1-crossed-local-port-and-xbus)

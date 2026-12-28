@@ -6307,3 +6307,90 @@ isolated incoming and 98–99 for queued incoming and outgoing.
 Mupen also returned the successor tag at the earliest queued
 incoming load where hardware returned the primary. The exact
 replay packets retain the different data and timing outcomes.
+
+## SLR1 crossed local port and XBUS
+
+Both reciprocal direct-console scopes pass all 494 visits.
+The compact scope passes 228 visits and retains both physical
+phases, both addresses, and the queued-incoming comparison at
+the two BANK ages.
+
+The CPU image opens at `0x802161c0`, releases the RSP at
+`0x802161e8`, offers the request at `0x80216218`, and samples
+at `0x8021626c`. The scalar RSP operation stays at IMEM
+`0xd80`. Both reciprocal schedules and compact Default retain
+the guarded DPC origin, the attained Count triplet, a fresh
+rising RI BANK bracket, and quiet VI. Each address runs at
+physical phases 0 and 2. The same CPU and RSP word tags follow
+the agents throughout the cross.
+
+The dry +40 Count CPU-store cut reaches a +43…45 Count write
+bracket in both phases. The table records what the RSP reads
+on either DMEM address.
+
+| DPC phase | Last resident read | First CPU-tag read |
+| --- | ---: | ---: |
+| 0 | 55 NOPs | 56 NOPs |
+| 2 | 56 NOPs | 57 NOPs |
+
+The flip follows phase at both `0x47c` and `0x484`. With the
+actors reversed, the dry CPU read sees the RSP tag through 55
+NOPs and the resident word from 56 onward, with the same
++43…59 Count CPU reply in the scout. Known early writer and
+early reader controls reproduce both tag values in each cell.
+The RSP reports its word before the independent BREAK marker.
+These observations identify the selected word and leave the
+exact local-port service instant unresolved.
+
+At the separate +24 cut, the 426-visit scout measures 58…60
+Count for incoming data replies and 49 Count for isolated
+outgoing data replies, on the same word, disjoint DMEM and
+same-offset IMEM. Queued incoming gives 59 Count in that scout
+and 61 in the first scored boot, with matched opening, tags
+and cursor samples. Queued outgoing gives 48…50. SP_STATUS
+returns in 13…15 Count. BUSY is set for both directions and
+FULL is set in the queued arms. The paired diagnostic moves
+the opening 512 Count beyond the BANK bracket. Both openings
+still admit 59 and 61 Count queued-incoming replies, so the
+ROM grades 59…61 for that class. CPU and RSP
+cursor samples record different parcel advances in some
+outgoing visits. The late CPU data reply spans all three
+address routes, and the tag and cursor evidence stay separate.
+The ROM scores the bridge bands and retains per-visit reply
+and cursor samples. RI is read outside completion loops.
+
+The new XBUS lists start at `0x460` and `0x468`, so the
+SetFillColor payload is the corresponding scalar target.
+A matched RSP store selects blue with four NOPs and the
+resident red with eight. The phase-2 refinement sees red
+from five NOPs at both addresses. The forced writer-first case also
+selects blue and the reader-first case selects red. The
+mapped RDRAM twin selects red in each order, while the
+resident writer's DMEM tag still settles to blue. The
+independent +12 CPU cursor read sees XBUS at its first END
+(`0x488` or `0x490`) within +16…29 Count. Mapped reads in
+that interval see START or START+8. Separate mapped taps
+check the cursor before the first END and after it settles.
+The middle mapped tap records progress within the list.
+The later FullSync, DP IRQ and final
+framebuffer guard are verified separately. The command
+color establishes which payload was consumed.
+
+The same-bank IMEM copy retains the resident `0x1421`
+operand for the early call and exposes `0x2572` on the later
+call. The dry and opposite-bank visits execute the resident
+opcode. The tagged program remains at the unused IMEM
+`0x200` pair. Each visit verifies both words, the surrounding
+guards, the RSP return marker and BREAK, so the packet
+distinguishes an executed instruction from a backing copy.
+
+The exact-ROM `a487` and `m487` replays finish all 494 visits
+in each order. Ares differs on 135–136 bridge and 34–36 ordering
+checks. Mupen64Plus differs on 111–112 bridge and 44 ordering
+checks. The exact ROMs, console packets, native component
+identities, initial guard control and BANK diagnostic are retained in
+`Accu64Validation/runs/slp1-fixed-phase-xbus-local-race-7f12e5698480-scoped/`.
+
+[RSP COP0 and DMA register descriptions](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+[Fixture and selectors](../rsp.md#fixed-phase-sp-local-word-ordering)
