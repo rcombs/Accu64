@@ -3402,6 +3402,45 @@ The archive under release ROM hash
 retains the ROMs, raw packets, build logs, and native replays.
 
 
+### MRG1 paired register return gaps
+
+The two reciprocal [#2504 MRG1 scopes](../memory-map.md#register-classes-and-mi-to-load-spacing)
+passed all 1,008 visits on independent cold direct SC64 boots.
+The data matched across both reads, including TYPE `0xb4190010` and
+MANUFACTURER `0x00000500`. Both boots retained all six DPC-relative
+cached release phases at each issuer, spacing and arm. The SP opening
+tap spacings were 45 and 75 Count. The cached body itself landed in
+four resolved phases even with all six release phases present. Signed
+comparisons use matched release phase, overlapping RI opening windows
+and, for the cached issuer, the same resolved body opening phase.
+
+| Issuer | Register first / pair, Count | Gated local first / pair, Count | Sham first / pair, Count |
+| --- | ---: | ---: | ---: |
+| DMEM or IMEM | 166–167 / 393 | 163–165 / 387–390 | 150 / 360 |
+| Cached | 21–22 / 44–46 | 19–20 / 40–42 | 5 / 12 |
+
+TYPE minus MODE and MANUFACTURER minus MODE were zero in every matched
+first and pair interval on both boots and on a584 and m584. On both
+SP issuers the adjacent gated local pair took 390 Count. Moving MI
+one, two or six slots earlier gave 387. Both pinned engines took
+387 throughout the SP local arms. Their SP register pairs took
+392 versus 393 on console. Cached local gated-minus-ungated pairs
+were 0…+2 Count on console and 0…+1 on both engines. Register-only
+shams had zero MI-gate contrast on all three issuers.
+
+The compact row passed all 40 legacy timing arms and 28 MRG1 visits.
+Compact USB dispatch measured 86.512 ms. The independent 80-arm MRD1
+scope passed its original grade. The exact BCD1 cartridge
+`d0aff99ef61d4e4c7fcdd42fb23922e550a92bdf6a59bcc960835884b15f7829`
+passed and interior code 8 retained the 1,230-Count slot-0 two-read
+bracket. MRG1 grades release, state and data witnesses. Its durations
+remain diagnostic while the SP sub-Count aperture remains unresolved.
+
+The addressed request SHA-256 is
+`dde92e11b5701be41e01fb33e03c7a2e0f11df9948e7abd7d63371db72014d89`.
+The exact ROMs, linked layout, results and native manifests are under
+`Accu64Validation/runs/dram-register-return-gaps-dde92e11b570-scoped/`.
+
 ## Manual RDRAM current and bit survival
 
 On-demand #1504 passed 252/252 arms on each of two independent
