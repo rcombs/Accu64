@@ -6,12 +6,18 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from scope_mailbox import decode as decode_mailbox
+try:
+    from .scope_mailbox import decode as decode_mailbox
+except ImportError:
+    from scope_mailbox import decode as decode_mailbox
 
 PACKET = Struct(">4s49I")
 CALL = Struct(">10I")
 MASK = 0xffffffff
 STAGES = ("wait-timeout", "pre-nmi-only", "warm-entry", "application-watch")
+IPL3_COUNT_MAGIC = 0x41434331
+COUNT_FLAGS = {"forward": 8, "indeterminate-zero-alias": 16}
+COUNT_MASK = COUNT_FLAGS["forward"] | COUNT_FLAGS["indeterminate-zero-alias"]
 PROGRESS = {
     7: (0x0410000a, 0xa40010c0, False),
     8: (0x04000042, 0xa40011ac, False),
@@ -36,19 +42,31 @@ def decode(raw):
     call = profile in (5, 6)
     progress = profile in PROGRESS
     early_watch = profile in (4, 5, 6) or progress
-    if (magic != b"RIT1" or version != 1 or profile not in range(1, 12) or stage >= len(STAGES)
+    if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or progress)
+            or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
     branch_delay = bool(trap["cause"] & 0x80000000)
-    (cookie, nonce, inverse, version, armed_profile, begin, negative, positive, cause,
+    (cookie, nonce, inverse, record_version, armed_profile, begin, negative, positive, cause,
      a, inv_a, b, inv_b, state, guard, armed_watch) = tail[4:]
     valid = (cookie == 0x524954a5 and bool(nonce) and inverse == (nonce ^ MASK)
-             and version == 1 and armed_profile == profile and guard == (0xa52d78a5 ^ nonce))
+             and record_version == 1 and armed_profile == profile and guard == (0xa52d78a5 ^ nonce))
     checkpoints = [c for c, inv in ((a, inv_a), (b, inv_b))
                    if inv == (c ^ MASK) and elapsed(c, positive) < budget]
     latest = max(checkpoints, key=lambda c: elapsed(c, positive)) if checkpoints else None
+    delta = elapsed(first, latest) if latest is not None else None
+    continuity = None
+    if STAGES[stage] == "warm-entry" and reset == 1 and valid:
+        if latest is None:
+            continuity = "no-checkpoint"
+        elif ipl3_magic != IPL3_COUNT_MAGIC or not 0 < delta < budget < 1 << 31:
+            continuity = "invalid"
+        elif first < budget:
+            continuity = "indeterminate-zero-alias"
+        else:
+            continuity = "forward"
     timed_call = None
     if call:
         guard_low, hi, lo, guard_high, operand_a, operand_b, opening, close, target, returned = (
@@ -56,13 +74,13 @@ def decode(raw):
         timed_call = dict(input_a=operand_a, input_b=operand_b, guards=[guard_low, guard_high],
                           result_words=[hi, lo], opening=opening, close=close,
                           ticks=elapsed(close, opening), target=target, returned=returned)
-    return dict(profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
+    return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
                 period=period, budget=budget,
                 ipl3=dict(magic=ipl3_magic, first=first, before_count_reset=before,
                           after_count_reset=after, elf_first=elf,
-                          from_latest_checkpoint=elapsed(first, latest) if latest is not None else None),
+                          from_latest_checkpoint=delta, count_continuity=continuity),
                 application_watch=dict(start=watch_start, end=watch_end, target=watch_site,
                                        read=watch_read, vector=watch_vector, restored=watch_restored,
                                        trap=trap, handler_from_open=elapsed(trap["first_count"], watch_start))
@@ -111,6 +129,11 @@ def check(packet, nonce):
         raise ValueError("RIT1 did not confirm the guarded PRE-NMI generation")
     if packet["profile"] != 2 and (packet["stage"] != "warm-entry" or packet["reset"] != 1):
         raise ValueError("RIT1 did not confirm a warm application entry")
+    continuity = packet["ipl3"]["count_continuity"]
+    if continuity == "invalid":
+        raise ValueError("RIT1 first IPL3 Count is outside the forward checkpoint window")
+    if packet["version"] >= 2 and (packet["flags"] & COUNT_MASK) != COUNT_FLAGS.get(continuity, 0):
+        raise ValueError("RIT1 guest and packet checker disagree on Count continuity")
     if packet["profile"] >= 4:
         profile = packet["profile"]
         call = packet["timed_call"]

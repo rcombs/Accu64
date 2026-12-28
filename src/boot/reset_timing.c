@@ -17,6 +17,7 @@
 
 enum {
     RIT_ID = 4057, RIT_MAGIC = 0x52495431, /* RIT1 */
+    RIT_PACKET_VERSION = 2,
     RIT_COOKIE = 0x524954a5, RIT_TAIL = 0xa52d78a5,
     RIT_RESET = 1, RIT_SDK_PRENMI, RIT_APPLICATION_WATCH, RIT_RESET_WATCH,
     RIT_PROGRESS_DPC = RIT_MULT_PROFILE + 1,
@@ -25,6 +26,8 @@ enum {
     RIT_TIMEOUT = 0, RIT_PRESS_SEEN, RIT_WARM_ENTRY, RIT_WATCH_RETURN,
     RIT_BAD_SETUP = 1, RIT_BAD_COOKIE = 2, RIT_BAD_STAGE = 4, RIT_BAD_WATCH = 8,
     RIT_BAD_RESTORE = 16, RIT_BAD_ANCHOR = 32,
+    RIT_BAD_COUNT = 64,
+    RIT_CHECKPOINTS = 3, RIT_POLL_EPC = 4, RIT_COUNT_FORWARD = 8, RIT_COUNT_ZERO_ALIAS = 16,
     RIT_EXCEPTION_MODE = 0x0040001e, RIT_WATCH_CODE = 23 << 2,
     RIT_SP_STATUS_WATCH = 0x04040012u,
     RIT_DPC_STATUS_WATCH = 0x0410000au,
@@ -279,16 +282,31 @@ static void rit_consume(struct rit_packet *p)
     if (!sdk && p->retained.positive - p->retained.negative > 32)
         p->failed |= RIT_BAD_ANCHOR;
 
-    /* Validate the retained observations separately from clock continuity
-       and from whether IPL3 preserves the NMI's ErrorEPC. */
+    /* Select the latest intact checkpoint by its unsigned age from
+       PRE-NMI. The sequence can cross the 32-bit Count rollover. */
+    uint32_t latest_age = 0;
     for (unsigned i = 0; i < 2; ++i) {
         const struct rit_checkpoint *const sample = &p->retained.checkpoint[i];
-        if (sample->inverse == ~sample->count &&
-            sample->count - p->retained.positive < p->budget)
+        const uint32_t age = sample->count - p->retained.positive;
+        if (sample->inverse == ~sample->count && age < p->budget) {
             p->flags |= 1u << i;
+            if (latest_age < age)
+                latest_age = age;
+        }
+    }
+    if (!p->failed && (p->flags & RIT_CHECKPOINTS)) {
+        /* Use one full fixture budget as the maximum supported checkpoint
+           to IPL3 interval. This is shorter than half a Count lap
+           (VR4300 UM §6.3.3). The later IPL3 Count write has its own taps. */
+        const uint32_t latest = p->retained.positive + latest_age;
+        const uint32_t elapsed = p->ipl3_first - latest;
+        if (p->ipl3_magic != ACCU_IPL3_COUNT_MAGIC || !elapsed || elapsed >= p->budget)
+            p->failed |= RIT_BAD_COUNT;
+        else
+            p->flags |= p->ipl3_first < p->budget ? RIT_COUNT_ZERO_ALIAS : RIT_COUNT_FORWARD;
     }
     if (p->error_epc >= p->poll_start && p->error_epc < p->poll_end && !(p->error_epc & 3))
-        p->flags |= 4u;
+        p->flags |= RIT_POLL_EPC;
     if (p->profile >= RIT_RESET_WATCH)
         rit_read_reset_watch(p);
 }
@@ -411,7 +429,7 @@ static void reset_timing(struct accu_result *result)
     struct rit_packet *const p = &RIT_PACKET;
     memset(p, 0, sizeof *p);
     p->magic = RIT_MAGIC;
-    p->version = 1;
+    p->version = RIT_PACKET_VERSION;
     p->profile = selection.parameter;
     p->reset = sys_reset_type();
     p->cpu_status = C0_STATUS();

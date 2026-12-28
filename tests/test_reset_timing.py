@@ -1,0 +1,81 @@
+"""Check bounded RIT1 Count ordering and ambiguous resets from raw packets."""
+
+import unittest
+
+from tools import check_reset_timing as rit
+
+
+NONCE = 0x11223345
+BUDGET = 843_750_000
+
+
+def packet(positive, first, checkpoints, *, version=1, profile=1, count_flags=0,
+           ipl3_magic=rit.IPL3_COUNT_MAGIC):
+    sdk = profile == 2
+    seen = 0x801A007C if sdk else (positive - 8) & rit.MASK
+    fields = [
+        version, profile, 1, 2, 0, count_flags,  # Header and warm verdict
+        1, 0, 0, 0x7E3634, 0, 0x801A007C, 0, 0,  # Devices and CPU
+        0x801A0000, 0x801A00CC, 128, BUDGET,
+        ipl3_magic, first, (first + 55_000) & rit.MASK, 0, 123,  # IPL3 and ELF
+        *([0] * 10),  # Application Watch and exception witnesses
+        0x524954A5, NONCE, NONCE ^ rit.MASK, 1, profile,
+        (positive - 500) & rit.MASK, seen, positive, 0x1000,
+    ]
+    for count in checkpoints:
+        fields.extend((0, 0) if count is None else (count, count ^ rit.MASK))
+    fields.extend((3 if sdk else 2, 0xA52D78A5 ^ NONCE, 0))
+    return rit.decode(rit.PACKET.pack(b"RIT1", *fields))
+
+
+class ResetCountContinuityTests(unittest.TestCase):
+    def test_rollover_between_checkpoint_and_first_ipl3_stamp(self):
+        result = packet(0xFFFFFE00, 0x100, (0xFFFFFF00, 0xFFFFFFF0),
+                        version=2, count_flags=16)
+        rit.check(result, NONCE)
+        self.assertEqual(result["retained"]["latest_checkpoint"], 0xFFFFFFF0)
+        self.assertEqual(result["ipl3"]["from_latest_checkpoint"], 272)
+        self.assertEqual(result["ipl3"]["count_continuity"], "indeterminate-zero-alias")
+
+    def test_latest_checkpoint_can_follow_rollover(self):
+        result = packet(0xFFFFFF00, 0x100, (0x40, 0xFFFFFFC0))
+        rit.check(result, NONCE)
+        self.assertEqual(result["retained"]["latest_checkpoint"], 0x40)
+        self.assertEqual(result["ipl3"]["from_latest_checkpoint"], 192)
+
+    def test_legacy_guest_success_with_a_backwards_jump_is_rejected(self):
+        result = packet(900_000_000, 7_759_549, (900_000_128, 900_000_256))
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(result["ipl3"]["count_continuity"], "invalid")
+        with self.assertRaisesRegex(ValueError, "outside the forward checkpoint window"):
+            rit.check(result, NONCE)
+
+    def test_sdk_uses_available_checkpoint_and_separates_later_count_zero(self):
+        result = packet(900_000_000, 907_771_507, (None, 900_000_128),
+                        version=2, profile=2, count_flags=8)
+        rit.check(result, NONCE)
+        self.assertEqual(result["ipl3"]["count_continuity"], "forward")
+        self.assertEqual(result["ipl3"]["after_count_reset"], 0)
+
+    def test_sdk_without_a_valid_checkpoint_preserves_its_reset_verdict(self):
+        result = packet(900_000_000, 1, (None, None), version=2, profile=2)
+        rit.check(result, NONCE)
+        self.assertEqual(result["ipl3"]["count_continuity"], "no-checkpoint")
+        self.assertIsNone(result["ipl3"]["from_latest_checkpoint"])
+
+    def test_equal_count_or_full_budget_does_not_advance_within_window(self):
+        for first in (900_000_128, 900_000_128 + BUDGET):
+            with self.subTest(first=first):
+                result = packet(900_000_000, first, (None, 900_000_128))
+                with self.assertRaisesRegex(ValueError, "outside the forward checkpoint window"):
+                    rit.check(result, NONCE)
+
+    def test_missing_ipl3_magic_and_inconsistent_guest_flags_fail(self):
+        for result, error in (
+            (packet(900_000_000, 907_771_507, (900_000_128, None), ipl3_magic=0),
+             "outside the forward checkpoint window"),
+            (packet(900_000_000, 907_771_507, (900_000_128, None), version=2, count_flags=16),
+             "guest and packet checker disagree"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                rit.check(result, NONCE)
