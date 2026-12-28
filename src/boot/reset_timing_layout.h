@@ -70,6 +70,17 @@
 #define RIT_REPLY_RELAY_BYTES 0x200
 #define RIT_REPLY_RELAY_EPC 0xa400161c
 
+/* Phase visitors own this low-page record until the warm application
+   consumes it. The ordinary vector and boot flags flank the record. */
+#define RIT_PHASE_RECORD 0xa0000290
+#define RIT_PHASE_PLAN RIT_RESET_SAVE
+#define RIT_PHASE_SLOT (RIT_PHASE_PLAN + 4)
+#define RIT_PHASE_STEP_BYTES 12
+#define RIT_PHASE_HIT_BYTES 20
+#define RIT_PHASE_HOT 0x801a1000
+#define RIT_PHASE_HOT_BYTES 0x200
+#define RIT_PHASE_EXIT_OPS 4
+
 #define RIT_RESET_RUNNER 0xa01a0600
 #define RIT_RESET_SAVE 0xa01a0a00
 #define RIT_EMPTY_PROFILE 5

@@ -21,6 +21,9 @@ REPLY_READ = (0x1fc007fa, 0xa4001600)
 REPLY_NEXT_WRITE = (0x1fc007f9, 0xa400162c)
 REPLY_RELAY = (0x0480001a, 0xa400161c)
 REPLY_RELAY_HIT = Struct(">5I")
+PHASE = Struct(">28I")
+PHASE_TARGETS = (896, 960, 992, 1024, 1056, 1088, 1152)
+PHASE_BASES = (0x40, 0x60)
 REPLY_MATCHED_STORE = 0x19
 REPLY_HOT_FIRST = 0x1c
 REPLY_HOT_LAST = 0x34
@@ -63,6 +66,14 @@ def elapsed(end, start):
     return (end - start) & MASK
 
 
+def phase_setting(profile):
+    for base in PHASE_BASES:
+        setting = profile - base
+        if 0 <= setting < 4 * len(PHASE_TARGETS):
+            return base == 0x40, 2460 + (setting % 4) * 12, PHASE_TARGETS[setting // 4]
+    return None
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
@@ -76,11 +87,13 @@ def decode(raw):
     progress = profile in PROGRESS
     reply_case = REPLY_CASES.get(profile)
     reply_relay = reply_case is not None and reply_case[1] == 4
-    early_watch = profile in (4, 5, 6) or progress or reply_case
-    if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or progress or reply_case)
+    phase_case = phase_setting(profile)
+    early_watch = profile in (4, 5, 6) or progress or reply_case or phase_case
+    if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
-                                          REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else 0)
+                                          REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
+                                          PHASE.size if phase_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -141,6 +154,27 @@ def decode(raw):
             reply.update(store_close_to_final_entry=elapsed(last["entry"], store["leave"]) if len(stages) > 2 else None,
                          store_close_to_ipl3=total, final_handler_body=body,
                          store_close_to_ipl3_less_late_bodies=elapsed(total, late_bodies))
+    phase_payload = {}
+    if phase_case:
+        anchored, store_target, read_target = phase_case
+        *records, hits, tail_watchlo, exit_ops = PHASE.unpack_from(raw, PACKET.size)
+        stages = [dict(zip(("entry", "cause", "epc", "status", "leave"), records[index:index+5]))
+                  for index in range(0, 25 if anchored else 15, 5)]
+        phase = dict(anchored=anchored, store_target=store_target, read_target=read_target, hits=hits,
+                     tail_watchlo=tail_watchlo, instructions_before_eret=exit_ops, stages=stages)
+        if not failed:
+            store, read = stages[-2:]
+            phase.update(store_body=elapsed(store["leave"], store["entry"]),
+                         read_body=elapsed(read["leave"], read["entry"]),
+                         store_close_to_read_close=elapsed(read["leave"], store["leave"]),
+                         store_close_to_ipl3=elapsed(first, store["leave"]))
+            if anchored:
+                prior_read, anchor = stages[1:3]
+                phase.update(early_read_close_to_anchor=elapsed(anchor["entry"], prior_read["leave"]),
+                             anchor_to_store_close=elapsed(store["leave"], anchor["entry"]),
+                             anchor_to_read_close=elapsed(read["leave"], anchor["entry"]),
+                             anchor_to_ipl3=elapsed(first, anchor["entry"]))
+        phase_payload["phase"] = phase
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -174,7 +208,7 @@ def decode(raw):
                          callback_epc=negative if state == 3 else None,
                               checkpoint_words=[[a, inv_a], [b, inv_b]], latest_checkpoint=latest,
                               watch_lo=armed_watch, guard=guard),
-                result=mailbox["result"] if mailbox else None)
+                result=mailbox["result"] if mailbox else None, **phase_payload)
 
 
 def check(packet, nonce):
@@ -206,6 +240,9 @@ def check(packet, nonce):
         raise ValueError("RIT1 guest and packet checker disagree on Count continuity")
     if packet["profile"] in REPLY_CASES:
         check_reply(packet)
+        return
+    if "phase" in packet:
+        check_phase(packet)
         return
     if packet["profile"] >= 4:
         profile = packet["profile"]
@@ -272,6 +309,31 @@ def check_reply(packet):
                 not elapsed(reply["wait_open"], entry) < elapsed(reply["wait_close"], entry)
                     < elapsed(reply["stages"][-1]["leave"], entry)):
             raise ValueError("RIT1 PIF Watch dwell failed a guard")
+
+
+def check_phase(packet):
+    phase = packet["phase"]
+    stages = phase["stages"]
+    watch = packet["reset_watch"]
+    first = packet["ipl3"]["first"]
+    expected = [REPLY_TAIL[1]]
+    if phase["anchored"]:
+        expected += [0xa40015c8, 0xa40015d0]
+    expected += [REPLY_STORE[1], REPLY_READ[1]]
+    if (phase["hits"] != len(expected) or phase["tail_watchlo"] != REPLY_TAIL[0]
+            or phase["instructions_before_eret"] != 4 or watch["vector"] != 0x80000180
+            or watch["target"] != REPLY_READ[0] & ~7 or not watch["disarmed"]
+            or not packet["flags"] & 3 or not packet["flags"] & 4):
+        raise ValueError("RIT1 phase Watch did not confirm the expected sequence and disarm")
+    for i, (hit, epc) in enumerate(zip(stages, expected)):
+        nxt = stages[i + 1]["entry"] if i + 1 < len(stages) else first
+        if (hit["epc"] != epc or hit["cause"] & 0x8000007c != 0x5c
+                or hit["status"] & 0x00400006 != 2
+                or not 0 < elapsed(hit["leave"], hit["entry"]) < elapsed(nxt, hit["entry"])
+                    <= elapsed(first, hit["entry"])):
+            raise ValueError("RIT1 phase Watch EPC, cause, or chronology failed")
+    if phase["store_body"] < phase["store_target"] or phase["read_body"] < phase["read_target"]:
+        raise ValueError("RIT1 phase handler deadline failed")
 
 
 def main():

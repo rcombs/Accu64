@@ -17,6 +17,8 @@
     .globl rit_reply_dispatch, rit_reply_dispatch_end
     .globl rit_reply_hot, rit_reply_hot_end
     .globl rit_reply_relay, rit_reply_relay_end
+    .globl rit_phase_vector, rit_phase_vector_end
+    .globl rit_phase_hot, rit_phase_hot_end
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -314,6 +316,127 @@ rit_reply_relay:
     eret
      nop
 rit_reply_relay_end:
+
+    .balign 32
+rit_phase_vector:
+    mfc0    $k1,$9
+    lui     $k0,RIT_PHASE_SLOT>>16
+    lw      $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    nop
+    j       RIT_PHASE_HOT
+     sw     $k1,0($k0)
+rit_phase_vector_end:
+
+    .balign 32
+rit_phase_hot:
+    /* VR4300 UM §6.4.17. Capture the precise Watch before rearming.
+       The stage changes WatchLo only. ERET reissues the original access. */
+    mfc0    $k1,$13
+    mtc0    $zero,$18
+    nop
+    sw      $k1,4($k0)
+    mfc0    $k1,$14
+    nop
+    nop
+    sw      $k1,8($k0)
+    mfc0    $k1,$12
+    nop
+    nop
+    sw      $k1,12($k0)
+    lw      $k1,4($k0)
+    lui     $k0,0x8000
+    ori     $k0,$k0,0x7c
+    and     $k1,$k1,$k0
+    ori     $k0,$zero,0x5c
+    bne     $k0,$k1,5f
+     lui    $k0,RIT_PHASE_PLAN>>16
+    lw      $k0,(RIT_PHASE_PLAN&0xffff)($k0)
+    nop
+    lw      $k1,0($k0)
+    lui     $k0,RIT_PHASE_SLOT>>16
+    lw      $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    nop
+    lw      $k0,8($k0)
+    nop
+    bne     $k0,$k1,5f
+     lui    $k0,RIT_PHASE_SLOT>>16
+
+    /* Fill all handler lines at the first Watch only. The same setup
+       runs in the anchored and unanchored visitors, before their paths
+       diverge. Stock IPL2 runs uncached between the exceptions. */
+    lw      $k1,(RIT_PHASE_SLOT&0xffff)($k0)
+    lui     $k0,RIT_PHASE_RECORD>>16
+    ori     $k0,$k0,RIT_PHASE_RECORD&0xffff
+    bne     $k0,$k1,2f
+     lui    $k0,RIT_PHASE_HOT>>16
+    ori     $k0,$k0,RIT_PHASE_HOT&0xffff
+    addiu   $k1,$k0,RIT_PHASE_HOT_BYTES
+1:
+    cache   0x14,0($k0)   /* CACHE Fill I, VR4300 UM ch. 16. */
+    addiu   $k0,$k0,32
+    bne     $k0,$k1,1b
+     nop
+
+2:
+    lui     $k0,RIT_PHASE_PLAN>>16
+    lw      $k0,(RIT_PHASE_PLAN&0xffff)($k0)
+    nop
+    lw      $k1,4($k0)
+    nop
+    mtc0    $k1,$18
+    nop
+    nop
+    nop
+    mfc0    $k1,$18
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_DISARMED)($k0)
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    nop
+    addiu   $k1,$k1,1
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+
+    lui     $k0,RIT_PHASE_PLAN>>16
+    lw      $k1,(RIT_PHASE_PLAN&0xffff)($k0)
+    nop
+    addiu   $k1,$k1,RIT_PHASE_STEP_BYTES
+    sw      $k1,(RIT_PHASE_PLAN&0xffff)($k0)
+    lw      $k1,8-RIT_PHASE_STEP_BYTES($k1)
+    lw      $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    beqz    $k1,4f
+     nop
+    lw      $k0,0($k0)
+    nop
+    addu    $k0,$k0,$k1
+3:
+    mfc0    $k1,$9
+    nop
+    nop
+    subu    $k1,$k1,$k0
+    bltz    $k1,3b
+     nop
+4:
+    lui     $k0,RIT_PHASE_SLOT>>16
+    lw      $k1,(RIT_PHASE_SLOT&0xffff)($k0)
+    nop
+    addiu   $k1,$k1,RIT_PHASE_HIT_BYTES
+    sw      $k1,(RIT_PHASE_SLOT&0xffff)($k0)
+    move    $k0,$k1
+    sync
+    /* Four instructions between this stamp and ERET, for every hit. */
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,-4($k0)
+    sync
+5:
+    eret
+     nop
+rit_phase_hot_end:
 
     .balign 16
 rit_reset_runner:
