@@ -12793,8 +12793,16 @@ A positive Cause sample bounds completion of the RSP read and local
 store, which precede BREAK. Each record keeps the raw CURRENT, actual
 release and CPU cut stamps, RI state, held and terminal DPC state, IRQ
 and ACK, and command and SP-local data guards. The ROM scores those
-functional and ordering checks. The timing contrasts remain observations
-in this scope. The extended sweeps are explicitly selected.
+functional and ordering checks. For the phase-0 CPU openings it scores
+the ordered return and cached tail in Count, including each matched
+real-minus-empty contrast. The ordered CURRENT must equal the offered
+end. With the qualified release bracket, RSP slot 248 must show the
+primer's terminal cursor, 256 and 264 must show START, and 284 must
+show the offered end. Slot 272 accepts START or the offered end.
+The separate late launch class at slot 256 remains observational.
+Aperture, CPU value and RSP value faults have separate result bits
+`0x400`, `0x100` and `0x200`. Timing-only failures retain their Count
+verdict. The extended sweeps are explicitly selected.
 [VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
 · [SGI RSP Programmer's Guide, DPC registers](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=91)
 
@@ -12802,6 +12810,33 @@ in this scope. The extended sweeps are explicitly selected.
 python3 -B tools/scope_mailbox.py select accu64.z64 dro2-ordered.z64 2492 2
 python3 -B tools/scope_mailbox.py select accu64.z64 dro2-deferred.z64 2492 3
 python3 -B tools/check_rdp_independent_publication.py ordered/mailbox.bin --deferred deferred/mailbox.bin
+```
+
+### DRO3 RAM write and early FREEZE isolation
+
+Parameter 4 uses the same mapped START and END, launch phase, RI BANK
+directions, visit orders, and RI-first PC as DRO2. It offers an empty
+range or one safe NOP. The optional RAM write targets physical
+`0x1f7040` in the command's 2 KiB page or `0x1f7840` in the next page
+of the same 1 MiB bank interval. A register sham occupies the same slot.
+The long gap includes a two-issue-slot shift of the write with the
+early FREEZE PC and RI load PC held fixed.
+
+Real offers retain the timed FREEZE store with either an initially
+idle or a pre-frozen DPC. A separate pre-frozen empty control replaces
+the timed FREEZE store with a register instruction. Bare real offers
+stalled at START and passed END during recovery, including with a
+safety FREEZE after the first RI read or with only an initial FREEZE.
+The command page uses safe NOP words, with the primer cleared and
+backing guards in the ignored low words. The packet retains initial
+STATUS, the held CURRENT and FREEZE checks, raw MI.DP through thaw,
+terminal START/END/CURRENT, and both write guards. The ROM scores the
+empty return, the matched real-minus-empty delay, and the timed
+FREEZE-minus-sham delay for pre-frozen empty offers.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dro3.z64 2492 4
+python3 -B tools/check_rdp_ordered_write_isolation.py isolation/mailbox.bin
 ```
 
 ## Numeric coverage and blender results
