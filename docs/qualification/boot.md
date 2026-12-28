@@ -911,6 +911,48 @@ The raw packets, native comparisons and build receipts are in
 `Accu64Validation/runs/boot-cart-word-intercept-93953a6e-scoped/`.
 [Fixture and decoder](../boot.md#cartridge-word-service-on-both-sides-of-rdram-training)
 
+#### PI header slope before the first tap
+
+Twelve independent NTSC SC64 direct boots ran the archived BCD1 v9
+#1355 `0x24` loader. The forward and reverse cohorts each began and
+ended with `80371240`. Complete pre-power cartridge readbacks matched
+every selected image. The four alternative images differ from the
+selected baseline only in the LAT and PWD bytes.
+
+| Header change | Forward vs first baseline | Forward vs last baseline | Reverse vs either baseline | Ares a498 | Mupen m502 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LAT +16 | 24,213 | 24,192 | 24,376 | 24,194 | 24,148 |
+| PWD +8 | 24,220 | 24,199 | 24,289 | 24,194 | 24,148 |
+| Both | 48,477 | 48,456 | 48,459 | 48,389 | 48,393 |
+| LAT +1 | 1,512 | 1,491 | 1,603 | 3,000 | 3,048 |
+
+The table gives first-tap shifts in Count. The one-step LAT change
+shifted the console by about half the native replay shift. Both large
+single changes were near the two-copy prediction of 24,192 Count.
+The combined shift was 72–93 Count above the linear prediction.
+The LAT-minus-PWD contrast was −7 in the forward cohort and +87
+in the reverse cohort. The combined interaction was +44 or +65
+against the two forward baselines and −206 against either reverse
+baseline. The comparisons retain those differences individually.
+
+The forward baselines differed by 21 Count. Both reverse baselines
+measured 7,771,567, which was 90 and 111 Count below the forward
+baselines. The difference was already present at the first tap.
+First tap to reset changed by 8,614–8,618 Count for the large singles,
+17,229–17,235 for the combined setting and 249–251 for LAT +1.
+These later intervals supply a separate check of header acceptance.
+
+All accepted same-boot BANK projections to original Count zero gave
+treatment-minus-baseline phase differences whose intervals included
+zero. The projection is modulo a line. A fixed cost per cartridge
+word cancels in the timing contrasts.
+
+All ten pinned native replays matched the archived packets byte for
+byte. The console and emulator packets, cart verification, separate
+ELF-entry PI register readbacks and oscillator fits are in
+`Accu64Validation/runs/boot-pi-header-slope-f6e1f634b9da-scoped/`.
+[Fixture and decoder](../boot.md#pi-header-slope-before-the-first-ipl3-count)
+
 #### IPL3 Count power history
 
 Among 39 distinct receipt-verified #1355 startup packets from before

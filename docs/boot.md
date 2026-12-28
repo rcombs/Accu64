@@ -760,6 +760,56 @@ python3 -B tools/check_boot_cart_word.py --check a/raw.bin --compare b/raw.bin
 
 [Original-console qualification](qualification/boot.md#bcw1-cartridge-word-service-before-and-after-rdram-training)
 
+### PI header slope before the first IPL3 Count
+
+The #1355 `24` BCD1 v9 diagnostic can measure the effect of changing the
+cartridge timing in the header. Use the same unselected diagnostic
+image throughout. The scoped wrapper makes a standard selection footer
+and substitutes the exact PI timing word for each arm.
+
+| Arm | Header word | Change |
+| --- | --- | --- |
+| `base` | `80371240` | Standard header |
+| `lat` | `80371250` | LAT +16 |
+| `pwd` | `80371a40` | PWD +8 |
+| `both` | `80371a50` | Both changes |
+| `odd` | `80371241` | LAT +1 |
+
+All other bytes, including the IPL3 code and the selected footer, must
+match the reference for the capture mode. The wrapper uses the ordinary
+direct-boot upload with an explicit EEPROM seed. Before powering on it
+reads the whole image back from cartridge memory and checks byte-for-byte
+identity. Use one shared console lease per boot and keep the normal
+receiver authentication and power-off interval.
+
+`cold` captures the existing BCD1 mailbox. `entry` boots the matching
+unselected image and reads the ELF-entry PI domain snapshot using rows
+130–133. Treat those register values as a separate delivery control for
+the header settings. The cold BCD1 packet supplies the first pre-reset
+Count, the reset bracket, calibration and PI intervals, and independent
+BANK witnesses.
+
+Compare all four perturbations with each of the two baseline boots
+that bracket their cohort. The first-tap model predicts 24,192 Count for
+each large single change across the original 1,008-word copy and the
+development trampoline's second 1,008-word copy. A fixed cost per
+cartridge word cancels in these contrasts. The analyzer retains each
+baseline comparison, the LAT-minus-PWD and combined interaction, and
+the first-tap difference relative to the verified emulator matrix.
+It also refits the BANK clock on each boot and reports the phase of
+the anchor projected back to the original Count zero modulo one line.
+
+~~~sh
+python3 -B tools/capture_boot_pi_header_slope.py prepare diagnostic.z64 arms
+python3 -B tools/analyze_boot_pi_header_slope.py base-before lat pwd both odd base-after
+~~~
+
+Run `python3 -B tools/capture_boot_pi_header_slope.py capture --help` for the
+scoped runner arguments. Supply the local qualification runner,
+deployer and explicit console port.
+
+[Original-console qualification](qualification/boot.md#pi-header-slope-before-the-first-tap)
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
