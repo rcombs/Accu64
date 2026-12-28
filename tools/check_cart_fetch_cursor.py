@@ -45,15 +45,15 @@ def decode(raw):
     timing = p["version"] >= 2
     taps = p["profile"] == 2
     layout = TAP_ROW if timing else ROW
-    header_size = HEADER.size + (4 if p["version"] == 3 else 0)
+    header_size = HEADER.size + (4 if p["version"] >= 3 else 0)
     if ((p["magic"], p["stride"], rows) != (0x50464331, layout.size, 2 * len(TAPS if taps else ARMS) * PHASES)
-            or p["version"] not in (1, 2, 3) or p["profile"] not in (0, 1, 2)
+            or p["version"] not in (1, 2, 3, 4) or p["profile"] not in (0, 1, 2)
             or taps and not timing or p["complete"] > rows
             or len(raw) != header_size + p["complete"] * layout.size
             or mailbox is not None and mailbox["parameter"] != p["profile"]):
         raise ValueError("incorrect PFC1 layout or schedule")
     p["mailbox"] = mailbox
-    if p["version"] == 3:
+    if p["version"] >= 3:
         p["phase_origin"], = unpack_from(">I", raw, HEADER.size)
     p["rows"] = samples = []
     cart = UNCACHED_ROM + p["rom"]
@@ -78,9 +78,9 @@ def decode(raw):
                 lower = 2 * ((stamp - r["opening"]) & 0xffffffff) - opening_half if tap else None
                 if offset_tap != tap:
                     raise ValueError(f"wrong timing tap at PFC1 row {i}")
-                r.update(tap=tap, close=(close, close_mid, close_last), cycles=clocks,
+                r.update(tap=tap, close=(close, close_mid, close_last), cycles=clocks, count_half=opening_half,
                          tap_cycles=(lower, lower + 1) if lower is not None else None)
-                if taps and p["version"] == 3 and p["qualified"]:
+                if taps and (p["version"] >= 4 or p["version"] == 3 and p["qualified"]):
                     r["rcp_phase"] = (2 * (((r["opening"] - p["phase_origin"]) & 0xffffffff) % 3)
                                       + opening_half)
             r["ri_age"] = [(r["opening"] - r[k]) & 0xFFFFFFFF for k in ("ri_hi", "ri_lo")]
@@ -101,6 +101,15 @@ def check(p):
                 or (r["before_mi"] ^ r["final_mi"]) & 0x10
                 or r["probe_pc"] is None and r["cursor"] != SENTINEL):
             raise ValueError(f"inconsistent PFC1 witnesses in row {r['sequence']}")
+        if p["version"] >= 4:
+            if p["profile"] == 2 and not p["phase_origin"]:
+                raise ValueError("missing PFC1 DPC phase origin")
+            phase = r.get("rcp_phase", 2 * (r["opening"] % 3) + r["count_half"])
+            lo, hi = r["ri_age"]
+            if (r["count_half"] not in (0, 1) or (r["opening"] - r["count0"]) & 0xffffffff != 4
+                    or phase != r["phase"] or r["ri"] & 0x30000 != 0x30000
+                    or not p["age"] <= lo <= p["age"] + 96 or not 0 <= hi - lo <= 128):
+                raise ValueError(f"incorrect PFC1 sampled phase or BANK aperture in row {r['sequence']}")
 
 
 def main():

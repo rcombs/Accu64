@@ -82,7 +82,7 @@ static void pfc_visit(const struct pfc_packet *p, struct pfc_row *r, unsigned ph
        slot in a ROM sham. Cached arms reference the data source. */
     r->reference = PhysicalAddr((void *)(cached ? cart : entry + (offset ? offset : PFC_DELAY_PC)));
     PFC_LIVE = (struct pfc_work){.entry = entry, .phase = phase, .source = cart};
-    ((void (*)(struct pfc_work *))CPW_CODE)(&PFC_LIVE);
+    ((void (*)(struct pfc_work *, uintptr_t, uint32_t))CPW_CODE)(&PFC_LIVE, entry, p->phase_origin);
     r->work = PFC_LIVE;
 
     const struct pfc_work *const w = &r->work;
@@ -95,7 +95,7 @@ static void pfc_visit(const struct pfc_packet *p, struct pfc_row *r, unsigned ph
         (r->tap_offset ? w->tap - w->opening[2] > w->closing[0] - w->opening[2] : w->tap != 0) ||
         (w->ri[2] & 0x30000) != 0x30000 || w->ri[1] - w->ri[0] > 128 ||
         age < p->age || age > p->age + 96 || half > 1 || w->opening[2] - w->opening[0] != 4 ||
-        2 * (w->opening[2] % 3) + half != phase)
+        2 * ((w->opening[2] - p->phase_origin) % 3) + half != phase)
         r->flags |= BAD_ANCHOR;
     const uint32_t expected = r->arm == PFC_CACHE_LW ? p->source_word : PFC_SENTINEL;
     if (w->data != expected || w->marker != PFC_COOKIE || (!offset && w->cursor != PFC_SENTINEL))
@@ -193,7 +193,7 @@ static void pfc_test(struct accu_result *result)
     while (bias < FST_ROM_STRIDE && ((cart + bias) & (FST_ROM_PAGE - 1)))
         bias += FST_ROM_COPY;
     *p = (struct pfc_packet){
-        .magic = PFC_MAGIC, .version = 3, .stride = sizeof(struct pfc_row),
+        .magic = PFC_MAGIC, .version = 4, .stride = sizeof(struct pfc_row),
         .expected = taps ? PASSES * CPW_PHASES * PFC_PLANS : PFC_ROWS,
         .elapsed = TICKS_READ(), .profile = profile, .cart = *accu_boot_cart_identity(),
         .rom = cart ? cart - CPW_PHYS_ROM + bias : 0, .rom_stride = FST_ROM_STRIDE,
@@ -223,7 +223,7 @@ static void pfc_test(struct accu_result *result)
     p->h_start = vi[9];
     p->v_start = vi[10];
     if ((p->vi_control & 3) || p->h_start || p->v_start != EMPTY ||
-        (taps && p->qualified && !accu_rdp_entry_phase(&p->phase_origin))) {
+        (taps && !accu_rdp_entry_phase(&p->phase_origin))) {
         p->flags |= BAD_SETUP;
         return;
     }

@@ -51,8 +51,12 @@ def decode(raw):
         "runner jump dmem ram rom_offset rom_stride body_bytes age".split(), words,
     ))
     scope = SCOPES.get(p["magic"])
-    if (scope is None or (p["version"], p["stride"], p["body_bytes"]) != (1, ROW.size, BODY_BYTES)
-            or p["profile"] not in ((2, 3) if scope[1] == "FPR1" else (0, 1)) or (mailbox and
+    referenced = p["version"] == 2
+    if (scope is None or p["version"] not in (1, 2) or (p["stride"], p["body_bytes"]) != (ROW.size, BODY_BYTES)
+            or (referenced and scope[1] == "FPR1")
+            or p["profile"] not in ((2, 3) if scope[1] == "FPR1" or referenced and scope[1] == "FST1"
+                                    else (4, 5) if referenced else (0, 1))
+            or (mailbox and
                 (mailbox["id"], mailbox["raw_magic"], mailbox["status"], mailbox["parameter"]) !=
                 (*scope, 0, p["profile"]))):
         raise ValueError("Unexpected cartridge store scope layout")
@@ -66,7 +70,7 @@ def decode(raw):
                      for cell in sorted(range(len(names)), reverse=reverse)
                      for phase in sorted(range(PHASES), reverse=reverse))
     row_end = HEADER.size + p["complete"] * ROW.size
-    size = row_end + (PRIME.size * p["complete"] if primed else 0)
+    size = row_end + (PRIME.size * p["complete"] if primed else 4 if referenced else 0)
     if p["expected"] != len(order) or p["complete"] > len(order) or len(raw) != size:
         raise ValueError("Invalid FST1 packet length")
     p.update(cart_identity=words[16:21], qualified=bool(words[21]), pi_timing=words[22:30], pi_after=words[30:38],
@@ -74,6 +78,11 @@ def decode(raw):
              video_saved=words[62:76], video_live=words[76:90], video_restored=words[90:104],
              data_saved=(words[104:124], words[124:144]), data_restored=(words[144:164], words[164:184]),
              mailbox=mailbox, rows=[])
+    origin = int.from_bytes(raw[row_end:row_end + 4], "big") if referenced else 0
+    if referenced:
+        p["phase_origin"] = origin
+        if not p["flags"] and not origin:
+            raise ValueError("Missing cartridge store DPC phase origin")
     for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:row_end])):
         visit, cell, phase = order[i]
         name = names[cell]
@@ -86,6 +95,8 @@ def decode(raw):
             raise ValueError(f"Unexpected FST1 visit {i}")
         stamps, ri = r[16:24], r[10:14]
         c0, c1, opening, enter, issue, ordered, returned, exit_stamp = stamps
+        count_half = elapsed(c1, c0) - 1
+        sampled_phase = 2 * (elapsed(opening, origin) % 3) + count_half
         age = (elapsed(opening, ri[1]), elapsed(opening, ri[0]))
         width = 8 if name.startswith("sd") else 0 if name.startswith("nop") else 4
         destinations = POSITION_DEST[position] if positional else (0xFF if name in ("sw8", "sd8") else 0x80) if width else 0
@@ -97,7 +108,9 @@ def decode(raw):
                     if dest == "ram" and width == 8:
                         expected[3 + 2 * slot] = LOW
             if ((r[24], r[25], r[26:]) != (expected[16], MARKER + cookie, tuple(expected))
-                    or elapsed(c1, c0) not in (1, 2) or 2 * (opening % 3) + elapsed(c1, c0) - 1 != phase):
+                    or count_half not in (0, 1) or elapsed(opening, c0) != 4 or sampled_phase != phase
+                    or referenced and (ri[2] & 0x30000 != 0x30000 or not 0 <= age[1] - age[0] <= 128
+                                       or not p["age"] <= age[0] <= p["age"] + 96)):
                 raise ValueError(f"Inconsistent FST1 guest witnesses at row {i}")
         row = dict(visit=visit, cell=cell, phase=phase, arm=name, target=dest, pc=entry, flags=r[2],
                               width=width, store_addresses_mask=destinations,
@@ -107,6 +120,8 @@ def decode(raw):
                               entry=elapsed(enter, opening), issue=elapsed(issue, enter),
                               ordered=elapsed(ordered, issue), internal=elapsed(ordered, enter),
                               caller=elapsed(returned, opening), **{"return": elapsed(returned, exit_stamp)})
+        if referenced:
+            row.update(rcp_phase=sampled_phase, count_half=count_half)
         if primed:
             placement = cell // len(PRIME_BODIES)
             address, lo, hi, word, reset, remote, finish = PRIME.unpack_from(raw, row_end + i * PRIME.size)
@@ -192,6 +207,8 @@ def main():
         packet = decode(path.read_bytes())
         pairs = contrasts(packet)
         failed |= bool(packet["flags"]) or packet["complete"] != packet["expected"]
+        if "phase_origin" in packet:
+            failed |= any(not pair["matched"] for pair in pairs)
         if args.json:
             print(json.dumps(dict(path=str(path), **packet, signed=pairs)))
             continue

@@ -15,6 +15,9 @@
     sd      $s0,0($sp)
     sd      $ra,8($sp)
     move    $s0,$a0
+    .if \ingress
+    move    $k1,$a1
+    .endif
     lw      $a1,CPW_ENTRY($s0)
     lw      $a0,CPW_TARGET($s0)
     lw      $a3,CPW_PHASE($s0)
@@ -91,7 +94,13 @@ fst_phase_resume:
     li      $t9,CPW_CODE
     .endif
     addiu   $t9,$t9,.Lcpw_phase\@-\name+20
+    .if \ingress
+    /* The FST caller receives its DPC reference before cache setup.
+       Legacy and primer schedules supply a zero origin. */
+    accu_count_phase_jump $k1
+    .else
     accu_count_phase_jump
+    .endif
 .Lcpw_phase\@:
     .space 20,0
     b       .Lcpw_call\@

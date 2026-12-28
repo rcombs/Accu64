@@ -16,7 +16,9 @@ pfc_runner:
     sd      $s1,16($sp)
     move    $s0,$a0
     lw      $s1,PFC_SOURCE($s0)
-    lw      $a1,PFC_ENTRY($s0)
+    /* Entry is already in $a1. Save the origin in the old entry-load
+       slot to retain the fixed call and observation PCs. */
+    move    $k1,$a2
     lw      $a3,PFC_PHASE($s0)
     li      $t0,CPW_CODE
     addiu   $t1,$t0,PFC_CODE_BYTES
@@ -66,7 +68,8 @@ pfc_runner:
     ori     $t8,$zero,PFC_SENTINEL
     move    $v1,$zero
     move    $k0,$zero
-    /* Use the same Count wrap guard and six launch phases as FST1. */
+    /* The tap scope supplies its measured DPC origin. A zero origin
+       keeps the original Count-relative launch for the other scopes. */
     mfc0    $t7,$9
     sltiu   $t7,$t7,-64
     bnez    $t7,7f
@@ -76,7 +79,7 @@ pfc_runner:
      nop
 7:  li      $t9,CPW_CODE
     addiu   $t9,$t9,.Lpfc_phase-pfc_runner+20
-    accu_count_phase_jump
+    accu_count_phase_jump $k1
 .Lpfc_phase:
     .space 20,0
     b       .Lpfc_call
