@@ -4867,6 +4867,66 @@ and completes all visits with valid backing checks. The final ROM is
 The packets and rebuild are in
 `Accu64Validation/runs/same-bank-store-donor-transition-df6eec730ea9/`.
 
+#### Refresh-clear DPM1 contrasts and DPM2 scanout controls
+
+Two cold boots of the tightened parameter 5 each passed all 32 visits.
+In each boot, 30 of the 32 nonzero donor contrasts had a matching
+phase-4 opening half and cleared refresh through the third return.
+They were exactly +12 Count for each adjacent donor and +5 for the
+first donor with the 96-Count gap. The other two contrasts also
+matched those values and retained their original one-Count allowance.
+The two earlier console packets give the same clearance and contrasts
+when decoded with the new filter.
+
+Two independent cold boots of
+[#2843 parameter 8](../memory.md#donor-transitions-during-320-wide-scanout)
+each passed all 96 visits. The fresh Cause witness records the
+acknowledgment at CURRENT 190 and the low interval before the 192
+compare arms the phase-4 opening. The BANK bracket cleared refresh
+through the fourth return in both boots. At both +768 and +1,500 Count,
+the exact controls measured these per-allocation intervals.
+
+| VI control | Donors | First SW | Second SW | Third SW | Fourth SW | Third issue to fourth return |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Empty V in either bank, or closed H in the disjoint bank | CC | 19 | 20 | 20 | 19 | 42 |
+| | DC | 19 | 32 | 20 | 19 | 42 |
+| | CD | 19 | 20 | 32 | 19 | 54 |
+| | DD | 19 | 32 | 32 | 19 | 54 |
+| Closed H in the shared bank | CC | 23 | 19 | 20 | 19 | 42 |
+| | DC | 23 | 32 | 19 | 20 | 42 |
+| | CD | 23 | 19 | 32 | 19 | 54 |
+| | DD | 23 | 32 | 31 | 20 | 54 |
+
+With closed H and passing V, moving scanout into the target bank adds
+four Count to the first return in every donor preparation. The
+empty-V and disjoint-bank controls place the difference at the
+first allocation, consistent with a VI fetch turning the open row.
+The one-Count shift between the third and fourth returns when the
+first donor is dirty cancels over the common enclosure. The enclosure
+increases by 12 Count only when the second donor is dirty. These
+CPU-visible intervals bound the effect of a row turn. The fixture
+does not timestamp an individual VI grant. With H and V both open,
+the first return ranged from 23 to 46 Count in the shared bank and
+from 19 to 42 in the disjoint bank. Those timings remain diagnostic.
+
+On the archived DPM1 ROM, the exact a599 packet misses four qualified
+second-return contrasts at +13 instead of +12 and four qualified
+third-return contrasts at +11 instead of +12. Four zero-effect
+comparisons at the second return also miss. The m599 packet matches
+every contrast. On the tightened ROM, the source-pinned a599 rebuild
+reports 13 against an exact 12 and m599 passes. The DPM2 replays
+complete all 96 visits with clear fixture flags. They report a
+timing miss of 26 and 25 Count, respectively, against an exact 19.
+The rebuilt m599 components match their archived digests. The a599
+rebuild uses the archived source revision and its executable and
+RSP object have different digests.
+
+Parameter 6 passed all 224 visits and unselected #2843 Default passed.
+Exact ROMs, raw packets, and rebuild receipts are under
+`Accu64Validation/runs/dpm-clean-turn-active-scoped/`.
+Addressed request SHA-256
+`7a24d6d771b8d0bb3362ee61bb9ab08f489a4f999406edc94264d73752f9125f`.
+
 #### Legacy Cause aperture
 
 The copied DPX1, DPH1, DPE1 and DPM1 workers program compare 192 and
