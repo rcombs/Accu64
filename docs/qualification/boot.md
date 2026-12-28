@@ -1989,6 +1989,43 @@ The exact ROMs, linked slot bytes, full factorial contrasts and
 native manifests are under
 `Accu64Validation/runs/cold-sp-data-factor-afda8f64a3c0-scoped/`.
 
+### CAR1 read-only absent-memory control
+
+[CAR1 setup and packet](../boot.md#read-only-absent-memory-control)
+
+Independent forward and reverse direct SC64 cold boots each passed all
+16 guarded visits on the NTSC 8 MiB console. The loader confirmed the
+installed and absent selectors before the sweep, restored the installed
+alias guards, and read back automatic refresh enabled after the sweep.
+The no-probe and 26-visit BST1 factorial controls passed on separate
+cold boots. Stock #1355 matched on a direct boot and the stock IPL3
+binary was byte-identical to its baseline.
+
+The ten-group body costs on console were 1695 Count for either RDRAM
+target and 1680 for DMEM with the register predecessor. With the local
+`SW` predecessor, the corresponding costs were 1725 and 1710.
+Each pair below gives the forward and reverse observations independently.
+
+| Target run | Absent minus DMEM, register predecessor | Absent minus DMEM, local SW predecessor | Change in contrast after SW |
+| --- | ---: | ---: | ---: |
+| NTSC console | +15 / +15 | +15 / +15 | 0 / 0 |
+| a584 | +25 / +25 | +16 / +14 | −9 / −11 |
+| m584 | +25 / +25 | +8 / +7 | −17 / −18 |
+
+The independent post-refresh SAM1 holdout put absent minus DMEM at
++125 Count on the archived console visit, +93 on a584 and +44 on m584
+over 64 groups. Its interactions were −56, +1 and +5 respectively.
+That scope includes the earlier combined MODE activity. CAR1 isolates
+the pre-refresh data read and its local predecessor. The residual
+in the original full empty-slot pass remains unresolved. CAR1 scores
+the guards, values and bracket order in the ROM and exports the timing
+contrasts without an absolute timing grade.
+
+The addressed request SHA-256 is
+`a98fbebd525693dd233ae7be7d8814682bb30043b6fc377b6fa8da16126b6a36`.
+The exact ROMs, packet decoders, raw captures and native manifests are under
+`Accu64Validation/runs/cold-sp-absent-read-a98fbebd5256-scoped/`.
+
 ## Attended physical Reset witness
 
 [RIT1 setup and packet](../boot.md#attended-physical-reset-witness)
