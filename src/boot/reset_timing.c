@@ -33,6 +33,10 @@ enum {
     RIT_PHASE_ANCHORED = 0x40, RIT_PHASE_UNANCHORED = 0x60,
     RIT_PHASE_TURNAROUND = 0x80, RIT_PHASE_TURNAROUND_CONTROL = 0x4c,
     RIT_ENTRY_FIRST = 0x90, RIT_ENTRY_STORE, RIT_ENTRY_BUSY, RIT_ENTRY_DPC,
+    RIT_PAIR_UNINTERRUPTED = 0x94, RIT_PAIR_HOT, RIT_PAIR_DWELL, RIT_PAIR_TAIL,
+    /* The hot handler adds about 24 Count after this deadline. Its
+       shortest body is about 324 Count, making the added dwell ~1200. */
+    RIT_PAIR_COMMAND_DEADLINE = 1500,
     RIT_PHASE_STORE_BASE = 2460, RIT_PHASE_STORE_STEP = 12,
     RIT_PHASE_EARLY_READ_EPC = 0xa40015c8u,
     RIT_PHASE_ANCHOR_WRITE_EPC = 0xa40015d0u,
@@ -56,6 +60,7 @@ enum {
     RIT_REPLY_WRITE_WATCH = 0x1fc007f9u, RIT_REPLY_WRITE_EPC = 0xa40015ecu,
     RIT_REPLY_READ_WATCH = 0x1fc007fau, RIT_REPLY_READ_EPC = 0xa4001600u,
     RIT_REPLY_NEXT_WRITE_EPC = 0xa400162cu,
+    RIT_RELOCATION_WATCH = 0x04000001u, RIT_RELOCATION_EPC = 0xa4000048u,
 };
 
 struct rit_reply_visit {
@@ -148,7 +153,7 @@ static const struct rit_progress_cut progress_cuts[] = {
     {0x10001042u, 0xa4000000u, 0},
     {0x10001ffau, 0xa4000000u, 0},
     {0x10001822u, 0xa4000000u, 0},
-    {0x04000001u, 0xa4000048u, 0}, /* First store of the relocated copy loop */
+    {RIT_RELOCATION_WATCH, RIT_RELOCATION_EPC, 0}, /* First store of the relocated copy loop */
     {RIT_TAIL_WATCH, RIT_SI_STATUS_EPC, 0}, /* First tail Watch rearms for SI_STATUS */
     {RIT_TAIL_WATCH, RIT_PROGRESS_TAIL_EPC, 0}, /* Same tail handler, disabled rearm */
 };
@@ -349,18 +354,26 @@ static bool rit_turnaround_profile(unsigned profile)
     return profile >= RIT_PHASE_TURNAROUND && profile < RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS;
 }
 
+static bool rit_pair_profile(unsigned profile)
+{
+    return profile >= RIT_PAIR_UNINTERRUPTED && profile <= RIT_PAIR_TAIL;
+}
+
 static bool rit_phase_profile(unsigned profile)
 {
     return (profile >= RIT_PHASE_ANCHORED && profile < RIT_PHASE_ANCHORED + RIT_PHASE_VISITS) ||
            (profile >= RIT_PHASE_UNANCHORED && profile < RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS) ||
-           rit_turnaround_profile(profile);
+           rit_turnaround_profile(profile) || rit_pair_profile(profile);
 }
 
 static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
 {
     const bool turnaround = rit_turnaround_profile(profile);
-    const bool anchored = turnaround || profile < RIT_PHASE_UNANCHORED;
-    const unsigned setting = turnaround ? RIT_PHASE_TURNAROUND_CONTROL - RIT_PHASE_ANCHORED :
+    const bool pair = rit_pair_profile(profile);
+    const bool anchored = pair ? profile != RIT_PAIR_TAIL : turnaround || profile < RIT_PHASE_UNANCHORED;
+    const bool command = profile == RIT_PAIR_HOT || profile == RIT_PAIR_DWELL;
+    const uint32_t next_watch = pair && !command ? RIT_RELOCATION_WATCH : RIT_REPLY_WRITE_WATCH;
+    const unsigned setting = pair ? 0 : turnaround ? RIT_PHASE_TURNAROUND_CONTROL - RIT_PHASE_ANCHORED :
                              profile - (anchored ? RIT_PHASE_ANCHORED : RIT_PHASE_UNANCHORED);
     const uint16_t *const delays = turnaround ? phase_turnaround_targets[profile - RIT_PHASE_TURNAROUND] : NULL;
     *plan = (struct rit_phase_program){
@@ -369,7 +382,7 @@ static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
     };
     unsigned count = 0;
     plan->step[count++] = (struct rit_reply_step){
-        RIT_REPLY_TAIL_EPC, anchored ? RIT_REPLY_READ_WATCH : RIT_REPLY_WRITE_WATCH, 0,
+        RIT_REPLY_TAIL_EPC, anchored ? RIT_REPLY_READ_WATCH : next_watch, 0,
     };
     /* The original early read reissues before the intervening write
        supplies an anchor. The two Watch types and granules differ at
@@ -379,8 +392,20 @@ static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
             RIT_PHASE_EARLY_READ_EPC, RIT_PHASE_ANCHOR_WRITE_WATCH, delays ? delays[0] : 0,
         };
         plan->step[count++] = (struct rit_reply_step){
-            RIT_PHASE_ANCHOR_WRITE_EPC, RIT_REPLY_WRITE_WATCH, delays ? delays[1] : 0,
+            RIT_PHASE_ANCHOR_WRITE_EPC, next_watch, delays ? delays[1] : 0,
         };
+    }
+    if (pair) {
+        /* VR4300 UM §6.4.17. Rearm the physical store Watch directly
+           for relocation. The measured path leaves the stock reply
+           and all polls intact, including in the command visitors. */
+        if (command)
+            plan->step[count++] = (struct rit_reply_step){
+                RIT_REPLY_WRITE_EPC, RIT_RELOCATION_WATCH,
+                profile == RIT_PAIR_DWELL ? RIT_PAIR_COMMAND_DEADLINE : 0,
+            };
+        plan->step[count++] = (struct rit_reply_step){RIT_RELOCATION_EPC, 0, 0};
+        return count;
     }
     plan->step[count++] = (struct rit_reply_step){
         RIT_REPLY_WRITE_EPC, RIT_REPLY_READ_WATCH, RIT_PHASE_STORE_BASE + (setting % 4) * RIT_PHASE_STORE_STEP,
@@ -563,7 +588,7 @@ static void rit_read_phase(struct rit_packet *p, const struct rit_early_record *
     }
     const struct rit_reply_hit *last = &phase->hit[count - 1];
     memcpy(p->trap, last->trap, sizeof p->trap);
-    p->watch_site = RIT_REPLY_READ_WATCH;
+    p->watch_site = rit_pair_profile(p->profile) ? RIT_RELOCATION_WATCH : RIT_REPLY_READ_WATCH;
     p->watch_end = last->leave;
     if (early->receipt != p->retained.inverse || !p->watch_restored ||
         phase->hits != count || phase->tail_watchlo != RIT_REPLY_TAIL_WATCH ||
@@ -1027,6 +1052,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_PHASE_UNANCHORED, RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS - 1, 1, "Unanchored PIF phase controls with the same targets"},
     {RIT_PHASE_TURNAROUND, RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS - 1, 1, "Independent early read and proxy store holdoffs"},
     {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
+    {RIT_PAIR_UNINTERRUPTED, RIT_PAIR_TAIL, 1, "PIF write pair through relocation, command dwell and tail control"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
