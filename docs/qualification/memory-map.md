@@ -522,6 +522,41 @@ The ROM, raw packets, and archived prediction check are in
 `Accu64Validation/runs/pif-store-boundary-clock-5a1d2aca910c-scoped/`.
 [Fixture and decoder](../memory-map.md#moving-a-store-across-cached-instructions)
 
+### PWS1 register-store turn
+
+The #1286 register selectors run 146 visits per order on the NTSC direct-boot
+fixture. The two loads remained at `0x8020f188` and `0x8020f1a4`, and the
+closing Count taps remained at `0x8020f1b0`. The display was stopped after
+an empty field. With VI_CURRENT stationary, the sampler acquired a fresh
+RI BANK bracket for every visit. The SI RAM close and independent DPC
+and PI references identify the physical issue phase at the opening.
+
+Both VI_INTR and halted SP_PC followed the DMEM control. Four independent
+instructions before the second load gave zero excess. Two, one, or zero
+gave exactly six clocks. At three instructions, the class-0 reverse
+crossover gave zero and the class-2 forward crossover gave six at every
+opening. At the first load, the immediate predecessor also changed by
+six between those classes at phase zero. Openings 1–5 gave six in both
+classes. A store after the dependent consumer added zero.
+
+The fourteen marker visits in each order verified the written value in
+the same slot as the idempotent write. The ROM checked both zero results,
+the interrupt and DMA state, and restoration. The draft with a VI_CURRENT
+poll stopped before the first load and was replaced with the BANK-based
+aperture. The two unobserved boot packets were reproduced using the
+manifest-pinned Ares and Mupen builds. They matched the archived passive
+packets byte for byte. On the new scopes both emulators selected
+class 0. Both added six clocks at three and four independent slots
+for the register writes, where the class-0 console and the emulator
+DMEM controls all measured zero. The ROM reported timing failures in
+34 visits per Ares order and 36 per Mupen order, including the marker
+visits. The findings apply to data requests. Opcode fetch has a separate
+fixture.
+
+The raw timing packets, emulator comparisons and held-out PWS1 captures
+are in `Accu64Validation/runs/pif-register-to-rom-turn-1ac6f775d878-scoped/`.
+[Fixture and decoder](../memory-map.md#posted-vi-and-sp-register-stores-before-pif-data-reads)
+
 ## PWR1 RDRAM row priming
 
 Selectors `0x0f` and `0x10` exercise 1,224 visits per order on

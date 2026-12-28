@@ -428,6 +428,51 @@ python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --recipro
 
 [Original-console qualification](qualification/memory-map.md#pws1-independent-store-cuts)
 
+### Posted VI and SP register stores before PIF data reads
+
+#1286 selectors `0x15` and `0x16` run the PWS1 register sweep in
+opposite orders. Both use the same two locked-window load PCs and closing
+Count triplet as the earlier PWS1 profiles. The experiment exchanges one
+NOP for one uncached SW to VI_INTR, the halted SP_PC register, or a DMEM
+scratch word. The tested store goes immediately before the first load,
+before the second load with four, three, two, one, or zero independent
+instructions remaining, or after the consumer of both results.
+
+The fixture crosses an empty field before stopping VI and parks VI_INTR
+outside the NTSC field. An RI BANK rising-edge bracket replaces the
+VI_CURRENT poll at depth zero. Refresh stays enabled. The fixture checks
+the measured span and equal BANK values before the SI anchor and after
+the closing triplet. DPC_STATUS and an independent PI_STATUS sweep
+identify the CPU/RCP phase at the SI close. Every arm uses all six
+SI-relative openings and retains the opening and closing Count halves.
+The sampler warms its complete copied image, including the BANK poll,
+before acquiring any timed reference.
+
+The six openings use a NOP interval of `722 - p` CPU clocks. Each
+resolved store interval is checked both absolutely and against its
+same-opening NOP. With four independent instructions left, the expected
+excess is zero. With two, one, or zero left, it is six clocks. With
+three left, the excess is zero in SI close class 0 and six in class 2.
+An immediately preceding store at the first load has the same
+phase-dependent result at opening zero and adds six at openings 1–5.
+The store after the consumer adds zero. Class 1 leaves the two
+phase-dependent cuts observational.
+
+Timed register arms write the existing value. Separate same-PC marker
+visits change the parked VI compare between two out-of-field values or
+flip bit 2 of the halted SP's PC. The ROM checks both register readbacks,
+the interrupt and DMA state, both zero results, the scratch guards and
+restoration. These selectors measure the data path. The opcode-fetch
+fixture has its own phase and return controls.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-register-forward.z64 1286 0x15
+python3 -B tools/scope_mailbox.py select accu64.z64 pws-register-reverse.z64 1286 0x16
+python3 -B tools/check_pif_sp_store.py forward.bin reverse.bin --check --reciprocal
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pws1-register-store-turn)
+
 ### RDRAM row priming before a PIF ROM read
 
 #1286 selectors `0x0f` and `0x10` run PWR1 in reciprocal order.
