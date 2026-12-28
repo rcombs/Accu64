@@ -12839,6 +12839,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dro3.z64 2492 4
 python3 -B tools/check_rdp_ordered_write_isolation.py isolation/mailbox.bin
 ```
 
+### DRO4 write placement and FREEZE order
+
+Parameter 5 uses the DRO3 long gap and fixed START, END and RI load
+PCs. Every offer retains a timed FREEZE. The setup holds VI off and SP
+halted, selects the same phase in both BANK directions, and crosses
+initially idle and pre-frozen DPC states in both visit orders. An
+Expansion Pak provides the separate-device placement.
+
+| Edit word | Position relative to command `0x1f7000` |
+| --- | --- |
+| `0x1f7040` | Same 2 KiB page |
+| `0x1f7840` | Next 2 KiB page in the same 1 MiB bank interval |
+| `0x0f7040` | Other 1 MiB bank interval in the same 2 MiB device |
+| `0x5f7040` | Same low 21 bits in an Expansion Pak device |
+
+The fixture completes uncached command and target reads in that order
+after the BANK edge and before the offer gate. The reads use the same
+addresses and values in the real and empty visits of each pair. The
+packet records their Count bracket, the RI read, the programmed edit
+and FREEZE PCs, and the held and terminal DPC and IRQ state. Checked
+backing words confirm the write appeared at the selected address.
+
+Slots are indexed from START, with END in slot 1. The placement
+crossover uses edit slot 2 and FREEZE slot 3. The same-page spacing
+crossover also places the edit in slots 4 and 6 with FREEZE in slot 3.
+Separate visits move FREEZE to slot 5 at edit slots 2 and 4, with a
+matching write sham at each FREEZE position. The ROM scores the paired
+real-minus-empty timing with each supported aperture and keeps the
+order interaction available in the raw packet. The exact write commit
+and DPC fetch clocks remain outside the CPU apertures.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dro4.z64 2492 5
+python3 -B tools/check_rdp_ordered_write_bank.py bank/mailbox.bin
+```
+
 ## Numeric coverage and blender results
 
 [Rows 2650–2673](rdp-alpha-coverage.md) check fractional sample masks, coverage
