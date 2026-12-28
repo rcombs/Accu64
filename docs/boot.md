@@ -1228,6 +1228,34 @@ change the subsequent polling schedule, so neither the time to
 relocation nor the difference against the sham is a direct busy
 duration. No SI data or transaction contents are recorded.
 
+### PIF reply timing
+
+Selectors `0x12`–`0x18` use the same reset-tail Watch and the same
+first-instruction Count tap at each subsequent exception. The handler
+uses only the kernel temporary registers and only accesses its
+timing record, descriptor and CP0. Each stage clears WatchLo, checks
+the expected EPC and Cause.BD, then either installs the next Watch
+or returns disarmed. ERET resumes at the original EPC. The stage
+record includes Count at entry and near exit, Cause, EPC and Status.
+The fixture retains the guarded warm Count comparison and requires
+normal loader completion.
+
+| Selector | Final watched access | Programmed dwell |
+| --- | --- | ---: |
+| `0x12` | DMEM tail read, sham | None |
+| `0x13` | PIF store at `0xa40015ec` | 0 Count before the store reissues |
+| `0x14`–`0x17` | PIF read at `0xa4001600` | 0, 4,000, 9,000 or 16,000 Count before the read reissues |
+| `0x18` | PIF store at `0xa40015ec` | 16,000 Count before the store reissues |
+
+Both PIF Watches target the last 8-byte PIF RAM granule. The active
+read visitors arm the read-only Watch in the store handler before
+reissuing the original store. The dwell loop uses Count and registers.
+The recorded dwell bracket includes its fixed setup, so even the
+zero-target visit has a nonzero measurement. Compare handler-close to
+first IPL3 Count within each store or read treatment. That interval
+includes reissue and the remaining stock boot work. There is no
+fixed numeric timing grade. [VR4300 User's Manual §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
@@ -1246,6 +1274,9 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rit-cart-middle.z64 4057 e
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-trampoline-entry.z64 4057 f
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-post-tail-si.z64 4057 10
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-post-tail-sham.z64 4057 11
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-reply-sham.z64 4057 12
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-reply-store.z64 4057 13
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-reply-read.z64 4057 14
 python3 -B tools/check_reset_timing.py mailbox.bin
 ```
 
