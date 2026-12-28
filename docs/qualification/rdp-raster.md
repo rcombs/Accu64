@@ -8776,3 +8776,63 @@ The exact ROMs, request SHA, signed apertures, and host and holdout
 receipts are in
 `Accu64Validation/runs/rdram-rdp-request-class-grants-e33cd672a3e4-scoped/`.
 [Fixture and scope selectors](../rdp.md#rdram-service-witnesses-for-rdp-request-classes).
+
+## RTI1 tagged RDP operand and output publication cuts
+
+On two independent reciprocal direct SummerCart64 NTSC Expansion Pak
+boots, #4042/1 and #4042/2 passed all 1,444 visits apiece. #4042/3
+passed 64 compact visits, the warm Default row returned MATCH in
+122.915 ms under the 200 ms budget, and the unchanged #4026/1 RRC1
+holdout passed 1,176 visits. The host suite ran 481 tests with 42
+optional skips.
+
+| Scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| #4042/1 | `875f784a7fd3205ae5f2124405354ebcfcaf68687bcb655cac366d2f96f9e24f` | `9377f02df9b9dc31a50d211a5a6f7899eab23782879fd4d6b5f3946716464700` |
+| #4042/2 | `ee2f65ad4c82f442e271c15e66ff5befd171bbe78340462e6e7885f4ecf4be7b` | `9943bf7364ab46ce15b4a2f1f6e0c8c7438a99f89fb300a053e3dd06f121e87d` |
+| #4042/3 | `838b150e91f85f35b92ad08219f915cf67c5bfaeb275b2dfb0eb9aad77a91693` | `6194c62a92f2d48f2b3efafe655ce2c6147f4d197a6eafd3ec4610a1d3e1275c` |
+| #4026/1 | `6ff32f7f9e95be74c69cece0e1b6ef2991f550c6f9f38475f82a2d0d3c48c841` | `08a78d032b4dc49e88c000c51372f2a5c6abe5a1e5d8bff29b354fa3fad6a9f6` |
+
+| Operand | Parcel | Last offer yielding new input | First offer yielding old input |
+| --- | --- | ---: | ---: |
+| LoadBlock | First | +32…36 | +34…38 |
+| LoadBlock | Later | +54…58 | +57…61 |
+| Blend memory color | First | +54…58 | +59…63 |
+| Blend memory color | Later | +519…523 | +527…531 |
+| Z compare | First | +54…58 | +59…63 |
+| Z compare | Later | +612…616 | +622…626 |
+
+These are CP0 Count brackets for the CPU SP_WR_LEN offer relative
+to the DPC END offer, with the same operand classification on both
+halfword lanes. Both sides of each later transition have a matched
+tagged CURRENT=END cut that precedes WR_LEN on both guarded phases.
+On each boot the CURRENT tap at one last-new phase for LoadBlock
+and one last-new phase for blend changes the settled operand. The
+matched cut establishes intake in its own visit. The quiet operand
+classification comes from the unobserved visit.
+For the first blend and Z transitions, only the old-input side has
+that matched proof. The first LoadBlock transition leaves the
+intake ordering unresolved. Separate donor probes constrain what
+was visible to the sampler and leave the internal RDP read edge
+and read/read order open.
+
+Both cold boots contain five matched disjoint/off pairs with
+different observed colors and the same settled old operand. In
+the later Z pair, the disjoint write was offered at +637…641.
+The disjoint cut at +674…694 still saw clear color and the quiet
+cut at +674…699 already showed the shaded result. The separately
+bracketed output windows give a signed disjoint-minus-quiet interval
+of −25…+36 Count, leaving the publication shift and the contribution
+of the read aperture unresolved. Adding an in-window observer also
+changed final operand selection at four matched points on each boot.
+
+Ares fails 28 operand or data visits and Mupen64Plus fails 16 on
+each exact reciprocal ROM. At tagged no-observer cuts, ares always
+selects the new operand. Mupen64Plus always selects old texture and Z
+and leaves raw red in the blend. The new hardware grade is unchanged
+by these native discrepancies.
+
+The raw packets, request SHA-256, controls, signed comparisons,
+native component hashes and earlier calibration misses are in
+`Accu64Validation/runs/rrc1-tagged-raster-input-cut-cfde4b25f333-scoped/`.
+[Fixture and selectors](../rdp.md#tagged-rdp-operand-and-output-publication-cuts).
