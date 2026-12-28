@@ -2294,6 +2294,12 @@ subsequent invocations. The prefix control keeps its original grade
 and lets the worker settle before a complete visit. Default covers
 all six DPC phases, and parameter 1 reverses the same visits.
 
+For all #4006 selectors the decoder gives each row's execution
+`sequence` and `opening_from_ri_count`. The latter brackets the final
+opening stamp relative to the upper and lower RI edge stamps in CP0
+Count. Compare the same arm, phase and operation in reciprocal orders
+to separate first-entry delay from time inside the measured cuts.
+
 ### Spacing the final access after the offer-word reload
 
 Parameters 2 and 3 sweep the final access in opposite orders. Both

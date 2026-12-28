@@ -868,6 +868,34 @@ check when the applicable timing model is independently qualified.
 See the [timing window audit](timing-window-audit.md) for examples of
 separating distinct openings and fixture states in existing checks.
 
+### Check the scope of a timing repair
+
+Once the first divergence identifies a bad assumption, find the other
+observations that rely on it before declaring the repair complete. Follow
+the setup, sampler, scorer and decoder across callers. Include adjacent
+cuts and skews, both arm orders, and compact and parameterized paths.
+Group them by how they acquire the reference and what they compare.
+Different test IDs can use the same calculation.
+
+- Check the first visit on a cold entry against later visits and warm
+  entry. Reversing the schedule can put a different operation first.
+  Check which setup or earlier visit establishes the state it needs.
+- Check independent phase references together at the actual opening.
+  Matching a VI scanline can still leave the two arms on opposite RI
+  BANK phases. Retain both witnesses when both can affect the result.
+- Check the meaning of each subtraction. Two loads can return together
+  yet have different durations because they opened apart. For a return
+  comparison, put both endpoints on the same physical clock and carry
+  its uncertainty. Keep duration checks for the cost of each load.
+
+Apply the correction to every affected path. Keep the original failure,
+the closest passing control and the established bounds. Record which
+related paths share the fix and why others are unaffected. Reuse existing
+packets where they answer the question. For any remaining gap, choose a
+focused control that distinguishes the suspected cause, then verify the
+repaired path under the conditions that exposed it. A passing rerun alone
+does not explain a miss.
+
 ### Qualify phase-dependent checks
 
 Identify the hardware event that sets the phase for the result being scored.
@@ -1302,7 +1330,9 @@ is equivalent. Keep the receipt, tested ROM identity, and reason it
 applies. When a failure or unexpected skip leaves a specific question the
 receipt cannot answer, run a matching control on `main` that addresses it.
 Use a full baseline when the question needs the full suite. Resolve and
-requalify the candidate's issues before landing.
+requalify the candidate's issues before landing. For timing failures,
+[check the scope of the repair](#check-the-scope-of-a-timing-repair)
+before rebuilding the candidate.
 
 To check repeatability, capture the startup report, send `ALL` at least
 twice, then send `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`, waiting

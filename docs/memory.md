@@ -3700,6 +3700,15 @@ covering 8 and 128 byte tails. **#2513/0x13** exports the same
 compact PGW1 cohort on its own. Default exports the PRA1 packet on
 success and the corresponding subtest packet on failure.
 
+In the decoder's paired contrasts, `opening_shift` and `return_shift`
+give tail minus short in CPU clocks on that shared BANK clock.
+`period_fraction` bounds the correction to 2979 Count in units of
+1/4096 Count. Compact uses one fit across both banks. Each visit and
+bank in a full sweep gets its own fit. A missing fit leaves these
+fields null. `tail_minus_short` compares load durations. For example,
+at +24 Count skew a load that opened about 22 clocks earlier took
+23 clocks longer but returned within two clocks of the control.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pgw1.z64 2513 f
 python3 -B tools/check_pi_writer_guard.py --check mailbox.bin > decoded.json

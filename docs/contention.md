@@ -54,7 +54,10 @@ the requested warmup line. The warmed sampler reads RI at +384 Count
 and targets the offer at +512 Count. The second arm waits for the
 same scanline with the first arm's BANK parity before launching.
 Stock refresh remains enabled, and the original paired timing bounds
-apply.
+apply. The gate covers both arm orders and both extrema (#870 and
+#871). Matching the sampled parity does not establish the exact time
+since refresh. The 128-coordinate SI group (#830–835) retains the
+original warmup sequence and reports timing observations.
 
 ### VI and AI paired timing packet
 
