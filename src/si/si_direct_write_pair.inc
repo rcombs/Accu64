@@ -1,12 +1,27 @@
 #include "si_direct_write_pair_layout.h"
 
 enum { DWP_MAGIC = 0x44575031 }; /* DWP1 */
-static const struct { uint16_t gap, lead; } dwp_cuts[] = {
+struct dwp_cut {
+    uint16_t gap, lead;
+};
+
+static const struct dwp_cut dwp_cuts[] = {
     {960, 96}, {960, 64}, {1008, 96}, {1056, 96}, {1104, 96}, {1152, 96},
     {1200, 96}, {1392, 96}, {1536, 96}, {1632, 96}, {1680, 96}, {1728, 96},
     {1920, 96}, {4080, 96},
 };
-enum { DWP_PLACES = sizeof dwp_cuts / sizeof dwp_cuts[0], DWP_ROWS = 1 + 3 * DWP_PLACES, DWP_FIRST_GAP = 864 };
+static const struct dwp_cut dwp_edge_anchors[] = {
+    {1200, 96}, {1392, 96}, {1536, 96}, {1632, 96}, {1680, 96},
+};
+enum {
+    DWP_PLACES = sizeof dwp_cuts / sizeof dwp_cuts[0],
+    DWP_EDGE_SWEEP = 33,
+    DWP_EDGE_PLACES = DWP_EDGE_SWEEP + sizeof dwp_edge_anchors / sizeof dwp_edge_anchors[0],
+    DWP_ROWS = 1 + 3 * DWP_EDGE_PLACES,
+    DWP_FIRST_GAP = 864,
+    DWP_EDGE_FIRST = 4,
+    DWP_EDGE_LAST = 7,
+};
 
 struct dwp_tap {
     uint32_t open, close, raw;
@@ -40,12 +55,25 @@ struct dwp_owner {
 };
 #define DWP_OWNER (*(struct dwp_owner *)(uintptr_t)(DWP_WORKER + 0x800))
 
-enum { DWP_HELD = 1, DWP_PUBLISHED = 2, DWP_READ = 4, DWP_ACKED_FIRST = 8 };
+enum { DWP_HELD = 1, DWP_PUBLISHED = 2, DWP_READ = 4, DWP_ACKED_FIRST = 8, DWP_FIXED_MI = 16 };
 
 extern const uint32_t dwp_worker[], dwp_worker_end[], dwp_first_store[], dwp_second_slot[], dwp_load[];
 extern const uint32_t dwp_pre_status[], dwp_poll_status[];
+extern const uint32_t dwp_edge_worker[], dwp_edge_worker_end[], dwp_edge_first_store[], dwp_edge_second_slot[];
+extern const uint32_t dwp_edge_pre_status[], dwp_edge_poll_status[];
 
-_Static_assert(offsetof(struct dwp_trace, reference) == DWP_REF &&
+struct dwp_program {
+    const uint32_t *worker, *end, *first_store, *second_slot, *pre_status, *poll_status;
+};
+
+static const struct dwp_program dwp_programs[] = {
+    {dwp_worker, dwp_worker_end, dwp_first_store, dwp_second_slot, dwp_pre_status, dwp_poll_status},
+    {dwp_edge_worker, dwp_edge_worker_end, dwp_edge_first_store, dwp_edge_second_slot,
+     dwp_edge_pre_status, dwp_edge_poll_status},
+};
+
+_Static_assert(DWP_PLACES <= DWP_EDGE_PLACES &&
+               offsetof(struct dwp_trace, reference) == DWP_REF &&
                offsetof(struct dwp_trace, first) == DWP_FIRST &&
                offsetof(struct dwp_trace, first_status) == DWP_FIRST_STATUS &&
                offsetof(struct dwp_trace, second) == DWP_SECOND &&
@@ -103,14 +131,14 @@ static void dwp_cleanup(void)
     accu_probe_restore_video();
 }
 
-static void dwp_install(unsigned arm, unsigned bytes)
+static void dwp_install(const struct dwp_program *program, unsigned arm, unsigned bytes)
 {
     uint32_t image[0x800 / sizeof(uint32_t)];
-    memcpy(image, dwp_worker, bytes);
+    memcpy(image, program->worker, bytes);
     if (arm == DWP_ARM_SOLO)
-        image[dwp_first_store - dwp_worker] = 0;
+        image[program->first_store - program->worker] = 0;
     if (arm == DWP_ARM_LOAD)
-        image[dwp_second_slot - dwp_worker] = *dwp_load;
+        image[program->second_slot - program->worker] = *dwp_load;
     accu_install_code((void *)DWP_WORKER, image, bytes);
 }
 
@@ -120,10 +148,11 @@ static int dwp_half(const uint32_t stamp[3])
     return (hop == 1 || hop == 2) && stamp[2] - stamp[0] == 3 ? (int)hop - 1 : -1;
 }
 
-static unsigned dwp_sample(const struct dwp_packet *p, struct dwp_row *r, unsigned bytes)
+static unsigned dwp_sample(const struct dwp_packet *p, struct dwp_row *r,
+                           const struct dwp_program *program, unsigned bytes)
 {
     struct dwp_trace *t = &r->t;
-    dwp_install(t->arm, bytes);
+    dwp_install(program, t->arm, bytes);
     const bool first = t->arm != DWP_ARM_SOLO;
     const bool second_store = t->arm == DWP_ARM_PAIR || t->arm == DWP_ARM_SOLO;
     t->stagger = p->parameter & 1u;
@@ -187,6 +216,10 @@ static unsigned dwp_sample(const struct dwp_packet *p, struct dwp_row *r, unsign
         t->pre_status.close - t->pre_status.open > 64 ||
         t->pre_mi.close - t->pre_mi.open > 96 ||
         t->pre_status.open - t->first[0] != t->gap - t->lead ||
+        ((r->flags & DWP_FIXED_MI) && t->pre_mi.open - t->first[0] != t->gap - DWP_FIXED_MI_LEAD) ||
+        (p->version == 3 && t->issued &&
+         (t->ack[0] - t->first[0] <= t->pre_mi.close - t->first[0] ||
+          t->ack[1] - t->ack[0] > 64)) ||
         (t->issued && (dwp_half(t->second) != first_half || t->second[0] - t->first[0] != t->gap ||
                        t->ack[1] - t->first[0] >= t->gap)) ||
         (irq && (!t->idle_hi || (t->busy_lo && (t->issued || (t->pre_status.raw & IO_BUSY)) &&
@@ -206,6 +239,11 @@ static unsigned dwp_phase(const uint32_t stamp[3], uint32_t origin)
     return 2 * ((stamp[0] - origin) % 3) + dwp_half(stamp);
 }
 
+static bool dwp_reverse(const struct dwp_packet *p)
+{
+    return p->parameter & (p->version == 3 ? 2u : 1u);
+}
+
 static void dwp_score(struct accu_result *result, struct dwp_packet *p)
 {
     /* At these two admitted openings the paired terminal is well beyond
@@ -216,7 +254,7 @@ static void dwp_score(struct accu_result *result, struct dwp_packet *p)
         const struct dwp_trace *t = &r->t;
         if (t->arm != DWP_ARM_PAIR || (t->gap != 1200 && t->gap != 1392))
             continue;
-        const struct dwp_trace *control = &p->row[i + (p->parameter & 1u ? -1 : 1)].t;
+        const struct dwp_trace *control = &p->row[i + (dwp_reverse(p) ? -1 : 1)].t;
         if (!t->issued || !control->issued || !t->busy_lo || !control->idle_hi ||
             dwp_phase(t->reference, p->origin) != dwp_phase(control->reference, p->origin) ||
             dwp_phase(t->first, p->origin) != dwp_phase(control->first, p->origin)) {
@@ -232,11 +270,16 @@ static void dwp_score(struct accu_result *result, struct dwp_packet *p)
 
 static void direct_write_pair(struct accu_result *result, unsigned parameter)
 {
+    const bool edge = parameter >= DWP_EDGE_FIRST;
+    const struct dwp_program *const program = &dwp_programs[edge];
+    const unsigned rows = 1 + 3 * (edge ? DWP_EDGE_PLACES : DWP_PLACES);
     struct dwp_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct dwp_packet){.magic = DWP_MAGIC, .version = 2, .parameter = parameter};
+    *p = (struct dwp_packet){.magic = DWP_MAGIC, .version = edge ? 3 : 2, .parameter = parameter};
     DWP_OWNER = (struct dwp_owner){0};
-    const unsigned bytes = 4 * (dwp_worker_end - dwp_worker);
-    if (bytes > 0x800 || !accu_guard_rcp_origin(&p->origin) || accu_refresh_devices_busy()) {
+    const unsigned bytes = 4 * (program->end - program->worker);
+    const unsigned original_bytes = 4 * (dwp_worker_end - dwp_worker);
+    if (bytes > 0x800 || original_bytes > 0x800 ||
+        !accu_guard_rcp_origin(&p->origin) || accu_refresh_devices_busy()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
@@ -265,18 +308,33 @@ static void direct_write_pair(struct accu_result *result, unsigned parameter)
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
-    p->first_pc = DWP_WORKER + 4 * (dwp_first_store - dwp_worker);
-    p->second_pc = DWP_WORKER + 4 * (dwp_second_slot - dwp_worker);
-    p->pre_status_pc = DWP_WORKER + 4 * (dwp_pre_status - dwp_worker);
-    p->poll_status_pc = DWP_WORKER + 4 * (dwp_poll_status - dwp_worker);
+    p->first_pc = DWP_WORKER + 4 * (program->first_store - program->worker);
+    p->second_pc = DWP_WORKER + 4 * (program->second_slot - program->worker);
+    p->pre_status_pc = DWP_WORKER + 4 * (program->pre_status - program->worker);
+    p->poll_status_pc = DWP_WORKER + 4 * (program->poll_status - program->worker);
     const uint32_t start = TICKS_READ();
-    for (unsigned i = 0; i < DWP_ROWS; ++i) {
-        const unsigned cell = parameter & 1u ? DWP_ROWS - i - 1 : i;
+    for (unsigned i = 0; i < rows; ++i) {
+        const unsigned cell = dwp_reverse(p) ? rows - i - 1 : i;
         struct dwp_row *r = &p->row[p->count++];
+        struct dwp_cut cut = {DWP_FIRST_GAP, DWP_STANDARD_LEAD};
+        if (cell) {
+            const unsigned index = (cell - 1) / 3;
+            if (!edge)
+                cut = dwp_cuts[index];
+            else if (index < DWP_EDGE_SWEEP)
+                cut = (struct dwp_cut){960, DWP_STANDARD_LEAD - index};
+            else
+                cut = dwp_edge_anchors[index - DWP_EDGE_SWEEP];
+        }
         r->t.arm = cell == 0 ? DWP_ARM_FIRST : (cell - 1) % 3;
-        r->t.gap = cell == 0 ? DWP_FIRST_GAP : dwp_cuts[(cell - 1) / 3].gap;
-        r->t.lead = cell == 0 ? DWP_STANDARD_LEAD : dwp_cuts[(cell - 1) / 3].lead;
-        r->failed = dwp_sample(p, r, bytes);
+        r->t.gap = cut.gap;
+        r->t.lead = cut.lead;
+        /* Preserve the adjacent-tap and ACK schedule at the interior
+         * and knee anchors. Only the +960 sweep uses the split taps. */
+        const bool fixed_mi = edge && r->t.gap == 960;
+        if (fixed_mi)
+            r->flags |= DWP_FIXED_MI;
+        r->failed = dwp_sample(p, r, &dwp_programs[fixed_mi], fixed_mi ? bytes : original_bytes);
         p->failed |= r->failed;
         if (r->failed & (BAD_SETUP | BAD_RESTORE))
             break;

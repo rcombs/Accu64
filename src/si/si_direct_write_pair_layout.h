@@ -7,6 +7,7 @@
 #define DWP_ARM_LOAD 2
 #define DWP_ARM_FIRST 3
 #define DWP_STANDARD_LEAD 96
+#define DWP_FIXED_MI_LEAD 36
 
 #define DWP_EDGE 0
 #define DWP_BANK 8

@@ -1940,4 +1940,4 @@ ID | Test | Run | Registration
 4056 | cpu.sp-store-count-publication (CPU clocks) | [`scp_test`](../src/icache/ifetch_sp_count_publication.inc#L204) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L651)
 4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L974) | [`reset_timing.c`](../src/boot/reset_timing.c#L1063)
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)
-4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L358)
+4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L359)

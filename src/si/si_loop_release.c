@@ -266,7 +266,7 @@ static void si_loop_release(struct accu_result *result)
         return;
     }
     const unsigned argument = accu_test_argument();
-    if (argument == 2 || argument == 3) {
+    if (argument >= 2 && argument <= DWP_EDGE_LAST) {
         direct_write_pair(result, argument);
         return;
     }
@@ -350,6 +350,7 @@ static void si_loop_release(struct accu_result *result)
 static const struct accu_parameter_range ranges[] = {
     {0, 1, 1, "Loop release and reply, forward and reciprocal"},
     {2, 3, 1, "Two direct words, forward and reciprocal with one CPU clock stagger"},
+    {DWP_EDGE_FIRST, DWP_EDGE_LAST, 1, "Direct-word admission sweep, order crossed with CPU clock stagger"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4059 = {.parameters = &parameters};
