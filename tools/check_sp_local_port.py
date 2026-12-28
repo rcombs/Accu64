@@ -78,7 +78,7 @@ def aperture(row, name):
     return [signed(lo, row["offer_hi"]) if measured_lo else None, signed(hi, row["offer_hi"])]
 
 
-def analyse(rows):
+def analyse(rows, cuts=CUTS):
     output = []
     for row in rows:
         record = {key: row[key] for key in ROW if key not in (
@@ -87,7 +87,7 @@ def analyse(rows):
         )}
         record.update(mode_name=MODES[row["mode"]], cpu_role=CPU[row["cpu"]], rsp_role=RSP[row["rsp"]],
                       cpu_value=row["cookie_value"] ^ 0x6B3C, irq_valid=row.get("irq_valid"),
-                      planned_cpu_count=CUTS[row["cut"]][0], rsp_nops=CUTS[row["cut"]][1])
+                      planned_cpu_count=cuts[row["cut"]][0], rsp_nops=cuts[row["cut"]][1])
         for name in ("bank", "release", "offer", "queue", "tap", "irq"):
             record[f"{name}_count"] = aperture(row, name)
         # The five launch instructions and the NOP sled issue at most

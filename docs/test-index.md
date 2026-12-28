@@ -1919,7 +1919,7 @@ ID | Test | Run | Registration
 4030 | si.packet-service-grants | [`si_packet_grants`](../src/si/si_packet_grants.c#L686) → [`run_grants`](../src/si/si_packet_grants.c#L589) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L697)
 4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L470) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)
-4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L525) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L583)
+4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L607) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L613)
 4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L416) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L517)
 4035 | si.pif-direct-dma-priority | [`pda_test`](../src/si/si_pif_dma_priority.inc#L520) | [`si.c`](../src/si/si.c#L2107)
 4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L489) | [`rdram_three.c`](../src/rdram/rdram_three.c#L578)
@@ -1932,3 +1932,4 @@ ID | Test | Run | Registration
 4043 | vi.fetch-donor-race | [`race`](../src/vi/vi_fetch_priority.c#L733) → [`run_priority`](../src/vi/vi_fetch_priority.c#L642) | [`vi_fetch_priority.c`](../src/vi/vi_fetch_priority.c#L741)
 4044 | ai.refill-page-transition | [`ai_refill_seam`](../src/ai/ai_refill_seam.inc#L259) | [`ai_refill_seam.inc`](../src/ai/ai_refill_seam.inc#L315)
 4047 | si.packet-source-sample | [`si_packet_source`](../src/si/si_packet_grants.c#L691) → [`run_grants`](../src/si/si_packet_grants.c#L589) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L699)
+4050 | sp.fixed-phase-local-race | [`local_race`](../src/sp/sp_local_race.inc#L240) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_race.inc`](../src/sp/sp_local_race.inc#L246)

@@ -29,6 +29,11 @@ enum { RSP_DONOR, RSP_READ, RSP_WRITE, RSP_CURSOR, RSP_FETCH };
 enum { CPU_FIRST_CUT = 0, RSP_FIRST_CUT = 1, CPU_LAST_CUT = 9, RSP_LAST_CUT = 10 };
 struct actor { uint8_t cpu, rsp; };
 struct cut { uint16_t age, nops; };
+struct actors_config {
+    struct cut timing;
+    uint32_t cpu_color, rsp_color, opposite;
+    bool bank_wait;
+};
 static const struct cut cuts[] = {
     {0, 160}, {0, 0}, {12, 24}, {24, 32}, {40, 56}, {64, 88},
     {92, 112}, {140, 192}, {208, 256}, {300, 12}, {320, 400},
@@ -105,17 +110,16 @@ static bool is_queue(unsigned mode) { return mode == IN_QUEUE || mode == OUT_QUE
 static bool is_out(unsigned mode) { return mode == OUT || mode == OUT_QUEUE; }
 static bool is_dma(unsigned mode) { return (mode >= IN && mode <= OUT_QUEUE) || mode >= FETCH_SAME; }
 
-static uint32_t cpu_tag(const struct row *r) { return r->placement ? BLUE : GREEN; }
-static uint32_t rsp_tag(const struct row *r) { return r->placement ? GREEN : BLUE; }
-static uint32_t dp_start(const struct row *r) { return r->mode == XBUS ? LIST : MAPPED_LIST; }
+static unsigned local_list(const struct row *r) { return r->local - (COLOR - LIST); }
+static uint32_t dp_start(const struct row *r) { return r->mode == XBUS ? local_list(r) : MAPPED_LIST; }
 
-static void load_rsp(const struct row *r)
+static void load_rsp(const struct row *r, const struct actors_config *config)
 {
     volatile uint32_t *const code = imem + SLP_RSP_ENTRY / 4;
-    const uint32_t tag = rsp_tag(r);
+    const uint32_t tag = config->rsp_color;
     code[0] = 0x3c080000 | tag >> 16;         /* LUI r8. */
     code[1] = 0x35080000 | (tag & 0xffff);    /* ORI r8,r8. */
-    code[accu_slp_rsp_jump - accu_slp_rsp] = 0x08000000 | ((SLP_RSP_SLOT / 4) - cuts[r->cut].nops);
+    code[accu_slp_rsp_jump - accu_slp_rsp] = 0x08000000 | ((SLP_RSP_SLOT / 4) - config->timing.nops);
 
     uint32_t op = 0;
     switch (r->rsp) {
@@ -152,7 +156,7 @@ static void stage_dma(const struct row *r)
     }
 }
 
-static void stage_words(const struct row *r)
+static void stage_words(const struct row *r, unsigned opposite)
 {
     if (is_fetch(r->mode)) {
         imem[SLP_FETCH / 4 - 1] = imem[SLP_FETCH / 4 + 2] = GUARD;
@@ -163,7 +167,7 @@ static void stage_words(const struct row *r)
             dmem[LOCAL / 4 + i] = OLD ^ i;
         dmem[LOCAL / 4 - 1] = dmem[(LOCAL + PRIMARY_BYTES) / 4] = GUARD;
     }
-    dmem[DISJOINT / 4] = dmem[OPPOSITE / 4] = GUARD;
+    dmem[DISJOINT / 4] = dmem[opposite / 4] = GUARD;
 }
 
 static const uint32_t commands[] = {
@@ -178,37 +182,39 @@ enum { LIST_BYTES = sizeof commands - 8 };
 
 static void stage_dpc(const struct row *r)
 {
+    const unsigned list = local_list(r);
     for (unsigned i = 0; i < COUNT(commands); ++i)
-        REG(K1(MAPPED_LIST + i * 4)) = dmem[LIST / 4 + i] = commands[i];
+        REG(K1(MAPPED_LIST + i * 4)) = dmem[list / 4 + i] = commands[i];
     REG(K1(MAPPED_LIST - 4)) = REG(K1(MAPPED_LIST + sizeof commands)) = GUARD;
-    dmem[LIST / 4 - 1] = dmem[LIST / 4 + COUNT(commands)] = GUARD;
+    dmem[list / 4 - 1] = dmem[list / 4 + COUNT(commands)] = GUARD;
     for (int i = -1; i <= 8; ++i)
         REG(K1(FRAME + 4 * i)) = GUARD;
     dpc[DPC_STATUS] = r->mode == XBUS ? 0x16 : 0x15;
     dpc[DPC_START] = dp_start(r);
 }
 
-static uint32_t cpu_target(const struct row *r)
+static uint32_t cpu_target(const struct row *r, unsigned opposite)
 {
     switch (r->cpu) {
     case CPU_CURSOR: return 0xa4040004;
     case CPU_STATUS: return 0xa4040010;
     case CPU_DISJOINT: case CPU_OTHER_WRITE: return 0xa4000000 + DISJOINT;
-    case CPU_OPPOSITE: return 0xa4000000 + OPPOSITE;
+    case CPU_OPPOSITE: return 0xa4000000 + opposite;
     case CPU_DPC: return 0xa4100008;
     default: return 0xa4000000 + r->local;
     }
 }
 
-static bool valid_data_word(uint32_t value, const struct row *r, unsigned index, bool previous)
+static bool valid_data_word(uint32_t value, const struct row *r, const struct actors_config *config,
+                            unsigned index, bool previous)
 {
     return value == (OLD ^ index) || (previous && value == (FIRST ^ index)) ||
            (is_queue(r->mode) && !is_out(r->mode) && value == (SECOND ^ index)) ||
-           (r->cpu == CPU_WRITE && value == cpu_tag(r)) ||
-           (r->rsp == RSP_WRITE && value == rsp_tag(r));
+           (r->cpu == CPU_WRITE && value == config->cpu_color) ||
+           (r->rsp == RSP_WRITE && value == config->rsp_color);
 }
 
-static uint32_t check_dma_words(struct row *r)
+static uint32_t check_dma_words(struct row *r, const struct actors_config *config)
 {
     const unsigned mode = r->mode;
     const unsigned words = is_fetch(mode) ? 2 : PRIMARY_BYTES / 4;
@@ -233,13 +239,13 @@ static uint32_t check_dma_words(struct row *r)
     }
 
     const unsigned target = (r->local - LOCAL) / 4;
-    const uint32_t final_tag = r->cpu == CPU_WRITE ? cpu_tag(r) :
-                               r->rsp == RSP_WRITE ? rsp_tag(r) : OLD ^ target;
+    const uint32_t final_tag = r->cpu == CPU_WRITE ? config->cpu_color :
+                               r->rsp == RSP_WRITE ? config->rsp_color : OLD ^ target;
     r->settled = dmem[r->local / 4];
     r->first_word = source[target];
     r->next_word = next[target];
     if (is_out(mode) && r->rsp == RSP_WRITE &&
-        ((r->cut == RSP_FIRST_CUT && r->first_word != rsp_tag(r)) ||
+        ((r->cut == RSP_FIRST_CUT && r->first_word != config->rsp_color) ||
          (r->cut == RSP_LAST_CUT && r->first_word != (OLD ^ target))))
         return BAD_WORD;
     for (unsigned i = 0; i < words; ++i) {
@@ -250,8 +256,8 @@ static uint32_t check_dma_words(struct row *r)
         const uint32_t local = dmem[LOCAL / 4 + i];
         if (is_out(mode)) {
             if (contested) {
-                if (!valid_data_word(external, r, i, false) || local != final_tag ||
-                    (is_queue(mode) && !valid_data_word(next[i], r, i, false)))
+                if (!valid_data_word(external, r, config, i, false) || local != final_tag ||
+                    (is_queue(mode) && !valid_data_word(next[i], r, config, i, false)))
                     return BAD_WORD;
             } else if (external != old || local != old || (is_queue(mode) && has_next && next[i] != old)) {
                 return BAD_WORD;
@@ -270,8 +276,9 @@ static uint32_t check_dma_words(struct row *r)
     return dmem[LOCAL / 4 - 1] == GUARD && dmem[(LOCAL + PRIMARY_BYTES) / 4] == GUARD ? 0 : BAD_WORD;
 }
 
-static uint32_t finish_dpc(struct row *r)
+static uint32_t finish_dpc(struct row *r, const struct actors_config *config)
 {
+    const unsigned list = local_list(r);
     const uint32_t end = dp_start(r) + LIST_BYTES;
     const uint32_t now = TICKS_READ();
     do {
@@ -288,26 +295,26 @@ static uint32_t finish_dpc(struct row *r)
     if (!accu_rdp_wait_dp())
         return BAD_DP;
     r->pixel = REG(K1(FRAME));
-    r->settled = dmem[COLOR / 4];
+    r->settled = dmem[r->local / 4];
     if (dpc[DPC_CURRENT] != end + 8 ||
         REG(K1(FRAME - 4)) != GUARD || REG(K1(FRAME + 32)) != GUARD ||
         REG(K1(MAPPED_LIST - 4)) != GUARD || REG(K1(MAPPED_LIST + sizeof commands)) != GUARD ||
-        dmem[LIST / 4 - 1] != GUARD || dmem[LIST / 4 + COUNT(commands)] != GUARD)
+        dmem[list / 4 - 1] != GUARD || dmem[list / 4 + COUNT(commands)] != GUARD)
         return BAD_DP;
-    const uint32_t final_tag = r->cpu == CPU_WRITE ? cpu_tag(r) :
-                               r->rsp == RSP_WRITE ? rsp_tag(r) : RED;
+    const uint32_t final_tag = r->cpu == CPU_WRITE ? config->cpu_color :
+                               r->rsp == RSP_WRITE ? config->rsp_color : RED;
     if (r->settled != final_tag)
         return BAD_DP;
     for (unsigned i = 0; i < COUNT(commands); ++i)
         if (REG(K1(MAPPED_LIST + i * 4)) != commands[i] ||
-            ((LIST + i * 4) != COLOR && dmem[LIST / 4 + i] != commands[i]))
+            ((list + i * 4) != r->local && dmem[list / 4 + i] != commands[i]))
             return BAD_DP;
-    const bool changed = (r->cpu == CPU_WRITE && r->pixel == cpu_tag(r)) ||
-                         (r->rsp == RSP_WRITE && r->pixel == rsp_tag(r));
+    const bool changed = (r->cpu == CPU_WRITE && r->pixel == config->cpu_color) ||
+                         (r->rsp == RSP_WRITE && r->pixel == config->rsp_color);
     if (r->pixel != RED && (r->mode != XBUS || !changed))
         return BAD_DP;
     if (r->mode == XBUS &&
-        ((r->rsp == RSP_WRITE && r->cut == RSP_FIRST_CUT && r->pixel != rsp_tag(r)) ||
+        ((r->rsp == RSP_WRITE && r->cut == RSP_FIRST_CUT && r->pixel != config->rsp_color) ||
          (r->rsp == RSP_WRITE && r->cut == CPU_FIRST_CUT && r->pixel != RED) ||
          (r->cpu == CPU_WRITE && r->cut == CPU_LAST_CUT && r->pixel != RED)))
         return BAD_DP;
@@ -317,7 +324,7 @@ static uint32_t finish_dpc(struct row *r)
     return 0;
 }
 
-static uint32_t check_observation(const struct row *r)
+static uint32_t check_observation(const struct row *r, const struct actors_config *config)
 {
     const uint32_t cpu = r->trace.value ^ SLP_COOKIE;
     const unsigned index = (r->local - LOCAL) / 4;
@@ -326,12 +333,12 @@ static uint32_t check_observation(const struct row *r)
     if (r->cpu == CPU_READ) {
         bool valid = is_fetch(r->mode) ? cpu == (FETCH_INS | FETCH_OLD) ||
                      (r->mode == FETCH_SAME && cpu == (FETCH_INS | FETCH_NEW)) :
-                     is_dp(r->mode) ? cpu == RED || (r->rsp == RSP_WRITE && cpu == rsp_tag(r)) :
-                     valid_data_word(cpu, r, index, is_dma(r->mode) && !is_out(r->mode));
+                     is_dp(r->mode) ? cpu == RED || (r->rsp == RSP_WRITE && cpu == config->rsp_color) :
+                     valid_data_word(cpu, r, config, index, is_dma(r->mode) && !is_out(r->mode));
         if (!valid)
             return BAD_WORD;
     }
-    if (r->rsp == RSP_READ && !valid_data_word(r->value, r, index, is_dma(r->mode) && !is_out(r->mode)))
+    if (r->rsp == RSP_READ && !valid_data_word(r->value, r, config, index, is_dma(r->mode) && !is_out(r->mode)))
         return BAD_WORD;
     if ((r->mode == IN || r->mode == IN_QUEUE) && r->rsp == RSP_READ &&
         r->cut == RSP_FIRST_CUT && r->value != (OLD ^ index))
@@ -339,17 +346,17 @@ static uint32_t check_observation(const struct row *r)
     if ((r->rsp == RSP_DONOR || r->rsp == RSP_WRITE) && r->value != SLP_COOKIE)
         return BAD_WORD;
     if (r->mode == DRY) {
-        const uint32_t expected = r->cpu == CPU_WRITE ? cpu_tag(r) :
-                                  r->rsp == RSP_WRITE ? rsp_tag(r) : OLD ^ index;
+        const uint32_t expected = r->cpu == CPU_WRITE ? config->cpu_color :
+                                  r->rsp == RSP_WRITE ? config->rsp_color : OLD ^ index;
         if (r->settled != expected)
             return BAD_WORD;
-        if (r->cpu == CPU_WRITE && r->rsp == RSP_READ && r->cut == CPU_FIRST_CUT && r->value != cpu_tag(r))
+        if (r->cpu == CPU_WRITE && r->rsp == RSP_READ && r->cut == CPU_FIRST_CUT && r->value != config->cpu_color)
             return BAD_WORD;
         if (r->cpu == CPU_WRITE && r->rsp == RSP_READ && r->cut == CPU_LAST_CUT && r->value != (OLD ^ index))
             return BAD_WORD;
         if (r->cpu == CPU_READ && r->rsp == RSP_WRITE &&
             ((r->cut == CPU_FIRST_CUT && cpu != (OLD ^ index)) ||
-             (r->cut == CPU_LAST_CUT && cpu != rsp_tag(r))))
+             (r->cut == CPU_LAST_CUT && cpu != config->rsp_color)))
             return BAD_WORD;
     }
     return 0;
@@ -363,15 +370,17 @@ static bool quiet(void)
            !((REG(0xa4600010) | REG(0xa4800018)) & 3);
 }
 
-static uint32_t check_clock(const struct row *r, uint32_t origin)
+static uint32_t check_clock(const struct row *r, uint32_t origin, const struct actors_config *config)
 {
     const struct trace *const t = &r->trace;
     const uint32_t half = t->open[1] - t->open[0] - 1;
-    return !t->bank_ok || t->bank.hi - t->bank.lo > 128 || t->open[2] - t->bank.hi > 160 ||
+    const unsigned bank_age = t->open[2] - t->bank.hi;
+    const bool bank_ready = config->bank_wait ? bank_age >= 512 && bank_age <= 640 : bank_age <= 160;
+    return !t->bank_ok || t->bank.hi - t->bank.lo > 128 || !bank_ready ||
            half > 1 || t->open[2] - t->open[0] != 4 ||
            2 * ((t->open[2] - origin) % 3) + half != r->phase ||
            !(r->ri_before & RI_ENABLE) || (r->ri_before & ~RI_BANK) != (r->ri_after & ~RI_BANK) ||
-           t->tap.lo - t->offer.hi - cuts[r->cut].age > 64 || t->tap.hi - t->tap.lo > LIMIT
+           t->tap.lo - t->offer.hi - config->timing.age > 64 || t->tap.hi - t->tap.lo > LIMIT
            ? BAD_CLOCK : 0;
 }
 
@@ -393,26 +402,15 @@ static uint32_t check_bridge(const struct row *r)
     return 0;
 }
 
-static void observe(struct packet *p, unsigned mode, unsigned placement, unsigned cut, struct actor actor)
+static void observe_row(struct packet *p, struct row *r, const struct actors_config *config)
 {
-    if (p->flags & (BAD_SETUP | BAD_SP | BAD_DP))
-        return;
-    struct row *const r = &p->rows[p->count++];
-    memset(r, 0, sizeof *r);
-    r->mode = mode;
-    r->placement = placement;
-    r->cut = cut;
-    r->cpu = actor.cpu;
-    r->rsp = actor.rsp;
-    r->phase = 2 * placement;
-    r->local = is_fetch(mode) ? 0x1000 + SLP_FETCH : is_dp(mode) ? COLOR :
-               LOCAL + PARCEL + (placement ? 4 : -4);
+    const unsigned mode = r->mode;
     if (!quiet()) {
         p->flags |= r->flags = BAD_SETUP;
         return;
     }
-    stage_words(r);
-    load_rsp(r);
+    stage_words(r, config->opposite);
+    load_rsp(r, config);
     if (is_dma(mode))
         stage_dma(r);
     if (is_dp(mode))
@@ -421,16 +419,16 @@ static void observe(struct packet *p, unsigned mode, unsigned placement, unsigne
     const uint32_t offer_reg = is_dp(mode) ? 0xa4100004 :
                                is_dma(mode) ? (is_out(mode) ? 0xa404000c : 0xa4040008) : 0;
     const struct plan plan = {
-        .target = cpu_target(r), .age = cuts[cut].age, .origin = p->origin, .phase = r->phase,
+        .target = cpu_target(r, config->opposite), .age = config->timing.age, .origin = p->origin, .phase = r->phase,
         .release = SP_WSTATUS_CLEAR_HALT, .offer_reg = offer_reg,
         .offer_word = is_dp(mode) ? dp_start(r) + LIST_BYTES : is_fetch(mode) ? 7 : PRIMARY_BYTES - 1,
         .next_memory = LOCAL, .next_dram = NEXT, .next_length = is_queue(mode) ? NEXT_BYTES - 1 : 0,
-        .cpu_tag = cpu_tag(r),
-        .offer_lead = cut == RSP_FIRST_CUT && (is_dp(mode) || is_dma(mode)) ? 64 : 0,
+        .cpu_tag = config->cpu_color,
+        .offer_lead = r->cut == RSP_FIRST_CUT && (is_dp(mode) || is_dma(mode)) ? 64 : 0,
     };
     uint32_t *const tap = CODE + (accu_slp_tap - accu_slp_cpu);
-    const bool store = actor.cpu == CPU_WRITE || actor.cpu == CPU_OTHER_WRITE;
-    *(volatile uint32_t *)UncachedAddr(tap) = store ? 0xae1e0000 : actor.cpu == CPU_DONOR ? 0 : *accu_slp_tap;
+    const bool store = r->cpu == CPU_WRITE || r->cpu == CPU_OTHER_WRITE;
+    *(volatile uint32_t *)UncachedAddr(tap) = store ? 0xae1e0000 : r->cpu == CPU_DONOR ? 0 : *accu_slp_tap;
     dma_barrier();
     inst_cache_hit_invalidate(tap, sizeof *tap);
 
@@ -459,9 +457,9 @@ static void observe(struct packet *p, unsigned mode, unsigned placement, unsigne
         if (r->local_end != mem + bytes || r->dram_end != (is_queue(mode) ? NEXT : SOURCE) + bytes ||
             r->remaining != 0xff8)
             r->flags |= BAD_SP;
-        r->flags |= check_dma_words(r);
+        r->flags |= check_dma_words(r, config);
     } else if (is_dp(mode)) {
-        r->flags |= finish_dpc(r);
+        r->flags |= finish_dpc(r, config);
     } else if (mode == FETCH_DRY) {
         if (r->value != FETCH_OLD || imem[SLP_FETCH / 4] != (FETCH_INS | FETCH_OLD) ||
             imem[SLP_FETCH / 4 - 1] != GUARD || imem[SLP_FETCH / 4 + 2] != GUARD)
@@ -481,8 +479,29 @@ static void observe(struct packet *p, unsigned mode, unsigned placement, unsigne
     if (r->mi_after_ack & (SP_IRQ | DP_IRQ))
         r->flags |= BAD_SP;
     r->ri_after = REG(IRA);
-    r->flags |= check_clock(r, p->origin) | check_observation(r) | check_bridge(r);
+    r->flags |= check_clock(r, p->origin, config) | check_observation(r, config) | check_bridge(r);
     p->flags |= r->flags;
+}
+
+static void observe(struct packet *p, unsigned mode, unsigned placement, unsigned cut, struct actor actor)
+{
+    if (p->flags & (BAD_SETUP | BAD_SP | BAD_DP))
+        return;
+    struct row *const r = &p->rows[p->count++];
+    memset(r, 0, sizeof *r);
+    r->mode = mode;
+    r->placement = placement;
+    r->cut = cut;
+    r->cpu = actor.cpu;
+    r->rsp = actor.rsp;
+    r->phase = 2 * placement;
+    r->local = is_fetch(mode) ? 0x1000 + SLP_FETCH : is_dp(mode) ? COLOR :
+               LOCAL + PARCEL + (placement ? 4 : -4);
+    const struct actors_config config = {
+        .timing = cuts[cut], .cpu_color = placement ? BLUE : GREEN,
+        .rsp_color = placement ? GREEN : BLUE, .opposite = OPPOSITE,
+    };
+    observe_row(p, r, &config);
 }
 
 static unsigned order(unsigned i, unsigned count, bool reverse)
@@ -522,7 +541,8 @@ static uint32_t pc(const uint32_t *label)
     return (uintptr_t)(CODE + (label - accu_slp_cpu));
 }
 
-static void local_port(struct accu_result *result)
+static void sample_scope(struct accu_result *result, unsigned id, uint32_t magic, unsigned version,
+                         void (*run)(struct packet *, bool))
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -536,8 +556,8 @@ static void local_port(struct accu_result *result)
     *mi_mask = 2;
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
-    p->magic = MAGIC;
-    p->version = 4;
+    p->magic = magic;
+    p->version = version;
     p->profile = accu_test_argument();
     p->stride = sizeof *p->rows;
     p->cpu_entry = pc(accu_slp_cpu);
@@ -565,9 +585,7 @@ static void local_port(struct accu_result *result)
         dma_barrier();
         accu_install_code(CODE, accu_slp_cpu, bytes);
         const bool compact = !p->profile || p->profile == ACCU_RECIPROCAL_COMPACT;
-        sweep(p, compact);
-        if (!p->flags && p->count != (compact ? 117u : ROWS))
-            p->flags |= BAD_SETUP;
+        run(p, compact);
     }
     p->elapsed = TICKS_READ() - start;
     C0_WRITE_STATUS(status);
@@ -575,8 +593,20 @@ static void local_port(struct accu_result *result)
     if (p->profile || p->flags) {
         const unsigned bytes = offsetof(struct packet, rows) + p->count * sizeof *p->rows;
         data_cache_hit_writeback(p, bytes);
-        accu_probe_capture(ID, p, bytes);
+        accu_probe_capture(id, p, bytes);
     }
+}
+
+static void run_slp(struct packet *p, bool compact)
+{
+    sweep(p, compact);
+    if (!p->flags && p->count != (compact ? 117u : ROWS))
+        p->flags |= BAD_SETUP;
+}
+
+static void local_port(struct accu_result *result)
+{
+    sample_scope(result, ID, MAGIC, 4, run_slp);
 }
 
 ACCU_TEST_TABLE(accu_sp_local_port_tests) = {
@@ -584,3 +614,5 @@ ACCU_TEST_TABLE(accu_sp_local_port_tests) = {
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
+
+#include "sp_local_race.inc"

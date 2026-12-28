@@ -9,6 +9,8 @@
     .balign 32
     .globl accu_slp_cpu, accu_slp_cpu_end, accu_slp_open, accu_slp_release
     .globl accu_slp_offer, accu_slp_queue, accu_slp_tap
+    .globl accu_slp_warm_limit, accu_slp_status_base
+    .globl accu_slr_bank_wait, accu_slr_cpu_end, accu_slr_warm_limit
 accu_slp_cpu:
     addiu   $sp,$sp,-80
     sd      $s0,0($sp)
@@ -35,6 +37,7 @@ accu_slp_cpu:
     lw      $a0,SLP_RELEASE($a0)
 
     move    $t1,$a2
+accu_slp_warm_limit:
     addiu   $t0,$a2,accu_slp_cpu_end-accu_slp_cpu
 1:  cache   0x14,0($t1)
     addiu   $t1,$t1,32
@@ -48,7 +51,9 @@ accu_slp_cpu:
     move    $k1,$t7
     addiu   $t9,$a2,.Lslide-accu_slp_cpu+20
     move    $a2,$v1
+accu_slp_status_base:
     lui     $at,0xa404
+.Lphase:
     accu_count_phase_jump $s2
 .Lslide:
     .rept 5
@@ -170,6 +175,22 @@ accu_slp_tap:
      addiu  $sp,$sp,80
     .balign 32
 accu_slp_cpu_end:
+
+    /* SLR1 can leave the current refresh opportunity behind before
+       taking the same DPC-relative phase at the fixed opening PC. */
+accu_slr_bank_wait:
+    addiu   $t6,$k1,512
+1:  mfc0    $t3,$9
+    nop
+    subu    $t3,$t3,$t6
+    bltz    $t3,1b
+     nop
+    b       .Lphase
+     lui    $at,0xa404
+    .balign 32
+accu_slr_cpu_end:
+accu_slr_warm_limit:
+    addiu   $t0,$a2,accu_slr_cpu_end-accu_slp_cpu
 
     .balign 4
     .globl accu_slp_rsp, accu_slp_rsp_jump, accu_slp_rsp_op, accu_slp_rsp_end
