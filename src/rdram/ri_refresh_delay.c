@@ -439,6 +439,6 @@ ACCU_TEST_TABLE(accu_ri_refresh_delay_tests) = {
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_ri_control),
     {RPN_ID, "ri.refresh-pending-boundary", rpn_run, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY,
-     .meta = &accu_meta_reciprocal_scope},
+     .meta = &accu_meta_4031},
     {0},
 };

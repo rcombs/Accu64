@@ -66,6 +66,7 @@ struct rpn_packet {
 #define RPN_LIVE (*(struct rpn_live *)ACCU_SCRATCH(cache_pressure_live))
 
 extern const uint32_t rpn_image[], rpn_end[], rpn_start_owner[], rpn_release[], rpn_load[];
+extern const uint32_t rpn_anchor_start[], rpn_external_epoch[];
 extern const uint32_t rpn_rsp[], rpn_rsp_end[], rpn_rsp_offer_entry[], rpn_rsp_tap_entry[];
 extern const uint32_t rpn_rsp_offer[], rpn_rsp_tap[], rpn_rsp_break[];
 
@@ -217,6 +218,23 @@ static uint32_t rpn_midpoint(struct rpn_edge edge)
     return edge.lo + (edge.hi - edge.lo) / 2;
 }
 
+static unsigned rpn_active_phase(const struct rpn_row *r)
+{
+    const struct rpn_trace *const t = &r->trace;
+    if (t->prime[1] != RPN_PRIME_TAG || t->prime[2] - t->prime[0] > 44 ||
+        !rpn_stamp(t->owner, r->phase) || !rpn_stamp(t->release, r->phase) ||
+        t->release[0] - t->owner[0] < 25 || t->release[0] - t->owner[0] > 64)
+        return RPN_BAD_PHASE;
+    if (!rpn_sp_only(r) &&
+        (!rpn_stamp(t->open, r->phase) || rpn_half(t->close) > 1 || t->close[2] - t->close[0] != 4 ||
+         (int32_t)(t->open[0] - t->epoch) - r->age < -7 ||
+         (int32_t)(t->open[0] - t->epoch) - r->age > 14))
+        return RPN_BAD_PHASE;
+    if (rpn_sp_only(r) && (!t->have_irq_lo || t->irq[1] - t->irq[0] > 12))
+        return RPN_BAD_PHASE;
+    return 0;
+}
+
 static unsigned rpn_phase(const struct rpn_row *r)
 {
     const struct rpn_trace *const t = &r->trace;
@@ -240,18 +258,7 @@ static unsigned rpn_phase(const struct rpn_row *r)
         return ((w.ri & ~RPN_RI_BANK) != RPN_REPORT.ri || w.hi - w.lo > 92 ||
                 age < r->age || age > r->age + 12) ? RPN_BAD_PHASE : 0;
     }
-    if (t->prime[1] != RPN_PRIME_TAG || t->prime[2] - t->prime[0] > 44 ||
-        !rpn_stamp(t->owner, r->phase) || !rpn_stamp(t->release, r->phase) ||
-        t->release[0] - t->owner[0] < 25 || t->release[0] - t->owner[0] > 64)
-        return RPN_BAD_PHASE;
-    if (!rpn_sp_only(r) &&
-        (!rpn_stamp(t->open, r->phase) || rpn_half(t->close) > 1 || t->close[2] - t->close[0] != 4 ||
-         (int32_t)(t->open[0] - t->epoch) - r->age < -7 ||
-         (int32_t)(t->open[0] - t->epoch) - r->age > 14))
-        return RPN_BAD_PHASE;
-    if (rpn_sp_only(r) && (!t->have_irq_lo || t->irq[1] - t->irq[0] > 12))
-        return RPN_BAD_PHASE;
-    return 0;
+    return rpn_active_phase(r);
 }
 
 static unsigned rpn_check_sp(const struct rpn_row *r)
@@ -293,14 +300,13 @@ static unsigned rpn_check_sp(const struct rpn_row *r)
     return 0;
 }
 
-static void rpn_visit(struct rpn_row *r)
+static bool rpn_prepare_visit(struct rpn_row *r)
 {
     const bool active = rpn_sp_active(r);
-    const bool owner = rpn_owner_active(r);
     if ((rpn_sp[4] & (SP_STATUS_HALTED | SP_STATUS_DMA_FULL | SP_STATUS_DMA_BUSY)) != SP_STATUS_HALTED ||
         rpn_mi[2] & RPN_SP_MI) {
         r->flags = RPN_BAD_SETUP;
-        return;
+        return false;
     }
     rpn_stage(r);
     RPN_LIVE = (struct rpn_live){.target = 0xa0000000u | RPN_CPU_RAM,
@@ -310,19 +316,22 @@ static void rpn_visit(struct rpn_row *r)
                 active ? RPN_PATH_LIVE : RPN_PATH_PARKED};
     r->ri_before = rpn_ri[4];
     r->bank_before = rpn_ri[7];
-    typedef unsigned (*rpn_runner)(struct rpn_live *);
-    const unsigned error = ((rpn_runner)(uintptr_t)RPN_CODE)(&RPN_LIVE);
-    r->trace = RPN_LIVE.trace;
-    if (error) {
-        r->flags = RPN_BAD_SETUP;
-        return;
-    }
+    return true;
+}
 
+static unsigned rpn_launch(void)
+{
+    typedef unsigned (*rpn_runner)(struct rpn_live *);
+    return ((rpn_runner)(uintptr_t)RPN_CODE)(&RPN_LIVE);
+}
+
+static void rpn_readback(struct rpn_row *r, bool wait)
+{
     /* Terminal DMA and halt checks follow the live sampler and its
        independent word/IRQ have already been recorded. No RI polls. */
     const uint32_t start = TICKS_READ();
     const unsigned mask = SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL;
-    while ((rpn_sp[4] & mask) != SP_STATUS_HALTED && TICKS_READ() - start < 1024) {}
+    while (wait && (rpn_sp[4] & mask) != SP_STATUS_HALTED && TICKS_READ() - start < 1024) {}
     r->sp_status = rpn_sp[4];
     r->sp_pc = *rpn_pc;
     r->sp_mem = rpn_sp[0];
@@ -332,12 +341,17 @@ static void rpn_visit(struct rpn_row *r)
     r->data[0] = rpn_dmem[RPN_RSP_FOLLOW / 4];
     r->data[1] = rpn_dmem[RPN_RSP_FOLLOW / 4 + 1];
     r->tail = rpn_dmem[(RPN_RSP_OWNER + RPN_OWNER_BYTES) / 4 - 1];
+}
+
+static void rpn_finish_visit(struct rpn_row *r, unsigned phase_flags)
+{
+    const bool owner = rpn_owner_active(r);
     r->ri_after = rpn_ri[4];
     r->bank_after = rpn_ri[7];
     rpn_sp[4] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     r->ack = rpn_mi[2];
-    r->flags = rpn_phase(r) | rpn_check_sp(r);
+    r->flags |= phase_flags | rpn_check_sp(r);
 
     if (r->role != RPN_EDGE && !rpn_sp_only(r)) {
         const uint32_t word = r->role == RPN_CPU || r->role == RPN_JOINT ? RPN_CPU_TAG : 0;
@@ -358,6 +372,20 @@ static void rpn_visit(struct rpn_row *r)
             r->guard_errors |= 2;
     if (r->guard_errors)
         r->flags |= RPN_BAD_GUARD;
+}
+
+static void rpn_visit(struct rpn_row *r)
+{
+    if (!rpn_prepare_visit(r))
+        return;
+    const unsigned error = rpn_launch();
+    r->trace = RPN_LIVE.trace;
+    if (error) {
+        r->flags = RPN_BAD_SETUP;
+        return;
+    }
+    rpn_readback(r, true);
+    rpn_finish_visit(r, rpn_phase(r));
 }
 
 static unsigned rpn_offer_delay(unsigned mode, int age)
@@ -437,6 +465,8 @@ static void rpn_capture(struct accu_result *result)
                        RPN_REPORT.count * sizeof(struct rpn_row));
 }
 
+#include "ri_pending_refresh.inc"
+
 static void rpn_run(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -444,6 +474,10 @@ static void rpn_run(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    if (profile == RPR_FORWARD || profile == RPR_REVERSE) {
+        rpr_run(result, profile);
+        return;
+    }
     const uint32_t entry = TICKS_READ();
     struct rpn_plan plan[RPN_CAPACITY];
     const unsigned n = rpn_plan(plan, !profile);

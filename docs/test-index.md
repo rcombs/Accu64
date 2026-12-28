@@ -1917,7 +1917,7 @@ ID | Test | Run | Registration
 4028 | ai.rdram-refill-arbitration | [`refill_arbiter`](../src/ai/ai_refill_arbiter.c#L430) | [`ai_refill_arbiter.c`](../src/ai/ai_refill_arbiter.c#L489)
 4029 | rdram.pi-buffer-sp-service | [`psb_run`](../src/pi/pi_sp_buffer.inc#L538) | [`pi_staging.c`](../src/pi/pi_staging.c#L577)
 4030 | si.packet-service-grants | [`si_packet_grants`](../src/si/si_packet_grants.c#L430) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L520)
-4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L440) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
+4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L470) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)
 4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L525) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L583)
 4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L360) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L458)

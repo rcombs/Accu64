@@ -12,7 +12,8 @@ struct refresh_pause {
     uint32_t lower, upper, opened, written;
 };
 
-static inline bool refresh_pause_interior(volatile uint32_t *armed, struct refresh_pause *p)
+static inline bool refresh_pause_guard(volatile uint32_t *armed, struct refresh_pause *p,
+                                      bool rising, bool automatic)
 {
     const uintptr_t ri = 0xa4700010u;
     const uint32_t bank = 1u << 16, enable = 1u << 17;
@@ -29,9 +30,11 @@ static inline bool refresh_pause_interior(volatile uint32_t *armed, struct refre
         upper = refresh_count();
         if (upper - start > TICKS_FROM_US(200) || !(next & enable))
             return false;
-        if ((next ^ previous) & bank)
+        if (((next ^ previous) & bank) && (!rising || (next & bank)))
             break;
         lower = before;
+        if (rising)
+            previous = next;
     }
 
     /* Allow outstanding refresh work to finish. Even with scanout stopped
@@ -42,6 +45,13 @@ static inline bool refresh_pause_interior(volatile uint32_t *armed, struct refre
     while (refresh_count() - upper < TICKS_FROM_US(2)) {}
     if (refresh_read(ri) != next)
         return false;
+    if (automatic) {
+        const uint32_t opened = refresh_count();
+        if (opened - lower >= 512)
+            return false;
+        *p = (struct refresh_pause){lower, upper, opened, refresh_count()};
+        return true;
+    }
     *armed = next;
     uint32_t opened, valid, written;
     asm volatile(
@@ -61,6 +71,11 @@ static inline bool refresh_pause_interior(volatile uint32_t *armed, struct refre
     }
     *p = (struct refresh_pause){lower, upper, opened, written};
     return true;
+}
+
+static inline bool refresh_pause_interior(volatile uint32_t *armed, struct refresh_pause *p)
+{
+    return refresh_pause_guard(armed, p, false, false);
 }
 
 #endif

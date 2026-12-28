@@ -8,6 +8,7 @@
     .section .rodata.ri_pending_boundary,"a",@progbits
     .balign 32
     .globl rpn_image, rpn_end, rpn_start_owner, rpn_release, rpn_load
+    .globl rpn_anchor_start, rpn_external_epoch
 
     .macro rpn_stamp
     mfc0    $t0,$9
@@ -87,6 +88,7 @@ rpn_image:
     lw      $s7,RPN_PRIME($a0)
     lw      $at,RPN_ORIGIN($a0)
     lw      $s3,RPN_PHASE($a0)
+rpn_anchor_start:
     sync
     ori     $a1,$zero,12
 .Lanchors:
@@ -250,6 +252,14 @@ rpn_load:
     ld      $s7,RPN_SAVE+56($a0)
     jr      $ra
      nop
+
+/* The guarded arm supplies an epoch projected from an independently
+ * bracketed rising edge. It enters the original launch and poll path. */
+rpn_external_epoch:
+    sync
+    lw      $s2,RPN_EPOCH($a0)
+    b       .Llocked
+     move   $s1,$zero
     .balign 32
 rpn_end:
 
