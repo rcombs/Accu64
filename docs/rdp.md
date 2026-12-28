@@ -12766,6 +12766,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dro1.z64 2492 1
 python3 -B tools/check_rdp_ordered_read_drain.py raw.bin --json drain.json
 ```
 
+### DRO2 independent CURRENT publication
+
+Parameters 2 and 3 retain the same mapped addresses, cached offer and
+first-read PCs, and the BANK-relative phase gate. Parameter 2 uses the
+original CURRENT or RI_REFRESH first read. Parameter 3 replaces all three
+early RCP reads with register operations and keeps the first ordered CPU
+read at the later held snapshot. The gap of 0 or 32 issue slots, real or
+empty range, same-address or disjoint edit, and both BANK directions run
+in forward and reverse order. The original Default and parameter 1 keep
+their independent DRO1 grade.
+
+The CPU brackets clearing SP HALT with Count and a pre-offer SP_STATUS
+read. The RSP executes 248, 256, 264, 272 or 284 straight-line NOPs from a
+selected aligned PC, then reads CP0 DPC CURRENT at SP PC `0x600`, stores
+the value locally and executes BREAK. Matched sham visits substitute a
+register instruction at the same PC. A halted visit retains the same
+CPU layout. The nominal slot ages use the RSP-to-CPU clock ratio and the
+release bracket, leaving the DPC read's internal sample and any RSP
+instruction stall unresolved.
+
+In the cached-tail visits a Count-bracketed Cause.IP2 tap near +40 and
+another near +96 Count from the pre-store stamp precede the first ordered
+CPU read. MI masks only SP and CPU interrupt handling stays disabled.
+A positive Cause sample bounds completion of the RSP read and local
+store, which precede BREAK. Each record keeps the raw CURRENT, actual
+release and CPU cut stamps, RI state, held and terminal DPC state, IRQ
+and ACK, and command and SP-local data guards. The ROM scores those
+functional and ordering checks. The timing contrasts remain observations
+in this scope. The extended sweeps are explicitly selected.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+· [SGI RSP Programmer's Guide, DPC registers](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=91)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dro2-ordered.z64 2492 2
+python3 -B tools/scope_mailbox.py select accu64.z64 dro2-deferred.z64 2492 3
+python3 -B tools/check_rdp_independent_publication.py ordered/mailbox.bin --deferred deferred/mailbox.bin
+```
+
 ## Numeric coverage and blender results
 
 [Rows 2650–2673](rdp-alpha-coverage.md) check fractional sample masks, coverage
