@@ -3886,3 +3886,56 @@ The unselected qualification ROM SHA-256 is
 The ROMs, captures and signed comparisons are under
 `Accu64Validation/runs/sp-store-hot-return-tail-scoped/`.
 [Fixture](../memory-map.md#sp-store-before-a-warmed-return-target)
+
+## SPA1 SP fetch across a paused-refresh horizontal edge
+
+Both [#1457 reciprocal selectors](../memory-map.md#sp-opcode-service-with-automatic-refresh-paused)
+passed in independent SummerCart64 direct cold boots on the NTSC Expansion
+Pak console. Each ran 72 visits at each horizontal setting. The 30 crossing
+pairs sweep a 30-clock grid. Six quiet pairs cover all six DPC-relative
+opening phases and both Count halves. Every quiet visit gave its exact
+phase-specific duration of 1232, 1234 or 1233 CPU clocks.
+
+The table counts the visits that added exactly three CPU clocks to the
+quiet schedule. Every other crossing visit gave zero excess.
+
+| H_SYNC | Selector | Refresh enabled | Refresh paused |
+| ---: | ---: | ---: | ---: |
+| 3093 | `0x7c` | 4/30 | 2/30 |
+| 3093 | `0x80` | 5/30 | 4/30 |
+| 2047 | `0x7c` | 4/30 | 5/30 |
+| 2047 | `0x80` | 7/30 | 2/30 |
+
+The added clocks first appear between IMEM taps 8 and 16. The
+tap-16-to-terminal interval stayed at 180 Count ticks, and terminal to
+drain stayed at 150. The rising BANK brackets were 30–34 Count ticks
+wide. The longest pause, including restoration, was 23,630 Count
+ticks. The independently projected crossing bounds were at most two
+CPU clocks wide at H_SYNC 3093 and three at 2047.
+
+Pairs whose bounds lie wholly in the same RCP slot at the same CPU
+phase give +3 in both arms at phase 1, slot 0 in both waveforms. At
+2047, phase 4, slot 1 also gives +3 in both arms. Two resolved slots
+at 2047 give +3 enabled and zero paused. Phase 1, slot 8 has bounds
+of 432.000–432.923 CPU clocks enabled and 432.077–433.152 paused
+on the reverse boot. Phase 4, slot 2 has bounds of 423.408–424.050
+enabled on the forward boot and 423.581–423.647 paused on the reverse
+boot. All values are relative to the opening, with slot numbers
+taken modulo the 30-clock fetch period. The archive keeps the exact
+rational bounds and all boundary-straddling and unpaired intervals.
+The scope grades the quiet runs and the exact crossing endpoints.
+The specific crossing excess and equality between arms remain
+observational.
+
+The a496 and m496 native replay bundles both complete the same two
+ROMs. Each gives zero excess in all 120 paused crossing visits,
+including at the shorter cadence. The original-console result
+supports keeping the boot-time horizontal service check active
+with automatic row restoration disabled. The differing 2047
+slots leave the exact paused response shape open.
+
+The addressed request SHA-256 is
+`9a28b05d409568a5f989dbce055ac027b9871eab28d015428ec104fdabf53a35`.
+The ROMs, replay manifests, Count and RI records, and exact per-slot
+comparisons are under
+`Accu64Validation/runs/sp-pause-horizontal-aperture-scoped/`.
