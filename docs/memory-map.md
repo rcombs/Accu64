@@ -1420,6 +1420,42 @@ python3 -B tools/check_cart_vi_store.py forward/mailbox.bin reverse/mailbox.bin 
 [§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Console and native qualification](qualification/timing-state.md#cvs1-vi-read-and-immediate-imem-store)
 
+### Cartridge-issued local store position and following demand
+
+**#2471 CWM1** extends the CVS1 sampler at selectors `0x06` and
+`0x07` in reciprocal order. It holds four LW/SW slots between the
+same in-body Count reads in a twelve-instruction image. Each cartridge
+variant starts at offset zero in its 512-byte PI page. The warmed
+RDRAM control runs at the same cached address across variants.
+
+The main set reads VI_CONTROL into four registers and independently
+writes to halted IMEM at `0xa4001a00` through `0xa4001a0c`. The
+store mask selects the first, middle (second), or last slot, the
+first two, three, or four, the last two, or alternating slots.
+With all four loads replaced by register moves, every following
+opcode still comes from the same issuer. A separate pair omits
+only the second LW, with and without the preceding first SW.
+Three arms repeat each endpoint control with halted DMEM as the
+store target or idle PI_STATUS as the load source.
+[VR4300 User's Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The warmed caller uses the CVS1 DPC origin and six Count/CPU launch
+phases inside a checked rising RI BANK interval. Scanout is stopped
+after an empty vertical window. Both Count triplets retain exact
+enclosing CPU clocks. The entry, body, and return taps retain Count
+resolution. The ROM checks all payloads and neighboring guards,
+halt and IRQ state, restoration, and aperture matching. With the
+qualified SummerCart64 timing tuple it also checks the inherited
+sham, four-LW and four-pair timing controls and the entry/return
+scaffold. The new mask costs are reported as signed differences
+within each phase and placement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cwm1.z64 2471 6
+python3 -B tools/check_cart_word_store_masks.py cold-a/raw.bin cold-b/raw.bin --json
+```
+
 ### FST1 store width and cartridge fetch handoff
 
 **#2511 FST1** uses CPW1's warmed cached caller and RI opening.
