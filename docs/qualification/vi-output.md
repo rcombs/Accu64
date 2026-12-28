@@ -886,3 +886,77 @@ The evidence is indexed in
 `Accu64Validation/runs/rdram-vi-fetch-eligibility-priority-37d4b990d954-scoped/`.
 The earlier ZVB3, SPW2 and AQR1 evidence remains indexed under
 [arbitration controls](contention.md#cpu-sp-dpc-ai-and-vi-arbitration-controls).
+
+## VFR1 SP donor publication and VI fetch selection
+
+Independent reciprocal direct SummerCart64 NTSC Expansion Pak boots
+passed all 296 visits apiece on #4043/1 and #4043/2. Each boot used both
+physical placements and the same ordinary, shifted and empty windows.
+The warmed sampler at `0x801a8000` bracketed CURRENT 158→160 in 35–38
+CP0 Count and stopped VI at CURRENT 164. RI samples opened −277…−257
+Count before the upper beam stamp and returned +142…143 Count afterward.
+Both BANK parities occurred with the same programmed refresh state.
+[Fixture and selectors](../vi-fetch-timing.md#tagged-sp-writes-across-the-first-two-fetches)
+
+The table gives the last uniformly new and first uniformly old SP
+donor offers for the continuation in the tested schedules. Each
+entry includes both physical placements on each boot. Interior
+cuts can select either value, so the offer separation does not
+directly date the VI read clock.
+
+| H window | Last uniformly new WR_LEN | First uniformly old WR_LEN |
+| --- | ---: | ---: |
+| Ordinary | +3304…3306 | +3317…3319 |
+| Shifted | +3420…3424 | +3437…3439 |
+
+At the same +3317…3319 SP offer, the ordinary continuation took the
+old word and the shifted one took the new word on both boots. A
+same-placement pair with matching BANK and intersecting beam and
+RI opening brackets reproduces the difference on each boot. At the
+graded central cut the same selection split occurred for both the
+SP donor (+3347…3349) and posted CPU SD (+3342…3345). Independent
+uncached LW probes saw the old backing word before the donor, at
++3253…3272, and the new word by the end of the nearest independent
+CPU read for both geometries. Those return brackets were +3364…3382
+for SP and +3359…3378 for CPU. The central backing taps did not
+change the selected tags. The same-value, same-page disjoint,
+remote-disjoint and no-write controls all retained the old VI tag.
+
+Near the head, either direction of tag change appears in pairs
+with intersecting beam and RI brackets and the same BANK. The
+head cuts leave a repeatable signed shift unresolved. On each
+boot three strictly matched backing taps changed the selection
+observed in their quiet control. Those taps bound software-visible
+data and leave the actual publication edge and in-flight VI read
+order unresolved.
+
+The separate SP reader had BUSY and FULL at the +3442…3457 status
+cut. Local data was still old at +3489…3571 and new at +4209…4225.
+Ares matches those queue/data witnesses, while Mupen64Plus
+publishes all six early words before the observer per boot. Both
+exact-ROM native replays fail the bank checks. Thus neither supplies
+a matched native tag transition on this fixture. Queue occupancy
+alone leaves the internal VI eligibility and grant order open.
+
+The draft crossed-CPU check at +3315…3317 saw new ordinary data
+in one forward visit and old in its reverse counterpart. Its
+raw packets are retained. The final scope measures that cut
+without a fixed tag grade and uses the central CPU control above
+for the checked crossover. The parent #4027 result and bound remain
+independent.
+
+The 14-visit compact scope and 320-visit parent #4027/1 passed. The
+unselected Default row returned MATCH in 121.914 ms from USB RUN
+to test end under the 200 ms budget. The host suite ran 481
+tests with 42 optional dependency skips.
+
+| Scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| #4043/1 | `be4d633a4fc7009e0185cb30be15e657da68fc2c43594bd273ba7d51c756cb56` | `1c04b556405fa68cbb3eededcf11f1f5f17d80890a3ed50a427ab7025a9a068a` |
+| #4043/2 | `e792d6cdb2a149171e03e906ad239606d271019501c857e7843209c83ab569ae` | `60594fd3b3833948ad44de7e390dbcb809469ff50c9b1999076ea1f3cdebc0f6` |
+| #4043/3 | `5298486e685a8de7d5b4c43827a3986d053c5387fbff248fe31409e7ef13b843` | `a64c0ffd6520dfc889048fa23c91ab9805c6baec70bdfdb28f30a75b2c21466a` |
+| #4027/1 | `cbfd547ef55c69b96e3ef1f5243d9444a623df9a1cf0e241d6ff419963c28db8` | `9ec292261cc72de887b34415cb564c32c92597abca585a3aebd952c056d86e6c` |
+
+The exact packets, ROMs, addressed request SHA, pinned components and
+signed matched comparisons are in
+`Accu64Validation/runs/vfp1-first-and-following-fetch-tag-race-41f54fc4696f-scoped/`.
