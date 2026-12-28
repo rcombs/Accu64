@@ -2546,6 +2546,60 @@ The addressed request SHA-256 is
 `b389767b4977f4e02d4028a6d8eb00d26b60abe8e153c0a1f413ff7ea2144e76`.
 [Fixture and decoder](../memory-map.md#persistence-of-the-cartridge-issued-sp-store-interaction)
 
+## CLO1 cartridge load at the cached return
+
+Two original-console scouts and two scored direct-SC64 boots passed
+all 1,152 visits apiece at #2471 selectors `0x10` and `0x11`.
+Both orders agree on the enclosing CPU clocks, Count intervals and
+normalized CLOCK projections. The guarded DPC origin defines the
+six openings. On the scored boots they land 593–597 Count after
+the rising BANK bracket. Each exterior CLOCK reference opens at
+phase four with a 14-Count read bracket. Every reciprocal BANK
+aperture intersects.
+[Fixture and decoder](../memory-map.md#cartridge-load-at-the-cached-return)
+
+| Placement | VI or CLOCK load cost, even / odd LAT | MI load cost, even / odd LAT |
+| --- | --- | --- |
+| Original stream | 21 / 24 | 9 / 12 |
+| JR delay slot into RAM | 22 / 21 | 11 / 10 |
+| Immediately before JR | 21 / 23 | 10 / 12 |
+| One instruction between LW and JR | 21 / 24 | 9 / 12 |
+| JR delay slot with a cartridge continuation | 21 / 23 | 10 / 12 |
+
+These are exact CPU clocks above the register sham at the same
+placement. DMEM adds six clocks to the VI and CLOCK column.
+The costs repeat at LAT `0x42/0x43`. The cached arms agree with
+the cached original stream in all six phases.
+
+Relative to the original stream, only the direct delay-slot
+return moves the normalized CLOCK sample. It moves earlier by
+429, 432, 435 and 438 half CPU clocks at LAT `0x40` through
+`0x43`, respectively. The cartridge continuation restores the
+original sample even though LW stays in the JR delay slot.
+This associates the sample shift with the cartridge continuation.
+With the same sampled tick at odd LAT, the original stream and
+the continuation still differ by one CPU clock in completion.
+The register shams and the first cached Count stamp account for
+the different redirect paths.
+
+The pinned a589 and m588 builds agree with both timing witnesses
+for the direct delay-slot return. With subsequent cartridge
+execution, their even-LAT CLOCK projections arrive one DPC tick
+later with the same total cost. At odd LAT their projections match,
+while the load costs are two clocks short before JR and through
+the cartridge continuation, and three short in the stream and the
+gapped arm. The a589 forward packet marks one LAT `0x42` stream
+sham reference at phase 1 as a guard failure after one tick of
+reference drift. The packet retains this failure and the decoder
+omits its matched contrast. Cached reference failures remain
+setup failures.
+
+The original read and store holdouts match 960 and 576 archived
+rows, respectively. Compact #2471 Default reports `TIMING_MATCH`
+in 106.996 ms from USB dispatch to completion. The exact ROMs,
+native identities, raw packets and signed comparisons are in
+`Accu64Validation/runs/cart-return-load-edge-scoped/`.
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each
