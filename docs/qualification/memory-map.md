@@ -2798,6 +2798,78 @@ ROMs, raw packets, aperture comparisons and controls are in
 `Accu64Validation/runs/sp-cart-odd-return-a52dec4b-scoped/`.
 [Fixture and decoder](../memory-map.md#odd-pi-latency-and-the-next-sp-resident-instruction)
 
+### Cartridge-issued SP loads and the redirect to SP memory
+
+CSJ1 uses #4055 selectors `0x04` and `0x05` for the two
+six-phase orders and `0x06` for the two-phase compact crosscheck.
+All rows use Domain 1 `40/12/07/03`. Same-PC mapped bodies
+contain twelve cartridge words and finish through a common JR
+layout. The direct-cartridge tail reloads its target from the
+first of four descending DMEM words after four IMEM stores.
+
+The forward and reverse direct-SC64 cold boots each pass all
+168 visits and reproduce every reported timing interval.
+The 56-visit compact selector reproduces phases 0 and 3.
+The rising RI BANK bracket and DPC-calibrated Count phase
+match across traversal orders. The forward opening ages are
+545–548 Count from the bracket's upper stamp. The VI_CURRENT
+echoes stay zero. The first variant is at physical
+`0x10312c00`, with mapped entry `0x04000c00` and
+4 KiB variant spacing. The DMEM redirect target is
+`0xa4000140`.
+
+The console's enclosing clocks at phases 0 and 3 are below.
+Phases 1 and 4 take one clock fewer. Phases 2 and 5 take one
+clock more. Both load-source banks give the same result.
+
+| Preceding slot | Loads | Jump to cartridge | Jump to DMEM | Load minus matching sham |
+| --- | ---: | ---: | ---: | ---: |
+| Sham | 0 | 3242 | 2684 | 0 |
+| Sham | 1 | 3269 | 2711 | +27 |
+| Sham | 4 | 3350 | 2792 | +108 |
+| IMEM SW | 0 | 3245 | 2687 | 0 |
+| IMEM SW | 1 | 3278 | 2720 | +33 |
+| IMEM SW | 4 | 3359 | 2801 | +114 |
+
+The immediately preceding store costs three clocks on its own
+and adds six more in the presence of a load. Only the first
+load carries the six-clock interaction. The redirect window
+from its pre-JR Count tap to the first target instruction is
+324 Count for cartridge and 45 Count for DMEM, independent of
+the measured loads and store. Moving the redirect to DMEM
+saves 558 CPU clocks through the closing triplet. The direct
+tail adds 114 CPU clocks over its sham. The matched immediately
+dependent JR adds zero over the independent JR.
+
+The requested Ares `19eafc595f96231a295c315aaa8a1d03d5e59baf`
+and Mupen `5428b35472342318b54b5de877f54009b27acb28` reproduce
+the quiet four-load and DMEM redirect totals in the primary
+arms. The one- and four-load DMEM redirects following the IMEM
+store are both six clocks early. The direct active tail is six
+clocks early on Ares and six to nine early on Mupen. The native
+interior Count taps for mapped execution also shift time from
+entry into the redirect or return segment while leaving the
+enclosing quiet totals essentially unchanged. The direct tail
+largely removes that tap displacement and retains the shortfall.
+The post-training experiment resolves the local store-to-load
+interaction and leaves the rest of the earlier boot residual
+open.
+Both native builds pass the in-ROM functional and aperture
+checks. Their packets retain raw timing because they do not
+report the calibrated cartridge identity.
+
+The existing SOR1 compact and forward paths pass 88 and 1,408
+visits respectively. Both reproduce all of their archived
+timing tuples at matched BANK openings.
+
+The scoped ROMs, reciprocal packets, native receipts and
+portable decoder are in
+`Accu64Validation/runs/cart-sp-stack-reload-ef86d32a99b-scoped/`.
+They address request SHA-256
+`ef86d32a99b3acbafa8167d574c47e7997a39e38b0e324e69a55d48937813b22`.
+
+[Fixture and decoder](../memory-map.md#cartridge-issued-sp-loads-and-the-redirect-to-sp-memory)
+
 ## Reciprocal VI origin during uncached RDRAM fetch
 
 Two independent direct SummerCart64 cold boots ran ROM
