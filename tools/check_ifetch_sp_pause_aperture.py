@@ -24,6 +24,9 @@ ROW_SIZE = VISIT.size + WITNESSES * MARK.size
 GROUP_SIZE = GROUP.size + MARKERS * MARK.size + ROWS * ROW_SIZE
 PROFILES = (0x7C, 0x80)
 RI_BANK, RI_ENABLE = 1 << 16, 1 << 17
+BAD_APERTURE = 0x10000
+LAUNCH_BIAS = (0, 2, 1)
+TAPS = ("entry", "first", "second", "terminal", "drain")
 
 
 def markers(data, offset, count):
@@ -56,11 +59,12 @@ def decode_group(data, offset):
 
 def decode(data):
     magic, version, profile, flags, count, elapsed, *restored = HEADER.unpack_from(data)
-    if (magic, version) != (0x53504131, 1) or profile not in PROFILES or count > 2:
+    if (magic != 0x53504131 or version not in (1, 2) or profile not in PROFILES or count > 2 or
+            (version == 1 and flags & BAD_APERTURE)):
         raise ValueError("Invalid SPA1 header")
     if len(data) != HEADER.size + count * GROUP_SIZE:
         raise ValueError("Invalid SPA1 packet size")
-    return dict(profile=profile, flags=flags, elapsed=elapsed, restored=restored,
+    return dict(version=version, profile=profile, flags=flags, elapsed=elapsed, restored=restored,
                 groups=[decode_group(data, HEADER.size + i * GROUP_SIZE) for i in range(count)])
 
 
@@ -101,6 +105,27 @@ def aperture(interval):
     return first // 3 % 20 if first // 3 == last // 3 else None
 
 
+def predict_excess(interval, phase):
+    """Grade a closed edge bound against the open-left SP return windows."""
+    lo, hi = interval
+    # Shift (-3, 3] and (21, 24] to (0, 6] and (24, 27] before wrapping.
+    first = (lo - 2 * LAUNCH_BIAS[phase % 3] + 3) % 60
+    last = first + (hi - lo)
+    if 0 < first <= last <= 6 or 24 < first <= last <= 27:
+        return 3
+    if last == 0 or 6 < first <= last <= 24 or 27 < first <= last <= 60:
+        return 0
+    return None
+
+
+def timing_matches(phase, half, clocks, taps, excess):
+    """Check the complete duration and localize the delay after tap 8."""
+    bias = LAUNCH_BIAS[phase % 3]
+    elapsed = (0, 240, 480 + excess, 840 + excess, 1140 + excess)
+    expected = tuple((89 + bias + half + cut) // 2 for cut in elapsed)
+    return clocks == 1232 + bias + excess and taps == expected
+
+
 def witness_interval(group, row, period_half, rates):
     """Refine the stored prelaunch bound with each visit's enabled witnesses."""
     line = row["line"]
@@ -123,9 +148,9 @@ def witness_interval(group, row, period_half, rates):
     return interval, residuals
 
 
-def analyze(group, profile):
+def analyze(group, profile, version=1):
     rows = group["rows"]
-    if group["flags"] or len(rows) != ROWS:
+    if group["flags"] & ~BAD_APERTURE or len(rows) != ROWS:
         raise ValueError(f"Incomplete SPA1 waveform {group['horizontal']:#x}, flags {group['flags']:#x}")
     base, period = group["base"], group["period"]
     training = train(group)
@@ -143,7 +168,7 @@ def analyze(group, profile):
         if r["ri_before"] != (ri | RI_BANK) or (r["ri_after"] & ~RI_BANK) != ri or (
                 r["ri_restored"] ^ group["ri"]) & ~RI_BANK:
             raise ValueError(f"Visit {r['index']} has inconsistent refresh readbacks")
-        if r["opening"][2] != r["target"] or not r["complete"] or r["flags"]:
+        if r["opening"][2] != r["target"] or not r["complete"] or r["flags"] & ~BAD_APERTURE:
             raise ValueError(f"Visit {r['index']} failed its guest checks")
         lower, upper, opened, written = r["guard"]
         resume_lo, resume_hi = r["restore_count"]
@@ -170,13 +195,26 @@ def analyze(group, profile):
             raise ValueError(f"Visit {r['index']} guest projection excludes the independent refit")
         r["edge"] = tuple(map(str, interval))
         r["resolved_slot"] = aperture(interval) if r["classification"] == 2 else None
+        r["aligned_edge"] = tuple(str(x - 2 * LAUNCH_BIAS[phase % 3]) for x in interval)
         r["closing_half"] = right
         r["tap_intervals"] = {}
-        for name, stamp in zip(("entry", "first", "second", "terminal", "drain"),
-                               (r["entry"], *r["interior"], r["terminal"], r["drain"]), strict=True):
-            early = 2 * delta(stamp, r["opening"][2]) - left
+        taps = tuple(delta(stamp, r["opening"][2]) for stamp in
+                     (r["entry"], *r["interior"], r["terminal"], r["drain"]))
+        for name, tap in zip(TAPS, taps, strict=True):
+            early = 2 * tap - left
             r["tap_intervals"][name] = (early, early + 1)
-        r["residual"] = clocks - (392 + 30 * 28 + (0, 2, 1)[phase % 3])
+        r["residual"] = clocks - (1232 + LAUNCH_BIAS[phase % 3])
+        r["expected_excess"] = predicted = predict_excess(interval, phase) if slot < SLOTS else 0
+        r["timing_match"] = None if predicted is None else timing_matches(phase, left, clocks, taps, predicted)
+        if version == 2:
+            expected_guest = predict_excess(r["guest_edge"], phase) if slot < SLOTS else None
+            r["guest_expected_excess"] = expected_guest
+            guest_failed = expected_guest is not None and not timing_matches(phase, left, clocks, taps, expected_guest)
+            if guest_failed != bool(r["flags"] & BAD_APERTURE):
+                raise ValueError(f"Visit {r['index']} has an inconsistent guest aperture verdict")
+
+    if bool(group["flags"] & BAD_APERTURE) != any(r["flags"] & BAD_APERTURE for r in rows):
+        raise ValueError("SPA1 waveform flags disagree with its visits")
 
     pairs = []
     by_slot = {(r["slot"], r["automatic"]): r for r in rows}
@@ -187,7 +225,8 @@ def analyze(group, profile):
         same = enabled["resolved_slot"] is not None and enabled["resolved_slot"] == paused["resolved_slot"]
         pairs.append(dict(slot=slot, phase=slot % PHASES, enabled_edge=enabled["edge"], paused_edge=paused["edge"],
                           gap=str(gap), common_slot=enabled["resolved_slot"] if same else None,
-                          enabled=enabled["residual"], paused=paused["residual"]))
+                          enabled=enabled["residual"], paused=paused["residual"],
+                          enabled_expected=enabled["expected_excess"], paused_expected=paused["expected_excess"]))
     group["period_cpu"] = [str((4 * period + x) / 2) for x in training.rates]
     group["pairs"] = pairs
 
@@ -213,6 +252,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="require complete passing packets and refit the clock")
     args = parser.parse_args()
     packets = []
+    failures = []
     for path in args.packets:
         data = path.read_bytes()
         mailbox = None
@@ -220,20 +260,32 @@ def main():
             mailbox, data = decode_mailbox(data)
         packet = decode(data)
         if args.check:
-            if packet["flags"] or len(packet["groups"]) != 2 or (mailbox and (
+            if packet["flags"] & ~BAD_APERTURE or len(packet["groups"]) != 2 or (mailbox and (
                     mailbox["status"] or mailbox["id"] != 1457 or mailbox["parameter"] != packet["profile"] or
-                    not passing_result(mailbox))):
+                    passing_result(mailbox) != (packet["flags"] == 0))):
                 parser.error(f"{path}: unsuccessful SPA1 result ({packet['flags']:#x})")
-            for group, horizontal in zip(packet["groups"], (3093, 0x7FF), strict=True):
-                if group["horizontal"] != horizontal or group["leap"] != (horizontal << 16 | horizontal):
-                    parser.error(f"{path}: unexpected horizontal waveform")
-                analyze(group, packet["profile"])
+            try:
+                if bool(packet["flags"] & BAD_APERTURE) != any(g["flags"] & BAD_APERTURE for g in packet["groups"]):
+                    raise ValueError("SPA1 packet flags disagree with the waveforms")
+                for group, horizontal in zip(packet["groups"], (3093, 0x7FF), strict=True):
+                    if group["horizontal"] != horizontal or group["leap"] != (horizontal << 16 | horizontal):
+                        raise ValueError("Unexpected horizontal waveform")
+                    analyze(group, packet["profile"], packet["version"])
+                    failures.extend(dict(packet=str(path), horizontal=horizontal, visit=r["index"],
+                                         enabled=bool(r["automatic"]), edge=r["aligned_edge"],
+                                         expected=r["expected_excess"], observed=r["residual"])
+                                    for r in group["rows"] if r["timing_match"] is False)
+            except ValueError as error:
+                parser.error(f"{path}: {error}")
         packets.append(dict(path=str(path), mailbox=mailbox, **packet))
     output = {"packets": packets}
     if args.check:
         output["resolved_contrasts"] = resolved_contrasts(packets)
+        output["timing_failures"] = failures
     json.dump(output, sys.stdout, indent=2)
     print()
+    if failures:
+        parser.exit(1, f"SPA1: {len(failures)} resolved timing mismatches\n")
 
 
 if __name__ == "__main__":

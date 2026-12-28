@@ -11,7 +11,7 @@ enum {
     SPA_WITNESSES = 4, SPA_FORECAST = 768,
     SPA_EDGE_CLOCK = 420, SPA_QUIET_SHIFT = 900,
     SPA_RATE_SHIFT = 16, SPA_MIN_LEAD = 480,
-    SPA_BAD_GUARD = 0x4000, SPA_BAD_WITNESS = 0x8000,
+    SPA_BAD_GUARD = 0x4000, SPA_BAD_WITNESS = 0x8000, SPA_BAD_APERTURE = 0x10000,
 };
 enum { SPA_QUIET_CLASS = 1, SPA_CROSSING_CLASS };
 
@@ -224,6 +224,23 @@ static void spa_measure(struct spa_visit *r, const struct spa_group *g, const st
         r->flags |= STROBE_CONTEXT_BAD;
 }
 
+/* The independent projection encloses the edge in half PClocks. Align
+   to the quiet launch, then translate the periodic windows (-3, 3]
+   and (21, 24] to (0, 6] and (24, 27]. A closed bound that touches
+   both outcomes leaves the crossing ungraded. */
+static int spa_crossing_excess(int32_t lo, int32_t hi, unsigned bias)
+{
+    int32_t first = (lo - 2 * (int32_t)bias + 3) % 60;
+    if (first < 0)
+        first += 60;
+    const int32_t last = first + (hi - lo);
+    if ((first > 0 && last <= 6) || (first > 24 && last <= 27))
+        return 3;
+    if (!last || (first > 6 && last <= 24) || (first > 27 && last <= 60))
+        return 0;
+    return -1;
+}
+
 static void spa_grade(struct spa_visit *r, const struct spa_group *g, const struct local_bound *clock,
                       int64_t rate)
 {
@@ -257,13 +274,29 @@ static void spa_grade(struct spa_visit *r, const struct spa_group *g, const stru
     if (s->late - s->open[2] != entry[r->phase] || s->seed - s->late != 15 * SPA_TAP_FIRST ||
         s->gpr - r->terminal != 150)
         r->flags |= CBI_BAD_TIMING;
+
+    /* SFI1's register-only stream uses 30 PClocks per instruction. */
+    static const uint8_t bias[] = {0, 2, 1};
+    const unsigned launch_bias = bias[r->phase % 3];
+    const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + launch_bias;
     if (r->slot < SPA_SLOTS) {
         const int32_t before = 4 * (int32_t)(s->seed - s->open[2]);
         const int32_t after = 4 * (int32_t)(s->early - s->open[2]);
-        if (r->edge[0] <= before + 8 || r->edge[1] >= after - 8)
+        if (r->edge[0] <= before + 8 || r->edge[1] >= after - 8) {
             r->flags |= LOCAL_BAD_FIT;
-        else
-            r->classification = SPA_CROSSING_CLASS;
+            return;
+        }
+        r->classification = SPA_CROSSING_CLASS;
+        const int excess = spa_crossing_excess(r->edge[0], r->edge[1], launch_bias);
+        if (excess >= 0) {
+            /* Quantize the delayed cuts using the measured opening half.
+               Entry, tap 8 and the terminal-to-drain interval are checked above. */
+            const unsigned start = 89 + launch_bias + r->half + (unsigned)excess;
+            if (r->clocks != quiet + (unsigned)excess ||
+                s->early - s->open[2] != (start + 30 * SPA_TAP_SECOND) / 2 ||
+                r->terminal - s->open[2] != (start + 30 * SPA_TERMINAL_SLOT) / 2)
+                r->flags |= SPA_BAD_APERTURE;
+        }
         return;
     }
     if (r->edge[0] <= 2 * (int32_t)r->clocks + 8) {
@@ -272,10 +305,6 @@ static void spa_grade(struct spa_visit *r, const struct spa_group *g, const stru
     }
     r->classification = SPA_QUIET_CLASS;
 
-    /* SFI1's register-only stream uses 30 PClocks per instruction.
-       Apply the shared SCS1 launch bias and retain every Count cut. */
-    static const unsigned bias[] = {0, 2, 1};
-    const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + bias[r->phase % 3];
     if (r->clocks != quiet || s->early - s->seed != 15 * (SPA_TAP_SECOND - SPA_TAP_FIRST) ||
         r->terminal - s->early != 15 * (SPA_TERMINAL_SLOT - SPA_TAP_SECOND))
         r->flags |= CBI_BAD_TIMING;
@@ -332,7 +361,7 @@ static bool spa_waveform(struct spa_group *g, bool reverse, unsigned total)
         if (!r->automatic && recovery_start)
             while (TICKS_READ() - recovery_start < TICKS_FROM_MS(45)) {}
         g->flags |= r->flags;
-        if (r->flags)
+        if (r->flags & ~SPA_BAD_APERTURE)
             return false;
     }
 
@@ -341,7 +370,7 @@ static bool spa_waveform(struct spa_group *g, bool reverse, unsigned total)
         if (imem[i] != spa_body[i])
             g->flags |= SCR_BAD_CODE;
     refresh_vi_restore_horizontal(&saved);
-    return !g->flags;
+    return !(g->flags & ~SPA_BAD_APERTURE);
 }
 
 static void spa_capture(struct accu_result *result)
@@ -357,7 +386,7 @@ static void spa_capture(struct accu_result *result)
         p->h_sync[0] != p->h_sync[1] || p->leap[0] != p->leap[1] || ((p->ri[0] ^ p->ri[1]) & ~RI_BANK))
         p->flags |= SCR_BAD_RESTORE;
     if (result->kind != ACCU_FAULT)
-        accu_exact_scored(result, p->flags, CBI_BAD_TIMING);
+        accu_exact_scored(result, p->flags, CBI_BAD_TIMING | SPA_BAD_APERTURE);
     accu_probe_capture(PROBE_ID, p, offsetof(struct spa_packet, group) + p->groups * sizeof(struct spa_group));
 }
 
@@ -372,7 +401,7 @@ static void spa_run(struct accu_result *result, unsigned profile)
     struct spa_packet *const p = &SPA_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
     p->magic = SPA_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->profile = profile;
     p->elapsed = TICKS_READ();
     p->status[0] = C0_STATUS();
