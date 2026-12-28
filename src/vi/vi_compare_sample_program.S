@@ -526,3 +526,4 @@ mim_opcodes:
 #include "pi/cart_fetch_cursor_program.inc"
 #include "pi/cart_data_store_program.inc"
 #include "pi/cart_vi_store_program.inc"
+#include "pi/cart_sp_turn_gap_program.inc"

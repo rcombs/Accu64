@@ -79,7 +79,7 @@ static struct cvs_case cvs_describe(unsigned cell, bool masks)
     };
 }
 
-static bool cvs_cart(struct cvs_packet *p, const uint32_t *blocks, unsigned words, unsigned variants)
+static bool cvs_cart(uint32_t *rom, uint32_t *bias, const uint32_t *blocks, unsigned words, unsigned variants)
 {
     const unsigned span = 4 * words;
     const unsigned phys = accu_overlay_rom_span(blocks, span);
@@ -88,27 +88,28 @@ static bool cvs_cart(struct cvs_packet *p, const uint32_t *blocks, unsigned word
 
     /* The overlay's packed ROM position can move. Odd-16 copies give one
        page-zero entry per body, preserving every measured PI fetch offset. */
-    while (p->bias < CVS_STRIDE && ((phys + p->bias) & (CDS_PAGE - 1)))
-        p->bias += CVS_COPY;
-    if (p->bias >= CVS_STRIDE)
+    *bias = 0;
+    while (*bias < CVS_STRIDE && ((phys + *bias) & (CDS_PAGE - 1)))
+        *bias += CVS_COPY;
+    if (*bias >= CVS_STRIDE)
         return false;
-    p->rom = phys + p->bias;
+    *rom = phys + *bias;
     for (unsigned variant = 0; variant < variants; ++variant) {
         const unsigned offset = variant * CVS_STRIDE;
-        const volatile uint32_t *cart = (void *)(uintptr_t)(p->rom + offset + 0xa0000000u);
+        const volatile uint32_t *cart = (void *)(uintptr_t)(*rom + offset + 0xa0000000u);
         for (unsigned i = 0; i < CVS_COPY / 4; ++i)
-            if (cart[i] != blocks[(p->bias + offset) / 4 + i])
+            if (cart[i] != blocks[(*bias + offset) / 4 + i])
                 return false;
     }
     return true;
 }
 
-static unsigned cvs_inspect(const struct cvs_packet *p, struct cvs_row *r, struct cvs_case c)
+static unsigned cvs_inspect(struct cvs_row *r, unsigned origin, unsigned phase, unsigned writes)
 {
     const struct cvs_work *const w = &r->w;
     const uint32_t *const s = w->stamps;
     const unsigned half = s[1] - s[0] - 1, age = s[2] - w->edge[1];
-    if (!accu_count_phase_cycles(s, &r->clocks) || 2 * ((s[2] - p->origin) % 3) + half != c.phase ||
+    if (!accu_count_phase_cycles(s, &r->clocks) || 2 * ((s[2] - origin) % 3) + half != phase ||
         w->edge[1] - w->edge[0] > 128 || age < CDS_AGE || age > CDS_AGE + 128 ||
         (w->ri[0] & 0x30000) != 0x30000 || w->ri[0] != w->ri[1] ||
         w->after - w->edge[0] >= CDS_QUIET_LIMIT || w->after - s[5] > 128)
@@ -124,7 +125,7 @@ static unsigned cvs_inspect(const struct cvs_packet *p, struct cvs_row *r, struc
             return BAD_SAMPLE;
     for (unsigned i = 0; i < CVS_WORDS; ++i) {
         const bool written = i >= CPW_GUARDS && i < CPW_GUARDS + CVS_PAIRS &&
-                             (c.writes & (1u << (i - CPW_GUARDS)));
+                             (writes & (1u << (i - CPW_GUARDS)));
         const uint32_t expect = written ? w->expected[i - CPW_GUARDS] : cpw_seed(i);
         if (r->settled[i] != expect)
             return BAD_SAMPLE;
@@ -132,9 +133,8 @@ static unsigned cvs_inspect(const struct cvs_packet *p, struct cvs_row *r, struc
     return 0;
 }
 
-static void cvs_visit(const struct cvs_packet *p, struct cvs_row *r, struct cvs_case c, unsigned entry)
+static void cvs_seed(struct cvs_row *r, volatile uint32_t *target)
 {
-    volatile uint32_t *const target = cpw_sink(!c.dmem);
     volatile uint32_t *const sink = target - CPW_GUARDS;
     const volatile uint32_t *const status = (void *)0xa4040010;
     for (unsigned i = 0; i < CVS_WORDS; ++i)
@@ -143,13 +143,12 @@ static void cvs_visit(const struct cvs_packet *p, struct cvs_row *r, struct cvs_
     r->mi[0] = *pending;
     r->pi[0] = *PI_STATUS;
     r->sp[0] = *status;
+}
 
-    CVS_LIVE = (struct cvs_work){.entry = entry, .origin = p->origin, .phase = c.phase};
-    for (unsigned i = 0; i < CVS_PAIRS; ++i) {
-        const unsigned reg = c.reg == CVS_MIXED ? i : c.reg;
-        CVS_LIVE.addr[i] = cvs_regs[reg];
-        CVS_LIVE.expected[i] = reg == CVS_REGS - 1 ? r->pi[0] : p->vi_live[reg];
-    }
+static void cvs_measure(struct cvs_row *r, volatile uint32_t *target)
+{
+    const volatile uint32_t *const sink = target - CPW_GUARDS;
+    const volatile uint32_t *const status = (void *)0xa4040010;
     ((void (*)(struct cvs_work *, volatile uint32_t *))CPW_CODE)(&CVS_LIVE, target);
 
     r->w = CVS_LIVE;
@@ -159,7 +158,20 @@ static void cvs_visit(const struct cvs_packet *p, struct cvs_row *r, struct cvs_
     r->sp[1] = *status;
     for (unsigned i = 0; i < CVS_WORDS; ++i)
         r->settled[i] = sink[i];
-    r->flags = cvs_inspect(p, r, c);
+}
+
+static void cvs_visit(const struct cvs_packet *p, struct cvs_row *r, struct cvs_case c, unsigned entry)
+{
+    volatile uint32_t *const target = cpw_sink(!c.dmem);
+    cvs_seed(r, target);
+    CVS_LIVE = (struct cvs_work){.entry = entry, .origin = p->origin, .phase = c.phase};
+    for (unsigned i = 0; i < CVS_PAIRS; ++i) {
+        const unsigned reg = c.reg == CVS_MIXED ? i : c.reg;
+        CVS_LIVE.addr[i] = cvs_regs[reg];
+        CVS_LIVE.expected[i] = reg == CVS_REGS - 1 ? r->pi[0] : p->vi_live[reg];
+    }
+    cvs_measure(r, target);
+    r->flags = cvs_inspect(r, p->origin, c.phase, c.writes);
 }
 
 static const struct cvs_row *cvs_row(const struct cvs_packet *p, unsigned cell)
@@ -168,12 +180,12 @@ static const struct cvs_row *cvs_row(const struct cvs_packet *p, unsigned cell)
     return &p->rows[reverse ? p->expected - 1 - cell : cell];
 }
 
-static bool cvs_aperture(const struct cvs_packet *p, unsigned first, unsigned arms)
+static bool cvs_aperture(const struct cvs_row *rows, int stride, unsigned arms)
 {
     uint32_t lo = 0, hi = UINT32_MAX;
-    const uint32_t ri = cvs_row(p, first)->w.ri[0];
+    const uint32_t ri = rows->w.ri[0];
     for (unsigned arm = 0; arm < arms; ++arm) {
-        const struct cvs_work *w = &cvs_row(p, first + arm * CPW_PHASES)->w;
+        const struct cvs_work *w = &rows[(int)arm * stride].w;
         const uint32_t lower = w->stamps[2] - w->edge[1], upper = w->stamps[2] - w->edge[0];
         if (w->ri[0] != ri)
             return false;
@@ -183,6 +195,11 @@ static bool cvs_aperture(const struct cvs_packet *p, unsigned first, unsigned ar
             hi = upper;
     }
     return lo <= hi;
+}
+
+static bool cvs_reverse(const struct cvs_packet *p)
+{
+    return p->profile == CVS_REVERSE || p->profile == CWM_REVERSE;
 }
 
 static void cvs_score(struct accu_result *result, const struct cvs_packet *p, unsigned first)
@@ -287,7 +304,8 @@ static void cvs_capture(struct accu_result *result)
     if (!p->flags)
         for (unsigned group = 0; group < p->expected; group += arms * CPW_PHASES)
             for (unsigned phase = 0; phase < CPW_PHASES; ++phase)
-                if (!cvs_aperture(p, group + phase, arms))
+                if (!cvs_aperture(cvs_row(p, group + phase),
+                                  cvs_reverse(p) ? -CPW_PHASES : CPW_PHASES, arms))
                     p->flags |= BAD_FIT;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
@@ -345,7 +363,7 @@ static void cvs_run(struct accu_result *result, unsigned profile)
     const unsigned bytes = 4 * (cvs_runner_end - cvs_runner);
     if (bytes > CPW_COPY_OFF || memcmp(p->vi_live, cvs_video, sizeof cvs_video) || vi[9] || vi[10] != CVS_EMPTY ||
         memcmp(p->timing[1], cds_dom1, sizeof cds_dom1) ||
-        !cvs_cart(p, blocks, blocks_end - blocks, masks ? CWM_VARIANTS : CVS_VARIANTS) ||
+        !cvs_cart(&p->rom, &p->bias, blocks, blocks_end - blocks, masks ? CWM_VARIANTS : CVS_VARIANTS) ||
         !accu_rdp_entry_phase(&p->origin)) {
         p->flags = BAD_SETUP;
         return;
@@ -354,7 +372,7 @@ static void cvs_run(struct accu_result *result, unsigned profile)
                    p->identity.firmware_revision == 2;
     accu_install_code((void *)CPW_CODE, cvs_runner, bytes);
 
-    const bool reverse = profile == CVS_REVERSE || profile == CWM_REVERSE;
+    const bool reverse = cvs_reverse(p);
     const unsigned cached = CPW_CODE + CPW_COPY_OFF;
     for (unsigned i = 0; i < p->expected; i += CPW_PHASES) {
         const unsigned k = reverse ? p->expected - 1 - i : i;

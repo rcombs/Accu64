@@ -27,6 +27,25 @@ CACHED = 0x801a6400
 DOM1 = (0x40, 0x12, 7, 3)
 
 
+def decode_rows(data, plan, reverse, tag):
+    rows = []
+    for i, w in enumerate(ROW.iter_unpack(data)):
+        cell, errors, clocks = w[:3]
+        if cell != (len(plan) - 1 - i if reverse else i):
+            raise ValueError(f"Unexpected {tag} visit {i}")
+        stamps, taps, edge, ri = w[30:36], w[36:38], w[38:40], w[40:42]
+        rows.append(dict(
+            cell=cell, flags=errors, clocks=clocks, **plan[cell],
+            beam=w[3:5], mi=w[5:7], pi=w[7:9], sp=w[9:11], settled=w[11:19],
+            entry=w[19], origin=w[20], phase_input=w[21], addresses=w[22:26], expected=w[26:30],
+            stamps=stamps, taps=taps, edge=edge, ri=ri, after=w[42], reads=w[43:47],
+            bank_age=(relative(stamps[2], edge[1]), relative(stamps[2], edge[0])),
+            end_age=relative(w[42], edge[0]), entry_count=relative(taps[0], stamps[2]),
+            body_count=relative(taps[1], taps[0]), return_count=relative(stamps[3], taps[1]),
+        ))
+    return rows
+
+
 def decode_packet(data, tag, profiles, plan):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -41,21 +60,7 @@ def decode_packet(data, tag, profiles, plan):
             or complete > expected or stride != ROW.size or len(data) != HEADER.size + complete * stride
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError(f"Invalid {tag} layout or selector")
-    rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        cell, errors, clocks = w[:3]
-        if cell != (i if profile == profiles[0] else expected - 1 - i):
-            raise ValueError(f"Unexpected {tag} visit {i}")
-        stamps, taps, edge, ri = w[30:36], w[36:38], w[38:40], w[40:42]
-        rows.append(dict(
-            cell=cell, flags=errors, clocks=clocks, **plan[cell],
-            beam=w[3:5], mi=w[5:7], pi=w[7:9], sp=w[9:11], settled=w[11:19],
-            entry=w[19], origin=w[20], phase_input=w[21], addresses=w[22:26], expected=w[26:30],
-            stamps=stamps, taps=taps, edge=edge, ri=ri, after=w[42], reads=w[43:47],
-            bank_age=(relative(stamps[2], edge[1]), relative(stamps[2], edge[0])),
-            end_age=relative(w[42], edge[0]), entry_count=relative(taps[0], stamps[2]),
-            body_count=relative(taps[1], taps[0]), return_count=relative(stamps[3], taps[1]),
-        ))
+    rows = decode_rows(data[HEADER.size:], plan, profile != profiles[0], tag)
     return dict(version=version, profile=profile, expected=expected, complete=complete, flags=flags,
                 rom=rom, bias=bias, origin=origin, qualified=qualified, vi=tuple(extra[:5]),
                 identity=tuple(extra[5:10]), timing=tuple(tuple(extra[k:k + 8]) for k in (10, 18, 26)),
