@@ -2694,6 +2694,53 @@ python3 -B tools/check_ifetch_sp_local_strobe.py forward/mailbox.bin reverse/mai
 
 [Original-console qualification](qualification/memory-map.md#scl1-local-refresh-clock-at-sp-fetch)
 
+#### Boot-shaped CPU copy loops in halted DMEM
+
+#1457 selectors `0x84` and `0x88` run DCC1 in opposite orders after
+the standard cold loader. The four-slot body at `0xa4000840` executes an
+aligned LW, an immediately dependent SW, a branch, and the pointer
+increment in its delay slot. ALU, LW-only, and SW-only controls retain
+the instruction addresses. Each runs 1, 2, 4, 8 and 10 trips. The
+five-slot body uses the same address and adds a separate source
+increment for the local and cartridge walks.
+
+The normal loader's live DMEM range overlaps the scope's code and
+buffers, so this cold scope measures after RDRAM training. It records
+the original first IPL3 stamp and reset bracket. The code, source
+`0xa4000100`, and destination `0xa4000a80` occupy disjoint DMEM ranges.
+The cartridge walk starts at offset `0x40` in its 512-byte PI page.
+Three guarded 336-word visits cover the 1,008-word source range. The
+short prefixes straddle the first page boundary, and the `0x1f8` source
+control moves it to the third trip. Domain 1 uses the SCS1 timing tuple.
+
+The warmed SCR caller launches from rising BANK at two ages with
+H_SYNC and both leap values at 4,095. VI crosses an empty field and
+stays stopped. Six DPC-relative phases give both Count halves. Three
+earlier BANK brackets and the launch bracket bound the active refresh
+period, with a held-out BANK transition after the loop. RI sampling
+stays outside the timed body. The cached opening and closing triplets
+resolve the outer interval in CPU clocks. The single DMEM entry,
+terminal and post-SYNC taps retain both possible halves and separate
+the enclosing observer and drain costs from the loop slope.
+
+The ROM grades the short four-slot slopes within each opening phase
+when the complete measured window precedes the earliest next BANK
+edge. It checks 120, 147, 123 and 150 CPU clocks per added trip for
+ALU, LW-only, SW-only and dependent copy respectively. The cartridge
+walk and horizontal-turn effects remain observations. Each visit
+checks the loaded or synthesized word, the entire source and
+destination ranges, the surrounding canaries, and the installed
+instruction image.
+
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dcc-forward.z64 1457 84
+python3 -B tools/scope_mailbox.py select accu64.z64 dcc-reverse.z64 1457 88
+python3 -B tools/check_ifetch_dmem_copy.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
 #### Fitted refresh slots near the end of the IMEM loop
 
 Cold #1457 selectors `0x6c` and `0x70` run SLE1 in reciprocal order.
