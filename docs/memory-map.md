@@ -2402,6 +2402,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-copy-reverse.z64 1457 48
 python3 -B tools/check_ifetch_sp_copy.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
 ```
 
+#### Runtime PI word slopes
+
+PWL1 (#4054) runs the SCS1 seven-instruction loop at the same
+halted DMEM and IMEM addresses and at cached RDRAM `0x801ea800`.
+The caller, cartridge source and DMEM destination stay fixed
+across the treatments. It uses the normal ROM header and
+programs PI Domain 1 LAT/PWD to `40/12`, `50/12`, `40/1a`
+and `50/1a` (hex), at PGS/RLS `7/3`. Each tuple is read back
+while PI is idle. Cleanup restores all four original settings.
+
+Default runs 96 visits at one guarded opening. It crosses
+each PI tuple and execution site with 4 and 16 trips of ALU
+only, cart LW, local SW or dependent LW followed by SW. The
+ROM grades enclosing CPU clocks at each length, including
+the fixed cost. Cart-load timing is scored on SummerCart64
+firmware 2.20.2, the calibrated cartridge path. Payload,
+destination guards, drain, the opening and the local controls
+are checked independently of the cartridge timing.
+
+Cold selectors `0x01` and `0x02` run the 1,350 visits in
+opposite orders. They add all six DPC-origin launch phases,
+independent LW and SW, LAT `41`, and 1- and 64-trip cuts at
+opposite halves of Count. The crossing run starts 128 bytes
+before a 512-byte PI page boundary and has a same-length
+aligned control. Refresh stays enabled. The RI bracket places
+the opening relative to the same rising BANK transition, and
+the caller records Count triplets around the body. The decoder
+reports first-trip cost, intercepts, 4–16 and 16–64 slopes,
+and signed single-factor and combined contrasts. Timing at
+one and 64 trips, at the page boundary and with the odd LAT
+remains observational.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pi-words-a.z64 4054 1
+python3 -B tools/scope_mailbox.py select accu64.z64 pi-words-b.z64 4054 2
+python3 -B tools/check_pi_word_slopes.py forward/mailbox.bin --check --compare reverse/mailbox.bin
+```
+
 #### Adjacent SP store and cartridge word read
 
 Cold #1457 selectors `0x74` and `0x78` run SAC1 in reciprocal
