@@ -1115,7 +1115,10 @@ matching scope footer. It is excluded from Default and ALL.
 Select `0x01` for a no-watch reset with CPU interrupts
 masked and Cause.IP4 polled. Select `0x02` to use the SDK's
 PRE-NMI handler. Select `0x03` for a local application watch
-rehearsal with no physical Reset.
+rehearsal with no physical Reset. Select `0x04` for the
+first IPL1 SP_STATUS load, `0x05` for a return-only call
+in the stock IPL2 IMEM copy, or `0x06` for one unsigned
+multiply call in that same copy.
 
 The reset modes blank VI, verify halted SP and idle DMA, and
 emit `ACCU64/1 RITREADY` with a generation token. The attended
@@ -1142,16 +1145,33 @@ reads Count. It records Cause, EPC and Status, disarms the
 watch and returns to the authored load. The ROM checks
 that the read completed and that the vector and watch
 registers were restored. The VR4300 routes NMI through the
-fixed bootstrap vector with BEV and ERL set. RIT1 keeps
-WatchLo disabled in the reset modes. This confines the
-timing observer to the application watch rehearsal and the
-low-memory reset witnesses. [VR4300 User's Manual §§6.4.6 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=185) ·
+fixed bootstrap vector with BEV and ERL set. IPL1 clears both before
+its first SP_STATUS read, so `0x04` can capture that Watch at the
+regular exception vector. The handler reads Count before any store,
+records Cause, EPC, Status and Config, clears WatchLo, and resumes
+at the interrupted EPC. The original `0x01` and `0x02` arms keep
+Watch disabled. [VR4300 User's Manual §§6.4.6 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=185) ·
 [Nintendo's PRE-NMI sequence](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-05.html)
+
+The call visits take the Watch on IPL2's first DPC_STATUS load after
+the stock PIF ROM lock write. They use the existing uncached IMEM
+copy and one fixed uncached RDRAM caller. The control branches directly
+to the same routine's return instruction. The active visit enters
+the unsigned multiply leaf with fixed synthetic operands and guarded
+RDRAM result words. The caller saves the registers the leaf can modify,
+including HI and LO. Count brackets the call through the first
+return instruction in the caller. This aperture includes instruction
+fetch and publication stores. Its elapsed Count is an observation
+under the fixture's documented setup. It does not time the original
+boot call or the IMEM copy. [IPL1 and IPL2 sequencing and arithmetic ABI](https://github.com/decompals/N64-IPL/blob/main/src/pifrom.s)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-watch.z64 4057 3
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-reset-watch.z64 4057 4
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-return.z64 4057 5
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-mult.z64 4057 6
 python3 -B tools/check_reset_timing.py mailbox.bin
 ```
 
