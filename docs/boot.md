@@ -1056,6 +1056,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cold-absent.z64 1355 3b
 python3 -B tools/check_boot_sp_absent_read.py forward/mailbox.bin reverse/mailbox.bin
 ~~~
 
+#### Store-to-load word alias
+
+The BST1 word-alias scope keeps the ten-group buffered loop at
+`0xa4000428` and runs during the same pre-AUTO first-chip window.
+Cold #1355 `3d` and `3e` use the low word of the read beat in
+forward and reverse order. Selectors `3f` and `40` use the high
+word. Each cartridge captures 24 visits. In each lane, the load
+address stays fixed as the store changes location.
+
+| LW lane | LW physical | Same-word SW | Other word in beat | Same lane in other beat |
+| --- | --- | --- | --- | --- |
+| Low | `0x001ff808` | `0x001ff808` | `0x001ff80c` | `0x001ff800` |
+| High | `0x001ff80c` | `0x001ff80c` | `0x001ff808` | `0x001ff804` |
+
+The two beats sit in the same aligned 2 KiB page. Every placement
+runs the register sham, SW only, LW only and SW/LW, both adjacent
+and with an independent instruction between the two operations.
+The loop length stays fixed. Each quartet starts with the same four
+distinct RAM words. The read-only arms get the original loaded
+word and the overlapping pair gets the stored word. A branch delay
+slot checks each result and the later backing reads check the first
+store and all untouched words. The high guard at `0x001ff810` serves
+as the fixed dependent read after the body in every arm.
+
+The opening Count has two independent instructions ahead of the SW
+slot. The packet retains the pre-call Count, both body endpoints,
+the drain interval and the surrounding RI and RCP state. The ROM
+grades the data, guards and bracket order. Elapsed Count and the
+signed SW/LW interaction `both − SW − LW + sham` are observations
+within each lane, gap and boot. The pre-AUTO setup has no resolved
+sub-Count origin. The word-alias cartridges use the existing mode 4
+diagnostic loader. Ordinary startup keeps the stock path and the
+`36` selector remains the diagnostic's state-only control.
+[VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+· [§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-low-forward.z64 1355 3d
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-low-reverse.z64 1355 3e
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-high-forward.z64 1355 3f
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-high-reverse.z64 1355 40
+python3 -B tools/check_boot_sp_data_turns.py cold-low-forward/mailbox.bin cold-low-reverse/mailbox.bin
+~~~
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
