@@ -1519,8 +1519,9 @@ DMEM peer groups at the two other gaps, and both 32-round
 same-address groups with no gap bracket nine BANK changes.
 They count skipped horizontal opportunities when
 projecting the brackets onto the launch opportunity. All six arms
-in each refined group use a 396-Count lead from the
-center of the intersected bracket. Each visit primes the copied
+use the same lead from the center of the intersected bracket.
+The refined zero-gap groups use 399 Count. The one- and four-gap
+refined groups use 396 Count. Each visit primes the copied
 launch path. The deadline poll and jump to the SP body fit in one
 instruction-cache line.
 The packet retains the observed BANK brackets, launch-gate releases
