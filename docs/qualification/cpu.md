@@ -9556,3 +9556,43 @@ The original packets and outer failures are archived. The decoder now
 requires the outer ROM verdict for `--check`.
 
 [Fixture and result interpretation](../cpu.md#watch-entry-and-eret-return-from-sp-imem) · [Validation archive](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-return-brackets-f30f0b9b100d-scoped/README.md>)
+
+### IWR1 Watch timing grade and closing-store gap
+
+A successor to the observational packet grades adjacent Watch entry at
+3 Count and the original uncached-closing two-hit brackets at 159–160
+and 549–550 Count from IMEM, and 10 and 23 Count from cached RDRAM.
+The foreground gap sweep grades 3, 18, 33 and 48 Count for IMEM and the
+corresponding cached brackets of 3, 3–4, 4 and 4–5 Count, covering the
+two Count halves. One original-console scout measured 160 Count in the
+short IMEM train, with all guards passing. The provisional grade had
+allowed only 159. The final two-value band covers the earlier captures
+and that opening.
+
+Selectors 0–7 passed all 340 visits on eight independent cold direct-SC64
+boots. The launch stamps cover all six measured CPU/RCP phases across
+the matrix. The scoped archive retains each row's Count opening,
+launch-half witness, RI edge, data and verdict. The earlier Mupen m529
+failed all 28 adjacent entries and four original two-hit checks on
+selector 0, and all 44 entry grades on selector 2. The corrected m534
+passed both exact ROMs.
+
+| Closing NOPs | Uncached minus register, direct return | Uncached minus register, two-hit short | Uncached minus register, two-hit long |
+| ---: | ---: | ---: | ---: |
+| 0 | +4 to +5 | +4 | +4 to +5 |
+| 2 | +3 | +3 | +3 |
+| 4 | +3 | +2 | +2 |
+| 8 | 0 | 0 | 0 |
+
+These signed Count contrasts pair arms in the same selector at equal
+measured launch phase and opening DPC Count residue. Direct return
+ends at the first resumed Count. The two-hit train ends at the second
+Watch entry after the reissued store. Cached-hit closing matches the
+register slot in every available phase-matched pair. The two-hit
+uncached-store effect has decayed to zero by eight extra NOPs even
+though Watch entry still costs 3 Count. Both phases of the preceding
+launch stamp are measured. The first-leave Count half and the precise
+write handoff edge remain unresolved. The padded-return contrasts are
+observational.
+
+[Scoped ROMs, packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-timing-grade-89fcec3d834d-scoped/README.md>)
