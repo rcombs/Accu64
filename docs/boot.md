@@ -982,6 +982,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 bst-idle.z64 1355 36
 python3 -B tools/check_boot_sp_data_turns.py forward/mailbox.bin reverse/mailbox.bin idle/mailbox.bin
 ~~~
 
+#### Factored store and load slots
+
+The BST1 factorial extension uses cold #1355 `37` and `38` for
+installed RDRAM and `39` and `3a` for local DMEM. The second
+selector in each pair reverses the visit order. The guard words,
+calibrated first-chip scratch and halted-SP DMEM execution site are
+the same as BST1. The normal diagnostic MODE and RI witnesses and
+the `36` state-only control still use the pre-AUTO boundary.
+
+The sweep independently enables the first SW, the LW and both
+trailing SWs. It runs all eight combinations for one and ten groups
+with input `0x3956a7c8`. Register instructions occupy disabled
+slots. The load-only combinations prefill +4 with the expected
+word. The dependency check in the branch delay slot and the ordered
+drain remain fixed. A separate LW +0 drains each body that
+uses memory. The all-register arm has a register drain.
+
+The main sweep places two inert fetches between the opening MFC0
+and the first operation. Companion cases preserve BST1's adjacent
+opening for the register-only, lone SW and full group. Moving the
+independent group slot ahead of LW gives the one-slot gap arm for
+the SW/LW pair and the full group. All cases retain the same loop
+slot count and branch sites. The packet carries the pre-call Count,
+opening, completion and separate drain cuts. The observed interval
+from the pre-call tap includes dispatch into DMEM.
+
+The decoder publishes signed marginal and interaction terms within
+each boot and visit order. It flags comparisons that cross the memory
+and register drain paths. The qualified ROM grades the data, state
+and timestamp order. Elapsed Count and signed timing remain
+observations because the pre-AUTO CPU/RCP subphase is unresolved.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-factor-ram.z64 1355 37
+python3 -B tools/scope_mailbox.py select accu64.z64 bst-factor-local.z64 1355 39
+python3 -B tools/check_boot_sp_data_turns.py ram/mailbox.bin local/mailbox.bin
+~~~
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
