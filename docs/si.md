@@ -4098,3 +4098,57 @@ python3 -B tools/check_si_parser_padding.py --check mailbox.bin
 ```
 
 [Console qualification](qualification/si.md#ppc1-padding-and-pointer-carry)
+
+### Four-instruction SI polling and direct-word recovery
+
+On-demand #4059 (SLR1) keeps the PIF command byte untouched. It
+uses an ordinary dependent read from `0xbfc007c8` as its serial
+reference and changes only the data word at `0xbfc007c4`. The
+guarded fixture preserves the other 15 words, SI_DRAM_ADDR, SI_ERROR,
+and the incoming SI interrupt mask. It verifies fresh MI.SI on the
+store visits, acknowledges the interrupt, and checks restoration.
+The scope runs after boot on NTSC, with automatic refresh enabled,
+VI stopped after an empty field, and the SP halted.
+
+The same copied CPU worker runs from warmed cached RDRAM and from
+halted SP IMEM. The store opening and SI_STATUS poll use fixed
+offsets in each copy. Three or seven issue slots separate the store
+from the first SI_STATUS load. The loop contains one load, the
+IO_BUSY bit test, a branch, and a register-only increment in the
+delay slot. A bounded signed counter protects against lack of
+progress. Separate visits capture the first raw status, one already
+idle poll, four forced idle polls, and a register-only no-poll arm.
+The fixed-count visits preserve the four-opcode body.
+
+The ROM grades the difference from one to four idle polls at 40–41
+Count for cached code or 211–212 Count for IMEM. It uses the matched
+single idle poll as the opening control for each active loop. Subsequent
+polls are charged 27 CPU clocks in cached code and 141 in IMEM, with
+an allowance for the first response and Count quantization. The phase
+and opening must match before this comparison. Poll counts, reply
+ages and the earliest raw status tap remain independent observations.
+
+After the last status access, the direct reply is a dependent LW
+with 21, 22, 23 or 64 register-only slots in the preceding train.
+The reply has a fixed PC. Report the opening and close both from
+the original data-word reference and relative to the last status
+return marker. That Count marker follows status return. It leaves
+the instant of IO_BUSY deassertion within the polling aperture.
+Raw MI.SI is a separate post-drain observation.
+
+Selectors `0` and `1` reverse the complete visit order. Selector
+`1` also staggers the store target by one CPU clock. The packet
+records the fresh RI BANK bracket, the original Count triplet
+and its half relative to the guarded DPC origin, and the actual
+store bracket. The individual uncached-worker Count samples leave
+their halves unresolved. Treat the initial 156, 384 and 8,400
+Count settings as requested ages. Use realized brackets to compare
+arms and to distinguish a moved status observation from a moved
+absolute reply. [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) · [Uncached access, §12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 loop-release.z64 4059 0
+python3 -B tools/check_si_loop_release.py mailbox.bin --table --check
+```
+
+[Console qualification](qualification/si.md#si-four-instruction-loop-release-and-direct-word-recovery)
