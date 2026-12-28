@@ -6,6 +6,8 @@
     .globl pzt_irq,pzt_fallback,pzt_stream
     .globl pzt_warm_limit,pzt_open_route,pzt_mark
     .globl pzt_turn,pzt_turn_early2,pzt_turn_early1,pzt_turn_slot,pzt_turn_save,pzt_turn_end,pzt_turn_lw
+    .globl pzt_line_start,pzt_line_ready,pzt_register_bank,pzt_register_bank_end
+    .globl pzt_seed_value,pzt_load_register_value
 
 pzt_image:
     /* Same scratch footprint and entry convention as PZF1. Warm
@@ -27,7 +29,7 @@ pzt_image:
     sltu    $t2,$t0,$t1
     bnez    $t2,1b
      nop
-    pzf_begin pzt_end-pzt_image,.Lpzt_restore,pzt_warm_limit
+    pzf_begin pzt_end-pzt_image,.Lpzt_restore,pzt_warm_limit,pzt_line_start,pzt_line_ready
 
     /* Follow the same settled PIF RAM anchor. Read RI close to
        launch and place the six fixed opening cuts after that read.
@@ -41,6 +43,7 @@ pzt_image:
     sw      $v1,PZT_RI($a0)
     lui     $ra,%hi(PRR_CODE+pzt_return-pzt_image)
     addiu   $ra,$ra,%lo(PRR_CODE+pzt_return-pzt_image)
+pzt_seed_value:
     li      $s5,PZT_SEED
     lui     $v0,%hi(PRR_CODE+.Lpzt_pad_end-pzt_image)
     addiu   $v0,$v0,%lo(PRR_CODE+.Lpzt_pad_end-pzt_image)
@@ -156,6 +159,17 @@ pzt_store:
     sw      $s5,0($a2)
 pzt_sham:
     or      $s5,$s5,$zero
+pzt_load_register_value:
+    lw      $s5,PZT_REGISTER_VALUE($a0)
+    nop
+
+    /* Copy over the beam poll in the stopped-VI profile. A timeout
+       leaves equal endpoints, which the guest reports as invalid. */
+pzt_register_bank:
+    sru_refresh_poll 2048
+    move    $t0,$v0
+    move    $t5,$t7
+pzt_register_bank_end:
 
     .balign 32
 pzt_irq:

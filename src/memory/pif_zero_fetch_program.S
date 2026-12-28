@@ -24,7 +24,7 @@
     sw      \last,\offset+8($a0)
     .endm
 
-    .macro pzf_begin bytes,restore,warm_limit=
+    .macro pzf_begin bytes,restore,warm_limit=,line_start=,line_ready=
     daddiu  $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -76,6 +76,9 @@
     /* VI remains blank with its line clock enabled. Bracket a fresh
        full-line transition away from field wrap, then use Count only
        through the anchor and measured return. */
+    .ifnb \line_start
+\line_start:
+    .endif
     lui     $t2,0xa440
     mfc0    $t0,$9
     move    $t7,$t0
@@ -104,6 +107,9 @@
     b       \restore
      nop
 .Lline_ready\@:
+    .ifnb \line_ready
+\line_ready:
+    .endif
     sw      $t0,PZF_LINE($a0)
     sw      $t5,PZF_LINE+4($a0)
     lw      $t8,PZF_LINE_LEAD($a0)
