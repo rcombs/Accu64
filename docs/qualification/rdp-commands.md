@@ -4086,3 +4086,53 @@ test END. The addressed request SHA-256 is
 `0346b4857e8556321fbc47355eef29b4318848be09bc92fba71352ee93a880f4`.
 The exact ROMs, raw packets, joint apertures and signed comparisons
 are under `Accu64Validation/runs/dro-independent-publication-0346b4857e85-scoped/`.
+
+### Qualified DRO2 grades and DRO3 write isolation
+
+[Fixture and selectors](../rdp.md#dro3-ram-write-and-early-freeze-isolation)
+
+DRO2 keeps the original capture layout. The renewed phase-0 scopes
+score the CPU opening, the Count return or cached-tail contrast, and
+CURRENT after an ordered read. The two renewed direct-SC64 selectors
+each passed 704 visits. Within the qualified SP release bracket,
+slots 248, 256/264 and 284 require the primed cursor, START and terminal
+cursor respectively. The earlier release-to-offer brackets are 184–188
+Count from issue and 169–173 from the SP_STATUS read close. A shifted
+slot-256 tap remains an observation. Slot 272 accepts START or terminal
+CURRENT for a real range without a frequency requirement. The raw
+packet retains setup flags independently of the final grade.
+
+The safe DRO3 matrix holds the RI load at the original PC and uses the
+same Count and BANK gates. Two independent direct-SC64 boots passed
+160 visits each. These real-minus-empty contrasts, in Count,
+repeat in both BANK directions and visit orders, with either initially
+idle or pre-frozen DPC and the timed FREEZE store.
+
+| Write treatment | Gap 0 | Gap 32 |
+| --- | ---: | ---: |
+| Register sham | +2 | 0 |
+| Same 2 KiB page | +9 | +9 |
+| Adjacent page in the same 1 MiB interval | +12 | +12 |
+| Same page, write shifted two slots later | — | +3 |
+| Adjacent page, write shifted two slots later | — | +7 |
+
+For pre-frozen empty offers, the timed FREEZE adds +5 Count over the
+sham, with a zero contrast at gap 32 when the RAM write also uses a
+sham. This establishes a separate FREEZE-related contribution to the
+CPU's empty-range timing. The larger real-minus-empty delay depends on
+the store's address and issue slot. These apertures leave the exact
+write-buffer and RDRAM grant clocks unresolved.
+
+The exploratory real FREEZE-sham visits stalled at START and passed
+END during recovery, including with a post-read safety FREEZE and a
+pre-armed FREEZE. The failing packets are retained. The qualified
+FREEZE-sham comparisons use pre-frozen empty offers. The original
+DRO1 timing grade remains active. The full DRO1 and RFC1 holdouts
+passed and the compact #2492 Default check matched in 71.426 ms from
+USB RUN to test END.
+
+The addressed request SHA-256 is
+`7eb54af193e8237625d3ea0c33be2ce5d35becdeda16b0a7e1e8b5ac37c2a672`.
+Exact ROMs, qualified and exploratory packets, and pinned native
+comparisons are under
+`Accu64Validation/runs/dro-ordered-write-isolation-7eb54af193e8-scoped/`.
