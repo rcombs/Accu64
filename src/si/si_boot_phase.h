@@ -24,6 +24,11 @@
 struct accu_result;
 extern const struct accu_test_service service_559;
 void accu_si_boot_phase_result(struct accu_result *);
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include <stddef.h>
+#include <stdint.h>
+size_t accu_si_boot_phase_copy(void *out, uint32_t handoff, unsigned *failed);
+#endif
 #endif
 
 #endif

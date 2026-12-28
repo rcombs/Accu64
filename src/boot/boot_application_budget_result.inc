@@ -2,6 +2,9 @@
    application-side trace. Device durations and training choices are
    measurements. Grade chronology and the decisions made from this boot. */
 #include "boot_preclear_forecast.inc"
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "si/si_boot_phase.h"
+#endif
 
 struct count_budget_report {
     struct count_divider_report base;
@@ -22,8 +25,8 @@ struct count_cache_drain_report {
 
 enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072,
        BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288,
-       BAD_BUDGET_CACHE_DRAIN = 1048576 };
-_Static_assert(sizeof(struct count_cache_drain_report) <= ACCU_probe_packet_BYTES &&
+       BAD_BUDGET_CACHE_DRAIN = 1048576, BAD_BUDGET_SI = 2097152 };
+_Static_assert(sizeof(struct count_cache_drain_report) + 864 <= ACCU_probe_packet_BYTES &&
                offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
                offsetof(struct count_cache_drain_report, cache) == sizeof(struct count_preclear_report),
                "Each BCD1 diagnostic extends its predecessor's layout");
@@ -270,8 +273,17 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         if (!budget_cache_drain_valid(b, &extended->cache))
             failed |= BAD_BUDGET_CACHE_DRAIN;
     }
+    size_t size = cache_drain ? sizeof *extended : preclear ? sizeof *full : sizeof *packet;
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (profile == ACCU_IPL3_CACHE_DRAIN_NOW) {
+        unsigned serial_faults;
+        packet->base.version = 10;
+        size += accu_si_boot_phase_copy(extended + 1, b->handoff, &serial_faults);
+        if (serial_faults)
+            failed |= BAD_BUDGET_SI;
+    }
+#endif
     packet->base.failed = failed;
-    const size_t size = cache_drain ? sizeof *extended : preclear ? sizeof *full : sizeof *packet;
     data_cache_hit_writeback(packet, size);
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, packet, size);
     accu_exact(result, failed, 0);

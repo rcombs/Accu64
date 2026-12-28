@@ -218,8 +218,15 @@ static void score(struct accu_result *result)
 static void capture(void)
 {
     struct accu_scope_selection selection;
-    if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
-        selection.id != SI_COMPLETION_OWNER || (selection.parameter != SI_BOOT_PHASE_SCOPE &&
+    if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION)
+        return;
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (selection.id == ACCU_BOOT_COUNT && selection.parameter == ACCU_IPL3_CACHE_DRAIN_NOW) {
+        selection.id = SI_COMPLETION_OWNER;
+        selection.parameter = SI_BOOT_PHASE_SCOPE;
+    }
+#endif
+    if (selection.id != SI_COMPLETION_OWNER || (selection.parameter != SI_BOOT_PHASE_SCOPE &&
         selection.parameter != SBP_ENTRY_CONTROL_SCOPE && selection.parameter != SBP_ENTRY_READ_SCOPE &&
         !accu_ipl3_epoch_profile(selection.parameter)))
         return;
@@ -322,6 +329,28 @@ static void capture(void)
 }
 
 const struct accu_test_service service_559 = {.order = 2, .early = capture, .boot_scope = capture_entry};
+
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+size_t accu_si_boot_phase_copy(void *out, uint32_t handoff, unsigned *failed)
+{
+    if (packet.magic != SBP_MAGIC || packet.version != 2) {
+        *failed = BAD_BOOT;
+        return 0;
+    }
+    *failed = packet.flags;
+    if (packet.complete != READS || packet.region != TV_NTSC || packet.reset != RESET_COLD ||
+        !ordered(handoff, packet.elf_count) || !ordered(packet.count_begin, packet.rows[0].trace.open[0]) ||
+        !ordered(packet.rows[READS - 1].trace.close[2], packet.count_end))
+        *failed |= BAD_BOOT;
+    for (unsigned i = 0; i < packet.complete; ++i) {
+        check(&packet.rows[i]);
+        *failed |= packet.rows[i].flags;
+    }
+    const size_t bytes = offsetof(struct sbp_packet, rows) + packet.complete * sizeof(struct sbp_row);
+    memcpy(out, &packet, bytes);
+    return bytes;
+}
+#endif
 
 void accu_si_boot_phase_result(struct accu_result *result)
 {

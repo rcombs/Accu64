@@ -81,12 +81,20 @@ def decode(data):
     version = int.from_bytes(data[4:8], "big")
     appendix = PRECLEAR_HEADER.size + PRECLEAR_MARKS * MARKER.size
     fit_end = record_end + appendix + PRECLEAR_FIT.size
-    sizes = {7: (record_end,), 8: (record_end + appendix, fit_end), 9: (fit_end + CACHE_DRAIN.size,)}
-    if data[:4] != b"BCD1" or len(data) not in sizes.get(version, ()):
+    cache_end = fit_end + CACHE_DRAIN.size
+    sizes = {7: (record_end,), 8: (record_end + appendix, fit_end), 9: (cache_end,)}
+    if version == 10 and len(data) >= cache_end:
+        from check_si_boot_phase import decode as decode_serial
+        serial = decode_serial(data[cache_end:]) if len(data) > cache_end else None
+        data = data[:cache_end]
+    elif len(data) not in sizes.get(version, ()):
+        raise ValueError("Invalid BCD1 application budget layout")
+    if data[:4] != b"BCD1":
         raise ValueError("Invalid BCD1 application budget layout")
     h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
     magic, profile, flags, sp_count, pi_count = h[:5]
-    profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES}[version]
+    profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES,
+                10: CACHE_DRAIN_PROFILES[:1]}[version]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid BCD1 application budget header")
@@ -131,8 +139,10 @@ def decode(data):
             lo, ld, hi, hd, target, first, last, matches, parity = PRECLEAR_FIT.unpack_from(data, record_end + appendix)
             packet["guest_forecast"] = dict(period_ratios=((lo, ld), (hi, hd)), landing=target,
                                             first=first, last=last, matches=matches, parity=parity)
-    if version == 9:
+    if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
+    if version == 10:
+        packet["serial"] = serial
     return packet
 
 
@@ -202,7 +212,8 @@ def intervals(packet):
     normalized = dict(d, compare_first=tuple(map(unwrap_before_reset, d["compare_first"])),
                       compare=tuple(map(unwrap_before_reset, d["compare"])),
                       reset=(unwrap_before_reset(d["reset"][0]), *d["reset"][1:]))
-    offset = count_offset(normalized)["count"]
+    offset_detail = count_offset(normalized)
+    offset = offset_detail["count"]
     pre = [
         ("first", d["first"]), ("prepare_done", d["wait"]), ("compare_1", d["compare_first"][0]),
         ("compare_2", d["compare"][0]), ("reset_before", last_old),
@@ -251,6 +262,7 @@ def intervals(packet):
         pre_segments=segments(pre_unwrapped), reset_bridge_count=bridge, post_segments=segments(post),
         post_reset_detail=sorted(detail, key=lambda stamp: stamp[1]),
         count_write_offset=offset,
+        count_write_offset_detail=offset_detail,
         first_to_landing=[packet["landing"] - unwrap_before_reset(d["first"]) + n for n in offset],
         first_to_elf=[cpu["elf_count"] - unwrap_before_reset(d["first"]) + n for n in offset],
         observer_to_elf=cpu["elf_count"] - packet["landing"],
