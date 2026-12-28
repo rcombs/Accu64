@@ -257,14 +257,21 @@ static void grade(struct accu_result *result, struct slr_packet *p)
     }
 }
 
+#include "si_direct_write_pair.inc"
+
 static void si_loop_release(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    const unsigned argument = accu_test_argument();
+    if (argument == 2 || argument == 3) {
+        direct_write_pair(result, argument);
+        return;
+    }
     struct slr_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct slr_packet){.magic = SLR_MAGIC, .version = 2, .parameter = accu_test_argument()};
+    *p = (struct slr_packet){.magic = SLR_MAGIC, .version = 2, .parameter = argument};
     owner = (struct slr_owner){0};
     const unsigned bytes = offset(slr_worker_end);
     const unsigned caller_bytes = 4 * (slr_caller_end - slr_caller);
@@ -340,8 +347,11 @@ static void si_loop_release(struct accu_result *result)
     accu_probe_capture(SLR_ID, p, offsetof(struct slr_packet, row) + p->count * sizeof p->row[0]);
 }
 
-static const struct accu_parameter_range ranges[] = {{0, 1, 1, "Forward and reciprocal with one CPU clock stagger"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {0, 1, 1, "Loop release and reply, forward and reciprocal"},
+    {2, 3, 1, "Two direct words, forward and reciprocal with one CPU clock stagger"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4059 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_si_loop_release_tests) = {

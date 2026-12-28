@@ -1,0 +1,43 @@
+#ifndef ACCU64_SI_DIRECT_WRITE_PAIR_LAYOUT_H
+#define ACCU64_SI_DIRECT_WRITE_PAIR_LAYOUT_H
+
+#define DWP_WORKER 0x80279000
+#define DWP_ARM_PAIR 0
+#define DWP_ARM_SOLO 1
+#define DWP_ARM_LOAD 2
+#define DWP_ARM_FIRST 3
+#define DWP_STANDARD_LEAD 96
+
+#define DWP_EDGE 0
+#define DWP_BANK 8
+#define DWP_REF 12
+#define DWP_MARKER 24
+#define DWP_FIRST 28
+#define DWP_AFTER_FIRST 40
+#define DWP_FIRST_STATUS 44
+#define DWP_PRE_STATUS 56
+#define DWP_PRE_MI 68
+#define DWP_ACK 80
+#define DWP_ACK_MI 88
+#define DWP_SECOND 92
+#define DWP_AFTER_SECOND 104
+#define DWP_VALUE 108
+#define DWP_ISSUED 112
+#define DWP_POLL_FIRST 116
+#define DWP_POLL_SECOND 128
+#define DWP_BUSY_LO 132
+#define DWP_IDLE_HI 136
+#define DWP_MI_LO 140
+#define DWP_MI_HI 144
+#define DWP_TAIL_STATUS 148
+#define DWP_TAIL_MI 152
+#define DWP_POLLS 156
+#define DWP_GAP 160
+#define DWP_ARM 164
+#define DWP_STAGGER 168
+#define DWP_TAG1 172
+#define DWP_TAG2 176
+#define DWP_PLAN_LEAD 180
+#define DWP_TRACE_BYTES 184
+
+#endif
