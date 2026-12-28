@@ -26,6 +26,10 @@ enum {
     RIT_PROGRESS_SI = RIT_SI_ACTIVE_PROFILE, RIT_PROGRESS_SI_SHAM,
     RIT_REPLY_SHAM = 0x12, RIT_REPLY_STORE, RIT_REPLY_READ_0, RIT_REPLY_READ_4K,
     RIT_REPLY_READ_9K, RIT_REPLY_READ_16K, RIT_REPLY_STORE_16K,
+    RIT_REPLY_MATCHED_STORE, RIT_REPLY_MATCHED_READ, RIT_REPLY_NEXT_WRITE,
+    RIT_REPLY_HOT_FIRST, RIT_REPLY_HOT_LAST = RIT_REPLY_HOT_FIRST + 24,
+    RIT_REPLY_SI_RELAY,
+    RIT_REPLY_HOT_STEP = 64,
     RIT_ARMED = 1,
     RIT_TIMEOUT = 0, RIT_PRESS_SEEN, RIT_WARM_ENTRY, RIT_WATCH_RETURN,
     RIT_BAD_SETUP = 1, RIT_BAD_COOKIE = 2, RIT_BAD_STAGE = 4, RIT_BAD_WATCH = 8,
@@ -40,6 +44,7 @@ enum {
     RIT_REPLY_TAIL_WATCH = 0x04000ffau, RIT_REPLY_TAIL_EPC = 0xa40011f8u,
     RIT_REPLY_WRITE_WATCH = 0x1fc007f9u, RIT_REPLY_WRITE_EPC = 0xa40015ecu,
     RIT_REPLY_READ_WATCH = 0x1fc007fau, RIT_REPLY_READ_EPC = 0xa4001600u,
+    RIT_REPLY_NEXT_WRITE_EPC = 0xa400162cu,
 };
 
 struct rit_reply_visit {
@@ -54,28 +59,37 @@ static const struct rit_reply_visit reply_visits[] = {
     {RIT_REPLY_READ_EPC, RIT_REPLY_READ_WATCH, 3, 9000},
     {RIT_REPLY_READ_EPC, RIT_REPLY_READ_WATCH, 3, 16000},
     {RIT_REPLY_WRITE_EPC, RIT_REPLY_WRITE_WATCH, 2, 16000},
+    {RIT_REPLY_WRITE_EPC, RIT_REPLY_WRITE_WATCH, 2, UINT32_MAX},
+    {RIT_REPLY_READ_EPC, RIT_REPLY_READ_WATCH, 3, 0},
+    {RIT_REPLY_NEXT_WRITE_EPC, RIT_REPLY_WRITE_WATCH, 4, UINT32_MAX},
 };
 
 struct rit_reply_step {
     uint32_t epc, next_watchlo, dwell;
 };
 
-struct rit_reply_program {
-    uint32_t cursor;
-    struct rit_reply_step step[3];
-};
-
 struct rit_reply_hit {
     uint32_t trap[4], leave;
+};
+
+struct rit_reply_program {
+    uint32_t cursor;
+    struct rit_reply_step step[4];
+    uint32_t route, last_route, hot_wait;
 };
 
 struct rit_reply_record {
     struct rit_reply_hit earlier[2];
     uint32_t hits, wait_open, wait_close, final_watchlo, tail_watchlo;
+    struct rit_reply_hit relay;
 };
 
-_Static_assert(sizeof(reply_visits) / sizeof(reply_visits[0]) == RIT_REPLY_STORE_16K - RIT_REPLY_SHAM + 1 &&
-               sizeof(struct rit_reply_step) == RIT_REPLY_STEP_BYTES, "RIT1 reply profiles and script");
+_Static_assert(sizeof(reply_visits) / sizeof(reply_visits[0]) == RIT_REPLY_HOT_FIRST - RIT_REPLY_SHAM &&
+               sizeof(struct rit_reply_step) == RIT_REPLY_STEP_BYTES &&
+               RIT_REPLY_ROUTE == RIT_REPLY_CURSOR + offsetof(struct rit_reply_program, route) &&
+               RIT_REPLY_LAST_ROUTE == RIT_REPLY_CURSOR + offsetof(struct rit_reply_program, last_route) &&
+               RIT_REPLY_HOT_WAIT == RIT_REPLY_CURSOR + offsetof(struct rit_reply_program, hot_wait),
+               "RIT1 reply profiles and script");
 
 struct rit_progress_cut {
     uint32_t watchlo, epc, bd;
@@ -155,6 +169,7 @@ struct rit_early_record {
 #define RIT_EARLY (*(volatile struct rit_early_record *)RIT_EARLY_RECORD)
 #define RIT_PACKET (*(struct rit_packet *)ACCU_SCRATCH(probe_packet))
 #define RIT_REPLY_PROGRAM (*(volatile struct rit_reply_program *)RIT_REPLY_CURSOR)
+#define RIT_RELAY_HIT (*(volatile struct rit_reply_hit *)RIT_REPLY_RELAY_HIT)
 
 _Static_assert(sizeof(struct rit_record) == 64 && offsetof(struct rit_record, begin) == RIT_BEGIN &&
                offsetof(struct rit_record, checkpoint) == RIT_SAMPLE_A &&
@@ -162,7 +177,7 @@ _Static_assert(sizeof(struct rit_record) == 64 && offsetof(struct rit_record, be
                offsetof(struct rit_record, state) == RIT_STATE &&
                !((RIT_RETAIN + RIT_SAMPLE_A) & 15) &&
                offsetof(struct rit_packet, retained) == 136 && offsetof(struct rit_packet, call) == 200 &&
-               sizeof(struct rit_packet) == 260,
+               offsetof(struct rit_packet, reply.relay) == 260 && sizeof(struct rit_packet) == 280,
                "RIT1 low-memory handoff and export");
 _Static_assert(offsetof(struct rit_record, nonce) == RIT_NONCE &&
                offsetof(struct rit_early_record, arm) == RIT_EARLY_ARM &&
@@ -183,12 +198,16 @@ _Static_assert(offsetof(struct rit_record, nonce) == RIT_NONCE &&
                offsetof(struct rit_early_record, reply_wait_open) == RIT_REPLY_WAIT_OPEN &&
                offsetof(struct rit_early_record, reply_wait_close) == RIT_REPLY_WAIT_CLOSE &&
                offsetof(struct rit_early_record, reply_final_watchlo) == RIT_REPLY_FINAL_WATCHLO &&
-               RIT_EARLY_RECORD + sizeof(struct rit_early_record) <= 0xa0000400u,
+               RIT_EARLY_RECORD + sizeof(struct rit_early_record) <= 0xa0000400u &&
+               RIT_REPLY_RELAY_HIT >= RIT_VECTOR + 0x20000000u + RIT_VECTOR_BYTES &&
+               RIT_REPLY_RELAY_HIT + sizeof(struct rit_reply_hit) <= 0xa0000300u,
                "RIT1 early Watch record");
 _Static_assert(RIT_WAIT_CODE == ACCU_SCRATCH_BASE + ACCU_semantic_code_OFFSET &&
                RIT_WATCH_LOAD >= RIT_WAIT_CODE + ACCU_semantic_code_BYTES &&
                RIT_WATCH_SAMPLE + 16 <= RIT_RESET_RUNNER &&
-               RIT_RESET_SAVE - 0x20000000u + 72 <= ACCU_SCRATCH_BASE + ACCU_semantic_trap_OFFSET,
+               RIT_RESET_SAVE + sizeof(struct rit_reply_program) <= RIT_REPLY_DISPATCH &&
+               RIT_REPLY_HOT + RIT_REPLY_HOT_BYTES <= RIT_REPLY_RELAY - 0x20000000u &&
+               RIT_REPLY_RELAY - 0x20000000u + RIT_REPLY_RELAY_BYTES <= ACCU_SCRATCH_BASE + ACCU_semantic_trap_OFFSET,
                "RIT1 copied application code and handler record fit in scratch");
 
 extern const uint32_t rit_wait[], rit_wait_end[], rit_watch_vector[], rit_watch_load[];
@@ -198,6 +217,10 @@ extern const uint32_t rit_reset_runner[], rit_reset_runner_end[];
 extern const uint32_t rit_progress_runner[], rit_progress_runner_end[];
 extern const uint32_t rit_si_runner[], rit_si_runner_end[];
 extern const uint32_t rit_reply_runner[], rit_reply_runner_end[];
+extern const uint32_t rit_reply_vector[], rit_reply_vector_end[];
+extern const uint32_t rit_reply_dispatch[], rit_reply_dispatch_end[];
+extern const uint32_t rit_reply_hot[], rit_reply_hot_end[];
+extern const uint32_t rit_reply_relay[], rit_reply_relay_end[];
 extern void rit_prenmi_callback(void);
 extern volatile uint32_t accu_boot_entry_words[];
 
@@ -222,25 +245,47 @@ static bool rit_si_profile(unsigned profile)
     return profile == RIT_PROGRESS_SI || profile == RIT_PROGRESS_SI_SHAM;
 }
 
-static const struct rit_reply_visit *rit_reply(unsigned profile)
+static bool rit_reply_profile(unsigned profile)
 {
-    if (profile < RIT_REPLY_SHAM || profile > RIT_REPLY_STORE_16K)
-        return NULL;
-    return &reply_visits[profile - RIT_REPLY_SHAM];
+    return profile >= RIT_REPLY_SHAM && profile <= RIT_REPLY_SI_RELAY;
 }
 
-static void rit_prepare_reply(const struct rit_reply_visit *visit)
+static bool rit_reply_relay_profile(unsigned profile)
+{
+    return profile == RIT_REPLY_NEXT_WRITE || profile == RIT_REPLY_SI_RELAY;
+}
+
+static struct rit_reply_visit rit_reply(unsigned profile)
+{
+    if (profile < RIT_REPLY_HOT_FIRST)
+        return reply_visits[profile - RIT_REPLY_SHAM];
+    if (profile == RIT_REPLY_SI_RELAY)
+        return (struct rit_reply_visit){RIT_REPLY_RELAY_EPC, RIT_SI_STATUS_WATCH, 3, UINT32_MAX};
+    return (struct rit_reply_visit){
+        RIT_REPLY_READ_EPC, RIT_REPLY_READ_WATCH, 3, (profile - RIT_REPLY_HOT_FIRST) * RIT_REPLY_HOT_STEP,
+    };
+}
+
+static void rit_prepare_reply(unsigned profile)
 {
     /* The script can only set the next debug watch. All actual PIF
        accesses and their original source registers remain in IPL2. */
+    const struct rit_reply_visit visit = rit_reply(profile);
+    const bool hot = profile >= RIT_REPLY_HOT_FIRST && profile <= RIT_REPLY_HOT_LAST;
+    const bool relay = rit_reply_relay_profile(profile);
     RIT_REPLY_PROGRAM = (struct rit_reply_program){
         .cursor = RIT_REPLY_CURSOR + offsetof(struct rit_reply_program, step),
         .step = {
-            {RIT_REPLY_TAIL_EPC, visit->hits > 1 ? RIT_REPLY_WRITE_WATCH : 0, UINT32_MAX},
-            {RIT_REPLY_WRITE_EPC, visit->hits == 3 ? RIT_REPLY_READ_WATCH : 0,
-                                 visit->hits == 3 ? UINT32_MAX : visit->dwell},
-            {RIT_REPLY_READ_EPC, 0, visit->dwell},
+            {RIT_REPLY_TAIL_EPC, visit.hits > 1 ? RIT_REPLY_WRITE_WATCH : 0, UINT32_MAX},
+            {RIT_REPLY_WRITE_EPC, relay ? RIT_SI_STATUS_WATCH : visit.hits == 3 ? visit.watchlo : 0,
+                                 visit.hits > 2 ? UINT32_MAX : visit.dwell},
+            {relay ? RIT_REPLY_RELAY_EPC : visit.epc,
+             visit.hits == 4 ? RIT_REPLY_WRITE_WATCH : 0, visit.dwell},
+            {visit.epc, 0, UINT32_MAX},
         },
+        .route = RIT_REPLY_DISPATCH,
+        .last_route = hot ? RIT_REPLY_HOT : relay ? RIT_REPLY_RELAY : RIT_REPLY_DISPATCH,
+        .hot_wait = hot ? visit.dwell : 0,
     };
 }
 
@@ -322,7 +367,7 @@ static bool rit_cookie(const struct rit_record *record)
            record->guard == (RIT_TAIL ^ record->nonce) &&
            (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI ||
             (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_SI_SHAM) ||
-            rit_reply(record->profile));
+            rit_reply_profile(record->profile));
 }
 
 static void rit_check_call(struct rit_packet *p)
@@ -374,6 +419,12 @@ static void rit_read_reply(struct rit_packet *p, const struct rit_early_record *
         .hits = early->reply_hits, .wait_open = early->reply_wait_open, .wait_close = early->reply_wait_close,
         .final_watchlo = early->reply_final_watchlo, .tail_watchlo = early->progress_watchlo,
     };
+    if (rit_reply_relay_profile(p->profile)) {
+        p->reply.relay = RIT_RELAY_HIT;
+        RIT_RELAY_HIT = (struct rit_reply_hit){0};
+        if (visit->hits == 3 && memcmp(&p->reply.relay, &last, sizeof last) != 0)
+            p->failed |= RIT_BAD_WATCH;
+    }
     p->watch_site = visit->watchlo;
     p->watch_end = last.leave;
     const struct rit_reply_record *const reply = &p->reply;
@@ -384,15 +435,15 @@ static void rit_read_reply(struct rit_packet *p, const struct rit_early_record *
         p->failed |= RIT_BAD_WATCH;
         return;
     }
-    uint32_t first_epc = RIT_REPLY_TAIL_EPC;
+    const uint32_t epcs[] = {RIT_REPLY_TAIL_EPC, RIT_REPLY_WRITE_EPC, RIT_REPLY_RELAY_EPC};
+    const struct rit_reply_hit *const hits[] = { &reply->earlier[0], &reply->earlier[1], &reply->relay };
     for (unsigned i = 0; i + 1 < visit->hits; ++i) {
-        const struct rit_reply_hit *const hit = &reply->earlier[i];
-        const uint32_t next = i + 2 == visit->hits ? last.trap[0] : reply->earlier[i + 1].trap[0];
-        if (!rit_reply_hit_ok(hit, first_epc, p->ipl3_first) ||
+        const struct rit_reply_hit *const hit = hits[i];
+        const uint32_t next = i + 2 == visit->hits ? last.trap[0] : hits[i + 1]->trap[0];
+        if (!rit_reply_hit_ok(hit, epcs[i], p->ipl3_first) ||
             next - hit->trap[0] <= hit->leave - hit->trap[0] ||
             next - hit->trap[0] >= p->ipl3_first - hit->trap[0])
             p->failed |= RIT_BAD_WATCH;
-        first_epc = RIT_REPLY_WRITE_EPC;
     }
     if (visit->dwell != UINT32_MAX) {
         const uint32_t body = last.leave - last.trap[0];
@@ -422,9 +473,9 @@ static void rit_read_reset_watch(struct rit_packet *p)
     p->watch_end = progress ? early.progress_leave : p->ipl3_first;
     p->watch_read = early.config;
     p->watch_restored = early.disarmed == 0 && (p->watch_lo & 3u) == 0;
-    const struct rit_reply_visit *const reply = rit_reply(p->profile);
-    if (reply) {
-        rit_read_reply(p, &early, reply);
+    if (rit_reply_profile(p->profile)) {
+        const struct rit_reply_visit reply = rit_reply(p->profile);
+        rit_read_reply(p, &early, &reply);
         return;
     }
 
@@ -494,21 +545,31 @@ static void rit_consume(struct rit_packet *p)
 static void rit_wait_reset_watch(struct rit_packet *p)
 {
     const struct rit_progress_cut *const progress = rit_progress(p->profile);
-    const struct rit_reply_visit *const reply = rit_reply(p->profile);
+    const bool reply = rit_reply_profile(p->profile);
+    const bool reply_dispatch = reply && p->profile >= RIT_REPLY_MATCHED_STORE;
+    const bool reply_relay = rit_reply_relay_profile(p->profile);
     const bool si = rit_si_profile(p->profile);
     const uint32_t *const runner = reply ? rit_reply_runner : si ? rit_si_runner :
                                    progress ? rit_progress_runner : rit_reset_runner;
     const uint32_t *const runner_end = reply ? rit_reply_runner_end : si ? rit_si_runner_end :
                                      progress ? rit_progress_runner_end : rit_reset_runner_end;
-    const size_t bytes = (rit_reset_vector_end - rit_reset_vector) * sizeof(uint32_t);
+    const uint32_t *const vector = reply_dispatch ? rit_reply_vector : rit_reset_vector;
+    const uint32_t *const vector_end = reply_dispatch ? rit_reply_vector_end : rit_reset_vector_end;
+    const size_t bytes = (vector_end - vector) * sizeof(uint32_t);
     const size_t runner_bytes = (runner_end - runner) * sizeof(uint32_t);
+    const size_t dispatch_bytes = (rit_reply_dispatch_end - rit_reply_dispatch) * sizeof(uint32_t);
+    const size_t hot_bytes = (rit_reply_hot_end - rit_reply_hot) * sizeof(uint32_t);
+    const size_t relay_bytes = (rit_reply_relay_end - rit_reply_relay) * sizeof(uint32_t);
     if (bytes > RIT_VECTOR_BYTES || runner_bytes > RIT_RESET_SAVE - RIT_RESET_RUNNER ||
+        (reply_dispatch && (dispatch_bytes > RIT_REPLY_HOT + 0x20000000u - RIT_REPLY_DISPATCH ||
+                            hot_bytes > RIT_REPLY_HOT_BYTES || relay_bytes > RIT_REPLY_RELAY_BYTES)) ||
         (p->cpu_status & RIT_EXCEPTION_MODE)) {
         p->failed |= RIT_BAD_SETUP;
         return;
     }
     const volatile uint32_t *const backing = UncachedAddr((void *)RIT_VECTOR);
     uint32_t saved[RIT_VECTOR_BYTES / sizeof(uint32_t)];
+    struct rit_reply_hit saved_relay;
     for (unsigned i = 0; i < bytes / sizeof(uint32_t); ++i)
         saved[i] = backing[i];
     RIT_EARLY = (struct rit_early_record){
@@ -518,9 +579,18 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     if (si)
         RIT_EARLY.si = (struct rit_si_record){0};
     if (reply)
-        rit_prepare_reply(reply);
+        rit_prepare_reply(p->profile);
+    if (reply_relay) {
+        saved_relay = RIT_RELAY_HIT;
+        RIT_RELAY_HIT = (struct rit_reply_hit){0};
+    }
+    if (reply_dispatch) {
+        accu_install_code((void *)(RIT_REPLY_DISPATCH - 0x20000000u), rit_reply_dispatch, dispatch_bytes);
+        accu_install_code((void *)RIT_REPLY_HOT, rit_reply_hot, hot_bytes);
+        accu_install_code((void *)(RIT_REPLY_RELAY - 0x20000000u), rit_reply_relay, relay_bytes);
+    }
     accu_install_code((void *)(RIT_RESET_RUNNER - 0x20000000u), runner, runner_bytes);
-    accu_install_code((void *)RIT_VECTOR, rit_reset_vector, bytes);
+    accu_install_code((void *)RIT_VECTOR, vector, bytes);
 
     /* All SP and USB setup has drained. The installed Count poll
        makes no SP access from this arm until NMI or a bounded timeout. */
@@ -533,6 +603,8 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     ((void (*)(unsigned, unsigned))RIT_WAIT_CODE)(p->budget, 0);
     rit_write_watch(p->watch_lo, p->watch_hi);
     accu_install_code((void *)RIT_VECTOR, saved, bytes);
+    if (reply_relay)
+        RIT_RELAY_HIT = saved_relay;
     for (unsigned i = 0; i < bytes / sizeof(uint32_t); ++i)
         if (backing[i] != saved[i])
             p->failed |= RIT_BAD_RESTORE;
@@ -659,8 +731,11 @@ static void reset_timing(struct accu_result *result)
         bytes += sizeof p->call;
     else if (rit_si_profile(p->profile))
         bytes += sizeof p->si;
-    else if (rit_reply(p->profile))
-        bytes += sizeof p->reply;
+    else if (rit_reply_profile(p->profile)) {
+        bytes += offsetof(struct rit_reply_record, relay);
+        if (p->profile == RIT_REPLY_NEXT_WRITE)
+            bytes += sizeof p->reply.relay;
+    }
     accu_probe_capture(RIT_ID, p, bytes);
 }
 
@@ -670,6 +745,9 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_TRAMPOLINE_HEAD, RIT_TRAMPOLINE_ENTRY, 1, "Second copy head/tail/interior reads, trampoline entry store"},
     {RIT_PROGRESS_SI, RIT_PROGRESS_SI_SHAM, 1, "Post-tail SI_STATUS read and matched tail-only control"},
     {RIT_REPLY_SHAM, RIT_REPLY_STORE_16K, 1, "PIF reply Watch, read delays and pre-store controls"},
+    {RIT_REPLY_MATCHED_STORE, RIT_REPLY_NEXT_WRITE, 1, "Matched store-only, long read and next-write Watches"},
+    {RIT_REPLY_HOT_FIRST, RIT_REPLY_HOT_LAST, 1, "Hot read Watch, 0 to 1536 Count wait in 64-Count steps"},
+    {RIT_REPLY_SI_RELAY, RIT_REPLY_SI_RELAY, 1, "Post-read SI_STATUS relay without watching the next store"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

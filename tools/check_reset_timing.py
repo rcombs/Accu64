@@ -18,6 +18,12 @@ REPLY = Struct(">15I")
 REPLY_TAIL = (0x04000ffa, 0xa40011f8)
 REPLY_STORE = (0x1fc007f9, 0xa40015ec)
 REPLY_READ = (0x1fc007fa, 0xa4001600)
+REPLY_NEXT_WRITE = (0x1fc007f9, 0xa400162c)
+REPLY_RELAY = (0x0480001a, 0xa400161c)
+REPLY_RELAY_HIT = Struct(">5I")
+REPLY_MATCHED_STORE = 0x19
+REPLY_HOT_FIRST = 0x1c
+REPLY_HOT_LAST = 0x34
 REPLY_CASES = {
     0x12: (REPLY_TAIL, 1, None),
     0x13: (REPLY_STORE, 2, 0),
@@ -26,6 +32,12 @@ REPLY_CASES = {
     0x16: (REPLY_READ, 3, 9000),
     0x17: (REPLY_READ, 3, 16000),
     0x18: (REPLY_STORE, 2, 16000),
+    REPLY_MATCHED_STORE: (REPLY_STORE, 2, None),
+    0x1a: (REPLY_READ, 3, 0),
+    0x1b: (REPLY_NEXT_WRITE, 4, None),
+    0x35: (REPLY_RELAY, 3, None),
+    **{case: (REPLY_READ, 3, 64 * (case - REPLY_HOT_FIRST))
+       for case in range(REPLY_HOT_FIRST, REPLY_HOT_LAST + 1)},
 }
 MASK = 0xffffffff
 STAGES = ("wait-timeout", "pre-nmi-only", "warm-entry", "application-watch")
@@ -63,11 +75,12 @@ def decode(raw):
     staged_si = profile in (16, 17)
     progress = profile in PROGRESS
     reply_case = REPLY_CASES.get(profile)
+    reply_relay = reply_case is not None and reply_case[1] == 4
     early_watch = profile in (4, 5, 6) or progress or reply_case
     if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or progress or reply_case)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
-                                          REPLY.size if reply_case else 0)
+                                          REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -113,11 +126,21 @@ def decode(raw):
         fields = ("entry", "cause", "epc", "status", "leave")
         hits, wait_open, wait_close, final_watchlo, initial_watchlo = words[10:]
         stages = [dict(zip(fields, words[5*i:5*i+5])) for i in range(min(2, reply_case[1] - 1))]
+        if reply_relay:
+            stages.append(dict(zip(fields, REPLY_RELAY_HIT.unpack_from(raw, PACKET.size + REPLY.size))))
         stages.append(dict(zip(fields, (*tail[:4], watch_end))))
         reply = dict(stages=stages, hits=hits, wait_open=wait_open, wait_close=wait_close,
                      wait=elapsed(wait_close, wait_open) if reply_case[2] is not None else None,
                      final_watchlo=final_watchlo, initial_watchlo=initial_watchlo,
                      remaining_after_body=elapsed(first, watch_end) if trap["epc"] else None)
+        if profile >= REPLY_MATCHED_STORE and not failed and hits == reply_case[1]:
+            store, last = stages[1], stages[-1]
+            total = elapsed(first, store["leave"])
+            body = elapsed(last["leave"], last["entry"]) if len(stages) > 2 else 0
+            late_bodies = sum(elapsed(hit["leave"], hit["entry"]) for hit in stages[2:])
+            reply.update(store_close_to_final_entry=elapsed(last["entry"], store["leave"]) if len(stages) > 2 else None,
+                         store_close_to_ipl3=total, final_handler_body=body,
+                         store_close_to_ipl3_less_late_bodies=elapsed(total, late_bodies))
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -235,7 +258,7 @@ def check_reply(packet):
             or watch["vector"] != 0x80000180 or watch["target"] != watchlo & ~7 or not watch["disarmed"]
             or not packet["flags"] & 3 or not packet["flags"] & 4):
         raise ValueError("RIT1 PIF Watch did not confirm the expected sequence and disarm")
-    expected = [REPLY_TAIL[1], REPLY_STORE[1]][:hits - 1] + [epc]
+    expected = [REPLY_TAIL[1], REPLY_STORE[1], REPLY_RELAY[1]][:hits - 1] + [epc]
     for i, hit in enumerate(reply["stages"]):
         nxt = reply["stages"][i + 1]["entry"] if i + 1 < hits else first
         if (hit["epc"] != expected[i] or hit["cause"] & 0x8000007c != 0x5c

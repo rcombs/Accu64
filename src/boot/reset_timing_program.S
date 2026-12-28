@@ -13,6 +13,10 @@
     .globl rit_progress_runner, rit_progress_runner_end
     .globl rit_si_runner, rit_si_runner_end
     .globl rit_reply_runner, rit_reply_runner_end
+    .globl rit_reply_vector, rit_reply_vector_end
+    .globl rit_reply_dispatch, rit_reply_dispatch_end
+    .globl rit_reply_hot, rit_reply_hot_end
+    .globl rit_reply_relay, rit_reply_relay_end
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -135,13 +139,13 @@ rit_watch_handler:
      nop
 rit_watch_handler_end:
 
-    .balign 16
-rit_reset_vector:
-    /* VR4300 §6.4.17. IPL1 restores the regular exception vector
-       before polling SP_STATUS. Use only the kernel temporaries. */
+    .macro rit_reset_stamp
     mfc0    $k1,$9
     lui     $k0,RIT_EARLY_RECORD>>16
     sw      $k1,(RIT_EARLY_RECORD&0xffff)($k0)
+    .endm
+
+    .macro rit_reset_metadata
     mfc0    $k1,$13
     mtc0    $zero,$18
     nop
@@ -162,11 +166,154 @@ rit_reset_vector:
     nop
     nop
     sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_DISARMED)($k0)
+    .endm
+
+    .macro rit_run_reset
     lui     $k1,RIT_RESET_RUNNER>>16
     ori     $k1,$k1,RIT_RESET_RUNNER&0xffff
     jr      $k1
      nop
+    .endm
+
+    .balign 16
+rit_reset_vector:
+    /* VR4300 §6.4.17. IPL1 restores the regular exception vector
+       before polling SP_STATUS. Use only the kernel temporaries. */
+    rit_reset_stamp
+    rit_reset_metadata
+    rit_run_reset
 rit_reset_vector_end:
+
+    .balign 16
+rit_reply_vector:
+    rit_reset_stamp
+    lui     $k0,RIT_REPLY_ROUTE>>16
+    lw      $k1,(RIT_REPLY_ROUTE&0xffff)($k0)
+    lui     $k0,RIT_EARLY_RECORD>>16
+    jr      $k1
+     nop
+rit_reply_vector_end:
+
+    .balign 16
+rit_reply_dispatch:
+    rit_reset_metadata
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    nop
+    xori    $k1,$k1,1
+    bnez    $k1,1f
+     lui    $k0,RIT_REPLY_HOT>>16
+    /* The store visitor warms the same I-cache lines for every arm, even
+       if no third exception is scheduled. IPL2 executes uncached until
+       the final visitor. The regular vector itself was just executed. */
+    ori     $k0,$k0,RIT_REPLY_HOT&0xffff
+    .irp offset,0,32,64,96,128,160,192,224
+    cache   0x14,\offset($k0)
+    .endr
+    lui     $k0,RIT_REPLY_ROUTE>>16
+    lw      $k1,(RIT_REPLY_LAST_ROUTE&0xffff)($k0)
+    nop
+    sw      $k1,(RIT_REPLY_ROUTE&0xffff)($k0)
+    sync
+1:
+    lui     $k0,RIT_EARLY_RECORD>>16
+    rit_run_reset
+rit_reply_dispatch_end:
+
+    .balign 32
+rit_reply_hot:
+    /* The first-vector Count has already been saved. Keep the original
+       EPC and the two earlier records. Disarm before ERET even for an
+       unexpected Watch, and let the warm verdict validate the witness. */
+    rit_reset_metadata
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_FINAL_WATCHLO)($k0)
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_WAIT_OPEN)($k0)
+    lui     $k0,RIT_REPLY_HOT_WAIT>>16
+    lw      $k0,(RIT_REPLY_HOT_WAIT&0xffff)($k0)
+    nop
+    addu    $k0,$k0,$k1
+2:
+    mfc0    $k1,$9
+    nop
+    nop
+    subu    $k1,$k1,$k0
+    bltz    $k1,2b
+     nop
+    mfc0    $k1,$9
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_WAIT_CLOSE)($k0)
+    /* The regular store handler left the generation receipt and the
+       two precise hits. Record the third only after the stamp and disarm. */
+    ori     $k1,$zero,3
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_PROGRESS_LEAVE)($k0)
+    sync
+    eret
+     nop
+rit_reply_hot_end:
+
+    .balign 16
+rit_reply_relay:
+    /* WatchLo matches an address, so arming a second write Watch in the
+       first store handler would trap its own reissue. The stock SI_STATUS
+       load here follows the untouched first PIF read. Its own precise
+       Watch lets us rearm before the subsequent PIF store. */
+    rit_reset_metadata
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    lui     $k0,RIT_REPLY_RELAY_EPC>>16
+    ori     $k0,$k0,RIT_REPLY_RELAY_EPC&0xffff
+    bne     $k0,$k1,2f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+4)($k0)
+    lui     $k0,0x8000
+    ori     $k0,$k0,0x7c
+    and     $k1,$k1,$k0
+    ori     $k0,$zero,0x5c
+    bne     $k0,$k1,2f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    .irp offset,0,4,8,12
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+\offset)($k0)
+    nop
+    sw      $k1,((RIT_REPLY_RELAY_HIT&0xffff)+\offset)($k0)
+    .endr
+    lui     $k0,RIT_REPLY_ROUTE>>16
+    lui     $k1,RIT_REPLY_DISPATCH>>16
+    ori     $k1,$k1,RIT_REPLY_DISPATCH&0xffff
+    sw      $k1,(RIT_REPLY_ROUTE&0xffff)($k0)
+    lw      $k1,(RIT_REPLY_CURSOR&0xffff)($k0)
+    nop
+    addiu   $k1,$k1,RIT_REPLY_STEP_BYTES
+    sw      $k1,(RIT_REPLY_CURSOR&0xffff)($k0)
+    lw      $k1,4-RIT_REPLY_STEP_BYTES($k1)
+    nop
+    mtc0    $k1,$18
+    nop
+    nop
+    nop
+    mfc0    $k1,$18
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_FINAL_WATCHLO)($k0)
+    ori     $k1,$zero,3
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_PROGRESS_LEAVE)($k0)
+    sw      $k1,((RIT_REPLY_RELAY_HIT&0xffff)+16)($k0)
+    sync
+2:
+    eret
+     nop
+rit_reply_relay_end:
 
     .balign 16
 rit_reset_runner:
