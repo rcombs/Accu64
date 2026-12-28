@@ -844,3 +844,50 @@ acknowledgement and opening. The packet keeps the individual timings
 for analysis.
 [Packet decoder](../tools/check_ai_refill_arbiter.py),
 [original-console qualification](qualification/ai.md#afr1-ai-refill-and-a-short-sp-contender).
+
+## A single AI refill crossing a row seam
+
+ARS1 (#4044) places a 32-byte primary or 16-byte queued successor
+wholly below, across, or wholly above a 2 KiB boundary. Each starts
+eight bytes past a 16-byte boundary. The seam starts at the last
+qword of the lower row, so within the first two qwords only the
+second crosses to the upper row. The queued case keeps the primary
+on the lower row. DACRATE stays 1,520 and BITRATE stays 15.
+Each guarded PCM stimulus contains only non-musical test words.
+
+The worker primes a disjoint location, then launches one descriptor
+with the same AI_LEN store in every placement. A guarded DPC Count
+origin identifies the CPU/RCP opening. A fresh rising RI BANK
+bracket gives the refresh reference. While idle the worker finds a
+BANK opportunity with time to reach the chosen DAC countdown and
+channel phase. A short AI_STATUS poll bounds the actual divider at
+the gate. The ROM checks the acquired countdown and flags an
+exhausted search.
+RI is sampled before the launch and after both devices drain.
+See the [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=179)
+for the half-PClock Count reference.
+
+Each row-history visit reads one fixed uncached word on one side of
+the seam. A separate visit reads the other side. CPU and isolated
+tagged SP controls establish the signed latency for both retained
+pages. Sham and delayed offers keep the lower-row signature. AI_LEN,
+raw MI.AI, SP DMA_BUSY and local DMEM each get their own visits. The
+SP transfer reads one tagged qword from the lower row. A donor at
+the corresponding offer and tap records timing without a dependent
+external load.
+
+The console grades the calibrated latency contrasts, FIFO bookkeeping,
+opening phases, and final tags. Selectors 1 and 2 traverse identical
+visits in reverse order. Selector 3 records the compact Default
+schedule. The full packet separates transient AI_LEN and MI.AI
+from row retention and SP-local publication. The row read may
+overlap the traffic that leaves the retained page. These probes
+bound observations across visits and leave internal AI and SP grant
+order unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ars1.z64 4044 1
+python3 -B tools/check_ai_refill_seam.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/ai.md#ars1-single-refill-page-transition)

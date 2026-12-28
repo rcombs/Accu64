@@ -1265,3 +1265,84 @@ early prefill sample where hardware already reports 16. The guest
 scores the later settled prefill, FIFO and payload guard checks. The
 raw emulator packets preserve the individual length and status
 differences.
+
+## ARS1 single-refill page transition
+
+ARS1 runs on an NTSC console with Expansion Pak, direct SummerCart64
+boot, blanked and stopped VI, and stock refresh. It preserves the AFR1
+AI_LEN offer PC `0x80216288`, late SP offer `0x80216320` and
+one-shot tap `0x80216348`. The sample records the guarded DPC Count
+origin, opening triplet, BANK bracket, accepted DAC countdown and
+both Count stamps for the DAC read. The two physical setups use
+DPC phases 0 and 2 and DAC slices centered on `0x002a0` and
+`0x80380`, including the alternating channel bit.
+
+Independent CPU and SP calibrations reverse the signed
+upper-minus-lower read time from +3…4 Count after the lower row
+to −4…−3 Count after the upper row. Sham and delayed visits keep
+the lower signature. Within a cohort the primary and successor
+lengths, DAC programming, AI_LEN offer, SP geometry and tap
+schedule are fixed. The seam moves just the second of the first
+two qwords into the upper row compared with the lower shadow.
+
+In the first prefill, the gated scout gives a lower-row contrast at
+the +12 cut and an upper-row contrast at +17. The individual
+dependent read intervals overlap, so these cuts distinguish the
+two schedule settings. The separate AI_LEN sample reads 24 bytes
+at both cuts and reaches 16 by +25. This gives the row witness
+and public length separate observation windows. The earliest
+scored +0 cut favors the lower row in the seam arm, and the +21
+cut favors the upper row. The +36 cut still favors the upper row
+when the SP offer is sampled at +9…10 Count. The +48 cut retains
+the lower row when the SP offer is sampled at +19…20. The final
+SP tag agrees in both cases. Cut labels name the scheduled tap,
+while the packet records actual DPC, DAC, offer and probe stamps.
+All offsets are Count from the end of the primary AI offer.
+
+For the queued successor, MI.AI remains clear at +4,250 and is
+set by +5,300 in both setups. At +4,750 it is set in phase 0
+with LEN 16 and clear in phase 2 with LEN 8. The three placements
+still favor the lower row at +5,300. The upper-only successor
+first differs from the seam and lower shadow at the retained
+late single-qword cuts (+7,600 in phase 0 and +9,000 in phase 2),
+when LEN reads eight bytes. At +10,100 the seam still favors
+the lower row. At +10,600 it favors the upper row in phase 0
+and retains the lower row in phase 2. Offering the lower SP
+qword at +10,539…10,542 gives the lower-row signature in both
+setups. The final
+AI drain is a guard and does not time serializer output.
+
+Each differing row signature is paired with an AI-only control
+and independent SP_BUSY and local-data samples. The SP-only
+known orders reproduce the effect of opening either row. The
+contended prefill can retain the AI row or the SP row at different
+apertures. Promotion precedes the new row signature. These
+witnesses bound which page the CPU probe finds and leave the
+earliest AI or SP grant unresolved.
+
+For the first contended prefill cut, an early independent
+`SP_DMA_BUSY` read sees it asserted in +14…29 Count and a local
+read sees the tag by +37. The later BUSY read sees it clear in
++39…51. The three observations use separate visits and include
+MMIO return latency. The first idle drain check starts 24,000
+Count after the AI offer.
+
+One idle scout read returned `0x007e` in the `0x0380` DAC
+slice. It appeared at an ordinary BANK and Count opening with
+identical payload and row-probe timing to the nearest passing
+controls. The repaired gate checks both the countdown window
+and progression from the earlier Count-bracketed reading before
+offering AI or SP traffic. The exact anomalous packet is retained
+with the scoped archive.
+
+Compact Default tests 64 visits. At the intermediate +21 and
++5,300 cuts it retains the seam and both public-register visits.
+The reciprocal scopes include both shadow placements at those
+cuts. Full-order ares `a487` and Mupen64Plus `m487` replays each
+complete 340 visits per order and differ on 17–19 graded witnesses
+in the retained packets. The raw packets, original console
+receipts and native identities share the
+`Accu64Validation/runs/afr1-single-refill-page-transition-c603e4761246-scoped/`
+archive.
+
+[Fixture and selectors](../ai.md#a-single-ai-refill-crossing-a-row-seam)
