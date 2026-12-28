@@ -1915,7 +1915,7 @@ ID | Test | Run | Registration
 4026 | rdp.rdram-request-classes | [`request_classes`](../src/rdp/rdp_request_class.c#L548) | [`rdp_request_class.c`](../src/rdp/rdp_request_class.c#L607)
 4027 | vi.fetch-priority | [`priority`](../src/vi/vi_fetch_priority.c#L728) → [`run_priority`](../src/vi/vi_fetch_priority.c#L642) | [`vi_fetch_priority.c`](../src/vi/vi_fetch_priority.c#L739)
 4028 | ai.rdram-refill-arbitration | [`refill_arbiter`](../src/ai/ai_refill_arbiter.c#L421) | [`ai_refill_arbiter.c`](../src/ai/ai_refill_arbiter.c#L480)
-4029 | rdram.pi-buffer-sp-service | [`psb_run`](../src/pi/pi_sp_buffer.inc#L536) | [`pi_staging.c`](../src/pi/pi_staging.c#L577)
+4029 | rdram.pi-buffer-sp-service | [`psb_run`](../src/pi/pi_sp_buffer.inc#L538) | [`pi_staging.c`](../src/pi/pi_staging.c#L577)
 4030 | si.packet-service-grants | [`si_packet_grants`](../src/si/si_packet_grants.c#L430) | [`si_packet_grants.c`](../src/si/si_packet_grants.c#L520)
 4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L440) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)

@@ -533,6 +533,8 @@ static void psb_capture(struct accu_result *result)
                        PSB_REPORT.count * sizeof(struct psb_row));
 }
 
+#include "pi_sp_handoff.inc"
+
 static void psb_run(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -541,6 +543,10 @@ static void psb_run(struct accu_result *result)
     }
 
     const unsigned profile = accu_test_argument();
+    if (profile == PSH_FORWARD || profile == PSH_REVERSE) {
+        psh_run(result, profile);
+        return;
+    }
     const uint32_t entry = TICKS_READ();
     struct psb_plan plan[PSB_CAPACITY];
     const unsigned n = psb_plan(plan, !profile);
@@ -592,3 +598,10 @@ done:
         PSB_REPORT.flags = PSB_BAD_SETUP;
     accu_exact(result, PSB_REPORT.flags, 0);
 }
+
+static const struct accu_parameter_range psb_ranges[] = {
+    {PSB_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "PSB1 reciprocal and compact scopes"},
+    {PSH_FORWARD, PSH_REVERSE, 1, "PI buffer handoff with SP data consumer"},
+};
+static const struct accu_parameters psb_parameters = {.ranges = psb_ranges, .range_count = LEN(psb_ranges)};
+const struct accu_test_meta accu_meta_4029 = {.parameters = &psb_parameters};
