@@ -897,6 +897,68 @@ request revision, and decoder are in
 `Accu64Validation/runs/boot-serial-single-epoch-99164e1b0b55-scoped/`.
 [Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
 
+#### Continuous Count PI LAT displacement
+
+Four independent direct-SC64 NTSC Expansion Pak boots ran the original
+selector `31` image and the header-only LAT `0x40` to `0x50`
+treatment in baseline, treatment, treatment, baseline order. Complete
+cart readbacks matched the selected images. Two separate ELF-entry
+boots confirmed LAT `0x40` and `0x50` with PWD `0x12`, PGS 7 and
+RLS 3 in both. The program-header DMA took 13 and 14 Count longer
+in the matched comparisons. All four timed boots passed the original
+BCD1 and SBP1 guards.
+
+| Order | First Count, base → LAT | Serial residue, base → LAT | Serial slot, base → LAT | Slot change after both modeled copies |
+| --- | --- | --- | --- | ---: |
+| Base first | 7,771,556 → 7,795,868 | 8 → 30 | 161907 → 162413 | +2 |
+| LAT first | 7,771,631 → 7,795,756 | 72 → 6 | 161908 → 162411 | −1 |
+
+Both first Count halves select the same slot in every boot. The response
+fit selects phase rotation 0 relative to CPU Count in all four visits.
+The first-tap differences were +24,312 and +24,125 Count. Removing the
+second copy's modeled 12,096 Count leaves +12,216 and +12,029 Count,
+with slot changes of +254 and +251. Removing the preceding copy's
+equal contribution leaves +120 and −67 Count. These signed changes
+precede the checked NOP in the Count-write slot. They show variation
+in the first-tap relation to the settled serial grid across the two
+matched pairs. A reproducible LAT-only correction or the first
+diverging PIF transaction remains unresolved.
+
+The four raw BANK intervals share 48,681,377.502–48,681,597.336 Hz.
+The response-shaped intervals share 48,681,485.857–48,681,489.448 Hz.
+These rates are effective video-to-Count ratios expressed using
+the nominal master oscillator. Both fits use the BANK brackets and
+neither uses the first IPL3 Count. The exact rate/epoch regions and
+half-clock combinations remain in the archived decoder output.
+
+A separate companion kept the original ROM bytes from `0x40` through
+the first IPL3 Count instruction and extended only the late BANK group
+spacing from 512 to 32,768 periods. The pre-clear groups retain their
+original 512-period spacing. The archived companion patch centers the
+existing read aperture after the longer wait and makes the in-ROM
+forecast check the longer group ordinals. Both reciprocal pairs
+passed. Their independently derived residues were 59 and 44 in the
+forward pair, and 56 and 54 in the reverse pair when listed base to LAT.
+The first Count shifts were +24,284 and +24,306 Count. Removing both
+copy terms leaves +92 and +114 Count, with +2 normalized slots in
+each pair for both first Count halves.
+
+The long companion's common raw rate interval is
+48,681,475.945–48,681,515.294 Hz. Its common response-shaped interval
+is 48,681,497.273–48,681,503.533 Hz. The raw overlap supports a common
+rate across the two cohorts. Their response-shaped intervals are
+disjoint, so one constant rate with that response model cannot
+explain both cohorts. The long control independently tightens the
+rate and repeats the +2 slot outcome under that aperture. Neither
+observable identifies the first differing serial request. The stock
+#1355 compact row passed in 40.765 ms.
+
+The addressed request SHA-256 is
+`fcb7f45b550803871ce3f9e3fffe67986952f9b51d0fadac7c865b70cb068985`.
+The images, raw packets and replay tool are in
+`Accu64Validation/runs/boot-serial-lat-displacement-fcb7f45b5508-scoped/`.
+[Fixture and decoder](../boot.md#pi-lat-displacement-with-continuous-count)
+
 #### Held-out BCD1 serial grid transition
 
 Seven independent direct SummerCart64 cold boots passed #1355 on the
