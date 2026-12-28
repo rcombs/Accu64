@@ -1786,3 +1786,47 @@ The addressed request SHA-256 is
 The ROMs, independent receipts, native manifests, exploratory packets
 and exact slope intervals are under
 `Accu64Validation/runs/boot-early-imem-throughput-scoped/`.
+
+## Attended physical Reset witness
+
+[RIT1 setup and packet](../boot.md#attended-physical-reset-witness)
+
+Two independent direct-SC64 boots on the NTSC console used the same EEPROM
+seed and neutral controller tape after 5.030 seconds off. The lease runner
+issued one Reset press per boot after the guest's readiness token. Each
+boot produced a second startup with the warm flag set and a passing #4057
+packet with the matching token. Both retained Cause.IP4 and two valid
+Count checkpoints 129 ticks apart. WatchLo was zero. Count values below
+are in CP0 ticks.
+
+| Parameter | PRE-NMI witness | Warm ErrorEPC | Last checkpoint to first IPL3 tap | First IPL3 tap to Count reset |
+| --- | --- | --- | ---: | ---: |
+| `0x01` | Cause.IP4 rose within 8 Count | `0x801a0088` | 7,771,470 | 55,832 |
+| `0x02` | SDK callback, interrupted EPC `0x801a00b8` | `0x801a007c` | 7,771,514 | 54,420 |
+
+Both ErrorEPC values point into the installed checkpoint loop. The raw
+checkpoint-to-IPL3 gaps agree within 44 Count, and the existing Stage 1
+ledger reads zero after its explicit Count reset on both boots. The gap
+includes the time between the last checkpoint and NMI, and the first IPL3
+tap is already past the development trampoline. Neither the NMI-to-IPL1
+interval nor the PIF IMEM-copy time can be isolated from these captures.
+The loader binary compared byte for byte with the archived baseline.
+
+An earlier scout returned the timeout observation with its guarded token
+still armed and no Cause.IP4 edge. The helper acknowledged the press
+request, so the scout alone could not establish a physical Reset.
+
+The separate `0x03` application Watch visit trapped at EPC `0x801a0404`
+with Cause `0x5c`, reissued the SP_STATUS load and restored the regular
+exception vector and Watch registers. The first handler instruction
+read Count 80 ticks after the opening on the final console ROM and
+78 ticks on both pinned ares a498 and Mupen m502. Native replay only
+exercised the ordinary Watch visit. The VR4300 sets BEV and ERL on
+NMI and selects its bootstrap vectors, so the scope arms Watch only
+after normal application entry where its handler is installed.
+[VR4300 User's Manual §§6.4.6 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=185)
+
+The exact addressed request was
+`beb55ff42e6eb21f63d7f4a9c510527df7e22c52340ddc7828c1b10ef3d09735`.
+The console and native receipts, selector ROMs and complete packet
+hashes are in the scoped `reset-ipl1-timing` archive.
