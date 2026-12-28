@@ -2581,6 +2581,43 @@ Exact ROMs, raw packets, reciprocal comparisons and holdouts
 are in `Accu64Validation/runs/sp-copy-stream-slope-53c56aea09d3-scoped/`.
 [Fixture and decoder](../memory-map.md#load-and-store-slopes-with-instruction-issue-from-halted-sp)
 
+### Runtime PI word slopes
+
+Two independent NTSC direct boots passed all 1,350 PWL1 visits
+per order at #4054 selectors `0x01` and `0x02`. All 1,350 pairs
+share a rising-BANK age bracket at the realized DPC-relative
+phase. The compact Default dispatch passed in 94.513 ms from
+the USB command to test end. The stock cold Default report
+passed all 1,771 rows with #4054 as the only by-ID change
+from the qualified base. The existing #1457/`0x44` SCS1 scope
+passed all 480 visits on the same build. All 360 short SCS1
+visits reproduced the archived timing exactly.
+
+At `40/12`, the first cart LW adds 213 CPU clocks over ALU at
+all three sites. The 4–16 slope is 213 clocks per word in both
+SP banks and 213.5 in cached RDRAM. The fitted intercept of
+this load-minus-ALU contrast is zero in SP and −1 to 0 clocks
+in cached RDRAM. Either single LAT/PWD increase adds 24 CPU
+clocks per word, and both add 48. Occasional extra three-clock
+SP samples give a 0.25-clock-per-word deviation in the fitted
+single-factor slope. LAT `41` adds 1.5 clocks per word in
+cached RDRAM and zero in the SP loops over 4–16 trips. The
+matched 64-trip page crossing has no repeatable extra cost
+resolved above the visit-to-visit deviations.
+
+Pinned ares a498 and Mupen m502 complete all visits with the
+functional guards intact and reproduce the LAT/PWD slope
+contrasts. At the base tuple, both give 215 CPU clocks per
+word for the cached load-minus-ALU interval. Each native
+packet has 16 timing misses in the warm 16-trip local SW
+control, all one CPU clock early.
+
+The addressed request SHA-256 is
+`c7dea1750c648351effca4487f36020db40a7e3e54e5bf37f6cc67cf7d45e26f`.
+Exact ROMs, packets, controls and engine identities are in
+`Accu64Validation/runs/scs1-runtime-pi-word-slopes-23506997-scoped/`.
+[Fixture and decoder](../memory-map.md#runtime-pi-word-slopes)
+
 ### Adjacent SP store and cartridge word read
 
 Original NTSC Expansion Pak direct SummerCart64 boots passed all
