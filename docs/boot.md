@@ -1108,6 +1108,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sbp-unbroken.z64 559 2e
 python3 -B tools/check_si_boot_phase.py mailbox.bin --check
 ```
 
+## Attended physical Reset witness
+
+RIT1 (#4057) is on demand and requires a ROM with a
+matching scope footer. It is excluded from Default and ALL.
+Select `0x01` for a no-watch reset with CPU interrupts
+masked and Cause.IP4 polled. Select `0x02` to use the SDK's
+PRE-NMI handler. Select `0x03` for a local application watch
+rehearsal with no physical Reset.
+
+The reset modes blank VI, verify halted SP and idle DMA, and
+emit `ACCU64/1 RITREADY` with a generation token. The attended
+TAS-Mini runner waits for that line before pressing Reset once
+inside the direct-SC64 lease. The guest writes a guarded record
+in the application NMI buffer below the loader's RDRAM clear
+and uses an 18-second guest timeout. The polled control keeps
+the last low and first high Cause.IP4 checks bracketed in
+Count. The SDK control retains its callback Count and the
+interrupted application EPC. Both can retain alternating
+value/complement Count checkpoints after PRE-NMI.
+
+On warm application entry the scope consumes the token once.
+It retains the boot type, eventual ErrorEPC, most recent
+valid checkpoints and the loader's Count samples on both
+sides of its explicit reset. The raw forward Count difference
+from a checkpoint to the first IPL3 tap is diagnostic. The
+gap has no independent clock witness, and the sampled
+ErrorEPC is read after the normal loader.
+
+The application watch uses the regular exception vector at
+`0x80000180` for one read of SP_STATUS. Its first instruction
+reads Count. It records Cause, EPC and Status, disarms the
+watch and returns to the authored load. The ROM checks
+that the read completed and that the vector and watch
+registers were restored. The VR4300 routes NMI through the
+fixed bootstrap vector with BEV and ERL set. RIT1 keeps
+WatchLo disabled in the reset modes. This confines the
+timing observer to the application watch rehearsal and the
+low-memory reset witnesses. [VR4300 User's Manual §§6.4.6 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=185) ·
+[Nintendo's PRE-NMI sequence](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-05.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-watch.z64 4057 3
+python3 -B tools/check_reset_timing.py mailbox.bin
+```
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot/boot_entry.S)
