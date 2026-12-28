@@ -2726,8 +2726,10 @@ the enclosing observer and drain costs from the loop slope.
 The ROM grades the short four-slot slopes within each opening phase
 when the complete measured window precedes the earliest next BANK
 edge. It checks 120, 147, 123 and 150 CPU clocks per added trip for
-ALU, LW-only, SW-only and dependent copy respectively. The cartridge
-walk and horizontal-turn effects remain observations. Each visit
+ALU, LW-only, SW-only and dependent copy respectively. The quiet
+short cartridge prefixes also grade 366 CPU clocks per added word,
+including the first 1→2 step and the shifted seam. The longer walk
+and horizontal-turn effects remain observations. Each visit
 checks the loaded or synthesized word, the entire source and
 destination ranges, the surrounding canaries, and the installed
 instruction image.
@@ -2739,6 +2741,44 @@ instruction image.
 python3 -B tools/scope_mailbox.py select accu64.z64 dcc-forward.z64 1457 84
 python3 -B tools/scope_mailbox.py select accu64.z64 dcc-reverse.z64 1457 88
 python3 -B tools/check_ifetch_dmem_copy.py forward/mailbox.bin reverse/mailbox.bin --check
+```
+
+#### First cartridge word and the preceding Count read
+
+#1457 selectors `0x8c` and `0x90` run DCC2 in reciprocal order.
+The five-slot body, cached caller, DMEM buffers and quiet BANK
+aperture come from DCC1. The opening `MFC0 Count` swaps with a NOP
+one or two slots earlier. The LW, SW, loop backedge and terminal
+and post-SYNC taps stay at the same addresses.
+
+One-, two- and four-trip prefixes cross a register-only sham, a
+DMEM load with dependent store, and cartridge loads with independent
+and dependent stores. The independent store writes a fixed zero.
+The sentinels check the untouched words and the observed last LW
+value. All six cached opening phases run the standard Domain 1
+tuple with LAT `0x40` and the same tuple with LAT `0x42`. The source
+address and its page offset are identical across the matrix.
+Independent BANK brackets bound the complete measured interval
+before the next horizontal opportunity.
+
+The qualified enclosing duration is `713 + phase_bias + n * step`
+CPU clocks. Phase bias repeats 0, 2, 1 across the two Count halves.
+The register and local steps are 150 and 180. The cartridge step
+is 366 at LAT `0x40` and 369 at LAT `0x42` with either SW.
+Moving the tap advances its own reading by 15 Count per slot
+while the enclosing duration remains constant. The terminal to
+post-SYNC stamp is 30 Count. The guest grades those exact limits
+after collection. The decoder retains both exact outer halves,
+the individual inner stamps and signed phase-matched differences.
+
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dcc2-forward.z64 1457 8c
+python3 -B tools/scope_mailbox.py select accu64.z64 dcc2-reverse.z64 1457 90
+python3 -B tools/check_ifetch_dmem_copy.py forward/mailbox.bin reverse/mailbox.bin --check
+python3 -B tools/check_ifetch_dmem_copy.py native.bin --reference forward/mailbox.bin --reference reverse/mailbox.bin
 ```
 
 #### Fitted refresh slots near the end of the IMEM loop
