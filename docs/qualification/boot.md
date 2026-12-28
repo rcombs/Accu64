@@ -1831,6 +1831,34 @@ The exact addressed request was
 The console and native receipts, selector ROMs and complete packet
 hashes are in the scoped `reset-ipl1-timing` archive.
 
+### Warm Count continuity
+
+The RIT1 warm verdict uses unsigned subtraction from the latest
+valid retained checkpoint to the first guarded IPL3 tap. It accepts
+a positive interval shorter than the existing 18-second fixture
+budget. A first stamp that could also follow a jump to zero marks
+continuity as indeterminate. The later explicit IPL3 Count write
+keeps its own before and after stamps.
+
+| Capture | Checkpoint to first IPL3 tap (Count) | Guard |
+| --- | ---: | --- |
+| Predecessor #4057/1, original console | 7,771,507 | Within window |
+| Qualified #4057/1, original console poll | 7,771,448 | Guest passes |
+| Qualified #4057/2, original console SDK | 7,771,475 | Guest passes |
+| Predecessor #4057/1, m513 | 7,759,549 | Within window, possible zero alias |
+| Predecessor #4057/1, m514 | 3,970,431,006 | New checker rejects the old passing packet |
+| Qualified #4057/1, m513 | 7,759,489 | Guest passes, possible zero alias |
+| Qualified #4057/1, m514 | 3,970,431,000 | Guest reports Count error `0x40` |
+
+Each physical visit used one Reset after the guest's readiness token on
+the direct-SC64 NTSC Expansion Pak configuration. The tested ROM's stock
+IPL3 payload matches the predecessor byte for byte. The ROMs, raw
+packets and native identities are in
+`Accu64Validation/runs/reset-count-continuity-scoped/`.
+Both Mupen runs use the same diagnostic Reset pulse and output sink.
+Their rebuilt components match the archived execution digests. Both
+report zero after the loader's later explicit Count write.
+
 ### IPL1 Watch and IPL2 direct call
 
 [Scope definition](../boot.md#attended-physical-reset-witness)
