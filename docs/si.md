@@ -666,6 +666,54 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spg1.z64 4030 1
 python3 -B tools/check_si_packet_grants.py --check mailbox.bin
 ```
 
+### Tagged outbound SI source sampling
+
+SPX1 (#4047) retains the command-free SPG1 packet, the guarded
+precursor WR64B and the quiet serial phase. The two tags both end
+the command list in the first byte and keep the last control byte zero.
+The precursor fills PIF RAM with a third tag so an untouched word
+fails either target selection. The source at `0x1b57c0` starts with the old
+tags. A short CPU-issued SP write changes just qword 0, 3 or 7 from
+DMEM `0x180`, with the RSP halted. The same-value write preserves
+both source words, and the disjoint write targets the corresponding
+qword at `0x1b5fc0`. That moves the write by 2 KiB and preserves
+the low address bits. The WR_LEN write admits a linear eight-byte
+transfer with zero count and skip.
+[RSP Programmer’s Guide, DMA Interface Registers, pp. 82–84](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+
+The cached sampler gates the precursor from the guarded DPC origin
+after a fresh RI rising BANK. Closed VI, the precursor IRQ and the
+actual target SI offer bracket give the phase reference. The guest
+waits in registers through primary selection visits. It drains the
+outbound transaction before reading the full ordinary packet by
+RD64B and checks the ACK and the restored idle packet. Each word of
+the tagged qword is classified independently so a split survives
+the grade. Other words and guards must match exactly.
+
+Backing LD, SP_STATUS, SI_DRAM_ADDR and terminal SI polls each have
+their own visits. The fast SP_STATUS tap enters immediately after
+the same WR_LEN instruction and records both accesses after it
+returns. The backing LD retains both 32-bit words and the Count
+bracket through dependent use. A separate inbound control
+reads the first or last target qword into DMEM and compares against
+quiet cursor and raw IRQ visits. Count advances at half PClock.
+[Nintendo 64 Programming Manual, Ch. 8, serial I/O](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102) ·
+[VR4300 User’s Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM scores known-order selections, data and device guards,
+restoration and stable controls. Parameters 1 and 2 run the
+reciprocal schedules. Default and parameter 3 run the compact
+controls. The ordered data test measures the tested SI read and SP
+write. An independent pair of competing reads would be needed to
+infer their order. See the
+[console qualification](qualification/si.md#spx1-outbound-source-sampling-with-one-sp-write).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spx1-forward.z64 4047 1
+python3 -B tools/scope_mailbox.py select accu64.z64 spx1-reverse.z64 4047 2
+python3 -B tools/check_si_packet_source.py --check mailbox.bin
+```
+
 ## SI publication after RSP BREAK
 
 ID 1042 reuses #1041's 120-row incoming IMEM transfer and neutral
