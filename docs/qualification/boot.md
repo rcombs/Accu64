@@ -2232,3 +2232,44 @@ archive `reset-pif-poll-phase-140ce12b006a-scoped` retains the
 selected ROMs, packet and Count data, and the component identities.
 The addressed request SHA-256 is
 `8062bf71f455d883d2876bad7f646830aee77a5cf45bf5152a555ab9bc47e4aa`.
+
+## RIT1 independent early direct-word holdoffs
+
+The #4057 sweep uses the original five-hit RIT1 chain with the `0x4c`
+command-store and final-read deadlines. One early handler deadline changes
+per treatment. Each visit cold-boots direct SC64 with four neutral ports
+and consumes one physical Reset. All 17 visits passed the nonce, Watch,
+warm Count, and disarm guards. The ten-visit initial matrix is archived
+alongside the final ROM's seven closer and reciprocal visits.
+
+With no added early-read holdoff, the early Watch body is 324 Count and
+the proxy Watch arrives 1,601 Count after entry in the initial baseline.
+The 419-, 467- and 515-Count bodies still give an entry-to-entry interval of
+1,601. The 566-Count body moves the next entry to 1,648 on both ROMs.
+From bodies of 566, 758 and 1,283 Count, the corresponding
+leave-to-entry gaps are 1,082, 1,082 and 1,086. This separates the
+fixed early response from the later turnaround floor within the
+captured phases.
+
+Moving only the proxy handler changes its body from about 324 to
+707–710 Count. Its gap to the command-store Watch stays at 992–993
+Count, including the reverse visits around the native transition.
+The command-store leave to final-read entry is 556 Count throughout.
+The physical packets provide adjacent Watch intervals. The native trace
+provides the individual status poll counts.
+
+The m535 build passes the Watch guards at both requested SI phases.
+Its short proxy controls use 14 traced status reads and give
+1,063–1,064 Count. With proxy bodies of 419–422 Count the trace drops
+to 13 reads and the gap to 992–993 Count. That one-iteration shift
+persists at the later proxy deadlines. For the early-read sweep,
+m535's 755–758 and 1,283–1,286 Count bodies leave gaps of 1,085–1,089,
+close to the physical floor. The first IPL3 interval remains an
+observation.
+
+The first-vector and closing Count stamps define the reference for
+every adjacent transition. The tail-relative and raw Count residues
+are retained for phase comparison, with the individual Count halves
+and physical SI phase unresolved.
+
+[Exact ROMs, raw packets, native receipts and adjacent intervals](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-word-turnaround-43cb0889c80c-scoped/README.md>)
