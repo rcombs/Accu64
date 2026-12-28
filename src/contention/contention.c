@@ -349,9 +349,12 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
                        unsigned line, bool matched_offers, struct contention_sample *s,
                        struct contention_phase *phase)
 {
+    /* The short SI worker takes a beam target in start and replaces it
+     * with the offer timestamp after warming. */
     *s = (struct contention_sample){.data = (uintptr_t)uncached(ring), .delay = delay,
         .lock = p->anchored || matched_offers, .slot = {{0, 0, 0xa410000c, 0x160},
-        {0, 0, 0xa450000c, 0x40000000u}, {0, 0, 0xa4040018, 1}}};
+        {0, 0, 0xa450000c, 0x40000000u}, {0, 0, 0xa4040018, 1}},
+        .start = p->long_window && matched_offers ? line + MIX_WARM_HALF_LINES : 0};
     /* Match untimed buffer writes in both arms as well as the measured body. */
     volatile uint32_t *fb = uncached(pixels);
     fb[0] = ~FILL; fb[pixel_words - 1] = ~FILL;

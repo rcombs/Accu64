@@ -48,8 +48,13 @@ On NTSC with 8 MiB, #806–809 check both absolute arm ranges against
 1040–1170 CP0 Count. The extrema cover every admitted load train.
 #810–811 also check the signed treatment-minus-control extrema
 against −32…+96 Count.
-The eight-coordinate SI group (#866–871) uses that same launch anchor
-with the long CPU load train. Its paired timing bounds are unchanged.
+The eight-coordinate SI group (#866–871) runs the long untimed CPU
+load train before bracketing the launch scanline. The warmed sampler
+offers both arms 128 Count after that bracket, at the same scanline
+32 lines beyond the requested warmup line. Stock refresh remains
+enabled throughout. This controls the beam phase at the offer without
+waiting for a second clock source that could move it to another
+scanline. The original paired timing bounds apply.
 
 ### VI and AI paired timing packet
 

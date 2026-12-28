@@ -54,6 +54,35 @@
     lw $t2,MIX_LOCK($a0)
     beqz $t2,6f
      nop
+    .if \matched && \long
+      /* Bracket the scheduled line after the untimed load train. Waiting
+       * for RI after this point could move the offer to another line. */
+      lw $t1,MIX_START($a0)
+      lui $t9,0xa440
+      mfc0 $t3,$9
+      lui $t7,0x1c
+      addu $t3,$t3,$t7
+      addiu $t1,$t1,-2
+      ori $a1,$zero,2
+.Lmix_beam\@:
+      mfc0 $t7,$9
+      lw $t4,16($t9)
+      andi $t4,$t4,0x3fe
+      bne $t4,$t1,.Lmix_beam_next\@
+       subu $t6,$t7,$t3
+      beqz $a1,.Lmix_beam_edge\@
+       addu $t1,$t1,$a1
+      move $a1,$zero
+.Lmix_beam_next\@:
+      bltz $t6,.Lmix_beam\@
+       move $t5,$t7
+      b .Lmix_anchor_fail\@
+       nop
+.Lmix_beam_edge\@:
+      mfc0 $t7,$9
+      b 9f
+       move $a1,$t5
+    .else
     /* Same read-only 0->1 refresh-bank witness as the single-master suite.
      * Both arms of an anchored profile use it. Bracket the observed edge. */
     lui $t9,0xa470
@@ -85,6 +114,8 @@
     addiu $t2,$t2,-1
     bnez $t2,3b
      nop
+    .endif
+.Lmix_anchor_fail\@:
     ori $t2,$zero,1
     sw $t2,MIX_EDGE_FAIL($a0)
     jr $ra
@@ -93,7 +124,7 @@
     sw $a1,MIX_EDGE_LO($a0)
     sw $t7,MIX_EDGE_HI($a0)
     .if \matched
-      /* Use a common offer age after the observed BANK transition. */
+      /* Use a common offer age after the observed transition. */
       addiu $t7,$t7,MIX_OFFER_AGE
 13:   mfc0 $t6,$9
       subu $t2,$t6,$t7
