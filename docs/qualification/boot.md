@@ -918,6 +918,34 @@ The frozen prediction, both Count halves, per-boot BANK bounds and raw
 packets are in `Accu64Validation/runs/boot-serial-grid-holdout-5a52d74489c3-scoped/`.
 [Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
 
+#### BCD1 prepare interval and observer control
+
+Two independent direct cold boots of #1355 selector `32` and two of
+`33` passed in reciprocal order. The stock #1355 compact check and both
+selector `31` controls passed. The first IPL3 tap matches the archived
+continuous-Count loader through its instruction word.
+
+| Trace interval | Console Count | ares a564 | Mupen m564 |
+| --- | ---: | ---: | ---: |
+| First IPL3 tap to leaf entry | 14,919 | 14,914 | 14,918 |
+| Header initialization | 26,010 | 26,010 | 26,010 |
+| VI reads and IMEM stores | 1,349 | 1,341 | 1,333 |
+| Timer image through `SYNC` | 33,803–33,805 | 33,804 | 33,804 |
+| Last tap to wait | 2,134–2,135 | 2,127 | 2,128 |
+
+Tap minus sham whole-leaf duration spans −2…+1 Count
+across all physical pairings. The observed VI block accounts
+for the largest console-minus-emulator interval in the instrumented
+leaf. Both engines replayed the archived uninterrupted packet byte for
+byte with the pinned settings. The new leaf's fetch path differs from
+the uninterrupted control, so the split localizes the new fixture's
+discrepancy. Each difference of two raw Count stamps admits ±1 CPU
+clock from the unknown halves. The interval costs are observational.
+
+The request, exact ROMs, cold and native packets and replay output are
+in `Accu64Validation/runs/boot-first-wait-split-99073a1c28da-scoped/`.
+[Fixture and decoder](../boot.md#prepare-interval-before-the-count-wait)
+
 #### BCW1 cartridge word service before and after RDRAM training
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots
