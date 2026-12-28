@@ -20,6 +20,7 @@
 #define SAC_LOAD_OFF     0x30
 #define SAC_AFTER_0_OFF  0x34
 #define SAC_AFTER_1_OFF  0x38
+#define SAC_ACCUM_OFF    0x3c
 
 #define SFI_TERMINAL_SLOT 173
 #define SFI_WORDS (SFI_TERMINAL_SLOT + 13)

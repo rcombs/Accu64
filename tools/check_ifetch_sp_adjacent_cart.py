@@ -21,6 +21,22 @@ TIMING = ("outer_clocks", "entry_count", "before_pair_count", "pair_count", "aft
           "drain_count", "return_count")
 
 
+def decode_row(i, w, geometry):
+    pc, phase, _, count, arm, errors, clocks = w[:7]
+    opening, closing, edge, bank = w[7:10], w[10:13], w[13:15], w[15:17]
+    pair_open, prime, pair_close, entry, drain, checksum, vi, done, terminal = w[17:26]
+    taps = (opening[2], entry, pair_open, pair_close, terminal, drain, closing[0])
+    steps = tuple(relative(b, a) for a, b in zip(taps, taps[1:]))
+    ordinals = (0, *((w[43] >> shift) & 255 for shift in (24, 16, 8, 0)))
+    return dict(index=i, geometry=geometry, pc=pc, phase=phase, count=count,
+                arm=ARMS[arm], flags=errors, outer_clocks=clocks, open=opening, close=closing,
+                edge=edge, ri=bank, prime=prime, checksum=checksum, vi=vi, done=done,
+                taps=taps, sp=w[26:28], pi=w[28:30], edge_context=[w[k:k + 3] for k in (31, 34, 37, 40)],
+                ordinals=ordinals, period_q8=w[44:46],
+                bank_age=(relative(opening[2], edge[1]), relative(opening[2], edge[0])),
+                **dict(zip(TIMING[1:], steps)))
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -46,23 +62,12 @@ def decode(data):
 
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        pc, phase, address, count, arm, errors, clocks = w[:7]
+        pc, phase, address, count, arm = w[:5]
         geometry = w[30]
         if ((geometry, count, phase, arm) != plan[i] or address != cart
                 or pc != (0xa4001800 if geometry < 4 else 0xa4000800)):
             raise ValueError(f"Unexpected SAC1 visit {i}")
-        opening, closing, edge, bank = w[7:10], w[10:13], w[13:15], w[15:17]
-        pair_open, prime, pair_close, entry, drain, checksum, vi, done, terminal = w[17:26]
-        taps = (opening[2], entry, pair_open, pair_close, terminal, drain, closing[0])
-        steps = tuple(relative(b, a) for a, b in zip(taps, taps[1:]))
-        ordinals = (0, *((w[43] >> shift) & 255 for shift in (24, 16, 8, 0)))
-        rows.append(dict(index=i, geometry=GEOMETRIES[geometry], pc=pc, phase=phase, count=count,
-                         arm=ARMS[arm], flags=errors, outer_clocks=clocks, open=opening, close=closing,
-                         edge=edge, ri=bank, prime=prime, checksum=checksum, vi=vi, done=done,
-                         taps=taps, sp=w[26:28], pi=w[28:30], edge_context=[w[k:k + 3] for k in (31, 34, 37, 40)],
-                         ordinals=ordinals, period_q8=w[44:46],
-                         bank_age=(relative(opening[2], edge[1]), relative(opening[2], edge[0])),
-                         **dict(zip(TIMING[1:], steps))))
+        rows.append(decode_row(i, w, GEOMETRIES[geometry]))
     return dict(profile=profile, expected=expected, complete=complete, flags=flags, origin=origin,
                 hsync=hsync, ri=ri, status=status, compare=compare, busy=busy, cart=cart, cart_first=first,
                 page=page, pi_set=pi_set, pi_timing=(saved, live, restored), identity=identity,
@@ -92,19 +97,7 @@ def groups(packet):
     return cells
 
 
-def check(packet):
-    saved, live, restored = packet["pi_timing"]
-    identity = packet["identity"]
-    known = (identity[0], identity[3], identity[4]) == (0x53437632, 0x00020014, 2)
-    cart = packet["cart"]
-    if (packet["flags"] or packet["complete"] != packet["expected"] or any(packet["busy"])
-            or packet["status"][0] != packet["status"][1] or packet["compare"][0] != packet["compare"][1]
-            or not passing_result(packet["result"]) or packet["pi_set"] != 1 or tuple(live) != PI_TIMING
-            or saved != restored or not 0xb0000000 <= cart < 0xc0000000 or cart % packet["page"]
-            or packet["cart_first"] >= 128 or packet["cart_scored"] != known
-            or packet["hsync"] != 3093 or not (packet["ri"] & 0x20000)):
-        raise ValueError(f"SAC1 incomplete or rejected by ROM, flags {packet['flags']:#x}")
-
+def check_rows(packet):
     for row in packet["rows"]:
         def expected_word(i):
             return (0x9b6239d5 if row["arm"] in ("alu", "store")
@@ -124,7 +117,22 @@ def check(packet):
                 or row["outer_clocks"] != cycles(row["open"] + row["close"])
                 or row["phase"] != launch_phase(row["open"], packet["origin"])
                 or any(row[field] > 2048 for field in TIMING[1:])):
-            raise ValueError(f"SAC1 row {row['index']} failed")
+            raise ValueError(f"SP cart row {row['index']} failed")
+
+
+def check(packet):
+    saved, live, restored = packet["pi_timing"]
+    identity = packet["identity"]
+    known = (identity[0], identity[3], identity[4]) == (0x53437632, 0x00020014, 2)
+    cart = packet["cart"]
+    if (packet["flags"] or packet["complete"] != packet["expected"] or any(packet["busy"])
+            or packet["status"][0] != packet["status"][1] or packet["compare"][0] != packet["compare"][1]
+            or not passing_result(packet["result"]) or packet["pi_set"] != 1 or tuple(live) != PI_TIMING
+            or saved != restored or not 0xb0000000 <= cart < 0xc0000000 or cart % packet["page"]
+            or packet["cart_first"] >= 128 or packet["cart_scored"] != known
+            or packet["hsync"] != 3093 or not (packet["ri"] & 0x20000)):
+        raise ValueError(f"SAC1 incomplete or rejected by ROM, flags {packet['flags']:#x}")
+    check_rows(packet)
     for cell, rows in groups(packet).items():
         if aperture(rows) is None:
             raise ValueError(f"SAC1 opening brackets do not intersect at {cell}")

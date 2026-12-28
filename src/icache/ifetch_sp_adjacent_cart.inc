@@ -78,11 +78,10 @@ static bool sac_ordered(const struct scs_row *r)
     return true;
 }
 
-static void sac_measure(const struct sac_packet *p, struct sac_row *r)
+static void sac_measure_body(struct sac_row *r, const uint32_t code[], uint32_t origin,
+                             unsigned cart_first, uint32_t hsync, uint32_t ri)
 {
     struct scs_row *const run = &r->run;
-    uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
-    sac_prepare_code(r, code);
     if (!scs_stage(run, code))
         return;
     if (!strobe_edge(&r->before[0], true) ||
@@ -91,20 +90,27 @@ static void sac_measure(const struct sac_packet *p, struct sac_row *r)
         return;
     }
 
-    scs_launch(run->pc, p->origin, run->phase);
+    scs_launch(run->pc, origin, run->phase);
     const bool held = strobe_edge(&r->held, false);
-    if (!scs_collect_timing(run, p->origin, SCR_AGE))
+    if (!scs_collect_timing(run, origin, SCR_AGE))
         return;
-    scs_verify(run, p->pi.first, code);
+    scs_verify(run, cart_first, code);
     if (*scr_ledger != SCR_SENTINEL)
         run->flags |= SCR_BAD_WORD;
     const struct scr_sample *const s = &run->s;
     /* The retained fit excludes the post-run edge. The earliest next
        opportunity must clear the complete closing triplet. */
-    if (!held || !strobe_fit_window(s, r->before, r->held, p->hsync, p->ri, &r->ordinals, r->period) ||
+    if (!held || !strobe_fit_window(s, r->before, r->held, hsync, ri, &r->ordinals, r->period) ||
         s->ri[0] != s->ri[1] || !scs_prefix_quiet(4 * ((int32_t)(r->period[0] / STROBE_Q) - 1),
                                                   s->close[2] - s->edge[0]) || !sac_ordered(run))
         run->flags |= SCR_BAD_EDGE;
+}
+
+static void sac_measure(const struct sac_packet *p, struct sac_row *r)
+{
+    uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
+    sac_prepare_code(r, code);
+    sac_measure_body(r, code, p->origin, p->pi.first, p->hsync, p->ri);
 }
 
 static bool sac_matched(const struct sac_row *rows, unsigned arms)
@@ -123,17 +129,19 @@ static bool sac_matched(const struct sac_row *rows, unsigned arms)
     return lower <= upper;
 }
 
-static bool sac_timing(const struct sac_row *r, bool cart_scored)
+static bool sac_timing(const struct sac_row *r, bool cart_scored, unsigned load_extra,
+                       struct accu_result *result)
 {
     static const uint8_t entry[] = {44, 46, 45, 45, 45, 45};
     static const uint8_t phase_bias[] = {0, 2, 1};
     const struct scs_row *const run = &r->run;
     const struct scr_sample *const s = &run->s;
     const bool load = scs_loads(run->arm), store = scs_stores(run->arm);
-    if (s->late - s->open[2] != entry[run->phase])
-        return false;
+    if (result)
+        accu_timing_check(result, s->late - s->open[2], entry[run->phase], entry[run->phase]);
+    bool match = s->late - s->open[2] == entry[run->phase];
     if (load && !cart_scored)
-        return true;
+        return match;
 
     /* Original NTSC console, with fetches from halted SP memory.
        The delay-slot branch skips one 30-clock SP fetch per trip.
@@ -141,18 +149,24 @@ static bool sac_timing(const struct sac_row *r, bool cart_scored)
        beyond the individual costs of 213 for PI LW and 3 for SW. */
     const unsigned skipped = r->geometry == SAC_BRANCH ? 30 : 0;
     const bool adjacent_sw_first = r->geometry == SAC_IMEM_0 || r->geometry == SAC_BRANCH;
-    const unsigned excess = 213 * load + 3 * store + 3 * (load && store && adjacent_sw_first);
+    const unsigned excess = (213 + load_extra) * load + 3 * store + 3 * (load && store && adjacent_sw_first);
     const unsigned trip = 390 - skipped + excess;
     const unsigned before = 240 + (run->count - 1) * trip;
     const unsigned after = before + 240 - skipped + excess;
     /* Count advances every two CPU clocks. Quantize both boundaries
        from entry so the final trip inherits the correct Count half. */
     const unsigned high = run->phase == 0 || run->phase >= 4;
-    return run->clocks == 512 + run->count * trip + phase_bias[run->phase % 3] &&
-           s->seed - s->late == (before + high) / 2 &&
-           s->early - s->late == (after + high) / 2 &&
-           run->terminal - s->early == 75 && s->gpr - run->terminal == 90 &&
-           s->close[0] - s->gpr == 1 + (high ^ ((run->count * excess) & 1));
+    const uint32_t measured[] = {run->clocks, s->seed - s->late, s->early - s->late,
+                                 run->terminal - s->early, s->gpr - run->terminal, s->close[0] - s->gpr};
+    const uint32_t expected[] = {512 + run->count * trip + phase_bias[run->phase % 3],
+                                 (before + high) / 2, (after + high) / 2, 75, 90,
+                                 1 + (high ^ ((run->count * excess) & 1))};
+    for (unsigned i = 0; i < sizeof measured / sizeof *measured; ++i) {
+        if (result)
+            accu_timing_check(result, measured[i], expected[i], expected[i]);
+        match &= measured[i] == expected[i];
+    }
+    return match;
 }
 
 static void sac_restore(void)
@@ -230,7 +244,7 @@ static void sac_run(struct accu_result *result, unsigned profile)
     }
     for (unsigned i = 0; i < p->complete; ++i) {
         struct sac_row *const r = &p->rows[i];
-        if (!r->run.flags && !sac_timing(r, p->cart_scored)) {
+        if (!r->run.flags && !sac_timing(r, p->cart_scored, 0, NULL)) {
             r->run.flags |= CBI_BAD_TIMING;
             p->flags |= CBI_BAD_TIMING;
         }

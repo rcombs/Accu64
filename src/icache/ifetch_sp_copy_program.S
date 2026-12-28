@@ -126,6 +126,7 @@ sac_body:
     or      $t0,$s6,$zero       /* Replaced by the PI LW. */
     or      $t8,$s6,$zero       /* Adjacent SW after LW. */
     or      $t8,$s6,$zero       /* SW after one independent slot. */
+    .org sac_body+SAC_ACCUM_OFF
     addu    $a1,$a1,$t0
     mfc0    $a2,$9
     addiu   $t1,$t1,4
