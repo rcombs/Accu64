@@ -150,4 +150,16 @@ sac_branch:
 sac_taps:
     sw      $t9,SCR_SEED($s0)
     sw      $a2,SCR_EARLY($s0)
+
+    .globl spm_words
+spm_words:
+    /* All short bodies prepare this same base before either bank can
+       be addressed. Exactly one ALU slot can become a store. */
+    lui     $t2,0xa400
+    sw      $s6,SCS_DEST & 0xffff($t2)
+    sw      $s6,(SCS_DEST + 0x1000) & 0xffff($t2)
+    /* The absolute caller already exports s4/s5 in its otherwise
+       unused BANK slots, then restores both saved registers. */
+    mfc0    $s4,$9
+    mfc0    $s5,$9
     .set pop

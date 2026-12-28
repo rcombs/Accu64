@@ -6,7 +6,7 @@
 enum { SCS_LOOP_EDGE_SLOT = 4678, SCS_RCP_SLOT_HALF = 3 };
 struct local_bound {
     int32_t lo, hi;
-    uint16_t line;
+    uint32_t line;
     bool withheld;
 };
 

@@ -474,6 +474,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_local_strobe.inc"
 #include "ifetch_sp_fetch_isolation.inc"
 #include "ifetch_sp_pause_aperture.inc"
+#include "ifetch_sp_pause_mixed.inc"
 #include "ifetch_dmem_copy.inc"
 
 static void test(struct accu_result *result)
@@ -488,6 +489,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= SPM_FORWARD && parameter <= SPM_DOUBLE_REVERSE) {
+        spm_run(result, parameter);
+        return;
+    }
     if (parameter == DCC_FORWARD || parameter == DCC_REVERSE ||
         parameter == DCC_FIRST_FORWARD || parameter == DCC_FIRST_REVERSE ||
         parameter == DCC_ODD_FORWARD || parameter == DCC_ODD_REVERSE) {
@@ -637,6 +642,8 @@ static const struct accu_parameter_range ranges_1457[] = {
     {DCC_FORWARD, DCC_REVERSE, 4, "DCC1 boot-shaped DMEM copy"},
     {DCC_FIRST_FORWARD, DCC_FIRST_REVERSE, 4, "DCC2 first cartridge word supply"},
     {DCC_ODD_FORWARD, DCC_ODD_REVERSE, 4, "DCC3 odd LAT and queued store"},
+    {SPM_FORWARD, SPM_LAST, 1, "SPM1 short SP store with refresh paused"},
+    {SPM_DOUBLE_FORWARD, SPM_DOUBLE_REVERSE, 1, "SPM1 two horizontal opportunities"},
 };
 
 static const struct accu_parameters parameters_1457 = {
