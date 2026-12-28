@@ -4579,3 +4579,46 @@ with its existing cadence grade on the same release build.
 
 [Fixture](../si.md#direct-pif-word-write-pairs-after-visible-idle)
 · [Exact ROMs, console packets and native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-direct-write-pair-969081a21b63-scoped/README.md>)
+
+## DWP1 admission edge and reciprocal recovery
+
+#4059 selectors `4`–`7` passed all 115 visits on each cold direct-SC64
+boot. The forward-zero and reverse-one profiles also passed an
+independent repeat each. Legacy selectors `2` and `3` passed all 43
+visits on the same build.
+
+The earliest *sampled* SI_STATUS opening to admit a second write or
+load was +879 CP0 Count on all six boots. Every active tap through
++878 showed BUSY. At 170 of those 180 busy taps, the independent
++924 read already saw MI.SI set. The twelve later held visits still
+showed BUSY and had MI.SI clear at +924. All twelve +896 second-write
+and dependent-load visits were admitted. The admitted ACK opened
+at +934 and closed at +945 or +946, with the second slot at +960.
+Overlapping status-read brackets leave the exact BUSY transition
+unresolved.
+
+The +895 paired store was held in `5` and admitted in the `7` repeat
+with the same 2/3 reference and offer residues and the same status
+and MI apertures. The RI BANK-relative opening brackets were
+9,556–9,586 and 9,597–9,627 respectively. The CPU residue alone
+does not identify the first transfer's service state.
+
+Accepted +960 IO_BUSY-clear brackets clustered at 2,528–2,574
+Count from SW1, with individual later brackets at 2,591–2,637.
+Several phased comparisons against +1200 or +1392 separated beyond
+their polling brackets. All six phase-matched +1632 pair/sham
+brackets overlap with signed limits within −14…+75, as do the
+same-build legacy visits. The +1536 contrast stayed positive and
+the +1680 brackets overlap. The controlled issue and ACK schedule,
+settled data checks and original interior timing grades are scored.
+The exact serial phase, recovery knee and early service window remain
+observational.
+
+The enabled ares a541 replay first admits the pair at +876 across
+the four profiles. Enabled Mupen m541 first admits it at +880
+forward and +879 reverse, and holds both reverse +896 paired stores.
+Ares separates the +1632 reverse brackets by +51…+138 while Mupen
+and the console overlap. The two disabled forward controls fail the
+existing interior timing grade with their functional guards intact.
+[Fixture](../si.md#direct-word-admission-and-reciprocal-recovery) ·
+[Exact ROMs, raw packets, and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-write-admission-edge-587654f12374-scoped/README.md>)
