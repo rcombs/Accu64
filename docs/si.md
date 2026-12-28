@@ -4190,3 +4190,43 @@ stopped and automatic refresh remains enabled.
 python3 -B tools/scope_mailbox.py select accu64.z64 write-pair.z64 4059 2
 python3 -B tools/check_si_direct_write_pair.py mailbox.bin --table --check
 ```
+
+#### Direct-word admission and reciprocal recovery
+
+#4059 selectors `4`–`7` cross traversal order with the one-CPU-clock
+stagger. Selectors `4` and `5` run forward at staggers zero and one.
+Selectors `6` and `7` run the same matrix in reverse at those staggers.
+Each row uses the existing dependent PIF reference and the guarded DPC
+Count origin. Automatic refresh stays enabled and scanout stays stopped.
+
+For a +960 Count second slot, the cached worker moves the pre-offer
+SI_STATUS opening from +864 through +896, one Count at a time. It
+independently gates the MI.SI load at +924 with the same Count half
+as the first slot. ACK follows in the same instruction path whenever
+the two observations admit the visit. The worker holds the MI and
+ACK witnesses in registers through the second slot and then records
+them along with that slot's Count triplet. The sham-first write and
+dependent-load controls share this schedule.
+
+The first-only control and the +1200, +1392, +1536, +1632 and +1680
+anchors use the original DWP1 worker and adjacent pre-offer taps.
+This retains the normal ACK schedule for the order and half-clock
+crossover. Both workers use the same scratch address. The v3 header
+identifies the +960 sampler PCs and the fixed-MI row flag identifies
+its visits. The original decoder selectors expose the anchor worker
+PCs.
+
+The ROM checks actual SI and MI openings, ACK completion, second-slot
+admission, settled data publication and the existing two interior
+signed contrasts. At the edge, an idle SI_STATUS sample and a ready
+MI latch are separate conditions. Compare both raw samples and their
+brackets before assigning the cause of a held offer. Use the recorded
+return phases and IO_BUSY brackets when comparing an accepted early
+pair with the interior controls. The CPU reference fixes the issue
+schedule, and the PIF's background service phase remains observational.
+[VR4300 Count and uncached access, §§6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 write-admission.z64 4059 4
+python3 -B tools/check_si_direct_write_pair.py mailbox.bin --table --check
+```
