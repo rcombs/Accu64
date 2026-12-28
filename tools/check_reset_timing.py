@@ -12,6 +12,13 @@ PACKET = Struct(">4s49I")
 CALL = Struct(">10I")
 MASK = 0xffffffff
 STAGES = ("wait-timeout", "pre-nmi-only", "warm-entry", "application-watch")
+PROGRESS = {
+    7: (0x0410000a, 0xa40010c0, False),
+    8: (0x04000042, 0xa40011ac, False),
+    9: (0x04000ffa, 0xa40011f8, False),
+    10: (0x04000802, 0xa40011f8, False),
+    11: (0x04000ff9, 0xa4001110, True),
+}
 
 
 def elapsed(end, start):
@@ -27,12 +34,14 @@ def decode(raw):
      first, before, after, elf, watch_start, watch_end, watch_site, watch_read,
      watch_vector, watch_restored, *tail) = PACKET.unpack_from(raw)
     call = profile in (5, 6)
-    early_watch = profile in (4, 5, 6)
-    if (magic != b"RIT1" or version != 1 or profile not in range(1, 7) or stage >= len(STAGES)
+    progress = profile in PROGRESS
+    early_watch = profile in (4, 5, 6) or progress
+    if (magic != b"RIT1" or version != 1 or profile not in range(1, 12) or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
+    branch_delay = bool(trap["cause"] & 0x80000000)
     (cookie, nonce, inverse, version, armed_profile, begin, negative, positive, cause,
      a, inv_a, b, inv_b, state, guard, armed_watch) = tail[4:]
     valid = (cookie == 0x524954a5 and bool(nonce) and inverse == (nonce ^ MASK)
@@ -58,12 +67,18 @@ def decode(raw):
                                        read=watch_read, vector=watch_vector, restored=watch_restored,
                                        trap=trap, handler_from_open=elapsed(trap["first_count"], watch_start))
                 if not early_watch else None,
-                reset_watch=dict(armed=watch_start, target=watch_site, config=watch_read,
+                reset_watch=dict(armed=watch_start, target=watch_site & ~7, config=watch_read,
                                  vector=watch_vector, disarmed=bool(watch_restored), trap=trap,
+                                 branch_delay=branch_delay, instruction_pc=trap["epc"] + (4 if branch_delay else 0),
                                  from_latest_checkpoint=elapsed(trap["first_count"], latest)
                                  if latest is not None and trap["epc"] else None,
                                  to_first_ipl3=elapsed(first, trap["first_count"]) if trap["epc"] else None)
                 if early_watch else None,
+                progress=dict(watchlo=watch_site, access={1: "write", 2: "read"}.get(watch_site & 3),
+                              handler_leave=watch_end, handler_body=elapsed(watch_end, trap["first_count"]),
+                              adjacent_checkpoint_spacing=elapsed(latest, next(c for c in checkpoints if c != latest))
+                              if len(set(checkpoints)) == 2 else None)
+                if progress else None,
                 timed_call=timed_call,
                 retained=dict(cookie=cookie, valid_cookie=valid, nonce=nonce, entered=begin, state=state,
                               negative=negative, positive=positive, cause=cause,
@@ -97,14 +112,21 @@ def check(packet, nonce):
     if packet["profile"] != 2 and (packet["stage"] != "warm-entry" or packet["reset"] != 1):
         raise ValueError("RIT1 did not confirm a warm application entry")
     if packet["profile"] >= 4:
+        profile = packet["profile"]
         call = packet["timed_call"]
         watch = packet["reset_watch"]
         trap = watch["trap"]
-        if (watch["vector"] != 0x80000180 or watch["target"] != (0x04100008 if call else 0x04040010)
-                or not watch["disarmed"]
-                or trap["cause"] & 0x8000007c != 0x5c or trap["status"] & 0x00400006 != 2
-                or trap["epc"] != (0xa40010c0 if call else 0xbfc00018)):
+        watchlo, epc, delay = PROGRESS.get(profile, (0x0410000a, 0xa40010c0, False) if call else
+                                                    (0x04040012, 0xbfc00018, False))
+        if (watch["vector"] != 0x80000180 or watch["target"] != watchlo & ~7 or not watch["disarmed"]
+                or trap["cause"] & 0x7c != 0x5c or trap["status"] & 0x00400006 != 2
+                or trap["epc"] != epc or watch["branch_delay"] != delay):
             raise ValueError("RIT1 early Watch failed a guard")
+        if profile in PROGRESS:
+            progress = packet["progress"]
+            if (progress["watchlo"] != watchlo or not packet["flags"] & 3 or not packet["flags"] & 4
+                    or not 0 < progress["handler_body"] < watch["to_first_ipl3"]):
+                raise ValueError("RIT1 progress failed a Watch, checkpoint or handler guard")
         if call:
             multiply = packet["profile"] == 6
             product = 0x12345678 * 0x9abcdef0

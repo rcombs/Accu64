@@ -19,6 +19,8 @@ enum {
     RIT_ID = 4057, RIT_MAGIC = 0x52495431, /* RIT1 */
     RIT_COOKIE = 0x524954a5, RIT_TAIL = 0xa52d78a5,
     RIT_RESET = 1, RIT_SDK_PRENMI, RIT_APPLICATION_WATCH, RIT_RESET_WATCH,
+    RIT_PROGRESS_DPC = RIT_MULT_PROFILE + 1,
+    RIT_PROGRESS_HEAD, RIT_PROGRESS_TAIL, RIT_PROGRESS_MIDDLE, RIT_PROGRESS_STORE,
     RIT_ARMED = 1,
     RIT_TIMEOUT = 0, RIT_PRESS_SEEN, RIT_WARM_ENTRY, RIT_WATCH_RETURN,
     RIT_BAD_SETUP = 1, RIT_BAD_COOKIE = 2, RIT_BAD_STAGE = 4, RIT_BAD_WATCH = 8,
@@ -28,6 +30,24 @@ enum {
     RIT_DPC_STATUS_WATCH = 0x0410000au,
     RIT_VECTOR_BYTES = 0x80,
 };
+
+struct rit_progress_cut {
+    uint32_t watchlo, epc, bd;
+};
+
+/* NTSC IPL2 runs from its stock SP IMEM copy. VR4300 §6.4.17
+   selects data loads with R=1 and stores with W=1, across 8 bytes.
+   The copy store is in a non-linking branch's delay slot. */
+static const struct rit_progress_cut progress_cuts[] = {
+    {RIT_DPC_STATUS_WATCH, RIT_DPC_WATCH_EPC, 0},
+    {0x04000042u, 0xa40011acu, 0}, /* First source load after the copy */
+    {0x04000ffau, 0xa40011f8u, 0}, /* Read ahead into the final granule */
+    {0x04000802u, 0xa40011f8u, 0}, /* Same read, interior granule */
+    {0x04000ff9u, 0xa4001110u, 0x80000000u}, /* Initial copy, actual store at EPC + 4 */
+};
+
+_Static_assert(sizeof(progress_cuts) / sizeof(progress_cuts[0]) ==
+               RIT_PROGRESS_STORE - RIT_PROGRESS_DPC + 1, "RIT1 progress profiles");
 
 struct rit_checkpoint {
     uint32_t count, inverse;
@@ -60,6 +80,7 @@ struct rit_early_record {
     uint32_t trap[4];
     uint32_t arm, config, disarmed, receipt;
     struct rit_call_record call;
+    uint32_t progress_watchlo, progress_leave;
 };
 
 #define RIT_RECORD (*(volatile struct rit_record *)RIT_RETAIN)
@@ -81,6 +102,8 @@ _Static_assert(offsetof(struct rit_record, nonce) == RIT_NONCE &&
                offsetof(struct rit_early_record, receipt) == RIT_EARLY_RECEIPT &&
                offsetof(struct rit_early_record, call.open) == RIT_CALL_OPEN &&
                offsetof(struct rit_early_record, call.returned) == RIT_CALL_RETURN &&
+               offsetof(struct rit_early_record, progress_watchlo) == RIT_PROGRESS_WATCHLO &&
+               offsetof(struct rit_early_record, progress_leave) == RIT_PROGRESS_LEAVE &&
                RIT_EARLY_RECORD + sizeof(struct rit_early_record) <= 0xa0000400u,
                "RIT1 early Watch record");
 _Static_assert(RIT_WAIT_CODE == ACCU_SCRATCH_BASE + ACCU_semantic_code_OFFSET &&
@@ -93,12 +116,25 @@ extern const uint32_t rit_wait[], rit_wait_end[], rit_watch_vector[], rit_watch_
 extern const uint32_t rit_watch_epc[], rit_watch_load_end[], rit_watch_handler[], rit_watch_handler_end[];
 extern const uint32_t rit_reset_vector[], rit_reset_vector_end[];
 extern const uint32_t rit_reset_runner[], rit_reset_runner_end[];
+extern const uint32_t rit_progress_runner[], rit_progress_runner_end[];
 extern void rit_prenmi_callback(void);
 extern volatile uint32_t accu_boot_entry_words[];
 
 static const volatile uint32_t *const rit_sp = (void *)0xa4040010u;
 static const volatile uint32_t *const rit_vi = (void *)0xa4400000u;
 static const volatile uint32_t *const rit_ri = (void *)0xa4700010u;
+
+static bool rit_call_profile(unsigned profile)
+{
+    return profile == RIT_EMPTY_PROFILE || profile == RIT_MULT_PROFILE;
+}
+
+static const struct rit_progress_cut *rit_progress(unsigned profile)
+{
+    if (profile < RIT_PROGRESS_DPC || profile > RIT_PROGRESS_STORE)
+        return NULL;
+    return &progress_cuts[profile - RIT_PROGRESS_DPC];
+}
 
 static uint32_t rit_watch_hi(void)
 {
@@ -177,7 +213,7 @@ static bool rit_cookie(const struct rit_record *record)
            record->nonce && record->inverse == ~record->nonce &&
            record->guard == (RIT_TAIL ^ record->nonce) &&
            (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI ||
-            (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_MULT_PROFILE));
+            (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_STORE));
 }
 
 static void rit_check_call(struct rit_packet *p)
@@ -200,23 +236,30 @@ static void rit_check_call(struct rit_packet *p)
 static void rit_read_reset_watch(struct rit_packet *p)
 {
     const struct rit_early_record early = RIT_EARLY;
-    const bool call = p->profile >= RIT_EMPTY_PROFILE;
+    const bool call = rit_call_profile(p->profile);
+    const struct rit_progress_cut *const progress = rit_progress(p->profile);
+    const uint32_t expected_epc = progress ? progress->epc : call ? RIT_DPC_WATCH_EPC : RIT_SP_WATCH_EPC;
+    const uint32_t expected_bd = progress ? progress->bd : 0;
     RIT_EARLY.receipt = 0;
     for (unsigned i = 0; i < 4; ++i)
         p->trap[i] = early.trap[i];
     p->watch_vector = RIT_VECTOR;
-    p->watch_site = (call ? RIT_DPC_STATUS_WATCH : RIT_SP_STATUS_WATCH) & ~7u;
+    p->watch_site = progress ? early.progress_watchlo : (call ? RIT_DPC_STATUS_WATCH : RIT_SP_STATUS_WATCH) & ~7u;
     p->watch_start = early.arm;
-    p->watch_end = p->ipl3_first;
+    p->watch_end = progress ? early.progress_leave : p->ipl3_first;
     p->watch_read = early.config;
     p->watch_restored = early.disarmed == 0 && (p->watch_lo & 3u) == 0;
 
     /* A passing warm packet after ERET witnesses reissue with the
        original bootstrap EPC, before the stock IPL3 Count stamp. */
     if (early.receipt != p->retained.inverse || !p->watch_restored ||
-        (p->trap[1] & 0x8000007cu) != RIT_WATCH_CODE ||
-        p->trap[2] != (call ? RIT_DPC_WATCH_EPC : RIT_SP_WATCH_EPC) ||
+        (p->trap[1] & 0x8000007cu) != (expected_bd | RIT_WATCH_CODE) ||
+        p->trap[2] != expected_epc ||
         (p->trap[3] & 0x00400006u) != 2 || p->ipl3_magic != ACCU_IPL3_COUNT_MAGIC)
+        p->failed |= RIT_BAD_WATCH;
+    if (progress && (early.progress_watchlo != progress->watchlo || !(p->flags & 3u) ||
+        !(p->flags & 4u) || early.progress_leave == p->trap[0] ||
+        early.progress_leave - p->trap[0] >= p->ipl3_first - p->trap[0]))
         p->failed |= RIT_BAD_WATCH;
     if (call) {
         p->call = early.call;
@@ -252,8 +295,11 @@ static void rit_consume(struct rit_packet *p)
 
 static void rit_wait_reset_watch(struct rit_packet *p)
 {
+    const struct rit_progress_cut *const progress = rit_progress(p->profile);
+    const uint32_t *const runner = progress ? rit_progress_runner : rit_reset_runner;
+    const uint32_t *const runner_end = progress ? rit_progress_runner_end : rit_reset_runner_end;
     const size_t bytes = (rit_reset_vector_end - rit_reset_vector) * sizeof(uint32_t);
-    const size_t runner_bytes = (rit_reset_runner_end - rit_reset_runner) * sizeof(uint32_t);
+    const size_t runner_bytes = (runner_end - runner) * sizeof(uint32_t);
     if (bytes > RIT_VECTOR_BYTES || runner_bytes > RIT_RESET_SAVE - RIT_RESET_RUNNER ||
         (p->cpu_status & RIT_EXCEPTION_MODE)) {
         p->failed |= RIT_BAD_SETUP;
@@ -267,13 +313,17 @@ static void rit_wait_reset_watch(struct rit_packet *p)
         .call = {.guard_low = RIT_PRODUCT_GUARD_LOW, .guard_high = RIT_PRODUCT_GUARD_HIGH,
                  .product_high = RIT_PRODUCT_SENTINEL, .product_low = RIT_PRODUCT_SENTINEL},
     };
-    accu_install_code((void *)(RIT_RESET_RUNNER - 0x20000000u), rit_reset_runner, runner_bytes);
+    accu_install_code((void *)(RIT_RESET_RUNNER - 0x20000000u), runner, runner_bytes);
     accu_install_code((void *)RIT_VECTOR, rit_reset_vector, bytes);
 
     /* All SP and USB setup has drained. The installed Count poll
        makes no SP access from this arm until NMI or a bounded timeout. */
     RIT_EARLY.arm = C0_COUNT();
-    rit_write_watch(p->profile >= RIT_EMPTY_PROFILE ? RIT_DPC_STATUS_WATCH : RIT_SP_STATUS_WATCH, 0);
+    const uint32_t watchlo = progress ? progress->watchlo :
+                             rit_call_profile(p->profile) ? RIT_DPC_STATUS_WATCH : RIT_SP_STATUS_WATCH;
+    rit_write_watch(watchlo, 0);
+    if (progress)
+        RIT_EARLY.progress_watchlo = C0_WATCHLO();
     ((void (*)(unsigned, unsigned))RIT_WAIT_CODE)(p->budget, 0);
     rit_write_watch(p->watch_lo, p->watch_hi);
     accu_install_code((void *)RIT_VECTOR, saved, bytes);
@@ -310,9 +360,14 @@ static void rit_arm(struct rit_packet *p)
     armed.guard = RIT_TAIL ^ armed.nonce;
     RIT_RECORD = armed;
     __asm__ volatile("sync" ::: "memory");
-    char ready[64];
-    const int length = snprintf(ready, sizeof ready, "ACCU64/1 RITREADY %u %u %08lx\n",
-                                 RIT_ID, (unsigned)p->profile, (unsigned long)armed.nonce);
+    char ready[144];
+    const int length = snprintf(ready, sizeof ready,
+                                "ACCU64/1 RITCOLD %08lx %08lx %08lx %08lx %08lx %08lx\n"
+                                "ACCU64/1 RITREADY %u %u %08lx\n",
+                                (unsigned long)p->ipl3_magic, (unsigned long)p->ipl3_first,
+                                (unsigned long)p->count_before, (unsigned long)p->count_after,
+                                (unsigned long)p->elf_count, (unsigned long)p->ri,
+                                RIT_ID, (unsigned)p->profile, (unsigned long)armed.nonce);
     usb_write(DATATYPE_TEXT, ready, length);
     if (!accu_sc64_wait_usb_write() || accu_refresh_devices_busy()) {
         p->failed |= RIT_BAD_SETUP;
@@ -393,12 +448,17 @@ static void reset_timing(struct accu_result *result)
         accu_observe(result, p->stage);
     else
         accu_exact(result, p->failed, 0);
-    const size_t bytes = p->profile >= RIT_EMPTY_PROFILE ? sizeof *p : offsetof(struct rit_packet, call);
+    const size_t bytes = rit_call_profile(p->profile) ? sizeof *p : offsetof(struct rit_packet, call);
     accu_probe_capture(RIT_ID, p, bytes);
 }
 
-static const struct accu_parameter_range reset_range = {1, 6, 1, "Reset poll, reset IRQ, application Watch, reset Watch, return-only, multiply"};
-static const struct accu_parameters reset_parameters = {.ranges = &reset_range, .range_count = 1};
+static const struct accu_parameter_range reset_ranges[] = {
+    {1, 6, 1, "Reset poll, reset IRQ, application Watch, reset Watch, return-only, multiply"},
+    {RIT_PROGRESS_DPC, RIT_PROGRESS_STORE, 1, "DPC read, DMEM head/tail/interior reads, DMEM tail store"},
+};
+static const struct accu_parameters reset_parameters = {
+    .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
+};
 const struct accu_test_meta accu_meta_4057 = {.parameters = &reset_parameters};
 
 ACCU_TEST_TABLE(accu_reset_timing_tests) = {

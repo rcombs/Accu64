@@ -10,6 +10,7 @@
     .globl rit_prenmi_callback
     .globl rit_reset_vector, rit_reset_vector_end
     .globl rit_reset_runner, rit_reset_runner_end
+    .globl rit_progress_runner, rit_progress_runner_end
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -263,4 +264,23 @@ rit_reset_runner:
     eret
      nop
 rit_reset_runner_end:
+
+    .balign 16
+rit_progress_runner:
+    /* All progress cuts share the same vector and this same tail.
+       Keep EPC and the interrupted registers intact. On a delay-slot
+       Watch, ERET reissues the branch with WatchLo already disarmed. */
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_PROGRESS_LEAVE)($k0)
+    sync
+    eret
+     nop
+rit_progress_runner_end:
     .set pop
