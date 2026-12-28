@@ -8001,8 +8001,11 @@ instruction. RI_REFRESH, MI_VERSION and VI_CURRENT are word reads.
 The open RDRAM row also admits the aligned LD/LW, LW/LD and LD/LD pairs.
 
 The fixture crosses an empty VI field, stops scanout and uses a bounded
-RI refresh-off window. It fills the sampler's I-cache lines and warms
-the operand's D-cache line. A KSEG1 read in the payload row completes
+RI refresh-off window. RBI1 and its return-branch companions settle the
+NTSC horizontal period after each fast recovery sweep and hold it across
+the following probes. Each pause starts from a fresh BANK bracket.
+The worker fills the sampler's I-cache lines and warms the operand's
+D-cache line. A KSEG1 read in the payload row completes
 before the phase gate. The timed path holds operands, snapshots and
 inter-turn bookkeeping in registers. The first turn gates against
 the guarded DPC Count origin. Three-clock Count pairs identify both

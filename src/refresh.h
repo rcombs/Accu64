@@ -8,6 +8,9 @@
  * between pause and resume. Keep C data verification outside that window.
  * Every caller must run under accu_run_guarded, which owns final restoration. */
 bool accu_refresh_begin(struct accu_result *);
+/* Keep a settled horizontal period across parked-VI probe windows.
+ * Recovery sweeps use the fast period. Each probe acquires a fresh edge. */
+bool accu_refresh_begin_horizontal(struct accu_result *, unsigned total);
 /* CPU cache/refill cohorts additionally suppress the vertical fetch window.
  * The assembly must align after cache preparation and stop VI before scoring.
  * Quiet probes use a long line period; recovery sweeps retain the fast period. */

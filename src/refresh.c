@@ -18,6 +18,8 @@ static bool active, window_open, failed;
 static bool quiet_mode, quiet_clock;
 static uint32_t saved_h_start, saved_v_start, saved_v_total, saved_intr;
 static uint32_t saved_total, saved_leap, epoch, pause_start;
+static unsigned probe_total;
+static bool probe_clock;
 static uint32_t failure_value, failure_expected;
 static enum accu_refresh_timeout timeout_reason;
 
@@ -67,6 +69,11 @@ static void enable(void)
 static bool sweep(void)
 {
     enable();
+    if (probe_clock) {
+        refresh_write(VI_H_TOTAL_ADDR, FAST_TOTAL);
+        refresh_write(VI_LEAP, FAST_LEAP);
+        probe_clock = false;
+    }
     uint32_t start = refresh_count(), edge = start;
     uint32_t bank = refresh_read(RI_REFRESH) & BANK;
     unsigned edges = 0;
@@ -107,7 +114,7 @@ uint32_t accu_refresh_devices_busy(void)
                     (uint32_t)!!(refresh_read(0xa4800018u) & 3u) << 5;
 }
 
-bool accu_refresh_begin(struct accu_result *r)
+bool accu_refresh_begin_horizontal(struct accu_result *r, unsigned total)
 {
     if (active)
         return reject(r, 1, 0);
@@ -125,12 +132,18 @@ bool accu_refresh_begin(struct accu_result *r)
         return reject(r, busy, 0);
     saved_total = refresh_read(VI_H_TOTAL_ADDR);
     saved_leap = refresh_read(VI_LEAP);
+    probe_total = total;
     active = true;
     refresh_write(VI_H_TOTAL_ADDR, FAST_TOTAL);
     refresh_write(VI_LEAP, FAST_LEAP);
     if (!sweep())
         return report(r);
     return true;
+}
+
+bool accu_refresh_begin(struct accu_result *r)
+{
+    return accu_refresh_begin_horizontal(r, 0);
 }
 
 bool accu_refresh_quiet_begin(struct accu_result *r)
@@ -225,6 +238,19 @@ bool accu_refresh_bank_edge(struct accu_refresh_edge *edge)
 
 enum window_edge { EITHER_EDGE, RISING_EDGE, BRACKETED_RISING_EDGE };
 
+static bool settle_horizontal(struct accu_result *r, unsigned total)
+{
+    const uint32_t leap = total << 16 | total;
+    refresh_write(VI_H_TOTAL_ADDR, total);
+    refresh_write(VI_LEAP, leap);
+    /* Wait for two complete lines at the longest supported period. */
+    const uint32_t changed = refresh_count();
+    while ((uint32_t)(refresh_count() - changed) < TICKS_FROM_US(180)) {}
+    if (refresh_read(VI_H_TOTAL_ADDR) != total || refresh_read(VI_LEAP) != leap)
+        return reject(r, 0, 1);
+    return true;
+}
+
 static bool open_window(struct accu_result *r, bool automatic,
                         struct accu_refresh_edge *edge, bool quiet, enum window_edge mode,
                         unsigned horizontal)
@@ -237,27 +263,29 @@ static bool open_window(struct accu_result *r, bool automatic,
     if ((uint32_t)(refresh_count() - epoch) > TICKS_FROM_MS(2) && !sweep())
         return report(r);
 
-    if (horizontal) {
-        quiet_clock = true;
-        refresh_write(VI_H_TOTAL_ADDR, horizontal);
-        refresh_write(VI_LEAP, horizontal << 16 | horizontal);
-        /* Let the new horizontal period settle while refresh is enabled.
-         * Two complete lines fit here through the 12-bit H_SYNC limit. */
-        const uint32_t changed = refresh_count();
-        while ((uint32_t)(refresh_count() - changed) < TICKS_FROM_US(180)) {}
-        if (refresh_read(VI_H_TOTAL_ADDR) != horizontal ||
-            refresh_read(VI_LEAP) != (horizontal << 16 | horizontal))
+    if (probe_total) {
+        if (horizontal)
             return reject(r, 0, 1);
+        if (!probe_clock) {
+            probe_clock = true;
+            if (!settle_horizontal(r, probe_total))
+                return false;
+        }
+    } else if (horizontal) {
+        quiet_clock = true;
+        if (!settle_horizontal(r, horizontal))
+            return false;
     }
 
     if (mode == BRACKETED_RISING_EDGE) {
-        if (!rising_edge(edge, TICKS_FROM_US(horizontal ? 400 : 200))) {
+        if (!rising_edge(edge, TICKS_FROM_US(horizontal || probe_total ? 400 : 200))) {
             note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
             return reject(r, 0, 1);
         }
     } else {
         /* The ordinary contention window can use either direction. */
         uint32_t start = refresh_count(), lower = start, upper;
+        const uint32_t limit = TICKS_FROM_US(probe_total ? 400 : 200);
         uint32_t bank = refresh_read(RI_REFRESH) & BANK;
         for (;;) {
             uint32_t before = refresh_count();
@@ -267,7 +295,7 @@ static bool open_window(struct accu_result *r, bool automatic,
                 break;
             bank = next;
             lower = before;
-            if ((uint32_t)(upper - start) > TICKS_FROM_US(200)) {
+            if ((uint32_t)(upper - start) > limit) {
                 note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
                 return reject(r, 0, 1);
             }
@@ -335,7 +363,7 @@ bool accu_refresh_resume(struct accu_result *r)
 {
     if (!active || !window_open)
         return reject(r, 0, 1);
-    if (quiet_clock) {
+    if (quiet_clock || probe_clock) {
         uint32_t control = refresh_read(VI_CONTROL);
         if (control)
             fail(control, 0); /* The assembly must stop VI before scoring. */
@@ -384,6 +412,7 @@ void accu_refresh_cleanup(struct accu_result *r)
         quiet_mode = false;
     }
     active = false;
+    probe_total = 0;
     uint32_t total = refresh_read(VI_H_TOTAL_ADDR), leap = refresh_read(VI_LEAP);
     if (total != saved_total) fail(total, saved_total);
     if (leap != saved_leap) fail(leap, saved_leap);

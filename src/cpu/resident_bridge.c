@@ -326,7 +326,10 @@ static void resident_bridge(struct accu_result *result)
     accu_on_cleanup(restore);
     p->busy_before = accu_refresh_devices_busy();
     p->ri_initial = refresh_read(ports[RI]);
-    if (p->busy_before || !accu_probe_quiet_ntsc_video() || !accu_refresh_begin(result)) {
+    /* Keep the normal period through both legacy paths, with fast recovery
+       between groups. The fast probe period can add a three-clock stall. */
+    if (p->busy_before || !accu_probe_quiet_ntsc_video() ||
+        !accu_refresh_begin_horizontal(result, REFRESH_NTSC_TOTAL)) {
         p->flags |= BAD_SETUP;
         return;
     }
