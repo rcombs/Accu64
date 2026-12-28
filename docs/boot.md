@@ -1392,6 +1392,42 @@ next Watch entry. The raw Count residues relative to the tail and
 preceding Watch are retained. The existing single-instruction stamps
 leave the individual Count halves and the physical SI phase unresolved.
 
+#### Uninterrupted write pair through relocation
+
+#4057 selector `0x94` takes the same three early Watches at
+`0xa40011f8`, `0xa40015c8` and `0xa40015d0`. The proxy store
+handler arms the physical DMEM store Watch for the relocation
+entry at `0xa4000048`. The original command store, polls and reply
+reads execute between those two Watches. This interval is measured
+from the proxy handler's leave stamp to the first instruction of
+the relocation vector. The packet also records relocation leave
+to first IPL3.
+
+Selectors `0x95` and `0x96` insert a Watch at the same command store
+at `0xa40015ec` and use the same hot handler and relocation Watch.
+The former uses the shortest handler path. The latter waits until
+1,500 Count after command-vector entry, targeting about 1,200 Count
+of extra body time. Compare the actual body difference against the
+change in proxy-to-relocation duration. Both command variants share
+the redirect and reissue path. Their comparison with the uninterrupted
+visit also includes the effect of introducing a Watch at that store.
+Selector `0x97` goes straight from the tail Watch to relocation.
+
+All visits use one attended Reset after a fresh direct-SC64 cold
+boot. The scope keeps the cold IPL3 Count ledger for each visit,
+the actual warm hit and leave stamps, and Count residues from the
+tail vector. The residues describe the CPU observations. The
+handler records no PIF contents and reissues the stock accesses.
+The ROM checks the expected Watch sequence, handler deadlines,
+disarm and warm completion. The raw timings and signed contrasts
+are observational.
+[VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-uninterrupted-pair.z64 4057 94
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
