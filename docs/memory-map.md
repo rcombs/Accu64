@@ -1371,6 +1371,55 @@ python3 -B tools/check_cart_data_store.py forward/mailbox.bin --reverse reverse/
 [VR4300 User's Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
 [§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+### Cartridge-issued VI read followed by a local store
+
+**#2471 CVS1** uses selectors `0x04` and `0x05` for forward and reverse
+traversal. Each visit executes four two-instruction slots. A register
+move and NOP form the sham. Active slots use a VI or PI register LW,
+followed by a NOP, an SW with a preloaded value, or an SW with the LW
+result. Both SW operands produce the same word at the same halted IMEM
+address. The one-pair case keeps three sham slots, preserving the
+opening, closing, and return instruction offsets of the four-pair
+case. The mixed case reads CONTROL, V_SYNC, H_SYNC and LEAP in that
+order. Repeated WIDTH and parked PI_STATUS reads serve as controls.
+
+Each body starts at offset zero of a 512-byte PI page. All demands and the
+return fit within that page. The cached control executes an identical
+copy at a fixed I-cache address. Domain 1 is `40/12/07/03`. The fixture
+settles an empty vertical window and stops VI before measuring. The
+DPC-referenced CPU phase gate follows a bracketed RI BANK edge with
+refresh enabled. Both exterior Count triplets recover CPU clocks across
+the complete call. The inner Count stamps separate cartridge entry and
+return from the measured slots without interrupting any LW/SW pair.
+
+The signed comparisons are LW minus sham, independent SW minus elapsed
+LW alone, and dependent minus independent SW. Additional inspection of
+the one- and four-pair runs identifies accumulation over repeated slots.
+Use the common RI age and phase in each comparison. Compare cartridge
+and cached contrasts to test for interaction with cartridge fetch
+restart. The paired interval includes issuing the load, any consumer
+interlock, and subsequent opcode fetches.
+
+The ROM checks the load values, destination words and guards, idle
+device state, and BANK and Count apertures. It scores phase-specific
+absolute intervals, entry and return taps, and signed increments for
+the warmed issuer. The cartridge timing checks also require the
+identified SummerCart64 2.20.2 firmware. The transition from cached
+to cartridge issue removes the measured dependency increment, while
+the cost of adding the store changes with both the issuer and the
+length of the train.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cvs-forward.z64 2471 4
+python3 -B tools/scope_mailbox.py select accu64.z64 cvs-reverse.z64 2471 5
+python3 -B tools/check_cart_vi_store.py forward/mailbox.bin reverse/mailbox.bin --json
+```
+
+[VR4300 User's Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console and native qualification](qualification/timing-state.md#cvs1-vi-read-and-immediate-imem-store)
+
 ### FST1 store width and cartridge fetch handoff
 
 **#2511 FST1** uses CPW1's warmed cached caller and RI opening.
