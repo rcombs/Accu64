@@ -8108,6 +8108,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rbi-branches.z64 4005 3
 python3 -B tools/check_resident_bridge.py mailbox.bin --check --json branches.json
 ```
 
+### RCP register read classes
+
+RCR1 uses #4005 selectors `0x07` and `0x08` for reciprocal
+six-phase sweeps and `0x09` for a two-phase compact crosscheck.
+It reuses the branch sampler's warmed instruction lines,
+guarded DPC origin, RDRAM primer, and opening and closing
+Count triplets. The sampler holds the three measured opcode
+slots and both Count brackets fixed. A three-NOP sham is
+paired with an LW in either of the first two slots followed
+by a NOP or by a dependent SRL. Advancing the LW by one slot
+tests the next CPU issue phase with the same opening and
+closing PCs.
+
+The same code reads MI_VERSION, VI_CONTROL, VI_WIDTH,
+VI_CURRENT, AI_LEN, AI_STATUS, SP_PC, SP_SEMAPHORE, and PI_STATUS.
+Scanout is stopped after an empty field. AI is empty and its
+control is parked, with neither a descriptor offer nor an IRQ
+acknowledgement. The RSP remains halted. Separate semaphore
+visits start with the latch clear or set. An untimed read
+after the aperture witnesses the transition, and a clear/read
+check is followed by another clear. Cleanup restores the
+original semaphore and PC.
+
+A bracketed rising RI BANK edge opens the shared bounded
+refresh-off window after `H_SYNC=3093` has settled. Each row
+retains the edge, the disabled
+RI echoes, and the enclosing pause stamps. The two Count
+triplets identify the opening and closing halves. All
+timing comparisons use the observed DPC-relative phase.
+The guest checks register values and side effects independently
+of elapsed time. The exact timing grade checks each absolute
+window, each LW minus its sham, and each dependent SRL minus
+its independent follower. The timing evidence can compare the
+two instruction slots at a common opening or at a common LW
+slot phase.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rcr-forward.z64 4005 7
+python3 -B tools/scope_mailbox.py select accu64.z64 rcr-reverse.z64 4005 8
+python3 -B tools/check_rcp_read_class.py forward/mailbox.bin
+```
+
+[VR4300 User's Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console and pinned native qualification](qualification/cpu.md#rcr1-dpc-phased-rcp-register-read-classes)
+
 ## VI restart strobe phases
 
 Selectors `09` and `0a` run H_TOTAL 2047 in reciprocal cold orders.
