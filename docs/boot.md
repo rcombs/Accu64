@@ -1134,10 +1134,18 @@ value/complement Count checkpoints after PRE-NMI.
 On warm application entry the scope consumes the token once.
 It retains the boot type, eventual ErrorEPC, most recent
 valid checkpoints and the loader's Count samples on both
-sides of its explicit reset. The raw forward Count difference
-from a checkpoint to the first IPL3 tap is diagnostic. The
-gap has no independent clock witness, and the sampled
-ErrorEPC is read after the normal loader.
+sides of its explicit reset. When a checkpoint survives, the ROM
+requires the guarded first IPL3 tap to advance by strictly less than
+the 18-second fixture budget. This is the supported warm capture
+window and is shorter than half a Count lap. Unsigned subtraction
+handles a natural rollover. Bit `0x08` of the RIT1 flags records a
+forward interval when a jump to zero cannot fit the same window.
+Bit `0x10` records an indeterminate interval when the first stamp
+could also follow a jump to zero, including a natural rollover.
+Without a valid checkpoint the scope grades the other reset witnesses
+and leaves Count continuity unobserved. The later loader Count write
+and the application ErrorEPC snapshot remain separate observations.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 The application watch uses the regular exception vector at
 `0x80000180` for one read of SP_STATUS. Its first instruction
