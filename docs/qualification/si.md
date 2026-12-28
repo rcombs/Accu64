@@ -4535,3 +4535,47 @@ The independent #559 PXR1 selector `0x38` passed its existing ROM and
 host checks on the same candidate build.
 
 [Exact ROMs, two console packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-si-loop-release-634f63cad2c0-scoped/README.md>)
+
+## Two direct PIF word writes after visible idle
+
+DWP1 #4059 passed all 43 visits in each order on independent NTSC
+direct-SC64 boots. At the earliest sampled second offer of +960 Count,
+the +864 admission tap still saw IO_BUSY and held the offer in both
+orders. The +896 tap saw idle in both orders. After acknowledging the
+first MI.SI in the same timed worker, both +960 writes were accepted
+and published the guarded second word.
+
+The intervals below are CP0 Count relative to the first offer opening,
+except the last two columns. The last column subtracts the matched
+sham-first IO_BUSY-clear bracket from the paired one.
+
+| Offer gap | Selector | Pair IO_BUSY clear | Pair raw MI.SI | Pair IO_BUSY clear after SW2 | Paired minus sham |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 960 | both | 2552–2595 | 2533–2571 | 1592–1635 | +681…+767 |
+| 1200 | both | 2540–2584 | 2553–2590 | 1340–1384 | +429…+516 |
+| 1392 | both | 2543–2587 | 2556–2593 | 1151–1195 | +240…+327 |
+| 1632 | 2 | 2532–2575 | 2544–2582 | 900–943 | −44…+42 |
+| 1632 | 3 | 2594–2638 | 2607–2644 | 962–1006 | +51…+138 |
+| 1680 | both | 2579–2623 | 2592–2629 | 899–943 | −12…+75 |
+| 4080 | both | 4948–4991 | 4960–4998 | 868–911 | −43…+43 |
+
+The independent first-only IO_BUSY bounds were 869–913 and 868–911
+Count. Subtracting those phase-matched brackets from the +960 second
+clear gives 1,639–1,726 and 1,641–1,727 Count between clears, compatible
+with roughly 35 serial periods. The early second clear clusters near
+the same age from the first write as the second offer moves. Both
+orders have overlapping paired and sham brackets by +1,680. The
+differing +1,632 outcomes leave the exact serial eligibility boundary
+unresolved. The separate IO_BUSY and MI.SI brackets overlap at the +960
+offer, leaving their edge order unresolved too. The ROM scores the
+positive paired delay at the two interior cuts, +1,200 and +1,392.
+
+Pinned ares a541 and Mupen m541 pass both ROM timing checks when the
+experimental pair gate is enabled. With it disabled the paired and sham
+brackets overlap at both scored cuts. The gate still leaves an early
+admission difference in ares at +960 and a +1,632 phase difference in
+both engines. The unmodified SLR1 selector `0` also passed all 96 visits
+with its existing cadence grade on the same release build.
+
+[Fixture](../si.md#direct-pif-word-write-pairs-after-visible-idle)
+· [Exact ROMs, console packets and native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-direct-write-pair-969081a21b63-scoped/README.md>)
