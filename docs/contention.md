@@ -2427,3 +2427,53 @@ and bounded late train behavior, and the guarded setup, CPU
 control, cursor and acknowledgement checks.
 [RTC1 decoder](../tools/check_rdram_three.py),
 [original-console qualification](qualification/contention.md#rtc1-reciprocal-three-client-and-sustained-holdout).
+
+#### Full-parcel markers in the RTC1 train
+
+**#4036 RTP1** uses parameters 4 and 5 for reciprocal traversals.
+Both begin with eight of the original RTC1 readiness checks at
+gates 198 and 218, interleaved across the two page assignments.
+The parcel sweep keeps those page assignments and the same
+resident SP offer and tap PCs. A guarded DPC Count origin and the
+saved opening triplet fix the CPU phase. A blank VI field precedes
+the line-192 launch, and the CPU records RI before launch and
+after the completion polls.
+
+The mapped arms start at a finite 896-byte predecessor. The
+first END extends that range by 1,152 bytes, and the second END
+extends it to 4,096 bytes in the train arm. The earlier arms annul
+one or both stores at their fixed instruction slots. The SP
+offers a single qword at the early or late RTC1 delay. The
+replenished schedules also shift the late offer toward the
+boundary by eight RSP delay-loop iterations. Separate
+RSP visits capture an old SP word with BUSY set, then bound it
+with the command cursor, or read the cursor before a dependent
+SP data witness. An RSP cursor sample before the SP offer bounds
+the farthest possible DPC advance through a later new SP word.
+The CPU brackets each END offer and independently
+brackets the SP and DPC retirement after the sticky RSP marker.
+
+The tagged lists put two different small fills at aligned
+command addresses 128 bytes apart. The first address is
+\`0x1d1400\` in the early schedule and \`0x1d1600\` in the late
+schedule. Unmarked lists keep identical END submissions. In
+sparse independent visits one CPU load samples a selected color
+word. A matched visit annuls that load at the same gate.
+The solo visits check both colors and the cursor beyond the
+second command. FullSync follows the measured interval and
+checks the final exact endpoint qwords and untouched guards.
+The early replenishment schedules also sample an independent
+CPU load from the incumbent or third row, where the original
+triad had a placement-dependent reply.
+
+The decoder distinguishes a cursor step over an aligned milestone,
+the complete interval between markers, and a color witnessed
+before a later old SP word. It retains incomplete matches and
+reports the launch and service bounds in Count. Waiting age and
+unlimited fairness remain open beyond the demonstrated train.
+[SGI RSP Programmer's Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=100)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rtc-parcels.z64 4036 4
+python3 -B tools/check_rdram_three_parcel.py raw.bin --check --json rtc-parcels.json
+~~~
