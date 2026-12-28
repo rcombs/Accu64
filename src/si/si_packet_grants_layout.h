@@ -44,5 +44,7 @@
 #define SPG_QWORD 3
 #define SPG_SHAM 4
 #define SPG_SI_SHAM 5
+#define SPG_WRITE 6
+#define SPG_WRITE_STATUS 7
 
 #endif

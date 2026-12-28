@@ -1,10 +1,22 @@
 #include "si_packet_grants_layout.h"
 #include "cpu/count_phase_gate.inc"
 
+#ifdef SPX_IMAGE
+#define spg_start spx_start
+#define spg_end spx_end
+#define spg_seed spx_seed
+#define spg_si spx_si
+#define spg_sp spx_sp
+#define spg_word spx_word
+#define spg_qword spx_qword
+#define spg_terminal spx_terminal
+    .section .rodata.si_packet_grants_sample_image,"a",@progbits
+#else
+    .section .rodata.si_packet_grants_image,"a",@progbits
+#endif
     .set push
     .set noreorder
     .set noat
-    .section .rodata.si_packet_grants_image,"a",@progbits
     .balign 32
     .globl spg_start,spg_end,spg_seed,spg_si,spg_sp,spg_word,spg_qword,spg_terminal
 spg_start:
@@ -145,8 +157,42 @@ spg_seed:
      addiu  $t7,$t5,-SPG_QWORD
     beqz    $t7,.Lqword
      mfc0   $t0,$9
+#ifdef SPX_IMAGE
+    addiu   $t7,$t5,-SPG_WRITE
+    beqz    $t7,.Lwrite
+     addiu  $t7,$t5,-SPG_WRITE_STATUS
+    beqz    $t7,.Lwrite
+     nop
+#endif
     b       .Lsave
      mfc0   $t1,$9
+#ifdef SPX_IMAGE
+.Lwrite:
+    /* The DMA Length Register starts an eight-byte linear transfer
+       (RSP Programmer's Guide, DMA Interface Registers, pp. 82-84). */
+    ori     $t1,$zero,7
+    mfc0    $t0,$9
+    .globl spx_write
+spx_write:
+    sw      $t1,12($s2)
+    sync
+    addiu   $t7,$t5,-SPG_WRITE_STATUS
+    bnez    $t7,.Lsave
+     mfc0   $t1,$9
+    /* The independent STATUS visitor uses its adjacent row slot.
+       Close the offer and enter the read before logging either sample. */
+    mfc0    $t6,$9
+    lw      $v0,16($s2)
+    or      $v0,$v0,$zero
+    mfc0    $t7,$9
+    sw      $t0,SPG_STEP_OPEN($s4)
+    sw      $t1,SPG_STEP_CLOSE($s4)
+    sw      $t6,SPG_STEP_BYTES+SPG_STEP_OPEN($s4)
+    sw      $t7,SPG_STEP_BYTES+SPG_STEP_CLOSE($s4)
+    sw      $v0,SPG_STEP_BYTES+SPG_STEP_LO($s4)
+    b       .Lnext
+     addiu  $s4,$s4,2*SPG_STEP_BYTES
+#endif
 .Lsi:
     mfc0    $t0,$9
 spg_si:

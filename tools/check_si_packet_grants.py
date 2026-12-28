@@ -27,10 +27,10 @@ tail_last_hi tail_open tail_close tail_value done
 STEP_FIELDS = "age op address open close hi lo reserved".split()
 HEADER = Struct(f">{len(HEADER_FIELDS) + 32}I")
 ROW = Struct(f">{len(ROW_FIELDS) + 16 + 3 * len(STEP_FIELDS) + len(CLOCK_FIELDS)}I")
-OPS = ("si", "sp", "lw", "ld", "count", "si-sham")
+OPS = ("si", "sp", "lw", "ld", "count", "si-sham", "sp-write", "sp-write")
 DIRECTIONS = ("pif-to-ram", "ram-to-pif")
-PLACEMENTS = ("parked", "same-qword", "next-page")
-TAPS = ("none", "si-status", "si-dram", "ram-qword", "sp-word", "count")
+PLACEMENTS = ("parked", "same-qword", "next-page", "same-value")
+TAPS = ("none", "si-status", "si-dram", "ram-qword", "sp-word", "count", "sp-status")
 SP_SEED = 0x385CE601
 
 
@@ -59,13 +59,14 @@ def word_choice(beat, pair):
     return "other"
 
 
-def decode(raw):
+def decode(raw, *, source_sample=False):
     header_words = HEADER.unpack_from(raw)
     header = dict(zip(HEADER_FIELDS, header_words[:len(HEADER_FIELDS)], strict=True))
     header["saved_packet"] = list(header_words[-32:-16])
     header["restored_packet"] = list(header_words[-16:])
-    if (header["magic"], header["version"], header["stride"]) != (0x53504731, 1, ROW.size):
-        raise ValueError("Invalid SPG1 header")
+    magic = 0x53505831 if source_sample else 0x53504731
+    if (header["magic"], header["version"], header["stride"]) != (magic, 1, ROW.size):
+        raise ValueError("Invalid SI packet grant header")
     if len(raw) != HEADER.size + header["count"] * ROW.size:
         raise ValueError("Unexpected SPG1 packet length")
     rows = []

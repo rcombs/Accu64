@@ -15,7 +15,8 @@
 #include <string.h>
 
 enum {
-    ID = 4030, MAGIC = 0x53504731, WORDS = 16, MAX_PLANS = 156, MAX_ROWS = 2 * MAX_PLANS,
+    ID = 4030, MAGIC = 0x53504731, SAMPLE_ID = 4047, SAMPLE_MAGIC = 0x53505831,
+    WORDS = 16, MAX_PLANS = 156, MAX_ROWS = 2 * MAX_PLANS,
     PACKET_PA = 0x1b57c0, ADJACENT_PA = PACKET_PA + 0x800,
     SEED_PA = 0x1b5040, READBACK_PA = 0x1b60c0, BACKUP_PA = 0x1b6140,
     LOCAL = 0x180, SI_DRAM = 0, SI_READ = 1, SI_WRITE = 4, SI_STATUS = 6,
@@ -25,9 +26,9 @@ enum {
     ACCU_spg_ram_BYTES = BACKUP_PA + 80 - SEED_PA + 16,
 };
 enum { INBOUND, OUTBOUND };
-enum { PARKED, OVERLAP, ADJACENT };
-enum { NO_TAP, SI_STATE, SI_CURSOR, RDRAM_WORD, LOCAL_WORD, COUNT_ONLY };
-enum { RACE, EARLY, LATE, SP_ONLY };
+enum { PARKED, OVERLAP, ADJACENT, SAME_VALUE };
+enum { NO_TAP, SI_STATE, SI_CURSOR, RDRAM_WORD, LOCAL_WORD, COUNT_ONLY, SP_STATE };
+enum { RACE, EARLY, LATE, SP_ONLY, TERMINAL };
 enum {
     BAD_SETUP = 1, BAD_OPEN = 2, BAD_SI = 4, BAD_SP = 8,
     BAD_DATA = 16, BAD_RESTORE = 32, BAD_RI = 64,
@@ -83,6 +84,7 @@ static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const mi_irq = (void *)0xa4300008u;
 static volatile uint32_t *const mask = (void *)0xa430000cu;
 extern const uint32_t spg_start[], spg_end[], spg_seed[], spg_si[], spg_sp[], spg_word[], spg_qword[], spg_terminal[];
+extern const uint32_t spx_start[], spx_end[], spx_seed[], spx_si[], spx_sp[], spx_word[], spx_qword[], spx_terminal[], spx_write[];
 
 ACCU_SCRATCH_CHECK(spg_ram, ACCU_spg_ram_BYTES, 16);
 ACCU_SCRATCH_BEFORE(paced_wrap_code, spg_ram);
@@ -100,12 +102,21 @@ static volatile uint32_t *ram(unsigned physical)
 
 /* FE terminates before the tags. The final control byte is zero in
    both generations. No wire command is offered by a timed visit. */
-static uint32_t tag(unsigned word, bool fresh)
+static uint32_t tag_word(unsigned word, uint32_t prefix)
 {
-    const uint32_t prefix = fresh ? 0x711f0000u : 0x43a60000u;
     if (word == 0)
         return 0xfe000000u | (prefix >> 8);
     return prefix | word << 8;
+}
+
+static uint32_t tag(unsigned word, bool fresh)
+{
+    return tag_word(word, fresh ? 0x711f0000u : 0x43a60000u);
+}
+
+static uint32_t precursor_word(unsigned word)
+{
+    return tag_word(word, 0x95240000u);
 }
 
 static uint32_t adjacent(unsigned word)
@@ -206,7 +217,8 @@ static void capture(struct accu_result *result)
     p->elapsed = TICKS_READ() - p->elapsed;
     if (result->kind != ACCU_FAULT && result->kind != ACCU_SKIPPED)
         accu_exact(result, p->flags, 0);
-    accu_probe_capture(ID, p, offsetof(struct report, row) + p->count * sizeof *p->row);
+    accu_probe_capture(p->magic == SAMPLE_MAGIC ? SAMPLE_ID : ID, p,
+                       offsetof(struct report, row) + p->count * sizeof *p->row);
 }
 
 static void plan_step(struct clock *c, int age, unsigned op, unsigned address)
@@ -224,12 +236,17 @@ static unsigned source(const struct case_plan *plan)
     return (plan->place == ADJACENT ? ADJACENT_PA : PACKET_PA) + plan->beat * 8;
 }
 
-static void prepare(struct row *r)
+static void prepare(struct row *r, bool sample)
 {
     const struct case_plan *const plan = &r->plan;
     const bool inbound = plan->direction == INBOUND;
-    prepare_packet(SEED_PA, inbound);
-    prepare_packet(PACKET_PA, !inbound);
+    prepare_packet(SEED_PA, sample || inbound);
+    /* A retained precursor word must fail either allowed outbound
+       selection, including when only one half of the qword transfers. */
+    if (sample && !inbound)
+        for (unsigned i = 0; i < WORDS; ++i)
+            ram(SEED_PA)[i] = precursor_word(i);
+    prepare_packet(PACKET_PA, !sample && !inbound);
     prepare_packet(READBACK_PA, false);
     volatile uint32_t *const other = ram(ADJACENT_PA);
     other[-1] = other[WORDS] = GUARD;
@@ -237,6 +254,9 @@ static void prepare(struct row *r)
         other[i] = adjacent(i);
     dmem[LOCAL / 4 - 1] = dmem[LOCAL / 4 + 2] = GUARD;
     dmem[LOCAL / 4] = dmem[LOCAL / 4 + 1] = LOCAL_SEED;
+    if (sample && !inbound && plan->place != PARKED)
+        for (unsigned i = 0; i < 2; ++i)
+            dmem[LOCAL / 4 + i] = tag(plan->beat * 2 + i, plan->place != SAME_VALUE);
     sp[0] = LOCAL;
     sp[1] = source(plan);
     dma_barrier();
@@ -244,15 +264,24 @@ static void prepare(struct row *r)
     r->mi_before = *mi_irq;
 }
 
-static struct clock clock_plan(const struct case_plan *plan, uint32_t origin)
+static struct clock clock_plan(const struct case_plan *plan, uint32_t origin, bool sample)
 {
     const bool inbound = plan->direction == INBOUND;
     const bool si_live = plan->order != SP_ONLY;
     struct clock c = {.origin = origin, .seed = SEED_PA, .packet = PACKET_PA,
                       .tail_age = si_live && inbound ? 6100 : 112, .tail_busy = !si_live || plan->busy};
+    if (sample) {
+        /* Only dedicated drain visitors poll during the transaction.
+           The data and one-shot observer visitors wait in registers. */
+        c.tail_age = plan->order == TERMINAL ? (inbound ? 6760 : 2410) : (inbound ? 7500 : 3020);
+    }
     plan_step(&c, 0, si_live ? SPG_SI : SPG_SI_SHAM, (uintptr_t)&si[inbound ? SI_READ : SI_WRITE]);
-    if (plan->place != PARKED)
-        plan_step(&c, plan->sp_age, SPG_SP, 0);
+    if (plan->place != PARKED) {
+        const bool writer = sample && !inbound;
+        const bool fast_status = writer && plan->tap == SP_STATE && plan->tap_age == plan->sp_age;
+        const unsigned op = writer ? (fast_status ? SPG_WRITE_STATUS : SPG_WRITE) : SPG_SP;
+        plan_step(&c, plan->sp_age, op, writer ? source(plan) : 0);
+    }
     switch (plan->tap) {
     case SI_STATE:
     case SI_CURSOR:
@@ -264,6 +293,9 @@ static struct clock clock_plan(const struct case_plan *plan, uint32_t origin)
     case LOCAL_WORD:
         plan_step(&c, plan->tap_age, SPG_WORD, (uintptr_t)&dmem[LOCAL / 4]);
         break;
+    case SP_STATE:
+        plan_step(&c, plan->tap_age, SPG_WORD, (uintptr_t)&sp[4]);
+        break;
     case COUNT_ONLY:
         plan_step(&c, plan->tap_age, SPG_SHAM, 0);
         break;
@@ -271,7 +303,7 @@ static struct clock clock_plan(const struct case_plan *plan, uint32_t origin)
     return c;
 }
 
-static void check_step(struct row *r, const struct step *s)
+static void check_step(struct row *r, const struct step *s, bool sample)
 {
     const struct case_plan *const plan = &r->plan;
     const int32_t age = s->stamp.lo - r->c.anchor;
@@ -281,10 +313,11 @@ static void check_step(struct row *r, const struct step *s)
         ((s->hi != tag(plan->beat * 2, false) && s->hi != tag(plan->beat * 2, true)) ||
          (s->lo != tag(plan->beat * 2 + 1, false) && s->lo != tag(plan->beat * 2 + 1, true))))
         r->flags |= BAD_DATA;
-    if (s->op == SPG_QWORD && (plan->order == EARLY || plan->order == LATE) &&
-        (s->hi != tag(plan->beat * 2, plan->order == LATE) ||
-         s->lo != tag(plan->beat * 2 + 1, plan->order == LATE)))
-        r->flags |= BAD_DATA;
+    if (s->op == SPG_QWORD && (plan->order == EARLY || plan->order == LATE)) {
+        const bool fresh = plan->direction == INBOUND ? plan->order == LATE : plan->order == EARLY;
+        if (s->hi != tag(plan->beat * 2, fresh) || s->lo != tag(plan->beat * 2 + 1, fresh))
+            r->flags |= BAD_DATA;
+    }
     if (s->address == (uintptr_t)&dmem[LOCAL / 4] && s->lo != LOCAL_SEED &&
         s->lo != (plan->place == ADJACENT ? adjacent(plan->beat * 2) : tag(plan->beat * 2, false)) &&
         s->lo != tag(plan->beat * 2, true))
@@ -292,9 +325,40 @@ static void check_step(struct row *r, const struct step *s)
     if (s->address == (uintptr_t)&si[SI_DRAM] &&
         (s->lo - PACKET_PA > 56 || (s->lo & 7)))
         r->flags |= BAD_SI;
+    if (sample && plan->direction == OUTBOUND && plan->place == PARKED &&
+        s->address == (uintptr_t)&si[SI_DRAM] && s->age == 800 &&
+        (s->lo != PACKET_PA + 8 || age > 820))
+        r->flags |= BAD_SI;
+    if (sample && s->address == (uintptr_t)&sp[4] &&
+        ((s->lo & 9) != 1 || ((plan->order == EARLY || plan->order == LATE) && (s->lo & 4))))
+        r->flags |= BAD_SP;
 }
 
-static void verify(struct row *r)
+static void verify_outbound_sample(struct row *r)
+{
+    const struct case_plan *const plan = &r->plan;
+    for (unsigned i = 0; i < WORDS; ++i) {
+        const bool target = i / 2 == plan->beat;
+        const bool changed = target && plan->place == OVERLAP;
+        const uint32_t value = ram(READBACK_PA)[i];
+        r->readback[i] = value;
+        const bool early = changed && plan->order == EARLY;
+        const bool race = changed && plan->order == RACE;
+        if ((value != tag(i, early) && !(race && value == tag(i, true))) ||
+            ram(PACKET_PA)[i] != tag(i, changed) || ram(SEED_PA)[i] != precursor_word(i) ||
+            ram(ADJACENT_PA)[i] != (target && plan->place == ADJACENT ? tag(i, true) : adjacent(i)))
+            r->flags |= BAD_DATA;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        r->sp_payload[i] = dmem[LOCAL / 4 + i];
+        const uint32_t expected = plan->place == PARKED ? LOCAL_SEED :
+                                  tag(plan->beat * 2 + i, plan->place != SAME_VALUE);
+        if (r->sp_payload[i] != expected)
+            r->flags |= BAD_DATA;
+    }
+}
+
+static void verify(struct row *r, bool sample)
 {
     const struct case_plan *const plan = &r->plan;
     const bool inbound = plan->direction == INBOUND;
@@ -319,26 +383,30 @@ static void verify(struct row *r)
         (active && (r->sp_dram != source(plan) + 8 || r->sp_mem != LOCAL + 8)))
         r->flags |= BAD_SP;
 
-    /* WR64B's external source has no writer. Read PIF via the already
-       drained RD64B transport to check the full retained packet. */
+    /* Use the ordinary RD64B transport only after the timed transaction
+       drains. Every PIF byte has a guard or one of the two allowed tags. */
     if (!inbound && !read_packet(READBACK_PA))
         r->flags |= BAD_SI;
-    for (unsigned i = 0; i < WORDS; ++i) {
-        r->readback[i] = ram(inbound ? PACKET_PA : READBACK_PA)[i];
-        if (r->readback[i] != tag(i, si_live) || ram(PACKET_PA)[i] != tag(i, !inbound || si_live) ||
-            ram(SEED_PA)[i] != tag(i, inbound) || ram(ADJACENT_PA)[i] != adjacent(i))
-            r->flags |= BAD_DATA;
-    }
-    for (unsigned i = 0; i < 2; ++i) {
-        const unsigned word = plan->beat * 2 + i;
-        r->sp_payload[i] = dmem[LOCAL / 4 + i];
-        const uint32_t actual = r->sp_payload[i];
-        const bool fresh = !inbound || (si_live && plan->order != EARLY);
-        const bool optional = inbound && plan->place == OVERLAP && plan->order == RACE;
-        const uint32_t expected = !active ? LOCAL_SEED :
-                                  plan->place == ADJACENT ? adjacent(word) : tag(word, fresh);
-        if (actual != expected && !(optional && actual == tag(word, false)))
-            r->flags |= BAD_DATA;
+    if (sample && !inbound) {
+        verify_outbound_sample(r);
+    } else {
+        for (unsigned i = 0; i < WORDS; ++i) {
+            r->readback[i] = ram(inbound ? PACKET_PA : READBACK_PA)[i];
+            if (r->readback[i] != tag(i, si_live) || ram(PACKET_PA)[i] != tag(i, !inbound || si_live) ||
+                ram(SEED_PA)[i] != tag(i, inbound) || ram(ADJACENT_PA)[i] != adjacent(i))
+                r->flags |= BAD_DATA;
+        }
+        for (unsigned i = 0; i < 2; ++i) {
+            const unsigned word = plan->beat * 2 + i;
+            r->sp_payload[i] = dmem[LOCAL / 4 + i];
+            const uint32_t actual = r->sp_payload[i];
+            const bool fresh = !inbound || (si_live && plan->order != EARLY);
+            const bool optional = inbound && plan->place == OVERLAP && plan->order == RACE;
+            const uint32_t expected = !active ? LOCAL_SEED :
+                                      plan->place == ADJACENT ? adjacent(word) : tag(word, fresh);
+            if (actual != expected && !(optional && actual == tag(word, false)))
+                r->flags |= BAD_DATA;
+        }
     }
     static const unsigned guards[] = {PACKET_PA, ADJACENT_PA, SEED_PA, READBACK_PA, BACKUP_PA};
     for (unsigned i = 0; i < sizeof guards / sizeof *guards; ++i)
@@ -348,13 +416,17 @@ static void verify(struct row *r)
         r->flags |= BAD_DATA;
 }
 
-static void visit(const struct case_plan *plan, unsigned reverse)
+static void visit(const struct case_plan *plan, unsigned reverse, bool sample)
 {
     struct report *const p = &PACKET;
     struct row *const r = &p->row[p->count++];
     *r = (struct row){.plan = *plan, .reverse = reverse};
-    prepare(r);
-    LIVE = clock_plan(plan, p->origin);
+    prepare(r, sample);
+    LIVE = clock_plan(plan, p->origin, sample);
+    if (sample)
+        for (unsigned i = 0; i < LIVE.count; ++i)
+            if (LIVE.step[i].op == SPG_WRITE || LIVE.step[i].op == SPG_WRITE_STATUS)
+                LIVE.step[i].reserved = SPG_CODE + 4 * (spx_write - spx_start);
     ((void (*)(struct clock *))CODE)(&LIVE);
     r->c = LIVE;
     r->ri_after = ri[0];
@@ -367,13 +439,18 @@ static void visit(const struct case_plan *plan, unsigned reverse)
         ((c->ri_value ^ r->ri_after) & ~RI_BANK))
         r->flags |= BAD_RI;
     for (unsigned i = 0; i < c->count && c->done; ++i)
-        check_step(r, &c->step[i]);
+        check_step(r, &c->step[i], sample);
+    /* In these directed visits the cursor reaches the target before
+       the tag can exist. A fresh drained word proves later sampling. */
+    if (sample && plan->direction == OUTBOUND && plan->tap == SI_CURSOR && plan->order == EARLY &&
+        (c->step[1].lo != source(plan) || (int32_t)(c->step[2].stamp.lo - c->step[1].stamp.hi) <= 0))
+        r->flags |= BAD_SI;
     if (!c->done || !wait_si(plan->order != SP_ONLY))
         r->flags |= BAD_SI;
     else if (!wait_sp())
         r->flags |= BAD_SP;
     else
-        verify(r);
+        verify(r, sample);
     p->flags |= r->flags;
 }
 
@@ -427,7 +504,89 @@ static unsigned cases(struct case_plan *plan)
     return n;
 }
 
-static void si_packet_grants(struct accu_result *result)
+/* SP offers are relative to the same precursor IRQ anchor as quiet
+   cursor taps. These sweeps leave the precise data edge observational. */
+static unsigned sample_cases(struct case_plan *plan)
+{
+    static const unsigned beats[] = {0, 3, 7};
+    static const int margins[][15] = {
+        {-32, -24, -20, -16, -14, -12, -10, -8, -6, -4, -2, 0, 12, 24, 48},
+        {1410, 1470, 1500, 1530, 1538, 1542, 1546, 1550, 1554, 1558, 1562, 1566, 1570, 1590, 1620},
+        {2120, 2200, 2240, 2260, 2270, 2280, 2290, 2300, 2310, 2320, 2330, 2340, 2350, 2370, 2420},
+    };
+    static const int probes[] = {-12, 1550, 2300};
+    static const int known_new[] = {-64, 1470, 2240}, known_old[] = {80, 1620, 2420};
+    static const int before_new[] = {-128, 1424, 2200};
+    static const unsigned cursor[] = {
+        4, 26, 48, 106, 800, 1160, 1320, 1400, 1470, 1510, 1545, 1580, 1620, 1820, 2100, 2140, 2200, 2300, 2450,
+    };
+    static const unsigned inbound_centers[] = {5578, 6926};
+    static const int phases[] = {-16, -8, -4, 0, 4, 8, 16};
+    unsigned n = 0;
+    for (unsigned i = 0; i < sizeof beats / sizeof *beats; ++i) {
+        const unsigned beat = beats[i];
+        const int focus = probes[i];
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, EARLY, -144, 0};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, LATE, 4400, 0};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, EARLY, known_new[i], 0};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, LATE, known_old[i], 0};
+        if (beat)
+            plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SI_CURSOR, 0, EARLY, known_new[i], before_new[i]};
+        if (beat == 7)
+            plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SI_CURSOR, 0, RACE, 2200, 2140};
+        plan[n++] = (struct case_plan){OUTBOUND, PARKED, beat, COUNT_ONLY, 0, RACE, 0, focus};
+        plan[n++] = (struct case_plan){OUTBOUND, SAME_VALUE, beat, NO_TAP, 0, RACE, focus, 0};
+        plan[n++] = (struct case_plan){OUTBOUND, ADJACENT, beat, NO_TAP, 0, RACE, focus, 0};
+        for (unsigned j = 0; j < sizeof margins[i] / sizeof *margins[i]; ++j)
+            if (margins[i][j] != known_old[i])
+                plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, RACE, margins[i][j], 0};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, RDRAM_WORD, 0, EARLY, -144, -56};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, RDRAM_WORD, 0, LATE, 4400, focus};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, RDRAM_WORD, 0, RACE, focus, focus - 90};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, RDRAM_WORD, 0, RACE, focus, focus};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, RDRAM_WORD, 0, RACE, focus, focus + 36};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, RACE, known_old[i], 0};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, RDRAM_WORD, 0, RACE, known_old[i], known_old[i] + 36};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SP_STATE, 0, RACE, focus, focus};
+        plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SP_STATE, 0, RACE, focus, focus + 52};
+    }
+    for (unsigned i = 0; i < sizeof cursor / sizeof *cursor; ++i)
+        plan[n++] = (struct case_plan){OUTBOUND, PARKED, 0, SI_CURSOR, 0, RACE, 0, cursor[i]};
+    for (unsigned i = 0; i < sizeof inbound_centers / sizeof *inbound_centers; ++i) {
+        const unsigned beat = i ? 7 : 0;
+        const int focus = inbound_centers[i];
+        plan[n++] = (struct case_plan){INBOUND, OVERLAP, beat, NO_TAP, 0, EARLY, 300, 0};
+        plan[n++] = (struct case_plan){INBOUND, OVERLAP, beat, NO_TAP, 0, LATE, 9000, 0};
+        for (unsigned j = 0; j < sizeof phases / sizeof *phases; ++j)
+            plan[n++] = (struct case_plan){INBOUND, OVERLAP, beat, NO_TAP, 0, RACE, focus + phases[j], 0};
+        plan[n++] = (struct case_plan){INBOUND, OVERLAP, beat, LOCAL_WORD, 0, RACE, focus, focus + 15};
+        plan[n++] = (struct case_plan){INBOUND, PARKED, beat, SI_CURSOR, 0, RACE, 0, focus - 25};
+        plan[n++] = (struct case_plan){INBOUND, PARKED, beat, SI_CURSOR, 0, RACE, 0, focus + 25};
+    }
+    for (unsigned dir = INBOUND; dir <= OUTBOUND; ++dir)
+        for (unsigned busy = 0; busy < 2; ++busy)
+            plan[n++] = (struct case_plan){dir, PARKED, 0, NO_TAP, busy, TERMINAL, 0, 0};
+    return n;
+}
+
+static const struct case_plan sample_compact[] = {
+    {OUTBOUND, OVERLAP, 0, RDRAM_WORD, 0, EARLY, -144, -56},
+    {OUTBOUND, OVERLAP, 0, NO_TAP, 0, LATE, 80, 0},
+    {OUTBOUND, OVERLAP, 3, NO_TAP, 0, EARLY, 1470, 0},
+    {OUTBOUND, OVERLAP, 3, SI_CURSOR, 0, EARLY, 1470, 1424},
+    {OUTBOUND, OVERLAP, 3, NO_TAP, 0, LATE, 1620, 0},
+    {OUTBOUND, OVERLAP, 7, NO_TAP, 0, EARLY, 2240, 0},
+    {OUTBOUND, OVERLAP, 7, SI_CURSOR, 0, EARLY, 2240, 2200},
+    {OUTBOUND, OVERLAP, 7, RDRAM_WORD, 0, LATE, 4400, 2120},
+    {OUTBOUND, SAME_VALUE, 3, NO_TAP, 0, RACE, 1410, 0},
+    {OUTBOUND, ADJACENT, 3, NO_TAP, 0, RACE, 1410, 0},
+    {OUTBOUND, PARKED, 0, SI_CURSOR, 0, RACE, 0, 800},
+    {OUTBOUND, PARKED, 0, NO_TAP, 0, TERMINAL, 0, 0},
+    {INBOUND, OVERLAP, 0, NO_TAP, 0, EARLY, 300, 0},
+    {INBOUND, OVERLAP, 0, NO_TAP, 0, LATE, 9000, 0},
+};
+
+static void run_grants(struct accu_result *result, bool sample)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -442,14 +601,17 @@ static void si_packet_grants(struct accu_result *result)
     struct report *const p = &PACKET;
     memset(p, 0, offsetof(struct report, row));
     p->elapsed = TICKS_READ();
-    p->magic = MAGIC;
+    p->magic = sample ? SAMPLE_MAGIC : MAGIC;
     p->version = 1;
     p->profile = accu_test_argument();
     p->stride = sizeof *p->row;
     p->code = (uintptr_t)CODE;
-    const uint32_t *const sites[] = {spg_seed, spg_si, spg_sp, spg_word, spg_qword, spg_terminal};
-    for (unsigned i = 0; i < sizeof sites / sizeof *sites; ++i)
-        p->pcs[i] = p->code + 4 * (sites[i] - spg_start);
+    const uint32_t *const parent_sites[] = {spg_seed, spg_si, spg_sp, spg_word, spg_qword, spg_terminal};
+    const uint32_t *const sample_sites[] = {spx_seed, spx_si, spx_sp, spx_word, spx_qword, spx_terminal};
+    const uint32_t *const *const sites = sample ? sample_sites : parent_sites;
+    const uint32_t *const start = sample ? spx_start : spg_start;
+    for (unsigned i = 0; i < sizeof p->pcs / sizeof *p->pcs; ++i)
+        p->pcs[i] = p->code + 4 * (sites[i] - start);
     p->saved_dram = si[SI_DRAM];
     p->saved_mask = *mask;
     p->saved_vi[0] = vi[0];
@@ -459,7 +621,7 @@ static void si_packet_grants(struct accu_result *result)
     accu_on_cleanup(restore);
     accu_after_cleanup(capture);
 
-    const unsigned bytes = (spg_end - spg_start) * 4;
+    const unsigned bytes = ((sample ? spx_end : spg_end) - start) * 4;
     if (p->code != SPG_CODE || bytes > ACCU_paced_wrap_code_BYTES || !(p->initial_ri & RI_ENABLE) ||
         !accu_guard_rcp_origin(&p->origin) || accu_refresh_devices_busy() || !accu_probe_quiet_ntsc_video()) {
         p->flags |= BAD_SETUP;
@@ -488,17 +650,22 @@ static void si_packet_grants(struct accu_result *result)
         p->flags |= BAD_SETUP;
         return;
     }
-    accu_install_code(CODE, spg_start, bytes);
+    accu_install_code(CODE, start, bytes);
 
     if (p->profile == ACCU_RECIPROCAL_FORWARD || p->profile == ACCU_RECIPROCAL_REVERSE) {
         struct case_plan plan[MAX_PLANS];
-        const unsigned n = cases(plan);
-        p->expected = 2 * n;
-        for (unsigned pass = 0; pass < 2 && !(p->flags & BAD_OPEN); ++pass) {
+        const unsigned n = sample ? sample_cases(plan) : cases(plan);
+        const unsigned passes = sample ? 1 : 2;
+        p->expected = passes * n;
+        for (unsigned pass = 0; pass < passes && !(p->flags & BAD_OPEN); ++pass) {
             const unsigned reverse = pass ^ (p->profile == ACCU_RECIPROCAL_REVERSE);
             for (unsigned i = 0; i < n && !(p->flags & BAD_OPEN); ++i)
-                visit(&plan[reverse ? n - 1 - i : i], reverse);
+                visit(&plan[reverse ? n - 1 - i : i], reverse, sample);
         }
+    } else if (sample) {
+        p->expected = sizeof sample_compact / sizeof *sample_compact;
+        for (unsigned i = 0; i < p->expected && !(p->flags & BAD_OPEN); ++i)
+            visit(&sample_compact[i], 0, true);
     } else {
         static const struct case_plan compact[] = {
             {INBOUND, OVERLAP, 3, NO_TAP, 0, EARLY, 300, 0},
@@ -510,14 +677,26 @@ static void si_packet_grants(struct accu_result *result)
         };
         p->expected = sizeof compact / sizeof *compact;
         for (unsigned i = 0; i < p->expected && !(p->flags & BAD_OPEN); ++i)
-            visit(&compact[i], 0);
+            visit(&compact[i], 0, false);
     }
     if (p->count != p->expected)
         p->flags |= BAD_OPEN;
 }
 
+static void si_packet_grants(struct accu_result *result)
+{
+    run_grants(result, false);
+}
+
+static void si_packet_source(struct accu_result *result)
+{
+    run_grants(result, true);
+}
+
 ACCU_TEST_TABLE(accu_si_packet_grants_tests) = {
     {ID, "si.packet-service-grants", si_packet_grants, .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_QUIET,
+     .meta = &accu_meta_reciprocal_scope},
+    {SAMPLE_ID, "si.packet-source-sample", si_packet_source, .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_QUIET,
      .meta = &accu_meta_reciprocal_scope},
     {0},
 };
