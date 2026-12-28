@@ -1911,6 +1911,45 @@ The addressed request SHA-256 is
 See the scoped `reset-ipl1-watch-count` archive for exact selector ROMs,
 token-matched packets and full Count and boot records.
 
+### Reset entry and rearmed early MMIO
+
+The reciprocal direct-SC64 runs of #4057 `0x90`–`0x93` recovered
+both live Count registers consistently with the retained
+value/complement pairs. All eight scoped visits and both independent
+`0x04` controls passed. Each visit used neutral four-port input, the
+stock loader and one physical Reset. The measured aperture starts in the installed
+register loop after Cause.IP4 and ends at the first Count instruction
+of the ordinary Watch vector. It includes reset entry, uncached IPL1
+execution and Watch entry.
+
+Seven console visits bound the interval within 1,436–1,447 Count,
+with seven to eight Count of uncertainty per visit. The rebuilt m538
+exact-ROM replay bounds the same interval at 1,261–1,268 Count,
+giving signed physical-minus-native intervals within +168…+186 Count.
+The console guards use
+the original loop and retain an explicit wider interval at ambiguous
+restart sites. The host comparison refines additional observed
+register-only sites using the linked instruction slots, allowing for
+either retained Count value when the next MFC0 is within its hazard
+window. The near-checkpoint forward DPC visit retains the conservative
+0–1,447 Count interval.
+
+| Second Watch | Console Count since leave, both orders | m538 Count since leave | Console minus m538 |
+| --- | ---: | ---: | ---: |
+| SP_STATUS store | 1,287 | 1,113 | +174 |
+| SP_DMA_BUSY read | 1,644 | 1,470 | +174 |
+| DPC_STATUS read | 439,950 | 440,013 | −63 |
+
+The independent store and DMA_BUSY cuts differ by 357 Count on both
+systems. Their +174 difference already exists by the store and is
+independent of checkpoint age because the interval starts after the
+first Watch. The DPC result includes the intervening IPL1 and IPL2
+work. The first return tail and resumed MMIO are part of each
+measured interval, so the residual cannot be assigned to individual
+fetches. The ROM grades the warm, generation and Watch checks.
+[Fixture](../boot.md#reset-entry-and-early-ipl1-mmio) ·
+[Exact ROMs, physical packets and signed native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-entry-count-bracket-7019498935d0-scoped/README.md>)
+
 ### IPL2 no-call progress cuts
 
 [Progress selectors and packet](../boot.md#ipl2-progress-cuts)
