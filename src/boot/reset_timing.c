@@ -32,6 +32,7 @@ enum {
     RIT_REPLY_HOT_STEP = 64,
     RIT_PHASE_ANCHORED = 0x40, RIT_PHASE_UNANCHORED = 0x60,
     RIT_PHASE_TURNAROUND = 0x80, RIT_PHASE_TURNAROUND_CONTROL = 0x4c,
+    RIT_ENTRY_FIRST = 0x90, RIT_ENTRY_STORE, RIT_ENTRY_BUSY, RIT_ENTRY_DPC,
     RIT_PHASE_STORE_BASE = 2460, RIT_PHASE_STORE_STEP = 12,
     RIT_PHASE_EARLY_READ_EPC = 0xa40015c8u,
     RIT_PHASE_ANCHOR_WRITE_EPC = 0xa40015d0u,
@@ -44,6 +45,10 @@ enum {
     RIT_CHECKPOINTS = 3, RIT_POLL_EPC = 4, RIT_COUNT_FORWARD = 8, RIT_COUNT_ZERO_ALIAS = 16,
     RIT_EXCEPTION_MODE = 0x0040001e, RIT_WATCH_CODE = 23 << 2,
     RIT_SP_STATUS_WATCH = 0x04040012u,
+    RIT_SP_STATUS_WRITE_WATCH = 0x04040011u,
+    RIT_SP_BUSY_WATCH = 0x0404001au,
+    RIT_SP_STATUS_WRITE_EPC = 0xbfc00030u,
+    RIT_SP_BUSY_EPC = 0xbfc00038u,
     RIT_DPC_STATUS_WATCH = 0x0410000au,
     RIT_TAIL_WATCH = 0x04000ffau,
     RIT_VECTOR_BYTES = 0x80,
@@ -172,6 +177,23 @@ struct rit_si_record {
     uint32_t tail_leave, si_watchlo, hits, tail_watchlo;
 };
 
+struct rit_entry_latch {
+    uint32_t live, committed, error_epc, leave, next_watch, hits;
+    struct rit_reply_hit next;
+    uint32_t tap, tail_watch;
+};
+
+struct rit_entry_record {
+    struct rit_entry_latch latch;
+    uint32_t sample_pc, update_pc, store_pc, update_end;
+    uint32_t anchor, age_limit, aperture;
+};
+
+enum {
+    RIT_ENTRY_NO_ANCHOR, RIT_ENTRY_CHECKPOINT, RIT_ENTRY_TRANSITION, RIT_ENTRY_REGISTER,
+    RIT_ENTRY_SETTLE = 16, RIT_ENTRY_HOT_LIMIT = 7,
+};
+
 struct rit_packet {
     uint32_t magic, version, profile, reset, stage, failed, flags;
     uint32_t sp, busy, vi, ri, cpu_status, error_epc, watch_lo, watch_hi;
@@ -185,6 +207,7 @@ struct rit_packet {
         struct rit_si_record si;
         struct rit_reply_record reply;
         struct rit_phase_record phase;
+        struct rit_entry_record entry;
     };
 };
 
@@ -192,12 +215,17 @@ struct rit_early_record {
     uint32_t trap[4];
     uint32_t arm, config, disarmed, receipt;
     union {
-        struct rit_call_record call;
-        struct rit_si_record si;
-        struct rit_reply_hit reply_earlier[2];
+        struct {
+            union {
+                struct rit_call_record call;
+                struct rit_si_record si;
+                struct rit_reply_hit reply_earlier[2];
+            };
+            uint32_t progress_watchlo, progress_leave;
+            uint32_t reply_hits, reply_wait_open, reply_wait_close, reply_final_watchlo;
+        };
+        struct rit_entry_latch entry;
     };
-    uint32_t progress_watchlo, progress_leave;
-    uint32_t reply_hits, reply_wait_open, reply_wait_close, reply_final_watchlo;
 };
 
 #define RIT_RECORD (*(volatile struct rit_record *)RIT_RETAIN)
@@ -217,6 +245,12 @@ _Static_assert(sizeof(struct rit_record) == 64 && offsetof(struct rit_record, be
                offsetof(struct rit_packet, reply.relay) == 260 &&
                offsetof(struct rit_packet, phase.hits) == 300 && sizeof(struct rit_packet) == 312,
                "RIT1 low-memory handoff and export");
+_Static_assert(offsetof(struct rit_early_record, entry) == RIT_ENTRY_RECORD &&
+               offsetof(struct rit_early_record, entry.next) == RIT_ENTRY_NEXT &&
+               offsetof(struct rit_early_record, entry.next.leave) == RIT_ENTRY_NEXT_LEAVE &&
+               offsetof(struct rit_early_record, entry.tail_watch) == RIT_ENTRY_TAIL_WATCH &&
+               offsetof(struct rit_packet, entry) == 200 && sizeof(struct rit_entry_record) == 80,
+               "RIT1 entry timing record");
 _Static_assert(offsetof(struct rit_record, nonce) == RIT_NONCE &&
                offsetof(struct rit_early_record, arm) == RIT_EARLY_ARM &&
                offsetof(struct rit_early_record, config) == RIT_EARLY_CONFIG &&
@@ -253,9 +287,11 @@ _Static_assert(RIT_WAIT_CODE == ACCU_SCRATCH_BASE + ACCU_semantic_code_OFFSET &&
                "RIT1 copied application code and handler record fit in scratch");
 
 extern const uint32_t rit_wait[], rit_wait_end[], rit_watch_vector[], rit_watch_load[];
+extern const uint32_t rit_wait_sample[], rit_wait_update[], rit_wait_store[], rit_wait_update_end[];
 extern const uint32_t rit_watch_epc[], rit_watch_load_end[], rit_watch_handler[], rit_watch_handler_end[];
 extern const uint32_t rit_reset_vector[], rit_reset_vector_end[];
 extern const uint32_t rit_reset_runner[], rit_reset_runner_end[];
+extern const uint32_t rit_entry_vector[], rit_entry_vector_end[], rit_entry_runner[], rit_entry_runner_end[];
 extern const uint32_t rit_progress_runner[], rit_progress_runner_end[];
 extern const uint32_t rit_si_runner[], rit_si_runner_end[];
 extern const uint32_t rit_reply_runner[], rit_reply_runner_end[];
@@ -276,6 +312,20 @@ static bool rit_call_profile(unsigned profile)
 {
     return profile == RIT_EMPTY_PROFILE || profile == RIT_MULT_PROFILE;
 }
+
+static bool rit_entry_profile(unsigned profile)
+{
+    return profile >= RIT_ENTRY_FIRST && profile <= RIT_ENTRY_DPC;
+}
+
+/* Rearm only for stock MMIO, preserving all interrupted instructions.
+   The write and busy-read EPCs are fixed by the NTSC IPL1 opening. */
+static const struct rit_progress_cut entry_cuts[] = {
+    {0, 0, 0},
+    {RIT_SP_STATUS_WRITE_WATCH, RIT_SP_STATUS_WRITE_EPC, 0},
+    {RIT_SP_BUSY_WATCH, RIT_SP_BUSY_EPC, 0},
+    {RIT_DPC_STATUS_WATCH, RIT_DPC_WATCH_EPC, 0},
+};
 
 static const struct rit_progress_cut *rit_progress(unsigned profile)
 {
@@ -456,7 +506,8 @@ static bool rit_cookie(const struct rit_record *record)
            record->guard == (RIT_TAIL ^ record->nonce) &&
            (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI ||
             (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_SI_SHAM) ||
-            rit_reply_profile(record->profile) || rit_phase_profile(record->profile));
+            rit_reply_profile(record->profile) || rit_phase_profile(record->profile) ||
+            rit_entry_profile(record->profile));
 }
 
 static void rit_check_call(struct rit_packet *p)
@@ -576,6 +627,74 @@ static void rit_read_reply(struct rit_packet *p, const struct rit_early_record *
     }
 }
 
+static void rit_read_entry(struct rit_packet *p, const struct rit_early_record *early)
+{
+    const struct rit_progress_cut *const cut = &entry_cuts[p->profile - RIT_ENTRY_FIRST];
+    struct rit_entry_record *const record = &p->entry;
+    record->latch = early->entry;
+    const struct rit_entry_latch *const latch = &record->latch;
+    record->sample_pc = RIT_WAIT_CODE + 4 * (rit_wait_sample - rit_wait);
+    record->update_pc = RIT_WAIT_CODE + 4 * (rit_wait_update - rit_wait);
+    record->store_pc = RIT_WAIT_CODE + 4 * (rit_wait_store - rit_wait);
+    record->update_end = RIT_WAIT_CODE + 4 * (rit_wait_update_end - rit_wait);
+    p->watch_end = latch->leave;
+
+    const uint32_t first = p->trap[0];
+    const uint32_t body = latch->leave - first;
+    const uint32_t to_ipl3 = p->ipl3_first - first;
+    const bool rearm = cut->watchlo != 0;
+    if (!body || body >= to_ipl3 || to_ipl3 >= p->budget || latch->next_watch != cut->watchlo ||
+        latch->hits != 1u + rearm || latch->error_epc != p->error_epc ||
+        latch->tap != (rearm ? latch->next.trap[0] : first))
+        p->failed |= RIT_BAD_WATCH;
+    if (rearm && (latch->next.trap[2] != cut->epc ||
+                  (latch->next.trap[1] & 0x8000007cu) != (cut->bd | RIT_WATCH_CODE) ||
+                  (latch->next.trap[3] & 0x00400006u) != 2 || latch->tail_watch ||
+                  latch->next.trap[0] - first <= body ||
+                  latch->next.leave - first <= latch->next.trap[0] - first ||
+                  latch->next.leave - first >= to_ipl3))
+        p->failed |= RIT_BAD_WATCH;
+
+    if (!(p->flags & RIT_CHECKPOINTS))
+        return;
+    const uint32_t positive = p->retained.positive;
+    uint32_t latest = positive;
+    bool committed_retained = false;
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint32_t count = p->retained.checkpoint[i].count;
+        if (!(p->flags & (1u << i)))
+            continue;
+        if (count - positive > latest - positive)
+            latest = count;
+        committed_retained |= count == latch->committed;
+    }
+    if (first - latest >= p->budget)
+        return;
+    record->aperture = RIT_ENTRY_CHECKPOINT;
+    record->anchor = latest;
+    record->age_limit = first - latest;
+    if (!committed_retained || latch->live - latest > first - latest ||
+        latch->live - latch->committed >= p->budget)
+        return;
+
+    /* The short loop uses ten CPU instruction slots including the
+       branch delay slot. Require the MFC0 hazard slots to be past and
+       a completed checkpoint with no nearby uncached update. Allow two
+       additional Count for retirement and the unobserved Count half.
+       ErrorEPC is a restart site (§6.3.12), so all remaining slots use
+       the conservative interval to the observation itself. */
+    record->anchor = latch->live;
+    record->age_limit = first - latch->live;
+    record->aperture = RIT_ENTRY_TRANSITION;
+    const uint32_t from_commit = latch->live - latch->committed;
+    if (latch->error_epc >= record->sample_pc + 12 && latch->error_epc < record->update_pc &&
+        !(latch->error_epc & 3u) && from_commit >= RIT_ENTRY_SETTLE &&
+        from_commit < RIT_PERIOD && record->age_limit >= RIT_ENTRY_HOT_LIMIT) {
+        record->aperture = RIT_ENTRY_REGISTER;
+        record->age_limit = RIT_ENTRY_HOT_LIMIT;
+    }
+}
+
 static void rit_read_reset_watch(struct rit_packet *p)
 {
     const struct rit_early_record early = RIT_EARLY;
@@ -625,6 +744,8 @@ static void rit_read_reset_watch(struct rit_packet *p)
         p->si.tail_watchlo = early.progress_watchlo;
         rit_check_si(p);
     }
+    if (rit_entry_profile(p->profile))
+        rit_read_entry(p, &early);
 }
 
 static void rit_consume(struct rit_packet *p)
@@ -676,13 +797,16 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     const bool reply_relay = rit_reply_relay_profile(p->profile);
     const bool phase = rit_phase_profile(p->profile);
     const bool si = rit_si_profile(p->profile);
-    const uint32_t *const runner = reply ? rit_reply_runner : si ? rit_si_runner :
+    const bool entry = rit_entry_profile(p->profile);
+    const uint32_t *const runner = entry ? rit_entry_runner : reply ? rit_reply_runner : si ? rit_si_runner :
                                    progress ? rit_progress_runner : rit_reset_runner;
-    const uint32_t *const runner_end = reply ? rit_reply_runner_end : si ? rit_si_runner_end :
+    const uint32_t *const runner_end = entry ? rit_entry_runner_end : reply ? rit_reply_runner_end :
+                                     si ? rit_si_runner_end :
                                      progress ? rit_progress_runner_end : rit_reset_runner_end;
-    const uint32_t *const vector = phase ? rit_phase_vector : reply_dispatch ? rit_reply_vector : rit_reset_vector;
-    const uint32_t *const vector_end = phase ? rit_phase_vector_end : reply_dispatch ? rit_reply_vector_end :
-                                       rit_reset_vector_end;
+    const uint32_t *const vector = entry ? rit_entry_vector : phase ? rit_phase_vector :
+                                  reply_dispatch ? rit_reply_vector : rit_reset_vector;
+    const uint32_t *const vector_end = entry ? rit_entry_vector_end : phase ? rit_phase_vector_end :
+                                      reply_dispatch ? rit_reply_vector_end : rit_reset_vector_end;
     const size_t bytes = (vector_end - vector) * sizeof(uint32_t);
     const size_t runner_bytes = (runner_end - runner) * sizeof(uint32_t);
     const size_t dispatch_bytes = (rit_reply_dispatch_end - rit_reply_dispatch) * sizeof(uint32_t);
@@ -709,6 +833,8 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     };
     if (si)
         RIT_EARLY.si = (struct rit_si_record){0};
+    if (entry)
+        RIT_EARLY.entry = (struct rit_entry_latch){.next_watch = entry_cuts[p->profile - RIT_ENTRY_FIRST].watchlo};
     if (reply)
         rit_prepare_reply(p->profile);
     if (reply_relay) {
@@ -883,6 +1009,8 @@ static void reset_timing(struct accu_result *result)
     }
     else if (rit_phase_profile(p->profile))
         bytes += sizeof p->phase;
+    else if (rit_entry_profile(p->profile))
+        bytes += sizeof p->entry;
     accu_probe_capture(RIT_ID, p, bytes);
 }
 
@@ -898,6 +1026,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_PHASE_ANCHORED, RIT_PHASE_ANCHORED + RIT_PHASE_VISITS - 1, 1, "PIF anchor, seven read targets by four store targets"},
     {RIT_PHASE_UNANCHORED, RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS - 1, 1, "Unanchored PIF phase controls with the same targets"},
     {RIT_PHASE_TURNAROUND, RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS - 1, 1, "Independent early read and proxy store holdoffs"},
+    {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

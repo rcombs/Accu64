@@ -6,10 +6,12 @@
     .section .rodata.reset_timing,"a",@progbits
     .balign 32
     .globl rit_wait, rit_wait_end, rit_watch_vector, rit_watch_load, rit_watch_epc
+    .globl rit_wait_sample, rit_wait_update, rit_wait_store, rit_wait_update_end
     .globl rit_watch_load_end, rit_watch_handler, rit_watch_handler_end
     .globl rit_prenmi_callback
     .globl rit_reset_vector, rit_reset_vector_end
     .globl rit_reset_runner, rit_reset_runner_end
+    .globl rit_entry_vector, rit_entry_vector_end, rit_entry_runner, rit_entry_runner_end
     .globl rit_progress_runner, rit_progress_runner_end
     .globl rit_si_runner, rit_si_runner_end
     .globl rit_reply_runner, rit_reply_runner_end
@@ -54,6 +56,7 @@ rit_wait:
 
     /* Alternate aligned value/complement checkpoints. Even if NMI
        interrupts an update, the other slot can still be verified. */
+rit_wait_sample:
 3:
     mfc0    $t2,$9
     nop
@@ -65,14 +68,17 @@ rit_wait:
     sltiu   $t4,$t4,RIT_PERIOD
     bnez    $t4,3b
      nor    $t8,$t2,$zero
+rit_wait_update:
     dsll32  $t7,$t2,0
     dsll32  $t8,$t8,0
     dsrl32  $t8,$t8,0
     or      $t7,$t7,$t8
+rit_wait_store:
     sd      $t7,0($t5)
     xori    $t5,$t5,8
     b       3b
      move   $t6,$t2
+rit_wait_update_end:
 5:
     jr      $ra
      move   $v0,$zero
@@ -185,6 +191,84 @@ rit_reset_vector:
     rit_reset_metadata
     rit_run_reset
 rit_reset_vector_end:
+
+    .balign 16
+rit_entry_vector:
+    /* VR4300 §§6.3.3, 6.4.6 and 6.4.17. Keep the first vector
+       instruction and the live application registers intact. */
+    mfc0    $k1,$9
+    lui     $k0,RIT_EARLY_RECORD>>16
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_TAP)($k0)
+    j       RIT_RESET_RUNNER-0x20000000
+     nop
+rit_entry_vector_end:
+
+    .balign 16
+rit_entry_runner:
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_HITS)($k0)
+    nop
+    bnez    $k1,1f
+     nop
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_TAP)($k0)
+    sw      $t2,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_LIVE)($k0)
+    sw      $t6,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_COMMITTED)($k0)
+    sw      $k1,(RIT_EARLY_RECORD&0xffff)($k0)
+    mfc0    $k1,$30
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_ERROR_EPC)($k0)
+    rit_reset_metadata
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_NEXT_WATCH)($k0)
+    nop
+    mtc0    $k1,$18
+    nop
+    ori     $k1,$zero,1
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_HITS)($k0)
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_LEAVE)($k0)
+    sync
+    eret
+     nop
+1:
+    /* Clear Watch before reissuing the stock access, even on a wrong EPC. */
+    mtc0    $zero,$18
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_TAP)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_NEXT)($k0)
+    mfc0    $k1,$13
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_NEXT+4)($k0)
+    mfc0    $k1,$14
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_NEXT+8)($k0)
+    mfc0    $k1,$12
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_NEXT+12)($k0)
+    mfc0    $k1,$18
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_TAIL_WATCH)($k0)
+    ori     $k1,$zero,2
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_HITS)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_NEXT_LEAVE)($k0)
+    sync
+    eret
+     nop
+rit_entry_runner_end:
 
     .balign 16
 rit_reply_vector:

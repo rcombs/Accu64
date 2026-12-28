@@ -22,6 +22,14 @@ REPLY_NEXT_WRITE = (0x1fc007f9, 0xa400162c)
 REPLY_RELAY = (0x0480001a, 0xa400161c)
 REPLY_RELAY_HIT = Struct(">5I")
 PHASE = Struct(">28I")
+ENTRY = Struct(">20I")
+ENTRY_CASES = {
+    0x90: (0, 0),
+    0x91: (0x04040011, 0xbfc00030),
+    0x92: (0x0404001a, 0xbfc00038),
+    0x93: (0x0410000a, 0xa40010c0),
+}
+ENTRY_APERTURES = ("no-anchor", "checkpoint", "transition", "register-only")
 PHASE_TARGETS = (896, 960, 992, 1024, 1056, 1088, 1152)
 PHASE_BASES = (0x40, 0x60)
 TURNAROUND_BASE = 0x80
@@ -94,12 +102,13 @@ def decode(raw):
     reply_case = REPLY_CASES.get(profile)
     reply_relay = reply_case is not None and reply_case[1] == 4
     phase_case = phase_setting(profile)
-    early_watch = profile in (4, 5, 6) or progress or reply_case or phase_case
+    entry_case = profile in ENTRY_CASES
+    early_watch = profile in (4, 5, 6) or progress or reply_case or phase_case or entry_case
     if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
-                                          PHASE.size if phase_case else 0)
+                                          PHASE.size if phase_case else ENTRY.size if entry_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -224,7 +233,27 @@ def decode(raw):
                          callback_epc=negative if state == 3 else None,
                               checkpoint_words=[[a, inv_a], [b, inv_b]], latest_checkpoint=latest,
                               watch_lo=armed_watch, guard=guard),
-                result=mailbox["result"] if mailbox else None, **phase_payload)
+                result=mailbox["result"] if mailbox else None, **phase_payload,
+                **({"entry": decode_entry(raw, trap["first_count"])} if entry_case else {}))
+
+
+def decode_entry(raw, first_count):
+    (live, committed, error_epc, leave, next_watch, hits, count, cause, epc, status,
+     next_leave, tap, tail_watch, sample_pc, update_pc, store_pc, update_end,
+     anchor, age_limit, aperture) = ENTRY.unpack_from(raw, PACKET.size)
+    delta = elapsed(first_count, anchor)
+    return dict(live=live, committed=committed, error_epc=error_epc, leave=leave, next_watch=next_watch,
+                hits=hits, tap=tap, tail_watch=tail_watch,
+                next=dict(first_count=count, cause=cause, epc=epc, status=status, leave=next_leave),
+                sample_pc=sample_pc, update_pc=update_pc, store_pc=store_pc, update_end=update_end,
+                anchor=anchor, age_limit=age_limit, aperture=ENTRY_APERTURES[aperture],
+                restart_region=("checkpoint-store" if error_epc == store_pc else
+                                "checkpoint-update" if update_pc <= error_epc < update_end else
+                                "register-loop" if sample_pc <= error_epc < update_pc else "outside-loop"),
+                sample_to_vector=delta if aperture else None,
+                recognition_to_vector=[delta - age_limit, delta] if aperture and age_limit <= delta else None,
+                leave_to_next=elapsed(count, leave) if hits == 2 else None,
+                first_vector_to_next=elapsed(count, first_count) if hits == 2 else None)
 
 
 def check(packet, nonce):
@@ -271,6 +300,8 @@ def check(packet, nonce):
                 or trap["cause"] & 0x7c != 0x5c or trap["status"] & 0x00400006 != 2
                 or trap["epc"] != epc or watch["branch_delay"] != delay):
             raise ValueError("RIT1 early Watch failed a guard")
+        if profile in ENTRY_CASES:
+            check_entry(packet)
         if profile in PROGRESS:
             progress = packet["progress"]
             initial_watchlo = 0x04000ffa if profile == 16 else watchlo
@@ -300,6 +331,45 @@ def check(packet, nonce):
                     or call["result_words"] != expected or call["guards"] != [0x416c12ab, 0xdfc32750]
                     or not open_age < close_age < watch["to_first_ipl3"]):
                 raise ValueError("RIT1 timed call failed a guard")
+
+
+def check_entry(packet):
+    entry = packet["entry"]
+    watch, next_epc = ENTRY_CASES[packet["profile"]]
+    first = packet["reset_watch"]["trap"]["first_count"]
+    following = entry["next"]
+    body = elapsed(entry["leave"], first)
+    next_age = elapsed(following["first_count"], first)
+    to_ipl3 = elapsed(packet["ipl3"]["first"], first)
+    pcs = [entry[k] for k in ("sample_pc", "update_pc", "store_pc", "update_end")]
+    if (entry["error_epc"] != packet["error_epc"] or entry["next_watch"] != watch
+            or entry["hits"] != 1 + bool(watch) or not 0 < body < to_ipl3 < packet["budget"]
+            or pcs != sorted(set(pcs)) or any(pc & 3 for pc in pcs)
+            or not packet["poll_pc"][0] <= pcs[0] < pcs[-1] <= packet["poll_pc"][1]
+            or entry["tap"] != (following["first_count"] if watch else first)):
+        raise ValueError("RIT1 entry timing layout or first handler guard")
+    if watch and (entry["tail_watch"] or following["epc"] != next_epc
+                  or following["cause"] & 0x8000007c != 0x5c or following["status"] & 0x00400006 != 2
+                  or not body < next_age < elapsed(following["leave"], first) < to_ipl3):
+        raise ValueError("RIT1 rearmed entry Watch failed a guard")
+    retained = packet["retained"]
+    latest = retained["latest_checkpoint"]
+    expected = ("no-anchor", 0, 0)
+    if latest is not None and elapsed(first, latest) < packet["budget"]:
+        expected = ("checkpoint", latest, elapsed(first, latest))
+        committed = entry["committed"]
+        live = entry["live"]
+        intact = any(c == committed and inv == (c ^ MASK) and elapsed(c, retained["positive"]) < packet["budget"]
+                     for c, inv in retained["checkpoint_words"])
+        if (intact and elapsed(live, latest) <= elapsed(first, latest)
+                and elapsed(live, committed) < packet["budget"]):
+            age = elapsed(first, live)
+            expected = ("transition", live, age)
+            if (entry["sample_pc"] + 12 <= entry["error_epc"] < entry["update_pc"]
+                    and not entry["error_epc"] & 3 and 16 <= elapsed(live, committed) < packet["period"] and age >= 7):
+                expected = ("register-only", live, 7)
+    if (entry["aperture"], entry["anchor"], entry["age_limit"]) != expected:
+        raise ValueError("RIT1 wait-loop chronology and retained Count records disagree")
 
 
 def check_reply(packet):
