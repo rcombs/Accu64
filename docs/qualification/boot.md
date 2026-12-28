@@ -1885,6 +1885,63 @@ The ROMs, independent receipts, native manifests, exploratory packets
 and exact slope intervals are under
 `Accu64Validation/runs/boot-early-imem-throughput-scoped/`.
 
+## BST1 pre-AUTO DMEM data turns
+
+Both [#1355 BST1 schedules](../boot.md#dmem-data-turns-before-automatic-refresh)
+passed 24/24 visits on independent NTSC Expansion Pak SummerCart64
+direct cold boots. The state-only boot passed with zero visits. All
+samplers ran at `0xa4000428`, with the first timed slot at
+`0xa400043c`. The RDRAM and DMEM +0 operands were `0xa01ff804`
+and `0xa40004bc`. Count, RI, MODE and peripheral witnesses accompany
+every packet. The hardware AUTO-off RI snapshots were `0x6d1d` and
+`0x6d8d`, with `0x6d1d` in the state-only control. The tested code
+kept those values through all visits and then issued the ordinary AUTO
+enable at `0x7e3634`.
+
+The pinned m583 engine passes the same three cartridges. Its pre-AUTO
+RI_REFRESH reads zero. Hardware and m583 both retained the calibrated
+MODE commands across the probe. The ranges below show paired signed
+Count differences, retaining the per-boot and per-value comparisons
+in the archive.
+
+| Groups | Gap | Hardware RDRAM minus DMEM body | m583 RDRAM minus DMEM body |
+| ---: | ---: | ---: | ---: |
+| 1 | 0 | +10…+11 | +11…+12 |
+| 1 | 1 | +12 | +14…+15 |
+| 10 | 0 | +105…+108 | +146…+147 |
+| 10 | 1 | +120…+122 | +149…+150 |
+
+The ten-group DMEM gap-minus-tight body contrast was −15 on both
+console boots at both data values, versus −3…−2 on m583. The
+register-only contrast was 0…+1 on the consoles and zero on m583.
+The hardware RDRAM drain took 76–78 Count, DMEM took 73–74, and
+the register path took 60. The m583 drain intervals overlap those
+bands. The accumulated native residual is mainly inside the body.
+The pre-AUTO physical phase remains unresolved below Count granularity,
+so the ROM grades data, guards and timestamp order.
+
+The first two pilots retained a cold DPC setup rejection. PIPE_BUSY
+remained set with an advancing pipe counter and a stale END. In the
+qualified packets the DPC queue and DMA bits indicated no valid work,
+and START, END, CURRENT, BUFBUSY and TMEM stayed fixed throughout.
+On m583 the slower pilot crossed its provisional setup budget before
+the last visit. The final loader stages its common code once and
+patches only six variant slots before each visit. The complete sweep
+took 423,231–425,820 Count on hardware, versus 15,279 for the
+state-only control.
+
+The byte-identical stock IPL, compact #1355, SRT1 #2503, SAM1
+#1494 parameter 1 and diagnostic EIT1 #1355 parameter `2f` passed
+their respective checks. This experiment covered installed scratch,
+SP DMEM and register controls. It leaves the absent-slot timing
+residual for the existing passive evidence.
+
+The addressed request SHA-256 is
+`097d953c3e773cb6332c44e95dd6ccc45f8cb1f93c3d6a45416e67df11c65340`.
+The exact ROMs, linked sampler bytes and disassembly, native manifests,
+failures and qualified raw packets are under
+`Accu64Validation/runs/cold-sp-data-turns-097d953c3e77-scoped/`.
+
 ## Attended physical Reset witness
 
 [RIT1 setup and packet](../boot.md#attended-physical-reset-witness)
