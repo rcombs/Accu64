@@ -347,14 +347,16 @@ static bool wait_beam(unsigned line, struct contention_phase *phase)
  * mean that a competing transfer ended too early. */
 static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
                        unsigned line, bool matched_offers, struct contention_sample *s,
-                       struct contention_phase *phase)
+                       struct contention_phase *phase, unsigned bank)
 {
-    /* The short SI worker takes a beam target in start and replaces it
-     * with the offer timestamp after warming. */
+    /* The short SI worker takes a beam target in start and the expected
+     * enabled BANK bits in edge_fail. It returns the offer stamp in
+     * start, the sampled RI word in lock, and the status in edge_fail. */
     *s = (struct contention_sample){.data = (uintptr_t)uncached(ring), .delay = delay,
         .lock = p->anchored || matched_offers, .slot = {{0, 0, 0xa410000c, 0x160},
         {0, 0, 0xa450000c, 0x40000000u}, {0, 0, 0xa4040018, 1}},
-        .start = p->long_window && matched_offers ? line + MIX_WARM_HALF_LINES : 0};
+        .start = p->long_window && matched_offers ? line + MIX_WARM_HALF_LINES : 0,
+        .edge_fail = bank};
     /* Match untimed buffer writes in both arms as well as the measured body. */
     volatile uint32_t *fb = uncached(pixels);
     fb[0] = ~FILL; fb[pixel_words - 1] = ~FILL;
@@ -506,6 +508,7 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     const bool matched_offers = p->matched_offers || (short_run && (p->treatment & SI));
     const bool vi_ai = profile == VI_AI_PROFILE;
     const bool capture = vi_ai && metric == 4 && accu_test_argument() == 1;
+    const bool short_si = index == PROFILE_COUNT + 1;
     if (batch && cohorts[index].valid) { *r = cohorts[index].metrics[metric]; return; }
     if (capture) vi_ai_begin();
     if (!claim(r, p)) { remember(index, r); return; }
@@ -534,8 +537,10 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
                 struct contention_sample *const live = matched_offers
                     ? (struct contention_sample *)ACCU_SCRATCH(contention_matched_live) : &s[arm];
                 struct contention_phase phase = {0};
+                const unsigned bank = short_si && a ?
+                    (s[order].lock >> MIX_RI_BANK_SHIFT) & MIX_RI_ENABLE_BANK_MASK : 0;
                 unsigned failed = sample(p, arm ? p->treatment : p->background, delay, line,
-                                         matched_offers, live, vi_ai ? &phase : NULL);
+                                         matched_offers, live, vi_ai ? &phase : NULL, bank);
                 if (matched_offers)
                     s[arm] = *live;
                 if (capture) {
@@ -559,11 +564,12 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
                     if (h > phase_hi) phase_hi = h;
                 }
             }
+            const unsigned offer_age = short_si ? MIX_SI_OFFER_AGE : MIX_OFFER_AGE;
             if (matched_offers &&
                 (s[0].start - s[0].edge_hi > s[1].start - s[1].edge_lo ||
                  s[1].start - s[1].edge_hi > s[0].start - s[0].edge_lo ||
-                 s[0].start - s[0].edge_hi - MIX_OFFER_AGE >= 16 ||
-                 s[1].start - s[1].edge_hi - MIX_OFFER_AGE >= 16)) {
+                 s[0].start - s[0].edge_hi - offer_age >= 16 ||
+                 s[1].start - s[1].edge_hi - offer_age >= 16)) {
                 const uint32_t failure = 1u << 6 | n << 16 | order << 24;
                 if (capture) vi_ai_trace->failure = failure;
                 accu_exact(r, failure, 0);

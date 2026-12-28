@@ -22,6 +22,10 @@
 #define MIX_MATCHED_BYTES 0x400
 #define MIX_OFFER_AGE 128
 #define MIX_WARM_HALF_LINES 64
+#define MIX_SI_BANK_AGE 384
+#define MIX_SI_OFFER_AGE 512
+#define MIX_RI_BANK_SHIFT 16
+#define MIX_RI_ENABLE_BANK_MASK 3
 
 #ifndef __ASSEMBLER__
 #include <stdbool.h>

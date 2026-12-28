@@ -79,7 +79,34 @@
       b .Lmix_anchor_fail\@
        nop
 .Lmix_beam_edge\@:
+      mfc0 $t8,$9
+      addiu $t6,$t8,MIX_SI_BANK_AGE
+.Lmix_bank_gate\@:
       mfc0 $t7,$9
+      subu $t7,$t7,$t6
+      bltz $t7,.Lmix_bank_gate\@
+       nop
+      lui $t6,0xa470
+      lw $t4,16($t6)
+      srl $t6,$t4,MIX_RI_BANK_SHIFT
+      andi $t6,$t6,MIX_RI_ENABLE_BANK_MASK
+      lw $a2,MIX_EDGE_FAIL($a0)
+      sltiu $t7,$t6,2
+      bnez $t7,.Lmix_anchor_fail\@
+       nop
+      beqz $a2,.Lmix_bank_matched\@
+       nop
+      beq $t6,$a2,.Lmix_bank_matched\@
+       nop
+      /* Wait for the same scanline in a field with the requested BANK.
+       * No device has been offered work on a rejected opening. */
+      addiu $t1,$t1,-2
+      b .Lmix_beam\@
+       ori $a1,$zero,2
+.Lmix_bank_matched\@:
+      sw $t4,MIX_LOCK($a0)
+      sw $zero,MIX_EDGE_FAIL($a0)
+      move $t7,$t8
       b 9f
        move $a1,$t5
     .else
@@ -125,7 +152,11 @@
     sw $t7,MIX_EDGE_HI($a0)
     .if \matched
       /* Use a common offer age after the observed transition. */
-      addiu $t7,$t7,MIX_OFFER_AGE
+      .if \long
+        addiu $t7,$t7,MIX_SI_OFFER_AGE
+      .else
+        addiu $t7,$t7,MIX_OFFER_AGE
+      .endif
 13:   mfc0 $t6,$9
       subu $t2,$t6,$t7
       bltz $t2,13b

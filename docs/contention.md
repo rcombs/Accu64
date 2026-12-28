@@ -49,12 +49,12 @@ On NTSC with 8 MiB, #806–809 check both absolute arm ranges against
 #810–811 also check the signed treatment-minus-control extrema
 against −32…+96 Count.
 The eight-coordinate SI group (#866–871) runs the long untimed CPU
-load train before bracketing the launch scanline. The warmed sampler
-offers both arms 128 Count after that bracket, at the same scanline
-32 lines beyond the requested warmup line. Stock refresh remains
-enabled throughout. This controls the beam phase at the offer without
-waiting for a second clock source that could move it to another
-scanline. The original paired timing bounds apply.
+load train before bracketing the launch scanline, 32 lines beyond
+the requested warmup line. The warmed sampler reads RI at +384 Count
+and targets the offer at +512 Count. The second arm waits for the
+same scanline with the first arm's BANK parity before launching.
+Stock refresh remains enabled, and the original paired timing bounds
+apply.
 
 ### VI and AI paired timing packet
 
