@@ -1989,6 +1989,46 @@ The exact ROMs, linked slot bytes, full factorial contrasts and
 native manifests are under
 `Accu64Validation/runs/cold-sp-data-factor-afda8f64a3c0-scoped/`.
 
+### BST1 store-to-load word alias
+
+[Word-alias setup and selectors](../boot.md#store-to-load-word-alias)
+
+Four independent direct SC64 cold boots on the NTSC 8 MiB console
+passed 24 visits each. The two lanes each used forward and reverse
+visit order. All visits held the DMEM entry at `0xa4000428`, VI
+disabled and RI AUTO clear. The pre-call to opening bracket was
+939–940 Count. The fixed dependent read drained in 76–78 Count.
+Both timings remain observations because this setup leaves the
+pre-AUTO CPU/RCP subphase unresolved.
+
+These are signed ten-group body interactions
+`both − SW − LW + sham`. Each cell gives the adjacent and one-slot
+gap observations within the same boot.
+
+| Lane and order | Same word | Other word in beat | Other beat in page |
+| --- | ---: | ---: | ---: |
+| Low forward | +17 / +16 | +13 / +13 | +15 / +15 |
+| Low reverse | +15 / +15 | +15 / +13 | +16 / +15 |
+| High forward | +13 / +15 | +15 / +15 | +16 / +15 |
+| High reverse | +15 / +15 | +17 / +17 | +14 / +15 |
+
+The interaction persists across both beats, so it does not require
+either an identical word or a shared beat in this setup. The
+same-word minus other-beat interaction is −3…+2 Count within the
+matched cohorts. Across the same ROMs, ares a589 and Mupen m588
+passed every data check and report −2…+2 Count of interaction.
+The captures leave the contribution of CPU issue and RDRAM
+read-return phase unresolved.
+
+The original BST1 no-probe and RAM factorial controls and the
+CAR1 forward control passed on the combined loader. Stock #1355
+matched in 40.516 ms from USB RUN to test END with byte-identical
+stock IPL3. The addressed request SHA-256 is
+`ab9f4753e316fcd20d5c70bc2eac24bf8e24a3578a6169fc41a5b898035145f6`.
+Raw packets, ROMs, manifests and the per-arm opening, body and
+drain cuts are under
+`Accu64Validation/runs/cold-sp-word-alias-ab9f4753e316-scoped/`.
+
 ### CAR1 read-only absent-memory control
 
 [CAR1 setup and packet](../boot.md#read-only-absent-memory-control)
