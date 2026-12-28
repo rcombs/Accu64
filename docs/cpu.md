@@ -429,6 +429,34 @@ WatchLo and WatchHi after every arm. A live SP, DMA, or an
 already pending MI.SP skips the SP arms.
 [Fixture](../src/cpu/watch.c) · [Instruction sites](../src/cpu/watch_program.S)
 
+### Watch entry and ERET return from SP IMEM
+
+On-demand test #4058 compares CPU execution from uncached SP IMEM and warmed
+cached RDRAM. A cached vector samples CP0 Count as its first instruction. The
+foreground brackets a watched `LW` or `SW`, and the handler either advances
+EPC to the first resumed Count marker or reissues the access at the original
+EPC. A register operation, cached-hit store or uncached store occupies the same
+closing slot, immediately before `SYNC` and `ERET`. No-Watch siblings measure
+the corresponding instructions without a trap. Two-hit arms watch a store
+and a load separated by 8 or 34 instruction issue spacings.
+
+The ROM checks CP0 Cause, EPC and Status, pre-access data and destination,
+the reissued result, guard words, cached and backing publication, and fixture
+restoration. Timing remains observational. The raw record preserves a fresh RI
+BANK bracket and the DPC Count origin for each run. Count ticks span two CPU
+clocks and the samples leave the individual Count halves unresolved. The
+backing read follows the resumed marker and the handler `SYNC`, so it verifies
+the published word by the read's return and leaves its exact visibility edge
+unresolved.
+
+Selectors `0` and `1` visit the matrix in forward and reverse order with a
+one-opcode stagger in `1`. Use `tools/check_ipl_watch_return.py --table` for
+signed timing contrasts, or `--check` with the USB mailbox for verification.
+The fixture runs after boot, with the RSP halted, VI stopped and automatic
+refresh enabled.
+
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) · [Watch exception, §6.4.17](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=198) · [Timed instructions](../src/boot/ipl_watch_return_program.S)
+
 ## COP1 conversion exceptions
 
 IDs 16–18 run in the default batch and can be selected individually.
