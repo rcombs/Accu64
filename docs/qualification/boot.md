@@ -2312,3 +2312,38 @@ are retained for phase comparison, with the individual Count halves
 and physical SI phase unresolved.
 
 [Exact ROMs, raw packets, native receipts and adjacent intervals](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-word-turnaround-43cb0889c80c-scoped/README.md>)
+
+## RIT1 uninterrupted write pair through relocation
+
+Both orders of #4057 `0x94`–`0x97` passed on independent direct-SC64
+boots with one physical Reset each. The two same-build holdouts,
+`0x4c` and the relocation-only `0x0f`, also passed. Each receipt
+retains the same-boot cold first IPL3 Count and the warm Watch
+ledger. All intervals below are CP0 Count.
+
+| Scope | Command body | Proxy leave to relocation, forward / reverse | Relocation leave to IPL3, forward / reverse |
+| --- | ---: | ---: | ---: |
+| `0x94` uninterrupted | — | 16,440 / 16,440 | 185,396 / 185,394 |
+| `0x95` shortest command Watch | 324 / 324 | 16,488 / 16,438 | 185,388 / 185,385 |
+| `0x96` longer command Watch | 1,523 / 1,523 | 17,448 / 17,448 | 185,388 / 185,388 |
+
+The longer watch adds 1,199 Count of measured body time. The total
+interval grows by 960 forward and 1,010 reverse. After subtracting
+the body, the changes are −239 and −189 Count respectively. The
+proxy-to-command-entry gaps move by 0 and +2 Count, while
+command-leave-to-relocation moves by −239 and −191. Both command
+visits use the same Watch redirect and restart instructions. Their
+contrast localizes the change after command release, with the
+individual poll slots and the exact recovery knee unresolved.
+
+The shortest watched interval less its body is 276 and 326 Count
+shorter than the uninterrupted interval. This contrast includes
+the cost of introducing the Watch and the resulting change in
+the stock program's progress. With the two early PIF Watches
+omitted, the tail-only `0x97` control gives 58,085 and 58,154 Count
+from tail leave to relocation. The corresponding `0x94` intervals
+are 58,150 and 58,146 Count. The retained tail-relative Count
+residues identify the observed CPU phases.
+
+[Fixture](../boot.md#uninterrupted-write-pair-through-relocation) ·
+[Exact ROMs, raw packets, and within-order signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-uninterrupted-pair-0a7a1301371a-scoped/README.md>)
