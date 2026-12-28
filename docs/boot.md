@@ -810,6 +810,51 @@ deployer and explicit console port.
 
 [Original-console qualification](qualification/boot.md#pi-header-slope-before-the-first-tap)
 
+### IMEM instruction service before RDRAM training
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355
+`2f` or `30` for EIT1. The loader has already saved its first Count
+on entry. The diagnostic reads the ordinary scope selector and stages
+an original CPU loop in unused SP IMEM before USB setup, the Count
+reset, or RI initialization. The SP stays halted. The early arm
+observes RI and VI without reprogramming them. Once RDRAM is mapped,
+the loader publishes the IMEM ledger before the ordinary IMEM clear.
+Both late arms install the same loop image at `0xa4001800` and seed
+their operands afresh in disjoint IMEM at `0xa4001f00`.
+
+Every taken iteration issues 16 instructions. The three forms use
+the same address and dependency schedule with ALU operations, two
+local loads plus two local stores, or the local operations and a
+MULTU with both halves used. Each form runs for 8, 128 and 192
+trips. The reciprocal selector reverses the visit and late-arm
+orders. The ROM grades trip, product, operand, guard and restoration
+witnesses. It retains entry, terminal, drain and caller timestamps
+separately.
+
+The early caller runs from uncached IMEM and preserves the raw Count
+taps with unresolved halves. The warmed late caller supplies the
+recognized 3/5 and 3/3 clock triplets to recover both opening and
+closing halves. The late fixture records the DPC origin, stops
+scanout, sets `H_SYNC=0x7ff`, and uses matching LEAP `0x07ff07ff` and
+an empty vertical window. A fresh rising BANK bracket controls the
+shared refresh guard for each visit. The paused arm restores automatic
+refresh before the 45 ms recovery interval.
+
+The host fits slopes from the loop entry and terminal stamps and
+carries their Count uncertainty. At the late waveform, the short
+independent ROS1 and SPA1 period bounds and the retained BANK brackets
+enclose the number of possible horizontal opportunities. The early
+raw VI and RI registers describe its inherited waveform. Its Count
+taps lack a trained BANK phase reference. The early opportunity upper
+bound is conditional on the settled 2047 period. Timing slopes and
+opportunity counts are observations.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 imem-forward.z64 1355 2f
+python3 -B tools/scope_mailbox.py select accu64.z64 imem-reverse.z64 1355 30
+python3 -B tools/check_boot_imem_throughput.py --check forward/mailbox.bin reverse/mailbox.bin
+~~~
+
 ### IPL3 Count across power cycles
 
 A parked cold scope accepts USB command `C` and replies with a single
