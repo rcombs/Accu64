@@ -4152,3 +4152,41 @@ python3 -B tools/check_si_loop_release.py mailbox.bin --table --check
 ```
 
 [Console qualification](qualification/si.md#si-four-instruction-loop-release-and-direct-word-recovery)
+
+### Direct PIF word write pairs after visible idle
+
+On-demand #4059 selectors `2` and `3` use two ordinary data words at
+`0xbfc007c4` and `0xbfc007c8`. A dependent read from `0xbfc007cc`
+supplies the serial reference after a fresh RI BANK bracket. The warm
+cached sampler waits 8,400 Count from this reference before the first
+store or its register-only slot. The second offer is programmed at
+several separations from 960 to 4,080 Count, all whole multiples of the
+48-Count serial period. The two traversal orders add a one-CPU-clock
+stagger. The Count triplets retain both offers' actual ages and phases.
+
+The early status and MI.SI taps precede the second offer by 96 Count.
+A second 960-Count arm moves that admission tap to a 64-Count lead.
+The second operation runs after the first write is visibly idle
+and its raw MI.SI has been acknowledged. The no-first control uses the
+same acknowledgement slot. An arm held by the admission check records
+its first transfer only. The independent first-only visit supplies a
+narrower baseline completion bracket. The direct-LW sibling uses the
+same second instruction slot and records its dependent return.
+
+Separate taps bracket IO_BUSY clear and the raw MI.SI observation, with
+the initial status and first two polling starts retained. The timestamp
+brackets capture the CPU's observations of these edges. At the
+1,200- and 1,392-Count separations, the ROM grades the paired last-busy
+tap later than the sham-first clear bracket. Each check requires equal
+measured reference and offer phases. Data guards
+verify both words, the remaining PIF RAM, and restoration after full
+settlement. SI_ERROR, SI_DRAM_ADDR and the original interrupt mask are
+checked separately. The PIF command byte is untouched. Scanout is
+stopped and automatic refresh remains enabled.
+[VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Uncached accesses, §12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 write-pair.z64 4059 2
+python3 -B tools/check_si_direct_write_pair.py mailbox.bin --table --check
+```
