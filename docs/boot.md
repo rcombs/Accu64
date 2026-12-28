@@ -768,6 +768,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 reset-control.z64 1355 24
 python3 -B tools/analyze_boot_joint_phase.py a.bin b.bin c.bin d.bin
 ~~~
 
+#### Prepare interval before the Count wait
+
+The #1355 diagnostic selectors `32` and `33` keep the continuous Count
+epoch and append the prepare trace to BCD1 v12. Each leaf executes from
+uncached cartridge ROM at offset zero within a 512-byte page. The two
+leaves share a caller, branch layout, four observation slots, and all
+memory operations. They clear the same 58-word IMEM header, set its
+profile and first stamp, execute the four original VI read/store pairs,
+and copy the same 38-word timer image followed by `SYNC`. Selector `32`
+reads Count at entry, after the header, after the VI pairs, and after
+`SYNC`. Selector `33` substitutes register-only zero writes for the two
+inner Count reads. Both leaves publish the stamps after the last tap.
+
+The first IPL3 stamp to entry includes the selector and shared dispatch.
+The last tap to the existing wait includes the new trace publication
+and return. The leaf fixes the store sequence. The compiler-generated
+baseline and the two cartridge leaves use different absolute fetch
+addresses, and the trace adds work outside the leaf. Use the original
+`31` cartridge to measure the uninterrupted interval. The guest checks
+the trace's geometry and order, its existing Compare controls, both BANK
+groups and the settled SBP1 reads. It leaves segment costs observational.
+For a delta of `d` Count, the conservative interval is `2d−1` through
+`2d+1` CPU clocks because each tap leaves its Count half unresolved.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 prepare-taps.z64 1355 32
+python3 -B tools/scope_mailbox.py select accu64.z64 prepare-sham.z64 1355 33
+python3 -B tools/analyze_boot_joint_phase.py taps.bin sham.bin
+~~~
+
 ### Cartridge word service on both sides of RDRAM training
 
 BCW1 uses cold NTSC #1355 selectors `26` and `27` with the
