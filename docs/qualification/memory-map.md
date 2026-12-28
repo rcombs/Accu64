@@ -3892,6 +3892,30 @@ and reported zero extra clocks at every visit.
 The exact ROMs, raw packets, fitted slot tables and holdouts are
 under `Accu64Validation/runs/sp-copy-local-strobe-e4da1e480c91-scoped/`.
 
+## DCC1 boot-shaped CPU copy cadence
+
+Both #1457 DCC1 orders passed 456 visits on direct SummerCart64 NTSC
+Expansion Pak cold boots. Each quiet phase reproduced the four-slot
+ALU, LW-only, SW-only and dependent-copy slopes at 120, 147, 123 and
+150 CPU clocks per added trip. The early openings were 416–451 Count
+after the rising BANK bracket and the late ones were 3,476–3,511.
+Across the two apertures, the four-slot copy's signed enclosing
+contrast was 0 to +6 CPU clocks.
+
+The short early cartridge prefixes added exactly 366 CPU clocks per
+word, including across the seam in the source-offset control. The
+three guarded chunks covered all 1,008 cartridge words. Their combined
+body brackets were 369,019–369,043 CPU clocks in the early aperture
+and 369,033–369,061 in the late aperture. These sums include one
+terminal tap per chunk. The long contrasts leave page and horizontal
+effects unresolved. The terminal-to-post-SYNC guard retained 59–61
+CPU clocks early and 59–65 late, including its uncached instruction
+fetches. The first visibility of a store before SYNC is unresolved.
+
+The exact ROMs, raw packets, phase-resolved contrasts, and controls
+are under `Accu64Validation/runs/boot-dmem-copy-cadence-2bc2e4f0-scoped/`.
+[Fixture and decoder](../memory-map.md#boot-shaped-cpu-copy-loops-in-halted-dmem)
+
 ## SLE1 fitted refresh slots at the IMEM loop edge
 
 Both [#1457 SLE1 orders](../memory-map.md#fitted-refresh-slots-near-the-end-of-the-imem-loop)
