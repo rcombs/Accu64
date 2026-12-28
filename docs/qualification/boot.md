@@ -2085,3 +2085,84 @@ All ten physical and nine matched native visits passed. The
 ROMs, physical and native packets, selector order and comparison. The
 addressed request SHA-256 is
 `ed60d0774e893f5c28796109525bccfbe9c03083b7b21840c8460acc645dc50a`.
+
+### Early-read handler and post-read relay
+
+[Fixture and selector definitions](../boot.md#short-read-handler-and-next-write-cut)
+
+The RIT1 visits use independent NTSC direct-SC64 cold starts, one
+physical Reset per visit, and the same neutral four-port receiver
+and EEPROM seed as the earlier reply series. The ROMs share one
+linked image and change the cold selector footer. The loader bytes
+from the predecessor agree outside the cartridge header.
+
+The physical timing reference is the closing Count of the first
+store Watch at `0xa40015ec`. The tail Watch is at `0xa40011f8`.
+Each following entry is the first Count instruction at the exception
+vector. Each close precedes the final record stores and ERET. The
+short handler is installed at a fixed cached address and its lines
+are filled by the first store handler in every matched arm. The
+interval includes physical service while the CPU is in the handler.
+The tables keep the measured handler bodies separate. The
+in-ROM checks score the expected Watch sequence, clean disarm,
+chronology and the preserved warm Count witness.
+
+The first scout programmed the write Watch immediately after
+trapping the first store. Console and Mupen both caught the
+reissue at the same EPC. A second scout used the existing
+`0xa400161c` SI_STATUS load to arm the later write but put
+the relay record above the preserved low page. Both platforms
+observed the next store and the guest rejected the lost relay
+record. The qualified image preserves the relay below the
+IPL3 clear at `0x2c0`. The relay-only control uses the same
+handler and reissues the same stock SI_STATUS load. The packet carries
+only timing, processor state and the existing warm-boot guards.
+
+The wide sweep covered both original anchors, the matched dispatch
+controls, and ten hot-handler targets. The zero-target body measured
+110 Count. At the 960-Count target, both visits closed the read handler
+1,829 Count after the first store handler. They reached IPL3 at
++200,537 and +200,586. The two 1,024-Count visits both closed at
++1,925 but reached IPL3 at +199,276 and +200,614. The m519 raw
+store-close-to-IPL3 interval was +199,291 at each setting. The higher
+1,280- and 1,536-Count targets gave +199,321 and +199,281 on console.
+The two 1,024-Count outcomes establish that the measured read-handler
+exit age alone does not specify the physical path. The step is
+consistent with phase-dependent service and leaves the number of PIF
+reads unresolved.
+
+The separate next-store visits retain the precise Watch sequence
+`0xa40011f8`, `0xa40015ec`, `0xa400161c`, `0xa400162c`. All
+BD bits were clear. Across the forward and reverse relay visits, the
+first store's handler close to the stock SI_STATUS load's entry
+was 15,003–15,082 Count on the console and 13,723 on m519. With the
+next store watched, relay close to next store entry was 165 Count
+on the console and 153 on m519. After the next store handler, the
+remaining time was 185,767–185,772 versus 185,765 Count. This localizes
+the roughly 1,300-Count difference before the post-read SI_STATUS load.
+The SI-only visitor retains the relay with no Watch on the later store.
+
+The release image removes the zero-target wait from the matched
+store-only arm. Its first store handler and the shortest read
+visitor both measure 2,492 Count. Their store-close-to-IPL3 times
+are 200,622 and 200,617 Count respectively. The shortest final
+handler body is 111 Count. The 960- and 1,024-Count targets close
+the read handler at +1,827 and +1,892. They reach IPL3 at +200,533
+and +199,239. At the 1,088- and 1,280-Count targets, IPL3 follows at
++199,278 and +199,281 versus m519's +199,291 at all four timings.
+The final 1,024-Count visit thus takes the shorter path even at
+an earlier measured exit age than the mixed outcomes in the
+reciprocal sweep.
+
+The final next-store and relay-only visits reach SI_STATUS at
++15,034 and +15,037 Count respectively. The m519 comparison is
++13,723 for both. The next-store release image leaves 185,767
+Count after handler close on the console and 185,765 on m519.
+All ten release console and ten matched native visits passed.
+The separately archived wide sweep passed all twenty console and
+sixteen exact-ROM native visits.
+
+The `reset-pif-early-read-349c1279e64e-scoped` archive contains both
+exact ROM families, raw witnesses, and both rejected console
+scouts. The addressed request SHA-256 is
+`3da0487c46c51dbea9cceb498975a883362622520764afbcde2c0e3d82a138f5`.
