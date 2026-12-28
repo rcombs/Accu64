@@ -3761,6 +3761,42 @@ python3 -B tools/check_sp_mode_read.py capture.bin --check
 
 [Console and emulator qualification](qualification/memory-map.md#installed-mode-read-and-mi-gate-timing)
 
+#### Register classes and MI-to-load spacing
+
+The MRG1 extension of #2504 runs paired CPU reads of installed chip
+zero's MODE at `0xa3f0000c`, TYPE at `0xa3f00000`, and MANUFACTURER
+at `0xa3f00024`. The CPU runs the same copied body in halted SP DMEM,
+halted SP IMEM, or cached scratch. It measures gated and ungated
+DMEM LW and register-only controls in the same load slots. The RDRAM
+registers and inherited automatic refresh settings are read-only.
+The observed MI upper gate is restored between the reads and after
+the pair.
+
+Each MI command moves across a seven-slot runway to leave 0, 1, 2
+or 6 intervening instructions before the fixed LW. Both dependent
+uses and the closing MI readback have separate Count cuts. The
+shared launcher acquires the rising RI BANK bracket and waits 384
+Count from its upper sample. A warmed cached landing then selects
+each of the six release phases using the shared DPC reference. A
+paired Count tap checks the selected half before dispatch to the
+issuer. Separate body taps retain the realized aperture. Cached
+body taps recover the opening half when their known spacings hold.
+SP-body fetch adds stalls, so the decoder retains those tap spacings
+and the separately witnessed cached release phase. The
+[VR4300 manual](https://hack64.net/docs/VR43XX.pdf#page=164)
+specifies the half-rate Count clock.
+
+Selectors `02` and `03` run the reciprocal all-issuer sweep.
+Default preserves MRD1's timing grade and appends the MRG1 data and
+launch guards for the adjacent and one-slot gaps in both SP issuers.
+Selector `01` remains the independent full MRD1 control. MRG1's
+durations and signed differences are diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 register-gaps.z64 2504 2
+python3 -B tools/check_sp_dram_register_return.py capture.bin
+```
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak
