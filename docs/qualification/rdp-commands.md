@@ -4136,3 +4136,56 @@ The addressed request SHA-256 is
 Exact ROMs, qualified and exploratory packets, and pinned native
 comparisons are under
 `Accu64Validation/runs/dro-ordered-write-isolation-7eb54af193e8-scoped/`.
+
+### Qualified DRO4 write placement and FREEZE order
+
+[Fixture and selector](../rdp.md#dro4-write-placement-and-freeze-order)
+
+Two independent direct-SC64 boots passed all 160 visits of #2492/5.
+Each boot covered both BANK directions, both visit orders, and
+initially idle and pre-frozen DPC. VI was stopped. The uncached
+command and edit-target prime closed 54–69 Count after the BANK
+edge. The recorded BANK-relative offer brackets were 193–197 Count
+at the opening and 221–227 at the close. The warmed START and first
+RI load PCs were `0x801a62a0` and `0x801a6334`.
+
+| Treatment | Edit slot | FREEZE slot | Real minus empty, Count |
+| --- | ---: | ---: | ---: |
+| Register sham | 2 | 3 or 5 | 0 |
+| Same page | 2 | 3 | +5 to +12 |
+| Adjacent page within the bank interval | 2 | 3 | +15 |
+| Other bank interval | 2 | 3 | +8 |
+| Expansion Pak device | 2 | 3 | +8 |
+| Same page | 4 or 6 | 3 | +3 |
+| Same page | 2 | 5 | +8 |
+| Same page | 4 | 5 | +5 to +12 |
+
+At fixed edit slot 4, delaying FREEZE past the edit added 2–9 Count.
+The same FREEZE shift at edit slot 2 had a signed change of −4 to
++3 Count with six of eight phase-matched cohorts at zero on each boot.
+The crossed interaction was +2 to +9 Count in every cohort. At fixed
+FREEZE slot 3, edit slots 4 and 6 had identical contrasts. This ties
+the first reduction to whether FREEZE precedes the edit within the
+tested slots. Both distant writes still incurred +8 Count. The
+adjacent page added a further +7 Count relative to either, consistent
+with a shared delay plus an additional locality cost. The CPU stamps
+leave the internal write-commit and DPC grant clocks unresolved.
+
+Pinned ares a589 and Mupen m588 completed all 160 visits and passed
+the data, cursor, and IRQ guards. Both returned zero at the two
+distant placements. Their adjacent-page contrasts were +4 and +3
+Count when initially idle, and zero when pre-frozen. Both missed the
+console timing grade.
+
+The original #2492 selectors 1–4 passed 816, 704, 704 and 160
+visits respectively. DRO3 reproduced all scored elapsed values from
+both original cold packets. The compact Default row matched in
+62.848 ms from USB RUN to test END. The exploratory DRO4 runs each
+flagged a 511-Count IRQ quiet observation. Two more Count of polling
+runway in this selector preserved its 512-Count requirement. The
+qualified captures closed the quiet interval at 514–520 Count.
+
+The addressed request SHA-256 is
+`12ba041f0f183ef2f303c203ae4bf1f004b4ae588815457e8fe7e53c0317b2f1`.
+Both raw console packets and exact ROMs are under
+`Accu64Validation/runs/dro-write-order-bank-12ba041f0f18-scoped/`.
