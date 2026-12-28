@@ -1930,4 +1930,4 @@ ID | Test | Run | Registration
 4041 | rdram.dirty-victim-half-publication (CPU clocks) | [`victim_halves`](../src/sp/sp_victim_halves.c#L429) | [`sp_victim_halves.c`](../src/sp/sp_victim_halves.c#L504)
 4042 | rdp.tagged-input-cut | [`tagged_inputs`](../src/rdp/rdp_tagged_input.c#L558) | [`rdp_tagged_input.c`](../src/rdp/rdp_tagged_input.c#L620)
 4043 | vi.fetch-donor-race | [`race`](../src/vi/vi_fetch_priority.c#L733) → [`run_priority`](../src/vi/vi_fetch_priority.c#L642) | [`vi_fetch_priority.c`](../src/vi/vi_fetch_priority.c#L741)
-4044 | ai.refill-page-transition | [`ai_refill_seam`](../src/ai/ai_refill_seam.inc#L252) | [`ai_refill_seam.inc`](../src/ai/ai_refill_seam.inc#L308)
+4044 | ai.refill-page-transition | [`ai_refill_seam`](../src/ai/ai_refill_seam.inc#L259) | [`ai_refill_seam.inc`](../src/ai/ai_refill_seam.inc#L315)

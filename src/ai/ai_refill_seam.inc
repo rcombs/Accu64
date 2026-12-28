@@ -126,43 +126,45 @@ static void ars_grade(struct packet *p, const struct ars_plan *plan, bool revers
     }
 }
 
+enum ars_default { ARS_FULL_ONLY, ARS_COMPACT_SEAM, ARS_COMPACT_ALL };
+
 struct ars_cut {
     uint16_t age[2];
-    uint8_t state, complete[2], pending[2];
+    uint8_t state, remaining[2], pending[2];
     enum ars_expect seam[2], upper[2], contested[2];
     uint8_t lead;
-    bool compact;
+    enum ars_default compact;
 };
 
 static const struct ars_cut ars_cuts[] = {
     {{0, 0}, PREFILL, {32, 32}, {4, 4}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, true},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_COMPACT_ALL},
     /* Keep the two closest prefill cuts as observations. The row
        contrast still includes service overlapped by the probe. */
     {{12, 12}, PREFILL, {24, 24}, {4, 4}, {ARS_OBSERVE, ARS_OBSERVE},
-     {ARS_OBSERVE, ARS_OBSERVE}, {ARS_OBSERVE, ARS_OBSERVE}, 0, false},
+     {ARS_OBSERVE, ARS_OBSERVE}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_FULL_ONLY},
     {{17, 17}, PREFILL, {24, 24}, {4, 4}, {ARS_OBSERVE, ARS_OBSERVE},
-     {ARS_OBSERVE, ARS_OBSERVE}, {ARS_OBSERVE, ARS_OBSERVE}, 0, false},
+     {ARS_OBSERVE, ARS_OBSERVE}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_FULL_ONLY},
     {{21, 21}, PREFILL, {24, 24}, {4, 4}, {ARS_UPPER_FASTER, ARS_UPPER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, true},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_COMPACT_SEAM},
     {{36, 36}, PREFILL, {16, 16}, {4, 4}, {ARS_UPPER_FASTER, ARS_UPPER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, 32, false},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, 32, ARS_FULL_ONLY},
     {{48, 48}, PREFILL, {16, 16}, {4, 4}, {ARS_UPPER_FASTER, ARS_UPPER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, 32, true},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, 32, ARS_COMPACT_ALL},
     {{4250, 4250}, PROMOTE, {8, 8}, {0, 0}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, false},
+     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_FULL_ONLY},
     {{4750, 4750}, PROMOTE, {16, 8}, {4, 0}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, 64, false},
+     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, 64, ARS_FULL_ONLY},
     {{5300, 5300}, PROMOTE, {16, 16}, {4, 4}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, true},
+     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_COMPACT_SEAM},
     {{7230, 7600}, PROMOTE, {16, 16}, {4, 4}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, false},
+     {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_FULL_ONLY},
     {{7600, 9000}, PROMOTE, {8, 8}, {4, 4}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, false},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_FULL_ONLY},
     {{10100, 10100}, PROMOTE, {8, 8}, {4, 4}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, false},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_OBSERVE, ARS_OBSERVE}, 0, ARS_FULL_ONLY},
     {{10600, 10600}, PROMOTE, {0, 8}, {4, 4}, {ARS_UPPER_FASTER, ARS_LOWER_FASTER},
-     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, 64, true},
+     {ARS_UPPER_FASTER, ARS_UPPER_FASTER}, {ARS_LOWER_FASTER, ARS_LOWER_FASTER}, 64, ARS_COMPACT_ALL},
 };
 
 static void ars_observe(struct ars_plan *plan, struct ars_shot shot, unsigned pair,
@@ -222,16 +224,21 @@ static void ars_matrix(struct packet *p, bool compact)
 
         for (unsigned i = 0; i < COUNT(ars_cuts); ++i) {
             const struct ars_cut *const cut = &ars_cuts[i];
-            if (compact && !cut->compact)
+            if (compact && cut->compact == ARS_FULL_ONLY)
                 continue;
             struct ars_shot shot = {cut->age[pair], -1, cut->state, ROW, ARS_LOWER, 0};
             const enum ars_expect history[] = {ARS_LOWER_FASTER, cut->seam[pair], cut->upper[pair]};
-            for (unsigned placement = ARS_LOWER; placement <= ARS_UPPER; ++placement) {
+            /* Compact Default keeps the seam witness at these
+               intermediate cuts. The flanks test all three addresses. */
+            const bool seam_only = compact && cut->compact == ARS_COMPACT_SEAM;
+            const unsigned first = seam_only ? ARS_SEAM : ARS_LOWER;
+            const unsigned last = seam_only ? ARS_SEAM : ARS_UPPER;
+            for (unsigned placement = first; placement <= last; ++placement) {
                 shot.geometry = placement;
                 ars_add_pair(&plan, pair, shot, history[placement]);
             }
             shot.geometry = ARS_SEAM;
-            ars_observe(&plan, shot, pair, LEN, ARS_EXACT, cut->complete[pair]);
+            ars_observe(&plan, shot, pair, LEN, ARS_EXACT, cut->remaining[pair]);
             ars_observe(&plan, shot, pair, IRQ, ARS_EXACT, cut->pending[pair]);
             if (cut->lead)
                 ars_contender(&plan, cut, pair, compact);
