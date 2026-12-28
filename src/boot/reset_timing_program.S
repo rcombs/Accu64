@@ -12,6 +12,7 @@
     .globl rit_reset_runner, rit_reset_runner_end
     .globl rit_progress_runner, rit_progress_runner_end
     .globl rit_si_runner, rit_si_runner_end
+    .globl rit_reply_runner, rit_reply_runner_end
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -356,4 +357,132 @@ rit_si_runner:
     eret
      nop
 rit_si_runner_end:
+
+    /* Copy the vector's timing and exception metadata, with the
+       closing timestamp filed by the common exit path below. */
+    .macro rit_reply_save stage
+    .irp slot,0,4,8,12
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+\slot)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+\stage+\slot)($k0)
+    .endr
+    .endm
+
+    .balign 16
+rit_reply_runner:
+    /* The vector has already disabled WatchLo. Validate the planned
+       precise access before changing the next Watch or adding a wait. */
+    lui     $k0,RIT_REPLY_CURSOR>>16
+    lw      $k1,(RIT_REPLY_CURSOR&0xffff)($k0)
+    nop
+    lw      $k1,0($k1)
+    lui     $k0,RIT_EARLY_RECORD>>16
+    lw      $k0,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    nop
+    bne     $k1,$k0,7f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+4)($k0)
+    lui     $k0,0x8000
+    ori     $k0,$k0,0x7c
+    and     $k1,$k1,$k0
+    ori     $k0,$zero,0x5c
+    bne     $k1,$k0,7f
+     lui    $k0,RIT_EARLY_RECORD>>16
+
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    nop
+    bnez    $k1,1f
+     nop
+    rit_reply_save RIT_REPLY_FIRST
+    b       2f
+     nop
+1:
+    xori    $k1,$k1,1
+    bnez    $k1,2f
+     nop
+    rit_reply_save RIT_REPLY_SECOND
+
+2:
+    lui     $k0,RIT_REPLY_CURSOR>>16
+    lw      $k1,(RIT_REPLY_CURSOR&0xffff)($k0)
+    nop
+    lw      $k1,8($k1)
+    nop
+    bltz    $k1,4f
+     lui    $k0,RIT_EARLY_RECORD>>16
+
+    /* Only the bounded Count loop varies between dwell arms. The
+       fixed opening setup and final sample are included in its bracket. */
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_WAIT_OPEN)($k0)
+    lui     $k0,RIT_REPLY_CURSOR>>16
+    lw      $k0,(RIT_REPLY_CURSOR&0xffff)($k0)
+    nop
+    lw      $k0,8($k0)
+    nop
+    addu    $k0,$k0,$k1
+3:
+    mfc0    $k1,$9
+    nop
+    nop
+    subu    $k1,$k1,$k0
+    bltz    $k1,3b
+     nop
+    mfc0    $k1,$9
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_WAIT_CLOSE)($k0)
+
+4:
+    lui     $k0,RIT_REPLY_CURSOR>>16
+    lw      $k1,(RIT_REPLY_CURSOR&0xffff)($k0)
+    nop
+    addiu   $k1,$k1,RIT_REPLY_STEP_BYTES
+    sw      $k1,(RIT_REPLY_CURSOR&0xffff)($k0)
+    lw      $k1,4-RIT_REPLY_STEP_BYTES($k1)
+    nop
+    mtc0    $k1,$18
+    nop
+    nop
+    nop
+    mfc0    $k1,$18
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_FINAL_WATCHLO)($k0)
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    nop
+    addiu   $k1,$k1,1
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_PROGRESS_LEAVE)($k0)
+    lw      $k0,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    nop
+    xori    $k0,$k0,1
+    bnez    $k0,5f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_FIRST+16)($k0)
+    b       6f
+     nop
+5:
+    lw      $k0,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_HITS)($k0)
+    nop
+    xori    $k0,$k0,2
+    bnez    $k0,6f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_REPLY_SECOND+16)($k0)
+6:
+    sync
+7:
+    eret
+     nop
+rit_reply_runner_end:
     .set pop
