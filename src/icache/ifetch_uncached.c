@@ -468,6 +468,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_count_store.inc"
 #include "ifetch_count_two_stores.inc"
 #include "ifetch_sp_copy.inc"
+#include "ifetch_pi_word_slopes.inc"
 #include "ifetch_sp_strobe.inc"
 #include "ifetch_sp_adjacent_cart.inc"
 #include "ifetch_sp_local_strobe.inc"

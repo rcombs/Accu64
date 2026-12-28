@@ -96,9 +96,13 @@ static bool scs_prepare_cart(struct scs_cart_timing *p)
 
 static bool scs_stage(struct scs_row *r, const uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)])
 {
-    volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
-    for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
-        target[i] = code[i];
+    if (r->pc == SCR_BODY) {
+        accu_install_code((void *)SCR_BODY, code, SCR_BODY_BYTES);
+    } else {
+        volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
+        for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
+            target[i] = code[i];
+    }
     for (int i = -1; i <= SCS_WORDS; ++i) {
         scs_source[i] = scs_word(i + 1);
         scs_dest[i] = ~scs_word(i + 1);
@@ -188,7 +192,7 @@ static void scs_verify(struct scs_row *r, uint32_t cart_first,
     }
     if (r->s.marker != sum)
         r->flags |= SCR_BAD_WORD;
-    const volatile uint32_t *const target = (void *)(uintptr_t)r->pc;
+    const volatile uint32_t *const target = (void *)(uintptr_t)(r->pc | 0x20000000u);
     for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
         if (target[i] != code[i])
             r->flags |= SCR_BAD_CODE;
@@ -204,12 +208,12 @@ static void scs_collect(struct scs_row *r, uint32_t origin, uint32_t cart_first,
     }
 }
 
-static void scs_measure(const struct scs_packet *p, struct scs_row *r)
+static void scs_measure(struct scs_row *r, uint32_t origin, unsigned cart_first)
 {
     uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
     if (scs_prepare(r, code)) {
-        scs_launch(r->pc, p->origin, r->phase);
-        scs_collect(r, p->origin, p->pi.first, code, SCR_AGE);
+        scs_launch(r->pc, origin, r->phase);
+        scs_collect(r, origin, cart_first, code, SCR_AGE);
     }
 }
 
@@ -348,7 +352,7 @@ static void scs_run(struct accu_result *result, unsigned profile)
             .count = scs_counts[k / SCS_ARMS % SCS_COUNTS],
             .arm = k % SCS_ARMS,
         };
-        scs_measure(p, r);
+        scs_measure(r, p->origin, p->pi.first);
         p->flags |= r->flags;
     }
     for (unsigned i = 0; i < p->complete; i += SCS_ARMS)

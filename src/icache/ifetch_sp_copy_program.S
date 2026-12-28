@@ -50,7 +50,7 @@ scs_slots:
     .balign 16
 scs_cart_words:
     .set scs_word, SCS_CART_FIRST
-    .rept SCS_CART_WORDS
+    .rept SCS_CART_SWEEP_WORDS
     .word scs_word
     .set scs_word, scs_word+SCS_CART_STEP
     .endr
