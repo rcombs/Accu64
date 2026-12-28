@@ -12812,3 +12812,53 @@ cursor visibility bound progress. A first RDRAM grant needs a direct
 witness within that bound.
 [Packet decoder](../tools/check_rdp_request_class.py),
 [original-console qualification](qualification/rdp-raster.md#rrc1-rdp-request-class-witnesses).
+
+### Tagged RDP operand and output publication cuts
+
+RTI1 (#4042) extends the RRC1 measurements with one eight-byte
+SP DMA write to RDRAM. The CPU issues SP_WR_LEN with the RSP
+halted, at the same installed PC in both gate orders. The guard's
+DPC Count origin selects the opening phase. The cached sampler
+brackets a rising RI BANK, primes a disjoint word and dispatches
+the preloaded END, WR_LEN and optional read schedule from registers.
+For each target, the disjoint writer uses the same tagged qword
+at offset `0x740` of the same 2 KiB page. VI is stopped after an
+empty field. The matched writer-off arm runs the same schedule.
+
+The blend uses RRC1's memory-color mode. The first covered
+word is at X=6, so it shares a qword with the untouched X=4,5
+word. The untouched word provides a donor-publication marker.
+The covered word can retain the old-input blend `0x035e`, the
+new-input blend `0x7b40` or the raw red donor `0xf801`, with
+the coverage bit ignored for color comparisons. A raw-red
+final word identifies the last writer. A separate in-flight
+color tap can catch the blended result before such a write.
+The Z arm writes the depth qword and reads the compare outcome
+in the separate color plane. The texture arm preserves isolated
+LoadBlock and the resident-TMEM NOP control. A copy after
+FullSync exposes the loaded texels.
+
+Only one independent tap enters a timed visit. CURRENT and
+STATUS measure intake and the started-raster control. Other
+visits observe the donor word, the operand or color word,
+SP_STATUS, or the SP address. The reciprocal scopes retain the
+actual intervals and report which CURRENT=END visits bound
+intake before a matched write. The CPU offers FullSync after
+the timed window and records raw MI.DP before acknowledging it.
+Spans outside the tagged lanes and guards remain checked.
+
+Early and late writes calibrate the signatures and the ROM
+scores the settled controls, intake checkpoints and selected
+operand landmarks. Raw cuts through the transition preserve
+mixed or overwritten words. The compact Default path keeps
+both parcels, directions and guarded phases. Parameters 1
+and 2 exchange visit order and page phase. Parameter 3
+exports the compact packet.
+[Nintendo 64 Programming Manual, Chapters 3 and 13](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=45) ·
+[RSP Programmer’s Guide, RDP command intake](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=100)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rti1-forward.z64 4042 1
+python3 -B tools/scope_mailbox.py select accu64.z64 rti1-reverse.z64 4042 2
+python3 -B tools/check_rdp_tagged_input.py --check mailbox.bin
+```
