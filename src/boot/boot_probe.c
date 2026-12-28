@@ -2,6 +2,7 @@
 #include "accu64.h"
 #include "boot_ipl3.h"
 #include "boot_imem_throughput.h"
+#include "boot_sp_data_turns.h"
 #include "boot_probe.h"
 #include "boot_compare_return_layout.h"
 #include "probe_capture.h"
@@ -129,6 +130,9 @@ static const uint32_t count_profiles[] = {
     ACCU_IPL3_PRECLEAR_NOW, ACCU_IPL3_PRECLEAR_WAIT,
     ACCU_IPL3_CACHE_DRAIN_NOW, ACCU_IPL3_CACHE_DRAIN_WAIT,
     EIT_FORWARD, EIT_REVERSE,
+#if ACCU64_BOOT_IMEM_ENABLED
+    BST_FORWARD, BST_REVERSE, BST_NO_PROBE,
+#endif
 };
 static const struct accu_parameter_range count_boundary_range = {
     ACCU_IPL3_AUTO_UNTAPPED, ACCU_IPL3_AUTO_CONSUMED, 1, "IPL3 automatic MODE publication cuts",

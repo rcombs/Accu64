@@ -41,7 +41,7 @@ static uint32_t boot_diagnostic_profile(uint32_t ri_in)
         return profile;
 #endif
 #ifdef ACCU64_BOOT_IMEM
-    if (boot_imem_profile(profile))
+    if (boot_imem_profile(profile) || boot_sp_data_turns_profile(profile))
         return profile;
 #endif
     if ((profile < ACCU_IPL3_REFRESH_IMMEDIATE || profile > ACCU_IPL3_DIVIDER_DELAYED) &&

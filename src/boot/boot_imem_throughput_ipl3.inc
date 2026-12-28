@@ -3,6 +3,7 @@
 #include "boot_imem_throughput.h"
 #include "boot_count_phase.h"
 #include "boot_imem_throughput_common.inc"
+#include "boot_sp_data_turns_publish.inc"
 
 _Static_assert(EIT_TRACE + sizeof(struct boot_imem_epoch) <= EIT_TARGET &&
                EIT_TARGET + EIT_IMAGE_BYTES <= EIT_EARLY_CALLER &&

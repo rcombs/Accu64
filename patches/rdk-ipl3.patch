@@ -25,7 +25,7 @@ diff --git a/boot/Makefile b/boot/Makefile
 +OBJS += build/boot_refresh_divider.o
 +endif
 +ifneq ($(filter -DACCU64_BOOT_IMEM,$(ACCU64_BOOT_CFLAGS)),)
-+OBJS += build/boot_imem_throughput_program.o
++OBJS += build/boot_imem_throughput_program.o build/boot_sp_data_turns_program.o
  endif
  
  all: $(IPL3_ROM)
@@ -233,7 +233,7 @@ diff --git a/boot/ipl3.c b/boot/ipl3.c
          size -= sz;
          rdram += sz;
      }
-@@ -254,110 +278,251 @@
+@@ -254,110 +278,253 @@
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -356,6 +356,8 @@ diff --git a/boot/ipl3.c b/boot/ipl3.c
 +#ifdef ACCU64_BOOT_IMEM
 +    if (capture && boot_imem_profile(profile & ~EIT_REJECTED))
 +        boot_imem_publish(profile);
++    if (capture && boot_sp_data_turns_profile(profile))
++        boot_sp_data_turns_publish(profile);
 +#endif
 +    // Preserve the usual low boot words and keep just the snapshot out of the clear.
 +    rsp_bzero_init(bbplayer);
@@ -553,7 +555,7 @@ diff --git a/boot/ipl3.c b/boot/ipl3.c
  
      // Fill boot information at beginning of DMEM. The rest of IMEM has been
      // cleared by now anyway. Notice that we also store BSS in IMEM, so the
-@@ -380,8 +545,31 @@
+@@ -380,8 +547,31 @@
  #endif
  
      // Wait until stage 2 is fully loaded into RDRAM
@@ -608,7 +610,16 @@ index 355fc94a..0ab91076 100644
          KEEP(*(.stage1.pre))
          KEEP(*(.stage1))
          . = ALIGN(16);
-@@ -30,8 +31,15 @@ SECTIONS {
+@@ -26,12 +27,24 @@ SECTIONS {
+         KEEP(*(.banner))
+         build/ipl3.o       (.text .text.* .data)
++        /* The MODE writer is dead when the opt-in sampler is installed.
++           Provide its whole executable workspace before Stage 1's other leaves. */
++        bst_dmem_workspace = .;
++        KEEP(build/rdram.o(.accu_mode_workspace))
++        . = DEFINED(bst_memory_tight) ? MAX(., bst_dmem_workspace + 0xa0) : .;
+         build/rdram.o      (.text .text.* .data)
+         build/minidragon.o (.text .text.* .data)
          build/entropy.o    (.text .text.* .data)
          *(.bss)
          . = ALIGN(8);
@@ -624,7 +635,7 @@ index 355fc94a..0ab91076 100644
      .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
          __stage2_start = .;
          LONG(__stage2_end - __stage2_start);
-@@ -40,10 +48,27 @@ SECTIONS {
+@@ -40,10 +53,27 @@ SECTIONS {
          KEEP(build/loader.o(.text .text.*))
          KEEP(build/loader.o(.data .data.*))
          . = ALIGN(8);
@@ -924,7 +935,7 @@ index 8a30852a..5759e439 100644
  {
      uint8_t cc = cci ^ 0x3F;   // invert bits to non inverted value
      enum { 
-@@ -208,9 +215,12 @@ static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
+@@ -208,9 +215,15 @@ static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
  
      uint32_t value = DEVICE_EN | AUTO_SKIP | X2;
      if (auto_current) value |= CURRENT_CONTROL_AUTO;
@@ -933,13 +944,16 @@ index 8a30852a..5759e439 100644
 +}
  
 -    rdram_reg_w(nchip, RDRAM_REG_MODE, value);
++#ifdef ACCU64_BOOT_IMEM
++__attribute__((section(".accu_mode_workspace")))
++#endif
 +static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
 +{
 +    rdram_reg_w(nchip, RDRAM_REG_MODE, rdram_mode_command(auto_current, cci));
  
      if (auto_current) {
          // After setting auto mode, it is necessary to wait a little bit and then
-@@ -225,7 +235,7 @@ static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
+@@ -225,7 +238,7 @@ static int rdram_reg_w_mode(int nchip, bool auto_current, uint8_t cci)
          return cc_read;
      }
  
@@ -948,7 +962,7 @@ index 8a30852a..5759e439 100644
  }
  
  static rdram_reg_manufacturer_t rdram_reg_r_manufacturer(int nchip)
-@@ -251,23 +261,59 @@ static rdram_reg_devicetype_t rdram_reg_r_devicetype(int nchip)
+@@ -251,23 +264,59 @@ static rdram_reg_devicetype_t rdram_reg_r_devicetype(int nchip)
      };
  }
  
@@ -1009,7 +1023,7 @@ index 8a30852a..5759e439 100644
      // In case of non-zero accuracy, some bits were decayed and others might not.
      // This random pattern is a good source of entropy.
      if (accuracy > 0)
-@@ -276,40 +322,109 @@ static float memory_test(volatile uint32_t *vaddr) {
+@@ -276,40 +325,109 @@ static float memory_test(volatile uint32_t *vaddr) {
      return accuracy * (1.0f / (NUM_TESTS * 8));
  }
  
@@ -1126,7 +1140,7 @@ index 8a30852a..5759e439 100644
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,15 +432,116 @@ static int rdram_calibrate_current(uint16_t chip_id)
+@@ -317,15 +435,116 @@ static int rdram_calibrate_current(uint16_t chip_id)
              minerr = err;
              autocc = cc;
          }
@@ -1245,7 +1259,7 @@ index 8a30852a..5759e439 100644
  {
      // Configure RI/RAC output current (towards RDRAM). This is necessary to
      // allow communication with the chips. 
-@@ -334,7 +550,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -334,7 +553,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      // on the bus), so we instead use the manual mode, with a current value
      // at the middle of the range.
      *RI_CONFIG = 0x20;
@@ -1254,7 +1268,7 @@ index 8a30852a..5759e439 100644
      *RI_CURRENT_LOAD = 0;                      // Apply the current value
      
      // Activate communication with RDRAM chips. We can't do this before current calibration
-@@ -343,8 +559,8 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -343,8 +562,8 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
  
      // Reset chips. After the reset, all chips are turned off (DE=0 in MODE), and
      // mapped to device ID 0.
@@ -1265,7 +1279,7 @@ index 8a30852a..5759e439 100644
  
      // Initialize RDRAM register access
      rdram_reg_init();
-@@ -354,15 +570,30 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -354,15 +573,30 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
  
      // Follow the init procedure specified in the datasheet.
      // First, put all of them to a fixed high ID (we use RDRAM_MAX_DEVICE_ID).
@@ -1300,7 +1314,7 @@ index 8a30852a..5759e439 100644
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -393,8 +624,12 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -393,8 +627,12 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // tracking logic and cause all sorts of problems that would eventually
          // lead to a crash. We tried that.
          if (chip_id >= 8) {
@@ -1313,7 +1327,7 @@ index 8a30852a..5759e439 100644
              break;
          }
  
-@@ -402,9 +637,22 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -402,9 +640,22 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -1337,7 +1351,7 @@ index 8a30852a..5759e439 100644
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -414,8 +662,18 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -414,8 +665,18 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
@@ -1357,7 +1371,7 @@ index 8a30852a..5759e439 100644
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
          rdram_reg_devicetype_t t = rdram_reg_r_devicetype(chip_id);
-@@ -465,9 +723,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -465,9 +726,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          debugf("\tCurrent: ", target_cc);
          debugf("\tRAS: ", ras_interval);
  
@@ -1372,7 +1386,7 @@ index 8a30852a..5759e439 100644
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
-@@ -480,8 +743,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
+@@ -480,8 +746,14 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      // Since we only support 2 MiB chips anyway, we fill the bitmask with 1s
      // corresponding to the number of chips that were found.
      int refresh_multibanks = (1 << (chip_id >> 1)) - 1;

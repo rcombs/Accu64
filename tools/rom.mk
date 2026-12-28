@@ -186,9 +186,10 @@ build/boot-refresh-origin: force-boot-refresh-origin
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/boot_count.o: CFLAGS += -DACCU64_BOOT_IMEM_ENABLED=$(if $(filter 4,$(boot_refresh_origin)),1,0)
+build/boot_count.o build/boot_probe.o: CFLAGS += -DACCU64_BOOT_IMEM_ENABLED=$(if $(filter 4,$(boot_refresh_origin)),1,0)
 
 ipl3_imem_sources := src/boot/boot_imem_throughput.h src/boot/boot_imem_throughput_program.S src/boot/boot_imem_throughput_common.inc src/boot/boot_imem_throughput_ipl3.inc
+ipl3_imem_sources += src/boot/boot_sp_data_turns.h src/boot/boot_sp_data_turns_bank.inc src/boot/boot_sp_data_turns_publish.inc src/boot/boot_sp_data_turns_program.S
 build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc src/boot/boot_continuous_epoch.inc src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/boot/boot_refresh_divider_program.inc src/boot/boot_auto_mode_ipl3.inc src/boot/boot_auto_boundary_program.inc src/boot/boot_application_budget_bank.inc src/boot/boot_application_budget_io.inc src/boot/boot_application_budget_finish.inc src/boot/boot_cart_word.h src/boot/boot_cart_word_ipl3.inc src/rdram/sru_refresh_poll.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h $(ipl3_imem_sources) src/cpu/count_phase.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)
