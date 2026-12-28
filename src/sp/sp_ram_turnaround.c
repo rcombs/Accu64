@@ -353,10 +353,9 @@ static void test(struct accu_result *result)
                         for (unsigned i = 0; i < ARMS; ++i) {
                             const unsigned arm = visit ? ARMS - 1 - i : i;
                             volatile struct row *const r = &p->rows[visit][issuer][length][peer][gap][arm];
-                            /* The narrow quartet bands need a refined launch
-                               for the one-gap, DMEM peer, and zero-gap same-address trains. */
-                            const bool refined = length == 1 &&
-                                (gap == 1 || (!issuer && peer) || (!peer && !gap));
+                            /* The tight train bands at zero and one gap use
+                               a refined opening, as does the four-gap DMEM peer train. */
+                            const bool refined = length == 1 && (gap < 2 || (!issuer && peer));
                             if (refined && !i) {
                                 /* Exercise the complete copied dispatch before
                                    scoring its first opening. */

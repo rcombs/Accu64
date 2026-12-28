@@ -1850,10 +1850,9 @@ The test inherits ordinary AUTO and writes no RI registers.
 It blanks scanout before staging either issuer. The shared SAM1
 rising RI BANK launcher uses a 381-Count lead for the isolated
 one-instruction gap and 384 Count for the other ordinary groups.
-The 32-round groups with a one-instruction gap, the 32-round
-DMEM peer groups at the two other gaps, and both 32-round
-same-address groups with no gap bracket nine BANK changes.
-They count skipped horizontal opportunities when
+All 32-round groups with zero or one intervening instruction
+and the 32-round four-gap DMEM peer group bracket nine BANK
+changes. They count skipped horizontal opportunities when
 projecting the brackets onto the launch opportunity. All six arms
 use the same lead from the center of the intersected bracket.
 The refined zero-gap groups use 399 Count. The one- and four-gap
