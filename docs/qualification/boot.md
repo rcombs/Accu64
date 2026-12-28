@@ -1830,3 +1830,55 @@ The exact addressed request was
 `beb55ff42e6eb21f63d7f4a9c510527df7e22c52340ddc7828c1b10ef3d09735`.
 The console and native receipts, selector ROMs and complete packet
 hashes are in the scoped `reset-ipl1-timing` archive.
+
+### IPL1 Watch and IPL2 direct call
+
+[Scope definition](../boot.md#attended-physical-reset-witness)
+
+A fresh direct-SC64 cold boot and one physical Reset were used for every
+attended visit. The caller parked SP, checked DMA idle, stopped VI and
+used the same isolated EEPROM seed and neutral four-port tape. Each
+reset packet retains the Count checkpoint and the later initial IPL3
+tap, including the explicit zero at the loader's Count reset.
+
+Two independent `0x04` captures, including the first timing-only scout,
+recorded a disarmed Watch at `0xbfc00018` with Cause `0x5c`, Status
+`0x34000002` and Config `0x7006e463`. The first handler instruction
+sampled Count 1,514 and 1,544 ticks after the latest valid checkpoint.
+Both resumed normal warm startup with the readiness token preserved.
+The interval starts before NMI at the last retained checkpoint, so its
+absolute duration depends on the age of that sample.
+
+The `0x05` and `0x06` visits use the same DPC_STATUS instruction at
+`0xa40010c0` as their timing origin. Both use the uncached IMEM copy and
+the same uncached caller. The return-only control enters at
+`0xa4001564`. The multiply enters at `0xa4001550` and publishes
+`0x0b00ea4e242d2080` from `0x12345678` and `0x9abcdef0`.
+The controls leave the result sentinels intact.
+
+| Boot pair and order | Return-only Count | Multiply Count | Multiply minus return-only |
+| --- | ---: | ---: | ---: |
+| A, return then multiply | 80 | 165 | +85 |
+| B, multiply then return | 79 | 165 | +86 |
+
+The opening ages from Watch were 1,151 Count for both controls and
+1,167 and 1,168 for multiply. Both results include the callee's
+uncached instruction fetches and any output stores. The signed
+differences describe these observed openings. The scope leaves precise
+service timing observational because RI phase within the bracket was
+unmeasured. This is a direct call measurement outside IPL2's actual
+boot invocation, and the IPL1 prefix and IMEM copy remain unresolved.
+
+The first call scouts both saw the same DPC EPC and resumed boot.
+Their stricter draft guard expected the later read, so it rejected
+both visits before making a call. The scoped archive preserves both
+scout verdicts. The final scopes retain the original `0x01` through
+`0x03` checks and the unmodified stock loader. All three passed on the
+final ROM. The application Watch opened 128 Count before its first
+handler stamp on this build, versus 80 in the predecessor receipt.
+That unscored interval includes the application Watch arm and call.
+
+The addressed request SHA-256 is
+`352211799b9af6abf5c1c1596808b1604616b3bb61926c63bd86203ac92cf2fc`.
+See the scoped `reset-ipl1-watch-count` archive for exact selector ROMs,
+token-matched packets and full Count and boot records.
