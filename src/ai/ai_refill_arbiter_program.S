@@ -9,6 +9,8 @@
     .balign 32
     .globl accu_afr_image, accu_afr_end, accu_afr_open, accu_afr_offer, accu_afr_sp_early
     .globl accu_afr_sp_late, accu_afr_tap
+    .globl accu_afr_warm_end, accu_afr_dac_gate
+    .globl accu_ars_dac_gate, accu_ars_end, accu_ars_warm_end
 accu_afr_image:
     addiu   $sp,$sp,-80
     sd      $s0,0($sp)
@@ -33,6 +35,7 @@ accu_afr_image:
     lui     $s0,0xa450
     lui     $s1,0xa404
     move    $t1,$a2
+accu_afr_warm_end:
     addiu   $t0,$a2,accu_afr_end-accu_afr_image
 1:
     cache   0x14,0($t1)
@@ -52,6 +55,7 @@ accu_afr_image:
     mfc0    $t1,$9
     lw      $at,12($s0)
     mfc0    $t2,$9
+accu_afr_dac_gate:
     beqz    $fp,.Lbank_ready
      nop
 
@@ -222,4 +226,69 @@ accu_afr_tap:
      addiu  $sp,$sp,80
     .balign 32
 accu_afr_end:
+    /* ARS1 looks for a fresh BANK with enough runway for a short DAC
+       countdown gate. The broader search makes a BANK polling slip
+       harmless. The second poll gives a narrow phase at the same
+       offer PC. Other AI_STATUS bits can persist while the FIFO is
+       idle. Keep them in the sample and gate only on the DAC channel. */
+accu_ars_dac_gate:
+    lui     $t4,0x8
+    xor     $t5,$at,$fp
+    and     $t5,$t5,$t4
+    bnez    $t5,.Lars_retry
+     andi   $t9,$at,0xffff
+    move    $v0,$t2
+    andi    $t4,$fp,0xffff
+    subu    $t3,$t9,$t4
+    addiu   $t3,$t3,-48
+    sltiu   $t3,$t3,201
+    beqz    $t3,.Lars_retry
+     ori    $t5,$zero,96
+    addiu   $t4,$t4,ARS_DAC_MARGIN
+1:  mfc0    $t1,$9
+    lw      $at,12($s0)
+    mfc0    $t2,$9
+    andi    $t6,$at,0xffff
+    sltu    $t3,$t4,$t6
+    bnez    $t3,2f
+     addiu  $t5,$t5,-1
+    subu    $t3,$t4,$t6
+    sltiu   $t7,$t3,2*ARS_DAC_MARGIN+1
+    bnez    $t7,.Lars_confirm
+     nop
+    /* A small undershoot missed this slice. A discontinuity larger
+       than two polls is a bad idle STATUS sample (hardware captured
+       0x007e in place of the 0x0380 slice). Keep looking while idle. */
+    sltiu   $t7,$t3,64
+    bnez    $t7,.Lars_retry
+     nop
+2:
+    bnez    $t5,1b
+     nop
+    b       .Lars_retry
+     nop
+.Lars_confirm:
+    /* STATUS counts down at twice the NTSC video clock. Check its
+       progress against Count since the first reading. The 2+1/16
+       approximation and both MMIO read brackets fit in 26 ticks. */
+    subu    $t3,$t2,$v0
+    sll     $t7,$t3,1
+    srl     $t3,$t3,4
+    addu    $t7,$t7,$t3
+    subu    $t3,$t9,$t6
+    subu    $t3,$t3,$t7
+    addiu   $t3,$t3,26
+    sltiu   $t3,$t3,53
+    bnez    $t3,.Lbank_ready
+     nop
+.Lars_retry:
+    addiu   $ra,$ra,-1
+    bnez    $ra,.Lbank
+     nop
+    b       .Lbank_ready
+     move   $v1,$zero
+    .balign 32
+accu_ars_end:
+accu_ars_warm_end:
+    addiu   $t0,$a2,accu_ars_end-accu_afr_image
     .set pop

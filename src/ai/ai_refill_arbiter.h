@@ -36,5 +36,6 @@
 #define AFR_QUEUE_AGE 192
 #define AFR_XOR 0x5a5a
 #define AFR_SP_OFF 0x7fffffff
+#define ARS_DAC_MARGIN 16
 
 #endif

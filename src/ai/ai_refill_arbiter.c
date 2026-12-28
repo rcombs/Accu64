@@ -19,7 +19,7 @@ enum {
     LIMIT = 45000, ROWS = 978,
 };
 enum { EMPTY, DELAY, PREFILL, STEADY_SAME, STEADY_SEAM, LOW_SINGLE, PROMOTE, STATES };
-enum { DONOR, LEN, STATUS, IRQ, ROW, SOFT_CPU, LOCAL, CPU_HISTORY, SP_HISTORY, FOCUSED_ROW, FOCUSED_DONOR };
+enum { DONOR, LEN, STATUS, IRQ, ROW, SOFT_CPU, LOCAL, CPU_HISTORY, SP_HISTORY, FOCUSED_ROW, FOCUSED_DONOR, SP_BUSY };
 enum { BAD_SETUP = 1, BAD_CLOCK = 2, BAD_AI = 4, BAD_SP = 8, BAD_TAG = 16 };
 #define FIFO UINT32_C(0xc0000000)
 
@@ -167,7 +167,7 @@ static unsigned divider_target(const struct packet *p, const struct schedule *k)
     return k->pair ? 0x00258 : 0x90418;
 }
 
-static unsigned score(struct row *r, uint32_t origin)
+static unsigned score(struct row *r, uint32_t origin, unsigned bank_open_max)
 {
     const struct schedule *const k = &r->key;
     const struct clock *const c = &r->clock;
@@ -179,7 +179,7 @@ static unsigned score(struct row *r, uint32_t origin)
     const bool early_sp_tap = k->mode == LOCAL && k->sp_age >= 0 && (uint32_t)k->sp_age == k->age;
     const uint32_t tap_delay = early_sp_tap ? c->tap_lo - c->sp_hi : c->tap_lo - c->offer_hi - k->age;
     unsigned error = 0;
-    if (!c->bank_ok || c->bank_hi - c->bank_lo > 128 || c->open[2] - c->bank_hi > 150 ||
+    if (!c->bank_ok || c->bank_hi - c->bank_lo > 128 || c->open[2] - c->bank_hi > bank_open_max ||
         c->dac_hi - c->dac_lo > 96 || c->open[0] - c->dac_hi > 96 ||
         half > 1 || c->open[2] - c->open[0] != 4 ||
         2 * ((c->open[2] - origin) % 3) + half != k->pair * 2 ||
@@ -203,7 +203,8 @@ static unsigned score(struct row *r, uint32_t origin)
         error |= BAD_TAG;
     if ((k->mode == ROW || k->mode == SOFT_CPU || k->mode == FOCUSED_ROW || history_prime) && val != CPU_TAG)
         error |= BAD_TAG;
-    if (((k->mode == DONOR || k->mode == FOCUSED_DONOR) && val) || (k->mode == LOCAL && val != GUARD && val != SP_TAG))
+    if (((k->mode == DONOR || k->mode == FOCUSED_DONOR) && val) || (k->mode == LOCAL && val != GUARD && val != SP_TAG) ||
+        (k->mode == SP_BUSY && val > 1))
         error |= BAD_TAG;
     if ((r->sp_status & 0xd) != 1 || r->sp_cursor != (use_sp ? r->sp + 8 : r->sp_before) ||
         r->sample0 != (use_sp ? SP_TAG : GUARD) || r->sample1 != (use_sp ? SP_SECOND : GUARD) ||
@@ -211,6 +212,59 @@ static unsigned score(struct row *r, uint32_t origin)
         REG(KSEG1(r->sp - 4)) != GUARD || REG(KSEG1(r->sp + 8)) != GUARD)
         error |= BAD_SP;
     return error;
+}
+
+static unsigned collect(const struct packet *p, struct row *r, unsigned first, unsigned last,
+                        unsigned dac_gate, unsigned bank_open_max)
+{
+    const struct schedule k = r->key;
+    seed_endpoints(r, first, last);
+    r->idle_status = ai[3];
+    r->idle_len = ai[1];
+    r->mi_before = *mi;
+    r->sp_before = sp[1];
+
+    uint32_t *const slot = CODE + (accu_afr_tap - accu_afr_image);
+    *(volatile uint32_t *)UncachedAddr(slot) = (k.mode == DONOR || k.mode == FOCUSED_DONOR) ? 0x0000c825u : *accu_afr_tap; /* OR t9,zero,zero. */
+    fence();
+    inst_cache_hit_invalidate(slot, sizeof *slot);
+    const uint32_t addr = k.mode == LEN ? 0xa4500004 : k.mode == STATUS ? 0xa450000c :
+                          k.mode == IRQ ? 0xa4300008 : k.mode == LOCAL ? 0xa4000000 + DMEM :
+                          k.mode == SP_BUSY ? 0xa4040018 :
+                          KSEG1(k.mode == SOFT_CPU ? PRIME + 4 : r->probe);
+    const struct plan plan = {
+        .sp_age = k.sp_age, .tap_addr = addr, .tap_age = k.age,
+        .length = k.state >= PREFILL ? AFR_PRIMARY_BYTES : 0,
+        .next = k.state == PROMOTE ? r->next : 0,
+        .origin = p->origin, .phase = k.pair * 2, .prime = KSEG1(r->prime),
+        .dac_gate = dac_gate,
+    };
+    r->beam = vi[4];
+    r->ri_before = REG(RI);
+    typedef void (*worker)(const struct plan *, struct clock *, const void *);
+    ((worker)(uintptr_t)CODE)(&plan, &r->clock, CODE);
+
+    const uint32_t start = TICKS_READ();
+    while (sp[6] && TICKS_READ() - start < LIMIT) {}
+    r->sp_status = sp[4];
+    r->sp_cursor = sp[1];
+    r->sample0 = dmem[DMEM / 4];
+    r->sample1 = dmem[DMEM / 4 + 1];
+    if (k.state == DELAY) {
+        /* Same-rate control, with a real descriptor offered only after
+           the observer and SP access have completed. */
+        r->delay_lo = TICKS_READ();
+        ai[1] = AFR_PRIMARY_BYTES;
+        fence();
+        r->delay_hi = TICKS_READ();
+    }
+    if (!drain_ai(r, k.state != EMPTY))
+        r->flags |= BAD_AI;
+    /* A read of RI shares an interface with the outstanding DMA. Keep
+       the endpoint read after the descriptor, as well as after SP. */
+    r->ri_after = REG(RI);
+    r->flags |= score(r, p->origin, bank_open_max);
+    return r->flags;
 }
 
 static void visit(struct packet *p, struct schedule k)
@@ -245,52 +299,7 @@ static void visit(struct packet *p, struct schedule k)
        before the probe. */
     const bool prime_upper = k.mode == SP_HISTORY ? !k.last : k.last;
     r->prime = k.mode == CPU_HISTORY || k.mode == SP_HISTORY ? (prime_upper ? last : first) + CPU_OFFSET : PRIME;
-    seed_endpoints(r, first, last);
-    r->idle_status = ai[3];
-    r->idle_len = ai[1];
-    r->mi_before = *mi;
-    r->sp_before = sp[1];
-
-    uint32_t *const slot = CODE + (accu_afr_tap - accu_afr_image);
-    *(volatile uint32_t *)UncachedAddr(slot) = (k.mode == DONOR || k.mode == FOCUSED_DONOR) ? 0x0000c825u : *accu_afr_tap; /* OR t9,zero,zero. */
-    fence();
-    inst_cache_hit_invalidate(slot, sizeof *slot);
-    const uint32_t addr = k.mode == LEN ? 0xa4500004 : k.mode == STATUS ? 0xa450000c :
-                          k.mode == IRQ ? 0xa4300008 : k.mode == LOCAL ? 0xa4000000 + DMEM :
-                          KSEG1(k.mode == SOFT_CPU ? PRIME + 4 : r->probe);
-    const struct plan plan = {
-        .sp_age = k.sp_age, .tap_addr = addr, .tap_age = k.age,
-        .length = k.state >= PREFILL ? AFR_PRIMARY_BYTES : 0,
-        .next = k.state == PROMOTE ? r->next : 0,
-        .origin = p->origin, .phase = k.pair * 2, .prime = KSEG1(r->prime),
-        .dac_gate = divider_target(p, &k),
-    };
-    r->beam = vi[4];
-    r->ri_before = REG(RI);
-    typedef void (*worker)(const struct plan *, struct clock *, const void *);
-    ((worker)(uintptr_t)CODE)(&plan, &r->clock, CODE);
-
-    const uint32_t start = TICKS_READ();
-    while (sp[6] && TICKS_READ() - start < LIMIT) {}
-    r->sp_status = sp[4];
-    r->sp_cursor = sp[1];
-    r->sample0 = dmem[DMEM / 4];
-    r->sample1 = dmem[DMEM / 4 + 1];
-    if (k.state == DELAY) {
-        /* Same-rate control, with a real descriptor offered only after
-           the observer and SP access have completed. */
-        r->delay_lo = TICKS_READ();
-        ai[1] = AFR_PRIMARY_BYTES;
-        fence();
-        r->delay_hi = TICKS_READ();
-    }
-    if (!drain_ai(r, k.state != EMPTY))
-        r->flags |= BAD_AI;
-    /* A read of RI shares an interface with the outstanding DMA. Keep
-       the endpoint read after the descriptor, as well as after SP. */
-    r->ri_after = REG(RI);
-    r->flags |= score(r, p->origin);
-    p->flags |= r->flags;
+    p->flags |= collect(p, r, first, last, divider_target(p, &k), 150);
 }
 
 static unsigned order(unsigned i, unsigned count, bool reverse)
@@ -481,3 +490,5 @@ ACCU_TEST_TABLE(accu_ai_refill_arbiter_tests) = {
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
+
+#include "ai_refill_seam.inc"

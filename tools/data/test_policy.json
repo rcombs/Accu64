@@ -1769,6 +1769,7 @@
     {"id": 4040, "name": "rcp.dbus-ready-reply-turn (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4041, "name": "rdram.dirty-victim-half-publication (CPU clocks)", "flags": 24593, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4042, "name": "rdp.tagged-input-cut", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 4043, "name": "vi.fetch-donor-race", "flags": 16384, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 4043, "name": "vi.fetch-donor-race", "flags": 16384, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 4044, "name": "ai.refill-page-transition", "flags": 16400, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

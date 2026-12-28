@@ -27,7 +27,8 @@ ROW_V1 = struct.Struct(">52I")
 ROW = struct.Struct(">55I")
 SETTLEMENT = ["first_drain_status", "first_drain_len", "first_drain_mi"]
 STATES = ("empty", "delayed-offer", "prefill", "steady-same-page", "steady-seam", "low-single", "queued")
-ROLES = ("donor", "len", "status", "mi", "row-probe", "cpu-demand", "sp-local", "cpu-history", "sp-history", "focused-row", "focused-donor")
+ROLES = ("donor", "len", "status", "mi", "row-probe", "cpu-demand", "sp-local", "cpu-history", "sp-history",
+         "focused-row", "focused-donor", "sp-busy")
 SP_OFF = 0x7FFFFFFF
 COOKIE = 0x5A5A
 EXPECTED = {1: 978, 2: 978, 3: 85}
