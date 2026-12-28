@@ -2604,11 +2604,22 @@ projected phase bounds and independent witness stamps.
 
 The ROM checks the phase, guard and restoration, the exact quiet
 schedule, and the exact entry and drain intervals that lie clear of
-the crossing. Crossing excess remains observational. The decoder
-reports both arms' individual edge intervals and durations. It only
-assigns a common RCP slot when both intervals fit wholly in the same
-1.5-CPU-clock slot modulo 30. The only inputs to the phase projection
-are the DPC origin and enabled RI observations.
+the crossing. For a crossing, subtract twice the quiet launch
+correction `(0, 2, 1)[phase % 3]` from its opening-relative edge
+bounds in half CPU clocks. The SP return windows are `(-3, 3]` and
+`(21, 24]`, repeated every 60 half clocks. A bound wholly inside a
+window predicts exactly three extra CPU clocks in either arm. A
+bound wholly clear of both windows predicts zero. If the bound admits
+both outcomes, the excess remains observational. An exact grade checks
+that any added clocks first appear between taps 8 and 16 and remain
+in the terminal and closing times.
+
+Version 2 retains the full sweep after an aperture timing mismatch.
+The host decoder also accepts version 1 packets and narrows each
+bound with the surrounding enabled RI witnesses. Its `--check`
+mode emits the individual bounds, predictions and mismatches before
+returning a nonzero exit status for a resolved timing mismatch. The
+projection uses only the DPC origin and enabled RI observations.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 spa1-forward.z64 1457 7c
