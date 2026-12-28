@@ -6,6 +6,11 @@ import json
 from pathlib import Path
 from struct import Struct
 
+if __package__:
+    from .check_sp_dram_register_return import decode as decode_mrg
+else:
+    from check_sp_dram_register_return import decode as decode_mrg
+
 HEADER = Struct(">44I")
 ROW = Struct(">20I")
 ISSUERS = ("dmem", "imem")
@@ -42,7 +47,8 @@ def contrasts(rows):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + len(ISSUERS) * VISITS * len(ARMS) * ROW.size:
+    legacy_bytes = HEADER.size + len(ISSUERS) * VISITS * len(ARMS) * ROW.size
+    if len(raw) < legacy_bytes:
         raise ValueError("Unexpected MRD1 packet size")
     h = HEADER.unpack_from(raw)
     magic, version, profile, count, complete, flags, active_mi, restored_mi = h[:8]
@@ -51,7 +57,10 @@ def decode(raw):
             or count != len(ISSUERS) * visits * len(ARMS) or complete > count):
         raise ValueError("Invalid MRD1 packet header")
     rows, errors = [], []
-    for n, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    if profile and len(raw) != legacy_bytes:
+        raise ValueError("Unexpected extension to the full MRD1 control")
+    extension = decode_mrg(raw[legacy_bytes:]) if len(raw) > legacy_bytes else None
+    for n, w in enumerate(ROW.iter_unpack(raw[HEADER.size:legacy_bytes])):
         sequence, fault, target, outer_lo, outer_hi = w[:5]
         if not sequence:
             continue
@@ -84,7 +93,7 @@ def decode(raw):
                 type_after=h[10], mode_after=h[11],
                 before=dict(zip(BACKGROUND, h[12:28], strict=True)),
                 after=dict(zip(BACKGROUND, h[28:44], strict=True)),
-                visits=rows, errors=errors, contrasts=contrasts(rows))
+                visits=rows, errors=errors, contrasts=contrasts(rows), register_gaps=extension)
 
 
 def main():
