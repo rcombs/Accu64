@@ -24,6 +24,9 @@ REPLY_RELAY_HIT = Struct(">5I")
 PHASE = Struct(">28I")
 PHASE_TARGETS = (896, 960, 992, 1024, 1056, 1088, 1152)
 PHASE_BASES = (0x40, 0x60)
+TURNAROUND_BASE = 0x80
+TURNAROUND_TARGETS = ((397, 0), (541, 0), (733, 0), (1261, 0),
+                      (0, 349), (0, 397), (0, 493), (0, 685), (445, 0), (493, 0))
 REPLY_MATCHED_STORE = 0x19
 REPLY_HOT_FIRST = 0x1c
 REPLY_HOT_LAST = 0x34
@@ -67,10 +70,13 @@ def elapsed(end, start):
 
 
 def phase_setting(profile):
+    setting = profile - TURNAROUND_BASE
+    if 0 <= setting < len(TURNAROUND_TARGETS):
+        return True, 2460, 1024, *TURNAROUND_TARGETS[setting]
     for base in PHASE_BASES:
         setting = profile - base
         if 0 <= setting < 4 * len(PHASE_TARGETS):
-            return base == 0x40, 2460 + (setting % 4) * 12, PHASE_TARGETS[setting // 4]
+            return base == 0x40, 2460 + (setting % 4) * 12, PHASE_TARGETS[setting // 4], 0, 0
     return None
 
 
@@ -156,12 +162,14 @@ def decode(raw):
                          store_close_to_ipl3_less_late_bodies=elapsed(total, late_bodies))
     phase_payload = {}
     if phase_case:
-        anchored, store_target, read_target = phase_case
+        anchored, store_target, read_target, early_read_target, proxy_target = phase_case
         *records, hits, tail_watchlo, exit_ops = PHASE.unpack_from(raw, PACKET.size)
         stages = [dict(zip(("entry", "cause", "epc", "status", "leave"), records[index:index+5]))
                   for index in range(0, 25 if anchored else 15, 5)]
         phase = dict(anchored=anchored, store_target=store_target, read_target=read_target, hits=hits,
                      tail_watchlo=tail_watchlo, instructions_before_eret=exit_ops, stages=stages)
+        if anchored:
+            phase.update(early_read_target=early_read_target, proxy_target=proxy_target)
         if not failed:
             store, read = stages[-2:]
             phase.update(store_body=elapsed(store["leave"], store["entry"]),
@@ -170,10 +178,18 @@ def decode(raw):
                          store_close_to_ipl3=elapsed(first, store["leave"]))
             if anchored:
                 prior_read, anchor = stages[1:3]
-                phase.update(early_read_close_to_anchor=elapsed(anchor["entry"], prior_read["leave"]),
+                phase.update(early_read_body=elapsed(prior_read["leave"], prior_read["entry"]),
+                             proxy_body=elapsed(anchor["leave"], anchor["entry"]),
+                             early_read_close_to_anchor=elapsed(anchor["entry"], prior_read["leave"]),
                              anchor_to_store_close=elapsed(store["leave"], anchor["entry"]),
                              anchor_to_read_close=elapsed(read["leave"], anchor["entry"]),
                              anchor_to_ipl3=elapsed(first, anchor["entry"]))
+            phase["intervals"] = [
+                dict(epc=hit["epc"], next_epc=nxt["epc"], body=elapsed(hit["leave"], hit["entry"]),
+                     entry_to_entry=elapsed(nxt["entry"], hit["entry"]),
+                     leave_to_entry=elapsed(nxt["entry"], hit["leave"]))
+                for hit, nxt in zip(stages, stages[1:])
+            ]
         phase_payload["phase"] = phase
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
@@ -334,6 +350,9 @@ def check_phase(packet):
             raise ValueError("RIT1 phase Watch EPC, cause, or chronology failed")
     if phase["store_body"] < phase["store_target"] or phase["read_body"] < phase["read_target"]:
         raise ValueError("RIT1 phase handler deadline failed")
+    if phase["anchored"] and (phase["early_read_body"] < phase["early_read_target"]
+                              or phase["proxy_body"] < phase["proxy_target"]):
+        raise ValueError("RIT1 turnaround handler deadline failed")
 
 
 def main():

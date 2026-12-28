@@ -31,6 +31,7 @@ enum {
     RIT_REPLY_SI_RELAY,
     RIT_REPLY_HOT_STEP = 64,
     RIT_PHASE_ANCHORED = 0x40, RIT_PHASE_UNANCHORED = 0x60,
+    RIT_PHASE_TURNAROUND = 0x80, RIT_PHASE_TURNAROUND_CONTROL = 0x4c,
     RIT_PHASE_STORE_BASE = 2460, RIT_PHASE_STORE_STEP = 12,
     RIT_PHASE_EARLY_READ_EPC = 0xa40015c8u,
     RIT_PHASE_ANCHOR_WRITE_EPC = 0xa40015d0u,
@@ -78,7 +79,18 @@ struct rit_reply_hit {
 };
 
 static const uint16_t phase_read_targets[] = {896, 960, 992, 1024, 1056, 1088, 1152};
-enum { RIT_PHASE_VISITS = 4 * sizeof phase_read_targets / sizeof phase_read_targets[0] };
+/* Deadlines precede the existing closing stamp. The untouched zero-deadline
+ * handlers take about 324 Count, so these deadlines target the requested
+ * increments after accounting for the fixed exit work. */
+static const uint16_t phase_turnaround_targets[][2] = {
+    {397, 0}, {541, 0}, {733, 0}, {1261, 0},
+    {0, 349}, {0, 397}, {0, 493}, {0, 685},
+    {445, 0}, {493, 0},
+};
+enum {
+    RIT_PHASE_VISITS = 4 * sizeof phase_read_targets / sizeof phase_read_targets[0],
+    RIT_TURNAROUND_VISITS = sizeof phase_turnaround_targets / sizeof phase_turnaround_targets[0],
+};
 
 struct rit_phase_program {
     uint32_t cursor, slot;
@@ -282,16 +294,25 @@ static bool rit_reply_profile(unsigned profile)
     return profile >= RIT_REPLY_SHAM && profile <= RIT_REPLY_SI_RELAY;
 }
 
+static bool rit_turnaround_profile(unsigned profile)
+{
+    return profile >= RIT_PHASE_TURNAROUND && profile < RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS;
+}
+
 static bool rit_phase_profile(unsigned profile)
 {
     return (profile >= RIT_PHASE_ANCHORED && profile < RIT_PHASE_ANCHORED + RIT_PHASE_VISITS) ||
-           (profile >= RIT_PHASE_UNANCHORED && profile < RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS);
+           (profile >= RIT_PHASE_UNANCHORED && profile < RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS) ||
+           rit_turnaround_profile(profile);
 }
 
 static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
 {
-    const bool anchored = profile < RIT_PHASE_UNANCHORED;
-    const unsigned setting = profile - (anchored ? RIT_PHASE_ANCHORED : RIT_PHASE_UNANCHORED);
+    const bool turnaround = rit_turnaround_profile(profile);
+    const bool anchored = turnaround || profile < RIT_PHASE_UNANCHORED;
+    const unsigned setting = turnaround ? RIT_PHASE_TURNAROUND_CONTROL - RIT_PHASE_ANCHORED :
+                             profile - (anchored ? RIT_PHASE_ANCHORED : RIT_PHASE_UNANCHORED);
+    const uint16_t *const delays = turnaround ? phase_turnaround_targets[profile - RIT_PHASE_TURNAROUND] : NULL;
     *plan = (struct rit_phase_program){
         .cursor = RIT_PHASE_PLAN + offsetof(struct rit_phase_program, step),
         .slot = RIT_PHASE_RECORD,
@@ -304,8 +325,12 @@ static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
        supplies an anchor. The two Watch types and granules differ at
        each transition, so no access traps on its own reissue. */
     if (anchored) {
-        plan->step[count++] = (struct rit_reply_step){RIT_PHASE_EARLY_READ_EPC, RIT_PHASE_ANCHOR_WRITE_WATCH, 0};
-        plan->step[count++] = (struct rit_reply_step){RIT_PHASE_ANCHOR_WRITE_EPC, RIT_REPLY_WRITE_WATCH, 0};
+        plan->step[count++] = (struct rit_reply_step){
+            RIT_PHASE_EARLY_READ_EPC, RIT_PHASE_ANCHOR_WRITE_WATCH, delays ? delays[0] : 0,
+        };
+        plan->step[count++] = (struct rit_reply_step){
+            RIT_PHASE_ANCHOR_WRITE_EPC, RIT_REPLY_WRITE_WATCH, delays ? delays[1] : 0,
+        };
     }
     plan->step[count++] = (struct rit_reply_step){
         RIT_REPLY_WRITE_EPC, RIT_REPLY_READ_WATCH, RIT_PHASE_STORE_BASE + (setting % 4) * RIT_PHASE_STORE_STEP,
@@ -872,6 +897,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_REPLY_SI_RELAY, RIT_REPLY_SI_RELAY, 1, "Post-read SI_STATUS relay without watching the next store"},
     {RIT_PHASE_ANCHORED, RIT_PHASE_ANCHORED + RIT_PHASE_VISITS - 1, 1, "PIF anchor, seven read targets by four store targets"},
     {RIT_PHASE_UNANCHORED, RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS - 1, 1, "Unanchored PIF phase controls with the same targets"},
+    {RIT_PHASE_TURNAROUND, RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS - 1, 1, "Independent early read and proxy store holdoffs"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
