@@ -1942,6 +1942,53 @@ The exact ROMs, linked sampler bytes and disassembly, native manifests,
 failures and qualified raw packets are under
 `Accu64Validation/runs/cold-sp-data-turns-097d953c3e77-scoped/`.
 
+### BST1 slot-factor controls
+
+The four [factorial selectors](../boot.md#factored-store-and-load-slots)
+passed 104/104 visits on independent direct NTSC SummerCart64 cold
+boots. The hardware used the first installed RDRAM chip or local
+DMEM with the same CPU instruction addresses. The original BST1
+forward scope passed 24/24 on the new loader, and the state-only
+scope passed with zero visits. The unchanged stock #1355 row
+passed its compact run in 40.345 ms. Pinned m583 and m584 passed
+all four exact factorial cartridges.
+
+The table gives the buffered zero-gap body increase over the
+register-only body, in Count per ten groups. The decoder retains
+each signed contrast within its own order and reports separate
+release-to-opening, body and drain intervals.
+
+| Installed RDRAM operation | Console forward / reverse | m583 forward / reverse | m584 forward / reverse |
+| --- | ---: | ---: | ---: |
+| First SW | +45 / +45 | +59 / +60 | +59 / +60 |
+| LW | +150 / +150 | +157 / +158 | +157 / +158 |
+| Trailing SW pair | +90 / +90 | +119 / +120 | +119 / +120 |
+| All four operations | +300 / +303 | +343 / +345 | +344 / +344 |
+
+The ten isolated RDRAM stores account for 14–15 Count of native
+excess and the twenty trailing stores account for 29–30. The
+isolated load excess is 7–8 Count. These are CPU-visible costs
+with the following SP instruction fetches in place. The external
+store-release edge remains unresolved. Removing the register
+opening cost leaves the ten-group adjacent-MFC0 lone-store result
+at zero relative to the buffered opening on both console boots.
+The full RDRAM group changes by −3…0 Count.
+
+In DMEM, moving one independent slot before LW saves 15 Count in
+the ten-group SW/LW pair and 17–18 in the full group on console.
+The native DMEM pair changes by 0…+1 Count and the full group
+changes by −2…0. The RDRAM pair changes by zero on console.
+The ten-group register controls are within one Count across
+both pinned builds and hardware. The quiet-device guards held
+and MODE commands remained stable within each boot. The hardware RI
+samples show AUTO disabled throughout the measurement.
+
+The addressed request SHA-256 is
+`afda8f64a3c066494205a5ddab0489f973835b188128375e3ea9b3dcdfbb5f9d`.
+The exact ROMs, linked slot bytes, full factorial contrasts and
+native manifests are under
+`Accu64Validation/runs/cold-sp-data-factor-afda8f64a3c0-scoped/`.
+
 ## Attended physical Reset witness
 
 [RIT1 setup and packet](../boot.md#attended-physical-reset-witness)
