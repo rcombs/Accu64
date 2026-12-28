@@ -3727,6 +3727,44 @@ The raw packets, matching ROMs, earlier scouts and native replays are
 under
 `Accu64Validation/runs/600afaae6e0e242ea07d72d71e104fa5215e01e1d5a629ca7d1a3e1d7df2ca0b/`.
 
+## SCP2 Count publication after a halted-SP store
+
+The SCP2 calibration replayed all 1,056 phase-indexed SPC1
+witnesses and matched all 32 overlapping SOR1 control rows.
+The exact SOR1 control reproduced the original native result
+with the eventual Count one tick later than on the console
+in three of six phases. Earlier and closing timestamps and
+enclosing clocks match.
+
+An isolated DMEM store adds three enclosing CPU clocks
+in each one-trip geometry. With one intervening instruction
+before `MFC0 Count`, the store-minus-OR late Count shift is
+two ticks at all phases if the next instruction copies Count.
+If it copies the unrelated register or begins the ADDIU pair,
+the shift is `2, 1, 1, 1, 2, 2` ticks in phase order.
+Changing the copied register suffices to change the eventual
+value. Moving the untaken branch from slot three to slot five
+preserves all measured intervals, as does substituting an
+ALU instruction for the earlier Count tap in the SOR1 control.
+Both original-console boots pass all 528 visits and agree
+at every matched phase. The closing triplets clear the lower
+bound of the next fitted refresh opportunity by at least
+1,470 Count. All 192 compact visits match the full sweep.
+
+Pinned ares a498 and Mupen m502 run all 528 visits in both
+orders. Each misses the late Count destination by one tick on
+48 visits. The immediate copy and total durations agree in
+those visits. The discrepant geometry is the one-slot store
+gap with an independent successor, including the SOR1
+control. The 192-visit Default dispatch passes in 176.813 ms
+from the USB command to the test-end marker.
+
+The addressed request SHA-256 is
+`dfb5264b72157c1a5fa7486ab09f5f5d45845e42f5d9d657f145222625e9640e`.
+Exact builds, packets, and the earlier SPC1 and SOR1 checks are
+in `Accu64Validation/runs/sp-store-count-publication-ecf25f92-scoped/`.
+[Fixture and decoder](../memory-map.md#count-publication-after-a-halted-sp-store)
+
 ## SCA1 IMEM loop prefixes and the BANK boundary
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots passed
