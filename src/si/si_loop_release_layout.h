@@ -1,0 +1,35 @@
+#ifndef ACCU64_SI_LOOP_RELEASE_LAYOUT_H
+#define ACCU64_SI_LOOP_RELEASE_LAYOUT_H
+
+#define SLR_ID 4059
+#define SLR_CALLER 0x80278000
+#define SLR_CACHED 0x80278400
+#define SLR_IMEM 0xa4001800
+#define SLR_PIF 0xbfc007c0
+#define SLR_STATUS 0xa4800018
+#define SLR_ITER_BASE 0x7ffffc00
+#define SLR_MAX_POLLS 1024
+#define SLR_RUNWAY 64
+
+#define SLR_EDGE_LO 0
+#define SLR_EDGE_HI 4
+#define SLR_BANK 8
+#define SLR_REFERENCE 12
+#define SLR_MARKER 24
+#define SLR_OFFER 28
+#define SLR_AFTER_OFFER 32
+#define SLR_IDLE 36
+#define SLR_REPLY_OPEN 40
+#define SLR_REPLY_CLOSE 44
+#define SLR_LAST_STATUS 48
+#define SLR_POLLS 52
+#define SLR_VALUE 56
+
+#define SLR_WORKER 60
+#define SLR_TRAIN 64
+#define SLR_AGE 68
+#define SLR_STAGGER 72
+#define SLR_TAG 76
+#define SLR_OLD 80
+
+#endif

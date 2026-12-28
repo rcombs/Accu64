@@ -1,0 +1,166 @@
+#include "si_loop_release_layout.h"
+#include "si_serial_phase.inc"
+#include "rdram/sru_refresh_poll.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.si_loop_release,"a",@progbits
+    .balign 32
+    .globl slr_caller, slr_caller_end
+slr_caller:
+    daddiu  $sp,$sp,-80
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    sd      $s6,56($sp)
+    sd      $s7,64($sp)
+    li      $t0,SLR_CALLER
+    addiu   $t1,$t0,slr_caller_end-slr_caller
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    lw      $t0,SLR_WORKER($a0)
+    li      $t1,SLR_CACHED
+    bne     $t0,$t1,.Lsettle
+     addiu  $t1,$t0,slr_worker_end-slr_worker
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+
+.Lsettle:
+    /* Let prior direct reads, restoration and IRQ acknowledgement settle.
+       This read-only BANK bracket never pauses automatic refresh. */
+    mfc0    $t3,$9
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t3
+    sltiu   $t0,$t0,8192
+    bnez    $t0,1b
+     nop
+    sru_refresh_poll
+    beqz    $v1,.Lfailed
+     move   $s1,$t7
+    move    $s0,$v0
+    lw      $s2,16($t9)
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$s1
+    sltiu   $t0,$t0,160
+    bnez    $t0,1b
+     nop
+
+    li      $a1,SLR_PIF
+    li      $s7,SLR_STATUS
+    lw      $a2,SLR_TAG($a0)
+    lw      $a3,SLR_TRAIN($a0)
+    lw      $s6,SLR_AGE($a0)
+    lw      $t9,SLR_WORKER($a0)
+    lw      $t2,SLR_STAGGER($a0)
+    lw      $k1,SLR_OLD($a0)
+    li      $t8,SLR_ITER_BASE
+    sync
+    /* Same dependent data-word reference and Count taps as #559.
+       VR4300 User's Manual §§6.3.3 and 12.5.4. */
+    lw      $t7,8($a1)
+    or      $t7,$t7,$zero
+    si_count_taps $s3,$s4,$s5
+    subu    $t1,$s4,$s3
+    addiu   $t1,$t1,-1
+    addu    $t1,$t1,$t2
+    srl     $v0,$t1,1
+    addu    $v0,$v0,$s6
+    addu    $v0,$v0,$s3
+    bal     .Lgate
+     andi   $v1,$t1,1
+    jalr    $t9
+     addiu  $v1,$t8,3
+
+    sw      $s0,SLR_EDGE_LO($a0)
+    sw      $s1,SLR_EDGE_HI($a0)
+    sw      $s2,SLR_BANK($a0)
+    si_save_count SLR_REFERENCE,$s3,$s4,$s5
+    sw      $t7,SLR_MARKER($a0)
+    sw      $t0,SLR_OFFER($a0)
+    sw      $t3,SLR_AFTER_OFFER($a0)
+    sw      $t4,SLR_IDLE($a0)
+    sw      $t5,SLR_REPLY_OPEN($a0)
+    sw      $t6,SLR_REPLY_CLOSE($a0)
+    sw      $t1,SLR_LAST_STATUS($a0)
+    li      $t0,SLR_ITER_BASE
+    subu    $t8,$t8,$t0
+    sw      $t8,SLR_POLLS($a0)
+    sw      $v0,SLR_VALUE($a0)
+    b       .Lreturn
+     move   $v0,$zero
+.Lgate:
+    si_gate_count .Lfailed
+.Lfailed:
+    ori     $v0,$zero,1
+.Lreturn:
+    ld      $s7,64($sp)
+    ld      $s6,56($sp)
+    ld      $s5,48($sp)
+    ld      $s4,40($sp)
+    ld      $s3,32($sp)
+    ld      $s2,24($sp)
+    ld      $s1,16($sp)
+    ld      $s0,8($sp)
+    ld      $ra,0($sp)
+    jr      $ra
+     daddiu $sp,$sp,80
+    .balign 32
+slr_caller_end:
+
+    .globl slr_worker, slr_worker_end, slr_store, slr_short_branch, slr_poll
+    .globl slr_poll_branch, slr_fixed_branch, slr_reply, slr_read, slr_move, slr_zero
+slr_worker:
+    mfc0    $t0,$9
+slr_store:
+    sw      $a2,4($a1)
+slr_short_branch:
+    nop
+    nop
+    nop
+    nop
+    b       slr_poll
+     mfc0   $t3,$9
+    .balign 32
+slr_poll:
+    lw      $t1,0($s7)
+    andi    $t2,$t1,2
+slr_poll_branch:
+    bnez    $t2,slr_poll
+     /* Signed overflow gives the guarded runner a bounded failure path
+        without a fifth opcode, even if SI never releases IO_BUSY. */
+     addi   $t8,$t8,1
+    mfc0    $t4,$9
+    jr      $a3
+     nop
+    .rept SLR_RUNWAY
+    nop
+    .endr
+slr_reply:
+    mfc0    $t5,$9
+slr_read:
+    lw      $v0,4($a1)
+    or      $v0,$v0,$zero
+    mfc0    $t6,$9
+    jr      $ra
+     nop
+    .balign 32
+slr_worker_end:
+
+slr_fixed_branch:
+    bne     $t8,$v1,slr_fixed_branch
+     nop
+slr_move:
+    move    $v0,$k1
+slr_zero:
+    move    $t1,$zero
+
+    .set pop
