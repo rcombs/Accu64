@@ -484,6 +484,8 @@ static uint32_t pc(const uint32_t *label)
     return (uintptr_t)(CODE + (label - accu_rtc_cpu));
 }
 
+#include "rdram_three_parcel.inc"
+
 static void three_clients(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -533,6 +535,10 @@ static void three_clients(struct accu_result *result)
             imem[i] = accu_rtc_rsp[i];
         dma_barrier();
         accu_install_code(CODE, accu_rtc_cpu, bytes);
+        if (p->profile == PARCEL_FORWARD || p->profile == PARCEL_REVERSE) {
+            parcel_scope(p, state, start, result);
+            return;
+        }
         const bool short_path = !p->profile || p->profile == ACCU_RECIPROCAL_COMPACT;
         const bool reverse = p->profile == ACCU_RECIPROCAL_REVERSE;
         if (short_path) {
@@ -547,6 +553,10 @@ static void three_clients(struct accu_result *result)
         if (!p->flags && p->count != (short_path ? 8u : ROWS))
             p->flags |= BAD_SETUP;
     }
+    if (p->profile == PARCEL_FORWARD || p->profile == PARCEL_REVERSE) {
+        parcel_scope(p, state, start, result);
+        return;
+    }
     p->elapsed = TICKS_READ() - start;
     C0_WRITE_STATUS(state);
     accu_exact(result, p->flags, 0);
@@ -557,8 +567,15 @@ static void three_clients(struct accu_result *result)
     }
 }
 
+static const struct accu_parameter_range rtc_ranges[] = {
+    {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "RTC1 reciprocal and compact scopes"},
+    {PARCEL_FORWARD, PARCEL_REVERSE, 1, "Mapped parcel witnesses in reciprocal order"},
+};
+static const struct accu_parameters rtc_parameters = {.ranges = rtc_ranges, .range_count = COUNT(rtc_ranges)};
+const struct accu_test_meta accu_meta_4036 = {.parameters = &rtc_parameters};
+
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
     {ID, "rdram.three-client-deferral", three_clients, .expansion = true,
-     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4036},
     {0},
 };
