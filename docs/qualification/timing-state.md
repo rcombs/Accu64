@@ -4281,6 +4281,41 @@ The spans constrain when the CPU reaches those observations.
 The exact ROM and both console packets are retained in
 `runs/7916145d3ec87bdb0cda078013d844a8ece29f8777cc03ec64f80d9580a8ff9c`.
 
+### DPC-referenced launch across cartridge and native boots
+
+PFC1 parameter `0x02` now gates the actual launch from the observed
+DPC origin regardless of cartridge identity. Two independent direct
+NTSC SummerCart64 cold boots each pass 72 visits. Every tap,
+enclosing interval and cursor matches the prior hardware packet
+at the same measured phase and intersecting BANK opening. The
+cached JALR and cursor read retain their original addresses.
+
+Pinned Mupen m580 matches all 72 enclosing intervals and both
+cursor values when compared at the observed phase. The branch
+tap at body offset `+36` still returns 107–108 Count early.
+The other taps are within one Count. Mupen m575 matches 8/72
+enclosing intervals and all cursor values. Its remaining
+enclosing errors are −1 or +1 CPU clock and its `+36` tap
+also reports 107–108 Count early.
+
+The DPC-referenced FST1 selectors `0x02` and `0x03` reproduce
+all six timing spans in 192/192 reciprocal visits. FSP1 selectors
+`0x04` and `0x05` reproduce 144/144. Their matching NOP shams
+retain the same warmed caller and NTSC H_SYNC period 3093.
+All physical and native comparisons join the measured phase
+and an intersecting BANK bracket. For m580, the FSP1 NOP8
+issue interval is exact at all 12 samples. Its ordered-load
+and caller intervals each remain 1–2 Count early. Subtracting
+the matched NOP8 makes the first-word-store contrast exact in
+all 12 pairs, including the caller interval. The eight-store
+caller contrast still differs by −1 or +1 Count. These are
+direct comparisons at the measured opening.
+
+The run archive is
+`Accu64Validation/runs/cart-cursor-native-origin-37e1add570f5-scoped/`.
+The addressed request SHA-256 is
+`37e1add570f55414b2dfc71aeb4e43586d386cf90f98f9379bb0a6216f8358d1`.
+
 ## RFG1 blank H_SYNC during refresh gating
 
 On the direct NTSC SummerCart64 with an Expansion Pak, both cold
