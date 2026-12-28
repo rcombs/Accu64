@@ -1882,3 +1882,61 @@ The addressed request SHA-256 is
 `352211799b9af6abf5c1c1596808b1604616b3bb61926c63bd86203ac92cf2fc`.
 See the scoped `reset-ipl1-watch-count` archive for exact selector ROMs,
 token-matched packets and full Count and boot records.
+
+### IPL2 no-call progress cuts
+
+[Progress selectors and packet](../boot.md#ipl2-progress-cuts)
+
+The direct-SC64 runs used the same NTSC console, Expansion Pak,
+neutral four-port tape and isolated EEPROM seed as the predecessor.
+Each arm used a separate cold boot, a single physical Reset after
+readiness and a matching warm token. The reset fixture parked SP,
+stopped VI and checked DMA idle. The stock IPL3 loader compared
+byte for byte with the predecessor. All selector images differed
+from the common test ROM only in the late footer.
+
+The progress roles share the same Watch vector and no-call handler
+tail. The first stamp precedes disarm. The second stamp records the
+handler body before the final store, synchronization, ERET and
+reissue. Drop the retained checkpoint from interval comparisons by
+differencing Watch-to-first-IPL3 measurements from the two cuts.
+This still includes any difference in handler cost and physical phase
+between their independent boots.
+
+| Visit in capture order | Checkpoint to Watch | Watch to first IPL3 | Checkpoint to IPL3 |
+| --- | ---: | ---: | ---: |
+| DMEM head read | 642,709 | 7,129,113 | 7,771,822 |
+| DMEM tail read | 7,528,021 | 243,714 | 7,771,735 |
+| DMEM interior read | 4,035,648 | 3,736,260 | 7,771,908 |
+| DPC_STATUS read, no call | 441,099 | 7,330,784 | 7,771,883 |
+| DMEM tail store | 642,148 | 7,129,749 | 7,771,897 |
+| No-Watch poll | | | 7,771,472 |
+| DMEM tail read, reverse | 7,528,094 | 243,779 | 7,771,873 |
+| DMEM head read, reverse | 642,724 | 7,129,166 | 7,771,890 |
+
+The head read trapped at `0xa40011ac`. The tail and interior reads
+both trapped at `0xa40011f8`. The store reported Cause `0x8000045c`
+and EPC `0xa4001110`. The actual copy store is in the branch delay
+slot at `0xa4001114`. All arms passed, with the masked PRE-NMI
+bracket at 8 Count and verified adjacent checkpoints 129 Count apart.
+The age of the last checkpoint at NMI remains unresolved within that
+sampling cadence and the delivery interval.
+
+The measured handler body was 260–262 Count. Whole checkpoint-to-IPL3
+durations exceeded the no-Watch control by 263–436 Count, including
+observer costs, checkpoint age and phase. The cold first tap ranged
+from 7,771,573 to 7,771,676 Count on the unchanged loader.
+
+The two hardware head-to-tail contrasts are 6,885,399 and 6,885,387
+Count. The earlier phase502 cold #1355 diagnostic traces give
+6,885,465 and 6,885,459 Count using the corresponding DMEM access
+ordinals. From the tail read to the first IPL3 tap, the hardware
+takes 243,714 and 243,779 Count versus 231,348 and 231,345 Count in
+those traces. The difference after the tail is about +12.4k Count.
+That comparison uses different ROM and boot cohorts, so it localizes
+the discrepancy for follow-up rather than setting a timing grade.
+
+The addressed request SHA-256 is
+`e5882643b8304df756158ef74ffd7d21b123b156e7743fb710c9d3e912b469e6`.
+The scoped `reset-ipl2-progress` archive retains the ROMs, raw packets,
+cold and warm Count ledgers, and phase502 ordinal reconstruction.
