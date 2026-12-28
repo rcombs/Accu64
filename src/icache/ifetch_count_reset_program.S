@@ -8,6 +8,7 @@
     .section .rodata.uncached_count_reset,"a",@progbits
     .balign 32
     .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age, scr_ledger_capture
+    .globl scr_bank_poll, scr_absolute_gate, scr_warm_limit
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -24,6 +25,7 @@ scr_runner:
     lw      $s3,SCR_SEED($s0)
 
     li      $t0,SCR_RUNNER
+scr_warm_limit:
     addiu   $t1,$t0,SCR_RUN_BYTES
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -37,6 +39,7 @@ scr_runner:
      nop
     sync
 
+scr_bank_poll:
     sru_refresh_poll
     move    $s4,$v0
     move    $s5,$t7
@@ -137,6 +140,45 @@ scr_strobe_gate:
     b       .Lopen
      nop
     .org scr_runner+SCR_RUN_BYTES
+
+    /* SPA1 enters after warming the shared image. s3 is the absolute
+       final Count, s2 is unused because the guard owns RI sampling. */
+scr_absolute_gate:
+    mfc0    $s4,$9
+    subu    $t0,$s3,$s4
+    slti    $t0,$t0,128
+    bnez    $t0,.Lrestore
+     move   $s5,$s3
+    move    $s2,$zero
+    li      $t0,SCR_PRIME | 0x20000000
+    lw      $s6,0($t0)
+    or      $s6,$s6,$zero
+    addiu   $t2,$s3,-8
+    addiu   $t7,$a3,4            /* Eight more clocks from runway to triplet. */
+    reduce  6
+    move    $a3,$t7
+    .equ    .Labsolute_count, SCR_RUNNER + (.Labsolute_gate_end - scr_runner)
+    lui     $t9,SCR_RUNNER>>16
+    ori     $t9,$t9,.Labsolute_count & 0xffff
+    accu_count_phase_jump $a2
+
+    .balign 32
+    .rept 5
+    nop
+    .endr
+.Labsolute_gate_end:
+    b       .Labsolute_wait
+     nop
+.Labsolute_wait:
+    mfc0    $t0,$9
+    nop
+    nop
+    subu    $t0,$t0,$t2
+    bltz    $t0,.Labsolute_wait
+     nop
+    b       .Lopen
+     nop
+    .org scr_runner+SCR_ABSOLUTE_BYTES
 
     .balign 32
     .globl scr_body, scr_body_ops

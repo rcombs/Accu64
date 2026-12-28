@@ -1,0 +1,417 @@
+#include "refresh_pause.h"
+
+/* Compare the same IMEM fetch stream across a divider opportunity with
+   row restoration enabled or disabled. Only independent RI register
+   probes, taken with refresh enabled, predict the opportunity. */
+enum {
+    SPA_MAGIC = 0x53504131, /* SPA1 */
+    SPA_FORWARD = 0x7c, SPA_REVERSE = 0x80,
+    SPA_CADENCES = 2, SPA_SLOTS = 30, SPA_QUIET = 6,
+    SPA_VISITS = 2 * (SPA_SLOTS + SPA_QUIET),
+    SPA_WITNESSES = 4, SPA_FORECAST = 768,
+    SPA_EDGE_CLOCK = 420, SPA_QUIET_SHIFT = 900,
+    SPA_RATE_SHIFT = 16, SPA_MIN_LEAD = 480,
+    SPA_BAD_GUARD = 0x4000, SPA_BAD_WITNESS = 0x8000,
+};
+enum { SPA_QUIET_CLASS = 1, SPA_CROSSING_CLASS };
+
+struct spa_visit {
+    struct scr_sample s;
+    struct refresh_pause guard;
+    uint32_t flags, slot, automatic, phase, half, clocks, terminal, target, line;
+    uint32_t ri_before, ri_restored, resume_lo, resume_hi, guard_line;
+    int32_t planned[2], edge[2];
+    uint32_t classification;
+    struct dsr_clock_marker witness[SPA_WITNESSES];
+};
+
+struct spa_group {
+    uint32_t horizontal, leap, period, ri, base, origin, trained, visits, flags;
+    struct ros_rates rates;
+    struct dsr_clock_marker training[LOCAL_MARKERS];
+    struct spa_visit visits_data[SPA_VISITS];
+};
+
+struct spa_packet {
+    uint32_t magic, version, profile, flags, groups, elapsed;
+    uint32_t status[2], compare[2], h_sync[2], leap[2], ri[2];
+    struct spa_group group[SPA_CADENCES];
+};
+
+#define SPA_PACKET (*(struct spa_packet *)ACCU_SCRATCH(probe_packet))
+#define SPA_FIT (*(struct local_fit *)(&SPA_PACKET + 1))
+extern const uint32_t spa_body[], scr_bank_poll[], scr_absolute_gate[], scr_warm_limit[];
+
+_Static_assert(SCR_IMEM + 4 * SPA_WORDS <= 0xa4002000 &&
+               SCR_RUNNER + SCR_ABSOLUTE_BYTES <= SCR_BODY &&
+               sizeof SPA_PACKET + sizeof SPA_FIT <= ACCU_probe_packet_BYTES - 64 &&
+               offsetof(struct spa_visit, witness) == 164 &&
+               offsetof(struct spa_group, training) == 52,
+               "SPA1 shared caller, short IMEM image and wire layout");
+
+static volatile uint32_t spa_armed;
+static uint32_t spa_last_resume;
+static exception_handler_t spa_previous;
+
+static void spa_resume(void)
+{
+    if (spa_armed) {
+        const uint32_t now = refresh_read(0xa4700010u);
+        if ((now ^ spa_armed) & ~RI_BANK)
+            refresh_write(0xa4700010u, (spa_armed & ~RI_BANK) | (now & RI_BANK));
+        spa_armed = 0;
+        spa_last_resume = TICKS_READ();
+    }
+}
+
+static void spa_fault(exception_t *exception)
+{
+    spa_resume();
+    spa_previous(exception);
+}
+
+static void spa_cleanup(void)
+{
+    spa_resume();
+    if (spa_last_resume)
+        while (TICKS_READ() - spa_last_resume < TICKS_FROM_MS(45)) {}
+    register_exception_handler(spa_previous);
+    accu_probe_restore_rdp_sp_video();
+}
+
+/* The training slopes are residual half-PClocks per line. Keep a
+   fixed-point central rate only for choosing the nearest line ordinal. */
+static int64_t spa_rate(const struct spa_group *g)
+{
+    const int64_t scale = INT64_C(1) << SPA_RATE_SHIFT;
+    const struct ros_rates *const r = &g->rates;
+    return 4 * g->period * scale +
+           (r->low.numerator * scale / r->low.denominator +
+            r->high.numerator * scale / r->high.denominator) / 2;
+}
+
+static unsigned spa_line(const struct spa_group *g, uint32_t stamp, int64_t rate)
+{
+    return (((int64_t)(stamp - g->base) << (SPA_RATE_SHIFT + 2)) + rate / 2) / rate;
+}
+
+static bool spa_train(struct spa_group *g)
+{
+    for (unsigned i = 0; i < LOCAL_MARKERS; ++i) {
+        ++g->trained;
+        if (!local_mark(&g->training[i], i, g->origin, g->period, g->ri))
+            return false;
+    }
+    g->base = g->training[0].pre[0].hi;
+    struct local_clock_cursor c = {.base = g->base, .prior = g->base, .period = g->period};
+    if (!local_label_markers(&SPA_FIT, &c, g->training, LOCAL_MARKERS) || !local_fit_training(&SPA_FIT))
+        return false;
+    g->rates = SPA_FIT.rates;
+    return true;
+}
+
+static bool spa_witness(struct local_bound *clock, const struct spa_group *g,
+                        struct dsr_clock_marker *m, unsigned index, int64_t rate)
+{
+    /* Both waveforms' broad ROS1 training put the finite RI return
+       cuts near these forecast offsets. Rotate the CPU phase as well. */
+    const int offset = -10 + (int)(index % SPA_WITNESSES);
+    if (!local_mark_at(m, index % SCR_PHASES, offset, g->origin, g->period, g->ri))
+        return false;
+    const unsigned line = spa_line(g, m->pre[RCS_PRE_COUNT - 1].hi, rate) + 1;
+    struct local_bound bound;
+    if (line > UINT16_MAX || !local_bound(&bound, m, g->base, g->period, line, false))
+        return false;
+    struct local_bound projected = {.lo = INT32_MIN, .hi = INT32_MAX, .line = line};
+    local_intersect(&projected, clock, &g->rates, line);
+    local_intersect(&projected, &bound, &g->rates, line);
+    if (projected.lo > projected.hi)
+        return false;
+    *clock = projected;
+    return true;
+}
+
+struct spa_launch { uint32_t target, line, half; int32_t lower, upper; };
+
+static bool spa_schedule(struct spa_launch *p, const struct spa_group *g, const struct spa_visit *r,
+                         const struct local_bound *clock, int64_t rate)
+{
+    const uint32_t shift = r->slot >= SPA_SLOTS ? SPA_QUIET_SHIFT - SPA_SLOTS : 0;
+    unsigned line = spa_line(g, TICKS_READ(), rate) + 1;
+    for (unsigned i = 0; i < SPA_FORECAST; ++i, ++line) {
+        struct local_bound e = {.lo = INT32_MIN, .hi = INT32_MAX, .line = line};
+        local_intersect(&e, clock, &g->rates, line);
+        const int32_t base = 4 * (int32_t)(line * g->period);
+        const uint32_t opening = (base + e.lo + (e.hi - e.lo + 2) / 2) / 2 -
+                                 (SPA_EDGE_CLOCK + r->slot + shift);
+        const uint32_t target = g->base + opening / 2;
+        const unsigned half = opening & 1u;
+        if ((int32_t)(target - TICKS_READ()) >= (int32_t)TICKS_FROM_US(500) &&
+            2 * ((target - g->origin) % 3) + half == r->phase) {
+            *p = (struct spa_launch){target, line, half, e.lo, e.hi};
+            return true;
+        }
+    }
+    return false;
+}
+
+static void spa_measure(struct spa_visit *r, const struct spa_group *g, const struct spa_launch *selected)
+{
+    const unsigned automatic = r->automatic;
+    const uint32_t ri = g->ri & ~(RI_BANK | (automatic ? 0 : RI_ENABLE));
+    const uint32_t origin = g->origin;
+    const uint32_t target = selected->target;
+    const uint32_t guard_time = target - TICKS_FROM_US(500);
+
+    /* The shorter line is nearly an even number of PClocks. Wait
+       enabled until an opportunity with the requested Count half is
+       close enough for the same fresh guard and bounded pause. */
+    while ((int32_t)(TICKS_READ() - guard_time) < 0) {}
+
+    SCR_LIVE.sample.done = 0;
+    const uint32_t cause = C0_CAUSE(), mi = refresh_read(0xa4300008u);
+    const uint32_t sp = *cbi_sp_status, pi = *PI_STATUS;
+    if (!cbi_halted(sp) || (pi & 15) || accu_refresh_devices_busy() ||
+        !refresh_pause_guard(&spa_armed, &r->guard, true, automatic)) {
+        r->flags |= SPA_BAD_GUARD;
+        return;
+    }
+    r->ri_before = refresh_read(0xa4700010u);
+    if (r->guard.upper - r->guard.lower > 160 || r->guard.written - r->guard.lower > 600 ||
+        r->ri_before != (ri | RI_BANK)) {
+        spa_resume();
+        r->flags |= SPA_BAD_GUARD;
+        return;
+    }
+    if (target - TICKS_READ() - SPA_MIN_LEAD > TICKS_FROM_MS(2) - SPA_MIN_LEAD) {
+        spa_resume();
+        r->flags |= SCR_BAD_PHASE;
+        return;
+    }
+    SCR_LIVE.sample.seed = target;
+    scs_launch(SCR_IMEM, origin, r->phase);
+    r->resume_lo = TICKS_READ();
+    spa_resume();
+    r->resume_hi = TICKS_READ();
+    r->ri_restored = refresh_read(0xa4700010u);
+
+    r->s = SCR_LIVE.sample;
+    r->terminal = SCR_LIVE.early_copy;
+    r->target = selected->target;
+    r->line = selected->line;
+    r->planned[0] = selected->lower;
+    r->planned[1] = selected->upper;
+    const struct scr_sample *const s = &r->s;
+    if ((r->ri_restored ^ g->ri) & ~RI_BANK || (s->ri[1] & ~RI_BANK) != ri ||
+        (!automatic && r->resume_hi - r->guard.opened > TICKS_FROM_MS(3)))
+        r->flags |= SPA_BAD_GUARD;
+    if (!s->done || s->open[2] != r->target) {
+        r->flags |= SCR_BAD_PHASE;
+        return;
+    }
+    const uint32_t stamps[] = {s->open[0], s->open[1], s->open[2], s->close[0], s->close[1], s->close[2]};
+    r->half = s->open[1] - s->open[0] - 1;
+    if (!accu_count_phase_cycles(stamps, &r->clocks) || r->half != selected->half ||
+        2 * ((s->open[2] - origin) % 3) + r->half != r->phase)
+        r->flags |= SCR_BAD_PHASE;
+    if (s->marker != SCR_TAG || s->prime != SCR_PRIME_WORD || s->vi ||
+        s->seed - s->late == 0 || s->early - s->seed == 0 ||
+        r->terminal - s->early == 0 || s->gpr - r->terminal == 0 ||
+        s->gpr - s->late >= s->close[2] - s->open[2])
+        r->flags |= SCR_BAD_WORD;
+    if (sp != *cbi_sp_status || pi != *PI_STATUS || ((C0_CAUSE() ^ cause) & ~0x400u) ||
+        ((refresh_read(0xa4300008u) ^ mi) & ~8u) || accu_refresh_devices_busy())
+        r->flags |= STROBE_CONTEXT_BAD;
+}
+
+static void spa_grade(struct spa_visit *r, const struct spa_group *g, const struct local_bound *clock,
+                      int64_t rate)
+{
+    struct local_bound e = {.lo = r->planned[0], .hi = r->planned[1], .line = r->line};
+    local_intersect(&e, clock, &g->rates, r->line);
+    if (e.lo > e.hi) {
+        r->flags |= SPA_BAD_WITNESS;
+        return;
+    }
+    const struct scr_sample *const s = &r->s;
+    const int32_t shift = 4 * (int32_t)(r->line * g->period - (s->open[2] - g->base)) - 2 * r->half;
+    r->edge[0] = e.lo + shift;
+    r->edge[1] = e.hi + shift;
+    r->guard_line = spa_line(g, r->guard.upper, rate);
+    struct local_bound guard = {.lo = INT32_MIN, .hi = INT32_MAX, .line = r->guard_line};
+    local_intersect(&guard, clock, &g->rates, r->guard_line);
+    const uint32_t guard_base = g->base + r->guard_line * g->period;
+    if (guard.lo > 4 * (int32_t)(r->guard.upper - guard_base) + 8 ||
+        guard.hi < 4 * (int32_t)(r->guard.lower - guard_base) - 8 || r->guard_line >= r->line) {
+        r->flags |= SPA_BAD_GUARD;
+        return;
+    }
+    const int32_t period_lo = 4 * g->period + local_delta(g->rates.low, 1, false);
+    if (r->edge[1] + 8 >= period_lo || r->edge[0] + period_lo <= 2 * (int32_t)r->clocks + 8) {
+        r->flags |= LOCAL_BAD_FIT;
+        return;
+    }
+    /* With the first interior tap clear of the edge, landing and the
+       first eight slots use the qualified SAC1/SFI1 entry schedule. */
+    static const uint8_t entry[] = {44, 46, 45, 45, 45, 45};
+    if (s->late - s->open[2] != entry[r->phase] || s->seed - s->late != 15 * SPA_TAP_FIRST ||
+        s->gpr - r->terminal != 150)
+        r->flags |= CBI_BAD_TIMING;
+    if (r->slot < SPA_SLOTS) {
+        const int32_t before = 4 * (int32_t)(s->seed - s->open[2]);
+        const int32_t after = 4 * (int32_t)(s->early - s->open[2]);
+        if (r->edge[0] <= before + 8 || r->edge[1] >= after - 8)
+            r->flags |= LOCAL_BAD_FIT;
+        else
+            r->classification = SPA_CROSSING_CLASS;
+        return;
+    }
+    if (r->edge[0] <= 2 * (int32_t)r->clocks + 8) {
+        r->flags |= LOCAL_BAD_FIT;
+        return;
+    }
+    r->classification = SPA_QUIET_CLASS;
+
+    /* SFI1's register-only stream uses 30 PClocks per instruction.
+       Apply the shared SCS1 launch bias and retain every Count cut. */
+    static const unsigned bias[] = {0, 2, 1};
+    const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + bias[r->phase % 3];
+    if (r->clocks != quiet || s->early - s->seed != 15 * (SPA_TAP_SECOND - SPA_TAP_FIRST) ||
+        r->terminal - s->early != 15 * (SPA_TERMINAL_SLOT - SPA_TAP_SECOND))
+        r->flags |= CBI_BAD_TIMING;
+}
+
+static bool spa_waveform(struct spa_group *g, bool reverse, unsigned total)
+{
+    struct refresh_vi_horizontal saved;
+    refresh_vi_match_ntsc(&saved, total);
+    const uint32_t changed = TICKS_READ();
+    while (TICKS_READ() - changed < TICKS_FROM_US(400)) {}
+    g->horizontal = refresh_read(0xa440001cu);
+    g->leap = refresh_read(0xa4400020u);
+    g->period = ((total + 1) * 963 + 500) / 1000;
+    g->ri = refresh_read(0xa4700010u);
+    if (!(g->ri & RI_ENABLE) || g->horizontal != total || g->leap != (total << 16 | total) ||
+        !accu_rdp_entry_phase(&g->origin)) {
+        g->flags = SCR_BAD_SETUP;
+        return false;
+    }
+    if (!spa_train(g)) {
+        g->flags = LOCAL_BAD_MARKER;
+        return false;
+    }
+
+    const int64_t rate = spa_rate(g);
+    struct local_bound clock = local_project(&SPA_FIT, spa_line(g, TICKS_READ(), rate));
+    for (unsigned i = 0; i < SPA_VISITS; ++i) {
+        const unsigned order = reverse ? SPA_VISITS - 1 - i : i;
+        struct spa_visit *const r = &g->visits_data[g->visits++];
+        r->slot = order / 2;
+        r->phase = r->slot % SCR_PHASES;
+        r->automatic = !(order & 1);
+        for (unsigned j = 0; j < 2; ++j)
+            if (!spa_witness(&clock, g, &r->witness[j], SPA_WITNESSES * i + j, rate))
+                r->flags |= SPA_BAD_WITNESS;
+        if (!r->flags) {
+            struct spa_launch plan;
+            if (spa_schedule(&plan, g, r, &clock, rate))
+                spa_measure(r, g, &plan);
+            else
+                r->flags |= SCR_BAD_PHASE;
+        }
+
+        /* Recovery runs before the after markers or any packet work. */
+        const uint32_t recovery_start = r->resume_hi;
+        if (!r->flags) {
+            for (unsigned j = 2; j < SPA_WITNESSES; ++j)
+                if (!spa_witness(&clock, g, &r->witness[j], SPA_WITNESSES * i + j, rate))
+                    r->flags |= SPA_BAD_WITNESS;
+            if (!r->flags)
+                spa_grade(r, g, &clock, rate);
+        }
+        if (!r->automatic && recovery_start)
+            while (TICKS_READ() - recovery_start < TICKS_FROM_MS(45)) {}
+        g->flags |= r->flags;
+        if (r->flags)
+            return false;
+    }
+
+    volatile const uint32_t *const imem = (void *)SCR_IMEM;
+    for (unsigned i = 0; i < SPA_WORDS; ++i)
+        if (imem[i] != spa_body[i])
+            g->flags |= SCR_BAD_CODE;
+    refresh_vi_restore_horizontal(&saved);
+    return !g->flags;
+}
+
+static void spa_capture(struct accu_result *result)
+{
+    struct spa_packet *const p = &SPA_PACKET;
+    p->elapsed = TICKS_READ() - p->elapsed;
+    p->status[1] = C0_STATUS();
+    p->compare[1] = C0_COMPARE();
+    p->h_sync[1] = refresh_read(0xa440001cu);
+    p->leap[1] = refresh_read(0xa4400020u);
+    p->ri[1] = refresh_read(0xa4700010u);
+    if (p->status[0] != p->status[1] || p->compare[0] != p->compare[1] ||
+        p->h_sync[0] != p->h_sync[1] || p->leap[0] != p->leap[1] || ((p->ri[0] ^ p->ri[1]) & ~RI_BANK))
+        p->flags |= SCR_BAD_RESTORE;
+    if (result->kind != ACCU_FAULT)
+        accu_exact_scored(result, p->flags, CBI_BAD_TIMING);
+    accu_probe_capture(PROBE_ID, p, offsetof(struct spa_packet, group) + p->groups * sizeof(struct spa_group));
+}
+
+static void spa_run(struct accu_result *result, unsigned profile)
+{
+    struct accu_scope_selection selection;
+    if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
+        selection.id != PROBE_ID || selection.parameter != profile || sys_reset_type() != RESET_COLD) {
+        accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
+        return;
+    }
+    struct spa_packet *const p = &SPA_PACKET;
+    accu_probe_clear_buffers(p, sizeof *p);
+    p->magic = SPA_MAGIC;
+    p->version = 1;
+    p->profile = profile;
+    p->elapsed = TICKS_READ();
+    p->status[0] = C0_STATUS();
+    p->compare[0] = C0_COMPARE();
+    p->h_sync[0] = refresh_read(0xa440001cu);
+    p->leap[0] = refresh_read(0xa4400020u);
+    p->ri[0] = refresh_read(0xa4700010u);
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    accu_after_cleanup(spa_capture);
+    spa_armed = 0;
+    spa_last_resume = 0;
+    spa_previous = register_exception_handler(spa_fault);
+    accu_on_cleanup(spa_cleanup);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() || refresh_read(0xa4400024u) ||
+        refresh_read(0xa4400028u) != 0x03ff0000u) {
+        p->flags = SCR_BAD_SETUP;
+        return;
+    }
+
+    volatile uint32_t *const imem = (void *)SCR_IMEM;
+    for (unsigned i = 0; i < SPA_WORDS; ++i)
+        imem[i] = spa_body[i];
+    refresh_write(RBH_PRIME, SCR_PRIME_WORD);
+    refresh_write(SCR_PRIME | 0x20000000u, SCR_PRIME_WORD);
+    accu_install_code(LOCAL_CODE, ros_sampler, RCD_BYTES);
+    accu_install_code((void *)SCR_RUNNER, scr_runner, SCR_ABSOLUTE_BYTES);
+    const uint32_t limit = (*scr_warm_limit & 0xffff0000u) | SCR_ABSOLUTE_BYTES;
+    accu_install_code((void *)(SCR_RUNNER + 4 * (scr_warm_limit - scr_runner)), &limit, sizeof limit);
+    const uint32_t jump[] = {0x10000000u | (uint16_t)(scr_absolute_gate - scr_bank_poll - 1), 0};
+    accu_install_code((void *)(SCR_RUNNER + 4 * (scr_bank_poll - scr_runner)), jump, sizeof jump);
+    accu_install_code((void *)(SCR_RUNNER + 4 * (scr_ledger_capture - scr_runner)), sac_taps, 8);
+
+    for (unsigned i = 0; i < SPA_CADENCES; ++i) {
+        struct spa_group *const g = &p->group[p->groups++];
+        const bool ok = spa_waveform(g, profile == SPA_REVERSE, i ? 0x7ff : REFRESH_NTSC_TOTAL);
+        p->flags |= g->flags;
+        if (!ok)
+            break;
+    }
+}

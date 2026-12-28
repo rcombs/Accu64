@@ -72,15 +72,14 @@ static void local_patch(unsigned lead, unsigned bank_age)
     strobe_patch(lead % LOCAL_BLOCK);
 }
 
-static bool local_mark(struct dsr_clock_marker *m, unsigned index,
-                       uint32_t origin, unsigned period, uint32_t ri)
+static bool local_mark_at(struct dsr_clock_marker *m, unsigned requested_phase, int offset,
+                         uint32_t origin, unsigned period, uint32_t ri)
 {
-    const unsigned step = index / 3;
     const uintptr_t code = (uintptr_t)LOCAL_CODE;
     *LOCAL_MARK = (struct dsr_clock_marker){
-        .origin = origin, .phase = index % 3 + 3 * (step & 1),
+        .origin = origin, .phase = requested_phase,
         .port = 0xa4700010u, .bank = 0,
-        .offset = -48 + (int)(17 * step % LOCAL_MARK_STEPS),
+        .offset = offset,
         .kind = 2, .prime_port = RBH_PRIME, .period = period,
         .sampler = code, .load = code + 4 * (ros_load - ros_sampler),
     };
@@ -109,6 +108,14 @@ static bool local_mark(struct dsr_clock_marker *m, unsigned index,
                 return false;
         }
     return true;
+}
+
+static bool local_mark(struct dsr_clock_marker *m, unsigned index,
+                       uint32_t origin, unsigned period, uint32_t ri)
+{
+    const unsigned step = index / 3;
+    return local_mark_at(m, index % 3 + 3 * (step & 1), -48 + (int)(17 * step % LOCAL_MARK_STEPS),
+                         origin, period, ri);
 }
 
 static bool local_label(uint32_t count, uint32_t *prior, unsigned *line, unsigned nominal)
@@ -176,24 +183,29 @@ static int32_t local_delta(struct ros_fraction rate, int32_t steps, bool upper)
            (n % rate.denominator < 0 && !upper);
 }
 
+static void local_intersect(struct local_bound *edge, const struct local_bound *marker,
+                            const struct ros_rates *rates, unsigned line)
+{
+    const int steps = (int)line - marker->line;
+    if (marker->lo != INT32_MIN) {
+        const int32_t lo = marker->lo + local_delta(steps >= 0 ? rates->low : rates->high, steps, false);
+        if (lo > edge->lo)
+            edge->lo = lo;
+    }
+    if (marker->hi != INT32_MAX) {
+        const int32_t hi = marker->hi + local_delta(steps >= 0 ? rates->high : rates->low, steps, true);
+        if (hi < edge->hi)
+            edge->hi = hi;
+    }
+}
+
 static struct local_bound local_project(const struct local_fit *fit, unsigned line)
 {
-    struct local_bound edge = {INT32_MIN, INT32_MAX};
+    struct local_bound edge = {.lo = INT32_MIN, .hi = INT32_MAX, .line = line};
     for (unsigned i = 0; i < LOCAL_MARKERS; ++i) {
         const struct local_bound *const m = &fit->marker[i];
-        if (m->withheld)
-            continue;
-        const int steps = (int)line - m->line;
-        if (m->lo != INT32_MIN) {
-            const int32_t lo = m->lo + local_delta(steps >= 0 ? fit->rates.low : fit->rates.high, steps, false);
-            if (lo > edge.lo)
-                edge.lo = lo;
-        }
-        if (m->hi != INT32_MAX) {
-            const int32_t hi = m->hi + local_delta(steps >= 0 ? fit->rates.high : fit->rates.low, steps, true);
-            if (hi < edge.hi)
-                edge.hi = hi;
-        }
+        if (!m->withheld)
+            local_intersect(&edge, m, &fit->rates, line);
     }
     return edge;
 }

@@ -9,6 +9,7 @@
 #define SCR_PRIME       (SCR_BODY + 0x100)
 #define SCR_PRIME_WORD  0x9b6239d5
 #define SCR_RUN_BYTES   0x400
+#define SCR_ABSOLUTE_BYTES 0x700
 #define SCR_BODY_BYTES  0x80
 #define SCR_MAX_GAP     8
 #define SCR_TAG         0x54bc
