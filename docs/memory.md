@@ -3468,6 +3468,42 @@ python3 -B tools/check_pi_pbus_collision.py --check mailbox.bin
 [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
 [VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
+#### PBC1 single-clock PIO recovery
+
+Selectors `04` and `05` restrict the PIO sweep to the first
+busy-to-serviced transition of each 136-byte geometry. They
+use the original read-only cartridge tags and domain tuple
+`40/12/07/03`. Each PIO opening repeats the two primer words
+and a register-only MI_VERSION visitor. The guest checks the
+requested tag when the read is serviced and the preceding tag
+with PI_ERROR when it is rejected. The page-seam and recovered
+arms give separated controls. Additional graded cuts lie nine
+CPU clocks either side of the calibrated recovery opening.
+The grade also requires the
+original payload, terminal DMA cursor and guards.
+
+The warmed worker rounds the rising BANK bracket and lead to
+a guarded DPC phase-zero epoch. Its Count-half stamp and
+resident NOP runway set the last opening stamp at successive
+CPU clocks without moving the tested LW. The DMA offer can
+move three clocks while the visitor keeps its opening. The
+parked PIO and unprobed MI.PI visits supply the reference
+apertures for each geometry and offer phase.
+
+Independent CART_ADDR, last-word, MI.PI and PI_STATUS loads
+sample progress, publication, interrupt and BUSY at selected
+openings. Each has its own MI_VERSION peer. The PIO tag and
+sticky PI_ERROR classify the reply at the opening. The CPU
+return latency measures the reply path. The separate captures
+retain any overlap between the device-state and publication
+apertures.
+[PI status register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pbc1-recovery.z64 4034 4
+python3 -B tools/check_pi_pbus_collision.py mailbox.bin --check
+```
+
 #### PRD1 PI short final drain across a refresh edge
 
 **#2513** reuses [PIB1](#pib1-pi-staging-boundary-at-fixed-cartridge-page-count)'s
