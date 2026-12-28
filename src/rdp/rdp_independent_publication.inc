@@ -11,6 +11,9 @@ enum {
     DIPUB_PASS = 2 * 2 * DRO_TRAIN_ROUTES * DIPUB_TAPS,
     DIPUB_ROWS = 2 * DIPUB_PASS,
     DIPUB_BAD_SP = 128,
+    DIPUB_BAD_CPU_VALUE = 256,
+    DIPUB_BAD_RSP_VALUE = 512,
+    DIPUB_BAD_APERTURE = 1024,
 };
 struct dipub_clock {
     uint32_t release, release_status, release_close, cause_open, cause, cause_close;
@@ -162,9 +165,61 @@ static unsigned dipub_visit(struct dipub_row *r, size_t bytes)
             (r->mode == DIPUB_PARK && ((c->fast_cause | c->cause) & DIPUB_IP2)))
             flags |= BAD_CLOCK;
     }
-    /* The original scopes keep their exact first-read and timing grade.
-       These visits score only sample validity and causal guard checks. */
+    /* Retain validity independently from the post-capture aperture and
+       value grades. This also preserves the diagnostic raw records. */
     return flags | dro_check(&r->cpu, RFC_WORD_PHYS, end, drained, phase);
+}
+
+static unsigned dipub_score_values(const struct dipub_report *p)
+{
+    unsigned flags = 0;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct dipub_row *const r = &p->row[i];
+        const struct row *const q = &r->cpu.trial;
+        const unsigned end = RFC_WORD_PHYS + (q->route & DRO_EMPTY ? 0 : 8);
+        const uint32_t origin = q->w.stamp[3];
+        if (q->w.early.open - origin != 2 + r->cpu.gap / 2)
+            flags |= DIPUB_BAD_APERTURE;
+        if (!(q->route & (DRO_CACHED | DRO_RI)) && q->w.early.current != end)
+            flags |= DIPUB_BAD_CPU_VALUE;
+        if (r->mode != DIPUB_CURRENT)
+            continue;
+
+        const uint32_t lead = origin - r->clock.release;
+        const uint32_t close_lead = origin - r->clock.release_close;
+        if (lead < 184 || lead > 188 || close_lead < 169 || close_lead > 173) {
+            /* 256 also sees a later launch class on both physical boots.
+               Keep those taps as observations. 264 supplies an independent
+               scored START sample in every cohort. */
+            if (r->slot != 256)
+                flags |= DIPUB_BAD_APERTURE;
+            continue;
+        }
+        const uint32_t expected = r->slot == 248 ? PRIME_ADDR + 8 :
+                                  r->slot == 284 ? end : RFC_WORD_PHYS;
+        if (r->rsp != expected && (r->slot != 272 || r->rsp != end))
+            flags |= DIPUB_BAD_RSP_VALUE;
+    }
+    return flags;
+}
+
+static void dipub_score_timing(struct accu_result *result, const struct dipub_report *p)
+{
+    const bool cached = p->parameter == DIPUB_DEFERRED;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct dipub_row *const r = &p->row[i];
+        const struct row *const q = &r->cpu.trial;
+        const bool empty = q->route & DRO_EMPTY;
+        const int elapsed = (int)(q->w.early.current_close - q->w.stamp[3]);
+        const int nominal = cached ? 3 + (int)r->cpu.gap / 2 : empty ? 37 : 46;
+        accu_timing_check(result, elapsed, nominal, nominal);
+        if (!empty) {
+            const unsigned advance = DRO_EMPTY * DIPUB_TAPS;
+            const struct work *const peer = &p->row[q->pass ? i - advance : i + advance].cpu.trial.w;
+            const int difference = elapsed - (int)(peer->early.current_close - peer->stamp[3]);
+            accu_timing_check(result, difference, cached ? 0 : 9, cached ? 0 : 9);
+        }
+    }
 }
 
 static void dro_independent_publication(struct accu_result *result, unsigned parameter)
@@ -216,6 +271,9 @@ static void dro_independent_publication(struct accu_result *result, unsigned par
 publish:
     if (p->count != p->expected)
         p->flags |= BAD_SETUP;
-    accu_exact(result, p->flags, 0);
+    const unsigned flags = p->flags ? p->flags : dipub_score_values(p);
+    accu_exact(result, flags, 0);
+    if (!flags)
+        dipub_score_timing(result, p);
     accu_probe_capture(DRO_ID, p, sizeof(*p) + p->count * sizeof(struct dipub_row));
 }

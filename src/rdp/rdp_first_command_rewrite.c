@@ -251,12 +251,25 @@ static bool measure(struct row *r, uint32_t edit, unsigned phase)
     return true;
 }
 
-static bool finish(struct row *r, uint32_t end)
+static bool drain_mapped_range(uint32_t start, uint32_t end)
+{
+    const uint32_t origin = TICKS_READ();
+    do {
+        const uint32_t current = dpc[DPC_CURRENT];
+        if (current < start || current > end)
+            return false;
+        if (current == end && !(dpc[DPC_STATUS] & DPC_BUSY))
+            return true;
+    } while (TICKS_READ() - origin < DRAIN_LIMIT);
+    return false;
+}
+
+static bool finish_range(struct row *r, uint32_t start, uint32_t end)
 {
     /* A completed NOP is a drained exact range with MI.DP clear at
        the full poll horizon. Pending data at the deadline is a failure. */
     r->terminal[0] = TICKS_READ();
-    const bool drained = drain(end);
+    const bool drained = start ? drain_mapped_range(start, end) : drain(end);
     r->terminal[1] = dpc[DPC_CURRENT];
     r->terminal[2] = dpc[DPC_STATUS];
     r->terminal[3] = dpc[DPC_START];
@@ -269,6 +282,11 @@ static bool finish(struct row *r, uint32_t end)
     sync_bus();
     r->ack = *mi_interrupt;
     return drained;
+}
+
+static bool finish(struct row *r, uint32_t end)
+{
+    return finish_range(r, 0, end);
 }
 
 /* Rewrite the first command while the engine is frozen. Which version takes

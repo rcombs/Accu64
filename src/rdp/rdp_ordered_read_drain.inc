@@ -2,6 +2,8 @@ enum {
     DRO_ID = 2492, DRO_MAGIC = 0x44524f31, /* DRO1 */
     DRO_RI = 1, DRO_DISJOINT = 2, DRO_EMPTY = 4, DRO_BASELINE = 8,
     DRO_CACHED = 16, DRO_INDEPENDENT = 32,
+    DRO_NO_EDIT = 64, DRO_NO_FREEZE = 128, DRO_ALT_EDIT = 256, DRO_SHIFT_EDIT = 512,
+    DRO_SAFE_NOP = 1024, DRO_PRE_FROZEN = 2048, DRO_NOP_DATA = 0x0056a7c8,
     DRO_TRAIN_ROUTES = 8, DRO_DRY_ROUTES = 2, DRO_STORE_OFFSET = 64,
 };
 /* Whole 32-byte I-cache lines preserve each relocated store's alignment. */
@@ -67,7 +69,6 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     const struct row *const q = &r->trial;
     const struct work *const w = &q->w;
     const unsigned route = q->route;
-    const bool baseline = route & DRO_BASELINE;
     unsigned errors = 0;
     if (!quiet(&q->before) || !quiet(&q->after) || q->before.sp != q->after.sp)
         errors |= BAD_SETUP;
@@ -83,7 +84,10 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     } else if (w->early.current != end && (!(route & DRO_INDEPENDENT) || w->early.current != start)) {
         errors |= BAD_SNAPSHOT;
     }
-    if (w->held.current != end || (w->held.status & 7) != (baseline ? 0 : FREEZE))
+    const bool pre_frozen = route & DRO_PRE_FROZEN;
+    const bool freeze = pre_frozen || !(route & (DRO_BASELINE | DRO_NO_FREEZE));
+    if ((w->held.current != end && (!pre_frozen || w->held.current != start)) ||
+        (w->held.status & 7) != (freeze ? FREEZE : 0))
         errors |= BAD_SNAPSHOT;
 
     if (!drained || q->terminal[1] != end || (q->terminal[2] & (DPC_BUSY | 7)) ||
@@ -92,10 +96,14 @@ static unsigned dro_check(const struct dro_row *r, uint32_t start, uint32_t end,
     if ((q->before.mi | w->early.mi | w->held.mi | w->irq[3] | q->after.mi | q->ack) & MI_DP ||
             w->irq[2] - w->thaw[1] < RFC_IRQ_WAIT)
         errors |= BAD_IRQ;
-    const uint32_t command = baseline || route & DRO_DISJOINT ? 0 : FULLSYNC;
-    const uint32_t scratch = !baseline && (route & DRO_DISJOINT) ? FULLSYNC : 0;
-    if (q->entry[0] != GUARD || q->entry[1] || q->entry[2] || q->entry[3] != ~GUARD ||
-            q->final[0] != GUARD || q->final[1] != command || q->final[2] || q->final[3] != ~GUARD ||
+    const bool edit = !(route & (DRO_BASELINE | DRO_NO_EDIT));
+    const uint32_t command = edit && !(route & DRO_DISJOINT) ? FULLSYNC : 0;
+    const bool contained = route & DRO_SAFE_NOP;
+    const uint32_t scratch = edit && (route & DRO_DISJOINT) && !(route & DRO_ALT_EDIT)
+        ? (contained ? DRO_NOP_DATA : FULLSYNC) : 0;
+    const uint32_t high = contained ? 0 : ~GUARD;
+    if (q->entry[0] != GUARD || q->entry[1] || q->entry[2] || q->entry[3] != high ||
+            q->final[0] != GUARD || q->final[1] != command || q->final[2] || q->final[3] != high ||
             r->scratch_before[0] != GUARD || r->scratch_before[1] || r->scratch_before[2] != ~GUARD ||
             r->scratch_after[0] != GUARD || r->scratch_after[1] != scratch || r->scratch_after[2] != ~GUARD)
         errors |= BAD_SOURCE;
@@ -154,6 +162,7 @@ static void dro_score(struct accu_result *result, const struct dro_report *p)
 }
 
 #include "rdp_independent_publication.inc"
+#include "rdp_ordered_write_isolation.inc"
 
 static void ordered_read_drain(struct accu_result *result)
 {
@@ -162,6 +171,10 @@ static void ordered_read_drain(struct accu_result *result)
         return;
     }
     const unsigned parameter = accu_test_argument();
+    if (parameter == 4) {
+        dro_ordered_write_isolation(result);
+        return;
+    }
     if (parameter >= 2) {
         dro_independent_publication(result, parameter);
         return;
@@ -221,6 +234,7 @@ static const struct accu_parameter_range dro_ranges[] = {
     {1, 1, 1, "Full read, BANK and gap sweep"},
     {2, 2, 1, "Independent RSP tap with first CPU read"},
     {3, 3, 1, "Independent RSP tap with cached CPU tail"},
+    {4, 4, 1, "Ordered RI read with RAM write and FREEZE controls"},
 };
 static const struct accu_parameters dro_parameters = {.ranges = dro_ranges, .range_count = sizeof dro_ranges / sizeof *dro_ranges};
 const struct accu_test_meta accu_meta_2492 = {.parameters = &dro_parameters};

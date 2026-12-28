@@ -120,14 +120,53 @@ def cross(first, second):
     return result
 
 
+def grade(packet):
+    """Apply the scoped ROM value and timing rules to retained version-2 packets."""
+    if packet["version"] != 2 or packet["flags"] or packet["count"] != packet["expected"]:
+        raise ValueError("The scoped grade needs a complete, valid version-2 packet")
+    deferred = packet["parameter"] == 3
+    start = packet["command"]
+    result = dict(aperture=[], cpu_value=[], rsp_value=[], cpu_timing=[], paired_timing=[],
+                  shifted_slot_256=[])
+    for i, row in enumerate(packet["rows"]):
+        empty = row["route"] & EMPTY
+        end = start if empty else start + 8
+        if row["issued"] != 2 + row["gap"] // 2:
+            result["aperture"].append(i)
+        if not deferred and row["observer"] == "CURRENT" and row["first"]["value"] != end:
+            result["cpu_value"].append(i)
+        if row["mode"] == CURRENT:
+            release, close = row["release_age"]
+            slot = row["slot"]
+            if not (-188 <= release <= -184 and -173 <= close <= -169):
+                result["shifted_slot_256" if slot == 256 else "aperture"].append(i)
+            else:
+                allowed = {start + 40} if slot == 248 else {end} if slot == 284 else {start}
+                if slot == 272:
+                    allowed.add(end)
+                if row["rsp_value"] not in allowed:
+                    result["rsp_value"].append(i)
+        desired = 3 + row["gap"] // 2 if deferred else 37 if empty else 46
+        if row["through_read"] != desired:
+            result["cpu_timing"].append(i)
+    for pair in pairs(packet):
+        if pair["kind"] == "real_minus_empty" and pair["through_cut"] != (0 if deferred else 9):
+            result["paired_timing"].append(pair)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--deferred", type=Path)
+    parser.add_argument("--grade", action="store_true", help="apply the qualified DRO2 checks to retained data")
     args = parser.parse_args()
     packet = decode(args.packet.read_bytes())
     result = packet | {"pairs": list(pairs(packet))}
     bad = packet["flags"] or packet["count"] != packet["expected"]
+    if args.grade and not bad:
+        result["grade"] = grade(packet)
+        bad = any(value for key, value in result["grade"].items() if key != "shifted_slot_256")
     if args.deferred:
         deferred = decode(args.deferred.read_bytes())
         bad |= deferred["flags"] or deferred["count"] != deferred["expected"]
