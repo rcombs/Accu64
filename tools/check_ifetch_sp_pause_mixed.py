@@ -110,8 +110,10 @@ def locate(row, group, training, double_edge):
     stamps = (row["entry"], *row["interior"], row["terminal"], row["drain"])
     taps = tuple(delta(stamp, opening) for stamp in stamps)
     row["tap_brackets_cpu_clocks"] = [[2 * t - row["half"], 2 * t - row["half"] + 1] for t in taps]
+    if row["classification"] == 2:
+        row["ordinary_reference"] = predict_excess((lo, hi), PHASE)
     if row["classification"] == 2 and row["arm"] == 0:
-        predicted = predict_excess((lo, hi), PHASE)
+        predicted = row["ordinary_reference"]
         row["ordinary_expected"] = predicted
         if predicted is not None:
             timing_ok = (taps[2] == (91 + row["half"] + 480 + predicted) // 2 if double_edge
@@ -160,9 +162,12 @@ def compare_rows(first, second, kind):
     a, b = (tuple(map(Fraction, r["edge_half_cpu_clocks"])) for r in (first, second))
     overlap = max(a[0], b[0]) <= min(a[1], b[1])
     resolved = overlap and first["closed_slot"] is not None and first["closed_slot"] == second["closed_slot"]
+    reference = first["ordinary_reference"]
+    matched_ordinary = resolved and reference is not None and reference == second["ordinary_reference"]
     return dict(kind=kind, index=[first["index"], second["index"]],
                 closed_slot=first["closed_slot"] if resolved else None,
-                overlap=overlap, signed_excess=first["excess_clocks"] - second["excess_clocks"] if resolved else None)
+                overlap=overlap, ordinary_reference=reference if matched_ordinary else None,
+                signed_excess=first["excess_clocks"] - second["excess_clocks"] if resolved else None)
 
 
 def analyze(packet):
