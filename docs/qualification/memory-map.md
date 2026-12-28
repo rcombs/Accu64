@@ -1316,6 +1316,81 @@ The scored ROMs, holdouts, raw packets and signed
 comparisons are in
 `Accu64Validation/runs/sp-redirect-multiply-09fdf4864a19-scoped/`.
 
+## SMX1 sustained mixed groups from halted IMEM
+
+#4008 selectors `0x18` and `0x19` pass 576 visits each on
+independent NTSC Expansion Pak ROM-direct boots. The sampled
+CPU launches at `0x801a11b0` and returns at `0x801a11b8`, with
+the body at `0xa4001100` and operands at `0xa4001f00`. The
+scored rows check both product halves and their consumers,
+trip count, data, original IMEM restoration, fixed launch timing
+and both realized Count halves. The stock compact path keeps
+its own guarded DPC Count origin and BANK brackets.
+
+The shared rising-edge interior guard opens a paused and an
+enabled arm without changing H_SYNC `0c15` or LEAP
+`0c150c15`. VI is stopped and SP remains halted. Independent
+idle cuts confirm high BANK before the forecast fall and low
+BANK after it. A wider BANK bracket in the scout stopped its
+visit before dispatch. The final launcher opens 2,513–2,517
+Count after the upper rise stamp and checks the entire projected
+fall interval against the hot triplets. Across the scored
+captures the earliest and latest projected fall bounds are
++2,652 and +3,098 Count. The paused path reads refresh disabled
+outside both ends of the timed call. The guard's post-store
+stamp is 194–283 Count after the lower rise stamp. The longest
+pause including restoration is 53,620 Count ticks, about
+1.144 ms, followed by 45 ms with refresh enabled. The enabled
+visits leave refresh on through the same scheduled boundary.
+
+All 288 paused/enabled pairs in each traversal have intersecting
+launch brackets. The landing Count delta is exactly
+46, 46, 45, 46, 45 and 45 ticks at opening phases 0 through 5.
+The quiet slopes below come from the 4-to-16 group difference
+at each fixed form, route, delay-slot placement and phase.
+The 128-group residuals in the final column use the independent
+nominal instruction-cost model in the packet.
+
+| Group | Nominal clocks per group | Paused 4-to-16 slopes | Paused 128-group residuals |
+| --- | ---: | --- | --- |
+| ALU | 720 | 719.75, 720, 720.25 | +3, +6, +9 |
+| Two LW and two SW | 792 | 791.75, 792, 792.25, 792.5 | +3, +6, +9 |
+| Same accesses with MULTU | 792 | 791.75, 792, 792.25, 792.5 | +3, +6, +9, +12 |
+
+The table's 128-group residual sets cover each form across both
+orders. The product-minus-mixed contrast at 128 groups ranges
+from −6 to +9 CPU clocks in the paused visits. Extrapolating
+the individual 4-to-16 fits to that length gives residuals
+from −56 to +34 clocks because a short-cut change also moves
+the fitted slope. The larger 128-group elapsed costs show
+no sustained two- or three-clock increment per group. The
+boot-time discrepancy before the first #559 Count remains open.
+
+Outer durations differ across orders for 126 paused and 83
+enabled visits. In 207 of these pairs the first changed raw
+Count segment is between IMEM entry and the terminal stamp.
+The other two first change during drain. For example, the
+paused 128-group product loop at phase 1 takes 102,226 and
+102,232 clocks. Its landing and drain remain 46 and 135 Count
+ticks, and the interior changes from 50,931 to 50,934 ticks.
+The enabled counterpart's interior stays at 50,929 Count,
+and its drain changes from 137 to 135 with a three-clock
+outer difference. The changed quiet interior intervals survive
+removing automatic refresh. Their finer local service order
+remains open. The ROM scores the exact landing and functional
+controls and retains the body timing differences as observations.
+
+Both a496 and m496 pass each exact 576-visit scope. Their paused
+rows all follow the nominal instruction-cost model. The original
+console's quiet residuals remain visible in the reciprocal and
+native comparisons. The original #4008 compact scope passes all
+288 SNL1, 456 PSDT and 96 SPU1 visits and records 147.279 ms
+of guest time. The compact menu reports TIMING_MATCH in 204.963 ms
+from USB dispatch to completion. SRI1 and SRM1 retain their
+384-visit grades. Exact ROMs, packets, guarded openings, model
+identities and interval comparisons are archived in
+`Accu64Validation/runs/sp-sustained-mixed-imem-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
