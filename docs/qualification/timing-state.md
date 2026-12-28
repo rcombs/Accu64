@@ -2506,6 +2506,46 @@ The addressed request SHA-256 is
 `3e09ea52ec628f7159574b8e32cff78248b98ed5fbfb8690af3a76f06b4827b9`.
 [Fixture and decoder](../memory-map.md#cartridge-issued-sp-store-with-a-following-load)
 
+## CTP1 persistence across cartridge opcode slots
+
+Both direct NTSC SummerCart64 cold boots completed 768/768 visits
+at #2471 selectors `0x0a` and `0x0b`. All reciprocal RI BANK
+apertures intersect, and all exact enclosing CPU clocks and
+entry, body and return Count intervals agree. The six
+DPC-referenced openings were 545–548 Count after the upper BANK
+stamp. Both beam taps were zero.
+
+The joint SW/LW timing minus its isolated SW and LW increments
+is shown in CPU clocks. Values hold across all six phases.
+
+| LAT | Load | 0 NOPs | 1 NOP | 2 NOPs | 3 NOPs | 4 NOPs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `0x40` | VI_CONTROL | +3 | 0 | 0 | 0 | 0 |
+| `0x40` | MI_VERSION | +6 | +3 | 0 | 0 | 0 |
+| `0x40` | DMEM | +6 | 0 | 0 | 0 | 0 |
+| `0x41` | VI_CONTROL | −3 | −3 | 0 | 0 | 0 |
+| `0x41` | MI_VERSION | +3 | 0 | 0 | 0 | 0 |
+| `0x41` | DMEM | +3 | −3 | 0 | 0 | 0 |
+
+Moving the SW and MI_VERSION LW together one opcode later
+preserves the gap-one interaction at each LAT. The gap-two
+aligned sham shares that translated read offset. The measured
+interaction is therefore confined to the first two following
+opcode slots for this body. The internal store publication and
+PI acquisition edges remain unresolved.
+
+Both pinned native builds pass the functional guards and phase
+checks in both orders. Ares gives zero throughout and Mupen
+ranges from −1 to +1 clock. The new contrasts are diagnostic.
+Reciprocal CGT1 and the CWM1 holdout match their archived
+timings and guards. Compact #2471 passes.
+
+The scoped ROMs, raw packets and signed comparisons are in
+`Accu64Validation/runs/cart-sp-turn-persistence-b389767b4977-scoped/`.
+The addressed request SHA-256 is
+`b389767b4977f4e02d4028a6d8eb00d26b60abe8e153c0a1f413ff7ea2144e76`.
+[Fixture and decoder](../memory-map.md#persistence-of-the-cartridge-issued-sp-store-interaction)
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each
