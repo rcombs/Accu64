@@ -2479,6 +2479,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sac1-reverse.z64 1457 78
 python3 -B tools/check_ifetch_sp_adjacent_cart.py forward/mailbox.bin --reverse reverse/mailbox.bin --check
 ```
 
+#### Odd PI latency and the next SP-resident instruction
+
+SOR1 (#4055) uses the SAC1 caller, loop, page-aligned cartridge
+data and DMEM destination. The stock-header ROM changes only
+Domain 1 LAT between `0x40`, `0x41`, `0x42` and `0x43`. PWD,
+PGS and RLS stay at `0x12`, `7` and `3`. PI must be idle
+before programming and after the visit. The ROM reads back each
+tuple and verifies that cleanup restored all four settings.
+
+The load stays at entry + `0x30` in halted SP memory at
+`0xa4000800` or `0xa4001800`. A DMEM store can lead it
+directly, including from the taken branch's delay slot.
+After the load, the fixture compares independent and
+load-dependent DMEM stores, each with zero or one intervening
+instruction. The isolated integer-use arms swap the accumulator
+and an independent instruction between fixed slots. ALU and
+store-only shams preserve the corresponding layouts without
+issuing the cart load.
+
+Selectors `0x01` and `0x02` take the 1,408 visits in opposite
+orders. Each primary geometry runs all six DPC-origin launch
+phases at one and four trips. The same code runs in the
+opposite bank at phases 0 and 1, the two Count halves of the
+same RCP residue. The 88-visit compact Default treatment uses
+one trip at phase zero for each primary geometry and tuple.
+Both paths verify the realized Count triplets, fit the quiet
+refresh window from RI BANK reads, and retain the final
+trip's pre- and post-pair Count taps.
+
+The ROM grades absolute clocks and both odd-step differences
+at matched phase. An immediate dependent store or integer
+consumer adds three CPU clocks per trip at each odd step.
+The other treatments defer that increase to the next even
+LAT. PI-load timing is calibrated for SummerCart64 firmware
+2.20.2. The elapsed bracket contains instruction fetch and
+the consumer as well as the PI access, and the paired shams
+keep that software overhead fixed.
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=89) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sor-forward.z64 4055 1
+python3 -B tools/scope_mailbox.py select accu64.z64 sor-reverse.z64 4055 2
+python3 -B tools/check_sp_cart_odd_return.py forward/mailbox.bin --check --compare reverse/mailbox.bin
+```
+
 #### IMEM loop prefixes across refresh cadences
 
 Cold #1457 selectors `0x4c` and `0x50` run SCA1 in reciprocal order.
