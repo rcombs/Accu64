@@ -8,6 +8,7 @@
     .section .rodata.pi_pbus_collision,"a",@progbits
     .balign 32
     .globl pbc_start,pbc_end,pbc_source,pbc_offer,pbc_read,pbc_status,pbc_terminal
+    .globl pbc_offer_gate,pbc_probe_gate,pbc_dense_offer,pbc_dense_probe
 
     /* VR4300 User's Manual §6.3.3. The Count triplet resolves
        half PClock at the opening and dependent use. */
@@ -81,6 +82,7 @@ pbc_source:
     mfc0    $t2,$9
     sw      $t1,PBC_SETUP_LO($s0)
     sw      $t2,PBC_SETUP_HI($s0)
+pbc_offer_gate:
 7:  mfc0    $t0,$9
     subu    $t0,$t0,$s3
     bltz    $t0,7b
@@ -117,11 +119,13 @@ pbc_offer:
      nop
 
 .Lprobe:
+pbc_probe_gate:
     addu    $t2,$s3,$s4
 8:  mfc0    $t0,$9
     subu    $t0,$t0,$t2
     bltz    $t0,8b
      nop
+.Lmeasure:
     addiu   $t9,$s7,-PBC_SHAM
     move    $v0,$zero
     stamp   $t0,$t1,$t2
@@ -199,6 +203,78 @@ pbc_terminal:
     ld      $s7,56($sp)
     jr      $ra
      addiu  $sp,$sp,64
+
+    /* The late-window scopes replace only the two early gate slots.
+       v1 and t8 carry the target Count and half for the final stamp.
+       A coarse wait leaves 0..127 selectable clocks in the resident
+       runway. From the second sampled Count to the branch into the
+       normal stamp is 18 clocks before any selected NOPs. */
+    .macro pbc_exact_gate target,adjustment
+    addiu   $a3,$v1,-44
+.Lwait_exact\@:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$a3
+    bltz    $t1,.Lwait_exact\@
+     nop
+    addiu   $t9,$s1,.Lend_exact\@-pbc_start
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    subu    $t6,$t7,$t6
+    subu    $t2,$v1,$t7
+    sll     $t2,$t2,1
+    addu    $t2,$t2,$t8
+    addu    $t2,$t2,$t6
+    addiu   $t2,$t2,-(28+\adjustment)
+    sltiu   $t1,$t2,128
+    beqz    $t1,.Lreturn
+     nop
+    sll     $t2,$t2,2
+    subu    $t9,$t9,$t2
+    jr      $t9
+     nop
+    .rept 127
+    nop
+    .endr
+.Lend_exact\@:
+    b       \target
+     nop
+    .endm
+
+pbc_dense_offer:
+    /* Round the BANK lead up to the next guarded phase-zero Count.
+       The offer moves within that epoch. The probe uses the same
+       epoch and stays at its own requested PClock. */
+    subu    $t7,$s3,$s2
+    fold    16,0xffff
+    fold    8,0xff
+    fold    4,0xf
+    fold    2,3
+    fold    2,3
+    fold    2,3
+    reduce  3
+    beqz    $t7,1f
+     ori    $t3,$zero,3
+    subu    $t3,$t3,$t7
+    addu    $s3,$s3,$t3
+1:  sw      $s3,PBC_DENSE_EPOCH($s0)
+    lw      $a0,PBC_ACTIVE($s0)
+    ori     $a1,$zero,PBC_BYTES-1
+    lw      $t0,PBC_PHASE($s0)
+    srl     $v1,$t0,1
+    addu    $v1,$v1,$s3
+    andi    $t8,$t0,1
+    pbc_exact_gate .Loffer,0
+
+pbc_dense_probe:
+    lw      $t0,PBC_DENSE_EPOCH($s0)
+    srl     $v1,$s4,1
+    addu    $v1,$v1,$t0
+    andi    $t8,$s4,1
+    pbc_exact_gate .Lmeasure,2
     .balign 32
 pbc_end:
     .set pop

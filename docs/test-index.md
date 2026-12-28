@@ -1920,7 +1920,7 @@ ID | Test | Run | Registration
 4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L470) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)
 4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L525) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L583)
-4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L360) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L458)
+4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L416) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L517)
 4035 | si.pif-direct-dma-priority | [`pda_test`](../src/si/si_pif_dma_priority.inc#L520) | [`si.c`](../src/si/si.c#L2107)
 4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L489) | [`rdram_three.c`](../src/rdram/rdram_three.c#L578)
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L220) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L300)

@@ -25,11 +25,12 @@ enum {
 };
 enum { PARKED, LIVE_DMA };
 enum { WITHIN, CROSS };
-enum { UNPROBED, COUNT_SHAM, REGISTER, PIO, PIO_STATUS, STATUS, CURSOR, FIRST, LAST, PIO_ALT };
-enum { RACE, KNOWN_ORDER, BUSY_CONTROL };
+enum { UNPROBED, COUNT_SHAM, REGISTER, PIO, PIO_STATUS, STATUS, CURSOR, FIRST, LAST, PIO_ALT, RAW_MI };
+enum { RACE, KNOWN_ORDER, BUSY_CONTROL, REJECT_CONTROL, RECOVERY_EARLY, RECOVERY_LATE };
+enum { DENSE_FORWARD = 4, DENSE_REVERSE, DENSE_VERSION = 4 };
 enum {
     BAD_SETUP = 1, BAD_CLOCK = 2, BAD_IO = 4, BAD_PAYLOAD = 8,
-    BAD_RESTORE = 16, BAD_ACK = 32, BAD_OVERLAP = 64,
+    BAD_RESTORE = 16, BAD_ACK = 32, BAD_OVERLAP = 64, BAD_RECOVERY = 128,
 };
 #define GUARD UINT32_C(0x29a4ec70)
 #define OLD UINT32_C(0x621d930b)
@@ -43,7 +44,10 @@ struct clock {
     uint32_t bank;
     struct edge setup;
     uint32_t offer[3], offer_close, open[3], close[3], value;
-    struct edge status;
+    union {
+        struct edge status;
+        struct { uint32_t epoch, domain; } dense;
+    };
     uint32_t status_value;
     struct edge irq_last, irq;
     uint32_t mi, done;
@@ -82,11 +86,13 @@ static volatile uint32_t *const mi = (void *)0xa4300000u;
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 extern const uint32_t pbc_start[], pbc_end[], pbc_source[], pbc_offer[], pbc_read[], pbc_status[], pbc_terminal[];
+extern const uint32_t pbc_offer_gate[], pbc_probe_gate[], pbc_dense_offer[], pbc_dense_probe[];
 
 ACCU_SCRATCH_CHECK(pbc_payload, ACCU_pbc_payload_BYTES, 16);
 ACCU_SCRATCH_BEFORE(paced_wrap_code, pbc_payload);
 ACCU_SCRATCH_BEFORE(pbc_payload, paced_wrap_work);
 _Static_assert(offsetof(struct clock, offer) == PBC_OFFER && offsetof(struct clock, status) == PBC_STATUS_LO &&
+               offsetof(struct clock, dense.epoch) == PBC_DENSE_EPOCH &&
                offsetof(struct clock, done) == PBC_DONE && sizeof STATE == PBC_CLOCK_BYTES &&
                sizeof STATE <= ACCU_paced_wrap_work_BYTES && sizeof(struct row) == 352 &&
                sizeof PACKET <= ACCU_probe_packet_BYTES, "PBC1 copied clock and packet layout");
@@ -94,6 +100,7 @@ _Static_assert(offsetof(struct clock, offer) == PBC_OFFER && offsetof(struct clo
 /* N64 Programming Manual §27.1 defines the timing registers.
    #1599 and #1443 use this tuple and its configured 512-byte page. */
 static const uint32_t domain[] = {0x40, 0x12, 0x07, 0x03};
+enum { DENSE_DOMAIN = 0x40120703 };
 
 static volatile uint32_t *uncached(unsigned address)
 {
@@ -194,7 +201,7 @@ static struct clock schedule(const struct plan *q, const struct packet *p, unsig
 {
     static const uintptr_t addr[] = {
         0, 0, 0xa4300004u, 0, 0, 0xa4600010u, 0xa4600004u,
-        0xa0000000u | DEST, 0xa0000000u | (DEST + PBC_BYTES - 4),
+        0xa0000000u | DEST, 0xa0000000u | (DEST + PBC_BYTES - 4), 0, 0xa4300008u,
     };
     const bool pio = is_pio(q->kind);
     const unsigned op = q->kind == UNPROBED ? PBC_NONE : q->kind == COUNT_SHAM ? PBC_SHAM :
@@ -218,7 +225,8 @@ static unsigned verify(struct row *r, const struct packet *p)
     if (q->kind != UNPROBED) {
         const int32_t age = c->open[2] - (q->age < 0 ? c->ri.hi + PBC_LEAD : c->offer[2]);
         const uint32_t duration = c->close[0] - c->open[2];
-        if (!triplet(c->open) || !triplet(c->close) || age < q->age || age > q->age + 90 || duration > 2300)
+        if (!triplet(c->open) || !triplet(c->close) || duration > 2300 ||
+            (p->version != DENSE_VERSION && (age < q->age || age > q->age + 90)))
             flags |= BAD_CLOCK;
         const uint32_t open_word = q->kind == FIRST ? c->cart : c->cart + PBC_BYTES - 4;
         if (((q->kind == FIRST || q->kind == LAST) && c->value != OLD && c->value != pattern(open_word, p->asset)) ||
@@ -243,6 +251,48 @@ static unsigned verify(struct row *r, const struct packet *p)
         flags |= BAD_PAYLOAD;
     if ((r->ack_status & 15) || (r->ack_mi & MI_PI))
         flags |= BAD_ACK;
+    return flags;
+}
+
+static unsigned read_domain(void)
+{
+    unsigned packed = 0;
+    for (unsigned i = 0; i < sizeof domain / sizeof *domain; ++i)
+        packed = (packed << 8) | (pi[REG_LAT + i] & 255);
+    return packed;
+}
+
+static unsigned verify_dense(const struct row *r, const struct packet *p)
+{
+    const struct plan *const q = &r->plan;
+    const struct clock *const c = &r->c;
+    /* Dense visits use the old post-PIO status fields for the phase
+       epoch and saved domain readback. Every timed register observer
+       has a separate visit in this scope. */
+    const uint32_t epoch = c->dense.epoch;
+    unsigned flags = 0;
+    if (epoch - c->ri.hi < PBC_LEAD || epoch - c->ri.hi > PBC_LEAD + 2 ||
+        (epoch - p->origin) % 3 || c->offer[2] - epoch != c->phase / 2 ||
+        half(c->offer) != (c->phase & 1) || r->beam_before || r->beam_after ||
+        ((c->bank ^ p->initial_ri) & ~RI_BANK) ||
+        (q->kind != UNPROBED &&
+         (c->open[2] - epoch != (unsigned)q->age / 2 || half(c->open) != ((unsigned)q->age & 1))))
+        flags |= BAD_CLOCK;
+    if (c->dense.domain != DENSE_DOMAIN)
+        flags |= BAD_RESTORE;
+    const bool rejected = r->pi_status & PI_ERROR;
+    if (is_pio(q->kind) && (c->value != (rejected ? r->primer_word : p->pio_word) ||
+        (q->known == REJECT_CONTROL && !rejected)))
+        flags |= BAD_IO;
+    if ((q->known == RECOVERY_EARLY && !rejected) || (q->known == RECOVERY_LATE && rejected))
+        flags |= BAD_RECOVERY;
+    if (q->active && r->pi_dram != DEST + PBC_BYTES)
+        flags |= BAD_PAYLOAD;
+    if (q->kind == CURSOR && ((c->value - c->cart > PBC_BYTES) || (c->value & 1)))
+        flags |= BAD_IO;
+    if ((q->kind == STATUS && (c->value & ~(PI_DMA_ACTIVE | PI_IRQ))) ||
+        (q->kind == RAW_MI && (c->value & ~0x3fu)))
+        flags |= BAD_IO;
     return flags;
 }
 
@@ -274,6 +324,8 @@ static bool visit(const struct plan *plan, unsigned reverse, unsigned phase)
     r->terminal.hi = TICKS_READ();
     r->beam_after = vi[4];
     r->ri_after = ri[0];
+    if (p->version == DENSE_VERSION)
+        r->c.dense.domain = read_domain();
     if (drained)
         acknowledge(r->pi_status);
     r->ack_status = pi[REG_STATUS];
@@ -289,6 +341,8 @@ static bool visit(const struct plan *plan, unsigned reverse, unsigned phase)
         }
     }
     r->flags = verify(r, p);
+    if (p->version == DENSE_VERSION)
+        r->flags |= verify_dense(r, p);
     p->flags |= r->flags;
     return drained && r->c.done;
 }
@@ -357,6 +411,8 @@ static unsigned cases(struct plan *plan)
     return n;
 }
 
+#include "pi_pbus_recovery.inc"
+
 static void pi_pbus_collision(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -371,8 +427,9 @@ static void pi_pbus_collision(struct accu_result *result)
     memset(p, 0, offsetof(struct packet, rows));
     p->elapsed = TICKS_READ();
     p->magic = MAGIC;
-    p->version = 2;
     p->profile = accu_test_argument();
+    const bool dense = p->profile == DENSE_FORWARD || p->profile == DENSE_REVERSE;
+    p->version = dense ? DENSE_VERSION : 2;
     p->stride = sizeof *p->rows;
     p->code = (uintptr_t)CODE;
     p->source_pc = p->code + 4 * (pbc_source - pbc_start);
@@ -420,7 +477,9 @@ static void pi_pbus_collision(struct accu_result *result)
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | (DEST - 16)), ACCU_pbc_payload_BYTES);
     accu_install_code(CODE, pbc_start, 4 * (pbc_end - pbc_start));
 
-    if (p->profile == ACCU_RECIPROCAL_FORWARD || p->profile == ACCU_RECIPROCAL_REVERSE) {
+    if (dense) {
+        dense_recovery(p);
+    } else if (p->profile == ACCU_RECIPROCAL_FORWARD || p->profile == ACCU_RECIPROCAL_REVERSE) {
         struct plan plan[MAX_CASES];
         const unsigned n = cases(plan);
         if (!n) {
@@ -456,6 +515,6 @@ static void pi_pbus_collision(struct accu_result *result)
 
 ACCU_TEST_TABLE(accu_pi_pbus_collision_tests) = {
     {ID, "pi.pbus-pio-dma", pi_pbus_collision, .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI,
-     .meta = &accu_meta_reciprocal_scope},
+     .meta = &accu_meta_4034},
     {0},
 };
