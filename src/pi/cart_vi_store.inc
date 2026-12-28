@@ -104,7 +104,7 @@ static bool cvs_cart(uint32_t *rom, uint32_t *bias, const uint32_t *blocks, unsi
     return true;
 }
 
-static unsigned cvs_inspect(struct cvs_row *r, unsigned origin, unsigned phase, unsigned writes)
+static unsigned cvs_inspect_state(struct cvs_row *r, unsigned origin, unsigned phase, unsigned writes)
 {
     const struct cvs_work *const w = &r->w;
     const uint32_t *const s = w->stamps;
@@ -120,9 +120,6 @@ static unsigned cvs_inspect(struct cvs_row *r, unsigned origin, unsigned phase, 
         r->sp[0] != r->sp[1] || (r->sp[0] & 13) != 1)
         return BAD_IRQ;
 
-    for (unsigned i = 0; i < CVS_PAIRS; ++i)
-        if (w->reads[i] != w->expected[i])
-            return BAD_SAMPLE;
     for (unsigned i = 0; i < CVS_WORDS; ++i) {
         const bool written = i >= CPW_GUARDS && i < CPW_GUARDS + CVS_PAIRS &&
                              (writes & (1u << (i - CPW_GUARDS)));
@@ -130,6 +127,17 @@ static unsigned cvs_inspect(struct cvs_row *r, unsigned origin, unsigned phase, 
         if (r->settled[i] != expect)
             return BAD_SAMPLE;
     }
+    return 0;
+}
+
+static unsigned cvs_inspect(struct cvs_row *r, unsigned origin, unsigned phase, unsigned writes)
+{
+    const unsigned state = cvs_inspect_state(r, origin, phase, writes);
+    if (state)
+        return state;
+    for (unsigned i = 0; i < CVS_PAIRS; ++i)
+        if (r->w.reads[i] != r->w.expected[i])
+            return BAD_SAMPLE;
     return 0;
 }
 

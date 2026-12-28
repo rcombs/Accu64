@@ -61,6 +61,8 @@ overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 # Fix the shared PI DragonFS at 0x6c4d0 so its payload begins at 0x6c6d0
 # and the first aligned cartridge page remains 0x6c800 as in PCS1.
 pi_serial_dfs_offset := 439504
+# Page-aligned copied caller and cartridge bodies, after the PI DFS and symbols.
+cart_load_rom_offset := 524288
 cart_write_probe_offset := 1048320
 overlay_rom_offset := 1048576
 # Leave room for every 16-bit test ID before the fixed memtest image.
@@ -106,7 +108,7 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by RDK IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin build/memtest64.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py tools/rom.mk $(N64_ROM_HEADER) build/elf_compression $(rom_extra_input) $(rom_batch_config)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin build/cart_load_odd.bin build/memtest64.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py tools/rom.mk $(N64_ROM_HEADER) build/elf_compression $(rom_extra_input) $(rom_batch_config)
 	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	python3 tools/check_rsp_branch_layout.py $(N64_OBJDUMP) $<
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
@@ -115,6 +117,7 @@ accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/p
 	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
 	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ $(rom_first_file) \
 	    --offset $(pi_serial_dfs_offset) build/pi_serial.dfs --align 8 $<.sym \
+	    --offset $(cart_load_rom_offset) build/cart_load_odd.bin \
 	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin \
 	    $(rom_late_elf) \
@@ -127,6 +130,9 @@ accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/p
 build/boot-padding.bin:
 	@mkdir -p $(@D)
 	python3 -c 'import sys; sys.stdout.buffer.write(bytes(16))' > $@
+
+build/cart_load_odd.bin: build/cart_load_odd_program.o tools/rom.mk
+	$(N64_OBJCOPY) -O binary -j .rodata.cart_load_odd_image $< $@
 
 # Test 1292 and its adjacent guard use a dedicated zero-filled slot.
 build/pi_cart_probe.bin: Makefile
@@ -284,6 +290,7 @@ build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes) -DMEMTEST6
 build/boot_entry.o: ASFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
 build/main.o: CFLAGS += -DACCU_BATCH_CONFIG_ROM_OFFSET=$(batch_config_rom_offset)
 
+build/vi_compare_sample.o: CFLAGS += -DACCU_CLO_ROM_OFFSET=$(cart_load_rom_offset)
 build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
 build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4

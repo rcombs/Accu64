@@ -1521,8 +1521,56 @@ in enclosing CPU clocks and the entry, body and return Count
 intervals.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 ctp1.z64 2471 10
+python3 -B tools/scope_mailbox.py select accu64.z64 ctp1.z64 2471 0a
 python3 -B tools/check_cart_sp_turn_gap.py cold-a/mailbox.bin cold-b/mailbox.bin --json
+```
+
+### Odd PI LAT load sampling and return
+
+**#2471 CLO1** uses selectors `0x0c` and `0x0d` for the no-store
+arms in reciprocal order. MI_VERSION, VI_CONTROL, a seeded word in
+halted SP DMEM, and the advancing DPC_CLOCK each have a register
+sham. The store slot is a NOP. The LW or sham moves from
+word 3 to word 4, either followed immediately by a use of the result
+or by an independent register move with the same destination. Cached
+bodies at LAT `0x40` supply the instruction-delivery control. Selectors
+`0x0e` and `0x0f` repeat the independent arms at LAT `0x40` and `0x41`
+with and without the IMEM SW, across gaps of zero, one or two NOPs.
+[VR4300 User’s Manual §4.3, load delay](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Each cartridge body begins at offset zero in its 512-byte PI page.
+The two inside Count taps and the return stay at the same offsets.
+The copied caller warms the full instruction path and live reference
+lines before acquiring a rising RI BANK bracket with refresh enabled,
+VI stopped and SP halted. It takes both DPC_CLOCK references at the
+same cached PC and Count half at phase four relative to the calibrated
+DPC Count origin. The first reference finishes before the separate six-phase
+opening gate. The second follows the closing triplet and RI check.
+The packet retains both references, the Count half witnesses and the
+body result and consumer registers. The references normalize a body
+CLOCK sample into half CPU clocks and bracket it with the reference
+read duration and tick quantization. Keep that aperture when
+interpreting close sample projections.
+
+The timing grade covers NTSC with Expansion Pak, direct SummerCart64
+boot and firmware `00020014` revision 2. On this setup the independent
+cartridge LW costs 21/24 CPU clocks on VI and CLOCK, 27/30 on DMEM,
+and 9/12 on MI for even/odd LAT. The neighboring LW position preserves
+these totals. A dependent consumer adds three clocks to even-LAT
+cartridge MI and one clock to every cached load.
+
+The guest checks the reference progression and aperture, readback,
+consumer, neighboring IMEM guards, BANK intersection, stopped beam,
+PI tuples and restoration. It scores the enclosing call duration,
+matched load costs and normalized CLOCK projections at each realized
+phase. The decoder reports paired differences in
+CPU clocks and the CLOCK projections and apertures in half CPU clocks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 clo-forward.z64 2471 0c
+python3 -B tools/check_cart_load_odd.py cold-forward/mailbox.bin cold-reverse/mailbox.bin --json
 ```
 
 ### FST1 store width and cartridge fetch handoff

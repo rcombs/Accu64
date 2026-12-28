@@ -297,6 +297,7 @@ static bool cpw_rom_matches(uint32_t offset)
 #include "cart_data_store.inc"
 #include "cart_vi_store.inc"
 #include "cart_sp_turn_gap.inc"
+#include "cart_load_odd.inc"
 
 static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
 {
@@ -315,6 +316,10 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
     }
     if (profile == CGT_FORWARD || profile == CGT_REVERSE || profile == CTP_FORWARD || profile == CTP_REVERSE) {
         cgt_run(result, profile);
+        return;
+    }
+    if (profile >= CLO_FORWARD && profile <= CLO_STORE_REVERSE) {
+        clo_run(result, profile);
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
@@ -399,6 +404,8 @@ static const struct accu_parameter_range cpw_ranges[] = {
     {CWM_FORWARD, CWM_REVERSE, 1, "VI read and independent store masks in forward or reverse order"},
     {CGT_FORWARD, CGT_REVERSE, 1, "SP store and PI LAT with following read in forward or reverse order"},
     {CTP_FORWARD, CTP_REVERSE, 1, "SP store with zero to four NOPs before a cartridge-issued load"},
+    {CLO_FORWARD, CLO_REVERSE, 1, "Odd PI LAT load return, opcode position and integer dependency"},
+    {CLO_STORE_FORWARD, CLO_STORE_REVERSE, 1, "Odd PI LAT load return with a preceding IMEM store"},
 };
 static const struct accu_parameters cpw_parameters = {
     .ranges = cpw_ranges, .range_count = sizeof cpw_ranges / sizeof *cpw_ranges,

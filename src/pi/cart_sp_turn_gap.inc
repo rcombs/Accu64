@@ -124,6 +124,20 @@ static void cgt_visit(struct cgt_packet *p, unsigned cell, struct cgt_body body)
     p->flags |= r->flags;
 }
 
+static bool cgt_prepare_video(uint32_t video[5], uint32_t *mi_version, uint32_t *origin)
+{
+    if (!quiet() || (*PI_STATUS & 15) || !accu_probe_quiet_ntsc_video() ||
+        !quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE))
+        return false;
+
+    vi[2] = cvs_video[4];
+    for (unsigned i = 0; i < CVS_REGS - 1; ++i)
+        video[i] = *(volatile uint32_t *)(uintptr_t)cvs_regs[i];
+    *mi_version = *(const volatile uint32_t *)(uintptr_t)cgt_source[CGT_MI];
+    return !memcmp(video, cvs_video, sizeof cvs_video) && !vi[9] && vi[10] == CVS_EMPTY &&
+           *mi_version == CGT_MI_VALUE && accu_rdp_entry_phase(origin);
+}
+
 static void cgt_run(struct accu_result *result, unsigned profile)
 {
     struct cgt_packet *const p = &CGT_PACKET;
@@ -151,19 +165,8 @@ static void cgt_run(struct accu_result *result, unsigned profile)
     cpw_pi_timing(p->original);
     accu_on_cleanup(cgt_restore);
     accu_after_cleanup(cgt_capture);
-    if (!quiet() || (*PI_STATUS & 15) || !accu_probe_quiet_ntsc_video() ||
-        !quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE)) {
-        p->flags = BAD_SETUP;
-        return;
-    }
-
-    vi[2] = cvs_video[4];
-    for (unsigned i = 0; i < CVS_REGS - 1; ++i)
-        p->vi_live[i] = *(volatile uint32_t *)(uintptr_t)cvs_regs[i];
-    p->mi_version = *(const volatile uint32_t *)(uintptr_t)cgt_source[CGT_MI];
     const unsigned bytes = 4 * (cvs_runner_end - cvs_runner);
-    if (bytes > CPW_COPY_OFF || memcmp(p->vi_live, cvs_video, sizeof cvs_video) ||
-        vi[9] || vi[10] != CVS_EMPTY || p->mi_version != CGT_MI_VALUE || !accu_rdp_entry_phase(&p->origin)) {
+    if (bytes > CPW_COPY_OFF || !cgt_prepare_video(p->vi_live, &p->mi_version, &p->origin)) {
         p->flags = BAD_SETUP;
         return;
     }

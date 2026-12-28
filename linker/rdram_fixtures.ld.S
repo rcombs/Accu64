@@ -11,6 +11,7 @@ SECTIONS {
         *(.accu64_guarded_call.text)
         *(.accu64_failure_export.text)
         *(.accu64_replay.text)
+        *(.accu64_scope_score.text)
     } :main
 }
 INSERT AFTER .sdata;
