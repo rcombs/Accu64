@@ -53,11 +53,14 @@ load train before bracketing the launch scanline, 32 lines beyond
 the requested warmup line. The warmed sampler reads RI at +384 Count
 and targets the offer at +512 Count. The second arm waits for the
 same scanline with the first arm's BANK parity before launching.
-Stock refresh remains enabled, and the original paired timing bounds
-apply. The gate covers both arm orders and both extrema (#870 and
-#871). Matching the sampled parity does not establish the exact time
-since refresh. The 128-coordinate SI group (#830–835) retains the
-original warmup sequence and reports timing observations.
+Stock refresh remains enabled. The load train spans many refresh
+periods, and two offers on the same scanline and BANK parity can still
+have different refresh ages. Both arm orders contribute to the paired
+timing observations (#870 and #871). Each visit checks device overlap,
+completion, the final CPU pointer, and all 16 SI destination words.
+Any failed check invalidates the cohort. The 128-coordinate SI group
+(#830–835) retains its original warmup sequence and reports timing
+observations.
 
 ### VI and AI paired timing packet
 
@@ -117,8 +120,8 @@ their costs cannot simply be summed to predict these results.
 The original full and fast USB batches took about 42.6 and 25.5 seconds respectively,
 before fast mode also omitted long-buffer audio observations (see [AI](ai.md)).
 Current builds select the shorter streaming cohorts in both batch modes.
-The paired delta extrema from Default cohorts are scored on NTSC with
-8 MiB, along with the absolute VI-plus-AI extrema described above.
+The paired delta extrema from the other Default cohorts are scored on
+NTSC with 8 MiB, along with the absolute VI-plus-AI extrema described above.
 The full PI, SI and refresh-anchored on-demand cohorts report observations.
 
 IDs 848–850 report the maximum edge-detection width, minimum starting-phase

@@ -2,6 +2,22 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Short SI paired timing
+
+Warm ALL on original NTSC hardware measured −313 Count in #870
+against its −310 floor. That pair combined the longest control
+(112,229 Count) with the shortest SI treatment (111,916 Count).
+The stock resident image and test overlays match the passing main
+build after aligning the displayed revision.
+
+A same-boot diagnostic kept all 32 visits and timestamped the next
+refresh BANK transition after the devices had drained. All 16 pairs
+matched BANK parity at the scheduled scanline. One pair still had
+separate offer-age brackets projected onto the stock refresh period.
+The two elapsed extrema remain observations in #870 and #871.
+The original overlap, completion, CPU pointer, and SI payload checks
+still apply to every visit in both arm orders.
+
 ## VI and AI offer phase
 
 The first DWO1 release candidate measured −47 Count in #810 in both

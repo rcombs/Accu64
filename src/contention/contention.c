@@ -58,6 +58,7 @@ static const uint8_t short_phases[][SHORT_PHASES] = {
     {0, 3, 6, 9, 18, 23, 28, 31}, /* refresh-anchored SP */
 };
 enum { SHORT_PROFILES = sizeof short_phases / sizeof *short_phases,
+       SHORT_SI_PROFILE = PROFILE_COUNT + 1,
        COHORTS = PROFILE_COUNT + SHORT_PROFILES };
 static bool batch;
 /* Keep these private buffers outside the early layout used by the
@@ -471,7 +472,7 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
 {
     static const int16_t bounds[COHORTS][2] = {
         [0] = {570, 760}, [1] = {-32, 96}, [2] = {-72, 64}, [3] = {-245, -70},
-        [PROFILE_COUNT] = {-120, 110}, [PROFILE_COUNT + 1] = {-280, 380},
+        [PROFILE_COUNT] = {-120, 110},
         [PROFILE_COUNT + 2] = {-55, 55}, [PROFILE_COUNT + 3] = {-260, -70},
     };
     const bool calibrated = get_tv_type() == TV_NTSC && get_memory_size() == 0x800000;
@@ -481,14 +482,14 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
          * without using the observed beam phase as a sharp classifier. */
         accu_exact(r, 0, 0);
         accu_timing_check(r, (int32_t)value, VI_AI_SPAN_MIN, VI_AI_SPAN_MAX);
-    } else if (calibrated && (metric == 4 || metric == 5) &&
+    } else if (calibrated && index != SHORT_SI_PROFILE && (metric == 4 || metric == 5) &&
                (index < 4 || index >= PROFILE_COUNT)) {
-        /* The unanchored short SI grid reached -303 Count on the
-         * console before grading and -300 with the -280 floor. */
-        const int lower = index == PROFILE_COUNT + 1 && metric == 4 ? -310 : bounds[index][0];
         accu_exact(r, 0, 0);
-        accu_timing_check(r, (int32_t)value, lower, bounds[index][1]);
+        accu_timing_check(r, (int32_t)value, bounds[index][0], bounds[index][1]);
     } else {
+        /* The short SI gate matches a scanline and BANK parity. The
+         * relative refresh age can still differ across the long trains.
+         * Every visit must pass its overlap and payload checks. */
         accu_observe(r, value);
     }
 }
@@ -508,7 +509,7 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     const bool matched_offers = p->matched_offers || (short_run && (p->treatment & SI));
     const bool vi_ai = profile == VI_AI_PROFILE;
     const bool capture = vi_ai && metric == 4 && accu_test_argument() == 1;
-    const bool short_si = index == PROFILE_COUNT + 1;
+    const bool short_si = index == SHORT_SI_PROFILE;
     if (batch && cohorts[index].valid) { *r = cohorts[index].metrics[metric]; return; }
     if (capture) vi_ai_begin();
     if (!claim(r, p)) { remember(index, r); return; }
@@ -599,7 +600,7 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     X(824, 4, "vi-rdp-ai-pi") X(830, 5, "vi-rdp-ai-si") \
     X(836, 6, "vi-rdp-ai-lock") X(842, 7, "vi-rdp-ai-sp-lock")
 #define SHORT_PROFILES_TABLE(X) \
-    X(860, PROFILE_COUNT, "vi-rdp-ai-pi.short") X(866, PROFILE_COUNT + 1, "vi-rdp-ai-si.short") \
+    X(860, PROFILE_COUNT, "vi-rdp-ai-pi.short") X(866, SHORT_SI_PROFILE, "vi-rdp-ai-si.short") \
     X(872, PROFILE_COUNT + 2, "vi-rdp-ai-lock.short") X(878, PROFILE_COUNT + 3, "vi-rdp-ai-sp-lock.short")
 #define FULL_PHASES(X) \
     X(848, 6, "vi-rdp-ai") X(851, 7, "vi-rdp-ai-sp")
@@ -719,8 +720,8 @@ ACCU_TEST_TABLE(accu_contention_tests) = {
     {866 +1, "mix." "vi-rdp-ai-si.short" ".control.max", mix_866_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {866 +2, "mix." "vi-rdp-ai-si.short" ".test.min", mix_866_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {866 +3, "mix." "vi-rdp-ai-si.short" ".test.max", mix_866_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {866 +4, "mix." "vi-rdp-ai-si.short" ".delta.min", mix_866_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {866 +5, "mix." "vi-rdp-ai-si.short" ".delta.max", mix_866_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {866 +4, "mix." "vi-rdp-ai-si.short" ".delta.min", mix_866_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {866 +5, "mix." "vi-rdp-ai-si.short" ".delta.max", mix_866_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {872, "mix." "vi-rdp-ai-lock.short" ".control.min", mix_872_0, 1, .flags = ACCU_TEST_QUIET},
     {872 +1, "mix." "vi-rdp-ai-lock.short" ".control.max", mix_872_1, 1, .flags = ACCU_TEST_QUIET},
     {872 +2, "mix." "vi-rdp-ai-lock.short" ".test.min", mix_872_2, 1, .flags = ACCU_TEST_QUIET},
