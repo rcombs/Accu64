@@ -1573,6 +1573,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 clo-forward.z64 2471 0c
 python3 -B tools/check_cart_load_odd.py cold-forward/mailbox.bin cold-reverse/mailbox.bin --json
 ```
 
+### Cartridge load at the cached return
+
+**#2471 CLO1** selectors `0x10` and `0x11` move the return around
+the same word-3 LW or register sham. Each body starts at offset zero
+in its PI page. The controls run the original stream, put LW in the
+JR delay slot, place it immediately before JR, or put one independent
+instruction between LW and JR. A fifth arm repeats the delay-slot
+case with JR aimed at two more instructions in the same cartridge
+page before returning to RAM. VI_CONTROL, DMEM, MI_VERSION and
+DPC_CLOCK use the same matrix at LAT `0x40` through `0x43`. The cached
+cohort covers the original stream and the three direct return forms.
+
+The shortened bodies jump to a warmed RAM pad. Its first Count
+stamp records the landing, and independent padding holds the
+executed body and pad length at twelve instructions. The wrapper
+warms the pads and fixes the independent consumer before launch.
+The guarded DPC origin, both exterior CLOCK reads, and the six
+opening phases use the same sampler as the original scope. A
+fresh rising RI BANK bracket bounds the full enclosing window
+with empty scanout and a halted RSP. The grade checks each
+enclosing duration, matched load cost, CLOCK projection and cached
+pad duration. A failed reference, including a cached reference,
+is a setup failure. [VR4300 User’s Manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The decoder keeps the normalized CLOCK sample and its aperture
+separate from completion. Its signed comparisons use the
+register sham at the same return placement to account for the
+changed instruction path.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 clo-edge.z64 2471 10
+python3 -B tools/check_cart_load_odd.py edge-forward/mailbox.bin edge-reverse/mailbox.bin --json
+```
+
 ### FST1 store width and cartridge fetch handoff
 
 **#2511 FST1** uses CPW1's warmed cached caller and RI opening.
