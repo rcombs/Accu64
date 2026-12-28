@@ -1777,6 +1777,7 @@
     {"id": 4053, "name": "mi.return-edge-separation (half CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4054, "name": "pi.runtime-word-slopes (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4055, "name": "pi.odd-latency-sp-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 4056, "name": "cpu.sp-store-count-publication (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 4056, "name": "cpu.sp-store-count-publication (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4057, "name": "cpu.physical-reset-witness", "flags": 17, "on_demand": true, "expansion": false, "observation": false}
   ]
 }

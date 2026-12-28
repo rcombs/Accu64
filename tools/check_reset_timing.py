@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Decode RIT1 application watch and attended warm-reset witnesses."""
+
+import argparse
+import json
+from pathlib import Path
+from struct import Struct
+
+from scope_mailbox import decode as decode_mailbox
+
+PACKET = Struct(">4s49I")
+MASK = 0xffffffff
+STAGES = ("wait-timeout", "pre-nmi-only", "warm-entry", "application-watch")
+
+
+def elapsed(end, start):
+    return (end - start) & MASK
+
+
+def decode(raw):
+    mailbox = None
+    if raw.startswith(b"ASMB"):
+        mailbox, raw = decode_mailbox(raw)
+    (magic, version, profile, reset, stage, failed, flags, sp, busy, vi, ri, status,
+     error_epc, watch_lo, watch_hi, poll_start, poll_end, period, budget, ipl3_magic,
+     first, before, after, elf, watch_start, watch_end, watch_site, watch_read,
+     watch_vector, watch_restored, *tail) = PACKET.unpack(raw)
+    if (magic != b"RIT1" or version != 1 or profile not in (1, 2, 3) or stage >= len(STAGES)
+            or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
+        raise ValueError("Invalid RIT1 packet or selector")
+    trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
+    (cookie, nonce, inverse, version, armed_profile, begin, negative, positive, cause,
+     a, inv_a, b, inv_b, state, guard, armed_watch) = tail[4:]
+    valid = (cookie == 0x524954a5 and bool(nonce) and inverse == (nonce ^ MASK)
+             and version == 1 and armed_profile == profile and guard == (0xa52d78a5 ^ nonce))
+    checkpoints = [c for c, inv in ((a, inv_a), (b, inv_b))
+                   if inv == (c ^ MASK) and elapsed(c, positive) < budget]
+    latest = max(checkpoints, key=lambda c: elapsed(c, positive)) if checkpoints else None
+    return dict(profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
+                sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
+                watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
+                period=period, budget=budget,
+                ipl3=dict(magic=ipl3_magic, first=first, before_count_reset=before,
+                          after_count_reset=after, elf_first=elf,
+                          from_latest_checkpoint=elapsed(first, latest) if latest is not None else None),
+                application_watch=dict(start=watch_start, end=watch_end, target=watch_site,
+                                       read=watch_read, vector=watch_vector, restored=watch_restored,
+                                       trap=trap, handler_from_open=elapsed(trap["first_count"], watch_start)),
+                retained=dict(cookie=cookie, valid_cookie=valid, nonce=nonce, entered=begin, state=state,
+                              negative=negative, positive=positive, cause=cause,
+                         pre_nmi_bracket=elapsed(positive, negative) if state == 2 else None,
+                         callback_epc=negative if state == 3 else None,
+                              checkpoint_words=[[a, inv_a], [b, inv_b]], latest_checkpoint=latest,
+                              watch_lo=armed_watch, guard=guard),
+                result=mailbox["result"] if mailbox else None)
+
+
+def check(packet, nonce):
+    if packet["failed"] or packet["result"] not in (None, [1, 0, 0, 0]):
+        raise ValueError(f"RIT1 guest reported {packet['failed']:#x} at {packet['stage']}")
+    if packet["profile"] == 3:
+        app = packet["application_watch"]
+        if (packet["stage"] != "application-watch" or not app["restored"]
+                or app["vector"] != 0x80000180 or app["target"] != app["trap"]["epc"]
+                or app["trap"]["cause"] & 0x8000007c != 0x5c
+                or app["trap"]["status"] & 0x00400006 != 2
+                or app["read"] != packet["sp"]
+                or app["handler_from_open"] > elapsed(app["end"], app["start"])):
+            raise ValueError("RIT1 application watch failed a guard")
+        return
+    retained = packet["retained"]
+    sdk = packet["profile"] == 2
+    if (not retained["valid_cookie"] or retained["state"] != (3 if sdk else 2)
+            or not retained["cause"] & 0x1000
+            or not sdk and (not retained["pre_nmi_bracket"] or retained["pre_nmi_bracket"] > 32)
+            or nonce is not None and retained["nonce"] != nonce):
+        raise ValueError("RIT1 did not confirm the guarded PRE-NMI generation")
+    if packet["profile"] == 1 and (packet["stage"] != "warm-entry" or packet["reset"] != 1):
+        raise ValueError("RIT1 did not confirm a warm application entry")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", type=Path)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--nonce", type=lambda value: int(value, 16))
+    args = parser.parse_args()
+    packet = decode(args.packet.read_bytes())
+    print(json.dumps(packet, indent=2))
+    if args.check:
+        check(packet, args.nonce)
+
+
+if __name__ == "__main__":
+    main()

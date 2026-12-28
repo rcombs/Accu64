@@ -1,0 +1,24 @@
+#ifndef ACCU64_RESET_TIMING_LAYOUT_H
+#define ACCU64_RESET_TIMING_LAYOUT_H
+
+/* The 64-byte application NMI buffer below the IPL3 clear at +0x400. */
+#define RIT_RETAIN 0xa000031c
+#define RIT_BEGIN 20
+#define RIT_NEGATIVE 24
+#define RIT_POSITIVE 28
+#define RIT_CAUSE 32
+#define RIT_SAMPLE_A 36
+#define RIT_SAMPLE_B 44
+#define RIT_STATE 52
+#define RIT_PRENMI 2
+#define RIT_PRENMI_SDK 3
+#define RIT_IP4 0x1000
+#define RIT_PERIOD 128
+
+#define RIT_WAIT_CODE 0x801a0000
+#define RIT_WATCH_LOAD 0x801a0400
+#define RIT_WATCH_HANDLER 0x801a0480
+#define RIT_WATCH_SAMPLE 0xa01a0500
+#define RIT_VECTOR 0x80000180
+
+#endif

@@ -1,0 +1,293 @@
+#include "accu64.h"
+#include "boot_ipl3.h"
+#include "flashcart.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+#include "refresh.h"
+#include "reset_timing_layout.h"
+#include "scope_mailbox.h"
+#include "scratch_code.h"
+#include "test_policy.h"
+
+#include <rdk.h>
+#include <stdio.h>
+#include <string.h>
+#include <usb.h>
+
+enum {
+    RIT_ID = 4057, RIT_MAGIC = 0x52495431, /* RIT1 */
+    RIT_COOKIE = 0x524954a5, RIT_TAIL = 0xa52d78a5,
+    RIT_RESET = 1, RIT_SDK_PRENMI, RIT_APPLICATION_WATCH,
+    RIT_ARMED = 1,
+    RIT_TIMEOUT = 0, RIT_PRESS_SEEN, RIT_WARM_ENTRY, RIT_WATCH_RETURN,
+    RIT_BAD_SETUP = 1, RIT_BAD_COOKIE = 2, RIT_BAD_STAGE = 4, RIT_BAD_WATCH = 8,
+    RIT_BAD_RESTORE = 16, RIT_BAD_ANCHOR = 32,
+    RIT_EXCEPTION_MODE = 0x0040001e, RIT_WATCH_CODE = 23 << 2,
+};
+
+struct rit_checkpoint {
+    uint32_t count, inverse;
+};
+
+struct rit_record {
+    uint32_t cookie, nonce, inverse, version, profile;
+    uint32_t begin, negative, positive, cause;
+    struct rit_checkpoint checkpoint[2];
+    uint32_t state, guard, watch_lo;
+};
+
+struct rit_packet {
+    uint32_t magic, version, profile, reset, stage, failed, flags;
+    uint32_t sp, busy, vi, ri, cpu_status, error_epc, watch_lo, watch_hi;
+    uint32_t poll_start, poll_end, period, budget;
+    uint32_t ipl3_magic, ipl3_first, count_before, count_after, elf_count;
+    uint32_t watch_start, watch_end, watch_site, watch_read, watch_vector, watch_restored;
+    uint32_t trap[4];
+    struct rit_record retained;
+};
+
+#define RIT_RECORD (*(volatile struct rit_record *)RIT_RETAIN)
+#define RIT_PACKET (*(struct rit_packet *)ACCU_SCRATCH(probe_packet))
+
+_Static_assert(sizeof(struct rit_record) == 64 && offsetof(struct rit_record, begin) == RIT_BEGIN &&
+               offsetof(struct rit_record, checkpoint) == RIT_SAMPLE_A &&
+               offsetof(struct rit_record, checkpoint[1]) == RIT_SAMPLE_B &&
+               offsetof(struct rit_record, state) == RIT_STATE &&
+               !((RIT_RETAIN + RIT_SAMPLE_A) & 15) &&
+               offsetof(struct rit_packet, retained) == 136 && sizeof(struct rit_packet) == 200,
+               "RIT1 low-memory handoff and export");
+_Static_assert(RIT_WAIT_CODE == ACCU_SCRATCH_BASE + ACCU_semantic_code_OFFSET &&
+               RIT_WATCH_LOAD >= RIT_WAIT_CODE + ACCU_semantic_code_BYTES &&
+               RIT_WATCH_SAMPLE - 0x20000000u + 16 <= ACCU_SCRATCH_BASE + ACCU_semantic_trap_OFFSET,
+               "RIT1 copied application code and handler record fit in scratch");
+
+extern const uint32_t rit_wait[], rit_wait_end[], rit_watch_vector[], rit_watch_load[];
+extern const uint32_t rit_watch_epc[], rit_watch_load_end[], rit_watch_handler[], rit_watch_handler_end[];
+extern void rit_prenmi_callback(void);
+extern volatile uint32_t accu_boot_entry_words[];
+
+static const volatile uint32_t *const rit_sp = (void *)0xa4040010u;
+static const volatile uint32_t *const rit_vi = (void *)0xa4400000u;
+static const volatile uint32_t *const rit_ri = (void *)0xa4700010u;
+
+static uint32_t rit_watch_hi(void)
+{
+    uint32_t hi;
+    __asm__ volatile("mfc0 %0,$19" : "=r"(hi));
+    return hi;
+}
+
+static void rit_write_watch(uint32_t lo, uint32_t hi)
+{
+    __asm__ volatile("mtc0 $zero,$18; mtc0 %1,$19; mtc0 %0,$18; nop; nop; nop"
+                     :: "r"(lo), "r"(hi) : "memory");
+}
+
+static void rit_application_watch(struct rit_packet *p)
+{
+    /* This regular exception rehearsal has the application's vector
+       and a single authored, side-effect-free SP_STATUS read. */
+    if ((p->cpu_status & RIT_EXCEPTION_MODE) || (p->watch_lo & 3u) ||
+        p->busy || (p->sp & 13u) != 1) {
+        p->failed |= RIT_BAD_SETUP;
+        return;
+    }
+    const uintptr_t load_bytes = (rit_watch_load_end - rit_watch_load) * sizeof(uint32_t);
+    const uintptr_t handler_bytes = (rit_watch_handler_end - rit_watch_handler) * sizeof(uint32_t);
+    if (load_bytes > RIT_WATCH_HANDLER - RIT_WATCH_LOAD ||
+        handler_bytes > RIT_WATCH_SAMPLE - 0x20000000u - RIT_WATCH_HANDLER) {
+        p->failed |= RIT_BAD_SETUP;
+        return;
+    }
+    volatile uint32_t *const trap = (void *)RIT_WATCH_SAMPLE;
+    const volatile uint32_t *const backing = UncachedAddr((void *)RIT_VECTOR);
+    uint32_t saved_vector[4], epc;
+    __asm__ volatile("mfc0 %0,$14" : "=r"(epc));
+    C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
+    for (unsigned i = 0; i < 4; ++i) {
+        saved_vector[i] = backing[i];
+        trap[i] = 0;
+    }
+    accu_install_code((void *)RIT_WATCH_LOAD, rit_watch_load, load_bytes);
+    accu_install_code((void *)RIT_WATCH_HANDLER, rit_watch_handler, handler_bytes);
+    accu_install_code((void *)RIT_VECTOR, rit_watch_vector, sizeof saved_vector);
+
+    p->watch_vector = RIT_VECTOR;
+    p->watch_site = RIT_WATCH_LOAD + (rit_watch_epc - rit_watch_load) * sizeof(uint32_t);
+    p->watch_start = C0_COUNT();
+    rit_write_watch(0x04040012u, 0);
+    p->watch_read = ((uint32_t (*)(void))RIT_WATCH_LOAD)();
+    const uint32_t disarmed = C0_WATCHLO();
+    p->watch_end = C0_COUNT();
+
+    rit_write_watch(0, 0);
+    accu_install_code((void *)RIT_VECTOR, saved_vector, sizeof saved_vector);
+    __asm__ volatile("mtc0 %0,$14; nop; nop; nop" :: "r"(epc) : "memory");
+    rit_write_watch(p->watch_lo, p->watch_hi);
+    p->watch_restored = C0_WATCHLO() == p->watch_lo && rit_watch_hi() == p->watch_hi;
+    for (unsigned i = 0; i < 4; ++i) {
+        p->watch_restored &= backing[i] == saved_vector[i];
+        p->trap[i] = trap[i];
+    }
+    C0_WRITE_STATUS(p->cpu_status);
+
+    if ((p->trap[1] & 0x8000007cu) != RIT_WATCH_CODE ||
+        p->trap[2] != p->watch_site || (p->trap[3] & 0x00400006u) != 2 ||
+        p->trap[0] - p->watch_start > p->watch_end - p->watch_start ||
+        (disarmed & 3u) || p->watch_read != p->sp || *rit_sp != p->sp)
+        p->failed |= RIT_BAD_WATCH;
+    if (!p->watch_restored)
+        p->failed |= RIT_BAD_RESTORE;
+    p->stage = RIT_WATCH_RETURN;
+}
+
+static bool rit_cookie(const struct rit_record *record)
+{
+    return record->cookie == RIT_COOKIE && record->version == 1 &&
+           record->nonce && record->inverse == ~record->nonce &&
+           record->guard == (RIT_TAIL ^ record->nonce) &&
+           (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI);
+}
+
+static void rit_consume(struct rit_packet *p)
+{
+    p->stage = RIT_WARM_ENTRY;
+    if (!rit_cookie(&p->retained) || p->retained.profile != p->profile)
+        p->failed |= RIT_BAD_COOKIE;
+    const bool sdk = p->profile == RIT_SDK_PRENMI;
+    if (p->reset != RESET_WARM || p->retained.state != (sdk ? RIT_PRENMI_SDK : RIT_PRENMI) ||
+        !(p->retained.cause & RIT_IP4))
+        p->failed |= RIT_BAD_STAGE;
+    if (!sdk && p->retained.positive - p->retained.negative > 32)
+        p->failed |= RIT_BAD_ANCHOR;
+
+    /* Validate the retained observations separately from clock continuity
+       and from whether IPL3 preserves the NMI's ErrorEPC. */
+    for (unsigned i = 0; i < 2; ++i) {
+        const struct rit_checkpoint *const sample = &p->retained.checkpoint[i];
+        if (sample->inverse == ~sample->count &&
+            sample->count - p->retained.positive < p->budget)
+            p->flags |= 1u << i;
+    }
+    if (p->error_epc >= p->poll_start && p->error_epc < p->poll_end && !(p->error_epc & 3))
+        p->flags |= 4u;
+}
+
+static void rit_arm(struct rit_packet *p)
+{
+    if (usb_getcart() != CART_SC64 || p->busy || (p->sp & 13u) != 1 ||
+        (p->watch_lo & 3u) || (C0_CAUSE() & RIT_IP4) ||
+        !(p->ri & 0x20000u) || p->poll_end - p->poll_start > ACCU_semantic_code_BYTES ||
+        !accu_probe_quiet_ntsc_video()) {
+        p->failed |= RIT_BAD_SETUP;
+        return;
+    }
+    p->vi = *rit_vi;
+    if (p->vi || accu_refresh_devices_busy()) {
+        p->failed |= RIT_BAD_SETUP;
+        return;
+    }
+
+    accu_install_code((void *)RIT_WAIT_CODE, rit_wait, p->poll_end - p->poll_start);
+    C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
+    struct rit_record armed = {
+        .cookie = RIT_COOKIE, .nonce = C0_COUNT() | 1, .version = 1,
+        .profile = p->profile, .state = RIT_ARMED, .watch_lo = p->watch_lo,
+    };
+    armed.inverse = ~armed.nonce;
+    armed.guard = RIT_TAIL ^ armed.nonce;
+    RIT_RECORD = armed;
+    __asm__ volatile("sync" ::: "memory");
+    char ready[64];
+    const int length = snprintf(ready, sizeof ready, "ACCU64/1 RITREADY %u %u %08lx\n",
+                                 RIT_ID, (unsigned)p->profile, (unsigned long)armed.nonce);
+    usb_write(DATATYPE_TEXT, ready, length);
+    if (!accu_sc64_wait_usb_write() || accu_refresh_devices_busy()) {
+        p->failed |= RIT_BAD_SETUP;
+    } else {
+        const bool sdk = p->profile == RIT_SDK_PRENMI;
+        if (sdk) {
+            register_RESET_handler(rit_prenmi_callback);
+            C0_WRITE_STATUS((p->cpu_status & ~0xff01u) | C0_INTERRUPT_PRENMI | 1u);
+        }
+        ((void (*)(unsigned, unsigned))RIT_WAIT_CODE)(p->budget, sdk);
+        if (sdk) {
+            C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
+            unregister_RESET_handler(rit_prenmi_callback);
+        }
+        const bool press = RIT_RECORD.state == (sdk ? RIT_PRENMI_SDK : RIT_PRENMI);
+        p->stage = press ? RIT_PRESS_SEEN : RIT_TIMEOUT;
+        if (!press || !(RIT_RECORD.cause & RIT_IP4))
+            p->failed |= RIT_BAD_STAGE;
+        if (press && !sdk && RIT_RECORD.positive - RIT_RECORD.negative > 32)
+            p->failed |= RIT_BAD_ANCHOR;
+    }
+    p->retained = RIT_RECORD;
+    RIT_RECORD.cookie = 0;
+    C0_WRITE_STATUS(p->cpu_status);
+}
+
+static void reset_timing(struct accu_result *result)
+{
+    /* The physical harness needs the ROM footer. Consume a retained
+       cookie before considering a new arm. */
+    struct accu_scope_selection selection;
+    if (get_tv_type() != TV_NTSC || !accu_scope_read_selection(&selection) ||
+        selection.id != RIT_ID || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
+        selection.parameter != accu_test_argument()) {
+        accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
+        return;
+    }
+    struct rit_packet *const p = &RIT_PACKET;
+    memset(p, 0, sizeof *p);
+    p->magic = RIT_MAGIC;
+    p->version = 1;
+    p->profile = selection.parameter;
+    p->reset = sys_reset_type();
+    p->cpu_status = C0_STATUS();
+    __asm__ volatile("mfc0 %0,$30" : "=r"(p->error_epc));
+    p->watch_lo = C0_WATCHLO();
+    p->watch_hi = rit_watch_hi();
+    p->sp = *rit_sp;
+    p->busy = accu_refresh_devices_busy();
+    p->vi = *rit_vi;
+    p->ri = *rit_ri;
+    p->poll_start = RIT_WAIT_CODE;
+    p->poll_end = RIT_WAIT_CODE + (rit_wait_end - rit_wait) * sizeof(uint32_t);
+    p->period = RIT_PERIOD;
+    p->budget = TICKS_FROM_MS(18000);
+    const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
+    p->ipl3_magic = count->magic;
+    p->ipl3_first = count->first;
+    p->count_before = count->before_reset;
+    p->count_after = count->after_reset;
+    p->elf_count = ((volatile uint32_t *)UncachedAddr(accu_boot_entry_words))[0];
+
+    if (p->profile == RIT_APPLICATION_WATCH) {
+        rit_application_watch(p);
+    } else if (p->reset == RESET_WARM || RIT_RECORD.cookie == RIT_COOKIE) {
+        p->retained = RIT_RECORD;
+        RIT_RECORD.cookie = 0;
+        rit_consume(p);
+    } else {
+        accu_probe_save_video();
+        accu_on_cleanup(accu_probe_restore_video);
+        rit_arm(p);
+    }
+    if (p->stage == RIT_TIMEOUT && p->failed == RIT_BAD_STAGE && rit_cookie(&p->retained))
+        accu_observe(result, p->stage);
+    else
+        accu_exact(result, p->failed, 0);
+    accu_probe_capture(RIT_ID, p, sizeof *p);
+}
+
+static const struct accu_parameter_range reset_range = {1, 3, 1, "Reset poll, reset IRQ, application watch"};
+static const struct accu_parameters reset_parameters = {.ranges = &reset_range, .range_count = 1};
+const struct accu_test_meta accu_meta_4057 = {.parameters = &reset_parameters};
+
+ACCU_TEST_TABLE(accu_reset_timing_tests) = {
+    ACCU_ON_DEMAND(RIT_ID, "cpu.physical-reset-witness", reset_timing,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4057),
+    {0},
+};
