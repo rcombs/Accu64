@@ -24,6 +24,8 @@ iwr_handler:
     sw      $k0,IWR_H_CAUSE($t7)
     mfc0    $t4,$14
     mfc0    $t3,$12
+    .globl iwr_previous_slot
+iwr_previous_slot:
     nop
     sw      $t4,IWR_H_EPC($t7)
     sw      $t3,IWR_H_STATUS($t7)
@@ -48,8 +50,12 @@ iwr_resume_op:
     addiu   $t4,$t4,0               /* Reissue; the pure-return visitor adds four. */
     mtc0    $t4,$14
     mtc0    $t8,$18
+    .globl iwr_rearm_slot
+iwr_rearm_slot:
     move    $t8,$zero
     addiu   $t7,$t7,IWR_HIT_BYTES
+    .globl iwr_tail_slot
+iwr_tail_slot:
     sync
     /* Keep RIT1's four intervening instructions before ERET in every arm. */
     mfc0    $k1,$9
@@ -71,7 +77,43 @@ iwr_close_op:
     nop
     eret
      nop
+    /* Each padded visitor uses the same ERET PC. The installer positions
+       the four-opcode closing sequence within this NOP runway. */
+    .balign 32
+    .globl iwr_tail, iwr_tail_ops, iwr_save_previous, iwr_keep_rearm, iwr_train_route
+iwr_tail:
+    .rept IWR_RETURN_PAD+4
+    nop
+    .endr
+    sync
+    eret
+     nop
+iwr_train_route:
+    bnez    $t3,iwr_tail
+     move   $t8,$zero
+    /* The second hit keeps its uncontended observer schedule and an
+       uncached closing store in every first-slot treatment. */
+    lui     $t3,0x2000
+    or      $a3,$a3,$t3
+    sync
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,0($a3)
+    sync
+    eret
+     nop
 iwr_handler_end:
+
+iwr_tail_ops:
+    mfc0    $k1,$9
+    nop
+    move    $t5,$k1
+    sw      $k1,0($a3)
+iwr_save_previous:
+    sw      $t5,IWR_H_PREVIOUS_LEAVE($t7)
+iwr_keep_rearm:
+    move    $t3,$t8
 
     .globl iwr_reg_close, iwr_skip_resume, iwr_store, iwr_nop
 iwr_reg_close:
@@ -91,7 +133,7 @@ iwr_launch:
     lui     $t0,IWR_VECTOR>>16
     cache   0x14,(IWR_VECTOR&0xffff)($t0)
     lui     $t0,IWR_HANDLER>>16
-    .irp off,0,32,64,96,128,160,192,224
+    .irp off,0,32,64,96,128,160,192,224,256,288,320,352
     cache   0x14,((IWR_HANDLER&0xffff)+\off)($t0)
     .endr
     .irp off,0,32,64,96,128,160,192,224,256,288,320,352
@@ -118,10 +160,22 @@ iwr_launch:
     mtc0    $t6,$18
     nop
     nop
-    beqz    $t5,1f
+    lui     $t3,IWR_LAUNCH>>16
+    ori     $t3,$t3,(IWR_LAUNCH&0xffff)+(.Liwr_runway-iwr_launch)+20
+    sll     $t5,$t5,2
+    subu    $t3,$t3,$t5
+    jr      $t3
      nop
+.Liwr_runway:
+    .rept 5
     nop
-1:
+    .endr
+    /* Three CPU clocks distinguish the launch stamp's Count half.
+       Keep both stamps in registers until after the final marker. */
+    mfc0    $v0,$9
+    nop
+    nop
+    mfc0    $v1,$9
     jr      $t9
      nop
     .org iwr_launch + (IWR_ABORT - IWR_LAUNCH)
@@ -149,6 +203,18 @@ iwr_launch_end:
     sw      $k1,IWR_LEAVE($a2)
     sw      $t3,IWR_CACHED($a2)
     sw      $t4,IWR_BACKING($a2)
+    sw      $v0,IWR_LAUNCH_FIRST($a2)
+    sw      $v1,IWR_LAUNCH_SECOND($a2)
+    addiu   $t3,$a2,IWR_HIT0+2*IWR_HIT_BYTES
+    bne     $t7,$t3,.Liwr_finish\@
+     lui    $t3,0x2000
+    or      $t4,$a3,$t3
+    xor     $t3,$t4,$t3
+    lw      $t3,-32($t3)
+    lw      $t4,-32($t4)
+    sw      $t3,IWR_FIRST_CACHED($a2)
+    sw      $t4,IWR_FIRST_BACKING($a2)
+.Liwr_finish\@:
     jr      $ra
      nop
     .endm
@@ -161,6 +227,22 @@ iwr_site:
     lw      $t2,0($a0)
     iwr_end
 iwr_leaf_end:
+
+    .balign 32
+    .globl iwr_gap_leaf, iwr_gap_slot, iwr_gap_site, iwr_gap_leaf_end
+iwr_gap_leaf:
+    lui     $t2,IWR_REGISTER_SEED>>16
+    ori     $t2,$t2,IWR_REGISTER_SEED&0xffff
+    move    $k1,$zero
+iwr_gap_slot:
+    nop
+    nop
+    nop
+    mfc0    $t0,$9
+iwr_gap_site:
+    lw      $t2,0($a0)
+    iwr_end
+iwr_gap_leaf_end:
 
     .macro train name,gap
     .balign 32

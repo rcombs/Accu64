@@ -1779,6 +1779,6 @@
     {"id": 4055, "name": "pi.odd-latency-sp-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4056, "name": "cpu.sp-store-count-publication (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4057, "name": "cpu.physical-reset-witness", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
-    {"id": 4058, "name": "cpu.imem-watch-return-brackets", "flags": 16385, "on_demand": true, "expansion": false, "observation": false}
+    {"id": 4058, "name": "cpu.imem-watch-return-brackets (Count)", "flags": 16385, "on_demand": true, "expansion": false, "observation": false}
   ]
 }
