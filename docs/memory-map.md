@@ -2614,6 +2614,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sca1-reverse.z64 1457 50
 python3 -B tools/check_ifetch_sp_strobe.py forward/raw.bin reverse/raw.bin --check --json
 ```
 
+#### Count publication after a halted-SP store
+
+SCP2 (#4056) holds the target `MFC0 Count` at
+`0xa4000840` or `0xa4001840`. A single DMEM `SW` or
+matched OR is zero, one or two independent instructions
+earlier. The last intervening instruction is the same checksum
+`ADDU` used by SOR1 when the gap is nonzero. The next slot
+either copies Count, copies an unrelated register with the
+same opcode, or begins the two independent ADDIUs from SOR1.
+The caller saves the immediate consumer result and the eventual
+MFC0 destination separately after the closing Count triplet.
+
+The branch crossover moves the untaken BNE from the third
+slot after MFC0 to the fifth. It keeps the same total length
+and positions of the surrounding data operations. The original
+SOR1 store-only loop keeps its branch and one- and four-trip
+durations. A control replaces the earlier interior MFC0 with
+an ALU instruction at the same PC. All arms use the ordinary
+ROM header and no timed cartridge access.
+
+Selectors `0x01` and `0x02` run 528 visits in opposite
+orders. The 192-visit Default subset retains both SP banks,
+all six DPC-origin phases, the immediate Count copy at all
+three store gaps, and each one-slot-gap successor. It also
+retains the late-branch ADDIU pair and both one-trip SOR1
+lead-in controls. Each SW/OR pair shares a feasible rising
+RI BANK aperture. An independent post-body BANK sample
+checks that the complete closing triplet is inside the quiet
+refresh window. VI is stopped, DMA is idle, and code,
+destination guards and restoration are checked.
+
+The ROM grades the enclosing CPU clocks, the eventual Count
+destination, the immediate Count copy and the other taps
+at every realized phase. Count measurements contribute two
+CPU clocks per tick to the verdict.
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=89)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scp2-forward.z64 4056 1
+python3 -B tools/scope_mailbox.py select accu64.z64 scp2-reverse.z64 4056 2
+python3 -B tools/check_sp_count_publication.py forward/mailbox.bin --check --compare reverse/mailbox.bin
+```
+
 #### SP copy against an independent local refresh clock
 
 Cold #1457 selectors `0x54` and `0x58` run SCL1 in reciprocal order.
