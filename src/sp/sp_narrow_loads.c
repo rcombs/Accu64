@@ -275,6 +275,7 @@ static void grade(bool reverse)
 #include "sp_local_read_write.inc"
 #include "sp_redirect_multiply.inc"
 #include "sp_sustained_mixed.inc"
+#include "sp_product_store_return.inc"
 
 static void test(struct accu_result *result)
 {
@@ -282,10 +283,19 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    const unsigned profile = accu_test_argument();
+    const bool product_store = !profile || profile == PSR_FORWARD || profile == PSR_REVERSE;
+    const uint32_t status = product_store ? sp[4] : 0;
+    const uint32_t mask = product_store ? mi[1] : 0;
     if (!accu_probe_claim_sp_video(result))
         return;
+    if (product_store)
+        psr_save(status, mask);
 
-    const unsigned profile = accu_test_argument();
+    if (profile == PSR_FORWARD || profile == PSR_REVERSE) {
+        psr_run((void *)ACCU_SCRATCH(probe_packet), profile);
+        return;
+    }
     if (profile == SNF_FORWARD || profile == SNF_REVERSE) {
         snf_run(result, profile);
         return;
@@ -367,6 +377,11 @@ static void test(struct accu_result *result)
         PACKET.version = 4;
         PACKET.flags |= appended->flags;
     }
+    if (PACKET.version == 4 && !(PACKET.flags & ~BAD_TIMING)) {
+        PACKET.version = 5;
+        psr_run((void *)((uint8_t *)&PACKET + bytes), profile);
+        return;
+    }
     PACKET.elapsed = TICKS_READ() - PACKET.elapsed;
     accu_probe_capture(ID, &PACKET, bytes);
     accu_exact_scored(result, PACKET.flags, BAD_TIMING);
@@ -385,6 +400,7 @@ static const struct accu_parameter_range ranges[] = {
     {LRW_FORWARD, LRW_REVERSE, 1, "SP local load and store in forward or reverse order"},
     {SRM_FORWARD, SRM_REVERSE, 1, "SP redirect and multiply overlap in forward or reverse order"},
     {SMX_FORWARD, SMX_REVERSE, 1, "Cold sustained IMEM groups in forward or reverse order"},
+    {PSR_FORWARD, PSR_REVERSE, 1, "IMEM product stores and return in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};

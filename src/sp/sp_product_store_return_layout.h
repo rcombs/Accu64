@@ -1,0 +1,40 @@
+#ifndef ACCU64_SP_PRODUCT_STORE_RETURN_LAYOUT_H
+#define ACCU64_SP_PRODUCT_STORE_RETURN_LAYOUT_H
+
+#include "rdram_fixtures.h"
+#include "sp_cpu_timing_layout.h"
+
+#define PSR_RUNNER (ACCU_SCRATCH_BASE + SCT_CODE_OFFSET)
+#define PSR_LIVE_OFFSET (SCT_CODE_OFFSET + SCT_RUNNER_BYTES)
+#define PSR_TARGET 0xa4001100
+#define PSR_LEAF_OFFSET 0x100
+#define PSR_IMAGE_BYTES 0x120
+#define PSR_DATA 0xa4001f00
+#define PSR_LINK (PSR_TARGET + 8)
+#define PSR_A 0x1653f1d7
+#define PSR_B 0x6cb81f59
+#define PSR_HI 0x097b7918
+#define PSR_LO 0x74001cbf
+#define PSR_GATE_AGE 320
+
+#define PSR_SAVE 0
+#define PSR_ORIGIN 72
+#define PSR_PHASE 76
+#define PSR_RI_OPEN 80
+#define PSR_CALLS 84
+#define PSR_OPEN 88
+#define PSR_CLOSE 100
+#define PSR_LOAD_LO 112
+#define PSR_LOAD_HI 116
+#define PSR_PRODUCT_HI 120
+#define PSR_PRODUCT_LO 124
+#define PSR_LINK_OUT 128
+#define PSR_RETURNED 132
+#define PSR_MISMATCH 136
+#define PSR_DONE 140
+#define PSR_BANK 144
+#define PSR_RI_CLOSE 152
+#define PSR_RI_STAMP 156
+#define PSR_LIVE_BYTES 160
+
+#endif
