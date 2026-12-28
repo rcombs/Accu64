@@ -1468,6 +1468,64 @@ from USB dispatch to completion. SRI1 and SRM1 retain their
 identities and interval comparisons are archived in
 `Accu64Validation/runs/sp-sustained-mixed-imem-scoped/`.
 
+## PSR1 product stores and return within IMEM
+
+#4008/`0x1a` and #4008/`0x1b` run the same matrix in opposite orders.
+The VR4300 calls a synthetic leaf from uncached SP IMEM while the RSP
+is halted. The leaf executes MULTU, MFHI, its dependent SW, MFLO, its
+dependent SW, and JR with an independent return marker in the delay
+slot. The caller loads LO then HI and checks both results on each
+return. It also checks the leaf link, the product registers, and the
+number of calls. The ROM verifies both memory words independently,
+checks the data and code canaries, and checks SP and VI restoration
+after the shared cleanup.
+
+All forms use the same addresses and image size. The matrix crosses
+multiply and register producers with dependent and precomputed store
+sources, and additionally selects each independent store separately.
+The store-free register sham starts with the expected words in memory.
+Other controls select a fixed J to the same reload address, delay the
+first reload by one or two instructions, move JR one instruction past
+the second store, or move a store from before JR into its delay slot
+after producing LO early. The compact Default row runs the four
+multiply-by-store-source cells at each of the six phases.
+
+Cached RAM Count triplets enclose one or four IMEM calls and supply
+every Count read. The conversion uses the VR4300 User's Manual
+§6.3.3 and the J, JAL and JR instruction definitions describe the
+redirect and link semantics. The shared Count gate uses the DPC
+origin from guarded entry and verifies the phase at the last
+opening stamp. After warming the complete RAM wrapper and its fixed
+data lines, the shared BANK poll brackets a fresh rising edge. The
+opening lands 320–400 Count later with refresh enabled and empty
+scanout. The closing RI sample must still be in the same BANK window,
+less than 2,400 Count from the earliest edge bound. The measured data
+accesses are confined to SP IMEM. RI and RAM data accesses occur
+outside the bracket. [VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The two hardware orders each pass 168 visits. The opening was
+357–360 Count after the fresh BANK bracket, and the latest RI sample
+was 2,324 Count from the earliest bracket bound. The exact enclosing
+durations below are in CPU clocks. Each row repeats at phases 3–5.
+
+| Form | One call, phases 0–2 | Four calls, phases 0–2 |
+| --- | --- | --- |
+| Principal and equal-length store arms | 977, 976, 975 | 3713, 3712, 3711 |
+| Store-free register sham | 959, 958, 957 | 3641, 3640, 3639 |
+| One extra instruction before JR | 1007, 1006, 1005 | 3833, 3832, 3831 |
+
+The grade is exact for each visit. The store pair adds 18 clocks per
+call in the register arms, and the extra instruction before JR adds
+30 clocks per call. The multiply-by-dependence and return-by-dependence
+contrasts are zero at every phase in this fixture. The per-phase
+contrasts and one-to-four-call differences are retained by
+[`tools/check_sp_product_store_return.py`](../../tools/check_sp_product_store_return.py).
+The first #1355/24 BCD1 timing discrepancy remains open. The pinned
+a498 and m502 replays each match all 168 timings in each PSR1 order.
+The compact #4008 packet passes 288 SNL1, 456 PSDT, 96 SPU1 and
+24 PSR1 visits. ROMs, raw packets and signed contrasts are archived in
+`Accu64Validation/runs/sp-product-store-return-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
