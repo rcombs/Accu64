@@ -848,6 +848,27 @@ receipts are in
 `Accu64Validation/runs/boot-loader-cache-drain-f50742cf8946-scoped/`.
 [Fixture and decoder](../boot.md#cache-work-during-the-loader-pi-transfers)
 
+#### Same-boot BANK and serial return phase
+
+Four direct cold NTSC Expansion Pak boots passed BCD1 v10 on one
+selector `24` ROM. Each packet held both BANK samples and the 13-read
+settled SBP1 train. The stock #1355 compact Default row reported MATCH.
+Both loader images matched separate base builds byte for byte.
+
+The first IPL3 Count ranged from 7,771,639 to 7,771,663. Each boot
+resolved one post-reset serial residue and retained a 29–31 Count
+reset bridge. At a common BANK-compatible rate, the four first stamps
+fit 32–33 CPU clocks after their respective projected serial edges.
+The absolute projected grids differ. The largest stamp admits zero
+or one extra period once the signed grid shift and bridge aliases are
+carried through. This comparison assumes continuity of the serial grid
+through the boot interval.
+
+The ROM, neutral seed, raw packets, independent rate and residue fits,
+signed aliases, and exact request revision are in
+`Accu64Validation/runs/boot-joint-serial-divider-7f8a674fefeb-scoped/`.
+[Fixture and decoder](../boot.md#bank-rate-and-pif-return-phase-on-one-boot)
+
 #### BCW1 cartridge word service before and after RDRAM training
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots
