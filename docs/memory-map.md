@@ -2959,6 +2959,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spa1-reverse.z64 1457 80
 python3 -B tools/check_ifetch_sp_pause_aperture.py forward/mailbox.bin reverse/mailbox.bin --check
 ```
 
+### One SP-local store across a paused horizontal edge
+
+SPM1 keeps SPA1's H_SYNC `0x7ff`, matching LEAP, stopped VI, halted
+SP and idle DMAs. The CPU executes the short image at `0xa4001800`.
+Selectors `0x9c`–`0x9f` and `0xa0`–`0xa3` visit the same four store
+positions in reciprocal order. Store positions 10–13 surround the
+fetch at instruction index 12 (`0xa4001830`). Each selector compares
+a register-only instruction against a single store to DMEM
+`0xa4000400` or disjoint IMEM `0xa4001400`. All three prepare the
+same address base and operand and share the caller, return and drain.
+Each visit reads back both three-word guarded destinations and checks
+the complete instruction image after the observation.
+
+At DPC-relative phase 1, one-CPU-clock steps sweep one horizontal
+opportunity between taps 8 and 16. Each body also runs at a quiet
+opening with both RI restoration settings. The Count triplets check
+the actual opening half and measure launch through return. SPA1's
+enabled ROS1 training and the two enabled cuts on either side of the
+pause fit the horizontal edge independently of these timings. The
+guard uses a fresh rising BANK bracket. The launcher records RI and
+VI just after closing, and the guest restores refresh before the
+destination readback and the closing ROS1 witnesses. Count runs at
+half CPU rate.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM grades setup, data and code guards, quiet timing, and the
+ordinary register-only window when the edge bound gives one answer.
+Mixed-store crossing costs remain observations. The decoder subtracts
+each body's own quiet duration and reports signed contrasts for
+overlapping enclosures that fit wholly inside the same opening-relative
+RCP slot. The raw samples include boundaries that admit multiple
+slots. Instruction indices identify architectural positions. The
+Count taps bound the effects and leave the exact SP bus acquisition
+unobserved.
+
+Selectors `0xa4` and `0xa5` keep the common prefix with the store at
+slot 12 and extend the body past the following opportunity. Slots
+140 and 148 bracket that second edge. The decoder compares the
+ordinary return-window prediction for the second edge with and
+without carrying forward the first delay, enumerating the possible
+Count halves. This holdout uses the qualified short quiet schedule
+extended at 30 CPU clocks per additional instruction. The second-edge
+comparison is observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spm1-forward.z64 1457 9c
+python3 -B tools/scope_mailbox.py select accu64.z64 spm1-reverse.z64 1457 a0
+python3 -B tools/check_ifetch_sp_pause_mixed.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
