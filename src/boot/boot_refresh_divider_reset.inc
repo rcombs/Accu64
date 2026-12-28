@@ -31,18 +31,37 @@ static void boot_divider_timer_cut(volatile uint32_t stamp[4], uint32_t opcode)
 {
     void (*const cut)(volatile uint32_t *) = (void *)ACCU_IPL3_DIVIDER_RESET;
     volatile uint32_t *const code = (void *)ACCU_IPL3_DIVIDER_RESET;
-    code[bdl_reset_write - bdl_reset_image] = opcode;
+    const unsigned slot = bdl_reset_write - bdl_reset_image;
+    code[slot] = opcode;
     asm volatile ("sync" ::: "memory");
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (code[slot] != opcode) {
+        BDL_IMEM->flags |= ACCU_IPL3_DIVIDER_SETUP;
+        return;
+    }
+#endif
     cut(stamp);
 }
 
 __attribute__((noinline, far, section(".accu_boot_refresh")))
 static void boot_divider_reset(volatile struct accu_ipl3_count *count)
 {
+    uint32_t opcode = *bdl_count_opcode;
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    /* Read the scope parameter before the Compare controls. A Count
+       write sets a new epoch, while Compare leaves Count advancing
+       (VR4300 User's Manual, sections 6.3.3 and 6.3.4). Keep the same
+       budget profile and replace only the Count write with a NOP. */
+    const volatile uint32_t *const selection =
+        (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
+    const uint32_t keep = -(uint32_t)(count->magic == ACCU_IPL3_CACHE_DRAIN_NOW &&
+                                     accu_ipl3_budget_continuous(selection[3]));
+    opcode &= ~keep;
+#endif
     BDL_IMEM->wait = count->stage2_offer;
     boot_divider_timer_cut(BDL_IMEM->compare_first, *bdl_reset_write);
     boot_divider_timer_cut(BDL_IMEM->compare, *bdl_reset_write);
-    boot_divider_timer_cut(BDL_IMEM->reset, *bdl_count_opcode);
+    boot_divider_timer_cut(BDL_IMEM->reset, opcode);
     count->before_reset = BDL_IMEM->reset[1];
     count->after_reset = BDL_IMEM->reset[2];
     if (accu_ipl3_budget_profile(count->magic))

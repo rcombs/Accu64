@@ -128,6 +128,7 @@ enum {
     ACCU_IPL3_BUDGET_NOW = 0x20, ACCU_IPL3_BUDGET_WAIT = 0x21,
     ACCU_IPL3_PRECLEAR_NOW = 0x22, ACCU_IPL3_PRECLEAR_WAIT = 0x23,
     ACCU_IPL3_CACHE_DRAIN_NOW = 0x24, ACCU_IPL3_CACHE_DRAIN_WAIT = 0x25,
+    ACCU_IPL3_BUDGET_CONTINUOUS = 0x31,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
     ACCU_IPL3_AUTO_UNTAPPED = 0x0d, ACCU_IPL3_AUTO_SHAM = 0x0e,
@@ -136,6 +137,16 @@ enum {
     ACCU_IPL3_AUTO_CONSUMED = 0x1a,
     ACCU_IPL3_AUTO_BOUNDARY_MAGIC = 0x41554231, /* AUB1 */
 };
+
+static inline int accu_ipl3_budget_continuous(uint32_t profile)
+{
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    return profile == ACCU_IPL3_BUDGET_CONTINUOUS;
+#else
+    (void)profile;
+    return 0;
+#endif
+}
 
 static inline int accu_ipl3_budget_profile(uint32_t profile)
 {

@@ -220,8 +220,9 @@ static void capture(void)
     struct accu_scope_selection selection;
     if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION)
         return;
+    const bool continuous = selection.id == ACCU_BOOT_COUNT && accu_ipl3_budget_continuous(selection.parameter);
 #ifdef ACCU64_BOOT_CACHE_DRAIN
-    if (selection.id == ACCU_BOOT_COUNT && selection.parameter == ACCU_IPL3_CACHE_DRAIN_NOW) {
+    if (selection.id == ACCU_BOOT_COUNT && (selection.parameter == ACCU_IPL3_CACHE_DRAIN_NOW || continuous)) {
         selection.id = SI_COMPLETION_OWNER;
         selection.parameter = SI_BOOT_PHASE_SCOPE;
     }
@@ -273,7 +274,7 @@ static void capture(void)
         if (!valid_epoch())
             packet.entry_flags |= BAD_EPOCH;
     }
-    const bool origin = selection.parameter == ACCU_IPL3_EPOCH_UNBROKEN ||
+    const bool origin = continuous || selection.parameter == ACCU_IPL3_EPOCH_UNBROKEN ||
                         packet.ipl3.after_reset < MAX_EPOCH_CUT;
     if (packet.elf_stamp != ACCU_BOOT_ENTRY_STAMP || packet.ipl3.magic != ACCU_IPL3_COUNT_MAGIC ||
         !origin || !ordered(packet.ipl3.after_reset, packet.elf_count) ||

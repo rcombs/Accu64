@@ -135,7 +135,7 @@ def link_epoch(p, words):
             row["continuous_first_to_close_clocks"] = [first[0] + close, first[1] + close]
 
 
-def decode(raw):
+def decode(raw, *, continuous_count=False):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = mailbox_decode(raw)
@@ -206,7 +206,7 @@ def decode(raw):
             row["earliest_clocks"] = min(earliest(row, phase) for phase in phases)
             row["clocks_after_earliest"] = row["clocks"] - row["earliest_clocks"]
     p["rows"] = rows
-    if rows and not pair:
+    if rows and not pair and not continuous_count:
         link_count_ledger(rows[0], p["ipl3"])
     if p["version"] >= 3:
         entry = p["entry"] = trace(entry_words)

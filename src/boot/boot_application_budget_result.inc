@@ -144,15 +144,17 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
 {
     const volatile struct accu_ipl3_budget *const saved = (void *)ACCU_IPL3_BUDGET_ADDRESS;
     const volatile struct accu_ipl3_divider *const divider = (void *)ACCU_IPL3_REFRESH_ADDRESS;
-    if (!selected_cold_profile(profile) || saved->magic != ACCU_IPL3_BUDGET_MAGIC || saved->profile != profile) {
+    const bool continuous = accu_ipl3_budget_continuous(profile);
+    const unsigned loader_profile = continuous ? ACCU_IPL3_CACHE_DRAIN_NOW : profile;
+    if (!selected_cold_profile(profile) || saved->magic != ACCU_IPL3_BUDGET_MAGIC || saved->profile != loader_profile) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
     struct count_cache_drain_report *const extended = (void *)ACCU_SCRATCH(probe_packet);
     struct count_preclear_report *const full = &extended->base;
     struct count_budget_report *const packet = &full->base;
-    const bool preclear = accu_ipl3_preclear_profile(profile);
-    const bool cache_drain = accu_ipl3_cache_drain_profile(profile);
+    const bool preclear = accu_ipl3_preclear_profile(loader_profile);
+    const bool cache_drain = accu_ipl3_cache_drain_profile(loader_profile);
     packet->base.magic = 0x42434431;
     packet->base.version = cache_drain ? 9 : preclear ? 8 : 7;
     packet->base.count = report;
@@ -184,10 +186,20 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
                              b->handoff, report.elf_count};
     if (ipl3->magic != ACCU_IPL3_COUNT_MAGIC || ipl3->first != p->first ||
         ipl3->before_reset != p->reset[1] || ipl3->after_reset != p->reset[2] ||
-        p->magic != ACCU_IPL3_DIVIDER_MAGIC || p->profile != profile || p->flags || b->flags ||
+        p->magic != ACCU_IPL3_DIVIDER_MAGIC || p->profile != loader_profile || p->flags || b->flags ||
         p->code != ACCU_IPL3_BUDGET_CODE || p->count != ACCU_IPL3_DIVIDER_ROWS ||
         !budget_ordered(pre, sizeof pre / sizeof *pre) || !budget_ordered(post, sizeof post / sizeof *post))
         failed |= BAD_DIVIDER_LEDGER;
+    if (continuous) {
+        /* The two Compare apertures use the same adjacent IMEM
+           instructions. Admit the enclosing Count-half uncertainty. */
+        const uint32_t a = p->compare_first[2] - p->compare_first[1];
+        const uint32_t b = p->compare[2] - p->compare[1];
+        const uint32_t sham = p->reset[2] - p->reset[1];
+        if (p->reset[2] <= p->reset[1] || !a || !b || sham >= RESET_LIMIT ||
+            sham - a + 1 > 2 || sham - b + 1 > 2)
+            failed |= BAD_DIVIDER_LEDGER;
+    }
 
     const uint32_t mask = ~ACCU_IPL3_REFRESH_BANK;
     if (!(p->enable & ACCU_IPL3_REFRESH_AUTO) || p->anchor[2] != ACCU_IPL3_REFRESH_BANK ||
@@ -209,7 +221,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
 
     const unsigned half_a = b->wait[1] - b->wait[0] - 1, half_b = b->wait[3] - b->wait[2] - 1;
-    const unsigned delay = accu_ipl3_budget_delay(profile);
+    const unsigned delay = accu_ipl3_budget_delay(loader_profile);
     if (half_a > 1 || half_b > 1 || 2 * (b->wait[2] - b->wait[0]) + half_b - half_a != 6 + 2 * delay)
         failed |= BAD_BUDGET_WAIT;
 
@@ -236,7 +248,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
 
     const struct accu_ipl3_auto_header *const h = &b->auto_path.header;
-    if (h->magic != ACCU_IPL3_AUTO_MAGIC || h->profile != profile || h->interior_code != 24 ||
+    if (h->magic != ACCU_IPL3_AUTO_MAGIC || h->profile != loader_profile || h->interior_code != 24 ||
         h->code != ACCU_IPL3_AUTO_CODE || h->pre_reset != p->reset[1] ||
         h->reset != p->reset[2] || h->enable != p->enable || !packet->current.installed)
         failed |= BAD_BUDGET_PATH;
@@ -275,9 +287,9 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
     size_t size = cache_drain ? sizeof *extended : preclear ? sizeof *full : sizeof *packet;
 #ifdef ACCU64_BOOT_CACHE_DRAIN
-    if (profile == ACCU_IPL3_CACHE_DRAIN_NOW) {
+    if (profile == ACCU_IPL3_CACHE_DRAIN_NOW || continuous) {
         unsigned serial_faults;
-        packet->base.version = 10;
+        packet->base.version = continuous ? 11 : 10;
         size += accu_si_boot_phase_copy(extended + 1, b->handoff, &serial_faults);
         if (serial_faults)
             failed |= BAD_BUDGET_SI;

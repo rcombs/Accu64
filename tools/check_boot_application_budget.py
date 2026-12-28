@@ -18,6 +18,7 @@ from scope_mailbox import decode as decode_mailbox
 PROFILES = (0x20, 0x21)
 PRECLEAR_PROFILES = (0x22, 0x23)
 CACHE_DRAIN_PROFILES = (0x24, 0x25)
+CONTINUOUS_PROFILE = 0x31
 PRECLEAR_HEADER = Struct(">4s28I")
 PRECLEAR_MARKS = 2 * GROUP_MARKS
 PRECLEAR_FIT = Struct(">4i5I")
@@ -83,9 +84,9 @@ def decode(data):
     fit_end = record_end + appendix + PRECLEAR_FIT.size
     cache_end = fit_end + CACHE_DRAIN.size
     sizes = {7: (record_end,), 8: (record_end + appendix, fit_end), 9: (cache_end,)}
-    if version == 10 and len(data) >= cache_end:
+    if version in (10, 11) and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
-        serial = decode_serial(data[cache_end:]) if len(data) > cache_end else None
+        serial = decode_serial(data[cache_end:], continuous_count=version == 11) if len(data) > cache_end else None
         data = data[:cache_end]
     elif len(data) not in sizes.get(version, ()):
         raise ValueError("Invalid BCD1 application budget layout")
@@ -94,9 +95,10 @@ def decode(data):
     h = BUDGET_HEADER.unpack_from(data, BUDGET_START)
     magic, profile, flags, sp_count, pi_count = h[:5]
     profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES,
-                10: CACHE_DRAIN_PROFILES[:1]}[version]
+                10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1]}[version]
+    selector = CONTINUOUS_PROFILE if version == 11 else profile
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
-            or mailbox and mailbox["parameter"] != profile):
+            or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
 
     # The v7 prefix and automatic slot encoding are the original v2/v5 layouts.
@@ -141,8 +143,10 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version == 10:
+    if version in (10, 11):
         packet["serial"] = serial
+    if version == 11:
+        packet["continuous_count"] = True
     return packet
 
 
@@ -213,7 +217,7 @@ def intervals(packet):
                       compare=tuple(map(unwrap_before_reset, d["compare"])),
                       reset=(unwrap_before_reset(d["reset"][0]), *d["reset"][1:]))
     offset_detail = count_offset(normalized)
-    offset = offset_detail["count"]
+    offset = [0, 0] if packet.get("continuous_count") else offset_detail["count"]
     pre = [
         ("first", d["first"]), ("prepare_done", d["wait"]), ("compare_1", d["compare_first"][0]),
         ("compare_2", d["compare"][0]), ("reset_before", last_old),
@@ -326,6 +330,11 @@ def check(packet):
     if (any(segment["count"] < 0 for segment in segments) or
             [whole + bridge for bridge in timeline["reset_bridge_count"]] != timeline["first_to_elf"]):
         raise ValueError("BCD1 elapsed segments do not close the first-tap-to-ELF budget")
+    if packet.get("continuous_count"):
+        before, after = d["reset"][1:3]
+        comparisons = (d["compare_first"], d["compare"])
+        if not 0 < after - before < 1024 or any(abs(after - before - (v[2] - v[1])) > 1 for v in comparisons):
+            raise ValueError("BCD1 continuous Count sham does not match the Compare cuts")
     for fit in ("raw", "ros1"):
         if not any(region["withheld_compatible"] for region in packet["clock_fits"][fit]):
             raise ValueError(f"No {fit} clock fits all withheld BANK observations")

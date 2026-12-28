@@ -448,7 +448,8 @@ void accu_boot_count_test(struct accu_result *result)
     /* The instrumented cold NTSC IPL3 uses adjacent MTC0, MFC0 and
        SW in uncached SP DMEM. That saved ledger is independent of
        the runtime C arm and the first SI transaction. */
-    if (!accu_ipl3_calibration_profile(profile) && report.ipl3.magic == ACCU_IPL3_COUNT_MAGIC && get_tv_type() == TV_NTSC &&
+    if (!accu_ipl3_calibration_profile(profile) && !accu_ipl3_budget_continuous(profile) &&
+        report.ipl3.magic == ACCU_IPL3_COUNT_MAGIC && get_tv_type() == TV_NTSC &&
         sys_reset_type() == RESET_COLD && report.ipl3.after_reset != 0)
         failed |= BAD_IPL3_RESET;
     report.magic = 0x41434354;
@@ -464,7 +465,7 @@ void accu_boot_count_test(struct accu_result *result)
         count_divider_result(result, profile);
     else if (accu_ipl3_auto_profile(profile))
         count_auto_result(result, profile);
-    else if (accu_ipl3_budget_profile(profile))
+    else if (accu_ipl3_budget_profile(profile) || accu_ipl3_budget_continuous(profile))
         count_budget_result(result, profile);
     else if (profile)
         count_refresh_result(result, profile);

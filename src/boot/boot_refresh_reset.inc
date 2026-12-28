@@ -33,6 +33,10 @@ static uint32_t boot_diagnostic_profile(uint32_t ri_in)
         return 0;
     const uint32_t profile = config[3];
 #ifdef ACCU64_BOOT_CACHE_DRAIN
+    /* Share the exact Stage 1 and Stage 2 budget dispatch for selector
+       24. The ROM timer helper reads the requested aperture separately. */
+    if (accu_ipl3_budget_continuous(profile))
+        return ACCU_IPL3_CACHE_DRAIN_NOW;
     if (boot_cart_word_profile(profile))
         return profile;
 #endif

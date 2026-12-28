@@ -63,11 +63,11 @@ def compare(path):
             old, new, divider["kernel_count"]["elf_count"]):
         raise ValueError("Boot witnesses disagree across BCD1 and SBP1")
 
-    # The same-IMEM-PC Compare shams bound the epoch translation. Their
-    # Count interval already includes uncertainty in the unknown halves.
     timeline = packet["timeline"]
     if not timeline["count_write_offset_detail"]["matched_pacing"]:
-        raise ValueError("Count-reset Compare shams have different pacing")
+        raise ValueError("Count-slot Compare controls have different pacing")
+    # Compare controls bound the reset translation, including unknown
+    # halves. On the checked continuous path no translation is needed.
     low, high = timeline["count_write_offset"]
     phase_new = serial["phase_candidates"]
     offset_clocks = range(2 * low, 2 * high + 1)
@@ -79,7 +79,8 @@ def compare(path):
     first_relative = sorted({(stamp - phase) % CLOCKS for stamp, phase in product(first_clocks, phase_old)})
     first_open = 2 * serial["rows"][0]["issue"][2] + serial["rows"][0]["open_half"]
     entered, drained = packet["stage3_enter"], packet["stage3_drained"]
-    return dict(path=str(path), bank_only_effective_video_hz=raw_rates,
+    epoch = dict(continuous_count=True) if packet.get("continuous_count") else {}
+    return dict(path=str(path), **epoch, bank_only_effective_video_hz=raw_rates,
                 bank_response_shaped_effective_video_hz=rates,
                 reset_taps=divider["reset"], reset_bridge_count=timeline["reset_bridge_count"],
                 old_minus_new_epoch_cpu_clocks=[offset_clocks.start, offset_clocks.stop - 1],
