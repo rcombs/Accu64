@@ -1565,6 +1565,13 @@ The sampler issues no DMA and leaves the cartridge timing registers
 untouched. Default runs all six CPU phases in both reciprocal orders.
 Parameter 1 starts with the reverse order.
 
+Parameters 2 and 3 run those same bodies with the shared DPC origin
+in forward-first and reverse-first order. Each visit still brackets
+the rising RI BANK edge and pairs with the same-length idle body.
+The origin, observed Count half, and realized phase are available
+on each supported cartridge and on native replays. Exact cartridge
+timing uses the same identity and Domain 1 gate.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 fst1.z64 2511 1
 python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
@@ -1602,6 +1609,10 @@ starts in reverse. On the same qualified SummerCart64 configuration
 as FST1 the ROM scores absolute entry, issue, ordered-load and full
 call spans, as well as signed comparisons to the matched NOP control
 and between positions and widths.
+
+Parameters 4 and 5 use the same DPC-referenced launch as #2511
+parameters 2 and 3. NOP8 and its shifted-stamp peer preserve the
+equal-length caller and internal timing controls.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 fsp1.z64 2514 1
@@ -1689,8 +1700,10 @@ Count taps. Each visit replaces at most one existing NOP, and the
 taken branch's last tap occupies the JR delay slot. The cursor load,
 branch target, 64-byte body size and opcode offsets in the cartridge
 page stay the same. The untapped body provides a matched control for the
-whole-window time. A separate CPU/RCP phase reference aligns the timing
-checks on the qualified cartridge and PI domain settings.
+whole-window time. Every tap visit launches from its measured DPC
+origin. The opening Count triplet records the actual phase and Count
+half for comparison across machines. The exact cursor and timing
+grades still use the qualified cartridge and PI domain settings.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pfc1.z64 2515 1
