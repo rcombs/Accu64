@@ -788,6 +788,48 @@ records are in
 `Accu64Validation/runs/pif-data-to-fetch-4f498b6a7b1d-scoped/`.
 [Fixture and decoder](../memory-map.md#locked-window-data-read-before-instruction-fetch)
 
+## PZT1 register store to instruction fetch
+
+Both cold #1286 selectors `0x17` and `0x18` passed all 641 visits and
+42 middle transition brackets on original NTSC hardware. The forward
+sweep measured SI close class 0 and opened in Count half 1 at phase
+zero. The reverse sweep measured class 2 and opened in half 0.
+The cached JR remained at `0x8020f3d8`. BANK brackets were 30–32 Count
+wide. The first handler tap stayed at least 282 Count from the
+following BANK edge under the measured period.
+
+VI_INTR and halted SP_PC matched the DMEM positive control. The
+delay-slot store added six CPU clocks at every opening. Two slots
+before JR it added six at openings 1–3 and zero at openings 4–5.
+At opening zero the same placement added zero in class 0 and six in
+class 2. The four marker visits per order verified delivery and the
+checks covered register, scratch, timer and vector restoration.
+
+The first scout retained its near-BANK observations. The qualified
+aperture moves the launch 240 Count earlier by whole SI periods. The
+first scored class-0 reverse packet exposed unsigned reduction of a
+negative Count distance in the relative grade. Its raw transitions
+matched the physical prediction. The repaired grade uses the
+nonnegative span and compares the actual Count halves separately.
+
+Both pinned Ares builds reported the absolute middle transition at
+words 5→6. The console reported words 3→4. Ares a498 also added a
+second six-clock turn for the register delay-slot stores at
+openings 2 and 3. The a503 relative displacement matched the DMEM
+control in all six openings for both placements. Both pinned Mupen
+builds retained every row and delivered their timer exceptions at
+the resident return, leaving the middle EPC transition unresolved.
+The earlier PWS1 data controls reproduced 36 timing failures per
+order on m502 and passed all 146 visits per order on m503.
+
+The earlier #1286 selectors `0x07`, `0x13`, `0x14`, `0x15` and `0x16`
+passed their console holdouts. The #1286 compact Default row passed
+in 52.513 ms from USB RUN to test end.
+
+The ROMs, raw packets, repair diagnosis and native comparisons are
+in `Accu64Validation/runs/pif-register-fetch-edges-3f9cabb38467-scoped/`.
+[Fixture and decoder](../memory-map.md#posted-register-stores-before-instruction-fetch)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 Standalone ROM

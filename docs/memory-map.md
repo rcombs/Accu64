@@ -599,6 +599,48 @@ python3 -B tools/check_pif_zero_timer.py forward.bin reverse.bin --check
 
 [Original-console qualification](qualification/memory-map.md#pzt1-data-read-to-instruction-fetch)
 
+### Posted register stores before instruction fetch
+
+#1286 selectors `0x17` and `0x18` run the PZT1 register-store sweep in
+opposite orders. The same cached JR reaches the verified post-boot
+zero suffix and marked RAM return. Each arm replaces one register
+operation with a SW to VI_INTR, halted SP_PC or the guarded DMEM word.
+The SW goes in the JR delay slot or two instructions before JR.
+The register-only arm uses the same JR and target.
+
+The fixture crosses an empty field, stops VI, and parks the compare
+outside the NTSC field. A fresh RI BANK rising-edge bracket places
+the anchor, opening and first handler tap inside one refresh interval.
+The last PIF RAM read anchors the same six SI-relative openings.
+The cached taps retain both Count halves, and separate DPC and PI
+reads identify the CPU/RCP phase of the SI close. The complete
+sampler, vector and handler are warmed before the aperture.
+
+Fifteen adjacent Compare offsets bracket the middle EPC transition.
+Each resolved visit checks the absolute EPC and the first handler
+Count. The ROM also checks the matched transition displacement
+against the register-only arm. A delay-slot SW adds six CPU clocks
+at all six openings. A SW two slots before JR adds six at openings
+1–3 and zero at openings 4–5. At opening zero it adds zero in SI
+close class 0 and six in class 2. The earlier cut remains
+observational in class 1.
+
+Separate marker visits write a second parked VI compare value or
+change bit 2 of the halted SP's PC with the same SW. The ROM
+checks register and scratch delivery, the interrupt and DMA state,
+the marked RAM return, and restoration. The decoder retains raw
+observations after an absolute EPC or launch timing failure.
+It reports displacement only when both arms expose a comparable
+adjacent EPC transition at the same realized opening.
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pzt-reg-forward.z64 1286 0x17
+python3 -B tools/scope_mailbox.py select accu64.z64 pzt-reg-reverse.z64 1286 0x18
+python3 -B tools/check_pif_zero_timer.py forward.bin reverse.bin --check
+~~~
+
+[Original-console qualification](qualification/memory-map.md#pzt1-register-store-to-instruction-fetch)
+
 ## CPU opcode fetches and dependent loads in idle SP memory
 
 ID 1491 runs after the RDK loader
