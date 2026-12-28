@@ -4315,3 +4315,34 @@ The addressed request SHA-256 is
 `34bd2a26382d476bbf0de6fe8cb47239e776cfe76acf27b5df758e3592123e54`.
 The exact ROMs, raw packets and per-visit grades are under
 `Accu64Validation/runs/sp-pause-edge-grade-scoped/`.
+
+## SPM1 short SP store across a paused horizontal edge
+
+Eight independent direct cold #1457 boots at H_SYNC 2047 passed all
+1,488 short-body visits. At fixed DPC-relative phase 1, the quiet, DMEM
+store and IMEM store baselines are 1,234, 1,237 and 1,243 CPU clocks.
+The host's independent fit resolved the ordinary window on 427 of
+480 register-only crossings. All resolved results agreed.
+
+In selector `9c` with restoration paused, visits 175, 177 and 179
+admit a common edge interval of 922 to 567797/615 half CPU clocks
+from opening, wholly within one RCP slot. The ordinary window
+predicts zero there. The quiet and DMEM arms add zero clocks, and the
+IMEM arm adds three. The store instruction is at index 10, two
+indices before the fixed fetch. Other resolved pairings include both
+signs of IMEM-minus-DMEM. The preceding, coincident and following
+positions are retained as separate reciprocal cohorts. The brackets
+resolve the timing contrast and leave the exact acquisitions unobserved.
+
+Selectors `a4` and `a5` passed all 360 two-opportunity visits. In both
+register-only visits that distinguish the two determinate predictions,
+the second edge adds three clocks after the first adds three. Carrying
+the first delay into the phase predicts the second stall with restoration
+enabled on `a4` and paused on `a5`. The ambiguous cases retain both
+Count halves and raw fits.
+
+The first scout exceeded the shared 16-bit witness ordinal at line
+65,974. The final internal line field is 32-bit. The original packet,
+exact ROMs, separately matched native comparisons, and raw phase
+enclosures are in `Accu64Validation/runs/sp-pause-mixed-short-c09b589dcfe2-scoped/`.
+[Fixture and decoder](../memory-map.md#one-sp-local-store-across-a-paused-horizontal-edge)
