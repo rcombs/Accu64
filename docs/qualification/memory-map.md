@@ -5080,3 +5080,17 @@ four route and bank combinations with the store present.
 
 [Exact ROMs, controlled contrasts, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-consumer-redirect-660eeab2a0db-scoped/README.md>)
 address handoff `660eeab2a0db32f502aa0713db247a425749436dfd7f21f9186a80fdfcb038c6`.
+
+### SGR1 SP refresh guard readback
+
+[Fixture and selectors](../memory-map.md#sp-refresh-guard-readback)
+
+The two independent direct-SC64 boots passed all 96 visits of
+#1457 selectors `118/119`. The two paused reads returned
+`0x007d3634` in every phase. Automatic sham reads returned
+`0x007f3634`. The write bracket measured 3…4 Count with the
+next instruction line hot and 29…33 with it invalidated.
+The scoped original `116/117` and compact parameter-zero #1457 passed.
+
+[Exact ROMs, guard brackets, and native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/smt-refresh-guard-readback-37f081464a9e-scoped/README.md>)
+address handoff `37f081464a9e1b60aa6eb7cdd698dca6a769ae3edbc45506416bc3f931cce6f3`.
