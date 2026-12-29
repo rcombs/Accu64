@@ -924,6 +924,40 @@ python3 -B tools/analyze_boot_serial_lat.py diagnostic.z64 request.md seed.eep \
 
 [Original-console qualification](qualification/boot.md#continuous-count-pi-lat-displacement)
 
+### Cold horizontal epoch from SP IMEM stalls
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold #1355 `41` or
+`42` for BHE1. The companion keeps the continuous Count path of
+selector `31`. The loader collects the extra data after its final DMA
+and before the application configures VI. It retains the inherited
+`H_SYNC=2047`, keeps the SP halted and leaves automatic refresh enabled.
+The observer writes neither VI nor CP0 Count.
+
+Both orders run 48 successive programmed CPU-clock openings and six
+quiet openings per group. The copied SPA1 register-only body executes at
+`0xa4001800` with the entry, interior, terminal and drain stamps at
+fixed slots. The warmed caller opens using Count alone. Independently
+timed DPC_STATUS reads identify the RCP rotation in each group. The
+3/5-clock opening and 3/3-clock closing Count triplets recover both
+Count halves (VR4300 User's Manual, §6.3.3). The packet also retains the
+inherited VI and DMA-idle witnesses and the original BCD1 boot ledger.
+
+~~~sh
+python3 -B tools/check_boot_horizontal_epoch.py mailbox.bin
+~~~
+
+The three groups sit approximately 0, 16 million and 40 million Count
+after installation. Read the reported phase in half CPU clocks on the
+original Count axis. The decoder applies the SPA1 window shape with a
+free intercept and keeps the possible line ordinals, phase aliases and
+open boundaries. It freezes the fit from the first two groups before
+checking the third. Raw BANK samples help place the sweeps and are
+excluded from the fit. The fit measures an effective stall window and
+can be compared to the same ROM in an emulator. It does not identify
+the oscillator startup instant independently of the SP fetch path.
+
+[Original-console qualification](qualification/boot.md#cold-horizontal-epoch-from-sp-imem-stalls)
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355

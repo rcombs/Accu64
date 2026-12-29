@@ -959,6 +959,37 @@ The images, raw packets and replay tool are in
 `Accu64Validation/runs/boot-serial-lat-displacement-fcb7f45b5508-scoped/`.
 [Fixture and decoder](../boot.md#pi-lat-displacement-with-continuous-count)
 
+#### Cold horizontal epoch from SP IMEM stalls
+
+The two direct-SC64 NTSC Expansion Pak BHE1 boots ran #1355 selectors
+`41` and `42` with opposite visit orders. Both retained the original
+`H_SYNC=2047` with scanout disabled and automatic refresh enabled. The
+SP stayed halted and DMA idle. DPC CURRENT remained zero with a stale
+END and no pending range. The guarded Count cuts realized all 144
+active and 18 quiet SP openings per boot. All 18 independent DPC
+reference reads per boot resolved the same RCP rotation within that boot.
+
+| Order | Three-clock stalls by group | Effective period in Count |
+| --- | --- | --- |
+| Forward | 10 / 7 / 8 | 1972.003460208–1972.003464737 |
+| Reverse | 7 / 7 / 7 | 1972.003556253–1972.003568370 |
+
+Every resolved stall was between the interior taps. Every quiet visit
+had zero excess. The first two sweeps determine six phase aliases at
+15-Count spacing for each boot, and the third sweep preserves all six.
+For the alias nearest Count zero, the projected edge is
+−10.860…−10.767 Count forward and −10.582…−10.311 Count reverse. The
+other aliases are retained along with their exact period/phase polygons.
+The fit uses the SPA1 stall shape and the DPC rotation. It uses neither
+the BANK response cuts nor the first IPL3 stamp. The two measured
+period intervals apply to these separate cold boots.
+
+The addressed request SHA-256 is
+`b0e1dd4f622cf8af0f30ec2c6ee267261d5cd6bb13ef63e58a497324874d5032`.
+The ROMs, packets and decoder output are retained in
+`Accu64Validation/runs/boot-sp-horizontal-epoch-b0e1dd4f622c-scoped/`.
+[Fixture and decoder](../boot.md#cold-horizontal-epoch-from-sp-imem-stalls)
+
 #### Held-out BCD1 serial grid transition
 
 Seven independent direct SummerCart64 cold boots passed #1355 on the
