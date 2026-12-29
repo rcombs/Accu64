@@ -2847,3 +2847,43 @@ residues identify the observed CPU phases.
 
 [Fixture](../boot.md#uninterrupted-write-pair-through-relocation) ·
 [Exact ROMs, raw packets, and within-order signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-uninterrupted-pair-0a7a1301371a-scoped/README.md>)
+
+## RIT1 consecutive PIF reads before the first stock exchange
+
+The archived `0x4c` and `0x94` controls put the first stock PIF LW
+Watch 39,774 and 39,786 Count after tail-handler leave. Those
+packets bracket one stock LW and later Watch entries. The
+separate [cold #1355 result](</Volumes/TAS-Mini External/Accu64Validation/runs/boot-serial-single-epoch-99164e1b0b55-scoped/README.md>)
+resolves a late serial phase. The new scope measures eight
+consecutive reads before the stock LW in the warm Reset path.
+
+On direct SC64 the tight train reached 2,688 CPU clocks
+(28 serial words) between dependent closes before the exchange.
+The same body after boot reached 2,976 clocks (31 words), with
+occasional one-word delays. The annulled train gave
+10, 10, 10, 19, 10, 10, 10 CPU clocks in both stages.
+
+| Fifth opening from fourth close, CPU clocks | Warm fourth-to-fifth close, CPU clocks | Warm fifth-to-eighth gaps, CPU clocks | Settled fourth-to-fifth close, CPU clocks |
+| ---: | ---: | --- | ---: |
+| 720 | 2,688 | 2,688 / 2,688 / 2,688 | 2,976 |
+| 816 | 2,784 | 2,688 / 2,688 / 2,688 | 2,976 |
+
+The warm fifth read took 1,968 CPU clocks from opening tap to
+dependent close at both openings, including in the reciprocal
+order. The later offer moved that close one word. The next three
+relative gaps returned to 28 words, and the absolute train kept
+the one-word shift. In the settled comparison, the same offer shift
+was absorbed before the fifth close. These measurements establish a
+three-word difference in the minimum CPU-facing return cadence.
+The number of background words executed and the identity of the
+cold firmware state remain open.
+
+The sampler release was 16,384–16,386 Count from its start stamp.
+The second Watch caught the stock LW at its original EPC, verified
+disarm and returned through the stock loader on both passes through
+the matrix. One initial capture missed PRE-NMI and produced a timeout
+packet before any sampler ran. The exact attempt and passing stock
+control are retained with the timing evidence.
+
+[Fixture](../boot.md#consecutive-pif-reads-before-the-first-stock-exchange) ·
+[Exact ROMs, Reset receipts and Count ledgers](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-standby-read-cadence-e81ec235b713-scoped/README.md>)

@@ -1938,6 +1938,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rit-uninterrupted-pair.z64 4
 python3 -B tools/check_reset_timing.py mailbox.bin --check
 ```
 
+#### Consecutive PIF reads before the first stock exchange
+
+#4057 selectors `0x98`–`0x9b` use the existing warm tail Watch at
+`0xa40011f8`. They execute a fixed eight-load sampler before the
+stock loader's first PIF RAM LW at `0xa40015c8`. The target is the
+ordinary PIF data word at physical `0x1fc007c0`. Only Count taps are
+retained. The sampler issues no PIF writes or intervening SI/MI
+requests. The second Watch at the first stock LW verifies resumption,
+records its EPC and disarms before reissuing that instruction.
+
+The tight arm uses successive dependent reads. The no-access arm
+annuls the same LW slots and uses the same programmed tail release.
+The fifth read in the gated arms opens from the actual fourth close.
+The opening taps are at +360 and +408 Count. The first tap precedes
+the LW by eight CPU clocks in the warmed instruction body. The two
+arms issue one 48-Count serial word apart at the same PC.
+The sampler keeps three taps per close in registers, along with the
+fifth opening, through the final close. The ROM repeats the same
+installed body after the warm loader has completed, with VI stopped.
+The two sets of timestamps use their own Count epochs.
+
+The guest checks the original Reset guards, the Watch sequence, Count
+halves, programmed opening and matched release. Active reads must
+close on the 96-CPU-clock serial grid. Consecutive closes must be at
+least 28 words apart before the exchange and 31 after boot. The
+annulled control checks the fixed 10-clock spacing and the 19-clock
+middle interval. Raw close gaps retain any extra word times. The
+scope grades the observed CPU-facing cadence. The background SM5
+instruction path and cold firmware state remain unresolved. The
+annulled control and stock LW Watch also retain any change in loader
+progress after leaving the sampler.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[VR4300 Watch §6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198) ·
+[SM5 warm reset and StandbyExit](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/main/pif.sm5.asm#L428-L443)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-cadence.z64 4057 98
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-consecutive-pif-reads-before-the-first-stock-exchange)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
