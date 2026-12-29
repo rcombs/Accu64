@@ -9797,3 +9797,65 @@ per mixed sweep. Both versions match the archived single-store
 SP_STATUS holdout on its original ROM.
 
 [Exact ROMs, native replays, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-paired-store-release-52978312e397-scoped/README.md>)
+
+## SRH1 cached fill and operand interlocks
+
+[The #4062 operand-interlock profiles](../cpu.md#cached-fill-and-successor-operand-interlocks)
+use the SRW1 copied fill worker at `0x801a6000`. The original SRH1
+receipts used selectors `05/06`. The integrated profiles use `09/0a`. The guarded DPC
+origin determines all six opening residues. Both Count triplets
+retain the realized halves. The RI BANK bracket controls the
+quiet aperture, with a primed RAM row and VI stopped after an
+empty field. Cache tags distinguish a hit from an invalid-to-clean
+fill. Both variants use the same first LW and initial word in each
+operand comparison.
+
+Two independent NTSC Expansion Pak cold boots through SummerCart64
+passed all 576 visits per order and agreed on every timing and
+value. The guest collects 324 phase-reindexed contrasts per run.
+The timed openings begin at least 567 Count after the bracketed
+BANK rise and the last tap comes by 701 Count.
+The 540-visit compact raw scope and the 157.621 ms unselected
+Default dispatch passed. The #4062/03 holdout passed all 1,944
+visits and matched the earlier qualified fill spans.
+
+The hit controls confirm one adjacent issue slot of interlock.
+At launch phases 0 / 1 / 2, the adjacent dependent or WAW read
+changes the total span by +2 / +1 / 0 CPU clocks. The dependent
+store datum and base each change it by +1 / 0 / +2. The
+second Count half repeats those durations. MI_VERSION's service
+phase makes a one-slot issue shift visible as zero, one or two
+clocks at the consumer. A one-slot gap removes the hit interlock.
+
+For a clean miss, the independent and dependent successors have
+equal return spans at all three gaps. The isolated fill costs
+33 / 34 / 33 CPU clocks by its own slot phase. The remaining
+waits of two clocks for MI_VERSION and three for SW at gap zero
+shrink by one per inserted ALU. Reindexing by the isolated cost
+and the larger wait predicts all measured spans. The comparison
+with adding the interlock after that wait is discriminating where
+it moves the consumer's predicted return phase.
+
+| Adjacent clean miss | Total clocks at launch phases 0 / 1 / 2 | Inferred consumer phase | Consumer phase if waits were added |
+| --- | --- | --- | --- |
+| MI_VERSION base or WAW | 155 / 154 / 155 | 2 / 2 / 4 | 4 / 4 / 5 |
+| DMEM SW using loaded datum or base | 157 / 156 / 155 | 5 / 5 / 5 | 5 / 5 / 1 |
+
+The corresponding residues for launch phases 3–5 are three
+later modulo six. The read rejects the added-waits prediction
+at every adjacent miss launch. For either store operand the
+delayed MI witness rejects it at residues 2 and 5, with its
+observed return two CPU clocks earlier. The other four store
+residues admit both predictions because the shifted witness
+service costs coincide at the observed return. These are
+CPU-visible consumer phases inferred by subtracting the fixed
+cached tail from the closing Count triplet.
+[VR4300 User’s Manual §§4.6.5–7](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+The pinned a688 and m688 replays pass the guest grade and match all
+576 spans in each traversal. The executable and runtime components
+match their archived digests. The m688 runtime package has a separate
+replay manifest because the source payload is absent from the archived
+runtime directory.
+
+[ROMs, raw packets and comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-fill-operand-hazards-c55d21ec0f10-scoped/README.md>)
