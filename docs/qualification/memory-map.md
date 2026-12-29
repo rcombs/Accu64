@@ -4535,3 +4535,61 @@ The addressed request SHA-256 is
 `8cd068e450c5c02174b52097e2620ef85688ad94c65d3d34872aa445d857fecb`.
 The scoped ROMs, decoder, raw packets and preserved scout are under
 `Accu64Validation/runs/sp-pause-store-pair-8cd068e450c5-scoped/`.
+
+## SPL1 SP loads at a horizontal opportunity
+
+[Fixture and selectors](../memory-map.md#sp-local-loads-at-one-horizontal-opportunity)
+
+Six independent direct-SC64 NTSC Expansion Pak boots passed all 3,480
+visits across three reciprocal ranges. The longest paused interval
+through restoration was 23,429 Count.
+
+The edge-free arms took exactly 27 CPU clocks above the ALU baseline
+for either single LW in either SP bank, and 54 for both adjacent IMEM
+LWs. The one-edge sweeps measured 0 or 3 extra clocks above each
+body's own quiet total. Both restoration settings include the extra
+three-clock turn.
+
+At the programmed 458-clock opening with restoration enabled,
+selectors `b4` and `b5` both measured +3 clocks for adjacent IMEM
+loads. Their BANK intervals share RCP slot 304 and intersect at
+`[1478181/3238, 1480929/3238]` CPU clocks from the opening.
+The calibrated ordinary fetch model gives zero there even after
+shifting its edge by the quiet cost of one or two reads. This
+identifies a change in the mixed timing beyond those fixed fetch
+translations. The forward ALU visit has a disjoint edge enclosure.
+The measured interval includes the reads and surrounding fetches,
+so it leaves the physical grant and data-return instants open.
+
+The guest checks the fixed opening and closing schedule, the loaded
+register values and guards in both SP banks, and the edge-free cost.
+It scores the existing ordinary fetch shape in resolved ALU visits.
+Mixed edge contrasts and ambiguous sub-slot assignments remain
+diagnostic.
+
+| Requested age in CPU clocks | Restoration | Comparison | Forward / reverse extra CPU clocks | Common edge in CPU clocks from opening |
+| ---: | --- | --- | ---: | --- |
+| 393 | Enabled | First IMEM minus first DMEM | −3 / −3 | `[464599/1186, 465321/1186]` |
+| 401 | Paused | Both IMEM loads | +3 / +3 | `[90820/227, 474801/1186]` |
+| 458 | Enabled | Both IMEM loads | +3 / +3 | `[1478181/3238, 1480929/3238]` |
+
+At 393, the first IMEM load had zero excess and the corresponding DMEM
+load had 3 on both boots. At 401, all three fixed fetch translations
+also predict zero, as they do at 458. At requested age 487 the adjacent
+pair measured 3 enabled and 0 paused on both boots. The two arms'
+edge intervals overlap within each boot but have no common
+intersection across all four visits. A small phase shift within the
+slot remains a possible explanation for the restoration contrast.
+
+Among 285 reciprocal visits with overlapping intervals in the same
+closed RCP slot, 277 have the same excess. The remaining eight preserve
+the 0-or-3 alternatives and illustrate why the slot alone cannot
+establish an exact grade for the mixed crossings.
+
+The SPP1 `0xa6` holdout passed all 576 visits. The parameter-zero
+#1457 dispatch reported MATCH in 15,791.750 ms from the USB command to
+test completion.
+
+The addressed request SHA-256 is
+`70ca21431ca9fb48c5ba024a08c53592e8318c953bb14bde4f16bc638729960d`.
+[Exact ROMs, raw capture packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-data-read-70ca21431ca9-scoped/README.md>)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from check_ifetch_sp_pause_aperture import (
     GROUP, HEADER, LAUNCH_BIAS, MARK, MARKERS, PHASES, VISIT,
-    decode_row, delta, markers, train, triplets,
+    decode_row, delta, markers, predict_excess, train, triplets,
 )
 from check_ifetch_sp_pause_mixed import STORE_VALUE, compare_rows, locate, verify_pause
 from check_ifetch_sp_pause_pair import STRIDE, WITNESS, WORDS, matched_edge, witness
@@ -99,6 +99,18 @@ def analyze(packet):
         quiet = cells[AGES + row["phase"], row["automatic"], row["arm"]]
         row["quiet_index"] = quiet["index"]
         row["excess_clocks"] = row["clocks"] - quiet["clocks"]
+        if row["slot"] < AGES:
+            # A fetch-only counterfactual may place the edge after any
+            # whole number of completed quiet reads. It does not model
+            # how the edge lands inside a read or changes the pipeline.
+            edge = tuple(map(Fraction, row["edge_half_cpu_clocks"]))
+            references = [
+                predict_excess(tuple(t - 2 * cost for t in edge), row["phase"])
+                for cost in range(0, QUIET_COST[row["arm"]] + 1, 27)
+            ]
+            row["fetch_only_references"] = references
+            row["whole_read_fetch_model_excluded"] = (
+                all(x is not None for x in references) and row["excess_clocks"] not in references)
 
     packet["pairs"], packet["quartets"] = [], []
     for slot in range(AGES):

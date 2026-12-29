@@ -3350,6 +3350,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spp1-reverse.z64 1457 a7
 python3 -B tools/check_ifetch_sp_pause_pair.py --check forward/mailbox.bin reverse/mailbox.bin
 ```
 
+### SP-local loads at one horizontal opportunity
+
+SPL1 extends #1457's one-edge fixture. The CPU executes from halted
+IMEM at `0xa4001800`, with H_SYNC and both LEAP fields at `0x7ff`,
+scanout stopped and other RCP traffic quiet. Slot 11 at `0xa400182c`
+can read `0xa4001400` in IMEM or `0xa4000400` in DMEM. Slot 12
+at `0xa4001830` can read `0xa4001404` in IMEM. The five arms
+are ALU-only, first IMEM LW, second IMEM LW, both IMEM LWs, and
+first DMEM LW. Omitting a read leaves an independent ALU instruction
+at the same PC. Both words are aligned and the two IMEM words occupy
+one eight-byte block. The load results remain unused until after the
+closing Count triplet. The ROM checks both register results, both data
+banks and their canaries, and the complete IMEM instruction image.
+
+| Selectors, forward and reverse | Requested edge age from the opening in CPU clocks |
+| --- | ---: |
+| `b2/b3` | 392–443 |
+| `b4/b5` | 440–491 |
+| `b6/b7` | 488–539 |
+
+Each range crosses every body with restoration enabled and paused.
+The four-age overlaps retain the same requested DPC phase and the
+same instruction and data placement. Landing and closing triplets
+retain both Count halves. The independent ROS1 training and enabled
+RI witnesses enclose each edge, separate from the access under test.
+The established BANK guard bounds the pause. Every body also runs
+edge-free at each of the six phases under each restoration setting.
+Subtract the quiet timing of that body and phase before comparing
+extra clocks. The interior stamps enclose both load slots. They
+observe the net effect on the straight-line body, including subsequent
+fetches, and leave the individual bus grant and data return unresolved.
+The ROM scores the quiet cost of exactly 27 CPU clocks for either single
+load and 54 for both. It also checks the ordinary ALU crossing wherever
+the BANK interval resolves the expected cost. The mixed crossings
+retain their raw and signed timing for comparison.
+[VR4300 Load Interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spl-forward.z64 1457 b4
+python3 -B tools/scope_mailbox.py select accu64.z64 spl-reverse.z64 1457 b5
+python3 -B tools/check_ifetch_sp_pause_load.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Console qualification](qualification/memory-map.md#spl1-sp-loads-at-a-horizontal-opportunity)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
