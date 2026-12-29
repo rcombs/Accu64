@@ -3653,6 +3653,15 @@ const struct accu_test_service service_1038 = {
 extern const struct accu_trace_action accu_refresh_cadence_action;
 
 static const struct accu_trace_action retained_1157 = {.name="last", .label="Last", .kind=ACCU_TRACE_RETAINED};
+static const struct accu_parameter_range ranges_1157[] = {
+    {1, 1, 1, "Original VI cadence"},
+    {2, 2, 1, "Shorter VI cadence"},
+    {3, 3, 1, "Final END 128 Count earlier"},
+    {4, 4, 1, "Final END 128 Count later"},
+};
+static const struct accu_parameters parameters_1157 = {
+    .ranges = ranges_1157, .range_count = sizeof ranges_1157 / sizeof *ranges_1157,
+};
 
 const struct accu_test_meta accu_meta_1038 = {
     .service = &service_1038,
@@ -3666,7 +3675,8 @@ const struct accu_test_meta accu_meta_1156 = {
 const struct accu_test_meta accu_meta_1157 = {
     .catalog = &setting_1157,
     .catalog_modes = 1,
-    .trace = &retained_1157
+    .trace = &retained_1157,
+    .parameters = &parameters_1157,
 };
 
 const struct accu_test_meta accu_meta_1162 = {
@@ -4122,10 +4132,10 @@ static bool short_row_wait_line(unsigned line)
     return false;
 }
 
-static bool short_row_video(uint32_t origin, bool visible)
+static bool short_row_video_at(uint32_t origin, bool visible, unsigned total)
 {
     const uint32_t mode[] = {
-        ROW_VI_CONTROL, origin, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        ROW_VI_CONTROL, origin, 320, 1023, 0, 0x03e52239, 0x20d, total, total << 16 | total,
         visible ? ROW_VISIBLE_H : 0, ROW_V_START, 0x000e0204, 0x200, 0x400,
     };
     accu_vi_stop_scanout();
@@ -4133,6 +4143,11 @@ static bool short_row_video(uint32_t origin, bool visible)
         if (i != 4)
             vi[i] = mode[i];
     return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
+}
+
+static bool short_row_video(uint32_t origin, bool visible)
+{
+    return short_row_video_at(origin, visible, REFRESH_NTSC_TOTAL);
 }
 
 static void stage_short_row(unsigned arm, uint32_t source, volatile uint32_t *ram)
@@ -4692,6 +4707,7 @@ enum {
     FETCH_VISIBLE_FINAL_LEAD = 256,
     FETCH_MATCH_SLACK = 128, FETCH_OPENING_SAMPLES = RDP_FETCH_OPENING_SAMPLES,
 };
+static unsigned fetch_h_total, fetch_final_lead;
 
 enum {
     FETCH_PAIR_STATE = 1u << 8, FETCH_OPENING_SCORE = 1u << 9,
@@ -4845,7 +4861,7 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
         /* The visible draw cursor can advance by an entire triangle at the
          * old final aperture. Take the final paired sample earlier in the
          * preceding cursor state, with the same earlier offers in both arms. */
-        const unsigned lead = last && copied_completion && run->horizontal ? FETCH_VISIBLE_FINAL_LEAD : 0;
+        const unsigned lead = last && copied_completion && run->horizontal ? fetch_final_lead : 0;
         const uint32_t nominal = SHORT_SP_FIRST + i * FETCH_STEP - lead;
         const uint32_t target = learned ? learned->stream.offers[i].write.lo : nominal;
         const uint32_t end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
@@ -5137,6 +5153,11 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
     const enum rdp_fetch_mode mode = accu_rdp_fetch_mode;
     recorded_fetch_mode = mode;
     fetch_cohorts = 0;
+    const unsigned profile = mode == RDP_FETCH_DEFAULT ? accu_test_argument() : 1;
+    fetch_h_total = profile == 1 ? REFRESH_NTSC_TOTAL :
+                    profile == 2 ? REFRESH_NTSC_PAL_PERIOD_TOTAL : refresh_vi_ntsc_total();
+    fetch_final_lead = profile == 3 ? FETCH_VISIBLE_FINAL_LEAD + 128 :
+                       profile == 4 ? FETCH_VISIBLE_FINAL_LEAD - 128 : FETCH_VISIBLE_FINAL_LEAD;
     if (!idle(result))
         return;
     static __typeof__(*fetch_runs) layout[FETCH_COHORTS] ACCU_TRACE_LAYOUT;
@@ -5165,7 +5186,8 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
     uint32_t failed = 0;
     for (unsigned i = 0; i < FETCH_COHORTS; ++i) {
         const bool visible = i >= FETCH_VISITS, reverse = i % FETCH_VISITS;
-        if (!reverse && !short_row_video(video.scanout, visible)) {
+        if (!reverse && (!short_row_video_at(video.scanout, visible, fetch_h_total) ||
+                         vi[7] != fetch_h_total || vi[8] != (fetch_h_total << 16 | fetch_h_total))) {
             failed |= SETUP;
             break;
         }
@@ -5252,6 +5274,8 @@ __attribute__((cold)) static void emit_fetch_dma(unsigned id, struct text_chunk 
     if (mode != accu_rdp_fetch_mode || id != (late_sp ? RDP_LATE_SP_ID : RDP_FETCH_DMA_ID))
         return;
     const char *tag = late_sp ? "RDPLATESPFETCH" : "RDPDMAFETCH";
+    if (!late_sp)
+        emit(chunk, "ACCU64/1 FETCHVI %u %u\n", fetch_h_total, fetch_final_lead);
     const unsigned run_count = fetch_run_count(mode);
     for (unsigned c = 0; c < fetch_cohorts; ++c) {
         const struct fetch_dma_run *const runs = fetch_runs[c];
