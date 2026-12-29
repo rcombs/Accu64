@@ -1781,6 +1781,7 @@
     {"id": 4058, "name": "cpu.imem-watch-return-brackets (Count)", "flags": 16385, "on_demand": true, "expansion": false, "observation": false},
     {"id": 4059, "name": "si.direct-word-loop-release (Count)", "flags": 16385, "on_demand": true, "expansion": false, "observation": false},
     {"id": 4061, "name": "cpu.store-width-to-read (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4062, "name": "cpu.read-to-store-handback (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

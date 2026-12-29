@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Decode #4062 SRW1 and compare read-to-store handback at matched store phases."""
+
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+from struct import Struct
+
+try:
+    from .check_pi_read_admission import passing_result
+    from .scope_mailbox import decode as decode_mailbox
+except ImportError:
+    from check_pi_read_admission import passing_result
+    from scope_mailbox import decode as decode_mailbox
+
+
+HEADER = Struct(">36I")
+ROW = Struct(">28I")
+SINKS = ("RDRAM", "DMEM")
+READS = ("ALU", "MI_VERSION", "SP_STATUS")
+WITNESSES = ("isolated", "early", "late")
+GAPS = (*range(9), 48)
+COMPACT_GAPS = (0, 1, 48)
+PHASES = 6
+STORE_SLOT = 56
+
+
+def delta(new, old):
+    return (new - old) & 0xffffffff
+
+
+def half(stamps):
+    return delta(stamps[1], stamps[0]) - 1
+
+
+def coordinates(profile):
+    cases = [
+        (sink, gap, read, write, witness, phase)
+        for sink in SINKS
+        for gap in (GAPS if profile else COMPACT_GAPS)
+        for read in READS
+        for write in range(2)
+        for witness in WITNESSES
+        if witness != "isolated" or not write
+        for phase in range(PHASES)
+    ]
+    return cases[::-1] if profile == 2 else cases
+
+
+def decode(data):
+    mailbox = None
+    if data.startswith(b"ASMB"):
+        mailbox, data = decode_mailbox(data)
+        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (4062, 0, "SRW1"):
+            raise ValueError("Expected an SRW1 mailbox")
+    if len(data) < HEADER.size:
+        raise ValueError("Truncated SRW1 packet")
+    h = HEADER.unpack_from(data)
+    magic, version, stride, expected, count, flags, profile, origin, code, store, early, late = h[:12]
+    if ((magic, version, stride) != (0x53525731, 1, ROW.size) or profile not in (0, 1, 2)
+            or not 0 <= count <= expected or len(data) != HEADER.size + count * stride
+            or mailbox and mailbox["parameter"] != profile
+            or (store - code, early - store, late - early) != (0x280 + 4 * STORE_SLOT, 4, 192)):
+        raise ValueError("Invalid SRW1 header")
+    schedule = coordinates(profile)
+    if expected != len(schedule):
+        raise ValueError("Invalid SRW1 expected visit count")
+
+    rows = []
+    for i, values in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+        sink, gap, read, write, witness, phase, row_flags = values[:7]
+        if sink >= len(SINKS) or read >= len(READS) or witness >= len(WITNESSES):
+            raise ValueError(f"Invalid SRW1 visit {i}")
+        key = (SINKS[sink], gap, READS[read], write, WITNESSES[witness], phase)
+        if key != schedule[i]:
+            raise ValueError(f"Unexpected SRW1 visit {i}")
+        bank, stamps = values[7:11], values[11:17]
+        rows.append(dict(zip(("sink", "gap", "first", "store", "witness", "phase"), key)) | dict(
+            flags=row_flags, bank=bank, stamps=stamps,
+            clocks=2 * delta(stamps[3], stamps[0]) + half(stamps[3:]) - half(stamps),
+            words=values[17:19], primes=values[19:21], bad_tags=values[21], settled=values[22:]))
+    return dict(mailbox=mailbox, profile=profile, origin=origin, code=code, store=store,
+                early=early, late=late, expected=expected, count=count, flags=flags,
+                elapsed=h[12], pending=h[13:15], sp_status=h[15], saved_dmem=h[16:22],
+                saved_vi=h[22:], rows=rows)
+
+
+def bracket(row, offset):
+    before, after, _, _ = row["bank"]
+    opening = row["stamps"][0]
+    adjustment = half(row["stamps"]) + offset
+    return 2 * delta(opening, after) + adjustment - 1, 2 * delta(opening, before) + adjustment
+
+
+def matched(rows, offsets):
+    intervals = [bracket(row, offset) for row, offset in zip(rows, offsets, strict=True)]
+    return (all(r["flags"] == 0 and r["bank"][2] == rows[0]["bank"][2] for r in rows)
+            and max(lo for lo, _ in intervals) <= min(hi for _, hi in intervals))
+
+
+def compare(packet):
+    groups = defaultdict(dict)
+    for r in packet["rows"]:
+        groups[r["sink"], r["gap"]][r["first"], r["store"], r["witness"], r["phase"]] = r
+
+    comparisons = []
+    for (sink, gap), rows in sorted(groups.items()):
+        for first in READS[1:]:
+            for phase in range(PHASES):
+                isolated = [rows.get((read, 0, "isolated", phase)) for read in ("ALU", first)]
+                if not all(isolated):
+                    continue
+                read_cost = isolated[1]["clocks"] - isolated[0]["clocks"]
+                control = (phase + read_cost) % PHASES
+                store_phase = (control + STORE_SLOT) % PHASES
+                for witness in WITNESSES[1:]:
+                    arms = [rows.get((read, write, witness, launch))
+                            for read, launch in (("ALU", control), (first, phase))
+                            for write in range(2)]
+                    if not all(arms):
+                        continue
+                    quiet, store, read, both = (r["clocks"] for r in arms)
+                    comparison = dict(sink=sink, gap=gap, first=first, witness=witness,
+                                      phase=phase, control_phase=control, store_phase=store_phase,
+                                      read_cost=read_cost, spans=(quiet, store, read, both),
+                                      store_only_cost=store - quiet, store_after_read_cost=both - read)
+                    is_matched = (matched(isolated, (0, 0))
+                                  and matched(arms, (0, 0, read_cost, read_cost)))
+                    comparison.update(matched=is_matched,
+                                      interaction=both - read - store + quiet if is_matched else None)
+                    comparisons.append(comparison)
+    return comparisons
+
+
+def first_zero(cells):
+    grouped = defaultdict(lambda: defaultdict(dict))
+    for c in cells:
+        grouped[c["sink"], c["first"], c["witness"]][c["gap"]][c["phase"]] = c["interaction"]
+    return [dict(sink=sink, first=read, witness=witness,
+                 by_launch=[next((gap for gap, phases in sorted(cuts.items()) if phases.get(phase) == 0),
+                                 None) for phase in range(PHASES)],
+                 all_launches=next((gap for gap, phases in sorted(cuts.items())
+                                    if len(phases) == PHASES and set(phases.values()) == {0}), None))
+            for (sink, read, witness), cuts in sorted(grouped.items())]
+
+
+def phase_coverage(cells):
+    groups = defaultdict(lambda: defaultdict(list))
+    for c in cells:
+        if c["matched"]:
+            key = c["sink"], c["first"], c["witness"], c["gap"]
+            groups[key][c["store_phase"]].append(c["phase"])
+    return [dict(sink=sink, first=read, witness=witness, gap=gap,
+                 launches_by_store_phase=[phases.get(phase, []) for phase in range(PHASES)])
+            for (sink, read, witness, gap), phases in sorted(groups.items())]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", nargs="+", type=Path)
+    parser.add_argument("--json", type=Path)
+    parser.add_argument("--check", action="store_true", help="require complete passing guest verdicts")
+    args = parser.parse_args()
+    packets = []
+    failed = False
+    for path in args.packets:
+        packet = decode(path.read_bytes())
+        comparison = compare(packet)
+        packet["comparisons"] = comparison
+        packet["first_sampled_zero"] = first_zero(comparison)
+        packet["phase_coverage"] = phase_coverage(comparison)
+        packets.append(packet)
+        unresolved = sum(not row["matched"] for row in comparison)
+        print(f"{path}: SRW1 {packet['count']}/{packet['expected']} visits, "
+              f"flags {packet['flags']:#x}, {unresolved}/{len(comparison)} unresolved contrasts, "
+              f"guest {packet['mailbox']['result'] if packet['mailbox'] else 'raw only'}")
+        failed |= (packet["count"] != packet["expected"] or bool(packet["flags"])
+                   or unresolved != 0 or not packet["mailbox"] or not passing_result(packet["mailbox"]))
+    if args.json:
+        args.json.write_text(json.dumps(packets, indent=2) + "\n")
+    return int(args.check and failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

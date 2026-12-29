@@ -1,0 +1,162 @@
+#include "sysad_read_write_layout.h"
+#include "cpu/count_phase_gate.inc"
+
+    .set noreorder
+    .set noat
+    .section .rodata,"a",@progbits
+    .balign 32
+    .globl accu_srw_image, accu_srw_end, accu_srw_store
+    .globl accu_srw_early, accu_srw_late, accu_srw_ops
+
+    .macro srw_stamp first,second,third
+    mfc0    \first,$9
+    nop
+    nop
+    mfc0    \second,$9
+    nop
+    nop
+    mfc0    \third,$9
+    .endm
+
+accu_srw_image:
+    lw      $a3,SRW_PHASE($a0)
+    lw      $a1,SRW_SINK($a0)
+    lw      $a2,SRW_FIRST($a0)
+    li      $v1,SRW_PATTERN
+    lui     $v0,0xa430
+    ori     $v0,$v0,4
+    /* Pin the live cache lines written before entering the timed body. */
+    lw      $zero,SRW_PRIME($a0)
+    lw      $zero,SRW_BANK+8($a0)
+    lw      $zero,SRW_SEEDS($a0)
+
+    li      $t0,SRW_CODE
+    addiu   $t1,$t0,accu_srw_end-accu_srw_image
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+
+    /* Same rising BANK guard and row priming as #4061. All instructions
+       from the poll through the last tap are in this warmed image. */
+    lui     $t1,0xa470
+    lui     $t2,0x0001
+    move    $t5,$t2
+    mfc0    $t8,$9
+    addiu   $t8,$t8,24000
+    addiu   $t8,$t8,SRW_BANK_WAIT-24000
+    mfc0    $t6,$9
+2:  mfc0    $t0,$9
+    lw      $t7,16($t1)
+    mfc0    $t3,$9
+    xor     $t4,$t5,$t7
+    bne     $t4,$t2,3f
+     and    $t4,$t7,$t2
+    bnez    $t4,4f
+     nop
+3:  subu    $t4,$t3,$t8
+    move    $t5,$t7
+    bgez    $t4,7f
+     move   $t6,$t0
+    .rept 32
+    nop
+    .endr
+    b       2b
+     nop
+7:  jr      $ra
+     nop
+4:  sw      $t6,SRW_BANK($a0)
+    sw      $t3,SRW_BANK+4($a0)
+    sw      $t7,SRW_BANK+8($a0)
+    addiu   $t3,$t3,SRW_AGE
+5:  mfc0    $t0,$9
+    subu    $t0,$t0,$t3
+    bltz    $t0,5b
+     nop
+
+    lw      $t0,SRW_PRIME($a0)
+    lw      $t1,SRW_PRIME+4($a0)
+    lw      $t2,SRW_ORIGIN($a0)
+    lw      $t5,0($t0)
+    or      $t5,$t5,$zero
+    lw      $t6,0($t1)
+    or      $t6,$t6,$zero
+    sw      $t5,SRW_SEEDS($a0)
+    sw      $t6,SRW_SEEDS+4($a0)
+
+    li      $t9,SRW_CODE
+    addiu   $t9,$t9,.Lphase-accu_srw_image+20
+    accu_count_phase_jump $t2
+.Lphase:
+    .space 20,0
+    nop
+    nop
+    b       .Lopening
+     nop
+
+    .org accu_srw_image+SRW_OPEN_OFF
+.Lopening:
+    srw_stamp $t1,$t2,$t3
+
+    /* VR4300 UM §12.7.3. Patch one early load/ALU into this pad.
+       The store and the MI_VERSION witness can issue independently of
+       the first result. No tap or barrier separates them. */
+    .rept SRW_QUIET_GAP+1
+    addiu   $t0,$t0,1
+    .endr
+accu_srw_store:
+    nop
+accu_srw_early:
+    .rept SRW_DRAIN_GAP
+    addiu   $t0,$t0,1
+    .endr
+accu_srw_late:
+    addiu   $t0,$t0,1
+    addiu   $t0,$t0,1
+    /* Retain the first result without coupling it to either later offer. */
+    or      $t8,$t8,$zero
+.Lclose:
+    srw_stamp $t4,$t5,$t6
+    .if (. - .Lopening + 31) / 32 != SRW_TAG_LINES
+    .error "SRW1 tag coverage"
+    .endif
+
+    lui     $t7,0xa470
+    lw      $t0,16($t7)
+    sw      $t0,SRW_BANK+12($a0)
+    sw      $t1,SRW_STAMP($a0)
+    sw      $t2,SRW_STAMP+4($a0)
+    sw      $t3,SRW_STAMP+8($a0)
+    sw      $t4,SRW_STAMP+12($a0)
+    sw      $t5,SRW_STAMP+16($a0)
+    sw      $t6,SRW_STAMP+20($a0)
+    sw      $t8,SRW_VALUE($a0)
+    sw      $v0,SRW_VALUE+4($a0)
+
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    li      $t0,SRW_CODE+SRW_OPEN_OFF
+    addiu   $t1,$a0,SRW_TAGS
+    addiu   $t2,$t0,32*SRW_TAG_LINES
+6:  cache   0x04,0($t0)
+    addiu   $t0,$t0,32
+    nop
+    nop
+    mfc0    $t3,$28
+    addiu   $t1,$t1,4
+    bne     $t0,$t2,6b
+     sw     $t3,-4($t1)
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    jr      $ra
+     nop
+
+    .balign 32,0
+accu_srw_end:
+accu_srw_ops:
+    sw      $v1,0($a1)
+    or      $t8,$zero,$zero
+    lw      $t8,0($a2)
+    or      $v0,$zero,$zero
+    lw      $v0,0($v0)
+    or      $v0,$v0,$zero
