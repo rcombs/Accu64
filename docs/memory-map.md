@@ -3472,8 +3472,10 @@ python3 -B tools/check_ifetch_sp_cached_horizontal.py --check forward/mailbox.bi
 
 SMT1 #1457 combines [the SRI1 order](#paired-cpu-stores-followed-by-paired-reads-in-halted-imem)
 with SPL1's halted IMEM caller at `0xa4001800`. The SWs occupy
-slots 10 and 12, and the LWs occupy slots 15 and 16. The supplied
-address registers and ALU slots stay fixed. The two stores target
+slots 10 and 12, and the original LWs occupy slots 15 and 16.
+The shifted layout moves both LWs one slot later and fills slot 15
+with the displaced ALU instruction. The address registers stay fixed.
+The two stores target
 `0xa4001400/0xa4001404`, and the two loads read
 `0xa4001600/0xa4001604`. All arms use the same executable placement
 and staged values. The store and load pairs are enabled independently.
@@ -3481,13 +3483,16 @@ The load results remain in registers through the closing triplet.
 The guest checks both results, both aligned pairs and their canaries,
 and the entire CPU image after restoration.
 
-| Selectors, forward and reverse | Requested edge age in CPU clocks from opening |
-| --- | ---: |
-| `bc/bd` | 416–481 |
-| `be/bf` | 476–541 |
-| `c0/c1` | 536–601 |
-| `c2/c3` | 596–661 |
-| `c4/c5` | 656–721 |
+| Selectors, forward and reverse | Requested edge age in CPU clocks from opening | LW slots |
+| --- | ---: | --- |
+| `bc/bd` | 416–481 | 15, 16 |
+| `be/bf` | 476–541 | 15, 16 |
+| `c0/c1` | 536–601 | 15, 16 |
+| `c2/c3` | 596–661 | 15, 16 |
+| `c4/c5` | 656–721 | 15, 16 |
+| `cc/cd` | 492–557 | 16, 17 |
+| `ce/cf` | 552–617 | 16, 17 |
+| `d0/d1` | 612–677 | 16, 17 |
 
 The interior Count taps at slots 8 and 24 straddle the sweep.
 H_SYNC and both LEAP fields are 2047. Scanout and the other RCP
@@ -3496,8 +3501,20 @@ the opening phase. The independent ROS1 training and per-visit BANK
 witnesses enclose one edge. Both restoration settings use the same
 guard, and every arm measures an edge-free control at each phase.
 The ROM checks the 18-clock store, 54-clock read and 72-clock
-combined quiet increments, and checks the ordinary fetch prediction
-in ALU visits with a resolved edge.
+combined quiet increments. For the active grade, each BANK endpoint
+`e` in half CPU clocks from opening maps to
+`ceil((e - 2*bias) / 3) - 260`, where `bias` is 0, 2 or 1 for the
+DPC phase modulo three. Every slot between those endpoints participates.
+
+The ordinary ALU sequence has a three-clock stall at offsets 0, 1 and
+8 from successive 20-slot origins beginning at 20. Stores replace
+the first two groups with slots 26, 27, 34, 45, 46 and 60, then
+translate later origins by twelve slots. The original LW pair
+introduces 19-slot turns beginning at 60 and returns to 20-slot turns
+at 136. The shifted pair starts its 19-slot turns at 80 and returns
+at 156. The same store translation applies in both read layouts.
+Other slots predict zero excess. A candidate cost must satisfy both
+the full duration and the post-group Count tap for the measured half.
 
 The decoder subtracts the exact quiet cost of each arm. It compares
 equal openings and independently fitted intervals translated by the
