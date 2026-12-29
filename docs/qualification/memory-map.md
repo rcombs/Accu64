@@ -4720,3 +4720,29 @@ quiet service. Exact request and return stages remain unresolved.
 The addressed request SHA-256 is
 `424d8ad0322f75f0ff8998af84dcc5ac95748b7fef50462330752526ef1f929f`.
 [Exact ROMs and per-visit signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-mixed-turn-424d8ad0322f-scoped/README.md>)
+
+### Closed-slot score and shifted LW pair
+
+The original console packets provide 4,590 single-cost and 690
+ambiguous crossings in the fractional BANK fit, with zero exclusions.
+The earlier ares and Mupen packets fit all 1,584 crossings per engine.
+
+All 3,456 visits passed on six new direct-SC64 NTSC Expansion Pak
+boots with the read pair moved to slots 16 and 17. The ROM resolved
+2,583 of 3,168 crossings to one cost, including 202 exact three-clock
+stalls. The independent fractional fit resolved 2,796 crossings and
+excluded none. Applying the original read placement to each shifted
+visit's own bracket excludes 134 crossings. Every shifted
+window distinguishes the placements in both orders with refresh
+restoration enabled and paused.
+
+The original `be` and `c3` schedules passed all 1,152 visits under
+the new score. Compact #1457 reported MATCH in 15,791.257 ms.
+A separate `cd` scoring mutation substituted quiet time and its
+matching interior tap at the scorer input. It retained all 576 raw
+visits and reported the aperture failure on exactly the 31 crossings
+whose guest brackets required three extra clocks.
+
+The addressed request SHA-256 is
+`56d8e51dbc0339a336a4fb9bc8a39f7fa46a9702af6c948ed9d135fd555a6c90`.
+[Exact ROMs, raw packets, model comparison and mutation](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-mixed-grade-56d8e51dbc03-scoped/README.md>)
