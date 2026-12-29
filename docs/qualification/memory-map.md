@@ -5038,3 +5038,25 @@ constraint excludes slot 47 without using the measured timing.
 
 [Exact ROMs, reciprocal boots and native packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-xor-double-turn-f800a0c7e36f-scoped/README.md>)
 address handoff `f800a0c7e36f18c7fcd84ca4641810a718cd57f0aa29b71bb4c7c819dfe20827`.
+
+### SMT1 SP load destination and consumer source ports
+
+[Fixture and selectors](../memory-map.md#sp-load-destination-and-consumer-source-ports)
+
+Four reciprocal scout boots resolved 80 phase-5 cells over slots
+18–21, both refresh settings, and ten encodings. All 1,840 visits
+passed on four scored direct-SC64 boots. The ROM scored 503
+crossings with exact BANK certificates and retained 857 ungraded
+crossings. The original `106` and focused `112` scopes and compact
+parameter-zero #1457 passed.
+
+Both XOR source ports and both register names show the same dependency
+contrast. At slot 18 the RAW arm adds +3 CPU clocks and the independent
+arm adds zero. At slot 20 the RAW arm adds +6 against +3 for the
+independent arm. Every treatment adds +3 at slot 19 and zero at slot 21.
+The ADDU pair agrees with the XORs. Enabled and paused refresh agree at
+the same certified cells. The final pinned ares packets miss
+16 of 66 graded visits.
+
+[Exact ROMs, reciprocal boots, calibration, and emulator packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-consumer-operands-e4bfbd1c1859-scoped/README.md>)
+address handoff `e4bfbd1c1859b18b6a598facb647284322c60b4dec191fc113fa5ac195e1180a`.
