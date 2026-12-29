@@ -5018,3 +5018,23 @@ pooled-phase discrepancies remain diagnostic.
 
 [Exact ROMs, receipts, decoder and calibration](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-xor-slot-grade-b4fd58b243c6-scoped/README.md>)
 address handoff `b4fd58b243c6a779119d14b8ae7ac77af60d884edac998a2da736a2eb6088c9b`.
+
+### SMT1 focused SP load consumer turns
+
+[Fixture and selectors](../memory-map.md#focused-sp-load-consumer-turns)
+
+The four v10 direct-SC64 cold boots passed all 896 focused visits. The
+exact BANK certificate graded 3 dependent visits at slot 20
+and 4 at slot 48. The original `106`, `10a`, and compact
+parameter-zero #1457 controls passed.
+
+At slot 20 with phase 5 and automatic refresh, the immediate dependent
+XOR adds +6 CPU clocks after its quiet baseline. The delayed dependent
+and both independent XORs add +3. At slot 48 in phase 0 with refresh
+paused the original adjacent mixed immediate dependent arm adds zero.
+The final ares `112` ROM measures +6 in that cell and returns a timing
+failure. Its coarse BANK bracket spans slots 47–48. The exact witness
+constraint excludes slot 47 without using the measured timing.
+
+[Exact ROMs, reciprocal boots and native packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-xor-double-turn-f800a0c7e36f-scoped/README.md>)
+address handoff `f800a0c7e36f18c7fcd84ca4641810a718cd57f0aa29b71bb4c7c819dfe20827`.
