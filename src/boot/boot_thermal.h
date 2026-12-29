@@ -33,6 +33,21 @@ struct btf_report {
     struct btf_window window[BTF_WINDOWS];
 };
 
+struct bhc_replay {
+    struct cch_report train;
+    struct btf_bank bank[2];
+};
+
+enum {
+    BHC_OFFSET = __builtin_offsetof(struct btf_report, window) + 2 * sizeof(struct btf_window),
+    BHC_BYTES = BHC_OFFSET + sizeof(struct bhc_replay),
+    BHC_IMEM_BYTES = ACCU_IPL3_DIVIDER_MANUAL_IMEM - CCH_WORK,
+};
+
+_Static_assert(BHC_BYTES <= sizeof(struct btf_report) &&
+               BTF_WORK + BHC_IMEM_BYTES + sizeof(struct blh_bank) <= ACCU_IPL3_BUDGET_ADDRESS,
+               "BHC reuses the boot report and work areas");
+
 _Static_assert(BTF_COLD_COUNT == CCH_CUTS + CCH_TAPS && sizeof(struct btf_tap) == 16 &&
                BTF_SAVED >= (ACCU_IPL3_BUDGET_WAIT_CODE | 0x20000000u) + 96 &&
                BTF_SAVED + sizeof(struct btf_report) <= ACCU_IPL3_DIVIDER_CURRENT_ADDRESS &&

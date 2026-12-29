@@ -108,6 +108,67 @@ static unsigned btf_window_capture(volatile struct btf_window *w, uint32_t goal,
     return w->flags = bad;
 }
 
+extern const uint32_t bht_train[], bht_train_end[], bht_aim_image[], bht_aim_end[];
+
+static void bhc_snapshot(volatile struct cch_state *s)
+{
+    const volatile uint32_t *const vi = (void *)0xa4400000;
+    const volatile uint32_t *const ri = (void *)0xa4700000;
+    s->select = ri[3];
+    s->refresh = ri[4];
+    s->control = vi[0];
+    s->hsync = vi[7];
+    s->vsync = vi[6];
+    s->start = vi[9];
+    s->sp = *SP_STATUS;
+}
+
+static void bhc_replay(volatile struct bhc_replay *p, unsigned profile)
+{
+    volatile uint32_t *const imem = (void *)CCH_WORK;
+    volatile uint32_t *const saved = (void *)BTF_WORK;
+    volatile struct blh_bank *const bank = (void *)(BTF_WORK + BHC_IMEM_BYTES);
+    volatile struct cch_report *const train = (void *)CCH_TRACE;
+    volatile uint32_t *const body = (void *)BHT_TRAIN;
+    volatile uint32_t *const aim = (void *)BHT_AIM_CODE;
+    unsigned bad = 0;
+
+    /* Save the application IMEM, then use the original BHT1 stack ABI,
+       runner, launch loop, both tap PCs and the original IMEM ledger. */
+    for (unsigned i = 0; i < BHC_IMEM_BYTES / 4; ++i)
+        saved[i] = imem[i];
+    for (unsigned i = 0; i < (unsigned)(bht_train_end - bht_train); ++i)
+        body[i] = bht_train[i];
+    for (unsigned i = 0; i < (unsigned)(bht_aim_end - bht_aim_image); ++i)
+        aim[i] = bht_aim_image[i];
+    asm volatile ("sync" ::: "memory");
+    train->magic = BHT_TRACE_MAGIC;
+    train->profile = profile;
+    train->flags = 0;
+    train->count = 0;
+    train->opcode = 0x80000000u;
+    train->center = 0;
+    bhc_snapshot(&train->before);
+    btf_bank_cut(&p->bank[0], bank, &bad);
+    train->begin = boot_budget_count();
+    void (*const run)(volatile struct cch_report *, unsigned) = (void *)BHT_TRAIN;
+    run(train, boot_pretrain_reverse(profile));
+    train->end = boot_budget_count();
+    btf_bank_cut(&p->bank[1], bank, &bad);
+    bhc_snapshot(&train->after);
+    train->flags |= bad;
+    const volatile uint32_t *const source = (const void *)train;
+    volatile uint32_t *const target = (void *)&p->train;
+    for (unsigned i = 0; i < sizeof *train / 4; ++i)
+        target[i] = source[i];
+    for (unsigned i = 0; i < BHC_IMEM_BYTES / 4; ++i)
+        imem[i] = saved[i];
+    asm volatile ("sync" ::: "memory");
+    for (unsigned i = 0; i < BHC_IMEM_BYTES / 4; ++i)
+        if (imem[i] != saved[i])
+            p->train.flags |= BHE_BAD_CODE;
+}
+
 static void btf_capture(unsigned profile, unsigned stage)
 {
     volatile struct btf_report *const p = (void *)BTF_SAVED;
@@ -125,10 +186,19 @@ static void btf_capture(unsigned profile, unsigned stage)
         p->pc = BHE_IMEM;
         bhe_snapshot(&p->before);
     }
+    const bool calibration = boot_train_calibration_profile(profile);
+    if (calibration && stage) {
+        /* Stage 2 clears the boot SI latch on its normal path. Bracket
+           the replay and both reference windows in the same stage. */
+        p->start = boot_budget_count();
+        bhe_snapshot(&p->before);
+    }
     if (p->magic != BTF_MAGIC || p->profile != profile || !bhe_idle(&p->before)) {
         p->flags |= BHE_BAD_CONTEXT;
         return;
     }
+    if (calibration && !stage)
+        return;
     volatile uint32_t *const bank = (void *)(ACCU_IPL3_PRECLEAR_CODE | 0x20000000u);
     for (unsigned i = 0; i < (unsigned)(blh_bank_end - blh_bank_image); ++i)
         bank[i] = blh_bank_image[i];
@@ -137,9 +207,16 @@ static void btf_capture(unsigned profile, unsigned stage)
        elapsed Count since the first retained IPL3 stamp, not a guessed
        oscillator epoch or a fit to the clock drift. */
     const bool train = boot_pretrain_profile(profile);
-    const bool reverse = profile == BTF_REVERSE || profile == BHT_REVERSE;
+    const bool reverse = profile == BTF_REVERSE || boot_pretrain_reverse(profile);
     static const uint32_t delay[] = {0, 0, 28125000, 46875000, 93750000, 187500000, 328125000, 468750000};
-    for (unsigned i = stage; i < (stage ? (train ? 2 : BTF_WINDOWS) : 1); ++i) {
+    for (unsigned i = calibration ? 0 : stage; i < (stage ? (train ? 2 : BTF_WINDOWS) : 1); ++i) {
+        if (calibration && i == 1) {
+            p->flags |= bhe_restore();
+            volatile struct bhc_replay *const replay = (void *)(BTF_SAVED + BHC_OFFSET);
+            bhc_replay(replay, profile);
+            p->flags |= replay->train.flags;
+            bhe_install();
+        }
         const uint32_t goal = delay[i] ? p->first + delay[i] : boot_budget_count();
         p->flags |= btf_window_capture(&p->window[i], goal, reverse, !train);
         ++p->count;
@@ -147,7 +224,7 @@ static void btf_capture(unsigned profile, unsigned stage)
     p->flags |= bhe_restore();
     if (stage) {
         bhe_snapshot(&p->after);
-        if (!bhe_idle(&p->after))
+        if (!bhe_idle(&p->after) || (calibration && !bhe_same_context(&p->before, &p->after)))
             p->flags |= BHE_BAD_CONTEXT;
         for (unsigned i = 0; i < 14; ++i)
             if (i != 4 && p->before.vi[i] != p->after.vi[i])

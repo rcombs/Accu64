@@ -73,6 +73,8 @@
 #define BTF_COLD_ROWS 88
 #define BHT_FORWARD 0x49
 #define BHT_REVERSE 0x4a
+#define BHC_FORWARD 0x4b
+#define BHC_REVERSE 0x4c
 #define BHT_BLIND 20
 #define BHT_VISITS 128
 #define BHT_TAPS 20
@@ -138,7 +140,17 @@ static inline int boot_thermal_profile(unsigned p)
 
 static inline int boot_pretrain_profile(unsigned p)
 {
-    return p == BHT_FORWARD || p == BHT_REVERSE;
+    return p - BHT_FORWARD <= BHC_REVERSE - BHT_FORWARD;
+}
+
+static inline int boot_train_calibration_profile(unsigned p)
+{
+    return p == BHC_FORWARD || p == BHC_REVERSE;
+}
+
+static inline int boot_pretrain_reverse(unsigned p)
+{
+    return p == BHT_REVERSE || p == BHC_REVERSE;
 }
 
 struct accu_ipl3_count {
@@ -243,7 +255,7 @@ static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
-           profile - BHE_FORWARD <= BHT_REVERSE - BHE_FORWARD;
+           profile - BHE_FORWARD <= BHC_REVERSE - BHE_FORWARD;
 #else
     (void)profile;
     return 0;

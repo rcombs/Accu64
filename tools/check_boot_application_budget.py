@@ -118,6 +118,10 @@ def decode(data):
         from check_boot_preenable_train import TRAIN_BYTES, decode_train
         train = decode_train(data[-TRAIN_BYTES:])
         data = data[:-TRAIN_BYTES]
+    if version == 18:
+        from check_boot_train_bank import CALIBRATION_BYTES, decode_calibration
+        calibration = decode_calibration(data[-CALIBRATION_BYTES:])
+        data = data[:-CALIBRATION_BYTES]
     if version == 12:
         if len(data) < cache_end + PREPARE_TRACE.size:
             raise ValueError("Missing BCD1 prepare trace")
@@ -126,7 +130,7 @@ def decode(data):
         data = data[:-PREPARE_TRACE.size]
         if arm not in PREPARE_PROFILES:
             raise ValueError("Invalid BCD1 prepare selector")
-    if version in (10, 11, 12, 13, 14, 15, 16, 17) and len(data) >= cache_end:
+    if version in (10, 11, 12, 13, 14, 15, 16, 17, 18) and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
         serial = decode_serial(data[cache_end:], continuous_count=version >= 11) if len(data) > cache_end else None
         data = data[:cache_end]
@@ -140,7 +144,8 @@ def decode(data):
                 10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1],
                 12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1],
                 14: CACHE_DRAIN_PROFILES[:1], 15: CACHE_DRAIN_PROFILES[:1],
-                16: CACHE_DRAIN_PROFILES[:1], 17: CACHE_DRAIN_PROFILES[:1]}[version]
+                16: CACHE_DRAIN_PROFILES[:1], 17: CACHE_DRAIN_PROFILES[:1],
+                18: CACHE_DRAIN_PROFILES[:1]}[version]
     selector = trace["selector"] if version == 12 else CONTINUOUS_PROFILE if version == 11 else profile
     if version == 13:
         selector = epoch["profile"]
@@ -152,6 +157,8 @@ def decode(data):
         selector = thermal["profile"]
     if version == 17:
         selector = train["profile"]
+    if version == 18:
+        selector = calibration["profile"]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
@@ -198,7 +205,7 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version in (10, 11, 12, 13, 14, 15, 16, 17):
+    if version in (10, 11, 12, 13, 14, 15, 16, 17, 18):
         packet["serial"] = serial
     if version >= 11:
         packet["continuous_count"] = True
@@ -214,6 +221,8 @@ def decode(data):
         packet["thermal"] = thermal
     if version == 17:
         packet["preenable_train"] = train
+    if version == 18:
+        packet["train_bank_calibration"] = calibration
     return packet
 
 

@@ -28,9 +28,9 @@ EARLY_HEADER = Struct(">8I")
 WORDS = Struct(">82I")
 
 
-def decode_cold(raw, reverse):
+def decode_cold(raw, reverse, profiles=(FORWARD, REVERSE)):
     magic, profile, flags, count, begin, end, center, aim = EARLY_HEADER.unpack_from(raw)
-    if (magic, profile) != (MAGIC, REVERSE if reverse else FORWARD) or count > VISITS:
+    if (magic, profile) != (MAGIC, profiles[reverse]) or count > VISITS:
         raise ValueError("Invalid BHT1 cold train header")
     state_names = ("select", "refresh", "control", "hsync", "vsync", "hstart", "sp")
     before, after = [

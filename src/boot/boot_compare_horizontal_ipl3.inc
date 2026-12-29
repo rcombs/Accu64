@@ -192,7 +192,7 @@ static void boot_pretrain_cold(unsigned profile)
     cch_install(BHT_AIM_CODE, bht_aim_image, bht_aim_end);
     cch_install(BHT_TRAIN, bht_train, bht_train_end);
     void (*const run)(volatile struct cch_report *, unsigned) = (void *)BHT_TRAIN;
-    run(p, profile == BHT_REVERSE);
+    run(p, boot_pretrain_reverse(profile));
     for (unsigned i = 0; i < words; ++i)
         timer[i] = saved[i];
     asm volatile ("sync" ::: "memory");

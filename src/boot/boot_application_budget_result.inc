@@ -385,6 +385,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
     if (boot_thermal_profile(profile) || boot_pretrain_profile(profile)) {
         const bool train = boot_pretrain_profile(profile);
+        const bool calibration = boot_train_calibration_profile(profile);
         const unsigned windows = train ? 2 : BTF_WINDOWS;
         const volatile struct btf_report *const thermal = (void *)BTF_SAVED;
         const volatile struct cch_report *const cold = &thermal->early;
@@ -393,8 +394,9 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
             cold->magic != (train ? BHT_TRACE_MAGIC : BTF_MAGIC) || cold->profile != profile || cold->flags ||
             cold->count != (train ? BHT_VISITS : CCH_CUTS + CCH_TAPS) ||
             cold->begin <= b->compare_after_reset[3] || cold->end >= p->calibration_enter ||
-            thermal->start < p->install_after || thermal->window[0].trailing.anchor[3] >= full->preclear.enter ||
-            thermal->window[1].leading.begin <= b->observed_end || thermal->end >= b->handoff)
+            thermal->start < p->install_after || thermal->end >= b->handoff ||
+            thermal->window[1].leading.begin <= b->observed_end ||
+            (!calibration && thermal->window[0].trailing.anchor[3] >= full->preclear.enter))
             failed |= BAD_BUDGET_HORIZONTAL;
         uint32_t previous = thermal->start;
         for (unsigned i = 0; i < windows; ++i) {
@@ -405,8 +407,25 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
                 failed |= BAD_BUDGET_HORIZONTAL;
             previous = w->trailing.anchor[3];
         }
-        const size_t bytes = offsetof(struct btf_report, window) + windows * sizeof thermal->window[0];
-        packet->base.version = train ? 17 : 16;
+        if (calibration) {
+            const volatile struct bhc_replay *const r = (void *)(BTF_SAVED + BHC_OFFSET);
+            const volatile struct cch_report *const post = &r->train;
+            if (post->magic != BHT_TRACE_MAGIC || post->profile != profile || post->flags ||
+                post->count != BHT_VISITS || post->begin >= post->end ||
+                post->row[BHT_CAPACITY - 2] != cold->row[BHT_CAPACITY - 2] ||
+                post->row[BHT_CAPACITY - 1] != cold->row[BHT_CAPACITY - 1] ||
+                post->before.select != post->after.select ||
+                (post->before.refresh ^ post->after.refresh) & ~ACCU_IPL3_REFRESH_BANK ||
+                !(post->before.refresh & ACCU_IPL3_REFRESH_AUTO) ||
+                thermal->window[0].leading.begin <= b->observed_end ||
+                thermal->window[0].trailing.anchor[3] >= r->bank[0].begin ||
+                r->bank[0].anchor[3] >= post->begin || post->end >= r->bank[1].begin ||
+                r->bank[1].anchor[3] >= thermal->window[1].leading.begin)
+                failed |= BAD_BUDGET_HORIZONTAL;
+        }
+        const size_t bytes = calibration ? BHC_BYTES :
+            offsetof(struct btf_report, window) + windows * sizeof thermal->window[0];
+        packet->base.version = calibration ? 18 : train ? 17 : 16;
         volatile const uint32_t *const from = (const void *)thermal;
         uint32_t *const to = (void *)((uint8_t *)packet + size);
         for (unsigned i = 0; i < bytes / 4; ++i)

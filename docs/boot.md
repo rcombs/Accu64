@@ -1120,6 +1120,41 @@ post-enable secant is conditional on continuing that later rate.
 The independent early and late secants remain available when that
 condition is unresolved.
 
+### Independent BANK calibration of the IMEM train
+
+Select cold #1355 `4b` or `4c` in Mode 2. Both selectors acquire
+the original pre-enable BHT1 train. Stage 3 replays its aligned and
+word-skewed instruction bodies, dispatch, schedule, and sparse capture
+at the same IMEM addresses with SP halted. The replay uses the mapped
+boot sampler's uncached stack. It restores IMEM before continuing.
+Both launches share continuous Count and inherited VI_H_SYNC.
+RI automatic refresh is active for the replay, making RI.BANK
+observable. The scope retains the raw RI and VI configuration.
+
+The replay sits between two full SPA1 reference windows and two nearer
+ROS1 BANK cuts. Each SPA1 window includes the six DPC phase references.
+Those reads and the BANK reads use their own visits. The train only
+samples Count in its timed bodies. The guest grades the boot,
+acquisition guards, restored IMEM, layout and time ordering.
+
+~~~sh
+python3 -B tools/check_boot_train_bank.py mailbox.bin
+~~~
+
+The decoder fits raw BANK, shaped BANK, and SPA1 independently before
+testing the full post-enable Count-tap vectors. Its additional combined
+reference requires agreement between the shaped BANK and SPA1 bounds.
+It retains distinct line and rotation aliases. A tap's response windows
+are half-open on the nominal tap-minus-edge axis. The host adds delays
+in CPU clocks before flooring to Count. It checks quiet and altered
+visits, reports changed entry durations separately, and runs both the
+common CPU return residue hypothesis and free launch-half alternatives.
+The pre-enable intercept and rate are free fits. Their raw coarse and
+conditional shaped projections share the same line-zero convention.
+The reverse capture keeps the same model. Compare the actual reference
+widths and polarity before interpreting a shaped projection. A common
+offset in the physical witnesses remains unresolved.
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355
