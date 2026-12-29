@@ -2085,6 +2085,48 @@ response in the read-only fixture. The first zero in the store/read
 matrix measures where a prior store stops extending that path.
 [Phase-matched spans and first sampled zero interactions](../tools/check_sysad_width_read.py)
 
+### Paired stores and CPU read admission
+
+**#4061 SWP1** brackets two adjacent independent SW slots with the
+same Count phase gate as SWR1. Each slot is either a KSEG1 SW or a
+NOP. The destinations are separate aligned 64-bit words. Two RAM
+destinations share a primed row. DMEM destinations use halted SP.
+The second store PC stays fixed. For each gap the successor LW to
+MI_VERSION or SP_STATUS and its ALU sham use the same PC, with
+padding elsewhere in the straight-line body to keep the closing
+triplet fixed. The first result dependency follows the successor.
+[VR4300 User's Manual §§12.6–12.8 and figures 12-26/27](https://hack64.net/docs/VR43XX.pdf#page=307)
+
+All six openings use the guarded DPC origin and retain both Count
+triplets. The worker observes a rising RI BANK with stock refresh
+enabled and VI stopped after an empty field, then primes the RAM
+rows. The guest checks the refresh aperture, prewarmed code tags,
+both primers, the successor value and both settled 64-bit words.
+It checks the untouched words in both possible sinks and restores
+the saved DMEM and VI state.
+
+The comparison uses the read-minus-ALU span for each store arm.
+Subtract the same span from the empty train for the net occupied
+cost, or subtract either single-store span to isolate the paired
+increment at the same measured opening phase. The ROM grades
+each absolute span and these increments after checking that the
+BANK age brackets intersect. The Count intervals measure read
+admission as seen by the CPU. They leave the separate outgoing
+address and data-bus transitions unresolved.
+
+`RUN 4061 7` and `RUN 4061 8` sweep the two same-sink orders in
+reciprocal traversal. `RUN 4061 9` and `RUN 4061 0a` sweep the two
+mixed orders. Each route steps through the corresponding transition
+neighborhoods and includes a 48-slot quiet control. Default and
+parameters 1–6 continue to use the single-store SWR1 body.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swp1.z64 4061 7
+python3 -B tools/check_sysad_paired_store.py --check --json swp1.json forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#swp1-paired-store-read-admission)
+
 ### CPU read-to-store handback
 
 **#4062 SRW1** times a cached straight-line caller that reads
