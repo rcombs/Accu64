@@ -2,7 +2,8 @@
 #include "cpu/count_phase_gate.inc"
 
     .balign 32
-    .globl sgr_image, sgr_image_end, sgr_arm_store, sgr_store, sgr_next, sgr_spaced
+    .globl sgr_image, sgr_image_end, sgr_arm_store, sgr_store, sgr_next, sgr_read_base
+    .globl sgr_read_ops, sgr_vi_base, sgr_before, sgr_probe
 sgr_image:
     lui     $t0,SGR_CODE>>16
     ori     $t0,$t0,SGR_CODE & 0xffff
@@ -70,6 +71,7 @@ sgr_arm_store:
     sw      $t1,0($a1)           /* NOP in the automatic twin. */
     xor     $t1,$t1,$t3
     move    $a1,$v0
+sgr_read_base:
     move    $v0,$zero
     lui     $t9,SGR_CODE>>16
     ori     $t9,$t9,(SGR_CODE & 0xffff)+(.Lsgr_runway-sgr_image)+20
@@ -83,7 +85,7 @@ sgr_arm_store:
      nop
 .Lsgr_open:
     /* VR4300 UM §6.3.3. Recover the Count half before the guard.
-       The actual SW issues six CPU clocks after the last opening MFC0. */
+       The write-only visit checks this path through the write stamp. */
     mfc0    $t3,$9
     nop
     nop
@@ -105,17 +107,11 @@ sgr_store:
     sync                       /* VR4300 UM §3.1: SYNC is a NOP. */
     mfc0    $t6,$9
 sgr_next:
-    lw      $v0,16($t0)          /* This word moves to sgr_spaced for the gap. */
-    or      $v0,$v0,$zero
-    mfc0    $t7,$9
-    .rept 4
+    /* One load and its closing triplet are installed in this runway.
+       Earlier words occupy the programmed gap without issuing requests. */
+    .rept 2*SGR_GAP_MAX+SGR_TAP_WORDS
     nop
     .endr
-    mfc0    $t8,$9
-sgr_spaced:
-    nop
-    or      $v0,$v0,$zero
-    mfc0    $t9,$9
 
     /* The second read is independent of the first one's selected slot.
        Keep the first value and all stamps in registers until both return. */
@@ -133,9 +129,10 @@ sgr_spaced:
     sw      $t5,SGR_OPEN+8($a0)
     sw      $t2,SGR_SW_OPEN($a0)
     sw      $t6,SGR_SW_CLOSE($a0)
-    sw      $t7,SGR_EARLY_CLOSE($a0)
-    sw      $t8,SGR_SPACE_OPEN($a0)
-    sw      $t9,SGR_SPACE_CLOSE($a0)
+    sw      $t1,SGR_FIRST_BEFORE($a0)
+    sw      $t7,SGR_FIRST_CLOSE($a0)
+    sw      $t8,SGR_FIRST_CLOSE+4($a0)
+    sw      $t9,SGR_FIRST_CLOSE+8($a0)
     sw      $v0,SGR_FIRST_WORD($a0)
     sw      $a1,SGR_SECOND_OPEN($a0)
     sw      $a2,SGR_SECOND_CLOSE($a0)
@@ -154,3 +151,22 @@ sgr_spaced:
      move   $v0,$zero
     .balign 32
 sgr_image_end:
+sgr_read_ops:
+    lw      $v0,16($t0)          /* RI_REFRESH */
+    lw      $v0,12($t0)          /* RI_SELECT */
+    lw      $v0,8($v0)           /* VI_WIDTH, with sgr_vi_base installed. */
+    nop                         /* Write-only Count-half witness. */
+sgr_vi_base:
+    lui     $v0,0xa440
+sgr_before:
+    mfc0    $t1,$9
+sgr_probe:
+    nop                         /* Patched to the selected sgr_read_ops word. */
+    or      $v0,$v0,$zero        /* Depend on the returned word before stamping. */
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    nop
+    nop
+    mfc0    $t9,$9
