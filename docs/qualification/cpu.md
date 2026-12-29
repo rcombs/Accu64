@@ -9798,6 +9798,34 @@ SP_STATUS holdout on its original ROM.
 
 [Exact ROMs, native replays, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-paired-store-release-52978312e397-scoped/README.md>)
 
+## SRW1 local register returns after implicit writeback
+
+The [#4062 local-return scopes](../cpu.md#local-register-return-after-implicit-writeback)
+passed both reciprocal orders on the original NTSC Expansion Pak
+console using direct SummerCart64 cold boot. Each order passed 1,800
+visits and 696 phase-matched follower contrasts. The guarded DPC
+Count origin covers both Count halves at all three RCP phases. The
+fresh rising RI BANK brackets overlap when projected to the delayed
+follower issue. The latest closing BANK ages were 716 and 715 Count
+ticks against the 752-tick limit. The pending state stayed at zero
+and the interrupt mask stayed at `0x12`.
+The standalone receipts used SRW1 packet version 6 and selectors
+`0b/0c`. The integrated local-return profiles use version 7 and
+selectors `0d/0e`.
+
+All three MI followers fit a 29-clock dirty-victim hold after removal
+of the isolated first-load cost and the follower's no-fill increment.
+SP_STATUS and RI_REFRESH fit 26 clocks. The same-row control moved
+both sampled boundaries eight clocks earlier, with MI_VERSION at 21
+and SP_STATUS at 18. The reciprocal orders reproduce these estimates
+and agree on every absolute span and checked data witness.
+
+The compact and legacy 07 controls reproduced all 540 and 1,920
+archived spans, respectively. Regrading the earlier 07/08 native
+mailboxes reproduced 32 early MI_VERSION spans per order on ares
+`422a408f` and Mupen64Plus `36560292`, all on dirty replacement.
+[ROMs, raw packets and regrade](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-implicit-mi-return-5627ac24997b-scoped/README.md>)
+
 ## SRH1 cached fill and operand interlocks
 
 [The #4062 operand-interlock profiles](../cpu.md#cached-fill-and-successor-operand-interlocks)
