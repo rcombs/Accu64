@@ -1815,6 +1815,44 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 
 [Console qualification](qualification/boot.md#rit1-same-boot-dpc-and-dmem-watches)
 
+#### Passive BANK anchors for the same-boot Watches
+
+On-demand selectors `0xa2/0xa3` retain the head Watch, and `0xa4/0xa5`
+retain the tail Watch. Each pair schedules the common DPC exit at
+least 768 or 1,513 Count after the second launch marker closes.
+The first vector stamp and the common leave stamp, four intervening
+instructions and ERET keep their original code. The added observer
+saves its GPRs in the unused cadence workspace and restores them
+before resuming that exit. It reads VI and RI before the launch
+stamp and after the terminal vector stamp. The original `0xa0` path
+supplies an uninstrumented control.
+
+Each observer captures the first and last Count brackets from a
+bounded train of 129 public BANK transitions. Like SCL1, it labels
+one-line and two-line gaps using the independently measured
+525/3093 cadence near 2,979 Count. The labeled line count and
+raw endpoints determine the local rate. A missing visible BANK
+toggle can span two line opportunities, so BANK parity alone
+does not determine the index across the measured interval.
+If BANK stops advancing, a bounded VI_CURRENT read train retains
+the alternative witness and the earlier RI readback.
+
+The terminal drain is timed from the original vector-entry Count.
+The guest checks the Watch sequence, deadline ordering, raw marker
+bounds and warm reset guards. The decoder reports the actual
+launch age, terminal-edge offset, matching configuration
+readbacks, and feasible line-index differences and mean periods
+from the closed edge brackets. It leaves the rate observational
+when the edge train cannot be labeled. The probe changes neither
+video nor refresh settings during the warm interval.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-bank-tail.z64 4057 a4
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-passive-bank-anchors)
+
 ### PIF reply timing
 
 Selectors `0x12`–`0x18` use the same reset-tail Watch and the same
