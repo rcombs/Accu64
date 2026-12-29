@@ -1,10 +1,12 @@
-/* Mode 2, after the final BCD1 BANK sample and before ELF entry.
-   The reserved snapshot is mapped and all loader DMA has drained. */
+/* Mode 2 diagnostic. BHE1 runs during the Stage 3 handoff. BLH1 also
+   runs after calibration, before the preclear sampler. Each call owns
+   the mapped snapshot and requires idle DMA before acquisition. */
 #include "boot_horizontal_epoch.h"
 #include "boot_count_phase.h"
 #include "ifetch_sp_copy_layout.h"
 
 extern const uint32_t bhe_runner[], bhe_reference[], bhe_bank[], bhe_body[];
+extern const uint32_t bhe_runner_hot[], bhe_reference_hot[];
 typedef void (*bhe_call)(volatile struct bhe_tap *, unsigned, uintptr_t, unsigned);
 typedef unsigned (*bhe_poll)(volatile uint32_t *);
 
@@ -44,9 +46,9 @@ static bool bhe_anchor(volatile uint32_t *out)
     return poll(out) && out[1] - out[0] <= 128;
 }
 
-static uint32_t bhe_target(uint32_t center, unsigned physical, unsigned slot)
+static uint32_t bhe_target(uint32_t center, unsigned physical, unsigned slot, unsigned pitch)
 {
-    const uint32_t base = 2 * (center + (physical + 3) * (BHE_STRIDE_LINES * BHE_PERIOD));
+    const uint32_t base = 2 * (center + (physical + 3) * (pitch * BHE_PERIOD));
     if (slot < BHE_ACTIVE)
         return base - 474 + slot;
     const uint32_t quiet = base - 1500;
@@ -64,21 +66,44 @@ static bool bhe_check_stamp(const volatile struct bhe_tap *tap, uint32_t cpu, ui
            accu_count_phase_cycles(s, cycles);
 }
 
-static unsigned bhe_collect(volatile struct bhe_group *g, uint32_t goal, bool reverse)
+static unsigned bhe_collect(volatile struct bhe_group *g, uint32_t goal, bool reverse, unsigned pitch)
 {
     while ((int32_t)(boot_budget_count() - goal) < 0) {}
     if (!bhe_anchor(g->anchor))
         return BHE_BAD_ANCHOR;
     const uint32_t center = g->anchor[0] + (g->anchor[1] - g->anchor[0]) / 2;
     g->before = boot_budget_count();
-    bhe_call ref = (bhe_call)(BHE_CODE + 4 * (bhe_reference - bhe_runner));
-    bhe_call run = (bhe_call)BHE_CODE;
+    /* The local BANK aim already warmed every launcher line. From
+       there the controller executes from cart ROM, with an uncached
+       stack, until it enters these two addresses. Neither the
+       resulting tap stores nor the IMEM body can evict those lines. */
+    const bool local = pitch == BLH_PITCH;
+    bhe_call ref = (bhe_call)(BHE_CODE + 4 * ((local ? bhe_reference_hot : bhe_reference) - bhe_runner));
+    bhe_call run = (bhe_call)(BHE_CODE + (local ? 4 * (bhe_runner_hot - bhe_runner) : 0));
+    for (unsigned phase = 0; phase < BHE_PHASES; ++phase) {
+        const uint32_t cpu = bhe_target(center, phase, BHE_ACTIVE + phase, pitch);
+        ref(&g->reference[phase], cpu / 2, 0xa410000cu, phase);
+    }
+    for (unsigned i = 0; i < BHE_ROWS; ++i) {
+        const unsigned slot = reverse ? BHE_ROWS - 1 - i : i;
+        const uint32_t cpu = bhe_target(center, i + BHE_PHASES, slot, pitch);
+        run(&g->row[slot], cpu / 2, BHE_IMEM, cpu % 6);
+    }
+    g->after = boot_budget_count();
+    g->count = BHE_ROWS;
+    return 0;
+}
+
+static unsigned bhe_grade(volatile struct bhe_group *g, bool reverse, unsigned pitch)
+{
+    if (g->count != BHE_ROWS)
+        return BHE_BAD_STAMP;
+    const uint32_t center = g->anchor[0] + (g->anchor[1] - g->anchor[0]) / 2;
     unsigned slow = 0, flags = 0;
     const uint32_t dpc = *(const volatile uint32_t *)0xa410000c;
     for (unsigned phase = 0; phase < BHE_PHASES; ++phase) {
-        const uint32_t cpu = bhe_target(center, phase, BHE_ACTIVE + phase);
+        const uint32_t cpu = bhe_target(center, phase, BHE_ACTIVE + phase, pitch);
         volatile struct bhe_tap *const tap = &g->reference[phase];
-        ref(tap, cpu / 2, 0xa410000cu, phase);
         uint32_t clocks;
         if (!bhe_check_stamp(tap, cpu, &clocks) || tap->drain != dpc ||
             (clocks != 27 && clocks != 28))
@@ -94,10 +119,8 @@ static unsigned bhe_collect(volatile struct bhe_group *g, uint32_t goal, bool re
 
     for (unsigned i = 0; i < BHE_ROWS; ++i) {
         const unsigned slot = reverse ? BHE_ROWS - 1 - i : i;
-        const uint32_t cpu = bhe_target(center, i + BHE_PHASES, slot);
+        const uint32_t cpu = bhe_target(center, i + BHE_PHASES, slot, pitch);
         volatile struct bhe_tap *const tap = &g->row[slot];
-        run(tap, cpu / 2, BHE_IMEM, cpu % 6);
-        ++g->count;
         uint32_t clocks;
         if (!bhe_check_stamp(tap, cpu, &clocks) || tap->tag != BHE_TAG ||
             !(tap->entry < tap->first && tap->first < tap->second &&
@@ -121,8 +144,52 @@ static unsigned bhe_collect(volatile struct bhe_group *g, uint32_t goal, bool re
                 flags |= BHE_BAD_TIMING;
         }
     }
-    g->after = boot_budget_count();
     return flags;
+}
+
+static void bhe_install(void)
+{
+    volatile uint32_t *const ram = (void *)(BHE_CODE | 0x20000000u);
+    volatile uint32_t *const imem = (void *)BHE_IMEM;
+    volatile uint32_t *const original = (void *)((BHE_CODE | 0x20000000u) + BHE_CODE_BYTES);
+    for (unsigned i = 0; i < BHE_CODE_BYTES / 4; ++i)
+        ram[i] = bhe_runner[i];
+    for (unsigned i = 0; i < SPA_WORDS; ++i) {
+        original[i] = imem[i];
+        imem[i] = bhe_body[i];
+    }
+    asm volatile ("sync" ::: "memory");
+}
+
+static unsigned bhe_restore(void)
+{
+    volatile uint32_t *const imem = (void *)BHE_IMEM;
+    const volatile uint32_t *const original = (void *)((BHE_CODE | 0x20000000u) + BHE_CODE_BYTES);
+    unsigned flags = 0;
+    for (unsigned i = 0; i < SPA_WORDS; ++i) {
+        if (imem[i] != bhe_body[i])
+            flags |= BHE_BAD_CODE;
+        imem[i] = original[i];
+    }
+    asm volatile ("sync" ::: "memory");
+    for (unsigned i = 0; i < SPA_WORDS; ++i)
+        if (imem[i] != original[i])
+            flags |= BHE_BAD_CODE;
+    return flags;
+}
+
+static bool bhe_same_context(const volatile struct bhe_state *before, const volatile struct bhe_state *after)
+{
+    if (!bhe_idle(after) || (before->ri ^ after->ri) & ~ACCU_IPL3_REFRESH_BANK ||
+        before->sp != after->sp || before->pi != after->pi || before->si != after->si ||
+        before->dpc != after->dpc || before->end != after->end ||
+        before->current != after->current || before->status != after->status ||
+        before->compare != after->compare)
+        return false;
+    for (unsigned i = 0; i < 14; ++i)
+        if (i != 4 && before->vi[i] != after->vi[i])
+            return false;
+    return true;
 }
 
 __attribute__((noipa))
@@ -144,44 +211,102 @@ static void boot_horizontal_capture(unsigned profile)
         p->magic = BHE_MAGIC;
         return;
     }
-    volatile uint32_t *const ram = (void *)(BHE_CODE | 0x20000000u);
-    volatile uint32_t *const imem = (void *)BHE_IMEM;
-    volatile uint32_t *const original = (void *)((BHE_CODE | 0x20000000u) + BHE_CODE_BYTES);
-    for (unsigned i = 0; i < BHE_CODE_BYTES / 4; ++i)
-        ram[i] = bhe_runner[i];
-    for (unsigned i = 0; i < SPA_WORDS; ++i) {
-        original[i] = imem[i];
-        imem[i] = bhe_body[i];
-    }
-    asm volatile ("sync" ::: "memory");
-
+    bhe_install();
     const uint32_t ready = boot_budget_count();
     const unsigned delay[BHE_GROUPS] = {0, 16000000, 40000000};
     for (unsigned i = 0; i < BHE_GROUPS; ++i) {
         volatile struct bhe_group *const g = &p->group[i];
         g->goal = ready + delay[i];
-        g->bad = bhe_collect(g, g->goal, profile == BHE_REVERSE);
+        g->bad = bhe_collect(g, g->goal, profile == BHE_REVERSE, BHE_STRIDE_LINES);
+        if (!g->bad)
+            g->bad = bhe_grade(g, profile == BHE_REVERSE, BHE_STRIDE_LINES);
         p->flags |= g->bad;
     }
-    for (unsigned i = 0; i < SPA_WORDS; ++i) {
-        if (imem[i] != bhe_body[i])
-            p->flags |= BHE_BAD_CODE;
-        imem[i] = original[i];
-    }
-    asm volatile ("sync" ::: "memory");
-    for (unsigned i = 0; i < SPA_WORDS; ++i)
-        if (imem[i] != original[i])
-            p->flags |= BHE_BAD_CODE;
+    p->flags |= bhe_restore();
     bhe_snapshot(&p->after);
-    if (!bhe_idle(&p->after) || (p->before.ri ^ p->after.ri) & ~ACCU_IPL3_REFRESH_BANK ||
-        p->before.sp != p->after.sp || p->before.pi != p->after.pi || p->before.si != p->after.si ||
-        p->before.dpc != p->after.dpc || p->before.end != p->after.end ||
-        p->before.current != p->after.current || p->before.status != p->after.status ||
-        p->before.compare != p->after.compare)
+    if (!bhe_same_context(&p->before, &p->after))
         p->flags |= BHE_BAD_CONTEXT;
-    for (unsigned i = 0; i < 14; ++i)
-        if (i != 4 && p->before.vi[i] != p->after.vi[i])
-            p->flags |= BHE_BAD_CONTEXT;
     p->end = boot_budget_count();
     p->magic = BHE_MAGIC;
+}
+
+extern const uint32_t blh_bank_image[], blh_bank_end[];
+typedef unsigned (*blh_call)(volatile uint32_t *, volatile uint32_t *);
+
+static void blh_bank_cut(volatile struct blh_bank *c)
+{
+    const unsigned bytes = (blh_bank_end - blh_bank_image) * sizeof(uint32_t);
+    for (unsigned i = 0; i < bytes; i += 32)
+        asm volatile ("cache 0x14,0(%0)" :: "r"(ACCU_IPL3_PRECLEAR_CODE + i) : "memory");
+    blh_call sample = (blh_call)ACCU_IPL3_PRECLEAR_CODE;
+    c->begin = boot_budget_count();
+    c->count = sample(c->row[0], c->anchor);
+}
+
+static bool blh_bank_valid(const volatile struct blh_bank *c)
+{
+    if (c->count != ACCU_IPL3_DIVIDER_MARKS || c->anchor[1] - c->anchor[0] > 128)
+        return false;
+    const uint32_t mid = c->anchor[0] + (c->anchor[1] - c->anchor[0]) / 2;
+    for (unsigned i = 0; i < ACCU_IPL3_DIVIDER_MARKS; ++i) {
+        const volatile uint32_t *const w = c->row[i];
+        const int age = i < 3 ? (int)i - 98 : 4 * (int)i - 44 +
+                        (i == 3 ? -8 : i == ACCU_IPL3_DIVIDER_MARKS - 1 ? 8 : 0);
+        const uint32_t tick = mid + (i + 1) * BHE_PERIOD + age;
+        if (!(c->begin < w[0] && w[0] < w[2] && w[2] < w[5] &&
+              w[5] < w[7] && w[7] < c->anchor[3]) || w[2] != tick || w[3] != tick + 1 ||
+            (w[6] - w[5] != 1 && w[6] - w[5] != 2) ||
+            ((w[1] ^ w[8]) & ~ACCU_IPL3_REFRESH_BANK) ||
+            ((w[4] ^ w[1]) & ~ACCU_IPL3_REFRESH_BANK))
+            return false;
+    }
+    return true;
+}
+
+static unsigned blh_capture(volatile struct blh_stage *s, bool reverse)
+{
+    s->start = boot_budget_count();
+    bhe_snapshot(&s->before);
+    if (!bhe_idle(&s->before)) {
+        s->end = boot_budget_count();
+        return s->bad = BHE_BAD_CONTEXT;
+    }
+    volatile uint32_t *const bank = (void *)(ACCU_IPL3_PRECLEAR_CODE | 0x20000000u);
+    for (unsigned i = 0; i < (unsigned)(blh_bank_end - blh_bank_image); ++i)
+        bank[i] = blh_bank_image[i];
+    bhe_install();
+    blh_bank_cut(&s->leading);
+    s->sp.goal = boot_budget_count();
+    s->sp.bad = bhe_collect(&s->sp, s->sp.goal, reverse, BLH_PITCH);
+    blh_bank_cut(&s->trailing);
+    unsigned bad = blh_bank_valid(&s->leading) && blh_bank_valid(&s->trailing) ? 0 : BLH_BAD_BANK;
+    if (!s->sp.bad)
+        s->sp.bad = bhe_grade(&s->sp, reverse, BLH_PITCH);
+    bad |= s->sp.bad;
+    bad |= bhe_restore();
+    bhe_snapshot(&s->after);
+    if (!bhe_same_context(&s->before, &s->after))
+        bad |= BHE_BAD_CONTEXT;
+    s->end = boot_budget_count();
+    return s->bad = bad;
+}
+
+__attribute__((far, noipa))
+void boot_local_horizontal_capture(unsigned profile, unsigned stage)
+{
+    volatile struct blh_report *const p = (void *)BHE_SAVED;
+    if (!stage) {
+        volatile uint32_t *const clear = (void *)p;
+        for (unsigned i = 0; i < sizeof *p / 4; ++i)
+            clear[i] = 0;
+        p->version = 1;
+        p->profile = profile;
+        p->pc = BHE_IMEM;
+        p->runner = BHE_CODE;
+        p->pitch = BLH_PITCH;
+        p->bank_code = ACCU_IPL3_PRECLEAR_CODE;
+        p->magic = BLH_MAGIC;
+    }
+    if (p->magic == BLH_MAGIC && p->profile == profile)
+        p->flags |= blh_capture(&p->stage[stage], profile == BLH_REVERSE);
 }

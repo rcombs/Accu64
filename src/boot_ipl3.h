@@ -151,8 +151,8 @@ static inline int accu_ipl3_prepare_profile(uint32_t profile)
 static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
-    return profile == ACCU_IPL3_BUDGET_CONTINUOUS || accu_ipl3_prepare_profile(profile) ||
-           boot_horizontal_profile(profile);
+    return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
+           profile - BHE_FORWARD <= BLH_REVERSE - BHE_FORWARD;
 #else
     (void)profile;
     return 0;

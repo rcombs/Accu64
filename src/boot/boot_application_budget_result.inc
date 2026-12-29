@@ -43,7 +43,7 @@ static bool budget_prepare_valid(const struct accu_ipl3_prepare *trace,
     return t[0] < t[1] && t[1] < t[2] && t[2] < t[3];
 }
 #endif
-_Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct bhe_report) <= ACCU_probe_packet_BYTES &&
+_Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct blh_report) <= ACCU_probe_packet_BYTES &&
                offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
                offsetof(struct count_cache_drain_report, cache) == sizeof(struct count_preclear_report),
                "Each BCD1 diagnostic extends its predecessor's layout");
@@ -330,6 +330,19 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         for (unsigned i = 0; i < sizeof *epoch / 4; ++i)
             to[i] = from[i];
         size += sizeof *epoch;
+    }
+    if (boot_local_horizontal_profile(profile)) {
+        const volatile struct blh_report *const local = (void *)BHE_SAVED;
+        if (local->magic != BLH_MAGIC || local->version != 1 || local->profile != profile || local->flags ||
+            local->stage[0].start < p->install_after || local->stage[0].end > full->preclear.enter ||
+            local->stage[1].start < b->observed_end || local->stage[1].end > b->handoff)
+            failed |= BAD_BUDGET_HORIZONTAL;
+        packet->base.version = 14;
+        volatile const uint32_t *const from = (const void *)local;
+        uint32_t *const to = (void *)((uint8_t *)packet + size);
+        for (unsigned i = 0; i < sizeof *local / 4; ++i)
+            to[i] = from[i];
+        size += sizeof *local;
     }
 #endif
     packet->base.failed = failed;

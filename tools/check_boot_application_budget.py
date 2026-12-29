@@ -90,6 +90,10 @@ def decode(data):
         from check_boot_horizontal_epoch import EPOCH_BYTES, decode_epoch
         epoch = decode_epoch(data[-EPOCH_BYTES:])
         data = data[:-EPOCH_BYTES]
+    if version == 14:
+        from check_boot_local_horizontal import LOCAL_BYTES, decode_local
+        local = decode_local(data[-LOCAL_BYTES:])
+        data = data[:-LOCAL_BYTES]
     if version == 12:
         if len(data) < cache_end + PREPARE_TRACE.size:
             raise ValueError("Missing BCD1 prepare trace")
@@ -98,7 +102,7 @@ def decode(data):
         data = data[:-PREPARE_TRACE.size]
         if arm not in PREPARE_PROFILES:
             raise ValueError("Invalid BCD1 prepare selector")
-    if version in (10, 11, 12, 13) and len(data) >= cache_end:
+    if version in (10, 11, 12, 13, 14) and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
         serial = decode_serial(data[cache_end:], continuous_count=version >= 11) if len(data) > cache_end else None
         data = data[:cache_end]
@@ -110,10 +114,12 @@ def decode(data):
     magic, profile, flags, sp_count, pi_count = h[:5]
     profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES,
                 10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1],
-                12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1]}[version]
+                12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1], 14: CACHE_DRAIN_PROFILES[:1]}[version]
     selector = trace["selector"] if version == 12 else CONTINUOUS_PROFILE if version == 11 else profile
     if version == 13:
         selector = epoch["profile"]
+    if version == 14:
+        selector = local["profile"]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
@@ -160,7 +166,7 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version in (10, 11, 12, 13):
+    if version in (10, 11, 12, 13, 14):
         packet["serial"] = serial
     if version >= 11:
         packet["continuous_count"] = True
@@ -168,6 +174,8 @@ def decode(data):
         packet["prepare"] = trace
     if version == 13:
         packet["horizontal_epoch"] = epoch
+    if version == 14:
+        packet["local_horizontal"] = local
     return packet
 
 

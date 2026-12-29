@@ -1,4 +1,7 @@
 /* Included in the diagnostic loader after calibration helpers. */
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "scope_mailbox.h"
+#endif
 #define BOOT_BUDGET ((volatile struct accu_ipl3_budget *)ACCU_IPL3_BUDGET_ADDRESS)
 
 __attribute__((noipa, far, section(".accu_boot_refresh")))
@@ -165,6 +168,15 @@ static void boot_budget_enable(uint32_t enable, unsigned memory_size,
     BDL_SAVED->magic = ACCU_IPL3_DIVIDER_MAGIC;
     asm volatile ("sync" ::: "memory");
     BOOT_BUDGET->magic = ACCU_IPL3_BUDGET_MAGIC;
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (p->profile == ACCU_IPL3_CACHE_DRAIN_NOW && !BDL_SAVED->flags) {
+        const volatile uint32_t *const selection =
+            (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
+        const unsigned selector = selection[3];
+        if (boot_local_horizontal_profile(selector))
+            boot_local_horizontal_on_stack(selector, 0);
+    }
+#endif
     if (accu_ipl3_preclear_profile(BOOT_BUDGET->profile) && !BDL_SAVED->flags)
         boot_budget_preclear();
 }

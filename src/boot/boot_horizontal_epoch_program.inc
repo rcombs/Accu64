@@ -6,6 +6,7 @@
 
     .section .rodata.boot_horizontal_epoch,"a",@progbits
     .globl bhe_runner, bhe_reference, bhe_bank, bhe_body
+    .globl bhe_runner_hot, bhe_reference_hot
     .macro bhe_warm
     lui     $t0,BHE_CODE>>16
     ori     $t0,$t0,BHE_CODE&0xffff
@@ -21,8 +22,9 @@
 bhe_runner:
     /* Keep the launcher warm before the Count-only wait. a0 is the
        output, a1 the final Count, a2 the target, and a3 the raw phase. */
-    .macro bhe_open reference
+    .macro bhe_open reference, hot
     bhe_warm
+\hot:
     mfc0    $t0,$9
     subu    $t0,$a1,$t0
     slti    $t0,$t0,128
@@ -104,10 +106,10 @@ bhe_runner:
      sw     $v0,40($a0)
     .endm
 
-    bhe_open 0
+    bhe_open 0,bhe_runner_hot
     .balign 32
 bhe_reference:
-    bhe_open 1
+    bhe_open 1,bhe_reference_hot
     .balign 32
 bhe_bank:
     bhe_warm
@@ -118,3 +120,23 @@ bhe_bank:
      move   $v0,$v1
     .org bhe_runner+BHE_CODE_BYTES
     spa_register_body bhe_body
+
+    /* Stage 1 still owns the small DMEM calibration stack. Both local
+       captures run on the same separate uncached snapshot stack. */
+    .balign 8
+    .globl boot_local_horizontal_on_stack
+boot_local_horizontal_on_stack:
+    move    $t0,$sp
+    lui     $sp,BLH_STACK>>16
+    ori     $sp,$sp,BLH_STACK&0xffff
+    addiu   $sp,$sp,-24
+    sw      $t0,16($sp)
+    sw      $ra,20($sp)
+    lui     $t9,%hi(boot_local_horizontal_capture)
+    addiu   $t9,$t9,%lo(boot_local_horizontal_capture)
+    jalr    $t9
+     nop
+    lw      $ra,20($sp)
+    lw      $sp,16($sp)
+    jr      $ra
+     nop

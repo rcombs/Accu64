@@ -30,24 +30,34 @@ def decode_epoch(data):
     offset = HEADER.size
     states = []
     for _ in range(2):
-        words = STATE.unpack_from(data, offset)
-        state = dict(zip(("ri", "sp", "full", "busy", "pi", "si", "dpc", "current", "end", "cause", "status", "compare"),
-                         words[14:], strict=True))
-        states.append(dict(state, vi=words[:14]))
+        states.append(decode_state(data, offset))
         offset += STATE.size
     groups = []
     for _ in range(GROUPS):
-        goal, lo, hi, before, after, count, bad, origin = GROUP.unpack_from(data, offset)
-        offset += GROUP.size
-        taps = []
-        for _ in range(ACTIVE + 2 * PHASES):
-            words = TAP.unpack_from(data, offset)
-            taps.append(dict(opening=words[:3], closing=words[3:6], taps=words[6:11], tag=words[11]))
-            offset += TAP.size
-        groups.append(dict(goal=goal, bank_aim=(lo, hi), before=before, after=after, count=count, flags=bad,
-                           origin=origin, reference=taps[:PHASES], rows=taps[PHASES:]))
+        group, offset = decode_group(data, offset)
+        groups.append(group)
     return dict(profile=profile, flags=flags, start=start, end=end, pc=pc, runner=runner,
                 before=states[0], after=states[1], groups=groups)
+
+
+def decode_state(data, offset):
+    words = STATE.unpack_from(data, offset)
+    state = dict(zip(("ri", "sp", "full", "busy", "pi", "si", "dpc", "current", "end", "cause", "status", "compare"),
+                     words[14:], strict=True))
+    return dict(state, vi=words[:14])
+
+
+def decode_group(data, offset):
+    goal, lo, hi, before, after, count, bad, origin = GROUP.unpack_from(data, offset)
+    offset += GROUP.size
+    taps = []
+    for _ in range(ACTIVE + 2 * PHASES):
+        words = TAP.unpack_from(data, offset)
+        taps.append(dict(opening=words[:3], closing=words[3:6], taps=words[6:11], tag=words[11]))
+        offset += TAP.size
+    group = dict(goal=goal, bank_aim=(lo, hi), before=before, after=after, count=count, flags=bad,
+                 origin=origin, reference=taps[:PHASES], rows=taps[PHASES:])
+    return group, offset
 
 
 def observations(group):
@@ -161,7 +171,8 @@ def fit_groups(groups):
         paths = fitted
         fits.append(serialize(paths, base))
     return dict(base_half_cpu_clocks=base, nominal_period_half_cpu_clocks=PERIOD, search_drift=bounds,
-                per_group=fits[0], frozen_first_two=fits[1], survives_third=fits[2])
+                per_group=fits[0], frozen_first_two=fits[1] if len(fits) > 1 else [],
+                survives_third=fits[2] if len(fits) > 2 else [])
 
 
 def analyze(packet):

@@ -221,6 +221,9 @@ bdl_reset_end:
     .endm
 
     marker_image bdl_marker_image,bdl_marker_end,ACCU_IPL3_DIVIDER_GROUPS
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    marker_image blh_bank_image,blh_bank_end,1
+#endif
 
     .macro budget_wait_image image, end, preclear
     .globl \image, \end
