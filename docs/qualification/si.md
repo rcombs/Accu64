@@ -4838,6 +4838,24 @@ The unselected qualification ROM SHA-256 is
 `956e6211eeb47e64dfe3308542c8a08982be36273bb8596a14a86db922c0664f`.
 [Fixture](../si.md#pif-endpoint-release-around-si-dma)
 
+### Shared PDA1/PTR1 launch grid
+
+A warm ALL run flagged PTR1's early neighboring-word RD64B load.
+The word-6 guard returned one CPU clock later than in its quiet control,
+so the first offer and the dependent load moved to the other Count half.
+The read returned the expected word in 18,327 CPU clocks. The quiet
+control took 2,008 clocks. Matching pre-change hardware evidence showed
+the same one-clock guard shift on an unpaired late visit.
+
+PDA1 and PTR1 keep each raw guard stamp and place both offers on the
+48-Count grid from the first guard of the dispatch. A same-address
+duration comparison still requires matching issue phase. The original
+1,024-clock early and 512-clock post-completion excess checks still apply.
+Both reciprocal PTR1 schedules passed 559 visits with inherited SI
+error set, including two one-clock guard shifts that the launch grid
+absorbed. Eight compact PTR1 dispatches and PDA1's compact and reciprocal
+profiles also passed with the same initial latch state.
+
 ## SI four-instruction loop release and direct-word recovery
 
 SLR1 #4059 passed both 96-visit selectors on independent NTSC direct-SC64

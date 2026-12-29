@@ -1382,12 +1382,14 @@ outstanding allows either access as its source.
 #### PIF endpoint release around SI DMA
 
 PTR1 (#4052) uses the installed PDA1 worker, terminated packets
-and protected store interlock. The dependent PIF word-6 read
-establishes the serial phase. A second schedule moves the first
-offer 24 CP0 Count later, half the serial period, with the same
-tagged words, addresses, and timing instructions. Both schedules
-record the guarded DPC origin, the realized Count halves, and
-the RI and stopped-VI state outside the timed path.
+and protected store interlock. The first dependent PIF word-6 read
+establishes a common 48-Count serial phase for the dispatch. Each visit
+records its own word-6 return taps and selects the nearest first-offer
+slot on the common grid. The second schedule moves that slot 24 CP0
+Count later, half the serial period, with the same tagged words,
+addresses, and timing instructions. Both schedules record the guarded
+DPC origin, the realized Count halves, and the RI and stopped-VI state
+outside the timed path.
 
 Separate visits read SI_STATUS, raw MI.SI, the first tagged RD64B
 destination word, or the ordinary PIF word through dependent use.
