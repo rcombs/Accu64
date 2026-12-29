@@ -4142,13 +4142,18 @@ uses the VR4300 Count increment and the dependent-use boundary uses
 the integer load interlock. See the
 [VR4300 User’s Manual, §§4.6.5, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf).
 
-The DPC phase witness comes before warming. Two consecutive PIF
+The DPC phase witness comes before warming on each visit. Two consecutive PIF
 guard replies bracket a BANK change with VI stopped and H_SYNC set
 to 2047. The sampler checks that the bounded refresh-disable store
 fits after settling and before the next opportunity. It holds
 refresh paused for the sampled replies and restores it before
 checking the SI, SP, PIF and cache controls. No RI reads occur
-between measured replies. The local PIF history is rebuilt from
+between measured replies. A read-only BANK poll between guard
+offers brackets the projected horizontal phase independently of
+the test worker. The scheduler seeks a quiet phase for the opening
+and predicted return sequence. After a bounded search it retains
+the next valid history and reports the timing observationally if
+the BANK witness cannot establish quiet. The local PIF history is rebuilt from
 the retained 32 dependent-use closes. The last guard reply is the
 time origin of the five measured closes.
 
@@ -4163,7 +4168,7 @@ CPU clocks in the resolved phases. The cached worker reaches
 three clocks. The blocked and later unblocked position-76
 controls reach the same first eligible position 81.
 
-The guest chooses the first eligible serial slot from the measured
+For a witnessed quiet phase, the guest chooses the first eligible serial slot from the measured
 history and realized worker-entry phase, then checks the first
 absolute close and all four recovery closes against that path.
 The first IMEM close uses the corresponding PFR1 dependent-return
@@ -4185,6 +4190,51 @@ entry +1019/+1022 and close +3035/+3131. The verified reference
 ares replay of the final ROM matched that slot-0 path.
 The ROM, raw packets, capture guards and archived scouts are
 in `Accu64Validation/runs/si-imem-first-read-slot-797aa668fdcc-scoped`.
+
+### IFH1 horizontal phase of the first IMEM fetches
+
+`RUN 559 1a8` and `RUN 559 1ac` visit the original IMEM load
+and register-copy workers in reciprocal order. Each order samples
+both sides of the original serial admission cutoff in three BANK
+phase windows. The entry at `0xa4001200`, the warmed dispatch at
+`0x8020f140` and its return at `0x8020f180` are the same as IFA1.
+VI is stopped with H_SYNC set to 2047.
+
+A read-only BANK poll in the idle interval between cached guard
+replies brackets an edge. The search can project from a recent
+bracket and checks BANK parity against the current guard pair.
+A known position-75 or position-76 history anchors the opening.
+A fresh DPC phase witness precedes
+each search. The guest samples the worker and its four recovery
+replies with refresh paused and takes the read-only BANK marker
+series after restoration. The quiet control requires the projected
+edge to start at least 102 Count after dispatch and checks the
+original absolute reply or dry-return grade. The overlapping phase
+windows score acquisition, refresh safety, decoded opening phase,
+data and cleanup, with the absolute timings preserved for diagnosis.
+The guest takes one independently bracketed opening per visit when
+the requested overlap window is unavailable in the bounded search.
+The decoder labels each such opening by its measured phase.
+
+~~~sh
+python3 -B tools/check_si_imem_horizontal.py mailbox.bin
+~~~
+
+A slot-0 scout measured a +3 CPU-clock dry-worker delay at the
+nominal +1019-clock opening with history `0950215`. The BANK
+projection bracketed the edge at −49.50 to −27.59 Count from
+nominal entry. The ROS1 phase model narrowed that interval to
+−46.75 to −40.00 Count. The final reverse boot reproduced +3 CPU
+clocks at nominal entry +1017, reference slot 2 and the same
+history. The two final IFH1 boots passed 24/24 visits. Five forward
+and seven reverse openings reached their requested BANK windows,
+including all eight quiet controls. The repaired IFA1 orders
+passed all 204 visits, including exact timing in 44 forward and
+38 reverse witnessed-quiet cases. The active visits kept the
+predicted PIF slots. The slot-0 active visit at the same launch
+age reached a different BANK phase, so a missed slot at the dry
+visit's phase remains unresolved. The archive is
+`Accu64Validation/runs/si-imem-launch-horizontal-1d60dfaebab2-scoped`.
 
 ## SPG1 command-free packet service and a short SP request
 
