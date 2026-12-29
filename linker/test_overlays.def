@@ -228,3 +228,4 @@ cart_issuer accu_cart_issuer_tests
 sysad_width_read accu_sysad_width_read_tests
 bus_contention accu_sp_waiting_store_tests accu_mi_reciprocal_tests
 eeprom_timing accu_eeprom_timing_tests
+si_write_window accu_si_write_window_tests

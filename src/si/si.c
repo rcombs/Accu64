@@ -1992,7 +1992,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing"},
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
-    {SRT_FORWARD, IFL_TURN_REVERSE, 4, "SI serial"},
+    {SRT_FORWARD, PUI_REVERSE, 4, "SI serial"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2096,11 +2096,15 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SBA_ID, "si.read.dependent-ram-load (Count)", sba_test, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2517},
-    {SWW_ID, "si.write.source-read-window", sww_test,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2523},
     {SIC_ID, "si.idle-register-return (CPU clocks)", sic_compact, .flags = ACCU_TEST_QUIET},
     {SSF_ID, "si.serial-busy-refill", si_serial_refill,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+    {0},
+};
+
+ACCU_TEST_TABLE(accu_si_write_window_tests) = {
+    {SWW_ID, "si.write.source-read-window", sww_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2523},
     {0},
 };
 
@@ -2555,6 +2559,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_direct_lw_history.inc"
 #include "si_imem_admission.inc"
 #include "si_imem_entry.inc"
+#include "si_pif_idle_admission.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
@@ -2600,6 +2605,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     if (profile == PPC_COMPACT || profile == PPC_FULL) {
         si_parser_padding(result, profile == PPC_FULL);
+        return;
+    }
+    if (profile == PUI_FORWARD || profile == PUI_REVERSE) {
+        si_pif_idle_admission(result, profile);
         return;
     }
     if (profile == WRF_FORWARD || profile == WRF_REVERSE || profile == WRF_COMPACT ||

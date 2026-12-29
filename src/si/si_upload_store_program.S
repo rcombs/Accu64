@@ -8,7 +8,7 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.3.si_upload_store,"a",@progbits
     .balign 32
-    .globl puc_image, puc_end, puc_store, puc_read
+    .globl puc_image, puc_end, puc_store, puc_read, puc_guard, puc_read_exit,puc_post
 
     .macro puc_taps first,middle,last
     mfc0    \first,$9
@@ -112,11 +112,13 @@ puc_image:
     bltz    $t0,.Lbank_delay
      nop
 .Lguard:
+puc_guard:
     /* PWC1's quiet guard LW/use sets the serial origin and Count
        half (VR4300 UM §§6.3.3 and 12.5.4). */
     lw      $t3,8($s2)
     or      $t3,$t3,$zero
     puc_taps $s3,$t1,$t2
+.Lguard_ready:
     puc_save PUC_REF,$s3,$t1,$t2
     sw      $t3,PUC_REF_VALUE($a0)
     subu    $s4,$t1,$s3
@@ -197,6 +199,7 @@ puc_read:
     sw      $s6,PUC_READ_VALUE($a0)
     puc_save PUC_OPEN,$t4,$t5,$t6
     puc_save PUC_CLOSE,$t7,$t8,$t9
+puc_read_exit:
     b       .Lpost
      nop
 .Lwrite_only:
@@ -206,6 +209,7 @@ puc_read:
     bal     .Ledges
      addiu  $a2,$a0,PUC_STORE_EDGES
 .Lpost:
+puc_post:
     lw      $t0,24($s0)
     lw      $t1,8($s1)
     sw      $t0,PUC_POST_STATUS($a0)
@@ -238,4 +242,175 @@ puc_read:
      addiu  $sp,$sp,80
     .balign 32
 puc_end:
+
+    /* These branches replace code outside the upload, SW and LW
+       apertures. Compact installs only the recovery branch. */
+    .globl pui_guard_patch,pui_recovery_patch,pui_store_patch,pui_image,pui_end,pui_compact
+pui_guard_patch:
+    .word 0x10000000 | (((PUI_CODE-PUC_CODE-(puc_guard-puc_image)-4)/4) & 0xffff)
+    nop
+pui_recovery_patch:
+    .word 0x10000000 | (((PUI_CODE-PUC_CODE+(.Lpui_recover-pui_image)-(puc_read_exit-puc_image)-4)/4) & 0xffff)
+pui_store_patch:
+    .word 0x10000000 | (((PUI_CODE-PUC_CODE+(.Lpui_store_recover-pui_image)-(puc_post-puc_image)-4)/4) & 0xffff)
+    nop
+
+    .balign 32
+pui_image:
+    b       .Lpui_warm
+     move   $t4,$zero
+pui_compact:
+    li      $t4,1
+.Lpui_warm:
+    li      $t0,PUI_CODE
+    addiu   $t1,$t0,pui_end-pui_image
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    addiu   $t0,$a0,PUC_TRACE_BYTES
+    addiu   $t1,$a0,PUI_TRACE_BYTES
+1:  lw      $t2,0($t0)
+    addiu   $t0,$t0,16
+    bne     $t0,$t1,1b
+     nop
+    bnez    $t4,.Lpui_compact_enter
+     nop
+    lw      $a1,PUI_TARGET($a0)
+    lw      $a2,PUI_ALTERNATE($a0)
+    lw      $a3,PUI_PERIOD_Q8($a0)
+    li      $t7,SI_POSTED_GUARD
+    move    $t5,$zero             /* cumulative background history */
+    move    $t6,$zero             /* bounded number of guard closes */
+    move    $s4,$zero             /* successive on-grid intervals */
+    move    $s5,$zero             /* cadence breaks before selection */
+    move    $v0,$zero             /* matching histories */
+    move    $v1,$zero             /* latest matching projected phase */
+    lw      $t3,8($s2)
+    or      $t3,$t3,$zero
+    mfc0    $s3,$9
+    bne     $t3,$t7,.Lpui_bad
+     sw     $s3,PUI_START($a0)
+.Lpui_step:
+    move    $t4,$s3
+    lw      $t3,8($s2)
+    or      $t3,$t3,$zero
+    si_count_taps $s3,$t1,$t2
+    bne     $t3,$t7,.Lpui_bad
+     addiu  $t6,$t6,1
+    sltiu   $t0,$t6,PUI_LIMIT
+    beqz    $t0,.Lpui_missing
+     subu   $t0,$s3,$t4
+    /* PXS1's 31/32/33-period intervals record every blocked word,
+       including advance during a two-word interrupt deferral. */
+    addiu   $t0,$t0,-(31*PUC_EPOCH-2)
+    sltiu   $t8,$t0,5
+    bnez    $t8,.Lpui_match
+     sll    $t5,$t5,1
+    addiu   $t0,$t0,-PUC_EPOCH
+    sltiu   $t8,$t0,5
+    bnez    $t8,.Lpui_one
+     nop
+    addiu   $t0,$t0,-PUC_EPOCH
+    sltiu   $t8,$t0,5
+    beqz    $t8,.Lpui_off_grid
+     nop
+    sll     $t5,$t5,1
+    ori     $t5,$t5,1
+.Lpui_one:
+    sll     $t5,$t5,1
+    ori     $t5,$t5,1
+.Lpui_match:
+    addiu   $s4,$s4,1
+    sltiu   $t0,$s4,28
+    bnez    $t0,.Lpui_step
+     sll    $t8,$t5,4
+    srl     $t8,$t8,4
+    beq     $t8,$a1,.Lpui_bank
+     nop
+    bne     $t8,$a2,.Lpui_step
+     nop
+.Lpui_bank:
+    /* Use the pre-BANK projection only to aim. C independently
+       localizes the acquired visit using the post-visit bracket. */
+    addiu   $v0,$v0,1
+    lw      $t0,PUC_BANK_LO($a0)
+    lw      $t8,PUC_BANK_HI($a0)
+    subu    $t8,$t8,$t0
+    srl     $t8,$t8,1
+    addu    $t0,$t0,$t8
+    subu    $t0,$s3,$t0
+    dsll    $t0,$t0,8
+    ddivu   $zero,$t0,$a3
+    mfhi    $t8
+    srl     $v1,$t8,8
+    li      $t0,PUI_GUARD_MIN*256
+    subu    $t8,$t8,$t0
+    li      $t0,(PUI_GUARD_MAX-PUI_GUARD_MIN)*256
+    sltu    $t0,$t8,$t0
+    beqz    $t0,.Lpui_step
+     nop
+    sw      $t4,PUI_PREVIOUS($a0)
+    sw      $t5,PUI_HISTORY($a0)
+    sw      $t6,PUI_STEPS($a0)
+    sw      $s5,PUI_BREAKS($a0)
+    sw      $v0,PUI_HITS($a0)
+    sw      $v1,PUI_LAST_PHASE($a0)
+    .word 0x08000000 | (((PUC_CODE+(.Lguard_ready-puc_image))/4) & 0x03ffffff)
+     nop
+.Lpui_off_grid:
+    move    $t5,$zero
+    move    $s4,$zero
+    b       .Lpui_step
+     addiu  $s5,$s5,1
+.Lpui_bad:
+    li      $t0,1
+    b       .Lpui_fail
+     nop
+.Lpui_missing:
+    li      $t0,PUI_MISSING
+.Lpui_fail:
+    sw      $s3,PUC_REF($a0)
+    sw      $t4,PUI_PREVIOUS($a0)
+    sw      $t5,PUI_HISTORY($a0)
+    sw      $t6,PUI_STEPS($a0)
+    sw      $s5,PUI_BREAKS($a0)
+    sw      $v0,PUI_HITS($a0)
+    sw      $v1,PUI_LAST_PHASE($a0)
+    .word 0x08000000 | (((PUC_CODE+(.Lreturn-puc_image))/4) & 0x03ffffff)
+     move   $v0,$t0
+.Lpui_compact_enter:
+    j       PUC_CODE
+     nop
+.Lpui_store_recover:
+    b       .Lpui_guards
+     li     $v1,1
+.Lpui_recover:
+    /* The original read's final dependent Count taps and trace
+       stores have retired. Reuse the same guard word each time. */
+    move    $v1,$zero
+.Lpui_guards:
+    addiu   $a1,$a0,PUI_RECOVERY
+    ori     $a2,$zero,PUI_READS
+1:  lw      $t3,8($s2)
+    or      $t3,$t3,$zero
+    si_count_taps $t0,$t1,$t2
+    sw      $t0,0($a1)
+    sw      $t1,4($a1)
+    sw      $t2,8($a1)
+    sw      $t3,12($a1)
+    addiu   $a2,$a2,-1
+    bnez    $a2,1b
+     addiu  $a1,$a1,16
+    bnez    $v1,.Lpui_store_post
+     nop
+    .word 0x08000000 | (((PUC_CODE+(.Lpost-puc_image))/4) & 0x03ffffff)
+     nop
+.Lpui_store_post:
+    lw      $t0,24($s0)
+    lw      $t1,8($s1)
+    .word 0x08000000 | (((PUC_CODE+(.Lpost-puc_image)+8)/4) & 0x03ffffff)
+     nop
+    .balign 32
+pui_end:
     .set pop
