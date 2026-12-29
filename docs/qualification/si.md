@@ -4483,6 +4483,55 @@ The exact ROMs, raw packets, failure trace and qualification
 are in
 `Accu64Validation/runs/si-imem-stamp-turn-boundary-1ff671d176c3-scoped`.
 
+### PUI1 settled idle read admission
+
+Reciprocal NTSC Expansion Pak boots ran #559 selectors `0x1d0`
+and `0x1d4` from direct SC64. The position-45 qualification visits below have the
+same guard history `0x04a04094`, Count half, +10632 Count opening and
++1792 Count dependent read age. BUSY and MI.SI put the upload-ready
+age at 6040–6073 Count in all three visits.
+
+| Cold boot and visit | H_SYNC / read aperture | Dependent LW, Count | Admission delay, PIF words |
+| --- | --- | ---: | ---: |
+| Forward, crossing | 3093 / crosses BANK | 1109 | 2 |
+| Forward, clear | 4095 / at least 763 Count before BANK | 1109 | 2 |
+| Reverse, crossing | 3093 / crosses BANK | 1109 | 2 |
+| Reverse, clear | 4095 / at least 823 Count before BANK | 1061 | 1 |
+
+The two-word clear visit had a prompt WR64B and all 17 guard closes
+and words. The recurrence matches the local PXS1 exchange continuation
+with the read seeking eligibility at position 231. A separate forward
+scout also captured the two-word delay in a clear/crossing pair steered
+from position 44 after a one-word upload deferral, with the opening
+shifted to +10680. An earlier position-45 crossover at the same prompt
+upload age returned in 1013 Count with a BANK crossing versus 1109
+Count with BANK clear. The 1109-Count return persists with BANK
+clear. The guard history alone leaves the choice of exchange
+continuation open.
+
+The terminal selector and some neighboring arms reached the search
+limit or missed the requested BANK aperture. Their packets retain the
+raw results as observations. The guest recognized the 1109-Count
+clear visit with the same 17-read check used by compact #559, and the
+scored service remained 1013 Count against the existing 1104-Count
+limit. Full PUC1 selectors retain their original raw grade.
+
+An initial compact preflight reproduced the older m263 phase-0
+settled-store miss at +960…1001 Count to BUSY clear and +972…1007
+to MI.SI. A history-selected SC64 diagnostic kept the same WR64B,
+SW and polls and reproduced +961…999 and +972…1005 with the first
+guard closing 5,568 CPU clocks after the opening. The common
+terminal and recovery train qualified the two-word correction.
+An adjacent one-word visit had the same first guard close with
+earlier BUSY and IRQ brackets. The original SW bounds remain in
+force with admission accounted for. The repaired compact test
+passed two cold starts and all 15 dithered warm dispatches.
+
+The TAS-Mini Accu64 validation archive
+`si-puc-idle-double-admission-62ba6426fa4c-scoped` retains the exact
+request revision, cartridges, packets, analysis and earlier failure
+reference.
+
 ## SPG1 command-free packet service and a short SP request
 
 Test 4030 parameters `01` and `02` passed 304/304 visits on

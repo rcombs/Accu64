@@ -1750,6 +1750,50 @@ python3 tools/scope_mailbox.py select accu64.z64 pif-upload-store.z64 559 000000
 python3 tools/check_si_upload_store.py --check mailbox.bin
 ```
 
+### Settled idle PIF read across two blocked words
+
+#559 selectors `0x1d0` and `0x1d4` run the PUI1 crossover in reciprocal
+order. They select PXS1 guard histories at exchange positions 44, 45
+and 46 and at terminal position 76. Each visit uses the same PUC1 WR64B,
+annulled store and +1792 dependent LW. The two treatments park the VI
+with H_SYNC 3093 or 4095. A BANK sample after the last recovery read
+independently marks whether the measured read crossed an opportunity
+or cleared it. The raw packet preserves incomplete acquisitions and
+unresolved BANK apertures.
+
+The upload's independent BUSY and MI.SI brackets resolve its admission
+delay. PUI1 retains all three Count taps on the dependent read and each
+of 17 consecutive guard closes. The decoder accounts for the 30 guard
+and 64 WR64B foreground words and checks the observed stalls against
+local PXS1 exchange and return paths. A deferred word advances the
+background history. Comparisons use the same history, realized ages,
+Count half and overlapping upload-ready brackets. The path comparison
+is diagnostic. The guest checks the bracket, 48-Count cadence and data
+in each completed visit without requiring a particular branch.
+
+The final compact PUC1 visit keeps the parked 4095 setup and the same
+LW. It subtracts a two-word admission delay from the existing 23-word
+service bound only at the witnessed settled phase-24 openings, with
+both matching WR64B terminal brackets and all 17 guard closes and
+values present. The original BANK clearance, minimum latency and
+same-phase contrasts still use their existing checks. `PUCREC` records
+the terminal evidence and whether the correction applied.
+
+The compact settled phase-0 direct SW has a separate recovery visit
+after the original BUSY and MI.SI polls. Its two terminal brackets
+must agree with PST1's 27.5-word service and the first guard close,
+followed by the complete guard train, before the ROM accounts for two
+blocked words. The scored SW brackets keep their original 16–20-word
+range. `PUCSWREC` records this disposition and `PUCGUARD` retains each
+triplet and value from the SW and LW trains.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-idle.z64 559 0x1d0
+python3 -B tools/check_si_pif_idle_admission.py --raw mailbox.bin
+```
+
+[Console qualification](qualification/si.md#pui1-settled-idle-read-admission)
+
 ### PST1 settled PIF store admission
 
 NTSC #559 parameters `0x198` and `0x19c` run the PST1
