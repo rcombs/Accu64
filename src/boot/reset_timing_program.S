@@ -1,4 +1,5 @@
 #include "reset_timing_layout.h"
+#include "../si/si_serial_phase.inc"
 
     .set push
     .set noat
@@ -21,6 +22,9 @@
     .globl rit_reply_relay, rit_reply_relay_end
     .globl rit_phase_vector, rit_phase_vector_end
     .globl rit_phase_hot, rit_phase_hot_end
+    .globl rit_cadence_vector, rit_cadence_vector_end
+    .globl rit_cadence_hot, rit_cadence_end, rit_cadence_body
+    .globl rit_cadence_first, rit_cadence_second, rit_cadence_middle
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -521,6 +525,155 @@ rit_phase_hot:
     eret
      nop
 rit_phase_hot_end:
+
+    .balign 32
+rit_cadence_vector:
+    rit_reset_stamp
+    j       RIT_CADENCE_HOT
+     nop
+rit_cadence_vector_end:
+
+    .macro rit_cadence_read label,first,middle,last
+    /* The sham annuls the same LW at every site. Discard its result
+       after the dependency, without publishing any PIF data. */
+    bnezl   $k1,1f
+\label:
+     lw     $at,0($k0)
+1:  or      $at,$at,$zero
+    si_count_taps \first,\middle,\last
+    .endm
+
+    .balign 32
+rit_cadence_hot:
+    rit_reset_metadata
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+4)($k0)
+    lui     $k0,0x8000
+    ori     $k0,$k0,0x7c
+    and     $k1,$k1,$k0
+    xori    $k1,$k1,0x5c
+    bnez    $k1,.Lcadence_eret
+     lui    $k0,RIT_EARLY_RECORD>>16
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+8)($k0)
+    li      $k0,RIT_PROGRESS_TAIL_EPC
+    beq     $k0,$k1,.Lcadence_tail
+     addiu  $k0,$k0,(RIT_CADENCE_STOCK_EPC-RIT_PROGRESS_TAIL_EPC)
+    bne     $k0,$k1,.Lcadence_eret
+     lui    $k0,RIT_EARLY_RECORD>>16
+    /* WatchLo is already disabled. Publish the nonce only at the
+       stock first PIF LW, then reissue it with its original registers. */
+    lw      $k1,((RIT_RETAIN&0xffff)+RIT_NONCE)($k0)
+    nop
+    nor     $k1,$k1,$zero
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_EARLY_RECEIPT)($k0)
+    mfc0    $k1,$9
+    nop
+    nop
+    b       .Lcadence_eret
+     sw     $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_STOCK_LEAVE)($k0)
+
+.Lcadence_tail:
+    lui     $k0,RIT_EARLY_RECORD>>16
+    .irp offset,0,4,8,12
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+\offset)($k0)
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_TAIL+\offset)($k0)
+    .endr
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    sd      $ra,(RIT_CADENCE_TAIL_RA&0xffff)($k0)
+    bal     rit_cadence_body
+     nop
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    ld      $ra,(RIT_CADENCE_TAIL_RA&0xffff)($k0)
+    li      $k1,RIT_CADENCE_STOCK_WATCH
+    mtc0    $k1,$18
+    nop
+    nop
+    nop
+    mfc0    $k1,$18
+    lui     $k0,RIT_EARLY_RECORD>>16
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_ARMED)($k0)
+    mfc0    $k1,$9
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_TAIL_LEAVE)($k0)
+    sync
+.Lcadence_eret:
+    eret
+     nop
+
+    .balign 32
+rit_cadence_body:
+    /* The Watch path has no stack. Save the original MIPS III GPRs
+       outside the aperture and fill every copied sampler line first. */
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    .set rit_cadence_offset, (RIT_CADENCE_SAVE&0xffff)
+    .irp reg,at,v0,v1,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,s0,s1,s2,s3,s4,s5,s6,s7,gp,fp,ra
+    sd      $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+8
+    .endr
+    li      $k0,RIT_CADENCE_HOT
+    addiu   $t0,$k0,rit_cadence_end-rit_cadence_hot
+1:  cache   0x14,0($k0)
+    addiu   $k0,$k0,32
+    bne     $k0,$t0,1b
+     nop
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    lw      $k1,(RIT_CADENCE_ACTIVE&0xffff)($k0)
+    lw      $t9,(RIT_CADENCE_DWELL&0xffff)($k0)
+    lui     $k0,RIT_EARLY_RECORD>>16
+    mfc0    $at,$9
+    nop
+    nop
+    sw      $at,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_START)($k0)
+    li      $k0,RIT_CADENCE_PORT
+    rit_cadence_read rit_cadence_first,$s0,$s1,$s2
+    rit_cadence_read rit_cadence_second,$s3,$s4,$s5
+    rit_cadence_read .Lcadence_2,$s6,$s7,$a0
+    rit_cadence_read .Lcadence_3,$a1,$a2,$a3
+    beqz    $t9,.Lcadence_open
+     addu   $v0,$a1,$t9
+    subu    $v1,$a2,$a1
+    bal     .Lcadence_gate
+     addiu  $v1,$v1,-1
+.Lcadence_open:
+    si_count_taps $gp,$fp,$ra
+    rit_cadence_read rit_cadence_middle,$t0,$t1,$t2
+    rit_cadence_read .Lcadence_5,$t3,$t4,$t5
+    rit_cadence_read .Lcadence_6,$t6,$t7,$t8
+    rit_cadence_read .Lcadence_7,$t9,$v0,$v1
+
+    lui     $k0,RIT_CADENCE_RECORD>>16
+    .set rit_cadence_offset, (RIT_CADENCE_RECORD&0xffff)
+    .irp reg,s0,s1,s2,s3,s4,s5,s6,s7,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,v0,v1,gp,fp,ra
+    sw      $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+4
+    .endr
+    /* Equalize the time spent in the tail handler across the load
+       and annulled-control visits, after all the observed closes. */
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_START)($k0)
+    nop
+    addiu   $k1,$k1,RIT_CADENCE_MATCHED_AGE
+1:  mfc0    $t0,$9
+    nop
+    nop
+    subu    $t1,$t0,$k1
+    bltz    $t1,1b
+     nop
+    sw      $t0,((RIT_CADENCE_RECORD&0xffff)+RIT_CADENCE_RELEASE)($k0)
+    sync
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    .set rit_cadence_offset, (RIT_CADENCE_SAVE&0xffff)
+    .irp reg,at,v0,v1,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,s0,s1,s2,s3,s4,s5,s6,s7,gp,fp,ra
+    ld      $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+8
+    .endr
+    jr      $ra
+     nop
+.Lcadence_gate:
+    si_gate_count .Lcadence_open
+    .balign 32
+rit_cadence_end:
 
     .balign 16
 rit_reset_runner:

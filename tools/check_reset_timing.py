@@ -24,6 +24,8 @@ RELOCATION = (0x04000001, 0xa4000048)
 REPLY_RELAY_HIT = Struct(">5I")
 PHASE = Struct(">28I")
 ENTRY = Struct(">20I")
+CADENCE = Struct(">70I")
+CADENCE_DWELLS = {0x98: 0, 0x99: 0, 0x9A: 360, 0x9B: 408}
 ENTRY_CASES = {
     0x90: (0, 0),
     0x91: (0x04040011, 0xbfc00030),
@@ -107,12 +109,14 @@ def decode(raw):
     phase_case = phase_setting(profile)
     pair_case = PAIR_CASES.get(profile)
     entry_case = profile in ENTRY_CASES
-    early_watch = profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or entry_case
+    cadence_case = profile in CADENCE_DWELLS
+    early_watch = profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or entry_case or cadence_case
     if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
-                                          PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else 0)
+                                          PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
+                                          CADENCE.size if cadence_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -206,6 +210,8 @@ def decode(raw):
         phase_payload["phase"] = phase
     elif pair_case:
         phase_payload["pair"] = decode_pair(raw, pair_case, first, failed)
+    elif cadence_case:
+        phase_payload["cadence"] = decode_cadence(raw, profile)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -241,6 +247,78 @@ def decode(raw):
                               watch_lo=armed_watch, guard=guard),
                 result=mailbox["result"] if mailbox else None, **phase_payload,
                 **({"entry": decode_entry(raw, trap["first_count"])} if entry_case else {}))
+
+
+def count_half(tap):
+    half = elapsed(tap[1], tap[0]) - 1
+    return half if half in (0, 1) and elapsed(tap[2], tap[0]) == 3 else None
+
+
+def tap_clocks(begin, end):
+    a, b = count_half(begin), count_half(end)
+    return None if a is None or b is None else 2 * elapsed(end[0], begin[0]) + b - a
+
+
+def decode_cadence(raw, profile):
+    words = CADENCE.unpack_from(raw, PACKET.size)
+    tail = dict(zip(("entry", "cause", "epc", "status", "next_watch", "start", "leave", "stock_leave"), words[:8]))
+    settled_start, first_pc, middle_pc, stride, dwell, port = words[64:]
+    sham = profile == 0x99
+
+    def train(offset, start):
+        closes = [words[i:i+3] for i in range(offset, offset + 24, 3)]
+        middle = words[offset+24:offset+27]
+        release = words[offset+27]
+        intervals = [tap_clocks(a, b) for a, b in zip(closes, closes[1:])]
+        periods = [None if sham or clocks is None else (clocks + 48) // 96 for clocks in intervals]
+        residual = [None if n is None else clocks - n * 96 for n, clocks in zip(periods, intervals)]
+        # Keep the residual beside the nearest serial period so an
+        # off-grid interval is never counted as an accepted PIF slot.
+        return dict(start=start, closes=closes, halves=list(map(count_half, closes)),
+                    middle=middle, middle_half=count_half(middle), release=release,
+                    release_age=elapsed(release, start), intervals_cpu=intervals,
+                    nearest_periods=periods, residual_cpu=residual,
+                    fourth_close_to_middle_cpu=tap_clocks(closes[3], middle),
+                    middle_to_fifth_close_cpu=tap_clocks(middle, closes[4]))
+
+    return dict(tail=tail, sham=sham, port=port, dwell_count=dwell,
+                load_pcs=[base + stride * i for base in (first_pc, middle_pc) for i in range(4)],
+                warm=train(8, tail["start"]), settled=train(36, settled_start))
+
+
+def check_cadence(packet):
+    case = packet["cadence"]
+    tail = case["tail"]
+    watch = packet["reset_watch"]
+    stock = watch["trap"]
+    epoch = tail["entry"]
+    dwell = CADENCE_DWELLS[packet["profile"]]
+    if (watch["vector"] != 0x80000180 or watch["target"] != 0x1fc007f8 or not watch["disarmed"]
+            or (packet["flags"] & 3) == 0 or (packet["flags"] & 4) == 0
+            or case["port"] != 0xbfc007c0 or case["dwell_count"] != dwell
+            or tail["epc"] != 0xa40011f8 or tail["next_watch"] != 0x1fc007fa or stock["epc"] != 0xa40015c8
+            or any(hit["cause"] & 0x8000007c != 0x5c or hit["status"] & 0x00400006 != 2
+                   for hit in (tail, stock))
+            or not 0 < elapsed(tail["start"], epoch) < elapsed(case["warm"]["release"], epoch)
+                < elapsed(tail["leave"], epoch) < elapsed(stock["first_count"], epoch)
+                < elapsed(tail["stock_leave"], epoch) < elapsed(packet["ipl3"]["first"], epoch)):
+        raise ValueError("RIT1 cadence Watch, restore or loader witness failed")
+    for label in ("warm", "settled"):
+        t = case[label]
+        age = t["release_age"]
+        closes = [elapsed(c[0], t["start"]) for c in t["closes"]]
+        if (not 16384 <= age <= 16392 or None in t["halves"] or t["middle_half"] is None
+                or not 0 < closes[0] < closes[-1] < age or closes != sorted(set(closes))
+                or not closes[3] <= elapsed(t["middle"][0], t["start"]) < closes[4]
+                or t["fourth_close_to_middle_cpu"] != (2 * dwell if dwell else 9)):
+            raise ValueError(f"RIT1 {label} cadence aperture or timed control failed")
+        if case["sham"]:
+            if t["intervals_cpu"] != [10, 10, 10, 19, 10, 10, 10]:
+                raise ValueError(f"RIT1 {label} annulled instruction cadence changed")
+        else:
+            floor = 28 if label == "warm" else 31
+            if any(n is None or n < floor for n in t["nearest_periods"]) or any(t["residual_cpu"]):
+                raise ValueError(f"RIT1 {label} reads missed the recovery floor or 96-clock grid")
 
 
 def decode_entry(raw, first_count):
@@ -330,6 +408,9 @@ def check(packet, nonce):
         return
     if "pair" in packet:
         check_pair(packet)
+        return
+    if "cadence" in packet:
+        check_cadence(packet)
         return
     if packet["profile"] >= 4:
         profile = packet["profile"]
