@@ -147,4 +147,11 @@ spl_words:
     lw      $s4,(SCS_DEST + 0x1000) & 0xffff($t2)
     lw      $s5,(SCS_DEST + 0x1004) & 0xffff($t2)
     lw      $s4,SCS_DEST & 0xffff($t2)
+
+    .globl smt_words
+smt_words:
+    ori     $t1,$zero,SMT_SECOND_DATA
+    sw      $t1,(SCS_DEST + 0x1004) & 0xffff($t2)
+    lw      $s4,SMT_SOURCE & 0xffff($t2)
+    lw      $s5,(SMT_SOURCE + 4) & 0xffff($t2)
     .set pop

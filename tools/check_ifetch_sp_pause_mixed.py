@@ -98,7 +98,7 @@ def verify_pause(row, group):
         raise ValueError(f"Visit {index} has a witness inside the observation aperture")
 
 
-def locate(row, group, training, double_edge):
+def locate(row, group, training, double_edge, second_tap=16):
     period_half = 4 * group["period"] + sum(training.rates) / 2
     projected, residuals = witness_interval(group, row, period_half, training.rates)
     origin = 4 * (delta(row["opening"][2], group["base"]) - row["line"] * group["period"]) + 2 * row["half"]
@@ -123,7 +123,7 @@ def locate(row, group, training, double_edge):
         row["ordinary_expected"] = predicted
         if predicted is not None:
             timing_ok = (taps[2] == (91 + row["half"] + 480 + predicted) // 2 if double_edge
-                         else timing_matches(phase, row["half"], row["clocks"], taps, predicted))
+                         else timing_matches(phase, row["half"], row["clocks"], taps, predicted, second_tap))
             if not timing_ok:
                 raise ValueError(f"Visit {row['index']} contradicts the ordinary resolved fetch window")
 

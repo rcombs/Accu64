@@ -118,10 +118,10 @@ def predict_excess(interval, phase):
     return None
 
 
-def timing_matches(phase, half, clocks, taps, excess):
+def timing_matches(phase, half, clocks, taps, excess, second_tap=16):
     """Check the complete duration and localize the delay after tap 8."""
     bias = LAUNCH_BIAS[phase % 3]
-    elapsed = (0, 240, 480 + excess, 840 + excess, 1140 + excess)
+    elapsed = (0, 240, 30 * second_tap + excess, 840 + excess, 1140 + excess)
     expected = tuple((89 + bias + half + cut) // 2 for cut in elapsed)
     return clocks == 1232 + bias + excess and taps == expected
 

@@ -75,8 +75,8 @@ static void spp_verify(struct spp_row *out, struct spa_visit *r, unsigned mask, 
             r->flags |= SCR_BAD_CODE;
 }
 
-static void spp_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
-                      int64_t rate, unsigned mask, unsigned bank)
+static void spp_grade_body(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
+                           int64_t rate, unsigned local_cost, unsigned crossing_slots, unsigned second_tap)
 {
     if (!spa_enclose(r, g, edge, rate, 1))
         return;
@@ -84,21 +84,19 @@ static void spp_grade(struct spa_visit *r, const struct spa_clock *g, const stru
     static const uint8_t bias[] = {0, 2, 1};
     const unsigned phase_bias = bias[r->phase % 3];
     const unsigned start = 89 + phase_bias + r->half;
-    const unsigned stores = (mask & 1) + (mask >> 1);
-    const unsigned local_cost = stores * (bank == SPM_IMEM ? 9 : 3);
     /* VR4300 UM §6.3.3 and SPA1. Interior Count stamps retain a half
-       clock of uncertainty. Both stores lie between taps 8 and 16. */
+       clock of uncertainty. All substituted operations lie between the taps. */
     if (s->late - s->open[2] != start / 2 || s->seed - s->late != 15 * SPA_TAP_FIRST ||
-        r->terminal - s->early != 15 * (SPA_TERMINAL_SLOT - SPA_TAP_SECOND) ||
+        r->terminal - s->early != 15 * (SPA_TERMINAL_SLOT - second_tap) ||
         s->gpr - r->terminal != 150)
         r->flags |= CBI_BAD_TIMING;
 
     const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + phase_bias + local_cost;
-    if (r->slot >= SPA_SLOTS) {
+    if (r->slot >= crossing_slots) {
         r->classification = SPA_QUIET_CLASS;
         if (r->edge[0] <= 2 * (int32_t)r->clocks + 8)
             r->flags |= LOCAL_BAD_FIT;
-        if (r->clocks != quiet || s->early - s->open[2] != (start + 30 * SPA_TAP_SECOND + local_cost) / 2)
+        if (r->clocks != quiet || s->early - s->open[2] != (start + 30 * second_tap + local_cost) / 2)
             r->flags |= CBI_BAD_TIMING;
         return;
     }
@@ -109,12 +107,19 @@ static void spp_grade(struct spa_visit *r, const struct spa_clock *g, const stru
         return;
     }
     r->classification = SPA_CROSSING_CLASS;
-    if (!mask) {
+    if (!local_cost) {
         const int excess = spa_crossing_excess(r->edge[0], r->edge[1], phase_bias);
         if (excess >= 0 && (r->clocks != quiet + (unsigned)excess ||
-                           s->early - s->open[2] != (start + 30 * SPA_TAP_SECOND + (unsigned)excess) / 2))
+                           s->early - s->open[2] != (start + 30 * second_tap + (unsigned)excess) / 2))
             r->flags |= SPA_BAD_APERTURE;
     }
+}
+
+static void spp_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
+                      int64_t rate, unsigned mask, unsigned bank)
+{
+    const unsigned stores = (mask & 1) + (mask >> 1);
+    spp_grade_body(r, g, edge, rate, stores * (bank == SPM_IMEM ? 9 : 3), SPA_SLOTS, SPA_TAP_SECOND);
 }
 
 static void spp_record(struct spp_row *out, const struct spa_visit *r)

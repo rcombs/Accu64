@@ -30,4 +30,7 @@
 #define SPA_TERMINAL_SLOT 28
 #define SPA_WORDS (SPA_TERMINAL_SLOT + 13)
 
+#define SMT_SOURCE 0xa4001600
+#define SMT_SECOND_DATA 0x6a71
+
 #endif
