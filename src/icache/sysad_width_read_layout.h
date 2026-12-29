@@ -1,0 +1,24 @@
+#ifndef ACCU64_SYSAD_WIDTH_READ_LAYOUT_H
+#define ACCU64_SYSAD_WIDTH_READ_LAYOUT_H
+
+#define SWR_CODE       0x801a6000
+#define SWR_OPEN_OFF   0x300
+#define SWR_SLOTS      18
+#define SWR_TAG_LINES  5
+#define SWR_AGE        496
+#define SWR_BANK_WAIT  48000
+#define SWR_HIGH       0x13579be0
+#define SWR_LOW        0x2468acf1
+
+#define SWR_ORIGIN     0
+#define SWR_PHASE      4
+#define SWR_SINK       8
+#define SWR_READ       12
+#define SWR_PRIME      16
+#define SWR_BANK       24
+#define SWR_STAMP      40
+#define SWR_VALUE      64
+#define SWR_SEEDS      68
+#define SWR_TAGS       76
+
+#endif

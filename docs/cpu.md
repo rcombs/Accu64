@@ -2016,6 +2016,42 @@ python3 -B tools/check_posted_store_widths.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#psw1-posted-store-widths)
 
+### Store width and the next CPU read
+
+**#4061 SWR1** uses a warmed KSEG0 worker with a fixed NOP, SW or
+SD slot. The aligned target is halted SP DMEM or a primed RDRAM
+row. An independent KSEG1 LW to MI_VERSION or to a separate RDRAM
+bank follows after zero to 16 cached ALU instructions.
+In each matched visit the LW and its ALU replacement
+use the same PC. The next slot consumes their result. Padding after
+that dependency keeps the timed footprint and closing PC fixed.
+The route from the opening Count triplet to the closing triplet has
+no intermediate timer, barrier, stack or trace accesses.
+
+The guarded DPC Count origin rotates the opening through three RCP
+phases and both Count halves. With VI stopped after an empty field,
+the worker brackets a rising RI BANK transition before separately
+priming the peer and sink rows. A displaced peer-row primer provides
+the read-only control. The test verifies the RI aperture, cached code
+tags, both primer values, the successor result, both settled words
+and four guards. SW to either sink writes the low register half.
+SD publishes the upper half in the first word, and the second word
+receives the low half in RDRAM.
+
+The signed interaction is the combined span minus the store-only and
+load-only spans plus the ALU-only span, in CPU clocks at the same
+opening phase. The bus protocol describes one write address and two
+outgoing data cycles for an aligned SD. The fixture measures when the
+CPU can complete the successor path. Individual SysAD signals are
+outside the observation. [VR4300 User's Manual §§12.6.2–4, 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=306)
+
+`RUN 4061 1` and `RUN 4061 2` traverse the same full matrix in
+opposite orders. Default retains the zero-gap case and the measured
+transition neighborhoods separately for the two sinks. The ROM scores
+the absolute spans, signed interactions and the open-versus-closed
+read contrast at each matched phase.
+[Phase-matched spans and first sampled zero interactions](../tools/check_sysad_width_read.py)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the

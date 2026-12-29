@@ -1,0 +1,365 @@
+#include "fault.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdp/rdp_vi.h"
+#include "rdram_fixtures.h"
+#include "refresh.h"
+#include "scratch_code.h"
+#include "sysad_width_read_layout.h"
+#include "test_policy.h"
+
+#include <rdk.h>
+
+enum {
+    ID = 4061, MAGIC = 0x53575231, /* SWR1 */
+    FORWARD = 1, REVERSE = 2, PHASES = 6,
+    RAM = 0xa01b0a00, DMEM = 0xa4000a00, MI_VERSION_ADDR = 0xa4300004, PEER = 0xa0201a00,
+    ROW_DISTANCE = 0x800, RAM_SEED = 0x128a4fc3, PEER_SEED = 0x97c26815, OTHER_SEED = 0x7d5936ab,
+    VERSION_WORD = 0x02020102, RI_BANK = 0x10000, RI_ENABLE = 0x20000, LAST_QUIET_AGE = 672,
+    BAD_SETUP = 1, BAD_OPEN = 2, BAD_CACHE = 4, BAD_WORD = 8, BAD_RESTORE = 16, BAD_MATCH = 32,
+};
+enum { TO_SP, TO_RAM, SINKS };
+enum { NOP, SW, SD, WIDTHS };
+enum { ALU, MI, OPEN_RAM, CLOSED_RAM, SUCCESSORS };
+
+enum { GAPS = SWR_SLOTS - 1, FULL_CLOSED = 4, COMPACT_CLOSED = 3,
+       ROWS = PHASES * (SINKS * GAPS * WIDTHS * CLOSED_RAM + FULL_CLOSED),
+       ALU_CLOCKS = 8 + SWR_SLOTS };
+static const uint8_t compact_sp[] = {0, 5, 6, 8, 9};
+static const uint8_t compact_ram[] = {0, 11, 12, 13, 14, 15, 16};
+enum { COMPACT_GAPS = sizeof compact_sp + sizeof compact_ram,
+       COMPACT_ROWS = PHASES * (COMPACT_GAPS * WIDTHS * CLOSED_RAM + COMPACT_CLOSED) };
+
+struct live {
+    uint32_t origin, phase, sink, successor, prime[2], bank[4], stamp[6], value, seeds[2], tags[SWR_TAG_LINES];
+};
+struct row {
+    uint32_t sink, gap, width, successor, flags;
+    struct live live;
+    uint32_t settled[6];
+};
+struct packet {
+    uint32_t magic, version, stride, expected, count, flags, profile, origin;
+    uint32_t code, store, slots, elapsed, pending_before, pending_after;
+    uint32_t saved_dmem[6], saved_vi[14];
+    struct row rows[ROWS];
+};
+
+#define CODE ((void *)SWR_CODE)
+#define LIVE (*(struct live *)ACCU_SCRATCH(cop1_zero_live))
+#define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
+
+_Static_assert(SWR_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
+               sizeof LIVE <= ACCU_cop1_zero_live_BYTES && sizeof PACKET + 64 <= ACCU_probe_packet_BYTES &&
+               offsetof(struct live, prime) == SWR_PRIME && offsetof(struct live, bank) == SWR_BANK &&
+               offsetof(struct live, stamp) == SWR_STAMP && offsetof(struct live, value) == SWR_VALUE &&
+               offsetof(struct live, seeds) == SWR_SEEDS && offsetof(struct live, tags) == SWR_TAGS &&
+               sizeof(struct row) == 140 && offsetof(struct packet, rows) == 136,
+               "SWR1 scratch and packet layout");
+_Static_assert((RAM & 7) == 0 && (DMEM & 7) == 0 && (RAM ^ PEER) & 0x100000 &&
+               (RAM & 0x7ff) == (PEER & 0x7ff) &&
+               (RAM & 0x9fffffffu) > ACCU_SCRATCH_BASE + 16 &&
+               (PEER & 0x9fffffffu) + ROW_DISTANCE + 16 < ACCU_SCRATCH_BASE + ACCU_SCRATCH_BYTES,
+               "SWR1 aligned sink and two scratch banks");
+
+extern const uint32_t accu_swr_image[], accu_swr_end[], accu_swr_store[], accu_swr_slots[], accu_swr_ops[];
+
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const mi_pending = (void *)0xa4300008u;
+static volatile uint32_t *const ri = (void *)0xa4700010u;
+
+static volatile uint32_t *word(unsigned address)
+{
+    return (void *)(uintptr_t)address;
+}
+
+static unsigned half(const uint32_t *stamps)
+{
+    return stamps[1] - stamps[0] - 1;
+}
+
+static int clocks(const struct row *r)
+{
+    const uint32_t *s = r->live.stamp;
+    return (int)(2 * (s[3] - s[0]) + half(s + 3) - half(s));
+}
+
+static void install(unsigned gap, unsigned width, bool load, unsigned bytes)
+{
+    uint32_t image[ACCU_cop1_zero_code_BYTES / 4];
+    memcpy(image, accu_swr_image, bytes);
+    image[accu_swr_store - accu_swr_image] = accu_swr_ops[width];
+    uint32_t *slots = image + (accu_swr_slots - accu_swr_image);
+    slots[gap] = accu_swr_ops[WIDTHS + load];
+    slots[gap + 1] = accu_swr_ops[WIDTHS + 2];
+    accu_install_code(CODE, image, bytes);
+}
+
+static uint32_t initial_word(unsigned index)
+{
+    return 0xba91083eu ^ (index * 0x01020304u);
+}
+
+static unsigned inspect(const struct row *r)
+{
+    const struct live *w = &r->live;
+    const uint32_t *s = w->stamp, *b = w->bank;
+    unsigned flags = 0;
+    if (half(s) > 1 || half(s + 3) > 1 || s[2] - s[0] != 3 || s[5] - s[3] != 3 ||
+        (2 * ((s[0] - w->origin) % 3) + half(s)) % PHASES != w->phase ||
+        b[1] - b[0] > 96 || (b[2] & (RI_BANK | RI_ENABLE)) != (RI_BANK | RI_ENABLE) ||
+        b[2] != b[3] || s[0] - b[1] < SWR_AGE || s[5] - b[0] > LAST_QUIET_AGE ||
+        s[3] - s[0] > 128)
+        flags |= BAD_OPEN;
+    const uint32_t code_tag = ((SWR_CODE & 0x1ffff000) >> 4) | 0x80;
+    for (unsigned i = 0; i < SWR_TAG_LINES; ++i)
+        if ((w->tags[i] & 0x0fffff80u) != code_tag)
+            flags |= BAD_CACHE;
+
+    const uint32_t loaded[] = {0, VERSION_WORD, PEER_SEED, PEER_SEED};
+    if (w->value != loaded[r->successor] || w->seeds[1] != RAM_SEED ||
+        w->seeds[0] != (r->successor == CLOSED_RAM ? OTHER_SEED : PEER_SEED))
+        flags |= BAD_WORD;
+    for (unsigned i = 0; i < 6; ++i) {
+        uint32_t expected = initial_word(i);
+        if (i == 2 && r->width != NOP)
+            expected = r->width == SW ? SWR_LOW : SWR_HIGH;
+        if (i == 3 && r->width == SD && r->sink == TO_RAM)
+            expected = SWR_LOW;
+        if (r->settled[i] != expected)
+            flags |= BAD_WORD;
+    }
+    return flags;
+}
+
+static void visit(struct packet *p, unsigned sink, unsigned gap, unsigned width, unsigned successor, unsigned phase)
+{
+    const unsigned address = sink == TO_SP ? DMEM : RAM;
+    const unsigned read = successor == MI ? MI_VERSION_ADDR : PEER;
+    volatile uint32_t *const words = word(address) - 2;
+    for (unsigned i = 0; i < 6; ++i)
+        words[i] = initial_word(i);
+    LIVE = (struct live){.origin = p->origin, .phase = phase, .sink = address, .successor = read,
+        .prime = {PEER + (successor == CLOSED_RAM ? ROW_DISTANCE : 0), RAM + 16}};
+    ((void (*)(struct live *))CODE)(&LIVE);
+
+    struct row *r = &p->rows[p->count++];
+    *r = (struct row){.sink = sink, .gap = gap, .width = width, .successor = successor, .live = LIVE};
+    for (unsigned i = 0; i < 6; ++i)
+        r->settled[i] = words[i];
+    r->flags = inspect(r);
+    p->flags |= r->flags;
+}
+
+/* The read-only cost follows the successor's slot phase. During the
+ * occupied part, the cost follows the original store phase and the
+ * intervening ALU slots overlap that delay one clock for one clock. */
+static int expected_clocks(const struct row *r)
+{
+    static const uint8_t sp_busy[] = {20, 21, 20};
+    static const uint8_t ram_busy[][3] = {{26, 27, 26}, {28, 28, 27}};
+    static const uint8_t closed[] = {40, 40, 41};
+    const unsigned phase = r->live.phase % 3;
+    if (r->successor == ALU)
+        return ALU_CLOCKS;
+    if (r->successor == CLOSED_RAM)
+        return ALU_CLOCKS + closed[phase];
+
+    const bool ram_read = r->successor == OPEN_RAM;
+    const int isolated = 11 + ((phase + r->gap) % 3 != 0) + (ram_read ? 21 : 0);
+    if (r->width == NOP)
+        return ALU_CLOCKS + isolated;
+    const int floor = r->sink == TO_SP ? sp_busy[phase] : ram_busy[r->width - SW][phase];
+    const int busy = floor - (int)r->gap + (ram_read ? 18 : 0);
+    return ALU_CLOCKS + (busy > isolated ? busy : isolated);
+}
+
+static bool matched(const struct row *const rows[], unsigned count)
+{
+    uint32_t low = 0, high = UINT32_MAX;
+    const uint32_t bank = rows[0]->live.bank[2];
+    for (unsigned i = 0; i < count; ++i) {
+        if (!rows[i] || rows[i]->live.bank[2] != bank)
+            return false;
+        const struct live *w = &rows[i]->live;
+        const uint32_t age_low = w->stamp[0] - w->bank[1];
+        const uint32_t age_high = w->stamp[0] - w->bank[0];
+        if (age_low > low)
+            low = age_low;
+        if (age_high < high)
+            high = age_high;
+    }
+    return low <= high;
+}
+
+static void score(struct accu_result *result, struct packet *p)
+{
+    unsigned i = 0;
+    while (i < p->count) {
+        const struct row *const first = &p->rows[i];
+        const struct row *cells[PHASES][WIDTHS][SUCCESSORS] = {0};
+        do {
+            const struct row *r = &p->rows[i++];
+            const int expected = expected_clocks(r);
+            accu_timing_check(result, clocks(r), expected, expected);
+            cells[r->live.phase][r->width][r->successor] = r;
+        } while (i < p->count && p->rows[i].sink == first->sink && p->rows[i].gap == first->gap);
+
+        for (unsigned phase = 0; phase < PHASES; ++phase) {
+            if (!cells[phase][NOP][ALU]) {
+                p->flags |= BAD_MATCH;
+                continue;
+            }
+            for (unsigned port = MI; port <= OPEN_RAM; ++port)
+                for (unsigned width = SW; width <= SD; ++width) {
+                    const struct row *const quartet[] = {
+                        cells[phase][NOP][ALU], cells[phase][width][ALU],
+                        cells[phase][NOP][port], cells[phase][width][port],
+                    };
+                    if (!matched(quartet, 4)) {
+                        p->flags |= BAD_MATCH;
+                        continue;
+                    }
+                    const int interaction = clocks(quartet[3]) - clocks(quartet[1]) -
+                                            clocks(quartet[2]) + clocks(quartet[0]);
+                    const int expected = expected_clocks(quartet[3]) - expected_clocks(quartet[2]);
+                    accu_timing_check(result, interaction, expected, expected);
+                }
+            const struct row *closed = cells[phase][NOP][CLOSED_RAM];
+            if (closed) {
+                const struct row *const pair[] = {closed, cells[phase][NOP][OPEN_RAM]};
+                if (!matched(pair, 2)) {
+                    p->flags |= BAD_MATCH;
+                    continue;
+                }
+                const int delta = clocks(pair[0]) - clocks(pair[1]);
+                const int expected = expected_clocks(pair[0]) - expected_clocks(pair[1]);
+                accu_timing_check(result, delta, expected, expected);
+            }
+        }
+    }
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
+}
+
+static void restore(void)
+{
+    const struct packet *p = &PACKET;
+    for (unsigned i = 0; i < 6; ++i)
+        (word(DMEM) - 2)[i] = p->saved_dmem[i];
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < 14; ++i)
+        if (i != 4 && vi[i] != p->saved_vi[i])
+            vi[i] = p->saved_vi[i];
+    vi[0] = p->saved_vi[0];
+}
+
+static void finish(struct accu_result *result)
+{
+    struct packet *p = &PACKET;
+    p->elapsed = TICKS_READ() - p->elapsed;
+    for (unsigned i = 0; i < 6; ++i)
+        if ((word(DMEM) - 2)[i] != p->saved_dmem[i])
+            p->flags |= BAD_RESTORE;
+    for (unsigned i = 0; i < 14; ++i)
+        if (i != 4 && vi[i] != p->saved_vi[i])
+            p->flags |= BAD_RESTORE;
+    if (p->count != p->expected)
+        p->flags |= BAD_SETUP;
+
+    if (result->kind != ACCU_FAULT) {
+        accu_exact(result, p->flags, 0);
+        if (!p->flags)
+            score(result, p);
+    }
+    accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->count * sizeof(struct row));
+}
+
+static unsigned ordered(unsigned i, unsigned count, bool reverse)
+{
+    return reverse ? count - 1 - i : i;
+}
+
+/* All phase rotation and mode selection takes place before the installed
+   cached caller. Only the patch slots differ within a paired visit. */
+static void sweep(struct packet *p, unsigned bytes)
+{
+    const bool reverse = p->profile == REVERSE;
+    for (unsigned s = 0; s < SINKS; ++s)
+        for (unsigned g = 0; g < GAPS; ++g) {
+            const unsigned sink = ordered(s, SINKS, reverse);
+            const unsigned gap = ordered(g, GAPS, reverse);
+            if (!p->profile) {
+                const uint8_t *compact = sink == TO_SP ? compact_sp : compact_ram;
+                const size_t count = sink == TO_SP ? sizeof compact_sp : sizeof compact_ram;
+                if (!memchr(compact, gap, count))
+                    continue;
+            }
+            for (unsigned w = 0; w < WIDTHS; ++w)
+                for (unsigned t = 0; t < SUCCESSORS; ++t) {
+                    const unsigned width = ordered(w, WIDTHS, reverse);
+                    const unsigned successor = ordered(t, SUCCESSORS, reverse);
+                    if (successor == CLOSED_RAM && (width != NOP || (gap != 0 && gap != 12)))
+                        continue;
+                    install(gap, width, successor != ALU, bytes);
+                    for (unsigned phase = 0; phase < PHASES; ++phase)
+                        visit(p, sink, gap, width, successor, ordered(phase, PHASES, reverse));
+                }
+        }
+}
+
+static void sysad_width_read(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
+    struct packet *p = &PACKET;
+    const unsigned profile = accu_test_argument(), bytes = 4 * (accu_swr_end - accu_swr_image);
+    *p = (struct packet){.magic = MAGIC, .version = 2, .stride = sizeof(struct row), .profile = profile,
+        .expected = profile ? ROWS : COMPACT_ROWS, .elapsed = TICKS_READ(),
+        .code = SWR_CODE, .store = SWR_CODE + 4 * (accu_swr_store - accu_swr_image),
+        .slots = SWR_CODE + 4 * (accu_swr_slots - accu_swr_image)};
+
+    if (bytes > ACCU_cop1_zero_code_BYTES || !accu_guard_rcp_origin(&p->origin) ||
+        !(*ri & RI_ENABLE) || accu_refresh_devices_busy()) {
+        p->flags = BAD_SETUP;
+        accu_exact(result, p->flags, 0);
+        accu_probe_capture(ID, p, offsetof(struct packet, rows));
+        return;
+    }
+    for (unsigned i = 0; i < 14; ++i)
+        p->saved_vi[i] = vi[i];
+    for (unsigned i = 0; i < 6; ++i)
+        p->saved_dmem[i] = (word(DMEM) - 2)[i];
+    accu_on_cleanup(restore);
+    accu_after_cleanup(finish);
+    if (!accu_probe_quiet_ntsc_video()) {
+        p->flags = BAD_SETUP;
+        return;
+    }
+    p->pending_before = *mi_pending;
+    data_cache_hit_writeback_invalidate((void *)((RAM & 0x9fffffffu) - 16), 64);
+    data_cache_hit_writeback_invalidate((void *)((PEER & 0x9fffffffu) - 16), 64);
+    data_cache_hit_writeback_invalidate((void *)((PEER & 0x9fffffffu) + ROW_DISTANCE), 16);
+    *word(RAM + 16) = RAM_SEED;
+    *word(PEER) = PEER_SEED;
+    *word(PEER + ROW_DISTANCE) = OTHER_SEED;
+    sweep(p, bytes);
+    p->pending_after = *mi_pending;
+    if (accu_refresh_devices_busy() || p->pending_after != p->pending_before || vi[0])
+        p->flags |= BAD_SETUP;
+}
+
+static const struct accu_parameter_range ranges[] = {
+    {FORWARD, REVERSE, 1, "SWR1 full sweep in forward or reverse order"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_4061 = {.parameters = &parameters};
+
+ACCU_TEST_TABLE(accu_sysad_width_read_tests) = {
+    {ID, "cpu.store-width-to-read (CPU clocks)", sysad_width_read,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4061},
+    {0},
+};
