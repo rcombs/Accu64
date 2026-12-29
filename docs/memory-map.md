@@ -3587,12 +3587,10 @@ Ordinary SP fetches expose offsets 0, 1 and 8 from their 20-slot
 origins. The cartridge shifts subsequent fetch origins by 142 slots
 and exposes an additional three-clock cost at relative slot 150.
 The active ROM score covers ALU, relative slots 20–99 for DMEM-SW,
-and relative slots 148–241 for cartridge-LW and copy. If a visit's
-BANK bracket reaches outside those scored slots, it retains raw
-timing for the earlier cartridge interval or the handoff. Within a
-scored bracket the ROM accepts the exact costs represented by its
-included slots and checks the corresponding complete time and
-interior Count stamps.
+and relative slots 148–241 for cartridge-LW and copy. The targeted
+handoff comparisons below qualify additional slots. Within a scored
+bracket the ROM accepts the exact costs represented by its included
+slots and checks the complete time and interior Count stamps.
 [VR4300 Load Interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
 [VR4300 Write Buffer §4.9](https://hack64.net/docs/VR43XX.pdf#page=119)
 
@@ -3603,6 +3601,32 @@ python3 -B tools/check_ifetch_sp_cart_horizontal.py --check quiet/mailbox.bin fo
 ```
 
 [Console qualification](qualification/memory-map.md#cwh1-six-slot-cartridge-copy)
+
+#### Cartridge and delay-slot handoff cuts
+
+| Selectors, forward and reverse | Loop | Sweep |
+| --- | --- | --- |
+| `e2/e3` | Adjacent SW and LW | Last ordinary fetch and back edge |
+| `e4/e5` | Adjacent SW and LW | Cartridge interval and return |
+| `e6/e7` | One ALU between SW and LW | Last ordinary fetch and back edge |
+| `e8/e9` | One ALU between SW and LW | Cartridge interval and return |
+
+The gap variant branches to a register operation one instruction
+before the LW. The SW stays in the branch delay slot. Source and
+destination advance once per trip, and the setup and return taps and
+data guards have the same roles. Its quiet slopes are 210, 423, 213
+and 426 CPU clocks per trip. The handoff sweeps target the end of
+each arm's second trip, with phase and restore controls retained.
+
+In the adjacent layout, the copy stalls three clocks at folded slots
+−5 through 0, and slots 1–12 are quiet. Cartridge-LW stalls at −1
+and 0, with quiet at −2 and 1. Both read arms add three-clock costs
+at ordinary fetch slots 242, 243 and 250. Their return score covers
+120–131 and 138–161, with three extra clocks at 131, 142, 143 and 150.
+The DMEM-SW handoff adds three clocks at −4 through 2 and at 8 and 9,
+with six clocks at −2 and 2. With the gap, that DMEM handoff rule
+also applies to the copy. The gap cartridge-return observations and
+brackets that reach an unresolved slot remain diagnostic.
 
 ### UWR1 Count before a warm redirect
 
