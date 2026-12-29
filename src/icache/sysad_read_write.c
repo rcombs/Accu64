@@ -11,7 +11,7 @@
 
 enum {
     ID = 4062, MAGIC = 0x53525731, /* SRW1 */
-    FORWARD = 1, REVERSE = 2, PHASES = 6,
+    FORWARD = 1, REVERSE = 2, FILL_FORWARD = 3, FILL_REVERSE = 4, PHASES = 6,
     RAM = 0xa01b0a00, DMEM = 0xa4000a00, MI_VERSION_ADDR = 0xa4300004,
     SP_STATUS_ADDR = 0xa4040010, PEER = 0xa0201a00,
     VERSION_WORD = 0x02020102, PEER_SEED = 0x97c26815, RAM_SEED = 0x128a4fc3,
@@ -20,18 +20,29 @@ enum {
     BAD_MATCH = 32,
 };
 enum { TO_RAM, TO_DMEM, SINKS };
-enum { ALU, MI, SP, READS };
-enum { ISOLATED, EARLY, LATE, WITNESSES };
+enum { ALU, MI, SP, RAM_LW, RAM_LD, HIT_FIRST, HIT_LAST, FILL_FIRST, FILL_LAST, READS };
+enum { ISOLATED, EARLY, LATE, ADJACENT, WITNESSES };
 enum { SHAM, STORE, WRITES };
 
 static const uint8_t gaps[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, SRW_QUIET_GAP};
 static const uint8_t compact_gaps[] = {0, 1, SRW_QUIET_GAP};
-enum { VISITS = PHASES * READS * (1 + WRITES * (WITNESSES - 1)),
-       ROWS = SINKS * sizeof gaps * VISITS };
+static const uint8_t fill_gaps[] = {0, 1, 2, 3, 4, 5, SRW_QUIET_GAP};
+static const uint32_t line_data[] = {0xe27fa621u, 0x49b10d53u, 0x768c15e4u, 0x385dab79u};
+enum {
+    REG_READS = RAM_LW, VISITS_PER_READ = PHASES * (1 + WRITES * (ADJACENT - 1)),
+    REGISTER_ROWS = SINKS * sizeof gaps * REG_READS * VISITS_PER_READ,
+    FILL_ROWS = READS * (sizeof fill_gaps * VISITS_PER_READ + PHASES),
+    ROWS = FILL_ROWS, BEFORE_GUARD = 0x912db3f7, AFTER_GUARD = 0x6dabb27a,
+};
 
+struct data_witness {
+    uint32_t tag_before, tag_after, first_high;
+};
 struct live {
     uint32_t origin, phase, sink, first, prime[2], bank[4], stamp[6], words[2], seeds[2];
     uint32_t tags[SRW_TAG_LINES];
+    uint32_t cache_hit;
+    struct data_witness data;
 };
 struct row {
     uint32_t sink, gap, first, write, witness, phase, flags;
@@ -42,6 +53,7 @@ struct packet {
     uint32_t code, store, early, late, elapsed, pending_before, pending_after, sp_status;
     uint32_t saved_dmem[6], saved_vi[14];
     struct row rows[ROWS];
+    struct data_witness data[ROWS];
 };
 
 #define CODE ((void *)SRW_CODE)
@@ -53,6 +65,11 @@ _Static_assert(SRW_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                offsetof(struct live, prime) == SRW_PRIME && offsetof(struct live, bank) == SRW_BANK &&
                offsetof(struct live, stamp) == SRW_STAMP && offsetof(struct live, words) == SRW_VALUE &&
                offsetof(struct live, seeds) == SRW_SEEDS && offsetof(struct live, tags) == SRW_TAGS &&
+               offsetof(struct live, cache_hit) == SRF_CACHE_HIT &&
+               offsetof(struct live, data.tag_before) == SRF_D_BEFORE &&
+               offsetof(struct live, data.tag_after) == SRF_D_AFTER &&
+               offsetof(struct live, data.first_high) == SRF_FIRST_HIGH &&
+               ROWS >= REGISTER_ROWS && sizeof(struct data_witness) == 12 &&
                sizeof(struct row) == 112 && offsetof(struct packet, rows) == 144,
                "SRW1 scratch and packet layout");
 _Static_assert((RAM ^ PEER) & 0x100000 &&
@@ -60,9 +77,26 @@ _Static_assert((RAM ^ PEER) & 0x100000 &&
                (RAM & 0x9fffffffu) - 16 >= ACCU_SCRATCH_BASE &&
                (PEER & 0x9fffffffu) + 16 <= ACCU_SCRATCH_BASE + ACCU_SCRATCH_BYTES,
                "SRW1 primed scratch rows");
+_Static_assert((SRF_LINE & 15) == 0 &&
+               (SRF_LINE & 0x1ffff800u) == (RAM & 0x1ffff800u) &&
+               (SRF_LINE & 0x1fffu) + 16 <=
+                   ((ACCU_SCRATCH_BASE + ACCU_cop1_zero_live_OFFSET) & 0x1fffu),
+               "SRW1 demand and live D-cache indexes");
 
 extern const uint32_t accu_srw_image[], accu_srw_end[], accu_srw_store[];
 extern const uint32_t accu_srw_early[], accu_srw_late[], accu_srw_ops[];
+extern const uint32_t accu_srf_image[], accu_srf_end[], accu_srf_store[];
+extern const uint32_t accu_srf_early[], accu_srf_late[], accu_srf_doubleword[];
+
+struct sampler {
+    const uint32_t *image, *end, *store, *early, *late;
+};
+static const struct sampler register_sampler = {
+    accu_srw_image, accu_srw_end, accu_srw_store, accu_srw_early, accu_srw_late,
+};
+static const struct sampler fill_sampler = {
+    accu_srf_image, accu_srf_end, accu_srf_store, accu_srf_early, accu_srf_late,
+};
 
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const ri = (void *)0xa4700010u;
@@ -83,24 +117,43 @@ static int clocks(const struct row *r)
     return (int)(2 * (r->stamp[3] - r->stamp[0]) + half(r->stamp + 3) - half(r->stamp));
 }
 
-static void install(unsigned gap, unsigned first, unsigned write, unsigned witness, unsigned bytes)
+static bool fill_scope(const struct packet *p)
+{
+    return p->version > 1;
+}
+
+static void install(const struct sampler *sampler, unsigned gap, unsigned first, unsigned write,
+                    unsigned witness, unsigned bytes)
 {
     enum { OP_STORE, OP_FIRST_SHAM, OP_FIRST_READ, OP_WITNESS_SHAM, OP_WITNESS_READ, OP_CONSUME };
     uint32_t image[ACCU_cop1_zero_code_BYTES / 4];
-    memcpy(image, accu_srw_image, bytes);
-    const ptrdiff_t store = accu_srw_store - accu_srw_image;
-    image[store - gap - 1] = accu_srw_ops[first == ALU ? OP_FIRST_SHAM : OP_FIRST_READ];
+    memcpy(image, sampler->image, bytes);
+    const ptrdiff_t store = sampler->store - sampler->image;
+    const uint32_t load = first == RAM_LD ? *accu_srf_doubleword :
+                          accu_srw_ops[first == ALU ? OP_FIRST_SHAM : OP_FIRST_READ];
+    image[store - gap - 1] = load;
     if (write == STORE)
         image[store] = accu_srw_ops[OP_STORE];
-    const uint32_t *slot = witness == LATE ? accu_srw_late : accu_srw_early;
-    image[slot - accu_srw_image] = accu_srw_ops[witness ? OP_WITNESS_READ : OP_WITNESS_SHAM];
-    image[slot - accu_srw_image + 1] = accu_srw_ops[OP_CONSUME];
+    const uint32_t *slot = witness == ADJACENT ? sampler->store : witness == LATE ? sampler->late : sampler->early;
+    image[slot - sampler->image] = accu_srw_ops[witness ? OP_WITNESS_READ : OP_WITNESS_SHAM];
+    image[slot - sampler->image + 1] = accu_srw_ops[OP_CONSUME];
     accu_install_code(CODE, image, bytes);
 }
 
 static uint32_t initial_word(unsigned index)
 {
     return 0xba91083eu ^ (index * 0x01020304u);
+}
+
+static bool cached_hit(unsigned first)
+{
+    return first == HIT_FIRST || first == HIT_LAST;
+}
+
+static bool demand_tag(uint32_t tag, bool present)
+{
+    const uint32_t expected = ((SRF_LINE & 0x1ffff000u) >> 4) | 0xc0u;
+    return present ? (tag & 0x0fffffc0u) == expected : !(tag & 0xc0u);
 }
 
 static unsigned inspect(const struct packet *p, const struct row *r)
@@ -116,10 +169,23 @@ static unsigned inspect(const struct packet *p, const struct row *r)
     if (r->bad_tags)
         flags |= BAD_CACHE;
 
-    const uint32_t loaded[] = {0, VERSION_WORD, p->sp_status};
+    const uint32_t loaded[] = {
+        0, VERSION_WORD, p->sp_status, line_data[0], line_data[1],
+        line_data[0], line_data[3], line_data[0], line_data[3],
+    };
     if (r->words[0] != loaded[r->first] || r->words[1] != (r->witness ? VERSION_WORD : 0) ||
         r->seeds[0] != PEER_SEED || r->seeds[1] != RAM_SEED)
         flags |= BAD_WORD;
+    if (fill_scope(p)) {
+        const struct data_witness *d = &p->data[r - p->rows];
+        const uint32_t high = r->first == RAM_LD ? line_data[0] :
+                              (loaded[r->first] & 0x80000000u) ? UINT32_MAX : 0;
+        if (d->first_high != high)
+            flags |= BAD_WORD;
+        if (!demand_tag(d->tag_before, cached_hit(r->first)) ||
+            !demand_tag(d->tag_after, r->first >= HIT_FIRST))
+            flags |= BAD_CACHE;
+    }
     for (unsigned i = 0; i < 6; ++i)
         if (r->settled[i] != (i == 2 && r->write == STORE ? SRW_PATTERN : initial_word(i)))
             flags |= BAD_WORD;
@@ -130,15 +196,19 @@ static void visit(struct packet *p, unsigned sink, unsigned gap, unsigned first,
                   unsigned witness, unsigned phase)
 {
     const unsigned address = sink == TO_RAM ? RAM : DMEM;
-    const unsigned read = first == SP ? SP_STATUS_ADDR : MI_VERSION_ADDR;
+    const uint32_t addresses[] = {
+        MI_VERSION_ADDR, MI_VERSION_ADDR, SP_STATUS_ADDR, SRF_LINE | 0x20000000u, SRF_LINE | 0x20000000u,
+        SRF_LINE, SRF_LINE + 12, SRF_LINE, SRF_LINE + 12,
+    };
     volatile uint32_t *const words = word(address) - 2;
     for (unsigned i = 0; i < 6; ++i)
         words[i] = initial_word(i);
-    LIVE = (struct live){.origin = p->origin, .phase = phase, .sink = address, .first = read,
-        .prime = {PEER, RAM + 16}};
+    LIVE = (struct live){.origin = p->origin, .phase = phase, .sink = address, .first = addresses[first],
+        .prime = {PEER, RAM + 16}, .cache_hit = cached_hit(first)};
     ((void (*)(struct live *))CODE)(&LIVE);
 
-    struct row *const r = &p->rows[p->count++];
+    const unsigned index = p->count++;
+    struct row *const r = &p->rows[index];
     *r = (struct row){.sink = sink, .gap = gap, .first = first, .write = write, .witness = witness,
         .phase = phase};
     memcpy(r->bank, LIVE.bank, sizeof r->bank);
@@ -151,6 +221,8 @@ static void visit(struct packet *p, unsigned sink, unsigned gap, unsigned first,
             r->bad_tags |= 1u << i;
     for (unsigned i = 0; i < 6; ++i)
         r->settled[i] = words[i];
+    if (fill_scope(p))
+        p->data[index] = LIVE.data;
     r->flags = inspect(p, r);
     p->flags |= r->flags;
 }
@@ -160,24 +232,28 @@ static unsigned ordered(unsigned i, unsigned count, bool reverse)
     return reverse ? count - 1 - i : i;
 }
 
-static void sweep(struct packet *p, unsigned bytes)
+static void sweep(struct packet *p, const struct sampler *sampler, unsigned bytes)
 {
-    const bool reverse = p->profile == REVERSE;
-    const uint8_t *const visits = p->profile ? gaps : compact_gaps;
-    const unsigned count = p->profile ? sizeof gaps : sizeof compact_gaps;
-    for (unsigned s = 0; s < SINKS; ++s)
+    const bool reverse = p->profile == REVERSE || p->profile == FILL_REVERSE;
+    const bool fill = fill_scope(p);
+    const uint8_t *const visits = fill ? fill_gaps : p->profile ? gaps : compact_gaps;
+    const unsigned count = fill ? sizeof fill_gaps : p->profile ? sizeof gaps : sizeof compact_gaps;
+    const unsigned reads = fill ? READS : REG_READS;
+    for (unsigned s = 0; s < (fill ? 1 : SINKS); ++s)
         for (unsigned g = 0; g < count; ++g)
-            for (unsigned f = 0; f < READS; ++f)
+            for (unsigned f = 0; f < reads; ++f)
                 for (unsigned w = 0; w < WRITES; ++w)
                     for (unsigned t = 0; t < WITNESSES; ++t) {
-                        const unsigned sink = ordered(s, SINKS, reverse);
+                        const unsigned sink = fill ? TO_DMEM : ordered(s, SINKS, reverse);
                         const unsigned gap = visits[ordered(g, count, reverse)];
-                        const unsigned first = ordered(f, READS, reverse);
+                        const unsigned first = ordered(f, reads, reverse);
                         const unsigned write = ordered(w, WRITES, reverse);
                         const unsigned witness = ordered(t, WITNESSES, reverse);
                         if (witness == ISOLATED && write == STORE)
                             continue;
-                        install(gap, first, write, witness, bytes);
+                        if (witness == ADJACENT && (!fill || gap || write == STORE))
+                            continue;
+                        install(sampler, gap, first, write, witness, bytes);
                         for (unsigned phase = 0; phase < PHASES; ++phase)
                             visit(p, sink, gap, first, write, witness, ordered(phase, PHASES, reverse));
                     }
@@ -188,6 +264,32 @@ static int mi_penalty(unsigned phase)
     return phase == 2 ? 10 : 11;
 }
 
+static int read_penalty(unsigned read, unsigned phase)
+{
+    static const uint8_t penalty[READS][3] = {
+        [MI] = {11, 11, 10}, [SP] = {21, 22, 21},
+        [RAM_LW] = {32, 32, 31}, [RAM_LD] = {33, 34, 33},
+        [FILL_FIRST] = {33, 34, 33}, [FILL_LAST] = {33, 34, 33},
+    };
+    return penalty[read][phase];
+}
+
+/* Charge the residual against the same phase-reindexed span as the
+   no-first-read controls. The late witness sees a cost from an early
+   store even though it issues 48 slots later. */
+static int fill_penalty(const struct row *r, unsigned phase)
+{
+    static const uint8_t early_store[][3] = {{3, 3, 3}, {1, 2, 2}, {1, 0, 0}};
+    static const uint8_t late_store[][3] = {{3, 3, 3}, {1, 3, 3}, {0, 1, 1}};
+    if (r->first < FILL_FIRST || r->gap >= 3 || r->witness == ISOLATED)
+        return 0;
+    if (r->witness == ADJACENT)
+        return phase == 0 ? 2 : 1;
+    if (r->write == STORE)
+        return (r->witness == EARLY ? early_store : late_store)[r->gap][phase];
+    return r->witness == EARLY && r->gap == 0 && phase == 0 ? 2 : 0;
+}
+
 /* A store with an immediate MI witness pays the store-to-read cost
    observed by SWR1. A witness issued after the store has drained
    pays the isolated MI latency plus the immediate use penalty.
@@ -196,15 +298,14 @@ static int mi_penalty(unsigned phase)
 static int expected_clocks(const struct row *r)
 {
     const unsigned first_phase = (r->phase + SRW_STORE_SLOT - r->gap - 1) % 3;
-    const int first_cost = r->first == ALU ? 0 : r->first == MI ? mi_penalty(first_phase) :
-                           21 + (first_phase == 1);
+    const int first_cost = read_penalty(r->first, first_phase);
     const unsigned store_phase = (r->phase + SRW_STORE_SLOT + first_cost) % 3;
     int witness_cost = 0;
     if (r->witness == EARLY && r->write == STORE)
         witness_cost = (r->sink == TO_RAM ? 26 : 20) + (store_phase == 2);
     else if (r->witness != ISOLATED)
-        witness_cost = 1 + mi_penalty((store_phase + 1) % 3);
-    return SRW_ALU_CLOCKS + first_cost + witness_cost;
+        witness_cost = 1 + mi_penalty((store_phase + (r->witness != ADJACENT)) % 3);
+    return SRW_ALU_CLOCKS + first_cost + witness_cost + fill_penalty(r, first_phase);
 }
 
 static bool matched(const struct row *const rows[], const int shifts[], unsigned count)
@@ -230,15 +331,20 @@ static bool matched(const struct row *const rows[], const int shifts[], unsigned
 
 static void score(struct accu_result *result, struct packet *p)
 {
-    for (unsigned i = 0; i < p->count; i += VISITS) {
+    const bool fill = fill_scope(p);
+    const unsigned reads = fill ? READS : REG_READS;
+    unsigned i = 0;
+    while (i < p->count) {
+        const bool adjacent = fill && p->rows[i].gap == 0;
+        const unsigned visits = reads * (VISITS_PER_READ + (adjacent ? PHASES : 0));
         const struct row *cells[READS][WRITES][WITNESSES][PHASES] = {0};
-        for (unsigned j = i; j < i + VISITS; ++j) {
+        for (unsigned j = i; j < i + visits; ++j) {
             const struct row *const r = &p->rows[j];
             const int expected = expected_clocks(r);
             accu_timing_check(result, clocks(r), expected, expected);
             cells[r->first][r->write][r->witness][r->phase] = r;
         }
-        for (unsigned read = MI; read < READS; ++read)
+        for (unsigned read = MI; read < reads; ++read)
             for (unsigned phase = 0; phase < PHASES; ++phase) {
                 const struct row *const isolated[] = {
                     cells[ALU][SHAM][ISOLATED][phase], cells[read][SHAM][ISOLATED][phase],
@@ -254,7 +360,8 @@ static void score(struct accu_result *result, struct packet *p)
                    reindexing the ALU controls with the standalone cost. */
                 const unsigned control = (phase + cost) % PHASES;
                 const int shifts[] = {0, 0, cost, cost};
-                for (unsigned witness = EARLY; witness < WITNESSES; ++witness) {
+                const int expected_cost = expected_clocks(isolated[1]) - expected_clocks(isolated[0]);
+                for (unsigned witness = EARLY; witness < ADJACENT; ++witness) {
                     const struct row *const quartet[] = {
                         cells[ALU][SHAM][witness][control], cells[ALU][STORE][witness][control],
                         cells[read][SHAM][witness][phase], cells[read][STORE][witness][phase],
@@ -265,9 +372,30 @@ static void score(struct accu_result *result, struct packet *p)
                     }
                     const int interaction = clocks(quartet[3]) - clocks(quartet[2]) -
                                             clocks(quartet[1]) + clocks(quartet[0]);
-                    accu_timing_check(result, interaction, 0, 0);
+                    const int expected = expected_clocks(quartet[3]) - expected_clocks(quartet[2]) -
+                                         expected_clocks(quartet[1]) + expected_clocks(quartet[0]);
+                    accu_timing_check(result, interaction, expected, expected);
+                    if (fill) {
+                        const int pair = clocks(quartet[2]) - clocks(quartet[0]) - cost;
+                        const int expected_pair = expected_clocks(quartet[2]) - expected_clocks(quartet[0]) - expected_cost;
+                        accu_timing_check(result, pair, expected_pair, expected_pair);
+                    }
+                }
+                if (adjacent) {
+                    const struct row *const pair[] = {
+                        cells[ALU][SHAM][ADJACENT][control], cells[read][SHAM][ADJACENT][phase],
+                    };
+                    const int shift[] = {0, cost};
+                    if (!matched(pair, shift, 2)) {
+                        p->flags |= BAD_MATCH;
+                        continue;
+                    }
+                    const int extra = clocks(pair[1]) - clocks(pair[0]) - cost;
+                    const int expected = expected_clocks(pair[1]) - expected_clocks(pair[0]) - expected_cost;
+                    accu_timing_check(result, extra, expected, expected);
                 }
             }
+        i += visits;
     }
     if (p->flags)
         accu_exact(result, p->flags, 0);
@@ -299,7 +427,12 @@ static void finish(struct accu_result *result)
         if (!p->flags)
             score(result, p);
     }
-    accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->count * sizeof(struct row));
+    size_t bytes = offsetof(struct packet, rows) + p->count * sizeof(struct row);
+    if (fill_scope(p)) {
+        memmove((uint8_t *)p + bytes, p->data, p->count * sizeof p->data[0]);
+        bytes += p->count * sizeof p->data[0];
+    }
+    accu_probe_capture(ID, p, bytes);
 }
 
 static void sysad_read_write(struct accu_result *result)
@@ -311,12 +444,15 @@ static void sysad_read_write(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
     struct packet *const p = &PACKET;
     const unsigned profile = accu_test_argument();
-    const unsigned bytes = 4 * (accu_srw_end - accu_srw_image);
-    *p = (struct packet){.magic = MAGIC, .version = 1, .stride = sizeof(struct row), .profile = profile,
-        .expected = profile ? ROWS : SINKS * sizeof compact_gaps * VISITS, .elapsed = TICKS_READ(),
-        .code = SRW_CODE, .store = SRW_CODE + 4 * (accu_srw_store - accu_srw_image),
-        .early = SRW_CODE + 4 * (accu_srw_early - accu_srw_image),
-        .late = SRW_CODE + 4 * (accu_srw_late - accu_srw_image)};
+    const bool fill = profile >= FILL_FORWARD;
+    const struct sampler *sampler = fill ? &fill_sampler : &register_sampler;
+    const unsigned bytes = 4 * (sampler->end - sampler->image);
+    *p = (struct packet){.magic = MAGIC, .version = fill ? 3 : 1, .stride = sizeof(struct row), .profile = profile,
+        .expected = fill ? FILL_ROWS : profile ? REGISTER_ROWS : SINKS * sizeof compact_gaps * REG_READS * VISITS_PER_READ,
+        .elapsed = TICKS_READ(),
+        .code = SRW_CODE, .store = SRW_CODE + 4 * (sampler->store - sampler->image),
+        .early = SRW_CODE + 4 * (sampler->early - sampler->image),
+        .late = SRW_CODE + 4 * (sampler->late - sampler->image)};
     if (bytes > ACCU_cop1_zero_code_BYTES || !accu_guard_rcp_origin(&p->origin) ||
         (*ri & ~RI_BANK) != RI_NTSC_REFRESH || accu_refresh_devices_busy()) {
         p->flags = BAD_SETUP;
@@ -342,7 +478,23 @@ static void sysad_read_write(struct accu_result *result)
     data_cache_hit_writeback_invalidate((void *)((PEER & 0x9fffffffu) - 16), 32);
     *word(RAM + 16) = RAM_SEED;
     *word(PEER) = PEER_SEED;
-    sweep(p, bytes);
+    if (fill) {
+        volatile uint32_t *const line = word(SRF_LINE | 0x20000000u);
+        data_cache_hit_writeback_invalidate((void *)(SRF_LINE - 16), 48);
+        line[-1] = BEFORE_GUARD;
+        for (unsigned i = 0; i < 4; ++i)
+            line[i] = line_data[i];
+        line[4] = AFTER_GUARD;
+    }
+    sweep(p, sampler, bytes);
+    if (fill) {
+        volatile uint32_t *const line = word(SRF_LINE | 0x20000000u);
+        for (unsigned i = 0; i < 4; ++i)
+            if (line[i] != line_data[i])
+                p->flags |= BAD_WORD;
+        if (line[-1] != BEFORE_GUARD || line[4] != AFTER_GUARD)
+            p->flags |= BAD_WORD;
+    }
     p->pending_after = *mi_pending;
     if (accu_refresh_devices_busy() || p->pending_after != p->pending_before ||
         *word(SP_STATUS_ADDR) != p->sp_status || vi[0])
@@ -351,8 +503,9 @@ static void sysad_read_write(struct accu_result *result)
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "SRW1 full read-to-store sweep in reciprocal orders"},
+    {FILL_FORWARD, FILL_REVERSE, 1, "SRW1 RAM word, doubleword, hit and fill handback"},
 };
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sysad_read_write_tests) = {

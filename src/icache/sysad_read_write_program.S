@@ -7,6 +7,8 @@
     .balign 32
     .globl accu_srw_image, accu_srw_end, accu_srw_store
     .globl accu_srw_early, accu_srw_late, accu_srw_ops
+    .globl accu_srf_image, accu_srf_end, accu_srf_store, accu_srf_early, accu_srf_late
+    .globl accu_srf_doubleword
 
     .macro srw_stamp first,second,third
     mfc0    \first,$9
@@ -18,7 +20,8 @@
     mfc0    \third,$9
     .endm
 
-accu_srw_image:
+    .macro srw_image image,end,store,early,late,fill=0
+\image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
     lw      $a2,SRW_FIRST($a0)
@@ -31,11 +34,33 @@ accu_srw_image:
     lw      $zero,SRW_SEEDS($a0)
 
     li      $t0,SRW_CODE
-    addiu   $t1,$t0,accu_srw_end-accu_srw_image
+    addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
+
+    .if \fill
+    /* Retire any dirty line at the demand index before the BANK anchor.
+       A timing arm starts either invalid or with one clean seeded line. */
+    li      $t0,SRF_LINE
+    cache   0x01,0($t0)
+    lw      $t1,SRF_CACHE_HIT($a0)
+    beqz    $t1,.Lcold\@
+     nop
+    lw      $t1,0($t0)
+    or      $t1,$t1,$zero
+.Lcold\@:
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,SRF_D_BEFORE($a0)
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    .endif
 
     /* Same rising BANK guard and row priming as #4061. All instructions
        from the poll through the last tap are in this warmed image. */
@@ -58,9 +83,20 @@ accu_srw_image:
     move    $t5,$t7
     bgez    $t4,7f
      move   $t6,$t0
+    .if \fill
+    /* Retain the polling dwell while leaving room for cache preparation
+       ahead of the fixed opening PC. t4 is overwritten by the next poll. */
+    li      $t4,10
+.Ldwell\@:
+    addiu   $t4,$t4,-1
+    bnez    $t4,.Ldwell\@
+     nop
+    nop
+    .else
     .rept 32
     nop
     .endr
+    .endif
     b       2b
      nop
 7:  jr      $ra
@@ -85,17 +121,31 @@ accu_srw_image:
     sw      $t6,SRW_SEEDS+4($a0)
 
     li      $t9,SRW_CODE
-    addiu   $t9,$t9,.Lphase-accu_srw_image+20
+    addiu   $t9,$t9,.Lphase\@-\image+20
     accu_count_phase_jump $t2
-.Lphase:
+.Lphase\@:
     .space 20,0
     nop
     nop
-    b       .Lopening
+    b       .Lopening\@
      nop
 
-    .org accu_srw_image+SRW_OPEN_OFF
-.Lopening:
+    .if \fill
+.Ldata_audit\@:
+    /* Called only after the closing triplet and all result stores. */
+    li      $t0,SRF_LINE
+    cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,SRF_D_AFTER($a0)
+    dsrl32  $t8,$t8,0
+    b       .Ltag_audit\@
+     sw     $t8,SRF_FIRST_HIGH($a0)
+    .endif
+
+    .org \image+SRW_OPEN_OFF
+.Lopening\@:
     srw_stamp $t1,$t2,$t3
 
     /* VR4300 UM §12.7.3. Patch one early load/ALU into this pad.
@@ -104,20 +154,19 @@ accu_srw_image:
     .rept SRW_QUIET_GAP+1
     addiu   $t0,$t0,1
     .endr
-accu_srw_store:
+\store:
     nop
-accu_srw_early:
+\early:
     .rept SRW_DRAIN_GAP
     addiu   $t0,$t0,1
     .endr
-accu_srw_late:
+\late:
     addiu   $t0,$t0,1
     addiu   $t0,$t0,1
     /* Retain the first result without coupling it to either later offer. */
     or      $t8,$t8,$zero
-.Lclose:
     srw_stamp $t4,$t5,$t6
-    .if (. - .Lopening + 31) / 32 != SRW_TAG_LINES
+    .if (. - .Lopening\@ + 31) / 32 != SRW_TAG_LINES
     .error "SRW1 tag coverage"
     .endif
 
@@ -135,6 +184,11 @@ accu_srw_late:
 
     mfc0    $t6,$28
     mfc0    $t7,$29
+    .if \fill
+    b       .Ldata_audit\@
+     nop
+.Ltag_audit\@:
+    .endif
     li      $t0,SRW_CODE+SRW_OPEN_OFF
     addiu   $t1,$a0,SRW_TAGS
     addiu   $t2,$t0,32*SRW_TAG_LINES
@@ -152,7 +206,12 @@ accu_srw_late:
      nop
 
     .balign 32,0
-accu_srw_end:
+\end:
+    .endm
+
+    srw_image accu_srw_image,accu_srw_end,accu_srw_store,accu_srw_early,accu_srw_late
+    srw_image accu_srf_image,accu_srf_end,accu_srf_store,accu_srf_early,accu_srf_late,1
+
 accu_srw_ops:
     sw      $v1,0($a1)
     or      $t8,$zero,$zero
@@ -160,3 +219,5 @@ accu_srw_ops:
     or      $v0,$zero,$zero
     lw      $v0,0($v0)
     or      $v0,$v0,$zero
+accu_srf_doubleword:
+    ld      $t8,0($a2)

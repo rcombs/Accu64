@@ -2165,6 +2165,57 @@ python3 -B tools/check_sysad_read_write.py --check --json srw1.json forward/mail
 
 [Original-console qualification](qualification/cpu.md#srw1-phase-matched-cpu-read-to-store-handback)
 
+#### RAM word, doubleword and clean fill handback
+
+Selectors `4062 3` and `4062 4` retain the halted DMEM SW,
+MI_VERSION witness and reciprocal SRW1 schedule. They use the
+same store, witness and Count PCs with 0–5 or 48 ALU slots
+between the first read and SW. At each gap the first read
+and its ALU control also share a PC. The read is MI_VERSION,
+SP_STATUS, uncached RAM LW or LD, or cached LW at byte 0 or
+12 of the same RAM line in the hit and clean fill states.
+The two uncached widths use the same aligned address.
+
+The copied worker writes back and invalidates the chosen D
+index before the BANK anchor. The hit arms seed it with a
+cached read. The tag snapshots check the invalid-to-resident
+fill, resident hit and uncached cases. The final RAM primer
+opens the same row for every arm. The RAM payload, both LD
+halves, settled DMEM and their guards remain checked. The
+timed path retains the original DPC Count and RI BANK
+references. It offers the store independently of the load
+value. [VR4300 User's Manual §§11.3.2, 12.6.8 and 12.7.3](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The isolated RAM word takes 32 / 32 / 31 clocks beyond the
+ALU sham by first-read residue. The doubleword and either
+clean fill take 33 / 34 / 33 clocks. A cached hit adds zero.
+Uncached and hit arms also have zero store interaction
+throughout, after reindexing to the inferred store phase.
+Both offsets give the following clean-fill interactions.
+
+| Gap before DMEM SW | Early MI_VERSION | MI_VERSION after 48 further slots |
+| --- | --- | --- |
+| 0 | 1 / 3 / 3 | 3 / 3 / 3 |
+| 1 | 1 / 2 / 2 | 1 / 3 / 3 |
+| 2 | 1 / 0 / 0 | 0 / 1 / 1 |
+| 3–5 and 48 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+The no-store arm with a single NOP before the immediate
+MI_VERSION read adds 2 / 0 / 0 clocks at gap zero after
+subtracting the two isolated read costs. A separate arm
+puts the MI_VERSION LW directly after the first load and
+measures 2 / 1 / 1 clocks of excess for either fill.
+Other first reads have zero excess in that adjacent arm.
+The later store witness retains a three-clock penalty in
+all phases at gap zero. These are CPU-visible intervals.
+The first critical word, full line completion and SysAD
+direction changes are outside the individual observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-fill.z64 4062 3
+python3 -B tools/check_sysad_read_write.py --check --reciprocal forward/mailbox.bin reverse/mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same

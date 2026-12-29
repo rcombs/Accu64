@@ -17,11 +17,14 @@ except ImportError:
 
 HEADER = Struct(">36I")
 ROW = Struct(">28I")
+DATA_WITNESS = Struct(">3I")
 SINKS = ("RDRAM", "DMEM")
 READS = ("ALU", "MI_VERSION", "SP_STATUS")
-WITNESSES = ("isolated", "early", "late")
+FILL_READS = READS + ("RAM LW", "RAM LD", "hit +0", "hit +12", "fill +0", "fill +12")
+WITNESSES = ("isolated", "early", "late", "adjacent")
 GAPS = (*range(9), 48)
 COMPACT_GAPS = (0, 1, 48)
+FILL_GAPS = (*range(6), 48)
 PHASES = 6
 STORE_SLOT = 56
 
@@ -34,18 +37,20 @@ def half(stamps):
     return delta(stamps[1], stamps[0]) - 1
 
 
-def coordinates(profile):
+def coordinates(profile, adjacent=True):
+    fill = profile in (3, 4)
     cases = [
         (sink, gap, read, write, witness, phase)
-        for sink in SINKS
-        for gap in (GAPS if profile else COMPACT_GAPS)
-        for read in READS
+        for sink in (("DMEM",) if fill else SINKS)
+        for gap in (FILL_GAPS if fill else GAPS if profile else COMPACT_GAPS)
+        for read in (FILL_READS if fill else READS)
         for write in range(2)
         for witness in WITNESSES
-        if witness != "isolated" or not write
+        if ((witness in ("early", "late")) or (witness == "isolated" and not write)
+            or (witness == "adjacent" and fill and adjacent and not gap and not write))
         for phase in range(PHASES)
     ]
-    return cases[::-1] if profile == 2 else cases
+    return cases[::-1] if profile in (2, 4) else cases
 
 
 def decode(data):
@@ -58,21 +63,25 @@ def decode(data):
         raise ValueError("Truncated SRW1 packet")
     h = HEADER.unpack_from(data)
     magic, version, stride, expected, count, flags, profile, origin, code, store, early, late = h[:12]
-    if ((magic, version, stride) != (0x53525731, 1, ROW.size) or profile not in (0, 1, 2)
-            or not 0 <= count <= expected or len(data) != HEADER.size + count * stride
+    fill = version > 1
+    row_end = HEADER.size + count * stride
+    if ((magic, stride) != (0x53525731, ROW.size) or version not in (1, 2, 3)
+            or profile not in ((3, 4) if fill else (0, 1, 2))
+            or not 0 <= count <= expected or len(data) != row_end + (count * DATA_WITNESS.size if fill else 0)
             or mailbox and mailbox["parameter"] != profile
             or (store - code, early - store, late - early) != (0x280 + 4 * STORE_SLOT, 4, 192)):
         raise ValueError("Invalid SRW1 header")
-    schedule = coordinates(profile)
+    schedule = coordinates(profile, adjacent=version >= 3)
     if expected != len(schedule):
         raise ValueError("Invalid SRW1 expected visit count")
 
     rows = []
-    for i, values in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    names = FILL_READS if fill else READS
+    for i, values in enumerate(ROW.iter_unpack(data[HEADER.size:row_end])):
         sink, gap, read, write, witness, phase, row_flags = values[:7]
-        if sink >= len(SINKS) or read >= len(READS) or witness >= len(WITNESSES):
+        if sink >= len(SINKS) or read >= len(names) or witness >= len(WITNESSES):
             raise ValueError(f"Invalid SRW1 visit {i}")
-        key = (SINKS[sink], gap, READS[read], write, WITNESSES[witness], phase)
+        key = (SINKS[sink], gap, names[read], write, WITNESSES[witness], phase)
         if key != schedule[i]:
             raise ValueError(f"Unexpected SRW1 visit {i}")
         bank, stamps = values[7:11], values[11:17]
@@ -80,7 +89,10 @@ def decode(data):
             flags=row_flags, bank=bank, stamps=stamps,
             clocks=2 * delta(stamps[3], stamps[0]) + half(stamps[3:]) - half(stamps),
             words=values[17:19], primes=values[19:21], bad_tags=values[21], settled=values[22:]))
-    return dict(mailbox=mailbox, profile=profile, origin=origin, code=code, store=store,
+        if fill:
+            pre, post, high = DATA_WITNESS.unpack_from(data, row_end + i * DATA_WITNESS.size)
+            rows[-1].update(data_tags=(pre, post), first_high=high, first_pc=store - 4 * (gap + 1))
+    return dict(mailbox=mailbox, version=version, profile=profile, origin=origin, code=code, store=store,
                 early=early, late=late, expected=expected, count=count, flags=flags,
                 elapsed=h[12], pending=h[13:15], sp_status=h[15], saved_dmem=h[16:22],
                 saved_vi=h[22:], rows=rows)
@@ -106,7 +118,7 @@ def compare(packet):
 
     comparisons = []
     for (sink, gap), rows in sorted(groups.items()):
-        for first in READS[1:]:
+        for first in (FILL_READS if packet["version"] > 1 else READS)[1:]:
             for phase in range(PHASES):
                 isolated = [rows.get((read, 0, "isolated", phase)) for read in ("ALU", first)]
                 if not all(isolated):
@@ -114,7 +126,7 @@ def compare(packet):
                 read_cost = isolated[1]["clocks"] - isolated[0]["clocks"]
                 control = (phase + read_cost) % PHASES
                 store_phase = (control + STORE_SLOT) % PHASES
-                for witness in WITNESSES[1:]:
+                for witness in ("early", "late"):
                     arms = [rows.get((read, write, witness, launch))
                             for read, launch in (("ALU", control), (first, phase))
                             for write in range(2)]
@@ -128,8 +140,32 @@ def compare(packet):
                     is_matched = (matched(isolated, (0, 0))
                                   and matched(arms, (0, 0, read_cost, read_cost)))
                     comparison.update(matched=is_matched,
-                                      interaction=both - read - store + quiet if is_matched else None)
+                                      interaction=both - read - store + quiet if is_matched else None,
+                                      read_pair_excess=read - quiet - read_cost if is_matched else None)
                     comparisons.append(comparison)
+    return comparisons
+
+
+def compare_adjacent(packet):
+    if packet["version"] < 3:
+        return []
+    rows = {(r["first"], r["witness"], r["phase"]): r for r in packet["rows"]
+            if not r["gap"] and not r["store"]}
+    comparisons = []
+    for read in FILL_READS[1:]:
+        for phase in range(PHASES):
+            isolated = [rows.get((kind, "isolated", phase)) for kind in ("ALU", read)]
+            if not all(isolated):
+                continue
+            cost = isolated[1]["clocks"] - isolated[0]["clocks"]
+            control = (phase + cost) % PHASES
+            pair = [rows.get(("ALU", "adjacent", control)), rows.get((read, "adjacent", phase))]
+            if not all(pair):
+                continue
+            is_matched = matched(isolated, (0, 0)) and matched(pair, (0, cost))
+            spans = tuple(r["clocks"] for r in pair)
+            comparisons.append(dict(first=read, phase=phase, control_phase=control, read_cost=cost, spans=spans,
+                                    matched=is_matched, excess=spans[1] - spans[0] - cost if is_matched else None))
     return comparisons
 
 
@@ -156,11 +192,30 @@ def phase_coverage(cells):
             for (sink, read, witness, gap), phases in sorted(groups.items())]
 
 
+def check_reciprocal(forward, reverse):
+    if (forward["profile"], reverse["profile"]) not in ((1, 2), (3, 4)):
+        raise ValueError("Expected matching forward and reverse SRW1 selectors")
+    if forward["count"] != reverse["count"]:
+        raise ValueError("Reciprocal packets have different visit counts")
+    fields = ("sink", "gap", "first", "store", "witness", "phase", "clocks",
+              "words", "primes", "bad_tags", "settled")
+    for a, b in zip(forward["rows"], reversed(reverse["rows"]), strict=True):
+        same = all(a[field] == b[field] for field in fields) and matched((a, b), (0, 0))
+        if forward["version"] > 1:
+            # Invalid D slots may retain stale physical tag bits.
+            states = [tuple(t & 0x0fffffc0 if t & 0xc0 else 0 for t in r["data_tags"]) for r in (a, b)]
+            same &= states[0] == states[1] and a["first_high"] == b["first_high"]
+        if not same:
+            key = tuple(a[field] for field in fields[:6])
+            raise ValueError(f"SRW1 reciprocal mismatch in {key}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--check", action="store_true", help="require complete passing guest verdicts")
+    parser.add_argument("--reciprocal", action="store_true", help="compare one reciprocal selector pair")
     args = parser.parse_args()
     packets = []
     failed = False
@@ -168,17 +223,27 @@ def main():
         packet = decode(path.read_bytes())
         comparison = compare(packet)
         packet["comparisons"] = comparison
+        packet["adjacent_reads"] = compare_adjacent(packet)
         packet["first_sampled_zero"] = first_zero(comparison)
         packet["phase_coverage"] = phase_coverage(comparison)
         packets.append(packet)
-        unresolved = sum(not row["matched"] for row in comparison)
+        all_comparisons = comparison + packet["adjacent_reads"]
+        unresolved = sum(not row["matched"] for row in all_comparisons)
         print(f"{path}: SRW1 {packet['count']}/{packet['expected']} visits, "
-              f"flags {packet['flags']:#x}, {unresolved}/{len(comparison)} unresolved contrasts, "
+              f"flags {packet['flags']:#x}, {unresolved}/{len(all_comparisons)} unresolved contrasts, "
               f"guest {packet['mailbox']['result'] if packet['mailbox'] else 'raw only'}")
         failed |= (packet["count"] != packet["expected"] or bool(packet["flags"])
                    or unresolved != 0 or not packet["mailbox"] or not passing_result(packet["mailbox"]))
     if args.json:
         args.json.write_text(json.dumps(packets, indent=2) + "\n")
+    if args.reciprocal:
+        if len(packets) != 2:
+            parser.error("--reciprocal requires two packets")
+        try:
+            check_reciprocal(*packets)
+        except ValueError as error:
+            parser.exit(1, f"{error}\n")
+        print(f"{packets[0]['count']} reciprocal SRW1 visits matched")
     return int(args.check and failed)
 
 
