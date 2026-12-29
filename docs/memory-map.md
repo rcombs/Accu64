@@ -3610,7 +3610,7 @@ The extant register-only and quiet checks still apply.
 
 #### Immediate SP load XOR
 
-SMT1 version 7 keeps the LW at `0xa4001830` and places the XOR
+SMT1 versions 7 and 8 keep the LW at `0xa4001830` and place the XOR
 at the following instruction, `0xa4001834`. The SW at
 `0xa400182c` or `0xa4001828` writes `0xa4001400`. The LW
 reads `0xa4001600` into `s4`. The independent XOR uses the
@@ -3636,11 +3636,15 @@ the edge independently of the SP-local accesses.
 The exact quiet increase for the dependent XOR is three CPU clocks
 in the adjacent mixed arm. The other quiet comparisons require
 equal times. The independent XOR keeps the straight IMEM turn
-grade. The dependent edge costs are retained against their own
-quiet visits. The decoder compares the complete closed BANK
-brackets and reports where the two XOR arms can be placed in the
-same slot. The timing predictions for the moved responses remain
-diagnostic.
+grade. The dependent edge costs are measured against their own
+quiet visits. Version 8 checks a dependent cost when every slot in
+the guest's closed BANK bracket has the same calibrated cost for
+that SW/LW spacing, arm, DPC Count phase, and refresh state. The
+reference cells agree across independent direct console captures
+and reciprocal visits. Other dependent apertures remain
+observational. The decoder reports the guest bracket and the
+independent host BANK fit, and checks the in-ROM verdict using the
+guest bracket.
 
 [Console qualification](qualification/memory-map.md#smt1-immediate-load-xor)
 
