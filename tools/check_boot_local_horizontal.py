@@ -44,9 +44,9 @@ def decode_local(data):
     return dict(profile=profile, flags=flags, pc=pc, runner=runner, pitch=pitch, bank_code=bank_code, stages=stages)
 
 
-def bank_samples(cut, base):
+def bank_samples(cut, base, markers=GROUP_MARKS):
     first = round(Fraction(4 * cut["rows"][0]["opening"][0] - base, PERIOD))
-    if cut["count"] != GROUP_MARKS or cut["anchor"][1] - cut["anchor"][0] > 128:
+    if cut["count"] != markers or cut["anchor"][1] - cut["anchor"][0] > 128:
         raise ValueError("Invalid BLH1 BANK cut")
     for i, row in enumerate(cut["rows"]):
         line = first + i

@@ -14,7 +14,15 @@ WITNESS = Struct(">26I")
 META = Struct(">20I")
 LIVE = Struct(">188I")
 TIMING = Struct(">7I")
-STRIDES = {1: META.size + LIVE.size, 2: META.size + LIVE.size + TIMING.size}
+STRIDES = {1: META.size + LIVE.size, 2: META.size + LIVE.size + TIMING.size,
+           3: META.size + LIVE.size + TIMING.size, 4: META.size + LIVE.size + TIMING.size,
+           5: META.size + LIVE.size + TIMING.size, 6: META.size + LIVE.size + TIMING.size}
+HORIZONTAL_HEADER = Struct(">4I2i6I")
+HORIZONTAL_MARKER = Struct(">9I")
+HORIZONTAL_LAYOUT = {3: (16, 20), 4: (12, 40)}
+QUIET_HEADER = Struct(">4I2i")
+QUIET_SCOUT_HEADER = Struct(">3I2i")
+QUIET_ROWS = 102
 MODULO = 2**32
 MAGIC = b"IFA1"
 ARMS = ("cached", "imem", "imem_sham")
@@ -43,8 +51,20 @@ def decode(raw):
 
     magic, version, profile, stride, count, flags, elapsed, htotal = HEADER.unpack_from(raw)
     start = HEADER.size + 128 + WITNESS.size
+    horizontal = version in (3, 4)
+    quiet = version in (5, 6)
+    quiet_header = QUIET_SCOUT_HEADER if version == 5 else QUIET_HEADER
+    cut_rows, markers = HORIZONTAL_LAYOUT.get(version, (0, 0))
+    cut_bytes = HORIZONTAL_HEADER.size + markers * HORIZONTAL_MARKER.size + (WITNESS.size if version == 4 else 0)
+    stored_rows = cut_rows if horizontal else QUIET_ROWS if quiet else count
+    expected_size = start + stored_rows * stride
+    if horizontal:
+        expected_size += cut_rows * cut_bytes
+    if quiet:
+        expected_size += QUIET_ROWS * (quiet_header.size + WITNESS.size)
+    profiles = (0x1A8, 0x1AC) if horizontal else (0x1A0, 0x1A4)
     if (magic != int.from_bytes(MAGIC, "big") or stride != STRIDES.get(version) or
-            profile not in (0x1A0, 0x1A4) or len(raw) != start + count * stride or
+            profile not in profiles or len(raw) != expected_size or count > stored_rows or
             mailbox and mailbox["parameter"] != profile):
         raise ValueError("Invalid IFA1 layout")
     pif = Struct(">32I").unpack_from(raw, HEADER.size)
@@ -67,7 +87,7 @@ def decode(raw):
                                 opening_half=half(opened), closing_half=half(closed),
                                 duration=clocks(opened, closed)))
         cpu_entry, scored_reference_slot, *expected = (
-            TIMING.unpack_from(raw, offset + META.size + LIVE.size) if version == 2 else (None, None)
+            TIMING.unpack_from(raw, offset + META.size + LIVE.size) if version >= 2 else (None, None)
         )
         rows.append(dict(visit=i, arm=ARMS[arm], position=position, target_age=age, error=error,
                          flags=failure, phase=phase, steps=steps, history=f"{history:07x}",
@@ -81,6 +101,28 @@ def decode(raw):
                          expected_close_clocks=expected,
                          worker_entry_count_from_open=(entry - samples[0]["open"][0]) % MODULO,
                          guards=guards, samples=samples))
+    if horizontal:
+        offset = start + cut_rows * stride
+        for i, row in enumerate(rows):
+            location = offset + i * cut_bytes
+            lo, hi, ri, late, goal_lo, goal_hi, begin, marked, *anchor = HORIZONTAL_HEADER.unpack_from(raw, location)
+            if marked > markers:
+                raise ValueError("Invalid horizontal marker count")
+            marker = location + HORIZONTAL_HEADER.size
+            row["horizontal"] = dict(pre_bank=(lo, hi, ri), late=late, target=(goal_lo, goal_hi),
+                                     after_begin=begin, after_anchor=anchor,
+                                     after=[HORIZONTAL_MARKER.unpack_from(raw, marker + j * HORIZONTAL_MARKER.size)
+                                            for j in range(marked)])
+            if version == 4:
+                row["horizontal"]["witness"] = WITNESS.unpack_from(raw, location + cut_bytes - WITNESS.size)
+    if quiet:
+        offset = start + QUIET_ROWS * stride
+        for i, row in enumerate(rows):
+            location = offset + i * (quiet_header.size + WITNESS.size)
+            lo, hi, ri, *scored, goal_lo, goal_hi = quiet_header.unpack_from(raw, location)
+            row["quiet_bank"] = dict(observed=(lo, hi, ri), target=(goal_lo, goal_hi),
+                                     scored=bool(scored[0]) if scored else not row["flags"],
+                                     witness=WITNESS.unpack_from(raw, location + quiet_header.size))
     return dict(profile=profile, version=version, flags=flags, elapsed_count=elapsed, htotal=htotal, count=count,
                 pif=(pif[:16], pif[16:]), witness=witness, mailbox=mailbox, rows=rows)
 

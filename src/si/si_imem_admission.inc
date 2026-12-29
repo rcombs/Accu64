@@ -9,6 +9,8 @@ enum {
     IFA_VI_H_TOTAL = 2047,
     IFA_LAST_ELIGIBLE_ENTRY = 1019,
     IFA_CACHED_DISPATCH = 16, IFA_IMEM_DISPATCH = 101, IFA_SHAM_TAIL = 63,
+    IFH_BUCKETS = 3, IFH_ROWS = 4 * IFH_BUCKETS,
+    IFH_QUIET = IFH_BUCKETS - 1,
 };
 
 struct ifa_live {
@@ -31,16 +33,51 @@ struct ifa_packet {
     struct ifa_row rows[IFA_ROWS];
 };
 
+struct ifh_live {
+    struct ifa_live base;
+    uint32_t edge_lo, edge_hi, edge_ri, age;
+    int32_t goal_lo, goal_hi;
+    uint32_t late, position, history76[2], fixed_age, limit;
+};
+
+struct ifa_quiet_cut {
+    uint32_t edge_lo, edge_hi, edge_ri, qualified;
+    int32_t goal_lo, goal_hi;
+    struct prb_group phase;
+};
+
+struct ifh_cut {
+    uint32_t edge_lo, edge_hi, edge_ri, late;
+    int32_t goal_lo, goal_hi;
+    uint32_t begin, count, anchor[4];
+    uint32_t marker[IFH_MARKERS][IFH_MARKER_BYTES / 4];
+    struct prb_group phase;
+};
+
+_Static_assert(offsetof(struct ifh_live, edge_lo) == IFH_EDGE_LO &&
+               offsetof(struct ifh_live, goal_lo) == IFH_GOAL_LO &&
+               offsetof(struct ifh_live, late) == IFH_LATE &&
+               offsetof(struct ifh_live, history76) == IFH_HISTORY76 &&
+               offsetof(struct ifh_live, fixed_age) == IFH_FIXED_AGE &&
+               offsetof(struct ifh_live, limit) == IFH_LIMIT &&
+               sizeof(struct ifh_live) == IFH_LIVE_BYTES &&
+               IFH_LIVE_BYTES % 16 == 0 &&
+               IFH_ROWS * (sizeof(struct ifh_cut) + sizeof(struct ifa_row)) +
+                   offsetof(struct ifa_packet, rows) <= sizeof(struct ifa_packet) &&
+               IFH_BANK_CODE + 0x800 <= ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET + ACCU_probe_packet_BYTES,
+               "IFH1 paired BANK cuts use the IFA1 packet reservation");
+
 _Static_assert(offsetof(struct ifa_live, bank_old) == IFA_BANK &&
                offsetof(struct ifa_live, entry) == IFA_ENTRY &&
                offsetof(struct ifa_live, worker) == IFA_WORKER &&
                sizeof(struct ifa_live) == IFA_LIVE_BYTES && !(IFA_LIVE_BYTES & 15) &&
-               sizeof(struct ifa_packet) <= IFA_LIVE - (ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET) &&
+               sizeof(struct ifa_packet) + IFA_ROWS * sizeof(struct ifa_quiet_cut) <=
+                   IFA_LIVE - (ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET) &&
                IFA_LIVE + IFA_LIVE_BYTES <= IFA_CODE &&
                IFA_CODE + DLH_CODE_BYTES <= ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET + ACCU_probe_packet_BYTES,
                "IFA1 captures must leave the hot scratch code and record intact");
 
-extern const uint32_t ifa_image[], ifa_image_end[], ifa_dispatch[];
+extern const uint32_t ifh_image[], ifh_image_end[], ifa_dispatch[], ifh_bank_image[], ifh_bank_end[];
 typedef unsigned ifa_runner(struct ifa_live *, unsigned, uint32_t, uint32_t);
 
 static IFA_TEXT bool ifa_restore_sp(void)
@@ -68,6 +105,50 @@ static IFA_TEXT void ifa_cleanup(void)
     accu_probe_restore_video();
 }
 
+static IFA_TEXT void ifa_close_vector(uint32_t expected[DLH_READS], unsigned position,
+                                      unsigned entry_age, unsigned tail)
+{
+    const int guard = (int)position - DLH_SLOT_ZERO;
+    const int delta = (int)entry_age - IFA_LAST_ELIGIBLE_ENTRY;
+    int slot = pxs_next(guard + 1 + (delta + DLH_PERIOD - 1) / DLH_PERIOD);
+    for (unsigned i = 0; i < DLH_READS; ++i) {
+        expected[i] = DLH_PERIOD * (DLH_SERVICE * (i + 1) + slot - guard) + (i == 0 ? tail : 0);
+        slot = pxs_next(slot + 1);
+    }
+}
+
+static IFA_TEXT bool ifa_quiet_window(struct ifh_live *h, const struct ifa_row *r)
+{
+    const bool cached = r->arm == IFA_CACHED_LW;
+    const unsigned first_entry = r->age + (cached ? IFA_CACHED_DISPATCH : IFA_IMEM_DISPATCH);
+    const unsigned last_entry = first_entry + (cached ? 0 : 2);
+    const int nominal = (r->age + IFA_IMEM_DISPATCH + 2) / 2;
+    uint32_t early[DLH_READS], late[DLH_READS];
+    ifa_close_vector(early, r->position, first_entry, cached ? 2 : 59);
+    ifa_close_vector(late, r->position, last_entry, cached ? 2 : 61);
+
+    /* Keep a horizontal opportunity away from the whole entry path,
+       each predicted return and the next read issued from each return.
+       Both first-slot predictions are allowed in this scheduling step.
+       The exact grader still selects one from the realized entry. */
+    int run = 0, best = 0;
+    for (int phase = nominal + 100; phase < IFH_PERIOD - 96; ++phase) {
+        bool safe = true;
+        for (unsigned i = 0; r->arm != IFA_IMEM_SHAM && i < DLH_READS; ++i) {
+            const int a = (phase + IFH_PERIOD - (int)(early[i] / 2 % IFH_PERIOD)) % IFH_PERIOD;
+            const int b = (phase + IFH_PERIOD - (int)(late[i] / 2 % IFH_PERIOD)) % IFH_PERIOD;
+            safe &= a >= 112 && b >= 112 && a < IFH_PERIOD - 64 && b < IFH_PERIOD - 64;
+        }
+        run = safe ? run + 1 : 0;
+        if (run > best) {
+            best = run;
+            h->goal_lo = phase - run + 1 - nominal;
+            h->goal_hi = phase + 1 - nominal;
+        }
+    }
+    return best >= 96;
+}
+
 static IFA_TEXT bool ifa_grade_slots(struct ifa_row *r, const uint32_t reference[3])
 {
     const struct dlh_sample *const samples = r->live.train.sample;
@@ -92,30 +173,27 @@ static IFA_TEXT bool ifa_grade_slots(struct ifa_row *r, const uint32_t reference
        guard reply. A DRAM instruction can step across it by one CPU
        clock. The IMEM path advances in steps of three CPU clocks.
        Advance the nominal offer independently of the observed close. */
-    const int guard = (int)r->position - DLH_SLOT_ZERO;
     const int delta = (int)r->entry_age - IFA_LAST_ELIGIBLE_ENTRY;
     if (delta <= -DLH_PERIOD || delta > 4 * DLH_PERIOD)
         return false;
-    int slot = pxs_next(guard + 1 + (delta + DLH_PERIOD - 1) / DLH_PERIOD);
     if (!cached && r->reference_slot == 1)
         return true; /* This absolute IMEM return phase is still observational. */
-    const int tail = cached ? 2 : 59 - (int)r->reference_slot + (r->reference_slot ? 3 : 0);
+    const unsigned tail = cached ? 2 : 59 - r->reference_slot + (r->reference_slot ? 3 : 0);
+    ifa_close_vector(r->expected, r->position, r->entry_age, tail);
     bool matched = true;
-    for (unsigned i = 0; i < DLH_READS; ++i) {
-        r->expected[i] = DLH_PERIOD * (DLH_SERVICE * (i + 1) + slot - guard) + (i == 0 ? tail : 0);
+    for (unsigned i = 0; i < DLH_READS; ++i)
         matched &= puc_clocks(reference, samples[i].close) == (int)r->expected[i];
-        slot = pxs_next(slot + 1);
-    }
     return matched;
 }
 
-static IFA_TEXT unsigned ifa_grade(struct ifa_row *r, const struct prb_group *w)
+static IFA_TEXT unsigned ifa_grade(struct ifa_row *r, const struct prb_group *w,
+                                  bool horizontal, bool quiet)
 {
     const struct ifa_live *const t = &r->live;
     const struct dlh_live *const h = &t->train;
     if (r->error)
         return r->error == DLH_PAYLOAD_ERROR ? DLH_DATA_ERROR : DLH_ACQUIRE;
-    if (h->steps >= IFA_LIMIT)
+    if (h->steps >= (horizontal ? IFH_GUARD_LIMIT : IFA_LIMIT))
         return DLH_ACQUIRE;
     const uint32_t *const reference = dlh_reference(h, r->position - DLH_CONTROL_HISTORY);
     if (!reference)
@@ -155,9 +233,60 @@ static IFA_TEXT unsigned ifa_grade(struct ifa_row *r, const struct prb_group *w)
             flags |= DLH_PHASE;
         prior = s->close;
     }
-    if (!(flags & DLH_PHASE) && !ifa_grade_slots(r, reference))
+    if (!(flags & DLH_PHASE) && quiet && !ifa_grade_slots(r, reference))
         flags |= DLH_PATH;
     return flags;
+}
+
+static IFA_TEXT bool ifa_check_bank(const struct ifh_live *t, bool quiet, bool allow_outside_target)
+{
+    const struct dlh_live *const train = &t->base.train;
+    const uint32_t open = train->sample[0].open[0];
+    const uint32_t span = t->edge_hi - t->edge_lo;
+    const uint32_t edge_center = t->edge_lo + span / 2;
+    const uint32_t reference = train->guard[train->steps % DLH_GUARDS].close[0];
+    const unsigned lines = (reference - edge_center) / IFH_PERIOD + 1;
+    if (lines > IFH_EDGE_LINES || span > 64)
+        return false;
+    const uint32_t bank_before = t->edge_ri ^ ((lines - 1) & 1 ? DLH_RI_BANK : 0);
+    const int lo = (int32_t)(t->edge_lo + lines * IFH_PERIOD - open);
+    const int hi = (int32_t)(t->edge_hi + lines * IFH_PERIOD - open);
+    const int midpoint = lo + (hi - lo) / 2 - 51;
+    return bank_before == train->ri_before && (!quiet || lo >= 102) &&
+        (allow_outside_target || (midpoint >= t->goal_lo - 1 && midpoint <= t->goal_hi));
+}
+
+static IFA_TEXT bool ifh_capture_bank(struct ifh_cut *b, const struct ifh_live *t, bool quiet)
+{
+    b->edge_lo = t->edge_lo;
+    b->edge_hi = t->edge_hi;
+    b->edge_ri = t->edge_ri;
+    b->late = t->late;
+    b->goal_lo = t->goal_lo;
+    b->goal_hi = t->goal_hi;
+    /* The same read-only sampler as BLH1 runs after refresh resumes.
+       It projects the measured edge independently of the IMEM return. */
+    const unsigned bytes = 4 * (ifh_bank_end - ifh_bank_image);
+    for (unsigned i = 0; i < bytes; i += 32)
+        asm volatile ("cache 0x14,0(%0)" :: "r"(IFH_BANK_CODE + i) : "memory");
+    b->begin = count_now();
+    unsigned (*const sample)(uint32_t *, uint32_t *) = (void *)IFH_BANK_CODE;
+    b->count = sample(b->marker[0], b->anchor);
+    if (!ifa_check_bank(t, quiet, !quiet && t->base.train.steps >= IFH_TARGET_LIMIT) ||
+        b->begin - t->base.train.pause_end >= 8192 || b->count != IFH_MARKERS ||
+        b->anchor[1] - b->anchor[0] > 128)
+        return false;
+    for (unsigned i = 0; i < IFH_MARKERS; ++i) {
+        const uint32_t *const r = b->marker[i];
+        const uint32_t start = b->begin;
+        if (!(r[0] - start && r[0] - start < r[2] - start && r[2] - start < r[5] - start &&
+              r[5] - start < r[7] - start && r[7] - start < b->anchor[3] - start) ||
+            r[3] != r[2] + 1 || r[6] - r[5] - 1 > 1 ||
+            ((r[1] ^ b->edge_ri) & ~DLH_RI_BANK) ||
+            ((r[1] ^ r[4]) & ~DLH_RI_BANK) || ((r[1] ^ r[8]) & ~DLH_RI_BANK))
+            return false;
+    }
+    return true;
 }
 
 static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned profile)
@@ -166,6 +295,9 @@ static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned prof
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    const bool horizontal = profile >= IFH_FORWARD;
+    const bool reverse = profile == IFA_REVERSE || profile == IFH_REVERSE;
+    const unsigned visits = horizontal ? IFH_ROWS : IFA_ROWS;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     volatile struct pfr_sp_save *const saved = pfr_saved_sp();
@@ -173,18 +305,26 @@ static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned prof
     accu_on_cleanup(ifa_cleanup);
     struct ifa_packet *const p = UncachedAddr(ACCU_SCRATCH(probe_packet));
     struct ifa_live *const live = (void *)IFA_LIVE;
+    struct ifh_live *const h = (void *)IFA_LIVE;
+    struct ifh_cut *const cut = (void *)&p->rows[IFH_ROWS];
+    struct ifa_quiet_cut *const quiet_cut = (void *)(p + 1);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof *p);
     memset(p, 0, sizeof *p);
+    if (!horizontal) {
+        data_cache_hit_writeback_invalidate(CachedAddr(quiet_cut), IFA_ROWS * sizeof *quiet_cut);
+        memset(quiet_cut, 0, IFA_ROWS * sizeof *quiet_cut);
+    }
     p->magic = IFA_MAGIC;
-    p->version = 2;
+    p->version = horizontal ? 4 : 6;
     p->profile = profile;
     p->stride = sizeof(struct ifa_row);
     const uint32_t start = count_now();
     struct accu_result refresh = {0};
     struct accu_refresh_edge edge;
-    const size_t bytes = 4 * (ifa_image_end - ifa_image);
+    const size_t bytes = 4 * (ifh_image_end - ifh_image);
+    const size_t bank_bytes = 4 * (ifh_bank_end - ifh_bank_image);
     const size_t witness_bytes = 4 * (si_parser_bridge_end - si_parser_bridge_image);
-    if (bytes > DLH_CODE_BYTES || witness_bytes > PRB_CODE_BYTES ||
+    if (bytes > DLH_CODE_BYTES || bank_bytes > 0x800 || witness_bytes > PRB_CODE_BYTES ||
         !accu_probe_quiet_ntsc_video() ||
         !accu_refresh_begin_horizontal(&refresh, IFA_VI_H_TOTAL) ||
         !accu_refresh_rising_window(&refresh, true, &edge) || !accu_refresh_resume(&refresh)) {
@@ -204,7 +344,9 @@ static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned prof
         p->flags = DLH_SETUP;
         goto finish;
     }
-    accu_install_code((void *)IFA_CODE, ifa_image, bytes);
+    accu_install_code((void *)IFA_CODE, ifh_image, bytes);
+    if (horizontal)
+        accu_install_code((void *)IFH_BANK_CODE, ifh_bank_image, bank_bytes);
     accu_install_code((void *)IFA_DISPATCH, ifa_dispatch, 0x80);
     pfr_install(0, 9);
     const volatile uint32_t *const imem = (void *)PFR_IMEM;
@@ -212,34 +354,88 @@ static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned prof
         saved->words[1][i] = imem[i];
     saved->active = true;
 
-    for (unsigned i = 0; i < IFA_ROWS; ++i) {
-        const unsigned cell = profile == IFA_REVERSE ? IFA_ROWS - 1 - i : i;
+    /* Aim the nearest edge across entry/LW, later fetches and a
+       far quiet window. Crossing outcomes are retained at every
+       admitted phase. The quiet window retains the absolute grade. */
+    static const int goal[IFH_BUCKETS][2] = {{-45, -12}, {-12, 50}, {76, 196}};
+    for (unsigned i = 0; i < visits; ++i) {
+        const unsigned cell = reverse ? visits - 1 - i : i;
         struct ifa_row *const r = &p->rows[p->count++];
-        r->arm = cell % 3;
-        r->position = DLH_CONTROL_HISTORY + cell / (3 * IFA_SWEEP);
-        const unsigned cut = cell / 3 % IFA_SWEEP;
-        /* Change the dispatch opening by a CPU clock. The observed
-           IMEM entry can repeat across those distinct openings.
-           The blocked and later unblocked controls share position 81
-           from the position-76 history. */
-        const unsigned first_cut = r->arm == IFA_CACHED_LW ? 994 : 909;
-        const unsigned blocked = r->arm == IFA_CACHED_LW ? 1144 : 1060;
-        r->age = cut < IFA_FINE ? first_cut + cut : blocked + (cut - IFA_FINE) * 2 * DLH_PERIOD;
+        const unsigned bucket = cell / 4;
+        const bool quiet = !horizontal || bucket == IFH_QUIET;
+        if (horizontal) {
+            r->arm = IFA_IMEM_LW + (cell & 1);
+            r->position = DLH_CONTROL_HISTORY;
+        } else {
+            r->arm = cell % 3;
+            r->position = DLH_CONTROL_HISTORY + cell / (3 * IFA_SWEEP);
+            const unsigned step = cell / 3 % IFA_SWEEP;
+            const unsigned first_cut = r->arm == IFA_CACHED_LW ? 994 : 909;
+            const unsigned blocked = r->arm == IFA_CACHED_LW ? 1144 : 1060;
+            r->age = step < IFA_FINE ? first_cut + step : blocked + (step - IFA_FINE) * 2 * DLH_PERIOD;
+        }
+        /* Reacquire the DPC origin on each visit's live Count axis. */
+        struct prb_group *const witness = horizontal ? &cut[i].phase : &quiet_cut[i].phase;
+        prb_group_witness(witness);
+        if (witness->flags || witness->status & (SI_BUSY | SI_ERROR | SI_INTERRUPT)) {
+            p->flags |= r->flags = DLH_SETUP;
+            break;
+        }
         dlh_bus(&r->before);
         if (!dlh_quiet(&r->before) ||
             (r->arm != IFA_CACHED_LW && !pfr_install(2, r->arm == IFA_IMEM_LW ? 9 : 8))) {
             p->flags |= r->flags = DLH_SETUP;
             break;
         }
-        memset(live, 0, sizeof *live);
+        memset(h, 0, sizeof *h);
+        if (horizontal) {
+            h->goal_lo = goal[bucket][0];
+            h->goal_hi = goal[bucket][1];
+            h->late = (cell & 2) ? 3 : 0;
+            h->history76[0] = pxs_history[1][0];
+            h->history76[1] = pxs_history[1][1];
+            h->limit = quiet ? IFH_GUARD_LIMIT : IFH_TRIAL_LIMIT;
+        } else {
+            h->fixed_age = r->age;
+            h->position = r->position;
+            h->limit = IFA_LIMIT;
+            if (!ifa_quiet_window(h, r)) {
+                p->flags |= r->flags = DLH_SETUP;
+                break;
+            }
+        }
         live->train.payload = p->pif[0][(DLH_PIF - 0xbfc007c0u) / 4];
-        live->train.origin = p->witness.origin;
+        live->train.origin = witness->origin;
         live->worker = r->arm == IFA_CACHED_LW ? IFA_CACHED : PFR_IMEM;
         const unsigned entry = r->position - DLH_CONTROL_HISTORY;
-        r->error = ((ifa_runner *)IFA_CODE)(live, r->age, pxs_history[entry][0], pxs_history[entry][1]);
+        r->error = ((ifa_runner *)IFA_CODE)(live, r->age,
+            pxs_history[entry][0], pxs_history[entry][1]);
+        unsigned bank_flags = 0;
+        bool score_timing = quiet;
+        if (horizontal) {
+            if (r->error) {
+                cut[i].goal_lo = h->goal_lo;
+                cut[i].goal_hi = h->goal_hi;
+                cut[i].late = h->late;
+            } else {
+                r->age = h->age;
+                r->position = h->position;
+                if (!ifh_capture_bank(&cut[i], h, quiet))
+                    bank_flags = DLH_PHASE;
+            }
+        } else {
+            struct ifa_quiet_cut *const q = &quiet_cut[i];
+            q->edge_lo = h->edge_lo;
+            q->edge_hi = h->edge_hi;
+            q->edge_ri = h->edge_ri;
+            q->goal_lo = h->goal_lo;
+            q->goal_hi = h->goal_hi;
+            score_timing = !r->error && ifa_check_bank(h, true, false);
+            q->qualified = score_timing;
+        }
         r->live = *live;
         dlh_bus(&r->after);
-        r->flags = ifa_grade(r, &p->witness);
+        r->flags = bank_flags | ifa_grade(r, witness, horizontal, score_timing);
         if (!dlh_quiet(&r->after) || r->before.si != r->after.si ||
             ((r->before.mi ^ r->after.mi) & MI_SI) || r->before.dram != r->after.dram ||
             r->before.mask != r->after.mask || r->before.sp_pc != r->after.sp_pc ||
@@ -261,11 +457,12 @@ finish:
     accu_refresh_cleanup(&refresh);
     if (refresh.kind == ACCU_DIFFERENT)
         p->flags |= DLH_SETUP;
-    data_cache_hit_writeback_invalidate(live, sizeof *live);
+    data_cache_hit_writeback_invalidate(h, sizeof *h);
     p->elapsed = count_now() - start;
     accu_exact(result, p->flags, 0);
-    accu_probe_capture(SI_COMPLETION_OWNER, p,
-                       offsetof(struct ifa_packet, rows) + p->count * sizeof(struct ifa_row));
+    const size_t used = horizontal ? IFH_ROWS * (sizeof(struct ifa_row) + sizeof(struct ifh_cut)) :
+        IFA_ROWS * (sizeof(struct ifa_row) + sizeof(struct ifa_quiet_cut));
+    accu_probe_capture(SI_COMPLETION_OWNER, p, offsetof(struct ifa_packet, rows) + used);
 }
 
 #undef IFA_TEXT

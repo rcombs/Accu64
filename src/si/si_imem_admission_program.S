@@ -6,9 +6,11 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.480.si_imem_admission,"a",@progbits
     .balign 32
-    .globl ifa_image,ifa_image_end,ifa_dispatch
+    .macro ifa_run image,end
+    .balign 32
+    .globl \image,\end
 
-ifa_image:
+\image:
     daddiu  $sp,$sp,-96
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -28,18 +30,18 @@ ifa_image:
     li      $s0,DLH_PIF
     li      $s1,DLH_RI
     li      $t0,IFA_CODE
-    addiu   $t1,$t0,ifa_image_end-ifa_image
-.Lwarm_code:
+    addiu   $t1,$t0,\end-\image
+.Lwarm_code\@:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
-    bne     $t0,$t1,.Lwarm_code
+    bne     $t0,$t1,.Lwarm_code\@
      nop
     move    $t0,$a0
-    addiu   $t1,$t0,IFA_LIVE_BYTES
-.Lwarm_data:
+    addiu   $t1,$t0,IFH_LIVE_BYTES
+.Lwarm_data\@:
     lw      $t2,0($t0)
     addiu   $t0,$t0,16
-    bne     $t0,$t1,.Lwarm_data
+    bne     $t0,$t1,.Lwarm_data\@
      nop
     lw      $s4,DLH_PAYLOAD($a0)
     move    $s3,$zero
@@ -64,8 +66,8 @@ ifa_image:
     sw      $t1,IFA_TAG_BEFORE($a0)
     mfc0    $s2,$9
     lw      $fp,0($s1)
-.Lguard:
-    bal     .Lread
+.Lguard\@:
+    bal     .Lread\@
      nop
     andi    $t0,$s6,DLH_GUARDS-1
     sll     $t0,$t0,4
@@ -85,47 +87,163 @@ ifa_image:
     xor     $k0,$t8,$fp
     lui     $k1,DLH_RI_BANK>>16
     and     $k0,$k0,$k1
-    bne     $v0,$s4,.Lpayload_error
+    bne     $v0,$s4,.Lpayload_error\@
      subu   $t0,$t4,$s3
     move    $s3,$t4
-    beqz    $s6,.Lnext
+    beqz    $s6,.Lnext\@
      addiu  $t0,$t0,-(31*DLH_PERIOD/2-2)
     sltiu   $t1,$t0,5
-    bnez    $t1,.Lmatch
+    bnez    $t1,.Lmatch\@
      sll    $s5,$s5,1
     addiu   $t0,$t0,-DLH_PERIOD/2
     sltiu   $t1,$t0,5
-    bnez    $t1,.Lblocked
+    bnez    $t1,.Lblocked\@
      addiu  $t0,$t0,-DLH_PERIOD/2
     sltiu   $t1,$t0,5
-    beqz    $t1,.Loff_grid
+    beqz    $t1,.Loff_grid\@
      nop
     sll     $s5,$s5,1
     ori     $s5,$s5,1
-.Lblocked:
+.Lblocked\@:
     sll     $s5,$s5,1
     ori     $s5,$s5,1
-.Lmatch:
+.Lmatch\@:
     sltiu   $t0,$s6,DLH_GUARDS-1
-    bnez    $t0,.Lnext
+    bnez    $t0,.Lnext\@
      sll    $t1,$s5,4
-    beqz    $k0,.Lnext
+    beqz    $k0,.Lnext\@
      nop
     srl     $t1,$t1,4
-    beq     $t1,$a2,.Lfound
+    /* Select a guard using a recent tight bracket from an idle
+       window. The guarded refresh store still uses the fresh BANK pair.
+       The schedule depends on BANK, history and Count, never data
+       returned by the measured IMEM worker. */
+    beq     $t1,$a2,.Lproject\@
+     li     $v1,75
+    beq     $t1,$a3,.Lproject\@
+     lw     $t0,IFH_HISTORY76($a0)
+    lw      $t2,IFH_FIXED_AGE($a0)
+    bnez    $t2,.Lnext\@
      nop
-    beq     $t1,$a3,.Lfound
+    beq     $t1,$t0,.Lproject\@
+     li     $v1,76
+    lw      $t0,IFH_HISTORY76+4($a0)
+    bne     $t1,$t0,.Lnext\@
      nop
-.Lnext:
+.Lproject\@:
+    move    $k1,$t1
+    lw      $t0,IFH_FIXED_AGE($a0)
+    beqz    $t0,.Lhave_age_mode\@
+     sltiu  $t2,$s6,IFA_TARGET_LIMIT
+    bnez    $t2,.Lhave_age_mode\@
+     nop
+    /* Allow the original guard aperture after a bounded quiet search.
+       The guest labels timing from this visit using its independent
+       BANK witness, while the original safety checks still apply. */
+    move    $a1,$t0
+    lw      $v1,IFH_POSITION($a0)
+    b       .Lfound\@
+     move   $t1,$k1
+.Lhave_age_mode\@:
+    lw      $v0,IFH_EDGE_RI($a0)
+    beqz    $v0,.Lnext\@
+     nop
+    bnez    $t0,.Lfixed_age\@
+     nop
+    lw      $t0,DLH_ORIGIN($a0)
+    subu    $t0,$s3,$t0
+    sll     $t0,$t0,1
+    subu    $t1,$t5,$t4
+    addiu   $t1,$t1,-1
+    addu    $t0,$t0,$t1
+    ori     $t2,$zero,3
+    divu    $zero,$t0,$t2
+    mfhi    $t0
+    lw      $t2,IFH_LATE($a0)
+    addiu   $t2,$t2,916
+    subu    $a1,$t2,$t0
+    b       .Lproject_age\@
+     nop
+.Lfixed_age\@:
+    move    $a1,$t0
+    lw      $v1,IFH_POSITION($a0)
+    subu    $t1,$t5,$t4
+    addiu   $t1,$t1,-1
+.Lproject_age\@:
+    /* The age was selected at opening phase 1 modulo 3. In the
+       quiet fixture there are 103 clocks to the first entry tap. */
+    addu    $t1,$t1,$a1
+    addiu   $t1,$t1,103
+    srl     $t1,$t1,1
+    lw      $t2,IFH_EDGE_LO($a0)
+    lw      $t3,IFH_EDGE_HI($a0)
+    subu    $t3,$t3,$t2
+    srl     $t3,$t3,1
+    addu    $t3,$t3,$t2
+    subu    $t3,$s3,$t3
+    sltiu   $t0,$t3,IFH_EDGE_LINES*IFH_PERIOD
+    beqz    $t0,.Lnext\@
+     ori    $t0,$zero,IFH_PERIOD
+    divu    $zero,$t3,$t0
+    mflo    $t2
+    mfhi    $t3
+    andi    $t2,$t2,1
+    sll     $t2,$t2,16
+    xor     $v0,$v0,$t2
+    bne     $v0,$fp,.Lnext\@
+     subu   $t3,$zero,$t3
+    subu    $t3,$t3,$t1
+    addiu   $t3,$t3,IFH_PERIOD
+    /* Prefer the desired phase. A visitor can still record one
+       valid externally bracketed opening when the target was absent
+       from the bounded guard search. Never look at the worker return. */
+    lw      $t0,IFH_LIMIT($a0)
+    li      $t1,IFH_TRIAL_LIMIT
+    bne     $t0,$t1,.Lgoal\@
+     lui    $t0,IFH_TARGET_LIMIT>>16
+    sltu    $t0,$s6,$t0
+    beqz    $t0,.Lfound\@
+     move   $t1,$k1
+.Lgoal\@:
+    lw      $t0,IFH_GOAL_LO($a0)
+    slt     $t1,$t3,$t0
+    bnez    $t1,.Lnext\@
+     lw     $t0,IFH_GOAL_HI($a0)
+    slt     $t1,$t3,$t0
+    bnez    $t1,.Lfound\@
+     move   $t1,$k1
+.Lnext\@:
     addiu   $s6,$s6,1
-    sltiu   $t0,$s6,IFA_LIMIT
-    bnez    $t0,.Lguard
+    /* This is the idle part of the cached guard cadence. End the
+       poll well before the earliest next eligible PIF offer. */
+    move    $t1,$s2
+1:  mfc0    $t0,$9
+    lw      $t2,0($s1)
+    mfc0    $t3,$9
+    xor     $t7,$t2,$fp
+    lui     $t8,DLH_RI_BANK>>16
+    and     $t7,$t7,$t8
+    bnez    $t7,2f
+     subu   $t7,$t3,$s3
+    sltiu   $t7,$t7,IFH_POLL_AGE
+    bnez    $t7,1b
+     move   $t1,$t0
+    b       3f
+     nop
+2:  sw      $t1,IFH_EDGE_LO($a0)
+    sw      $t3,IFH_EDGE_HI($a0)
+    sw      $t2,IFH_EDGE_RI($a0)
+3:  lw      $t0,IFH_LIMIT($a0)
+    sltu    $t0,$s6,$t0
+    bnez    $t0,.Lguard\@
      nop
     li      $v0,DLH_NO_HISTORY
-    b       .Lreturn
+    b       .Lreturn\@
      addiu  $s6,$s6,-1
 
-.Lfound:
+.Lfound\@:
+    sw      $a1,IFH_AGE($a0)
+    sw      $v1,IFH_POSITION($a0)
     sw      $s6,DLH_STEPS($a0)
     sw      $t1,DLH_HISTORY($a0)
     sw      $t7,IFA_BANK($a0)
@@ -143,10 +261,10 @@ ifa_image:
     bnez    $t1,1b
      subu   $t1,$t0,$t7
     sltiu   $t1,$t1,IFA_BANK_DEADLINE
-    beqz    $t1,.Lbank_error
+    beqz    $t1,.Lbank_error\@
      lui    $t2,DLH_RI_ENABLE>>16
     and     $t1,$fp,$t2
-    beqz    $t1,.Lbank_error
+    beqz    $t1,.Lbank_error\@
      xor    $s7,$fp,$t2
     mfc0    $t0,$9
     sw      $s7,0($s1)
@@ -172,21 +290,21 @@ ifa_image:
     move    $s1,$s0             /* Original PFR1 worker's word register. */
     li      $s7,IFA_DISPATCH
     lui     $s5,IFA_CODE>>16
-    ori     $s5,$s5,(IFA_CODE&0xffff)+(.Lfirst_return-ifa_image)
-    bal     .Lgate
+    ori     $s5,$s5,(IFA_CODE&0xffff)+(.Lfirst_return\@-\image)
+    bal     .Lgate\@
      nop
     jr      $s7
      nop
-.Lfirst_return:
+.Lfirst_return\@:
     sw      $t2,IFA_ENTRY($a0)
     sw      $t3,IFA_USE($a0)
     addiu   $a2,$a0,DLH_VISITS
-    b       .Lsave_sample
+    b       .Lsave_sample\@
      nop
-.Ltrain:
-    bal     .Lread
+.Ltrain\@:
+    bal     .Lread\@
      nop
-.Lsave_sample:
+.Lsave_sample\@:
     sw      $t7,DLH_OPEN($a2)
     sw      $t8,DLH_OPEN+4($a2)
     sw      $t9,DLH_OPEN+8($a2)
@@ -196,13 +314,13 @@ ifa_image:
     sw      $v0,DLH_DATA($a2)
     addiu   $a2,$a2,DLH_VISIT_BYTES
     addiu   $t0,$a0,DLH_LIVE_BYTES
-    bne     $a2,$t0,.Ltrain
+    bne     $a2,$t0,.Ltrain\@
      nop
-    b       .Lrestore
+    b       .Lrestore\@
      move   $v0,$zero
 
     .balign 32
-.Lread:
+.Lread\@:
     /* SPP1 late-read opening, immediate payload dependency and close. */
     si_count_taps $t7,$t8,$t9
     lw      $v0,0($s0)
@@ -211,11 +329,11 @@ ifa_image:
     jr      $ra
      nop
 
-.Lgate:
-    si_gate_count .Llate
-.Llate:
+.Lgate\@:
+    si_gate_count .Llate\@
+.Llate\@:
     li      $v0,DLH_LATE_GATE
-.Lrestore:
+.Lrestore\@:
     mfc0    $t0,$9
     li      $s1,DLH_RI
     lw      $t1,0($s1)
@@ -230,20 +348,20 @@ ifa_image:
     nop
     mfc0    $t1,$28
     sw      $t1,IFA_TAG_AFTER($a0)
-    b       .Lreturn_registers
+    b       .Lreturn_registers\@
      nop
-.Lbank_error:
-    b       .Lreturn
+.Lbank_error\@:
+    b       .Lreturn\@
      li     $v0,IFA_BANK_ERROR
-.Lpayload_error:
-    b       .Lreturn
+.Lpayload_error\@:
+    b       .Lreturn\@
      li     $v0,DLH_PAYLOAD_ERROR
-.Loff_grid:
+.Loff_grid\@:
     li      $v0,DLH_OFF_GRID
-.Lreturn:
+.Lreturn\@:
     sw      $s6,DLH_STEPS($a0)
     sw      $s5,DLH_HISTORY($a0)
-.Lreturn_registers:
+.Lreturn_registers\@:
     lw      $t0,80($sp)
     lw      $t1,84($sp)
     mtc0    $t0,$28
@@ -261,8 +379,13 @@ ifa_image:
     jr      $ra
      daddiu $sp,$sp,96
     .balign 32
-ifa_image_end:
+\end:
 
+    .endm
+
+    ifa_run ifh_image,ifh_image_end
+
+    .globl ifa_dispatch
     .balign 32
 ifa_dispatch:
     si_count_taps $t7,$t8,$t9
@@ -274,4 +397,7 @@ ifa_dispatch:
     jr      $s5
      nop
     .org ifa_dispatch+0x80
+#include "rdram/sru_refresh_poll.inc"
+#include "rdram/ri_horizontal_marker.inc"
+    ri_horizontal_marker ifh_bank_image,ifh_bank_end,1,IFH_PERIOD,IFH_MARKERS,IFH_MARKER_BYTES,512,1,22
     .set pop
