@@ -33,4 +33,19 @@
 #define SRF_D_AFTER     148
 #define SRF_FIRST_HIGH  152
 
+/* Extend the prelude downwards, preserving all SRW1 measurement PCs. */
+#define SRV_CODE        (SRW_CODE - 0x100)
+#define SRV_CODE_BYTES  0x600
+#define SRV_OPEN_OFF    (SRW_OPEN_OFF + 0x100)
+#define SRV_AGE         (SRW_AGE - 24)
+#define SRV_VICTIM      0x80404a40
+#define SRV_VICTIM_BUS  (SRV_VICTIM | 0x20000000)
+#define SRV_VICTIM_PEER 0xa0405050
+#define SRV_MARKER      0x7051ad29
+#define SRV_DIRTY       2
+#define SRV_HIT         3
+#define SRV_BACKING     156
+#define SRV_CACHED      160
+#define SRV_PRIMED      164
+
 #endif

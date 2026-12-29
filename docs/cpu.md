@@ -2267,6 +2267,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-ports.z64 4062 5
 python3 -B tools/check_sysad_read_write.py --check --reciprocal --json ports.json forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Implicit dirty replacement before an independent read
+
+Selectors `4062 7` and `4062 8` require NTSC and the Expansion Pak.
+Both use SRW1's original opening, cached LW and successor PCs in
+reciprocal visit orders. The demand address stays fixed. The victim
+has the same D-cache index and a different physical tag, in a
+different RDRAM bank from the demand. The clean and dirty arms cache
+the same victim data. The dirty arm stores the same word back into
+that cached line. Both arms then write a marker to the uncached
+backing before priming the RAM rows. The invalid arm leaves the cache
+index empty, and the hit arm caches the demand instead.
+
+The measured window has an ALU sham or the demand LW and an
+independent read in the original store slot. The successors are
+MI_VERSION, halted SP_STATUS, open-row RDRAM in a third bank,
+and a primed row that shares the victim's bank. The guest checks
+the D tags, first-load value, successor value and primer words.
+After draining, only dirty replacement must have replaced the marker
+with the cached victim word. It checks the rest of the victim line
+and both backing guards as well. The DPC Count origin selects all
+six opening phases, and the fresh RI BANK bracket covers the
+opening and closing Count triplets while VI is stopped.
+
+The hit adds zero isolated clocks. Invalid, clean and dirty misses
+all add 33 / 34 / 33 clocks by first-load issue phase. Charge each
+state its own measured isolated increment and reindex the successor
+by that increment. Invalid and clean have the same follower spans,
+including the two-clock effective hold for an immediately adjacent
+read. Dirty replacement changes all four followers. The local MI
+read fits a 29-clock effective hold and the halted SP and disjoint
+RAM reads fit 26 clocks, reduced by the intervening gap in each case.
+The victim-bank follower fits the 26-clock hold plus a different
+row-service profile. At the drained gap of 48, only the victim-bank
+read retains an excess, 10 or 11 clocks depending on phase.
+The ROM checks the absolute spans and the contrasts against
+phase-reindexed ALU controls in overlapping BANK apertures.
+
+The MI_VERSION delay puts part of the effect before ordinary
+external RAM service. The persistent victim-bank excess is
+consistent with the writeback turning that bank away from the
+follower row. Equal isolated spans still allow the early parts of
+the fill and writeback to overlap. The observations establish
+CPU-visible timing, without identifying the order of individual
+SysAD pin transitions.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-victim.z64 4062 7
+python3 -B tools/check_sysad_read_write.py --check --reciprocal --json victim.json forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### Cached fill and successor operand interlocks
 
 **#4062 SRH1** keeps the SRW1 cached fill worker, the guarded DPC

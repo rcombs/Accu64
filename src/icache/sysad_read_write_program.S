@@ -10,6 +10,8 @@
     .globl accu_srf_image, accu_srf_end, accu_srf_store, accu_srf_early, accu_srf_late
     .globl accu_srf_doubleword, accu_srf_store_doubleword
     .globl accu_srf_witness_address, accu_srf_sp_address, accu_srf_ram_address
+    .globl accu_srv_image, accu_srv_end, accu_srv_store, accu_srv_early, accu_srv_late
+    .globl accu_srv_witness_address, accu_srv_peer_address
     .globl accu_srh_read_base, accu_srh_read_waw, accu_srh_use_waw
     .globl accu_srh_store_data, accu_srh_store_base
 
@@ -23,13 +25,15 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
     lw      $a2,SRW_FIRST($a0)
     li      $v1,SRW_PATTERN
-    .if \fill
+    .if \victim
+accu_srv_witness_address:
+    .elseif \fill
 accu_srf_witness_address:
     .endif
     lui     $v0,0xa430
@@ -39,7 +43,7 @@ accu_srf_witness_address:
     lw      $zero,SRW_BANK+8($a0)
     lw      $zero,SRW_SEEDS($a0)
 
-    li      $t0,SRW_CODE
+    li      $t0,\base
     addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -52,11 +56,39 @@ accu_srf_witness_address:
     li      $t0,SRF_LINE
     cache   0x01,0($t0)
     lw      $t1,SRF_CACHE_HIT($a0)
+    .if \victim
+    li      $t2,SRV_VICTIM
+    beqz    $t1,.Lmark\@
+     li     $t4,SRV_HIT
+    bne     $t1,$t4,.Lprime_cache\@
+     nop
+    move    $t2,$t0
+.Lprime_cache\@:
+    lw      $t3,0($t2)
+    li      $t4,SRV_DIRTY
+    bne     $t1,$t4,.Lmark\@
+     or     $t3,$t3,$zero
+    sw      $t3,0($t2)
+.Lmark\@:
+    /* Clean and dirty retain identical cached data. An uncached
+       marker distinguishes backing before and after replacement. */
+    li      $t4,SRV_VICTIM_BUS
+    li      $t3,SRV_MARKER
+    sw      $t3,0($t4)
+    lw      $t3,0($t4)
+    sw      $t3,SRV_BACKING($a0)
+    beqz    $t1,.Lvictim_checked\@
+     move   $t3,$zero
+    lw      $t3,0($t2)
+.Lvictim_checked\@:
+    sw      $t3,SRV_CACHED($a0)
+    .else
     beqz    $t1,.Lcold\@
      nop
     lw      $t1,0($t0)
     or      $t1,$t1,$zero
 .Lcold\@:
+    .endif
     mfc0    $t6,$28
     mfc0    $t7,$29
     cache   0x05,0($t0)
@@ -105,12 +137,23 @@ accu_srf_witness_address:
     .endif
     b       2b
      nop
-7:  jr      $ra
+7:
+    .if \victim
+    li      $t0,SRV_VICTIM
+    cache   0x11,0($t0)
+    .endif
+    jr      $ra
      nop
 4:  sw      $t6,SRW_BANK($a0)
     sw      $t3,SRW_BANK+4($a0)
     sw      $t7,SRW_BANK+8($a0)
+    .if \victim
+    /* Leave room in the BANK aperture for the third primer and the
+       longer replacement span. Keep the same guarded closing bound. */
+    addiu   $t3,$t3,SRV_AGE
+    .else
     addiu   $t3,$t3,SRW_AGE
+    .endif
 5:  mfc0    $t0,$9
     subu    $t0,$t0,$t3
     bltz    $t0,5b
@@ -119,6 +162,14 @@ accu_srf_witness_address:
     lw      $t0,SRW_PRIME($a0)
     lw      $t1,SRW_PRIME+4($a0)
     lw      $t2,SRW_ORIGIN($a0)
+    .if \victim
+    /* Prime the row neighboring the victim as well as the original
+       two rows. All three addresses use independent RAM banks. */
+    li      $t5,SRV_VICTIM_PEER
+    lw      $t5,0($t5)
+    or      $t5,$t5,$zero
+    sw      $t5,SRV_PRIMED($a0)
+    .endif
     lw      $t5,0($t0)
     or      $t5,$t5,$zero
     lw      $t6,0($t1)
@@ -126,7 +177,7 @@ accu_srf_witness_address:
     sw      $t5,SRW_SEEDS($a0)
     sw      $t6,SRW_SEEDS+4($a0)
 
-    li      $t9,SRW_CODE
+    li      $t9,\base
     addiu   $t9,$t9,.Lphase\@-\image+20
     accu_count_phase_jump $t2
 .Lphase\@:
@@ -145,12 +196,18 @@ accu_srf_witness_address:
     nop
     mfc0    $t3,$28
     sw      $t3,SRF_D_AFTER($a0)
+    .if \victim
+    /* In a sham the manufactured dirty line can still be resident.
+       Discard that fixture line after its post tag is sampled. */
+    li      $t0,SRV_VICTIM
+    cache   0x11,0($t0)
+    .endif
     dsrl32  $t8,$t8,0
     b       .Ltag_audit\@
      sw     $t8,SRF_FIRST_HIGH($a0)
     .endif
 
-    .org \image+SRW_OPEN_OFF
+    .org \image+\opening
 .Lopening\@:
     srw_stamp $t1,$t2,$t3
 
@@ -195,7 +252,7 @@ accu_srf_witness_address:
      nop
 .Ltag_audit\@:
     .endif
-    li      $t0,SRW_CODE+SRW_OPEN_OFF
+    li      $t0,\base+\opening
     addiu   $t1,$a0,SRW_TAGS
     addiu   $t2,$t0,32*SRW_TAG_LINES
 6:  cache   0x04,0($t0)
@@ -217,6 +274,7 @@ accu_srf_witness_address:
 
     srw_image accu_srw_image,accu_srw_end,accu_srw_store,accu_srw_early,accu_srw_late
     srw_image accu_srf_image,accu_srf_end,accu_srf_store,accu_srf_early,accu_srf_late,1
+    srw_image accu_srv_image,accu_srv_end,accu_srv_store,accu_srv_early,accu_srv_late,1,1,SRV_CODE,SRV_OPEN_OFF
 
 accu_srw_ops:
     sw      $v1,0($a1)
@@ -235,6 +293,9 @@ accu_srf_sp_address:
 accu_srf_ram_address:
     lui     $v0,SRF_PEER_WORD >> 16
     ori     $v0,$v0,SRF_PEER_WORD & 0xffff
+accu_srv_peer_address:
+    lui     $v0,SRV_VICTIM_PEER >> 16
+    ori     $v0,$v0,SRV_VICTIM_PEER & 0xffff
 
     /* SRH1 patches these alternatives into the same cached slot.
        $v0 and the seeded load value both name MI_VERSION in the

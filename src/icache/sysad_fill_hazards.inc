@@ -114,7 +114,7 @@ static void hazard_visit(struct hazard_packet *p, unsigned workload, unsigned ga
 
     struct hazard_row *const r = &p->rows[p->count++];
     *r = (struct hazard_row){.workload = workload, .gap = gap, .state = state, .arm = arm,
-        .phase = phase, .data = LIVE.data};
+        .phase = phase, .data = LIVE.victim.data};
     memcpy(r->bank, LIVE.bank, sizeof r->bank);
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->words, LIVE.words, sizeof r->words);
