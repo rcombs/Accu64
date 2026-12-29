@@ -4236,6 +4236,77 @@ age reached a different BANK phase, so a missed slot at the dry
 visit's phase remains unresolved. The archive is
 `Accu64Validation/runs/si-imem-launch-horizontal-1d60dfaebab2-scoped`.
 
+### IFA1 acquisition and the early active launch
+
+An exhausted guard search stops before RI_REFRESH is written or the
+worker is dispatched. `1a0` and `1a4` retry only that outcome. The
+replacement attempt takes a fresh DPC witness, rebuilds the full PIF
+history and reads BANK once per guard. The first attempt retains the
+32,760-guard limit. The replacement has a 131,072-guard limit, with a
+full-width unsigned counter and limit comparison. The sparse cadence
+keeps the original guard-pair deadline for the refresh-disable store.
+RMB1 showed that a read can suppress a BANK transition, so the packet
+retains the cadence, work count, last guard and last rejected suffix
+timestamp and reason for each attempt. The sparse path still checks acquisition, data and
+cleanup. It can apply an exact timing grade only with a quiet witness.
+Exhaustion reports an incomplete `OBSERVED` result with value `0x20`
+when every performed check passes. Measured failures retain their
+failure verdicts.
+
+`RUN 559 1b0` and `RUN 559 1b4` alternate the original active IMEM LW
+and register-copy workers in reciprocal visits. They focus on the
+early side of the slot cutoff with position-75 and position-76 guards.
+The first pair for each history keeps the unshifted launch. Other pairs
+can select a later launch from the independent pre-dispatch BANK
+bracket. The position-75 alternative adds 96 CPU clocks. Position 76
+uses 384 because a 96-clock shift lands next to blocked PIF words.
+Both alternatives retain the three-clock entry residue and make the
+next eligible reply exactly one 96-clock slot later if entry slips by
+three clocks. The worker, warm return and reply observer retain their
+placements. The packet records the dispatch and close halves and the
+worker's original single Count stamp. The decoder retains both possible
+worker-entry halves when that stamp alone leaves them ambiguous.
+The cutoff comparison uses [the VR4300 Count definition and load interlock](https://hack64.net/docs/VR43XX.pdf)
+in §§6.3.3 and 4.6.5.
+
+The early series targets a projected BANK midpoint from −56 through
+−29 Count relative to nominal entry. After the bounded phase search,
+a fallback visit still collects and checks state, payload and the raw
+opening, reply and BANK stamps. A fallback outside the window carries
+the incomplete bit. Four independent quiet controls retain the original
+exact timing grade. The decoder compares each active reply to the
+nominal path and the path implied by a three-clock entry displacement.
+
+~~~sh
+python3 -B tools/check_si_imem_horizontal.py mailbox.bin --raw
+~~~
+
+The two direct-SC64 early-series boots completed all 32 visits and
+matched their eight exact quiet controls. Fifteen of the 24 early
+visits reached their requested windows. The other nine retained
+their raw visits and produced `OBSERVED 0x20` in both series.
+
+The forward active fallback at nominal entry +1017, position 76,
+history `12a042a` and reference slot 2 returned one Count later at
+the worker's entry stamp. Its five closes were
+`3132/6240/9216/12192/15264` CPU clocks from the serial guard.
+They match the prediction for a three-CPU-clock entry displacement.
+A same-ROM active visit with the same history, dispatch +914, and
+opening half 1 recorded the nominal
+`3036/5952/9120/12096/15072` vector. The first reply therefore
+moved by +96 CPU clocks. The delayed worker entry stamp admits
+either +2 or +3 CPU clocks before using the reply observations.
+The delayed visit's ROS1 BANK interval was −13.50 to −4.75 Count,
+outside the earlier dry-delay interval. That earlier phase remains
+an independent comparison.
+
+The Mupen replay with the recorded components reproduced the old
+reverse packet byte for byte. The updated ROM completed both orders,
+including six dense searches recovered by the sparse retry in
+48 to 11,394 guards. It retained the same timing expectations for
+all witnessed quiet visits. The evidence is archived at
+`Accu64Validation/runs/si-imem-guard-coverage-0d460ed63eaf-scoped`.
+
 ## SPG1 command-free packet service and a short SP request
 
 Test 4030 parameters `01` and `02` passed 304/304 visits on
