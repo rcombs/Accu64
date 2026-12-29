@@ -3571,6 +3571,43 @@ as diagnostics.
 
 [Console qualification](qualification/memory-map.md#smt1-short-store-to-load-separation)
 
+#### Branch-delay store and target load
+
+SMT1 selectors `100/101` and `102/103` put a taken `BEQ` at
+`0xa4001824`, the optional SW in its delay slot at `0xa4001828`,
+and the optional LW at the nonsequential target `0xa4001830`.
+The bypassed instruction at `0xa400182c` would overwrite the
+unused load-result sentinel. The guest checks that sentinel along
+with both data regions and the entire instruction image. The SW
+always targets `0xa4001400`. The LW uses `0xa4001600` in
+`100/101`, or the separately seeded DMEM word `0xa4000600` in
+`102/103`. Selectors `104/105` keep the DMEM load and use the
+one-ALU straight body. The straight IMEM comparison is `f0/f1`.
+All four bodies place the SW and LW at the same PCs.
+
+Each selector sweeps the same 392–457 CPU-clock ages, in reciprocal
+order, with the same four treatments and both RI settings. The
+Count taps, DPC-relative opening phases and independent BANK
+witnesses retain their original locations. The taken body removes
+30 CPU clocks in the quiet interval. The quiet SW, LW and combined
+increments above that body's sham are 9, 27 and 36 clocks in either
+bank. The redirect and straight DMEM crossing costs are retained
+for comparison with the straight IMEM curve.
+
+Version 5 also adds straight IMEM leading selectors `fa/fb`,
+`fc/fd` and `fe/ff` for zero, one and two intervening ALUs at
+350–415 CPU clocks. The new straight IMEM score uses the original
+closed BANK-to-slot transform on each legal edge. The ordinary
+turns repeat every 20 slots. An isolated SW changes its turn and
+shifts later origins six slots. The load alters the next two turns,
+and the adjacent IMEM pair can require two service slots at phase
+slots 20 and 46. The ROM scores a compound cost when the whole
+bracket is at or above slot −18 and all admitted slots predict the
+same cost. Earlier and mixed-cost brackets retain their timings.
+The extant register-only and quiet checks still apply.
+
+[Console qualification](qualification/memory-map.md#smt1-taken-redirect-and-straight-turn-grade)
+
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
 ### Six-slot cartridge copy at a horizontal opportunity
