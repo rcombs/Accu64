@@ -163,7 +163,8 @@ static bool spa_schedule(struct spa_launch *p, const struct spa_clock *g, const 
     return false;
 }
 
-static void spa_measure(struct spa_visit *r, const struct spa_clock *g, const struct spa_launch *selected)
+static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
+                           const struct spa_launch *selected, uint32_t argument)
 {
     const unsigned automatic = r->automatic;
     const uint32_t ri = g->ri & ~(RI_BANK | (automatic ? 0 : RI_ENABLE));
@@ -197,7 +198,7 @@ static void spa_measure(struct spa_visit *r, const struct spa_clock *g, const st
         return;
     }
     SCR_LIVE.sample.seed = target;
-    scs_launch(SCR_IMEM, origin, r->phase);
+    scs_launch(argument, origin, r->phase);
     r->resume_lo = TICKS_READ();
     spa_resume();
     r->resume_hi = TICKS_READ();
@@ -230,6 +231,11 @@ static void spa_measure(struct spa_visit *r, const struct spa_clock *g, const st
     if (sp != *cbi_sp_status || pi != *PI_STATUS || ((C0_CAUSE() ^ cause) & ~0x400u) ||
         ((refresh_read(0xa4300008u) ^ mi) & ~8u) || accu_refresh_devices_busy())
         r->flags |= STROBE_CONTEXT_BAD;
+}
+
+static void spa_measure(struct spa_visit *r, const struct spa_clock *g, const struct spa_launch *selected)
+{
+    spa_measure_at(r, g, selected, SCR_IMEM);
 }
 
 /* The independent projection encloses the edge in half PClocks. Align

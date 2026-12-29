@@ -477,6 +477,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_pause_mixed.inc"
 #include "ifetch_sp_pause_pair.inc"
 #include "ifetch_sp_pause_load.inc"
+#include "ifetch_sp_cached_horizontal.inc"
 #include "ifetch_dmem_copy.inc"
 
 static void test(struct accu_result *result)
@@ -491,6 +492,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= CHR_FORWARD && parameter <= CHR_LAST) {
+        chr_run(result, parameter);
+        return;
+    }
     if (parameter >= SPL_FORWARD && parameter <= SPL_LAST) {
         spl_run(result, parameter);
         return;
@@ -656,6 +661,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SPM_DOUBLE_FORWARD, SPM_DOUBLE_REVERSE, 1, "SPM1 two horizontal opportunities"},
     {SPP_FORWARD, SPP_LAST, 1, "SPP1 paired SP stores at a horizontal opportunity"},
     {SPL_FORWARD, SPL_LAST, 1, "SPL1 SP data reads at a horizontal opportunity"},
+    {CHR_FORWARD, CHR_LAST, 1, "CHR1 cached data read at a horizontal opportunity"},
 };
 
 static const struct accu_parameters parameters_1457 = {
