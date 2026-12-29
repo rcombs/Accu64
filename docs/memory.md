@@ -771,6 +771,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-sp.z64 2680 8
 python3 -B tools/check_dvr_sp_publication.py mailbox.bin --check
 ```
 
+#### SP local memory at terminal DMA release
+
+#2680 selectors `0000000c` and `0000000d` reuse the DVR1 publication
+worker in reciprocal orders on NTSC. Each replay uses the same RD_LEN
+offer, load PC and Count stamps. A dry replay replaces the offer with
+a NOP. A separate issue-only replay replaces the load with a Count
+read. The other five replays independently read SP_DMA_BUSY, SP_STATUS,
+the first and last DMEM words in the descriptor, or a seeded IMEM word
+outside its destination. Each row retains the read duration, returned
+value, DPC phase and BANK bracket. The guest checks the complete DMEM
+transfer, the IMEM word and its guards, both terminal cursors,
+RD_LEN and idle HALT.
+
+At the first sampled gap of one CPU clock, the two DMEM loads and the
+IMEM load all return more slowly than their dry replays. The two DMEM
+loads already return transferred data and the IMEM word retains its
+seeded value. This is consistent with a common local-memory gate during
+DMA. The two status reads return BUSY and have shorter spans than the
+three local-memory reads.
+
+| Descriptor and primer | Dense gaps | First BUSY-clear and dry local-memory cut by CPU phase |
+| --- | --- | --- |
+| 128 bytes, source row | 43–51 | 45 / 45 / 46 / 45 / 45 / 46 |
+| 256 bytes, source row | 70–80 | 74 / 73 / 74 / 74 / 73 / 74 |
+| 128 bytes, opposing row | 49–56 | 53 / 52 / 53 / 53 / 52 / 53 |
+
+The result is the same for SP_DMA_BUSY and the DMA_BUSY bit in
+SP_STATUS. At all six phases, the three local-memory reads first equal
+their dry spans at the same cut that both status reads see idle. The
+256-byte descriptor adds 28–29 clocks to the boundary relative to the
+128-byte descriptor. Displacing the source-row primer adds 7–8 clocks.
+The 160-clock cuts confirm that all five reads remain settled. The
+agreement is between CPU-visible replays at one-clock cut spacing.
+[RSP Programmer's Guide, DMA Wait](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-release.z64 2680 0000000c
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
