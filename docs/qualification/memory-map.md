@@ -4908,3 +4908,49 @@ Parameter-zero #1457 reported MATCH in 15,793.842 ms.
 The request SHA-256 is
 `c76b3bfa7c4d1b7b82472971f1b54954529a50ae5319b18542e93bcc498edc6d`.
 [Exact selector ROMs, raw captures and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-tight-read-aperture-c76b3bfa7c4d-scoped/README.md>)
+
+### SMT1 taken redirect and straight-turn grade
+
+[Fixture and selectors](../memory-map.md#branch-delay-store-and-target-load)
+
+The eighteen straight IMEM panels passed 10,368 visits on direct
+SC64. The new turn grade resolved 7,255 crossings, including
+1,105 whose admitted slots reached below zero and three whose
+brackets required six CPU clocks. The independent BANK refit
+excluded zero observations across the full sweep, including the
+earlier ungraded shoulder. Every panel retains both RI settings.
+
+The six fixed-PC control panels passed 3,456 additional visits.
+The table counts combined-arm crossings after subtracting each
+route's own quiet cost.
+
+| Path | +0 clocks | +3 clocks | +6 clocks |
+| --- | ---: | ---: | ---: |
+| Straight, IMEM LW | 233 | 31 | 0 |
+| Taken, IMEM LW | 215 | 42 | 7 |
+| Straight, DMEM LW | 237 | 27 | 0 |
+| Taken, DMEM LW | 220 | 35 | 9 |
+
+At programmed age 430, with refresh enabled, both taken orders
+in both banks add six clocks over quiet. Their BANK intervals
+share 429.069–429.951 clocks from opening. The DMEM straight
+and taken treatments give +3 and +6 in both orders there, with
+a common enclosure of 429.061–429.536 clocks. Individual
+brackets span a slot boundary, so the exact-slot claim remains
+diagnostic. Translating the straight IMEM curve by the quiet
+branch difference still excludes 34 redirect observations on
+their fitted intervals.
+
+The original `be` holdout passed all 576 visits. The parameter-zero
+#1457 control reported MATCH in 15,780.077 ms.
+
+On the exact graded `ee/ef` ROMs, pinned ares a667 passed all
+non-aperture guards and failed the turn score at 23/18 visits.
+Pinned Mupen m667 completed the same visits and failed the turn score
+at 19/18. The independent decoder reproduced the guest's verdicts.
+The executable, component manifest, ROM and packet hashes are
+retained with the native runs.
+
+The addressed request SHA-256 is
+`1ad31e740d02abb4d79de5893e02372dda8f3531d36a74424a96010ba24a3ed0`.
+[Exact ROMs, physical and native receipts](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-redirect-turn-grade-1ad31e740d02-scoped/README.md>)
