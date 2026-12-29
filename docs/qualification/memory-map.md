@@ -4755,6 +4755,41 @@ The addressed request SHA-256 is
 `28ff1bed811de44e33f417eb23c4345b24cdd3231062fa02442ea3cf0dd118f5`.
 [Console receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cart-copy-handoff-grade-28ff1bed811d-scoped/README.md>)
 
+### CWH1 dense cartridge launch and return
+
+[Fixture and selectors](../memory-map.md#dense-cartridge-launch-and-return-cuts)
+
+Four v8 scout boots and four v9 scored boots each completed all
+568 visits. The final v9 ROM graded 1,229 of 1,888 crossings, including
+745 cartridge-LW and copy observations. The independent BANK fit
+admitted 1,255 scores, including 768 cartridge observations, with
+zero contradictions. Every active observation reproduced its signed
+cost in the internal Count taps. The matched physical cartridge
+source was `0x1032a400` for the scouts and `0x1032a600` for the
+scored ROM, both aligned to the same page offset.
+
+Singletons in the one-ALU copy resolve slot 21 and slot 164 at +6
+CPU clocks, and 152, 162 and 171 at +3. Slot 162 also costs +3 in the
+cartridge-only arm. Moving the LW back by one more ALU shifts the
+return aperture by 20 slots. Both two-ALU arms then add +3 at 171,
+182, 183 and 190, with no +6 event in either measured PI cut. The
+quiet slopes of 453 and 456 clocks per trip account for the full
+added instruction fetch in cartridge-LW and copy respectively.
+
+Replaying the scored return rule on the earlier exact Mupen
+`d4a4b3e9` packets excludes 10 copy visits on the guest brackets and
+11 on the independent fit. The emulator packets retain the PI taps
+and source witnesses without a qualifying SC64 identity. The
+archive includes those packets and the original v7 reciprocal
+controls.
+
+Fresh `e8/e9` controls on v9 passed all 1,136 visits. Compact
+#1457 reported MATCH in 15,794.187 ms.
+
+The addressed request SHA-256 is
+`ac30535cc47aa6331fea47c11d988e654b90a4ee0b6122078d5237b4bbdd57bb`.
+[Console receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cart-gap-return-ac30535cc47a-scoped/README.md>)
+
 ## SMT1 posted SP write-to-read turnaround
 
 [Fixture and selectors](../memory-map.md#posted-sp-stores-followed-by-reads-at-one-horizontal-opportunity)
