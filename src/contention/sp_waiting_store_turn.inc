@@ -342,7 +342,12 @@ static SWT_TEXT void swt_grade(struct accu_result *result, const struct swt_pack
 static SWT_TEXT void sp_waiting_store_turn(struct accu_result *result)
 {
     struct swt_packet *const p = &SWT_PACKET;
-    const bool scope = accu_test_argument() != 0;
+    const unsigned profile = accu_test_argument();
+    const bool scope = profile == 1;
+    /* The fixed Count delays assume the NTSC VI line period even with
+       H_START closed. The compact controls vary the period alone. */
+    const unsigned total = profile == 2 ? REFRESH_NTSC_TOTAL :
+                           profile == 3 ? REFRESH_NTSC_PAL_PERIOD_TOTAL : refresh_vi_ntsc_total();
     const unsigned compact = sizeof swt_compact / sizeof *swt_compact;
     const size_t image_bytes = (accu_swt_end - accu_swt_image) * sizeof(*accu_swt_image);
     memset(p, 0, offsetof(struct swt_packet, trial) + (scope ? SWT_TRIALS : compact) * sizeof(*p->trial));
@@ -372,7 +377,8 @@ static SWT_TEXT void sp_waiting_store_turn(struct accu_result *result)
     struct max_trial dp;
     accu_dmem_bw_video(&v, true, true);
     accu_dmem_bw_dp_reset();
-    if (!setup_vi(&v, false, false) || !wait_line(2) || !wait_line(0) ||
+    if (!setup_vi_at(&v, false, total) || bw_vi[7] != total || bw_vi[8] != (total << 16 | total) ||
+            !wait_line(2) || !wait_line(0) ||
             !max_submit(&dp, &v, TICKS_READ(), false) || !accu_dmem_bw_dp_payload())
         goto setup;
     p->vi_control = bw_vi[0];
@@ -424,8 +430,12 @@ finished:
 
 static const struct accu_parameter_range swt_ranges[] = {
     {1, 1, 1, "Packet-turn sweep, forward and reverse"},
+    {2, 2, 1, "Compact original VI cadence"},
+    {3, 3, 1, "Compact shorter VI cadence"},
 };
-static const struct accu_parameters swt_parameters = {.ranges = swt_ranges, .range_count = 1};
+static const struct accu_parameters swt_parameters = {
+    .ranges = swt_ranges, .range_count = sizeof swt_ranges / sizeof *swt_ranges,
+};
 const struct accu_test_meta accu_meta_2674 = {.parameters = &swt_parameters};
 
 ACCU_TEST_TABLE(accu_sp_waiting_store_tests) = {

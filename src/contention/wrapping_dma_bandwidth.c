@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
+#include "refresh_hw.h"
 
 #include <inttypes.h>
 #include <rdk.h>
@@ -76,18 +77,12 @@ static void restore(void)
     }
 }
 
-static bool setup_vi(const struct dmem_bw_video *v, bool visible, bool match_ntsc_line_period)
+static bool setup_vi_at(const struct dmem_bw_video *v, bool visible, unsigned total)
 {
-    uint32_t mode[14] = {
-        0x13016, v->scanout, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+    const uint32_t mode[14] = {
+        0x13016, v->scanout, 320, 1023, 0, 0x03e52239, 0x20d, total, total << 16 | total,
         visible ? 0x006c02ec : 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
-    if (match_ntsc_line_period && get_tv_type() == TV_PAL) {
-        /* Keep the Count-based contention checkpoint on the same line.
-         * Scale the horizontal period by the PAL/NTSC VI clock ratio. */
-        mode[7] = 3155;
-        mode[8] = 3155u << 16 | 3155;
-    }
     for (unsigned i = 0; i < 14; ++i)
         saved_vi[i] = bw_vi[i];
     vi_owned = true;
@@ -101,6 +96,11 @@ static bool setup_vi(const struct dmem_bw_video *v, bool visible, bool match_nts
     bw_vi[0] = mode[0];
     dma_barrier();
     return true;
+}
+
+static bool setup_vi(const struct dmem_bw_video *v, bool visible, bool match_ntsc_line_period)
+{
+    return setup_vi_at(v, visible, match_ntsc_line_period ? refresh_vi_ntsc_total() : REFRESH_NTSC_TOTAL);
 }
 
 static bool wait_line(unsigned line)

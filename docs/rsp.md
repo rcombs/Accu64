@@ -2378,6 +2378,14 @@ writes and neighboring guards.
 
 Use `RUN 2674 00000001` for the sweep and `RAW 2674` for its
 SWT1 packet. The optical trace viewer exports the same capture.
+
+Default and the sweep use an NTSC-equivalent horizontal period
+with scanout closed. On PAL, H_SYNC and both LEAP halves use 3155
+to match the nominal line period at 3093 on NTSC. The compact
+controls keep the same store ages and timing bands. Parameter 2
+uses the original total of 3093. Parameter 3 uses 3032 to
+approximate the original PAL line period on NTSC.
+
 [Decoder](../tools/check_sp_waiting_store_turn.py)
 [Qualification](qualification/rsp-dma.md#swt1-waiting-cpu-stores-during-wide-sp-reads)
 
