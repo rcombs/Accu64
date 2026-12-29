@@ -4396,6 +4396,93 @@ The ROMs, raw packets, decoders' outputs and requested revision are
 archived under
 `Accu64Validation/runs/si-imem-entry-apertures-b30408b540b4-scoped`.
 
+### IFL1 focused stamp and turn boundary
+
+`RUN 559 1c8` and `RUN 559 1cc` reuse the dry IFL1 dispatcher,
+register-copy worker and warmed return. In each order 48 near-edge
+visits cross Count halves 1 and 0 (DPC phases 1 and 4) with six
+quarter-Count targets and four delays of 0, 2, 18 and 65 programmed
+line intervals before the fresh guard. Refresh stays enabled
+through the two pre-launch BANK marker trains and the programmed
+delay. The fresh rising BANK bracket still protects the
+refresh-disable store. The scored visit uses the next line
+opportunity and restores refresh before the post-launch markers.
+
+The marker trains start 31 lines apart. The second train uses a
+two-Count stagger and the other opening half. A third train after
+the launch starts 1,024 lines from the first and independently
+bounds the line period. The pre-launch ROS1 read shape aims the
+visit using BANK observations only. The raw and shaped post-launch
+fits retain their own intervals. The packet also retains the pre
+markers, scheduled and actual openings, RI snapshots, both Count
+triplets, the single worker stamp, and all misses. Use
+`tools/check_si_imem_entry.py` to decode packet version 3.
+
+The ROM checks both exact quiet paths with a conservative raw
+BANK clearance. The focused launch also checks the relationship
+between the stamp and the return. On the fixed 103-clock dispatch
+and 63-clock return path, the return excess is nonnegative. The
+first stamp's two possible clock ages must overlap the interval
+from zero through the returned excess plus one CPU clock. This
+keeps the established one-clock publication allowance and admits
+a delay that appears only after the first stamp. The grade applies
+independently of the modeled boundary. Count's two-clock increment
+is documented in §6.3.3 of the
+[VR4300 User’s Manual](https://hack64.net/docs/VR43XX.pdf).
+
+Both direct-SC64 orders passed all 104 visits, including eight
+exact quiet controls, on the cartridge with the compact setup
+repair below. The following intervals use the ROS1 shape and are
+relative to nominal entry.
+
+| Boot and visit | DPC phase | BANK interval (Count) | First stamp excess (Count) | Return excess (CPU clocks) |
+| --- | ---: | ---: | ---: | ---: |
+| Forward 38 | 1 | −9.7040 to −9.4290 | 0 | 0 |
+| Forward 13 | 4 | −9.5569 to −9.4178 | +1 | 0 |
+| Reverse 21 | 1 | −9.7040 to −9.3123 | 0 | 0 |
+| Reverse 32 | 4 | −9.7980 to −9.6718 | +1 | 0 |
+| Reverse 19 | 1 | −9.0612 to −8.9114 | +1 | +3 |
+| Reverse 22 | 4 | −9.1701 to −9.0581 | +2 | +3 |
+
+The early intervals overlap within each boot. Their first stamps
+admit a common one-CPU-clock publication shift with zero extended
+return. The later intervals exhibit a three-clock return delay.
+A reciprocal capture before the compact setup repair puts the
+phase-4 stamp-only result at −9.4153 to −9.3084. The two nearest
+resolved opposite-state intervals lie on either side of −9.25.
+Some other independent brackets still span that point. On the
+final ROM, the raw post-marker enclosures have median widths
+of about 18.3 Count on both boots. The optional shaped medians are
+0.151 and 0.146 Count. The active IFE1 reply-slot mechanism
+remains unresolved. No phase-matched active pair was acquired.
+
+#### Compact PUC1 read clearance
+
+The first compact #559 preflight exposed a settled phase-24 idle
++1792 LW of 1,109 Count against its 1,104-Count ceiling. Its opening
+and return brackets from the sampled BANK transition were
+14,065 to 14,093 and 15,177 to 15,205 Count. The nominal fifth
+refresh opportunity was at 14,895 Count, inside the load. The
+archived pre-change ROM returned in 1,013 Count at the same BANK
+bracket, Count half, upload age and read age. The two paths can
+differ inside the same coarse refresh aperture. Their comparison
+leaves the cause of the extra two serial turns unresolved.
+
+Compact PUC1 now temporarily programs the existing parked
+4095 H_SYNC and matching LEAP. Its settled SW clears the third
+projected BANK opportunity, and the last settled read tap must
+precede the next opportunity by 128 Count even at the earliest
+end of the BANK bracket. The fixed SW/LW worker, serial ages,
+payload, IRQ checks and original latency ceiling are retained.
+Restoring H_SYNC and LEAP precedes WRF1 and the rest of Default.
+Compact cold and warm qualification passed with a demonstrated
+613-Count minimum clearance in the first boot. The independent
+PUC1 selectors keep their previous scanout setup.
+
+The exact ROMs, raw packets, failure trace and qualification
+are in
+`Accu64Validation/runs/si-imem-stamp-turn-boundary-1ff671d176c3-scoped`.
+
 ## SPG1 command-free packet service and a short SP request
 
 Test 4030 parameters `01` and `02` passed 304/304 visits on

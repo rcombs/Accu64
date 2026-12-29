@@ -1731,8 +1731,13 @@ same-phase controls. The settled +1536 visit still scores a delay,
 and the +1792 visit scores agreement within two periods.
 
 The #559 Default row runs the earliest and settled cases at both
-phases using the same worker and grade. Its SOW1 RAW packet remains
-available, and the text diagnostics report the PUC1 opening,
+phases using the same worker and grade. The compact run temporarily
+uses the parked 4095 H_SYNC and matching LEAP. The settled SW clears
+the third projected BANK opportunity. Its dependent read must close
+at least 128 Count before the next opportunity, including the BANK
+bracket, and the original video programming is restored before the
+remaining #559 checks. The SOW1 RAW packet remains available, and
+the text diagnostics report the PUC1 opening,
 Count half, upload and store edges, and read close.
 [Nintendo SI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
 [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
