@@ -23,6 +23,7 @@
     .globl rit_phase_vector, rit_phase_vector_end
     .globl rit_phase_hot, rit_phase_hot_end
     .globl rit_split_hot, rit_split_hot_end
+    .globl rit_split_close, rit_bank_hot, rit_bank_hot_end, rit_bank_jump
     .globl rit_cadence_vector, rit_cadence_vector_end
     .globl rit_cadence_hot, rit_cadence_end, rit_cadence_body
     .globl rit_cadence_first, rit_cadence_second, rit_cadence_middle
@@ -418,7 +419,7 @@ rit_phase_vector:
      sw     $k1,0($k0)
 rit_phase_vector_end:
 
-    .macro rit_phase_worker warm_record
+    .macro rit_phase_worker warm_record, close
     /* VR4300 UM §6.4.17. Capture the precise Watch before rearming.
        The stage changes WatchLo only. ERET reissues the original access. */
     mfc0    $k1,$13
@@ -510,6 +511,9 @@ rit_phase_vector_end:
     bltz    $k1,3b
      nop
 4:
+    .ifnb \close
+\close:
+    .endif
     lui     $k0,RIT_PHASE_SLOT>>16
     lw      $k1,(RIT_PHASE_SLOT&0xffff)($k0)
     nop
@@ -551,8 +555,180 @@ rit_split_hot:
     lui     $k0,RIT_PHASE_SLOT>>16
     lw      $k0,(RIT_PHASE_SLOT&0xffff)($k0)
     nop
-    rit_phase_worker RIT_SPLIT_DPC_RECORD
+    rit_phase_worker RIT_SPLIT_DPC_RECORD, rit_split_close
 rit_split_hot_end:
+
+rit_bank_jump:
+    j       RIT_BANK_HOT
+     nop
+
+    .balign 32
+rit_bank_hot:
+    /* Substitute only the two cursor loads before the common exit.
+       Use the cadence workspace for full-width GPR saves. No HI/LO,
+       stack, Watch, VI or RI write is needed. */
+    lui     $k0,RIT_BANK_SAVE>>16
+    .set rit_bank_reg, RIT_BANK_SAVE&0xffff
+    .irp r,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,a0,a1,a2,a3,v0,v1
+    sd      $\r,rit_bank_reg($k0)
+    .set rit_bank_reg, rit_bank_reg+8
+    .endr
+    sd      $ra,(RIT_BANK_RA&0xffff)($k0)
+    lw      $t9,(RIT_PHASE_SLOT&0xffff)($k0)
+    li      $t4,RIT_SPLIT_DPC_RECORD
+    li      $t1,RIT_BANK_META
+    li      $t0,RIT_BANK_TERMINAL
+    beq     $t9,$t4,.Lbank_pick_launch
+     nop
+    b       .Lbank_picked
+     addiu  $t1,$t1,8
+.Lbank_pick_launch:
+    li      $t0,RIT_BANK_LAUNCH
+.Lbank_picked:
+    lui     $t3,0xa440
+    lw      $t4,0($t3)
+    lw      $t5,0x1c($t3)
+    lw      $t6,0x20($t3)
+    lw      $t7,0x18($t3)
+    sw      $t4,0($t0)
+    sw      $t5,4($t0)
+    sw      $t6,8($t0)
+    sw      $t7,12($t0)
+    li      $t3,0xa4700010
+    lw      $t5,0($t3)
+    lui     $a0,1                  /* RI_REFRESH.BANK */
+    sw      $t5,0($t1)
+    ori     $v1,$zero,1
+.Lbank_start:
+    mfc0    $t2,$9
+    li      $a3,RIT_BANK_LIMIT
+    ori     $a1,$zero,RIT_BANK_EDGES
+    addu    $a3,$a3,$t2
+    move    $a2,$zero
+    move    $ra,$zero
+    mfc0    $t4,$9
+    lw      $t5,0($t3)
+    or      $t5,$t5,$zero
+.Lbank_poll:
+    mfc0    $t6,$9
+    lw      $t7,0($t3)
+    or      $t7,$t7,$zero           /* The after stamp follows the actual data. */
+    mfc0    $t8,$9
+    xor     $v0,$t7,$t5
+    and     $v0,$v0,$a0
+    bnez    $v0,.Lbank_edge
+     nop
+    subu    $v0,$t8,$t2
+    sltiu   $v0,$v0,RIT_BANK_TIMEOUT
+    beqz    $v0,.Lbank_timeout
+     move   $t4,$t6
+    b       .Lbank_poll
+     move   $t5,$t7
+.Lbank_edge:
+    subu    $v0,$t8,$a3
+    bgez    $v0,.Lbank_timeout
+     ori    $v0,$zero,RIT_BANK_EDGES
+    bne     $a1,$v0,.Lbank_later
+     nop
+    sw      $t4,RIT_BANK_EDGE_FIRST($t0)
+    sw      $t8,RIT_BANK_EDGE_FIRST+4($t0)
+    b       .Lbank_next
+     sw     $t7,RIT_BANK_EDGE_FIRST+8($t0)
+.Lbank_later:
+    subu    $v0,$t8,$t9
+    sltu    $t5,$a2,$v0
+    beqz    $t5,.Lbank_label
+     nop
+    move    $a2,$v0
+.Lbank_label:
+    /* The 525/3093 fixture uses the independently qualified SCL1
+       cadence to label one- and two-line gaps. The raw endpoints,
+       including the missed visible toggles, determine the rate. */
+    addiu   $t5,$v0,-(RIT_BANK_NOMINAL-RIT_BANK_LINE_MARGIN)
+    sltiu   $t5,$t5,2*RIT_BANK_LINE_MARGIN+1
+    bnez    $t5,.Lbank_next
+     addiu  $ra,$ra,1
+    addiu   $t5,$v0,-(2*RIT_BANK_NOMINAL-RIT_BANK_LINE_MARGIN)
+    sltiu   $t5,$t5,2*RIT_BANK_LINE_MARGIN+1
+    bnez    $t5,.Lbank_next
+     addiu  $ra,$ra,1
+    /* Once invalid, the count remains negative for the whole train. */
+    addiu   $ra,$zero,-512
+.Lbank_next:
+    addiu   $a1,$a1,-1
+    move    $t9,$t8
+    move    $t2,$t8
+    beqz    $a1,.Lbank_last
+     move   $t5,$t7
+    b       .Lbank_poll
+     move   $t4,$t6
+.Lbank_last:
+    sw      $t4,RIT_BANK_EDGE_LAST($t0)
+    sw      $t8,RIT_BANK_EDGE_LAST+4($t0)
+    b       .Lbank_publish
+     sw     $t7,RIT_BANK_EDGE_LAST+8($t0)
+.Lbank_timeout:
+    xori    $v0,$v1,1
+    bnez    $v0,.Lbank_unavailable
+     nop
+    /* Preserve the RI readback and try VI CURRENT without writes.
+       Ignore its field bit when detecting a half-line counter step. */
+    li      $t3,0xa4400010
+    ori     $a0,$zero,0x3fe
+    b       .Lbank_start
+     ori    $v1,$zero,2
+.Lbank_unavailable:
+    move    $v1,$zero
+    move    $t9,$t8
+    move    $ra,$zero
+.Lbank_publish:
+    bgez    $ra,.Lbank_save_ordinals
+     andi   $v0,$t1,8
+    move    $ra,$zero
+.Lbank_save_ordinals:
+    srl     $v0,$v0,2
+    lui     $t7,RIT_BANK_ORDINALS>>16
+    addu    $v0,$v0,$t7
+    sh      $ra,(RIT_BANK_ORDINALS&0xffff)($v0)
+    lui     $t3,0xa440
+    lw      $t7,0x10($t3)
+    sll     $a2,$a2,16
+    andi    $t7,$t7,0x3ff
+    sll     $t7,$t7,2
+    or      $t7,$t7,$a2
+    or      $t7,$t7,$v1
+    sw      $t7,4($t1)
+    lw      $t4,(RIT_PHASE_SLOT&0xffff)($k0)
+    li      $t2,RIT_SPLIT_DPC_RECORD
+    bne     $t4,$t2,.Lbank_drain
+     nop
+    lw      $t2,(RIT_BANK_AGE&0xffff)($k0)
+    b       .Lbank_wait
+     addu   $t2,$t2,$t9
+.Lbank_drain:
+    lw      $t4,0($t4)
+    li      $t2,RIT_BANK_DRAIN
+    addu    $t2,$t2,$t4
+.Lbank_wait:
+    mfc0    $t8,$9
+    nop
+    nop
+    subu    $t8,$t8,$t2
+    bltz    $t8,.Lbank_wait
+     nop
+    lw      $t9,(RIT_BANK_RESUME&0xffff)($k0)
+    .set rit_bank_reg, RIT_BANK_SAVE&0xffff
+    .irp r,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,a0,a1,a2,a3,v0,v1
+    .ifnc \r,t9
+    ld      $\r,rit_bank_reg($k0)
+    .endif
+    .set rit_bank_reg, rit_bank_reg+8
+    .endr
+    ld      $ra,(RIT_BANK_RA&0xffff)($k0)
+    lw      $k1,(RIT_PHASE_SLOT&0xffff)($k0)
+    jr      $t9
+     ld     $t9,((RIT_BANK_SAVE&0xffff)+72)($k0)
+rit_bank_hot_end:
 
     .balign 32
 rit_cadence_vector:

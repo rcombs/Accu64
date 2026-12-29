@@ -79,3 +79,32 @@ class ResetCountContinuityTests(unittest.TestCase):
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 rit.check(result, NONCE)
+
+
+class ResetBankOrdinalTests(unittest.TestCase):
+    def test_count_wrap_and_missed_bank_toggles_preserve_the_line_index(self):
+        period = 2979
+        first = 0xFFF00000
+        launch_last = first + 170 * period
+        terminal_first = launch_last + 2379 * period
+        terminal_last = terminal_first + 174 * period
+        config = (0, 3093, 0x0c150c15, 525)
+        ri = 0x7e3634
+
+        def mark(count):
+            return (count & rit.MASK, (count + 30) & rit.MASK, ri | 0x10000)
+
+        raw = (bytes(rit.PACKET.size + rit.PHASE.size + rit.SPLIT_OBSERVATION.size)
+               + rit.BANK_OBSERVATION.pack(*config, *mark(first), *mark(launch_last),
+                                           *config, *mark(terminal_first), *mark(terminal_last),
+                                           ri, (5958 << 16) | 1, ri, (5958 << 16) | 1))
+        split = {"stages": [{"leave": (launch_last + 820) & rit.MASK},
+                            {"entry": (terminal_first - 1400) & rit.MASK}]}
+        result = rit.decode_bank(raw + rit.BANK_ORDINALS.pack(170, 174), split, 768, True, False)
+        self.assertEqual(result["launch_age_count"], [790, 820])
+        self.assertEqual(result["vector_to_terminal_edge_count"], [1400, 1430])
+        self.assertEqual([p["edges"] for p in result["edge_index_candidates"]], [2379])
+
+        unlabeled = rit.decode_bank(raw + rit.BANK_ORDINALS.pack(0, 174), split, 768, True, False)
+        self.assertNotIn("edge_index_candidates", unlabeled)
+        self.assertEqual(unlabeled["cuts"][0]["last"]["lo"], launch_last & rit.MASK)

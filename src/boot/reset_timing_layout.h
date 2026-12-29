@@ -96,6 +96,32 @@
 #define RIT_SPLIT_DPC_SLOT 1
 #define RIT_SPLIT_DPC_RECORD (RIT_PHASE_RECORD + RIT_SPLIT_DPC_SLOT * RIT_PHASE_HIT_BYTES)
 
+/* The anchored split uses phase slots 1 and 2. Store its observations
+   in the unused slot 0, the following low-page space and the unused
+   early-record call union. All three survive the warm IPL3 clear. */
+#define RIT_BANK_META RIT_PHASE_RECORD
+#define RIT_BANK_LAUNCH (RIT_PHASE_RECORD + 3 * RIT_PHASE_HIT_BYTES)
+#define RIT_BANK_TERMINAL (RIT_EARLY_RECORD + RIT_ENTRY_RECORD)
+#define RIT_BANK_HOT 0x801a1400
+#define RIT_BANK_HOT_BYTES 0x400
+#define RIT_BANK_SAVE 0xa01a2400
+#define RIT_BANK_RESUME (RIT_BANK_SAVE + 0x80)
+#define RIT_BANK_AGE (RIT_BANK_SAVE + 0x84)
+#define RIT_BANK_RA (RIT_BANK_SAVE + 0x88)
+#define RIT_BANK_EDGES 129
+#define RIT_BANK_TIMEOUT 8192
+#define RIT_BANK_LIMIT 0x80000
+#define RIT_BANK_DRAIN 0xa0000
+#define RIT_BANK_NEAR 768
+#define RIT_BANK_FAR 1513
+#define RIT_BANK_NOMINAL 2979
+#define RIT_BANK_LINE_MARGIN 96
+#define RIT_BANK_EDGE_FIRST 16
+#define RIT_BANK_EDGE_LAST 28
+#define RIT_BANK_CUT_BYTES 40
+#define RIT_BANK_META_BYTES 16
+#define RIT_BANK_ORDINALS (RIT_BANK_META + RIT_BANK_META_BYTES)
+
 /* Consecutive direct-read visitor. The warm IPL3 clear preserves the
    same 0x290–0x2ff record used by the phase visitors. */
 #define RIT_CADENCE_RECORD RIT_PHASE_RECORD

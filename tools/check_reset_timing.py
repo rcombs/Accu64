@@ -2,7 +2,9 @@
 """Decode RIT1 application watch and attended warm-reset witnesses."""
 
 import argparse
+from fractions import Fraction
 import json
+from math import ceil, floor
 from pathlib import Path
 from struct import Struct
 
@@ -29,11 +31,20 @@ CADENCE_DWELLS = {0x98: 0, 0x99: 0, 0x9A: 360, 0x9B: 408}
 LONG_CADENCE = Struct(">49I")
 LONG_CASES = (0x9C, 0x9D)
 SPLIT_OBSERVATION = Struct(">10I")
+BANK_OBSERVATION = Struct(">24I")
+BANK_ORDINALS = Struct(">2H")
+BANK_CASES = {0xA2: 768, 0xA3: 1513, 0xA4: 768, 0xA5: 1513}
+BANK_INTERVALS = 128
+BANK_DRAIN = 0xA0000
 SPLIT_CASES = {
     0x9E: ("head", 0x04000042, 0xA40011AC, False),
     0x9F: ("middle", 0x04000802, 0xA40011F8, False),
     0xA0: ("tail", 0x04000FFA, 0xA40011F8, False),
     0xA1: ("tail", 0x04000FFA, 0xA40011F8, True),
+    0xA2: ("head", 0x04000042, 0xA40011AC, False),
+    0xA3: ("head", 0x04000042, 0xA40011AC, False),
+    0xA4: ("tail", 0x04000FFA, 0xA40011F8, False),
+    0xA5: ("tail", 0x04000FFA, 0xA40011F8, False),
 }
 ENTRY_CASES = {
     0x90: (0, 0),
@@ -121,15 +132,20 @@ def decode(raw):
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
     split_case = SPLIT_CASES.get(profile)
+    bank_age = BANK_CASES.get(profile)
+    bank_ordinals = bool(bank_age and version >= 3)
     early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
                    entry_case or cadence_case or long_case or split_case)
-    if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or early_watch)
+    if (magic != b"RIT1" or version not in (1, 2, 3) or (version == 3 and not bank_ordinals)
+            or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
                                           CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else
-                                          PHASE.size + SPLIT_OBSERVATION.size if split_case else 0)
+                                          PHASE.size + SPLIT_OBSERVATION.size +
+                                          (BANK_OBSERVATION.size if bank_age else 0) +
+                                          (BANK_ORDINALS.size if bank_ordinals else 0) if split_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -229,6 +245,9 @@ def decode(raw):
         phase_payload["long_cadence"] = decode_long_cadence(raw, profile)
     elif split_case:
         phase_payload["split"] = decode_split(raw, split_case, first, failed)
+        if bank_age:
+            age = bank_age if bank_ordinals else (936 if profile & 1 else 192)
+            phase_payload["bank_anchor"] = decode_bank(raw, phase_payload["split"], age, bank_ordinals, failed)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -469,6 +488,64 @@ def decode_split(raw, setting, first_ipl3, failed):
     return split
 
 
+def decode_bank(raw, split, age, has_ordinals, failed):
+    offset = PACKET.size + PHASE.size + SPLIT_OBSERVATION.size
+    words = BANK_OBSERVATION.unpack_from(raw, offset)
+    lines = BANK_ORDINALS.unpack_from(raw, offset + BANK_OBSERVATION.size) if has_ordinals else (0, 0)
+    cuts = []
+    for index, name in enumerate(("launch", "terminal")):
+        vi = words[index*10:index*10+4]
+        lo, hi, value, last_lo, last_hi, last_value = words[index*10+4:index*10+10]
+        ri, packed = words[20+2*index:22+2*index]
+        source = packed & 3
+        cut = dict(name=name, source=source, ri_before=ri, vi=dict(zip(
+            ("control", "h_sync", "leap", "v_sync"), vi, strict=True)),
+            current=(packed >> 2) & 0x3ff, max_interval_count=packed >> 16,
+            elapsed_lines=lines[index],
+            first=dict(lo=lo, hi=hi, value=value), last=dict(lo=last_lo, hi=last_hi, value=last_value))
+        if source in (1, 2):
+            span = (elapsed(last_lo, hi), elapsed(last_hi, lo))
+            cut["visible_transition_period_count"] = [str(Fraction(n, BANK_INTERVALS)) for n in span]
+            if BANK_INTERVALS <= lines[index] <= 2 * BANK_INTERVALS:
+                local = [Fraction(n, lines[index]) for n in span]
+                cut["local_period_count"] = list(map(str, local))
+                cut["cadence_resolved"] = 0 < local[0] <= local[1]
+        cuts.append(cut)
+    launch, tail = cuts
+    ri = [c["ri_before"] for c in cuts]
+    ri.extend(c[edge]["value"] for c in cuts if c["source"] == 1 for edge in ("first", "last"))
+    stable = launch["vi"] == tail["vi"] and len({value & ~0x10000 for value in ri}) == 1
+    dpc, terminal = split["stages"]
+    anchor = dict(cuts=cuts, requested_age=age, fixed_terminal_drain=BANK_DRAIN,
+                  intervals_per_cut=BANK_INTERVALS, matching_endpoint_config=stable,
+                  dpc_leave_to_vector_count=elapsed(terminal["entry"], dpc["leave"]))
+    if failed:
+        return anchor
+    if launch["source"]:
+        anchor["launch_age_count"] = [elapsed(dpc["leave"], launch["last"][k]) for k in ("hi", "lo")]
+    if tail["source"]:
+        anchor["vector_to_terminal_edge_count"] = [elapsed(tail["first"][k], terminal["entry"]) for k in ("lo", "hi")]
+    if (not stable or not launch["source"] or launch["source"] != tail["source"]
+            or not all(c.get("cadence_resolved") for c in cuts)):
+        return anchor
+    gap_lo = elapsed(tail["first"]["lo"], launch["last"]["hi"])
+    gap_hi = elapsed(tail["first"]["hi"], launch["last"]["lo"])
+    if not 0 < gap_lo <= gap_hi:
+        return anchor
+    local_lo = min(Fraction(c["local_period_count"][0]) for c in cuts)
+    local_hi = max(Fraction(c["local_period_count"][1]) for c in cuts)
+    anchor["edge_to_edge_count"] = [gap_lo, gap_hi]
+    candidates = []
+    hsync, leap = launch["vi"]["h_sync"] & 0xfff, launch["vi"]["leap"]
+    for n in range(max(1, ceil(gap_lo / local_hi)), floor(gap_hi / local_lo) + 1):
+        model = dict(edges=n, mean_period_count=[str(Fraction(gap_lo, n)), str(Fraction(gap_hi, n))])
+        if hsync == (leap >> 16) & 0xfff == leap & 0xfff:
+            model["video_clocks_per_count"] = [str(Fraction(n * (hsync + 1), bound)) for bound in (gap_hi, gap_lo)]
+        candidates.append(model)
+    anchor["edge_index_candidates"] = candidates
+    return anchor
+
+
 def check(packet, nonce):
     if packet["failed"] or packet["result"] not in (None, [1, 0, 0, 0]):
         raise ValueError(f"RIT1 guest reported {packet['failed']:#x} at {packet['stage']}")
@@ -513,6 +590,8 @@ def check(packet, nonce):
         return
     if "split" in packet:
         check_split(packet)
+        if "bank_anchor" in packet:
+            check_bank(packet)
         return
     if packet["profile"] >= 4:
         profile = packet["profile"]
@@ -670,6 +749,25 @@ def check_split(packet):
         if count["error_epc"] != packet["error_epc"]:
             raise ValueError("RIT1 SP prefix restart EPC changed")
         check_entry_observation(packet, count, split["stages"][0]["entry"])
+
+
+def check_bank(packet):
+    anchor = packet["bank_anchor"]
+    for hit, cut in zip(packet["split"]["stages"], anchor["cuts"], strict=True):
+        entry = hit["entry"]
+        span = elapsed(hit["leave"], entry)
+        if cut["name"] == "terminal" and span < BANK_DRAIN:
+            raise ValueError("RIT1 terminal fixed drain ended early")
+        if cut["source"] == 0:
+            continue
+        points = [elapsed(edge[k], entry) for edge in (cut["first"], cut["last"]) for k in ("lo", "hi")]
+        lines = cut["elapsed_lines"]
+        if (cut["source"] not in (1, 2) or not cut["max_interval_count"]
+                or lines and not BANK_INTERVALS <= lines <= 2 * BANK_INTERVALS
+                or not 0 <= points[0] < points[1] < points[2] < points[3] < span):
+            raise ValueError("RIT1 BANK edges are outside their Watch")
+    if anchor["cuts"][0]["source"] and anchor["launch_age_count"][0] < anchor["requested_age"]:
+        raise ValueError("RIT1 launched before the programmed BANK age")
 
 
 def check_phase_hits(packet, phase, expected, final_watchlo, initial_watchlo=REPLY_TAIL[0]):
