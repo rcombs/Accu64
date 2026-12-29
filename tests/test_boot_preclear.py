@@ -3,6 +3,7 @@
 import unittest
 
 from analyze_boot_divider import BANK, GROUP_MARKS, NOMINAL, SPAN
+from check_boot_application_budget import continuous_compare_spacing
 from check_boot_preclear import compare_landing, freeze_prediction
 
 
@@ -21,6 +22,24 @@ def bank_clock(anchor, groups):
 
 
 class BootPreclearTests(unittest.TestCase):
+    def test_cold_compare_extension_requires_the_observed_split(self):
+        ordinary = (100, 115, 145, 160)
+        split = (100, 115, 147, 161)
+        extended = (100, 115, 147, 162)
+        unsupported = (100, 115, 147, 163)
+
+        def accepts(first, second, sham=ordinary):
+            return continuous_compare_spacing(dict(compare_first=first, compare=second, reset=sham))
+
+        self.assertTrue(accepts(ordinary, ordinary))
+        self.assertTrue(accepts(split, ordinary))
+        self.assertTrue(accepts(ordinary, split))
+        self.assertTrue(accepts(extended, ordinary))
+        self.assertTrue(accepts(ordinary, extended))
+        self.assertFalse(accepts(unsupported, ordinary))
+        self.assertFalse(accepts(split, extended))
+        self.assertFalse(accepts(split, ordinary, (100, 114, 144, 159)))
+
     def test_landing_holdout_preserves_the_frozen_prediction(self):
         early = bank_clock(100000, 2)
         expected_landing = 100000 + 1400 * NOMINAL

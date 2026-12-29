@@ -39,6 +39,18 @@ def wait_delay(profile):
     return 900 if profile in (PROFILES[1], PRECLEAR_PROFILES[1], CACHE_DRAIN_PROFILES[1]) else 0
 
 
+def continuous_compare_spacing(divider):
+    first, second, sham = (tuple(b - a for a, b in zip(t, t[1:]))
+                           for t in (divider["compare_first"], divider["compare"], divider["reset"]))
+    if not 0 < sham[1] < 1024 or first[1] <= 0 or second[1] <= 0:
+        return False
+    if abs(first[1] - sham[1]) <= 1 and abs(second[1] - sham[1]) <= 1:
+        return True
+    ordinary, extensions = (15, 30, 15), ((15, 32, 14), (15, 32, 15))
+    return sham == ordinary and (
+        (first in extensions and second == ordinary) or (first == ordinary and second in extensions))
+
+
 def decode_cache_drain(data, packet):
     (magic, d_clear, i_clear, stage2_wait, stage2_status, index, output, output_bytes,
      cache_done, segment_wait, segment_status) = CACHE_DRAIN.unpack(data)
@@ -94,6 +106,10 @@ def decode(data):
         from check_boot_local_horizontal import LOCAL_BYTES, decode_local
         local = decode_local(data[-LOCAL_BYTES:])
         data = data[:-LOCAL_BYTES]
+    if version == 15:
+        from check_boot_compare_horizontal import COLD_BYTES, decode_cold
+        cold = decode_cold(data[-COLD_BYTES:])
+        data = data[:-COLD_BYTES]
     if version == 12:
         if len(data) < cache_end + PREPARE_TRACE.size:
             raise ValueError("Missing BCD1 prepare trace")
@@ -102,7 +118,7 @@ def decode(data):
         data = data[:-PREPARE_TRACE.size]
         if arm not in PREPARE_PROFILES:
             raise ValueError("Invalid BCD1 prepare selector")
-    if version in (10, 11, 12, 13, 14) and len(data) >= cache_end:
+    if version in (10, 11, 12, 13, 14, 15) and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
         serial = decode_serial(data[cache_end:], continuous_count=version >= 11) if len(data) > cache_end else None
         data = data[:cache_end]
@@ -114,12 +130,15 @@ def decode(data):
     magic, profile, flags, sp_count, pi_count = h[:5]
     profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES,
                 10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1],
-                12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1], 14: CACHE_DRAIN_PROFILES[:1]}[version]
+                12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1],
+                14: CACHE_DRAIN_PROFILES[:1], 15: CACHE_DRAIN_PROFILES[:1]}[version]
     selector = trace["selector"] if version == 12 else CONTINUOUS_PROFILE if version == 11 else profile
     if version == 13:
         selector = epoch["profile"]
     if version == 14:
         selector = local["profile"]
+    if version == 15:
+        selector = cold["profile"]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
@@ -166,7 +185,7 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version in (10, 11, 12, 13, 14):
+    if version in (10, 11, 12, 13, 14, 15):
         packet["serial"] = serial
     if version >= 11:
         packet["continuous_count"] = True
@@ -176,6 +195,8 @@ def decode(data):
         packet["horizontal_epoch"] = epoch
     if version == 14:
         packet["local_horizontal"] = local
+    if version == 15:
+        packet["compare_horizontal"] = cold
     return packet
 
 
@@ -360,9 +381,7 @@ def check(packet, require_shaped=True):
             [whole + bridge for bridge in timeline["reset_bridge_count"]] != timeline["first_to_elf"]):
         raise ValueError("BCD1 elapsed segments do not close the first-tap-to-ELF budget")
     if packet.get("continuous_count"):
-        before, after = d["reset"][1:3]
-        comparisons = (d["compare_first"], d["compare"])
-        if not 0 < after - before < 1024 or any(abs(after - before - (v[2] - v[1])) > 1 for v in comparisons):
+        if not continuous_compare_spacing(d):
             raise ValueError("BCD1 continuous Count sham does not match the Compare cuts")
     if trace := packet.get("prepare"):
         start, header, vi, end = trace["stamps"]

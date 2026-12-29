@@ -7,6 +7,7 @@ extern __attribute__((far)) void boot_auto_prepare(uint32_t profile, uint32_t pr
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 typedef void boot_prepare_fn(uint32_t profile, uint32_t first, uint32_t header_bytes, uint32_t image_bytes);
 extern boot_prepare_fn boot_prepare_taps, boot_prepare_sham;
+#include "boot_compare_horizontal_ipl3.inc"
 
 _Static_assert(__builtin_offsetof(struct accu_ipl3_divider, profile) == 4 &&
                __builtin_offsetof(struct accu_ipl3_divider, first) == 16,
@@ -88,8 +89,8 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
        budget profile and replace only the Count write with a NOP. */
     const volatile uint32_t *const selection =
         (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
-    const uint32_t keep = -(uint32_t)(count->magic == ACCU_IPL3_CACHE_DRAIN_NOW &&
-                                     accu_ipl3_budget_continuous(selection[3]));
+    const unsigned selector = count->magic == ACCU_IPL3_CACHE_DRAIN_NOW ? selection[3] : 0;
+    const uint32_t keep = -(uint32_t)accu_ipl3_budget_continuous(selector);
     opcode &= ~keep;
 #endif
     BDL_IMEM->wait = count->stage2_offer;
@@ -100,6 +101,10 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
     count->after_reset = BDL_IMEM->reset[2];
     if (accu_ipl3_budget_profile(count->magic))
         boot_divider_timer_cut((void *)(ACCU_IPL3_BUDGET_VI_IMEM + 16), *bdl_reset_write);
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (boot_compare_horizontal_profile(selector))
+        boot_compare_horizontal_scan(selector);
+#endif
     if (accu_ipl3_auto_profile(count->magic) || accu_ipl3_budget_profile(count->magic))
         boot_auto_prepare(count->magic, count->before_reset, count->after_reset);
 }

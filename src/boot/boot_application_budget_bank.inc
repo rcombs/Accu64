@@ -175,6 +175,13 @@ static void boot_budget_enable(uint32_t enable, unsigned memory_size,
         const unsigned selector = selection[3];
         if (boot_local_horizontal_profile(selector))
             boot_local_horizontal_on_stack(selector, 0);
+        if (boot_compare_horizontal_profile(selector)) {
+            /* The existing preclear sampler reuses the IMEM ledger. */
+            volatile uint32_t *const saved = (void *)CCH_SAVED;
+            const volatile uint32_t *const live = (void *)CCH_TRACE;
+            for (unsigned i = 0; i < sizeof(struct cch_report) / 4; ++i)
+                saved[i] = live[i];
+        }
     }
 #endif
     if (accu_ipl3_preclear_profile(BOOT_BUDGET->profile) && !BDL_SAVED->flags)

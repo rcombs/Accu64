@@ -46,9 +46,48 @@
 #define ACCU_IPL3_PREPARE_IMEM 0xa4001f60
 #define ACCU_IPL3_PREPARE_STAMPS 16
 
+/* In the Mode 2 budget path the automatic boundary trace is unused.
+   Keep the cold cuts in its IMEM gap while automatic MODE runs. */
+#define CCH_FORWARD 0x45
+#define CCH_REVERSE 0x46
+#define CCH_TRACE 0xa4001660
+#define CCH_SAVED 0xa03e3a00
+#define CCH_WORK 0xa4001100
+#define CCH_WITNESS 0xa4001800
+#define CCH_RUNNER 0xa4001900
+#define CCH_CENTER 7852506
+#define CCH_STRIDE 12
+#define CCH_SLOTS 30
+#define CCH_CUTS (2 * CCH_SLOTS + 4)
+#define CCH_TAPS 18
+
 #ifndef __ASSEMBLER__
 #include <stdint.h>
 #include "boot/boot_horizontal_epoch.h"
+
+enum {
+    CCH_MAGIC = 0x43434831, /* CCH1 */
+    CCH_BAD_CONTEXT = 1, CCH_BAD_STAMP = 2, CCH_BAD_OPCODE = 4,
+};
+
+struct cch_state {
+    uint32_t select, refresh, control, hsync, vsync, start, sp;
+};
+
+struct cch_report {
+    uint32_t magic, profile, flags, count, begin, end, center, opcode;
+    struct cch_state before, after;
+    uint32_t row[CCH_CUTS + CCH_TAPS];
+};
+
+_Static_assert(sizeof(struct cch_report) == 416 &&
+               CCH_TRACE + sizeof(struct cch_report) == ACCU_IPL3_AUTO_CODE,
+               "Cold Compare ledger fits between the MODE ledger and image");
+
+static inline int boot_compare_horizontal_profile(unsigned p)
+{
+    return p == CCH_FORWARD || p == CCH_REVERSE;
+}
 
 struct accu_ipl3_count {
     uint32_t magic, first, before_reset, after_reset, stage2_offer, stage2_entry;
@@ -152,7 +191,7 @@ static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
-           profile - BHE_FORWARD <= BLH_REVERSE - BHE_FORWARD;
+           profile - BHE_FORWARD <= CCH_REVERSE - BHE_FORWARD;
 #else
     (void)profile;
     return 0;

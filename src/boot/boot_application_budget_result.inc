@@ -28,6 +28,27 @@ enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072
        BAD_BUDGET_CACHE_DRAIN = 1048576, BAD_BUDGET_SI = 2097152,
        BAD_BUDGET_PREPARE = 4194304, BAD_BUDGET_HORIZONTAL = 8388608 };
 
+static bool budget_compare_gaps(const uint32_t stamp[4], unsigned inner, unsigned tail)
+{
+    return stamp[1] - stamp[0] == 15 && stamp[2] - stamp[1] == inner &&
+           stamp[3] - stamp[2] == tail;
+}
+
+static bool budget_compare_extension(const uint32_t stamp[4])
+{
+    return budget_compare_gaps(stamp, 32, 14) || budget_compare_gaps(stamp, 32, 15);
+}
+
+static bool budget_cold_compare_split(const struct accu_ipl3_divider *p)
+{
+    /* CCH1 observed 15/32/14 and 15/32/15 before RI enable at this PC.
+       Qualify an isolated extension only with both companion cuts
+       at their 15/30/15 pacing. The same leaf serves either Compare. */
+    return budget_compare_gaps(p->reset, 30, 15) &&
+           ((budget_compare_extension(p->compare_first) && budget_compare_gaps(p->compare, 30, 15)) ||
+            (budget_compare_gaps(p->compare_first, 30, 15) && budget_compare_extension(p->compare)));
+}
+
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 static bool budget_prepare_valid(const struct accu_ipl3_prepare *trace,
                                  const struct accu_ipl3_divider *divider, unsigned selector)
@@ -214,7 +235,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         const uint32_t b = p->compare[2] - p->compare[1];
         const uint32_t sham = p->reset[2] - p->reset[1];
         if (p->reset[2] <= p->reset[1] || !a || !b || sham >= RESET_LIMIT ||
-            sham - a + 1 > 2 || sham - b + 1 > 2)
+            ((sham - a + 1 > 2 || sham - b + 1 > 2) && !budget_cold_compare_split(p)))
             failed |= BAD_DIVIDER_LEDGER;
     }
 
@@ -343,6 +364,19 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         for (unsigned i = 0; i < sizeof *local / 4; ++i)
             to[i] = from[i];
         size += sizeof *local;
+    }
+    if (boot_compare_horizontal_profile(profile)) {
+        const volatile struct cch_report *const cold = (void *)CCH_SAVED;
+        if (cold->magic != CCH_MAGIC || cold->profile != profile || cold->flags ||
+            cold->count != CCH_CUTS + CCH_TAPS || cold->opcode != 0x40805800 ||
+            cold->begin <= b->compare_after_reset[3] || cold->end >= p->calibration_enter)
+            failed |= BAD_BUDGET_HORIZONTAL;
+        packet->base.version = 15;
+        volatile const uint32_t *const from = (const void *)cold;
+        uint32_t *const to = (void *)((uint8_t *)packet + size);
+        for (unsigned i = 0; i < sizeof *cold / 4; ++i)
+            to[i] = from[i];
+        size += sizeof *cold;
     }
 #endif
     packet->base.failed = failed;
