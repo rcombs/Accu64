@@ -2085,6 +2085,44 @@ response in the read-only fixture. The first zero in the store/read
 matrix measures where a prior store stops extending that path.
 [Phase-matched spans and first sampled zero interactions](../tools/check_sysad_width_read.py)
 
+### CPU read-to-store handback
+
+**#4062 SRW1** times a cached straight-line caller that reads
+MI_VERSION or halted SP_STATUS and then issues an independent
+KSEG1 SW to a primed RDRAM row or halted SP DMEM. Cached ALU
+shams replace either instruction. The first load moves to
+leave 0–8 or 48 ALU slots before the fixed store PC. A second
+MI_VERSION load observes queued work immediately after the
+store or after 48 ALU slots. Moving the witness within the
+padding preserves the total instruction count and closing PC.
+Both loads provide checked data. The store address and value
+are independent of the first load.
+[VR4300 User's Manual §12.7.3, figure 12-27](https://hack64.net/docs/VR43XX.pdf#page=323)
+
+The guarded DPC origin selects all six launch residues. The
+worker brackets a rising RI BANK with VI stopped after an
+empty field. The two Count triplets enclose the full caller.
+The same body with an ALU in the witness slot measures the
+first load's standalone cost. Adding that cost to its launch
+residue selects a no-first-load control at the inferred store
+issue phase. The four-arm contrast subtracts the store-only
+and read-only spans from the combined span and adds back
+the sham. The early and delayed witness contrasts show how
+long the store affects the subsequent CPU read. The packet
+records CPU-visible spans and the BANK bracket.
+
+`RUN 4062 1` and `RUN 4062 2` sweep reciprocal orders. Default
+keeps a smaller selection at all six phases. Use `RAW 4062`
+or a cold mailbox for the per-arm timings, load and settled
+words, and phase and cache witnesses.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw1.z64 4062 1
+python3 -B tools/check_sysad_read_write.py --check --json srw1.json forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#srw1-phase-matched-cpu-read-to-store-handback)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
