@@ -1,9 +1,11 @@
 """Preserve the measured phase when translating the isolated SMT1 load."""
 
+from fractions import Fraction
 import unittest
 
-from check_ifetch_sp_pause_turn import (dependent_grade, tight_comparisons, tight_prediction,
-                                       tight_slot_cost, xor_comparisons, xor_predictions)
+from check_ifetch_sp_pause_turn import (bank_slot_excludes_outside, dependent_grade,
+                                       tight_comparisons, tight_prediction, tight_slot_cost,
+                                       xor_comparisons, xor_predictions)
 
 
 def visit(arm, age, phase, edge, excess):
@@ -47,6 +49,20 @@ class TightSmt(unittest.TestCase):
         self.assertEqual(dependent_grade((19, 20), 1, 0, 0, 3, references), 3)
         self.assertIsNone(dependent_grade((20, 21), 1, 0, 0, 3, references))
         self.assertIsNone(dependent_grade((18, 19), 1, 0, 0, 3, references))
+
+    def test_exact_bank_slot_preserves_its_open_left_and_closed_right_edges(self):
+        rates = ((Fraction(0), False), (Fraction(1), False))
+        self.assertTrue(bank_slot_excludes_outside([(0, 8, 10)], rates, 0, 10))
+        self.assertFalse(bank_slot_excludes_outside([(0, 7, 10)], rates, 0, 10))
+        self.assertFalse(bank_slot_excludes_outside([(0, 8, 11)], rates, 0, 10))
+
+    def test_exact_bank_slot_can_resolve_a_fractional_fit_without_rounding(self):
+        rates = ((Fraction(1, 2), False), (Fraction(1, 2), False))
+        # The witnessed 7 projects to 7.5 at the target. The conservative
+        # integer bracket [7, 8] would include the previous slot.
+        self.assertTrue(bank_slot_excludes_outside([(0, 7, 7), (1, 7, 8)], rates, 1, 10))
+        with self.assertRaisesRegex(ValueError, "Inconsistent"):
+            bank_slot_excludes_outside([(0, 8, 8), (1, 7, 8)], rates, 1, 10)
 
     def test_paired_consumer_matches_use_the_whole_normalized_aperture(self):
         rows = [dict(visit(3, 459, 0, edge, cost), slot=33, dependent=dep)

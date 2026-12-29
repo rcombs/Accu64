@@ -12,11 +12,12 @@ from pathlib import Path
 
 from check_ifetch_sp_pause_aperture import (
     BAD_APERTURE, GROUP, HEADER, LAUNCH_BIAS, MARK, MARKERS, PHASES, VISIT,
-    decode_row, delta, markers, train, triplets,
+    constraint, decode_row, delta, markers, train, triplets,
 )
 from check_ifetch_sp_pause_mixed import STORE_VALUE, locate, verify_pause
 from check_ifetch_sp_pause_pair import STRIDE, WITNESS, WORDS, witness
 from check_pi_read_admission import passing_result
+from ros_slot_fit import add_bound
 from scope_mailbox import decode as decode_mailbox
 
 FIRST, LAST = 0xBC, 0xC5
@@ -29,6 +30,12 @@ XOR_FIRST, XOR_LAST, XOR_FIRST_AGE, XOR_STEP, XOR_AGES = 0x106, 0x111, 386, 40, 
 XOR_ARMS = (0, 1, 2, 2, 3, 3)
 XOR_TREATMENTS = ("alu", "stores", "reads-independent", "reads-dependent",
                   "stores-reads-independent", "stores-reads-dependent")
+FOCUS_FIRST, FOCUS_LAST, FOCUS_SWEEP = 0x112, 0x113, 7
+EXACT_SLOT, CENTER_SELECTED = 0x100, 0x200
+FOCUS_TREATMENTS = ("immediate-independent", "immediate-dependent",
+                    "delayed-independent", "delayed-dependent")
+# Arm, first age, opening phase, normalized slot, automatic refresh, excess.
+FOCUS_CASES = ((2, 418, 5, 20, 1, 6), (3, 459, 0, 48, 0, 0))
 TURN_FIRST_SLOT = -18
 FIRST_AGE, AGE_STEP, AGES, POST_TAP = 416, 60, 66, 24
 ARMS = ("alu", "stores", "reads", "stores-reads")
@@ -50,22 +57,27 @@ def decode(data):
     tight = TIGHT_FIRST <= profile <= TIGHT_LAST
     leading = LEAD_FIRST <= profile <= LEAD_LAST
     new_geometry = REDIRECT_FIRST <= profile <= REDIRECT_LAST
-    xor_load = XOR_FIRST <= profile <= XOR_LAST
+    focused = FOCUS_FIRST <= profile <= FOCUS_LAST
+    xor_load = XOR_FIRST <= profile <= XOR_LAST or focused
     redirect = new_geometry and profile < STRAIGHT_DMEM
     dmem = new_geometry and profile >= REDIRECT_DMEM
     if (magic, groups) != (0x534D5431, 1) or not (
             original and version in (1, 2) or late_loads and version == 2
             or tight and version in (3, 4, 5) or (leading or new_geometry) and version in (4, 5)
-            or xor_load and version in (6, 7, 8)):
+            or xor_load and not focused and version in (6, 7, 8) or focused and version in (9, 10)):
         raise ValueError("Invalid SMT1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and SMT1 selector disagree")
     h, leap, period, ri, base, origin, trained, count, guard, *rates = GROUP.unpack_from(data, HEADER.size)
     start = HEADER.size + GROUP.size
     end = start + MARKERS * MARK.size
-    if trained > MARKERS or count > ROWS or len(data) != end + count * STRIDE:
+    ages = FOCUS_SWEEP + (version == 10) if focused else XOR_AGES if xor_load else AGES
+    focus_rows = 2 * len(FOCUS_TREATMENTS) * (ages + PHASES)
+    visits = len(FOCUS_CASES) * focus_rows if focused else ROWS
+    if trained > MARKERS or count > visits or len(data) != end + count * STRIDE:
         raise ValueError("Invalid SMT1 packet dimensions")
-    start_profile = (XOR_FIRST if xor_load else REDIRECT_FIRST if new_geometry else LEAD_FIRST if leading else
+    start_profile = (FOCUS_FIRST if focused else XOR_FIRST if xor_load else
+                     REDIRECT_FIRST if new_geometry else LEAD_FIRST if leading else
                      TIGHT_FIRST if tight else LATE_FIRST if late_loads else FIRST)
     variant, reverse = divmod(profile - start_profile, 2)
     panel, gap = (divmod(variant, 2) if xor_load else (0, 1) if new_geometry else
@@ -77,14 +89,17 @@ def decode(data):
     else:
         base_age = TIGHT_FIRST_AGE if version >= 3 else LATE_FIRST_AGE if late_loads else FIRST_AGE
     first_age = base_age + panel * (XOR_STEP if xor_load else AGE_STEP)
-    ages = XOR_AGES if xor_load else AGES
-    arms = XOR_TREATMENTS if xor_load else ARMS
+    arms = FOCUS_TREATMENTS if focused else XOR_TREATMENTS if xor_load else ARMS
     rows = []
     for i in range(count):
         offset = end + i * STRIDE
-        walk = ROWS - 1 - i if reverse else i
-        slot, treatment = divmod(walk // 2, len(arms))
-        arm = XOR_ARMS[treatment] if xor_load else treatment
+        walk = visits - 1 - i if reverse else i
+        case, local = divmod(walk, focus_rows) if focused else (None, walk)
+        slot, treatment = divmod(local // 2, len(arms))
+        if focused:
+            arm, first_age, phase, target_slot, automatic, cost = FOCUS_CASES[case]
+        else:
+            arm = XOR_ARMS[treatment] if xor_load else treatment
         start_witness = offset + VISIT.size + WORDS.size
         witnesses = [witness(data, start_witness + j * WITNESS.size, i * 4 + j) for j in range(4)]
         row = decode_row(data, offset, i, witnesses)
@@ -94,7 +109,20 @@ def decode(data):
             planned_slot=slot, planned_automatic=1 - walk % 2,
             requested_edge_age=first_age + slot if slot < ages else 1900,
         ))
-        if xor_load:
+        if focused:
+            classification = row["classification"]
+            centered = version == 10 and slot == FOCUS_SWEEP
+            rows[-1].update(focus_case=case, target_slot=target_slot, target_refresh=automatic,
+                            target_excess=cost, planned_phase=phase if slot < ages else slot - ages,
+                            dependent=bool(treatment & 1), delayed=treatment >= 2,
+                            centered=centered, center_selected=bool(classification & CENTER_SELECTED),
+                            focus_ages=ages,
+                            requested_edge_age=None if centered else rows[-1]["requested_edge_age"],
+                            quiet_interlock=arm == 3 and treatment == 1,
+                            classification=classification & ~(EXACT_SLOT | CENTER_SELECTED),
+                            certified=bool(classification & EXACT_SLOT))
+            rows[-1]["loaded_word"], rows[-1]["xor_result"] = row["load_results"]
+        elif xor_load:
             rows[-1]["dependent"] = treatment in (3, 5)
             rows[-1]["quiet_interlock"] = rows[-1]["dependent"] and (version == 6 or arm == 3 and gap == 0)
             rows[-1]["loaded_word"], rows[-1]["xor_result"] = row["load_results"]
@@ -103,7 +131,7 @@ def decode(data):
     pcs = PCS[:2] + tuple(pc + 4 for pc in PCS[2:]) if late_loads else PCS
     packet = dict(profile=profile, version=version, flags=flags, elapsed=elapsed, saved=saved,
                   group=group, mailbox=mailbox, panel=panel, late_loads=late_loads,
-                  reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs)
+                  reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs, focused=focused)
     if version >= 3:
         load_pc = 0xA4001830
         packet.update(intervening_alus=0 if redirect else gap, pcs=(load_pc - 4 * (1 + gap), load_pc),
@@ -112,19 +140,19 @@ def decode(data):
         packet.update(redirect=redirect, load_bank="dmem" if dmem else "imem",
                       branch_pc=load_pc - 12 if redirect else None)
     if xor_load:
-        packet["xor_pc"] = load_pc + 4
+        packet["xor_pc"] = (load_pc + 4, load_pc + 8) if focused else load_pc + 4
     return packet
 
 
 def verify_row(row, group, allowed_flags=0, tight=False, redirect=False, dmem=False):
     index, slot, arm = row["index"], row["planned_slot"], row["arm"]
     xor_load = "dependent" in row
-    ages = XOR_AGES if xor_load else AGES
+    ages = row.get("focus_ages", XOR_AGES) if xor_load else AGES
     clocks, half, close_half = triplets(row["opening"] + row["closing"])
     phase = 2 * (delta(row["opening"][2], group["origin"]) % 3) + half
     classification = 2 if slot < ages else 1
     if ((row["slot"], row["automatic"], row["phase"], row["half"], row["clocks"], row["classification"])
-            != (slot, row["planned_automatic"], slot % PHASES, half, clocks, classification)
+            != (slot, row["planned_automatic"], row.get("planned_phase", slot % PHASES), half, clocks, classification)
             or not row["complete"] or row["flags"] & ~allowed_flags
             or phase != row["phase"] or row["opening"][2] != row["target"]):
         raise ValueError(f"Visit {index} failed the qualified opening")
@@ -237,20 +265,59 @@ def dependent_grade(slots, phase, automatic, gap, arm, references):
     return values.pop() if len(values) == 1 else None
 
 
+def bank_slot_excludes_outside(bounds, rates, line, end):
+    """Check whether the independent clock can place the edge outside (end - 3, end]."""
+    lowers = [(n, lo) for n, lo, _ in bounds if lo is not None]
+    uppers = [(n, hi) for n, _, hi in bounds if hi is not None]
+    for lower, upper in product(lowers, uppers):
+        rates = add_bound(rates, lower, upper, False)
+        if rates is None:
+            raise ValueError("Inconsistent exact BANK witnesses")
+    below = above = rates
+    for lower in lowers:
+        if below is not None:
+            below = add_bound(below, lower, (line, end - 3), False)
+    for upper in uppers:
+        if above is not None:
+            above = add_bound(above, (line, end), upper, True)
+    return below is None and above is None
+
+
+def focus_slot_certified(row, group, slot):
+    """Rebuild the guest feasibility check with the retained enabled BANK witnesses."""
+    line, base, period = row["line"], group["base"], group["period"]
+    opening = 4 * (delta(row["opening"][2], base) - line * period) + 2 * row["half"]
+    end = opening + 2 * LAUNCH_BIAS[row["phase"] % 3] + 3 * (slot + 260)
+    rates = tuple((Fraction(n, d), bool(strict)) for n, d, strict, _ in
+                  (group["rates"][:4], group["rates"][4:]))
+    scale = 1 << 16
+    center = 4 * period * scale + int(Fraction(sum(int(rate * scale) for rate, _ in rates), 2))
+    bounds = []
+    for marker in row["witnesses"]:
+        ordinal = (4 * delta(marker["pre"][-1][2], base) * scale + center // 2) // center + 1
+        bounds.append(constraint(marker, ordinal, base, period))
+    bounds.append((line, *(opening + edge for edge in row["guest_edge"])))
+    return bank_slot_excludes_outside(bounds, rates, line, end)
+
+
 def analyze(packet, allow_model_mismatch=False):
     group = packet["group"]
     tight = packet["version"] >= 3
     xor_load = packet["version"] >= 6
-    ages = XOR_AGES if xor_load else AGES
+    focused = packet.get("focused", False)
+    ages = FOCUS_SWEEP + (packet["version"] == 10) if focused else XOR_AGES if xor_load else AGES
     redirect = packet.get("redirect", False)
     dmem = packet.get("load_bank") == "dmem"
-    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8) and allow_model_mismatch else 0
+    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8, 9, 10) and allow_model_mismatch else 0
+    visits = len(FOCUS_CASES) * 2 * len(FOCUS_TREATMENTS) * (ages + PHASES) if focused else ROWS
     if (packet["flags"] != group["flags"] or packet["flags"] & ~allowed_flags
             or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
-            or len(group["rows"]) != ROWS or len(group["training"]) != MARKERS
+            or len(group["rows"]) != visits or len(group["training"]) != MARKERS
             or packet["mailbox"] and passing_result(packet["mailbox"]) != (packet["flags"] == 0)):
         raise ValueError(f"SMT1 incomplete or failed ({packet['flags']:#x})")
     training = train(group)
+    if focused and tuple(Fraction(group["rates"][i], group["rates"][i + 1]) for i in (0, 4)) != training.rates:
+        raise ValueError("The focused SMT1 training rates disagree with the guest")
     group["period_cpu_clocks"] = [str((4 * group["period"] + x) / 2) for x in training.rates]
     cells = {}
     for row in group["rows"]:
@@ -258,9 +325,9 @@ def analyze(packet, allow_model_mismatch=False):
         locate(row, group, training, False, POST_TAP, verify_ordinary=not redirect)
         row["edge_cpu_clocks"] = [str(Fraction(x) / 2) for x in row["edge_half_cpu_clocks"]]
         row["profile"] = packet["profile"]
-        cells[row["slot"], row["automatic"], row["treatment"]] = row
+        cells[row.get("focus_case"), row["slot"], row["automatic"], row["treatment"]] = row
     for row in group["rows"]:
-        quiet = cells[ages + row["phase"], row["automatic"], row["treatment"]]
+        quiet = cells[row.get("focus_case"), ages + row["phase"], row["automatic"], row["treatment"]]
         row["quiet_index"] = quiet["index"]
         row["quiet_cost"] = quiet["cost_over_alu_quiet"]
         row["excess_clocks"] = row["clocks"] - quiet["clocks"]
@@ -284,7 +351,21 @@ def analyze(packet, allow_model_mismatch=False):
             rejected = row["graded_turn"] and row["excess_clocks"] not in row["guest_costs"]
             if packet["version"] >= 5 and row["arm"] and rejected != bool(row["flags"] & BAD_APERTURE):
                 raise ValueError(f"Visit {row['index']} has an inconsistent tight-turn verdict")
-        if row["classification"] == 2 and packet["version"] >= 8 and row["dependent"]:
+        if focused:
+            crossing = row["classification"] == 2
+            if row["center_selected"] and not row["centered"]:
+                raise ValueError(f"Visit {row['index']} selected a center outside its dedicated visit")
+            exact = crossing and focus_slot_certified(row, group, row["target_slot"])
+            if row["certified"] != exact:
+                raise ValueError(f"Visit {row['index']} disagrees with the exact BANK certificate")
+            row["guest_slots"] = tight_edge_slots(row["guest_edge"], row["phase"])
+            row["fitted_slots"] = tight_edge_slots(row["edge_half_cpu_clocks"], row["phase"])
+            grade = exact and row["dependent"] and not row["delayed"] and row["automatic"] == row["target_refresh"]
+            row["guest_dependent_cost"] = row["target_excess"] if grade else None
+            if row["dependent"] and (grade and row["excess_clocks"] != row["target_excess"]) != bool(
+                    row["flags"] & BAD_APERTURE):
+                raise ValueError(f"Visit {row['index']} has an inconsistent focused verdict")
+        elif row["classification"] == 2 and packet["version"] >= 8 and row["dependent"]:
             phase = row["phase"]
             row["guest_slots"] = tight_edge_slots(row["guest_edge"], phase)
             row["fitted_slots"] = tight_edge_slots(row["edge_half_cpu_clocks"], phase)
@@ -447,6 +528,21 @@ def xor_comparisons(packets):
     return dict(pairs=pairs, adjacent_predictions=predictions)
 
 
+def focus_coverage(packet):
+    rows = [row for row in packet["group"]["rows"] if row["classification"] == 2]
+    exact = [row for row in rows if row["certified"]]
+    fields = ("index", "arm", "automatic", "phase", "treatment", "centered", "center_selected", "requested_edge_age",
+              "target_slot", "quiet_cost", "excess_clocks", "guest_slots", "fitted_slots",
+              "edge_half_cpu_clocks", "guest_dependent_cost")
+    graded = sum(row["guest_dependent_cost"] is not None for row in exact)
+    return dict(profile=packet["profile"], reverse=packet["reverse"], path=packet.get("path"),
+                crossings=len(rows), unlocated=len(rows) - len(exact),
+                graded_dependent=graded,
+                ungraded_dependent=sum(row["dependent"] for row in rows) - graded,
+                centered_offers=sum(row["center_selected"] for row in rows),
+                target_observations=[{key: row[key] for key in fields} for row in exact])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
@@ -468,11 +564,14 @@ def main():
         original = [p for p in packets if p["version"] < 3]
         results = comparisons(original) if original else {}
         tight = [p for p in packets if p["version"] in (3, 4, 5)]
-        consumers = [p for p in packets if p["version"] >= 6]
+        consumers = [p for p in packets if 6 <= p["version"] <= 8]
+        focused = [p for p in packets if p["focused"]]
         if tight:
             results["tight"] = tight_comparisons(tight)
         if consumers:
             results["xor"] = xor_comparisons(consumers)
+        if focused:
+            results["focused_xor"] = [focus_coverage(packet) for packet in focused]
     else:
         results = packets
     print(json.dumps(results, indent=2))
