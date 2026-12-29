@@ -9,7 +9,7 @@ from pathlib import Path
 from analyze_boot_divider import ISSUE, box, constrain, decode_marker
 from check_boot_local_horizontal import bank_fit, bank_samples
 from check_pi_read_admission import passing_result
-from check_si_imem_admission import MODULO, decode, half
+from check_si_imem_admission import HORIZONTAL_LAYOUT, MODULO, decode, half
 
 PERIOD = 1972
 BLOCKED = {0, 1, 5, 8, 12, 21, 24, 26}
@@ -94,6 +94,8 @@ def analyze(packet):
             continue
         expected_entry_count = (dispatch + opening["opening_half"]) // 2
         entry_shift = row["worker_entry_count_from_open"] - expected_entry_count
+        nominal_half = (dispatch + opening["opening_half"]) % 2
+        entry_shift_clocks = 2 * entry_shift - nominal_half
         baseline = quiet_path(row, entry)
         deltas = [None if observed["relative_close"] is None else observed["relative_close"] - expected
                   for observed, expected in zip(row["samples"], baseline)]
@@ -101,6 +103,8 @@ def analyze(packet):
                         reference_slot=row["reference_slot"], dispatch_phase=row["phase"],
                         target=row["horizontal"]["target"], late=row["horizontal"]["late"],
                         nominal_entry_cpu=entry, entry_count_shift=entry_shift, quiet_close_clocks=baseline,
+                        possible_entry_cpu_shifts=[entry_shift_clocks, entry_shift_clocks + 1],
+                        close_if_entry_slips_three_clocks=quiet_path(row, entry + 3),
                         close_minus_quiet_clocks=deltas, **phase_envelope(row, origin)))
     return out
 
@@ -112,11 +116,11 @@ def main():
     args = parser.parse_args()
     try:
         packet = decode(args.packet.read_bytes())
-        if packet["version"] not in (3, 4):
+        if packet["version"] not in HORIZONTAL_LAYOUT:
             raise ValueError("Expected a horizontal IFA1 capture")
         if not args.raw and (packet["flags"] or
                              packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
-            raise ValueError("Horizontal IFA1 acquisition or in-ROM score failed")
+            raise ValueError(f"Horizontal IFA1 {packet['outcome']} (see --raw)")
         print(json.dumps(dict(packet=packet, phase_analysis=analyze(packet)), indent=2, default=str))
     except ValueError as error:
         parser.exit(1, f"{error}\n")

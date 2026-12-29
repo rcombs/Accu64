@@ -111,19 +111,16 @@
     sltiu   $t0,$s6,DLH_GUARDS-1
     bnez    $t0,.Lnext\@
      sll    $t1,$s5,4
-    beqz    $k0,.Lnext\@
-     nop
     srl     $t1,$t1,4
     /* Select a guard using a recent tight bracket from an idle
        window. The guarded refresh store still uses the fresh BANK pair.
        The schedule depends on BANK, history and Count, never data
        returned by the measured IMEM worker. */
     beq     $t1,$a2,.Lproject\@
-     li     $v1,75
+     lw     $v1,IFH_POSITION($a0)
     beq     $t1,$a3,.Lproject\@
      lw     $t0,IFH_HISTORY76($a0)
-    lw      $t2,IFH_FIXED_AGE($a0)
-    bnez    $t2,.Lnext\@
+    beqz    $t0,.Lnext\@
      nop
     beq     $t1,$t0,.Lproject\@
      li     $v1,76
@@ -132,21 +129,30 @@
      nop
 .Lproject\@:
     move    $k1,$t1
+    lw      $t2,IFH_SUFFIXES($a0)
+    addiu   $t2,$t2,1
+    sw      $t2,IFH_SUFFIXES($a0)
+    beqz    $k0,.Lno_bank\@
+     nop
     lw      $t0,IFH_FIXED_AGE($a0)
     beqz    $t0,.Lhave_age_mode\@
      sltiu  $t2,$s6,IFA_TARGET_LIMIT
+    lw      $t1,IFH_SPARSE($a0)
+    bnez    $t1,.Loriginal_fallback\@
+     nop
     bnez    $t2,.Lhave_age_mode\@
      nop
     /* Allow the original guard aperture after a bounded quiet search.
        The guest labels timing from this visit using its independent
        BANK witness, while the original safety checks still apply. */
+.Loriginal_fallback\@:
     move    $a1,$t0
     lw      $v1,IFH_POSITION($a0)
     b       .Lfound\@
      move   $t1,$k1
 .Lhave_age_mode\@:
     lw      $v0,IFH_EDGE_RI($a0)
-    beqz    $v0,.Lnext\@
+    beqz    $v0,.Lno_bracket\@
      nop
     bnez    $t0,.Lfixed_age\@
      nop
@@ -182,7 +188,7 @@
     addu    $t3,$t3,$t2
     subu    $t3,$s3,$t3
     sltiu   $t0,$t3,IFH_EDGE_LINES*IFH_PERIOD
-    beqz    $t0,.Lnext\@
+    beqz    $t0,.Lno_bracket\@
      ori    $t0,$zero,IFH_PERIOD
     divu    $zero,$t3,$t0
     mflo    $t2
@@ -190,32 +196,63 @@
     andi    $t2,$t2,1
     sll     $t2,$t2,16
     xor     $v0,$v0,$t2
-    bne     $v0,$fp,.Lnext\@
+    bne     $v0,$fp,.Lbank_parity\@
      subu   $t3,$zero,$t3
     subu    $t3,$t3,$t1
     addiu   $t3,$t3,IFH_PERIOD
-    /* Prefer the desired phase. A visitor can still record one
-       valid externally bracketed opening when the target was absent
-       from the bounded guard search. Never look at the worker return. */
-    lw      $t0,IFH_LIMIT($a0)
-    li      $t1,IFH_TRIAL_LIMIT
-    bne     $t0,$t1,.Lgoal\@
-     lui    $t0,IFH_TARGET_LIMIT>>16
+    lw      $t0,IFH_GOAL_LO($a0)
+    slt     $t1,$t3,$t0
+    bnez    $t1,.Lphase_fallback\@
+     lw     $t2,IFH_GOAL_HI($a0)
+    slt     $t1,$t3,$t2
+    bnez    $t1,.Lfound\@
+     move   $t1,$k1
+    /* Shift by a whole serial period only where both replies are
+       adjacent eligible slots. C selects that offset for each history. */
+    addiu   $t1,$v1,-75
+    sll     $t1,$t1,2
+    addu    $t1,$t1,$a0
+    lw      $t1,IFH_SHIFT75($t1)
+    beqz    $t1,.Lphase_fallback\@
+     subu   $t3,$t3,$t1
+    slt     $t0,$t3,$t0
+    bnez    $t0,.Lphase_fallback\@
+     sll    $t1,$t1,1
+    slt     $t0,$t3,$t2
+    beqz    $t0,.Lphase_fallback\@
+     nop
+    addu    $a1,$a1,$t1
+    b       .Lfound\@
+     move   $t1,$k1
+.Lphase_fallback\@:
+    /* The fallback still needs a usable independent BANK bracket. */
+    lw      $t0,IFH_FALLBACK($a0)
     sltu    $t0,$s6,$t0
     beqz    $t0,.Lfound\@
      move   $t1,$k1
-.Lgoal\@:
-    lw      $t0,IFH_GOAL_LO($a0)
-    slt     $t1,$t3,$t0
-    bnez    $t1,.Lnext\@
-     lw     $t0,IFH_GOAL_HI($a0)
-    slt     $t1,$t3,$t0
-    bnez    $t1,.Lfound\@
-     move   $t1,$k1
+    b       .Lreject\@
+     li     $t0,IFH_REJECT_PHASE
+.Lno_bracket\@:
+    b       .Lreject\@
+     li     $t0,IFH_REJECT_NO_BRACKET
+.Lbank_parity\@:
+    b       .Lreject\@
+     li     $t0,IFH_REJECT_PARITY
+.Lno_bank\@:
+    lw      $t2,IFH_NO_BANK($a0)
+    addiu   $t2,$t2,1
+    sw      $t2,IFH_NO_BANK($a0)
+    li      $t0,IFH_REJECT_NO_BANK
+.Lreject\@:
+    sw      $t0,IFH_REJECTION($a0)
+    sw      $s3,IFH_REJECTED_GUARD($a0)
 .Lnext\@:
     addiu   $s6,$s6,1
     /* This is the idle part of the cached guard cadence. End the
        poll well before the earliest next eligible PIF offer. */
+    lw      $t0,IFH_SPARSE($a0)
+    bnez    $t0,.Llimit\@
+     nop
     move    $t1,$s2
 1:  mfc0    $t0,$9
     lw      $t2,0($s1)
@@ -228,12 +265,13 @@
     sltiu   $t7,$t7,IFH_POLL_AGE
     bnez    $t7,1b
      move   $t1,$t0
-    b       3f
+    b       .Llimit\@
      nop
 2:  sw      $t1,IFH_EDGE_LO($a0)
     sw      $t3,IFH_EDGE_HI($a0)
     sw      $t2,IFH_EDGE_RI($a0)
-3:  lw      $t0,IFH_LIMIT($a0)
+.Llimit\@:
+    lw      $t0,IFH_LIMIT($a0)
     sltu    $t0,$s6,$t0
     bnez    $t0,.Lguard\@
      nop
@@ -362,6 +400,7 @@
     sw      $s6,DLH_STEPS($a0)
     sw      $s5,DLH_HISTORY($a0)
 .Lreturn_registers\@:
+    sw      $fp,IFH_LAST_BANK($a0)
     lw      $t0,80($sp)
     lw      $t1,84($sp)
     mtc0    $t0,$28
