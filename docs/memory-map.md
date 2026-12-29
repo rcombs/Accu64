@@ -3676,6 +3676,36 @@ ungraded dependent visits.
 
 [Console qualification](qualification/memory-map.md#smt1-focused-sp-load-consumer-turns)
 
+#### SP load destination and consumer source ports
+
+The cold-only #1457 parameters `114/115` traverse the LW-only SMT1
+geometry in reciprocal order. At the fixed LW at `0xa4001830` and
+consumer at `0xa4001834`, the matrix crosses the LW's destination
+(`s4` or `t1`) with the XOR's data source (`s4` or `t1`). Each XOR is
+tested with that data source in both the `rs` and `rt` instruction
+fields. The two ADDU controls use `s4` as the LW destination and put
+the data source in `rs`. The other operand is the same primed word
+in `s6` in every arm.
+
+The LW target starts with a poison value. The alternate GPR is
+preloaded with the same word the LW returns. Both GPRs and the
+consumer result are saved and checked after the Count closing triplet.
+The absolute caller saves `t1` in its unused pre-guard result word
+only for these selectors. The IMEM source, disjoint data guards,
+fixed tap positions, and complete instruction image are checked
+on every visit.
+
+The seven fixed opening ages and the independently centered visits
+cover normalized slots 18–21 at DPC Count phase 5 with refresh enabled
+and paused. Each treatment also has quiet visits for every Count
+phase and both RI settings. The four enabled BANK witnesses bound
+the slot independently of the LW and consumer timing. The ROM scores
+only a certified slot with a calibrated cost for the exact encoding
+and refresh state. The decoder reports measured quiet costs, signed
+excess clocks, exact and fitted slot brackets, and ungraded coverage.
+
+[Console qualification](qualification/memory-map.md#smt1-sp-load-destination-and-consumer-source-ports)
+
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
 ### Six-slot cartridge copy at a horizontal opportunity
