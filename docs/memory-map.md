@@ -3533,6 +3533,44 @@ python3 -B tools/check_ifetch_sp_pause_turn.py --check forward/mailbox.bin rever
 python3 -B tools/check_ifetch_sp_pause_turn.py --compare forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Single store and load at short separation
+
+SMT1 version 3 keeps the halted IMEM image at `0xa4001800` and the
+LW at `0xa4001830`. The SW uses `0xa400182c`, `0xa4001828` or
+`0xa4001824` for zero, one or two intervening ALUs. Each position
+has register-only, SW-only, LW-only and combined arms. The replaced
+instructions use the same independent ALU shams. The SW writes
+`0xa4001400` and the LW reads `0xa4001600`. The loaded word stays
+in a register through closure. The guest checks both data regions,
+the unused load register's sentinel, and the complete IMEM image.
+
+| Intervening ALUs | Early range, 392–457 CPU clocks | Late range, 452–517 CPU clocks |
+| ---: | --- | --- |
+| 0 | `ee/ef` | `f4/f5` |
+| 1 | `f0/f1` | `f6/f7` |
+| 2 | `f2/f3` | `f8/f9` |
+
+The selector pairs run forward and reverse. The existing DPC origin
+and Count triplets qualify six opening phases. The 2047 H_SYNC and
+LEAP settings and both RI restoration conditions stay the same.
+The interior and terminal markers remain at slots 8, 24 and 28.
+Four enabled BANK witnesses per visit enclose the horizontal edge
+outside the timed window. The quiet visit at each phase requires
+exact increments of 9, 27 and 36 CPU clocks for SW, LW and both.
+The ROM checks the raw tap and duration agreement and the qualified
+register-only fetch crossings.
+
+The decoder compares signed excess above each arm's own quiet
+duration. One comparison holds the opening fixed. A second translates
+the isolated LW and ALU control by the nine-clock quiet store cost
+before composing the measured turns. This translation rotates the
+Count half and preserves the CPU/RCP residue. It tests an independent
+service hypothesis using observed controls. Comparisons spanning a
+slot boundary or lacking a common interval retain their raw costs
+as diagnostics.
+
+[Console qualification](qualification/memory-map.md#smt1-short-store-to-load-separation)
+
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
 ### Six-slot cartridge copy at a horizontal opportunity
