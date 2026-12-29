@@ -2887,3 +2887,39 @@ control are retained with the timing evidence.
 
 [Fixture](../boot.md#consecutive-pif-reads-before-the-first-stock-exchange) ·
 [Exact ROMs, Reset receipts and Count ledgers](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-standby-read-cadence-e81ec235b713-scoped/README.md>)
+
+## RIT1 long queued PIF read train
+
+Two independent direct-SC64 warm Reset visits of #4057 `0x9c`
+measured **255,360 CPU clocks** from the first dependent close to
+the last. Each of the 95 gaps was 2,688 clocks, or 28 serial
+words. The retained subintervals from reads 1→32, 32→64 and
+64→96 were 83,328, 86,016 and 86,016 clocks. All four Count
+halves were zero in both warm captures.
+
+| Visit | Warm total, CPU clocks | Settled total, CPU clocks | Settled words above the 282,720-clock floor |
+| --- | ---: | ---: | ---: |
+| Scout | 255,360 | 283,392 | 7 |
+| Qualification | 255,360 | 283,104 | 4 |
+
+The settled visits had 2,976- and 3,072-clock gaps. Every offer
+tap followed its preceding close by 12–45 Count across the
+active captures. The loop reached the same warmed LW four CPU
+clocks after that tap. The whole train checked each Count
+triplet and each inter-close gap on the serial grid. Both
+annulled `0x9d` visits took 4,927 clocks for the 95 gaps in both
+stages and reached the programmed tail release. The stock LW
+Watch, disarm, and warm loader checks passed.
+
+The reproduced ordinary-schedule enumeration allows no zero-delay
+rotation over 96 reads. All 11,206 eligible starts add at least
+two words with the +1 progress rule and at least one with the
+−2 predecessor rule. The warm hardware train excludes that
+ordinary eligibility table for both progress rules across the
+enumerated rotations. The observed pre-exchange cadence alone
+leaves the standby instruction path and cold PIF state unresolved.
+The ROM grades the per-gap floor, local word grid and measured
+CPU reoffer bound independently of the model comparison.
+
+[Fixture](../boot.md#ninety-six-queued-pif-reads) ·
+[Exact ROMs, Reset packets, and rotation audit](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-standby-long-train-50c904680df2-scoped/README.md>)

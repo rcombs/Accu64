@@ -1980,6 +1980,36 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 
 [Console qualification](qualification/boot.md#rit1-consecutive-pif-reads-before-the-first-stock-exchange)
 
+#### Ninety-six queued PIF reads
+
+#4057 selector `0x9c` extends the tight warm visit to 96 reads.
+Selector `0x9d` annuls the same LW. Both visit the same tail and
+stock-read Watches and repeat the installed body after the warm
+loader. The active loop reoffers the same non-command word at a
+single warmed PC. It holds the three Count taps at reads 1, 32,
+64 and 96 in registers through the last close. All other taps are
+used immediately for the extrema and integrity checks. No payload
+word is exported.
+
+The loop checks the Count halves on every close and, in the active
+visit, every gap's 96-CPU-clock grid. An opening tap four CPU clocks
+before each LW lets the ROM limit the reoffer age to one 48-Count
+serial word from the preceding close. This is well inside the
+earlier +360-Count opening that still made the first eligible
+warm return. The ROM checks all 95 gaps against the existing warm
+and settled floors through their minimum and the per-gap grid
+check. The tagged duration from the first to last close retains
+all extra PIF words. Both visits hold the tail until the same
+196,608-Count deadline before resuming the stock loader.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-long.z64 4057 9c
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-long-queued-pif-read-train) ·
+[SM5 boot wait loop](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/69dfe40baeb806271e55a3bb69733ce08b1390c3/pif.sm5.asm#L606-L632)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
