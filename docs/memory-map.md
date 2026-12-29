@@ -3632,6 +3632,43 @@ with six clocks at −2 and 2. With the gap, that DMEM handoff rule
 also applies to the copy. The gap cartridge-return observations and
 brackets that reach an unresolved slot remain diagnostic.
 
+#### Dense cartridge launch and return cuts
+
+Selectors `ea/eb` repeat the one-ALU layout with denser samples around
+the cartridge LW and its return. Selectors `ec/ed` insert a second
+independent ALU before the same LW. All four arms retain the same
+instruction addresses within each layout. The store stays in the
+branch delay slot and still uses the preceding load's result.
+The CPU write buffer can hold the uncached store while independent
+instructions run. [VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The cases remain on demand. Each uses independently bracketed BANK
+samples across the second trip, with reciprocal traversal, both
+restore modes and all six Count phases. Two- and six-trip quiet
+controls measure and check 240, 453, 243 and 456 CPU clocks per trip
+with two ALUs, in ALU, cart-LW, DMEM-SW and copy order. Each
+arm uses its own quiet trip to fold the observed BANK edge from
+slot 180. The two-ALU PI cuts are 20 folded slots later than the
+one-ALU cuts.
+
+| Gap and arm | Launch slots at +3 | Return slots at +3 | Slots at +6 |
+| --- | --- | --- | --- |
+| One ALU, cart-LW | 19, 20 | 151, 162, 163, 170 | |
+| One ALU, copy | 19, 20 | 151, 152, 162, 163, 170, 171 | 21 at launch, 164 at return |
+| Two ALUs, cart-LW and copy | 39, 40 | 171, 182, 183, 190 | |
+
+The remaining slots within scored launch windows 18–23 and 38–41,
+and return windows 148–175 and 168–195, have zero additional clocks.
+The score compares every admitted BANK slot with the complete elapsed
+time and all interior Count taps. A bracket touching a slot outside
+the measured rule remains diagnostic. The older `e8/e9` schedules keep
+their original scores and raw PI observations. Unknown cartridge
+identities retain the matched quiet and active PI timings, launch
+phases, and data witnesses for host comparison.
+
+[Console qualification](qualification/memory-map.md#cwh1-dense-cartridge-launch-and-return)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
