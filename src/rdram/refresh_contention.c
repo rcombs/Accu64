@@ -24,7 +24,12 @@ enum {
     RI_BANK = 1u << 16,
     TAG = 0x651ac237,
     FILL = 0x39cf39cf,
-    DPC_ACTIVE = 0x740
+    DPC_ACTIVE = 0x740,
+    /* Start about one fast refresh interval later than the ungated load
+       probe, after even the uncached ring warmup has finished. */
+    UNCACHED_LAUNCH_AGE = 2528,
+    UNCACHED_PHASE_STEP = 3,
+    UNCACHED_LAUNCH_SLOP = 8,
 };
 enum {
     HOT_ID = REFRESH_CONTENTION_FIRST + 5,
@@ -94,7 +99,7 @@ static struct {
 _Static_assert(offsetof(struct hot_report, rows) + HOT_COMPACT_ROWS * sizeof(struct hot_visit) <=
                    sizeof traces[HOT].hot_words, "RHC1 fits the existing Default trace storage");
 static uint32_t cohort;
-extern void accu_refresh_load(uintptr_t, unsigned, struct refresh_contention_sample *);
+extern void accu_refresh_load(uintptr_t, uint32_t target, struct refresh_contention_sample *);
 extern const uint32_t accu_refresh_hot_image[], accu_refresh_hot_end[];
 extern const uint32_t accu_refresh_hot_turn[], accu_refresh_hot_port[];
 extern const uint32_t accu_refresh_sp_dma_image[], accu_refresh_sp_dma_image_end[];
@@ -658,7 +663,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                         __asm__ volatile("cache 0x14,0(%0)" :: "r"(code + offset) : "memory");
                 }
                 struct accu_refresh_edge edge;
-                const bool window = device
+                const bool window = (device || group == UNCACHED)
                     ? accu_refresh_rising_window(r, automatic, &edge)
                     : accu_refresh_window(r, automatic, &edge);
                 if (!window) {
@@ -668,12 +673,15 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 s->edge_lo = edge.lower;
                 s->edge_hi = edge.upper;
                 bool sampled = true;
-                if (group == HOT)
+                if (group == HOT) {
                     sampled = !sample_hot(s, HOT_LEGACY, HOT_FULL, -1)->flags;
-                else if (group == UNCACHED)
-                    accu_refresh_load((uintptr_t)UncachedAddr(accu_refresh_memory), phase, s);
-                else
+                } else if (group == UNCACHED) {
+                    const uint32_t target = edge.upper + UNCACHED_LAUNCH_AGE + UNCACHED_PHASE_STEP * phase;
+                    accu_refresh_load((uintptr_t)UncachedAddr(accu_refresh_memory), target, s);
+                    sampled = s->start - target <= UNCACHED_LAUNCH_SLOP;
+                } else {
                     sampled = sample_device(s, group);
+                }
                 if (!accu_refresh_resume(r)) {
                     remember(group, r);
                     return;
@@ -877,5 +885,10 @@ void accu_refresh_contention_report(unsigned id, const struct accu_result *r, st
 {
     if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_FAST_MODE)
         return;
+    /* A failing delta row needs the same paired observations as its
+       cohort's first row. Keep the REFRESH trace's existing cohort ID. */
+    if (r->kind == ACCU_TIMING_MATCH &&
+        ((int32_t)r->value < (int32_t)r->lower || (int32_t)r->value > (int32_t)r->upper))
+        id -= (id - REFRESH_CONTENTION_FIRST) % 6;
     accu_refresh_contention_emit(id, chunk, line);
 }

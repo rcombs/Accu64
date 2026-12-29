@@ -1123,7 +1123,12 @@ opening and post-body bracket leave only one intervening opportunity.
 Each group reports disabled minimum/maximum, enabled minimum/maximum, and
 minimum/maximum paired enabled-minus-disabled differences, all in Count.
 Differences are signed. On NTSC with 8 MiB, the ROM scores the paired
-minimum and maximum against their own bands. The SP DMA and RDP fill grades
+minimum and maximum against their own bands. The uncached-load arms
+warm the ring and sampler before a shared launch target at
+`2528 + 3 × phase` Count after the upper bracket of a rising BANK edge.
+The assembly checks that warming finished before the launch window,
+and the ROM requires the opening within eight Count of the target.
+Both orders use the same launch rule. The SP DMA and RDP fill grades
 bracket each paired difference from the last busy and first complete polls
 in both arms. Every pair must resolve a positive cost. The grade uses the feasible
 value nearest the center of the calibrated band for each extremum. The

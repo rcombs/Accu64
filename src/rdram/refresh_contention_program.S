@@ -20,8 +20,8 @@
     .globl accu_refresh_load
     .ent accu_refresh_load
 accu_refresh_load:
-    /* Same resident body for both RI enable states and address aliases.
-     * Warm the private ring before taking the last MMIO phase witness. */
+    /* a1 is the absolute Count target from the rising BANK bracket.
+     * Both arms warm the same ring, gate and measurement lines. */
     move $t0,$a0
     li $t8,64
 1:  lw $t0,0($t0)
@@ -34,17 +34,30 @@ accu_refresh_load:
     cache 0x14,32($t9)
     cache 0x14,64($t9)
     cache 0x14,96($t9)
+    lui $t9,%hi(refresh_launch_gate)
+    addiu $t9,$t9,%lo(refresh_launch_gate)
+    cache 0x14,0($t9)
+    cache 0x14,32($t9)
     lui $t6,0xa470
     move $t5,$zero
     li $t1,256
-    beqz $a1,3f
+    b refresh_launch_gate
      nop
-2:  addiu $a1,$a1,-1
-    nop
-    nop
-    bnez $a1,2b
+    .balign 32
+refresh_launch_gate:
+    mfc0 $t8,$9
+    subu $t8,$a1,$t8
+    slti $t7,$t8,16
+    bnez $t7,.Lrefresh_load_late
      nop
-3:  b refresh_count_begin
+2:  mfc0 $t8,$9
+    subu $t8,$t8,$a1
+    bltz $t8,2b
+     nop
+    b refresh_count_begin
+     nop
+.Lrefresh_load_late:
+    jr $ra
      nop
     .balign 32
 refresh_count_begin:
