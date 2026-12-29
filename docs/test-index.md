@@ -1937,6 +1937,7 @@ ID | Test | Run | Registration
 4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L359)
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L407) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L473)
 4062 | cpu.read-to-store-handback (CPU clocks) | [`sysad_read_write`](../src/icache/sysad_read_write.c#L305) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L359)
+4063 | cpu.rdram-row-turn-to-read (CPU clocks) | [`sysad_row_turn`](../src/icache/sysad_row_turn.c#L337) | [`sysad_row_turn.c`](../src/icache/sysad_row_turn.c#L392)
 
 ## 65500–65599
 

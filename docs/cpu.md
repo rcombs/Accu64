@@ -2123,6 +2123,60 @@ python3 -B tools/check_sysad_read_write.py --check --json srw1.json forward/mail
 
 [Original-console qualification](qualification/cpu.md#srw1-phase-matched-cpu-read-to-store-handback)
 
+### RDRAM row turns and the next CPU read
+
+**#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
+store PC and first successor PC, with room for a 32-slot drain.
+Every visit first reads a guard in the store's RDRAM row. A second
+read selects that row, the adjacent 2 KiB row in the same bank, or
+another bank. The conflicting-write profile changes the second
+prime to an uncached SW and verifies its payload before restoring
+the original seed. The test store itself is an uncached SW or an
+instruction-slot NOP. The measured successor is ALU, MI_VERSION,
+SP_STATUS, or a disjoint word in the store's row.
+
+The guarded DPC origin selects all three CPU/RCP residues on both
+Count halves. VI is stopped after an empty field. With refresh
+enabled, each visit acquires a rising RI BANK bracket before its
+two primes and retains that bank through the closing triplet.
+The guest checks a shared BANK aperture across the compared arms,
+the warm instruction tags, both prime values, the read result,
+the settled store and its guards.
+[VR4300 User's Manual §§4.9 and 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The table gives the first measured gap from which the combined span
+stays at its drained value. The RAM column uses the phase-matched
+dry row-hit reference. A conflicting read adds 8 / 7 / 8 clocks
+to the dry RAM follower across the three read-slot phases.
+A conflicting write adds another three clocks. With a drained
+store, the RAM follower returns to row-hit timing and the signed
+store/read interaction becomes negative.
+
+| Second prime | MI_VERSION | SP_STATUS | RAM follower against the dry row hit |
+| --- | --- | --- | --- |
+| Same-row read or other-bank read | 14 / 15 / 14 | 11 / 12 / 11 | 11 / 12 / 11 |
+| Same-bank conflicting read | 22 / 22 / 21 | 19 / 19 / 18 | 19 / 19 / 18 |
+| Same-bank conflicting write | 25 / 25 / 24 | 22 / 22 / 21 | 22 / 22 / 21 |
+
+The clean conflict moves the MI_VERSION and SP_STATUS first-zero
+cuts by 8 / 7 / 7. In their occupied portions the MI_VERSION span
+increases by 8 / 7 / 7 and the SP_STATUS span by 7 / 8 / 8.
+Each slope still loses one clock per gap slot. The two curves
+require different phase-dependent shifts in their occupied
+portions. The dirty conflict adds three clocks before clipping to
+the drained phase cost. The RAM follower shares the SP_STATUS
+drain cuts against the row-hit reference and independently
+witnesses the row turn through its different dry span.
+
+`RUN 4063 1` and `RUN 4063 2` traverse the clean matrix in
+reciprocal order at gaps 0, 8–22 and 32. Selectors 3 and 4
+traverse the conflicting-write matrix at gaps 0, 8–30 and 32.
+Default keeps all arms at 0 and 32 plus representative clean and
+dirty transition cuts. The guest scores exact absolute spans and
+signed factorial excess. The raw packet and decoder retain the
+priming, timing and phase-matched controls.
+[SRT1 packet decoder](../tools/check_sysad_row_turn.py)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the

@@ -10,6 +10,11 @@
 #define SWR_HIGH       0x13579be0
 #define SWR_LOW        0x2468acf1
 
+#define SRT_SLOTS      34
+#define SRT_TAG_LINES  ((SRT_SLOTS + 15 + 7) / 8)
+#define SRT_AGE        464
+#define SRT_DIRTY      0x46e895a2
+
 #define SWR_ORIGIN     0
 #define SWR_PHASE      4
 #define SWR_SINK       8

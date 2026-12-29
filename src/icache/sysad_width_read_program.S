@@ -6,6 +6,8 @@
     .section .rodata,"a",@progbits
     .balign 32
     .globl accu_swr_image, accu_swr_end, accu_swr_store, accu_swr_slots, accu_swr_ops
+    .globl accu_srt_image, accu_srt_end, accu_srt_store, accu_srt_slots
+    .globl accu_srt_prime, accu_srt_dirty
 
     .macro swr_stamp first,second,third
     mfc0    \first,$9
@@ -17,7 +19,8 @@
     mfc0    \third,$9
     .endm
 
-accu_swr_image:
+    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0
+\image:
     lw      $a3,SWR_PHASE($a0)
     lw      $a1,SWR_SINK($a0)
     lw      $a2,SWR_READ($a0)
@@ -25,9 +28,8 @@ accu_swr_image:
     dsll32  $v1,$v1,0
     li      $t0,SWR_LOW
     or      $v1,$v1,$t0
-
     li      $t0,SWR_CODE
-    addiu   $t1,$t0,accu_swr_end-accu_swr_image
+    addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -65,7 +67,7 @@ accu_swr_image:
 4:  sw      $t6,SWR_BANK($a0)
     sw      $t3,SWR_BANK+4($a0)
     sw      $t7,SWR_BANK+8($a0)
-    addiu   $t3,$t3,SWR_AGE
+    addiu   $t3,$t3,\age
 5:  mfc0    $t0,$9
     subu    $t0,$t0,$t3
     bltz    $t0,5b
@@ -74,37 +76,42 @@ accu_swr_image:
     lw      $t0,SWR_PRIME($a0)
     lw      $t1,SWR_PRIME+4($a0)
     lw      $t2,SWR_ORIGIN($a0)
-    lw      $t5,0($t0)         /* Peer bank, then the store's RDRAM row. */
+    .if \row_turn
+    li      $t6,SRT_DIRTY
+    .endif
+    lw      $t5,0($t0)
     or      $t5,$t5,$zero
+    .if \row_turn
+accu_srt_prime:
+    .endif
     lw      $t6,0($t1)
     or      $t6,$t6,$zero
     sw      $t5,SWR_SEEDS($a0)
     sw      $t6,SWR_SEEDS+4($a0)
 
     li      $t9,SWR_CODE
-    addiu   $t9,$t9,.Lphase-accu_swr_image+20
+    addiu   $t9,$t9,.Lphase\@-\image+20
     accu_count_phase_jump $t2
-.Lphase:
+.Lphase\@:
     .space 20,0
     nop                         /* Place the first Count half tap at the gate. */
     nop
-    b       .Lopening
+    b       .Lopening\@
      nop
 
-    .org accu_swr_image+SWR_OPEN_OFF
-.Lopening:
+    .org \image+SWR_OPEN_OFF
+.Lopening\@:
     swr_stamp $t1,$t2,$t3
 
     /* VR4300 UM §§12.6.2–4 and 12.7.2. These slots contain no
        other bus transaction, timer read or fence. The load has
        an independent address and an immediate result dependency. */
-accu_swr_store:
+\store:
     nop
-accu_swr_slots:
-    .rept SWR_SLOTS
+\slots:
+    .rept \count
     addiu   $t0,$t0,1
     .endr
-.Lclose:
     swr_stamp $t4,$t5,$t6
     lui     $t7,0xa470
     lw      $t0,16($t7)
@@ -117,13 +124,13 @@ accu_swr_slots:
     sw      $t6,SWR_STAMP+20($a0)
     sw      $v0,SWR_VALUE($a0)
 
-    /* The cached window spans five contiguous I lines. Warming and
+    /* The cached window spans contiguous I lines. Warming and
        this audit are outside the opening-to-close interval. */
     mfc0    $t6,$28
     mfc0    $t7,$29
     li      $t0,SWR_CODE+SWR_OPEN_OFF
     addiu   $t1,$a0,SWR_TAGS
-    addiu   $t2,$t0,32*SWR_TAG_LINES
+    addiu   $t2,$t0,32*\tags
 6:  cache   0x04,0($t0)
     addiu   $t0,$t0,32
     nop
@@ -138,7 +145,12 @@ accu_swr_slots:
      nop
 
     .balign 32,0
-accu_swr_end:
+\end:
+    .endm
+
+    swr_image accu_swr_image,accu_swr_end,accu_swr_store,accu_swr_slots,SWR_SLOTS,SWR_TAG_LINES,SWR_AGE
+    swr_image accu_srt_image,accu_srt_end,accu_srt_store,accu_srt_slots,SRT_SLOTS,SRT_TAG_LINES,SRT_AGE,1
+
 accu_swr_ops:
     nop
     sw      $v1,0($a1)
@@ -146,3 +158,5 @@ accu_swr_ops:
     or      $v0,$zero,$zero
     lw      $v0,0($a2)
     or      $v0,$v0,$zero
+accu_srt_dirty:
+    sw      $t6,0($t1)
