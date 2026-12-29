@@ -4307,6 +4307,95 @@ including six dense searches recovered by the sparse retry in
 all witnessed quiet visits. The evidence is archived at
 `Accu64Validation/runs/si-imem-guard-coverage-0d460ed63eaf-scoped`.
 
+### IFL1 history-independent dry entry and late active comparison
+
+`RUN 559 1b8` and `RUN 559 1bc` use the original warmed dispatcher
+at `0x8020f140`, return at `0x8020f180` and dry PFR1 worker at
+`0xa4001200`. A fresh rising BANK bracket and the bounded
+refresh-disable store start each visit with VI stopped and H_SYNC
+set to 2047. The gate selects DPC-relative phases 1 and 4, covering
+both Count halves with the same 103-clock nominal dispatch-to-entry
+interval. The Count gate uses the two-clock increment documented in
+§6.3.3 of the [VR4300 User’s Manual](https://hack64.net/docs/VR43XX.pdf).
+The dry worker copies the sentinel throughout this path.
+
+Each order programs 65 offsets from −56 to +8 Count and four quiet
+controls, two before and two after the measured opportunity. The
+extra offsets give the coarse pre-pause bracket room to place
+realized samples around the requested −48 to +2 region. The packet
+contains the raw guard, both dispatch and return Count halves, the
+first worker Count stamp, cache tags and RI restoration. An
+exhausted guard can be acquired again before dispatch. Missing
+required observations remain incomplete.
+
+Two read-only BANK marker groups run after restoration, 1,024 lines
+apart. The raw visibility brackets constrain the local period and
+phase. H_SYNC identifies the line ordinals. The optional ROS1
+return-shape fit tightens the enclosure independently of the SP
+stamps and reports its own period interval. The exact quiet grade
+uses an independently bounded interval. The near-edge rows score
+the opening, data and state guards and retain the two timing deltas
+as observations. In particular, the single worker stamp admits both
+possible halves even when the warmed return delta is exact.
+
+`RUN 559 1c0` and `RUN 559 1c4` alternate the active read and dry
+copy using position 76 and history `12a042a`. They keep reference
+slots 0 and 2 and target two neighboring pre-BANK windows around
+the earlier late displacement. The first pair at each window
+uses the original boundary. Other pairs can also select the
+position-76 age 384 CPU clocks later, where a three-clock entry
+displacement still moves the reply one eligible slot.
+The active path retains the original first response and four
+recoveries. The longer BANK train follows RI restoration. Only
+pre-dispatch guard exhaustion allows a fresh acquisition. Every
+fallback is retained and unresolved target coverage is incomplete.
+The active gate uses the programmed line cadence to select visits.
+Its post-restoration BANK fit independently estimates the realized
+aperture. Near-edge response timing is observational.
+
+~~~sh
+python3 -B tools/check_si_imem_entry.py --raw dry/mailbox.bin
+python3 -B tools/check_si_imem_horizontal.py --raw active/mailbox.bin
+~~~
+
+Both direct-SC64 dry orders completed all 268 visits and passed
+all eight exact quiet controls. The following BANK intervals are
+relative to the nominal first stamp. The two timing columns use
+the worker's Count stamp and the warmed caller's exact return.
+
+| Boot and visit | DPC phase | BANK interval (Count) | Entry excess (Count) | Return excess (CPU clocks) |
+| --- | ---: | ---: | ---: | ---: |
+| Forward 47 | 4 | −39.531 to −39.027 | +2 | +3 |
+| Reverse 62 | 4 | −24.283 to −24.020 | +2 | +3 |
+| Forward 101 | 4 | −15.045 to −14.798 | +2 | +3 |
+| Forward 103, 111, 117 | 4 | −9.541 to −9.305 | +1 | 0 |
+| Forward 112 | 1 | −8.804 to −8.544 | +1 | +3 |
+| Reverse 34 | 4 | −8.782 to −8.523 | +2 | +3 |
+| Reverse 6 | 4 | −0.034 to +0.225 | 0 | +3 |
+
+The initial dry scout also placed entry delays at −45.040 to
+−44.791 and −30.051 to −29.791 Count. The roughly 15-Count
+recurrence appears in the measured launch path alongside phase
+regions with distinct entry and return behavior. These stamps
+identify which part of the path moved. The individual SP bus
+fetch remains unobserved. The independently measured ROS1
+period enclosures across the final dry visits span
+1971.996 to 1972.021 Count per line.
+
+The two late active orders completed all 32 visits and passed the
+eight corresponding exact quiet controls. Three active visits met
+their target guard and all five replies in each visit agreed with
+its quiet vector. The reverse visit at nominal entry +1403 CPU
+clocks put BANK at −10.035 to −5.706 Count. This interval spans the
+dry transition. The active visits had no dry partner with the same
+realized phase, slot and nominal age in that neighborhood. Both
+packets report incomplete coverage. The earlier +96-clock first
+reply remains independent evidence.
+
+The ROMs, raw packets, decoders' outputs and requested revision are
+archived under
+`Accu64Validation/runs/si-imem-entry-apertures-b30408b540b4-scoped`.
+
 ## SPG1 command-free packet service and a short SP request
 
 Test 4030 parameters `01` and `02` passed 304/304 visits on
