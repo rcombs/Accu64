@@ -165,6 +165,14 @@
     ori     $t2,$zero,3
     divu    $zero,$t0,$t2
     mfhi    $t0
+    lw      $t2,IFH_SLOT_MASK($a0)
+    beqz    $t2,.Lreference_ready\@
+     ori    $t3,$zero,1
+    sllv    $t3,$t3,$t0
+    and     $t2,$t2,$t3
+    beqz    $t2,.Lreference_bad\@
+     nop
+.Lreference_ready\@:
     lw      $t2,IFH_LATE($a0)
     addiu   $t2,$t2,916
     subu    $a1,$t2,$t0
@@ -238,6 +246,9 @@
 .Lbank_parity\@:
     b       .Lreject\@
      li     $t0,IFH_REJECT_PARITY
+.Lreference_bad\@:
+    b       .Lreject\@
+     li     $t0,IFH_REJECT_REFERENCE
 .Lno_bank\@:
     lw      $t2,IFH_NO_BANK($a0)
     addiu   $t2,$t2,1
@@ -436,7 +447,90 @@ ifa_dispatch:
     jr      $s5
      nop
     .org ifa_dispatch+0x80
+
+    /* Standalone dry launch. The dispatcher and the SP worker are the
+       exact IFA1 copies. BANK acquisition precedes this gate in C. */
+    .balign 32
+    .globl ifl_image, ifl_image_end
+ifl_image:
+    daddiu  $sp,$sp,-48
+    sd      $s1,0($sp)
+    sd      $s5,8($sp)
+    sd      $s7,16($sp)
+    sd      $ra,24($sp)
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    sw      $t0,32($sp)
+    sw      $t1,36($sp)
+    li      $t0,IFL_CODE
+    addiu   $t1,$t0,ifl_image_end-ifl_image
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    lw      $a2,IFL_DATA($a0)
+    lw      $t0,16($a0)
+    lw      $t0,32($a0)
+    lw      $t0,48($a0)
+    li      $s7,IFA_DISPATCH
+    cache   0x14,0($s7)
+    cache   0x14,32($s7)
+    cache   0x14,64($s7)
+    cache   0x14,96($s7)
+    li      $t0,IFA_CACHED
+    cache   0x14,0($t0)
+    li      $t0,IFA_RETURN_PC
+    cache   0x04,0($t0)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,IFL_TAG_BEFORE($a0)
+
+    lw      $v0,IFL_TARGET($a0)
+    lw      $v1,IFL_HALF($a0)
+    addiu   $v0,$v0,-1
+    li      $a1,PFR_IMEM
+    li      $s1,DLH_PIF
+    lui     $s5,IFL_CODE>>16
+    ori     $s5,$s5,(IFL_CODE&0xffff)+(.Lifl_return-ifl_image)
+    bal     .Lifl_gate
+     nop
+    jr      $s7
+     nop
+.Lifl_return:
+    sw      $t2,IFL_ENTRY($a0)
+    sw      $t3,IFL_USE($a0)
+    sw      $v0,IFL_VALUE($a0)
+    si_save_count IFL_OPEN,$t7,$t8,$t9
+    si_save_count IFL_CLOSE,$t4,$t5,$t6
+    li      $t0,IFA_RETURN_PC
+    cache   0x04,0($t0)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,IFL_TAG_AFTER($a0)
+    b       .Lifl_exit
+     move   $v0,$zero
+.Lifl_gate:
+    si_gate_count .Lifl_late
+.Lifl_late:
+    li      $v0,DLH_LATE_GATE
+.Lifl_exit:
+    lw      $t0,32($sp)
+    lw      $t1,36($sp)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    ld      $s1,0($sp)
+    ld      $s5,8($sp)
+    ld      $s7,16($sp)
+    ld      $ra,24($sp)
+    jr      $ra
+     daddiu $sp,$sp,48
+    .balign 32
+ifl_image_end:
+
 #include "rdram/sru_refresh_poll.inc"
 #include "rdram/ri_horizontal_marker.inc"
     ri_horizontal_marker ifh_bank_image,ifh_bank_end,1,IFH_PERIOD,IFH_MARKERS,IFH_MARKER_BYTES,512,1,22
+    ri_horizontal_marker ifl_bank_image,ifl_bank_end,IFL_GROUPS,IFH_PERIOD,IFL_MARKERS,IFH_MARKER_BYTES,IFL_SPAN,1,13
     .set pop

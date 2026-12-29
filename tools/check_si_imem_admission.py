@@ -15,22 +15,30 @@ META = Struct(">20I")
 LIVE = Struct(">188I")
 TIMING = Struct(">7I")
 STRIDES = {version: META.size + LIVE.size + (TIMING.size if version >= 2 else 0)
-           for version in range(1, 13)}
+           for version in range(1, 14)}
 HORIZONTAL_HEADER = Struct(">4I2i6I")
 HORIZONTAL_MARKER = Struct(">9I")
-HORIZONTAL_LAYOUT = {3: (16, 20), 4: (12, 40), 8: (12, 40), 9: (16, 40), 11: (12, 40), 12: (16, 40)}
+HORIZONTAL_LAYOUT = {3: (16, 20), 4: (12, 40), 8: (12, 40), 9: (16, 40),
+                     11: (12, 40), 12: (16, 40), 13: (16, 40)}
+LONG_HEADER = Struct(">6I")
+LONG_MARKS = 48
 QUIET_HEADER = Struct(">4I2i")
 QUIET_SCOUT_HEADER = Struct(">3I2i")
 ATTEMPT = Struct(">13I")
 ATTEMPT_SCOUT = Struct(">11I")
 ATTEMPTS = 2
 INCOMPLETE = 32
-REJECTIONS = (None, "BANK did not change", "no recent BANK bracket", "BANK parity", "outside target phase")
+REJECTIONS = (None, "BANK did not change", "no recent BANK bracket", "BANK parity", "outside target phase",
+              "reference slot")
 QUIET_ROWS = 102
 MODULO = 2**32
 MAGIC = b"IFA1"
 ARMS = ("cached", "imem", "imem_sham")
 BUS = ("si", "mi", "dram", "mask", "ri", "busy", "sp_pc")
+
+
+def signed(value):
+    return (value + MODULO // 2) % MODULO - MODULO // 2
 
 
 def half(taps):
@@ -72,7 +80,13 @@ def decode(raw):
     search_start = expected_size
     if searches:
         expected_size += stored_rows * search_bytes
-    profiles = (0x1B0, 0x1B4) if version in (9, 12) else (0x1A8, 0x1AC) if horizontal else (0x1A0, 0x1A4)
+    long_start = expected_size
+    long_bytes = LONG_HEADER.size + LONG_MARKS * HORIZONTAL_MARKER.size
+    if version == 13:
+        expected_size += stored_rows * long_bytes
+        profiles = (0x1C0, 0x1C4)
+    else:
+        profiles = (0x1B0, 0x1B4) if version in (9, 12) else (0x1A8, 0x1AC) if horizontal else (0x1A0, 0x1A4)
     if (magic != int.from_bytes(MAGIC, "big") or stride != STRIDES.get(version) or
             profile not in profiles or len(raw) != expected_size or count > stored_rows or
             mailbox and mailbox["parameter"] != profile):
@@ -151,6 +165,15 @@ def decode(raw):
                         raise ValueError("Invalid acquisition rejection reason")
                     record.update(last_rejection=REJECTIONS[reason], rejected_guard=stamp if reason else None)
                 row["acquisition"].append(record)
+    if version == 13:
+        for i, row in enumerate(rows):
+            location = long_start + i * long_bytes
+            begin, marked, *anchor = LONG_HEADER.unpack_from(raw, location)
+            if marked > LONG_MARKS:
+                raise ValueError("Invalid long BANK marker count")
+            row["horizontal"]["long"] = dict(begin=begin, anchor=anchor,
+                markers=[HORIZONTAL_MARKER.unpack_from(raw, location + LONG_HEADER.size + j * HORIZONTAL_MARKER.size)
+                         for j in range(marked)])
     outcome = "failed" if flags & ~INCOMPLETE else "incomplete" if flags else "complete"
     return dict(profile=profile, version=version, flags=flags, outcome=outcome, elapsed_count=elapsed, htotal=htotal, count=count,
                 pif=(pif[:16], pif[16:]), witness=witness, mailbox=mailbox, rows=rows)

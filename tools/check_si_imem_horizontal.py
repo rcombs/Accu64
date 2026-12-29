@@ -9,14 +9,11 @@ from pathlib import Path
 from analyze_boot_divider import ISSUE, box, constrain, decode_marker
 from check_boot_local_horizontal import bank_fit, bank_samples
 from check_pi_read_admission import passing_result
-from check_si_imem_admission import HORIZONTAL_LAYOUT, MODULO, decode, half
+from check_si_imem_admission import HORIZONTAL_LAYOUT, MODULO, decode, half, signed
+from check_si_imem_entry import project_phase
 
 PERIOD = 1972
 BLOCKED = {0, 1, 5, 8, 12, 21, 24, 26}
-
-
-def signed(x):
-    return (x + MODULO // 2) % MODULO - MODULO // 2
 
 
 def quiet_path(row, entry):
@@ -40,7 +37,7 @@ def phase_envelope(row, origin):
     setup = row["horizontal"]
     lo, hi, ri = setup["pre_bank"]
     lo, hi = signed(lo - opening), signed(hi - opening)
-    if opening_half is None or not 0 < hi - lo <= 64 or not setup["after"]:
+    if opening_half is None or not 0 < hi - lo <= 64:
         return dict(unresolved="Missing a Count half or an independent BANK bracket")
     reference = signed(row["guards"][-1]["close"][0] - opening)
     lines = (reference - (lo + (hi - lo) // 2)) // PERIOD + 1
@@ -49,6 +46,19 @@ def phase_envelope(row, origin):
     base = 2 * (lo + hi + 2 * lines * PERIOD)
     planned_midpoint = lo + (hi - lo) // 2 + lines * PERIOD - 51
     goal_lo, goal_hi = setup["target"]
+    if "long" in setup:
+        result = project_phase(dict(guard=setup["pre_bank"], opening=row["samples"][0]["open"],
+                                    markers=setup["long"]["markers"]),
+                               dict(period=PERIOD, markers_per_group=24, groups=2, span=1024,
+                                    witness=(origin,)),
+                               101 + (3 - row["phase"] % 3) % 3, lines)
+        fit = result.get("edge", {})
+        return dict(projected_bank_periods=lines, requested_bank_window=goal_lo - 1 <= planned_midpoint <= goal_hi,
+                    projected_bank_relative_to_nominal_entry_count={name: [r["edge_count"] for r in regions]
+                                                                     for name, regions in fit.items()},
+                    long_projection=result)
+    if not setup["after"]:
+        return dict(unresolved="Missing independent BANK markers")
     # Put timestamps on a visit-local Count axis before labeling lines.
     # Only the three RI values of each marker remain in register units.
     marks = []

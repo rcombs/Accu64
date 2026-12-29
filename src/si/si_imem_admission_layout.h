@@ -10,6 +10,10 @@
 #define IFH_REVERSE 0x1ac
 #define IFE_FORWARD 0x1b0
 #define IFE_REVERSE 0x1b4
+#define IFL_FORWARD 0x1b8
+#define IFL_REVERSE 0x1bc
+#define IFL_ACTIVE_FORWARD 0x1c0
+#define IFL_ACTIVE_REVERSE 0x1c4
 #define IFA_CODE (DLH_CODE + 0x12000)
 #define IFA_LIVE (DLH_LIVE + 0x10000)
 #define IFA_DISPATCH (PFR_CALLER + 0x140)
@@ -58,15 +62,37 @@
 #define IFH_LAST_BANK (IFA_LIVE_BYTES + 72)
 #define IFH_REJECTION (IFA_LIVE_BYTES + 76)
 #define IFH_REJECTED_GUARD (IFA_LIVE_BYTES + 80)
+#define IFH_SLOT_MASK (IFA_LIVE_BYTES + 84)
 #define IFH_LIVE_BYTES (IFA_LIVE_BYTES + 96)
 #define IFH_REJECT_NO_BANK 1
 #define IFH_REJECT_NO_BRACKET 2
 #define IFH_REJECT_PARITY 3
 #define IFH_REJECT_PHASE 4
+#define IFH_REJECT_REFERENCE 5
 #define IFH_GUARD_LIMIT 0x100000
 #define IFH_TARGET_LIMIT 0x10000
 #define IFH_TRIAL_LIMIT 0x40000
 #define IFH_POLL_AGE 256
 #define IFE_TARGET_LIMIT 0x30000
+
+/* Keep the gate and record at the same cache indices as the IFA runner.
+   The observation packet can then fill the separate probe reservation. */
+#define IFL_CODE (ACCU_SCRATCH_BASE + 0x44000)
+#define IFL_BANK_CODE (IFL_CODE + IFA_CODE_BYTES)
+#define IFL_LIVE (ACCU_SCRATCH_BASE + 0x40000)
+#define IFL_TARGET 0
+#define IFL_HALF 4
+#define IFL_DATA 8
+#define IFL_ENTRY 12
+#define IFL_USE 16
+#define IFL_VALUE 20
+#define IFL_OPEN 24
+#define IFL_CLOSE 36
+#define IFL_TAG_BEFORE 48
+#define IFL_TAG_AFTER 52
+#define IFL_LIVE_BYTES 64
+#define IFL_MARKERS 24
+#define IFL_GROUPS 2
+#define IFL_SPAN 1024
 
 #endif
