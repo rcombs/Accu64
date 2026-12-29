@@ -888,6 +888,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-continuation.z64 2680 00
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json > edges.json
 ```
 
+#### Posted SP address store and DMA launch
+
+#2680 selectors `0x26` and `0x27` extend the register return sampler
+with a same-value SP_DRAM_ADDR store between the NOP and RD_LEN
+controls. They retain the fixed `0x801a6380` tap, the source page
+primer, all six guarded DPC phases and both reciprocal orders.
+Each visit seeds the working cursors using a drained 8-byte transfer
+ending at physical `0x201000` and DMEM `0xe00`. The timed store slot
+then holds NOP, SW to SP_DRAM_ADDR with value `0x201000`, or SW to
+SP_RD_LEN with a 128-byte descriptor. The dry arms check untouched
+DMEM, length and working cursors before verifying the staged
+descriptor with a length write outside the measurement. Every visit
+checks the payload, HALT, idle DMA and pending state.
+
+MI_VERSION, VI_WIDTH and SP_DRAM_ADDR each get an independent
+dependent LW at gaps 1–17 and 160 CPU clocks. A Count-only replay at
+the same PC checks the live issue gap. The worker brackets a fresh
+rising RI BANK edge and closes all Count stamps by +576 Count from
+the earliest possible edge. In-RAM packet capture follows the timed
+window. The guest compares exact read words and clock counts and
+checks that the matched BANK apertures overlap.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RSP Programmer's Guide, DMA Wait](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+
+The address store delays MI_VERSION by 8–9 CPU clocks at gap 1
+and matches RD_LEN at every sampled cut. MI_VERSION is on the
+NOP curve in all phases by gap 10. VI_WIDTH and SP_DRAM_ADDR
+share the same clocks. The address store adds 4–6 clocks at
+gap 1 and reaches the NOP curve in all phases by gap 7. RD_LEN
+adds three clocks over the address store at gaps 1–8, another
+three clocks at gap 11 and a phase-dependent tail through gap 13.
+The two dry arms read SP_DRAM_ADDR as `0x201000` and the RD_LEN
+arm reads `0x201080`, including at the earliest tap. These are
+CPU-visible response intervals. The internal admission time of
+the posted write or first DMA request remains unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-launch.z64 2680 26
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
