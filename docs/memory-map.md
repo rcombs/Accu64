@@ -3706,6 +3706,38 @@ excess clocks, exact and fitted slot brackets, and ungraded coverage.
 
 [Console qualification](qualification/memory-map.md#smt1-sp-load-destination-and-consumer-source-ports)
 
+#### Redirected SP load consumers
+
+Cold-only #1457 parameters `116/117` cross the straight and taken
+instruction paths, IMEM and DMEM load data, and independent and immediate
+dependent XOR operands. Each combination runs with the adjacent IMEM
+store and with its ALU sham. Both load banks are seeded with the same
+word and guarded neighbors. The opcode stream stays in IMEM, the LW stays
+at `0xa4001830`, and the XOR stays at `0xa4001834`. The straight SW is
+at `0xa400182c`. The taken path uses the branch at `0xa4001824` and its
+SW delay slot at `0xa4001828`, skipping the return-tag sentinel at
+`0xa400182c`. Both stores target `0xa4001400`.
+
+Quiet visits run first in each order, covering every treatment,
+Count phase, and refresh setting. The phase-0 active window has fixed
+opening ages 461 and 462 beside normalized slots 46–49. Phase 2 has
+fixed ages 430 and 431 beside slots 25–28. Each window also has
+visits centered on the four slots after translating the opening by the
+treatment's measured quiet-cost difference. The phase-0 reference
+is the straight IMEM independent arm. The phase-2 reference is the
+taken IMEM independent arm. Each reference uses the same store/sham
+state, Count phase, and refresh setting as the tested arm.
+
+The code verifies the guarded opening and Count taps, the skipped
+sentinel, the result registers, and the staged data in both banks.
+The four enabled BANK witnesses certify a single slot before any
+measured excess can enter the grade. The decoder reports the
+dependent-minus-independent excess for each certified route and bank
+at matched phase and refresh state, with equal-opening and translated
+visits recorded separately.
+
+[Console qualification](qualification/memory-map.md#smt1-redirected-sp-load-consumers)
+
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
 ### Six-slot cartridge copy at a horizontal opportunity
