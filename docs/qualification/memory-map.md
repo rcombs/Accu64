@@ -4867,3 +4867,44 @@ whose guest brackets required three extra clocks.
 The addressed request SHA-256 is
 `56d8e51dbc0339a336a4fb9bc8a39f7fa46a9702af6c948ed9d135fd555a6c90`.
 [Exact ROMs, raw packets, model comparison and mutation](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-mixed-grade-56d8e51dbc03-scoped/README.md>)
+
+### SMT1 short store-to-load separation
+
+[Fixture and selectors](../memory-map.md#single-store-and-load-at-short-separation)
+
+All 6,912 visits passed on twelve direct-SC64 cold boots. The single
+SW and LW added 9 and 27 CPU clocks in the quiet controls. Their
+combined quiet cost was 36 clocks at every measured phase and both
+RI settings. The single-operation crossings measured 0 or 3 clocks
+of excess.
+
+| Intervening ALUs | Combined crossings at +0 | +3 | +6 |
+| ---: | ---: | ---: | ---: |
+| 0 | 431 | 86 | 11 |
+| 1 | 463 | 65 | 0 |
+| 2 | 447 | 81 | 0 |
+
+The earliest recurring translated difference with overlapping BANK
+intervals is at programmed age 418, phase 2, with refresh paused.
+Both orders measure excess `[0, 0, 0, 3]` for the translated
+ordinary, SW, translated LW and mixed arms. The common edge
+enclosure is 417.3170–417.3298 CPU clocks from opening.
+At programmed age 421, phase 5, with refresh paused, both orders
+measure `[0, 3, 0, 6]` over a common 419.9090–420.3493-clock
+enclosure. At age 428, phase 0, the same paused comparison
+measures `[0, 0, 3, 0]` in both orders.
+
+The individual apertures in these comparisons leave the slot
+assignment open. All 47 translated quartet comparisons whose
+individual brackets agreed on a common slot had zero residual.
+The mixture can show two slots of extra time while the single
+treatments show at most one. The interval through the post-operation
+tap leaves the internal store, read and successor response times
+unresolved. The taken-redirect comparison remains open.
+
+The original `be` holdout passed all 576 visits on the new build.
+Parameter-zero #1457 reported MATCH in 15,793.842 ms.
+
+The request SHA-256 is
+`c76b3bfa7c4d1b7b82472971f1b54954529a50ae5319b18542e93bcc498edc6d`.
+[Exact selector ROMs, raw captures and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-tight-read-aperture-c76b3bfa7c4d-scoped/README.md>)
