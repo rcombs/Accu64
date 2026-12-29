@@ -2342,10 +2342,11 @@ second LW overwrites the first result. Its matched isolated producer
 checks the original word alongside the timed arm's cache tags and
 the overwritten register checks.
 
-`RUN 4062 9` and `RUN 4062 10` select reciprocal orders on demand.
+`RUN 4062 00000009` and `RUN 4062 0000000a` select reciprocal orders
+on demand.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 srh1.z64 4062 9
+python3 -B tools/scope_mailbox.py select accu64.z64 srh1.z64 4062 00000009
 python3 -B tools/check_sysad_fill_hazards.py --check --json srh1.json forward/mailbox.bin reverse/mailbox.bin
 ```
 
