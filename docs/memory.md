@@ -846,6 +846,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-registers.z64 2680 00000
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin
 ```
 
+#### Peripheral return at the second and third SP DMA parcels
+
+#2680 selectors `00000022` and `00000023` sample each gap from 19
+through 46 for one 256-byte descriptor. Selectors `00000024` and
+`00000025` sample gaps 21–33 and 46–75 for one 384-byte descriptor.
+Both pairs run reciprocal orders, with an early gap of one and a
+settled gap of 160 clocks. Each cut includes a local MI_VERSION read.
+Selected cuts in the short sweep include a 128-byte descriptor control.
+The worker retains the
+register probe's opening PC, source-row primer, dry runs, and
+Count-only issue replay. It changes the second row's DRAM address
+at gaps 21–32 and 160 in a pair of otherwise identical two-block
+descriptors using the RD_LEN skip field. Each arm checks both final cursors, terminal
+length and idle state, the whole payload, and adjacent guards.
+[RSP Programmer’s Guide, DMA length and skip](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+The table gives the first cut that shows the advanced cursor and
+extra return clocks, and the first later cut that returns to the
+dry timing. Phases are the three RCP residues, repeated in the
+second Count half.
+
+| Descriptor and continuation | Cursor advances and peripheral delay starts | Peripheral delay settles |
+| --- | --- | --- |
+| 256 bytes, second parcel | 23 / 22 / 23 | 32 / 31 / 32 |
+| 384 bytes, second parcel | 23 / 22 / 23 | 32 / 31 / 32 |
+| 384 bytes, third parcel | 51 / 51 / 52 | 60 / 60 / 61 |
+
+SP_DRAM_ADDR and VI_WIDTH return at the same measured times throughout
+the grid. The 256-byte linear and split descriptors reproduce the same
+cursor and timing curves. Moving only the second block to the opposing
+page advances the reported address by `0x780` and leaves the timing
+curves equal. The 128-byte descriptor stays on its dry curve at the
+selected later gaps. The local MI_VERSION spans also match their dry
+controls at the sampled continuation cuts. The cursor remains advanced
+while peripheral return timing settles. These CPU-visible edges leave
+the order of internal command offers and data beats unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-continuation.z64 2680 00000022
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json > edges.json
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
