@@ -201,6 +201,7 @@ ipl3_imem_sources += src/boot/boot_sp_absent_read.h src/boot/boot_sp_absent_read
 ipl3_imem_sources += src/boot/boot_horizontal_epoch.h src/boot/boot_horizontal_epoch_ipl3.inc src/boot/boot_horizontal_epoch_program.inc
 ipl3_imem_sources += src/icache/spa_register_body.inc src/icache/ifetch_sp_copy_layout.h src/cpu/count_phase_gate.inc
 ipl3_imem_sources += src/boot/boot_compare_horizontal_ipl3.inc src/boot/boot_compare_horizontal_program.inc
+ipl3_imem_sources += src/boot/boot_thermal.h src/boot/boot_thermal_ipl3.inc
 build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.h src/boot/boot_refresh_reset.inc src/boot/boot_refresh_bank.inc src/boot/boot_debug_transport.inc src/boot/boot_continuous_epoch.inc src/boot/boot_refresh_divider_reset.inc src/boot/boot_refresh_divider_bank.inc src/boot/boot_refresh_divider_program.inc src/boot/boot_auto_mode_ipl3.inc src/boot/boot_auto_boundary_program.inc src/boot/boot_application_budget_bank.inc src/boot/boot_application_budget_io.inc src/boot/boot_application_budget_finish.inc src/boot/boot_cart_word.h src/boot/boot_cart_word_ipl3.inc src/rdram/sru_refresh_poll.inc tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h $(ipl3_imem_sources) src/cpu/count_phase.h tools/rom.mk build/rdk-revision build/toolchain-config build/boot-refresh-origin
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)

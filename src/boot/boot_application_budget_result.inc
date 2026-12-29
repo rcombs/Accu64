@@ -4,6 +4,7 @@
 #include "boot_preclear_forecast.inc"
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 #include "si/si_boot_phase.h"
+#include "boot_thermal.h"
 #endif
 
 struct count_budget_report {
@@ -68,6 +69,10 @@ _Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct blh
                offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
                offsetof(struct count_cache_drain_report, cache) == sizeof(struct count_preclear_report),
                "Each BCD1 diagnostic extends its predecessor's layout");
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+_Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct btf_report) <= ACCU_probe_packet_BYTES,
+               "BTF1 fits the boot raw export");
+#endif
 
 static bool budget_ordered(const uint32_t *times, unsigned count)
 {
@@ -377,6 +382,33 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         for (unsigned i = 0; i < sizeof *cold / 4; ++i)
             to[i] = from[i];
         size += sizeof *cold;
+    }
+    if (boot_thermal_profile(profile)) {
+        const volatile struct btf_report *const thermal = (void *)BTF_SAVED;
+        const volatile struct cch_report *const cold = &thermal->early;
+        if (thermal->magic != BTF_MAGIC || thermal->profile != profile || thermal->flags ||
+            thermal->first != p->first || thermal->count != BTF_WINDOWS ||
+            cold->magic != BTF_MAGIC || cold->profile != profile || cold->flags ||
+            cold->count != CCH_CUTS + CCH_TAPS ||
+            cold->begin <= b->compare_after_reset[3] || cold->end >= p->calibration_enter ||
+            thermal->start < p->install_after || thermal->window[0].trailing.anchor[3] >= full->preclear.enter ||
+            thermal->window[1].leading.begin <= b->observed_end || thermal->end >= b->handoff)
+            failed |= BAD_BUDGET_HORIZONTAL;
+        uint32_t previous = thermal->start;
+        for (unsigned i = 0; i < BTF_WINDOWS; ++i) {
+            const volatile struct btf_window *const w = &thermal->window[i];
+            if (w->goal < previous || w->leading.begin < w->goal ||
+                w->leading.anchor[3] >= w->before || w->before >= w->after ||
+                w->after >= w->trailing.begin || w->trailing.anchor[3] >= thermal->end)
+                failed |= BAD_BUDGET_HORIZONTAL;
+            previous = w->trailing.anchor[3];
+        }
+        packet->base.version = 16;
+        volatile const uint32_t *const from = (const void *)thermal;
+        uint32_t *const to = (void *)((uint8_t *)packet + size);
+        for (unsigned i = 0; i < sizeof *thermal / 4; ++i)
+            to[i] = from[i];
+        size += sizeof *thermal;
     }
 #endif
     packet->base.failed = failed;

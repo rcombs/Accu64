@@ -110,6 +110,10 @@ def decode(data):
         from check_boot_compare_horizontal import COLD_BYTES, decode_cold
         cold = decode_cold(data[-COLD_BYTES:])
         data = data[:-COLD_BYTES]
+    if version == 16:
+        from check_boot_thermal import THERMAL_BYTES, decode_thermal
+        thermal = decode_thermal(data[-THERMAL_BYTES:])
+        data = data[:-THERMAL_BYTES]
     if version == 12:
         if len(data) < cache_end + PREPARE_TRACE.size:
             raise ValueError("Missing BCD1 prepare trace")
@@ -118,7 +122,7 @@ def decode(data):
         data = data[:-PREPARE_TRACE.size]
         if arm not in PREPARE_PROFILES:
             raise ValueError("Invalid BCD1 prepare selector")
-    if version in (10, 11, 12, 13, 14, 15) and len(data) >= cache_end:
+    if version in (10, 11, 12, 13, 14, 15, 16) and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
         serial = decode_serial(data[cache_end:], continuous_count=version >= 11) if len(data) > cache_end else None
         data = data[:cache_end]
@@ -131,7 +135,7 @@ def decode(data):
     profiles = {7: PROFILES, 8: PRECLEAR_PROFILES, 9: CACHE_DRAIN_PROFILES,
                 10: CACHE_DRAIN_PROFILES[:1], 11: CACHE_DRAIN_PROFILES[:1],
                 12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1],
-                14: CACHE_DRAIN_PROFILES[:1], 15: CACHE_DRAIN_PROFILES[:1]}[version]
+                14: CACHE_DRAIN_PROFILES[:1], 15: CACHE_DRAIN_PROFILES[:1], 16: CACHE_DRAIN_PROFILES[:1]}[version]
     selector = trace["selector"] if version == 12 else CONTINUOUS_PROFILE if version == 11 else profile
     if version == 13:
         selector = epoch["profile"]
@@ -139,6 +143,8 @@ def decode(data):
         selector = local["profile"]
     if version == 15:
         selector = cold["profile"]
+    if version == 16:
+        selector = thermal["profile"]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
@@ -185,7 +191,7 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version in (10, 11, 12, 13, 14, 15):
+    if version in (10, 11, 12, 13, 14, 15, 16):
         packet["serial"] = serial
     if version >= 11:
         packet["continuous_count"] = True
@@ -197,6 +203,8 @@ def decode(data):
         packet["local_horizontal"] = local
     if version == 15:
         packet["compare_horizontal"] = cold
+    if version == 16:
+        packet["thermal"] = thermal
     return packet
 
 

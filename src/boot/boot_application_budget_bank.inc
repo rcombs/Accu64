@@ -1,6 +1,7 @@
 /* Included in the diagnostic loader after calibration helpers. */
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 #include "scope_mailbox.h"
+#include "boot_thermal.h"
 #endif
 #define BOOT_BUDGET ((volatile struct accu_ipl3_budget *)ACCU_IPL3_BUDGET_ADDRESS)
 
@@ -175,13 +176,15 @@ static void boot_budget_enable(uint32_t enable, unsigned memory_size,
         const unsigned selector = selection[3];
         if (boot_local_horizontal_profile(selector))
             boot_local_horizontal_on_stack(selector, 0);
-        if (boot_compare_horizontal_profile(selector)) {
+        if (boot_compare_horizontal_profile(selector) || boot_thermal_profile(selector)) {
             /* The existing preclear sampler reuses the IMEM ledger. */
-            volatile uint32_t *const saved = (void *)CCH_SAVED;
+            volatile uint32_t *const saved = (void *)(boot_thermal_profile(selector) ? BTF_SAVED : CCH_SAVED);
             const volatile uint32_t *const live = (void *)CCH_TRACE;
             for (unsigned i = 0; i < sizeof(struct cch_report) / 4; ++i)
                 saved[i] = live[i];
         }
+        if (boot_thermal_profile(selector))
+            boot_local_horizontal_on_stack(selector, 0);
     }
 #endif
     if (accu_ipl3_preclear_profile(BOOT_BUDGET->profile) && !BDL_SAVED->flags)

@@ -291,9 +291,15 @@ static unsigned blh_capture(volatile struct blh_stage *s, bool reverse)
     return s->bad = bad;
 }
 
+#include "boot_thermal_ipl3.inc"
+
 __attribute__((far, noipa))
 void boot_local_horizontal_capture(unsigned profile, unsigned stage)
 {
+    if (boot_thermal_profile(profile)) {
+        btf_capture(profile, stage);
+        return;
+    }
     volatile struct blh_report *const p = (void *)BHE_SAVED;
     if (!stage) {
         volatile uint32_t *const clear = (void *)p;

@@ -118,6 +118,16 @@ bhe_bank:
     sw      $t7,4($a0)
     jr      $ra
      move   $v0,$v1
+    .balign 32
+    .globl bhe_wait
+bhe_wait:
+    /* Long gaps in the cold clock recorder run entirely from I-cache. */
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$a0
+    bltz    $t0,1b
+     nop
+    jr      $ra
+     nop
     .org bhe_runner+BHE_CODE_BYTES
     spa_register_body bhe_body
 

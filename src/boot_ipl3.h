@@ -60,6 +60,8 @@
 #define CCH_SLOTS 30
 #define CCH_CUTS (2 * CCH_SLOTS + 4)
 #define CCH_TAPS 18
+#define BTF_FORWARD 0x47
+#define BTF_REVERSE 0x48
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -87,6 +89,11 @@ _Static_assert(sizeof(struct cch_report) == 416 &&
 static inline int boot_compare_horizontal_profile(unsigned p)
 {
     return p == CCH_FORWARD || p == CCH_REVERSE;
+}
+
+static inline int boot_thermal_profile(unsigned p)
+{
+    return p == BTF_FORWARD || p == BTF_REVERSE;
 }
 
 struct accu_ipl3_count {
@@ -191,7 +198,7 @@ static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
-           profile - BHE_FORWARD <= CCH_REVERSE - BHE_FORWARD;
+           profile - BHE_FORWARD <= BTF_REVERSE - BHE_FORWARD;
 #else
     (void)profile;
     return 0;
