@@ -1031,6 +1031,50 @@ adjacent intervals from the physical cut.
 
 [Original-console qualification](qualification/boot.md#cold-compare-and-nop-near-a-horizontal-edge)
 
+### First-seconds CPU/VI clock windows
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold #1355
+`47` or `48` for BTF1. Count runs continuously from the first IPL3
+stamp. CP0 Count increments every second CPU clock. The scope retains
+the inherited VI program and leaves RI refresh under the ordinary loader.
+[VR4300 User’s Manual, §§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Before calibration, the CCH1 caller executes the SPA1 register body
+at `0xa4001800` with SP halted. Fifty openings cover one nominal
+horizontal period using an aim based on the current Count. The first
+observed inside stall centers a 30-cut refinement. Two separate
+openings give wider-offset references. The raw launch retains both possible
+Count halves. The IMEM runner and witness use registers and SP local
+memory during the pre-enable sweep. The surrounding setup reads RI.
+
+The first post-enable cluster runs before the preclear observer and
+the second follows the loader's final BANK observer. Six more start
+at elapsed 0.6, 1, 2, 4, 7 and 10 nominal seconds from the first
+retained IPL3 Count stamp. The long waits execute out of warmed I-cache.
+Each cluster brackets the BLH1 SP sweep with quiet RI.BANK cuts. The
+same six-phase DPC reads resolve the local CPU/RCP rotation, and the
+actual Count triplets check every SP opening. Selector `48` reverses
+the pre-enable and SP sweep directions. The guest checks acquisition,
+hardware context, early and late chronology and the established quiet
+timings. Oscillator estimates are observations.
+
+~~~sh
+python3 -B tools/check_boot_thermal.py mailbox.bin
+~~~
+
+The host reports local SP and BANK periods independently before
+comparing signed changes, offsets and shared-period solutions. Periods
+between windows are secants. A secant's range includes endpoint
+uncertainty and retains every whole-line separation compatible with
+the stated search range.
+Differences between successive secants give signed changes in average
+Count per VI tick. Each change shares the middle window's phase alias.
+The result retains raw BANK intervals and the independently calibrated
+read-shape model. Inherited horizontal timing defines the conversion
+to VI ticks. Individual oscillator frequencies, instantaneous
+curvature, time since relay closure and some whole-line separations
+remain unresolved.
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355

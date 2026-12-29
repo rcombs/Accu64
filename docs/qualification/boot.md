@@ -1062,6 +1062,36 @@ Exact ROMs, raw captures and projected brackets are retained in
 `Accu64Validation/runs/boot-compare-horizontal-cut-60ec5922b500-scoped/`.
 [Fixture and decoder](../boot.md#cold-compare-and-nop-near-a-horizontal-edge)
 
+#### First-seconds CPU/VI clock windows
+
+BTF1 selects #1355 `47` or `48` in Mode 2. The forward and reverse
+NTSC direct boots passed after approximately five seconds off following
+120 seconds of powered conditioning. The pre-calibration IMEM shots
+opened at 8.074–8.714 million Count. The first two post-enable groups
+cover 14.253–15.122 million and 27.400–28.271 million Count across the
+two boots. The final windows extend past 477 million Count. A forward
+repeat after 60.002–60.004 seconds off also passed. All eight post-enable
+groups on each boot recorded both inside-stall outcomes and passed
+their independent DPC rotation and quiet checks.
+
+Using the calibrated BANK response shape and the compatible SP solution,
+the change between the first two post-enable secants was
+−19.093…+60.087 ppb forward, −13.172…+58.405 ppb reverse and
+−27.367…+37.397 ppb on the longer-off repeat, relative to the nominal
+Count/VI ratio. All three shaped intervals include zero. The raw fits
+are wider. Later gaps retain multiple
+whole-line aliases within the declared period search. The pre-enable
+taps have wider phase uncertainty from the IMEM launch and lack a
+contemporaneous BANK transition. They remain useful as direct stall
+witnesses while automatic refresh is disabled.
+
+The addressed request SHA-256 is
+`21d93d8bbabdc713d553800308f87dfad2c623484c4114251804bc7f875452ac`.
+Exact ROMs, raw captures, power-control receipts and signed interval
+solutions are retained in
+`Accu64Validation/runs/boot-thermal-first-seconds-21d93d8bbabd-scoped/`.
+[Fixture and decoder](../boot.md#first-seconds-cpuvi-clock-windows)
+
 #### Held-out BCD1 serial grid transition
 
 Seven independent direct SummerCart64 cold boots passed #1355 on the
