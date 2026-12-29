@@ -85,6 +85,14 @@ def decode(data):
         if tap[6]:
             r["first_after_sw"] = [delta(t, tap[6]) for t in first]
             r["second_after_sw"] = [delta(t, tap[6]) for t in second]
+        if close and close[0]:
+            r["use_pc"] = r["first_pc"] + 4
+            r["first_close_pc"] = r["first_pc"] + 8
+            r["return_phase"] = (observed_phase + first_clocks) % 6 if observed_phase is not None else None
+            if (not cold and observed_phase is not None and delta(tap[6], phases[2]) == (9 + half) // 2
+                    and delta(first[0], tap[6]) == gap):
+                r["store_slot_phase"] = (observed_phase + 7) % 6
+                r["load_slot_phase"] = (observed_phase + 10 + 2 * gap) % 6 if port != "none" else None
         rows.append(r)
     group = dict(horizontal=h, leap=leap, period=period, ri=ri, base=base, origin=origin, flags=guard,
                  rates=rates, rows=rows, training=markers(data, marker_at, trained))

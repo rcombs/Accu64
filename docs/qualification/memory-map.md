@@ -5094,3 +5094,19 @@ The scoped original `116/117` and compact parameter-zero #1457 passed.
 
 [Exact ROMs, guard brackets, and native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/smt-refresh-guard-readback-37f081464a9e-scoped/README.md>)
 address handoff `37f081464a9e1b60aa6eb7cdd698dca6a769ae3edbc45506416bc3f931cce6f3`.
+
+#### SGR1 phase-matched readback timing
+
+Four reciprocal scouts agreed on the exact hot table.
+The two scored boots passed 240 visits and 192 exact grades.
+The phase-matched paused excess is 3–4 CPU clocks at zero gap,
+1–2 at one Count, and zero at gaps two through four.
+Zero-gap RI_SELECT and VI_WIDTH reproduce the RI_REFRESH
+timing contrast. The cold first-read phase remains observational.
+
+The same ROM passed the original `116/117` holdouts and compact
+#1457. The exact native packets retain correct register values and
+fail the hot ordering grade.
+
+[Exact ROMs, signed comparisons, and packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sgr-readback-ordering-grades-0a3c01f9a2a2-scoped/README.md>)
+address handoff `0a3c01f9a2a251031ba9b5bd5264e802d0a04e1bdc5e63930f9de79da5a1ea08`.
