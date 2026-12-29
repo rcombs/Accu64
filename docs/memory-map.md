@@ -3608,6 +3608,42 @@ The extant register-only and quiet checks still apply.
 
 [Console qualification](qualification/memory-map.md#smt1-taken-redirect-and-straight-turn-grade)
 
+#### Immediate SP load XOR
+
+SMT1 version 7 keeps the LW at `0xa4001830` and places the XOR
+at the following instruction, `0xa4001834`. The SW at
+`0xa400182c` or `0xa4001828` writes `0xa4001400`. The LW
+reads `0xa4001600` into `s4`. The independent XOR uses the
+same word preloaded in `t1`, and the dependent XOR uses `s4`.
+Both use the same second operand and write `s5`. The caller
+retains both result registers without adding an observer inside
+the measurement. The ROM checks those values, the complete body,
+both data neighborhoods, and the halted-SP and RI guards.
+
+| Edge age in CPU clocks | Adjacent SW/LW | One intervening ALU |
+| --- | --- | --- |
+| 386–427 | `106/107` | `108/109` |
+| 426–467 | `10a/10b` | `10c/10d` |
+| 466–507 | `10e/10f` | `110/111` |
+
+Each selector has an ALU sham and a SW-only control, plus both XOR
+operands with LW alone and with the mixed SW/LW pair. Reciprocal
+visits use the original DPC-relative opening and Count triplets,
+the same interior and end taps, all six quiet phases, and both
+automatic and paused refresh. Four enabled BANK witnesses enclose
+the edge independently of the SP-local accesses.
+
+The exact quiet increase for the dependent XOR is three CPU clocks
+in the adjacent mixed arm. The other quiet comparisons require
+equal times. The independent XOR keeps the straight IMEM turn
+grade. The dependent edge costs are retained against their own
+quiet visits. The decoder compares the complete closed BANK
+brackets and reports where the two XOR arms can be placed in the
+same slot. The timing predictions for the moved responses remain
+diagnostic.
+
+[Console qualification](qualification/memory-map.md#smt1-immediate-load-xor)
+
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
 ### Six-slot cartridge copy at a horizontal opportunity
