@@ -3,6 +3,8 @@
 enum {
     PUC_MAGIC = 0x50554331, /* PUC1 */
     PUC_CUTS = PUC_LAST_GAP / PUC_STEP + 2, PUC_PHASES = 2,
+    PUC_COMPACT_LINE = SOW_GUARD_BANK_PERIOD / PXR_BANK_SCALE,
+    PUC_COMPACT_LINES = 3, PUC_COMPACT_END_MARGIN = 128,
 };
 enum { PUC_WRITE_ONLY, PUC_READ_1536, PUC_READ_1792, PUC_IDLE_1536, PUC_IDLE_1792, PUC_ARMS };
 enum { PUC_CELLS = PUC_CUTS * PUC_PHASES * PUC_ARMS, PUC_ROWS = 2 * PUC_CELLS,
@@ -113,7 +115,7 @@ static bool puc_edge_seen(const volatile struct puc_edges *e, uint32_t start, ui
     return puc_edge_within(e, start, inherited_error, 8192);
 }
 
-static PUC_TEXT unsigned puc_check(const volatile struct puc_row *r, uint32_t inherited_error)
+static PUC_TEXT unsigned puc_check(const volatile struct puc_row *r, uint32_t inherited_error, bool compact)
 {
     const volatile struct puc_trace *const t = &r->trace;
     const bool store = r->arm < PUC_IDLE_1536;
@@ -138,13 +140,18 @@ static PUC_TEXT unsigned puc_check(const volatile struct puc_row *r, uint32_t in
                    puc_clocks(t->open, t->read_open) != 2 * (int)delay)))
         flags |= OWNER_SETUP;
     if (r->gap == PUC_SETTLED) {
-        /* Existing parked-NTSC line cadence is about 2979 Count.
-           Check that the realized issue clears the fourth refresh
-           opportunity and leaves the next one beyond store retirement. */
-        const int32_t begin = (int32_t)(t->open[0] - t->bank_hi) - 4 * 2979;
-        const int32_t end = (int32_t)(t->open[0] - t->bank_lo) - 4 * 2979;
+        /* The compact visit also keeps the settled dependent read
+           clear of the next BANK opportunity. The independent full
+           profiles retain their parked NTSC line and fourth-edge gate. */
+        const unsigned line = compact ? PUC_COMPACT_LINE : 2979;
+        const unsigned lines = compact ? PUC_COMPACT_LINES : 4;
+        const int32_t begin = (int32_t)(t->open[0] - t->bank_hi - lines * line);
+        const int32_t end = (int32_t)(t->open[0] - t->bank_lo - lines * line);
         if (!(t->bank_word & SIR_RI_ENABLE) || t->bank_hi - t->bank_lo > 96 ||
             begin < 160 || end > 640)
+            flags |= OWNER_SETUP;
+        if (compact && delay &&
+            t->read_close[2] - t->bank_lo > (lines + 1) * line - PUC_COMPACT_END_MARGIN)
             flags |= OWNER_SETUP;
     }
     const uint32_t word = store ? SI_POSTED_TAG : packet_word(1);
@@ -154,7 +161,7 @@ static PUC_TEXT unsigned puc_check(const volatile struct puc_row *r, uint32_t in
     return flags;
 }
 
-static PUC_TEXT bool puc_measure(volatile struct puc_row *r)
+static PUC_TEXT bool puc_measure(volatile struct puc_row *r, bool compact)
 {
     volatile struct si_scratch *const work = uncached_scratch();
     struct puc_trace *const live = (void *)ACCU_SCRATCH(si_upload_trace);
@@ -191,7 +198,7 @@ static PUC_TEXT bool puc_measure(volatile struct puc_row *r)
         ;
     r->settled_status = si[SI_STATUS];
     r->settled_mi = *mi_irq;
-    r->flags |= puc_check(r, inherited_error);
+    r->flags |= puc_check(r, inherited_error, compact);
     return !(r->flags & OWNER_DIRECT);
 }
 
@@ -349,7 +356,7 @@ static PUC_TEXT void puc_collect(volatile struct puc_header *h, volatile struct 
         r->gap = cut < last_cut ? cut * PUC_STEP : PUC_SETTLED;
         r->phase = cell / PUC_ARMS % PUC_PHASES * (PUC_EPOCH / 2);
         r->arm = cell % PUC_ARMS;
-        const bool done = puc_measure(r);
+        const bool done = puc_measure(r, compact);
         h->flags |= r->flags;
         if (!done)
             break;
@@ -368,8 +375,20 @@ static PUC_TEXT unsigned puc_run_compact(void)
     volatile struct puc_compact_packet *const p = UncachedAddr(work);
     puc_compact_recent = p;
     const uint32_t start = count_now();
-    if (puc_install(&p->header, 0, PUC_COMPACT_ROWS))
-        puc_collect(&p->header, p->rows);
+    if (puc_install(&p->header, 0, PUC_COMPACT_ROWS)) {
+        struct refresh_vi_horizontal saved;
+        refresh_vi_match_ntsc(&saved, SOW_GUARD_TOTAL);
+        const uint32_t changed = refresh_count();
+        while (refresh_count() - changed < TICKS_FROM_US(180)) {}
+        if (refresh_read(0xa440001cu) == SOW_GUARD_TOTAL &&
+            refresh_read(0xa4400020u) == (SOW_GUARD_TOTAL << 16 | SOW_GUARD_TOTAL))
+            puc_collect(&p->header, p->rows);
+        else
+            p->header.flags |= OWNER_SETUP;
+        refresh_vi_restore_horizontal(&saved);
+        const uint32_t restored = refresh_count();
+        while (refresh_count() - restored < TICKS_FROM_US(180)) {}
+    }
     p->header.elapsed = count_now() - start;
     return p->header.flags;
 }
