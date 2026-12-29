@@ -4645,3 +4645,55 @@ completion.
 The addressed request SHA-256 is
 `def675f59f7bc2b9cec6a4fe79ba1df1c0d0f3ac815bde8a58d1fd8b24346858`.
 [Exact ROMs, raw packets, and per-visit apertures](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cached-horizontal-read-def675f59f7b-scoped/README.md>)
+
+## SMT1 posted SP write-to-read turnaround
+
+[Fixture and selectors](../memory-map.md#posted-sp-stores-followed-by-reads-at-one-horizontal-opportunity)
+
+The first late reverse capture placed the post-group Count tap at
+slot 22. At requested age 720, phase 4, with restoration paused,
+the ALU tap arrived one Count late while terminal Count and the
+outer triplets retained their expected duration. The fitted edge
+was 718.5–720.5 CPU clocks after opening. Moving the tap to slot 24
+kept its instruction fetch clear of the sweep. The fixed ROM passed
+the overlapping edge aperture at that opening, preserving the
+465-Count terminal and 1,234-clock outer duration. The first ROM,
+failing packet and previous passing windows are retained.
+
+The revised scope passed all 5,760 visits on ten independent
+direct-SC64 NTSC Expansion Pak boots. The longest pause through
+restoration was 23,310 Count. The edge-free store, read and combined
+arms added exactly 18, 54 and 72 CPU clocks. Each arm had 0 or 3
+extra clocks across the edge above its matching quiet cost.
+
+| Comparison in a common closed RCP slot | −6 clocks | −3 clocks | 0 clocks | +3 clocks | +6 clocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four arms at equal openings | 0 | 4 | 61 | 0 | 1 |
+| Four arms translated after the first store | 1 | 3 | 20 | 6 | 0 |
+| Mixed arm shifted by 18, minus read-only | 0 | 6 | 151 | 2 | 0 |
+| Four arms translated after the store pair | 0 | 0 | 33 | 0 | 0 |
+| Four arms translated after the first read | 0 | 0 | 37 | 0 | 0 |
+| Mixed arm shifted by 54, minus store-only | 0 | 10 | 113 | 8 | 0 |
+| Four arms translated after both pairs | 0 | 0 | 25 | 0 | 0 |
+
+In the earliest repeated difference after the 18-clock translation,
+the read-only arm requested age 423 and added three clocks, while
+the mixed arm requested 441 and added zero. Both captures used
+phase 1 with restoration paused. The translated four-visit
+intersection is `[289789/686, 93361/221]` CPU clocks from opening.
+The forward intervals fit slot 281, while the reverse intervals
+include a boundary. The candidate remains diagnostic. The two
+read comparisons with overlapping closed slots across both orders
+have zero difference under this translation.
+
+At equal requested age 541, the store-only arm added three clocks
+and the mixed arm added zero in both orders. The four BANK brackets
+share slot 360 and intersect at `[1081/2, 434375/803]` CPU clocks.
+This comparison uses the actual equal edge age, before adjusting
+for the different instruction history. The full set of translated
+comparisons shows how much of that difference follows elapsed
+quiet service. Exact request and return stages remain unresolved.
+
+The addressed request SHA-256 is
+`424d8ad0322f75f0ff8998af84dcc5ac95748b7fef50462330752526ef1f929f`.
+[Exact ROMs and per-visit signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-mixed-turn-424d8ad0322f-scoped/README.md>)

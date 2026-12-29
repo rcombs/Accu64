@@ -125,7 +125,7 @@ def comparisons(packets):
     # a timestamp of any individual fetch, data request or return.
     views = (
         ("equal-opening", (0, 1, 2, 3), (0, 0, 0, 0)),
-        ("store-turn-before-reads", (1, 3), (0, 0)),
+        ("mixed-minus-stores-at-equal-opening", (1, 3), (0, 0)),
         ("after-first-store", (0, 1, 2, 3), (0, 9, 0, 9)),
         ("read-turn-after-stores", (2, 3), (0, COSTS[1])),
         ("after-store-pair", (0, 1, 2, 3), (0, COSTS[1], 0, COSTS[1])),

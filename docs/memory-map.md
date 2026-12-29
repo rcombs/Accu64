@@ -3438,6 +3438,56 @@ python3 -B tools/check_ifetch_sp_cached_horizontal.py --check forward/mailbox.bi
 
 [Console qualification](qualification/memory-map.md#chr1-cached-cpu-read-at-a-horizontal-opportunity)
 
+### Posted SP stores followed by reads at one horizontal opportunity
+
+SMT1 #1457 combines [the SRI1 order](#paired-cpu-stores-followed-by-paired-reads-in-halted-imem)
+with SPL1's halted IMEM caller at `0xa4001800`. The SWs occupy
+slots 10 and 12, and the LWs occupy slots 15 and 16. The supplied
+address registers and ALU slots stay fixed. The two stores target
+`0xa4001400/0xa4001404`, and the two loads read
+`0xa4001600/0xa4001604`. All arms use the same executable placement
+and staged values. The store and load pairs are enabled independently.
+The load results remain in registers through the closing triplet.
+The guest checks both results, both aligned pairs and their canaries,
+and the entire CPU image after restoration.
+
+| Selectors, forward and reverse | Requested edge age in CPU clocks from opening |
+| --- | ---: |
+| `bc/bd` | 416–481 |
+| `be/bf` | 476–541 |
+| `c0/c1` | 536–601 |
+| `c2/c3` | 596–661 |
+| `c4/c5` | 656–721 |
+
+The interior Count taps at slots 8 and 24 straddle the sweep.
+H_SYNC and both LEAP fields are 2047. Scanout and the other RCP
+requesters stay quiet. The DPC reference and Count triplets verify
+the opening phase. The independent ROS1 training and per-visit BANK
+witnesses enclose one edge. Both restoration settings use the same
+guard, and every arm measures an edge-free control at each phase.
+The ROM checks the 18-clock store, 54-clock read and 72-clock
+combined quiet increments, and checks the ordinary fetch prediction
+in ALU visits with a resolved edge.
+
+The decoder subtracts the exact quiet cost of each arm. It compares
+equal openings and independently fitted intervals translated by the
+quiet costs accumulated at different points in the group. Each signed
+closed-slot comparison requires an overlapping translated interval.
+The raw and translated intervals also retain sub-slot ambiguity.
+The translations are control hypotheses for instruction and data
+service, and the sampler observes the entire body through closure.
+[VR4300 Write Buffer §4.9](https://hack64.net/docs/VR43XX.pdf#page=119) ·
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smt-forward.z64 1457 be
+python3 -B tools/scope_mailbox.py select accu64.z64 smt-reverse.z64 1457 bf
+python3 -B tools/check_ifetch_sp_pause_turn.py --check forward/mailbox.bin reverse/mailbox.bin
+python3 -B tools/check_ifetch_sp_pause_turn.py --compare forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
