@@ -117,7 +117,8 @@ static volatile uint32_t *const paced_vi = (void *)0xa4400000;
 static volatile uint32_t *const paced_ai = (void *)0xa4500000;
 static uint32_t paced_saved_vi[14], paced_saved_sr;
 static bool paced_inflight;
-/* Keep the capture log after the timed bus buffers. */
+/* Keep the retained copy out of the offer and polling path. */
+ACCU_SCRATCH_CHECK(timed_trace, sizeof(struct rdp_vi_trace), 16);
 static struct rdp_vi_trace paced_traces[2]
     __attribute__((section(".gnu.linkonce.b.accu64_paced_traces")));
 static const struct rdp_vi_trace *paced_trace(unsigned id)
@@ -313,13 +314,12 @@ static int32_t paced_latency2(const struct rdp_vi_sample *s)
     return (int32_t)(s->dp.lo + s->dp.hi) - (int32_t)(end->lo + end->hi);
 }
 
-static void paced_case(struct accu_result *result, unsigned phase)
+static void paced_measure(struct accu_result *result, unsigned phase, struct rdp_vi_trace *trace)
 {
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
         0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
-    struct rdp_vi_trace *trace = &paced_traces[phase];
     *trace = (struct rdp_vi_trace){
         .halfline = phase ? 416 : 192,
         .source = (uintptr_t)timed_commands & 0x1fffffffu,
@@ -399,6 +399,16 @@ static void paced_case(struct accu_result *result, unsigned phase)
         const int32_t contrast = paced_latency2(&pair[1]) - paced_latency2(&pair[0]);
         accu_timing_check(result, 2 * contrast, bounds.lower, bounds.upper);
     }
+}
+
+static void paced_case(struct accu_result *result, unsigned phase)
+{
+    /* Keep all eight samples at fixed D-cache indices through grading.
+     * Writing directly to the retained array can alias the guarded stack
+     * and change the measured FullSync latency. */
+    struct rdp_vi_trace *const trace = (void *)ACCU_SCRATCH(timed_trace);
+    paced_measure(result, phase, trace);
+    paced_traces[phase] = *trace;
 }
 
 static void paced_192(struct accu_result *r) { paced_case(r, 0); }

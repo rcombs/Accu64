@@ -530,6 +530,9 @@ ACCU_SCRATCH_BEFORE(beam_counter_scanout, beam_counter_source);
 /* FullSync and second-retrace tests use the color surface across the
  * 2 MiB boundary, with the same offsets within each MiB as calibration. */
 enum {
+    /* The paced trace and the retrace workspaces are separate tests.
+     * Keep the former's calibrated 0x250 D-cache index off the stack. */
+    ACCU_timed_trace_OFFSET = 0x08250, ACCU_timed_trace_BYTES = 0x410,
     ACCU_timed_scanout_OFFSET = 0x2ed80, ACCU_timed_scanout_BYTES = 0x25800,
     ACCU_timed_pixels_OFFSET = 0x54580, ACCU_timed_pixels_BYTES = 0x25800,
     ACCU_timed_commands_OFFSET = 0x79d80, ACCU_timed_commands_BYTES = 0xe8,
@@ -548,6 +551,7 @@ enum {
     ACCU_triple_replacement_code_BYTES = ACCU_TRIPLE_REPLACEMENT_CODE_BYTES,
     ACCU_fill_geometry_far_OFFSET = 0x8ed80, ACCU_fill_geometry_far_BYTES = ACCU_timed_scanout_BYTES,
 };
+ACCU_SCRATCH_BEFORE(timed_trace, timed_scanout);
 ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);
 ACCU_SCRATCH_BEFORE(timed_pixels, timed_commands);
 ACCU_SCRATCH_BEFORE(timed_commands, retrace_commands);
