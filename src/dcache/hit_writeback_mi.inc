@@ -4,6 +4,7 @@ enum { DVR_PUBLICATION_FORWARD = 8, DVR_PUBLICATION_REVERSE = 9 };
 enum { MWR_FORWARD = 10, MWR_REVERSE = 11 };
 enum { DVR_RELEASE_FORWARD = 0x0c, DVR_RELEASE_REVERSE = 0x0d };
 enum { DVR_REGISTER_FORWARD = 0x20, DVR_REGISTER_REVERSE = 0x21 };
+enum { DVR_CONT_FORWARD = 0x22, DVR_CONT_REVERSE = 0x23, DVR_THIRD_FORWARD = 0x24, DVR_THIRD_REVERSE = 0x25 };
 static void dvr_run(struct accu_result *result, unsigned profile);
 static void dvr_publication_run(struct accu_result *result, unsigned profile);
 static bool dvr_default(struct accu_result *result);
@@ -328,7 +329,7 @@ static void mwb_run(struct accu_result *result)
     }
     if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE ||
         profile == DVR_RELEASE_FORWARD || profile == DVR_RELEASE_REVERSE ||
-        profile == DVR_REGISTER_FORWARD || profile == DVR_REGISTER_REVERSE) {
+        (profile >= DVR_REGISTER_FORWARD && profile <= DVR_THIRD_REVERSE)) {
         dvr_publication_run(result, profile);
         return;
     }
@@ -404,6 +405,8 @@ static const struct accu_parameter_range mwb_ranges[] = {
     {MWR_FORWARD, MWR_REVERSE, 1, "Writeback return paths"},
     {DVR_RELEASE_FORWARD, DVR_RELEASE_REVERSE, 1, "SP local memory and DMA BUSY release"},
     {DVR_REGISTER_FORWARD, DVR_REGISTER_REVERSE, 1, "SP DMA cursor and register returns"},
+    {DVR_CONT_FORWARD, DVR_CONT_REVERSE, 1, "Second SP DMA parcel and register returns"},
+    {DVR_THIRD_FORWARD, DVR_THIRD_REVERSE, 1, "Third SP DMA parcel and register returns"},
 };
 static const struct accu_parameters mwb_parameters = {
     .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,

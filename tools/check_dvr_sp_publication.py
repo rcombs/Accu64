@@ -22,11 +22,16 @@ RELEASE_GAPS = ((1, *range(43, 57), 160), (1, *range(70, 81), 160),
                 (1, *range(49, 57), 160))
 REGISTER_GAPS = (1, *range(5, 15), *range(20, 28), 160)
 REGISTER_PAGE_GAPS = (22, 23, 160)
-SHAPES = ("dry-128", "dry-256", "dma-128", "dma-256", "other-page-128", "split-256", "next-page-256")
+SECOND_GAPS = (1, *range(19, 47), 160)
+SECOND_CONTROLS = (1, 19, 22, 23, 26, 27, 32, 40, 46, 160)
+SECOND_PAGES = (*range(21, 33), 160)
+THIRD_GAPS = (1, *range(21, 34), *range(46, 76), 160)
+SHAPES = ("dry-128", "dry-256", "dma-128", "dma-256", "other-page-128", "split-256", "next-page-256", "dma-384")
 TAPS = ("dram", "mem", "busy", "rd-len", "first", "last", "issue-cut")
 ALL_TAPS = (*TAPS, "status", "imem", "vi-width", "mi-version")
 RELEASE_TAPS = (2, 7, 4, 5, 8, 6)
 REGISTER_TAPS = (0, 7, 9, 10, 6)
+CONTINUATION_TAPS = (0, 9, 10, 6)
 FIELDS = """shape gap phase tap flags edge_lo edge_hi ri gate0 gate1 gate2 offer0 offer1
             close0 close1 close2 value prime issue read_clocks before_len end_status end_dram
             end_mem end_len end_ri drain_lo drain_hi""".split()
@@ -48,7 +53,11 @@ def stamp_offsets(r):
     return offer, close
 
 
-def grid(version):
+def grid(version, profile=0):
+    if version == 8:
+        if profile in (0x24, 0x25):
+            return (THIRD_GAPS, (), (), (), (), (), (), THIRD_GAPS), CONTINUATION_TAPS
+        return (SECOND_GAPS, (), SECOND_CONTROLS, SECOND_GAPS, (), SECOND_PAGES, SECOND_PAGES, ()), CONTINUATION_TAPS
     if version == 7:
         return (REGISTER_GAPS, (), REGISTER_GAPS, REGISTER_GAPS, (),
                 REGISTER_PAGE_GAPS, REGISTER_PAGE_GAPS), REGISTER_TAPS
@@ -66,13 +75,14 @@ def decode(data):
     h = HEADER.unpack_from(data)
     (magic, version, stride, profile, count, expected, flags, ticks, origin, pc, source, local,
      other_source, gate_pc, max_bytes, _) = h[:16]
-    profiles = {4: (8, 9), 5: (8, 9), 6: (12, 13), 7: (0x20, 0x21)}
-    if ((magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, 256)
+    profiles = {4: (8, 9), 5: (8, 9), 6: (12, 13), 7: (0x20, 0x21), 8: (0x22, 0x23, 0x24, 0x25)}
+    size = 384 if profile in (0x24, 0x25) else 256
+    if ((magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, size)
             or profile not in profiles.get(version, ())):
         raise ValueError("unknown DVR1 SP publication layout")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2680, profile, 0):
         raise ValueError("DVR1 SP publication selection mismatch")
-    cuts, taps = grid(version)
+    cuts, taps = grid(version, profile)
     reverse = profile & 1
     schedule = [(shape, *cell) for shape, gaps in enumerate(cuts)
                 for cell in product(gaps, range(6), taps)]
@@ -88,7 +98,7 @@ def decode(data):
         r = dict(zip(FIELDS, words, strict=True))
         if version >= 5:
             r["before_dram"], r["before_mem"] = r.pop("drain_lo"), r.pop("drain_hi")
-        if version == 7:
+        if version >= 7:
             r["bad_tags"] = r.pop("before_mem")
             if r["tap"] != 6:
                 r["excess"] = (r.pop("before_len") ^ 0x80000000) - 0x80000000
@@ -104,7 +114,7 @@ def decode(data):
         rows.append(r)
 
     if not flags:
-        if version == 7 and h[23] != h[31]:
+        if version >= 7 and h[23] != h[31]:
             raise ValueError("DVR1 register pending state changed")
         for i in range(0, len(rows), len(taps)):
             group = rows[i:i + len(taps)]
@@ -114,7 +124,7 @@ def decode(data):
             if elapsed(cut["close0"], cut["value"]) != 1 or any(r["issue"] != issue or
                     r["read_clocks"] != r["stamp_offsets"][1] - r["stamp_offsets"][0] - issue for r in group):
                 raise ValueError(f"DVR1 issue/return reconstruction mismatch at row {i}")
-        if version == 7:
+        if version >= 7:
             fields = ("gap", "phase", "tap")
             dry = {tuple(r[k] for k in fields): r for r in rows if r["shape"] == "dry-128"}
             for r in rows:
@@ -127,7 +137,7 @@ def decode(data):
                 elapsed=ticks, origin=origin, read_pc=pc, gate_pc=gate_pc, source=source, local=local,
                 other_source=other_source, bus=h[16:], mailbox=mailbox, rows=rows,
                 **({"idle_status": h[15]} if version == 6 else {"vi_width": h[15], "pending": (h[23], h[31])}
-                   if version == 7 else {}))
+                   if version >= 7 else {}))
 
 
 def release_edges(packet):
@@ -165,9 +175,30 @@ def release_edges(packet):
     return edges
 
 
+def continuation_edges(packet):
+    groups = defaultdict(dict)
+    for row in packet["rows"]:
+        if row["shape"] != "dry-128" and row["tap"] != "issue-cut" and 19 <= row["gap"] <= 75:
+            groups[row["shape"], row["phase"], row["tap"]][row["gap"]] = row
+    edges = []
+    for (shape, phase, tap), cuts in sorted(groups.items()):
+        cursor = []
+        latency = []
+        for gap, row in sorted(cuts.items()):
+            before = cuts.get(gap - 1)
+            if before is None:
+                continue
+            if tap == "dram" and before["observed"] != row["observed"]:
+                cursor.append((gap, before["observed"], row["observed"]))
+            if bool(before["excess"]) != bool(row["excess"]):
+                latency.append((gap, before["excess"], row["excess"]))
+        edges.append(dict(shape=shape, phase=phase, tap=tap, cursor=cursor, latency=latency))
+    return edges
+
+
 def check_reciprocal(forward, reverse):
     profiles = forward["profile"], reverse["profile"]
-    if profiles not in ((12, 13), (0x20, 0x21)):
+    if profiles not in ((12, 13), (0x20, 0x21), (0x22, 0x23), (0x24, 0x25)):
         raise ValueError("Expected reciprocal DVR1 selectors")
     if (forward["complete"], reverse["complete"]) != (forward["expected"], reverse["expected"]):
         raise ValueError("Incomplete DVR1 release traversal")
@@ -177,6 +208,9 @@ def check_reciprocal(forward, reverse):
                 max(a["age"][0], b["age"][0]) > min(a["age"][1], b["age"][1])):
             case = tuple(a[k] for k in fields[:4])
             raise ValueError(f"DVR1 reciprocal release mismatch at {case}")
+        if forward["version"] == 8 and not a["shape"].startswith("dry"):
+            if any(a[k] != b[k] for k in ("end_dram", "end_mem", "end_len")):
+                raise ValueError("DVR1 reciprocal terminal cursor or length mismatch")
 
 
 check_release_reciprocal = check_reciprocal
@@ -198,7 +232,7 @@ def summary(packet):
 
     print(f'#{packet["id"]}/{packet["profile"]}: {packet["complete"]}/{packet["expected"]}, flags {packet["flags"]:#x}, '
           f'DPC origin {packet["origin"]:#x}, tap {packet["read_pc"]:#x}')
-    cuts, taps = grid(packet["version"])
+    cuts, taps = grid(packet["version"], packet["profile"])
     names = [ALL_TAPS[tap] for tap in taps[:-1]]
     print("shape             gap  issue   " + " ".join(f"{name + ' (clocks)':<21}" for name in names))
     for shape, gaps in zip(SHAPES[:len(cuts)], cuts, strict=True):
@@ -220,6 +254,10 @@ def summary(packet):
             cut = [str(edge.get(k)) if edge.get(k) is not None else "-"
                    for k in ("first_changed", "first_settled", "first_idle")]
             print(f"{edge['shape']:<16} {edge['phase']:5} {edge['tap']:<6}  " + "  ".join(f"{n:>7}" for n in cut))
+    if packet["version"] == 8:
+        for edge in packet["edges"]:
+            print(edge["shape"], edge["phase"], edge["tap"], "cursor edges", edge["cursor"],
+                  "latency edges", edge["latency"])
 
 
 def main():
@@ -233,6 +271,8 @@ def main():
         packet = decode(args.packet.read_bytes())
         if packet["version"] == 6:
             packet["edges"] = release_edges(packet)
+        if packet["version"] == 8:
+            packet["edges"] = continuation_edges(packet)
         if args.reciprocal:
             check_reciprocal(packet, decode(args.reciprocal.read_bytes()))
         if args.json:
@@ -241,7 +281,7 @@ def main():
             summary(packet)
         mailbox = packet["mailbox"]
         if args.check and (packet["flags"] or packet["expected"] != packet["complete"] or
-                           any(not row["matched"] for row in packet.get("edges", ())) or
+                           (packet["version"] == 6 and any(not row["matched"] for row in packet["edges"])) or
                            (mailbox and not passing_result(mailbox["result"]))):
             raise ValueError("DVR1 SP publication did not pass")
     except (OSError, ValueError) as error:

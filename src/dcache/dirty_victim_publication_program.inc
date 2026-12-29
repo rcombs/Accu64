@@ -1,9 +1,10 @@
     .section .rodata.dirty_victim_publication,"a",@progbits
     .balign 32
-    .globl dvr_pub_image,dvr_pub_gate,dvr_pub_read,dvr_pub_end
+    .globl dvr_pub_image,dvr_pub_gate,dvr_pub_head_end,dvr_pub_read,dvr_pub_end
     .globl dvr_pub_return,dvr_pub_audit
 dvr_pub_image:
-    b       .Lpub_prepare
+    /* Branch to the tail at its installed PC after the NOP runway. */
+    .word   0x10000000 | (((DVR_DEMAND + .Lpub_prepare-dvr_pub_read-4) / 4) & 0xffff)
      nop
 .Lpub_runway:
     .space  20,0
@@ -21,9 +22,9 @@ dvr_pub_image:
     nop
 dvr_pub_gate:
     mfc0    $t7,$9
-    /* Runtime installation places two Count reads before the one SW
-       to SP_RD_LEN. The closest SW can occupy the slot before the LW. */
-    .org dvr_pub_image+DVR_DEMAND
+dvr_pub_head_end:
+    /* Installation fills the NOP runway through the fixed demand PC. */
+    .balign 32
 dvr_pub_read:
     lw      $v0,0($s1)
     or      $v0,$v0,$zero
@@ -75,7 +76,7 @@ dvr_pub_return:
     lw      $s3,DVR_PUB_PLAN_PRIME($a1)
     lui     $s5,0xa404
     li      $t0,HCM_CODE
-    addiu   $t1,$t0,dvr_pub_end-dvr_pub_image
+    addiu   $t1,$t0,DVR_DEMAND+dvr_pub_end-dvr_pub_read
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
