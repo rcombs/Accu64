@@ -3602,6 +3602,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cwh-forward.z64 1457 da
 python3 -B tools/check_ifetch_sp_cart_horizontal.py --check quiet/mailbox.bin forward/mailbox.bin
 ```
 
+[Console qualification](qualification/memory-map.md#cwh1-six-slot-cartridge-copy)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the

@@ -4669,6 +4669,42 @@ The addressed request SHA-256 is
 `942ba0080b15aa2cacf8171ae04023375a48e1e2fc8b6647a108d9de70a5954f`.
 [ROMs, raw packets, and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cached-horizontal-grade-942ba0080b15-scoped/README.md>)
 
+## CWH1 six-slot cartridge copy
+
+[Fixture and selectors](../memory-map.md#six-slot-cartridge-copy-at-a-horizontal-opportunity)
+
+The reciprocal quiet captures measured 180, 393, 183 and 399 CPU
+clocks per trip for ALU, cartridge-LW, DMEM-SW and copy. All three
+lengths agreed. Six trips from cartridge addresses `0x1032a000`,
+`0x1032a1d4` and `0x1032a1f4` had the same quiet costs. The last
+case crossed the page at `0x1032a200` on the fourth load.
+
+The twelve reciprocal sweep captures returned MATCH for 6,816
+visits on direct-SC64 NTSC hardware. Eight active or quiet captures
+used the final ROM, and six used the earlier, wider scorer.
+Applying the final gate to all 5,664 measured crossings yields
+2,544 single-cost and 617 ambiguous ROM scores. The other 2,503
+retain diagnostic timings. The fractional BANK fit excludes zero
+observations within the final supported windows.
+
+Both read-bearing arms showed +3 clocks around relative slot 150,
+ahead of the ordinary successor-fetch windows at slot 162. The
+reciprocal mid-trip controls also saw +3 at relative slots 130–131,
+earlier in the cartridge interval. The DMEM-SW arm saw 23 diagnostic
+six-clock delays around its posted-store handoff, and the copy arm
+showed three-clock delays around the transition to the next LW.
+The raw phase records distinguish these timings from the quiet
+399-clock slope. The cartridge request and return edges themselves
+remain unresolved by this sampler.
+
+The final SAC1 holdout passed all 312 visits. Compact #1457 reported
+MATCH in 15,793.398 ms. The archive retains the wider-model
+counterexamples, exact ROMs and projections.
+
+The addressed request SHA-256 is
+`e98d8de9cbc901d361ef13846d8662da927c76275f5dd429e0d9b4f355aa3f5b`.
+[Console receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cart-copy-horizontal-e98d8de9cbc9-scoped/README.md>)
+
 ## SMT1 posted SP write-to-read turnaround
 
 [Fixture and selectors](../memory-map.md#posted-sp-stores-followed-by-reads-at-one-horizontal-opportunity)
