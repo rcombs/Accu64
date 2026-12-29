@@ -87,8 +87,8 @@ pda_image:
     sw      $t7,PDA_GUARD($a0)
     subu    $s5,$t1,$s4
     addiu   $s5,$s5,-1
-    addu    $s7,$s7,$s4
-    addiu   $s7,$s7,PDA_FIRST
+    bal     .Lfirst_grid
+     addiu  $s7,$s7,PDA_FIRST
     move    $v0,$s7
     bal     .Lgate
      move   $v1,$s5
@@ -155,6 +155,27 @@ pda_image:
     ld      $s6,PDA_SAVE+56($a0)
     ld      $s7,PDA_SAVE+64($a0)
     ld      $fp,PDA_SAVE+72($a0)
+    jr      $ra
+     nop
+
+    /* Keep all visits on the first guard's serial grid. A later
+       dependent return can move within one 48-Count period without
+       moving that grid. Keep its raw taps and align the offer. */
+.Lfirst_grid:
+    lw      $t0,PDA_GRID_VALID($a0)
+    beqz    $t0,.Lfirst_ready
+     addu   $s7,$s7,$s4
+    lw      $t0,PDA_GRID_COUNT($a0)
+    lw      $s5,PDA_GRID_HALF($a0)
+    subu    $t0,$s4,$t0
+    ori     $t1,$zero,PDA_SERIAL_PERIOD
+    divu    $zero,$t0,$t1
+    mfhi    $t0
+    sltiu   $t1,$t0,PDA_SERIAL_PERIOD/2
+    bnez    $t1,.Lfirst_ready
+     subu   $s7,$s7,$t0
+    addiu   $s7,$s7,PDA_SERIAL_PERIOD
+.Lfirst_ready:
     jr      $ra
      nop
     .balign 32

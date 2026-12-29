@@ -43,6 +43,7 @@ struct pda_live {
     _Alignas(16) uint64_t saved[10];
     uint32_t after_address, after_age;
     struct pda_slot after;
+    uint32_t grid_count, grid_half, grid_valid;
 };
 struct pda_plan {
     uint16_t age, after_age;
@@ -82,6 +83,9 @@ _Static_assert(offsetof(struct pda_live, reference) == PDA_REF &&
                offsetof(struct pda_live, saved) == PDA_SAVE &&
                offsetof(struct pda_live, after_address) == PDA_AFTER_ADDRESS &&
                offsetof(struct pda_live, after) == PDA_SLOT_2 &&
+               offsetof(struct pda_live, grid_count) == PDA_GRID_COUNT &&
+               offsetof(struct pda_live, grid_half) == PDA_GRID_HALF &&
+               offsetof(struct pda_live, grid_valid) == PDA_GRID_VALID &&
                offsetof(struct pda_slot, value) == PDA_SLOT_VALUE &&
                offsetof(struct pda_slot, close) == PDA_SLOT_CLOSE &&
                sizeof(struct pda_live) == PDA_BYTES && sizeof PDA_LIVE <= ACCU_cache_pressure_live_BYTES &&
@@ -205,14 +209,18 @@ static bool pda_separation(const struct pda_slot *a, const struct pda_slot *b, u
         offset >= age && (offset - age) % PDA_SERIAL_PERIOD == 0;
 }
 
-static PDA_TEXT unsigned pda_phase(const struct pda_row *r)
+static PDA_TEXT unsigned pda_phase(const struct pda_row *r, const uint32_t grid[3])
 {
     if (r->guard != pda_word(PDA_GUARD_WORD, false) || !pda_taps(r->reference))
         return PDA_PHASE_ERROR;
     const struct pda_slot *a = &r->slot[0];
+    const unsigned target = PDA_FIRST + r->phase;
+    const unsigned offset = (r->reference[0] - grid[0]) % PDA_SERIAL_PERIOD;
+    const int32_t correction = offset < PDA_SERIAL_PERIOD / 2 ? -(int32_t)offset :
+                               PDA_SERIAL_PERIOD - (int32_t)offset;
     if (!pda_taps(a->open) || !pda_taps(a->close) ||
-        a->open[0] - r->reference[0] != PDA_FIRST + r->phase ||
-        pda_half(a->open) != pda_half(r->reference))
+        a->open[0] != r->reference[0] + target + correction ||
+        pda_half(a->open) != pda_half(grid))
         return PDA_PHASE_ERROR;
     if (!r->held) {
         const struct pda_slot *b = &r->slot[1];
@@ -300,7 +308,7 @@ static PDA_TEXT unsigned pda_payload(struct pda_row *r, unsigned dma)
     return (r->pif_bad || r->ram_bad ? PDA_DATA_ERROR : 0) | (r->guard_bad ? PDA_GUARDS : 0);
 }
 
-static PDA_TEXT void pda_visit(struct pda_row *r)
+static PDA_TEXT void pda_visit(struct pda_row *r, const uint32_t grid[3])
 {
     if (!pda_stage(r)) {
         r->flags = PDA_SETUP;
@@ -314,6 +322,11 @@ static PDA_TEXT void pda_visit(struct pda_row *r)
         return;
     }
 
+    if (grid) {
+        PDA_LIVE.grid_count = grid[0];
+        PDA_LIVE.grid_half = pda_half(grid);
+        PDA_LIVE.grid_valid = 1;
+    }
     const unsigned error = ((unsigned (*)(struct pda_live *))(uintptr_t)PDA_CODE)(&PDA_LIVE);
     memcpy(r->reference, PDA_LIVE.reference, sizeof r->reference);
     r->guard = PDA_LIVE.guard;
@@ -325,7 +338,7 @@ static PDA_TEXT void pda_visit(struct pda_row *r)
         r->flags = PDA_SETUP;
         return;
     }
-    r->flags = pda_phase(r);
+    r->flags = pda_phase(r, grid ? grid : r->reference);
     const unsigned dma = pda_dma_action(r);
     const bool expected_irq = dma != PDA_IDLE || r->first == PDA_SW || r->second == PDA_SW;
     if (expected_irq && !wait_completion()) {
@@ -730,9 +743,9 @@ static PDA_TEXT void pda_run(struct accu_result *result, bool turnaround)
         *r = (struct pda_row){.age = a->age, .first = a->first, .second = a->second,
             .geometry = a->geometry, .phase = a->phase, .after_action = a->after,
             .after_age = a->after_age, .after_geometry = a->after_geometry};
-        pda_visit(r);
+        pda_visit(r, i ? PDA_REPORT.rows[0].reference : NULL);
         PDA_REPORT.flags |= r->flags;
-        if (r->flags & PDA_SETUP)
+        if (r->flags & PDA_SETUP || (!i && r->flags & PDA_PHASE_ERROR))
             break;
     }
     pda_check_early_reads();
