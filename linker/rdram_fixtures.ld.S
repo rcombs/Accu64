@@ -36,6 +36,14 @@ SECTIONS {
         accu_original_opaque = .;
         . += ACCU_ORIGINAL_OPAQUE_BYTES;
     } :main
+    /* Use the alignment gap before resident BSS for the overlay catalog.
+     * Its size grows with the catalog and otherwise competes with the
+     * retained boot packet at the bottom of the guarded test stack. */
+    .accu64_overlay_directory (ACCU_ORIGINAL_OPAQUE_BASE + ACCU_ORIGINAL_OPAQUE_BYTES) (NOLOAD) : {
+        *(.accu64_overlay_directory)
+    } :main
+    ASSERT(ADDR(.accu64_overlay_directory) + SIZEOF(.accu64_overlay_directory) <= ACCU_RESIDENT_BASE,
+           "Accu64 overlay directory exceeds the pre-resident alignment gap")
     .accu64_resident ACCU_RESIDENT_BASE (NOLOAD) : {
         *(.bss .bss.* .gnu.linkonce.b.* COMMON)
     } :main

@@ -63,11 +63,12 @@ overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 pi_serial_dfs_offset := 439504
 # Page-aligned copied caller and cartridge bodies, after the PI DFS and symbols.
 cart_load_rom_offset := 524288
+# Keep the memtest image and optional skip table in the gap before the
+# cartridge write probe, leaving the rest of the payload for test overlays.
+memtest64_rom_offset := 655360
+batch_config_rom_offset := 786432
 cart_write_probe_offset := 1048320
 overlay_rom_offset := 1048576
-# Leave room for every 16-bit test ID before the fixed memtest image.
-batch_config_rom_offset := 8126464
-memtest64_rom_offset := 8257536
 memtest64_objects := build/memtest64/entry.o build/memtest64/soak.o build/memtest64/screen.o
 rom_batch_config := $(if $(strip $(ACCU64_SKIP_TESTS)),build/batch_config.bin)
 boot_refresh_origin := $(or $(filter 1 2 3 4,$(ACCU64_BOOT_REFRESH_ORIGIN)),0)
@@ -118,11 +119,11 @@ accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/p
 	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ $(rom_first_file) \
 	    --offset $(pi_serial_dfs_offset) build/pi_serial.dfs --align 8 $<.sym \
 	    --offset $(cart_load_rom_offset) build/cart_load_odd.bin \
+	    --offset $(memtest64_rom_offset) build/memtest64.bin \
+	    $(if $(rom_batch_config),--offset $(batch_config_rom_offset) $(rom_batch_config)) \
 	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin \
-	    $(rom_late_elf) \
-	    $(if $(rom_batch_config),--offset $(batch_config_rom_offset) $(rom_batch_config)) \
-	    --offset $(memtest64_rom_offset) build/memtest64.bin
+	    $(rom_late_elf)
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
 	python3 -B tools/scope_mailbox.py reserve $@
 	python3 tools/rom_crc.py $@
@@ -280,7 +281,7 @@ build/ram_budget.ld: force-batch-config
 build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1/cop1_pack_words.inc
 build/sp_dma_response_program.o build/sp_bank_eligibility_program.o: src/sp/sp_dma_response_address_image.inc
 
-build/main.o: build/batch_config.inc build/build_id.inc build/test_count.inc
+build/main.o: build/batch_config.inc build/build_id.inc build/test_count.inc tools/rom.mk
 build/optical_grid.o: build/hue_config
 build/optical_grid.o: CFLAGS += -DACCU64_HUE_PURPLE=$(ACCU64_HUE_PURPLE)
 # Rebuild ROM objects when the toolchain or shared compiler flags change.

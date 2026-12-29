@@ -26,7 +26,8 @@ _Static_assert(sizeof(struct accu_test) == 32, "Test descriptor must match the l
 _Static_assert(sizeof(struct overlay_table) == 8, "Overlay table must match the linker layout");
 _Static_assert(offsetof(struct overlay_directory, files) == 16, "Overlay ROM directory layout");
 
-static struct overlay_directory directory;
+/* Loaded before any overlay runs and retained across guarded calls. */
+static struct overlay_directory directory __attribute__((section(".accu64_overlay_directory")));
 static bool directory_ready;
 static unsigned loaded_group;
 static const struct overlay_image *const image = (void *)ACCU_OVERLAY_BASE;
