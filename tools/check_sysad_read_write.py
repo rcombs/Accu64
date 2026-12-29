@@ -21,10 +21,12 @@ DATA_WITNESS = Struct(">3I")
 SINKS = ("RDRAM", "DMEM")
 READS = ("ALU", "MI_VERSION", "SP_STATUS")
 FILL_READS = READS + ("RAM LW", "RAM LD", "hit +0", "hit +12", "fill +0", "fill +12")
-WITNESSES = ("isolated", "early", "late", "adjacent")
+PORT_READS = ("ALU", "hit +0", "fill +0", "fill LD")
+WITNESSES = ("isolated", "early", "late", "adjacent", "SP successor", "RAM successor")
 GAPS = (*range(9), 48)
 COMPACT_GAPS = (0, 1, 48)
 FILL_GAPS = (*range(6), 48)
+PORT_GAPS = (*range(4), 48)
 PHASES = 6
 STORE_SLOT = 56
 
@@ -38,6 +40,19 @@ def half(stamps):
 
 
 def coordinates(profile, adjacent=True):
+    if profile in (5, 6):
+        cases = [
+            (sink, gap, read, write, witness, phase)
+            for sink in SINKS
+            for gap in PORT_GAPS
+            for read in PORT_READS
+            for write in range(3 if sink == "RDRAM" else 2)
+            for witness in WITNESSES
+            if (witness in ("early", "late") or (not write and
+                    (witness == "isolated" or sink == "DMEM")))
+            for phase in range(PHASES)
+        ]
+        return cases[::-1] if profile == 6 else cases
     fill = profile in (3, 4)
     cases = [
         (sink, gap, read, write, witness, phase)
@@ -64,9 +79,10 @@ def decode(data):
     h = HEADER.unpack_from(data)
     magic, version, stride, expected, count, flags, profile, origin, code, store, early, late = h[:12]
     fill = version > 1
+    ports = version == 4
     row_end = HEADER.size + count * stride
-    if ((magic, stride) != (0x53525731, ROW.size) or version not in (1, 2, 3)
-            or profile not in ((3, 4) if fill else (0, 1, 2))
+    if ((magic, stride) != (0x53525731, ROW.size) or version not in (1, 2, 3, 4)
+            or profile not in ((5, 6) if ports else (3, 4) if fill else (0, 1, 2))
             or not 0 <= count <= expected or len(data) != row_end + (count * DATA_WITNESS.size if fill else 0)
             or mailbox and mailbox["parameter"] != profile
             or (store - code, early - store, late - early) != (0x280 + 4 * STORE_SLOT, 4, 192)):
@@ -76,7 +92,7 @@ def decode(data):
         raise ValueError("Invalid SRW1 expected visit count")
 
     rows = []
-    names = FILL_READS if fill else READS
+    names = FILL_READS + ("fill LD",) if ports else FILL_READS if fill else READS
     for i, values in enumerate(ROW.iter_unpack(data[HEADER.size:row_end])):
         sink, gap, read, write, witness, phase, row_flags = values[:7]
         if sink >= len(SINKS) or read >= len(names) or witness >= len(WITNESSES):
@@ -117,8 +133,10 @@ def compare(packet):
         groups[r["sink"], r["gap"]][r["first"], r["store"], r["witness"], r["phase"]] = r
 
     comparisons = []
+    ports = packet["version"] == 4
+    names = PORT_READS if ports else FILL_READS if packet["version"] > 1 else READS
     for (sink, gap), rows in sorted(groups.items()):
-        for first in (FILL_READS if packet["version"] > 1 else READS)[1:]:
+        for first in names[1:]:
             for phase in range(PHASES):
                 isolated = [rows.get((read, 0, "isolated", phase)) for read in ("ALU", first)]
                 if not all(isolated):
@@ -126,74 +144,113 @@ def compare(packet):
                 read_cost = isolated[1]["clocks"] - isolated[0]["clocks"]
                 control = (phase + read_cost) % PHASES
                 store_phase = (control + STORE_SLOT) % PHASES
-                for witness in ("early", "late"):
-                    arms = [rows.get((read, write, witness, launch))
-                            for read, launch in (("ALU", control), (first, phase))
-                            for write in range(2)]
-                    if not all(arms):
-                        continue
-                    quiet, store, read, both = (r["clocks"] for r in arms)
-                    comparison = dict(sink=sink, gap=gap, first=first, witness=witness,
-                                      phase=phase, control_phase=control, store_phase=store_phase,
-                                      read_cost=read_cost, spans=(quiet, store, read, both),
-                                      store_only_cost=store - quiet, store_after_read_cost=both - read)
-                    is_matched = (matched(isolated, (0, 0))
-                                  and matched(arms, (0, 0, read_cost, read_cost)))
-                    comparison.update(matched=is_matched,
-                                      interaction=both - read - store + quiet if is_matched else None,
-                                      read_pair_excess=read - quiet - read_cost if is_matched else None)
-                    comparisons.append(comparison)
+                for width in (1, 2) if ports and sink == "RDRAM" else (1,):
+                    for witness in ("early", "late"):
+                        arms = [rows.get((read, write, witness, launch))
+                                for read, launch in (("ALU", control), (first, phase))
+                                for write in (0, width)]
+                        if not all(arms):
+                            continue
+                        quiet, store, read, both = (r["clocks"] for r in arms)
+                        comparison = dict(sink=sink, gap=gap, first=first, witness=witness, width=width,
+                                          phase=phase, control_phase=control, store_phase=store_phase,
+                                          read_cost=read_cost, spans=(quiet, store, read, both),
+                                          store_only_cost=store - quiet, store_after_read_cost=both - read)
+                        is_matched = (matched(isolated, (0, 0))
+                                      and matched(arms, (0, 0, read_cost, read_cost)))
+                        comparison.update(matched=is_matched,
+                                          interaction=both - read - store + quiet if is_matched else None,
+                                          read_pair_excess=read - quiet - read_cost if is_matched else None)
+                        comparisons.append(comparison)
     return comparisons
 
 
 def compare_adjacent(packet):
     if packet["version"] < 3:
         return []
-    rows = {(r["first"], r["witness"], r["phase"]): r for r in packet["rows"]
-            if not r["gap"] and not r["store"]}
+    ports = packet["version"] == 4
+    groups = defaultdict(dict)
+    for r in packet["rows"]:
+        if r["sink"] == "DMEM" and (ports or not r["gap"]) and not r["store"]:
+            groups[r["gap"]][r["first"], r["witness"], r["phase"]] = r
     comparisons = []
-    for read in FILL_READS[1:]:
-        for phase in range(PHASES):
-            isolated = [rows.get((kind, "isolated", phase)) for kind in ("ALU", read)]
-            if not all(isolated):
-                continue
-            cost = isolated[1]["clocks"] - isolated[0]["clocks"]
-            control = (phase + cost) % PHASES
-            pair = [rows.get(("ALU", "adjacent", control)), rows.get((read, "adjacent", phase))]
-            if not all(pair):
-                continue
-            is_matched = matched(isolated, (0, 0)) and matched(pair, (0, cost))
-            spans = tuple(r["clocks"] for r in pair)
-            comparisons.append(dict(first=read, phase=phase, control_phase=control, read_cost=cost, spans=spans,
-                                    matched=is_matched, excess=spans[1] - spans[0] - cost if is_matched else None))
+    for gap, rows in sorted(groups.items()):
+        for read in (PORT_READS if ports else FILL_READS)[1:]:
+            for phase in range(PHASES):
+                isolated = [rows.get((kind, "isolated", phase)) for kind in ("ALU", read)]
+                if not all(isolated):
+                    continue
+                cost = isolated[1]["clocks"] - isolated[0]["clocks"]
+                control = (phase + cost) % PHASES
+                for witness in WITNESSES[3:] if ports else ("adjacent",):
+                    pair = [rows.get(("ALU", witness, control)), rows.get((read, witness, phase))]
+                    if not all(pair):
+                        continue
+                    is_matched = matched(isolated, (0, 0)) and matched(pair, (0, cost))
+                    spans = tuple(r["clocks"] for r in pair)
+                    comparisons.append(dict(first=read, gap=gap, witness=witness, phase=phase,
+                                            control_phase=control, read_cost=cost, spans=spans,
+                                            matched=is_matched, excess=spans[1] - spans[0] - cost if is_matched else None))
     return comparisons
+
+
+def port_holds(packet):
+    """Test the two-clock read and three-clock store hypotheses against same-port controls."""
+    if packet["version"] != 4:
+        return []
+    index = {(r["sink"], r["gap"], r["first"], r["store"], r["witness"], r["phase"]): r
+             for r in packet["rows"]}
+    cells = []
+    for r in packet["rows"]:
+        sink, gap, first, write, witness, phase = (
+            r[k] for k in ("sink", "gap", "first", "store", "witness", "phase"))
+        if first not in ("fill +0", "fill LD") or not (write or witness in WITNESSES[3:]):
+            continue
+        quiet = index.get((sink, gap, "ALU", 0, "isolated", phase))
+        isolated = index.get((sink, gap, first, 0, "isolated", phase))
+        if quiet is None or isolated is None or not matched((quiet, isolated), (0, 0)):
+            continue
+        first_cost = isolated["clocks"] - quiet["clocks"]
+        presumed = 3 if write else 2
+        predictions = {}
+        for hold in range(9):
+            shift = first_cost + max(0, hold - gap)
+            baseline = index.get((sink, gap, "ALU", write, witness, (phase + shift) % PHASES))
+            if baseline is not None and matched((baseline, r), (0, shift)):
+                predictions[hold] = baseline["clocks"] + shift
+        predicted = predictions.get(presumed)
+        cells.append(dict(sink=sink, gap=gap, first=first, store=write, witness=witness, phase=phase,
+                          first_cost=first_cost, clocks=r["clocks"], expected=predicted,
+                          excess=r["clocks"] - predicted if predicted is not None else None,
+                          consistent_holds=[h for h, span in predictions.items() if span == r["clocks"]]))
+    return cells
 
 
 def first_zero(cells):
     grouped = defaultdict(lambda: defaultdict(dict))
     for c in cells:
-        grouped[c["sink"], c["first"], c["witness"]][c["gap"]][c["phase"]] = c["interaction"]
-    return [dict(sink=sink, first=read, witness=witness,
+        grouped[c["sink"], c["first"], c.get("width", 1), c["witness"]][c["gap"]][c["phase"]] = c["interaction"]
+    return [dict(sink=sink, first=read, width=width, witness=witness,
                  by_launch=[next((gap for gap, phases in sorted(cuts.items()) if phases.get(phase) == 0),
                                  None) for phase in range(PHASES)],
                  all_launches=next((gap for gap, phases in sorted(cuts.items())
                                     if len(phases) == PHASES and set(phases.values()) == {0}), None))
-            for (sink, read, witness), cuts in sorted(grouped.items())]
+            for (sink, read, width, witness), cuts in sorted(grouped.items())]
 
 
 def phase_coverage(cells):
     groups = defaultdict(lambda: defaultdict(list))
     for c in cells:
         if c["matched"]:
-            key = c["sink"], c["first"], c["witness"], c["gap"]
+            key = c["sink"], c["first"], c.get("width", 1), c["witness"], c["gap"]
             groups[key][c["store_phase"]].append(c["phase"])
-    return [dict(sink=sink, first=read, witness=witness, gap=gap,
+    return [dict(sink=sink, first=read, width=width, witness=witness, gap=gap,
                  launches_by_store_phase=[phases.get(phase, []) for phase in range(PHASES)])
-            for (sink, read, witness, gap), phases in sorted(groups.items())]
+            for (sink, read, width, witness, gap), phases in sorted(groups.items())]
 
 
 def check_reciprocal(forward, reverse):
-    if (forward["profile"], reverse["profile"]) not in ((1, 2), (3, 4)):
+    if (forward["profile"], reverse["profile"]) not in ((1, 2), (3, 4), (5, 6)):
         raise ValueError("Expected matching forward and reverse SRW1 selectors")
     if forward["count"] != reverse["count"]:
         raise ValueError("Reciprocal packets have different visit counts")
@@ -224,6 +281,7 @@ def main():
         comparison = compare(packet)
         packet["comparisons"] = comparison
         packet["adjacent_reads"] = compare_adjacent(packet)
+        packet["port_holds"] = port_holds(packet)
         packet["first_sampled_zero"] = first_zero(comparison)
         packet["phase_coverage"] = phase_coverage(comparison)
         packets.append(packet)

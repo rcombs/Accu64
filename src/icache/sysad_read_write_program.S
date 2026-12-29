@@ -8,7 +8,8 @@
     .globl accu_srw_image, accu_srw_end, accu_srw_store
     .globl accu_srw_early, accu_srw_late, accu_srw_ops
     .globl accu_srf_image, accu_srf_end, accu_srf_store, accu_srf_early, accu_srf_late
-    .globl accu_srf_doubleword
+    .globl accu_srf_doubleword, accu_srf_store_doubleword
+    .globl accu_srf_witness_address, accu_srf_sp_address, accu_srf_ram_address
 
     .macro srw_stamp first,second,third
     mfc0    \first,$9
@@ -26,6 +27,9 @@
     lw      $a1,SRW_SINK($a0)
     lw      $a2,SRW_FIRST($a0)
     li      $v1,SRW_PATTERN
+    .if \fill
+accu_srf_witness_address:
+    .endif
     lui     $v0,0xa430
     ori     $v0,$v0,4
     /* Pin the live cache lines written before entering the timed body. */
@@ -221,3 +225,11 @@ accu_srw_ops:
     or      $v0,$v0,$zero
 accu_srf_doubleword:
     ld      $t8,0($a2)
+accu_srf_store_doubleword:
+    sd      $v1,0($a1)
+accu_srf_sp_address:
+    lui     $v0,SRF_SP_STATUS >> 16
+    ori     $v0,$v0,SRF_SP_STATUS & 0xffff
+accu_srf_ram_address:
+    lui     $v0,SRF_PEER_WORD >> 16
+    ori     $v0,$v0,SRF_PEER_WORD & 0xffff

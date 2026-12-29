@@ -26,6 +26,8 @@
 /* The handback scope uses an aligned line in the already primed RAM row.
    Its D index is disjoint from the fixed live block. */
 #define SRF_LINE        0x801b0a40
+#define SRF_SP_STATUS   0xa4040010
+#define SRF_PEER_WORD   0xa0201a10
 #define SRF_CACHE_HIT   140
 #define SRF_D_BEFORE    144
 #define SRF_D_AFTER     148

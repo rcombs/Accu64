@@ -2216,6 +2216,57 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-fill.z64 4062 3
 python3 -B tools/check_sysad_read_write.py --check --reciprocal forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Successor ports and store widths after a clean fill
+
+Selectors `4062 5` and `4062 6` use the same sampler and DPC
+Count reference in reciprocal order. The first slot is an ALU
+sham, a cached LW hit, or a clean cached LW or LD miss at byte 0
+of the same line. The second operation uses the fixed store
+slot. It reads MI_VERSION, halted SP_STATUS, or an uncached word
+in the other primed RAM bank. The store arms send SW to DMEM
+or SW or SD to that other bank. The RAM read and store use
+disjoint words. Both MI_VERSION observation positions, including
+the 48-slot delayed witness, separate posting from subsequent
+read service.
+
+Gaps 0–3 and 48 cover both halves of each of three launch phases.
+The source tag, both LD halves, read and prime words, settled
+store words, and guards are checked. The RAM SD writes zero in
+its upper word and the SW pattern in its lower word. The
+opening and closing Count triplets bracket each complete span,
+and comparisons require overlapping RI BANK apertures at the
+reindexed issue phase.
+
+The ALU-only span takes 108 clocks. With no fill, the three
+successor residues give these complete spans.
+
+| Second operation | Complete span by slot phase |
+| --- | --- |
+| MI_VERSION LW | 120 / 120 / 119 |
+| SP_STATUS LW | 130 / 131 / 130 |
+| Other-bank RAM LW | 141 / 141 / 140 |
+| DMEM SW, early MI_VERSION | 128 / 128 / 129 |
+| Other-bank RAM SW, early MI_VERSION | 134 / 134 / 135 |
+| Other-bank RAM SD, early MI_VERSION | 135 / 136 / 136 |
+| Either store sink, late MI_VERSION | 120 / 119 / 120 |
+
+Both misses add 33 / 34 / 33 clocks by first-read phase in
+the isolated arm. The hit adds zero. After either miss, a
+two-clock read hold or a three-clock store hold, each reduced
+by the intervening slots, predicts every measured span when
+using the target's no-fill service at the delayed phase.
+The three read ports agree on the hold despite their different
+return costs. SW and SD agree on the hold despite their
+different early RAM witness costs. The common hold supports
+a CPU-side constraint in this fixture. These intervals leave
+the individual SysAD pin transitions unresolved.
+[VR4300 User's Manual §12.7](https://hack64.net/docs/VR43XX.pdf#page=321)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-ports.z64 4062 5
+python3 -B tools/check_sysad_read_write.py --check --reciprocal --json ports.json forward/mailbox.bin reverse/mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
