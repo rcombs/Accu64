@@ -106,6 +106,8 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
         boot_compare_horizontal_scan(selector);
     else if (boot_thermal_profile(selector))
         boot_thermal_cold(selector);
+    else if (boot_pretrain_profile(selector))
+        boot_pretrain_cold(selector);
 #endif
     if (accu_ipl3_auto_profile(count->magic) || accu_ipl3_budget_profile(count->magic))
         boot_auto_prepare(count->magic, count->before_reset, count->after_reset);

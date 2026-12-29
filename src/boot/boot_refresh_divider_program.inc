@@ -335,4 +335,5 @@ bdl_reset_end:
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 #include "boot_horizontal_epoch_program.inc"
 #include "boot_compare_horizontal_program.inc"
+#include "boot_preenable_train_program.inc"
 #endif

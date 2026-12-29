@@ -71,6 +71,28 @@
 #define BTF_COLD_CENTER 24
 #define BTF_COLD_AIM 28
 #define BTF_COLD_ROWS 88
+#define BHT_FORWARD 0x49
+#define BHT_REVERSE 0x4a
+#define BHT_BLIND 20
+#define BHT_VISITS 128
+#define BHT_TAPS 20
+#define BHT_PITCH 5
+#define BHT_REFINE_PITCH 7
+#define BHT_STEP 197
+#define BHT_TRAIN 0xa4001800
+#define BHT_TIMER_COPY 0xa4001200
+#define BHT_FIRST_TAPS 0xa40012a0
+#define BHT_AIM_CODE 0xa4001300
+#define BHT_CAPACITY (CCH_CUTS + CCH_TAPS)
+#define BHT_FORMAT_MAGIC 0x4248544c /* BHTL */
+#define BHT_FORMAT BTF_COLD_ROWS
+#define BHT_FOCUS (BHT_FORMAT + 4)
+#define BHT_NEXCEPT (BHT_FOCUS + 4)
+#define BHT_LAUNCH (BHT_NEXCEPT + 4)
+#define BHT_EXCEPT (BHT_LAUNCH + BHT_VISITS)
+#define BHT_ANOMALIES (BHT_CAPACITY - 3 - BHT_VISITS / 4 - 2)
+#define BHT_PCS (BTF_COLD_ROWS + 4 * (BHT_CAPACITY - 2))
+#define BHT_TRACE_MAGIC 0x42485431 /* BHT1 */
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -98,7 +120,10 @@ _Static_assert(__builtin_offsetof(struct cch_report, flags) == BTF_COLD_FLAGS &&
                __builtin_offsetof(struct cch_report, count) == BTF_COLD_DONE &&
                __builtin_offsetof(struct cch_report, center) == BTF_COLD_CENTER &&
                __builtin_offsetof(struct cch_report, opcode) == BTF_COLD_AIM &&
-               __builtin_offsetof(struct cch_report, row) == BTF_COLD_ROWS,
+               __builtin_offsetof(struct cch_report, row) == BTF_COLD_ROWS &&
+               BHT_ANOMALIES > 0 && CCH_WORK + 4 * (BHT_TAPS + 1) <= BHT_TIMER_COPY &&
+               BHT_TIMER_COPY + ACCU_IPL3_DIVIDER_MANUAL_IMEM - ACCU_IPL3_DIVIDER_RESET <= BHT_FIRST_TAPS &&
+               BHT_FIRST_TAPS + 4 * (BHT_BLIND / 2) <= BHT_AIM_CODE,
                "BTF1 pre-enable runner uses the CCH1 ledger offsets");
 
 static inline int boot_compare_horizontal_profile(unsigned p)
@@ -109,6 +134,11 @@ static inline int boot_compare_horizontal_profile(unsigned p)
 static inline int boot_thermal_profile(unsigned p)
 {
     return p == BTF_FORWARD || p == BTF_REVERSE;
+}
+
+static inline int boot_pretrain_profile(unsigned p)
+{
+    return p == BHT_FORWARD || p == BHT_REVERSE;
 }
 
 struct accu_ipl3_count {
@@ -213,7 +243,7 @@ static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
-           profile - BHE_FORWARD <= BTF_REVERSE - BHE_FORWARD;
+           profile - BHE_FORWARD <= BHT_REVERSE - BHE_FORWARD;
 #else
     (void)profile;
     return 0;

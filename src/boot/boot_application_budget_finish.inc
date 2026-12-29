@@ -66,7 +66,8 @@ static void boot_budget_landing(void)
     const unsigned requested = selection[3];
     if (boot_horizontal_profile(requested))
         boot_horizontal_capture(requested);
-    else if (boot_local_horizontal_profile(requested) || boot_thermal_profile(requested))
+    else if (boot_local_horizontal_profile(requested) || boot_thermal_profile(requested) ||
+             boot_pretrain_profile(requested))
         boot_local_horizontal_on_stack(requested, 1);
 #endif
     budget->handoff = boot_budget_count();

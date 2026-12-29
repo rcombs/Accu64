@@ -85,17 +85,17 @@ def decode_tap(raw, offset, reference):
                 tag=0 if reference else data)
 
 
-def decode_thermal(raw):
-    if len(raw) != THERMAL_BYTES:
+def decode_thermal(raw, windows=WINDOWS, profiles=(FORWARD, REVERSE), early_decoder=decode_cold):
+    if len(raw) != COLD_BYTES + HEADER.size + 2 * STATE.size + windows * WINDOW_BYTES:
         raise ValueError("Invalid BTF1 appendix size")
     magic, profile, flags, count, first, start, end, runner, pc = HEADER.unpack_from(raw, COLD_BYTES)
-    if (magic, runner, pc) != (MAGIC, 0x803e2000, 0xa4001800) or profile not in (FORWARD, REVERSE):
+    if (magic, runner, pc) != (MAGIC, 0x803e2000, 0xa4001800) or profile not in profiles:
         raise ValueError("Invalid BTF1 appendix header")
     before = decode_state(raw, COLD_BYTES + HEADER.size)
     after = decode_state(raw, COLD_BYTES + HEADER.size + STATE.size)
     offset = COLD_BYTES + HEADER.size + 2 * STATE.size
-    windows = []
-    for _ in range(WINDOWS):
+    groups = []
+    for _ in range(windows):
         goal, opened, closed, bad, origin, lo, hi, vi, ri = WINDOW.unpack_from(raw, offset)
         offset += WINDOW.size
         leading = decode_bank(raw, offset)
@@ -104,12 +104,12 @@ def decode_thermal(raw):
         taps = [decode_tap(raw, offset + i * TAP.size, i < PHASES)
                 for i in range(ACTIVE + 2 * PHASES)]
         offset += len(taps) * TAP.size
-        windows.append(dict(goal=goal, before=opened, after=closed, flags=bad, origin=origin,
+        groups.append(dict(goal=goal, before=opened, after=closed, flags=bad, origin=origin,
                             bank_aim=(lo, hi), vi=vi, ri=ri, bank=(leading, trailing),
                             reference=taps[:PHASES], rows=taps[PHASES:]))
     return dict(profile=profile, flags=flags, count=count, first=first, start=start, end=end,
-                runner=runner, pc=pc, early=decode_cold(raw[:COLD_BYTES], profile == REVERSE),
-                before=before, after=after, windows=windows)
+                runner=runner, pc=pc, early=early_decoder(raw[:COLD_BYTES], profile == profiles[1]),
+                before=before, after=after, windows=groups)
 
 
 def edge_bounds(polygon, base, line):

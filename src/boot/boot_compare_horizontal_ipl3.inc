@@ -5,6 +5,8 @@
 
 extern const uint32_t cch_runner[], cch_runner_end[], cch_witness[], cch_witness_end[];
 extern const uint32_t btf_runner[], btf_runner_end[];
+extern const uint32_t bht_train[], bht_train_end[];
+extern const uint32_t bht_aim_image[], bht_aim_end[];
 typedef void (*cch_call)(volatile uint32_t *, uint32_t, uintptr_t, unsigned);
 
 __attribute__((section(".accu_boot_refresh")))
@@ -155,6 +157,48 @@ static void boot_thermal_cold(unsigned profile)
     void (*const run)(volatile struct cch_report *, unsigned) =
         (void *)(CCH_RUNNER + 4 * (btf_runner - cch_runner));
     run(p, reverse);
+    if (!cch_snapshot(&p->after) || p->before.select != p->after.select ||
+        (p->before.refresh ^ p->after.refresh) & ~ACCU_IPL3_REFRESH_BANK ||
+        p->before.vsync != p->after.vsync || p->before.sp != p->after.sp)
+        p->flags |= CCH_BAD_CONTEXT;
+    p->end = boot_budget_count();
+}
+
+__attribute__((noipa, section(".accu_boot_refresh")))
+static void boot_pretrain_cold(unsigned profile)
+{
+    volatile struct cch_report *const p = (void *)CCH_TRACE;
+    p->magic = BHT_TRACE_MAGIC;
+    p->profile = profile;
+    p->begin = boot_budget_count();
+    p->flags = 0;
+    p->count = 0;
+    p->opcode = 0x80000000u;          /* No observed edge to refine. */
+    p->center = 0;
+    if (!cch_snapshot(&p->before)) {
+        p->flags = CCH_BAD_CONTEXT;
+        cch_snapshot(&p->after);
+        p->end = boot_budget_count();
+        return;
+    }
+    /* The exclusive train extends into the timer image after the
+       last Compare control. Preserve the actual leaf word for word
+       before it is needed again for RI enable and the budget copy. */
+    volatile uint32_t *const timer = (void *)ACCU_IPL3_DIVIDER_RESET;
+    volatile uint32_t *const saved = (void *)BHT_TIMER_COPY;
+    const unsigned words = (ACCU_IPL3_DIVIDER_MANUAL_IMEM - ACCU_IPL3_DIVIDER_RESET) / 4;
+    for (unsigned i = 0; i < words; ++i)
+        saved[i] = timer[i];
+    cch_install(BHT_AIM_CODE, bht_aim_image, bht_aim_end);
+    cch_install(BHT_TRAIN, bht_train, bht_train_end);
+    void (*const run)(volatile struct cch_report *, unsigned) = (void *)BHT_TRAIN;
+    run(p, profile == BHT_REVERSE);
+    for (unsigned i = 0; i < words; ++i)
+        timer[i] = saved[i];
+    asm volatile ("sync" ::: "memory");
+    for (unsigned i = 0; i < words; ++i)
+        if (timer[i] != saved[i])
+            p->flags |= CCH_BAD_OPCODE;
     if (!cch_snapshot(&p->after) || p->before.select != p->after.select ||
         (p->before.refresh ^ p->after.refresh) & ~ACCU_IPL3_REFRESH_BANK ||
         p->before.vsync != p->after.vsync || p->before.sp != p->after.sp)

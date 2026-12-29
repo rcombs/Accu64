@@ -383,19 +383,21 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
             to[i] = from[i];
         size += sizeof *cold;
     }
-    if (boot_thermal_profile(profile)) {
+    if (boot_thermal_profile(profile) || boot_pretrain_profile(profile)) {
+        const bool train = boot_pretrain_profile(profile);
+        const unsigned windows = train ? 2 : BTF_WINDOWS;
         const volatile struct btf_report *const thermal = (void *)BTF_SAVED;
         const volatile struct cch_report *const cold = &thermal->early;
         if (thermal->magic != BTF_MAGIC || thermal->profile != profile || thermal->flags ||
-            thermal->first != p->first || thermal->count != BTF_WINDOWS ||
-            cold->magic != BTF_MAGIC || cold->profile != profile || cold->flags ||
-            cold->count != CCH_CUTS + CCH_TAPS ||
+            thermal->first != p->first || thermal->count != windows ||
+            cold->magic != (train ? BHT_TRACE_MAGIC : BTF_MAGIC) || cold->profile != profile || cold->flags ||
+            cold->count != (train ? BHT_VISITS : CCH_CUTS + CCH_TAPS) ||
             cold->begin <= b->compare_after_reset[3] || cold->end >= p->calibration_enter ||
             thermal->start < p->install_after || thermal->window[0].trailing.anchor[3] >= full->preclear.enter ||
             thermal->window[1].leading.begin <= b->observed_end || thermal->end >= b->handoff)
             failed |= BAD_BUDGET_HORIZONTAL;
         uint32_t previous = thermal->start;
-        for (unsigned i = 0; i < BTF_WINDOWS; ++i) {
+        for (unsigned i = 0; i < windows; ++i) {
             const volatile struct btf_window *const w = &thermal->window[i];
             if (w->goal < previous || w->leading.begin < w->goal ||
                 w->leading.anchor[3] >= w->before || w->before >= w->after ||
@@ -403,12 +405,13 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
                 failed |= BAD_BUDGET_HORIZONTAL;
             previous = w->trailing.anchor[3];
         }
-        packet->base.version = 16;
+        const size_t bytes = offsetof(struct btf_report, window) + windows * sizeof thermal->window[0];
+        packet->base.version = train ? 17 : 16;
         volatile const uint32_t *const from = (const void *)thermal;
         uint32_t *const to = (void *)((uint8_t *)packet + size);
-        for (unsigned i = 0; i < sizeof *thermal / 4; ++i)
+        for (unsigned i = 0; i < bytes / 4; ++i)
             to[i] = from[i];
-        size += sizeof *thermal;
+        size += bytes;
     }
 #endif
     packet->base.failed = failed;

@@ -296,7 +296,7 @@ static unsigned blh_capture(volatile struct blh_stage *s, bool reverse)
 __attribute__((far, noipa))
 void boot_local_horizontal_capture(unsigned profile, unsigned stage)
 {
-    if (boot_thermal_profile(profile)) {
+    if (boot_thermal_profile(profile) || boot_pretrain_profile(profile)) {
         btf_capture(profile, stage);
         return;
     }

@@ -54,7 +54,8 @@ static bool btf_pack_tap(volatile struct btf_tap *dest, const volatile struct bh
     return data <= UINT16_MAX;
 }
 
-static unsigned btf_window_capture(volatile struct btf_window *w, uint32_t goal, bool reverse)
+static unsigned btf_window_capture(volatile struct btf_window *w, uint32_t goal,
+                                   bool reverse, bool timing_grade)
 {
     volatile struct bhe_group *const sp = (void *)BTF_WORK;
     volatile struct blh_bank *const bank = (void *)(BTF_WORK + sizeof *sp);
@@ -70,7 +71,28 @@ static unsigned btf_window_capture(volatile struct btf_window *w, uint32_t goal,
     bad |= sp_bad;
     btf_bank_cut(&w->trailing, bank, &bad);
     if (!sp_bad) {
-        bad |= bhe_grade(sp, reverse, BLH_PITCH);
+        if (!timing_grade)
+            sp->origin = 0;
+        const unsigned phase_checks = bhe_grade(sp, reverse, BLH_PITCH);
+        if (timing_grade)
+            bad |= phase_checks;
+        else {
+            /* Keep the six reference reads and their resolved origin
+               when available. Check the transport and witness tags
+               independently of the phase/response model. */
+            const uint32_t dpc = *(const volatile uint32_t *)0xa410000c;
+            for (unsigned i = 0; i < BHE_PHASES; ++i)
+                if (sp->reference[i].drain != dpc ||
+                    sp->reference[i].close[2] <= sp->reference[i].open[0])
+                    bad |= BHE_BAD_STAMP;
+            for (unsigned i = 0; i < BHE_ROWS; ++i) {
+                const volatile struct bhe_tap *const t = &sp->row[i];
+                if (t->tag != BHE_TAG ||
+                    !(t->open[2] < t->entry && t->entry < t->first && t->first < t->second &&
+                      t->second < t->terminal && t->terminal < t->drain && t->drain < t->close[2]))
+                    bad |= BHE_BAD_STAMP;
+            }
+        }
         w->before = sp->before;
         w->after = sp->after;
         w->origin = sp->origin;
@@ -114,11 +136,12 @@ static void btf_capture(unsigned profile, unsigned stage)
     /* Cover the bootstrap cuts immediately. The later goals are
        elapsed Count since the first retained IPL3 stamp, not a guessed
        oscillator epoch or a fit to the clock drift. */
-    const bool reverse = profile == BTF_REVERSE;
+    const bool train = boot_pretrain_profile(profile);
+    const bool reverse = profile == BTF_REVERSE || profile == BHT_REVERSE;
     static const uint32_t delay[] = {0, 0, 28125000, 46875000, 93750000, 187500000, 328125000, 468750000};
-    for (unsigned i = stage; i < (stage ? BTF_WINDOWS : 1); ++i) {
+    for (unsigned i = stage; i < (stage ? (train ? 2 : BTF_WINDOWS) : 1); ++i) {
         const uint32_t goal = delay[i] ? p->first + delay[i] : boot_budget_count();
-        p->flags |= btf_window_capture(&p->window[i], goal, reverse);
+        p->flags |= btf_window_capture(&p->window[i], goal, reverse, !train);
         ++p->count;
     }
     p->flags |= bhe_restore();
