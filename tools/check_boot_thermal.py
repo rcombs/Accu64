@@ -21,14 +21,14 @@ MAGIC = 0x42544631
 FORWARD, REVERSE = 0x47, 0x48
 COUNT_PERIOD = PERIOD // 4
 HEADER, WINDOW, BANK, TAP = map(Struct, (">9I", ">9I", ">27I", ">I10BH"))
-COARSE, FINE, STRIDE, WINDOWS = 50, 30, 8, 8
+COARSE, FINE, STRIDE, WINDOWS = 50, 30, 4, 8
 WINDOW_BYTES = WINDOW.size + 2 * BANK.size + (ACTIVE + 2 * PHASES) * TAP.size
 THERMAL_BYTES = COLD_BYTES + HEADER.size + 2 * STATE.size + WINDOWS * WINDOW_BYTES
 
 
 def decode_cold(data, reverse):
     magic, profile, flags, count, begin, end, center, aim = Struct(">7Ii").unpack_from(data)
-    if magic != MAGIC or (profile == REVERSE) != reverse:
+    if magic != MAGIC or profile != (REVERSE if reverse else FORWARD):
         raise ValueError("Invalid BTF1 pre-enable header")
     offset = 32
     states = []
@@ -38,25 +38,23 @@ def decode_cold(data, reverse):
         offset += EARLY_STATE.size
     rows = []
     words = [word for word, in Struct(">I").iter_unpack(data[offset:])]
+    complete = min(count, len(words) - 7) if flags & 2 else count
     nominal = center
-    for i, word in enumerate(words[:count]):
+    for i, word in enumerate(words[:complete]):
         if i < COARSE:
             slot = COARSE - 1 - i if reverse else i
-            age, kind = slot * COUNT_PERIOD // COARSE, "coarse"
+            age, kind = slot * 40, "coarse"
         elif i < COARSE + FINE:
             j = i - COARSE
             slot = FINE - 1 - j if reverse else j
             age, kind = aim + 3 * slot - 43, "fine"
         else:
             age, kind = aim + (-500 if (i == COARSE + FINE) != reverse else 500), "quiet"
-        deferred = bool(word & 0x8000)
-        if deferred:
-            nominal += STRIDE * COUNT_PERIOD
         goal = nominal + age
         launch = goal + (word & 255)
         gaps = tuple(base + ((word >> shift) & 15) for base, shift in
                      zip((116, 116, 176, 146), (16, 20, 24, 28), strict=True))
-        rows.append(dict(index=i, kind=kind, goal=goal, nominal=nominal, word=word, deferred=deferred,
+        rows.append(dict(index=i, kind=kind, goal=goal, nominal=nominal, word=word,
                          launch=launch, launch_cpu_clocks=(2 * launch, 2 * launch + 1), gaps=gaps,
                          taps=tuple(accumulate(gaps, initial=launch + ((word >> 8) & 127)))))
         nominal += STRIDE * COUNT_PERIOD
@@ -212,6 +210,15 @@ def offset_changes(windows):
     return changes
 
 
+def local_rates(window, video_ticks):
+    polygons = dict(sp=[entry["drift_and_phase"] for entry in window["halt_sp"]],
+                    bank=window["bank_raw"],
+                    shared_raw=[entry["polygon"] for entry in window["shared"] if entry["rotation"] is None],
+                    shared_shaped=[entry["polygon"] for entry in window["shared"] if entry["rotation"] is not None])
+    return {name: [strip_bounds(Fraction(PERIOD + rate, 4 * video_ticks) for rate, _ in p) for p in fits]
+            for name, fits in polygons.items()}
+
+
 def analyze(packet):
     trace = packet["thermal"]
     early = trace["early"]
@@ -226,6 +233,14 @@ def analyze(packet):
         group["active_open_count"] = strip_bounds(row["opening"] // 4 for row in group["observations"][:ACTIVE])
         group["from_first_count"] = tuple(stamp - trace["first"] for stamp in group["active_open_count"])
         group["bank_before_after"] = tuple(cut["anchor"] for cut in window["bank"])
+        group["local_count_per_vi_tick"] = local_rates(group, video_ticks)
+    rate_changes = {}
+    for name in local[0]["local_count_per_vi_tick"]:
+        rates = [group["local_count_per_vi_tick"][name] for group in local]
+        rate_changes[name] = [
+            [dict(aliases=(i, j), signed_count_per_vi_tick=(b[0] - a[1], b[1] - a[0]))
+             for (i, a), (j, b) in product(enumerate(left), enumerate(right))]
+            for left, right in zip(rates, rates[1:])]
     periods = {}
     for key in ("sp_edges", "bank_edges", "shared_raw_edges", "shared_shaped_edges"):
         edges = [group[key] for group in local]
@@ -242,6 +257,7 @@ def analyze(packet):
     return dict(half_cpu_clocks_per_count=4, inherited_vi_ticks_per_line=video_ticks,
                 searched_period_count=((PERIOD - 1) / 4, (PERIOD + 1) / 4),
                 pre_enable_sp=cold, local=local, period=periods,
+                local_period_change=rate_changes,
                 sp_minus_bank_change_raw=offset_changes([group["signed_raw"] for group in local]),
                 sp_minus_bank_change_shaped=offset_changes(shaped_offsets))
 

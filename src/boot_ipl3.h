@@ -62,6 +62,15 @@
 #define CCH_TAPS 18
 #define BTF_FORWARD 0x47
 #define BTF_REVERSE 0x48
+#define BTF_COARSE 50
+#define BTF_FINE 30
+#define BTF_STRIDE 4
+#define BTF_COLD_COUNT (BTF_COARSE + BTF_FINE + 2)
+#define BTF_COLD_FLAGS 8
+#define BTF_COLD_DONE 12
+#define BTF_COLD_CENTER 24
+#define BTF_COLD_AIM 28
+#define BTF_COLD_ROWS 88
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -85,6 +94,12 @@ struct cch_report {
 _Static_assert(sizeof(struct cch_report) == 416 &&
                CCH_TRACE + sizeof(struct cch_report) == ACCU_IPL3_AUTO_CODE,
                "Cold Compare ledger fits between the MODE ledger and image");
+_Static_assert(__builtin_offsetof(struct cch_report, flags) == BTF_COLD_FLAGS &&
+               __builtin_offsetof(struct cch_report, count) == BTF_COLD_DONE &&
+               __builtin_offsetof(struct cch_report, center) == BTF_COLD_CENTER &&
+               __builtin_offsetof(struct cch_report, opcode) == BTF_COLD_AIM &&
+               __builtin_offsetof(struct cch_report, row) == BTF_COLD_ROWS,
+               "BTF1 pre-enable runner uses the CCH1 ledger offsets");
 
 static inline int boot_compare_horizontal_profile(unsigned p)
 {

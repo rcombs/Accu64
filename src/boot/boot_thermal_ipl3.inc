@@ -32,24 +32,25 @@ static void btf_bank_cut(volatile struct btf_bank *out, volatile struct blh_bank
     }
 }
 
-static bool btf_pack_tap(volatile uint8_t *dest, const volatile struct bhe_tap *t, bool reference)
+static bool btf_pack_tap(volatile struct btf_tap *dest, const volatile struct bhe_tap *t, bool reference)
 {
     const uint32_t s[] = {t->open[0], t->open[1], t->open[2], t->entry, t->first, t->second,
                           t->terminal, t->drain, t->close[0], t->close[1], t->close[2]};
-    *(volatile uint32_t *)dest = s[0];
+    dest->start = s[0];
     unsigned prev = 0;
     for (unsigned i = 1; i < sizeof s / sizeof *s; ++i) {
-        if (reference && i >= 3 && i <= 7)
+        if (reference && i >= 3 && i <= 7) {
+            dest->gap[i - 1] = 0;
             continue;
+        }
         const uint32_t diff = s[i] - s[prev];
         if (diff > 255)
             return false;
-        dest[3 + i] = diff;
+        dest->gap[i - 1] = diff;
         prev = i;
     }
     const unsigned data = reference ? t->drain : t->tag;
-    dest[14] = data >> 8;
-    dest[15] = data;
+    dest->data = data;
     return data <= UINT16_MAX;
 }
 
@@ -76,10 +77,10 @@ static unsigned btf_window_capture(volatile struct btf_window *w, uint32_t goal,
         w->aim[0] = sp->anchor[0];
         w->aim[1] = sp->anchor[1];
         for (unsigned i = 0; i < BHE_PHASES; ++i)
-            if (!btf_pack_tap(w->reference[i], &sp->reference[i], true))
+            if (!btf_pack_tap(&w->reference[i], &sp->reference[i], true))
                 bad |= BHE_BAD_STAMP;
         for (unsigned i = 0; i < BHE_ROWS; ++i)
-            if (!btf_pack_tap(w->tap[i], &sp->row[i], false))
+            if (!btf_pack_tap(&w->tap[i], &sp->row[i], false))
                 bad |= BHE_BAD_STAMP;
     }
     return w->flags = bad;
@@ -90,12 +91,12 @@ static void btf_capture(unsigned profile, unsigned stage)
     volatile struct btf_report *const p = (void *)BTF_SAVED;
     if (!stage) {
         /* The pre-enable packet has just been preserved from IMEM. */
-        volatile uint32_t *const start = (void *)&p->magic;
-        for (unsigned i = 0; i < (sizeof *p - sizeof p->early) / 4; ++i)
-            start[i] = 0;
         p->start = boot_budget_count();
         p->magic = BTF_MAGIC;
         p->profile = profile;
+        p->count = 0;
+        p->flags = 0;
+        p->end = 0;
         const volatile struct accu_ipl3_divider *const divider = (void *)ACCU_IPL3_REFRESH_ADDRESS;
         p->first = divider->first;
         p->runner = BHE_CODE;

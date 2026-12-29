@@ -4,6 +4,7 @@
 #include "boot_thermal.h"
 
 extern const uint32_t cch_runner[], cch_runner_end[], cch_witness[], cch_witness_end[];
+extern const uint32_t btf_runner[], btf_runner_end[];
 typedef void (*cch_call)(volatile uint32_t *, uint32_t, uintptr_t, unsigned);
 
 __attribute__((section(".accu_boot_refresh")))
@@ -136,7 +137,6 @@ __attribute__((noipa, section(".accu_boot_refresh")))
 static void boot_thermal_cold(unsigned profile)
 {
     volatile struct cch_report *const p = (void *)CCH_TRACE;
-    volatile uint32_t *const work = (void *)CCH_WORK;
     const bool reverse = profile == BTF_REVERSE;
     p->magic = BTF_MAGIC;
     p->profile = profile;
@@ -145,49 +145,16 @@ static void boot_thermal_cold(unsigned profile)
     p->count = 0;
     p->opcode = 0;
     p->center = 0;
-    for (unsigned i = 0; i < BTF_COARSE + BTF_FINE + 2; ++i)
-        p->row[i] = UINT32_MAX;
     if (!cch_snapshot(&p->before)) {
         p->flags = CCH_BAD_CONTEXT;
         p->end = boot_budget_count();
         return;
     }
     cch_install(CCH_WITNESS, cch_witness, cch_witness_end);
-    cch_install(CCH_RUNNER, cch_runner, cch_runner_end);
-    p->center = boot_budget_count() + 8 * BHE_PERIOD;
-    cch_call call = (cch_call)CCH_RUNNER;
-    int aim = 0;
-    bool found = false;
-    uint32_t nominal = p->center;
-    for (unsigned i = 0; i < BTF_COARSE + BTF_FINE + 2; ++i) {
-        uint32_t goal = nominal + btf_cold_age(i, aim, reverse);
-        /* This controller still fetches instructions from the cartridge.
-           If it reaches the launch guard late, move the visit by a whole
-           pitch and record that change. The prescribed phase is preserved. */
-        const bool defer = (int32_t)(goal - boot_budget_count()) < 3072;
-        if (defer) {
-            nominal += BTF_STRIDE * BHE_PERIOD;
-            goal += BTF_STRIDE * BHE_PERIOD;
-        }
-        call(work, goal, CCH_WITNESS, 1);
-        if (!cch_pack(&p->row[i], work, goal, true) || (p->row[i] & 0x8000)) {
-            p->flags |= CCH_BAD_STAMP;
-            /* Keep the failing launch and inside stamps in the tail. */
-            for (unsigned j = 0; j < 7; ++j)
-                p->row[CCH_CUTS + CCH_TAPS - 7 + j] = work[j];
-            break;
-        }
-        p->row[i] |= (uint32_t)defer << 15;
-        ++p->count;
-        if (i < BTF_COARSE && !found && work[3] - work[2] > 120) {
-            /* Compensate for the IMEM poll, JALR and first interval to
-               aim the fine scan at the coarse shot's inner aperture. */
-            aim = (int)(work[2] - nominal) - 275;
-            p->opcode = aim;
-            found = true;
-        }
-        nominal += BTF_STRIDE * BHE_PERIOD;
-    }
+    cch_install(CCH_RUNNER, cch_runner, btf_runner_end);
+    void (*const run)(volatile struct cch_report *, unsigned) =
+        (void *)(CCH_RUNNER + 4 * (btf_runner - cch_runner));
+    run(p, reverse);
     if (!cch_snapshot(&p->after) || p->before.select != p->after.select ||
         (p->before.refresh ^ p->after.refresh) & ~ACCU_IPL3_REFRESH_BANK ||
         p->before.vsync != p->after.vsync || p->before.sp != p->after.sp)
