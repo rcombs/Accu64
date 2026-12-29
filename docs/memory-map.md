@@ -3535,6 +3535,73 @@ python3 -B tools/check_ifetch_sp_pause_turn.py --compare forward/mailbox.bin rev
 
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
+### Six-slot cartridge copy at a horizontal opportunity
+
+CWH1 selects a synthetic CPU loop in halted SP IMEM at `0xa4001800`.
+From the cartridge LW at `0xa400181c`, three independent instructions
+advance the source, advance the destination and decrement the trip
+counter. The fourth independent slot is the branch at `0xa400182c`.
+Its delay slot at `0xa4001830` stores the load result to the previous
+DMEM destination word. The branch targets the LW. Each data operation
+has a register-only replacement in its own slot. With the LW replaced,
+the store uses the prepared prime word. The ROM checks the last loaded
+word, ending source address, every destination word and its guards,
+and the complete IMEM image.
+
+The scoped PI tuple is `40/12/07/03` in hexadecimal. The quiet selectors
+take 2-, 4- and 6-trip same-page controls and separate six-trip controls
+at page offsets 468 and 500. The latter crosses a 512-byte page after
+the third word. The source is the immutable overlay pattern used by
+SAC1. The captures retain the exact physical cartridge placement and PI
+readbacks. The active sweep uses the aligned same-page source, six
+trips, and quiet controls at two and six trips for each phase.
+
+| Selectors, forward and reverse | Requested BANK edge ages in CPU clocks |
+| --- | --- |
+| `d4/d5` | 3,680, after the body |
+| `e0/e1` | 636–723 |
+| `d6/d7` | 720–807 |
+| `d8/d9` | 804–891 |
+| `da/db` | 888–975 |
+| `dc/dd` | 972–1,059 |
+| `de/df` | 1,056–1,143 |
+
+The shared DPC gate verifies the actual Count opening and half. Full
+opening and closing triplets, loop entry and exit stamps, and
+independent enabled ROS1/BANK witnesses retain the interval of one
+horizontal opportunity. The sweep has alternating two- and one-clock
+steps, with H_SYNC and LEAP at 2047 and scanout stopped. Both refresh
+restoration settings use the same guarded aperture. Each active
+contrast uses the six-trip quiet observation of the same arm,
+realized phase and restoration setting.
+
+The quiet ROM score uses 180, 393, 183 and 399 CPU clocks per trip for
+the ALU, cartridge-LW, DMEM-SW and copy arms, respectively. The
+post-loop and return stamps also account for the fall-through trip.
+For a crossing, the BANK endpoints in half CPU clocks map to slots
+using `ceil((edge - 2*bias) / 3)`. The launch bias is 0, 2 or 1 for the
+DPC phase modulo three. The loop starts at slot 180. Each arm uses a
+quiet trip of `2*trip_clocks/3` slots to fold the relative position.
+
+Ordinary SP fetches expose offsets 0, 1 and 8 from their 20-slot
+origins. The cartridge shifts subsequent fetch origins by 142 slots
+and exposes an additional three-clock cost at relative slot 150.
+The active ROM score covers ALU, relative slots 20–99 for DMEM-SW,
+and relative slots 148–241 for cartridge-LW and copy. If a visit's
+BANK bracket reaches outside those scored slots, it retains raw
+timing for the earlier cartridge interval or the handoff. Within a
+scored bracket the ROM accepts the exact costs represented by its
+included slots and checks the corresponding complete time and
+interior Count stamps.
+[VR4300 Load Interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[VR4300 Write Buffer §4.9](https://hack64.net/docs/VR43XX.pdf#page=119)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cwh-quiet.z64 1457 d4
+python3 -B tools/scope_mailbox.py select accu64.z64 cwh-forward.z64 1457 da
+python3 -B tools/check_ifetch_sp_cart_horizontal.py --check quiet/mailbox.bin forward/mailbox.bin
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
