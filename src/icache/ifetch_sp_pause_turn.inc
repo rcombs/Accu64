@@ -12,6 +12,7 @@ enum {
     SMT_XOR_FORWARD = 0x106, SMT_XOR_LAST = 0x111,
     SMT_XOR_FIRST_AGE = 386, SMT_XOR_STEP = 40, SMT_XOR_AGES = 42, SMT_XOR_ARMS = 6,
     SMT_FOCUS_FORWARD = 0x112, SMT_FOCUS_REVERSE = 0x113,
+    SMT_OPERAND_FORWARD = 0x114, SMT_OPERAND_REVERSE = 0x115,
     SMT_FOCUS_SWEEP = 7, SMT_FOCUS_AGES = SMT_FOCUS_SWEEP + 1, SMT_FOCUS_ARMS = 4,
     SMT_EXACT_SLOT = 0x100, SMT_CENTER_SELECTED = 0x200,
     SMT_FOCUS_ROWS = 2 * (SMT_FOCUS_AGES + SCR_PHASES) * SMT_FOCUS_ARMS,
@@ -24,13 +25,23 @@ enum {
     SMT_ROWS = (SMT_AGES + SCR_PHASES) * SPP_ARMS * 2,
 };
 enum { SMT_STORES = 1, SMT_LOADS = 2 };
+enum {
+    SMT_SOURCE_T1 = 1, SMT_LOAD_T1 = 2, SMT_SOURCE_RIGHT = 4, SMT_ADDU = 8, SMT_OPERAND_ARMS = 10,
+    SMT_OPERAND_FIRST = 18, SMT_OPERAND_LAST = 21, SMT_OPERAND_SLOT_SHIFT = 10,
+};
+enum {
+    SMT_PRELOAD_S4, SMT_POISON_T1 = SMT_PRELOAD_S4 + 2, SMT_LW_T1,
+    SMT_XOR_RIGHT, SMT_ADDU_LEFT = SMT_XOR_RIGHT + 2, SMT_CAPTURE_T1 = SMT_ADDU_LEFT + 2,
+};
 extern const uint32_t smt_words[], smt_redirect_words[], smt_xor_words[];
+extern const uint32_t smt_operand_words[], scr_edge_ri_capture[];
 
 struct smt_body {
     bool late_loads;
     bool redirect, dmem;
-    bool xor_load, dependent, delayed;
+    bool xor_load, dependent, delayed, operand_matrix;
     unsigned distance; /* Tight layout when nonzero, in instruction slots. */
+    unsigned operands;
 };
 
 struct smt_focus {
@@ -45,9 +56,18 @@ static const struct smt_focus smt_focus_cases[] = {
 };
 enum { SMT_FOCUS_CASES = sizeof smt_focus_cases / sizeof smt_focus_cases[0] };
 
+/* Fixed independent visits. Each one is evaluated separately against
+   its own enabled BANK witnesses and its treatment's quiet visit. */
+static const uint8_t smt_operand_centers[] = {18, 19, 20, 21, 20, 18, 19, 20, 21, 20};
+enum {
+    SMT_OPERAND_AGES = SMT_FOCUS_SWEEP + sizeof smt_operand_centers / sizeof smt_operand_centers[0],
+    SMT_OPERAND_ROWS = 2 * (SMT_OPERAND_AGES + SCR_PHASES) * SMT_OPERAND_ARMS,
+};
+
 _Static_assert((int)SMT_ROWS == (int)SPP_ROWS && SMT_STORE_FIRST > SPA_TAP_FIRST &&
                2 * SMT_XOR_ARMS * (SMT_XOR_AGES + SCR_PHASES) == SMT_ROWS &&
                SMT_FOCUS_CASES * SMT_FOCUS_ROWS <= SMT_ROWS &&
+               (int)SMT_OPERAND_ROWS <= (int)SMT_ROWS &&
                SMT_TIGHT_LOAD - SMT_TIGHT_GAPS > SPA_TAP_FIRST && SMT_TIGHT_LOAD < SMT_TAP_SECOND &&
                SMT_LOAD_SECOND + 1 < SMT_TAP_SECOND && SMT_TAP_SECOND < SPA_TERMINAL_SLOT &&
                SFI_IMEM + 8 < SMT_SOURCE - 4 && SMT_SOURCE + 8 < SCR_IMEM &&
@@ -58,9 +78,25 @@ static uint32_t smt_instruction(unsigned word, unsigned arm, struct smt_body bod
 {
     if (word == 1)
         return spm_words[0]; /* Both pairs use the same prepared SP base. */
-    if (word == 3 || word == 4)
+    if (word == 4 || (word == 3 && !body.operand_matrix))
         return spl_words[word - 3];
-    if (body.xor_load) {
+    if (body.operand_matrix) {
+        const bool load_t1 = body.operands & SMT_LOAD_T1;
+        const bool source_t1 = body.operands & SMT_SOURCE_T1;
+        if (word == 5 || word == 6)
+            return load_t1 ? smt_operand_words[SMT_PRELOAD_S4 + word - 5] : smt_xor_words[word - 5];
+        if (word == 7)
+            return load_t1 ? smt_operand_words[SMT_POISON_T1] : spl_words[0];
+        if (word == SMT_TIGHT_LOAD)
+            return load_t1 ? smt_operand_words[SMT_LW_T1] : smt_words[2];
+        if (word == SMT_TIGHT_LOAD + 1) {
+            if (body.operands & SMT_ADDU)
+                return smt_operand_words[SMT_ADDU_LEFT + source_t1];
+            if (body.operands & SMT_SOURCE_RIGHT)
+                return smt_operand_words[SMT_XOR_RIGHT + source_t1];
+            return smt_xor_words[3 - source_t1];
+        }
+    } else if (body.xor_load) {
         if (word == 5 || word == 6)
             return smt_xor_words[word - 5];
         /* Exchange the XOR and the following independent ALU. The
@@ -134,9 +170,11 @@ static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm, s
     /* SCR's absolute call leaves its two BANK slots free for the
        load results, written by the caller after the closing triplet. */
     const unsigned first = arm & SMT_LOADS ? scs_word(seed + 1) : 0x6211;
-    const unsigned second = body.xor_load ? (scs_word(seed + 1) ^ SCR_PRIME_WORD) :
+    const unsigned second = body.operand_matrix && (body.operands & SMT_ADDU) ? first + SCR_PRIME_WORD :
+                            body.xor_load ? (scs_word(seed + 1) ^ SCR_PRIME_WORD) :
                             (arm & SMT_LOADS) && !body.distance ? scs_word(6) : 0x6212;
-    if (r->s.edge[0] != first || r->s.edge[1] != second)
+    if (r->s.edge[0] != first || r->s.edge[1] != second ||
+        (body.operand_matrix && r->s.ri[0] != first))
         r->flags |= SCR_BAD_WORD;
     volatile const uint32_t *const code = (void *)SCR_IMEM;
     for (unsigned i = 0; i < SPA_WORDS; ++i)
@@ -272,6 +310,24 @@ static int smt_xor_excess(int slot, const struct spa_visit *r, unsigned arm, uns
     return -1;
 }
 
+static int smt_operand_excess(unsigned slot, unsigned automatic, unsigned treatment)
+{
+    static const struct {
+        uint8_t slot, clocks;
+        uint16_t paused, enabled;
+    } references[] = {
+#define SMT_OPERAND_SLOT(slot, clocks, paused, enabled) {slot, clocks, paused, enabled},
+#include "ifetch_sp_operand_slots.inc"
+#undef SMT_OPERAND_SLOT
+    };
+    for (unsigned i = 0; i < sizeof references / sizeof references[0]; ++i) {
+        const unsigned treatments = automatic ? references[i].enabled : references[i].paused;
+        if (references[i].slot == slot && (treatments & (1u << treatment)))
+            return references[i].clocks;
+    }
+    return -1;
+}
+
 static bool smt_certify_slot(struct spa_visit *r, const struct spa_clock *g, int64_t rate, unsigned slot)
 {
     struct local_bound bounds[SPA_WITNESSES + 1];
@@ -321,7 +377,8 @@ static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const stru
     const bool interlock = body.dependent && !body.delayed && body.distance == 1 && arm == (SMT_STORES | SMT_LOADS);
     const int cost = (body.distance ? (int)pair_cost / 2 : (int)pair_cost) +
                      (body.redirect ? SMT_REDIRECT_COST : 0) + (interlock ? 3 : 0);
-    const unsigned ages = focus ? SMT_FOCUS_AGES : body.xor_load ? SMT_XOR_AGES : SMT_AGES;
+    const unsigned ages = body.operand_matrix ? SMT_OPERAND_AGES :
+                          focus ? SMT_FOCUS_AGES : body.xor_load ? SMT_XOR_AGES : SMT_AGES;
     spp_grade_body(r, g, edge, rate, cost, ages, SMT_TAP_SECOND);
     if (r->flags || r->classification != SPA_CROSSING_CLASS)
         return;
@@ -343,6 +400,19 @@ static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const stru
         }
         if (body.redirect || body.dmem)
             return;
+        if (body.operand_matrix) {
+            for (int slot = first; slot <= last && slot <= SMT_OPERAND_LAST; ++slot) {
+                if (slot >= SMT_OPERAND_FIRST && smt_certify_slot(r, g, rate, slot)) {
+                    r->classification |= SMT_EXACT_SLOT |
+                                         (unsigned)(slot - SMT_OPERAND_FIRST) << SMT_OPERAND_SLOT_SHIFT;
+                    const int extra = smt_operand_excess(slot, r->automatic, body.operands);
+                    if (extra >= 0 && r->clocks != quiet + (unsigned)extra)
+                        r->flags |= SPA_BAD_APERTURE;
+                    break;
+                }
+            }
+            return;
+        }
         if (focus && smt_certify_slot(r, g, rate, focus->slot)) {
             r->classification |= SMT_EXACT_SLOT;
             if (body.dependent && !body.delayed && r->automatic == focus->automatic &&
@@ -395,10 +465,16 @@ static void smt_run(struct accu_result *result, unsigned profile)
     const bool tight = profile >= SMT_TIGHT_FORWARD;
     const bool xor_load = profile >= SMT_XOR_FORWARD;
     const bool focused = profile >= SMT_FOCUS_FORWARD;
-    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = focused ? 10 : xor_load ? 8 : tight ? 5 : 2,
+    const bool operand_matrix = profile >= SMT_OPERAND_FORWARD;
+    p->header = (struct spa_header){.magic = SMT_MAGIC,
+                                    .version = operand_matrix ? 12 : focused ? 10 : xor_load ? 8 : tight ? 5 : 2,
                                     .profile = profile, .groups = 1};
     if (!spa_prepare(result, &p->header, spp_capture))
         return;
+    if (operand_matrix) {
+        void *const capture = (void *)(SCR_RUNNER + 4 * (scr_edge_ri_capture - scr_runner));
+        accu_install_code(capture, &smt_operand_words[SMT_CAPTURE_T1], sizeof(uint32_t));
+    }
 
     struct refresh_vi_horizontal saved;
     struct spa_clock *const g = &p->clock;
@@ -409,7 +485,8 @@ static void smt_run(struct accu_result *result, unsigned profile)
     const bool new_geometry = profile >= SMT_REDIRECT_FORWARD && profile <= SMT_REDIRECT_LAST;
     const bool leading = profile >= SMT_LEAD_FORWARD && profile <= SMT_LEAD_LAST;
     const bool late_loads = !tight && profile >= SMT_LATE_FORWARD;
-    const unsigned first_profile = focused ? SMT_FOCUS_FORWARD : xor_load ? SMT_XOR_FORWARD :
+    const unsigned first_profile = operand_matrix ? SMT_OPERAND_FORWARD :
+                                   focused ? SMT_FOCUS_FORWARD : xor_load ? SMT_XOR_FORWARD :
                                    new_geometry ? SMT_REDIRECT_FORWARD : leading ? SMT_LEAD_FORWARD :
                                    tight ? SMT_TIGHT_FORWARD : late_loads ? SMT_LATE_FORWARD : SMT_FORWARD;
     const unsigned index = profile - first_profile;
@@ -418,6 +495,7 @@ static void smt_run(struct accu_result *result, unsigned profile)
         .redirect = new_geometry && profile < SMT_STRAIGHT_DMEM,
         .dmem = new_geometry && profile >= SMT_REDIRECT_DMEM,
         .xor_load = xor_load,
+        .operand_matrix = operand_matrix,
         .distance = xor_load ? 1 + index / 2 % 2 :
                     new_geometry ? 2 : tight ? 1 + index / 2 % SMT_TIGHT_GAPS : 0,
     };
@@ -428,9 +506,11 @@ static void smt_run(struct accu_result *result, unsigned profile)
                               late_loads ? SMT_LATE_FIRST_AGE : SMT_FIRST_AGE;
     const unsigned first_age = base_age + panel * (xor_load ? SMT_XOR_STEP : SMT_AGE_STEP);
     const bool reverse = index & 1;
-    const unsigned ages = focused ? SMT_FOCUS_AGES : xor_load ? SMT_XOR_AGES : SMT_AGES;
-    const unsigned arms = focused ? SMT_FOCUS_ARMS : xor_load ? SMT_XOR_ARMS : SPP_ARMS;
-    const unsigned visits = focused ? SMT_FOCUS_CASES * SMT_FOCUS_ROWS : SMT_ROWS;
+    const unsigned ages = operand_matrix ? SMT_OPERAND_AGES : focused ? SMT_FOCUS_AGES :
+                          xor_load ? SMT_XOR_AGES : SMT_AGES;
+    const unsigned arms = operand_matrix ? SMT_OPERAND_ARMS : focused ? SMT_FOCUS_ARMS :
+                          xor_load ? SMT_XOR_ARMS : SPP_ARMS;
+    const unsigned visits = operand_matrix ? SMT_OPERAND_ROWS : focused ? SMT_FOCUS_CASES * SMT_FOCUS_ROWS : SMT_ROWS;
     /* The no-LW arms share the independent XOR. Each LW arm gets
        successive independent and dependent visits at the same age. */
     static const uint8_t xor_arms[SMT_XOR_ARMS] = {0, 1, 2, 2, 3, 3};
@@ -438,18 +518,26 @@ static void smt_run(struct accu_result *result, unsigned profile)
     struct local_bound edge = local_project(&SPP_FIT, spa_line(g, TICKS_READ(), rate));
     for (unsigned i = 0; i < visits; ++i) {
         const unsigned order = reverse ? visits - 1 - i : i;
-        const struct smt_focus *const focus = focused ? &smt_focus_cases[order / SMT_FOCUS_ROWS] : NULL;
+        const struct smt_focus *const focus = operand_matrix ? &smt_focus_cases[0] :
+                                              focused ? &smt_focus_cases[order / SMT_FOCUS_ROWS] : NULL;
         const unsigned treatment = order / 2 % arms;
         const unsigned arm = focus ? focus->arm : xor_load ? xor_arms[treatment] : treatment;
         body.dependent = xor_load && (focus || treatment >= 2) && (treatment & 1);
-        body.delayed = focus && treatment >= 2;
+        body.delayed = focus && !operand_matrix && treatment >= 2;
+        if (operand_matrix) {
+            body.operands = treatment;
+            body.dependent = !!(treatment & SMT_LOAD_T1) == !!(treatment & SMT_SOURCE_T1);
+        }
         struct spa_visit *const r = &SPP_WORK;
-        *r = (struct spa_visit){.slot = (focus ? order % SMT_FOCUS_ROWS : order) / (2 * arms),
+        *r = (struct spa_visit){.slot = (focus && !operand_matrix ? order % SMT_FOCUS_ROWS : order) / (2 * arms),
                                 .automatic = !(order & 1)};
         const bool crossing = r->slot < ages;
         r->phase = focus ? (crossing ? focus->phase : r->slot - ages) : r->slot % SCR_PHASES;
-        const bool centered = focus && r->slot == SMT_FOCUS_SWEEP;
-        const unsigned offset = centered ? SMT_FOCUS_SWEEP / 2 : r->slot;
+        const bool centered = focus && crossing && r->slot >= SMT_FOCUS_SWEEP;
+        const unsigned slot = centered && operand_matrix ? smt_operand_centers[r->slot - SMT_FOCUS_SWEEP] :
+                              focus ? focus->slot : 0;
+        const unsigned offset = !centered ? r->slot : operand_matrix ? (3 * (slot - SMT_OPERAND_FIRST) + 1) / 2 :
+                                           SMT_FOCUS_SWEEP / 2;
         const unsigned age = crossing ? (focus ? focus->first_age : first_age) + offset : SPM_QUIET_AGE;
         bool center_selected = false;
         struct spp_row *const out = &p->rows[g->visits++];
@@ -459,7 +547,7 @@ static void smt_run(struct accu_result *result, unsigned profile)
                 r->flags |= SPA_BAD_WITNESS;
         if (!r->flags) {
             struct spa_launch plan;
-            center_selected = centered && smt_center_slot(&plan, g, &edge, rate, r->phase, focus->slot);
+            center_selected = centered && smt_center_slot(&plan, g, &edge, rate, r->phase, slot);
             if (center_selected || spa_schedule(&plan, g, r, &edge, rate, age))
                 spa_measure(r, g, &plan);
             else

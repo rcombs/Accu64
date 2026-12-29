@@ -205,4 +205,18 @@ cwh_body:
 cwh_ops:
     lw      $t0,0($t1)
     sw      $t0,-4($t2)
+
+    .globl smt_operand_words
+smt_operand_words:
+    lui     $s4,SMT_XOR_INPUT>>16
+    ori     $s4,$s4,SMT_XOR_INPUT&0xffff
+    ori     $t1,$zero,0x6211
+    lw      $t1,SMT_SOURCE & 0xffff($t2)
+    xor     $s5,$s6,$s4
+    xor     $s5,$s6,$t1
+    addu    $s5,$s4,$s6
+    addu    $s5,$t1,$s6
+    /* The absolute caller records RI elsewhere. Save the other
+       candidate GPR in its unused pre-read word after Count closes. */
+    sw      $t1,SCR_RI($s0)
     .set pop

@@ -9,6 +9,7 @@
     .balign 32
     .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age, scr_ledger_capture
     .globl scr_bank_poll, scr_absolute_gate, scr_warm_limit
+    .globl scr_edge_ri_capture
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -98,6 +99,7 @@ scr_phase_target:
     sw      $t8,SCR_CLOSE+8($s0)
     sw      $s4,SCR_EDGE($s0)
     sw      $s5,SCR_EDGE+4($s0)
+scr_edge_ri_capture:
     sw      $s2,SCR_RI($s0)
     sw      $s6,SCR_PRIMED($s0)
     sw      $v0,SCR_GPR($s0)

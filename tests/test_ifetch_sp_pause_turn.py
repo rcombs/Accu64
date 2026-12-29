@@ -3,7 +3,7 @@
 from fractions import Fraction
 import unittest
 
-from check_ifetch_sp_pause_turn import (bank_slot_excludes_outside, dependent_grade,
+from check_ifetch_sp_pause_turn import (bank_slot_excludes_outside, dependent_grade, operand_treatment,
                                        tight_comparisons, tight_prediction, tight_slot_cost,
                                        xor_comparisons, xor_predictions)
 
@@ -14,6 +14,28 @@ def visit(arm, age, phase, edge, excess):
 
 
 class TightSmt(unittest.TestCase):
+    def test_operand_matrix_holds_xor_encoding_or_load_encoding_fixed(self):
+        for index in range(8):
+            row = operand_treatment(index)
+            same_xor = operand_treatment(index ^ 2)
+            same_lw = operand_treatment(index ^ 1)
+            other_port = operand_treatment(index ^ 4)
+            self.assertEqual((row["opcode"], row["source_gpr"], row["port"]),
+                             (same_xor["opcode"], same_xor["source_gpr"], same_xor["port"]))
+            self.assertEqual(row["load_gpr"], same_lw["load_gpr"])
+            self.assertNotEqual(row["dependent"], same_xor["dependent"])
+            self.assertNotEqual(row["dependent"], same_lw["dependent"])
+            self.assertEqual(row["dependent"], other_port["dependent"])
+            self.assertNotEqual(row["port"], other_port["port"])
+
+    def test_operand_matrix_addu_repeats_the_rs_pair(self):
+        for index in (0, 1):
+            xor = operand_treatment(index)
+            addu = operand_treatment(index + 8)
+            self.assertEqual(addu["opcode"], "addu")
+            self.assertEqual([addu[k] for k in ("load_gpr", "source_gpr", "port", "dependent")],
+                             [xor[k] for k in ("load_gpr", "source_gpr", "port", "dependent")])
+
     def test_tight_turns_include_the_adjacent_double_and_early_store(self):
         self.assertEqual([tight_slot_cost(k, 0, 3) for k in (18, 19, 20, 21, 45, 46, 47, 64)],
                          [3, 3, 6, 0, 3, 6, 0, 3])

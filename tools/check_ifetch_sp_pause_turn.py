@@ -31,7 +31,14 @@ XOR_ARMS = (0, 1, 2, 2, 3, 3)
 XOR_TREATMENTS = ("alu", "stores", "reads-independent", "reads-dependent",
                   "stores-reads-independent", "stores-reads-dependent")
 FOCUS_FIRST, FOCUS_LAST, FOCUS_SWEEP = 0x112, 0x113, 7
+OPERAND_FIRST, OPERAND_LAST = 0x114, 0x115
 EXACT_SLOT, CENTER_SELECTED = 0x100, 0x200
+OPERAND_SLOT_SHIFT = 10
+OPERAND_SLOT_MASK = 3 << OPERAND_SLOT_SHIFT
+OPERAND_SLOTS = range(18, 22)
+OPERAND_CENTERS = (18, 19, 20, 21, 20, 18, 19, 20, 21, 20)
+OPERAND_AGES = FOCUS_SWEEP + len(OPERAND_CENTERS)
+OPERAND_TREATMENTS = tuple(range(10))
 FOCUS_TREATMENTS = ("immediate-independent", "immediate-dependent",
                     "delayed-independent", "delayed-dependent")
 # Arm, first age, opening phase, normalized slot, automatic refresh, excess.
@@ -47,6 +54,24 @@ PAIRS = ((0xA4001400, 0xA4001404), (0xA4001600, 0xA4001604))
 PCS = (0xA4001828, 0xA4001830, 0xA400183C, 0xA4001840)
 
 
+def operand_treatment(treatment):
+    load, source = "t1" if treatment & 2 else "s4", "t1" if treatment & 1 else "s4"
+    port = "rt" if treatment & 4 else "rs"
+    opcode = "addu" if treatment & 8 else "xor"
+    return dict(operand_index=treatment, load_gpr=load, source_gpr=source, port=port,
+                opcode=opcode, dependent=load == source)
+
+
+def visit_layout(version):
+    if version >= 11:
+        return OPERAND_AGES, OPERAND_TREATMENTS, 1
+    if version >= 9:
+        return FOCUS_SWEEP + (version == 10), FOCUS_TREATMENTS, len(FOCUS_CASES)
+    if version >= 6:
+        return XOR_AGES, XOR_TREATMENTS, 1
+    return AGES, ARMS, 1
+
+
 def decode(data):
     mailbox = None
     if data[:4] != b"SMT1":
@@ -57,26 +82,29 @@ def decode(data):
     tight = TIGHT_FIRST <= profile <= TIGHT_LAST
     leading = LEAD_FIRST <= profile <= LEAD_LAST
     new_geometry = REDIRECT_FIRST <= profile <= REDIRECT_LAST
-    focused = FOCUS_FIRST <= profile <= FOCUS_LAST
+    operand_matrix = OPERAND_FIRST <= profile <= OPERAND_LAST
+    focused = FOCUS_FIRST <= profile <= FOCUS_LAST or operand_matrix
     xor_load = XOR_FIRST <= profile <= XOR_LAST or focused
     redirect = new_geometry and profile < STRAIGHT_DMEM
     dmem = new_geometry and profile >= REDIRECT_DMEM
     if (magic, groups) != (0x534D5431, 1) or not (
             original and version in (1, 2) or late_loads and version == 2
             or tight and version in (3, 4, 5) or (leading or new_geometry) and version in (4, 5)
-            or xor_load and not focused and version in (6, 7, 8) or focused and version in (9, 10)):
+            or xor_load and not focused and version in (6, 7, 8)
+            or focused and not operand_matrix and version in (9, 10)
+            or operand_matrix and version in (11, 12)):
         raise ValueError("Invalid SMT1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and SMT1 selector disagree")
     h, leap, period, ri, base, origin, trained, count, guard, *rates = GROUP.unpack_from(data, HEADER.size)
     start = HEADER.size + GROUP.size
     end = start + MARKERS * MARK.size
-    ages = FOCUS_SWEEP + (version == 10) if focused else XOR_AGES if xor_load else AGES
-    focus_rows = 2 * len(FOCUS_TREATMENTS) * (ages + PHASES)
-    visits = len(FOCUS_CASES) * focus_rows if focused else ROWS
+    ages, arms, cases = visit_layout(version)
+    focus_rows = 2 * len(arms) * (ages + PHASES)
+    visits = cases * focus_rows
     if trained > MARKERS or count > visits or len(data) != end + count * STRIDE:
         raise ValueError("Invalid SMT1 packet dimensions")
-    start_profile = (FOCUS_FIRST if focused else XOR_FIRST if xor_load else
+    start_profile = (OPERAND_FIRST if operand_matrix else FOCUS_FIRST if focused else XOR_FIRST if xor_load else
                      REDIRECT_FIRST if new_geometry else LEAD_FIRST if leading else
                      TIGHT_FIRST if tight else LATE_FIRST if late_loads else FIRST)
     variant, reverse = divmod(profile - start_profile, 2)
@@ -89,7 +117,6 @@ def decode(data):
     else:
         base_age = TIGHT_FIRST_AGE if version >= 3 else LATE_FIRST_AGE if late_loads else FIRST_AGE
     first_age = base_age + panel * (XOR_STEP if xor_load else AGE_STEP)
-    arms = FOCUS_TREATMENTS if focused else XOR_TREATMENTS if xor_load else ARMS
     rows = []
     for i in range(count):
         offset = end + i * STRIDE
@@ -109,7 +136,23 @@ def decode(data):
             planned_slot=slot, planned_automatic=1 - walk % 2,
             requested_edge_age=first_age + slot if slot < ages else 1900,
         ))
-        if focused:
+        if operand_matrix:
+            classification = row["classification"]
+            centered = FOCUS_SWEEP <= slot < ages
+            slot_bits = classification & OPERAND_SLOT_MASK
+            exact_slot = OPERAND_SLOTS.start + (slot_bits >> OPERAND_SLOT_SHIFT) if classification & EXACT_SLOT else None
+            if slot_bits and exact_slot is None:
+                raise ValueError(f"Visit {i} recorded an uncertified operand slot")
+            rows[-1].update(operand_treatment(treatment), focus_ages=ages,
+                            planned_phase=phase if slot < ages else slot - ages,
+                            centered=centered, center_selected=bool(classification & CENTER_SELECTED),
+                            target_slot=OPERAND_CENTERS[slot - FOCUS_SWEEP] if centered else None,
+                            requested_edge_age=None if centered else rows[-1]["requested_edge_age"],
+                            certified_slot=exact_slot,
+                            classification=classification & ~(EXACT_SLOT | CENTER_SELECTED | OPERAND_SLOT_MASK),
+                            register_outputs=(row["load_results"][0], VISIT.unpack_from(data, offset)[8]),
+                            consumer_result=row["load_results"][1])
+        elif focused:
             classification = row["classification"]
             centered = version == 10 and slot == FOCUS_SWEEP
             rows[-1].update(focus_case=case, target_slot=target_slot, target_refresh=automatic,
@@ -131,7 +174,7 @@ def decode(data):
     pcs = PCS[:2] + tuple(pc + 4 for pc in PCS[2:]) if late_loads else PCS
     packet = dict(profile=profile, version=version, flags=flags, elapsed=elapsed, saved=saved,
                   group=group, mailbox=mailbox, panel=panel, late_loads=late_loads,
-                  reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs, focused=focused)
+                  reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs, focused=focused, operand_matrix=operand_matrix)
     if version >= 3:
         load_pc = 0xA4001830
         packet.update(intervening_alus=0 if redirect else gap, pcs=(load_pc - 4 * (1 + gap), load_pc),
@@ -140,7 +183,7 @@ def decode(data):
         packet.update(redirect=redirect, load_bank="dmem" if dmem else "imem",
                       branch_pc=load_pc - 12 if redirect else None)
     if xor_load:
-        packet["xor_pc"] = (load_pc + 4, load_pc + 8) if focused else load_pc + 4
+        packet["xor_pc"] = (load_pc + 4, load_pc + 8) if focused and not operand_matrix else load_pc + 4
     return packet
 
 
@@ -162,6 +205,11 @@ def verify_row(row, group, allowed_flags=0, tight=False, redirect=False, dmem=Fa
     loaded = (seed[2], 0x6212 if tight else seed[3]) if arm & 2 else (0x6211, 0x6212)
     if xor_load:
         loaded = loaded[0], seed[2] ^ STORE_VALUE
+    if "operand_index" in row:
+        result = (seed[2] + STORE_VALUE) & 0xffffffff if row["opcode"] == "addu" else loaded[1]
+        loaded = seed[2], result
+        if row["register_outputs"] != (seed[2], seed[2]):
+            raise ValueError(f"Visit {index} failed its renamed GPR outputs")
     if (row["words"] != expected or row["load_results"] != loaded or row["vi"]
             or row["prime"] != STORE_VALUE or row["tag"] != 0x54BC):
         raise ValueError(f"Visit {index} failed its load or data guards")
@@ -265,6 +313,27 @@ def dependent_grade(slots, phase, automatic, gap, arm, references):
     return values.pop() if len(values) == 1 else None
 
 
+@lru_cache
+def operand_references():
+    path = Path(__file__).with_name("ifetch_sp_operand_slots.inc")
+    if not path.exists():
+        path = path.parent.parent / "src/icache" / path.name
+    entries = {}
+    for line in path.read_text().splitlines():
+        if not line.startswith("SMT_OPERAND_SLOT("):
+            continue
+        args = line.removeprefix("SMT_OPERAND_SLOT(").removesuffix(")")
+        slot, cost, paused, enabled = (int(word, 0) for word in args.split(","))
+        for automatic, mask in enumerate((paused, enabled)):
+            for treatment in OPERAND_TREATMENTS:
+                if mask & (1 << treatment):
+                    key = slot, automatic, treatment
+                    if key in entries:
+                        raise ValueError(f"Duplicate operand grade at {key}")
+                    entries[key] = cost
+    return entries
+
+
 def bank_slot_excludes_outside(bounds, rates, line, end):
     """Check whether the independent clock can place the edge outside (end - 3, end]."""
     lowers = [(n, lo) for n, lo, _ in bounds if lo is not None]
@@ -305,11 +374,12 @@ def analyze(packet, allow_model_mismatch=False):
     tight = packet["version"] >= 3
     xor_load = packet["version"] >= 6
     focused = packet.get("focused", False)
-    ages = FOCUS_SWEEP + (packet["version"] == 10) if focused else XOR_AGES if xor_load else AGES
+    operand_matrix = packet.get("operand_matrix", False)
+    ages, arms, cases = visit_layout(packet["version"])
     redirect = packet.get("redirect", False)
     dmem = packet.get("load_bank") == "dmem"
-    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8, 9, 10) and allow_model_mismatch else 0
-    visits = len(FOCUS_CASES) * 2 * len(FOCUS_TREATMENTS) * (ages + PHASES) if focused else ROWS
+    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8, 9, 10, 12) and allow_model_mismatch else 0
+    visits = cases * 2 * len(arms) * (ages + PHASES)
     if (packet["flags"] != group["flags"] or packet["flags"] & ~allowed_flags
             or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
             or len(group["rows"]) != visits or len(group["training"]) != MARKERS
@@ -340,7 +410,7 @@ def analyze(packet, allow_model_mismatch=False):
             rejected = not score_matches(row, row["guest_costs"])
             if packet["version"] == 2 and rejected != bool(row["flags"] & BAD_APERTURE):
                 raise ValueError(f"Visit {row['index']} has an inconsistent guest aperture verdict")
-        if row["classification"] == 2 and tight and not redirect and not dmem and not row.get("dependent"):
+        if row["classification"] == 2 and tight and not redirect and not dmem and not operand_matrix and not row.get("dependent"):
             gap, arm = packet["intervening_alus"], row["arm"]
             row["guest_slots"], row["guest_costs"] = tight_prediction(row["guest_edge"], row["phase"], gap, arm)
             row["fitted_slots"], row["fitted_costs"] = tight_prediction(
@@ -351,7 +421,25 @@ def analyze(packet, allow_model_mismatch=False):
             rejected = row["graded_turn"] and row["excess_clocks"] not in row["guest_costs"]
             if packet["version"] >= 5 and row["arm"] and rejected != bool(row["flags"] & BAD_APERTURE):
                 raise ValueError(f"Visit {row['index']} has an inconsistent tight-turn verdict")
-        if focused:
+        if operand_matrix:
+            crossing = row["classification"] == 2
+            if row["center_selected"] and not row["centered"]:
+                raise ValueError(f"Visit {row['index']} selected a center outside its dedicated visit")
+            phase = row["phase"]
+            row["guest_slots"] = tight_edge_slots(row["guest_edge"], phase)
+            row["fitted_slots"] = tight_edge_slots(row["edge_half_cpu_clocks"], phase)
+            lo, hi = row["guest_slots"]
+            slot = next((k for k in OPERAND_SLOTS if crossing and lo <= k <= hi and focus_slot_certified(row, group, k)), None)
+            if row["certified_slot"] != slot:
+                raise ValueError(f"Visit {row['index']} disagrees with the operand BANK certificate")
+            expected = None
+            if packet["version"] == 12 and slot is not None:
+                expected = operand_references().get((slot, row["automatic"], row["operand_index"]))
+            row["expected_operand_cost"] = expected
+            rejected = expected is not None and row["excess_clocks"] != expected
+            if rejected != bool(row["flags"] & BAD_APERTURE):
+                raise ValueError(f"Visit {row['index']} has an inconsistent operand timing verdict")
+        elif focused:
             crossing = row["classification"] == 2
             if row["center_selected"] and not row["centered"]:
                 raise ValueError(f"Visit {row['index']} selected a center outside its dedicated visit")
@@ -543,6 +631,20 @@ def focus_coverage(packet):
                 target_observations=[{key: row[key] for key in fields} for row in exact])
 
 
+def operand_coverage(packet):
+    rows = [row for row in packet["group"]["rows"] if row["classification"] == 2]
+    resolved = [row for row in rows if row["certified_slot"] is not None]
+    fields = ("index", "opcode", "load_gpr", "source_gpr", "port", "dependent", "operand_index",
+              "automatic", "phase", "centered", "center_selected", "requested_edge_age", "target_slot",
+              "certified_slot", "quiet_cost", "excess_clocks", "guest_slots", "fitted_slots",
+              "edge_half_cpu_clocks", "register_outputs", "consumer_result", "expected_operand_cost")
+    graded = sum(row["expected_operand_cost"] is not None for row in resolved)
+    return dict(profile=packet["profile"], reverse=packet["reverse"], path=packet.get("path"),
+                crossings=len(rows), unlocated=len(rows) - len(resolved),
+                graded=graded, ungraded=len(rows) - graded,
+                observations=[{key: row[key] for key in fields} for row in resolved])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
@@ -565,13 +667,16 @@ def main():
         results = comparisons(original) if original else {}
         tight = [p for p in packets if p["version"] in (3, 4, 5)]
         consumers = [p for p in packets if 6 <= p["version"] <= 8]
-        focused = [p for p in packets if p["focused"]]
+        focused = [p for p in packets if p["focused"] and not p["operand_matrix"]]
+        operands = [p for p in packets if p["operand_matrix"]]
         if tight:
             results["tight"] = tight_comparisons(tight)
         if consumers:
             results["xor"] = xor_comparisons(consumers)
         if focused:
             results["focused_xor"] = [focus_coverage(packet) for packet in focused]
+        if operands:
+            results["operand_matrix"] = [operand_coverage(packet) for packet in operands]
     else:
         results = packets
     print(json.dumps(results, indent=2))

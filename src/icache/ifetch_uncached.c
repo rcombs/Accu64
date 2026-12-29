@@ -505,7 +505,7 @@ static void test(struct accu_result *result)
     }
     if ((parameter >= SMT_FORWARD && parameter <= SMT_LAST) ||
         (parameter >= SMT_LATE_FORWARD && parameter <= SMT_LATE_LAST) ||
-        (parameter >= SMT_TIGHT_FORWARD && parameter <= SMT_FOCUS_REVERSE)) {
+        (parameter >= SMT_TIGHT_FORWARD && parameter <= SMT_OPERAND_REVERSE)) {
         smt_run(result, parameter);
         return;
     }
@@ -684,6 +684,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SMT_REDIRECT_FORWARD, SMT_REDIRECT_LAST, 1, "SMT1 SP load after a taken branch or straight DMEM control"},
     {SMT_XOR_FORWARD, SMT_XOR_LAST, 1, "SMT1 immediate dependent and independent SP load XOR"},
     {SMT_FOCUS_FORWARD, SMT_FOCUS_REVERSE, 1, "SMT1 focused SP load XOR with an independent intervening ALU"},
+    {SMT_OPERAND_FORWARD, SMT_OPERAND_REVERSE, 1, "SMT1 crossed SP load destination and consumer source ports"},
 };
 
 static const struct accu_parameters parameters_1457 = {
