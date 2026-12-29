@@ -34,11 +34,12 @@ enum {
     SMT_XOR_RIGHT, SMT_ADDU_LEFT = SMT_XOR_RIGHT + 2, SMT_CAPTURE_T1 = SMT_ADDU_LEFT + 2,
 };
 extern const uint32_t smt_words[], smt_redirect_words[], smt_xor_words[];
-extern const uint32_t smt_operand_words[], scr_edge_ri_capture[];
+extern const uint32_t smt_operand_words[], scr_edge_ri_capture[], smt_route_sentinel[];
 
 struct smt_body {
     bool late_loads;
     bool redirect, dmem;
+    bool route_consumer;
     bool xor_load, dependent, delayed, operand_matrix;
     unsigned distance; /* Tight layout when nonzero, in instruction slots. */
     unsigned operands;
@@ -107,6 +108,8 @@ static uint32_t smt_instruction(unsigned word, unsigned arm, struct smt_body bod
             return spa_body[word + 1];
     }
     if (body.distance) {
+        if (body.route_consumer && body.redirect && word == SMT_TIGHT_LOAD - 1)
+            return smt_route_sentinel[0];
         if (body.redirect && (word == SMT_BRANCH || word == SMT_TIGHT_LOAD - 1))
             return smt_redirect_words[word - SMT_BRANCH];
         if (word == SMT_TIGHT_LOAD - body.distance && (arm & SMT_STORES))
@@ -140,12 +143,16 @@ static void smt_stage(unsigned arm, struct smt_body body)
 {
     volatile uint32_t *const code = (void *)SCR_IMEM;
     volatile uint32_t *const source = (void *)((body.dmem ? SMT_DMEM_SOURCE : SMT_SOURCE) - 4);
-    const unsigned seed = body.dmem ? 8 : 4;
+    const unsigned seed = body.dmem && !body.route_consumer ? 8 : 4;
     for (unsigned i = 0; i < SPA_WORDS; ++i)
         code[i] = smt_instruction(i, arm, body);
     for (unsigned i = 0; i < 4; ++i) {
         sfi_memory[SPM_IMEM - 1][i] = scs_word(i);
         source[i] = scs_word(seed + i);
+        if (body.route_consumer) {
+            volatile uint32_t *const other = (void *)((body.dmem ? SMT_SOURCE : SMT_DMEM_SOURCE) - 4);
+            other[i] = scs_word(seed + i);
+        }
     }
     __asm__ volatile("sync" ::: "memory");
 }
@@ -153,7 +160,7 @@ static void smt_stage(unsigned arm, struct smt_body body)
 static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm, struct smt_body body)
 {
     volatile const uint32_t *const source = (void *)((body.dmem ? SMT_DMEM_SOURCE : SMT_SOURCE) - 4);
-    const unsigned seed = body.dmem ? 8 : 4;
+    const unsigned seed = body.dmem && !body.route_consumer ? 8 : 4;
     for (unsigned i = 0; i < 4; ++i) {
         const uint32_t dst = sfi_memory[SPM_IMEM - 1][i];
         const uint32_t src = source[i];
@@ -162,6 +169,11 @@ static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm, s
             expected = i == 1 ? SCR_PRIME_WORD : SMT_SECOND_DATA;
         if (dst != expected || src != scs_word(seed + i))
             r->flags |= SCR_BAD_WORD;
+        if (body.route_consumer) {
+            volatile const uint32_t *const other = (void *)((body.dmem ? SMT_SOURCE : SMT_DMEM_SOURCE) - 4);
+            if (other[i] != scs_word(seed + i))
+                r->flags |= SCR_BAD_WORD;
+        }
         if (i == 1 || i == 2) {
             out->words[i - 1] = dst;
             out->words[i + 1] = src;
@@ -213,16 +225,20 @@ static int smt_edge_slot(int half_clocks)
     return half_clocks / 3 + (half_clocks % 3 > 0) - 260;
 }
 
-static int32_t smt_slot_end(unsigned slot, unsigned phase)
+static int smt_launch_bias(unsigned phase)
 {
     static const uint8_t bias[] = {0, 2, 1};
-    return 3 * ((int32_t)slot + 260) + 2 * bias[phase % 3];
+    return bias[phase % 3];
 }
 
-static bool smt_center_slot(struct spa_launch *selected, const struct spa_clock *g,
-                            const struct local_bound *clock, int64_t rate, unsigned phase, unsigned slot)
+static int32_t smt_slot_end(unsigned slot, unsigned phase)
 {
-    const int32_t right = smt_slot_end(slot, phase);
+    return 3 * ((int32_t)slot + 260) + 2 * smt_launch_bias(phase);
+}
+
+static bool smt_center_edge(struct spa_launch *selected, const struct spa_clock *g,
+                            const struct local_bound *clock, int64_t rate, unsigned phase, int32_t right)
+{
     const unsigned residue = phase / 2, half = phase & 1;
     /* The full search can consume the usual 500 us opening lead.
        Start with a separate lead while automatic refresh is enabled. */
@@ -254,6 +270,12 @@ static bool smt_center_slot(struct spa_launch *selected, const struct spa_clock 
     }
     return best_margin != INT32_MIN &&
            (int32_t)(selected->target - TICKS_READ()) >= (int32_t)TICKS_FROM_US(500);
+}
+
+static bool smt_center_slot(struct spa_launch *selected, const struct spa_clock *g,
+                            const struct local_bound *clock, int64_t rate, unsigned phase, unsigned slot)
+{
+    return smt_center_edge(selected, g, clock, rate, phase, smt_slot_end(slot, phase));
 }
 
 static unsigned smt_tight_excess(int slot, unsigned arm, unsigned distance)
@@ -328,7 +350,7 @@ static int smt_operand_excess(unsigned slot, unsigned automatic, unsigned treatm
     return -1;
 }
 
-static bool smt_certify_slot(struct spa_visit *r, const struct spa_clock *g, int64_t rate, unsigned slot)
+static bool smt_certify_edge(struct spa_visit *r, const struct spa_clock *g, int64_t rate, int32_t right)
 {
     struct local_bound bounds[SPA_WITNESSES + 1];
     for (unsigned i = 0; i < SPA_WITNESSES; ++i) {
@@ -354,7 +376,7 @@ static bool smt_certify_slot(struct spa_visit *r, const struct spa_clock *g, int
 
     /* The normalized slot is (end - 3, end]. Ask whether either
        outside half-space is feasible before rounding any projection. */
-    const int32_t end = opening + smt_slot_end(slot, r->phase);
+    const int32_t end = opening + right;
     struct ros_rates below = feasible, above = feasible;
     bool can_be_below = true, can_be_above = true;
     for (unsigned i = 0; i <= SPA_WITNESSES; ++i) {
@@ -365,6 +387,11 @@ static bool smt_certify_slot(struct spa_visit *r, const struct spa_clock *g, int
             can_be_above = ros_limit(&above, end, r->line, bound->hi, bound->line, true);
     }
     return !can_be_below && !can_be_above;
+}
+
+static bool smt_certify_slot(struct spa_visit *r, const struct spa_clock *g, int64_t rate, unsigned slot)
+{
+    return smt_certify_edge(r, g, rate, smt_slot_end(slot, r->phase));
 }
 
 static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
@@ -379,17 +406,16 @@ static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const stru
                      (body.redirect ? SMT_REDIRECT_COST : 0) + (interlock ? 3 : 0);
     const unsigned ages = body.operand_matrix ? SMT_OPERAND_AGES :
                           focus ? SMT_FOCUS_AGES : body.xor_load ? SMT_XOR_AGES : SMT_AGES;
-    spp_grade_body(r, g, edge, rate, cost, ages, SMT_TAP_SECOND);
+    spp_grade_body(r, g, edge, rate, cost, ages, SMT_TAP_SECOND, true);
     if (r->flags || r->classification != SPA_CROSSING_CLASS)
         return;
 
-    static const uint8_t bias[] = {0, 2, 1};
-    const unsigned phase_bias = bias[r->phase % 3];
+    const int phase_bias = smt_launch_bias(r->phase);
     const unsigned observed_tap = r->s.early - r->s.open[2];
     const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + phase_bias + cost;
     const unsigned tap = 89 + phase_bias + r->half + 30 * SMT_TAP_SECOND + cost;
-    const int first = smt_edge_slot(r->edge[0] - 2 * (int)phase_bias);
-    const int last = smt_edge_slot(r->edge[1] - 2 * (int)phase_bias);
+    const int first = smt_edge_slot(r->edge[0] - 2 * phase_bias);
+    const int last = smt_edge_slot(r->edge[1] - 2 * phase_bias);
     if (body.distance) {
         /* Verify the measured cost landed between the original taps
            before testing the straight-body slot prediction. */

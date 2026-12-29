@@ -76,7 +76,7 @@ static void spp_verify(struct spp_row *out, struct spa_visit *r, unsigned mask, 
 }
 
 static void spp_grade_body(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
-                           int64_t rate, int local_cost, unsigned crossing_slots, unsigned second_tap)
+                           int64_t rate, int local_cost, unsigned crossing_slots, unsigned second_tap, bool alu_grade)
 {
     if (!spa_enclose(r, g, edge, rate, 1))
         return;
@@ -107,7 +107,7 @@ static void spp_grade_body(struct spa_visit *r, const struct spa_clock *g, const
         return;
     }
     r->classification = SPA_CROSSING_CLASS;
-    if (!local_cost) {
+    if (!local_cost && alu_grade) {
         const int excess = spa_crossing_excess(r->edge[0], r->edge[1], phase_bias);
         if (excess >= 0 && (r->clocks != quiet + (unsigned)excess ||
                            s->early - s->open[2] != (start + 30 * second_tap + (unsigned)excess) / 2))
@@ -119,7 +119,7 @@ static void spp_grade(struct spa_visit *r, const struct spa_clock *g, const stru
                       int64_t rate, unsigned mask, unsigned bank)
 {
     const unsigned stores = (mask & 1) + (mask >> 1);
-    spp_grade_body(r, g, edge, rate, stores * (bank == SPM_IMEM ? 9 : 3), SPA_SLOTS, SPA_TAP_SECOND);
+    spp_grade_body(r, g, edge, rate, stores * (bank == SPM_IMEM ? 9 : 3), SPA_SLOTS, SPA_TAP_SECOND, true);
 }
 
 static void spp_record(struct spp_row *out, const struct spa_visit *r)

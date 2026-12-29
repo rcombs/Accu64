@@ -479,6 +479,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_pause_load.inc"
 #include "ifetch_sp_cached_horizontal.inc"
 #include "ifetch_sp_pause_turn.inc"
+#include "ifetch_sp_consumer_redirect.inc"
 #include "ifetch_sp_cart_horizontal.inc"
 #include "ifetch_dmem_copy.inc"
 
@@ -494,6 +495,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= SMR_FORWARD && parameter <= SMR_REVERSE) {
+        smr_run(result, parameter);
+        return;
+    }
     if (parameter >= CWH_QUIET_FORWARD && parameter <= CWH_LAST) {
         cwh_run(result, parameter);
         return;
@@ -685,6 +690,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SMT_XOR_FORWARD, SMT_XOR_LAST, 1, "SMT1 immediate dependent and independent SP load XOR"},
     {SMT_FOCUS_FORWARD, SMT_FOCUS_REVERSE, 1, "SMT1 focused SP load XOR with an independent intervening ALU"},
     {SMT_OPERAND_FORWARD, SMT_OPERAND_REVERSE, 1, "SMT1 crossed SP load destination and consumer source ports"},
+    {SMR_FORWARD, SMR_REVERSE, 1, "SMT1 redirected immediate SP load consumers and data banks"},
 };
 
 static const struct accu_parameters parameters_1457 = {

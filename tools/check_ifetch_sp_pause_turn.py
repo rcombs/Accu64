@@ -32,6 +32,7 @@ XOR_TREATMENTS = ("alu", "stores", "reads-independent", "reads-dependent",
                   "stores-reads-independent", "stores-reads-dependent")
 FOCUS_FIRST, FOCUS_LAST, FOCUS_SWEEP = 0x112, 0x113, 7
 OPERAND_FIRST, OPERAND_LAST = 0x114, 0x115
+ROUTE_FIRST, ROUTE_LAST = 0x116, 0x117
 EXACT_SLOT, CENTER_SELECTED = 0x100, 0x200
 OPERAND_SLOT_SHIFT = 10
 OPERAND_SLOT_MASK = 3 << OPERAND_SLOT_SHIFT
@@ -39,6 +40,12 @@ OPERAND_SLOTS = range(18, 22)
 OPERAND_CENTERS = (18, 19, 20, 21, 20, 18, 19, 20, 21, 20)
 OPERAND_AGES = FOCUS_SWEEP + len(OPERAND_CENTERS)
 OPERAND_TREATMENTS = tuple(range(10))
+ROUTE_TREATMENTS = tuple(range(16))
+ROUTE_DEPENDENT, ROUTE_DMEM, ROUTE_TAKEN, ROUTE_STORE = 1, 2, 4, 8
+ROUTE_CUTS = ((461, 0, 0), (462, 0, 0), (459, 0, 46), (461, 0, 47), (462, 0, 48), (464, 0, 49),
+              (430, 2, 0), (431, 2, 0), (429, 2, 25), (430, 2, 26), (432, 2, 27), (433, 2, 28))
+ROUTE_QUIET_ROWS = 2 * len(ROUTE_TREATMENTS) * PHASES
+ROUTE_SLOTS = {0: range(46, 50), 2: range(25, 29)}
 FOCUS_TREATMENTS = ("immediate-independent", "immediate-dependent",
                     "delayed-independent", "delayed-dependent")
 # Arm, first age, opening phase, normalized slot, automatic refresh, excess.
@@ -63,6 +70,8 @@ def operand_treatment(treatment):
 
 
 def visit_layout(version):
+    if version >= 13:
+        return len(ROUTE_CUTS), ROUTE_TREATMENTS, 1
     if version >= 11:
         return OPERAND_AGES, OPERAND_TREATMENTS, 1
     if version >= 9:
@@ -70,6 +79,32 @@ def visit_layout(version):
     if version >= 6:
         return XOR_AGES, XOR_TREATMENTS, 1
     return AGES, ARMS, 1
+
+
+def route_position(index, reverse, visits):
+    quiet = index < ROUTE_QUIET_ROWS
+    begin, end = (0, ROUTE_QUIET_ROWS) if quiet else (ROUTE_QUIET_ROWS, visits)
+    walk = end - 1 - index if reverse else index - begin
+    point, treatment = divmod(walk // 2, len(ROUTE_TREATMENTS))
+    slot = len(ROUTE_CUTS) + point if quiet else point
+    return walk, slot, treatment
+
+
+def route_metadata(row, slot, treatment):
+    classification = row["classification"]
+    quiet = slot >= len(ROUTE_CUTS)
+    age, phase, center = (1900, slot - len(ROUTE_CUTS), 0) if quiet else ROUTE_CUTS[slot]
+    slot_bits = classification & OPERAND_SLOT_MASK
+    certified = bool(classification & EXACT_SLOT)
+    if (quiet and certified) or (slot_bits and not certified):
+        raise ValueError(f"Visit {row['index']} has an invalid route certificate")
+    return dict(route_consumer=True, taken=bool(treatment & ROUTE_TAKEN), dmem=bool(treatment & ROUTE_DMEM),
+                dependent=bool(treatment & ROUTE_DEPENDENT), stores=bool(treatment & ROUTE_STORE),
+                focus_ages=len(ROUTE_CUTS), planned_phase=phase, centered=bool(center),
+                center_selected=bool(classification & CENTER_SELECTED), target_slot=center or None,
+                requested_edge_age=age,
+                certified_slot=ROUTE_SLOTS[phase].start + (slot_bits >> OPERAND_SLOT_SHIFT) if certified else None,
+                classification=classification & ~(EXACT_SLOT | CENTER_SELECTED | OPERAND_SLOT_MASK))
 
 
 def decode(data):
@@ -83,16 +118,17 @@ def decode(data):
     leading = LEAD_FIRST <= profile <= LEAD_LAST
     new_geometry = REDIRECT_FIRST <= profile <= REDIRECT_LAST
     operand_matrix = OPERAND_FIRST <= profile <= OPERAND_LAST
+    route_consumer = ROUTE_FIRST <= profile <= ROUTE_LAST
     focused = FOCUS_FIRST <= profile <= FOCUS_LAST or operand_matrix
-    xor_load = XOR_FIRST <= profile <= XOR_LAST or focused
+    xor_load = XOR_FIRST <= profile <= XOR_LAST or focused or route_consumer
     redirect = new_geometry and profile < STRAIGHT_DMEM
     dmem = new_geometry and profile >= REDIRECT_DMEM
     if (magic, groups) != (0x534D5431, 1) or not (
             original and version in (1, 2) or late_loads and version == 2
             or tight and version in (3, 4, 5) or (leading or new_geometry) and version in (4, 5)
-            or xor_load and not focused and version in (6, 7, 8)
+            or XOR_FIRST <= profile <= XOR_LAST and version in (6, 7, 8)
             or focused and not operand_matrix and version in (9, 10)
-            or operand_matrix and version in (11, 12)):
+            or operand_matrix and version in (11, 12) or route_consumer and version in (13, 14)):
         raise ValueError("Invalid SMT1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and SMT1 selector disagree")
@@ -104,7 +140,8 @@ def decode(data):
     visits = cases * focus_rows
     if trained > MARKERS or count > visits or len(data) != end + count * STRIDE:
         raise ValueError("Invalid SMT1 packet dimensions")
-    start_profile = (OPERAND_FIRST if operand_matrix else FOCUS_FIRST if focused else XOR_FIRST if xor_load else
+    start_profile = (ROUTE_FIRST if route_consumer else OPERAND_FIRST if operand_matrix else
+                     FOCUS_FIRST if focused else XOR_FIRST if xor_load else
                      REDIRECT_FIRST if new_geometry else LEAD_FIRST if leading else
                      TIGHT_FIRST if tight else LATE_FIRST if late_loads else FIRST)
     variant, reverse = divmod(profile - start_profile, 2)
@@ -123,7 +160,10 @@ def decode(data):
         walk = visits - 1 - i if reverse else i
         case, local = divmod(walk, focus_rows) if focused else (None, walk)
         slot, treatment = divmod(local // 2, len(arms))
-        if focused:
+        if route_consumer:
+            walk, slot, treatment = route_position(i, reverse, visits)
+            arm = 3 if treatment & ROUTE_STORE else 2
+        elif focused:
             arm, first_age, phase, target_slot, automatic, cost = FOCUS_CASES[case]
         else:
             arm = XOR_ARMS[treatment] if xor_load else treatment
@@ -136,7 +176,10 @@ def decode(data):
             planned_slot=slot, planned_automatic=1 - walk % 2,
             requested_edge_age=first_age + slot if slot < ages else 1900,
         ))
-        if operand_matrix:
+        if route_consumer:
+            rows[-1].update(route_metadata(row, slot, treatment))
+            rows[-1]["loaded_word"], rows[-1]["xor_result"] = row["load_results"]
+        elif operand_matrix:
             classification = row["classification"]
             centered = FOCUS_SWEEP <= slot < ages
             slot_bits = classification & OPERAND_SLOT_MASK
@@ -174,7 +217,8 @@ def decode(data):
     pcs = PCS[:2] + tuple(pc + 4 for pc in PCS[2:]) if late_loads else PCS
     packet = dict(profile=profile, version=version, flags=flags, elapsed=elapsed, saved=saved,
                   group=group, mailbox=mailbox, panel=panel, late_loads=late_loads,
-                  reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs, focused=focused, operand_matrix=operand_matrix)
+                  reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs, focused=focused,
+                  operand_matrix=operand_matrix, route_consumer=route_consumer)
     if version >= 3:
         load_pc = 0xA4001830
         packet.update(intervening_alus=0 if redirect else gap, pcs=(load_pc - 4 * (1 + gap), load_pc),
@@ -184,6 +228,9 @@ def decode(data):
                       branch_pc=load_pc - 12 if redirect else None)
     if xor_load:
         packet["xor_pc"] = (load_pc + 4, load_pc + 8) if focused and not operand_matrix else load_pc + 4
+    if route_consumer:
+        packet.update(store_pcs=(0xA400182C, 0xA4001828), source_addresses=(0xA4001600, 0xA4000600),
+                      branch_pc=0xA4001824, sentinel_pc=0xA400182C)
     return packet
 
 
@@ -215,7 +262,7 @@ def verify_row(row, group, allowed_flags=0, tight=False, redirect=False, dmem=Fa
         raise ValueError(f"Visit {index} failed its load or data guards")
     cost = clocks - 1232 - LAUNCH_BIAS[phase % 3]
     costs = REDIRECT_COSTS if redirect else TIGHT_COSTS if tight else COSTS
-    if slot >= ages and cost != costs[arm] + (3 if row.get("quiet_interlock") else 0):
+    if slot >= ages and not row.get("route_consumer") and cost != costs[arm] + (3 if row.get("quiet_interlock") else 0):
         raise ValueError(f"Visit {index} disagrees with the quiet schedule")
     if tight:
         # Reconstruct the independent Count tap check on the retained half.
@@ -334,6 +381,30 @@ def operand_references():
     return entries
 
 
+@lru_cache
+def route_references():
+    path = Path(__file__).with_name("ifetch_sp_consumer_redirect_slots.inc")
+    if not path.exists():
+        path = path.parent.parent / "src/icache" / path.name
+    quiet, cells = {}, {}
+    for line in path.read_text().splitlines():
+        if line.startswith("SMR_QUIET_COST("):
+            args = line.removeprefix("SMR_QUIET_COST(").removesuffix(")")
+            treatment, cost = (int(word, 0) for word in args.split(","))
+            quiet[treatment] = cost
+        elif line.startswith("SMR_SLOT("):
+            args = line.removeprefix("SMR_SLOT(").removesuffix(")")
+            phase, translated, slot, cost, paused, enabled = (int(word, 0) for word in args.split(","))
+            for automatic, mask in enumerate((paused, enabled)):
+                for treatment in ROUTE_TREATMENTS:
+                    if mask & (1 << treatment):
+                        key = phase, translated, slot, automatic, treatment
+                        if key in cells:
+                            raise ValueError(f"Duplicate redirect grade at {key}")
+                        cells[key] = cost
+    return quiet, cells
+
+
 def bank_slot_excludes_outside(bounds, rates, line, end):
     """Check whether the independent clock can place the edge outside (end - 3, end]."""
     lowers = [(n, lo) for n, lo, _ in bounds if lo is not None]
@@ -352,11 +423,11 @@ def bank_slot_excludes_outside(bounds, rates, line, end):
     return below is None and above is None
 
 
-def focus_slot_certified(row, group, slot):
+def focus_slot_certified(row, group, slot, shift=0):
     """Rebuild the guest feasibility check with the retained enabled BANK witnesses."""
     line, base, period = row["line"], group["base"], group["period"]
     opening = 4 * (delta(row["opening"][2], base) - line * period) + 2 * row["half"]
-    end = opening + 2 * LAUNCH_BIAS[row["phase"] % 3] + 3 * (slot + 260)
+    end = opening + 2 * (LAUNCH_BIAS[row["phase"] % 3] + shift) + 3 * (slot + 260)
     rates = tuple((Fraction(n, d), bool(strict)) for n, d, strict, _ in
                   (group["rates"][:4], group["rates"][4:]))
     scale = 1 << 16
@@ -369,16 +440,47 @@ def focus_slot_certified(row, group, slot):
     return bank_slot_excludes_outside(bounds, rates, line, end)
 
 
+def analyze_route_visit(row, group, cells, ages, scored):
+    if row["classification"] == 1:
+        if scored and row["quiet_cost"] != route_references()[0][row["treatment"]]:
+            raise ValueError(f"Visit {row['index']} disagrees with the route quiet calibration")
+        return
+    phase = row["phase"]
+    anchor_mode = (row["treatment"] & ROUTE_STORE) | (ROUTE_TAKEN if phase == 2 else 0)
+    anchor = cells[None, ages + phase, row["automatic"], anchor_mode]
+    shift = row["quiet_cost"] - anchor["cost_over_alu_quiet"] if row["centered"] else 0
+    row["quiet_shift"] = shift
+    row["anchor_quiet_index"] = anchor["index"]
+    row["fallback_edge_age"] = row["requested_edge_age"] + shift
+    row["guest_slots"] = tight_edge_slots(row["guest_edge"], phase)
+    row["fitted_slots"] = tight_edge_slots(row["edge_half_cpu_clocks"], phase)
+    row["aligned_guest_slots"] = tight_edge_slots((x - 2 * shift for x in row["guest_edge"]), phase)
+    row["aligned_fitted_slots"] = tight_edge_slots((Fraction(x) - 2 * shift for x in row["edge_half_cpu_clocks"]), phase)
+    lo, hi = row["aligned_guest_slots"]
+    exact = next((slot for slot in ROUTE_SLOTS[phase] if lo <= slot <= hi
+                  and focus_slot_certified(row, group, slot, shift)), None)
+    if row["certified_slot"] != exact:
+        raise ValueError(f"Visit {row['index']} disagrees with the route BANK certificate")
+    if row["center_selected"] and not row["centered"]:
+        raise ValueError(f"Visit {row['index']} used a centered schedule outside its dedicated visit")
+    key = phase, row["centered"], exact, row["automatic"], row["treatment"]
+    expected = route_references()[1].get(key) if scored and exact is not None else None
+    row["expected_route_cost"] = expected
+    if (expected is not None and row["excess_clocks"] != expected) != bool(row["flags"] & BAD_APERTURE):
+        raise ValueError(f"Visit {row['index']} has an inconsistent routed timing verdict")
+
+
 def analyze(packet, allow_model_mismatch=False):
     group = packet["group"]
     tight = packet["version"] >= 3
     xor_load = packet["version"] >= 6
     focused = packet.get("focused", False)
     operand_matrix = packet.get("operand_matrix", False)
+    route_consumer = packet.get("route_consumer", False)
     ages, arms, cases = visit_layout(packet["version"])
     redirect = packet.get("redirect", False)
     dmem = packet.get("load_bank") == "dmem"
-    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8, 9, 10, 12) and allow_model_mismatch else 0
+    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8, 9, 10, 12, 14) and allow_model_mismatch else 0
     visits = cases * 2 * len(arms) * (ages + PHASES)
     if (packet["flags"] != group["flags"] or packet["flags"] & ~allowed_flags
             or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
@@ -386,7 +488,7 @@ def analyze(packet, allow_model_mismatch=False):
             or packet["mailbox"] and passing_result(packet["mailbox"]) != (packet["flags"] == 0)):
         raise ValueError(f"SMT1 incomplete or failed ({packet['flags']:#x})")
     training = train(group)
-    if focused and tuple(Fraction(group["rates"][i], group["rates"][i + 1]) for i in (0, 4)) != training.rates:
+    if (focused or route_consumer) and tuple(Fraction(group["rates"][i], group["rates"][i + 1]) for i in (0, 4)) != training.rates:
         raise ValueError("The focused SMT1 training rates disagree with the guest")
     group["period_cpu_clocks"] = [str((4 * group["period"] + x) / 2) for x in training.rates]
     cells = {}
@@ -401,6 +503,9 @@ def analyze(packet, allow_model_mismatch=False):
         row["quiet_index"] = quiet["index"]
         row["quiet_cost"] = quiet["cost_over_alu_quiet"]
         row["excess_clocks"] = row["clocks"] - quiet["clocks"]
+        if route_consumer:
+            analyze_route_visit(row, group, cells, ages, scored=packet["version"] == 14)
+            continue
         if row["classification"] == 2 and not tight:
             row["guest_slots"], row["guest_costs"] = predicted_costs(
                 row, row["guest_edge"], packet["late_loads"])
@@ -645,6 +750,32 @@ def operand_coverage(packet):
                 observations=[{key: row[key] for key in fields} for row in resolved])
 
 
+def route_comparisons(packets):
+    coverage, groups = [], defaultdict(lambda: ([], []))
+    fields = ("index", "requested_edge_age", "fallback_edge_age", "quiet_cost", "quiet_shift",
+              "excess_clocks", "guest_slots", "aligned_fitted_slots", "edge_half_cpu_clocks", "expected_route_cost")
+    for packet in packets:
+        rows = [row for row in packet["group"]["rows"] if row["classification"] == 2]
+        resolved = [row for row in rows if row["certified_slot"] is not None]
+        graded = sum(row.get("expected_route_cost") is not None for row in rows)
+        coverage.append(dict(profile=packet["profile"], path=packet.get("path"), reverse=packet["reverse"],
+                             crossings=len(rows), unlocated=len(rows) - len(resolved),
+                             graded=graded, ungraded=len(rows) - graded))
+        for row in resolved:
+            key = (row["phase"], row["automatic"], row["centered"], row["certified_slot"],
+                   row["taken"], row["dmem"], row["stores"])
+            observation = {field: row[field] for field in fields}
+            observation.update(profile=packet["profile"], path=packet.get("path"), reverse=packet["reverse"])
+            groups[key][row["dependent"]].append(observation)
+    pairs = []
+    for (phase, automatic, centered, slot, taken, dmem, stores), (independent, dependent) in sorted(groups.items()):
+        differences = sorted({b["excess_clocks"] - a["excess_clocks"] for a, b in product(independent, dependent)})
+        pairs.append(dict(phase=phase, automatic=automatic, centered=centered, slot=slot, taken=taken,
+                          dmem=dmem, stores=stores, independent=independent, dependent=dependent,
+                          signed_excess=differences))
+    return dict(coverage=coverage, pairs=pairs)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
@@ -669,6 +800,7 @@ def main():
         consumers = [p for p in packets if 6 <= p["version"] <= 8]
         focused = [p for p in packets if p["focused"] and not p["operand_matrix"]]
         operands = [p for p in packets if p["operand_matrix"]]
+        route = [p for p in packets if p["route_consumer"]]
         if tight:
             results["tight"] = tight_comparisons(tight)
         if consumers:
@@ -677,6 +809,8 @@ def main():
             results["focused_xor"] = [focus_coverage(packet) for packet in focused]
         if operands:
             results["operand_matrix"] = [operand_coverage(packet) for packet in operands]
+        if route:
+            results["consumer_routes"] = route_comparisons(route)
     else:
         results = packets
     print(json.dumps(results, indent=2))

@@ -3,9 +3,9 @@
 from fractions import Fraction
 import unittest
 
-from check_ifetch_sp_pause_turn import (bank_slot_excludes_outside, dependent_grade, operand_treatment,
-                                       tight_comparisons, tight_prediction, tight_slot_cost,
-                                       xor_comparisons, xor_predictions)
+from check_ifetch_sp_pause_turn import (ROUTE_QUIET_ROWS, bank_slot_excludes_outside, dependent_grade,
+                                       operand_treatment, route_metadata, route_position, tight_comparisons,
+                                       tight_prediction, tight_slot_cost, xor_comparisons, xor_predictions)
 
 
 def visit(arm, age, phase, edge, excess):
@@ -14,6 +14,21 @@ def visit(arm, age, phase, edge, excess):
 
 
 class TightSmt(unittest.TestCase):
+    def test_route_quiet_and_active_walks_are_independently_reciprocal(self):
+        forward = [route_position(i, False, 576) for i in range(576)]
+        reverse = [route_position(i, True, 576) for i in range(576)]
+        self.assertEqual(forward[:ROUTE_QUIET_ROWS][::-1], reverse[:ROUTE_QUIET_ROWS])
+        self.assertEqual(forward[ROUTE_QUIET_ROWS:][::-1], reverse[ROUTE_QUIET_ROWS:])
+
+    def test_route_slot_certificate_keeps_the_equal_and_translated_visits_distinct(self):
+        equal = route_metadata(dict(index=0, classification=2 | 0x100 | (1 << 10)), 6, 15)
+        translated = route_metadata(dict(index=0, classification=2 | 0x100 | (1 << 10)), 9, 15)
+        self.assertEqual((equal["planned_phase"], equal["requested_edge_age"], equal["certified_slot"]), (2, 430, 26))
+        self.assertFalse(equal["centered"])
+        self.assertTrue(translated["centered"])
+        self.assertEqual(equal["certified_slot"], translated["target_slot"])
+        self.assertTrue(all(translated[key] for key in ("taken", "dmem", "dependent", "stores")))
+
     def test_operand_matrix_holds_xor_encoding_or_load_encoding_fixed(self):
         for index in range(8):
             row = operand_treatment(index)

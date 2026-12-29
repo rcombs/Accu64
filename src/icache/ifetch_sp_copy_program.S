@@ -219,4 +219,10 @@ smt_operand_words:
     /* The absolute caller records RI elsewhere. Save the other
        candidate GPR in its unused pre-read word after Count closes. */
     sw      $t1,SCR_RI($s0)
+
+    .globl smt_route_sentinel
+smt_route_sentinel:
+    /* The XOR owns s5. The deliberately skipped instruction writes
+       the pre-established return tag instead. */
+    ori     $a1,$zero,0x62ee
     .set pop
