@@ -4705,6 +4705,56 @@ The addressed request SHA-256 is
 `e98d8de9cbc901d361ef13846d8662da927c76275f5dd429e0d9b4f355aa3f5b`.
 [Console receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cart-copy-horizontal-e98d8de9cbc9-scoped/README.md>)
 
+### CWH1 cartridge and delay-slot handoff
+
+The focused direct-SC64 scopes retain the guarded DPC Count opening,
+its half-cycle, and the independent closed BANK projection. All
+final selectors use the cartridge source at `0x1032a400` with PI tuple
+`40/12/07/03`. Each reciprocal pair covers both refresh-restore modes
+with six-trip visits and 96 phase-matched quiet controls per boot.
+
+Version 6 stopped before the seventh e6 visit when its nominal
+1083-clock age had no phase-2 opening in the forecast. Replaying
+its BANK evidence gives 252 eligible lines at age 1084. Version 7
+uses that adjacent age if needed and preserves the fixed Count
+phase and the measured slot rule. The failing ROM and packet
+remain in the archive.
+
+The eight v7 selectors passed all 4,544 visits on independent cold
+boots. Of 3,776 active crossings, 1,858 had a supported ROM score,
+including 390 brackets with multiple admissible costs. The other
+1,918 remained diagnostic. The independent fit found no contradictions
+in 1,890 supported crossings. The phase fallback was used on 178 visits.
+
+Both original cart arms show three extra CPU clocks at resolved
+slots 131, 142, 143 and 150 in the separate return cut. Slots 120–130
+are quiet. The adjacent copy shows three at −5 through 0, and the
+cartridge-only arm shows three at −1 and 0 with quiet at −2 and 1.
+The ALU gap changes the quiet copy slope from 399 to 426 clocks per
+trip and reproduces the DMEM-SW six-clock windows at −2 and 2.
+SFI1 independently shows two six-clock windows four slots apart,
+at −1 and 3 in its own store-turn coordinate.
+
+The archived discovery and held-out captures contain 5,664 physical
+crossings with zero exclusions in the supported windows. Replaying
+the exact native packets yields 18 ares and 22 Mupen exclusions on
+the conservative guest brackets, and 22 and 27 on the fractional fits.
+The archive preserves the original v3 d9 failure and the separate
+PI-return diagnostics from the gap variant.
+
+The negative ROMs detected 39 handoff visits and eight return visits.
+Replacing the transfer cost with zero in the final-packet replay
+excludes 39 cartridge-LW, 132 DMEM-SW and 101 copy visits on the ROM
+brackets.
+
+The final ROM also passed the 568-visit CWH1 de holdout and the
+270-visit SFI1 64 holdout. Compact #1457 reported MATCH in
+15,793.342 ms.
+
+The addressed request SHA-256 is
+`28ff1bed811de44e33f417eb23c4345b24cdd3231062fa02442ea3cf0dd118f5`.
+[Console receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cart-copy-handoff-grade-28ff1bed811d-scoped/README.md>)
+
 ## SMT1 posted SP write-to-read turnaround
 
 [Fixture and selectors](../memory-map.md#posted-sp-stores-followed-by-reads-at-one-horizontal-opportunity)
