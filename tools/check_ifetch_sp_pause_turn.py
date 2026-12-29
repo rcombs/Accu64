@@ -18,7 +18,7 @@ from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
 FIRST, LAST = 0xBC, 0xC5
-FIRST_AGE, AGE_STEP, AGES, POST_TAP = 416, 60, 66, 22
+FIRST_AGE, AGE_STEP, AGES, POST_TAP = 416, 60, 66, 24
 ARMS = ("alu", "stores", "reads", "stores-reads")
 COSTS = (0, 18, 54, 72)
 ROWS = (AGES + PHASES) * len(ARMS) * 2
