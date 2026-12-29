@@ -139,4 +139,12 @@ spm_words:
        unused BANK slots, then restores both saved registers. */
     mfc0    $s4,$9
     mfc0    $s5,$9
+
+    .globl spl_words
+spl_words:
+    ori     $s4,$zero,0x6211
+    ori     $s5,$zero,0x6212
+    lw      $s4,(SCS_DEST + 0x1000) & 0xffff($t2)
+    lw      $s5,(SCS_DEST + 0x1004) & 0xffff($t2)
+    lw      $s4,SCS_DEST & 0xffff($t2)
     .set pop
