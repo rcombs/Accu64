@@ -989,6 +989,43 @@ remains in the result. The cross-stage affine SP fit is diagnostic.
 
 [Original-console qualification](qualification/boot.md#local-cold-sp-and-bank-phase)
 
+### Cold Compare and NOP near a horizontal edge
+
+Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold #1355 `45`
+or `46` for CCH1. The sampler runs after the original Compare,
+Compare and NOP controls and before RDRAM calibration. It keeps
+CP0 Count running (VR4300 User's Manual, §§6.3.3–6.3.4), holds SP
+halted and leaves inherited VI and RI configuration untouched.
+It calls the existing timer cut at `0xa4001c00`, alternating the
+original Compare instruction and NOP.
+The destination for the four Count words is common to both arms.
+
+The caller aims at nominal multiples of 1972 Count from 7,852,506.
+Each arm sweeps 30 openings, with two off-edge visits. Selector `46`
+reverses the visit order. A separate sweep calls the register-only
+SPA1 IMEM image. The saved packet reconstructs the actual launch
+Count, both possible halves, the four inner and enclosing cut stamps,
+and the SPA1 interior taps. The compact ledger stays in the unused
+IMEM gap between the automatic MODE ledger and its code until it can
+be copied to the boot snapshot.
+
+~~~sh
+python3 -B tools/check_boot_compare_horizontal.py mailbox.bin
+~~~
+
+The decoder keeps the directly measured intervals separate from the
+edge projections on the later BANK clock. It reports projected
+coverage for the original controls and every swept visit. The
+projection assumes a continuous period and phase across first RI
+enable. The independent early SP taps can show fetch delay, and
+unchanged SP taps alone cannot establish the position of an early
+edge. For continuous Count, an isolated Compare pacing of
+15/32/14 or 15/32/15 Count is accepted when the other Compare
+and the NOP both show 15/30/15. The rule uses all three
+adjacent intervals from the physical cut.
+
+[Original-console qualification](qualification/boot.md#cold-compare-and-nop-near-a-horizontal-edge)
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355

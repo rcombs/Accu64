@@ -1024,6 +1024,44 @@ The ROMs, packets and decoder output are retained in
 `Accu64Validation/runs/boot-sp-bank-local-epoch-c83490591d37-scoped/`.
 [Fixture and decoder](../boot.md#local-cold-sp-and-bank-phase)
 
+#### Cold Compare and NOP near a horizontal edge
+
+CCH1 selects #1355 `45` or `46` in the Mode 2 diagnostic.
+Each direct-SC64 cold boot captures 30 active and two off-edge
+openings per opcode, and 16 active and two off-edge SP witnesses.
+The observers keep Count continuous and record RI automatic refresh
+clear, SP halted, and the inherited `H_SYNC=2047` with scanout off.
+The 416-byte ledger occupies the unused IMEM gap before the MODE
+image, clear of the live Stage 1 DMEM stack.
+
+The forward scout measured 15/32/14 Count across the three adjacent
+Compare intervals, with the 32-Count inner aperture opening at
+8,854,294. Later reciprocal captures independently measured
+15/32/15, including at openings 8,522,990 and 8,877,941.
+The shaped later BANK projections contain the edge within some
+32-Count apertures and overlap the opening in others. The unchanged
+30-Count Compare and NOP cuts include apertures with a contained
+projection. The independent forward SP witness recorded one- and
+two-Count extensions between its interior taps while RI automatic
+refresh was still disabled. The projections do not establish the
+exact instant or mechanism of the early edge.
+
+The continuous-Count guard accepts either observed 32-Count shape
+in one Compare position if the other Compare and the NOP have
+15/30/15 spacing. This includes the archived ares ar4 adjacency
+15/32/15 with ordinary companion cuts. The earlier ar4 verdict
+is preserved in its original packet. With the archived BLH1 IPL3
+image and the revised Accu64 application, the pinned ar4 Ares replay
+reproduced all twelve original Count stamps and passed the guest
+verdict. The full candidate cartridge also passed under the same
+settings, with 30 Count for all three inner intervals on that boot.
+
+The addressed request SHA-256 is
+`60ec5922b500c3f8c96b8e681b9786bae6da8c2da5baa254b09c1f50d2e441bb`.
+Exact ROMs, raw captures and projected brackets are retained in
+`Accu64Validation/runs/boot-compare-horizontal-cut-60ec5922b500-scoped/`.
+[Fixture and decoder](../boot.md#cold-compare-and-nop-near-a-horizontal-edge)
+
 #### Held-out BCD1 serial grid transition
 
 Seven independent direct SummerCart64 cold boots passed #1355 on the
