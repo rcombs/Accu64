@@ -154,4 +154,40 @@ smt_words:
     sw      $t1,(SCS_DEST + 0x1004) & 0xffff($t2)
     lw      $s4,SMT_SOURCE & 0xffff($t2)
     lw      $s5,(SMT_SOURCE + 4) & 0xffff($t2)
+
+    .balign 32
+    .globl cwh_body, cwh_ops
+cwh_body:
+    /* Keep every instruction of the six-slot loop in halted IMEM.
+       Only the LW and its preceding delay-slot SW are treatments. */
+    mfc0    $v1,$9
+    lui     $t1,0xb000
+    ori     $t1,$t1,0
+    lui     $t2,SCS_DEST>>16
+    ori     $t2,$t2,SCS_DEST&0xffff
+    ori     $t6,$zero,0
+    mfc0    $t9,$9
+.Lcwh_loop:
+    or      $t0,$s6,$zero
+    addiu   $t1,$t1,4
+    addiu   $t2,$t2,4
+    addiu   $t6,$t6,-1
+    bnez    $t6,.Lcwh_loop
+     or     $t8,$s6,$t2
+    mfc0    $a2,$9
+    move    $s4,$t0
+    move    $s5,$t1
+    ori     $a1,$zero,SCR_TAG
+    mfc0    $a3,$9
+    sync
+    .rept 4
+    nop
+    .endr
+    mfc0    $v0,$9
+    jr      $ra
+     nop
+    .org cwh_body+SCR_BODY_BYTES
+cwh_ops:
+    lw      $t0,0($t1)
+    sw      $t0,-4($t2)
     .set pop

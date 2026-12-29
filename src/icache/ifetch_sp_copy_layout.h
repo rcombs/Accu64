@@ -33,4 +33,8 @@
 #define SMT_SOURCE 0xa4001600
 #define SMT_SECOND_DATA 0x6a71
 
+#define CWH_COUNT_SLOT 5
+#define CWH_LOAD_SLOT 7
+#define CWH_STORE_SLOT (CWH_LOAD_SLOT + 5)
+
 #endif

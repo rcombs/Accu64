@@ -479,6 +479,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_pause_load.inc"
 #include "ifetch_sp_cached_horizontal.inc"
 #include "ifetch_sp_pause_turn.inc"
+#include "ifetch_sp_cart_horizontal.inc"
 #include "ifetch_dmem_copy.inc"
 
 static void test(struct accu_result *result)
@@ -493,6 +494,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= CWH_QUIET_FORWARD && parameter <= CWH_LAST) {
+        cwh_run(result, parameter);
+        return;
+    }
     if ((parameter >= CHR_FORWARD && parameter <= CHR_LAST) ||
         (parameter >= CHR_GRID_FORWARD && parameter <= CHR_GRID_LAST)) {
         chr_run(result, parameter);
@@ -672,6 +677,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SMT_FORWARD, SMT_LAST, 1, "SMT1 SP stores and reads at a horizontal opportunity"},
     {CHR_GRID_FORWARD, CHR_GRID_LAST, 1, "CHR1 independent horizontal read phases and shifted slot"},
     {SMT_LATE_FORWARD, SMT_LATE_LAST, 1, "SMT1 shifted adjacent SP reads at a horizontal opportunity"},
+    {CWH_QUIET_FORWARD, CWH_LAST, 1, "CWH1 six-slot SP cartridge copy at a horizontal opportunity"},
 };
 
 static const struct accu_parameters parameters_1457 = {
