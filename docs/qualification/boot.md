@@ -2988,3 +2988,30 @@ The scope addresses
 `23fdf9d9d28092e76e73630267f04b4301f1016ee771667ad4bab01478a53fb6`.
 [Fixture](../boot.md#passive-bank-anchors-for-the-same-boot-watches) ·
 [Exact Reset ROMs, raw packets and rate replay](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-bank-anchors-23fdf9d9d280-scoped/README.md>)
+
+### RIT1 full tail BANK trains
+
+Selectors `a6` and `a7` each passed one direct-SC64 cold boot followed
+by a physical Reset. All four trains retained 129 transitions with both
+read brackets. The first terminal edge was at rank 2,380 from the last
+launch edge on each boot. VI_CONTROL and VI_CURRENT read zero with
+H_SYNC 3093, LEAP `0x0c150c15`, and V_SYNC 525. RI_REFRESH matched at
+the two cuts within each boot after masking BANK.
+
+| Selector | DPC leave to vector, Count | Last launch edge, raw age in Count | Full-train launch age, Count | Full-train period, Count | Two-line gaps, launch / terminal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `a6` | 7,087,003 | 1196–1229 | 1196.062–1224.216 | 2979.181963–2979.201217 | 3 / 2 |
+| `a7` | 7,087,115 | 1942–1975 | 1942.833–1966.201 | 2979.181308–2979.198555 | 2 / 2 |
+
+Both fits satisfy every closed bracket without expansion. The full trains
+reduce the integer video-frequency candidates from 343 to 315 and from
+311 to 281, using 46,875,000 Count/s as the reporting convention. The
+individual outer brackets span 31–34 Count. The joint fit leaves about
+28 and 23 Count of phase uncertainty. The realized launch openings were
+25–26 Count later at the lower edge of the bracket than in the archived
+`a4/a5` controls. There is no oscillator grade.
+
+The scope addresses
+`863ddec83cf4b7c14a6646ca6ee19ab058666797ead7ca71b0b289918170e3b1`.
+[Fixture](../boot.md#full-bank-trains-for-the-tail-watches) ·
+[Exact cartridges, packets and fit](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-bank-trains-863ddec83cf4-scoped/README.md>)
