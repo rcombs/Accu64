@@ -3740,6 +3740,34 @@ visits recorded separately.
 
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
+#### SP refresh guard readback
+
+Cold-only #1457 parameters `118/119` traverse six DPC-origin Count
+phases in reciprocal order. Each phase crosses a guarded RI refresh
+disable with an automatic sham, immediate and spaced RI readback, and
+hot and invalidated instruction-cache states at the line following the
+store. The write site is fixed. Each readback treatment has the same
+load PC in the hot and cold visits. The invalidation runs before the
+Count gate, with the store's line already warmed.
+
+The warmed sampler brackets rising BANK with the shared read-only poll
+and confirms the enabled word in the quiet interior. The original
+armed restore hook covers the visit. An aligned 512-Count deadline
+still precedes the store. The sampler holds the first
+value and Count stamps in registers until it also reads RI at least 64
+Count after the write bracket. It then runs the original quiet IMEM
+register body and its closing RI guard if the second word confirms the
+expected state. The packet retains the raw Count halves, both RI words,
+Cause and MI before and after the visit, enabled BANK witnesses, and
+the restore bracket.
+
+The ROM checks the readbacks, context, quiet body timing and recovery.
+The write bracket includes any refill that stalls its closing Count
+read. The first readback and the later, scheduled read each have their
+own bracket. Count runs at half PClock speed.
+SYNC in the bracket occupies its original instruction slot.
+[VR4300 User's Manual §§3.1 and 6.3.3 and the SYNC entry](https://hack64.net/docs/VR43XX.pdf#page=524)
+
 ### Six-slot cartridge copy at a horizontal opportunity
 
 CWH1 selects a synthetic CPU loop in halted SP IMEM at `0xa4001800`.
