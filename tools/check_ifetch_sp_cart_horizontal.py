@@ -68,7 +68,7 @@ def decode(data):
         mailbox, data = decode_mailbox(data)
     magic, version, profile, flags, groups, elapsed, *saved = HEADER.unpack_from(data)
     last = LAST if version >= 5 else SWEEP_LAST
-    if (magic, groups) != (0x43574831, 1) or version not in range(1, 7) or not QUIET <= profile <= last:
+    if (magic, groups) != (0x43574831, 1) or version not in range(1, 8) or not QUIET <= profile <= last:
         raise ValueError("Invalid CWH1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and CWH1 selector disagree")
@@ -179,6 +179,14 @@ def verify_row(row, packet, training, allowed_flags):
             or row["opening"][2] != row["target"]):
         raise ValueError(f"Visit {index} failed setup, timing or the declared opening")
     verify_pause(row, group)
+
+    if packet["version"] >= 7:
+        lo, hi = row["plan"]
+        edge = (4 * row["line"] * group["period"] + lo + (hi - lo + 2) // 2) // 2
+        age = edge - 2 * delta(row["target"], group["base"]) - half
+        if age - row["requested_edge_age"] not in (0, 1):
+            raise ValueError(f"Visit {index} changed the declared edge age by more than one CPU clock")
+        row["scheduled_edge_age"] = age
 
     source = row["source_expected"]
     first = packet["first"] + (source - packet["cart"]) // 4

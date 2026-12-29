@@ -221,7 +221,7 @@ static void cwh_run(struct accu_result *result, unsigned profile)
     }
     struct cwh_packet *const p = &CWH_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
-    p->header = (struct spa_header){.magic = CWH_MAGIC, .version = 6, .profile = profile, .groups = 1};
+    p->header = (struct spa_header){.magic = CWH_MAGIC, .version = 7, .profile = profile, .groups = 1};
     if (!spa_prepare(result, &p->header, cwh_capture))
         return;
     accu_on_cleanup(cwh_cleanup);
@@ -278,7 +278,11 @@ static void cwh_run(struct accu_result *result, unsigned profile)
                 r->flags |= SPA_BAD_WITNESS;
         if (!r->flags) {
             struct spa_launch plan;
-            if (spa_schedule(&plan, g, r, &edge, rate, age))
+            /* If the projected edge holds one Count half throughout the
+               search, move the age by one CPU clock and keep the requested
+               phase. No timed visit or refresh pause has started yet. */
+            if (spa_schedule(&plan, g, r, &edge, rate, age) ||
+                spa_schedule(&plan, g, r, &edge, rate, age + 1))
                 spa_measure(r, g, &plan);
             else
                 r->flags |= SCR_BAD_PHASE;
