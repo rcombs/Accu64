@@ -2267,6 +2267,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-ports.z64 4062 5
 python3 -B tools/check_sysad_read_write.py --check --reciprocal --json ports.json forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Cached fill and successor operand interlocks
+
+**#4062 SRH1** keeps the SRW1 cached fill worker, the guarded DPC
+Count origin and the fresh RI BANK bracket. The first cached LW
+can hit or fill the same clean word. At 0, 1 or 3 intervening ALUs,
+the fixed successor slot holds MI_VERSION LW or an independent DMEM
+SW. A read can use the just-loaded base or overwrite its destination
+using the independently prepared base. The store cases use the
+loaded datum or loaded address separately and place the MI_VERSION
+witness 48 ALU slots after the SW. Each operand comparison uses
+the same initial word, effective address, stored value and code size.
+[VR4300 User’s Manual §§4.6.5–7](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+The producer-only stubs measure the first load cost in each aperture.
+The ROM uses that cost and the predicted overlap of the port wait
+and operand interlock to reindex the ALU-first controls. It checks
+the projected BANK brackets and grades both the resulting span and
+the absolute timings. The host decoder retains candidate wait lengths
+and predicts the consumer's phase from the known cached tail after
+MI_VERSION. Equal completions can admit multiple issue offsets when
+the MI latency changes with phase. In the same-destination case the
+second LW overwrites the first result. Its matched isolated producer
+checks the original word alongside the timed arm's cache tags and
+the overwritten register checks.
+
+`RUN 4062 9` and `RUN 4062 10` select reciprocal orders on demand.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srh1.z64 4062 9
+python3 -B tools/check_sysad_fill_hazards.py --check --json srh1.json forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#srh1-cached-fill-and-operand-interlocks)
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
