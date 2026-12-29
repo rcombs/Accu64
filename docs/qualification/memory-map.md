@@ -4987,3 +4987,34 @@ The compact result returned MATCH in 15,794.339 ms.
 The scope addresses
 `73f15e5c2040b63def3faaab942e7b780e2b7eee979ed51d3c7d7ebe49e994e3`.
 [Exact ROMs, reciprocal comparisons and raw captures](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-load-consumer-strobe-73f15e5c2040-scoped/README.md>)
+
+### SMT1 dependent XOR slot grade
+
+[Fixture and selectors](../memory-map.md#immediate-sp-load-xor)
+
+Two v7 console campaigns establish 85 cells at a fixed SW/LW gap,
+arm, realized DPC Count phase, refresh setting, and normalized BANK
+slot. Each cell has a singleton physical reference in both campaigns
+and both reciprocal directions represented. The conservative guest
+bracket resolves 48 and 51 crossings in the two campaigns with all
+expected costs matching.
+
+All 6,912 visits passed across twelve version-8 direct-SC64 cold
+boots. The ROM graded 28 dependent crossings, including
+22 at zero, 5 at +3 and 1 at +6 CPU clocks.
+Of those, 19 used paused refresh and 9
+used automatic refresh. The fixed adjacent pair confirms +3 in slot
+47 at phase 1 and slot 66 at phase 0 with refresh paused. The gapped
+LW-only arm confirms +6 in slot 1 at phase 0 with refresh enabled and
+phase 1 with refresh paused. The bracket must give a unique calibrated
+cost for every possible slot. Other apertures retain their measurements
+and ungraded dependent timing. Both the original `ee` and the compact
+parameter-zero controls passed.
+
+The narrower phase-specific guest grade resolves one ares crossing
+and zero Mupen crossings in the archived Phase 678 diagnostic packets,
+with zero misses among those graded. The earlier
+pooled-phase discrepancies remain diagnostic.
+
+[Exact ROMs, receipts, decoder and calibration](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-xor-slot-grade-b4fd58b243c6-scoped/README.md>)
+address handoff `b4fd58b243c6a779119d14b8ae7ac77af60d884edac998a2da736a2eb6088c9b`.
