@@ -506,6 +506,8 @@ static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned prof
             h->limit = quiet ? IFH_GUARD_LIMIT : IFH_TRIAL_LIMIT;
             h->fallback = quiet ? h->limit : IFE_TARGET_LIMIT;
             h->slot_mask = (1u << 0) | (1u << 2);
+            if (!quiet && pair >= 2)
+                h->shift[1] = ife_shift(DLH_PRIMARY_HISTORY);
         } else if (early) {
             h->goal_lo = quiet ? 76 : -56;
             h->goal_hi = quiet ? 196 : -28;
