@@ -1092,6 +1092,32 @@ solutions are retained in
 `Accu64Validation/runs/boot-thermal-first-seconds-21d93d8bbabd-scoped/`.
 [Fixture and decoder](../boot.md#first-seconds-cpuvi-clock-windows)
 
+#### Pre-enable horizontal train
+
+BHT1 #1355 `49` and `4a` passed on two independent NTSC direct
+cold boots. The two blind traversals covered all 1,972 nominal Count
+per line under the stated local-period limits in each boot. The
+128-visit traces retained ten forward and seven reverse net-positive
+response groups, including adjacent +2/−1 redistributions. Each scope
+then completed both post-enable SP/BANK windows. The original BTF1
+selectors remain separate.
+
+The pre-enable response fits have widths of 13.224 Count forward
+and 12.652 reverse. The fits use the pre-enable sampler's observed
+quiet pattern and retain either launch half. The shaped post-enable
+secant, when extended backward, gives observed-minus-projected
+intervals of −2.848…+10.597 Count and −1.086…+11.931 Count.
+The raw BANK response gives wider intervals. Zero remains admissible
+on both boots. Uncertainty in the independent pre-enable response
+exceeds the requested half-Count resolution and the three-video-clock
+comparison.
+
+The addressed request SHA-256 is
+`c627c3d889f4ed4c30a28710f7371a8c274b66b7250dfc001f2498edf8851bcc`.
+Exact ROMs, raw packets, native engine receipts and every alias are in
+`Accu64Validation/runs/boot-preenable-horizontal-train-c627c3d889f4-scoped/`.
+[Fixture and decoder](../boot.md#pre-enable-horizontal-train)
+
 #### Held-out BCD1 serial grid transition
 
 Seven independent direct SummerCart64 cold boots passed #1355 on the

@@ -1075,6 +1075,51 @@ to VI ticks. Individual oscillator frequencies, instantaneous
 curvature, time since relay closure and some whole-line separations
 remain unresolved.
 
+### Pre-enable horizontal train
+
+BHT1 selects cold #1355 `49` or `4a` in Mode 2. The original
+Compare, Compare and NOP controls run first. The diagnostic keeps the
+inherited VI and RI settings and leaves Count running. It saves the
+timer image before installing the pre-calibration train and restores
+each word before the loader enables refresh.
+[VR4300 User’s Manual, §§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Two ten-visit passes sweep opposite directions. Each shot holds 20
+consecutive Count reads in registers while fetching from SP IMEM.
+The second pass uses the measured first-tap residues and offsets each
+phase by half the gap to the next first-pass opening. Matched positions
+exchange the aligned and word-skewed entry PCs. The remaining visits
+continue reciprocal whole-line sweeps with rotating offsets until
+the first net-positive interior response. Later visits then scan
+around that response, with a seven-line pitch that changes the
+edge residue against the SP issue grid. Both selectors run both
+directions and they exchange the starting direction. The ledger
+stores 128 actual launch displacements and every deviation from
+the quiet gap encoding. The decoder recovers the launch, all 20
+taps and the closing bookend, including shortened gaps and adjacent
+redistributions.
+
+The first two original BTF1 post-enable stages follow on the same boot.
+Each includes the six DPC phase references and separate RI.BANK cuts.
+The new row checks acquisition, data and chronology. Its inferred phase,
+signs and rates are observations.
+
+~~~sh
+python3 -B tools/check_boot_preenable_train.py mailbox.bin
+~~~
+
+The host measures the quiet gap patterns from the blind pre-enable
+passes. It reports the blind line coverage, the realized launch
+residues and every anomalous cluster. A net-positive cluster is a
+bounded fetch response. Its first positive interval provides a
+conditional onset bracket alongside the entire cluster. Both launch
+halves remain possible. The host fits response intervals under the
+explicit local-period search `1971.75…1972.25` Count and retains line
+aliases and separate traversal fits. Its extrapolation from the
+post-enable secant is conditional on continuing that later rate.
+The independent early and late secants remain available when that
+condition is unresolved.
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355
