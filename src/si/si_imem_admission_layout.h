@@ -14,6 +14,8 @@
 #define IFL_REVERSE 0x1bc
 #define IFL_ACTIVE_FORWARD 0x1c0
 #define IFL_ACTIVE_REVERSE 0x1c4
+#define IFL_TURN_FORWARD 0x1c8
+#define IFL_TURN_REVERSE 0x1cc
 #define IFA_CODE (DLH_CODE + 0x12000)
 #define IFA_LIVE (DLH_LIVE + 0x10000)
 #define IFA_DISPATCH (PFR_CALLER + 0x140)
@@ -94,5 +96,7 @@
 #define IFL_MARKERS 24
 #define IFL_GROUPS 2
 #define IFL_SPAN 1024
+#define IFL_SHORT_SPAN 31
+#define IFL_TURN_GROUPS 3
 
 #endif

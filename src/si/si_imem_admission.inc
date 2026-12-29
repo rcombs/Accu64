@@ -69,9 +69,15 @@ struct ifh_cut {
     struct prb_group phase;
 };
 
-struct ifl_bank_train {
+struct ifl_bank_header {
     uint32_t begin, count, anchor[4];
-    uint32_t marker[IFL_GROUPS * IFL_MARKERS][IFH_MARKER_BYTES / 4];
+};
+
+typedef uint32_t ifl_bank_marker[IFH_MARKER_BYTES / 4];
+
+struct ifl_bank_train {
+    struct ifl_bank_header header;
+    ifl_bank_marker marker[IFL_GROUPS * IFL_MARKERS];
 };
 
 _Static_assert(offsetof(struct ifh_live, edge_lo) == IFH_EDGE_LO &&
@@ -298,20 +304,20 @@ static IFA_TEXT void ifh_keep_plan(struct ifh_cut *b, const struct ifh_live *t)
     b->goal_hi = t->goal_hi;
 }
 
-static IFA_TEXT bool ifl_bank_train(struct ifl_bank_train *b, uint32_t ri)
+static IFA_TEXT bool ifl_read_bank(struct ifl_bank_header *b, ifl_bank_marker *marker,
+                                 unsigned count, unsigned bytes, uint32_t ri)
 {
-    const unsigned bytes = 4 * (ifl_bank_end - ifl_bank_image);
     for (unsigned i = 0; i < bytes; i += 32)
         asm volatile ("cache 0x14,0(%0)" :: "r"(IFL_BANK_CODE + i) : "memory");
     b->begin = count_now();
-    unsigned (*const mark)(uint32_t *, uint32_t *) = (void *)IFL_BANK_CODE;
-    b->count = mark(b->marker[0], b->anchor);
-    if (b->count != IFL_GROUPS * IFL_MARKERS || b->anchor[1] - b->anchor[0] > 128)
+    unsigned (*const mark)(ifl_bank_marker *, uint32_t *, unsigned) = (void *)IFL_BANK_CODE;
+    b->count = mark(marker, b->anchor, count);
+    if (b->count != count || b->anchor[1] - b->anchor[0] > 128)
         return false;
     const uint32_t start = b->begin;
     uint32_t last = start;
     for (unsigned i = 0; i < b->count; ++i) {
-        const uint32_t *const m = b->marker[i];
+        const uint32_t *const m = marker[i];
         if (!(last - start < m[0] - start && m[0] - start < m[2] - start &&
               m[2] - start < m[5] - start && m[5] - start < m[7] - start &&
               m[7] - start < b->anchor[3] - start) ||
@@ -322,6 +328,12 @@ static IFA_TEXT bool ifl_bank_train(struct ifl_bank_train *b, uint32_t ri)
         last = m[7];
     }
     return true;
+}
+
+static IFA_TEXT bool ifl_bank_train(struct ifl_bank_train *b, uint32_t ri)
+{
+    return ifl_read_bank(&b->header, b->marker, IFL_GROUPS * IFL_MARKERS,
+                         4 * (ifl_bank_end - ifl_bank_image), ri);
 }
 
 static IFA_TEXT bool ifh_capture_bank(struct ifh_cut *b, const struct ifh_live *t, bool quiet)
@@ -577,7 +589,7 @@ static IFA_TEXT void si_imem_admission(struct accu_result *result, unsigned prof
                     if (!ifl_bank_train(&long_bank[i], h->edge_ri))
                         bank_flags |= IFA_INCOMPLETE;
                     if (!ifa_check_bank(h, quiet, !quiet && h->base.train.steps >= h->fallback) ||
-                        long_bank[i].begin - live->train.pause_end >= 8192)
+                        long_bank[i].header.begin - live->train.pause_end >= 8192)
                         bank_flags |= DLH_PHASE;
                 } else if (!ifh_capture_bank(&cut[i], h, quiet)) {
                     bank_flags = DLH_PHASE;

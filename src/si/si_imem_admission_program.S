@@ -533,4 +533,5 @@ ifl_image_end:
 #include "rdram/ri_horizontal_marker.inc"
     ri_horizontal_marker ifh_bank_image,ifh_bank_end,1,IFH_PERIOD,IFH_MARKERS,IFH_MARKER_BYTES,512,1,22
     ri_horizontal_marker ifl_bank_image,ifl_bank_end,IFL_GROUPS,IFH_PERIOD,IFL_MARKERS,IFH_MARKER_BYTES,IFL_SPAN,1,13
+    ri_horizontal_marker ift_bank_image,ift_bank_end,IFL_TURN_GROUPS,IFH_PERIOD,IFL_MARKERS,IFH_MARKER_BYTES,IFL_SPAN,1,13,IFL_SHORT_SPAN
     .set pop

@@ -6,7 +6,7 @@
      nop
     .endm
 
-    .macro ri_horizontal_marker image, end, groups, period, markers, stride, span, step=4, center=44
+    .macro ri_horizontal_marker image, end, groups, period, markers, stride, span, step=4, center=44, short_span=0
     .balign 32
     .globl \image, \end
 \image:
@@ -58,6 +58,16 @@
      nop
     addiu   $s5,$s5,8
 1:  addu    $v0,$s3,$s5
+    .if \short_span
+    /* Offset the second train by two Count and sample the other half.
+       The caller selects two trains before launch or three after it. */
+    sltiu   $a3,$s2,\markers
+    xori    $a3,$a3,1
+    sltiu   $t0,$s2,2*\markers
+    and     $a3,$a3,$t0
+    sll     $t0,$a3,1
+    addu    $v0,$v0,$t0
+    .endif
     addiu   $t8,$s3,-220
     ri_marker_gate $t8,$t0
     mfc0    $k0,$9
@@ -105,13 +115,25 @@
     addiu   $s2,$s2,1
     addiu   $s0,$s0,\stride
     addiu   $s4,$s4,1
+    .if \short_span
+    move    $t0,$a2
+    .else
     ori     $t0,$zero,\groups*\markers
+    .endif
     beq     $s2,$t0,.Lbdl_finish\@
      addiu  $s3,$s3,\period
     ori     $t0,$zero,\markers
     bne     $s4,$t0,.Lbdl_marker\@
      nop
+    .if \short_span
+    ori     $t0,$zero,\markers
+    beq     $s2,$t0,1f
+     li     $t0,(\short_span-\markers)*\period
+    li      $t0,(\span-\short_span-\markers)*\period
+1:
+    .else
     li      $t0,(\span-\markers)*\period
+    .endif
     addu    $s3,$s3,$t0
     b       .Lbdl_marker\@
      move   $s4,$zero
@@ -145,7 +167,11 @@
     addiu   $t1,$t1,-1
     subu    $t0,$v0,$t0
     sll     $t0,$t0,1
+    .if \short_span
+    addu    $t0,$t0,$a3
+    .else
     nop                                /* The desired opening half is zero. */
+    .endif
     subu    $t0,$t0,$t1
     addiu   $t0,$t0,-21
     bltz    $t0,.Lbdl_finish\@

@@ -1992,7 +1992,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing"},
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
-    {SRT_FORWARD, IFL_ACTIVE_REVERSE, 4, "SI serial"},
+    {SRT_FORWARD, IFL_TURN_REVERSE, 4, "SI serial"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2574,7 +2574,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         si_imem_admission(result, profile);
         return;
     }
-    if (profile == IFL_FORWARD || profile == IFL_REVERSE) {
+    if (profile == IFL_FORWARD || profile == IFL_REVERSE ||
+        profile == IFL_TURN_FORWARD || profile == IFL_TURN_REVERSE) {
         si_imem_entry(result, profile);
         return;
     }
