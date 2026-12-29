@@ -91,6 +91,10 @@
 #define RIT_PHASE_HOT 0x801a1000
 #define RIT_PHASE_HOT_BYTES 0x200
 #define RIT_PHASE_EXIT_OPS 4
+/* Split visitors reserve slot zero for the optional IPL1 watch.
+   Every DPC hit starts in slot one and fills the same handler lines. */
+#define RIT_SPLIT_DPC_SLOT 1
+#define RIT_SPLIT_DPC_RECORD (RIT_PHASE_RECORD + RIT_SPLIT_DPC_SLOT * RIT_PHASE_HIT_BYTES)
 
 /* Consecutive direct-read visitor. The warm IPL3 clear preserves the
    same 0x290–0x2ff record used by the phase visitors. */

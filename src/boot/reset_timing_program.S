@@ -22,6 +22,7 @@
     .globl rit_reply_relay, rit_reply_relay_end
     .globl rit_phase_vector, rit_phase_vector_end
     .globl rit_phase_hot, rit_phase_hot_end
+    .globl rit_split_hot, rit_split_hot_end
     .globl rit_cadence_vector, rit_cadence_vector_end
     .globl rit_cadence_hot, rit_cadence_end, rit_cadence_body
     .globl rit_cadence_first, rit_cadence_second, rit_cadence_middle
@@ -417,8 +418,7 @@ rit_phase_vector:
      sw     $k1,0($k0)
 rit_phase_vector_end:
 
-    .balign 32
-rit_phase_hot:
+    .macro rit_phase_worker warm_record
     /* VR4300 UM §6.4.17. Capture the precise Watch before rearming.
        The stage changes WatchLo only. ERET reissues the original access. */
     mfc0    $k1,$13
@@ -455,8 +455,8 @@ rit_phase_hot:
        runs in the anchored and unanchored visitors, before their paths
        diverge. Stock IPL2 runs uncached between the exceptions. */
     lw      $k1,(RIT_PHASE_SLOT&0xffff)($k0)
-    lui     $k0,RIT_PHASE_RECORD>>16
-    ori     $k0,$k0,RIT_PHASE_RECORD&0xffff
+    lui     $k0,\warm_record>>16
+    ori     $k0,$k0,\warm_record&0xffff
     bne     $k0,$k1,2f
      lui    $k0,RIT_PHASE_HOT>>16
     ori     $k0,$k0,RIT_PHASE_HOT&0xffff
@@ -526,7 +526,33 @@ rit_phase_hot:
 5:
     eret
      nop
+    .endm
+
+    .balign 32
+rit_phase_hot:
+    rit_phase_worker RIT_PHASE_RECORD
 rit_phase_hot_end:
+
+    .balign 32
+rit_split_hot:
+    /* Slot zero is visited only by the prefix SP_STATUS Watch.
+       Sample the uninterrupted poll registers before rearming.
+       Both DPC paths enter the same worker with slot one selected. */
+    li      $k1,RIT_PHASE_RECORD
+    bne     $k1,$k0,1f
+     lui    $k0,RIT_EARLY_RECORD>>16
+    sw      $t2,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_LIVE)($k0)
+    sw      $t6,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_COMMITTED)($k0)
+    mfc0    $k1,$30
+    nop
+    nop
+    sw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_ENTRY_ERROR_EPC)($k0)
+1:
+    lui     $k0,RIT_PHASE_SLOT>>16
+    lw      $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    nop
+    rit_phase_worker RIT_SPLIT_DPC_RECORD
+rit_split_hot_end:
 
     .balign 32
 rit_cadence_vector:

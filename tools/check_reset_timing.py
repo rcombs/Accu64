@@ -28,6 +28,13 @@ CADENCE = Struct(">70I")
 CADENCE_DWELLS = {0x98: 0, 0x99: 0, 0x9A: 360, 0x9B: 408}
 LONG_CADENCE = Struct(">49I")
 LONG_CASES = (0x9C, 0x9D)
+SPLIT_OBSERVATION = Struct(">10I")
+SPLIT_CASES = {
+    0x9E: ("head", 0x04000042, 0xA40011AC, False),
+    0x9F: ("middle", 0x04000802, 0xA40011F8, False),
+    0xA0: ("tail", 0x04000FFA, 0xA40011F8, False),
+    0xA1: ("tail", 0x04000FFA, 0xA40011F8, True),
+}
 ENTRY_CASES = {
     0x90: (0, 0),
     0x91: (0x04040011, 0xbfc00030),
@@ -113,14 +120,16 @@ def decode(raw):
     entry_case = profile in ENTRY_CASES
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
+    split_case = SPLIT_CASES.get(profile)
     early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
-                   entry_case or cadence_case or long_case)
+                   entry_case or cadence_case or long_case or split_case)
     if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
-                                          CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else 0)
+                                          CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else
+                                          PHASE.size + SPLIT_OBSERVATION.size if split_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -218,6 +227,8 @@ def decode(raw):
         phase_payload["cadence"] = decode_cadence(raw, profile)
     elif long_case:
         phase_payload["long_cadence"] = decode_long_cadence(raw, profile)
+    elif split_case:
+        phase_payload["split"] = decode_split(raw, split_case, first, failed)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -380,21 +391,25 @@ def check_long_cadence(packet):
                 raise ValueError(f"RIT1 {label} long train missed the service floor or word grid")
 
 
-def decode_entry(raw, first_count):
-    (live, committed, error_epc, leave, next_watch, hits, count, cause, epc, status,
-     next_leave, tap, tail_watch, sample_pc, update_pc, store_pc, update_end,
-     anchor, age_limit, aperture) = ENTRY.unpack_from(raw, PACKET.size)
+def decode_entry_observation(words, first_count):
+    live, committed, error_epc, sample_pc, update_pc, store_pc, update_end, anchor, age_limit, aperture = words
     delta = elapsed(first_count, anchor)
-    return dict(live=live, committed=committed, error_epc=error_epc, leave=leave, next_watch=next_watch,
-                hits=hits, tap=tap, tail_watch=tail_watch,
-                next=dict(first_count=count, cause=cause, epc=epc, status=status, leave=next_leave),
+    return dict(live=live, committed=committed, error_epc=error_epc,
                 sample_pc=sample_pc, update_pc=update_pc, store_pc=store_pc, update_end=update_end,
                 anchor=anchor, age_limit=age_limit, aperture=ENTRY_APERTURES[aperture],
                 restart_region=("checkpoint-store" if error_epc == store_pc else
                                 "checkpoint-update" if update_pc <= error_epc < update_end else
                                 "register-loop" if sample_pc <= error_epc < update_pc else "outside-loop"),
                 sample_to_vector=delta if aperture else None,
-                recognition_to_vector=[delta - age_limit, delta] if aperture and age_limit <= delta else None,
+                recognition_to_vector=[delta - age_limit, delta] if aperture and age_limit <= delta else None)
+
+
+def decode_entry(raw, first_count):
+    words = ENTRY.unpack_from(raw, PACKET.size)
+    leave, next_watch, hits, count, cause, epc, status, next_leave, tap, tail_watch = words[3:13]
+    return dict(**decode_entry_observation(words[:3] + words[13:], first_count),
+                leave=leave, next_watch=next_watch, hits=hits, tap=tap, tail_watch=tail_watch,
+                next=dict(first_count=count, cause=cause, epc=epc, status=status, leave=next_leave),
                 leave_to_next=elapsed(count, leave) if hits == 2 else None,
                 first_vector_to_next=elapsed(count, first_count) if hits == 2 else None)
 
@@ -430,6 +445,28 @@ def decode_pair(raw, setting, first_ipl3, failed):
                     proxy_leave_to_relocation_less_command_body=gap - body,
                     proxy_leave_mod48=elapsed(proxy["leave"], tail["leave"]) % 48)
     return pair
+
+
+def decode_split(raw, setting, first_ipl3, failed):
+    name, final_watchlo, _, prefixed = setting
+    *records, hits, initial_watchlo, exit_ops = PHASE.unpack_from(raw, PACKET.size)
+    labels = ("sp", "dpc", name) if prefixed else ("dpc", name)
+    stages = [
+        dict(zip(("entry", "cause", "epc", "status", "leave"), records[5*i:5*i+5]), name=label)
+        for i, label in enumerate(labels)
+    ]
+    split = dict(cut=name, cut_watchlo=final_watchlo, prefixed=prefixed, hits=hits, initial_watchlo=initial_watchlo,
+                 instructions_before_eret=exit_ops, stages=stages)
+    if prefixed:
+        observation = SPLIT_OBSERVATION.unpack_from(raw, PACKET.size + PHASE.size)
+        split["sp_count"] = decode_entry_observation(observation, stages[0]["entry"])
+    if failed:
+        return split
+    for i, hit in enumerate(stages):
+        next_entry = stages[i+1]["entry"] if i+1 < len(stages) else first_ipl3
+        hit.update(body_count=elapsed(hit["leave"], hit["entry"]),
+                   leave_to_next_count=elapsed(next_entry, hit["leave"]))
+    return split
 
 
 def check(packet, nonce):
@@ -473,6 +510,9 @@ def check(packet, nonce):
         return
     if "long_cadence" in packet:
         check_long_cadence(packet)
+        return
+    if "split" in packet:
+        check_split(packet)
         return
     if packet["profile"] >= 4:
         profile = packet["profile"]
@@ -526,17 +566,22 @@ def check_entry(packet):
     body = elapsed(entry["leave"], first)
     next_age = elapsed(following["first_count"], first)
     to_ipl3 = elapsed(packet["ipl3"]["first"], first)
-    pcs = [entry[k] for k in ("sample_pc", "update_pc", "store_pc", "update_end")]
     if (entry["error_epc"] != packet["error_epc"] or entry["next_watch"] != watch
             or entry["hits"] != 1 + bool(watch) or not 0 < body < to_ipl3 < packet["budget"]
-            or pcs != sorted(set(pcs)) or any(pc & 3 for pc in pcs)
-            or not packet["poll_pc"][0] <= pcs[0] < pcs[-1] <= packet["poll_pc"][1]
             or entry["tap"] != (following["first_count"] if watch else first)):
         raise ValueError("RIT1 entry timing layout or first handler guard")
     if watch and (entry["tail_watch"] or following["epc"] != next_epc
                   or following["cause"] & 0x8000007c != 0x5c or following["status"] & 0x00400006 != 2
                   or not body < next_age < elapsed(following["leave"], first) < to_ipl3):
         raise ValueError("RIT1 rearmed entry Watch failed a guard")
+    check_entry_observation(packet, entry, first)
+
+
+def check_entry_observation(packet, entry, first):
+    pcs = [entry[k] for k in ("sample_pc", "update_pc", "store_pc", "update_end")]
+    if (pcs != sorted(set(pcs)) or any(pc & 3 for pc in pcs)
+            or not packet["poll_pc"][0] <= pcs[0] < pcs[-1] <= packet["poll_pc"][1]):
+        raise ValueError("RIT1 entry timing layout or restart region changed")
     retained = packet["retained"]
     latest = retained["latest_checkpoint"]
     expected = ("no-anchor", 0, 0)
@@ -610,11 +655,28 @@ def check_pair(packet):
         raise ValueError("RIT1 command handler deadline failed")
 
 
-def check_phase_hits(packet, phase, expected, final_watchlo):
+def check_split(packet):
+    split = packet["split"]
+    _, final_watchlo, final_epc, prefixed = SPLIT_CASES[packet["profile"]]
+    expected = (0xbfc00018, 0xa40010c0, final_epc) if prefixed else (0xa40010c0, final_epc)
+    first_watchlo = 0x04040012 if prefixed else 0x0410000a
+    check_phase_hits(packet, split, expected, final_watchlo, initial_watchlo=first_watchlo)
+    trap = packet["reset_watch"]["trap"]
+    last = split["stages"][-1]
+    if any(trap[key] != last[key] for key in ("cause", "status", "epc")) or trap["first_count"] != last["entry"]:
+        raise ValueError("RIT1 final split trap disagrees with the packet header")
+    if prefixed:
+        count = split["sp_count"]
+        if count["error_epc"] != packet["error_epc"]:
+            raise ValueError("RIT1 SP prefix restart EPC changed")
+        check_entry_observation(packet, count, split["stages"][0]["entry"])
+
+
+def check_phase_hits(packet, phase, expected, final_watchlo, initial_watchlo=REPLY_TAIL[0]):
     stages = phase["stages"]
     watch = packet["reset_watch"]
     first = packet["ipl3"]["first"]
-    if (phase["hits"] != len(expected) or phase["tail_watchlo"] != REPLY_TAIL[0]
+    if (phase["hits"] != len(expected) or phase.get("initial_watchlo", phase.get("tail_watchlo")) != initial_watchlo
             or phase["instructions_before_eret"] != 4 or watch["vector"] != 0x80000180
             or watch["target"] != final_watchlo & ~7 or not watch["disarmed"]
             or not packet["flags"] & 3 or not packet["flags"] & 4):
