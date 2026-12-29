@@ -2958,3 +2958,33 @@ DPC-to-tail spans.
 
 [Fixture](../boot.md#same-boot-dpc-and-dmem-watches) ·
 [Exact ROMs, timing ledger and Reset qualification](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-same-boot-watch-split-eeace318fa94-scoped/README.md>)
+
+### RIT1 passive BANK anchors
+
+The four instrumented selectors and the uninstrumented `0xa0`
+control passed five independent direct-SC64 warm Resets. Each
+instrumented endpoint saw 129 BANK transitions. The observer
+labeled one- and two-line gaps and retained the first and last
+brackets. Both endpoints retained VI_CONTROL zero, H_SYNC 3093,
+LEAP `0x0c150c15`, V_SYNC 525, and RI_REFRESH `0x007e3634`
+apart from BANK. VI_CURRENT read zero.
+
+| Selector | Cut | Launch age, Count | Terminal edge after vector, Count | DPC leave to vector, Count | Edge separation, lines | Relative video/Count rate, ppm |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `a2` | Head | 1172–1202 | 2720–2750 | 201,643 | 69 | −158.074…+133.801 |
+| `a3` | Head | 1916–1947 | 1963–1994 | 201,646 | 69 | −119.167…+182.463 |
+| `a4` | Tail | 1171–1201 | 2143–2175 | 7,087,117 | 2,380 | −10.762…−2.018 |
+| `a5` | Tail | 1916–1947 | 1423–1454 | 7,087,093 | 2,380 | −10.903…−2.159 |
+| `a0` | Uninstrumented tail | | | 7,087,077 | | |
+
+The decoder finds one feasible line separation per anchor pair
+using the local cadence and the closed Count brackets. The tail
+samples constrain the rate over roughly seven million Count.
+The head samples have a much wider frequency interval and keep
+their own line phase. The raw BANK markers locate the external
+witness and leave the modeled stall edge observational.
+
+The scope addresses
+`23fdf9d9d28092e76e73630267f04b4301f1016ee771667ad4bab01478a53fb6`.
+[Fixture](../boot.md#passive-bank-anchors-for-the-same-boot-watches) ·
+[Exact Reset ROMs, raw packets and rate replay](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-bank-anchors-23fdf9d9d280-scoped/README.md>)
