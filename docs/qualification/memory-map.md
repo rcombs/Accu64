@@ -4954,3 +4954,36 @@ retained with the native runs.
 The addressed request SHA-256 is
 `1ad31e740d02abb4d79de5893e02372dda8f3531d36a74424a96010ba24a3ed0`.
 [Exact ROMs, physical and native receipts](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-redirect-turn-grade-1ad31e740d02-scoped/README.md>)
+
+### SMT1 immediate load XOR
+
+[Fixture and selectors](../memory-map.md#immediate-sp-load-xor)
+
+All 6,912 visits passed on twelve direct-SC64 cold boots. The
+independent turn grade resolved 3,211 crossings. The independent
+BANK refit had zero exclusions. The adjacent mixed arm adds
+three quiet CPU clocks with the dependent XOR. LW alone and the
+one-ALU-gap pair keep equal quiet times with both XORs.
+
+| Left of the LW | Independent visits with +6 clocks | Dependent visits with +6 clocks |
+| --- | ---: | ---: |
+| No store, both layouts | 0 | 25 |
+| Adjacent SW | 14 | 0 |
+| SW with an intervening ALU | 0 | 10 |
+
+The first resolved change reproduced in both adjacent orders is
+slot 20. The independent curve requires +6 against the same
+edge, and dependent visits `106:455` and `107:144` measure +3.
+At the second turn, the dependent arm has +3 at slot 47 in both
+orders. The resolved `10b:121` visit at proposed double slot 48
+measures zero. Later resolved activity moves from slots 64–65
+to 66. Slot 54 measures +3 and slot 55 measures zero in their
+resolved dependent visits. This leaves a later phase shift and
+a changed double-stall shape. The earliest gapped +6 brackets
+span slots −1 through 1. The dependent edge remains observational.
+
+The original `ee` and parameter-zero #1457 controls passed.
+The compact result returned MATCH in 15,794.339 ms.
+The scope addresses
+`73f15e5c2040b63def3faaab942e7b780e2b7eee979ed51d3c7d7ebe49e994e3`.
+[Exact ROMs, reciprocal comparisons and raw captures](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-load-consumer-strobe-73f15e5c2040-scoped/README.md>)
