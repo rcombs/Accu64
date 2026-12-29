@@ -1788,6 +1788,34 @@ The exact ROMs, decoded pairs and qualification receipts are in
 The addressed request SHA-256 is
 `7bddd313719ed19ad18c12c122ca53c6f1ffbb931c8e04e8277e90d545b4b54d`.
 
+## DVR1 local-memory and terminal SP BUSY release
+
+Both reciprocal [#2680 DVR1 release selectors](../memory.md#sp-local-memory-at-terminal-dma-release)
+passed 2,268 visits and 1,020 dry-to-active comparisons per order
+on the NTSC Expansion Pak console via SummerCart64 direct boot.
+The guarded DPC Count origin covers six tap phases. The worker
+warms the fixed image, brackets a rising RI BANK transition, primes
+the selected page and captures the offer and read stamps. The BANK
+age brackets span 416–434 Count ticks at the gate and overlap for
+matched cuts.
+
+The first and last DMEM words and the untouched IMEM word all
+first return at dry speed at the same sampled cut where SP_DMA_BUSY
+and the DMA_BUSY bit in SP_STATUS both become clear. The cuts are
+45 / 45 / 46 clocks for the 128-byte descriptor, 74 / 73 / 74 for
+256 bytes, and 53 / 52 / 53 with the 128-byte displaced primer, by
+the three RCP phases. Each result holds in both Count halves. At
+gap one the two DMEM words already return valid payload and the
+IMEM word returns its seed. The measured return spans of all
+three local-memory reads still carry the DMA delay.
+
+The 08 publication holdout reproduced all 2,310 archived visits.
+The 05 compact capture passed 30 phase-1 visits, and the normal
+#2680 dispatch passed. The pinned ares `b3ad5866` and Mupen64Plus
+`34018f75` reproductions of the two earlier publication ROMs
+matched all four archived mailboxes byte for byte.
+[Scoped ROMs, hardware captures and replay evidence](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-release-vs-busy-86ca4a6bd0a5-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
