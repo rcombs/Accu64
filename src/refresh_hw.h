@@ -24,14 +24,22 @@ struct refresh_vi_horizontal {
     uint32_t h_sync, leap;
 };
 
-enum { REFRESH_NTSC_TOTAL = 3093, REFRESH_PAL_NTSC_PERIOD_TOTAL = 3155 };
+enum {
+    REFRESH_NTSC_TOTAL = 3093, REFRESH_PAL_NTSC_PERIOD_TOTAL = 3155,
+    REFRESH_NTSC_PAL_PERIOD_TOTAL = 3032,
+};
+
+static inline unsigned refresh_vi_ntsc_total(void)
+{
+    return get_tv_type() == TV_PAL ? REFRESH_PAL_NTSC_PERIOD_TOTAL : REFRESH_NTSC_TOTAL;
+}
 
 /* With scanout stopped, horizontal timing still affects RDRAM refresh. */
 static inline void refresh_vi_match_ntsc(struct refresh_vi_horizontal *saved, unsigned override)
 {
     unsigned total = override;
     if (!total)
-        total = get_tv_type() == TV_PAL ? REFRESH_PAL_NTSC_PERIOD_TOTAL : REFRESH_NTSC_TOTAL;
+        total = refresh_vi_ntsc_total();
     saved->h_sync = refresh_read(0xa440001c);
     saved->leap = refresh_read(0xa4400020);
     refresh_write(0xa440001c, total);

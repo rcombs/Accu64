@@ -3,6 +3,8 @@
 #include "rsp/dmem_bandwidth.h"
 #include "rdp/rdp_test.h"
 #include "rdp/rdp_vi.h"
+#include "refresh_hw.h"
+#include "test_policy.h"
 
 #include <inttypes.h>
 #include <rdk.h>
@@ -13,7 +15,7 @@ enum {
     SMALL_COPY = 301, LARGE_COPY = 309, WORDS = LARGE_COPY, GUARDS = 2,
     COPY_COUNTS = 2, DESTINATIONS = 2, CONTEXTS = 2, REPEATS = 4,
     CACHE_EXTENT = (WORDS + 2 * GUARDS + 1) / 2 * 16,
-    CONTROL = 0, CURRENT = 4, H_START = 9, V_START = 10,
+    CONTROL = 0, CURRENT = 4, H_TOTAL = 7, LEAP = 8, H_START = 9, V_START = 10,
     VI_REGS = 14, BEAM = 192,
     /* Keep the SDK console-type word out of the cache between warmup
        and readback. The deadlines are already in Count units. */
@@ -49,11 +51,20 @@ struct sample {
 };
 struct copy_trace {
     uint32_t ready, sp, dp, ai_status, ai_len, pi_status, si_status, origin;
+    uint32_t h_total, leap;
     uint32_t saved_vi[VI_REGS];
     struct sample empty[REPEATS][CONTEXTS];
     struct sample copies[REPEATS][CONTEXTS][COPY_COUNTS][DESTINATIONS];
 };
 static struct copy_trace *trace;
+
+static const struct accu_parameter_range copy64_ranges[] = {
+    {1, 1, 1, "Original VI cadence"},
+    {2, 2, 1, "Shorter VI cadence"},
+};
+const struct accu_parameters accu_cpu_copy64_parameters = {
+    .ranges = copy64_ranges, .range_count = sizeof copy64_ranges / sizeof *copy64_ranges,
+};
 
 extern int accu_cpu_copy64_loop(const uint64_t *source, uint64_t *dest,
                                  unsigned doublewords, struct clock_sample *);
@@ -79,16 +90,18 @@ static bool wait_line(unsigned line)
     return false;
 }
 
-static bool video_setup(unsigned context, uint32_t origin)
+static bool video_setup(unsigned context, uint32_t origin, unsigned total)
 {
     const uint32_t mode[VI_REGS] = {
-        0x13016, origin, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        0x13016, origin, 320, 1023, 0, 0x03e52239, 0x20d, total, total << 16 | total,
         0x006c02ec, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
     accu_vi_stop_scanout();
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != CURRENT)
             vi[i] = mode[i];
+    if (vi[H_TOTAL] != total || vi[LEAP] != mode[LEAP])
+        return false;
 
     if (context == VISIBLE)
         return accu_vi_start_scanout(mode[CONTROL], mode[H_START], mode[V_START]);
@@ -225,7 +238,7 @@ static uint32_t measure_copies(void)
     for (unsigned rep = 0; rep < REPEATS; ++rep) {
         for (unsigned i = 0; i < CONTEXTS; ++i) {
             const unsigned context = i ^ (rep & 1);
-            if (!video_setup(context, trace->origin)) {
+            if (!video_setup(context, trace->origin, trace->h_total)) {
                 return failed | SETUP;
             }
             const unsigned delay = context == VISIBLE ? 0 : (rep == 1 || rep == 2 ? 800 : 160);
@@ -337,6 +350,10 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
     struct dmem_bw_video v;
     accu_dmem_bw_video(&v, true, false);
     trace->origin = v.scanout;
+    const unsigned profile = accu_test_argument();
+    trace->h_total = profile == 1 ? REFRESH_NTSC_TOTAL :
+                     profile == 2 ? REFRESH_NTSC_PAL_PERIOD_TOTAL : refresh_vi_ntsc_total();
+    trace->leap = trace->h_total << 16 | trace->h_total;
     trace->ready = 1;
     /* The USB menu and startup reach this test with different stack colors.
        Use the private stack so neither can evict a copy line before readback. */
@@ -386,6 +403,7 @@ __attribute__((cold)) void accu_cpu_copy64_emit(unsigned id, struct text_chunk *
 {
     if (id != CPU_COPY64_ID || !trace || !trace->ready)
         return;
+    emit(chunk, "ACCU64/1 LDSDVI %u %08" PRIx32 "\n", trace->h_total, trace->leap);
     emit(chunk, "ACCU64/1 LDSDSETUP %06x %06x %06" PRIx32 " %08" PRIx32 " %08" PRIx32
          " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
          SRC, DST, trace->origin, trace->sp, trace->dp, trace->ai_len,

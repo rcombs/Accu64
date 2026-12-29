@@ -685,7 +685,8 @@ const struct accu_test_service service_858 = {
 };
 
 const struct accu_test_meta accu_meta_858 = {
-    .service = &service_858
+    .service = &service_858,
+    .parameters = &accu_cpu_copy64_parameters,
 };
 
 ACCU_TEST_TABLE(accu_memory_tests) = {
