@@ -1781,6 +1781,40 @@ change the subsequent polling schedule, so neither the time to
 relocation nor the difference against the sham is a direct busy
 duration. No SI data or transaction contents are recorded.
 
+#### Same-boot DPC and DMEM Watches
+
+#4057 selectors `0x9e`, `0x9f` and `0xa0` first watch the stock
+DPC_STATUS LW at `0xa40010c0`. They rearm for the existing DMEM
+head, middle or tail read. The head EPC is `0xa40011ac`. The
+middle and tail share EPC `0xa40011f8` and use different physical
+Watch granules, `0x04000800` and `0x04000ff8`.
+
+Selector `0xa1` also watches IPL1's first SP_STATUS LW at
+`0xbfc00018` before following the same DPC-to-tail path. The SP
+stage retains the live Count sample, committed sample and ErrorEPC
+with the same checkpoint corroboration as `0x93`. All four visits
+use the same DPC handler and fill the same handler lines before the
+DPC leave stamp. The second Watch uses the same hot handler in all
+three DMEM placements.
+
+The first vector instruction samples Count. The leave stamp is
+followed by four instructions before ERET. Each leave-to-next-vector
+interval includes that fixed exit, the reissued stock access and the
+following stock instructions. The handler records both endpoints
+and its own elapsed time for every trap. It uses only kernel
+scratch registers and leaves the original EPC in place. The guest
+checks the Watch sequence, disarm, reset generation, checkpoints and
+warm loader return. The measured intervals remain observations.
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[VR4300 Watch §6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-split.z64 4057 9e
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-same-boot-dpc-and-dmem-watches)
+
 ### PIF reply timing
 
 Selectors `0x12`–`0x18` use the same reset-tail Watch and the same

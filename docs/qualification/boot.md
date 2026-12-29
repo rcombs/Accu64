@@ -2923,3 +2923,38 @@ CPU reoffer bound independently of the model comparison.
 
 [Fixture](../boot.md#ninety-six-queued-pif-reads) ·
 [Exact ROMs, Reset packets, and rotation audit](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-standby-long-train-50c904680df2-scoped/README.md>)
+
+## RIT1 same-boot DPC and DMEM Watches
+
+The warm direct-SC64 sequence first watches the DPC_STATUS LW and
+rearms for a DMEM read on the same boot. The head, middle and tail
+selectors execute the same DPC handler, including the I-cache fill
+before its leave stamp. A fourth selector takes an SP_STATUS Watch
+first and then uses the same DPC and tail handlers. There are no
+authored calls or changes to a trapped EPC. Both forward and reverse
+orders use independent cold boots followed by one physical Reset.
+
+All times are in CP0 Count. Every DMEM handler took 342 Count.
+
+| Selector | First DMEM cut | DPC handler forward / reverse | DPC leave to DMEM vector forward / reverse | DMEM leave to IPL3 forward / reverse |
+| --- | --- | ---: | ---: | ---: |
+| `0x9e` | Head | 912 / 912 | 201,654 / 201,654 | 7,128,913 / 7,128,914 |
+| `0x9f` | Middle | 942 / 912 | 3,594,543 / 3,594,559 | 3,736,046 / 3,736,010 |
+| `0xa0` | Tail | 912 / 912 | 7,087,073 / 7,087,087 | 243,496 / 243,483 |
+| `0xa1` | Tail after SP prefix | 738 / 738 | 7,087,065 / 7,087,098 | 243,460 / 243,422 |
+
+The SP prefix changed DPC leave to tail vector entry by −8 Count
+forward and +11 reverse. The separately measured DPC handler time
+also changed with the prefix. The existing `0x93` and `0x94`
+holdouts passed on independent physical Resets.
+
+The prefixed SP_STATUS leave to DPC vector intervals were 439,950
+and 439,948 Count. In the reverse visit the live Count and its
+corroborating checkpoint bound recognition-to-SP-vector to
+1,439–1,446 Count. The forward visit retained the wider 0–1,442
+Count bracket because its restart was in the sampling transition.
+These brackets precede the independently observed SP-to-DPC and
+DPC-to-tail spans.
+
+[Fixture](../boot.md#same-boot-dpc-and-dmem-watches) ·
+[Exact ROMs, timing ledger and Reset qualification](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-same-boot-watch-split-eeace318fa94-scoped/README.md>)
