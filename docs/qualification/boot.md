@@ -990,6 +990,40 @@ The ROMs, packets and decoder output are retained in
 `Accu64Validation/runs/boot-sp-horizontal-epoch-b0e1dd4f622c-scoped/`.
 [Fixture and decoder](../boot.md#cold-horizontal-epoch-from-sp-imem-stalls)
 
+#### Local cold SP and BANK phase
+
+The two reciprocal direct-SC64 NTSC Expansion Pak BLH1 boots passed
+#1355 selectors `43` and `44`. Each boot captured two sweeps of 48
+active SP openings and six quiet controls, with six independent DPC
+reference taps per sweep. Both sweeps were bracketed by 20 timed BANK
+reads on each side. All quiet controls saw zero excess. The separation
+between the SP sweeps was 11,609,182 Count forward and 11,611,154 reverse.
+
+| Order and cut | Active opening Count | Three-clock stalls | Midpoint SP minus BANK, Count |
+| --- | --- | ---: | --- |
+| Forward early | 14,056,190–14,797,685 | 5 | −0.461…+1.711 |
+| Forward late | 25,665,373–26,406,868 | 6 | −0.771…+1.351 |
+| Reverse early | 14,137,065–14,878,514 | 6 | −0.594…+3.651 |
+| Reverse late | 25,748,228–26,489,677 | 8 | −0.961…+1.541 |
+
+The signed ranges show the one local SP alias that admits a shared fit
+with both adjacent ROS1-shaped BANK clusters. Raw visibility admits two
+aliases per cut. The decoder preserves the other aliases and the exact
+signed intervals. Each boot admits a cross-stage shared affine fit
+with the ROS1 shape, unlike the earlier widely separated comparison.
+The local intervals still admit a small phase difference.
+
+The retained selectors `31` and `41` passed their guest and BCD1
+checks. The separate selector `41` boot recorded all three BHE1 sweeps
+with the expected local stall signatures. Its three SP-only groups
+admitted no common affine fit in the host diagnostic.
+
+The addressed request SHA-256 is
+`c83490591d379b51d5ba1d6a8bbacf183dc978d217126026ef7538075b524b26`.
+The ROMs, packets and decoder output are retained in
+`Accu64Validation/runs/boot-sp-bank-local-epoch-c83490591d37-scoped/`.
+[Fixture and decoder](../boot.md#local-cold-sp-and-bank-phase)
+
 #### Held-out BCD1 serial grid transition
 
 Seven independent direct SummerCart64 cold boots passed #1355 on the

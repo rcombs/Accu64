@@ -958,6 +958,37 @@ the oscillator startup instant independently of the SP fetch path.
 
 [Original-console qualification](qualification/boot.md#cold-horizontal-epoch-from-sp-imem-stalls)
 
+### Local cold SP and BANK phase
+
+In the Mode 2 diagnostic, #1355 selectors `43` and `44` run BLH1.
+The early group runs after RDRAM calibration enables automatic refresh
+and before the original BCD1 preclear sampler. The late group runs after
+the original landing BANK samples. Both use the same reserved uncached
+stack, the warmed SPA1 launcher and the same halted IMEM body as BHE1.
+The boot retains its original Count and VI timing. Both groups check the
+idle device state before and after sampling.
+
+Each group starts and ends with a twenty-read BANK cluster using the
+BCD1 ROS1 read shape. In between, a separate six-phase DPC reference
+identifies the CPU/RCP rotation and an eight-line pitch carries the
+48 phase positions and six quiet controls. Selector `44` reverses the SP
+visit order. The Count triplets, interior taps, BANK words and sampling
+brackets are retained for offline comparison. The read-only BANK aim
+warms the complete launcher once. Validation follows both BANK clusters
+and the SP visits, so decoding the taps cannot push the next opening late.
+
+~~~sh
+python3 -B tools/check_boot_local_horizontal.py mailbox.bin
+~~~
+
+The decoder freezes both local SP fits before using the adjacent BANK
+cuts. It compares raw visibility and the ROS1 response model separately
+at the first, middle and last active SP line. Signed values are SP minus
+BANK in Count. Each alias and interval, including those that admit zero,
+remains in the result. The cross-stage affine SP fit is diagnostic.
+
+[Original-console qualification](qualification/boot.md#local-cold-sp-and-bank-phase)
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355
