@@ -38,6 +38,7 @@ enum {
     RIT_CADENCE_LONG, RIT_CADENCE_LONG_SHAM,
     RIT_SPLIT_HEAD, RIT_SPLIT_MIDDLE, RIT_SPLIT_TAIL, RIT_SPLIT_SP_TAIL,
     RIT_BANK_HEAD_NEAR, RIT_BANK_HEAD_FAR, RIT_BANK_TAIL_NEAR, RIT_BANK_TAIL_FAR,
+    RIT_BANK_TRAIN_NEAR, RIT_BANK_TRAIN_FAR,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
@@ -234,6 +235,20 @@ struct rit_bank_record {
     uint16_t lines[2];
 };
 
+struct rit_bank_train {
+    uint32_t nonce, count, flags;
+    struct {
+        uint16_t close_step;
+        uint8_t old_open_back, old_close_back, new_open_back, line_step;
+        uint16_t value_half;
+    } edge[RIT_BANK_EDGES];
+};
+
+struct rit_bank_train_record {
+    struct rit_bank_record anchor;
+    struct rit_bank_train train[2];
+};
+
 struct rit_cadence_latch {
     uint32_t tail[4], armed, start, tail_leave, stock_leave;
 };
@@ -279,6 +294,7 @@ struct rit_packet {
         struct rit_entry_record entry;
         struct rit_split_record split;
         struct rit_bank_record bank;
+        struct rit_bank_train_record bank_train;
         struct rit_cadence_record cadence;
         struct rit_long_record long_cadence;
     };
@@ -369,6 +385,14 @@ _Static_assert(offsetof(struct rit_packet, bank) == 200 &&
                RIT_BANK_TERMINAL + RIT_BANK_CUT_BYTES <= RIT_EARLY_RECORD + RIT_PROGRESS_WATCHLO &&
                RIT_BANK_HOT + RIT_BANK_HOT_BYTES <= RIT_CADENCE_HOT + RIT_CADENCE_HOT_BYTES,
                "RIT1 BANK anchor records share the unused split and cadence storage");
+_Static_assert(RIT_BANK_TRAIN_ADDRESS == ACCU_IPL3_REFRESH_ADDRESS &&
+               2 * RIT_BANK_TRAIN_STRIDE <= sizeof(struct accu_ipl3_refresh) &&
+               sizeof(struct rit_bank_train) == RIT_BANK_TRAIN_HEADER + 8 * RIT_BANK_EDGES &&
+               offsetof(struct rit_bank_train, edge) == RIT_BANK_TRAIN_HEADER &&
+               sizeof(struct rit_bank_train) <= RIT_BANK_TRAIN_STRIDE &&
+               offsetof(struct rit_packet, bank_train.train) == 452 &&
+               sizeof(struct rit_packet) <= ACCU_probe_packet_BYTES,
+               "RIT1 retained BANK train and exported packet layout");
 _Static_assert(offsetof(struct rit_record, nonce) == RIT_NONCE &&
                offsetof(struct rit_early_record, arm) == RIT_EARLY_ARM &&
                offsetof(struct rit_early_record, config) == RIT_EARLY_CONFIG &&
@@ -421,6 +445,7 @@ extern const uint32_t rit_phase_vector[], rit_phase_vector_end[];
 extern const uint32_t rit_phase_hot[], rit_phase_hot_end[];
 extern const uint32_t rit_split_hot[], rit_split_hot_end[];
 extern const uint32_t rit_split_close[], rit_bank_hot[], rit_bank_hot_end[], rit_bank_jump[];
+extern const uint32_t rit_bank_train_hot[], rit_bank_train_hot_end[];
 extern const uint32_t rit_cadence_vector[], rit_cadence_vector_end[];
 extern const uint32_t rit_cadence_hot[], rit_cadence_end[], rit_cadence_body[];
 extern const uint32_t rit_cadence_first[], rit_cadence_second[], rit_cadence_middle[];
@@ -481,12 +506,17 @@ static bool rit_pair_profile(unsigned profile)
 
 static bool rit_bank_profile(unsigned profile)
 {
-    return profile >= RIT_BANK_HEAD_NEAR && profile <= RIT_BANK_TAIL_FAR;
+    return profile >= RIT_BANK_HEAD_NEAR && profile <= RIT_BANK_TRAIN_FAR;
+}
+
+static bool rit_bank_train_profile(unsigned profile)
+{
+    return profile == RIT_BANK_TRAIN_NEAR || profile == RIT_BANK_TRAIN_FAR;
 }
 
 static bool rit_split_profile(unsigned profile)
 {
-    return profile >= RIT_SPLIT_HEAD && profile <= RIT_BANK_TAIL_FAR;
+    return profile >= RIT_SPLIT_HEAD && profile <= RIT_BANK_TRAIN_FAR;
 }
 
 static const struct rit_progress_cut *rit_split_cut(unsigned profile)
@@ -1088,7 +1118,8 @@ static void rit_read_split(struct rit_packet *p, const struct rit_early_record *
         rit_observe_entry(p, &r->count, r->phase.hit[0].trap[0], &r->observation);
     }
     if (rit_bank_profile(p->profile)) {
-        struct rit_bank_record *const r = &p->bank;
+        const bool full_train = rit_bank_train_profile(p->profile);
+        struct rit_bank_record *const r = full_train ? &p->bank_train.anchor : &p->bank;
         r->cut[0] = RIT_BANK_PRE;
         r->cut[1] = RIT_BANK_POST;
         r->meta[0] = RIT_BANK_META_RECORD[0];
@@ -1102,6 +1133,24 @@ static void rit_read_split(struct rit_packet *p, const struct rit_early_record *
             const struct rit_bank_cut *const c = &r->cut[i];
             const uint32_t begin = hit->trap[0], span = hit->leave - begin;
             const unsigned source = r->meta[i].witness & 3;
+            if (full_train) {
+                volatile struct rit_bank_train *const saved =
+                    (void *)(RIT_BANK_TRAIN_ADDRESS + i * RIT_BANK_TRAIN_STRIDE);
+                struct rit_bank_train *const train = &p->bank_train.train[i];
+                train->nonce = saved->nonce;
+                train->count = saved->count;
+                train->flags = saved->flags;
+                saved->nonce = 0;
+                if (train->nonce != p->retained.nonce || train->count > RIT_BANK_EDGES) {
+                    p->failed |= RIT_BAD_ANCHOR;
+                } else {
+                    for (unsigned j = 0; j < train->count; ++j)
+                        train->edge[j] = saved->edge[j];
+                    if (source && (train->count != RIT_BANK_EDGES ||
+                                   train->flags & (source == 1 ? 3u : 1u)))
+                        p->failed |= RIT_BAD_ANCHOR;
+                }
+            }
             if (i && span < RIT_BANK_DRAIN)
                 p->failed |= RIT_BAD_ANCHOR;
             /* Keep a stopped port diagnostic. A reported train must
@@ -1252,11 +1301,15 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     const size_t relay_bytes = (rit_reply_relay_end - rit_reply_relay) * sizeof(uint32_t);
     const uint32_t *const phase_code = split ? rit_split_hot : rit_phase_hot;
     const size_t phase_bytes = ((split ? rit_split_hot_end : rit_phase_hot_end) - phase_code) * sizeof(uint32_t);
-    const size_t bank_bytes = (rit_bank_hot_end - rit_bank_hot) * sizeof(uint32_t);
+    const bool bank_train = rit_bank_train_profile(p->profile);
+    const uint32_t *const bank_code = bank_train ? rit_bank_train_hot : rit_bank_hot;
+    const size_t bank_bytes = ((bank_train ? rit_bank_train_hot_end : rit_bank_hot_end) - bank_code)
+                              * sizeof(uint32_t);
+    const size_t bank_limit = bank_train ? RIT_CADENCE_HOT_BYTES : RIT_BANK_HOT_BYTES;
     if (bytes > RIT_VECTOR_BYTES || runner_bytes > RIT_RESET_SAVE - RIT_RESET_RUNNER ||
         (reply_dispatch && (dispatch_bytes > RIT_REPLY_HOT + 0x20000000u - RIT_REPLY_DISPATCH ||
                             hot_bytes > RIT_REPLY_HOT_BYTES || relay_bytes > RIT_REPLY_RELAY_BYTES)) ||
-        (phase && phase_bytes > RIT_PHASE_HOT_BYTES) || (bank && bank_bytes > RIT_BANK_HOT_BYTES) ||
+        (phase && phase_bytes > RIT_PHASE_HOT_BYTES) || (bank && bank_bytes > bank_limit) ||
         (p->cpu_status & RIT_EXCEPTION_MODE)) {
         p->failed |= RIT_BAD_SETUP;
         return;
@@ -1304,7 +1357,7 @@ static void rit_wait_reset_watch(struct rit_packet *p)
         accu_install_code((void *)RIT_PHASE_HOT, phase_code, phase_bytes);
         if (bank) {
             const uintptr_t hook = RIT_PHASE_HOT + 4 * (rit_split_close - rit_split_hot);
-            accu_install_code((void *)RIT_BANK_HOT, rit_bank_hot, bank_bytes);
+            accu_install_code((void *)RIT_BANK_HOT, bank_code, bank_bytes);
             accu_install_code((void *)hook, rit_bank_jump, 2 * sizeof(uint32_t));
             *(volatile uint32_t *)RIT_BANK_RESUME = hook + 2 * sizeof(uint32_t);
             *(volatile uint32_t *)RIT_BANK_AGE = p->profile & 1 ? RIT_BANK_FAR : RIT_BANK_NEAR;
@@ -1419,7 +1472,8 @@ static void reset_timing(struct accu_result *result)
     memset(p, 0, sizeof *p);
     p->magic = RIT_MAGIC;
     p->profile = selection.parameter;
-    p->version = rit_bank_profile(p->profile) ? 3 : RIT_PACKET_VERSION;
+    p->version = rit_bank_train_profile(p->profile) ? 4 :
+                 rit_bank_profile(p->profile) ? 3 : RIT_PACKET_VERSION;
     p->reset = sys_reset_type();
     p->cpu_status = C0_STATUS();
     __asm__ volatile("mfc0 %0,$30" : "=r"(p->error_epc));
@@ -1465,6 +1519,8 @@ static void reset_timing(struct accu_result *result)
         if (p->profile == RIT_REPLY_NEXT_WRITE)
             bytes += sizeof p->reply.relay;
     }
+    else if (rit_bank_train_profile(p->profile))
+        bytes += sizeof p->bank_train;
     else if (rit_bank_profile(p->profile))
         bytes += sizeof p->bank;
     else if (rit_split_profile(p->profile))
@@ -1498,6 +1554,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_CADENCE_LONG, RIT_CADENCE_LONG_SHAM, 1, "96 pre-exchange PIF loads and annulled control"},
     {RIT_SPLIT_HEAD, RIT_SPLIT_SP_TAIL, 1, "Same-boot DPC to DMEM Watch intervals and SP_STATUS prefix"},
     {RIT_BANK_HEAD_NEAR, RIT_BANK_TAIL_FAR, 1, "Same-boot Watch intervals with passive BANK anchors"},
+    {RIT_BANK_TRAIN_NEAR, RIT_BANK_TRAIN_FAR, 1, "Same-boot tail Watch with two full BANK trains"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

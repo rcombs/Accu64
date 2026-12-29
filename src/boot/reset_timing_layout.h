@@ -121,6 +121,12 @@
 #define RIT_BANK_CUT_BYTES 40
 #define RIT_BANK_META_BYTES 16
 #define RIT_BANK_ORDINALS (RIT_BANK_META + RIT_BANK_META_BYTES)
+/* The full-train visitors use the stock warm loader. Its optional
+   refresh ledger is unused in this profile and survives the warm clear. */
+#define RIT_BANK_TRAIN_ADDRESS 0xa03e6280
+#define RIT_BANK_TRAIN_STRIDE 0x420
+#define RIT_BANK_TRAIN_SAVE (RIT_BANK_SAVE + 0x90)
+#define RIT_BANK_TRAIN_HEADER 12
 
 /* Consecutive direct-read visitor. The warm IPL3 clear preserves the
    same 0x290–0x2ff record used by the phase visitors. */

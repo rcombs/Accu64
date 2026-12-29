@@ -82,6 +82,29 @@ class ResetCountContinuityTests(unittest.TestCase):
 
 
 class ResetBankOrdinalTests(unittest.TestCase):
+    def test_full_train_uses_closed_brackets_and_projects_the_phase(self):
+        readings = [(-1, -15, -10), (0, -5, 5), (1, 10, 15)]
+        fit = rit.fit_bank_brackets(readings)
+        self.assertEqual(fit["period_constraints_count"], ["10", "15"])
+        self.assertEqual(fit["launch_age_count"], ["-5/2", "5/2"])
+        self.assertEqual(fit["min_symmetric_expansion_count"], "0")
+
+    def test_inconsistent_train_reports_the_exact_expansion(self):
+        fit = rit.fit_bank_brackets([(0, 0, 0), (1, 10, 10), (2, 24, 24)])
+        self.assertEqual(fit["period_constraints_count"], ["14", "10"])
+        self.assertEqual(fit["limiting_rank_pairs"], [[1, 2], [0, 1]])
+        self.assertNotIn("launch_age_count", fit)
+        self.assertEqual(fit["min_symmetric_expansion_count"], "1")
+        self.assertEqual(fit["period_at_min_expansion_count"], "12")
+
+    def test_full_train_keeps_a_skipped_line_across_count_wrap(self):
+        rows = [
+            dict(lines=0, old_open=0xffffffe0, new_close=0xfffffff0),
+            dict(lines=2, old_open=0x12, new_close=0x21),
+        ]
+        self.assertEqual(rit.bank_ranked_brackets(rows, -2, 5),
+                         [(-2, -37, -21), (0, 13, 28)])
+
     def test_count_wrap_and_missed_bank_toggles_preserve_the_line_index(self):
         period = 2979
         first = 0xFFF00000

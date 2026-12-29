@@ -33,8 +33,12 @@ LONG_CASES = (0x9C, 0x9D)
 SPLIT_OBSERVATION = Struct(">10I")
 BANK_OBSERVATION = Struct(">24I")
 BANK_ORDINALS = Struct(">2H")
-BANK_CASES = {0xA2: 768, 0xA3: 1513, 0xA4: 768, 0xA5: 1513}
+BANK_TRAIN_HEADER = Struct(">3I")
+BANK_TRAIN_EDGE = Struct(">H4BH")
+BANK_TRAIN_CASES = (0xA6, 0xA7)
+BANK_CASES = {0xA2: 768, 0xA3: 1513, 0xA4: 768, 0xA5: 1513, 0xA6: 768, 0xA7: 1513}
 BANK_INTERVALS = 128
+BANK_TRAIN_SIZE = BANK_TRAIN_HEADER.size + (BANK_INTERVALS + 1) * BANK_TRAIN_EDGE.size
 BANK_DRAIN = 0xA0000
 SPLIT_CASES = {
     0x9E: ("head", 0x04000042, 0xA40011AC, False),
@@ -45,6 +49,8 @@ SPLIT_CASES = {
     0xA3: ("head", 0x04000042, 0xA40011AC, False),
     0xA4: ("tail", 0x04000FFA, 0xA40011F8, False),
     0xA5: ("tail", 0x04000FFA, 0xA40011F8, False),
+    0xA6: ("tail", 0x04000FFA, 0xA40011F8, False),
+    0xA7: ("tail", 0x04000FFA, 0xA40011F8, False),
 }
 ENTRY_CASES = {
     0x90: (0, 0),
@@ -134,9 +140,11 @@ def decode(raw):
     split_case = SPLIT_CASES.get(profile)
     bank_age = BANK_CASES.get(profile)
     bank_ordinals = bool(bank_age and version >= 3)
+    bank_train = profile in BANK_TRAIN_CASES
     early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
                    entry_case or cadence_case or long_case or split_case)
-    if (magic != b"RIT1" or version not in (1, 2, 3) or (version == 3 and not bank_ordinals)
+    if (magic != b"RIT1" or version not in (1, 2, 3, 4) or (version == 3 and not bank_ordinals)
+            or (version == 4) != bank_train
             or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
@@ -145,7 +153,8 @@ def decode(raw):
                                           CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else
                                           PHASE.size + SPLIT_OBSERVATION.size +
                                           (BANK_OBSERVATION.size if bank_age else 0) +
-                                          (BANK_ORDINALS.size if bank_ordinals else 0) if split_case else 0)
+                                          (BANK_ORDINALS.size if bank_ordinals else 0) +
+                                          2 * BANK_TRAIN_SIZE * bank_train if split_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -247,7 +256,11 @@ def decode(raw):
         phase_payload["split"] = decode_split(raw, split_case, first, failed)
         if bank_age:
             age = bank_age if bank_ordinals else (936 if profile & 1 else 192)
-            phase_payload["bank_anchor"] = decode_bank(raw, phase_payload["split"], age, bank_ordinals, failed)
+            split = phase_payload["split"]
+            anchor = decode_bank(raw, split, age, bank_ordinals, failed)
+            phase_payload["bank_anchor"] = anchor
+            if bank_train:
+                decode_bank_trains(raw, split, anchor, failed)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -546,6 +559,107 @@ def decode_bank(raw, split, age, has_ordinals, failed):
     return anchor
 
 
+def decode_bank_trains(raw, split, anchor, failed):
+    offset = PACKET.size + PHASE.size + SPLIT_OBSERVATION.size + BANK_OBSERVATION.size + BANK_ORDINALS.size
+    for cut in anchor["cuts"]:
+        nonce, count, flags = BANK_TRAIN_HEADER.unpack_from(raw, offset)
+        rows = []
+        close = cut["first"]["hi"]
+        for n in range(min(count, BANK_INTERVALS + 1)):
+            step, old_open, old_close, new_open, lines, half = BANK_TRAIN_EDGE.unpack_from(
+                raw, offset + BANK_TRAIN_HEADER.size + n * BANK_TRAIN_EDGE.size)
+            close = (close + step) & MASK
+            value = (half << 16) | (cut["ri_before"] & 0xffff) if cut["source"] == 1 else half
+            rows.append(dict(close_step=step, lines=lines, value=value,
+                             old_open=(close - old_open) & MASK, old_close=(close - old_close) & MASK,
+                             new_open=(close - new_open) & MASK, new_close=close))
+        cut["train"] = dict(nonce=nonce, count=count, flags=flags, edges=rows)
+        if cut["source"] == 1:
+            for row in rows:
+                row["old_value"] = row["value"] ^ 0x10000
+        offset += BANK_TRAIN_SIZE
+    if failed or not anchor["matching_endpoint_config"] or not all(
+            cut["source"] == 1 and cut["train"]["count"] == BANK_INTERVALS + 1
+            and not cut["train"]["flags"] and cut.get("cadence_resolved") for cut in anchor["cuts"]):
+        return
+
+    launch, terminal = (cut["train"]["edges"] for cut in anchor["cuts"])
+    leave = split["stages"][0]["leave"]
+    launch_readings = bank_ranked_brackets(launch, -anchor["cuts"][0]["elapsed_lines"], leave)
+    fits = dict(launch=fit_bank_brackets(launch_readings), cross_train=[])
+    for candidate in anchor.get("edge_index_candidates", []):
+        rank = candidate["edges"]
+        terminal_readings = bank_ranked_brackets(terminal, rank, leave)
+        fits["cross_train"].append(dict(
+            first_terminal_rank=rank, terminal=fit_bank_brackets(terminal_readings),
+            endpoints=fit_bank_brackets([launch_readings[0], launch_readings[-1],
+                                         terminal_readings[0], terminal_readings[-1]]),
+            all=fit_bank_brackets(launch_readings + terminal_readings)))
+    anchor["constant_rate"] = fits
+
+
+def bank_ranked_brackets(rows, first_rank, leave):
+    def relative(stamp):
+        return ((stamp - leave + (1 << 31)) & MASK) - (1 << 31)
+
+    rank = first_rank
+    ranked = []
+    for row in rows:
+        rank += row["lines"]
+        ranked.append((rank, relative(row["old_open"]), relative(row["new_close"])))
+    return ranked
+
+
+def bank_envelope_breaks(lines):
+    """Crossings on the upper envelope of (slope, intercept) lines."""
+    hull = []
+    for slope, intercept in sorted(lines):
+        while hull:
+            m, b, start = hull[-1]
+            crossing = Fraction(b - intercept, slope - m)
+            if start is None or crossing > start:
+                break
+            hull.pop()
+        hull.append((slope, intercept, crossing if hull else None))
+    return [start for _, _, start in hull[1:] if start > 0]
+
+
+def fit_bank_brackets(readings):
+    """Bound one period and launch age using the raw closed read brackets."""
+    lower, upper = Fraction(0), None
+    lower_pair, upper_pair = None, None
+    # For a > b the two crossed phase constraints bound their period.
+    for i, (a, alo, ahi) in enumerate(readings):
+        for b, blo, bhi in readings[:i]:
+            pmin = Fraction(alo - bhi, a - b)
+            pmax = Fraction(ahi - blo, a - b)
+            if pmin > lower:
+                lower, lower_pair = pmin, [b, a]
+            if upper is None or pmax < upper:
+                upper, upper_pair = pmax, [b, a]
+
+    def phase(period):
+        return (max(rank * period - hi for rank, _, hi in readings),
+                min(rank * period - lo for rank, lo, _ in readings))
+
+    breaks = set(bank_envelope_breaks((rank, -hi) for rank, _, hi in readings))
+    breaks.update(bank_envelope_breaks((-rank, lo) for rank, lo, _ in readings))
+    result = dict(period_constraints_count=[str(lower), str(upper)],
+                  limiting_rank_pairs=[lower_pair, upper_pair])
+    if lower <= upper:
+        phase_limits = [phase(p) for p in {lower, upper} | {p for p in breaks if lower < p < upper}]
+        result["launch_age_count"] = [str(min(lo for lo, _ in phase_limits)),
+                                      str(max(hi for _, hi in phase_limits))]
+        result["min_symmetric_expansion_count"] = "0"
+    else:
+        # The phase gap is convex and piecewise linear in the period.
+        # Expanding both endpoints of every timestamp by e removes 2e of gap.
+        gap, period = min((lo - hi, p) for p in breaks | {Fraction(0)} for lo, hi in [phase(p)])
+        result["min_symmetric_expansion_count"] = str(gap / 2)
+        result["period_at_min_expansion_count"] = str(period)
+    return result
+
+
 def check(packet, nonce):
     if packet["failed"] or packet["result"] not in (None, [1, 0, 0, 0]):
         raise ValueError(f"RIT1 guest reported {packet['failed']:#x} at {packet['stage']}")
@@ -766,8 +880,34 @@ def check_bank(packet):
                 or lines and not BANK_INTERVALS <= lines <= 2 * BANK_INTERVALS
                 or not 0 <= points[0] < points[1] < points[2] < points[3] < span):
             raise ValueError("RIT1 BANK edges are outside their Watch")
+        if "train" in cut:
+            check_bank_train(cut, packet["retained"]["nonce"])
     if anchor["cuts"][0]["source"] and anchor["launch_age_count"][0] < anchor["requested_age"]:
         raise ValueError("RIT1 launched before the programmed BANK age")
+
+
+def check_bank_train(cut, nonce):
+    train = cut["train"]
+    rows = train["edges"]
+    if (train["nonce"] != nonce or train["count"] != BANK_INTERVALS + 1
+            or train["flags"] & (3 if cut["source"] == 1 else 1)):
+        raise ValueError("RIT1 BANK train did not retain every complete read bracket")
+    for edge, row in (("first", rows[0]), ("last", rows[-1])):
+        if cut[edge] != dict(lo=row["old_open"], hi=row["new_close"], value=row["value"]):
+            raise ValueError("RIT1 BANK train endpoints disagree with the anchor")
+    if (rows[0]["close_step"] or rows[0]["lines"]
+            or max(row["close_step"] for row in rows) != cut["max_interval_count"]
+            or cut["elapsed_lines"] and sum(row["lines"] for row in rows) != cut["elapsed_lines"]):
+        raise ValueError("RIT1 BANK train lost a gap or line ordinal")
+    old = None
+    for row in rows:
+        close = row["new_close"]
+        if (not 0 < elapsed(close, row["new_open"]) <= elapsed(close, row["old_close"])
+                        < elapsed(close, row["old_open"]) <= 255
+                or old is not None and row["close_step"] <= elapsed(close, row["old_open"])
+                or old is not None and cut["source"] == 1 and row["old_value"] != old):
+            raise ValueError("RIT1 BANK train read chronology or raw alternation failed")
+        old = row["value"]
 
 
 def check_phase_hits(packet, phase, expected, final_watchlo, initial_watchlo=REPLY_TAIL[0]):
