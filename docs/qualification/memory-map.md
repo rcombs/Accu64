@@ -4593,3 +4593,55 @@ test completion.
 The addressed request SHA-256 is
 `70ca21431ca9fb48c5ba024a08c53592e8318c953bb14bde4f16bc638729960d`.
 [Exact ROMs, raw capture packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-data-read-70ca21431ca9-scoped/README.md>)
+
+## CHR1 cached CPU read at a horizontal opportunity
+
+[Fixture and selectors](../memory-map.md#cached-cpu-read-at-one-horizontal-opportunity)
+
+All 2,320 visits passed on four independent direct-SC64 NTSC Expansion
+Pak boots with reciprocal visit order. The largest refresh pause through
+restoration was 23,139 Count. Each target had 416 crossing visits with
+half of them in each restoration setting. All 44 I-cache line tags
+matched at both checks, and the raw SP_STATUS and MI_VERSION witnesses
+were `0x00000001` and `0x02020102` in all four boots.
+
+The quiet column gives CPU clocks over the 146-clock ALU body for
+DPC phase groups 0/3, 1/4 and 2/5. The excess column subtracts each
+phase-matched quiet body. The two slot columns give the first and last
+RCP slots from the opening that enclose an affected observation.
+Closed apertures are wholly within one slot, while the possible set
+includes intervals that span a slot boundary.
+
+| Arm | Quiet cost by phase group | Observed extra CPU clocks | First–last possible affected slot | First–last closed affected slot |
+| --- | --- | --- | --- | --- |
+| ALU | 0 / 0 / 0 | 0 | — | — |
+| IMEM | 27 / 27 / 28 | 0–4 | 25–36 | 26–36 |
+| DMEM | 27 / 27 / 28 | 0–5 | 26–36 | 26–36 |
+| SP_STATUS | 21 / 21 / 22 | 0–5 | 25–33 | 26–32 |
+| MI_VERSION | 10 / 11 / 11 | 0 | — | — |
+
+Nonzero excess repeated with a common closed interval at slot 27
+for IMEM, at slots 26, 34 and 35 for DMEM, and between slots 27
+and 31 for SP_STATUS. At requested age 43 with restoration paused,
+SP_STATUS and MI_VERSION share slot 28 in both orders of the first
+pair. Their common interval is `[−1611/1172, −406/491]` CPU clocks
+from the nominal LW slot. SP_STATUS added 5 and 3 clocks and
+MI_VERSION added zero in both visits. The exact size still varies
+inside the overlapping bracket.
+
+The excess appears in all three SP targets with restoration enabled
+and paused. MI_VERSION and the fully cached ALU arm have zero excess
+at every sampled opening. The SP timing therefore persists with
+opcode supply entirely cached and includes the SP register path.
+The exact interface stage and pin state remain unresolved.
+The ROM scores the exact quiet costs,
+the zero-excess ALU body, and the cache, data and phase guards.
+Active read contrasts remain diagnostic.
+
+SPL1 `0xb4` passed all 580 holdout visits. The unchanged parameter-zero
+#1457 dispatch reported MATCH in 15,775.983 ms from USB command to test
+completion.
+
+The addressed request SHA-256 is
+`def675f59f7bc2b9cec6a4fe79ba1df1c0d0f3ac815bde8a58d1fd8b24346858`.
+[Exact ROMs, raw packets, and per-visit apertures](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cached-horizontal-read-def675f59f7b-scoped/README.md>)

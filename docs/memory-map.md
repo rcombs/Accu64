@@ -3396,6 +3396,48 @@ python3 -B tools/check_ifetch_sp_pause_load.py --check forward/mailbox.bin rever
 
 [Console qualification](qualification/memory-map.md#spl1-sp-loads-at-a-horizontal-opportunity)
 
+### Cached CPU read at one horizontal opportunity
+
+CHR1 follows SPL1 with a fixed KSEG0 CPU image at `0x801ea000`.
+The timed instruction at `0x801ea2d0` is either an independent OR
+or one aligned LW. The targets are halted IMEM `0xa4001400`,
+DMEM `0xa4000400`, SP_STATUS `0xa4040010` and MI_VERSION
+`0xa4300004`. The caller prepares the same base register before the
+opening in every arm. It consumes the resulting register only after
+the closing triplet. The SP-local words and adjacent canaries are
+checked with the scope's ordinary device restoration in force.
+
+The launcher fills every I-cache line of the installed image and
+compares each physical tag and valid bit before the absolute Count
+gate and after the full timed body. The packet retains both aggregate
+tag differences. All instructions from the pre-check through the
+post-check use those lines. Code and stack accesses outside the
+sampler precede the warming or follow the closing aperture.
+[VR4300 TagLo and TagHi, §5.4.8](https://hack64.net/docs/VR43XX.pdf#page=154) ·
+[VR4300 CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+Selectors `b8/b9` and `ba/bb` take reciprocal visits. The second
+pair rotates the requested opening by three of the six DPC-relative
+Count phases. The nominal LW slot is 44 CPU clocks after the opening
+triplet. The requested edge ages run from 24 to 75 CPU clocks, with
+an edge-free 1,900-clock control for each phase, target and refresh
+setting. Count stamps before and after the LW and the quiet suffix
+stay clear of the edge. As in SPL1, H_SYNC and LEAP are 2047, scanout
+and other RCP traffic are off, and independent enabled ROS1/BANK
+visits enclose the edge during both restoration treatments. The
+decoder subtracts the same arm's quiet cost at the realized phase
+and keeps the fitted interval for every visit, including zeros.
+[VR4300 Load Interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 chr-forward.z64 1457 b8
+python3 -B tools/scope_mailbox.py select accu64.z64 chr-reverse.z64 1457 b9
+python3 -B tools/check_ifetch_sp_cached_horizontal.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Console qualification](qualification/memory-map.md#chr1-cached-cpu-read-at-a-horizontal-opportunity)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
