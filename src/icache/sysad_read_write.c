@@ -60,6 +60,7 @@ struct live {
     uint32_t tags[SRW_TAG_LINES];
     uint32_t cache_hit;
     struct victim_witness victim;
+    uint64_t saved_fpr;
 };
 struct row {
     uint32_t sink, gap, first, write, witness, phase, flags;
@@ -755,12 +756,22 @@ static void score_victim(struct accu_result *result, struct packet *p)
         accu_exact(result, p->flags, 0);
 }
 
+#include "sysad_source_width.inc"
+
 static void restore(void)
 {
-    const struct packet *const p = &PACKET;
+    struct packet *const p = &PACKET;
     for (unsigned i = 0; i < 6; ++i)
         (word(DMEM) - 2)[i] = p->saved_dmem[i];
     accu_probe_restore_video();
+    if (width_scope(p)) {
+        /* The guard restores its own Status before it calls finish. */
+        uint32_t restored;
+        __asm__ volatile("mtc0 %1,$12\n\tnop\n\tnop\n\tnop\n\tmfc0 %0,$12"
+                         : "=r"(restored) : "r"(width_status) : "memory");
+        if (restored != width_status)
+            p->flags |= BAD_RESTORE;
+    }
 }
 
 static void finish(struct accu_result *result)
@@ -781,6 +792,8 @@ static void finish(struct accu_result *result)
         if (!p->flags) {
             if (victim_scope(p))
                 score_victim(result, p);
+            else if (width_scope(p))
+                width_score(result, p);
             else
                 score(result, p);
         }
@@ -813,23 +826,25 @@ static void sysad_read_write(struct accu_result *result)
     struct packet *const p = &PACKET;
     const bool fill = profile >= FILL_FORWARD;
     const bool ports = profile >= PORT_FORWARD;
-    const bool victim = profile >= VICTIM_FORWARD;
+    const bool victim = profile == VICTIM_FORWARD || profile == VICTIM_REVERSE;
+    const bool width = profile == WIDTH_FORWARD || profile == WIDTH_REVERSE;
     if (victim && (!accu_expansion_workspace((SRV_VICTIM & 0x1fffffffu) - 4, 24) ||
                    !accu_expansion_workspace(SRV_VICTIM_PEER & 0x1fffffffu, 4))) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
-    const struct sampler *sampler = victim ? &victim_sampler : fill ? &fill_sampler : &register_sampler;
+    const struct sampler *sampler = width ? &width_sampler : victim ? &victim_sampler :
+                                    fill ? &fill_sampler : &register_sampler;
     const unsigned bytes = 4 * (sampler->end - sampler->image);
-    *p = (struct packet){.magic = MAGIC, .version = victim ? 5 : ports ? 4 : fill ? 3 : 1,
+    *p = (struct packet){.magic = MAGIC, .version = width ? 6 : victim ? 5 : ports ? 4 : fill ? 3 : 1,
         .stride = sizeof(struct row), .profile = profile,
-        .expected = victim ? VICTIM_ROWS : ports ? PORT_ROWS : fill ? FILL_ROWS : profile ? REGISTER_ROWS :
+        .expected = width ? WIDTH_ROWS : victim ? VICTIM_ROWS : ports ? PORT_ROWS : fill ? FILL_ROWS : profile ? REGISTER_ROWS :
                     SINKS * sizeof compact_gaps * REG_READS * VISITS_PER_READ,
         .elapsed = TICKS_READ(),
         .code = sampler->base, .store = sampler->base + 4 * (sampler->store - sampler->image),
         .early = sampler->base + 4 * (sampler->early - sampler->image),
         .late = sampler->base + 4 * (sampler->late - sampler->image)};
-    if (bytes > (victim ? SRV_CODE_BYTES : ACCU_cop1_zero_code_BYTES) || !accu_guard_rcp_origin(&p->origin) ||
+    if (bytes > (victim || width ? SRV_CODE_BYTES : ACCU_cop1_zero_code_BYTES) || !accu_guard_rcp_origin(&p->origin) ||
         (*ri & ~RI_BANK) != RI_NTSC_REFRESH || accu_refresh_devices_busy()) {
         p->flags = BAD_SETUP;
         accu_exact(result, p->flags, 0);
@@ -841,6 +856,8 @@ static void sysad_read_write(struct accu_result *result)
         p->saved_vi[i] = vi[i];
     for (unsigned i = 0; i < 6; ++i)
         p->saved_dmem[i] = (word(DMEM) - 2)[i];
+    if (width)
+        width_status = C0_STATUS();
     accu_probe_save_video();
     accu_on_cleanup(restore);
     accu_after_cleanup(finish);
@@ -860,13 +877,14 @@ static void sysad_read_write(struct accu_result *result)
     *word(PEER) = PEER_SEED;
     if (ports)
         *word(SRF_PEER_WORD) = PEER_WORD;
+    const unsigned line_words = width ? 8 : 4;
     if (fill) {
         volatile uint32_t *const line = word(SRF_LINE | 0x20000000u);
-        data_cache_hit_writeback_invalidate((void *)(SRF_LINE - 16), 48);
+        data_cache_hit_writeback_invalidate((void *)(SRF_LINE - 16), (line_words + 8) * 4);
         line[-1] = BEFORE_GUARD;
-        for (unsigned i = 0; i < 4; ++i)
-            line[i] = line_data[i];
-        line[4] = AFTER_GUARD;
+        for (unsigned i = 0; i < line_words; ++i)
+            line[i] = line_data[i % 4];
+        line[line_words] = AFTER_GUARD;
     }
     if (victim) {
         data_cache_hit_writeback_invalidate((void *)(SRV_VICTIM - 16), 48);
@@ -875,6 +893,9 @@ static void sysad_read_write(struct accu_result *result)
         victim_sweep(p, bytes);
         if (*word(SRV_VICTIM_PEER) != VICTIM_PEER_WORD)
             p->flags |= BAD_WORD;
+    } else if (width) {
+        C0_WRITE_STATUS(width_status | C0_STATUS_CU1 | C0_STATUS_FR);
+        width_sweep(p, bytes);
     } else {
         sweep(p, sampler, bytes);
     }
@@ -882,10 +903,10 @@ static void sysad_read_write(struct accu_result *result)
         p->flags |= BAD_WORD;
     if (fill) {
         volatile uint32_t *const line = word(SRF_LINE | 0x20000000u);
-        for (unsigned i = 0; i < 4; ++i)
-            if (line[i] != line_data[i])
+        for (unsigned i = 0; i < line_words; ++i)
+            if (line[i] != line_data[i % 4])
                 p->flags |= BAD_WORD;
-        if (line[-1] != BEFORE_GUARD || line[4] != AFTER_GUARD)
+        if (line[-1] != BEFORE_GUARD || line[line_words] != AFTER_GUARD)
             p->flags |= BAD_WORD;
     }
     p->pending_after = *mi_pending;
@@ -900,6 +921,7 @@ static const struct accu_parameter_range ranges[] = {
     {PORT_FORWARD, PORT_REVERSE, 1, "SRW1 read port and posted store after a cached fill"},
     {VICTIM_FORWARD, VICTIM_REVERSE, 1, "SRW1 implicit dirty replacement and independent read ports (Expansion Pak)"},
     {HAZARD_FORWARD, HAZARD_REVERSE, 1, "SRH1 cached fill and successor operands, reciprocal orders"},
+    {WIDTH_FORWARD, WIDTH_REVERSE, 1, "SRW1 cached source widths and integer or COP1 destinations, reciprocal orders"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};

@@ -2352,6 +2352,47 @@ python3 -B tools/check_sysad_fill_hazards.py --check --json srh1.json forward/ma
 
 [Original-console qualification](qualification/cpu.md#srh1-cached-fill-and-operand-interlocks)
 
+#### Cache allocation across source widths and register files
+
+Selectors `RUN 4062 0000000B` and `RUN 4062 0000000C` substitute a
+single instruction at SRW1's first load PC. LW, LD, LB, LBU, LH, LHU, LWU, LWC1, and
+LDC1 all read the same aligned word and doubleword. The word has a
+negative byte, halfword, and word at offset zero. Both the invalid-index
+and resident-line starts run an isolated load, an independent
+MI_VERSION LW, and a DMEM SW followed by the delayed MI_VERSION
+witness. A gap of two is sampled for SW and its isolated control.
+The other arms use gaps zero, one, and three. The ALU shams preserve
+the same issue positions.
+
+CU1 and FR are enabled for the entire sweep, including the integer and
+ALU controls. The sampler reads the COP1 result after the closing Count
+triplet and restores the original FPR. The packet retains both halves
+of the GPR or FPR result. LWC1 checks its defined low word, and LDC1
+checks both words. The ROM verifies the D tags, warmed I tags,
+primed row values, store payload and guards, and successor return.
+The guarded DPC Count reference selects all six opening phases.
+The RI BANK aperture must overlap after reindexing each successor by
+the measured isolated load cost and proposed hold.
+
+All nine allocating loads add 33 / 34 / 33 clocks in isolation by
+first-load issue phase. The resident controls add zero. An allocating
+load leaves an effective hold of two clocks before a read or three
+before a store, reduced by the intervening gap. The same equation
+predicts the byte, halfword, word, and doubleword cases in both
+register files. The guest checks exact combined spans and subtracts
+the reindexed ALU control at the delayed issue phase.
+
+A separate resident-only comparison puts the same LW data at the
+neighboring D-cache index. Both indexes use the same RAM destination,
+payload, early and late MI witnesses, and ALU controls for SW and SD.
+The resident LW matches the ALU span for both store widths at gaps
+zero and one, at either index.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-width.z64 4062 0000000B
+python3 -B tools/check_sysad_read_write.py --check --reciprocal --json width.json forward/mailbox.bin reverse/mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same

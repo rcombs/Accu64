@@ -48,4 +48,7 @@
 #define SRV_CACHED      160
 #define SRV_PRIMED      164
 
+#define SRX_LINE_ALT    (SRF_LINE + 16)
+#define SRX_SAVED_FPR   168
+
 #endif

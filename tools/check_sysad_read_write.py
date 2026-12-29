@@ -21,9 +21,11 @@ DATA_WITNESS = Struct(">3I")
 VICTIM_WITNESS = Struct(">6I")
 SINKS = ("RDRAM", "DMEM")
 VICTIM_STATES = ("invalid", "clean", "dirty", "hit")
+WIDTH_STATES = ("miss", "resident", "RAM stores at original index", "RAM stores at adjacent index")
 READS = ("ALU", "MI_VERSION", "SP_STATUS")
 FILL_READS = READS + ("RAM LW", "RAM LD", "hit +0", "hit +12", "fill +0", "fill +12")
 PORT_READS = ("ALU", "hit +0", "fill +0", "fill LD")
+WIDTH_READS = ("ALU", "LW", "LD", "LBU", "LHU", "LWU", "LWC1", "LDC1", "LB", "LH")
 WITNESSES = ("isolated", "early", "late", "adjacent", "SP successor", "RAM successor")
 VICTIM_WITNESSES = (*WITNESSES, "victim-bank RAM successor")
 VICTIM_PORTS = (VICTIM_WITNESSES[0], *VICTIM_WITNESSES[3:])
@@ -32,6 +34,7 @@ COMPACT_GAPS = (0, 1, 48)
 FILL_GAPS = (*range(6), 48)
 PORT_GAPS = (*range(4), 48)
 VICTIM_GAPS = (0, 1, 3, 25, 26, 28, 29, 48)
+WIDTH_GAPS = (0, 1, 2, 3)
 PHASES = 6
 STORE_SLOT = 56
 
@@ -45,6 +48,21 @@ def half(stamps):
 
 
 def coordinates(profile, adjacent=True):
+    if profile in (11, 12):
+        cases = []
+        for state in WIDTH_STATES:
+            stores = state in WIDTH_STATES[2:]
+            schedule = ((1, "early"), (1, "late"), (2, "early"), (2, "late")) if stores else (
+                (0, "isolated"), (0, "adjacent"), (1, "late"))
+            cases.extend(
+                (state, gap, read, write, witness, phase)
+                for gap in (WIDTH_GAPS[:2] if stores else WIDTH_GAPS)
+                for read in (WIDTH_READS[:2] if stores else WIDTH_READS)
+                for write, witness in schedule
+                if gap != 2 or witness != "adjacent"
+                for phase in range(PHASES)
+            )
+        return cases[::-1] if profile == 12 else cases
     if profile in (7, 8):
         cases = [
             (state, gap, read, 0, port, phase)
@@ -96,21 +114,23 @@ def decode(data):
     fill = version > 1
     ports = version == 4
     victim = version == 5
+    width = version == 6
     trailer = VICTIM_WITNESS if victim else DATA_WITNESS
     row_end = HEADER.size + count * stride
-    if ((magic, stride) != (0x53525731, ROW.size) or version not in (1, 2, 3, 4, 5)
-            or profile not in ((7, 8) if victim else (5, 6) if ports else (3, 4) if fill else (0, 1, 2))
+    profiles = {1: (0, 1, 2), 2: (3, 4), 3: (3, 4), 4: (5, 6), 5: (7, 8), 6: (11, 12)}
+    if ((magic, stride) != (0x53525731, ROW.size) or profile not in profiles.get(version, ())
             or not 0 <= count <= expected or len(data) != row_end + (count * trailer.size if fill else 0)
             or mailbox and mailbox["parameter"] != profile
-            or (store - code, early - store, late - early) != ((0x380 if victim else 0x280) + 4 * STORE_SLOT, 4, 192)):
+            or (store - code, early - store, late - early) != (
+                (0x380 if victim or width else 0x280) + 4 * STORE_SLOT, 4, 192)):
         raise ValueError("Invalid SRW1 header")
     schedule = coordinates(profile, adjacent=version >= 3)
     if expected != len(schedule):
         raise ValueError("Invalid SRW1 expected visit count")
 
     rows = []
-    names = FILL_READS + ("fill LD",) if ports else FILL_READS if fill else READS
-    states = VICTIM_STATES if victim else SINKS
+    names = WIDTH_READS if width else FILL_READS + ("fill LD",) if ports else FILL_READS if fill else READS
+    states = WIDTH_STATES if width else VICTIM_STATES if victim else SINKS
     witnesses = VICTIM_WITNESSES if victim else WITNESSES
     for i, values in enumerate(ROW.iter_unpack(data[HEADER.size:row_end])):
         sink, gap, read, write, witness, phase, row_flags = values[:7]
@@ -150,7 +170,7 @@ def matched(rows, offsets):
 
 
 def compare(packet):
-    if packet["version"] == 5:
+    if packet["version"] in (5, 6):
         return []
     groups = defaultdict(dict)
     for r in packet["rows"]:
@@ -190,7 +210,7 @@ def compare(packet):
 
 
 def compare_adjacent(packet):
-    if packet["version"] == 5:
+    if packet["version"] in (5, 6):
         return []
     if packet["version"] < 3:
         return []
@@ -300,6 +320,48 @@ def victim_contrasts(packet):
     return contrasts, differences
 
 
+def width_contrasts(packet):
+    """Subtract the measured isolated load and sample ALU service at its new phase."""
+    if packet["version"] != 6:
+        return []
+    index = {(r["sink"], r["gap"], r["first"], r["store"], r["witness"], r["phase"]): r
+             for r in packet["rows"]}
+    cells = []
+    for r in packet["rows"]:
+        state, gap, op, write, witness, phase = (r[k] for k in ("sink", "gap", "first", "store", "witness", "phase"))
+        if op == "ALU" or witness == "isolated":
+            continue
+        isolated = []
+        if state in WIDTH_STATES[:2]:
+            isolated = [index.get((state, gap, load, 0, "isolated", phase)) for load in ("ALU", op)]
+            if not all(isolated):
+                continue
+        cost = isolated[1]["clocks"] - isolated[0]["clocks"] if isolated else 0
+        predictions = {}
+        spans = {}
+        for hold in range(5):
+            shift = cost + max(0, hold - gap)
+            ref = index.get((state, gap, "ALU", write, witness, (phase + shift) % PHASES))
+            offsets = (0,) + (shift,) * (1 + len(isolated))
+            if ref is not None and matched((ref, r, *isolated), offsets):
+                predictions[hold] = ref["clocks"] + shift
+                spans[hold] = ref["clocks"]
+        presumed = (3 if write else 2) if state == "miss" else 0
+        baseline = predictions.get(0)
+        expected = predictions.get(presumed)
+        cells.append(dict(
+            state=state, gap=gap, first=op, store=write, witness=witness, phase=phase,
+            first_pc=r["first_pc"], first_phase=(phase + STORE_SLOT - gap - 1) % PHASES,
+            reindexed_phase=(phase + STORE_SLOT + cost) % PHASES,
+            first_cost=cost, clocks=r["clocks"], expected=expected,
+            isolated_spans=[reference["clocks"] for reference in isolated],
+            baseline_span=spans.get(0), matched=baseline is not None and expected is not None,
+            residual=r["clocks"] - baseline if baseline is not None else None,
+            error=r["clocks"] - expected if expected is not None else None,
+            consistent_holds=[hold for hold, predicted in predictions.items() if predicted == r["clocks"]]))
+    return cells
+
+
 def first_zero(cells):
     grouped = defaultdict(lambda: defaultdict(dict))
     for c in cells:
@@ -324,7 +386,7 @@ def phase_coverage(cells):
 
 
 def check_reciprocal(forward, reverse):
-    if (forward["profile"], reverse["profile"]) not in ((1, 2), (3, 4), (5, 6), (7, 8)):
+    if (forward["profile"], reverse["profile"]) not in ((1, 2), (3, 4), (5, 6), (7, 8), (11, 12)):
         raise ValueError("Expected matching forward and reverse SRW1 selectors")
     if forward["count"] != reverse["count"]:
         raise ValueError("Reciprocal packets have different visit counts")
@@ -337,7 +399,8 @@ def check_reciprocal(forward, reverse):
         if forward["version"] > 1:
             # Invalid D slots may retain stale physical tag bits.
             states = [tuple(t & 0x0fffffc0 if t & 0xc0 else 0 for t in r["data_tags"]) for r in (a, b)]
-            same &= states[0] == states[1] and a["first_high"] == b["first_high"]
+            high_defined = forward["version"] != 6 or a["first"] != "LWC1"
+            same &= states[0] == states[1] and (a["first_high"] == b["first_high"] or not high_defined)
         if not same:
             key = tuple(a[field] for field in fields[:6])
             raise ValueError(f"SRW1 reciprocal mismatch in {key}")
@@ -360,10 +423,13 @@ def main():
         packet["port_holds"] = port_holds(packet)
         if packet["version"] == 5:
             packet["victim_contrasts"], packet["victim_differences"] = victim_contrasts(packet)
+        if packet["version"] == 6:
+            packet["width_contrasts"] = width_contrasts(packet)
         packet["first_sampled_zero"] = first_zero(comparison)
         packet["phase_coverage"] = phase_coverage(comparison)
         packets.append(packet)
-        all_comparisons = comparison + packet["adjacent_reads"] + packet.get("victim_contrasts", [])
+        all_comparisons = (comparison + packet["adjacent_reads"] + packet.get("victim_contrasts", [])
+                           + packet.get("width_contrasts", []))
         unresolved = sum(not row["matched"] for row in all_comparisons)
         print(f"{path}: SRW1 {packet['count']}/{packet['expected']} visits, "
               f"flags {packet['flags']:#x}, {unresolved}/{len(all_comparisons)} unresolved contrasts, "

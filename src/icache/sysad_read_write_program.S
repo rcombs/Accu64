@@ -12,6 +12,8 @@
     .globl accu_srf_witness_address, accu_srf_sp_address, accu_srf_ram_address
     .globl accu_srv_image, accu_srv_end, accu_srv_store, accu_srv_early, accu_srv_late
     .globl accu_srv_witness_address, accu_srv_peer_address
+    .globl accu_srx_image, accu_srx_end, accu_srx_store, accu_srx_early, accu_srx_late
+    .globl accu_srx_first, accu_srx_post, accu_srx_fpr_read
     .globl accu_srh_read_base, accu_srh_read_waw, accu_srh_use_waw
     .globl accu_srh_store_data, accu_srh_store_base
 
@@ -25,7 +27,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
@@ -33,7 +35,7 @@
     li      $v1,SRW_PATTERN
     .if \victim
 accu_srv_witness_address:
-    .elseif \fill
+    .elseif \fill && (\width == 0)
 accu_srf_witness_address:
     .endif
     lui     $v0,0xa430
@@ -42,6 +44,10 @@ accu_srf_witness_address:
     lw      $zero,SRW_PRIME($a0)
     lw      $zero,SRW_BANK+8($a0)
     lw      $zero,SRW_SEEDS($a0)
+    .if \width
+    sdc1    $f0,SRX_SAVED_FPR($a0)
+    dmtc1   $zero,$f0
+    .endif
 
     li      $t0,\base
     addiu   $t1,$t0,\end-\image
@@ -53,7 +59,11 @@ accu_srf_witness_address:
     .if \fill
     /* Retire any dirty line at the demand index before the BANK anchor.
        A timing arm starts either invalid or with one clean seeded line. */
+    .if \width
+    move    $t0,$a2
+    .else
     li      $t0,SRF_LINE
+    .endif
     cache   0x01,0($t0)
     lw      $t1,SRF_CACHE_HIT($a0)
     .if \victim
@@ -142,6 +152,9 @@ accu_srf_witness_address:
     li      $t0,SRV_VICTIM
     cache   0x11,0($t0)
     .endif
+    .if \width
+    ldc1    $f0,SRX_SAVED_FPR($a0)
+    .endif
     jr      $ra
      nop
 4:  sw      $t6,SRW_BANK($a0)
@@ -190,7 +203,11 @@ accu_srf_witness_address:
     .if \fill
 .Ldata_audit\@:
     /* Called only after the closing triplet and all result stores. */
+    .if \width
+    move    $t0,$a2
+    .else
     li      $t0,SRF_LINE
+    .endif
     cache   0x05,0($t0)
     nop
     nop
@@ -242,6 +259,10 @@ accu_srf_witness_address:
     sw      $t4,SRW_STAMP+12($a0)
     sw      $t5,SRW_STAMP+16($a0)
     sw      $t6,SRW_STAMP+20($a0)
+    .if \width
+accu_srx_post:
+    nop
+    .endif
     sw      $t8,SRW_VALUE($a0)
     sw      $v0,SRW_VALUE+4($a0)
 
@@ -265,6 +286,9 @@ accu_srf_witness_address:
      sw     $t3,-4($t1)
     mtc0    $t6,$28
     mtc0    $t7,$29
+    .if \width
+    ldc1    $f0,SRX_SAVED_FPR($a0)
+    .endif
     jr      $ra
      nop
 
@@ -275,6 +299,7 @@ accu_srf_witness_address:
     srw_image accu_srw_image,accu_srw_end,accu_srw_store,accu_srw_early,accu_srw_late
     srw_image accu_srf_image,accu_srf_end,accu_srf_store,accu_srf_early,accu_srf_late,1
     srw_image accu_srv_image,accu_srv_end,accu_srv_store,accu_srv_early,accu_srv_late,1,1,SRV_CODE,SRV_OPEN_OFF
+    srw_image accu_srx_image,accu_srx_end,accu_srx_store,accu_srx_early,accu_srx_late,1,0,SRV_CODE,SRV_OPEN_OFF,1
 
 accu_srw_ops:
     sw      $v1,0($a1)
@@ -296,6 +321,19 @@ accu_srf_ram_address:
 accu_srv_peer_address:
     lui     $v0,SRV_VICTIM_PEER >> 16
     ori     $v0,$v0,SRV_VICTIM_PEER & 0xffff
+accu_srx_first:
+    or      $t8,$zero,$zero
+    lw      $t8,0($a2)
+    ld      $t8,0($a2)
+    lbu     $t8,0($a2)
+    lhu     $t8,0($a2)
+    lwu     $t8,0($a2)
+    lwc1    $f0,0($a2)
+    ldc1    $f0,0($a2)
+    lb      $t8,0($a2)
+    lh      $t8,0($a2)
+accu_srx_fpr_read:
+    dmfc1   $t8,$f0
 
     /* SRH1 patches these alternatives into the same cached slot.
        $v0 and the seeded load value both name MI_VERSION in the
