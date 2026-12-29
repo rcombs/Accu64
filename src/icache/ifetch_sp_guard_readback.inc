@@ -11,7 +11,7 @@ enum {
 struct sgr_taps {
     uint32_t word, cold, open[3], sw_open, sw_close, early_close, space_open, space_close;
     uint32_t first, second_open, second_close, second;
-    uint32_t edge[2], enabled;
+    uint32_t edge[2], enabled, poll_open, poll_last;
 };
 
 struct sgr_row {
@@ -91,6 +91,10 @@ static void sgr_measure(struct sgr_row *row, const struct spa_clock *g, const st
 {
     struct spa_visit *const r = &row->visit;
     const uint32_t guard_time = plan->target - TICKS_FROM_US(500);
+    r->target = plan->target;
+    r->line = plan->line;
+    r->planned[0] = plan->lower;
+    r->planned[1] = plan->upper;
     while ((int32_t)(TICKS_READ() - guard_time) < 0) {}
     SCR_LIVE.sample.done = 0;
     row->cause[0] = C0_CAUSE();

@@ -15,7 +15,7 @@ from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
 FIRST, LAST = 0x118, 0x119
-LAYOUT, EXTRA = Struct(">4I"), Struct(">23I")
+LAYOUT, EXTRA = Struct(">4I"), Struct(">25I")
 ARMS, ROWS = 8, 48
 STRIDE = ROW_SIZE + EXTRA.size
 FIRST_BAD, SECOND_BAD = 0x20000, 0x40000
@@ -42,13 +42,13 @@ def decode(data):
         at = row_at + index * STRIDE
         r = decode_row(data, at, index)
         tap = EXTRA.unpack_from(data, at + ROW_SIZE)
-        spaced_arm, cold = bool(tap[17] & 2), bool(tap[17] & 4)
+        spaced_arm, cold = bool(tap[19] & 2), bool(tap[19] & 4)
         first = (tap[8], tap[9]) if spaced_arm else (tap[6], tap[7])
         second = tap[11:13]
         phases = tap[2:5]
         half = delta(phases[1], phases[0]) - 1
         observed_phase = 2 * (delta(phases[2], origin) % 3) + half if half in (0, 1) else None
-        guard = tap[22]
+        guard = tap[24]
         if guard & ~(FIRST_BAD | SECOND_BAD):
             first_bad = "guard setup, phase, or interior deadline"
         else:
@@ -56,11 +56,12 @@ def decode(data):
                 (FIRST_BAD, "first readback"), (SECOND_BAD, "second readback"),
                 (0xffffffff, "body, recovery, or witness"),
             ) if r["flags"] & bit), None)
-        r.update(mode=tap[17], enabled=tap[16], expected_enabled=tap[0], cold=cold, spaced=spaced_arm,
+        r.update(mode=tap[19], enabled=tap[16], expected_enabled=tap[0], cold=cold, spaced=spaced_arm,
                  planned_write=tap[0] & ~RI_ENABLE, sampled_edge=tap[14:16],
+                 poll_open=tap[17], poll_last=tap[18],
                  cold_requested=tap[1], guard_phase=observed_phase, guard_half=half, guard_open=phases,
                  sw=tap[5:7], first=first, second=second, first_pc=spaced if spaced_arm else immediate,
-                 words=(tap[10], tap[13]), cause=tap[18:20], mi=tap[20:22], guard_flags=guard, first_bad=first_bad)
+                 words=(tap[10], tap[13]), cause=tap[20:22], mi=tap[22:24], guard_flags=guard, first_bad=first_bad)
         if tap[6]:
             r["first_after_sw"] = [delta(t, tap[6]) for t in first]
             r["second_after_sw"] = [delta(t, tap[6]) for t in second]
@@ -91,7 +92,8 @@ def check(packet):
             raise ValueError(f"Visit {r['index']} missed its Count phase or treatment")
         expected = (group["ri"] | RI_BANK) & ~(0 if r["automatic"] else RI_ENABLE)
         if (r["flags"] or r["words"] != (expected, expected) or r["ri_before"] != expected or
-                r["enabled"] != (group["ri"] | RI_BANK) or r["expected_enabled"] != r["enabled"] or
+                r["enabled"] != (group["ri"] | RI_BANK) or
+                r["expected_enabled"] != r["enabled"] or r["poll_last"] != r["enabled"] or
                 r["ri_after"] & ~RI_BANK != expected & ~RI_BANK or
                 (r["ri_restored"] ^ group["ri"]) & ~RI_BANK or
                 (r["cause"][0] ^ r["cause"][1]) & ~0x400 or (r["mi"][0] ^ r["mi"][1]) & ~8):
@@ -100,7 +102,7 @@ def check(packet):
         first_lo, first_hi = [delta(t, written) for t in r["first"]]
         second_lo, second_hi = [delta(t, written) for t in r["second"]]
         if (r["sw"] != (opened, written) or r["sampled_edge"] != (lower, upper) or
-                not 0 < delta(upper, lower) <= 160 or
+                not 0 < delta(upper, lower) <= 160 or delta(upper, r["poll_open"]) >= 9375 or
                 not delta(upper, lower) <= delta(opened, lower) < 512 or
                 not 0 <= first_lo < first_hi < second_lo <= second_hi or second_lo < 64 or
                 delta(r["second"][1], lower) > 600):

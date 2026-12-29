@@ -3750,7 +3750,7 @@ store. The write site is fixed. Each readback treatment has the same
 load PC in the hot and cold visits. The invalidation runs before the
 Count gate, with the store's line already warmed.
 
-The warmed sampler brackets rising BANK with the shared read-only poll
+The warmed sampler brackets rising BANK with consecutive full-word reads
 and confirms the enabled word in the quiet interior. The original
 armed restore hook covers the visit. An aligned 512-Count deadline
 still precedes the store. The sampler holds the first

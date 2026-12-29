@@ -19,7 +19,9 @@
 #define SGR_EDGE_OPEN    56
 #define SGR_EDGE_CLOSE   60
 #define SGR_ENABLED      64
-#define SGR_TAP_BYTES    68
+#define SGR_POLL_OPEN    68
+#define SGR_POLL_LAST    72
+#define SGR_TAP_BYTES    76
 #define SGR_POLL_LIMIT   9375 /* 200 us at NTSC Count rate. */
 #define SGR_SETTLE       96
 #define SGR_SECOND_AGE   64

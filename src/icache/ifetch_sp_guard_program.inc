@@ -1,6 +1,5 @@
 #include "ifetch_sp_guard_layout.h"
 #include "cpu/count_phase_gate.inc"
-#include "rdram/sru_refresh_poll.inc"
 
     .balign 32
     .globl sgr_image, sgr_image_end, sgr_arm_store, sgr_store, sgr_next, sgr_spaced
@@ -18,24 +17,52 @@ sgr_image:
     ori     $t0,$t0,(SGR_CODE & 0xffff)+(sgr_next-sgr_image)
     cache   0x10,0($t0)
 2:  sync
-    /* a1 is the shared recovery word. Only arm after a fresh rising
-       bracket and the same enabled word at the end of the quiet lead. */
-    sru_refresh_poll 1024,0,SGR_POLL_LIMIT
-    sw      $v0,SGR_EDGE_OPEN($a0)
-    sw      $t7,SGR_EDGE_CLOSE($a0)
-    beqz    $v1,.Lsgr_rejected
-     move   $t2,$zero
-    subu    $t3,$t7,$v0
-    sltiu   $t3,$t3,161
-    beqz    $t3,.Lsgr_rejected
-     addiu  $t7,$t7,SGR_SETTLE
-3:  mfc0    $t3,$9
-    subu    $t3,$t3,$t7
-    bltz    $t3,3b
-     nop
+    /* Match refresh_pause_guard's consecutive full-word samples,
+       including the enable check and Count deadline on every read. */
     lui     $t0,0xa470
+    lui     $t3,1
+    lui     $t4,2
+    mfc0    $t5,$9
+    sw      $t5,SGR_POLL_OPEN($a0)
+    move    $t6,$t5
     lw      $t1,16($t0)
+.Lsgr_poll:
+    mfc0    $t7,$9
+    lw      $t2,16($t0)
+    mfc0    $t8,$9
+    subu    $t9,$t8,$t5
+    sltiu   $v0,$t9,SGR_POLL_LIMIT
+    beqz    $v0,.Lsgr_no_edge
+     and    $v0,$t2,$t4
+    beqz    $v0,.Lsgr_no_edge
+     xor    $v0,$t2,$t1
+    and     $v0,$v0,$t3
+    beqz    $v0,.Lsgr_keep_polling
+     and    $v0,$t2,$t3
+    bnez    $v0,.Lsgr_found
+     nop
+.Lsgr_keep_polling:
+    move    $t6,$t7
+    b       .Lsgr_poll
+     move   $t1,$t2
+.Lsgr_found:
+    sw      $t2,SGR_POLL_LAST($a0)
+    sw      $t6,SGR_EDGE_OPEN($a0)
+    sw      $t8,SGR_EDGE_CLOSE($a0)
     lw      $t3,SGR_WORD($a0)
+    bne     $t2,$t3,.Lsgr_rejected
+     move   $t2,$zero
+    move    $v0,$t6
+    subu    $t9,$t8,$t6
+    sltiu   $t9,$t9,161
+    beqz    $t9,.Lsgr_rejected
+     move   $t2,$zero
+    addiu   $t7,$t8,SGR_SETTLE
+3:  mfc0    $t9,$9
+    subu    $t9,$t9,$t7
+    bltz    $t9,3b
+     nop
+    lw      $t1,16($t0)
     sw      $t1,SGR_ENABLED($a0)
     bne     $t1,$t3,.Lsgr_rejected
      lui    $t3,2
@@ -117,6 +144,12 @@ sgr_spaced:
      ori    $v0,$zero,1
 .Lsgr_rejected:
     sw      $t2,SGR_SW_OPEN($a0)
+    jr      $ra
+     move   $v0,$zero
+.Lsgr_no_edge:
+    sw      $t2,SGR_POLL_LAST($a0)
+    sw      $t6,SGR_EDGE_OPEN($a0)
+    sw      $t8,SGR_EDGE_CLOSE($a0)
     jr      $ra
      move   $v0,$zero
     .balign 32
