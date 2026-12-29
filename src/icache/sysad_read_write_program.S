@@ -10,6 +10,8 @@
     .globl accu_srf_image, accu_srf_end, accu_srf_store, accu_srf_early, accu_srf_late
     .globl accu_srf_doubleword, accu_srf_store_doubleword
     .globl accu_srf_witness_address, accu_srf_sp_address, accu_srf_ram_address
+    .globl accu_srh_read_base, accu_srh_read_waw, accu_srh_use_waw
+    .globl accu_srh_store_data, accu_srh_store_base
 
     .macro srw_stamp first,second,third
     mfc0    \first,$9
@@ -233,3 +235,17 @@ accu_srf_sp_address:
 accu_srf_ram_address:
     lui     $v0,SRF_PEER_WORD >> 16
     ori     $v0,$v0,SRF_PEER_WORD & 0xffff
+
+    /* SRH1 patches these alternatives into the same cached slot.
+       $v0 and the seeded load value both name MI_VERSION in the
+       read arms. The store arms preserve their address and payload. */
+accu_srh_read_base:
+    lw      $v0,0($t8)
+accu_srh_read_waw:
+    lw      $t8,0($v0)
+accu_srh_use_waw:
+    or      $t8,$t8,$zero
+accu_srh_store_data:
+    sw      $t8,0($a1)
+accu_srh_store_base:
+    sw      $v1,0($t8)

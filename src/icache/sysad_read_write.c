@@ -183,16 +183,27 @@ static bool demand_tag(uint32_t tag, bool present)
     return present ? (tag & 0x0fffffc0u) == expected : !(tag & 0xc0u);
 }
 
+static bool srw_aperture(uint32_t origin, unsigned phase, const uint32_t *s, const uint32_t *b)
+{
+    return half(s) <= 1 && half(s + 3) <= 1 && s[2] - s[0] == 3 && s[5] - s[3] == 3 &&
+           (2 * ((s[0] - origin) % 3) + half(s)) % PHASES == phase &&
+           b[1] - b[0] <= 96 && b[2] == (RI_NTSC_REFRESH | RI_BANK) && b[2] == b[3] &&
+           s[0] - b[1] >= SRW_AGE && s[5] - b[0] <= LAST_QUIET_AGE && s[3] - s[0] <= 128;
+}
+
+static uint32_t srw_bad_code_tags(void)
+{
+    const uint32_t code_tag = ((SRW_CODE & 0x1ffff000) >> 4) | 0x80;
+    uint32_t wrong = 0;
+    for (unsigned i = 0; i < SRW_TAG_LINES; ++i)
+        if ((LIVE.tags[i] & 0x0fffff80u) != code_tag)
+            wrong |= 1u << i;
+    return wrong;
+}
+
 static unsigned inspect(const struct packet *p, const struct row *r)
 {
-    const uint32_t *s = r->stamp, *b = r->bank;
-    unsigned flags = 0;
-    if (half(s) > 1 || half(s + 3) > 1 || s[2] - s[0] != 3 || s[5] - s[3] != 3 ||
-        (2 * ((s[0] - p->origin) % 3) + half(s)) % PHASES != r->phase ||
-        b[1] - b[0] > 96 || b[2] != (RI_NTSC_REFRESH | RI_BANK) ||
-        b[2] != b[3] || s[0] - b[1] < SRW_AGE || s[5] - b[0] > LAST_QUIET_AGE ||
-        s[3] - s[0] > 128)
-        flags |= BAD_OPEN;
+    unsigned flags = srw_aperture(p->origin, r->phase, r->stamp, r->bank) ? 0 : BAD_OPEN;
     if (r->bad_tags)
         flags |= BAD_CACHE;
 
@@ -250,10 +261,7 @@ static void visit(struct packet *p, unsigned sink, unsigned gap, unsigned first,
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->words, LIVE.words, sizeof r->words);
     memcpy(r->seeds, LIVE.seeds, sizeof r->seeds);
-    const uint32_t code_tag = ((SRW_CODE & 0x1ffff000) >> 4) | 0x80;
-    for (unsigned i = 0; i < SRW_TAG_LINES; ++i)
-        if ((LIVE.tags[i] & 0x0fffff80u) != code_tag)
-            r->bad_tags |= 1u << i;
+    r->bad_tags = srw_bad_code_tags();
     for (unsigned i = 0; i < 6; ++i)
         r->settled[i] = words[i];
     if (fill_scope(p))
@@ -601,6 +609,8 @@ static void finish(struct accu_result *result)
     accu_probe_capture(ID, p, bytes);
 }
 
+#include "sysad_fill_hazards.inc"
+
 static void sysad_read_write(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -608,8 +618,12 @@ static void sysad_read_write(struct accu_result *result)
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
-    struct packet *const p = &PACKET;
     const unsigned profile = accu_test_argument();
+    if (profile == HAZARD_FORWARD || profile == HAZARD_REVERSE) {
+        hazard_test(result, profile);
+        return;
+    }
+    struct packet *const p = &PACKET;
     const bool fill = profile >= FILL_FORWARD;
     const bool ports = profile >= PORT_FORWARD;
     const struct sampler *sampler = fill ? &fill_sampler : &register_sampler;
@@ -677,6 +691,7 @@ static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "SRW1 full read-to-store sweep in reciprocal orders"},
     {FILL_FORWARD, FILL_REVERSE, 1, "SRW1 RAM word, doubleword, hit and fill handback"},
     {PORT_FORWARD, PORT_REVERSE, 1, "SRW1 read port and posted store after a cached fill"},
+    {HAZARD_FORWARD, HAZARD_REVERSE, 1, "SRH1 cached fill and successor operands, reciprocal orders"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};
