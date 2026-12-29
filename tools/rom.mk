@@ -13,8 +13,9 @@ N64_ROM_SAVETYPE := eeprom4k
 N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
 override N64_ROM_HEADER := build/accu64-ipl3.z64
-# An uncompressed ELF follows the overlays and needs a larger payload.
-rom_payload_bytes := $(if $(filter 0,$(N64_ROM_ELFCOMPRESS)),16777216,8388608)
+# Keep the fixed cartridge fixtures and overlay directory in place as the
+# overlay bundle grows past the old 8 MiB payload.
+rom_payload_bytes := 16777216
 N64_TOOLFLAGS += --size $(rom_payload_bytes)B
 
 # Keep half a MiB for the SDK stack, framebuffers and runtime allocations.
