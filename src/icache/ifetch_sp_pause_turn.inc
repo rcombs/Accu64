@@ -4,6 +4,7 @@
 enum {
     SMT_MAGIC = 0x534d5431, /* SMT1 */
     SMT_FORWARD = 0xbc, SMT_LAST = 0xc5,
+    SMT_LATE_FORWARD = 0xcc, SMT_LATE_LAST = 0xd1, SMT_LATE_FIRST_AGE = 492,
     SMT_FIRST_AGE = 416, SMT_AGE_STEP = 60, SMT_AGES = 66,
     SMT_STORE_FIRST = 10, SMT_STORE_SECOND = SMT_STORE_FIRST + 2,
     SMT_LOAD_FIRST = SMT_STORE_SECOND + 3, SMT_LOAD_SECOND = SMT_LOAD_FIRST + 1,
@@ -15,11 +16,11 @@ extern const uint32_t smt_words[];
 static volatile uint32_t *const smt_source = (void *)(SMT_SOURCE - 4);
 
 _Static_assert((int)SMT_ROWS == (int)SPP_ROWS && SMT_STORE_FIRST > SPA_TAP_FIRST &&
-               SMT_LOAD_SECOND < SMT_TAP_SECOND && SMT_TAP_SECOND < SPA_TERMINAL_SLOT &&
+               SMT_LOAD_SECOND + 1 < SMT_TAP_SECOND && SMT_TAP_SECOND < SPA_TERMINAL_SLOT &&
                SFI_IMEM + 8 < SMT_SOURCE - 4 && SMT_SOURCE + 8 < SCR_IMEM,
                "SMT1 reuses the complete SPP1 packet and keeps both data pairs outside the image");
 
-static uint32_t smt_instruction(unsigned word, unsigned arm)
+static uint32_t smt_instruction(unsigned word, unsigned arm, bool late_loads)
 {
     if (word == 1)
         return spm_words[0]; /* Both pairs use the same prepared SP base. */
@@ -31,10 +32,14 @@ static uint32_t smt_instruction(unsigned word, unsigned arm)
         return spm_words[SPM_IMEM];
     if (word == SMT_STORE_SECOND && (arm & SMT_STORES))
         return smt_words[1];
-    if (word == SMT_LOAD_FIRST && (arm & SMT_LOADS))
-        return smt_words[2];
-    if (word == SMT_LOAD_SECOND && (arm & SMT_LOADS))
-        return smt_words[3];
+    if (arm & SMT_LOADS) {
+        if (word == SMT_LOAD_FIRST + (unsigned)late_loads)
+            return smt_words[2];
+        if (word == SMT_LOAD_SECOND + (unsigned)late_loads)
+            return smt_words[3];
+        if (late_loads && word == SMT_LOAD_FIRST)
+            return spa_body[SMT_LOAD_SECOND + 1];
+    }
     if (word == SMT_TAP_SECOND)
         return spa_body[SPA_TAP_SECOND];
     if (word == SPA_TAP_SECOND)
@@ -42,11 +47,11 @@ static uint32_t smt_instruction(unsigned word, unsigned arm)
     return spa_body[word];
 }
 
-static void smt_stage(unsigned arm)
+static void smt_stage(unsigned arm, bool late_loads)
 {
     volatile uint32_t *const code = (void *)SCR_IMEM;
     for (unsigned i = 0; i < SPA_WORDS; ++i)
-        code[i] = smt_instruction(i, arm);
+        code[i] = smt_instruction(i, arm, late_loads);
     for (unsigned i = 0; i < 4; ++i) {
         sfi_memory[SPM_IMEM - 1][i] = scs_word(i);
         smt_source[i] = scs_word(4 + i);
@@ -54,7 +59,7 @@ static void smt_stage(unsigned arm)
     __asm__ volatile("sync" ::: "memory");
 }
 
-static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm)
+static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm, bool late_loads)
 {
     for (unsigned i = 0; i < 4; ++i) {
         const uint32_t dst = sfi_memory[SPM_IMEM - 1][i];
@@ -77,8 +82,66 @@ static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm)
         r->flags |= SCR_BAD_WORD;
     volatile const uint32_t *const code = (void *)SCR_IMEM;
     for (unsigned i = 0; i < SPA_WORDS; ++i)
-        if (code[i] != smt_instruction(i, arm))
+        if (code[i] != smt_instruction(i, arm, late_loads))
             r->flags |= SCR_BAD_CODE;
+}
+
+static bool smt_exposed(int offset)
+{
+    return offset == 0 || offset == 1 || offset == 8;
+}
+
+static bool smt_stalls(int slot, unsigned arm, bool late_loads)
+{
+    if (arm & SMT_STORES) {
+        if (slot < 72)
+            return slot == 26 || slot == 27 || slot == 34 || slot == 45 || slot == 46 || slot == 60;
+        slot -= 12;
+    }
+    if (arm & SMT_LOADS) {
+        /* The two LWs split two 38-slot groups into four 19-slot
+           turns. Moving the pair leaves one more ordinary
+           20-slot turn before the group begins. */
+        const int first = late_loads ? 80 : 60;
+        const int after = first + 4 * 19;
+        if (slot >= after)
+            return smt_exposed((slot - after) % 20);
+        if (slot >= first)
+            return smt_exposed((slot - first) % 19);
+    }
+    return slot >= 20 && smt_exposed((slot - 20) % 20);
+}
+
+static int smt_edge_slot(int half_clocks)
+{
+    return half_clocks / 3 + (half_clocks % 3 > 0) - 260;
+}
+
+static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
+                      int64_t rate, unsigned arm, bool late_loads)
+{
+    /* SRI1's quiet increments are additive. VR4300 UM §4.9 covers
+       the posted store and the intervening independent instructions. */
+    const unsigned cost = (arm & SMT_STORES) * SMT_STORE_COST + (arm >> 1) * SMT_LOAD_COST;
+    spp_grade_body(r, g, edge, rate, cost, SMT_AGES, SMT_TAP_SECOND);
+    if (r->flags || r->classification != SPA_CROSSING_CLASS)
+        return;
+
+    static const uint8_t bias[] = {0, 2, 1};
+    const unsigned phase_bias = bias[r->phase % 3];
+    const int first = smt_edge_slot(r->edge[0] - 2 * (int)phase_bias);
+    const int last = smt_edge_slot(r->edge[1] - 2 * (int)phase_bias);
+    const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + phase_bias + cost;
+    const unsigned tap = 89 + phase_bias + r->half + 30 * SMT_TAP_SECOND + cost;
+    const unsigned observed_tap = r->s.early - r->s.open[2];
+    /* The independent BANK interval is closed. Both endpoint slots
+       participate, with one shared cost for the duration and stamp. */
+    for (int slot = first; slot <= last; ++slot) {
+        const unsigned extra = smt_stalls(slot, arm, late_loads) ? 3 : 0;
+        if (r->clocks == quiet + extra && observed_tap == (tap + extra) / 2)
+            return;
+    }
+    r->flags |= SPA_BAD_APERTURE;
 }
 
 static void smt_run(struct accu_result *result, unsigned profile)
@@ -89,7 +152,7 @@ static void smt_run(struct accu_result *result, unsigned profile)
     }
     struct spp_packet *const p = &SPP_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
-    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = 1, .profile = profile, .groups = 1};
+    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = 2, .profile = profile, .groups = 1};
     if (!spa_prepare(result, &p->header, spp_capture))
         return;
 
@@ -99,8 +162,10 @@ static void smt_run(struct accu_result *result, unsigned profile)
         p->header.flags |= g->flags;
         return;
     }
-    const unsigned first_age = SMT_FIRST_AGE + (profile - SMT_FORWARD) / 2 * SMT_AGE_STEP;
-    const bool reverse = (profile - SMT_FORWARD) & 1;
+    const bool late_loads = profile >= SMT_LATE_FORWARD;
+    const unsigned index = profile - (late_loads ? SMT_LATE_FORWARD : SMT_FORWARD);
+    const unsigned first_age = (late_loads ? SMT_LATE_FIRST_AGE : SMT_FIRST_AGE) + index / 2 * SMT_AGE_STEP;
+    const bool reverse = index & 1;
     const int64_t rate = spa_rate(g);
     struct local_bound edge = local_project(&SPP_FIT, spa_line(g, TICKS_READ(), rate));
     for (unsigned i = 0; i < SMT_ROWS; ++i) {
@@ -111,7 +176,7 @@ static void smt_run(struct accu_result *result, unsigned profile)
         r->phase = r->slot % SCR_PHASES;
         const unsigned age = r->slot < SMT_AGES ? first_age + r->slot : SPM_QUIET_AGE;
         struct spp_row *const out = &p->rows[g->visits++];
-        smt_stage(arm);
+        smt_stage(arm, late_loads);
         for (unsigned j = 0; j < 2; ++j)
             if (!spa_witness(&edge, g, &r->witness[j], SPA_WITNESSES * i + j, rate))
                 r->flags |= SPA_BAD_WITNESS;
@@ -123,18 +188,13 @@ static void smt_run(struct accu_result *result, unsigned profile)
                 r->flags |= SCR_BAD_PHASE;
         }
         if (r->s.done)
-            smt_verify(out, r, arm);
+            smt_verify(out, r, arm, late_loads);
         if (!r->flags) {
             for (unsigned j = 2; j < SPA_WITNESSES; ++j)
                 if (!spa_witness(&edge, g, &r->witness[j], SPA_WITNESSES * i + j, rate))
                     r->flags |= SPA_BAD_WITNESS;
-            if (!r->flags) {
-                /* SRI1's quiet single-group increments are additive.
-                   VR4300 UM §4.9 permits a posted store to continue
-                   while the two following independent ALUs execute. */
-                const unsigned quiet_cost = (arm & SMT_STORES) * SMT_STORE_COST + (arm >> 1) * SMT_LOAD_COST;
-                spp_grade_body(r, g, &edge, rate, quiet_cost, SMT_AGES, SMT_TAP_SECOND);
-            }
+            if (!r->flags)
+                smt_grade(r, g, &edge, rate, arm, late_loads);
         }
         spp_record(out, r);
         if (!r->automatic && r->resume_hi)

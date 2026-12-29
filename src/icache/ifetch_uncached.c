@@ -498,7 +498,8 @@ static void test(struct accu_result *result)
         chr_run(result, parameter);
         return;
     }
-    if (parameter >= SMT_FORWARD && parameter <= SMT_LAST) {
+    if ((parameter >= SMT_FORWARD && parameter <= SMT_LAST) ||
+        (parameter >= SMT_LATE_FORWARD && parameter <= SMT_LATE_LAST)) {
         smt_run(result, parameter);
         return;
     }
@@ -670,6 +671,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {CHR_FORWARD, CHR_LAST, 1, "CHR1 cached data read at a horizontal opportunity"},
     {SMT_FORWARD, SMT_LAST, 1, "SMT1 SP stores and reads at a horizontal opportunity"},
     {CHR_GRID_FORWARD, CHR_GRID_LAST, 1, "CHR1 independent horizontal read phases and shifted slot"},
+    {SMT_LATE_FORWARD, SMT_LATE_LAST, 1, "SMT1 shifted adjacent SP reads at a horizontal opportunity"},
 };
 
 static const struct accu_parameters parameters_1457 = {

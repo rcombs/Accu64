@@ -6,10 +6,11 @@ from collections import defaultdict
 from fractions import Fraction
 from itertools import product
 import json
+from math import ceil
 from pathlib import Path
 
 from check_ifetch_sp_pause_aperture import (
-    GROUP, HEADER, LAUNCH_BIAS, MARK, MARKERS, PHASES, VISIT,
+    BAD_APERTURE, GROUP, HEADER, LAUNCH_BIAS, MARK, MARKERS, PHASES, VISIT,
     decode_row, delta, markers, train, triplets,
 )
 from check_ifetch_sp_pause_mixed import STORE_VALUE, locate, verify_pause
@@ -18,6 +19,7 @@ from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
 FIRST, LAST = 0xBC, 0xC5
+LATE_FIRST, LATE_LAST, LATE_FIRST_AGE = 0xCC, 0xD1, 492
 FIRST_AGE, AGE_STEP, AGES, POST_TAP = 416, 60, 66, 24
 ARMS = ("alu", "stores", "reads", "stores-reads")
 COSTS = (0, 18, 54, 72)
@@ -31,7 +33,10 @@ def decode(data):
     if data[:4] != b"SMT1":
         mailbox, data = decode_mailbox(data)
     magic, version, profile, flags, groups, elapsed, *saved = HEADER.unpack_from(data)
-    if (magic, version, groups) != (0x534D5431, 1, 1) or not FIRST <= profile <= LAST:
+    original = FIRST <= profile <= LAST
+    late_loads = LATE_FIRST <= profile <= LATE_LAST
+    if (magic, groups) != (0x534D5431, 1) or not (
+            original and version in (1, 2) or late_loads and version == 2):
         raise ValueError("Invalid SMT1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and SMT1 selector disagree")
@@ -40,7 +45,8 @@ def decode(data):
     end = start + MARKERS * MARK.size
     if trained > MARKERS or count > ROWS or len(data) != end + count * STRIDE:
         raise ValueError("Invalid SMT1 packet dimensions")
-    panel, reverse = divmod(profile - FIRST, 2)
+    panel, reverse = divmod(profile - (LATE_FIRST if late_loads else FIRST), 2)
+    first_age = (LATE_FIRST_AGE if late_loads else FIRST_AGE) + panel * AGE_STEP
     rows = []
     for i in range(count):
         offset = end + i * STRIDE
@@ -53,22 +59,25 @@ def decode(data):
         rows.append(dict(
             row, words=WORDS.unpack_from(data, offset + VISIT.size), arm=arm, treatment=ARMS[arm],
             planned_slot=slot, planned_automatic=1 - walk % 2,
-            requested_edge_age=FIRST_AGE + panel * AGE_STEP + slot if slot < AGES else 1900,
+            requested_edge_age=first_age + slot if slot < AGES else 1900,
         ))
     group = dict(horizontal=h, leap=leap, period=period, ri=ri, base=base, origin=origin, flags=guard,
                  rates=rates, rows=rows, training=markers(data, start, trained))
-    return dict(profile=profile, flags=flags, elapsed=elapsed, saved=saved, group=group, mailbox=mailbox,
-                panel=panel, reverse=bool(reverse), data_pairs=PAIRS, pcs=PCS)
+    pcs = PCS[:2] + tuple(pc + 4 for pc in PCS[2:]) if late_loads else PCS
+    return dict(profile=profile, version=version, flags=flags, elapsed=elapsed, saved=saved,
+                group=group, mailbox=mailbox, panel=panel, late_loads=late_loads,
+                reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs)
 
 
-def verify_row(row, group):
+def verify_row(row, group, allowed_flags=0):
     index, slot, arm = row["index"], row["planned_slot"], row["arm"]
     clocks, half, close_half = triplets(row["opening"] + row["closing"])
     phase = 2 * (delta(row["opening"][2], group["origin"]) % 3) + half
     classification = 2 if slot < AGES else 1
     if ((row["slot"], row["automatic"], row["phase"], row["half"], row["clocks"], row["classification"])
             != (slot, row["planned_automatic"], slot % PHASES, half, clocks, classification)
-            or not row["complete"] or row["flags"] or phase != row["phase"] or row["opening"][2] != row["target"]):
+            or not row["complete"] or row["flags"] & ~allowed_flags
+            or phase != row["phase"] or row["opening"][2] != row["target"]):
         raise ValueError(f"Visit {index} failed the qualified opening")
     verify_pause(row, group)
     seed = tuple(0x5F217F64 ^ (k * 0x183D) for k in (1, 2, 5, 6))
@@ -84,17 +93,47 @@ def verify_row(row, group):
     row["cost_over_alu_quiet"] = cost
 
 
-def analyze(packet):
+def predicted_costs(row, edge, late_loads):
+    """Project both endpoints of the independent closed BANK bracket."""
+    bias = LAUNCH_BIAS[row["phase"] % 3]
+    lo, hi = (ceil((Fraction(e) - 2 * bias) / 3) - 260 for e in edge)
+    arm = row["arm"]
+    exposed = {26, 27, 34, 45, 46, 60} if arm & 1 else {20, 21, 28, 40, 41, 48}
+    offset = 12 if arm & 1 else 0
+    first = 80 if late_loads else 60
+    turns = [60] if first != 60 and arm & 2 else []
+    if arm & 2:
+        turns.extend(range(first, first + 4 * 19, 19))
+        regular = first + 4 * 19
+    else:
+        regular = 60
+    turns.extend(range(regular, hi - offset + 1, 20))
+    exposed.update(origin + offset + turn for origin in turns for turn in (0, 1, 8))
+    costs = sorted({3 if slot in exposed else 0 for slot in range(lo, hi + 1)})
+    return (lo, hi), costs
+
+
+def score_matches(row, costs):
+    bias = LAUNCH_BIAS[row["phase"] % 3]
+    tap = 89 + bias + row["half"] + 30 * POST_TAP + COSTS[row["arm"]]
+    return any(row["excess_clocks"] == extra and
+               delta(row["interior"][1], row["opening"][2]) == (tap + extra) // 2
+               for extra in costs)
+
+
+def analyze(packet, allow_model_mismatch=False):
     group = packet["group"]
-    if (packet["flags"] or group["flags"] or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
+    allowed_flags = BAD_APERTURE if packet["version"] == 2 and allow_model_mismatch else 0
+    if (packet["flags"] != group["flags"] or packet["flags"] & ~allowed_flags
+            or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
             or len(group["rows"]) != ROWS or len(group["training"]) != MARKERS
-            or packet["mailbox"] and not passing_result(packet["mailbox"]["result"])):
+            or packet["mailbox"] and passing_result(packet["mailbox"]) != (packet["flags"] == 0)):
         raise ValueError(f"SMT1 incomplete or failed ({packet['flags']:#x})")
     training = train(group)
     group["period_cpu_clocks"] = [str((4 * group["period"] + x) / 2) for x in training.rates]
     cells = {}
     for row in group["rows"]:
-        verify_row(row, group)
+        verify_row(row, group, allowed_flags)
         locate(row, group, training, False, POST_TAP)
         row["edge_cpu_clocks"] = [str(Fraction(x) / 2) for x in row["edge_half_cpu_clocks"]]
         row["profile"] = packet["profile"]
@@ -104,6 +143,17 @@ def analyze(packet):
         row["quiet_index"] = quiet["index"]
         row["quiet_cost"] = quiet["cost_over_alu_quiet"]
         row["excess_clocks"] = row["clocks"] - quiet["clocks"]
+        if row["classification"] == 2:
+            row["guest_slots"], row["guest_costs"] = predicted_costs(
+                row, row["guest_edge"], packet["late_loads"])
+            row["fitted_slots"], row["fitted_costs"] = predicted_costs(
+                row, row["edge_half_cpu_clocks"], packet["late_loads"])
+            row["model_excludes"] = not score_matches(row, row["fitted_costs"])
+            rejected = not score_matches(row, row["guest_costs"])
+            if packet["version"] == 2 and rejected != bool(row["flags"] & BAD_APERTURE):
+                raise ValueError(f"Visit {row['index']} has an inconsistent guest aperture verdict")
+    if bool(group["flags"] & BAD_APERTURE) != any(row["flags"] & BAD_APERTURE for row in group["rows"]):
+        raise ValueError("SMT1 waveform flags disagree with its visits")
 
 
 def common_edge(rows, shifts):
@@ -146,10 +196,11 @@ def comparisons(packets):
                 if row["slot"] >= AGES or arm not in arms:
                     continue
                 age = row["requested_edge_age"] - shifts[arms.index(arm)]
-                by_order[packet["reverse"]][age, row["phase"] % phase_modulus, row["automatic"]][arm].append(row)
+                key = (packet["late_loads"], age, row["phase"] % phase_modulus, row["automatic"])
+                by_order[packet["reverse"]][key][arm].append(row)
         contrast = []
         for reverse, groups in enumerate(by_order):
-            for (age, phase, automatic), arms_at_edge in sorted(groups.items()):
+            for (late_loads, age, phase, automatic), arms_at_edge in sorted(groups.items()):
                 if any(arm not in arms_at_edge for arm in arms):
                     continue
                 for rows in product(*(arms_at_edge[arm] for arm in arms)):
@@ -157,7 +208,8 @@ def comparisons(packets):
                     values = [row["excess_clocks"] for row in rows]
                     signed = values[-1] - values[0] if len(rows) == 2 else values[3] - values[2] - values[1] + values[0]
                     contrast.append(dict(
-                        reverse=bool(reverse), requested_aligned_age=age, phase=phase, automatic=automatic,
+                        reverse=bool(reverse), late_loads=late_loads,
+                        requested_aligned_age=age, phase=phase, automatic=automatic,
                         phases=[r["phase"] for r in rows],
                         visits=[[r["profile"], r["index"]] for r in rows], excess=values,
                         common_edge_cpu_clocks=edge, closed_slot=slot,
@@ -171,6 +223,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
     parser.add_argument("--check", action="store_true", help="verify guest checks and refit BANK edges")
+    parser.add_argument("--allow-model-mismatch", action="store_true",
+                        help="with --check, decode provisional aperture failures")
     parser.add_argument("--compare", action="store_true", help="show translated comparisons instead of raw visits")
     args = parser.parse_args()
     packets = []
@@ -178,7 +232,7 @@ def main():
         try:
             packet = decode(path.read_bytes())
             if args.check or args.compare:
-                analyze(packet)
+                analyze(packet, args.allow_model_mismatch)
         except (OSError, ValueError) as error:
             parser.error(f"{path}: {error}")
         packets.append(dict(packet, path=str(path)))
