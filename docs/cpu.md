@@ -2045,11 +2045,44 @@ outgoing data cycles for an aligned SD. The fixture measures when the
 CPU can complete the successor path. Individual SysAD signals are
 outside the observation. [VR4300 User's Manual §§12.6.2–4, 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=306)
 
-`RUN 4061 1` and `RUN 4061 2` traverse the same full matrix in
-opposite orders. Default retains the zero-gap case and the measured
-transition neighborhoods separately for the two sinks. The ROM scores
-the absolute spans, signed interactions and the open-versus-closed
+`RUN 4061 1` and `RUN 4061 2` traverse the MI_VERSION and peer-RDRAM
+matrix in opposite orders. Selectors 3 and 4 replace peer RDRAM with
+guarded disjoint IMEM, and 5 and 6 use halted SP_STATUS. Each pair
+retains the ALU-only, store-only and MI_VERSION controls. The SP
+fixture verifies the status word and restores the three seeded IMEM
+words. Version 3 of the raw packet records the initial and final
+SP_STATUS and the saved, seeded and restored IMEM words.
+
+Default retains the original transition neighborhoods and adds both SP
+successors at gaps 0 and 5 for DMEM, and 0 and 13 for RDRAM. The ROM
+scores exact absolute spans, signed interactions and the open-versus-closed
 read contrast at each matched phase.
+
+The table gives the first gap with zero interaction at every phase.
+
+| Store | MI_VERSION | Open RDRAM | IMEM and SP_STATUS |
+| --- | ---: | ---: | ---: |
+| DMEM SW or SD | 9 | 6 | 6 |
+| RDRAM SW | 15 | 12 | 12 |
+| RDRAM SD | 16 | 13 | 13 |
+
+IMEM takes six clocks longer than SP_STATUS throughout the sweep,
+and the two SP successors have identical interaction curves. Although
+each phase's first zero arrives three slots earlier than for MI_VERSION,
+every constant shift leaves an active part of the curve unmatched. The
+one-clock residuals at a three-slot shift follow the reference and
+successor slot phases. Open RDRAM has the same first zeros as the SP
+reads and matches MI_VERSION at a three-slot shift throughout the
+shared grid. The CPU-visible interaction leaves the point of CPU-side
+acceptance and the contribution of downstream backpressure unresolved.
+
+At gap 16, selectors 3–6 pair each read-only arm with a version that
+first uses the value after the closing Count triplet. The read takes
+10–11 clocks for MI_VERSION, 21–22 for SP_STATUS and 27–28 for IMEM
+relative to the same ALU sham. Consuming the word in the adjacent slot
+adds one clock for all three ports. These costs measure CPU-visible
+response in the read-only fixture. The first zero in the store/read
+matrix measures where a prior store stops extending that path.
 [Phase-matched spans and first sampled zero interactions](../tools/check_sysad_width_read.py)
 
 ### MI mask reads and the context-store dependency

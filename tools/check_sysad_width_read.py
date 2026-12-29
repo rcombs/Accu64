@@ -17,9 +17,12 @@ except ImportError:
 
 HEADER = struct.Struct(">34I")
 ROW = struct.Struct(">35I")
+SP_WITNESS = struct.Struct(">11I")
 SINKS = ("DMEM", "RDRAM")
 WIDTHS = ("NOP", "SW", "SD")
-READS = ("ALU", "MI_VERSION", "open RAM", "closed RAM")
+READS = ("ALU", "MI_VERSION", "open RAM", "closed RAM", "IMEM", "SP_STATUS",
+         "MI_VERSION independent", "IMEM independent", "SP_STATUS independent")
+DEPENDENT_READS = ("MI_VERSION", "open RAM", "IMEM", "SP_STATUS")
 GAPS = range(17)
 
 
@@ -42,17 +45,22 @@ def decode(raw):
     fields = ("magic version stride expected count flags profile origin code store slots elapsed "
               "pending_before pending_after").split()
     header = dict(zip(fields, HEADER.unpack_from(raw)[:len(fields)], strict=True))
-    if ((header["magic"], header["version"], header["stride"]) != (0x53575231, 2, ROW.size)
-            or header["profile"] not in (0, 1, 2)
+    row_end = HEADER.size + header["count"] * ROW.size
+    extended = header["version"] == 3
+    trailer = SP_WITNESS.size if extended and (header["count"] or len(raw) != HEADER.size) else 0
+    if ((header["magic"], header["stride"]) != (0x53575231, ROW.size)
+            or header["version"] not in (2, 3)
+            or header["profile"] not in ((0, 3, 4, 5, 6) if extended else (0, 1, 2))
             or header["count"] > header["expected"]
-            or len(raw) != HEADER.size + header["count"] * ROW.size
+            or len(raw) != row_end + trailer
             or mailbox and mailbox["parameter"] != header["profile"]):
         raise ValueError("Invalid SWR1 packet layout")
     rows = []
-    for offset in range(HEADER.size, len(raw), ROW.size):
+    for offset in range(HEADER.size, row_end, ROW.size):
         values = ROW.unpack_from(raw, offset)
         sink, gap, width, read, flags, origin, phase, address, successor = values[:9]
-        if sink >= len(SINKS) or gap not in GAPS or width >= len(WIDTHS) or read >= len(READS) or phase >= 6:
+        if (sink >= len(SINKS) or gap not in GAPS or width >= len(WIDTHS)
+                or read >= (len(READS) if extended else 4) or phase >= 6):
             raise ValueError(f"Invalid SWR1 key at byte {offset}")
         low, high, before, after = values[11:15]
         stamp = values[15:21]
@@ -63,7 +71,12 @@ def decode(raw):
                          bank_age=(elapsed(stamp[0], high), elapsed(stamp[0], low)),
                          stamps=stamp, halves=(half(stamp), half(stamp[3:])), clocks=clocks,
                          value=values[21], primers=values[22:24], tags=values[24:29], settled=values[29:]))
-    return dict(header=header, mailbox=mailbox, rows=rows)
+    packet = dict(header=header, mailbox=mailbox, rows=rows)
+    if trailer:
+        status, final_status, *imem = SP_WITNESS.unpack_from(raw, row_end)
+        packet["sp_witness"] = dict(status=status, final_status=final_status,
+                                    saved=imem[:3], seeded=imem[3:6], restored=imem[6:])
+    return packet
 
 
 def matched(rows):
@@ -72,7 +85,7 @@ def matched(rows):
             and max(x[0] for x in edges) <= min(x[1] for x in edges))
 
 
-def compare(packet):
+def group_rows(packet):
     cells = defaultdict(dict)
     for row in packet["rows"]:
         cell = (row["sink"], row["gap"], row["phase"])
@@ -80,9 +93,13 @@ def compare(packet):
         if arm in cells[cell]:
             raise ValueError(f"Duplicate SWR1 arm {cell} {arm}")
         cells[cell][arm] = row
+    return cells
+
+
+def compare(packet):
     comparisons = []
-    for (sink, gap, phase), rows in sorted(cells.items()):
-        for read in READS[1:3]:
+    for (sink, gap, phase), rows in sorted(group_rows(packet).items()):
+        for read in DEPENDENT_READS:
             for width in WIDTHS[1:]:
                 arms = (("NOP", "ALU"), (width, "ALU"), ("NOP", read), (width, read))
                 if not all(key in rows for key in arms):
@@ -93,6 +110,44 @@ def compare(packet):
                                         matched=matched(fixtures), clocks=(sham, store, load, both),
                                         interaction=both - store - load + sham))
     return comparisons
+
+
+def read_waits(packet):
+    waits = []
+    for (sink, gap, phase), rows in sorted(group_rows(packet).items()):
+        for read in DEPENDENT_READS:
+            keys = (("NOP", "ALU"), ("NOP", read), ("NOP", f"{read} independent"))
+            if not all(key in rows for key in keys):
+                continue
+            shams = [rows[key] for key in keys]
+            alu, dependent, independent = (r["clocks"] for r in shams)
+            waits.append(dict(sink=sink, gap=gap, phase=phase, read=read, matched=matched(shams),
+                              dependent=dependent - alu, before_dependency=independent - alu,
+                              dependency_difference=dependent - independent))
+    return waits
+
+
+def translations(interactions):
+    """Compare target(gap) to MI_VERSION(gap + shift) over measured gaps."""
+    curves = defaultdict(dict)
+    for row in interactions:
+        if row["matched"]:
+            key = row["sink"], row["width"], row["phase"], row["read"]
+            curves[key][row["gap"]] = row["interaction"]
+    output = []
+    for (sink, width, phase, read), target in sorted(curves.items()):
+        if read == "MI_VERSION":
+            continue
+        reference = curves.get((sink, width, phase, "MI_VERSION"), {})
+        fits = []
+        for shift in range(-max(GAPS), max(GAPS) + 1):
+            visits = [(gap, value, reference[gap + shift]) for gap, value in target.items()
+                      if gap + shift in reference]
+            active = sum(bool(actual or control) for _, actual, control in visits)
+            if active and all(actual == control for _, actual, control in visits):
+                fits.append(dict(shift=shift, compared=len(visits), active=active))
+        output.append(dict(sink=sink, width=width, phase=phase, read=read, fits=fits))
+    return output
 
 
 def first_zero(interactions):
@@ -123,11 +178,14 @@ def main():
         head, mailbox = packet["header"], packet["mailbox"]
         packet["interactions"] = compare(packet)
         packet["first_zero"] = first_zero(packet["interactions"])
+        packet["read_waits"] = read_waits(packet)
+        packet["translations"] = translations(packet["interactions"])
         packets.append(packet)
         print(f"{file}: SWR1 {head['count']}/{head['expected']} visits, "
               f"flags {head['flags']:#x}, result {mailbox['result'] if mailbox else 'raw only'}")
         if args.check and (head["flags"] or head["count"] != head["expected"] or
                            any(not r["matched"] for r in packet["interactions"]) or
+                           any(not r["matched"] for r in packet["read_waits"]) or
                            mailbox is None or not passing_result(mailbox)):
             return 1
     if args.json:

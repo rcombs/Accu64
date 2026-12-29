@@ -1935,7 +1935,7 @@ ID | Test | Run | Registration
 4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L1323) | [`reset_timing.c`](../src/boot/reset_timing.c#L1421)
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)
 4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L359)
-4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L311) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L362)
+4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L407) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L473)
 
 ## 65500–65599
 
