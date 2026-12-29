@@ -1,6 +1,7 @@
     .section .rodata.dirty_victim_publication,"a",@progbits
     .balign 32
     .globl dvr_pub_image,dvr_pub_gate,dvr_pub_read,dvr_pub_end
+    .globl dvr_pub_return,dvr_pub_audit
 dvr_pub_image:
     b       .Lpub_prepare
      nop
@@ -47,8 +48,10 @@ dvr_pub_read:
     sw      $v0,DVR_PUB_VALUE($s0)
     sw      $k0,DVR_PUB_PRIME($s0)
 .Lpub_return:
+dvr_pub_return:
     ld      $s0,0($sp)
     ld      $s1,8($sp)
+.Lpub_restore_tail:
     ld      $s2,16($sp)
     ld      $s3,24($sp)
     ld      $s4,32($sp)
@@ -103,5 +106,31 @@ dvr_pub_read:
      nop
     li      $t9,HCM_CODE+.Lpub_runway-dvr_pub_image+20
     accu_count_phase_jump $s2
+
+/* Register scopes replace the first two restore instructions with a
+   branch here. The address audit starts after the last Count tap. */
+dvr_pub_audit:
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    li      $t0,HCM_CODE
+    addiu   $t0,$t0,.Lpub_stamp-dvr_pub_image
+    li      $t1,HCM_CODE+DVR_DEMAND+32
+    li      $t2,((HCM_CODE&0x1ffff000)>>4)|0x80
+    li      $t3,0x0fffff80
+    move    $t4,$zero
+5:  cache   0x04,0($t0)
+    addiu   $t0,$t0,32
+    nop
+    mfc0    $a0,$28
+    and     $a0,$a0,$t3
+    xor     $a0,$a0,$t2
+    bne     $t0,$t1,5b
+     or     $t4,$t4,$a0
+    sw      $t4,DVR_PUB_PRIME+4($s0)
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    ld      $s0,0($sp)
+    b       .Lpub_restore_tail
+     ld     $s1,8($sp)
     .balign 32
 dvr_pub_end:

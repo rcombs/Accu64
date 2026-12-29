@@ -811,6 +811,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-release.z64 2680 0000000
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin
 ```
 
+#### SP DMA register return paths
+
+#2680 selectors `00000020` and `00000021` compare SP_DRAM_ADDR,
+SP_STATUS, VI_WIDTH and MI_VERSION in reciprocal order. The
+128- and 256-byte active replays use the publication sampler's
+read PC, source primer and issue-only cut. One dry NOP replay
+serves both lengths because the descriptor is unused in the dry
+path. Gaps are 1, 5–14, 20–27 and the settled control at 160
+CPU clocks. The guarded DPC Count origin selects all six phases.
+Register replays must share an RI BANK aperture with their controls.
+The sampler audits its measured instruction lines after closing.
+
+All four targets take extra clocks at gap 1. MI_VERSION reaches its
+dry curve by gap 10, while SP_DRAM_ADDR, SP_STATUS and VI_WIDTH share
+an excess through gap 13. For 256 bytes, those three peripheral ports
+gain three clocks at gap 22 on phases 1 and 4, where the independent
+cursor tap sees the second parcel. The same three-clock excess
+appears on all phases at gaps 23–26. At gap 27 it is 5 / 4 / 3 clocks
+by phase. MI_VERSION stays on its dry curve at those later cuts.
+The later delay reaches a VI register with no SP state to publish.
+
+Two matched two-block descriptors hold the first source and DMEM
+destination fixed. The skip field moves only the second source block
+to the next RDRAM page. At the sampled boundaries it changes the
+cursor and payload while preserving the peripheral return clocks.
+The guest checks exact phase-dependent clocks and retains signed
+contrasts, both settled cursors, terminal length, pending state,
+payload and guards.
+[RSP Programmer’s Guide, DMA length and skip](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-registers.z64 2680 00000020
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
