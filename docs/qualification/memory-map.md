@@ -4634,9 +4634,9 @@ and paused. MI_VERSION and the fully cached ALU arm have zero excess
 at every sampled opening. The SP timing therefore persists with
 opcode supply entirely cached and includes the SP register path.
 The exact interface stage and pin state remain unresolved.
-The ROM scores the exact quiet costs,
+The original ROM scored the exact quiet costs,
 the zero-excess ALU body, and the cache, data and phase guards.
-Active read contrasts remain diagnostic.
+Its active read contrasts were diagnostic.
 
 SPL1 `0xb4` passed all 580 holdout visits. The unchanged parameter-zero
 #1457 dispatch reported MATCH in 15,775.983 ms from USB command to test
@@ -4645,6 +4645,29 @@ completion.
 The addressed request SHA-256 is
 `def675f59f7bc2b9cec6a4fe79ba1df1c0d0f3ac815bde8a58d1fd8b24346858`.
 [Exact ROMs, raw packets, and per-visit apertures](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cached-horizontal-read-def675f59f7b-scoped/README.md>)
+
+### Shifted phase and demand-slot qualification
+
+All 3,480 visits passed on six independent direct-SC64 NTSC Expansion
+Pak boots, including both orders at the second demand PC. The ROM
+resolved 2,819 of 3,120 crossings to one cost, including 61 positive
+stalls. Another 195 crossings had nonconsecutive possible costs.
+The independent fractional BANK fit resolved 2,895 crossings and
+excluded none. IMEM and DMEM each had 85 delayed crossings and
+SP_STATUS had 107. All three delays appeared in both restoration
+settings. MI_VERSION and the ALU had zero excess at every crossing.
+
+The original `b8` and `bb` schedules scored MATCH with the new ROM,
+as did the SPL1 `b4` holdout and the compact #1457 row. The compact
+dispatch took 15,776.186 ms. Replaying the archived emulator `b8`
+packets through the new ROM's aperture rule identifies 16 ares and
+17 Mupen exclusions. The fractional refit identifies 20 and 29,
+respectively. The result qualifies the timings for this stopped-video
+sampler at the two demand PCs.
+
+The addressed request SHA-256 is
+`942ba0080b15aa2cacf8171ae04023375a48e1e2fc8b6647a108d9de70a5954f`.
+[ROMs, raw packets, and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cached-horizontal-grade-942ba0080b15-scoped/README.md>)
 
 ## SMT1 posted SP write-to-read turnaround
 
