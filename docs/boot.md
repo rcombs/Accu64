@@ -1853,6 +1853,39 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 
 [Console qualification](qualification/boot.md#rit1-passive-bank-anchors)
 
+#### Full BANK trains for the tail Watches
+
+On-demand selectors `0xa6/0xa7` use the same two programmed launch ages
+and the same tail Watch as `0xa4/0xa5`. They export both 129-transition
+trains. Each transition includes the previous and current register read
+open and close Counts, the observed BANK value, and the one- or two-line
+step when it can be resolved. The version 4 packet keeps the version 3
+anchor prefix. The additional records use the unused IPL3 refresh ledger
+slot, which survives the stock warm clear.
+
+The observer takes one additional Count stamp at the start of each train
+and writes two words per transition after the current read closes. It
+restores its extra registers before waiting for the original deadline.
+Compare the realized launch ages in the packet. The vector's first
+instruction, the common exit and the entire measured body use the original
+path. The observer makes no VI or RI writes.
+
+The decoder bounds one period and launch-edge age using the closed outer
+bracket of each transition, from the previous read opening to the current
+read closing. It reports separate fits for each train, the four endpoints
+and all transitions. For incompatible brackets it gives the minimum
+symmetric expansion in Count that admits a common fit. The fit is
+diagnostic. Neither the body duration nor an emulator's timing sets the
+period or phase. The relation between the observed public BANK transition
+and an internal memory service edge remains unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-bank-train.z64 4057 a6
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-full-tail-bank-trains)
+
 ### PIF reply timing
 
 Selectors `0x12`–`0x18` use the same reset-tail Watch and the same
