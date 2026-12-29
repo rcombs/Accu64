@@ -2,8 +2,8 @@
 
 import unittest
 
-from check_ifetch_sp_pause_turn import (tight_comparisons, tight_prediction, tight_slot_cost,
-                                       xor_comparisons, xor_predictions)
+from check_ifetch_sp_pause_turn import (dependent_grade, tight_comparisons, tight_prediction,
+                                       tight_slot_cost, xor_comparisons, xor_predictions)
 
 
 def visit(arm, age, phase, edge, excess):
@@ -33,6 +33,20 @@ class TightSmt(unittest.TestCase):
         self.assertEqual(xor_predictions((46, 48)), {
             "unchanged": [0, 6], "second-turn": [3, 6], "both-turns": [3, 6],
         })
+
+    def test_dependent_grade_uses_the_exact_geometry_count_phase_and_refresh(self):
+        references = {(0, 3, 1, 0, 19): 3, (0, 3, 1, 1, 19): 0}
+        self.assertEqual(dependent_grade((19, 19), 1, 0, 0, 3, references), 3)
+        self.assertEqual(dependent_grade((19, 19), 1, 1, 0, 3, references), 0)
+        self.assertIsNone(dependent_grade((19, 19), 2, 0, 0, 3, references))
+        self.assertIsNone(dependent_grade((19, 19), 1, 0, 1, 3, references))
+        self.assertIsNone(dependent_grade((19, 19), 1, 0, 0, 2, references))
+
+    def test_dependent_grade_requires_one_cost_over_the_entire_bank_aperture(self):
+        references = {(0, 3, 1, 0, slot): cost for slot, cost in ((19, 3), (20, 3), (21, 0))}
+        self.assertEqual(dependent_grade((19, 20), 1, 0, 0, 3, references), 3)
+        self.assertIsNone(dependent_grade((20, 21), 1, 0, 0, 3, references))
+        self.assertIsNone(dependent_grade((18, 19), 1, 0, 0, 3, references))
 
     def test_paired_consumer_matches_use_the_whole_normalized_aperture(self):
         rows = [dict(visit(3, 459, 0, edge, cost), slot=33, dependent=dep)

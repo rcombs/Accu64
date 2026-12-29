@@ -4,6 +4,7 @@
 import argparse
 from collections import defaultdict
 from fractions import Fraction
+from functools import lru_cache
 from itertools import product
 import json
 from math import ceil
@@ -55,7 +56,7 @@ def decode(data):
     if (magic, groups) != (0x534D5431, 1) or not (
             original and version in (1, 2) or late_loads and version == 2
             or tight and version in (3, 4, 5) or (leading or new_geometry) and version in (4, 5)
-            or xor_load and version in (6, 7)):
+            or xor_load and version in (6, 7, 8)):
         raise ValueError("Invalid SMT1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and SMT1 selector disagree")
@@ -210,6 +211,32 @@ def tight_prediction(edge, phase, gap, arm):
     return (lo, hi), sorted({tight_slot_cost(k, gap, arm) for k in range(lo, hi + 1)})
 
 
+@lru_cache
+def xor_references():
+    path = Path(__file__).with_name("ifetch_sp_xor_slots.inc")
+    if not path.exists():
+        path = path.parent.parent / "src/icache" / path.name
+    entries = {}
+    for line in path.read_text().splitlines():
+        if not line.startswith("SMT_XOR_SLOT("):
+            continue
+        body = line.removeprefix("SMT_XOR_SLOT(").removesuffix(")")
+        gap, arm, slot, cost, paused, enabled = (int(word, 0) for word in body.split(","))
+        for automatic, mask in enumerate((paused, enabled)):
+            for phase in range(PHASES):
+                if mask & (1 << phase):
+                    key = gap, arm, phase, automatic, slot
+                    if key in entries:
+                        raise ValueError(f"Duplicate dependent XOR grade at {key}")
+                    entries[key] = cost
+    return entries
+
+
+def dependent_grade(slots, phase, automatic, gap, arm, references):
+    values = {references.get((gap, arm, phase, automatic, slot)) for slot in range(slots[0], slots[1] + 1)}
+    return values.pop() if len(values) == 1 else None
+
+
 def analyze(packet, allow_model_mismatch=False):
     group = packet["group"]
     tight = packet["version"] >= 3
@@ -217,7 +244,7 @@ def analyze(packet, allow_model_mismatch=False):
     ages = XOR_AGES if xor_load else AGES
     redirect = packet.get("redirect", False)
     dmem = packet.get("load_bank") == "dmem"
-    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7) and allow_model_mismatch else 0
+    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5, 6, 7, 8) and allow_model_mismatch else 0
     if (packet["flags"] != group["flags"] or packet["flags"] & ~allowed_flags
             or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
             or len(group["rows"]) != ROWS or len(group["training"]) != MARKERS
@@ -257,6 +284,17 @@ def analyze(packet, allow_model_mismatch=False):
             rejected = row["graded_turn"] and row["excess_clocks"] not in row["guest_costs"]
             if packet["version"] >= 5 and row["arm"] and rejected != bool(row["flags"] & BAD_APERTURE):
                 raise ValueError(f"Visit {row['index']} has an inconsistent tight-turn verdict")
+        if row["classification"] == 2 and packet["version"] >= 8 and row["dependent"]:
+            phase = row["phase"]
+            row["guest_slots"] = tight_edge_slots(row["guest_edge"], phase)
+            row["fitted_slots"] = tight_edge_slots(row["edge_half_cpu_clocks"], phase)
+            args = phase, row["automatic"], packet["intervening_alus"], row["arm"], xor_references()
+            row["guest_dependent_cost"] = dependent_grade(row["guest_slots"], *args)
+            row["fitted_dependent_cost"] = dependent_grade(row["fitted_slots"], *args)
+            expected = row["guest_dependent_cost"]
+            rejected = expected is not None and row["excess_clocks"] != expected
+            if rejected != bool(row["flags"] & BAD_APERTURE):
+                raise ValueError(f"Visit {row['index']} has an inconsistent dependent-turn verdict")
     if bool(group["flags"] & BAD_APERTURE) != any(row["flags"] & BAD_APERTURE for row in group["rows"]):
         raise ValueError("SMT1 waveform flags disagree with its visits")
 

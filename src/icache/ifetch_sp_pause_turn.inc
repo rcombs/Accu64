@@ -188,6 +188,26 @@ static unsigned smt_tight_excess(int slot, unsigned arm, unsigned distance)
     return smt_exposed(offset < 0 ? offset + 20 : offset) ? 3 : 0;
 }
 
+static int smt_xor_excess(int slot, const struct spa_visit *r, unsigned arm, unsigned gap)
+{
+    static const struct {
+        uint8_t gap, arm;
+        int8_t slot;
+        uint8_t clocks, paused, enabled;
+    } references[] = {
+#define SMT_XOR_SLOT(gap, arm, slot, clocks, paused, enabled) {gap, arm, slot, clocks, paused, enabled},
+#include "ifetch_sp_xor_slots.inc"
+#undef SMT_XOR_SLOT
+    };
+    for (unsigned i = 0; i < sizeof references / sizeof references[0]; ++i) {
+        const unsigned phases = r->automatic ? references[i].enabled : references[i].paused;
+        if (references[i].slot == slot && references[i].arm == arm &&
+            references[i].gap == gap && (phases & (1u << r->phase)))
+            return references[i].clocks;
+    }
+    return -1;
+}
+
 static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
                       int64_t rate, unsigned arm, struct smt_body body)
 {
@@ -217,9 +237,22 @@ static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const stru
             r->flags |= CBI_BAD_TIMING;
             return;
         }
-        /* Use only the confirmed straight IMEM domain. Every legal slot
-           in the closed BANK interval must require the same cost. */
-        if (body.redirect || body.dmem || body.dependent || first < SMT_TURN_FIRST_SLOT)
+        if (body.redirect || body.dmem)
+            return;
+        /* Keep the dependent grade within its exact Count phase and RI
+           setting. The whole closed bank interval must agree. */
+        if (body.dependent) {
+            const int predicted = smt_xor_excess(first, r, arm, body.distance - 1);
+            if (predicted < 0)
+                return;
+            for (int slot = first + 1; slot <= last; ++slot)
+                if (smt_xor_excess(slot, r, arm, body.distance - 1) != predicted)
+                    return;
+            if (r->clocks != quiet + (unsigned)predicted)
+                r->flags |= SPA_BAD_APERTURE;
+            return;
+        }
+        if (first < SMT_TURN_FIRST_SLOT)
             return;
         const unsigned predicted = smt_tight_excess(first, arm, body.distance);
         for (int slot = first + 1; slot <= last; ++slot)
@@ -249,7 +282,7 @@ static void smt_run(struct accu_result *result, unsigned profile)
     accu_probe_clear_buffers(p, sizeof *p);
     const bool tight = profile >= SMT_TIGHT_FORWARD;
     const bool xor_load = profile >= SMT_XOR_FORWARD;
-    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = xor_load ? 7 : tight ? 5 : 2,
+    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = xor_load ? 8 : tight ? 5 : 2,
                                     .profile = profile, .groups = 1};
     if (!spa_prepare(result, &p->header, spp_capture))
         return;
