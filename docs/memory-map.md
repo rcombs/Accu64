@@ -3648,6 +3648,34 @@ guest bracket.
 
 [Console qualification](qualification/memory-map.md#smt1-immediate-load-xor)
 
+#### Focused SP load consumer turns
+
+The cold-only #1457 parameters `112/113` traverse the same two target
+windows in reciprocal order. The LW alone targets slot 20 at DPC Count
+phase 5. The adjacent SW/LW pair targets slot 48 at phase 0. Each window
+has seven one-clock requested ages (418–424 or 459–465), a visit placed
+using the pre-launch BANK witnesses, and quiet visits at all six
+Count phases. Every visit has separate automatic and paused refresh
+treatments. The guarded DPC origin, fresh BANK pause guard, and Count
+opening triplet still qualify the realized phase.
+
+Each arm pairs immediate and delayed XORs with both the loaded and
+preloaded operand. The LW stays at `0xa4001830`. The delayed visits
+exchange the XOR at `0xa4001834` with the independent ALU at
+`0xa4001838`. The instruction count, result and interior taps stay fixed.
+
+Four enabled BANK observations around the measurement constrain one
+affine clock. The focused certificate tests whether that clock can put
+the edge at or before the lower slot boundary or past the upper
+boundary. The target is certified when both possibilities are
+excluded. The ROM checks the immediate dependent cost only for slot
+20 with automatic refresh and slot 48 with refresh paused. The
+independent and quiet timing checks also apply. The decoder's
+`--compare` output records exact target observations and counts the
+ungraded dependent visits.
+
+[Console qualification](qualification/memory-map.md#smt1-focused-sp-load-consumer-turns)
+
 [Console qualification](qualification/memory-map.md#smt1-posted-sp-write-to-read-turnaround)
 
 ### Six-slot cartridge copy at a horizontal opportunity
