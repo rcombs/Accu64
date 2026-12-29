@@ -3744,11 +3744,13 @@ visits recorded separately.
 
 Cold-only #1457 parameters `118/119` traverse six DPC-origin Count
 phases in reciprocal order. Each phase crosses a guarded RI refresh
-disable with an automatic sham, immediate and spaced RI readback, and
-hot and invalidated instruction-cache states at the line following the
-store. The write site is fixed. Each readback treatment has the same
-load PC in the hot and cold visits. The invalidation runs before the
-Count gate, with the store's line already warmed.
+disable with an automatic sham. The hot RI_REFRESH loads sweep five
+gaps from zero through four Count. Additional zero-gap hot visits read
+RI_SELECT or VI_WIDTH or execute a write-only timing witness. RI_REFRESH
+also has cold controls at gaps zero and four. The write PC and installed
+cache footprint are fixed. The same load encoding moves by two instruction
+slots per gap. The invalidation runs before the Count gate, with the
+store's line already warmed.
 
 The warmed sampler brackets rising BANK with consecutive full-word reads
 and confirms the enabled word in the quiet interior. The original
@@ -3761,11 +3763,14 @@ expected state. The packet retains the raw Count halves, both RI words,
 Cause and MI before and after the visit, enabled BANK witnesses, and
 the restore bracket.
 
-The ROM checks the readbacks, context, quiet body timing and recovery.
-The write bracket includes any refill that stalls its closing Count
-read. The first readback and the later, scheduled read each have their
-own bracket. Count runs at half PClock speed.
-SYNC in the bracket occupies its original instruction slot.
+The opening and first return Count triplets resolve both CPU halves.
+The write-only witness confirms the fixed hot timing through the write
+stamp. After collecting the reciprocal window, the ROM scores the
+absolute automatic duration and the paused-minus-automatic duration
+at each matched hot phase. It also checks the readbacks, context,
+quiet body timing and recovery. Cold durations remain observations.
+Count runs at half PClock speed, and SYNC occupies its original
+instruction slot.
 [VR4300 User's Manual §§3.1 and 6.3.3 and the SYNC entry](https://hack64.net/docs/VR43XX.pdf#page=524)
 
 ### Six-slot cartridge copy at a horizontal opportunity
