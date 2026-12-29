@@ -1,17 +1,14 @@
-diff --git a/src/boot/boot_count.c b/src/boot/boot_count.c
-index 982e4cb1..f598440c 100644
 --- a/src/boot/boot_count.c
 +++ b/src/boot/boot_count.c
-@@ -402,5 +402,8 @@ static void count_divider_result(struct accu_result *result, unsigned profile)
- #include "boot_auto_mode_result.inc"
+@@ -403,4 +403,7 @@
  #include "boot_application_budget_result.inc"
  #include "boot_imem_throughput_result.inc"
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
 +#include "boot_cart_word_result.inc"
 +#endif
- 
- /* Both arms start above the deadline. Writing zero must force the wait, while
-@@ -454,4 +457,9 @@ void accu_boot_count_test(struct accu_result *result)
+ #if ACCU64_BOOT_IMEM_ENABLED
+ #include "boot_sp_data_turns_result.inc"
+@@ -474,4 +477,9 @@
      data_cache_hit_writeback(&report, sizeof report);
      accu_boot_probe_record(ACCU_BOOT_COUNT, failed, &report, sizeof report);
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
@@ -21,11 +18,9 @@ index 982e4cb1..f598440c 100644
 +#endif
      if (profile == ACCU_IPL3_TRANSPORT_PRINT || profile == ACCU_IPL3_TRANSPORT_SHAM)
          count_transport_result(result, profile);
-diff --git a/src/boot/boot_probe.c b/src/boot/boot_probe.c
-index ab621ebc..2f4e3d64 100644
 --- a/src/boot/boot_probe.c
 +++ b/src/boot/boot_probe.c
-@@ -6,4 +6,7 @@
+@@ -8,4 +8,7 @@
  #include "probe_capture.h"
  #include "vi/vi_clock_ratio.h"
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
@@ -33,14 +28,14 @@ index ab621ebc..2f4e3d64 100644
 +#endif
  
  #include <n64sys.h>
-@@ -128,5 +131,10 @@ static const uint32_t count_profiles[] = {
+@@ -130,4 +133,10 @@
      ACCU_IPL3_PRECLEAR_NOW, ACCU_IPL3_PRECLEAR_WAIT,
      ACCU_IPL3_CACHE_DRAIN_NOW, ACCU_IPL3_CACHE_DRAIN_WAIT,
 +#ifdef ACCU64_BOOT_CACHE_DRAIN
 +    BCW_FORWARD, BCW_REVERSE,
 +    ACCU_IPL3_BUDGET_CONTINUOUS,
 +    ACCU_IPL3_PREPARE_TAPS, ACCU_IPL3_PREPARE_SHAM,
++    BHE_FORWARD, BHE_REVERSE,
 +#endif
      EIT_FORWARD, EIT_REVERSE,
- };
- static const struct accu_parameter_range count_boundary_range = {
+ #if ACCU64_BOOT_IMEM_ENABLED

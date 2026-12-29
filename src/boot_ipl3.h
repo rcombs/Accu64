@@ -48,6 +48,7 @@
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
+#include "boot/boot_horizontal_epoch.h"
 
 struct accu_ipl3_count {
     uint32_t magic, first, before_reset, after_reset, stage2_offer, stage2_entry;
@@ -150,7 +151,8 @@ static inline int accu_ipl3_prepare_profile(uint32_t profile)
 static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
-    return profile == ACCU_IPL3_BUDGET_CONTINUOUS || accu_ipl3_prepare_profile(profile);
+    return profile == ACCU_IPL3_BUDGET_CONTINUOUS || accu_ipl3_prepare_profile(profile) ||
+           boot_horizontal_profile(profile);
 #else
     (void)profile;
     return 0;

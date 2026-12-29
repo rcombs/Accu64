@@ -15,7 +15,7 @@ diff --git a/boot/Makefile b/boot/Makefile
  N64_CFLAGS += -G0 # gp is not initialized (don't use it)
  N64_CFLAGS += -mabi=32 -mgp32 -mfp32 -msingle-float # Can't compile for 64bit ABI because DMEM/IMEM don't support 64-bit access
  #N64_CFLAGS += -flto
-@@ -53,6 +54,13 @@
+@@ -53,6 +54,14 @@
  OBJS += build/loader.o build/debug.o build/boot_trampoline.o 
  IPL3_ROM=bin/ipl3_dev.z64
  IPL3_LDSCRIPT=ipl3_dev.ld
@@ -23,6 +23,7 @@ diff --git a/boot/Makefile b/boot/Makefile
 +
 +ifneq ($(filter -DACCU64_BOOT_REFRESH_ORIGIN,$(ACCU64_BOOT_CFLAGS)),)
 +OBJS += build/boot_refresh_divider.o
++build/boot_refresh_divider.o: N64_ASFLAGS += $(filter -DACCU64_BOOT_CACHE_DRAIN,$(ACCU64_BOOT_CFLAGS))
 +endif
 +ifneq ($(filter -DACCU64_BOOT_IMEM,$(ACCU64_BOOT_CFLAGS)),)
 +OBJS += build/boot_imem_throughput_program.o build/boot_sp_data_turns_program.o build/boot_sp_absent_read_program.o

@@ -26,7 +26,7 @@ struct count_cache_drain_report {
 enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072,
        BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288,
        BAD_BUDGET_CACHE_DRAIN = 1048576, BAD_BUDGET_SI = 2097152,
-       BAD_BUDGET_PREPARE = 4194304 };
+       BAD_BUDGET_PREPARE = 4194304, BAD_BUDGET_HORIZONTAL = 8388608 };
 
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 static bool budget_prepare_valid(const struct accu_ipl3_prepare *trace,
@@ -43,7 +43,7 @@ static bool budget_prepare_valid(const struct accu_ipl3_prepare *trace,
     return t[0] < t[1] && t[1] < t[2] && t[2] < t[3];
 }
 #endif
-_Static_assert(sizeof(struct count_cache_drain_report) + 864 <= ACCU_probe_packet_BYTES &&
+_Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct bhe_report) <= ACCU_probe_packet_BYTES &&
                offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
                offsetof(struct count_cache_drain_report, cache) == sizeof(struct count_preclear_report),
                "Each BCD1 diagnostic extends its predecessor's layout");
@@ -318,6 +318,18 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         packet->base.version = 12;
         memcpy((uint8_t *)packet + size, &trace, sizeof trace);
         size += sizeof trace;
+    }
+    if (boot_horizontal_profile(profile)) {
+        const volatile struct bhe_report *const epoch = (void *)BHE_SAVED;
+        if (epoch->magic != BHE_MAGIC || epoch->version != 1 || epoch->profile != profile ||
+            epoch->flags || epoch->start < b->observed_end || epoch->end > b->handoff)
+            failed |= BAD_BUDGET_HORIZONTAL;
+        packet->base.version = 13;
+        volatile const uint32_t *const from = (const void *)epoch;
+        uint32_t *const to = (void *)((uint8_t *)packet + size);
+        for (unsigned i = 0; i < sizeof *epoch / 4; ++i)
+            to[i] = from[i];
+        size += sizeof *epoch;
     }
 #endif
     packet->base.failed = failed;

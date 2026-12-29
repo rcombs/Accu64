@@ -1,5 +1,9 @@
 /* Only included in the diagnostic Stage 3 loader. */
 #include "boot_application_budget_io.inc"
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "scope_mailbox.h"
+#include "boot_horizontal_epoch_ipl3.inc"
+#endif
 
 __attribute__((noinline, noipa))
 static void boot_budget_landing(void)
@@ -55,5 +59,13 @@ static void boot_budget_landing(void)
         for (unsigned word = 0; word < ACCU_IPL3_DIVIDER_STRIDE / sizeof *to; ++word)
             to[word] = from[word];
     }
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    /* Keep the original divider captures and SP DMA cleanup first. */
+    const volatile uint32_t *const selection =
+        (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
+    const unsigned requested = selection[3];
+    if (boot_horizontal_profile(requested))
+        boot_horizontal_capture(requested);
+#endif
     budget->handoff = boot_budget_count();
 }

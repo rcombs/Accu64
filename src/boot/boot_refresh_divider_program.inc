@@ -328,3 +328,7 @@ bdl_reset_end:
     .section .rodata.accu_boot_prepare,"a",@progbits
     prepare_image boot_prepare_taps,1
     prepare_image boot_prepare_sham,0
+
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+#include "boot_horizontal_epoch_program.inc"
+#endif
