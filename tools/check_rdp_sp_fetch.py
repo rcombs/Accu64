@@ -211,8 +211,23 @@ def attach_fetch_diagnostics(records, cohorts):
             run["complete_trace"] = complete
 
 
+def fetch_video_profile(text, generation):
+    begin = text.split(f"ACCU64/1 BEGIN {generation} ", 1)[1]
+    report = begin.split(f"ACCU64/1 END {generation}\n", 1)[0]
+    rows = [line.split()[2:] for line in report.splitlines() if line.startswith("ACCU64/1 FETCHVI ")]
+    if not rows:
+        return None
+    if len(rows) != 1 or len(rows[0]) != 2:
+        raise ValueError("Invalid FETCHVI record")
+    total, lead = map(int, rows[0])
+    if total not in (3032, 3093, 3155) or lead not in (128, 256, 384):
+        raise ValueError("Unknown FETCHVI sampling profile")
+    return {"horizontal_total": total, "visible_final_lead": lead}
+
+
 def decode(text, generation=None):
     generation, result, records = parse(text, generation)
+    video = fetch_video_profile(text, generation)
     _, _, retry_records = parse(text, generation, prefix="RDPFETCHRETRY")
     retry_visits = {index // 2 for _, index in retry_records[""]}
     if retry_records[""].keys() != {(ID, i * 2 + arm) for i in retry_visits for arm in range(2)}:
@@ -225,8 +240,11 @@ def decode(text, generation=None):
         runs = [row(records, RUNS * i + a) for a in range(RUNS)]
         schedule = [o["lo"] for o in runs[LEARNED]["offers"]]
         nominal = [2048 + 8192 * k for k in range(len(OFFSETS))]
-        if visible and runs[LEARNED]["offers"][-1]["target"] == nominal[-1] - VISIBLE_FINAL_LEAD:
-            nominal[-1] -= VISIBLE_FINAL_LEAD
+        if visible:
+            if video:
+                nominal[-1] -= video["visible_final_lead"]
+            elif runs[LEARNED]["offers"][-1]["target"] == nominal[-1] - VISIBLE_FINAL_LEAD:
+                nominal[-1] -= VISIBLE_FINAL_LEAD
         inspect_run(runs[LEARNED], LEARNED, nominal, visible)
         for a, run in enumerate(runs[:LEARNED]):
             inspect_run(run, a, schedule, visible)
@@ -264,7 +282,10 @@ def decode(text, generation=None):
     attach_fetch_diagnostics(records, cohorts)
     if result[0] not in ("MATCH", "DIFFERENT", "TIMING_MATCH"):
         raise ValueError(f"Unexpected guest row {ID}: {result[0]}")
-    return dict(generation=generation, rom_result=result, cohorts=cohorts)
+    replay = dict(generation=generation, rom_result=result, cohorts=cohorts)
+    if video:
+        replay["video"] = video
+    return replay
 
 
 def pair_timing_issues(i, name, pair, visible):

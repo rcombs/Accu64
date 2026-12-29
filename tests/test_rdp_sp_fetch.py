@@ -1,9 +1,20 @@
 import unittest
 
-from tools.check_rdp_sp_fetch import ID, RUNS, attach_fetch_diagnostics, final_cursor_edge, parse, timing_issues
+from tools.check_rdp_sp_fetch import (
+    ID, RUNS, attach_fetch_diagnostics, fetch_video_profile, final_cursor_edge, parse, timing_issues,
+)
 
 
 class MatchedEndDiagnosticsTests(unittest.TestCase):
+    def test_video_profile_reads_only_the_selected_report(self):
+        text = ("ACCU64/1 FETCHVI 3032 256\n"
+                "ACCU64/1 BEGIN 1 1\nACCU64/1 END 1\n"
+                "ACCU64/1 BEGIN 2 1\nACCU64/1 FETCHVI 3155 128\nACCU64/1 END 2\n")
+        self.assertIsNone(fetch_video_profile(text, 1))
+        self.assertEqual(fetch_video_profile(text, 2), {"horizontal_total": 3155, "visible_final_lead": 128})
+        with self.assertRaisesRegex(ValueError, "Unknown FETCHVI"):
+            fetch_video_profile(text.replace("3155 128", "3155 64"), 2)
+
     def test_final_cursor_edge_with_halted_arm_step(self):
         active = dict(lo=67591, hi=67593, cursor_count=[67593, 67608],
                       before=dict(current=0x270AD0), after=dict(current=0x270B70))
