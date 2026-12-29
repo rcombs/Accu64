@@ -3617,6 +3617,10 @@ destination advance once per trip, and the setup and return taps and
 data guards have the same roles. Its quiet slopes are 210, 423, 213
 and 426 CPU clocks per trip. The handoff sweeps target the end of
 each arm's second trip, with phase and restore controls retained.
+If the forecast cannot reach the requested Count phase at the
+nominal BANK age, the planner tries one CPU clock later before
+launch. The decoder reconstructs the scheduled age from the opening
+and projection. The score still uses the observed BANK bracket.
 
 In the adjacent layout, the copy stalls three clocks at folded slots
 −5 through 0, and slots 1–12 are quiet. Cartridge-LW stalls at −1
