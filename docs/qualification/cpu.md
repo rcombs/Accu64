@@ -9668,3 +9668,63 @@ write handoff edge remain unresolved. The padded-return contrasts are
 observational.
 
 [Scoped ROMs, packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-timing-grade-89fcec3d834d-scoped/README.md>)
+
+## SRW1 phase-matched CPU read-to-store handback
+
+[#4062 SRW1](../cpu.md#cpu-read-to-store-handback) passed all 1,800
+visits in each reciprocal direct SummerCart64 NTSC Expansion Pak
+cold boot. All 1,800 per-arm durations agree between orders.
+The two earlier scouts produced the same timing matrix. The fixed
+cached caller gates on a guarded DPC Count origin, realizes all six
+launch residues, and checks the opening and closing Count halves.
+The opening brackets start at least 570 Count after the sampled
+rising RI BANK and the last tap is at most 701 Count after it.
+Both readbacks, the settled SW with four surrounding guards
+and the unchanged neighbor, the two primers, and the 15 instruction
+cache tags are checked in the ROM.
+
+The 540-visit compact packet passed with the same per-arm durations
+as the corresponding full-sweep visits. Its 144 matched contrasts
+are all zero. The separate unselected Default dispatch passed in
+151.149 ms from the host command to the completed row. The
+opposite-direction #4061/1 SWR1 holdout passed all 1,860 visits.
+
+The isolated MI_VERSION load adds 10 or 11 CPU clocks. The isolated
+halted SP_STATUS load adds 21 or 22. The ROM uses each measured
+penalty to choose the ALU control at the inferred store issue
+residue and checks overlap of the projected BANK age brackets.
+At a zero initial gap, the measured first-read launches reach
+store residues 0, 1, 3, and 4. Gaps one and two cover the other
+residues. The packet retains every launch that maps to a shared
+store residue. Comparing at the opening residue alone would
+give 108 spurious one-clock differences across the 240 early
+quartets in each sweep.
+
+| Store sink | Immediate witness excess by store RCP phase 0 / 1 / 2 | Witness after 48 ALUs |
+| --- | --- | ---: |
+| RDRAM | +14 / +15 / +15 | 0 |
+| DMEM | +8 / +9 / +9 | 0 |
+
+The table gives the SW-induced increase in its independent
+MI_VERSION witness span, in CPU clocks. The four-arm interaction
+after subtracting that increase is exactly zero for both first
+reads, both store sinks, all sampled gaps, and both witness
+placements. All 480 contrasts match in each sweep, including
+the zero-gap visits. At these openings the CPU-visible intervals
+add without a measurable extra delay. The two Count triplets
+bound the total CPU span, leaving individual SysAD transitions
+and any offsetting internal delays unresolved.
+[VR4300 User’s Manual §12.7.3](https://hack64.net/docs/VR43XX.pdf#page=323)
+
+On both exact selector ROMs, ares a646 and Mupen64Plus m646 also
+give zero in every matched quartet and clear all fixture guards.
+Ares measures the immediate DMEM witness 4–6 clocks early in
+180 arms per traversal. Mupen64Plus measures it four clocks
+early on DMEM and 1–2 early on RDRAM, for 360 arms per
+traversal. These differences are in the store-to-witness cost
+and trigger the ROM's absolute timing check. The ares executable
+and Mupen64Plus runtime components match the archived digests.
+The Mupen replay manifest describes the runtime package because
+the archived source payload is separate from the executable bundle.
+
+[ROMs, captures and analysis](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-write-handback-45b7163d1305-scoped/README.md>)
