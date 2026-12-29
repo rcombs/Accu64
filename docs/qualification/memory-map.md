@@ -4457,3 +4457,81 @@ The first scout exceeded the shared 16-bit witness ordinal at line
 exact ROMs, separately matched native comparisons, and raw phase
 enclosures are in `Accu64Validation/runs/sp-pause-mixed-short-c09b589dcfe2-scoped/`.
 [Fixture and decoder](../memory-map.md#one-sp-local-store-across-a-paused-horizontal-edge)
+
+## SPP1 paired SP stores at one horizontal opportunity
+
+[Fixture and selectors](../memory-map.md#paired-sp-local-stores-at-one-horizontal-opportunity)
+
+Twelve independent direct-SC64 NTSC Expansion Pak boots passed
+all 6,912 visits. The maximum pause through restoration was 23,418
+Count. The guest scores guards, quiet timing and resolved
+register-only crossings. The compound timing remains observational.
+
+The DPC-relative Count triplets identify the realized opening.
+Independent enabled RI witnesses on either side of the bounded
+pause locate the opportunity. Every placement uses the same four
+bodies in both directions, with its own matched quiet baseline at
+each of the six opening phases and both refresh settings. The
+early and late interior taps enclose the opportunity while the SP
+remains halted. The scope checks both words, guards, the entire
+instruction image, and the restoration before reading the targets.
+
+| Selector | CPU store slots | Refresh | Phase | Sweep offset | Extra CPU clocks, neither / first / second / both |
+| --- | --- | --- | ---: | ---: | --- |
+| `a6` | 10, 11 | Paused | 4 | 28 | 0 / 3 / 3 / 0 |
+| `a8` | 12, 13 | Paused | 3 | 15 | 0 / 3 / 0 / 3 |
+| `ab` | 11, 13 | Enabled | 4 | 10 | 0 / 3 / 0 / 3 |
+| `af` (DMEM) | 11, 12 | Paused | 0 | 24 | 0 / 0 / 0 / 3 |
+
+For `a6`, the three store arms share a common edge interval
+`[89194/97, 624985/679]` in half CPU clocks from opening, wholly
+inside slot 306. The register-only aperture straddles a slot
+boundary and the ordinary model gives zero throughout. The reverse
+visit reproduces all four values at the same requested offset,
+with a different set of edge enclosures. The paired stores take
+three fewer excess clocks than either single store. In `a8`, all
+four arms share slot 298 and the second store contributes zero in
+that aperture. The `ab` store arms share slot 294. Other paired
+comparisons include +3 from the second store alone, when adjacent
+to the first store's slot. In the DMEM case `af`, the three store
+arms share slot 304 with an ordinary reference of zero. The pair
+adds three over each single store. Its register-only arm opens at
+a disjoint edge enclosure. These observations reject a constant
+extra charge per store and show the interaction with either
+destination bank. The accesses target the two words of the same
+aligned eight-byte interval. The CPU stamps leave the internal
+grant and service edges unresolved.
+
+IMEM visits measure 0 or 3 extra clocks. DMEM also measures 6 at
+some openings with a store at index 12, with either refresh setting.
+The reciprocal analysis compares 347 visits with a common closed
+slot and resolved ordinary prediction. Of those, 346 give equal
+excess in both orders. The remaining first-only DMEM arm at slots
+12/13, phase 2, paused offset 14, gives 0 and 3 clocks in the two
+orders. Its overlapping enclosures leave the sub-slot edge
+unresolved.
+
+The first scout passed 448 visits. Its next enabled witness
+exceeded the signed 32-bit absolute half-clock coordinate used to
+plan launch. The revised projection uses wide absolute arithmetic
+and forms witness offsets on the Count axis before scaling the
+small residual. The paused guard and recovery retain their
+previous limits. The original ROM and partial packet are archived.
+
+Pinned ares a600 completed both selected scopes. Its excess timing
+agreed on the 26 adjacent and 19 spaced visits matched by closed
+slot and ordinary expectation. Pinned Mupen m600 reached visit 259
+in both scopes and read RI automatic refresh still enabled after
+the paused write guard. Its partial packets stop before that
+visit's timed body.
+
+The SPM1 short and two-opportunity scopes, SPA1 and SFI1 passed as
+independent holdouts. The standard compact #1457 run reported MATCH
+in 15,784.245 ms, compared with 15,781.257 ms in the earlier SPM1
+qualification. Both console receipts and the initial host-budget
+preflight are retained.
+
+The addressed request SHA-256 is
+`8cd068e450c5c02174b52097e2620ef85688ad94c65d3d34872aa445d857fecb`.
+The scoped ROMs, decoder, raw packets and preserved scout are under
+`Accu64Validation/runs/sp-pause-store-pair-8cd068e450c5-scoped/`.
