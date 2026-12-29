@@ -5060,3 +5060,23 @@ the same certified cells. The final pinned ares packets miss
 
 [Exact ROMs, reciprocal boots, calibration, and emulator packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-consumer-operands-e4bfbd1c1859-scoped/README.md>)
 address handoff `e4bfbd1c1859b18b6a598facb647284322c60b4dec191fc113fa5ac195e1180a`.
+
+### SMT1 redirected SP load consumers
+
+[Fixture and selectors](../memory-map.md#redirected-sp-load-consumers)
+
+All 2,304 new visits passed across four scored direct-SC64 boots.
+The 109 reciprocal reference cells produced 161 exact grades.
+The original `100`, `10a`, and compact parameter-zero #1457 passed.
+
+At age 430, phase 2, enabled refresh, and certified slot 26, the
+store/load's dependent-minus-independent excess is zero for straight
+and −3 CPU clocks for taken with either data bank. The −3 offsets
+the extra +3 quiet clocks of the taken dependent XOR. The
+no-store arms certified in the same slot at ages 430–431 give +3 for
+straight and zero for taken. At phase 0 with refresh paused, the
+quiet-translated slot 46 shows −6 for all
+four route and bank combinations with the store present.
+
+[Exact ROMs, controlled contrasts, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-imem-consumer-redirect-660eeab2a0db-scoped/README.md>)
+address handoff `660eeab2a0db32f502aa0713db247a425749436dfd7f21f9186a80fdfcb038c6`.
