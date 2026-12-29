@@ -1843,6 +1843,38 @@ record. All four requested native replays on the earlier
 diagnostic parent ROMs match the archived mailboxes byte for byte.
 [Stock ROMs, receipts and phase pairs](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-continuation-edges-62a3f5001757-scoped/README.md>)
 
+## DVR1 posted SP address store and DMA launch
+
+The two reciprocal [#2680 launch-only scopes](../memory.md#posted-sp-address-store-and-dma-launch)
+passed 1,296 visits and 324 timing triplets per order on independent
+NTSC SummerCart64 direct boots. The guarded DPC origin, six realized
+tap phases, rising RI BANK brackets and separate Count-only issue
+visits matched across all three treatments. The last Count stamps
+landed by +551 Count from the earliest possible BANK edge. Both
+dry arms left the whole DMEM guard interval intact and subsequently
+copied the expected payload when the untimed check consumed the
+staged descriptor. The active replay copied the same payload.
+
+| Register and gap in CPU clocks | SP_DRAM_ADDR store minus NOP | RD_LEN DMA minus SP_DRAM_ADDR store |
+| --- | --- | --- |
+| MI_VERSION, 1 | +9 / +8 / +9 | 0 / 0 / 0 |
+| VI_WIDTH and SP_DRAM_ADDR, 1 | +6 / +4 / +6 | +3 / +3 / +3 |
+| VI_WIDTH and SP_DRAM_ADDR, 11 | 0 / 0 / 0 | +3 / +3 / +3 |
+| VI_WIDTH and SP_DRAM_ADDR, 13 | 0 / 0 / 0 | +2 / 0 / +1 |
+
+Each triplet repeats across both Count halves. The earlier pinned
+ares a695 and Mupen m697 register packets replayed from their
+archived receipts. On the new ROMs the same builds preserve all
+setup, issue, value and terminal guards. They disagree on 252
+and 218 return clocks per order, respectively. Both measure zero
+DMA-minus-store on VI_WIDTH and SP_DRAM_ADDR at gaps 1 and 11.
+The address store already accounts for the early MI_VERSION delay
+within this fixture. The later external-port excess follows RD_LEN.
+
+The addressed request SHA-256 is
+`77acc2dfc1f8f68f763b832e90ca2d20cf26d75af6c5e63c7fdbe5116a8ae136`.
+[Scoped ROMs, raw captures and signed contrasts](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-launch-only-store-77acc2dfc1f8-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
