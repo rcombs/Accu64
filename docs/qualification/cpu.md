@@ -1816,6 +1816,33 @@ The 05 compact capture passed 30 phase-1 visits, and the normal
 matched all four archived mailboxes byte for byte.
 [Scoped ROMs, hardware captures and replay evidence](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-release-vs-busy-86ca4a6bd0a5-scoped/README.md>)
 
+## DVR1 second and third continuation edges
+
+The [#2680 continuation profiles](../memory.md#peripheral-return-at-the-second-and-third-sp-dma-parcels)
+passed in reciprocal orders with the stock 8 MiB ROM on the NTSC
+Expansion Pak console via SummerCart64 direct boot. The 256-byte
+sweeps pass 2,304 visits per order and the 384-byte sweeps pass
+2,160. The guarded DPC Count origin covers both Count halves at all
+three RCP phases. Gate BANK brackets span 416–434 Count ticks and
+overlap for matched cells. The fixed-PC issue replay verifies the
+tap gap. The audit checks cached instruction tags after closing.
+
+The peripheral delay starts at the same cuts where SP_DRAM_ADDR
+first exposes the next parcel. The delay ends nine gap clocks
+later on both SP_DRAM_ADDR and VI_WIDTH. Moving the second block
+to the opposing page changes the reported cursor by `0x780`.
+All matched return spans agree. Both lengths give the same
+second-parcel curve, and the third-parcel rising and falling edges
+move 28–29 clocks later. MI_VERSION matches its dry control in
+the sampled continuation windows.
+
+The 20, 08 and 0c holdouts match the parent console results. The
+compact 05 capture and normal #2680 dispatch pass. The current
+stock build has 96 overlay bytes available before the scope
+record. All four requested native replays on the earlier
+diagnostic parent ROMs match the archived mailboxes byte for byte.
+[Stock ROMs, receipts and phase pairs](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-continuation-edges-62a3f5001757-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
