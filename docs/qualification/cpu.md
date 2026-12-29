@@ -9728,3 +9728,72 @@ The Mupen replay manifest describes the runtime package because
 the archived source payload is separate from the executable bundle.
 
 [ROMs, captures and analysis](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-write-handback-45b7163d1305-scoped/README.md>)
+
+## SWP1 paired-store read admission
+
+[#4061 selectors 07–0a](../cpu.md#paired-stores-and-cpu-read-admission)
+keep the two SW slots adjacent and the two aligned 64-bit
+destinations distinct. The DPC-relative Count triplets validate
+all six opening residues. The saved rising RI BANK bracket
+matches the empty, two single-store and paired arms. The nine
+timed I-cache lines, read data, row primers, both destination
+words and the guards in both sinks pass the guest checks.
+The compact Default path continues to use the original SWR1
+single-store worker. Its raw compact capture passed all 810 visits
+and retained all six guarded Count openings. That guest run took
+155.128 ms. The unselected Default dispatch passed with a
+USB command-to-row time of 200.787 ms. The #4061/5 holdout passed
+all 1,860 visits and reproduced the archived SP_STATUS span matrix.
+
+Each full paired sweep takes 496–499 ms in the guest. A subset
+covering all four route classes at gap zero and a drained gap,
+with all six phases and the factorial controls, would require
+576 visits. Waiting for a fresh rising BANK on each visit
+would add at least 73 ms to the existing compact row. The paired
+sweeps therefore use explicit selectors.
+
+The initial nine-gap pilots established the occupied floors
+and showed that 48 cached ALUs were sufficient for the quiet
+control. Four direct SummerCart64 NTSC Expansion Pak cold boots
+passed 3,024 visits each. Reciprocal orders agree on every span,
+and all 504 read-port contrasts per sweep have intersecting
+BANK brackets. The dense grids include the first zero and the
+preceding clock for both successors, every route and every
+opening residue. All ALU-successor arms take 59 clocks with
+either, both, or no stores. The two Count halves agree.
+The table shows the first zero of the pair's read-minus-ALU excess after
+subtracting the corresponding empty-train excess.
+
+| First → second sink | Zero-gap excess, MI_VERSION / SP_STATUS | MI_VERSION first zero by RCP phase | SP_STATUS first zero by RCP phase |
+| --- | ---: | --- | --- |
+| DMEM → DMEM | 18 / 15 | 18 / 18 / 17 | 15 / 15 / 14 |
+| DMEM → RDRAM | 24 / 21 | 24 / 24 / 23 | 21 / 21 / 20 |
+| RDRAM → DMEM | 24 / 21 | 24 / 24 / 23 | 21 / 21 / 20 |
+| RDRAM → RDRAM | 30 / 27 | 30 / 30 / 29 | 27 / 27 / 26 |
+
+The zero-gap measurements use CPU clocks.
+The first-zero columns count cached ALUs after the second slot.
+With the later sink held fixed, switching the earlier SW from
+DMEM to RDRAM adds six clocks to the zero-gap read admission
+cost on both ports. The reciprocal mixed orders give identical
+paired spans at common gaps. The SP_STATUS first zero precedes
+MI_VERSION by three slots at every phase. A three-slot
+translation leaves one-clock residuals in parts of the occupied
+curves, where the isolated read depends on the successor phase.
+Of the 324 comparable translated cells per traversal, 192 agree
+and 66 each differ by +1 and −1 clock.
+The enclosing CPU timing leaves the outgoing command and
+data-bus handback edges unresolved.
+[VR4300 User’s Manual §§12.6–12.8](https://hack64.net/docs/VR43XX.pdf#page=307)
+
+Ares a649 and Mupen64Plus m648 reproduce every empty and single-store
+span, as well as the paired RDRAM-to-RDRAM span at every dense cut.
+Their paired spans miss 94 and 28 cells per same-sink traversal
+and 288 and 38 per mixed-sink traversal, respectively. All fixture
+checks pass. Ares has mixed-order errors of one to two clocks on
+both ports, with opposite signs in the two orders. Mupen64Plus
+returns two clocks early on 38 RDRAM-to-DMEM MI_VERSION visits
+per mixed sweep. Both versions match the archived single-store
+SP_STATUS holdout on its original ROM.
+
+[Exact ROMs, native replays, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-paired-store-release-52978312e397-scoped/README.md>)
