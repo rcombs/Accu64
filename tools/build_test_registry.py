@@ -12,9 +12,9 @@ import re
 import struct
 
 if __package__:
-    from .link_overlays import DESCRIPTOR_SIZE, ObjectFile, read_groups
+    from .link_overlays import DESCRIPTOR_SIZE, ObjectFile, catalog_symbols, read_groups
 else:
-    from link_overlays import DESCRIPTOR_SIZE, ObjectFile, read_groups
+    from link_overlays import DESCRIPTOR_SIZE, ObjectFile, catalog_symbols, read_groups
 
 TABLE_PREFIX = b".rodata.accu64.tests."
 ELF_SECTION = struct.Struct(">10I")
@@ -79,7 +79,7 @@ def batch_config(value, entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--overlay-groups", type=Path,
+    parser.add_argument("--overlay-groups", type=Path, required=True,
                         help="use generated resident catalogs for the listed overlays")
     parser.add_argument("--header", type=Path)
     parser.add_argument("--manifest", type=Path)
@@ -92,6 +92,8 @@ def main():
     args = parser.parse_args()
     try:
         entries = registry_entries(table for path in args.objects for table in test_tables(path))
+        metadata = metadata_manifest([ObjectFile(path) for path in args.objects])
+        symbols = catalog_symbols(metadata["tests"], read_groups(args.overlay_groups))
         if args.batch_config:
             ids = batch_config(args.skip_tests, entries)
             header = args.batch_config.with_suffix(".inc")
@@ -103,9 +105,6 @@ def main():
             packed = struct.pack(f">{len(ids)}H", *ids) + bytes(2 * (len(ids) % 2))
             if not blob.exists() or blob.read_bytes() != packed:
                 blob.write_bytes(packed)
-        metadata = metadata_manifest([ObjectFile(path) for path in args.objects])
-        overlays = {name.removeprefix("?") for tables in read_groups(args.overlay_groups).values()
-                    for name in tables} if args.overlay_groups else set()
         lines = [
             '    .section .rodata.accu_test_registry,"a",@progbits',
             "    .balign 4",
@@ -115,7 +114,7 @@ def main():
             "    .globl accu_test_registry_count",
             f"    .set accu_test_registry_count, {len(entries)}",
         ]
-        lines.extend(f"    .word {'accu_catalog_' if symbol in overlays else ''}{symbol} + {offset} # {test_id}"
+        lines.extend(f"    .word {symbols[symbol]} + {offset} # {test_id}"
                      for test_id, (symbol, offset) in entries)
         lines.extend(("    .word 0", "    .size accu_test_registry, . - accu_test_registry", "",
                       "    .globl accu_test_services", "accu_test_services:"))

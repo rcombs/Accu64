@@ -59,9 +59,10 @@ _Static_assert(RETURN_ARMS <= PATHS * ARMS &&
                MIR_LOCAL_SUFFIX == FRT_IMEM + 4 * (LOCAL_WORDS - SUFFIX_WORDS),
                "MIR1 fits the existing packet and caller without replacing the primer");
 
-extern const uint32_t mio_body[FRT_BODY_WORDS], mio_port[PORTS][2], mio_use[2];
-extern const uint32_t mir_prefix[PREFIX_WORDS], mir_redirect[1], mir_return[2];
-extern const uint32_t mir_hot[2], mir_local[2], mir_next[2];
+/* Unsized assembly labels keep overlay words out of GP-relative small data. */
+extern const uint32_t mio_body[FRT_BODY_WORDS], mio_port[PORTS][2], mio_use[];
+extern const uint32_t mir_prefix[PREFIX_WORDS], mir_redirect[], mir_return[];
+extern const uint32_t mir_hot[], mir_local[], mir_next[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const mi = (void *)0xa4300000u;
 
@@ -198,7 +199,7 @@ static void measure_return(struct row *r, const struct report *p)
     if (inline_tail) {
         body[5] = variant == NEXT_CASES ? 0 : *mir_redirect;
         body[6] = body[7] = body[8] = mio_use[0];
-        memcpy(body + 9, mir_return, sizeof mir_return);
+        memcpy(body + 9, mir_return, 2 * sizeof *mir_return);
     } else {
         for (unsigned i = 0; i < gap; ++i)
             body[5 + i] = mio_use[dependent && i == 0];
@@ -207,7 +208,7 @@ static void measure_return(struct row *r, const struct report *p)
         const unsigned trailing = GAPS - 1 - gap;
         for (unsigned i = 0; i < trailing; ++i)
             suffix[i] = mio_use[0];
-        memcpy(suffix + trailing, mir_return, sizeof mir_return);
+        memcpy(suffix + trailing, mir_return, 2 * sizeof *mir_return);
         memcpy(body + LOCAL_WORDS - SUFFIX_WORDS, suffix, sizeof suffix);
     }
 

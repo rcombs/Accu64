@@ -30,15 +30,19 @@ class ScopeMailboxTests(unittest.TestCase):
             reserve(rom)
 
     def test_configure_preserves_overlays_past_the_legacy_record(self):
-        rom = bytearray(0x801000)
-        rom[:4] = b"\x80\x37\x12\x40"
-        struct.pack_into(">4sI", rom, OVERLAY_OFFSET, b"A64O", 0x310000)
-        rom[CONFIG_OFFSET:CONFIG_OFFSET + 4] = b"data"
-        blank = reserve(rom)
-        scoped = configure(blank, 2461, 1)
-        self.assertEqual(selection(scoped), (2461, 1))
-        self.assertEqual(scoped[:-CONFIG.size], rom[:-CONFIG.size])
-        self.assertEqual(configure(scoped, 0, 0), blank)
+        for size in (0x801000, 0x1001000):
+            with self.subTest(size=size):
+                rom = bytearray(size)
+                rom[:4] = b"\x80\x37\x12\x40"
+                struct.pack_into(">4sI", rom, OVERLAY_OFFSET, b"A64O", size - OVERLAY_OFFSET - CONFIG.size)
+                for offset in (CONFIG_OFFSET, 0x800ff0):
+                    if offset < size - CONFIG.size:
+                        rom[offset:offset + 4] = b"data"
+                blank = reserve(rom)
+                scoped = configure(blank, 2461, 1)
+                self.assertEqual(selection(scoped), (2461, 1))
+                self.assertEqual(scoped[:-CONFIG.size], rom[:-CONFIG.size])
+                self.assertEqual(configure(scoped, 0, 0), blank)
 
     def test_extract_checks_publication_and_crc_but_retains_a_failing_result(self):
         raw = b"SDB2" + bytes(range(16))

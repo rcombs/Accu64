@@ -41,7 +41,8 @@ _Static_assert(ICACHE_INDEX(redirect_relocated) >= ICACHE_INDEX(redirect_body) +
                "Relocated helper and its sequential line use disjoint indices");
 
 extern const uint32_t icache_collision_body[], icache_collision_helper[], icache_collision_runner[];
-extern const uint32_t icache_collision_checkpoint[2];
+/* Unsized assembly labels keep overlay words out of GP-relative small data. */
+extern const uint32_t icache_collision_checkpoint[];
 struct observation {
     uint32_t start, returned, synced, value, helper_lines;
     uint32_t edge_lo, edge_hi, ri;

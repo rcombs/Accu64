@@ -351,11 +351,11 @@ static const struct accu_parameter_range ranges[] = {
     {SHORT_LINE, SHORT_LINE, 1, "SP read trains with a shorter refresh period"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
-static const struct accu_test_meta meta = {.parameters = &parameters};
+const struct accu_test_meta accu_meta_4012 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sp_word_read_train_tests) = {
     {ID, "sp.cpu-word-read-train (CPU clocks)", test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
-     .meta = &meta},
+     .meta = &accu_meta_4012},
     {0},
 };

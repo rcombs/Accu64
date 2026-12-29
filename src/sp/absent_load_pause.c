@@ -43,7 +43,8 @@ static volatile uint32_t *const installed = (void *)INSTALLED;
 static volatile uint32_t *const code = (void *)ALP_CODE;
 static bool restore_canary;
 extern const uint32_t alp_runner[], alp_alu_adjacent[], alp_alu_fourth[], alp_body_end[];
-extern const uint32_t alp_branch_dependent[], alp_branch_independent[], alp_sham[2];
+/* Unsized assembly labels keep overlay words out of GP-relative small data. */
+extern const uint32_t alp_branch_dependent[], alp_branch_independent[], alp_sham[];
 
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 #define RUNNER ACCU_SCRATCH(semantic_code)

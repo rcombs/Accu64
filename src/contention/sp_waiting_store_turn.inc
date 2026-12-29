@@ -426,10 +426,10 @@ static const struct accu_parameter_range swt_ranges[] = {
     {1, 1, 1, "Packet-turn sweep, forward and reverse"},
 };
 static const struct accu_parameters swt_parameters = {.ranges = swt_ranges, .range_count = 1};
-static const struct accu_test_meta swt_meta = {.parameters = &swt_parameters};
+const struct accu_test_meta accu_meta_2674 = {.parameters = &swt_parameters};
 
 ACCU_TEST_TABLE(accu_sp_waiting_store_tests) = {
     ACCU_EXPANSION_TEST(SWT_ID, "rsp.store.waiting-packet-turn [Count]", sp_waiting_store_turn,
-                        .meta = &swt_meta, .flags = ACCU_TEST_QUIET),
+                        .meta = &accu_meta_2674, .flags = ACCU_TEST_QUIET),
     {0},
 };

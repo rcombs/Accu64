@@ -524,9 +524,9 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {
     .ranges = ranges, .range_count = sizeof ranges / sizeof *ranges,
 };
-static const struct accu_test_meta meta = {.parameters = &parameters};
+const struct accu_test_meta accu_meta_2855 = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_vi_ri_cutoff_tests) = {
     {ID, "vi.ri-bank-sample-vs-cause (CPU clocks)", run, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
-     .meta = &meta},
+     .meta = &accu_meta_2855},
     {0},
 };

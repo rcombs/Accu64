@@ -13,8 +13,8 @@ N64_ROM_SAVETYPE := eeprom4k
 N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
 override N64_ROM_HEADER := build/accu64-ipl3.z64
-# Leave room for overlays after the fixed cartridge write probe.
-rom_payload_bytes := 8388608
+# An uncompressed ELF follows the overlays and needs a larger payload.
+rom_payload_bytes := $(if $(filter 0,$(N64_ROM_ELFCOMPRESS)),16777216,8388608)
 N64_TOOLFLAGS += --size $(rom_payload_bytes)B
 
 # Keep half a MiB for the SDK stack, framebuffers and runtime allocations.
@@ -307,6 +307,8 @@ build/ai_fifo_phase.o build/cache_probe_sustain.o build/rdp_startup.o build/rdp_
 build/build_id.inc: tools/build_id.py force-build-id
 	python3 tools/build_id.py . $@
 
+# The cold-scope record follows the payload size in both loaders and the ROM.
+build/accu64-ipl3.z64 build/boot_entry.o build/main.o build/test_overlay.o: build/elf_compression
 build/elf_compression: force-batch-config
 	@mkdir -p $(@D)
 	@printf '%s\n' $(call shell_quote,$(N64_ROM_ELFCOMPRESS)) > $@.tmp

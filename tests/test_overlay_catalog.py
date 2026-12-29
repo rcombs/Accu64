@@ -3,7 +3,8 @@ from collections import defaultdict
 import struct
 import unittest
 
-from tools.link_overlays import DESCRIPTOR_SIZE, Section, Symbol, generate
+from tools.link_overlays import (ACCU_TEST_RESIDENT, DESCRIPTOR_SIZE, Section, Symbol,
+                                 catalog_symbols, generate)
 from tools.build_test_registry import metadata_manifest
 
 
@@ -38,6 +39,31 @@ class FixtureObject:
 
 
 class OverlayCatalogTests(unittest.TestCase):
+    def test_unassigned_table_cannot_become_resident_by_omission(self):
+        with self.assertRaisesRegex(ValueError, "fixture_tests #42: no overlay assigned"):
+            generate([FixtureObject()], {})
+
+    def test_residency_requires_opt_in_on_every_row(self):
+        resident = dict(id=42, table="fixture_tests", flags=ACCU_TEST_RESIDENT | 7)
+        self.assertEqual(catalog_symbols([resident], {}), {"fixture_tests": "fixture_tests"})
+        with self.assertRaisesRegex(ValueError, "fixture_tests #43: no overlay assigned"):
+            catalog_symbols([resident, dict(resident, id=43, flags=7)], {})
+        with self.assertRaisesRegex(ValueError, "ACCU_TEST_RESIDENT conflicts with overlay sample"):
+            catalog_symbols([resident], {"sample": ["fixture_tests"]})
+
+    def test_optional_tables_have_one_owner_when_present(self):
+        rows = metadata_manifest([FixtureObject()])["tests"]
+        groups = {"sample": ["?absent", "?fixture_tests"]}
+        self.assertEqual(catalog_symbols(rows, groups), {"fixture_tests": "accu_catalog_fixture_tests"})
+        with self.assertRaisesRegex(ValueError, "fixture_tests: duplicate overlay assignment"):
+            catalog_symbols(rows, dict(groups, other=["fixture_tests"]))
+
+    def test_overlay_ids_leave_zero_for_resident_rows(self):
+        groups = {f"group{i}": [f"table{i}"] for i in range(255)}
+        self.assertEqual(catalog_symbols([], groups), {})
+        with self.assertRaisesRegex(ValueError, "overlay IDs"):
+            catalog_symbols([], dict(groups, extra=["overflow"]))
+
     def test_only_imported_catalogs_keep_terminators(self):
         obj = FixtureObject()
         groups = {"sample": ["fixture_tests"]}

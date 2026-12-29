@@ -22,6 +22,7 @@ SHF_WRITE = 1
 SHF_ALLOC = 2
 R_MIPS_32 = 2
 STB_GLOBAL = 1
+ACCU_TEST_RESIDENT = 1 << 16  # enum accu_test_flags in src/accu64.h
 
 
 class Section(NamedTuple):
@@ -109,6 +110,34 @@ def read_groups(path):
     return groups
 
 
+def catalog_symbols(rows, groups):
+    """Resolve registry targets only after every row has an explicit home."""
+    if len(groups) > 255:
+        raise ValueError("overlay IDs must fit in the descriptor's nonzero uint8_t range")
+    owners = {}
+    for group, names in groups.items():
+        for name in names:
+            table = name.removeprefix("?")
+            if table in owners:
+                raise ValueError(f"{table}: duplicate overlay assignment ({owners[table]}, {group})")
+            owners[table] = group
+
+    symbols = {}
+    for row in rows:
+        table = row["table"]
+        if row["flags"] & ACCU_TEST_RESIDENT:
+            if table in owners:
+                raise ValueError(f"{table} #{row['id']}: ACCU_TEST_RESIDENT conflicts with "
+                                 f"overlay {owners[table]}")
+            symbols[table] = table
+        else:
+            if table not in owners:
+                raise ValueError(f"{table} #{row['id']}: no overlay assigned; "
+                                 "add the table to linker/test_overlays.def")
+            symbols[table] = "accu_catalog_" + table
+    return symbols
+
+
 def section_order(member, rules=()):
     obj, index = member
     name = obj.names[index]
@@ -132,6 +161,7 @@ def section_order(member, rules=()):
 
 def generate(objects, groups):
     manifest = metadata_manifest(objects)
+    catalog_symbols(manifest["tests"], groups)
     contracts = []
     for row in manifest["tests"]:
         for contract in row["prefills"]:

@@ -17,7 +17,6 @@
 #include "refresh.h"
 #include "refresh_hw.h"
 #include "scratch_code.h"
-#include "test_overlay.h"
 
 #include <rdk.h>
 #include <string.h>
@@ -3579,19 +3578,9 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
     if (dma512_cached) {
         *result = dma512_verdict;
     } else {
-        /* Keep these result rows outside the timing-sensitive RDP overlay.
-         * Resolve #1038 for a standalone run or an observation that runs
-         * first in a shuffled batch. */
-        extern const struct accu_test accu_catalog_accu_rdp_end_issue_tests[];
-        const struct accu_test *test = accu_catalog_accu_rdp_end_issue_tests;
-        while (test->id && test->id != RSP_DMA_512_ID)
-            ++test;
-        accu_test_fn run = accu_overlay_test(test);
-        if (!run) {
-            accu_skip(result, ACCU_SKIP_OVERLAY);
-            return;
-        }
-        run(result);
+        /* Collect the DMA intervals here if this observation runs alone
+         * or precedes #1038 in a shuffled batch. */
+        short_dma_512(result);
     }
 
     uint32_t lower = UINT32_MAX, upper = 0;
