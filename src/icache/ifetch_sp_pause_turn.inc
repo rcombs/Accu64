@@ -9,6 +9,8 @@ enum {
     SMT_LEAD_FORWARD = 0xfa, SMT_LEAD_LAST = 0xff, SMT_LEAD_FIRST_AGE = 350,
     SMT_REDIRECT_FORWARD = 0x100, SMT_REDIRECT_DMEM = 0x102, SMT_STRAIGHT_DMEM = 0x104,
     SMT_REDIRECT_LAST = 0x105,
+    SMT_XOR_FORWARD = 0x106, SMT_XOR_LAST = 0x111,
+    SMT_XOR_FIRST_AGE = 386, SMT_XOR_STEP = 40, SMT_XOR_AGES = 42, SMT_XOR_ARMS = 6,
     SMT_FIRST_AGE = 416, SMT_AGE_STEP = 60, SMT_AGES = 66,
     SMT_STORE_FIRST = 10, SMT_STORE_SECOND = SMT_STORE_FIRST + 2,
     SMT_LOAD_FIRST = SMT_STORE_SECOND + 3, SMT_LOAD_SECOND = SMT_LOAD_FIRST + 1,
@@ -18,15 +20,17 @@ enum {
     SMT_ROWS = (SMT_AGES + SCR_PHASES) * SPP_ARMS * 2,
 };
 enum { SMT_STORES = 1, SMT_LOADS = 2 };
-extern const uint32_t smt_words[], smt_redirect_words[];
+extern const uint32_t smt_words[], smt_redirect_words[], smt_xor_words[];
 
 struct smt_body {
     bool late_loads;
     bool redirect, dmem;
+    bool xor_load, dependent;
     unsigned distance; /* Tight layout when nonzero, in instruction slots. */
 };
 
 _Static_assert((int)SMT_ROWS == (int)SPP_ROWS && SMT_STORE_FIRST > SPA_TAP_FIRST &&
+               2 * SMT_XOR_ARMS * (SMT_XOR_AGES + SCR_PHASES) == SMT_ROWS &&
                SMT_TIGHT_LOAD - SMT_TIGHT_GAPS > SPA_TAP_FIRST && SMT_TIGHT_LOAD < SMT_TAP_SECOND &&
                SMT_LOAD_SECOND + 1 < SMT_TAP_SECOND && SMT_TAP_SECOND < SPA_TERMINAL_SLOT &&
                SFI_IMEM + 8 < SMT_SOURCE - 4 && SMT_SOURCE + 8 < SCR_IMEM &&
@@ -39,6 +43,12 @@ static uint32_t smt_instruction(unsigned word, unsigned arm, struct smt_body bod
         return spm_words[0]; /* Both pairs use the same prepared SP base. */
     if (word == 3 || word == 4)
         return spl_words[word - 3];
+    if (body.xor_load) {
+        if (word == 5 || word == 6)
+            return smt_xor_words[word - 5];
+        if (word == SMT_TIGHT_LOAD + 1)
+            return smt_xor_words[2 + body.dependent];
+    }
     if (body.distance) {
         if (body.redirect && (word == SMT_BRANCH || word == SMT_TIGHT_LOAD - 1))
             return smt_redirect_words[word - SMT_BRANCH];
@@ -103,7 +113,8 @@ static void smt_verify(struct spp_row *out, struct spa_visit *r, unsigned arm, s
     /* SCR's absolute call leaves its two BANK slots free for the
        load results, written by the caller after the closing triplet. */
     const unsigned first = arm & SMT_LOADS ? scs_word(seed + 1) : 0x6211;
-    const unsigned second = (arm & SMT_LOADS) && !body.distance ? scs_word(6) : 0x6212;
+    const unsigned second = body.xor_load ? (scs_word(seed + 1) ^ SCR_PRIME_WORD) :
+                            (arm & SMT_LOADS) && !body.distance ? scs_word(6) : 0x6212;
     if (r->s.edge[0] != first || r->s.edge[1] != second)
         r->flags |= SCR_BAD_WORD;
     volatile const uint32_t *const code = (void *)SCR_IMEM;
@@ -180,12 +191,14 @@ static unsigned smt_tight_excess(int slot, unsigned arm, unsigned distance)
 static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
                       int64_t rate, unsigned arm, struct smt_body body)
 {
-    /* SRI1's quiet increments are additive. VR4300 UM §4.9 covers
-       the posted store and the intervening independent instructions. */
+    /* VR4300 UM §§4.3 and 4.9 cover the dependent load interlock and
+       posted store. STT1/SPU1 and the quiet SMT1 controls place the
+       extra three clocks on the adjacent store/load pair. */
     const unsigned pair_cost = (arm & SMT_STORES) * SMT_STORE_COST + (arm >> 1) * SMT_LOAD_COST;
+    const bool interlock = body.dependent && body.distance == 1 && arm == (SMT_STORES | SMT_LOADS);
     const int cost = (body.distance ? (int)pair_cost / 2 : (int)pair_cost) +
-                     (body.redirect ? SMT_REDIRECT_COST : 0);
-    spp_grade_body(r, g, edge, rate, cost, SMT_AGES, SMT_TAP_SECOND);
+                     (body.redirect ? SMT_REDIRECT_COST : 0) + (interlock ? 3 : 0);
+    spp_grade_body(r, g, edge, rate, cost, body.xor_load ? SMT_XOR_AGES : SMT_AGES, SMT_TAP_SECOND);
     if (r->flags || r->classification != SPA_CROSSING_CLASS)
         return;
 
@@ -206,7 +219,7 @@ static void smt_grade(struct spa_visit *r, const struct spa_clock *g, const stru
         }
         /* Use only the confirmed straight IMEM domain. Every legal slot
            in the closed BANK interval must require the same cost. */
-        if (body.redirect || body.dmem || first < SMT_TURN_FIRST_SLOT)
+        if (body.redirect || body.dmem || body.dependent || first < SMT_TURN_FIRST_SLOT)
             return;
         const unsigned predicted = smt_tight_excess(first, arm, body.distance);
         for (int slot = first + 1; slot <= last; ++slot)
@@ -235,7 +248,9 @@ static void smt_run(struct accu_result *result, unsigned profile)
     struct spp_packet *const p = &SPP_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
     const bool tight = profile >= SMT_TIGHT_FORWARD;
-    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = tight ? 5 : 2, .profile = profile, .groups = 1};
+    const bool xor_load = profile >= SMT_XOR_FORWARD;
+    p->header = (struct spa_header){.magic = SMT_MAGIC, .version = xor_load ? 7 : tight ? 5 : 2,
+                                    .profile = profile, .groups = 1};
     if (!spa_prepare(result, &p->header, spp_capture))
         return;
 
@@ -245,32 +260,44 @@ static void smt_run(struct accu_result *result, unsigned profile)
         p->header.flags |= g->flags;
         return;
     }
-    const bool new_geometry = profile >= SMT_REDIRECT_FORWARD;
+    const bool new_geometry = profile >= SMT_REDIRECT_FORWARD && profile <= SMT_REDIRECT_LAST;
     const bool leading = profile >= SMT_LEAD_FORWARD && profile <= SMT_LEAD_LAST;
     const bool late_loads = !tight && profile >= SMT_LATE_FORWARD;
-    const unsigned first_profile = new_geometry ? SMT_REDIRECT_FORWARD : leading ? SMT_LEAD_FORWARD :
+    const unsigned first_profile = xor_load ? SMT_XOR_FORWARD :
+                                   new_geometry ? SMT_REDIRECT_FORWARD : leading ? SMT_LEAD_FORWARD :
                                    tight ? SMT_TIGHT_FORWARD : late_loads ? SMT_LATE_FORWARD : SMT_FORWARD;
     const unsigned index = profile - first_profile;
-    const struct smt_body body = {
+    struct smt_body body = {
         .late_loads = late_loads,
         .redirect = new_geometry && profile < SMT_STRAIGHT_DMEM,
         .dmem = new_geometry && profile >= SMT_REDIRECT_DMEM,
-        .distance = new_geometry ? 2 : tight ? 1 + index / 2 % SMT_TIGHT_GAPS : 0,
+        .xor_load = xor_load,
+        .distance = xor_load ? 1 + index / 2 % 2 :
+                    new_geometry ? 2 : tight ? 1 + index / 2 % SMT_TIGHT_GAPS : 0,
     };
-    const unsigned panel = new_geometry ? 0 : tight ? index / (2 * SMT_TIGHT_GAPS) : index / 2;
-    const unsigned base_age = leading ? SMT_LEAD_FIRST_AGE : tight ? SMT_TIGHT_FIRST_AGE :
+    const unsigned panel = xor_load ? index / 4 : new_geometry ? 0 :
+                           tight ? index / (2 * SMT_TIGHT_GAPS) : index / 2;
+    const unsigned base_age = xor_load ? SMT_XOR_FIRST_AGE :
+                              leading ? SMT_LEAD_FIRST_AGE : tight ? SMT_TIGHT_FIRST_AGE :
                               late_loads ? SMT_LATE_FIRST_AGE : SMT_FIRST_AGE;
-    const unsigned first_age = base_age + panel * SMT_AGE_STEP;
+    const unsigned first_age = base_age + panel * (xor_load ? SMT_XOR_STEP : SMT_AGE_STEP);
     const bool reverse = index & 1;
+    const unsigned ages = xor_load ? SMT_XOR_AGES : SMT_AGES;
+    const unsigned arms = xor_load ? SMT_XOR_ARMS : SPP_ARMS;
+    /* The no-LW arms share the independent XOR. Each LW arm gets
+       successive independent and dependent visits at the same age. */
+    static const uint8_t xor_arms[SMT_XOR_ARMS] = {0, 1, 2, 2, 3, 3};
     const int64_t rate = spa_rate(g);
     struct local_bound edge = local_project(&SPP_FIT, spa_line(g, TICKS_READ(), rate));
     for (unsigned i = 0; i < SMT_ROWS; ++i) {
         const unsigned order = reverse ? SMT_ROWS - 1 - i : i;
-        const unsigned arm = order / 2 % SPP_ARMS;
+        const unsigned treatment = order / 2 % arms;
+        const unsigned arm = xor_load ? xor_arms[treatment] : treatment;
+        body.dependent = xor_load && treatment >= 2 && (treatment & 1);
         struct spa_visit *const r = &SPP_WORK;
-        *r = (struct spa_visit){.slot = order / (2 * SPP_ARMS), .automatic = !(order & 1)};
+        *r = (struct spa_visit){.slot = order / (2 * arms), .automatic = !(order & 1)};
         r->phase = r->slot % SCR_PHASES;
-        const unsigned age = r->slot < SMT_AGES ? first_age + r->slot : SPM_QUIET_AGE;
+        const unsigned age = r->slot < ages ? first_age + r->slot : SPM_QUIET_AGE;
         struct spp_row *const out = &p->rows[g->visits++];
         smt_stage(arm, body);
         for (unsigned j = 0; j < 2; ++j)

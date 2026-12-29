@@ -163,6 +163,13 @@ smt_redirect_words:
 1:
     lw      $s4,SMT_DMEM_SOURCE & 0xffff($t2)
 
+    .globl smt_xor_words
+smt_xor_words:
+    lui     $t1,SMT_XOR_INPUT>>16
+    ori     $t1,$t1,SMT_XOR_INPUT&0xffff
+    xor     $s5,$t1,$s6         /* Same value without a load-use dependency. */
+    xor     $s5,$s4,$s6         /* Immediate use after the same LW. */
+
     .balign 32
     .globl cwh_body, cwh_ops
 cwh_body:

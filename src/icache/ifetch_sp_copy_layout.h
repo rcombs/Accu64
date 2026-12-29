@@ -32,6 +32,7 @@
 
 #define SMT_SOURCE 0xa4001600
 #define SMT_DMEM_SOURCE 0xa4000600
+#define SMT_XOR_INPUT   0x5f210655 /* scs_word(5), staged at SMT_SOURCE */
 #define SMT_SECOND_DATA 0x6a71
 
 #define CWH_COUNT_SLOT 5

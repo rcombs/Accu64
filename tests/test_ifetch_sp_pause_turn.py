@@ -2,7 +2,8 @@
 
 import unittest
 
-from check_ifetch_sp_pause_turn import tight_comparisons, tight_prediction, tight_slot_cost
+from check_ifetch_sp_pause_turn import (tight_comparisons, tight_prediction, tight_slot_cost,
+                                       xor_comparisons, xor_predictions)
 
 
 def visit(arm, age, phase, edge, excess):
@@ -24,6 +25,27 @@ class TightSmt(unittest.TestCase):
     def test_next_ordinary_turn_starts_after_the_restore_slot(self):
         self.assertEqual([tight_slot_cost(k, 1, 2) for k in (56, 57, 58, 59, 60)], [0, 0, 3, 3, 0])
         self.assertEqual([tight_slot_cost(k, 1, 3) for k in (62, 63, 64, 65, 66)], [0, 0, 3, 3, 0])
+
+    def test_consumer_predictions_keep_the_first_and_late_hypotheses_distinct(self):
+        self.assertEqual(xor_predictions((20, 20)), {
+            "unchanged": [6], "second-turn": [6], "both-turns": [3],
+        })
+        self.assertEqual(xor_predictions((46, 48)), {
+            "unchanged": [0, 6], "second-turn": [3, 6], "both-turns": [3, 6],
+        })
+
+    def test_paired_consumer_matches_use_the_whole_normalized_aperture(self):
+        rows = [dict(visit(3, 459, 0, edge, cost), slot=33, dependent=dep)
+                for edge, cost, dep in ((("918", "918"), 6, False), (("918", "919"), 3, True))]
+        packet = dict(version=6, profile=0x106, intervening_alus=0, reverse=False, group=dict(rows=rows))
+        pair, = xor_comparisons([packet])["pairs"]
+        self.assertEqual(pair["common_edge_cpu_clocks"], ["459", "459"])
+        self.assertEqual(pair["slots"], [(46, 46), (46, 47)])
+        self.assertIsNone(pair["signed_excess"])
+        rows[1]["edge_half_cpu_clocks"] = ("918", "918")
+        pair, = xor_comparisons([packet])["pairs"]
+        self.assertEqual(pair["closed_slot"], 46)
+        self.assertEqual(pair["signed_excess"], -3)
 
     def compare(self, load_edge):
         rows = [
