@@ -2,6 +2,7 @@ enum { MWB_ID = 2680, MWB_MAGIC = 0x4d574231 }; /* MWB1 */
 enum { DVR_FORWARD = 3, DVR_REVERSE = 4, DVR_COMPACT_SCOPE = 5, DVR_HIT_FORWARD = 6, DVR_HIT_REVERSE = 7 };
 enum { DVR_PUBLICATION_FORWARD = 8, DVR_PUBLICATION_REVERSE = 9 };
 enum { MWR_FORWARD = 10, MWR_REVERSE = 11 };
+enum { DVR_RELEASE_FORWARD = 0x0c, DVR_RELEASE_REVERSE = 0x0d };
 static void dvr_run(struct accu_result *result, unsigned profile);
 static void dvr_publication_run(struct accu_result *result, unsigned profile);
 static bool dvr_default(struct accu_result *result);
@@ -324,7 +325,8 @@ static void mwb_run(struct accu_result *result)
         mwr_run(result, profile);
         return;
     }
-    if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE) {
+    if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE ||
+        profile == DVR_RELEASE_FORWARD || profile == DVR_RELEASE_REVERSE) {
         dvr_publication_run(result, profile);
         return;
     }
@@ -398,6 +400,7 @@ static const struct accu_parameter_range mwb_ranges[] = {
     {DVR_HIT_FORWARD, DVR_HIT_REVERSE, 1, "Hit Writeback D and SP lead"},
     {DVR_PUBLICATION_FORWARD, DVR_PUBLICATION_REVERSE, 1, "SP cursor and payload"},
     {MWR_FORWARD, MWR_REVERSE, 1, "Writeback return paths"},
+    {DVR_RELEASE_FORWARD, DVR_RELEASE_REVERSE, 1, "SP local memory and DMA BUSY release"},
 };
 static const struct accu_parameters mwb_parameters = {
     .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,

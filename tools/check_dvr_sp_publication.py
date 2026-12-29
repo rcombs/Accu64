@@ -17,8 +17,13 @@ GAPS = (*range(1, 17), 20, 24, 32, 40, 64, 96, 160)
 LONG_GAPS = (*range(1, 17), 20, 21, 22, 23, 24, 64, 96)
 DRY = (1, 16, 64)
 OTHER = (1, 2, 16)
+RELEASE_GAPS = ((1, *range(43, 57), 160), (1, *range(70, 81), 160),
+                (1, *range(43, 52), 160), (1, *range(70, 81), 160),
+                (1, *range(49, 57), 160))
 SHAPES = ("dry-128", "dry-256", "dma-128", "dma-256", "other-page-128")
 TAPS = ("dram", "mem", "busy", "rd-len", "first", "last", "issue-cut")
+ALL_TAPS = (*TAPS, "status", "imem")
+RELEASE_TAPS = (2, 7, 4, 5, 8, 6)
 FIELDS = """shape gap phase tap flags edge_lo edge_hi ri gate0 gate1 gate2 offer0 offer1
             close0 close1 close2 value prime issue read_clocks before_len end_status end_dram
             end_mem end_len end_ri drain_lo drain_hi""".split()
@@ -40,6 +45,12 @@ def stamp_offsets(r):
     return offer, close
 
 
+def grid(version):
+    if version == 6:
+        return RELEASE_GAPS, RELEASE_TAPS
+    return (DRY, DRY, GAPS, LONG_GAPS if version == 5 else GAPS, OTHER), tuple(range(len(TAPS)))
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -50,13 +61,15 @@ def decode(data):
     (magic, version, stride, profile, count, expected, flags, ticks, origin, pc, source, local,
      other_source, gate_pc, max_bytes, _) = h[:16]
     if (magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, 256) or (
-            version not in (4, 5) or profile not in (8, 9)):
+            version not in (4, 5, 6) or profile not in ((12, 13) if version == 6 else (8, 9))):
         raise ValueError("unknown DVR1 SP publication layout")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (2680, profile, 0):
         raise ValueError("DVR1 SP publication selection mismatch")
-    schedule = [(shape, *cell) for shape, gaps in enumerate((DRY, DRY, GAPS, LONG_GAPS if version == 5 else GAPS, OTHER))
-                for cell in product(gaps, range(6), range(len(TAPS)))]
-    if profile == 9:
+    cuts, taps = grid(version)
+    reverse = profile in (9, 13)
+    schedule = [(shape, *cell) for shape, gaps in enumerate(cuts)
+                for cell in product(gaps, range(6), taps)]
+    if reverse:
         schedule.reverse()
     if expected != len(schedule) or count > expected or len(data) != HEADER.size + count * stride:
         raise ValueError("DVR1 SP publication schedule size mismatch")
@@ -66,10 +79,10 @@ def decode(data):
         if words[:4] != schedule[i]:
             raise ValueError(f"unexpected DVR1 SP publication visit at row {i}")
         r = dict(zip(FIELDS, words, strict=True))
-        if version == 5:
+        if version >= 5:
             r["before_dram"], r["before_mem"] = r.pop("drain_lo"), r.pop("drain_hi")
         ages = [elapsed(r["gate2"], r[k]) for k in ("edge_hi", "edge_lo")]
-        r.update(shape=SHAPES[r["shape"]], tap=TAPS[r["tap"]], age=ages,
+        r.update(shape=SHAPES[r["shape"]], tap=ALL_TAPS[r["tap"]], age=ages,
                  stamp_offsets=stamp_offsets(r))
         r["observed"] = (r["value"] - (r.get("before_dram", source) if r["shape"].startswith("dry") else source)
                          if r["tap"] == "dram" else
@@ -80,9 +93,9 @@ def decode(data):
         rows.append(r)
 
     if not flags:
-        for i in range(0, len(rows), len(TAPS)):
-            group = rows[i:i + len(TAPS)]
-            cut = group[0 if profile == 9 else -1]
+        for i in range(0, len(rows), len(taps)):
+            group = rows[i:i + len(taps)]
+            cut = group[0 if reverse else -1]
             offer, close = cut["stamp_offsets"]
             issue = close - offer - 2
             if elapsed(cut["close0"], cut["value"]) != 1 or any(r["issue"] != issue or
@@ -90,7 +103,56 @@ def decode(data):
                 raise ValueError(f"DVR1 issue/return reconstruction mismatch at row {i}")
     return dict(id=2680, version=version, profile=profile, expected=expected, complete=count, flags=flags,
                 elapsed=ticks, origin=origin, read_pc=pc, gate_pc=gate_pc, source=source, local=local,
-                other_source=other_source, bus=h[16:], mailbox=mailbox, rows=rows)
+                other_source=other_source, bus=h[16:], mailbox=mailbox, rows=rows,
+                **({"idle_status": h[15]} if version == 6 else {}))
+
+
+def release_edges(packet):
+    """Find the first sampled timing change and the first sustained dry timing."""
+    rows = {(r["shape"], r["gap"], r["phase"], r["tap"]): r for r in packet["rows"]}
+    edges = []
+    for shape, dry, cuts in zip(SHAPES[2:], ("dry-128", "dry-256", "dry-128"), RELEASE_GAPS[2:], strict=True):
+        for phase in range(6):
+            for tap_id in RELEASE_TAPS[:-1]:
+                tap = ALL_TAPS[tap_id]
+                pairs = []
+                for gap in cuts:
+                    active = rows.get((shape, gap, phase, tap))
+                    control = rows.get((dry, gap, phase, tap))
+                    if active is None or control is None:
+                        continue
+                    overlap = (not (active["flags"] or control["flags"]) and active["ri"] == control["ri"] and
+                               max(active["age"][0], control["age"][0]) <= min(active["age"][1], control["age"][1]))
+                    value = active["value"]
+                    busy = bool(value & 4) if tap == "status" else bool(value) if tap == "busy" else None
+                    pairs.append(dict(gap=gap, matched=overlap, value=value, dry_value=control["value"],
+                                      clocks=active["read_clocks"], dry_clocks=control["read_clocks"],
+                                      delta=active["read_clocks"] - control["read_clocks"], busy=busy))
+                if len(pairs) != len(cuts) or not all(p["matched"] for p in pairs):
+                    edges.append(dict(shape=shape, phase=phase, tap=tap, pairs=pairs, matched=False))
+                    continue
+                first_changed = next((p["gap"] for p in pairs if p["delta"]), None)
+                last_changed = max((i for i, p in enumerate(pairs) if p["delta"]), default=-1)
+                last_busy = max((i for i, p in enumerate(pairs) if p["busy"]), default=-1)
+                settled = pairs[last_changed + 1]["gap"] if last_changed + 1 < len(pairs) else None
+                idle = (pairs[last_busy + 1]["gap"] if tap in ("busy", "status") and last_busy + 1 < len(pairs)
+                        else None)
+                edges.append(dict(shape=shape, phase=phase, tap=tap, pairs=pairs, matched=True,
+                                  first_changed=first_changed, first_settled=settled, first_idle=idle))
+    return edges
+
+
+def check_release_reciprocal(forward, reverse):
+    if (forward["profile"], reverse["profile"]) != (12, 13):
+        raise ValueError("Expected DVR1 release selectors 0c and 0d")
+    if (forward["complete"], reverse["complete"]) != (forward["expected"], reverse["expected"]):
+        raise ValueError("Incomplete DVR1 release traversal")
+    fields = ("shape", "gap", "phase", "tap", "issue", "read_clocks", "prime", "ri", "end_status")
+    for a, b in zip(forward["rows"], reversed(reverse["rows"]), strict=True):
+        if (any(a[k] != b[k] for k in fields) or (a["tap"] != "issue-cut" and a["value"] != b["value"]) or
+                max(a["age"][0], b["age"][0]) > min(a["age"][1], b["age"][1])):
+            case = tuple(a[k] for k in fields[:4])
+            raise ValueError(f"DVR1 reciprocal release mismatch at {case}")
 
 
 def summary(packet):
@@ -109,21 +171,28 @@ def summary(packet):
 
     print(f'#{packet["id"]}/{packet["profile"]}: {packet["complete"]}/{packet["expected"]}, flags {packet["flags"]:#x}, '
           f'DPC origin {packet["origin"]:#x}, tap {packet["read_pc"]:#x}')
-    print("shape             gap  issue   DRAM+ (clocks)       MEM+ (clocks)        BUSY (clocks)       "
-          "RD_LEN (clocks)       first (clocks)         last (clocks)")
-    for shape, gaps in zip(SHAPES, (DRY, DRY, GAPS, LONG_GAPS if packet["version"] == 5 else GAPS, OTHER), strict=True):
+    cuts, taps = grid(packet["version"])
+    names = [ALL_TAPS[tap] for tap in taps[:-1]]
+    print("shape             gap  issue   " + " ".join(f"{name + ' (clocks)':<21}" for name in names))
+    for shape, gaps in zip(SHAPES, cuts, strict=True):
         for gap in gaps:
             cut = grouped[shape, gap, "issue-cut"]
             if not cut:
                 continue
             cells = []
-            for tap in TAPS[:-1]:
+            for tap in names:
                 rows = grouped[shape, gap, tap]
-                value = band((r["observed"] for r in rows), tap in ("rd-len", "first", "last"))
+                value = band((r["observed"] for r in rows), tap in ("rd-len", "first", "last", "status", "imem"))
                 clocks = band(r["read_clocks"] for r in rows)
                 cells.append(f"{value} ({clocks})")
             issue = band(r["issue"] for r in cut)
             print(f"{shape:<16} {gap:4} {issue:>6}   " + " ".join(f"{value:<21}" for value in cells))
+    if packet["version"] == 6:
+        print("shape            phase tap     changed  settled  idle")
+        for edge in packet["edges"]:
+            cut = [str(edge.get(k)) if edge.get(k) is not None else "-"
+                   for k in ("first_changed", "first_settled", "first_idle")]
+            print(f"{edge['shape']:<16} {edge['phase']:5} {edge['tap']:<6}  " + "  ".join(f"{n:>7}" for n in cut))
 
 
 def main():
@@ -131,15 +200,21 @@ def main():
     parser.add_argument("packet", type=Path)
     parser.add_argument("--json", action="store_true", help="include the raw per-phase rows")
     parser.add_argument("--check", action="store_true", help="require a complete passing console result")
+    parser.add_argument("--reciprocal", type=Path, metavar="REVERSE", help="compare with release selector 0d")
     args = parser.parse_args()
     try:
         packet = decode(args.packet.read_bytes())
+        if packet["version"] == 6:
+            packet["edges"] = release_edges(packet)
+        if args.reciprocal:
+            check_release_reciprocal(packet, decode(args.reciprocal.read_bytes()))
         if args.json:
             print(json.dumps(packet, indent=2))
         else:
             summary(packet)
         mailbox = packet["mailbox"]
         if args.check and (packet["flags"] or packet["expected"] != packet["complete"] or
+                           any(not row["matched"] for row in packet.get("edges", ())) or
                            (mailbox and not passing_result(mailbox["result"]))):
             raise ValueError("DVR1 SP publication did not pass")
     except (OSError, ValueError) as error:
