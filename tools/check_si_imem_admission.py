@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Decode the #559 halted-IMEM first PIF slot and recovery capture."""
+
+import argparse
+import json
+from pathlib import Path
+from struct import Struct
+
+from check_pi_read_admission import passing_result
+from scope_mailbox import decode as decode_mailbox
+
+HEADER = Struct(">8I")
+WITNESS = Struct(">26I")
+META = Struct(">20I")
+LIVE = Struct(">188I")
+TIMING = Struct(">7I")
+STRIDES = {1: META.size + LIVE.size, 2: META.size + LIVE.size + TIMING.size}
+MODULO = 2**32
+MAGIC = b"IFA1"
+ARMS = ("cached", "imem", "imem_sham")
+BUS = ("si", "mi", "dram", "mask", "ri", "busy", "sp_pc")
+
+
+def half(taps):
+    lead, follow, last = taps
+    drift = (follow - lead) % MODULO
+    return drift - 1 if drift in (1, 2) and (last - lead) % MODULO == 3 else None
+
+
+def clocks(start, end):
+    a, b = half(start), half(end)
+    if a is None or b is None:
+        return None
+    return 2 * ((end[0] - start[0]) % MODULO) + b - a
+
+
+def decode(raw):
+    mailbox = None
+    if raw[:4] != MAGIC:
+        mailbox, raw = decode_mailbox(raw)
+        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (559, 0, "IFA1"):
+            raise ValueError("Expected a #559 IFA1 mailbox")
+
+    magic, version, profile, stride, count, flags, elapsed, htotal = HEADER.unpack_from(raw)
+    start = HEADER.size + 128 + WITNESS.size
+    if (magic != int.from_bytes(MAGIC, "big") or stride != STRIDES.get(version) or
+            profile not in (0x1A0, 0x1A4) or len(raw) != start + count * stride or
+            mailbox and mailbox["parameter"] != profile):
+        raise ValueError("Invalid IFA1 layout")
+    pif = Struct(">32I").unpack_from(raw, HEADER.size)
+    witness = WITNESS.unpack_from(raw, HEADER.size + 128)
+    rows = []
+    for i in range(count):
+        offset = start + i * stride
+        arm, position, age, error, failure, phase, *bus = META.unpack_from(raw, offset)
+        payload, steps, history, ri, paused, pause, resume, origin, *words = LIVE.unpack_from(raw, offset + META.size)
+        bank_lo, bank_old, bank_next, bank_hi, bank_new, store_close, tag_before, tag_after, entry, use, pc, _ = words[168:]
+        guards = [dict(close=words[4 * j:4 * j + 3], data=words[4 * j + 3])
+                  for j in ((steps + k + 1) % 32 for k in range(32))]
+        reference = guards[-1]["close"]
+        samples = []
+        for j in range(5):
+            op0, op1, op2, cl0, cl1, cl2, value, _ = words[128 + 8 * j:136 + 8 * j]
+            opened, closed = (op0, op1, op2), (cl0, cl1, cl2)
+            samples.append(dict(open=opened, close=closed, value=value,
+                                relative_open=clocks(reference, opened), relative_close=clocks(reference, closed),
+                                opening_half=half(opened), closing_half=half(closed),
+                                duration=clocks(opened, closed)))
+        cpu_entry, scored_reference_slot, *expected = (
+            TIMING.unpack_from(raw, offset + META.size + LIVE.size) if version == 2 else (None, None)
+        )
+        rows.append(dict(visit=i, arm=ARMS[arm], position=position, target_age=age, error=error,
+                         flags=failure, phase=phase, steps=steps, history=f"{history:07x}",
+                         reference_slot=(2 * ((reference[0] - origin) % MODULO % 3) + (half(reference) or 0)) % 3,
+                         bus_before=dict(zip(BUS, bus[:7], strict=True)),
+                         bus_after=dict(zip(BUS, bus[7:], strict=True)),
+                         ri=(ri, paused), bank=(bank_lo, bank_next, bank_hi, bank_old, bank_new),
+                         pause_store=(pause, store_close), resume=resume, payload=payload, use=use,
+                         tags=(tag_before, tag_after), pc=pc, entry=entry,
+                         entry_cpu_age=cpu_entry, scored_reference_slot=scored_reference_slot,
+                         expected_close_clocks=expected,
+                         worker_entry_count_from_open=(entry - samples[0]["open"][0]) % MODULO,
+                         guards=guards, samples=samples))
+    return dict(profile=profile, version=version, flags=flags, elapsed_count=elapsed, htotal=htotal, count=count,
+                pif=(pif[:16], pif[16:]), witness=witness, mailbox=mailbox, rows=rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", type=Path)
+    parser.add_argument("--raw", action="store_true", help="Retain partial and failed acquisitions")
+    args = parser.parse_args()
+    try:
+        result = decode(args.packet.read_bytes())
+        if not args.raw and (result["flags"] or not result["count"] or
+                             result["mailbox"] and not passing_result(result["mailbox"]["result"])):
+            raise ValueError("IFA1 acquisition or grade failed")
+        print(json.dumps(result, indent=2))
+    except (ValueError, IndexError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

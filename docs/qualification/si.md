@@ -4127,6 +4127,65 @@ The original forward ROM SHA-256
 `27e417a7225e72f1d27ad3010dbb7813f15a084168d7e7f1caaf8afbb28339ef`
 identifies the scoped archive and exact native replays.
 
+## IFA1 absolute first PIF slot from halted IMEM
+
+`RUN 559 1a0` and `RUN 559 1a4` cross both DLH1 histories
+at positions 75 and 76 with a cached LW, an IMEM LW and a
+register-copy sham in opposite orders. The PFR1 IMEM worker stays
+at `0xa4001200`, its cached counterpart at `0x8020f380`, and the
+warmed return at `0x8020f180`. The same dependent OR consumes
+the ordinary data word at `0xbfc007c8`. The dispatch Count triplet,
+the worker's entry Count and the closing triplet are retained
+separately. The single worker-entry stamp is checked against the
+launch timing measured with the dry worker. Count half decoding
+uses the VR4300 Count increment and the dependent-use boundary uses
+the integer load interlock. See the
+[VR4300 User’s Manual, §§4.6.5, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf).
+
+The DPC phase witness comes before warming. Two consecutive PIF
+guard replies bracket a BANK change with VI stopped and H_SYNC set
+to 2047. The sampler checks that the bounded refresh-disable store
+fits after settling and before the next opportunity. It holds
+refresh paused for the sampled replies and restores it before
+checking the SI, SP, PIF and cache controls. No RI reads occur
+between measured replies. The local PIF history is rebuilt from
+the retained 32 dependent-use closes. The last guard reply is the
+time origin of the five measured closes.
+
+The CPU advances the dispatch opening one CPU clock at a time.
+The cached worker starts 16 CPU clocks later. The IMEM worker
+takes 101–103 clocks as the opening rotates through the measured
+RCP phases. The sham closes 63 clocks after worker entry.
+Several dispatch openings can reach the same IMEM entry. The
+adjacent unblocked slot accepts a worker entry through +1019
+CPU clocks in the resolved phases. The cached worker reaches
++1019 and +1020. The IMEM worker steps across this cutoff in
+three clocks. The blocked and later unblocked position-76
+controls reach the same first eligible position 81.
+
+The guest chooses the first eligible serial slot from the measured
+history and realized worker-entry phase, then checks the first
+absolute close and all four recovery closes against that path.
+The first IMEM close uses the corresponding PFR1 dependent-return
+offset. The absolute active IMEM vector at an unqualified reference
+slot and the post-sham recovery remain observations. The decoder
+retains their raw stamps. The scope runs on demand.
+
+~~~sh
+python3 -B tools/check_si_imem_admission.py mailbox.bin
+~~~
+
+Both direct-SC64 boots passed all 102 visits. At reference slot 2
+the IMEM dispatch crosses at +916/+917 CPU clocks, realizing
+worker entry +1017/+1020 and first close +3036/+3132. The cached
+dispatch crosses at +1003/+1004 and closes at +2978/+3074.
+Both first-close shifts are 96 CPU clocks. The physical slot-0
+fine scout observed the IMEM crossover at dispatch +918/+919,
+entry +1019/+1022 and close +3035/+3131. The verified reference
+ares replay of the final ROM matched that slot-0 path.
+The ROM, raw packets, capture guards and archived scouts are
+in `Accu64Validation/runs/si-imem-first-read-slot-797aa668fdcc-scoped`.
+
 ## SPG1 command-free packet service and a short SP request
 
 Test 4030 parameters `01` and `02` passed 304/304 visits on

@@ -1,0 +1,29 @@
+#ifndef ACCU64_SI_IMEM_ADMISSION_LAYOUT_H
+#define ACCU64_SI_IMEM_ADMISSION_LAYOUT_H
+
+#include "si_direct_lw_history_layout.h"
+#include "si_pif_fetch_layout.h"
+
+#define IFA_FORWARD 0x1a0
+#define IFA_REVERSE 0x1a4
+#define IFA_CODE (DLH_CODE + 0x12000)
+#define IFA_LIVE (DLH_LIVE + 0x10000)
+#define IFA_DISPATCH (PFR_CALLER + 0x140)
+#define IFA_RETURN_PC (PFR_CALLER + 0x180)
+#define IFA_CACHED (PFR_CALLER + PFR_WORKER_OFF)
+
+#define IFA_BANK (DLH_LIVE_BYTES + 0)
+#define IFA_BANK_NOW (DLH_LIVE_BYTES + 8)
+#define IFA_STORE_CLOSE (DLH_LIVE_BYTES + 20)
+#define IFA_TAG_BEFORE (DLH_LIVE_BYTES + 24)
+#define IFA_TAG_AFTER (DLH_LIVE_BYTES + 28)
+#define IFA_ENTRY (DLH_LIVE_BYTES + 32)
+#define IFA_USE (DLH_LIVE_BYTES + 36)
+#define IFA_WORKER (DLH_LIVE_BYTES + 40)
+#define IFA_LIVE_BYTES (DLH_LIVE_BYTES + 48)
+#define IFA_LIMIT 32760
+#define IFA_BANK_SETTLE 104
+#define IFA_BANK_DEADLINE 1744
+#define IFA_BANK_ERROR 5
+
+#endif

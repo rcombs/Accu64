@@ -76,6 +76,33 @@ static DLH_TEXT bool dlh_quiet(const struct dlh_bus *b)
            !(b->mi & MI_SI) && (b->ri & DLH_RI_ENABLE);
 }
 
+static DLH_TEXT const uint32_t *dlh_reference(const struct dlh_live *t, unsigned entry)
+{
+    if (t->steps < DLH_GUARDS - 1)
+        return NULL;
+
+    /* Rebuild the signature from the retained ring, oldest to newest. */
+    uint32_t history = 0;
+    const struct dlh_guard *previous = &t->guard[(t->steps + 1) % DLH_GUARDS];
+    if (!puc_taps(previous->close) || previous->data != t->payload)
+        return NULL;
+    for (unsigned i = 2; i <= DLH_GUARDS; ++i) {
+        const struct dlh_guard *const g = &t->guard[(t->steps + i) % DLH_GUARDS];
+        const uint32_t ticks = g->close[0] - previous->close[0];
+        const unsigned periods = (ticks + DLH_PERIOD / 4) / (DLH_PERIOD / 2);
+        if (!puc_taps(g->close) || g->data != t->payload || periods < 31 || periods > 33 ||
+            ticks - periods * (DLH_PERIOD / 2) + 2 > 4)
+            return NULL;
+        history = (history << (periods - 30)) | ((1u << (periods - 31)) - 1);
+        previous = g;
+    }
+    if ((history & 0x0fffffff) != t->history ||
+        (t->history != pxs_history[entry][0] && t->history != pxs_history[entry][1]))
+        return NULL;
+
+    return previous->close;
+}
+
 static DLH_TEXT unsigned dlh_grade(struct dlh_row *r, const struct prb_group *w)
 {
     struct dlh_live *const t = &r->live;
@@ -85,30 +112,11 @@ static DLH_TEXT unsigned dlh_grade(struct dlh_row *r, const struct prb_group *w)
         return DLH_ACQUIRE;
     if (r->error)
         return DLH_PHASE;
-    if (t->steps < DLH_GUARDS - 1 || t->steps >= DLH_LIMIT)
+    if (t->steps >= DLH_LIMIT)
         return DLH_ACQUIRE;
-
-    /* Rebuild the signature from the retained ring, oldest to newest. */
-    uint32_t history = 0;
-    const struct dlh_guard *previous = &t->guard[(t->steps + 1) % DLH_GUARDS];
-    if (!puc_taps(previous->close) || previous->data != t->payload)
+    const uint32_t *const reference = dlh_reference(t, r->position - DLH_CONTROL_HISTORY);
+    if (!reference)
         return DLH_ACQUIRE;
-    for (unsigned i = 2; i <= DLH_GUARDS; ++i) {
-        const struct dlh_guard *const g = &t->guard[(t->steps + i) % DLH_GUARDS];
-        const uint32_t ticks = g->close[0] - previous->close[0];
-        const unsigned periods = (ticks + DLH_PERIOD / 4) / (DLH_PERIOD / 2);
-        if (!puc_taps(g->close) || g->data != t->payload || periods < 31 || periods > 33 ||
-            ticks - periods * (DLH_PERIOD / 2) + 2 > 4)
-            return DLH_ACQUIRE;
-        history = (history << (periods - 30)) | ((1u << (periods - 31)) - 1);
-        previous = g;
-    }
-    const unsigned entry = r->position - DLH_CONTROL_HISTORY;
-    if ((history & 0x0fffffff) != t->history ||
-        (t->history != pxs_history[entry][0] && t->history != pxs_history[entry][1]))
-        return DLH_ACQUIRE;
-
-    const uint32_t *const reference = previous->close;
     const struct dlh_sample *const first = &t->sample[0];
     if (!puc_taps(first->open))
         return DLH_PHASE;

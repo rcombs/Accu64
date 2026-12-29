@@ -31,6 +31,7 @@
 #include "si_pif_fetch_layout.h"
 #include "si_sp_transition_layout.h"
 #include "si_direct_lw_history_layout.h"
+#include "si_imem_admission_layout.h"
 #include "scope_mailbox.h"
 
 #include <rdk.h>
@@ -1991,7 +1992,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {RDC_SCOPE, PUS_SCOPE, 4, "SI DMA timing"},
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
-    {SRT_FORWARD, PST_REVERSE, 4, "SI serial"},
+    {SRT_FORWARD, IFA_REVERSE, 4, "SI serial"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2552,6 +2553,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_pif_fetch.inc"
 #include "si_sp_transition.inc"
 #include "si_direct_lw_history.inc"
+#include "si_imem_admission.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
@@ -2564,6 +2566,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     if (profile == PFR_FORWARD || profile == PFR_REVERSE) {
         si_pif_fetch_scope(result, profile);
+        return;
+    }
+    if (profile == IFA_FORWARD || profile == IFA_REVERSE) {
+        si_imem_admission(result, profile);
         return;
     }
     if (profile == DLH_FORWARD || profile == DLH_REVERSE) {
