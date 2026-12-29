@@ -8,6 +8,7 @@
     .globl accu_swr_image, accu_swr_end, accu_swr_store, accu_swr_slots, accu_swr_ops
     .globl accu_srt_image, accu_srt_end, accu_srt_store, accu_srt_slots
     .globl accu_srt_prime, accu_srt_dirty
+    .globl accu_swp_image, accu_swp_end, accu_swp_store, accu_swp_slots, accu_swp_second
 
     .macro swr_stamp first,second,third
     mfc0    \first,$9
@@ -19,7 +20,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0
+    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0
 \image:
     lw      $a3,SWR_PHASE($a0)
     lw      $a1,SWR_SINK($a0)
@@ -28,6 +29,10 @@
     dsll32  $v1,$v1,0
     li      $t0,SWR_LOW
     or      $v1,$v1,$t0
+    .if \paired
+    /* The cached live line supplying the second address is warmed before BANK. */
+    lw      $zero,SWR_PAIR_SINK($a0)
+    .endif
     li      $t0,SWR_CODE
     addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
@@ -76,6 +81,10 @@
     lw      $t0,SWR_PRIME($a0)
     lw      $t1,SWR_PRIME+4($a0)
     lw      $t2,SWR_ORIGIN($a0)
+    .if \paired
+    lw      $t8,SWR_PAIR_SINK($a0)
+    dsrl32  $v0,$v1,0
+    .endif
     .if \row_turn
     li      $t6,SRT_DIRTY
     .endif
@@ -108,6 +117,10 @@ accu_srt_prime:
        an independent address and an immediate result dependency. */
 \store:
     nop
+    .if \paired
+    /* Independent SW slots precede the same successor schedule. */
+    nop
+    .endif
 \slots:
     .rept \count
     addiu   $t0,$t0,1
@@ -160,3 +173,8 @@ accu_swr_ops:
     or      $v0,$v0,$zero
 accu_srt_dirty:
     sw      $t6,0($t1)
+
+    .balign 32,0
+    swr_image accu_swp_image,accu_swp_end,accu_swp_store,accu_swp_slots,SWR_PAIR_SLOTS,SWR_PAIR_TAGS,SWR_AGE,0,1
+accu_swp_second:
+    sw      $v0,0($t8)

@@ -200,10 +200,28 @@ static void visit(struct packet *p, unsigned sink, unsigned gap, unsigned width,
 /* The read-only cost follows the successor's slot phase. During the
  * occupied part, the cost follows the original store phase and the
  * intervening ALU slots overlap that delay one clock for one clock. */
-static int expected_clocks(const struct row *r)
+static int swr_read_cost(unsigned port, unsigned slot_phase)
+{
+    static const uint8_t isolated_by_slot[][3] = {
+        [MI] = {11, 12, 12}, [OPEN_RAM] = {32, 33, 33},
+        [SP_STATUS_READ] = {22, 22, 23},
+    };
+    return isolated_by_slot[port][slot_phase];
+}
+
+static int swr_store_read_floor(unsigned sink, unsigned width, unsigned port, unsigned phase)
 {
     static const uint8_t dmem_busy[] = {20, 21, 20};
     static const uint8_t rdram_busy[][3] = {{26, 27, 26}, {28, 28, 27}};
+    /* DMEM SW/SD, RDRAM SW, then RDRAM SD. */
+    static const uint8_t sp_read_busy[][3] = {{28, 28, 27}, {34, 34, 33}, {35, 36, 35}};
+    if (port == SP_STATUS_READ)
+        return sp_read_busy[sink == TO_SP ? 0 : width][phase];
+    return sink == TO_SP ? dmem_busy[phase] : rdram_busy[width - SW][phase];
+}
+
+static int expected_clocks(const struct row *r)
+{
     static const uint8_t closed[] = {40, 40, 41};
     const unsigned phase = r->live.phase % 3;
     if (r->successor == ALU)
@@ -211,23 +229,16 @@ static int expected_clocks(const struct row *r)
     if (r->successor == CLOSED_RAM)
         return ALU_CLOCKS + closed[phase];
 
-    static const uint8_t isolated_by_slot[][3] = {
-        [MI] = {11, 12, 12}, [OPEN_RAM] = {32, 33, 33},
-        [SP_STATUS_READ] = {22, 22, 23},
-    };
-    /* DMEM SW/SD, RDRAM SW, then RDRAM SD. */
-    static const uint8_t sp_read_busy[][3] = {{28, 28, 27}, {34, 34, 33}, {35, 36, 35}};
     const unsigned port = read_port(r->successor);
     /* IMEM adds six clocks through both parts of the SP_STATUS curve. */
     const bool sp_read = port == SP_IMEM_READ || port == SP_STATUS_READ;
     const int imem_delay = port == SP_IMEM_READ ? 6 : 0;
     const unsigned slot_phase = (phase + r->gap) % 3;
-    const int isolated = isolated_by_slot[sp_read ? SP_STATUS_READ : port][slot_phase] + imem_delay;
+    const unsigned timing_port = sp_read ? SP_STATUS_READ : port;
+    const int isolated = swr_read_cost(timing_port, slot_phase) + imem_delay;
     if (r->width == NOP)
         return ALU_CLOCKS + isolated - independent(r->successor);
-    const unsigned store = r->sink == TO_SP ? 0 : r->width;
-    const int floor = sp_read ? sp_read_busy[store][phase] + imem_delay :
-                      r->sink == TO_SP ? dmem_busy[phase] : rdram_busy[r->width - SW][phase];
+    const int floor = swr_store_read_floor(r->sink, r->width, timing_port, phase) + imem_delay;
     const int busy = floor - (int)r->gap + (port == OPEN_RAM ? 18 : 0);
     return ALU_CLOCKS + (busy > isolated ? busy : isolated);
 }
@@ -404,6 +415,8 @@ static void sweep(struct packet *p, unsigned bytes)
         }
 }
 
+#include "sysad_paired_store.inc"
+
 static void sysad_width_read(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -411,8 +424,13 @@ static void sysad_width_read(struct accu_result *result)
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
+    const unsigned profile = accu_test_argument();
+    if (profile >= PAIR_SAME_FORWARD) {
+        pair_test(result, profile);
+        return;
+    }
     struct packet *p = &PACKET;
-    const unsigned profile = accu_test_argument(), bytes = 4 * (accu_swr_end - accu_swr_image);
+    const unsigned bytes = 4 * (accu_swr_end - accu_swr_image);
     *p = (struct packet){.magic = MAGIC, .version = !profile || profile >= IMEM_FORWARD ? 3 : 2,
         .stride = sizeof(struct row), .profile = profile,
         .expected = profile ? ROWS : COMPACT_ROWS, .elapsed = TICKS_READ(),
@@ -465,6 +483,8 @@ static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "SWR1 full sweep in forward or reverse order"},
     {IMEM_FORWARD, IMEM_REVERSE, 1, "Halted IMEM successor, reciprocal orders"},
     {STATUS_FORWARD, STATUS_REVERSE, 1, "SP_STATUS successor, reciprocal orders"},
+    {PAIR_SAME_FORWARD, PAIR_SAME_REVERSE, 1, "Paired SWs to the same sink, reciprocal orders"},
+    {PAIR_MIXED_FORWARD, PAIR_MIXED_REVERSE, 1, "Paired SWs to mixed sinks, reciprocal orders"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4061 = {.parameters = &parameters};

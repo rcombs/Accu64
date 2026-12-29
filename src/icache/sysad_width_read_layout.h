@@ -26,4 +26,8 @@
 #define SWR_SEEDS      68
 #define SWR_TAGS       76
 
+#define SWR_PAIR_SLOTS 50
+#define SWR_PAIR_TAGS  9
+#define SWR_PAIR_SINK  (SWR_TAGS + 4 * SWR_PAIR_TAGS)
+
 #endif
