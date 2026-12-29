@@ -12,7 +12,8 @@ results. In the text list, **B** pauses or restarts the multicolor pass.
 auto-pager. Startup observations retain the original boot snapshot on reruns.
 
 For [CPU/VI clock drift](vi-fetch-timing.md#reading-the-clock-rows), open
-#174 (boot), #19 (early) and #3999 (late) for signed ppm and bounds.
+#174 (boot), #19 (early) and #65535 (late) for signed ppm and bounds.
+Archived reports use #3999 for the late reading.
 #175 gives the time from the loader's Count reset to suite start in ms.
 
 The summary and the first packed results screen include a capture

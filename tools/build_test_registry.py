@@ -19,6 +19,9 @@ else:
 TABLE_PREFIX = b".rodata.accu64.tests."
 ELF_SECTION = struct.Struct(">10I")
 ACCU_DETAIL_SIGNED_MILLI = 3  # enum accu_detail_format in src/test_policy.h
+ACCU_TEST_SUITE_TERMINAL = 1 << 17  # enum accu_test_flags in src/accu64.h
+TERMINAL_ID_START = 0xff00
+RETIRED_LATE_CLOCK_ID = 3999
 
 
 def test_tables(path):
@@ -56,6 +59,14 @@ def registry_entries(tables):
             test_id, = struct.unpack_from(">H", data, offset)
             if not test_id:
                 raise ValueError(f"{name}: zero test ID before end of table")
+            if test_id == RETIRED_LATE_CLOCK_ID:
+                raise ValueError(f"{name}: test ID {test_id} is retired (former late CPU/VI observation)")
+            flags, = struct.unpack_from(">I", data, offset + 24)
+            terminal = flags & ACCU_TEST_SUITE_TERMINAL
+            if test_id >= TERMINAL_ID_START and not terminal:
+                raise ValueError(f"{name}: test ID {test_id} requires ACCU_TEST_SUITE_TERMINAL")
+            if terminal and test_id < TERMINAL_ID_START:
+                raise ValueError(f"{name}: test ID {test_id} is below the suite-terminal range")
             if test_id in entries:
                 raise ValueError(f"duplicate test ID {test_id} in {entries[test_id][0]} and {name}")
             entries[test_id] = name, offset

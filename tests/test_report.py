@@ -202,7 +202,7 @@ class ReportTest(unittest.TestCase):
                                                  "observed_lower": 163020, "observed_upper": 163097})
 
     def test_signed_observed_intervals(self):
-        for test_id in (19, 174, 3999):
+        for test_id in (19, 174, 3999, 65535):
             for value, lower, upper in ((118, -2344, 2580), (-1158, -4897, 2580),
                                         (-4960, -18787, -2000), (4960, 2000, 18787),
                                         (0, 0, 0)):

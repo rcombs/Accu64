@@ -15,6 +15,9 @@ else:
 
 NTSC_HZ = 48681818
 PAL_HZ = 49656530
+EARLY_CLOCK_ID = 19
+LATE_CLOCK_ID = 65535
+LEGACY_LATE_CLOCK_ID = 3999
 
 
 def signed(word):
@@ -44,7 +47,7 @@ def live_reading(raw):
             raise ValueError("Unexpected VCR1 clock reference")
     else:
         raise ValueError("Unsupported VCR1 version")
-    if test not in (19, 3999):
+    if test not in (EARLY_CLOCK_ID, LEGACY_LATE_CLOCK_ID, LATE_CLOCK_ID):
         raise ValueError("Unexpected VCR1 test")
     if len(raw) != offset + 112 + count * 16:
         raise ValueError("Wrong VCR1 packet length")
@@ -94,9 +97,12 @@ def describe(words):
 
 
 def suite(rows):
+    late_id = LATE_CLOCK_ID if LATE_CLOCK_ID in rows else LEGACY_LATE_CLOCK_ID
+    if LATE_CLOCK_ID in rows and LEGACY_LATE_CLOCK_ID in rows:
+        raise ValueError("Report contains both the current and retired late CPU/VI observations")
     lines = []
     observations = {}
-    for test in (175, 174, 19, 3999):
+    for test in (175, 174, EARLY_CLOCK_ID, late_id):
         if test not in rows or rows[test][0] == "PENDING":
             continue
         kind, words, name = rows[test]
@@ -108,10 +114,11 @@ def suite(rows):
             observations[test] = tuple(map(signed, words))
             lines.append(f"#{test} {name.split()[0]} {describe(observations[test])}")
     # RUN retains other rows. Only compare endpoints from complete suite reports.
-    if 19 in observations and 3999 in observations and all(row[0] != "PENDING" for row in rows.values()):
-        a, b, c = observations[19]
-        x, y, z = observations[3999]
-        lines.append("#3999 minus #19 " + describe((x - a, y - c, z - b)))
+    if (EARLY_CLOCK_ID in observations and late_id in observations
+            and all(row[0] != "PENDING" for row in rows.values())):
+        a, b, c = observations[EARLY_CLOCK_ID]
+        x, y, z = observations[late_id]
+        lines.append(f"#{late_id} minus #{EARLY_CLOCK_ID} " + describe((x - a, y - c, z - b)))
     return lines
 
 
@@ -119,7 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--suite", type=Path, help="Default or ALL transcript, excluding individual reruns")
-    inputs.add_argument("--live", type=Path, help="RAW 19 or RAW 3999 packet")
+    inputs.add_argument("--live", type=Path, help="RAW 19 or RAW 65535 packet (including archived RAW 3999)")
     inputs.add_argument("--boot", type=Path, nargs=2, metavar=("PHASE", "RETRACE"),
                         help="RAW 1353 and RAW 1354 from the same boot")
     args = parser.parse_args()

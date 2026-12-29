@@ -49,7 +49,7 @@ TEST_POLICY_PATH = Path(__file__).resolve().parent / "data/test_policy.json"
 SIGNED_OBSERVATIONS = frozenset(
     row["id"] for row in json.loads(TEST_POLICY_PATH.read_text())["tests"]
     if row.get("signed_observation")
-)
+) | {3999}  # Late CPU/VI observation in archived ROMs.
 
 
 def signed(value):

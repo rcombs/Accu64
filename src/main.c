@@ -1218,22 +1218,24 @@ static uint32_t result_color(const struct screen_style *style, const struct accu
 }
 
 static void draw_list_name(surface_t *screen, const struct screen_style *style,
-                           int y, const char *name)
+                           int y, const char *name, bool wide_id)
 {
+    const int columns = LIST_NAME_COLUMNS - wide_id;
+    const int x = 50 + 8 * wide_id;
     size_t length = strlen(name);
-    if (length <= LIST_NAME_COLUMNS) {
-        draw_text(screen, style, 50, y, style->label, name);
+    if (length <= (size_t)columns) {
+        draw_text(screen, style, x, y, style->label, name);
         return;
     }
 
     /* Test variants usually differ near the end, so give the suffix most of the row. */
     const int prefix_columns = 2;
-    const int suffix_columns = LIST_NAME_COLUMNS - prefix_columns - 1;
+    const int suffix_columns = columns - prefix_columns - 1;
     const char *suffix = name + length - suffix_columns;
 
     char text[LIST_NAME_COLUMNS + 1];
     snprintf(text, sizeof text, "%.*s~%s", prefix_columns, name, suffix);
-    draw_text(screen, style, 50, y, style->label, text);
+    draw_text(screen, style, x, y, style->label, text);
 }
 
 static void draw_detail(surface_t *screen, const struct screen_style *style)
@@ -1241,20 +1243,21 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
     const struct accu_row *row = &rows[selected];
     const struct accu_result *r = &row->result;
     const bool disabled = batch_disabled(row->test->id);
+    char text[48];
+    const bool wide_id = snprintf(text, sizeof text, "%03u", row->test->id) > 4;
+    const int name_columns = DETAIL_NAME_COLUMNS - wide_id;
     const char *name = row->test->name;
     size_t length = strlen(name);
     int name_y = 39;
-    if (length > DETAIL_NAME_COLUMNS)
-        name_y -= length > 2 * DETAIL_NAME_COLUMNS ? 20 : 10;
+    if (length > (size_t)name_columns)
+        name_y -= length > (size_t)(2 * name_columns) ? 20 : 10;
 
-    char text[48];
-    snprintf(text, sizeof text, "%03u", row->test->id);
     draw_text(screen, style, 10, name_y, disabled ? style->disabled : style->value, text);
     for (int y = name_y; y <= 39; y += 10) {
-        int columns = DETAIL_NAME_COLUMNS;
-        if (length > DETAIL_NAME_COLUMNS && y < 39) {
+        int columns = name_columns;
+        if (length > (size_t)name_columns && y < 39) {
             /* Prefer a dot when the remainder still fits below this line. */
-            size_t remaining_columns = (39 - y) / 10 * DETAIL_NAME_COLUMNS;
+            size_t remaining_columns = (39 - y) / 10 * name_columns;
             for (int split = columns; split > 0 && length <= remaining_columns + split; --split) {
                 if (name[split - 1] == '.') {
                     columns = split;
@@ -1263,7 +1266,7 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
             }
         }
         snprintf(text, sizeof text, "%.*s", columns, name);
-        draw_text(screen, style, 42, y, style->label, text);
+        draw_text(screen, style, 42 + 8 * wide_id, y, style->label, text);
         if (length <= (size_t)columns)
             break;
         name += columns;
@@ -1583,8 +1586,9 @@ static void render(surface_t *screen)
             const struct accu_row *row = &rows[index];
             const struct accu_result *r = &row->result;
             int y = 25 + 12 * i;
-            snprintf(text, sizeof text, "%c%03u", index == selected ? '>' : ' ', row->test->id);
-            draw_list_name(screen, &style, y, row->test->name);
+            const bool wide_id = snprintf(text, sizeof text, "%c%03u",
+                                          index == selected ? '>' : ' ', row->test->id) > 5;
+            draw_list_name(screen, &style, y, row->test->name, wide_id);
             if (batch_disabled(row->test->id)) {
                 draw_text(screen, &style, 10, y, style.disabled, text);
                 draw_text(screen, &style, 218, y, style.disabled, "  DISABLED");

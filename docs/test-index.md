@@ -1056,7 +1056,7 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-1400 | vi.mmio-read-clock | [`vi_read_clock_select`](../src/vi/vi_leap_period.inc#L248) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L256)
+1400 | vi.mmio-read-clock | [`vi_read_clock_select`](../src/vi/vi_leap_period.inc#L248) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L257)
 1401 | ai.mmio-read-clock | [`read_clock`](../src/ai/ai_read_clock.c#L263) | [`ai_read_clock.c`](../src/ai/ai_read_clock.c#L296)
 1402 | ai.fifo-retrace-phase | [`fifo_phase`](../src/ai/ai_fifo_phase.c#L471) | [`ai_fifo_phase.c`](../src/ai/ai_fifo_phase.c#L580)
 1403 | rdp.tmem-upload-order | [`test`](../src/rdp/rdp_tmem_upload_order.c#L176) | [`rdp_tmem_upload_order.c`](../src/rdp/rdp_tmem_upload_order.c#L226)
@@ -1220,7 +1220,7 @@ ID | Test | Run | Registration
 1557 | cpu.count-delay-slot-target-refill-guarded | [`count_target_guarded`](../src/cpu/count_target_refill.c#L400) → [`run`](../src/cpu/count_target_refill.c#L321) | [`count_target_refill.c`](../src/cpu/count_target_refill.c#L410)
 1570 | sp.two-load-publication [ppm] | [`two_load_prime_short`](../src/sp/sp_two_load_prime.c#L465) → [`two_load_prime_run`](../src/sp/sp_two_load_prime.c#L398) | [`sp_two_load_prime.c`](../src/sp/sp_two_load_prime.c#L470)
 1571 | sp.dirty-victim-write-continuation [ppm] | [`dirty_refill_short`](../src/sp/sp_dirty_refill.c#L498) → [`dirty_refill_run`](../src/sp/sp_dirty_refill.c#L420) | [`sp_dirty_refill.c`](../src/sp/sp_dirty_refill.c#L510)
-1572 | vi.progressive-field-leap (Count) | [`progressive_leap_short`](../src/vi/vi_leap_period.inc#L256) → [`progressive_leap_run`](../src/vi/vi_leap_period.inc#L207) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L254)
+1572 | vi.progressive-field-leap (Count) | [`progressive_leap_short`](../src/vi/vi_leap_period.inc#L256) → [`progressive_leap_run`](../src/vi/vi_leap_period.inc#L207) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L255)
 1573 | rdp.mixed-dirty-refill (Count) | [`raster_mixed_refills_short`](../src/rdp/rdp_mixed_refills.inc#L404) → [`raster_mixed_refills_run`](../src/rdp/rdp_mixed_refills.inc#L329) | [`rdp_mixed_refills.inc`](../src/rdp/rdp_mixed_refills.inc#L409)
 1574 | ai.dac.1520-period (Q16 Count/frame) | [`dac_absolute_short`](../src/ai/ai.c#L470) | [`ai.c`](../src/ai/ai.c#L936)
 1575 | rdp.cache-pressure-vertical-irq (Count) | [`rdp_pressure_vertical_short`](../src/rdp/rdp_pressure_vertical.c#L501) → [`rdp_pressure_vertical_run`](../src/rdp/rdp_pressure_vertical.c#L408) | [`rdp_pressure_vertical.c`](../src/rdp/rdp_pressure_vertical.c#L506)
@@ -1877,17 +1877,11 @@ ID | Test | Run | Registration
 2875 | cpu.ip7.cached-entry | [`timer_test`](../src/vi/vi_idle_wakeup_timer.inc#L93) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L271)
 2876 | cpu.pointer-halfword-allocation (CPU clocks) | [`pointer_halfword`](../src/dcache/pointer_halfword.c#L332) | [`pointer_halfword.c`](../src/dcache/pointer_halfword.c#L382)
 
-## 3900–3999
-
-ID | Test | Run | Registration
----:|---|---|---
-3999 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L113) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L250)
-
 ## 4000–4099
 
 ID | Test | Run | Registration
 ---:|---|---|---
-4000 | vi.clock-drift (B to stop) | [`vdr_record`](../src/vi/vi_clock_recorder.inc#L104) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L252)
+4000 | vi.clock-drift (B to stop) | [`vdr_record`](../src/vi/vi_clock_recorder.inc#L104) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L253)
 4001 | cpu.dcache-visible-dirty-read-recovery (CPU clocks) | [`vdr_test`](../src/dcache/visible_dirty_read.inc#L583) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L51)
 4002 | ri.uncached-register-turn (CPU clocks) | [`test`](../src/rdram/ri_register_turn.c#L307) | [`ri_register_turn.c`](../src/rdram/ri_register_turn.c#L403)
 4003 | ri.low-high-anchor-service (CPU clocks) | [`anchor_service_test`](../src/rdram/ri_anchor_service.inc#L447) | [`ri_anchor_service.inc`](../src/rdram/ri_anchor_service.inc#L479)
@@ -1942,3 +1936,9 @@ ID | Test | Run | Registration
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)
 4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L359)
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L311) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L362)
+
+## 65500–65599
+
+ID | Test | Run | Registration
+---:|---|---|---
+65535 | vi.cpu-vi-ratio.late (ppb) | [`clock_late`](../src/vi/vi_clock_ratio.inc#L113) → [`measure_clock`](../src/vi/vi_clock_ratio.inc#L66) | [`vi_read_clock.c`](../src/vi/vi_read_clock.c#L250)

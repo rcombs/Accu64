@@ -58,12 +58,14 @@ int main(void) {
         return data
 
     def test_region_packets(self):
-        for tv, test in ((0, 19), (0, 3999), (1, 19), (1, 3999)):
-            decoded, (mid, lo, hi) = live_reading(self.packet(version=2, tv=tv, test=test))
-            self.assertEqual(decoded, test)
-            self.assertLess(abs(mid), 100)
-            self.assertLess(lo, 0)
-            self.assertGreater(hi, 0)
+        for tv in (0, 1):
+            for test in (19, 3999, 65535):
+                decoded, (mid, lo, hi) = live_reading(self.packet(version=2, tv=tv, test=test))
+                self.assertEqual(decoded, test)
+                self.assertLess(abs(mid), 100)
+                self.assertLess(lo, 0)
+                self.assertGreater(hi, 0)
+        self.assertEqual(live_reading(self.packet(test=3999))[0], 3999)
         for offset, value in ((32, 1), (32, 2), (36, 48681818), (40, 313), (44, 3178)):
             packet = self.packet(version=2, tv=0)
             struct.pack_into(">I", packet, offset, value)
@@ -92,12 +94,19 @@ int main(void) {
             live_reading(self.packet()[:-1])
 
     def test_drift_and_incomplete_reports(self):
-        rows = {19: ("OBSERVED", (2000, 1000, 3000), "early"),
-                3999: ("OBSERVED", (0, 0xfffffc18, 1000), "late"),
-                175: ("OBSERVED", (185201, 0, 0), "elapsed")}
-        self.assertIn("185201 ms", suite(rows)[0])
-        self.assertIn("-2.000 ppm [-4.000, +0.000]", suite(rows)[-1])
-        rows[174] = ("PENDING", (0, 0, 0), "boot")
-        self.assertNotIn("minus", " ".join(suite(rows)))
+        for late in (3999, 65535):
+            with self.subTest(late=late):
+                rows = {19: ("OBSERVED", (2000, 1000, 3000), "early"),
+                        late: ("OBSERVED", (0, 0xfffffc18, 1000), "late"),
+                        175: ("OBSERVED", (185201, 0, 0), "elapsed")}
+                self.assertIn("185201 ms", suite(rows)[0])
+                self.assertEqual(suite(rows)[-1], f"#{late} minus #19 -2.000 ppm [-4.000, +0.000]")
+                rows[174] = ("PENDING", (0, 0, 0), "boot")
+                self.assertNotIn("minus", " ".join(suite(rows)))
         with self.assertRaises(ValueError):
             describe((10, 11, 20))
+
+    def test_refuses_reports_with_both_late_ids(self):
+        result = ("OBSERVED", (0, 0, 0), "late")
+        with self.assertRaisesRegex(ValueError, "both the current and retired"):
+            suite({3999: result, 65535: result})

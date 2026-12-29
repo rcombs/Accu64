@@ -46,6 +46,7 @@ enum accu_test_flags {
     ACCU_TEST_RCP_PHASE_ENTRY = 1u << 14,
     ACCU_TEST_PRESERVE_RDP_ENTRY = 1u << 15,
     ACCU_TEST_RESIDENT = 1u << 16, /* Explicit per-row exception to overlay placement. */
+    ACCU_TEST_SUITE_TERMINAL = 1u << 17, /* Reserved for the terminal ID range. */
 };
 
 struct accu_test {

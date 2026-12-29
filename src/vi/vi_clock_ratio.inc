@@ -2,7 +2,7 @@
 #include "vi_clock_ratio.h"
 
 enum {
-    CLOCK_EARLY = 19, CLOCK_LATE = 3999,
+    CLOCK_EARLY = 19, CLOCK_LATE = UINT16_MAX,
     CLOCK_FIELDS = 7, CLOCK_PAIRS = 128, CLOCK_SPAN = 263 * CLOCK_FIELDS,
     CLOCK_EDGES = CLOCK_SPAN + CLOCK_PAIRS,
     ACCU_clock_poll_OFFSET = 0x10000, ACCU_clock_poll_BYTES = 128,

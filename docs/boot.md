@@ -187,7 +187,12 @@ Open the detail view for these observations, or run
 | 174 | Boot CPU/VI offset, ppm | First progressive VI run, before USB and the splash screen |
 | 175 | Milliseconds from IPL3 Count reset | At batch dispatch, before parking VI and running any test |
 | 19 | Early CPU/VI offset, ppm | After the initial CPU and COP1 rows in ascending order |
-| 3999 | Late CPU/VI offset, ppm | Last in the current ascending catalog |
+| 65535 | Late CPU/VI offset, ppm | After the ordinary tests in ascending Default and `ALL` |
+
+The late observation moved from #3999 to #65535. Current ROMs use
+`RUN 65535` and `RAW 65535`. Archived #3999 reports and packets still
+decode with their original ID and signed units.
+[Suite-terminal ID allocation](development.md#add-a-test)
 
 **#174** on NTSC and PAL uses the first and last field wraps already recorded by
 [#1353 and #1354](#cold-boot-phase-and-drift). Count the VI line-2

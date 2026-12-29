@@ -554,6 +554,15 @@ IDs. Terminate each table with a zero descriptor. Document the setup, the
 physical observation or reference, what a discrepancy means, and the units
 for any measurement.
 
+Allocate ordinary IDs below 65280, including on-demand tests. The range
+65280–65535 (`0xff00–0xffff`) is reserved for intentional end-of-suite work.
+Mark a row in that range with `ACCU_TEST_SUITE_TERMINAL`. The registry
+requires the flag in that range and rejects it elsewhere. Plain Default
+and `ALL` dispatch in ascending ID order. The
+late CPU/VI observation owns the final ID, #65535. Leave its former ID,
+#3999, retired so archived reports retain their meaning. Shuffles and
+explicit replays follow their requested schedules.
+
 ### Explain the experiment inline
 
 Start with the hardware question and the observable difference between

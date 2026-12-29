@@ -884,7 +884,7 @@ CPU/RCP cadence. They cannot identify absolute VI phase or refresh state.
 
 ### Reading the clock rows
 
-On NTSC and PAL, [#174, #19 and #3999](boot.md#boot-time-and-cpuvi-drift)
+On NTSC and PAL, [#174, #19 and #65535](boot.md#boot-time-and-cpuvi-drift)
 report how much the ratio of CPU clocks to video clocks differs from
 nominal. Positive means more CPU ticks per video clock. Either oscillator
 can contribute. The row detail shows signed ppm. The three `OBSERVED`
@@ -929,15 +929,17 @@ synchronizer latency or bound drift between measurements.
 ```sh
 python3 tools/check_vi_clock.py --suite console.txt
 python3 tools/check_vi_clock.py --boot raw-1353.bin raw-1354.bin
-python3 tools/check_vi_clock.py --live raw-19.bin
+python3 tools/check_vi_clock.py --live raw-65535.bin
 ```
 
 Use complete ascending batches for `--suite`. The decoder subtracts
-#19 from #3999 within each report, taking the late lower bound minus
+#19 from #65535 within each current report, taking the late lower bound minus
 the early upper bound and vice versa. **If zero lies inside this interval,
 the readings do not resolve the direction of drift.** Shuffles and replays
 follow the requested order. Individual `RUN` commands retain other results,
 so a mixed transcript can contain endpoints from different runs.
+The reader uses the original #3999 late ID in archived reports and
+accepts archived raw VCR1 packets with the same ID.
 
 To recompute #174 on either console, retrieve `RAW 1353` and `RAW 1354`
 from the same boot. The decoder checks the TV type, epoch and first
@@ -974,7 +976,7 @@ python3 -B tools/scope_mailbox.py select accu64.z64 recorder.z64 4000 12c
 ```
 
 While H is closed the console keeps the VI programmed in the same
-progressive geometry as #19 and #3999. The best-effort serial progress line shows
+progressive geometry as #19 and #65535. The best-effort serial progress line shows
 elapsed console seconds, cap, completed samples, and the latest signed
 CPU/VI estimate in ppb. The optical display shows the first-window ratio
 after the capture, including when the console has no attached debugger.
