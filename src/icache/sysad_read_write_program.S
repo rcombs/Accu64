@@ -12,6 +12,8 @@
     .globl accu_srf_witness_address, accu_srf_sp_address, accu_srf_ram_address
     .globl accu_srv_image, accu_srv_end, accu_srv_store, accu_srv_early, accu_srv_late
     .globl accu_srv_witness_address, accu_srv_peer_address
+    .globl accu_srv_prime_address, accu_srv_own_prime
+    .globl accu_srv_intr_address, accu_srv_mask_address, accu_srv_ri_address
     .globl accu_srx_image, accu_srx_end, accu_srx_store, accu_srx_early, accu_srx_late
     .globl accu_srx_first, accu_srx_post, accu_srx_fpr_read
     .globl accu_srh_read_base, accu_srh_read_waw, accu_srh_use_waw
@@ -176,8 +178,9 @@ accu_srf_witness_address:
     lw      $t1,SRW_PRIME+4($a0)
     lw      $t2,SRW_ORIGIN($a0)
     .if \victim
-    /* Prime the row neighboring the victim as well as the original
-       two rows. All three addresses use independent RAM banks. */
+    /* Prime the victim's bank as well as the original two banks.
+       The local-return page control substitutes the victim's own row. */
+accu_srv_prime_address:
     li      $t5,SRV_VICTIM_PEER
     lw      $t5,0($t5)
     or      $t5,$t5,$zero
@@ -321,6 +324,18 @@ accu_srf_ram_address:
 accu_srv_peer_address:
     lui     $v0,SRV_VICTIM_PEER >> 16
     ori     $v0,$v0,SRV_VICTIM_PEER & 0xffff
+accu_srv_own_prime:
+    lui     $t5,SRV_VICTIM_OWN >> 16
+    ori     $t5,$t5,SRV_VICTIM_OWN & 0xffff
+accu_srv_intr_address:
+    lui     $v0,SRV_MI_INTR >> 16
+    ori     $v0,$v0,SRV_MI_INTR & 0xffff
+accu_srv_mask_address:
+    lui     $v0,SRV_MI_MASK >> 16
+    ori     $v0,$v0,SRV_MI_MASK & 0xffff
+accu_srv_ri_address:
+    lui     $v0,SRV_RI_REFRESH >> 16
+    ori     $v0,$v0,SRV_RI_REFRESH & 0xffff
 accu_srx_first:
     or      $t8,$zero,$zero
     lw      $t8,0($a2)

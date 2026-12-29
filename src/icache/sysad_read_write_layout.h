@@ -41,6 +41,10 @@
 #define SRV_VICTIM      0x80404a40
 #define SRV_VICTIM_BUS  (SRV_VICTIM | 0x20000000)
 #define SRV_VICTIM_PEER 0xa0405050
+#define SRV_VICTIM_OWN  (SRV_VICTIM_BUS + 16)
+#define SRV_MI_INTR     0xa4300008
+#define SRV_MI_MASK     0xa430000c
+#define SRV_RI_REFRESH  0xa4700010
 #define SRV_MARKER      0x7051ad29
 #define SRV_DIRTY       2
 #define SRV_HIT         3

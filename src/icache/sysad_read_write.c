@@ -13,6 +13,7 @@ enum {
     ID = 4062, MAGIC = 0x53525731, /* SRW1 */
     FORWARD = 1, REVERSE = 2, FILL_FORWARD = 3, FILL_REVERSE = 4,
     PORT_FORWARD = 5, PORT_REVERSE = 6, VICTIM_FORWARD = 7, VICTIM_REVERSE = 8, PHASES = 6,
+    LOCAL_FORWARD = 0x0d, LOCAL_REVERSE = 0x0e,
     RAM = 0xa01b0a00, DMEM = 0xa4000a00, MI_VERSION_ADDR = 0xa4300004,
     SP_STATUS_ADDR = SRF_SP_STATUS, PEER = 0xa0201a00, PEER_STORE = PEER + 32,
     PEER_WORD = 0x74e8c361, VICTIM_PEER_WORD = 0x335a6f0c,
@@ -24,7 +25,7 @@ enum {
 enum { TO_RAM, TO_DMEM, SINKS };
 enum { ALU, MI, SP, RAM_LW, RAM_LD, HIT_FIRST, HIT_LAST, FILL_FIRST, FILL_LAST, FILL_LD, READS };
 enum { ISOLATED, EARLY, LATE, ADJACENT, ADJACENT_SP, ADJACENT_RAM, WITNESSES,
-       ADJACENT_VICTIM = WITNESSES };
+       ADJACENT_VICTIM = WITNESSES, ADJACENT_INTR, ADJACENT_MASK, ADJACENT_RI, VICTIM_PORTS };
 enum { SHAM, STORE, STORE_DOUBLE, WRITES };
 enum { INVALID, CLEAN, DIRTY = SRV_DIRTY, HIT = SRV_HIT, VICTIM_STATES };
 
@@ -35,6 +36,10 @@ static const uint8_t port_gaps[] = {0, 1, 2, 3, SRW_QUIET_GAP};
 static const uint8_t port_reads[] = {ALU, HIT_FIRST, FILL_FIRST, FILL_LD};
 static const uint8_t victim_gaps[] = {0, 1, 3, 25, 26, 28, 29, SRW_QUIET_GAP};
 static const uint8_t victim_ports[] = {ISOLATED, ADJACENT, ADJACENT_SP, ADJACENT_RAM, ADJACENT_VICTIM};
+static const uint8_t local_gaps[] = {0, 25, 26, 27, 28, 29, 30, SRW_QUIET_GAP};
+static const uint8_t local_ports[] = {ISOLATED, ADJACENT, ADJACENT_INTR, ADJACENT_MASK, ADJACENT_SP, ADJACENT_RI};
+static const uint8_t own_row_gaps[] = {0, 17, 18, 19, 20, 21, 22, 25, SRW_QUIET_GAP};
+static const uint8_t own_row_ports[] = {ISOLATED, ADJACENT, ADJACENT_SP};
 static const uint32_t line_data[] = {0xe27fa621u, 0x49b10d53u, 0x768c15e4u, 0x385dab79u};
 static const uint32_t victim_words[] = {0x980f62b1u, 0x6a4128d3u, 0x55d3ae23u, 0x165bf4d7u};
 enum {
@@ -45,6 +50,8 @@ enum {
     PORT_ARMS = SINKS + (STORE_DOUBLE + WRITES) * (ADJACENT - EARLY) + WITNESSES - ADJACENT,
     PORT_ROWS = sizeof port_reads * sizeof port_gaps * PHASES * PORT_ARMS,
     VICTIM_ROWS = VICTIM_STATES * sizeof victim_gaps * 2 * sizeof victim_ports * PHASES,
+    LOCAL_ROWS = 2 * 2 * PHASES *
+                 (sizeof local_gaps * sizeof local_ports + sizeof own_row_gaps * sizeof own_row_ports),
     ROWS = FILL_ROWS, BEFORE_GUARD = 0x912db3f7, AFTER_GUARD = 0x6dabb27a,
 };
 
@@ -63,6 +70,7 @@ struct live {
     uint64_t saved_fpr;
 };
 struct row {
+    /* Victim profiles make no store. The local-return profile uses write for the same-row primer. */
     uint32_t sink, gap, first, write, witness, phase, flags;
     uint32_t bank[4], stamp[6], words[2], seeds[2], bad_tags, settled[6];
 };
@@ -78,6 +86,7 @@ struct packet {
         struct {
             struct row victim_rows[VICTIM_ROWS];
             struct victim_witness victim[VICTIM_ROWS];
+            uint32_t local_mask[2];
         };
     };
 };
@@ -99,6 +108,7 @@ _Static_assert(SRW_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                offsetof(struct live, victim.cached_before) == SRV_CACHED &&
                offsetof(struct live, victim.prime) == SRV_PRIMED && sizeof(struct victim_witness) == 24 &&
                ROWS >= REGISTER_ROWS && ROWS >= PORT_ROWS && sizeof(struct data_witness) == 12 &&
+               (int)LOCAL_ROWS <= (int)VICTIM_ROWS &&
                sizeof(struct row) == 112 && offsetof(struct packet, rows) == 144,
                "SRW1 scratch and packet layout");
 _Static_assert((RAM ^ PEER) & 0x100000 &&
@@ -116,6 +126,7 @@ _Static_assert((SRF_LINE & 15) == 0 &&
 _Static_assert((SRV_VICTIM & 0x1fffu) == (SRF_LINE & 0x1fffu) &&
                ((SRV_VICTIM ^ SRV_VICTIM_PEER) & 0x700000u) == 0 &&
                ((SRV_VICTIM ^ SRV_VICTIM_PEER) & 0xff800u) != 0 &&
+               ((SRV_VICTIM ^ SRV_VICTIM_OWN) & 0x7ff800u) == 0 &&
                ((SRV_VICTIM ^ SRF_LINE) & 0x700000u) != 0 &&
                ((SRV_VICTIM ^ SRF_PEER_WORD) & 0x700000u) != 0 &&
                SRV_CODE >= ACCU_SCRATCH_BASE &&
@@ -130,6 +141,8 @@ extern const uint32_t accu_srf_store_doubleword[], accu_srf_witness_address[];
 extern const uint32_t accu_srf_sp_address[], accu_srf_ram_address[];
 extern const uint32_t accu_srv_image[], accu_srv_end[], accu_srv_store[];
 extern const uint32_t accu_srv_early[], accu_srv_late[], accu_srv_witness_address[], accu_srv_peer_address[];
+extern const uint32_t accu_srv_prime_address[], accu_srv_own_prime[];
+extern const uint32_t accu_srv_intr_address[], accu_srv_mask_address[], accu_srv_ri_address[];
 
 struct sampler {
     const uint32_t *image, *end, *store, *early, *late;
@@ -176,7 +189,7 @@ static bool port_scope(const struct packet *p)
 
 static bool victim_scope(const struct packet *p)
 {
-    return p->version == 5;
+    return p->version == 5 || p->version == 7;
 }
 
 static bool doubleword(unsigned first)
@@ -185,7 +198,7 @@ static bool doubleword(unsigned first)
 }
 
 static void install(const struct sampler *sampler, unsigned gap, unsigned first, unsigned write,
-                    unsigned witness, unsigned bytes)
+                    unsigned witness, bool own_row, unsigned bytes)
 {
     enum { OP_STORE, OP_FIRST_SHAM, OP_FIRST_READ, OP_WITNESS_SHAM, OP_WITNESS_READ, OP_CONSUME };
     uint32_t image[SRV_CODE_BYTES / 4];
@@ -199,11 +212,16 @@ static void install(const struct sampler *sampler, unsigned gap, unsigned first,
     if (write == STORE_DOUBLE)
         image[store] = *accu_srf_store_doubleword;
     if (witness >= ADJACENT_SP) {
-        const uint32_t *const port = witness == ADJACENT_SP ? accu_srf_sp_address :
-                                    witness == ADJACENT_RAM ? accu_srf_ram_address : accu_srv_peer_address;
+        static const uint32_t *const ports[VICTIM_PORTS] = {
+            [ADJACENT_SP] = accu_srf_sp_address, [ADJACENT_RAM] = accu_srf_ram_address,
+            [ADJACENT_VICTIM] = accu_srv_peer_address, [ADJACENT_INTR] = accu_srv_intr_address,
+            [ADJACENT_MASK] = accu_srv_mask_address, [ADJACENT_RI] = accu_srv_ri_address,
+        };
         const uint32_t *const address = sampler == &victim_sampler ? accu_srv_witness_address : accu_srf_witness_address;
-        memcpy(image + (address - sampler->image), port, 2 * sizeof *port);
+        memcpy(image + (address - sampler->image), ports[witness], 2 * sizeof *address);
     }
+    if (own_row)
+        memcpy(image + (accu_srv_prime_address - sampler->image), accu_srv_own_prime, 2 * sizeof *image);
     const uint32_t *slot = witness >= ADJACENT ? sampler->store : witness == LATE ? sampler->late : sampler->early;
     image[slot - sampler->image] = accu_srw_ops[witness ? OP_WITNESS_READ : OP_WITNESS_SHAM];
     image[slot - sampler->image + 1] = accu_srw_ops[OP_CONSUME];
@@ -355,7 +373,7 @@ static void sweep(struct packet *p, const struct sampler *sampler, unsigned byte
                         const unsigned witness = ordered(t, WITNESSES, reverse);
                         if (!scheduled(p, sink, gap, write, witness))
                             continue;
-                        install(sampler, gap, first, write, witness, bytes);
+                        install(sampler, gap, first, write, witness, false, bytes);
                         for (unsigned phase = 0; phase < PHASES; ++phase)
                             visit(p, sink, gap, first, write, witness, ordered(phase, PHASES, reverse));
                     }
@@ -640,11 +658,17 @@ static unsigned inspect_victim(const struct packet *p, const struct row *r, cons
     if (!victim_tag(v->data.tag_before, r->sink) || !victim_tag(v->data.tag_after, demand ? HIT : r->sink))
         flags |= BAD_CACHE;
 
-    const uint32_t ports[] = {0, 0, 0, VERSION_WORD, p->sp_status, PEER_WORD, VICTIM_PEER_WORD};
+    const uint32_t ports[VICTIM_PORTS] = {
+        [ADJACENT] = VERSION_WORD, [ADJACENT_SP] = p->sp_status,
+        [ADJACENT_RAM] = PEER_WORD, [ADJACENT_VICTIM] = VICTIM_PEER_WORD,
+        [ADJACENT_INTR] = p->pending_before, [ADJACENT_MASK] = p->local_mask[0],
+        [ADJACENT_RI] = r->bank[2],
+    };
+    const uint32_t prime = r->write ? AFTER_GUARD : VICTIM_PEER_WORD;
     if (r->words[0] != (demand ? line_data[0] : 0) ||
         v->data.first_high != (demand ? UINT32_MAX : 0) ||
         r->words[1] != ports[r->witness] || r->seeds[0] != PEER_SEED || r->seeds[1] != RAM_SEED ||
-        v->backing_before != SRV_MARKER || v->cached_before != cached || v->prime != VICTIM_PEER_WORD ||
+        v->backing_before != SRV_MARKER || v->cached_before != cached || v->prime != prime ||
         r->settled[0] != BEFORE_GUARD || r->settled[1] != after || r->settled[5] != AFTER_GUARD)
         flags |= BAD_WORD;
     for (unsigned i = 1; i < 4; ++i)
@@ -654,7 +678,7 @@ static unsigned inspect_victim(const struct packet *p, const struct row *r, cons
 }
 
 static void victim_visit(struct packet *p, unsigned state, unsigned gap, unsigned first,
-                         unsigned witness, unsigned phase)
+                         unsigned witness, unsigned phase, bool own_row)
 {
     volatile uint32_t *const words = word(SRV_VICTIM_BUS) - 1;
     words[0] = BEFORE_GUARD;
@@ -667,7 +691,7 @@ static void victim_visit(struct packet *p, unsigned state, unsigned gap, unsigne
 
     const unsigned index = p->count++;
     struct row *const r = &p->victim_rows[index];
-    *r = (struct row){.sink = state, .gap = gap, .first = first, .witness = witness, .phase = phase};
+    *r = (struct row){.sink = state, .gap = gap, .first = first, .write = own_row, .witness = witness, .phase = phase};
     memcpy(r->bank, LIVE.bank, sizeof r->bank);
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->words, LIVE.words, sizeof r->words);
@@ -694,34 +718,68 @@ static void victim_sweep(struct packet *p, unsigned bytes)
                     const unsigned gap = victim_gaps[ordered(g, sizeof victim_gaps, reverse)];
                     const unsigned first = ordered(f, 2, reverse) ? FILL_FIRST : ALU;
                     const unsigned witness = victim_ports[ordered(w, sizeof victim_ports, reverse)];
-                    install(&victim_sampler, gap, first, SHAM, witness, bytes);
+                    install(&victim_sampler, gap, first, SHAM, witness, false, bytes);
                     for (unsigned i = 0; i < PHASES; ++i)
-                        victim_visit(p, state, gap, first, witness, ordered(i, PHASES, reverse));
+                        victim_visit(p, state, gap, first, witness, ordered(i, PHASES, reverse), false);
                 }
+}
+
+static void local_sweep(struct packet *p, unsigned bytes)
+{
+    const bool reverse = p->profile == LOCAL_REVERSE;
+    for (unsigned row = 0; row < 2; ++row) {
+        const bool own_row = ordered(row, 2, reverse);
+        const uint8_t *const cuts = own_row ? own_row_gaps : local_gaps;
+        const unsigned cut_count = own_row ? sizeof own_row_gaps : sizeof local_gaps;
+        const uint8_t *const ports = own_row ? own_row_ports : local_ports;
+        const unsigned count = own_row ? sizeof own_row_ports : sizeof local_ports;
+        for (unsigned s = 0; s < 2; ++s)
+            for (unsigned g = 0; g < cut_count; ++g)
+                for (unsigned f = 0; f < 2; ++f)
+                    for (unsigned w = 0; w < count; ++w) {
+                        const unsigned state = CLEAN + ordered(s, 2, reverse);
+                        const unsigned gap = cuts[ordered(g, cut_count, reverse)];
+                        const unsigned first = ordered(f, 2, reverse) ? FILL_FIRST : ALU;
+                        const unsigned witness = ports[ordered(w, count, reverse)];
+                        install(&victim_sampler, gap, first, SHAM, witness, own_row, bytes);
+                        for (unsigned i = 0; i < PHASES; ++i)
+                            victim_visit(p, state, gap, first, witness, ordered(i, PHASES, reverse), own_row);
+                    }
+    }
 }
 
 static void score_victim(struct accu_result *result, struct packet *p)
 {
     /* Complete increment over the ALU-only slot, by actual issue
        phase. The victim-bank read has a separate row-turn profile. */
-    static const uint8_t service[][3] = {
+    static const uint8_t service[VICTIM_PORTS][3] = {
         [ADJACENT] = {12, 12, 11},
         [ADJACENT_SP] = {22, 23, 22},
         [ADJACENT_RAM] = {33, 33, 32},
         [ADJACENT_VICTIM] = {33, 33, 32},
+        [ADJACENT_INTR] = {12, 12, 11},
+        [ADJACENT_MASK] = {12, 12, 11},
+        [ADJACENT_RI] = {22, 23, 22},
     };
     static const uint8_t conflict[] = {43, 44, 43};
+    static const uint8_t opposing_hold[VICTIM_PORTS] = {
+        [ADJACENT] = 29, [ADJACENT_SP] = 26, [ADJACENT_RAM] = 26, [ADJACENT_VICTIM] = 26,
+        [ADJACENT_INTR] = 29, [ADJACENT_MASK] = 29, [ADJACENT_RI] = 26,
+    };
+    static const uint8_t same_hold[VICTIM_PORTS] = {[ADJACENT] = 21, [ADJACENT_SP] = 18};
 
     for (unsigned i = 0; i < p->count;) {
         const struct row *const start = &p->victim_rows[i];
-        const struct row *cells[2][ADJACENT_VICTIM + 1][PHASES] = {0};
+        const struct row *cells[2][VICTIM_PORTS][PHASES] = {0};
         do {
             const struct row *const r = &p->victim_rows[i++];
             cells[r->first == FILL_FIRST][r->witness][r->phase] = r;
-        } while (i < p->count && p->victim_rows[i].sink == start->sink && p->victim_rows[i].gap == start->gap);
+        } while (i < p->count && p->victim_rows[i].write == start->write &&
+                 p->victim_rows[i].sink == start->sink && p->victim_rows[i].gap == start->gap);
 
         const bool dirty = start->sink == DIRTY;
         const bool hit = start->sink == HIT;
+        const uint8_t *const holds = start->write ? same_hold : opposing_hold;
         for (unsigned phase = 0; phase < PHASES; ++phase) {
             const struct row *const quiet = cells[0][ISOLATED][phase];
             const struct row *const alone = cells[1][ISOLATED][phase];
@@ -731,11 +789,13 @@ static void score_victim(struct accu_result *result, struct packet *p)
             const int isolated = SRW_ALU_CLOCKS + expected_first;
             accu_timing_check(result, clocks(alone), isolated, isolated);
             const int first = clocks(alone) - clocks(quiet);
-            for (unsigned w = ADJACENT; w <= ADJACENT_VICTIM; ++w) {
+            for (unsigned w = ADJACENT; w < VICTIM_PORTS; ++w) {
+                if (!cells[0][w][phase])
+                    continue;
                 const unsigned sham_phase = (phase + SRW_STORE_SLOT) % 3;
                 const int sham = SRW_ALU_CLOCKS + service[w][sham_phase];
                 accu_timing_check(result, clocks(cells[0][w][phase]), sham, sham);
-                const int hold = hit ? 0 : dirty ? (w == ADJACENT ? 29 : 26) : 2;
+                const int hold = hit ? 0 : dirty ? holds[w] : 2;
                 const int delay = hold > (int)start->gap ? hold - (int)start->gap : 0;
                 const int shift = first + delay;
                 const unsigned later = ((int)phase + shift % PHASES + PHASES) % PHASES;
@@ -802,6 +862,10 @@ static void finish(struct accu_result *result)
     if (victim_scope(p)) {
         memmove((uint8_t *)p + bytes, p->victim, p->count * sizeof p->victim[0]);
         bytes += p->count * sizeof p->victim[0];
+        if (p->version == 7) {
+            memcpy((uint8_t *)p + bytes, p->local_mask, sizeof p->local_mask);
+            bytes += sizeof p->local_mask;
+        }
     } else if (fill_scope(p)) {
         memmove((uint8_t *)p + bytes, p->data, p->count * sizeof p->data[0]);
         bytes += p->count * sizeof p->data[0];
@@ -826,7 +890,8 @@ static void sysad_read_write(struct accu_result *result)
     struct packet *const p = &PACKET;
     const bool fill = profile >= FILL_FORWARD;
     const bool ports = profile >= PORT_FORWARD;
-    const bool victim = profile == VICTIM_FORWARD || profile == VICTIM_REVERSE;
+    const bool local = profile == LOCAL_FORWARD || profile == LOCAL_REVERSE;
+    const bool victim = local || profile == VICTIM_FORWARD || profile == VICTIM_REVERSE;
     const bool width = profile == WIDTH_FORWARD || profile == WIDTH_REVERSE;
     if (victim && (!accu_expansion_workspace((SRV_VICTIM & 0x1fffffffu) - 4, 24) ||
                    !accu_expansion_workspace(SRV_VICTIM_PEER & 0x1fffffffu, 4))) {
@@ -836,9 +901,9 @@ static void sysad_read_write(struct accu_result *result)
     const struct sampler *sampler = width ? &width_sampler : victim ? &victim_sampler :
                                     fill ? &fill_sampler : &register_sampler;
     const unsigned bytes = 4 * (sampler->end - sampler->image);
-    *p = (struct packet){.magic = MAGIC, .version = width ? 6 : victim ? 5 : ports ? 4 : fill ? 3 : 1,
+    *p = (struct packet){.magic = MAGIC, .version = local ? 7 : width ? 6 : victim ? 5 : ports ? 4 : fill ? 3 : 1,
         .stride = sizeof(struct row), .profile = profile,
-        .expected = width ? WIDTH_ROWS : victim ? VICTIM_ROWS : ports ? PORT_ROWS : fill ? FILL_ROWS : profile ? REGISTER_ROWS :
+        .expected = local ? LOCAL_ROWS : width ? WIDTH_ROWS : victim ? VICTIM_ROWS : ports ? PORT_ROWS : fill ? FILL_ROWS : profile ? REGISTER_ROWS :
                     SINKS * sizeof compact_gaps * REG_READS * VISITS_PER_READ,
         .elapsed = TICKS_READ(),
         .code = sampler->base, .store = sampler->base + 4 * (sampler->store - sampler->image),
@@ -866,6 +931,8 @@ static void sysad_read_write(struct accu_result *result)
         return;
     }
     p->pending_before = *mi_pending;
+    if (local)
+        p->local_mask[0] = *word(SRV_MI_MASK);
     p->sp_status = *word(SP_STATUS_ADDR);
     if (victim && !(p->sp_status & SP_STATUS_HALTED)) {
         p->flags = BAD_SETUP;
@@ -890,7 +957,10 @@ static void sysad_read_write(struct accu_result *result)
         data_cache_hit_writeback_invalidate((void *)(SRV_VICTIM - 16), 48);
         data_cache_hit_writeback_invalidate((void *)(SRV_VICTIM_PEER & 0x9fffffffu), 16);
         *word(SRV_VICTIM_PEER) = VICTIM_PEER_WORD;
-        victim_sweep(p, bytes);
+        if (local)
+            local_sweep(p, bytes);
+        else
+            victim_sweep(p, bytes);
         if (*word(SRV_VICTIM_PEER) != VICTIM_PEER_WORD)
             p->flags |= BAD_WORD;
     } else if (width) {
@@ -910,6 +980,11 @@ static void sysad_read_write(struct accu_result *result)
             p->flags |= BAD_WORD;
     }
     p->pending_after = *mi_pending;
+    if (local) {
+        p->local_mask[1] = *word(SRV_MI_MASK);
+        if (p->local_mask[0] != p->local_mask[1])
+            p->flags |= BAD_SETUP;
+    }
     if (accu_refresh_devices_busy() || p->pending_after != p->pending_before ||
         *word(SP_STATUS_ADDR) != p->sp_status || vi[0])
         p->flags |= BAD_SETUP;
@@ -922,6 +997,7 @@ static const struct accu_parameter_range ranges[] = {
     {VICTIM_FORWARD, VICTIM_REVERSE, 1, "SRW1 implicit dirty replacement and independent read ports (Expansion Pak)"},
     {HAZARD_FORWARD, HAZARD_REVERSE, 1, "SRH1 cached fill and successor operands, reciprocal orders"},
     {WIDTH_FORWARD, WIDTH_REVERSE, 1, "SRW1 cached source widths and integer or COP1 destinations, reciprocal orders"},
+    {LOCAL_FORWARD, LOCAL_REVERSE, 1, "SRW1 local register return after implicit writeback (Expansion Pak)"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};
