@@ -225,4 +225,6 @@ smt_route_sentinel:
     /* The XOR owns s5. The deliberately skipped instruction writes
        the pre-established return tag instead. */
     ori     $a1,$zero,0x62ee
+
+#include "ifetch_sp_guard_program.inc"
     .set pop

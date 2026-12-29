@@ -12,14 +12,19 @@ struct refresh_pause {
     uint32_t lower, upper, opened, written;
 };
 
+static inline bool refresh_pause_video_safe(void)
+{
+    const uint32_t leap = refresh_read(0xa4400020u);
+    return !refresh_read(0xa4400000u) && (refresh_read(0xa440001cu) & 4095) >= 1023 &&
+           (leap & 4095) >= 1023 && ((leap >> 16) & 4095) >= 1023;
+}
+
 static inline bool refresh_pause_guard(volatile uint32_t *armed, struct refresh_pause *p,
-                                      bool rising, bool automatic)
+                                       bool rising, bool automatic)
 {
     const uintptr_t ri = 0xa4700010u;
     const uint32_t bank = 1u << 16, enable = 1u << 17;
-    const uint32_t leap = refresh_read(0xa4400020u);
-    if (refresh_read(0xa4400000u) || (refresh_read(0xa440001cu) & 4095) < 1023 ||
-        (leap & 4095) < 1023 || ((leap >> 16) & 4095) < 1023)
+    if (!refresh_pause_video_safe())
         return false;
 
     const uint32_t start = refresh_count();

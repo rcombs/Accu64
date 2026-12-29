@@ -163,35 +163,13 @@ static bool spa_schedule(struct spa_launch *p, const struct spa_clock *g, const 
     return false;
 }
 
-static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
-                           const struct spa_launch *selected, uint32_t argument)
+static inline void spa_launch_guarded(struct spa_visit *r, const struct spa_clock *g,
+                                      const struct spa_launch *selected, uint32_t argument)
 {
     const unsigned automatic = r->automatic;
     const uint32_t ri = g->ri & ~(RI_BANK | (automatic ? 0 : RI_ENABLE));
     const uint32_t origin = g->origin;
     const uint32_t target = selected->target;
-    const uint32_t guard_time = target - TICKS_FROM_US(500);
-
-    /* The shorter line is nearly an even number of PClocks. Wait
-       enabled until an opportunity with the requested Count half is
-       close enough for the same fresh guard and bounded pause. */
-    while ((int32_t)(TICKS_READ() - guard_time) < 0) {}
-
-    SCR_LIVE.sample.done = 0;
-    const uint32_t cause = C0_CAUSE(), mi = refresh_read(0xa4300008u);
-    const uint32_t sp = *cbi_sp_status, pi = *PI_STATUS;
-    if (!cbi_halted(sp) || (pi & 15) || accu_refresh_devices_busy() ||
-        !refresh_pause_guard(&spa_armed, &r->guard, true, automatic)) {
-        r->flags |= SPA_BAD_GUARD;
-        return;
-    }
-    r->ri_before = refresh_read(0xa4700010u);
-    if (r->guard.upper - r->guard.lower > 160 || r->guard.written - r->guard.lower > 600 ||
-        r->ri_before != (ri | RI_BANK)) {
-        spa_resume();
-        r->flags |= SPA_BAD_GUARD;
-        return;
-    }
     if (target - TICKS_READ() - SPA_MIN_LEAD > TICKS_FROM_MS(2) - SPA_MIN_LEAD) {
         spa_resume();
         r->flags |= SCR_BAD_PHASE;
@@ -228,8 +206,35 @@ static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
         r->terminal - s->early == 0 || s->gpr - r->terminal == 0 ||
         s->gpr - s->late >= s->close[2] - s->open[2])
         r->flags |= SCR_BAD_WORD;
-    if (sp != *cbi_sp_status || pi != *PI_STATUS || ((C0_CAUSE() ^ cause) & ~0x400u) ||
-        ((refresh_read(0xa4300008u) ^ mi) & ~8u) || accu_refresh_devices_busy())
+}
+
+static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
+                           const struct spa_launch *selected, uint32_t argument)
+{
+    const uint32_t ri = g->ri & ~(RI_BANK | (r->automatic ? 0 : RI_ENABLE));
+    const uint32_t guard_time = selected->target - TICKS_FROM_US(500);
+    /* Wait enabled for the same fresh guard and bounded pause. */
+    while ((int32_t)(TICKS_READ() - guard_time) < 0) {}
+
+    SCR_LIVE.sample.done = 0;
+    const uint32_t cause = C0_CAUSE(), mi = refresh_read(0xa4300008u);
+    const uint32_t sp = *cbi_sp_status, pi = *PI_STATUS;
+    if (!cbi_halted(sp) || (pi & 15) || accu_refresh_devices_busy() ||
+        !refresh_pause_guard(&spa_armed, &r->guard, true, r->automatic)) {
+        r->flags |= SPA_BAD_GUARD;
+        return;
+    }
+    r->ri_before = refresh_read(0xa4700010u);
+    if (r->guard.upper - r->guard.lower > 160 || r->guard.written - r->guard.lower > 600 ||
+        r->ri_before != (ri | RI_BANK)) {
+        spa_resume();
+        r->flags |= SPA_BAD_GUARD;
+        return;
+    }
+    spa_launch_guarded(r, g, selected, argument);
+    if (r->s.done && r->s.open[2] == r->target &&
+        (sp != *cbi_sp_status || pi != *PI_STATUS || ((C0_CAUSE() ^ cause) & ~0x400u) ||
+        ((refresh_read(0xa4300008u) ^ mi) & ~8u) || accu_refresh_devices_busy()))
         r->flags |= STROBE_CONTEXT_BAD;
 }
 
