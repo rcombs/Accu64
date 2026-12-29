@@ -3201,6 +3201,15 @@ The optional #1162 build also uses bit 14 for release eligibility and
 bit 15 for the Z-update interaction. #1157 scores the original
 `RDPDMAFETCH` pair in each order. Older reports can also contain
 `RDPFETCHRETRY` records for a replacement pair.
+
+`FETCHVI` records the horizontal total and the visible final-END
+lead in Count. Default matches the nominal NTSC line period on
+PAL with a horizontal total of 3155. Parameter 1 uses the original
+3093 total. Parameter 2 uses 3032 to approximate the original PAL
+line period on NTSC. Parameters 3 and 4 keep the region-matched
+total and move the visible final END 128 Count earlier or later,
+respectively. Each profile retains the original result checks.
+
 [Decoder](../tools/check_rdp_sp_fetch.py)
 
 ### DPC ownership before the old FullSync IRQ

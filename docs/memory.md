@@ -239,6 +239,14 @@ stopped delay. Uncached size comparisons subtract both elapsed
 edge-to-loop-end brackets. They must contain the 72 Count cost
 of eight more stores. The cached size contrast uses loop stamps
 directly. Bit `0x100` identifies a loop timing miss.
+
+The PAL comparison uses H_SYNC and both LEAP halves of 3155 to
+match the nominal NTSC line period at 3093. `LDSDVI` records the
+programmed H_SYNC (decimal) and LEAP (hexadecimal). Parameter 1
+uses the original 3093 total. Parameter 2 uses 3032 to approximate
+the original PAL line period on NTSC. The profiles use the same
+fixed Count delays and reference bands.
+
 [Console qualification](qualification/memory.md#cached-ld-to-cached-or-uncached-sd)
 
 ## Clock phase and cache controls
