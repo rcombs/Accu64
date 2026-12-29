@@ -69,6 +69,17 @@ def verify_row(row, group, profile, capacity):
             != (offer, arm, 1 - order % 2, clocks, half, PHASE, classification)
             or not row["complete"] or row["flags"] or phase != PHASE or row["opening"][2] != row["target"]):
         raise ValueError(f"Visit {index} did not qualify its requested opening")
+    verify_pause(row, group)
+    expected = [0x5F217F64 ^ (k * 0x183D) for k in range(6)]
+    if arm:
+        expected[3 * (arm - 1) + 1] = STORE_VALUE
+    if row["words"] != expected or row["vi"] or row["prime"] != STORE_VALUE or row["tag"] != 0x54BC:
+        raise ValueError(f"Visit {index} failed its code or store guard")
+    row["closing_half"] = close_half
+
+
+def verify_pause(row, group):
+    index = row["index"]
     ri = group["ri"] & ~(RI_BANK | (0 if row["automatic"] else RI_ENABLE))
     if (row["ri_before"] != (ri | RI_BANK) or row["ri_after"] & ~RI_BANK != ri
             or (row["ri_restored"] ^ group["ri"]) & ~RI_BANK):
@@ -85,12 +96,6 @@ def verify_row(row, group, profile, capacity):
     if (any(delta(lower, m["post"][-1][2]) >= 1 << 31 for m in row["witnesses"][:2])
             or any(delta(m["pre"][0][0], resume_hi) >= 1 << 31 for m in row["witnesses"][2:])):
         raise ValueError(f"Visit {index} has a witness inside the observation aperture")
-    expected = [0x5F217F64 ^ (k * 0x183D) for k in range(6)]
-    if arm:
-        expected[3 * (arm - 1) + 1] = STORE_VALUE
-    if row["words"] != expected or row["vi"] or row["prime"] != STORE_VALUE or row["tag"] != 0x54BC:
-        raise ValueError(f"Visit {index} failed its code or store guard")
-    row["closing_half"] = close_half
 
 
 def locate(row, group, training, double_edge):
@@ -110,14 +115,15 @@ def locate(row, group, training, double_edge):
     stamps = (row["entry"], *row["interior"], row["terminal"], row["drain"])
     taps = tuple(delta(stamp, opening) for stamp in stamps)
     row["tap_brackets_cpu_clocks"] = [[2 * t - row["half"], 2 * t - row["half"] + 1] for t in taps]
+    phase = row["phase"]
     if row["classification"] == 2:
-        row["ordinary_reference"] = predict_excess((lo, hi), PHASE)
+        row["ordinary_reference"] = predict_excess((lo, hi), phase)
     if row["classification"] == 2 and row["arm"] == 0:
         predicted = row["ordinary_reference"]
         row["ordinary_expected"] = predicted
         if predicted is not None:
             timing_ok = (taps[2] == (91 + row["half"] + 480 + predicted) // 2 if double_edge
-                         else timing_matches(PHASE, row["half"], row["clocks"], taps, predicted))
+                         else timing_matches(phase, row["half"], row["clocks"], taps, predicted))
             if not timing_ok:
                 raise ValueError(f"Visit {row['index']} contradicts the ordinary resolved fetch window")
 

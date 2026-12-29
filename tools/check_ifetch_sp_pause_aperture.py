@@ -33,7 +33,7 @@ def markers(data, offset, count):
     return [read_marker(MARK.unpack_from(data, offset + i * MARK.size), i) for i in range(count)]
 
 
-def decode_row(data, offset, index):
+def decode_row(data, offset, index, witnesses=None):
     w = VISIT.unpack_from(data, offset)
     return dict(index=index, opening=w[:3], closing=w[3:6], warm=w[6], requested_count=w[7],
                 ri_after=w[9], interior=(w[10], w[12]), prime=w[11], entry=w[13],
@@ -42,7 +42,7 @@ def decode_row(data, offset, index):
                 terminal=w[28], target=w[29], line=w[30], ri_before=w[31], ri_restored=w[32],
                 restore_count=w[33:35], guard_line=w[35], plan=tuple(map(signed, w[36:38])),
                 guest_edge=tuple(map(signed, w[38:40])), classification=w[40],
-                witnesses=markers(data, offset + VISIT.size, WITNESSES))
+                witnesses=markers(data, offset + VISIT.size, WITNESSES) if witnesses is None else witnesses)
 
 
 def decode_group(data, offset):

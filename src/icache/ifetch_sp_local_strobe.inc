@@ -147,7 +147,9 @@ static bool local_bound(struct local_bound *b, const struct dsr_clock_marker *m,
         retained != (!changed && excess == 3))
         return false;
     const int half = m->stamp[1] - m->stamp[0] - 1;
-    const int32_t stamp = 4 * (int32_t)(m->stamp[0] - zero) - (int32_t)(4 * period * line) +
+    /* Subtract the nominal line while still on the Count axis. Only
+       the small residual needs to fit in signed half-CPU clocks. */
+    const int32_t stamp = 4 * (int32_t)(m->stamp[0] - zero - period * line) +
                           2 * (half + LOCAL_LOAD_CLOCKS) + (residue == 1) - (residue == 2);
     *b = (struct local_bound){
         .lo = span[0].hi == ROS_FUTURE ? INT32_MIN : stamp - span[0].hi,

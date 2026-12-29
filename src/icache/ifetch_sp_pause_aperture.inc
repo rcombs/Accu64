@@ -128,9 +128,9 @@ static bool spa_witness(struct local_bound *clock, const struct spa_clock *g,
         return false;
     const unsigned line = spa_line(g, m->pre[RCS_PRE_COUNT - 1].hi, rate) + 1;
     struct local_bound bound;
-    /* The pause recovery keeps the longer sweep running past 65535
-       lines. Leave room for the forecast in the signed half-clock axis. */
-    if (line > (INT32_MAX / 4) / g->period - SPA_FORECAST || !local_bound(&bound, m, g->base, g->period, line, false))
+    /* Keep Count differences within a signed half-lap. The absolute
+       half-CPU-clock coordinate can exceed 32 bits during recovery. */
+    if (line > INT32_MAX / g->period - SPA_FORECAST || !local_bound(&bound, m, g->base, g->period, line, false))
         return false;
     struct local_bound projected = {.lo = INT32_MIN, .hi = INT32_MAX, .line = line};
     local_intersect(&projected, clock, &g->rates, line);
@@ -150,7 +150,7 @@ static bool spa_schedule(struct spa_launch *p, const struct spa_clock *g, const 
     for (unsigned i = 0; i < SPA_FORECAST; ++i, ++line) {
         struct local_bound e = {.lo = INT32_MIN, .hi = INT32_MAX, .line = line};
         local_intersect(&e, clock, &g->rates, line);
-        const int32_t base = 4 * (int32_t)(line * g->period);
+        const int64_t base = INT64_C(4) * line * g->period;
         const uint32_t opening = (base + e.lo + (e.hi - e.lo + 2) / 2) / 2 - age;
         const uint32_t target = g->base + opening / 2;
         const unsigned half = opening & 1u;
