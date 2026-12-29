@@ -3416,19 +3416,49 @@ sampler precede the warming or follow the closing aperture.
 [VR4300 TagLo and TagHi, §5.4.8](https://hack64.net/docs/VR43XX.pdf#page=154) ·
 [VR4300 CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
 
-Selectors `b8/b9` and `ba/bb` take reciprocal visits. The second
-pair rotates the requested opening by three of the six DPC-relative
-Count phases. The nominal LW slot is 44 CPU clocks after the opening
-triplet. The requested edge ages run from 24 to 75 CPU clocks, with
-an edge-free 1,900-clock control for each phase, target and refresh
-setting. Count stamps before and after the LW and the quiet suffix
-stay clear of the edge. As in SPL1, H_SYNC and LEAP are 2047, scanout
+Each schedule samples 52 successive requested edge ages, with an
+edge-free 1,900-clock control for each phase, target and refresh setting.
+Count stamps before and after the LW and the quiet suffix stay clear
+of the edge. As in SPL1, H_SYNC and LEAP are 2047, scanout
 and other RCP traffic are off, and independent enabled ROS1/BANK
 visits enclose the edge during both restoration treatments. The
 decoder subtracts the same arm's quiet cost at the realized phase
 and keeps the fitted interval for every visit, including zeros.
 [VR4300 Load Interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
 [VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+| Selectors, forward and reverse | DPC phase rotation | Requested edge ages in CPU clocks | Demand PC | Demand clock |
+| --- | ---: | ---: | --- | ---: |
+| `b8/b9` | 0 | 24–75 | `0x801ea2d0` | 44 |
+| `ba/bb` | 3 | 24–75 | `0x801ea2d0` | 44 |
+| `c6/c7` | 2 | 25–76 | `0x801ea2d0` | 44 |
+| `c8/c9` | 1 | 23–74 | `0x801ea2d0` | 44 |
+| `ca/cb` | 2 | 34–85 | `0x801ea2f4` | 53 |
+
+The two new fixed-PC schedules change the realized phase group at a
+matched requested edge age. The translated schedule moves the demand
+and requested edge nine CPU clocks later. The opcode it displaces
+fills the original slot, leaving the instruction count, cache checks
+and timestamp PCs fixed.
+
+Let `p` be the remainder of the DPC-relative phase divided by three,
+`r` be one for `p = 1` and zero otherwise, and `e` be the BANK edge in
+half CPU clocks after opening. For a demand at clock `L`, CHR1 uses
+`floor((2*L + p - 1 - e) / 3)` as the candidate relative slot.
+
+| Target | Relative slot | Excess CPU clocks |
+| --- | --- | ---: |
+| IMEM, DMEM, SP_STATUS | 0, 1, 2 respectively | `4+r`, `3`, `1+r` |
+| SP_STATUS | −3 through −1 | 3 |
+| IMEM, DMEM | −7, −6 respectively | `3`, `1+r` |
+| All arms | Other cases | 0 |
+
+The ROM forms the set of exact costs from every relative slot intersected
+by the independent BANK bracket, then compares against the absolute
+quiet timing for the same arm and phase. A bracket spanning a slot
+boundary admits only the resulting costs. The decoder reports the ROM
+set and the set from the tighter fractional witness fit. These are
+elapsed costs of the cached sampler around one access.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 chr-forward.z64 1457 b8
