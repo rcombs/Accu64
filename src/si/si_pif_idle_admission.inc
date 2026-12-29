@@ -140,7 +140,8 @@ static PUI_TEXT void pui_measure(struct pui_row *row)
     r->gap = PUC_SETTLED;
     r->phase = PUC_EPOCH / 2;
     r->arm = PUC_IDLE_1792;
-    row->fault = ((puc_runner *)PUC_CODE)(&live->timed, r->gap, r->phase, PUI_IDLE_AT);
+    const unsigned schedule = (PUC_BANK_DWELL << PUC_BANK_DWELL_SHIFT) | r->phase;
+    row->fault = ((puc_runner *)PUC_CODE)(&live->timed, r->gap, schedule, PUI_IDLE_AT);
     r->trace = live->timed;
     row->suffix = live->suffix;
     if (row->fault) {

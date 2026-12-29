@@ -27,8 +27,9 @@
     .endm
 
 /* a0 is the fixed cached trace, a1 adds a dwell after the first possible
-   store phase, a2 gives the phase in Count and enables SW in bit zero,
-   and a3 gives the dependent read age (zero for write-only). */
+   store phase, a2 packs a BANK-to-guard dwell above the Count phase
+   and the SW enable bit, and a3 gives the dependent read age
+   (zero for write-only). */
 puc_image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -81,7 +82,7 @@ puc_image:
        the BANK bracket before the PIF guard supplies serial phase. */
     xori    $t0,$s7,PUC_SETTLED
     bnez    $t0,.Lguard
-     nop
+     srl    $v0,$fp,PUC_BANK_DWELL_SHIFT
     lui     $t3,0xa470
     mfc0    $t4,$9
     mfc0    $t5,$9
@@ -105,7 +106,7 @@ puc_image:
     sw      $t5,PUC_BANK_LO($a0)
     sw      $t2,PUC_BANK_HI($a0)
     sw      $t1,PUC_BANK_WORD($a0)
-    addiu   $t2,$t2,650
+    addu    $t2,$t2,$v0
 .Lbank_delay:
     mfc0    $t0,$9
     subu    $t0,$t0,$t2

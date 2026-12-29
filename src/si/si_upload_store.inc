@@ -268,7 +268,11 @@ static PUC_TEXT bool puc_measure(volatile struct puc_row *r, bool compact,
             accu_install_code((void *)(PUC_CODE + 4 * (puc_read_exit - puc_image)), pui_recovery_patch, 4);
         entry = PUI_CODE + 4 * (pui_compact - pui_image);
     }
-    const unsigned fault = ((puc_runner *)entry)(live, r->gap, r->phase | store, puc_delay(r->arm));
+    /* Compact uses the longer parked line. Leave room inside the same
+       BANK opening for deferrals at both the guard read and the upload. */
+    const unsigned dwell = compact ? PUC_COMPACT_BANK_DWELL : PUC_BANK_DWELL;
+    const unsigned schedule = (dwell << PUC_BANK_DWELL_SHIFT) | r->phase | store;
+    const unsigned fault = ((puc_runner *)entry)(live, r->gap, schedule, puc_delay(r->arm));
     if (recovery && store)
         accu_install_code((void *)(PUC_CODE + 4 * (puc_post - puc_image)), puc_post, 8);
     r->trace = *live;

@@ -1772,7 +1772,10 @@ is diagnostic. The guest checks the bracket, 48-Count cadence and data
 in each completed visit without requiring a particular branch.
 
 The final compact PUC1 visit keeps the parked 4095 setup and the same
-LW. It subtracts a two-word admission delay from the existing 23-word
+LW. Compact starts guard acquisition 128 Count earlier than the full
+PUC1 selectors. This leaves room inside the existing BANK opening
+bracket when both the guard read and the upload are deferred.
+The read grade subtracts a two-word admission delay from the existing 23-word
 service bound only at the witnessed settled phase-24 openings, with
 both matching WR64B terminal brackets and all 17 guard closes and
 values present. The original BANK clearance, minimum latency and
