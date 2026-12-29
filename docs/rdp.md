@@ -3398,6 +3398,16 @@ Each of the four contrast midpoints must pass independently.
 The result row uses quarter Count units. Positive
 values mean scanout delayed FullSync. The raw samples retain the
 register and Count brackets separately.
+
+Both IDs collect all eight samples in the same scratch view at
+`0x801A8250` and copy the trace to resident storage after grading.
+Writing directly to the retained array made the result depend on
+its D-cache indices. In one layout the fourth blank sample fell at
+`0x8014FE40`, in the index range used by the guarded stack. That
+draw alone completed over 200 Count later. The END offers stayed on
+schedule. A cache conflict changing traffic during the draw is a
+plausible explanation. The captures do not identify a particular
+eviction or RDRAM grant.
 [Raw report format](results.md#text)
 
 | ID | Launch halfline | Accepted visible minus blank per pair |

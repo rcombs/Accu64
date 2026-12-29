@@ -405,22 +405,25 @@ starting its independent destructive sweep. All addresses below are cached alias
 | --- | --- |
 | `0x8008C000–0x800CBFFF` | One overlay at a time |
 | `0x800D6800–0x801047FF` | Original opaque RDP fixture |
-| `0x80106000–0x80157C17` | Resident BSS in the default build |
-| `0x80157C40–0x8019193F` | Retained boot probe packet |
-| `0x80191940–0x8019FFFF` | About 58 KiB before the scratch arena |
+| `0x80106000–0x80197FFF` | Resident BSS followed by the aligned boot probe packet |
+| `0x80198000–0x8019FFFF` | Guarded test stack |
 | `0x801A0000–0x8029FFFF` | Shared fixture scratch |
 | `0x802A0000–0x80333167` | Retained test traces |
 | `0x80333168–0x803B5FFF` | SDK heap address range |
 
-RDP is the largest overlay. The SDK's contiguous heap starts after
-the traces, so using the gap below
-scratch for allocation requires a separate extent.
+RDP is the largest overlay. The overlay directory occupies the alignment
+gap between the opaque fixture and resident BSS so adding groups leaves
+the boot packet in place. The SDK's contiguous heap starts after the traces.
 [Heap capacity control](qualification/landing.md#lower-heap-extent-control)
 
-Declare groups in `linker/test_overlays.def`. The build reads the
-compiled test tables and generates the resident catalog of IDs, names,
-flags and overlay IDs. The numeric registry points to that catalog in
-ascending test ID order. The build generates the placement script from the
+Assign each new `ACCU_TEST_TABLE` to one group in
+[`linker/test_overlays.def`](../linker/test_overlays.def). Prefix the table
+name with `?` only if some builds omit the table. An enabled table still
+needs exactly one owner. A missing or duplicate assignment fails the build.
+
+The build reads the compiled tables and generates the resident catalog
+of IDs, names, flags and overlay IDs. The numeric registry points to that
+catalog in ascending test ID order. The build generates the placement script from the
 object relocations. Groups get their executable sections and private
 constants. Shared helpers, mutable state, and everything reached by
 resident code stay resident. Each overlay starts with its callable test
@@ -489,8 +492,9 @@ Build the regular ROM once, then make a configured copy for an existing
 numeric `RUN` scope. The ID is decimal and the optional parameter is
 hexadecimal. Selecting a scope patches a 16-byte record in ROM padding
 at the end of the image without rebuilding code or changing its cache
-placement. The regular ROM reserves an 8 MiB cartridge payload for
-overlays. The selector also accepts archived ROMs with a 4 MiB payload.
+placement. The regular ROM uses an 8 MiB cartridge payload. With
+`N64_ROM_ELFCOMPRESS=0` the ELF follows the overlays, so that build uses
+16 MiB. The selector also accepts archived ROMs with 4 MiB payloads.
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 eeprom-irq.z64 589 00000008
@@ -600,9 +604,14 @@ the compiled tables; never maintain a second registration list by hand.
 
 Keep code and data dedicated to an individual test in its test overlay.
 Adding new dedicated test code or data to the main resident image requires
-explicit human maintainer approval. If the owning overlay is full, create
-or split an overlay while preserving the fixture's timed code and data
-placement.
+explicit human maintainer approval. For an approved resident test, use a
+separate table outside the overlay groups and set `ACCU_TEST_RESIDENT` on
+**each row**. The build rejects this flag on an overlay table. A startup
+hook alone does not require this exception. For example, the flashcart
+service captures state at boot and the boot overlay evaluates it later.
+
+If the owning overlay is full, create or split an overlay while preserving
+the fixture's timed code and data placement.
 
 Use descriptor `flags` for the shared runner policies defined in
 [`accu64.h`](../src/accu64.h), including quiet preparation, cold-start
