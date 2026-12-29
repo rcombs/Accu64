@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.sp_cached_horizontal,"a",@progbits
     .balign 32
-    .globl chr_image, chr_demand, chr_lw
+    .globl chr_image, chr_demand, chr_shifted_demand, chr_lw
 
     /* Both endpoints must contain every valid physical tag. The path
        between checks uses only these lines, with interrupts masked.
@@ -115,7 +115,12 @@ chr_image:
     .endr
 chr_demand:
     or      $v0,$s2,$zero       /* Sham or one uncached LW. */
-    .rept CHR_POST_CLOCK-CHR_LOAD_CLOCK-1
+    .rept CHR_LOAD_SHIFT-1
+    xor     $t0,$s2,$zero
+    .endr
+chr_shifted_demand:
+    xor     $t0,$s2,$zero       /* Swap with the sham or read for the translated visit. */
+    .rept CHR_POST_CLOCK-CHR_LOAD_CLOCK-CHR_LOAD_SHIFT-1
     xor     $t0,$s2,$zero
     .endr
     mfc0    $a2,$9
