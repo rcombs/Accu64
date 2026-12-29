@@ -2317,6 +2317,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-victim.z64 4062 7
 python3 -B tools/check_sysad_read_write.py --check --reciprocal --json victim.json forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Local register return after implicit writeback
+
+Selectors `RUN 4062 0000000d` and `RUN 4062 0000000e` run the clean and dirty
+conflicting-tag arms of SRW1 in reciprocal orders on NTSC with the
+Expansion Pak. They keep the first LW, successor LW and its consumer
+at the same relative slots for each gap. The successors are MI_VERSION,
+MI_INTR, MI_INTR_MASK, halted SP_STATUS and RI_REFRESH. The ROM checks
+that each read returns the fixture's expected register value, that the
+pending and mask snapshots agree before and after the sweep, and that
+the cache, BANK and backing witnesses satisfy the replacement checks.
+The timed read of RI_REFRESH agrees with the BANK-high value that
+brackets the measured opening and close.
+
+The first LW adds 33 / 34 / 33 CPU clocks at the three issue phases
+for both clean and dirty victims. Removing this cost and reindexing
+against each successor's no-fill spans, including its consumer,
+gives the following effective holds. The hold contributes one extra
+CPU clock for each gap slot before its boundary.
+
+| Follower | No-fill increment by issue phase | Clean hold | Dirty hold, opposing row | Dirty hold, same row |
+| --- | --- | --- | --- | --- |
+| MI_VERSION | 12 / 12 / 11 | 2 | 29 | 21 |
+| MI_INTR | 12 / 12 / 11 | 2 | 29 | — |
+| MI_INTR_MASK | 12 / 12 / 11 | 2 | 29 | — |
+| SP_STATUS | 22 / 23 / 22 | 2 | 26 | 18 |
+| RI_REFRESH | 22 / 23 / 22 | 2 | 26 | — |
+
+The opposing-row sweep samples gaps 0, 25 through 30, and 48.
+The same-row control samples 0, 17 through 22, 25, and 48. It changes
+the victim-bank primer to the guard in the victim's own row and
+retains the demand-bank primer. Both holds move eight clocks earlier,
+with the same three-clock separation. A single effective hold cannot
+explain the five opposing-row curves after accounting for each port's
+no-fill timing. The measured holds describe CPU-visible completion and
+leave the timing of individual SysAD signals unresolved.
+[VR4300 User’s Manual §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-local.z64 4062 0000000d
+python3 -B tools/check_sysad_read_write.py --check --reciprocal --json local.json forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### Cached fill and successor operand interlocks
 
 **#4062 SRH1** keeps the SRW1 cached fill worker, the guarded DPC
