@@ -21,10 +21,15 @@ from scope_mailbox import decode as decode_mailbox
 FIRST, LAST = 0xBC, 0xC5
 LATE_FIRST, LATE_LAST, LATE_FIRST_AGE = 0xCC, 0xD1, 492
 TIGHT_FIRST, TIGHT_LAST, TIGHT_FIRST_AGE = 0xEE, 0xF9, 392
+LEAD_FIRST, LEAD_LAST, LEAD_FIRST_AGE = 0xFA, 0xFF, 350
+LEAD_SCOUT_FIRST_AGE = 362
+REDIRECT_FIRST, REDIRECT_DMEM, STRAIGHT_DMEM, REDIRECT_LAST = 0x100, 0x102, 0x104, 0x105
+TURN_FIRST_SLOT = -18
 FIRST_AGE, AGE_STEP, AGES, POST_TAP = 416, 60, 66, 24
 ARMS = ("alu", "stores", "reads", "stores-reads")
 COSTS = (0, 18, 54, 72)
 TIGHT_COSTS = (0, 9, 27, 36)
+REDIRECT_COSTS = (-30, -21, -3, 6)
 ROWS = (AGES + PHASES) * len(ARMS) * 2
 PAIRS = ((0xA4001400, 0xA4001404), (0xA4001600, 0xA4001604))
 PCS = (0xA4001828, 0xA4001830, 0xA400183C, 0xA4001840)
@@ -38,8 +43,13 @@ def decode(data):
     original = FIRST <= profile <= LAST
     late_loads = LATE_FIRST <= profile <= LATE_LAST
     tight = TIGHT_FIRST <= profile <= TIGHT_LAST
+    leading = LEAD_FIRST <= profile <= LEAD_LAST
+    new_geometry = REDIRECT_FIRST <= profile <= REDIRECT_LAST
+    redirect = new_geometry and profile < STRAIGHT_DMEM
+    dmem = new_geometry and profile >= REDIRECT_DMEM
     if (magic, groups) != (0x534D5431, 1) or not (
-            original and version in (1, 2) or late_loads and version == 2 or tight and version == 3):
+            original and version in (1, 2) or late_loads and version == 2
+            or tight and version in (3, 4, 5) or (leading or new_geometry) and version in (4, 5)):
         raise ValueError("Invalid SMT1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and SMT1 selector disagree")
@@ -48,9 +58,14 @@ def decode(data):
     end = start + MARKERS * MARK.size
     if trained > MARKERS or count > ROWS or len(data) != end + count * STRIDE:
         raise ValueError("Invalid SMT1 packet dimensions")
-    variant, reverse = divmod(profile - (TIGHT_FIRST if tight else LATE_FIRST if late_loads else FIRST), 2)
-    panel, gap = divmod(variant, 3) if tight else (variant, None)
-    base_age = TIGHT_FIRST_AGE if tight else LATE_FIRST_AGE if late_loads else FIRST_AGE
+    start_profile = (REDIRECT_FIRST if new_geometry else LEAD_FIRST if leading else
+                     TIGHT_FIRST if tight else LATE_FIRST if late_loads else FIRST)
+    variant, reverse = divmod(profile - start_profile, 2)
+    panel, gap = (0, 1) if new_geometry else divmod(variant, 3) if tight or leading else (variant, None)
+    if leading:
+        base_age = LEAD_SCOUT_FIRST_AGE if version == 4 else LEAD_FIRST_AGE
+    else:
+        base_age = TIGHT_FIRST_AGE if version >= 3 else LATE_FIRST_AGE if late_loads else FIRST_AGE
     first_age = base_age + panel * AGE_STEP
     rows = []
     for i in range(count):
@@ -72,14 +87,17 @@ def decode(data):
     packet = dict(profile=profile, version=version, flags=flags, elapsed=elapsed, saved=saved,
                   group=group, mailbox=mailbox, panel=panel, late_loads=late_loads,
                   reverse=bool(reverse), data_pairs=PAIRS, pcs=pcs)
-    if tight:
+    if version >= 3:
         load_pc = 0xA4001830
-        packet.update(intervening_alus=gap, pcs=(load_pc - 4 * (1 + gap), load_pc),
-                      data_addresses=(PAIRS[0][0], PAIRS[1][0]))
+        packet.update(intervening_alus=0 if redirect else gap, pcs=(load_pc - 4 * (1 + gap), load_pc),
+                      data_addresses=(PAIRS[0][0], 0xA4000600 if dmem else PAIRS[1][0]))
+    if version >= 4:
+        packet.update(redirect=redirect, load_bank="dmem" if dmem else "imem",
+                      branch_pc=load_pc - 12 if redirect else None)
     return packet
 
 
-def verify_row(row, group, allowed_flags=0, tight=False):
+def verify_row(row, group, allowed_flags=0, tight=False, redirect=False, dmem=False):
     index, slot, arm = row["index"], row["planned_slot"], row["arm"]
     clocks, half, close_half = triplets(row["opening"] + row["closing"])
     phase = 2 * (delta(row["opening"][2], group["origin"]) % 3) + half
@@ -90,14 +108,15 @@ def verify_row(row, group, allowed_flags=0, tight=False):
             or phase != row["phase"] or row["opening"][2] != row["target"]):
         raise ValueError(f"Visit {index} failed the qualified opening")
     verify_pause(row, group)
-    seed = tuple(0x5F217F64 ^ (k * 0x183D) for k in (1, 2, 5, 6))
+    seed = tuple(0x5F217F64 ^ (k * 0x183D) for k in ((1, 2, 9, 10) if dmem else (1, 2, 5, 6)))
     expected = ((STORE_VALUE, seed[1] if tight else 0x6A71) if arm & 1 else seed[:2]) + seed[2:]
     loaded = (seed[2], 0x6212 if tight else seed[3]) if arm & 2 else (0x6211, 0x6212)
     if (row["words"] != expected or row["load_results"] != loaded or row["vi"]
             or row["prime"] != STORE_VALUE or row["tag"] != 0x54BC):
         raise ValueError(f"Visit {index} failed its load or data guards")
     cost = clocks - 1232 - LAUNCH_BIAS[phase % 3]
-    if slot >= AGES and cost != (TIGHT_COSTS if tight else COSTS)[arm]:
+    costs = REDIRECT_COSTS if redirect else TIGHT_COSTS if tight else COSTS
+    if slot >= AGES and cost != costs[arm]:
         raise ValueError(f"Visit {index} disagrees with the quiet schedule")
     if tight:
         # Reconstruct the independent Count tap check on the retained half.
@@ -136,10 +155,41 @@ def score_matches(row, costs):
                for extra in costs)
 
 
+def tight_slot_cost(slot, gap, arm):
+    """Predict from the isolated turns plus the adjacent two-slot witness."""
+    if arm & 2:
+        adjacent = arm == 3 and gap == 0
+        first = 19 + 6 * (arm & 1)
+        after = first + 39
+        if slot >= after:
+            return 3 if (slot - after) % 20 in (0, 1, 8) else 0
+        if adjacent and slot >= 18:
+            if slot in (20, 46):
+                return 6
+            return 3 if slot in (18, 19, 33, 34, 44, 45, 52, 53) else 0
+        if slot >= first:
+            return 3 if slot < after - 1 and (slot - first) % 19 in (0, 1, 8) else 0
+    if arm & 1:
+        offset = slot - (20 - 20 * gap)
+        if -1 <= offset < 26:
+            return 3 if offset in (-1, 0, 14) else 0
+        if offset >= 26:
+            return 3 if (offset - 26) % 20 in (0, 1, 8) else 0
+    return 3 if slot % 20 in (0, 1, 8) else 0
+
+
+def tight_prediction(edge, phase, gap, arm):
+    bias = LAUNCH_BIAS[phase % 3]
+    lo, hi = (ceil((Fraction(e) - 2 * bias) / 3) - 260 for e in edge)
+    return (lo, hi), sorted({tight_slot_cost(k, gap, arm) for k in range(lo, hi + 1)})
+
+
 def analyze(packet, allow_model_mismatch=False):
     group = packet["group"]
-    tight = packet["version"] == 3
-    allowed_flags = BAD_APERTURE if packet["version"] == 2 and allow_model_mismatch else 0
+    tight = packet["version"] >= 3
+    redirect = packet.get("redirect", False)
+    dmem = packet.get("load_bank") == "dmem"
+    allowed_flags = BAD_APERTURE if packet["version"] in (2, 5) and allow_model_mismatch else 0
     if (packet["flags"] != group["flags"] or packet["flags"] & ~allowed_flags
             or group["horizontal"] != 2047 or group["leap"] != 0x07FF07FF
             or len(group["rows"]) != ROWS or len(group["training"]) != MARKERS
@@ -149,8 +199,8 @@ def analyze(packet, allow_model_mismatch=False):
     group["period_cpu_clocks"] = [str((4 * group["period"] + x) / 2) for x in training.rates]
     cells = {}
     for row in group["rows"]:
-        verify_row(row, group, allowed_flags, tight)
-        locate(row, group, training, False, POST_TAP)
+        verify_row(row, group, allowed_flags, tight, redirect, dmem)
+        locate(row, group, training, False, POST_TAP, verify_ordinary=not redirect)
         row["edge_cpu_clocks"] = [str(Fraction(x) / 2) for x in row["edge_half_cpu_clocks"]]
         row["profile"] = packet["profile"]
         cells[row["slot"], row["automatic"], row["arm"]] = row
@@ -168,6 +218,17 @@ def analyze(packet, allow_model_mismatch=False):
             rejected = not score_matches(row, row["guest_costs"])
             if packet["version"] == 2 and rejected != bool(row["flags"] & BAD_APERTURE):
                 raise ValueError(f"Visit {row['index']} has an inconsistent guest aperture verdict")
+        if row["classification"] == 2 and tight and not redirect and not dmem:
+            gap, arm = packet["intervening_alus"], row["arm"]
+            row["guest_slots"], row["guest_costs"] = tight_prediction(row["guest_edge"], row["phase"], gap, arm)
+            row["fitted_slots"], row["fitted_costs"] = tight_prediction(
+                row["edge_half_cpu_clocks"], row["phase"], gap, arm)
+            row["model_excludes"] = row["excess_clocks"] not in row["fitted_costs"]
+            row["graded_turn"] = (packet["version"] == 5 and row["guest_slots"][0] >= TURN_FIRST_SLOT
+                                  and len(row["guest_costs"]) == 1)
+            rejected = row["graded_turn"] and row["excess_clocks"] not in row["guest_costs"]
+            if packet["version"] == 5 and row["arm"] and rejected != bool(row["flags"] & BAD_APERTURE):
+                raise ValueError(f"Visit {row['index']} has an inconsistent tight-turn verdict")
     if bool(group["flags"] & BAD_APERTURE) != any(row["flags"] & BAD_APERTURE for row in group["rows"]):
         raise ValueError("SMT1 waveform flags disagree with its visits")
 
@@ -239,11 +300,12 @@ def tight_comparisons(packets):
     """Compare measured singles with the mixed visit on a common BANK axis."""
     at_edge = defaultdict(list)
     for packet in packets:
-        if packet["version"] != 3:
+        if packet["version"] < 3:
             continue
+        body = (packet.get("redirect", False), packet.get("load_bank", "imem"), packet["intervening_alus"])
         for row in packet["group"]["rows"]:
             if row["classification"] == 2:
-                key = (packet["intervening_alus"], packet["reverse"], row["automatic"],
+                key = (*body, packet["reverse"], row["automatic"],
                        row["requested_edge_age"], row["phase"] % 3, row["arm"])
                 at_edge[key].append(row)
 
@@ -251,10 +313,10 @@ def tight_comparisons(packets):
     for view, shifts in (("equal-opening", (0, 0, 0, 0)),
                          ("compose-singles-after-store", (9, 0, 9, 0))):
         panel = []
-        for (gap, reverse, automatic, age, phase, arm), mixed in sorted(at_edge.items()):
+        for (redirect, bank, gap, reverse, automatic, age, phase, arm), mixed in sorted(at_edge.items()):
             if arm != 3:
                 continue
-            groups = [at_edge.get((gap, reverse, automatic, age - shift, phase, a), [])
+            groups = [at_edge.get((redirect, bank, gap, reverse, automatic, age - shift, phase, a), [])
                       for a, shift in enumerate(shifts[:3])]
             for rows in product(*groups, mixed):
                 if any((r["phase"] + shift) % 6 != rows[3]["phase"]
@@ -263,7 +325,8 @@ def tight_comparisons(packets):
                 edge, slot = common_edge(rows, [-shift for shift in shifts])
                 alu, store, load, both = (row["excess_clocks"] for row in rows)
                 panel.append(dict(
-                    intervening_alus=gap, reverse=reverse, automatic=automatic, age=age,
+                    redirect=redirect, load_bank=bank, intervening_alus=gap, reverse=reverse,
+                    automatic=automatic, age=age,
                     phase=rows[3]["phase"], phases=[r["phase"] for r in rows],
                     visits=[[r["profile"], r["index"]] for r in rows],
                     excess=[alu, store, load, both], common_edge_cpu_clocks=edge, closed_slot=slot,

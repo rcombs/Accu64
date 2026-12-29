@@ -76,7 +76,7 @@ static void spp_verify(struct spp_row *out, struct spa_visit *r, unsigned mask, 
 }
 
 static void spp_grade_body(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
-                           int64_t rate, unsigned local_cost, unsigned crossing_slots, unsigned second_tap)
+                           int64_t rate, int local_cost, unsigned crossing_slots, unsigned second_tap)
 {
     if (!spa_enclose(r, g, edge, rate, 1))
         return;

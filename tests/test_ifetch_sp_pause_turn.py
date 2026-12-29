@@ -2,7 +2,7 @@
 
 import unittest
 
-from check_ifetch_sp_pause_turn import tight_comparisons
+from check_ifetch_sp_pause_turn import tight_comparisons, tight_prediction, tight_slot_cost
 
 
 def visit(arm, age, phase, edge, excess):
@@ -11,6 +11,20 @@ def visit(arm, age, phase, edge, excess):
 
 
 class TightSmt(unittest.TestCase):
+    def test_tight_turns_include_the_adjacent_double_and_early_store(self):
+        self.assertEqual([tight_slot_cost(k, 0, 3) for k in (18, 19, 20, 21, 45, 46, 47, 64)],
+                         [3, 3, 6, 0, 3, 6, 0, 3])
+        self.assertEqual([tight_slot_cost(k, 2, 3) for k in (-22, -21, -20, -19, -6, 6, 7, 14)],
+                         [0, 3, 3, 0, 3, 3, 3, 3])
+
+    def test_closed_interval_preserves_both_legal_costs_at_the_double_boundary(self):
+        self.assertEqual(tight_prediction((840, 840), 0, 0, 3), ((20, 20), [6]))
+        self.assertEqual(tight_prediction((840, 841), 0, 0, 3), ((20, 21), [0, 6]))
+
+    def test_next_ordinary_turn_starts_after_the_restore_slot(self):
+        self.assertEqual([tight_slot_cost(k, 1, 2) for k in (56, 57, 58, 59, 60)], [0, 0, 3, 3, 0])
+        self.assertEqual([tight_slot_cost(k, 1, 3) for k in (62, 63, 64, 65, 66)], [0, 0, 3, 3, 0])
+
     def compare(self, load_edge):
         rows = [
             visit(0, 451, 1, ("902", "902"), 0),

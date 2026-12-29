@@ -98,7 +98,7 @@ def verify_pause(row, group):
         raise ValueError(f"Visit {index} has a witness inside the observation aperture")
 
 
-def locate(row, group, training, double_edge, second_tap=16):
+def locate(row, group, training, double_edge, second_tap=16, verify_ordinary=True):
     period_half = 4 * group["period"] + sum(training.rates) / 2
     projected, residuals = witness_interval(group, row, period_half, training.rates)
     origin = 4 * (delta(row["opening"][2], group["base"]) - row["line"] * group["period"]) + 2 * row["half"]
@@ -118,7 +118,7 @@ def locate(row, group, training, double_edge, second_tap=16):
     phase = row["phase"]
     if row["classification"] == 2:
         row["ordinary_reference"] = predict_excess((lo, hi), phase)
-    if row["classification"] == 2 and row["arm"] == 0:
+    if row["classification"] == 2 and row["arm"] == 0 and verify_ordinary:
         predicted = row["ordinary_reference"]
         row["ordinary_expected"] = predicted
         if predicted is not None:

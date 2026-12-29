@@ -155,6 +155,14 @@ smt_words:
     lw      $s4,SMT_SOURCE & 0xffff($t2)
     lw      $s5,(SMT_SOURCE + 4) & 0xffff($t2)
 
+    .globl smt_redirect_words
+smt_redirect_words:
+    beq     $zero,$zero,1f       /* Relocated from slot 9 to target slot 12. */
+     nop
+    ori     $s5,$zero,0x62ee    /* Execution exposes a failed redirect. */
+1:
+    lw      $s4,SMT_DMEM_SOURCE & 0xffff($t2)
+
     .balign 32
     .globl cwh_body, cwh_ops
 cwh_body:

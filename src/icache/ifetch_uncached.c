@@ -505,7 +505,7 @@ static void test(struct accu_result *result)
     }
     if ((parameter >= SMT_FORWARD && parameter <= SMT_LAST) ||
         (parameter >= SMT_LATE_FORWARD && parameter <= SMT_LATE_LAST) ||
-        (parameter >= SMT_TIGHT_FORWARD && parameter <= SMT_TIGHT_LAST)) {
+        (parameter >= SMT_TIGHT_FORWARD && parameter <= SMT_REDIRECT_LAST)) {
         smt_run(result, parameter);
         return;
     }
@@ -680,6 +680,8 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SMT_LATE_FORWARD, SMT_LATE_LAST, 1, "SMT1 shifted adjacent SP reads at a horizontal opportunity"},
     {CWH_QUIET_FORWARD, CWH_LAST, 1, "CWH1 six-slot SP cartridge copy at a horizontal opportunity"},
     {SMT_TIGHT_FORWARD, SMT_TIGHT_LAST, 1, "SMT1 single SP store and load separated by zero to two ALUs"},
+    {SMT_LEAD_FORWARD, SMT_LEAD_LAST, 1, "SMT1 early horizontal shoulder for a single SP store and load"},
+    {SMT_REDIRECT_FORWARD, SMT_REDIRECT_LAST, 1, "SMT1 SP load after a taken branch or straight DMEM control"},
 };
 
 static const struct accu_parameters parameters_1457 = {
