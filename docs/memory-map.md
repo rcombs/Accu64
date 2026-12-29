@@ -3311,6 +3311,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spm1-reverse.z64 1457 a0
 python3 -B tools/check_ifetch_sp_pause_mixed.py --check forward/mailbox.bin reverse/mailbox.bin
 ```
 
+### Paired SP-local stores at one horizontal opportunity
+
+SPP1 #1457 keeps the SPM1 image at `0xa4001800` and fixed fetch at
+slot 12, with the RSP halted and H_SYNC and LEAP set to `0x7ff`.
+Two selected ALU slots can become independent SWs using the
+prepared base and operand. Arms use neither, first only, second only,
+or both stores. The two words and their outside guards are checked
+after refresh is restored. Destinations are `0xa4001400` and
+`0xa4001404` in IMEM or `0xa4000400` and `0xa4000404` in DMEM.
+
+| Selectors, forward and reverse | Destination | Store separation | First slots |
+| --- | --- | --- | --- |
+| `a6/a7` | IMEM | Adjacent | 10, 11 |
+| `a8/a9` | IMEM | Adjacent | 12, 13 |
+| `aa/ab` | IMEM | One intervening ALU | 10, 11 |
+| `ac/ad` | IMEM | One intervening ALU | 12, 13 |
+| `ae/af` | DMEM | Adjacent | 11, 12 |
+| `b0/b1` | DMEM | One intervening ALU | 11, 12 |
+
+Each placement sweeps 30 consecutive requested edge ages one CPU
+clock apart. The DPC-relative opening phase rotates through all six
+phase/half combinations in each sweep. Separate quiet ages cover
+all six phases for every body and refresh setting. The existing
+ROS1 training and enabled RI reads bracket each edge independently
+of the timed body. The ROM verifies the quiet schedule, the
+register-only fetch model where resolved, destination and code
+guards, and the pause and restore brackets. The subtractions for
+the mixed bodies use each body's own quiet total at the realized
+phase. The decoder retains comparisons with multi-slot or disjoint
+edge bounds in addition to closed-slot results. Instruction
+placement and CPU return timing leave the bus grant instant
+unobserved. [VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spp1-forward.z64 1457 a6
+python3 -B tools/scope_mailbox.py select accu64.z64 spp1-reverse.z64 1457 a7
+python3 -B tools/check_ifetch_sp_pause_pair.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
