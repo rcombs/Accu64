@@ -17,7 +17,8 @@ from check_ifetch_sp_pause_pair import STRIDE, WITNESS, WORDS, witness
 from check_pi_read_admission import passing_result
 from scope_mailbox import decode as decode_mailbox
 
-QUIET, ACTIVE, LAST = 0xD4, 0xD6, 0xE1
+QUIET, ACTIVE, SWEEP_LAST = 0xD4, 0xD6, 0xE1
+HANDOFF, GAP, LAST = 0xE2, 0xE6, 0xE9
 AGES, STEP, FIRST_AGE, QUIET_AGE = 59, 84, 720, 3680
 ARMS = ("alu", "cart-lw", "dmem-sw", "copy")
 CELL = 2 * len(ARMS)
@@ -25,6 +26,7 @@ PI = Struct(">21I")
 DOM1 = (0x40, 0x12, 7, 3)
 CART_FIRST, CART_STEP, LIMIT = 0x39A25504, 0x26F, 6
 TRIP_CLOCKS = (180, 393, 183, 399)
+GAP_CLOCKS = (210, 423, 213, 426)
 
 
 def case(profile, index, cart, page):
@@ -40,11 +42,24 @@ def case(profile, index, cart, page):
     trips = LIMIT if crossing else (2 + 4 * geometry if sweep else 2 + 2 * min(geometry, 2))
     source = cart + (page - (44 if geometry == 3 else 12) if geometry >= 3 else 0)
     phase = (slot + panel if crossing else quiet) % PHASES
-    window = -1 if profile >= LAST - 1 else panel
-    age = FIRST_AGE + window * STEP + (3 * slot + 1) // 2 if crossing else QUIET_AGE
+    gap = profile >= GAP
+    window = -1 if profile >= SWEEP_LAST - 1 else panel
+    age = QUIET_AGE
+    if crossing and profile >= HANDOFF:
+        clock = GAP_CLOCKS if gap else TRIP_CLOCKS
+        if panel & 1:
+            trip = clock[arm if arm & 1 else 1] * 2 // 3
+            target = 180 + trip + 116 + 20 * gap
+            offset = slot
+        else:
+            target = 180 + 4 * clock[arm] // 3 - (27 if slot < 28 else 8)
+            offset = slot if slot < 28 else slot - 28
+        age = (3 * target + 1) // 2 + offset + LAUNCH_BIAS[phase % 3]
+    elif crossing:
+        age = FIRST_AGE + window * STEP + (3 * slot + 1) // 2
     return dict(planned_slot=slot, automatic_expected=1 - walk % 2, arm=arm, treatment=ARMS[arm],
                 source_expected=source, trips_expected=trips, crossing=crossing,
-                phase_expected=phase, requested_edge_age=age)
+                phase_expected=phase, requested_edge_age=age, gap=gap)
 
 
 def decode(data):
@@ -52,7 +67,8 @@ def decode(data):
     if data[:4] != b"CWH1":
         mailbox, data = decode_mailbox(data)
     magic, version, profile, flags, groups, elapsed, *saved = HEADER.unpack_from(data)
-    if (magic, groups) != (0x43574831, 1) or version not in (1, 2, 3, 4) or not QUIET <= profile <= LAST:
+    last = LAST if version >= 5 else SWEEP_LAST
+    if (magic, groups) != (0x43574831, 1) or version not in range(1, 7) or not QUIET <= profile <= last:
         raise ValueError("Invalid CWH1 header")
     if mailbox and (mailbox["status"], mailbox["id"], mailbox["parameter"]) != (0, 1457, profile):
         raise ValueError("Mailbox and CWH1 selector disagree")
@@ -90,7 +106,9 @@ def seed(index):
 def timing_matches(row, extra):
     arm, trips = row["arm"], row["trips"]
     start = 89 + LAUNCH_BIAS[row["phase"] % 3] + row["half"]
-    loop = trips * TRIP_CLOCKS[arm] + extra - (3 if arm == 3 else 0)
+    gap = row.get("gap", False)
+    clock = GAP_CLOCKS if gap else TRIP_CLOCKS
+    loop = trips * clock[arm] + extra - (3 if arm == 3 and not gap else 0)
     offsets = (0, 180, 210 + loop + bool(arm & 2), 330 + loop, 510 + loop, 513 + loop)
     stamps = (row["entry"], *row["interior"], row["terminal"], row["drain"], row["closing"][0])
     return (row["clocks"] == 602 + LAUNCH_BIAS[row["phase"] % 3] + loop and
@@ -102,6 +120,17 @@ def predicted_costs(row, edge, version):
     arm = row["arm"]
     bias = LAUNCH_BIAS[row["phase"] % 3]
     lo, hi = (ceil((Fraction(t) - 2 * bias) / 3) for t in edge)
+    if row.get("gap"):
+        if version < 6:
+            return (lo, hi), []
+        trip = GAP_CLOCKS[arm] * 2 // 3
+        turns = {(k - 180) % trip for k in range(lo, hi + 1)}
+        if arm & 2:
+            handoff = {k % trip: 6 if k in (-2, 2) else 3 for k in (-4, -3, -2, -1, 0, 1, 2, 8, 9)}
+            return (lo, hi), sorted({handoff[k] for k in turns}) if turns <= handoff.keys() else []
+        if arm == 0:
+            return (lo, hi), sorted({3 if k % 20 in (0, 1, 8) else 0 for k in turns})
+        return (lo, hi), []
     trip = 2 * TRIP_CLOCKS[arm] // 3
     fetches = [0] + [(142 if arm & 1 else 0) + 20 * i for i in range(1, 6)]
     exposed = {start + phase for start in fetches for phase in (0, 1, 8)}
@@ -110,6 +139,26 @@ def predicted_costs(row, edge, version):
         if version in (2, 3):
             exposed.update((142, 143))
     turns = {(k - 180) % trip for k in range(lo, hi + 1)}
+    if version >= 5:
+        if arm & 1:
+            # Only the specifically tested slot groups extend the
+            # established cartridge successor-fetch score.
+            first_quiet = 12 if arm & 2 else 1
+            supported = ({0, *range(1, first_quiet + 1), *range(120, 132), *range(138, 242),
+                          242, 243, 250, *range(261, trip)} | ({260} if arm == 1 else set()))
+            exposed.difference_update((1, 8))
+            exposed.update({0, 131, 142, 143, *range(261, trip)})
+            exposed.intersection_update(supported)
+        elif arm == 2:
+            supported = {*range(20, 100), 0, 1, 2, 8, 9, 118, 119, 120, 121}
+            exposed.update({0, 1, 2, 8, 9, 118, 119, 120, 121})
+        else:
+            supported = set(range(trip))
+        costs = {turn: (6 if arm == 2 and turn in (2, 120) else 3 if turn in exposed else 0)
+                 for turn in turns}
+        if turns <= supported:
+            return (lo, hi), sorted(set(costs.values()))
+        return (lo, hi), []
     if version >= 3 and arm:
         first = 148 if version >= 4 and arm & 1 else 20
         last = 242 if arm & 1 else 100
@@ -153,7 +202,9 @@ def verify_row(row, packet, training, allowed_flags):
     taps = (row["entry"], *row["interior"], row["terminal"], row["drain"])
     row["tap_brackets_cpu_clocks"] = [
         [2 * delta(tap, opening) - half, 2 * delta(tap, opening) - half + 1] for tap in taps]
-    if not row["crossing"] and (packet["qualified_cart"] or not arm & 1) and not timing_matches(row, 0):
+    if (not row["crossing"] and (not row["gap"] or packet["version"] >= 6)
+            and (packet["qualified_cart"] or not arm & 1)
+            and not timing_matches(row, 0)):
         raise ValueError(f"Visit {index} has unqualified quiet timing")
 
 
