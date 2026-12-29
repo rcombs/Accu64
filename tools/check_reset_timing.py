@@ -26,6 +26,8 @@ PHASE = Struct(">28I")
 ENTRY = Struct(">20I")
 CADENCE = Struct(">70I")
 CADENCE_DWELLS = {0x98: 0, 0x99: 0, 0x9A: 360, 0x9B: 408}
+LONG_CADENCE = Struct(">49I")
+LONG_CASES = (0x9C, 0x9D)
 ENTRY_CASES = {
     0x90: (0, 0),
     0x91: (0x04040011, 0xbfc00030),
@@ -110,13 +112,15 @@ def decode(raw):
     pair_case = PAIR_CASES.get(profile)
     entry_case = profile in ENTRY_CASES
     cadence_case = profile in CADENCE_DWELLS
-    early_watch = profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or entry_case or cadence_case
+    long_case = profile in LONG_CASES
+    early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
+                   entry_case or cadence_case or long_case)
     if (magic != b"RIT1" or version not in (1, 2) or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
-                                          CADENCE.size if cadence_case else 0)
+                                          CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else 0)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4057, profile, 0)):
         raise ValueError("Invalid RIT1 packet or selector")
     trap = dict(zip(("first_count", "cause", "epc", "status"), tail[:4]))
@@ -212,6 +216,8 @@ def decode(raw):
         phase_payload["pair"] = decode_pair(raw, pair_case, first, failed)
     elif cadence_case:
         phase_payload["cadence"] = decode_cadence(raw, profile)
+    elif long_case:
+        phase_payload["long_cadence"] = decode_long_cadence(raw, profile)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -286,16 +292,38 @@ def decode_cadence(raw, profile):
                 warm=train(8, tail["start"]), settled=train(36, settled_start))
 
 
-def check_cadence(packet):
-    case = packet["cadence"]
+def decode_long_cadence(raw, profile):
+    words = LONG_CADENCE.unpack_from(raw, PACKET.size)
+    tail = dict(zip(("entry", "cause", "epc", "status", "next_watch", "start", "leave", "stock_leave"), words[:8]))
+    settled_start, pc, port = words[46:]
+    sham = profile == 0x9D
+
+    def train(offset, start, floor_words):
+        closes = [words[i:i+3] for i in range(offset, offset + 12, 3)]
+        min_gap, max_gap, min_offer, max_offer, integrity, reads, release = words[offset+12:offset+19]
+        duration = tap_clocks(closes[0], closes[-1])
+        floor = 95 * floor_words * 96
+        return dict(start=start, reads=reads, tap_numbers=(1, 32, 64, 96), closes=closes,
+                    halves=list(map(count_half, closes)), release=release, release_age=elapsed(release, start),
+                    intervals_cpu=[tap_clocks(a, b) for a, b in zip(closes, closes[1:])],
+                    duration_cpu=duration, floor_cpu=None if sham else floor,
+                    extra_words=None if sham or duration is None or (duration - floor) % 96 else
+                    (duration - floor) // 96,
+                    min_gap_cpu=min_gap, max_gap_cpu=max_gap, min_offer_count=min_offer, max_offer_count=max_offer,
+                    integrity=integrity)
+
+    return dict(tail=tail, sham=sham, port=port, lw_pc=pc,
+                warm=train(8, tail["start"], 28), settled=train(27, settled_start, 31))
+
+
+def check_cadence_watch(packet, case):
     tail = case["tail"]
     watch = packet["reset_watch"]
     stock = watch["trap"]
     epoch = tail["entry"]
-    dwell = CADENCE_DWELLS[packet["profile"]]
     if (watch["vector"] != 0x80000180 or watch["target"] != 0x1fc007f8 or not watch["disarmed"]
             or (packet["flags"] & 3) == 0 or (packet["flags"] & 4) == 0
-            or case["port"] != 0xbfc007c0 or case["dwell_count"] != dwell
+            or case["port"] != 0xbfc007c0
             or tail["epc"] != 0xa40011f8 or tail["next_watch"] != 0x1fc007fa or stock["epc"] != 0xa40015c8
             or any(hit["cause"] & 0x8000007c != 0x5c or hit["status"] & 0x00400006 != 2
                    for hit in (tail, stock))
@@ -303,6 +331,14 @@ def check_cadence(packet):
                 < elapsed(tail["leave"], epoch) < elapsed(stock["first_count"], epoch)
                 < elapsed(tail["stock_leave"], epoch) < elapsed(packet["ipl3"]["first"], epoch)):
         raise ValueError("RIT1 cadence Watch, restore or loader witness failed")
+
+
+def check_cadence(packet):
+    case = packet["cadence"]
+    check_cadence_watch(packet, case)
+    dwell = CADENCE_DWELLS[packet["profile"]]
+    if case["dwell_count"] != dwell:
+        raise ValueError("RIT1 fifth-offer control differs from the selected phase")
     for label in ("warm", "settled"):
         t = case[label]
         age = t["release_age"]
@@ -319,6 +355,29 @@ def check_cadence(packet):
             floor = 28 if label == "warm" else 31
             if any(n is None or n < floor for n in t["nearest_periods"]) or any(t["residual_cpu"]):
                 raise ValueError(f"RIT1 {label} reads missed the recovery floor or 96-clock grid")
+
+
+def check_long_cadence(packet):
+    case = packet["long_cadence"]
+    check_cadence_watch(packet, case)
+    for label in ("warm", "settled"):
+        t = case[label]
+        closes = [elapsed(c[0], t["start"]) for c in t["closes"]]
+        if (not 196608 <= t["release_age"] <= 196616 or t["reads"] != 96 or t["integrity"]
+                or None in t["halves"] or not 0 < closes[0] < closes[-1] < t["release_age"]
+                or closes != sorted(set(closes))
+                or not 0 < t["min_offer_count"] <= t["max_offer_count"] <= 48
+                or not 0 < t["min_gap_cpu"] <= t["max_gap_cpu"] < 2 * t["release_age"]
+                or any(not gaps * t["min_gap_cpu"] <= clocks <= gaps * t["max_gap_cpu"]
+                       for gaps, clocks in zip((31, 32, 32), t["intervals_cpu"]))):
+            raise ValueError(f"RIT1 {label} long train lost its issue or close integrity")
+        if case["sham"]:
+            if t["max_gap_cpu"] > 2 * t["max_offer_count"] + 16:
+                raise ValueError(f"RIT1 {label} long annulled cadence exceeded the local instruction bound")
+        else:
+            floor = 28 if label == "warm" else 31
+            if t["min_gap_cpu"] < floor * 96 or any(c % 96 for c in t["intervals_cpu"]):
+                raise ValueError(f"RIT1 {label} long train missed the service floor or word grid")
 
 
 def decode_entry(raw, first_count):
@@ -411,6 +470,9 @@ def check(packet, nonce):
         return
     if "cadence" in packet:
         check_cadence(packet)
+        return
+    if "long_cadence" in packet:
+        check_long_cadence(packet)
         return
     if packet["profile"] >= 4:
         profile = packet["profile"]

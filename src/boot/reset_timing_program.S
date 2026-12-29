@@ -25,6 +25,8 @@
     .globl rit_cadence_vector, rit_cadence_vector_end
     .globl rit_cadence_hot, rit_cadence_end, rit_cadence_body
     .globl rit_cadence_first, rit_cadence_second, rit_cadence_middle
+    .globl rit_cadence_call, rit_cadence_long_call, rit_cadence_long_end
+    .globl rit_cadence_long_body, rit_cadence_long_read
 rit_wait:
     /* a0 is the Count budget, a1 selects SDK PRE-NMI delivery.
        The no-watch control masks interrupts and reads IP4 directly.
@@ -580,6 +582,7 @@ rit_cadence_hot:
     .endr
     lui     $k0,RIT_CADENCE_SAVE>>16
     sd      $ra,(RIT_CADENCE_TAIL_RA&0xffff)($k0)
+rit_cadence_call:
     bal     rit_cadence_body
      nop
     lui     $k0,RIT_CADENCE_SAVE>>16
@@ -602,16 +605,20 @@ rit_cadence_hot:
     eret
      nop
 
+    .macro rit_cadence_regs op
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    .set rit_cadence_offset, (RIT_CADENCE_SAVE&0xffff)
+    .irp reg,at,v0,v1,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,s0,s1,s2,s3,s4,s5,s6,s7,gp,fp,ra
+    \op     $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+8
+    .endr
+    .endm
+
     .balign 32
 rit_cadence_body:
     /* The Watch path has no stack. Save the original MIPS III GPRs
        outside the aperture and fill every copied sampler line first. */
-    lui     $k0,RIT_CADENCE_SAVE>>16
-    .set rit_cadence_offset, (RIT_CADENCE_SAVE&0xffff)
-    .irp reg,at,v0,v1,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,s0,s1,s2,s3,s4,s5,s6,s7,gp,fp,ra
-    sd      $\reg,rit_cadence_offset($k0)
-    .set rit_cadence_offset, rit_cadence_offset+8
-    .endr
+    rit_cadence_regs sd
     li      $k0,RIT_CADENCE_HOT
     addiu   $t0,$k0,rit_cadence_end-rit_cadence_hot
 1:  cache   0x14,0($k0)
@@ -662,18 +669,148 @@ rit_cadence_body:
      nop
     sw      $t0,((RIT_CADENCE_RECORD&0xffff)+RIT_CADENCE_RELEASE)($k0)
     sync
-    lui     $k0,RIT_CADENCE_SAVE>>16
-    .set rit_cadence_offset, (RIT_CADENCE_SAVE&0xffff)
-    .irp reg,at,v0,v1,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,s0,s1,s2,s3,s4,s5,s6,s7,gp,fp,ra
-    ld      $\reg,rit_cadence_offset($k0)
-    .set rit_cadence_offset, rit_cadence_offset+8
-    .endr
+    rit_cadence_regs ld
     jr      $ra
      nop
 .Lcadence_gate:
     si_gate_count .Lcadence_open
     .balign 32
 rit_cadence_end:
+
+rit_cadence_long_body:
+    rit_cadence_regs sd
+    mfhi    $t0
+    mflo    $t1
+    sd      $t0,(RIT_CADENCE_LONG_HI&0xffff)($k0)
+    sd      $t1,(RIT_CADENCE_LONG_LO&0xffff)($k0)
+    li      $k0,RIT_CADENCE_HOT
+    addiu   $t0,$k0,rit_cadence_long_end-rit_cadence_hot
+1:  cache   0x14,0($k0)
+    addiu   $k0,$k0,32
+    bne     $k0,$t0,1b
+     nop
+    li      $v0,0x7fffffff     /* min close-to-close CPU clocks */
+    move    $v1,$zero         /* max close-to-close CPU clocks */
+    move    $gp,$zero         /* max close-to-next-offer Count */
+    move    $fp,$v0           /* min close-to-next-offer Count */
+    move    $ra,$zero         /* OR of grid and half errors */
+    li      $a0,RIT_CADENCE_LONG_READS
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    lw      $k1,(RIT_CADENCE_ACTIVE&0xffff)($k0)
+    lui     $k0,RIT_EARLY_RECORD>>16
+    mfc0    $t0,$9
+    nop
+    nop
+    sw      $t0,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_START)($k0)
+    li      $k0,RIT_CADENCE_PORT
+
+.Llong_offer:
+    /* This loop uses one warmed LW PC and no trace stores.
+       The opening tap is four CPU clocks before the LW. */
+    mfc0    $t3,$9
+    nop
+    nop
+    rit_cadence_read rit_cadence_long_read,$t0,$t1,$t2
+    subu    $t6,$t1,$t0      /* Count half plus one */
+    subu    $t5,$t2,$t0
+    xori    $t5,$t5,3
+    addiu   $t7,$t6,-1
+    srl     $t7,$t7,1
+    or      $ra,$ra,$t5
+    or      $ra,$ra,$t7
+    li      $t5,RIT_CADENCE_LONG_READS
+    beq     $a0,$t5,.Llong_first
+     subu   $t3,$t3,$a1
+    subu    $t4,$t0,$a1
+    sll     $t4,$t4,1
+    addu    $t4,$t4,$t6
+    subu    $t4,$t4,$a2
+    /* Even on checkpoints the next offer stays inside the earlier
+       qualified #4057 +360-Count aperture. Retain both extremes. */
+    sltu    $t5,$t4,$v0
+    beqz    $t5,1f
+     nop
+    move    $v0,$t4
+1:  sltu    $t5,$v1,$t4
+    beqz    $t5,2f
+     nop
+    move    $v1,$t4
+2:  sltu    $t5,$t3,$fp
+    beqz    $t5,3f
+     nop
+    move    $fp,$t3
+3:  sltu    $t5,$gp,$t3
+    beqz    $t5,4f
+     nop
+    move    $gp,$t3
+4:  beqz    $k1,.Llong_checkpoint
+     li     $t5,2*RIT_CADENCE_PERIOD
+    divu    $zero,$t4,$t5
+    mfhi    $t5
+    or      $ra,$ra,$t5
+
+.Llong_checkpoint:
+    li      $t5,RIT_CADENCE_LONG_READS-RIT_CADENCE_LONG_BLOCK+1
+    beq     $a0,$t5,.Llong_thirtytwo
+     li     $t5,RIT_CADENCE_LONG_BLOCK+1
+    beq     $a0,$t5,.Llong_sixtyfour
+     li     $t5,1
+    beq     $a0,$t5,.Llong_export
+     nop
+.Llong_next:
+    move    $a1,$t0
+    move    $a2,$t6
+    b       .Llong_offer
+     addiu  $a0,$a0,-1
+.Llong_first:
+    move    $s0,$t0
+    move    $s1,$t1
+    b       .Llong_next
+     move   $s2,$t2
+.Llong_thirtytwo:
+    move    $s3,$t0
+    move    $s4,$t1
+    b       .Llong_next
+     move   $s5,$t2
+.Llong_sixtyfour:
+    move    $s6,$t0
+    move    $s7,$t1
+    b       .Llong_next
+     move   $a3,$t2
+
+.Llong_export:
+    lui     $k0,RIT_CADENCE_RECORD>>16
+    li      $t5,RIT_CADENCE_LONG_READS+1
+    subu    $t5,$t5,$a0
+    .set rit_cadence_offset, (RIT_CADENCE_RECORD&0xffff)
+    .irp reg,s0,s1,s2,s3,s4,s5,s6,s7,a3,t0,t1,t2,v0,v1,fp,gp,ra,t5
+    sw      $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+4
+    .endr
+    lw      $k1,((RIT_EARLY_RECORD&0xffff)+RIT_CADENCE_START)($k0)
+    li      $t1,RIT_CADENCE_LONG_AGE
+    addu    $k1,$k1,$t1
+1:  mfc0    $t0,$9
+    nop
+    nop
+    subu    $t1,$t0,$k1
+    bltz    $t1,1b
+     nop
+    sw      $t0,((RIT_CADENCE_RECORD&0xffff)+RIT_CADENCE_LONG_RELEASE)($k0)
+    sync
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    ld      $t0,(RIT_CADENCE_LONG_HI&0xffff)($k0)
+    ld      $t1,(RIT_CADENCE_LONG_LO&0xffff)($k0)
+    mthi    $t0
+    mtlo    $t1
+    rit_cadence_regs ld
+    jr      $ra
+     nop
+    .balign 32
+rit_cadence_long_end:
+rit_cadence_long_call:
+    /* Replace only the installed tail's BAL for these two profiles. */
+    .word 0x04110000 | (((rit_cadence_long_body-rit_cadence_call-4)/4)&0xffff)
 
     .balign 16
 rit_reset_runner:

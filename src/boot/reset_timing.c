@@ -35,6 +35,7 @@ enum {
     RIT_ENTRY_FIRST = 0x90, RIT_ENTRY_STORE, RIT_ENTRY_BUSY, RIT_ENTRY_DPC,
     RIT_PAIR_UNINTERRUPTED = 0x94, RIT_PAIR_HOT, RIT_PAIR_DWELL, RIT_PAIR_TAIL,
     RIT_CADENCE_TIGHT = 0x98, RIT_CADENCE_SHAM, RIT_CADENCE_EDGE, RIT_CADENCE_DELAY,
+    RIT_CADENCE_LONG, RIT_CADENCE_LONG_SHAM,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
@@ -210,6 +211,16 @@ struct rit_cadence_record {
     uint32_t settled_start, first_pc, middle_pc, read_stride, dwell, port;
 };
 
+struct rit_long_trace {
+    uint32_t close[4][3], min_gap, max_gap, min_offer, max_offer, integrity, reads, release;
+};
+
+struct rit_long_record {
+    struct rit_cadence_latch latch;
+    struct rit_long_trace warm, settled;
+    uint32_t settled_start, read_pc, port;
+};
+
 enum {
     RIT_ENTRY_NO_ANCHOR, RIT_ENTRY_CHECKPOINT, RIT_ENTRY_TRANSITION, RIT_ENTRY_REGISTER,
     RIT_ENTRY_SETTLE = 16, RIT_ENTRY_HOT_LIMIT = 7,
@@ -230,6 +241,7 @@ struct rit_packet {
         struct rit_phase_record phase;
         struct rit_entry_record entry;
         struct rit_cadence_record cadence;
+        struct rit_long_record long_cadence;
     };
 };
 
@@ -259,6 +271,7 @@ struct rit_early_record {
 #define RIT_PHASE_PROGRAM (*(volatile struct rit_phase_program *)RIT_PHASE_PLAN)
 #define RIT_PHASE_HITS ((volatile struct rit_reply_hit *)RIT_PHASE_RECORD)
 #define RIT_CADENCE_TRACE (*(volatile struct rit_cadence_trace *)RIT_CADENCE_RECORD)
+#define RIT_LONG_TRACE (*(volatile struct rit_long_trace *)RIT_CADENCE_RECORD)
 
 _Static_assert(sizeof(struct rit_record) == 64 && offsetof(struct rit_record, begin) == RIT_BEGIN &&
                offsetof(struct rit_record, checkpoint) == RIT_SAMPLE_A &&
@@ -283,6 +296,14 @@ _Static_assert(offsetof(struct rit_packet, cadence) == 200 &&
                RIT_CADENCE_HOT + RIT_CADENCE_HOT_BYTES <= (RIT_CADENCE_SAVE - 0x20000000u) &&
                RIT_CADENCE_TAIL_RA + 8 <= ACCU_SCRATCH_BASE + 0x20000000u + ACCU_semantic_trap_OFFSET,
                "RIT1 cadence record, code and preserved registers");
+_Static_assert(offsetof(struct rit_packet, long_cadence) == 200 &&
+               sizeof(struct rit_long_trace) == RIT_CADENCE_LONG_BYTES &&
+               offsetof(struct rit_long_trace, release) == RIT_CADENCE_LONG_RELEASE &&
+               RIT_CADENCE_LONG_BYTES <= RIT_CADENCE_TRACE_BYTES &&
+               RIT_CADENCE_SAVE + 28 * sizeof(uint64_t) == RIT_CADENCE_LONG_HI &&
+               RIT_CADENCE_LONG_LO + 8 <= RIT_CADENCE_ACTIVE &&
+               RIT_CADENCE_LONG_READS == 3 * RIT_CADENCE_LONG_BLOCK,
+               "RIT1 long trace, register storage and retained checkpoints");
 _Static_assert(offsetof(struct rit_early_record, entry) == RIT_ENTRY_RECORD &&
                offsetof(struct rit_early_record, entry.next) == RIT_ENTRY_NEXT &&
                offsetof(struct rit_early_record, entry.next.leave) == RIT_ENTRY_NEXT_LEAVE &&
@@ -342,6 +363,8 @@ extern const uint32_t rit_phase_hot[], rit_phase_hot_end[];
 extern const uint32_t rit_cadence_vector[], rit_cadence_vector_end[];
 extern const uint32_t rit_cadence_hot[], rit_cadence_end[], rit_cadence_body[];
 extern const uint32_t rit_cadence_first[], rit_cadence_second[], rit_cadence_middle[];
+extern const uint32_t rit_cadence_call[], rit_cadence_long_call[], rit_cadence_long_end[];
+extern const uint32_t rit_cadence_long_body[], rit_cadence_long_read[];
 extern void rit_prenmi_callback(void);
 extern volatile uint32_t accu_boot_entry_words[];
 
@@ -397,22 +420,32 @@ static bool rit_pair_profile(unsigned profile)
 
 static bool rit_cadence_profile(unsigned profile)
 {
-    return profile >= RIT_CADENCE_TIGHT && profile <= RIT_CADENCE_DELAY;
+    return profile >= RIT_CADENCE_TIGHT && profile <= RIT_CADENCE_LONG_SHAM;
+}
+
+static bool rit_long_profile(unsigned profile)
+{
+    return profile == RIT_CADENCE_LONG || profile == RIT_CADENCE_LONG_SHAM;
 }
 
 static unsigned rit_cadence_dwell(unsigned profile)
 {
-    return profile < RIT_CADENCE_EDGE ? 0 :
+    return profile < RIT_CADENCE_EDGE || rit_long_profile(profile) ? 0 :
            RIT_CADENCE_EARLY_DWELL + (profile - RIT_CADENCE_EDGE) * RIT_CADENCE_PERIOD;
 }
 
 static bool rit_prepare_cadence(unsigned profile)
 {
-    const size_t bytes = 4 * (rit_cadence_end - rit_cadence_hot);
+    const bool long_train = rit_long_profile(profile);
+    const uint32_t *const end = long_train ? rit_cadence_long_end : rit_cadence_end;
+    const size_t bytes = 4 * (end - rit_cadence_hot);
     if (bytes > RIT_CADENCE_HOT_BYTES)
         return false;
     accu_install_code((void *)RIT_CADENCE_HOT, rit_cadence_hot, bytes);
-    *(volatile uint32_t *)RIT_CADENCE_ACTIVE = profile != RIT_CADENCE_SHAM;
+    if (long_train)
+        accu_install_code((void *)(RIT_CADENCE_HOT + 4 * (rit_cadence_call - rit_cadence_hot)),
+                          rit_cadence_long_call, sizeof(uint32_t));
+    *(volatile uint32_t *)RIT_CADENCE_ACTIVE = profile != RIT_CADENCE_SHAM && profile != RIT_CADENCE_LONG_SHAM;
     *(volatile uint32_t *)RIT_CADENCE_DWELL = rit_cadence_dwell(profile);
     RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
     return true;
@@ -675,6 +708,78 @@ static bool rit_cadence_trace_ok(const struct rit_cadence_trace *t, uint32_t sta
            rit_cadence_clocks(fourth, t->middle) == (dwell ? 2 * dwell : 9);
 }
 
+static bool rit_long_trace_ok(const struct rit_long_trace *t, uint32_t start, unsigned floor, bool sham)
+{
+    const uint32_t age = t->release - start;
+    const unsigned word = 2 * RIT_CADENCE_PERIOD;
+    /* Every offer tap is within one word of its predecessor, with
+       another four CPU clocks to the LW. The prior warm phase sweep
+       proved an offer at +360 Count could still make the 28-word close. */
+    if (age < RIT_CADENCE_LONG_AGE || age > RIT_CADENCE_LONG_AGE + 8 ||
+        t->integrity || t->reads != RIT_CADENCE_LONG_READS ||
+        !t->min_offer || t->min_offer > t->max_offer || t->max_offer > RIT_CADENCE_PERIOD ||
+        !t->min_gap || t->min_gap > t->max_gap || t->max_gap >= 2 * age ||
+        (sham ? t->max_gap > 2 * t->max_offer + 16 : t->min_gap < floor * word))
+        return false;
+    uint32_t previous = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        const uint32_t next = t->close[i][0] - start;
+        if (!rit_cadence_taps(t->close[i]) || next <= previous || next >= age)
+            return false;
+        if (i) {
+            const unsigned gaps = i == 1 ? RIT_CADENCE_LONG_BLOCK - 1 : RIT_CADENCE_LONG_BLOCK;
+            const unsigned clocks = rit_cadence_clocks(t->close[i - 1], t->close[i]);
+            if (clocks < gaps * t->min_gap || clocks > gaps * t->max_gap || (!sham && clocks % word))
+                return false;
+        }
+        previous = next;
+    }
+    return true;
+}
+
+static bool rit_cadence_watch_ok(struct rit_packet *p, const struct rit_early_record *early, uint32_t release)
+{
+    const struct rit_cadence_latch *const latch = &early->cadence;
+    p->watch_site = RIT_CADENCE_STOCK_WATCH;
+    p->watch_end = latch->stock_leave;
+    const struct rit_reply_hit tail = {
+        {latch->tail[0], latch->tail[1], latch->tail[2], latch->tail[3]}, latch->tail_leave,
+    };
+    const struct rit_reply_hit stock = {
+        {p->trap[0], p->trap[1], p->trap[2], p->trap[3]}, latch->stock_leave,
+    };
+    return early->receipt == p->retained.inverse && p->watch_restored &&
+           early->progress_watchlo == RIT_REPLY_TAIL_WATCH && latch->armed == RIT_CADENCE_STOCK_WATCH &&
+           (p->flags & RIT_CHECKPOINTS) && (p->flags & RIT_POLL_EPC) &&
+           rit_reply_hit_ok(&tail, RIT_PROGRESS_TAIL_EPC, p->ipl3_first) &&
+           rit_reply_hit_ok(&stock, RIT_CADENCE_STOCK_EPC, p->ipl3_first) &&
+           latch->start - tail.trap[0] < release - tail.trap[0] &&
+           release - tail.trap[0] < tail.leave - tail.trap[0] &&
+           tail.leave - tail.trap[0] < stock.trap[0] - tail.trap[0];
+}
+
+static bool rit_repeat_cadence(struct rit_packet *p, const uint32_t *entry, uint32_t *start, void *trace, size_t bytes)
+{
+    /* Run the identical installed body once the warm loader has
+       completed. Stop VI and mask IE during the settled comparison. */
+    accu_probe_save_video();
+    accu_on_cleanup(accu_probe_restore_video);
+    C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
+    const bool ready = accu_probe_quiet_ntsc_video() && !accu_refresh_devices_busy() &&
+                       rit_prepare_cadence(p->profile);
+    if (ready) {
+        const uint32_t settled = C0_COUNT();
+        while (C0_COUNT() - settled < 32768) {}
+        const uintptr_t body = RIT_CADENCE_HOT + 4 * (entry - rit_cadence_hot);
+        ((void (*)(void))body)();
+        *start = RIT_EARLY.cadence.start;
+        memcpy(trace, (const void *)RIT_CADENCE_RECORD, bytes);
+    }
+    RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
+    C0_WRITE_STATUS(p->cpu_status);
+    return ready;
+}
+
 static void rit_read_cadence(struct rit_packet *p, const struct rit_early_record *early)
 {
     struct rit_cadence_record *const r = &p->cadence;
@@ -686,48 +791,36 @@ static void rit_read_cadence(struct rit_packet *p, const struct rit_early_record
     r->dwell = rit_cadence_dwell(p->profile);
     r->port = RIT_CADENCE_PORT;
     const bool sham = p->profile == RIT_CADENCE_SHAM;
-    p->watch_site = RIT_CADENCE_STOCK_WATCH;
-    p->watch_end = r->latch.stock_leave;
-    const struct rit_reply_hit tail = {
-        {r->latch.tail[0], r->latch.tail[1], r->latch.tail[2], r->latch.tail[3]}, r->latch.tail_leave,
-    };
-    const struct rit_reply_hit stock = {
-        {p->trap[0], p->trap[1], p->trap[2], p->trap[3]}, r->latch.stock_leave,
-    };
-    if (early->receipt != p->retained.inverse || !p->watch_restored ||
-        early->progress_watchlo != RIT_REPLY_TAIL_WATCH || r->latch.armed != RIT_CADENCE_STOCK_WATCH ||
-        !(p->flags & RIT_CHECKPOINTS) || !(p->flags & RIT_POLL_EPC) ||
-        !rit_reply_hit_ok(&tail, RIT_PROGRESS_TAIL_EPC, p->ipl3_first) ||
-        !rit_reply_hit_ok(&stock, RIT_CADENCE_STOCK_EPC, p->ipl3_first) ||
-        r->latch.start - tail.trap[0] >= r->warm.release - tail.trap[0] ||
-        r->warm.release - tail.trap[0] >= tail.leave - tail.trap[0] ||
-        tail.leave - tail.trap[0] >= stock.trap[0] - tail.trap[0])
+    if (!rit_cadence_watch_ok(p, early, r->warm.release))
         p->failed |= RIT_BAD_WATCH;
     if (!rit_cadence_trace_ok(&r->warm, r->latch.start, r->dwell, RIT_CADENCE_STANDBY_FLOOR, sham))
         p->failed |= RIT_BAD_ANCHOR;
     if (p->failed)
         return;
-
-    /* Run the identical installed body once the warm loader has
-       completed. Stop VI and mask IE during the settled comparison. */
-    accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
-    C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
-    if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() ||
-        !rit_prepare_cadence(p->profile)) {
+    if (!rit_repeat_cadence(p, rit_cadence_body, &r->settled_start, &r->settled, sizeof r->settled))
         p->failed |= RIT_BAD_SETUP;
-    } else {
-        const uint32_t settled = C0_COUNT();
-        while (C0_COUNT() - settled < 32768) {}
-        const uintptr_t body = RIT_CADENCE_HOT + 4 * (rit_cadence_body - rit_cadence_hot);
-        ((void (*)(void))body)();
-        r->settled_start = RIT_EARLY.cadence.start;
-        r->settled = RIT_CADENCE_TRACE;
-        if (!rit_cadence_trace_ok(&r->settled, r->settled_start, r->dwell, RIT_CADENCE_SETTLED_FLOOR, sham))
-            p->failed |= RIT_BAD_ANCHOR;
-    }
-    RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
-    C0_WRITE_STATUS(p->cpu_status);
+    else if (!rit_cadence_trace_ok(&r->settled, r->settled_start, r->dwell, RIT_CADENCE_SETTLED_FLOOR, sham))
+        p->failed |= RIT_BAD_ANCHOR;
+}
+
+static void rit_read_long(struct rit_packet *p, const struct rit_early_record *early)
+{
+    struct rit_long_record *const r = &p->long_cadence;
+    r->latch = early->cadence;
+    r->warm = RIT_LONG_TRACE;
+    r->read_pc = RIT_CADENCE_HOT + 4 * (rit_cadence_long_read - rit_cadence_hot);
+    r->port = RIT_CADENCE_PORT;
+    const bool sham = p->profile == RIT_CADENCE_LONG_SHAM;
+    if (!rit_cadence_watch_ok(p, early, r->warm.release))
+        p->failed |= RIT_BAD_WATCH;
+    if (p->failed)
+        return;
+    if (!rit_long_trace_ok(&r->warm, r->latch.start, RIT_CADENCE_STANDBY_FLOOR, sham))
+        p->failed |= RIT_BAD_ANCHOR;
+    if (!rit_repeat_cadence(p, rit_cadence_long_body, &r->settled_start, &r->settled, sizeof r->settled))
+        p->failed |= RIT_BAD_SETUP;
+    else if (!rit_long_trace_ok(&r->settled, r->settled_start, RIT_CADENCE_SETTLED_FLOOR, sham))
+        p->failed |= RIT_BAD_ANCHOR;
 }
 
 static void rit_read_phase(struct rit_packet *p, const struct rit_early_record *early)
@@ -896,7 +989,10 @@ static void rit_read_reset_watch(struct rit_packet *p)
     p->watch_read = early.config;
     p->watch_restored = early.disarmed == 0 && (p->watch_lo & 3u) == 0;
     if (rit_cadence_profile(p->profile)) {
-        rit_read_cadence(p, &early);
+        if (rit_long_profile(p->profile))
+            rit_read_long(p, &early);
+        else
+            rit_read_cadence(p, &early);
         return;
     }
     if (rit_phase_profile(p->profile)) {
@@ -1206,6 +1302,8 @@ static void reset_timing(struct accu_result *result)
         bytes += sizeof p->phase;
     else if (rit_entry_profile(p->profile))
         bytes += sizeof p->entry;
+    else if (rit_long_profile(p->profile))
+        bytes += sizeof p->long_cadence;
     else if (rit_cadence_profile(p->profile))
         bytes += sizeof p->cadence;
     accu_probe_capture(RIT_ID, p, bytes);
@@ -1226,6 +1324,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
     {RIT_PAIR_UNINTERRUPTED, RIT_PAIR_TAIL, 1, "PIF write pair through relocation, command dwell and tail control"},
     {RIT_CADENCE_TIGHT, RIT_CADENCE_DELAY, 1, "Pre-exchange PIF LW cadence, annulled control and middle offer phase"},
+    {RIT_CADENCE_LONG, RIT_CADENCE_LONG_SHAM, 1, "96 pre-exchange PIF loads and annulled control"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
