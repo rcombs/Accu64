@@ -30,4 +30,10 @@
 #define SWR_PAIR_TAGS  9
 #define SWR_PAIR_SINK  (SWR_TAGS + 4 * SWR_PAIR_TAGS)
 
+#define SWR_CAP_PRE    88
+#define SWR_CAP_TAIL   6
+#define SWR_CAP_TAGS   14
+#define SWR_CAP_LATE   (SWR_TAGS + 4 * SWR_CAP_TAGS)
+#define SWR_CAP_HIT    144
+
 #endif

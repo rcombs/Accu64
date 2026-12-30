@@ -9,6 +9,7 @@
     .globl accu_srt_image, accu_srt_end, accu_srt_store, accu_srt_slots
     .globl accu_srt_prime, accu_srt_dirty
     .globl accu_swp_image, accu_swp_end, accu_swp_store, accu_swp_slots, accu_swp_second
+    .globl accu_swc_image, accu_swc_end, accu_swc_slots, accu_swc_close, accu_swc_later
 
     .macro swr_stamp first,second,third
     mfc0    \first,$9
@@ -20,7 +21,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0
+    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0,capacity=0
 \image:
     lw      $a3,SWR_PHASE($a0)
     lw      $a1,SWR_SINK($a0)
@@ -32,6 +33,10 @@
     .if \paired
     /* The cached live line supplying the second address is warmed before BANK. */
     lw      $zero,SWR_PAIR_SINK($a0)
+    .endif
+    .if \capacity
+    lw      $zero,SWR_CAP_HIT($a0)
+    move    $v0,$zero
     .endif
     li      $t0,SWR_CODE
     addiu   $t1,$t0,\end-\image
@@ -98,6 +103,9 @@ accu_srt_prime:
     sw      $t5,SWR_SEEDS($a0)
     sw      $t6,SWR_SEEDS+4($a0)
 
+    .if \capacity
+    li      $t8,0xa4300004        /* Fixed later MI_VERSION address. */
+    .endif
     li      $t9,SWR_CODE
     addiu   $t9,$t9,.Lphase\@-\image+20
     accu_count_phase_jump $t2
@@ -116,15 +124,20 @@ accu_srt_prime:
        other bus transaction, timer read or fence. The load has
        an independent address and an immediate result dependency. */
 \store:
+    .if !\capacity
     nop
     .if \paired
     /* Independent SW slots precede the same successor schedule. */
     nop
     .endif
+    .endif
 \slots:
     .rept \count
     addiu   $t0,$t0,1
     .endr
+    .if \capacity
+accu_swc_close:
+    .endif
     swr_stamp $t4,$t5,$t6
     lui     $t7,0xa470
     lw      $t0,16($t7)
@@ -136,6 +149,9 @@ accu_srt_prime:
     sw      $t5,SWR_STAMP+16($a0)
     sw      $t6,SWR_STAMP+20($a0)
     sw      $v0,SWR_VALUE($a0)
+    .if \capacity
+    sw      $t9,SWR_CAP_LATE($a0)
+    .endif
 
     /* The cached window spans contiguous I lines. Warming and
        this audit are outside the opening-to-close interval. */
@@ -178,3 +194,9 @@ accu_srt_dirty:
     swr_image accu_swp_image,accu_swp_end,accu_swp_store,accu_swp_slots,SWR_PAIR_SLOTS,SWR_PAIR_TAGS,SWR_AGE,0,1
 accu_swp_second:
     sw      $v0,0($t8)
+
+    .balign 32,0
+    swr_image accu_swc_image,accu_swc_end,.Lcapacity_store,accu_swc_slots,SWR_CAP_PRE+SWR_CAP_TAIL,SWR_CAP_TAGS,SWR_AGE,0,0,1
+accu_swc_later:
+    lw      $t9,0($t8)
+    or      $t9,$t9,$zero
