@@ -4547,3 +4547,44 @@ python3 -B tools/check_si_word_edges.py mailbox.bin --check
 ```
 
 [Console qualification](qualification/si.md#sul1-cached-target-supply-and-si-response)
+
+#### SI reply acceptance with a fixed slot-102 write
+
+**#4059 SCX1** selectors `0x16` and `0x17` traverse the same
+cold matrix in opposite orders. They keep the SUL1 store and
+observer PCs, with both target lines warm or only the second
+line cold. The cold second line also has a SW-before-JR control.
+The copied caller adds either zero or eight serial periods to
+the initial wait after the rising BANK bracket. A new Count
+triplet brackets the launch of the reference PIF read. Its
+dependent return anchors the serial residue, and the guarded
+DPC origin labels the CPU/RCP phase. The settled prior read,
+pre-SW aperture and observer issue remain separately checked.
+The packet retains their absolute Count stamps for matching.
+
+The RDS1 history search identifies a guard position near its
+offer. SCX1 leaves a settled prior read and separate write and
+read gates between the reference launch and the observation,
+so the extra BANK-relative delay is a controlled input. The
+actual background exchange position at the final observer
+remains unresolved.
+
+The dependent word reads cover early and late controls and the
+transition near +3500 CPU clocks. The closest issue cuts
+around that transition are six clocks apart. Independent
+SI_STATUS and MI.SI visits cover the earlier write-completion
+interval and the later read-acceptance interval. No-write and
+no-read visits distinguish reply deferral from a shifted observer
+gate or an earlier status transition. The ROM checks source
+data, cache tags and Count brackets, clean completion, quiet
+controls, and PIF restoration and ACK. It checks the reply
+duration floor and serial residue and admits a whole-period
+deferral. Relative register transitions and the internal cause
+of a shifted reply remain observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-context.z64 4059 16
+python3 -B tools/check_si_word_edges.py mailbox.bin --check
+```
+
+[Console qualification](qualification/si.md#scx1-si-reply-and-release-across-reference-delays)
