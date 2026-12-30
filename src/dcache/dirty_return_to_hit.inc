@@ -1,3 +1,5 @@
+#include "rdp/rdp_test.h"
+
 enum {
     DHR_ID = 2413, DHR_MAGIC = 0x44485231, /* DHR1 */
     DHR_VICTIM = LRS_DEMAND + LRS_ALIAS,
@@ -11,7 +13,11 @@ enum {
 enum {
     DHR_SPILL_FIRST = (2 * RHT_GAPS + 1) * DHR_STATES,
     DHR_TRAIN_FIRST = DHR_SPILL_FIRST + 2 * 4 * 2,
-    DHR_CASES = DHR_TRAIN_FIRST + 2 * 2, DHR_ROWS = RHT_REPEATS * DHR_CASES * RHT_PHASES,
+    DHR_PHASES = 6, DHR_INCOMING = 2,
+    DHR_SHORT_ROWS = DHR_TRAIN_FIRST * RHT_PHASES,
+    DHR_TRAIN_CELL_ROWS = DHR_PHASES * DHR_INCOMING,
+    DHR_VISIT_ROWS = DHR_SHORT_ROWS + 4 * DHR_TRAIN_CELL_ROWS,
+    DHR_ROWS = RHT_REPEATS * DHR_VISIT_ROWS,
 };
 
 struct dhr_row {
@@ -24,23 +30,29 @@ struct dhr_packet {
     uint32_t magic, version, stride, count, complete, flags, elapsed;
     uint32_t code, body, close, demand, victim, hit, primer, scan, sp, before, after;
     uint32_t video[14];
-    uint32_t phase_origin;
+    uint32_t phase_origin, rcp_origin;
     struct dhr_row rows[DHR_ROWS];
 };
 
 #define DHR_REPORT (*(struct dhr_packet *)ACCU_SCRATCH(probe_packet))
 extern const uint32_t dhr_image[], dhr_end[];
-_Static_assert(sizeof(struct dhr_row) == 208 && offsetof(struct dhr_packet, rows) == 132 &&
+extern const uint32_t dhr_phase_image[], dhr_phase_end[];
+_Static_assert(sizeof(struct dhr_row) == 208 && offsetof(struct dhr_packet, rows) == 136 &&
                sizeof DHR_REPORT + 64 <= ACCU_probe_packet_BYTES &&
+               LRS_CODE + DHR_PHASE_CODE_BYTES <= LRS_LIVE &&
                DHR_VICTIM + 16 <= DATA_END && (DHR_VICTIM & D_INDEX) == (LRS_DEMAND & D_INDEX) &&
                (RHT_HIT & D_INDEX) == (LRS_DEMAND & D_INDEX) + 16,
                "DHR1 mailbox, conflicting replacement pair and disjoint resident operand");
 
 static void dhr_select(struct dhr_row *r, unsigned visit, unsigned index)
 {
-    const unsigned ordinal = visit ? DHR_CASES * RHT_PHASES - index - 1 : index;
-    const unsigned cell = ordinal / RHT_PHASES;
-    *r = (struct dhr_row){.visit = visit, .cell = cell, .phase = ordinal % RHT_PHASES};
+    const unsigned ordinal = visit ? DHR_VISIT_ROWS - index - 1 : index;
+    const bool train = ordinal >= DHR_SHORT_ROWS;
+    const unsigned cell = train ? DHR_TRAIN_FIRST + (ordinal - DHR_SHORT_ROWS) / DHR_TRAIN_CELL_ROWS :
+                                  ordinal / RHT_PHASES;
+    *r = (struct dhr_row){.visit = visit, .cell = cell,
+                         .phase = train ? (ordinal - DHR_SHORT_ROWS) % DHR_PHASES : ordinal % RHT_PHASES,
+                         .line = train ? ((ordinal - DHR_SHORT_ROWS) / DHR_PHASES) % DHR_INCOMING : 0};
     if (cell < DHR_SPILL_FIRST) {
         const unsigned form = cell / DHR_STATES;
         r->state = cell % DHR_STATES;
@@ -192,15 +204,22 @@ static unsigned dhr_inspect(struct dhr_row *r)
         s->values[2] != RHT_SENTINEL || s->values[3] != RHT_SENTINEL || s->prime[2] != LRS_PRIME_WORD)
         flags |= BAD_DATA;
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
-    const unsigned phase = accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + half, s->stamp[2],
-                                                   DHR_REPORT.phase_origin);
+    const unsigned phase = train ? 2 * ((s->stamp[2] - DHR_REPORT.rcp_origin) % 3) + half :
+        accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + half, s->stamp[2], DHR_REPORT.phase_origin) % 6;
 
-    if (!accu_count_phase_cycles(s->stamp, &r->clocks) || phase % 6 != r->phase ||
+    if (!accu_count_phase_cycles(s->stamp, &r->clocks) || phase != r->phase ||
         s->ordered - s->stamp[5] > 64)
         flags |= BAD_CLOCK;
     if (r->op == DHR_FIRST) {
         const uint32_t first[] = {s->stamp[0], s->stamp[1], s->stamp[2], s->first[0], s->first[1], s->first[2]};
         if (!accu_count_phase_cycles(first, &r->first) || r->clocks - r->first != 13)
+            flags |= BAD_CLOCK;
+    }
+    if (train) {
+        const uint32_t pre_half = s->first[1] - s->first[0] - 1;
+        const unsigned incoming = 2 * ((s->first[2] - DHR_REPORT.rcp_origin) % 3) + pre_half;
+        if (pre_half > 1 || s->first[2] - s->first[0] != 4 || incoming != r->line ||
+            s->edge[0] - s->first[2] > RHT_WAIT_LIMIT + 128)
             flags |= BAD_CLOCK;
     }
     if (!rht_refresh_aperture(s))
@@ -221,17 +240,26 @@ static unsigned dhr_spill_cell(unsigned op, unsigned gap, unsigned state)
     return DHR_SPILL_FIRST + ((gap == 3 ? 4 : 0) + op - DHR_SW) * 2 + state;
 }
 
-static bool dhr_contrast(struct accu_result *result, unsigned visit, const unsigned *cells,
-                         unsigned arms, bool first, struct band bounds)
+static const struct dhr_row *dhr_at(unsigned visit, unsigned cell, unsigned incoming, unsigned phase)
 {
+    const unsigned ordinal = cell < DHR_TRAIN_FIRST ? cell * RHT_PHASES + phase :
+        DHR_SHORT_ROWS + (cell - DHR_TRAIN_FIRST) * DHR_TRAIN_CELL_ROWS + incoming * DHR_PHASES + phase;
+    const unsigned index = visit ? DHR_VISIT_ROWS - 1 - ordinal : ordinal;
+    return &DHR_REPORT.rows[visit * DHR_VISIT_ROWS + index];
+}
+
+static bool dhr_contrast(struct accu_result *result, unsigned visit, const unsigned *cells,
+                         unsigned arms, bool first, unsigned incoming, struct band bounds)
+{
+    const bool train = cells[0] >= DHR_TRAIN_FIRST;
     bool matched = true;
-    for (unsigned phase = 0; phase < RHT_PHASES; ++phase) {
+    for (unsigned phase = 0; phase < (train ? DHR_PHASES : RHT_PHASES); ++phase) {
+        bool same_refresh = true;
         uint32_t lo = 0, hi = UINT32_MAX;
         int32_t delta = 0;
+        const struct dhr_row *const base = dhr_at(visit, cells[0], incoming, phase);
         for (unsigned arm = 0; arm < arms; ++arm) {
-            const unsigned cell = cells[arm] * RHT_PHASES + phase;
-            const unsigned index = visit ? DHR_CASES * RHT_PHASES - 1 - cell : cell;
-            const struct dhr_row *const r = &DHR_REPORT.rows[visit * DHR_CASES * RHT_PHASES + index];
+            const struct dhr_row *const r = dhr_at(visit, cells[arm], incoming, phase);
             const uint32_t earliest = r->s.stamp[2] - r->s.edge[1];
             const uint32_t latest = r->s.stamp[2] - r->s.edge[0];
             if (earliest > lo)
@@ -240,9 +268,11 @@ static bool dhr_contrast(struct accu_result *result, unsigned visit, const unsig
                 hi = latest;
             const int32_t span = first ? r->first : r->clocks;
             delta += arm == 0 || arm == 3 ? span : -span;
+            if (train && memcmp(base->s.beam, r->s.beam, sizeof r->s.beam))
+                same_refresh = false;
         }
 
-        if (lo <= hi) {
+        if (lo <= hi && same_refresh) {
             accu_timing_check(result, delta, bounds.min, bounds.max);
         } else
             matched = false;
@@ -255,21 +285,21 @@ static bool dhr_score_isolated(struct accu_result *result, unsigned visit)
     bool matched = true;
     const unsigned first[] = {dhr_isolated_cell(DHR_FIRST, 0, DHR_DIRTY),
                               dhr_isolated_cell(DHR_FIRST, 0, DHR_CLEAN)};
-    matched &= dhr_contrast(result, visit, first, 2, true, (struct band){0, 0});
+    matched &= dhr_contrast(result, visit, first, 2, true, 0, (struct band){0, 0});
     for (unsigned gap = 0; gap < RHT_GAPS; ++gap) {
         const int32_t recovery = gap < 3 ? 3 - gap : 0;
         const unsigned dirty_clean[] = {
             dhr_isolated_cell(DHR_LW, gap, DHR_DIRTY), dhr_isolated_cell(DHR_ALU, gap, DHR_DIRTY),
             dhr_isolated_cell(DHR_LW, gap, DHR_CLEAN), dhr_isolated_cell(DHR_ALU, gap, DHR_CLEAN),
         };
-        matched &= dhr_contrast(result, visit, dirty_clean, 4, false, (struct band){0, 0});
+        matched &= dhr_contrast(result, visit, dirty_clean, 4, false, 0, (struct band){0, 0});
 
         for (unsigned state = DHR_CLEAN; state <= DHR_DIRTY; ++state) {
             const unsigned recovery_cells[] = {
                 dhr_isolated_cell(DHR_LW, gap, state), dhr_isolated_cell(DHR_ALU, gap, state),
                 dhr_isolated_cell(DHR_LW, gap, DHR_HIT), dhr_isolated_cell(DHR_ALU, gap, DHR_HIT),
             };
-            matched &= dhr_contrast(result, visit, recovery_cells, 4, false, (struct band){recovery, recovery});
+            matched &= dhr_contrast(result, visit, recovery_cells, 4, false, 0, (struct band){recovery, recovery});
         }
     }
     return matched;
@@ -283,11 +313,11 @@ static bool dhr_score_spill(struct accu_result *result, unsigned visit)
             for (unsigned store = DHR_SW; store <= DHR_SW_DEP; ++store) {
                 const unsigned reload[] = {dhr_spill_cell(store + 2, gap, state), dhr_spill_cell(store, gap, state)};
                 /* §4.6.7 predicts one PClock for adjacent resident SW/LW. */
-                matched &= dhr_contrast(result, visit, reload, 2, false, (struct band){1, 1});
+                matched &= dhr_contrast(result, visit, reload, 2, false, 0, (struct band){1, 1});
             }
             for (unsigned store = DHR_SW; store <= DHR_SW_LW; store += 2) {
                 const unsigned dependence[] = {dhr_spill_cell(store + 1, gap, state), dhr_spill_cell(store, gap, state)};
-                matched &= dhr_contrast(result, visit, dependence, 2, false, (struct band){0, 0});
+                matched &= dhr_contrast(result, visit, dependence, 2, false, 0, (struct band){0, 0});
             }
         }
     return matched;
@@ -297,9 +327,8 @@ static bool dhr_score_spill(struct accu_result *result, unsigned visit)
  * outstanding after the dirty replacement returned. */
 static void dhr_score(struct accu_result *result)
 {
-    /* Calibrated with the same worker, aligned operands and two Count
-       halves. The RHT1 clean control also admits a 50-clock lead.
-       Signed comparisons isolate local recovery. */
+    /* The isolated and spill controls keep the original Count-half bands.
+       The RHT1 clean control also admits a 50-clock lead. */
     for (unsigned i = 0; i < DHR_REPORT.complete; ++i) {
         const struct dhr_row *const r = &DHR_REPORT.rows[i];
         if (r->op == DHR_FIRST) {
@@ -311,15 +340,14 @@ static void dhr_score(struct accu_result *result)
             const int32_t span = base + recovery + reload;
             accu_timing_check(result, r->clocks, span, span + (r->state != DHR_HIT));
         } else {
-            /* The cold and warm receipts exchange the train times
-               between Count halves, even at intersecting VI openings.
-               Retain both halves and score the measured absolute band
-               with the separate phase-matched dirty/clean contrast. */
-            static const struct band train_clocks[2][2] = {
-                {{179, 180}, {197, 198}}, {{185, 187}, {203, 204}},
+            /* Count halves alone exchange spans between cold and warm
+               runs. The witnessed DPC origin fixes all six train phases. */
+            static const uint8_t train_clocks[2][2][DHR_PHASES] = {
+                {{179, 180, 179, 179, 180, 179}, {197, 198, 197, 197, 198, 197}},
+                {{185, 187, 186, 185, 187, 186}, {203, 204, 203, 203, 204, 203}},
             };
-            const struct band span = train_clocks[r->op - DHR_TRAIN_ALU][r->state - DHR_CLEAN];
-            accu_timing_check(result, r->clocks, span.min, span.max);
+            const int32_t span = train_clocks[r->op - DHR_TRAIN_ALU][r->state - DHR_CLEAN][r->phase];
+            accu_timing_check(result, r->clocks, span, span);
         }
     }
 
@@ -328,8 +356,10 @@ static void dhr_score(struct accu_result *result)
         const unsigned train_lw[] = {DHR_TRAIN_FIRST + 3, DHR_TRAIN_FIRST + 2};
         bool matched = dhr_score_isolated(result, visit);
         matched &= dhr_score_spill(result, visit);
-        matched &= dhr_contrast(result, visit, train_alu, 2, false, (struct band){18, 18});
-        matched &= dhr_contrast(result, visit, train_lw, 2, false, (struct band){17, 18});
+        for (unsigned incoming = 0; incoming < DHR_INCOMING; ++incoming) {
+            matched &= dhr_contrast(result, visit, train_alu, 2, false, incoming, (struct band){18, 18});
+            matched &= dhr_contrast(result, visit, train_lw, 2, false, incoming, (struct band){17, 18});
+        }
         if (!matched) {
             accu_exact(result, BAD_EDGE, 0);
             return;
@@ -357,7 +387,7 @@ static void dhr_test(struct accu_result *result)
 
     memset(&DHR_REPORT, 0, offsetof(struct dhr_packet, rows));
     DHR_REPORT.magic = DHR_MAGIC;
-    DHR_REPORT.version = 3;
+    DHR_REPORT.version = 4;
     DHR_REPORT.stride = sizeof(struct dhr_row);
     DHR_REPORT.count = DHR_ROWS;
     DHR_REPORT.elapsed = start;
@@ -377,27 +407,40 @@ static void dhr_test(struct accu_result *result)
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(dhr_capture);
     DHR_REPORT.before = accu_refresh_devices_busy();
-    if (DHR_REPORT.before || 4 * (dhr_end - dhr_image) != LRS_CODE_BYTES || !rht_configure(RHT_FB)) {
+    if (DHR_REPORT.before || 4 * (dhr_end - dhr_image) != LRS_CODE_BYTES ||
+        4 * (dhr_phase_end - dhr_phase_image) != DHR_PHASE_CODE_BYTES || !rht_configure(RHT_FB)) {
         DHR_REPORT.flags = BAD_SETUP;
         goto done;
     }
     rht_prepare(RHT_FB);
 
-    if (!rht_stop_after_empty(DHR_REPORT.video)) {
+    if (!rht_stop_after_empty(DHR_REPORT.video) || !accu_rdp_entry_phase(&DHR_REPORT.rcp_origin)) {
         DHR_REPORT.flags = BAD_SETUP;
         goto done;
     }
     accu_install_code((void *)LRS_CODE, dhr_image, LRS_CODE_BYTES);
+    bool installed_train = false;
+    unsigned installed_cell = UINT32_MAX;
     for (unsigned visit = 0; visit < RHT_REPEATS; ++visit) {
-        for (unsigned i = 0; i < DHR_CASES * RHT_PHASES; ++i) {
+        for (unsigned i = 0; i < DHR_VISIT_ROWS; ++i) {
             struct dhr_row *const r = &DHR_REPORT.rows[DHR_REPORT.complete++];
             dhr_select(r, visit, i);
-            if (i % RHT_PHASES == 0)
+            const bool train = r->op >= DHR_TRAIN_ALU;
+            if (train != installed_train) {
+                const uint32_t *const image = train ? dhr_phase_image : dhr_image;
+                accu_install_code((void *)LRS_CODE, image, train ? DHR_PHASE_CODE_BYTES : LRS_CODE_BYTES);
+                installed_train = train;
+                installed_cell = UINT32_MAX;
+            }
+            if (r->cell != installed_cell) {
                 dhr_install(r);
-            RHT_WORK.s.prime[2] = DHR_REPORT.phase_origin;
+                installed_cell = r->cell;
+            }
+            RHT_WORK.line = r->line;
+            RHT_WORK.s.prime[2] = train ? DHR_REPORT.rcp_origin : DHR_REPORT.phase_origin;
             r->flags = dhr_seed(r);
             r->ri[0] = *rht_ri;
-            const unsigned phase = accu_count_phase_relative(r->phase, DHR_REPORT.phase_origin);
+            const unsigned phase = train ? r->phase : accu_count_phase_relative(r->phase, DHR_REPORT.phase_origin);
             const unsigned completed =
                 ((unsigned (*)(const void *, struct rht_live *, const void *, unsigned))LRS_CODE)
                 ((const void *)LRS_DEMAND, &RHT_WORK, (const void *)RHT_HIT, phase);

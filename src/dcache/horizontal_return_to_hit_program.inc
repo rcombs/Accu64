@@ -27,7 +27,7 @@
     .endr
     .endm
 
-    .macro rht_worker name,end,pre=0,phased=0,replacement=0,refresh=0
+    .macro rht_worker name,end,pre=0,phased=0,replacement=0,refresh=0,incoming=0
     .balign 32
     .globl \name, \end
 \name:
@@ -47,6 +47,8 @@
     li      $t3,LRS_CODE
     .if \pre
     addiu   $t4,$t3,RPB_CODE_BYTES
+    .elseif \incoming
+    addiu   $t4,$t3,DHR_PHASE_CODE_BYTES
     .else
     addiu   $t4,$t3,LRS_CODE_BYTES
     .endif
@@ -72,6 +74,11 @@
      lw     $t3,RHT_HOT_SEED($a1)
 .Lrfw_seeded\@:
     .else
+    .if \incoming
+    b       .Ldhr_incoming\@
+     nop
+.Ldhr_seed\@:
+    .endif
     lw      $t3,RHT_HOT_SEED($a1)
     lw      $t0,0($t3)
     .endif
@@ -82,7 +89,11 @@
 
     .if \refresh
     b       .Ldhr_refresh\@
+    .if \incoming
+     lw     $v1,RHT_PRIME+8($a1)
+    .else
      lw     $s2,RHT_PRIME+8($a1)
+    .endif
     .else
     /* Identify one fresh adjacent-line edge. Keep the two Count
        brackets in registers until after the final timed stamp. */
@@ -140,15 +151,19 @@
     .if !\refresh
     move    $s2,$zero
     .endif
+    .if !\incoming
     move    $s1,$zero
     move    $s0,$zero
+    .endif
 
     li      $t0,RHT_SENTINEL
     move    $t1,$t0
     mtc1    $t0,$f4
     mtc1    $t0,$f6
     li      $v0,LRS_STORE_WORD
+    .if !\incoming
     li      $v1,LRS_RESIDENT
+    .endif
     .if !\phased
     addiu   $t0,$s4,RHT_EDGE_AGE
 4:  mfc0    $t3,$9
@@ -170,8 +185,13 @@
      nop
     .if \refresh
     /* A late origin refill would disturb the prepared RDRAM page. */
+    .if \incoming
+    move    $t8,$v1
+    li      $v1,LRS_RESIDENT
+    .else
     move    $t8,$s2
     move    $s2,$zero
+    .endif
     .else
     /* Reuse the sentinel already in t0. Read the caller's Count
        origin from the primer output slot before the phase gate. */
@@ -303,6 +323,37 @@
     b       .Lrht_prime_gate\@
      addiu  $t0,$s4,RHT_REFRESH_AGE-RHT_PRIME_LEAD
     .endif
+    .if \incoming
+.Ldhr_incoming\@:
+    /* The first gate precedes the seed and the fresh BANK/primer
+       conditioning. The ordinary final gate still controls the timed LW. */
+    move    $v0,$a3
+    lw      $a3,RHT_LINE($a1)
+    lw      $t8,RHT_PRIME+8($a1)
+    addiu   $t9,$zero,(.Ldhr_incoming_pad\@-\name+20)&0xffff
+    lui     $t0,LRS_CODE>>16
+    addu    $t9,$t9,$t0
+    addiu   $t9,$t9,LRS_CODE&0xffff
+    accu_count_phase_jump $t8
+.Ldhr_incoming_pad\@:
+    .rept 5
+    nop
+    .endr
+    b       .Ldhr_incoming_stamp\@
+     nop
+.Ldhr_incoming_stamp\@:
+    mfc0    $s0,$9
+    nop
+    nop
+    mfc0    $s1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $s2,$9
+    b       .Ldhr_seed\@
+     move   $a3,$v0
+    .endif
     .if \pre
 .Lrpb_pre\@:
     /* Both arms warm the cached sham before waiting. Keep the line
@@ -356,7 +407,11 @@
     b       .Lrfw_seeded\@
      sw     $t1,0($t3)
     .endif
+    .if \incoming
+    .org \name+DHR_PHASE_CODE_BYTES
+    .else
     .org \name+LRS_CODE_BYTES
+    .endif
     .endif
 \end:
     .endm
@@ -366,4 +421,5 @@
     rht_worker rht_epoch_image,rht_epoch_end,0,1
     rht_worker rfw_image,rfw_end,0,1,1,1
     rht_worker dhr_image,dhr_end,0,1,0,1
+    rht_worker dhr_phase_image,dhr_phase_end,0,1,0,1,1
     .set pop

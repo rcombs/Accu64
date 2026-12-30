@@ -1577,7 +1577,7 @@ ID | Test | Run | Registration
 2410 | sp.busy-poll-train | [`run`](../src/sp/sp_busy_train.c#L675) → [`run_scope`](../src/sp/sp_busy_train.c#L593) | [`sp_busy_train.c`](../src/sp/sp_busy_train.c#L679)
 2411 | sp.busy-poll-row-prime | [`run_row_prime`](../src/sp/sp_busy_train.c#L676) → [`run_scope`](../src/sp/sp_busy_train.c#L593) | [`sp_busy_train.c`](../src/sp/sp_busy_train.c#L681)
 2412 | sp.refill-opening-at-final-parcel | [`run`](../src/sp/sp_parcel_opening.c#L174) | [`sp_parcel_opening.c`](../src/sp/sp_parcel_opening.c#L249)
-2413 | cpu.dirty-return-to-resident-hit (CPU clocks) | [`dhr_test`](../src/dcache/dirty_return_to_hit.inc#L348) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L442)
+2413 | cpu.dirty-return-to-resident-hit (CPU clocks) | [`dhr_test`](../src/dcache/dirty_return_to_hit.inc#L378) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L442)
 2414 | cpu.icache-refill-closed-line | [`icl_dispatch`](../src/icache/icache_redirect_collision.c#L273) | [`icache_redirect_collision.c`](../src/icache/icache_redirect_collision.c#L337)
 2415 | cpu.dcache-dense-word-sweep | [`dws_test`](../src/dcache/dcache_dense_word.inc#L343) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L23)
 2417 | cpu.dcache-overlong-horizontal-end | [`test_overlong_default`](../src/dcache/dcache_zero_phase.inc#L1100) → [`test_mode`](../src/dcache/dcache_zero_phase.inc#L855) | [`dcache_zero_first_store.c`](../src/dcache/dcache_zero_first_store.c#L36)

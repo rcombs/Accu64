@@ -11,6 +11,7 @@
 #define RHT_PRIME_LEAD  128
 #define RHT_WAIT_LIMIT  117188
 #define RHT_REFRESH_AGE 512
+#define DHR_PHASE_CODE_BYTES 0x700
 
 #define RHT_STAMPS      0
 #define RHT_FIRST       24
