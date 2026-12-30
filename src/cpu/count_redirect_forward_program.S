@@ -37,6 +37,9 @@ crf_runner:
      nop
     li      $t9,CRF_ORIGIN
     cache   0x14,0($t9)
+    .globl sts_extra_warm_slot
+sts_extra_warm_slot:
+    nop
     li      $t9,CRF_TARGET
     cache   0x14,0($t9)
     cache   0x14,32($t9)
@@ -146,11 +149,15 @@ std_add_copy:
     addiu   $t4,$t3,0
 std_overwrite:
     addiu   $t3,$zero,STD_OVERWRITE_WORD
-    .globl sts_address, sts_store, sts_xor_copy
+    .globl sts_address, sts_store, sts_imem_store, sts_warm_previous, sts_xor_copy
 sts_address:
     lui     $k0,STS_DMEM>>16
 sts_store:
     sw      $v1,STS_DMEM&0xffff($k0)
+sts_imem_store:
+    sw      $v1,STS_IMEM&0xffff($k0)
+sts_warm_previous:
+    cache   0x14,-32($t9)
 sts_xor_copy:
     xor     $t4,$t3,$v1
     .set pop

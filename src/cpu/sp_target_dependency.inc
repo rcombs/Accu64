@@ -8,9 +8,8 @@ _Static_assert(CRF_LANDING + 6 * 4 <= 64 && 6 * 4 <= CRF_LANDING,
 
 extern const uint32_t std_swap_copy[], std_add_copy[], std_overwrite[], sts_xor_copy[];
 
-static void std_install_targets(unsigned consumer)
+static void std_target_image(uint32_t image[16], unsigned consumer)
 {
-    uint32_t image[16] = {0};
     const unsigned landing = CRF_LANDING / 4;
     const uint32_t *const body = crf_target_body + landing;
     memcpy(image, body, 4 * (crf_target_end - body));
@@ -27,6 +26,12 @@ static void std_install_targets(unsigned consumer)
     else if (consumer == STS_XOR)
         image[0] = *sts_xor_copy;
     memcpy(image + landing, image, 4 * (crf_target_end - body));
+}
+
+static void std_install_targets(unsigned consumer)
+{
+    uint32_t image[16] = {0};
+    std_target_image(image, consumer);
     accu_install_code((void *)CRF_TARGET, image, sizeof image);
     write_sp_code(CRF_TARGET_IMEM, image, sizeof image / 4);
 }
@@ -49,7 +54,7 @@ static void std_capture(struct accu_result *result)
 static void sp_target_dependency(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
-    if (parameter == STS_FORWARD || parameter == STS_REVERSE) {
+    if (parameter >= STS_FORWARD) {
         sp_target_shift(result, parameter);
         return;
     }
@@ -105,7 +110,7 @@ static void sp_target_dependency(struct accu_result *result)
         p->failures |= std_bank_match(p);
     if (!p->failures) {
         p->version = 2;
-        sts_run(parameter ? STS_REVERSE : STS_FORWARD);
+        sts_run(parameter ? STS_REVERSE : STS_FORWARD, true);
         p->failures |= STS_PACKET.failures;
     }
     accu_exact(result, p->failures, 0);
@@ -114,6 +119,8 @@ static void sp_target_dependency(struct accu_result *result)
 static const struct accu_parameter_range std_ranges[] = {
     {0, 0, 1, "Forward dependency matrix"}, {1, 1, 1, "Reciprocal dependency matrix"},
     {STS_FORWARD, STS_REVERSE, 1, "Posted SP store before the cached redirect"},
+    {STS_DISTANCE_FORWARD, STS_DISTANCE_REVERSE, 1, "SP store distance and reciprocal code/data banks"},
+    {STS_TAIL_FORWARD, STS_TAIL_REVERSE, 1, "SP store release at longer distances"},
 };
 static const struct accu_parameters std_parameters = {.ranges = std_ranges, .range_count = sizeof std_ranges / sizeof std_ranges[0]};
 const struct accu_test_meta accu_meta_4069 = {.parameters = &std_parameters};
