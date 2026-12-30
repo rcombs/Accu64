@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SRI1, SPS1 and SRL1 BANK projections, SP markers and taps."""
+"""Decode SRI1, SPS1, SRL1 and SRP1 BANK projections, SP markers and taps."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -40,6 +40,12 @@ LENGTH_ARMS = ("marker", "dry", *(f"len-{slot}" for slot in LENGTH_SINGLES), "de
 LENGTH_TRAINS = ((12, *range(20, 26), 40), (12, 20, 22, 24, 40), (12, 21, 23, 25, 40))
 LENGTH_VISITS = 8 * len(PHASES) * len(LENGTH_ARMS)
 LENGTH_SPILLS = Struct(">8I")
+PREFIX_ARMS = ("marker", "dry", "guards", "target", "len1", "len1-target", "len2", "len2-target",
+               "status2", "status2-target", "dry-guards", "dry-len2", "dry-len2-target")
+PREFIX_FLANK = ("guards", "target", "len2", "len2-target")
+PREFIX_CASES = (*((22, arm) for arm in PREFIX_ARMS),
+                *((slot, arm) for slot in (21, 23) for arm in PREFIX_FLANK))
+PREFIX_VISITS = 8 * len(PHASES) * len(PREFIX_CASES)
 
 
 def plan(cell):
@@ -82,6 +88,36 @@ def length_plan(cell):
     return arm, (cell ^ group ^ arm) & 1, 8, pad, PHASES[group // 2 % len(PHASES)], slot, group // (2 * len(PHASES))
 
 
+def prefix_plan(cell):
+    cell -= STROBES // 2
+    group, index = cell // (2 * len(PREFIX_CASES)), cell // 2 % len(PREFIX_CASES)
+    target, name = PREFIX_CASES[index]
+    arm = PREFIX_ARMS.index(name)
+    return (arm, (cell ^ group ^ index) & 1, 8, group & 1, PHASES[group // 2 % len(PHASES)],
+            target if arm >= 2 else 0, group // (2 * len(PHASES)))
+
+
+def prefix_reads(row, values, sample_pc):
+    name = row["arm"]
+    if name in ("marker", "dry"):
+        return []
+    target = row["slot"]
+    taps = [(0, 12, "length"), (4, 40, "length")]
+    if "len" in name or name.startswith("status"):
+        kind = "status" if name.startswith("status") else "length"
+        taps.append((1, target - 2, kind))
+        if "len1" not in name:
+            taps.append((2, target - 1, kind))
+    if name == "target" or name.endswith("-target"):
+        taps.append((3, target, "length"))
+    taps.sort()
+    reads = length_reads(row, [slot - row["pad"] for _, slot, _ in taps],
+                         [values[index] for index, _, _ in taps], sample_pc)
+    for read, (index, slot, kind) in zip(reads, taps, strict=True):
+        read.update(nominal_slot=slot, register=kind, target=index == 3)
+    return reads
+
+
 def length_reads(row, slots, values, sample_pc):
     if not slots or "marker_from_issue_qcount" not in row or row["cutoff_open"] is None or row["missed_bank"]:
         return [dict(slot=slot, value=value) for slot, value in zip(slots, values)]
@@ -101,7 +137,8 @@ def decode(raw):
     mailbox = None
     if raw.startswith(MAILBOX_MAGIC):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["raw_magic"] not in ("SRI1", "SPS1", "SRL1"):
+        if ((mailbox["id"], mailbox["status"]) != (ID, 0) or
+                mailbox["raw_magic"] not in ("SRI1", "SPS1", "SRL1", "SRP1")):
             raise ValueError("expected a #2856 refresh mailbox")
     if len(raw) < HEADER.size + FOOTER[1].size:
         raise ValueError("truncated SRI1 packet")
@@ -109,14 +146,16 @@ def decode(raw):
      dram_pc, offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri, *video) = HEADER.unpack_from(raw)
     service = magic == b"SPS1"
     length = magic == b"SRL1"
-    profiles = {15: False, 16: True} if length else {13: False, 14: True} if service else REVERSE_BY_PROFILE
-    visits = LENGTH_VISITS if length else VISITS
+    prefix = magic == b"SRP1"
+    profiles = ({17: False, 18: True} if prefix else {15: False, 16: True} if length else
+                {13: False, 14: True} if service else REVERSE_BY_PROFILE)
+    visits = PREFIX_VISITS if prefix else LENGTH_VISITS if length else VISITS
     fixed_slot = SERVICE_FIXED_SLOT if service else MARKER_SLOT
-    layout = 2 if length else version
+    layout = 2 if length or prefix else version
     lattice, footer = LATTICE.get(layout), FOOTER.get(layout)
-    spill_bytes = LENGTH_SPILLS.size if length else 0
-    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1", b"SRL1") or
-            version not in ((1,) if length else (2, 3) if service else (1, 2)) or
+    spill_bytes = LENGTH_SPILLS.size if length or prefix else 0
+    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1", b"SRL1", b"SRP1") or
+            version not in ((1,) if length or prefix else (2, 3) if service else (1, 2)) or
             (stride, expected) != (CLOCK_OFFSET + lattice.size, STROBES + visits) or
             profile not in profiles or count > expected or (mailbox and mailbox["parameter"] != profile) or
             len(raw) != HEADER.size + count * (stride + spill_bytes) + footer.size):
@@ -147,10 +186,11 @@ def decode(raw):
             arm, bank, offset, phase, expected_slot, device = service_plan(cell, version)
             selected_source += 0x200000 * device
             expected_pad, name = 0, SERVICE_ARMS[arm]
-        elif length and not strobe:
-            arm, bank, offset, expected_pad, phase, expected_slot, device = length_plan(cell)
+        elif (length or prefix) and not strobe:
+            profile_plan = prefix_plan if prefix else length_plan
+            arm, bank, offset, expected_pad, phase, expected_slot, device = profile_plan(cell)
             selected_source += 0x200000 * device
-            name = LENGTH_ARMS[arm]
+            name = (PREFIX_ARMS if prefix else LENGTH_ARMS)[arm]
         else:
             arm, bank, offset, expected_pad, phase = plan(cell + VISITS - visits if cell >= STROBES // 2 + visits else cell)
             expected_slot, name = SLOTS[arm], ARMS[arm]
@@ -163,7 +203,9 @@ def decode(raw):
                    cutoff_open=[cut_lo, cut_hi] if cut_models else None)
         release = precise_clocks(row, proof)
         row.update(release)
-        if service or length:
+        if prefix:
+            row.pop("probe_from_edge_qcount", None)
+        if service or length or prefix:
             row["source"] = selected_source
         retirement = service and name in ("retired", "retired-dry")
         if strobe or retirement:
@@ -192,17 +234,20 @@ def decode(raw):
             if cut_models:
                 first, last = row["marker_from_issue_qcount"]
                 row["offer_cutoff_master"] = [cut_lo + first - marker + offer, cut_hi + last - marker + offer]
-            if slot:
+            if slot and not prefix:
                 tap = 3 * (sample_pc // 4 + slot + pad)
                 row["tap_age_master"] = [lo + tap, tail + tap]
                 if cut_models:
                     row["tap_cutoff_master"] = [cut_lo + first - marker + tap, cut_hi + last - marker + tap]
-        if length and not strobe:
-            if name in ("dense", "even", "odd"):
-                nominal = LENGTH_TRAINS[arm - 2 - len(LENGTH_SINGLES)]
+        if (length or prefix) and not strobe:
+            if prefix or name in ("dense", "even", "odd"):
                 values = LENGTH_SPILLS.unpack_from(raw, HEADER.size + count * stride + index * spill_bytes)
                 row["spills"] = values
-                row["reads"] = length_reads(row, [tap - pad for tap in nominal], values, sample_pc)
+                if prefix:
+                    row["reads"] = prefix_reads(row, values, sample_pc)
+                else:
+                    nominal = LENGTH_TRAINS[arm - 2 - len(LENGTH_SINGLES)]
+                    row["reads"] = length_reads(row, [tap - pad for tap in nominal], values, sample_pc)
             else:
                 row["reads"] = length_reads(row, (slot,) if slot else (), (row["sample"],), sample_pc)
         rows.append(row)
@@ -297,6 +342,46 @@ def length_brackets(report):
                    last_old=old, first_new=new, isolated_comparison=comparison)
 
 
+def prefix_pairs(report):
+    groups = defaultdict(dict)
+    for row in report["rows"]:
+        if row["arm"] != "bank-read":
+            groups[row["source"], row["pad"], row["phase"], row["bank"]][row["slot"], row["arm"]] = row
+    cases = {
+        "guards": ("marker",), "target": ("guards",), "len1": ("guards",), "len1-target": ("len1", "target"),
+        "len2": ("guards", "len1"), "len2-target": ("len2", "target"), "status2": ("len2",),
+        "status2-target": ("status2", "len2-target"), "dry-guards": ("dry",), "dry-len2": ("dry-guards",),
+        "dry-len2-target": ("dry-len2",),
+    }
+
+    def marker_contrast(row, reference):
+        if marker := row.get("marker_from_issue_qcount"):
+            if base := reference.get("marker_from_issue_qcount"):
+                return dict(close_minus_control=marker[1] - base[1],
+                            difference_bracket=[marker[0] - base[1], marker[1] - base[0]])
+        return dict(close_minus_control=None, difference_bracket=None)
+
+    for (source, pad, phase, bank), rows in sorted(groups.items()):
+        for (target, name), row in sorted(rows.items()):
+            baseline = rows.get((0, "dry" if name.startswith("dry-") else "marker"))
+            for control in cases.get(name, ()):
+                reference = rows.get((0 if control in ("marker", "dry") else target, control))
+                if reference is None or baseline is None:
+                    continue
+                bracket = row["cutoff_open"]
+                ref_bracket = reference["cutoff_open"]
+                overlap = (max(bracket[0], ref_bracket[0]) <= min(bracket[1], ref_bracket[1])
+                           if bracket and ref_bracket and not (row["missed_bank"] or reference["missed_bank"]) else None)
+                yield dict(source=source, pad=pad, phase=phase, bank=bank, target_slot=target, arm=name,
+                           reference=control, row=row["index"], control_row=reference["index"],
+                           actual_phase=row["actual_phase"], control_phase=reference["actual_phase"],
+                           cutoff_open=bracket, control_cutoff_open=ref_bracket, release_overlap=overlap,
+                           marker_minus_nop_master=marker_contrast(row, baseline)["close_minus_control"],
+                           target_read=next((tap for tap in row["reads"] if tap["target"]), None),
+                           control_read=next((tap for tap in reference["reads"] if tap["target"]), None),
+                           **marker_contrast(row, reference))
+
+
 def mailbox_passed(mailbox):
     if mailbox is None:
         return True
@@ -332,6 +417,10 @@ def main():
         report["length_brackets"] = list(length_brackets(report))
         for bracket in report["length_brackets"]:
             print(bracket)
+    elif report["magic"] == "SRP1":
+        report["prefix_pairs"] = list(prefix_pairs(report))
+        for pair in report["prefix_pairs"]:
+            print(pair)
     for group in report["pairs"]:
         args_at_open = tuple(group[name] for name in ("offset", "pad", "phase", "bank"))
         print(args_at_open, {name: (f"{arm['value']:#x}", arm['tap']) for name, arm in group["arms"].items()})

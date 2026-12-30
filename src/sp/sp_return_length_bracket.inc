@@ -46,18 +46,18 @@ static uint32_t srl_plan(struct sri_row *row, unsigned cell)
     return group / (2 * ARRAY_COUNT(sri_phases)) ? SWB_ALT_SOURCE : SOURCE;
 }
 
-static bool srl_patch(const struct sop_row *r, uint32_t source)
+static bool srl_install(const struct sop_row *r, uint32_t source, bool dry, unsigned single,
+                        const uint8_t *train, bool status_prefix)
 {
-    const unsigned arm = r->tap.arm;
     const unsigned slots = sbe_rsp_slots - sbe_rsp;
     const unsigned stop = sbe_rsp_end - sbe_rsp - 2;
     dmem[0] = source;
-    imem[sbe_rsp_offer - sbe_rsp] = arm == SRL_DRY ? 0 : *sbe_rsp_offer;
+    imem[sbe_rsp_offer - sbe_rsp] = dry ? 0 : *sbe_rsp_offer;
     for (unsigned i = 0; i <= SOP_MARKER_SLOT; ++i)
         imem[slots + i] = 0;
     imem[slots + SOP_MARKER_SLOT - r->pad] = *sbe_rsp_marker;
-    if (r->slot)
-        imem[slots + r->slot] = swr_read(SWB_LEN, 15);
+    if (single)
+        imem[slots + single] = swr_read(SWB_LEN, 15);
 
     /* Keep the original $15 result word. Like SWR1, spill the other
        independent GPRs only after the fixed interrupt marker. */
@@ -65,9 +65,11 @@ static bool srl_patch(const struct sop_row *r, uint32_t source)
         const unsigned byte = SWR_STORE_BASE + 4 * i;
         dmem[byte / 4] = SWR_GUARD;
         imem[stop + i] = 0;
-        if (arm >= SRL_DENSE && srl_trains[arm - SRL_DENSE][i]) {
-            const unsigned at = srl_trains[arm - SRL_DENSE][i] - r->pad;
-            imem[slots + at] = swr_read(SWB_LEN, i + 1);
+        if (train && train[i]) {
+            const unsigned at = train[i] - r->pad;
+            /* SP_STATUS is COP0 register 4 in the RSP view. */
+            imem[slots + at] = status_prefix && (i == 1 || i == 2) ?
+                               0x40002000u | ((i + 1) << 16) : swr_read(SWB_LEN, i + 1);
             imem[stop + i] = 0xac000000u | ((i + 1) << 16) | byte;
         }
     }
@@ -77,6 +79,13 @@ static bool srl_patch(const struct sop_row *r, uint32_t source)
     *pc = entry;
     sync_bus();
     return *pc == entry;
+}
+
+static bool srl_patch(const struct sop_row *r, uint32_t source)
+{
+    const unsigned arm = r->tap.arm;
+    return srl_install(r, source, arm == SRL_DRY, r->slot,
+                       arm >= SRL_DENSE ? srl_trains[arm - SRL_DENSE] : NULL, false);
 }
 
 static unsigned srl_collect(const struct sop_row *r, struct srl_reads *reads)

@@ -44,7 +44,8 @@ _Static_assert(sizeof(struct sri_row) == 348 && sizeof(struct sri_fit) == 48 &&
 
 static unsigned sri_order(unsigned profile, unsigned index, unsigned count)
 {
-    return profile == SRI_REVERSE || profile == SPS_REVERSE || profile == SRL_REVERSE ? count - 1 - index : index;
+    return profile == SRI_REVERSE || profile == SPS_REVERSE || profile == SRL_REVERSE || profile == SRP_REVERSE ?
+           count - 1 - index : index;
 }
 
 /* Install the independent RI sample at the instruction after the normal
@@ -122,6 +123,7 @@ static bool sri_bank_neighbors(struct sbe_row *tap, uint32_t initial)
 static void sri_plan(struct sri_row *, unsigned);
 #include "sp_strobe_payload_service.inc"
 #include "sp_return_length_bracket.inc"
+#include "sp_length_prefix.inc"
 
 static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p, const struct sri_fit *fit,
                            uint32_t source, struct srl_reads *reads)
@@ -129,6 +131,7 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
     struct sbe_row *const tap = &r->base.tap;
     const bool calibration = tap->arm == SRI_BANK_READ;
     const bool service = p->magic == SPS_MAGIC;
+    const bool prefix = p->magic == SRP_MAGIC;
     if (reads)
         *reads = (struct srl_reads){0};
     if (!calibration) {
@@ -137,7 +140,7 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
         if (service)
             sps_patch(&r->base, source);
         else if (reads) {
-            if (!srl_patch(&r->base, source))
+            if (!(prefix ? srp_patch(&r->base, source) : srl_patch(&r->base, source)))
                 return BAD_SETUP;
         } else if (!sri_patch(&r->base))
             return BAD_SETUP;
@@ -161,12 +164,13 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
     }
     if (!(service && sps_retirement(tap->arm)) && !sop2_marker(r, true))
         errors |= SOP_BAD_TRAIN;
-    const bool dry = tap->arm == SRI_DRY || (service && tap->arm == SPS_RETIRE_DRY);
+    const bool dry = tap->arm == SRI_DRY || (service && tap->arm == SPS_RETIRE_DRY) ||
+                     (prefix && srp_dry(tap->arm));
     errors |= terminal_common(tap, p->end_pc, source, dry, true);
     if (tap->raw != (fit->idle_mi | SWR_MI_SP) || tap->acked != fit->idle_mi)
         errors |= SWR_BAD_MI;
     if (reads)
-        return errors | srl_collect(&r->base, reads);
+        return errors | (prefix ? srp_collect(&r->base, reads) : srl_collect(&r->base, reads));
     if (service) {
         if (tap->arm == SPS_LENGTH)
             return errors | (tap->sample == 0xff8 ? 0 : BAD_SAMPLE_LEN);
@@ -450,6 +454,7 @@ static void sri_scope(struct accu_result *result, unsigned profile)
     }
     const bool service = profile == SPS_FORWARD || profile == SPS_REVERSE;
     const bool bracket = profile >= SRL_FORWARD;
+    const bool prefix = profile >= SRP_FORWARD;
     volatile uint32_t *const alt = service || bracket ? accu_expansion_workspace(SWB_ALT_SOURCE, 8) : NULL;
     if ((service || bracket) && !alt) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
@@ -464,11 +469,12 @@ static void sri_scope(struct accu_result *result, unsigned profile)
 
     struct sbe_packet *const p = UncachedAddr(&PACKET);
     struct sri_row *const rows = (void *)p->rows;
-    struct srl_reads *const reads = (void *)(rows + SRL_ROWS);
+    struct srl_reads *const reads = (void *)(rows + (prefix ? SRP_ROWS : SRL_ROWS));
     struct sri_fit fit = {0};
     *p = (struct sbe_packet){
-        .magic = bracket ? SRL_MAGIC : service ? SPS_MAGIC : SRI_MAGIC,
-        .version = bracket ? 1 : service ? 3 : 2, .profile = profile, .expected = bracket ? SRL_ROWS : SRI_ROWS,
+        .magic = prefix ? SRP_MAGIC : bracket ? SRL_MAGIC : service ? SPS_MAGIC : SRI_MAGIC,
+        .version = bracket ? 1 : service ? 3 : 2, .profile = profile,
+        .expected = prefix ? SRP_ROWS : bracket ? SRL_ROWS : SRI_ROWS,
         .stride = sizeof(*rows), .period = SBE_REFRESH_PERIOD, .source = SOURCE,
         .destination = RESPONSE_DESTINATION, .offer_pc = 4 * (sbe_rsp_offer - sbe_rsp),
         .sample_pc = 4 * (sbe_rsp_slots - sbe_rsp), .end_pc = 4 * (sbe_rsp_end - sbe_rsp - 1),
@@ -510,6 +516,8 @@ static void sri_scope(struct accu_result *result, unsigned profile)
         uint32_t source = SOURCE;
         if (service)
             source = sps_plan(row, cell);
+        else if (prefix)
+            source = srp_plan(row, cell);
         else if (bracket)
             source = srl_plan(row, cell);
         else
@@ -547,6 +555,8 @@ finish:
     if (!p->errors) {
         if (service)
             sps_score(p, rows);
+        else if (prefix)
+            srp_score(p, rows);
         else if (bracket)
             srl_score(p, rows);
         else
