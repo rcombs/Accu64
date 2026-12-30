@@ -222,7 +222,8 @@ static void capture(void)
         return;
     const bool continuous = selection.id == ACCU_BOOT_COUNT && accu_ipl3_budget_continuous(selection.parameter);
 #ifdef ACCU64_BOOT_CACHE_DRAIN
-    if (selection.id == ACCU_BOOT_COUNT && (selection.parameter == ACCU_IPL3_CACHE_DRAIN_NOW || continuous)) {
+    if (selection.id == ACCU_BOOT_COUNT && (selection.parameter == ACCU_IPL3_CACHE_DRAIN_NOW || continuous ||
+        boot_reset_transfer_profile(selection.parameter))) {
         selection.id = SI_COMPLETION_OWNER;
         selection.parameter = SI_BOOT_PHASE_SCOPE;
     }

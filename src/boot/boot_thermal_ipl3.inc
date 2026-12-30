@@ -169,6 +169,55 @@ static void bhc_replay(volatile struct bhc_replay *p, unsigned profile)
             p->train.flags |= BHE_BAD_CODE;
 }
 
+extern const uint32_t brt_sample[], brt_sample_end[], brt_bank[], brt_alloc[], brt_load[];
+
+static void brt_warm(void)
+{
+    for (unsigned i = 0; i < (brt_sample_end - brt_sample) * 4u; i += 32)
+        asm volatile ("cache 0x10,0(%0)\ncache 0x14,0(%0)" :: "r"(BRT_CODE + i) : "memory");
+    asm volatile ("sync" ::: "memory");
+}
+
+static void brt_launch_capture(unsigned profile)
+{
+    volatile struct brt_launch *const w = (void *)BRT_LAUNCH;
+    volatile uint32_t *const code = (void *)(BRT_CODE | 0x20000000u);
+    const volatile struct accu_ipl3_divider *const divider = (void *)ACCU_IPL3_REFRESH_ADDRESS;
+    const volatile uint32_t *const beam = (void *)0xa4400010u;
+    for (unsigned i = 0; i < (unsigned)(brt_sample_end - brt_sample); ++i)
+        code[i] = brt_sample[i];
+    asm volatile ("sync" ::: "memory");
+    brt_warm();
+    w->target = BRT_LAUNCH_AGE + ((profile & BRT_KEEP_COUNT) ? divider->reset[2] : 0);
+    w->ready = boot_budget_count();
+    w->goal = (int32_t)(w->target - w->ready) > 256 ? w->target : w->ready + 256;
+    w->vi = *beam;
+    unsigned (*const bank)(volatile struct brt_bank_cut *, uint32_t) =
+        (void *)(BRT_CODE + (brt_bank - brt_sample) * 4);
+    w->flags = bank(&w->initial, w->goal) ? 0 : BHE_BAD_ANCHOR;
+
+    void (*const alloc)(volatile struct brt_alloc *, uint32_t, uintptr_t) =
+        (void *)(BRT_CODE + (brt_alloc - brt_sample) * 4);
+    const unsigned load = brt_load - brt_sample;
+    for (unsigned i = 0; i < 2; ++i) {
+        const bool active = i ^ !!(profile & BRT_WORK_BEFORE);
+        volatile struct brt_alloc *const a = &w->alloc[active];
+        code[load] = active ? brt_sample[load] : 0;
+        volatile uint32_t *const data = (void *)(BRT_DATA | 0x20000000u);
+        for (unsigned j = 0; j < 8; ++j) {
+            data[4 * j] = 0x19 + j;
+            asm volatile ("cache 0x11,0(%0)" :: "r"(BRT_DATA + 16 * j) : "memory");
+        }
+        asm volatile ("sync" ::: "memory");
+        brt_warm();
+        a->vi = *beam;
+        /* A separate visit keeps the preceding BANK reads outside the
+           allocation window. The request age is set without the fit. */
+        a->goal = w->goal + (5 + i) * ACCU_IPL3_DIVIDER_NOMINAL;
+        alloc(a, a->goal, BRT_DATA);
+    }
+}
+
 static void btf_capture(unsigned profile, unsigned stage)
 {
     volatile struct btf_report *const p = (void *)BTF_SAVED;
@@ -199,6 +248,8 @@ static void btf_capture(unsigned profile, unsigned stage)
     }
     if (calibration && !stage)
         return;
+    if (stage && boot_reset_transfer_profile(profile))
+        brt_launch_capture(profile);
     volatile uint32_t *const bank = (void *)(ACCU_IPL3_PRECLEAR_CODE | 0x20000000u);
     for (unsigned i = 0; i < (unsigned)(blh_bank_end - blh_bank_image); ++i)
         bank[i] = blh_bank_image[i];

@@ -75,6 +75,15 @@
 #define BHT_REVERSE 0x4a
 #define BHC_FORWARD 0x4b
 #define BHC_REVERSE 0x4c
+#define BRT_FIRST 0x50
+#define BRT_LAST 0x59
+#define BRT_WORK_BEFORE 1
+#define BRT_KEEP_COUNT 2
+#define BRT_OBSERVE_BEFORE 4
+#define BRT_ENABLE_PAIR 8
+#define BRT_SHORT_TRIPS 4
+#define BRT_LONG_TRIPS 12
+#define BRT_LAUNCH_AGE 19800000u
 #define BHT_BLIND 20
 #define BHT_VISITS 128
 #define BHT_TAPS 20
@@ -140,7 +149,12 @@ static inline int boot_thermal_profile(unsigned p)
 
 static inline int boot_pretrain_profile(unsigned p)
 {
-    return p - BHT_FORWARD <= BHC_REVERSE - BHT_FORWARD;
+    return p - BHT_FORWARD <= BHC_REVERSE - BHT_FORWARD || p - BRT_FIRST <= BRT_LAST - BRT_FIRST;
+}
+
+static inline int boot_reset_transfer_profile(unsigned p)
+{
+    return p - BRT_FIRST <= BRT_LAST - BRT_FIRST;
 }
 
 static inline int boot_train_calibration_profile(unsigned p)
@@ -150,11 +164,19 @@ static inline int boot_train_calibration_profile(unsigned p)
 
 static inline int boot_pretrain_reverse(unsigned p)
 {
-    return p == BHT_REVERSE || p == BHC_REVERSE;
+    return p == BHT_REVERSE || p == BHC_REVERSE ||
+           (boot_reset_transfer_profile(p) && (p & BRT_OBSERVE_BEFORE));
 }
 
 struct accu_ipl3_count {
     uint32_t magic, first, before_reset, after_reset, stage2_offer, stage2_entry;
+};
+
+/* Disjoint from the prepare-cut profiles. Stage 1 publishes this
+   through the prepare ledger before the ordinary IMEM clear. */
+struct brt_timer {
+    uint32_t profile, opcode, before_trips, after_trips;
+    uint32_t before[2], after[2];
 };
 
 /* The samples alternate Count and DPC CLOCK in each epoch. The
@@ -257,11 +279,13 @@ static inline int accu_ipl3_handoff_profile(uint32_t profile)
     return profile == ACCU_IPL3_HANDOFF_FORWARD || profile == ACCU_IPL3_HANDOFF_REVERSE;
 }
 
-static inline int accu_ipl3_budget_continuous(uint32_t profile)
+static inline __attribute__((always_inline)) int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
-           profile - BHE_FORWARD <= BHC_REVERSE - BHE_FORWARD || accu_ipl3_handoff_profile(profile);
+           profile - BHE_FORWARD <= BHC_REVERSE - BHE_FORWARD ||
+           accu_ipl3_handoff_profile(profile) ||
+           (boot_reset_transfer_profile(profile) && (profile & BRT_KEEP_COUNT));
 #else
     (void)profile;
     return 0;

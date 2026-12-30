@@ -30,7 +30,7 @@ bdl_reset_write:
 bdl_count_opcode:
     mtc0    $zero,$9
 
-    .balign 16
+    .org bdl_reset_image + 0x40
 bdl_enable_image:
     lui     $t0,0xa470
     mfc0    $t1,$9
@@ -62,6 +62,103 @@ bdl_reset_end:
     .org bdl_reset_image + ACCU_IPL3_DIVIDER_MANUAL_IMEM - ACCU_IPL3_DIVIDER_RESET
 
 #include "ri_horizontal_marker.inc"
+
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    .balign 32
+    .globl brt_pad, brt_pad_end
+brt_pad:
+    mfc0    $t0,$9
+    move    $t2,$zero
+1:  addiu   $t2,$t2,1
+    addiu   $t3,$t3,3
+    addiu   $t4,$t4,5
+    addiu   $t5,$t5,7
+    addiu   $a1,$a1,-1
+    bnez    $a1,1b
+     nop
+    mfc0    $t1,$9
+    sw      $t0,0($a0)
+    jr      $ra
+     sw     $t1,4($a0)
+    /* The RI-enable visit temporarily reuses only the retired timer leaf. */
+    .org brt_pad + 0x40
+brt_pad_end:
+
+    .balign 32
+    .globl brt_sample, brt_sample_end, brt_bank, brt_alloc, brt_load
+brt_sample:
+    .macro brt_wait goal
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,\goal
+    bltz    $t0,1b
+     nop
+    .endm
+
+    .macro brt_read open, word, close
+    mfc0    \open,$9
+    lw      \word,16($t9)
+    mfc0    \close,$9
+    .endm
+
+brt_bank:
+    lui     $t9,0xa470
+    lui     $v0,0x0001
+    brt_wait $a1
+    brt_read $t0,$t1,$t2
+    sw      $t0,0($a0)
+    sw      $t2,4($a0)
+    sw      $t1,8($a0)
+    addiu   $a0,$a0,12
+    addiu   $a2,$a1,8192
+    ori     $a3,$zero,2
+1:  brt_read $t3,$t4,$t5
+    xor     $t6,$t4,$t1
+    and     $t6,$t6,$v0
+    bnez    $t6,2f
+     subu   $t7,$t5,$a2
+    move    $t0,$t3
+    move    $t1,$t4
+    bltz    $t7,1b
+     move   $t2,$t5
+    jr      $ra
+     move   $v0,$zero
+2:  sw      $t0,0($a0)
+    sw      $t2,4($a0)
+    sw      $t1,8($a0)
+    sw      $t3,12($a0)
+    sw      $t5,16($a0)
+    sw      $t4,20($a0)
+    move    $t0,$t3
+    move    $t1,$t4
+    move    $t2,$t5
+    addiu   $a3,$a3,-1
+    bnez    $a3,1b
+     addiu  $a0,$a0,24
+    jr      $ra
+     ori    $v0,$zero,1
+
+brt_alloc:
+    ori     $t2,$zero,8
+    ori     $t3,$zero,0
+    move    $t4,$zero
+    brt_wait $a1
+    mfc0    $t0,$9
+1:
+brt_load:
+    lw      $t4,0($a2)
+    addiu   $a2,$a2,16
+    addu    $t3,$t3,$t4
+    addiu   $t2,$t2,-1
+    bnez    $t2,1b
+     nop
+    mfc0    $t1,$9
+    sw      $t0,8($a0)
+    sw      $t1,12($a0)
+    jr      $ra
+     sw     $t3,16($a0)
+brt_sample_end:
+    .org brt_sample + 0x200
+#endif
 
     .macro marker_image image,end,groups
     ri_horizontal_marker \image,\end,\groups,ACCU_IPL3_DIVIDER_NOMINAL,ACCU_IPL3_DIVIDER_MARKS,ACCU_IPL3_DIVIDER_STRIDE,ACCU_IPL3_DIVIDER_SPAN

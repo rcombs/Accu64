@@ -1202,6 +1202,42 @@ The reverse capture keeps the same model. Compare the actual reference
 widths and polarity before interpreting a shaped projection. A common
 offset in the physical witnesses remains unresolved.
 
+### Reset and RI-enable grid transfer
+
+Mode 2 selectors `50` through `59` retain the on-demand `24`/`31`
+boot budget, Count and Compare slots, and original SBP1 transaction
+train. `50`–`57` exchange a four-trip and twelve-trip independent
+IMEM instruction loop across the timer slot. The two visits keep 16
+trips total. Odd selectors put the longer block first. Bit 1 selects
+the continuous-Count sham and bit 2 samples BHT1 on the old side of
+the timer. BHT1 uses reciprocal traversals and records its realized
+epochs. `58`/`59` move the same block across the ordinary RI enable
+store with a fixed Count write. The loader uses the original
+calibration and inherited RI/VI configuration in every arm.
+
+Early BANK and SP measurements use the existing BHT1/BTF1 routines.
+The response fit uses the epoch on its own side of the timer, then
+translates it with the saved Compare and Count bridge. A separate
+late launcher requests the 19.8-million-Count aperture from the
+reset or sham slot. It observes two successive BANK transitions
+without the allocation body running. Reciprocal eight-line cold
+cached `LW` and register-sham visits preserve the offer schedule and
+return the payload sum. All timed launch bodies run from fixed,
+warmed I-cache lines. The report keeps the realized opening when the
+preceding boot work extends past the requested age.
+
+The host freezes the early BANK fit before considering the two
+launch transitions. It retains raw and shaped aliases, including
+the expected BANK polarity, and checks free-running, reset-relative,
+enable-relative and one-missed-toggle projections. BHT1 measures a
+fetch response, so its signed offset from BANK is reported with the
+ordinal possibilities. Rate and phase are observational. The ROM
+checks the treatment, guard data, device state and chronology.
+
+~~~sh
+python3 -B tools/check_boot_reset_grid_transfer.py mailbox.bin
+~~~
+
 ### IMEM instruction service before RDRAM training
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=4` and select cold NTSC #1355

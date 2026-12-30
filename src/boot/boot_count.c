@@ -479,7 +479,11 @@ void accu_boot_count_test(struct accu_result *result)
         count_divider_result(result, profile);
     else if (accu_ipl3_auto_profile(profile))
         count_auto_result(result, profile);
-    else if (accu_ipl3_budget_profile(profile) || accu_ipl3_budget_continuous(profile))
+    else if (accu_ipl3_budget_profile(profile) || accu_ipl3_budget_continuous(profile)
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+             || boot_reset_transfer_profile(profile)
+#endif
+             )
         count_budget_result(result, profile);
     else if (profile)
         count_refresh_result(result, profile);

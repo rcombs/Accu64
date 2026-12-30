@@ -100,7 +100,27 @@ static void boot_budget_enable(uint32_t enable, unsigned memory_size,
     p->enable = enable;
     void (*const start)(volatile uint32_t *, uint32_t) =
         (void *)(ACCU_IPL3_DIVIDER_RESET + (bdl_enable_image - bdl_reset_image) * sizeof(uint32_t));
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    volatile struct brt_timer *const block = (void *)ACCU_IPL3_PREPARE_IMEM;
+    const bool enable_pair = p->profile == ACCU_IPL3_CACHE_DRAIN_NOW &&
+                             boot_reset_transfer_profile(block->profile) && (block->profile & BRT_ENABLE_PAIR);
+    void (*const pad)(volatile uint32_t *, unsigned) = (void *)ACCU_IPL3_DIVIDER_RESET;
+    if (enable_pair) {
+        /* Only the timer leaf is retired here. Keep the original enable
+           and cartridge-copy leaves above it at their qualified PCs. */
+        extern const uint32_t brt_pad[], brt_pad_end[];
+        volatile uint32_t *const local = (void *)ACCU_IPL3_DIVIDER_RESET;
+        for (unsigned i = 0; i < (unsigned)(brt_pad_end - brt_pad); ++i)
+            local[i] = brt_pad[i];
+        asm volatile ("sync" ::: "memory");
+        pad(block->before, block->before_trips);
+    }
+#endif
     start(&p->enable_store, enable);
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (enable_pair)
+        pad(block->after, block->after_trips);
+#endif
 
     volatile uint32_t *const words = (void *)BOOT_BUDGET;
     for (unsigned i = 0; i < sizeof *BOOT_BUDGET / sizeof *words; ++i)
@@ -117,7 +137,7 @@ static void boot_budget_enable(uint32_t enable, unsigned memory_size,
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     if (p->profile == ACCU_IPL3_CACHE_DRAIN_NOW) {
         const volatile struct accu_ipl3_prepare *const trace = (void *)ACCU_IPL3_PREPARE_IMEM;
-        if (accu_ipl3_prepare_profile(trace->selector)) {
+        if (accu_ipl3_prepare_profile(trace->selector) || boot_reset_transfer_profile(trace->selector)) {
             /* SP IMEM only serves word accesses. Publish before its clear. */
             volatile uint32_t *const saved = (void *)ACCU_IPL3_PREPARE_ADDRESS;
             const volatile uint32_t *const live = (const void *)trace;

@@ -66,6 +66,51 @@ static bool budget_prepare_valid(const struct accu_ipl3_prepare *trace,
         return !t[1] && !t[2];
     return t[0] < t[1] && t[1] < t[2] && t[2] < t[3];
 }
+
+static bool budget_reset_transfer_valid(unsigned profile, const struct brt_timer *timer,
+                                        const struct brt_launch *launch, const struct accu_ipl3_divider *p,
+                                        const struct accu_ipl3_budget *b)
+{
+    const bool keep = profile & BRT_KEEP_COUNT;
+    const bool enable_pair = profile & BRT_ENABLE_PAIR;
+    const unsigned before = profile & BRT_WORK_BEFORE ? BRT_LONG_TRIPS : BRT_SHORT_TRIPS;
+    const uint32_t left = enable_pair ? p->calibration_exit : p->compare[3];
+    const uint32_t slot_before = enable_pair ? p->enable_store : p->reset[0];
+    const uint32_t slot_after = enable_pair ? p->readback[2] : p->reset[3];
+    const uint32_t right = enable_pair ? p->install_before : b->compare_after_reset[0];
+    if (timer->profile != profile || timer->opcode != (keep ? 0 : 0x40804800) ||
+        timer->before_trips != before || timer->before_trips + timer->after_trips != BRT_LONG_TRIPS + BRT_SHORT_TRIPS ||
+        !(left < timer->before[0] && timer->before[0] < timer->before[1] &&
+          timer->before[1] < slot_before && slot_after < timer->after[0] &&
+          timer->after[0] < timer->after[1] && timer->after[1] < right))
+        return false;
+    if (launch->flags || launch->target != BRT_LAUNCH_AGE + (keep ? p->reset[2] : 0) ||
+        launch->ready <= b->observed_end || launch->ready >= launch->goal ||
+        !(launch->goal <= launch->initial.open && launch->initial.open < launch->initial.close))
+        return false;
+    const uint32_t mask = ACCU_IPL3_REFRESH_BANK;
+    uint32_t previous = launch->initial.close;
+    uint32_t ri = launch->initial.ri;
+    for (unsigned i = 0; i < 2; ++i) {
+        const struct brt_bank_edge *const edge = &launch->edge[i];
+        if (!(previous <= edge->old.close && edge->old.open < edge->old.close &&
+              edge->old.close < edge->next.open && edge->next.open < edge->next.close) ||
+            edge->old.ri != ri || (edge->next.ri ^ ri) != mask || (ri & ~mask) != p->enable)
+            return false;
+        ri = edge->next.ri;
+        previous = edge->next.close;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        const bool active = i ^ !!(profile & BRT_WORK_BEFORE);
+        const struct brt_alloc *const alloc = &launch->alloc[active];
+        if (alloc->goal != launch->goal + (5 + i) * ACCU_IPL3_DIVIDER_NOMINAL ||
+            !(previous < alloc->open && alloc->goal <= alloc->open && alloc->open < alloc->close) ||
+            alloc->sum != (active ? 8 * 0x19 + 28 : 0))
+            return false;
+        previous = alloc->close;
+    }
+    return previous < b->handoff;
+}
 #endif
 _Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct blh_report) <= ACCU_probe_packet_BYTES &&
                offsetof(struct count_preclear_report, preclear) == sizeof(struct count_budget_report) &&
@@ -190,7 +235,12 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     const volatile struct accu_ipl3_budget *const saved = (void *)ACCU_IPL3_BUDGET_ADDRESS;
     const volatile struct accu_ipl3_divider *const divider = (void *)ACCU_IPL3_REFRESH_ADDRESS;
     const bool continuous = accu_ipl3_budget_continuous(profile);
-    const unsigned loader_profile = continuous ? ACCU_IPL3_CACHE_DRAIN_NOW : profile;
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    const bool transfer = boot_reset_transfer_profile(profile);
+#else
+    const bool transfer = false;
+#endif
+    const unsigned loader_profile = continuous || transfer ? ACCU_IPL3_CACHE_DRAIN_NOW : profile;
     if (!selected_cold_profile(profile) || saved->magic != ACCU_IPL3_BUDGET_MAGIC || saved->profile != loader_profile) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
@@ -332,7 +382,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     }
     size_t size = cache_drain ? sizeof *extended : preclear ? sizeof *full : sizeof *packet;
 #ifdef ACCU64_BOOT_CACHE_DRAIN
-    if (profile == ACCU_IPL3_CACHE_DRAIN_NOW || continuous) {
+    if (profile == ACCU_IPL3_CACHE_DRAIN_NOW || continuous || transfer) {
         unsigned serial_faults;
         packet->base.version = continuous ? 11 : 10;
         size += accu_si_boot_phase_copy(extended + 1, b->handoff, &serial_faults);
@@ -395,6 +445,7 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
     if (boot_thermal_profile(profile) || boot_pretrain_profile(profile)) {
         const bool train = boot_pretrain_profile(profile);
         const bool calibration = boot_train_calibration_profile(profile);
+        const bool before_reset = transfer && (profile & BRT_OBSERVE_BEFORE);
         const unsigned windows = train ? 2 : BTF_WINDOWS;
         const volatile struct btf_report *const thermal = (void *)BTF_SAVED;
         const volatile struct cch_report *const cold = &thermal->early;
@@ -402,7 +453,8 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
             thermal->first != p->first || thermal->count != windows ||
             cold->magic != (train ? BHT_TRACE_MAGIC : BTF_MAGIC) || cold->profile != profile || cold->flags ||
             cold->count != (train ? BHT_VISITS : CCH_CUTS + CCH_TAPS) ||
-            cold->begin <= b->compare_after_reset[3] || cold->end >= p->calibration_enter ||
+            (before_reset ? cold->begin <= p->wait || cold->end >= p->compare_first[0] :
+                           cold->begin <= b->compare_after_reset[3] || cold->end >= p->calibration_enter) ||
             thermal->start < p->install_after || thermal->end >= b->handoff ||
             thermal->window[1].leading.begin <= b->observed_end ||
             (!calibration && thermal->window[0].trailing.anchor[3] >= full->preclear.enter))
@@ -440,6 +492,18 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         for (unsigned i = 0; i < bytes / 4; ++i)
             to[i] = from[i];
         size += bytes;
+        if (transfer) {
+            const struct brt_timer timer = *(const volatile struct brt_timer *)ACCU_IPL3_PREPARE_ADDRESS;
+            const struct brt_launch launch = *(const volatile struct brt_launch *)BRT_LAUNCH;
+            if (!budget_reset_transfer_valid(profile, &timer, &launch, p, b) ||
+                launch.alloc[0].close >= thermal->window[1].goal || launch.alloc[1].close >= thermal->window[1].goal)
+                failed |= BAD_BUDGET_HORIZONTAL;
+            packet->base.version = 20;
+            memcpy((uint8_t *)packet + size, &timer, sizeof timer);
+            size += sizeof timer;
+            memcpy((uint8_t *)packet + size, &launch, sizeof launch);
+            size += sizeof launch;
+        }
     }
 #endif
     packet->base.failed = failed;

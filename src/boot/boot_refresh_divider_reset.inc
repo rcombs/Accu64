@@ -8,6 +8,7 @@ extern __attribute__((far)) void boot_auto_prepare(uint32_t profile, uint32_t pr
 typedef void boot_prepare_fn(uint32_t profile, uint32_t first, uint32_t header_bytes, uint32_t image_bytes);
 extern boot_prepare_fn boot_prepare_taps, boot_prepare_sham;
 #include "boot_compare_horizontal_ipl3.inc"
+extern const uint32_t brt_pad[], brt_pad_end[];
 
 _Static_assert(__builtin_offsetof(struct accu_ipl3_divider, profile) == 4 &&
                __builtin_offsetof(struct accu_ipl3_divider, first) == 16,
@@ -92,11 +93,32 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
     const unsigned selector = count->magic == ACCU_IPL3_CACHE_DRAIN_NOW ? selection[3] : 0;
     const uint32_t keep = -(uint32_t)accu_ipl3_budget_continuous(selector);
     opcode &= ~keep;
+    const bool transfer = boot_reset_transfer_profile(selector);
+    volatile struct brt_timer *const block = (void *)ACCU_IPL3_PREPARE_IMEM;
+    void (*const pad)(volatile uint32_t *, unsigned) = (void *)CCH_WORK;
+    if (transfer) {
+        if (selector & BRT_OBSERVE_BEFORE)
+            boot_pretrain_cold(selector);
+        if (!(selector & BRT_ENABLE_PAIR))
+            cch_install(CCH_WORK, brt_pad, brt_pad_end);
+        block->profile = selector;
+        block->opcode = opcode;
+        block->before_trips = BRT_SHORT_TRIPS + (BRT_LONG_TRIPS - BRT_SHORT_TRIPS) * (selector & BRT_WORK_BEFORE);
+        block->after_trips = BRT_LONG_TRIPS + BRT_SHORT_TRIPS - block->before_trips;
+    }
 #endif
     BDL_IMEM->wait = count->stage2_offer;
     boot_divider_timer_cut(BDL_IMEM->compare_first, *bdl_reset_write);
     boot_divider_timer_cut(BDL_IMEM->compare, *bdl_reset_write);
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (transfer && !(selector & BRT_ENABLE_PAIR))
+        pad(block->before, block->before_trips);
+#endif
     boot_divider_timer_cut(BDL_IMEM->reset, opcode);
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    if (transfer && !(selector & BRT_ENABLE_PAIR))
+        pad(block->after, block->after_trips);
+#endif
     count->before_reset = BDL_IMEM->reset[1];
     count->after_reset = BDL_IMEM->reset[2];
     if (accu_ipl3_budget_profile(count->magic))
@@ -106,7 +128,7 @@ static void boot_divider_reset(volatile struct accu_ipl3_count *count)
         boot_compare_horizontal_scan(selector);
     else if (boot_thermal_profile(selector))
         boot_thermal_cold(selector);
-    else if (boot_pretrain_profile(selector))
+    else if (boot_pretrain_profile(selector) && !(transfer && (selector & BRT_OBSERVE_BEFORE)))
         boot_pretrain_cold(selector);
 #endif
     if (accu_ipl3_auto_profile(count->magic) || accu_ipl3_budget_profile(count->magic))
