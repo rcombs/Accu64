@@ -38,8 +38,8 @@ BANK_OBSERVATION = Struct(">24I")
 BANK_ORDINALS = Struct(">2H")
 BANK_TRAIN_HEADER = Struct(">3I")
 BANK_TRAIN_EDGE = Struct(">H4BH")
-BANK_TRAIN_CASES = (0xA6, 0xA7)
-BANK_CASES = {0xA2: 768, 0xA3: 1513, 0xA4: 768, 0xA5: 1513, 0xA6: 768, 0xA7: 1513}
+BANK_TRAIN_CASES = (0xA6, 0xA7, 0xAC, 0xAD, 0xAE)
+BANK_CASES = {case: 1513 if case & 1 else 768 for case in (0xA2, 0xA3, 0xA4, 0xA5, *BANK_TRAIN_CASES)}
 BANK_INTERVALS = 128
 BANK_TRAIN_SIZE = BANK_TRAIN_HEADER.size + (BANK_INTERVALS + 1) * BANK_TRAIN_EDGE.size
 BANK_DRAIN = 0xA0000
@@ -54,6 +54,9 @@ SPLIT_CASES = {
     0xA5: ("tail", 0x04000FFA, 0xA40011F8, False),
     0xA6: ("tail", 0x04000FFA, 0xA40011F8, False),
     0xA7: ("tail", 0x04000FFA, 0xA40011F8, False),
+    0xAC: ("middle", 0x04000802, 0xA40011F8, False),
+    0xAD: ("middle", 0x04000802, 0xA40011F8, False),
+    0xAE: ("head", 0x04000042, 0xA40011AC, False),
 }
 ENTRY_CASES = {
     0x90: (0, 0),

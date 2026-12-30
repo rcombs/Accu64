@@ -40,6 +40,7 @@ enum {
     RIT_BANK_HEAD_NEAR, RIT_BANK_HEAD_FAR, RIT_BANK_TAIL_NEAR, RIT_BANK_TAIL_FAR,
     RIT_BANK_TRAIN_NEAR, RIT_BANK_TRAIN_FAR,
     RIT_TAIL_GRID_BASE, RIT_TAIL_GRID_HALF, RIT_TAIL_GRID_PERIOD, RIT_TAIL_GRID_CONTROL,
+    RIT_BANK_MIDDLE_NEAR = 0xac, RIT_BANK_MIDDLE_FAR, RIT_BANK_TRAIN_HEAD,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
@@ -535,14 +536,15 @@ static bool rit_pair_profile(unsigned profile)
     return profile >= RIT_PAIR_UNINTERRUPTED && profile <= RIT_PAIR_TAIL;
 }
 
-static bool rit_bank_profile(unsigned profile)
-{
-    return profile >= RIT_BANK_HEAD_NEAR && profile <= RIT_BANK_TRAIN_FAR;
-}
-
 static bool rit_bank_train_profile(unsigned profile)
 {
-    return profile == RIT_BANK_TRAIN_NEAR || profile == RIT_BANK_TRAIN_FAR;
+    return (profile >= RIT_BANK_TRAIN_NEAR && profile <= RIT_BANK_TRAIN_FAR) ||
+           (profile >= RIT_BANK_MIDDLE_NEAR && profile <= RIT_BANK_TRAIN_HEAD);
+}
+
+static bool rit_bank_profile(unsigned profile)
+{
+    return (profile >= RIT_BANK_HEAD_NEAR && profile <= RIT_BANK_TAIL_FAR) || rit_bank_train_profile(profile);
 }
 
 static bool rit_tail_grid_profile(unsigned profile)
@@ -552,14 +554,24 @@ static bool rit_tail_grid_profile(unsigned profile)
 
 static bool rit_split_profile(unsigned profile)
 {
-    return profile >= RIT_SPLIT_HEAD && profile <= RIT_BANK_TRAIN_FAR;
+    return (profile >= RIT_SPLIT_HEAD && profile <= RIT_SPLIT_SP_TAIL) || rit_bank_profile(profile);
 }
 
 static const struct rit_progress_cut *rit_split_cut(unsigned profile)
 {
-    return rit_progress(profile == RIT_SPLIT_HEAD || profile == RIT_BANK_HEAD_NEAR ||
-                        profile == RIT_BANK_HEAD_FAR ? RIT_PROGRESS_HEAD :
-                        profile == RIT_SPLIT_MIDDLE ? RIT_PROGRESS_MIDDLE : RIT_PROGRESS_TAIL);
+    switch (profile) {
+    case RIT_SPLIT_HEAD:
+    case RIT_BANK_HEAD_NEAR:
+    case RIT_BANK_HEAD_FAR:
+    case RIT_BANK_TRAIN_HEAD:
+        return rit_progress(RIT_PROGRESS_HEAD);
+    case RIT_SPLIT_MIDDLE:
+    case RIT_BANK_MIDDLE_NEAR:
+    case RIT_BANK_MIDDLE_FAR:
+        return rit_progress(RIT_PROGRESS_MIDDLE);
+    default:
+        return rit_progress(RIT_PROGRESS_TAIL);
+    }
 }
 
 static unsigned rit_phase_start_slot(unsigned profile)
@@ -1672,6 +1684,8 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_BANK_HEAD_NEAR, RIT_BANK_TAIL_FAR, 1, "Same-boot Watch intervals with passive BANK anchors"},
     {RIT_BANK_TRAIN_NEAR, RIT_BANK_TRAIN_FAR, 1, "Same-boot tail Watch with two full BANK trains"},
     {RIT_TAIL_GRID_BASE, RIT_TAIL_GRID_CONTROL, 1, "Warm final PIF read deadlines and settled serial reference"},
+    {RIT_BANK_MIDDLE_NEAR, RIT_BANK_MIDDLE_FAR, 1, "Same-boot interior Watch with two full BANK trains"},
+    {RIT_BANK_TRAIN_HEAD, RIT_BANK_TRAIN_HEAD, 1, "Same-boot head Watch with two full BANK trains"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
