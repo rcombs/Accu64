@@ -2414,6 +2414,36 @@ component hashes are in
 The rechecked handoff SHA-256 is
 `4fcfb0ad914a588f15e873199d4c4142eeb1502f790021c3aa02b5d1ffdd36f5`.
 
+## CCR1 consecutive Count returns from halted SP memory
+
+Both #1457 reciprocal selectors passed all 2,088 visits on independent
+direct SummerCart64 NTSC Expansion Pak boots. Both use a warmed SCR1
+caller, a fresh DPC Count origin and the same stopped-NTSC horizontal
+configuration. The two opening ages are 416–452 and 672–708 Count from
+the bracketed rising BANK. All six combinations of CPU/RCP residue and
+Count half are represented at each tested entry alignment in both SP
+banks. The unchanged SCR1 `0x0c` holdout passed all 864 visits.
+
+The adjacent Count write returns `0/14/29` with the late tap at 74
+Count and the first closing stamp at 76 with half zero. At a one-slot
+gap they read `14/29/44`, followed by 89 and 91. At a two-slot gap they
+read `29/44/59`, followed by 104 and 106. The eight-slot control adds
+the same 15 Count per slot. The three entry alignments and the prior
+read treatments agree on the new-epoch tuple. Compare and NOP retain
+the old Count and both take 120 CPU clocks from the first prior read
+to the first adjacent post-slot read.
+
+All 216 independently matched third-read and same-slot NOP controls
+per boot agree at the late tap and closing triplet. The measurements
+resolve zero net added CPU clocks after the third acquisition in this
+schedule. Offline replay rejects `0/14/30` in every one of the 144
+adjacent full sequences per boot. The same +1 Count perturbation fails
+in 108 more visits that elide the middle read. A shifted epoch, changed
+later tap or wrong closing half fails independently. The previous SCR1
+scope samples one SP MFC0 through an immediate consumer and a delayed
+copy. Its 72 closest zero-seed SP visits do not independently observe
+a third acquisition. [Fixture and decoder](../memory-map.md#consecutive-count-acquisitions-from-halted-sp-memory)
+
 ## Count publication and the immediate consumer
 
 Two original NTSC SummerCart64 cold boots with an Expansion Pak
