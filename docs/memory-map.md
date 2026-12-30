@@ -2270,9 +2270,15 @@ throughout the sweep.
 A separate 64-NOP uncached body deliberately crosses one line at
 later openings with H_START zero. It varies the passing vertical
 window and automatic refresh independently, with an early same-line
-control under each configuration. Refresh is restored before every
-recovery interval and on a guest exception. The report retains the
-actual gate words and pause length. The 6,000-Count maximum and 45 ms
+control under each configuration. The crossing launcher warms its
+complete cached path before the VI line anchor. Both arms wait for
+a fresh BANK bracket and use the same deadline while scanout stays
+active. The last old BANK read bounds the refresh-disable store to
+the first 512 Count ticks of the interval. The existing opening
+limit of 256 Count ticks is checked in the ROM as well as the decoder.
+Refresh is restored with the live BANK bit before every recovery
+interval and on a guest exception. The report retains the actual
+gate words and pause length. The 6,000-Count maximum and 45 ms
 recovery match the previously qualified refresh pause protocol.
 
 ```sh
@@ -3629,6 +3635,59 @@ rows. The finer per-slot interpretation uses the independent clock fit.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 sml-rotation.z64 1457 124
 ```
+
+#### SP instruction and data memory turnaround
+
+#1457 SIP1 reuses the ten-trip straight instruction layout from
+`128/129`. One optional SW and one independent LW replace ALUs
+near the start of the fourth unrolled trip. The second rotation
+moves both positions one ordinary instruction later. At every
+rotation there are ALU-only, SW-only, LW-only and SW/LW arms.
+
+| Restoration | CPU executes from IMEM | CPU executes from DMEM |
+| --- | --- | --- |
+| Enabled | `12c/12d` | `12e/12f` |
+| Paused around the observation | `130/131` | `132/133` |
+
+Each pair runs reciprocal orders. The paused scopes keep the
+store PC fixed and also move the following LW one slot later.
+The two executable placements are `0xa4001800` and `0xa4000800`.
+The copied caller supplies a prepared DMEM or IMEM pointer.
+The program, operand registers and instruction offsets agree
+between the two data placements. The guarded store and load
+words are at offsets `0x400` and `0x600` in the selected memory,
+below either executable placement. RSP remains halted.
+
+VI crosses an empty field and stays stopped. H_SYNC and both LEAP
+halves are 3093. The guarded DPC origin identifies the CPU/RCP
+phase from the opening Count triplet. Two enabled BANK witnesses
+before and two after the timed interval enclose the opportunity.
+The pause uses the shared quiet BANK guard and restores RI before
+the after witnesses. Every arm has quiet controls for all six
+opening phases. The active samples target the incoming and
+ordinary fetch slots, +14 from the selected SW, and their
+neighbors. A one-instruction rotation advances the reference
+by 20 RCP slots.
+
+The ROM checks the exact quiet durations, the Count-tap splits,
+image, guards, load result and restoration. It also grades the
+ALU and LW curves and qualified store outcomes at the opening
+and at +14. At phases 1 and 4, the incoming slot −1 adds three CPU
+clocks to an adjacent SW/LW to DMEM in either execution image and
+restoration mode. An exact witness fit can resolve that slot when
+the integer projection rounds beyond its boundary. When the BANK
+bracket admits multiple slots the ROM accepts the union of their
+applicable costs. The host
+subtracts each arm's own quiet duration. It compares only
+matching CPU/RCP phases with overlapping brackets in a common
+resolved slot, and retains unresolved visits and their sets.
+[VR4300 User’s Manual §§4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sip-forward.z64 1457 12c
+```
+
+[Original-console qualification](qualification/memory-map.md#sip1-sp-instruction-and-data-memory-turnaround)
 
 #### Single store and load at short separation
 
