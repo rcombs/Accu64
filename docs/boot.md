@@ -2176,6 +2176,44 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 [Console qualification](qualification/boot.md#rit1-final-warm-direct-read-phase) ·
 [VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198)
 
+#### Early warm store dwell and first natural status poll
+
+The `0xa8` visitor is the zero-deadline control for the store at
+`0xa40015d0`. Selectors `0xaf`–`0xb6` lengthen only that handler,
+in nominal six-Count steps up to +48. They use the same copied worker
+and four-instruction closing tail. The `0xa4001600` handler keeps the
+`0xa8` 896-Count deadline, and the `0xa400162c` Watch and first IPL3
+stamp remain in the chain. Each store body is measured from vector
+entry to its actual closing Count. The decoder retains entry-to-entry
+and stamp-to-entry times. The closing stamp bounds ERET from below,
+since the stamp store and SYNC still precede return.
+
+Selectors `0xb7`–`0xb9` use the zero, nominal +24 and nominal +48 store
+holds and route the next Watch to the first natural SI_STATUS load
+at `0xa40015dc`. After this cut the stock polls and later PIF accesses
+run untrapped. The status loop masks IO_BUSY and branches on it
+without maintaining an architectural loop counter. Its first-entry
+stamp localizes the start of polling. The physical number of poll
+iterations remains unresolved. Selector `0xba` omits the earlier
+`0xa40015c8` LW Watch with the baseline store deadline. Selector
+`0xab` retains the tail-to-relocation control with the intervening
+PIF and SI accesses untrapped.
+
+The warm and settled serial witnesses use separate Count epochs, as
+in `0xa8`. The earlier stamps are expressed relative to the warm
+return grid with both compatible Count halves. The ROM checks
+chronology, exact Watch EPCs, deadlines, nonce and disarm. The
+inferred serial phase and between-handler timings remain observations.
+The physical Reset runner retains the cold IPL3 ledger separately
+from the warm packet. [VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-first-store.z64 4057 b2
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-early-warm-store-dwell-and-first-status-poll)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
