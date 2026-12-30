@@ -4373,3 +4373,38 @@ schedule, and the PIF's background service phase remains observational.
 python3 -B tools/scope_mailbox.py select accu64.z64 write-admission.z64 4059 4
 python3 -B tools/check_si_direct_write_pair.py mailbox.bin --table --check
 ```
+
+### Independent SI word release, IRQ and read recovery
+
+**#4059 SWE1** selectors `0x10` and `0x11` traverse the same
+matrix in opposite orders. Cold-select with the neutral PIF RAM
+packet, quiet NTSC video and the direct-SC64 controller fixture.
+The PIF end marker, data words and zero command byte are checked
+before the scope. The full matrix is on demand and uses that saved
+cold PIF context.
+
+The cached branch-delay SW at `0x80278410` and its first two IMEM
+instructions use SLP2's placement. The shared caller warms the
+fixed cached sampler before the fresh RI BANK bracket and dependent
+PIF word-2 reference. A second word-2 LW moves by whole 96-CPU-clock
+periods. The packet keeps its actual opening and dependent return.
+The store opens on a separate gate in the same epoch, with a Count
+replacement at the SW PC on an independent visit.
+
+The final gate fixes one cached load PC and its absolute opening
+while the store is translated. Each visit reads SI_STATUS, raw MI,
+or the PIF data word, or executes the matching sham. There is no
+status poll or acknowledgement between the store and the timed
+load. The Count triplets and a dependent OR bracket the chosen
+load. In-flight SI_STATUS exposes raw serializer fields. The scope
+grades IO_BUSY at independent early and settled cuts and checks
+error and idle after drain. It also grades the separate MI.SI
+brackets at those endpoints, the cached SW cut, the dependent PIF
+read floor, the saved packet, and acknowledgement and restore
+guards. Interior timing and whole-period shifts remain diagnostic.
+[VR4300 Count, branch delay slots and uncached accesses, §§6.3.3, 3.2.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 word-edges.z64 4059 10
+python3 -B tools/check_si_word_edges.py mailbox.bin --check
+```
