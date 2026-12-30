@@ -92,7 +92,7 @@ def bridge_response(cold_fit, regions, origin):
             for n in range(floor(min(ordinals)), ceil(max(ordinals)) + 1):
                 mark = edge_band(fit.polygon, origin, n)
                 results.append(dict(response=i, bank=j, rotation=fit.rotation, ordinal=n,
-                                    rising=not n & 1, response_minus_bank=(early[0] - mark[1], early[1] - mark[0])))
+                                    rising=not (n & 1), response_minus_bank=(early[0] - mark[1], early[1] - mark[0])))
     return results
 
 
@@ -114,14 +114,15 @@ def analyze(packet):
     for i, fit in enumerate(regions):
         sources = [("free_running", origin, fit.polygon, True),
                    ("opposite_retained_polarity", origin, fit.polygon, False),
-                   ("missed_first_launch_opportunity", origin, fit.polygon, True)]
+                   ("missed_first_launch_opportunity", origin, fit.polygon, True),
+                   ("missed_first_with_opposite_polarity", origin, fit.polygon, False)]
         rate = bounds(period for period, _ in fit.polygon)
         if not t["profile"] & 2:
             sources.append(("reset_relative", d["reset"][2], box(rate, 0, Fraction(1, 2)), False))
         enable_a, enable_b = d["enable_store"], d["readback"][0]
         sources.append(("enable_relative", enable_a, box(rate, 0, enable_b - enable_a + Fraction(1, 2)), False))
         for model, base, polygon, rising in sources:
-            forecasts = project(polygon, base, opening, held, rising, model == "missed_first_launch_opportunity")
+            forecasts = project(polygon, base, opening, held, rising, model.startswith("missed_first"))
             for forecast in forecasts:
                 forecast["polarity_compatible"] = forecast["rising_first"] == measured_rise
             cases.append(dict(fit=i, rotation=fit.rotation, model=model, bank_earlier_ordinals=fit.groups,
