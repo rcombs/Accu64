@@ -1202,6 +1202,30 @@ The reverse capture keeps the same model. Compare the actual reference
 widths and polarity before interpreting a shaped projection. A common
 offset in the physical witnesses remains unresolved.
 
+### Held-out horizontal epoch projections
+
+`analyze_boot_horizontal_grid_alias.py` replays the retained `4B`/`4C`
+and BTF1 `47`/`48` packets. It freezes the pre-enable SP responses
+and, separately, the first post-enable window. It projects each fit
+onto later apertures in original Count units. The held window's
+scheduled Count positions label nearby line ordinals. The late SP
+stalls and BANK reads enter only the signed comparison. The output
+retains raw and shaped BANK references, SP-only and joint fits,
+the conditional CPU half assignments, and the raw polarity labels
+from both brackets.
+
+The fits locate observable response phases. A common shift of the
+horizontal epoch can be offset by the opposite shift in both response
+delays. The BANK observation also admits a transfer of delay between
+the refresh and read-response stages. A calibrated length step could
+measure a relative phase step. Assigning an absolute phase modulo
+2,048 video clocks needs a separate physical timing anchor with a
+known relation to the horizontal edge.
+
+~~~sh
+python3 -B tools/analyze_boot_horizontal_grid_alias.py mailbox.bin
+~~~
+
 ### Reset and RI-enable grid transfer
 
 Mode 2 selectors `50` through `59` retain the on-demand `24`/`31`
